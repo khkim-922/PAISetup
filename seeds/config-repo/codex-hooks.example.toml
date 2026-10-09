@@ -1,0 +1,15 @@
+# Codex hooks installed with the config-repo seed.
+# Merge this block into ~/.codex/config.toml. Codex asks the user to trust new
+# or changed hooks on the next interactive start; do not copy [hooks.state].
+
+[hooks]
+UserPromptSubmit = [
+  { hooks = [
+    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/drm-guide.py", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/drm-guide.py\"", async = false, timeout = 10, statusMessage = "DRM 파일 확인 중" },
+  ] },
+]
+PreToolUse = [
+  { matcher = "view_image|functions.view_image", hooks = [
+    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-image-gate.py", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-image-gate.py\"", async = false, timeout = 10, statusMessage = "이미지 크기 확인 중" },
+  ] },
+]
