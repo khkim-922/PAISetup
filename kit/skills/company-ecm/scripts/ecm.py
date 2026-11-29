@@ -101,9 +101,9 @@ from ecm_base import (ACCESS_OF_WORD, ACCESS_ROLES, ACROBAT, ACROBAT_CLOSE_SCRIP
     ASK_BEFORE_AI, AUDIENCE, AgentError, ArgsError, BOXES, CANCEL_FIND_WAIT, CANCEL_NEXT, CANCEL_WAIT, CHANGE_DONE, CHANGE_NOT_FOUND,
     CHANGE_REFUSED, CHANGE_SCRIPT, CHANGE_TIMEOUT, CHECKIN_ATTACH_TRIES, CHECKIN_REATTACH_WAIT, CHECKIN_SCRIPT, CHECKIN_WAIT,
     CHECKOUT_FOLDER, CLOSE_EXIT, CLOSE_SCRIPT, Cabinet, Classified, DATE_TEXT, DEFAULT_PERIOD, DEFAULT_PER_PAGE, DEFAULT_READER, Doc, EXITS, EXIT_ARGS, EXIT_CLASSIFIED, EXIT_DEFAULT_APP, EXIT_FAIL, EXIT_OK, EXIT_SESSION, EXIT_STALE, EcmError, FILE_TYPES,
-    FIND_ONLY_DESC, FOLDER_SEP, GATE_EDIT, GATE_RECEIVE, Grant, HISTORY_PER_PAGE, INSERT_FAMILY, KEPT_SOURCE_WORD, KEPT_WHEN_WORD,
+    FIND_ONLY_DESC, FOLDER_SEP, GATE_EDIT, GATE_RECEIVE, Grant, HISTORY_PER_PAGE, PLAIN_FAMILY, KEPT_SOURCE_WORD, KEPT_WHEN_WORD,
     LINE_BREAK, NOT_HERE, OBJECT_ID, OFFICE_BY_EXT, OFFICE_OF_PROGID, Opened, Organ, PERIODS, POLL, Person,
-    PropChange, PropertyPage, READER_GATE_FLAG, READER_SUFFIXES, READ_TIMEOUT, ReadError, ReadResult, Registered, SCREEN_NO_DUE, SEARCH_COMPANY,
+    PropChange, PropertyPage, READER_GATE_FLAG, RebuildStopped, READER_SUFFIXES, READ_TIMEOUT, ReadError, ReadResult, Registered, SCREEN_NO_DUE, SEARCH_COMPANY,
     SEARCH_DATE_FIELDS, SEARCH_MINE, SECURITY_PAIRS, SORTS, SearchQuery, Security, SecurityUnread, SessionExpired, SessionMissing, Stale,
     TAG_MAX, TAG_WORD, TEXT_DIR, TEXT_DIR_ENV, TEXT_EXT, TEXT_SPLIT, UNCHANGED_WAIT, VERSION_POLL, VERSION_WAIT, WINDOW_WAIT,
     WORD_FIND_MAX, _object_id, agent_docs_root, cabinet_key, check_person_spec, check_search, check_search_page, check_title, folder_key,
@@ -227,15 +227,25 @@ def close_window(path: pathlib.Path, app: str, *, wait: float = WINDOW_WAIT) -> 
 
 @dataclass(frozen=True)
 class Changes:
-    """편집 패스의 바꿀 것 — 한 부름에 아무 조합으로 묶는다. ``replace`` 는 (옛 조각, 새 조각) 들, ``insert`` 는 옮길 평문 파일들,
-    ``after`` 는 파워포인트 장 · 엑셀 시트 번호(그 뒤에 넣는다 · None 이면 끝)다. 무엇을 받나는 ``EDIT_CHANGES`` 표가 든다."""
+    """편집 패스의 바꿀 것 — 한 부름에 묶는다. ``replace`` 는 (옛 조각, 새 조각) 들, ``insert`` 는 옮길 평문 파일들,
+    ``after`` 는 파워포인트 장 · 엑셀 시트 번호(그 뒤에 넣는다 · None 이면 끝), ``rebuild`` 는 열린 문서의 내용을 통째로 갈아 끼울
+    평문 파일 하나다(홀로만 준다 — 그 파일이 문서 전체다). 무엇을 받나는 ``EDIT_CHANGES`` 표가 든다."""
     replace: tuple[tuple[str, str], ...] = ()
     insert: tuple[pathlib.Path, ...] = ()
     after: int | None = None
+    rebuild: pathlib.Path | None = None
 
     def empty(self) -> bool:
-        """고칠 조각도 넣을 파일도 없나."""
-        return not self.replace and not self.insert
+        """고칠 조각도 넣을 파일도 갈아 끼울 파일도 없나."""
+        return not self.replace and not self.insert and self.rebuild is None
+
+    def plain_files(self) -> tuple[tuple[str, tuple[pathlib.Path, ...]], ...]:
+        """받은 평문 파일을 바꿀 것(``EDIT_CHANGES`` 의 열쇠)마다 — (("insert", 넣을 파일들), ("rebuild", 갈아 끼울 파일 0 · 1 개)).
+        파일을 가리는 손이 함께 쓰고, 말은 ``PLAIN_WORD`` 가 든다."""
+        return (("insert", tuple(self.insert)), ("rebuild", (self.rebuild,) if self.rebuild is not None else ()))
+
+
+PLAIN_WORD = {"insert": ("넣을", "넣는다"), "rebuild": ("갈아 끼울", "받는다")}   # 평문 파일을 가리는 말 — (파일 앞, 받는 꼴의 끝)
 
 
 @dataclass(frozen=True)
@@ -246,8 +256,13 @@ class Changed:
 
 
 def check_change_shape(changes: Changes) -> None:
-    """바꿀 것 가운데 문서의 꼴을 몰라도 가릴 수 있는 것 — 빈 조각 · 줄바꿈 · 같은 글 · 조각끼리 겹침 · 넣을 파일이 있나 · 자리
-    (``--after``). 서버 · 문서 없이 돌아 명령줄이 세션보다 먼저 부른다(``precheck``). 못 할 까닭이 있으면 ``ArgsError``."""
+    """바꿀 것 가운데 문서의 꼴을 몰라도 가릴 수 있는 것 — 빈 조각 · 줄바꿈 · 같은 글 · 조각끼리 겹침 · 넣을 · 갈아 끼울 파일이 있나 ·
+    자리(``--after``) · 갈아 끼우기를 홀로 줬나. 서버 · 문서 없이 돌아 명령줄이 세션보다 먼저 부른다(``precheck``). 못 할 까닭이 있으면
+    ``ArgsError``."""
+    if changes.rebuild is not None:
+        # 조각은 옛 문서를 가리키는 말이고 끼워 넣기는 옛 문서에 덧붙인다 — 문서 전체를 갈아 끼우는 판에는 설 자리가 없다
+        if changes.replace or changes.insert or changes.after is not None:
+            raise ArgsError("--rebuild-from 은 홀로 준다 — 그 파일이 문서 전체다. 고칠 것은 그 파일을 지을 때 다 넣는다")
     olds = [old.strip() for old, _ in changes.replace]
     for (old, new), bare in zip(changes.replace, olds):
         if not bare:
@@ -264,10 +279,10 @@ def check_change_shape(changes: Changes) -> None:
         for j, (_, new) in enumerate(changes.replace):
             if i != j and a in new:
                 raise ArgsError(f"조각 「{a}」 가 다른 조각의 새 글 「{new}」 안에 든다 — 한 부름에 하나씩 준다")
-    for file in changes.insert:
-        file = pathlib.Path(file)
-        if not file.is_file() or file.stat().st_size == 0:
-            raise ArgsError(f"넣을 파일이 없거나 비었다: {file}")
+    for key, files in changes.plain_files():
+        for file in map(pathlib.Path, files):
+            if not file.is_file() or file.stat().st_size == 0:
+                raise ArgsError(f"{PLAIN_WORD[key][0]} 파일이 없거나 비었다: {file}")
     if changes.after is not None:
         if not changes.insert:
             raise ArgsError("--after 는 --insert-from 과 함께만 준다")
@@ -281,16 +296,19 @@ def check_changes(changes: Changes, app: str) -> None:
     손(change_doc.ps1)이 다시 가린다."""
     if app not in EDITABLE_APPS:
         raise EcmError(f"이 꼴의 문서는 고치지 못한다({app or '모름'}) — {' · '.join(sorted(EDITABLE_APPS))} 만")
-    for key, given in (("replace", changes.replace), ("insert", changes.insert)):
+    for key, given in (("replace", changes.replace), *changes.plain_files()):
         if given and app not in EDIT_CHANGES[key].apps:
             raise ArgsError(f"이 문서({app})에는 바꿀 것 {key} 를 못 한다 — {' · '.join(EDIT_CHANGES[key].apps)} 만 받는다")
     check_change_shape(changes)
     for old, _ in changes.replace:
         if app == "Word" and len(old.strip()) > WORD_FIND_MAX:
             raise ArgsError(f"워드는 {WORD_FIND_MAX} 자가 넘는 조각을 못 찾는다 — 더 짧은 조각을 준다")
-    for file in changes.insert:
-        if pathlib.Path(file).suffix.lower() not in INSERT_FAMILY[app]:
-            raise ArgsError(f"넣을 파일의 꼴({pathlib.Path(file).suffix})이 이 문서({app})에 안 맞는다 — {' · '.join(INSERT_FAMILY[app])} 만 넣는다")
+    for key, files in changes.plain_files():
+        what, does = PLAIN_WORD[key]
+        for file in files:
+            if pathlib.Path(file).suffix.lower() not in PLAIN_FAMILY[app]:
+                raise ArgsError(f"{what} 파일의 꼴({pathlib.Path(file).suffix})이 이 문서({app})에 안 맞는다 — "
+                                f"{' · '.join(PLAIN_FAMILY[app])} 만 {does}")
     if changes.after is not None and app == "Word":
         raise ArgsError("워드는 본문 끝에만 넣는다 — --after 를 빼고 준다")
 
@@ -298,17 +316,26 @@ def check_changes(changes: Changes, app: str) -> None:
 def change_document(path: pathlib.Path, app: str, changes: Changes, *, wait: float = WINDOW_WAIT) -> Changed:
     """편집으로 열린 그 문서를 창 안에서 고치고 저장한다(창은 남긴다). 바꿀 것이 비면 저장 안 된 고침이 있을 때만 저장한다.
 
-    못 할 까닭이 있으면 아무것도 안 고치고 ``EcmError``(조각이 0 번 · 여러 번 · 수식 칸 · 넣을 자리 밖 · 그 문서가 안 떴다). 고치다
-    멈추면 고친 것까지 대고 ``EcmError`` — 그 판은 저장하지 않아 창에만 남는다."""
+    못 할 까닭이 있으면 아무것도 안 고치고 ``EcmError``(조각이 0 번 · 여러 번 · 수식 칸 · 넣을 자리 밖 · 구조 · 보호로 잠긴 문서 · 그
+    문서가 안 떴다). 고치다 멈추면 고친 것까지 대고 ``EcmError`` — 그 판은 저장하지 않아 창에만 남는다. 갈아 끼우다 멈추면 어디까지
+    갔나와 창의 문서를 옛 판으로 되돌렸나를 댄다(``rebuild_stopped_word``)."""
     check_changes(changes, app)
     spec = {"replace": [{"old": old.strip(), "new": new} for old, new in changes.replace],
-            "insert": [str(pathlib.Path(f).resolve()) for f in changes.insert], "after": changes.after}
+            "insert": [str(pathlib.Path(f).resolve()) for f in changes.insert], "after": changes.after,
+            "rebuild": str(pathlib.Path(changes.rebuild).resolve()) if changes.rebuild is not None else None}
     work = pathlib.Path(tempfile.mkdtemp(prefix="ecm-change-"))
     try:
         ops = work / "ops.json"
         ops.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
         proc = _powershell(CHANGE_SCRIPT, "-Path", str(path), "-App", app, "-Ops", str(ops), "-WaitSeconds", str(int(wait)),
                            timeout=wait + CHANGE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        if changes.rebuild is None:
+            raise
+        # 시한에 끊긴 손은 결과 줄을 못 낸다 — 옛 것을 걷다 끊겼을 수 있으니 섞인 판으로 본다
+        raise RebuildStopped(rebuild_stopped_word(
+            {"why": f"고치는 손이 {wait + CHANGE_TIMEOUT:.0f} 초 안에 안 끝나 끊었다",
+             "rebuild": {"reached": "어디까지 갔는지 모른다", "window": REBUILD_WINDOW_TOUCHED}}, "")) from None
     finally:
         shutil.rmtree(work, ignore_errors=True)
     out = proc.stdout.decode("utf-8", "replace").strip()
@@ -320,9 +347,33 @@ def change_document(path: pathlib.Path, app: str, changes: Changes, *, wait: flo
         raise EcmError(f"{wait:.0f} 초 안에 열린 그 문서를 못 찾았다 — 아무것도 안 고쳤다. 문서가 닫혔으면 edit 로 다시 연다")
     if proc.returncode == CHANGE_REFUSED:
         raise EcmError(f"{got.get('why') or '못 고칠 까닭이 있다'} — 아무것도 안 고쳤다")
+    if changes.rebuild is not None:
+        raise RebuildStopped(rebuild_stopped_word(got, out or proc.stderr.decode("utf-8", "replace").strip()))
     done = "; ".join(f"{a.get('where')} {a.get('op')}" for a in applied) or "없음"
     raise EcmError(f"{got.get('why') or out or proc.stderr.decode('utf-8', 'replace').strip()} — 고친 것: {done}. 저장하지 않았다 — "
                    "창에 그 판이 떠 있으니 사람이 보고 되돌리거나(Ctrl+Z) 그대로 둔다")
+
+
+# 갈아 끼우다 멈춘 창의 상태 — 고치는 손(change_doc.ps1 의 $WINDOW_*)이 결과 줄의 rebuild.window 에 싣는다
+REBUILD_WINDOW_UNTOUCHED, REBUILD_WINDOW_TOUCHED = "untouched", "touched"
+REBUILD_WINDOW_RESTORED, REBUILD_WINDOW_REBUILT = "restored", "rebuilt"
+REBUILD_WINDOW_MIXED = "창의 문서는 갈아 끼우다 만 채 떠 있다 — preview-checkin 을 부르지 않는다(그 판을 저장한다)"
+REBUILD_WINDOW_WORD = {
+    REBUILD_WINDOW_UNTOUCHED: "창의 문서는 손대지 않았다",
+    REBUILD_WINDOW_TOUCHED: REBUILD_WINDOW_MIXED,
+    REBUILD_WINDOW_RESTORED: "창의 문서도 옛 판으로 되돌렸다",
+    REBUILD_WINDOW_REBUILT: "창의 문서는 새 내용으로 다 갈아 끼운 채 저장만 못 했다",
+}
+
+
+def rebuild_stopped_word(got: dict, raw: str) -> str:
+    """갈아 끼우다 멈춘 상태를 사람 말로 — 고치는 손이 낸 ``rebuild``(어디까지 갔나의 글 · 창의 상태)에서 짓는다. 모르는 상태는
+    섞인 판으로 본다(안전한 쪽). ``raw`` 는 손의 끝 줄이 없을 때 대신 댈 출력이다. 손은 멈추면 저장하지 않는다 — 디스크의 받은
+    파일은 늘 옛 판이다."""
+    state = got.get("rebuild") or {}
+    window = REBUILD_WINDOW_WORD.get(state.get("window"), REBUILD_WINDOW_MIXED)
+    return (f"{got.get('why') or raw} — 갈아 끼우다 멈췄다({state.get('reached') or '손대기 전'}). 저장하지 않았다 — 디스크의 받은 "
+            f"파일은 옛 판 그대로이고, {window}")
 
 
 def save_window(path: pathlib.Path) -> bool:
@@ -1229,11 +1280,16 @@ def reader_path() -> pathlib.Path:
 READER_UNREADABLE = "[못 읽는 꼴]"   # 읽는 손(read-drm.ps1)이 받는 확장자가 아닌 파일에 다는 줄 머리 — 그 꼴은 화면(open)으로 넘긴다
 
 
-def extract_text(path: pathlib.Path, *, reader: pathlib.Path | None = None, picks: tuple[str, ...] = ()) -> tuple[str, str]:
+DATA_EXT = ".json"   # 읽는 손이 셈할 자료(-Json)를 -OutDir 에 두는 꼴 — drm-office-read 의 $DATA_EXT 와 같은 글(Fasoo 가 안 감싼다)
+
+
+def extract_text(path: pathlib.Path, *, reader: pathlib.Path | None = None, picks: tuple[str, ...] = (),
+                 data: dict | None = None) -> tuple[str, str]:
     """받은 파일을 drm-office-read 의 읽는 손에 넘겨 (글자, 그 손의 한 줄)을 낸다. 평문은 임시 폴더째 바로 지운다.
 
     ``-NoKeep`` 을 준다 — 읽는 손이 제 자리에 한 벌 더 남기면 등급 문을 안 지나는 사본이 생긴다. ``picks`` 는 읽는 손의 고름 인자
-    (``pick_args`` 가 짓는다) 그대로다."""
+    (``pick_args`` 가 짓는다) 그대로다. ``data`` 를 주면(셈할 자료를 부른 고름) 읽는 손이 낸 ``.json`` 글을 ``data["json"]`` 에 담는다 —
+    임시 폴더가 지워지기 전에. 그 손이 자료를 안 냈으면 진다."""
     reader = reader or reader_path()
     if not reader.exists():
         raise ReadError(f"글자를 뽑는 손이 없다: {reader} — 스킬 drm-office-read 가 깔렸는지 본다")
@@ -1248,29 +1304,47 @@ def extract_text(path: pathlib.Path, *, reader: pathlib.Path | None = None, pick
         if proc.returncode != 0 or not texts:
             why = summary or (lines[-1] if lines else proc.stderr.decode("utf-8", "replace").strip()[-300:])
             raise ReadError(f"읽는 손이 글자를 못 냈다 — {why or '까닭 없음'}")
+        if data is not None:
+            data["json"] = read_reader_data(out_dir)
         return texts[0].read_text(encoding="utf-8-sig"), summary
     finally:
         shutil.rmtree(out_dir, ignore_errors=True)
 
 
-def pick_args(sheets: str = "", slides: str = "", max_cells: int | None = None, pages: str = "") -> tuple[str, ...]:
-    """read 의 고름(``--sheets`` · ``--slides`` · ``--pages`` · ``--max-cells``)을 읽는 손의 인자로 — 엑셀 시트는 이름을 / 로 잇고(시트
-    이름에 못 드는 글자다 · 이름은 앞뒤 빈칸까지 그대로 넘긴다), 파워포인트 장 · 워드 쪽은 번호를 쉼표로 잇는다."""
+def read_reader_data(out_dir: pathlib.Path) -> str:
+    """읽는 손이 ``-OutDir`` 에 둔 셈할 자료(이름 차례로 첫 ``.json``)의 글 — 없으면 진다."""
+    found = sorted(out_dir.glob(f"*{DATA_EXT}"))
+    if not found:
+        raise ReadError("읽는 손이 셈할 자료(.json)를 안 냈다")
+    return found[0].read_text(encoding="utf-8")
+
+
+def pick_args(sheets: str = "", slides: str = "", max_cells: int | None = None, pages: str = "", *, range_: str = "",
+              outline: bool = False, data: bool = False) -> tuple[str, ...]:
+    """read 의 고름(``--sheets`` · ``--range`` · ``--slides`` · ``--pages`` · ``--max-cells`` · ``--outline`` · ``--json``)을 읽는 손의 인자로
+    — 엑셀 시트는 이름을 / 로 잇고(시트 이름에 못 드는 글자다 · 이름은 앞뒤 빈칸까지 그대로 넘긴다), 시트 안 범위는 「시트!A1 주소」를
+    / 로 이은 글 그대로, 파워포인트 장 · 워드 쪽은 번호를 쉼표로 잇는다. 구조만(-Outline) · 셈할 자료(-Json)는 깃발 하나다."""
     out: tuple[str, ...] = ()
     if sheets:
         out += ("-Sheets", sheets)
+    if range_.strip():
+        out += ("-Range", range_.strip())
     if slides.strip():
         out += ("-Slides", slides.strip())
     if pages.strip():
         out += ("-Pages", pages.strip())
     if max_cells is not None:
         out += ("-MaxCells", str(max_cells))
+    if outline:
+        out += ("-Outline",)
+    if data:
+        out += ("-Json",)
     return out
 
 
 def picks_of(args) -> tuple[str, ...]:
     """read 명령의 인자에서 고름 — ``pick_args`` 의 한 자리."""
-    return pick_args(args.sheets, args.slides, args.max_cells, args.pages)
+    return pick_args(args.sheets, args.slides, args.max_cells, args.pages, range_=args.range, outline=args.outline, data=args.data_json)
 
 
 def text_dir() -> pathlib.Path:
@@ -1408,8 +1482,10 @@ def check_readable(ecm: Ecm, object_id: str, *, ai_ok: bool = False, stopped: st
 
 
 def read_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool = False,
-                  reader: pathlib.Path | None = None, ai_ok: bool = False, picks: tuple[str, ...] = ()) -> ReadResult:
+                  reader: pathlib.Path | None = None, ai_ok: bool = False, picks: tuple[str, ...] = (),
+                  data: dict | None = None) -> ReadResult:
     """보안등급을 보고(``check_readable``) → 열고 → 에이전트가 띄운 창을 닫고 → 받은 파일에서 글자를 뽑아 ``ReadResult`` 를 낸다.
+    ``data`` 는 ``extract_text`` 에 그대로 넘긴다(셈할 자료의 글을 담을 자리).
 
     닫는 것이 먼저다 — 오피스가 그 파일을 쥐고 있으면 읽는 손이 파일 머리를 못 읽는다. 받은 파일은 그 자리에 남는다.
     """
@@ -1417,7 +1493,7 @@ def read_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool 
     opened = open_document(ecm, agent, object_id, allow_picker=allow_picker)
     window = close_window(opened.path, viewer_of(opened.progid))
     try:
-        text, summary = extract_text(opened.path, reader=reader, picks=picks)
+        text, summary = extract_text(opened.path, reader=reader, picks=picks, data=data)
     except ReadError as exc:
         raise ReadError(f"{exc} — 받은 파일: {opened.path}") from exc
     return ReadResult(text, summary, opened, window)
@@ -1493,10 +1569,12 @@ def _describe_open(opened: Opened, *, gated: bool, object_id: str = "") -> list[
 
 
 def _print_changed(done: Changed) -> None:
-    """고친 뒤의 말 — 고친 것 · 넣은 것마다 한 줄과 저장했나."""
+    """고친 뒤의 말 — 고친 것 · 넣은 것 · 갈아 끼운 것마다 한 줄과 저장했나."""
     for a in done.applied:
         if a.get("op") == "replace":
             print(f"고침 · {a.get('where')}: 「{a.get('old')}」 → 「{a.get('new')}」")
+        elif a.get("op") == "rebuild":
+            print(f"갈아 끼움 · {a.get('where')}: {pathlib.Path(str(a.get('file', ''))).name}")
         else:
             print(f"넣음 · {a.get('where')}: {pathlib.Path(str(a.get('file', ''))).name}")
     print("저장했다 — 창은 그대로 떠 있다" if done.saved else "저장할 고침이 없었다 — 창의 판이 디스크의 판이다")
@@ -1543,7 +1621,8 @@ def changes_of(args) -> Changes:
     pairs = [(old, new) for old, new in args.replace or ()]
     for old_file, new_file in args.replace_file or ():
         pairs.append((read(old_file), read(new_file)))
-    return Changes(tuple(pairs), tuple(pathlib.Path(p) for p in args.insert_from or ()), args.after)
+    return Changes(tuple(pairs), tuple(pathlib.Path(p) for p in args.insert_from or ()), args.after,
+                   pathlib.Path(args.rebuild_from) if args.rebuild_from else None)
 
 
 # ── 손가락의 구현 — (명령줄 인자, ECM 서버 | None) → 종료 값 ─────────────
@@ -2062,7 +2141,7 @@ def opened_words(opened: Opened, object_id: str) -> None:
 
 def cmd_read(args, ecm: Ecm) -> int:
     """문서의 글자를 말한다 — ``--fresh`` 가 아니고 남긴 글자가 있으면 그것을, 아니면 새로 받아 뽑은 것을 내고, 준 열쇠가 지난 판이면 그렇다고 이른다.
-    고름(``--sheets`` · ``--slides`` · ``--pages``)을 주면 ``read_picked`` 로 간다."""
+    고름(``pick_args`` 의 깃발 — 구조만 · 셈할 자료도)을 주면 ``read_picked`` 로 간다."""
     picks = picks_of(args)
     if picks:
         # 명령 틀이 먼저 read_needs_agent 를 불러 받은 파일을 정해 두었다 — 그 판정 하나로 읽는다(안 불린 자리에서는 여기서 정한다)
@@ -2099,19 +2178,34 @@ def read_needs_agent(args) -> bool:
 
 def read_picked(ecm: Ecm, args, picks: tuple[str, ...], received: pathlib.Path | None) -> int:
     """고른 시트 · 장만 읽어 말한다. ``received`` (``picked_source``)가 있으면 등급 문을 지난 뒤 그 파일에서 읽고(다시 받지 않는다 · 창이 안
-    뜬다), 없으면 새로 받아 읽는다. 고른 글자는 온 판의 남긴 글자를 덮지 않고 곁의 한 장(``PICKED_WORD``)에 덮어 남긴다."""
+    뜬다), 없으면 새로 받아 읽는다. 고른 글자는 온 판의 남긴 글자를 덮지 않고 곁의 한 장(``PICKED_WORD``)에 덮어 남긴다. 셈할 자료
+    (``--json``)를 불렀으면 그 장 곁에 같은 이름의 ``.json`` 으로 남기고(``keep_data``) 그 자리를 이른다."""
+    data = {} if args.data_json else None
     if received is not None:
         check_readable(ecm, args.object_id, ai_ok=args.ai_ok)
-        text, summary = extract_text(received, picks=picks)
+        text, summary = extract_text(received, picks=picks, data=data)
         head = "\n".join([summary or "[읽음]", f"받은 파일에서 다시 읽었다(문서를 다시 받지 않았다 · 창도 안 떴다): {received}"])
     else:
-        got = read_document(ecm, Agent.from_env(), args.object_id, allow_picker=args.allow_picker, ai_ok=args.ai_ok, picks=picks)
+        got = read_document(ecm, Agent.from_env(), args.object_id, allow_picker=args.allow_picker, ai_ok=args.ai_ok, picks=picks, data=data)
         text, summary, received = got.text, got.summary or "[읽음]", pathlib.Path(got.opened.path)
         head = "\n".join([summary, *_describe_open(got.opened, gated=True), f"창: {WINDOW_WORD[got.window]}"])
     tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))
     path = keep_text(text, summary, received, args.object_id, suffix=PICKED_WORD)
+    if data is not None:
+        data_path = keep_data(data["json"], path)
+        head += "\n" + DATA_KEPT_WORD.format(path=data_path)
     _tell_text(f"{head}\n고른 것만 읽었다({' '.join(picks)}) — 온 판의 남긴 글자는 그대로다", text, path, as_file=args.as_file)
     return EXIT_OK
+
+
+DATA_KEPT_WORD = "셈할 자료를 남겼다: {path} — 코드로 읽는다(꼴은 스킬 drm-office-read 0 절 · 아래 글은 그 부름의 목차다)"
+
+
+def keep_data(json_text: str, text_path: pathlib.Path) -> pathlib.Path:
+    """셈할 자료 글을 남긴 고른 글자 장 곁에 같은 이름의 ``.json`` 으로 쓰고 그 경로를 낸다 — 같은 문서의 다음 고른 읽기가 덮는다."""
+    path = text_path.with_suffix(DATA_EXT)
+    path.write_text(json_text, encoding="utf-8")
+    return path
 
 
 def _change_and_maybe_plan(ecm: Ecm, args, path: pathlib.Path, changes: Changes, *, opened_now: bool) -> int:
@@ -2119,9 +2213,12 @@ def _change_and_maybe_plan(ecm: Ecm, args, path: pathlib.Path, changes: Changes,
     if not changes.empty():
         try:
             _print_changed(change_document(path, OFFICE_BY_EXT[path.suffix.lower()], changes))
+        except RebuildStopped as exc:
+            raise RebuildStopped(rebuild_failed_word(exc, args.object_id)) from exc
         except EcmError as exc:
-            if opened_now:
-                raise EcmError(change_failed_word(exc, args.object_id)) from exc
+            if opened_now:   # 방금 잠근 문서 — 잠금과 다시 부르는 길을 그 바꿀 것의 말로 붙인다
+                word = rebuild_failed_word if changes.rebuild is not None else change_failed_word
+                raise EcmError(word(exc, args.object_id)) from exc
             raise
     if args.desc:
         _print_checkin_plan(prepare_checkin(ecm, path, args.object_id, args.desc, ai_ok=args.ai_ok))
@@ -2134,6 +2231,13 @@ def change_failed_word(exc: Exception, object_id: str) -> str:
     """방금 편집으로 연 문서를 못 고쳤을 때의 말 — 잠겼으니 다시 고치거나 편집취소하는 길."""
     return (f"{exc} — 문서는 편집으로 열려 있고 서버에서 잠겼다. 조각을 고쳐 change {object_id} <받은 파일> 로 "
             f"다시 부르거나, 그만두면 {CANCEL_NEXT.format(object_id=object_id)}")
+
+
+def rebuild_failed_word(exc: Exception, object_id: str) -> str:
+    """갈아 끼우다 멈췄을 때의 말 — 편집 열기에서든 change 에서든 문서는 잠긴 채다. 다시 부르면 창에 선 것을 통째로 다시 갈아 끼우고,
+    그만두면 잠금을 푼다(서버의 판은 그대로다)."""
+    return (f"{exc} — 문서는 편집으로 열려 있고 서버에서 잠겼다. 까닭을 고쳐 change {object_id} <받은 파일> --rebuild-from <파일> 로 "
+            f"다시 부르면 창에 선 것을 통째로 다시 갈아 끼운다. {CANCEL_NEXT.format(object_id=object_id)}")
 
 
 def next_change_words(object_id: str) -> None:
@@ -2400,7 +2504,8 @@ def _pre_change(args) -> tuple[Changes, pathlib.Path]:
     """change 의 값 — (바꿀 것, 그 문서를 편집으로 받은 파일). cmd_change 도 이것으로 받는다."""
     changes = changes_of(args)
     if changes.empty() and not args.desc:
-        raise ArgsError("바꿀 것(--replace · --replace-file · --insert-from)을 하나는 준다 — 올리기만 보려면 preview-checkin")
+        given = " · ".join(ARGS[key][0][0] for key in EDIT_CHANGE_ARGS if key != "after")   # --after 는 자리일 뿐 바꿀 것이 아니다
+        raise ArgsError(f"바꿀 것({given})을 하나는 준다 — 올리기만 보려면 preview-checkin")
     check_change_shape(changes)
     return changes, checkout_file(args.path, _object_id(args.object_id))
 
@@ -2553,9 +2658,16 @@ ARGS = {
                                      help="짧은 문서도 글자를 대화에 싣지 않고 남긴 파일의 경로만 낸다 — 긴 문서는 이 깃발 없이도 그렇게 된다")),
     "sheets": (("--sheets",), dict(default="", help="엑셀에서 읽을 시트 — 이름을 / 로 잇는다(목차의 이름 그대로). 먼저 read 로 글 맨 위 「목차」를 보고 고른다")),
     "pages": (("--pages",), dict(default="", help="워드 · PDF 에서 읽을 쪽 번호 — 쉼표로 잇는다. 먼저 read 로 「목차」(쪽 · 머리말)를 보고 고른다")),
-    "max_cells": (("--max-cells",), dict(type=int, default=None, help="엑셀 한 부름이 값을 받는 칸 수의 한도 — 다 못 읽은 시트를 --sheets 로 골라 "
-                                                                       "올린다(0 은 한도 없음 · 오래 걸린다)")),
+    "max_cells": (("--max-cells",), dict(type=int, default=None, help="엑셀 한 부름이 읽을 글로 받는 칸 수의 한도(0 은 한도 없음) — 넘친 "
+                                                                       "시트의 뒤는 --range 로 그 자리만, 셈할 값은 --json(한도 없이 다)으로 받는다")),
     "slides": (("--slides",), dict(default="", help="파워포인트에서 읽을 장 번호 — 쉼표로 잇는다. 먼저 read 로 「목차」를 보고 고른다")),
+    "range": (("--range",), dict(default="", help="엑셀 시트 안에서 읽을 범위 — 「시트!A1 주소」(보기 Data!A100:J200 · Data!5:20), 여럿은 / 로 "
+                                                 "잇는다. 목차의 범위 안에서 고른다(넘친 자리는 잘라 받는다)")),
+    "outline": (("--outline",), dict(action="store_true", help="구조만 받는다 — 엑셀은 목차와 시트마다 앞 몇 행, 파워포인트는 장 제목, "
+                                                               "워드 · PDF 는 쪽 수와 머리말. 다른 고름과 함께 주지 않는다")),
+    "data_json": (("--json",), dict(action="store_true", dest="data_json",
+                                    help="엑셀의 고른 값을 칸 한도 없이 다 셈할 자료(.json — 수는 수 · 날짜는 ISO 글)로도 남긴다. "
+                                                     "글은 목차뿐이다")),
     "fresh": (("--fresh",), dict(action="store_true",
                                  help="남겨 둔 글자가 있어도 문서를 다시 받는다 — 표 · 그림을 뜨려고 받은 파일이 있어야 하거나 남긴 글자가 이상할 때")),
     "path": (("path",), dict(help="edit 가 낸 받은 파일")),
@@ -2566,6 +2678,9 @@ ARGS = {
     "insert_from": (("--insert-from",), dict(action="append", default=[], metavar="파일",
                                              help="평문 파일(대화에서 지은 덱 · 통합 문서 · 문서)을 열린 문서로 옮긴다(여러 번 · 준 차례로)")),
     "after": (("--after",), dict(type=int, default=None, help="파워포인트 장 · 엑셀 시트 번호 — 그 뒤에 넣는다(0 은 맨 앞 · 안 주면 끝)")),
+    "rebuild_from": (("--rebuild-from",), dict(default=None, metavar="파일",
+                                               help="열린 문서의 내용을 이 평문 파일(자료로 다시 지은 덱 · 통합 문서 · 문서)의 것으로 통째로 "
+                                                    "갈아 끼운다 — 다른 바꿀 것과 함께 안 준다")),
     "desc_opt": (("--desc",), dict(default="", help="수정 내용 — 주면 고친 뒤 올리기 미리 보기와 확인 열쇠까지 낸다")),
     "desc": (("--desc",), dict(required=True, help="수정 내용 — 편집완료 창의 글칸 · 동료가 판 이력에서 읽을 한 줄")),
     "confirm_checkin": (("--confirm",), dict(required=True, help="preview-checkin(또는 --desc 를 준 edit · change)이 낸 확인 열쇠")),
@@ -2608,6 +2723,10 @@ EDIT_CHANGES = {
     "insert": Change(("insert_from", "after"), ("Word", "Excel", "PPT"),
                      "끼워 넣기 — 평문 파일의 장(파워포인트) · 시트(엑셀)를 --after 뒤에, 본문(워드)을 끝에 옮긴다. 옮긴 장은 받는 덱의 "
                      "디자인을 따른다", unmeasured=("Word",)),
+    "rebuild": Change(("rebuild_from",), ("Word", "Excel", "PPT"),
+                      "갈아 끼우기 — 평문 파일 하나의 시트(엑셀 · 시트 사이 수식과 이름은 이 문서 안을 가리킨다) · 장(파워포인트 · "
+                      "받는 덱의 마스터와 장 크기를 입는다) · 본문(워드)으로 옛 내용을 통째로 바꾼다. 홀로만 준다 · 멈추면 저장하지 않는다",
+                      unmeasured=("Word",)),
 }
 EDITABLE_APPS = frozenset(app for c in EDIT_CHANGES.values() for app in c.apps)   # 편집 패스가 고치는 앱 — 표의 apps 칸에서
 EDIT_CHANGE_ARGS = tuple(a for c in EDIT_CHANGES.values() for a in c.flags)
@@ -2655,7 +2774,8 @@ FINGERS = {
     "open": Finger("보기", "문서를 받아 화면에 띄운다(창이 남는다 · 사람이 보는 창이라 등급 문을 안 지난다 — 글자 · 그림은 read 로)",
                    ("object_id", "allow_picker"), cmd_open, agent=True),
     "read": Finger("보기", "문서를 받아 글자를 뽑고 창을 닫는다 — 글자는 문서 열쇠로 남고, 같은 열쇠는 남긴 글자로 답한다",
-                   ("object_id", "allow_picker", "ai_ok", "as_file", "fresh", "sheets", "slides", "pages", "max_cells"), cmd_read, agent=read_needs_agent),
+                   ("object_id", "allow_picker", "ai_ok", "as_file", "fresh", "sheets", "slides", "pages", "max_cells", "range", "outline",
+                    "data_json"), cmd_read, agent=read_needs_agent),
     "edit": Finger("편집", "잠그고 읽기 쓰기로 연다 — 바꿀 것을 주면 열린 창에서 고쳐 저장하고, --desc 면 올리기 미리 보기까지",
                    ("object_id", "ai_ok", *EDIT_CHANGE_ARGS, "desc_opt"), cmd_edit, mutating=True, check=_pre_edit, agent=True),
     "change": Finger("편집", "편집으로 열린 그 문서를 창 안에서 고쳐 저장한다(창은 남긴다) — --desc 면 올리기 미리 보기까지",

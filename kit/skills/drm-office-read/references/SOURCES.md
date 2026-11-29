@@ -2,27 +2,44 @@
 
 보관한 원문은 없다. 빌린 자리와, 같은 읽는 법을 쥔 곳을 적는다.
 
-## 같은 읽는 법을 쥔 곳 — 이 스킬의 읽는 법(`office-read.ps1`)을 고치면 「닿는 자리」로 든다
+## 같은 읽는 법을 쥔 곳 — 이 스킬의 읽는 법(`office-read.ps1` 이 싣는 조각들)을 고치면 「닿는 자리」로 든다
 
 | 어디 | 어떻게 따라가나 | 무엇이 같은가 |
 |---|---|---|
-| mail-secretary `secretary/office_read.ps1` · `secretary/office.py` | **부른다** — 홈에 깔린 이 스킬의 `scripts/office-read.ps1` 을 점 소싱하고 계약 판(`$DRM_OFFICE_READ_CONTRACT`)을 제가 아는 판과 견주며, 남긴 글자 함수(`Get-KeptPrint` · `Find-KeptText` · `Save-KeptText`)가 있나를 이름으로 잰다. 그 저장소에는 제 꼴(JSON 한 줄)의 본체만 남는다 | 띄우기 · Job · 엑셀 `Value2` + 서식 · 묶음 펴기 · 글 밖 셈 · 남긴 글자의 자리 · 이름 · 지문 · 꼴 전부 |
-| atelier `app/ps/xlsx_text.ps1` · `app/ps/pptx_text.ps1` · `app/ps/word_pkg.ps1` | **일부러 갈랐다** — 평문 길과 같은 글자를 내야 하는 제 계약 · 골든이 있어 이 스킬을 안 부른다. 결함의 종류는 같으니 고친 결함을 저쪽에서도 찾아본다 | 앱 띄우기 · 시한 · 객체 모델에서 뽑기(워드는 `WordOpenXML` 되감기라 다르다) |
+| mail-secretary `secretary/office_read.ps1` · `secretary/office.py` | **부른다** — 홈에 깔린 이 스킬의 `scripts/office-read.ps1` 을 점 소싱하고, 남긴 글자 함수(`Get-KeptPrint` · `Find-KeptText` · `Save-KeptText`)가 있나를 이름으로 잰다. 그 저장소에는 제 꼴(JSON 한 줄)의 본체만 남는다 | 띄우기 · Job · 엑셀 `Value2` + 서식 · 묶음 펴기 · 글 밖 셈 · 남긴 글자의 자리 · 이름 · 지문 · 꼴 전부 |
+| atelier `app/ps/xlsx_text.ps1` · `app/ps/pptx_text.ps1` · `app/ps/word_pkg.ps1` | **일부러 갈랐다** — 평문 길과 같은 글자를 내야 하는 제 계약 · 골든이 있어 이 스킬을 안 부른다. 결함의 종류는 같으니 고친 결함을 저쪽에서도 찾아본다 | 앱 띄우기 · 시한 · 객체 모델에서 뽑기(워드는 `WordOpenXML` 되감기라 다르다) · 엑셀 칸 서식을 XML 스프레드시트 한 번으로 받기(아래 절) |
 | 동료 `sejuone-cloud/pgpt-one-click-connect` `app/optional-skills/office-com-read` | **일부러 갈랐다** — 이 스킬에서 갈라져 나가 각자 넓어진다. 빌릴 때는 규격만(아래 절) | 읽기 · 그림 꺼내기 · 세션 규칙 |
 
 ## 빌린 자리 — 엑셀 값 한 번에 받기 · 묶음 재귀 · 오류 칸 이름
 
 - **어디서** — mail-secretary `secretary/office_read.ps1` 의 `Format-Cell`(9f9cf9b) · 동료 `office-com-read/scripts/read-office.ps1` 의
   `Write-PPTShape` 와 오류 칸 표(2ef0ddb3f65c)
-- **어떻게 따라가나** — 손으로 따라간다. 좌표는 `office-read.ps1` 의 그 함수 머리에 있다
+- **어떻게 따라가나** — 손으로 따라간다. 좌표는 그 몫을 받은 함수 머리에 있다 — 칸 서식 갈래 `Get-CellFormatKind` 와 오류 칸 표를 쓰는
+  `Format-CellText`(`shape-text.ps1`) · 묶음 펴기 `Get-PptLeafShapes`(`office-base.ps1`)
 
 | 짝 | 무엇 | 여기서 |
 |---|---|---|
-| 손잡이 | 시트 `Value2` 한 번 · 열마다 첫 자료 줄의 `NumberFormat` 하나 · 묶음 `GroupItems` 재귀 · `Value2` 의 음수 정수 → 오류 이름 | 가져왔다 |
+| 손잡이 | 시트 값 한 번 · 묶음 `GroupItems` 재귀 · `Value2` 의 음수 정수 → 오류 이름 · 서식 코드를 칸 글의 갈래로 가르는 규칙 | 가져왔다. 열마다 첫 자료 줄의 `NumberFormat` 하나를 묻던 몫은 걷었다 — 칸 서식은 아래 「XML 스프레드시트」 절의 길이 든다 |
 | 난간 | 한 칸짜리 시트는 스칼라로 온다 · 묶음 깊이 상한 · 묶음이 든 개체 틀(Type 14) | 가져왔다 |
 | 실측 | 비서: 121초 → 6.2초 · `########` 0. 여기: 2000×30 이 140초 → 4초 · 묶음 셈 1 → 3(#232) | 같은 PC 에서 다시 쟀다 |
-| 곁말 | 통화 · 사용자 꼴 · 칸마다 다른 꼴은 날값 | SKILL.md 3 절에 옮겼다 |
+| 곁말 | 통화 · 사용자 꼴은 날값 | SKILL.md 3 절에 옮겼다 |
 | 검사 | 비서는 `_check/office_check.py` · 동료는 `tests/Test-OfficeRead.ps1`(안 읽었다) | 영구 검사는 안 두었다(check-design 1 절 — 돌려 보면 보인다) |
+
+## 빌린 자리 — 엑셀 칸 서식을 XML 스프레드시트 한 번으로
+
+- **어디서** — atelier `app/ps/xlsx_text.ps1` 머리말(「값은 한 번에, 서식도 한 번에」 · 「서식은 어디서」 · 「엑셀 COM 함정」)과
+  `app/xlsx_com.py` 의 `_XMLSS_NAMED` · `_fmt_of` · `_formats`(0326d29e). 읽은 범위는 그 셋까지다 — 그 앱의 날짜 판정 · 화면 글자 역산
+  (`doctext._shown`)은 안 읽었다
+- **어떻게 따라가나** — 규격만 빌리고 코드는 안 부른다(**일부러 갈랐다** — 저쪽은 평문 길과 같은 글자를 내야 하고 이쪽은 판단의 재료다).
+  손잡이는 `Get-ExcelCellFormats` · `ConvertFrom-CellFormatXml`(`read-excel.ps1`), 이름 표는 `$XL_NAMED_FORMAT`(`office-values.ps1`)
+
+| 짝 | 무엇 | 여기서 |
+|---|---|---|
+| 손잡이 | 범위의 `Value(xlRangeValueXMLSpreadsheet)` 한 번 → 스타일마다 서식 코드 · 칸마다 스타일 | 가져왔다 — 읽을 글이 받는 범위째 한 번 |
+| 난간 | `ss:Index` 가 건너뛴 빈 칸 · 가로 병합(`ss:MergeAcross`)이 다음 칸을 민다 · 스타일 없는 칸은 `Default` · 내장 서식은 이름으로 적힌다(`Percent` · `Short Date` …) | 가져왔다. 이름은 코드가 아니라 갈래만 가르는 대표 코드로 옮긴다 — 저쪽의 `[ENG]` 머리 · `aaa` 되돌리기는 갈래에 안 닿아(대괄호는 걷고 `d` 는 날짜 그대로) 안 가져왔다. 여기서 더했다 — 칸에 스타일이 없으면 행(`Row ss:StyleID`) · 열(`Column ss:StyleID` · `ss:Span`)의 스타일을 먼저 본다 · 행의 `ss:Span` 이 이은 빈 행을 센다 · 덩이를 못 받거나 못 풀면 서식 없이 값 그대로 읽는다 · 글 칸의 제어 글자에 안 넘어지게 글자 검사를 끈다(저쪽이 이 셋을 겪었는지는 안 읽었다) |
+| 실측 | 저쪽: 한국어 엑셀의 `NumberFormat` 은 화면 꼴(「G/표준」 · `[빨강]` · 안 감싼 `/` 가 `-`) · 2000×30 의 덩이가 93ms · 내장 0 ~ 58 을 심어 읽은 이름 목록 | 여기서 다시 쟀다 — 한국어 엑셀의 `NumberFormat` 이 「G/표준」을 냈고, 칸 한도 끝(20 만 칸)의 덩이가 1,100 만 자 · 받기 404ms · 풀기 104ms(`[xml]`) |
+| 곁말 | `Value2` 는 한 칸짜리 범위에서 스칼라 · 날짜는 일련번호 · `Range.Text` 는 열 너비를 탄다 | 여기는 값을 `Value(xlRangeValueDefault)` 로 받아 날짜가 칸마다 날짜로 온다 — 서식은 수 칸의 꼴과 날짜 칸의 글 꼴만 고른다 |
+| 검사 | 저쪽 검사는 파이썬 쪽을 부른다 | 영구 검사는 안 두었다 — 견줌 도구(`docs/drafts/hands-tree/same-bytes/drm-office-read`)의 엑셀 걸음이 서식 갈래를 앞뒤로 견준다 |
 
 ## 빌린 자리 — 상류 `office-com-read` 의 그림 꺼내기
 
@@ -68,7 +85,7 @@
 같은 상류의 `read-office.ps1`(`$PptWasRunning` · 열기 전후 `Presentations.Count` · 끝에서 열린 문서 수를 세고 끄기)과
 `capture-office-images.ps1` 의 `Close-OfficeCapture` 가 든 규칙이다. 우리 네 스크립트는 그 난간 없이 끝에서 `Quit()` 을
 불러, 사람이 쓰던 파워포인트와 저장 안 한 발표를 경고 없이 닫았다. 문서를 닫고 앱을 끄는 규칙은 `scripts/office-session.ps1`
-한 자리에 두고 스크립트가 점 소싱한다. 띄운 프로세스를 끝내는 판정은 그 규칙 위에 선 `scripts/office-read.ps1` 의
+한 자리에 두고 스크립트가 점 소싱한다. 띄운 프로세스를 끝내는 판정은 그 규칙 위에 선 `scripts/office-base.ps1` 의
 `Close-OfficeApps` 하나다 — 글자를 뽑는 손과 그림을 뜨는 손 둘이 다 그것을 부른다.
 
 | 짝 | 무엇 | 여기서 |

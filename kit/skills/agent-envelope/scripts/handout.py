@@ -8,9 +8,11 @@
 """
 
 HANDED_OUT = {
-    "runner_common.py": ("CLAUDE_DROP_ENV", "CLAUDE_MODEL_RE", "CREATE_NO_WINDOW", "DEFAULT_TIMEOUT_SEC", "POLL_SEC", "PROMPT_ENCODINGS",
-                         "STDERR_TAIL_CHARS", "base_parser", "claude_head", "claude_quota", "config_dir", "exit_table", "footer_line",
-                         "kill_tree", "loopback_proxy", "main", "npm_head", "read_prompt", "remove", "watch", "wrap_up", "write",
+    "runner_common.py": ("BASE_URL_ENV", "CLAUDE_MISSING", "CLAUDE_STREAM_ARGS", "CREATE_NO_WINDOW", "DEFAULT_TIMEOUT_SEC", "Halt",
+                         "HARNESS_TREES", "NOT_LAUNCHED", "Refused", "STDERR_TAIL_CHARS", "base_parser", "check_claude_model",
+                         "claude_env", "claude_failure", "claude_head", "claude_result", "config_dir", "counted", "exit_table",
+                         "footer_help", "footer_line", "git_env", "loopback_proxy", "main", "npm_head", "prompt_help", "read_jsonl",
+                         "remove", "resume_cell", "shared_cells", "shared_field", "tokens_text", "trail", "watch", "wrap_up",
                          "write_answer"),
 }
 

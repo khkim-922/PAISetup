@@ -19,7 +19,8 @@
 //   기본값은 places.json 과
 //   ep_places.js 의 settings() 가 든다. 서버 · 도메인 · 호스트의 바꿈은 가짜 서버로 재는 검사(설정 저장소 _check/skills/ep-login/check_session.js)를 위해 있다.
 //
-// 내는 것 — 세션 파일(Playwright 저장 상태 꼴 {"cookies": [...], "origins": []} · 회사 도메인의 쿠키만). 종료 0 이면 표준 출력의
+// 내는 것 — 세션 파일(Playwright 저장 상태 꼴 {"cookies": [...], "origins": []} · 회사 도메인의 쿠키만 — 그 쿠키를 받은 Edge 의 포트를
+//   "edgePort" 칸에 함께 적는다. 꼴은 session_file.js 가 든다). 종료 0 이면 표준 출력의
 //   끝 줄이 그 파일의 절대 경로 하나다(앞 줄들은 사람이 읽는 경과). 종료 값은 닫힌 다섯이다(ep_exit.js 의 EXIT):
 //   0 파일이 지금 산 세션을 든다 — 새로 썼거나, Edge 에 못 붙었는데 남은 파일이 아직 산다(그때는 파일을 안 고친다)
 //   2 Edge 에 못 붙었고 남은 파일로도 안 섰다. 남은 파일이 있으면 그 절대 경로를 끝 줄로 낸다 — 부르는 쪽이 한 번 써 보고 서버가
@@ -38,15 +39,16 @@
 
 'use strict';
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const http = require('http');
 const https = require('https');
 
 // 회사 자리 값과 로그인 화면의 자 · Edge 찾기 · 종료 값은 입구와 함께 쓰는 바탕이다 — 이 손이 내놓는 이름(module.exports)도 거기서 다시 낸다
-const { PLACES, env, settings, onLoginScreen, epConfirm } = require('./ep_places.js');
+const { settings, onLoginScreen, epConfirm } = require('./ep_places.js');
 const { VERSION_MS, version, debugPorts, portsToSee } = require('./edge_process.js');
 const { EXIT, Exit, needNode } = require('./ep_exit.js');
+// 세션 파일의 자리와 꼴(받은 Edge 의 포트 칸까지)은 Edge 줄(edge_cdp.js)과 함께 보는 바탕이다
+const { sessionPath, sessionState } = require('./session_file.js');
 const SESSION_CHECK = '/common/lib_f.nsf/checksessionstatus?Openpage';             // Domino 의 세션 확인 주소 — 웹메일이 수십 초마다 부른다
 const MAX_HOPS = 12;                 // 따라가기의 걸음 상한 — 정상 넘김보다 넉넉하고, 같은 화면을 도는 넘김은 여기서 끊긴다
 const APPS = ['domino', 'ecm'];      // 앱의 차례 — 세우기 · 말이 이 차례다(부른 인자의 차례가 아니다)
@@ -324,9 +326,9 @@ const putCookies = (browser, changed) => browser.call('Storage.setCookies', { co
 
 // ── 파일 ─────────────────────────────────────────────────────────────────
 
+// 이 손이 쓸 세션 파일 — 자리는 바탕(sessionPath)이 정하고, 그 자리가 git 저장소 안이면 거절한다(종료 1)
 function sessionFile(arg) {
-  const raw = arg || env('MAILBOX_COOKIES', PLACES.session_file);
-  const out = path.resolve(raw.replace(/^~(?=$|[\\/])/, os.homedir()));
+  const out = sessionPath(arg);
   for (let dir = path.dirname(out); ; dir = path.dirname(dir)) {
     if (fs.existsSync(path.join(dir, '.git'))) {
       throw new Exit(EXIT.TOOL, `세션 파일 자리가 git 저장소(${dir}) 안이다 — 사내 앱의 열쇠라 저장소 밖(홈)에 둔다: ${out}`);
@@ -343,8 +345,9 @@ function readFileJar(file) {
   } catch { return null; }
 }
 
-function write(file, cookies, cfg) {
-  const state = { cookies: cookies.filter(c => keep(c, cfg)), origins: [] };
+// 세션 파일을 쓴다 — 남길 쿠키와 그 쿠키를 받은 Edge 의 포트(port). 내는 것: 남긴 쿠키 수
+function write(file, cookies, cfg, port) {
+  const state = sessionState(cookies.filter(c => keep(c, cfg)), port);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(temp, JSON.stringify(state));
@@ -455,7 +458,7 @@ async function harvest(cfg, opts, file, needed, browser, port) {
   const missing = missingApps(needed, stood);
   const end = harvestEnd(missing, why.ecm);
   if (end !== EXIT.OK) throw new Exit(end, notStood(end, missing, states.ecm));
-  sayKept(write(file, jar, cfg));
+  sayKept(write(file, jar, cfg, port));
   say(file);                                         // 끝 줄 — 부르는 쪽이 이 경로를 읽는다
   return EXIT.OK;
 }

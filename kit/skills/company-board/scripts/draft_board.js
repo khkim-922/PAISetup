@@ -13,7 +13,7 @@
 //                                     고친다(둘째 창을 안 연다)
 //   node draft_board.js show <글 id> --board <게시판 id>
 //                                     임시보관함의 글 하나를 편집 창으로 띄워 둔다(이미 열린 창이 있으면 앞으로 올린다)
-//   환경변수 EDGE_DEBUG_PORT(기본 9222 — 형제 스킬 ep-login 의 띄우는 손이 여는 포트)
+//   환경변수 EDGE_DEBUG_PORT(사내 세션이 사는 Edge 의 포트 — 읽는 자리와 기본값은 아래 Edge 줄)
 //   Edge 에 붙는 줄(디버깅 포트에 묻기 · CDP 한 줄 · 기다리기)은 형제 스킬 ep-login 의 scripts/edge_cdp.js 를 싣는다 — 포트를 읽는 자리와
 //   Edge 의 답 하나에 두는 시한이 거기 있다. require 로 실으면 아무것도 안 돌고 두 표(STARTS · CHANGES) · 창 전 가림(refusal) · 저장을 가리는
 //   함수(draftProof)만 내준다

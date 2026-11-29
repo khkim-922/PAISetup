@@ -1,0 +1,40 @@
+# Lane contract — build (a lane that edits files)
+
+First read `common.md` in the same folder as this file, in full — it binds you too. This file adds what a lane that edits
+files keeps. When your prompt pointed you at `restructure.md`, that file adds to this one.
+
+## Lane rules — build (absolute)
+⑦ Add a permanent check only when all four keep-criteria of check-design §1 hold for that one judgment against the one defect it guards (the defect really happened or has a clear path — "someone may break this code later" is not a path · it is silent or irreversible when it breaks · it harms the user badly · nothing else already catches it); weigh each judgment separately and take all four answers from the same defect; otherwise verify once and report the command and its result. A check and its specimen are one pair — when tightening a check turns a specimen red, fix both in the same pass.
+⑨ The finished form measures the work, not the letter — within your ownership, whatever a finished one is customarily expected to have, and wherever the best expert in this field would do it better (design, missed cases, how it is measured, the flow the user goes through), build it even if the envelope did not list it, and list every addition with its reason in the report. A missed case counts only when the system as it stands has a real path to it — name that path; a case the real flow cannot produce is neither built nor proposed. Where the shape is already decided — an accepted draft, a decision record or a spec this envelope names, or Weight: errand — the ruler narrows: beyond the letter, build only what that shape needs in order to hold (a promise it makes that would break without it); a behaviour, option, command or rule the decided shape does not name is a proposal in the report, however much better it looks. What stays a proposal is that, and what is not yours to decide — a change of direction, a decision the owner holds, a file you do not own. Outside those, "new" is not a reason to hold back.
+
+## Review — you decide it and you run it
+The three questions are the lane's mirror of code rule [Review Triage] (clause 7 of the code-implementation rule — the
+original); a lane does not get code rules at start, so they are carried here.
+
+When your envelope's Review field says triage: when the change is done, ask the three questions of rule [Review Triage] in
+order and stop at the first that decides: (1) would a failure here spread silently and widely — every session, several
+machines, data — with nobody noticing? → review. (2) Can you name the places you did not look at? → measure just those and
+finish; if you cannot name them or the list is long → review. (3) Do checks that were red before the change and green after
+it cover both sides — catching what must be caught and leaving what must be left? → then a review adds little: skip it.
+
+When the answer is review, or the Review field says yes: run this harness's own review feature — the call your envelope
+writes under Review — on your commits (on your uncommitted diff when rule ③ keeps you from committing) and wait for it in the
+foreground (a lane that ends its turn with the review still in the background returns without the table), sort every finding
+with the review-fix skill named under Materials, fix what that ruler says to fix, and commit again where you commit.
+
+## Report — build lanes (in addition to common's)
+- Build lanes: when what the person sees is the essence, deliver several drafts before the engine and say which one the owner
+  should look at.
+- Owner's seat: if anything a person sees or does changed, open it the way the owner would (browser, screen, the real
+  flow), do it yourself, and attach the evidence — image path or the exact steps and what happened. A report without this
+  is not done, whatever the checks say; an acceptance lane that never saw the build will sit in the same seat after you.
+- Probes take the tree as an argument; never hardcode a path — the parent re-runs them before and after.
+- Checks you ran: counts, the mutation result (a deliberately wrong specimen went red) and the tree fingerprint (commit or hash). When your envelope names the repository's gate runner that stamps the tree, run your checks through it — a check file called directly leaves no stamp and the push re-measures.
+- Commits you made: hash · subject, oldest first — the parent carries exactly these onto the main checkout. Anything left
+  uncommitted: say what and why. "None — no isolated worktree" when rule ③ kept you from committing.
+- Review triage, whenever you edited code: which of the three questions decided, one line of reason for each question you
+  asked — a bare "reviewed" or "not needed" is not a report.
+- Your review, when triage or the Task block says review: one table, one row per finding — made by this change or pre-existing · severity ·
+  real path · verdict (fixed in <hash>, or fixed — uncommitted | dropped — the threshold it missed | issue). The parent reads this table instead of
+  your diff. A report sent while the review is still running, or without the table, is not a report.
+- Checks you added, if any: for each judgment (a check with branches guarding different defects is several judgments), the one defect it guards in one sentence, and how that same defect meets each of the four keep-criteria of check-design §1. If you verified once without adding a check, say so, with the command and its result.

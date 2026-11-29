@@ -10,7 +10,6 @@
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -47,16 +46,6 @@ STATUS_WORDS = {'ok': '답이 다 왔다(과부하를 만났어도 agy 가 다�
                 'overload': '과부하로 답 없이 끝났다', 'empty': '빈 답', 'timeout': '시간 초과',
                 'usage': '부르는 법이 틀렸다(인자 · 작업 자리 · 프롬프트 파일의 인코딩 · 길이)'}
 FOOTER = '[agy-bg]'
-# 끝 줄의 칸 — (이름, 뜻). 끝 줄을 짓는 `footer_line` 과 `--help` 가 같이 읽고, 차례가 끝 줄의 차례다
-FOOTER_FIELDS = (
-    ('rc', 'agy 의 종료 코드. `-` 는 agy 를 못 띄운 것(API 홈을 못 지었다)'),
-    ('elapsed', '걸린 시간 — `<N>s` 꼴(초)'),
-    ('model', '마지막에 띄운 모델. `api:` 로 시작하면 API 키 방식, `agy 기본` 은 모델을 안 골라 띄운 것'),
-    ('failover', '한도나 과부하로 다음 모델로 넘어온 자취 `<모델>: <갈래>`(`;` 로 여럿) — 넘어왔을 때만'),
-    ('tokens', '`tokens in=<N> out=<N>` — 입력 · 출력 토큰. `-` 는 못 받은 것'),
-    ('conversation', '이어 묻기 id — 그 홈에 대화가 실제로 남았을 때만. 아니면 `-` 와 까닭'),
-    ('log', 'agy 의 로그 파일 경로 — 답이 안 온 갈래에서만'),
-)
 # agy 훅 표 — 「이름 → 설정」이라 `entries` 가 없다. 명령에는 설치기가 훅 파일의 절대 경로를 박아(`agy-hooks.py`
 # `command`) 홈을 가리키는 자리가 없어 그대로 옮긴다. 안 옮기면 API 키 방식 agy 는 DRM 길잡이 · BOM 훅 없이 돈다.
 HOOKS_FILE = 'hooks.json'
@@ -68,16 +57,18 @@ AGENTS_DIR = 'agents'       # 사용자 에이전트 자리 — `<홈>/.gemini/c
 # 대화가 남는 자리 — `<홈>/.gemini/antigravity-cli/conversations/<id>.db`(agy 1.3.3 · 로그인 · API 홈 둘 다)
 CONVERSATIONS = ('.gemini', 'antigravity-cli', 'conversations')
 CONVERSATION_FILE = '{id}.db'
-NO_RESUME = ('이어 묻기 못 함 — 대화가 안 남았다({where} 에 이 대화가 없다). agy 가 제 홈에 못 쓰는 자리(맡긴 쪽의 '
-             '샌드박스)에서 돌았거나 대화가 서기 전에 멈췄다')
+RECEIVER = 'agy 가'   # 이어 묻기 값을 못 싣는 까닭에 설 받는 쪽의 이름
+# API 홈을 못 지은 판의 까닭 — 모델 탓이 아니라 자리 탓이다
+API_HOME_SAY = ('API 홈을 못 지었다 — {kind}: {error}\n그 자리({where})에 못 쓰는 자리에서 돌았다. '
+                '맡긴 쪽의 샌드박스 안이면 샌드박스 밖에서 다시 부른다(스킬 본문)')
 
 
-# 러너 셋이 함께 쓰는 손은 곁에 깔린 스킬 agent-envelope 의 `runner_common.py` 가 들고, 싣는 이름은 그 스킬의 `handout.py` 에
-# 적힌 것뿐이다. 러너는 창 없이 돌아 말할 곳이 답 파일뿐이라, 그 부품을 못 실으면 여기서 답 파일에 끝 줄을 남기고 끝낸다.
+# 러너 넷이 함께 쓰는 바탕은 곁에 깔린 스킬 agent-envelope 의 `runner_common.py` 가 들고, 싣는 이름은 그 스킬의 `handout.py` 에
+# 적힌다. 러너는 창 없이 돌아 말할 곳이 답 파일뿐이라, 그 부품을 못 실으면 여기서 답 파일에 끝 줄을 남기고 끝낸다.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent-envelope' / 'scripts'))
 try:
     import runner_common as common
-    from runner_common import CREATE_NO_WINDOW, DEFAULT_TIMEOUT_SEC, POLL_SEC, PROMPT_ENCODINGS, kill_tree, write
+    from runner_common import DEFAULT_TIMEOUT_SEC, Halt, Refused
 except ImportError as missing:
     _args = sys.argv[1:]
     _out = next((x[len('--out='):] for x in _args if x.startswith('--out=')), None)
@@ -92,14 +83,24 @@ except ImportError as missing:
             pass
     sys.exit(EXIT['failed'])
 
-def conversation_field(home, conv):
-    """끝 줄의 이어 묻기 칸 — 띄운 홈에 대화가 남았을 때만 id 를 싣는다. 없으면 `-` 와 까닭."""
+# 끝 줄의 칸 — (이름, 뜻). 끝 줄을 짓는 `footer_line` 과 `--help` 가 같이 읽고, 차례가 끝 줄의 차례다
+FOOTER_FIELDS = (
+    common.shared_field('rc', 'agy 의 ', '. `-` 는 agy 를 못 띄운 것(API 홈을 못 지었다)'),
+    common.shared_field('elapsed'),
+    ('model', '마지막에 띄운 모델. `api:` 로 시작하면 API 키 방식, `agy 기본` 은 모델을 안 골라 띄운 것'),
+    ('failover', '한도나 과부하로 다음 모델로 넘어온 자취 `<모델>: <갈래>`(`;` 로 여럿) — 넘어왔을 때만'),
+    common.shared_field('tokens', after='. `-` 는 못 받은 것'),
+    ('conversation', '이어 묻기 id — 그 홈에 대화가 실제로 남았을 때만. 아니면 `-` 와 까닭'),
+    ('log', 'agy 의 로그 파일 경로 — 답이 안 온 갈래에서만'),
+)
+
+
+def conversation_kept(home, conv):
+    """대화 `conv` 가 띄운 홈에 남았나 — (남았나, 본 자리). id 가 없으면(홈을 못 지은 판도) 안 보고 (거짓, None)."""
     if not conv:
-        return 'conversation=-'
+        return False, None
     where = os.path.join(home, *CONVERSATIONS)
-    if os.path.isfile(os.path.join(where, CONVERSATION_FILE.format(id=conv))):
-        return f'conversation={conv}'
-    return 'conversation=- · ' + NO_RESUME.format(where=where)
+    return bool(conv) and os.path.isfile(os.path.join(where, CONVERSATION_FILE.format(id=conv))), where
 
 
 class LogTail:
@@ -311,52 +312,59 @@ def launch(model):
     return model, None, real_home
 
 
-def run_once(a, prompt, model, log, raw_path, err_path, env=None):
-    """agy 를 한 번 띄워 끝까지 지켜본다(`model` 은 agy 에 줄 이름 · `env` 는 `launch` 의 것). 돌려주는 것 — (갈래,
-    종료 코드, 답 JSON, 날 stdout, stderr). 띄우지도 못했으면 갈래가 'spawn' 이고 stderr 자리에 까닭이 든다."""
+def agy_argv(a, prompt, model, log):
+    """agy 를 띄울 명령 — 프롬프트는 명령줄에 싣는다. `model` 은 agy 에 줄 이름(없으면 agy 가 고른다)이다."""
     cmd = [AGY, '-p', prompt, '--output-format', 'json', '--dangerously-skip-permissions',
            '--print-timeout', f'{a.timeout}s', '--log-file', log]
     if model:
         cmd += ['--model', model]
     if a.conversation:
         cmd += ['--conversation', a.conversation]
-    # 앞 시도의 로그를 걷는다 — 남아 있으면 그 429 · 503 줄을 이번 시도의 것으로 읽는다.
-    common.remove(log)
+    return cmd
 
-    started = time.monotonic()
-    status = None
-    # 답은 파이프가 아니라 파일로 받는다 — 파이프를 안 비운 채 기다리면 큰 답에서 agy 가 멈춘다.
-    # stderr 는 따로 받는다 — 같은 파일에 섞이면 그 한 줄이 JSON 을 깨뜨린다.
-    with open(raw_path, 'wb') as raw, open(err_path, 'wb') as err:
-        try:
-            proc = subprocess.Popen(cmd, cwd=a.cwd, env=env, stdin=subprocess.DEVNULL, stdout=raw,
-                                    stderr=err, creationflags=CREATE_NO_WINDOW)
-        except OSError as e:
-            return 'spawn', None, {}, '', str(e)
-        tail = LogTail(log)
-        deadline = started + a.timeout + KILL_GRACE_SEC
-        while proc.poll() is None:
-            hit = tail.failover_hit()
-            if hit:
-                kill_tree(proc)
-                status = hit
-            elif time.monotonic() > deadline:
-                kill_tree(proc)
-                status = 'timeout'
-            else:
-                time.sleep(POLL_SEC)
 
+def read_result(raw_path):
+    """agy 의 날 표준 출력 → (결과 JSON · 못 풀면 빈 사전, 날 글)."""
     with open(raw_path, encoding='utf-8', errors='replace') as f:
         raw_text = f.read()
-    with open(err_path, encoding='utf-8', errors='replace') as f:
-        err_text = f.read()
     try:
-        res = json.loads(raw_text)
+        return json.loads(raw_text), raw_text
     except ValueError:
-        res = {}
-    if status is None:
-        status = tail.failover_hit() or failover_reason(err_text) or verdict(proc.returncode, res, err_text)
-    return status, proc.returncode, res, raw_text, err_text
+        return {}, raw_text
+
+
+def run_once(a, prompt, model, log, raw_path, err_path, env=None):
+    """agy 를 한 번 띄워 끝까지 지켜본다(`model` 은 agy 에 줄 이름 · `env` 는 `launch` 의 것) → (갈래, 종료 코드, 답 JSON, 날 stdout,
+    stderr). 도는 동안 로그의 새 꼬리에 넘어갈 까닭이 보이면 바로 끊는다 — agy 제 한도(`--print-timeout`) 뒤로 `KILL_GRACE_SEC` 를
+    기다려 준다. 띄우지도 못했으면 갈래가 'spawn' 이고 stderr 자리에 까닭이 든다."""
+    common.remove(log)   # 앞 시도의 로그를 걷는다 — 남아 있으면 그 429 · 503 줄을 이번 시도의 것으로 읽는다
+    tail = LogTail(log)
+    waited, rc, err_text = common.watch(agy_argv(a, prompt, model, log), a.cwd, env, raw_path, err_path,
+                                        a.timeout + KILL_GRACE_SEC, tick=tail.failover_hit)
+    if waited == 'spawn':
+        return 'spawn', None, {}, '', err_text
+    res, raw_text = read_result(raw_path)
+    status = waited or tail.failover_hit() or failover_reason(err_text) or verdict(rc, res, err_text)
+    return status, rc, res, raw_text, err_text
+
+
+def candidate_loop(a, models, log, raw_path, err_path):
+    """후보를 차례로 띄운다 — 한도 · 과부하면 다음 후보로 넘어가며 자취를 남기고, 그 밖의 갈래나 마지막 후보면 멈춘다 →
+    (갈래, 종료 코드, 답 JSON, 날 stdout, stderr, 마지막 후보, 띄운 홈, 넘어온 자취). API 홈을 못 지으면 모델 탓이 아니라 넘기지
+    않고 까닭을 단 실패로 멈춘다(실패는 멈춘다는 차례 규칙 그대로). agy 를 못 띄우면 Halt(failed)."""
+    tried = []
+    for i, model in enumerate(models):
+        try:
+            agy_model, env, home = launch(model)
+        except OSError as e:
+            err_text = API_HOME_SAY.format(kind=type(e).__name__, error=e, where=api_home_path(os.path.expanduser('~')))
+            return 'failed', None, {}, '', err_text, model, None, tried
+        status, rc, res, raw_text, err_text = run_once(a, a.prompt, agy_model, log, raw_path, err_path, env)
+        if status == 'spawn':
+            raise Halt('failed', f'agy 를 못 띄웠다 — {err_text}')
+        if status not in FAILOVER or i == len(models) - 1:
+            return status, rc, res, raw_text, err_text, model, home, tried
+        tried.append((model, status))
 
 
 def build_parser():
@@ -376,76 +384,52 @@ def help_epilog():
         '모드: 없다 — agy 는 권한을 묻지 않고 돌고 작업 자리 밖에도 쓴다. 작업 자리(--cwd)는 울타리가 아니라 출발점이다.',
         '  조사만 시키면 --cwd 는 스크래치패드로 주고, 저장소를 줬으면 끝난 뒤 `git status --porcelain` 으로 남긴 것을 본다.',
         '',
-        f'끝 줄: 답 파일의 맨 끝 줄이다. `{FOOTER} <갈래>` 뒤에 아래 칸이 " · " 로 이어진다(없는 칸은 빠진다).',
-        '  갈래는 아래 종료 코드 표의 이름이다. 인자가 틀렸거나 러너가 멈췄으면 칸 없이 `<갈래> · <까닭>` 만 든다.',
-        *[f'  {name:<13}{meaning}' for name, meaning in FOOTER_FIELDS],
+        *common.footer_help(FOOTER, FOOTER_FIELDS),
         '',
         '이어 묻기: 끝 줄 `conversation=<id>` 의 값을 그대로 --conversation 으로 준다. 끝 줄 model= 이 `api:` 로 시작하면',
         '  그 이름도 --model 로 준다(같은 방식으로 잇는다). `conversation=-` 는 대화가 안 남았다는 뜻이다 — 새로 맡긴다.',
         '',
-        f'프롬프트 파일: {PROMPT_ENCODINGS} 만 받는다. 래퍼가 UTF-8 로 옮겨 agy 의 명령줄에 싣는다.',
-        '  그 밖(PowerShell 5.1 의 Set-Content 기본인 ANSI 따위)은 `usage` 로 끝나고 까닭이 --out 파일에 남는다.',
-        f'  프롬프트는 명령줄로 가므로 {MAX_PROMPT_CHARS}자를 넘으면 `usage` 다 — 큰 자료는 경로를 주고 agy 가 읽게 한다.',
+        *common.prompt_help('agy 의 명령줄에 싣는다', more=[
+            f'  프롬프트는 명령줄로 가므로 {MAX_PROMPT_CHARS}자를 넘으면 `usage` 다 — 큰 자료는 경로를 주고 agy 가 읽게 한다.']),
         '',
-        '종료 코드(끝 줄의 갈래 이름과 같다):',
         *common.exit_table(EXIT, STATUS_WORDS),
         '  한도 초과 · 과부하는 넘어갈 모델까지 다 막혔을 때다.',
     ]) + '\n'
 
 
-def run(a):
-    if not os.path.isdir(a.cwd):
-        write(a.out, f'{FOOTER} usage · --cwd 가 폴더가 아니다 — {a.cwd}\n')
-        return EXIT['usage']
-    # 글로 읽는다 — 프롬프트는 명령줄로 가니 UTF-8 로 옮기는 일은 파이썬이 한다
-    prompt, bad = common.read_prompt(a.prompt_file)
-    if bad:
-        write(a.out, f'{FOOTER} usage · {bad}\n')
-        return EXIT['usage']
-    if len(prompt) > MAX_PROMPT_CHARS:
-        write(a.out, f'{FOOTER} usage · 프롬프트가 {len(prompt)}자다 — {MAX_PROMPT_CHARS}자를 넘으면 '
-                     '명령줄에 안 든다. 큰 자료는 파일 경로를 주고 agy 가 읽게 한다\n')
-        return EXIT['usage']
-
+def check_args(a):
+    """이 러너의 인자 꼴 — 프롬프트 길이(명령줄 한도)와 `api:` 후보의 키. 틀리면 Refused."""
+    if len(a.prompt) > MAX_PROMPT_CHARS:
+        raise Refused(f'프롬프트가 {len(a.prompt)}자다 — {MAX_PROMPT_CHARS}자를 넘으면 명령줄에 안 든다. 큰 자료는 파일 경로를 주고 '
+                      'agy 가 읽게 한다')
     if a.model and a.model.startswith(API_PREFIX) and not api_key():
-        write(a.out, f'{FOOTER} usage · api: 후보는 키가 있어야 띄운다 — GOOGLE_API_KEY 나 GEMINI_API_KEY 가 없다\n')
-        return EXIT['usage']
+        raise Refused('api: 후보는 키가 있어야 띄운다 — GOOGLE_API_KEY 나 GEMINI_API_KEY 가 없다')
 
+
+def footer_cells(status, rc, elapsed, res, model, kept, where, tried, log):
+    """끝 줄 칸의 글 — 한 판의 갈래 · 결과 JSON · 마지막 후보 · 대화가 남았나(`conversation_kept`) · 넘어온 자취에서 짓는다."""
+    conv = res.get('conversation_id')
+    cells = {**common.shared_cells(rc, elapsed, common.tokens_text(res.get('usage'))), 'model': f'model={model or "agy 기본"}',
+             'conversation': common.resume_cell('conversation', conv, kept, where, RECEIVER)}
+    if tried:
+        cells['failover'] = f'failover={common.trail(tried)}'
+    if status != 'ok':
+        cells['log'] = f'log={log}'
+    return cells
+
+
+def run(a):
+    check_args(a)
+    # 프롬프트는 명령줄로 간다 — UTF-8 로 옮기는 일은 파이썬이 한다. 받는 agy 는 작업 자리 밖 경로도 스스로 열어 붙인 파일은 안 싣는다.
     # stderr 를 .md 로 둔다 — 회사 PC 의 Fasoo 가 .txt 를 감싸 러너가 제 꼬리를 못 읽는다(.md · .json 은 평문으로 남는다)
     log, raw_path, err_path = a.out + '.agy.log', a.out + '.raw.json', a.out + '.stderr.md'
     started = time.monotonic()
-    tried = []
-    models = candidates(a.model, bool(api_key()))
-    for i, model in enumerate(models):
-        try:
-            agy_model, env, home = launch(model)
-        except OSError as e:
-            # 모델 탓이 아니다 — 다음 후보로 안 넘기고 까닭을 단 실패로 멈춘다(실패는 멈춘다는 차례 규칙 그대로)
-            status, rc, res, raw_text, home = 'failed', None, {}, '', None
-            where = api_home_path(os.path.expanduser('~'))
-            err_text = (f'API 홈을 못 지었다 — {type(e).__name__}: {e}\n그 자리({where})에 못 쓰는 자리에서 돌았다. '
-                        '맡긴 쪽의 샌드박스 안이면 샌드박스 밖에서 다시 부른다(스킬 본문)')
-            break
-        status, rc, res, raw_text, err_text = run_once(a, prompt, agy_model, log, raw_path, err_path, env)
-        if status == 'spawn':
-            write(a.out, f'{FOOTER} failed · agy 를 못 띄웠다 — {err_text}\n')
-            return EXIT['failed']
-        if status not in FAILOVER or i == len(models) - 1:
-            break
-        tried.append(f'{model}: {status}')
+    status, rc, res, raw_text, err_text, model, home, tried = candidate_loop(
+        a, candidates(a.model, bool(api_key())), log, raw_path, err_path)
     elapsed = int(time.monotonic() - started)
-
     answer = res.get('response') or ''
-    usage = res.get('usage') or {}
-    conv = res.get('conversation_id')
-    cells = {'rc': f'rc={"-" if rc is None else rc}', 'elapsed': f'{elapsed}s', 'model': f'model={model or "agy 기본"}',
-             'tokens': f'tokens in={usage.get("input_tokens", "-")} out={usage.get("output_tokens", "-")}',
-             'conversation': conversation_field(home, conv)}
-    if tried:
-        cells['failover'] = f'failover={"; ".join(tried)}'
-    if status != 'ok':
-        cells['log'] = f'log={log}'
-    footer = common.footer_line(FOOTER, FOOTER_FIELDS, status, cells)
+    kept, where = conversation_kept(home, res.get('conversation_id'))
+    footer = common.footer_line(FOOTER, FOOTER_FIELDS, status, footer_cells(status, rc, elapsed, res, model, kept, where, tried, log))
     if status == 'ok':
         common.remove(raw_path, err_path, log)
     # 실패 때는 다른 러너와 달리 agy 가 낸 것(답이 없으면 날 출력)과 stderr 를 통째로 둔다 — 까닭이 거기 있다. 로그도 남긴다

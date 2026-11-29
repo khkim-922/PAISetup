@@ -25,24 +25,6 @@ FOOTER = '[cc-bg]'
 STATUS_WORDS = {'ok': '답이 왔다', 'failed': '실패했다(러너가 멈춘 것 포함)', 'quota': '한도(받을 쪽까지 다)', 'empty': '빈 답',
                 'timeout': '시간 초과',
                 'usage': '부르는 법이 틀렸다(인자 · 자리 값 · 프롬프트 파일의 인코딩) 또는 띄울 쪽이 없다(안 깔렸거나 이 자리에서 안 쓴다)'}
-# 끝 줄의 칸 — (이름, 뜻). 끝 줄을 짓는 `footer_line` 과 `--help` 가 같이 읽고, 차례가 끝 줄의 차례다
-FOOTER_FIELDS = (
-    ('note', 'Copilot 이 쓰는 gh 로그인이 무효라 졌을 때만 — 그 말과 되살리는 명령(`gh auth login`)이 갈래 바로 뒤에 선다'),
-    ('rc', '받은 쪽 CLI 의 종료 코드'),
-    ('elapsed', '걸린 시간 — `<N>s` 꼴(초)'),
-    ('mode', '레인 — read(읽기만) · write(--write) · review(--review)'),
-    ('agent', '답한(마지막에 띄운) 쪽 — codex · copilot'),
-    ('model', 'Codex 에 넘긴 모델 이름. 안 넘겼거나 Copilot 이면 `-`'),
-    ('caller', '부른 쪽이 Copilot 이면 `copilot` — 그 쪽은 차례에서 빠져 있다(Copilot 이 부른 일을 Copilot 으로 되돌리지 않는다)'),
-    ('failover', 'Codex 한도로 다음 쪽에 넘어온 자취 `<쪽>: <갈래>`(`;` 로 여럿) — 있을 때만'),
-    ('tokens', '`tokens in=<N> out=<N>` — Copilot 은 `in=- out=-`'),
-    ('web', 'Codex 가 실제로 마친 웹 검색 수 — 0 이면 기억으로 낸 답이다. Copilot 은 `-`'),
-    ('resume', '이어 묻기 값 `<쪽>:<id>` — 그쪽 대화 기록이 실제로 남았을 때만. 아니면 `-` 와 까닭'),
-    ('reviewer', 'Copilot 리뷰에서만 — 내장 리뷰 에이전트(code-review)가 끝까지 돌았으면 `code-review`, 아니면 `-`(본 세션이 스스로 '
-                 '답했다 — 도구 · 에이전트 이름이 바뀐 판일 수 있다). 리뷰할 변경이 없어 띄우지 않았으면 `none`'),
-    ('raw', '날 출력(jsonl) 파일 경로 — 답이 안 온 갈래에서만'),
-)
-
 # 셔틀(`.cmd`)이 부르는 꾸러미 — npm 전역 자리(셔틀 곁의 `node_modules`) 기준. 띄울 것은 그 `package.json` 의 `bin` 이
 # 든다(`common.npm_head`) — 꾸러미가 JS 에서 실행 파일로 옮겨도 따라간다
 NPM_PACKAGE = {'codex': ('@openai', 'codex'), 'copilot': ('@github', 'copilot')}
@@ -69,8 +51,7 @@ WRITE_TMP_PREFIX = 'cc-bg-write-'
 # `sessions/<년>/<월>/<일>/rollout-<시각>-<id>.jsonl`, Copilot 은 `session-state/<id>/`
 STORE = {'codex': ('CODEX_HOME', '.codex', ('sessions', '*', '*', '*'), 'rollout-*-{id}.jsonl'),
          'copilot': ('COPILOT_HOME', '.copilot', ('session-state',), '{id}')}
-NO_RESUME = ('이어 묻기 못 함 — 대화 기록이 안 남았다({where} 에 이 대화가 없다). 받는 쪽이 제 홈에 못 쓰는 자리'
-             '(부른 쪽의 샌드박스)에서 돌았거나 대화가 서기 전에 멈췄다')
+RECEIVER = '받는 쪽이'   # 이어 묻기 값을 못 싣는 까닭에 설 받는 쪽의 이름
 
 # 자리 값의 이름과 받는 값 — 받는 값은 Codex 설정의 낱말 그대로다(`web_search` · `windows.sandbox`).
 KNOB_AGENTS = 'CC_BG_AGENTS'
@@ -127,6 +108,7 @@ REVIEW_AGENT_NAME = 'code-review'              # 끝 줄 `reviewer=` 가 찾는 
 REVIEW_GIT = ['git', '--no-pager', '-c', 'core.quotePath=false', '-c', 'core.fsmonitor=false']
 REVIEW_GIT_DIFF = ['--no-ext-diff', '--no-textconv', '--no-color']
 REVIEW_GIT_ENV = {'GIT_OPTIONAL_LOCKS': '0', 'GIT_PAGER': 'cat', 'GIT_NO_LAZY_FETCH': '1', 'GIT_TERMINAL_PROMPT': '0'}
+REVIEW_GIT_TIMEOUT_SEC = 300                   # diff 를 뽑는 git 한 번의 끝
 REVIEW_DIFF_PREFIX = 'cc-bg-review-'           # diff 를 두는 이 실행만의 임시 폴더 — 작업 자리 밖이고 끝나면 지운다
 REVIEW_NOTHING = '리뷰할 변경이 없다 — 대상 `{target}` 의 diff 가 비어 Copilot 을 띄우지 않았다.'
 # 저장된 로그인(gh 키링)보다 앞서는 환경변수 토큰 — 받는 Copilot 에는 걷는다(Copilot 권한이 없는 토큰이면 인증부터 깨진다 ·
@@ -141,12 +123,12 @@ GH_LOGIN_DEAD_SAY = ('Copilot 이 쓰는 gh 로그인이 무효가 됐다(대개
 GH_LOGIN_ENV_SAY = '(환경변수 토큰 {names} 이 선 셸에서는 gh 가 로그인을 안 받는다 — 그 변수를 비운 셸에서 친다)'
 
 
-# 러너 셋이 함께 쓰는 손은 곁에 깔린 스킬 agent-envelope 의 `runner_common.py` 가 들고, 싣는 이름은 그 스킬의 `handout.py` 에
-# 적힌 것뿐이다. 러너는 창 없이 돌아 말할 곳이 답 파일뿐이라, 그 부품을 못 실으면 여기서 답 파일에 끝 줄을 남기고 끝낸다.
+# 러너 넷이 함께 쓰는 바탕은 곁에 깔린 스킬 agent-envelope 의 `runner_common.py` 가 들고, 싣는 이름은 그 스킬의 `handout.py` 에
+# 적힌다. 러너는 창 없이 돌아 말할 곳이 답 파일뿐이라, 그 부품을 못 실으면 여기서 답 파일에 끝 줄을 남기고 끝낸다.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent-envelope' / 'scripts'))
 try:
     import runner_common as common
-    from runner_common import CREATE_NO_WINDOW, DEFAULT_TIMEOUT_SEC, PROMPT_ENCODINGS, STDERR_TAIL_CHARS, write
+    from runner_common import CREATE_NO_WINDOW, DEFAULT_TIMEOUT_SEC, STDERR_TAIL_CHARS, Refused
 except ImportError as missing:
     _args = sys.argv[1:]
     _out = next((x[len('--out='):] for x in _args if x.startswith('--out=')), None)
@@ -162,15 +144,36 @@ except ImportError as missing:
     sys.exit(EXIT['failed'])
 
 
-def resume_field(agent, conv):
-    """끝 줄의 이어 묻기 칸 — 그쪽 대화 기록이 있을 때만 `<쪽>:<id>` 를 싣는다. 없으면 `-` 와 까닭."""
+# 끝 줄의 칸 — (이름, 뜻). 끝 줄을 짓는 `footer_line` 과 `--help` 가 같이 읽고, 차례가 끝 줄의 차례다
+FOOTER_FIELDS = (
+    ('note', 'Copilot 이 쓰는 gh 로그인이 무효라 졌을 때만 — 그 말과 되살리는 명령(`gh auth login`)이 갈래 바로 뒤에 선다'),
+    common.shared_field('rc', '받은 쪽 CLI 의 '),
+    common.shared_field('elapsed'),
+    ('mode', '레인 — read(읽기만) · write(--write) · review(--review)'),
+    ('agent', '답한(마지막에 띄운) 쪽 — codex · copilot'),
+    ('model', 'Codex 에 넘긴 모델 이름. 안 넘겼거나 Copilot 이면 `-`'),
+    ('caller', '부른 쪽이 Copilot 이면 `copilot` — 그 쪽은 차례에서 빠져 있다(Copilot 이 부른 일을 Copilot 으로 되돌리지 않는다)'),
+    ('failover', 'Codex 한도로 다음 쪽에 넘어온 자취 `<쪽>: <갈래>`(`;` 로 여럿) — 있을 때만'),
+    common.shared_field('tokens', after='. Copilot 은 `in=- out=-`'),
+    ('web', 'Codex 가 실제로 마친 웹 검색 수 — 0 이면 기억으로 낸 답이다. Copilot 은 `-`'),
+    ('resume', '이어 묻기 값 `<쪽>:<id>` — 그쪽 대화 기록이 실제로 남았을 때만. 아니면 `-` 와 까닭'),
+    ('reviewer', 'Copilot 리뷰에서만 — 내장 리뷰 에이전트(code-review)가 끝까지 돌았으면 `code-review`, 아니면 `-`(본 세션이 스스로 '
+                 '답했다 — 도구 · 에이전트 이름이 바뀐 판일 수 있다). 리뷰할 변경이 없어 띄우지 않았으면 `none`'),
+    common.shared_field('raw'),
+)
+# 작업 자리 밖 경로를 못 여는 쪽 — 러너가 붙인 파일(`--attach`)의 글을 프롬프트 앞에 싣는다. Copilot 은 경로 검사가 작업 자리와 임시
+# 폴더만 연다(references/DESIGN.md). Codex 는 샌드박스 안에서도 작업 자리 밖 파일을 읽는다
+FENCED = ('copilot',)
+
+
+def conversation_kept(agent, conv):
+    """그쪽 대화 `conv` 의 기록이 남았나 — (남았나, 본 자리). id 가 없으면 안 보고 (거짓, None)."""
     if not conv:
-        return 'resume=-'
+        return False, None
     var, default, sub, name = STORE[agent]
     home = os.environ.get(var) or os.path.join(os.path.expanduser('~'), default)
-    if glob.glob(os.path.join(glob.escape(home), *sub, name.format(id=glob.escape(conv)))):
-        return f'resume={agent}:{conv}'
-    return 'resume=- · ' + NO_RESUME.format(where=os.path.join(home, sub[0]))
+    kept = bool(glob.glob(os.path.join(glob.escape(home), *sub, name.format(id=glob.escape(conv)))))
+    return kept, os.path.join(home, sub[0])
 
 
 def gh_login_dead_say(agent, status, reason, env):
@@ -203,10 +206,15 @@ def read_knobs(env):
     models = {}
     for key, knob in (('model', KNOB_MODEL), ('model_delegate', KNOB_MODEL_DELEGATE)):
         name = env.get(knob, '').strip()
-        if name and not MODEL_NAME_RE.fullmatch(name):
-            return None, f'{knob}={name!r} — 모델 이름에 따옴표 · 공백이 든다'
+        if model_problem(name):
+            return None, f'{knob}={name!r} — {model_problem(name)}'
         models[key] = name
     return {'agents': agents, 'web_search': web, 'win_sandbox': sandbox, **models}, None
+
+
+def model_problem(name):
+    """Codex 에 줄 모델 이름이 틀린 까닭 — TOML 따옴표 안에 그대로 들어가 따옴표 · 공백을 막는다. 맞거나 빈 값이면 빈 글."""
+    return '모델 이름에 따옴표 · 공백이 든다' if name and not MODEL_NAME_RE.fullmatch(name) else ''
 
 
 def codex_model(knobs, given=''):
@@ -250,13 +258,11 @@ def review_head(agent, target, diff_path=None):
     return f'{REVIEW_CALL[agent]}{REVIEW_TARGETS[kind].format(ref=ref)}{" " + said if said else ""}\n\n'
 
 
-def stdin_for(a, agent, diff_path=None):
-    """표준 입력으로 넘길 파일 — 프롬프트(`run` 이 읽어 BOM 을 걷은 글 — 머리 뒤에 BOM 이 남으면 본문 첫 글자가 된다)를
-    UTF-8(BOM 없이)로 옮긴 임시 파일이고 닫으면 지워진다. 리뷰 모드면 앞에 그 쪽의 머리를 얹는다."""
-    tmp = tempfile.TemporaryFile()
-    tmp.write(((review_head(agent, a.review, diff_path) if a.review else '') + a.prompt).encode('utf-8'))
-    tmp.seek(0)
-    return tmp
+def prompt_text(a, agent, diff_path=None):
+    """그 쪽의 표준 입력에 실을 글 — 리뷰 모드면 그 쪽의 머리, 작업 자리 밖을 못 여는 쪽(`FENCED`)이면 붙인 파일의 글, 그 뒤에
+    프롬프트(`run` 이 읽어 BOM 을 걷은 글 — 머리 뒤에 BOM 이 남으면 본문 첫 글자가 된다)."""
+    head_text = review_head(agent, a.review, diff_path) if a.review else ''
+    return head_text + (a.attached if agent in FENCED else '') + a.prompt
 
 
 # ── Copilot 리뷰의 diff ─────────────────────────────────────────────────────────────────────────────────────────
@@ -266,12 +272,11 @@ def _git(cwd, *args, ok=(0,), quiet=False):
     바꿈 경고 같은 `warning:` 은 그대로 둔다)."""
     cmd = [*REVIEW_GIT, *args]
     try:
-        # 표준 입력은 비워 준다 — 물려받은 파이프를 `hash-object --stdin` 이 끝없이 기다리지 않게. 물려받은 `GIT_*` 는 다 걷는다 —
-        # git 훅 안에서 불리면 `GIT_DIR` · `GIT_INDEX_FILE` 이 서 있어 `--cwd` 가 아닌 저장소를 뽑는다(이 러너를 들여오는 검사가
-        # 커밋 게이트 안에서 돈다)
-        env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
-        done = subprocess.run(cmd, cwd=cwd, input=b'', capture_output=True, env={**env, **REVIEW_GIT_ENV},
-                              creationflags=CREATE_NO_WINDOW, timeout=300)
+        # 표준 입력은 비워 준다 — 물려받은 파이프를 `hash-object --stdin` 이 끝없이 기다리지 않게. 훅이 물려준 저장소 변수는
+        # 걷는다(`common.git_env`) — git 훅 안에서 불리면 `GIT_DIR` · `GIT_INDEX_FILE` 이 서 있어 `--cwd` 가 아닌 저장소를 뽑는다
+        # (이 러너를 들여오는 검사가 커밋 게이트 안에서 돈다)
+        done = subprocess.run(cmd, cwd=cwd, input=b'', capture_output=True, env={**common.git_env(), **REVIEW_GIT_ENV},
+                              creationflags=CREATE_NO_WINDOW, timeout=REVIEW_GIT_TIMEOUT_SEC)
     except (OSError, subprocess.TimeoutExpired) as e:
         return b'', f'`git {" ".join(args)}` 을 못 돌렸다 — {e}'
     said_error = quiet and any(line.startswith((b'error:', b'fatal:')) for line in done.stderr.splitlines())
@@ -344,7 +349,7 @@ def judge_codex(events, rc, err_text):
         elif t == 'turn.completed':
             usage = e.get('usage') or {}
     reason = failed if failed is not None else last_error
-    tokens = f'in={usage.get("input_tokens", "-")} out={usage.get("output_tokens", "-")}'
+    tokens = common.tokens_text(usage)
     if failed is not None or rc != 0:
         status = 'quota' if CODEX_QUOTA_RE.search(f'{reason}\n{err_text}') else 'failed'
     elif not answer.strip():
@@ -375,10 +380,44 @@ def judge_copilot(events, rc, err_text):
         status = 'empty'
     else:
         status = 'ok'
-    return status, answer, conv, reason, 'in=- out=-', None
+    return status, answer, conv, reason, common.tokens_text({}), None
 
 
 JUDGE = {'codex': judge_codex, 'copilot': judge_copilot}
+
+
+def agent_env(agent, write):
+    """받는 쪽에 줄 환경 → (환경, 이 실행만의 임시 폴더 또는 None). Copilot 에는 저장된 로그인보다 앞서는 환경변수 토큰을 걷는다.
+    고치기 레인은 임시 폴더를 이 실행만의 빈 폴더로 돌린다 — Codex 샌드박스가 여는 임시 폴더가 그것뿐이게(`WRITE_SANDBOX`),
+    Copilot 은 제 임시 파일이 거기 남아 함께 지워지게(그 모델은 거기도 못 쓴다 — `COPILOT_WRITE`). 폴더는 부른 쪽이 걷는다."""
+    env = {k: v for k, v in os.environ.items() if not (agent == 'copilot' and k in COPILOT_DROP_ENV)}
+    tmp = tempfile.mkdtemp(prefix=WRITE_TMP_PREFIX) if write else None
+    if tmp:
+        env.update({k: tmp for k in TEMP_VARS})
+    return env, tmp
+
+
+def review_diff_file(cwd, target):
+    """Copilot 리뷰에 줄 diff 를 작업 자리 밖 이 실행만의 폴더에 뽑아 둔다 → (폴더, diff 파일, 상태). 상태는 뽑았으면 None, 리뷰할
+    변경이 없으면 'empty', git 이 졌으면 그 까닭이다(그 둘은 폴더 · 파일이 None). 그 세션에는 셸이 없어 러너가 미리 뽑는다."""
+    diff, bad = review_diff(cwd, target)
+    if bad:
+        return None, None, bad
+    if b'diff --git' not in diff:
+        return None, None, 'empty'
+    # Copilot 이 읽게 두는 시스템 임시 폴더에 둔다 — 윈도의 Node 는 TEMP · TMP 를, 파이썬은 TMPDIR 을 먼저 본다
+    temp_root = (os.environ.get('TEMP') or os.environ.get('TMP')) if os.name == 'nt' else None
+    diff_dir = tempfile.mkdtemp(prefix=REVIEW_DIFF_PREFIX, dir=temp_root or None)
+    diff_path = os.path.join(diff_dir, 'review.diff')
+    with open(diff_path, 'wb') as f:
+        f.write(diff)
+    return diff_dir, diff_path, None
+
+
+def reviewer_ran(events):
+    """끝 줄 reviewer= — 내장 리뷰 에이전트가 끝까지 돌았으면 `REVIEW_AGENT_NAME`, 아니면 `-`(본 세션이 스스로 답했다)."""
+    done = any(e.get('type') == 'subagent.completed' and (e.get('data') or {}).get('agentName') == REVIEW_AGENT_NAME for e in events)
+    return REVIEW_AGENT_NAME if done else '-'
 
 
 def run_once(agent, cmd_head, a, resume):
@@ -387,46 +426,27 @@ def run_once(agent, cmd_head, a, resume):
     띄웠으면 `none`. 그 밖은 None."""
     # stderr 를 .md 로 둔다 — 회사 PC 의 Fasoo 가 .txt 를 감싸 러너가 제 꼬리를 못 읽는다(.md · .json 은 평문으로 남는다)
     raw_path, err_path = f'{a.out}.{agent}.jsonl', f'{a.out}.{agent}.stderr.md'
-    env = dict(os.environ)
-    if agent == 'copilot':
-        for k in COPILOT_DROP_ENV:
-            env.pop(k, None)
-    # 고치기 레인은 임시 폴더를 이 실행만의 빈 폴더로 돌린다 — Codex 샌드박스가 여는 임시 폴더가 그것뿐이게
-    # (`WRITE_SANDBOX`), Copilot 은 제 임시 파일이 거기 남아 함께 지워지게(그 모델은 거기도 못 쓴다 — `COPILOT_WRITE`)
-    tmp = tempfile.mkdtemp(prefix=WRITE_TMP_PREFIX) if a.write else None
-    if tmp:
-        env.update({k: tmp for k in TEMP_VARS})
-    # Copilot 리뷰는 셸이 없어 러너가 대상의 diff 를 작업 자리 밖 이 실행만의 폴더에 미리 뽑아 둔다(`review_diff`)
     review = agent == 'copilot' and bool(a.review)
     diff_dir = diff_path = None
     if review:
-        diff, bad = review_diff(a.cwd, a.review)
+        diff_dir, diff_path, bad = review_diff_file(a.cwd, a.review)
+        if bad == 'empty':   # 리뷰할 변경이 없다 — 띄우지 않는다(빈 대상에 요청을 쓰지 않는다)
+            return 'ok', None, REVIEW_NOTHING.format(target=a.review), None, '', common.tokens_text({}), None, None, 'none'
         if bad:
-            return 'failed', None, '', None, f'리뷰 대상을 못 뽑았다 — {bad}', 'in=- out=-', None, None, None
-        if b'diff --git' not in diff:   # 리뷰할 변경이 없다 — 띄우지 않는다(빈 대상에 요청을 쓰지 않는다)
-            return 'ok', None, REVIEW_NOTHING.format(target=a.review), None, '', 'in=- out=-', None, None, 'none'
-        # Copilot 이 읽게 두는 시스템 임시 폴더에 둔다 — 윈도의 Node 는 TEMP · TMP 를, 파이썬은 TMPDIR 을 먼저 본다
-        temp_root = (os.environ.get('TEMP') or os.environ.get('TMP')) if os.name == 'nt' else None
-        diff_dir = tempfile.mkdtemp(prefix=REVIEW_DIFF_PREFIX, dir=temp_root or None)
-        diff_path = os.path.join(diff_dir, 'review.diff')
-        with open(diff_path, 'wb') as f:
-            f.write(diff)
+            return 'failed', None, '', None, f'리뷰 대상을 못 뽑았다 — {bad}', common.tokens_text({}), None, None, None
+    env, tmp = agent_env(agent, a.write)
     try:
-        with stdin_for(a, agent, diff_path) as stdin:
-            waited, rc, events, err_text = common.watch(cmd_head + argv(agent, resume, a.knobs, a.write, a.model, review),
-                                                        a.cwd, env, stdin, raw_path, err_path, a.timeout)
+        waited, rc, err_text = common.watch(cmd_head + argv(agent, resume, a.knobs, a.write, a.model, review), a.cwd, env,
+                                            raw_path, err_path, a.timeout, stdin_text=prompt_text(a, agent, diff_path))
     finally:
         for d in (tmp, diff_dir):
             if d:
                 shutil.rmtree(d, ignore_errors=True)
     if waited == 'spawn':
-        return 'spawn', None, '', None, err_text, 'in=- out=-', None, raw_path, None
+        return 'spawn', None, '', None, err_text, common.tokens_text({}), None, raw_path, None
+    events = common.read_jsonl(raw_path)
     judged, answer, conv, reason, tokens, searches = JUDGE[agent](events, rc, err_text)
-    reviewer = None
-    if review:
-        reviewer = REVIEW_AGENT_NAME if any(e.get('type') == 'subagent.completed'
-                                            and (e.get('data') or {}).get('agentName') == REVIEW_AGENT_NAME
-                                            for e in events) else '-'
+    reviewer = reviewer_ran(events) if review else None
     status = waited or judged
     reason = common.wrap_up(status, reason, err_text, raw_path, err_path)
     return status, rc, answer, conv, reason, tokens, searches, raw_path, reviewer
@@ -434,7 +454,8 @@ def run_once(agent, cmd_head, a, resume):
 
 def build_parser():
     ap = common.base_parser('Codex 에게 일을 맡기고(한도가 차면 자리 값이 허락할 때 Copilot 이 받는다), 답과 끝 줄을 --out 파일로 받는다.',
-                            '띄울 작업 자리 — 없는 폴더면 안 띄운다. --write 가 고치는 범위이기도 하다')
+                            '띄울 작업 자리 — 없는 폴더면 안 띄운다. --write 가 고치는 범위이기도 하다',
+                            '그 글은 Copilot 이 받을 때만 프롬프트 앞에 싣는다(Copilot 은 작업 자리 밖을 못 연다) — Codex 는 경로를 스스로 연다')
     ap.add_argument('--timeout', type=int, default=DEFAULT_TIMEOUT_SEC, metavar='SEC',
                     help=f'한 쪽을 한 번 띄우는 시간 한도(초). 기본 {DEFAULT_TIMEOUT_SEC}')
     ap.add_argument('--agent', choices=AGENTS, help='처음부터 이 쪽에 맡긴다(안 주면 차례대로). 차례에 없는 쪽은 안 띄운다')
@@ -473,96 +494,84 @@ def help_epilog():
         f'  {KNOB_MODEL_DELEGATE:<27}맡기기 모델(깊은 판단) — --model 이 없으면 이것을 먼저 쓴다',
         f'  {KNOB_MODEL:<27}기본 모델(심부름) — 맡기기 모델이 없을 때 쓴다. 값이 틀리면 그 이름을 대고 `usage` 로 멈춘다',
         '',
-        f'끝 줄: 답 파일의 맨 끝 줄이다. `{FOOTER} <갈래>` 뒤에 아래 칸이 " · " 로 이어진다(없는 칸은 빠진다).',
-        '  갈래는 아래 종료 코드 표의 이름이다. 인자가 틀렸거나 러너가 멈췄으면 칸 없이 `<갈래> · <까닭>` 만 든다.',
-        *[f'  {name:<9}{meaning}' for name, meaning in FOOTER_FIELDS],
+        *common.footer_help(FOOTER, FOOTER_FIELDS),
         '',
         '이어 묻기: 끝 줄 `resume=<쪽>:<id>` 의 값을 그대로 --resume 으로 준다 — 그 대화가 있는 쪽에서 잇는다. 끝 줄 model= 이 `-` 가 아니면',
         '  그 이름도 --model 로 준다(안 주면 맡기기 모델로 잇는다). 고치기 레인이면 --write 도 다시 준다.',
         '  `resume=-` 는 대화 기록이 안 남았다는 뜻이다 — 새로 맡긴다.',
         '',
-        f'프롬프트 파일: {PROMPT_ENCODINGS} 만 받는다. 래퍼가 UTF-8 로 옮겨 표준 입력으로 넘긴다(길이 한도 없음).',
-        '  그 밖(PowerShell 5.1 의 Set-Content 기본인 ANSI 따위)은 `usage` 로 끝나고 까닭이 --out 파일에 남는다.',
+        *common.prompt_help(),
         '',
-        '종료 코드(끝 줄의 갈래 이름과 같다):',
         *common.exit_table(EXIT, STATUS_WORDS),
     ]) + '\n'
 
 
-def run(a):
-    a.prompt, bad = common.read_prompt(a.prompt_file)
-    if bad:
-        write(a.out, f'{FOOTER} usage · {bad}\n')
-        return EXIT['usage']
+def check_args(a):
+    """이 러너의 인자 꼴 — 자리 값(`a.knobs` 에 둔다) · 모델 이름 · 리뷰 모드 인자. 틀리면 Refused."""
     a.knobs, bad = read_knobs(os.environ)
     if bad:
-        write(a.out, f'{FOOTER} usage · 자리 값이 틀렸다 — {bad}\n')
-        return EXIT['usage']
+        raise Refused(f'자리 값이 틀렸다 — {bad}')
     a.model = a.model.strip()
-    if a.model and not MODEL_NAME_RE.fullmatch(a.model):
-        write(a.out, f'{FOOTER} usage · --model {a.model!r} — 모델 이름에 따옴표 · 공백이 든다\n')
-        return EXIT['usage']
+    if model_problem(a.model):
+        raise Refused(f'--model {a.model!r} — {model_problem(a.model)}')
     if a.review is not None:
         if not REVIEW_TARGET_RE.fullmatch(a.review):
-            write(a.out, f'{FOOTER} usage · --review {a.review!r} — uncommitted · base:<가지> · commit:<sha> 가운데 하나\n')
-            return EXIT['usage']
+            raise Refused(f'--review {a.review!r} — uncommitted · base:<가지> · commit:<sha> 가운데 하나')
         if a.write or a.resume:
-            write(a.out, f'{FOOTER} usage · --review 는 --write · --resume 과 같이 못 준다 — 리뷰는 읽기만 하는 새 대화다\n')
-            return EXIT['usage']
-    allowed = a.knobs['agents']
-    caller_copilot = bool(os.environ.get(COPILOT_CALLER_ENV))
-    if caller_copilot:
-        allowed = [x for x in allowed if x != 'copilot']
+            raise Refused('--review 는 --write · --resume 과 같이 못 준다 — 리뷰는 읽기만 하는 새 대화다')
+
+
+def turn_order(a, caller_copilot):
+    """띄울 차례와 이어 물을 id → (차례, id 또는 None). 이어 묻기면 그 대화가 있는 쪽 하나(다른 쪽으로 넘기면 앞 맥락이 없다),
+    `--agent` 면 그 쪽 하나, 아니면 자리 값의 차례다. 부른 쪽이 Copilot 이면 Copilot 은 차례에서 빠진다. 손으로 고른 쪽이 차례
+    밖이면 Refused — 부른 쪽이 Copilot 이라서인지 자리 값이 안 쓰는 쪽이라서인지 까닭을 갈라 댄다."""
+    allowed = [x for x in a.knobs['agents'] if not (caller_copilot and x == 'copilot')]
     resume = None
     if a.resume:
         agent, _, resume = a.resume.partition(':')
         if agent not in AGENTS or not resume:
-            write(a.out, f'{FOOTER} usage · --resume 은 `<쪽>:<id>` 꼴이다 — 쪽은 {" · ".join(AGENTS)}\n')
-            return EXIT['usage']
-        # 대화가 그쪽에 있다 — 다른 쪽으로 넘기면 앞 맥락이 없다
+            raise Refused(f'--resume 은 `<쪽>:<id>` 꼴이다 — 쪽은 {" · ".join(AGENTS)}')
         order = [agent]
     else:
         order = [a.agent] if a.agent else allowed
-    # 부른 쪽이 Copilot 이면 Copilot 은 손으로 골라도 안 띄운다 — 까닭이 자리 값이 아니라 부른 쪽이라 따로 말한다
     if caller_copilot and ('copilot' in order or not order):
-        write(a.out, f'{FOOTER} usage · {CALLER_COPILOT_SAY}\n')
-        return EXIT['usage']
-    # 자리가 안 쓰는 쪽은 손으로 골라도 안 띄운다 — 그쪽으로 보내지 않는 것이 그 자리의 선이다
+        raise Refused(CALLER_COPILOT_SAY)
     if any(x not in allowed for x in order):
-        write(a.out, f'{FOOTER} usage · 이 자리에서 안 쓰는 쪽이다 — {KNOB_AGENTS}={",".join(allowed)}\n')
-        return EXIT['usage']
-    if not os.path.isdir(a.cwd):
-        write(a.out, f'{FOOTER} usage · --cwd 가 폴더가 아니다 — {a.cwd}\n')
-        return EXIT['usage']
+        raise Refused(f'이 자리에서 안 쓰는 쪽이다 — {KNOB_AGENTS}={",".join(allowed)}')
+    return order, resume
 
-    started = time.monotonic()
-    tried = []
-    ran = None
+
+def agent_loop(order, a, resume):
+    """차례대로 띄운다 — 머리가 없거나 못 띄우면 다음 쪽, 한도면 다음 쪽, 그 밖의 갈래나 마지막 쪽이면 멈춘다 → (한 판 —
+    (쪽,) + `run_once` 의 것 · 띄운 쪽이 없으면 None, 넘어온 자취)."""
+    tried, ran = [], None
     for agent in order:
         cmd_head = head(agent)
         if cmd_head is None:
-            tried.append(f'{agent}: 없음')
+            tried.append((agent, '없음'))
             continue
         ran = (agent,) + run_once(agent, cmd_head, a, resume)
         status = ran[1]
         if status == 'spawn':
-            tried.append(f'{agent}: 못 띄움({ran[5]})')
+            tried.append((agent, f'못 띄움({ran[5]})'))
             ran = None
             continue
         if status != 'quota' or agent == order[-1]:
             break
-        tried.append(f'{agent}: {status}')
-    elapsed = int(time.monotonic() - started)
+        tried.append((agent, status))
+    return ran, tried
 
-    if ran is None:
-        write(a.out, f'{FOOTER} usage · 띄울 쪽이 없다 — {"; ".join(tried)}\n')
-        return EXIT['usage']
+
+def footer_cells(a, ran, facts, tried, caller_copilot):
+    """끝 줄 칸의 글 — 인자 · 한 판(`agent_loop` 의 것) · 그 판에서 셈한 것(`facts` — elapsed · model · kept · where · said)과
+    넘어온 자취에서 짓는다."""
     agent, status, rc, answer, conv, reason, tokens, searches, raw_path, reviewer = ran
-    model = (codex_model(a.knobs, a.model) or '-') if agent == 'codex' else '-'
-    said = gh_login_dead_say(agent, status, reason, os.environ)
-    cells = {'rc': f'rc={"-" if rc is None else rc}', 'elapsed': f'{elapsed}s', 'mode': f'mode={"write" if a.write else "review" if a.review else "read"}',
-             'agent': f'agent={agent}', 'model': f'model={model}', 'tokens': f'tokens {tokens}',
-             'web': f'web={"-" if searches is None else searches}', 'resume': resume_field(agent, conv)}
+    elapsed, model, kept, where, said = (facts[k] for k in ('elapsed', 'model', 'kept', 'where', 'said'))
+    # 띄우기 전에 진 갈래(리뷰 대상 뽑기)는 날 출력이 없다(None)
+    cells = {**common.shared_cells(rc, elapsed, tokens, raw_path if status != 'ok' else None),
+             'mode': f'mode={"write" if a.write else "review" if a.review else "read"}', 'agent': f'agent={agent}',
+             'model': f'model={model}', 'web': f'web={"-" if searches is None else searches}',
+             'resume': common.resume_cell('resume', conv and f'{agent}:{conv}', kept, where, RECEIVER)}
     if reviewer:
         cells['reviewer'] = f'reviewer={reviewer}'
     if said:
@@ -570,10 +579,24 @@ def run(a):
     if caller_copilot:
         cells['caller'] = 'caller=copilot'
     if tried:
-        cells['failover'] = f'failover={"; ".join(tried)}'
-    if status != 'ok' and raw_path:   # 띄우기 전에 진 갈래(리뷰 대상 뽑기)는 날 출력이 없다(None)
-        cells['raw'] = f'raw={raw_path}'
-    footer = common.footer_line(FOOTER, FOOTER_FIELDS, status, cells)
+        cells['failover'] = f'failover={common.trail(tried)}'
+    return cells
+
+
+def run(a):
+    check_args(a)
+    caller_copilot = bool(os.environ.get(COPILOT_CALLER_ENV))
+    order, resume = turn_order(a, caller_copilot)
+    started = time.monotonic()
+    ran, tried = agent_loop(order, a, resume)
+    elapsed = int(time.monotonic() - started)
+    if ran is None:
+        raise Refused(f'띄울 쪽이 없다 — {common.trail(tried)}')
+    agent, status, answer, conv, reason = ran[0], ran[1], ran[3], ran[4], ran[5]
+    kept, where = conversation_kept(agent, conv)
+    facts = {'elapsed': elapsed, 'model': (codex_model(a.knobs, a.model) or '-') if agent == 'codex' else '-', 'kept': kept,
+             'where': where, 'said': gh_login_dead_say(agent, status, reason, os.environ)}
+    footer = common.footer_line(FOOTER, FOOTER_FIELDS, status, footer_cells(a, ran, facts, tried, caller_copilot))
     common.write_answer(a.out, status, answer, footer, reason)
     return EXIT[status]
 

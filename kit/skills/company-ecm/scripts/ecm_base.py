@@ -280,8 +280,8 @@ ACROBAT_PROGID = "acroexch."
 CLOSE_EXIT = {0: "closed", 2: "not-found", 3: "not-front", 4: "dirty"}
 # 고치는 손(change_doc.ps1)의 종료 값 — 0 고치고 저장했다 · 2 그 문서가 안 떴다 · 3 아무것도 안 고쳤다(까닭) · 그 밖은 고치다 멈췄다
 CHANGE_DONE, CHANGE_NOT_FOUND, CHANGE_REFUSED = 0, 2, 3
-# 끼워 넣을 평문 파일의 꼴 — 받는 앱마다(파워포인트는 장, 엑셀은 시트, 워드는 본문)
-INSERT_FAMILY = {"PPT": (".pptx", ".ppt"), "Excel": (".xlsx", ".xls", ".xlsm"), "Word": (".docx", ".doc")}
+# 끼워 넣거나 갈아 끼울 평문 파일의 꼴 — 받는 앱마다(파워포인트는 장, 엑셀은 시트, 워드는 본문)
+PLAIN_FAMILY ={"PPT": (".pptx", ".ppt"), "Excel": (".xlsx", ".xls", ".xlsm"), "Word": (".docx", ".doc")}
 WORD_FIND_MAX = 255                     # 워드 찾기가 받는 글자 수 — 조각이 길면 워드가 못 찾는다
 LINE_BREAK = re.compile(r"[\r\n\v]")
 # 보기를 거절한 코드 — 사람에게 서버 글 대신 할 일을 낸다. 볼 권한이 없는 문서(문서함 화면에도 안 보인다)에 ECM 이 내는 코드다
@@ -314,6 +314,10 @@ class AgentError(EcmError):
 
 class AgentTimeout(AgentError):
     """ECM 에이전트가 시한 안에 답하지 않았다 — 어느 줄에서든. 받기에서는 메일 첨부의 머리 열쇠가 흔한 까닭이다(그 말은 받는 쪽이 든다)."""
+
+
+class RebuildStopped(EcmError):
+    """열린 문서의 내용을 갈아 끼우다 멈췄다 — 저장하지 않았다. 메시지가 어디까지 갔나와 창의 문서가 어떤 판인가를 든다."""
 
 
 class ReadError(EcmError):

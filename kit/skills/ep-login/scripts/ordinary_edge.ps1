@@ -62,6 +62,10 @@ function Browsers {
     } | ForEach-Object { [int]$_.ProcessId }
 }
 
+# 쥔 브라우저 프로세스가 다 살았나 — 프로세스 번호로만 묻는다(값싸다). EP 탭만 든 창을 닫으면 그 Edge 가 끝나고 다음에 넘긴 주소는 새 프로세스로
+#   뜬다 — 죽은 번호를 쥔 채 두면 창이 없는 것으로 읽는다
+function Alive($ids) { @(Get-Process -Id $ids -ErrorAction SilentlyContinue).Count -eq @($ids).Count }
+
 function Windows($ids) {
     $found = @()
     foreach ($id in $ids) {
@@ -281,7 +285,7 @@ function Look($ids) {
 # 답 하나를 표준 출력에 JSON 한 줄로 낸다 — 입구가 줄마다 기다린다
 function Answer($value, [int]$depth = 2) { [Console]::Out.WriteLine(($value | ConvertTo-Json -Compress -Depth $depth)); [Console]::Out.Flush() }
 
-$IdsEvery = 8            # 브라우저 프로세스를 다시 묻는 눈금(보기 수) — 평소 Edge 가 안 떠 있던 판은 못 찾은 동안 매번 묻는다
+$IdsEvery = 8            # 브라우저 프로세스를 다시 묻는 눈금(보기 수) — 평소 Edge 가 안 떠 있던 판은 못 찾은 동안, 쥔 프로세스가 끝난 판은 그 뒤 매번 묻는다
 $seen = @()
 $ids = @()
 $looks = 0
@@ -291,7 +295,8 @@ while ($true) {
     $line = [Console]::In.ReadLine()
     if (-not $line) { break }
     if ($line -like 'press *') { Answer (Press ([int]$line.Substring(6))); continue }
-    if (-not $ids.Count -or $looks % $IdsEvery -eq 0) { $ids = @(Browsers) }   # 프로세스 묻기는 비싸다 — 몇 번에 한 번, 못 찾았으면 매번
+    # 프로세스 묻기는 비싸다 — 몇 번에 한 번, 못 찾았거나 쥔 것이 끝났으면 매번
+    if (-not $ids.Count -or $looks % $IdsEvery -eq 0 -or -not (Alive $ids)) { $ids = @(Browsers) }
     $looks++
     if ($line -eq 'tabs') { Answer (Tabs $ids); continue }
     if ($line -eq 'ids') { $ids = @(Browsers); Answer (Ids $ids) 3; continue }
