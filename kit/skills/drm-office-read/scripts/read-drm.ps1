@@ -1,11 +1,13 @@
 ﻿# DRM 감긴 문서에서 글자를 뽑는다 — Fasoo 에이전트가 도는 PC 의 오피스를 태워서.
 #
 #     powershell -NoProfile -ExecutionPolicy Bypass -File read-drm.ps1 -Path <파일 · 폴더>… [-OutDir <폴더>] [-Preview N] [-NoKeep] [-EcmGated]
-#         [-Sheets "<시트>/<시트>"] [-Slides "<장>,<장>"] [-Pages "<쪽>,<쪽>"] [-MaxCells N]
+#         [-Sheets "<시트>/<시트>"] [-Range "<시트>!<A1 주소>/…"] [-Slides "<장>,<장>"] [-Pages "<쪽>,<쪽>"] [-MaxCells N] [-Outline] [-Json]
 #
-# 본체다 — 인자 · 대상 모으기 · 남긴 글자 · 화면 · `-OutDir` 출력 · 끝 정리. 읽는 함수는 `office-read.ps1` 이 든다.
-# 내는 것 — 파일마다 「[딱지] 이름 …」 한 줄과 앞부분 글자(또는 `-OutDir` 의 `.md`), 끝에 셈 한 줄. 같은 바이트의 파일은 앱을 안 띄우고
-# 남긴 글자로 답한다. 종료 값 — 0 준 파일을 다 읽었다(남긴 글자로 답한 것 포함) · 1 하나라도 못 읽었거나 읽을 파일이 없다(못 읽은
+# 글자 뽑기의 입구다 — 대상 고르기 → 놓인 재료로 답하기 → 앱별로 파일 하나씩 읽기 → 끝 정리 → 끝 셈 → 문서 자리 줄을 엮는다. 읽는 손은
+# `office-read.ps1` 이 싣는 조각이 든다.
+# 내는 것 — 파일마다 「[딱지] 이름 …」 한 줄과 앞부분 글자(-Outline 이면 구조 한 장 통째 · 또는 `-OutDir` 의 `.md` 와 -Json 이면 `.json`),
+# 끝에 셈 한 줄과 남긴 문서마다 「문서 자리 — …」 한 줄. 같은 바이트의 파일에 같은 부름이면 앱을 안 띄우고 놓인 재료로 답한다.
+# 종료 값 — 0 준 파일을 다 읽었다(놓인 재료로 답한 것 포함) · 1 하나라도 못 읽었거나 읽을 파일이 없다(못 읽은
 # 파일은 「[딱지] 이름 — 실패…」 한 줄 — 없는 경로 · 앱이 못 연 파일 · `$HANDLER` 에 없는 확장자 · `-EcmGated` 없이 준 문서함 받은 파일이
 # 다 같다).
 # 왜 앱을 태우나 · 남긴 글자의 꼴은 `references/DESIGN.md` 가 든다.
@@ -19,13 +21,14 @@ param(
     # 뽑은 글자를 넣을 폴더. 생략하면 화면으로만 낸다.
     [string]$OutDir,
 
-    # 화면에 낼 때 파일마다 보여줄 앞부분 글자 수.
-    [int]$Preview = 300,
+    # 화면에 낼 때 파일마다 보여줄 글자 수 — 안 주면 고른 부름은 고른 것(목차 뒤 본문)을 $PICK_PREVIEW_CHARS 자까지, 온 판은 맨 앞
+    # $PREVIEW_CHARS 자까지. 줄 나눔은 그대로이고, 넘으면 줄 끝에서 자르고 자른 자리에 온 글의 파일을 댄다. 0 이면 안 보인다
+    [int]$Preview = -1,
 
     # 글자를 남기지도, 남긴 글자를 쓰지도 않는다 — 사람이 남기지 말라고 한 문서이거나, 제 자리에 글자를 따로 남기는 손이 부를 때.
     [switch]$NoKeep,
 
-    # 문서함(ECM) 에이전트가 받은 파일도 연다 — 스킬 company-ecm 의 손이 등급 문을 지난 답에서 이를 때만 준다(office-read.ps1 「문서함」).
+    # 문서함(ECM) 에이전트가 받은 파일도 연다 — 스킬 company-ecm 의 손이 등급 문을 지난 답에서 이를 때만 준다(office-base.ps1 「문서함」).
     [switch]$EcmGated,
 
     # 엑셀에서 읽을 시트 — 이름을 / 로 잇는다(엑셀 시트 이름에 못 드는 글자다 · 쉼표 · | 는 든다). 비면 전부. 글 맨 위 「목차」 표의 이름
@@ -38,8 +41,20 @@ param(
     # 워드 · PDF 에서 읽을 쪽 번호 — 쉼표 · 공백으로 나눈다. 비면 전부
     [string]$Pages = '',
 
-    # 엑셀 한 부름에 값을 받는 칸 수의 한도 — 0 이면 한도 없음. 안 주면 읽는 부품의 기본값($XL_READ_CELLS_MAX)
-    [int]$MaxCells = -1
+    # 엑셀 한 부름이 읽을 글로 받는 칸 수의 한도 — 0 이면 한도 없음. 안 주면 읽는 부품의 기본값($XL_READ_CELLS_MAX). -Json 의 자료에는 안 선다
+    [int]$MaxCells = -1,
+
+    # 엑셀 시트 안에서 읽을 범위 — 「시트!A1 주소」(보기 "Data!A100:J200" · "Data!5:20" · "Data!B:D"), 여럿은 / 로 잇는다. 시트 이름은
+    # 목차 그대로, 주소는 목차의 범위 안에서 준다(넘친 자리는 잘라 받는다). -Sheets 없이 주면 그 범위만 받는다
+    [string]$Range = '',
+
+    # 구조만 낸다 — 엑셀은 목차와 칸 시트마다 앞 몇 행, 파워포인트는 장 수와 제목, 워드 · PDF 는 쪽 수와 머리말. 칸마다 글을 짓지
+    # 않는다. -OutDir 가 없으면 구조 한 장을 통째로 화면에 낸다. 고름 · -Json 과 함께 주지 않는다 — 구조를 본 뒤 고른 것을 따로 부른다
+    [switch]$Outline,
+
+    # 엑셀의 값(고른 시트 · 범위, 고름이 없으면 전부 — 칸 한도 없이 다)을 셈할 자료 「파일 이름.json」으로 낸다 — 수는 수, 날짜 칸은 ISO
+    # 글, 오류 칸은 오류 이름, 빈 칸은 null. 그 부름의 글은 목차뿐이다(칸마다 글을 짓지 않는다). 워드 · 파워포인트 · PDF 는 받지 않는다
+    [switch]$Json
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,21 +63,48 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'office-read.ps1')
 # 파워포인트는 하나만 뜬다 — 띄우기 전에 사람이 쓰고 있었는지 New-OfficeApp 이 여기 적어, 끝에서 그 앱을 안 끈다
 $PptWasRunning = $false
-# 고름(시트 · 장 · 한도)을 준 부름은 남긴 글자를 쓰지도 남기지도 않는다 — 남긴 글자는 파일의 지문 하나로 찾아, 고른 일부를 남기면 다음의
-# 온 판 부름이 그 일부를 받는다
-$SheetList = @($Sheets -split '/' | Where-Object { $_ })
-$SlideList = @(ConvertTo-NumberList -Value $Slides -Name 'Slides')
-$PageList = @(ConvertTo-NumberList -Value $Pages -Name 'Pages')
-$Picked = $SheetList.Count -gt 0 -or $SlideList.Count -gt 0 -or $PageList.Count -gt 0 -or $MaxCells -ge 0
-if ($MaxCells -lt 0) { $MaxCells = $XL_READ_CELLS_MAX }
 
+# ── 말 — 화면 줄의 글 ─────────────────────────────────────────────────────
 # 부품이 센 「글 밖」의 영어 열쇠 → 화면의 한국어. 파워포인트는 그림과 도형을 안 갈라 하나로 센다
 $VISUAL_WORD = @{ tables = '표'; images = '그림'; shapes = '도형'; formulas = '수식'; charts = '차트'; fields = '필드' }
 $VISUAL_WORD_PPT = @{ images = '그림·도형' }
+# 고른 부름의 「글 밖」 이 무엇의 셈인가 — 고른 것의 셈이다(꼴마다 고르는 단위)
+$VISUAL_SCOPE = @{ Word = '고른 쪽'; PPT = '고른 장'; Excel = '고른 시트' }
+# 화면에 내는 글의 크기 — 온 판의 앞부분은 무엇이 왔나를 보는 눈짓이라 짧고, 고른 부름은 사람이 바로 그것을 물었으므로 고른 것을 다 보일
+# 만큼이다(도구 출력 한 판에 실을 크기). 넘으면 줄 끝에서 자르고 자른 자리에 온 글의 파일을 댄다. -Preview 를 주면 둘 다 그 값이다
+$PREVIEW_CHARS = 300
+$PICK_PREVIEW_CHARS = 6000
+$PREVIEW_INDENT = '    '
+# 자른 자리의 줄 — {0} 보인 글자 · {1} 온 글의 글자 · {2} 온 글이 놓인 파일. 놓인 파일이 없는 판(-NoKeep 에 -OutDir 없이)은 받을 길을 댄다
+$PREVIEW_CUT = '…(글자 {1} 가운데 앞 {0} 자만 보였다 — 온 글은 {2})'
+$PREVIEW_CUT_NOWHERE = '…(글자 {1} 가운데 앞 {0} 자만 보였다 — 이 부름은 글을 남기지 않았다. 온 글은 -OutDir <폴더> 로 받는다)'
+# 감긴 파일을 앱이 못 열었을 때 실패 줄에 붙이는 다음 걸음
+$WRAPPED_OPEN_HINT = (' — 감긴 파일을 앱이 못 열었다: 대개 이 PC 에 Fasoo 에이전트가 없어서다(회사 PC 에서 읽는다). 에이전트가 도는 PC 에서도 ' +
+                      '지면 파일이 깨진 것이라 원본 시스템에서 다시 받고, git 저장소 안이면 커밋된 판(git show HEAD:<경로>)이 평문인지 본다')
+# 바이트는 있는데 글이 빈 문서에 붙이는 말 — 스캔본인지는 쪽마다 떠야 알 수 있어 다 뜨지 않고 사람에게 묻는다
+$EMPTY_WORD = '글이 비었다 — 스캔본이냐고 사람에게 묻고, 그렇다면 볼 쪽을 받아 그 쪽만 capture_pages.ps1 -Pages 로 뜬다'
+$NO_TARGETS = '읽을 파일이 없다.'
+# 끝 셈의 남긴 자리 줄 꼬리 — 앱으로 읽은 판과, 남긴 글자로만 답하고 끝난 판
+$HINT_REUSE = '같은 파일을 다시 읽으면 앱을 안 띄우고 이 글자로 답한다'
+$HINT_NOKEEP = '앱으로 다시 읽으려면 -NoKeep'
+# 고름이 이 꼴의 앱 것이 아닐 때 — {0} 은 앱 이름
+$PICK_NOT_EXCEL = '-Sheets 는 엑셀만 받는다 — 이 파일은 {0} 다'
+$PICK_NOT_PPT = '-Slides 는 파워포인트만 받는다 — 이 파일은 {0} 다'
+$PICK_NOT_WORD = '-Pages 는 워드 · PDF 만 받는다 — 이 파일은 {0} 다'
+$PICK_NOT_RANGE = '-Range 는 엑셀만 받는다 — 이 파일은 {0} 다'
+$PLACE_EMPTY = '아직 놓인 것이 없다'
+# 머리 줄의 「다 못 읽은 시트 N」 꼬리 — 다음 부름의 꼴. 「다 못 읽은 시트 N」 은 문서함 손 · 검사가 읽는 낱말이라 이 꼬리 앞에 그대로 선다
+$PARTIAL_HINT = ' — 넘친 시트의 뒤는 -Range "<시트>!<A1 주소>" 로 그 자리만, 셈할 값은 -Json(한도 없이 다 온다)으로 받는다'
+$DATA_NOT_EXCEL ='-Json 은 엑셀만 낸다 — 워드 · 파워포인트 · PDF 에는 셈할 자료 꼴이 없다(이 파일은 {0} 다). 읽을 글은 -Json 없이 부른다'
+$APP_FAILED = '{0} 를 못 띄웠다: {1}'
+# 구조만 부르는 길에 고름을 함께 줬을 때
+$OUTLINE_WITH_PICK = ('-Outline 은 구조만 낸다 — 고름(-Sheets · -Range · -Slides · -Pages · -MaxCells)이나 -Json 과 함께 주지 않는다. ' +
+                      '구조를 본 뒤 고른 것을 따로 부른다')
 
-# 센 것을 한 줄로 — 0 이면 빈 글이다(부를 것이 없다)
 function Format-Visual {
-    param([hashtable]$Counts, [string]$AppName)
+    <# 부품이 센 「글 밖」을 머리 줄 꼬리 한 줄로 — 영어 열쇠를 한국어로 옮겨 이름 차례로 잇는다. 고른 부름(-Picked)이면 고른 것의 셈이라
+       「글 밖(고른 쪽)」 처럼 그 단위를 붙인다. 0 이면 빈 글이다(부를 것이 없다). 말 #>
+    param([hashtable]$Counts, [string]$AppName, [bool]$Picked = $false)
     if (-not $Counts -or $Counts.Count -eq 0) { return '' }
     $words = @{}
     foreach ($key in $Counts.Keys) {
@@ -70,228 +112,616 @@ function Format-Visual {
         if (-not $word) { $word = $key }
         $words[$word] = $Counts[$key]
     }
-    return ' · 글 밖 ' + (($words.Keys | Sort-Object | ForEach-Object { "$_ $($words[$_])" }) -join ' · ')
+    $scope = if ($Picked) { "($($VISUAL_SCOPE[$AppName]))" } else { '' }
+    return " · 글 밖$scope " + (($words.Keys | Sort-Object | ForEach-Object { "$_ $($words[$_])" }) -join ' · ')
 }
 
-# 목차를 한 줄로 — 엑셀 · 파워포인트만 낸다. 다 못 읽은 시트가 있으면 그 수를 함께 대어, 부르는 쪽이 이 줄만 보고도 고를 일이 있음을 안다
-function Format-Outline($Read) {
-    if ($Read.ContainsKey('Sheets')) {
-        $cut = if ($Read.Partial) { " · 다 못 읽은 시트 $($Read.Partial) — 글 맨 위 목차를 보고 -Sheets 로 고른다" } else { '' }
-        return " · 목차 시트 $($Read.Sheets)$cut"
-    }
-    if ($Read.ContainsKey('Slides')) { return " · 목차 장 $($Read.Slides)" }
-    if ($Read.ContainsKey('Pages')) {
-        if ($Read.Empty) { return " · 목차 쪽 $($Read.Pages) · $EMPTY_WORD" }
-        return " · 목차 쪽 $($Read.Pages)"
+function Format-Outline($Read, [string]$AppName) {
+    <# 목차를 머리 줄 꼬리 한 줄로 — 앱(Excel · PPT · Word)마다 그 읽기 손이 낸 수. 다 못 읽은 시트가 있으면 그 수를 함께 대어, 부르는
+       쪽이 이 줄만 보고도 고를 일이 있음을 안다. 글이 빈 워드 · PDF 는 사람에게 물을 말을 붙인다. 말 #>
+    switch ($AppName) {
+        'Excel' {
+            $cut = if ($Read.Partial) { " · 다 못 읽은 시트 $($Read.Partial)$PARTIAL_HINT" } else { '' }
+            return " · 목차 시트 $($Read.Sheets)$cut"
+        }
+        'PPT' { return " · 목차 장 $($Read.Slides)" }
+        'Word' {
+            $pages = " · 목차 쪽 $($Read.Pages)$(if ($Read.Converted) { $PDF_PAGES_TAG })"
+            if ($Read.Empty) { return "$pages · $EMPTY_WORD" }
+            return $pages
+        }
     }
     return ''
 }
 
-# 바이트는 있는데 글이 빈 문서에 붙이는 말 — 스캔본인지는 쪽마다 떠야 알 수 있어 다 뜨지 않고 사람에게 묻는다
-$EMPTY_WORD = '글이 비었다 — 스캔본이냐고 사람에게 묻고, 그렇다면 볼 쪽을 받아 그 쪽만 capture_pages.ps1 -Pages 로 뜬다'
+function Format-HeadLine {
+    <# 읽은 파일 하나의 머리 줄 — 「[딱지] 이름 — 앱 · N KB · 글자 N · 글 밖 … · 목차 … · 머리 [8 바이트]」. 첫 글자 「[」 는 문서함 손이 그
+       손의 한 줄로 받는 표지다. 말 #>
+    param([string]$Mark, [string]$Name, [string]$AppName, [long]$Bytes, [string]$Text, $Read, [string]$Head, [bool]$Picked = $false)
+    "[$Mark] $Name — $AppName · $(Format-Kb $Bytes) KB · 글자 $($Text.Length)$(Format-Visual -Counts $Read.Visual -AppName $AppName -Picked $Picked)$(Format-Outline -Read $Read -AppName $AppName) · 머리 [$Head]"
+}
 
-# 끝 셈을 낸다 — 읽음 · 남긴 글자 · 실패 · 전체 한 줄과 글자가 놓인 자리. $KeptHint 는 남긴 자리 줄의 꼬리말이고, 비면 그 줄을 안 낸다
-function Write-Tally([string]$KeptHint) {
+function Format-Kb([long]$Bytes) {
+    <# 파일 크기를 KB 로 — 반올림, 1 KB 아래는 「<1」. 말 #>
+    if ($Bytes -lt 1KB) { return '<1' }
+    return [Math]::Round($Bytes / 1KB)
+}
+
+function Format-WrapMark([bool]$Plain) {
+    <# 머리 줄의 딱지 — 감기지 않은 원래 꼴이면 「평문」, 아니면 「DRM」. 말 #>
+    if ($Plain) { return '평문' }
+    return 'DRM'
+}
+
+function Format-MissingPathLine([string]$Item) {
+    <# 없는 경로의 실패 줄. 말 #>
+    "[없는 경로] $Item — 실패: 그 경로에 파일이 없다"
+}
+
+function Format-EcmHeldLine([string]$File) {
+    <# 깃발 없이 준 문서함 받은 파일의 실패 줄 — 다음 걸음(company-ecm 의 read)을 댄다. 말 #>
+    "[문서함 받은 파일] $([System.IO.Path]::GetFileName($File)) — 실패: $ECM_REFUSAL"
+}
+
+function Format-UnreadableLine([string]$File) {
+    <# 받는 확장자가 아닌 파일의 실패 줄 — 그 확장자와 받는 확장자들을 댄다. 앱이 못 연 파일과 같은 꼴이다(부르는 손이 집는다). 말 #>
+    $suffix = [System.IO.Path]::GetExtension($File).ToLower()
+    $suffixWord = if ($suffix) { $suffix } else { '확장자 없음' }
+    "[못 읽는 꼴] $([System.IO.Path]::GetFileName($File)) — 실패: 읽는 손이 받는 확장자가 아니다($suffixWord) · 받는 것: $(($HANDLER.Keys | Sort-Object) -join ' ')"
+}
+
+function Format-ReadFailedLine([string]$Mark, [string]$Name, [string]$AppName, [string]$Message, [bool]$WrappedUnopened = $false) {
+    <# 앱으로 읽다 진 파일의 실패 줄 — 실패를 삼키지 않는다(어느 파일이 왜 안 됐는지가 다음 판단의 근거다). 감긴 파일을 앱이 못 열었으면
+       (-WrappedUnopened) 그것이 대개 무슨 뜻이고 다음에 무엇을 하나를 붙인다. 말 #>
+    $hint = if ($WrappedUnopened) { $WRAPPED_OPEN_HINT } else { '' }
+    "[$Mark] $Name — 실패($AppName): $Message$hint"
+}
+
+function Format-KeepDirFailedLine([string]$Message) {
+    <# 남길 자리를 못 지어 읽기만 하는 판의 줄. 말 #>
+    "남길 자리를 못 지었다 — 남기지 않고 읽기만 한다: $Message"
+}
+
+function Format-KeptAnswerLines([string]$Name, $Kept) {
+    <# 남긴 글자로 답한 파일의 두 줄 — 남긴 자리와, 읽을 때의 머리 줄. 말 #>
+    "[남긴 글자] $Name — 같은 파일을 앞서 읽어 앱을 안 띄웠다 · $($Kept.Path)"
+    "    읽을 때의 한 줄: $($Kept.Line)"
+}
+
+function Format-SavedLine([string]$Saved) {
+    <# 남긴 자리를 이르는 줄. 말 #>
+    "    남겼다 — $Saved"
+}
+
+function Format-PlaceLine($Holdings, [string]$CallText = '') {
+    <# 문서 하나의 자리에 무엇이 놓였나 한 줄 — 「문서 자리 — <폴더> — 이 부름의 글 <경로> · 온 판 글 <경로> · 구조 한 장 outline.md · 고른 글 N ·
+       자료 N · 그림 N」. 이 부름이 쓰거나 답한 글 파일(-CallText)을 맨 앞에 대고(온 판 글 · 구조 한 장이 그것이면 한 번만), 놓인 것만
+       대고, 하나도 없으면 그렇다고 한다. 말 #>
+    $parts = @()
+    if ($CallText) { $parts += "이 부름의 글 $CallText" }
+    if ($Holdings.Whole -and $Holdings.Whole -ne $CallText) { $parts += "온 판 글 $($Holdings.Whole)" }
+    if ($Holdings.Outline -and $Holdings.Outline -ne [System.IO.Path]::GetFileName($CallText)) { $parts += "구조 한 장 $($Holdings.Outline)" }
+    if ($Holdings.Reads) { $parts += "고른 글 $($Holdings.Reads)" }
+    if ($Holdings.Data) { $parts += "자료 $($Holdings.Data)" }
+    if ($Holdings.Pictures) { $parts += "그림 $($Holdings.Pictures)" }
+    if (-not $parts.Count) { $parts += $PLACE_EMPTY }
+    "문서 자리 — $($Holdings.Dir) — $($parts -join ' · ')"
+}
+
+function Format-DataLine([string]$Path) {
+    <# 셈할 자료를 놓은 자리를 이르는 줄. 말 #>
+    "    자료 — $Path"
+}
+
+function Format-SaveFailedLine([string]$Message) {
+    <# 못 남긴 까닭의 줄 — 읽기는 선다. 말 #>
+    "    못 남겼다 — $Message"
+}
+
+function Format-WholeText([string]$Text) {
+    <# 화면에 통째로 낼 글(구조 한 장) — 끝의 빈 줄을 걷는다. 말 #>
+    $Text.TrimEnd()
+}
+
+function Get-PreviewSpan {
+    <# 화면에 보일 글의 몫 — -Lead Body(고른 부름)면 목차 뒤부터(목차는 첫 빈 줄에서 끝난다 — 짓기가 목차 뒤에 빈 줄 하나를 두므로, 그 뒤가
+       파워포인트의 자리 꼬리표 설명 · 엑셀의 다 못 읽은 시트 안내와 고른 것이다), Top 이면 맨 앞부터. -Limit 자를 넘으면 그 안의 마지막 줄
+       끝에서 자른다(줄이 하나뿐이면 그 자리에서). 셈. 내는 것: @{ Shown = 보일 글; Total = 그 몫의 온 글자 수; Cut = 잘랐나 } #>
+    param([string]$Text, [int]$Limit, [ValidateSet('Body', 'Top')][string]$Lead)
+    if ($Lead -eq 'Body') {
+        $at = [regex]::Match($Text, '\r?\n[ \t]*\r?\n')
+        if ($at.Success) { $Text = $Text.Substring($at.Index + $at.Length) }
+    }
+    $Text = $Text.Trim("`r", "`n").TrimEnd()
+    if ($Text.Length -le $Limit) { return @{ Shown = $Text; Total = $Text.Length; Cut = $false } }
+    $end = $Text.LastIndexOf("`n", $Limit)
+    if ($end -le 0) { $end = $Limit }
+    return @{ Shown = $Text.Substring(0, $end).TrimEnd(); Total = $Text.Length; Cut = $true }
+}
+
+function Format-PreviewLines {
+    <# 화면에 낼 글 — 보일 몫(Get-PreviewSpan)의 줄마다 들여 쓰고(줄 나눔은 그대로 · 들여 쓴 줄은 「[」 로 시작하지 않아 머리 줄과 안 섞인다),
+       잘랐으면 자른 줄에 보인 글자 · 그 몫의 온 글자와 온 글이 놓인 파일(-Saved — 없으면 받을 길)을 댄다. -Limit 가 0 이하이거나 글이 비면
+       아무것도 안 낸다. 말 #>
+    param([string]$Text, [int]$Limit, [string]$Lead, [string]$Saved)
+    if ($Limit -le 0 -or $Text.Length -eq 0) { return }
+    $span = Get-PreviewSpan -Text $Text -Limit $Limit -Lead $Lead
+    foreach ($line in ($span.Shown -split "\r?\n")) { "$PREVIEW_INDENT$line" }
+    if (-not $span.Cut) { return }
+    $mark = if ($Saved) { $PREVIEW_CUT -f $span.Shown.Length, $span.Total, $Saved } else { $PREVIEW_CUT_NOWHERE -f $span.Shown.Length, $span.Total }
+    "$PREVIEW_INDENT$mark"
+}
+
+function Get-PreviewLimit {
+    <# 화면에 보일 글자 수 — -Preview 를 줬으면(0 이상) 그것, 아니면 고른 부름(Body)은 $PICK_PREVIEW_CHARS · 온 판(Top)은 $PREVIEW_CHARS. 셈 #>
+    param([int]$Preview, [string]$Lead)
+    if ($Preview -ge 0) { return $Preview }
+    if ($Lead -eq 'Body') { return $PICK_PREVIEW_CHARS }
+    return $PREVIEW_CHARS
+}
+
+function Write-Tally {
+    <# 끝 셈을 낸다 — 읽음 · 남긴 글자 · 실패 · 전체 한 줄과 글자가 놓인 자리. -Ending 이 남긴 자리 줄을 고른다 — Reuse(앱으로 읽었다 ·
+       다시 읽으면 남긴 글자로 답한다) · Rerun(남긴 글자로만 답했다 · 앱으로 다시 읽으려면 -NoKeep) · None(그 줄을 안 낸다). 온 판 글을
+       안 쓰는 판(-NoKeep)은 남긴 글자 셈과 그 자리를 안 내고, 「읽음」에 놓인 재료로 답한 수를 함께 센다. 말 #>
+    param($Tally, [ValidateSet('Reuse', 'Rerun', 'None')][string]$Ending, [string]$KeepDir, [bool]$NoKeep, [string]$OutDir)
     Write-Output ''
     if ($NoKeep) {
-        Write-Output "읽음 $done · 실패 $failed · 전체 $allCount"
+        Write-Output "읽음 $($Tally.Done + $Tally.Kept) · 실패 $($Tally.Failed) · 전체 $($Tally.All)"
     } else {
-        Write-Output "읽음 $done · 남긴 글자 $keptCount · 실패 $failed · 전체 $allCount"
-        if ($KeptHint) { Write-Output "남긴 글자는 여기 — $KeepDir (머리 두 줄 뒤 --- 아래가 글자다 · $KeptHint)" }
+        Write-Output "읽음 $($Tally.Done) · 남긴 글자 $($Tally.Kept) · 실패 $($Tally.Failed) · 전체 $($Tally.All)"
+        $hint = switch ($Ending) { 'Reuse' { $HINT_REUSE } 'Rerun' { $HINT_NOKEEP } default { $null } }
+        if ($null -ne $hint) { Write-Output "남긴 글자는 여기 — $KeepDir (머리 두 줄 뒤 --- 아래가 글자다 · $hint)" }
     }
     if ($OutDir) { Write-Output "글자는 여기 — $OutDir" }
 }
 
-# ── 대상 모으기 ────────────────────────────────────────────────────────────
-# -File 로 부르면 「-Path a,b」 가 배열이 아니라 글 하나("a,b")로 온다 — 그 글이 그대로 있는 경로가 아니면 쉼표로 가른다(이름에 쉼표가
-# 든 파일 · 폴더는 그대로 둔다)
-$Path = @(foreach ($item in $Path) {
-    if ($item.Contains(',') -and -not (Test-Path -LiteralPath $item)) {
-        $item -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }
-    } else { $item }
-})
-$done = 0
-$failed = 0                            # 못 읽은 것 — 없는 경로 · 받는 확장자가 아닌 파일 · 앱이 못 연 파일
-$targets = [System.Collections.Generic.List[string]]::new()
-foreach ($item in $Path) {
-    if (Test-Path -LiteralPath $item -PathType Container) {
-        Get-ChildItem -LiteralPath $item -File | Where-Object {
-            $HANDLER.ContainsKey($_.Extension.ToLower())
-        } | ForEach-Object { $targets.Add($_.FullName) }
-    } elseif (Test-Path -LiteralPath $item) {
-        $targets.Add((Resolve-Path -LiteralPath $item).Path)
-    } else {
-        # 없는 경로도 못 읽은 것이다 — 경고만 하고 넘기면 나머지를 읽은 판이 종료 0 으로 끝나 다 읽은 것으로 보인다
-        Write-Output "[없는 경로] $item — 실패: 그 경로에 파일이 없다"
-        $failed++
+function Get-EarlyEnding([int]$Kept) {
+    <# 앱을 안 띄우고 끝난 판의 끝 셈 갈래 — 남긴 글자로 답한 것이 있으면 Rerun, 없으면 None(받는 확장자가 아닌 파일은 -NoKeep 으로
+       다시 불러도 같다). 셈 #>
+    if ($Kept -gt 0) { return 'Rerun' }
+    return 'None'
+}
+
+function Get-ReadExitCode($Tally) {
+    <# 종료 값 — 하나라도 못 읽었으면 1, 다 읽었으면 0. 셈 #>
+    if ($Tally.Failed -gt 0) { return 1 }
+    return 0
+}
+
+function Set-TallyTotal($Tally, [int]$Found) {
+    <# 끝 셈의 전체 — 찾은 파일과 없는 경로(준 것이다)를 더한다. 대상 모으기 바로 뒤에 부른다 — 그때 실패는 없는 경로뿐이다. 셈 #>
+    $Tally.All = $Found + $Tally.Failed
+}
+
+# ── 셈 · 바깥 손가락 ─────────────────────────────────────────────────────
+
+function Get-ReadPicks {
+    <# 부름의 고름을 푼다 — 시트 이름 열(/ 로 잇는다) · 범위 고름 열 · 장 번호 열 · 쪽 번호 열 · 칸 한도(안 주면 기본값)와, 고른 부름인가.
+       번호가 아닌 낱말 · ! 없는 범위 고름이면 던진다(장 · 쪽 · 범위 차례). 고름 글(Canon)은 받은 고름을 다 담은 한 줄이다 — 문서 자리의
+       재료 이름이 그것을 열쇠로 쓴다(빠진 입력은 낡은 답을 낸다). 셈. 내는 것: @{ Sheets; Ranges; Slides; Pages; MaxCells; Picked; Canon } #>
+    param([string]$Sheets, [string]$Range, [string]$Slides, [string]$Pages, [int]$MaxCells)
+    $sheetList = @($Sheets -split '/' | Where-Object { $_ })
+    $slideList = @(ConvertTo-NumberList -Value $Slides -Name 'Slides')
+    $pageList = @(ConvertTo-NumberList -Value $Pages -Name 'Pages')
+    $rangeList = @(ConvertTo-RangeList -Value $Range)
+    $cells = if ($MaxCells -lt 0) { $XL_READ_CELLS_MAX } else { $MaxCells }
+    $canon = Format-PickCanon -Sheets $sheetList -Ranges $rangeList -Slides $slideList -Pages $pageList -MaxCells $MaxCells
+    return @{ Sheets = $sheetList; Ranges = $rangeList; Slides = $slideList; Pages = $pageList; MaxCells = $cells
+              Picked = [bool]$canon; Canon = $canon }
+}
+
+function Format-PickCanon {
+    <# 받은 고름을 다 담은 한 줄 — 「sheets=…;range=…;slides=…;pages=…;cells=…」(준 것만 · 이 차례). 빈 글이면 고른 부름이 아니다 — 고른
+       부름인가와 문서 자리의 재료 열쇠가 이 한 줄에서 나온다. 셈 #>
+    param([string[]]$Sheets = @(), $Ranges = @(), [int[]]$Slides = @(), [int[]]$Pages = @(), [int]$MaxCells = -1)
+    $parts = @(
+        $(if ($Sheets.Count) { 'sheets=' + ($Sheets -join '/') })
+        $(if (@($Ranges).Count) { 'range=' + (@($Ranges | ForEach-Object { $_.Text }) -join '/') })
+        $(if ($Slides.Count) { 'slides=' + ($Slides -join ',') })
+        $(if ($Pages.Count) { 'pages=' + ($Pages -join ',') })
+        $(if ($MaxCells -ge 0) { "cells=$MaxCells" })
+    ) | Where-Object { $_ }
+    return (@($parts) -join ';')
+}
+
+function Assert-OutlineAlone {
+    <# 구조만 부르는 길에 고름이나 자료를 함께 주지 않았나 — 줬으면 던진다(무엇을 낼지가 갈린다). 셈 #>
+    param([bool]$Outline, [bool]$Json, [bool]$Picked)
+    if ($Outline -and ($Picked -or $Json)) { throw $OUTLINE_WITH_PICK }
+}
+
+function Get-ReadMode {
+    <# 부름의 갈래 — Outline(구조만) · Data(셈할 자료) · Text(읽을 글). 셈 #>
+    param([bool]$Outline, [bool]$Json)
+    if ($Outline) { return 'Outline' }
+    if ($Json) { return 'Data' }
+    return 'Text'
+}
+
+function Get-ModeShape {
+    <# 갈래와 고름이 내려놓기 · 답하기 · 화면에 거는 것 — Data(셈할 자료 파일도 놓고 · 있어야 답한다) · Whole(글을 화면에 통째로 낸다 — 구조
+       한 장) · Lead(화면에 보일 글의 머리 — 고른 읽을 글은 고른 것부터 Body, 그 밖은 맨 앞부터 Top). 셈 #>
+    param([string]$Mode, [bool]$Picked = $false)
+    $lead = if ($Mode -eq 'Text' -and $Picked) { 'Body' } else { 'Top' }
+    return @{ Data = ($Mode -eq 'Data'); Whole = ($Mode -eq 'Outline'); Lead = $lead }
+}
+
+function Get-KeepPlan {
+    <# 이 부름이 무엇을 남기고 무엇으로 답하나 — Whole(온 판 글: -NoKeep 이 아니고 고름 없는 읽을 글) · Place(문서 자리의 재료: -NoKeep 이
+       아닌 그 밖의 부름). 셈. 고른 부름이 온 판 글을 안 쓰는 까닭 — 남긴 글자는 파일의 지문 하나로 찾아, 고른 일부를 거기 두면 다음의
+       온 판 부름이 그 일부를 받는다 #>
+    param([bool]$NoKeep, [bool]$Picked, [string]$Mode)
+    $whole = (-not $NoKeep) -and (-not $Picked) -and $Mode -eq 'Text'
+    return @{ Whole = $whole; Place = ((-not $NoKeep) -and (-not $whole)) }
+}
+
+function Test-Keeping($Keep) {
+    <# 이 부름이 무엇이든 남기나(온 판 글이나 문서 자리). 셈 #>
+    return ($Keep.Whole -or $Keep.Place)
+}
+
+function New-ReadTally {
+    <# 끝 셈의 칸 — 읽음 · 남긴 글자 · 실패 · 전체. 셈 #>
+    [pscustomobject]@{ Done = 0; Kept = 0; Failed = 0; All = 0 }
+}
+
+function Split-JoinedPaths {
+    <# 쉼표로 이은 글이 그대로 있는 경로가 아니면 경로 여럿으로 가른다 — -File 로 부르면 「-Path a,b」 가 배열이 아니라 글 하나로 온다
+       (이름에 쉼표가 든 파일 · 폴더는 그대로 둔다). 조회(파일이 있나) #>
+    param([string[]]$Path)
+    foreach ($item in $Path) {
+        if ($item.Contains(',') -and -not (Test-Path -LiteralPath $item)) {
+            $item -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+        } else { $item }
     }
 }
-if ($targets.Count -eq 0) { Write-Error '읽을 파일이 없다.'; exit 1 }
-$allCount = $targets.Count + $failed   # 없는 경로도 준 것으로 센다
 
-# ── 문서함 받은 파일 — 등급 문을 지난 길(-EcmGated)이 아니면 앱을 띄우기 전에 이름을 대며 실패로 센다 ─────────────────────
-if (-not $EcmGated) {
-    $ecmRoot = Get-EcmDocsRoot
-    $open = [System.Collections.Generic.List[string]]::new()
-    foreach ($file in $targets) {
-        if (Test-EcmAgentFile -LiteralPath $file -Root $ecmRoot) {
-            Write-Output "[문서함 받은 파일] $([System.IO.Path]::GetFileName($file)) — 실패: $ECM_REFUSAL"
-            $failed++
-            continue
-        }
-        $open.Add($file)
-    }
-    $targets = $open
+function Get-PathKind {
+    <# 준 경로가 폴더인가 · 파일인가 · 없나 — Folder · File · Missing. 조회(파일) #>
+    param([string]$Item)
+    if (Test-Path -LiteralPath $Item -PathType Container) { return 'Folder' }
+    if (Test-Path -LiteralPath $Item) { return 'File' }
+    return 'Missing'
 }
 
-# ── 못 읽는 꼴 — 읽는 부품의 표($HANDLER)에 없는 확장자는 앱을 띄우기 전에 이름을 대며 실패로 센다 ────────────────
-# 건너뛰기만 하면 「읽음 0 · 실패 0」에 종료 0 이라 부른 쪽이 읽은 줄 안다. 실패 줄은 앱이 못 연 파일과 같은 꼴이다 — 부르는 손이 집는다
-$readable = [System.Collections.Generic.List[string]]::new()
-foreach ($file in $targets) {
-    $suffix = [System.IO.Path]::GetExtension($file).ToLower()
-    if ($HANDLER.ContainsKey($suffix)) { $readable.Add($file); continue }
-    $suffixWord = if ($suffix) { $suffix } else { '확장자 없음' }
-    Write-Output "[못 읽는 꼴] $([System.IO.Path]::GetFileName($file)) — 실패: 읽는 손이 받는 확장자가 아니다($suffixWord) · 받는 것: $(($HANDLER.Keys | Sort-Object) -join ' ')"
-    $failed++
-}
-$targets = $readable                   # 아래는 읽는 부품이 받는 것만 본다
-
-if ($OutDir -and -not (Test-Path -LiteralPath $OutDir)) {
-    New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
+function Get-FolderTargets {
+    <# 폴더 안의 파일 가운데 받는 확장자($HANDLER)만 온전한 경로로. 조회(파일) #>
+    param([string]$Folder)
+    Get-ChildItem -LiteralPath $Folder -File | Where-Object { Test-ReadableSuffix -File $_.FullName } | ForEach-Object { $_.FullName }
 }
 
-# ── 남긴 글자 — 같은 바이트의 파일은 앱을 안 띄우고 남긴 글자로 답한다(자리 · 꼴 · 지문은 읽는 부품의 Find-KeptText · Save-KeptText) ──
-$KeepDir = Get-KeptTextDir
-$TEXT_EXT = $KEPT_TEXT_EXT             # -OutDir 의 글자 파일도 남긴 것과 같은 꼴 — Fasoo 가 감싸지 않는 꼴이어야 한다
-$keptPrint = @{}                       # 읽을 파일 → 지문. 지문을 못 낸 파일(다른 프로세스가 쥔 파일)은 안 들고, 읽기만 한다
-$keptCount = 0
-if ($Picked) { $NoKeep = $true }
-if (-not $NoKeep) {
-    # 남길 자리를 못 지으면 남기지 않고 읽기만 한다 — 이 스크립트는 Stop 으로 돌아, 여기서 지면 읽기까지 죽는다
+function Resolve-TargetPath {
+    <# 준 파일 경로의 온전한 경로. 조회(파일) #>
+    param([string]$Item)
+    return (Resolve-Path -LiteralPath $Item).Path
+}
+
+function Test-ReadableSuffix {
+    <# 파일의 확장자가 읽는 부품의 표($HANDLER)에 있나. 셈 #>
+    param([string]$File)
+    return ($null -ne (Get-ExtensionApp -LiteralPath $File))
+}
+
+function Get-FileBytes {
+    <# 파일 크기(바이트). 조회(파일) #>
+    param([string]$LiteralPath)
+    return (Get-Item -LiteralPath $LiteralPath).Length
+}
+
+function New-OutDir {
+    <# -OutDir 를 받았는데 없으면 짓는다. 파일 #>
+    param([string]$OutDir)
+    if ($OutDir -and -not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
+}
+
+function New-KeepDir {
+    <# 남길 자리를 짓는다 — 있거나 지었으면 $null, 못 지으면 그 까닭 글(이 스크립트는 Stop 으로 돌아, 던지면 읽기까지 죽는다). 파일 #>
+    param([string]$Path)
     try {
-        if (-not (Test-Path -LiteralPath $KeepDir)) { New-Item -ItemType Directory -Path $KeepDir -Force | Out-Null }
-    } catch {
-        Write-Output "남길 자리를 못 지었다 — 남기지 않고 읽기만 한다: $($_.Exception.Message)"
-        $NoKeep = $true
+        if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType Directory -Path $Path -Force | Out-Null }
+        return $null
+    } catch { return $_.Exception.Message }
+}
+
+function Save-OutDirText {
+    <# 뽑은 글을 -OutDir 의 「파일 이름.md」 로 쓴다 — 남긴 것과 같은 꼴(Fasoo 가 감싸지 않는 꼴)이다. 파일 #>
+    param([string]$Text, [string]$Name, [string]$OutDir)
+    $Text | Out-File -LiteralPath (Join-Path $OutDir "$Name$KEPT_TEXT_EXT") -Encoding utf8
+}
+
+function Group-ReadTargets {
+    <# 읽을 파일을 확장자의 앱별로 묶는다 — 앱 생성이 비싸므로 앱마다 한 번만 띄운다. 셈 #>
+    param($Targets)
+    $Targets | Group-Object { Get-ExtensionApp -LiteralPath $_ }
+}
+
+function Assert-PickFitsApp {
+    <# 고름과 갈래가 이 파일의 앱 것인가 — -Sheets · -Range · 셈할 자료(Data)는 엑셀 · -Slides 는 파워포인트 · -Pages 는 워드 · PDF 만
+       받고, 아니면 던진다. 셈 #>
+    param($Picks, [string]$AppName, [string]$Mode = 'Text')
+    if ($Mode -eq 'Data' -and $AppName -ne 'Excel') { throw ($DATA_NOT_EXCEL -f $AppName) }
+    if ($Picks.Sheets.Count -and $AppName -ne 'Excel') { throw ($PICK_NOT_EXCEL -f $AppName) }
+    if ($Picks.Ranges.Count -and $AppName -ne 'Excel') { throw ($PICK_NOT_RANGE -f $AppName) }
+    if ($Picks.Slides.Count -and $AppName -ne 'PPT') { throw ($PICK_NOT_PPT -f $AppName) }
+    if ($Picks.Pages.Count -and $AppName -ne 'Word') { throw ($PICK_NOT_WORD -f $AppName) }
+}
+
+# ── 손 ─────────────────────────────────────────────────────────────────
+
+function Write-ReadText {
+    <# 뽑은 글을 내놓는다 — -OutDir 면 그 폴더의 「이름.md」 로, 아니면 화면에 — 구조 한 장(Shape.Whole)이면 통째로, 아니면 보일 몫
+       (Format-PreviewLines — 고른 부름은 고른 것, 자르면 -Saved 의 파일을 댄다) #>
+    param([string]$Text, [string]$Name, [string]$OutDir, [int]$Preview, $Shape, [string]$Saved = '')
+    if ($OutDir) { Save-OutDirText -Text $Text -Name $Name -OutDir $OutDir; return }
+    if ($Shape.Whole) { Format-WholeText $Text; return }
+    Format-PreviewLines -Text $Text -Limit $Preview -Lead $Shape.Lead -Saved $Saved
+}
+
+function Get-CallTextPath {
+    <# 이 부름이 글을 놓은 파일 — 온 판 글(Keep.Whole)이면 남긴 글자, 문서 자리(Keep.Place)면 그 재료의 글, 남기지 않는 판이나 지문이 없거나
+       파일이 안 섰으면(못 남겼다) 빈 글. 조회(남긴 자리) #>
+    param([string]$Name, [string]$Print, $Keep, [string]$Stem)
+    if (-not $Print) { return '' }
+    $path = ''
+    if ($Keep.Whole) { $path = Get-KeptTextPath -Name $Name -Print $Print }
+    elseif ($Keep.Place) { $path = Join-Path (Get-KeptShotDir -Name $Name -Print $Print) (Get-LaidName -Stem $Stem -Kind Text) }
+    if ($path -and (Test-Path -LiteralPath $path -PathType Leaf)) { return $path }
+    return ''
+}
+
+function Write-ReadData {
+    <# 셈할 자료를 내려놓는다 — 문서 자리가 있으면($PlaceDir) 거기 「<Stem>.json」, 그리고 놓을 폴더(Get-DataCopyDir — -OutDir, 문서 자리에
+       못 놓았으면 임시 자리)의 「이름.json」. 놓은 자리마다 한 줄 이르고, 못 쓰면 그 까닭 줄을 낸다(읽은 글은 선다) #>
+    param([string]$Json, [string]$Name, [string]$OutDir, [string]$PlaceDir, [string]$Stem)
+    if ($PlaceDir) {
+        try { Format-DataLine (Save-DataFile -Dir $PlaceDir -Name $Stem -Json $Json) }
+        catch { Format-SaveFailedLine $_.Exception.Message; $PlaceDir = '' }
+    }
+    $dir = Get-DataCopyDir -OutDir $OutDir -Laid ([bool]$PlaceDir) -Name $Name
+    if (-not $dir) { return }
+    try { Format-DataLine (Save-DataFile -Dir $dir -Name $Name -Json $Json) }
+    catch { Format-SaveFailedLine $_.Exception.Message }
+}
+
+function Write-LaidDataAnswer {
+    <# 놓인 셈할 자료로 답한다 — -OutDir 면 그 폴더의 「이름.json」으로 베끼고, 아니면 문서 자리의 그 파일을 이른다 #>
+    param([string]$Path, [string]$Name, [string]$OutDir)
+    if (-not $OutDir) { Format-DataLine $Path; return }
+    try { Format-DataLine (Copy-DataFile -Source $Path -Dir $OutDir -Name $Name) }
+    catch { Format-SaveFailedLine $_.Exception.Message }
+}
+
+function Write-ReadLaying {
+    <# 읽은 것을 내려놓는다 — 지문이 있으면 온 판 글은 남긴 글자로(Write-KeptSave), 그 밖의 재료는 문서 자리의 「<Stem>.md」로, 셈할 자료는
+       Write-ReadData 로. 말할 줄(남긴 자리 · 자료 자리 · 못 남긴 까닭)만 낸다 #>
+    param([string]$File, [string]$Name, [string]$Print, $Keep, [string]$Stem, $Shape, [string]$Line, [string]$Text, [string]$Json, [string]$OutDir)
+    $placeDir = ''
+    if ($Print -and $Keep.Whole) { Write-KeptSave -Name $Name -Print $Print -Line $Line -Source $File -Text $Text }
+    if ($Print -and $Keep.Place) {
+        try {
+            $placeDir = Get-KeptShotDir -Name $Name -Print $Print
+            [void](Save-PlacedText -Dir $placeDir -Stem $Stem -Line $Line -Source $File -Text $Text)
+        } catch { $placeDir = ''; Format-SaveFailedLine $_.Exception.Message }
+    }
+    if ($Shape.Data) { Write-ReadData -Json $Json -Name $Name -OutDir $OutDir -PlaceDir $placeDir -Stem $Stem }
+}
+
+function Write-PlaceLines {
+    <# 내려놓은 문서마다 그 자리에 무엇이 놓였나 한 줄씩 낸다 — 폴더를 보고 세고(Get-PlaceHoldings), 이 부름의 글 파일(-CallText)을 맨 앞에 댄다 #>
+    param($Files, [hashtable]$KeptPrint, [hashtable]$CallText = @{})
+    foreach ($file in @($Files)) {
+        Format-PlaceLine -Holdings (Get-PlaceHoldings -Name ([System.IO.Path]::GetFileName($file)) -Print $KeptPrint[$file]) -CallText ([string]$CallText[$file])
     }
 }
-if (-not $NoKeep) {
-    $toRead = [System.Collections.Generic.List[string]]::new()
-    foreach ($file in $targets) {
+
+function Write-ReadEnding {
+    <# 판의 끝 말을 낸다 — 끝 셈(Write-Tally — 온 판 글을 안 쓰는 판은 남기지 않는 판의 꼴) → 내려놓은 문서마다 자리 줄(Write-PlaceLines) #>
+    param($Tally, [string]$Ending, [string]$KeepDir, $Keep, [string]$OutDir, $Laid, [hashtable]$KeptPrint, [hashtable]$CallText = @{})
+    Write-Tally -Tally $Tally -Ending $Ending -KeepDir $KeepDir -NoKeep (-not $Keep.Whole) -OutDir $OutDir
+    Write-PlaceLines -Files $Laid -KeptPrint $KeptPrint -CallText $CallText
+}
+
+function Write-KeptSave {
+    <# 뽑은 글을 남기고 그 자리를 이른다 — 남기기가 져도 읽기는 선다(글자는 이미 뽑혔고, 못 남긴 것은 다음에 한 번 더 읽힐 뿐이다) #>
+    param([string]$Name, [string]$Print, [string]$Line, [string]$Source, [string]$Text)
+    try {
+        $saved = Save-KeptText -Name $Name -Print $Print -Line $Line -Source $Source -Text $Text
+        Format-SavedLine $saved
+    } catch {
+        Format-SaveFailedLine $_.Exception.Message
+    }
+}
+
+function Add-ReadTargets {
+    <# 준 경로를 읽을 파일로 모아 -Into 에 더한다 — 폴더는 받는 확장자만 훑고, 없는 경로는 실패 줄 하나로 센다(경고만 하고 넘기면 나머지를
+       읽은 판이 종료 0 으로 끝나 다 읽은 것으로 보인다) #>
+    param([string[]]$Paths, $Into, $Tally)
+    foreach ($item in $Paths) {
+        switch (Get-PathKind -Item $item) {
+            'Folder' { foreach ($file in @(Get-FolderTargets -Folder $item)) { $Into.Add($file) } }
+            'File' { $Into.Add((Resolve-TargetPath -Item $item)) }
+            default { Format-MissingPathLine $item; $Tally.Failed++ }
+        }
+    }
+}
+
+function Add-EcmFreeTargets {
+    <# 문서함 받은 자리 밑의 파일을 깃발 없이는 실패 줄로 빼고 나머지를 -Into 에 더한다 — 등급 문을 지난 길(-Gated)이면 다 더한다. 앱을
+       띄우기 전이다 #>
+    param($From, $Into, [bool]$Gated, $Tally)
+    if ($Gated) { foreach ($file in $From) { $Into.Add($file) }; return }
+    $ecmRoot = Get-EcmDocsRoot
+    foreach ($file in $From) {
+        if (Test-EcmAgentFile -LiteralPath $file -Root $ecmRoot) { Format-EcmHeldLine $file; $Tally.Failed++; continue }
+        $Into.Add($file)
+    }
+}
+
+function Add-ReadableTargets {
+    <# 읽는 부품의 표($HANDLER)에 없는 확장자를 실패 줄로 빼고 나머지를 -Into 에 더한다 — 앱을 띄우기 전이다. 건너뛰기만 하면
+       「읽음 0 · 실패 0」에 종료 0 이라 부른 쪽이 읽은 줄 안다 #>
+    param($From, $Into, $Tally)
+    foreach ($file in $From) {
+        if (Test-ReadableSuffix -File $file) { $Into.Add($file); continue }
+        Format-UnreadableLine $file
+        $Tally.Failed++
+    }
+}
+
+function Add-KeptAnswers {
+    <# 앞서 놓은 재료(-Stem 이 비면 온 판 글 · 아니면 문서 자리의 그 재료 — Find-LaidText)가 있는 파일은 앱 없이 그것으로 답하고, 나머지
+       (지문을 못 냈거나 놓인 것이 없는 파일)를 -Into 에 더한다. 지문은 -KeptPrint 에 둔다 — 앱으로 읽은 뒤 남길 때 쓴다. 답한 파일은 -Laid
+       에 더하고 답한 글 파일은 -CallText 에 둔다(끝의 자리 줄). 지문을 못 낸 파일(다른 프로세스가 쥔 파일)은 안 들고, 읽기만 한다 #>
+    param($From, $Into, [hashtable]$KeptPrint, [string]$Stem, $Shape, [string]$OutDir, [int]$Preview, $Tally, $Laid, [hashtable]$CallText)
+    foreach ($file in $From) {
         $name = [System.IO.Path]::GetFileName($file)
         try {
-            $keptPrint[$file] = Get-KeptPrint -LiteralPath $file
+            $KeptPrint[$file] = Get-KeptPrint -LiteralPath $file
         } catch {
-            $toRead.Add($file)
+            $Into.Add($file)
             continue
         }
-        $kept = Find-KeptText -Print $keptPrint[$file] -Name $file
-        if (-not $kept) { $toRead.Add($file); continue }      # 없거나 · 못 읽거나 · 머리가 없으면(이 손이 남긴 것이 아니다) 새로 읽어 남긴다
-        $text = $kept.Text
-        Write-Output "[남긴 글자] $name — 같은 파일을 앞서 읽어 앱을 안 띄웠다 · $($kept.Path)"
-        Write-Output "    읽을 때의 한 줄: $($kept.Line)"
-        if ($OutDir) {
-            $text | Out-File -LiteralPath (Join-Path $OutDir "$name$TEXT_EXT") -Encoding utf8
-        } elseif ($Preview -gt 0 -and $text.Length -gt 0) {
-            $cut = $text.Substring(0, [Math]::Min($Preview, $text.Length)) -replace '\s+', ' '
-            Write-Output "    $cut"
-        }
-        $keptCount++
+        $kept = Find-LaidText -Print $KeptPrint[$file] -File $file -Stem $Stem -NeedData $Shape.Data
+        if (-not $kept) { $Into.Add($file); continue }      # 없거나 · 못 읽거나 · 머리가 없으면(이 손이 남긴 것이 아니다) 새로 읽어 남긴다
+        Format-KeptAnswerLines -Name $name -Kept $kept
+        if ($Shape.Data) { Write-LaidDataAnswer -Path $kept.Data -Name $name -OutDir $OutDir }
+        Write-ReadText -Text $kept.Text -Name $name -OutDir $OutDir -Preview $Preview -Shape $Shape -Saved $kept.Path
+        $Tally.Kept++
+        $Laid.Add($file)
+        $CallText[$file] = $kept.Path
     }
-    $targets = $toRead                 # 아래는 앱으로 읽을 것만 본다 — 끝 정리도 이 판이 연 파일만 건드린다
-}
-if ($targets.Count -eq 0) {
-    # 남긴 글자로 답한 것이 없으면 -NoKeep 안내를 안 낸다 — 받는 확장자가 아닌 파일은 -NoKeep 으로 다시 불러도 같다
-    Write-Tally $(if ($keptCount -gt 0) { '앱으로 다시 읽으려면 -NoKeep' })
-    if ($failed -gt 0) { exit 1 }
-    exit 0
 }
 
-# ── 앱별로 묶어 돈다 — 앱 생성이 비싸므로 확장자별로 모아 한 번만 띄운다 ──────
-$byApp = $targets | Group-Object { $HANDLER[[System.IO.Path]::GetExtension($_).ToLower()] }
+function Add-FittingTargets {
+    <# 고름과 갈래가 그 파일의 앱 것인 파일만 -Into 에 더하고, 아닌 파일(Assert-PickFitsApp)은 실패 줄로 센다 — 앱을 띄우기 전이다(꼴에 안 맞는
+       고름에 앱을 띄울 까닭이 없다). 실패 줄의 딱지는 머리 바이트가 가른다 #>
+    param($From, $Into, $Picks, [string]$Mode, $Tally)
+    foreach ($file in $From) {
+        $appName = Get-ExtensionApp -LiteralPath $file
+        try { Assert-PickFitsApp -Picks $Picks -AppName $appName -Mode $Mode }
+        catch {
+            $mark = Format-WrapMark -Plain (Test-PlainFormat -LiteralPath $file)
+            Format-ReadFailedLine -Mark $mark -Name ([System.IO.Path]::GetFileName($file)) -AppName $appName -Message $_.Exception.Message
+            $Tally.Failed++
+            continue
+        }
+        $Into.Add($file)
+    }
+}
+
+function Start-ReadApp {
+    <# 앱 하나를 띄워 -Apps(앱 이름 → 앱 개체)에 두고 낸다 — 못 띄우면 경고하고 $null(그 앱의 파일은 부르는 쪽이 실패로 센다) #>
+    param([string]$AppName, [hashtable]$Apps, [hashtable]$SpawnedPids, [IntPtr]$Job)
+    try {
+        $Apps[$AppName] = New-OfficeApp -AppName $AppName -SpawnedPids ([ref]$SpawnedPids) -Job $Job
+        return $Apps[$AppName]
+    } catch {
+        Write-Warning ($APP_FAILED -f $AppName, $_.Exception.Message)
+        return $null
+    }
+}
+
+function Invoke-AppRead {
+    <# 부름의 갈래(Text · Outline · Data)와 앱에 맞는 읽기 손을 부르고 그 손이 낸 것을 그대로 낸다 #>
+    param($App, [string]$AppName, [string]$File, $Picks, [string]$Mode)
+    switch ("$Mode/$AppName") {
+        'Text/Word'     { Read-WithWord     -App $App -LiteralPath $File -Pages $Picks.Pages }
+        'Text/Excel'    { Read-WithExcel    -App $App -LiteralPath $File -Sheets $Picks.Sheets -Ranges $Picks.Ranges -MaxCells $Picks.MaxCells }
+        'Text/PPT'      { Read-WithPPT      -App $App -LiteralPath $File -Slides $Picks.Slides }
+        'Outline/Word'  { Read-WordOutline  -App $App -LiteralPath $File }
+        'Outline/Excel' { Read-ExcelOutline -App $App -LiteralPath $File }
+        'Outline/PPT'   { Read-PptOutline   -App $App -LiteralPath $File }
+        'Data/Excel'    { Read-ExcelData    -App $App -LiteralPath $File -Sheets $Picks.Sheets -Ranges $Picks.Ranges }
+    }
+}
+
+function Read-OneFile {
+    <# 파일 하나를 읽는 걸음을 엮는다 — 머리 바이트 · 감겼나 → 갈래와 꼴에 맞는 읽기 손 → 머리 줄 → 내려놓기 → 글 내기(놓인 파일을 댄다).
+       못 읽으면 실패 줄 하나(감긴 파일을 앱이 못 열었으면 다음 걸음을 붙인다). 셈은 -Tally 에, 내려놓은 파일은 -Laid 에, 이 부름의 글
+       파일은 -CallText 에 둔다. 머리 바이트 · 감겼나는 실패 줄의 딱지로도 쓰여 읽기의 try 밖이다 #>
+    param($App, [string]$AppName, [string]$File, $Picks, [string]$Mode, $Shape, [string]$Stem, $Keep, [hashtable]$KeptPrint, [string]$OutDir,
+          [int]$Preview, $Tally, $Laid, [hashtable]$CallText)
+    $name = [System.IO.Path]::GetFileName($File)
+    $head = Get-FileHead -LiteralPath $File
+    $plain = Test-PlainFormat -LiteralPath $File
+    $mark = Format-WrapMark -Plain $plain
+    try {
+        $read = Invoke-AppRead -App $App -AppName $AppName -File $File -Picks $Picks -Mode $Mode
+        $text = [string]$read.Text
+        $line = Format-HeadLine -Mark $mark -Name $name -AppName $AppName -Bytes (Get-FileBytes -LiteralPath $File) -Text $text -Read $read -Head $head `
+                                -Picked $Picks.Picked
+        $line
+        Write-ReadLaying -File $File -Name $name -Print $KeptPrint[$File] -Keep $Keep -Stem $Stem -Shape $Shape -Line $line -Text $text `
+                         -Json ([string]$read.Data) -OutDir $OutDir
+        $saved = Get-CallTextPath -Name $name -Print $KeptPrint[$File] -Keep $Keep -Stem $Stem
+        if ($KeptPrint.ContainsKey($File)) { $Laid.Add($File); $CallText[$File] = $saved }
+        Write-ReadText -Text $text -Name $name -OutDir $OutDir -Preview $Preview -Shape $Shape -Saved $saved
+        $Tally.Done++
+    } catch {
+        Format-ReadFailedLine -Mark $mark -Name $name -AppName $AppName -Message $_.Exception.Message -WrappedUnopened ((-not $plain) -and (Test-OpenFailed $_))
+        $Tally.Failed++
+    }
+}
+
+# ── 입구 — 대상 고르기 → 남긴 글자 → 앱별로 읽기 → 끝 정리 → 끝 셈 ────────────────────────
+# 차례가 곧 화면 줄의 차례다 — 문서함 문은 꼴 가르기 · 앱 띄우기보다 앞이다
+$picks = Get-ReadPicks -Sheets $Sheets -Range $Range -Slides $Slides -Pages $Pages -MaxCells $MaxCells
+Assert-OutlineAlone -Outline $Outline -Json $Json -Picked $picks.Picked
+$mode = Get-ReadMode -Outline $Outline -Json $Json
+$shape = Get-ModeShape -Mode $mode -Picked $picks.Picked
+$preview = Get-PreviewLimit -Preview $Preview -Lead $shape.Lead
+$tally = New-ReadTally
+$named = [System.Collections.Generic.List[string]]::new()
+Add-ReadTargets -Paths @(Split-JoinedPaths -Path $Path) -Into $named -Tally $tally
+if ($named.Count -eq 0) { Write-Error $NO_TARGETS; exit 1 }
+Set-TallyTotal -Tally $tally -Found $named.Count
+$gated = [System.Collections.Generic.List[string]]::new()
+Add-EcmFreeTargets -From $named -Into $gated -Gated $EcmGated -Tally $tally
+$readableAll = [System.Collections.Generic.List[string]]::new()
+Add-ReadableTargets -From $gated -Into $readableAll -Tally $tally
+$readable = [System.Collections.Generic.List[string]]::new()
+Add-FittingTargets -From $readableAll -Into $readable -Picks $picks -Mode $mode -Tally $tally
+New-OutDir -OutDir $OutDir
+
+$keepDir = Get-KeptTextDir
+$keep = Get-KeepPlan -NoKeep $NoKeep -Picked $picks.Picked -Mode $mode
+if (Test-Keeping $keep) {
+    $keepError = New-KeepDir -Path $keepDir
+    if ($keepError) { Format-KeepDirFailedLine $keepError; $keep = Get-KeepPlan -NoKeep $true -Picked $picks.Picked -Mode $mode }
+}
+$stem = Get-LaidStem -Place $keep.Place -Mode $mode -Canon $picks.Canon
+$keptPrint = @{}
+$callText = @{}                         # 파일 → 이 부름이 쓰거나 답한 글 파일
+$laid = [System.Collections.Generic.List[string]]::new()
+$toRead = [System.Collections.Generic.List[string]]::new()
+if (-not (Test-Keeping $keep)) { $toRead.AddRange($readable) }
+else {
+    Add-KeptAnswers -From $readable -Into $toRead -KeptPrint $keptPrint -Stem $stem -Shape $shape -OutDir $OutDir -Preview $preview -Tally $tally `
+                    -Laid $laid -CallText $callText
+}
+if ($toRead.Count -eq 0) {
+    Write-ReadEnding -Tally $tally -Ending (Get-EarlyEnding -Kept $tally.Kept) -KeepDir $keepDir -Keep $keep -OutDir $OutDir -Laid $laid -KeptPrint $keptPrint `
+                     -CallText $callText
+    exit (Get-ReadExitCode -Tally $tally)
+}
+
 $apps = @{}
 $spawnedPids = @{}                     # 이 판이 띄운 PID → 앱 이름
 $officeJob = New-OfficeJob
-
 try {
-    foreach ($group in $byApp) {
-        $appName = $group.Name
-
-        if (-not $apps.ContainsKey($appName)) {
-            try {
-                $apps[$appName] = New-OfficeApp -AppName $appName -SpawnedPids ([ref]$spawnedPids) -Job $officeJob
-            } catch {
-                Write-Warning "$appName 를 못 띄웠다: $($_.Exception.Message)"
-                $failed += $group.Count
-                continue
-            }
-        }
-        $app = $apps[$appName]
-
+    foreach ($group in (Group-ReadTargets -Targets $toRead)) {
+        $app = Start-ReadApp -AppName $group.Name -Apps $apps -SpawnedPids $spawnedPids -Job $officeJob
+        if ($null -eq $app) { $tally.Failed += $group.Count; continue }
         foreach ($file in $group.Group) {
-            $name = [System.IO.Path]::GetFileName($file)
-            $head = Get-FileHead -LiteralPath $file
-            $wrapped = -not (Test-PlainFormat -LiteralPath $file)
-            $mark = if ($wrapped) { 'DRM' } else { '평문' }
-
-            try {
-                if ($SheetList.Count -and $appName -ne 'Excel') { throw "-Sheets 는 엑셀만 받는다 — 이 파일은 $appName 다" }
-                if ($SlideList.Count -and $appName -ne 'PPT') { throw "-Slides 는 파워포인트만 받는다 — 이 파일은 $appName 다" }
-                if ($PageList.Count -and $appName -ne 'Word') { throw "-Pages 는 워드 · PDF 만 받는다 — 이 파일은 $appName 다" }
-                $read = switch ($appName) {
-                    'Word'  { Read-WithWord  -App $app -LiteralPath $file -Pages $PageList }
-                    'Excel' { Read-WithExcel -App $app -LiteralPath $file -Sheets $SheetList -MaxCells $MaxCells }
-                    'PPT'   { Read-WithPPT   -App $app -LiteralPath $file -Slides $SlideList }
-                }
-                $text = [string]$read.Text
-                $len = $text.Length
-                $bytes = (Get-Item -LiteralPath $file).Length
-                $kb = if ($bytes -lt 1KB) { '<1' } else { [Math]::Round($bytes / 1KB) }
-                $line = "[$mark] $name — $appName · $kb KB · 글자 $len$(Format-Visual -Counts $read.Visual -AppName $appName)$(Format-Outline $read) · 머리 [$head]"
-                Write-Output $line
-
-                if ($keptPrint.ContainsKey($file)) {
-                    # 남기기가 져도 읽기는 선다 — 글자는 이미 뽑혔고, 못 남긴 것은 다음에 한 번 더 읽힐 뿐이다
-                    try {
-                        $saved = Save-KeptText -Name $name -Print $keptPrint[$file] -Line $line -Source $file -Text $text
-                        Write-Output "    남겼다 — $saved"
-                    } catch {
-                        Write-Output "    못 남겼다 — $($_.Exception.Message)"
-                    }
-                }
-
-                if ($OutDir) {
-                    $dest = Join-Path $OutDir "$name$TEXT_EXT"
-                    $text | Out-File -LiteralPath $dest -Encoding utf8
-                } elseif ($Preview -gt 0 -and $len -gt 0) {
-                    $cut = $text.Substring(0, [Math]::Min($Preview, $len)) -replace '\s+', ' '
-                    Write-Output "    $cut"
-                }
-                $done++
-            } catch {
-                # 실패를 삼키지 않는다 — 어느 파일이 왜 안 됐는지가 다음 판단의 근거다.
-                Write-Output "[$mark] $name — 실패($appName): $($_.Exception.Message)"
-                $failed++
-            }
+            Read-OneFile -App $app -AppName $group.Name -File $file -Picks $picks -Mode $mode -Shape $shape -Stem $stem -Keep $keep `
+                         -KeptPrint $keptPrint -OutDir $OutDir -Preview $preview -Tally $tally -Laid $laid -CallText $callText
         }
     }
 } finally {
     # ⚠ 여기를 건너뛰면 보이지 않는 오피스 프로세스가 쌓여 다음 실행이 느려지거나 멈춘다(끄는 판정은 Close-OfficeApps 가 든다)
-    Close-OfficeApps -AppByName $apps -SpawnedPids $spawnedPids -Job $officeJob -PptWasRunning $PptWasRunning
-
-    # 이 판이 연 파일의 복구 항목만 걷는다 — 사람의 복구 자료는 둔다(office-session.ps1 의 Clear-OwnedRecovery)
-    Clear-OwnedRecovery -Paths $targets
-
-    # 오피스가 죽으며 못 지운 잠금 파일(~$이름)을 걷는다 — 남으면 다음에 그 파일을 열 때 「다른 사람이 쓰는 중」으로 열린다
-    foreach ($target in $targets) {
-        $parentDir = Split-Path -Path $target -Parent
-        $fileName = Split-Path -Path $target -Leaf
-        $lockFile = Join-Path $parentDir ("~$" + $fileName)
-        if (Test-Path -LiteralPath $lockFile) {
-            Remove-Item -LiteralPath $lockFile -Force -ErrorAction SilentlyContinue
-        }
-    }
+    Close-OfficeRun -AppByName $apps -SpawnedPids $spawnedPids -Job $officeJob -PptWasRunning $PptWasRunning -Paths $toRead
 }
 
-Write-Tally '같은 파일을 다시 읽으면 앱을 안 띄우고 이 글자로 답한다'
-if ($failed -gt 0) { exit 1 }
+Write-ReadEnding -Tally $tally -Ending 'Reuse' -KeepDir $keepDir -Keep $keep -OutDir $OutDir -Laid $laid -KeptPrint $keptPrint -CallText $callText
+exit (Get-ReadExitCode -Tally $tally)

@@ -96,9 +96,12 @@ const ordinaryProfile = () => env('EP_ORDINARY_PROFILE', '') && path.resolve(env
 
 // 평소 Edge 에 주소 하나를 연다 — 사람이 주소를 넘긴 것과 같다. 떠 있으면 그 Edge 의 새 탭, 없으면 평소 프로필로 뜬다. 포트는 안 연다.
 // 늘 떼어 띄운다 — 떼지 않은 Edge 는 부른 쪽이 끝나면 함께 끝날 수 있다(SOURCES 「잰 것」). 띄운 자식을 낸다 — 띄우기가 졌는지는 그 자식의
-// 'error' 사건이 뒤에 알린다(spawn 은 던지지 않는다). 기다릴 부른 쪽만 듣는다
+// 'error' 사건이 뒤에 알린다(spawn 은 던지지 않는다). 기다릴 부른 쪽만 듣는다. 검사의 대역(profile)은 첫 실행 화면 없이 화면 밖에 뜬다 — 손이
+// EP 탭만 든 대역 창을 닫으면 그 Edge 가 끝나 다음 여는 것이 새로 띄우고, 화면 안에 뜨면 검사 내내 쓰는 사람의 창을 덮는다. 검사도 대역을 이
+// 손으로 띄워 깃발은 이 한 자리가 든다
 function openOrdinary(exe, profile, url) {
-  const args = profile ? [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', url] : [url];
+  const args = profile ? [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync',
+    '--window-position=-32000,-32000', url] : [url];
   const child = spawn(exe, args, { detached: true, stdio: 'ignore' });
   child.unref();
   return child;

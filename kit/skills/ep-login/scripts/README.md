@@ -14,13 +14,16 @@
   단추 하나를 누른다. 탭 줄 · 주소창을 읽어 EP 포털 · 로그인 화면에 맞는 탭의 수만 낸다(사람의 다른 탭은 안 낸다). 입구만 부른다 — 무엇을 누를지는 입구가 회사 자리 값의 자(`epConfirm`)로 가린다
 - **두 손의 바탕** — 입구와 받는 손이 함께 쓰는 것. 한 손이 다른 손의 파일을 싣지 않고 둘 다 여기서 받는다
   - `ep_places.js` — 회사 주소 · 로그인 화면 호스트 · 시한을 환경값과 `places.json` 에서 한 사전으로 내고(`settings`), 그 값으로 로그인 화면과 받을 확인 창을 가린다(`onLoginScreen` · `epConfirm`). Edge 줄도 포트를 여기서 읽는다
-  - `edge_process.js` — 깔린 Edge 를 찾고(`findEdge`), 디버깅 포트를 연 Edge 를 같은 차례로 찾는다(`debugPorts` · `portsToSee` · `openPort`)
+  - `edge_process.js` — 깔린 Edge 를 찾고(`findEdge`), 디버깅 포트를 연 Edge 를 같은 차례로 찾는다(`debugPorts` · `portsToSee` · `openPort`).
+    사내 세션이 사는 Edge 의 포트를 가리는 한 손가락(`sessionPort`)도 여기 산다 — Edge 줄이 받는다
+  - `session_file.js` — 세션 파일의 자리(`sessionPath`)와 꼴(`sessionState` — 쿠키에 받은 Edge 의 포트 한 칸 `edgePort` 를 더한다) · 그
+    파일이 적어 둔 포트 읽기(`recordedPort`). 받는 손이 쓰고 Edge 줄이 읽는다
   - `ep_exit.js` — 받는 손의 닫힌 종료 값 다섯(`EXIT`)과 멈춤 꼴(`Exit`)
   - `ordinary_logon.js` — 평소 Edge 의 로그인을 읽는 바탕: 이 윈도 로그온의 열쇠와 두 기록(「해 봤다」 `ordinary-logon` · 「섰다」 `ordinary-stood`),
     평소 Edge 를 보는 눈과 그 가름, 그것들로 「이 로그온에 평소 EP 로그인이 섰나」를 아무것도 안 열고 가리는 답(`ordinaryLogin`), 평소 Edge 에 주소 하나를 여는 손(`openOrdinary` — 입구가 EP 포털을 여는 그 손)
 - **사람에게 주소를 띄우는 문** `person_open.js` — 사내 세션이 사는 포트 Edge 가 떠 있으면 그 Edge 의 새 창에, 없으면 바탕의 `openOrdinary` 로
-  평소 Edge 에 연다(회사 SSO 는 로그인 하나만 살려, 세션 파일로 도는 손의 SSO 넘김 주소는 평소 Edge 에서 로그인 화면에 떨어진다).
-  다른 스킬의 손(결재 문서 창)이 `ep_session.open_for_person` 을 거쳐 부른다 — 아무것도 안 누른다
+  평소 Edge 에 연다. 포트 Edge 가 떠 있나는 Edge 줄(`edge_cdp.js` 의 `devtools`)에 묻는다. 다른 스킬의 손(결재 문서 창)이
+  `ep_session.open_for_person` 을 거쳐 부른다 — 아무것도 안 누른다
 - **빌려 주는 답** `ordinary_status.js` — 그 답을 한 낱말(`stood` · `tried` · `missing`)로 내는 문. 문서함 손이 PC 의 문서함 에이전트를 부르기 전에
   `ep_session.ordinary_login` 을 거쳐 묻는다 — 입구를 대신 부르지 않는다
   - 받는 손이 내놓는 이름 가운데 `settings` · `onLoginScreen` · `epConfirm` · `debugPorts` · `Exit` · `EXIT` · `VERSION_MS` 는 바탕의 것을 다시 낸다
@@ -37,7 +40,10 @@
 - **Edge 에 붙는 줄** `edge_cdp.js` — 쓰는 사람의 Edge 에서 화면을 다루는 node 손(`run_hand` 가 돌리는 손)이 함께 싣는 자리. 디버깅
   포트에 묻기 · CDP 한 줄(Edge 의 답 하나에 두는 시한 · 사건 받기) · 기다리기 · 프레임 펴기. 종료 값은 싣는 손이 준다 — 손마다 표가
   다르다. 어느 탭 · 어느 프레임에서 무엇을 누르나는 손이 든다. 받는 손(브라우저 자리에만 붙는다)과 입구(로그인 탭 하나의 페이지
-  자리에 붙는다)는 제 줄을 따로 든다. 포트는 `ep_places.js` 에서 읽는다
+  자리에 붙는다)는 제 줄을 따로 든다. 묻는 포트는 사내 세션이 사는 Edge 의 것이다 — 세션 파일이 적어 둔 포트를 `edge_process.js` 의
+  `sessionPort` 가 가리고, 적힌 것이 없거나 그 Edge 가 닫혔으면 `ep_places.js` 의 포트다. 사람에게 사내 창을 띄우는 자리(결재 · 메일 ·
+  게시판)가 그 Edge 를 받는 한 자리가 여기 `devtools` 다 — 그 Edge 가 없을 때 주소 하나만 띄우는 문은 평소 Edge 로 물러나고 연 창에 붙어
+  일하는 손은 「Edge 없음」으로 멈춘다(까닭은 그 함수의 머리말 · `../references/DESIGN.md` 「사람에게 창을 띄우는 자리」)
 - `login.sh` — 대화에서 입구를 부르는 껍데기
 - **내주는 이름의 한 자리** `handout.py` — 다른 스킬이 이 폴더의 파일에서 싣거나 읽는 이름의 표. 거기 없는 이름은 싣지 않는다
 

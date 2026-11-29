@@ -32,7 +32,7 @@
 
 .PARAMETER EcmGated
     문서함(ECM) 에이전트가 받은 파일도 찍는다. 이 값 없이 그 폴더의 덱을 주면 파워포인트를 띄우기 전에 멈춘다 — 이 스킬은 문서의
-    보안등급을 모른다. 스킬 company-ecm 의 손이 등급 문을 지난 답에서 이를 때만 준다(읽는 부품 office-read.ps1 「문서함」).
+    보안등급을 모른다. 스킬 company-ecm 의 손이 등급 문을 지난 답에서 이를 때만 준다(바탕 office-base.ps1 의 Assert-EcmGateOpen).
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File capture_slides.ps1 -Path out.pptx -Slides "3,8"
@@ -50,6 +50,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# 화면 줄은 UTF-8 이다 — 안 걸면 콘솔의 코드 페이지(한국어 윈도우는 949)로 나가, 그것을 UTF-8 로 읽는 셸(Git Bash)에서 그림 경로가 깨진다
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'office-session.ps1')
 . (Join-Path $PSScriptRoot 'office-read.ps1')      # 띄우기 · 끝내기 · 남긴 자리와 지문 · 그림 줄이기
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -69,198 +71,352 @@ public class Fg {
 # 실제 픽셀을 집어, 지면의 왼쪽 위만 찍힌다. 치수를 읽기 전에 실제 픽셀로 맞춘다
 [void][Fg]::SetProcessDPIAware()
 
-$full = (Resolve-Path -LiteralPath $Path).Path
-if (-not $EcmGated -and (Test-EcmAgentFile -LiteralPath $full -Root (Get-EcmDocsRoot))) {
-    throw "$([IO.Path]::GetFileName($full)) — $ECM_REFUSAL"   # 앱을 띄우기 전이다 — 등급을 모르는 문서함 받은 파일은 안 연다(office-read.ps1 「문서함」)
-}
-$slideList = @(ConvertTo-NumberList -Value $Slides -Name 'Slides')    # 번호가 아닌 낱말이면 그 낱말을 대며 던진다 — 앱을 띄우기 전이다
-if ($slideList.Count -eq 0) { throw "Slides 에 슬라이드 번호가 없다" }
+# 쇼 창을 기다리는 횟수와 틈(ms) — 바로 물으면 null 이 온다
+$SHOW_WAIT_TRIES = 25
+$SHOW_WAIT_MS = 300
+# 쇼 창을 앞으로 올려 보는 횟수와 걸음 사이의 틈(ms) — Alt 로 전경 잠금을 푼 뒤 · 앞으로 올린 뒤
+$FRONT_TRIES = 6
+$ALT_SETTLE_MS = 250
+$ACTIVATE_SETTLE_MS = 350
+# 장 그림의 이름 — 남기는 판에서 긴 변을 줬을 때만 그 값을 단다(안 준 판은 줄이는 손의 기본 눈금이라 달 값이 없다)
+$SLIDE_NAME = 'slide-{0}{1}'
+# 그 장으로 남긴 것 전부 — 긴 변을 안 준 판(slide-<장>.webp)과 준 판(slide-<장>.e<긴 변>.webp). 다른 장 · 그림만 뜬 것은 안 걸린다
+$KEPT_SLIDE_PATTERN = '^slide-{0}(\.e\d+)?\.webp$'
 
-# ── 남긴 그림 — 같은 바이트의 덱에서 앞서 찍은 장은 다시 안 찍는다 ────────────────────────────
+# ── 말 ─────────────────────────────────────────────────────────────────
+$NO_SLIDES = 'Slides 에 슬라이드 번호가 없다'
+$KEEP_DIR_FAILED = '남길 자리를 못 지었다({0}) — 이번에는 남기지 않고 찍는다'
+$KEPT_DROP_FAILED = '앞서 남긴 그림을 못 걷었다({0}) — 다음 부름이 그 그림으로 답할 수 있다'
+$KEPT_SLIDES_LINE = '  남긴 그림 {0}장 — 같은 덱에서 앞서 찍어 다시 안 찍었다 · {1} (다시 찍으려면 -NoKeep)'
+$SHOW_NOT_UP = '슬라이드쇼 창이 뜨지 않았다 — 보호된 보기로 열렸는지 본다 (기다림 {0:N1} 초 · 쇼 창 {1} · 마지막 오류: {2})'
+$SHOW_COUNT_UNKNOWN = '못 읽음'
+$NO_ERROR = '없음'
+$CLIP_WHOLE_SCREEN = '지면 치수를 못 읽어 화면을 통째로 찍는다 ({0}x{1}) — 띠까지 값을 문다'
+$CLIP_PAGE_ONLY = '  지면만 집는다 — {0}x{1} @ {2},{3}   (화면 {4}x{5} · 띠 {6:N0}%)'
+$SHOW_NOT_FRONT = '슬라이드쇼 창이 전경으로 오지 않았다 — 다른 창이 찍힐 자리라 멈춘다'
+
+# ── 남긴 장 그림 ────────────────────────────────────────────────────────
 # 남긴 글자 곁의 폴더(Get-KeptShotDir)에 「slide-<장>.webp」(-MaxEdge 를 준 판은 「slide-<장>.e<긴 변>.webp」)가 있는 장은 안 찍는다.
 # PNG 로 남은 장(줄이기가 졌다)은 남긴 것으로 치지 않는다 — 다시 찍어 줄이기를 한 번 더 해 본다
-$keepDir = $null
-if (-not $NoKeep) {
+
+function Assert-SlidesGiven([int[]]$Slides) {
+    <# 찍을 장 번호가 하나라도 있나 — 없으면 던진다. 셈 #>
+    if ($Slides.Count -eq 0) { throw $NO_SLIDES }
+}
+
+function Open-KeptSlideDir {
+    <# 그 덱의 남긴 그림 폴더를 짓고 그 경로를 낸다 — 못 지으면 경고하고 $null(이번에는 남기지 않고 찍는다). 남긴 자리 #>
+    param([string]$Full)
     try {
-        $keepDir = Get-KeptShotDir -Name ([IO.Path]::GetFileName($full)) -Print (Get-KeptPrint -LiteralPath $full)
-        [void](New-Item -ItemType Directory -Path $keepDir -Force)
+        $dir = Get-DocKeepDir -LiteralPath $Full
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        return $dir
     } catch {
-        Write-Warning "남길 자리를 못 지었다($($_.Exception.Message)) — 이번에는 남기지 않고 찍는다"
-        $keepDir = $null
+        Write-Warning ($KEEP_DIR_FAILED -f $_.Exception.Message)
+        return $null
     }
-} else {
-    # 다시 찍는 판 — 앞서 남긴 그 장을 걷는다. 안 걷으면 잘못 찍혀 남은 그림이 다음 부름에 다시 답으로 나온다
+}
+
+function Remove-KeptSlides {
+    <# 다시 찍는 판 — 앞서 남긴 그 장의 그림을 걷는다. 안 걷으면 잘못 찍혀 남은 그림이 다음 부름에 다시 답으로 나온다. 못 걷으면 경고한다. 남긴 자리 #>
+    param([string]$Full, [int[]]$Slides)
     try {
-        $staleDir = Get-KeptShotDir -Name ([IO.Path]::GetFileName($full)) -Print (Get-KeptPrint -LiteralPath $full)
+        $staleDir = Get-DocKeepDir -LiteralPath $Full
         if (Test-Path -LiteralPath $staleDir -PathType Container) {
-            foreach ($n in $slideList) {
-                # 그 장으로 남긴 것 전부 — 긴 변을 안 준 판(slide-<장>.webp)과 준 판(slide-<장>.e<긴 변>.webp). 다른 장 · 그림만 뜬 것은 안 걸린다
-                $keptName = '^slide-{0}(\.e\d+)?\.webp$' -f $n
+            foreach ($n in $Slides) {
+                $keptName = $KEPT_SLIDE_PATTERN -f $n
                 Get-ChildItem -LiteralPath $staleDir -File | Where-Object { $_.Name -match $keptName } | Remove-Item -Force
             }
         }
     } catch {
-        Write-Warning "앞서 남긴 그림을 못 걷었다($($_.Exception.Message)) — 다음 부름이 그 그림으로 답할 수 있다"
+        Write-Warning ($KEPT_DROP_FAILED -f $_.Exception.Message)
     }
 }
-# 그림의 이름 — 남기는 판에서 긴 변을 줬을 때만 그 값을 단다. 안 준 판은 줄이는 손의 기본 눈금이라 달 값이 없다
-$edgeTag = if ($keepDir -and $MaxEdge -gt 0) { ".e$MaxEdge" } else { '' }
-$stem = { param($n) "slide-{0}{1}" -f $n, $edgeTag }
-$result = @{}                          # 장 번호 → 낼 그림
-if ($keepDir) {
-    foreach ($n in $slideList) {
-        $keptShot = Join-Path $keepDir ((& $stem $n) + '.webp')
-        if (Test-Path -LiteralPath $keptShot) { $result[$n] = $keptShot }
-    }
-}
-$keptCount = $result.Count
-$toShoot = @($slideList | Where-Object { -not $result.ContainsKey($_) } | Select-Object -Unique)
 
-# 낼 그림을 장 차례대로 낸다 — 남긴 자리에서 찍었고 -OutDir 를 받았으면 그 폴더로 베껴 그 경로를 낸다
-function Write-Shots {
-    if ($keptCount -gt 0) {
-        Write-Host ("  남긴 그림 {0}장 — 같은 덱에서 앞서 찍어 다시 안 찍었다 · {1} (다시 찍으려면 -NoKeep)" -f $keptCount, $keepDir)
+function Get-SlideEdgeTag {
+    <# 장 그림 이름의 긴 변 꼬리 — 남기는 판에서 긴 변을 줬을 때만 「.e<긴 변>」. 셈 #>
+    param([string]$KeepDir, [int]$MaxEdge)
+    if ($KeepDir) { return (Format-EdgeTag -MaxEdge $MaxEdge) }
+    return ''
+}
+
+function Get-SlideStem([int]$N, [string]$EdgeTag) {
+    <# 장 그림의 이름(확장자 없이). 셈 #>
+    return ($SLIDE_NAME -f $N, $EdgeTag)
+}
+
+function Find-KeptSlides {
+    <# 남긴 자리에 WebP 로 남은 장을 찾는다 — 내는 것: 장 번호 → 그림 경로 해시(남기지 않는 판은 빈 해시). 남긴 자리 #>
+    param([string]$KeepDir, [int[]]$Slides, [string]$EdgeTag)
+    $found = @{}
+    if (-not $KeepDir) { return $found }
+    foreach ($n in $Slides) {
+        $keptShot = Join-Path $KeepDir ((Get-SlideStem $n $EdgeTag) + $KEPT_SHOT_EXT)
+        if (Test-Path -LiteralPath $keptShot) { $found[$n] = $keptShot }
     }
-    $copyTo = $null
-    if ($keepDir -and $OutDir) { $copyTo = (New-Item -ItemType Directory -Path $OutDir -Force).FullName }
-    foreach ($n in $slideList) {
-        $shot = $result[$n]
+    return $found
+}
+
+function Select-SlidesToShoot {
+    <# 찍을 장 — 고른 장 가운데 남긴 그림이 없는 것(한 번씩). 셈 #>
+    param([int[]]$Slides, [hashtable]$Result)
+    $Slides | Where-Object { -not $Result.ContainsKey($_) } | Select-Object -Unique
+}
+
+function Open-SlideOut {
+    <# 찍은 그림을 놓을 폴더 — 남기는 판은 남긴 자리, 아니면 -OutDir(없으면 임시 자리 drm-slides\<덱 이름>-<시각>)를 지어 그 온전한 경로. 파일 #>
+    param([string]$KeepDir, [string]$OutDir, [string]$Full)
+    if ($KeepDir) { return $KeepDir }
+    if (-not $OutDir) { $OutDir = Get-TempShotDir -Sub 'drm-slides' -Stem ([IO.Path]::GetFileNameWithoutExtension($Full)) }
+    return (New-Item -ItemType Directory -Path $OutDir -Force).FullName
+}
+
+function Write-KeptSlidesNote([int]$Count, [string]$KeepDir) {
+    <# 남긴 그림으로 답한 장이 있으면 그 수와 자리를 이른다. 말 #>
+    if ($Count -gt 0) { Write-Host ($KEPT_SLIDES_LINE -f $Count, $KeepDir) }
+}
+
+function Write-Shots {
+    <# 낼 그림을 장 차례대로 낸다 — 남긴 그림 셈을 이르고, 남긴 자리에서 찍었고 -OutDir 를 받았으면 그 폴더로 「slide-<장>」 으로 베껴 그
+       경로를 낸다 #>
+    param([int[]]$Slides, [hashtable]$Result, [int]$KeptCount, [string]$KeepDir, [string]$OutDir)
+    Write-KeptSlidesNote -Count $KeptCount -KeepDir $KeepDir
+    $copyTo = Resolve-ShotCopyDir -KeepDir $KeepDir -OutDir $OutDir
+    foreach ($n in $Slides) {
+        $shot = $Result[$n]
         if (-not $shot) { continue }
-        if ($copyTo) {
-            $copy = Join-Path $copyTo ("slide-{0}{1}" -f $n, [IO.Path]::GetExtension($shot))
-            Copy-Item -LiteralPath $shot -Destination $copy -Force
-            $shot = $copy
-        }
+        if ($copyTo) { $shot = Copy-ShotFile -Source $shot -Dir $copyTo -Name (Get-SlideStem $n ([IO.Path]::GetExtension($shot))) }
         Write-Output $shot
     }
 }
-if ($toShoot.Count -eq 0) { Write-Shots; return }
 
-# 앞서 죽은 PowerPoint 가 남긴 복구 항목 중 이 덱의 것만 지운다 — 남아 있으면 복구 창이 먼저 떠 슬라이드쇼가 서지 않는다
-Clear-OwnedRecovery -Paths @($full)
-
-if ($keepDir) {
-    $outRoot = $keepDir
-} else {
-    if (-not $OutDir) {
-        $OutDir = Join-Path ([IO.Path]::GetTempPath()) ("drm-slides\{0}-{1}" -f [IO.Path]::GetFileNameWithoutExtension($full), (Get-Date -Format 'yyyyMMdd-HHmmss'))
-    }
-    $outRoot = (New-Item -ItemType Directory -Path $OutDir -Force).FullName
+function Set-ShotResults {
+    <# 찍은 장마다 나갈 그림(줄였으면 WebP)을 장 번호 → 그림 해시에 둔다. 셈 #>
+    param([hashtable]$Result, $Made, [hashtable]$Converted)
+    foreach ($shot in $Made) { $Result[$shot.N] = $Converted[$shot.Png] }
 }
 
-$ws = $null
-$ppt = $null
-$session = $null
-$pres = $null
-$show = $null
-$made = @()
-# 파워포인트는 하나만 뜬다 — 붙은 자리가 사람이 쓰던 앱인지 New-OfficeApp 이 여기 적어, 끝에서 그 앱을 안 끈다
-$PptWasRunning = $false
-$spawnedPids = @{}                     # 이 판이 띄운 PID → 앱 이름
-$officeJob = New-OfficeJob
+# ── 장 찍기 ─────────────────────────────────────────────────────────────
 
-try {
-    $ws = New-Object -ComObject WScript.Shell
-    $ppt = New-OfficeApp -AppName 'PPT' -SpawnedPids ([ref]$spawnedPids) -Job $officeJob
-    # 경로 · ReadOnly=$true · Untitled=$false · WithWindow=$true — 사람이 연 덱이면 그 발표로 쇼만 띄우고 안 닫는다
-    $session = Open-OwnedDocument -Kind 'PPT' -Collection $ppt.Presentations -Open { $ppt.Presentations.Open($full, $true, $false, $true) }
-    $pres = $session.Document
-    # 모니터가 둘이면 파워포인트가 발표자 보기를 띄워 이 창에는 잘린 슬라이드와 다음 장 미리보기가 찍힌다 — 쇼를 띄우기 전에 끈다
-    $pres.SlideShowSettings.ShowPresenterView = 0
-    $pres.SlideShowSettings.Run() | Out-Null
+function Start-SlideShow {
+    <# 발표자 보기를 끄고 쇼를 띄운다 — 모니터가 둘이면 파워포인트가 발표자 보기를 띄워 이 창에는 잘린 슬라이드와 다음 장 미리보기가
+       찍히므로 쇼를 띄우기 전에 끈다. 파워포인트 #>
+    param($Pres)
+    $Pres.SlideShowSettings.ShowPresenterView = 0
+    $Pres.SlideShowSettings.Run() | Out-Null
+}
 
-    # 슬라이드쇼 창이 설 때까지 기다린다 — 바로 물으면 null 이 온다. 지면 원인이 남게 기다린 시간 · 쇼 창 수 · 마지막 오류를 쥔다
-    $showWatch = [Diagnostics.Stopwatch]::StartNew()
-    $showError = $null
-    for ($i = 0; $i -lt 25 -and $null -eq $show; $i++) {
-        Start-Sleep -Milliseconds 300
-        try { $show = $pres.SlideShowWindow } catch { $show = $null; $showError = $_.Exception.Message }
+function Wait-SlideShowWindow {
+    <# 슬라이드쇼 창이 설 때까지 기다려 그 창을 낸다 — 못 서면 기다린 시간 · 쇼 창 수 · 마지막 오류를 대며 던진다(늦었나 · 안 섰나 ·
+       무슨 오류였나가 실패 말에 남게). 파워포인트 #>
+    param($Pres, $Ppt)
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $lastError = $null
+    $show = $null
+    for ($i = 0; $i -lt $SHOW_WAIT_TRIES -and $null -eq $show; $i++) {
+        Start-Sleep -Milliseconds $SHOW_WAIT_MS
+        try { $show = $Pres.SlideShowWindow } catch { $show = $null; $lastError = $_.Exception.Message }
     }
     if ($null -eq $show) {
-        $showCount = try { $ppt.SlideShowWindows.Count } catch { '못 읽음' }
-        throw ("슬라이드쇼 창이 뜨지 않았다 — 보호된 보기로 열렸는지 본다 (기다림 {0:N1} 초 · 쇼 창 {1} · 마지막 오류: {2})" -f `
-            ($showWatch.ElapsedMilliseconds / 1000.0), $showCount, $(if ($showError) { $showError } else { '없음' }))
+        $showCount = try { $Ppt.SlideShowWindows.Count } catch { $SHOW_COUNT_UNKNOWN }
+        throw ($SHOW_NOT_UP -f ($watch.ElapsedMilliseconds / 1000.0), $showCount, $(if ($lastError) { $lastError } else { $NO_ERROR }))
     }
+    return $show
+}
 
-    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+function Get-PrimaryScreen {
+    <# 주 화면의 네모(실제 픽셀 — 맨 위에서 DPI 인식으로 돌렸다). 조회(화면) #>
+    return [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+}
 
-    # ── 지면만 집는다 ───────────────────────────────────────────
-    # 지면 치수(`PageSetup`)와 「복판에 비율 맞춰」 규칙으로 집을 자리를 셈한다 — 못 읽으면 화면 통째로 물러나고 그렇다고 말한다.
-    # ⚠ 띠를 픽셀 색으로 찾지 않는다 — 어두운 지면과 안 갈려 다크 표지를 잘라먹는다. 읽었나는 결과 치수가 아니라 $pageKnown 이 든다
+function Get-SlideClip {
+    <# 화면 크기와 지면 치수(PageSetup)로 집을 네모를 셈한다 — 「복판에 비율 맞춰」 규칙. 지면 치수를 못 읽으면 화면 통째다.
+       ⚠ 띠를 픽셀 색으로 찾지 않는다 — 어두운 지면과 안 갈려 다크 표지를 잘라먹는다. 읽었나는 결과 치수가 아니라 PageKnown 이 든다.
+       셈(덱의 지면 치수를 묻는다). 내는 것: @{ Rect; PageKnown; Band = 화면에서 띠가 차지하는 % } #>
+    param($Pres, $Screen)
     $pageKnown = $false
-    $clip = [System.Drawing.Rectangle]::new($screen.X, $screen.Y, $screen.Width, $screen.Height)
+    $clip = [System.Drawing.Rectangle]::new($Screen.X, $Screen.Y, $Screen.Width, $Screen.Height)
     try {
-        $slideW = [double]$pres.PageSetup.SlideWidth
-        $slideH = [double]$pres.PageSetup.SlideHeight
+        $slideW = [double]$Pres.PageSetup.SlideWidth
+        $slideH = [double]$Pres.PageSetup.SlideHeight
         if ($slideW -gt 0 -and $slideH -gt 0) {
-            $k  = [Math]::Min($screen.Width / $slideW, $screen.Height / $slideH)
+            $k  = [Math]::Min($Screen.Width / $slideW, $Screen.Height / $slideH)
             $dw = [int][Math]::Round($slideW * $k)
             $dh = [int][Math]::Round($slideH * $k)
             $clip = [System.Drawing.Rectangle]::new(
-                ($screen.X + [int][Math]::Round(($screen.Width  - $dw) / 2)),
-                ($screen.Y + [int][Math]::Round(($screen.Height - $dh) / 2)),
+                ($Screen.X + [int][Math]::Round(($Screen.Width  - $dw) / 2)),
+                ($Screen.Y + [int][Math]::Round(($Screen.Height - $dh) / 2)),
                 $dw, $dh)
             $pageKnown = $true
         }
     } catch { }
-
-    # 무엇을 집었나를 찍어 둔다 — 「지면만 집었나」를 눈으로 되묻지 않게
-    if (-not $pageKnown) {
-        Write-Warning ("지면 치수를 못 읽어 화면을 통째로 찍는다 ({0}x{1}) — 띠까지 값을 문다" -f $screen.Width, $screen.Height)
-    } else {
-        $band = 100.0 - (100.0 * $clip.Width * $clip.Height / ($screen.Width * $screen.Height))
-        Write-Host ("  지면만 집는다 — {0}x{1} @ {2},{3}   (화면 {4}x{5} · 띠 {6:N0}%)" -f `
-            $clip.Width, $clip.Height, $clip.X, $clip.Y, $screen.Width, $screen.Height, $band)
-    }
-
-    # 앞에 있는 창이 이 슬라이드쇼 창인가 — 쇼 창의 손잡이로 가린다(프로세스 Id 만 보면 같은 파워포인트의 다른 덱 창도 지나간다).
-    # 쇼 창 손잡이가 비어 오는 판에서는 프로세스 Id 로 본다
-    $showHandle = [IntPtr]::Zero
-    try { $showHandle = [IntPtr][long]$show.HWND } catch { }
-
-    foreach ($n in $toShoot) {
-        $show.View.GotoSlide($n)
-        # 다른 보안 맥락에서 뜬 POWERPNT 는 StartTime 을 못 읽어 정렬을 통째로 깨뜨린다 — 읽히는 것만 고른다
-        $proc = Get-Process POWERPNT | Where-Object { $_.StartTime } |
-            Sort-Object StartTime -Descending | Select-Object -First 1
-        $showFront = {
-            if ($showHandle -ne [IntPtr]::Zero) { [Fg]::GetForegroundWindow() -eq $showHandle } else { [Fg]::Pid() -eq $proc.Id }
-        }
-
-        # 전경으로 올라왔는지 **확인하고** 찍는다 — 안 올라오면 다른 창이 찍히는데 파일은 멀쩡히 생긴다
-        $front = $false
-        for ($try = 0; $try -lt 6 -and -not $front; $try++) {
-            $ws.SendKeys('%')                   # Alt 한 번 = 전경 잠금 해제
-            Start-Sleep -Milliseconds 250
-            $ws.AppActivate($proc.Id) | Out-Null
-            Start-Sleep -Milliseconds 350
-            $ws.AppActivate($proc.Id) | Out-Null
-            try { $show.Activate() } catch { }  # 프로세스 Id 로는 그 프로세스의 다른 덱 창이 올라올 수 있다 — 쇼 창을 짚어 올린다
-            Start-Sleep -Milliseconds 350
-            $front = (& $showFront)
-            if (-not $front) { continue }
-            Start-Sleep -Milliseconds $Wait      # 첫 프레임이 그려질 때까지
-            $front = (& $showFront)              # 기다린 사이 다른 창이 올라왔으면 다시 올린다
-        }
-        if (-not $front) { throw "슬라이드쇼 창이 전경으로 오지 않았다 — 다른 창이 찍힐 자리라 멈춘다" }
-
-        $png = Join-Path $outRoot ((& $stem $n) + '.png')
-        $bmp = New-Object System.Drawing.Bitmap $clip.Width, $clip.Height
-        $g = [System.Drawing.Graphics]::FromImage($bmp)
-        $g.CopyFromScreen($clip.Location, [System.Drawing.Point]::Empty, $clip.Size)
-        $bmp.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
-        $g.Dispose()
-        $bmp.Dispose()
-        $made += [pscustomobject]@{ N = $n; Png = $png }
-    }
-} finally {
-    if ($null -ne $show) { try { $show.View.Exit() } catch { } }
-    Close-OwnedDocument $session
-    # 끄고 끝내는 판정은 읽는 부품이 든다 — 찍는 사이 사람이 연 덱이 남았으면 앱을 살려 둔다
-    Close-OfficeApps -AppByName @{ PPT = $ppt } -SpawnedPids $spawnedPids -Job $officeJob -PptWasRunning $PptWasRunning
+    $band = 100.0 - (100.0 * $clip.Width * $clip.Height / ($Screen.Width * $Screen.Height))
+    return @{ Rect = $clip; PageKnown = $pageKnown; Band = $band }
 }
 
-# 찍은 장을 한 번에 줄인다(읽는 부품의 Convert-ShotsToWebp) — 못 줄인 장은 PNG 로 나가고 남긴 것으로 안 친다(위 「남긴 그림」)
-$converted = Convert-ShotsToWebp -Png @($made | ForEach-Object { $_.Png }) -MaxEdge $MaxEdge
-foreach ($shot in $made) { $result[$shot.N] = $converted[$shot.Png] }
-Write-Shots
+function Write-ClipNote {
+    <# 무엇을 집었나를 이른다 — 「지면만 집었나」를 눈으로 되묻지 않게. 지면 치수를 못 읽었으면 화면 통째라고 경고한다. 말 #>
+    param($Clip, $Screen)
+    if (-not $Clip.PageKnown) {
+        Write-Warning ($CLIP_WHOLE_SCREEN -f $Screen.Width, $Screen.Height)
+        return
+    }
+    Write-Host ($CLIP_PAGE_ONLY -f $Clip.Rect.Width, $Clip.Rect.Height, $Clip.Rect.X, $Clip.Rect.Y, $Screen.Width, $Screen.Height, $Clip.Band)
+}
+
+function Get-ShowHandle {
+    <# 쇼 창의 손잡이 — 비어 오는 판은 Zero. 파워포인트 #>
+    param($Show)
+    $handle = [IntPtr]::Zero
+    try { $handle = [IntPtr][long]$Show.HWND } catch { }
+    return $handle
+}
+
+function Select-ShowSlide {
+    <# 쇼를 그 장으로 넘긴다. 파워포인트 #>
+    param($Show, [int]$N)
+    $Show.View.GotoSlide($N)
+}
+
+function Get-NewestPowerPoint {
+    <# 가장 나중에 뜬 파워포인트 프로세스 — 다른 보안 맥락에서 뜬 POWERPNT 는 StartTime 을 못 읽어 정렬을 통째로 깨뜨려, 읽히는 것만
+       고른다. 조회(프로세스) #>
+    Get-Process POWERPNT | Where-Object { $_.StartTime } | Sort-Object StartTime -Descending | Select-Object -First 1
+}
+
+function Test-ShowFront {
+    <# 앞에 있는 창이 이 슬라이드쇼 창인가 — 쇼 창의 손잡이로 가린다(프로세스 Id 만 보면 같은 파워포인트의 다른 덱 창도 지나간다).
+       쇼 창 손잡이가 비어 오는 판에서는 프로세스 Id 로 본다. 조회(전경 창) #>
+    param([IntPtr]$ShowHandle, $Proc)
+    if ($ShowHandle -ne [IntPtr]::Zero) { return ([Fg]::GetForegroundWindow() -eq $ShowHandle) }
+    return ([Fg]::Pid() -eq $Proc.Id)
+}
+
+function Wait-ShowFront {
+    <# 쇼 창을 전경으로 올리고 올라왔는지 **확인한다** — Alt(전경 잠금 해제) · 앞으로 올리기 · 쇼 창 짚기를 되풀이하고, 올라오면 첫
+       프레임이 그려질 때까지 기다린 뒤 다시 본다. 안 올라오면 다른 창이 찍히는데 파일은 멀쩡히 생긴다. 내는 것: 올라왔나. 전경 창 #>
+    param($Ws, $Show, [IntPtr]$ShowHandle, $Proc, [int]$Wait)
+    $front = $false
+    for ($try = 0; $try -lt $FRONT_TRIES -and -not $front; $try++) {
+        $Ws.SendKeys('%')                   # Alt 한 번 = 전경 잠금 해제
+        Start-Sleep -Milliseconds $ALT_SETTLE_MS
+        $Ws.AppActivate($Proc.Id) | Out-Null
+        Start-Sleep -Milliseconds $ACTIVATE_SETTLE_MS
+        $Ws.AppActivate($Proc.Id) | Out-Null
+        try { $Show.Activate() } catch { }  # 프로세스 Id 로는 그 프로세스의 다른 덱 창이 올라올 수 있다 — 쇼 창을 짚어 올린다
+        Start-Sleep -Milliseconds $ACTIVATE_SETTLE_MS
+        $front = Test-ShowFront -ShowHandle $ShowHandle -Proc $Proc
+        if (-not $front) { continue }
+        Start-Sleep -Milliseconds $Wait      # 첫 프레임이 그려질 때까지
+        $front = Test-ShowFront -ShowHandle $ShowHandle -Proc $Proc   # 기다린 사이 다른 창이 올라왔으면 다시 올린다
+    }
+    return $front
+}
+
+function Save-ScreenClip {
+    <# 화면 버퍼에서 네모만큼 집어 PNG 로 쓴다 — DRM 필터가 디스크에 쓰는 산출물을 가로채서 디스크를 안 거친다. 화면 · 파일 #>
+    param($Rect, [string]$Png)
+    $bmp = New-Object System.Drawing.Bitmap $Rect.Width, $Rect.Height
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($Rect.Location, [System.Drawing.Point]::Empty, $Rect.Size)
+    $bmp.Save($Png, [System.Drawing.Imaging.ImageFormat]::Png)
+    $g.Dispose()
+    $bmp.Dispose()
+}
+
+function New-ShellKeys {
+    <# 전경 창을 올리고 키를 보내는 WScript.Shell 개체를 짓는다. 셸 #>
+    return (New-Object -ComObject WScript.Shell)
+}
+
+function Get-SlidePngPath([string]$OutRoot, [int]$N, [string]$EdgeTag) {
+    <# 찍은 장을 쓸 PNG 경로 — 줄인 뒤 같은 이름의 WebP 가 남는다. 셈 #>
+    return (Join-Path $OutRoot ((Get-SlideStem $N $EdgeTag) + '.png'))
+}
+
+function Close-SlideShow {
+    <# 장 찍기의 끝 정리를 엮는다 — 쇼를 닫고 · 이 판이 연 덱을 닫고 · 앱을 끝낸다(찍는 사이 사람이 연 덱이 남았으면 앱을 살려 둔다) #>
+    param($Show, $Session, $Ppt, [hashtable]$SpawnedPids, [IntPtr]$Job, [bool]$PptWasRunning)
+    if ($null -ne $Show) { try { $Show.View.Exit() } catch { } }
+    Close-OwnedDocument $Session
+    Close-OfficeApps -AppByName @{ PPT = $Ppt } -SpawnedPids $SpawnedPids -Job $Job -PptWasRunning $PptWasRunning
+}
+
+function Invoke-SlideShots {
+    <# 쇼를 띄워 찍을 장마다 쇼 창을 앞으로 올리고 지면을 집는 걸음을 엮는다 — 띄우고 열기 → 쇼 띄우기 → 쇼 창 기다리기 → 지면 자리 셈과
+       그 말 → 장마다(넘기기 → 앞으로 올리기 → 집기) → 끝 정리. 화면을 가져간다. 내는 것: @{ N = 장 번호; Png } 들 #>
+    param([string]$Full, [int[]]$Shoot, [string]$OutRoot, [string]$EdgeTag, [int]$Wait, [hashtable]$SpawnedPids, [IntPtr]$Job)
+    $ws = $null
+    $ppt = $null
+    $session = $null
+    $show = $null
+    $made = @()
+    try {
+        $ws = New-ShellKeys
+        $ppt = New-OfficeApp -AppName 'PPT' -SpawnedPids ([ref]$SpawnedPids) -Job $Job
+        # 창과 함께 연다 — 사람이 연 덱이면 그 발표로 쇼만 띄우고 안 닫는다
+        $session = Open-ReadOnlyDeck -App $ppt -LiteralPath $Full -WithWindow $true
+        $pres = $session.Document
+        Start-SlideShow -Pres $pres
+        $show = Wait-SlideShowWindow -Pres $pres -Ppt $ppt
+        $screen = Get-PrimaryScreen
+        $clip = Get-SlideClip -Pres $pres -Screen $screen
+        Write-ClipNote -Clip $clip -Screen $screen
+        $showHandle = Get-ShowHandle -Show $show
+        foreach ($n in $Shoot) {
+            Select-ShowSlide -Show $show -N $n
+            $proc = Get-NewestPowerPoint
+            if (-not (Wait-ShowFront -Ws $ws -Show $show -ShowHandle $showHandle -Proc $proc -Wait $Wait)) { throw $SHOW_NOT_FRONT }
+            $png = Get-SlidePngPath -OutRoot $OutRoot -N $n -EdgeTag $EdgeTag
+            Save-ScreenClip -Rect $clip.Rect -Png $png
+            $made += [pscustomobject]@{ N = $n; Png = $png }
+        }
+    } finally {
+        # 끄고 끝내는 판정은 읽는 부품이 든다 — 붙은 파워포인트가 사람의 것이었나는 New-OfficeApp 이 이 스크립트 범위에 적는다
+        Close-SlideShow -Show $show -Session $session -Ppt $ppt -SpawnedPids $SpawnedPids -Job $Job -PptWasRunning $script:PptWasRunning
+    }
+    return $made
+}
+
+function Get-ShotPngs {
+    <# 찍은 장들의 PNG 경로 열. 셈 #>
+    param($Made)
+    $Made | ForEach-Object { $_.Png }
+}
+
+# ── 입구 — 문서함 문 → 번호 → 남긴 장 → 장 찍기 → 맺기 ──────────────────────────────
+# 문서함 문 · 번호 풀기는 앱을 띄우기 전이다
+$full = (Resolve-Path -LiteralPath $Path).Path
+Assert-EcmGateOpen -LiteralPath $full -Gated $EcmGated
+$slideList = @(ConvertTo-NumberList -Value $Slides -Name 'Slides')    # 번호가 아닌 낱말이면 그 낱말을 대며 던진다
+Assert-SlidesGiven -Slides $slideList
+
+if ($NoKeep) {
+    Remove-KeptSlides -Full $full -Slides $slideList
+    $keepDir = $null
+} else {
+    $keepDir = Open-KeptSlideDir -Full $full
+}
+$edgeTag = Get-SlideEdgeTag -KeepDir $keepDir -MaxEdge $MaxEdge
+$result = Find-KeptSlides -KeepDir $keepDir -Slides $slideList -EdgeTag $edgeTag   # 장 번호 → 낼 그림
+$keptCount = $result.Count
+$toShoot = @(Select-SlidesToShoot -Slides $slideList -Result $result)
+if ($toShoot.Count -eq 0) {
+    Write-Shots -Slides $slideList -Result $result -KeptCount $keptCount -KeepDir $keepDir -OutDir $OutDir
+    return
+}
+
+# 앞서 죽은 PowerPoint 가 남긴 복구 항목 중 이 덱의 것만 지운다 — 남아 있으면 복구 창이 먼저 떠 슬라이드쇼가 서지 않는다
+Clear-OwnedRecovery -Paths @($full)
+$outRoot = Open-SlideOut -KeepDir $keepDir -OutDir $OutDir -Full $full
+
+# 파워포인트는 하나만 뜬다 — 붙은 자리가 사람이 쓰던 앱인지 New-OfficeApp 이 여기 적어, 끝에서 그 앱을 안 끈다
+$PptWasRunning = $false
+$spawnedPids = @{}                     # 이 판이 띄운 PID → 앱 이름
+$officeJob = New-OfficeJob
+$made = @(Invoke-SlideShots -Full $full -Shoot $toShoot -OutRoot $outRoot -EdgeTag $edgeTag -Wait $Wait -SpawnedPids $spawnedPids -Job $officeJob)
+
+# 찍은 장을 한 번에 줄인다 — 못 줄인 장은 PNG 로 나가고 남긴 것으로 안 친다(위 「남긴 장 그림」)
+$converted = Convert-ShotsToWebp -Png @(Get-ShotPngs -Made $made) -MaxEdge $MaxEdge
+Set-ShotResults -Result $result -Made $made -Converted $converted
+Write-Shots -Slides $slideList -Result $result -KeptCount $keptCount -KeepDir $keepDir -OutDir $OutDir

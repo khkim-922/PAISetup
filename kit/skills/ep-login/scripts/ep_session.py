@@ -336,9 +336,9 @@ class NotOpened(Exception):
 
 def open_for_person(url: str, *, env: dict | None = None, timeout: float = OPEN_TIMEOUT_SECONDS) -> str:
     """사람에게 주소 하나를 띄우고 어디에 열었나(``OPENED_IN_SESSION`` · ``OPENED_IN_ORDINARY``)를 낸다 — 사내 세션이 사는 포트 Edge 가 떠
-    있으면 그 Edge 의 새 창, 없으면 평소 Edge(입구가 EP 포털을 여는 길 그대로). 회사 SSO 는 로그인 하나만 살려, 세션 파일로 도는 손의
-    SSO 넘김 주소는 평소 Edge 에서 로그인 화면에 떨어진다. 아무것도 누르지 않는다. 못 열면 ``NotOpened``(까닭). 문서 창을 사람에게
-    띄우는 손(결재)이 부른다."""
+    있으면 그 Edge 의 새 창, 없으면 평소 Edge(입구가 EP 포털을 여는 길 그대로). 포트 Edge 가 떠 있나는 Edge 줄(``edge_cdp.js`` 의
+    ``devtools``)이 가리고, 포트 Edge 가 먼저인 까닭과 없을 때의 몫은 그 함수의 머리말이 든다. 아무것도 누르지 않는다. 못 열면
+    ``NotOpened``(까닭). 문서 창을 사람에게 띄우는 손(결재)이 부른다."""
     try:
         done = _node(OPENER, (url,), env, timeout)
     except NoNode as exc:

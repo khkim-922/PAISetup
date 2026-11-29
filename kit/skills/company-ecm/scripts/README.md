@@ -28,7 +28,8 @@ PC 의 파일은 사람이 고른 폴더 · 보안등급으로 새 문서로 올
   명령줄의 `link` 는 지금 판의 열쇠로, `register` 는 새 문서의 열쇠로 낸다
 - **편집하는 손** `ecm.py` 의 `edit_document` · `change_document` · `prepare_checkin` · `checkin_document` — 화면의 「편집」처럼 서버에서
   잠가 읽기 쓰기로 열고(워드 · 엑셀 · 파워포인트만 — 못 할 바꿀 것은 잠그기 전에 멈춘다), 열린 창에서 조각을 바꾸고 평문 파일을 끼워
-  넣어 저장한다(`change_doc.ps1`). 올리기는 미리 보기가 낸 확인 열쇠로만 — 그 문서만 닫아(`close_view.ps1 -RequireClean` · 창에 고침이
+  넣거나 열린 문서의 내용을 평문 파일 하나의 것으로 통째로 갈아 끼워 저장한다(`change_doc.ps1` — 갈아 끼우기는 새 것을 다 들인 뒤에야
+  옛 것을 걷고, 들이다 멈추면 옛 판으로 되돌리며, 멈추면 저장하지 않는다). 올리기는 미리 보기가 낸 확인 열쇠로만 — 그 문서만 닫아(`close_view.ps1 -RequireClean` · 창에 고침이
   남으면 안 닫는다) 에이전트의 편집완료 창에서 늘 다음 판과 수정 내용으로 올린다(`checkin_window.ps1`). 고친 것 없이 닫으면 에이전트는
   창 없이 잠금만 풀고, 손은 문서 정보의 잠금 상태로 그것을 알아본다. 창을 닫은 뒤와 편집완료 창 손이 끝난 뒤의 자리는 상태 하나로
   셈하고(`checkin_state_after_close` · `checkin_state_after_press`) 못 올린 상태만 말로 옮긴다(`checkin_stop_word`). 판이 오르면 올리기의

@@ -21,7 +21,7 @@
 //     준 것만 켜고 끈다(send_at 빈 글자는 예약을 푼다) — 저장은 화면의 saveDoc 이 그 체크에서 칸을 싣는다
 //   node draft_send.js show <unid>                    임시메일 하나를 쓰는 사람의 Edge 에 편집 화면으로 띄워 둔다 — 사람이 거기서
 //                                                     [보내기]를 누른다. 열린 화면이 있으면 그 탭을 앞으로 올리기만 한다
-//   환경변수 EDGE_DEBUG_PORT(기본 9222) · MAIL_SERVER(필수 · http://<메일 서버>) · MAILBOX_DB(필수 · 02/mail2/<번호>.nsf 꼴) —
+//   환경변수 EDGE_DEBUG_PORT(사내 세션이 사는 Edge 의 포트 — 읽는 자리와 기본값은 ep-login 의 Edge 줄) · MAIL_SERVER(필수 · http://<메일 서버>) · MAILBOX_DB(필수 · 02/mail2/<번호>.nsf 꼴) —
 //   뒤의 둘은 부르는 쪽(mail.py)이 메일함 주소에서 뽑아 준다. require 로 실으면 아무것도 안 돌고 본문 짓는 함수(rebody)와 출발 표(STARTS)만
 //   내준다 — 출발 표의 이름은 mail.py 의 DRAFT_STARTS 가운데 편집 화면에서 짓는 것(ON_SCREEN)과 같아야 한다. Edge 에 붙는 줄과 Edge 의 답 하나의 시한은 형제 스킬 ep-login 의
 //   scripts/edge_cdp.js 를 싣는다 — 멈춘 탭은 그 시한에 종료 1 이다

@@ -1,8 +1,8 @@
-// 사람에게 주소 하나를 띄우는 문 — 다른 스킬의 손(결재 문서 창 띄우기)이 ep_session.open_for_person 을 거쳐 부른다. 사내 세션이 사는 Edge(디버깅
-// 포트가 열린 ep-login 창)가 떠 있으면 그 Edge 에 새 창으로 열고, 없으면 바탕 ordinary_logon.js 의 openOrdinary 로 평소 Edge 에 연다(입구가 EP 포털을
-// 여는 길과 같다 · 떠 있는 평소 Edge 의 새 탭 · 없으면 평소 프로필로 뜬다).
-// 포트 Edge 가 먼저인 까닭 — 회사 SSO 는 로그인 하나만 살린다. 사내 앱 손이 세션 파일로 돈다는 것은 그 로그인이 포트 Edge 에 있다는 뜻이라, 평소
-// Edge 에 SSO 넘김 주소를 열면 토큰이 없어 손으로 치는 로그인 화면에 떨어진다. 아무것도 안 누르고 탭 · 쿠키를 안 읽는다.
+// 사람에게 주소 하나를 띄우는 문 — 사내 세션이 사는 포트 Edge 가 떠 있으면 그 Edge 의 새 창에, 없으면 평소 Edge 에 연다. 다른 스킬의 손(결재 문서
+// 창 띄우기)이 ep_session.open_for_person 을 거쳐 부른다.
+// 포트 Edge 가 떠 있나는 Edge 줄(edge_cdp.js 의 devtools)이 가린다 — 이 문은 그 답(noEdge)을 받아 주소 하나만 띄우는 손의 몫대로 평소 Edge 로
+// 물러난다(포트 Edge 가 먼저인 까닭과 두 몫은 그 함수의 머리말). 평소 Edge 는 바탕 ordinary_logon.js 의 openOrdinary 로 연다(입구가 EP 포털을 여는
+// 길과 같다 · 떠 있는 평소 Edge 의 새 탭 · 없으면 평소 프로필로 뜬다). 아무것도 안 누르고 탭 · 쿠키를 안 읽는다.
 //
 // 부르는 꼴:
 //     node person_open.js <주소>

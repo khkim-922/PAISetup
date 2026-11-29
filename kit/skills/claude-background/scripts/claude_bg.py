@@ -12,7 +12,6 @@ import json
 import os
 import re
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -23,20 +22,6 @@ STATUS_WORDS = {'ok': '답이 왔다', 'failed': '실패했다(러너가 멈춘 
                 'denied': '거절된 도구 호출이 있다(리뷰 모드 밖) — 답이 그 도구 없이 지어졌다', 'quota': '한도 · 과부하',
                 'empty': '빈 답', 'timeout': '시간 초과',
                 'usage': '부르는 법이 틀렸다(인자 · 작업 자리 · 프롬프트 파일의 인코딩) 또는 Claude CLI 가 없다'}
-# 끝 줄의 칸 — (이름, 뜻). 끝 줄을 짓는 `footer_line` 과 `--help` 가 같이 읽고, 차례가 끝 줄의 차례다
-FOOTER_FIELDS = (
-    ('rc', '받는 Claude 프로세스의 종료 코드'),
-    ('elapsed', '걸린 시간 — `<N>s` 꼴(초)'),
-    ('mode', '레인 — read(읽기만) · write(--write) · review(--review)'),
-    ('norms', '시스템 프롬프트에 실은 홈 규범 — 홈 CLAUDE.md 와 거기서 `@경로` 로 푼 파일의 수. 홈 CLAUDE.md 가 없으면 `-`'),
-    ('model', '받는 Claude 가 쓴 모델. 못 읽으면 `-`'),
-    ('tools', '쓴 도구와 횟수 `<이름>:<수>`(쉼표로 여럿), 없으면 `-` — 읽기 · 검색이 없는 답은 기억으로 낸 것이다'),
-    ('denied', '거절된 도구 호출 `<이름>:<수>` — 리뷰 모드에서 답이 온 때만(울타리가 한 일이라 실패로 안 친다)'),
-    ('tokens', '`tokens in=<N> out=<N>` — 입력 · 출력 토큰'),
-    ('resume', '이어 묻기 값 `<id>` — 대화 기록이 실제로 남았을 때만. 아니면 `-` 와 까닭'),
-    ('raw', '날 출력(jsonl) 파일 경로 — 답이 안 온 갈래에서만'),
-)
-
 READ_TOOLS = 'Read,Glob,Grep,WebFetch,WebSearch'   # 읽기 · 찾기 · 웹 읽기 — 셸 · 쓰기는 모델이 아예 못 본다
 WRITE_TOOLS = ('Edit', 'Write')                   # 고치기 레인에 더 보이는 것 — 셸은 끝내 안 연다
 WRITE_SCOPE = './**'                              # 허락은 작업 자리 안만 — 띄우는 자리(`--cwd`) 기준이다
@@ -46,7 +31,8 @@ NO_HOOKS = {'disableAllHooks': True}
 NORMS_FILE = 'CLAUDE.md'
 IMPORT_DEPTH = 5                                               # `@경로` 를 따라 들어가는 깊이 — 하네스의 한도와 같다
 IMPORT_TOKEN = re.compile(r'(?<![\w`])@(~?[^\s`()\[\]<>]+)')   # 줄 어디서든 `@경로` — 글자 · 백틱 바로 뒤의 @(메일 · 코드)는 아니다
-CLAUDE_ARGS = ['-p', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--permission-mode', 'dontAsk']
+CLAUDE_ARGS = ['--strict-mcp-config', '--permission-mode', 'dontAsk']   # 스트림 깃발(바탕의 `CLAUDE_STREAM_ARGS`) 뒤에 선다
+NO_SETTING_SOURCES = ['--setting-sources', '']   # 사용자 설정을 설정 원천으로 안 싣는다 — 넘길 것은 `settings_copy` 가 쓴 파일뿐이다
 NO_SKILLS = '--disable-slash-commands'   # 리뷰 모드 밖에서는 스킬을 끈다
 # 리뷰 모드(`--review`) — 내장 리뷰 스킬과 그 등급. 등급은 후보마다 검증 에이전트를 띄우는 가장 낮은 것이다
 REVIEW_COMMAND = '/code-review'
@@ -64,18 +50,15 @@ MAX_FINDINGS_RE = re.compile(r'[1-9][0-9]*|all')
 CUSTOM_HEADERS_ENV = 'ANTHROPIC_CUSTOM_HEADERS'
 RUNNER_HEADER = 'x-agent-runner'
 RUNNER_HEADER_VALUE = 'claude-background'
-# 대화 기록의 자리 — 설정 폴더(`config_dir`)의 `projects/<작업 자리 이름>/<id>.jsonl`(Claude Code 2.1.296). 작업 자리 이름을
-# 짓는 규칙은 빌리지 않는다 — `projects/*` 를 다 본다.
-NO_RESUME = ('이어 묻기 못 함 — 대화 기록이 안 남았다({where} 에 이 대화가 없다). 받는 Claude 가 제 홈에 못 쓰는 자리'
-             '(맡긴 쪽의 샌드박스)에서 돌았거나 대화가 서기 전에 멈췄다')
+RECEIVER = '받는 Claude 가'   # 이어 묻기 값을 못 싣는 까닭에 설 받는 쪽의 이름
 
 
-# 러너 넷이 함께 쓰는 손은 곁에 깔린 스킬 agent-envelope 의 `runner_common.py` 가 들고, 싣는 이름은 그 스킬의 `handout.py` 에
-# 적힌 것뿐이다. 러너는 창 없이 돌아 말할 곳이 답 파일뿐이라, 그 부품을 못 실으면 여기서 답 파일에 끝 줄을 남기고 끝낸다.
+# 러너 넷이 함께 쓰는 바탕은 곁에 깔린 스킬 agent-envelope 의 `runner_common.py` 가 들고, 싣는 이름은 그 스킬의 `handout.py` 에
+# 적힌다. 러너는 창 없이 돌아 말할 곳이 답 파일뿐이라, 그 부품을 못 실으면 여기서 답 파일에 끝 줄을 남기고 끝낸다.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent-envelope' / 'scripts'))
 try:
     import runner_common as common
-    from runner_common import CLAUDE_DROP_ENV, CLAUDE_MODEL_RE, DEFAULT_TIMEOUT_SEC, PROMPT_ENCODINGS, write
+    from runner_common import DEFAULT_TIMEOUT_SEC
 except ImportError as missing:
     _args = sys.argv[1:]
     _out = next((x[len('--out='):] for x in _args if x.startswith('--out=')), None)
@@ -91,18 +74,31 @@ except ImportError as missing:
     sys.exit(EXIT['failed'])
 
 
+# 끝 줄의 칸 — (이름, 뜻). 끝 줄을 짓는 `footer_line` 과 `--help` 가 같이 읽고, 차례가 끝 줄의 차례다
+FOOTER_FIELDS = (
+    common.shared_field('rc', '받는 Claude 프로세스의 '),
+    common.shared_field('elapsed'),
+    ('mode', '레인 — read(읽기만) · write(--write) · review(--review)'),
+    ('norms', '시스템 프롬프트에 실은 홈 규범 — 홈 CLAUDE.md 와 거기서 `@경로` 로 푼 파일의 수. 홈 CLAUDE.md 가 없으면 `-`'),
+    ('model', '받는 Claude 가 쓴 모델. 못 읽으면 `-`'),
+    ('tools', '쓴 도구와 횟수 `<이름>:<수>`(쉼표로 여럿), 없으면 `-` — 읽기 · 검색이 없는 답은 기억으로 낸 것이다'),
+    ('denied', '거절된 도구 호출 `<이름>:<수>` — 리뷰 모드에서 답이 온 때만(울타리가 한 일이라 실패로 안 친다)'),
+    common.shared_field('tokens'),
+    ('resume', '이어 묻기 값 `<id>` — 대화 기록이 실제로 남았을 때만. 아니면 `-` 와 까닭'),
+    common.shared_field('raw'),
+)
+
+
 def transcripts_dir():
+    """대화 기록의 자리 — 설정 폴더(`config_dir`)의 `projects/<작업 자리 이름>/<id>.jsonl`(Claude Code 2.1.296). 작업 자리 이름을
+    짓는 규칙은 빌리지 않는다 — `projects/*` 를 다 본다."""
     return os.path.join(common.config_dir(), 'projects')
 
 
-def resume_field(conv):
-    """끝 줄의 이어 묻기 칸 — 대화 기록 파일이 있을 때만 id 를 싣는다. 없으면 `-` 와 까닭."""
-    if not conv:
-        return 'resume=-'
+def conversation_kept(conv):
+    """대화 `conv` 의 기록 파일이 설정 폴더에 남았나 — (남았나, 본 자리). id 가 없으면 안 보고 거짓이다."""
     where = transcripts_dir()
-    if glob.glob(os.path.join(glob.escape(where), '*', glob.escape(conv) + '.jsonl')):
-        return f'resume={conv}'
-    return 'resume=- · ' + NO_RESUME.format(where=where)
+    return bool(conv) and bool(glob.glob(os.path.join(glob.escape(where), '*', glob.escape(conv) + '.jsonl'))), where
 
 
 def head():
@@ -122,11 +118,11 @@ def tool_args(write, review=False):
     return ['--tools', shown, '--allowedTools', allowed]
 
 
-def settings_args(dest):
-    """설정 인자 — 사용자 설정을 설정 원천으로 안 싣고(`--setting-sources ""`), 그 파일에서 허락 규칙(`permissions.allow`)만
-    빼고 훅을 끈 것을 `dest` 파일에 써서 그 경로를 `--settings` 로 준다. 레인의 울타리는 래퍼가 건 허락이 다여야 한다 —
-    사람의 허락 규칙이 서면 리뷰 모드의 셸(이슈 닫기 · 다른 레인 띄우기)과 고치기 레인의 편집(작업 자리 밖)이 묻지 않고
-    선다. 자리 값(`env` · 모델)과 막는 규칙은 그대로 간다. 파일은 띄울 때마다 다시 읽는다 — 사본을 안 든다.
+def settings_copy(dest):
+    """받는 Claude 에 넘길 설정 파일을 `dest` 에 쓴다 — 사용자 설정에서 허락 규칙(`permissions.allow`)만 빼고 훅을 끈 것이다.
+    레인의 울타리는 래퍼가 건 허락이 다여야 한다 — 사람의 허락 규칙이 서면 리뷰 모드의 셸(이슈 닫기 · 다른 레인 띄우기)과 고치기
+    레인의 편집(작업 자리 밖)이 묻지 않고 선다. 자리 값(`env` · 모델)과 막는 규칙은 그대로 간다. 사용자 설정은 띄울 때마다 다시
+    읽는다 — 사본을 안 든다.
     ⚠ 설정을 명령줄에 JSON 으로 싣지 않는다 — `env` 에 키가 든 설정이면 그 키가 같은 사용자의 모든 프로세스 목록에 보이고,
     명령줄 한도(32767 자)도 넘을 수 있다. `dest` 는 부르는 쪽(`run_once`)이 끝나면 지운다."""
     path = os.path.join(common.config_dir(), 'settings.json')
@@ -139,7 +135,6 @@ def settings_args(dest):
     permissions.pop('allow', None)
     with open(dest, 'w', encoding='utf-8') as f:
         json.dump({**settings, 'permissions': permissions, **NO_HOOKS}, f)
-    return ['--setting-sources', '', '--settings', dest]
 
 
 def review_command(target, max_findings):
@@ -187,11 +182,23 @@ def norms_text(home):
     return expanded, n + 1
 
 
+def system_prompt_file(dest, envelope):
+    """시스템 프롬프트에 덧붙일 파일을 `dest` 에 쓴다 — (썼나, 실은 홈 규범 파일 수). 홈 규범을 싣고, `envelope`(리뷰 모드의 봉투 ·
+    그 밖은 None)를 그 뒤에 잇는다 — 리뷰 모드의 표준 입력은 슬래시 명령이라 봉투가 거기 못 간다. 실을 것이 없으면 안 쓴다."""
+    norms, norms_n = norms_text(common.config_dir())
+    parts = ([norms] if norms else []) + ([] if envelope is None else [envelope])
+    if parts:
+        with open(dest, 'wb') as f:   # 바이트로 — 글 모드는 윈도에서 줄끝을 CRLF 로 바꿔 쓴다
+            f.write(('\n\n'.join(p.rstrip('\n') for p in parts) + '\n').encode('utf-8'))
+    return bool(parts), norms_n
+
+
 def argv(model, resume, write=False, review=False, system_file=None, settings_file=None):
     """머리 뒤에 붙일 인자 — 프롬프트는 안 싣는다(표준 입력). 이어 물을 때도 고치기 레인이면 `--write` 를 다시 준다.
-    `review` 면 리뷰 모드로 띄운다. `system_file` 은 시스템 프롬프트에 덧붙일 파일(홈 규범 · 리뷰 모드의 봉투)이다. 넘길 설정은
-    `settings_file` 에 쓴다."""
-    out = list(CLAUDE_ARGS) + settings_args(settings_file) + ([] if review else [NO_SKILLS]) + tool_args(write, review)
+    `review` 면 리뷰 모드로 띄운다. `system_file` 은 시스템 프롬프트에 덧붙일 파일(홈 규범 · 리뷰 모드의 봉투), `settings_file` 은
+    넘길 설정 파일(`settings_copy` 가 쓴 것)의 경로다."""
+    out = ([*common.CLAUDE_STREAM_ARGS, *CLAUDE_ARGS, *NO_SETTING_SOURCES, '--settings', settings_file]
+           + ([] if review else [NO_SKILLS]) + tool_args(write, review))
     if system_file:
         out += ['--append-system-prompt-file', system_file]
     if model:
@@ -201,50 +208,30 @@ def argv(model, resume, write=False, review=False, system_file=None, settings_fi
     return out
 
 
-def judge(events, rc, err_text, review=False):
-    """(갈래, 답, 이어 묻기 id, 까닭, 토큰, 모델, 쓴 도구 {이름: 수}). 판정은 마지막 `result` 이벤트가 든다.
-    리뷰 모드(`review`)의 거절은 실패로 안 친다 — 셸을 git 읽기로만 연 울타리가 한 일이다(리뷰어가 코드를 돌려 보려는 호출이
-    거절된다). 답은 그대로 받고, 거절된 도구는 까닭 칸에 `<이름>:<수>` 로 실어 끝 줄이 `denied=` 로 남긴다."""
-    result, model, tools = None, '-', {}
-    for e in events:
-        t = e.get('type')
-        if t == 'system' and e.get('subtype') == 'init':
-            model = e.get('model') or model
-        elif t == 'assistant':
-            for b in (e.get('message') or {}).get('content') or []:
-                if b.get('type') == 'tool_use':
-                    tools[b.get('name') or '?'] = tools.get(b.get('name') or '?', 0) + 1
-        elif t == 'result':
-            result = e
-    result = result or {}
-    answer = result.get('result') or ''
-    conv = result.get('session_id')
-    usage = result.get('usage') or {}
-    tokens = f'in={usage.get("input_tokens", "-")} out={usage.get("output_tokens", "-")}'
-    denials = [d for d in result.get('permission_denials') or [] if d]
-    reason = ''
-    if rc != 0 or not result or result.get('is_error') or result.get('subtype') != 'success':
-        reason = answer or result.get('subtype') or '결과 이벤트가 없다'
-        quota = common.claude_quota(result.get('api_error_status'), f'{reason}\n{err_text}')
-        status = 'quota' if quota else 'failed'
-    elif denials and not review:
-        status = 'denied'
-        reason = '거절된 도구 호출 — 답이 그 도구 없이 지어졌다: ' + ', '.join(
-            str(d.get('tool_name') or d) if isinstance(d, dict) else str(d) for d in denials)
-    elif not answer.strip():
-        status = 'empty'
-    else:
-        status = 'ok'
-        if denials:
-            names = [str(d.get('tool_name') or '?') if isinstance(d, dict) else str(d) for d in denials]
-            reason = ','.join(f'{n}:{names.count(n)}' for n in sorted(set(names)))
-    return status, answer, conv, reason, tokens, model, tools
+def tools_used(events):
+    """받는 Claude 가 부른 도구의 이름들(부른 차례) — `assistant` 이벤트의 `tool_use` 블록."""
+    return [b.get('name') or '?' for e in events if e.get('type') == 'assistant'
+            for b in (e.get('message') or {}).get('content') or [] if b.get('type') == 'tool_use']
+
+
+def judge(result, rc, err_text, review=False):
+    """(갈래, 까닭, 거절 칸의 글). `result` 는 바탕 `claude_result` 의 것이고 실패 · 한도는 바탕이 가른다. 거절된 도구 호출이 있으면
+    `denied` 다 — 다만 리뷰 모드(`review`)의 거절은 실패로 안 친다: 셸을 읽기 명령으로만 연 울타리가 한 일이다(리뷰어가 코드를 돌려
+    보려는 호출이 거절된다). 그때는 답을 그대로 받고 거절된 도구를 `<이름>:<수>` 로 내어 끝 줄이 `denied=` 로 남긴다."""
+    status, reason = common.claude_failure(result, rc, err_text)
+    if status:
+        return status, reason, ''
+    if result['denied_names'] and not review:
+        return 'denied', '거절된 도구 호출 — 답이 그 도구 없이 지어졌다: ' + ', '.join(result['denied_names']), ''
+    if not result['text'].strip():
+        return 'empty', '', ''
+    return 'ok', '', common.counted(result['denied_names'])
 
 
 def child_env(env):
     """받는 Claude 에 줄 환경 — 부른 쪽 세션의 표지를 걷고, 요청이 루프백 프록시를 지나면 러너의 표 머리를 싣는다(`RUNNER_HEADER`).
     프록시가 없는 자리(사외 · 게이트웨이 직결)는 머리를 안 싣는다 — 그 자리의 요청은 지금과 같다."""
-    out = {k: v for k, v in env.items() if k not in CLAUDE_DROP_ENV}
+    out = common.claude_env(env)
     if common.loopback_proxy(out):
         lines = [line for line in (out.get(CUSTOM_HEADERS_ENV) or '').splitlines()
                  if line.strip() and line.split(':', 1)[0].strip().lower() != RUNNER_HEADER]
@@ -253,38 +240,47 @@ def child_env(env):
 
 
 def run_once(cmd_head, a):
-    """한 번 띄워 끝까지 지켜본다. 돌려주는 것 — (갈래, 종료 코드, 답, id, 까닭, 토큰, 모델, 도구, 날 출력 경로)."""
+    """받는 Claude 를 한 번 띄워 끝까지 지켜보고 가른다 → 판 사전: status(갈래) · rc · result(`claude_result`) · reason(까닭) ·
+    denied(거절 칸의 글) · tools(쓴 도구 이름들) · norms(실은 규범 파일 수) · raw(날 출력 경로) · kept · where(대화 기록이 남았나 ·
+    본 자리). 못 띄웠으면 Refused. 넘긴 설정 · 시스템 프롬프트 파일은 끝나면 지우고, 날 출력 · stderr 는 `ok` 가 아닐 때만 남긴다.
+    프롬프트는 바로 싣는다 — 받는 Claude 는 작업 자리 밖 경로도 스스로 열어, 붙인 파일(`a.attached`)은 안 싣는다."""
     # stderr 를 .md 로 둔다 — 회사 PC 의 Fasoo 가 .txt 를 감싸 러너가 제 꼬리를 못 읽는다(.md · .json 은 평문으로 남는다)
     raw_path, err_path = f'{a.out}.claude.jsonl', f'{a.out}.claude.stderr.md'
-    settings_path = f'{a.out}.claude.settings.json'   # 넘길 설정 — 끝나면 지운다(`settings_args`)
-    env = child_env(os.environ)
-    # 시스템 프롬프트 파일(끝나면 지운다)에 홈 규범을 싣고, 리뷰 모드면 봉투를 그 뒤에 잇는다 — 그 모드의 표준 입력은 슬래시
-    # 명령이라 봉투가 거기 못 간다. 받는 쪽은 `--cwd` 에서 돌아 절대 경로로 준다. 봉투 글은 `run` 이 읽어 둔 것이다
-    body = a.prompt
+    settings_path = f'{a.out}.claude.settings.json'
+    system_path = os.path.abspath(f'{a.out}.claude.system.md')   # 받는 쪽은 `--cwd` 에서 돌아 절대 경로로 준다
     review = a.review is not None
-    norms, norms_n = norms_text(common.config_dir())
-    parts = ([norms] if norms else []) + ([body] if review else [])
-    system_path = None
-    if parts:
-        system_path = os.path.abspath(f'{a.out}.claude.system.md')
-        with open(system_path, 'wb') as f:   # 바이트로 — 글 모드는 윈도에서 줄끝을 CRLF 로 바꿔 쓴다
-            f.write(('\n\n'.join(p.rstrip('\n') for p in parts) + '\n').encode('utf-8'))
-    stdin_file = tempfile.TemporaryFile()
-    stdin_file.write((review_command(a.review, a.max_findings) if review else body).encode('utf-8'))
-    stdin_file.seek(0)
     try:
-        with stdin_file as stdin:
-            waited, rc, events, err_text = common.watch(
-                cmd_head + argv(a.model, a.resume, a.write, review, system_path, settings_path),
-                a.cwd, env, stdin, raw_path, err_path, a.timeout)
+        has_system, norms_n = system_prompt_file(system_path, a.prompt if review else None)
+        settings_copy(settings_path)
+        waited, rc, err_text = common.watch(
+            cmd_head + argv(a.model, a.resume, a.write, review, system_path if has_system else None, settings_path),
+            a.cwd, child_env(os.environ), raw_path, err_path, a.timeout,
+            stdin_text=review_command(a.review, a.max_findings) if review else a.prompt)
     finally:
         common.remove(settings_path, system_path)
     if waited == 'spawn':
-        return 'spawn', None, '', None, err_text, 'in=- out=-', '-', {}, raw_path, norms_n
-    judged, answer, conv, reason, tokens, model, tools = judge(events, rc, err_text, review)
+        raise common.Refused(common.NOT_LAUNCHED.format(why=err_text))
+    events = common.read_jsonl(raw_path)
+    result = common.claude_result(events)
+    judged, reason, denied = judge(result, rc, err_text, review)
     status = waited or judged
     reason = common.wrap_up(status, reason, err_text, raw_path, err_path)
-    return status, rc, answer, conv, reason, tokens, model, tools, raw_path, norms_n
+    kept, where = conversation_kept(result['session'])
+    return {'status': status, 'rc': rc, 'result': result, 'reason': reason, 'denied': denied, 'tools': tools_used(events),
+            'norms': norms_n, 'raw': raw_path, 'kept': kept, 'where': where}
+
+
+def footer_cells(a, ran, elapsed):
+    """끝 줄 칸의 글 — 인자와 한 판의 사전(`run_once`)에서 짓는다."""
+    result, ok = ran['result'], ran['status'] == 'ok'
+    lane = 'write' if a.write else 'review' if a.review is not None else 'read'
+    cells = {**common.shared_cells(ran['rc'], elapsed, common.tokens_text(result['usage']), None if ok else ran['raw']),
+             'mode': f'mode={lane}', 'norms': f'norms={ran["norms"] or "-"}', 'model': f'model={result["model"]}',
+             'tools': f'tools={common.counted(ran["tools"]) or "-"}',
+             'resume': common.resume_cell('resume', result['session'], ran['kept'], ran['where'], RECEIVER)}
+    if ok and ran['denied']:
+        cells['denied'] = f'denied={ran["denied"]}'   # 리뷰 모드의 거절 — `judge`
+    return cells
 
 
 def build_parser():
@@ -316,19 +312,15 @@ def help_epilog():
         f'                   대상은 <pr#> · <가지> · <경로> 하나(깃발 꼴 · 등급 이름 {" · ".join(REVIEW_LEVEL_NAMES)} 는 안 받는다).',
         '                   --max-findings <수|all> 은 이 모드에서만 받는다. --write · --resume 과 같이 못 준다(`usage`).',
         '',
-        f'끝 줄: 답 파일의 맨 끝 줄이다. `{FOOTER} <갈래>` 뒤에 아래 칸이 " · " 로 이어진다(없는 칸은 빠진다).',
-        '  갈래는 아래 종료 코드 표의 이름이다. 인자가 틀렸거나 러너가 멈췄으면 칸 없이 `<갈래> · <까닭>` 만 든다.',
-        *[f'  {name:<9}{meaning}' for name, meaning in FOOTER_FIELDS],
+        *common.footer_help(FOOTER, FOOTER_FIELDS),
         '',
         '이어 묻기: 끝 줄 `resume=<id>` 의 값을 그대로 --resume 으로 준다. 고치기 레인이면 --write 도 다시 준다.',
         '  `resume=-` 는 대화 기록이 안 남았다는 뜻이다 — 새로 맡긴다.',
         '',
-        f'프롬프트 파일: {PROMPT_ENCODINGS} 만 받는다. 래퍼가 UTF-8 로 옮겨 표준 입력으로 넘긴다(길이 한도 없음).',
-        '  홈 규범(CLAUDE.md 와 거기서 `@경로` 로 가져온 파일)은 래퍼가 풀어 시스템 프롬프트 파일로 덧붙인다 — 사용자 설정을 안 싣는',
-        '  띄우기에서는 하네스가 CLAUDE.md 를 안 읽어서다. 리뷰 모드의 봉투는 그 파일에 규범 뒤로 이어 간다(파일은 끝나면 지운다).',
-        '  그 밖(PowerShell 5.1 의 Set-Content 기본인 ANSI 따위)은 `usage` 로 끝나고 까닭이 --out 파일에 남는다.',
+        *common.prompt_help(more=[
+            '  홈 규범(CLAUDE.md 와 거기서 `@경로` 로 가져온 파일)은 래퍼가 풀어 시스템 프롬프트 파일로 덧붙인다 — 사용자 설정을 안 싣는',
+            '  띄우기에서는 하네스가 CLAUDE.md 를 안 읽어서다. 리뷰 모드의 봉투는 그 파일에 규범 뒤로 이어 간다(파일은 끝나면 지운다).']),
         '',
-        '종료 코드(끝 줄의 갈래 이름과 같다):',
         *common.exit_table(EXIT, STATUS_WORDS),
     ]) + '\n'
 
@@ -346,43 +338,25 @@ def review_problem(a):
     return None
 
 
-def run(a):
-    a.prompt, bad = common.read_prompt(a.prompt_file)
-    if bad:
-        write(a.out, f'{FOOTER} usage · {bad}\n')
-        return EXIT['usage']
-    if not os.path.isdir(a.cwd):
-        write(a.out, f'{FOOTER} usage · --cwd 가 폴더가 아니다 — {a.cwd}\n')
-        return EXIT['usage']
-    if a.model and not CLAUDE_MODEL_RE.fullmatch(a.model):
-        write(a.out, f'{FOOTER} usage · --model 에 따옴표 · 공백이 든다 — {a.model!r}\n')
-        return EXIT['usage']
+def check_args(a):
+    """이 러너의 인자 꼴 — 모델 이름과 리뷰 모드 인자. 틀리면 Refused."""
+    common.check_claude_model(a.model)
     bad = review_problem(a)
     if bad:
-        write(a.out, f'{FOOTER} usage · {bad}\n')
-        return EXIT['usage']
+        raise common.Refused(bad)
+
+
+def run(a):
+    check_args(a)
     cmd_head = head()
     if cmd_head is None:
-        write(a.out, f'{FOOTER} usage · Claude Code CLI(`claude`)를 못 찾는다\n')
-        return EXIT['usage']
-
+        raise common.Refused(common.CLAUDE_MISSING)
     started = time.monotonic()
-    status, rc, answer, conv, reason, tokens, model, tools, raw_path, norms_n = run_once(cmd_head, a)
+    ran = run_once(cmd_head, a)
     elapsed = int(time.monotonic() - started)
-    if status == 'spawn':
-        write(a.out, f'{FOOTER} usage · 못 띄웠다 — {reason}\n')
-        return EXIT['usage']
-    used = ','.join(f'{k}:{v}' for k, v in sorted(tools.items())) or '-'
-    lane = 'write' if a.write else 'review' if a.review is not None else 'read'
-    cells = {'rc': f'rc={rc}', 'elapsed': f'{elapsed}s', 'mode': f'mode={lane}', 'norms': f'norms={norms_n or "-"}',
-             'model': f'model={model}', 'tools': f'tools={used}', 'tokens': f'tokens {tokens}', 'resume': resume_field(conv)}
-    if status == 'ok' and reason:
-        cells['denied'] = f'denied={reason}'   # 리뷰 모드의 거절 — `judge`
-    if status != 'ok':
-        cells['raw'] = f'raw={raw_path}'
-    footer = common.footer_line(FOOTER, FOOTER_FIELDS, status, cells)
-    common.write_answer(a.out, status, answer, footer, reason)
-    return EXIT[status]
+    footer = common.footer_line(FOOTER, FOOTER_FIELDS, ran['status'], footer_cells(a, ran, elapsed))
+    common.write_answer(a.out, ran['status'], ran['result']['text'], footer, ran['reason'])
+    return EXIT[ran['status']]
 
 
 def main():
