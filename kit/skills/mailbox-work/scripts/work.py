@@ -31,6 +31,7 @@ HOME_NAME = "mail-secretary"       # %LOCALAPPDATA% 아래의 사용자 폴더 �
 WORK_FILE = "work.md"
 TEMP_SUFFIX = ".writing"           # 바꿔 끼우기 전의 임시 파일 — 업무 파일 곁
 HEAD = "## "                       # 절 머리 — 앞 판과 견주는 단위
+NOTE_OPEN = " ("                   # 절 머리 뒤의 덧말 — 「## 사용자 (짐작 — 확인받지 않음)」. 견주는 것은 그 앞의 절 이름이다
 TIDY_FILE = "mailbox-tidy.md"      # 메일함 정리의 정리 파일 — 같은 사용자 폴더(주인은 스킬 mailbox-tidy)
 # 업무 파일의 꼴이 바뀐 절 — ⚠ `lane.md` 「업무 파일」의 절 이름이 바뀌면 옛 이름을 더한다. 안 더하면 그 절을 든 앞 판 위로는 끝내 못 쓴다
 RENAMED = {"업무 한 문단": "업무"}                       # 옛 이름 → 지금 이름
@@ -102,6 +103,11 @@ def heads(text: str) -> list[str]:
     return [line[len(HEAD):].strip() for line in text.splitlines() if line.startswith(HEAD)]
 
 
+def name_of(head: str) -> str:
+    """절 머리의 이름 — 뒤에 붙은 덧말(「 (」부터)을 걷는다. 덧말은 판마다 바뀌어도 같은 절이다."""
+    return head.split(NOTE_OPEN, 1)[0].strip()
+
+
 def sections(text: str) -> dict[str, str]:
     """절 머리 → 그 절의 글(머리 줄부터 다음 머리 앞까지)."""
     got: dict[str, list[str]] = {}
@@ -136,8 +142,9 @@ def is_empty(text: str, new: list[str]) -> bool:
 
 def compare(old_text: str, new: list[str]) -> tuple[list[str], list[str]]:
     """앞 판의 절 가운데 받은 글에 없는 것 → (잃은 절, 정리 파일로 옮겨 갈 절). 이름이 바뀐 절은 새 이름이 받은 글에 있으면 잃은 것이 아니다."""
-    missing = [h for h in heads(old_text) if h not in new]
-    renamed_ok = [h for h in missing if kind(h) == RENAMED_KIND and any(now in new for now in renamed_to(h))]
+    have = {name_of(h) for h in new}
+    missing = [h for h in heads(old_text) if name_of(h) not in have]
+    renamed_ok = [h for h in missing if kind(h) == RENAMED_KIND and any(now in have for now in renamed_to(h))]
     moving = [h for h in missing if kind(h) == MOVED_KIND]
     lost = [h for h in missing if h not in renamed_ok and h not in moving]
     return lost, moving

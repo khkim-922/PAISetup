@@ -178,6 +178,20 @@ function Add-WordText {
     }
 }
 
+function Add-ScanText {
+    <# 판독한 쪽들(@{ Page; Text; Shot })을 「## 목차」 한 줄 · 판독 글이라는 줄과 쪽마다 「### 쪽 N」 · 그 쪽 그림의 이름 · 판독 글로 잇는다.
+       쪽 번호는 PDF 자신의 쪽이다(Acrobat 이 그 쪽을 그렸다). 그림 이름은 폴더 없이 적는다 — 폴더는 부름의 끝 줄이 이른다. 말 #>
+    param([System.Text.StringBuilder]$Out, $Parts, [int[]]$Pages)
+    [void]$Out.AppendLine("$OUTLINE_HEAD — 판독 쪽 $($Pages -join ', ')")
+    [void]$Out.AppendLine("($SCAN_NOTE)")
+    [void]$Out.AppendLine('')
+    foreach ($part in $Parts) {
+        [void]$Out.AppendLine("${PART_HEAD}쪽 $($part.Page)")
+        [void]$Out.AppendLine(($SCAN_SHOT_LINE -f $part.Shot))
+        if ($part.Text) { [void]$Out.AppendLine($part.Text) }
+    }
+}
+
 function Add-PptOutline {
     <# 파워포인트 구조 한 장(장 번호 · 제목)을 「## 목차」 표(장 · 제목 · 읽은 것)로 짓는다 — 제목 안 줄 나눔은 빈칸으로. -TitlesOnly 면
        장 글을 안 받은 부름이라 읽은 것이 「제목만」이다. 말 #>

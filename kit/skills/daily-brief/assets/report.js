@@ -9,7 +9,7 @@
 (function () {
   "use strict";
   // ── 바탕 — 열쇠 · 저장소 · 때의 꼴 · 지금 모습. 기능마다의 범위가 함께 쓴다 ──
-  var PREFIX = "$done_prefix", STATE = "$state_key", HAND = "$hand_key", HAND_STALE_MS = $hand_stale_ms;
+  var PREFIX = "$done_prefix", STATE = "$state_key", HAND = "$hand_key", HAND_STALE_MS = Number("$hand_stale_ms");
   var CLOCK = /^([01]\d|2[0-3]):[0-5]\d$$/;          // 끝의 겹친 표지는 window.py 가 채울 때 하나가 된다(string.Template)
   var UNID = /^$unid_hex$$/;
   var FRESH_CHECK_MS = 40 * 60 * 1000;               // 비서의 확인(시계 판)이 이만큼 안에 돌았으면 「다음 확인에 받는다」고 말한다(기본 15분마다)
@@ -609,7 +609,7 @@
     // VS Code 가 뜨면 놀란다). 누른 지 ASK_TAKE_MS 안에 손이 안 맡으면 못 열었다고 맺어 둔다 — 손도 그보다 늦은 부탁은 안 연다. 맡은 뒤
     // ASK_OPEN_MS 안에 안 끝나면 손이 멈춘 것이다. 칸에 치신 말은 그 말 그대로, 추천 · 카드의 「대화로 열기」 · 「대화로 이어 가기」는 창을
     // 지을 때 그 카드의 근거까지 지어 둔 말(data-*)로 남긴다 — 한 번에 하나다
-    var ASK = "$ask_key", ASK_TAKE_MS = $ask_take_ms, ASK_OPEN_MS = $ask_open_ms;
+    var ASK = "$ask_key", ASK_TAKE_MS = Number("$ask_take_ms"), ASK_OPEN_MS = Number("$ask_open_ms");
     var ASK_ECHO = 60;                                 // 끝의 말 앞에 다시 보이는 친 말의 글자 수 — 긴 부탁도 끝의 말이 묻히지 않게
     var askBox = document.getElementById("ask");
     var askIn = document.getElementById("ask-in"), askGo = document.getElementById("ask-go");
@@ -756,7 +756,7 @@
     // 누름 — APPR<문서 id> 에 { at, brief(누른 창의 파일 이름) }. 창 곁의 손만 거둔다: 맡으면 taken 을, 다 하면 { state(opened · failed · session),
     // said, done } 을 적는다. 손이 없으면 남기지 않고 그 자리에서 대화로 가시라고 말한다 — 시계 판은 안 거둔다(자리를 뜬 뒤에 창이 뜨면 놀란다).
     // 누른 지 ASK_TAKE_MS 안에 손이 안 맡으면 못 띄웠다고 맺는다 — 손도 그보다 늦은 누름은 안 맡는다. 띄운 뒤에도 다시 누르실 수 있다(창을 닫으셨을 때)
-    var APPR = "$appr_prefix", TAKE_MS = $ask_take_ms, OPEN_MS = $appr_open_ms;   // 손이 결재 손을 기다리는 시한 + 맡는 틈
+    var APPR = "$appr_prefix", TAKE_MS = Number("$ask_take_ms"), OPEN_MS = Number("$appr_open_ms");   // 손이 결재 손을 기다리는 시한 + 맡는 틈
     var SAID = {
       opening: "결재 창을 띄우는 중입니다…",
       noHand: "결재 창을 띄우는 비서 프로그램이 이 창 곁에 없습니다 — 대화에서 「그 결재 창 띄워 줘」 하시면 띄웁니다",
@@ -821,7 +821,7 @@
     // 손과 따로 돌아, 창이 아는 것은 연락이 끊겼다는 것뿐이다. 끝을 듣지 못한 일은 「알 수 없음」으로 서고 다시 맡기기를 내지 않는다 — 손이
     // 돌아오면 손이 적는 끝이 선다. 「일정 넣기」 줄은 이 누름에 안 들고 제 누름(위 「일정 넣기」)을 남긴다.
     // 결과의 글은 글자(textContent)로만 세우고, 링크는 32자리 메일 번호에서만 짓는다
-    var RUN = "$run_prefix", TASK = "$task_prefix", RUN_TAKE_MS = $run_take_ms, REFUSED = "$run_refused";
+    var RUN = "$run_prefix", TASK = "$task_prefix", RUN_TAKE_MS = Number("$run_take_ms"), REFUSED = "$run_refused";
     var OPENED = Date.now();                           // 이 창이 선 때 — 다시 연 창은 손이 숨 표를 적을 틈을 준 뒤에야 손과 연락이 끊겼다고 읽는다
     var taskRows = Array.prototype.slice.call(document.querySelectorAll(".todo-row[data-t]"));
     var talkRows = Array.prototype.slice.call(document.querySelectorAll(".todo-row[data-talk]"));

@@ -217,7 +217,7 @@ Unregister-ScheduledTask -TaskName PGPTProxy-Watchdog -Confirm:$false
 
 ### 그림 문의 기록
 
-`~/.image-gate` — 그림 문이 지나간 그림 · PDF 의 치수와 토큰을 한 줄씩 적은 기록이다. 파일 이름은 들지 않는다. 지워도 된다.
+`~/.image-gate` — 옛 판의 그림 문이 지나간 그림 · PDF 의 치수와 토큰을 한 줄씩 적은 기록이다. 지금 판은 더 안 쓴다. 파일 이름은 들지 않는다. 지워도 된다.
 
 ### 읽어 둔 글자
 

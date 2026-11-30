@@ -288,6 +288,22 @@ uv_fresh() {
 #    uv 는 `pip.ini` 를 안 읽는다 — 미러를 거기만 둔 PC 는 uv 가 지고 pip 이 받는다.
 uv_env() { UV_SYSTEM_CERTS=1 UV_HTTP_TIMEOUT=15 UV_HTTP_RETRIES=1 "$@"; }
 
+# ── 파이썬 패키지는 이 PC 에 맞는 wheel 이 있는 판을 먼저 고른다 ──
+#    새 판은 플랫폼마다 wheel 이 늦게 오르거나 빠진다 — 가장 새 판만 보면 소스 묶음을 받아 빌드하러 가고, 컴파일러 없는
+#    윈도에서 진다. pip 은 환경변수 하나로 이 훅이 띄우는 pip 전부에 건다(`--prefer-binary` — wheel 이 아예 없는 패키지는
+#    여전히 빌드한다). uv 에는 같은 뜻의 칸이 없어 `--no-build` 로 wheel 만 보게 하고, 그 판이 wheel 이 아예 없는 패키지
+#    때문에 지면(uv 가 `--no-build` 를 짚는다) 빌드를 열어 한 번 더 돈다 — 안 그러면 그런 패키지 하나가 묶음을 통째로 pip
+#    의 하나씩 깔기로 떨군다. 「받을 판」을 묻는 자리(`tool_version_latest`)도 같은 자로 묻는다 — 안 그러면 깔린 판이 늘
+#    「최신보다 낡았다」로 읽힌다.
+export PIP_PREFER_BINARY=1
+uv_pip_install() {  # uv_pip_install <uv pip install 인자…> — 끝 값은 마지막 uv 의 것 · 출력은 진 판의 것을 낸다
+  _upo="$(uv_env uv pip install --no-build "$@" 2>&1)" && { [ -z "$_upo" ] || printf '%s\n' "$_upo"; return 0; }
+  case "$_upo" in
+    *--no-build*) uv_env uv pip install "$@" ;;
+    *) printf '%s\n' "$_upo" >&2; return 1 ;;
+  esac
+}
+
 # ── uv 가 세운 링크인가 — `uv python install --default` 가 `~/.local/bin` 에 세우는 것은 uv 의 파이썬 자리를 가리키는
 #    심링크다. 그 밖의 것(저장소 venv 감싸개 · 남이 둔 파일)은 uv 가 안 덮는다 ──
 uv_link() {  # uv_link <경로> — 0 uv 의 파이썬 자리 밑을 가리키는 심링크다 · 1 아니다 · 2 uv 의 자리를 못 읽어 모른다
@@ -571,13 +587,41 @@ npm_global_version() {  # npm_global_version <패키지 이름> — 못 읽으�
 #    못 읽으면 빈 값이고, 빈 값은 「다르다」로 간다 — 부르는 자는 그때 다시 깐다. 잘못 읽어도 치르는 값은 한 번 더 까는
 #    것뿐이라 도구가 낡지는 않는다.
 ver_first() { grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n 1; }
+ver_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | tail -n 1)" = "$1" ]; }   # ver_ge <가> <나> — 가 ≥ 나 면 0
 
 # GitHub 의 최신 릴리스 태그 — API 를 안 탄다. 최신 자산 주소가 태그 주소로 넘기는 자리에서 태그를 읽는다 — API 와
 # `releases/latest` 는 막히고 받는 주소만 열린 망이 있다. 자산 이름은 아무것이나 된다 — 넘기기는 자산이 있나를 안 보고 선다.
 gh_latest_tag() {  # gh_latest_tag <owner/repo> — 못 읽으면 빈 값
-  curl -sS --connect-timeout "$GH_CONNECT_S" --max-time 20 -o /dev/null -w '%{redirect_url}' \
+  curl -sS --connect-timeout "$GH_CONNECT_S" --max-time "$GH_ASK_MAX_S" -o /dev/null -w '%{redirect_url}' \
     "https://github.com/$1/releases/latest/download/_" 2>/dev/null |
     sed -n 's|.*/releases/download/\([^/][^/]*\)/.*|\1|p'
+}
+
+# 이 PC 의 자산이 있는 가장 새 릴리스 태그 — 최신 릴리스가 서도 플랫폼마다 자산은 늦게 오르거나 빠진다. 최신 태그의 받는
+#   주소가 404 일 때만 API 로 정식 릴리스(초안 · 미리보기를 뺀다)를 새것부터 훑어 그 자산이 든 첫 태그를 낸다. 그 밖의 값
+#   (302 · 막힌 망 · 프록시의 다른 답)은 최신 태그 그대로다 — API 가 막힌 망에서도 지금처럼 최신을 받으러 간다. API 가
+#   막혔거나 아무 릴리스에도 없으면 최신 태그를 내, 받기가 제 404 사유로 진다.
+gh_asset_tag() {  # gh_asset_tag <owner/repo> <자산 이름 · `{tag}` 를 품어도 된다> — 못 읽으면 빈 값
+  _gat="$(gh_latest_tag "$1")"
+  [ -n "$_gat" ] && [ -n "$2" ] || { [ -z "$_gat" ] || printf '%s\n' "$_gat"; return 0; }
+  _gac="$(curl -sS --connect-timeout "$GH_CONNECT_S" --max-time "$GH_ASK_MAX_S" -o /dev/null -w '%{http_code}' -I \
+    "https://github.com/$1/releases/download/$_gat/$(asset_fill "$2" "$_gat")" 2>/dev/null)"
+  [ "$_gac" = 404 ] || { printf '%s\n' "$_gat"; return 0; }
+  _gaf="$(curl -sS --connect-timeout "$GH_CONNECT_S" --max-time "$GH_ASK_MAX_S" \
+    "https://api.github.com/repos/$1/releases?per_page=$GH_RELEASE_SCAN" 2>/dev/null |
+    awk -v want="$2" '
+      function fill(s, t,   i, o) { o = ""; while ((i = index(s, "{tag}")) > 0) { o = o substr(s, 1, i - 1) t; s = substr(s, i + 5) }; return o s }
+      /"draft":/      { dr = ($0 ~ /true/) }
+      /"prerelease":/ { pre = ($0 ~ /true/) }
+      /"browser_download_url":/ && !dr && !pre {
+        u = $0; sub(/.*\/releases\/download\//, "", u); sub(/".*/, "", u)
+        if (split(u, p, "/") == 2 && p[2] == fill(want, p[1])) { print p[1]; exit }
+      }')"
+  printf '%s\n' "${_gaf:-$_gat}"
+}
+asset_fill() { printf '%s' "${1//\{tag\}/$2}"; }   # asset_fill <자산 이름> <태그> — `{tag}` 를 태그로 채운다
+grb_asset_name() {  # grb_asset_name <선언파일> <이름> — 이 OS 의 자산 이름(`{tag}` 를 품은 그대로)
+  if [ "$OS" = linux ]; then decl_get "$1" "$2" asset-linux; else decl_get "$1" "$2" asset-windows; fi
 }
 
 # GitHub 릴리스 자산 받기 — `github-release-binary` 갈래의 세 푸는 꼴이 이 한 자리를 부른다. 끝 값은 curl 의 것이다.
@@ -590,6 +634,17 @@ gh_latest_tag() {  # gh_latest_tag <owner/repo> — 못 읽으면 빈 값
 #   멎음과 느림이 바이트로는 안 갈린다(그 몫은 `--max-time` 이 든다).
 gh_asset_get() {  # gh_asset_get <받을 파일> <주소>
   curl -sSfL --connect-timeout "$GH_CONNECT_S" --retry 3 --max-time 180 -o "$1" "$2"
+}
+# 판을 안 박은 최신 받기(`…/releases/latest/download/<자산>`)는 먼저 그대로 받는다 — 묻는 것 없이 한 번에 끝나는 길이
+#   대부분이다. 그것이 질 때만 이 OS 자산이 든 판을 찾아(`gh_asset_tag`) 그 판에서 한 번 더 받는다. 저장소와 자산
+#   이름은 주소에서 뗀다. 태그를 박았거나 이미 고른 주소는 그대로 한 번이다.
+grb_get() {  # grb_get <받을 파일> <주소> — 끝 값은 마지막 curl 의 것
+  gh_asset_get "$1" "$2" && return 0
+  case "$2" in https://github.com/*/releases/latest/download/*) ;; *) return 1 ;; esac
+  _grr="${2#https://github.com/}"; _grr="${_grr%%/releases/*}"; _gra="${2##*/}"
+  _grt="$(gh_asset_tag "$_grr" "$_gra")"
+  [ -n "$_grt" ] || return 1
+  gh_asset_get "$1" "https://github.com/$_grr/releases/download/$_grt/$_gra"
 }
 
 tool_version_have() {  # tool_version_have <선언파일> <이름> — 깔린 판 · 못 읽으면 빈 값
@@ -626,11 +681,17 @@ tool_version_latest() {  # tool_version_latest <선언파일> <이름> — 받�
     # pip 에게 묻는다 — PyPI 주소를 직접 안 친다. pip 은 제 설정(사내 색인 · 프록시)을 따라 묻는데, 주소를 박아 `curl`
     #   로 치면 그 설정을 비켜서 받는 길과 묻는 길이 갈린다. 첫 줄이 `pillow (12.3.0)` 꼴이라 같은 자(`ver_first`)로
     #   읽힌다. 막힌 망은 빈 값 → 다시 깐다. 기다림 · 되풀이는 pip-user 설치 칸과 같은 값이고 까닭도 그 칸이 든다.
-    pip-user) "$PC_PY" -m pip index versions "$_vlp" --disable-pip-version-check --timeout 15 --retries 1 \
-                2>/dev/null | ver_first ;;
+    #   wheel 이 있는 판부터 묻는다 — 설치가 그 판을 고르므로(`PIP_PREFER_BINARY`) 받을 판도 그것이다. wheel 이 아예 없는
+    #   패키지는 그 물음이 비어 소스 판을 묻는다.
+    pip-user)
+      _vlv="$("$PC_PY" -m pip index versions "$_vlp" --only-binary=:all: --disable-pip-version-check --timeout 15 \
+              --retries 1 2>/dev/null | ver_first)"
+      [ -n "$_vlv" ] || _vlv="$("$PC_PY" -m pip index versions "$_vlp" --disable-pip-version-check --timeout 15 \
+              --retries 1 2>/dev/null | ver_first)"
+      printf '%s\n' "$_vlv" ;;
     github-release-binary)
       if [ -n "$_vlt" ]; then printf '%s\n' "$_vlt" | ver_first
-      else gh_latest_tag "$_vlr" | ver_first; fi ;;
+      else gh_asset_tag "$_vlr" "$(grb_asset_name "$1" "$2")" | ver_first; fi ;;
     # 이 자리가 없으면 winget 도구는 밀 때마다 「설치가 졌다」로 찍힌다 — 판을 못 읽으면 고리가 다시 까는데, 이미 깔린
     #   패키지에 `winget install` 은 「올릴 판이 없다」며 0 이 아닌 값(43)으로 끝나 멀쩡한 도구에 실패 사유가 붙는다.
     # 첫 줄을 버리고 읽는다 — 첫 줄은 이름과 id 이고(`찾음 jq [jqlang.jq]`) id 에 숫자가 드는 패키지가 있다. 둘째 줄이
@@ -3216,12 +3277,22 @@ install_step() {
   try() {   # try <이름> <명령…> — 안 죽고, 실패하면 출력 한 줄을 사유로 남긴다
     # 스택 프레임은 사유가 아니다 — 끝줄을 그대로 집으면 node 계열이 뱉는 `    at ChildProcess…` 한 줄만 남아 기록이
     #   있는데 원인이 없다. 프레임을 걷고 남은 끝줄을 집되, 전부 프레임이면 그때는 끝줄이라도 남긴다(빈 사유보다 낫다).
+    # 끝줄이 요약이면 원인 줄을 먼저 집는다 — pip · uv 는 빌드가 지면 끝에 요약(`╰─> lxml` · `hint: …`)을 내고 까닭은 그
+    #   위의 `error:` · `cause:` · `Caused by:` 줄에 둔다. 그 가운데 말인 줄만 집는다 — pip 은 끝에 낱말 꼬리표 줄
+    #   (`error: failed-wheel-build-for-install`)을 한 번 더 낸다. 대문자 `ERROR:` 는 안 본다 — pip 의 그 줄은
+    #   「무엇이 졌나」만 말하고 까닭 줄보다 뒤에 선다. 묶음(requirements.txt · 여럿을 한 번에)이 지면 그 안의 한 패키지
+    #   탓이라, 빌드가 진 패키지 이름을 머리에 단다 — 안 달면 묶음의 모든 도구에 남의 사유가 그냥 붙는다.
     _n="$1"; shift
     _o="$(mktemp)"; _r=0
     "$@" >"$_o" 2>&1 || { _r=$?
       _lines="$(grep -v '^[[:space:]]*$' "$_o" 2>/dev/null)"
-      _msg="$(printf '%s\n' "$_lines" | grep -v '^[[:space:]]*at [^[:space:]]' | tail -1)"
+      _msg="$(printf '%s\n' "$_lines" | grep -E '^[[:space:]]*(error|cause|Caused by): *[^ ]+ [^ ]' | tail -1 |
+              sed 's/^[[:space:]]*//')"
+      [ -n "$_msg" ] || _msg="$(printf '%s\n' "$_lines" | grep -v '^[[:space:]]*at [^[:space:]]' | tail -1)"
       [ -n "$_msg" ] || _msg="$(printf '%s\n' "$_lines" | tail -1)"
+      _bw="$(printf '%s\n' "$_lines" |
+             sed -n -E 's/.*Failed (building wheel for |to build `)([A-Za-z0-9_.-]+).*/\2/p' | tail -1)"
+      [ -z "$_bw" ] || [ "$_bw" = "$_n" ] || _msg="$_bw 빌드가 졌다 — $_msg"
       printf '%s\t%s\n' "$_n" "$(printf '%s' "$_msg" | cut -c1-160)" >> "$FAILS" 2>/dev/null; }
     # 마지막 출력 줄(`TRY_LAST`)은 부르는 쪽이 판정으로 쓴다 — 뒷길이 「받았다」인지 「이미 있다」인지는 이 줄에만
     # 있고, 삼키면 초만 남아 헛받기가 안 보인다. 설치 갈래에서만 도는 자리라 `tail` 하나는 싸다.
@@ -3356,7 +3427,7 @@ install_step() {
       #   `Scripts/python` 으로 서는데, uv 는 그 이름을 못 찾아 진다.
       _puv=''
       if command -v uv >/dev/null 2>&1; then
-        if uv_env uv pip install --quiet --python "$VENV" -r "$PROJECT_DIR/requirements.txt" </dev/null >/dev/null 2>&1
+        if uv_pip_install --quiet --python "$VENV" -r "$PROJECT_DIR/requirements.txt" </dev/null >/dev/null 2>&1
         then _puv=ok; else _puv=fell; fi
       fi
       if [ "$_puv" = ok ]; then
@@ -3396,20 +3467,20 @@ install_step() {
     case "$(decl_get "$_f" "$_t" install)" in
       github-release-binary)
         _repo="$(decl_get "$_f" "$_t" repo)"; _bin="$(decl_get "$_f" "$_t" bin)"
-        if [ "$OS" = linux ]; then _asset="$(decl_get "$_f" "$_t" asset-linux)"
-        else _asset="$(decl_get "$_f" "$_t" asset-windows)"; fi
+        _asset="$(grb_asset_name "$_f" "$_t")"
         [ -n "$_repo" ] && [ -n "$_asset" ] && [ -n "$_bin" ] ||
           { nogo "$_t" "선언에 repo·asset-$OS·bin 중 빠진 것이 있다"; return 1; }
-        # 태그를 박은 선언은 그 릴리스를 받고, 안 박으면 최신 릴리스다. 자산 이름에 판이 물린
-        # 도구는 `{tag}` 를 그 태그로 채운다 — 안 박았으면 최신 태그를 읽어 채운다(`gh_latest_tag`).
+        # 태그를 박은 선언은 그 릴리스를 받고, 안 박으면 이 OS 의 자산이 든 가장 새 릴리스다. 자산 이름에 판이 물린 도구는
+        # 그 태그를 먼저 골라(`gh_asset_tag`) `{tag}` 를 채운다. 판이 안 물렸으면 최신 받는 주소로 가고, 그 받기가 질 때만
+        # 받는 손(`grb_get`)이 자산이 든 판을 찾는다 — 태그 읽기만 막힌 망에서도 받는다.
         _tag="$(decl_get "$_f" "$_t" tag)"
         case "$_asset" in *'{tag}'*)
-          [ -n "$_tag" ] || _tag="$(gh_latest_tag "$_repo")"
+          [ -n "$_tag" ] || _tag="$(gh_asset_tag "$_repo" "$_asset")"
           [ -n "$_tag" ] ||
             { nogo "$_t" "자산 이름에 판이 물렸는데 최신 태그를 못 읽었다 — github.com 에 닿나 본다"; return 1; } ;;
         esac
         if [ -n "$_tag" ]; then
-          _asset="$(printf '%s' "$_asset" | sed "s/{tag}/$_tag/g")"
+          _asset="$(asset_fill "$_asset" "$_tag")"
           _url="https://github.com/$_repo/releases/download/$_tag/$_asset"
         else
           _url="https://github.com/$_repo/releases/latest/download/$_asset"
@@ -3419,7 +3490,7 @@ install_step() {
             { [ "$OS" = linux ] && [ -w "$GRB_HOME" ]; } ||
               { nogo "$_t" "$_asset 는 tar.gz 인데 여기는 $OS 이거나 $GRB_HOME 에 쓸 권한이 없다"; return 1; }
             _tgz="$(mktemp)"
-            if try "$_t" gh_asset_get "$_tgz" "$_url"; then
+            if try "$_t" grb_get "$_tgz" "$_url"; then
               try "$_t" tar xzf "$_tgz" --strip-components=1 -C "$GRB_HOME" "${_asset%.tar.gz}/$_bin" &&
                 chmod +x "$GRB_HOME/$_bin" 2>/dev/null
             fi
@@ -3428,7 +3499,7 @@ install_step() {
             { [ "$OS" = linux ] && [ -w "$GRB_HOME" ]; } ||
               { nogo "$_t" "$_asset 는 tar.xz 인데 여기는 $OS 이거나 $GRB_HOME 에 쓸 권한이 없다"; return 1; }
             _work="$(mktemp -d)"
-            if try "$_t" gh_asset_get "$_work/pkg.tar.xz" "$_url" &&
+            if try "$_t" grb_get "$_work/pkg.tar.xz" "$_url" &&
                try "$_t" tar xJf "$_work/pkg.tar.xz" -C "$_work"; then
               _found="$(find "$_work" -name "$_bin" -type f 2>/dev/null | head -1)"
               # 못 찾거나 못 놓으면 사유를 남긴다 — 안 남기면 진단이 사유 없는 ❌ 를 낸다
@@ -3439,7 +3510,7 @@ install_step() {
             rm -rf "$_work" ;;
           *.zip)      # 윈도우 — Git Bash 에 unzip 이 없을 수 있어 PowerShell 로 풀고 훅 자리(`GRB_HOME`)에 놓는다
             _work="$(mktemp -d)"; mkdir -p "$GRB_HOME"
-            if try "$_t" gh_asset_get "$_work/pkg.zip" "$_url"; then
+            if try "$_t" grb_get "$_work/pkg.zip" "$_url"; then
               powershell.exe -NoProfile -Command \
                 "Expand-Archive -Force -Path '$(cygpath -w "$_work/pkg.zip")' -DestinationPath '$(cygpath -w "$_work")'" \
                 >/dev/null 2>&1
@@ -3500,7 +3571,10 @@ install_step() {
         [ -n "$_pkg" ] || { nogo "$_t" "선언에 package 가 없다"; return 1; }
         "$PC_PY" -c '' >/dev/null 2>&1 ||
           { nogo "$_t" "파이썬이 안 선다 — $PC_PY 가 안 불린다. 파이썬을 깔면 다음 설치가 깐다"; return 1; }
-        # `--user` 로 깐다 — 관리자 없이 서야 한다(winget 갈래와 같은 축). `Program Files` 에 선 파이썬은 사이트 폴더에 못 쓴다.
+        # 그 해석기의 site 에 쓸 수 있으면 거기에 깐다 — uv 묶음이 까는 자리와 같고, 손 · 검사가 부르는 `python -I` 는 사용자
+        #   자리를 안 본다(-I 는 -s 를 품는다). 사용자 설치 파이썬(`AppData\Local\Programs`)이 그렇다.
+        # 못 쓰면 `--user` 로 깐다 — 관리자 없이 서야 한다(winget 갈래와 같은 축). `Program Files` 에 선 파이썬은 사이트 폴더에 못 쓴다.
+        #   ⚠ 그 자리의 패키지는 `-I` 로 도는 손 · 검사가 못 본다 — 관리자가 든 파이썬에서만 남는 틈이다.
         # ⚠ `--upgrade` 를 단다 — 이 걸음은 없을 때만이 아니라 판이 다를 때도 불린다. 안 달면 pip 이 「이미 있다」로 끝나 새
         #   판이 영영 안 온다.
         # ⚠ 배포판 파이썬의 잠금(PEP 668)은 환경변수로 연다 — 리눅스 배포판의 파이썬은 pip 을 「밖에서 관리된다」며 거절하는데,
@@ -3512,6 +3586,8 @@ install_step() {
         #   거절한다. 리눅스의 세션 python3 는 저장소 venv 감싸개(`wire_python_path`)라 PC_PY 가 venv 이고, 전역 패키지를
         #   부르는 자도 그 venv 로 돌아 깔고 재고 부르는 자리가 같다. 「관리자 없이」는 venv 안에서는 걸릴 일이 없다.
         if "$PC_PY" -c 'import sys; sys.exit(0 if sys.prefix != sys.base_prefix else 1)' >/dev/null 2>&1; then _pu=''
+        elif "$PC_PY" -c 'import os, sys, sysconfig; sys.exit(0 if os.access(sysconfig.get_paths()["purelib"], os.W_OK) else 1)' \
+          >/dev/null 2>&1; then _pu=''
         else _pu='--user'; fi
         try "$_t" env PIP_BREAK_SYSTEM_PACKAGES=1 "$PC_PY" -m pip install ${_pu:+"$_pu"} --upgrade \
           --disable-pip-version-check --no-input --timeout 15 --retries 1 "$_pkg" ;;
@@ -3616,7 +3692,7 @@ install_step() {
     [ -n "$_pbpy" ] || _pbpy="$PC_PY"
     _pbt0=$SECONDS; _pbfl="$(mktemp)"; _pbsave="$FAILS"; FAILS="$_pbfl"
     printf '  · 파이썬 전역 묶음 (%s) — uv 로 받는 중 (끝나면 한 줄 낸다)\n' "${_pbn# }"
-    try "파이썬 전역 묶음" uv_env uv pip install --quiet --python "$_pbpy" --upgrade --break-system-packages "$@"; _pbr=$?
+    try "파이썬 전역 묶음" uv_pip_install --quiet --python "$_pbpy" --upgrade --break-system-packages "$@"; _pbr=$?
     FAILS="$_pbsave"
     if [ "$_pbr" -eq 0 ]; then
       printf '  · 파이썬 전역 묶음 (%s) — uv 로 한 번에 깔았다 (%s초)\n' "${_pbn# }" "$((SECONDS - _pbt0))"
@@ -3913,7 +3989,10 @@ EOF
              [ -z "${UPGRADE:-}" ] ||
              { _gvh="$(tool_version_have "$_gf" "$_gn" || true)"
                _gvw="$(tool_version_latest "$_gf" "$_gn" || true)"
-               [ -n "$_gvh" ] && [ "$_gvh" = "$_gvw" ]; }; }; then
+               # 파이썬 패키지는 깔린 판이 받을 판보다 높아도 최신이다 — 받을 판은 wheel 이 있는 판이라, 소스로 빌드해 깐
+               #   더 새 판이 그보다 높게 선다. 다른 갈래는 같아야 한다 — 박은 판보다 높으면 그 판으로 내려 깐다.
+               [ -n "$_gvh" ] && { [ "$_gvh" = "$_gvw" ] ||
+                 { [ "$_gi" = pip-user ] && [ -n "$_gvw" ] && ver_ge "$_gvh" "$_gvw"; }; }; }; }; then
           printf '  ✅ %s — 이미 닿는다 (전역)%s%s (%s초)\n' "$_gn" "${_gvh:+ · 최신 $_gvh}" \
             "${GRB_FOREIGN:+ · 다른 손이 든다($GRB_FOREIGN) — 훅은 깔지도 올리지도 않는다}" "$((SECONDS - _gt0))"
           # 다른 손이 드는데 훅 자리에도 제 사본이 남았으면 비킨다 — 안 비키면 PATH 앞에 선 그 사본(Git Bash 는 `~/bin` 이
@@ -4573,9 +4652,13 @@ REPO_VERIFIED=''
 # 이 실행의 전역 걸음(「세션의 python3」 칸)이 세션의 python3 를 못 맞춘 까닭 — 진단이 꺼진 검사로 낸다. 여기서 비운다(위와 같은 결).
 PY3_WHY=''
 
-# GitHub 에 닿는 기다림(초) — 연결 마감 하나만 뜻한다. `gh_latest_tag` · `gh_asset_get` 이 같이 쓴다.
+# GitHub 에 닿는 기다림(초) — 연결 마감 하나만 뜻한다. `gh_latest_tag` · `gh_asset_tag` · `gh_asset_get` 이 같이 쓴다.
 #   ⚠ 되풀이 창에 이 값을 겹쳐 쓰지 않는다 — 한 값이 두 뜻을 지면, 연결을 넉넉히 하려고 올린 손이 되풀이까지 조용히 바꾼다.
 GH_CONNECT_S=10
+# GitHub 에 묻기만 하는 부름(태그 읽기 · 자산 있나 · 릴리스 목록)의 끝 마감(초) — 받기(`gh_asset_get`)의 마감과는 따로다.
+GH_ASK_MAX_S=20
+# 최신 릴리스에 이 OS 자산이 없을 때 새것부터 훑는 정식 릴리스 수 — `gh_asset_tag` 의 API 한 쪽이다.
+GH_RELEASE_SCAN=20
 
 HOME_SYNC=push
 HOME_STALE=""

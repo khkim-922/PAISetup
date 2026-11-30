@@ -53,30 +53,19 @@
 **심는 손은 갈 곳 표의 손(`tool-homes.py`) 하나다** — 껍데기 머리말(events · var · matcher)대로, Claude 를 고른
 PC 에만, 이긴 층(설정 저장소가 있으면 개인 층)의 hooks 폴더를 가리키는 한 줄을 심는다(결정 0112).
 
-**지나간 그림을 기록한다** — `Read` 로 연 그림 · PDF 마다 한 줄을 홈의 `LOG_DIR/LOG_FILE`(`LOG_DIR_ENV` 로 옮긴다)에 남긴다: 때 ·
-세션 머리 · 갈래(`image` · `pdf`) · 띠(`quiet` · `note` · `deny` · `unmeasured`) · 치수 · 토큰. 곁말만 붙는 띠(눈금 밖 · 천장 안)는
-곁말이 그림과 **함께** 모델에 닿아 그 판의 값은 이미 든 뒤다 — 그 띠가 얼마나 자주 · 몇 토큰짜리로 지나가나를 재려는 기록이다.
-파일 이름은 안 남긴다 — 확장자와, 확장자를 뗀 경로의 지문(같은 파일을 다시 열었나를 가린다)만 남긴다. 못 남겨도 문은 선다.
-언제 걷나 — 그 띠를 막을지가 정해지면(기록이 판정의 재료가 아니게 되면).
+**곁말 띠는 막지 않는다** — 눈금 밖 · 천장 안의 그림은 대개 일부러 크게 본 읽기(긴 화면 통째 · 작은 글자의 문서 쪽)고, 같은 치수의
+되풀이도 한 일감에 몰린다. 막으면 그런 읽기마다 도구 한 번이 더 들어 아끼는 값보다 비싸다 — 판정은 곁말로 넘기고 고르는 것은 모델이다.
 
 시험 — `python -X utf8 scripts/image-gate-check.py` (양성·음성 표본을 먹여 판정을 문다).
 **심긴 껍데기 층은 홈에 심긴 실물을 읽어 재므로 누가 심었든 그것을 잰다** — 나무에서 고친 껍데기는 나무 껍데기 층이 잰다.
 """
-import hashlib
 import json
 import math
 import os
 import re
 import sys
-import time
 import zlib
 
-LOG_DIR_ENV = 'IMAGE_GATE_LOG_DIR'   # 기록을 둘 폴더를 옮긴다 — 검사가 진짜 기록을 안 더럽히게 임시 폴더를 준다
-LOG_DIR = '.image-gate'              # 기록의 자리 — 홈 아래(훅 폴더는 설치가 다시 쓴다)
-LOG_FILE = 'passes.jsonl'
-LOG_MAX_BYTES = 1 << 20              # 넘으면 한 벌(`.1`)로 밀고 새로 쓴다 — 기록이 끝없이 자라지 않게
-LOG_SID_CHARS = 8                    # 세션 id 의 앞 몇 자 — 한 세션 안의 차례를 가리는 데면 족하다
-LOG_STEM_CHARS = 10                  # 경로 지문의 길이
 IMG_EXT =('.png', '.jpg', '.jpeg', '.gif', '.webp')
 PDF_EXT = ('.pdf',)       # 껍데기 글롭은 IMG_EXT 와 이것을 합친 집합과 짝이다
 # Read 가 PDF 페이지를 그리는 해상도 — Claude Code 2.1.302 의 Read 는 `pdftoppm -jpeg -r 100` 을 부른다(설치본
@@ -325,33 +314,11 @@ def pdf_px(size_pt):
     return tuple(max(1, math.ceil(x * k)) for x in size_pt)
 
 
-def record(sid, kind, band, path, **facts):
-    """지나간 그림 · PDF 하나를 기록 한 줄로 남긴다(머리말 「지나간 그림을 기록한다」). 무엇이 져도 던지지 않는다 — 기록은 문의 일이 아니다."""
-    try:
-        folder = os.environ.get(LOG_DIR_ENV) or os.path.join(os.path.expanduser('~'), LOG_DIR)
-        os.makedirs(folder, exist_ok=True)
-        log = os.path.join(folder, LOG_FILE)
-        try:
-            if os.path.getsize(log) > LOG_MAX_BYTES:
-                os.replace(log, log + '.1')
-        except OSError:
-            pass
-        stem, ext = os.path.splitext(os.path.abspath(path))
-        line = {'t': time.strftime('%Y-%m-%dT%H:%M:%S'), 'sid': sid[:LOG_SID_CHARS], 'kind': kind, 'band': band, 'ext': ext.lower(),
-                'stem': hashlib.sha1(stem.lower().encode('utf-8', 'replace')).hexdigest()[:LOG_STEM_CHARS]}
-        line.update(facts)
-        with open(log, 'a', encoding='utf-8') as out:
-            out.write(json.dumps(line, ensure_ascii=False) + '\n')
-    except Exception:  # noqa: BLE001 — 못 남긴 기록이 Read 를 세우면 안 된다
-        pass
-
-
-def pdf_gate(path, pages_arg, v, sid=''):
+def pdf_gate(path, pages_arg, v):
     """Read 로 여는 PDF 의 판정 — 막지 않는다. 조용히 · 곁말(장수 · 장당 · 합) · 장수만 · 「못 쟀다」 가운데 하나를 낸다."""
     name = os.path.basename(path)
     count, sizes, why = pdf_pages(path)
     if count is None:
-        record(sid, 'pdf', 'unmeasured', path)
         return emit(context='그림 문 — %s 의 페이지를 못 읽어 안 쟀다(%s). Read 는 PDF 를 장마다 그림 한 장으로 '
                             '싣는다 — 몇 장 · 얼마인지는 스스로 본다' % (name, why))
     sel, bad = pdf_selection(pages_arg, count)
@@ -365,7 +332,6 @@ def pdf_gate(path, pages_arg, v, sid=''):
         scope = 'pages "%s" 로 %d 페이지(전체 %d)' % (pages_arg, len(sel), count)
     picked = [sizes[p - 1] for p in sel] if sizes else None
     if picked is None or None in picked:
-        record(sid, 'pdf', 'unmeasured', path, pages=len(sel))
         return emit(context='그림 문 — %s 는 %s — 페이지 크기를 못 읽어 토큰은 안 셌다. Read 는 장마다 그림 한 장을 '
                             '싣는다' % (name, scope))
     px = [pdf_px(s) for s in picked]
@@ -373,9 +339,7 @@ def pdf_gate(path, pages_arg, v, sid=''):
     total = sum(min(v.patches(p), v.TOKEN_CAP) if v.downscaled(p) else v.patches(p) for p in px)
     quiet = v.patches((v.MAX_EDGE, v.MAX_EDGE))   # 그림 한 장이면 문이 조용히 넘기는 가장 큰 값
     if bad is None and max(max(p) for p in px) <= v.MAX_EDGE and total <= quiet:
-        record(sid, 'pdf', 'quiet', path, pages=len(sel), tokens=total)
         return 0
-    record(sid, 'pdf', 'note', path, pages=len(sel), tokens=total)
     shapes = sorted(set(px), key=v.patches)
     lo, hi = shapes[0], shapes[-1]
     each = ('장당 %d×%d · %s 토큰' % (hi[0], hi[1], format(v.patches(hi), ',')) if lo == hi else
@@ -554,18 +518,15 @@ def main():
 
     # Read — 확장자 목록(IMG_EXT · PDF_EXT)은 껍데기(`image-gate.sh` 의 case 글롭)와 짝이다
     path = str(inp.get('file_path') or '')
-    sid = str(data.get('session_id') or '')
     if path.lower().endswith(PDF_EXT):
-        return pdf_gate(path, inp.get('pages'), v, sid)
+        return pdf_gate(path, inp.get('pages'), v)
     if not path.lower().endswith(IMG_EXT):
         return 0
     head, why = load_head(vdir)
     if why:
-        record(sid, 'image', 'unmeasured', path)
         return emit(context='그림 문 — %s %s 를 안 쟀다. 치수는 스스로 고른다' % (why, os.path.basename(path)))
     size = head.size_of_file(path)
     if not size:
-        record(sid, 'image', 'unmeasured', path)
         return emit(context='그림 문 — %s 의 치수를 머리에서 못 읽어 안 쟀다' % os.path.basename(path))
     w, h = size
     toks = v.patches(size)
@@ -577,8 +538,6 @@ def main():
     # 눈금 안인가는 줄이는 손이 긴 변을 안 받았을 때 내는 치수(`fit_page`)로 가린다 — 손이 그대로 두는 그림(한 쪽 폭에 맞춘
     # 길쭉한 그림 포함)에 「줄이면」을 대면, 대는 수와 그 한 줄이 내는 수가 어긋나고 일부러 지킨 폭을 도로 누르게 한다
     fw, fh = v.fit_page(size)
-    band = 'deny' if v.downscaled(size) else 'note' if (fw, fh) != size else 'quiet'
-    record(sid, 'image', band, path, w=w, h=h, tokens=toks)
     if v.downscaled(size):
         reason = ('그림 문 — %s 는 %d×%d · %s 토큰인데 상류 천장(긴 변 %d · %s 토큰) 밖이라 보내기 전에 '
                   '깎인다 — 그 픽셀은 값이 0 이고 어느 판으로 깎일지 못 고른다. 먼저 줄인다: %s  '

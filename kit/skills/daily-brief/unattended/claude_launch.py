@@ -47,6 +47,12 @@ def places(hand: pathlib.Path | None, folder: pathlib.Path) -> dict[str, pathlib
         meeting = hand.parents[2] / C.MEETING_SKILL / pathlib.Path(*C.MEETING_SCRIPT)
         if meeting.is_file():
             got["meeting"], got["meeting_skill"] = meeting, meeting.parents[1]
+        ecm = hand.parents[2] / C.ECM_SKILL / pathlib.Path(*C.ECM_SCRIPT)
+        if ecm.is_file():
+            got["ecm"], got["ecm_skill"] = ecm, ecm.parents[1]
+        drm = hand.parents[2] / C.DRM_SKILL / pathlib.Path(*C.DRM_SCRIPT)
+        if drm.is_file():
+            got["drm"], got["drm_skill"] = drm, drm.parents[1]
     return got
 
 
@@ -61,6 +67,8 @@ def commands(p: dict[str, pathlib.Path]) -> list[str]:
     got += [f"{run(p['meeting'])} {r}" for r in C.MEETING_READS] if "meeting" in p else []
     got += [f"{run(p['identity'])} {r}" for r in C.IDENTITY_READS] if "identity" in p else []
     got += [f"{run(p['approval'])} {r}" for r in C.APPROVAL_READS] if "approval" in p else []
+    got += [f"{run(p['ecm'])} {r}" for r in C.ECM_READS] if "ecm" in p else []
+    got += [f'{C.POWERSHELL_FILE} "{p["drm"].as_posix()}" *'] if "drm" in p else []
     got += [f"{run(p['reader'])} *", f'{run(p["window"])} --dir "{p["home"].as_posix()}" *', f"{run(p['work_writer'])} *",
             f'{run(p["ticks"])} --dir "{p["home"].as_posix()}"']
     return got
@@ -71,7 +79,7 @@ PROMPT = """사람 없는 예약 실행이다 — 일일 보고의 시계가 보
 0. 맨 먼저 열린 명령의 ticks.py 로 보고 창에서 누르신 것을 거둔다 — 업무 파악이 그 절을 읽고, 끝 줄들이 보고에서 빼는 것과 미룬 것을 댄다. 로그인 Edge 에 못 닿아 Exit code 3 으로 끝나도 그대로 넘어간다.
 1. 그 뒤 스킬 mailbox-work 의 글 {work_lane} 를 읽고 「두 길」대로 업무 파악을 한다 — {writer} where 가 업무 파일이 있다고 하면 「이어 파악」, 없으면 처음 파악(그 스킬 폴더의 first-understanding.md)이고, 「사람이 없을 때」 절이 이 실행의 경계다. 업무 파일은 {writer} write 로만 쓴다 — 이 실행에는 파일을 쓰는 도구가 없다.
 2. 그 뒤 스킬 daily-brief 의 글 {brief_lane} 를 읽고 그 글대로 짓는다 — 「사람 없는 예약 실행」 절이 이 실행의 경계다.
-3. 회사 메일 · 주소록 · 일정 · 회의실 · 결재 손을 부르는 꼴은 그 스킬의 글({skills})이, 메일함 스캔이 쌓은 것을 읽는 꼴은 {scan_skill}/SKILL.md 가 든다.
+3. 회사 메일 · 주소록 · 일정 · 회의실 · 결재 · 문서함 손과 감긴 문서를 읽는 손을 부르는 꼴은 그 스킬의 글({skills})이, 메일함 스캔이 쌓은 것을 읽는 꼴은 {scan_skill}/SKILL.md 가 든다.
 4. 이 실행에서 열린 명령은 아래 꼴뿐이다 — 경로와 따옴표까지 그대로 쓰고, 「…」 자리에 인자를 둔다. 「…」 앞은 한 글자도 바꾸지 않는다 — 보고 창의 --mailbox 같은 인자와 heredoc 은 「…」 자리, 곧 그 뒤에 둔다. 그 밖의 명령은 막혀 있다.
 {commands}
    종료 값은 Bash 의 결과가 댄다(0 이 아니면 결과 머리에 「Exit code N」) — 명령 뒤에 `; echo $?` 같은 것을 덧붙이지 않는다. 한 부름에 이은 명령 가운데 하나라도 위 꼴이 아니면 그 부름 전체가 막힌다.
@@ -89,12 +97,12 @@ def plan(setting: dict[str, Any], hand: pathlib.Path | None, folder: pathlib.Pat
     opened = commands(p)
     settings = {"permissions": {"allow": [f"Bash({c})" for c in opened], "deny": list(C.BRIEF_DENY)}}
     dirs = [p[k] for k in ("brief_skill", "work_skill", "scan_skill", "mail_skill", "directory_skill", "calendar_skill", "meeting_skill",
-                                  "approval_skill") if k in p and p[k].is_dir()]
+                                  "approval_skill", "ecm_skill", "drm_skill") if k in p and p[k].is_dir()]
     cmd = [str(setting["claude"]), "-p", "--settings", str(folder / C.LAUNCH_SETTINGS_FILE), "--permission-mode", "dontAsk",
            "--tools", C.CLAUDE_TOOLS, "--strict-mcp-config", "--no-session-persistence",
            *[a for d in dirs for a in ("--add-dir", str(d))]]
-    skills = " · ".join(f"{p[k].as_posix()}/SKILL.md" for k in ("mail_skill", "directory_skill", "calendar_skill", "meeting_skill", "approval_skill")
-                        if k in p)
+    skills = " · ".join(f"{p[k].as_posix()}/SKILL.md" for k in ("mail_skill", "directory_skill", "calendar_skill", "meeting_skill", "approval_skill",
+                                                                 "ecm_skill", "drm_skill") if k in p)
     prompt = PROMPT.format(at=at or setting["times"][0], brief_lane=(p["brief_skill"] / C.LANE_FILE).as_posix(),
                            skills=skills or "회사 메일 스킬 company-mail", work_lane=(p["work_skill"] / C.LANE_FILE).as_posix(),
                            writer=pathlib.Path(*C.WORK_WRITER).name, work_name=C.WORK_FILE,

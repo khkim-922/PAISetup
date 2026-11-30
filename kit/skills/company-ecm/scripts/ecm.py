@@ -5,7 +5,7 @@
 쓴다. 차례와 막는 까닭은 ``references/DESIGN.md``, 서버의 주소와 꼴은 ``references/SOURCES.md`` 「사내 ECM 에서 잰 것」이 든다.
 
 ⚠ 에이전트는 받은 파일을 기본 앱으로 **화면에 띄우고**, 편집 열기는 동료도 쓰는 문서를 서버에서 잠근다 — 사람이 보는 대화에서만
-쓰고, 편집은 사람이 그 문서를 확인한 뒤에만 부른다. 바꾸는 요청은 편집 열기 · 편집취소 · 등록 · 속성(권한 · 이름 · 태그 · 완료일) 저장만 짓고 그 밖은 서버에 닿기 전에
+쓰고(읽기 `read` 하나만 일일 보고의 사람 없는 실행이 쓴다 — 받은 그 문서만 닫는다), 편집은 사람이 그 문서를 확인한 뒤에만 부른다. 바꾸는 요청은 편집 열기 · 편집취소 · 등록 · 속성(권한 · 이름 · 태그 · 완료일) 저장만 짓고 그 밖은 서버에 닿기 전에
 ``Refused`` 로 막는다. 되돌리기 어려운 끝(등록 · 판 올리기 · 권한 · 속성 저장)은 미리 보기가 낸 확인 열쇠로만 간다.
 
 어떻게 부르나::
@@ -1281,15 +1281,18 @@ READER_UNREADABLE = "[못 읽는 꼴]"   # 읽는 손(read-drm.ps1)이 받는 �
 
 
 DATA_EXT = ".json"   # 읽는 손이 셈할 자료(-Json)를 -OutDir 에 두는 꼴 — drm-office-read 의 $DATA_EXT 와 같은 글(Fasoo 가 안 감싼다)
+SCAN_SHOT_GLOB = "scan-page-*"   # 읽는 손이 판독(-Ocr)한 쪽 그림을 -OutDir 에 두는 이름 — drm-office-read 의 $SCAN_SHOT_NAME 꼴
+SHOTS_DIR_SUFFIX = ".pages"      # 판독한 쪽 그림을 고른 글자 장 곁에 둘 폴더의 꼬리 — 「<장 이름>.pages」
 
 
 def extract_text(path: pathlib.Path, *, reader: pathlib.Path | None = None, picks: tuple[str, ...] = (),
-                 data: dict | None = None) -> tuple[str, str]:
+                 data: dict | None = None, shots: dict | None = None) -> tuple[str, str]:
     """받은 파일을 drm-office-read 의 읽는 손에 넘겨 (글자, 그 손의 한 줄)을 낸다. 평문은 임시 폴더째 바로 지운다.
 
     ``-NoKeep`` 을 준다 — 읽는 손이 제 자리에 한 벌 더 남기면 등급 문을 안 지나는 사본이 생긴다. ``picks`` 는 읽는 손의 고름 인자
     (``pick_args`` 가 짓는다) 그대로다. ``data`` 를 주면(셈할 자료를 부른 고름) 읽는 손이 낸 ``.json`` 글을 ``data["json"]`` 에 담는다 —
-    임시 폴더가 지워지기 전에. 그 손이 자료를 안 냈으면 진다."""
+    임시 폴더가 지워지기 전에. 그 손이 자료를 안 냈으면 진다. ``shots`` 를 주면(판독을 부른 고름) 읽는 손이 낸 쪽 그림을 이름 → 바이트로
+    담는다 — 판독 글의 「(쪽 그림 이름)」 이 그 이름이다."""
     reader = reader or reader_path()
     if not reader.exists():
         raise ReadError(f"글자를 뽑는 손이 없다: {reader} — 스킬 drm-office-read 가 깔렸는지 본다")
@@ -1306,6 +1309,8 @@ def extract_text(path: pathlib.Path, *, reader: pathlib.Path | None = None, pick
             raise ReadError(f"읽는 손이 글자를 못 냈다 — {why or '까닭 없음'}")
         if data is not None:
             data["json"] = read_reader_data(out_dir)
+        if shots is not None:
+            shots.update({p.name: p.read_bytes() for p in sorted(out_dir.glob(SCAN_SHOT_GLOB)) if p.is_file()})
         return texts[0].read_text(encoding="utf-8-sig"), summary
     finally:
         shutil.rmtree(out_dir, ignore_errors=True)
@@ -1320,10 +1325,11 @@ def read_reader_data(out_dir: pathlib.Path) -> str:
 
 
 def pick_args(sheets: str = "", slides: str = "", max_cells: int | None = None, pages: str = "", *, range_: str = "",
-              outline: bool = False, data: bool = False) -> tuple[str, ...]:
-    """read 의 고름(``--sheets`` · ``--range`` · ``--slides`` · ``--pages`` · ``--max-cells`` · ``--outline`` · ``--json``)을 읽는 손의 인자로
-    — 엑셀 시트는 이름을 / 로 잇고(시트 이름에 못 드는 글자다 · 이름은 앞뒤 빈칸까지 그대로 넘긴다), 시트 안 범위는 「시트!A1 주소」를
-    / 로 이은 글 그대로, 파워포인트 장 · 워드 쪽은 번호를 쉼표로 잇는다. 구조만(-Outline) · 셈할 자료(-Json)는 깃발 하나다."""
+              outline: bool = False, data: bool = False, ocr: bool = False) -> tuple[str, ...]:
+    """read 의 고름(``--sheets`` · ``--range`` · ``--slides`` · ``--pages`` · ``--max-cells`` · ``--outline`` · ``--json`` · ``--ocr``)을 읽는
+    손의 인자로 — 엑셀 시트는 이름을 / 로 잇고(시트 이름에 못 드는 글자다 · 이름은 앞뒤 빈칸까지 그대로 넘긴다), 시트 안 범위는 「시트!A1
+    주소」를 / 로 이은 글 그대로, 파워포인트 장 · 워드 쪽은 번호를 쉼표로 잇는다. 구조만(-Outline) · 셈할 자료(-Json) · 스캔본 쪽
+    판독(-Ocr)은 깃발 하나다 — 판독에 쪽이 없는 것 같은 어긋남은 읽는 손이 가른다."""
     out: tuple[str, ...] = ()
     if sheets:
         out += ("-Sheets", sheets)
@@ -1339,12 +1345,15 @@ def pick_args(sheets: str = "", slides: str = "", max_cells: int | None = None, 
         out += ("-Outline",)
     if data:
         out += ("-Json",)
+    if ocr:
+        out += ("-Ocr",)
     return out
 
 
 def picks_of(args) -> tuple[str, ...]:
     """read 명령의 인자에서 고름 — ``pick_args`` 의 한 자리."""
-    return pick_args(args.sheets, args.slides, args.max_cells, args.pages, range_=args.range, outline=args.outline, data=args.data_json)
+    return pick_args(args.sheets, args.slides, args.max_cells, args.pages, range_=args.range, outline=args.outline, data=args.data_json,
+                     ocr=args.ocr)
 
 
 def text_dir() -> pathlib.Path:
@@ -1483,9 +1492,9 @@ def check_readable(ecm: Ecm, object_id: str, *, ai_ok: bool = False, stopped: st
 
 def read_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool = False,
                   reader: pathlib.Path | None = None, ai_ok: bool = False, picks: tuple[str, ...] = (),
-                  data: dict | None = None) -> ReadResult:
+                  data: dict | None = None, shots: dict | None = None) -> ReadResult:
     """보안등급을 보고(``check_readable``) → 열고 → 에이전트가 띄운 창을 닫고 → 받은 파일에서 글자를 뽑아 ``ReadResult`` 를 낸다.
-    ``data`` 는 ``extract_text`` 에 그대로 넘긴다(셈할 자료의 글을 담을 자리).
+    ``data`` · ``shots`` 는 ``extract_text`` 에 그대로 넘긴다(셈할 자료의 글 · 판독한 쪽 그림을 담을 자리).
 
     닫는 것이 먼저다 — 오피스가 그 파일을 쥐고 있으면 읽는 손이 파일 머리를 못 읽는다. 받은 파일은 그 자리에 남는다.
     """
@@ -1493,7 +1502,7 @@ def read_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool 
     opened = open_document(ecm, agent, object_id, allow_picker=allow_picker)
     window = close_window(opened.path, viewer_of(opened.progid))
     try:
-        text, summary = extract_text(opened.path, reader=reader, picks=picks, data=data)
+        text, summary = extract_text(opened.path, reader=reader, picks=picks, data=data, shots=shots)
     except ReadError as exc:
         raise ReadError(f"{exc} — 받은 파일: {opened.path}") from exc
     return ReadResult(text, summary, opened, window)
@@ -2179,14 +2188,17 @@ def read_needs_agent(args) -> bool:
 def read_picked(ecm: Ecm, args, picks: tuple[str, ...], received: pathlib.Path | None) -> int:
     """고른 시트 · 장만 읽어 말한다. ``received`` (``picked_source``)가 있으면 등급 문을 지난 뒤 그 파일에서 읽고(다시 받지 않는다 · 창이 안
     뜬다), 없으면 새로 받아 읽는다. 고른 글자는 온 판의 남긴 글자를 덮지 않고 곁의 한 장(``PICKED_WORD``)에 덮어 남긴다. 셈할 자료
-    (``--json``)를 불렀으면 그 장 곁에 같은 이름의 ``.json`` 으로 남기고(``keep_data``) 그 자리를 이른다."""
+    (``--json``)를 불렀으면 그 장 곁에 같은 이름의 ``.json`` 으로 남기고(``keep_data``) 그 자리를 이른다. 판독(``--ocr``)이면 읽는 손이 낸 쪽
+    그림을 그 장 곁의 폴더에 남기고(``keep_shots``) 그 자리를 이른다 — 판독 글의 수치 · 고유명사를 대조할 그림이다."""
     data = {} if args.data_json else None
+    shots = {} if args.ocr else None
     if received is not None:
         check_readable(ecm, args.object_id, ai_ok=args.ai_ok)
-        text, summary = extract_text(received, picks=picks, data=data)
+        text, summary = extract_text(received, picks=picks, data=data, shots=shots)
         head = "\n".join([summary or "[읽음]", f"받은 파일에서 다시 읽었다(문서를 다시 받지 않았다 · 창도 안 떴다): {received}"])
     else:
-        got = read_document(ecm, Agent.from_env(), args.object_id, allow_picker=args.allow_picker, ai_ok=args.ai_ok, picks=picks, data=data)
+        got = read_document(ecm, Agent.from_env(), args.object_id, allow_picker=args.allow_picker, ai_ok=args.ai_ok, picks=picks, data=data,
+                            shots=shots)
         text, summary, received = got.text, got.summary or "[읽음]", pathlib.Path(got.opened.path)
         head = "\n".join([summary, *_describe_open(got.opened, gated=True), f"창: {WINDOW_WORD[got.window]}"])
     tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))
@@ -2194,11 +2206,24 @@ def read_picked(ecm: Ecm, args, picks: tuple[str, ...], received: pathlib.Path |
     if data is not None:
         data_path = keep_data(data["json"], path)
         head += "\n" + DATA_KEPT_WORD.format(path=data_path)
+    if shots:
+        head += "\n" + SHOTS_KEPT_WORD.format(path=keep_shots(shots, path))
     _tell_text(f"{head}\n고른 것만 읽었다({' '.join(picks)}) — 온 판의 남긴 글자는 그대로다", text, path, as_file=args.as_file)
     return EXIT_OK
 
 
 DATA_KEPT_WORD = "셈할 자료를 남겼다: {path} — 코드로 읽는다(꼴은 스킬 drm-office-read 0 절 · 아래 글은 그 부름의 목차다)"
+SHOTS_KEPT_WORD = "판독한 쪽 그림을 남겼다: {path} — 아래 판독 글의 「(쪽 그림 이름)」 이 이 폴더의 파일이다. 수치 · 고유명사 · 표는 그림과 대조한다"
+
+
+def keep_shots(shots: dict, text_path: pathlib.Path) -> pathlib.Path:
+    """판독한 쪽 그림(이름 → 바이트)을 남긴 고른 글자 장 곁의 폴더(``SHOTS_DIR_SUFFIX``)에 쓰고 그 폴더를 낸다 — 같은 문서의 다음 판독이 같은
+    이름의 쪽을 덮는다."""
+    folder = text_path.with_name(text_path.stem + SHOTS_DIR_SUFFIX)
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, body in shots.items():
+        (folder / name).write_bytes(body)
+    return folder
 
 
 def keep_data(json_text: str, text_path: pathlib.Path) -> pathlib.Path:
@@ -2665,6 +2690,8 @@ ARGS = {
                                                  "잇는다. 목차의 범위 안에서 고른다(넘친 자리는 잘라 받는다)")),
     "outline": (("--outline",), dict(action="store_true", help="구조만 받는다 — 엑셀은 목차와 시트마다 앞 몇 행, 파워포인트는 장 제목, "
                                                                "워드 · PDF 는 쪽 수와 머리말. 다른 고름과 함께 주지 않는다")),
+    "ocr": (("--ocr",), dict(action="store_true", help="스캔본 PDF 의 고른 쪽(--pages 와 함께)을 판독한다 — 글이 빈 PDF 를 사람이 스캔본이라고 "
+                                                         "했을 때만. 판독 글과 그 쪽 그림을 함께 남긴다(수치 · 고유명사는 그림과 대조한다)")),
     "data_json": (("--json",), dict(action="store_true", dest="data_json",
                                     help="엑셀의 고른 값을 칸 한도 없이 다 셈할 자료(.json — 수는 수 · 날짜는 ISO 글)로도 남긴다. "
                                                      "글은 목차뿐이다")),
@@ -2775,7 +2802,7 @@ FINGERS = {
                    ("object_id", "allow_picker"), cmd_open, agent=True),
     "read": Finger("보기", "문서를 받아 글자를 뽑고 창을 닫는다 — 글자는 문서 열쇠로 남고, 같은 열쇠는 남긴 글자로 답한다",
                    ("object_id", "allow_picker", "ai_ok", "as_file", "fresh", "sheets", "slides", "pages", "max_cells", "range", "outline",
-                    "data_json"), cmd_read, agent=read_needs_agent),
+                    "data_json", "ocr"), cmd_read, agent=read_needs_agent),
     "edit": Finger("편집", "잠그고 읽기 쓰기로 연다 — 바꿀 것을 주면 열린 창에서 고쳐 저장하고, --desc 면 올리기 미리 보기까지",
                    ("object_id", "ai_ok", *EDIT_CHANGE_ARGS, "desc_opt"), cmd_edit, mutating=True, check=_pre_edit, agent=True),
     "change": Finger("편집", "편집으로 열린 그 문서를 창 안에서 고쳐 저장한다(창은 남긴다) — --desc 면 올리기 미리 보기까지",

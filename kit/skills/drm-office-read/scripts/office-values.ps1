@@ -166,3 +166,86 @@ $JOB_KILL_FAILED = 'Job 에 끝내기 규칙을 못 걸었다 — 끊기면 띄�
 $KEPT_SHOT_EXT = '.webp'
 # 띄우기 앞뒤의 새 프로세스가 여럿인데 앱의 창 손잡이를 못 물어 어느 것이 이 판의 것인지 못 가렸을 때의 경고 — {0} 은 앱 이름
 $OFFICE_SPAWN_UNSURE = '{0} 를 띄우는 사이 같은 앱이 더 떴다 — 어느 것이 이 판의 것인지 못 가려 Job 에 안 넣는다(끊기면 띄운 앱이 남을 수 있다)'
+
+# ── 스캔본 쪽 판독 — Acrobat(Reader) 창에 그린 쪽을 받아 Windows 내장 판독기로 글을 받는다(read-scan.ps1 · ocr-image.ps1) ──────────
+# 손의 이름 — 읽는 입구가 갈래를 가르고 머리 줄에 대는 앱 이름이다
+$SCAN_APP = 'Acrobat'
+# 리더 실행 파일 — App Paths 의 이름(차례대로), Program Files 아래 찾을 폴더
+$ACROBAT_EXE_NAMES = @('AcroRd32.exe', 'Acrobat.exe')
+$ACROBAT_PROGRAM_DIR = 'Adobe'
+# 이 판이 띄운 Acrobat 의 프로세스 나무로 셀 이름 — 띄운 프로세스와 그 자손 가운데 이 이름만 끝낸다
+$ACROBAT_PROCESS_NAMES = @('AcroRd32', 'Acrobat', 'AcroCEF', 'RdrCEF', 'AdobeCollabSync')
+# 창 — 문서 틀 창의 클래스 · 문서 칸(쪽을 그리는 칸)의 이름 · 쪽 칸과 확대 칸의 클래스(Win32 편집 칸 — 바꿀 때마다 Acrobat 이 새로 짓는다)
+$ACROBAT_FRAME_CLASS = 'AcrobatSDIWindow'
+$ACROBAT_PAGE_VIEW = 'AVPageView'
+$ACROBAT_EDIT_CLASS = 'Edit'
+# 알림 창의 클래스 — 없는 쪽을 열라 하면 Acrobat 이 이 창으로 알린다
+$DIALOG_CLASS = '#32770'
+# 열기 인자 — /n 은 사람이 연 Acrobat 에 붙지 않고 따로 뜬 판, /A 의 page · zoom 은 고른 쪽과 확대율(%)이다. view=Fit 은 따로 뜬 판에서 안 먹는다
+$ACROBAT_OPEN_ARGS = '/n /A "{0}" "{1}"'
+$ACROBAT_OPEN_PAGE = 'page={0}'
+$ACROBAT_OPEN_PAGE_ZOOM = 'page={0}&zoom={1}'
+# 기다림의 한도(초) — 감긴 큰 파일은 Fasoo 가 풀고 첫 쪽을 그리는 데 오래 걸린다. 쪽을 그리는 동안과 띄운 뒤 한 번 Acrobat 은 한동안 메시지를 안 받는다
+$ACROBAT_OPEN_SEC = 180
+$ACROBAT_BUSY_SEC = 120
+$ACROBAT_SETTLE_SEC = 30
+$ACROBAT_EXIT_SEC = 60
+$ACROBAT_RESEND_SEC = 5
+# 응답을 묻는 한 번의 한도 · 다시 보는 틈(ms) · 그림이 멎었다고 보는 두 그림의 차(64x64 밝기 평균 차 · 0~255)
+$ACROBAT_PING_MS = 1000
+$ACROBAT_POLL_MS = 400
+# 쪽 칸에 넣은 값이 그대로 남아 있으면 받은 것으로 치기까지의 틈(ms) — 쪽 칸은 넣은 글과 받은 꼴이 같아, 이 틈 동안 Acrobat 이 칸을 새로
+# 지으면(받았다) 그 새 칸으로 가른다
+$ACROBAT_EDIT_GRACE_MS = 1500
+$ACROBAT_STILL_DIFF = 0.3
+# PrintWindow — 창이 앞에 없어도 DWM 이 그린 그대로 받는 깃발 · 한 번의 한도(ms)
+$PW_RENDERFULLCONTENT = 2
+$ACROBAT_CAPTURE_MS = 120000
+# 창 띄우기 · 보이기 — 앞에 안 띄우고 최소화로 청한다(앱이 따르는지는 앱 몫) · 최소화로 떴으면 앞에 안 띄우고 되살린다
+$SW_SHOWMINNOACTIVE = 7
+$SW_SHOWNOACTIVATE = 4
+# 문서 칸에 보내는 키 — End 는 마지막 쪽으로 간다(쪽 수를 읽는 데 쓴다)
+$VK_END = 0x23
+# 확대율 — 재는 확대(차례로 써서 쪽이 통째로 든 첫 확대에서 쪽 크기를 픽셀로 잰다) · 쓸 수 있는 폭
+$SCAN_PROBE_ZOOMS = @(50, 25)
+$SCAN_ZOOM_MIN = 10
+$SCAN_ZOOM_MAX = 400
+# 쪽을 맞출 때 문서 칸 아래에 남기는 띠(96 dpi 기준 픽셀 · 화면 배율만큼 늘린다)와 둘레 여백 — 떠 있는 Acrobat 도구 막대가 문서 칸 아래를
+# 덮는 판이 있어, 쪽 끝이 그 밑에 깔리면 끝 줄이 깨진다
+$SCAN_BOTTOM_BAND_PX = 96
+$SCAN_EDGE_PX = 16
+# 쪽 자르기 — 바탕 줄로 볼 밝기 폭 · 바탕 색과 같다고 볼 차 · 종이처럼 흰 바탕은 바탕으로 안 친다(쪽 안 여백을 잘못 본 것이다)
+$SCAN_BG_SPREAD = 6
+$SCAN_BG_NEAR = 8
+$SCAN_BG_MAX = 238
+# 쪽이 통째인가 — 상태 막대의 쪽 크기 글(「210 x 297 밀리미터」)에서 읽은 세로/가로 비와 자른 쪽의 비가 이만큼 안에서 맞으면 통째다
+$PAGE_SIZE_PATTERN = '([\d.,]+)\s*x\s*([\d.,]+)\s*\S+'
+$SCAN_ASPECT_SLACK = 0.03
+# 판독기 — 언어 · 쪽 그림의 이름(문서 자리에 남는다) · 남기지 않는 판의 임시 하위 폴더
+$OCR_LANG = 'ko'
+$OCR_WAIT_MS = 60000
+$SCAN_SHOT_NAME = 'scan-page-{0:D3}{1}.png'
+$SCAN_TEMP_SUB = 'drm-scan'
+# 판독 부름의 고름 글 꼬리 — 같은 쪽의 워드 읽기와 재료가 안 섞인다
+$PICK_OCR = 'ocr'
+# 말
+$SCAN_NOTE = ('판독 글이다 — Acrobat 창에 그린 쪽을 Windows 내장 판독기로 읽었다. 닮은 글자 · 고유명사 · 가운뎃점이 틀리고 표는 행이 ' +
+              '아니라 열 차례로 올 수 있다 — 수치 · 고유명사 · 표는 쪽 그림과 대조한다')
+$SCAN_SHOT_LINE = '(쪽 그림 {0})'
+$SCAN_SHOTS_LINE = '쪽 그림 — {0} ({1})'
+$SCAN_NO_ACROBAT = 'Acrobat(Reader) 실행 파일을 못 찾았다 — 스캔본 판독은 Acrobat 창에 그린 쪽을 받는다. 찾아본 곳: {0}'
+$SCAN_NO_OCR = '이 PC 의 Windows 판독기에 한국어({0})가 없다 — 있는 언어: {1}. 설정 → 시간 및 언어 → 언어에서 한국어를 더하면 선다'
+$SCAN_NEEDS_PAGES = '-Ocr 은 고른 쪽만 판독한다 — -Pages "<쪽>,<쪽>" 와 함께 준다(무엇이 든지 몰라 다 판독하는 길은 없다 — 쪽은 사람에게 묻는다)'
+$SCAN_WITH_OTHER = '-Ocr 은 -Pages 말고 다른 고름(-Sheets · -Range · -Slides · -MaxCells) · -Outline · -Json 과 함께 주지 않는다'
+$SCAN_NOT_PDF = '-Ocr 은 PDF 만 받는다 — 이 파일은 {0} 다'
+$SCAN_OPEN_TIMEOUT = 'Acrobat 문서 창이 {0} 초 안에 안 섰다{1}'
+$SCAN_DIALOG = 'Acrobat 이 알림 창을 띄웠다(닫았다): {0} — 없는 쪽을 골랐으면 쪽 번호를 PDF 의 쪽 수 안에서 다시 고른다'
+$SCAN_BUSY = 'Acrobat 창이 {0} 초 동안 응답하지 않는다'
+$SCAN_NO_VIEW = 'Acrobat 창에 문서 칸({0})이 없다'
+$SCAN_CAPTURE_FAILED = 'Acrobat 창을 그림으로 못 받았다: {0}'
+$SCAN_ZOOM_MISSED = '확대 칸이 {0}% 에 안 섰다(지금 {1}) — Acrobat 이 확대 바꾸기를 안 받았다'
+$SCAN_NO_PAGE_COUNT = '이 Acrobat 은 쪽 수를 못 읽는다(쪽 칸이 Win32 로 안 잡히는 새 화면) — -Pages "<쪽>,<쪽>" 로 쪽을 골라 부른다'
+$SCAN_FIT_FAILED = '쪽 크기를 못 쟀다 — 확대 {0}% 어디서도 쪽이 문서 칸에 통째로 안 들었다(쪽 둘레의 바탕이 안 보인다)'
+$SCAN_PAGE_MISSED = '쪽 칸이 {0} 에 안 섰다(지금 {1}) — 그 쪽이 없거나 Acrobat 이 쪽 옮기기를 안 받았다'
+$SCAN_PAGE_PARTIAL = '쪽 {0} 은 쪽 일부만 받혔다 — 문서 칸이 쪽을 다 못 담았다. 판독 글에 빠진 줄이 있을 수 있어 쪽 그림을 본다'
+$SCAN_BLANK_SHOT = '쪽 {0} 의 그림이 한 색이다 — 창이 화면 밖이거나 가려져 검게 받혔을 수 있다'
