@@ -2,7 +2,7 @@
 넘기는 길(`ROWS`). 맡길 일 읽기(`brief_tasks`)가 칸마다 그 줄을 골라 값을 한 번 이름 붙여 읽고(`Kind.read` → `Cells`) 셈해 두며, 창 그림 ·
 메일 한 장 · 맡길 일 넘기기는 셈한 값만 읽는다 — 파이썬에서 종류로 갈래를 치는 자리는 이 표 밖에 없다. 밖에 남은 한 자리는 창의
 스크립트(`assets/report.js`)다 — 끝난 Teams 회의 카드를 그 이름(`TEAMS.name`, 창을 지을 때 받는다)으로 모아 「보내셔야 잡힌다」를 덧붙인다.
-그 밖의 새 종류는 이 표의 줄 하나다. 파일 · 망에 닿지 않는다. 종류의 원본은 스킬 폴더의 `lane.md` 「보고 글의 꼴」이다.
+그 밖의 새 종류는 이 표의 줄 하나다. 파일 · 망에 닿지 않는다. 종류의 원본은 이 표다 — 모델이 적는 꼴(`Kind.shape`)은 `window.py --help` 가 낸다.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from typing import Callable
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 보고 글 읽기 — `-I` 로 돌아도 싣는다
 from brief_inline import LABEL, UNID, plain  # noqa: E402
 from brief_people import Person, people_in  # noqa: E402
-from brief_put import PUT_STAMP, VIS_WORDS, Put, span_words  # noqa: E402
+from brief_put import OPTIONAL, PUT_SHAPE, PUT_SPLIT, PUT_STAMP, SPAN_SHAPES, VIS_WORDS, Put, span_words  # noqa: E402
 
 # 맡길 일의 칸 — 카드의 낱낱 가운데 이 이름의 칸(`lane.md` 「보고 글의 꼴」). 「바로 할 일」은 첫 값이 종류의 이름이고, 다른 칸은 칸 이름이
 # 종류를 정해 칸 전체가 그 종류의 값이다(`FIELD_KINDS`). 옛 「넣을 일정」 칸은 「일정 넣기」 한 줄로 읽는다
@@ -32,6 +32,10 @@ COUNT_WORDS = ("", "한", "두", "세", "네", "다섯", "여섯", "일곱", "�
 ROOM_TITLE = "[회의실 예약] {title}"            # 회의실을 잡으면 내 일정에 저절로 드는 제목(회의실 손이 짓는다)
 # 회의실 — 사람처럼 링크 하나가 한 방이다: 「[방 이름(정원)](room:<회의실 손 free 의 id>)」. 글은 사람이 읽는 방, id 는 회의실 손이 잡을 때 받는 열쇠다
 ROOM_CELL = re.compile(rf"^\[(?P<name>{LABEL}+)\]\(room:(?P<id>[A-Za-z0-9][A-Za-z0-9._:-]{{0,99}})\)$")
+# 모델이 칸마다 적는 꼴 — `Cells` 의 이름마다(`Kind.shape` 가 종류의 차례대로 잇는다)
+CELL_SHAPES = {"what": "<무엇을 — 언제부터>", "to": "<받는 분 — 사람 링크 · …>", "title": "<제목>", "say": "<할 말 한 줄>",
+               "mail": "<그 메일의 32자리 번호>", "start": SPAN_SHAPES[0], "end": SPAN_SHAPES[1], "room": "[<방 이름(정원)>](room:<회의실 손 free 의 id>)",
+               "attend": "<사람 링크> · <사람 링크> …", "note": "<한 줄>"}
 
 
 # ── 칸의 값을 이름으로 — 종류마다의 차례대로 한 번 읽는다 ─────────────────────
@@ -298,6 +302,11 @@ class Kind:
     def said(self, c: Cells, people: tuple[Person, ...]) -> str:
         """누르시면 무엇이 되나 — `cons` 에 그 값과 사람들로 채운 칸을 넣은 말."""
         return self.cons.format(**self.fill(c, people))
+
+    def shape(self) -> str:
+        """모델이 칸에 적는 꼴 한 줄 — 종류 이름 뒤에 값의 차례(`CELL_SHAPES` · 넣을 일정이 드는 종류는 `PUT_SHAPE`) · 적었을 때만 서는 칸(`OPTIONAL`)."""
+        cells = [PUT_SHAPE] if self.cells is None else [mark + CELL_SHAPES[name] for name, mark in self.cells]
+        return PUT_SPLIT.join([self.name, *cells]) + "".join(OPTIONAL.format(mark + CELL_SHAPES[name]) for name, mark in self.extra)
 
 
 DRAFTED = "임시보관함에 두고 그 화면을 Edge 에 띄웁니다 — 보내기는 직접 누르십니다"

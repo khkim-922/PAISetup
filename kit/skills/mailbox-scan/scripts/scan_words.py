@@ -16,11 +16,10 @@ OUTCOME_WORDS = {C.RUN_DONE: "됐다", C.RUN_FIRST: "첫 판 — 메일함의 �
                  C.RUN_PARTIAL: "다 못 봤다 — 다 본 상자까지 적고 다음 판이 잇는다",
                  C.RUN_SESSION: f"사내 세션이 없어 멈췄다 — 다음: {C.NEXT_LOGIN} 한다", C.RUN_BUSY: "앞 판이 돌아 건너뛰었다",
                  C.RUN_HAND_MISSING: f"회사 메일 손을 못 찾아 멈췄다 — 다음: {C.NEXT_HAND_MISSING}",
-                 C.RUN_HAND_OLD: f"회사 메일 손이 옛 판이라 멈췄다 — 다음: {C.NEXT_HAND_OLD}",
                  C.RUN_HAND_ERROR: "회사 메일 손이 오류를 내 멈췄다 — 다음: reader.py status 가 손의 말을 보인다",
-                 C.RUN_SHAPE: "회사 메일 손의 글 꼴이 이 스킬이 아는 꼴과 달라 멈췄다 — 다음: 손이 바뀐 것이다. 이 스킬의 hand_lines.py 를 손의 새 꼴에 맞춘다",
+                 C.RUN_SHAPE: "회사 메일 손의 답 꼴이 이 스킬이 아는 꼴과 달라 멈췄다 — 다음: 손이 바뀐 것이다. 이 스킬의 hand_answer.py 를 손의 새 꼴에 맞춘다",
                  C.RUN_SWAP: "지금 모습을 바꿔 끼우지 못했다 — 옛 판이 그대로다. 다음 판이 다시 쓴다",
-                 C.RUN_UNREAD: "판이 기대는 파일을 못 읽어 아무것도 안 쓰고 멈췄다 — 지금 모습 · 보고 시각표는 그대로다. 다음 판이 다시 읽는다"}
+                 C.RUN_UNREAD: "판이 기대는 파일을 못 읽어 아무것도 안 쓰고 멈췄다 — 지금 모습은 그대로다. 다음 판이 다시 읽는다"}
 MODE_WORDS = {C.MODE_FULL: "메일함 전체", C.MODE_NEW: "새 메일만", "-": "—"}
 
 

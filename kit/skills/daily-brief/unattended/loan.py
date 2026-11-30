@@ -42,13 +42,13 @@ GIVE_BACK_TRIES = 2                    # 돌려주는 문이 맺지 못하고 �
 BUTTON = "button"                      # 돌려준 끝의 `of` — 보고 창의 단추가 빌린 로그인
 LENT, NOT_LENT, RELEASED = "[보고 창 — 산 세션에서 한다]", "[보고 창 — 사내 세션이 없어 빌리지 않았다]", "[보고 창 — 놓았다]"
 LOCK_STEP_S = 1.0                      # 잠금을 기다리는 사이
-COUNTS = re.compile(r"port-closed=(\d+) .*ordinary-closed=(\d+)")   # 돌려주는 문의 끝 줄에서 닫은 탭의 수
+CLOSED = re.compile(r"^given-back closed=(\d+)\b")   # 돌려주는 문의 끝 줄에서 닫은 EP 탭의 수(그 문이 낸 합의 칸)
 
 
 # ── 빌림 파일 ────────────────────────────────────────────────────────────────────
 
 def loan_of(folder: pathlib.Path, at: datetime) -> dict[str, Any]:
-    """오늘(서울)의 빌림 파일 {date, given: [돌려준 끝 {at, ok, of, line | said, typed?}], lent: 빌린 로그인 {at, ok, said?} | None,
+    """오늘(서울)의 빌림 파일 {date, given: [돌려준 끝 {at, ok, of, line | said}], lent: 빌린 로그인 {at, ok, said?} | None,
     users: [그 세션을 쓰는 일 {why, until}]} — 없거나 날이 지났거나 글이 깨졌으면 빈 오늘의 것. 그 순간 못 읽으면 `st.Unreadable`(빈 것으로
     읽어 쓰면 오늘 돌려준 것을 잊고 또 돌려준다)."""
     try:
@@ -75,11 +75,6 @@ def save(folder: pathlib.Path, rec: dict[str, Any]) -> None:
 def given_ok(rec: dict[str, Any]) -> bool:
     """오늘 돌려주는 문이 한 번이라도 섰나 — 그 뒤에 끊긴 세션은 우리가 돌려줘서 끊긴 것이다."""
     return any(g.get("ok") for g in rec["given"])
-
-
-def typed_today(rec: dict[str, Any]) -> bool:
-    """오늘 돌려주는 문이 SSO 가 안 서는 로그온이라고 했나 — 그러면 그날은 다시 안 부른다(칠 사람이 없고, 아무것도 안 열었다)."""
-    return any(g.get("typed") for g in rec["given"])
 
 
 def users_of(rec: dict[str, Any], at: datetime) -> list[dict[str, Any]]:
@@ -117,13 +112,13 @@ def hand_back(folder: pathlib.Path, rec: dict[str, Any], hand: pathlib.Path | No
 
 def failures(rec: dict[str, Any]) -> list[dict[str, Any]]:
     """오늘 돌려주는 문이 맺지 못하고 진 끝들 — 섰다 · SSO 가 안 선다가 아닌 것(시한 · Edge 를 못 찾음 따위)."""
-    return [g for g in rec["given"] if not g.get("ok") and not g.get("typed")]
+    return [g for g in rec["given"] if not g.get("ok")]
 
 
 def settled(got: dict[str, Any], rec: dict[str, Any]) -> bool:
-    """그 끝으로 그 로그인을 맺나 — 섰다 · SSO 가 안 선다(그날 다시 안 부른다) · 진 것이 오늘 `GIVE_BACK_TRIES` 번에 닿았다(판마다 평소 Edge 에
+    """그 끝으로 그 로그인을 맺나 — 섰다 · 진 것이 오늘 `GIVE_BACK_TRIES` 번에 닿았다(판마다 평소 Edge 에
     로그인을 거듭 열지 않는다). 그 밖에 진 것은 맺지 않고 `BRIEF_TRY_GAP_MIN` 분 뒤 판에 다시 부른다."""
-    return bool(got.get("ok") or got.get("typed")) or len(failures(rec)) >= GIVE_BACK_TRIES
+    return bool(got.get("ok")) or len(failures(rec)) >= GIVE_BACK_TRIES
 
 
 def retry_wait(rec: dict[str, Any], at: datetime) -> bool:
@@ -136,11 +131,9 @@ def given_words(got: dict[str, Any]) -> str:
     """돌려준 끝 한 구절 — 판 끝의 줄과 status 가 쓴다."""
     when = tm.seoul(tm.parse(got.get("at")), "%H:%M")
     if got.get("ok"):
-        m = COUNTS.search(str(got.get("line") or ""))
-        shut = f" · EP 탭 {int(m.group(1)) + int(m.group(2))}개를 닫았다" if m else ""
+        m = CLOSED.search(str(got.get("line") or ""))
+        shut = f" · EP 탭 {m.group(1)}개를 닫았다" if m else ""
         return f"{when}에 사내 로그인을 평소 Edge 로 돌려줬다{shut}"
-    if got.get("typed"):
-        return f"{when}에 사내 로그인을 못 돌려줬다 — 이 PC 는 SSO 가 안 서 사람이 아이디를 쳐야 한다(오늘은 다시 안 한다). 다음: 대화에서 「EP 돌려줘」"
     return f"{when}에 사내 로그인을 못 돌려줬다 — {got.get('said')}. 다음: 대화에서 「EP 돌려줘」"
 
 
@@ -187,7 +180,7 @@ def due_at(day: dict[str, Any], t: str, login: dict[str, Any], end: datetime | N
 def give_back_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path | None, at: datetime) -> str:
     """시계 판 끝의 돌려주기 — 돌려줄 로그인(그날 장부의 보고 앞 로그인 가운데 그 보고가 끝나고 `GIVE_BACK_AFTER_MIN` 분이 지난 것 · 단추가 빌렸는데
     쓰는 일이 더 없는 것)이 있고, 그 세션을 지금 쓰는 일이 없으면(`in_use`) 돌려주는 문을 한 번 부르고 그 끝을 빌림 파일과 그날 장부의 그 로그인
-    기록(`GIVEN`)에 적는다 — 적힌 로그인은 다시 안 돌려준다(SSO 가 안 서는 로그온의 4 도 그 끝으로 적혀 그날 다시 안 부른다). 잠금을 다른 손이 쥐었거나 빌림
+    기록(`GIVEN`)에 적는다 — 적힌 로그인은 다시 안 돌려준다. 잠금을 다른 손이 쥐었거나 빌림
     파일을 그 순간 못 읽으면 다음 판에 다시 본다. 내는 것 — 판 끝의 줄(할 말이 없으면 "")."""
     day = state.get("brief") if isinstance(state.get("brief"), dict) else {}
     setting, _ = load(folder)
@@ -242,7 +235,7 @@ def lend(folder: pathlib.Path, hand: pathlib.Path | None, at: datetime, why: str
     """보고 창의 단추가 맡긴 일(`why` — put · appr · run)이 사내 세션을 쓴다고 적는다 — 쓰는 동안 시계 판이 돌려주지 않게(쓸 끝은 `ceiling_s` 뒤 —
     놓는다고 하기 전에 죽은 손이 영영 붙들지 않게 · `owner` 는 놓을 때 제 것을 찾는 프로세스 번호 — 없으면 이 프로세스). 세션이 끊겨 있으면(`lost` — 모르면 손에 한 번 묻는다) 오늘 이 PC 가 로그인을 돌려준 뒤일 때만
     잠깐 다시 로그인한다(빌린 로그인 `lent`). 안 빌리는 때 — 오늘 돌려준 적이 없다(사람이 다른 자리에서 로그인해 끊겼다 · 대화가 세운 세션이
-    끊겼다 — 전처럼 대화의 EP 로그인을 청한다) · SSO 가 안 서는 로그온 · 그 일이 오늘 빌린 로그인 위에서도 세션 없음을 냈다(`futile` — 판마다 로그인하고
+    끊겼다 — 전처럼 대화의 EP 로그인을 청한다) · 그 일이 오늘 빌린 로그인 위에서도 세션 없음을 냈다(`futile` — 판마다 로그인하고
     돌려주기를 되풀이하지 않는다) · 빌린 로그인이 섰는데 또 끊겼다(사람이 다른 자리에서 로그인했다 — 판마다 그 창을
     다시 닫지 않는다) · 앞 빌림의 로그인이 `BRIEF_TRY_GAP_MIN` 분 안에 못 섰다. 내는 것 — 그 일이
     산 세션에서 돌 수 있나."""
@@ -258,7 +251,7 @@ def lend(folder: pathlib.Path, hand: pathlib.Path | None, at: datetime, why: str
             lost = look(hand) == LOST              # 함께 세션 없음을 받은 다른 일이 방금 빌렸을 수 있다 — 지금 살았으면 함께 쓴다
         if lost:
             tried = tm.parse(lent.get("at"))
-            if not given_ok(rec) or typed_today(rec) or why in rec["futile"] or lent.get("ok") or (lent and tried and at - tried < timedelta(minutes=C.BRIEF_TRY_GAP_MIN)):
+            if not given_ok(rec) or why in rec["futile"] or lent.get("ok") or (lent and tried and at - tried < timedelta(minutes=C.BRIEF_TRY_GAP_MIN)):
                 return False                       # 빌린 로그인이 섰는데 지금도 끊겼다 — 사람이 다른 자리에서 로그인했다: 다시 끊지 않는다
             rec["lent"] = sign_in(hand, at)
             if not rec["lent"].get("ok"):

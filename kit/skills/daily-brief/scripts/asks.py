@@ -36,15 +36,16 @@ USER_ENV_KEY = "Environment"                   # HKEY_CURRENT_USER 아래 — �
 EXT_ENV = "VSCODE_EXTENSIONS"                  # VS Code 가 확장 자리로 먼저 읽는 값
 URL_MOST = 32_000                              # 여는 주소의 끝 — Windows 명령 줄 한도(32,767)가 자다. 넘기면 주소가 끝까지 안 간다
 STEP_S = 0.05                                  # 작업 폴더 창이 맨 위에 섰나를 다시 보는 사이
-# 손이 띄운 쪽에서 물려받았을 수 있는 표지 — VS Code 를 띄우고 주소를 열기 전에 손의 환경에서 걷는다. 앞의 여섯은 이 PC 에서 도는 Claude Code
-# 세션의 것이다(창 곁의 손을 대화가 띄웠으면 손이 든다) — 꺼져 있던 VS Code 가 물려받으면 그 터미널에서 띄운 claude 가 「세션 안의 세션」으로
+# 손이 띄운 쪽에서 물려받았을 수 있는 표지 — VS Code 를 띄우고 주소를 열기 전에(맡긴 일의 지킴이는 claude 를 띄우기 전에) 손의 환경에서 걷는다.
+# 앞의 여섯은 이 PC 에서 도는 Claude Code 세션의 것이다(창 곁의 손을 대화가 띄웠으면 손이 든다) —
+# 꺼져 있던 VS Code 가 물려받으면 그 터미널에서 띄운 claude 가 「세션 안의 세션」으로
 # 읽는다(확장이 제 손을 띄울 때 걷는 이름과 같다). 뒤는 VS Code 확장 호스트가 제 아래 프로세스에 거는 것이다(대화가 VS Code 의 Claude Code
 # 였으면 손까지 내려온다) — ELECTRON_RUN_AS_NODE 를 든 Code.exe 는 창을 안 띄우고 Node 로 돈다
 CARRIED_MARKS = ("CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "TRACEPARENT", "TRACESTATE",
                  "ELECTRON_RUN_AS_NODE", "VSCODE_IPC_HOOK", "VSCODE_IPC_HOOK_CLI", "VSCODE_PID", "VSCODE_CWD", "VSCODE_NLS_CONFIG",
                  "VSCODE_HANDLES_UNCAUGHT_ERRORS", "VSCODE_ESM_ENTRYPOINT", "VSCODE_CODE_CACHE_PATH", "VSCODE_CRASH_REPORTER_PROCESS_TYPE")
 
-OPENED, NO_VSCODE, NO_WORK, TOO_LONG, NOT_READY, FAILED = "opened", "novscode", "nowork", "toolong", "notready", "failed"
+OPENED, NO_VSCODE, NO_WORK, TOO_LONG, NOT_READY, FAILED = C.OPENED, "novscode", "nowork", "toolong", "notready", "failed"
 FAIL_HEAD = "대화를 열지 못했습니다 — "
 WORDS = {
     "front": "VS Code 의 작업 폴더 창에 열었습니다 · {when} — 채워 둔 말이 입력 칸에 있습니다. 엔터를 누르셔야 시작합니다.",

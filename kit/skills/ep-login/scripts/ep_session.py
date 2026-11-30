@@ -1,7 +1,7 @@
 """받는 손(``edge_session.js``)을 파이썬에서 부르고 그 손이 남긴 세션 파일을 읽는 한 자리 — 사내 앱 스킬의 얇은 명령과 앱
 손이 이 폴더를 ``sys.path`` 에 넣고 싣는다. 손 돌리기(``attach`` · ``session_first``) · 세션 파일 → 쿠키 통(``load_jar``) · 프록시
-없이 리다이렉트를 안 따르는 ``opener`` · SSO 넘김 화면의 숨은 칸(``sso_form``) · 이름 견주기 꼴(``squash``) · node 손 돌리기
-(``run_hand``) · 이 로그온에 평소 EP 로그인이 섰나(``ordinary_login`` — 아무것도 안 연다) · 사람에게 주소 하나 띄우기(``open_for_person`` — 세션이 사는 포트 Edge, 없으면 평소 Edge) · 회사 자리 값(``places.json`` → ``DEFAULT_FILE`` · ``DOMINO_SERVER`` · ``ECM_URL`` · ``ECM_MAIN_PAGE``) · 대화에 내는
+없이 리다이렉트를 안 따르는 ``opener`` · 앱 손의 예외 셋(``AppError`` · ``SessionMissing`` · ``SessionExpired``) · SSO 넘김 화면의 숨은 칸(``sso_form`` · 받기와 끊긴 세션 가름까지 ``sso_fields``) · 이름 견주기 꼴(``squash``) · node 손 돌리기
+(``run_hand``) · 이 로그온에 평소 EP 로그인이 섰나(``ordinary_login`` — 아무것도 안 연다) · 사람에게 주소 하나 띄우기(``open_for_person`` — 세션이 사는 포트 Edge, 없으면 평소 Edge) · 회사 자리 값(``places.json`` → ``DEFAULT_FILE`` · ``DOMINO_SERVER`` · ``ECM_URL`` · ``ECM_MAIN_PAGE`` · ``SSO_PAGES`` · ``SSO_HANDOVER``) · 대화에 내는
 답 하나의 크기(``OUT_BYTES``)를 든다. 얇은 명령의 뼈대는 곁의 ``ep_command.py`` 가 든다. 파일부터 도는 바퀴 · 리다이렉트를 안
 따르는 까닭 · 쿠키 통이 무엇을 싣나는 ``references/DESIGN.md`` 가 든다.
 
@@ -25,7 +25,7 @@
         ep_session.opener(jar).open(url)                          # 쿠키 통을 싣고 · 프록시 없이 · 리다이렉트는 안 따라간다(jar 없이도 된다)
     except ep_session.Redirected as exc:                          # exc.location — 넘기려던 주소
         raise SessionExpired(...) from exc
-    form = ep_session.sso_form(page)                              # SSO 넘김 화면의 숨은 칸 → {name: value}
+    form = ep_session.sso_fields(lambda: app.get(SSO_PAGE), SessionExpired, AppError)   # 받기까지 — 끊긴 세션 · 못 닿음은 그 앱의 예외로
 
     ep_session.squash("안전 · 환경(포항)")                         # → "안전환경포항" — 이름 · 낱말을 견줄 때 양쪽에 댄다
     try:
@@ -57,6 +57,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 HAND = pathlib.Path(__file__).resolve().with_name("edge_session.js")
@@ -65,9 +66,11 @@ HAND_ENV = "EP_SESSION_HAND"
 PLACES_FILE = "places.json"
 PLACES = json.loads(pathlib.Path(__file__).resolve().with_name(PLACES_FILE).read_text(encoding="utf-8"))
 DEFAULT_FILE = PLACES["session_file"]              # 세션 파일의 기본 자리(``~`` 로 연다)
-DOMINO_SERVER = PLACES["domino_server"]            # 메일(Domino) 서버
+DOMINO_SERVER = PLACES["domino_server"]            # 메일(Domino) 서버 — 묻는 한 곳. 사람마다의 메일 파일 서버는 그 첫 화면이 댄다
 ECM_URL = PLACES["ecm"]                            # ECM 주소 — 맥락(``…/ECM``)까지
 ECM_MAIN_PAGE = PLACES["ecm_main_page"]            # ECM 메인 화면 — ``ECM_URL`` 뒤에 붙는 자리
+SSO_PAGES = PLACES["sso_pages"]                    # 회사 SSO 의 화면 자리 — 넘김 화면 · 로그인 화면이 그 아래 선다
+SSO_HANDOVER = f"{SSO_PAGES}/redirectSMSP.jsp"     # 앱 손이 토큰 칸을 받는 SSO 넘김 화면 — ``?redir_url=<앱 주소>`` 를 붙여 연다
 OK, TOOL, NO_EDGE, NOT_LOGGED_IN, ECM_HANDOFF = 0, 1, 2, 3, 4   # edge_session.js 의 종료 값 — 닫힌 다섯
 TIMEOUT_SECONDS = 180                              # ECM 넘김(열두 걸음 · 걸음마다 5 초)까지 든다
 # 사내 앱 스킬의 얇은 명령이 대화에 내는 답 하나의 크기(바이트) — 대화 도구가 긴 출력을 잘라 싣는 한도 아래에 둔다. 넘친 답은
@@ -77,6 +80,7 @@ SQUASHED = re.compile(r"[\s·ㆍ()\[\]]+")            # 이름을 견줄 때 안
 INPUT_TAG = re.compile(r"<input[^>]*>", re.IGNORECASE)
 INPUT_NAME = re.compile(r'name\s*=\s*["\']([^"\']+)', re.IGNORECASE)
 INPUT_VALUE = re.compile(r'value\s*=\s*["\']([^"\']*)', re.IGNORECASE)
+SSO_FIELDS = ("ssoToken", "websealType", "domainName", "serverName", "LANG", "TIMEZONE")   # 넘김 화면이 내는 칸 — 앱의 SSO 필터가 읽는다
 SAID_TAIL = 300                                    # 손이 답 없이 졌을 때 표준 오류에서 읽는 끝 글자 수 — 사람에게 전할 한두 줄
 
 
@@ -118,8 +122,17 @@ def known_file() -> pathlib.Path | None:
     return path if path is not None and path.is_file() else None
 
 
-class SessionFileError(Exception):
-    """세션 파일이 없거나 · 못 읽거나 · 쿠키가 없다 — ``load_jar`` 가 ``missing`` 을 안 받았을 때 낸다."""
+class AppError(Exception):
+    """앱 손이 낸 실패 — 앱이 거절했거나 답이 꼴이 아니거나 앱에 못 닿았다. ``ep_command.finish`` 는 앱 손 모듈의 이 이름과 아래 두
+    이름으로 종료 값을 가린다(이것 1 · 아래 둘 3) — 손은 이 셋을 실어 쓰거나, 칸을 더 든 제 예외를 같은 이름으로 둔다."""
+
+
+class SessionMissing(AppError):
+    """세션 파일이 없거나 · 못 읽거나 · 쿠키가 없다 — 받는 손(스킬 ep-login)을 부를 자리다. ``load_jar`` 의 기본 예외다."""
+
+
+class SessionExpired(AppError):
+    """사내 세션이 끊겼거나 앱이 안 들였다 — 받는 손을 다시 부를 자리다."""
 
 
 def _lasting_until(raw) -> float | None:
@@ -129,20 +142,21 @@ def _lasting_until(raw) -> float | None:
     return float(raw)
 
 
-def load_jar(path, *, missing: type[Exception] = SessionFileError) -> http.cookiejar.CookieJar:
+def load_jar(path, *, missing: type[Exception] = SessionMissing) -> http.cookiejar.CookieJar:
     """세션 파일(``{"cookies": [...]}``)을 쿠키 통으로 낸다. 파일이 없거나 · JSON 으로 못 읽거나 · 실을
-    쿠키가 하나도 없으면 ``missing``(부르는 앱 손의 「세션 없음」 예외)을 그 까닭과 함께 낸다. 파일을 바꾸지 않는다. 만료 칸이 수가
-    아니거나 음수면 세션 쿠키로 싣고, 지난 시각이면 버리고, 이름 · 도메인이 없는 줄은 건너뛴다."""
+    쿠키가 하나도 없으면 ``missing``(부르는 앱 손의 「세션 없음」 예외)을 그 까닭과 함께 낸다 — 까닭만 든다. 다음 걸음(ep-login)은 그
+    예외를 종료 3 으로 옮기는 자리가 한 번 붙인다. 파일을 바꾸지 않는다. 만료 칸이 수가 아니거나 음수면 세션 쿠키로 싣고, 지난 시각이면
+    버리고, 이름 · 도메인이 없는 줄은 건너뛴다."""
     path = pathlib.Path(path).expanduser()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
-        raise missing(f"세션 파일이 없다: {path} — 스킬 ep-login 으로 사내 세션을 먼저 받는다") from exc
+        raise missing(f"세션 파일이 없다: {path}") from exc
     except (OSError, ValueError) as exc:
-        raise missing(f"세션 파일을 못 읽었다({type(exc).__name__}): {path} — 스킬 ep-login 으로 다시 받는다") from exc
+        raise missing(f"세션 파일을 못 읽었다({type(exc).__name__}): {path}") from exc
     cookies = data.get("cookies") if isinstance(data, dict) else None
     if not isinstance(cookies, list) or not cookies:
-        raise missing(f"세션 파일에 쿠키가 없다: {path} — 스킬 ep-login 으로 사내 세션을 먼저 받는다")
+        raise missing(f"세션 파일에 쿠키가 없다: {path}")
     jar, now = http.cookiejar.CookieJar(), time.time()
     for item in cookies:
         if not isinstance(item, dict) or not item.get("domain") or not item.get("name"):
@@ -193,6 +207,24 @@ def sso_form(page: str) -> dict:
         if name:
             out[name.group(1)] = html.unescape(value.group(1)) if value else ""
     return out
+
+
+def sso_fields(fetch, expired: type[Exception], failed: type[Exception]) -> dict:
+    """SSO 넘김 화면을 받아(``fetch()`` 가 그 글을 낸다) 숨은 칸(``sso_form``)을 낸다. 화면이 다른 곳으로 넘겼거나(``Redirected``) HTTP 오류로
+    답했거나 토큰 칸이 없으면 사내 세션이 끊긴 것이라 ``expired``, 못 닿았으면 ``failed`` — 둘 다 부르는 앱 손의 예외다. ``fetch`` 가 제
+    예외로 옮겨 올린 것은 그대로 올라간다."""
+    try:
+        page = fetch()
+    except Redirected as exc:
+        raise expired(f"SSO 넘김 화면이 다른 곳으로 보냈다({exc.location}) — 사내 세션이 끊겼다") from exc
+    except urllib.error.HTTPError as exc:
+        raise expired(f"SSO 넘김 화면이 {exc.code} 로 답했다 — 사내 세션이 끊겼다") from exc
+    except (urllib.error.URLError, OSError) as exc:
+        raise failed(f"SSO 서버에 못 닿았다: {exc}") from exc
+    form = sso_form(page)
+    if not form.get("ssoToken"):
+        raise expired("SSO 넘김 화면에 토큰이 없다 — 사내 세션이 끊겼다")
+    return form
 
 
 def squash(text: str | None) -> str:

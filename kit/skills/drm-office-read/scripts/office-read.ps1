@@ -3,7 +3,7 @@
     점 소싱으로 싣는다 — 세션 규칙이 먼저다(Open-OwnedDocument · Assert-* 를 조각이 부른다):
         . (Join-Path $PSScriptRoot 'office-session.ps1')
         . (Join-Path $PSScriptRoot 'office-read.ps1')
-    실으면 바탕(office-base.ps1)이 곁의 값 파일 handler.json 에서 확장자 표를 읽고(못 읽으면 던진다) C# 형 둘을 한 번 짓는 것 말고는
+    실으면 바탕(office-base.ps1)이 곁의 값 파일 handler.json · answer.json 을 읽고(못 읽으면 던진다) C# 형 둘을 한 번 짓는 것 말고는
     아무것도 돌지 않으며 표준 출력에 아무것도 안 낸다 — 진단은 Write-Warning 이다. 셈할 자료를 짓는 C# 형은 그 자료를 부를 때, 스캔본
     판독의 창 · 그림 형과 판독 엔진은 판독을 부를 때 짓는다.
     조각은 모듈이 아니라 점 소싱이다 — 실은 쪽의 범위에 기대는 것이 셋이다(뜨는 손의 경고 가로채기 · New-OfficeApp 이 쓰는

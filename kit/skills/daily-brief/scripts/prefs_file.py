@@ -165,11 +165,12 @@ def drop_unid(prefs: Prefs, unid: str) -> bool:
     return len(prefs.quiet) + len(prefs.later) + len(prefs.back) != before
 
 
-def forget(prefs: Prefs, k: str) -> str | None:
-    """「보고에서 빼는 것」에서 열쇠 `k` 의 줄을 걷는다 — 걷은 줄이나 None."""
-    for line in prefs.quiet:
+def forget(prefs: Prefs, k: str, later: bool = False) -> str | None:
+    """「보고에서 빼는 것」(`later` 면 「내일 다시 볼 것」)에서 열쇠 `k`(`key`)의 줄을 걷는다 — 걷은 줄이나, 그 열쇠의 줄이 없으면 None."""
+    rows = prefs.later if later else prefs.quiet
+    for line in rows:
         if key(line) == k:
-            prefs.quiet.remove(line)
+            rows.remove(line)
             return line
     return None
 

@@ -17,6 +17,10 @@ import os
 import sys
 from pathlib import Path
 
+# 곁의 바탕은 제 폴더에서 싣는다 — 해석기를 `-I` 로 띄우면 스크립트의 폴더가 찾는 길에 저절로 안 든다
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import runner_common as common   # noqa: E402 — 표준 출력의 인코딩 · agy 에이전트 자리
+
 SITES = ('inside', 'outside')
 TOOLS = ('claude', 'agy', 'codex')
 WEIGHTS = ('deep', 'errand', 'fallback')
@@ -30,7 +34,7 @@ FENCE = {'claude': '같은 앱의 서브에이전트: 셸 ○ · 격리 워크�
                    f'-p 레인({CLAUDE_LANE}): 셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음 · 결제는 구독이나 API 키',
          'agy': '셸 ○ · 묻지 않고 작업 자리 밖에도 쓴다 — 막는 울타리가 없다(작업 자리는 출발점)',
          'codex': '셸 ○ · OS 샌드박스(읽기 레인은 읽기 전용 · 고치기 레인은 작업 자리만 쓰기). Copilot 이 받으면 셸 × · 작업 자리 밖을 '
-                  '못 읽는다 — 종류 파일은 --attach 로 준다'}
+                  '못 읽는다. 종류 파일은 --attach 로 준다 — Copilot 과 윈도의 Codex(셸로 읽은 한국어가 깨진다)는 러너가 그 글을 싣는다'}
 # 리뷰 — 도구마다 제 리뷰 기능을 부르는 법. 리뷰는 봉투가 아니라 이것으로 맡긴다. 띄우는 깃발 · 대상의 꼴은 러너 스킬이 든다
 REVIEW_CLAUDE = '같은 앱이면 `/code-review`(레인이 제 트리를 리뷰하면 대상은 작업 트리 경로로 준다) · 러너는 `--review [대상]`'
 REVIEW_CODEX = {'inside': 'Codex 가 리뷰한다', 'outside': 'Codex 가 리뷰하고 한도면 Copilot 의 내장 리뷰 에이전트가 받는다',
@@ -38,7 +42,6 @@ REVIEW_CODEX = {'inside': 'Codex 가 리뷰한다', 'outside': 'Codex 가 리뷰
 REVIEW_COPILOT_SESSION = 'Copilot 세션 안에서는 `/review`'
 # agy 는 내장 리뷰가 없어 우리가 놓은 사용자 에이전트로 리뷰한다 — 그 파일이 이 PC 의 agy 홈에 놓였을 때만 된다
 AGY_REVIEW_AGENT = 'change-review'
-AGY_AGENTS = ('.gemini', 'config', 'agents')
 # 러너 스킬이 깔리는 자리 — 설치기의 갈 곳 표(tool-homes.conf)가 맡기기 러너를 놓는 스킬 홈과, 이 스킬 곁(저장소의 스킬 폴더)
 HOMES = (('Claude 홈', ('.claude', 'skills')), ('Codex 홈', ('.agents', 'skills')), ('agy 홈', ('.gemini', 'config', 'skills')),
          ('Copilot 홈', ('.copilot', 'skills')))
@@ -108,7 +111,7 @@ def shown(model):
 
 def has_review_agent(home=None):
     """이 PC 의 agy 홈(`home` — 없으면 사용자 홈)에 우리가 놓은 리뷰 에이전트가 있나."""
-    return (Path(home or os.path.expanduser('~')).joinpath(*AGY_AGENTS) / f'{AGY_REVIEW_AGENT}.md').is_file()
+    return (Path(home or os.path.expanduser('~')).joinpath(*common.AGY_AGENTS) / f'{AGY_REVIEW_AGENT}.md').is_file()
 
 
 def review_lines(site, has_agent):
@@ -171,6 +174,7 @@ def report(site, unknown, rows, has_agent):
 
 
 def main():
+    common.utf8_stdout()
     ap = argparse.ArgumentParser(add_help=True, description='이 자리에서 어느 도구가 어느 무게를 지나를 맡기기 모델 표에서 찍는다')
     ap.add_argument('--site', choices=SITES, help='자리 — 없으면 PAISETUP_SITE, 그것도 없으면 두 자리의 교집합')
     ap.add_argument('--table', help='모델 표 — 없으면 이 스킬 폴더의 models.conf')

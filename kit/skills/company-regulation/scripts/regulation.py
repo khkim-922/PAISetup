@@ -39,7 +39,7 @@ IMAGES_ROOT = "company-regulation"   # read --images 가 그림을 받는 자리
 INDEX_DAYS = 30                # 받아 둔 목록을 다시 안 받고 쓰는 날 — 사규는 드물게 바뀌고 다시 받기는 오래 걸린다. 그 사이는 refresh
 INDEX_DIR = ".company-regulation"   # 받아 둔 목록의 자리 — 홈 아래(임시 폴더는 정리 도구가 지운다)
 INDEX_FILE = "index.json"
-INDEX_FORMAT = 3               # 받아 둔 파일의 꼴 번호 — 줄의 칸이 바뀌면 올린다(2 — 폐지 문서 gone · 3 — 줄의 number · valid_to)
+INDEX_FORMAT = 3               # 받아 둔 파일의 꼴 번호 — 줄의 칸이 바뀌면 올린다(옛 꼴의 파일은 kept 가 걸러 새로 받는다)
 PATH_SEP = " > "               # 받아 둔 줄의 경로 칸을 잇는 자리 — 사람이 tree 에 주는 경로도 「>」 로 가른다
 MOST_FIND = 40                 # find · tree 답에 싣는 줄 수 — count 는 다 센 수다
 MOST_SEARCH = 60               # search 답에 싣는 줄 수
@@ -165,7 +165,7 @@ def gone_of(raw: dict) -> dict:
 
 def build_index(app) -> dict:
     """앱의 전체 목록(공개된 문서) — rows, 폐지된 문서 — gone. 전체 목록에는 폐지 문서가 안 든다(``references/SOURCES.md``)."""
-    menus = [m for m in app.menus() if m.get("openYn", "Y") == "Y"]
+    menus = app.menus()
     rows, seen = [], set()
     for m in menus:
         for raw in app.all_in(m["menuIdx"]):
@@ -218,15 +218,10 @@ def since_of(days: int) -> str:
 
 
 def page(head: dict, rows: list, start: int, most: int) -> dict:
-    """head 에 줄을 start 부터 most 줄 싣는다 — 답이 OUT_BYTES 를 넘으면 줄을 던다. 남으면 「다음」 을 단다. count 는 다 센 수다."""
-    start, most = max(0, start), max(1, most)
-    while True:
-        out = {**head, "count": len(rows), "from": start, "rows": rows[start:start + most]}
-        if start + most < len(rows):
-            out["more"] = f"다음: --from {start + most} 로 이어 본다"
-        if most <= 1 or size(out) <= OUT_BYTES:
-            return out
-        most -= max(1, most // 8)
+    """head 에 줄을 start 부터 most 줄 싣는다 — 답이 OUT_BYTES 를 넘으면 줄을 던다(``fit_rows``). 남으면 「다음」 을 단다. count 는 다 센 수다."""
+    start = max(0, start)
+    return ep_command.fit_rows({**head, "count": len(rows), "from": start}, "rows", rows, start, max(1, most),
+                               lambda end: f"다음: --from {end} 로 이어 본다", OUT_BYTES)
 
 
 # ── 본문 글자 ────────────────────────────────────────────────────────────
@@ -246,15 +241,7 @@ def save_images(app, idx: int, srcs: list[str]) -> list[dict]:
     """본문 그림을 형제 스킬 company-mail 의 ``body_images`` 로 받는다 — 묻는 것은 앱 손(``cbsop.App.image``)이 가린다."""
     images = load("body_images", MAIL_SCRIPTS)
     cbsop = sys.modules["cbsop"]
-
-    def fetch(src: str) -> bytes:
-        try:
-            return app.image(src)
-        except (cbsop.SessionExpired, cbsop.SessionMissing):
-            raise                          # 끊긴 세션은 명령 전체가 다시 세운다
-        except cbsop.AppError as exc:      # 잰 꼴 밖 · 거절 · 못 닿음 — 그 그림만 안 받는다
-            raise images.Refused(str(exc)) from exc
-
+    fetch = images.refusing(app.image, through=(cbsop.SessionExpired, cbsop.SessionMissing), refuse=(cbsop.AppError,))
     return images.save(srcs, fetch, pathlib.Path(tempfile.gettempdir()) / IMAGES_ROOT / str(idx))
 
 
@@ -499,9 +486,9 @@ def find_hint(args, keys: list, since: str | None, category: bool | None, gone: 
     return said + (GONE_HINT.format(gone) if gone else "")
 
 
-def need_index(app, args) -> tuple[dict, bool, str]:
-    """(목록, 방금 받았나, 받은 목록을 PC 에 못 남긴 까닭) — 못 남겨도 받은 목록으로 답한다. 다음 판이 다시 받을 뿐이다."""
-    got = usable_index(args)
+def need_index(app, got: dict | None) -> tuple[dict, bool, str]:
+    """(목록, 방금 받았나, 받은 목록을 PC 에 못 남긴 까닭) — ``got`` 은 이 명령이 그대로 쓸 받아 둔 목록(``usable_index`` · 없으면 None 이라
+    앱에서 받는다). 못 남겨도 받은 목록으로 답한다. 다음 판이 다시 받을 뿐이다."""
     if got is not None:
         return got, False, ""
     fresh = build_index(app)
@@ -873,7 +860,7 @@ def search(app, args) -> dict:
 
 def top_menu(app, word: str) -> dict:
     """search --in 의 범주 — 앱의 통합 검색은 맨 위 범주 하나(menuId)로만 좁힌다. 말이 꼭 한 범주 이름에 들어야 선다."""
-    menus = [m for m in app.menus() if m.get("openYn", "Y") == "Y"]
+    menus = app.menus()
     hit = [m for m in menus if squash(word) in squash(m.get("menuName"))]
     if len(hit) != 1:
         raise Stop(EXIT_ARGS, "args", f"search --in 「{word}」 이 맨 위 범주 하나에 안 선다({len(hit)} 곳) — 앱 검색은 맨 위 범주로만 좁힌다: "
@@ -921,12 +908,12 @@ APP_HANDS = {"search": search, "read": read}                                    
 REFUSALS = {"find": find_refusal, "read": view_refusal, "search": search_refusal}  # main 이 세션 · 목록 받기 전에 부르는 명령마다의 거름
 
 
-def run(args, session: pathlib.Path | None) -> dict:
-    """명령 하나를 그 명령의 손에 넘긴다 — 앱 손과, 목록 명령이면 받아 둔 목록과 답 머리를 앞에 한 번 세운다. session 이 None 이면
-    받아 둔 목록만으로 답하는 판이다(main 이 가린다)."""
+def run(args, session: pathlib.Path | None, index: dict | None = None) -> dict:
+    """명령 하나를 그 명령의 손에 넘긴다 — 앱 손과, 목록 명령이면 목록(``index`` — main 이 고른 받아 둔 목록 · 없으면 앱에서 받는다)과 답
+    머리를 앞에 한 번 세운다. session 이 None 이면 받아 둔 목록만으로 답하는 판이다(main 이 가린다)."""
     app = None if session is None else load("cbsop", HERE).App(session)
     if args.command in INDEX_HANDS:
-        index, fresh, unkept = need_index(app, args)
+        index, fresh, unkept = need_index(app, index)
         return INDEX_HANDS[args.command](index_head(index, fresh, unkept, args), index, args)
     return APP_HANDS[args.command](app, args)
 
@@ -992,8 +979,8 @@ def reads(images: int) -> dict:
                  "company-directory 의 find --name <hname>, 동명이인이면 deptnm 으로 고른다) · reviewer · approver · last_change · related(화면 「관련표준」 — 줄마다 processIdx · name · menu · deptnm) · files · "
                  "number(표준번호) · valid(인증서의 유효기간 — 시작 ~ 끝) · text · from · more · next. --grep 은 hits(대목마다 at — 그 자리부터 --from 으로 둘레를 더 읽는다 · text) · count, --changes 는 "
                  "changes(why · before · after) · changes_more, 긴 문서의 첫 답은 changes_count. 본문은 글자만이다 — 표는 한 행 한 줄 · 칸 사이 「 | 」 · 합친 칸은 자리마다 같은 "
-                 "글자, 그림은 「[그림 N]」(images_count 가 그 수). 사람 눈에 안 보이게 감춘 글은 걷히고 그 덩이 수가 hidden 이다 — 찾는 대목이 "
-                 f"안 나오는데 hidden 이 서면 「규정에 없다」고 하지 않는다. --images 는 앞 {images} 장까지 받아 images(no · path · 안 받은 그림은 "
+                 "글자, 그림은 「[그림 N]」(images_count 가 그 수). 사람 눈에 안 보이게 감춘 글은 걷히고 그 덩이 수가 hidden 이다. "
+                 f"--images 는 앞 {images} 장까지 받아 images(no · path · 안 받은 그림은 "
                  "skipped)를 낸다"),
         "refresh": ("목록을 지금 다시 받는다 — 1 분 넘게 걸린다. 「방금 올라온 것」이 안 나올 때만",
                     "답: index_at · fresh · total · menus(받은 맨 위 범주) · abolished(함께 받은 폐지 문서 수)"),
@@ -1036,7 +1023,7 @@ def parser() -> argparse.ArgumentParser:
 
     abolished = ("공개된 문서 대신 폐지된 문서에서 — 줄의 version 은 「폐지」, path 는 앱이 그 줄에 적은 구분, enforcementDate 는 앱이 그 줄에 적은 날이다. "
                  "폐지 문서는 전체 목록(tree)에 안 든다")
-    category = "경로의 어느 깊이든 이 범주 아래 — 「작업표준」 · 「기초 > 작업표준」 · 맨 위 범주(정관 · 전사공통 · 에너지소재 · 기초소재 · 안전 · 인증)"
+    category = "경로의 어느 깊이든 이 범주 아래 — 「작업표준」 · 「기초 > 작업표준」 · 맨 위 범주"
     f = command("find")
     f.add_argument("words", nargs="*", metavar="말", help="표준명 · 경로 · 담당 · 부서에 다 든 말 — 안 주면 --in · --days 로만 거른다")
     f.add_argument("--in", dest="inside", metavar="범주", help=category)
@@ -1056,8 +1043,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--body", action="store_true", help="본문까지 찾는다 — 흔한 낱말이면 오래 걸린다")
     s.add_argument("--owner", action="store_true", help="담당자 · 부서 이름까지 찾는다")
     s.add_argument("--files", action="store_true", help="첨부 파일 이름까지 찾는다(별지 서식 · 인증서 파일)")
-    s.add_argument("--in", dest="inside", metavar="범주", help="맨 위 범주 하나로 좁힌다(정관 · 전사공통 · 에너지소재 · 기초소재 · 안전 · 인증) — "
-                   "앱 검색은 그 깊이로만 좁힌다")
+    s.add_argument("--in", dest="inside", metavar="범주", help="맨 위 범주 하나로 좁힌다 — 앱 검색은 그 깊이로만 좁힌다")
     s.add_argument("--used", nargs="?", type=int, const=USED_DAYS, default=None, metavar="N",
                    help=f"내가 사규 화면에서 최근 N 일(기본 {USED_DAYS})에 연 문서 — 화면 「최근 사용 표준」. 이 손의 read 는 안 남는다")
     s.add_argument("--access", metavar="등급", help="내가 읽을 수 있는 그 등급의 문서 — 화면 「접근 가능한 표준」(등급 하나씩 · 수 초). "
@@ -1091,12 +1077,14 @@ def gate(args, cbsop) -> None:
 
 def main() -> int:
     """명령 입구 — 인자를 읽고, 거른 뒤, 받아 둔 목록으로 서면 세션 없이 · 아니면 세션 바퀴 안에서 run 을 돌려 답 하나와 종료 값을 낸다."""
+    ep_command.utf8_out()
     args = parser().parse_args()
 
     def work(cbsop) -> dict:
         gate(args, cbsop)
-        if args.command in INDEX_ONLY and usable_index(args) is not None:
-            return run(args, None)                       # 받아 둔 목록으로 선다 — 세션 파일이 없어도 답한다
+        index = usable_index(args) if args.command in INDEX_ONLY else None   # 큰 목록 파일을 한 판에 한 번만 읽고 푼다
+        if index is not None:
+            return run(args, None, index)                # 받아 둔 목록으로 선다 — 세션 파일이 없어도 답한다
         return ep_session.session_first(lambda f: run(args, f), expired=(cbsop.SessionExpired, cbsop.SessionMissing))
 
     return ep_command.finish(work, "cbsop", HERE)

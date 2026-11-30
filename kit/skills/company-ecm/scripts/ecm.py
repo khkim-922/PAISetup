@@ -37,11 +37,6 @@
     명령줄은 ``python -X utf8 ecm.py [--session <세션 파일>] <명령>`` 이다. 명령은 손가락의 표(``FINGERS``)가 든다 — 인자 · 세션이
     드나 · 바꾸는가 · ``--help`` 의 지도가 다 그 표에서 선다(``python -X utf8 ecm.py --help``).
 
-    깔린 자리에서 이 파일을 싣는 앱(메일 비서)이 부르는 이름 — ``Ecm``(``view`` · ``security``) · ``Agent``(``download_view``) ·
-    ``Security.ask_before_ai`` · ``close_window`` · ``viewer_of`` · ``default_app`` · ``url_from_env`` · ``kept_text`` · ``keep_text`` ·
-    ``TEXT_SPLIT`` · 예외 ``EcmError`` · ``SessionMissing`` · ``SessionExpired`` · ``AgentError``. 이 이름과 꼴을 바꾸면 그 앱이 싣는
-    자리에서 멈춘다.
-
 무엇을 내나
     목록은 ``Doc``, 문서함은 ``Cabinet``, 문서 하나의 속성 화면은 ``DocState``(판 · 잠금 · 등급 · 이름), 열기 · 편집 열기는
     ``Opened``(받은 파일 경로 · 문서 표 · 기본 앱), 읽기는 ``ReadResult``, 고치기는 ``Changed``(고친 것 · 저장했나), 올리기 미리
@@ -50,13 +45,8 @@
     ``Grant`` · ``Person`` · ``Organ`` · ``AccessPlan``(앞 명단 · 뒤 명단 · 더함 · 뺌 · 옮김 · 확인 열쇠)이다. 미리 보기의 ``token`` 이
     확인 열쇠다 — 그 사이 문서 · 명단 · 파일이 바뀌면 열쇠가 달라져 바꾸는 끝이 안 나간다.
 
-    명령줄의 종료 값은 사내 앱 명령이 함께 쓰는 한 표다 — 값은 형제 스킬 ep-login 의 ``ep_command`` 가 들고, 뜻은 이렇다:
-    ``EXIT_OK`` 됨 · ``EXIT_FAIL`` 실패(메시지 그대로 알린다) · ``EXIT_ARGS`` 준 값이 틀렸거나 아무것도 가리키지 않는다(argparse 와
-    ``ArgsError`` — 아무것도 안 건드렸다. 메시지대로 고쳐 다시 부른다. 서버 없이 가릴 수 있는 값은 ``precheck`` 가 세션보다 먼저
-    가린다) · ``EXIT_SESSION`` 세션이 없거나 끊겼다(스킬 ep-login 으로 다시
-    받는다) · ``EXIT_STALE`` 확인 열쇠가 지금과 다르다(``Stale`` — 미리 본 뒤 바뀌어 아무것도 안 바꿨다. 미리 보기를 다시 사람에게
-    보인다) · ``EXIT_DEFAULT_APP`` 사람이 그 확장자의 기본 앱을 한 번 골라야 한다(메시지가 할 일을 든다) · ``EXIT_CLASSIFIED`` 기밀 ·
-    핵심기술 문서이거나 등급을 못 읽어 사람에게 묻기 전에 멈췄다(메시지가 물을 것을 든다 — 답을 받은 뒤에만 ``--ai-ok``).
+    명령줄의 종료 값은 사내 앱 명령이 함께 쓰는 한 표(형제 스킬 ep-login 의 ``ep_command``)이고, 그 범례는 ``--help`` 끝(``EXITS``)이
+    낸다.
 
     갈래 예외는 ``EcmError`` 아래에 선다 — ``SessionMissing`` · ``SessionExpired`` · ``Refused`` · ``AgentError`` · ``ReadError`` ·
     ``Classified`` · ``SecurityUnread`` · ``ArgsError`` · ``Stale``. ``default_app.DefaultAppNeeded`` · ``ValueError``(확장자 꼴) ·
@@ -88,6 +78,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -97,58 +88,25 @@ from dataclasses import dataclass
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import default_app  # noqa: E402 — 곁의 파일이다
-from ecm_base import (ACCESS_OF_WORD, ACCESS_ROLES, ACROBAT, ACROBAT_CLOSE_SCRIPT, ACROBAT_PROGID, AGENT_FILE_SUFFIX, AI_OK_FLAG,
+from ecm_base import (ACCESS_OF_WORD, ACCESS_ROLES, ACROBAT, ACROBAT_CLOSE_SCRIPT, AGENT_FILE_SUFFIX, AI_OK_FLAG,
     ASK_BEFORE_AI, AUDIENCE, AgentError, ArgsError, BOXES, CANCEL_FIND_WAIT, CANCEL_NEXT, CANCEL_WAIT, CHANGE_DONE, CHANGE_NOT_FOUND,
     CHANGE_REFUSED, CHANGE_SCRIPT, CHANGE_TIMEOUT, CHECKIN_ATTACH_TRIES, CHECKIN_REATTACH_WAIT, CHECKIN_SCRIPT, CHECKIN_WAIT,
-    CHECKOUT_FOLDER, CLOSE_EXIT, CLOSE_SCRIPT, Cabinet, Classified, DATE_TEXT, DEFAULT_PERIOD, DEFAULT_PER_PAGE, DEFAULT_READER, Doc, EXITS, EXIT_ARGS, EXIT_CLASSIFIED, EXIT_DEFAULT_APP, EXIT_FAIL, EXIT_OK, EXIT_SESSION, EXIT_STALE, EcmError, FILE_TYPES,
+    CHECKOUT_FOLDER, CLOSE_EXIT, CLOSE_SCRIPT, Cabinet, Classified, DATE_TEXT, DEFAULT_PERIOD, DEFAULT_PER_PAGE, DEFAULT_READER, Doc,
+    CAPTURE_PAGES, CAPTURE_SLIDES, NO_KEEP_FLAG, POWERSHELL_FILE, READER_APPS, EXITS, EXIT_ARGS, EXIT_CLASSIFIED, EXIT_DEFAULT_APP, EXIT_FAIL, EXIT_OK, EXIT_SESSION, EXIT_STALE, EcmError, FILE_TYPES,
     FIND_ONLY_DESC, FOLDER_SEP, GATE_EDIT, GATE_RECEIVE, Grant, HISTORY_PER_PAGE, PLAIN_FAMILY, KEPT_SOURCE_WORD, KEPT_WHEN_WORD,
     LINE_BREAK, NOT_HERE, OBJECT_ID, OFFICE_BY_EXT, OFFICE_OF_PROGID, Opened, Organ, PERIODS, POLL, Person,
     PropChange, PropertyPage, READER_GATE_FLAG, RebuildStopped, READER_SUFFIXES, READ_TIMEOUT, ReadError, ReadResult, Registered, SCREEN_NO_DUE, SEARCH_COMPANY,
     SEARCH_DATE_FIELDS, SEARCH_MINE, SECURITY_PAIRS, SORTS, SearchQuery, Security, SecurityUnread, SessionExpired, SessionMissing, Stale,
-    TAG_MAX, TAG_WORD, TEXT_DIR, TEXT_DIR_ENV, TEXT_EXT, TEXT_SPLIT, UNCHANGED_WAIT, VERSION_POLL, VERSION_WAIT, WINDOW_WAIT,
+    TAG_MAX, TAG_WORD, READER_UNREADABLE, DATA_EXT, SCAN_SHOT_GLOB, OUTLINE_HEAD, TEXT_DIR, TEXT_DIR_ENV, TEXT_EXT, TEXT_SPLIT, UNCHANGED_WAIT, VERSION_POLL, VERSION_WAIT, WINDOW_WAIT,
     WORD_FIND_MAX, _object_id, agent_docs_root, cabinet_key, check_person_spec, check_search, check_search_page, check_title, folder_key,
-    folder_name, grants_key, level_name, organ_name, outside_roles, path_word, refuse_box_with_place, person_name, session_path, spec_kind, token, url_from_env, SPEC_CODE, SPEC_ORGAN,
-    SPEC_PERSON)
-from ecm_base import AJAX as AJAX
-from ecm_base import CONTEXT_QUERY as CONTEXT_QUERY
-from ecm_base import FOLDER_FIND_QUERY as FOLDER_FIND_QUERY
-from ecm_base import JSON_READ as JSON_READ
-from ecm_base import Refused as Refused
-from ecm_base import SEARCH_QUERY as SEARCH_QUERY
+    FOLDER_NAME_SHORT, grants_key, level_name, ORGAN_NAME_SHORT, outside_roles, path_word, refuse_box_with_place, PERSON_NAME_SHORT,
+    search_name, session_path, spec_kind, token, url_from_env, SPEC_CODE, SPEC_ORGAN,
+    SPEC_PERSON, DocState, Folder, Hit, Ticket, Version)
+# 검사(check_ecm)가 이 모듈 이름으로 읽는 값
+from ecm_base import (AJAX as AJAX, CONTEXT_QUERY as CONTEXT_QUERY, FOLDER_FIND_QUERY as FOLDER_FIND_QUERY, JSON_READ as JSON_READ,
+    Refused as Refused, SEARCH_QUERY as SEARCH_QUERY)
 from ecm_server import Ecm, page_tags
 from ecm_agent import Agent
-# 이 파일 이름으로 싣는 쪽이 써 온 이름 — 자리를 옮긴 것도 여기서 그대로 내놓는다(이 파일은 안 쓴다)
-from ecm_base import (NAME_MIN as NAME_MIN, ORG_PREFIX as ORG_PREFIX, ABSENT_FIELD as ABSENT_FIELD, AGENT_ACTION_EDIT as AGENT_ACTION_EDIT, AGENT_ACTION_VIEW as AGENT_ACTION_VIEW,
-    AGENT_CANCEL as AGENT_CANCEL, AGENT_FIELD_SEPARATOR as AGENT_FIELD_SEPARATOR, AGENT_OK as AGENT_OK, AGENT_SYSTEM as AGENT_SYSTEM,
-    AGENT_TIMEOUT as AGENT_TIMEOUT, AGENT_UPLOAD as AGENT_UPLOAD, CABINET_ID as CABINET_ID, CABINET_KIND as CABINET_KIND,
-    CABINET_OPTION as CABINET_OPTION, CANCEL_FLAG as CANCEL_FLAG, CLASSIFIED_LEVELS as CLASSIFIED_LEVELS, COMPANY_ID as COMPANY_ID,
-    CORE_VAR as CORE_VAR, DEFAULT_AGENT as DEFAULT_AGENT, DEFAULT_DOCS_ROOT as DEFAULT_DOCS_ROOT, DEFAULT_URL as DEFAULT_URL,
-    DEPT_CABINETS as DEPT_CABINETS, DEPT_CODE as DEPT_CODE, DEPT_DOCS as DEPT_DOCS, DOCS_ROOT_ENV as DOCS_ROOT_ENV,
-    DOC_STATUS_DRAFT as DOC_STATUS_DRAFT, DOC_TYPE_GENERAL as DOC_TYPE_GENERAL, DRM_PLACES_FILE as DRM_PLACES_FILE,
-    DRM_READ_SCRIPTS as DRM_READ_SCRIPTS, DUP_QUERY as DUP_QUERY, DocState as DocState, EDIT_FLAG as EDIT_FLAG,
-    EDIT_SERVICE as EDIT_SERVICE, ELEMENT_ID as ELEMENT_ID, EP_LOGIN_SCRIPTS as EP_LOGIN_SCRIPTS, FAVORITE_QUERY as FAVORITE_QUERY,
-    FILE_TIMEOUT as FILE_TIMEOUT, FOLDER_DOCS as FOLDER_DOCS, FOLDER_ID as FOLDER_ID, FOLDER_KEY as FOLDER_KEY,
-    FOLDER_ROOT_TYPES as FOLDER_ROOT_TYPES, FOLDER_SERVICE as FOLDER_SERVICE, FOLDER_TYPE as FOLDER_TYPE,
-    FOLDER_WALK_MAX as FOLDER_WALK_MAX, Folder as Folder, HISTORY_PER_PAGE_MAX as HISTORY_PER_PAGE_MAX, HISTORY_QUERY as HISTORY_QUERY,
-    HTTP_TIMEOUT as HTTP_TIMEOUT, Hit as Hit, LIST_DEFAULTS as LIST_DEFAULTS, LOCK_PREFIX as LOCK_PREFIX, MAIN_PAGE as MAIN_PAGE,
-    MEASURED_FRAME as MEASURED_FRAME, MEASURED_PAGE as MEASURED_PAGE, MEASURED_VARS as MEASURED_VARS, MY_DOCS as MY_DOCS,
-    NOTICE_WORDS as NOTICE_WORDS, NO_DUE_DATE as NO_DUE_DATE, OPEN_FIELD as OPEN_FIELD, ORGAN_FIND as ORGAN_FIND,
-    ORGAN_SERVICE as ORGAN_SERVICE, ORGAN_SUBS as ORGAN_SUBS, ORGAN_USERS as ORGAN_USERS, OWN_CABINET as OWN_CABINET,
-    PAGE_VAR as PAGE_VAR, PEOPLE_QUERY as PEOPLE_QUERY, PERSONAL_OPTION as PERSONAL_OPTION, PERSON_ID as PERSON_ID,
-    PROPERTY_LOCK as PROPERTY_LOCK, PROPERTY_PAGE as PROPERTY_PAGE, PROPERTY_QUERY as PROPERTY_QUERY,
-    PROPERTY_SAVE_QUERY as PROPERTY_SAVE_QUERY, PROPERTY_VERSION as PROPERTY_VERSION, RAW_BAD as RAW_BAD, READS as READS,
-    READ_FORMS as READ_FORMS, REGISTER_QUERY as REGISTER_QUERY, REGISTER_ROW as REGISTER_ROW, REGISTER_SERVICE as REGISTER_SERVICE,
-    ROLE_FRAME as ROLE_FRAME, ROLE_ORDER as ROLE_ORDER, ROLE_QUERY as ROLE_QUERY, SAVE_ENCODED as SAVE_ENCODED,
-    SAVE_FROM_PAGE as SAVE_FROM_PAGE, SAVE_OPTIONAL as SAVE_OPTIONAL, SAVE_TAIL_FROM_PAGE as SAVE_TAIL_FROM_PAGE,
-    SAVE_WORKFLOW_FROM_PAGE as SAVE_WORKFLOW_FROM_PAGE, SEARCH_FIELDS as SEARCH_FIELDS, SEARCH_PER_PAGE_MAX as SEARCH_PER_PAGE_MAX,
-    SEARCH_WORD_BAD as SEARCH_WORD_BAD, SECURITY_FIELD as SECURITY_FIELD, SECURITY_LOG_QUERY as SECURITY_LOG_QUERY,
-    SERVER_NAME as SERVER_NAME, SKILLS_HOME as SKILLS_HOME, TITLE_BAD as TITLE_BAD, TITLE_BYTES_MAX as TITLE_BYTES_MAX,
-    TITLE_MAX as TITLE_MAX, TOKEN_LENGTH as TOKEN_LENGTH, Ticket as Ticket, UNMEASURED_CHECKS as UNMEASURED_CHECKS,
-    USE_QUERY as USE_QUERY, USE_WORDS as USE_WORDS, VIEW_DENIED as VIEW_DENIED, VIEW_FOLDER as VIEW_FOLDER, Version as Version,
-    WS_GUID as WS_GUID, log as log, property_value as property_value)
-from ecm_server import (ROLE_ROW as ROLE_ROW, cookie_header as cookie_header, parse_hits as parse_hits,
-    property_save_body as property_save_body, search_body as search_body)
-from ecm_agent import (ws_exchange as ws_exchange)
 import ep_command  # noqa: E402
 import ep_session  # noqa: E402
 
@@ -161,16 +119,27 @@ def office_of(progid: str) -> str:
     return next((app for head, app in OFFICE_OF_PROGID.items() if low.startswith(head)), "")
 
 
+# pdf 보기 앱의 ProgId 앞머리 — 기본 앱 손이 pdf 에 쓰는 ProgId 들(default_app.PROGIDS)의 첫 마디. 그 손이 쓴 앱을 닫는 손이 모르면
+# read 가 보기 창을 남긴다
+ACROBAT_PROGID_HEADS = tuple(sorted({progid.split(".")[0].lower() + "." for progid in default_app.PROGIDS[".pdf"]}))
+
+
 def viewer_of(progid: str) -> str:
     """ProgId → 보기 창을 닫는 손이 붙을 앱 이름 — 오피스 셋에 Acrobat(Reader 포함)을 더한다. 닫을 줄 모르면 빈 글자."""
-    return office_of(progid) or (ACROBAT if progid.lower().startswith(ACROBAT_PROGID) else "")
+    return office_of(progid) or (ACROBAT if progid.lower().startswith(ACROBAT_PROGID_HEADS) else "")
+
+
+def launched_app(ext: str, chosen: str) -> str:
+    """그 확장자를 연 앱의 ProgId — 에이전트는 셸 연결로 띄우므로 Windows 가 푸는 앱(``resolved_progid``)이 뜬다. UserChoice 값
+    (``chosen``)은 Windows 가 안 받아들인 채 남아 있을 수 있어 못 풀 때만 쓴다."""
+    return default_app.resolved_progid(ext) or chosen
 
 
 def open_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool = False) -> Opened:
     """문서 하나를 에이전트로 받아 연다 — 열기 전에 그 확장자의 기본 앱을 세운다.
 
     기본 앱을 사람이 골라야 하면 ``DefaultAppNeeded`` 로 멈춘다. ``allow_picker`` 면 멈추지 않고 열어, 사람이 Windows 의
-    고르는 창에서 고르게 둔다(사람에게 그 일을 먼저 알린 뒤에만 준다).
+    고르는 창에서 고르게 둔다(사람에게 그 일을 먼저 알린 뒤에만 준다). 연 앱은 받은 뒤에 묻는다 — 고르는 창에서 고른 것도 든다.
     """
     ticket = ecm.view(object_id)
     try:
@@ -181,15 +150,13 @@ def open_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool 
             raise
         progid, written = "", False
     path = agent.download_view(ticket)
-    if not progid:
-        progid = default_app.state(ticket.ext).progid
-    return Opened(path, ticket, progid, written)
+    return Opened(path, ticket, launched_app(ticket.ext, progid or default_app.state(ticket.ext).progid), written)
 
 
 def _powershell(script: pathlib.Path, *args: str, timeout: float) -> subprocess.CompletedProcess:
     """PowerShell 손 하나를 띄워 끝까지 기다린다 — 프로필 없이, 실행 정책은 그 프로세스에서만 푼다. 표준 출력 · 오류는 바이트로 잡아
     돌려주고(푸는 것은 부르는 쪽), 시한을 넘기면 ``subprocess.TimeoutExpired`` 가 그대로 올라간다."""
-    return subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *args],
+    return subprocess.run([*POWERSHELL_FILE, str(script), *args],
                           capture_output=True, timeout=timeout)
 
 
@@ -453,20 +420,26 @@ def edit_document(ecm: Ecm, agent: Agent, object_id: str, *, ai_ok: bool = False
     """편집으로 연다 — 서버가 그 문서를 이 사람 이름으로 잠그고, 에이전트가 읽기 쓰기로 띄운다. ``Opened`` 를 낸다.
 
     잠그기 전에 멈추는 것 — 등급(``check_readable``) · ``OFFICE_BY_EXT`` 밖의 꼴(``EcmError``) · 그 꼴에 못 할 바꿀 것
-    (``check_changes``) · 기본 앱 없음(``DefaultAppNeeded``). 끝까지 못 가는 판에 잠그면 사람이 모르는 잠금이 남는다. 잠근 뒤 받기가
-    안 서면 「편집취소」를 이르는 ``AgentError``. 바꿀 것은 가리기만 한다 — 고치는 일은 ``change_document`` 가 한다."""
+    (``check_changes``) · 기본 앱 없음(``DefaultAppNeeded``). 끝까지 못 가는 판에 잠그면 사람이 모르는 잠금이 남는다. 서버가 잠그기를
+    거절하면 그 거절에, 내가 이미 편집으로 연 문서일 때만 다음 걸음을 붙여 올린다(``refused_checkout``). 잠근 뒤 받기가 안 서면
+    「편집취소」를 이르는 ``AgentError``. 바꿀 것은 가리기만 한다 — 고치는 일은 ``change_document`` 가 한다."""
     check_readable(ecm, object_id, ai_ok=ai_ok)
     ticket = ecm.view(object_id)                    # 확장자 · 이름을 먼저 본다 — 읽기라 잠그지 않는다
     refuse_uneditable(ticket)
     if changes is not None and not changes.empty():
         check_changes(changes, OFFICE_BY_EXT[ticket.ext])
     ensured = default_app.ensure(ticket.ext)
-    locked = ecm.checkout(object_id)
+    try:
+        locked = ecm.checkout(object_id)
+    except (SessionMissing, SessionExpired, Refused):
+        raise
+    except EcmError as exc:
+        raise refused_checkout(ecm, object_id, exc) from exc
     try:
         path = agent.download_edit(locked)
     except AgentError as exc:
         raise AgentError(locked_but_not_received_word(exc, object_id)) from exc
-    return Opened(path, locked, ensured.progid, ensured.written)
+    return Opened(path, locked, launched_app(ticket.ext, ensured.progid), ensured.written)
 
 
 def refuse_uneditable(ticket: Ticket) -> None:
@@ -474,6 +447,22 @@ def refuse_uneditable(ticket: Ticket) -> None:
     if ticket.ext not in OFFICE_BY_EXT:
         raise EcmError(f"이 꼴({ticket.ext or '확장자 없음'})은 편집으로 열어 올리지 못한다 — checkin 은 워드 · 엑셀 · 파워포인트만 "
                        "올린다. 잠그지 않았다 — 고치려면 사람이 ECM 화면에서 편집한다")
+
+
+def refused_checkout(ecm: Ecm, object_id: str, exc: EcmError) -> EcmError:
+    """편집 열기를 서버가 거절했을 때 올릴 예외 — 잠근 이가 나면(이미 편집으로 연 문서) 그 거절에 다음 걸음을 붙이고, 남이 잠갔거나
+    잠금을 못 물었으면 거절 그대로다. 서버가 거절한 글자가 아니라 잠금 상태로 가른다 — 글자는 서버가 바꾼다."""
+    try:
+        mine = ecm.checked_out_by_me(object_id)
+    except EcmError:
+        return exc
+    return EcmError(already_editing_word(exc, object_id)) if mine else exc
+
+
+def already_editing_word(exc: Exception, object_id: str) -> str:
+    """내가 이미 편집으로 연 문서를 또 열려 했을 때의 말 — 잠금과 창은 앞 부름의 것 그대로라, 이어 고치는 길과 그만두는 길을 댄다."""
+    return (f"{exc} — 이 문서는 내가 이미 편집으로 열어 서버에서 잠겨 있다(다시 잠그지 않았고 창도 더 띄우지 않았다). 더 고치려면 "
+            f"change {object_id} <받은 파일> … 로 부른다. {CANCEL_NEXT.format(object_id=object_id)}")
 
 
 def locked_but_not_received_word(exc: Exception, object_id: str) -> str:
@@ -1140,7 +1129,7 @@ def check_tags(tags) -> tuple[str, ...]:
 
 
 def check_due(due: str) -> str:
-    """완료일 — YYYY-MM-DD. 없애는 길은 없다 — 저장 몸에 화면의 「없음」(0001/01/01)을 실으면 서버는 그 칸을 안 바꾼다(쟀다)."""
+    """완료일 — YYYY-MM-DD. 없애는 길은 없다 — 저장 몸에 화면의 「없음」(0001/01/01)을 실으면 서버는 그 칸을 안 바꾼다."""
     if not DATE_TEXT.match(due):
         raise ArgsError(f"완료일은 YYYY-MM-DD 꼴이다: {due!r} — 완료일을 없애는 길은 화면에도 없다")
     return due
@@ -1163,7 +1152,7 @@ def _tags_after(now: tuple[str, ...], *, set_to, add, drop, clear) -> tuple[str,
 
 def _props_now(page: PropertyPage) -> PropChange:
     """속성 화면이 든 지금 이름 · 태그 · 완료일. 완료일은 숨은 칸 ``MS_DUE_DATE``(YYYY-MM-DD)다 — 고르는 칸 ``ecm_EndDate`` 는 화면이 늘
-    ``0001/01/01`` 로 그린다(쟀다). 등록하면 서버가 등록일 + 14 일을 넣는다."""
+    ``0001/01/01`` 로 그린다. 등록하면 서버가 등록일 + 14 일을 넣는다."""
     return PropChange(page.value("MS_DOC_TITLE"), page_tags(page), page.inputs.get("MS_DUE_DATE", "").strip() or SCREEN_NO_DUE)
 
 
@@ -1221,13 +1210,13 @@ class Cancelled:
     """편집취소 한 판의 결과 — 편집 창을 닫은 형편 · 에이전트의 답 · 편집완료 창이 남았나."""
     closed: str             # 편집으로 받은 그 문서의 창 — closed · not-found
     agent: str              # 에이전트의 답(OK 따위) — 판정은 다시 읽은 잠금으로 한다
-    window_left: bool       # 에이전트의 편집완료 창이 남았나 — 저장된 고침이 있던 창을 닫으면 뜨고, 편집취소 뒤에도 안 닫힌다(쟀다)
+    window_left: bool       # 에이전트의 편집완료 창이 남았나 — 저장된 고침이 있던 창을 닫으면 뜨고, 편집취소 뒤에도 안 닫힌다
 
 
 def cancel_edit(ecm: Ecm, agent: "Agent", object_id: str, *, discard: bool = False, wait: float = CANCEL_WAIT) -> Cancelled:
     """화면의 「편집취소」와 같은 차례 — 잠근 이가 나인가(``checkuser``)를 보고, 편집으로 받은 그 문서의 창이 떠 있으면 닫은 뒤
     서버 걸음(``cancelcheckout``)과 에이전트 한 줄(``cancelcheckout␈<열쇠>``)을 보내고 다시 읽어 풀렸나 본다. 잠금을 푸는 것은
-    에이전트 줄이다 — 서버 걸음만으로는 잠금이 남았고, 창이 떠 있으면 에이전트는 「현재 파일을 사용 중입니다.」로 안 풀었다(쟀다).
+    에이전트 줄이다 — 서버 걸음만으로는 잠금이 남고, 창이 떠 있으면 에이전트는 「현재 파일을 사용 중입니다.」로 안 푼다.
 
     창에 저장 안 된 고침이 있으면 ``discard`` 없이는 아무것도 안 보내고 멈춘다. 안 잠긴 문서 · 남이 잠근 문서도 아무것도 안
     보낸다 — 남의 편집을 버리게 된다."""
@@ -1277,11 +1266,6 @@ def reader_path() -> pathlib.Path:
     return pathlib.Path(os.environ.get("ECM_DRM_READER", "").strip() or DEFAULT_READER).expanduser()
 
 
-READER_UNREADABLE = "[못 읽는 꼴]"   # 읽는 손(read-drm.ps1)이 받는 확장자가 아닌 파일에 다는 줄 머리 — 그 꼴은 화면(open)으로 넘긴다
-
-
-DATA_EXT = ".json"   # 읽는 손이 셈할 자료(-Json)를 -OutDir 에 두는 꼴 — drm-office-read 의 $DATA_EXT 와 같은 글(Fasoo 가 안 감싼다)
-SCAN_SHOT_GLOB = "scan-page-*"   # 읽는 손이 판독(-Ocr)한 쪽 그림을 -OutDir 에 두는 이름 — drm-office-read 의 $SCAN_SHOT_NAME 꼴
 SHOTS_DIR_SUFFIX = ".pages"      # 판독한 쪽 그림을 고른 글자 장 곁에 둘 폴더의 꼬리 — 「<장 이름>.pages」
 
 
@@ -1298,7 +1282,7 @@ def extract_text(path: pathlib.Path, *, reader: pathlib.Path | None = None, pick
         raise ReadError(f"글자를 뽑는 손이 없다: {reader} — 스킬 drm-office-read 가 깔렸는지 본다")
     out_dir = pathlib.Path(tempfile.mkdtemp(prefix="ecm-read-"))
     try:
-        proc = _powershell(reader, str(path), "-OutDir", str(out_dir), "-NoKeep", READER_GATE_FLAG, *picks, timeout=READ_TIMEOUT)
+        proc = _powershell(reader, str(path), "-OutDir", str(out_dir), NO_KEEP_FLAG, READER_GATE_FLAG, *picks, timeout=READ_TIMEOUT)
         lines = [l for l in proc.stdout.decode("utf-8", "replace").splitlines() if l.strip()]
         summary = next((l for l in lines if l.startswith("[")), "")
         texts = sorted(out_dir.glob(f"*{TEXT_EXT}"))
@@ -1364,9 +1348,6 @@ def text_dir() -> pathlib.Path:
 PICKED_WORD = ".picked"   # 고른 읽기(--sheets · --slides)가 남기는 장의 꼬리 — 문서마다 한 장을 덮어쓴다
 
 
-OUTLINE_HEAD = "## 목차"   # 읽는 손이 글 맨 위에 두는 목차의 머리 — drm-office-read 의 $OUTLINE_HEAD 와 같은 글
-
-
 def kept_text(object_id: str) -> pathlib.Path | None:
     """그 문서 열쇠로 남겨 둔 글자 파일 — 없으면 None. 판이 오르면 열쇠가 바뀌므로 열쇠가 같으면 같은 판의 글자다. 읽는 손이
     받는 꼴(``READER_SUFFIXES``)의 글인데 목차(``OUTLINE_HEAD``)가 없으면 목차 앞의 손이 남긴 것이라 없는 셈이다 — 다시 받아 새 판으로
@@ -1430,15 +1411,15 @@ def _tell_text(head: str, text: str, path: pathlib.Path, *, as_file: bool) -> No
 
 
 def tell_read(got: ReadResult, object_id: str, *, as_file: bool = False) -> None:
-    """읽은 결과로 답한다 — 글자를 늘 파일로 남기고(``keep_text``) 그 파일과 함께 말한다(``read_words``)."""
+    """읽은 결과로 답한다 — 글자를 늘 파일로 남기고(``keep_text``) 그 파일과 머리(``read_head``)를 ``_tell_text`` 의 갈래로 낸다."""
     summary = got.summary or "[읽음]"
-    read_words(got, summary, keep_text(got.text, summary, pathlib.Path(got.opened.path), object_id), as_file=as_file)
+    path = keep_text(got.text, summary, pathlib.Path(got.opened.path), object_id)
+    _tell_text(read_head(got, summary), got.text, path, as_file=as_file)
 
 
-def read_words(got: ReadResult, summary: str, path: pathlib.Path, *, as_file: bool) -> None:
-    """읽은 결과의 말 — 머리(읽는 손의 한 줄 · 받은 파일 · 창)와 글자를 ``_tell_text`` 의 갈래로 낸다."""
-    head = "\n".join([summary, *_describe_open(got.opened, gated=True), f"창: {WINDOW_WORD[got.window]}"])
-    _tell_text(head, got.text, path, as_file=as_file)
+def read_head(got: ReadResult, summary: str) -> str:
+    """새로 받아 읽은 답의 머리 — 읽는 손의 한 줄 · 받은 파일 · 기본 앱 · 창."""
+    return "\n".join([summary, *_describe_open(got.opened, gated=True), f"창: {WINDOW_WORD[got.window]}"])
 
 
 def tell_kept(path: pathlib.Path, *, as_file: bool = False) -> None:
@@ -1455,7 +1436,7 @@ def still_received(received: pathlib.Path | None) -> pathlib.Path | None:
 def kept_words(head: str, text: str, path: pathlib.Path, received: pathlib.Path | None, *, as_file: bool) -> None:
     """남긴 글자로 한 답의 말 — 문서를 받지 않았다는 것과 다시 받아야 하는 자리. ``received`` 는 아직 있는 받은 파일이다."""
     if received is not None:   # 에이전트가 아직 안 비웠다 — 그림은 그 파일로 뜨고, 앞서 뜬 것이면 뜨는 손이 알아본다
-        visuals = (f"받은 파일이 남아 있다: {received} — {RECEIVED_GATED}(앞서 뜬 그림이면 앱을 안 띄운다). 글자가 이상하면 --fresh "
+        visuals = (f"받은 파일이 남아 있다: {received} — {received_gated(received)}(앞서 뜬 그림이면 앱을 안 띄운다). 글자가 이상하면 --fresh "
                    "로 다시 받는다")
     else:
         visuals = "표 · 그림을 떠야 하거나(받은 파일이 있어야 한다) 글자가 이상하면 --fresh 로 다시 받는다"
@@ -1510,9 +1491,20 @@ def read_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool 
 
 # ── 명령줄 ───────────────────────────────────────────────────────────────
 
-# 받은 파일 줄의 뒤 — 에이전트 폴더의 파일을 drm-office-read 로 열어도 된다는 말은 등급 문을 지난 답만 낸다(그 스킬이 이 말을 따른다)
-RECEIVED_GATED = (f"등급 문을 지났다: 표 · 그림은 이 경로로 스킬 drm-office-read 의 그림 뜨기를 {READER_GATE_FLAG} 를 붙여 부른다"
-                  "(그 손은 이 깃발 없이는 문서함 받은 파일을 안 연다)")
+def capture_command(path: pathlib.Path) -> str:
+    """받은 파일의 표 · 그림을 뜨는 명령 한 줄 — 스킬 drm-office-read 의 그림 뜨기(덱은 장 찍기 · 그 밖은 쪽 · 표 · 엑셀 그림)에 등급 문의
+    깃발과 남기지 않기를 붙인다(읽는 손에 주는 까닭과 같다 — 그 스킬의 남긴 자리에 등급 문을 안 지나는 사본이 안 생기게). 덱은 찍을 장만
+    비워 둔다 — 어느 장을 볼지는 부르는 쪽이 안다."""
+    deck = READER_APPS.get(path.suffix.lower()) == "PPT"
+    return " ".join([*POWERSHELL_FILE, shlex.quote(str(CAPTURE_SLIDES if deck else CAPTURE_PAGES)), "-Path", shlex.quote(str(path)),
+                     *(("-Slides", '"<장>"') if deck else ()), NO_KEEP_FLAG, READER_GATE_FLAG])
+
+
+def received_gated(path: pathlib.Path) -> str:
+    """받은 파일 줄의 뒤(등급 문을 지난 답만) — 에이전트 폴더의 그 파일을 drm-office-read 로 떠도 된다는 말과 그 명령."""
+    return f"등급 문을 지났다: 표 · 그림은 {capture_command(path)} 로 뜬다"
+
+
 RECEIVED_SHOWN = ("사람이 보는 창이라 등급 문을 안 지났다: 이 파일은 스킬 drm-office-read 로 열지 않는다 — 글자 · 표 · 그림이 필요하면 "
                   "read {object_id} 로 받는다")
 WINDOW_WORD = {"closed": "닫았다", "not-found":f"{WINDOW_WAIT:.0f} 초 안에 못 찾았다 — 떠 있으면 사람이 닫는다",
@@ -1573,7 +1565,7 @@ def _print_plan(plan: "AccessPlan") -> None:
 def _describe_open(opened: Opened, *, gated: bool, object_id: str = "") -> list[str]:
     """받은 파일과 기본 앱의 두 줄 — 받은 파일 줄은 등급 문을 지났나(``gated``)에 따라 그 파일을 drm-office-read 로 열어도 되나를 든다."""
     app = f"기본 앱 {opened.progid or '사람이 고르는 창'}" + (" (이번에 적었다)" if opened.app_written else "")
-    after = RECEIVED_GATED if gated else RECEIVED_SHOWN.format(object_id=object_id)
+    after = received_gated(opened.path) if gated else RECEIVED_SHOWN.format(object_id=object_id)
     return [f"받은 파일: {opened.path} — {after}", app]
 
 
@@ -1597,9 +1589,9 @@ def _print_checkin_plan(plan: CheckinPlan) -> None:
     print("올라갈 판: " + ("사람이 문서 창을 닫았다 — 디스크에 저장된 판" if plan.closed else
                        "창의 그 문서 — 방금 저장했다" if plan.saved else "창의 그 문서 — 이미 저장돼 있다"))
     print(f"확인 열쇠 {plan.token}")
-    print(f"다음: 고친 자리를 스킬 drm-office-read 로 {READER_GATE_FLAG} 를 붙여 찍어 사람에게 보이고(받은 파일: {plan.path}), 사람이 이대로 올리자고 하면 "
-          f"checkin {plan.object_id} <받은 파일> --desc <같은 글> --confirm <열쇠>. 그 사이 문서를 고치거나 저장하면 열쇠가 바뀐다 — "
-          f"그만두려면 {CANCEL_NEXT.format(object_id=plan.object_id)}")
+    print(f"다음: 고친 자리를 찍어 사람에게 보이고({capture_command(plan.path)}), 사람이 이대로 올리자고 하면 checkin {plan.object_id} "
+          f"{shlex.quote(str(plan.path))} --desc {shlex.quote(plan.desc)} --confirm {plan.token}. 그 사이 문서를 고치거나 저장하면 열쇠가 바뀐다 — "
+          f"{CANCEL_NEXT.format(object_id=plan.object_id)}")
 
 
 def _print_register_plan(plan: RegisterPlan) -> None:
@@ -1645,7 +1637,7 @@ def cmd_session(args, ecm: Ecm) -> int:
 
 def session_words(alive: bool) -> None:
     """세션이 살았나의 말."""
-    print("ECM 세션이 살았다" if alive else "ECM 세션이 끊겼다 — 스킬 ep-login 으로 다시 받는다")
+    print("ECM 세션이 살았다" if alive else f"ECM 세션이 끊겼다. {ep_command.NEXT_EP_LOGIN}")
 
 
 def cmd_cabinets(args, ecm: Ecm) -> int:
@@ -2104,7 +2096,7 @@ def cmd_who(args, ecm: Ecm) -> int:
     company = ecm.company()
     kind, value = spec_kind(args.query)
     if kind == SPEC_CODE:   # 아래 부서를 말한 뒤 부서원을 묻는다 — 차례는 화면과 같다
-        sub_organ_words(ecm.sub_organs(value, company))
+        organ_words(ecm.sub_organs(value, company), below=True)
         member_words(ecm.members(value, company))
     elif kind == SPEC_ORGAN:
         organ_words(ecm.organs(value, company))
@@ -2113,22 +2105,17 @@ def cmd_who(args, ecm: Ecm) -> int:
     return EXIT_OK
 
 
-def sub_organ_words(organs: list[Organ]) -> None:
-    """바로 아래 부서마다 한 줄."""
-    for s in organs:
-        print(f"  아래 부서 {s.name} · 바로 {s.members} 명 · 아래 부서 {s.subs} · 코드 {s.code}")
-
-
 def member_words(people: list[Person]) -> None:
     """부서에 바로 든 사람마다 한 줄."""
     for m in people:
         print(f"  {m.label()}")
 
 
-def organ_words(organs: list[Organ]) -> None:
-    """이름으로 찾은 부서마다 한 줄 — 위 부서 > 이름 · 사람 수 · 아래 부서 수 · 코드."""
+def organ_words(organs: list[Organ], *, below: bool = False) -> None:
+    """부서마다 한 줄 — 이름으로 찾은 부서는 「위 부서 > 이름」, 바로 아래 부서(``below``)는 「아래 부서 이름」 · 사람 수 · 아래 부서 수 · 코드."""
     for o in organs:
-        print(f"{o.upper} > {o.name} · 바로 {o.members} 명 · 아래 부서 {o.subs} · 코드 {o.code}")
+        head = f"  아래 부서 {o.name}" if below else f"{o.upper} > {o.name}"
+        print(f"{head} · 바로 {o.members} 명 · 아래 부서 {o.subs} · 코드 {o.code}")
 
 
 def people_words(people: list[Person]) -> None:
@@ -2195,12 +2182,13 @@ def read_picked(ecm: Ecm, args, picks: tuple[str, ...], received: pathlib.Path |
     if received is not None:
         check_readable(ecm, args.object_id, ai_ok=args.ai_ok)
         text, summary = extract_text(received, picks=picks, data=data, shots=shots)
-        head = "\n".join([summary or "[읽음]", f"받은 파일에서 다시 읽었다(문서를 다시 받지 않았다 · 창도 안 떴다): {received}"])
+        head = "\n".join([summary or "[읽음]", f"받은 파일에서 다시 읽었다(문서를 다시 받지 않았다 · 창도 안 떴다): {received} — "
+                                                 f"{received_gated(received)}"])
     else:
         got = read_document(ecm, Agent.from_env(), args.object_id, allow_picker=args.allow_picker, ai_ok=args.ai_ok, picks=picks, data=data,
                             shots=shots)
         text, summary, received = got.text, got.summary or "[읽음]", pathlib.Path(got.opened.path)
-        head = "\n".join([summary, *_describe_open(got.opened, gated=True), f"창: {WINDOW_WORD[got.window]}"])
+        head = read_head(got, summary)
     tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))
     path = keep_text(text, summary, received, args.object_id, suffix=PICKED_WORD)
     if data is not None:
@@ -2342,9 +2330,6 @@ def registered_words(done: Registered, security: str, link: str) -> None:
     print(f"링크: {link} — {LINK_RIGHTS}")
 
 
-PEOPLE_COMMENT = "#"      # 사람 파일에서 이 글자 뒤는 버린다 — company-directory 의 find --out 이 쓰는 꼴과 같다
-
-
 @dataclass(frozen=True)
 class AccessSpecs:
     """명령줄 · 사람 파일에서 모은 권한 말 — ``grant`` 는 (edit|copy|read, 사람 말), ``origins`` 는 파일에서 온 말 → 「파일:줄」,
@@ -2356,14 +2341,13 @@ class AccessSpecs:
 
 def read_people_file(path: str) -> list[tuple[str, str]]:
     """사람 파일 하나 → [(「파일:줄」, 사람 말)] — 한 줄에 사람 말 하나(「이름」 · 「이름/메일ID」 · 「이름/메일 주소」 · 「org:…」),
-    ``PEOPLE_COMMENT`` 뒤와 빈 줄은 버린다. 못 읽거나 사람 말이 한 줄도 없으면 ``ArgsError``."""
+    줄은 주소록이 쓰는 꼴의 한 자리(``ep_command.numbered_lines``)로 읽는다. 못 읽거나 사람 말이 한 줄도 없으면 ``ArgsError``."""
     file = pathlib.Path(path)
     try:
-        lines = file.read_text(encoding="utf-8-sig").splitlines()
+        text = file.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
         raise ArgsError(f"사람 파일을 못 읽었다: {file} ({exc}) — UTF-8 글 파일을 준다") from exc
-    got = [(f"{file.name}:{n}", line.split(PEOPLE_COMMENT, 1)[0].strip()) for n, line in enumerate(lines, 1)]
-    got = [(where, spec) for where, spec in got if spec]
+    got = [(f"{file.name}:{n}", spec) for n, spec in ep_command.numbered_lines(text)]
     if not got:
         raise ArgsError(f"사람 파일에 사람이 한 줄도 없다: {file}")
     return got
@@ -2482,9 +2466,9 @@ def _check_query(value: str) -> None:
     """who 의 찾는 말 — 이름(일부)은 두 글자부터, org: 뒤는 부서 코드이거나 두 글자부터."""
     kind, rest = spec_kind(value)
     if kind == SPEC_ORGAN:
-        organ_name(rest)
+        search_name(rest, ORGAN_NAME_SHORT)
     elif kind == SPEC_PERSON:
-        person_name(value)
+        search_name(value, PERSON_NAME_SHORT)
 
 
 def _no_all(args) -> None:
@@ -2517,7 +2501,7 @@ def _pre_search(args) -> None:
 
 def _pre_find_folder(args) -> None:
     """find-folder 의 이름을 서버 없이 가린다 — 두 글자부터."""
-    folder_name(args.name)
+    search_name(args.name, FOLDER_NAME_SHORT)
 
 
 def _pre_edit(args) -> None:
@@ -2726,7 +2710,7 @@ ARGS = {
        for word, role in ACCESS_OF_WORD.items()},
     **{f"grant_{word}_file": ((f"--{word}-file",), dict(action="append", default=[], metavar="파일",
                                                         help=f"{ACCESS_ROLES[role]} 로 줄 사람 파일 — 줄마다 --{word} 에 줄 말 하나 · "
-                                                             f"{PEOPLE_COMMENT} 뒤는 버린다(company-directory 의 find --out 이 쓰는 "
+                                                             f"{ep_command.LINE_COMMENT} 뒤는 버린다(company-directory 의 find --out 이 쓰는 "
                                                              "people.txt 그대로). 한 줄이라도 못 풀면 아무것도 안 짓는다 (여러 번)"))
        for word, role in ACCESS_OF_WORD.items()},
     "people_file": ((ep_command.PEOPLE_FLAG,), dict(dest="people_file", action="append", default=None, metavar="파일",
@@ -2855,10 +2839,10 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="사내 문서함(ECM) — 찾고 읽고, 사람이 확인한 문서는 고쳐 다음 판으로 올리고, "
                                 "새 문서로 올리고, 권한을 주고 거둔다", epilog=help_map(), formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--session", help="세션 파일(Playwright 저장 상태) — 안 주면 MAILBOX_COOKIES")
-    sub = p.add_subparsers(dest="command", required=True)
+    sub = p.add_subparsers(dest="command", required=True, metavar="<명령>")   # 명령마다의 줄은 지도(help_map)가 한 번 낸다
     for name, finger in FINGERS.items():
         changes_here = any(a in EDIT_CHANGE_ARGS for a in finger.args)
-        q = sub.add_parser(name, help=finger.word, description=f"{finger.pass_name} — {finger.word}",
+        q = sub.add_parser(name, description=f"{finger.pass_name} — {finger.word}",
                            epilog=f"⚠ {unmeasured_word()}" if changes_here and unmeasured_word() else None)
         for key in finger.args:
             flags, kw = ARGS[key]
@@ -2870,13 +2854,16 @@ REPORTED = (EcmError, default_app.DefaultAppNeeded, ValueError, OSError, subproc
 
 
 def report(exc: BaseException) -> int:
-    """명령이 멈춘 까닭을 표준 오류에 내고 종료 값을 낸다 — 뜻은 머리말 「무엇을 내나」. 부르는 쪽(company_ecm.py)도 같은 표로 낸다."""
+    """명령이 멈춘 까닭을 표준 오류에 내고 종료 값을 낸다 — 뜻은 머리말 「무엇을 내나」. 부르는 쪽(company_ecm.py)도 같은 표로 낸다.
+    세션이 없거나 끊긴 갈래의 다음 걸음은 바탕의 한 줄(``NEXT_EP_LOGIN``)을 여기서 붙인다."""
     if isinstance(exc, default_app.DefaultAppNeeded):
         print(f"{exc}\n{DEFAULT_APP_NEXT}", file=sys.stderr)
         return EXIT_DEFAULT_APP
+    if isinstance(exc, (SessionMissing, SessionExpired)):
+        print(f"{exc}. {ep_command.NEXT_EP_LOGIN}", file=sys.stderr)
+        return EXIT_SESSION
     print(exc, file=sys.stderr)
-    for kinds, code in (((SessionMissing, SessionExpired), EXIT_SESSION), ((Classified, SecurityUnread), EXIT_CLASSIFIED),
-                        ((Stale,), EXIT_STALE), ((ArgsError,), EXIT_ARGS)):
+    for kinds, code in (((Classified, SecurityUnread), EXIT_CLASSIFIED), ((Stale,), EXIT_STALE), ((ArgsError,), EXIT_ARGS)):
         if isinstance(exc, kinds):
             return code
     return EXIT_FAIL
@@ -2902,6 +2889,7 @@ def run(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     """명령줄 한 판 — 인자를 가리고(``checked_args``) 그 줄의 손을 부른다(``run``)."""
+    ep_command.utf8_out()
     try:
         args = checked_args(argv)
     except REPORTED as exc:

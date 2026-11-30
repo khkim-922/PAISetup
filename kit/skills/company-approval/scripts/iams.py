@@ -1,6 +1,6 @@
 """사내 전자결재 앱(IAMS)의 손 — 손 셋(읽기 · 쓰기 · 창)의 바탕. EP 세션으로 결재 앱의 거래를 부르고, 화면을 받고, 임시저장 짐을 보낸다.
 상신 · 승인 · 반려는 부르지 않는다. 손 셋이 함께 쓰는 자리도 여기 하나다 — 앱 안의 주소 · 문서 열쇠의 꼴(``key_of`` · ``doc_of``) · 결재함의
-기간과 조회 칸 · 사람의 Edge 에 창을 띄우는 길(``browser`` · ``launch``).
+기간과 조회 칸 · 문서 창의 주소(``window``) · 사람의 Edge 에 창을 띄우는 길(``browser`` · ``launch``).
 
 부르는 꼴::
 
@@ -44,8 +44,7 @@ import ep_session  # noqa: E402
 from ep_command import EXIT_ARGS, EXIT_TOOL, Stop  # noqa: E402
 
 APP_ROOT = os.environ.get("IAMS_ROOT", "http://appv.poscofuturem.com:8083").rstrip("/")
-SSO_PAGE = os.environ.get("IAMS_SSO_PAGE", "http://swpsso.posco.net/idms/U61/jsp/redirectSMSP.jsp")   # ``?redir_url=<부를 주소>`` 를 붙여 연다
-SSO_FIELDS = ("ssoToken", "websealType", "domainName", "serverName", "LANG", "TIMEZONE")   # 넘김 화면이 내는 칸 — 앱의 SSO 필터가 읽는다
+SSO_PAGE = os.environ.get("IAMS_SSO_PAGE", ep_session.SSO_HANDOVER)   # ``?redir_url=<부를 주소>`` 를 붙여 연다
 SAVE_PATH = "/iams/save.ex"        # [임시저장] 의 자리 — 상신(``submit.ex``)과 다른 주소다
 TIMEOUT = 120                      # 묻기 하나의 시한 — 큰 함의 목록이 수십 초 걸린다
 UA = "Mozilla/5.0"
@@ -59,15 +58,13 @@ DATASET = re.compile(r'<span ex-ds="([^"]+)">\s*<span ex-ds-data>\s*(\[.*?\])\s*
 SAVED_FLAG = re.compile(r'id="_FLAG_"\s+value="([^"]*)"')      # 답 화면의 저장 표시 — 「S」 면 섰다
 SAVE_ERROR = re.compile(r"_ERROR_MESSAGE_START_(.*?)_ERROR_MESSAGE_END_|id=\"_E_MSG_\"[^>]*>([^<]+)<", re.S)   # 답 화면이 든 앱의 거절 말
 SAVED = "S"
+WORK_DIR = "company-approval"      # 이 스킬이 이 PC 에 남기는 파일(양식 틀 · 세운 임시저장의 기록)의 자리 — 임시 폴더 아래
 
 # ── 앱 안의 자리 — 손 셋(읽기 · 쓰기 · 창)이 함께 읽는 한 자리. 문서를 받는 주소는 열쇠 칸 넷({APPR_DOC_ID} · {OVN} · {AVN} · {APVN})을 받는다 ──
 DETAILS = "/iams/comx/documentService/selectApprDetails.ex"            # 문서 한 건의 결재선 · 의견 · 참조 · 배포 · 첨부 · 관련 문서 · 본문
-DRAFTS = "/iams/commonSearch/documentsDAO/selectApprovalProgress.ex"   # 임시저장 목록(PROG_KIND NEW · LEGACY_ID IAMS)
-DRAFTS_QUERY = {"paramMap": {"LEGACY_ID": "IAMS", "PROG_KIND": "NEW"}}
 DEPT_TREE = "/iams/commonSearch/userDAO/selectDepartmentTree.ex"   # 결재 앱이 지금 쓰는 부서 나무(배포처 지정 창의 거래 · 읽기만)
-NEW_DOC = "/iams/request.ex?formId={form}&_MENU_ACTION_=NEW"             # 새 문서 창 — 열어도 서버에 아무것도 안 남는다(WRITE-MAP 2 절, 잰 것)
+NEW_DOC = "/iams/request.ex?formId={form}&_MENU_ACTION_=NEW"             # 새 문서 창 — 열어도 서버에 아무것도 안 남는다
 _DOC_QUERY = "apprDocId={APPR_DOC_ID}&avn={AVN}&ovn={OVN}&apvn={APVN}"
-DRAFT_DOC = "/iams/request.ex?" + _DOC_QUERY + "&_MENU_ACTION_=SAVE"     # 임시저장 다시 열기 · 고치는 창(WRITE-MAP 9 절, 잰 것)
 VIEW = "/iams/document.ex?" + _DOC_QUERY + "&_MENU_ID_=_APPROVAL_&_MENU_ACTION_=NONE"   # 보기만 하는 문서 창 — 단추를 안 세운다
 REUSE_DOC = "/iams/cpltReuse.ex?" + _DOC_QUERY                           # 완료 · 반려 문서의 [재사용] — ⚠ 여는 순간 임시저장이 선다
 CANCELLED_REUSE_DOC = "/iams/reuse.ex?" + _DOC_QUERY                     # 취소된 문서의 [재사용] — 같다
@@ -121,6 +118,22 @@ def live_depts(app) -> set:
 def at(template: str, key: dict) -> str:
     """문서를 받는 주소 하나 — 열쇠 칸 넷을 주소에 싸서 넣는다."""
     return template.format(**{k: urllib.parse.quote(str(key[k]), safe="") for k in KEY_FIELDS})
+
+
+def window(box: dict | None, key: dict, row: dict | None = None) -> str:
+    """문서 창의 앱 안 경로 — 함의 줄(``approval_table.BOXES`` 의 한 줄: 화면 ``screen`` · ``_MENU_ID_`` 의 ``menu_id`` · ``_MENU_ACTION_`` 의
+    ``menu``)과 문서 열쇠로 짓는다. 함의 줄이 ``by_type`` 을 들면 그 함 목록의 줄(``row``)의 APPR_TYPE 이 단추를 고른다. 함이 없으면 보기만
+    하는 창(``VIEW``)."""
+    if box is None:
+        return at(VIEW, key)
+    menu = (box.get("by_type") or {}).get((row or {}).get("APPR_TYPE"), box["menu"])
+    marks = (f"&_MENU_ID_={box['menu_id']}" if box.get("menu_id") else "") + f"&_MENU_ACTION_={menu}"
+    return at(f"{box['screen']}?{_DOC_QUERY}{marks}", key)
+
+
+def attach_name(row: dict) -> str | None:
+    """첨부 줄 하나의 이름 — 원래 이름 · 보이는 이름 · 저장 이름의 차례로 처음 찬 칸."""
+    return row.get("ORGINL_FILE_NM") or row.get("DISP_FILE_NM") or row.get("FILE_NM")
 
 
 def browser(path: str) -> str:
@@ -189,8 +202,8 @@ def sunk(url: str, sink: str) -> str:
     return "사내 세션이 사는 Edge 에 새 창으로 열었다(가짜 회사 — 창 없음)"
 
 
-OPENED_WORDS = {"session": "사내 세션이 사는 Edge(EP 로그인용 창)에 새 창으로 열었다 — 로그인 없이 뜬다",
-                "ordinary": "사람의 평소 Edge 에 새 탭으로 열었다 — 세션이 사는 Edge 가 없어서다. 로그인 화면이 뜨면 거기서 로그인한다"}
+OPENED_WORDS = {ep_session.OPENED_IN_SESSION: "사내 세션이 사는 Edge(EP 로그인용 창)에 새 창으로 열었다 — 로그인 없이 뜬다",
+                ep_session.OPENED_IN_ORDINARY: "사람의 평소 Edge 에 새 탭으로 열었다 — 세션이 사는 Edge 가 없어서다. 로그인 화면이 뜨면 거기서 로그인한다"}
 
 
 def launch(url: str) -> str:
@@ -267,20 +280,12 @@ class App:
 
     # ── 넘김 토큰 ────────────────────────────────────────────────────────
     def _token(self, path: str) -> dict:
-        """``path`` 로 넘기는 SSO 토큰 칸(``SSO_FIELDS``) — 토큰이 없으면 SessionExpired. 있다고 세션이 산 것은 아니다(``_answer`` 가 가린다)."""
-        url = browser(path)
-        try:
-            with self._open(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=self._timeout) as r:
-                form = ep_session.sso_form(decoded(r.read()))
-        except ep_session.Redirected as exc:
-            raise SessionExpired(f"SSO 넘김 화면이 다른 곳으로 보냈다({exc.location}) — 사내 세션이 끊겼다") from exc
-        except urllib.error.HTTPError as exc:
-            raise SessionExpired(f"SSO 넘김 화면이 {exc.code} 로 답했다 — 사내 세션이 끊겼다") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"SSO 서버에 못 닿았다: {exc}") from exc
-        if not form.get("ssoToken"):
-            raise SessionExpired("SSO 넘김 화면에 토큰이 없다 — 사내 세션이 끊겼다")
-        return {k: form[k] for k in SSO_FIELDS if k in form}
+        """``path`` 로 넘기는 SSO 토큰 칸(``ep_session.SSO_FIELDS``) — 토큰이 없으면 SessionExpired. 있다고 세션이 산 것은 아니다(``_answer`` 가 가린다)."""
+        def page() -> str:
+            with self._open(urllib.request.Request(browser(path), headers={"User-Agent": UA}), timeout=self._timeout) as r:
+                return decoded(r.read())
+        form = ep_session.sso_fields(page, SessionExpired, AppError)
+        return {k: form[k] for k in ep_session.SSO_FIELDS if k in form}
 
     # ── 묻기 ─────────────────────────────────────────────────────────────
     def _answer(self, path: str, req: urllib.request.Request) -> bytes:

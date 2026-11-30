@@ -1,7 +1,7 @@
 """맡기기 러너 넷(agy-background · codex-copilot-background · claude-background · claude-lane)이 함께 쓰는 바탕 — 러너마다 같은 사실을
 한 번 셈하는 자리다: 같이 받는 인자와 그 약속(프롬프트 파일 · 작업 자리 · 붙인 파일) · 부르는 법이 틀린 판의 끝 줄 · 띄울 머리
 찾기(npm 셔틀) · 띄워 기다리기 · 날 출력 풀기 · Claude CLI 의 결과 꼴 · 답 파일 쓰기 · 끝 줄과 함께 쓰는 칸 · 도움말의 함께 쓰는
-문단 · git 에 줄 환경. 띄우는 명령 · 그 러너만의 갈래 · 끝 줄의 칸 표 · 종료 코드 표는 러너가 든다. 러너가 여기서 싣는 이름은 곁의
+문단 · git 에 줄 환경 · stderr 곁 파일의 확장자 · agy 의 사용자 에이전트 자리. 띄우는 명령 · 그 러너만의 갈래 · 끝 줄의 칸 표 · 종료 코드 표는 러너가 든다. 러너가 여기서 싣는 이름은 곁의
 ``handout.py`` 한 자리에 적힌다.
 
 부르는 꼴 — 러너는 스킬 홈에 이 스킬과 나란히 깔린다::
@@ -12,8 +12,6 @@
 
 `run(a)` 는 가른 인자에 프롬프트 글(`a.prompt`)과 붙인 파일 글(`a.attached`)이 선 채로 불린다. 부르는 법이 틀렸으면 `Refused(까닭)`
 를, 띄우기 전에 다른 갈래로 멈추면 `Halt(갈래, 까닭)` 를 올린다 — 한 판(`main`)이 그 까닭을 답 파일의 칸 없는 끝 줄로 남긴다.
-
-러너는 창 없이 돌아 말할 곳이 답 파일(`--out`)뿐이다 — 이 파일을 못 실으면 러너가 제 손으로 그 파일에 끝 줄을 남긴다.
 
 러너가 도는 동안 부른 Claude 대화가 식지 않게, 요청이 루프백 프록시를 지나는 자리에서는 그 프록시에 「이 세션(의 이 레인)이
 나를 기다린다」를 알린다(`waiting_notice`). 프록시가 없거나 답이 없으면 아무 일도 없다.
@@ -40,6 +38,9 @@ CREATE_NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 DEFAULT_TIMEOUT_SEC = 1800      # 기본 한도 — 짧은 일도 그대로 둔다(끝나는 대로 돌아온다)
 POLL_SEC = 2                    # 받는 쪽이 끝났나 보는 간격
 STDERR_TAIL_CHARS = 2000        # 실패 때 답 파일에 옮기는 stderr 꼬리
+# stderr 곁 파일의 확장자 — 러너가 답 파일 이름과 제 머리 뒤에 붙인다. .md 로 둔다 — 회사 PC 의 Fasoo 가 .txt 를 감싸 러너가
+# 제 꼬리를 못 읽는다(.md · .json 은 평문으로 남는다)
+ERR_EXT = '.stderr.md'
 SHIM_EXT = ('.cmd', '.bat')     # npm 이 윈도에 까는 실행 껍데기 — 그것이 부르는 것을 바로 띄운다(`npm_head`)
 JS_EXT = ('.js', '.mjs', '.cjs')
 # ── Claude CLI ── 받는 쪽이 Claude CLI 인 러너(claude-background · claude-lane)가 같이 쓰는 그 CLI 의 사실
@@ -53,6 +54,8 @@ CLAUDE_QUOTA_RE = re.compile(r'usage limit|rate[_ ]limit|overloaded|\b429\b|\b52
 CLAUDE_MODEL_RE = re.compile(r'[A-Za-z0-9._:/\[\]-]+')   # `--model` 값의 꼴 — 따옴표 · 공백을 막는다
 # 프롬프트를 표준 입력으로 받아 날 출력을 한 줄에 JSON 하나로 내게 하는 깃발 — `claude_result` 가 읽는 꼴이 이 깃발에 매인다
 CLAUDE_STREAM_ARGS = ('-p', '--output-format', 'stream-json', '--verbose')
+# ── agy ── 사용자 에이전트 자리(홈 아래) — 설치가 리뷰 에이전트를 여기 둔다. 맡길 곳 조회와 agy 러너의 API 홈이 같이 읽는다
+AGY_AGENTS = ('.gemini', 'config', 'agents')
 # ── 끝 줄 ── 러너 넷이 함께 쓰는 칸의 뜻 — 칸 표(`FOOTER_FIELDS`)는 러너가 들고 이 칸들의 줄만 `shared_field` 로 받는다. 칸의 글은
 # `shared_cells` 가 짓는다
 SHARED_FIELDS = {'rc': '종료 코드', 'elapsed': '걸린 시간 — `<N>s` 꼴(초)', 'tokens': '`tokens in=<N> out=<N>` — 입력 · 출력 토큰',
@@ -608,7 +611,7 @@ def notify_waiting(target, session, lane):
 class waiting_notice:
     """러너가 도는 동안 곁 스레드가 `WAIT_EVERY_SEC` 마다 부른 대화를 프록시에 알린다 — 부른 쪽이 Claude 이고(세션 번호가 환경에
     선다) 요청이 루프백 프록시를 지날 때만. 레인 번호는 그 레인의 기록에서 찾고, 못 찾으면 세션만 알린다(프록시는 그 세션의
-    메인을 잇는다). 러너가 끝나거나 죽으면 알림이 멎고, 프록시는 그 뒤 데우기 세 번에서 옛 규칙대로 멈춘다 — 끝을 따로 안
+    메인을 잇는다). 러너가 끝나거나 죽으면 알림이 멎고, 프록시는 그 뒤 데우기 세 번에서 제 규칙대로 멈춘다 — 끝을 따로 안
     알린다. 스레드는 데몬이라 러너의 끝을 붙잡지 않고, 어떤 실패도 러너 쪽으로 새지 않는다(답 파일에 아무것도 안 쓴다)."""
 
     def __init__(self, out, env=None, every=WAIT_EVERY_SEC):

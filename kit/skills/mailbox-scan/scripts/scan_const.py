@@ -8,30 +8,26 @@ from __future__ import annotations
 import pathlib
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent   # 이 스킬의 스크립트 자리
-SCAN_ENTRY = "scan.py"                                  # 명령 입구 — 일일 보고의 시계 · 대화가 이 파일을 부른다
-SCAN_PY = SCRIPT_DIR / SCAN_ENTRY                       # 이 스캔의 입구 — 옛 판이 건 작업이 이 스캔을 부르나를 대는 자리
+SCAN_ENTRY = "scan.py"                                  # 명령 입구 — 일일 보고의 시계 · 대화 · 사용자가 켠 스캔 예약이 이 파일을 부른다
+SCAN_PY = SCRIPT_DIR / SCAN_ENTRY                       # 이 스캔의 입구 — 켠 예약이 부르는 자리이자, 걸린 작업이 이 스캔을 부르나를 대는 자리
 
-# ── 자리 — 사용자 폴더. 메일 비서 스킬(스캔 · 정리 · 업무 파악 · 일일 보고)이 함께 쓰는 자리이고 원본은 여기다 ──────────
-# 바꾸면 사본 둘(mailbox-tidy `scripts/journal_const.py` · mailbox-work `scripts/work.py` 의 같은 이름)을 함께 바꾼다 — 서로의 코드를 안 싣는다
-HOME_ENV = "MAIL_SECRETARY_HOME"         # 개발 · 검사가 사용자 폴더를 바꿀 때만 준다
-HOME_NAME = "mail-secretary"             # %LOCALAPPDATA% 아래의 사용자 폴더 이름
+# ── 자리 — 사용자 폴더(메일 비서 넷이 함께 쓰는 자리 — 곁의 `secretary_base.home`) 안의 스캔 자리와 그 파일 ──────────
 SCAN_DIR = "mailbox-scan"                # 사용자 폴더 안의 스캔 자리 — 이 스킬의 파일은 다 여기 산다
 STATE_FILE = "state.json"                # 메일함의 지금 모습 한 장 · 이음점 · 세션 상태 — 새 파일에 다 쓴 뒤 바꿔 끼운다
 EVENTS_FILE = "events.jsonl"             # 새 메일 · 바뀜 — 덧붙이기만
 RUNS_FILE = "runs.jsonl"                 # 판마다의 값(때 · 손 부르기 · 줄 · 초 · 끝 · 전체를 다 본 판의 받은편지함 셈) — 덧붙이기만
 PENDING_FILE = "pending.json"            # 다 못 본 지금 모습 판의 다 본 상자들 — 다음 판이 잇는다
 LOCK_FILE = "scan.lock"                  # 도는 판 하나 — 그 판의 열쇠와 시작 시각
-TASK_XML_FILE = "mailbox-scan-task.xml"  # 옛 판이 작업 스케줄러에 건 정의의 사본 — 거둘 때 함께 걷는다
+TASK_XML_FILE = "mailbox-scan-task.xml"  # 작업 스케줄러에 건 정의의 사본 — 켤 때 쓰고, 옛 판의 예약을 거둘 때 함께 걷는다
 FORMAT = 1                               # 스캔 파일의 꼴 번호 — 칸을 바꾸면 올린다(읽는 쪽이 모르는 판을 안 읽는다)
 STATUS_FORMAT = 1                        # `status --json` 의 꼴 번호 — 칸의 이름이나 뜻을 바꾸면 올린다(읽는 프로그램이 모르는 꼴을 안 믿게)
 
 # 판의 갈래와 끝 — 판 기록(`runs.jsonl`)과 지금 모습의 `last_run` 에 적힌다. 쓰는 쪽(scan.py)과 읽는 쪽(reader.py)이 이 이름으로 가른다
 MODE_FULL, MODE_NEW = "full", "new"
 RUN_DONE, RUN_FIRST, RUN_PARTIAL, RUN_SESSION, RUN_BUSY = "done", "first", "partial", "session", "busy"
-RUN_HAND_MISSING, RUN_HAND_OLD, RUN_HAND_ERROR, RUN_SHAPE, RUN_SWAP = "hand-missing", "hand-old", "hand-error", "shape", "swap-failed"
+RUN_HAND_MISSING, RUN_HAND_ERROR, RUN_SHAPE, RUN_SWAP = "hand-missing", "hand-error", "shape", "swap-failed"
 # 멈춘 판의 다음 걸음 — 판 끝 한 줄(scan_words) · 읽는 명령의 상태 줄(reader) · 거는 명령(scan_setup)이 저마다의 말 틀에 끼운다
 NEXT_HAND_MISSING = "--hand 로 company-mail 의 scripts/mail.py 를 준다"
-NEXT_HAND_OLD = "PAISetup 을 다시 깔아 손을 새 판으로 올린다"
 RUN_UNREAD = "unreadable"                # 판이 기대는 파일(지금 모습 · 정리 스킬의 잡아 둔 바꿈)이 있는데 못 읽어 아무것도 안 쓰고 멈췄다
 
 # 메일함 정리 스킬의 기록 — 비서가 바꾼 것을 「비서가 한 일」로 가르려고 읽기만 한다. 꼴의 원본은 스킬 `mailbox-tidy` 의 `scripts/journal_const.py`(이름)와 `scripts/journal_store.py`(쓰는 손)
@@ -42,10 +38,10 @@ TIDY_HELD_FILE = "mailbox-tidy-held.json"
 # 스킬 뿌리를 찾는 차례 — 환경변수가 있으면 그 뿌리 하나, 없으면 설치가 스킬을 놓는 도구 홈을 차례로
 SKILLS_ENV = "SECRETARY_SKILLS"
 SKILL_HOMES = ((".claude", "skills"), (".agents", "skills"), (".gemini", "config", "skills"))
-# 회사 메일 손의 자리 · 종료 값 · 시한 · 로그인이 사는 스킬 · 세션 답 낱말 · 다음 걸음 — 일일 보고의 시계와 같은 사실이라 곁의 `hand_facts`
-# (원본)가 든다
-from hand_facts import (HAND_EXIT_CONFIG, HAND_EXIT_FAIL, HAND_EXIT_OK, HAND_EXIT_SESSION, HAND_SCRIPT, HAND_SKILL,  # noqa: E402,F401
-                        HAND_TIMEOUT_S, NEXT_LOGIN, SESSION_LIVE, SESSION_LOST, SESSION_SKILL)
+# 회사 메일 손의 자리 · 깃발 · 종료 값 · 멈춘 까닭의 이름 · 시한 · 로그인이 사는 스킬 · 세션 답 낱말 · 다음 걸음 — 메일함 정리 · 일일 보고의
+# 시계와 같은 사실이라 곁의 `hand_facts`(메일함 정리의 원본을 베낀 사본)가 든다
+from hand_facts import (HAND_EXIT_CONFIG, HAND_EXIT_FAIL, HAND_EXIT_OK, HAND_EXIT_SESSION, HAND_JSON, HAND_SCRIPT,  # noqa: E402,F401
+                        HAND_SKILL, HAND_TIMEOUT_S, HAND_WHY_NO_FOLDER, NEXT_LOGIN, SESSION_LIVE, SESSION_LOST, SESSION_SKILL)
 HAND_ENV = "MAILBOX_SCAN_HAND"           # 손의 자리를 굳히는 환경변수 — 예약 실행은 명령줄의 --hand 로 준다
 # 보낸 분의 신원 — 주소록 스킬(company-directory)의 신원 명령을 명령으로 부른다(그 코드를 싣지 않는다). 찾는 차례는 `IDENTITY_ENV` → 회사 메일
 # 손과 같은 스킬 뿌리. 다시 묻는 날 · 한 부름이 서버에 묻는 주소의 위는 그 명령이 든다 — 스캔은 판마다 주소를 다 주고 그 답을 받아 적는다
@@ -74,11 +70,14 @@ PAGES_MOST = 200         # 상자 하나에서 청하는 쪽의 안전 상한 �
 SINCE_PAGES_MOST = 60    # 「이 시각 뒤」 목록을 --start 로 잇는 쪽의 안전 상한 — 같은 고장에서 멈춘다(한 쪽이 답의 크기만큼 담아 쪽 수가 적다)
 
 # ── 주기 · 상한 — 회사에서 한 판의 값을 재면 고친다 ───────────────────────────────────────────
+EVERY_MIN = 15           # 사용자가 켠 스캔 예약의 기본 주기(분) — 켜실 때 바꾼다(회사에서 한 판의 값을 재기 전의 기본값)
 FULL_EVERY_MIN = 120     # 메일함 전체를 다시 보는 주기(분) — 상자마다 손을 두 번 넘게 불러 무겁다. 아래 PENDING_MAX_MIN 보다 짧아야 다 못 본 판을
                          # 다음 전체 판이 잇는다(회사에서 한 판의 값을 재기 전의 기본값)
 RUN_BUDGET_S = 15 * 60   # 한 판이 손을 부르는 시간의 상한 — 넘으면 다 본 상자까지 적고 다음 판이 잇는다
 LOCK_STALE_S = RUN_BUDGET_S + HAND_TIMEOUT_S + IDENTITY_TIMEOUT_S + IDENTITY_PULL_TIMEOUT_S + 60   # 이보다 오래된 잠금은 잠 · 꺼짐 · 멈춘 판이
                          # 남긴 것이다 — 풀고 돈다. 판은 손의 상한 뒤에 신원 명령 둘을 잠금을 쥔 채 부른다
+TASK_TIME_LIMIT_MIN = LOCK_STALE_S // 60 + 1   # 작업 스케줄러가 켠 예약의 한 판을 끊는 시한 — 잠금의 낡음보다 길어야 스캔이 제 상한으로
+                         # 먼저 멈추고, 끊긴 판의 잠금은 다음 판이 낡음으로 푼다
 LOCK_WAIT_POLL_S = 2     # `run --wait` 가 도는 판의 잠금을 다시 쥐어 보는 사이(초) — 판은 몇 분이 들어 이 사이는 조금 늦음으로만 보인다. 사이마다
                          # 잠들어 기다려 CPU 를 안 쓴다
 PENDING_MAX_MIN = 180    # 다 못 본 지금 모습 판을 잇는 기한 — 넘은 상자 그림은 너무 낡아 버리고 처음부터 본다. 전체 주기(`--full-every`)는

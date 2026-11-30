@@ -11,17 +11,7 @@ import pathlib
 from collections.abc import Sequence
 from typing import Any
 
-from journal_const import (ATOMIC_SUFFIX, HELD_FILE, HELD_KEY, HOME_ENV, HOME_NAME, LOG_FILE, PLANS_FILE, SHOWN_FILE,
-                           UNKNOWN)
-
-
-def home() -> pathlib.Path:
-    """사용자 폴더 — `MAIL_SECRETARY_HOME` 이 있으면 그 자리, 없으면 `%LOCALAPPDATA%\\mail-secretary`."""
-    override = os.environ.get(HOME_ENV, "").strip()
-    if override:
-        return pathlib.Path(override)
-    local = os.environ.get("LOCALAPPDATA", "").strip()
-    return (pathlib.Path(local) if local else pathlib.Path.home() / "AppData" / "Local") / HOME_NAME
+from journal_const import ATOMIC_SUFFIX, HELD_FILE, HELD_KEY, LOG_FILE, PLANS_FILE, SHOWN_FILE, UNKNOWN
 
 
 def _write_atomic(path: pathlib.Path, text: str) -> None:

@@ -4,7 +4,7 @@
 #>
 
 # ── 남긴 글자의 자리 · 꼴 — 남기고 찾는 규칙은 office-keep.ps1 이 든다 ──────────────────────
-# .md 다 — Fasoo 가 .txt 는 감싼다
+# .md 다 — Fasoo 는 .txt · .csv 는 감싸고 .md · .json 은 평문으로 둔다
 $KEPT_TEXT_DIR_ENV = 'DRM_READ_TEXT_DIR'
 $KEPT_SPLIT = "`n---`n"                # 남긴 파일에서 머리와 글자를 가르는 줄
 $KEPT_TEXT_EXT = '.md'
@@ -16,8 +16,6 @@ $KEPT_PRINT_CHARS = 12                 # 지문 — SHA-256 의 앞 몇 자
 $PLACE_OUTLINE = 'outline'
 $PLACE_READ = 'read'
 $PLACE_DATA = 'data'
-# 셈할 자료의 꼴 — Fasoo 가 감싸지 않는 꼴이다(.md 와 같다 · .txt · .csv 는 감싼다)
-$DATA_EXT = '.json'
 # 고름 열쇠 — 고름이 없는 부름의 낱말 · 파일 이름에 싣는 고름 글의 한도 · 뒤에 붙이는 고름 글 지문(SHA-256)의 앞 몇 자. 지문이 고름
 # 글 그대로를 재므로, 파일 이름에 못 드는 글자를 바꿔 적거나 잘라도 다른 고름이 같은 이름으로 서지 않는다
 $PICK_KEY_ALL = 'all'
@@ -54,6 +52,9 @@ $ECM_REFUSAL = ('문서함(ECM) 에이전트가 받은 파일이다 — 이 스�
 # 싣는 것은 바탕(office-base.ps1)이다 — 값 파일을 못 읽거나 표가 비면 그 자리에서 던진다(표 없이는 어느 파일도 못 읽는다)
 $HANDLER_FILE = Join-Path $PSScriptRoot 'handler.json'
 $HANDLER_KEY = 'handler'
+# 답의 꼴 — 곁의 값 파일 answer.json 이 든다: 받는 확장자가 아닌 파일의 실패 줄 머리 · -OutDir 의 셈할 자료 꼴 · 판독 쪽 그림 이름 · 글 맨 위
+# 목차 표의 머리. 다른 스킬(company-ecm)이 같은 파일에서 읽어 이 손의 답을 가르므로 그 파일 한 자리다. 싣는 것은 바탕(office-base.ps1)이다
+$ANSWER_FILE = Join-Path $PSScriptRoot 'answer.json'
 $PROCESS_OF = @{ 'Word' = 'WINWORD'; 'Excel' = 'EXCEL'; 'PPT' = 'POWERPNT' }
 # 앱이 파일을 못 열었다는 예외의 표지(Exception.Data 열쇠) — 읽기 전용 열기가 달고 글자 입구가 실패 줄의 다음 걸음을 고른다
 $OPEN_FAILED_KEY = 'DrmRead.OpenFailed'
@@ -87,8 +88,6 @@ $XL_OUTLINE_ROWS = 8
 # Range.Value 의 인자(xlRangeValueDefault) — 셈할 자료는 이것으로 받는다. 칸마다 제 서식대로 날짜 칸은 날짜(DateTime) · 통화 칸은
 # Decimal 로 와서, 열마다 서식 하나를 묻는 읽을 글과 달리 날짜와 수가 섞인 열도 칸마다 맞다(Value2 는 다 수로 준다)
 $XL_RANGE_VALUE_DEFAULT = 10
-# 목차 표의 머리 — 엑셀 · 파워포인트 글의 맨 위에 선다. 남긴 글자에 이 머리가 없으면 목차 앞의 판이 남긴 것이라 쓰지 않는다
-$OUTLINE_HEAD = '## 목차'
 # 워드 — 목차에 드는 머리말의 깊이(개요 수준 1 ~ 이 값). 그보다 깊은 머리말은 본문으로 읽힌다
 $WORD_HEAD_DEPTH = 3
 # 목차 한 줄에 싣는 머리말의 글자 수
@@ -221,10 +220,9 @@ $SCAN_BG_MAX = 238
 # 쪽이 통째인가 — 상태 막대의 쪽 크기 글(「210 x 297 밀리미터」)에서 읽은 세로/가로 비와 자른 쪽의 비가 이만큼 안에서 맞으면 통째다
 $PAGE_SIZE_PATTERN = '([\d.,]+)\s*x\s*([\d.,]+)\s*\S+'
 $SCAN_ASPECT_SLACK = 0.03
-# 판독기 — 언어 · 쪽 그림의 이름(문서 자리에 남는다) · 남기지 않는 판의 임시 하위 폴더
+# 판독기 — 언어 · 남기지 않는 판의 임시 하위 폴더
 $OCR_LANG = 'ko'
 $OCR_WAIT_MS = 60000
-$SCAN_SHOT_NAME = 'scan-page-{0:D3}{1}.png'
 $SCAN_TEMP_SUB = 'drm-scan'
 # 판독 부름의 고름 글 꼬리 — 같은 쪽의 워드 읽기와 재료가 안 섞인다
 $PICK_OCR = 'ocr'

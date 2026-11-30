@@ -1,16 +1,17 @@
 """전자결재 스킬의 표 — 출발 × 바꿀 것 × 끝(``STARTS`` · ``CHANGES`` · ``NOT_YET`` · ``ENDS``) · 읽기(``READS``) · 결재함(``BOXES``) ·
-화면의 코드 값(``GRADES`` · ``KEEPS``). 입구(approval.py)와 손 셋이 함께 읽는 한 자리라 입구 밑 · 손 밑에 산다 — 아무 손도 입구를 싣지 않는다.
+화면의 코드 값(``GRADES`` · ``KEEPS``) · 답을 찍는 꼴(``INDENT``). 입구(approval.py)와 손 셋이 함께 읽는 한 자리라 입구 밑 · 손 밑에 산다 — 아무 손도 입구를 싣지 않는다.
 이 파일은 표만 든다(칸의 꼴은 ``ep_command`` 의 ``Start`` · ``Change`` · ``NotYet``). 입구가 ep-login 의 자리를 ``sys.path`` 에 넣은 뒤 싣는다.
 """
 
 from __future__ import annotations
 
-from ep_command import Change, NotYet, Start
+from ep_command import PEOPLE_HELP, Change, NotYet, Start
 
 ON_SCREEN = "그 문서 창에서 사람이 한다 — open <문서> 로 띄운다"
 GRADES = {"S": "기밀", "A": "사외비A", "B": "사외비B", "C": "일반"}          # 화면 「보안 등급」(searchOpenGrade) — 앱 기본은 A
 KEEPS = ("6M", "1Y", "3Y", "5Y", "10Y", "UNLIMITED")                      # 화면 「보존 기한」(PERIOD 코드) — 앱 기본은 5Y
 PEOPLE_META = "people.json"
+INDENT = 1                         # 답(JSON)을 찍는 들여쓰기 — 답의 크기도 이 꼴로 센다(입구의 finish · 손의 fit_rows · fit_text)
 
 
 # ── 손가락의 표 — 출발 × 바꿀 것 × 끝. 손가락을 더하거나 빼는 일은 이 표의 줄과 그 일을 하는 손 하나다(칸의 꼴은 ep_command) ──────
@@ -23,7 +24,6 @@ STARTS = {
     "draft": Start("임시저장 고치기", "임시저장 문서의 창 — box drafts 줄의 id 그대로", "--draft"),
 }
 ALL = tuple(STARTS)
-PEOPLE = f"사람 파일 — 주소록(스킬 company-directory)의 찾기가 --out 에 쓴 {PEOPLE_META} 그대로(여러 번 준다 · 준 차례가 결재 차례)"
 CHANGES = {
     "form": Change((("--form", {"metavar": "FORM_ID"}),), ("new",), "양식 — forms 의 FORM_ID(자유 품의서 IA011 · 결재자 여럿이면 IA037 일반품의서)",
                    "양식은 새 문서에서만 고른다 — 다른 양식으로 쓰려면 --form 으로 새로 짓는다", need=("new",)),
@@ -32,9 +32,9 @@ CHANGES = {
     "approvers": Change((("--approvers", {"nargs": "+", "metavar": PEOPLE_META}),), ALL,
                         "결재선 — 나 다음의 사람들, 차례대로. 마지막이 결재 · 사이는 같은 부서면 검토 · 남의 부서면 협조. 주면 결재선을 통째로 갈고, "
                         "안 주면 출발의 결재선(새 문서는 앱이 주는 기본선 — 나와 윗사람) 그대로. 다단결재가 아닌 업무(품의서 IA011 · 양식결재 IA02 · 정보보호 IA04)는 "
-                        "결재자 한 명. " + PEOPLE, unmeasured=ALL),
-    "agree": Change((("--agree", {"nargs": "+", "metavar": PEOPLE_META}),), ALL, "합의 — 결재선 끝 사람 앞에 같은 차례로 선다. 주면 합의를 통째로 간다. " + PEOPLE, unmeasured=ALL),
-    "refs": Change((("--refs", {"nargs": "+", "metavar": PEOPLE_META}),), ALL, "참조 — 주면 참조를 통째로 간다. " + PEOPLE, unmeasured=ALL),
+                        "결재자 한 명. " + PEOPLE_HELP, unmeasured=ALL),
+    "agree": Change((("--agree", {"nargs": "+", "metavar": PEOPLE_META}),), ALL, "합의 — 결재선 끝 사람 앞에 같은 차례로 선다. 주면 합의를 통째로 간다. " + PEOPLE_HELP, unmeasured=ALL),
+    "refs": Change((("--refs", {"nargs": "+", "metavar": PEOPLE_META}),), ALL, "참조 — 주면 참조를 통째로 간다. " + PEOPLE_HELP, unmeasured=ALL),
     "link": Change((("--link", {"action": "append", "metavar": "문서"}),), ALL, "관련 문서 — 지난 결재 문서의 id(box · read 줄의 id 그대로 · 여러 번). 주면 관련 문서를 통째로 간다", unmeasured=ALL),
     "grade": Change((("--grade", {"choices": list(GRADES)}),), ALL, "보안 등급 — " + " · ".join(f"{k} {v}" for k, v in GRADES.items())),
     "private": Change((("--private", {"choices": ["Y", "N"]}),), ALL, "비공개 — Y 비공개 · N 공개(기본은 양식마다)"),

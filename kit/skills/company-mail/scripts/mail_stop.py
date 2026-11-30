@@ -33,13 +33,15 @@ NEXT_WORDS = {
 
 class Stop(Exception):
     """명령을 멈춘다 — ``code`` 가 종료 값, 메시지가 사람에게 낼 글이다. ``stepped`` 는 그 글이 제 다음 걸음을 드나다 — 글을 지은 자리가
-    안다. 참이면 글 그대로, 거짓이면 종료 값의 걸음(``NEXT_WORDS``)을 붙인다. 남의 멈춤(형제 스킬 ep-login 의 ``ep_command.Stop``)을
-    다시 싣는 자리는 그 멈춤의 ``stepped`` 를 그대로 옮긴다 — 글을 뒤져 걸음을 가리지 않는다."""
+    안다. 참이면 글 그대로, 거짓이면 종료 값의 걸음(``NEXT_WORDS``)을 붙인다. ``why`` 는 다른 코드가 가르는 멈춤의 이름이다(``mail.py
+    --json`` 의 ``why`` · 이름이 없으면 빈 글자) — 그 코드가 글을 뒤지지 않게 멈추는 자리가 단다. 남의 멈춤(형제 스킬 ep-login 의
+    ``ep_command.Stop``)을 다시 싣는 자리는 그 멈춤의 ``stepped`` 를 그대로 옮긴다 — 글을 뒤져 걸음을 가리지 않는다."""
 
-    def __init__(self, code: int, message: str, *, stepped: bool = False):
+    def __init__(self, code: int, message: str, *, stepped: bool = False, why: str = ""):
         super().__init__(message)
         self.code = code
         self.stepped = stepped
+        self.why = why
 
     def said(self) -> str:
         """사람에게 낼 글 — 제 걸음을 안 들었으면 종료 값의 걸음을 붙인다. 0 이 아닌 끝은 늘 다음 걸음을 한 번 든다."""

@@ -64,22 +64,22 @@
 <!-- drawn:piece-map · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 | 조각 | 맡은 일 | 싣는 곁 조각 | 다른 스킬에서 싣는 것 |
 |---|---|---|---|
-| `unattended/clock.py` · 입구 | 정한 시각의 시계 — 일일 보고를 정한 시각마다 사람 없이 띄우고, 보고 창에서 고르신 것 · 누르신 「일정에 넣기」를 받는 작업과 그 시각표를 걸고 · 보이고 · 내린다. | `cli` · `unattended/clock_setup` · `unattended/clock_tick` · `unattended/loan` · `unattended/scan_door` · `unattended/unattended_const` | — |
-| `ticks.py` · 입구 | 보고 창에서 누르신 것을 로그인 Edge 에서 거둔다 — 일일 보고 스킬의 거두는 손. 「끝났음」 · 푸신 「끝났음」은 가장 늦은 보고 글의 「끝났다고 하신 것」 · 「안 끝났다고 하신 것」에, 「내일 다시」 · 「이런 건 빼기」 · 「다시 넣기」는 보고 맞춤 파일(곁의 `prefs.py`)에 옮기고, 끝에 이 보고가 보고에서 빼는 것 · 오늘 돌아온 것 · 아직 미룬 것을 댄다. | `brief_const` · `brief_files` · `brief_inline` · `brief_sections` · `cli` · `clock` · `edge` · `prefs` · `prefs_file` · `press_kinds` · `presses` · `report_reads` · `state` · `store` · `window_door` | — |
-| `window.py` · 입구 | 보고 글(md)을 보고 창의 틀에 채워 그날의 HTML 로 남기고, 그 글을 곁에 남기고, 브라우저로 띄운다 — 일일 보고 스킬의 내는 손. | `asks` · `brief_const` · `brief_files` · `brief_inline` · `brief_sections` · `brief_text` · `cli` · `clock` · `edge` · `finish` · `hand_wanted` · `prefs_file` · `presses` · `render` · `render_mail` · `state` · `store` · `window_words` | — |
-| `unattended/handed.py` · 입구 | 맡긴 일 — 보고 창에서 사람이 골라 맡긴 일들을 작업 폴더에서 claude 한 번으로 차례로 하게 뒤에 띄우고, 도는 동안 일마다의 끝을 프로그램이 읽는 기록으로 낸다. | `clock` · `detach` · `proc_base` · `unattended/brief_schedule` · `unattended/launch_base` · `unattended/loan` · `unattended/scan_door` · `unattended/session_login` · `unattended/unattended_const` · `unattended/unattended_store` | — |
-| `prefs.py` · 입구 | 보고 맞춤의 대화 명령 — 사용자가 대화에서 「이런 건 빼기」 · 「내일 다시」 하신 것을 보고 맞춤 파일에 보이고 더하고 걷고, 열린 보고 창에 바로 알린다. | `brief_const` · `brief_inline` · `cli` · `clock` · `prefs_file` · `state` | — |
-| `unattended/away_sender.py` · 입구 | 자리 밖에서 보기의 보내는 손 — 시계 판이 사람 없이 띄운 보고가 지은 보고 한 장을 메일 한 장으로 지어 표준 입력으로 주면, 사용자가 켤 때 적어 둔 본인 주소 하나를 받는 사람과 보내는 사람으로 삼아 회사 메일 손의 사내 중계(`mailer.py` 의 `send`)로 한 통 보낸다. | `unattended/brief_schedule` · `unattended/unattended_const` · `unattended/unattended_store` | company-mail 의 `mailer` |
+| `unattended/clock.py` · 입구 | 정한 시각의 시계 — 일일 보고를 정한 시각마다 사람 없이 띄우고, 보고 창에서 고르신 것 · 누르신 「일정에 넣기」를 받는 작업과 그 시각표를 걸고 · 보이고 · 내린다. | `cli` · `secretary_base` · `unattended/clock_setup` · `unattended/clock_tick` · `unattended/loan` · `unattended/scan_door` · `unattended/unattended_const` | — |
+| `ticks.py` · 입구 | 보고 창에서 누르신 것을 로그인 Edge 에서 거둔다 — 일일 보고 스킬의 거두는 손. 「끝났음」 · 푸신 「끝났음」은 가장 늦은 보고 글의 「끝났다고 하신 것」 · 「안 끝났다고 하신 것」에, 「내일 다시」 · 「이런 건 빼기」 · 「다시 넣기」는 보고 맞춤 파일(곁의 `prefs.py`)에 옮기고, 끝에 이 보고가 보고에서 빼는 것 · 오늘 돌아온 것 · 아직 미룬 것을 댄다. | `brief_const` · `brief_files` · `brief_inline` · `brief_sections` · `cli` · `clock` · `edge` · `prefs` · `prefs_file` · `press_kinds` · `presses` · `report_reads` · `secretary_base` · `state` · `store` · `window_door` | — |
+| `window.py` · 입구 | 보고 글(md)을 보고 창의 틀에 채워 그날의 HTML 로 남기고, 그 글을 곁에 남기고, 브라우저로 띄운다 — 일일 보고 스킬의 내는 손. | `asks` · `brief_const` · `brief_files` · `brief_inline` · `brief_put` · `brief_sections` · `brief_text` · `cli` · `clock` · `edge` · `finish` · `hand_wanted` · `prefs_file` · `presses` · `render` · `render_mail` · `secretary_base` · `state` · `store` · `task_kinds` · `window_words` | — |
+| `unattended/handed.py` · 입구 | 맡긴 일 — 보고 창에서 사람이 골라 맡긴 일들을 작업 폴더에서 claude 한 번으로 차례로 하게 뒤에 띄우고, 도는 동안 일마다의 끝을 프로그램이 읽는 기록으로 낸다. | `asks` · `brief_const` · `clock` · `detach` · `proc_base` · `secretary_base` · `unattended/brief_schedule` · `unattended/launch_base` · `unattended/loan` · `unattended/scan_door` · `unattended/session_login` · `unattended/unattended_const` · `unattended/unattended_store` | — |
+| `prefs.py` · 입구 | 보고 맞춤의 대화 명령 — 사용자가 대화에서 「이런 건 빼기」 · 「내일 다시」 하신 것을 보고 맞춤 파일에 보이고 더하고 걷고, 열린 보고 창에 바로 알린다. | `brief_const` · `brief_inline` · `cli` · `clock` · `prefs_file` · `secretary_base` · `state` | — |
+| `unattended/away_sender.py` · 입구 | 자리 밖에서 보기의 보내는 손 — 시계 판이 사람 없이 띄운 보고가 지은 보고 한 장을 메일 한 장으로 지어 표준 입력으로 주면, 사용자가 켤 때 적어 둔 본인 주소 하나를 받는 사람과 보내는 사람으로 삼아 회사 메일 손의 사내 중계(`mailer.py` 의 `send`)로 한 통 보낸다. | `secretary_base` · `unattended/brief_schedule` · `unattended/unattended_const` · `unattended/unattended_store` | company-mail 의 `mailer` |
 | `unattended/clock_tick.py` | 시계 한 판의 겉 — 작업 스케줄러가 주기마다 부르는 `clock.py tick` 의 손. OS 잠금을 쥐고, 옛 파일을 옮겨 받고, 그날 장부를 읽어 이 판의 때를 먼저 적은 뒤 판 한 번(`clock_round.round_lines`)을 하고 장부를 다시 쓴다. | `clock` · `oslock` · `unattended/clock_book` · `unattended/clock_round` · `unattended/scan_door` · `unattended/take_over` · `unattended/unattended_const` · `unattended/unattended_store` | — |
 | `unattended/clock_round.py` | 정한 시각의 시계 한 판 — 자리 밖에서 보기의 메일 → 보고 창에서 고르신 것 → 지금 칸의 띄우기 → 「일정에 넣기」 누름 거두기를 이 차례로 엮고 맨 끝에 사람의 로그인을 돌려준다. | `clock` · `ticks` · `unattended/away_mail` · `unattended/brief_day` · `unattended/brief_kinds` · `unattended/brief_schedule` · `unattended/brief_slots` · `unattended/brief_state` · `unattended/brief_told` · `unattended/brief_window` · `unattended/brief_words` · `unattended/claude_launch` · `unattended/loan` · `unattended/scan_door` · `unattended/session_login` · `unattended/unattended_const` · `unattended/window_link` · `window_door` | — |
 | `unattended/clock_setup.py` | 시계 걸기 · 보고 시각표 · 보기 · 끄기 · 옮겨 받기 — `clock.py register · at · off · away · window-times · status · unregister · adopt` 의 손. 작업 스케줄러의 시계 작업 하나(`clock_task`)와 보고 시각표(`brief_schedule`)를 걸고 · 보이고 · 내린다. | `clock` · `unattended/away_mail` · `unattended/brief_schedule` · `unattended/brief_slots` · `unattended/brief_status` · `unattended/brief_window` · `unattended/brief_words` · `unattended/claude_launch` · `unattended/clock_book` · `unattended/clock_task` · `unattended/launch_base` · `unattended/scan_door` · `unattended/session_login` · `unattended/take_over` · `unattended/task_base` · `unattended/unattended_const` · `unattended/unattended_store` · `unattended/window_link` | — |
-| `unattended/away_mail.py` | 자리 밖에서 보기 — 켠 PC 에서 사람 없이 띄운 보고가 남긴 보고 글 한 장을 칸마다 한 통 본인 메일로 보내고, 켜고 끄기를 건다. | `clock` · `proc_base` · `state` · `unattended/brief_day` · `unattended/brief_kinds` · `unattended/brief_reports` · `unattended/brief_schedule` · `unattended/brief_slots` · `unattended/brief_state` · `unattended/brief_told` · `unattended/brief_words` · `unattended/clock_book` · `unattended/unattended_const` · `unattended/unattended_store` · `unattended/window_link` | — |
+| `unattended/away_mail.py` | 자리 밖에서 보기 — 켠 PC 에서 사람 없이 띄운 보고가 남긴 보고 글 한 장을 칸마다 한 통 본인 메일로 보내고, 켜고 끄기를 건다. | `clock` · `proc_base` · `secretary_base` · `state` · `unattended/brief_day` · `unattended/brief_kinds` · `unattended/brief_reports` · `unattended/brief_schedule` · `unattended/brief_slots` · `unattended/brief_state` · `unattended/brief_told` · `unattended/brief_words` · `unattended/clock_book` · `unattended/unattended_const` · `unattended/unattended_store` · `unattended/window_link` | — |
 | `unattended/brief_status.py` | status 의 보고 예약 줄 — 걸었나 · 자리 밖에서 보기 · 경고 · 지난날 · 오늘 로그인 · 오늘 돌려준 로그인 · 시각마다 오늘 어떻게 됐나를 차례로 엮는다. | `clock` · `unattended/brief_schedule` · `unattended/brief_slots` · `unattended/brief_state` · `unattended/brief_told` · `unattended/brief_words` · `unattended/loan` | — |
 | `finish.py` | 보고 글을 남기기 전에 코드가 든 값으로 마무리한다 — 창을 여는 손(`window.py`)이 모델이 쓴 글을 받아 창을 짓기 전에 부른다. | `brief_cards` · `brief_const` · `brief_files` · `brief_inline` · `brief_put` · `brief_sections` · `brief_tasks` · `brief_text` · `prefs` · `prefs_file` · `presses` · `store` | — |
-| `render.py` | 보고 창을 그린다 — 읽은 보고 글(`brief_text.Report`)과 창이 보이는 지금 모습을 보고 창의 HTML(`build` · 틀 `assets/report.html` · 스크립트 `assets/report.js`)로. 같은 글의 메일 한 장은 곁의 `render_mail.py` 가, 둘이 함께 쓰는 줄 안의 한 걸음(`inline_walk`)은 `render_base.py` 가 든다 — 이 파일은 창의 겉(`WindowSkin`)만 끼운다. | `brief_cards` · `brief_const` · `brief_inline` · `brief_people` · `brief_sections` · `brief_tasks` · `brief_text` · `clock` · `prefs` · `prefs_file` · `render_base` · `task_kinds` | — |
+| `render.py` | 보고 창을 그린다 — 읽은 보고 글(`brief_text.Report`)과 창이 보이는 지금 모습을 보고 창의 HTML(`build` · 틀 `assets/report.html` · 스크립트 `assets/report.js`)로. 같은 글의 메일 한 장은 곁의 `render_mail.py` 가, 둘이 함께 쓰는 줄 안의 한 걸음(`inline_walk`)은 `render_base.py` 가 든다 — 이 파일은 창의 겉(`WindowSkin`)만 끼운다. | `brief_cards` · `brief_const` · `brief_inline` · `brief_people` · `brief_sections` · `brief_tasks` · `brief_text` · `clock` · `prefs` · `prefs_file` · `records` · `render_base` · `task_kinds` | — |
 | `report_reads.py` | 보고를 짓는 쪽이 거두는 손(`ticks.py`)의 끝 줄 앞에서 읽을 무리 — 맞춤(보고에서 빼는 것 · 돌아온 것 · 미룬 것), 그리고 가장 늦은 보고 글 뒤에 창에서 누르신 「일정에 넣기」의 끝과 맡기신 일의 끝. 「지난 보고 뒤」는 가장 늦은 보고 글의 이름에서 한 번 읽고, 두 기록은 저마다 제 시계의 꼴로 견준다. | `brief_const` · `brief_files` · `clock` · `presses` · `records` | — |
 | `unattended/brief_told.py` | 그날 장부와 아직 말하지 않은 칸 — 그날 장부를 열 때 지난날 건너뛴 칸의 줄을 남기고, 띄우는 보고의 부탁 글에 실을 줄을 엮는 손. | `unattended/brief_day` · `unattended/brief_slots` · `unattended/brief_state` · `unattended/brief_words` | — |
-| `presses.py` | 보고 창에서 누르신 것을 누름 종류 표(`KINDS` — 열쇠 · 거둘 때인가 · 할 일 · 돌려 적을 칸)대로 거둬 그 할 일을 부르고 끝을 그 창에 돌려 적는다 — 일일 보고 스킬의 창 곁의 손. 「일정에 넣기」는 사람이 누른 카드의 값과 열쇠로만 일정 손(형제 스킬 company-calendar 의 `add`)을 부른다. | `asks` · `brief_const` · `brief_inline` · `brief_put` · `brief_tasks` · `cli` · `clock` · `detach` · `edge` · `hand_wanted` · `oslock` · `press_kinds` · `proc_base` · `records` · `runs` · `state` · `store` · `task_kinds` · `unattended_link` | — |
+| `presses.py` | 보고 창에서 누르신 것을 누름 종류 표(`KINDS` — 열쇠 · 거둘 때인가 · 할 일 · 돌려 적을 칸)대로 거둬 그 할 일을 부르고 끝을 그 창에 돌려 적는다 — 일일 보고 스킬의 창 곁의 손. 「일정에 넣기」는 사람이 누른 카드의 값과 열쇠로만 일정 손(형제 스킬 company-calendar 의 `add`)을 부른다. | `asks` · `brief_const` · `brief_inline` · `brief_put` · `brief_tasks` · `cli` · `clock` · `detach` · `edge` · `hand_wanted` · `oslock` · `press_kinds` · `proc_base` · `records` · `runs` · `secretary_base` · `state` · `store` · `task_kinds` · `unattended_link` | — |
 | `unattended/brief_day.py` | 그날 칸 장부 — 지금 모습(`state["brief"]`) 안의 그날 칸을 열고 고른다. | `state` · `unattended/brief_kinds` · `unattended/brief_slots` · `unattended/brief_state` | — |
 | `unattended/loan.py` | 사람의 로그인을 돌려준다 — 이 PC 의 프로그램이 사람 없이 세운 사내 로그인(그 로그인이 사람의 평소 Edge 의 EP 포털을 죽였다)을 다 쓰면 형제 스킬 ep-login 입구의 돌려주는 문을 사람 없는 꼴로 한 번 부른다(`session_login.give_back` — 평소 Edge 에 로그인을 다시 열고 쓸모가 끝난 EP 탭을 닫는다). 빌린 로그인은 둘이다 — 시계가 보고 시각에 끊긴 세션 위에서 세운 것(그날 장부의 로그인 기록)과, 돌려준 날 보고 창의 단추(「일정에 넣기」 · 「결재 창 열기」 · 「맡기기」)가 세션을 쓰려다 끊겨 있어 잠깐 다시 세운 것(빌림 파일 `LOAN_FILE`). 둘 다 이 조각 하나가 OS 잠금(`LOAN_LOCK_FILE`) 아래에서 빌리고 돌려준다 — 시계 판 · 창 곁의 손 · 맡긴 일의 지킴이가 함께 불러도 한 번이다. | `clock` · `oslock` · `state` · `unattended/brief_reports` · `unattended/brief_schedule` · `unattended/brief_slots` · `unattended/brief_state` · `unattended/clock_task` · `unattended/scan_door` · `unattended/session_login` · `unattended/task_base` · `unattended/unattended_const` · `unattended/unattended_store` | — |
 | `unattended/window_link.py` | 보고 창 이음 — 같은 스킬의 보고 창 손(`window.py --sheet` · `ticks.py --times-done` · `--away-done` · `--presses`)을 사람 없는 실행에서 프로세스로 부르고, 대화에서 시각표를 바꾼 뒤 열린 창에 알리는(`state.sync`) 유일한 자리. 고르신 것을 읽는 쪽은 창의 문이 함수로 낸다 (`window_door.read_choices`). | `brief_const` · `edge` · `proc_base` · `state` · `unattended/unattended_const` | — |
@@ -97,7 +97,7 @@
 | `press_kinds.py` | 누름 종류마다 재는 반 — 창의 저장소 열쇠 · 거둘 때인가(`due`) · 그 창에 돌려 적을 칸(`back`). 창 곁의 손(`presses.KINDS` — 할 일 · 거두는 걸음을 더한다)과 시계 판이 부르는 창의 문(`window_door`)이 이 한 표로 재고 같은 칸을 적는다. | `brief_const` · `clock` · `edge` · `records` | — |
 | `unattended/brief_reports.py` | 보고가 섰나 · 끝났나 — 칸의 보고 글을 찾고, 그 칸이 띄운 보고가 끝났나와 남긴 글을 가른다. | `brief_files` · `clock` · `unattended/brief_kinds` · `unattended/brief_slots` · `unattended/launch_base` · `unattended/unattended_const` · `unattended/unattended_store` | — |
 | `unattended/brief_schedule.py` | 보고 시각표 파일 — 사용자 폴더의 `daily-brief-schedule.json` 을 읽고, 시각표를 걸고 내리고, 칸 하나(`away` · `picked`)를 바꿔 쓰는 유일한 자리. | `clock` · `unattended/brief_slots` · `unattended/unattended_const` · `unattended/unattended_store` | — |
-| `unattended/claude_launch.py` | 보고 띄우기 — 사람 없는 보고에 띄울 claude 의 명령 · 열린 명령(권한) · 부탁 글을 짓고, 환경을 손질해 떼어 띄운 뒤 기다리지 않는다. | `clock` · `detach` · `unattended/launch_base` · `unattended/unattended_const` · `unattended/unattended_store` | — |
+| `unattended/claude_launch.py` | 보고 띄우기 — 사람 없는 보고에 띄울 claude 의 명령 · 열린 명령(권한) · 부탁 글을 짓고, 환경을 손질해 떼어 띄운 뒤 기다리지 않는다. | `clock` · `detach` · `secretary_base` · `unattended/launch_base` · `unattended/unattended_const` · `unattended/unattended_store` | — |
 | `unattended/clock_book.py` | 그날 장부 파일 — 사용자 폴더의 `daily-brief-day.json` 을 읽고 쓰는 유일한 자리. 그 파일은 그날 장부(날 · 칸들 · 그날의 스스로 로그인)에 시계의 마지막 판 때(`clock_at`)를 얹은 한 장이다. | `clock` · `unattended/unattended_const` · `unattended/unattended_store` | — |
 | `unattended/take_over.py` | 옮겨 받기 — 메일함 스캔이 보고를 들던 판의 파일(시각표 · 띄운 기록 · 그 출력 · 보내는 중 표지 · 옛 지금 모습 안의 그날 장부)을 이 스킬의 새 이름으로 옮겨 받는 한 자리. `clock.py adopt` 와 시계의 판이 이 하나를 부른다. | `store` · `unattended/unattended_const` · `unattended/unattended_store` | — |
 | `asks.py` | 보고 창 머리의 「비서에게 부탁하기」 — 친 말을 채운 Claude Code 대화를 VS Code 의 작업 폴더 창에 연다. | `brief_const` · `brief_inline` · `brief_text` · `store` | — |
@@ -107,35 +107,38 @@
 | `unattended/brief_words.py` | 보고 시각표의 말 — 칸의 상태(`brief_state`)와 시각표를 사람에게 할 말로 옮긴다: 거는 말 · 거절의 말 · status 의 한 시각 · 건너뛴 칸의 줄(부탁 글 · 지난날) · 칸의 메일 기록 · 보고 창에 돌려 적는 말. 셈은 다른 조각이 하고 여기는 말만 짓는다. | `clock` · `unattended/brief_kinds` · `unattended/brief_slots` · `unattended/unattended_const` | — |
 | `unattended/unattended_store.py` | 사람 없는 실행의 JSON 파일 한 장 — 일일 보고 바탕(`store`)의 읽기 · 바꿔 끼우기 위에 이 폴더가 기대는 꼴(못 읽은 말 · 글이 깨졌나)을 얹는 한 자리. 바꿔 끼우는 몸은 바탕에 하나다 — 여기는 그 몸을 다시 짓지 않는다. | `clock` · `store` | — |
 | `brief_text.py` | 보고 글을 제목 · 절 · 덩이로 가른다(`parse` → `Report` · `Section` · `Block` · `Item`) — 줄의 꼴(머리 · 번호 · 「-」 · 들여 쓴 낱낱 · 인용 · 「@」 시간줄 · 가름줄)만 읽고, 줄 안의 꼴 · 카드 · 절의 뜻은 곁의 읽기(`brief_inline` · `brief_cards` · `brief_sections` · `brief_tasks`)가 든다. | `clock` | — |
-| `edge.py` | 로그인 Edge 의 열린 보고 창과 주고받는다 — 일일 보고 손들이 Edge 에 닿는 한 자리. 디버깅 포트(`port`)에 새 탭을 열고(`open_tab`), CDP 웹소켓 하나(`Cdp`)로 열린 보고 창(file: 탭 — `page` · `brief_tabs`)에 붙어 그 창의 저장소(localStorage)를 읽고 쓰고(`Tab`), 읽은 칸을 값으로 푼다(`cells` · `stored` · `pressed_at`). 부르는 곳은 늘 이 PC 의 디버깅 포트(`brief_const.EDGE_HOST`)다 — 메일함에 닿지 않는다. | `brief_const` · `brief_files` | — |
+| `edge.py` | 로그인 Edge 의 열린 보고 창과 주고받는다 — 일일 보고 손들이 Edge 에 닿는 한 자리. 디버깅 포트(`port`)에 새 탭을 열고(`open_tab`), CDP 웹소켓 하나(`Cdp`)로 열린 보고 창(file: 탭 — `page` · `brief_tabs`)에 붙어 그 창의 저장소(localStorage)를 읽고 쓰고(`Tab`), 읽은 칸을 값으로 푼다(`cells` · `stored` · `pressed_at`). 부르는 곳은 늘 이 PC 의 디버깅 포트(`brief_const.EDGE_HOST`)다 — 메일함에 닿지 않는다. | `brief_const` · `brief_files` · `clock` | — |
 | `store.py` | 일일 보고 손들이 사용자 폴더의 파일(기록 · 맞춤 파일 · 스캔의 설정 · 누른 창의 보고 글)을 읽고 바꿔 끼우는 한 자리 — 없음 · 읽음 · 못 읽음을 가른다. | `brief_files` | — |
 | `task_kinds.py` | 맡길 일의 종류마다 한 줄 — 적는 칸 · 값의 차례 · 꼴 · 넘길 값 · 사람 칸 · 사람이 읽는 줄 · 무엇이 되나 · 시작 시각 · 창의 말 · 결과 이름표 · 넘기는 길(`ROWS`). 맡길 일 읽기(`brief_tasks`)가 칸마다 그 줄을 골라 값을 한 번 이름 붙여 읽고(`Kind.read` → `Cells`) 셈해 두며, 창 그림 · 메일 한 장 · 맡길 일 넘기기는 셈한 값만 읽는다 — 파이썬에서 종류로 갈래를 치는 자리는 이 표 밖에 없다. | `brief_inline` · `brief_people` · `brief_put` | — |
 | `unattended/brief_slots.py` | 보고 시각표의 칸 셈 — 시각표에서 그날의 칸(시각마다 덮는 첫때 · 시작 · 끝)과 틈을 셈한다. | `clock` · `unattended/unattended_const` | — |
 | `unattended/clock_task.py` | 시계의 작업 스케줄러 손 — 작업 하나(`TASK_NAME`)가 몇 분마다 `clock.py tick` 을 창 없이(pythonw) 부르게 정의를 짓는다. | `unattended/task_base` · `unattended/unattended_const` | — |
 | `unattended/launch_base.py` | 뒤에 사는 claude 를 띄우는 바탕 — 띄울 claude 를 찾고 · 그 환경을 손질하고 · 그 프로세스가 아직 도나 본다. | `unattended/unattended_const` | — |
 | `unattended/scan_door.py` | 스캔 이음 — 형제 스킬 mailbox-scan 의 두 문(`scan.py status --json` · `scan.py run --now --wait`)을 부르고 그 답을 읽는 이 폴더의 유일한 자리. 사용자 폴더와 회사 메일 손의 자리도 여기서 정한다 — 사용자 폴더는 스캔이 내준 답에서, 손은 형제 폴더에서. 스캔의 코드는 싣지 않는다(명령으로만 부른다). 문의 칸과 뜻은 그 스킬의 설계 「status --json · run --wait」이 든다. | `clock` · `proc_base` · `unattended/brief_kinds` · `unattended/unattended_const` | — |
-| `unattended/session_login.py` | 사내 세션 — 회사 메일 손의 `session` 한 번으로 사내 세션이 살았나를 보고, 보고 시각을 건 PC 에서는 그 시각에 형제 스킬 ep-login 의 입구를 사람 없는 꼴로 부르고, 그 로그인을 다 쓰면 같은 입구의 돌려주는 문으로 사람에게 돌려준다. | `clock` · `proc_base` · `unattended/unattended_const` | — |
+| `unattended/session_login.py` | 사내 세션 — 회사 메일 손의 `session` 한 번으로 사내 세션이 살았나를 보고, 보고 시각을 건 PC 에서는 그 시각에 형제 스킬 ep-login 의 입구를 사람 없는 꼴로 부르고, 그 로그인을 다 쓰면 같은 입구의 돌려주는 문으로 사람에게 돌려준다. | `clock` · `proc_base` · `secretary_base` · `unattended/unattended_const` | — |
 | `brief_files.py` | 보고 창(.html) · 보고 글(.md)의 이름을 읽는다 — 지은 때(`made_of`) · 보고 창의 이름인가(`is_window`) · 폴더에 남은 보고 글을 그 차례로(`kept_briefs`). 보고 창 · 글 이름의 꼴을 아는 자리는 이 파일이다 — 이름의 원본은 `brief_const.FILE_NAME` 이다. | `brief_const` | — |
 | `brief_people.py` | 사람을 대는 칸의 값을 사람들로 읽는다(`people_in` → `Person`). 파일 · 망에 닿지 않는다. | `brief_inline` | — |
 | `brief_put.py` | 일정에 넣을 값 한 칸을 읽는다 — 칸의 값 → `Put`(`put_of`) · 두 시각을 사람이 읽는 때로(`span_words`) · 「시각: 메일에 없음」 칸 떼기(`no_time_of`). 파일 · 망에 닿지 않는다. | `brief_const` · `brief_inline` | — |
 | `clock.py` | 일일 보고 손들이 때를 짓는 한 자리 — 서울 벽시계 · 이 PC 의 시각 · 이 PC 의 벽시계 · 기록에 남기는 때의 꼴 · 사람이 읽는 때의 꼴. | `brief_const` | — |
 | `detach.py` | 떼어 띄우는 인자 — 띄운 것이 부른 손보다 오래 살게 하는 `Popen` 인자의 한 자리. 창을 안 띄우는 몫은 곁의 `proc_base.quiet` 가 들고, 여기는 다른 프로세스 묶음 · 작업 묶음(job) 밖이라는 몫만 더한다. | `proc_base` | — |
 | `render_base.py` | 창과 메일 한 장이 함께 쓰는 그림 바탕 — 줄 안의 꼴을 읽는 한 걸음(`inline_walk` — 겉만 바꿔 끼운다), 지은 때의 꼴, 시각 없는 모임의 말. 파일을 읽지 않고 망에 닿지 않는다. | `brief_inline` | — |
-| `unattended/unattended_const.py` | 일일 보고의 사람 없는 실행(정한 시각의 시계 · 맡긴 일)이 쓰는 이름 붙은 값 — 사용자 폴더의 파일 이름 · 시한 · 형제 스킬의 자리 · 띄운 claude 의 울타리. `unattended/` 의 손이 다 여기서 읽는다. | `brief_const` · `unattended/hand_facts` | — |
+| `unattended/unattended_const.py` | 일일 보고의 사람 없는 실행(정한 시각의 시계 · 맡긴 일)이 쓰는 이름 붙은 값 — 사용자 폴더의 파일 이름 · 시한 · 형제 스킬의 자리 · 띄운 claude 의 울타리. `unattended/` 의 손이 다 여기서 읽는다. | `brief_const` · `secretary_base` · `unattended/hand_facts` | — |
 | `unattended_link.py` | 사람 없는 실행 이음 — 같은 스킬의 `unattended/` 입구 명령(`handed.py start · show · list` · `clock.py away · window-times … --chosen-at`)의 인자를 짓고 그 끝 줄 · JSON 을 읽는 창 곁의 유일한 자리. 프로그램은 띄우지 않는다 — 부르는 쪽이 준 `run`(`presses.run_unattended` — `run(인자, 시한) -> (종료 값, 표준 출력)` · 인자의 첫 칸이 입구의 이름) 하나로 부른다. | `brief_const` | — |
 | `brief_const.py` | 일일 보고의 창 · 창 곁의 손 · 형제 스킬과의 이음이 함께 쓰는 이름 붙은 값 — 저장 열쇠 · 시한 · 파일 이름 꼴 · Edge 이름. | — | — |
 | `brief_inline.py` | 보고 글 한 줄 안의 꼴을 읽는다 — 고정 글자 · 메일 · 사람 · 방 · 결재 문서 · 절 링크 · 표지 · 굵게(`INLINE`). 맨글자(`plain`) · 첫 메일 번호(`first_unid`) · 번호를 남긴 맨글자(`with_numbers`) · 글자로 쓴 주소의 수(`url_count`). 파일 · 망에 닿지 않는다. | — | — |
 | `cli.py` | 보고 창 손의 입구 명령(`window.py` · `ticks.py` · `prefs.py`)이 함께 쓰는 바탕 — 인자 규칙(사람 없는 실행이 연 명령의 꼴 `--dir "<사용자 폴더>"`을 지킨다) · `--help` 의 「프로그램이 부르는 문」 절 · 멈춘 까닭 · 사람에게 할 말 내기. | — | — |
 | `oslock.py` | OS 잠금 한 자리 — 파일 하나의 첫 바이트를 잠근다. | — | — |
 | `proc_base.py` | 프로세스 바탕 — 곁의 파이썬 손(회사 메일 손 · 형제 스킬의 입구)을 창 없이 · UTF-8 로 띄우는 한 자리. | — | — |
+| `secretary_base.py` | 메일 비서 바탕 — 메일 비서 스킬 넷(메일함 정리 · 메일함 스캔 · 업무 파악 · 일일 보고)이 함께 기대는, 바뀔 수 있는 사실: 사용자 폴더 · 받은 글 풀기 · 표준 출력의 UTF-8 · 형제 스킬의 자리. | — | — |
 | `unattended/brief_kinds.py` | 칸의 상태의 꼴 — 그날 칸 하나의 상태 이름과 그 셈을 담는 그릇. 셈하는 조각(`brief_state`)이 채우고 말을 짓는 조각(`brief_words`)이 읽는다. | — | — |
-| `unattended/hand_facts.py` | 메일함 스캔이 기대는 형제 스킬의 사실 — 회사 메일 손의 자리 · 종료 값 · 시한, 로그인이 사는 스킬, 사내 세션의 답 낱말, 세션이 끊겼을 때 사람에게 이를 다음 걸음. | — | — |
-| `unattended/task_base.py` | 작업 스케줄러 바탕 — 비서의 작업 하나를 schtasks · PowerShell 로 걸고 · 묻고 · 지우고 · 정의를 받나 묻고, 그 답을 푼다. | — | — |
+| `unattended/hand_facts.py` | 메일 비서들이 기대는 형제 스킬의 사실 — 회사 메일 손의 자리 · 깃발 · 종료 값 · 멈춘 까닭의 이름 · 시한, 로그인이 사는 스킬, 사내 세션의 답 낱말, 세션이 끊겼을 때 사람에게 이를 다음 걸음. | — | — |
+| `unattended/task_base.py` | 작업 스케줄러 바탕 — 비서의 작업 하나를 schtasks · PowerShell 로 걸고 · 묻고 · 지우고, 그 답을 푼다. | — | — |
 
 **입구에서 내려가는 나무** — 줄마다 조각과 그 머리말 첫 문장. 한 조각은 처음 닿은 자리에서만 펴고 다시 닿으면 `↑` 로 가리킨다. 클래스는 메서드를 그 아래에 든다. `←` 뒤는 그 조각을 부르는 다른 스킬이다. 인스턴스를 거친 부름은 이어지지 않는다.
 
 - `main` — 명령 입구 — 맞춤 파일을 열어 받은 하위 명령대로 보이거나 고쳐 쓰고, 열린 창에 알린 뒤 끝 줄을 낸다.
+  - `secretary_base.utf8_out` — 표준 출력을 UTF-8 로 다시 잡는다 — 한글 Windows 의 cp949 콘솔이 리디렉션 · 파이프에서 한글을 깨지 않게. 창 없는 파이썬(pythonw)은 표준 출력이 없어 그대로 둔다.
   - `parser` — 인자 — 동사 다섯.
+    - `key_arg` — `forget` 이 받는 열쇠 — 꼴(`KEY_FORM`)을 재고 `prefs_file.key` 가 내는 대소문자로 고른다.
   - `opened` — 쓰기 전에 맞춤 파일을 읽는다 — 폴더가 없거나 못 읽으면 `cli.Stop`(빈 것으로 읽고 쓰면 감추고 미룬 일이 사라진다).
     - `cli.Stop` — 입구가 그 한 줄(`line`)을 사람에게 하고 그 종료 값(`code` — 기본 1)으로 멈춘다 — 손가락이 멈춘 까닭을 들고 올리고, 손은 한 자리에서 받는다.
     - `prefs_file.read` — 맞춤 파일 — 없으면 빈 것. 있는데 못 읽으면 `strict`(읽은 뒤 쓰는 자리)는 `Unreadable`, 보이기만 하는 자리는 빈 것에 못 읽었다는 표 (`unread`)를 단다 — 보이는 쪽이 「없습니다」 대신 못 읽었다고 말한다.
@@ -156,15 +159,16 @@
         - `lines_of` — 절 `name`(「## 」 머리) 아래 「- 」 줄 — 「없음」은 뺀다.
     - ↑ `prefs_file.path_of`
   - `cli.say` — 사람에게 할 말을 줄마다 표준 출력에 낸다.
-  - `show_lines` — `show` — 두 절을 번호와 함께, 다시 올린 것 · 걸지 않기로 하신 것은 있을 때만, 그리고 끝 줄. 그 절이 없는 옛 파일이면 걸지 않기로 하신 것은 읽는 손이 지난 보고 글의 옛 꼴 한 줄에서 읽어 들인 것이다.
+  - `show_lines` — `show` — 두 절을 줄마다의 열쇠(`forget` 이 받는 것)와 함께, 다시 올린 것 · 걸지 않기로 하신 것은 있을 때만, 그리고 끝 줄. 그 절이 없는 옛 파일이면 걸지 않기로 하신 것은 읽는 손이 지난 보고 글의 옛 꼴 한 줄에서 읽어 들인 것이다.
+    - `prefs_file.key` — 줄의 열쇠 — 메일 번호(`unid_of`)가 있으면 그 번호, 없으면 글에서 낸 짧은 지문(「w」 + 10자리). 보고 창의 「다시 넣기」가 이 열쇠로 그 줄을 짚는다.
+      - `unid_of` — 줄에 단 첫 메일 링크(`MAIL_LINK`)의 번호(대문자) — 없으면 None.
   - ↑ `prefs_file.path_of`
-  - `changed` — 바꾸는 동사 하나를 부른다 — 한 일의 말.
+  - `changed` — 바꾸는 동사 하나를 부른다 — 한 일의 말, 바꿀 것이 없었으면(걷을 줄이 이미 없다) None.
     - `add_quiet` — `quiet` — 사용자의 말을 「보고에서 빼는 것」에 더한다.
       - `prefs_file.clean` — 줄에 들일 글 — 줄바꿈 · 꼴 표시 · 메일 번호 꼴을 걷고 줄인다.
       - ↑ `cli.Stop`
       - `prefs_file.put_quiet` — 「보고에서 빼는 것」에 한 줄 — 같은 열쇠의 줄은 바꾼다.
-        - `key` — 줄의 열쇠 — 메일 번호(`unid_of`)가 있으면 그 번호, 없으면 글에서 낸 짧은 지문(「w」 + 10자리). 보고 창의 「다시 넣기」가 이 열쇠로 그 줄을 짚는다.
-          - `unid_of` — 줄에 단 첫 메일 링크(`MAIL_LINK`)의 번호(대문자) — 없으면 None.
+        - ↑ `key`
         - ↑ `unid_of`
       - `clock.day_words` — 사람이 읽는 날 — 「M/D」.
     - `add_later` — `later` — 그 일을 「내일 다시 볼 것」에 더한다(돌아오는 날은 내일). 메일 번호가 32자리가 아니면 `cli.Stop`.
@@ -174,8 +178,9 @@
       - ↑ `prefs_file.clean`
       - ↑ `clock.day_words`
     - `note_declined` — `decline` — 처음 보고 때 여쭌 메일함 스캔 · 아침 보고를 마다하신 것을 적는다.
-    - `forget_row` — `forget` — 「보고에서 빼는 것」(`later` 면 「내일 다시 볼 것」)의 그 번호 줄을 걷는다.
-      - ↑ `cli.Stop`
+    - `forget_row` — `forget` — 「보고에서 빼는 것」(`later` 면 「내일 다시 볼 것」)의 열쇠 `k` 줄을 걷고 한 일의 말을 낸다.
+      - `prefs_file.forget` — 「보고에서 빼는 것」(`later` 면 「내일 다시 볼 것」)에서 열쇠 `k`(`key`)의 줄을 걷는다 — 걷은 줄이나, 그 열쇠의 줄이 없으면 None.
+        - ↑ `key`
   - `clock.wall_now` — 지금 — 이 PC 의 벽시계(시간대 없이). 보고 글 · 창 파일의 이름이 이 시각으로 선다.
   - `saved` — 맞춤 파일을 쓴다 — 못 쓰면 `cli.Stop`.
     - `prefs_file.write` — 맞춤 파일을 곁의 임시 파일에 다 쓴 뒤 바꿔 끼운다 — 다시 올린 것은 줄이 있을 때만 선다.
@@ -192,7 +197,6 @@
             - `port` — 로그인 Edge 의 디버깅 포트 — `EDGE_DEBUG_PORT` 의 첫 것, 꼴이 아니면 기본. 창을 여는 손과 거두는 손이 같은 포트를 본다.
             - `EdgeGone` — 로그인 Edge 에 못 닿았거나 그 답이 꼴이 아니다 — 표시는 그 Edge 에 남는다.
             - `Cdp._handshake` — Origin 을 안 싣는다 — Chromium 은 Origin 이 든 손잡기만 --remote-allow-origins 로 거른다.
-              - ↑ `port`
               - `Cdp._fill` — 웹소켓에서 받은 바이트를 남은 몫에 덧붙인다 — 끊겼으면 EdgeGone.
                 - ↑ `EdgeGone`
               - ↑ `EdgeGone`
@@ -244,6 +248,7 @@
         - ↑ `prefs_file.Prefs`
         - `minutes` — 시각표에 적힌 규칙의 수(분) — 하루 안의 양의 정수가 아니면 None.
         - `signed_from` — 시각표 파일에 시계가 남긴 스스로 로그인한 보고의 범위 — {at 로그인한 때, until 그 보고가 글을 남길 수 있는 끝}(원본은 사람 없는 실행 `unattended/` 의 `brief_schedule.note_signed`). 둘 다 시간대를 단 ISO 꼴일 때만 낸다 — 없거나 꼴이 아니면 None(그 한 줄이 안 설 뿐이다).
+          - `clock.parse` — 남긴 때(시간대가 붙은 ISO 글자)를 시각으로 — 못 읽거나 시간대가 없으면 None.
         - `pref_row` — 맞춤 파일의 줄 하나 → 창이 세울 칸 — 열쇠 · 메일 번호 · 링크를 걷은 맨글자 · 돌아오는 날.
           - ↑ `prefs_file.key`
           - ↑ `prefs_file.unid_of`
@@ -253,6 +258,7 @@
         - `clock.local_now` — 지금 — 이 PC 의 시각(시간대를 단다).
   - `done_words` — 끝 줄 — 한 일 · 맞춤 파일의 자리 · 열린 창에 알렸으면 그 말.
 - `main` — 명령 입구 — 받은 문(누름 넣기 · 창 곁 · 돌려 적기)을 그 손에 나누고, 문이 없으면 거둔다(`gather`).
+  - ↑ `secretary_base.utf8_out`
   - `parser` — 인자 — 모델의 길(거두기)과 프로그램이 부르는 문(시계 판의 셋 · 창 곁의 손)을 `--help` 의 다른 절에 둔다.
     - `cli.Once` — 두 번째로 오면 인자 오류(종료 2)로 멈춘다 — 줄인 이름(`--di`)이나 `--dir=…` 꼴로 와도 같은 칸이라 함께 걸린다.
   - `presses.watch` — 창 곁의 손 — 열린 보고 창이 있는 동안 `STEP_S` 마다 누름을 거두고 `C.HAND_BEAT_S` 마다 숨 표를 적는다.
@@ -284,8 +290,9 @@
             - `last_of` — 그 보고의 그 일을 든 가장 늦은 누름(`but` 은 빼고) — (열쇠, 누름).
             - `records.task_outcome` — 맡긴 일의 기록에서 그 누름의 그 일의 끝 — 따르는 누름이면 따르는 판의 것.
             - ↑ `records.live`
-          - ↑ `clock.stamp`
-          - ↑ `clock.local_now`
+          - `press_entry` — 기록에 남길 누름 하나의 틀 — 넘긴 것 없이 맺은 꼴. 넘길 일 · 따를 판 · 일마다의 끝은 부르는 쪽이 채운다.
+            - ↑ `clock.stamp`
+            - ↑ `clock.local_now`
         - `Runs.orphans` — 창에 맡았다고 적혔는데 기록에 없는 누름의 칸 — 손이 「넘기는 중」을 남기기 전에 멈췄다(넘기기는 그 기록을 남긴 뒤에만 한다). 그래서 넘긴 것이 없다 — 「못 맡김」과 그 까닭으로 맺는다.
           - ↑ `clock.stamp`
           - ↑ `clock.local_now`
@@ -301,8 +308,7 @@
             - ↑ `refuse_rows`
             - `hand_over` — 누름 하나를 가른다(창에 맡았다고 적은 뒤다) — {entry: 기록에 남길 누름, go: 실행에 넘길 일}. 이미 넘겨진 일은 그 판을 따르고(`held`), 못 할 일은 그 까닭으로 맺는다.
               - ↑ `press_page`
-              - ↑ `clock.stamp`
-              - ↑ `clock.local_now`
+              - ↑ `press_entry`
               - `store.page_brief` — 누른 창(`page` — 그 창의 파일 이름)의 보고 글 — (같은 이름의 .md 의 자리, 글). 창을 지은 글이다 — 카드 · 맡길 일은 창이 선 뒤 안 바뀌고, 끝의 기록 절만 거두는 손(곁의 `ticks.py`)이 고친다.
                 - `brief_files.is_window` — 파일 이름이 보고 창의 이름(`FILE_NAME` 꼴 · .html)인가 — 누른 창 · 열린 탭 · 창의 보고 글을 찾는 자리가 이 한 자로 가른다.
                   - ↑ `made_of`
@@ -329,6 +335,7 @@
                         - `Person` — 사람 링크 하나 — 사람이 읽는 이름(직함까지) · 그분을 가르는 주소 · 링크 뒤 괄호의 덧말.
                           - `Person.said` — 사람이 읽는 꼴 — 「이름 직함(덧말)」.
                     - `Kind.said` — 누르시면 무엇이 되나 — `cons` 에 그 값과 사람들로 채운 칸을 넣은 말.
+                    - `Kind.shape` — 모델이 칸에 적는 꼴 한 줄 — 종류 이름 뒤에 값의 차례(`CELL_SHAPES` · 넣을 일정이 드는 종류는 `PUT_SHAPE`) · 적었을 때만 서는 칸(`OPTIONAL`).
                   - ↑ `brief_put.Put`
                   - `Task.kind` — 종류 이름 — 카드에 적힌 그대로, 꼴이 틀린 칸이면 빈 글. 기록 · 뒤의 실행 · 창이 이 이름으로 그 일의 종류를 적는다.
                   - `Task.run_lines` — 뒤에서 하는 실행에 줄 카드의 줄 — 보고 글에 적힌 그대로의 머리 · 낱낱 뒤에 그 일의 값(`values`)을 「이름: 값」 한 줄씩. 실행이 방과 사람을 다시 찾지 않고, 답할 메일을 카드의 근거 메일 가운데서 짐작하지 않는다.
@@ -377,39 +384,15 @@
                   - `task_id` — 일의 번호 — 카드 머리 · 칸의 차례 · 칸의 글에서 낸 해시의 앞(`TASK_ID_LEN`). 같은 보고 글이면 창과 창 곁의 손이 같은 번호를 낸다.
                     - ↑ `brief_inline.plain`
               - ↑ `brief_tasks.Task`
+              - ↑ `clock.stamp`
+              - ↑ `clock.local_now`
               - `names_of` — 기록 · 다음 보고에 댈 그 일의 이름 — 「카드 n 「제목」 종류」.
               - ↑ `live_or_settled`
-              - `follow` — 도는 판마다 실행의 기록을 다시 읽어 누름에 얹는다 — 바뀌었나. 넘기다 손이 죽은 누름(「넘기는 중」)은 도는 판의 목록에서 찾는다.
-                - `found_or_lost` — 도는 판의 목록에서 찾은 그 누름의 판을 따르게 하고, 못 찾았으면 확인 안 됨으로 맺는다 — 넘겨졌을 수 있다.
-                  - `absorb` — 실행의 기록 하나를 누름에 얹는다 — 일마다의 상태 · 때 · 결과(꼴대로 왔으면 그 칸들, 아니면 온 글 그대로) · 이어 갈 세션, 판이 끝났으면 그 끝. 아무것도 안 바꾸는 종류가 「확인 안 됨」으로 맺었으면 「못 함」이다(`readonly_end` — 종류는 기록이 되돌려 준 이름으로 읽는다).
-                    - `readonly_end` — 아무것도 안 바꾸는 종류(`task_kinds.Kind.read_only`)가 「확인 안 됨」으로 끝났으면 그 일의 「못 함」 칸 — 모를 것이 없어 다시 맡겨도 된다.
-                      - `task_kinds.read_only` — 기록에 남은 종류 이름이 아무것도 안 바꾸는 종류인가 — 모르는 이름 · 글이 아닌 값(손으로 고친 기록)이면 거짓(됐는지 모를 수 있다).
-                        - ↑ `Kind`
-                        - `never_fits` — 꼴이 틀린 칸 — 어떤 값도 맞지 않는다.
-                        - `no_start` — 때가 없는 일 — 빈 글.
-                        - `no_values` — 넘길 값이 없다 — 뒤의 실행에 넘기지 않는 종류다.
-                        - `written_line` — 꼴이 틀린 칸의 줄 — 적힌 글 그대로.
-                    - ↑ `clock.stamp`
-                    - ↑ `clock.local_now`
-                  - `settle_all` — 넘기려던 일을 다 그 끝으로 맺는다 — 못 넘긴 판(`REFUSED`)이거나 넘겼는지 모르는 판.
-                    - `unsure_row` — 됐는지 모르는 일의 칸 — 종류는 누름이 넘길 때 적어 둔 것(`entry["kinds"]`)으로 읽고, 「못 함」으로 바꿀지는 `readonly_end` 가 가른다.
-                      - ↑ `clock.stamp`
-                      - ↑ `clock.local_now`
-                      - ↑ `readonly_end`
-                    - ↑ `clock.stamp`
-                    - ↑ `clock.local_now`
-                - `unattended_link.find_launch` — 그 누름의 판 — 도는 판의 목록(`handed list`)에서 `brief` 가 그 누름의 열쇠인 것. 없으면 None.
-                - `follow_running` — 도는 판 하나의 기록을 다시 읽어 얹는다 — 바뀌었나. 못 읽으면 그 때를 적고, `MISSING_S` 내리 못 읽으면 남은 일을 확인 안 됨으로 맺는다.
-                  - `unattended_link.show` — `handed show --id <판>` 한 번 — 그 판의 기록(답의 `id` 가 그 판일 때만), 아니면 None.
-                    - `last_json` — 표준 출력의 마지막 줄의 JSON 사전 — 없거나 꼴이 아니면 빈 것.
-                  - ↑ `absorb`
-                  - ↑ `clock.stamp`
-                  - ↑ `clock.local_now`
-                  - ↑ `unsure_row`
             - ↑ `Runs.save`
           - `edge.cells` — 창에서 읽은 칸 가운데 그 머리의 것 — {열쇠의 나머지: (값 그대로, 값)}. 값이 JSON 사전이 아니면 버린다.
           - `takeable` — 맡을 누름인가 — 맡지도 맺지도 않았고, 누른 지 `brief_const.RUN_TAKE_S` 안이고, 누른 창이 그 열쇠의 창이고, 할 일이 있다.
             - `edge.pressed_at` — 누르신 때 — 이 PC 의 시각. 꼴이 아니면 None.
+              - ↑ `clock.parse`
             - ↑ `press_page`
             - ↑ `clock.local_now`
             - ↑ `brief_files.is_window`
@@ -420,14 +403,31 @@
           - `Runs.launch_pending` — 이 손이 맡아 「넘기는 중」으로 둔 누름을 넘기고 기록을 쓴다 — 누름마다 기록에 남길 구절.
             - `launch` — 넘길 일을 실행에 넘긴다 — 기록에 「넘기는 중」을 남긴 뒤에 부른다(그 사이 손이 죽어도 다음 손이 그 누름을 다시 넘기지 않는다). 맡긴 일 파일을 쓰고 → `handed start` 한 번 → 그 파일을 걷고 → 답을 가른다(`take_start`).
               - `tasks_body` — 실행에 줄 맡긴 일 파일의 몸 — `brief` 에 누름의 열쇠를 실어, 끝을 못 받은 판을 도는 판의 목록에서 찾는다.
-              - ↑ `settle_all`
+              - `settle_all` — 넘기려던 일을 다 그 끝으로 맺는다 — 못 넘긴 판(`REFUSED`)이거나 넘겼는지 모르는 판.
+                - `unsure_row` — 됐는지 모르는 일의 칸 — 종류는 누름이 넘길 때 적어 둔 것(`entry["kinds"]`)으로 읽고, 「못 함」으로 바꿀지는 `readonly_end` 가 가른다.
+                  - ↑ `clock.stamp`
+                  - ↑ `clock.local_now`
+                  - `readonly_end` — 아무것도 안 바꾸는 종류(`task_kinds.Kind.read_only`)가 「확인 안 됨」으로 끝났으면 그 일의 「못 함」 칸 — 모를 것이 없어 다시 맡겨도 된다.
+                    - `task_kinds.read_only` — 기록에 남은 종류 이름이 아무것도 안 바꾸는 종류인가 — 모르는 이름 · 글이 아닌 값(손으로 고친 기록)이면 거짓(됐는지 모를 수 있다).
+                      - ↑ `Kind`
+                      - `never_fits` — 꼴이 틀린 칸 — 어떤 값도 맞지 않는다.
+                      - `no_start` — 때가 없는 일 — 빈 글.
+                      - `no_values` — 넘길 값이 없다 — 뒤의 실행에 넘기지 않는 종류다.
+                      - `written_line` — 꼴이 틀린 칸의 줄 — 적힌 글 그대로.
+                - ↑ `clock.stamp`
+                - ↑ `clock.local_now`
               - `unattended_link.start` — `handed start --tasks <파일>` 한 번 — (끝 — TOOK · NOT_LAUNCHED · REFUSED · UNKNOWN, 끝 줄의 JSON). 시한을 넘긴 부름은 넘겨졌을 수 있어 UNKNOWN 이다 — 「못 띄웠다」로 읽으면 사람이 같은 일을 또 맡긴다.
-                - ↑ `last_json`
+                - `last_json` — 표준 출력의 마지막 줄의 JSON 사전 — 없거나 꼴이 아니면 빈 것.
               - `take_start` — `handed start` 의 끝(`unattended_link.start`)을 누름에 얹는다 — 맡았다(그 판을 따른다) · 실행을 못 띄웠다 · 실행이 못 맡는다고 했다(기록을 안 썼다) · 모른다(넘겨졌는지 도는 판의 목록에서 찾고, 없으면 확인 안 됨).
-                - ↑ `absorb`
+                - `absorb` — 실행의 기록 하나를 누름에 얹는다 — 일마다의 상태 · 때 · 결과(꼴대로 왔으면 그 칸들, 아니면 온 글 그대로) · 이어 갈 세션, 판이 끝났으면 그 끝. 아무것도 안 바꾸는 종류가 「확인 안 됨」으로 맺었으면 「못 함」이다(`readonly_end` — 종류는 기록이 되돌려 준 이름으로 읽는다).
+                  - ↑ `readonly_end`
+                  - ↑ `clock.stamp`
+                  - ↑ `clock.local_now`
                 - ↑ `settle_all`
-                - ↑ `found_or_lost`
-                - ↑ `unattended_link.find_launch`
+                - `found_or_lost` — 도는 판의 목록에서 찾은 그 누름의 판을 따르게 하고, 못 찾았으면 확인 안 됨으로 맺는다 — 넘겨졌을 수 있다.
+                  - ↑ `absorb`
+                  - ↑ `settle_all`
+                - `unattended_link.find_launch` — 그 누름의 판 — 도는 판의 목록(`handed list`)에서 `brief` 가 그 누름의 열쇠인 것. 없으면 None.
             - ↑ `Runs.save`
           - ↑ `edge.cells`
           - ↑ `Runs.adopt`
@@ -435,7 +435,17 @@
           - `Runs.close_orphans` — 창에 맡았다고 적혔는데 기록에 없는 누름을 「못 맡김」으로 맺어 창에 적는다(`orphans`) — 맺었으면 기록에 남길 구절 하나.
             - ↑ `Runs.orphans`
           - `Runs.follow_due` — `FOLLOW_S` 가 지났으면 도는 판을 따르고(`follow` — 곧 넘길 누름은 빼고), 바뀌었으면 기록을 쓴다.
-            - ↑ `follow`
+            - `follow` — 도는 판마다 실행의 기록을 다시 읽어 누름에 얹는다 — 바뀌었나. 넘기다 손이 죽은 누름(「넘기는 중」)은 도는 판의 목록에서 찾는다.
+              - ↑ `found_or_lost`
+              - ↑ `unattended_link.find_launch`
+              - `follow_running` — 도는 판 하나의 기록을 다시 읽어 얹는다 — 바뀌었나. 못 읽으면 그 때를 적고, `MISSING_S` 내리 못 읽으면 남은 일을 확인 안 됨으로 맺는다.
+                - `unattended_link.show` — `handed show --id <판>` 한 번 — 그 판의 기록(답의 `id` 가 그 판일 때만), 아니면 None.
+                  - ↑ `last_json`
+                - ↑ `absorb`
+                - ↑ `clock.parse`
+                - ↑ `clock.stamp`
+                - ↑ `clock.local_now`
+                - ↑ `unsure_row`
             - ↑ `Runs.save`
           - `tab_write` — 창에 칸들을 적는다 — 없으면 안 부른다.
           - `want_rows` — 창에 적을 칸 — 기록이 든 누름마다 그 누름의 칸(`press_cells`)과 일마다의 칸(`task_cells`). 저장소의 값과 같은 칸은 안 적는다.
@@ -445,6 +455,7 @@
                 - ↑ `clock.local_now`
                 - ↑ `records.live`
                 - `latest` — 때들 가운데 가장 늦은 것 — 실행의 때(UTC)와 이 손의 때(서울)가 섞여 글자로는 못 견준다.
+                  - ↑ `clock.parse`
             - `task_cells` — 일마다의 칸 — 그 일을 든 가장 늦은 누름(창의 저장소에 있는 것)의 끝.
               - ↑ `records.task_outcome`
         - ↑ `Runs.launch_pending`
@@ -452,12 +463,13 @@
         - ↑ `Runs.follow_due`
       - `run_unattended` — 사람 없는 실행의 명령 한 번(`unattended/<args[0]> <args[1:]> --dir <사용자 폴더>`) — (종료 값, 표준 출력). 못 띄웠거나 입구가 없으면 (None, ""), 시한을 넘겼으면 (`unattended_link.TIMED_OUT`, "") — 그 프로세스는 끊는다.
         - `proc_base.python_argv` — 곁의 파이썬 스크립트를 지금 파이썬으로 부르는 명령줄 — `-X utf8 -I`(UTF-8 · 사용자 자리의 모듈을 안 싣는다).
+        - `run_waited` — `start()` 가 띄운 곁의 파이썬 손 하나가 끝나기를 기다린다 — (종료 값, 표준 출력). 시한을 넘기면 끊고 (`unattended_link.TIMED_OUT`, b""). 띄우는 명령줄은 부르는 쪽이 정해 둔 스크립트로 든다(검사의 띄우는 자리 표가 함수마다 잰다) — 못 띄우면 `start` 의 OSError 를 그대로 낸다.
+          - `wait_out` — 그 프로세스가 끝나기를 기다려 표준 출력을 낸다 — 시한을 넘기면 끊고 None. 기다리는 동안 `WAIT_STEP_S` 마다 `ticker` 를 부른다 — 창 곁의 손이 오래 걸리는 부름 사이에도 숨 표를 적고 맡긴 일의 끝을 받는다(안 적으면 창이 손을 없다고 읽어 도는 일을 「못 끝냄」으로 맺는다).
         - `piped` — 곁의 파이썬 손 한 번을 기다려 출력을 받는 `Popen` 인자 — 창 없이 · UTF-8 로(`proc_base`), 표준 입력은 닫고 출력 · 오류는 받는다.
           - `proc_base.utf8_env` — 띄운 파이썬이 출력을 UTF-8 로 내게 하는 환경 — 지금 환경에 `PYTHONIOENCODING` 만 얹는다.
           - `proc_base.quiet` — 창 없는 실행(작업 스케줄러의 pythonw)에서 띄운 손 · 손이 띄우는 node 가 콘솔 창을 안 띄우게 하는 `subprocess` 인자 — 창 없는 콘솔을 준다.
-        - `wait_out` — 그 프로세스가 끝나기를 기다려 표준 출력을 낸다 — 시한을 넘기면 끊고 None. 기다리는 동안 `WAIT_STEP_S` 마다 `ticker` 를 부른다 — 창 곁의 손이 오래 걸리는 부름 사이에도 숨 표를 적고 맡긴 일의 끝을 받는다(안 적으면 창이 손을 없다고 읽어 도는 일을 「못 끝냄」으로 맺는다).
       - `Hand.tend` — 걸음 하나 — 숨 표를 적을 때면 적고, 새로 맡긴 누름을 맡고, 도는 판의 끝을 창에 적는다(맡는 걸음 안에서 다시 불리면 새 누름만 맡는다).
-        - `beat_row` — 창 곁의 손이 살아 있다는 숨 표 한 줄 — 창은 `brief_const.HAND_BEAT_S` 의 세 배 넘게 이것이 없으면 손이 없다고 본다.
+        - `beat_row` — 창 곁의 손이 살아 있다는 숨 표 한 줄 — 창은 `brief_const.HAND_STALE_S` 넘게 이것이 없으면 손이 없다고 본다.
           - ↑ `clock.stamp`
           - ↑ `clock.seoul_now`
         - ↑ `log`
@@ -524,12 +536,13 @@
         - ↑ `records.write_ledger`
         - `run_calendar` — 일정 손 한 번 — 넣기(카드의 값과 열쇠 그대로), `preview` 면 같은 값의 미리 보기(일정을 안 바꾼다 — 그 판과 열쇠를 받는다.
           - ↑ `proc_base.python_argv`
+          - ↑ `run_waited`
           - ↑ `piped`
-          - ↑ `wait_out`
-        - `outcome` — 일정 손의 끝 → (끝, 사람에게 할 말). 들었는지 모르는 끝(시한 · 손 오류 · 모르는 답)은 다 「확인 안 됨」이다 — 다시 넣으면 두 벌이 든다.
+          - `answer_of` — 곁의 손이 표준 출력에 낸 JSON 답 하나 — 꼴이 아니면 빈 사전.
+        - `outcome` — 일정 손의 끝 → (끝, 사람에게 할 말) — 답의 칸(`error` · `state`)으로 가른다.
+          - `moved_words` — 그 사이 바뀜의 말 — 지금 판의 겹침 가운데 카드에 안 보였던 일정을 짚는다.
           - `clock.moment_words` — 사람이 읽는 때 — 「M/D HH:MM」.
           - ↑ `clock.seoul_now`
-          - `moved_words` — 그 사이 바뀜의 말 — 지금 판의 겹침 가운데 카드에 안 보였던 일정을 짚는다.
       - `record_end` — 끝을 기록에 적고 창에 돌려 적을 끝을 낸다.
         - ↑ `records.write_ledger`
         - ↑ `clock.stamp`
@@ -554,9 +567,10 @@
       - `start_hand` — 창 곁의 손을 띄운다 — True 띄웠다 · False 이미 돈다(그 손이 잠금을 쥐고 있다) · None 못 띄웠다.
         - ↑ `oslock.OsLock`
         - ↑ `proc_base.python_argv`
-        - `detach.detached_tries` — 떼어 띄우는 인자를 시도할 차례 — 부른 손이 든 작업 묶음(job)이 닫혀도 살게 묶음 밖으로 먼저, 묶음이 안 놓아 주면(`OSError`) 묶음 안에서라도 띄운다.
-          - `detached` — 떼어 띄우는 `Popen` 인자 — 창 없이, 부른 프로세스와 다른 묶음으로 띄워 부른 쪽이 끝나도 띄운 것이 산다.
-            - ↑ `proc_base.quiet`
+        - `detach.start_detached` — `start(인자)` 를 떼어 띄우는 인자의 차례(`detached_tries`)대로 해 본다 — 띄웠으면 None, 다 못 띄웠으면 마지막 OSError.
+          - `detached_tries` — 떼어 띄우는 인자를 시도할 차례 — 부른 손이 든 작업 묶음(job)이 닫혀도 살게 묶음 밖으로 먼저, 묶음이 안 놓아 주면(`OSError`) 묶음 안에서라도 띄운다.
+            - `detached` — 떼어 띄우는 `Popen` 인자 — 창 없이, 부른 프로세스와 다른 묶음으로 띄워 부른 쪽이 끝나도 띄운 것이 산다.
+              - ↑ `proc_base.quiet`
     - ↑ `edge.NoEdge`
     - ↑ `cli.Stop`
     - ↑ `edge.EdgeGone`
@@ -609,8 +623,7 @@
           - ↑ `prefs_file.put_later`
           - ↑ `clock.day_words`
           - ↑ `prefs_file.put_quiet`
-        - `prefs_file.forget` — 「보고에서 빼는 것」에서 열쇠 `k` 의 줄을 걷는다 — 걷은 줄이나 None.
-          - ↑ `key`
+        - ↑ `prefs_file.forget`
         - `folded` — 보고 글의 두 절을 고친 글 — 끝났다는 줄을 더하고 푼 · 맞춤 파일로 간 번호의 줄을 걷고, 푼 줄을 더하고 끝났다는 번호의 줄을 걷는다.
           - `brief_sections.fold` — 보고 글의 절 `name` 에서 열쇠(`row_keys`)가 `drop` 에 든 줄을 걷고 끝에 `lines` 를 더한 글. 걷을 것도 더할 것도 없으면 글 그대로다.
             - ↑ `section_span`
@@ -662,7 +675,7 @@
           - ↑ `records.live`
         - `run_words` — 일마다 「이름 — 끝 · 결과 첫 줄」. 없으면 빈 목록.
 - `main` — 명령 입구 — 받은 길(가장 늦은 보고 · 메일 한 장 · 창 짓기)을 그 손에 나눈다.
-  - `parser` — 인자 — 모델의 길(짓기)과 프로그램이 부르는 문(`--sheet` · `--slot` · `--latest`)을 `--help` 의 다른 절에 둔다.
+  - `parser` — 인자 — 모델의 길(짓기)과 프로그램이 부르는 문(`--sheet` · `--slot` · `--latest`)을 `--help` 의 다른 절에 두고, 끝에 맡길 일의 꼴을 단다.
     - ↑ `cli.Once`
   - `latest_main` — `--latest` — 가장 늦은 보고 글의 자리와 지은 때를 JSON 한 줄로 낸다(없으면 `{}`). 아무것도 안 쓴다.
     - ↑ `cli.say`
@@ -676,7 +689,7 @@
       - ↑ `store.read_bytes`
       - ↑ `store.Unreadable`
       - ↑ `cli.Stop`
-      - `decode` — 받은 바이트 → 글. BOM 이 있으면 그 꼴(UTF-8 · UTF-16 — Windows PowerShell 의 `>` 가 쓰는 꼴), 없으면 UTF-8, 안 되면 cp949. 같은 몸이 스킬 mailbox-work 의 `work.py` · mailbox-tidy 의 `journal_io.py` 에 있다 — 고치면 셋을 함께 고친다(머리말의 받는 꼴이 같다).
+      - `secretary_base.decode` — 받은 바이트 → 글. BOM 이 있으면 그 꼴(UTF-8 · UTF-16 — Windows PowerShell 의 `>` 가 쓰는 꼴), 없으면 UTF-8, 안 되면 cp949.
     - `titled` — 글에 제목(맨 위 「# …」)이 있나 — 없으면 그 까닭(`why`)으로 `cli.Stop`.
       - ↑ `brief_text.parse`
       - ↑ `cli.Stop`
@@ -717,7 +730,7 @@
   - `build_main` — 창 짓기 — 받은 글 → 제목 · 폴더 → 마무리 → 그리기 → 두 파일 → 경고 → 띄우기 → 끝 줄. 멈추면 그 까닭 한 줄과 종료 1.
     - `received` — 받은 보고 글 — `--in` 의 파일, 없으면 표준 입력을 글로 풀고 줄끝을 「\n」으로 맞춘다.
       - ↑ `cli.Stop`
-      - ↑ `decode`
+      - ↑ `secretary_base.decode`
     - ↑ `titled`
     - `folder_of` — 창과 보고 글을 남길 사용자 폴더 — 없으면 `cli.Stop`(없는 폴더는 만들지 않는다).
       - ↑ `cli.Stop`
@@ -783,6 +796,7 @@
       - `head_part` — 창 머리 — 제목 · 머리글(첫 문단) · 지은 때 · 스스로 로그인해 지은 보고의 한 줄(`signed` 의 범위 안일 때만) · 제목 밑 덩이 — 와 그 덩이의 줄 수. 지은 때는 창의 스크립트가 이보다 먼저 거둔 표시를 이 창에서 안 쓰는 기준이다(report.js).
         - ↑ `clock.stamp`
         - `signed_note` — 스캔이 세션 없이 스스로 로그인해 띄운 보고의 범위(`state["signed"]` — 로그인한 때 `at` 부터 그 보고가 글을 남길 수 있는 끝 `until` 까지) 안에서 짓는 창의 머리에 서는 한 줄. 범위 밖에 지은 창 · 적힌 범위가 없는 창에는 빈 글 — 로그인 없이 지은 보고는 그 줄을 안 든다.
+          - ↑ `clock.parse`
         - `render_blocks` — 덩이를 차례대로 — 제목 밑의 문단은 요약 상자로 묶고, 절 머리 바로 뒤 문단은 머리말로 세운다.
           - `render_list` — 잇단 줄 — 같은 무리(카드 · 줄)와 같은 표(번호 · 「-」)끼리 한 목록으로 묶는다.
             - `render_item` — 줄 하나 — (무리, HTML). 무리는 card(점이 딸린 줄 · 맡길 일이 든 줄) · row. `tick` 이 있으면 메일 번호가 든 줄에 「끝났음」 상자를 단다.
@@ -804,11 +818,13 @@
                   - ↑ `pressable_put`
                 - `note_row` — 할 일 줄 하나를 그 꼴대로 센다 — 꼴이 틀린 「넣을 일정」은 수로, 꼴이 틀린 다른 칸은 그 글 그대로(끝 줄 앞에서 경고한다), 누를 수 있는 일은 창 곁의 손이 받을 일로(그 줄의 닻과 함께).
                 - `bad_row` — 꼴이 틀린 칸의 줄 — 칸 이름 · 적힌 글 그대로 · 맡길 수 없다는 말(옛 「넣을 일정」 칸이면 그 칸의 말).
+                  - `inert_row` — 누를 수 없는 줄 — 이름표 · 글 · 안 맡는다는 말. 창 스크립트 · CSS 가 읽는 class 의 꼴은 이 한 자리다.
                 - `talk_row` — 「대화로 할 일」의 줄 — 줄 · 추천이면 그 표 · `ready`(이 PC 에 VS Code 의 Claude Code 가 있다)이면 무엇이 되나와 숨은 「대화로 열기」. `ready` 가 거짓이면 추천 표도 안 단다.
                   - `attr` — `data-…` 속성 — 값이 None 이면 뺀다.
                 - `task_row` — 누를 수 있는 일의 줄 — 숨은 표시 칸 · 줄 · 무엇이 되나 · 숨은 「이것만 맡기기」(일정 넣기면 그 열쇠와 시작을 단다) · 결과 자리. 표시 칸과 단추는 창의 스크립트가 누름을 남길 수 있는 창에서만 꺼낸다(스크립트가 막혀도 누를 수 없는 단추는 안 선다).
                   - ↑ `attr`
                 - `unkeyed_row` — 열쇠를 못 받은 일정 넣기의 줄 — 줄과 이 창에서는 안 넣는다는 말. 까닭은 마무리(`finish.py`)가 카드의 점으로 넣었다.
+                  - ↑ `inert_row`
               - ↑ `brief_tasks.asks_time`
               - ↑ `brief_tasks.dated_card`
           - `render_quote` — 주의 상자 — 「- 」 줄은 목록, 그 밖은 문단(빈 「>」 줄이 문단을 가른다).
@@ -839,10 +855,12 @@
             - `away_to` — 받는 분의 한 줄 — 켰으면 켤 때 주소록에서 받은 본인 주소. 창에는 고칠 칸이 없다.
           - ↑ `prefs_file.key`
           - `now_words` — 「M/D HH:MM」 — 창이 보이는 모습이 언제 것인가.
+            - ↑ `clock.parse`
             - ↑ `clock.moment_words`
           - `unread_note` — 못 읽은 파일이 있을 때 「보고 맞추기」 머리에 서는 한 줄 — 비어 보이는 칸이 비어 있는 것이 아니라고 말한다.
       - `filled` — 틀(`assets/report.html`)에 창의 이름 · 왼쪽 목록 · 머리 · 절 · 스크립트와 그 CSP 해시를 채운 HTML.
         - `page_script` — 창에 싣는 스크립트와 그것만 여는 CSP 칸(`'sha256-…'`). 해시는 실을 글 그대로에서 낸다 — 손으로 옮긴 해시는 없다.
+          - `page_values` — 창의 스크립트가 파이썬과 함께 쓰는 값 — `assets/report.js` 의 `$이름` 자리마다 하나(`page_script` 가 채운다). 저장 열쇠 · 시한 · 창이 적고 파이썬이 읽는(또는 그 반대) 낱말 · 파이썬이 먼저 그린 단추와 말을 창이 다시 그릴 때의 글. 창에 손으로 옮긴 값은 없다.
         - ↑ `brief_inline.plain`
     - `write_pair` — 창 HTML 을 쓰고, 선 뒤에만 같은 이름의 보고 글을 남긴다 — (창, 보고 글). 남은 글은 다음 보고가 사용자께 낸 보고로 읽는다.
       - ↑ `cli.Stop`
@@ -861,6 +879,7 @@
     - ↑ `hand_wanted.hand_wanted`
     - `window_words.end_lines` — 끝 줄과 그 뒤의 「다음:」 — 지은 두 파일 · 절 · 줄 · 메일 링크 · 맡길 일의 수 · 띄운 곳, 빠진 끝의 절, 링크 없이 세운 메일.
 - `main` — 보내는 손의 입구 — 표준 입력의 메일 한 장을 본인 주소로 한 통 보낸다.
+  - ↑ `secretary_base.utf8_out`
   - `address_of` — 켜 둔 자리 밖에서 보기의 본인 주소 — 꺼졌거나 없으면 "". 시각표를 못 읽으면 `st.Unreadable`(안 보낸다).
     - `unattended/brief_schedule.away_of` — 걸어 둔 자리 밖에서 보기 — {on, address, chosen, set}. 안 켰으면 빈 것.
     - `unattended/brief_schedule.read_brief` — 보고 시각표 파일 그대로 — 없으면 None, 있는데 못 읽으면 `st.Unreadable`. 한 칸만 바꿔 쓰는 쪽은 이것으로 읽어 다른 칸을 옮겨 적는다.
@@ -872,6 +891,7 @@
   - `handed` — 중계에 글을 넘기기 시작한 뒤에 진 것인가. 중계가 거절 코드로 답했으면 안 받은 것이고, 글(DATA)을 보내기 전에 진 것도 안 간 것이다.
   - `why` — 사람이 읽는 까닭 한 구절 — 예외의 말은 안 옮긴다(거절된 주소를 든다).
 - `main` — 명령 입구 — 사용자 폴더를 정하고(`--dir` · 없으면 스캔에 묻는다) 받은 하위 명령을 그 손에 나눈다.
+  - ↑ `secretary_base.utf8_out`
   - `parser` — 명령줄의 꼴 — 하위 명령 · 인자 · 도움말.
   - `unattended/clock_tick.tick` — 시계 한 판 — 잠금을 못 쥐면 아무것도 안 내고 0. 쥐면 옛 파일을 옮겨 받고(`take_over`) 그날 장부를 읽어 이 판의 때를 먼저 적고(창의 `seen`), 판을 한 뒤 장부를 다시 쓰고 판 끝의 줄을 찍는다.
     - ↑ `oslock.OsLock`
@@ -891,7 +911,7 @@
       - `path_of` — 그날 장부 파일의 자리.
       - ↑ `unattended/unattended_store.Unreadable`
     - ↑ `unattended/unattended_store.Unreadable`
-    - `clock.parse` — 남긴 때(시간대가 붙은 ISO 글자)를 시각으로 — 못 읽거나 시간대가 없으면 None.
+    - ↑ `clock.parse`
     - `unattended/clock_book.clock_at` — 시계의 마지막 판 때 — 없거나 못 읽으면 "".
       - ↑ `unattended/unattended_store.read_json`
       - ↑ `path_of`
@@ -925,7 +945,6 @@
         - `unattended/brief_slots.noon_of` — 저장된 날짜(「YYYY-MM-DD」)의 서울 정오 — 그날의 칸을 셈할 바탕. 꼴이 아니면 None.
           - `on_day` — 서울 날짜 `at` 의 그 시각(「HH:MM」).
             - ↑ `clock`
-            - `minute` — 분 단위의 때 — 틈을 분으로 잰다.
         - `send_day` — 그날(`ref` 의 날) 칸들의 메일을 맺는다 — 보낼 칸마다(`due_mails`) 한 판에 한 통까지, 판이 늦었으면 다음 판에 두고, 보낼 수 있으면 한 통 보낸다(`send_one`). 한 일을 `done` 에 더한다.
           - `due_mails` — 그날(`ref` 의 날) 칸 가운데 지금 보낼 것 — 켠 뒤에 띄웠고, 아직 맺지 않았고(다시 보낼 칸은 그 칸이 끝나기 전까지), 띄운 보고가 끝나 글을 남긴 칸(보고 글은 사용자 폴더 `folder` 에 선다). 시각표에서 빠진 칸도 띄운 기록이 있으면 끝난 칸으로 본다.
             - ↑ `unattended/brief_schedule.away_of`
@@ -1078,6 +1097,7 @@
               - ↑ `unattended/unattended_store.Unreadable`
             - ↑ `clock.utc_now`
             - `own_address` — 본인 주소 — 형제 스킬 company-directory 의 「나」(`DIRECTORY_ME`)가 사용자 폴더의 임시 폴더에 낸 사람 파일의 주소 하나. 내는 것 — (주소, "") 나 ("", 까닭).
+              - `secretary_base.skills_root` — 그 파일(`<뿌리>/<스킬>/<폴더>/<파일>`)의 스킬과 형제 스킬이 나란히 선 스킬 뿌리 — 설치가 스킬을 한 부모 폴더에 나란히 깐다.
               - ↑ `proc_base.run_python`
             - ↑ `clock.utc_stamp`
             - ↑ `unattended/brief_schedule.put`
@@ -1095,7 +1115,7 @@
           - `unattended/scan_door.answer_since` — `after` 뒤(같은 초는 안 든다)에 시작한 스캔 판이 손에서 받은 사내 세션의 답 — 그런 판이 없거나 답이 없으면 None.
             - `started_since` — `status --json` 의 마지막 판이 `since`(초까지 — 판의 때는 초까지 적힌다) 뒤에 시작했으면 그 판의 칸, 아니면 None.
               - ↑ `clock.parse`
-            - `status` — 스캔의 `status --json` 한 장 — 못 부르거나 · 끝 줄이 JSON 사전이 아니거나 · 꼴 번호를 모르면 None. `dry_run` 이면 작업 스케줄러에 안 묻는다.
+            - `status` — 스캔의 `status --json --dry-run`(작업 스케줄러에 안 묻는다) 한 장 — 못 부르거나 · 끝 줄이 JSON 사전이 아니거나 · 꼴 번호를 모르면 None.
               - ↑ `proc_base.run_python`
           - `unattended/brief_state.looked_after` — 그 칸의 사내 세션 답이 새것이려면 그 뒤에 섰어야 하는 때 — 칸의 시작 · 그 칸의 마지막 살펴보기 · 시계의 앞 판(`since` · 없으면 안 센다) 가운데 가장 늦은 것. 앞 판 뒤에 선 답만 이 판이 처음 보는 답이다 — 앞 판이 이미 쓴 답을 다시 쓰면 그 사이 살아난 세션을 놓친다.
             - ↑ `clock.parse`
@@ -1103,7 +1123,7 @@
             - ↑ `proc_base.run_python`
           - `unattended/brief_state.spaced` — 손에 다시 물어도 되나 — 그 칸의 마지막 살펴보기에서 `BRIEF_TRY_GAP_MIN` 분이 지났다(작업이 더 자주 깨워도 SSO 를 촘촘히 안 두드린다).
             - ↑ `clock.parse`
-            - ↑ `unattended/brief_slots.minute`
+            - `unattended/brief_slots.minute` — 분 단위의 때 — 틈을 분으로 잰다.
         - `self_login` — 보고 시각을 건 PC 의 띄우기 앞 — 부를 판이면(`login_due` — 그날 첫 시각의 한 번 · 뒤 시각의 칸에서 세션이 없을 때 한 번) 입구를 사람 없는 꼴로 한 번 부르고 그 끝을 적는다(끊긴 세션 앞의 부름이면 `lost` — 그 로그인으로 띄운 보고의 창이 그것을 말한다). 내는 것 — (그 뒤의 세션 답, 부르기 전의 답, 입구의 끝 — 안 불렀으면 None).
           - `unattended/brief_state.login_due` — 이 판이 스스로 로그인의 입구를 부를 판인가 — LOGIN_DAILY 그날 첫 시각의 한 번(세션이 살았어도 — 입구가 그 윈도 로그온의 평소 Edge 로그인을 먼저 한다) · LOGIN_SLOT 뒤 시각의 칸에서 세션이 없을 때 한 번 · "" 안 부른다.
           - `unattended/session_login.sign_in` — 스스로 로그인 한 번 — 내는 것 — {at, ok: True} 나 {at, ok: False, said}.
@@ -1111,6 +1131,7 @@
               - ↑ `clock.utc_stamp`
               - `login_parts` — 스스로 로그인이 부를 것 — (입구 · 없으면 None, node · 없으면 None).
                 - `entrance` — 형제 스킬 ep-login 의 입구 — `LOGIN_ENTRANCE_ENV`, 없으면 손과 같은 스킬 뿌리의 그 스킬. 없으면 None.
+                  - ↑ `secretary_base.skills_root`
               - `command_of` — 입구 · node 로 입구의 명령줄(`args` — 스스로 로그인 · 돌려주기) — 하나라도 없으면 None.
               - ↑ `proc_base.quiet`
           - `session_after` — 입구를 부른 뒤의 세션 답 — 섰으면 살았다.
@@ -1134,7 +1155,8 @@
           - ↑ `clock.parse`
         - `unattended/claude_launch.launch` — 권한 · 부탁 글을 사용자 폴더에 지어 claude 를 띄우고 기다리지 않는다(출력은 `LAUNCH_LOG_FILE`). 내는 것 — {at, pid, born(뜬 때 · 못 물었으면 None), log} 이나 {at, error}.
           - `plan` — (띄울 명령, `--settings` 로 줄 권한, 표준 입력으로 줄 부탁 글). `at` 은 띄우는 칸의 시각(없으면 첫 시각), `skipped` 는 그 앞에 건너뛴 시각.
-            - `places` — 띄운 보고가 쓰는 자리 — 손 · 주소록 손(신원 손도) · 일정 손 · 회의실 손 · 결재 손 · 형제 스킬 mailbox-scan 의 읽는 명령 · 보고 창 · 업무 파일의 쓰는 손 · 스킬 폴더 · 사용자 폴더(`folder`). 없는 주소록 · 일정 · 회의실 · 결재 손은 뺀다.
+            - `places` — 띄운 보고가 쓰는 자리 — 손 · 형제 손(`SIBLINGS`) · 형제 스킬 mailbox-scan 의 읽는 명령 · 보고 창 · 업무 파일의 쓰는 손 · 스킬 폴더 · 사용자 폴더(`folder`). 없는 형제 손은 뺀다.
+              - ↑ `secretary_base.skills_root`
             - `commands` — 열린 명령 — 권한 규칙의 꼴(끝의 「 *」는 뒤에 인자가 온다). 경로는 「C:/…」 꼴로 따옴표에 싼다 — Git Bash 와 파이썬이 함께 읽는다.
           - ↑ `unattended/unattended_store.write_json`
           - `unattended/launch_base.child_env` — 띄울 claude 의 환경 — 겹친 세션의 표지를 걷고, 루프백 프록시를 지나면 보고의 표 머리를 싣는다(`C.RUNNER_HEADER`). 이미 든 다른 머리 줄은 그대로 둔다.
@@ -1150,11 +1172,11 @@
       - `unattended/window_link.window_presses` — 보고 창에서 누르신 「일정에 넣기」를 거둔다 — 창 곁의 손이 없을 때의 뒷받침이다.
         - ↑ `edge_listening`
         - ↑ `ask_window`
-      - `unattended/loan.give_back_step` — 시계 판 끝의 돌려주기 — 돌려줄 로그인(그날 장부의 보고 앞 로그인 가운데 그 보고가 끝나고 `GIVE_BACK_AFTER_MIN` 분이 지난 것 · 단추가 빌렸는데 쓰는 일이 더 없는 것)이 있고, 그 세션을 지금 쓰는 일이 없으면(`in_use`) 돌려주는 문을 한 번 부르고 그 끝을 빌림 파일과 그날 장부의 그 로그인 기록(`GIVEN`)에 적는다 — 적힌 로그인은 다시 안 돌려준다(SSO 가 안 서는 로그온의 4 도 그 끝으로 적혀 그날 다시 안 부른다). 잠금을 다른 손이 쥐었거나 빌림 파일을 그 순간 못 읽으면 다음 판에 다시 본다.
+      - `unattended/loan.give_back_step` — 시계 판 끝의 돌려주기 — 돌려줄 로그인(그날 장부의 보고 앞 로그인 가운데 그 보고가 끝나고 `GIVE_BACK_AFTER_MIN` 분이 지난 것 · 단추가 빌렸는데 쓰는 일이 더 없는 것)이 있고, 그 세션을 지금 쓰는 일이 없으면(`in_use`) 돌려주는 문을 한 번 부르고 그 끝을 빌림 파일과 그날 장부의 그 로그인 기록(`GIVEN`)에 적는다 — 적힌 로그인은 다시 안 돌려준다.
         - ↑ `unattended/brief_schedule.load`
         - `locked` — 빌리고 돌려주는 잠금 — `wait_s` 안에 쥐면 그 잠금, 못 쥐면 None(다른 손이 입구를 부르는 중이다).
           - ↑ `oslock.OsLock`
-        - `loan_of` — 오늘(서울)의 빌림 파일 {date, given: [돌려준 끝 {at, ok, of, line | said, typed?}], lent: 빌린 로그인 {at, ok, said?} | None, users: [그 세션을 쓰는 일 {why, until}]} — 없거나 날이 지났거나 글이 깨졌으면 빈 오늘의 것. 그 순간 못 읽으면 `st.Unreadable`(빈 것으로 읽어 쓰면 오늘 돌려준 것을 잊고 또 돌려준다).
+        - `loan_of` — 오늘(서울)의 빌림 파일 {date, given: [돌려준 끝 {at, ok, of, line | said}], lent: 빌린 로그인 {at, ok, said?} | None, users: [그 세션을 쓰는 일 {why, until}]} — 없거나 날이 지났거나 글이 깨졌으면 빈 오늘의 것. 그 순간 못 읽으면 `st.Unreadable`(빈 것으로 읽어 쓰면 오늘 돌려준 것을 잊고 또 돌려준다).
           - ↑ `unattended/unattended_store.read_json`
           - ↑ `unattended/unattended_store.Unreadable`
           - ↑ `unattended/brief_slots.seoul_date`
@@ -1176,9 +1198,9 @@
         - `wake` — 돌려줄 때(`due`)에 시계 판 한 번을 부르는 한 번만의 작업을 걸거나 그 때로 고친다(`clock_task.GIVE_BACK_TASK_NAME` — 돌고 나면 작업 스케줄러가 지운다). 그 판이 돌려주기를 한다 — 놓쳐도 시계의 다음 판이 한다.
           - `unattended/task_base.write_xml` — schtasks /XML 이 받는 꼴로 쓴다 — UTF-16(BOM).
           - `unattended/clock_task.give_back_xml` — 돌려줄 때(`at` · 이 PC 의 시각)에 시계 판 한 번을 부르는 한 번만의 작업 정의 — 부르는 명령은 시계 작업과 같다(`tick_arguments`).
-            - `unattended/task_base.once_definition` — 한 번만 도는 작업의 정의(XML) — 그 때(`at` · 이 PC 의 시각)에 한 번 깨고, 그 때를 놓쳤으면 깰 수 있을 때 곧 돈다.
-              - `user_id` — 작업을 돌릴 사용자 — 「도메인\이름」(도메인이 없으면 이름).
-              - `windowless_python` — 창 없는 파이썬(pythonw.exe) — 지금 도는 파이썬 곁. 없으면 지금 파이썬(창이 뜬다 — 부르는 쪽이 알린다).
+            - `once_definition` — 한 번만 도는 작업의 정의(XML) — 그 때(`at` · 이 PC 의 시각)에 한 번 깨고, 그 때를 놓쳤으면 깰 수 있을 때 곧 돈다.
+              - `unattended/task_base.user_id` — 작업을 돌릴 사용자 — 「도메인\이름」(도메인이 없으면 이름).
+              - `unattended/task_base.windowless_python` — 창 없는 파이썬(pythonw.exe) — 지금 도는 파이썬 곁. 없으면 지금 파이썬(창이 뜬다 — 부르는 쪽이 알린다).
             - `tick_arguments` — 작업이 부르는 명령의 인자 — 틀(`TICK_ARGUMENTS`)에 입구 · 사용자 폴더 · 손을 채운다.
           - `unattended/task_base.ask` — 작업 스케줄러(schtasks) · PowerShell 을 한 번 띄워 답을 받는다 — 출력은 물을 때 `decode` 로 푼다.
             - `Answer` — 작업 스케줄러 · PowerShell 한 번의 답 — 종료 값과 받은 그대로의 표준 출력 · 표준 오류. 글자(`out` · `err`)는 읽는 쪽이 물을 때만 푼다 — 종료 값만 보는 쪽이 못 푸는 출력에 넘어지지 않게.
@@ -1193,7 +1215,7 @@
         - `hand_back` — 돌려주는 문을 한 번 부르고 그 끝을 빌림 파일에 적는다.
           - `unattended/session_login.give_back` — 사람의 로그인을 돌려준다 — 같은 입구의 돌려주는 문(`GIVE_BACK_ARGS`) 한 번: 평소 Edge 에 로그인을 다시 열고 쓸모가 끝난 EP 탭을 닫는다.
             - ↑ `call`
-          - `settled` — 그 끝으로 그 로그인을 맺나 — 섰다 · SSO 가 안 선다(그날 다시 안 부른다) · 진 것이 오늘 `GIVE_BACK_TRIES` 번에 닿았다(판마다 평소 Edge 에 로그인을 거듭 열지 않는다). 그 밖에 진 것은 맺지 않고 `BRIEF_TRY_GAP_MIN` 분 뒤 판에 다시 부른다.
+          - `settled` — 그 끝으로 그 로그인을 맺나 — 섰다 · 진 것이 오늘 `GIVE_BACK_TRIES` 번에 닿았다(판마다 평소 Edge 에 로그인을 거듭 열지 않는다). 그 밖에 진 것은 맺지 않고 `BRIEF_TRY_GAP_MIN` 분 뒤 판에 다시 부른다.
             - ↑ `failures`
           - `save` — 빌림 파일을 바꿔 끼워 쓴다 — 못 쓰면 OSError.
             - ↑ `unattended/unattended_store.write_json`
@@ -1241,9 +1263,9 @@
     - ↑ `unattended/task_base.write_xml`
     - `validate_task` — 작업 스케줄러가 지은 정의를 받나만 묻는다(등록 안 함) — 받으면 0, 거절하면 그 말과 1.
       - ↑ `unattended/task_base.ask`
-      - `unattended/task_base.validate_command` — 작업 스케줄러가 정의를 받나만 묻는 PowerShell 명령줄(등록 안 함) — 정의 파일의 자리는 환경변수 `env` 로 받는다.
-      - `unattended/task_base.validate_env` — 정의를 받나 묻는 PowerShell 의 환경 — 지금 환경에 정의 파일의 자리를 `env` 라는 이름으로 얹는다.
-      - `unattended/task_base.accepted` — 정의를 받나 물은 답(`validate_command`)이 「받는다」인가 — 종료 0 이고 끝 글이 `VALIDATE_OK` 다.
+      - `unattended/clock_task.validate_command` — 작업 스케줄러가 정의를 받나만 묻는 PowerShell 명령줄(등록 안 함) — 정의 파일의 자리는 환경변수 `VALIDATE_ENV` 로 받는다.
+      - `unattended/clock_task.validate_env` — 정의를 받나 묻는 PowerShell 의 환경 — 지금 환경에 정의 파일의 자리를 `VALIDATE_ENV` 라는 이름으로 얹는다.
+      - `unattended/clock_task.accepted` — 정의를 받나 물은 답(`validate_command`)이 「받는다」인가 — 종료 0 이고 끝 글이 `VALIDATE_OK` 다.
     - `put_task` — 정의 파일로 작업을 건다 — 작업 스케줄러가 거절하면 그 말을 내고 False.
       - ↑ `unattended/task_base.ask`
       - ↑ `unattended/task_base.register_command`
@@ -1287,7 +1309,7 @@
     - `task_lines` — 시계 작업의 줄 — 안 물었으면(`done` 이 None) 물을 명령, 없거나 못 읽었으면 그 답, 걸렸으면 정의(`d`)의 간격 · 켜짐 · 부르는 것.
       - ↑ `unattended/task_base.shown`
       - ↑ `unattended/task_base.query_command`
-    - `unattended/task_base.read_definition` — 작업 스케줄러가 돌려준 정의(XML)에서 사람에게 말할 것 — 간격 · 켜짐 · 한 번에 하나 · 부르는 인자.
+    - `unattended/task_base.read_definition` — 작업 스케줄러가 돌려준 정의(XML)에서 사람에게 말할 것 — 설명 · 간격 · 켜짐 · 한 번에 하나 · 부르는 인자.
     - `legacy_only` — 옛 보고 시각표는 있는데 새 시각표가 없나 — 옮겨 받기를 아직 안 한 PC.
     - `unattended/brief_status.describe` — status 가 말할 줄을 엮는다 — 걸었나 · 머리 줄 · 그날 장부 줄 · 시각마다 오늘 어떻게 됐나. `task` 가 False 면 시계 작업이 안 걸렸다 (None 은 안 물었다).
       - ↑ `unattended/brief_schedule.load`
@@ -1338,15 +1360,14 @@
     - ↑ `unattended/task_base.ask`
   - `unattended/clock_setup.cmd_adopt` — 시계를 이 홈으로 옮겨 받는다(설치가 업데이트 때 한 홈에서 · 대화가 부른다) — 옛 파일을 옮겨 받고(`take_over`) 걸린 시계만 본다: 이 홈의 입구 · 회사 메일 손을 부르면 그대로, 손으로 고친 꼴이면 안 건드리고, 다른 홈의 입구나 다른 손을 부르면 켜짐을 지켜 시계의 주기(`CLOCK_EVERY_MIN`)로 다시 건다 — 걸린 주기는 옛 스캔의 `--every` 를 베낀 값일 수 있고, 보고 뒤의 돌려주기 · 칸의 틈 규칙이 시계의 주기에 기댄다.
     - ↑ `unattended/take_over.take_over`
-    - `held_clock` — 걸린 시계 — 안 걸렸으면 None, 걸렸으면 켜짐 · 주기(분 · 못 읽으면 None)와 인자를 거는 꼴의 칸(`parts` — 손으로 고친 꼴이면 None)으로.
+    - `held_clock` — 걸린 시계 — 안 걸렸으면 None, 걸렸으면 켜짐과 인자를 거는 꼴의 칸(`parts` — 손으로 고친 꼴이면 None)으로.
       - ↑ `unattended/task_base.ask`
       - ↑ `unattended/task_base.query_command`
       - ↑ `unattended/task_base.read_definition`
       - `unattended/task_base.is_enabled` — 걸린 정의(`read_definition`)가 켜진 작업인가 — 작업 스케줄러가 「꺼짐」으로 적은 것만 거짓(칸이 없으면 켜짐이 기본이다).
-      - `unattended/task_base.interval_minutes` — 작업 정의의 간격(ISO 8601 기간)을 분으로 — 기간의 꼴이 아니거나 분으로 안 떨어지면 None.
       - `unattended/clock_task.arguments_parts` — 걸린 시계의 인자를 틀의 칸(입구 `clock_py` · 사용자 폴더 `home` · 손 `hand`)으로 되읽는다 — 그 틀로 지은 글이 아니면 None.
     - `clock_skip` — 걸린 시계를 건드리지 않을 까닭 — "foreign" 손으로 고친 꼴이다 · "present" 이미 이 홈의 입구와 손을 부른다 · "" 건다(없거나 다른 홈이다).
-      - `unattended/task_base.same_path` — 두 경로가 같은 자리인가 — 윈도의 대소문자 · 사이 글자(`/` · `\`) · `..` 를 고른 뒤 견준다.
+      - `same_path` — 두 경로가 같은 자리인가 — 윈도의 대소문자 · 사이 글자(`/` · `\`) · `..` 를 고른 뒤 견준다.
     - ↑ `unattended/scan_door.mail_hand`
     - ↑ `unattended/task_base.write_xml`
     - ↑ `unattended/clock_task.task_xml`
@@ -1354,13 +1375,12 @@
     - `adopted_line` — 건 뒤의 끝 줄 — 다른 홈의 시계를 다시 걸었으면 그 말(끈 채면 그것도), 새로 걸었으면 옛 시각표를 이번에 옮겨 받았나.
   - `unattended/loan.cmd_lend` — `clock.py lend --why W --ceiling S [--lost]` — 보고 창 곁의 손이 단추의 일을 하기 전(산 세션으로 보고 — 손에 안 묻는다)과 그 일이 세션 없음을 낸 뒤(`--lost`) 부른다.
     - ↑ `unattended/scan_door.mail_hand`
-    - `lend` — 보고 창의 단추가 맡긴 일(`why` — put · appr · run)이 사내 세션을 쓴다고 적는다 — 쓰는 동안 시계 판이 돌려주지 않게(쓸 끝은 `ceiling_s` 뒤 — 놓는다고 하기 전에 죽은 손이 영영 붙들지 않게 · `owner` 는 놓을 때 제 것을 찾는 프로세스 번호 — 없으면 이 프로세스). 세션이 끊겨 있으면(`lost` — 모르면 손에 한 번 묻는다) 오늘 이 PC 가 로그인을 돌려준 뒤일 때만 잠깐 다시 로그인한다(빌린 로그인 `lent`). 안 빌리는 때 — 오늘 돌려준 적이 없다(사람이 다른 자리에서 로그인해 끊겼다 · 대화가 세운 세션이 끊겼다 — 전처럼 대화의 EP 로그인을 청한다) · SSO 가 안 서는 로그온 · 그 일이 오늘 빌린 로그인 위에서도 세션 없음을 냈다(`futile` — 판마다 로그인하고 돌려주기를 되풀이하지 않는다) · 빌린 로그인이 섰는데 또 끊겼다(사람이 다른 자리에서 로그인했다 — 판마다 그 창을 다시 닫지 않는다) · 앞 빌림의 로그인이 `BRIEF_TRY_GAP_MIN` 분 안에 못 섰다.
+    - `lend` — 보고 창의 단추가 맡긴 일(`why` — put · appr · run)이 사내 세션을 쓴다고 적는다 — 쓰는 동안 시계 판이 돌려주지 않게(쓸 끝은 `ceiling_s` 뒤 — 놓는다고 하기 전에 죽은 손이 영영 붙들지 않게 · `owner` 는 놓을 때 제 것을 찾는 프로세스 번호 — 없으면 이 프로세스). 세션이 끊겨 있으면(`lost` — 모르면 손에 한 번 묻는다) 오늘 이 PC 가 로그인을 돌려준 뒤일 때만 잠깐 다시 로그인한다(빌린 로그인 `lent`). 안 빌리는 때 — 오늘 돌려준 적이 없다(사람이 다른 자리에서 로그인해 끊겼다 · 대화가 세운 세션이 끊겼다 — 전처럼 대화의 EP 로그인을 청한다) · 그 일이 오늘 빌린 로그인 위에서도 세션 없음을 냈다(`futile` — 판마다 로그인하고 돌려주기를 되풀이하지 않는다) · 빌린 로그인이 섰는데 또 끊겼다(사람이 다른 자리에서 로그인했다 — 판마다 그 창을 다시 닫지 않는다) · 앞 빌림의 로그인이 `BRIEF_TRY_GAP_MIN` 분 안에 못 섰다.
       - ↑ `locked`
       - ↑ `loan_of`
       - ↑ `unattended/session_login.look`
       - ↑ `clock.parse`
       - `given_ok` — 오늘 돌려주는 문이 한 번이라도 섰나 — 그 뒤에 끊긴 세션은 우리가 돌려줘서 끊긴 것이다.
-      - `typed_today` — 오늘 돌려주는 문이 SSO 가 안 서는 로그온이라고 했나 — 그러면 그날은 다시 안 부른다(칠 사람이 없고, 아무것도 안 열었다).
       - ↑ `unattended/session_login.sign_in`
       - ↑ `save`
       - ↑ `users_of`
@@ -1379,6 +1399,7 @@
       - ↑ `hand_back`
     - ↑ `clock.utc_now`
 - `main` — 명령 입구 — 사용자 폴더를 정하고(`--dir` · 없으면 스캔에 묻는다) 받은 명령을 그 손에 나눈다.
+  - ↑ `secretary_base.utf8_out`
   - `parser` — 명령줄의 꼴 — 하위 명령(start · show · watch · list) · 인자 · 도움말.
   - ↑ `unattended/scan_door.home_of`
   - `emit` — JSON 한 줄을 표준 출력에 낸다.
@@ -1404,10 +1425,10 @@
     - ↑ `run_dir`
     - `read_tasks_of` — 그 판의 맡긴 일(start 가 한 번 쓴다) — 없으면 빈 목록, 있는데 못 읽으면 `st.Unreadable`(빈 목록으로 읽으면 일 없는 실행을 띄우거나 다 했다로 맺는다).
       - ↑ `unattended/unattended_store.read_json`
-    - `prompt_of` — 실행이 받는 글 — 틀(`PROMPT_TEXT`)의 자리 넷을 채운다.
+    - `prompt_of` — 실행이 받는 글 — 틀(`PROMPT_TEXT`)의 자리(맡긴 일 · 표지)를 채운다.
       - ↑ `clock.seoul`
       - ↑ `clock.utc_now`
-    - `child_env` — 띄울 claude 의 환경 — 보고의 실행과 같은 손질(`launch_base.child_env`)에 물려받았을 표지(`CARRIED_MARKS`)를 더 걷고, 띄운 쪽의 이름(`ENTRYPOINT`)을 준다 — 그래야 「대화로 이어 가기」 가 그 세션을 연다.
+    - `child_env` — 띄울 claude 의 환경 — 보고의 실행과 같은 손질(`launch_base.child_env`)에 물려받았을 표지(`asks.CARRIED_MARKS`)를 더 걷고, 띄운 쪽의 이름(`ENTRYPOINT`)을 준다 — 그래야 「대화로 이어 가기」 가 그 세션을 연다.
       - ↑ `unattended/launch_base.child_env`
     - ↑ `proc_base.quiet`
     - `pump` — claude 의 출력을 줄마다 받은 때와 함께 덧붙인다 — 한 줄씩 디스크로 내려, 읽는 쪽이 도는 동안 그 줄까지 본다.
@@ -1453,8 +1474,8 @@
     - `read_tasks` — 맡긴 일 파일 → {brief, tasks: [{id, kind, line, card: {title, lines}}]}. 꼴이 아니면 `Refused(EXIT_ARGS)` — 무엇이 틀렸나를 댄다.
       - `Refused` — 맡길 수 없다 — `code` 는 종료 값, `body` 는 낼 JSON.
       - ↑ `text_of`
-    - `work_folder` — 작업 폴더 — `--work`, 없으면 `PAISETUP_WORK`(사용자 환경값을 먼저 — 손을 띄운 쪽이 값을 심기 전에 떴으면 제 환경의 값이 낡았다 — 그다음 이 프로세스의 환경). 없거나 폴더가 아니면 `Refused(EXIT_CANNOT)`.
-      - `user_env` — 사용자 환경값(HKCU\Environment) 하나 — 윈도가 아니거나 없으면 "".
+    - `work_folder` — 작업 폴더 — `--work`, 없으면 `PAISETUP_WORK`(보고 창의 여는 손 `asks.work_value` 의 차례 — 사용자 환경값을 먼저). 없거나 폴더가 아니면 `Refused(EXIT_CANNOT)`.
+      - `asks.work_value` — 작업 폴더 값 — 사용자 환경값(윈도 레지스트리 `HKCU\Environment`)을 먼저, 그다음 이 프로세스의 값. 설치기가 값을 심기 전에 뜬 프로세스(창 곁의 손 · 그 손을 띄운 대화)는 옛 환경을 들고 있어 사용자 환경값이 진본이다.
       - ↑ `Refused`
     - ↑ `unattended/brief_schedule.load`
     - ↑ `unattended/launch_base.pick_claude`
@@ -1473,14 +1494,13 @@
     - ↑ `unattended/unattended_store.write_json`
     - ↑ `stamp`
     - ↑ `proc_base.python_argv`
-    - ↑ `detach.detached_tries`
+    - ↑ `detach.start_detached`
     - ↑ `update_run`
     - ↑ `record`
   - ↑ `Refused`
 
 **어디서도 안 닿는 조각** — 표 · 인스턴스를 거쳐 부르거나 아무도 안 부른다.
 
-- `asks.work_value` — 작업 폴더 값 — 사용자 환경값(윈도 레지스트리 `HKCU\Environment`)을 먼저, 그다음 이 프로세스의 값. 설치기가 값을 심기 전에 뜬 프로세스(창 곁의 손 · 그 손을 띄운 대화)는 옛 환경을 들고 있어 사용자 환경값이 진본이다.
 - `asks.work_folder` — (작업 폴더, 받은 값) — 값이 없거나 그 폴더가 없으면 폴더 자리가 None.
   - ↑ `work_value`
 - `asks.prefill` — 입력 칸에 채울 글 — 친 말, 빈 줄, 어느 보고 창에서 보낸 부탁인가, 그 보고 글의 자리. 친 말은 고치지 않는다.
@@ -1528,12 +1548,13 @@
 - `press_kinds.said_back` — 스캔의 명령이 고름을 받았나를 그 창에 돌려 적을 칸 — 받은 때 · 그 끝 줄(한 줄로 · `brief_const.SAID_MAX` 에서 자른다) · 안 따랐나.
   - ↑ `clock.stamp`
   - ↑ `clock.seoul_now`
-- `press_kinds.ask_due` — 창 머리의 부탁이 거둘 때인가 — (친 말, 누른 창의 이름, 들고 온 세션) · 아니면 None. 안 맡은 부탁이 누른 지 `brief_const.ASK_TAKE_S` 안일 때만 — 그보다 늦은 부탁은 안 연다: 창이 이미 「못 열었다」로 맺었거나 맺는다.
+- `press_kinds.in_take` — 누른 지 `brief_const.ASK_TAKE_S` 안인가 — 그보다 늦은 부탁 · 결재 창 누름은 안 연다: 창이 이미 「못 열었다」로 맺었거나 맺는다(창의 스크립트는 같은 값을 `TAKE_MS` 로 받는다 · 자리를 뜬 뒤에 창이 뜨면 놀란다).
   - ↑ `edge.pressed_at`
   - ↑ `clock.seoul_now`
-- `press_kinds.appr_due` — 「결재 창 열기」 누름 하나가 거둘 때인가 — 그 누름 · 아니면 None. 안 맺은 누름이 누른 지 `brief_const.ASK_TAKE_S` 안일 때만(부탁과 같은 까닭 — 늦게 뜬 창은 자리를 뜬 사람을 놀라게 한다). 시계 판은 안 거둔다 — `eager` 를 안 본다.
-  - ↑ `edge.pressed_at`
-  - ↑ `clock.seoul_now`
+- `press_kinds.ask_due` — 창 머리의 부탁이 거둘 때인가 — (친 말, 누른 창의 이름, 들고 온 세션) · 아니면 None. 안 맡은 부탁이 `in_take` 일 때만. 친 말은 읽어 가르지 않는다.
+  - ↑ `in_take`
+- `press_kinds.appr_due` — 「결재 창 열기」 누름 하나가 거둘 때인가 — 그 누름 · 아니면 None. 안 맺은 누름이 `in_take` 일 때만. 시계 판은 안 거둔다 — `eager` 를 안 본다.
+  - ↑ `in_take`
 - `press_kinds.appr_back` — 그 창에 돌려 적을 「결재 창 열기」 칸 — 맺은 때 · 끝(opened · failed · session) · 말.
   - ↑ `clock.stamp`
   - ↑ `clock.seoul_now`
@@ -1563,12 +1584,11 @@
   - ↑ `edge.stored`
   - ↑ `clock.stamp`
   - ↑ `clock.seoul_now`
-  - ↑ `beat_row`
-  - ↑ `edge.EdgeGone`
 - `presses.start_approval` — 결재 손 open 한 번을 띄우고 기다리지 않는다 — 그 프로세스 · 못 띄웠으면 (None, 까닭). 창 곁의 손은 걸음마다 끝났나만 본다 (`approval_done`) — 열기를 기다리는 동안에도 다른 누름(부탁 · 다른 결재)을 제때 맡는다.
   - ↑ `proc_base.python_argv`
   - ↑ `piped`
 - `presses.approval_done` — 띄운 open 이 끝났으면 (끝, 말), 아직이면 None. `C.APPR_OPEN_S` 를 넘기면 끊고 못 띄움으로 맺는다.
+  - ↑ `answer_of`
 - `presses.open_approval` — 누른 결재 문서 하나의 창을 띄우기 시작한다 — 그 프로세스, 또는 바로 맺을 (끝, 말). 누른 창의 보고 글에 링크로 선 문서만 연다 — 창의 저장소는 file: 창끼리 하나라 거기 적힌 id 를 믿지 않는다.
   - ↑ `store.page_brief`
   - ↑ `brief_inline.approvals_in`
@@ -1580,6 +1600,7 @@
   - ↑ `Borrow`
   - ↑ `approval_done`
   - ↑ `start_approval`
+- `secretary_base.home` — 사용자 폴더 — `MAIL_SECRETARY_HOME` 이 있으면 그 자리, 없으면 `%LOCALAPPDATA%\mail-secretary`.
 - `task_kinds.count_words` — 사람 수의 말 — 「한」 · 「두」 … 「열」, 열을 넘으면 숫자.
 - `task_kinds.ro` — 조사 「(으)로」 — 끝 글자에 받침이 있으면(ㄹ 받침은 빼고) 「으로」. 한글이 아니면 「(으)로」.
 - `task_kinds.span_fits` — 두 시각이 일정 손의 꼴(`PUT_STAMP`)이고 시작이 끝보다 앞인가.
@@ -1617,7 +1638,6 @@
   - ↑ `ro`
 - `task_kinds.span_start` — 때가 든 일의 시작.
 - `task_kinds.put_start` — 일정 넣기의 시작 — 넣을 일정의 시작.
-- `unattended/brief_day.last_try` — 그날 가장 늦은 살펴보기의 답 — 판 기록에 싣는다.
 - `unattended/task_base.template_pattern` — `str.format` 틀을 그 틀로 지은 글을 되읽는 정규식으로 — 글자는 그대로, 칸마다 `forms` 의 꼴을 이름 붙은 묶음으로 잡는다.
 <!-- /drawn:piece-map -->
 
@@ -1984,16 +2004,16 @@ mailbox-scan 의 판이다.
   잠금(`HAND_LOCK`)을 못 쥐고 바로 끝난다. 뜨고 끝난 까닭은 `HAND_LOG` 에 남는다
 - **시계 판이 되살린다** — 시계 판이 누름을 거둘 때(`presses.round_once`) 손을 띄울 창이 열려 있는데 손이 없으면 다시 띄운다 — PC 를 다시 켜
   Edge 가 창을 되살린 아침에도 「바로」가 돌아온다
-- **손이 없을 때 사람이 안다** — 창은 숨 표가 `HAND_BEAT_S` 의 세 배 넘게 없으면 손이 없다고 보고, 누름 직후의 말을 그것으로 고른다
+- **손이 없을 때 사람이 안다** — 창은 숨 표가 `HAND_STALE_S` 넘게 없으면 손이 없다고 보고, 누름 직후의 말을 그것으로 고른다
 
 ### 정한 시각의 보고 — 시계 한 판
 
 정한 시각에 사람 없이 보고를 띄우는 일은 `unattended/` 의 시계가 든다. 작업 스케줄러가 시계의 주기(`CLOCK_EVERY_MIN`)마다 시계 작업(`\mail-secretary\daily-brief`)을
-부르고, 작업이 `clock.py tick` 한 판을 돈다. 메일함 스캔은 작업 스케줄러에 걸지 않는다 — 스캔은 메일함만 읽고 정한 시각을 모르며, 시계가 보고
-시각에 스캔에 한 판을 청한다. 시계 판은 보고 시각의 칸 밖에서는 메일함에 안 닿아, 주기는 메일 서버의 부담이 아니라 보고가 얼마나 늦게 서나 ·
+부르고, 작업이 `clock.py tick` 한 판을 돈다. 메일함 스캔은 사용자가 켤 때만 제 예약을 건다 — 스캔은 메일함만 읽고 정한 시각을 모르며, 시계가 보고
+시각에 스캔에 한 판을 청한다(예약을 켠 PC 도 같다). 시계 판은 보고 시각의 칸 밖에서는 메일함에 안 닿아, 주기는 메일 서버의 부담이 아니라 보고가 얼마나 늦게 서나 ·
 보고 창의 누름을 얼마나 늦게 거두나다. 판은 앞 판이 도는 동안 온 주기를 건너뛰고(`IgnoreNew`) 판 안에서 OS 잠금(`oslock.py`)을 한 번 더 쥔다.
-시작 때는 주기의 절반 뒤로, 로그온 뒤 첫 판은 바탕(`SCAN_LOGON_DELAY_MIN`)에 주기의 절반을 더해 건다 — 옛 판이 건 스캔 작업이 아직 안 거둬진 PC 에서
-두 작업이 같은 분에 깨지 않게다. 청한 판이 대화의 판과 겹치는 날은 청하는 쪽이 늘 `--wait` 를 주어 앞 판이 끝나기를 시한 안에서 기다린 뒤 돌게 한다.
+시작 때는 주기의 절반 뒤로, 로그온 뒤 첫 판은 바탕(`SCAN_LOGON_DELAY_MIN`)에 주기의 절반을 더해 건다 — 스캔 예약이 걸린 PC 에서 두 작업이 같은 분에
+깨지 않게다. 청한 판이 대화의 판과 겹치는 날은 청하는 쪽이 늘 `--wait` 를 주어 앞 판이 끝나기를 시한 안에서 기다린 뒤 돌게 한다.
 
 보고 시각이 없어도 대화에서 건 시계(`clock.py register`)는 판마다 돈다 — 창에서 누른 「일정에 넣기」를 창 곁의 손이 못 받았을 때 거두는 뒷받침이 보고
 시각과 상관없이 판마다 돌기 때문이다. 보고 시각이 없는 판은 창의 고름 · 누름만 보고 끝난다 — Edge 의 포트가 안 받으면 프로세스 하나 띄우고 바로 끝난다.
@@ -2093,8 +2113,6 @@ tick ─▶ OS 잠금 ─▶ away_mail.mail_step ─▶ window_choices(창 이�
 - **살아 있던 세션 앞의 부름은 안 돌려준다** — 첫 시각은 세션이 살아도 입구를 부르지만, 그 세션은 사람이 대화에서 세운 것일 수 있다(시계가 로그인을
   새로 했는지 모른다 — `note_launch` 가 보고 창의 한 줄을 안 세우는 것과 같은 자). 대화에서 세운 로그인은 대화가 일을 마친 뒤 사람에게 묻고 돌려준다
   (회사 스킬 머리 줄 · 스킬 ep-login 「사람의 로그인을 돌려준다」)
-- **SSO 가 안 서는 로그온은 그날 다시 안 부른다** — 그 문의 4 는 아무것도 안 열고 안 닫았다는 뜻이다(칠 사람이 없다). 끝을 적고 그날의 나머지
-  로그인에도 같은 끝을 달며, `status` 가 그렇다는 것과 대화의 「EP 돌려줘」를 댄다
 - **돌려준 뒤 누른 단추는 잠깐 빌린다** — 「일정에 넣기」가 세션 없음(`records.SESSION`)을, 결재 창 열기가 세션 없음(`APPR_SESSION`)을 내면 창 곁의
   손(`presses.Borrow`)이 시계의 `clock.py lend` 로 한 번 빌리고 그 일을 다시 한 뒤 `release` 로 놓는다. 맡긴 일은 지킴이(`handed.watch`)가 claude 를
   띄우기 전에 `loan.lend` 로 세션을 쓴다고 적고(끊겼으면 빌리고) 끝나면 놓는다 — 산 세션에서 맡긴 판도 적어, 시계가 그 판 도중에 돌려주지 않는다.
@@ -2209,13 +2227,13 @@ tick ─▶ OS 잠금 ─▶ away_mail.mail_step ─▶ window_choices(창 이�
 - **누가 · 언제** — `clock.py adopt`(설치 · 대화가 부른다)와 시계의 첫 판이 같은 함수 하나를 부른다. 새 파일이 없고 옛 파일이 있을 때만 옛 것을 읽어 새
   이름으로 바꿔 끼워 쓴다. 옛 파일은 지우지 않는다 — 옮겨 받는 손이 도중에 죽어도 다음 판이 다시 읽는다. 새 파일이 있으면 옛 것은 다시 안 본다 — 옮긴
   뒤 바꾼 시각을 옛 것이 덮지 않게. 스캔은 옛 칸을 다시 안 쓰고 안 지운다
-- **`adopt` 는 시계만 보고 이 홈으로 겨눈다** — 메일함 스캔의 작업에는 기대지 않는다(스캔은 작업을 걸지 않고, 설치가 옛 판의 스캔 작업을
-  거둔다). 옛 파일을 옮겨 받은 뒤 걸린 시계의 인자를 거는 틀(`TICK_ARGUMENTS`)로 되읽어 견준다 — 이 홈의 입구 · 손을 부르면 그대로, 그 꼴이 아니면(손으로
+- **`adopt` 는 시계만 보고 이 홈으로 겨눈다** — 메일함 스캔의 예약에는 기대지 않는다(스캔은 사용자가 켤 때만 예약을 걸고, 설치가 옛 판의 스캔
+  예약을 거두고 켠 예약은 둔다). 옛 파일을 옮겨 받은 뒤 걸린 시계의 인자를 거는 틀(`TICK_ARGUMENTS`)로 되읽어 견준다 — 이 홈의 입구 · 손을 부르면 그대로, 그 꼴이 아니면(손으로
   고쳤다) 안 건드리고, 다른 홈의 입구나 다른 손을 부르면 켜짐을 지켜 시계의 주기(`CLOCK_EVERY_MIN`)로 이 홈의 입구 · 회사 메일 손으로 다시 건다 — 걸린 주기는 옛 스캔의 `--every` 를 베낀 값일 수 있고, 보고 뒤의 돌려주기가 그 주기에 기댄다. 시계가 없으면 보고
   시각표(방금 옮겨 받은 것도)가 있을 때만 시계의 주기로 새로 건다 — 사람이 보고를 고른 PC 다. 손은 이 홈의 형제 스킬 company-mail 것, 사용자 폴더는
   스캔의 `status --json --dry-run` 의 `home`, 시각 · claude 는 사용자 폴더의 시각표에서(다시 걸어도 그대로다) 받는다. 여러 번 불러도 같다
 - **설치는 한 홈에서 부른다** — 업데이트 때 깐 홈 가운데 정해진 차례의 첫째 한 홈에서만 부른다. 홈마다 부르면 홈끼리 서로 다시 겨눈다. 스킬
-  mailbox-scan 의 `scan.py adopt`(옛 스캔 작업 거두기)와 차례에 안 기댄다
+  mailbox-scan 의 `scan.py adopt`(옛 스캔 예약 거두기 · 켠 예약 두기)와 차례에 안 기댄다
 - **그날 장부** — 옛 `state.json` 의 `brief` 칸을 읽기만 한다. 날이 바뀐 장부여도 그대로 옮긴다 — 지난날 건너뛴 시각의 한 줄은 새 장부를 열 때 선다
   (`brief_day.roll_day`). 그날 이미 띄운 칸은 다시 안 띄우고, 띄운 claude 가 아직 돌면 옛 잠금(`brief.lock` 의 프로세스 번호)을 옮겨 받아 「짓는 중」으로
   본다
@@ -2324,9 +2342,9 @@ JSON 객체 하나(`said` 머리 아래 한 문장 · `facts` [이름표, 값] �
 부르는 것이다(어느 모듈도 입구를 싣지 않는다). `scripts/clock.py`(때 짓기)와 이름이 같다 — 입구는 늘 `__main__` 이고, 안의 모듈이 싣는 `clock` 은 `scripts/` 의
 것이라 입구가 `sys.path` 에 `scripts/` 를 `unattended/` 보다 **앞에** 둔다. 스캔의 두 문과 아래 파일 이름도 이 표가 원본이다.
 
-`unattended/task_base.py`(작업 스케줄러를 부르는 몸 · 작업 정의의 틀 · 간격 읽기 · 로그온 뒤 첫 판의 바탕) · `scripts/proc_base.py`(곁의 파이썬 손을 창 없이 · UTF-8 로
-띄우는 몸 — 창의 손도 쓰므로 `scripts/` 에 서고 `unattended/` 는 그것을 싣는다) · `unattended/hand_facts.py`(회사 메일 손의 자리 · 종료 값 · 시한 · 사내 세션의 답 낱말 · 다음 걸음)는 스킬 mailbox-scan 의 `scripts/` 에 선 같은 이름의 파일을 바이트째 베낀 것이다 — 두 스킬은 서로의 코드를 싣지 않고, 같은 사실은 아래
-스킬인 스캔에 원본을 둔다. 고칠 때는 원본을 고치고 베낀다. claude 를 찾고 · 살폈나 보는 몸은 이 스킬만의 것이라 `unattended/launch_base.py` 가, 떼어 띄우는 인자는 창 곁의 손을 띄우는 넣는 손도 쓰므로
+`unattended/task_base.py`(작업 스케줄러를 부르는 몸 · 작업 정의의 틀 · 로그온 뒤 첫 판의 바탕) · `scripts/proc_base.py`(곁의 파이썬 손을 창 없이 · UTF-8 로
+띄우는 몸 — 창의 손도 쓰므로 `scripts/` 에 서고 `unattended/` 는 그것을 싣는다) · `unattended/hand_facts.py`(회사 메일 손의 자리 · 종료 값 · 시한 · 사내 세션의 답 낱말 · 다음 걸음)는 같은 이름의 원본을 바이트째 베낀 것이다 — 앞의 둘은
+스킬 mailbox-scan, `hand_facts.py` 는 스킬 mailbox-tidy 에 원본이 서고 게이트의 `secretary-copies` · `hand-facts` 줄이 베낀다. 스킬들은 서로의 코드를 싣지 않는다. 고칠 때는 원본을 고치고 베낀다. claude 를 찾고 · 살폈나 보는 몸은 이 스킬만의 것이라 `unattended/launch_base.py` 가, 떼어 띄우는 인자는 창 곁의 손을 띄우는 넣는 손도 쓰므로
 `scripts/detach.py` 가 든다(창 없는 몫은 `proc_base.quiet` 에서 얹는다).
 
 **공통** — 각 명령이 `--dir <사용자 폴더>` 를 받는다(`cli.Once`). `tick` 은 필수 · 그 밖은 없으면 `scan.py status --json --dry-run` 의 `home` 을 쓴다(스캔
@@ -2540,7 +2558,7 @@ claude 는 `--claude` · 보고 예약에 건 claude · PATH 차례, 메일 손�
 | 옮겨 받기 — 옛 파일을 새 이름으로 · 옛 것은 그대로 · 그날 띄운 칸을 다시 안 띄운다 · 두 번 돌아도 같다 | 스캔이 보고를 들던 PC 마다 업데이트에서 한 번 난다(설치의 `adopt` · 시계의 첫 판) | 옛 시각표를 잃으면 보고가 조용히 끊기고, 그날 띄운 칸을 또 띄우면 같은 보고가 둘 서고 모델 값이 두 번 든다 |
 | 홀로 선다 — `unattended/` 는 표준 라이브러리 · 제 폴더 · 같은 스킬의 `scripts/` 만 싣는다(예외는 보내는 손의 `mailer` 하나) | 형제 스킬의 코드를 싣는 것이 가장 가까운 길이라 코드를 더할 때마다 | 형제 스킬이 바뀌면 사람 없이 도는 시계가 아무도 모르게 죽는다 |
 | 자리 밖에서 보기 — 켠 뒤 띄운 보고가 글을 남기고 끝난 칸을 보낼 칸으로 집고 끝을 적는다 · 메일 한 장을 못 지으면 「보내는 중」 표지 없이 다시 보낼 끝으로 남긴다 | 보낼 칸을 고르는 셈 · 표지의 차례를 고칠 때마다 | 보낸 메일은 되돌릴 수 없다 — 두 번 가거나, 안 간 채 간 줄 안다 |
-| 돌려주기 — 스스로 로그인한 보고가 끝나고 10분 뒤 한 번 · 그 때에 깨는 한 번만의 작업 · 보고가 도는 동안 · 그 틈 안은 안 · 다시 안 · 살아 있던 세션 앞의 부름은 안 · SSO 가 안 서는 날은 한 번만 · status 가 댄다 | 세션이 끊긴 아침마다 동료 PC 의 시계가 사람 없이 돈다 | 안 돌려주면 평소 Edge 의 EP 포털이 하루 내내 죽어 ERP · MES 를 못 띄우고(보고는 서 조용하다), 일찍 돌려주면 보고 창의 단추가 세션을 잃고, 거듭 부르면 사람이 다시 한 로그인을 판마다 끊는다 |
+| 돌려주기 — 스스로 로그인한 보고가 끝나고 10분 뒤 한 번 · 그 때에 깨는 한 번만의 작업 · 보고가 도는 동안 · 그 틈 안은 안 · 다시 안 · 살아 있던 세션 앞의 부름은 안 · status 가 댄다 | 세션이 끊긴 아침마다 동료 PC 의 시계가 사람 없이 돈다 | 안 돌려주면 평소 Edge 의 EP 포털이 하루 내내 죽어 ERP · MES 를 못 띄우고(보고는 서 조용하다), 일찍 돌려주면 보고 창의 단추가 세션을 잃고, 거듭 부르면 사람이 다시 한 로그인을 판마다 끊는다 |
 
 모두 사람 없이 돌거나 틀린 셈도 그럴듯하게 서서 조용하고, 다른 무엇도 안 잰다.
 

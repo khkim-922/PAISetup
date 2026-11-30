@@ -11,6 +11,7 @@ import os
 import pathlib
 
 import scan_const as C
+from secretary_base import skills_root
 
 
 def session_file(hand: pathlib.Path) -> pathlib.Path | None:
@@ -19,7 +20,7 @@ def session_file(hand: pathlib.Path) -> pathlib.Path | None:
     raw = os.environ.get(C.SESSION_FILE_ENV, "").strip()
     if not raw:
         js = os.environ.get(C.SESSION_HAND_ENV, "").strip()
-        script = pathlib.Path(js) if js else hand.parents[2] / C.SESSION_SKILL / pathlib.Path(*C.SESSION_HAND_SCRIPT)
+        script = pathlib.Path(js) if js else skills_root(hand) / C.SESSION_SKILL / pathlib.Path(*C.SESSION_HAND_SCRIPT)
         try:
             raw = json.loads(script.with_name(C.SESSION_PLACES).read_text(encoding="utf-8")).get(C.SESSION_PLACES_KEY) or ""
         except (OSError, ValueError, AttributeError):

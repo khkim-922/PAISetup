@@ -7,12 +7,14 @@
 
 ### inbox.py · 바꾸는 손은 사람이 고른 뒤에만
 
-- 메일함을 바꾸는 손(읽음 · 폴더 · 옮기기 · 휴지통 · 규칙 · 임시저장)은 사람이 그 대상을 보고 고른 뒤에만 부른다 — 회차 · 예약 작업 ·
+- 메일함을 바꾸거나 받는 분께 닿는 손(머리말이 「⚠」 로 시작하는 함수 — 메일함에 가는 바꾸는 요청은 다 `_write` 를 지난다)은 사람이 그 대상을 보고 고른 뒤에만 부른다 — 회차 · 예약 작업 ·
   모델의 판단이 스스로 부르면 사람이 새 메일을 못 알아본다. 이 파일은 그 확인을 대신하지 않고, 언제 부르나는 부르는 쪽이 정한다
 - 규칙은 서버가 그 뒤의 새 메일에 스스로 쓴다 — 사람이 없는 자리에서 메일함을 계속 바꾸는 손이라 넣기 · 고치기 전의 확인이 더 무겁다
 - 규칙의 자동전달 칸(남에게 메일이 나가는 길)은 늘 비워 보내고, 자동전달 규칙은 고치지 않는다. 지우기는 된다 — 나가는 길을 닫는 쪽이다
-- 손마다 제 주소 꼴만 보내고(`_send_change` · `_send_folder` · `_send_rule` · `_post_memo`), 서버의 `OK` 를 믿지 않고
+- 손마다 제 주소 꼴만 보내고(`_send_change` · `_send_folder` · `_send_rule` · `_send_receipt` · `_post_memo`), 서버의 `OK` 를 믿지 않고
   보기로 다시 봐서 안 섰으면 `MailboxError` 를 낸다 — 옮기기 · 휴지통 손은 서버가 못 해도 `OK` 나 빈 답을 낸다
+- 바꾸는 요청의 답이 끊긴 세션의 로그인 화면이면 `_write` 가 「반영되지 않았다」와 `SessionExpired` 를 낸다. 첨부 업로드는
+  업로드 DB 에 올리는 저장 앞의 걸음이라 이 자리를 안 지난다
 
 ### inbox.py · 본문 501 은 「본문 없음」
 
@@ -44,10 +46,16 @@
 
 ### mail.py · 바꾸기 짝 — 미리 보기 → 확인 열쇠 → 실행은 한 꼴이다
 
-읽음 · 폴더 · 옮기기 · 휴지통 · 되살리기 · 규칙의 짝은 한 손 둘(`preview_pair` · `apply_pair`)이 짝마다 한 줄(`PAIRS` 의 `Pair` — 계획 ·
-이미 그 판인가 · 열쇠 재료 · 미리 보기의 말 · 바꾸기 · 「됐다」의 말)을 받아 선다. 「지금 판의 열쇠가 미리 본 열쇠와 같을 때만 바꾼다」
+바꾸기 짝(표 `PAIRS` 의 줄마다 하나)은 한 손 둘(`preview_pair` · `apply_pair`)이 짝마다 한 줄(`Pair` — 계획 · 이미 그 판인가 · 열쇠
+재료 · 미리 보기의 말 · 바꾸기 · 「됐다」의 말)을 받아 선다. 「지금 판의 열쇠가 미리 본 열쇠와 같을 때만 바꾼다」
 는 가름은 `refuse_stale` 한 자리라 짝을 더해도 그 가름을 다시 짓지 않는다. 미리 보기는 아무것도 안 바꾸고, 실행은 계획을 처음부터 다시
 세워 그 판의 열쇠를 견준다 — 미리 본 뒤 사람이 웹메일에서 바꾼 것이 있으면 열쇠가 달라져 멈춘다.
+
+열쇠의 재료는 그 실행이 바꾸는 것을 덮는다 — 그래야 실행이 한 번 바꾼 뒤에는 같은 열쇠가 다시 안 서고, 답을 잃어 같은 명령을 다시
+불러도 두 번 일어나지 않는다. 대개는 바꾸는 대상의 지금 상태(읽음 · 자리 · 수신상태)가 그것이다. 규칙 넣기는 넣을 규칙만으로는 넣은
+뒤에도 같은 열쇠가 서서, 지금 있는 규칙들의 번호를 함께 든다. 재발송은 서버에서 원 메일의 받는 분 상태를 안 바꿔(보낸편지함에 새 문서만
+선다), 이 PC 의 재발송 기록(받아 둔 것의 자리의 `resent.json`)에 보내기 전에 먼저 적고 그 수를 열쇠가 든다 — 다른 PC 에서 같은 메일을
+다시 보낸 것은 못 본다(서버에서 그것을 가를 칸은 SOURCES.md 「회사에서 잴 것」).
 
 ### mail.py · 임시메일 짓기 — 손가락과 세분의 선
 
@@ -189,6 +197,8 @@
 - 읽는 손(drm-office-read)이 받는 꼴은 그 스킬이 내주는 값 파일 `scripts/handler.json` 의 `handler` 를 그 자리에서 읽는다(DRM 길잡이 훅과
   그 스킬의 읽는 부품도 같은 값을 읽는다). 여기 따로 적으면 읽는 손이 꼴을 늘리거나 줄인 날 이 말만 낡아, 안 받는 꼴을 그 손으로 넘긴다. 표를 못 읽으면 받는
   꼴을 지어내지 않고 감긴 첨부마다 못 가렸다고 말한다 — 한글은 표와 상관없이 제 말이다
+- 읽는 손이 받는 꼴이면 남긴 파일의 말에 그 손의 명령(`read-drm.ps1 "<남긴 파일>"`)을 채워 단다 — 다음 걸음이 그 줄에 서면 모델이 문서
+  읽기 스킬 글을 열어 명령을 다시 짓지 않는다. 「스킬 drm-office-read 로 읽는다」 낱말은 그대로 앞에 둔다 — 게시판 스킬 글이 그 낱말로 가른다
 
 ## body_images.py
 
@@ -217,13 +227,6 @@
   파일 이름을 고를 때(윈도 파일 이름에 제어 문자는 못 든다) 부른다. 명령이 내는 모든 줄을 지나는 문은 두지 않는다 — 제목 · 이름 같은
   한 줄 칸은 메일함이 준 글자 그대로다
 
-## directory_survey.py
-
-HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받는 사람 고름 창을 열고, Edge 개발자 도구(F12) 네트워크 탭에 「로그 유지」를 켠 채
-그 창의 기능을 다 눌러 본 뒤 「HAR 로 모두 저장」한다. 누를 것 — 조직도 펼치기(회사 → 실 → 그룹) · 부서 누르기 · 이름 · 부서 · 직책 찾기 ·
-탭마다(개인 주소록 · 그룹 · 배포 목록 · 최근 · 즐겨찾기) 한 번씩. 이 판에 안 눌린 기능의 주소도 받은 스크립트 본문에서 「스크립트에만 보인
-주소」로 거둔다.
-
 ## 조각의 지도
 
 메일 손은 대화의 명령(`mail.py`)과 메일함의 손(`inbox.py`), 그리고 둘이 함께 기대는 곁 조각들이다 — 다른 스킬이 실어 쓰는 이름은
@@ -235,64 +238,56 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
 <!-- drawn:piece-map · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 | 조각 | 맡은 일 | 싣는 곁 조각 | 다른 스킬에서 싣는 것 |
 |---|---|---|---|
-| `directory_survey.py` · 입구 | 웹메일 주소록 화면이 서버에 무엇을 묻는지를 HAR 하나에서 거둔다 — 주소록의 기능을 한 판에 다 조사하는 손. | `inbox` | — |
 | `mail.py` · 입구 | 사내 메일함을 대화에서 다루는 얇은 명령 — 곁의 메일 손(``inbox.py`` · ``draft_send.js``)을 그 자리에서 부른다. | `attachments` · `body_images` · `inbox` · `mail_find` · `mail_kept` · `mail_open` · `mail_people` · `mail_recipients` · `mail_stop` · `mail_token` · `visible` | ep-login 의 `ep_command` · `ep_session` |
-| `inbox.py` | 사내 메일함(Lotus Notes · HCL Domino 웹메일)을 읽는 손과, 메일함을 바꾸는 이름 붙은 손들. 표준 라이브러리와 형제 스킬 ep-login 의 ``ep_session``(세션 파일 → 쿠키 통)만 쓴다 — ``../../ep-login/scripts/`` 에서 싣고, 그 자리가 없으면(이 파일만 옮겨 쓸 때) ``ep_session.py`` 와 ``places.json`` 을 이 파일 곁에 둔다. | `mail` | ep-login 의 `ep_session` |
+| `inbox.py` | 사내 메일함(Lotus Notes · HCL Domino 웹메일)을 읽는 손과, 메일함을 바꾸는 이름 붙은 손들. 표준 라이브러리와 형제 스킬 ep-login 의 ``ep_session``(세션 파일 → 쿠키 통) · ``ep_command``(Notes 이름의 견줄 꼴 ``notes_key``)만 쓴다. | `mail` | ep-login 의 `ep_command` · `ep_session` |
 | `mail_recipients.py` | 메일 한 통의 받는 사람 명단 — 받은 메일의 「함께 받은 사람」을 받는 사람 목록 보기에서 꺼내고, 명단 줄의 칸과 한 줄의 말을 정한다. | `inbox` · `mail_people` | — |
 | `mail_open.py` | 세션으로 메일함을 연다 — 메일함 주소를 고르고(준 주소 · 같은 로그인에 받아 둔 주소 · 메일 서버 첫 화면) 메일함 손을 세운다. | `inbox` · `mail_kept` · `mail_stop` · `mail_token` | ep-login 의 `ep_command` · `ep_session` |
 | `mail_people.py` | 받는 사람 잇기 — 주소를 주소록의 꼭 한 사람으로 잇는 자 · 배포그룹 하나 고르기 · 사람 한 줄의 꼴과 받는 사람 칸의 이름. | `inbox` · `mail_kept` | ep-login 의 `ep_command` |
 | `mail_kept.py` | 받아 두는 것 — 받아 둔 것의 자리 · 주소록의 회사 값 · 회사 값마다 받아 둔 조직도(읽기 · 새로 받기 · 남기기). | `attachments` · `inbox` | ep-login 의 `ep_command` |
 | `attachments.py` | 첨부 가름 — 받은 첨부 하나를 어떤 이름으로 남기고 무엇으로 읽으라고 이르나를 가른다. | `visible` | — |
 | `mail_find.py` | 메일을 번호(unid)로 찾는 자리 — 받은편지함 · 폴더 · 임시보관함 · 보낸편지함의 보기를 훑어 목록 줄을 내고, 폴더 줄의 빈 칸은 모든편지함에서 채운다. | `inbox` · `mail_stop` | ep-login 의 `ep_command` |
-| `body_images.py` | 본문 그림 — 메일 · 게시글 본문의 그림을 파일로 받아 둔다. | — | — |
+| `body_images.py` | 본문 그림 — 사내 앱 본문(메일 · 게시글 · 사규)의 그림을 파일로 받아 둔다. | — | — |
 | `handout.py` | 메일 손이 다른 스킬에 내주는 이름의 한 자리 — 이 폴더의 파일 → 다른 스킬이 그 파일에서 실어 쓰는 이름. | — | — |
 | `mail_stop.py` | 명령을 멈추는 꼴 — 종료 값과 사람에게 낼 말이고, 0 이 아닌 끝은 늘 다음 걸음을 든다. | — | ep-login 의 `ep_command` |
 | `mail_token.py` | 지문 — 부분들을 한 꼴(키를 고른 JSON)로 이은 글의 sha256 앞 ``TOKEN_LENGTH`` 자. | — | — |
-| `mailer.py` | 사내 메일 중계로 메일을 보낸다 — 표준 라이브러리만 쓰는 파일 하나. 메일 비서가 깔린 자리에서 싣는 손이고, 스킬의 명령은 안 쓴다(그 명령은 웹메일 화면으로만 보낸다 — draft_send.js). | — | — |
+| `mailer.py` | 사내 메일 중계로 메일을 보낸다 — 표준 라이브러리만 쓰는 파일 하나. 일일 보고의 자리 밖 보내기(``away_sender``)가 싣는 손이고, 스킬의 명령은 안 쓴다(그 명령은 웹메일 화면으로만 보낸다 — draft_send.js). | — | — |
 | `visible.py` | 보이는 글 — 사내 앱의 본문 HTML(메일 · 게시글 · 사규)에서 사람 눈에 안 보이는 것을 걷고 읽을 글자로 푼다. | — | — |
 
 **입구에서 내려가는 나무** — 줄마다 조각과 그 머리말 첫 문장. 한 조각은 처음 닿은 자리에서만 펴고 다시 닿으면 `↑` 로 가리킨다. 클래스는 메서드를 그 아래에 든다. `←` 뒤는 그 조각을 부르는 다른 스킬이다. 인스턴스를 거친 부름은 이어지지 않는다.
 
-- `main` — 명령 줄을 받아 HAR 를 읽고 메일함 경로로 읽기 길 목록을 지어 조사 글줄을 찍는다 → 종료 값.
-  - `load_har` — HAR 파일을 읽어 요청 · 응답 기록(``log.entries``)을 낸다 — 그 꼴이 아니면 ValueError.
-  - `inbox.read_only_patterns` — 읽기 길이 물을 수 있는 주소 꼴(서버 뿌리부터의 경로 · 질의) — 다 읽음을 안 바꾸는 것으로 잰 꼴이다.
-  - `survey` — HAR 기록을 (방법, 호스트, 주소)로 묶어 질의 칸 · 답의 꼴 · 읽기 길이 묻나를 사람이 읽는 글줄로 낸다 — 스크립트에만 보인 주소도 끝에 붙인다.
-    - `endpoint` — (호스트, 경로 · 명령, 질의 칸, 서버 뿌리부터의 경로+질의). Domino 의 명령(``?OpenAgent``)은 경로에 붙여 한 주소로 본다.
-    - `body_text` — HAR 기록 하나의 응답 본문 글 — base64 면 풀고, 못 풀면 빈 글.
-    - `shape` — JSON 값의 꼴 — 열쇠와 형, 배열은 길이와 원소 칸의 합. 코드 같은 칸(CODE_KEY)의 값은 ``codes`` 에 모은다.
-    - `clip` — 보기 값 하나를 공백을 한 칸으로 접고 SAMPLE_CHARS 글자에서 자른다.
 - `main` — 명령줄 한 번 — 출력을 UTF-8 로, 경고 로그를 세우고 ``dispatch`` 로 넘긴다 → 종료 값.
   - `dispatch` — 인자를 풀어 명령 하나를 돌린다 — 명령줄 한 번(``main``)과 serve 의 요청 하나가 같이 지난다.
     - `inbox.is_unid` — 메일 · 폴더 · 규칙의 열쇠(unid — 16진 32자리, 대소문자는 안 가린다)의 꼴인가 — 메일 번호의 꼴은 이 한 자리가 든다.
     - `serve` — ``SERVE_HELP`` 의 꼴로 요청을 받는 대로 답한다 — 표준 입력이 닫히면 0. 표준 오류(경고 · 인자 오류의 말)는 그대로 흐른다.
       - `serve_one` — 요청 한 줄 → (id, 종료 값, 표준 출력의 바이트). 명령은 ``dispatch`` 를 그대로 지난다 — 따로 불렀을 때 프로세스가 졌을 판(잡히지 않은 예외)은 그 요청만 종료 1 로 진다.
         - ↑ `dispatch`
-    - `_run` — 명령 한 판 — 인자의 꼴을 세션 앞에서 거르고(명령마다 단 ``check`` · 종료 2) 세션 차례로 명령 손을 돌린다(``run_in_session``). 멈추면 그 말을 내고 그 종료 값이다.
-      - `run_in_session` — 명령 손 하나(``args.fn``)를 세션 차례(형제 스킬 ep-login 의 ``session_first``)로 돌린다 — 세션 손 · 메일함 손의 실패는 이 명령의 멈춤으로 옮긴다(``mail_open.stops_from_mail``).
-        - `mail_open.given_url` ← company-directory — 사람 · 설정이 준 메일함 주소 — 준 값(``--url``) · ``MAILBOX_URL`` 순. 없으면 빈 글자.
-        - `mail_open.stops_from_mail` ← company-directory — 그 안에서 난 세션 손 · 메일함 손의 예외를 멈춤으로 옮긴다 — 세션 손이 못 섰으면(``ep_session.NoSession``) ``no_session``, 메일함 손의 오류면 ``mailbox_stop``. ``failed`` 는 메일함이 답을 안 준 판의 말 꼴(``{why}`` 자리)이다.
-          - `no_session` — 세션 손이 못 선 까닭(``ep_session.NoSession`` 의 ``got``)을 이 명령의 멈춤으로 — 종료 값과 말은 사내 앱 명령의 한 자리(형제 스킬 ep-login 의 ``ep_command.no_session``)가 든다.
-            - `mail_stop.from_ep` ← company-directory — 형제 스킬 ep-login 의 멈춤(``ep_command.Stop``)을 이 명령의 멈춤으로 — 종료 값 · 글 · 제 걸음을 들었나(``stepped``) 그대로다.
-              - `Stop` ← company-directory — 명령을 멈춘다 — ``code`` 가 종료 값, 메시지가 사람에게 낼 글이다.
-                - `Stop.said` — 사람에게 낼 글 — 제 걸음을 안 들었으면 종료 값의 걸음을 붙인다.
-          - `inbox.MailboxError` ← company-directory — 메일함을 못 읽었다.
-          - `mailbox_stop` — 메일함 손의 오류 하나(``inbox.MailboxError`` 의 갈래) → 멈춤 — 세션이 끊겼거나 세션 파일(``session``)을 못 읽었으면 3, 읽기 길이 막은 주소는 1, 설정 · 인자가 틀렸으면 2, 메일함이 답을 안 주면 1(말 꼴은 ``failed``). 글은 사실과 메일함 손이 댄 까닭이고 걸음은 종료 값이 붙인다.
-            - `inbox.SessionExpired` ← company-directory — 세션이 끊겼다 — 다시 로그인해 쿠키 파일을 새로 남긴다(스킬 ep-login).
-            - ↑ `mail_stop.Stop`
-            - `inbox.SessionMissing` — 세션(쿠키) 파일이 없거나 · 못 읽거나 · 쿠키가 하나도 없다 — 주소 · 인자를 고칠 일이 아니라 사내 세션을 다시 받을 일이다(스킬 ep-login).
-            - `inbox.ChangeRefused` — 읽기 길이 메일함을 바꿀 주소(또는 읽기 전용으로 잰 꼴 밖의 주소)를 지었다 — 서버에 닿기 전에 막았다.
-            - `inbox.MailboxConfigError` ← company-directory — 설정이 틀렸다 — 주소 · 쿠키 파일 · 인자. 묻기 전에 잡힌다.
-        - ↑ `inbox.SessionExpired`
-        - `file_first` — 세션 파일부터 돌리나 — 읽는 명령과 ``--preview`` 는 파일부터 · 거절되면 손을 띄워 한 번 더, 바꾸는 명령(``MUTATING``)은 늘 손부터 받아 한 번만 돈다(두 번 돌면 메일이 두 번 나가거나 두 번 바뀐다).
-      - ↑ `mail_stop.Stop`
+    - `_run` — 명령 한 판(``run_command``) → 종료 값. ``--json`` 이면 그 판이 찍은 글을 ``said`` 로 담아 명령의 칸과 함께 JSON 한 덩이로 낸다 (머리말 「무엇을 내나」) — 답의 꼴을 짓는 자리는 여기 하나다.
+      - `run_command` — 명령 한 판 — 인자의 꼴을 세션 앞에서 거르고(메일 한 통만 받는 명령에 더 준 번호 ``more`` · 명령마다 단 ``check`` · 종료 2) 세션 차례로 명령 손을 돌린다(``run_in_session``). (종료 값, 멈춘 까닭의 이름, 명령 손이 돌려준 칸) — 멈추면 그 말을 내고 칸은 빈다.
+        - `mail_stop.Stop` ← company-directory — 명령을 멈춘다 — ``code`` 가 종료 값, 메시지가 사람에게 낼 글이다.
+          - `Stop.said` — 사람에게 낼 글 — 제 걸음을 안 들었으면 종료 값의 걸음을 붙인다.
+        - `run_in_session` — 명령 손 하나(``args.fn``)를 세션 차례(형제 스킬 ep-login 의 ``session_first``)로 돌려 그 손이 돌려준 칸(없으면 None)을 낸다 — 세션 손 · 메일함 손의 실패는 이 명령의 멈춤으로 옮긴다(``mail_open.stops_from_mail``).
+          - `mail_open.given_url` ← company-directory — 사람 · 설정이 준 메일함 주소 — 준 값(``--url``) · ``MAILBOX_URL`` 순. 없으면 빈 글자.
+          - `mail_open.stops_from_mail` ← company-directory — 그 안에서 난 세션 손 · 메일함 손의 예외를 멈춤으로 옮긴다 — 세션 손이 못 섰으면(``ep_session.NoSession``) ``no_session``, 메일함 손의 오류면 ``mailbox_stop``. ``failed`` 는 메일함이 답을 안 준 판의 말 꼴(``{why}`` 자리)이다.
+            - `no_session` — 세션 손이 못 선 까닭(``ep_session.NoSession`` 의 ``got``)을 이 명령의 멈춤으로 — 종료 값과 말은 사내 앱 명령의 한 자리(형제 스킬 ep-login 의 ``ep_command.no_session``)가 든다.
+              - `mail_stop.from_ep` ← company-directory — 형제 스킬 ep-login 의 멈춤(``ep_command.Stop``)을 이 명령의 멈춤으로 — 종료 값 · 글 · 제 걸음을 들었나(``stepped``) 그대로다.
+                - ↑ `Stop`
+            - `inbox.MailboxError` ← company-directory — 메일함을 못 읽었다.
+            - `mailbox_stop` — 메일함 손의 오류 하나(``inbox.MailboxError`` 의 갈래) → 멈춤 — 세션이 끊겼거나 세션 파일(``session``)을 못 읽었으면 3, 읽기 길이 막은 주소는 1, 설정 · 인자가 틀렸으면 2, 메일함이 답을 안 주면 1(말 꼴은 ``failed``). 글은 사실과 메일함 손이 댄 까닭이고 걸음은 종료 값이 붙인다.
+              - `inbox.SessionExpired` ← company-directory — 세션이 끊겼다 — 다시 로그인해 쿠키 파일을 새로 남긴다(스킬 ep-login).
+              - ↑ `mail_stop.Stop`
+              - `inbox.SessionMissing` — 세션(쿠키) 파일이 없거나 · 못 읽거나 · 쿠키가 하나도 없다 — 주소 · 인자를 고칠 일이 아니라 사내 세션을 다시 받을 일이다(스킬 ep-login).
+              - `inbox.ChangeRefused` — 읽기 길이 메일함을 바꿀 주소(또는 읽기 전용으로 잰 꼴 밖의 주소)를 지었다 — 서버에 닿기 전에 막았다.
+              - `inbox.MailboxConfigError` ← company-directory — 설정이 틀렸다 — 주소 · 쿠키 파일 · 인자. 묻기 전에 잡힌다.
+          - ↑ `inbox.SessionExpired`
+          - `file_first` — 세션 파일부터 돌리나 — 읽는 명령과 ``--preview`` 는 파일부터 · 거절되면 손을 띄워 한 번 더, 바꾸는 명령(``MUTATING``)은 늘 손부터 받아 한 번만 돈다(두 번 돌면 메일이 두 번 나가거나 두 번 바뀐다).
   - `parser` — 명령마다의 인자 정의를 지은 명령줄 해석기 — 도움말 끝에 명령 지도를 단다.
     - `top_map` — 맨 위 --help 의 지도 — 묶음마다 명령 한 줄(짝은 한 줄에 둘), 종료 값의 뜻, 안 하는 것. 다 표에서 짓는다.
     - `check_unid_args` — unid 를 받는 명령의 인자 — 준 열쇠마다 꼴을 세션 앞에서 본다.
       - `mail_find.unid_shape` ← company-directory — 메일 · 규칙의 열쇠(unid)의 꼴(``inbox.is_unid``)인가 — 아니면 Stop. 꼴이 아닌 번호의 멈춤 말은 이 한 자리가 든다 — 세션 앞의 거름과 찾는 손(``find_mails`` · 휴지통 찾기)이 같은 말로 멈춘다.
         - ↑ `inbox.is_unid`
         - ↑ `mail_stop.Stop`
-    - `cmd_session` — 세션이 살아 있나 묻는다 — 살았으면 메일함 주소를 내고, 끊겼으면 세션 종료 값으로 멈춘다.
-      - `open_mailbox` — 이 명령의 메일함 — 인자의 주소 · 세션 파일로 연다(``mail_open.open_mailbox``). 고른 주소는 ``args.mailbox_url`` 에 둔다 — 뒤의 세션 줄 · 화면 손 · 첨부 자리가 읽는다.
+    - `cmd_session` — 세션이 살아 있나 묻는다 — 살았으면 메일함 주소를 말하고, 끊겼으면 세션 종료 값으로 멈춘다.
+      - `open_mailbox` — 이 명령의 메일함 — 인자의 주소 · 세션 파일로 연다(``mail_open.open_mailbox``). 고른 주소는 ``args.mailbox_url``, 열린 메일함 손은 ``args.mailbox`` 에 둔다 — 뒤의 세션 줄 · 첨부 자리 · 화면 손(그 서버와 메일함 경로)이 읽는다.
         - `mail_open.open_mailbox` ← company-directory — 세션으로 메일함을 연다 — 주소를 골라(``mailbox_url``) 메일함 손을 세운다(``mailbox_hand``). ``url`` 은 사람이 준 주소(``--url`` 값 · 없으면 빈 글자)다.
           - `mailbox_url` — 메일함 주소 — 준 주소 · ``MAILBOX_URL`` 순(``given_url``), 둘 다 없으면 그 세션의 주소(``session_url``).
             - ↑ `given_url`
@@ -303,10 +298,14 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
                 - `mail_kept.cache_dir` ← company-directory — 받아 둔 것(조직도 · 메일함 주소)의 자리 — ``MAIL_ORG_CACHE_DIR`` 이 있으면 그 폴더, 없으면 홈 아래 ``ORG_CACHE_DIR``.
               - `inbox.discover_mailbox` — 그 세션에 로그인한 사람의 메일함 주소(``<서버>/<경로>.nsf``)를 메일 서버 첫 화면에서 받는다 — 사람에게 묻지 않는다.
                 - ↑ `MailboxConfigError`
+                - `open_url` — 세션 쿠키를 실은 ``opener`` 로 주소 · 요청 하나를 열어 (본문, content-type) 을 낸다 — 넘김 · 401 · 403 은 ``SessionExpired``, 404 는 ``_Missing``, 501 은 ``_NotServed``, 그 밖은 ``MailboxError``. 메일함 손의 묻기와 첫 화면 묻기(``discover_mailbox``)가 함께 쓴다.
+                  - ↑ `SessionExpired`
+                  - `_Missing` — 그 주소에 아무것도 없다(HTTP 404) — 본문 · 조각이 없는 메일.
+                  - `_NotServed` — 서버가 그 주소를 안 준다(HTTP 501) — 본문 주소에 501 을 내는 메일이 있다.
+                  - ↑ `MailboxError`
                 - ↑ `SessionMissing`
                 - `_charset` — content-type 의 charset — 없으면 utf-8.
                 - ↑ `SessionExpired`
-                - ↑ `MailboxError`
               - `keep_mailbox` — 메일함 주소를 그 지문과 함께 받아 둔다 — 쿠키 값은 안 적는다.
                 - ↑ `kept_mailbox`
                 - ↑ `mail_kept.cache_dir`
@@ -321,21 +320,22 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
             - `inbox.Mailbox` — 메일함 하나. 읽기 길의 손은 다 읽기 전용이다 — 메일함을 바꾸는 손은 머리말 「무엇을 하나」 의 이름 붙은 함수들뿐이다.
               - ↑ `MailboxConfigError`
               - ↑ `SessionMissing`
-              - ↑ `read_only_patterns`
-              - `Mailbox.from_env` — 환경변수로 세운다(머리말 「환경변수」). 틀린 값이면 MailboxConfigError.
-                - ↑ `MailboxConfigError`
+              - `read_only_patterns` — 읽기 길이 물을 수 있는 주소 꼴(서버 뿌리부터의 경로 · 질의) — 다 읽음을 안 바꾸는 것으로 잰 꼴이다.
               - `Mailbox._get` — 읽기 길의 GET — 메일함 안의 ``path``(``/`` 로 시작한다). 서버 뿌리 아래(주소록 · 세션 확인)는 ``_get_server``.
                 - `Mailbox._fetch_read_only` — 서버 뿌리 아래 ``path`` 를 읽기 전용으로 잰 꼴일 때만 묻는다 — 읽음 · 메일함을 바꾸는 주소이거나 잰 꼴 밖이면 묻지 않고 ``ChangeRefused``.
                   - ↑ `ChangeRefused`
-                  - `Mailbox._open` — 세션 쿠키로 주소 · 요청 하나를 열어 (본문, content-type) 을 낸다 — 넘김 · 401 · 403 은 ``SessionExpired``, 404 는 ``_Missing``, 501 은 ``_NotServed``, 그 밖은 ``MailboxError``.
-                    - ↑ `SessionExpired`
-                    - `_Missing` — 그 주소에 아무것도 없다(HTTP 404) — 본문 · 조각이 없는 메일.
-                    - `_NotServed` — 서버가 그 주소를 안 준다(HTTP 501) — 본문 주소에 501 을 내는 메일이 있다.
-                    - ↑ `MailboxError`
+                  - `Mailbox._open` — 이 메일함의 세션 · 시한으로 주소 · 요청 하나를 연다(``open_url``).
+                    - ↑ `open_url`
               - `Mailbox._get_server` — 읽기 길의 GET — 메일함 밖, 같은 서버의 ``path``(주소록 · 세션 확인).
                 - ↑ `Mailbox._fetch_read_only`
               - ↑ `Mailbox._fetch_read_only`
               - ↑ `Mailbox._open`
+              - `Mailbox._write` — 바꾸는 요청 하나를 보내고 답 글자를 낸다 — 바꾸는 손이 다 이 한 자리로 보낸다.
+                - ↑ `Mailbox._open`
+                - ↑ `_charset`
+                - `refuse_login` — 받은 글이 끊긴 세션의 로그인 화면이면(``_looks_like_login``) ``SessionExpired(said)`` — 메일함 손의 묻기가 이 한 자리로 가른다.
+                  - `_looks_like_login` — 끊긴 세션이 200 으로 준 SSO 화면인가 — 인증 쿠키를 지우거나 SSO 로그인으로 보내는 스크립트로 가른다.
+                  - ↑ `SessionExpired`
               - `Mailbox._view` — 보기 · 폴더 하나의 목록을 ``start`` 자리부터 ``count`` 줄 받아 XML 로 푼다 — XML 이 아니면 끊긴 세션이라 ``SessionExpired``.
                 - ↑ `Mailbox._get`
                 - ↑ `SessionExpired`
@@ -353,6 +353,7 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
                     - ↑ `Sender`
                     - `parse_person` — 사람 하나 — ``이름 <주소>``(공백 · 탭 · 없음) · ``"이름" <주소>`` · 주소만 · Notes 이름 · ``<ID>(<약칭>)``.
                       - `Recipient` — 받는 사람 목록의 한 사람. 주소 없이 오는 사람은 ``notes`` 가 열쇠다 — Notes 이름(``CN=…/O=…``)이나 ``<ID>(<약칭>)``.
+                      - `is_notes_name` ← company-directory — Notes 이름의 꼴인가 — ``CN=`` 으로 시작하거나 「@」 없이 「/」 가 든다.
                   - `parse_attachment` — 첨부 이름 하나 — ECM 꼴이면 원래 이름 · 확장자 · 크기를 뽑는다.
                     - ↑ `AttachmentName`
               - `Mailbox.list_sent` — 보낸편지함을 ``count`` 통. 받는 사람은 그 목록의 수신인 열을 푼다.
@@ -374,9 +375,7 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
                 - ↑ `_NotServed`
                 - ↑ `MailboxError`
                 - ↑ `_charset`
-                - `refuse_login` — 받은 글이 끊긴 세션의 로그인 화면이면(``_looks_like_login``) ``SessionExpired(said)`` — 메일함 손의 묻기가 이 한 자리로 가른다.
-                  - `_looks_like_login` — 끊긴 세션이 200 으로 준 SSO 화면인가 — 인증 쿠키를 지우거나 SSO 로그인으로 보내는 스크립트로 가른다.
-                  - ↑ `SessionExpired`
+                - ↑ `refuse_login`
                 - `parse_sent_people` — 보낸 메일의 받는 사람 칸 글(``<열쇠>-=-ITEM-=-<JSON>`` 을 ``-=-SEP-=-`` 로 이은 것 · HTML 이스케이프)을 푼다.
                   - ↑ `Recipient`
               - `Mailbox.receipts` — 보낸 메일 한 통의 받는 사람마다 수신상태 — 웹메일 「수신상태」 창의 목록(``RECEIPT_VIEW`` 를 그 메일로 거른 보기)이다.
@@ -393,9 +392,7 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
                 - ↑ `_unid`
                 - `Mailbox._send_receipt` — 회수 · 재발송 주소를 부른다 — 위 세 손의 꼴만 받는다.
                   - ↑ `ChangeRefused`
-                  - ↑ `Mailbox._open`
-                  - ↑ `_charset`
-                  - ↑ `refuse_login`
+                  - ↑ `Mailbox._write`
               - `Mailbox.resend` — ⚠ 받는 분께 메일이 나간다 — 보낸 메일을 안 읽은 사내 받는 분(``notes`` · Notes 이름)께 다시 보낸다.
                 - ↑ `_unid`
                 - ↑ `Mailbox._send_receipt`
@@ -499,8 +496,7 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
                     - `DirectoryPerson.level` — 인사 등급(``P5`` · ``E3`` …) — 직급 코드의 표가 먼저이고, 코드가 표에 없으면 직급 이름의 표를 본다.
               - `Mailbox.find_exact` — 받는 사람 목록 · 보낸 사람의 한 꼴로 그 사람만 찾는다 — 주소면 메일이, Notes 이름이면 ``key`` 의 견줄 꼴이, ID (``<영문ID>(<약칭>)``)면 ``user_id`` 가 같은 사람만 낸다.
                 - `directory_query` ← company-directory — 한 꼴 → (주소록에 물을 말, 답 가운데 그 사람을 고르는 자). 못 짓는 꼴(빈 글자)이면 None.
-                  - `is_notes_name` ← company-directory — Notes 이름의 꼴인가 — ``CN=`` 으로 시작하거나 「@」 없이 「/」 가 든다.
-                  - `notes_key` ← company-directory — Notes 이름의 견줄 꼴 — ``CN=`` · ``OU=`` · ``O=`` 표지를 떼고 대소문자를 접는다(약식 ``이름/OU/O`` 와 같게).
+                  - ↑ `is_notes_name`
                 - ↑ `Mailbox.find_people`
               - `Mailbox._org_json` — 조직도 손 하나에 묻고 JSON 을 낸다.
                 - ↑ `Mailbox._get_server`
@@ -536,9 +532,7 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
               - `Mailbox.mark_read` — ⚠ 메일함을 바꾼다 — 그 메일 하나를 읽음으로. 읽기 길은 이 손을 부르지 않는다.
                 - `Mailbox._send_change` — 메일함을 바꾸는 주소를 부른다 — 위 두 손의 꼴만 받는다.
                   - ↑ `ChangeRefused`
-                  - ↑ `Mailbox._open`
-                  - ↑ `refuse_login`
-                  - ↑ `_charset`
+                  - ↑ `Mailbox._write`
                 - ↑ `_unid`
               - `Mailbox.mark_unread` — ⚠ 메일함을 바꾼다 — 그 메일 하나를 안 읽음으로(읽음의 되돌리기). 부르는 자리는 ``mark_read`` 와 같다.
                 - ↑ `Mailbox._send_change`
@@ -563,9 +557,7 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
                 - ↑ `Mailbox.folder_node`
                 - `Mailbox._send_folder` — 폴더 · 휴지통의 바꾸는 주소를 부른다 — 위 손들의 꼴만 받는다.
                   - ↑ `ChangeRefused`
-                  - ↑ `Mailbox._open`
-                  - ↑ `_charset`
-                  - ↑ `refuse_login`
+                  - ↑ `Mailbox._write`
                   - ↑ `MailboxError`
                 - ↑ `MailboxError`
               - `Mailbox.move_mails` — ⚠ 메일함을 바꾼다 — 메일들을 폴더 ``to``(경로)로, ``to`` 가 빈 글자면 받은편지함으로 옮긴다.
@@ -586,7 +578,7 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
                   - ↑ `Mailbox.folders`
                   - ↑ `Mailbox._view`
                   - `Mailbox.rules` — 메일 규칙 전부 — 목록 보기의 unid 마다 그 규칙 문서를 연다(규칙 문서라 메일의 읽음과 무관하다). 읽기만 한다.
-                    - `Mailbox._rule_unids` — 메일 규칙 보기에서 규칙 문서의 unid 를 대문자로 모은다.
+                    - `Mailbox.rule_unids` — 메일 규칙 보기에서 규칙 문서의 unid 를 대문자로 모은다.
                       - ↑ `Mailbox._view`
                       - ↑ `is_unid`
                     - `Mailbox._rule_by_unid` — 규칙 문서의 편집 화면을 받아 푼다 — ``EditDocument`` 는 읽기 길 목록 밖이라, 규칙 목록이 낸 unid 로 이 자리에서만 연다.
@@ -629,7 +621,7 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
               - ↑ `Mailbox.rules`
               - `Mailbox.rule` — 규칙 하나 — 규칙 목록에 없는 unid 면 ``MailboxConfigError``(메일 문서를 규칙으로 열지 않게).
                 - ↑ `_unid`
-                - ↑ `Mailbox._rule_unids`
+                - ↑ `Mailbox.rule_unids`
                 - ↑ `MailboxConfigError`
                 - ↑ `Mailbox._rule_by_unid`
               - `Mailbox.save_rule` — ⚠ 메일함을 바꾼다 — 규칙을 넣거나(``unid`` 가 빈 글자) 고친다.
@@ -641,20 +633,18 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
                 - ↑ `_unid`
                 - `Mailbox._send_rule` — 규칙을 바꾸는 POST — 위 손들의 꼴만 받고, 자동전달 칸이 찬 폼은 보내지 않는다.
                   - ↑ `ChangeRefused`
-                  - ↑ `Mailbox._open`
-                  - ↑ `_charset`
-                  - ↑ `refuse_login`
+                  - ↑ `Mailbox._write`
                   - ↑ `MailboxError`
-                - ↑ `Mailbox._rule_unids`
+                - ↑ `Mailbox.rule_unids`
                 - ↑ `MailboxError`
               - `Mailbox.delete_rule` — ⚠ 메일함을 바꾼다 — 규칙 하나를 지운다.
                 - ↑ `Mailbox.rule`
                 - ↑ `Mailbox._send_rule`
-                - ↑ `Mailbox._rule_unids`
+                - ↑ `Mailbox.rule_unids`
                 - ↑ `MailboxError`
               - ↑ `Mailbox._rule_form`
               - ↑ `Mailbox._send_rule`
-              - ↑ `Mailbox._rule_unids`
+              - ↑ `Mailbox.rule_unids`
               - ↑ `Mailbox._rule_by_unid`
               - `Mailbox.save_draft` — ⚠ 메일함을 바꾼다 — 새 임시메일 하나를 임시보관함에 저장하고 그 unid 를 낸다.
                 - `refuse_draft` — 임시저장 앞의 거름 — 받는 사람이 없거나 첨부가 웹메일이 드는 수를 넘거나 대용량이면 ``MailboxConfigError``(아무것도 안 물었다).
@@ -693,11 +683,10 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
                   - ↑ `Mailbox.list_drafts`
                 - `Mailbox._post_memo` — 쓰기 폼의 저장 POST — 쓰기 화면의 저장 주소 꼴만 받는다.
                   - ↑ `ChangeRefused`
-                  - ↑ `Mailbox._open_long`
-                  - ↑ `_charset`
-                  - ↑ `refuse_login`
                   - `parse_save_answer` — 저장 답 → 칸들. 답은 JSON 비슷한 글이라(``message_func`` 칸에 함수가 든다) ``result`` · ``unid`` 만 뽑는다.
                     - ↑ `MailboxError`
+                  - ↑ `Mailbox._write`
+                  - ↑ `Mailbox._open_long`
               - ↑ `Mailbox._landed_draft`
               - ↑ `Mailbox._blank_memo`
               - ↑ `Mailbox._signature`
@@ -714,7 +703,8 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
       - ↑ `open_mailbox`
     - `cmd_list` — 목록 — 인자가 고른 갈래 하나로 넘긴다: 그 시각부터(``list_since``) · 보낸편지함 받는 사람 거르기(``list_sent_to``) · 보낸편지함 · 임시보관함 · 안 읽음 · 보낸 분으로 걸러 훑기 · 받은편지함이나 폴더의 창 하나.
       - `list_since` — 그 시각(``since`` · 그 시각 포함)부터 온 메일을 받은편지함 · 폴더 · 보낸편지함에 걸쳐 새것부터 한 목록으로 낸다 — 줄은 답의 크기(``OUT_BYTES``)와 ``--count`` 안에서 ``--start`` 째부터, 남으면 다음 ``--start`` 를 댄다.
-        - `since_boxes` — --since 가 훑을 상자 — (사람 말로 그 자리, (count, start) → 줄, 그 자리를 이어 보는 list 의 인자). 상자를 안 고르면 받은편지함 · 쓰는 사람이 지은 폴더 모두 · 보낸편지함이고, ``--folder`` · ``--sent`` 는 그 상자 하나다.
+        - `since_boxes` — --since 가 훑을 상자(``SinceBox``). 상자를 안 고르면 받은편지함 · 쓰는 사람이 지은 폴더 모두 · 보낸편지함이고, ``--folder`` · ``--sent`` 는 그 상자 하나다.
+          - `SinceBox` — --since 가 훑을 상자 하나.
           - `mail_find.user_folder` — 경로가 ``path`` 인 폴더(``folder_of``) — 없으면 Stop(2). 「그런 폴더가 없다」 의 말은 이 한 자리다(메일함 스캔이 그 머리를 읽는다).
             - `folder_of` — 쓰는 사람이 지은 폴더 가운데 경로가 ``path`` 인 것(``inbox.Folder``) — 없으면 None. 폴더 나무를 한 번 묻는다.
             - ↑ `mail_stop.Stop`
@@ -734,13 +724,6 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
         - `sweep_boxes` — 상자들을 함께(``pool``) 새것부터 훑는다 — 상자마다 ``SWEEP_SCAN`` 줄까지 ``SINCE_PAGE`` 줄씩, ``stop`` 이 참인 줄에서 멈추고 ``keep`` 이 고른 줄을 모은다(``sweep_rows``). 내는 것 — (상자마다 ``sweep_rows`` 의 답, unid 로 합친 줄들, 합친 unid(대문자)). 옮기는 도중 두 상자에 선 메일은 앞 상자(받은편지함)의 줄이 선다.
           - `sweep_rows` — 보기 하나를 ``start`` 줄부터 ``limit`` 줄까지(None 이면 끝까지) ``page`` 줄씩 받아 ``keep`` 이 고른 줄을 모은다 — ``stop`` 이 참인 줄이 서면 그 앞에서 멈춘다.
             - ↑ `inbox.Pages`
-          - `mail_find.swept` — unid(32자리 대문자)들의 목록 줄을 찾을 자리의 무리마다(``sweep_order``) 훑는다 — (찾은 unid → 목록 줄, 못 찾은 unid). 앞 무리에서 다 찾으면 뒤 무리는 안 훑는다.
-            - `sweep_order` — 찾을 자리(``views_of``)를 훑을 무리로 — ``first`` 를 주면 그 보기 하나가 앞 무리, 나머지가 뒤 무리다.
-              - `views_of` — 찾을 자리들 — ``--folder`` 를 안 줬으면(None) ``EVERY_VIEW``, 줬으면 그 폴더(``(Drafts)`` · ``(Sent)`` 도) 하나.
-            - `sweep_views` — unid(32자리 대문자)들의 목록 줄을 찾을 자리들(``views`` — ``EVERY_VIEW`` 의 이름 · 쓰는 사람의 폴더 경로)에서 찾는다 — (찾은 unid → 목록 줄, 못 찾은 unid). 폴더 줄은 채우지 않은 채 낸다.
-              - ↑ `user_folder`
-              - `deep_hit` — 보기 하나를 ``start`` 줄부터 끝까지 ``DEEP_PAGE`` 줄씩 받으며(``inbox.Pages``) ``hit`` 이 참을 낸 쪽에서 그 값을 낸다 — 끝까지 없으면 None.
-                - ↑ `inbox.Pages`
         - `filled_newest` — 합친 줄 가운데 받은 메일의 폴더 줄을 모든편지함에서 채워(``AllMail.fill``) 새것부터 세운다 — 보낸 메일 줄은 그대로다.
           - ↑ `inbox.SentEntry`
         - `since_shown` — --unread · --from 으로 거른 줄 — 보낸 메일의 사람 칸은 받는 분이라 받은 메일만 거른다.
@@ -758,44 +741,59 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
               - ↑ `mail_find.folder_row`
               - `who` — 보낸 분 한 사람을 사람 말로 — 이름과 주소가 다 있으면 「이름 <주소>」, 아니면 있는 쪽, 둘 다 없으면 「(보낸 분 없음)」.
         - `fit_lines` — 앞에서부터 낼 줄 수 — ``count`` 줄(None 이면 상한 없음)과 ``room`` 바이트(줄마다 줄바꿈 하나를 더해) 안에서. 첫 줄은 늘 낸다.
-        - `word_since_tail` — 그 시각부터의 목록 끝 줄들을 말한다 — 머리(수 · 자리별 · 가장 늦은 메일) · 못 내려간 자리나 다 봤다 · 못 채운 수 · 보낸 메일의 받는 분 · 남은 줄과 다음 ``--start``.
-        - `since_tally` — 그 시각부터의 목록 끝 줄이 말할 셈(``SinceTally``) — 자리별 수 · 못 내려간 상자 · 모든편지함에만 있는 메일(상자를 안 골랐고 상자가 다 닿았고 모든편지함도 그 시각까지 받았을 때만 센다).
+        - `since_tally` — 그 시각부터의 목록 끝 줄이 말할 셈(``SinceTally``) — 자리별 수 · 못 내려간 상자 · 모든편지함에만 있는 메일(상자를 안 골랐고 상자가 다 닿았고 모든편지함도 그 시각까지 받았을 때만 센다) · ``start`` 째부터 ``printed`` 줄을 보인 뒤 남은 수와 이어 볼 자리.
           - ↑ `inbox.SentEntry`
-          - ↑ `mail_find.swept`
           - `SinceTally` — 그 시각부터의 목록 끝 줄이 말할 셈.
           - `sieve_word` — --from · --unread 로 거른 것의 말 — 「보낸 분 '…' · 안 읽음」. 안 걸렀으면 빈 글자.
           - `fill_note` — 폴더 줄 가운데 보낸 분을 못 채운 것의 수와 까닭 — 다 채웠거나 받은편지함이면(``filled`` 가 None) 빈 글자.
-        - ↑ `mail_find.swept`
+        - `word_since_tail` — 그 시각부터의 목록 끝 줄들을 말한다 — 머리(수 · 자리별 · 가장 늦은 메일) · 못 내려간 자리나 다 봤다 · 못 채운 수 · 보낸 메일의 받는 분 · 남은 줄과 다음 ``--start``.
+        - `since_fields` — 그 시각부터의 목록이 --json 에 싣는 칸 — 셈(``SinceTally``)과 보인 줄(``rows``) 그대로.
+          - `mail_row` — --json 의 메일 한 통 — 목록 줄이 든 칸 그대로. 그 보기가 안 드는 칸(보낸 메일의 읽음 · 첨부 · 보낸 분, 받은 메일의 받는 분 · 수신상태)은 None 이다.
+            - `place_of` — 메일이 선 자리 — (낱말 ``PLACES`` · inbox · folder, 쓰는 사람의 폴더면 그 경로 · 아니면 빈 글자). 보낸편지함 목록의 줄은 sent.
+              - ↑ `inbox.SentEntry`
+            - ↑ `inbox.SentEntry`
+            - ↑ `sent_to`
+          - `unfilled_of` — 보낸 분을 못 채운 폴더 메일의 수 — 받은편지함이면(``filled`` 가 None) 0.
       - ↑ `open_mailbox`
       - `since_time` — --since 의 글 → 보기의 시각 꼴(``YYYY-MM-DD HH:MM:SS`` · 서울). ``SINCE_FORMS`` 꼴이 아니면 짐작하지 않고 멈춘다.
         - ↑ `mail_stop.Stop`
-      - `list_sent_to` — 보낸편지함을 받는 사람으로 거른다 — 새것부터 ``--start`` 줄에서 ``SENT_TO_SCAN`` 통까지. 목록의 수신인 열에 그 말이 들면 거기서 서고, 아니면 그 메일의 받는 사람 칸(``sent_people`` — 받는 사람 · 참조 · 숨은참조)을 한 통씩 읽어 본다.
-        - `recipient_has` — 받는 사람 한 줄의 이름 · 주소 · 열쇠(Notes 이름 · 조직 코드)에 그 말이 드나 — 대소문자는 안 가린다.
-        - ↑ `inbox.SessionExpired`
-        - ↑ `inbox.MailboxError`
-        - `mail_recipients.person_word` ← company-directory — 받는 사람 줄 하나를 한 줄로 — 조직은 이름 뒤에 표지를, 주소가 없으면 열쇠 그대로.
-        - ↑ `status_tail`
-        - `reach_word` — 훑은 범위를 사람 말로 — 끝까지 못 봤으면 그렇게 말한다.
+      - `list_sent_to` — 보낸편지함을 받는 사람으로 거른다 — 셈(``sent_to_tally``) · 말(``word_sent_to``) · 칸.
+        - `sent_to_tally` — 보낸편지함을 받는 사람으로 거른 셈 — 새것부터 ``--start`` 줄에서 ``SENT_TO_SCAN`` 통까지. 목록의 수신인 열에 그 말이 들면 거기서 서고, 아니면 그 메일의 받는 사람 칸(``sent_people`` — 받는 사람 · 참조 · 숨은참조)을 한 통씩 읽어 본다.
+          - `recipient_has` — 받는 사람 한 줄의 이름 · 주소 · 열쇠(Notes 이름 · 조직 코드)에 그 말이 드나 — 대소문자는 안 가린다.
+          - ↑ `inbox.SessionExpired`
+          - ↑ `inbox.MailboxError`
+          - `SentToTally` — 보낸편지함을 받는 사람으로 거른 셈.
+        - `word_sent_to` — 받는 사람 거르기를 말한다 — 걸린 줄 가운데 새것 ``--count`` 통, 끝 줄에 훑은 범위 · 걸린 수 · 수신인 열로만 본 수 · 이어 볼 자리와 받는 사람 모두를 보는 길.
+          - `mail_recipients.person_word` ← company-directory — 받는 사람 줄 하나를 한 줄로 — 조직은 이름 뒤에 표지를, 주소가 없으면 열쇠 그대로.
+          - ↑ `status_tail`
+          - `reach_word` — 훑은 범위를 사람 말로 — 끝까지 못 봤으면 그렇게 말한다.
+        - ↑ `mail_row`
+        - ↑ `mail_recipients.person_word`
       - `word_sent_box` — 보낸편지함 목록을 말한다 — 줄마다 때 · 받는 분(그 보기의 수신인 열 — 첫 사람만) · 제목 · 번호, 끝 줄에 받는 사람 모두를 보는 길.
         - ↑ `sent_to`
         - ↑ `status_tail`
+        - ↑ `mail_row`
       - `word_drafts_box` — 임시보관함 목록을 말한다 — 줄마다 때 · 제목 · 번호, 끝 줄에 읽는 길.
+        - ↑ `mail_row`
       - `drafts_box` — 임시보관함 목록 — 이 메일함에 그 보기가 없으면 Stop(1).
         - ↑ `mail_stop.Stop`
       - `view_fetch` — ``--folder`` 가 가리키는 폴더, 없으면 받은편지함의 보기 — ((count, start) → 줄, 사람 말로 그 자리, 폴더 줄을 채운 자리 · 받은편지함이면 None). 폴더 줄은 받아 오는 쪽마다 모든편지함에서 채운다(``AllMail``) — 보낸 분으로 거르기 · 세기가 채운 주소로 선다.
         - ↑ `mail_find.user_folder`
         - ↑ `mail_find.AllMail`
       - `word_sieved` — 걸러 훑은 목록을 말한다 — 고른 줄 가운데 새것 ``--count`` 통과, 끝 줄에 훑은 범위 · 거른 것 · 수 · 못 채운 폴더 줄.
-        - ↑ `mail_find.swept`
-        - `print_entry` — 목록 한 줄(``entry_line``)을 찍는다.
-          - ↑ `entry_line`
+        - ↑ `fill_note`
+        - ↑ `entry_line`
         - ↑ `reach_word`
+        - ↑ `mail_row`
+        - ↑ `unfilled_of`
       - ↑ `sweep_rows`
       - ↑ `sieve`
       - ↑ `sieve_word`
-      - ↑ `fill_note`
       - `word_window` — 받은편지함 · 폴더의 창 하나를 말한다 — 줄들과, 끝 줄에 수 · 안 읽음 수 · 그 뒤를 보는 길 · 못 채운 폴더 줄.
-        - ↑ `print_entry`
+        - ↑ `fill_note`
+        - ↑ `entry_line`
+        - ↑ `mail_row`
+        - ↑ `unfilled_of`
     - `check_list_args` — 목록의 인자가 서나 — 세션 · 메일함에 닿기 전에 가린다(``_run``).
       - ↑ `mail_stop.Stop`
       - ↑ `since_time`
@@ -833,7 +831,6 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
           - `in_bounds` — 서울 시각 ``stamp``(``YYYY-MM-DD HH:MM:SS``)가 찾는 범위(``search_bounds`` 의 처음 · 끝 — 빈 글자면 그쪽은 열렸다) 안인가. 시각을 모르는 줄(빈 글자)은 늘 든다 — 찾는 사람에게 숨은 메일은 아무도 모르는 해이고, 더 든 한 줄은 보인다.
           - ↑ `sweep_boxes`
           - ↑ `mail_find.AllMail`
-          - ↑ `mail_find.swept`
         - ↑ `entry_line`
         - `show_views_end` — 낱말 없는 찾기의 끝 — 걸린 것이 없으면 0건 줄과 넓힐 걸음(``print_zero``), 있으면 무엇을 어디서 몇 통 찾았나 · 덜 보였나 · 동명이인 알림(``homonym_note``).
           - `print_zero` — 0건 줄 — 무엇을 어디서 찾았나와 넓힐 다음 걸음. 「메일이 없다」 가 아니라 「이 말로 이 칸에서 못 찾았다」 로 말하게 한다.
@@ -844,8 +841,6 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
           - `homonym_note` — 보낸 분 말이 주소록의 여러 사람에게 맞으면 그 사람들을 대고 한 사람만 보는 길을 이른다 — 동명이인의 메일이 섞인 목록을 한 사람의 것으로 읽지 않게.
             - `mail_people.person_line` ← company-directory — 사람 한 줄 — 이름 · 부서 · 직급(인사 등급) · 직책 · 장 · 근무지 · 담당 업무 · 주소. ``dept`` 가 거짓이면 부서를 뺀다.
         - `swept_where` — 훑은 자리를 사람 말로 — 받은편지함 · 폴더 수, 상한에 막힌 상자가 있으면 「거기까지만 봤다」 와 그 상자마다 훑은 수.
-          - ↑ `mail_find.swept`
-        - ↑ `mail_find.swept`
         - `show_fill_note` — 못 채운 폴더 줄이 있으면 그 한 줄(``fill_note``).
           - ↑ `fill_note`
       - `settle_word_args` — 낱말 검색의 인자를 다듬는다 — 낱말의 앞뒤 빈칸을 걷고, 보일 수(``--count``)를 검색 손이 한 쪽에 내는 줄의 위 안으로. 그 위로 잘린 쪽을 넘긴 수로 「다음 쪽」을 셈하면 남은 줄이 안 보이고 다음 쪽도 안 댄다.
@@ -860,7 +855,6 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
           - ↑ `mark_word`
           - ↑ `seoul_stamp`
       - `word_search_head` — 낱말 검색의 머리 줄 — 칸 · 범위마다 서버가 센 건수, 걸렀으면 걸린 수와 덜 본 몫, 다음 쪽이 있으면 그 걸음.
-        - `counted` — 그 사이 찍은 글을 그대로 내보내고 그 바이트 수를 ``["bytes"]`` 에 든다 — 뒤에 낼 본문의 몫을 재는 자리다.
         - ↑ `search_reach`
       - `recent_hits` — 검색 색인에 아직 안 든 새 메일 가운데 낱말 · 보낸 분 · 날짜에 걸리는 것 — 제목 칸을 찾는 첫 쪽에서, 그 범위가 보기로 훑을 수 있을 때만(``recent_subject_hits`` — 검색이 낸 가장 새 줄보다 새 메일). 아니면 빈 목록.
         - ↑ `seoul_stamp`
@@ -884,12 +878,18 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
       - `mail_find.find_mail` ← company-directory — unid 한 통의 목록 줄(Entry) — ``find_mails`` 의 한 통 꼴.
         - `find_mails` — unid 들의 목록 줄(Entry)을 준 차례대로 찾는다 — ``--folder`` 를 주면 그 폴더(``(Drafts)`` · ``(Sent)`` 도), 아니면 받은편지함 · 폴더 · 임시보관함 · 보낸편지함 차례로(``sweep_order`` 의 무리마다 ``sweep_views``). ``first`` 는 그 보기들 가운데 끝까지 먼저 훑을 하나다 — 거기서 찾은 메일은 그 보기의 줄로 선다.
           - ↑ `unid_shape`
-          - ↑ `swept`
+          - `swept` — unid(32자리 대문자)들의 목록 줄을 찾을 자리의 무리마다(``sweep_order``) 훑는다 — (찾은 unid → 목록 줄, 못 찾은 unid). 앞 무리에서 다 찾으면 뒤 무리는 안 훑는다.
+            - `sweep_order` — 찾을 자리(``views_of``)를 훑을 무리로 — ``first`` 를 주면 그 보기 하나가 앞 무리, 나머지가 뒤 무리다.
+              - `views_of` — 찾을 자리들 — ``--folder`` 를 안 줬으면(None) ``EVERY_VIEW``, 줬으면 그 폴더(``(Drafts)`` · ``(Sent)`` 도) 하나.
+            - `sweep_views` — unid(32자리 대문자)들의 목록 줄을 찾을 자리들(``views`` — ``EVERY_VIEW`` 의 이름 · 쓰는 사람의 폴더 경로)에서 찾는다 — (찾은 unid → 목록 줄, 못 찾은 unid). 폴더 줄은 채우지 않은 채 낸다.
+              - ↑ `user_folder`
+              - `deep_hit` — 보기 하나를 ``start`` 줄부터 끝까지 ``DEEP_PAGE`` 줄씩 받으며(``inbox.Pages``) ``hit`` 이 참을 낸 쪽에서 그 값을 낸다 — 끝까지 없으면 None.
+                - ↑ `inbox.Pages`
           - `NotFound` — 찾는 메일이 훑은 보기에 없다(``find_mails``) — 부르는 명령이 제 말을 덧붙일 수 있게 가른 Stop.
           - `searched_word` — ``sweep_views`` 가 훑은 자리를 사람 말로 — 훑은 보기만 댄다.
           - `fill_found` — 보기에서 찾은 줄(``sweep_views`` 의 ``got``)을 준 차례(``wanted``)대로 모아 폴더 줄을 모든편지함에서 채운다 — (채운 줄들, 채운 ``AllMail``). 못 찾은 번호는 건너뛴다 — 못 찾음을 멈춤으로 낼지는 부르는 쪽이 채우기 앞에서 가른다(``find_mails``).
             - ↑ `AllMail`
-      - ↑ `counted`
+      - `counted` — 그 사이 찍은 글을 그대로 내보내고 그 바이트 수를 ``["bytes"]`` 에 든다 — 뒤에 낼 본문의 몫을 재는 자리다.
       - `show_read_head` — 읽기의 머리 — 제목 · 사람(보낸 메일은 받는 사람 칸, 받은 메일은 보낸 분 · 받으신 칸 · 함께 받은 사람, 임시메일은 보낸 분) · 날짜 · 읽음 · 자리 · 첨부. 받는 사람 명단은 읽는 손가락(``sent_people_of`` · ``together_of``)이 받는다.
         - `show_sent_people` — 보낸 메일 한 통의 받는 사람 칸들을 말한다 — 못 읽었으면 목록의 받는 분(``fallback``)과 그 까닭. 숨은참조가 비면 있었는지 모른다고.
         - `sent_people_of` — 보낸 메일 한 통의 받는 사람 · 참조 · 숨은참조를 읽어 칸마다 보일 꼴로 낸다.
@@ -975,10 +975,6 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
                 - `_Parser.handle_endtag` — 닫는 태그 하나 — 안 그리는 태그면 건너뛸 깊이를 풀고(`<style>` 이면 모은 규칙을 싣고), 그 밖은 줄 경계를 긋고 그 요소까지 쌓인 것을 걷는다.
                   - `_Parser._load_rules` — `<style>` 글에서 단순 선택자(태그 · .클래스 · #id 와 그 짝)의 규칙만 골라 `rules` 에 더한다.
                     - ↑ `_decls`
-                    - `body` — 본문 HTML 한 편 → JSON 으로 답하는 명령이 실을 `Visible` — 표 꼴로 풀고 보이지 않는 문자까지 걷은 글이다.
-                      - ↑ `parse`
-                      - `Visible` — 본문 HTML 을 푼 결과 — 보이는 글 · 걷은 숨긴 덩이 수 · 주석 글 · 그림 주소(꼴은 머리말).
-                      - ↑ `invisible`
                   - ↑ `_Parser._close`
               - ↑ `_Parser.handle_endtag`
               - `_Parser.handle_data` — 글 조각 하나 — 안 그리는 태그 · 숨긴 요소 안이면 버리고, 바탕과 같은 색이면 걷어 숨긴 덩이로 세고, 보이면 적는다.
@@ -986,14 +982,15 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
                 - ↑ `_Parser._text`
               - `_Parser.handle_comment` — 빈 주석이 아니면 그 글을 `comments` 에 모으고 본문에는 안 적는다.
               - ↑ `_Parser._load_rules`
-            - ↑ `Visible`
+            - `Visible` — 본문 HTML 을 푼 결과 — 보이는 글 · 걷은 숨긴 덩이 수 · 주석 글 · 그림 주소(꼴은 머리말).
           - ↑ `readable`
       - `show_body_lead` — 본문 앞의 줄 — 본문 그림이 있으면 그 줄(``show_body_images``), 걷은 숨긴 글이 있으면 그 수, 그리고 본문 시작 표지.
         - `show_body_images` — 본문 그림의 줄 — ``save`` 면 받아(``save_body_images``) 그림마다 결과를 대고(``word_image``), 아니면 수와 다음 걸음만 댄다.
-          - `save_body_images` — 본문 그림들을 곁의 ``body_images`` 로 받아 임시 폴더(``SAVE_ROOT`` / unid / ``IMAGES_DIR``)에 남긴다 — 그림마다의 결과(dict). 그림 한 장을 메일함이 안 주면 그 그림만 안 받은 것으로 서고(``body_images.Refused``), 끊긴 세션은 명령 전체를 멈춘다.
+          - `save_body_images` — 본문 그림들을 곁의 ``body_images`` 로 받아 임시 폴더(``SAVE_ROOT`` / unid / ``IMAGES_DIR``)에 남긴다 — 그림마다의 결과(dict). 그림 한 장을 메일함이 안 주면 그 그림만 안 받은 것으로 서고, 끊긴 세션은 명령 전체를 멈춘다(``body_images.refusing``).
+            - `body_images.refusing` — 앱 손의 그림 받기(``fetch(src)`` → 바이트)를 ``save`` 가 받는 꼴로 — ``through`` 예외는 그대로 올리고 ``refuse`` 예외는 ``Refused`` 로 바꾼다.
+              - `Refused` — 앱 손이 그 주소를 안 받는다 — 사내 밖 · 읽기 전용으로 잰 꼴이 아니다 · 서버가 거절했다.
             - ↑ `inbox.SessionExpired`
             - ↑ `inbox.MailboxError`
-            - `body_images.Refused` — 앱 손이 그 주소를 안 받는다 — 사내 밖 · 읽기 전용으로 잰 꼴이 아니다 · 서버가 거절했다.
             - `body_images.save` — 그림을 ``out_dir`` 에 ``image-<no>.<확장자>`` 로 남긴다 — 계약은 머리말.
               - `_seed` — (씨앗 폴더, ``_image_head``) — 그 부품을 든 첫 폴더를 ``sys.path`` 앞에 얹고 싣는다.
               - `_data_uri` — base64 data 주소의 바이트를 푼다 — base64 가 아니거나 못 풀면 Refused.
@@ -1024,7 +1021,6 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
           - ↑ `inbox.MailboxConfigError`
           - ↑ `inbox.MailboxError`
         - `peek_block` — read-many 의 한 통 — (줄들, 본문을 다 보였나). 찾은 메일은 머리 한 줄 · 받으신 칸과 첨부 · 본문 앞 ``most`` 자 세 줄이고, 못 찾은 번호 · 번호 꼴이 아닌 것은 그 까닭 한 줄이다.
-          - ↑ `mail_token.token`
           - ↑ `inbox.is_unid`
           - `peek_head` — read-many 의 머리 한 줄 — 읽음 · 때 · 자리 · 보낸 분 · 제목 · 메일 번호. 보낸 메일은 「[보냄]」 과 받는 분(그 보기의 수신인 열 — 첫 사람만), 임시메일은 「[임시]」 다.
             - ↑ `who`
@@ -1037,7 +1033,6 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
           - `peek_end` — 본문을 앞에서 ``most`` 자까지 싣되 한 줄로 편 글이 ``room`` 바이트를 안 넘는 끝 — 한 글자는 늘 싣는다.
             - ↑ `one_line`
           - `lines_bytes` — 줄들이 답에서 차지하는 바이트 — 줄마다 줄바꿈 하나를 더한다.
-        - ↑ `mail_token.token`
         - ↑ `lines_bytes`
       - `end_read_many` — 끝 줄을 낸다 — 찾은 메일이 하나도 없으면 그 줄을 멈춤(2 — read 의 못 찾음과 같은 종료 값)으로 낸다.
         - ↑ `mail_stop.Stop`
@@ -1067,7 +1062,7 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
             - ↑ `visible.invisible`
           - `_same` — 두 파일 이름이 한 파일을 가리키나를 견주는 꼴 — 윈도는 대소문자와 끝의 점 · 빈칸을 안 가린다.
         - `attachments.keep` — 첨부 하나를 ``out_dir / file_name`` 에 남기고(폴더가 없으면 만든다) (경로, ``note``)를 낸다.
-          - `note` — 받은 첨부 하나를 무엇으로 읽나 이르는 말 — 머리말의 여섯 가운데 하나.
+          - `note` — 받은 첨부 하나를 무엇으로 읽나 이르는 말 — 머리말의 여섯 가운데 하나. ``path``(남긴 파일)를 주면 읽는 손이 받는 꼴의 말에 채운 명령을 단다.
             - `wrapped` — 감겼으면 참 · 평문이면 거짓, 머리로 못 가르는 확장자면 None.
               - `ext_of` — 이름의 확장자 — 소문자, 점 없이. 없으면 빈 글자.
             - ↑ `ext_of`
@@ -1086,25 +1081,9 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
             - ↑ `mail_stop.Stop`
             - ↑ `mail_find.find_mail`
           - `screen_changes` — 편집 화면에 얹을 바꿀 것의 인자 — 메일속성 · 제목 · 글(HTML · 평문) · 바꿀 조각 · 비울 칸 · 붙일 · 뺄 첨부. 받는 사람은 따로 잇는다.
-            - `read_body` — 글 파일 — (나갈 HTML, 평문, HTML 파일이었나). 평문은 줄바꿈만 살려 싸고, HTML 조각은 그대로 싣고 평문을 거기서 뽑는다.
-              - ↑ `mail_stop.Stop`
-              - `floor_text` — 모델이 쓴 글 파일 하나 — 사내 앱 명령의 한 바닥(``ep_command.text_file`` — BOM · 끝 줄바꿈을 걷고 UTF-8 이 아니면 다음 걸음을 댄다)으로 읽어, 그 바닥의 멈춤을 이 명령의 멈춤(종료 2)으로 옮긴다.
-                - ↑ `mail_stop.from_ep`
-              - `html_to_text` — HTML 을 보이는 글자만으로 — ``body_view`` 의 글.
-                - ↑ `body_view`
-              - `is_document` — 제 모양을 가진 문서 꼴(``<body>`` 가 든 HTML)인가 — 감싸지 않는 쪽이다.
             - `options_of` — 준 메일속성만 — {칸: 값}. 칸은 ``inbox.DraftOptions`` 의 이름이다.
               - `send_at_of` — --send-at → 저장할 예약 시각(``YYYY-MM-DD HH:MM``) · 빈 글자(예약을 푼다) · None(안 줬다). 꼴 · 지난 시각을 메일함에 닿기 전에 막는다 — 화면은 지난 시각을 [보내기] 때에야 막아, 저장해 둔 예약이 보낼 때 멈춘다.
                 - ↑ `mail_stop.Stop`
-            - `swaps_of` — 바꿀 조각들 — [옛 글, 새 글]. 파일로 준 것은 BOM · 끝 줄바꿈을 걷는다(편집기 · 파워셸이 붙인 것이라 글이 아니다).
-              - ↑ `floor_text`
-              - ↑ `mail_stop.Stop`
-            - `attach_paths` — 붙일 파일들의 절대 경로 — 없는 파일 · 같은 이름 두 번이면 Stop. 편집 화면에서 붙일 것은 대용량(``inbox.DRAFT_ATTACH_BIG`` 넘음)도 멈춘다 — 웹메일 임시저장이 안 든다.
-              - ↑ `Start`
-              - ↑ `mail_stop.Stop`
-          - `draft_addresses` — 칸(``to`` · ``cc`` · ``bcc``)마다 준 주소 — 앞 칸에 든 주소는 뒤 칸에서 뺀다.
-            - `addresses` — ``--to`` 같은 칸의 주소들 — 쉼표 · 줄로 나눈 것도 받고, 파일은 한 줄에 하나(``#`` 뒤는 버린다). 같은 주소는 한 번.
-              - ↑ `floor_text`
           - `book_people` — 칸(``to`` · ``cc`` · ``bcc``)마다의 주소를 웹메일 받는 사람으로 잇는다 — (칸 → 사람들, 받아 둔 조직도 판의 날짜). 주소는 사람 찾기와 한 자(``draft_people`` — 받아 둔 조직도부터)로 잇고, 사람으로 안 선 주소 가운데 부서 주소 꼴(``DEPT_MAIL``)은 조직도의 부서로 잇는다(``dept_people`` — 조직도는 처음 걸린 칸에서 한 번 받는다). 칸 안의 차례는 준 주소의 차례다(``in_given_order``). 그래도 안 선 주소가 있으면 멈춘다(``refuse_unbooked`` — ``outside`` 는 사외 주소를 어떻게 하나의 말이다).
             - ↑ `company_of`
             - `mail_people.kept_book` — 받아 둔 조직도의 주소 → 사람들(``chart_book``)과 그 판의 날짜. 받아 둔 판이 없으면 빈 표 · 빈 날짜다 — 전사를 받는 데 오래 걸려 새로 받지 않는다.
@@ -1159,7 +1138,6 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
         - `save_on_screen` — 편집 화면에서 짓고 [임시저장]한다 — 일감(``screen_ops``)을 화면 손에 한 번에 넘기고(``screen_save``) 임시보관함에 섰나를 본 뒤 (``refuse_unsaved``) 저장한 줄 · 갈라짐(``word_screen_saved``) · 판 · 메일속성 · 띄운 창 · 다음 걸음(``word_screen_next``)을 낸다.
           - `screen_save` — 일감을 임시 파일에 써서 화면 손의 edit 를 부른다(``draft_hand``) — 손의 답(JSON). 임시 파일은 부름이 끝나면 지운다.
             - `draft_hand` — 보내는 손(``draft_send.js``)을 부른다 — 쓰는 사람의 Edge 에서 웹메일 편집 화면을 다룬다.
-              - ↑ `mail_stop.Stop`
               - `HandStopped` — 보내는 손(``draft_send.js``)이 멈췄다 — ``Stop`` 의 글 · 걸음에 더해 손의 말만(``hand_said`` — 걸음 없이)과 그 멈춤이 [보내기]를 누르기 전이었나(``unpressed`` — 손의 종료 값이 ``HAND_UNPRESSED`` 에 들었나)를 든다.
           - `screen_ops` — 화면 손(draft_send.js edit)에 넘길 일감 — 계획에서 바꿀 것만(빈 칸은 뺀다). 받는 사람은 주소, 부서는 주소 → 이름, 배포그룹은 열쇠 · 이름.
           - ↑ `draft_unids`
@@ -1168,17 +1146,16 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
           - `word_screen_saved` — 편집 화면 저장의 첫 줄 — 무엇을 어디에 저장했나, 임시메일 고치기인데 임시보관함에 새 메일이 함께 섰으면 그 경고.
             - ↑ `Start`
           - ↑ `warn_unmeasured`
-          - `show_draft_state` — 편집 화면이 든 판 하나를 보인다 — 받는 사람 열쇠를 받아 둔 조직도로 풀고(``screen_names``) 글자를 뽑아(``html_to_text``) 판을 말한다(``word_draft_state``).
+          - `show_draft_state` — 편집 화면이 든 판 하나를 보인다 — 받는 사람 열쇠를 받아 둔 조직도로 풀고(``screen_names``) 글자를 뽑아(``body_view``) 판을 말한다(``word_draft_state``).
             - `word_draft_state` — 편집 화면이 든 판을 말한다 — 칸마다 사람(푼 이름) · 제목 · 글(화면의 HTML 에서 뽑은 글자 ``text`` · 뒤의 확인 열쇠가 한도 안에 들게 끊는다) · 첨부.
               - ↑ `counted`
               - ↑ `rest_of_people`
               - ↑ `fit_body`
             - `screen_names` — 편집 화면 판의 칸마다 (사람 수, 앞 ``PEOPLE_SHOWN`` 명의 ``ScreenName``) — 열쇠(Notes 이름)를 받아 둔 조직도(``got`` — 없으면 None)의 사람 · 부서로 풀고, 배포그룹 열쇠는 그 꼴(``GROUP_KEY``)에서 이름과 갈래를 뽑는다.
-              - ↑ `inbox.notes_key`
               - `ScreenName` — 편집 화면이 든 받는 사람 열쇠 하나를 푼 것 — 갈래(``SCREEN_KINDS`` 의 열쇠)와 그 갈래가 말할 조각들.
             - ↑ `mail_kept.cached_org`
             - `screen_files` — 편집 화면 판의 첨부 「이름:바이트」 → (이름, KB) — 1KB 밑도 1 이다.
-            - ↑ `html_to_text`
+            - ↑ `body_view`
           - ↑ `company_of`
           - `show_saved_options` — 저장한 판의 메일속성 — 켜진 칸만 한 줄로. 하나도 없으면 아무것도 안 낸다(대개의 메일).
           - `show_on_screen` — 저장한 임시메일을 쓰는 사람의 Edge 에 편집 화면으로 띄워 둔다 — 사람이 거기서 바로 확인하고 [보내기]를 누른다.
@@ -1187,10 +1164,7 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
           - `word_screen_next` — 편집 화면 저장 뒤의 걸음 — 받는 사람이 없으면 못 보낸다는 경고와 더하는 길, 있으면 확인 열쇠와 보내기 · 고치기의 길.
       - `draft_new` — 새 메일의 길 — 계획을 짓고(``plan_draft``) ``--preview`` 면 보이기만, 아니면 쓰기 화면의 요청으로 저장하고(``save_new``) 저장한 판 · 서명 · 창 · 다음 걸음을 낸다.
         - `plan_draft` — 저장할 임시메일을 짓는다 — 저장하지 않는다.
-          - `mail_parts` — 새 메일의 인자 → 제목 · 글 · 첨부(이름, 바이트) · 받는 사람 셋. 빠진 값 · 없는 파일은 ``check_draft_args`` 가 앞서 막았다.
-            - ↑ `read_body`
-            - ↑ `attach_paths`
-            - ↑ `draft_addresses`
+          - `mail_parts` — 새 메일의 인자 → 제목 · 글 · 첨부(이름, 바이트) · 받는 사람 셋. 글 · 첨부 경로는 ``check_draft_args`` 가 읽어 둔 것이다.
           - ↑ `options_of`
           - `inbox.DraftFile` — 임시메일에 붙일 파일 하나 — 이름과 바이트.
           - ↑ `book_people`
@@ -1202,14 +1176,14 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
         - `save_new` — 새 메일 계획을 임시보관함에 저장하고 그 unid 를 낸다 — 첨부 자리는 메일함 주소의 파일 번호(사번)가 정한다(없으면 Stop(2)). 메일함 손이 막은 설정 오류는 그 말로 Stop(2).
           - ↑ `mail_stop.Stop`
           - `marked_text` — 나갈 HTML 조각을 표지 달린 div 로 감싼다 — 임시메일을 다시 고칠 때 그 자리만 갈아 끼우게. 문서 꼴(``<body>`` 가 든 것 · 아뜰리에가 지은 지면)은 손대지 않는다 — body 안을 감싸면 그 문서의 배치 규칙이 어긋날 수 있다.
-            - ↑ `is_document`
+            - `is_document` — 제 모양을 가진 문서 꼴(``<body>`` 가 든 HTML)인가 — 감싸지 않는 쪽이다.
           - `inbox.DraftOptions` — 임시메일의 메일속성 — 쓰기 화면의 체크 칸. ``send_at`` 은 예약발송 시각(``YYYY-MM-DD HH:MM`` · 분은 쓰기 화면의 눈금 ``SEND_AT_STEP_IN_PAGE`` — ``save_draft`` 가 그 화면에서 읽어 가린다) · 빈 글자면 예약하지 않는다.
             - `DraftOptions.form` — 저장 폼에 실을 칸 — 쓰기 화면의 saveDoc 이 싣는 값 그대로다.
           - ↑ `inbox.MailboxConfigError`
         - `show_saved_tail` — 저장한 새 메일의 글 뒤에 붙은 것(서명)을 저장한 판에서 읽어 보인다 — 서명은 웹메일 설정이 켰을 때 저장하며 붙고, 켰는지는 이 PC 가 미리 모른다.
           - ↑ `inbox.SessionExpired`
           - ↑ `inbox.MailboxError`
-          - ↑ `html_to_text`
+          - ↑ `body_view`
         - ↑ `show_on_screen`
     - `check_draft_args` — 임시메일 짓기의 인자가 서나 — 세션 · 메일함에 닿기 전에 가린다(``_run``). 출발과 바꿀 것이 표에 맞나, 빠진 값 · 없는 파일 · 같은 글로 바꾸기 같은 인자의 꼴을 다 본다.
       - ↑ `Start`
@@ -1217,11 +1191,23 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
       - ↑ `mail_find.unid_shape`
       - ↑ `given_changes`
       - ↑ `Change`
-      - ↑ `draft_addresses`
+      - `draft_addresses` — 칸(``to`` · ``cc`` · ``bcc``)마다 준 주소 — 앞 칸에 든 주소는 뒤 칸에서 뺀다.
+        - `addresses` — ``--to`` 같은 칸의 주소들 — 쉼표 · 줄로 나눈 것도 받고, 파일은 한 줄에 하나(``#`` 뒤는 버린다). 같은 주소는 한 번.
+          - `floor_text` — 모델이 쓴 글 파일 하나 — 사내 앱 명령의 한 바닥(``ep_command.text_file`` — BOM · 끝 줄바꿈을 걷고 UTF-8 이 아니면 다음 걸음을 댄다)으로 읽어, 그 바닥의 멈춤을 이 명령의 멈춤(종료 2)으로 옮긴다.
+            - ↑ `mail_stop.from_ep`
       - ↑ `send_at_of`
-      - ↑ `read_body`
-      - ↑ `swaps_of`
-      - ↑ `attach_paths`
+      - `read_body` — 글 파일 — (나갈 HTML, 평문, HTML 파일이었나). 평문은 줄바꿈만 살려 싸고, HTML 조각은 그대로 싣고 평문을 거기서 뽑는다.
+        - ↑ `mail_stop.Stop`
+        - ↑ `floor_text`
+        - ↑ `body_view`
+        - ↑ `is_document`
+      - `swaps_of` — 바꿀 조각들 — [옛 글, 새 글]. 파일로 준 것은 BOM · 끝 줄바꿈을 걷는다(편집기 · 파워셸이 붙인 것이라 글이 아니다).
+        - ↑ `floor_text`
+        - ↑ `mail_stop.Stop`
+      - `DraftInput` — 짓기의 인자가 든 글 · 파일 — 거름(``check_draft_args``)이 한 번 읽고 계획이 받아 쓴다.
+      - `attach_paths` — 붙일 파일들의 절대 경로 — 없는 파일 · 같은 이름 두 번이면 Stop. 편집 화면에서 붙일 것은 대용량(``inbox.DRAFT_ATTACH_BIG`` 넘음)도 멈춘다 — 웹메일 임시저장이 안 든다.
+        - ↑ `Start`
+        - ↑ `mail_stop.Stop`
     - ↑ `Start`
     - ↑ `object_particle`
     - `cmd_preview_send` — 보낼 임시메일을 웹메일 편집 화면에서 지금 판 그대로 보이고 send-draft 에 줄 확인 열쇠를 낸다 — 안 보낸다.
@@ -1242,14 +1228,20 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
     - `preview_pair` — 미리 보기 — 메일함을 열어 짝(``PAIRS[verb]``)의 계획을 세우고 바뀔 판을 보인다.
       - `Pair` — 바꾸기 짝 하나가 한 꼴(``preview_pair`` · ``apply_pair``)에 대는 것 — 짝마다 다른 조각과 말 몫이다.
         - `unsettled` — 바꿀 것이 늘 있는 짝의 「이미 그 판인가」 — 늘 거짓이다.
+        - `no_fields` — --json 에 짝만의 칸을 더하지 않는 짝의 자리.
       - `folder_change` — 폴더를 만들거나 지운다 — 만든 폴더(메일함 손이 다시 봐서 선 것) · 지웠으면 None.
       - `folder_done` — 폴더를 만들거나 지운 「됐다」 줄.
+      - `folder_fields` — 폴더 짝의 칸 — 그 경로(``path`` — 만든 뒤면 메일함 손이 다시 봐서 선 경로).
+      - `folder_kind` — 폴더 짝의 갈래 낱말 — 만들기 · 지우기.
       - `folder_parts` — 폴더 만들기 · 지우기의 확인 열쇠 재료.
       - `folder_plan` — 폴더 만들기 · 지우기의 계획 — 만들 경로(부모 경로 아래)와 그 폴더가 이미 있나, 지울 폴더는 지금 있는 폴더인가(``user_folder`` — 없으면 Stop). 지울 폴더가 비었나는 메일함 손이 실행에서 다시 본다.
         - `FolderPlan` — 폴더 만들기 · 지우기의 계획 — 만드나(``create``) · 그 경로 · 만들 경로가 이미 있나.
         - ↑ `mail_find.folder_of`
         - ↑ `mail_find.user_folder`
       - `folder_shown` — 폴더 만들기 · 지우기의 미리 보기 줄.
+      - `mails_fields` — 휴지통 · 되살리기 미리 보기의 칸 — 메일마다 번호 · 지금 자리(``mails``).
+        - `spot` — 짝의 --json 이 대는 메일 한 통 — 번호(미리 보기 줄과 같은 대문자)와 선 자리(``place_of``).
+          - ↑ `place_of`
       - `mark_change` — 읽음을 바꾸고 그 메일을 다시 읽는다 — 다시 읽은 판(Entry). 다시 읽어도 안 바뀌었으면 Stop(1).
         - ↑ `mail_find.find_mail`
         - ↑ `mail_stop.Stop`
@@ -1270,6 +1262,8 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
         - ↑ `read_word`
       - `move_change` — 메일들을 옮긴다 — 메일함 손이 다시 봐서 다 들었나를 본다.
       - `move_done` — 옮긴 「됐다」 줄.
+      - `move_fields` — 옮기기 미리 보기의 칸 — 받을 폴더(``to`` — 받은편지함이면 빈 글자)와 메일마다 번호 · 지금 자리(``mails``).
+        - ↑ `spot`
       - `move_parts` — 옮기기의 확인 열쇠 재료 — 받을 자리와 메일마다의 (unid, 지금 자리).
       - `move_plan` — 옮기기의 계획 — 받을 폴더가 지금 있나(``user_folder`` — 받은편지함이면 안 본다)를 먼저 묻고 메일들을 찾는다(``find_mails``).
         - ↑ `mail_find.user_folder`
@@ -1290,23 +1284,31 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
             - ↑ `mail_stop.Stop`
           - `pick_receipts` — 받는 사람 줄을 고른다 — ``names`` 가 비면 다, 아니면 이름 · 부서 · Notes 이름에 그 말이 든 줄. 그 가운데 ``why(줄)`` 이 빈 글자면 닿을 줄, 까닭이면 (줄, 까닭)으로 못 닿는 줄이다.
             - ↑ `mail_stop.Stop`
-          - `ReceiptPlan` — 회수 · 재발송의 계획 — 보낸 메일 한 줄 · 고른 줄(이번에 닿을 분) · 못 닿는 줄과 그 까닭 · 회사가 읽은 메일도 회수하나.
+          - `ReceiptPlan` — 회수 · 재발송의 계획 — 보낸 메일 한 줄 · 고른 줄(이번에 닿을 분) · 못 닿는 줄과 그 까닭 · 회사가 읽은 메일도 회수하나 · 재발송이면 이 PC 에서 그 메일을 다시 보낸 때들(``resent_stamps``).
         - `recall_why_not` — 회수 못 할 까닭을 내는 자 — 이미 회수 · 회수가 안 되는 분(상태가 unread · read 밖) · 이미 읽음(회사가 읽은 메일 회수를 안 켰으면).
-      - `receipt_parts` — 확인 열쇠 재료 — 메일 번호 · 고른 분마다 (열쇠, 상태). 그 사이 누가 읽으면 열쇠가 바뀐다.
+      - `receipt_parts` — 확인 열쇠 재료 — 메일 번호 · 고른 분마다 (열쇠, 상태), 이 PC 에서 다시 보낸 적이 있으면 그 수. 그 사이 누가 읽거나 한 번 다시 보내면 열쇠가 바뀐다.
       - `receipt_settled` — 닿을 분이 없나 — 고른 분이 다 못 닿는 분이면 할 것이 없다.
-      - `receipt_shown` — 미리 보기 줄 — 메일 머리 · 닿을 분 · 못 닿는 분과 까닭.
+      - `receipt_shown` — 미리 보기 줄 — 메일 머리 · 이 PC 에서 이미 다시 보냈으면 그 알림 · 닿을 분 · 못 닿는 분과 까닭.
         - ↑ `receipt_row`
       - `receipt_state` — 할 것이 없는 판의 말 — 못 닿는 까닭을 분마다(앞 열 분).
-      - `resend_change` — 재발송한다 — 고른 안 읽은 사내 분께 같은 메일을(말머리 · 긴급을 붙여) 다시 보낸다.
+      - `resend_change` — 재발송한다 — 보내기 전에 이 PC 의 기록에 먼저 남기고(``note_resend`` — 답을 잃어도 같은 열쇠가 다시 안 선다), 고른 안 읽은 사내 분께 같은 메일을(말머리 · 긴급을 붙여) 다시 보낸다.
+        - `note_resend` — 그 메일을 지금 다시 보낸다고 기록에 더한다.
+          - `resent_log` — 이 PC 의 재발송 기록 — 메일 번호 → 보낸 때들. 파일이 없으면 빈 기록.
+            - `resent_path` — 이 PC 의 재발송 기록 파일.
+              - ↑ `mail_kept.cache_dir`
+          - ↑ `resent_path`
       - `resend_done` — 재발송한 뒤 — 웹메일의 답 낱말과 보낸편지함에서 보는 길.
         - ↑ `receipt_row`
       - `resend_plan` — 재발송의 계획 — 안 읽은 사내 분만 닿는다.
         - ↑ `receipt_plan`
         - `resend_why_not` — 재발송 못 할 까닭을 내는 자 — 안 읽은 사내 분(Notes 이름이 있다)께만 간다.
           - ↑ `inbox.is_notes_name`
+        - `resent_stamps` — 이 PC 에서 그 메일을 다시 보낸 때들 — 옛것부터.
+          - ↑ `resent_log`
       - `restore_change` — 메일들을 되살린다 — 받은편지함이 아닌 자리로 돌아온 메일의 unid(대문자)들. 휴지통에서 다 빠졌나는 메일함 손이 다시 본다.
       - `restore_done` — 되살린 「됐다」 줄 — 받은편지함에 든 수, 다른 자리로 돌아온 메일이 있으면 그 알림과 메일마다 한 줄.
         - ↑ `who_sent`
+      - `restore_got` — 되살린 뒤의 칸 — 받은편지함이 아닌 자리로 돌아온 메일의 번호(``elsewhere`` — 준 차례대로).
       - `restore_parts` — 되살리기의 확인 열쇠 재료 — 메일들의 unid.
       - `restore_plan` — 되살리기의 계획 — 휴지통에서 찾은 메일들(``find_trashed``).
         - `find_trashed` — 휴지통에서 unid 들의 줄(Entry)을 준 차례대로 찾는다 — 다 찾거나 보기가 끝날 때까지 ``DEEP_PAGE`` 줄씩. 하나라도 없으면 Stop.
@@ -1316,12 +1318,18 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
       - `restore_shown` — 되살리기의 미리 보기 줄 — 머리 · 메일마다 한 줄 · 돌아올 자리의 알림.
         - ↑ `pair_row`
       - `rule_change` — 규칙을 지우거나 저장한다 — 저장했으면 (그 번호, 다시 읽은 규칙), 지웠으면 None. 지운 규칙이 목록에서 빠졌나는 메일함 손이 다시 본다.
+        - `rule_kind` — 규칙 짝의 갈래 — 지우기(바꿀 규칙이 없다) · 고치기(지금 규칙이 있다) · 넣기. 열쇠 재료 · 미리 보기 · 실행이 이 한 자리로 가른다.
       - `rule_done` — 규칙을 지우거나 저장한 「됐다」 줄 — 저장했으면 다시 읽은 규칙과 그 번호.
         - `rule_line` — 메일 규칙 하나를 사람 말 한 줄로 — 편지함 · 조건(일치 「=」 · 포함 「∋」) · 동작 · 옮길 폴더, 자동전달이면 경고를 붙인다.
-      - `rule_parts` — 규칙의 확인 열쇠 재료 — 지우기는 지금 규칙, 넣기 · 고치기는 지금과 바꿀 규칙의 줄과 번호.
+      - `rule_fields` — 규칙 미리 보기의 칸 — 지금 판과 바뀔 판의 줄(``rule`` 의 ``before`` · ``after`` — 넣기의 지금 · 지우기의 바뀔 판은 None).
         - ↑ `rule_line`
-      - `rule_plan` — 규칙 넣기 · 고치기 · 지우기의 계획 — 지우기는 지금 규칙만, 넣기 · 고치기는 칸을 합쳐(``rule_conditions`` · ``rule_folder``) 메일함 손이 저장 앞에서 막을 것을 먼저 막고(``refuse_rule``) 새 규칙을 짓는다(``new_rule``). 자동전달 규칙은 고치지 않는다(``refuse_forwarding``).
-        - `RulePlan` — 규칙의 계획 — 지금 규칙(``old`` — 넣기면 None)과 저장할 규칙(``new`` — 지우기면 None).
+      - `rule_got` — 규칙을 저장한 뒤의 칸 — 그 규칙의 번호(``rule_unid`` — 지웠으면 칸이 없다).
+      - ↑ `rule_kind`
+      - `rule_parts` — 규칙의 확인 열쇠 재료 — 지우기는 지금 규칙, 고치기는 지금과 바꿀 규칙의 줄과 번호, 넣기는 넣을 규칙의 줄과 지금 있는 규칙들의 번호.
+        - ↑ `rule_kind`
+        - ↑ `rule_line`
+      - `rule_plan` — 규칙 넣기 · 고치기 · 지우기의 계획 — 지우기는 지금 규칙만, 넣기 · 고치기는 칸을 합쳐(``rule_conditions`` · ``rule_folder``) 메일함 손이 저장 앞에서 막을 것을 먼저 막고(``refuse_rule``) 새 규칙을 짓는다(``new_rule``). 자동전달 규칙은 고치지 않는다(``refuse_forwarding``). 넣기는 지금 있는 규칙들의 번호를 함께 든다 — 넣은 뒤에는 그 목록이 바뀌어, 같은 열쇠로 다시 부른 넣기가 두 번째 규칙을 짓지 않는다.
+        - `RulePlan` — 규칙의 계획 — 지금 규칙(``old`` — 넣기면 None)과 저장할 규칙(``new`` — 지우기면 None), 넣기면 지금 있는 규칙들의 번호(``kept``).
         - `refuse_forwarding` — 고칠 규칙이 자동전달 규칙이면 Stop(2) — 이 손은 자동전달 칸을 늘 비워 저장하므로 고치면 전달이 말없이 사라진다.
           - ↑ `mail_stop.Stop`
         - ↑ `inbox.Rule`
@@ -1333,6 +1341,7 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
         - `new_rule` — 저장할 규칙 — 받는 상자 · 일치 여부는 준 값, 없으면 지금 규칙(``base``)의 값.
           - ↑ `inbox.Rule`
       - `rule_shown` — 규칙의 미리 보기 줄 — 지우기 · 고치기(지금과 바꿀) · 넣기의 줄과 서버가 규칙을 쓰는 법.
+        - ↑ `rule_kind`
         - ↑ `rule_line`
       - `trash_change` — 메일들을 휴지통으로 보낸다 — 메일함 손이 다시 봐서 다 들었나를 본다.
       - `trash_done` — 휴지통으로 보낸 「됐다」 줄.
@@ -1345,13 +1354,17 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
       - ↑ `mail_token.token`
       - `show_lines` — 줄들을 차례로 낸다.
       - `word_preview_end` — 미리 보기의 끝 줄 — 이미 그 판이면(``settled``) 그 말 하나, 아니면 열쇠(``key``) 줄과 맺음 줄.
+      - `kind_of` — --json 의 바꿈의 갈래 — 짝이 계획으로 가르면(``kind``) 그 낱말, 아니면 짝 이름.
     - `apply_pair` — 실행 — 메일함을 열어 짝(``PAIRS[verb]``)의 계획을 다시 세우고, 이미 그 판이면 그렇다고만 낸다.
       - ↑ `Pair`
       - ↑ `folder_change`
       - ↑ `folder_done`
+      - ↑ `folder_fields`
+      - ↑ `folder_kind`
       - ↑ `folder_parts`
       - ↑ `folder_plan`
       - ↑ `folder_shown`
+      - ↑ `mails_fields`
       - ↑ `mark_change`
       - ↑ `mark_done`
       - ↑ `mark_parts`
@@ -1361,6 +1374,7 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
       - ↑ `mark_state`
       - ↑ `move_change`
       - ↑ `move_done`
+      - ↑ `move_fields`
       - ↑ `move_parts`
       - ↑ `move_plan`
       - ↑ `move_shown`
@@ -1376,11 +1390,15 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
       - ↑ `resend_plan`
       - ↑ `restore_change`
       - ↑ `restore_done`
+      - ↑ `restore_got`
       - ↑ `restore_parts`
       - ↑ `restore_plan`
       - ↑ `restore_shown`
       - ↑ `rule_change`
       - ↑ `rule_done`
+      - ↑ `rule_fields`
+      - ↑ `rule_got`
+      - ↑ `rule_kind`
       - ↑ `rule_parts`
       - ↑ `rule_plan`
       - ↑ `rule_shown`
@@ -1391,7 +1409,8 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
       - ↑ `trash_shown`
       - ↑ `open_mailbox`
       - ↑ `show_lines`
-      - `refuse_stale` — 지금 판의 확인 열쇠 — 미리 본 열쇠(``confirm``)와 다르면 Stop(4 · 아무것도 안 바꿨다). 여섯 짝의 실행이 이 한 자리로 가른다.
+      - ↑ `kind_of`
+      - `refuse_stale` — 지금 판의 확인 열쇠 — 미리 본 열쇠(``confirm``)와 다르면 Stop(4 · 아무것도 안 바꿨다). 짝의 실행이 다 이 한 자리로 가른다.
         - ↑ `mail_token.token`
         - ↑ `mail_stop.Stop`
     - `cmd_rules` — 메일 규칙을 한 줄씩 unid 와 함께 찍고 그 수를 붙인다.
@@ -1440,13 +1459,8 @@ HAR 받는 법 — 회사 PC 에서 사람이 웹메일 「새 메일」의 받�
 
 **어디서도 안 닿는 조각** — 표 · 인스턴스를 거쳐 부르거나 아무도 안 부른다.
 
-- `mailer.load_recipients` — 수신자 파일과 발송 설정을 함께 보고 ``send`` 에 풀어 넣을 ``{"sender", "to", "cc", "bcc"}`` 를 낸다 — 틀리면 MailConfigError. ``from`` 이 없으면 ``MAIL_DEFAULT_SENDER`` 로 채운다.
-  - ↑ `settings`
-  - ↑ `MailConfigError`
-  - ↑ `_resolve_sender`
-  - ↑ `_address_list`
-  - ↑ `_check_address`
-- `mailer.notify` — 평문 알림 한 통 — **제 오류를 삼킨다.** 보냈으면 True, 못 보냈으면 False(경고 한 줄). 실패 알림이 본 흐름의 종료 코드 · 마지막 로그를 바꾸면 안 된다.
-  - ↑ `settings`
-  - ↑ `send`
+- `visible.body` — 본문 HTML 한 편 → JSON 으로 답하는 명령이 실을 `Visible` — 표 꼴로 풀고 보이지 않는 문자까지 걷은 글이다.
+  - ↑ `parse`
+  - ↑ `Visible`
+  - ↑ `invisible`
 <!-- /drawn:piece-map -->

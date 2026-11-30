@@ -41,7 +41,8 @@ DRAFTS = inbox.DRAFTS_FOLDER   # read · attachment 의 --folder 로 주면 임�
 SENT = inbox.SENT_FOLDER       # 같은 꼴 — 보낸편지함에서만 찾는다
 SYSTEM_BOXES = {DRAFTS: "임시보관함", SENT: "보낸편지함"}   # 시스템 편지함의 사람 이름 — 웹메일 화면의 이름
 DEEP_PAGE = inbox.VIEW_PAGE_MOST   # 끝까지 훑을 때 한 번에 받는 줄 — 서버가 보기 한 번에 내는 줄의 위
-NO_FOLDER = "그런 폴더가 없다: {path!r} — folders 명령으로 이름을 본다"   # ⚠ 머리를 메일함 스캔(scan_hand)이 읽는다 — 머리는 그대로 둔다
+NO_FOLDER = "그런 폴더가 없다: {path!r} — folders 명령으로 이름을 본다"
+NO_FOLDER_WHY = "no-folder"   # 그 멈춤의 이름 — mail.py --json 의 why 로 나가 읽는 코드가 글 대신 이 이름으로 가른다
 # 찾을 자리의 이름 — 받은편지함 · 쓰는 사람이 지은 폴더 모두. 시스템 편지함처럼 「(」 로 시작해 쓰는 사람의 폴더 경로와 안 겹친다
 INBOX_PLACE, FOLDERS_PLACE = "($Inbox)", "(Folders)"
 EVERY_VIEW = (INBOX_PLACE, FOLDERS_PLACE, DRAFTS, SENT)   # --folder 를 안 준 찾기가 훑는 자리와 그 차례
@@ -183,7 +184,7 @@ def user_folder(box, path: str):
     """경로가 ``path`` 인 폴더(``folder_of``) — 없으면 Stop(2). 「그런 폴더가 없다」 의 말은 이 한 자리다(메일함 스캔이 그 머리를 읽는다)."""
     found = folder_of(box, path)
     if found is None:
-        raise Stop(EXIT_ARGS, NO_FOLDER.format(path=path))
+        raise Stop(EXIT_ARGS, NO_FOLDER.format(path=path), why=NO_FOLDER_WHY)
     return found
 
 

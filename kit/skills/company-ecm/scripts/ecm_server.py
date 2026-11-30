@@ -17,15 +17,17 @@ from ecm_base import (AGENT_SYSTEM, AJAX, ArgsError, BOXES, CABINET_ID, CABINET_
     DEPT_DOCS, DOC_STATUS_DRAFT, DOC_TYPE_GENERAL, DUP_QUERY, Doc, DocState, EDIT_FLAG, EDIT_SERVICE, EcmError, FAVORITE_QUERY, FILE_TYPES,
     FOLDER_DOCS, FOLDER_FIND_QUERY, FOLDER_ID, FOLDER_KEY, FOLDER_ROOT_TYPES, FOLDER_SEP, FOLDER_SERVICE, FOLDER_TYPE, FOLDER_WALK_MAX,
     Folder, Grant, HISTORY_PER_PAGE, HISTORY_PER_PAGE_MAX, HISTORY_QUERY, HTTP_TIMEOUT, Hit, JSON_READ, LIST_DEFAULTS, MAIN_PAGE, MY_DOCS,
-    NAME_MIN, NOTICE_WORDS, NO_DUE_DATE, OBJECT_ID, ORGAN_FIND, ORGAN_SERVICE, ORGAN_SUBS, ORGAN_USERS, OWN_CABINET, Organ, PEOPLE_QUERY,
+    NAME_MIN, NOTICE_WORDS, NO_DUE_DATE, OBJECT_ID, ORGAN_FIND, ORGAN_QUERY, ORGAN_SUBS, ORGAN_USERS, OWN_CABINET, Organ, PEOPLE_QUERY,
     PERIODS, PERSONAL_OPTION, PERSON_ID, PROPERTY_LOCK, PROPERTY_PAGE, PROPERTY_QUERY, PROPERTY_SAVE_QUERY, PROPERTY_VERSION, Person,
     PropChange, PropertyPage, RAW_BAD, READS, READ_FORMS, REGISTER_QUERY, REGISTER_ROW, REGISTER_SERVICE, ROLE_ORDER, ROLE_QUERY, Refused,
     SAVE_ENCODED, SAVE_FROM_PAGE, SAVE_TAIL_FROM_PAGE, SAVE_WORKFLOW_FROM_PAGE, SCREEN_NO_DUE, SEARCH_DATE_FIELDS, SEARCH_FIELDS,
     SEARCH_MINE, SEARCH_QUERY, SECURITY_FIELD, SECURITY_LOG_QUERY, SECURITY_PAIRS, SERVER_NAME, SORTS, SearchQuery, Security,
     SecurityUnread, SessionExpired, SessionMissing, Ticket, USE_QUERY, USE_WORDS, VIEW_DENIED, Version, _dept_code, _loose, _object_id,
-    cabinet_key, check_search, check_search_page, folder_key, folder_name, log, organ_name, refuse_box_with_place, outside_roles, path_word, person_name, property_value, session_path,
+    cabinet_key, check_search, check_search_page, folder_key, FOLDER_NAME_SHORT, log, ORGAN_NAME_SHORT, refuse_box_with_place, outside_roles, path_word,
+    PERSON_NAME_SHORT, property_value, search_name, session_path,
     url_from_env)
-import ep_session  # noqa: E402 — 바탕(ecm_base)이 형제 스킬 ep-login 의 자리를 sys.path 에 넣은 뒤에 싣는다
+import ep_command  # noqa: E402 — 바탕(ecm_base)이 형제 스킬 ep-login 의 자리를 sys.path 에 넣은 뒤에 싣는다
+import ep_session  # noqa: E402
 
 
 def cookie_header(session_file: pathlib.Path, url: str) -> str:
@@ -49,7 +51,7 @@ class Ecm:
         self.session_file = pathlib.Path(session_file).expanduser() if session_file else session_path()
         self._cookie = cookie_header(self.session_file, self.server + self.context + "/")
         if not self._cookie:
-            raise SessionMissing(f"세션 파일에 {urllib.parse.urlsplit(self.server).hostname} 의 쿠키가 없다 — 스킬 ep-login 으로 받는다")
+            raise SessionMissing(f"세션 파일에 {urllib.parse.urlsplit(self.server).hostname} 의 쿠키가 없다")
         self._opener = ep_session.opener()   # 쿠키는 머리로 싣고 · 리다이렉트는 안 따라간다
         self._main: str | None = None        # 메인 화면 — 한 판(명령 한 번) 안에서는 한 번만 받는다(문서함 · 회사 열쇠가 든다)
 
@@ -99,10 +101,10 @@ class Ecm:
             with self._opener.open(request, timeout=self.timeout) as response:
                 return response.read(), response.headers.get("Content-Type", "")
         except ep_session.Redirected as exc:
-            raise SessionExpired(f"ECM 이 세션을 안 받았다(→ {exc.location}) — 스킬 ep-login 으로 다시 받는다") from exc
+            raise SessionExpired(f"ECM 이 세션을 안 받았다(→ {exc.location})") from exc
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
-                raise SessionExpired(f"ECM 이 거절했다(HTTP {exc.code}) — 스킬 ep-login 으로 다시 받는다") from exc
+                raise SessionExpired(f"ECM 이 거절했다(HTTP {exc.code})") from exc
             raise EcmError(f"ECM 이 HTTP {exc.code} 를 냈다: {request.full_url}") from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise EcmError(f"ECM 에 못 닿았다: {exc}") from exc
@@ -343,7 +345,7 @@ class Ecm:
         return ticket
 
     def cancel_checkout(self, object_id: str) -> None:
-        """편집취소의 서버 걸음 — 화면이 에이전트 줄 앞에 보내는 요청. 이것만으로는 잠금이 안 풀렸다(쟀다) — ``cancel_edit`` 가 잇는다."""
+        """편집취소의 서버 걸음 — 화면이 에이전트 줄 앞에 보내는 요청. 이것만으로는 잠금이 안 풀린다 — ``cancel_edit`` 가 잇는다."""
         self._ajax(EDIT_SERVICE, CANCEL_FLAG, {"MS_OBJECT_ID": _object_id(object_id)}, edit=True)
 
     def list(self, *, search: str = "", page: int = 1, per_page: int = DEFAULT_PER_PAGE, period: str = DEFAULT_PERIOD,
@@ -454,13 +456,9 @@ class Ecm:
     def folders_named(self, name: str) -> list[tuple[str, str, str, str]]:
         """볼 수 있는 모든 문서함에서 이름에 그 글이 든 폴더 — 상세검색의 「폴더 검색」과 같은 요청 하나. (문서함 열쇠, 폴더 열쇠, 폴더
         이름, 서버가 준 경로 — 「문서함/폴더/…」). 경로는 가르지 않는다 — 문서함 · 폴더 이름에 / 가 들 수 있다(「관세/외국환…」)."""
-        name = folder_name(name)
+        name = search_name(name, FOLDER_NAME_SHORT)
         body = urllib.parse.urlencode({"companyId": "", "userId": self.personal_key(), "value": name}).encode("utf-8")
-        raw, kind = self._post(FOLDER_FIND_QUERY, body, path=JSON_READ)
-        try:
-            data = json.loads(json_text(raw, kind) or "{}")
-        except json.JSONDecodeError as exc:
-            raise EcmError("폴더 찾기의 답이 JSON 이 아니다 — 세션이 끊겼을 수 있다. 스킬 ep-login 으로 다시 받는다") from exc
+        data = json_answer(*self._post(FOLDER_FIND_QUERY, body, path=JSON_READ), "폴더 찾기의 답", blank={})
         rows = data.get("jsonList") if isinstance(data, dict) else None
         if not isinstance(rows, list):
             raise EcmError(f"폴더 찾기의 답에 jsonList 가 없다: {str(data)[:200]}")
@@ -487,14 +485,8 @@ class Ecm:
 
     def _json(self, query: dict):
         """``json.do`` 읽기 하나 — 답은 앞에 빈 줄이 붙은 JSON 배열(없으면 ``null``)이다."""
-        body, kind = self._fetch(f"{self.server}{self.context}{JSON_READ}?{urllib.parse.urlencode(query)}")
-        text = json_text(body, kind)
-        if not text:
-            return None
-        try:
-            return json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise EcmError("ECM 의 답이 JSON 이 아니다 — 세션이 끊겼을 수 있다. 스킬 ep-login 으로 다시 받는다") from exc
+        return json_answer(*self._fetch(f"{self.server}{self.context}{JSON_READ}?{urllib.parse.urlencode(query)}"), "ECM 의 답",
+                           blank=None)
 
     def company(self) -> str:
         """그 사람의 회사 열쇠(``com…``) — 메인 화면이 든다. 사람 · 조직 찾기가 싣는다."""
@@ -551,7 +543,7 @@ class Ecm:
 
     def people(self, name: str, company: str) -> list["Person"]:
         """이름(일부)으로 사람을 찾는다 — 권한 화면의 성명 탭과 같은 요청. 메일 ID · 사번으로는 안 찾는다(서버가 이름만 본다)."""
-        name = person_name(name)
+        name = search_name(name, PERSON_NAME_SHORT)
         rows = self._json({**PEOPLE_QUERY, "companyId": company, "value": name}) or []
         return [Person(str(r.get("MS_OBJECT_ID", "")), str(r.get("MS_NAME", "")), str(r.get("MS_DEPT_INFO", "")),
                        str(r.get("MS_DEPT", "")), str(r.get("MS_EMAIL_ID", "")), str(r.get("MS_EMPLOYEE_NUMBER", "")))
@@ -559,21 +551,21 @@ class Ecm:
 
     def organs(self, name: str, company: str) -> list["Organ"]:
         """부서 이름(일부)으로 부서를 찾는다 — 권한 화면의 조직 탭 찾기."""
-        name = organ_name(name)
-        rows = self._json({"ServiceName": ORGAN_SERVICE, "language": "ko", "companyId": company, **ORGAN_FIND,
+        name = search_name(name, ORGAN_NAME_SHORT)
+        rows = self._json({**ORGAN_QUERY, "companyId": company, **ORGAN_FIND,
                            "value": name}) or []
         return [_organ(r) for r in rows if isinstance(r, dict) and DEPT_CODE.match(str(r.get("MS_OBJECT_ID", "")))]
 
     def sub_organs(self, code: str, company: str) -> list["Organ"]:
         """그 부서 바로 아래 부서."""
-        rows = self._json({"ServiceName": ORGAN_SERVICE, "language": "ko", "companyId": company, **ORGAN_SUBS,
+        rows = self._json({**ORGAN_QUERY, "companyId": company, **ORGAN_SUBS,
                            "deptId": _dept_code(code)}) or []
         return [_organ(r) for r in rows if isinstance(r, dict) and DEPT_CODE.match(str(r.get("MS_OBJECT_ID", "")))]
 
     def members(self, code: str, company: str) -> list["Person"]:
         """그 부서에 바로 든 사람 — 화면이 조직을 칸에 옮길 때 펼치는 그 명단."""
         code = _dept_code(code)
-        rows = self._json({"ServiceName": ORGAN_SERVICE, "language": "ko", "companyId": company, **ORGAN_USERS,
+        rows = self._json({**ORGAN_QUERY, "companyId": company, **ORGAN_USERS,
                            "deptId": code}) or []
         return [Person(str(r.get("MS_OBJECT_ID", "")), str(r.get("MS_NAME", "")),
                        str(r.get("MS_COMPANY_NAME", "")).split(" - ")[0].strip(), str(r.get("ECM_DEPT_CODE", "") or code),
@@ -613,9 +605,15 @@ def cabinet_miss_word(text: str, hit: list[Cabinet], every: list[Cabinet]) -> st
     return f"「{text}」 문서함이 없다 — 이 사람이 볼 수 있는 문서함:\n{seen or '  (없다)'}"
 
 
-def json_text(raw: bytes, kind: str) -> str:
-    """json.do 의 답 바이트를 글로 푼다 — ``Content-Type`` 의 문자셋으로(못 푸는 바이트는 바꿔) 앞뒤 빈 줄을 뗀다. 빈 답의 뜻은 읽는 쪽이 정한다."""
-    return raw.decode(charset_of(kind), "replace").strip()
+def json_answer(raw: bytes, kind: str, what: str, *, blank=..., errors: str = "replace"):
+    """ECM 의 답 바이트를 JSON 값으로 푼다 — ``Content-Type`` 의 문자셋으로(``errors`` — 못 푸는 바이트를 바꾸나 지나) 앞뒤 빈 줄을 떼고
+    읽는다. 빈 답은 ``blank`` 를 주면 그 값이고, 안 주면 못 푼 답이다. 못 풀면 그 답(``what``)이 JSON 이 아니라고, 세션이 끊겼을 수 있다고
+    ``EcmError`` 로 진다 — 끊긴 세션의 다음 걸음은 바탕의 한 줄(``NEXT_EP_LOGIN``)이다."""
+    try:
+        text = raw.decode(charset_of(kind), errors).strip()
+        return blank if not text and blank is not ... else json.loads(text)
+    except (UnicodeDecodeError, LookupError, json.JSONDecodeError) as exc:
+        raise EcmError(f"{what}이 JSON 이 아니다 — 세션이 끊겼을 수 있다. {ep_command.NEXT_EP_LOGIN}") from exc
 
 
 def folder_miss_word(path: tuple[str, ...], found: int, layer: list[Folder]) -> str:
@@ -627,11 +625,7 @@ def folder_miss_word(path: tuple[str, ...], found: int, layer: list[Folder]) -> 
 
 def _answer(body: bytes, kind: str) -> dict:
     """ECM 의 답(앞에 빈 줄이 붙은 JSON)을 푼다 — ``MB_RTN_VALUE`` 가 참이 아니면 그 까닭으로 진다."""
-    try:
-        data = json.loads(body.decode(charset_of(kind)).strip())
-    except (UnicodeDecodeError, LookupError, json.JSONDecodeError) as exc:
-        raise EcmError(f"ECM 의 답이 JSON 이 아니다({kind or '꼴 모름'}) — 세션이 끊겼을 수 있다. 스킬 ep-login 으로 다시 받고 "
-                       "그래도 같으면 이 말을 그대로 알린다") from exc
+    data = json_answer(body, kind, f"ECM 의 답({kind or '꼴 모름'})", errors="strict")
     if not isinstance(data, dict):
         raise EcmError("ECM 의 답이 JSON 객체가 아니다")
     if data.get("MB_RTN_VALUE") not in (True, "true"):
@@ -653,7 +647,7 @@ def _is_json_read(q: dict) -> bool:
     company = lambda v: bool(COMPANY_ID.match(v))
     named = lambda v: len(v.strip()) >= NAME_MIN
     dept = lambda v: bool(DEPT_CODE.match(v))
-    organ = {"ServiceName": ORGAN_SERVICE, "language": "ko"}
+    organ = ORGAN_QUERY
     flag = lambda v: v in ("T", "F")
     digits = lambda v: v.isdigit() and len(v) <= 4
     paged = {"isIncludeCntQry": flag, "pageNumber": digits, "docCntPerPage": digits}
@@ -707,7 +701,7 @@ def property_save_body(page: PropertyPage, favorites: str, company: str, grants:
     title = props.title if props and props.title is not None else page.value("MS_DOC_TITLE")
     tags = props.tags if props and props.tags is not None else page_tags(page)
     # 완료일 — 바꾸면 그 값. 권한만 바꾸는 저장은 화면처럼 고르는 칸(ecm_EndDate · 늘 0001/01/01)을 싣고, 속성 저장은 지금 값(MS_DUE_DATE)을
-    # 그대로 싣는다. 0001/01/01 을 실은 저장은 서버가 완료일을 안 바꾼다(쟀다 — SOURCES.md)
+    # 그대로 싣는다. 0001/01/01 을 실은 저장은 서버가 완료일을 안 바꾼다
     due = (props.due if props.due is not None else (page.inputs.get("MS_DUE_DATE", "").strip() or SCREEN_NO_DUE)) if props \
         else page.value("ecm_EndDate")
     changed = {"MS_DOC_TITLE": title}
@@ -789,10 +783,7 @@ def _is_folder_find_body(fields: dict) -> bool:
 
 def _answer_search(body: bytes, kind: str) -> dict:
     """검색 답 — ``MB_RTN_VALUE`` 가 없고 ``gsa_error_key`` 가 까닭을 든다(빈 글자면 됐다)."""
-    try:
-        data = json.loads(body.decode(charset_of(kind), "replace").strip())
-    except json.JSONDecodeError as exc:
-        raise EcmError("검색 답이 JSON 이 아니다 — 세션이 끊겼을 수 있다. 스킬 ep-login 으로 다시 받는다") from exc
+    data = json_answer(body, kind, "검색 답")
     if not isinstance(data, dict):
         raise EcmError("검색 답이 JSON 객체가 아니다")
     error = str(data.get("gsa_error_key") or "")

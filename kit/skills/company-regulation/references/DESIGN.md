@@ -5,7 +5,7 @@
 
 ## 손가락 — 사람이 누르는 단위와 한 부름
 
-결정 0255 의 선대로 새 화면 기능은 명령이 아니라 있는 명령의 칸으로 든다 — 사규는 읽기뿐이라 출발이 문서 하나(`read`)와 찾기 하나(`search`)다.
+새 화면 기능은 명령이 아니라 있는 명령의 칸으로 든다 — 사규는 읽기뿐이라 출발이 문서 하나(`read`)와 찾기 하나(`search`)다.
 
 | 사람이 화면에서 누르는 것 | 모델의 한 부름 |
 |---|---|
@@ -66,7 +66,7 @@
     - `cached_index` — INDEX_DAYS 안에 받은 같은 꼴의 목록 — 없거나 낡았거나 깨졌으면 None.
       - `index_path` — 받아 둔 목록의 자리 — ``REGULATION_INDEX_DIR`` 이 있으면 그 폴더, 없으면 홈 아래 ``INDEX_DIR``.
     - `wants_fresh` — 최근 시행을 묻는 판인가 — 받아 둔 뒤에 시행된 것을 놓치지 않게 RECENT_FRESH_DAYS 안의 목록만 쓴다.
-  - `run` — 명령 하나를 그 명령의 손에 넘긴다 — 앱 손과, 목록 명령이면 받아 둔 목록과 답 머리를 앞에 한 번 세운다.
+  - `run` — 명령 하나를 그 명령의 손에 넘긴다 — 앱 손과, 목록 명령이면 목록(``index`` — main 이 고른 받아 둔 목록 · 없으면 앱에서 받는다)과 답 머리를 앞에 한 번 세운다.
     - `find` — find 명령 — 받아 둔 목록을 말 × 범주(어느 깊이든) × 기간으로 거른다 → 차례를 세운다 → 쪽으로 넘긴다.
       - `pool` — find · recent 가 거르는 줄 — --abolished 면 폐지 문서, 아니면 공개된 문서.
       - ↑ `keys_of`
@@ -75,7 +75,7 @@
         - `newest_first` — 줄을 시행일이 새것부터 — 같은 날은 받은 차례 그대로.
       - `matched` — find · recent 의 거르기 — 범주(어느 깊이든) × 시행일 since 부터 × 말이 다 든 줄. 받은 차례 그대로 — 차례는 부르는 쪽이 정한다.
         - `under_category` — 범주 말(「작업표준」 · 「기초 > 작업표준」)이 경로의 어느 깊이에서든 이어진 칸들에 든 줄 — 칸마다 그 깊이 범주 이름의 일부면 된다.
-      - `page` — head 에 줄을 start 부터 most 줄 싣는다 — 답이 OUT_BYTES 를 넘으면 줄을 던다.
+      - `page` — head 에 줄을 start 부터 most 줄 싣는다 — 답이 OUT_BYTES 를 넘으면 줄을 던다(``fit_rows``). 남으면 「다음」 을 단다.
       - `find_hint` — 0 건인 find · recent 의 ``next`` — 무엇으로 찾았나와, 거르기마다 풀어 볼 길. recent 는 말이 없다(``keys`` 가 빈다). ``category`` 는 ``category_state``, ``gone`` 은 같은 조건에 걸리는 폐지 문서 수, ``days_optional`` 은 기간을 빼고 찾을 수 있는 명령인가(find).
       - `category_state` — 범주 말의 상태 — 말이 없으면 None, 있으면 그 범주 아래 줄이 목록에 있나.
         - ↑ `under_category`
@@ -94,8 +94,7 @@
       - `under_path` — 경로 말(「기초 > 작업표준 > 포항화성」)의 칸마다 그 깊이의 범주 이름에 든 줄과, 맞춘 깊이 수.
       - `branches` — (경로의 depth 칸 아래 나무 — 칸마다 count · under, 경로가 맨 아래 칸에 닿은 줄 — 이름순).
       - ↑ `page`
-    - `need_index` — (목록, 방금 받았나, 받은 목록을 PC 에 못 남긴 까닭) — 못 남겨도 받은 목록으로 답한다.
-      - ↑ `usable_index`
+    - `need_index` — (목록, 방금 받았나, 받은 목록을 PC 에 못 남긴 까닭) — ``got`` 은 이 명령이 그대로 쓸 받아 둔 목록(``usable_index`` · 없으면 None 이라 앱에서 받는다). 못 남겨도 받은 목록으로 답한다.
       - `build_index` — 앱의 전체 목록(공개된 문서) — rows, 폐지된 문서 — gone. 전체 목록에는 폐지 문서가 안 든다(``references/SOURCES.md``).
         - `is_folder` — 앱의 전체 목록에는 범주 자리 줄이 섞인다 — 제 이름이 제 층의 범주 이름과 같은 줄이다.
         - `row_of` — 앱의 전체 목록 줄 → 받아 둔 줄 — ``ROW_KEYS`` 칸 · 범주 경로 · 있으면 관련 이름 · 표준번호 · 유효기간 끝.
@@ -122,9 +121,6 @@
       - `brief_of` — 본문 쪽 보기의 머리 — 고른 판 · 그 시행일 · 등급에, 본문이 있으면 글자 수 · 그림 수 · 숨긴 덩이 수, 지난 판이면 지금 판.
       - `images_view` — --images 보기 — 본문 그림을 받아 둔 파일의 줄.
         - `save_images` — 본문 그림을 형제 스킬 company-mail 의 ``body_images`` 로 받는다 — 묻는 것은 앱 손(``cbsop.App.image``)이 가린다.
-          - `cbsop.SessionExpired` — 사내 세션이 끊겼거나 앱이 안 들였다 — 받는 손을 다시 부를 자리다.
-          - `cbsop.SessionMissing` — 세션 파일이 없거나 못 읽는다 — 받는 손(스킬 ep-login)을 부를 자리다.
-          - `cbsop.AppError` — 사규 앱의 손이 낸 실패 — 앱이 거절했거나 답이 꼴이 아니거나 앱에 못 닿았다.
       - `changes_view` — --changes 보기 — 바뀐 자리를 답의 크기 안에서(낱말을 주면 그 낱말이 든 자리만). 지난 판에 전후대비표가 없으면 그렇다는 note.
         - `with_changes` — 바뀐 자리를 답 out 에 싣는다 — 낱말로 거른다 → room 바이트 안에 싣는다 → 센 수를 말로 단다.
           - `changes_hit` — 바뀐 자리 가운데 열쇠(하나라도)가 까닭 · 전 · 후 어디에 든 것 — 줄마다 why · before · after(한쪽 CHANGE_SIDE 자까지) · 있으면 kind. 열쇠가 없으면 다.
@@ -172,28 +168,25 @@
       - `top_menu` — search --in 의 범주 — 앱의 통합 검색은 맨 위 범주 하나(menuId)로만 좁힌다.
       - `search_rows` — 앱의 통합 검색 답 → 답의 줄 — 범주마다의 결과 칸(``SEARCH_HIT_PREFIX``)을 칸 이름 차례로 잇는다.
       - ↑ `page`
-  - ↑ `cbsop.SessionExpired`
-  - ↑ `cbsop.SessionMissing`
 
 **어디서도 안 닿는 조각** — 표 · 인스턴스를 거쳐 부르거나 아무도 안 부른다.
 
 - `cbsop.Refused` — 잰 꼴 밖의 주소라 묻지 않았다.
+- `cbsop.not_let_in` — 앱이 들어가기를 다른 곳(``where``)으로 넘겼다 — 사내 세션이 끊긴 것이다.
 - `cbsop.App` — 사규 앱 한 판 — 사내 세션의 쿠키로 들어가 앱의 JSON 자리와 화면을 읽는다.
-  - ↑ `SessionMissing`
-  - `App._get` — 주소 하나를 (``data`` 를 주면 폼 POST 로) 열어 받은 글자 — 넘김 · 거절 · 못 닿음은 그대로 올리고 손의 예외로 옮기는 것은 부르는 쪽이다.
+  - `App._get` — 주소 하나를 (``data`` 를 주면 폼 POST 로) 열어 받은 글자(``raw`` 면 바이트) — 넘김 · 거절 · 못 닿음은 그대로 올린다(SSO 넘김 화면은 ``ep_session.sso_fields`` 가, 앱의 자리는 ``_reach`` 가 손의 예외로 옮긴다).
+  - `App._reach` — 앱의 주소 하나를 열어 받은 글자(``raw`` 면 바이트) — 실패를 손의 예외로 옮기는 한 자리. 넘기면 ``moved(넘긴 자리)`` 가 낸 예외를 올린다(None 을 내면 그 넘김이 곧 답이라 None). HTTP 거절은 ``refused(코드)`` 가 낸 예외이고, ``refused`` 가 없으면 못 닿음과 같다.
+    - ↑ `App._get`
   - `App.login` — 앱에 들어간다 — SSO 넘김 화면의 토큰을 앱 뿌리에 넘겨 EP 열쇠를 받고, 그 열쇠로 ``test_login.do`` 가 첫 화면(``LANDING``)으로 넘기면 들어간 것이다.
     - ↑ `App._get`
-    - ↑ `SessionExpired`
-    - ↑ `AppError`
+    - ↑ `App._reach`
+    - ↑ `not_let_in`
   - `App.screen` — 앱의 한 자리를 들어간 세션으로 받아 글자 그대로 — data 가 있으면 폼 POST, 없으면 GET. 끊긴 세션 · 거절 · 못 닿음을 손의 예외로.
     - ↑ `App.login`
-    - ↑ `App._get`
-    - ↑ `SessionExpired`
-    - ↑ `AppError`
+    - ↑ `App._reach`
   - `App.call` — 앱의 JSON 자리 하나를 폼 POST 로 부르고 답 JSON 을 낸다 — 답이 JSON 이 아니면 AppError.
     - ↑ `App.screen`
-    - ↑ `AppError`
-  - `App.menus` — 맨 위 범주 — [{menuIdx, menuName, openYn, …}].
+  - `App.menus` — 맨 위 범주 가운데 공개된 것(``openYn`` 이 Y 이거나 없다) — [{menuIdx, menuName, openYn, …}].
     - ↑ `App.call`
   - `App.all_in` — 한 범주 아래 문서 전부(화면의 「EXCEL」 이 받는 목록) — [{processIdx, processName, categoriName0..3, …}].
     - ↑ `App.call`
@@ -201,14 +194,13 @@
     - ↑ `App.call`
   - `App.image` — 본문 ``<img src>`` 하나 — 앱 호스트의 잰 꼴(IMAGE_PATH · 물음표 없이)만 묻고, 그 밖이면 묻지 않고 ``Refused``. 그림은 앱 세션 없이도 받아진다 — 그래서 들어가기를 안 거친다.
     - ↑ `Refused`
-    - ↑ `AppError`
+    - ↑ `App._reach`
   - `App.info` — 문서 한 건 — ProcessInfo\[0\](메타 · 본문 HTML) · searchTobe(최근 개정의 바뀐 자리) · searchProcessFileList(첨부) · reviewerList · searchRelationSite. 관련 표준은 여기 없다 — ``related``.
     - ↑ `App.call`
   - `App.related` — 화면 「관련표준」 표 — [{processIdx, processName, menuName, reDeptnm, hname, regDate, stateNm, …}].
     - ↑ `App.call`
   - `App.screen_allows` — 사람의 화면이 이 문서를 여나 — 화면의 문서 창(``goProcessInfoPop.do``)을 GET 해 가린다.
     - ↑ `App.screen`
-    - ↑ `AppError`
   - `App.changed` — 화면 「최근 변경된 표준」 — 날은 앱 꼴(YYYY.MM.DD), state 는 공개 · 삭제 · 빈 글자(전체).
     - ↑ `App.call`
   - `App.history` — 화면 「개정이력」 — 판마다 [{version, enforcementDate, mainContent | revisedContent, hname, reHname, workIdx, processHisIdx, …}]. 새 판부터.
@@ -223,7 +215,6 @@
     - ↑ `App.call`
   - `App.me` — 쓰는 사람의 사번 — 앱은 내 목록 화면에 그 값을 박아 둔다(``empcd : "…"``). 이 판 동안 한 번만 받는다.
     - ↑ `App.screen`
-    - ↑ `AppError`
   - `App.used` — 화면 「최근 사용 표준」(내가 화면에서 연 문서) — [{processIdx, processName, menuName1..3, reDeptnm, hname, reRegDate, txtIdx}].
     - ↑ `App.call`
     - ↑ `App.me`

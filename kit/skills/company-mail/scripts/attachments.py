@@ -1,5 +1,5 @@
-"""첨부 가름 — 받은 첨부 하나를 어떤 이름으로 남기고 무엇으로 읽으라고 이르나를 가른다. 이 스킬의 명령(``mail.py``)과 형제 스킬
-company-board 가 함께 부른다. 서버에 묻지 않는다 — 바이트는 부르는 쪽이 받아 넘긴다. 표준 라이브러리만 쓴다.
+"""첨부 가름 — 받은 첨부 하나를 어떤 이름으로 남기고 무엇으로 읽으라고 이르나를 가른다. 이 스킬의 명령(``mail.py``)이 부르고, 다른
+스킬은 내준 이름(``handout.py``)으로 싣는다. 서버에 묻지 않는다 — 바이트는 부르는 쪽이 받아 넘긴다. 표준 라이브러리만 쓴다.
 
 부르는 꼴::
 
@@ -12,7 +12,8 @@ company-board 가 함께 부른다. 서버에 묻지 않는다 — 바이트는 
 
 ``note`` 는 빈 글자(머리로 못 가르는 꼴) · 평문이다 · DRM 에 감겼다(읽는 손이 받는다 · 감긴 한글 · 읽는 손이 안 받는 꼴 · 읽는 손이 곁에 없다)
 가운데 하나다. 읽는 손이 받는 꼴은 형제 스킬 drm-office-read 가 내주는 값(``scripts/handler.json`` 의 ``handler``)을 그 자리에서 읽는다 —
-여기 따로 적으면 그 표와 어긋난다.
+여기 따로 적으면 그 표와 어긋난다. 읽는 손이 받는 꼴이면 ``keep`` 의 말은 남긴 파일로 채운 그 손의 명령을 단다 — 모델이 그 스킬 글을
+열어 명령을 다시 짓지 않게.
 """
 
 from __future__ import annotations
@@ -38,6 +39,8 @@ NO_NAME = "attachment"                               # 다듬고 나니 남은 �
 READER_SKILL = "drm-office-read"
 READER_TABLE = HERE.parents[1] / READER_SKILL / "scripts" / "handler.json"     # 형제 스킬이 내주는 값 — 스킬 홈에 나란히 깔린다
 READER_TABLE_KEY = "handler"                                                     # 그 값 파일의 열쇠 — 점 붙은 확장자 → 여는 앱
+READER_HAND = READER_TABLE.parent / "read-drm.ps1"                                # 감긴 문서를 통째로 읽는 그 스킬의 명령
+READER_CALL = 'powershell -NoProfile -ExecutionPolicy Bypass -File "{hand}" "{path}"'   # 그 명령의 부르는 꼴(그 스킬 SKILL.md 그대로)
 PLAIN = "평문이다 — 보통 파서로 읽는다"
 WRAPPED = "DRM 에 감겼다"
 
@@ -86,8 +89,9 @@ def reader_exts() -> frozenset[str] | None:
     return frozenset(ext[1:].lower() for ext in table if isinstance(ext, str) and ext.startswith(".")) or None
 
 
-def note(name: str, data: bytes) -> str:
-    """받은 첨부 하나를 무엇으로 읽나 이르는 말 — 머리말의 여섯 가운데 하나."""
+def note(name: str, data: bytes, path: pathlib.Path | None = None) -> str:
+    """받은 첨부 하나를 무엇으로 읽나 이르는 말 — 머리말의 여섯 가운데 하나. ``path``(남긴 파일)를 주면 읽는 손이 받는 꼴의 말에 채운
+    명령을 단다."""
     state = wrapped(name, data)
     if state is None:
         return ""
@@ -95,7 +99,7 @@ def note(name: str, data: bytes) -> str:
         return PLAIN
     ext, takes = ext_of(name), reader_exts()
     if takes and ext in takes:
-        return f"{WRAPPED} — 스킬 {READER_SKILL} 로 읽는다"
+        return f"{WRAPPED} — 스킬 {READER_SKILL} 로 읽는다" + (f": {READER_CALL.format(hand=READER_HAND, path=path)}" if path else "")
     if ext in HWP_EXTS:
         return f"{WRAPPED} — 감긴 한글(.{ext})은 풀어 읽을 손이 없어 이 PC 에서 글자를 못 뽑는다"
     if takes is None:
@@ -108,4 +112,4 @@ def keep(out_dir: pathlib.Path, file_name: str, name: str, data: bytes) -> tuple
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / file_name
     path.write_bytes(data)
-    return path, note(name, data)
+    return path, note(name, data, path)

@@ -25,9 +25,9 @@ import sys
 from collections.abc import Sequence
 from datetime import datetime
 
-# 사용자 폴더 — 원본은 스킬 mailbox-scan 의 `scripts/scan_const.py` 「자리」다. 스킬은 서로의 코드를 싣지 않아 옮겨 든다 — 바꾸면 함께 바꾼다
-HOME_ENV = "MAIL_SECRETARY_HOME"   # 개발 · 검사가 사용자 폴더를 바꿀 때만 준다
-HOME_NAME = "mail-secretary"       # %LOCALAPPDATA% 아래의 사용자 폴더 이름
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 바탕 — `-I` 로 돌아도 싣는다
+from secretary_base import decode, home, utf8_out  # noqa: E402
+
 WORK_FILE = "work.md"
 TEMP_SUFFIX = ".writing"           # 바꿔 끼우기 전의 임시 파일 — 업무 파일 곁
 HEAD = "## "                       # 절 머리 — 앞 판과 견주는 단위
@@ -55,45 +55,12 @@ WRITTEN_AT = "%Y-%m-%d %H:%M"
 RENAMED_KIND, MOVED_KIND = "renamed", "moved"       # 꼴이 바뀐 절의 갈래 — `kind` 가 내고 `compare` 가 가른다
 
 
-# ── 바탕 — 자리 · 받는 글 · 내는 줄 ───────────────────────────────────────────────
-
-def home() -> pathlib.Path:
-    """사용자 폴더 — `MAIL_SECRETARY_HOME` 이 있으면 그 자리, 없으면 `%LOCALAPPDATA%\\mail-secretary`."""
-    override = os.environ.get(HOME_ENV, "").strip()
-    if override:
-        return pathlib.Path(override)
-    local = os.environ.get("LOCALAPPDATA", "").strip()
-    return (pathlib.Path(local) if local else pathlib.Path.home() / "AppData" / "Local") / HOME_NAME
-
-
-def decode(raw: bytes) -> str:
-    """받은 바이트 → 글. BOM 이 있으면 그 꼴(UTF-8 · UTF-16 — Windows PowerShell 의 `>` 가 쓰는 꼴), 없으면 UTF-8, 안 되면 cp949.
-    같은 몸이 스킬 mailbox-tidy 의 `journal_io.py` · daily-brief 의 `window.py` 에 있다 — 고치면 셋을 함께 고친다(머리말의 받는 꼴이 같다)."""
-    if raw.startswith(b"\xef\xbb\xbf"):
-        return raw[3:].decode("utf-8", errors="replace")
-    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return raw.decode("utf-16", errors="replace")
-    try:
-        return raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return raw.decode("cp949", errors="replace")
-
+# ── 받는 글 ───────────────────────────────────────────────
 
 def read_given(infile: str | None) -> str:
     """받은 글 — `--in` 의 파일이나 표준 입력을 풀어 줄끝을 LF 로. 못 읽으면 `OSError`."""
     raw = pathlib.Path(infile).read_bytes() if infile else sys.stdin.buffer.read()
     return decode(raw).replace("\r\n", "\n").replace("\r", "\n")
-
-
-def utf8_out() -> None:
-    """표준 출력을 UTF-8 로 다시 잡는다 — 한글 Windows 의 cp949 콘솔이 리디렉션 · 파이프에서 한글을 깨지 않게."""
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
-
-
-def say(line: str) -> None:
-    """사람(또는 부른 코드)에게 할 한 줄을 표준 출력에 낸다."""
-    print(line)
 
 
 # ── 절 ───────────────────────────────────────────────────────────────────────
@@ -252,7 +219,7 @@ def wrote_line(path: pathlib.Path, n: int, fresh: bool, tidy: pathlib.Path, move
 def cmd_where(args, folder: pathlib.Path) -> int:
     """자리 대기 — 업무 파일의 자리를 한 줄(또는 코드가 읽을 JSON)로 낸다."""
     path = folder / WORK_FILE
-    say(where_json(folder, path) if args.json else where_line(folder, path, written_at(path)))
+    print(where_json(folder, path) if args.json else where_line(folder, path, written_at(path)))
     return EXIT_OK
 
 
@@ -261,11 +228,11 @@ def cmd_write(args, folder: pathlib.Path) -> int:
     try:
         text = read_given(args.infile)
     except OSError as exc:
-        say(no_input_line(exc))
+        print(no_input_line(exc))
         return EXIT_REFUSED
     new = heads(text)
     if is_empty(text, new):
-        say(EMPTY)
+        print(EMPTY)
         return EXIT_REFUSED
     path = folder / WORK_FILE
     old_text = old_version(path)
@@ -273,7 +240,7 @@ def cmd_write(args, folder: pathlib.Path) -> int:
     if old_text is not None:
         lost, moving = compare(old_text, new)
         if lost:
-            say(dropped_line(lost))
+            print(dropped_line(lost))
             return EXIT_REFUSED
     moved: list[str] = []
     try:
@@ -283,9 +250,9 @@ def cmd_write(args, folder: pathlib.Path) -> int:
         replace_with(path, text)
     except OSError as exc:
         drop_temp(path)
-        say(failed_line(exc))
+        print(failed_line(exc))
         return EXIT_REFUSED
-    say(wrote_line(path, len(new), old_text is None, tidy_path(folder), moved))
+    print(wrote_line(path, len(new), old_text is None, tidy_path(folder), moved))
     return EXIT_OK
 
 

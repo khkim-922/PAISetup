@@ -71,7 +71,7 @@
 - 게시판 옵션(`getBBSOptionAjax`) — 읽을 수 있는 17 곳 모두 `readHistoryYn=Y` · `commentYn=Y` · `recommYn=N` · `pointYn=N` · `voteYn=N` ·
   `headerYn=N`. `termModifyYn=N` 은 안전환경 > 안전환경 · 교육 · 지속가능경영 > 자료 · 실천활동 넷이다. 추천 · 점수 내역은 쓸 곳이 없어 안 지었다
 - 글 링크 — 화면 「URL복사」 의 식 `ssoURL + encodeURIComponent(articleURL + "menu=" + 카테고리 + "&bbsid=" + … + "&articleid=" + …)` 의 두 값
-  (`viewSystemValue · xclick-cef · //articleURL/…`)이 `xclick.LINK_SSO` · `LINK_ARTICLE` 과 같았다
+  (`viewSystemValue · xclick-cef · //articleURL/…`)이 SSO 넘김 주소(`xclick.SSO_BASE`) · `LINK_ARTICLE` 과 같았다
 - 편집 · 재활용 창의 폼 — GET 한 번에 숨은 `content` 칸이 저장된 본문 HTML 전문(`<html>…<body id="dext_body">…`)을, `endDate` · `notifyDate` 가
   게시기한을 든다. 재활용(`articleCopyYn=Y` · `orgArticleId` · 빈 `articleId`)은 원글 제목 · 본문 · 게시기한을 들고 첨부는 안 든다
 - 임시글 편집 창에는 게시판 고름이 없다 — 「게시판 위치」 칸이 이름 글자뿐이고 `bbsSelect` 칸이 없어 고르기가 안 섰다(시험 임시글)
@@ -87,7 +87,7 @@
 읽었다. 「잼」 은 회사 PC 에서 GET 으로 답을 본 것, 「코드」 는 화면 코드만 읽은 것이다.
 
 - 찾기의 「3 대 1」 — 같은 낱말 · 칸 · 게시판 · 기간에 목록 찾기 3 · 상세검색 1 로 갈린 것은 범위 차이가 아니다. 3 은 낱말과 상관없이 오는 고정
-  공지 셋(찾은 글 0 · 「총」 줄 없음)이고, 1 은 그 가운데 낱말이 든 고정 공지 하나를 상세검색이 찾은 줄로 낸 것이다(잼). 위 2026-11-19 줄의 고침
+  공지 셋(찾은 글 0 · 「총」 줄 없음)이고, 1 은 그 가운데 낱말이 든 고정 공지 하나를 상세검색이 찾은 줄로 낸 것이다(잼)
 - 내 글 목록(`listArticleMy` · `nextpage=/bbs/articleMyList.jsp` · `menuGbn=LISTMY` · 화면 「내글반응」) — 내 글 줄을 냈다(잼). 줄 꼴이 목록과 달라
   (칸마다 안쪽 표 · 의견 수 · 의견 창 단추) 따로 풀어야 한다. `myArticleYn=true` 거르기가 같은 글을 내 안 지었다
 - 쓰기 창의 게시판 옮기기 — 편집 · 재활용 창에 고름이 없다(잼 · 위 줄). 새 글 창에서 고르면 `setBBSConf` → `getBBSOptionAjax` 뒤
@@ -126,8 +126,8 @@
 
 ## 회사에서 아직 안 잰 것
 
-- 새 글(`save --start new`)의 한 판 — 위에서 잰 뒤 짓는 손 안의 세 걸음이 바뀌었다(저장 앞 임시보관함 목록을 게시판 탭에서 읽기 · 첨부 뒤에
-  제목 넣기 · 첨부 수를 틀에 있던 수 위로 늘어난 만큼으로 세기). 시험 글 하나를 첨부와 함께 임시저장 · 읽기 · 지우기로 한 판 다시 본다
+- 새 글(`save --start new`)의 한 판은 지금 걸음(저장 앞 임시보관함 목록을 게시판 탭에서 읽기 · 첨부 뒤에 제목 넣기 · 첨부 수를 틀에 있던 수
+  위로 늘어난 만큼으로 세기)으로 안 쟀다. 시험 글 하나를 첨부와 함께 임시저장 · 읽기 · 지우기로 한 판 본다
 - 같은 편집기(DEXT5)를 메일 쪽에서 잰 사실이 게시판 편집 창에서도 그런가(company-mail `references/SOURCES.md` 의 편집기 · 첨부 칸 줄) —
   - 서식(`<style>`) — 메일 편집기는 글을 열 때 본문의 `<style>` 을 버려 아무것도 안 고치고 저장해도 서식이 빠졌다. 게시판의 임시글 편집
     창을 열고 [임시저장]하면 `--html-file` 로 넣은 `<style>` 이 남나, 새 글의 `setContent` 는 `<style>` 을 지키나

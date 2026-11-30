@@ -19,7 +19,7 @@ function Get-CellFormatKind {
        Kind 는 Date · DateTime · Time · Percent · Thousands · Fixed · Raw 다 — 수 칸은 시각 · 백분율 · 천 단위 · 고정 소수만 되살리고
        나머지는 값 그대로 쓴다. Date · DateTime 은 칸이 날짜인가를 가르지 않는다(그것은 받은 값이 이른다) — 날짜 칸의 글 꼴만 고른다
        (`.Text` 를 안 쓰는 까닭은 references/DESIGN.md). 따옴표 글 · 역빗금 뒤 글자 · [$-412] 꼴은 서식의 뜻이 아니라 걷고 본다.
-       빌린 규격 — mail-secretary `secretary/office_read.ps1` 의 `Format-Cell`(9f9cf9b). 손으로 따라간다 #>
+       빌린 규격 — mail-secretary `secretary/office_read.ps1` 의 `Format-Cell`(9f9cf9b) #>
     param([string]$Fmt)
     $f = ($Fmt -replace '"[^"]*"', '' -replace '\\.', '' -replace '\[[^\]]*\]', '').ToLower()
     $kind = if ($f -match '[yd]') { if ($f -match 'h') { 'DateTime' } else { 'Date' } }
@@ -32,7 +32,7 @@ function Get-CellFormatKind {
 }
 
 function Format-DateCell {
-    <# 날짜 칸 하나를 날짜 글로 — 열의 갈래가 Date 면 「yyyy-MM-dd」, DateTime 이면 「yyyy-MM-dd HH:mm」, 그 밖은 시각이 0 이면 날짜만 · 아니면
+    <# 날짜 칸 하나를 날짜 글로 — 칸 서식의 갈래가 Date 면 「yyyy-MM-dd」, DateTime 이면 「yyyy-MM-dd HH:mm」, 그 밖은 시각이 0 이면 날짜만 · 아니면
        둘 다. 말 #>
     param([DateTime]$Value, [string]$Kind)
     $shape = switch ($Kind) {
@@ -45,9 +45,9 @@ function Format-DateCell {
 
 function Format-CellText {
     <# 칸마다의 꼴로 받은 값 한 칸(Get-ExcelTypedValues)을 사람이 읽는 글로 쓴다 — 빈 칸은 빈 글, 오류 칸은 오류 이름, 날짜 칸(엑셀이 날짜로
-       준 칸)은 날짜 글(열의 갈래가 날짜면 날짜만 · 날짜와 시각이면 둘 다, 그 밖의 열이면 시각이 0 일 때 날짜만), 수(십진수 포함)는 그 열의
-       갈래(Get-CellFormatKind)의 시각 · 백분율 · 천 단위 · 고정 소수로, 그 밖은 그대로(글 안 줄 나눔만 $CELL_BREAK). 날짜가 아닌 칸은 날짜 꼴
-       열에 있어도 날짜로 안 바꾼다.
+       준 칸)은 날짜 글(칸 서식의 갈래가 날짜면 날짜만 · 날짜와 시각이면 둘 다, 그 밖이면 시각이 0 일 때 날짜만), 수(십진수 포함)는 그 칸 서식의
+       갈래(Get-CellFormatKind)의 시각 · 백분율 · 천 단위 · 고정 소수로, 그 밖은 그대로(글 안 줄 나눔만 $CELL_BREAK). 날짜가 아닌 칸은 서식이 날짜
+       꼴이어도 날짜로 안 바꾼다.
        오류 칸 표는 sejuone-cloud/pgpt-one-click-connect `office-com-read/scripts/read-office.ps1`(2ef0ddb3f65c)에서 빌렸다. 말 #>
     param($Value, $Kind)
     if ($null -eq $Value) { return '' }

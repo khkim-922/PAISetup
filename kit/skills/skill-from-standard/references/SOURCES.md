@@ -16,5 +16,6 @@
 - 원문의 요지 — 명령형으로 쓴다 · 무거운 MUST 대신 까닭을 설명한다 · 제 몫을 못 하는 줄은 걷는다 · 특정 예시에
   묶지 말고 일반화한다(`skill-creator.md` 「Writing Patterns」 · 「Writing Style」 · 「How to think about improvements」,
   `skill-development.md` 「Writing Style Requirements」)
-- 더한 것 — 긍정문(위 인용) · 지금 상태만 적기와 예시 대신 축 · 범위로 적기(규범 [Reusable Means Anonymous] ·
-  [Docs-as-Code · State Only] · [Recall Priority]에서 온 우리 판)
+- 더한 것 — 긍정문(위 인용) · 예시 대신 축 · 범위로 적기(규범 [Reusable Means Anonymous] · [Recall Priority]에서 온 우리 판) ·
+  문장은 할 일 하나(원문의 「제 몫을 못 하는 줄은 걷는다」를 문장 안의 꼬리까지 내린 우리 판). 지금 상태만 적기는 규범
+  [Docs-as-Code · State Only] 가 들어 본문에 옮기지 않는다

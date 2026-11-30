@@ -50,8 +50,10 @@
 - 세션이 끊기면 서버가 오류 대신 **200 에 SSO 로 보내는 HTML** 을 준다 — 상태 코드로는 못 가린다. 답의 꼴(XML · JSON · 기대한 형식)과
   SSO 로 보내는 스크립트(``_looks_like_login``)로 가린다. 낱말 「swpsso」만으로는 안 가른다 — 본문에 SSO 주소를 적은 사내 안내를 끊긴
   세션으로 읽는다. 리다이렉트는 따라가지 않는다 — 따라가면 쿠키가 SSO 에 실린다
-- 메일 서버 첫 화면(``/``)은 세션에 로그인한 사람의 메일 파일 경로를 ``var mailfile = "<경로>.nsf"`` 로 들고 받은편지함으로 넘긴다 —
-  웹메일 주소를 사람에게 안 물어도 된다. 끊긴 세션은 그 줄이 없는 화면이다
+- 메일 서버 첫 화면(``/``)은 세션에 로그인한 사람의 메일 파일이 사는 서버와 경로를 ``var mailserver = "<호스트>"`` ·
+  ``var mailfile = "<경로>.nsf"`` 로 들고 ``http://<mailserver>/<mailfile>/FrameNew?…`` 로 넘긴다 — 웹메일 주소를 사람에게 안 물어도
+  된다. 메일 파일은 클러스터의 한 서버(pcfma0a · pcfma0b …)에만 있어, 다른 서버에 같은 경로를 물으면 404(``File does not exist``)다 —
+  그래서 호스트도 이 화면에서 받는다(2026-11-30 · pcfma0a 에 사는 메일함 실측). 끊긴 세션은 그 줄이 없는 화면이다
 - 세션 확인 ``/common/lib_f.nsf/checksessionstatus?Openpage`` → ``{"status":"login"}`` — 웹메일이 수십 초마다 부르는 주소이고
   메일을 안 건드린다. 세션이 끊긴 때의 이 주소의 답은 안 쟀다 — 그 꼴이 아니면 다 「끊겼다」로 본다
 - 읽음으로는 ``/<db>/XML_Inbox/<unid>?OpenDocument``, 안 읽음으로는 ``/<db>/ag_read_cancel?OpenAgent&docid=<unid>&imapuser=0``
@@ -79,9 +81,15 @@
   거두나로, 화면은 ``/common/lib_f.nsf/agGetAddCode_readreturn?OpenAgent&addCode=<회사 코드>`` 의 답(이 회사 ``N``)을 싣는다. 사용자
   자신에게 보낸 메일 한 통을 안 읽은 채 거둬 받은편지함에서 사라지고 그 줄이 ``메일회수`` · 보낸편지함 줄이 ``회수완료`` 가 됐다.
   수신상태는 몇 초 늦게 바뀐다 — 손은 고른 분이 다 바뀔 때까지 다시 본다
-- 선택 회수는 **POST** ``fmListAction?Openform`` · ``Action=mailreturn`` · ``UNIDs=<받는 분 줄 docid;…>`` · ``ReturnOpt`` 이고, 재발송은
-  **POST** ``resendForm?openform`` · ``action=all|select`` · ``docid`` · ``sendtolist=<Notes 이름;…>`` · ``importance`` · ``nsubject`` 이다 —
-  화면 스크립트의 꼴 그대로 지었고 회사에서 보낸 판은 안 쟀다(재발송은 남에게 메일이 나간다)
+- 선택 회수는 **POST** ``fmListAction?Openform`` · ``Action=mailreturn`` · ``UNIDs=<받는 분 줄 docid;…>`` · ``ReturnOpt`` 이다 — 화면
+  스크립트의 꼴 그대로 지었고 회사에서 보낸 판은 안 쟀다
+- 재발송은 **POST** ``resendForm?openform`` · ``action=all|select`` · ``docid`` · ``sendtolist=<Notes 이름;…>`` · ``importance`` · ``nsubject``
+  다. 답은 ``{"responseString": "mail_resend_complete"}`` 하나이고 보낸편지함에 새 문서 한 줄이 선다. 원 메일의 받는 분 상태는 그대로
+  (``읽지않음``)라, 같은 인자로 다시 보내면 서버는 또 내보낸다 — 답에 「이미 보냈다」를 가를 낱말이 없다. 그래서 한 번 쓴 확인 열쇠를
+  막는 것은 손의 몫이다(``mail.py`` 의 재발송 기록). 그 새 줄이 원 메일의 재발송임을 잇는 칸은 안 쟀다(2026-11-30 · 회사 PC · 사용자
+  자신에게만 간 메일 한 통에 같은 열쇠로 두 번)
+- 전체 회수는 상태를 바꿔 같은 열쇠로 다시 불러도 두 번 안 된다 — 둘째 부름은 받는 분이 「메일회수」 라 닿을 분이 없다(2026-11-30 ·
+  회사 PC · 재발송된 사본 한 통)
 - 임시보관함은 보기 ``XML임시편지함`` 이다(``?ReadViewEntries`` · 열은 받은편지함과 같은 꼴 · 보낸 사람 열이 쓰는 사람 자신)
 - 보기 한 번(``?ReadViewEntries``)의 ``count`` 는 서버가 1000 에서 자른다(``VIEW_PAGE_MOST``)
 
@@ -333,8 +341,11 @@
 잰 판이 서면 `scripts/mail.py` 의 표에 한 줄과 그 일을 하는 손 하나로 더한다(`DESIGN.md` 「mail.py · 임시메일 짓기 — 손가락과 세분의 선」).
 
 - 배포그룹 하나로 보낸 메일이 받는 쪽에서 구성원 낱낱에게 가나 — 저장 꼴은 쟀다(「inbox.py · 임시저장 · 서명」), 보낸 판은 안 쟀다
-- 선택 회수(``fmListAction`` · ``Action=mailreturn``)와 재발송(``resendForm``) — 사용자 자신에게 보낸 메일로 한 번씩 돌려 수신상태 ·
-  보낸편지함이 바라는 꼴로 서나 본다. 전체 회수의 답 낱말(``ExMail`` · ``ExMail-2`` · ``noReturn``)이 사외 분이 든 메일에서 오나
+- 선택 회수(``fmListAction`` · ``Action=mailreturn``) — 사용자 자신에게 보낸 메일로 한 번 돌려 수신상태가 바라는 꼴로 서나 본다. 전체
+  회수의 답 낱말(``ExMail`` · ``ExMail-2`` · ``noReturn``)이 사외 분이 든 메일에서 오나
+- 재발송이 보낸편지함에 세운 새 줄이 원 메일에 이어지나 — 그 문서에 원 메일 번호를 드는 칸이 있으면, 이 PC 의 기록 없이 서버의
+  상태로 「이미 다시 보냈다」를 가를 수 있다(다른 PC 에서 다시 부른 것까지). 사용자 자신에게 보낸 메일 하나를 재발송하고, 새 줄의
+  문서를 웹메일에서 열어 문서 속성(칸 목록)에 원 메일 번호가 드나 본다
 - 팀즈문서 링크 공유 — 고름 창(`frmTeamsAttachFileManager`)이 무엇을 골라 본문 · 첨부 칸에 넣나(`insertTeamsAttachFileTable`)
 - 표에 「회사에서 안 쟀다」 로 선 손가락(`mail.py` 의 `DRAFT_STARTS` · `DRAFT_CHANGES` 의 `unmeasured`) — [재사용] 화면에서 원래 보낸 메일의
   저장된 본문 `<style>` 을 받아(`STORED_STYLES`) 편집기 head 에 되달아 저장하면 서식이 남나 · [전체답장] · [전달] · [재사용] 화면의

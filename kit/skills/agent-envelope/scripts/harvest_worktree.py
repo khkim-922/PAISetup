@@ -29,7 +29,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-import runner_common as common   # 곁의 바탕 — git 에 줄 환경 · 하네스 트리 자리
+# 곁의 바탕은 제 폴더에서 싣는다 — 해석기를 `-I` 로 띄우면 스크립트의 폴더가 찾는 길에 저절로 안 든다
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import runner_common as common   # noqa: E402 — git 에 줄 환경 · 하네스 트리 자리 · 표준 출력의 인코딩
 
 MARK_OPEN, MARK_MID, MARK_CLOSE = '<<<<<<< ', '=======', '>>>>>>> '
 TEXT_SCAN_MAX = 4 * 1024 * 1024   # 충돌 표식을 찾을 글 파일의 크기 한도 — 그보다 크면 안 본다고 말한다
@@ -444,6 +446,7 @@ def run(a):
 
 
 def main():
+    common.utf8_stdout()
     ap = argparse.ArgumentParser(description='레인의 커밋은 커밋째 본 사본에 얹고 커밋 안 한 파일은 복사하며, 본 사본도 그 사이 바꾼 것은 손에 남긴다')
     ap.add_argument('tree', help='레인의 작업 트리(저장소 뿌리)')
     ap.add_argument('--into', help='본 사본 — 없으면 트리가 매인 본 사본')

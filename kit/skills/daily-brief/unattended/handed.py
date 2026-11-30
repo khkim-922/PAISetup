@@ -37,11 +37,16 @@ from typing import Any
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "scripts"), str(HERE)]   # 같은 스킬의 바탕(scripts/)을 먼저 · 곁의 모듈 — `-I` 로 돌아도 싣는다
+from secretary_base import utf8_out  # noqa: E402
+import asks as A  # noqa: E402 — 작업 폴더 읽기 · 걷는 표지는 보고 창의 여는 손과 한 벌이다
 import brief_schedule as S  # noqa: E402
+# 일의 상태 · 판의 끝 낱말 — 바탕이 든다(도는 판의 `end` 는 null)
+from brief_const import (RUN_CUT as CUT, RUN_DIED as DIED, RUN_FINISHED as FINISHED, RUN_LOGIN as LOGIN, TASK_ASKED as ASKED,  # noqa: E402
+                         TASK_DOING as DOING, TASK_DONE as DONE, TASK_FAILED as FAILED, TASK_UNKNOWN as UNKNOWN, TASK_WAITING as WAITING)
 import clock as tm  # noqa: E402
 import launch_base as LB  # noqa: E402
 import loan as LN  # noqa: E402
-from detach import detached_tries  # noqa: E402
+from detach import start_detached  # noqa: E402
 import proc_base as P  # noqa: E402
 import scan_door as D  # noqa: E402
 import session_login as SL  # noqa: E402
@@ -63,13 +68,6 @@ STALE_S = CEILING_S + 3 * C.HAND_TIMEOUT_S + 120   # 끝이 안 적힌 판이 �
 START_GRACE_S = 120                          # 지킴이가 제 번호를 적기 전의 틈 — 이 안에는 번호가 없어도 도는 판이다
 KEEP_DAYS = 30                               # 끝난 판을 두는 날 — Claude Code 가 세션을 두는 기본(cleanupPeriodDays)과 같다. 넘으면 이어 갈 대화가 없다
 TAIL_CHARS = 400                             # 죽은 판의 출력에서 옮겨 두는 끝 글자 수
-WORK_ENV = "PAISETUP_WORK"                   # 작업 폴더 — 설치기가 사용자 환경값으로 심는다
-USER_ENV_KEY = "Environment"                 # HKEY_CURRENT_USER 아래 사용자 환경값 — 보고 창 머리의 여는 손(일일 보고 `asks.py`)과 같은 차례로 읽는다
-# 손을 띄운 쪽에서 물려받았을 수 있는 표지 — 띄울 claude 의 환경에서 걷는다. 앞의 여섯은 이 PC 에서 도는 Claude Code 세션의 것이고(그것을
-# 든 claude 는 저를 남의 세션 아래로 읽는다), 뒤는 VS Code 확장 호스트가 제 아래 프로세스에 거는 것이다
-CARRIED_MARKS = ("CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "TRACEPARENT", "TRACESTATE",
-                 "ELECTRON_RUN_AS_NODE", "VSCODE_IPC_HOOK", "VSCODE_IPC_HOOK_CLI", "VSCODE_PID", "VSCODE_CWD", "VSCODE_NLS_CONFIG",
-                 "VSCODE_HANDLES_UNCAUGHT_ERRORS", "VSCODE_ESM_ENTRYPOINT", "VSCODE_CODE_CACHE_PATH", "VSCODE_CRASH_REPORTER_PROCESS_TYPE")
 # 띄울 claude 가 세션에 적는 띄운 쪽의 이름 — 그 세션은 사람이 VS Code 에서 이어 갈 대화다. 이 값을 안 주면 `claude -p` 는 세션을 프로그램의
 # 것(`sdk-cli`)으로 적고, VS Code 확장은 그런 세션(`sdk-*`)을 창의 세션 목록에서 빼 `session=` 주소가 그 대화를 못 찾고 새 대화를 연다.
 # `sdk-*` 가 아닌 값이면 목록에 든다 — 띄운 이를 그대로 댄다. 우회다: 이 환경값은 Claude Code 문서에 없고 CLI · 확장 2.1.330 에서 잰 꼴이다.
@@ -78,12 +76,10 @@ ENTRYPOINT_ENV, ENTRYPOINT = "CLAUDE_CODE_ENTRYPOINT", "daily-brief-handed"
 # 띄우는 꼴 — 권한 깃발 · 도구 · 모델을 안 준다: 사람의 설정이 그대로 실려 대화에서 시킨 것과 같은 판이 된다. 세션은 남긴다(이어 갈 대화)
 CLAUDE_ARGS = ("-p", "--output-format", "stream-json", "--verbose")
 
-# 일의 상태 — 기록의 `tasks[].state`
-WAITING, DOING, DONE, ASKED, FAILED, UNKNOWN = "waiting", "doing", "done", "asked", "failed", "unknown"
-# 판의 끝 — 기록의 `end`(도는 중이면 null)
-FINISHED, LOGIN, DIED, CUT = "finished", "login", "died", "cut"
-# 결과 글 첫 줄의 표지 — 「[일 2 · 됨]」. 낱말이 그 일의 상태다(실행이 받는 글 `handed-run.md` 가 같은 넷을 든다)
+# 결과 글 첫 줄의 표지 — 「[일 2 · 됨]」. 낱말이 그 일의 상태다. 실행이 받는 글(`handed-run.md` 의 `{marks}` · `{close}` · `{next}`)은
+# 이 낱말로 채운다(`prompt_of`) — 표지 곁의 말(`MARK_NOTES`)도 함께
 MARK_WORDS = {"됨": DONE, "여쭐 것": ASKED, "못 함": FAILED, "확인 안 됨": UNKNOWN}
+MARK_NOTES = {UNKNOWN: "바꾸는 부름을 했는데 됐는지 모를 때"}
 CLOSE_WORD = "맺음"                          # 「[맺음]」 — 여러 일을 묶는 맺는 글의 머리. 그 뒤 글은 어느 카드에도 안 붙는다
 NEXT_WORD = "넘어감"                         # 「[넘어감]」 — 다음 일로 넘어간다는 말의 머리. 맺는 글처럼 그 뒤 글은 어느 카드에도 안 붙는다
 MARK = re.compile(r"^[ \t>*_#`]*\[\s*(?:일\s*(\d{1,3})\s*[·:|-]\s*(" + "|".join(MARK_WORDS) + r")|(" + CLOSE_WORD + "|" + NEXT_WORD
@@ -192,26 +188,16 @@ def read_tasks(path: pathlib.Path) -> dict[str, Any]:
 
 
 def work_folder(given: str | None) -> pathlib.Path:
-    """작업 폴더 — `--work`, 없으면 `PAISETUP_WORK`(사용자 환경값을 먼저 — 손을 띄운 쪽이 값을 심기 전에 떴으면 제 환경의 값이 낡았다 —
-    그다음 이 프로세스의 환경). 없거나 폴더가 아니면 `Refused(EXIT_CANNOT)`."""
-    raw = (given or user_env(WORK_ENV) or os.environ.get(WORK_ENV, "")).strip().strip('"')
+    """작업 폴더 — `--work`, 없으면 `PAISETUP_WORK`(보고 창의 여는 손 `asks.work_value` 의 차례 — 사용자 환경값을 먼저). 없거나 폴더가
+    아니면 `Refused(EXIT_CANNOT)`."""
+    raw = (given or A.work_value()).strip().strip('"')
     if not raw:
-        raise Refused(EXIT_CANNOT, {"cannot": "nowork", "message": f"작업 폴더가 없습니다 — 사용자 환경값 {WORK_ENV} 가 비었습니다. 설치(PAI Setup)를 "
+        raise Refused(EXIT_CANNOT, {"cannot": "nowork", "message": f"작업 폴더가 없습니다 — 사용자 환경값 {A.WORK_ENV} 가 비었습니다. 설치(PAI Setup)를 "
                                                                   "한 번 돌리시면 생깁니다"})
     place = pathlib.Path(os.path.expandvars(raw)).expanduser()
     if not place.is_dir():
         raise Refused(EXIT_CANNOT, {"cannot": "nowork", "message": f"작업 폴더 {place} 가 없습니다. 설치(PAI Setup)를 한 번 돌리시면 생깁니다"})
     return place.resolve()
-
-
-def user_env(name: str) -> str:
-    """사용자 환경값(HKCU\\Environment) 하나 — 윈도가 아니거나 없으면 ""."""
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, USER_ENV_KEY) as key:
-            return str(winreg.QueryValueEx(key, name)[0]).strip()
-    except (ImportError, OSError):
-        return ""
 
 
 # ── 기록 — 판마다 폴더 하나 ─────────────────────────────────────────────────────────
@@ -309,15 +295,11 @@ def start(home: pathlib.Path, tasks_path: str, work: str | None, claude: str | N
                                     "files": str(place / FILES_DIR / run_id), "claude": str(program), "hand": str(mail), "pid": None,
                                     "claude_pid": None, "job": None, "end": None, "ended": None, "said": "", "exit": None})
     cmd = P.python_argv(HERE / C.HANDED_ENTRY, "watch", "--id", run_id, "--dir", str(home))
-    failed: OSError | None = None
-    for kw in detached_tries():
-        try:
-            with (here / WATCH_LOG).open("wb") as log:
-                subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, close_fds=True, cwd=str(here), **kw)
-            failed = None
-            break
-        except OSError as exc:
-            failed = exc
+
+    def watcher(kw: dict[str, Any]) -> None:
+        with (here / WATCH_LOG).open("wb") as log:
+            subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, close_fds=True, cwd=str(here), **kw)
+    failed = start_detached(watcher)
     if failed is not None:
         update_run(home, run_id, {"end": DIED, "ended": stamp(), "said": f"지킴이를 못 띄웠다 — {type(failed).__name__}: {failed}"})
     return record(home, run_id) or {}
@@ -331,17 +313,19 @@ TASK_BLOCK = """### 일 {n} — {kind}
 {lines}
 """
 LABELS_LINE = "- 결과의 이름표: {labels}\n"
+MARK_LINES = "\n".join(f"[일 1 · {word}]" + (f"   ← {MARK_NOTES[state]}" if state in MARK_NOTES else "") for word, state in MARK_WORDS.items())
 
 
 def prompt_of(handed: dict[str, Any], files: pathlib.Path) -> str:
-    """실행이 받는 글 — 틀(`PROMPT_TEXT`)의 자리 넷을 채운다. 맡긴 일의 값은 손대지 않고 그대로 싣는다."""
+    """실행이 받는 글 — 틀(`PROMPT_TEXT`)의 자리(맡긴 일 · 표지)를 채운다. 맡긴 일의 값은 손대지 않고 그대로 싣는다."""
     blocks = "\n".join(TASK_BLOCK.format(n=n, kind=t["kind"], line=t["line"], title=t["card"]["title"],
                                          labels=LABELS_LINE.format(labels=" · ".join(t["labels"])) if t.get("labels") else "",
                                          lines="\n".join(f"  > {x}" for x in t["card"]["lines"]) or "  > (없음)")
                        for n, t in enumerate(handed["tasks"], 1))
     text = PROMPT_TEXT.read_text(encoding="utf-8")
     for key, value in (("{count}", str(len(handed["tasks"]))), ("{files}", files.as_posix()),
-                       ("{now}", tm.seoul(tm.utc_now(), "%Y-%m-%d %H:%M")), ("{tasks}", blocks)):
+                       ("{now}", tm.seoul(tm.utc_now(), "%Y-%m-%d %H:%M")), ("{marks}", MARK_LINES), ("{close}", CLOSE_WORD),
+                       ("{next}", NEXT_WORD), ("{tasks}", blocks)):   # 맡긴 일이 맨 끝 — 카드의 글에 든 「{…}」을 또 채우지 않는다
         text = text.replace(key, value)
     return text
 
@@ -359,9 +343,9 @@ def untouched(tasks: list[dict[str, Any]], seen: dict[str, Any]) -> list[int]:
 
 
 def child_env(env: dict[str, str]) -> dict[str, str]:
-    """띄울 claude 의 환경 — 보고의 실행과 같은 손질(`launch_base.child_env`)에 물려받았을 표지(`CARRIED_MARKS`)를 더 걷고, 띄운 쪽의
+    """띄울 claude 의 환경 — 보고의 실행과 같은 손질(`launch_base.child_env`)에 물려받았을 표지(`asks.CARRIED_MARKS`)를 더 걷고, 띄운 쪽의
     이름(`ENTRYPOINT`)을 준다 — 그래야 「대화로 이어 가기」 가 그 세션을 연다."""
-    return {**{k: v for k, v in LB.child_env(env).items() if k.upper() not in CARRIED_MARKS}, ENTRYPOINT_ENV: ENTRYPOINT}
+    return {**{k: v for k, v in LB.child_env(env).items() if k.upper() not in A.CARRIED_MARKS}, ENTRYPOINT_ENV: ENTRYPOINT}
 
 
 # ── watch — 지킴이 ─────────────────────────────────────────────────────────────────
@@ -650,7 +634,7 @@ def parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="action", required=True)
     s = sub.add_parser("start", help="맡긴 일을 받아 뒤에서 띄우고 곧 돌아온다")
     s.add_argument("--tasks", required=True, help="맡긴 일 JSON 파일(꼴은 references/DESIGN.md 「맡긴 일」)")
-    s.add_argument("--work", help=f"작업 폴더 — 없으면 {WORK_ENV}")
+    s.add_argument("--work", help=f"작업 폴더 — 없으면 {A.WORK_ENV}")
     s.add_argument("--claude", help="띄울 claude — 없으면 보고가 건 것, 그것도 없으면 PATH")
     s.add_argument("--hand", help="회사 메일 손 mail.py — 없으면 형제 스킬 company-mail 의 것")
     s.add_argument("--dir", help=D.DIR_HELP)
@@ -669,8 +653,7 @@ def emit(obj: Any) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     """명령 입구 — 사용자 폴더를 정하고(`--dir` · 없으면 스캔에 묻는다) 받은 명령을 그 손에 나눈다."""
-    if hasattr(sys.stdout, "reconfigure") and sys.stdout is not None:
-        sys.stdout.reconfigure(encoding="utf-8")
+    utf8_out()
     a = parser().parse_args(argv)
     home = D.home_of(a.dir)
     if home is None:

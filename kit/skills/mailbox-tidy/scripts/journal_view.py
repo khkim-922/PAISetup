@@ -1,7 +1,7 @@
 """기록 손의 셈 — 읽어 온 기록 · 안 · 잡아 둔 바꿈에서 명령마다 가를 상태를 낸다. 파일 · 표준 입출력에는 닿지 않는다.
 
 사람에게 할 글은 짓지 않는다 — 상태의 이름(`journal_const.py`)과 값을 내고, 글은 `journal_words.py` 가 짓는다. 값에 드는 다음 걸음의
-명령 줄은 `hand_line.py` 로 짓는다. 조각 차례를 어긴 것은 `hand_text.py` 의 꼴 판정처럼 까닭의 이름과 값을 든 `Refused` 로 올린다.
+명령 줄은 `hand_line.py` 로 짓는다. 조각 차례를 어긴 것은 `hand_answer.py` 의 답 판정처럼 까닭의 이름과 값을 든 `Refused` 로 올린다.
 """
 
 from __future__ import annotations

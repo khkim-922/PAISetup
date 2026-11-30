@@ -120,9 +120,6 @@ public static class DrmClipboard {
 }
 "@
 
-$WordExtensions = @('.pdf', '.docx', '.doc', '.rtf')
-$ExcelExtensions = @('.xlsx', '.xlsm', '.xls')
-$DeckExtensions = @('.pptx', '.ppt')   # 그림만 뜰 때만 받는다 — 장 전체는 capture_slides.ps1 이 찍는다
 $PICTURE_KINDS = @('Chart', 'Picture')   # 엑셀에서 「그림만」이 뜨는 갈래
 # 엑셀 뜰 것의 갈래 → 딱지의 낱말
 $KIND_WORD = @{ Chart = '차트'; Picture = '그림'; Shape = '도형' }
@@ -770,12 +767,6 @@ function Open-ShotOut {
     return (New-Item -ItemType Directory -Path $OutDir -Force).FullName
 }
 
-function Get-ShotPaths {
-    <# 뜬 것들의 PNG 경로 열. 셈 #>
-    param($Visuals)
-    $Visuals | ForEach-Object { $_.Path }
-}
-
 function ConvertTo-ShotNames {
     <# 뜬 것마다 나갈 파일 이름(줄였으면 WebP)과 딱지. 셈 #>
     param($Visuals, [hashtable]$Converted)
@@ -786,7 +777,7 @@ function Complete-Shots {
     <# 뜬 것(@{ Path = PNG; Label })을 맺는 걸음을 엮는다 — 한 번에 줄이기 → 기록 → 내기. 앱을 다 끝낸 뒤 부른다 — 줄이는 손은 프로세스를
        띄운다. 못 줄인 그림은 PNG 로 나가고, 그런 그림이 있는 부름은 기록하지 않는다(Save-ShotRecord) #>
     param([string]$Summary, $Visuals, [string]$Out, [int]$MaxEdge, [string]$Record, $Warned, [string]$KeepDir, [string]$OutDir)
-    $Converted = Convert-ShotsToWebp -Png @(Get-ShotPaths -Visuals $Visuals) -MaxEdge $MaxEdge
+    $Converted = Convert-ShotsToWebp -Png @($Visuals | ForEach-Object { $_.Path }) -MaxEdge $MaxEdge
     $Shots = @(ConvertTo-ShotNames -Visuals $Visuals -Converted $Converted)
     Save-ShotRecord -Record $Record -Summary $Summary -Shots $Shots -Warned $Warned
     Write-Shots -Summary $Summary -Shots $Shots -From $Out -KeepDir $KeepDir -OutDir $OutDir
@@ -798,11 +789,12 @@ function Format-PictureSummary([int]$Count) {
 }
 
 function Assert-CaptureFormat {
-    <# 이 확장자를 이 부름으로 뜨나 — 덱은 -Pictures 일 때만 · PDF 는 그림만 뜨는 길이 없다 · 받는 확장자 밖은 멈춘다. 셈 #>
-    param([string]$Ext, [bool]$IsPdf, [bool]$Pictures)
-    if ($Ext -in $DeckExtensions -and -not $Pictures) { throw $DECK_NEEDS_PICTURES }
+    <# 이 확장자(그 앱 — Get-ExtensionApp)를 이 부름으로 뜨나 — 받는 꼴은 확장자 표다. 덱은 -Pictures 일 때만(장 전체는 capture_slides.ps1 이 찍는다) ·
+       PDF 는 그림만 뜨는 길이 없다 · 표 밖은 멈춘다. 셈 #>
+    param([string]$Ext, [string]$App, [bool]$IsPdf, [bool]$Pictures)
+    if ($App -eq 'PPT' -and -not $Pictures) { throw $DECK_NEEDS_PICTURES }
     if ($IsPdf -and $Pictures) { throw $PDF_NO_PICTURES }
-    if ($Ext -notin ($WordExtensions + $ExcelExtensions + $DeckExtensions)) { throw ($UNSUPPORTED_FORMAT -f $Ext) }
+    if (-not $App) { throw ($UNSUPPORTED_FORMAT -f $Ext) }
 }
 
 # ── 입구 — 문서함 문 → 꼴 → 남긴 그림 → 꼴별 그림 손 → 맺기 ────────────────────────
@@ -810,8 +802,9 @@ function Assert-CaptureFormat {
 $File = Get-Item -LiteralPath $Path
 Assert-EcmGateOpen -LiteralPath $File.FullName -Gated $EcmGated
 $Ext = $File.Extension.ToLowerInvariant()
+$App = Get-ExtensionApp -LiteralPath $File.FullName
 $IsPdf = Test-PdfPath -LiteralPath $File.FullName
-Assert-CaptureFormat -Ext $Ext -IsPdf $IsPdf -Pictures $Pictures
+Assert-CaptureFormat -Ext $Ext -App $App -IsPdf $IsPdf -Pictures $Pictures
 # PDF 의 쪽 그림은 Acrobat 이 그린 PDF 자신의 쪽이다 — 글(워드 변환 쪽)과 번호가 어긋날 수 있다고 먼저 이른다
 if ($IsPdf) { Write-Output "($PDF_PAGES_OWN)" }
 
@@ -836,13 +829,13 @@ $spawnedPids = @{}                     # 이 판이 띄운 PID → 앱 이름
 $officeJob = New-OfficeJob
 $Finish = @{ Out = $Out; MaxEdge = $MaxEdge; Record = $Keep.Record; Warned = $Warned; KeepDir = $Keep.KeepDir; OutDir = $OutDir }
 
-if ($Ext -in $DeckExtensions) {
+if ($App -eq 'PPT') {
     $Visuals = @(Save-DeckPictures -File $File -Selection $Pages -Out $Out -Tag $Keep.Tag -TargetWidth $Width -SpawnedPids $spawnedPids -Job $officeJob)
     Complete-Shots -Summary (Format-PictureSummary $Visuals.Count) -Visuals $Visuals @Finish
     return
 }
 
-if ($Ext -in $ExcelExtensions) {
+if ($App -eq 'Excel') {
     $Visuals = @(Save-ExcelVisuals -File $File -Selection $Pages -Out $Out -Tag $Keep.Tag -TargetWidth $Width -Pictures $Pictures -SpawnedPids $spawnedPids -Job $officeJob)
     Complete-Shots -Summary (Format-PictureSummary $Visuals.Count) -Visuals $Visuals @Finish
     return

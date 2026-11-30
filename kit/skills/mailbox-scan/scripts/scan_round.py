@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-import hand_lines as HL
+import hand_answer as HA
 import scan_const as C
 import scan_diff as D
 import scan_hand as H
@@ -32,7 +32,7 @@ import session_login as SL
 EXIT_OK, EXIT_STOPPED = 0, 1
 FULL, NEW = C.MODE_FULL, C.MODE_NEW
 DONE, PARTIAL, SESSION, BUSY = C.RUN_DONE, C.RUN_PARTIAL, C.RUN_SESSION, C.RUN_BUSY
-HAND_MISSING, HAND_OLD, HAND_ERROR, SHAPE, SWAP = C.RUN_HAND_MISSING, C.RUN_HAND_OLD, C.RUN_HAND_ERROR, C.RUN_SHAPE, C.RUN_SWAP
+HAND_MISSING, HAND_ERROR, SHAPE, SWAP = C.RUN_HAND_MISSING, C.RUN_HAND_ERROR, C.RUN_SHAPE, C.RUN_SWAP
 UNREAD = C.RUN_UNREAD
 FIRST = C.RUN_FIRST      # 첫 판 — 바닥만 적었다
 LOST_LOCK = "[스캔 — 이 판이 잠금을 잃었다(오래 멈춘 사이 다른 판이 돌았다). 아무것도 안 적었다]"
@@ -47,17 +47,14 @@ class HandFailed(Exception):
 
 
 class Run:
-    """한 판의 셈 — 손 부르기 · 받은 줄 · 시간의 상한. 손이 `serve` 를 받으면 판 내내 손 하나에 잇달아 묻고(`H.Served`), 옛 판의 손이면
-    명령마다 띄운다(`H.call`) — 어느 쪽이든 메일함에 가는 요청과 그 차례는 같다."""
+    """한 판의 셈 — 손 부르기 · 받은 줄 · 시간의 상한. 판 내내 손 하나에 잇달아 묻는다(`H.Served`)."""
 
-    def __init__(self, hand: pathlib.Path, served: bool, since: datetime | None = None):
-        """`since` — 시간의 상한을 잴 시작(판의 시작 때). 안 주면 지금이다 — 한 판 안의 두 번째 판 하기는 판의 시작에서 재야 판이 잠금 ·
-        작업의 시한 안에 맺힌다."""
+    def __init__(self, hand: pathlib.Path):
         self.hand_path = hand
-        self.served = H.Served(hand) if served else None
+        self.served = H.Served(hand)
         self.calls = 0
         self.lines = 0
-        self.began = time.monotonic() - (max(0.0, (tm.now() - since).total_seconds()) if since else 0.0)
+        self.began = time.monotonic()
 
     def over_budget(self) -> bool:
         """한 판의 시간 상한(`RUN_BUDGET_S`)을 넘었나."""
@@ -66,7 +63,7 @@ class Run:
     def hand(self, args: list[str]) -> H.Called:
         """손에 명령 하나를 묻고 셈한다 — 세션 없음(종료 3)이면 `SessionLost`."""
         self.calls += 1
-        got = self.served.ask(args) if self.served else H.call(self.hand_path, args)
+        got = self.served.ask(args)
         self.lines += len(got.lines)
         if got.code == C.HAND_EXIT_SESSION:
             raise SessionLost(got.said)
@@ -74,8 +71,7 @@ class Run:
 
     def close(self) -> None:
         """띄워 둔 손을 거둔다."""
-        if self.served:
-            self.served.close()
+        self.served.close()
 
     def seconds(self) -> float:
         """이 셈을 세운 뒤 지난 초 — 판 하기(손 부르기 · 풀기 · 견주기)가 다 든다."""
@@ -113,7 +109,7 @@ def cmd_run(args) -> int:
 
 
 def play(args, folder: pathlib.Path, at: datetime, lock: st.Lock, cleared: dict[str, Any] | None, waited_s: int) -> int:
-    """판 하나를 엮는다 — 지금 모습 · 손 · 손의 능력을 갖추고, 세션을 기다리는 주기면 판 없이 맺고, 아니면 판을 하고 맺는다. 종료 값을 낸다."""
+    """판 하나를 엮는다 — 지금 모습 · 손을 갖추고, 세션을 기다리는 주기면 판 없이 맺고, 아니면 판을 하고 맺는다. 종료 값을 낸다."""
     state, notes = ready_state(folder, cleared, waited_s)
     note_full_every(state, args)
     try:
@@ -124,22 +120,12 @@ def play(args, folder: pathlib.Path, at: datetime, lock: st.Lock, cleared: dict[
     if not go:
         print(f"[스캔 — {SW.waiting_words(lost_at, next_try)}]")
         return EXIT_STOPPED
-    ended, run = read(state, folder, at, args, hand)
-    return finish(folder, lock, state, at, ended, run, notes)
-
-
-def read(state: dict[str, Any], folder: pathlib.Path, at: datetime, args, hand: pathlib.Path, since: datetime | None = None) -> tuple[Ended, Run]:
-    """판 하기 한 번 — 손의 능력을 보고, 「list --since」 없는 옛 손이면 판을 안 하고, 아니면 판을 한다(`sweep`). `since` 는 시간의 상한을 잴
-    시작이다(`Run`). 내는 것 — (판의 끝, 그 셈)."""
-    probe = hand_probe(state, hand)
-    run = Run(hand, served=probe["serve"], since=since)
-    if not probe["since"]:
-        return Ended("-", HAND_OLD, info={"note": f"회사 메일 손이 「list --since」 없는 옛 판이다: {hand}"}), run
-    return sweep(run, state, folder, at, args), run
+    run = Run(hand)
+    return finish(folder, lock, state, at, sweep(run, state, folder, at, args), run, notes)
 
 
 def unread(folder: pathlib.Path, at: datetime, exc: st.Unreadable) -> int:
-    """판이 기대는 파일을 못 읽어 멈춘다 — 지금 모습 · 바뀜 · 보고는 안 건드리고(빈 것으로 읽어 덮으면 그 기록이 사라진다) 판 기록에만 적는다.
+    """판이 기대는 파일을 못 읽어 멈춘다 — 지금 모습 · 바뀜은 안 건드리고(빈 것으로 읽어 덮으면 그 기록이 사라진다) 판 기록에만 적는다.
     다음 판이 다시 읽는다."""
     record = unread_record(at, exc)
     st.append(folder / C.RUNS_FILE, [record])
@@ -201,17 +187,6 @@ def session_back(state: dict[str, Any], hand: pathlib.Path | None, at: datetime,
     return False, lost_at, next_try
 
 
-def hand_probe(state: dict[str, Any], hand: pathlib.Path) -> dict[str, Any]:
-    """손이 받는 명령(`list --since` · `serve`) — 손 파일이 바뀌었을 때만 손에 묻고 지금 모습에 적는다. 내는 것 — 적어 둔 답."""
-    probe_key = {"path": str(hand), "mtime": hand.stat().st_mtime, "size": hand.stat().st_size}
-    probe = state.get("probe") or {}
-    if {k: probe.get(k) for k in probe_key} != probe_key or "serve" not in probe:
-        since = H.has_since(hand)
-        probe = {**probe_key, "since": since, "serve": since and H.has_serve(hand)}   # list --since 없는 손은 판이 안 돈다
-        state["probe"] = probe
-    return probe
-
-
 # ── 판 하기 ─────────────────────────────────────────────────────────────────────
 
 def note_full_every(state: dict[str, Any], args) -> None:
@@ -242,13 +217,13 @@ def sweep(run: Run, state: dict[str, Any], folder: pathlib.Path, at: datetime, a
         try:
             outcome, events, info = run_full(run, state, folder, at) if mode == FULL else run_new(run, state, at)
         finally:
-            run.close()                  # 판을 맺기(보고 띄우기 포함) 전에 손을 거둔다
+            run.close()                  # 판을 맺기 전에 손을 거둔다
     except SessionLost as exc:
         mark_session_lost(state, at, str(exc))
         return Ended(mode, SESSION, info={"said": str(exc)})
     except HandFailed as exc:
         return Ended(mode, HAND_ERROR, info={"said": str(exc)})
-    except HL.ShapeError as exc:
+    except HA.ShapeError as exc:
         return Ended(mode, SHAPE, info={"note": str(exc)})
     settle(state, outcome, at)
     return Ended(mode, outcome, events, {**info, **identity_info(state, run.hand_path, at, mode == FULL)})
@@ -292,11 +267,11 @@ def add_new(state: dict[str, Any], mails: Iterable[dict[str, Any]], at: datetime
 
 @dataclass
 class SincePages:
-    """「이 시각 뒤」 목록을 끝까지 이어 받은 것 — 메일(번호마다 처음 것) · 쪽마다 댄 총수 · 다 봤나 · 못 내려간 자리 · 가장 늦은 메일."""
+    """「이 시각 뒤」 목록을 끝까지 이어 받은 것 — 메일(번호마다 처음 것) · 쪽마다 댄 총수 · 다 봤나 · 못 내려간 상자 (자리, 폴더) · 가장 늦은 메일."""
     mails: dict[str, dict[str, Any]] = field(default_factory=dict)
     totals: set[int] = field(default_factory=set)
     reached: bool = True
-    stuck: list[str] = field(default_factory=list)
+    stuck: list[tuple[str, str]] = field(default_factory=list)
     lonely: int = 0
     unfilled: int = 0
     latest: tuple[str, str] | None = None
@@ -313,7 +288,7 @@ def cursor_date(state: dict[str, Any], at: datetime) -> str:
     return not_ahead(picked, at)
 
 
-def since_pages(run: Run, since: str, folders: list[str]) -> SincePages:
+def since_pages(run: Run, since: str) -> SincePages:
     """「이 시각 뒤」 목록을 끝까지(--start 로 이어) 받는다 — 쪽 수의 안전 상한에 닿으면 다 못 본 것이다."""
     pages = SincePages()
     start = 1
@@ -321,9 +296,9 @@ def since_pages(run: Run, since: str, folders: list[str]) -> SincePages:
         got = run.hand(["list", "--since", since, "--start", str(start)])
         if got.code != C.HAND_EXIT_OK:
             raise HandFailed(got.said)
-        page = HL.parse_since(got.lines, folders, start)
+        page = HA.since_of(got.answer, got.command)
         pages.totals.add(page.total)
-        pages.reached = pages.reached and page.reached
+        pages.reached = pages.reached and not page.stuck
         pages.stuck += page.stuck
         pages.lonely, pages.unfilled = max(pages.lonely, page.lonely), max(pages.unfilled, page.unfilled)
         pages.latest = pages.latest or page.latest
@@ -339,8 +314,7 @@ def since_pages(run: Run, since: str, folders: list[str]) -> SincePages:
 
 def since_short(pages: SincePages, reached: bool) -> list[dict[str, str]]:
     """새 메일 판이 덜 본 자리 — 손이 훑는 상한에 닿은 상자마다, 그런 상자 없이 덜 봤으면 받은편지함 하나(목록이 바뀌었나 · 안전 상한)."""
-    keys = {"받은편지함": D.INBOX, "보낸편지함": D.SENT}
-    short = [{"box": keys.get(b) or D.box_key(D.FOLDER, b[len(HL.FOLDER_WORD):]), "why": "cap"} for b in dict.fromkeys(pages.stuck)]
+    short = [{"box": D.box_key(*b), "why": "cap"} for b in dict.fromkeys(pages.stuck)]
     if not short and not reached:
         short = [{"box": D.INBOX, "why": "changed" if len(pages.totals) > 1 else "guard"}]
     return short
@@ -355,7 +329,7 @@ def run_new(run: Run, state: dict[str, Any], at: datetime) -> tuple[str, list[di
     """새 메일 판 — 「이 시각 뒤」 쪽을 다 받고, 다 봤나를 가르고, 처음 보는 메일을 더하고, 다 봤으면 이음점을 옮긴다. 내는 것 — (결과, 바뀜,
     판 값)."""
     since = cursor_date(state, at)
-    pages = since_pages(run, since, state["picture"].get("folders") or [])
+    pages = since_pages(run, since)
     reached = saw_all(pages)
     events = add_new(state, pages.mails.values(), at, D.Journal.load(st.home()))
     if reached:
@@ -387,21 +361,21 @@ def sweep_box(run: Run, box: str, folder: str) -> dict[str, Any]:
     start, unfilled, paged = 1, 0, False
     for _ in range(C.PAGES_MOST):
         got = run.hand(["list", *where, "--count", str(C.PAGE), "--start", str(start)])
-        if got.code == C.HAND_EXIT_CONFIG and HL.NO_FOLDER.match(got.said):
+        if got.why == C.HAND_WHY_NO_FOLDER:
             return {"mails": rows, "complete": False, "why": "folder-gone", "said": got.said, "read_at": read_at}
         if got.code != C.HAND_EXIT_OK:
             return {"mails": rows, "complete": False, "why": f"hand-{got.code}", "said": got.said, "read_at": read_at}
-        page = HL.parse_list(got.lines, box, folder)
-        unfilled += page.unfilled
-        fresh = [m for m in page.mails if m["unid"] not in seen]
+        page, page_unfilled = HA.listed_of(got.answer, got.command)
+        unfilled += page_unfilled
+        fresh = [m for m in page if m["unid"] not in seen]
         if not fresh:
-            done = not page.mails or (bool(rows) and all(m["unid"] == rows[-1]["unid"] for m in page.mails))
+            done = not page or (bool(rows) and all(m["unid"] == rows[-1]["unid"] for m in page))
             return {"mails": rows, "complete": done, "why": "" if done else "repeated", "unfilled": unfilled, "read_at": read_at,
                     "paged": paged}
         seen.update(m["unid"] for m in fresh)
-        paged = paged or bool(rows) or len(page.mails) >= C.PAGE
+        paged = paged or bool(rows) or len(page) >= C.PAGE
         rows += fresh
-        start += len(page.mails)
+        start += len(page)
         if run.over_budget():
             return {"mails": rows, "complete": False, "why": "budget", "read_at": read_at}
     return {"mails": rows, "complete": False, "why": "guard", "read_at": read_at}
@@ -412,10 +386,10 @@ def mailbox_frame(run: Run, state: dict[str, Any]) -> Frame:
     got = run.hand(["folders"])
     if got.code != C.HAND_EXIT_OK:
         raise HandFailed(got.said)
-    folders = HL.parse_folders(got.lines)
+    folders = HA.folders_of(got.answer)
     got = run.hand(["rules"])
     rules_read = got.code == C.HAND_EXIT_OK
-    rules = HL.parse_rules(got.lines) if rules_read else (state.get("picture") or {}).get("rules") or []
+    rules = HA.rules_of(got.answer) if rules_read else (state.get("picture") or {}).get("rules") or []
     return Frame(folders, rules, rules_read, [(D.INBOX, "")] + [(D.FOLDER, p) for p in folders] + [(D.SENT, "")])
 
 

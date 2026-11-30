@@ -41,7 +41,7 @@ URL_ENV = "ATELIER_URL"
 KEY_ENV = "ANTHROPIC_AUTH_TOKEN"   # 설치가 까는 회사 게이트웨이 키 — 아뜰리에의 회사 묶음(회사 Claude · 회사 GPT)이 같은 키를 받는다
 OWN_KEY_ENV = "ATELIER_REPORT_KEY"   # 아뜰리에의 「내 키로 Claude」 갈래에 싣는 내 API 키
 # 서버 갈래 표의 키 묶음(`key_group`) → 그 묶음의 키가 든 환경값 — 묶음 이름은 atelier `app/config.py` 의 `KEY_GROUP_*` 의
-# 손사본(atelier 5d3d008d 판 · README 「빌린 것」). ⚠ 묶음이 다른 갈래에 키를 실으면 그 키가 남의 서비스로 나간다 — 표에 없는
+# 손사본(README 「빌린 것」). ⚠ 묶음이 다른 갈래에 키를 실으면 그 키가 남의 서비스로 나간다 — 표에 없는
 # 묶음의 갈래는 싣지 않고 멈춘다
 KEY_ENV_OF_GROUP = {"posco": KEY_ENV, "anthropic-key": OWN_KEY_ENV}
 PROVIDER = "openai"                # 아뜰리에의 「회사 GPT」 갈래
@@ -57,7 +57,7 @@ OUT_ROOT = "atelier-report"        # 받은 HTML 의 자리 — 임시 폴더 �
 
 EXIT_OK, EXIT_FAIL, EXIT_CONFIG = 0, 1, 2
 
-# 추천 줄 · 서브 줄 — atelier `app/static/app.js` 의 `adviceRows` · `adviceSubs` 의 손사본(atelier 7f357211 판 · README 「빌린 것」).
+# 추천 줄 · 서브 줄 — atelier `app/static/app.js` 의 `adviceRows` · `adviceSubs` 의 손사본(README 「빌린 것」).
 # 저쪽 지시문 · 정규식이 바뀌면 여기도 고친다
 ADVICE_ROW = re.compile(r"^\s*추천\s*[:：]\s*([^|｜]+?)\s*[|｜]\s*(?:(웹|메일)\s*[|｜]\s*)?(.+?)\s*$")
 ADVICE_SUB = re.compile(r"^\s*서브\s*[:：]\s*([^|｜]+?)\s*[|｜]\s*(.+?)\s*$")
@@ -65,7 +65,7 @@ ADVICE_SUB = re.compile(r"^\s*서브\s*[:：]\s*([^|｜]+?)\s*[|｜]\s*(.+?)\s*$
 # 원문 글의 그림 줄 — 표준 마크다운 그림 문법. 경로는 `(<…>)` 로 감싼 꼴이 먼저다(괄호 · 빈칸이 든 경로).
 SOURCE_IMAGE = re.compile(r"!\[([^\]]*)\]\(\s*(?:<([^>]+)>|([^)]+?))\s*\)")
 OUTSIDE_REF = re.compile(r"^(?:https?:|data:|cid:)", re.I)   # 이 PC 의 파일이 아닌 그림 줄 — 글자 그대로 둔다
-# 박는 꼴 · 이름표 · 앉은 그림의 표식 — atelier `app/assemble.py` 의 박힌 그림 계약의 손사본(atelier b408a7da 판 · README 「빌린 것」).
+# 박는 꼴 · 이름표 · 앉은 그림의 표식 — atelier `app/assemble.py` 의 박힌 그림 계약의 손사본(README 「빌린 것」).
 # ⚠ 이름표가 `EMBED_MIME` 꼴을 벗어나면 저쪽이 그림으로 못 접어 base64 가 글자로 봉투에 샌다 — 보내기 전에 여기서 막는다.
 EMBED_TAG = '<img src="data:{mime};base64,{data}">'
 EMBED_MIME = re.compile(r"image/[a-z.+-]+")
@@ -90,7 +90,8 @@ class Server:
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self.heads = None
 
-    def _send(self, method: str, path: str, body=None, *, creds=True, raw=False):
+    def send(self, method: str, path: str, body=None, *, creds=True, raw=False):
+        """문 하나를 두드려 답 JSON(``raw`` 면 바이트)을 낸다 — ``creds`` 면 자격 머리를 싣는다. 거절 · 못 닿음 · JSON 아님은 `Stop`."""
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(self.base + path, data=data, method=method)
         if data is not None:
@@ -123,7 +124,7 @@ class Server:
         """자격 머리 — 첫 부름에 서버의 갈래 표로 고른 갈래를 재고 굳힌다. 표에 없거나 막혔거나, 키가 드는 갈래인데 그 키 묶음의
         환경값을 모르거나 비었으면 `Stop`."""
         if self.heads is None:
-            status = self._send("GET", "/api/status", creds=False)
+            status = self.send("GET", "/api/status", creds=False)
             names = status.get("creds_headers") or {}
             if not all(names.get(k) for k in ("key", "provider", "model")):
                 raise Stop(EXIT_FAIL, "아뜰리에가 자격 머리 이름을 안 댔다(/api/status 의 creds_headers)",
@@ -152,12 +153,6 @@ class Server:
             heads[names["model"]] = self.model
             self.heads = heads
         return self.heads
-
-    def get(self, path, **kw):
-        return self._send("GET", path, **kw)
-
-    def post(self, path, body):
-        return self._send("POST", path, body)
 
 
 def server_from_env() -> Server:
@@ -216,7 +211,7 @@ def out_path(doc: str, version: int) -> pathlib.Path:
 
 
 def save(server: Server, doc: str, version: int) -> pathlib.Path:
-    html = server.get(f"/out/{urllib.parse.quote(doc)}/v{version}.html", creds=False, raw=True)
+    html = server.send("GET", f"/out/{urllib.parse.quote(doc)}/v{version}.html", creds=False, raw=True)
     path = out_path(doc, version)
     path.write_bytes(html)
     return path
@@ -250,11 +245,11 @@ def cmd_make(args, server: Server) -> None:
 
     server.cred_heads()   # 갈래를 먼저 잰다 — 아래 줄이 고른 모델을 찍는다
     print(f"1/3 추천 — {server.base} · {server.provider} · {server.model}", flush=True)
-    advice = server.post("/api/advise", {"source": advise_on, "single": True})
+    advice = server.send("POST", "/api/advise", {"source": advise_on, "single": True})
     if advice.get("dry_run"):
         raise Stop(EXIT_CONFIG, f"서버가 드라이런으로 답했다 — 키가 안 먹었거나 이 서버가 갈래 {server.provider} 를 닫았다",
                    "심긴 키가 살아 있는지 · 서버의 ATELIER_SITES 에 그 갈래의 담장이 열렸는지 본다")
-    slugs = {d.get("slug") for d in server.get("/api/designs", creds=False) if not d.get("custom")}
+    slugs = {d.get("slug") for d in server.send("GET", "/api/designs", creds=False) if not d.get("custom")}
     design, sub, page = pick_design(advice.get("reply") or "", slugs)
     if not design:
         print(advice.get("reply") or "")
@@ -270,7 +265,7 @@ def cmd_make(args, server: Server) -> None:
     print(f"2/3 렌더 — 모드 {mode}{why}" + (" · 갈아입히기" if redress else "")
           + (f" · 그림 {len(images)} 장({', '.join(images)})" if images else "")
           + (f" · 요청 「{extra}」" if extra else ""), flush=True)
-    landed = server.post("/api/render", {"source": with_images, "design": design, "mode": mode,
+    landed = server.send("POST", "/api/render", {"source": with_images, "design": design, "mode": mode,
                                          "sub_design": sub, "extra": extra, "files": [], "emoji": True, "redress": redress})
     if not landed.get("doc") or "reply" in landed:
         print(landed.get("reply") or "")
@@ -282,7 +277,7 @@ def cmd_make(args, server: Server) -> None:
 
     print("3/3 자체 점검", flush=True)
     try:
-        checked = server.post("/api/selfcheck", {"doc": doc})
+        checked = server.send("POST", "/api/selfcheck", {"doc": doc})
         version = checked.get("version", version)
     except Stop as exc:
         print(f"   자체 점검을 건너뛰었다 — {exc}", flush=True)
@@ -316,7 +311,7 @@ def mail_draft_commands(html_path: pathlib.Path) -> tuple[str, str] | None:
 
 
 def cmd_open(args, server: Server) -> None:
-    ticket = server.post("/api/handoff", {"doc": args.doc})
+    ticket = server.send("POST", "/api/handoff", {"doc": args.doc})
     url = server.base + ticket["url"]
     opened = webbrowser.open(url)
     print(f"고치기 화면: 문서 {args.doc} · {server.provider} · {server.model}" + ("" if opened else " — 브라우저를 못 띄웠다"))
@@ -326,7 +321,7 @@ def cmd_open(args, server: Server) -> None:
 
 
 def cmd_fetch(args, server: Server) -> None:
-    meta = next((m for m in server.get("/api/docs", creds=False) if m.get("id") == args.doc), None)
+    meta = next((m for m in server.send("GET", "/api/docs", creds=False) if m.get("id") == args.doc), None)
     if not meta or not meta.get("versions"):
         raise Stop(EXIT_CONFIG, f"아뜰리에 문서함에 판이 선 그 문서가 없다: {args.doc}", "make 가 낸 문서 이름을 그대로 준다")
     version = len(meta["versions"])

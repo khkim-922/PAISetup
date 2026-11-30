@@ -6,17 +6,17 @@
 //   node draft_board.js save --start new --board <게시판 id> --title <제목> --body-file <HTML 파일> [--file <경로> …]
 //   node draft_board.js save --start draft --id <임시글 id> --at <그 글의 게시판 id> [--title <제목>]
 //                       [--body-file <HTML 파일> | --swap-file <[[옛 조각, 새 조각]…] JSON>] [--file <경로> …] [--drop <첨부 이름> …] [--end YYYY-MM-DD]
-//                                     이 손은 명령(board.py save)이 다 가린 부름만 받는다 — 꼭 받을 것 · 칸 꼴(빈 제목 · 빈 빼기 · 날짜 · 첨부가
-//                                     있나 · 글 통째와 일부를 함께)과 제목 다듬기 · 첨부의 절대 경로는 명령의 몫이다. 이 손이 창을 열기 전에
-//                                     가리는 것은 제 인자를 읽을 수 있나와, 그 출발이 안 받는 바꿀 것(명령과 같은 표 — 곁의 write_fingers.json)
-//                                     이다 — 걸리면 아무 창도 안 열고 종료 2. 임시글은 쓰는 사람이 그 글을 열어 둔 창이 있으면 그 창에서
-//                                     고친다(둘째 창을 안 연다)
+//                                     이 손은 명령(board.py save)이 다 가린 부름만 받는다 — 출발 · 그 출발이 받는 바꿀 것(곁의
+//                                     write_fingers.json 한 표) · 꼭 받을 것 · 칸 꼴(게시판 · 글 id · 빈 제목 · 빈 빼기 · 날짜 · 첨부가 있나 · 글
+//                                     통째와 일부를 함께)과 제목 다듬기 · 첨부의 절대 경로는 명령의 몫이다. 이 손이 창을 열기 전에 가리는 것은
+//                                     글 일부 파일(--swap-file)을 읽을 수 있나뿐이다 — 걸리면 아무 창도 안 열고 종료 2. 임시글은 쓰는 사람이 그
+//                                     글을 열어 둔 창이 있으면 그 창에서 고친다(둘째 창을 안 연다)
 //   node draft_board.js show <글 id> --board <게시판 id>
 //                                     임시보관함의 글 하나를 편집 창으로 띄워 둔다(이미 열린 창이 있으면 앞으로 올린다)
 //   환경변수 EDGE_DEBUG_PORT(사내 세션이 사는 Edge 의 포트 — 읽는 자리와 기본값은 아래 Edge 줄)
 //   Edge 에 붙는 줄(디버깅 포트에 묻기 · CDP 한 줄 · 기다리기)은 형제 스킬 ep-login 의 scripts/edge_cdp.js 를 싣는다 — 포트를 읽는 자리와
-//   Edge 의 답 하나에 두는 시한이 거기 있다. require 로 실으면 아무것도 안 돌고 두 표(STARTS · CHANGES) · 창 전 가림(refusal) · 저장을 가리는
-//   함수(draftProof)만 내준다
+//   Edge 의 답 하나에 두는 시한이 거기 있다. require 로 실으면 아무것도 안 돌고 두 표(STARTS · CHANGES) · 창 전 가림(refusal — 글 일부
+//   파일 읽기) · 저장을 가리는 함수(draftProof)만 내준다
 //
 // 걸음마다의 화면 함수와 저장을 가리는 법은 ../references/DESIGN.md 「짓기」.
 //
@@ -28,11 +28,13 @@ const fs = require('fs');
 const path = require('path');
 const { sleep, waitFor, framesOf, edgeLine } = require('../../ep-login/scripts/edge_cdp.js');
 
-const ROOT = 'http://swpappr.posco.net:7070/U14/U14010';
-const ENTRY = 'http://swpsso.posco.net/idms/U61/jsp/redirectSMSP.jsp?redir_url='
-  + encodeURIComponent(`${ROOT}/dispatcherSubmitSSO.jsp?menu=BBS_ALL`);
-const BOARD_TAB = /\/U14\/U14010\/XClickController$/;
-const WRITE_WINDOW = /\/U14\/U14010\/common\/pop\/windowOpenMain\.jsp/;   // 글쓰기 · 편집 창의 주소
+// 게시판 앱 주소와 SSO 를 거쳐 게시판을 여는 주소 — 명령(board.py)이 앱 손(xclick.py)이 읽은 한 벌을 넘긴다. 이 손은 주소를 스스로 짓지
+// 않는다(읽기 · 글 링크 · 저장이 한 호스트로 가게)
+const ROOT = (process.env.BOARD_ROOT || '').replace(/\/+$/, '');
+const ENTRY = process.env.BOARD_ENTRY || '';
+const ROOT_PATH = ROOT ? new URL(ROOT).pathname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
+const BOARD_TAB = new RegExp(`${ROOT_PATH}/XClickController$`);
+const WRITE_WINDOW = new RegExp(`${ROOT_PATH}/common/pop/windowOpenMain\\.jsp`);   // 글쓰기 · 편집 창의 주소
 const READY_SECONDS = 60;          // 창 · 편집기 · 첨부 틀이 다 서기를 기다리는 시한
 const SAVE_SECONDS = 120;          // [임시저장] 뒤 저장 답을 기다리는 시한 — 첨부 올리기가 든다
 const TEMPLATE_MS = 4000;          // 게시판을 고른 뒤 화면이 본문 틀을 다시 싣기를 기다리는 몫 — 그 전에 넣은 본문은 덮인다
@@ -143,8 +145,7 @@ const DRAFT_ROWS = `(()=>{ ${TEMP_LIST}
     const tr = el.closest('tr'); return {id: k.articleId, title: box.value, text: (tr ? tr.textContent : '').replace(/\\s+/g, ' ').trim()}; }); })()`;
 
 // 임시글 고치기의 저장이 섰나 — 누르기 앞 · 뒤의 모습 둘(``before`` · ``after`` = {rows: 임시보관함 줄, state: 그 글의 모습})과 요청(``want``)으로
-// 가린다. 임시보관함 줄의 날짜는 하루 단위라 그것만으로는 제목을 안 바꾼 저장이 늘 「못 가렸다」였다(회사 PC 2026-11-18). 그래서 그 글의 모습
-// (draftState — 제목 · 게시 시각(분) · 게시기한 · 본문 글자 · 첨부 이름)을 함께 본다.
+// 가린다. 임시보관함 줄의 날짜는 하루 단위라 그 글의 모습(DRAFT_STATE — 제목 · 게시 시각(분) · 게시기한 · 본문 글자 · 첨부 이름)을 함께 본다.
 // - 앞에 없던 다른 줄이 요청한 제목으로 서면 'forked'(새 임시글로 갈라졌다 · 옛 글은 남는다)
 // - 그 글의 모습이 앞과 다르고 요청한 것이 다 들었으면 'saved'
 // - 모습은 바뀌었는데 요청한 것이 안 들었으면 'unproven' 과 그 까닭(why)
@@ -260,17 +261,11 @@ function parseArgs(argv) {
 // 명령만 가린다)
 const FINGERS_FILE = 'write_fingers.json';
 const FINGERS = JSON.parse(fs.readFileSync(path.join(__dirname, FINGERS_FILE), 'utf8'));
-// 그 출발이 받는 바꿀 것의 이름 — 표 파일의 차례
-const takesOf = start => Object.keys(FINGERS.changes).filter(c => FINGERS.changes[c].starts.includes(start));
 
 // writeArticle 의 칸 — 곁의 write_params.json 한 벌(앱 손 xclick.py 가 같은 폼을 GET 으로 읽을 때도 그것을 쓴다)
 const WRITE_PARAMS = JSON.parse(fs.readFileSync(path.join(__dirname, 'write_params.json'), 'utf8'));
 const paramsOf = (kind, board, id = '') => Object.fromEntries(Object.entries(WRITE_PARAMS[kind])
   .map(([k, v]) => [k, String(v).replace('{board}', board).replace('{id}', id)]));
-const newParams = board => paramsOf('new', board);   // 화면의 writeArticle 이 넘기는 칸 그대로
-const editParams = (board, id) => paramsOf('draft', board, id);
-// 화면 리본 [재활용](userContents.jsp 의 copyArticle)이 여는 창 — 원글 id 를 orgArticleId 로, articleId 는 비운다. 저장은 화면이 새 글로 바꾼다
-const copyParams = (board, id) => paramsOf('copy', board, id);
 const openExpr = params => `(()=>{ const w = openPopupWindowInCenter(_webapp + '/XClickController?' + jQuery.param(${JSON.stringify(params)}),`
   + ` ${JSON.stringify(WINDOW_NAME + Date.now())}, 850, screen.availHeight - 100, false); w.focus(); return true; })()`;   // 화면의 창 이름(wrtieArticlePop)을 쓰면 사람이 연 글쓰기 창을 덮는다
 
@@ -296,7 +291,7 @@ async function showDraft(cdp, board, id, boardId) {
     await cdp.send('Target.activateTarget', {targetId: open.targetId}).catch(() => {});
     return '쓰는 사람이 연 창';
   }
-  const win = await popup(cdp, board, openExpr(editParams(boardId, id)));
+  const win = await popup(cdp, board, openExpr(paramsOf('draft', boardId, id)));
   await ready(win);
   await win.page.detach();
   return '새 창';
@@ -309,24 +304,21 @@ const newPostRows = (board, title) => board.page.ev('_tabIfr0', DRAFT_IDS(title)
 // 새 글이 서는 출발의 저장이 섰나 — 앞에 없던 id 가 그 제목으로 서면 {verdict: 'saved', id}, 아니면 {verdict: 'unproven'}
 const newPostProof = (before, after) => { const id = (after || []).find(x => !before.includes(x)); return id ? {verdict: 'saved', id} : {verdict: 'unproven'}; };
 
-// 출발 — 어느 화면에서 시작하나. 손가락 하나가 한 줄이다(받는 바꿀 것 · 꼭 받는 것은 표 파일 FINGERS 가 든다): check 는 그 출발의 인자를 창을 열기
-// 전에 가린다 · open 은 그 화면을 연다(쓰는 사람이 연 창이면 mine 이 거짓) · verify 는 연 창이 그 글인가 · notOpened 는 아니면 할 말 · rows 는
+// 출발 — 어느 화면에서 시작하나. 손가락 하나가 한 줄이다(받는 바꿀 것 · 꼭 받는 것은 표 파일 FINGERS 가 든다): open 은 그 화면을 연다(쓰는 사람이 연 창이면 mine 이 거짓) · verify 는 연 창이 그 글인가 · notOpened 는 아니면 할 말 · rows 는
 // 저장 앞 · 뒤에 견줄 임시보관함의 모습 · proof 는 저장이 섰나({verdict, id} · 아직 모르면 verdict 'unproven' 과 까닭 why) · postedAt 은 저장한 글의 게시판 id ·
 // unsureShows 는 저장을 못 가려도 편집 창을 띄운 뒤 멈추나(아니면 띄우지 않고 멈춘다)
 const STARTS = {
   new: {
-    check: () => '',
     // 화면의 writeArticle 은 목록 칸의 카테고리를 읽어, 그 칸이 비면 「카테고리가 존재하지 않는다」 경고에 창이 멈춘다 — 값을 직접 준다
-    open: async (cdp, board, a) => ({...(await popup(cdp, board, openExpr(newParams(a.board)))), mine: true}),
+    open: async (cdp, board, a) => ({...(await popup(cdp, board, openExpr(paramsOf('new', a.board)))), mine: true}),
     verify: async () => true,
     rows: newPostRows,
     proof: newPostProof,
     postedAt: a => a.board,
   },
   copy: {
-    check: a => (!/^QF_\d+$/.test(a.id || '') ? '--id 는 원글 id(QF_ 와 숫자) 다'
-      : !/^BBS\d+$/.test(a.at || '') ? '--at 은 원글의 게시판 id(BBS 와 숫자) 다' : ''),
-    open: async (cdp, board, a) => ({...(await popup(cdp, board, openExpr(copyParams(a.at, a.id)))), mine: true}),
+    // 화면 리본 [재활용](userContents.jsp 의 copyArticle)이 여는 창 — 원글 id 를 orgArticleId 로, articleId 는 비운다. 저장은 화면이 새 글로 바꾼다
+    open: async (cdp, board, a) => ({...(await popup(cdp, board, openExpr(paramsOf('copy', a.at, a.id)))), mine: true}),
     // 재활용 창이다 — 원글을 가리키고 새 글(articleId 빈 값)이다. 아니면 원글을 고칠 수 있어 아무것도 안 넣는다
     verify: async (win, a) => (await formFrameEval(win, `(()=>{ const f = document.form2;
       return f.articleCopyYn.value === 'Y' && f.orgArticleId.value === ${JSON.stringify(a.id)} && f.articleId.value === ''; })()`)) === true,
@@ -336,12 +328,8 @@ const STARTS = {
     postedAt: a => a.at,
   },
   draft: {
-    // 게시판은 안 받는다 — 편집 창에는 게시판 고름이 없다(「게시판 위치」 는 글자뿐)
-    check: a => (!/^QF_\d+$/.test(a.id || '') ? '--id 는 임시글 id(QF_ 와 숫자) 다'
-      : !/^BBS\d+$/.test(a.at || '') ? '--at 은 그 임시글의 게시판 id(BBS 와 숫자) 다'
-      : ''),
-    // 쓰는 사람이 그 글을 열어 둔 창이 있으면 그 창에서 — 같은 글의 둘째 창을 열지 않는다
-    open: async (cdp, board, a) => (await windowOf(cdp, a.id)) || {...(await popup(cdp, board, openExpr(editParams(a.at, a.id)))), mine: true},
+    // 쓰는 사람이 그 글을 열어 둔 창이 있으면 그 창에서 — 같은 글의 둘째 창을 열지 않는다. 게시판은 안 받는다(편집 창에는 게시판 고름이 없다)
+    open: async (cdp, board, a) => (await windowOf(cdp, a.id)) || {...(await popup(cdp, board, openExpr(paramsOf('draft', a.at, a.id)))), mine: true},
     verify: async (win, a) => (await formFrameEval(win, 'document.form2.articleId.value')) === a.id,
     notOpened: a => `임시글 ${a.id} 의 편집 창이 안 열렸다 — drafts 로 id 를 본다`,
     // 임시보관함 줄(갈라짐을 본다)과 그 글의 모습(제목 · 게시 시각 · 게시기한 · 본문 글자 · 첨부 이름 — 저장을 가린다)
@@ -409,8 +397,8 @@ const CHANGES = [
   }},
 ];
 
-// --swap-file(글 일부 — [[옛 조각, 새 조각], …] 의 JSON 파일 · 명령이 짓는다)을 읽어 a.swaps 에 싣는다 — 못 할 까닭을 말로, 됐거나 안
-// 줬으면 빈 글자. 옛 조각이 비었나는 명령이 가린다
+// save 의 창 전 가림 — --swap-file(글 일부 — [[옛 조각, 새 조각], …] 의 JSON 파일 · 명령이 짓는다)을 읽어 a.swaps 에 싣는다. 못 할 까닭을
+// 말로, 됐거나 안 줬으면 빈 글자. 옛 조각이 비었나는 명령이 가린다. 이 손은 이것이 빈 뒤에야 Edge 에 붙는다
 function swapRefusal(a) {
   if (a.swapFile === undefined) return '';
   if (!exists(a.swapFile)) return `--swap-file 이 없다: ${a.swapFile}`;
@@ -419,33 +407,6 @@ function swapRefusal(a) {
     return '--swap-file 은 [[옛 조각, 새 조각], …] 이다';
   return '';
 }
-
-// 표 위의 까닭 — 모르는 출발 · 그 출발이 안 받는 바꿀 것. 없으면 빈 글자. 안 받는 것을 그 화면에 넣으면 저장된 글을 해칠 수 있어(임시글에서
-// 게시판을 고르면 화면이 본문 틀을 다시 실어 저장된 본문이 지워진다) 명령이 같은 표로 먼저 막는 것을 창을 열기 전에 한 번 더 막는다
-function tableRefusal(a) {
-  const start = STARTS[a.start];
-  if (!start) return `--start 는 ${Object.keys(STARTS).join(' · ')} 가운데 하나다`;
-  const given = CHANGES.filter(c => c.given(a)).map(c => c.name);
-  const extra = given.filter(n => !takesOf(a.start).includes(n));
-  if (extra.length) return `${a.start} 출발은 ${extra.join(' · ')} 를 안 받는다`;
-  return '';
-}
-
-// 이 손이 읽어 화면에 넣을 칸의 꼴 — 게시판 id · 본문 파일이 있나. 없으면 빈 글자
-function fieldRefusal(a) {
-  if (a.board !== undefined && !/^BBS\d+$/.test(a.board)) return '--board 는 게시판 id(BBS 와 숫자) 다';
-  if (a.bodyFile !== undefined && !exists(a.bodyFile)) return `--body-file 이 없다: ${a.bodyFile}`;
-  return '';
-}
-
-// save 를 창을 열기 전에 가린다 — 못 할 까닭 하나를 말로, 없으면 빈 글자. 글 일부 파일 → 표 → 칸 꼴 → 출발의 check 차례다. 이 손은 이것이
-// 빈 뒤에야 Edge 에 붙는다
-function refusal(a) {
-  return swapRefusal(a) || tableRefusal(a) || fieldRefusal(a) || STARTS[a.start].check(a);
-}
-
-// show 를 Edge 에 붙기 전에 가린다 — 글 id · 게시판 id 의 꼴이 틀렸으면 그 까닭, 아니면 빈 글자
-const showRefusal = a => (!/^QF_\d+$/.test(a.id || '') || !/^BBS\d+$/.test(a.board || '') ? 'show 는 <글 id(QF_…)> --board <BBS…> 를 받는다' : '');
 
 // --body-file 의 글을 a.html 에 싣는다
 function readBody(a) {
@@ -599,8 +560,11 @@ async function show(cdp, a) {
   }
 }
 
+// show 를 Edge 에 붙기 전에 가린다 — 명령의 show 는 글 id · 게시판 id 를 그대로 넘기니 그 꼴은 이 손이 본다. 틀렸으면 그 까닭, 아니면 빈 글자
+const showRefusal = a => (!/^QF_\d+$/.test(a.id || '') || !/^BBS\d+$/.test(a.board || '') ? 'show 는 <글 id(QF_…)> --board <BBS…> 를 받는다' : '');
+
 // 동사마다 Edge 에 붙기 전의 가림과 붙은 뒤의 한 판
-const VERBS = {save: {refusal, run: save}, show: {refusal: showRefusal, run: show}};
+const VERBS = {save: {refusal: swapRefusal, run: save}, show: {refusal: showRefusal, run: show}};
 
 // 손 한 판 — 동사를 고르고, 가리고, Edge 에 붙어 그 동사의 한 판을 돌린다
 async function main() {
@@ -622,5 +586,5 @@ if (require.main === module) {
   main().then(out => { console.log(JSON.stringify(out)); process.exit(EXIT.OK); })
     .catch(e => { console.log(JSON.stringify({error: e.message})); process.exit(Number.isInteger(e.code) ? e.code : EXIT.FAIL); });
 } else {
-  module.exports = {STARTS, CHANGES, refusal, draftProof};
+  module.exports = {STARTS, CHANGES, refusal: swapRefusal, draftProof};
 }

@@ -29,7 +29,7 @@ from datetime import date
 import ep_command  # 입구가 ep-login 의 자리를 sys.path 에 넣었다
 from ep_command import EXIT_ARGS, OUT_BYTES, Stop
 
-import approval_table as table   # 표(BOXES · GRADES) — 입구를 싣지 않는다
+import approval_table as table   # 표(BOXES · GRADES · INDENT) — 입구를 싣지 않는다
 import iams        # 바탕 — 앱 안의 주소 · 문서 열쇠 · 결재함의 기간 · 화면의 데이터셋. 묻기는 받은 app 으로
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -37,15 +37,13 @@ MAIL_SCRIPTS = HERE.parents[1] / "company-mail" / "scripts"     # 형제 스킬 
 JOBS = "/iams/commonSearch/documentsDAO/selectNewDocPopupJobList.ex"    # 새 문서 창의 업무 목록
 FORMS = "/iams/commonSearch/documentsDAO/selectNewDocPopupFormList.ex"  # 업무 하나의 양식 목록
 FORM_ID = re.compile(r"[0-9A-Za-z_]+")                         # 양식 id 의 꼴 — 주소 · 파일 이름에 그대로 들어간다
-FORM_DIR = "company-approval"      # form 이 본문 틀을 남기는 자리 — 임시 폴더 아래
 READ_FIRST = 6000                  # read 가 한 번에 싣는 본문 글자 수의 위 — 한글 본문은 OUT_BYTES 가 먼저 끊는다
 HIDDEN_XML = ("_IP",)              # AI 자료에서 안 내는 칸 이름의 끝 — 사람 PC 의 주소
-TEXT_TYPES = ("HTML", "MIME")      # 본문이 HTML 인 양식 꼴 — 문서 화면의 _FORM_TYPE_ 가 이 둘이면 selectApprDetails 의 contents 가 본문 HTML
 AI_TYPE = "AI"                     # 시스템 연계 문서의 양식 꼴 — contents 가 XML 자료
 HTML_VALUE = re.compile(r"<[a-zA-Z][^>]*>")   # 남이 쓴 값이 HTML 조각인가
 XML_DECL = re.compile(r"^\s*<\?xml[^>]*\?>")   # XML 선언 — 글자로 읽을 때 뗀다
 CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.S)
-# 줄에 상태 말(RESULT_STATUS_NM)이 없는 함(결재완료함 · 기안 함)의 상태 코드 → 말 — 말을 싣는 함의 답이 든 짝 그대로(잰 것). 표에 없는 코드는 그대로 낸다
+# 줄에 상태 말(RESULT_STATUS_NM)이 없는 함(결재완료함 · 기안 함)의 상태 코드 → 말 — 말을 싣는 함의 답이 든 짝 그대로. 표에 없는 코드는 그대로 낸다
 STATE_WORD = {"APPROVED": "결재승인", "CANCELED": "결재취소", "RETURNED": "결재반려", "REMOVED": "폐기", "SAVED": "저장완료",
               "NONE": "새 문서"}
 
@@ -67,19 +65,6 @@ def box_line(box: dict, row: dict) -> dict:
     return {k: v for k, v in line.items() if v not in (None, "")}
 
 
-def page_rows(out: dict, rows: list, start: int, more) -> dict:
-    """답 ``out`` 의 ``rows`` 칸에 ``start`` 째 줄부터 ``OUT_BYTES`` 안에 드는 만큼 싣고, 남으면 ``more(다음 자리)`` 를 단다."""
-    most = max(0, len(rows) - start)
-    while True:
-        out["rows"] = rows[start:start + most]
-        out.pop("more", None)
-        if start + most < len(rows):
-            out["more"] = more(start + most)
-        if most <= 1 or ep_command.size(out, 1) <= OUT_BYTES:
-            return out
-        most -= max(1, most // 8)
-
-
 def box(app, args) -> dict:
     """box — 함 하나의 줄. 표에서 함을 고르고 → 기간 · 조회 칸 → 거래 하나 → 줄 꼴 → 답 크기에 맞춘다."""
     one = table.BOXES[args.box]
@@ -90,7 +75,9 @@ def box(app, args) -> dict:
         if day:
             out[word] = day.isoformat()
     again = again_args(args.box, span, args.words)
-    return page_rows(out, rows, max(0, args.start or 0), lambda end: f"다음: box {again} --from {end} 로 이어 본다")
+    start = max(0, args.start or 0)
+    return ep_command.fit_rows(out, "rows", rows, start, max(0, len(rows) - start), lambda end: f"다음: box {again} --from {end} 로 이어 본다",
+                               OUT_BYTES, indent=table.INDENT)
 
 
 def again_args(name: str, span, words: str | None) -> str:
@@ -155,8 +142,8 @@ def defaults_of(seed: dict) -> dict:
 
 
 def template_path(form_id: str) -> pathlib.Path:
-    """양식 틀을 남기는 파일 — 임시 폴더 아래 ``FORM_DIR/form_<FORM_ID>.html``."""
-    return pathlib.Path(tempfile.gettempdir()) / FORM_DIR / f"form_{form_id}.html"
+    """양식 틀을 남기는 파일 — 임시 폴더 아래 ``iams.WORK_DIR/form_<FORM_ID>.html``."""
+    return pathlib.Path(tempfile.gettempdir()) / iams.WORK_DIR / f"form_{form_id}.html"
 
 
 def save_template(form_id: str, html: str) -> str:
@@ -266,7 +253,7 @@ def attach_of(got: dict) -> list[dict]:
     """첨부 — 이름 · 확장자 · 크기만(받지 않는다)."""
     out = []
     for a in got.get("attachList") or []:
-        one = {"name": first(a, ("ORGINL_FILE_NM", "DISP_FILE_NM", "FILE_NM")), "ext": a.get("FILE_EXT"), "size": a.get("FILE_SIZE"),
+        one = {"name": iams.attach_name(a), "ext": a.get("FILE_EXT"), "size": a.get("FILE_SIZE"),
                "link": True if (a.get("ATTACH_TYPE") or "").upper() == "LINK" else None}
         out.append({k: v for k, v in one.items() if v not in (None, "")})
     return out
@@ -312,7 +299,7 @@ def read(app, args) -> dict:
     out["next"] = f"다음: 결재 · 반려 · 상신은 open {out['id']} 로 그 문서 창을 띄워 사람이 누른다"
     start = max(0, args.start or 0)
     ep_command.fit_text(out, "body", text, start, READ_FIRST, lambda end: f"다음: read {args.doc} --from {end} 로 본문을 이어 읽는다",
-                        OUT_BYTES, indent=1)
+                        OUT_BYTES, indent=table.INDENT)
     return out
 
 

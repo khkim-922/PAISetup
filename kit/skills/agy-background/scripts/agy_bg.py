@@ -15,19 +15,14 @@ import time
 from pathlib import Path
 
 AGY = 'agy'
-# 한도 초과의 두 꼴 — 로그인 방식(로그) · API 키 방식(로그의 `Error 429` · stderr 의 `AGY_ERROR` JSON)
+# 무는 꼴 넷 — 왜 그때 끊나 · 안 끊나와 잰 판은 references/DESIGN.md 「왜 로그를 훑나」 · 「로그인 방식의 과부하」 가 든다
+# 한도 — 로그인 방식의 로그 · API 키 방식의 로그 `Error 429` 와 stderr `AGY_ERROR` JSON. 보이면 끊는다
 QUOTA_RE = re.compile(r'RESOURCE_EXHAUSTED \(code 429\)|"error_code":\s*429|Error 429\b')
-# 과부하의 꼴은 방식마다 무는 때가 다르다.
-# API 키 방식 — 로그의 `Run: attempt N failed (Error 503, … Status: UNAVAILABLE …)`. 보이면 바로 끊고 넘어간다.
+# API 키 방식의 과부하 — 로그의 `Run: attempt N failed (Error 503, …)`. 보이면 끊고 넘어간다
 OVERLOAD_RE = re.compile(r'Error 503\b')
-# 로그인 방식 — 로그의 `Run: attempt N failed (UNAVAILABLE (code 503): No capacity …), retrying in 4s` · 결과 JSON `error` 의 같은 꼴 ·
-# stderr `AGY_ERROR` JSON 의 `"error_code":503`. 이 줄에서는 안 끊는다 — agy 가 스스로 다시 걸어 몇 분 뒤 답을 다 내는 판이
-# 잦아, 첫 줄에서 끊으면 곧 올 답을 버린다. 판이 답 없이 끝났을 때만 이 꼴로 넘어간다(`verdict`).
+# 로그인 방식의 과부하 — 로그 · 결과 `error` · stderr `AGY_ERROR` 의 같은 꼴. 안 끊고 판이 답 없이 끝났을 때만 넘어간다(`verdict`)
 UNAVAILABLE_RE = re.compile(r'UNAVAILABLE \(code 503\)|"error_code":\s*503')
-# 다시 걸어 넘긴 과부하의 자국 — agy 는 503 을 한 번이라도 만난 판을 답이 다 와도 `status: ERROR` · `finished_reason: error` 로 내고
-# 그 503 을 `error` 에 `API error (attempt N): UNAVAILABLE (code 503): …` 로 적는다(agy 1.5.12). 판이 실패로 끝났으면 agy 는
-# 종료 3 과 stderr `AGY_ERROR` 줄을 함께 낸다 — 답이 반만 온 판도 같다(agy 1.2.10 부터). 그래서 「답이 왔나」는 `status` 한
-# 칸이 아니라 종료 코드 · 그 줄 · 이 자국으로 가른다(`answered`).
+# 다시 걸어 넘긴 과부하의 자국 — 답이 다 와도 결과 `error` 에 남는다. 「답이 왔나」는 종료 코드 · `AGY_ERROR` 줄 · 이 자국으로 가른다(`answered`)
 RECOVERED_RE = re.compile(r'API error \(attempt \d+\): UNAVAILABLE \(code 503\)')
 AGY_ERROR = 'AGY_ERROR'
 # 넘어가는 갈래 — 이 둘은 다음 후보로 다시 띄운다. 나머지(실패 · 빈 답 · 시간 초과)는 모델 탓이 아니라 멈춘다.
@@ -53,7 +48,6 @@ HOOKS_FILE = 'hooks.json'
 # 까닭은 references/DESIGN.md 「API 홈의 스킬 자리」)
 DEFAULT_SKILLS = ('.gemini', 'config', 'skills')
 SKILLS_LIST = 'skills.json'
-AGENTS_DIR = 'agents'       # 사용자 에이전트 자리 — `<홈>/.gemini/config/agents/` (설치가 리뷰 에이전트를 여기 둔다)
 # 대화가 남는 자리 — `<홈>/.gemini/antigravity-cli/conversations/<id>.db`(agy 1.3.3 · 로그인 · API 홈 둘 다)
 CONVERSATIONS = ('.gemini', 'antigravity-cli', 'conversations')
 CONVERSATION_FILE = '{id}.db'
@@ -64,24 +58,10 @@ API_HOME_SAY = ('API 홈을 못 지었다 — {kind}: {error}\n그 자리({where
 
 
 # 러너 넷이 함께 쓰는 바탕은 곁에 깔린 스킬 agent-envelope 의 `runner_common.py` 가 들고, 싣는 이름은 그 스킬의 `handout.py` 에
-# 적힌다. 러너는 창 없이 돌아 말할 곳이 답 파일뿐이라, 그 부품을 못 실으면 여기서 답 파일에 끝 줄을 남기고 끝낸다.
+# 적힌다.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent-envelope' / 'scripts'))
-try:
-    import runner_common as common
-    from runner_common import DEFAULT_TIMEOUT_SEC, Halt, Refused
-except ImportError as missing:
-    _args = sys.argv[1:]
-    _out = next((x[len('--out='):] for x in _args if x.startswith('--out=')), None)
-    if _out is None and '--out' in _args[:-1]:
-        _out = _args[_args.index('--out') + 1]
-    if _out:
-        try:
-            with open(_out, 'w', encoding='utf-8-sig' if os.name == 'nt' else 'utf-8') as _f:
-                _f.write(f'{FOOTER} failed · 공유 부품이 없다 — {missing}. 스킬 agent-envelope 이 이 스킬 곁에 깔려야 '
-                         '한다(설치를 다시 돌린다)\n')
-        except OSError:
-            pass
-    sys.exit(EXIT['failed'])
+import runner_common as common
+from runner_common import DEFAULT_TIMEOUT_SEC, Halt, Refused
 
 # 끝 줄의 칸 — (이름, 뜻). 끝 줄을 짓는 `footer_line` 과 `--help` 가 같이 읽고, 차례가 끝 줄의 차례다
 FOOTER_FIELDS = (
@@ -256,7 +236,7 @@ def api_home(real_home):
     mirror(src, dst, real_home, lambda derived: with_default_skills(derived.get(SKILLS_LIST), real_home))
     # 사용자 에이전트(`<홈>/.gemini/config/agents/*.md`) — agy 는 제 홈의 그 폴더만 읽는다. 안 옮기면 API 키 방식 agy 는 이름 댄
     # 에이전트(리뷰 에이전트 `change-review` 따위)를 못 찾는다
-    mirror(os.path.join(src, AGENTS_DIR), os.path.join(dst, AGENTS_DIR), real_home)
+    mirror(os.path.join(real_home, *common.AGY_AGENTS), os.path.join(home, *common.AGY_AGENTS), real_home)
     return home
 
 
@@ -284,15 +264,14 @@ def mirror(src, dst, real_home, extra_list=None):
 
 
 def candidates(model, has_key):
-    """띄울 모델을 차례대로 — 손으로 고른 것이 있으면 그것 하나, 없으면 맡기기 모델 · 기본 모델 뒤에
-    넘길 모델들. 맡기기 모델(`AGY_MODEL_DELEGATE`)이 앞에 서는 까닭은 긴 일을 뒤에서 맡기는 것도
-    맡기기라서다. 가벼운 일은 부르는 쪽이 `--model` 로 기본 모델을 준다(스킬이 든다).
+    """띄울 모델을 차례대로 — `--model` 이 있으면 그것이 차례의 머리이고, 없으면 맡기기 모델 · 기본 모델이 머리다.
+    그 뒤에 넘길 모델들이 선다. `--model` 은 어디서 시작할지만 정하고 넘김은 끄지 않는다 — 가벼운 일은
+    부르는 쪽이 `--model` 로 기본 모델을 줘서 맡기기 모델을 건너뛰되(스킬이 든다), 한도에 걸리면 똑같이 넘어간다.
+    맡기기 모델(`AGY_MODEL_DELEGATE`)이 앞에 서는 까닭은 긴 일을 뒤에서 맡기는 것도 맡기기라서다.
     키가 없으면 `api:` 후보는 없는 것으로 친다. 아무것도 없으면 `[None]` — `--model` 없이 띄워
     agy 가 고르게 한다."""
-    if model:
-        return [model]
     out = []
-    first = os.environ.get('AGY_MODEL_DELEGATE', '').split(';') + [os.environ.get('AGY_DEFAULT_MODEL', '')]
+    first = [model] if model else os.environ.get('AGY_MODEL_DELEGATE', '').split(';') + [os.environ.get('AGY_DEFAULT_MODEL', '')]
     for m in first + os.environ.get('AGY_FALLBACK_MODELS', '').split(';'):
         m = m.strip()
         if not m or m in out or (m.startswith(API_PREFIX) and not has_key):
@@ -370,7 +349,7 @@ def candidate_loop(a, models, log, raw_path, err_path):
 def build_parser():
     ap = common.base_parser('agy(Antigravity CLI · 제미나이)에게 일을 맡기고, 답과 끝 줄을 --out 파일로 받는다.',
                             'agy 를 띄울 작업 자리 — 없는 폴더면 안 띄운다')
-    ap.add_argument('--model', metavar='NAME', help='이 모델 하나만 쓴다(안 넘어간다). 안 주면 자리 값(AGY_*)의 차례')
+    ap.add_argument('--model', metavar='NAME', help='이 모델부터 쓴다(한도에 걸리면 AGY_FALLBACK_MODELS 로 넘어간다). 안 주면 자리 값(AGY_*)의 차례')
     ap.add_argument('--timeout', type=int, default=DEFAULT_TIMEOUT_SEC, metavar='SEC',
                     help=f'agy 한 번의 시간 한도(초). 기본 {DEFAULT_TIMEOUT_SEC}')
     ap.add_argument('--conversation', metavar='ID', help='이어 묻기 — 끝 줄 conversation= 의 값을 그대로')
@@ -421,8 +400,7 @@ def footer_cells(status, rc, elapsed, res, model, kept, where, tried, log):
 def run(a):
     check_args(a)
     # 프롬프트는 명령줄로 간다 — UTF-8 로 옮기는 일은 파이썬이 한다. 받는 agy 는 작업 자리 밖 경로도 스스로 열어 붙인 파일은 안 싣는다.
-    # stderr 를 .md 로 둔다 — 회사 PC 의 Fasoo 가 .txt 를 감싸 러너가 제 꼬리를 못 읽는다(.md · .json 은 평문으로 남는다)
-    log, raw_path, err_path = a.out + '.agy.log', a.out + '.raw.json', a.out + '.stderr.md'
+    log, raw_path, err_path = a.out + '.agy.log', a.out + '.raw.json', a.out + common.ERR_EXT
     started = time.monotonic()
     status, rc, res, raw_text, err_text, model, home, tried = candidate_loop(
         a, candidates(a.model, bool(api_key())), log, raw_path, err_path)

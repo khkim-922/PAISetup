@@ -4,7 +4,7 @@
     python -X utf8 -I window.py --dir <사용자 폴더> --sheet <보고 글 이름> [--slot "YYYY-MM-DD HH:MM"]   메일 한 장(자리 밖에서 보기)
     python -X utf8 -I window.py --dir <사용자 폴더> --latest      가장 늦은 보고 글의 자리와 지은 때 — 코드가 읽는 JSON 한 줄
 
-    보고 글 — `--in` 의 파일, 없으면 표준 입력(UTF-8 · BOM 있는 UTF-16 · cp949). 꼴은 `lane.md` 「보고 글의 꼴」이 든다
+    보고 글 — `--in` 의 파일, 없으면 표준 입력(UTF-8 · BOM 있는 UTF-16 · cp949). 꼴은 `lane.md` 「보고 글의 꼴」이, 맡길 일의 꼴은 `--help` 끝이 든다
     --dir     — 창과 보고 글을 남길 사용자 폴더. 한 번만 받는다(사람 없는 실행이 고정한 경계라서다) · 없는 폴더는 만들지 않는다
     --mailbox — 회사 메일 스킬의 `session` 이 낸 메일함 주소. 없거나 꼴이 아니면 메일 줄을 링크 없이 세운다
     --no-open — 짓기만 하고 띄우지 않는다. 띄울 때는 로그인 Edge 의 새 탭이 먼저고, 안 되면 기본 브라우저다
@@ -56,26 +56,19 @@ from brief_files import TEXT_SUFFIX, kept_briefs, made_of  # noqa: E402
 from brief_inline import url_count  # noqa: E402
 from brief_sections import missing_ends  # noqa: E402
 from brief_text import parse  # noqa: E402
+from brief_put import SPAN_SHAPES  # noqa: E402
+from task_kinds import DO_FIELD, NAMED  # noqa: E402
+from secretary_base import decode  # noqa: E402
 
 # 메일함 주소 — `http(s)://<호스트>[:<포트>]/…/<이름>.nsf`. 호스트 앞에 사용자 칸(@)이 서는 꼴 · 따옴표 · 빈칸 · 물음표는 받지 않는다
 MAILBOX = re.compile(r"^https?://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\d{1,5})?(?:/[A-Za-z0-9._~%-]+)*/[A-Za-z0-9._~%-]+\.nsf$",
                      re.IGNORECASE)
 SLOT = re.compile(r"^(\d{4}-\d{2}-\d{2}) ((?:[01]\d|2[0-3]):[0-5]\d)$")   # 칸 — 그 칸이 든 날과 그 시각(`--slot`)
+# `--help` 끝 — 카드의 맡길 일을 적는 꼴. 줄은 종류의 표(`task_kinds.Kind.shape`)가 짓는다
+KINDS_HEAD = ("맡길 일의 꼴 — 카드에 「- {field}: <아래 한 줄>」로 적는다. 종류는 이것뿐이고, 「[| …]」 칸은 없어도 되며, {span} 는 "
+              "YYYY-MM-DD HH:MM(서울)이다:")
 
 # ── 들고 나기 ─────────────────────────────────────────────────────────────
-
-def decode(raw: bytes) -> str:
-    """받은 바이트 → 글. BOM 이 있으면 그 꼴(UTF-8 · UTF-16 — Windows PowerShell 의 `>` 가 쓰는 꼴), 없으면 UTF-8, 안 되면 cp949.
-    같은 몸이 스킬 mailbox-work 의 `work.py` · mailbox-tidy 의 `journal_io.py` 에 있다 — 고치면 셋을 함께 고친다(머리말의 받는 꼴이 같다)."""
-    if raw.startswith(b"\xef\xbb\xbf"):
-        return raw[3:].decode("utf-8", errors="replace")
-    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return raw.decode("utf-16", errors="replace")
-    try:
-        return raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return raw.decode("cp949", errors="replace")
-
 
 def mailbox_of(raw: str | None) -> str | None:
     """꼴에 맞는 메일함 주소(끝의 / 를 뗀 것) — 없거나 꼴이 아니면 None."""
@@ -225,9 +218,11 @@ def build_main(args: argparse.Namespace) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    """인자 — 모델의 길(짓기)과 프로그램이 부르는 문(`--sheet` · `--slot` · `--latest`)을 `--help` 의 다른 절에 둔다."""
+    """인자 — 모델의 길(짓기)과 프로그램이 부르는 문(`--sheet` · `--slot` · `--latest`)을 `--help` 의 다른 절에 두고, 끝에 맡길 일의 꼴을 단다."""
+    kinds = "\n".join([KINDS_HEAD.format(field=DO_FIELD, span=" · ".join(SPAN_SHAPES)), *(f"  - {k.shape()}" for k in NAMED.values())])
     ap = argparse.ArgumentParser(description="보고 글(md)을 보고 창의 틀에 채워 그날의 HTML 로 남기고, 그 글을 곁에 같은 이름의 .md 로 남기고, "
-                                             "띄운다. 글의 꼴은 스킬 폴더의 lane.md 「보고 글의 꼴」 · 「남긴다」가 든다.")
+                                             "띄운다. 글의 꼴은 스킬 폴더의 lane.md 「보고 글의 꼴」 · 「남긴다」가 든다.",
+                                 epilog=kinds, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dir", required=True, action=cli.Once, help="그날의 HTML 과 보고 글을 남길 폴더 — 업무 파일(work.md)이 있는 사용자 폴더(한 번만)")
     ap.add_argument("--mailbox", default="", help="회사 메일 스킬 session 이 낸 메일함 주소 http(s)://<호스트>/…/<이름>.nsf")
     ap.add_argument("--in", dest="src", default="", help="보고 글 파일 — 없으면 표준 입력")

@@ -1,7 +1,7 @@
-"""사내 앱 스킬의 얇은 명령이 함께 쓰는 뼈대 — 명령을 멈추는 꼴 · 종료 값 · 답을 JSON 하나로 내는 끝 · 답 크기에 본문 맞추기 ·
+"""사내 앱 스킬의 얇은 명령이 함께 쓰는 뼈대 — 명령을 멈추는 꼴 · 종료 값 · 답을 JSON 하나로 내는 끝 · 세션 앞 거름 뒤 세션 한 판 · 답 크기에 본문 · 줄 목록 맞추기 ·
 받아 둔 파일 · 날 말(오늘 · 내일 · 모레) · 요일 말에 돌려주는 날짜 표 · 서울 시각과 날짜의 꼴(「<날 말> HH:MM」 도) · 모델이 쓴 글 파일 · 사람 파일(한 손이 찾은 사람을 다음 손이 받는 people.json) ·
-종료 값의 뜻 · 빈 틈 셈(바쁜 구간 사이의 비는 때) · 손가락의 표(한 건을 다루는 손 — 일정 · 회의실 — 의 출발 · 바꿀 것 · 아직 없는 손가락 칸과 그 거름 · 지도 줄 · 확인 열쇠). 얇은 명령(company-board · company-regulation · company-meeting-room · company-calendar · company-ecm(종료 값 · 글 파일 · 범례 · 사람 파일) · company-approval · 종료 값 · 받아 둔 파일 · 본문 맞추기는 company-mail 도)이
-이 폴더를 ``sys.path`` 에 넣고 싣는다. 앱 손(서버를 묻는 쪽)이 쓰는 것 — 세션 파일 · opener · SSO 넘김 칸 · 이름 누르기 · node 손
+주소 · 사람 글 파일의 줄과 주소 칸 나누기 · 종료 값의 뜻 · 빈 틈 셈(바쁜 구간 사이의 비는 때) · 손가락의 표(한 건을 다루는 손 — 일정 · 회의실 — 의 출발 · 바꿀 것 · 아직 없는 손가락 칸과 그 인자 · 거름 · 지도 줄 · 확인 열쇠 · 끝 낱말의 답) · 입구의 글 층(UTF-8). 사내 앱 스킬의 얇은 명령이
+이 폴더를 ``sys.path`` 에 넣고 싣는다 — 누가 무엇을 싣나는 ``references/DESIGN.md`` 의 뽑은 지도가 든다. 앱 손(서버를 묻는 쪽)이 쓰는 것 — 세션 파일 · opener · SSO 넘김 칸 · 이름 누르기 · node 손
 돌리기 — 은 곁의 ``ep_session.py`` 가 든다. 새 사내 앱 스킬은 제 서버를 묻는 앱 손과 제 명령만 짓고 나머지는 여기서 부른다.
 
 부르는 꼴::
@@ -12,12 +12,14 @@
     from ep_command import EXIT_ARGS, Stop, load
 
     def main() -> int:
+        ep_command.utf8_out()                                   # --help · 인자 오류의 글이 -X utf8 없이도 산다
         args = parser().parse_args()
         return ep_command.finish(
             lambda app: ep_session.session_first(lambda file: run(app.App(file), args),
                                                  expired=(app.SessionExpired, app.SessionMissing)),
             "xclick", HERE)                                     # 앱 손의 모듈 이름 · 그 폴더
 
+    ep_command.guarded_session(args, GUARDS, run, expired, MUTATING)   # 세션 앞 거름 → 세션 한 판(바꾸는 명령은 받는 손부터) — finish 의 work 안에서
     raise Stop(EXIT_ARGS, "args", "까닭. 다음: …")              # 명령 어디서든 — finish 가 종료 값과 JSON 으로 옮긴다
     ep_command.fit_text(out, "text", body, start, most, lambda end: f"--from {end}", ep_command.OUT_BYTES)
     gaps = ep_command.gaps_of([(시작, 끝), …], lo, hi, need)     # lo ~ hi 안에서 need 이상 비는 (시작, 끝) 들
@@ -30,13 +32,15 @@
     why = ep_command.keep(path, {"format": FORMAT, "stamp": time.time(), ...})   # 못 남긴 까닭 — 남겼으면 빈 글자
 
 내는 것(``finish``) — 표준 출력에 JSON 하나와 종료 값: 0 됐다(명령의 답 그대로) · 1 도구 · 앱 고장 · 2 인자가 틀렸다 · 3 사내
-세션이 없다 · 끊겼다(스킬 ep-login). 0 이 아니면 ``{"error": 갈래, "message": 까닭과 「다음: …」}`` 다. 명령이 제 종료 값을 더
-두면(일정의 8) ``Stop`` 에 그 값과 갈래를 실어 올린다. 값마다의 뜻은 ``EXIT_MEANINGS`` 한 표이고, 손의 맨 위 ``--help`` 는
+세션이 없다 · 끊겼다(스킬 ep-login). 0 이 아니면 ``{"error": 갈래, "message": 까닭과 「다음: …」}`` 다 — 답의 끝 낱말로 4 를 내는
+명령(``stale``)의 4 는 답 그대로다. 명령이 제 종료 값을 더
+두면 ``Stop`` 에 그 값과 갈래를 실어 올린다. 값마다의 뜻은 ``EXIT_MEANINGS`` 한 표이고, 손의 맨 위 ``--help`` 는
 ``exit_legend(그 손이 내는 값, 손이 덧붙일 말)`` 로 범례를 짓는다 — 손으로 범례를 적지 않는다.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -70,7 +74,15 @@ EXIT_MEANINGS = {
     EXIT_URL: "그 앱의 주소가 틀렸거나 잰 기본 주소로 안 읽힌다 — 사람에게 앱 화면의 주소를 받는다",
 }
 SAID_JSON = "0 이 아니면 답의 message 가 까닭과 「다음: …」 을 든다"
-NEXT_EP_LOGIN = "다음: 스킬 ep-login 으로 사내 세션을 세운 뒤 같은 명령을 다시 부른다"
+STALE = "moved"         # 「보여 드린 뒤 달라졌다」의 끝 낱말 — 한 건을 바꾸는 손(일정 · 회의실)의 답 state. finish(stale=) 가 종료 4 로 옮긴다
+# 끊긴 세션의 다음 걸음 — 스킬 ep-login 의 글을 안 열어도 서게 입구의 명령(이 폴더의 절대 경로)과 그 앞의 알림 · 시한을 함께 댄다.
+# 하위 에이전트 · 사람 없는 실행의 멈춤이 맨 앞이다 — 같은 줄을 받는 그쪽이 앞의 명령부터 치지 않게
+NEXT_EP_LOGIN = ("다음: 하위 에이전트와 사람 없는 실행은 로그인하지 않고 여기서 멈춰 돌려준다. 대화면 사람에게 먼저 알린다 — EP 로그인 창이 "
+                 "뜰 수 있고(평소 Edge 가 작은 창으로 아이디 · 비밀번호를 물으면 회사 메일 주소와 비밀번호를 넣는다 · SSO 가 안 서는 PC 면 "
+                 "평소 Edge 의 EP 탭에서 먼저, 그 창에서 한 번 더 친다), 로그인하면 평소 Edge 에 떠 있던 사내 메일 · 일정 창이 닫히고 평소 "
+                 "Edge 의 EP 포털에서 앱을 새로 못 띄운다(「EP 돌려줘」 하시면 돌린다). 그 뒤 Git Bash 에서 "
+                 f'bash "{(HERE / "login.sh").as_posix()}" 로 사내 세션을 세우고(문서함 일이면 끝에 ecm · 로그인을 지켜보느라 5 분 남짓 '
+                 "걸리니 셸 시한을 길게 주거나 배경으로 띄운다) 같은 명령을 다시 부른다")
 OUT_BYTES = ep_session.OUT_BYTES                   # 답 하나(JSON)의 크기 — 수가 사는 자리와 까닭은 ep_session
 DAY_SECONDS = 86400
 
@@ -94,9 +106,24 @@ def load(name: str, where: pathlib.Path):
         raise Stop(EXIT_TOOL, "tool", f"{name} 를 못 실었다({where}) — 설치를 다시 돌린다") from exc
 
 
+def answer_bytes(out: dict, indent: int | None = None) -> bytes:
+    """답 하나가 표준 출력에 쓰일 바이트 — JSON(``indent`` 의 꼴) · UTF-8 · 줄 끝은 LF, 끝에 줄바꿈 하나. ``size`` 가 세고 ``print_answer`` 가 쓰는
+    한 자리다 — 인터프리터의 깃발(``-X utf8`` 없는 ``-I`` 는 cp949)과 윈도 글 모드(LF → CRLF)에 안 맡긴다."""
+    return (json.dumps(out, ensure_ascii=False, indent=indent) + "\n").encode("utf-8")
+
+
+def utf8_out() -> None:
+    """표준 출력 · 오류의 글 층을 UTF-8 로 — 입구의 머리에서 부른다. 답(``finish``)은 바이트로 쓰지만 ``--help`` · 인자 오류 · 손이 바로 찍는
+    줄은 글 층을 지나, ``-X utf8`` 없이 돌면(cp949) 「—」 같은 글자에서 죽는다. 못 쓰는 글자의 처리(errors)는 통마다 그대로 둔다 — 안
+    주면 strict 로 바뀌어 짝 잃은 서로게이트 하나에 죽는다. 글 층이 없는 통(검사가 담는 글 통)은 둔다."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
+
+
 def size(out: dict, indent: int | None = None) -> int:
-    """답이 표준 출력에서 차지할 바이트 수 — ``finish`` 가 찍는 꼴(``indent``) 그대로 센다."""
-    return len(json.dumps(out, ensure_ascii=False, indent=indent).encode("utf-8"))
+    """답이 표준 출력에서 차지할 바이트 수 — ``finish`` 가 쓰는 바이트(``answer_bytes``) 그대로 센다."""
+    return len(answer_bytes(out, indent))
 
 
 def exit_legend(codes, more: dict | None = None, said: str = SAID_JSON) -> str:
@@ -153,26 +180,51 @@ def _stopped(exc: Stop) -> tuple[dict, int]:
     return {"error": exc.kind, "message": str(exc)}, exc.code
 
 
-def _print(result: dict, indent: int | None) -> None:
-    """답을 표준 출력에 JSON 하나로 찍는다 — ``size`` 가 세는 꼴 그대로."""
-    print(json.dumps(result, ensure_ascii=False, indent=indent))
+def print_answer(result: dict, indent: int | None = None) -> None:
+    """답을 표준 출력에 JSON 하나로 쓴다 — ``size`` 가 센 바이트(``answer_bytes``) 그대로, 글 층을 건너 바이트 층에. 표준 출력이 바이트 층이
+    없는 것으로 바뀐 판(검사가 담는 글 통)은 그 글을 그대로 넘긴다."""
+    data = answer_bytes(result, indent)
+    raw = getattr(sys.stdout, "buffer", None)
+    if raw is None:
+        sys.stdout.write(data.decode("utf-8"))
+        return
+    sys.stdout.flush()                               # 앞서 글 층에 쓴 것이 이 답 뒤로 밀리지 않게
+    raw.write(data)
+    raw.flush()
 
 
 def finish(work, hand: str, where: pathlib.Path, *, indent: int | None = None,
-           app_error: str = "AppError", args_errors: tuple = ()) -> int:
+           app_error: str = "AppError", args_errors: tuple = (), stale: str = "") -> int:
     """얇은 명령의 끝 — 앱 손(``where`` 폴더의 모듈 ``hand``)을 싣고(``load``) ``work(앱 손)`` 을 돌려(``_worked``) 예외를 답과 종료 값으로
-    옮기고(``_stopped`` · ``_failed``) 찍는다(``_print``)(머리말 「내는 것」). ``work`` 가 세션을 쥐는 법(``ep_session.session_first`` ·
+    옮기고(``_stopped`` · ``_failed``) 찍는다(``print_answer``)(머리말 「내는 것」). ``work`` 가 세션을 쥐는 법(``ep_session.session_first`` ·
     파일부터인가 손부터인가 · 세션 없이 답하는 갈래)을 든다. 옮기는 자 — ``Stop`` 은 그 값대로, 받는 손이 못 선 것(``NoSession``)은
     ``no_session``, 앱 손의 예외는 이름으로: ``SessionExpired`` · ``SessionMissing`` → 3, ``args_errors`` 에 든 이름 → 2, ``app_error``(그
-    손의 뿌리 예외) → 1. ``indent`` 는 JSON 을 찍는 꼴이다 — 그 명령의 답을 재는 ``size`` 에도 같은 값을 준다."""
+    손의 뿌리 예외) → 1. 낸 답의 ``state`` 가 ``stale``(보여 드린 뒤 달라졌다는 그 손의 낱말)이면 답은 그대로 두고 종료 값만 4 다.
+    ``indent`` 는 JSON 을 찍는 꼴이다 — 그 명령의 답을 재는 ``size`` 에도 같은 값을 준다."""
     try:
-        result, code = _worked(work, load(hand, where)), EXIT_OK
+        result = _worked(work, load(hand, where))
+        code = EXIT_STALE if stale and (result or {}).get("state") == stale else EXIT_OK
     except Stop as exc:
         result, code = _stopped(exc)
     except Exception as exc:  # noqa: BLE001 — 손의 예외를 종료 값으로 옮긴다
         result, code = _failed(sys.modules.get(hand), exc, app_error, args_errors)
-    _print(result, indent)
+    print_answer(result, indent)
     return code
+
+
+def word_answer(words: dict, state: str, **more) -> dict:
+    """끝 낱말과 그 말의 답 ``{"state", "state_word", …}`` — 말은 손의 낱말 표(``words``)가 들고, 더 실을 칸은 그 뒤에. ``finish(stale=)``
+    가 이 ``state`` 를 읽는다."""
+    return {"state": state, "state_word": words[state], **more}
+
+
+def guarded_session(args, guards: dict, run, expired: tuple, mutating, *given) -> dict:
+    """명령 하나의 세션 판 — 그 명령의 세션 앞 거름(``guards[명령](args, *given)`` — 틀리면 Stop(인자))을 세션을 받기 전에 돌린 뒤
+    ``run(args, 세션 파일)`` 을 ``ep_session.session_first`` 로 돈다: 읽기는 있는 세션 파일부터, 바꾸는 명령(``mutating``)은 받는 손부터.
+    ``expired`` 는 앱 손의 끊긴 · 없는 세션 예외다."""
+    if args.command in guards:
+        guards[args.command](args, *given)
+    return ep_session.session_first(lambda f: run(args, f), expired=expired, file_first=args.command not in mutating)
 
 
 # ── 답 크기에 본문 맞추기 ─────────────────────────────────────────────────
@@ -205,6 +257,19 @@ def fit_text(out: dict, key: str, body: str, start: int, most: int, more, limit:
         return size(out, indent) - limit
 
     return fit_end(body, start, most, over)
+
+
+def fit_rows(out: dict, key: str, rows: list, start: int, most: int, more, limit: int, indent: int | None = None) -> dict:
+    """``fit_text`` 의 줄 목록 판 — ``key`` 칸에 줄을 start 째부터 most 줄 싣되 답이 ``limit`` 을 넘으면 줄 수를 여덟에 하나씩(적어도 하나 ·
+    한 줄까지) 덜고 다시 잰다. 남은 줄이 있으면 ``out["more"]`` 에 ``more(다음 자리)`` 를 싣고 ``out`` 을 낸다."""
+    while True:
+        out[key] = rows[start:start + most]
+        out.pop("more", None)
+        if start + most < len(rows):
+            out["more"] = more(start + most)
+        if most <= 1 or size(out, indent) <= limit:
+            return out
+        most -= max(1, most // 8)
 
 
 # ── 받아 둔 파일 ─────────────────────────────────────────────────────────
@@ -347,6 +412,45 @@ def distinct(people) -> list[Person]:
     return out
 
 
+def people_mails(paths) -> tuple[list[str], list[str]]:
+    """사람 파일들(``people_of`` · 한 사람은 한 번 ``distinct``) → (메일 주소, 주소가 없는 분의 말 「이름 · 부서(파일:몇째)」) — 사람을 메일
+    주소로 아는 손(회의실 · Teams 창)이 쓴다. 주소 없는 분을 막는 말은 멈춤 · 막는 까닭으로 꼴이 손마다 달라 손이 든다."""
+    emails, no_mail = [], []
+    for p in distinct(people_of(paths)):
+        if p.email:
+            emails.append(p.email)
+        else:
+            no_mail.append(f"{p.label()}({p.where})")
+    return emails, no_mail
+
+
+# 주소 · 사람 글 파일 — 주소록의 찾기가 --out 에 쓰는 to.txt · people.txt 의 꼴. 한 줄에 하나이고 LINE_COMMENT 뒤는 버린다(쓰는 쪽이 머리 줄에
+# 그 찾기의 말을 단다). 주소 칸 한 칸에는 주소 여럿을 ADDRESS_SPLIT 으로 이어 준다
+LINE_COMMENT = "#"
+ADDRESS_SPLIT = re.compile(r"[\s,;]+")             # 빈칸 · 쉼표 · 쌍반점
+
+
+def numbered_lines(text: str) -> list[tuple[int, str]]:
+    """주소 · 사람 글 파일의 글 → (줄 번호 · 1 부터, 줄) — 한 줄에 하나, ``LINE_COMMENT`` 뒤는 버리고 빈 줄은 뺀다. 줄을 「파일:줄」 로 대는 손이 쓴다."""
+    return [(n, x) for n, x in ((n, line.split(LINE_COMMENT, 1)[0].strip()) for n, line in enumerate(text.splitlines(), 1)) if x]
+
+
+def text_lines(text: str) -> list[str]:
+    """주소 · 사람 글 파일의 글 → 줄들 — ``numbered_lines`` 의 줄만."""
+    return [x for _, x in numbered_lines(text)]
+
+
+def split_addresses(chunks) -> list[str]:
+    """글 조각들(주소 칸의 값 · 글 파일의 줄)의 주소 — ``ADDRESS_SPLIT`` 으로 나누고, 같은 주소(대소문자 무시)는 처음 것 한 번."""
+    out, seen = [], set()
+    for chunk in chunks:
+        for a in ADDRESS_SPLIT.split(chunk):
+            if a and a.casefold() not in seen:
+                seen.add(a.casefold())
+                out.append(a)
+    return out
+
+
 def notes_key(notes: str) -> str:
     """Notes 이름을 견줄 꼴 — 「CN=홍길동/OU=…/O=…」 와 줄인 꼴 「홍길동/…/…」 을 같게(마디마다 「이름=」 을 떼고 대소문자를 안 가린다)."""
     parts = [p.split("=", 1)[-1].strip() for p in (notes or "").strip().split("/")]
@@ -355,6 +459,7 @@ def notes_key(notes: str) -> str:
 
 # ── 날 말 ─────────────────────────────────────────────────────────────────
 WEEKDAYS = "월화수목금토일"                        # date.weekday() 의 0 ~ 6 — 답에 요일을 실어 모델이 요일을 제 셈으로 짐작하지 않게
+WEEKEND = (5, 6)                                   # date.weekday() 의 토 · 일 — 회사가 일하지 않는 날(비는 때 · 반복 회차를 안 세운다)
 DAY_WORDS = {"오늘": 0, "today": 0, "내일": 1, "tomorrow": 1, "모레": 2}   # 날 말 → 오늘에서 며칠 뒤
 # 날짜(date_of)만 받는 자리가 날 말을 어떻게 주라고 이르나 — 그 명령의 --help 와 멈추는 말이 함께 쓴다
 DAY_COUNT = "요일 · 「다음 주 금요일」 같은 말은 안 받는다 — 어느 날을 뜻하나를 정해 YYYY-MM-DD 로 준다"
@@ -375,18 +480,25 @@ def weeks_word(today: _date) -> str:
     return " | ".join(weeks)
 
 
-def day_of(text: str | None, today: _date) -> _date:
+def weekday_help() -> str:
+    """--help 머리에 싣는 요일 말 한 줄 — 손이 요일을 고르지 않는다는 것과 이번 주부터의 날짜 표(``day_of`` 가 멈추며 돌려주는 그 표)."""
+    return f"요일로 말한 날은 어느 날인지 정해 날짜로 준다(손이 고르지 않는다) — 날짜 표: {weeks_word(_datetime.now(SEOUL).date())}"
+
+
+def day_of(text: str | None, today: _date, lead: str = "") -> _date:
     """사람이 준 날 — 날 말(``DAY_WORDS`` · 대소문자 무시)이나 ``YYYY-MM-DD``. 비면 오늘이다. 요일 말은 날을 고르지 않고 Stop(인자)으로
-    날짜 표를 돌려준다. 그 밖에 꼴이 아니면 Stop(인자) — 말이 받는 꼴과 오늘을 든다."""
+    날짜 표를 돌려준다. 그 밖에 꼴이 아니면 Stop(인자) — 말이 받는 꼴과 오늘을 든다. ``lead`` 를 주면 멈추는 말 앞에 「<lead> — 」 로
+    무엇이 틀렸나를 붙인다(「--until 은 반복의 끝 날이다」)."""
+    head = f"{lead} — " if lead else ""
     word = (text or "오늘").strip().lower()
     if word in DAY_WORDS:
         return today + _timedelta(days=DAY_WORDS[word])
     if WEEKDAY_WORD.search(word):
-        raise Stop(EXIT_ARGS, "args", f"요일로 말한 날은 손이 고르지 않는다: {text!r}. 다음: 말한 맥락으로 어느 날인지 정해 YYYY-MM-DD 로 준다 — "
-                                      f"{today_word()} · 날짜 표: {weeks_word(today)}", stepped=True)
+        raise Stop(EXIT_ARGS, "args", f"{head}요일로 말한 날은 손이 고르지 않는다: {text!r}. 다음: 말한 맥락으로 어느 날인지 정해 YYYY-MM-DD 로 "
+                                      f"준다 — {today_word()} · 날짜 표: {weeks_word(today)}", stepped=True)
     got = _real_date(word)
     if got is None:
-        raise Stop(EXIT_ARGS, "args", f"날은 {DAY_HELP} 가운데 하나로 준다: {text!r}. 다음: 그 꼴로 다시 준다({today_word()})", stepped=True)
+        raise Stop(EXIT_ARGS, "args", f"{head}날은 {DAY_HELP} 가운데 하나로 준다: {text!r}. 다음: 그 꼴로 다시 준다({today_word()})", stepped=True)
     return got
 
 
@@ -513,6 +625,28 @@ class NotYet:
     again: str = ""          # 거듭 주면 이 손가락을 바란 것으로 읽는 바꿀 것(표의 열쇠 · 그 인자는 거듭을 적는 Action 으로 받는다)
 
 
+class Again(argparse.Action):
+    """한 번만 받는 칸 — 거듭 주면 ``<dest>_again`` 을 세워 ``refuse_not_yet`` 이 그 손가락(``NotYet.again``)을 바란 것으로 읽게 한다.
+    argparse 기본은 뒤 값만 남겨 앞 값을 말없이 버린다."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            setattr(namespace, f"{self.dest}_again", True)
+        setattr(namespace, self.dest, values)
+
+
+def add_table_args(parser, starts: dict, changes: dict | None = None, not_yet: dict | None = None, *, metavar: str | None = None) -> None:
+    """하위 명령 하나에 표의 인자를 세운다 — 출발을 고르는 인자(``metavar`` 는 그 값의 이름) · 바꿀 것의 인자 · 아직 없는 손가락의
+    인자(받아 두었다가 세션 전에 멈춘다). 바꿀 것을 안 받는 끝은 ``changes`` · ``not_yet`` 을 안 준다. 안 준 인자는 다 None 이다(``given``)."""
+    for s in starts.values():
+        if s.takes:
+            parser.add_argument(s.takes, default=None, help=f"출발 — {s.word}", **({"metavar": metavar} if metavar else {}))
+    for rows, lead in ((changes or {}, ""), (not_yet or {}, "아직 없다 — ")):
+        for row in rows.values():
+            for flag, extra in row.flags:
+                parser.add_argument(flag, **{"default": None, "help": lead + row.word, **extra})
+
+
 def flag_dest(flag: str) -> str:
     """인자의 argparse 이름 — ``--add-to`` → ``add_to``."""
     return flag.lstrip("-").replace("-", "_")
@@ -553,6 +687,15 @@ def refuse_foreign(args, changes: dict, start: str, word: str) -> None:
             raise Stop(EXIT_ARGS, "args", f"「{word}」에는 「{c.name}」 손가락이 없다. 다음: {c.elsewhere}", stepped=True)
 
 
+def refuse_end(starts: dict, ends: dict, start: str, end: str) -> None:
+    """그 출발에 없는 끝이면 Stop(인자) — 이 출발의 끝과 출발을 고르는 인자를 댄다. 끝(``ends`` 의 값)의 꼴은 손마다 제 것이고 여기는 그
+    ``starts`` · ``word`` 칸만 읽는다."""
+    if start not in ends[end].starts:
+        here = " · ".join(k for k, e in ends.items() if start in e.starts)
+        raise Stop(EXIT_ARGS, "args", f"「{starts[start].word}」에서는 {end}({ends[end].word})를 못 한다 — 이 출발의 끝: {here}. 다음: 출발을 "
+                                      f"바꾸거나({' · '.join(s.takes or k for k, s in starts.items())}) 끝을 바꾼다", stepped=True)
+
+
 def refuse_missing(args, changes: dict, start: str, word: str, have=lambda c: False) -> None:
     """그 출발이 꼭 드는 손가락이 빠졌으면 Stop(인자). ``have(줄)`` 이 참이면 다른 인자가 그 줄을 채운 것이다."""
     missing = [c.flags[0][0] for c in changes.values() if start in c.need and not given(args, c) and not have(c)]
@@ -562,15 +705,17 @@ def refuse_missing(args, changes: dict, start: str, word: str, have=lambda c: Fa
 
 def change_lines(changes: dict, names: list, width: int, unmeasured_word: str = "") -> list[str]:
     """--help 지도의 「바꿀 것」 줄 — 손가락마다 출발별 표시(● 꼭 든다 · △ 받되 안 쟀다 · ○ 받는다 · — 없다)와 사람 말, 그 아래 — 의
-    자리 · △ 의 자리."""
-    lines, elsewhere = [], {}
+    자리 · △ 의 자리. 아래 두 자리는 같은 말을 한 줄에 손가락을 모아 낸다(△ 는 안 잰 출발이 같은 손가락끼리)."""
+    lines, elsewhere, unmeasured = [], {}, {}
     for c in changes.values():
         marks = " ".join(f"{k}{'●' if k in c.need else '△' if k in c.unmeasured else '○' if k in c.starts else '—'}" for k in names)
         lines.append(f"  {' · '.join(f for f, _ in c.flags):<{width}} {marks}   {c.word}")
         if c.elsewhere:
             elsewhere.setdefault(c.elsewhere, []).append(c.flags[0][0])
+        if c.unmeasured:
+            unmeasured.setdefault(tuple(c.unmeasured), []).append(c.flags[0][0])
     lines += [f"  — 의 자리({' · '.join(flags)}): {text}" for text, flags in elsewhere.items()]
-    lines += [f"  △ 의 자리({c.flags[0][0]} · {' · '.join(c.unmeasured)}): {unmeasured_word}" for c in changes.values() if c.unmeasured]
+    lines += [f"  △ 의 자리({' · '.join([*flags, *starts])}): {unmeasured_word}" for starts, flags in unmeasured.items()]
     return lines
 
 

@@ -2,7 +2,7 @@
 카드 하나 → 맡길 일과 남은 몫(`take_card`) · 카드로 서나 · 약속의 카드인가 · 시각을 여쭙나(`card_shaped` · `dated_card` · `asks_time`) ·
 보고 글 → 맡길 일(`tasks_of`) · 일정 넣기를 든 카드(`cards_of`), 맡길 일 하나 → 누를 수 있는 넣을 일정(`pressable_put`) · 창의 할 일 줄의
 꼴(`row_shape`). 파일 · 망에 닿지 않는다.
-꼴의 원본은 스킬 폴더의 `lane.md` 「보고 글의 꼴」 · 「맡길 일」이다.
+칸의 꼴은 스킬 폴더의 `lane.md` 「보고 글의 꼴」 · 「맡길 일」이, 종류마다의 값의 차례는 `task_kinds`(`window.py --help`)가 든다.
 """
 
 from __future__ import annotations

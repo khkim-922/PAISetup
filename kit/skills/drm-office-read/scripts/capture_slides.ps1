@@ -378,12 +378,6 @@ function Invoke-SlideShots {
     return $made
 }
 
-function Get-ShotPngs {
-    <# 찍은 장들의 PNG 경로 열. 셈 #>
-    param($Made)
-    $Made | ForEach-Object { $_.Png }
-}
-
 # ── 입구 — 문서함 문 → 번호 → 남긴 장 → 장 찍기 → 맺기 ──────────────────────────────
 # 문서함 문 · 번호 풀기는 앱을 띄우기 전이다
 $full = (Resolve-Path -LiteralPath $Path).Path
@@ -417,6 +411,6 @@ $officeJob = New-OfficeJob
 $made = @(Invoke-SlideShots -Full $full -Shoot $toShoot -OutRoot $outRoot -EdgeTag $edgeTag -Wait $Wait -SpawnedPids $spawnedPids -Job $officeJob)
 
 # 찍은 장을 한 번에 줄인다 — 못 줄인 장은 PNG 로 나가고 남긴 것으로 안 친다(위 「남긴 장 그림」)
-$converted = Convert-ShotsToWebp -Png @(Get-ShotPngs -Made $made) -MaxEdge $MaxEdge
+$converted = Convert-ShotsToWebp -Png @($made | ForEach-Object { $_.Png }) -MaxEdge $MaxEdge
 Set-ShotResults -Result $result -Made $made -Converted $converted
 Write-Shots -Slides $slideList -Result $result -KeptCount $keptCount -KeepDir $keepDir -OutDir $OutDir

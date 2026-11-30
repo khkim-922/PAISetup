@@ -1,8 +1,8 @@
 """일일 보고의 사람 없는 실행(정한 시각의 시계 · 맡긴 일)이 쓰는 이름 붙은 값 — 사용자 폴더의 파일 이름 · 시한 · 형제 스킬의 자리 · 띄운
 claude 의 울타리. `unattended/` 의 손이 다 여기서 읽는다.
 
-값마다 곁주석이 까닭을 든다. 스캔과 같은 사실을 드는 값(회사 메일 손의 자리 · 종료 값 · 시한 · 세션 답 낱말 · 「다음:」 말)은 스캔의 원본을
-바이트째 베낀 곁의 `hand_facts` 에서 다시 내보낸다 — 손으로 맞추지 않는다.
+값마다 곁주석이 까닭을 든다. 메일 비서들과 같은 사실을 드는 값(회사 메일 손의 자리 · 종료 값 · 시한 · 세션 답 낱말 · 「다음:」 말)은
+게이트가 원본에서 바이트째 베낀 곁의 `hand_facts` 에서 다시 내보낸다 — 손으로 맞추지 않는다.
 """
 
 from __future__ import annotations
@@ -11,7 +11,8 @@ import pathlib
 
 HERE = pathlib.Path(__file__).resolve().parent          # 이 폴더 — 사람 없는 실행의 입구 둘(clock.py · handed.py)이 선다
 SKILL_DIR = HERE.parent                                  # 일일 보고 스킬
-SKILLS_ROOT = SKILL_DIR.parent                           # 이 스킬과 형제 스킬(메일함 스캔 · 업무 파악 · 회사 메일)이 나란히 선 스킬 뿌리
+from secretary_base import skills_root  # noqa: E402
+SKILLS_ROOT = skills_root(pathlib.Path(__file__).resolve())   # 이 스킬과 형제 스킬(메일함 스캔 · 업무 파악 · 회사 메일)이 나란히 선 스킬 뿌리
 from brief_const import CLOCK_AT, CLOCK_ENTRY, DAY_FILE, HANDED_ENTRY, SCHEDULE_FILE  # noqa: E402,F401 — 입구 · 창이 읽는 파일의 이름(원본은 바탕)
 
 # ── 사용자 폴더 — 이 스킬의 파일은 사용자 폴더 바로 밑에 `daily-brief-` 머리로 선다(꼴의 원본은 references/DESIGN.md 「새 파일 이름」) ──
@@ -58,9 +59,7 @@ BRIEF_AT_DEFAULT = "07:30"               # 보고 시각표의 기본(서울) �
 BRIEF_WAIT_MIN = 270                     # 시각 하나가 사내 세션을 기다리는 가장 긴 틈(분) — 그 시각부터 다음 시각까지, 다음 시각이 더 멀면 이만큼까지
                                          # 띄우고 그 뒤 그 시각은 건너뛴다. 기본 07:30 이 12:00 까지 기다리던 것과 같은 값이다 — 아침 보고가 오후에
                                          # 서지 않고, 사내 인증을 하루 내내 두드리지 않는다. 어느 시각도 그날(서울 자정)을 넘겨 기다리지 않는다
-CLOCK_EVERY_MIN = 15                     # 시계 작업이 깨는 주기(분) — 거는 명령과 옮겨 받기가 늘 이 값으로 건다(옛 스캔의 주기를 베낀 시계도 이 값으로 다시 선다). 판은 보고 시각의 칸
-                                         # 안에서만 메일함을 읽어(스캔에 한 판을 청한다) 주기는 메일 서버의 부담이 아니라 보고가 얼마나 늦게 서나 ·
-                                         # 보고 창의 누름을 얼마나 늦게 거두나다
+from brief_const import CLOCK_EVERY_MIN  # noqa: E402,F401 — 시계 작업이 깨는 주기(값의 자리는 바탕 — 보고 창의 말도 같은 값을 읽는다)
 BRIEF_ROOM_MIN = 30                      # 시각마다 있어야 할 가장 짧은 틈(분) — 이보다 짧으면 거는 명령이 거절한다. 시계는 `CLOCK_EVERY_MIN` 분마다 깨어,
                                          # 틈이 이보다 짧으면 그 시각에 판이 하나도 안 돌아 날마다 조용히 안 뜬다
 BRIEF_UNTIL_ENV = "MAILBOX_SCAN_BRIEF_UNTIL"   # 검사가 기다림의 끝을 서울 시각 하나로 바꿀 때만 준다(`BRIEF_WAIT_MIN` 대신) — 하루 어느 때에 돌아도
@@ -82,8 +81,7 @@ LOGIN_SAID_CHARS = 200                    # status 가 옮겨 보이는 입구�
 # 처음 도는 판에 같은 입구의 돌려주는 문을 사람 없는 꼴로 한 번 부른다 — 평소 Edge 에 로그인을 다시 열고 쓸모가 끝난 EP 탭을 닫는다. 보고 창의
 # 「일정에 넣기」가 그 사이 그 세션에서 넣을 틈이다. 언제 부르고 언제 안 부르나는 `references/DESIGN.md` 「사람의 로그인을 돌려준다」가 든다
 from brief_const import GIVE_BACK_AFTER_MIN  # noqa: E402,F401 — 값의 자리는 바탕(보고 창의 말도 같은 값을 읽는다)
-GIVE_BACK_ARGS = ("--give-back", "--unattended")   # 그 문의 끝 줄(종료 0) — `given-back port-closed=N port-left=N ordinary-closed=N ordinary-kept=N`
-GIVE_BACK_TYPED = 4                       # 그 문의 4 — SSO 가 안 서는 로그온이라 아무것도 안 열고 안 닫았다(칠 사람이 없다) · 그날은 다시 안 부른다
+GIVE_BACK_ARGS = ("--give-back", "--unattended")   # 그 문의 끝 줄(종료 0) — 꼴은 ep-login 입구의 머리말이 든다(닫은 합은 `closed=` 칸)
 from brief_const import GIVE_BACK_TIMEOUT_S  # noqa: E402,F401 — 돌려주는 문 한 번의 시한(값의 자리는 바탕)
 GIVE_BACK_TASK_XML = "daily-brief-give-back.xml"   # 돌려줄 때에 한 번 깨는 작업의 정의 파일(작업 스케줄러에 건네고 남는다 — 다음에 덮어쓴다)
 WAKE_SLACK_S = 30                         # 그 작업이 깨는 때 — 돌려줄 때 뒤 이만큼(작업 스케줄러가 몇 초 일찍 깨도 그 판이 아직 이르다고 넘기지 않게)

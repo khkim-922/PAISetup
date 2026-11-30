@@ -1,0 +1,6 @@
+{
+  "unreadable_head": "[못 읽는 꼴]",
+  "data_ext": ".json",
+  "scan_shot_name": "scan-page-{0:D3}{1}.png",
+  "outline_head": "## 목차"
+}

@@ -47,13 +47,14 @@ import press_kinds as M  # noqa: E402
 import presses  # noqa: E402
 import state as V  # noqa: E402
 import store as S  # noqa: E402
+from secretary_base import utf8_out  # noqa: E402
 import window_door as D  # noqa: E402
 from brief_const import EXIT_FAIL, EXIT_NO_EDGE, EXIT_OK  # noqa: E402
 from report_reads import report_lines  # noqa: E402
 
 LINE = "- {title} — {when}보고 창에서 끝났다고 표시하셨습니다 [근거 메일](mail:{unid})"
 REOPEN_LINE = "- {title} — {when}보고 창에서 끝나지 않았다고 표시하셨습니다 [근거 메일](mail:{unid})"
-MARKS = ("done", "open", "later", "quiet", "clear")    # 표시의 값 — `assets/report.js` 가 적는 것. 옛 표시는 done(참 · 거짓)만 든다
+MARKS = (C.MARK_DONE, C.MARK_OPEN, C.MARK_LATER, C.MARK_QUIET, C.MARK_CLEAR)    # 표시의 값 — 창이 적는 것. 옛 표시는 done(참 · 거짓)만 든다
 
 NO_BRIEF = "거둘 자리가 없다 — {folder} 에 보고 글(brief-….md)이 없다. 창이 선 적이 없으니 표시도 없다"
 NOTHING_NEW = "거둘 표시가 없다 — 창에서 새로 누르신 것이 없다(남긴 표시 {n}건) · 보고 글 {latest}"
@@ -73,7 +74,7 @@ def mark_of(value: dict) -> str:
     """표시가 무엇을 누르신 것인가 — `mark`, 옛 표시는 done 이 거짓이면 open · 그 밖은 done. 꼴이 아니면 ""."""
     mark = value.get("mark")
     if mark is None:
-        return "open" if value.get("done") is False else "done"
+        return C.MARK_OPEN if value.get("done") is False else C.MARK_DONE
     return mark if mark in MARKS else ""
 
 
@@ -133,23 +134,23 @@ def take_mark(done: Sorted, prefs: P.Prefs, unid: str, value: dict, have: set[st
     when = when_of(value)
     words = dict(title=title_of(value), when=f"{when} " if when else "", unid=unid)
     at = E.pressed_at(value) or T.local_now()
-    if mark == "open":
+    if mark == C.MARK_OPEN:
         done.open_ids.add(unid)
         if unid not in back:
             done.reopen.append(REOPEN_LINE.format(**words))
-    elif mark == "done":
+    elif mark == C.MARK_DONE:
         done.done_ids.add(unid)
         P.drop_unid(prefs, unid)
         if unid in have:
             done.dup += 1
         else:
             done.add.append(LINE.format(**words))
-    elif mark == "later":
+    elif mark == C.MARK_LATER:
         done.aside.add(unid)
         done.n["later"] += 1
         P.put_later(prefs, P.LATER_LINE.format(title=words["title"], due=(at.date() + dt.timedelta(days=1)).isoformat(),
                                                when=T.day_words(at), where="보고 창에서", unid=unid))
-    elif mark == "quiet":
+    elif mark == C.MARK_QUIET:
         done.aside.add(unid)
         done.n["quiet"] += 1
         P.put_quiet(prefs, P.QUIET_FROM_WINDOW.format(title=words["title"], when=T.day_words(at), unid=unid))
@@ -319,8 +320,7 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """명령 입구 — 받은 문(누름 넣기 · 창 곁 · 돌려 적기)을 그 손에 나누고, 문이 없으면 거둔다(`gather`)."""
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    utf8_out()
     args = parser().parse_args(argv)
     folder = pathlib.Path(args.dir)
     if args.presses or args.watch:

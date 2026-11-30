@@ -23,7 +23,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-$PROCESS_NAMES = @('AcroRd32', 'Acrobat')     # Reader · Acrobat(Pro) — 둘 다 ProgId AcroExch.Document.*
+$PROCESS_NAMES = @('AcroRd32', 'Acrobat')     # Reader · Acrobat(Pro) — ProgId 는 default_app.py 의 .pdf 줄
 $TITLE_TAIL = ' - Adobe '                      # 창 제목 「<문서 이름> - Adobe Acrobat …」의 이음매
 $POLL_MS = 500
 $SETTLE_MS = 2000                              # Ctrl+W · 창 닫기 뒤 제목이 바뀔 때까지

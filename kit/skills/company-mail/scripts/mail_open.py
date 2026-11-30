@@ -40,6 +40,8 @@ URL_UNKNOWN = "메일함 주소를 세션으로 못 받았다({why}) — --url �
 CHANGE_REFUSED = "메일함을 바꿀 주소라 묻지 않았다(inbox.py 의 막기): {why}"   # 메일함 손이 바꾸는 주소를 막은 판
 MAILBOX_FAILED = "메일함에서 못 받았다: {why}"   # 메일함 손이 답을 못 받은 판 — 부르는 명령은 못 받은 것을 제 말로 댄다(stops_from_mail 의 failed)
 MAILBOX_CACHE_FILE = "mailbox.json"   # 받아 둔 메일함 주소 — 받아 둔 조직도와 같은 자리(``mail_kept.cache_dir``) · 세션 쿠키의 지문에 묶인다(``session_mark``)
+# 받아 둔 주소의 지문 머리 — 주소를 짓는 법이 바뀌면 바꿔, 옛 법으로 받아 둔 주소(물은 서버에 경로만 붙인 것)를 버린다
+MAILBOX_MARK = "mailbox-home-server"
 MAILFILE_NUMBER = re.compile(r"/(\d+)\.nsf$", re.IGNORECASE)   # 메일함 파일 번호 = 그 메일함을 쓰는 사람의 사번(<사번>.nsf)
 
 
@@ -133,11 +135,11 @@ def session_mark(server: str, session) -> str:
     host = server.split("//", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower()
     try:
         jar = ep_session.load_jar(session)
-    except ep_session.SessionFileError:
+    except ep_session.SessionMissing:
         return ""
     mine = sorted((c.name, c.value) for c in jar
                   if host == c.domain.lstrip(".").lower() or host.endswith("." + c.domain.lstrip(".").lower()))
-    return token("mailbox", server, mine) if mine else ""
+    return token(MAILBOX_MARK, server, mine) if mine else ""
 
 
 def kept_mailbox(mark: str) -> str:

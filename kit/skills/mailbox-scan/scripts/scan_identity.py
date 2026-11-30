@@ -23,12 +23,13 @@ import proc_base as P
 import scan_const as C
 import scan_diff as D
 import scan_time as tm
+from secretary_base import skills_root
 
 
 def find_identity(hand: pathlib.Path) -> pathlib.Path | None:
     """신원 명령의 자리 — `MAILBOX_SCAN_IDENTITY` → 회사 메일 손과 같은 스킬 뿌리. 없으면 None."""
     given = os.environ.get(C.IDENTITY_ENV, "").strip()
-    path = pathlib.Path(given).expanduser() if given else hand.resolve().parents[2] / C.IDENTITY_SKILL / pathlib.Path(*C.IDENTITY_SCRIPT)
+    path = pathlib.Path(given).expanduser() if given else skills_root(hand.resolve()) / C.IDENTITY_SKILL / pathlib.Path(*C.IDENTITY_SCRIPT)
     return path if path.is_file() else None
 
 

@@ -20,11 +20,17 @@ import unattended_store as st
 import clock as tm
 from detach import detached
 from launch_base import child_env, process_born
+from secretary_base import skills_root
+
+# 띄운 보고가 부르는 형제 손 — (자리 이름, 스킬, 스크립트). 회사 메일 손과 같은 스킬 뿌리에 나란히 깔린다. 그 스킬 폴더는 「<이름>_skill」 자리다
+SIBLINGS = (("directory", C.DIRECTORY_SKILL, C.DIRECTORY_SCRIPT), ("calendar", C.CALENDAR_SKILL, C.CALENDAR_SCRIPT),
+            ("identity", C.DIRECTORY_SKILL, C.IDENTITY_SCRIPT), ("approval", C.APPROVAL_SKILL, C.APPROVAL_SCRIPT),
+            ("meeting", C.MEETING_SKILL, C.MEETING_SCRIPT), ("ecm", C.ECM_SKILL, C.ECM_SCRIPT), ("drm", C.DRM_SKILL, C.DRM_SCRIPT))
 
 
 def places(hand: pathlib.Path | None, folder: pathlib.Path) -> dict[str, pathlib.Path]:
-    """띄운 보고가 쓰는 자리 — 손 · 주소록 손(신원 손도) · 일정 손 · 회의실 손 · 결재 손 · 형제 스킬 mailbox-scan 의 읽는 명령 · 보고 창 · 업무 파일의 쓰는 손 ·
-    스킬 폴더 · 사용자 폴더(`folder`). 없는 주소록 · 일정 · 회의실 · 결재 손은 뺀다."""
+    """띄운 보고가 쓰는 자리 — 손 · 형제 손(`SIBLINGS`) · 형제 스킬 mailbox-scan 의 읽는 명령 · 보고 창 · 업무 파일의 쓰는 손 · 스킬 폴더 ·
+    사용자 폴더(`folder`). 없는 형제 손은 뺀다."""
     scan_skill = C.SKILLS_ROOT / C.SCAN_SKILL
     got = {"home": folder, "reader": scan_skill / pathlib.Path(*C.SCAN_READER), "scan_skill": scan_skill,
            "brief_skill": C.SKILL_DIR, "work_skill": C.SKILLS_ROOT / C.WORK_SKILL,
@@ -32,27 +38,10 @@ def places(hand: pathlib.Path | None, folder: pathlib.Path) -> dict[str, pathlib
            "work_writer": C.SKILLS_ROOT / C.WORK_SKILL / pathlib.Path(*C.WORK_WRITER)}
     if hand is not None:
         got["mail"], got["mail_skill"] = hand, hand.parents[1]
-        directory = hand.parents[2] / C.DIRECTORY_SKILL / pathlib.Path(*C.DIRECTORY_SCRIPT)
-        if directory.is_file():
-            got["directory"], got["directory_skill"] = directory, directory.parents[1]
-        calendar = hand.parents[2] / C.CALENDAR_SKILL / pathlib.Path(*C.CALENDAR_SCRIPT)
-        if calendar.is_file():
-            got["calendar"], got["calendar_skill"] = calendar, calendar.parents[1]
-        identity = hand.parents[2] / C.DIRECTORY_SKILL / pathlib.Path(*C.IDENTITY_SCRIPT)
-        if identity.is_file():
-            got["identity"] = identity
-        approval = hand.parents[2] / C.APPROVAL_SKILL / pathlib.Path(*C.APPROVAL_SCRIPT)
-        if approval.is_file():
-            got["approval"], got["approval_skill"] = approval, approval.parents[1]
-        meeting = hand.parents[2] / C.MEETING_SKILL / pathlib.Path(*C.MEETING_SCRIPT)
-        if meeting.is_file():
-            got["meeting"], got["meeting_skill"] = meeting, meeting.parents[1]
-        ecm = hand.parents[2] / C.ECM_SKILL / pathlib.Path(*C.ECM_SCRIPT)
-        if ecm.is_file():
-            got["ecm"], got["ecm_skill"] = ecm, ecm.parents[1]
-        drm = hand.parents[2] / C.DRM_SKILL / pathlib.Path(*C.DRM_SCRIPT)
-        if drm.is_file():
-            got["drm"], got["drm_skill"] = drm, drm.parents[1]
+        for name, skill, script in SIBLINGS:
+            found = skills_root(hand) / skill / pathlib.Path(*script)
+            if found.is_file():
+                got[name], got[f"{name}_skill"] = found, found.parents[1]
     return got
 
 

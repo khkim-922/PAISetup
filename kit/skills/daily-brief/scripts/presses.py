@@ -51,7 +51,7 @@ import clock as T  # noqa: E402
 import unattended_link as L  # noqa: E402
 import store as S  # noqa: E402
 from oslock import OsLock  # noqa: E402
-from detach import detached_tries  # noqa: E402
+from detach import start_detached  # noqa: E402
 from records import (ADDED, ALREADY, ENTERING, FAILED, LEDGER_LOCK, MOVED, PAST, SESSION, UNSURE, read_ledger,  # noqa: E402
                      write_ledger)
 from hand_wanted import hand_wanted  # noqa: E402
@@ -59,11 +59,12 @@ from brief_put import PUT_KEY, Put, put_moment  # noqa: E402
 from brief_inline import APPROVAL as APPROVAL_ID, approvals_in  # noqa: E402
 from brief_tasks import cards_of  # noqa: E402
 from task_kinds import CAL, Cells  # noqa: E402
+from secretary_base import skills_root  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 TICKS = HERE / "ticks.py"
-CALENDAR = HERE.parents[1] / "company-calendar" / "scripts" / "company_calendar.py"   # 형제 스킬 — 스킬 홈에 나란히 깔린다
-APPROVAL = HERE.parents[1] / "company-approval" / "scripts" / "approval.py"          # 형제 스킬 — 결재 문서의 창을 띄우는 손(open)
+CALENDAR = skills_root(pathlib.Path(__file__).resolve()) / "company-calendar" / "scripts" / "company_calendar.py"   # 형제 스킬
+APPROVAL = skills_root(pathlib.Path(__file__).resolve()) / "company-approval" / "scripts" / "approval.py"          # 형제 스킬 — 결재 창을 띄우는 손(open)
 UNATTENDED = HERE.parent / C.UNATTENDED_DIR   # 같은 스킬의 사람 없는 실행 — 보고 시각 · 「자리 밖에서 보기」 · 맡긴 일의 명령(clock.py · handed.py)의 자리
 WAIT_STEP_S = 0.5                              # 다른 프로그램의 끝을 기다리는 동안 숨 표 · 맡긴 일을 돌보는 사이
 HAND_LOCK = "daily-brief-hand.lock"            # 창 곁의 손 하나 — 쥔 동안 산다. 둘째 손은 못 쥐고 바로 끝난다
@@ -86,16 +87,18 @@ WORDS = {
 MOVED_MINE = "앞서 넣으신 「{title}」 일정이 그 시각에 들어 넣지 않았습니다. " + TAIL
 MOVED_NEW = "보여 드린 뒤 그 시각에 「{title} {when}」 일정이 새로 들어 넣지 않았습니다. " + TAIL
 MOVED_ELSE = "보여 드린 뒤 일정이 달라져 넣지 않았습니다. " + TAIL
-# 일정 손의 종료 값 가운데 아무것도 안 바꾼 것이 확실한 셋(그 손 --help 의 범례 · 원본은 ep_command 의 EXIT_ARGS · EXIT_SESSION · EXIT_URL 의
-# 손사본) — 인자가 틀렸다 · 사내 세션이 없다 · 일정 앱 주소가 틀렸다. 다 넣기 전에 멈춘다. 그 밖의 실패는 들었는지 모른다
-EXIT_ARGS_CAL, EXIT_SESSION_CAL, EXIT_URL_CAL = 2, 3, 8
+# 곁의 손(일정 · 결재)의 멈춤 답(ep-login 바탕)이 대는 `error` 갈래 — 세션 없음, 그리고 일정 손이 넣기 전에 멈춰 아무것도 안 바꾼 까닭과
+# 그 말. 인자 오류는 argparse 가 JSON 없이 종료 2 로도 낸다(표준 라이브러리의 값). 그 밖의 실패는 들었는지 모른다
+SESSION_ERROR, ARGS_ERROR, URL_ERROR = "session", "args", "url"
+UNCHANGED = {ARGS_ERROR: "카드의 값을 일정 손이 받지 않았습니다", URL_ERROR: "일정 앱 주소를 찾지 못했습니다"}
+ARGPARSE_EXIT = 2
 
 
 # ── 일정 손 ─────────────────────────────────────────────────────────────────
 
 def run_calendar(put: Put, preview: bool = False) -> tuple[int | None, dict]:
     """일정 손 한 번 — 넣기(카드의 값과 열쇠 그대로), `preview` 면 같은 값의 미리 보기(일정을 안 바꾼다 — 그 판과 열쇠를 받는다. 넣기는 같은
-    값으로 같은 판을 다시 지어 열쇠를 견준다). (종료 값 · 답) — 손을 못 띄웠으면 (None, {}), 시한을 넘겼으면 (-1, {})."""
+    값으로 같은 판을 다시 지어 열쇠를 견준다). (종료 값 · 답) — 손을 못 띄웠으면 (None, {message}), 시한을 넘겼으면 (`unattended_link.TIMED_OUT`, {})."""
     if not CALENDAR.is_file():
         return None, {"message": "일정 스킬이 곁에 없습니다"}
     cmd = P.python_argv(CALENDAR, "preview" if preview else "add", "--title", put.title, "--start", put.start, "--end", put.end)
@@ -103,17 +106,10 @@ def run_calendar(put: Put, preview: bool = False) -> tuple[int | None, dict]:
     cmd += ["--private"] if put.private else []
     cmd += [] if preview else ["--confirm", put.key]
     try:
-        proc = subprocess.Popen(cmd, **piped())
+        code, out = run_waited(lambda: subprocess.Popen(cmd, **piped()), PREVIEW_TIMEOUT_S if preview else CALENDAR_TIMEOUT_S)
     except OSError as exc:
         return None, {"message": f"일정 손을 못 띄웠습니다({type(exc).__name__})"}
-    got = wait_out(proc, PREVIEW_TIMEOUT_S if preview else CALENDAR_TIMEOUT_S)
-    if got is None:
-        return -1, {}
-    try:
-        answer = json.loads(got.decode("utf-8", "replace"))
-    except ValueError:
-        answer = {}
-    return proc.returncode, answer if isinstance(answer, dict) else {}
+    return code, answer_of(out)
 
 
 def moved_words(answer: dict, card_text: str, ledger: dict) -> str:
@@ -131,24 +127,23 @@ def moved_words(answer: dict, card_text: str, ledger: dict) -> str:
 
 
 def outcome(code: int | None, answer: dict, card_text: str, ledger: dict) -> tuple[str, str]:
-    """일정 손의 끝 → (끝, 사람에게 할 말). 들었는지 모르는 끝(시한 · 손 오류 · 모르는 답)은 다 「확인 안 됨」이다 — 다시 넣으면 두 벌이 든다."""
+    """일정 손의 끝 → (끝, 사람에게 할 말) — 답의 칸(`error` · `state`)으로 가른다. 들었는지 모르는 끝(시한 · 손 오류 · 모르는 답)은 다
+    「확인 안 됨」이다 — 다시 넣으면 두 벌이 든다."""
     if code is None:
         return FAILED, WORDS[FAILED].format(why=answer.get("message") or "일정 손을 못 띄웠습니다")
-    if code == EXIT_SESSION_CAL:
+    error = answer.get("error") or (ARGS_ERROR if code == ARGPARSE_EXIT and not answer else "")
+    if error == SESSION_ERROR:
         return SESSION, WORDS[SESSION]
-    if code == EXIT_ARGS_CAL:                      # 세션 전에 멈췄다 — 아무것도 안 바꿨다
-        return FAILED, WORDS[FAILED].format(why="카드의 값을 일정 손이 받지 않았습니다")
-    if code == EXIT_URL_CAL:                       # 일정 앱 주소를 못 읽어 넣기 전에 멈췄다
-        return FAILED, WORDS[FAILED].format(why="일정 앱 주소를 찾지 못했습니다")
-    state = answer.get("state") if code == 0 else None
-    if state == MOVED and (answer.get("preview") or {}).get("already"):
-        state = ALREADY                            # 판이 달라진 까닭이 그 일정이 이미 든 것이다 — 일정 손은 열쇠를 먼저 견줘 moved 로 낸다
+    if error in UNCHANGED:
+        return FAILED, WORDS[FAILED].format(why=UNCHANGED[error])
+    state = answer.get("state")
+    if state == MOVED:                             # 보인 판과 달라 안 넣었다 — 답의 지금 판에서 무엇이 달라졌나를 짚는다
+        return MOVED, moved_words(answer, card_text, ledger)
+    state = state if code == 0 else None
     if state == ADDED:
         return ADDED, WORDS[ADDED].format(when=T.moment_words(T.seoul_now()))
     if state == ALREADY:
         return ALREADY, WORDS[ALREADY]
-    if state == MOVED:
-        return MOVED, moved_words(answer, card_text, ledger)
     return UNSURE, WORDS[UNSURE]
 
 
@@ -357,7 +352,7 @@ def collect_puts(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand") -
 
 # ── 자리 밖에서 보기 ────────────────────────────────────────────────────────
 
-def run_unattended(folder: pathlib.Path, args: list[str], timeout: float) -> tuple[int | str | None, str]:
+def run_unattended(folder: pathlib.Path, args: list[str], timeout: float) -> tuple[int | None, str]:
     """사람 없는 실행의 명령 한 번(`unattended/<args[0]> <args[1:]> --dir <사용자 폴더>`) — (종료 값, 표준 출력). 못 띄웠거나 입구가 없으면
     (None, ""), 시한을 넘겼으면 (`unattended_link.TIMED_OUT`, "") — 그 프로세스는 끊는다. 기다리는 동안 숨 표 · 맡긴 일을 돌본다(`wait_out`)."""
     entry = UNATTENDED / args[0]
@@ -365,11 +360,27 @@ def run_unattended(folder: pathlib.Path, args: list[str], timeout: float) -> tup
         return None, ""
     cmd = P.python_argv(entry, *args[1:], "--dir", str(folder))
     try:
-        proc = subprocess.Popen(cmd, **piped())
+        code, out = run_waited(lambda: subprocess.Popen(cmd, **piped()), timeout)
     except OSError:
         return None, ""
+    return code, out.decode("utf-8", "replace")
+
+
+def run_waited(start: Callable[[], subprocess.Popen], timeout: float) -> tuple[int, bytes]:
+    """`start()` 가 띄운 곁의 파이썬 손 하나가 끝나기를 기다린다 — (종료 값, 표준 출력). 시한을 넘기면 끊고 (`unattended_link.TIMED_OUT`, b"").
+    띄우는 명령줄은 부르는 쪽이 정해 둔 스크립트로 든다(검사의 띄우는 자리 표가 함수마다 잰다) — 못 띄우면 `start` 의 OSError 를 그대로 낸다."""
+    proc = start()
     got = wait_out(proc, timeout)
-    return (L.TIMED_OUT, "") if got is None else (proc.returncode, got.decode("utf-8", "replace"))
+    return (L.TIMED_OUT, b"") if got is None else (proc.returncode, got)
+
+
+def answer_of(out: bytes) -> dict:
+    """곁의 손이 표준 출력에 낸 JSON 답 하나 — 꼴이 아니면 빈 사전."""
+    try:
+        answer = json.loads(out.decode("utf-8", "replace"))
+    except ValueError:
+        return {}
+    return answer if isinstance(answer, dict) else {}
 
 
 def piped() -> dict[str, Any]:
@@ -453,25 +464,16 @@ def collect_ask(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand") ->
     taken = {**row, "taken": T.stamp(T.seoul_now())}
     if not tab.swap(kind.key, raw, json.dumps(taken, ensure_ascii=False)):
         return ""
-    beaten = [time.monotonic()]
-
-    def tick() -> None:                            # VS Code 가 뜨기를 기다리는 동안에도 숨 표를 적고 맡긴 일을 돌본다 — 창이 손을 없다고 읽지 않게
-        ticker[0]()
-        if time.monotonic() - beaten[0] >= C.HAND_BEAT_S:
-            try:
-                tab.write([beat_row()], quiet=True)
-            except E.EdgeGone:
-                pass
-            beaten[0] = time.monotonic()
-    state, said = kind.job(folder, words, page, session if session in hand.runs.sessions() else "", tick)
+    # VS Code 가 뜨기를 기다리는 동안에도 손의 돌봄(`Hand.tend` — 숨 표 · 맡긴 일)을 부른다 — 창이 손을 없다고 읽지 않게
+    state, said = kind.job(folder, words, page, session if session in hand.runs.sessions() else "", ticker[0])
     tab.write([[kind.key, json.dumps(kind.back(taken, state, said), ensure_ascii=False)]])
     return f"{kind.name} — {state}"
 
 
 # ── 결재 창 열기 ────────────────────────────────────────────────────────────
-APPR_OPENED, APPR_FAILED, APPR_SESSION = "opened", "failed", "session"
+APPR_OPENED, APPR_FAILED, APPR_SESSION = C.OPENED, "failed", "session"
 APPR_WORDS = {
-    APPR_OPENED: "평소 Edge 에 결재 창을 띄웠습니다 — 결재 · 반려는 그 창에서 누르시면 됩니다",
+    APPR_OPENED: "결재 창을 띄웠습니다 — 결재 · 반려는 그 창에서 누르시면 됩니다. 띄운 자리: {where}",   # 자리는 결재 손의 답(`where` — 그 손이 고른 Edge)
     APPR_SESSION: "사내 로그인이 끊겨 결재 창을 못 띄웠습니다 — 대화에서 「EP 로그인 해 줘」 하신 뒤 다시 누르시면 됩니다",
     APPR_FAILED: "결재 창을 못 띄웠습니다 — {why}. 대화에서 「그 결재 창 띄워 줘」 하시면 띄웁니다",
 }
@@ -496,14 +498,10 @@ def approval_done(proc, started: float) -> tuple[str, str] | None:
         proc.kill()
         proc.communicate()
         return APPR_FAILED, APPR_WORDS[APPR_FAILED].format(why="시한 안에 끝나지 않았습니다")
-    try:
-        answer = json.loads(proc.communicate()[0].decode("utf-8", "replace"))
-    except ValueError:
-        answer = {}
-    answer = answer if isinstance(answer, dict) else {}
+    answer = answer_of(proc.communicate()[0])
     if proc.returncode == 0 and answer.get("state") == "opened":
-        return APPR_OPENED, APPR_WORDS[APPR_OPENED]
-    if answer.get("error") == "session":           # 결재 손의 답이 대는 갈래(ep_command 의 멈춤 답) — 종료 값을 옮겨 적지 않는다
+        return APPR_OPENED, APPR_WORDS[APPR_OPENED].format(where=answer.get("where") or "결재 손이 대지 않았다")
+    if answer.get("error") == SESSION_ERROR:
         return APPR_SESSION, APPR_WORDS[APPR_SESSION]
     why = str(answer.get("message") or "결재 손이 답하지 않았습니다").split(". 다음:")[0]
     return APPR_FAILED, APPR_WORDS[APPR_FAILED].format(why=why)
@@ -656,18 +654,13 @@ def start_hand(folder: pathlib.Path) -> bool | None:
         return False
     probe.release()
     cmd = P.python_argv(TICKS, "--dir", str(folder), "--watch")
-    for kw in detached_tries():                    # 띄운 쪽이 작업 묶음(job) 안이면 그 묶음이 끝날 때 함께 끊기지 않게 — 묶음이 안 놓아 주면 그대로
-        try:
-            subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
-                             cwd=str(folder), **kw)
-            return True
-        except OSError:
-            continue
-    return None
+    failed = start_detached(lambda kw: subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                                         close_fds=True, cwd=str(folder), **kw))
+    return True if failed is None else None
 
 
 def beat_row() -> list[str]:
-    """창 곁의 손이 살아 있다는 숨 표 한 줄 — 창은 `brief_const.HAND_BEAT_S` 의 세 배 넘게 이것이 없으면 손이 없다고 본다."""
+    """창 곁의 손이 살아 있다는 숨 표 한 줄 — 창은 `brief_const.HAND_STALE_S` 넘게 이것이 없으면 손이 없다고 본다."""
     return [C.HAND_KEY, json.dumps({"beat": T.stamp(T.seoul_now()), "pid": os.getpid()})]
 
 

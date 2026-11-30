@@ -36,11 +36,10 @@ EP_LOGIN_SCRIPTS = pathlib.Path(__file__).resolve().parent.parent.parent / "ep-l
 if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.append(str(EP_LOGIN_SCRIPTS))
 import ep_session  # noqa: E402 — 형제 스킬의 자리를 넣은 뒤에 싣는다
+from ep_session import AppError, SessionExpired, SessionMissing  # noqa: E402
 
 APP_ROOT = os.environ.get("CBSOP_ROOT", "https://cbsop.poscofuturem.com").rstrip("/")
-SSO_PAGE = os.environ.get("CBSOP_SSO_PAGE",
-                          "http://swpsso.posco.net/idms/U61/jsp/redirectSMSP.jsp?redir_url="
-                          + urllib.parse.quote(APP_ROOT, safe=""))
+SSO_PAGE = os.environ.get("CBSOP_SSO_PAGE", f"{ep_session.SSO_HANDOVER}?redir_url=" + urllib.parse.quote(APP_ROOT, safe=""))
 LANDING = "/main/main.do"          # 들어가기가 선 302 의 자리
 TIMEOUT = 60                       # 묻기 하나의 시한 — 큰 범주의 전체 목록이 수십 초 걸린다(잰 값은 ``references/SOURCES.md``)
 SEARCH_TIMEOUT = 180               # 본문 검색의 시한 — 흔한 낱말이면 수십 초 걸려 목록보다 넉넉히 둔다
@@ -56,23 +55,13 @@ GRADES = {"기밀": "SEC", "사외비A/비공개": "APR", "사외비A": "ADE", "
 IMAGE_PATH = re.compile(r"/uploads/output/[^/?#]+/[^/?#]+/media/[^/?#]+")   # 본문 그림의 잰 꼴 — 앱 호스트의 그림 주소는 이 꼴 하나다(``references/SOURCES.md``)
 
 
-class AppError(Exception):
-    """사규 앱의 손이 낸 실패 — 앱이 거절했거나 답이 꼴이 아니거나 앱에 못 닿았다."""
-    pass
-
-
-class SessionMissing(AppError):
-    """세션 파일이 없거나 못 읽는다 — 받는 손(스킬 ep-login)을 부를 자리다."""
-    pass
-
-
-class SessionExpired(AppError):
-    """사내 세션이 끊겼거나 앱이 안 들였다 — 받는 손을 다시 부를 자리다."""
-    pass
-
-
 class Refused(AppError):
     """잰 꼴 밖의 주소라 묻지 않았다."""
+
+
+def not_let_in(where: str) -> SessionExpired:
+    """앱이 들어가기를 다른 곳(``where``)으로 넘겼다 — 사내 세션이 끊긴 것이다."""
+    return SessionExpired(f"사규 앱이 들이지 않았다({where})")
 
 
 class App:
@@ -86,60 +75,51 @@ class App:
         self._in = False
         self._me: str | None = None        # 쓰는 사람의 사번 — ``me`` 가 한 번 받는다
 
-    def _get(self, url: str, data: dict | None = None, timeout: float | None = None) -> str:
-        """주소 하나를 (``data`` 를 주면 폼 POST 로) 열어 받은 글자 — 넘김 · 거절 · 못 닿음은 그대로 올리고 손의 예외로 옮기는 것은 부르는 쪽이다."""
+    def _get(self, url: str, data: dict | None = None, timeout: float | None = None, *, raw: bool = False) -> str | bytes:
+        """주소 하나를 (``data`` 를 주면 폼 POST 로) 열어 받은 글자(``raw`` 면 바이트) — 넘김 · 거절 · 못 닿음은 그대로 올린다(SSO 넘김
+        화면은 ``ep_session.sso_fields`` 가, 앱의 자리는 ``_reach`` 가 손의 예외로 옮긴다)."""
         body = None if data is None else urllib.parse.urlencode(data).encode()
         req = urllib.request.Request(url, data=body, headers={"User-Agent": UA})
         with self._open(req, timeout=timeout or self._timeout) as r:
-            return r.read().decode("utf-8", "replace")
+            got = r.read()
+        return got if raw else got.decode("utf-8", "replace")
+
+    def _reach(self, url: str, data: dict | None = None, timeout: float | None = None, *, moved, refused=None,
+               raw: bool = False) -> str | bytes | None:
+        """앱의 주소 하나를 열어 받은 글자(``raw`` 면 바이트) — 실패를 손의 예외로 옮기는 한 자리. 넘기면 ``moved(넘긴 자리)`` 가 낸 예외를
+        올린다(None 을 내면 그 넘김이 곧 답이라 None). HTTP 거절은 ``refused(코드)`` 가 낸 예외이고, ``refused`` 가 없으면 못 닿음과 같다.
+        못 닿으면 AppError."""
+        try:
+            return self._get(url, data, timeout, raw=raw)
+        except ep_session.Redirected as exc:
+            error = moved(exc.location)
+            if error is None:
+                return None
+            raise error from exc
+        except (urllib.error.URLError, OSError) as exc:
+            if refused and isinstance(exc, urllib.error.HTTPError):
+                raise refused(exc.code) from exc
+            raise AppError(f"사규 앱에 못 닿았다: {exc}") from exc
 
     # ── 들어가기 ─────────────────────────────────────────────────────────
     def login(self) -> None:
         """앱에 들어간다 — SSO 넘김 화면의 토큰을 앱 뿌리에 넘겨 EP 열쇠를 받고, 그 열쇠로 ``test_login.do`` 가 첫 화면(``LANDING``)으로 넘기면 들어간 것이다. 못 들어가면 SessionExpired, 못 닿으면 AppError."""
-        try:
-            page = self._get(SSO_PAGE)
-        except ep_session.Redirected as exc:
-            raise SessionExpired(f"SSO 넘김 화면이 다른 곳으로 보냈다({exc.location}) — 사내 세션이 끊겼다") from exc
-        except urllib.error.HTTPError as exc:
-            raise SessionExpired(f"SSO 넘김 화면이 {exc.code} 로 답했다 — 사내 세션이 끊겼다") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"SSO 서버에 못 닿았다: {exc}") from exc
-        form = ep_session.sso_form(page)
-        if not form.get("ssoToken"):
-            raise SessionExpired("SSO 넘김 화면에 토큰이 없다 — 사내 세션이 끊겼다")
-        try:
-            hand = self._get(APP_ROOT + "/", form)
-        except ep_session.Redirected as exc:
-            raise SessionExpired(f"사규 앱이 들이지 않았다({exc.location})") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"사규 앱에 못 닿았다: {exc}") from exc
-        key = EP_KEY.search(hand)
+        form = ep_session.sso_fields(lambda: self._get(SSO_PAGE), SessionExpired, AppError)
+        key = EP_KEY.search(self._reach(APP_ROOT + "/", form, moved=not_let_in))
         if not key:
             raise SessionExpired("사규 앱이 EP 열쇠를 안 냈다 — 사내 세션이 끊겼다")
-        try:
-            self._get(f"{APP_ROOT}/test/test_login.do?aes={urllib.parse.quote(key.group(1), safe='')}")
-        except ep_session.Redirected as exc:
-            if urllib.parse.urlsplit(exc.location).path == LANDING:
-                self._in = True
-                return
-            raise SessionExpired(f"사규 앱이 들이지 않았다({exc.location})") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"사규 앱에 못 닿았다: {exc}") from exc
-        raise SessionExpired("사규 앱이 들어가기에 답만 하고 넘기지 않았다")
+        if self._reach(f"{APP_ROOT}/test/test_login.do?aes={urllib.parse.quote(key.group(1), safe='')}",
+                       moved=lambda where: None if urllib.parse.urlsplit(where).path == LANDING else not_let_in(where)) is not None:
+            raise SessionExpired("사규 앱이 들어가기에 답만 하고 넘기지 않았다")
+        self._in = True
 
     # ── 부르기 ───────────────────────────────────────────────────────────
     def screen(self, path: str, data: dict | None = None, timeout: float | None = None) -> str:
         """앱의 한 자리를 들어간 세션으로 받아 글자 그대로 — data 가 있으면 폼 POST, 없으면 GET. 끊긴 세션 · 거절 · 못 닿음을 손의 예외로."""
         if not self._in:
             self.login()
-        try:
-            return self._get(APP_ROOT + path, data, timeout)
-        except ep_session.Redirected as exc:
-            raise SessionExpired(f"사규 앱 세션이 끊겼다({exc.location})") from exc
-        except urllib.error.HTTPError as exc:
-            raise AppError(f"사규 앱이 {exc.code} 로 거절했다: {path}") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"사규 앱에 못 닿았다: {exc}") from exc
+        return self._reach(APP_ROOT + path, data, timeout, moved=lambda where: SessionExpired(f"사규 앱 세션이 끊겼다({where})"),
+                           refused=lambda code: AppError(f"사규 앱이 {code} 로 거절했다: {path}"))
 
     def call(self, path: str, data: dict | None = None, timeout: float | None = None):
         """앱의 JSON 자리 하나를 폼 POST 로 부르고 답 JSON 을 낸다 — 답이 JSON 이 아니면 AppError."""
@@ -151,8 +131,8 @@ class App:
 
     # ── 읽기 ─────────────────────────────────────────────────────────────
     def menus(self) -> list:
-        """맨 위 범주 — [{menuIdx, menuName, openYn, …}]."""
-        return self.call("/main/ajax/getMainMenuList.do")["mainmenuList"]
+        """맨 위 범주 가운데 공개된 것(``openYn`` 이 Y 이거나 없다) — [{menuIdx, menuName, openYn, …}]."""
+        return [m for m in self.call("/main/ajax/getMainMenuList.do")["mainmenuList"] if m.get("openYn", "Y") == "Y"]
 
     def all_in(self, menu_idx: int) -> list:
         """한 범주 아래 문서 전부(화면의 「EXCEL」 이 받는 목록) — [{processIdx, processName, categoriName0..3, …}]."""
@@ -178,15 +158,8 @@ class App:
             raise Refused(f"경로에 「..」 이 든 그림 주소라 묻지 않는다({parts.path[:40]}) — 화면에서 본다")
         if f"{parts.scheme}://{parts.netloc}".lower() != APP_ROOT.lower() or parts.query or not IMAGE_PATH.fullmatch(parts.path):
             raise Refused(f"사규 앱의 본문 그림 꼴이 아니라 묻지 않는다({parts.hostname or '주소 없음'}{parts.path[:40]}) — 화면에서 본다")
-        try:
-            with self._open(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=self._timeout) as r:
-                return r.read()
-        except ep_session.Redirected as exc:
-            raise AppError(f"그림 주소가 다른 곳으로 보냈다({exc.location})") from exc
-        except urllib.error.HTTPError as exc:
-            raise AppError(f"사규 앱이 그림을 {exc.code} 로 거절했다") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"사규 앱에 못 닿았다: {exc}") from exc
+        return self._reach(url, raw=True, moved=lambda where: AppError(f"그림 주소가 다른 곳으로 보냈다({where})"),
+                           refused=lambda code: AppError(f"사규 앱이 그림을 {code} 로 거절했다"))
 
     def info(self, process_idx: int) -> dict:
         """문서 한 건 — ProcessInfo[0](메타 · 본문 HTML) · searchTobe(최근 개정의 바뀐 자리) · searchProcessFileList(첨부) ·

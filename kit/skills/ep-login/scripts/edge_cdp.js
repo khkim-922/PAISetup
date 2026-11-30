@@ -13,7 +13,8 @@
 //     달라 손이 준다). 여기서 던지는 오류는 Error 에 ``code`` 로 그 값을 단다 — 손의 끝이 그 값으로 끝난다
 //   - devtools(path) — 사내 세션이 사는 Edge 의 디버깅 포트(127.0.0.1)에 물은 /json/… 답(JSON). 못 받으면 noEdge — 사람에게 사내 창을
 //     띄우는 손이 그 Edge 를 받는 한 자리다. noEdge 를 받은 손이 무엇을 하나는 그 함수의 머리말이 든다
-//   - connect(wsUrl) — CDP 한 줄 {send, on, off, close}. 못 열면 noEdge
+//   - connect(wsUrl, openSeconds) — CDP 한 줄 {send, on, off, close}. 못 열거나 openSeconds(주면) 안에 안 열리면 noEdge. 진 답을
+//     답으로 넘길 손은 send 의 거절을 제가 받는다
 //     send(method, params, sessionId, limit) 는 답의 result 를 낸다. Edge 가 오류로 답하면 fail 「method: Edge 의 말」, ``limit`` 초
 //     (안 주면 줄의 시한 ``seconds``, 그것도 안 주면 REPLY_SECONDS) 안에 답이 없으면 fail 「method: N 초 안에 답이 없다 — 그 탭이 멈췄다」
 //     on(f) 는 답이 아닌 글(사건)마다 f(글) 을 부르고, off(f) 는 그 귀를 뗀다
@@ -70,10 +71,11 @@ function edgeLine({fail, noEdge, seconds = REPLY_SECONDS}) {
     }
   }
 
-  // CDP 한 줄 — 보내고 답을 기다린다. 사건은 on 으로 받고 off 로 그만 받는다
-  function connect(wsUrl) {
+  // CDP 한 줄 — 보내고 답을 기다린다. 사건은 on 으로 받고 off 로 그만 받는다. openSeconds 를 주면 그 안에 안 열린 줄은 닫고 noEdge 로 멈춘다
+  function connect(wsUrl, openSeconds) {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(wsUrl);
+      const opening = openSeconds && setTimeout(() => { try { ws.close(); } catch {} reject(stop(noEdge, 'Edge 의 디버깅 줄이 안 열렸다')); }, openSeconds * 1000);
       let id = 0;
       const wait = {}, handlers = [];
       const cdp = {
@@ -94,8 +96,8 @@ function edgeLine({fail, noEdge, seconds = REPLY_SECONDS}) {
         if (m.id && wait[m.id]) { wait[m.id](m); delete wait[m.id]; return; }
         handlers.slice().forEach(f => f(m));   // 사본을 돈다 — 받는 귀가 도중에 저를 떼도(off) 그 사건이 다른 귀를 건너뛰지 않는다
       };
-      ws.onopen = () => resolve(cdp);
-      ws.onerror = () => reject(stop(noEdge, 'Edge 의 디버깅 줄이 끊겼다'));
+      ws.onopen = () => { clearTimeout(opening); resolve(cdp); };
+      ws.onerror = () => { clearTimeout(opening); reject(stop(noEdge, 'Edge 의 디버깅 줄이 끊겼다')); };
     });
   }
 

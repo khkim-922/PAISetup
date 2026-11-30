@@ -1,10 +1,11 @@
-"""메일함에서 바꾼 것을 적어 두고, 되돌릴 차례를 낸다 — 회사 메일 스킬의 미리 보기와 실행이 낸 글을 받는다. 메일함에는 닿지 않는다.
+"""메일함에서 바꾼 것을 적어 두고, 되돌릴 차례를 낸다 — 회사 메일 스킬의 미리 보기와 실행이 `--json` 으로 낸 답을 받는다. 메일함에는
+닿지 않는다.
 
-    <미리 보기> | python -X utf8 journal.py show <종류> --piece <n> [--why <무리 · 까닭>] [--to <폴더>]   안의 조각 n 으로 적고 보인다
+    <미리 보기 --json> | python -X utf8 journal.py show <종류> --piece <n> [--why <무리 · 까닭>] [--to <폴더>]   안의 조각 n 으로 적고 보인다
     python -X utf8 journal.py shown                     적어 둔 안 — show 가 보인 줄을 조각마다 그대로(읽기만)
     python -X utf8 journal.py plans [--most N]          적어 둔 안들 — 아직 안 바꾼 조각의 받을 자리 · 메일 번호 · 까닭(읽기만 · 새것부터)
-    <미리 보기> | python -X utf8 journal.py hold <종류> [--shown <n>] [--undoes <기록 번호>]   잡아 두고 실행 줄을 낸다
-    <실행>      | python -X utf8 journal.py done
+    <미리 보기 --json> | python -X utf8 journal.py hold <종류> [--shown <n>] [--undoes <기록 번호>]   잡아 두고 실행 줄을 낸다
+    <실행 --json>      | python -X utf8 journal.py done
     python -X utf8 journal.py drop                      사람이 안 하기로 하신 미리 보기를 놓는다 — 실행하지 않았을 때만
     python -X utf8 journal.py log [--most N]            바꾼 것의 기록 — 새것부터
     python -X utf8 journal.py mails [<기록 번호> …]     바꾼 메일 — 기록마다 메일 번호 · 원래 자리 → 간 자리(읽기만 · 옛것부터)
@@ -12,13 +13,11 @@
     (`show` · `hold` · `done` 은 `--in <파일>` 로도 받는다)
 
 종류 — move(메일 옮기기) · trash(휴지통으로) · restore(휴지통에서 되살리기) · folder-create · folder-delete · rule-add · rule-edit ·
-rule-delete. 메일 번호 · 받을 자리 · 확인 열쇠는 미리 보기에서 읽는다 — 메일 줄 끝의 번호 · 머리의 받을 자리 · 「확인 열쇠:」 줄. 따로
-주지 않는다. `--to` 는 옮길 폴더를 같은 안의 앞 조각이 만들어 휴지통 미리 보기를 옮기기 조각으로 적을 때(`show move`)만 준다. 옛 꼴대로
-메일 번호 · `--to` · `--inbox` 를 주면 미리 보기와 같은지만 대고, 다르면 잡지 않는다.
+rule-delete. 메일 번호 · 받을 자리 · 확인 열쇠는 미리 보기의 답에서 읽는다(`mails` · `to` · `key`). 따로 주지 않는다. `--to` 는 옮길 폴더를 같은 안의 앞 조각이 만들어 휴지통 미리 보기를 옮기기 조각으로 적을 때(`show move`)만 준다.
 
 명령마다 무엇을 대나는 `references/DESIGN.md` 「명령마다 하는 일」이 든다.
 
-남기는 것 — 사용자 폴더(`journal_store.home`)의 기록(덧붙이기만) · 잡아 둔 바꿈 · 보여 드린 안의 조각 · 적어 둔 안들(덧붙이기만) — 파일
+남기는 것 — 사용자 폴더(`secretary_base.home`)의 기록(덧붙이기만) · 잡아 둔 바꿈 · 보여 드린 안의 조각 · 적어 둔 안들(덧붙이기만) — 파일
 이름은 `journal_const.py` 의 `LOG_FILE` · `HELD_FILE` · `SHOWN_FILE` · `PLANS_FILE`. 기록 · 잡아 둔 바꿈 · 적어 둔 안들은 메일 번호 · 자리 · 폴더 경로 · 규칙의 판(안들은 조각의 까닭 한 줄도)만
 적고 제목 · 보낸 분 · 본문은 안 적는다. 안의 조각은 손의 메일 줄(제목 · 보낸 분)도 든다 — 안을 지은 쪽과 사용자께 보이는 쪽이 달라도 같은
 줄이 서게. 다음 안의 1번 조각이 덮는다 — 덮인 안의 메일 번호는 적어 둔 안들에 남는다.
@@ -26,9 +25,8 @@ rule-delete. 메일 번호 · 받을 자리 · 확인 열쇠는 미리 보기에
 종료 값 — 0 됐다 · 1 못 했다(꼴이 다르다 · 보여 드린 조각과 다르다 · 실행의 글이 잡아 둔 바꿈과 다르다 · 잡아 둔 것이 없다 · 그런
 기록이 없다 — 다음 걸음을 끝 줄이 말한다) · 2 인자가 틀렸다.
 
-⚠ 실행의 「됐다」 줄은 끝의 확인 열쇠로 잡아 둔 미리 보기에 잇는다. 열쇠는 미리 보기가 본 판의 지문이라, 같은 판에서 다시 한 같은
-바꿈(지운 폴더를 다시 만들기 · 되돌린 메일을 다시 옮기기)의 실행 글은 앞의 것과 열쇠가 같아 가르지 못한다. 열쇠가 없는 「됐다」 줄
-(갱신 전의 손)은 메일 수 · 받을 자리 · 폴더 경로로 대고, 규칙은 안 댄다.
+⚠ 실행의 답은 그 확인 열쇠(`key`)로 잡아 둔 미리 보기에 잇는다. 열쇠는 미리 보기가 본 판의 지문이라, 같은 판에서 다시 한 같은
+바꿈(지운 폴더를 다시 만들기 · 되돌린 메일을 다시 옮기기)의 실행 답은 앞의 것과 열쇠가 같아 가르지 못한다.
 """
 
 from __future__ import annotations
@@ -42,16 +40,16 @@ from typing import Any
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 모듈 — `-I` 로 돌아도 싣는다
 
 from hand_line import held_apply_line  # noqa: E402
-from hand_text import UNID, read_applied, read_preview, read_shown  # noqa: E402
+from hand_answer import answer_of, read_applied, read_preview, read_shown  # noqa: E402
 from journal_const import (CMD_DONE, CMD_DROP, CMD_HOLD, CMD_LOG, CMD_MAILS, CMD_PLANS, CMD_SHOW, CMD_SHOWN, CMD_UNDO, EXIT_FAILED, EXIT_OK,  # noqa: E402
-                           FIRST_PIECE, KINDS, LOG_MOST, MAIL_KINDS, PLANS_MOST, PRIOR_TWIN, PRIOR_UNKNOWN, UNDOES_FLAG, UNKNOWN,
-                           WHY_IS_FOR_MAILS, WHY_IS_UNID, Mismatch, Refused)
-from journal_io import echo_input, now, read_input, say, utf8_out  # noqa: E402
-from journal_store import (append_plan_row, close_held, entries, held, hold_change, home, log_path, next_id, pieces_of, plan_rows,  # noqa: E402
+                           FIRST_PIECE, KINDS, LOG_MOST, PLANS_MOST, PRIOR_TWIN, PRIOR_UNKNOWN, UNDOES_FLAG, UNKNOWN, Mismatch, Refused)
+from journal_io import echo_input, now, read_input, say  # noqa: E402
+from journal_store import (append_plan_row, close_held, entries, held, hold_change, log_path, next_id, pieces_of, plan_rows,  # noqa: E402
                            release_held, shown_pieces, shown_plan, undone_entry, with_held, write_shown)
 from journal_view import (check_piece_order, is_first_piece, shown_piece, chain_of, closed_entry, counted, differences, ending, find_entry, kept_pieces, log_slice, mail_count,  # noqa: E402
                           mail_view, new_plan_number, opens_plan, pick_entries, plan_row, plans_left, prior_hold, shown_rows, shown_span, stamped,
                           undo_plan, undo_tries, undone_rule_unid, with_piece)
+from secretary_base import home, utf8_out  # noqa: E402
 from journal_words import (HELD_SAME, NO_HELD, NO_HELD_DROP, SHOWN_EMPTY, STALE_DONE, UNDO_FOOT,  # noqa: E402
                            UNDO_HEAD, bad_lines, chain_word, difference_lines, dropped, held_lines, mail_lines, mails_head, mismatch,
                            no_entry, none_logged, not_held, not_shown, piece_from, plans_lines, row_line, shown_lines, shown_list_lines, shown_none,
@@ -61,18 +59,17 @@ from journal_words import (HELD_SAME, NO_HELD, NO_HELD_DROP, SHOWN_EMPTY, STALE_
 # ── 명령 손 — 손가락을 차례로 엮기만 한다 ─────────────────────────────────────────
 
 def cmd_show(args: Any, folder: pathlib.Path) -> int:
-    """안 적기 — 미리 보기를 지금 안의 조각 n 으로 안들 · 보인 안에 적고 보일 줄을 낸다. 꼴이 다르면 받은 글을 그대로 다시 내고 1."""
-    text = read_input(args.infile)
+    """안 적기 — 미리 보기를 지금 안의 조각 n 으로 안들 · 보인 안에 적고 보일 줄을 낸다. 꼴이 다르면 손이 사람에게 보인 글을 다시 내고 1."""
+    answer, said = answer_of(read_input(args.infile))
     shown = shown_plan(folder)
     pieces, plan = pieces_of(shown), shown.get("plan")
     first = is_first_piece(args.piece)
     try:
-        unids, to = given(args)
-        piece, body = read_shown(args.kind, text, unids, to)
+        piece, body = read_shown(args.kind, answer, args.to)
         check_piece_order(args.piece, first, pieces, plan)
     except Refused as exc:
-        # 적지 못한 조각은 손의 글을 그대로 보인다 — 파이프가 받아 갔다
-        echo_input(text)
+        # 적지 못한 조각은 손이 사람에게 보인 글을 그대로 보인다 — 파이프가 받아 갔다
+        echo_input(said)
         say(not_shown(exc))
         return EXIT_FAILED
     if opens_plan(first, plan):
@@ -105,12 +102,11 @@ def cmd_plans(args: Any, folder: pathlib.Path) -> int:
 def cmd_hold(args: Any, folder: pathlib.Path) -> int:
     """잡기 — 실행 직전 미리 보기를 (보인 조각에 대어) 잡아 두고 실행 줄을 낸다. 앞의 잡아 둔 바꿈은 같은 것이면 바꾸고 아니면 「결과 모름」으로
     옮긴다. 꼴이 다르거나 보인 조각과 다르면 1."""
-    text = read_input(args.infile)
+    answer, said = answer_of(read_input(args.infile))
     # 미리 보기는 파이프가 받아 갔다 — 사람에게 보일 글을 여기서 다시 낸다
-    echo_input(text)
+    echo_input(said)
     try:
-        unids, to = given(args)
-        hold = read_preview(args.kind, text, unids, to)
+        hold = read_preview(args.kind, answer)
     except Refused as exc:
         say(not_held(exc))
         return EXIT_FAILED
@@ -138,16 +134,16 @@ def cmd_hold(args: Any, folder: pathlib.Path) -> int:
 
 
 def cmd_done(args: Any, folder: pathlib.Path) -> int:
-    """맺기 — 실행의 글을 잡아 둔 바꿈에 대어 맞으면 기록 한 줄로 맺고 놓는다. 잡은 것이 없거나 · 다르거나 · 안 바뀌었으면 1."""
+    """맺기 — 실행의 답을 잡아 둔 바꿈에 대어 맞으면 기록 한 줄로 맺고 놓는다. 잡은 것이 없거나 · 다르거나 · 안 바뀌었으면 1."""
     hold = held(folder)
-    text = read_input(args.infile)
+    answer, said = answer_of(read_input(args.infile))
     # 실행의 글도 파이프가 받아 갔다 — 사람에게 알릴 결과를 여기서 다시 낸다
-    echo_input(text)
+    echo_input(said)
     if hold is None:
         say([NO_HELD])
         return EXIT_FAILED
     try:
-        outcome, more = read_applied(hold, text)
+        outcome, more = read_applied(hold, answer)
     except Mismatch as exc:
         say(mismatch(exc))
         return EXIT_FAILED
@@ -216,37 +212,21 @@ def piece_number(text: str) -> int:
     return n
 
 
-def given(args: Any) -> tuple[list[str], str | None]:
-    """`show` · `hold` 가 옛 꼴로 받은 인자 — (메일 번호, 받을 자리 — 받은편지함이면 "" · 안 줬으면 None). 번호의 꼴이 아니거나 메일을 안
-    건드리는 종류에 줬으면 `Refused`."""
-    unids = [u.strip().upper() for u in args.unids]
-    bad = [u for u in unids if not UNID.match(u)]
-    if bad:
-        raise Refused(WHY_IS_UNID, bad=bad)
-    if args.kind not in MAIL_KINDS and (unids or args.to is not None or args.inbox):
-        raise Refused(WHY_IS_FOR_MAILS)
-    return unids, "" if args.inbox else args.to
-
-
 def parser() -> argparse.ArgumentParser:
     """명령의 인자 꼴 — 하위 아홉과 그 인자."""
-    ap = argparse.ArgumentParser(description="메일함에서 바꾼 것을 적어 두고 되돌릴 차례를 낸다 — 회사 메일 스킬의 글을 받는다")
+    ap = argparse.ArgumentParser(description="메일함에서 바꾼 것을 적어 두고 되돌릴 차례를 낸다 — 회사 메일 스킬의 --json 답을 받는다")
     sub = ap.add_subparsers(dest="command", required=True)
     s = sub.add_parser(CMD_SHOW, help="안 전체를 확인받기 전에 조각 하나의 미리 보기를 조각 n 으로 적고 보일 꼴로 낸다")
-    h = sub.add_parser(CMD_HOLD, help="미리 보기를 읽어 바꿈 하나를 잡아 둔다")
+    h = sub.add_parser(CMD_HOLD, help="미리 보기의 답을 읽어 바꿈 하나를 잡아 둔다")
     for q in (s, h):
         q.add_argument("kind", choices=KINDS)
-        target = q.add_mutually_exclusive_group()
-        target.add_argument("--to", help="show move 가 휴지통 미리 보기를 받을 때만 — 옮길 폴더 경로. 옮기기 미리 보기는 머리의 받을 자리를 읽는다")
-        # 옛 꼴의 부름(메일 번호 · --inbox)은 받되 도움말에 안 보인다 — 미리 보기에서 읽는 값을 다시 치라는 말로 읽히지 않게
-        target.add_argument("--inbox", action="store_true", help=argparse.SUPPRESS)
         q.add_argument("--in", dest="infile", help="표준 입력 대신 읽을 파일")
-        q.add_argument("unids", nargs="*", help=argparse.SUPPRESS)
+    s.add_argument("--to", help="휴지통 미리 보기를 옮기기 조각으로 적을 때만 — 옮길 폴더 경로. 옮기기 미리 보기는 답의 받을 자리를 읽는다")
     s.add_argument("--piece", type=piece_number, required=True, help=f"안에서 이 조각의 번호 — {FIRST_PIECE} 이면 새 안을 연다")
     s.add_argument("--why", help="이 조각의 무리 이름과 까닭 한 줄 — plans 가 다음 판에 같이 낸다. 메일 제목 · 보낸 분은 안 적는다")
     h.add_argument("--shown", type=piece_number, help="확인받은 안의 이 조각과 같을 때만 잡는다")
     h.add_argument(UNDOES_FLAG, type=int, help="이 바꿈이 되돌리는 기록 번호")
-    d = sub.add_parser(CMD_DONE, help="실행의 글을 읽어 잡아 둔 바꿈을 기록으로 맺는다")
+    d = sub.add_parser(CMD_DONE, help="실행의 답을 읽어 잡아 둔 바꿈을 기록으로 맺는다")
     d.add_argument("--in", dest="infile", help="표준 입력 대신 읽을 파일")
     sub.add_parser(CMD_DROP, help="사람이 안 하기로 하신 미리 보기를 기록 없이 놓는다 — 실행하지 않았을 때만(실행했으면 done)")
     sub.add_parser(CMD_SHOWN, help="적어 둔 안 — show 가 조각마다 보인 줄을 그대로 다시 낸다(읽기만)")

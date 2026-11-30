@@ -8,21 +8,20 @@
 // 내는 것
 //   settings() — 아래 칸의 사전. 환경값의 뜻은 받는 손 · 입구의 머리말 「환경변수」가 든다
 //   onLoginScreen(url, cfg) · onLoginHost(url, cfg) · epConfirm(type, message, url, cfg) — 참 · 거짓
-// 회사 자리 값(메일 서버 · ECM 주소 · 세션 파일의 기본 자리)은 곁의 places.json 이 든다 — 형제 스킬의 파이썬 손은 ep_session.py 를 거쳐
-// 같은 파일을 읽는다. 주소 · 호스트 · 도메인을 바꾸는 환경값은 가짜 서버로 재는 검사(설정 저장소 _check/skills/ep-login/check_session.js)를
+// 회사 자리 값은 곁의 places.json 이 든다 — 형제 스킬의 파이썬 손은 ep_session.py 를 거쳐 같은 파일을 읽는다. 주소 · 호스트 · 도메인을 바꾸는 환경값은 가짜 서버로 재는 검사(설정 저장소 _check/skills/ep-login/check_session.js)를
 // 위해 있다.
 'use strict';
 
 const PLACES = require('./places.json');
-const SSO_REDIRECT = 'http://swpsso.posco.net/idms/U61/jsp/redirect.jsp';          // SSO 넘김 주소 — redir_url 이 가리키는 앱으로 세션을 넘긴다
+const SSO_REDIRECT = `${PLACES.sso_pages}/redirect.jsp`;   // SSO 넘김 주소 — redir_url 이 가리키는 앱으로 세션을 넘긴다
 // 사내 SSO 의 회사 로그인 — ADFS 로 넘어가 SSO(통합 인증)가 서는 PC 는 입력 없이 서지만, 안 서는 PC(VDI 따위)에서는 처음 보는 ADFS 화면이나
 // 자격 증명 창이 선다 — 입구는 그것으로 SSO 가 안 서는 것을 잰다
-const COMPANY_LOGIN = 'http://swpsso.posco.net/idms/U61/jsp/login/saml_login.jsp?companyCode=shared';
+const COMPANY_LOGIN = `${PLACES.sso_pages}/login/saml_login.jsp?companyCode=shared`;
 // EP 포털 — 사람이 평소 Edge 에서 여는 주소. 로그인 전이면 아래 평소 EP 로그인 화면으로 보내고, 로그인하면 포털로 돌아온다
 const EP_PORTAL = 'http://swp.posco.net/';
 // 평소 EP 로그인 — EP 포털(swp.posco.net)이 보내는 화면(아이디 · 비밀번호 칸). 통합 인증이 안 서는 자리에서 사람이 여기서 친다
-const EP_LOGIN = 'http://swpsso.posco.net/idms/U61/jsp/login/login.jsp';
-const DEFAULT_PORT = '9222';         // 입구(ep_login.js)가 여는 포트 — 받는 손도 이 포트를 먼저 본다
+const EP_LOGIN = `${PLACES.sso_pages}/login/login.jsp`;
+const DEFAULT_PORT = String(PLACES.edge_port);   // 입구(ep_login.js)가 여는 포트 — 받는 손도 이 포트를 먼저 본다
 // 로그인 화면 — 로그인 화면 호스트 위의 이 경로(SSO 의 …/jsp/login/… · ADFS 의 /adfs/…). 같은 호스트의 넘김(redirect.jsp)은 아니다
 const LOGIN_PATH = /\/(login|adfs)\//i;
 const EP_DIALOG = '다른 PC에서 EP 접속 정보';   // SSO 가 로그인 도중 띄우는 확인 창의 글 — 이 창만 「확인」으로 받는다

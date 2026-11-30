@@ -39,12 +39,11 @@ if str(EP_LOGIN_SCRIPTS) not in sys.path:
 import ep_session  # noqa: E402 — 형제 스킬의 자리를 넣은 뒤에 싣는다
 
 BASE = os.environ.get("MRS_BASE", "https://mrs.posco.net/api/")
-SSO_PAGE = os.environ.get("MRS_SSO_PAGE",
-                          "http://swpsso.posco.net/idms/U61/jsp/redirect.jsp?redir_url=https://mrs.posco.net/api/auth/sso/posco")
-SSO_FIELDS = ("ssoToken", "websealType", "domainName", "serverName", "LANG", "TIMEZONE")
+SSO_PAGE = os.environ.get("MRS_SSO_PAGE", f"{ep_session.SSO_PAGES}/redirect.jsp?redir_url=https://mrs.posco.net/api/auth/sso/posco")
 TIMEOUT = 30
 MOST_SAID = 600         # 앱의 거절 말에서 읽는 바이트 — 사람에게 전할 한두 줄이면 된다
 LOGIN_TRIES = 2          # SSO_VALIDATION_FAILED 뒤 같은 세션으로 한 번 더 — 그래도 지면 받는 손을 다시 부를 자리다
+UNREACHED = "회의실 예약 앱에 못 닿았다: {exc}"
 
 
 class AppError(Exception):
@@ -56,18 +55,15 @@ class AppError(Exception):
 
 class SessionMissing(AppError):
     """세션 파일이 없거나 비었다 — 받는 손(스킬 ep-login)을 부를 자리다."""
-    pass
 
 
 class SessionExpired(AppError):
     """사내 세션이 끊겼거나 앱이 출입증을 거절했다 — 받는 손을 다시 부를 자리다."""
-    pass
 
 
 class _Stay(urllib.request.HTTPRedirectHandler):
-    """넘김(3xx)을 따라가지 않는 손잡이 — 넘김은 HTTPError 로 올라와 Location 을 읽는다."""
-    def redirect_request(self, *a, **k):   # 따라가지 않는다 — 3xx 는 HTTPError 로 올라와 Location 을 읽는다
-        """넘김을 따라가지 않는다 — None 이면 urllib 이 3xx 를 HTTPError 로 올린다."""
+    """넘김(3xx)을 따라가지 않는 손잡이 — None 을 내면 urllib 이 3xx 를 HTTPError 로 올려, 부르는 쪽이 Location 을 읽는다."""
+    def redirect_request(self, *a, **k):
         return None
 
 
@@ -90,17 +86,9 @@ class App:
     # ── 출입증 ───────────────────────────────────────────────────────────
     def _login_once(self) -> str:
         """SSO 넘김 화면에서 토큰을 받아 앱에 넘기고, 앱이 넘김 주소에 실어 준 출입증(accessToken)을 낸다 — 못 받으면 SessionExpired."""
-        try:
-            r = _opener(self._jar).open(SSO_PAGE, timeout=self._timeout)
-            page = r.read().decode("utf-8", "ignore")
-        except urllib.error.HTTPError as exc:
-            raise SessionExpired(f"SSO 넘김 화면이 {exc.code} 로 답했다 — 사내 세션이 끊겼다") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"SSO 서버에 못 닿았다: {exc}") from exc
-        form = ep_session.sso_form(page)
-        if not form.get("ssoToken"):
-            raise SessionExpired("SSO 넘김 화면에 토큰이 없다 — 사내 세션이 끊겼다")
-        body = urllib.parse.urlencode({k: form.get(k, "") for k in SSO_FIELDS}).encode()
+        form = ep_session.sso_fields(lambda: _opener(self._jar).open(SSO_PAGE, timeout=self._timeout).read().decode("utf-8", "ignore"),
+                                     SessionExpired, AppError)
+        body = urllib.parse.urlencode({k: form.get(k, "") for k in ep_session.SSO_FIELDS}).encode()
         loc = ""
         try:
             r = self._plain.open(urllib.request.Request(BASE + "auth/sso/posco", data=body), timeout=self._timeout)
@@ -108,7 +96,7 @@ class App:
         except urllib.error.HTTPError as exc:
             loc = exc.headers.get("Location") or ""
         except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"회의실 예약 앱에 못 닿았다: {exc}") from exc
+            raise AppError(UNREACHED.format(exc=exc)) from exc
         q = urllib.parse.parse_qs(urllib.parse.urlsplit(loc).query)
         if q.get("accessToken", [""])[0]:
             return q["accessToken"][0]
@@ -148,7 +136,7 @@ class App:
                 pass
             raise AppError(f"회의실 예약 앱이 {exc.code} 로 거절했다: {said}", exc.code) from exc
         except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"회의실 예약 앱에 못 닿았다: {exc}") from exc
+            raise AppError(UNREACHED.format(exc=exc)) from exc
         if not raw:
             return None
         try:
@@ -186,7 +174,7 @@ class App:
         body = {"room_ids": room_ids, "start_time": start, "end_time": end}
         if reservation_id:
             body["reservation_id"] = reservation_id
-        return self.call("POST", "reservations/validate", body)   # 읽기다 — 앱의 화면도 입력마다 부른다
+        return self.call("POST", "reservations/validate", body)
 
     # ── 바꾸기 ⚠ ──────────────────────────────────────────────────────────
     def create(self, body: dict) -> dict:

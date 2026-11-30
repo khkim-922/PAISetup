@@ -44,6 +44,7 @@ const { sleep, waitFor, framesOf, edgeLine } = require('../../ep-login/scripts/e
 const SERVER = (process.env.MAIL_SERVER || '').trim().replace(/\/+$/, '');
 // 앞의 / 는 붙여도 떼도 된다 — Git Bash 가 /로 시작하는 값을 윈도 경로로 바꿔 넘기므로 부르는 쪽은 떼고 준다
 const DB = '/' + (process.env.MAILBOX_DB || '').trim().replace(/^\/+/, '');
+const editorUrl = (unid) => `${SERVER}${DB}/0/${unid}?EditDocument&type=EditMode&opentype=popup`;   // 임시메일 하나의 편집 화면
 const READY_SECONDS = 60;          // 편집 화면이 다 서기를 기다리는 시한 — 편집기 · 첨부 칸이 늦게 선다
 const SEND_SECONDS = 120;          // 보내기를 누른 뒤 저장 답을 기다리는 시한 — 첨부 확인이 든다
 const TOKEN_LENGTH = 12;
@@ -91,7 +92,7 @@ async function findOpenEditor(cdp, unid) {
 }
 
 // 열린 화면이 없으면 최소화한 새 창 하나에 연다 — 쓰는 사람의 창 위로 안 뜬다. ``url`` 을 주면 그 주소(답장 · 전달 화면)를 연다
-async function openEditor(cdp, unid, url = `${SERVER}${DB}/0/${unid}?EditDocument&type=EditMode&opentype=popup`) {
+async function openEditor(cdp, unid, url = editorUrl(unid)) {
   const {targetId} = await cdp.send('Target.createTarget', {url: 'about:blank', newWindow: true, background: true});
   try {
     const {windowId} = await cdp.send('Browser.getWindowForTarget', {targetId});
@@ -547,7 +548,7 @@ async function showDraft(cdp, unid) {
     await cdp.send('Target.detachFromTarget', {sessionId: open.sessionId}).catch(() => {});
     return {unid, where: '쓰는 사람이 연 화면'};
   }
-  await cdp.send('Target.createTarget', {url: `${SERVER}${DB}/0/${unid}?EditDocument&type=EditMode&opentype=popup`, newWindow: true});
+  await cdp.send('Target.createTarget', {url: editorUrl(unid), newWindow: true});
   return {unid, where: '새 창'};
 }
 
