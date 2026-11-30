@@ -20,7 +20,7 @@
 //   ep_places.js 의 settings() 가 든다. 서버 · 도메인 · 호스트의 바꿈은 가짜 서버로 재는 검사(설정 저장소 _check/skills/ep-login/check_session.js)를 위해 있다.
 //
 // 내는 것 — 세션 파일(Playwright 저장 상태 꼴 {"cookies": [...], "origins": []} · 회사 도메인의 쿠키만 — 그 쿠키를 받은 Edge 의 포트를
-//   "edgePort" 칸에 함께 적는다. 꼴은 session_file.js 가 든다). 종료 0 이면 표준 출력의
+//   "edgePort" 칸에, 메일 서버 첫 화면이 댄 그 사람의 메일 파일 서버를 "mailHome" 칸에 함께 적는다. 꼴은 session_file.js 가 든다). 종료 0 이면 표준 출력의
 //   끝 줄이 그 파일의 절대 경로 하나다(앞 줄들은 사람이 읽는 경과). 종료 값은 닫힌 다섯이다(ep_exit.js 의 EXIT):
 //   0 파일이 지금 산 세션을 든다 — 새로 썼거나, Edge 에 못 붙었는데 남은 파일이 아직 산다(그때는 파일을 안 고친다)
 //   2 Edge 에 못 붙었고 남은 파일로도 안 섰다. 남은 파일이 있으면 그 절대 경로를 끝 줄로 낸다 — 부르는 쪽이 한 번 써 보고 서버가
@@ -43,13 +43,18 @@ const path = require('path');
 const http = require('http');
 const https = require('https');
 
-// 회사 자리 값과 로그인 화면의 자 · Edge 찾기 · 종료 값은 입구와 함께 쓰는 바탕이다 — 이 손이 내놓는 이름(module.exports)도 거기서 다시 낸다
-const { settings, onLoginScreen, epConfirm } = require('./ep_places.js');
-const { VERSION_MS, version, debugPorts, portsToSee } = require('./edge_process.js');
+// 회사 자리 값 · 볼 포트 · CDP 한 줄 · 종료 값은 입구와 함께 쓰는 바탕이다
+const { settings } = require('./ep_places.js');
+const { version, portsToSee } = require('./edge_process.js');
+const { edgeLine } = require('./edge_cdp.js');
 const { EXIT, Exit, needNode } = require('./ep_exit.js');
 // 세션 파일의 자리와 꼴(받은 Edge 의 포트 칸까지)은 Edge 줄(edge_cdp.js)과 함께 보는 바탕이다
-const { sessionPath, sessionState } = require('./session_file.js');
+const { sessionPath, sessionState, HOME_FORM } = require('./session_file.js');
 const SESSION_CHECK = '/common/lib_f.nsf/checksessionstatus?Openpage';             // Domino 의 세션 확인 주소 — 웹메일이 수십 초마다 부른다
+// 메일 서버 첫 화면(/)의 두 값 — 산 세션이면 그 사람의 메일 파일 경로와 그 파일이 사는 서버를 든다(끊긴 세션은 그 줄이 없는 화면이다).
+// 메일 파일은 클러스터의 한 서버에만 살아, 그 사람의 웹메일 화면은 설정한 메일 서버가 아니라 이 서버에 선다
+const MAILFILE_IN_ROOT = /var\s+mailfile\s*=\s*"[^"]+\.nsf"/i;
+const MAILSERVER_IN_ROOT = /var\s+mailserver\s*=\s*"([\w.:-]+)"/i;
 const MAX_HOPS = 12;                 // 따라가기의 걸음 상한 — 정상 넘김보다 넉넉하고, 같은 화면을 도는 넘김은 여기서 끊긴다
 const APPS = ['domino', 'ecm'];      // 앱의 차례 — 세우기 · 말이 이 차례다(부른 인자의 차례가 아니다)
 // 따라가다 멈춘 까닭 — 닫힌 다섯(nextStep 의 stop 은 LOGIN · END 와 같은 글자다)
@@ -63,6 +68,7 @@ const POLL_MS = 1000;                // --ecm-tab 이 선 것을 다시 보는 �
 const CLOSE_ROUNDS = 2;              // --ecm-tab 의 탭 닫기를 되풀이하는 수
 const CLOSE_MS = 3000;               // 닫은 탭이 사라지기를 기다리는 시한(한 번마다)
 const CLOSE_POLL_MS = 200;
+const LINE = edgeLine({ fail: EXIT.TOOL, noEdge: EXIT.NO_EDGE, seconds: CALL_MS / 1000 });   // 브라우저 자리의 CDP 한 줄
 
 // ── 쿠키 ─────────────────────────────────────────────────────────────────
 // 안의 꼴은 Playwright 저장 상태의 쿠키 꼴이다 — domain 이 「.」으로 시작하면 도메인 쿠키, 아니면 그 호스트에만 실린다(CDP 도 같다)
@@ -266,6 +272,15 @@ async function dominoStands(cfg, jar, changed) {
   return cfg.mailbox ? /xml/i.test(page.type) : /"status"\s*:\s*"login"/.test(page.body);
 }
 
+// 그 세션에 로그인한 사람의 메일 파일이 사는 서버(호스트) — 메일 서버 첫 화면이 대는 값이다. 산 첫 화면이 아니거나(끊긴 세션 · 답 없음) 서버를
+// 안 대면 null — 읽는 쪽은 그때 설정한 메일 서버로 본다. 리다이렉트는 안 따라간다(쿠키가 SSO 에 안 실리게)
+async function mailHome(cfg, jar, changed) {
+  const page = await send(cfg, jar, changed, { url: `${cfg.domino}/` });
+  if (!page || page.status !== 200 || !MAILFILE_IN_ROOT.test(page.body)) return null;
+  const host = MAILSERVER_IN_ROOT.exec(page.body);
+  return host && HOME_FORM.test(host[1]) ? host[1].toLowerCase() : null;
+}
+
 // ECM — 메인 화면. 세션이 없으면 302 → /ECM/logout.jsp 다
 async function ecmStands(cfg, jar, changed) {
   if (!jar.some(c => sentTo(c, new URL(cfg.ecm)))) return false;
@@ -293,29 +308,13 @@ async function standUp(cfg, app, jar, changed) {
 
 // ── Edge 의 브라우저 자리 ────────────────────────────────────────────────────
 
-// 그 포트의 Edge 의 브라우저 자리에 붙는다 — {version, userAgent, call, close} · 못 붙으면 null
+// 그 포트의 Edge 의 브라우저 자리에 붙는다 — {version, userAgent, call, close} · 못 붙으면 null. call 은 진 답 · 시한을 던진다(도구 고장)
 async function browserTarget(cfg) {
   const answer = await version(cfg.port);
   if (!answer || !answer.webSocketDebuggerUrl) return null;
-  const ws = new WebSocket(answer.webSocketDebuggerUrl);
-  const waiting = new Map();
-  let id = 0;
-  ws.onmessage = event => {
-    const message = JSON.parse(event.data);
-    if (message.id && waiting.has(message.id)) { waiting.get(message.id)(message); waiting.delete(message.id); }
-  };
-  const opened = await new Promise(resolve => {
-    const timer = setTimeout(() => resolve(false), OPEN_MS);
-    ws.onopen = () => { clearTimeout(timer); resolve(true); };
-    ws.onerror = () => { clearTimeout(timer); resolve(false); };
-  });
-  if (!opened) { try { ws.close(); } catch {} return null; }
-  const call = (method, params = {}) => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${method} 답이 없다`)), CALL_MS);
-    waiting.set(++id, message => { clearTimeout(timer); message.error ? reject(new Error(`${method}: ${message.error.message}`)) : resolve(message.result); });
-    ws.send(JSON.stringify({ id, method, params }));
-  });
-  return { version: answer.Browser || '?', userAgent: answer['User-Agent'], call, close: () => { try { ws.close(); } catch {} } };
+  const cdp = await LINE.connect(answer.webSocketDebuggerUrl, OPEN_MS / 1000).catch(() => null);
+  if (!cdp) return null;
+  return { version: answer.Browser || '?', userAgent: answer['User-Agent'], call: cdp.send, close: () => { try { cdp.close(); } catch {} } };
 }
 
 // 붙은 Edge 의 쿠키를 저장 상태 꼴로 읽는다
@@ -345,9 +344,9 @@ function readFileJar(file) {
   } catch { return null; }
 }
 
-// 세션 파일을 쓴다 — 남길 쿠키와 그 쿠키를 받은 Edge 의 포트(port). 내는 것: 남긴 쿠키 수
-function write(file, cookies, cfg, port) {
-  const state = sessionState(cookies.filter(c => keep(c, cfg)), port);
+// 세션 파일을 쓴다 — 남길 쿠키와 그 쿠키를 받은 Edge 의 포트(port) · 메일 파일의 서버(home · 없으면 안 적는다). 내는 것: 남긴 쿠키 수
+function write(file, cookies, cfg, port, home) {
+  const state = sessionState(cookies.filter(c => keep(c, cfg)), port, home);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(temp, JSON.stringify(state));
@@ -417,14 +416,11 @@ async function jarStands(cfg, jar, needed) {
   return alive;
 }
 
-// 그 자리에 파일이 있나
-const hasFile = file => fs.existsSync(file);
-
 // 남은 세션 파일의 상태를 가린다 — 읽고 · 서나 묻고 · 없으면 있나를 본다. 파일은 안 고친다
 async function leftover(cfg, file, needed) {
   const jar = readFileJar(file);
   if (jar && jar.length && await jarStands(cfg, jar, needed)) return LEFTOVER.ALIVE;
-  return hasFile(file) ? LEFTOVER.DEAD : LEFTOVER.NONE;
+  return fs.existsSync(file) ? LEFTOVER.DEAD : LEFTOVER.NONE;
 }
 
 // 남은 파일의 상태를 이 손의 끝으로 옮긴다 — 산 파일은 그 경로로 0, 아니면 2. 남은 파일이 있으면 그 경로를 끝 줄로 낸다 — 이 손이 그
@@ -451,6 +447,7 @@ async function harvest(cfg, opts, file, needed, browser, port) {
   const stood = {}, why = {};
   // ECM 은 부른 쪽이 `ecm` 을 줄 때만 세운다 — 메일 · 일정만 쓰는 판이 ECM 넘김(최대 열두 걸음)을 매번 치르지 않게
   for (const app of APPS.filter(a => needed.includes(a))) [stood[app], why[app]] = await standUp(cfg, app, jar, changed);
+  const home = await mailHome(cfg, jar, changed);
   if (changed.length) await putCookies(browser, changed);
   if (wantsEcmTab(needed, stood, opts)) stood.ecm = await ecmTab(cfg, browser, jar);
   const states = appStates(needed, stood, why.ecm, opts.ecmTab);
@@ -458,7 +455,7 @@ async function harvest(cfg, opts, file, needed, browser, port) {
   const missing = missingApps(needed, stood);
   const end = harvestEnd(missing, why.ecm);
   if (end !== EXIT.OK) throw new Exit(end, notStood(end, missing, states.ecm));
-  sayKept(write(file, jar, cfg, port));
+  sayKept(write(file, jar, cfg, port, home));
   say(file);                                         // 끝 줄 — 부르는 쪽이 이 경로를 읽는다
   return EXIT.OK;
 }
@@ -573,5 +570,5 @@ if (require.main === module) {
   });
 }
 
-// settings · onLoginScreen · epConfirm(ep_places.js) · debugPorts · VERSION_MS(edge_process.js) · Exit · EXIT(ep_exit.js)는 바탕의 것을 다시 낸다
-module.exports = { keep, store, sentTo, nextStep, settings, onLoginScreen, epConfirm, debugPorts, under, Exit, EXIT, VERSION_MS };
+// 남길 쿠키의 자 — 검사(check_session.js)가 표로 잰다
+module.exports = { keep };

@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import datetime as dt
 import json
 import pathlib
 import re
@@ -80,11 +79,7 @@ def signed_from(data: dict) -> dict | None:
     got = data.get("signed")
     if not isinstance(got, dict):
         return None
-    try:
-        aware = all(dt.datetime.fromisoformat(got[k]).tzinfo is not None for k in ("at", "until"))
-    except (KeyError, TypeError, ValueError):
-        return None
-    return {"at": got["at"], "until": got["until"]} if aware else None
+    return {"at": got["at"], "until": got["until"]} if all(T.parse(got.get(k)) for k in ("at", "until")) else None
 
 
 def minutes(data: dict, name: str) -> int | None:

@@ -7,14 +7,13 @@
     python -X utf8 -I identity.py pull [--unattended]                        # 미리 받을 조직도 가운데 낡은 것을 받는다(사람 없이는 한 번에 한 회사)
 
 무엇을 하나
-    신원 표의 주인은 이 스킬이다 — 메일함 스캔 · 다른 스킬은 이 명령이 낸 신원만 싣는다. 찾는 차례는 받아 둔 조직도(나의 회사 · 포스코홀딩스 ·
-    포스코 — 사람까지 받은 판) → 이 표(주소마다 앞서 지은 신원 · ``TABLE_DAYS`` 안) → 주소록 찾기(고름 넷을 ``BRANCHES`` 차례로 — 처음 걸린 데서
-    멈춘다)다. 부서 경로는 그 회사의 부서 나무(미리 그려 두는 것)에서 짓고, 찾은 사람의 부서가 그 나무에 없으면 그 회사 나무만 다시 받는다.
-    한 주소에 사람이 여럿이면 고르지 않고 「여럿」 · 후보 수로 둔다. 서버에 묻는 주소의 수는 한 번에 ``--most`` 까지 — 나머지와 묻다 못 받은
-    주소는 「모름」 으로 내고 다음 부름이 다시 묻는다(표에 안 남긴다).
+    신원 표의 주인은 이 스킬이다 — 메일함 스캔 · 다른 스킬은 이 명령이 낸 신원만 싣는다. 찾는 차례 · 표 · 미리 받기는 ``references/DESIGN.md``
+    「보낸 사람 신원」 이 든다. 서버에 묻는 주소의 수는 한 번에 ``--most`` 까지 — 나머지와 묻다 못 받은 주소는 「모름」 으로 내고 다음 부름이
+    다시 묻는다(표에 안 남긴다).
 
-내는 것 — ``lookup`` 은 ``{"format", "session", "asked", "people": {주소(소문자): 신원}}``. 신원의 칸은 ``FIELDS`` 의 주석이 든다.
-종료 값 — 0 냈다 · 1 ``pull`` 이 회사 하나를 못 받았다(받은 것은 받았다) · 2 인자가 틀렸다 · 3 사내 세션이 없다 · 끊겼다(그때도 ``lookup`` 은 표로 선 신원을 다 내고 나머지는 「모름」 이다).
+내는 것 — ``lookup`` 은 ``{"format", "session", "asked", "people": {주소(소문자): 신원}}``. 신원의 칸은 ``references/DESIGN.md`` 「신원 한
+줄의 꼴」 이 든다.
+종료 값 — 0 냈다 · 1 ``pull`` 이 회사 하나를 못 받았다(받은 것은 받았다) · 세션 받는 손이 고장났다 · 2 인자가 틀렸다 · 3 사내 세션이 없다 · 끊겼다(그때도 ``lookup`` 은 표로 선 신원을 다 내고 나머지는 「모름」 이다).
 ``lookup`` 은 세션 파일을 있는 그대로만 쓴다(로그인 손을 안 띄운다) — 사람 없이 도는 쪽이 부르는 문이다. ``show`` · ``pull`` 은 대화에서
 부르는 문이라 세션이 끊겼으면 다른 사내 앱 명령처럼 다시 받는다.
 읽기만 한다 — 주소록 · 메일함을 안 바꾸고, 사람찾기의 보내기 · 문자 · 알림 주소를 안 부른다. 전화 · 휴대 전화 · 사진은 어디에도 안 쓴다.
@@ -50,12 +49,12 @@ TABLE_FILE = "identity.json"   # 이 표의 자리 — 받아 둔 조직도와 �
 PULL_TRIED_FILE = "identity-pull.json"   # 미리 받다 진 회사와 그 때 — 다음 받기가 그 회사를 뒤로 민다
 TOPS_FILE = "org-tops-{tree}.json"   # 고름 하나의 맨 위 회사들(회사 코드 → 나무의 회사 값) — 그룹사 사람의 나무를 고르는 표
 TABLE_DAYS = 7                 # 표의 신원 · 미리 받은 조직도를 다시 묻지 않고 쓰는 날 — 부서는 개편 때나 바뀌고, 사람의 자리는 한 주면 다시 본다
-LOOKUP_MOST = 20               # 한 부름이 서버에 묻는 주소의 위 — 주소 하나에 고름 넷까지(0.2 초씩) · 담당업무 채우기 한 번(0.6 초). 스캔 한 판이
-                               # 몇 초 안에 끝나게 하고, 처음 쌓을 때 몰린 주소는 다음 판들이 나눠 묻는다
+LOOKUP_MOST = 20               # 한 부름이 서버에 묻는 주소의 위 — 주소 하나에 고름 넷까지 · 담당업무 채우기 한 번. 스캔 한 판이 몇 초 안에 끝나게
+                               # 하고, 처음 쌓을 때 몰린 주소는 다음 판들이 나눠 묻는다
 LOOKUP_WORKERS = 4             # 주소를 함께 묻는 수 — 사람이 웹메일을 여는 정도의 부담을 넘지 않게 조직도 손(``inbox.ORG_WORKERS``)보다 적게
-PULL_UNATTENDED_MOST = 1       # 사람 없이 도는 ``pull`` 한 번이 받는 회사의 수 — 가장 큰 포스코 한 회사가 1 분 안쪽이라, 스캔 한 판이 한 회사 값만 더 쓴다
+PULL_UNATTENDED_MOST = 1       # 사람 없이 도는 ``pull`` 한 번이 받는 회사의 수 — 스캔 한 판이 한 회사를 받는 값만 더 쓴다
 
-# D1 고름 표 — 고름 넷이 같은 손가락을 쓴다. 차례가 주소록 찾기의 차례다(처음 걸린 데서 멈춘다)
+# 고름 표 — 고름 넷이 같은 손가락을 쓴다. 차례가 주소록 찾기의 차례다(처음 걸린 데서 멈춘다)
 @dataclasses.dataclass(frozen=True)
 class Branch:
     """고름 하나 — 사람 말 · 조직도와 주소록 찾기의 type · 무엇을 미리 받나(``people`` 사람까지 · ``tree`` 부서 나무만 · ``none`` 안 받는다)."""
@@ -67,15 +66,13 @@ class Branch:
 OWN, GROUP, PARTNER, OTHER = "나의 회사", "그룹사", "협력사", "기타공급사"
 BRANCHES = (Branch(OWN, inbox.ORG_TREE_TYPE, "people"), Branch(GROUP, "org_family", "tree"),
             Branch(PARTNER, "partner", "none"), Branch(OTHER, "etc", "none"))
-GROUP_FULL = ("poscoinc(77)", "posco(30)")   # 그룹사 가운데 사람까지 받는 회사(나무의 회사 값) — 포스코홀딩스 · 포스코(사용자가 정했다)
+GROUP_FULL = ("poscoinc(77)", "posco(30)")   # 그룹사 가운데 사람까지 받는 회사(나무의 회사 값) — 포스코홀딩스 · 포스코
 
 # 신원 한 줄의 상태 — 섰다 · 한 주소에 사람이 여럿 · 고름 넷 어디에도 없다 · 아직 모른다(못 물었다 — 다음 부름이 다시 묻는다)
 FOUND, SEVERAL, ABSENT, UNKNOWN = "섰다", "여럿", "없음", "모름"
 DUTY_MAIL, DUTY_FINDER = "메일", "사람찾기"   # 담당업무의 출처 — 사람이 적은 글이라 낡았을 수 있다
 PATH_SEP = " › "
-# 신원의 칸 — 상태가 「섰다」 일 때 찬다. 협력사 · 기타공급사는 주소록 찾기가 열 칸만 줘서 ``blank`` 의 칸이 빈다(비었다는 사실이다)
-FIELDS = ("name", "name_eng", "company", "company_code", "branch", "dept", "dept_code", "path", "grade", "grade_code", "level",
-          "job_title", "job_title_code", "is_boss", "empno", "retired", "location", "duty", "duty_from")
+# 협력사 · 기타공급사는 주소록 찾기가 열 칸만 줘서 이 칸들이 빈다(비었다는 사실이다) — 신원의 칸은 references/DESIGN.md 「신원 한 줄의 꼴」
 ADDR_BLANK = ("name_eng", "grade", "grade_code", "level", "job_title", "job_title_code", "is_boss", "location", "duty", "dept_code")
 
 
@@ -114,7 +111,7 @@ def save_table(table: dict, outside: dict) -> str:
     return ep_command.keep(table_path(), {"format": IDENTITY_FORMAT, "people": table, "outside": outside})
 
 
-# ── D4 신원 짓기 — 사람 줄 + 부서 나무 → 신원 한 줄(바깥 없음) ─────────────────────────────
+# ── 신원 짓기 — 사람 줄 + 부서 나무 → 신원 한 줄(바깥 없음) ─────────────────────────────
 
 def tree_code(p, chart) -> str:
     """사람의 부서를 그 회사 나무의 부서 코드로 — 조직도 줄은 이미 나무 꼴이고, 주소록 찾기 줄은 괄호 없는 코드라 회사 코드를 붙인다.
@@ -157,7 +154,7 @@ def one_person(people) -> list:
     return list({(p.company_code or p.company, p.empno or p.notes or p.name): p for p in people}.values())
 
 
-# ── D2 조직 받기 · D3 처음 보는 주소 찾기 — 한 부름의 메모리 ───────────────────────────────
+# ── 조직 받기 · 처음 보는 주소 찾기 — 한 부름의 메모리 ───────────────────────────────
 
 class Book:
     """한 부름이 쥐는 것 — 메일함(처음 물을 때 연다) · 고름마다 맨 위 회사 · 받은 나무 · 사람찾기 앱 · 서버에 물은 주소 수.
@@ -185,7 +182,7 @@ class Book:
 
     @property
     def finder(self):
-        """이 부름의 사람찾기 앱 — 처음 부를 때 세운다(들어가기는 첫 찾기가 한다)."""
+        """이 부름의 사람찾기 앱 — 처음 부를 때 세우고 들어간다."""
         with self.lock:
             if self._finder is None:
                 self._finder = findpeople.App(self.session_file)
@@ -203,7 +200,7 @@ class Book:
 
     def chart(self, tree: str, company: str, *, fresh: bool = False):
         """그 회사의 나무(OrgChart) — 받아 둔 판(사람까지든 나무만이든)이 ``TABLE_DAYS`` 안이면 그것, 아니면 부서 나무만 새로 받는다
-        (한 회사 2 초 안쪽 — 사람까지 받기는 포스코 한 회사가 1 분이라 찾는 부름에서 안 한다). 나무만 받은 판은 사람까지의 판을 덮지 않는다
+        (사람까지 받기는 오래 걸려 찾는 부름에서 안 한다). 나무만 받은 판은 사람까지의 판을 덮지 않는다
         (``mail_kept`` 의 곁 파일).
         ``fresh`` 면 이 부름에 한 번만 새로 받는다(찾은 사람의 부서가 나무에 없었다 — 나무가 낡았다)."""
         key = (tree, company)
@@ -259,7 +256,7 @@ def ask_address(book: Book, addr: str) -> tuple:
     return None, []
 
 
-# ── D4 · D5 — 주소 하나의 신원을 짓는 손 ───────────────────────────────────────────
+# ── 주소 하나의 신원을 짓는 손 ───────────────────────────────────────────
 
 def code_of(value: str) -> str:
     """회사 값(``poscochem(02)``)의 회사 코드(``02``)."""
@@ -361,15 +358,14 @@ def identities(book: Book, addrs: list[str]) -> dict:
 # ── 미리 받기 — 사람까지 받는 회사 셋(``pull``) ──────────────────────────────────────
 
 def ahead_list(book: Book) -> list[tuple[str, str]]:
-    """사람까지 미리 받는 (고름 type, 나무의 회사 값) — 나의 회사와 ``GROUP_FULL``. 그 밖의 그룹사 나무는 처음 쓸 때 받는다(한 회사 1 초 안쪽)."""
+    """사람까지 미리 받는 (고름 type, 나무의 회사 값) — 나의 회사와 ``GROUP_FULL``. 그 밖의 그룹사 나무는 처음 쓸 때 받는다."""
     return [(inbox.ORG_TREE_TYPE, book.own), *((BRANCHES[1].tree, c) for c in GROUP_FULL)]
 
 
-def stale_ahead(book: Book) -> list[tuple[str, str]]:
+def stale_ahead(book: Book, failed: dict) -> list[tuple[str, str]]:
     """사람까지 미리 받는 판 가운데 ``TABLE_DAYS`` 를 넘었거나 없거나, 그 뒤에 부서 나무를 새로 받은 것(``tree_newer`` — 찾은 사람의 부서가
-    나무에 없었다) — 서버에 안 묻는다. 앞서 받다 진 회사는 뒤로 민다(``PULL_TRIED_FILE``) — 한 회사가 늘 지면 뒤 회사가 영영 안 받힌다."""
-    tried = ep_command.kept(cache_dir() / PULL_TRIED_FILE, IDENTITY_FORMAT, TABLE_DAYS, by_mtime=True)
-    failed = (tried[0].get("failed") or {}) if tried else {}
+    나무에 없었다) — 서버에 안 묻는다. 앞서 받다 진 회사(``failed`` — ``PULL_TRIED_FILE`` 의 「고름|회사」 → 진 때)는 뒤로 민다 — 한 회사가
+    늘 지면 뒤 회사가 영영 안 받힌다."""
     stale = [(t, c) for t, c in ahead_list(book) if not cached_org(c, tree=t, days=TABLE_DAYS) or tree_newer(c, t)]
     return sorted(stale, key=lambda tc: failed.get(f"{tc[0]}|{tc[1]}", 0))
 
@@ -381,7 +377,7 @@ def pull(book: Book, most: int | None = None) -> tuple[list, list]:
     path = cache_dir() / PULL_TRIED_FILE
     tried = ep_command.kept(path, IDENTITY_FORMAT, TABLE_DAYS, by_mtime=True)
     marks = dict((tried[0].get("failed") or {}) if tried else {})
-    for tree, company in stale_ahead(book)[:most]:
+    for tree, company in stale_ahead(book, dict(marks))[:most]:
         try:
             load_org(company, True, lambda: book.box, tree=tree)
         except inbox.SessionExpired:
@@ -412,16 +408,11 @@ def identity_line(got: dict) -> str:
                                   got["branch"]) if x)
 
 
-def read_addresses() -> list[str]:
-    """표준 입력의 주소들 — 한 줄에 하나, 빈 줄 · # 뒤는 버린다."""
-    return [line.split("#", 1)[0].strip() for line in sys.stdin.read().splitlines() if line.split("#", 1)[0].strip()]
-
-
 def cmd_lookup(args) -> int:
     """lookup — 표준 입력의 주소들의 신원 JSON 한 장. 세션 파일은 있는 그대로만 쓴다(로그인 손을 안 띄운다)."""
     book = Book(ep_session.known_file(), args.most)
     book.live = book.session_file is not None
-    people = identities(book, read_addresses())
+    people = identities(book, ep_command.text_lines(sys.stdin.read()))   # 한 줄에 하나 — 글 파일의 줄 꼴
     print(json.dumps({"format": IDENTITY_FORMAT, "session": book.live, "asked": book.asked, "people": people}, ensure_ascii=False))
     return EXIT_OK if book.live or all(v["state"] != UNKNOWN for v in people.values()) else EXIT_SESSION
 
@@ -452,7 +443,7 @@ def cmd_pull(args) -> int:
     if args.unattended:
         file = ep_session.known_file()
         if file is None:
-            print("사내 세션 파일이 없다 — 사람 없이 도는 판은 로그인하지 않는다\n다음: 대화에서 스킬 ep-login 으로 EP 로그인을 한다")
+            print(f"사내 세션 파일이 없다 — 사람 없이 도는 판은 로그인하지 않는다. {ep_command.NEXT_EP_LOGIN}")
             return EXIT_SESSION
         once(file)
     else:
@@ -478,18 +469,20 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
-    """명령 입구 — 인자를 받아 하위 명령에 넘긴다. 세션을 못 받으면 3."""
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8")
+    """명령 입구 — 인자를 받아 하위 명령에 넘긴다. 세션이 없거나 끊겼으면 3(받는 손의 고장이면 1)."""
+    ep_command.utf8_out()
     args = parser().parse_args(argv)
     if getattr(args, "most", 0) < 0:
         print("--most 는 0 이상이다")
         return EXIT_ARGS
     try:
         return args.fn(args)
-    except (ep_session.NoSession, inbox.SessionExpired, findpeople.SessionExpired) as exc:
-        print(f"사내 세션이 없다 · 끊겼다 — {exc}\n다음: 대화에서 스킬 ep-login 으로 EP 로그인을 한다")
+    except ep_session.NoSession as exc:   # 받는 손이 못 섰다 — 종료 값과 말은 사내 앱 명령의 한 자리(ep_command.no_session)
+        stop = ep_command.no_session(exc.got)
+        print(stop)
+        return stop.code
+    except (inbox.SessionExpired, findpeople.SessionExpired) as exc:
+        print(f"{exc}. {ep_command.NEXT_EP_LOGIN}")
         return EXIT_SESSION
     except Stop as stop:
         print(stop.said())

@@ -148,34 +148,20 @@ function Tabs($ids) {
     foreach ($top in (Windows $ids)) {
         try {
             $count.windows++
-            # 브라우저 칸(창 바로 아래의 BrowserRootView)에서 찾는다 — 창에서 한 번에 찾으면 탭이 그린 화면(Chrome_RenderWidgetHostHWND)이 창
-            # 아래 여럿 선 뒤로는 브라우저 칸 아래를 안 훑어 탭 줄 · 주소창을 놓친다(references/SOURCES.md 「잰 것」). 페이지 안은 안 훑는다
-            $roots = @(); $child = $RawWalker.GetFirstChild($top)
-            while ($child) { if ($child.Current.ClassName -eq 'BrowserRootView') { $roots += $child }; $child = $RawWalker.GetNextSibling($child) }
-            if (-not $roots.Count) { $roots = @($top) }
-            $tabs = @(); $omnibox = $null
-            foreach ($root in $roots) {
-                $tabs += @($root.FindAll($Scope::Descendants, (Cond $AE::ControlTypeProperty $Kind::TabItem)))
-                if (-not $omnibox) { $omnibox = $root.FindFirst($Scope::Descendants, (Cond $AE::ClassNameProperty 'OmniboxViewViews')) }
-            }
-            if (-not $tabs.Count -and -not $omnibox) { $count.unread++; continue }
+            $strip = Strip $top
+            if (-not $strip.read) { $count.unread++; continue }
             # 제목은 통째로 같아야 센다 — 일부만 견주면 포털 제목을 든 다른 화면(로그인 화면 따위)의 탭도 포털로 센다
-            if ($PortalTitle) { foreach ($t in $tabs) { if ($MemoryTail.Replace($t.Current.Name.Trim(), '') -ceq $PortalTitle) { $count.titled++ } } }
-            $kind = ''
-            if ($omnibox) {
-                $address = ''
-                try { $address = $omnibox.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { }
-                $h = HostOf $address
-                if ($h -and $PortalHosts -contains $h) { $count.portal++; $kind = 'portal' }
-                elseif ($h -and $LoginHosts -contains $h) { $count.login++; $kind = 'login' }
-            }
-            if (Committed $tabs $kind) { $count.committed++ }
+            if ($PortalTitle) { foreach ($t in $strip.tabs) { if ($MemoryTail.Replace($t.Current.Name.Trim(), '') -ceq $PortalTitle) { $count.titled++ } } }
+            if ($strip.host -eq 'portal') { $count.portal++ } elseif ($strip.host -eq 'login') { $count.login++ }
+            if (Committed $strip.tabs $strip.host) { $count.committed++ }
         } catch { $count.unread++ }                   # 보는 사이 닫힌 창 — 못 본 것으로 센다
     }
     $count
 }
 
-# 창 하나의 탭 줄 · 주소창 — 브라우저 칸(BrowserRootView)에서 찾는다(Tabs 와 같은 까닭). 내는 것: @{ tabs = 탭들; host = 주소창의 호스트 종류('portal' · 'login' · '') }
+# 창 하나의 탭 줄 · 주소창 — 브라우저 칸(창 바로 아래의 BrowserRootView)에서 찾는다: 창에서 한 번에 찾으면 탭이 그린 화면
+# (Chrome_RenderWidgetHostHWND)이 창 아래 여럿 선 뒤로는 브라우저 칸 아래를 안 훑어 탭 줄 · 주소창을 놓친다(references/SOURCES.md 「잰 것」).
+# 페이지 안은 안 훑는다. 내는 것: @{ tabs = 탭들; host = 주소창의 호스트 종류('portal' · 'login' · ''); read = 탭 줄이나 주소창이 잡혔나 }
 function Strip($top) {
     $roots = @(); $child = $RawWalker.GetFirstChild($top)
     while ($child) { if ($child.Current.ClassName -eq 'BrowserRootView') { $roots += $child }; $child = $RawWalker.GetNextSibling($child) }
@@ -192,7 +178,7 @@ function Strip($top) {
         $h = HostOf $address
         if ($h -and $PortalHosts -contains $h) { $kind = 'portal' } elseif ($h -and $LoginHosts -contains $h) { $kind = 'login' }
     }
-    @{ tabs = $tabs; host = $kind }
+    @{ tabs = $tabs; host = $kind; read = ($tabs.Count -gt 0 -or [bool]$omnibox) }
 }
 
 # 탭의 열쇠만 — 모든 탭

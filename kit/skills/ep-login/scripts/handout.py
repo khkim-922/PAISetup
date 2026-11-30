@@ -12,16 +12,17 @@
 """
 
 HANDED_OUT = {
-    "ep_command.py": ("Change", "DATE_FORM", "DAY_HELP", "DAY_SECONDS", "EXIT_ARGS", "EXIT_CLASSIFIED", "EXIT_DEFAULT_APP", "EXIT_OK",
-                      "EXIT_SESSION", "EXIT_STALE", "EXIT_TOOL", "EXIT_URL", "NEXT_EP_LOGIN", "NotYet", "OUT_BYTES", "PEOPLE_FLAG",
-                      "PEOPLE_FORMAT", "PEOPLE_HELP", "PEOPLE_KEYS", "SEOUL", "STAMP_FORM", "STAMP_HELP", "Start", "Stop", "WEEKDAYS", "add_people_file", "change_lines",
-                      "date_of", "day_of", "distinct", "exit_legend", "fingerprint", "finish", "fit_text", "gaps_of", "given", "keep", "kept",
-                      "load", "no_session", "not_yet_lines", "notes_key", "people_of", "pick_start", "refuse_foreign", "refuse_missing",
-                      "refuse_not_yet", "size", "stamp", "stamp_of", "text_file", "today_word", "weeks_word",
-                      "Person.label"),
-    "ep_session.py": ("DEFAULT_FILE", "DOMINO_SERVER", "ECM_HANDOFF", "ECM_MAIN_PAGE", "ECM_URL", "NOT_LOGGED_IN", "NO_EDGE", "NoNode",
-                      "NoSession", "NotOpened", "OK", "OPENED_IN_ORDINARY", "OPENED_IN_SESSION", "ORDINARY_MISSING", "ORDINARY_STOOD", "OUT_BYTES", "Redirected", "SessionFileError", "TimedOut",
-                      "load_jar", "open_for_person", "opener", "ordinary_login", "run_hand", "session_first", "squash", "sso_form"),
+    "ep_command.py": ("Again", "Change", "DATE_FORM", "DAY_HELP", "DAY_SECONDS", "EXIT_ARGS", "EXIT_CLASSIFIED", "EXIT_DEFAULT_APP", "EXIT_OK",
+                      "EXIT_SESSION", "EXIT_STALE", "EXIT_TOOL", "EXIT_URL", "LINE_COMMENT", "NEXT_EP_LOGIN", "NotYet", "OUT_BYTES", "PEOPLE_FIELDS", "PEOPLE_FLAG",
+                      "PEOPLE_FORMAT", "PEOPLE_HELP", "PEOPLE_KEYS", "SEOUL", "STALE", "STAMP_FORM", "STAMP_HELP", "Start", "Stop", "WEEKDAYS", "WEEKEND",
+                      "add_people_file", "add_table_args", "change_lines", "date_of", "day_of", "distinct", "exit_legend", "fingerprint", "finish", "fit_end",
+                      "fit_rows", "fit_text", "gaps_of", "given", "guarded_session", "keep", "kept", "load", "no_session", "not_yet_lines", "notes_key", "numbered_lines",
+                      "people_mails", "people_of", "pick_start", "print_answer", "refuse_end", "refuse_foreign", "refuse_missing", "refuse_not_yet", "size",
+                      "split_addresses", "stamp", "stamp_of", "text_file", "text_lines", "today_word", "utf8_out", "weekday_help", "weeks_word",
+                      "word_answer", "Person.label"),
+    "ep_session.py": ("AppError", "DEFAULT_FILE", "DOMINO_SERVER", "ECM_HANDOFF", "ECM_MAIN_PAGE", "ECM_URL", "NOT_LOGGED_IN", "NO_EDGE", "NoNode",
+                      "NoSession", "NotOpened", "OK", "OPENED_IN_ORDINARY", "OPENED_IN_SESSION", "ORDINARY_MISSING", "ORDINARY_STOOD", "OUT_BYTES", "Redirected", "SSO_FIELDS", "SSO_HANDOVER", "SSO_PAGES", "SessionExpired",
+                      "SessionMissing", "TimedOut", "known_file", "load_jar", "open_for_person", "opener", "ordinary_login", "run_hand", "session_first", "squash", "sso_fields"),
     "edge_cdp.js": ("edgeLine", "framesOf", "sleep", "waitFor"),
     "places.json": ("session_file",),
 }

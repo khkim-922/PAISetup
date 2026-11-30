@@ -1,5 +1,5 @@
-"""사내 메일 중계로 메일을 보낸다 — 표준 라이브러리만 쓰는 파일 하나. 메일 비서가 깔린 자리에서 싣는 손이고, 스킬의
-명령은 안 쓴다(그 명령은 웹메일 화면으로만 보낸다 — draft_send.js).
+"""사내 메일 중계로 메일을 보낸다 — 표준 라이브러리만 쓰는 파일 하나. 일일 보고의 자리 밖 보내기(``away_sender``)가 싣는 손이고,
+스킬의 명령은 안 쓴다(그 명령은 웹메일 화면으로만 보낸다 — draft_send.js).
 
 무엇을 하나
     HTML · 평문 메일을 사내 중계(SMTP)로 보낸다. 기본값과 난간은 기본 중계에서 잰 동작이라 환경변수를 하나도 안 줘도
@@ -13,29 +13,10 @@
         mailer.send("제목", to=["a@company.com"], sender="me@company.com",
                     html="<p>본문</p>")
 
-    수신자를 파일로 두는 스크립트는 **오래 걸리는 일을 시작하기 전에** 읽는다 — 발송 직전에 틀린 줄 알면 그때까지 한 일을 버린다::
-
-        recipients = mailer.load_recipients("recipients.json")  # 틀리면 여기서 MailConfigError
-        ...오래 걸리는 일...
-        mailer.send("제목", html=html, **recipients)
-
-    수신자 파일의 꼴 — ``from`` 은 발신자, ``to`` · ``cc`` · ``bcc`` 는 주소 목록,
-    ``error_notify`` 는 알림을 받을 주소 하나다(없으면 ``to`` 의 첫 주소가 받는다)::
-
-        {"from": "me@company.com", "to": ["a@company.com"], "cc": [], "bcc": [],
-         "error_notify": "me@company.com"}
-
-    실패 알림처럼 「나가면 좋고, 못 나가도 본 흐름을 막으면 안 되는」 메일은
-    ``notify`` 로 보낸다 — 제 오류를 삼킨다::
-
-        mailer.notify("[작업 실패] 아침 보고", "사유 …", recipients_file="recipients.json")
-
 무엇을 내나
     ``send`` 는 None 을 낸다. 못 보내면 예외다 — 설정이 틀리면 ``MailConfigError``,
     중계가 수신자를 하나라도 거절하면 ``MailRefused``, STARTTLS 를 요구했는데 안
     서면 ``MailError``. 연결 · 시한 오류는 ``smtplib`` · ``socket`` 의 예외가 그대로 온다.
-    ``load_recipients`` 는 ``send`` 에 그대로 풀어 넣을 dict(``sender`` · ``to`` · ``cc`` ·
-    ``bcc``)를 낸다. ``notify`` 는 보냈으면 True, 못 보냈으면 False 를 내고 예외를 안 낸다.
     무엇을 했는지는 ``logging``(로거 이름은 이 모듈 이름)으로 셈 · 크기 · 사유만 남기고 주소 · 제목 · 본문은 안 싣는다.
     ⚠ 예외의 메시지는 거절된 주소를 든다 — 부르는 쪽이 기록에 옮길 때 가린다.
 
@@ -54,10 +35,8 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
-import pathlib
 import re
 import mimetypes
 import smtplib
@@ -177,34 +156,6 @@ def _resolve_sender(sender: str | None, config: Settings, where: str) -> str:
     if not sender:
         raise MailConfigError(f"{where}에 from 이 없다")
     return _check_address(sender, where)
-
-
-def load_recipients(path) -> dict:
-    """수신자 파일과 발송 설정을 함께 보고 ``send`` 에 풀어 넣을 ``{"sender", "to", "cc", "bcc"}`` 를 낸다 — 틀리면 MailConfigError.
-    ``from`` 이 없으면 ``MAIL_DEFAULT_SENDER`` 로 채운다."""
-    config = settings()
-    path = pathlib.Path(path)
-    if not path.exists():
-        raise MailConfigError(f"수신자 설정이 없다: {path}")
-    try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"))   # 윈도 편집기 · 파워셸이 붙인 BOM 도 받는다
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise MailConfigError(f"수신자 설정이 깨졌다: {exc}") from exc
-    if not isinstance(data, dict):
-        raise MailConfigError(f"수신자 설정이 객체가 아니다: {path}")
-
-    sender = _resolve_sender(data.get("from"), config, "수신자 설정")
-    to = _address_list(data.get("to"), "수신자 설정의 to")
-    if not to:
-        raise MailConfigError("수신자 설정에 to 가 비어 있다")
-    if data.get("error_notify") is not None:
-        _check_address(data["error_notify"], "수신자 설정의 error_notify")
-    return {
-        "sender": sender,
-        "to": to,
-        "cc": _address_list(data.get("cc"), "수신자 설정의 cc"),
-        "bcc": _address_list(data.get("bcc"), "수신자 설정의 bcc"),
-    }
 
 
 # ── 발송 ──────────────────────────────────────────────────────────────────
@@ -329,30 +280,3 @@ def send(subject: str, *, to, cc=None, bcc=None, sender: str | None = None,
 def _domain(address: str) -> str | None:
     """주소의 도메인 — 없으면 None."""
     return parseaddr(address)[1].rpartition("@")[2] or None
-
-
-def notify(subject: str, text: str, *, to: str | None = None,
-           sender: str | None = None, recipients_file=None) -> bool:
-    """평문 알림 한 통 — **제 오류를 삼킨다.** 보냈으면 True, 못 보냈으면 False(경고 한 줄). 실패 알림이 본 흐름의 종료 코드 ·
-    마지막 로그를 바꾸면 안 된다.
-
-    ``to`` 를 안 주면 ``recipients_file`` 의 ``error_notify``, 없으면 그 ``to`` 의 첫 주소가 받는다. 이 파일은 ``load_recipients``
-    보다 너그럽게 읽는다 — 수신자 설정이 틀려 멈춘 판에도 알림은 나가야 한다.
-    """
-    try:
-        if recipients_file is not None and not (to and sender):
-            data = json.loads(pathlib.Path(recipients_file).read_text(encoding="utf-8-sig"))
-            listed = data.get("to")
-            first = listed if isinstance(listed, str) else (listed or [None])[0]
-            to = to or data.get("error_notify") or first
-            sender = sender or data.get("from")
-        sender = sender or settings().default_sender
-        if not (to and sender):
-            log.warning("알림을 못 보냈다: 받을 주소나 발신자가 없다")
-            return False
-        send(subject, to=[to], sender=sender, text=text)
-        log.info("알림을 보냈다: 받는 사람 1")   # 주소는 안 싣는다 — 기록은 셈과 사유만 든다
-        return True
-    except Exception as exc:
-        log.warning("알림을 못 보냈다: %s", type(exc).__name__)
-        return False

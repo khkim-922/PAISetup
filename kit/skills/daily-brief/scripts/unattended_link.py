@@ -18,8 +18,9 @@ SHOW_TIMEOUT_S = 30                            # `handed show` · `list` 한 번
 AWAY_TIMEOUT_S = 300                           # `clock.py away · window-times … --chosen-at` 한 번의 시한 — 켤 때 주소록 손이 세션을 받아 본인 주소를 묻는다(그 스킬의 주소록 시한보다 길게)
 NO_RUNNER = "사람 없는 실행(unattended)을 못 불렀다"
 TIMEOUT_SAID = "시한"                          # 시한을 넘긴 시계 명령의 까닭 — 창에 그대로 선다
-# 부른 손(`run`)이 시한을 넘긴 부름의 종료 값 자리에 내는 값 — 끝났는지 모른다(넘겨졌을 수 있다). 「못 띄웠다」(None)와 다른 답이다
-TIMED_OUT = "timeout"
+# 부른 손(`run`)이 시한을 넘긴 부름의 종료 값 자리에 내는 값(윈도의 종료 값은 음수가 아니라 안 겹친다) — 끝났는지 모른다(넘겨졌을 수 있다).
+# 「못 띄웠다」(None)와 다른 답이다
+TIMED_OUT = -1
 # `handed start` 한 번의 끝 — 맡았다 · 실행을 못 띄웠다(아무것도 안 넘겼다) · 실행이 못 맡는다고 했다(기록을 안 썼다) · 모른다(시한 · 꼴이 아닌 답)
 TOOK, NOT_LAUNCHED, REFUSED, UNKNOWN = "took", "not-launched", "refused", "unknown"
 NO_END = "끝 줄이 없거나 종료 {code} 다"

@@ -6,7 +6,7 @@ description: "Claude 에게 일을 맡기고 답을 받을 때 부른다 — Cod
 # Claude 에게 맡긴다 — 쓰기는 작업 자리 안만
 
 Codex 나 agy 가 Claude 를 부를 때의 러너다(Claude 안에서는 Agent 도구가 그 자리다). 권한은 부를 때 일에 맞춰 고르고(모드는
-`--help`), 고치기 레인의 작업 자리는 따로 세워 준다 — 본 트리를 주면 그 트리를 고친다. 이 대화를 모르니 프롬프트가 일의 전부다.
+`--help`), 고치기 레인의 작업 자리는 따로 세워 준다 — 본 트리를 주면 그 트리를 고친다.
 깊은 리뷰면 모델을 [`models.conf`](../agent-envelope/models.conf) 의 것으로 `--model` 에 준다.
 
 ## 부르는 꼴

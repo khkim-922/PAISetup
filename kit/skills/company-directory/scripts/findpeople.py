@@ -16,13 +16,14 @@
 
 부르는 주소는 이 파일의 상수 다섯(들어가는 길 셋 · 찾기 ``SEARCH`` · 상세 ``DETAIL``)뿐이다 — 앱 화면의 문자 · 메일 · 모바일 보내기 ·
 전화 걸기 · 실천다짐 등록 · 설정 화면은 부르지 않는다. 사진은 답의 몸에 인라인으로 오지만 글자로 풀 때 뗀다.
-프록시를 안 타고 리다이렉트를 따라가지 않는다. 주소는 이 파일의 상수뿐이다.
+프록시를 안 타고 리다이렉트를 따라가지 않는다. 그 뿌리 둘(앱 · SSO 넘김)은 환경값 ``FINDPEOPLE_ROOT`` · ``FINDPEOPLE_SSO_PAGE`` 로 바꾼다.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import html
+import os
 import pathlib
 import re
 import sys
@@ -34,14 +35,17 @@ EP_LOGIN_SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "ep-login" / "s
 if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.append(str(EP_LOGIN_SCRIPTS))
 import ep_session  # noqa: E402 — 형제 스킬의 자리를 넣은 뒤에 싣는다
+from ep_session import AppError, SessionExpired, SessionMissing  # noqa: E402
 
-ROOT = "http://findpeople.posco.co.kr:7780"
+# 앱 주소와 SSO 넘김 주소는 환경값이 있으면 그것이다 — 시험장이 가짜 · 닫힌 문으로 돌린다. 없으면 회사의 주소다
+ROOT = os.environ.get("FINDPEOPLE_ROOT", "http://findpeople.posco.co.kr:7780").rstrip("/")
 APP = ROOT + "/S35/S35020/s35050f10/"
 AUTH = APP + "s35050f001.do?event=auth"
-SSO_PAGE = "http://swpsso.posco.net/idms/U61/jsp/redirectSMSP.jsp?redir_url=" + urllib.parse.quote(AUTH, safe="")
+SSO_PAGE = (os.environ.get("FINDPEOPLE_SSO_PAGE", ep_session.SSO_HANDOVER)
+            + "?redir_url=" + urllib.parse.quote(AUTH, safe=""))
 FIRST, SEARCH, DETAIL = APP + "s35050f020.do", APP + "s35050f030.do", APP + "s35050f050.do"
-TIMEOUT = 60                  # 묻기 하나의 시한 — 수천 줄 답이 7.5 초 걸렸다(``SOURCES.md``)
-MOST_BYTES = 1_500_000        # 찾기 답을 이만큼까지만 읽는다 — 쪽 나누기가 없어 흔한 말은 수천 줄(3.4 MB)이 한 몸으로 온다. 줄 하나가 1 KB 안팎
+TIMEOUT = 60                  # 묻기 하나의 시한 — 수천 줄 답도 받는 몫(잰 값은 ``SOURCES.md``)
+MOST_BYTES = 1_500_000        # 찾기 답을 이만큼까지만 읽는다 — 쪽 나누기가 없어 흔한 말은 수천 줄이 한 몸으로 온다
 UA = "Mozilla/5.0"
 GROUP = "A"                   # 회사 고름의 「국내그룹사」 묶음 — 내 회사와 홀딩스는 안 든다(``SOURCES.md``)
 # 회사 값 → 화면의 탭 값 — 화면 JS 의 goOrgList 가 고르는 대로(홀딩스 H · 포스코 P · 나머지 그룹사 B)
@@ -52,18 +56,6 @@ KINDS = {"전체": "searchAll", "이름": "empName", "직번": "empNo", "조직"
          "회사전화": "officePhone", "휴대전화": "handPhone", "메일": "email"}
 BAD_WORD = re.compile(r"[%_']|-{2,}|\s{2,}")   # 화면 JS 가 막는 말 — % _ ' · 잇단 「--」 · 잇단 빈칸(checkSpecial · chkHyphen · checkSpace)
 LOGGED_OUT = ("사용자 정보가 없어", "redirectSMSP.jsp")   # 앱 세션이 없을 때의 답(257 바이트 스크립트)에 드는 글자
-
-
-class AppError(Exception):
-    """사람찾기 앱의 손이 낸 실패 — 앱이 거절했거나 답이 꼴이 아니거나 앱에 못 닿았다."""
-
-
-class SessionMissing(AppError):
-    """세션 파일이 없거나 못 읽는다 — 받는 손(스킬 ep-login)을 부를 자리다."""
-
-
-class SessionExpired(AppError):
-    """사내 세션이 끊겼거나 앱이 안 들였다 — 받는 손을 다시 부를 자리다."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -243,10 +235,7 @@ class App:
     def login(self) -> None:
         """앱에 들어간다 — SSO 넘김 화면의 칸을 앱의 auth 에 넘겨 스스로 내는 폼(``searchFrm2``)을 받고, 그것을 내 첫 화면이 서면 들어간
         것이다. 토큰 칸이 와도 세션이 산 것은 아니라(``ep_session.sso_form``) 앱이 그 폼을 내나로 가린다."""
-        page, _ = self._post(SSO_PAGE, None)
-        form = ep_session.sso_form(page)
-        if not form.get("ssoToken"):
-            raise SessionExpired("SSO 넘김 화면에 토큰이 없다 — 사내 세션이 끊겼다")
+        form = ep_session.sso_fields(lambda: self._post(SSO_PAGE, None)[0], SessionExpired, AppError)
         page, _ = self._post(AUTH, form)
         hand = form_of(page, "searchFrm2")
         if not hand:

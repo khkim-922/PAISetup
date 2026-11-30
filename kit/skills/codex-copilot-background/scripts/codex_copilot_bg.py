@@ -124,24 +124,10 @@ GH_LOGIN_ENV_SAY = '(환경변수 토큰 {names} 이 선 셸에서는 gh 가 로
 
 
 # 러너 넷이 함께 쓰는 바탕은 곁에 깔린 스킬 agent-envelope 의 `runner_common.py` 가 들고, 싣는 이름은 그 스킬의 `handout.py` 에
-# 적힌다. 러너는 창 없이 돌아 말할 곳이 답 파일뿐이라, 그 부품을 못 실으면 여기서 답 파일에 끝 줄을 남기고 끝낸다.
+# 적힌다.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent-envelope' / 'scripts'))
-try:
-    import runner_common as common
-    from runner_common import CREATE_NO_WINDOW, DEFAULT_TIMEOUT_SEC, STDERR_TAIL_CHARS, Refused
-except ImportError as missing:
-    _args = sys.argv[1:]
-    _out = next((x[len('--out='):] for x in _args if x.startswith('--out=')), None)
-    if _out is None and '--out' in _args[:-1]:
-        _out = _args[_args.index('--out') + 1]
-    if _out:
-        try:
-            with open(_out, 'w', encoding='utf-8-sig' if os.name == 'nt' else 'utf-8') as _f:
-                _f.write(f'{FOOTER} failed · 공유 부품이 없다 — {missing}. 스킬 agent-envelope 이 이 스킬 곁에 깔려야 '
-                         '한다(설치를 다시 돌린다)\n')
-        except OSError:
-            pass
-    sys.exit(EXIT['failed'])
+import runner_common as common
+from runner_common import CREATE_NO_WINDOW, DEFAULT_TIMEOUT_SEC, STDERR_TAIL_CHARS, Refused
 
 
 # 끝 줄의 칸 — (이름, 뜻). 끝 줄을 짓는 `footer_line` 과 `--help` 가 같이 읽고, 차례가 끝 줄의 차례다
@@ -162,8 +148,21 @@ FOOTER_FIELDS = (
     common.shared_field('raw'),
 )
 # 작업 자리 밖 경로를 못 여는 쪽 — 러너가 붙인 파일(`--attach`)의 글을 프롬프트 앞에 싣는다. Copilot 은 경로 검사가 작업 자리와 임시
-# 폴더만 연다(references/DESIGN.md). Codex 는 샌드박스 안에서도 작업 자리 밖 파일을 읽는다
+# 폴더만 연다(references/DESIGN.md)
 FENCED = ('copilot',)
+# 셸로 읽은 글이 깨지는 쪽 — 윈도의 Codex(샌드박스의 PowerShell 이 내보내는 글이 깨진다 — references/DESIGN.md). 붙인 파일의 글을
+# 머리말만 이 까닭으로 바꿔 싣고(`GARBLED_LEAD`), 프롬프트 머리에 글 파일을 읽는 길(`READ_SAY`)을 얹는다
+GARBLED = ('codex',) if os.name == 'nt' else ()
+# 받는 쪽이 읽는 글이라 영어다. 머리말은 공유 머리말(`common.ATTACH_LEAD`)을 갈음한다 — 그 까닭(작업 자리 밖을 못 연다)은 Codex 에
+# 거짓이라, 남기면 붙이지 않은 바깥 경로를 못 연다고 여겨 안 읽는다
+GARBLED_LEAD = ('The runner attached the files below so that you need not read them through the shell. Wherever the prompt or '
+                'one of these files tells you to read one of these paths, read it here instead.')
+READ_SAY = ('This host is Windows, where PowerShell garbles non-ASCII text: what it prints itself, and any program output '
+            'you pipe or assign in it. Read text files with '
+            '`python -X utf8 -c "import sys; print(open(sys.argv[1], encoding=\'utf-8-sig\').read())" \'<path>\'` '
+            'instead of Get-Content, type or cat, and let it print straight out; to see only some lines, slice them inside '
+            'Python, never with `| Select-Object`. If text you read or a command prints still comes out garbled, say so '
+            'instead of quoting it.\n\n')
 
 
 def conversation_kept(agent, conv):
@@ -259,10 +258,20 @@ def review_head(agent, target, diff_path=None):
 
 
 def prompt_text(a, agent, diff_path=None):
-    """그 쪽의 표준 입력에 실을 글 — 리뷰 모드면 그 쪽의 머리, 작업 자리 밖을 못 여는 쪽(`FENCED`)이면 붙인 파일의 글, 그 뒤에
-    프롬프트(`run` 이 읽어 BOM 을 걷은 글 — 머리 뒤에 BOM 이 남으면 본문 첫 글자가 된다)."""
+    """그 쪽의 표준 입력에 실을 글 — 리뷰 모드면 그 쪽의 머리, 셸로 읽은 글이 깨지는 쪽(`GARBLED`)이면 글 파일을 읽는 길, 그 쪽에 실을
+    붙인 파일의 글(`carried`), 그 뒤에 프롬프트(`run` 이 읽어 BOM 을 걷은 글 — 머리 뒤에 BOM 이 남으면 본문 첫 글자가 된다)."""
     head_text = review_head(agent, a.review, diff_path) if a.review else ''
-    return head_text + (a.attached if agent in FENCED else '') + a.prompt
+    return head_text + (READ_SAY if agent in GARBLED else '') + carried(agent, a.attached) + a.prompt
+
+
+def carried(agent, attached):
+    """붙인 파일의 글(`common.attached_text` 의 것) 가운데 그 쪽에 실을 것 — 작업 자리 밖을 못 여는 쪽(`FENCED`)은 그대로, 셸로 읽은
+    글이 깨지는 쪽(`GARBLED`)은 머리말을 `GARBLED_LEAD` 로 갈아, 그 밖의 쪽은 빈 글(경로를 스스로 연다)."""
+    if agent in FENCED:
+        return attached
+    if agent in GARBLED:
+        return attached.replace(common.ATTACH_LEAD, GARBLED_LEAD, 1)
+    return ''
 
 
 # ── Copilot 리뷰의 diff ─────────────────────────────────────────────────────────────────────────────────────────
@@ -424,8 +433,7 @@ def run_once(agent, cmd_head, a, resume):
     """한 쪽을 한 번 띄워 끝까지 지켜본다. 돌려주는 것 — (갈래, 종료 코드, 답, id, 까닭, 토큰, 웹 검색 수, 날 출력 경로, 리뷰어).
     리뷰어는 Copilot 리뷰에서만 선다 — 내장 리뷰 에이전트가 끝까지 돌았으면 `REVIEW_AGENT_NAME`, 아니면 `-`, 리뷰할 변경이 없어 안
     띄웠으면 `none`. 그 밖은 None."""
-    # stderr 를 .md 로 둔다 — 회사 PC 의 Fasoo 가 .txt 를 감싸 러너가 제 꼬리를 못 읽는다(.md · .json 은 평문으로 남는다)
-    raw_path, err_path = f'{a.out}.{agent}.jsonl', f'{a.out}.{agent}.stderr.md'
+    raw_path, err_path = f'{a.out}.{agent}.jsonl', f'{a.out}.{agent}{common.ERR_EXT}'
     review = agent == 'copilot' and bool(a.review)
     diff_dir = diff_path = None
     if review:
@@ -455,7 +463,8 @@ def run_once(agent, cmd_head, a, resume):
 def build_parser():
     ap = common.base_parser('Codex 에게 일을 맡기고(한도가 차면 자리 값이 허락할 때 Copilot 이 받는다), 답과 끝 줄을 --out 파일로 받는다.',
                             '띄울 작업 자리 — 없는 폴더면 안 띄운다. --write 가 고치는 범위이기도 하다',
-                            '그 글은 Copilot 이 받을 때만 프롬프트 앞에 싣는다(Copilot 은 작업 자리 밖을 못 연다) — Codex 는 경로를 스스로 연다')
+                            '그 글은 작업 자리 밖을 못 여는 Copilot 과 셸로 읽은 한국어가 깨지는 윈도의 Codex 에게 프롬프트 앞에 '
+                            '싣는다 — 그 밖의 Codex 는 경로를 스스로 연다')
     ap.add_argument('--timeout', type=int, default=DEFAULT_TIMEOUT_SEC, metavar='SEC',
                     help=f'한 쪽을 한 번 띄우는 시간 한도(초). 기본 {DEFAULT_TIMEOUT_SEC}')
     ap.add_argument('--agent', choices=AGENTS, help='처음부터 이 쪽에 맡긴다(안 주면 차례대로). 차례에 없는 쪽은 안 띄운다')

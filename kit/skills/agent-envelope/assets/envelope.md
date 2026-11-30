@@ -13,8 +13,9 @@ only".)
 Read `<absolute path of the kind file>` in full before anything else — it binds you.
 <Parent: this line opens the prompt, as written but for the path. The path is absolute — the folder of the agent-envelope
 skill you loaded, then `assets/lanes/<kind>.md` — since the lane's working folder is not yours. Which kind: SKILL.md §1 「종류」.
-Through a runner, also pass the kind file and every file it sends the lane to with `--attach` (one each): a receiver fenced
-away from that folder (its `carriers.py` fence line says so) gets their text ahead of the prompt, the others read the path.>
+Through a runner, also pass the kind file and every file it sends the lane to with `--attach` (one each): a receiver that
+cannot read that folder cleanly (its `carriers.py` fence line says so) gets their text ahead of the prompt, the others read
+the path.>
 
 ## Task
 - Source: <issue URL or path — the lane opens it itself; never paste its body here. Parent: open every path and
@@ -43,8 +44,7 @@ away from that folder (its `carriers.py` fence line says so) gets their text ahe
 - Carrier · model: <e.g. Claude subagent · sonnet | agy | Codex --write. Parent: this field is text the lane reads — it
   sets nothing. The model is set by the launch itself: the `model` argument of the Agent call, or the runner's `--model`.
   A launch without it runs on the launching session's model, silently — take the model from the weight's line of
-  `carriers.py` and pass it every time, also when it is the session's own model. Where the launch hook is installed it
-  refuses an Agent launch that points at a kind file and carries no `model`>
+  `carriers.py` and pass it every time, also when it is the session's own model>
 
 ## Ownership (writing lanes only — SKILL.md §1 「소유」)
 - Files or areas you may edit: <paths>

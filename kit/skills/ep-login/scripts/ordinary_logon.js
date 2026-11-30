@@ -8,18 +8,21 @@
 //   readOpened(key, pids) · writeOpened(key, tabs, pids) — 입구가 이 로그온에 평소 Edge 에 연 EP 탭의 열쇠와 그 Edge 의 브라우저 프로세스(돌려주는 문이 닫는다)
 //   edgeEye(select) · eyeSelect() · lookOnce(eye) · lookForPortal(eye) · tabsState(tabs) · committedState(tabs) — 눈과 그 가름(LOOK.*)
 //   ordinaryLogin() — ORDINARY.STOOD(섰다) · TRIED(해 봤는데 섰는지 모른다) · MISSING(없다) — 기록을 먼저 읽고, 기록이 없을 때만 눈으로 본다
-//   readTitles() · TITLES · ordinaryProfile() · openOrdinary(exe, profile, url) · hostOf(url) · EYE · EYE_GAP_MS · STEADY · SAVED
+//   EP_HOME(이 스킬이 이 PC 에 남기는 것의 폴더) · readTitles() · TITLES · ordinaryProfile() · openOrdinary(exe, profile, url) · hostOf(url) · EYE · EYE_GAP_MS · STEADY · SAVED
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 const { PLACES, env, settings } = require('./ep_places.js');
+const { sleep } = require('./edge_cdp.js');
 
 const cfg = settings();
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+// 이 스킬이 이 PC 에 남기는 것의 폴더 — 아래 기록들과 입구가 띄우는 창의 프로필. LOCALAPPDATA 아래라 비영속 VDI 는 로그오프 때 함께 사라지고,
+// 사람에게는 이 폴더 하나를 지우라고 이른다
+const EP_HOME = path.join(process.env.LOCALAPPDATA || '', 'ep-login');
 
-// 이 윈도 로그온에 평소 Edge 의 걸음을 했다는 표 — 로그온 열쇠(logonKey) 한 줄. 기록은 다 LOCALAPPDATA 아래라 비영속 VDI 는 로그오프 때 함께 사라진다
-const ORDINARY_MARK = path.join(process.env.LOCALAPPDATA || '', 'ep-login', 'ordinary-logon');
+// 이 윈도 로그온에 평소 Edge 의 걸음을 했다는 표 — 로그온 열쇠(logonKey) 한 줄
+const ORDINARY_MARK = path.join(EP_HOME, 'ordinary-logon');
 
 const EYE = path.join(__dirname, 'ordinary_edge.ps1');   // 평소 Edge 를 보는 눈 — 포트가 없어 윈도 UI 자동화로 본다
 
@@ -39,7 +42,7 @@ const LOOK_GAP_MS = 700;              // 그 다시 읽는 사이
 const STEADY = 3;                     // 「EP 포털 탭이 있다」를 믿기까지 잇달아 같아야 하는 읽기 수 — 한 번 본 것은 넘어가는 중일 수 있다
 
 // 이 PC 에서 배운 EP 화면의 탭 제목 — 포털과 로그인 화면 둘만 둔다(사람의 다른 탭은 안 둔다). 앞에 안 선 탭은 주소가 안 보여 제목으로 알아본다
-const TITLES = path.join(process.env.LOCALAPPDATA || '', 'ep-login', 'ep-titles.json');
+const TITLES = path.join(EP_HOME, 'ep-titles.json');
 
 // 눈 — ordinary_edge.ps1 과 한 줄씩 주고받는다(그 머리말의 꼴 · select 는 볼 Edge 를 고르는 그 환경변수). 시한은 둘이다 — 뜨기(EYE_START_MS)는
 // 눈의 첫 줄(준비 줄)이나 눈의 끝이 끝내고, 답 하나(EYE_MS)는 준비 줄 뒤에야 잰다. 그래서 느리게 뜨는 PowerShell 은 보기의 시한을 안 먹고,
@@ -208,20 +211,20 @@ const { read: readMark, write: writeMark } = logonRecord(ORDINARY_MARK);
 
 // 이 윈도 로그온에 평소 EP 로그인이 섰다는 기록 — 로그온 열쇠 한 줄. 입구가 선 것을 본 때(포털 탭이 이미 있다 · 연 탭이 포털로 넘어갔다 ·
 // 사용자가 「했다」고 답했다)에만 남긴다. 「해 봤다」(ORDINARY_MARK)와 다른 사실이다 — 해 본 걸음이 안 섰을 수 있다
-const ORDINARY_STOOD = path.join(process.env.LOCALAPPDATA || '', 'ep-login', 'ordinary-stood');
+const ORDINARY_STOOD = path.join(EP_HOME, 'ordinary-stood');
 const { read: readStood, write: writeStood } = logonRecord(ORDINARY_STOOD);
 
 // 이 윈도 로그온에는 SSO(통합 인증)가 안 선다는 기록 — 로그온 열쇠 한 줄. 입구의 로그인 탭이나 평소 Edge 의 걸음이 회사 SSO 주소에서 넘지
 // 못한 것을 본 때 남긴다(DESIGN 「SSO 가 서나」). 이 기록이 있는 로그온은 처음부터 사람이 치는 화면(EP 포털 · 평소 EP 로그인)을 열고, 사람
 // 없는 부름은 창을 안 띄운다. 「선다」는 남기지 않는다 — 기록이 없으면 회사 SSO 주소로 잰다
-const NO_SSO = path.join(process.env.LOCALAPPDATA || '', 'ep-login', 'no-sso');
+const NO_SSO = path.join(EP_HOME, 'no-sso');
 const { read: readNoSso, write: writeNoSso } = logonRecord(NO_SSO);
 
 // 입구가 평소 Edge 에 연 EP 탭 — { key: 로그온 열쇠, tabs: [탭의 열쇠(눈의 RuntimeId)] }. 입구가 주소를 연 앞뒤의 탭 열쇠를 견줘 새로 선 EP 탭만
 // 남긴다 — 사람이 연 탭은 그 앞에 이미 있어 안 든다. 돌려주는 문이 이 탭들을 닫는다(돌려주며 새로 연 탭은 남긴다). 열쇠는 숫자뿐이라 주소 · 제목이 안 든다.
 // 다른 로그온의 기록 · 기록한 브라우저 프로세스(pids — 눈의 ids 답)가 다 진 기록은 안 읽는다 — Edge 가 다시 뜨면 열쇠가 남의 탭에 다시 붙을 수 있다(닫기 전에
 // 눈이 그 탭이 EP 탭인가도 다시 본다). pids 를 안 주면 프로세스는 안 본다
-const OPENED_TABS = path.join(process.env.LOCALAPPDATA || '', 'ep-login', 'opened-tabs.json');
+const OPENED_TABS = path.join(EP_HOME, 'opened-tabs.json');
 // 기록한 브라우저 프로세스 가운데 하나라도 아직 사나 — 같은 프로필의 프로세스가 더 뜨거나 지는 것은 같은 Edge 다. 기록한 것이 다 졌으면 Edge 가 다시 뜬 것이다
 const samePids = (was, now) => Array.isArray(was) && Array.isArray(now) && was.map(String).some(pid => now.map(String).includes(pid));
 function readOpened(key, pids) {
@@ -271,7 +274,7 @@ async function ordinaryLogin() {
 }
 
 module.exports = {
-  ORDINARY, SAVED, LOOK, EYE, EYE_GAP_MS, STEADY, TITLES,
+  EP_HOME, ORDINARY, SAVED, LOOK, EYE, EYE_GAP_MS, STEADY, TITLES,
   logonKey, readMark, writeMark, readStood, writeStood, readNoSso, writeNoSso, readOpened, writeOpened, readTitles, ordinaryProfile, openOrdinary, hostOf,
   edgeEye, eyeSelect, lookOnce, lookForPortal, tabsState, committedState, ordinaryLogin,
 };

@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 from typing import Any
 
@@ -221,8 +222,8 @@ def put_task(path: pathlib.Path) -> bool:
 
 def validate_task(path: pathlib.Path) -> int:
     """작업 스케줄러가 지은 정의를 받나만 묻는다(등록 안 함) — 받으면 0, 거절하면 그 말과 1."""
-    done = TB.ask(TB.validate_command(T.VALIDATE_ENV), env=TB.validate_env(T.VALIDATE_ENV, path))
-    ok = TB.accepted(done)
+    done = TB.ask(T.validate_command(), env=T.validate_env(path))
+    ok = T.accepted(done)
     print(f"[예약 — 작업 스케줄러가 정의를 {'받는다' if ok else '거절했다'}(등록 안 함): {path}]")
     if not ok:
         print(done.err.strip()[-600:])
@@ -300,12 +301,12 @@ def cmd_adopt(args, home: pathlib.Path) -> int:
 
 
 def held_clock() -> dict[str, Any] | None:
-    """걸린 시계 — 안 걸렸으면 None, 걸렸으면 켜짐 · 주기(분 · 못 읽으면 None)와 인자를 거는 꼴의 칸(`parts` — 손으로 고친 꼴이면 None)으로."""
+    """걸린 시계 — 안 걸렸으면 None, 걸렸으면 켜짐과 인자를 거는 꼴의 칸(`parts` — 손으로 고친 꼴이면 None)으로."""
     done = TB.ask(TB.query_command(T.TASK_NAME))
     if done.code != 0:
         return None
     d = TB.read_definition(done.out.strip())
-    return {"enabled": TB.is_enabled(d), "every": TB.interval_minutes(d["interval"]), "parts": T.arguments_parts(d["arguments"])}
+    return {"enabled": TB.is_enabled(d), "parts": T.arguments_parts(d["arguments"])}
 
 
 def clock_skip(held: dict[str, Any] | None) -> str:
@@ -315,7 +316,7 @@ def clock_skip(held: dict[str, Any] | None) -> str:
     parts = held["parts"]
     if parts is None:
         return "foreign"
-    here = TB.same_path(parts["clock_py"], C.HERE / C.CLOCK_ENTRY) and TB.same_path(parts["hand"], D.HAND.resolve())
+    here = same_path(parts["clock_py"], C.HERE / C.CLOCK_ENTRY) and same_path(parts["hand"], D.HAND.resolve())
     return "present" if here else ""
 
 
@@ -325,3 +326,7 @@ def adopted_line(held: dict[str, Any] | None, enabled: bool, moved: list[str]) -
         return REAIMED.format(off="" if enabled else REAIMED_OFF)
     return ADOPTED if C.SCHEDULE_FILE in moved else ADOPTED_FRESH
 
+
+def same_path(a: str | pathlib.Path, b: str | pathlib.Path) -> bool:
+    """두 경로가 같은 자리인가 — 윈도의 대소문자 · 사이 글자(`/` · `\\`) · `..` 를 고른 뒤 견준다."""
+    return os.path.normcase(os.path.normpath(str(a))) == os.path.normcase(os.path.normpath(str(b)))

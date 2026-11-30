@@ -25,6 +25,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "scripts"), str(HERE)]   # 같은 스킬의 바탕(scripts/)을 먼저 · 곁의 모듈 — `-I` 로 돌아도 싣는다
+from secretary_base import utf8_out  # noqa: E402
 import unattended_const as C  # noqa: E402
 import unattended_store as st  # noqa: E402
 from brief_schedule import away_of, read_brief  # noqa: E402
@@ -73,8 +74,7 @@ def address_of(folder: pathlib.Path) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     """보내는 손의 입구 — 표준 입력의 메일 한 장을 본인 주소로 한 통 보낸다. 종료 값은 머리말이 든다."""
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    utf8_out()
     ap = argparse.ArgumentParser(description="자리 밖에서 보기 — 표준 입력의 메일 한 장을 켤 때 적어 둔 본인 주소로 한 통 보낸다")
     ap.add_argument("--dir", required=True, help="사용자 폴더(보고 시각표 daily-brief-schedule.json 이 있는 곳)")
     ap.add_argument("--hand", required=True, help="회사 메일 손 mail.py — 곁의 mailer.py 로 보낸다")

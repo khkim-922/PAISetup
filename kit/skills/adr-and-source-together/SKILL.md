@@ -11,7 +11,7 @@ MADR 을 따르되 아래 선택과 덮어쓰기만 달리하고, 이 스킬의 
 *(➔ 규범 [Root Cause Fix] — 여럿이 함께 쓰는 자리를 함께 고친다 · [Single Source · Point or Derive] — 사실은 원본에, 기록은
 좌표로 · [Docs-as-Code · State Only] — 결정 기록은 굳는 문서라 예외)*
 
-- **파일명·폴더** — `NNNN-title-with-dashes.md`, `decisions/` 아래(MADR 규약). 이름은 180 자 안이다 — 윈도 체크아웃이 경로 260 자에서 멈추므로 생성기가 긴 이름을 거절한다. 번호는 fetch 한 원격의 `decisions/` 에서
+- **파일명·폴더** — `NNNN-title-with-dashes.md`, `decisions/` 아래(MADR 규약). 이름은 180 자 안이다. 번호는 fetch 한 원격의 `decisions/` 에서
   다음 것을 잡는다 — 병행 세션이 같은 번호를 먼저 쓸 수 있고, 커밋 메시지에 박힌 번호는 못 고친다
 - **[ADR One-File]** — 결정 하나에 파일 하나. 뒤집히면 새 파일을 쓰고 옛 파일은 아래 덮어쓰기의 두 칸으로 닫는다.
   한 파일에 개정 이력을 쌓지 않는다
@@ -38,7 +38,7 @@ MADR 이 선택으로 둔 절도 다 쓴다 — 빼거나 조건을 다는 자�
 | MADR | 우리 | 왜 |
 |---|---|---|
 | **Confirmation 은 선택** | **필수** | **지켜졌는지 재는 법이 안 써지면 그 결정은 아직 안 선 것이다.** 재는 법 없는 판정은 다음에 그냥 안 지켜진다 |
-| 뒤집힘은 `status` 글자에 적는다(`superseded by ADR-NNNN`) | `status: Superseded` 한 낱말 + `superseded_by: NNNN` | 색인 생성기(`scripts/adr-index.sh`)가 그 칸을 읽어 화살표를 긋고, 칸이 비었거나 값이 네 자리 번호가 아니면 막는다. 글자에 섞어 적으면 칸이 빈 채 지나가므로 생성기는 그 꼴도 거절한다 |
+| 뒤집힘은 `status` 글자에 적는다(`superseded by ADR-NNNN`) | `status: Superseded` 한 낱말 + `superseded_by: NNNN` | 색인 생성기(`scripts/adr-index.sh`)가 그 칸을 읽어 화살표를 긋는다 |
 
 ⚠ **Confirmation 에 적는 명령은 도는 자리를 가리킨다** — 게이트 조각이거나, 저장소가 손으로 도는 검사 명부에
 오른 줄이다. 결정 기록 본문에만 사는 절차는 열어야 보이는 자리라 일회성이 된다(규범 [Layer Triage]) — 재는

@@ -232,26 +232,25 @@ def _progid_installed(progid: str) -> bool:
         return False
 
 
-def resolved_progid(ext: str) -> str:
-    """Windows 가 지금 그 확장자를 어느 ProgId 로 푸는가(``AssocQueryStringW`` · ASSOCSTR_PROGID). 못 풀면 빈 글자."""
+def _assoc_string(what: int, key: str) -> str:
+    """Windows 의 연결이 ``key``(확장자 · ProgId)에 대해 ``what``(ASSOCSTR_*)을 무엇으로 푸는가(``AssocQueryStringW``). 못 풀면 빈 글자."""
     shlwapi = ctypes.WinDLL("shlwapi")
     shlwapi.AssocQueryStringW.argtypes = [wt.DWORD, ctypes.c_int, wt.LPCWSTR, wt.LPCWSTR, wt.LPWSTR, ctypes.POINTER(wt.DWORD)]
     shlwapi.AssocQueryStringW.restype = ctypes.c_long
     size = wt.DWORD(512)
     buf = ctypes.create_unicode_buffer(size.value)
-    hr = shlwapi.AssocQueryStringW(0, ASSOCSTR_PROGID, ext, None, buf, ctypes.byref(size))
+    hr = shlwapi.AssocQueryStringW(0, what, key, None, buf, ctypes.byref(size))
     return buf.value if hr == 0 else ""
 
 
+def resolved_progid(ext: str) -> str:
+    """Windows 가 지금 그 확장자를 어느 ProgId 로 푸는가(ASSOCSTR_PROGID). 못 풀면 빈 글자."""
+    return _assoc_string(ASSOCSTR_PROGID, normalize(ext))
+
+
 def app_name(progid: str) -> str:
-    """ProgId 의 사람이 읽는 앱 이름(``AssocQueryStringW`` · ASSOCSTR_FRIENDLYAPPNAME) — 고르는 창에 보이는 그 이름. 못 얻으면 ProgId."""
-    shlwapi = ctypes.WinDLL("shlwapi")
-    shlwapi.AssocQueryStringW.argtypes = [wt.DWORD, ctypes.c_int, wt.LPCWSTR, wt.LPCWSTR, wt.LPWSTR, ctypes.POINTER(wt.DWORD)]
-    shlwapi.AssocQueryStringW.restype = ctypes.c_long
-    size = wt.DWORD(512)
-    buf = ctypes.create_unicode_buffer(size.value)
-    hr = shlwapi.AssocQueryStringW(0, ASSOCSTR_FRIENDLYAPPNAME, progid, None, buf, ctypes.byref(size))
-    return buf.value if hr == 0 and buf.value else progid
+    """ProgId 의 사람이 읽는 앱 이름(ASSOCSTR_FRIENDLYAPPNAME) — 고르는 창에 보이는 그 이름. 못 얻으면 ProgId."""
+    return _assoc_string(ASSOCSTR_FRIENDLYAPPNAME, progid) or progid
 
 
 def _notify_assoc_changed() -> None:
@@ -421,26 +420,24 @@ def _ensure_choice(ext: str, base: str) -> Ensured:
         return Ensured(now.progid, False)
     progid = pick_progid(ext)
     if not progid:
-        raise DefaultAppNeeded(
-            f"{ext} 파일을 열 앱이 정해져 있지 않고, 이 손이 고를 앱도 이 PC 에 없다 — 탐색기에서 {ext} 파일 하나를 오른쪽 단추로 눌러 "
-            "「연결 프로그램 → 다른 앱 선택」에서 앱을 고르고 「항상 이 앱 사용」을 누른 뒤 다시 연다")
+        raise DefaultAppNeeded(f"{ext} 파일을 열 앱이 정해져 있지 않고, 이 손이 고를 앱도 이 PC 에 없다 — 탐색기에서 {by_hand(ext)}")
     name = app_name(progid)
     check = preflight()
     if check.algorithm_differs:
-        raise DefaultAppNeeded(
-            f"이 PC 의 Windows 는 기본 앱 값을 이 손이 아는 것과 다르게 지어서(다시 지은 해시 {check.total} 개 중 0 개가 같다) 대신 "
-            f"적지 않았다 — {ext} 파일 하나를 오른쪽 단추로 눌러 「연결 프로그램 → 다른 앱 선택」에서 {name} 을(를) 고르고 "
-            "「항상 이 앱 사용」을 누른 뒤 다시 연다")
+        raise DefaultAppNeeded(f"이 PC 의 Windows 는 기본 앱 값을 이 손이 아는 것과 다르게 지어서(다시 지은 해시 {check.total} 개 중 0 개가 "
+                               f"같다) 대신 적지 않았다 — {by_hand(ext, name)}")
     try:
         write_choice(ext, progid, base=base)
     except PermissionError as exc:
-        raise DefaultAppNeeded(
-            f"Windows 가 {ext} 의 기본 앱 쓰기를 막았다(UserChoice 보호) — {ext} 파일 하나를 오른쪽 단추로 눌러 「연결 프로그램 → "
-            f"다른 앱 선택」에서 {name} 을(를) 고르고 「항상 이 앱 사용」을 누른 뒤 다시 연다") from exc
+        raise DefaultAppNeeded(f"Windows 가 {ext} 의 기본 앱 쓰기를 막았다(UserChoice 보호) — {by_hand(ext, name)}") from exc
     _notify_assoc_changed()
     if resolved_progid(ext).lower() != progid.lower():
         _remove_choice(ext, base)
-        raise DefaultAppNeeded(
-            f"{ext} 의 기본 앱을 {name}({progid}) 로 적었지만 Windows 가 받지 않아 걷었다 — {ext} 파일 하나를 오른쪽 단추로 눌러 「연결 "
-            "프로그램 → 다른 앱 선택」에서 앱을 고르고 「항상 이 앱 사용」을 누른 뒤 다시 연다")
+        raise DefaultAppNeeded(f"{ext} 의 기본 앱을 {name}({progid}) 로 적었지만 Windows 가 받지 않아 걷었다 — {by_hand(ext)}")
     return Ensured(progid, True)
+
+
+def by_hand(ext: str, name: str = "") -> str:
+    """사람이 그 확장자의 기본 앱을 손으로 세우는 한 줄 — ``name`` 을 주면 그 앱을 고르라고 이른다."""
+    pick = f"{name} 을(를)" if name else "앱을"
+    return f"{ext} 파일 하나를 오른쪽 단추로 눌러 「연결 프로그램 → 다른 앱 선택」에서 {pick} 고르고 「항상 이 앱 사용」을 누른 뒤 다시 연다"

@@ -4,7 +4,8 @@
 // 내는 것
 //   findEdge() — msedge.exe 의 경로 · 못 찾으면 ""
 //   version(port) — 그 포트의 /json/version 답 · 없으면 null
-//   debugPorts(cfg) — 이 PC 에서 디버깅 포트를 연 Edge 의 포트(입구의 포트가 먼저)
+//   scanPorts() — 이 PC 에서 디버깅 포트를 연 Edge 의 포트 · 못 읽었으면 null
+//   debugPorts(cfg, found) — 볼 포트: 입구의 포트가 먼저, 그 뒤 찾은 포트(found — 안 주면 지금 찾는다)
 //   portsToSee(cfg) — 볼 포트의 차례: EDGE_DEBUG_PORT 를 줬으면 그것, 아니면 debugPorts
 //   openPort(cfg) — 그 차례에서 처음 답하는 포트 · 없으면 null
 //   sessionPort(cfg, recorded) — 사내 세션이 사는 Edge 의 포트: 세션 파일이 적어 둔 포트(recorded)가 볼 포트 안이고 아직 답하면 그것, 아니면 입구의 포트
@@ -51,20 +52,20 @@ const newTab = (port, url) => fetch(`http://127.0.0.1:${port}/json/new?${url}`, 
 // 디버깅 포트로 탭 하나를 닫는다(/json/close) — 내는 것: 닫았나
 const closeTarget = (port, id) => fetch(`http://127.0.0.1:${port}/json/close/${id}`).then(r => r.ok).catch(() => false);
 
-// 이 PC 에서 디버깅 포트를 연 Edge 의 포트 — 입구의 포트가 먼저, 나머지는 찾은 차례. 브라우저 프로세스(--type= 없는 것)의
-// 명령줄에서 읽는다 — 포트는 그 Edge 가 처음 뜰 때의 플래그라 명령줄이 원본이다. 못 읽으면(윈도가 아니다 · 시한) 입구의 포트만
-function debugPorts(cfg) {
-  const found = [];
-  if (process.platform === 'win32') {
-    try {
-      const out = execFileSync('powershell', ['-NoProfile', '-Command',
-        "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' } | " +
-        'ForEach-Object { $_.CommandLine }'], { encoding: 'utf8', timeout: FIND_MS, windowsHide: true });
-      for (const m of out.matchAll(/--remote-debugging-port=(\d+)/g)) found.push(m[1]);
-    } catch {}
-  }
-  return [...new Set([cfg.port, ...found])];
+// 이 PC 에서 디버깅 포트를 연 Edge 의 포트를 찾는다 — 브라우저 프로세스(--type= 없는 것)의 명령줄에서 읽는다(포트는 그 Edge 가 처음 뜰
+// 때의 플래그라 명령줄이 원본이다). 내는 것: 찾은 포트 · 못 읽었으면(윈도가 아니다 · 시한 · PowerShell 이 졌다) null
+function scanPorts() {
+  if (process.platform !== 'win32') return null;
+  try {
+    const out = execFileSync('powershell', ['-NoProfile', '-Command',
+      "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' } | " +
+      'ForEach-Object { $_.CommandLine }'], { encoding: 'utf8', timeout: FIND_MS, windowsHide: true });
+    return [...out.matchAll(/--remote-debugging-port=(\d+)/g)].map(m => m[1]);
+  } catch { return null; }
 }
+
+// 볼 포트 — 입구의 포트가 먼저, 나머지는 찾은 차례(found — 안 주면 지금 찾는다). 못 찾았으면 입구의 포트만
+const debugPorts = (cfg, found = scanPorts()) => [...new Set([cfg.port, ...(found || [])])];
 
 // 볼 포트의 차례 — 준 포트(EDGE_DEBUG_PORT)가 있으면 그것만, 없으면 이 PC 에서 찾는다
 const portsToSee = cfg => cfg.ports || debugPorts(cfg);
@@ -85,4 +86,4 @@ async function sessionPort(cfg, recorded) {
   return answer && EDGE_BROWSER.test(answer.Browser || '') ? recorded : cfg.port;
 }
 
-module.exports = { VERSION_MS, findEdge, version, tabList, newTab, closeTarget, debugPorts, portsToSee, openPort, sessionPort };
+module.exports = { VERSION_MS, findEdge, version, tabList, newTab, closeTarget, scanPorts, debugPorts, portsToSee, openPort, sessionPort };

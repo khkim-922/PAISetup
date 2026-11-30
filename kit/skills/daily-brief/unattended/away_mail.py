@@ -32,6 +32,7 @@ from brief_kinds import (AGAIN, AWAY_CLEAR, AWAY_LATE, AWAY_LEFT, AWAY_MARK_FAIL
 from brief_state import mail_status
 from brief_words import away_line
 from window_link import sheet_of
+from secretary_base import skills_root
 
 
 def away_now(away: dict[str, Any]) -> str:
@@ -108,7 +109,7 @@ def apply_away(folder: pathlib.Path, on: bool, chosen: datetime, hand: pathlib.P
 def own_address(folder: pathlib.Path, hand: pathlib.Path | None) -> tuple[str, str]:
     """본인 주소 — 형제 스킬 company-directory 의 「나」(`DIRECTORY_ME`)가 사용자 폴더의 임시 폴더에 낸 사람 파일의 주소 하나. 내는 것 —
     (주소, "") 나 ("", 까닭)."""
-    script = hand.parents[2] / C.DIRECTORY_SKILL / pathlib.Path(*C.DIRECTORY_SCRIPT) if hand is not None else None
+    script = skills_root(hand) / C.DIRECTORY_SKILL / pathlib.Path(*C.DIRECTORY_SCRIPT) if hand is not None else None
     if script is None or not script.is_file():
         return "", "주소록 손(스킬 company-directory)을 못 찾았습니다"
     folder.mkdir(parents=True, exist_ok=True)

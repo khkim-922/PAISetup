@@ -1,67 +1,24 @@
 """사내 메일함(Lotus Notes · HCL Domino 웹메일)을 읽는 손과, 메일함을 바꾸는 이름 붙은 손들. 표준 라이브러리와 형제 스킬 ep-login 의
-``ep_session``(세션 파일 → 쿠키 통)만 쓴다 — ``../../ep-login/scripts/`` 에서 싣고, 그 자리가 없으면(이 파일만 옮겨 쓸 때)
-``ep_session.py`` 와 ``places.json`` 을 이 파일 곁에 둔다.
+``ep_session``(세션 파일 → 쿠키 통) · ``ep_command``(Notes 이름의 견줄 꼴 ``notes_key``)만 쓴다.
 
 무엇을 하나
     읽기 길 — 받은편지함 · 폴더 · 보낸편지함 · 임시보관함 · 휴지통의 목록, 모든편지함의 받는 꼴 · 중요도, 받는 사람 목록, 검색, 본문 ·
     첨부, 사내 주소록 · 조직도, 폴더 나무 · 규칙 목록, 세션 확인. ⚠ **읽기 길은 메일의 읽음 표시를 바꾸지 않는다** — 읽음을 안 바꾸는
     것으로 잰 주소 꼴(``read_only_patterns``)만 묻고, 그 밖은 서버에 닿기 전에 ``ChangeRefused`` 로 막는다.
 
-    메일함을 바꾸는 손은 이름 붙은 함수 하나씩이다 — ``mark_read`` · ``mark_unread`` · ``create_folder`` · ``delete_folder`` ·
-    ``move_mails`` · ``trash_mails`` · ``restore_from_trash`` · ``restore_mails`` · ``save_rule`` · ``delete_rule`` · ``save_draft``.
-    사람이 그 대상을 보고 고른 뒤에만 부른다 — 이 파일은 그 확인을 대신하지 않는다. 손마다 제 주소 꼴만 보내고, 서버의 답을 믿지 않고
+    메일함을 바꾸거나 받는 분께 닿는 손은 머리말이 「⚠」 로 시작하는 이름 붙은 함수 하나씩이고, 메일함에 가는 바꾸는 요청은 다 한
+    자리(``_write``)로 보낸다(첨부 업로드는 저장 앞의 걸음이다). 사람이 그 대상을 보고 고른 뒤에만 부른다 — 이 파일은 그 확인을 대신하지 않는다. 손마다 제 주소 꼴만 보내고, 서버의 답을 믿지 않고
     보기로 다시 봐서 안 섰으면 ``MailboxError`` 다. 규칙의 자동전달 칸은 늘 비워 보내고 자동전달 규칙은 고치지 않는다(지우기는 된다).
 
     회사 메일함 · 웹메일 화면에서 잰 주소 · 칸 · 꼴은 ``references/SOURCES.md`` 「inbox.py」가(주소록 · 조직도 · 배포그룹 · 직급 등급은
     그것을 쓰는 형제 스킬 company-directory 의 ``references/SOURCES.md`` 가) 든다 — 회사 PC 에서 다시 재기 전에는
     바꾸지 않는다(집의 검사는 그 꼴을 흉내 낸 가짜라 초록인 채 실물에서 깨진다).
 
-어떻게 부르나
+부르는 꼴
     로그인은 이 파일이 하지 않는다. 스킬 ep-login 의 받는 손이 남긴 세션 쿠키 파일(Playwright 저장 상태 꼴 ``{"cookies": [...]}``)로
-    묻는다. 쿠키는 보낼 주소의 호스트에 맞는 것만 실린다 — 다른 사내 앱의 쿠키가 함께 들어 있어도 된다::
-
-        import inbox
-
-        box = inbox.Mailbox.from_env()                  # 설정이 틀리면 여기서 MailboxConfigError
-        for mail in box.list(count=20):                 # 받은편지함 — 새것부터
-            if mail.unread:
-                html = box.body(mail)                   # HTML 본문 — 없거나 서버가 안 주면 None
-                text = box.body(mail, "text")           # 평문 조각 — 없으면 None
-                for a in mail.attachments:
-                    if a.ecm:                           # 문서함(ECM)을 가리키는 쪽지 — 문서는 문서함에 있다
-                        key = box.ecm_key(mail, a)      # 문서 열쇠(16 hex) — 스킬 company-ecm 이 연다
-                    else:
-                        data = box.attachment(mail, a)  # bytes
-
-        for folder in box.folders():                    # 쓰는 사람이 지은 폴더 — 시스템 폴더는 안 낸다
-            got = box.list_folder(folder, count=200)    # 그 폴더 — 새것부터 · 줄마다 folder 에 경로
-        marks = box.list_all(count=200)                 # 모든편지함의 받는 꼴 · 중요도 — 보기가 없으면 None
-        sent = box.list_sent(count=100)                 # 보낸편지함 — 받는 사람은 그 목록의 수신인 열
-        drafts = box.list_drafts(count=30)              # 임시보관함 — 보기가 없으면 None
-        total, rows = box.search("워크샵", scope="all", field="subject")   # 웹메일 검색 — (모두 건수, 이 쪽의 Found)
-        lists = box.recipient_lists(count=600)          # unid → 받는 사람 목록 · 보기가 없으면 None
-        people = box.find_people("me@company.com", "<회사>(<코드>)")   # 사내 주소록 — 밖의 주소는 빈 목록
-        one = box.find_exact("CN=홍길동/OU=…/O=…", "<회사>(<코드>)")    # 그 주소 · Notes 이름 · ID 의 사람만 — 하나면 그 사람
-        raw = box.directory_answer("홍길동", "<회사>(<코드>)")         # 주소록 답 그대로(dict) — 꼴을 재는 자리
-        chart = box.org_snapshot("<회사>(<코드>)")                     # 회사 조직 전체(OrgChart) — 부서 나무 · 부서마다 사람
-        team = chart.people(chart.find_depts("소재사업실")[0].code)    # 그 부서와 하위 조직의 사람
-        groups = box.org_groups("<회사>(<코드>)", "jobtitle")          # 배포그룹(직책) — (열쇠, 이름)
-        members = box.group_members(groups[0][0])                     # 그 배포그룹의 (이름, 직급, 부서, 메일)
-        box.session_alive()                             # 메일을 안 건드리는 세션 확인
-
-        # 아래는 메일함을 바꾼다 — 사람이 확인한 뒤에만
-        made = box.create_folder("검토", parent="프로젝트")   # FolderNode — 다시 봐서 선 것
-        box.move_mails([mail.unid], made.path)          # 빈 글자면 받은편지함 — 다시 봐서 다 든 것
-        box.trash_mails([mail.unid])                    # 휴지통으로 — 다시 봐서 다 든 것
-        box.restore_mails([mail.unid])                  # 되살린다 — 받은편지함에 안 돌아온 unid 를 낸다
-        box.delete_folder(made.path)                    # 빈 폴더만 · 이전메일함 짝까지
-        rules = box.rules()                             # Rule — 조건 · 갈래 · 폴더 · 자동전달인가
-        uid = box.save_rule(inbox.Rule(unid="", box="inbox", action="move_folder", folder="프로젝트",
-                                       conditions={"subject": "[주간]"}))   # unid 를 주면 고친다
-        box.delete_rule(uid)
-
-    주소 · 쿠키 파일을 환경변수 대신 바로 줄 때는 ``inbox.Mailbox(url, cookies_file)`` 다. 메일함 주소를 모르면
-    ``inbox.discover_mailbox("http://<메일 서버>", cookies_file)`` 가 그 세션에 로그인한 사람의 ``…/<번호>.nsf`` 를 낸다.
+    묻는다 — 쿠키는 보낼 주소의 호스트에 맞는 것만 실린다(다른 사내 앱의 쿠키가 함께 들어 있어도 된다). 메일함 손은
+    ``inbox.Mailbox(url, cookies_file)`` 이고, 메일함 주소를 모르면 ``inbox.discover_mailbox("http://<메일 서버>", cookies_file)`` 가 그
+    세션에 로그인한 사람의 ``…/<번호>.nsf`` 를 그 메일 파일이 사는 서버로 낸다. 다른 스킬에 내주는 이름은 ``handout.py`` 가 든다.
 
 무엇을 내나
     목록은 ``Entry`` · ``SentEntry`` · ``Found`` 를, 폴더는 ``Folder`` · ``FolderNode`` 를, 모든편지함은 ``Marks`` 를, 받는 사람은
@@ -72,12 +29,6 @@
     밖의 주소를 지으려 하면 ``ChangeRefused``, 설정 · 인자가 틀리면 ``MailboxConfigError``(세션 파일이 없거나 못 읽거나 비었으면 그
     갈래인 ``SessionMissing``), 조직도가 그 회사 값으로 부서를 하나도 안 주면 ``DirectoryGap``, 서버가 답을 안 주면 ``MailboxError``.
     무엇을 했는지는 ``logging``(로거 이름은 모듈 이름)으로 셈과 방향만 남긴다 — 본문 · 제목 · 이름 · 주소 · 첨부 이름은 안 싣는다.
-
-환경변수(``from_env``)
-    ``MAILBOX_URL``              메일함 주소 — 웹메일 주소창의 ``…/<번호>.nsf`` 까지(그 뒤는 버린다). 꼭 준다
-    ``MAILBOX_COOKIES``          세션 쿠키 파일                 기본 ``DEFAULT_COOKIES``
-    ``MAILBOX_VIEW``             받은편지함 보기 이름           기본 ``INBOX_VIEW``
-    ``MAILBOX_TIMEOUT_SECONDS``  응답 시한(초)                  기본 ``DEFAULT_TIMEOUT``
 """
 
 from __future__ import annotations
@@ -85,7 +36,6 @@ from __future__ import annotations
 import html
 import json
 import logging
-import os
 import pathlib
 import re
 import secrets
@@ -102,8 +52,8 @@ EP_LOGIN_SCRIPTS = pathlib.Path(__file__).resolve().parent.parent.parent / "ep-l
 if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.append(str(EP_LOGIN_SCRIPTS))
 import ep_session  # noqa: E402 — 형제 스킬의 자리를 넣은 뒤에 싣는다
+from ep_command import notes_key  # noqa: E402 — Notes 이름의 견줄 꼴
 
-DEFAULT_COOKIES = ep_session.DEFAULT_FILE
 DEFAULT_TIMEOUT = 30.0
 HTTP_NOT_SERVED = 501             # 본문 주소에 이 답을 내는 메일이 있다 — 「본문 없음」으로 받는다
 VIEW_PAGE_MOST = 1000             # 보기 한 번(``?ReadViewEntries``)이 내는 줄의 위 — 서버가 count 를 여기서 자른다. 끝까지 훑는 쪽은 이만큼씩 받는다
@@ -125,8 +75,10 @@ SEARCH_SCOPES = ("all", "inbox", "sent", "draft", "star", "unread", "trash")
 SEARCH_SLOTS = {"subject": "ssbj", "body": "sbdy", "attachment": "satt"}   # 제목 · 본문 · 첨부 이름 → 검색 손의 칸
 SEARCH_FIELDS = tuple(SEARCH_SLOTS)
 SEARCH_PAGE_MOST = 100
-# 메일 서버 첫 화면 — 세션에 로그인한 사람의 메일함 경로를 든다(그 화면이 받은편지함으로 넘기는 스크립트의 값)
+# 메일 서버 첫 화면 — 세션에 로그인한 사람의 메일 파일이 사는 서버(호스트)와 그 경로를 든다(그 화면이 받은편지함으로 넘기는
+# 스크립트의 값). 메일 파일은 클러스터의 어느 한 서버에만 있어, 물은 서버가 아니라 이 호스트에 경로를 붙여야 열린다
 MAILFILE_IN_ROOT = re.compile(r'var\s+mailfile\s*=\s*"([^"]+\.nsf)"', re.IGNORECASE)
+MAILSERVER_IN_ROOT = re.compile(r'var\s+mailserver\s*=\s*"([\w.:-]+)"', re.IGNORECASE)
 SYSTEM_FOLDER_MARK = "("          # 시스템 폴더의 제목은 이 글자로 시작한다
 FOLDER_SEPARATOR = "\\"           # 폴더 제목의 부모 · 자식 가름
 
@@ -189,7 +141,6 @@ ORG_TREE_TYPE = "org"            # 고름 창의 「나의 회사」 — 조직�
 ORG_PERSON_ROWS = (PERSON_TYPE, EMAIL_TYPE)
 # 주소록 찾기 답에서 사람이 드는 칸 — 나의 회사 · 그룹사는 user, 협력사 · 기타공급사는 addr(열 칸 — 직급 · 직책이 없다)
 DIRECTORY_PEOPLE_SLOTS = ("user", "addr")
-ORG_EMPTY = "nothing"            # 구성원이 없는 부서의 답은 이 type 한 줄이다
 GROUP_KINDS = ("jobtitle", "grade", "location")   # 배포그룹 탭의 고름 상자 값 — 직책 · 직급 · 지역(이 회사 코드의 꼴)
 ORG_WORKERS = 8                  # 나무 · 구성원 · 보기를 함께 묻는 수 — 하나씩 물으면 전사 조직도가 부서 수만큼 기다린다
 DUTY_SEPARATOR = "||"            # 업무 칸은 「업무||근무 꼴||휴무」 — 앞 조각이 업무다
@@ -199,7 +150,7 @@ ID_FORM = re.compile(r"^\s*([^\s()/@]+)\s*\(([^()]+)\)\s*$")
 
 # ⚠ 읽음 표시를 바꾸는 명령 — 읽기 길은 이 주소를 짓지 않고, 지으려 하면 서버에 닿기 전에 막는다
 MARKS_AS_READ = re.compile(r"[?&](opendocument|editdocument)\b", re.IGNORECASE)
-# 메일함을 바꾸는 주소 전부 — 읽음으로 · 안 읽음으로(되돌리기) · 폴더 만들기 · 지우기 · 메일 옮기기 · 휴지통으로 · 되살리기 · 규칙
+# 메일함을 바꾸거나 받는 분께 닿는 주소 전부 — 「⚠」 손들이 짓는 주소 꼴마다 하나다(첨부 업로드도)
 CHANGES_MAILBOX = re.compile(r"[?&](opendocument|editdocument)\b|/ag_read_cancel\b|/agt_mail_folder_save\b|/folder2\b"
                              r"|/trashdoc\b|/delete_view\b|/mailrule\b|/memo\b|/xam_upload\b"
                              r"|/mailreturn\b|/fmlistaction\b|/resendform\b", re.IGNORECASE)
@@ -221,7 +172,6 @@ TRASH_VIEW = "XML_Trash"                         # 휴지통 보기 — 보내�
 # 보낸 메일의 수신상태 창 — 받는 사람마다의 줄은 보기(RestrictToCategory=<보낸 메일 unid>)다. 회수 · 재발송은 받는 쪽 메일함에 닿는다 —
 # 웹메일 화면 스크립트 fmmail_new.js 의 doc_sushin_mailReturn · doc_resendForm 과 같은 꼴만 보낸다
 RECEIPT_VIEW = "ReturnCheck_DocID_SC"
-RECEIPT_COLUMNS = ("RECEIVE", "ReceiveDepartment", "$91", "ReceiveStatus", "docid", "$96", "TRECEIVER")
 RECEIPT_UNREAD, RECEIPT_READ = "unread", "read"   # $96 — 기계가 읽는 상태(그 밖에 return · 빈 글자 따위)
 RECEIPT_PAGE = 1000
 RECALL_AGENT = "mailreturn"        # 전체 회수 — GET ?openagent&type=all
@@ -601,24 +551,43 @@ class Dept:
 def discover_mailbox(server: str, cookies_file, *, timeout: float = DEFAULT_TIMEOUT) -> str:
     """그 세션에 로그인한 사람의 메일함 주소(``<서버>/<경로>.nsf``)를 메일 서버 첫 화면에서 받는다 — 사람에게 묻지 않는다.
 
+    서버는 첫 화면이 댄 호스트(``var mailserver``)다 — 메일 파일이 물은 서버가 아닌 다른 클러스터 서버에 있으면 그쪽이다. 첫 화면이
+    호스트를 안 대면 물은 서버다.
+
     첫 화면에 메일 파일 경로가 없으면(끊긴 세션의 SSO 화면) ``SessionExpired``, 서버에 못 닿으면 ``MailboxError``. 읽음 표시를 안 바꾼다.
     """
     root = server.strip().rstrip("/")
     if not re.match(r"^https?://[^/]+$", root, re.IGNORECASE):
         raise MailboxConfigError(f"메일 서버 주소(http://<호스트>)가 아니다: {server!r}")
-    jar = ep_session.load_jar(cookies_file, missing=SessionMissing)
-    opener = ep_session.opener(jar)
-    try:
-        with opener.open(root + "/", timeout=timeout) as response:
-            text = response.read().decode(_charset(response.headers.get("Content-Type", "")), errors="replace")
-    except ep_session.Redirected as exc:
-        raise SessionExpired(REDIRECTED.format(location=exc.location)) from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise MailboxError(f"메일 서버에 못 닿았다: {exc}") from exc
+    raw, kind = open_url(ep_session.opener(ep_session.load_jar(cookies_file, missing=SessionMissing)), root + "/", timeout)
+    text = raw.decode(_charset(kind), errors="replace")
     found = MAILFILE_IN_ROOT.search(text)
     if not found:
         raise SessionExpired("메일 서버 첫 화면에 메일 파일 경로가 없다 — 세션이 끊겼다(다시 로그인한다)")
-    return f"{root}/{found.group(1).lstrip('/')}"
+    host = MAILSERVER_IN_ROOT.search(text)
+    home = f"{root.split('//', 1)[0]}//{host.group(1)}" if host else root
+    return f"{home}/{found.group(1).lstrip('/')}"
+
+
+def open_url(opener, url: str | urllib.request.Request, timeout: float) -> tuple[bytes, str]:
+    """세션 쿠키를 실은 ``opener`` 로 주소 · 요청 하나를 열어 (본문, content-type) 을 낸다 — 넘김 · 401 · 403 은 ``SessionExpired``,
+    404 는 ``_Missing``, 501 은 ``_NotServed``, 그 밖은 ``MailboxError``. 메일함 손의 묻기와 첫 화면 묻기(``discover_mailbox``)가 함께 쓴다."""
+    request, url = url, url.full_url if isinstance(url, urllib.request.Request) else url
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            return response.read(), response.headers.get("Content-Type", "")
+    except ep_session.Redirected as exc:
+        raise SessionExpired(REDIRECTED.format(location=exc.location)) from exc
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise SessionExpired(f"메일 서버가 거절했다(HTTP {exc.code}) — 다시 로그인한다") from exc
+        if exc.code == 404:
+            raise _Missing(f"메일 서버가 HTTP {exc.code} 를 냈다: {url}") from exc
+        if exc.code == HTTP_NOT_SERVED:
+            raise _NotServed(f"메일 서버가 HTTP {exc.code} 를 냈다: {url}") from exc
+        raise MailboxError(f"메일 서버가 HTTP {exc.code} 를 냈다: {url}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise MailboxError(f"메일 서버에 못 닿았다: {exc}") from exc
 
 
 class Mailbox:
@@ -640,22 +609,6 @@ class Mailbox:
         jar = ep_session.load_jar(cookies_file, missing=SessionMissing)
         self._opener = ep_session.opener(jar)   # 리다이렉트는 안 따라간다 — 따라가면 쿠키가 SSO 에 실린다
         self._read_only = read_only_patterns(self.db_path)
-
-    @classmethod
-    def from_env(cls) -> Mailbox:
-        """환경변수로 세운다(머리말 「환경변수」). 틀린 값이면 MailboxConfigError."""
-        url = os.environ.get("MAILBOX_URL", "").strip()
-        if not url:
-            raise MailboxConfigError("MAILBOX_URL 이 비어 있다 — 웹메일 주소의 …/이름.nsf 까지 준다")
-        timeout_raw = os.environ.get("MAILBOX_TIMEOUT_SECONDS", "").strip() or str(DEFAULT_TIMEOUT)
-        try:
-            timeout = float(timeout_raw)
-        except ValueError:
-            timeout = 0.0
-        if timeout <= 0:
-            raise MailboxConfigError(f"MAILBOX_TIMEOUT_SECONDS 가 양수가 아니다: {timeout_raw!r}")
-        return cls(url, os.environ.get("MAILBOX_COOKIES", "").strip() or DEFAULT_COOKIES,
-                   view=os.environ.get("MAILBOX_VIEW", "").strip() or INBOX_VIEW, timeout=timeout)
 
     # ── 묻기 ────────────────────────────────────────────────────────────
 
@@ -685,23 +638,17 @@ class Mailbox:
         return self._open(url)
 
     def _open(self, url: str | urllib.request.Request) -> tuple[bytes, str]:
-        """세션 쿠키로 주소 · 요청 하나를 열어 (본문, content-type) 을 낸다 — 넘김 · 401 · 403 은 ``SessionExpired``, 404 는 ``_Missing``, 501 은 ``_NotServed``, 그 밖은 ``MailboxError``."""
-        request, url = url, url.full_url if isinstance(url, urllib.request.Request) else url
-        try:
-            with self._opener.open(request, timeout=self.timeout) as response:
-                return response.read(), response.headers.get("Content-Type", "")
-        except ep_session.Redirected as exc:
-            raise SessionExpired(REDIRECTED.format(location=exc.location)) from exc
-        except urllib.error.HTTPError as exc:
-            if exc.code in (401, 403):
-                raise SessionExpired(f"메일 서버가 거절했다(HTTP {exc.code}) — 다시 로그인한다") from exc
-            if exc.code == 404:
-                raise _Missing(url) from exc
-            if exc.code == HTTP_NOT_SERVED:
-                raise _NotServed(f"메일 서버가 HTTP {exc.code} 를 냈다: {url}") from exc
-            raise MailboxError(f"메일 서버가 HTTP {exc.code} 를 냈다: {url}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise MailboxError(f"메일 서버에 못 닿았다: {exc}") from exc
+        """이 메일함의 세션 · 시한으로 주소 · 요청 하나를 연다(``open_url``)."""
+        return open_url(self._opener, url, self.timeout)
+
+    def _write(self, request: urllib.request.Request | str, what: str, undone: str = CHANGE_UNDONE, opener=None) -> str:
+        """바꾸는 요청 하나를 보내고 답 글자를 낸다 — 바꾸는 손이 다 이 한 자리로 보낸다. 답이 끊긴 세션의 로그인 화면이면
+        ``SessionExpired``(``LOGIN_ON_CHANGE`` — ``undone`` 은 바뀌지 않은 것). ``opener`` 는 묻는 자리(기본 ``_open`` · 긴 시한은
+        ``_open_long``)다."""
+        data, kind = (opener or self._open)(request)
+        text = data.decode(_charset(kind), errors="replace")
+        refuse_login(text, LOGIN_ON_CHANGE.format(what=what, undone=undone))
+        return text
 
     def _view(self, name_or_unid: str, count: int, start: int, *, descending: bool = False) -> ET.Element:
         """보기 · 폴더 하나의 목록을 ``start`` 자리부터 ``count`` 줄 받아 XML 로 푼다 — XML 이 아니면 끊긴 세션이라 ``SessionExpired``."""
@@ -817,9 +764,7 @@ class Mailbox:
         request = urllib.request.Request(self.server + path, data=body, method="POST" if form is not None else "GET")
         if body is not None:
             request.add_header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-        data, kind = self._open(request)
-        text = data.decode(_charset(kind), errors="replace")
-        refuse_login(text, LOGIN_ON_CHANGE.format(what="회수 · 재발송 요청", undone=CHANGE_UNDONE))
+        text = self._write(request, "회수 · 재발송 요청")
         log.info("회수 · 재발송을 보냈다: %s", path.rsplit("/", 1)[-1].split("?")[0])
         return text.strip()
 
@@ -1097,7 +1042,7 @@ class Mailbox:
 
     def org_members(self, dept: str, tree: str = ORG_TREE_TYPE) -> list[DirectoryPerson]:
         """그 부서에 바로 든 사람(하위 부서 사람은 안 든다) — 조직도에서 부서를 누를 때의 명단이다. 사람의 ``dept_code`` 는
-        이 부서 코드다. 구성원이 없는 부서는 빈 목록이다(답은 ``type`` 이 ``ORG_EMPTY`` 인 한 줄)."""
+        이 부서 코드다. 구성원이 없는 부서는 빈 목록이다(답은 ``type`` 이 「nothing」 인 한 줄)."""
         answer = self._org_json(ORG_USER_PATH, dept=dept, type=tree)
         rows = answer.get("result") if isinstance(answer, dict) else None
         if not isinstance(rows, list):
@@ -1158,9 +1103,7 @@ class Mailbox:
         if not (re.fullmatch(rf"{db}/{INBOX_VIEW}/{_HEX32}\?OpenDocument", path)
                 or re.fullmatch(rf"{db}/ag_read_cancel\?OpenAgent&docid={_HEX32}&imapuser=0", path)):
             raise ChangeRefused(f"메일함을 바꾸는 손 둘의 꼴이 아니다: {path}")
-        data, kind = self._open(self.server + path)
-        refuse_login(data.decode(_charset(kind), errors="replace"),
-                     LOGIN_ON_CHANGE.format(what="메일함을 바꾸는 요청", undone=CHANGE_UNDONE))
+        self._write(self.server + path, "메일함을 바꾸는 요청")
         log.info("메일함을 바꿨다: %s", "읽음으로" if path.endswith("?OpenDocument") else "안 읽음으로")
 
     # ── 폴더 — 나무 읽기는 읽기 길, 만들기 · 옮기기 · 지우기는 바꾸는 손이다 ──────────────
@@ -1344,7 +1287,7 @@ class Mailbox:
 
     def rules(self) -> list[Rule]:
         """메일 규칙 전부 — 목록 보기의 unid 마다 그 규칙 문서를 연다(규칙 문서라 메일의 읽음과 무관하다). 읽기만 한다."""
-        unids = self._rule_unids()
+        unids = self.rule_unids()
         with ThreadPoolExecutor(max_workers=ORG_WORKERS) as pool:
             got = list(pool.map(self._rule_by_unid, unids))
         log.info("메일 규칙: %d개", len(got))
@@ -1353,7 +1296,7 @@ class Mailbox:
     def rule(self, unid: str) -> Rule:
         """규칙 하나 — 규칙 목록에 없는 unid 면 ``MailboxConfigError``(메일 문서를 규칙으로 열지 않게)."""
         unid = _unid(unid).upper()
-        if unid not in self._rule_unids():
+        if unid not in self.rule_unids():
             raise MailboxConfigError(f"그런 규칙이 없다: {unid}")
         return self._rule_by_unid(unid)
 
@@ -1371,7 +1314,7 @@ class Mailbox:
             path = f"{self.db_path}/{RULE_FORM}?OpenForm&Seq=1&viewname=(%24webrule)"
         answer = self._send_rule(path, form, "규칙을 " + ("고쳤다" if rule.unid else "넣었다"))
         unid = str(answer.get("unid") or "").upper()
-        if unid not in self._rule_unids():
+        if unid not in self.rule_unids():
             raise MailboxError("규칙 저장 답은 참이었는데 목록에 그 규칙이 없다")
         return unid
 
@@ -1381,7 +1324,7 @@ class Mailbox:
         self._send_rule(f"{self.db_path}/{RULE_FORM}?OpenForm&Seq=1",
                         {"__Click": "0", "%%PostCharset": "UTF-8", "SubmitAction": "delete", "SAResponse": "json",
                          "ProcessUNID": unid}, "규칙을 지웠다")
-        if unid in self._rule_unids():
+        if unid in self.rule_unids():
             raise MailboxError("규칙 지우기 답은 참이었는데 목록에 남았다")
 
     def _rule_form(self, rule: Rule) -> dict:
@@ -1422,9 +1365,7 @@ class Mailbox:
             raise ChangeRefused("자동전달 칸이 찬 규칙은 보내지 않는다")
         request = urllib.request.Request(self.server + path, data=urllib.parse.urlencode(form).encode(), method="POST")
         request.add_header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-        data, kind = self._open(request)
-        text = data.decode(_charset(kind), errors="replace")
-        refuse_login(text, LOGIN_ON_CHANGE.format(what="규칙을 바꾸는 요청", undone=CHANGE_UNDONE))
+        text = self._write(request, "규칙을 바꾸는 요청")
         try:
             answer = json.loads(text)
         except json.JSONDecodeError as exc:
@@ -1434,7 +1375,7 @@ class Mailbox:
         log.info("메일함을 바꿨다: %s", done)
         return answer
 
-    def _rule_unids(self) -> list[str]:
+    def rule_unids(self) -> list[str]:
         """메일 규칙 보기에서 규칙 문서의 unid 를 대문자로 모은다."""
         root = self._view(RULE_VIEW, VIEW_PAGE_MOST, 1)
         return [e.get("unid", "").upper() for e in root.iter("viewentry") if is_unid(e.get("unid", ""))]
@@ -1541,10 +1482,7 @@ class Mailbox:
             raise ChangeRefused(f"임시저장 손의 꼴이 아니다: {action}")
         request = urllib.request.Request(self.server + action, data=urllib.parse.urlencode(form).encode(), method="POST")
         request.add_header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-        data, kind = self._open_long(request)
-        text = data.decode(_charset(kind), errors="replace")
-        refuse_login(text, LOGIN_ON_CHANGE.format(what="임시저장 요청", undone="저장되지 않았다"))
-        return parse_save_answer(text)
+        return parse_save_answer(self._write(request, "임시저장 요청", "저장되지 않았다", self._open_long))
 
     def _fresh_folders(self) -> list[Folder]:
         """보기 목록을 새로 받아 지금의 폴더 — 바꾸는 손 앞뒤에는 받아 둔 목록이 낡는다."""
@@ -1577,9 +1515,7 @@ class Mailbox:
         request = urllib.request.Request(self.server + path, data=body, method="POST" if form is not None else "GET")
         if body is not None:
             request.add_header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-        data, kind = self._open(request)
-        text = data.decode(_charset(kind), errors="replace")
-        refuse_login(text, LOGIN_ON_CHANGE.format(what="메일함을 바꾸는 요청", undone=CHANGE_UNDONE))
+        text = self._write(request, "메일함을 바꾸는 요청")
         if ok is not None and text.strip().lower() != ok:
             raise MailboxError(f"메일함이 바꾸기를 안 받았다: {text.strip()[:80]!r}")
         log.info("메일함을 바꿨다: %s", done)
@@ -1625,7 +1561,7 @@ class Pages:
 
 def read_only_patterns(db_path: str) -> tuple[re.Pattern, ...]:
     """읽기 길이 물을 수 있는 주소 꼴(서버 뿌리부터의 경로 · 질의) — 다 읽음을 안 바꾸는 것으로 잰 꼴이다. 닫힌 목록이라 새 꼴은
-    여기에 더해야 묻는다. ``directory_survey.py`` 가 웹메일에서 잡은 요청을 이 목록에 대 본다."""
+    여기에 더해야 묻는다."""
     db = re.escape(db_path)
     return tuple(re.compile(p, re.IGNORECASE) for p in (
         rf"^{db}/[^/?]+\?ReadViewEntries(&[\w$%.=-]*)*$",
@@ -1719,11 +1655,6 @@ def _person(u: dict) -> DirectoryPerson:
         is_boss=str(u.get("is_boss") or "").upper() in DIRECTORY_YES, job_title_code=u.get("job_title_code") or "",
         location=u.get("location") or "", duty=(u.get("job_name") or "").split(DUTY_SEPARATOR, 1)[0].strip(),
         company_code=str(u.get("company_code") or ""))
-
-
-def notes_key(text: str) -> str:
-    """Notes 이름의 견줄 꼴 — ``CN=`` · ``OU=`` · ``O=`` 표지를 떼고 대소문자를 접는다(약식 ``이름/OU/O`` 와 같게)."""
-    return "/".join(part.split("=", 1)[-1].strip() for part in text.split("/")).casefold()
 
 
 def is_notes_name(text: str) -> bool:
@@ -1849,8 +1780,7 @@ def folder_order(path: str) -> tuple:
 
 def ecm_note_key(text: str) -> str | None:
     """ECM 쪽지(첨부 「이름(확장자_NKB).html」의 글) → 문서 열쇠 16 hex 글자. 본문 링크의 ``OBJECTID`` 를 먼저, 없으면 머리의
-    ``objectId`` 를 낸다 — 둘이 다르면 머리 값으로는 문서가 안 열린다. 머리에 열쇠가 없으면 None — ECM 쪽지가 아니다. 스킬
-    company-board 도 부른다."""
+    ``objectId`` 를 낸다 — 둘이 다르면 머리 값으로는 문서가 안 열린다. 머리에 열쇠가 없으면 None — ECM 쪽지가 아니다."""
     head = ECM_HEAD.search(text)
     found = ECM_OBJECT.search(head.group("head")) if head else None
     if not found:
@@ -1996,7 +1926,7 @@ def parse_person(token: str) -> Recipient:
         return Recipient(name=t[:found.start()].strip().strip('"').strip(), addr=found.group(1))
     if _BARE.match(t):
         return Recipient(name="", addr=t)
-    if t.upper().startswith("CN=") or ("/" in t and "@" not in t):
+    if is_notes_name(t):
         first = t.split("/", 1)[0]
         return Recipient(name=first.split("=", 1)[1] if "=" in first else first, addr="", notes=t)
     # <ID>(<약칭>) 과 모르는 꼴 — 이름 · 주소 없이 글자 그대로가 열쇠다

@@ -10,7 +10,7 @@
 # 끝에 셈 한 줄과 남긴 문서마다 「문서 자리 — …」 한 줄. 같은 바이트의 파일에 같은 부름이면 앱을 안 띄우고 놓인 재료로 답한다.
 # 종료 값 — 0 준 파일을 다 읽었다(놓인 재료로 답한 것 포함) · 1 하나라도 못 읽었거나 읽을 파일이 없다(못 읽은
 # 파일은 「[딱지] 이름 — 실패…」 한 줄 — 없는 경로 · 앱이 못 연 파일 · `$HANDLER` 에 없는 확장자 · `-EcmGated` 없이 준 문서함 받은 파일이
-# 다 같다).
+# 다 같다) · 깃발이나 고름이 틀렸다(번호가 아닌 고름 따위 — 아무것도 안 읽고, 「[」 줄 없이 까닭을 오류 흐름에 낸다).
 # 왜 앱을 태우나 · 남긴 글자의 꼴은 `references/DESIGN.md` 가 든다.
 
 [CmdletBinding()]
@@ -99,7 +99,7 @@ $PICK_NOT_PPT = '-Slides 는 파워포인트만 받는다 — 이 파일은 {0} 
 $PICK_NOT_WORD = '-Pages 는 워드 · PDF 만 받는다 — 이 파일은 {0} 다'
 $PICK_NOT_RANGE = '-Range 는 엑셀만 받는다 — 이 파일은 {0} 다'
 $PLACE_EMPTY = '아직 놓인 것이 없다'
-# 머리 줄의 「다 못 읽은 시트 N」 꼬리 — 다음 부름의 꼴. 「다 못 읽은 시트 N」 은 문서함 손 · 검사가 읽는 낱말이라 이 꼬리 앞에 그대로 선다
+# 머리 줄의 「다 못 읽은 시트 N」 꼬리 — 다음 부름의 꼴. 「다 못 읽은 시트 N」 은 검사가 읽는 낱말이라 이 꼬리 앞에 그대로 선다
 $PARTIAL_HINT = ' — 넘친 시트의 뒤는 -Range "<시트>!<A1 주소>" 로 그 자리만, 셈할 값은 -Json(한도 없이 다 온다)으로 받는다'
 $DATA_NOT_EXCEL ='-Json 은 엑셀만 낸다 — 워드 · 파워포인트 · PDF 에는 셈할 자료 꼴이 없다(이 파일은 {0} 다). 읽을 글은 -Json 없이 부른다'
 $APP_FAILED = '{0} 를 못 띄웠다: {1}'
@@ -174,7 +174,7 @@ function Format-UnreadableLine([string]$File) {
     <# 받는 확장자가 아닌 파일의 실패 줄 — 그 확장자와 받는 확장자들을 댄다. 앱이 못 연 파일과 같은 꼴이다(부르는 손이 집는다). 말 #>
     $suffix = [System.IO.Path]::GetExtension($File).ToLower()
     $suffixWord = if ($suffix) { $suffix } else { '확장자 없음' }
-    "[못 읽는 꼴] $([System.IO.Path]::GetFileName($File)) — 실패: 읽는 손이 받는 확장자가 아니다($suffixWord) · 받는 것: $(($HANDLER.Keys | Sort-Object) -join ' ')"
+    "$UNREADABLE_HEAD $([System.IO.Path]::GetFileName($File)) — 실패: 읽는 손이 받는 확장자가 아니다($suffixWord) · 받는 것: $(($HANDLER.Keys | Sort-Object) -join ' ')"
 }
 
 function Format-ReadFailedLine([string]$Mark, [string]$Name, [string]$AppName, [string]$Message, [bool]$WrappedUnopened = $false) {

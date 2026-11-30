@@ -49,7 +49,7 @@ ALLOWED_PREFIX = "/gpgpta01-gpt/"
 # 앞 칸은 마지막으로 받은 상류 판(결정 0163 — 33 에 선다), 뒤 칸은 그 위에 우리가 얹은 덩어리 수다.
 # ⚠ 설치기는 두 이름을 각각 정수로 읽어 견준다 — 점 찍힌 `VERSION` 을 문자열로 견주면 `"9" > "10"` 이 된다.
 VERSION_UPSTREAM = 33
-VERSION_OURS = 40
+VERSION_OURS = 41
 VERSION = f"{VERSION_UPSTREAM}.{VERSION_OURS}"
 PID_PATH = Path(__file__).with_name("opus5_proxy.pid")
 LOG_PATH = Path(__file__).with_name("proxy.log")
@@ -160,9 +160,11 @@ GATEWAY_REQUEST_ID_HEADER = "x-pgpt-request-id"
 EXECUTION_LIMIT_SEC = _env_float("PGPT_PROXY_EXECUTION_LIMIT_SEC", STREAM_LIMIT_SEC)
 # 시한 근방으로 볼 폭(초). 180.0 실측에 맞추되 측정 오차와 앞단 지연을 담는다.
 EXECUTION_LIMIT_MARGIN_SEC = _env_float("PGPT_PROXY_EXECUTION_LIMIT_MARGIN_SEC", 5.0)
-# 상류 스트림 요청이 응답 머리를 기다리는 한도 — 게이트웨이가 제 시한에 끊었어야 할 때까지. 넘기면 프록시가 그 절단을 대신 낸다.
-# 시한을 0 이하로 끄면 이 한도도 꺼진다(머리를 UPSTREAM_TIMEOUT 까지 기다린다).
-HEAD_WAIT_LIMIT_SEC = EXECUTION_LIMIT_SEC + EXECUTION_LIMIT_MARGIN_SEC if EXECUTION_LIMIT_SEC > 0 else 0.0
+# 상류 스트림 요청이 응답 머리를 기다리는 한도 — 넘기면 프록시가 게이트웨이 절단과 같은 꼴(500)로 끊어 클라이언트가 다시 보내게 한다.
+# 시한에서 빌리지 않은 제 값이다: 머리가 늦게라도 온 판은 다 90초 안이었고, 그 뒤로 기다린 판은 끝내 안 왔다(결정 0297).
+# 이 손잡이나 시한을 0 이하로 끄면 한도도 꺼진다(머리를 UPSTREAM_TIMEOUT 까지 기다린다).
+_HEAD_WAIT_SEC = _env_float("PGPT_PROXY_HEAD_WAIT_LIMIT_SEC", 120.0)
+HEAD_WAIT_LIMIT_SEC = _HEAD_WAIT_SEC if (EXECUTION_LIMIT_SEC > 0 and _HEAD_WAIT_SEC > 0) else 0.0
 # 머리 없이 선 판의 알림 — 이만큼 넘게 머리 없이 끝난 Claude 요청(클라이언트 취소 · 머리 절단)을 그 세션 몫 파일에 한 줄 남긴다.
 # 다음 프롬프트에 훅 `stall-note.sh` 가 그 줄을 모델 곁에 싣고 지운다. 기본은 Claude Code 가 「Slow first byte」 를 찍는 30초다
 STALL_NOTE_MIN_SEC = _env_float("PGPT_PROXY_STALL_NOTE_MIN_SEC", 30.0)
@@ -279,6 +281,7 @@ _COMPACT_MAX_TOKENS_HIT_TOTAL = 0
 _MAX_TOKENS_HIT_TOTAL = 0
 _EXECUTION_CUT_TOTAL = 0
 _EXECUTION_CUT_300_TOTAL = 0
+_HEAD_CUT_TOTAL = 0
 _CLASSIFIER_HEAD_RETRY_TOTAL = 0
 _CLASSIFIER_EMPTY_RETRY_TOTAL = 0
 _MAX_REQUEST_BYTES = 0
@@ -852,6 +855,12 @@ def _count_classifier_head_retry() -> None:
         _CLASSIFIER_HEAD_RETRY_TOTAL += 1
 
 
+def _count_head_cut() -> None:
+    global _HEAD_CUT_TOTAL
+    with _STATS_LOCK:
+        _HEAD_CUT_TOTAL += 1
+
+
 def _count_execution_cut(nonstream: bool = False) -> None:
     global _EXECUTION_CUT_TOTAL, _EXECUTION_CUT_300_TOTAL
     with _STATS_LOCK:
@@ -913,7 +922,10 @@ def stats() -> dict[str, object]:
             "execution_cuts": _EXECUTION_CUT_TOTAL,
             # 그중 300초 근방(앞단 504) — 180초 판과 따로 세야 압축 경로의 절단 빈도가 보인다
             "execution_cuts_300": _EXECUTION_CUT_300_TOTAL,
-            # 분류기 요청이 머리 한도 안에 머리를 못 받아 다시 보낸 횟수 — 다시 보낸 판도 머리가 없으면 execution_cuts 에 든다
+            # 프록시가 머리 기다림 한도에서 대신 끊은 판(스트림 · 분류기) — 게이트웨이의 시한 근방 절단(execution_cuts)과 따로 센다
+            "head_cuts": _HEAD_CUT_TOTAL,
+            "head_wait_limit_sec": HEAD_WAIT_LIMIT_SEC,
+            # 분류기 요청이 머리 한도 안에 머리를 못 받아 다시 보낸 횟수 — 다시 보낸 판도 머리가 없으면 head_cuts 에 든다
             "classifier_head_retries": _CLASSIFIER_HEAD_RETRY_TOTAL,
             "classifier_head_wait_sec": CLASSIFIER_HEAD_WAIT_SEC,
             # 분류기가 200 으로 판정 꼴 없이 끝나 다시 보낸 횟수 — 다시 보낸 판도 비면 그 답이 그대로 클라이언트에 간다
@@ -3340,20 +3352,20 @@ class ProxyHandler(BaseHTTPRequestHandler):
             except _ClientDisconnected:
                 raise
             except _HeadTimeout:
-                # 게이트웨이가 제 시한에 끊었어야 할 요청이다 — 그 절단과 같은 꼴(500 · api_error)로 내어 클라이언트가 다시 보내게 한다.
-                # 프록시는 다시 보내지 않는다(결정 0202)
+                # 머리 기다림 한도를 넘긴 요청이다(결정 0297) — 게이트웨이 절단과 같은 꼴(500 · api_error)로 내어 클라이언트가 다시 보내게 한다.
+                # 프록시는 다시 보내지 않는다(결정 0202). 게이트웨이의 시한 근방 절단과 섞이지 않게 head_cuts 로 센다
                 outcome = "head_cut"
                 client_status = 500
-                _count_execution_cut()
+                _count_head_cut()
                 waited = time.monotonic() - self._upstream_started
                 if self._classifier and not upstream_stream:
                     limit = (f"classifier head limit {CLASSIFIER_HEAD_WAIT_SEC:g}s x {CLASSIFIER_HEAD_RETRIES + 1} tries")
                     said = (f"Proxy: the gateway sent no response header to the auto mode classifier within "
                             f"{CLASSIFIER_HEAD_WAIT_SEC:g}s on {CLASSIFIER_HEAD_RETRIES + 1} tries; the request was abandoned.")
                 else:
-                    limit = f"gateway limit ~{EXECUTION_LIMIT_SEC:g}s"
+                    limit = f"head wait limit {HEAD_WAIT_LIMIT_SEC:g}s"
                     said = (f"Proxy: the gateway sent no response header within {HEAD_WAIT_LIMIT_SEC:g}s "
-                            f"(its stream execution limit is {EXECUTION_LIMIT_SEC:g}s); the request was abandoned.")
+                            f"(the proxy's head wait limit); the request was abandoned.")
                 log(f"execution cut {self.command} {parsed.path} upstream={waited:.1f}s "
                     f"no response header ({limit} · proxy answered 500) {self._request_context}")
                 self._send_json(500, {"type": "error", "error": {"type": "api_error", "message": said}}, keep_alive=False)
@@ -3585,7 +3597,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     f"{recovered}{self._gw()}")
             if (self._session_id and response is None and outcome in ("client_cancelled", "head_cut")
                     and upstream_sec >= STALL_NOTE_MIN_SEC):
-                how = ("프록시가 게이트웨이의 스트림 시한 대신 500 으로 끊었고, Claude Code 는 그 요청을 다시 보낸다"
+                how = (f"프록시가 머리 기다림 한도({HEAD_WAIT_LIMIT_SEC:g}초)에서 500 으로 끊었고, Claude Code 는 그 요청을 다시 보낸다"
                        if outcome == "head_cut" else "클라이언트 쪽에서 끊겼다(사람의 ESC 또는 CLI 의 시한) — 그 판의 답은 안 왔다")
                 note_stall(self._session_id, (
                     f"프록시 기록 {time.strftime('%H:%M:%S')} — 이 세션의 요청 하나(모델 {model_name or '?'})가 게이트웨이에서 "

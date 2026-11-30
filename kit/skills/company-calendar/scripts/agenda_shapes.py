@@ -21,7 +21,7 @@ if str(EP_LOGIN_SCRIPTS) not in sys.path:
 import ep_command  # noqa: E402 — 형제 스킬의 자리를 넣은 뒤에 싣는다
 import ep_session  # noqa: E402,F401 — 읽는 손이 바탕에서 받는다
 
-LOGGER = "agenda"                   # 일정 손의 로거 이름 — 모듈이 여럿이어도 한 이름이다(부르는 쪽이 이 이름에 처리기를 단다)
+LOGGER = "agenda"                   # 일정 손의 로거 이름 — 모듈이 여럿이어도 한 이름이다
 log = logging.getLogger(LOGGER)
 
 # ── 이름 붙은 값 ────────────────────────────────────────────────────────────────────────────────────
@@ -85,14 +85,14 @@ RESPONSE_PENDING = "needsAction"    # 참석 답을 아직 안 한 초대(철자
 MEETING = "meeting"                 # 줄의 eventtype(소문자로 견준다)
 TRUE_WORDS = ("true", "1", "y", "yes")
 
-# 넣기의 끝 — 다시 읽어 그 일정이 섰나. clashed 는 확인 뒤 새 겹침이 생겨 안 넣은 것이다
-ADDED, ALREADY, UNSURE, CLASHED = "added", "already", "unsure", "clashed"
+# 넣기의 끝 — 다시 읽어 그 일정이 섰나
+ADDED, UNSURE = "added", "unsure"
 # 지우기의 끝 — 다시 읽어 그 일정이 사라졌나. `UNSURE` 는 넣기와 같은 값이다
 DELETED, GONE, CHANGED = "deleted", "gone", "changed"
 EDITED = "edited"                   # 고치기의 끝 — 다시 읽어 바꾼 값이 섰다(gone · changed · unsure 는 지우기와 같은 뜻)
 # 지우지 않는 까닭(`Event.keep_reason`) — 쓰는 사람이 손수 든 단건만 지운다
 KEEP_INVITE, KEEP_MEETING, KEEP_REPEAT, KEEP_LOCKED = "invite", "meeting", "repeat", "locked"
-KEEP_ALL_DAY = "all_day"            # 하루 종일 줄의 시각 옮기기 — 지우기 · 제목 · 장소 고치기는 받는다(2026-11-19 회사에서 잼)
+KEEP_ALL_DAY = "all_day"            # 하루 종일 줄의 시각 옮기기 — 지우기 · 제목 · 장소 고치기는 받는다
 KEEP_GUESTS = "guests"              # 한 건 읽기에 참석자 · 참조자가 든 줄 — 고치면 그분들께 알림이 갈 수 있다(고치기만 본다)
 KEEP_SHARED = "shared"              # 공유받은 일정함의 줄 — 읽기만 한다
 KEEP_NO_DOC = "no_doc"              # 일정 줄에 문서 열쇠가 없어 한 건을 못 읽었다 — 참석자를 몰라 고치지 않는다(고칠 판만 본다)
@@ -187,7 +187,7 @@ class Event:
     end: datetime
     all_day: bool = False
     repeat: bool = False
-    response: str = ""                 # attRsponseStatus — needsAction · accepted · 빈 글자
+    response: str = ""                 # attRsponseStatus — needsAction · accepted · 빈 글자, 참석자가 여럿인 회의는 그 낱말을 쉼표로 이은 목록
     meeting: bool = False              # eventtype 이 Meeting
     editable: bool = False             # 쓰는 사람이 이 줄을 고칠 수 있다 — 줄의 `editors` 에 그 사람이 든다(`_edits`)
     calendar: str = ""                 # 공유받은 일정함의 이름(``Book.name``) — 내 일정함의 줄이면 빈 글자
@@ -208,7 +208,7 @@ class Event:
         「지우지 않는 줄」이 든다."""
         if self.calendar:
             return KEEP_SHARED
-        # 응답 칸은 받은 초대에만 서지 않는다 — 내가 든 일정도 미리 보기 [저장] 뒤 accepted 로 선다(2026-11-19 잼). 초대한 사람을 알면 그것으로
+        # 응답 칸은 받은 초대에만 서지 않는다 — 내가 든 일정도 미리 보기 [저장] 뒤 accepted 로 선다. 초대한 사람을 알면 그것으로
         # 가르고, 모르면(칸이 없는 줄) 응답이 찬 줄을 초대로 둔다
         if self.invited or (self.invited is None and self.response):
             return KEEP_INVITE
@@ -219,6 +219,12 @@ class Event:
         if not self.editable:
             return KEEP_LOCKED
         return ""
+
+    @property
+    def pending(self) -> bool | None:
+        """참석 답 전인가 — 응답 칸이 ``RESPONSE_PENDING`` 한 낱말이면 참, 다른 한 낱말 · 빈 글자면 거짓. 쉼표로 이은 목록은 None(모른다) —
+        그 목록은 내 답을 담지 않아, 낱말이 다 같아도 「답 전」으로도 「답했다」로도 읽지 않는다."""
+        return None if "," in self.response else self.response.strip() == RESPONSE_PENDING
 
     def overlaps(self, start: datetime, end: datetime) -> bool:
         """일정이 ``start`` ~ ``end`` 에 겹치나."""
@@ -273,12 +279,11 @@ def whole_days(first: date, last: date) -> tuple[datetime, datetime]:
 class Seen:
     """사람에게 보인 일정 한 줄의 손잡이 — 그 줄의 열쇠(``ref`` — 일정 열쇠 · 시작의 해시) · 그 일정의 열쇠(``ident`` — 일정
     열쇠만의 해시 · 시각을 옮겨도 같다) · 제목 · 시작 · 끝의 지문(``mark``) · 서울 날짜(``day``). 일정 열쇠(사번이 든다)를 그대로
-    싣지 않는다. ``handle`` 이 한 글줄 꼴이고 ``parse`` 가 되읽는다 — 글줄에는 ``shared`` 가 안 실려, 되읽은 손잡이는 늘 거짓이다."""
+    싣지 않는다. ``handle`` 이 한 글줄 꼴이고 ``parse`` 가 되읽는다."""
     ref: str
     ident: str
     mark: str
     day: date
-    shared: bool = False               # 공유받은 일정함의 줄 — 지우기가 묻지 않고 거절한다(``of`` 로 지은 것만 · ``parse`` 는 거짓)
 
     _HANDLE = re.compile(rf"^([0-9a-f]{{{REF_LENGTH}}})\.([0-9a-f]{{{REF_LENGTH}}})\.([0-9a-f]{{{REF_LENGTH}}})"
                          rf"\.(\d{{4}}-\d{{2}}-\d{{2}})$")
@@ -286,7 +291,7 @@ class Seen:
     @classmethod
     def of(cls, e: Event) -> Seen:
         """보인 일정 한 줄의 손잡이를 짓는다 — 그 줄의 열쇠 · 일정의 열쇠 · 지문 · 날."""
-        return cls(ref=event_ref(e), ident=event_ident(e), mark=event_mark(e), day=e.day, shared=bool(e.calendar))
+        return cls(ref=event_ref(e), ident=event_ident(e), mark=event_mark(e), day=e.day)
 
     @property
     def handle(self) -> str:
@@ -308,11 +313,9 @@ class Seen:
 
 @dataclass(frozen=True)
 class Added:
-    """넣기의 끝 — ``state`` 는 added(다시 읽어 섰다) · already(같은 일정이 이미 있다 · 안 넣었다) · clashed(확인 뒤 그 시각에 새
-    일정이 들었다 · 안 넣었다) · unsure(넣었는지 모른다)."""
+    """넣기의 끝 — ``state`` 는 added(다시 읽어 섰다 · ``event`` 가 그 줄이다) · unsure(넣었는지 모른다)."""
     state: str
     event: Event | None = None
-    detail: str = ""
 
 
 @dataclass(frozen=True)
@@ -321,7 +324,6 @@ class Removed:
     지웠다 — ``event`` 가 지금의 그 줄이다) · unsure(불렀는데 다시 읽어도 남아 있다 · 지웠는지 모른다)."""
     state: str
     event: Event | None = None
-    detail: str = ""
 
 
 def event_key(e: Event) -> str:
@@ -390,7 +392,6 @@ class Detail:
     references: tuple
     meeting_url: str
     organizer: str
-    modified: str
     visibility: str
 
     counted: bool = True               # 참석자 · 참조자 수 칸이 둘 다 「0」 으로 읽혔다 — 아니면 사람이 없다고 믿지 않는다
@@ -422,10 +423,9 @@ class Change:
 
 @dataclass(frozen=True)
 class Edited:
-    """고치기의 끝 — ``state`` 는 edited(다시 읽어 바꾼 값이 섰다) · gone · changed(보인 뒤 바뀌었다 · 안 고쳤다) · unsure(불렀는데
-    다시 읽은 값이 바라던 것과 다르다 — ``event`` 가 지금의 그 줄이다)."""
+    """고치기의 끝 — ``state`` 는 edited(다시 읽어 바꾼 값이 섰다) · unsure(불렀는데 다시 읽은 값이 바라던 것과 다르다 — ``event`` 가
+    지금의 그 줄이다)."""
     state: str
     event: Event | None = None
     place: str | None = None
-    detail: str = ""
     notice: bool = False               # 일정 앱이 「참석자께 알릴까」를 물었다(알림은 안 보냈다)

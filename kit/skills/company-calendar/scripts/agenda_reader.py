@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import os
 import pathlib
 import re
 import urllib.error
@@ -16,7 +15,7 @@ from agenda_shapes import (APP_URL, Book, CALLBACK, CHANGES_CALENDAR, CalendarCo
                            DETAIL_PATH, Detail, EVENTS_PATH, Event, FT_SEARCH_KEYS, FT_SEARCH_PATH, HOLIDAY_RESULT, KINDS_SHARED,
                            KIND_MINE, KST, LIST_PATH, SEARCH_KEYS, SEARCH_PATH, SHARED_DB, SHARED_EVENTS_PATH, SHARED_HOST,
                            SessionExpired, SessionMissing, TIMEOUT_SECONDS, TYPE_DEFAULT, event_key)
-from agenda_shapes import ep_session, log
+from agenda_shapes import ep_session
 from agenda_rows import _jsonp, _person, parse_detail, parse_rows
 
 
@@ -79,7 +78,7 @@ def public_view(db_path: str) -> str:
 
 
 class Reader:
-    """일정함을 읽는 손 — 읽기 전용으로 잰 주소 셋만 묻는다. 바꾸는 손 둘(``register`` · ``delete``)도 이 손의 세션을 쓴다."""
+    """일정함을 읽는 손 — 읽기 전용으로 잰 주소만 묻는다. 바꾸는 손 셋(``register`` · ``edit`` · ``delete``)도 이 손의 세션을 쓴다."""
 
     def __init__(self, url: str, cookies_file: pathlib.Path | str, *, timeout: float = TIMEOUT_SECONDS):
         """``url`` 은 ``…/<이름>.nsf`` 까지 든 일정 앱 주소(그 뒤는 버린다). 주소 · 쿠키 파일이 틀리면 묻기 전에
@@ -99,14 +98,6 @@ class Reader:
         self.unread: list[tuple[str, int]] = []
         self._read_only = read_only_shapes(self.db_path)
         self._public = public_view(self.db_path)
-
-    @classmethod
-    def from_env(cls) -> Reader:
-        """환경변수로 세운다 — ``CALENDAR_URL`` · ``MAILBOX_COOKIES``(둘 다 꼭 준다 · 없으면 ``CalendarConfigError`` · ``SessionMissing``)."""
-        url = os.environ.get("CALENDAR_URL", "").strip()
-        if not url:
-            raise CalendarConfigError("CALENDAR_URL 이 비어 있다 — 일정 앱 주소의 …/이름.nsf 까지 준다")
-        return cls(url, os.environ.get("MAILBOX_COOKIES", "").strip())
 
     @property
     def url(self) -> str:
@@ -149,7 +140,7 @@ class Reader:
         return f"{own.scheme}://{host}"
 
     def _open(self, url: str, data: bytes | None = None) -> tuple[bytes, str]:
-        """막기 없는 요청 — 읽기는 ``_get`` · ``_get_shared`` 를 거쳐서만, 바꾸기는 ``register`` · ``delete`` 만 이것을 바로 부른다."""
+        """막기 없는 요청 — 읽기는 ``_get`` · ``_get_shared`` 를 거쳐서만, 바꾸기는 바꾸는 손 셋(``agenda_changes``)만 이것을 바로 부른다."""
         req = urllib.request.Request(url, data=data, method="POST" if data is not None else "GET")
         if data is not None:
             req.add_header("Content-Type", "application/x-www-form-urlencoded")
@@ -175,8 +166,8 @@ class Reader:
             return data.decode("utf-8", errors="replace")
 
     def calendars(self) -> list[dict]:
-        """일정함 목록 — JSON 배열(``text/html`` 로 온다). 내 것 · 공유받은 것이 다 든다. JSON 이 아니면 끊긴 세션이다.
-        한 손은 목록을 한 번만 받는다 — 오래 쥐고 여러 판을 묻는 앱은 판마다 손을 새로 세워야 새 공유 일정함이 보인다."""
+        """일정함 목록 — JSON 배열(``text/html`` 로 온다). 내 것 · 공유받은 것이 다 든다. JSON 이 아니면 끊긴 세션이다. 한 손은 목록을
+        한 번만 받는다."""
         if self._calendars is not None:
             return list(self._calendars)
         data, kind = self._get(LIST_PATH)
@@ -200,18 +191,34 @@ class Reader:
             raise CalendarError(f"내 일정함(kind={KIND_MINE})이 {len(mine)}개고 owner 가 서로 다르다")
         return mine
 
-    def book(self) -> Book:
-        """내 기본 일정함 — 넣기 · 지우기가 가는 곳. ``kind=PEO`` 한 줄이면 그 줄이고, 여럿(같은 ``owner``)이면 ``calendartype=defaultCalendar``
-        한 줄이다. 없거나 그 줄이 하나가 아니면 ``CalendarError``."""
+    def _default_row(self) -> dict:
+        """내 기본 일정함의 목록 줄 — ``kind=PEO`` 한 줄이면 그 줄이고, 여럿(같은 ``owner``)이면 ``calendartype=defaultCalendar`` 한 줄이다.
+        없거나 그 줄이 하나가 아니면 ``CalendarError``."""
         mine = self._mine()
         if len(mine) > 1:
             mine = [r for r in mine if str(r.get("calendartype") or "") == TYPE_DEFAULT]
             if len(mine) != 1:
                 raise CalendarError(f"내 일정함이 여럿인데 기본 일정함(calendartype={TYPE_DEFAULT})이 {len(mine)}개다")
-        cid, owner = str(mine[0].get("calendarid") or "").strip(), str(mine[0].get("owner") or "").strip()
+        return mine[0]
+
+    def book(self) -> Book:
+        """내 기본 일정함 — 넣기 · 지우기가 가는 곳(``_default_row``). 그 줄에 열쇠 · 주인이 없으면 ``CalendarError``."""
+        row = self._default_row()
+        cid, owner = str(row.get("calendarid") or "").strip(), str(row.get("owner") or "").strip()
         if not cid or not owner:
             raise CalendarError("내 일정함 줄에 calendarid · owner 가 없다")
         return Book(calendar_id=cid, owner=owner)
+
+    def home_url(self) -> str:
+        """세션 주인의 일정 앱 주소(``…/<이름>.nsf``) — 내 기본 일정함 줄의 서버(``calhost``)와 DB(``caldbpath``). 목록은 묻는 DB 가 아니라
+        세션 주인을 따라 답해 닿는 일정 DB 하나로 물어도 제 자리를 댄다. 서버는 공유 일정함과 같은 문(``_shared_server`` — 사내
+        도메인 안)을 지난다. 칸이 비었거나 꼴이 아니거나 문 밖이면 ``CalendarError``."""
+        row = self._default_row()
+        host = str(row.get("calhost") or "").strip()
+        found = SHARED_DB.match(str(row.get("caldbpath") or "").strip())
+        if not (host and found):
+            raise CalendarError("내 일정함 줄에 서버 · DB(calhost · caldbpath)가 없다")
+        return f"{self._shared_server(host)}/{found.group(1)}"
 
     def side_books(self) -> list[Book]:
         """기본 일정함 밖의 내 일정함(Teams 따위 · 같은 ``owner``) — 읽기만 한다. ``name`` 이 줄의 ``subject``(없으면 ``calendartype``)다."""
@@ -245,8 +252,7 @@ class Reader:
             owner = str(r.get("sourceowner") or r.get("owner") or "").strip()
             host = str(r.get("calhost") or "").strip()
             found = SHARED_DB.match(str(r.get("caldbpath") or "").strip())
-            if not (cid and owner and host and found):
-                log.info("공유 일정함 한 줄을 버렸다 — 서버 · DB · 열쇠 · 일정함을 가진 사람 가운데 빈 칸이 있다")
+            if not (cid and owner and host and found):   # 서버 · DB · 열쇠 · 일정함을 가진 사람 가운데 빈 칸이 있는 줄은 버린다
                 continue
             name = str(r.get("subject") or "").strip() or _person(owner)
             out.append(Book(calendar_id=cid, owner=owner, kind=kind, name=name, server=host, db_path="/" + found.group(1)))
@@ -260,8 +266,6 @@ class Reader:
         rows, skipped = parse_rows([*(body.get("data") or ()), *(body.get("data2") or ())], book.owner)
         events = sorted(distinct_events(labelled(rows, book)), key=lambda e: (e.start, e.end, e.title))
         self._note_unread(book.name or (_person(book.owner) if book.shared else ""), skipped)
-        log.info("일정: %d줄(반복 %d · 단건 %d) · 못 읽은 줄 %d", len(events), len(body.get("data") or ()),
-                 len(body.get("data2") or ()), skipped)
         return events
 
     def _events_page(self, book: Book, start: date, end: date) -> tuple[bytes, str]:
@@ -310,7 +314,6 @@ class Reader:
         out, skipped = parse_rows(body.get("data") or (), book.owner)
         self._note_unread("", skipped)
         out.sort(key=lambda e: (e.start, e.title))
-        log.info("일정 찾기: %d줄 · 못 읽은 줄 %d", len(out), skipped)
         return out
 
     def holidays(self, first: date, last: date) -> dict[date, str]:

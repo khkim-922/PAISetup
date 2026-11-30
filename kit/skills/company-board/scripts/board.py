@@ -32,7 +32,6 @@ import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 EP_LOGIN_SCRIPTS = HERE.parents[1] / "ep-login" / "scripts"   # 형제 스킬 — 스킬 홈에 나란히 깔린다
-# 형제 스킬 — 본문을 푸는 손(``visible``) · 본문 그림을 받는 손(``body_images``) · 첨부 가름(``attachments``) · ECM 쪽지의 꼴과 열쇠(``inbox``)가 사는 자리
 MAIL_SCRIPTS = HERE.parents[1] / "company-mail" / "scripts"
 DRAFT_HAND = "draft_board.js"     # 글을 화면에서 짓는 손 — 이 파일 곁
 FINGERS_FILE = "write_fingers.json"   # 글 짓기 손가락 표의 한 벌 — 이 파일 곁 · 짓는 손과 함께 읽는다
@@ -303,12 +302,6 @@ def article_dir(article_id: str) -> pathlib.Path:
     return pathlib.Path(tempfile.gettempdir()) / SAVE_ROOT / load("attachments", MAIL_SCRIPTS).UNSAFE_NAME.sub("_", article_id)
 
 
-def body_of(html: str):
-    """본문 HTML → 보이는 글자와 그림 주소(형제 스킬 company-mail 의 ``visible.body``) — 글자의 [그림 N] 이 주소들의 N 번째다. 누구나 쓰는 글이라
-    숨긴 글 · 폭 없는 문자는 걷힌다."""
-    return load("visible", MAIL_SCRIPTS).body(html)
-
-
 def own_path(article_id: str, name: str) -> pathlib.Path:
     """그 글의 받는 자리에서 이 스킬이 쓰는 이름(``OWN_NAMES``)의 경로 — 거기 없는 이름이면 ValueError(첨부의 저장 이름과 겹칠 수 있다)."""
     if name not in OWN_NAMES:
@@ -507,7 +500,7 @@ def read_tail(app, args, comments: int, srcs: list) -> dict:
 def cmd_read(app, args) -> dict:
     """글 한 건 손 — 글 묻기 → 본문 풀기 → 첨부 목록 → 글 파일 남기기 → 머리 → 의견 · 그림 칸 → 답 한도에 본문 맞추기."""
     a = app.article(args.board, args.id)
-    page = body_of(a["html"])
+    page = load("visible", MAIL_SCRIPTS).body(a["html"])   # 보이는 글자와 그림 주소 — 글자의 [그림 N] 이 주소들의 N 번째다
     files = app.files(args.id)
     text_file = keep_file(args.id, SAVED_TEXT_FILE, page.text)
     out = read_head(args, a, page, files, file_notes(files), text_file)
@@ -548,7 +541,7 @@ def cmd_form(app, args) -> dict:
     """쓰기 창이 열 칸 손 — 임시글(draft) · 재활용(copy)의 폼을 GET 으로 묻기 → 본문 풀기 → HTML 파일 남기기 → 게시판 옵션 → 맞추기.
     창을 안 띄우고 아무것도 안 바꾼다. 본문은 글자와 HTML 파일 둘."""
     form = app.draft_form(args.board, args.id) if args.of == "draft" else app.copy_form(args.board, args.id)
-    page = body_of(form["html"])
+    page = load("visible", MAIL_SCRIPTS).body(form["html"])
     html_file = keep_file(args.id, FORM_HTML_FILE, form["html"])
     out = {"id": args.id, "of": args.of, "board": form["board"], "title": form["title"], "end_date": form["end_date"],
            "posted_on": form["notify_date"], "html_file": str(html_file), "chars": len(page.text),
@@ -560,16 +553,8 @@ def cmd_form(app, args) -> dict:
 def save_images(app, article_id: str, srcs: list[str]) -> list[dict]:
     """본문 그림을 형제 스킬 company-mail 의 ``body_images`` 로 받는다 — 묻는 것은 앱 손(``xclick.App.image``)이 가린다."""
     images = load("body_images", MAIL_SCRIPTS)
-
-    def fetch(src: str) -> bytes:
-        xclick = sys.modules["xclick"]
-        try:
-            return app.image(src)
-        except (xclick.SessionExpired, xclick.SessionMissing):
-            raise                          # 끊긴 세션은 명령 전체가 다시 세운다 — 「안 받았다」로 낮추지 않는다
-        except xclick.AppError as exc:     # 게시판 밖 · 거절 · 못 닿음 — 그 그림만 안 받는다
-            raise images.Refused(str(exc)) from exc
-
+    xclick = ep_command.load("xclick", HERE)
+    fetch = images.refusing(app.image, through=(xclick.SessionExpired, xclick.SessionMissing), refuse=(xclick.AppError,))
     return images.save(srcs, fetch, own_path(article_id, IMAGES_DIR))
 
 
@@ -634,8 +619,9 @@ def cmd_attachment(app, args) -> dict:
 def hand(verb: str, *extra: str) -> dict:
     """짓는 손(``draft_board.js``)을 부른다 — 쓰는 사람의 Edge 에서 게시판 화면을 다룬다. 손의 종료 값을 이 명령의 것으로 옮긴다."""
     script = os.environ.get("DRAFT_BOARD_HAND", "").strip() or str(HERE / DRAFT_HAND)   # 대역은 검사만 세운다
+    places = ep_command.load("xclick", HERE).hand_env()   # 게시판 자리는 앱 손이 읽은 한 벌 — 읽기 · 링크 · 저장이 한 호스트로 간다
     try:
-        ran = ep_session.run_hand(script, [verb, *extra], timeout=DRAFT_HAND_SECONDS)
+        ran = ep_session.run_hand(script, [verb, *extra], env=places, timeout=DRAFT_HAND_SECONDS)
     except ep_session.NoNode as exc:
         raise Stop(EXIT_TOOL, "tool", "node 가 없다 — 짓는 손은 node 로 돈다. 설치를 다시 돌린다") from exc
     except ep_session.TimedOut as exc:
@@ -970,6 +956,7 @@ def parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     """명령 하나 — 인자를 풀고, 앱 손을 실은 뒤(``ep_command.finish``) 세션 전 가림 → 세션 바퀴(``ep_session.session_first``) 안의 몸."""
+    ep_command.utf8_out()
     args = parser().parse_args()
     command = COMMANDS[args.command]
 

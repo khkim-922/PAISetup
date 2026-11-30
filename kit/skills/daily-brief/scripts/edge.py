@@ -24,6 +24,7 @@ import urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 brief_const.py · brief_files.py — `-I` 로 돌아도 싣는다
 import brief_const as C  # noqa: E402
+import clock as T  # noqa: E402
 from brief_files import is_window  # noqa: E402
 
 TIMEOUT_S = 5
@@ -351,7 +352,5 @@ def stored(rows: list, prefix: str) -> list[tuple[str, dict]]:
 
 def pressed_at(value: dict) -> dt.datetime | None:
     """누르신 때 — 이 PC 의 시각. 꼴이 아니면 None."""
-    try:
-        return dt.datetime.fromisoformat(str(value.get("at") or "")).astimezone()
-    except ValueError:
-        return None
+    at = T.parse(value.get("at"))
+    return at.astimezone() if at else None

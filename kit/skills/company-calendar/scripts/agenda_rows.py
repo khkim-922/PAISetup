@@ -75,7 +75,7 @@ def parse_detail(page: str, unid: str = "") -> Detail:
     return Detail(unid=unid, title=_plain(dump.get("Subject", "")), place=_plain(dump.get("EventArea", "")),
                   note=_plain(dump.get("Description", "")), attendees=_people(doc, "att"), references=_people(doc, "ref"),
                   meeting_url=doc.get("PcMeetingUrl", "").strip(), organizer=_person(doc.get("attowner", "")),
-                  modified=doc.get("modified", "").strip(), visibility=doc.get("visibility", "").strip(),
+                  visibility=doc.get("visibility", "").strip(),
                   counted=all(doc.get(f"{k}AadditionalGuests", "").strip() == "0" for k in ("att", "ref")))
 
 

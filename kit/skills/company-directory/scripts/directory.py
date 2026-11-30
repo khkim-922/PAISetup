@@ -10,12 +10,8 @@
     조직 · 사외 주소는 사람이 아니라 안 든다. 주소 파일과 ``people.txt`` 는 같은 명단에서 뽑는다. 다른 손(일정 · 회의실 · 문서함)이
     ``--people-file`` 로 받고, 메일 저장은 칸마다 주소 파일을 받는다.
 
-    사내 주소록 · 조직도는 메일 서버가 낸다 — 묻는 손은 형제 스킬 company-mail 의 ``inbox.py``(``Mailbox`` 의 주소록 · 조직도 손)이고,
-    세션으로 메일함을 여는 자리(``mail_open``), 받아 둔 조직도 · 회사 값(``mail_kept``), 주소를 사람으로 잇는 자 · 배포그룹 고르기 · 사람
-    한 줄의 꼴(``mail_people``), 명령을 멈추는 꼴(``mail_stop``)도 그 스킬이 내준 이름만 싣는다. 지난 메일 출처(``--last``)는 메일 한 통을
-    번호로 찾기(``mail_find``)와 그 메일의 받는 사람 명단(``mail_recipients`` · ``Mailbox.sent_people``)을 받아 이 스킬의 꼴(사람 · 조직 ·
-    따로 둔 줄)로 짓는다 — 내주는 이름의 한 자리는 그 스킬의 ``handout.py`` 다. 그 스킬의 명령 파일(``mail.py``)은 안 싣는다. 전화는
-    형제 스킬 company-regulation 의 사람 창(``cbsop.App.person``)이 사번으로 낸다 — 그 스킬이 내준 이름(그 스킬의 ``handout.py``)만 싣는다.
+    사내 주소록 · 조직도는 메일 서버가 낸다 — 형제 스킬 company-mail 의 손이 묻고, 전화는 company-regulation 의 사람 창이 낸다. 두 스킬에서
+    내준 이름만 싣는다 — 그 한 자리는 그 스킬의 ``handout.py`` 이고 무엇을 왜 싣나는 ``references/DESIGN.md`` 다.
 
 어떻게 부르나
     python -X utf8 -I directory.py [--url 메일함] find <출처 · 거르기 · 보기 …>
@@ -37,7 +33,6 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
 import dataclasses
 import functools
 import json
@@ -80,9 +75,12 @@ WHO_FILE = "{field}.txt"      # --out 폴더 안의 칸마다 주소 파일 — 
 # --out 폴더 안의 사람 파일 — 칸 셋을 합친 사람마다 「이름/메일ID」 한 줄(# 로 시작하는 줄은 주석). 스킬 company-ecm 의 권한 칸이
 # 사람 하나를 받는 꼴이고, 메일 ID 는 주소의 @ 앞이다(문서함의 메일 ID 는 메일 주소록의 그 사람과 같다 — 그 스킬의 SOURCES.md)
 PEOPLE_FILE = "people.txt"
+# --out 의 글 파일 넷의 첫 줄 — 그 파일이 무엇인가 · 이 찾기의 말(출처 · 거르기 · 조직도 날짜). 읽는 손은 # 줄을 버릴 뿐이다
+FILE_HEAD = ep_command.LINE_COMMENT + " {what} · {head}"
+ADDRESS_FILE_WORD, PEOPLE_FILE_WORD = "{field} 주소 파일", "사람 파일"
 PEOPLE_JSON = "people.json"   # 같은 폴더의 기계가 읽는 사람 파일 — 사람을 받는 손이 --people-file 로 받는다. 꼴은 읽는 자리(ep_command)가 든다
 PHONE_MOST = 10               # --phone 이 사람 창을 묻는 사람 수의 위 — 사람마다 사규 앱에 한 번씩 묻는다
-DETAIL_MOST = 10              # --detail 이 사람찾기 상세를 묻는 사람 수의 위 — 사람마다 한 번(0.3 초)씩 묻는다
+DETAIL_MOST = 10              # --detail 이 사람찾기 상세를 묻는 사람 수의 위 — 사람마다 한 번씩 묻는다
 # --detail 이 줄에 다는 상세의 칸 — 주소록 · 목록에 없는 것만. 칸 차림이 회사마다 달라 없는 칸은 건너뛴다(references/SOURCES.md)
 DETAIL_FIELDS = ("직무", "근무형태", "근무현황", "원소속", "팩스", "휴대전화")
 # 사람찾기 출처의 회사 말 → 회사 값 — 앱의 회사 고름 상자 이름 · 값 말고 사람이 흔히 하는 말. 「내 회사」 는 앱이 댄 쓰는 사람의 회사다
@@ -100,7 +98,6 @@ HELD_STOP = ("⚠ 파일을 안 썼다 — 이름으로 댄 것 가운데 한 �
              "명령을 다시 부른다. 사람이 그 사람은 빼라고 하면 그 이름 없이 다시 부른다 — 어느 쪽이든 그때 다 든 파일이 선다")
 HELD_LEGEND = ("--out 의 찾기에서 이름으로 댄 사람 · 부서가 한 사람 · 한 부서로 안 섰다(동명이인 · 못 찾은 이름 · 여럿 걸린 부서) — "
                "파일을 안 썼다. 사람에게 묻고 고른 꼴로(빼라면 그 이름 없이) 다시 부른다")   # 맨 위 --help 범례의 덧말
-FILE_COMMENT = "#"            # --from-file 글 파일의 주석 — 주소 파일과 같이 그 뒤는 버린다
 PICK_FORM = re.compile(r"^\s*([^\[\]]+?)\s*\[([^\[\]]+)\]\s*$")   # 「이름[부서]」 — 동명이인 가운데 그 부서의 사람(괄호 () 는 ID 꼴이 쓴다)
 # 지난 메일 출처에 임시메일을 준 판의 말 — 임시메일의 받는 사람은 메일 손의 read 가 보인다
 LAST_DRAFT = ("임시보관함의 메일이다 — --last 는 보낸 메일 · 받은 메일을 받는다. 이 임시메일의 받는 사람은 스킬 company-mail 의 "
@@ -127,14 +124,14 @@ BOOK_FAILED = "주소록 · 조직도에서 못 받았다: {why}"   # 메일함 
 # ── 한 판 ─────────────────────────────────────────────────────────────────
 
 class Keys(NamedTuple):
-    """사람을 가르는 두 열쇠 — Notes 이름의 열쇠(``inbox.notes_key`` · 없으면 빈 글자)와 주소(빈칸을 떼고 대소문자를 안 가린다)."""
+    """사람을 가르는 두 열쇠 — Notes 이름의 열쇠(``ep_command.notes_key`` · 없으면 빈 글자)와 주소(빈칸을 떼고 대소문자를 안 가린다)."""
     notes: str
     email: str
 
 
 def keys_of(notes: str, email: str) -> Keys:
     """Notes 이름 · 주소 → 사람을 가르는 두 열쇠(``Keys``) — 사람을 견주는 자리는 다 이 열쇠로 견준다."""
-    return Keys(inbox.notes_key(notes) if notes.strip() else "", email.strip().casefold())
+    return Keys(ep_command.notes_key(notes) if notes.strip() else "", email.strip().casefold())
 
 
 def same_person(a, b) -> bool:
@@ -317,7 +314,7 @@ class Run:
         return address_people(self.box if any(a.casefold() not in book for a in mails) else None, mails, self.company, book)
 
     def me(self):
-        """쓰는 사람(이 메일함의 주인) — 한 판에 한 번만 묻는다(``owner_person``)."""
+        """쓰는 사람(이 메일함의 사용자) — 한 판에 한 번만 묻는다(``owner_person``)."""
         if self._me is False:
             self._me = owner_person(self)
         return self._me
@@ -665,7 +662,7 @@ def lost_members_line(title: str, lost: list[str]) -> str:
 
 
 def owner_person(run):
-    """쓰는 사람(이 메일함의 주인) — 메일함 파일 번호가 사번이라(``MAILFILE_NUMBER``) 주소록에 그 사번으로 묻는다. 꼭 한 사람이 아니면 None."""
+    """쓰는 사람(이 메일함의 사용자) — 메일함 파일 번호가 사번이라(``MAILFILE_NUMBER``) 주소록에 그 사번으로 묻는다. 꼭 한 사람이 아니면 None."""
     box = run.box                                   # 메일함을 열어야 그 주소(run.mailbox_url)가 선다
     number = MAILFILE_NUMBER.search(run.mailbox_url)
     if not number:
@@ -718,9 +715,9 @@ def from_bosses(run, values) -> list:
 
 def file_handles(name: str, forced: str | None) -> list[tuple[str | None, str]]:
     """사람을 든 파일 하나 → (칸, 이름 · 주소 · 사번 · Notes 이름) 여럿 — 글을 읽고(``file_text``) 꼴에 맞춰 줄을 뽑는다(JSON 이면
-    ``json_handles``, 아니면 ``text_handles``). 값 앞의 칸 머리(``forced``)가 있으면 모두 그 칸, 칸을 모르는 줄은 받는 사람이다."""
+    ``json_handles``, 아니면 글 파일의 줄 ``ep_command.text_lines``). 값 앞의 칸 머리(``forced``)가 있으면 모두 그 칸, 칸을 모르는 줄은 받는 사람이다."""
     text = file_text(name)
-    found = json_handles(name, text) if looks_json(text) else text_handles(text)
+    found = json_handles(name, text) if looks_json(text) else [(None, line) for line in ep_command.text_lines(text)]
     return [(forced or field or "to", handle) for field, handle in found]
 
 
@@ -777,12 +774,6 @@ def attendee_rows(data) -> list:
         rows = [x for node in level if isinstance(node, dict) and isinstance(node.get("attendees"), list) for x in node["attendees"]]
         level = [v for node in level for v in (node.values() if isinstance(node, dict) else node if isinstance(node, list) else ())]
     return rows
-
-
-def text_handles(text: str) -> list[tuple[None, str]]:
-    """글 파일의 (None, 말) 줄 — 한 줄에 하나, ``#`` 뒤는 버리고 빈 줄은 뺀다."""
-    found = [(None, line.split(FILE_COMMENT, 1)[0].strip()) for line in text.splitlines()]
-    return [x for x in found if x[1]]
 
 
 def from_files(run, values) -> list:
@@ -1468,27 +1459,31 @@ def unjudged_line(unjudged: list) -> str:
             "거르려면 --dept <부서>:" + bullets([p.line() for p in unjudged]))
 
 
+def head_line(what: str, head: str) -> str:
+    """글 파일의 첫 줄(``FILE_HEAD``) — 한 줄이다. 출처 말(제목 · 부서 이름)에 줄바꿈이 섞이면 그 뒤가 주소 · 사람 줄로 읽힌다."""
+    return FILE_HEAD.format(what=what, head=" ".join(head.split()))
+
+
 def write_who_files(folder: str, picks: list, head: str) -> list[tuple[str, pathlib.Path, int]]:
     """칸마다 주소 파일을 쓴다 — 칸 셋을 다 쓰고(빈 칸은 머리 줄만 · 앞 판의 파일이 남지 않게) 사람이 든 칸만 (칸, 경로, 주소 수)로 낸다.
     사외 주소는 저장 명령이 못 실어 주석으로만 둔다 — 칸의 파일을 그대로 줘도 저장이 선다."""
     root = pathlib.Path(folder).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
-    head = " ".join(head.split())   # 머리는 한 줄이다 — 출처 말(제목 · 부서 이름)에 줄바꿈이 섞이면 그 뒤가 주소 줄로 읽힌다
     out = []
     for field, word in FIELD_WORDS.items():
         rows = [p for p in picks if p.field == field]
         inside = [p.mail for p in rows if not p.outside]
         path = root / WHO_FILE.format(field=field)
-        path.write_bytes(("\n".join([f"# who · {word} · {head}", *inside,
-                                     *(f"# 사외 주소 — 저장 명령이 못 싣는다: {p.mail}" for p in rows if p.outside)]) + "\n").encode("utf-8"))
+        path.write_bytes(("\n".join([head_line(ADDRESS_FILE_WORD.format(field=word), head), *inside,
+                                     *(f"{ep_command.LINE_COMMENT} 사외 주소 — 저장 명령이 못 싣는다: {p.mail}" for p in rows if p.outside)]) + "\n").encode("utf-8"))
         if inside:
             out.append((field, path, len(inside)))
     return out
 
 
 def people_only(picks: list) -> list:
-    """명단의 사람만 — 같은 주소는 한 번(앞 칸의 줄)이다. 조직 · 사외 주소는 사람이 아니다."""
-    return list({p.mail.casefold(): p for p in reversed(picks) if p.person is not None}.values())[::-1]
+    """명단의 사람 줄 — 조직 · 사외 주소는 사람이 아니다. 같은 주소는 이미 한 번이다(``merge_picks``)."""
+    return [p for p in picks if p.person is not None]
 
 
 def write_people_file(folder: str, picks: list, head: str) -> tuple[pathlib.Path, int, list, list]:
@@ -1497,10 +1492,10 @@ def write_people_file(folder: str, picks: list, head: str) -> tuple[pathlib.Path
     path = pathlib.Path(folder).expanduser().resolve() / PEOPLE_FILE
     people = people_only(picks)
     orgs, outside = [p for p in picks if p.org], [p for p in picks if p.outside]
-    path.write_bytes(("\n".join([f"# who · 사람 · {' '.join(head.split())}", "# 한 줄에 「이름/메일ID」 — 스킬 company-ecm 의 권한 칸이 받는 꼴",
+    path.write_bytes(("\n".join([head_line(PEOPLE_FILE_WORD, head), f"{ep_command.LINE_COMMENT} 한 줄에 「이름/메일ID」 — 스킬 company-ecm 의 권한 칸이 받는 꼴",
                                  *(f"{p.label}/{p.mail.split('@', 1)[0]}" for p in people),
-                                 *(f"# 조직 — 안 넣었다: {p.name} · {p.mail}" for p in orgs),
-                                 *(f"# 사외 주소 — 안 넣었다: {p.mail}" for p in outside)]) + "\n").encode("utf-8"))
+                                 *(f"{ep_command.LINE_COMMENT} 조직 — 안 넣었다: {p.name} · {p.mail}" for p in orgs),
+                                 *(f"{ep_command.LINE_COMMENT} 사외 주소 — 안 넣었다: {p.mail}" for p in outside)]) + "\n").encode("utf-8"))
     return path, len(people), orgs, outside
 
 
@@ -1729,16 +1724,11 @@ def hand_on(run, hauls, picks: list, sieved: list, held: list, outside: int, see
     state, asks = file_state(run.args.out, held)
     if state == NO_OUT:
         if picks or not seen:   # 찾기만 한 사람뿐이면 넘길 사람이 없다 — 파일 길을 대지 않는다
-            show_no_out()
+            print(NO_OUT_HINT)
         return
     if state == HELD:
         raise Stop(EXIT_ARGS, HELD_STOP.format(n=asks), stepped=True)
     show_hand_on(write_files(run.args.out, picks, file_head(hauls, sieved, run.when)), outside)
-
-
-def show_no_out() -> None:
-    """``--out`` 을 안 준 판의 끝 줄 — 받는 사람으로 쓰는 길을 댄다."""
-    print(NO_OUT_HINT)
 
 
 def file_state(out: str, held: list) -> tuple[str, int]:
@@ -1827,35 +1817,26 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     """명령 입구 — 출력의 꼴을 세우고 인자를 받아 거른 뒤(``check_args`` — 세션 · 메일함에 닿기 전에) 찾기 한 판을 고른 세션으로 돌린다
-    (``choose_session``). 메일 손 · 세션의 예외는 메일 손의 한 자리(``stops_from_mail``)가 멈춤으로 옮기고, 멈춤은 그 말과 종료 값으로
-    끝낸다(``stopped``)."""
+    (``choose_session``). 메일 손 · 세션의 예외는 메일 손의 한 자리(``stops_from_mail``)가 멈춤으로 옮기고, 사람찾기 앱의 예외는 끊긴 ·
+    없는 세션이면 3, 앱이 거절했거나 꼴이 아니면 1 이다. 멈춤은 그 말과 종료 값으로 끝낸다(``stopped``)."""
     set_up_output()
     args = parser().parse_args(argv)
     try:
         check_args(args)
-        with stops_from_mail(inbox, failed=BOOK_FAILED), stops_from_finder():
+        with stops_from_mail(inbox, failed=BOOK_FAILED):
             choose_session(args)
+    except (findpeople.SessionExpired, findpeople.SessionMissing) as exc:
+        return stopped(Stop(EXIT_SESSION, f"사람찾기 앱에 못 들어갔다 — {exc}"))
+    except findpeople.AppError as exc:
+        return stopped(Stop(EXIT_TOOL, f"사람찾기 앱에서 못 받았다 — {exc}"))
     except Stop as stop:
         return stopped(stop)
     return EXIT_OK
 
 
-@contextlib.contextmanager
-def stops_from_finder():
-    """그 안에서 난 사람찾기 손의 예외를 멈춤으로 옮긴다 — 세션이 끊겼거나 세션 파일이 없으면 3, 앱이 거절했거나 꼴이 아니면 1."""
-    try:
-        yield
-    except (findpeople.SessionExpired, findpeople.SessionMissing) as exc:
-        raise Stop(EXIT_SESSION, f"사람찾기 앱에 못 들어갔다 — {exc}") from exc
-    except findpeople.AppError as exc:
-        raise Stop(EXIT_TOOL, f"사람찾기 앱에서 못 받았다 — {exc}") from exc
-
-
 def set_up_output() -> None:
     """출력의 꼴을 세운다 — 표준 출력 · 오류는 UTF-8, 경고 기록은 「경고: 」 한 줄."""
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8")
+    ep_command.utf8_out()
     logging.basicConfig(level=logging.WARNING, format="경고: %(message)s")
 
 

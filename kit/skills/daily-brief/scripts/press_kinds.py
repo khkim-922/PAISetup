@@ -16,7 +16,7 @@ import edge as E  # noqa: E402
 from records import SESSION  # noqa: E402
 
 SESSION_RETRY_S = 300                          # 사내 로그인이 끊겨 못 넣은 누름을 창 곁의 손이 다시 해 보는 사이 — 매 걸음 세션 손을 두드리지 않게.
-                                               # 시계 판은 이 사이를 안 기다린다 — 판이 드물어(기본 15분) 살아난 세션을 곧 받는다
+                                               # 시계 판은 이 사이를 안 기다린다 — 판이 드물어(`brief_const.CLOCK_EVERY_MIN` 분마다) 살아난 세션을 곧 받는다
 
 
 def due(press: dict, eager: bool = False) -> bool:
@@ -68,23 +68,27 @@ def said_back(row: dict, said: str, refused: bool) -> dict:
     return {**row, "done": T.stamp(T.seoul_now()), "said": " ".join(said.split())[:C.SAID_MAX], "refused": refused}
 
 
+def in_take(press: dict) -> bool:
+    """누른 지 `brief_const.ASK_TAKE_S` 안인가 — 그보다 늦은 부탁 · 결재 창 누름은 안 연다: 창이 이미 「못 열었다」로 맺었거나 맺는다(창의 스크립트는
+    같은 값을 `TAKE_MS` 로 받는다 · 자리를 뜬 뒤에 창이 뜨면 놀란다)."""
+    at = E.pressed_at(press)
+    return at is not None and (T.seoul_now() - at).total_seconds() < C.ASK_TAKE_S
+
+
 def ask_due(row: dict | None, eager: bool = False) -> tuple[str, str, str] | None:
-    """창 머리의 부탁이 거둘 때인가 — (친 말, 누른 창의 이름, 들고 온 세션) · 아니면 None. 안 맡은 부탁이 누른 지 `brief_const.ASK_TAKE_S`
-    안일 때만 — 그보다 늦은 부탁은 안 연다: 창이 이미 「못 열었다」로 맺었거나 맺는다. 친 말은 읽어 가르지 않는다. 시계 판은 부탁을 안
-    거둔다 — `eager` 를 안 본다."""
+    """창 머리의 부탁이 거둘 때인가 — (친 말, 누른 창의 이름, 들고 온 세션) · 아니면 None. 안 맡은 부탁이 `in_take` 일 때만. 친 말은 읽어
+    가르지 않는다. 시계 판은 부탁을 안 거둔다 — `eager` 를 안 본다."""
     if not row or row.get("done") or row.get("taken") or not C.AT.match(str(row.get("at") or "")):
         return None
-    words, at = row.get("words"), E.pressed_at(row)
-    if not (isinstance(words, str) and words.strip()) or at is None or (T.seoul_now() - at).total_seconds() >= C.ASK_TAKE_S:
+    words = row.get("words")
+    if not (isinstance(words, str) and words.strip()) or not in_take(row):
         return None
     return words.strip(), str(row.get("brief") or ""), str(row.get("session") or "")
 
 
 def appr_due(press: dict, eager: bool = False) -> dict | None:
-    """「결재 창 열기」 누름 하나가 거둘 때인가 — 그 누름 · 아니면 None. 안 맺은 누름이 누른 지 `brief_const.ASK_TAKE_S` 안일 때만(부탁과 같은
-    까닭 — 늦게 뜬 창은 자리를 뜬 사람을 놀라게 한다). 시계 판은 안 거둔다 — `eager` 를 안 본다."""
-    at = E.pressed_at(press) if isinstance(press, dict) else None
-    if not isinstance(press, dict) or press.get("done") or at is None or (T.seoul_now() - at).total_seconds() >= C.ASK_TAKE_S:
+    """「결재 창 열기」 누름 하나가 거둘 때인가 — 그 누름 · 아니면 None. 안 맺은 누름이 `in_take` 일 때만. 시계 판은 안 거둔다 — `eager` 를 안 본다."""
+    if not isinstance(press, dict) or press.get("done") or not in_take(press):
         return None
     return press
 

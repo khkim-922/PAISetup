@@ -21,8 +21,17 @@
 
 꼴이 바뀌면 이 절과 `scripts/agenda.py` 를 함께 고친다.
 
-- 일정은 메일함 밖의 따로 선 앱이다 — `http://pcfca0N.posco.net/02/cal/calperson<NN>.nsf`. 서버 · 번호가 사람마다 다르다 — 잰
-  기본(`DEFAULT_APP_URL`)으로 내 일정함이 안 읽히는 사람은 Edge 에서 메일 → 일정을 열어 주소창에서 받는다
+- 일정은 메일함 밖의 따로 선 앱이다 — `http://pcfca0N.posco.net/02/cal/calperson<NN>.nsf`. 서버 · 번호가 사람마다 다르다 — 손은 잰
+  기본(`DEFAULT_APP_URL`)으로 일정함 목록을 물어 내 줄의 서버 · DB 로 옮긴다(아래 줄). 목록이 안 읽히는 사람은 Edge 에서 메일 →
+  일정을 열어 주소창에서 받는다
+- 일정함 목록은 묻는 DB 가 아니라 세션 주인을 따라 답한다 — 내 줄(`kind=PEO`)이 `calhost`(호스트 이름 · `pcfca03.posco.net` 꼴) ·
+  `caldbpath`(`02/cal/calperson32.nsf` 꼴) · `caldbserver` 를 든다. 남의 일정 DB(`pcfca01` 의 다른 번호)로 물어도 내 줄이 왔다. 서버는
+  맞고 DB 가 틀리거나 DB 가 그 서버에 없으면 HTTP 404 다(2026-11-30 회사 PC 에서 잼)
+- 공유 일정함 줄의 `sourceowner` 와 주소록의 Notes 이름(사람 파일의 `notes`)은 같은 꼴(`CN=<이름>/OU=<사번>/OU=02/O=posconet`)이다 —
+  공유받은 세 분의 사람 파일을 `show --people-file` 에 주니 셋 다 `seen` 이었다(2026-11-30 회사 PC 에서 잼)
+- Teams 일정함을 `find` 의 기본 기간(오늘 앞뒤 1 년)째 한 번에 읽는 판은 선다 — Teams 줄 6 건이 `calendar` 를 달고 섰다(2026-11-30 회사
+  PC 에서 잼). 같은 판의 `find --text` 답은 118 건 · 33,967 바이트로 답 크기 한도(`OUT_BYTES` 24,000)를 넘었다 — 찾기의 답도 날 단위로
+  덜고 이어 볼 길을 댄다
 - 일정함 목록 `GET agGetCalendar?OpenAgent&calltype=GNB` → JSON 배열(`text/html` 로 온다). 내 것은 `kind=PEO` 이고(기본 일정함 하나 — 사람에 따라 `TeamsCalendar` 가 같은 `owner` 로 하나 더),
   공유받은 일정함(`GRW` 쓰기 공유 · `GRR` 읽기 공유)은 줄마다 서버(`calhost`) · DB(`caldbpath`)가 제각각이고, 일정함을 가진 사람은
   `sourceowner`(`owner` 는 보는 사람이다) · 이름은 `subject` 다. 그 값은 다 목록이 들어 사람마다 다른 것을 여기 안 적는다
@@ -33,6 +42,11 @@
 - 일정 `GET getcalendareventMe?readform&callback&calendarId&username&start&end&kind=PEO` → JSONP. 줄은 두 배열 — `data` 반복
   일정(날짜마다 한 줄로 풀려 같은 `eventId` 가 여러 날에 선다) · `data2` 단건. 칸 이름은 철자 그대로(`attRsponseStatus`) ·
   `title` 은 HTML 엔티티(`[` → `&#91;`) · `timeZone` 은 대개 빈 글자(서울) · 더러 `+09:00`. 장소 · 참석자 칸은 없다
+- 줄의 `attRsponseStatus` 는 한 낱말(`needsAction` · `accepted`) · 빈 글자 말고 참석자가 여럿인 회의에서 그 낱말을 쉼표로 이은 목록
+  (`needsAction,needsAction,…,accepted` · 길이 2 ~ 20)으로도 온다 — 내 일정 반년 치 28 건 가운데 7 건(2026-11-30 회사 PC 에서 잼). **그 목록은
+  내 답을 담지 않는다** — 사용자가 화면에서 수락한 회의(참석자 20 명)의 목록이 20 칸 다 `needsAction` 이었고, 목록의 차례도 참석자 차례와 안
+  맞았다(주관한 회의는 길이가 참석자 수와 같고 아닌 회의는 하나 길다 · 같은 날 같은 PC). 그래서 손은 쉼표 목록을 낱말이 같든 섞였든
+  「모른다」(`pending: null`)로 낸다
 - ⚠ **줄의 `url` 은 편집 화면(`vweventprev/<unid>?editdocument`)이고, 지우기도 GET 이다** — 읽는 손은 세 JSON 주소의 꼴만
   짓는다
 - 넣기는 `GET Eventquick?OpenForm` 의 폼을 기본값째 싣고 `CalendarID · Subject · Description · StartDate · EndDate
@@ -157,13 +171,14 @@
 - 회사의 근무 시간 · 점심 시간 — 모두 비는 때(`show --free`)의 기본 구간(`WORK_HOURS`)은 짐작이고 점심을 안 뺀다
 - 여러 날 하루 종일 · 여러 날 일정의 줄 꼴(위 「안 잰 것」) — 재 오면 모두 비는 때의 `busy_of` 가 짐작(`assumed`) 없이 센다
 - 거절한 초대가 내 일정 줄에 남는지와 그 `attRsponseStatus` 값 — 지금은 줄에 선 초대를 다 바쁜 때로 센다
-- 공유 일정함 줄의 `sourceowner` 가 주소록의 Notes 이름(사람 파일의 `notes`)과 같은 꼴로 오나 — `show --people-file` 이 둘을 견줘 사람을
-  일정함에 잇는다(마디의 「CN=」 따위는 떼고 견준다). 어긋나면 공유받은 분도 `unseen` 으로 선다. `calendars` 의 목록과 주소록의 한
-  분을 견준다
+- 참석자가 여럿인 회의(Teams 일정함 줄)에서 **내** 참석 답이 어디에 실리나 — 일정 줄의 응답 목록은 내 답을 안 담는다(위 「잰 것」). 답 전인 초대
+  하나를 수락하기 앞과 뒤에 그 줄의 칸을 통째로 받아, 바뀌는 칸이 있나를 본다(없으면 줄 밖 — 한 건 열기 · Teams 쪽 — 에서 찾는다)
+- 일정 DB 가 잰 기본 서버(`DEFAULT_APP_URL` 의 `pcfca03`) 밖에 사는 사람에게도 기본 주소의 일정함 목록이 오나 — 손은 그 목록의 내
+  줄로 제 주소를 찾는다(목록이 세션 주인을 따라 답하는 것은 기본 서버에 사는 사람의 자리에서 쟀다). 그런 사람의 회사 PC 에서 `--url` 도
+  남긴 주소(`~/.company-calendar.json`)도 없이 `show` 를 한 번 불러 그날 일정이 서고 남긴 주소 파일이 그 사람이 메일 → 일정을 열 때
+  주소창의 서버 · DB 로 생기면 선다. 종료 8 의 「주소를 붙여 달라」가 나오면 그 말의 괄호(까닭)를 적어 온다
 - 일정함을 공유하지 않은 동료의 빈 때 — 잰 길이 없다(실마리는 위 「참석자 · 참조자 부르기」 줄의 `(agGetUserCalendarDBInfo)`). 그래서
   `--people-file` 은 그분을 셈에 안 넣고 이름으로 댄다
-- Teams 일정함을 `find` 의 기본 기간(오늘 앞뒤 1 년)째 한 번에 읽는 판 — 그렇게 긴 기간의 일정 읽기는 안 쟀다. 답이 늦거나 잘리면 기간을
-  나눈다
 - Teams 회의 예약 창(`teams-meeting`) — 회사 PC 의 Edge 주소창에 시험 링크 하나를 붙여 연다:
   `https://teams.microsoft.com/l/meeting/new?subject=%EC%8B%9C%ED%97%98%20%E2%80%94%20%EC%97%B4%EB%A6%AC%EB%8A%94%EC%A7%80%EB%A7%8C%20%EB%B4%85%EB%8B%88%EB%8B%A4&startTime=2026-11-24T15%3A00%3A00%2B09%3A00&endTime=2026-11-24T15%3A30%3A00%2B09%3A00&content=%EB%B3%B4%EB%82%B4%EC%A7%80%20%EB%A7%90%EA%B3%A0%20%EB%8B%AB%EC%95%84%20%EC%A3%BC%EC%84%B8%EC%9A%94`
   (제목 「시험 — 열리는지만 봅니다」 · 2026-11-24 15:00–15:30 · 설명 「보내지 말고 닫아 주세요」 · 참석자 없음). Teams(앱이든 웹이든)에 새 회의

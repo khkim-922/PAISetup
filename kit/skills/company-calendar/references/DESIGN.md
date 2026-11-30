@@ -12,9 +12,9 @@
 표 밖의 명령은 둘이다 — 일정 앱 주소를 남기는 `remember` 와, 일정을 안 바꾸고 Teams 회의 예약 창을 띄우는 `teams-meeting`(아래 절).
 
 표의 칸(출발 · 바꿀 것 · 아직 없는 손가락)과 그 칸만 보는 거름 · 지도 줄 · 열쇠의 해시는 회의실 손과 한 벌이라 형제 스킬 ep-login 의
-`ep_command.py` 「손가락의 표」에 산다. 끝(`End`)과 거르는 차례는 손마다 제 것이다 — 일정의 끝은 「미리 보기의 key 를 받나」를, 회의실의
-끝은 「바꿀 것을 받나」를 들어 같은 낱말이 다른 뜻이고, 그 뜻을 따라 거르는 차례도 갈린다. 답 크기에 맞춰 덜어 내는 셈(`fit_days`)도 겉만
-닮았다 — 일정은 두 목록을 날 차례로, 회의실은 한 목록을 무리 차례로 덜어 하나로 묶으면 둘 중 하나의 차례가 틀어진다.
+`ep_command.py` 「손가락의 표」에 산다 — 표를 인자로 세우기 · 출발에 없는 끝의 거름 · 끝 낱말의 답도 거기다. 끝(`End`)과 거르는 차례는
+손마다 제 것이다 — 일정의 끝은 「미리 보기의 key 를 받나」를, 회의실의 끝은 「바꿀 것을 받나」를 들어 같은 낱말이 다른 뜻이고, 그 뜻을 따라
+거르는 차례도 갈린다. 답 크기에 맞춰 덜어 내는 셈(`fit_days`)은 날째 덜기라 바탕의 줄 덜기(`fit_rows`)와 다른 일이다.
 
 회사에서 안 잰 화면 동작과 안 짓는 것은 아직 없는 손가락의 표(`NOT_YET`)에 까닭과 함께 둔다. 모델이 짐작해 줄 만한 인자(`--repeat` ·
 `--remind` · `--to` · `--who`)는 받아 두었다가 세션 전에 사람이 어디서 하나를 대며 멈춘다 — argparse 의 「모르는 인자」는 어디서 하나를
@@ -34,17 +34,14 @@
 | 일정 → [삭제] → 확인 | (`show`) + `delete --handle` | `show` 의 줄이 곧 사람이 본 판이고 `handle` 이 그 지문이라 지우기 앞에 미리 보기를 따로 안 부른다 |
 
 열쇠 — `preview` 와 `add` 는 같은 판(`plan_new`)을 짓고 그 판 전체(보인 값 · 내 일정함 전부의 겹침 · 이미 있나)의 해시가 key 다.
-`add` 는 판을 다시 지어 key 가 다르면 `moved` 로 안 넣는다 — 모델이 보인 값과 다른 값을 넘겨도 손이 막는다. 손(agenda)의 끝
-낱말(`clashed` · `changed`)은 명령에서 「보인 판과 다르다」 하나(`moved`)로 모은다 — 형제 스킬 company-meeting-room 과 낱말 하나가 뜻
-하나다.
+`add` 는 판을 다시 지어 key 가 다르면 `moved` 로 안 넣는다 — 모델이 보인 값과 다른 값을 넘겨도 손이 막는다. 지우는 손의 끝
+낱말 `changed` 는 명령에서 「보인 판과 다르다」(`moved` — 바탕의 `STALE`, 종료 4)로 옮긴다.
 
 함께 고른 여러 건 — 사람이 한 확인에서 여러 건을 고르면, 앞 건을 넣는 순간 그와 겹치는 뒤 건의 판(겹침)이 바뀌어 `moved` 로 돈다.
-길은 셋이었다: 여러 건을 한 판 · 한 열쇠로 묶기, 방금 넣은 건을 열쇠에서 빼 주기, 「한 번에 하나씩 보이고 넣기」. 묶기는 보고 창의 카드처럼
-한 건씩 누르는 확인에는 못 쓰는 둘째 확인 꼴이 되고, 빼 주기는 사람이 뒤 건을 보며 앞 건과의 겹침을 본 적이 없는데도 넣어 「사람이 본 판과
-들어가는 판이 같다」를 깬다. 그래서 겹침 쪽을 넓힌다 — 뒤 건의 `preview` · `add` 에 앞 건을 `--alongside` 로 주면 앞 건이 겹침에
-「planned」 한 줄로 서서 사람이 확인 때 그 겹침을 보고, 앞 건이 먼저 들어 일정에 서도(제목 · 시작 · 끝이 같은 줄만 — `landed_of`) 판이
-그대로다. 그 밖의 새 일정은 여전히 `moved` 다. 이 인자가 없는 부름(보고 창의 카드 한 건)은 판이 예전과 같아, 같은 시각의 카드 둘을 잇달아
-누르면 뒤 것이 안 들고 그렇다고 말하는 끝도 그대로다.
+겹침 쪽이 그것을 받는다 — 뒤 건의 `preview` · `add` 에 앞 건을 `--alongside` 로 주면 앞 건이 겹침에 「planned」 한 줄로 서서 사람이
+확인 때 그 겹침을 보고, 앞 건이 먼저 들어 일정에 서도(제목 · 시작 · 끝이 같은 줄만 — `landed_of`) 판이 그대로다. 그 밖의 새 일정은
+여전히 `moved` 다. 방금 넣은 건을 열쇠에서 빼 주면 사람이 앞 건과의 겹침을 본 적이 없는데도 넣어 「사람이 본 판과 들어가는 판이 같다」가
+깨진다. 이 인자가 없는 부름(보고 창의 카드 한 건)은 같은 시각의 카드 둘을 잇달아 누르면 뒤 것이 안 들고 그렇다고 말한다.
 
 기한 알림 — `preview --due` 가 알림 자리를 찾아 그 시각의 판을 짓는다. `add` 는 답의 `start` · `end` 를 그대로 받아 같은 판을 다시 짓는다 —
 `add` 가 자리를 다시 찾으면 그 사이 앞 알림이 들었나에 따라 자리가 달라져 열쇠가 어긋난다. 같은 날 둘째 알림은 첫째를 `--alongside` 로 받아
@@ -86,7 +83,7 @@
   짓는다). 넘으면 Teams 가 창 대신 404 를 내니 안 열고, 설명부터 줄이라는 말과 함께 멈춘다. 한글 설명이 가장 먼저 넘친다
 - 보낸 회의는 Teams 일정에 서고 회사 일정 화면에도 보인다 — 일정에 또 넣으면 같은 회의가 둘이다. 회의실이 드는 회의는 회의실 예약이 Teams
   링크를 만들어 이 창과 함께 쓰면 회의가 둘이다
-- 사람 없는 아침 보고는 이 명령을 못 부른다 — 사람의 화면이 바뀌는 일이라 스킬 mailbox-scan 의 막는 명령에 바꾸는 명령들과 함께 든다
+- 사람 없는 아침 보고는 이 명령을 못 부른다 — 사람의 화면이 바뀌는 일이라 스킬 daily-brief 의 사람 없는 판이 막는 명령에 바꾸는 명령들과 함께 든다
 - 시험장은 `TEAMS_LINK_SINK` 를 채워 창 대신 그 파일에 연 주소를 적게 한다 — 답은 진짜 길과 같은 「열었다」에 「(가짜 회사 — 창 없음)」만
   단다(메일 손의 임시메일 띄우기 대역과 같은 꼴). 「안 열었다」고 하면 `state: opened` 와 어긋나 부른 쪽이 들었는지 모른다고 읽는다
 
@@ -98,21 +95,23 @@
 화면(`?editdocument`)이고 지우기도 GET 이다. 그래서 막기는 닫힌 목록이고, 그 밖의 주소는 서버에 닿기 전에 `ChangeRefused` 로 막는다.
 새 주소는 안 바꾸는 것을 잰 뒤 목록에 더해야 묻는다. 사내 도메인 밖 서버는 묻지 않는다 — 세션 쿠키를 밖에 안 싣는다.
 
-## 일정을 바꾸는 손 셋 — 언제 부르나는 부르는 쪽이 정한다
+## 일정을 바꾸는 손 셋 — 판이 가리고 손은 보내고 다시 읽는다
 
-일정을 바꾸는 손은 넣기(`register`) · 고치기(`edit`) · 지우기(`delete`) 셋뿐이고 이름 붙은 함수 하나씩이다. 둘 다 서버의 답이 성공을 못 가려서,
-끝은 다시 읽은 일정이 정한다. 저장 · 지우기 요청이 도중에 끊겨도 다시 읽어 가린다.
+일정을 바꾸는 손은 넣기(`register`) · 고치기(`edit`) · 지우기(`delete`) 셋뿐이고 이름 붙은 함수 하나씩이다. 셋 다 서버의 답이 성공을 못 가려서,
+끝은 다시 읽은 일정이 정한다. 저장 · 고치기 · 지우기 요청이 도중에 끊겨도 다시 읽어 가린다.
 
-- 넣기는 참석자 · 참조 칸을 비워 남에게 알림이 안 가고, 같은 일정(제목 · 시작 · 끝)이 이미 있으면 넣지 않는다. 확인에 보인
-  겹침(`shown_clash`) 밖의 일정이 그 시각에 새로 들었으면 넣지 않는다 — 사람은 그 겹침을 모르고 「네」 했다. 겹침은 확인이 본 자리와
-  같은 자리, 곧 내 일정함 전부(기본 · Teams)에서 다시 센다 — 기본 일정함만 세면 Teams 에 새로 든 회의를 모른 채 넣는다
-- 지우기는 쓰는 사람이 손수 든 단건(`Event.keep_reason` 이 빈 줄)만, 화면이 보인 그 줄이 그대로일 때 지운다. 그 줄이 옮겨졌거나
-  제목 · 시작 · 끝이 보인 것과 다르면 안 지운다. 응답 칸이 찬 내 일정은 한 건 읽기로 참석자 · 참조자를 보고, 들었으면 안 지운다
-- 고치기는 지우기와 같은 경계에 하나를 더한다 — 한 건 읽기에 참석자 · 참조자가 들면 안 고친다(고치면 일정 앱이 그분들께 알림을
-  권한다). 하루 종일 줄의 시각은 안 옮긴다. 끝은 다시 읽은 줄의 제목 · 시각과 한 건 읽기의 장소가 정한다
+- 넣기 · 고치기를 가리는 것은 명령의 판(`plan_new` · `plan_edit`)이다 — 값이 서나 · 같은 일정이 이미 있나 · 내 일정함 전부(기본 · Teams)의
+  겹침 · 보인 줄이 그대로인가 · 고치지 않는 까닭(손수 든 단건이 아님 · 한 건 읽기에 참석자 · 참조자 · 하루 종일 줄의 시각)을 한 판에 보고,
+  그 판의 해시가 사람이 「네」 한 key 다. 같은 프로세스 안에서 판을 지은 바로 뒤에 손을 부르므로 손은 그것을 다시 가리지 않는다 — 판이 읽은
+  기본 일정함의 줄(넣기) · 찾은 줄과 한 건(고치기)을 받아 폼 열기 · 보내기 · 다시 읽기만 한다. 사람이 본 뒤 달라진 것은 판의 key 가 막는다
+- 넣기는 참석자 · 참조 칸을 비워 남에게 알림이 안 간다. 끝은 넣기 앞 줄에 없던 같은 일정(제목 · 시작 · 끝)이 다시 읽은 줄에 섰나다
+- 지우기는 손잡이로 그 줄을 다시 찾아 손이 가린다 — 쓰는 사람이 손수 든 단건(`Event.keep_reason` 이 빈 줄)만, 보인 그 줄이 그대로일 때
+  지운다. 그 줄이 옮겨졌거나 제목 · 시작 · 끝이 보인 것과 다르면 안 지운다. 응답 칸이 찬 내 일정은 한 건 읽기로 참석자 · 참조자를 보고,
+  들었으면 안 지운다. 거절은 까닭 이름만 올리고 사람에게 할 말은 명령의 표(`KEEP_WORDS`)가 든다
+- 고치기의 끝은 다시 읽은 줄의 제목 · 시각과 한 건 읽기의 장소가 정한다
 
-`register` · `delete` 는 남이 보는 회사 일정을 바꾸고, 지운 일정은 되돌릴 손이 없다. 사람이 그 한 건을 두고 「넣는다 · 지운다」를
-분명히 고른 뒤에만 부른다 — 회차 · 예약 작업 · 모델의 판단이 스스로 부르지 않는다. 이 파일은 그 확인을 대신하지 않는다.
+세 손은 남이 보는 회사 일정을 바꾸고, 지운 일정은 되돌릴 손이 없다. 사람이 그 한 건을 두고 「넣는다 · 고친다 · 지운다」를 분명히 고른
+뒤에만 부른다 — 회차 · 예약 작업 · 모델의 판단이 스스로 부르지 않는다. 이 파일은 그 확인을 대신하지 않는다.
 
 ## 지우지 않는 줄
 
@@ -123,8 +122,8 @@
 - 회의 줄은 쓰는 사람이 연 회의여도 지우면 참석하실 분께 알림이 갈 수 있다
 - 반복 일정은 지우기를 안 쟀다(하루 종일 단건은 쟀다 · 지운다)
 - 쓰는 사람이 고칠 수 있는 줄이 아니면(줄의 `editors` 에 그 사람이 안 든다) 안 지운다
-- 공유받은 일정함은 읽기만 한다 — 그 줄은 `keep_reason` 이 `shared` 이고, 그 줄(`Event`)이나 `Seen.of` 로 지은 손잡이를 지우기에
-  주면 묻기 전에 `ChangeRefused`(`reason` 은 `shared`)다. 글줄 손잡이(`Seen.parse`)는 그 표지를 잃는다
+- 공유받은 일정함 · 기본 밖 내 일정함(Teams)은 읽기만 한다 — 그 줄은 `keep_reason` 이 `shared` 이고 답의 줄에 손잡이(`handle`)가 없어
+  고치기 · 지우기가 그 줄을 못 받는다
 
 남의 일정(공유받지 않은 것) · 회의실 · 참석 답은 이 파일에 없다.
 
@@ -137,38 +136,38 @@
 - 참석자 칸이 찬 저장은 「남에게 알림이 갔다」로, 편집 화면 · 지우기 주소를 부른 것은 바꾼 요청으로 남긴다
 - 공유 일정함 · Teams 일정함의 고정 줄은 판이 고른 날에 선다 — 모두 비는 때의 판은 지난 시각에 안 잘리는 앞날을 쓴다
 
-남기는 까닭의 길 — 일정 줄마다 편집 주소가 실려 오고, 대화하는 모델이 이 손을 부르며, 이 파일을 그 자리에서 쓰는 앱이 있다.
+남기는 까닭의 길 — 일정 줄마다 편집 주소가 실려 오고, 대화하는 모델이 이 명령을 부른다.
 
 ## 조각의 지도
 
 명령 `company_calendar.py` 는 손가락의 표(위 「명령의 손가락은 표다」)와 그 표를 엮는 손들이다. 일정 손은 바탕 → 글 꼴 풀기 → 읽는 손 →
-바꾸는 손으로 아래에서 위 한쪽으로 싣고, 들머리 `agenda.py` 가 그 이름을 다 다시 내어 명령은 `agenda` 하나로 부른다(나무에서는 그 이름이
+바꾸는 손으로 아래에서 위 한쪽으로 싣고, 들머리 `agenda.py` 가 명령 · 검사가 싣는 이름을 다시 내어 명령은 `agenda` 하나로 부른다(나무에서는 그 이름이
 사는 모듈로 선다). 아래는 코드에서 뽑은 지도다 — 줄의 문장은 그 조각 머리말의 첫 문장이라, 문장을 고치려면 머리말을 고치고 다시 짓는다.
 읽는 손의 메서드는 인스턴스(`reader.between()`)로 불려 나무에 이어지지 않고 클래스 `Reader` 아래에 선다.
 
 <!-- drawn:piece-map · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 | 조각 | 맡은 일 | 싣는 곁 조각 | 다른 스킬에서 싣는 것 |
 |---|---|---|---|
-| `company_calendar.py` · 입구 | 회사 일정 스킬의 얇은 명령 — 곁의 일정 손(``agenda.py``)을 불러 보기 · 넣기 · 지우기를 한다. | `agenda` | ep-login 의 `ep_command` · `ep_session` |
-| `agenda.py` | 사내 일정 앱(HCL Domino 웹 일정)의 내 일정함을 읽는 손과, 일정을 바꾸는 이름 붙은 손 셋(``register`` · ``edit`` · ``delete``) — 표준 라이브러리와 형제 스킬 ep-login 의 ``ep_session``(세션 파일 → 쿠키 통, 스킬 홈에 나란히 깔린 ``../../ep-login/scripts/``)만 쓴다. | `agenda_changes` · `agenda_reader` · `agenda_rows` · `agenda_shapes` | — |
-| `agenda_changes.py` | 일정을 바꾸는 이름 붙은 손 셋(``register`` · ``edit`` · ``delete``)과 그 손가락. 바깥: 일정 앱(망) — 읽는 손의 세션을 쓴다. | `agenda_reader` · `agenda_rows` · `agenda_shapes` | — |
+| `company_calendar.py` · 입구 | 회사 일정 스킬의 얇은 명령 — 곁의 일정 손(``agenda.py``)을 불러 보기 · 찾기 · 넣기 · 고치기 · 지우기를 하고, Teams 회의 예약 창을 띄운다. | `agenda` | ep-login 의 `ep_command` |
+| `agenda.py` | 사내 일정 앱(HCL Domino 웹 일정)의 일정 손 들머리 — 곁의 모듈 넷(``agenda_shapes`` 바탕 · ``agenda_rows`` 글 꼴 풀기 · ``agenda_reader`` 읽는 손 · ``agenda_changes`` 바꾸는 손 셋)에서 명령(``company_calendar.py``)과 그 검사가 싣는 이름만 다시 낸다 — 부르는 쪽은 ``import agenda`` 하나로 싣는다. | `agenda_changes` · `agenda_reader` · `agenda_rows` · `agenda_shapes` | — |
+| `agenda_changes.py` | 일정을 바꾸는 손 셋(``register`` · ``edit`` · ``delete``)과 그 손가락. 넣기 · 고치기는 명령의 판이 같은 판에서 가린 것(값 · 이미 있나 · 겹침 · 보인 뒤 바뀌었나 · 고치지 않는 까닭)을 받아 폼 열기 · 보내기 · 다시 읽기만 하고, 지우기는 보인 손잡이로 그 줄을 다시 찾아 가린 뒤 지운다. | `agenda_reader` · `agenda_rows` · `agenda_shapes` | — |
 | `agenda_reader.py` | 일정함을 읽는 손 — 읽기 전용으로 잰 주소만 묻는다. | `agenda_rows` · `agenda_shapes` | — |
 | `agenda_rows.py` | 일정 앱의 글 꼴을 일정 손의 꼴로 푼다 — JSONP 몸통 · 일정 줄 · 한 건 문서 · 등록 화면의 폼. 바깥에 닿지 않는다. | `agenda_shapes` | — |
 | `agenda_shapes.py` | 일정 손의 바탕 — 이름 붙은 값 · 예외 · 시각 · 꼴(일정함 · 일정 줄 · 넣을 것 · 손잡이 · 한 건 · 끝)과 시각 말. 바깥에 닿지 않는다. | — | ep-login 의 `ep_command` · `ep_session` |
 
 **입구에서 내려가는 나무** — 줄마다 조각과 그 머리말 첫 문장. 한 조각은 처음 닿은 자리에서만 펴고 다시 닿으면 `↑` 로 가리킨다. 클래스는 메서드를 그 아래에 든다. `←` 뒤는 그 조각을 부르는 다른 스킬이다. 인스턴스를 거친 부름은 이어지지 않는다.
 
-- `main` — 명령 입구 — 인자를 읽고 일정 손을 실어 ``work`` 의 답을 JSON 하나로 찍는다(종료 값은 ``ep_command.finish``).
+- `main` — 명령 입구 — 인자를 읽고 일정 손을 실어 ``work`` 의 답을 JSON 하나로 찍는다(``ep_command.finish`` — 답의 끝 낱말 moved 는 종료 4).
   - `parser` — 명령의 인자 표 — 하위 명령과 인자를 표 넷(``STARTS`` · ``CHANGES`` · ``ENDS`` · ``READS``)에서 세우고, 머리 · 지도 · 종료 값 범례를 --help 에 단다.
     - `common_steps` — 맨 위 --help 의 머리 — 자주 쓰는 길을 그대로 칠 수 있는 꼴로, 그리고 오늘과 날짜 표. 요일로 말한 날을 모델이 고르는 자리다.
     - `finger_map` — --help 의 지도 — 표 넷에서 짓는다.
       - `End` — 끝 하나 — 누르는 단추. 다 회사 일정을 바꾼다.
     - ↑ `End`
-  - `work` — 명령 하나 — teams-meeting 은 세션 없이 창을 띄우고, 나머지는 세션 앞 거름을 지난 뒤 세션을 쥐고 판을 돈다.
+  - `work` — 명령 하나 — teams-meeting 은 세션 없이 창을 띄우고, 나머지는 세션 앞 거름 뒤 세션 한 판(``ep_command.guarded_session``)을 돈다.
     - `teams_meeting` — teams-meeting 의 답 — 링크를 짓고 연다.
       - `teams_link` — Teams 회의 예약 창의 주소와 채운 칸(답의 ``form``) — 받은 칸만 싣고 무엇도 고르지 않는다.
         - `teams_times` — 창에 채울 (시작, 끝) — 서울 벽시계(``stamp_of``). 끝만 있거나 끝이 시작보다 앞이거나 같으면 Stop(인자).
-        - `teams_attendees` — 참석자 메일 주소 — --to(빈칸 · 쉼표로 여럿)와 사람 파일(사람마다 그 email)을 준 차례대로, 같은 주소는 한 번. 주소 꼴이 아닌 것과 주소가 없는 사람 파일의 사람은 Stop(인자) — 빼고 열면 사람이 모르는 채 그분이 빠진다.
+        - `teams_attendees` — 참석자 메일 주소 — --to(빈칸 · 쉼표로 여럿)와 사람 파일(사람마다 그 email)을 준 차례대로, 같은 주소는 한 번 (``ep_command.split_addresses``). 주소 꼴이 아닌 것과 주소가 없는 사람 파일의 사람은 Stop(인자) — 빼고 열면 사람이 모르는 채 그분이 빠진다.
         - `teams_form` — 답의 ``form`` — 채운 칸만(제목은 한 줄로 · 날과 요일 · 시각 말 · 설명 · 참석자).
           - `weekday_of` — 날 하나의 요일 한 글자(「월」 … 「일」).
           - `agenda_shapes.clock_span` — 두 시각의 서울 벽시계 「HH:MM–HH:MM」.
@@ -189,7 +188,6 @@
       - `want_of` — 넣을 일정 한 건을 인자에서 짓는다 — 하루 종일이면 날을 그 날들의 구간으로, 회사 일정에 남는 꼴로 다듬고 못 넣는 값이면 Stop(인자).
         - `agenda_shapes.whole_days` — 하루 종일 일정의 (시작, 끝) — 첫날 서울 0 시부터 끝날 다음 날 0 시까지(UTC).
           - `CalendarConfigError` — 주소 · 쿠키 파일 · 인자가 틀렸다 — 묻기 전에 잡힌다.
-        - `whole_day_of` — 하루 종일의 첫날 · 끝날 — 날 말 · 요일 말 · YYYY-MM-DD(``day_of``).
         - `agenda_shapes.kst` — 서울 벽시계 ``YYYY-MM-DD HH:MM`` → 시간대가 붙은 UTC. 꼴이 아니면 ``CalendarConfigError`` — 말은 ``ep_command.stamp_of`` 의 것이다.
           - ↑ `CalendarConfigError`
         - `agenda_shapes.Want` — 회사 일정에 넣을 한 건 — 시각은 시간대가 붙은 것만(``kst`` 로 짓는다). ``note`` 는 설명 칸이다.
@@ -206,7 +204,7 @@
               - ↑ `_clean`
             - ↑ `_clean`
         - `unfit_stop` — 값이 안 서는 까닭이 있으면 ``words`` 의 차례로 첫 까닭의 말을 Stop(인자)으로 — 다 서면 지나간다.
-        - `agenda_changes.values_unfit` — 넣거나 고칠 값이 안 서는 까닭들 — 끝이 시작 뒤가 아님(``span`` 일 때만 본다 — 고치기는 시각을 옮길 때만) · 빈 제목. 넣기 · 고치기와 명령의 그 판이 이것 하나로 본다.
+        - `agenda_changes.values_unfit` — 넣거나 고칠 값이 안 서는 까닭들 — 끝이 시작 뒤가 아님(``span`` 일 때만 본다 — 고치기는 시각을 옮길 때만) · 빈 제목. 명령의 넣을 판 · 고칠 판이 이것 하나로 본다.
           - ↑ `agenda_shapes._aware`
       - `agenda_shapes.Seen` — 사람에게 보인 일정 한 줄의 손잡이 — 그 줄의 열쇠(``ref`` — 일정 열쇠 · 시작의 해시) · 그 일정의 열쇠(``ident`` — 일정 열쇠만의 해시 · 시각을 옮겨도 같다) · 제목 · 시작 · 끝의 지문(``mark``) · 서울 날짜(``day``). 일정 열쇠(사번이 든다)를 그대로 싣지 않는다.
         - `Seen.of` — 보인 일정 한 줄의 손잡이를 짓는다 — 그 줄의 열쇠 · 일정의 열쇠 · 지문 · 날.
@@ -242,17 +240,15 @@
         - `resolve` — 일정 앱 주소와 그것이 기본값인가 — ``--url`` → ``CALENDAR_URL`` → 남긴 주소 → 잰 기본(``agenda.DEFAULT_APP_URL``).
           - `saved_url` — 남긴 일정 앱 주소 — 파일이 없거나 꼴이 아니면 빈 글자.
             - `saved_place` — 남긴 일정 앱 주소 파일의 자리 — 읽기와 쓰기가 이것 하나로 찾는다.
-      - `agenda_reader.Reader` — 일정함을 읽는 손 — 읽기 전용으로 잰 주소 셋만 묻는다.
+      - `agenda_reader.Reader` — 일정함을 읽는 손 — 읽기 전용으로 잰 주소만 묻는다.
         - ↑ `agenda_shapes.CalendarConfigError`
         - `agenda_shapes.SessionMissing` — 쿠키 파일이 없거나 쿠키가 하나도 없다 — 사내 세션을 먼저 받아 남긴다.
         - `read_only_shapes` — 읽는 손이 내 일정 DB(``db_path``)에 물을 수 있는 주소 꼴 — 닫힌 목록이라 새 꼴은 안 바꾸는 것을 잰 뒤 여기에 더해야 묻는다.
         - `public_view` — 공용 일정 DB 의 공휴일 보기 자리 — 내 일정 DB 와 같은 회사 코드(경로의 첫 마디) 아래다.
-        - `Reader.from_env` — 환경변수로 세운다 — ``CALENDAR_URL`` · ``MAILBOX_COOKIES``(둘 다 꼭 준다 · 없으면 ``CalendarConfigError`` · ``SessionMissing``).
-          - ↑ `agenda_shapes.CalendarConfigError`
         - `Reader.url` — 일정 앱 주소 — 서버와 DB 자리를 잇는다.
         - `Reader._get` — 읽기 GET — 앱 안의 ``path``. 일정을 바꾸는 주소 · 잰 꼴 밖의 주소는 묻지 않고 ``ChangeRefused``.
           - `agenda_shapes.ChangeRefused` — 읽는 손이 일정을 바꿀 주소(또는 읽기 전용으로 잰 꼴 밖의 주소)를 지었거나, 지우는 손이 지우지 않는 줄을 받았다 — 서버에 닿기 전에 막았다.
-          - `Reader._open` — 막기 없는 요청 — 읽기는 ``_get`` · ``_get_shared`` 를 거쳐서만, 바꾸기는 ``register`` · ``delete`` 만 이것을 바로 부른다.
+          - `Reader._open` — 막기 없는 요청 — 읽기는 ``_get`` · ``_get_shared`` 를 거쳐서만, 바꾸기는 바꾸는 손 셋(``agenda_changes``)만 이것을 바로 부른다.
             - `agenda_shapes.SessionExpired` — 세션이 끊겼다 — 답 대신 SSO 화면이 왔거나 SSO 로 보냈다.
             - `agenda_shapes.CalendarError` — 일정을 못 읽었거나 못 바꿨다.
         - `Reader._get_public` — 공용 일정 DB(같은 서버 · 같은 회사 코드)의 공휴일 보기 한 꼴만 — 꼴 밖이면 묻지 않고 ``ChangeRefused``.
@@ -273,11 +269,18 @@
         - `Reader._mine` — 내 일정함 줄(``kind=PEO``) — 둘 이상이면 ``owner`` 가 다 같을 때만 선다(내 일정함이 기본 · Teams 둘인 사람). ``owner`` 가 다른 줄이 섞이면 ``CalendarError``(남의 일정함을 내 것으로 읽지 않게).
           - ↑ `Reader.calendars`
           - ↑ `agenda_shapes.CalendarError`
-        - `Reader.book` — 내 기본 일정함 — 넣기 · 지우기가 가는 곳. ``kind=PEO`` 한 줄이면 그 줄이고, 여럿(같은 ``owner``)이면 ``calendartype=defaultCalendar`` 한 줄이다.
+        - `Reader._default_row` — 내 기본 일정함의 목록 줄 — ``kind=PEO`` 한 줄이면 그 줄이고, 여럿(같은 ``owner``)이면 ``calendartype=defaultCalendar`` 한 줄이다.
           - ↑ `Reader._mine`
+          - ↑ `agenda_shapes.CalendarError`
+        - `Reader.book` — 내 기본 일정함 — 넣기 · 지우기가 가는 곳(``_default_row``). 그 줄에 열쇠 · 주인이 없으면 ``CalendarError``.
+          - ↑ `Reader._default_row`
           - ↑ `agenda_shapes.CalendarError`
           - `agenda_shapes.Book` — 일정함 하나 — 일정함 목록의 한 줄. 내 일정함(``kind=PEO``)은 ``owner`` 가 쓰는 사람의 Notes 이름(``CN=…/OU=…/OU=…/O=…``)이고 ``server`` · ``db_path`` 가 비었다(읽는 손의 주소를 쓴다). 공유받은 일정함(``GRW`` · ``GRR``)은 ``owner`` 가 그 일정함을 가진 사람의 Notes 이름 · ``name`` 이 목록에 뜨는 이름 · ``server`` · ``db_path`` 가 그 일정함이 든 자리(목록의 ``calhost`` · ``caldbpath``)다.
             - `Book.shared` — 공유받은 일정함인가 — 내 일정함의 갈래가 아니다.
+        - `Reader.home_url` — 세션 주인의 일정 앱 주소(``…/<이름>.nsf``) — 내 기본 일정함 줄의 서버(``calhost``)와 DB(``caldbpath``). 목록은 묻는 DB 가 아니라 세션 주인을 따라 답해 닿는 일정 DB 하나로 물어도 제 자리를 댄다.
+          - ↑ `Reader._default_row`
+          - ↑ `agenda_shapes.CalendarError`
+          - ↑ `Reader._shared_server`
         - `Reader.side_books` — 기본 일정함 밖의 내 일정함(Teams 따위 · 같은 ``owner``) — 읽기만 한다.
           - ↑ `Reader.book`
           - ↑ `Reader._mine`
@@ -302,6 +305,7 @@
                     - `Event.day` — 일정이 시작하는 서울 날짜.
                       - ↑ `kst_day`
                     - `Event.keep_reason` — 지우지 않는 까닭 — 빈 글자면 지워도 된다(쓰는 사람이 손수 든 단건). 갈래마다의 까닭은 ``references/DESIGN.md`` 「지우지 않는 줄」이 든다.
+                    - `Event.pending` — 참석 답 전인가 — 응답 칸이 ``RESPONSE_PENDING`` 한 낱말이면 참, 다른 한 낱말 · 빈 글자면 거짓. 쉼표로 이은 목록은 None(모른다) — 그 목록은 내 답을 담지 않아, 낱말이 다 같아도 「답 전」으로도 「답했다」로도 읽지 않는다.
                     - `Event.overlaps` — 일정이 ``start`` ~ ``end`` 에 겹치나.
                     - `Event.when` — 「10:00–11:00」 · 「하루 종일」 — 서울 시각.
                       - ↑ `clock_span`
@@ -366,8 +370,12 @@
           - ↑ `agenda_shapes.CalendarError`
         - `save_url` — 일정 앱 주소를 남긴다 — 남긴 자리를 낸다.
           - ↑ `saved_place`
-      - `default_reads` — 잰 기본 주소가 이 사람의 일정함을 드나 — 다른 서버에 일정이 있는 사람이면 Stop(주소)으로 주소를 받게 한다.
+      - `default_home` — 잰 기본 주소로 선 판의 읽는 손 — 기본 주소로 일정함 목록을 물어 내 줄이 대는 제 주소(``Reader.home_url``)를 받는다.
+        - ↑ `agenda_shapes.SessionExpired`
+        - ↑ `agenda_shapes.CalendarError`
+        - ↑ `agenda_reader.Reader`
         - ↑ `book_unread`
+        - ↑ `save_url`
       - `calendars_of` — calendars 의 답 — 공유받은 일정함 목록.
       - `detail_of` — 일정 한 건의 답 — 줄에 안 오는 칸. 사람 칸은 이름 · 메일 · 응답 · 한마디.
       - `find_of` — 찾기 — 본문 낱말(--text) 이나 칸 조건(--title · --place · --note · --attendee · 기간). 내 기본 일정함과, 제목으로는 Teams 일정함(``side_found``)도.
@@ -376,12 +384,14 @@
         - `side_found` — 찾기의 Teams 일정함 쪽 — 찾기 화면은 그 일정함을 안 찾아(회사에서 잼 · 0 건), show · preview 가 겹침을 볼 때 읽는 일정 목록을 기간째 읽고 제목으로 거른다.
           - ↑ `agenda_shapes.clean_title`
           - ↑ `agenda_reader.read_each`
-        - `found_answer` — 찾기의 답 — 찾은 줄 · 줄 수 · 말, 못 읽은 일정함이 있으면 그 줄.
+        - `found_answer` — 찾기의 답 — 찾은 줄 · 찾은 줄 수(``count`` — 답 크기에 맞춰 줄을 덜어도 찾은 수다) · 말, 못 읽은 일정함이 있으면 그 줄.
           - `failed_rows` — 못 읽은 곁 일정함 (이름, 까닭) 들을 답의 ``shared_failed`` 줄로.
         - `found_rows` — 찾은 줄 — 기본 일정함의 줄에 Teams 쪽의 새 줄을 더해 시작 차례로. 끝 시각은 그 줄에 끝이 올 때만 싣는다.
           - ↑ `agenda_shapes.event_key`
           - ↑ `weekday_of`
         - `find_word` — 찾기의 말 — 어떻게 찾았나(``text`` · ``fields``) · Teams 일정함을 어떻게 했나(``side_found`` 의 낱말 — 읽었으면 그 기간, 조건 때문에 안 읽었으면 그 까닭, 곁 일정함이 없으면 말이 없다) · 다음 걸음.
+        - `fit_days` — 답이 OUT_BYTES 를 넘으면 뒤 날짜의 줄(``DAY_LISTS``)부터 덜어 낸다 — 하루를 가운데서 끊지 않는다(그날이 비어 보이면 그날에 일정을 겹쳐 잡는다). 덜었으면 ``more(덜어 낸 첫날)`` 의 말(이어 볼 길)을 ``more`` 칸에 단다.
+        - `find_more` — 덜어 낸 찾기를 이어 볼 말 — 칸 조건이면 같은 조건으로 덜어 낸 첫날부터, 본문 낱말은 기간을 못 받아 좁혀 찾는 길을 댄다.
       - `show_of` — show 의 답 — 날 → 내 일정함 → 곁에 읽을 공유 일정함 → 공유 일정함 읽기 → 본 분 맺기 → 공휴일 → 비는 때 → 답 → 답 크기.
         - ↑ `show_days`
         - ↑ `free_window`
@@ -430,10 +440,11 @@
         - `people_answer` — 답의 ``people`` — 그 일정함으로 본 분 · 못 본 분 · 사람에게 할 말.
           - `people_word` — 사람 파일로 본 분들의 말 — 못 본 분이 있으면 그 말을 앞에.
             - ↑ `unseen_word`
-        - `fit_days` — 보기의 답이 OUT_BYTES 를 넘으면 뒤 날짜의 줄부터 덜어 낸다 — 하루를 가운데서 끊지 않는다(그날이 비어 보이면 그날에 일정을 겹쳐 잡는다). 덜었으면 ``more`` 가 이어 볼 구간을 든다.
-        - `again_args` — 덜어 낸 보기를 이어 볼 때 다시 줄 인자 — 공유 · 이름 · 사람 파일.
+        - ↑ `fit_days`
+        - `show_more` — 덜어 낸 보기를 이어 볼 말 — 덜어 낸 첫날부터 끝날까지 같은 인자로.
+          - `again_args` — 덜어 낸 보기를 이어 볼 때 다시 줄 인자 — 공유 · 이름 · 사람 파일.
       - ↑ `fingers`
-      - `add_hand` — 새 일정 — 기한이면 알림 자리를 고르고, 판을 짓고, preview 면 판을 내고, 보인 판과 같고 아직 없으면 넣는다.
+      - `add_hand` — 새 일정 — 기한이면 알림 자리를 고르고, 판을 짓고, preview 면 판을 내고, 이미 있으면 그 일정을, 보인 판과 같으면 넣는다.
         - `due_place` — 기한 알림이면 손이 고른 자리를 ``--start`` · ``--end`` 에 적고 어떻게 골랐나를 낸다 — add 가 같은 start · end 로 같은 판을 짓는다.
           - `due_span` — 기한 알림의 (시작, 끝, 어떻게 골랐나). 시각이 있는 기한은 그 시각에 끝나는 ``REMINDER_MINUTES`` 분이다.
             - ↑ `due_of`
@@ -444,15 +455,15 @@
             - ↑ `busy_spans`
             - ↑ `alongs_of`
             - ↑ `slots_in`
-        - `plan_new` — 새 일정 한 건의 판 — (보일 판 · 넣을 것 · 확인에 보인 겹침의 일정 줄). 바꾸지 않는다.
+        - `plan_new` — 새 일정 한 건의 판 — (보일 판 · 넣을 것 · 그 판이 읽은 기본 일정함의 줄). 바꾸지 않는다.
           - ↑ `want_of`
           - ↑ `alongs_of`
-          - `new_state` — 새 일정의 판 셈 — (이미 있는 같은 일정이나 None, 이미 선 함께 넣는 건, 겹침의 일정 줄, 겹치는 함께 넣는 건). 이미 있나는 넣을 자리(기본 일정함)에서만 본다.
-            - `agenda_changes.already_in` — 읽은 줄 가운데 넣을 것과 같은 일정(``same_event``) — 없으면 None.
+          - `new_state` — 새 일정의 판 셈 — (이미 있는 같은 일정이나 None, 이미 선 함께 넣는 건, 겹침의 일정 줄, 겹치는 함께 넣는 건). 겹침은 내 일정함 전부(``mine``)에서, 이미 있나 · 이미 선 함께 넣는 건은 넣을 자리(기본 일정함 ``own``)에서만 본다.
+            - `agenda_changes.already_in` — 읽은 줄 가운데 넣을 것과 같은 일정(``same_event``) — 없으면 None. 넣기 앞에 이미 있나 · 넣기 뒤에 섰나를 이것 하나로 본다.
               - `agenda_shapes.same_event` — 같은 일정인가 — 제목 · 시작 · 끝이 같다.
                 - ↑ `clean_title`
                 - ↑ `kst_day`
-            - `landed_of` — 함께 넣는 건 가운데 이미 기본 일정함에 선 줄 — 제목 · 시작 · 끝이 같은 것만(``agenda.same_event``). 시각만 겹치는 줄을 여기 넣으면 사람이 못 본 일정이 겹침에서 말없이 빠져 그 위에 넣는다.
+            - `landed_of` — 함께 넣는 건 가운데 이미 기본 일정함(``own``)에 선 줄 — 제목 · 시작 · 끝이 같은 것만(``agenda.same_event``). 시각만 겹치는 줄을 여기 넣으면 사람이 못 본 일정이 겹침에서 말없이 빠져 그 위에 넣는다.
               - ↑ `agenda_shapes.same_event`
               - ↑ `agenda_shapes.Want`
           - `new_view` — 새 일정의 보일 판 — 넣을 값 · 이미 있나 · 겹침 · 못 읽은 곁 일정함. 열쇠는 아직 없다.
@@ -467,21 +478,9 @@
           - `along_word` — 넣을 일정을 다음 건의 ``--alongside`` 꼴 「시작|끝|제목」 으로.
             - ↑ `Along`
         - `shown_changed` — 사람이 본 판과 지금 판이 다른가 — 다시 지은 판의 열쇠(``key``)가 받은 ``--confirm`` 과 다르면 참. 넣기 · 고치기가 이것 하나로 본다.
-        - `word_answer` — 끝 낱말과 그 말(``STATE_WORDS``)의 답 — 더 실을 칸은 그 뒤에.
-        - `agenda_changes.register` — ⚠ 회사 일정을 바꾼다 — 내 기본 일정함에 한 건을 넣고 ``Added`` 를 낸다.
-          - ↑ `values_unfit`
-          - ↑ `agenda_shapes.CalendarConfigError`
-          - ↑ `agenda_reader.Reader`
-          - `_span_of` — 넣을 일정을 앞 · 뒤로 읽을 날 — 하루 종일이면 끝날까지.
-            - `_span` — 그 일정을 다시 읽을 날 — 시작하는 날부터 끝나는 날 다음 날까지(앱의 ``end`` 가 그날을 드는지 안 쟀다).
-              - ↑ `agenda_shapes.kst_day`
-          - ↑ `already_in`
-          - `agenda_shapes.Added` — 넣기의 끝 — ``state`` 는 added(다시 읽어 섰다) · already(같은 일정이 이미 있다 · 안 넣었다) · clashed(확인 뒤 그 시각에 새 일정이 들었다 · 안 넣었다) · unsure(넣었는지 모른다).
-            - ↑ `Event`
-          - `fresh_clash` — 확인 뒤 그 시각에 새로 든 일정의 열쇠(``event_ref``) — 내 일정함 전부(기본 · 곁)에서 겹친 줄 가운데 확인에 안 보인 것.
-            - `_side_events` — 기본 밖 내 일정함(Teams 따위)의 ``first`` ~ ``last`` 일정 — 안 읽히는 일정함은 건너뛴다(끊긴 세션은 올린다).
-              - ↑ `agenda_reader.read_each`
-            - ↑ `agenda_shapes.event_ref`
+        - `agenda_changes.register` — ⚠ 회사 일정을 바꾼다 — 내 기본 일정함에 ``want`` 한 건을 넣고 다시 읽어 ``Added`` 를 낸다.
+          - `send_form` — 저장 요청 하나 — 도중에 져도 올리지 않는다(서버가 받았는지 모른다 · 끝은 다시 읽어 정한다).
+            - ↑ `agenda_shapes.CalendarError`
           - `form_fields` — 보낼 칸 — 폼의 칸을 다 기본값째 싣고 잰 칸만 바꾼다.
             - `agenda_shapes.FormChanged` — 등록 화면의 꼴이 잰 것과 다르다 — 넣지 않았다.
           - `open_form` — 등록 화면의 첫 폼의 칸 — 폼이 없으면 ``SessionExpired``, 잰 칸이 없거나 고정 값이 다르면 ``FormChanged``(둘 다 안 넣는다).
@@ -491,21 +490,20 @@
               - `_Form.handle_data` — 열린 글 칸(textarea)의 글을 그 칸에 잇는다.
             - ↑ `agenda_shapes.SessionExpired`
             - ↑ `agenda_shapes.FormChanged`
-          - `added_after` — 넣은 뒤 다시 읽어 끝을 정한다 — 넣기 앞에 없던 같은 일정이 섰으면 added, 안 섰거나 다시 읽기가 지면 unsure.
+          - `added_after` — 넣은 뒤 다시 읽어 끝을 정한다 — 넣기 앞(``before``)에 없던 같은 일정이 섰으면 added, 안 섰거나 다시 읽기가 지면 unsure.
+            - `_span_of` — 넣은 일정을 다시 읽을 날 — 시작하는 날부터 끝나는 날(하루 종일이면 끝날) 다음 날까지(앱의 ``end`` 가 그날을 드는지 안 쟀다).
+              - ↑ `agenda_shapes.kst_day`
             - ↑ `agenda_shapes.CalendarError`
-            - ↑ `agenda_shapes.Added`
+            - `agenda_shapes.Added` — 넣기의 끝 — ``state`` 는 added(다시 읽어 섰다 · ``event`` 가 그 줄이다) · unsure(넣었는지 모른다).
+              - ↑ `Event`
             - ↑ `agenda_shapes.event_key`
             - ↑ `already_in`
-          - `send_form` — 저장 요청 하나 — 도중에 지면 그 예외 이름을 낸다(서버가 받았는지 모른다 · 끝은 다시 읽어 정한다). 다 갔으면 빈 글자.
-            - ↑ `agenda_shapes.CalendarError`
-        - ↑ `agenda_shapes.event_ref`
         - `ended_answer` — 바꾸는 손의 끝 답 — 낱말 · 그 말 · 지금 그 줄.
-          - ↑ `word_answer`
           - ↑ `row`
-      - `edit_hand` — 내 일정 한 건 고치기 — 판을 짓고, preview 거나 줄이 바뀌었거나 없으면 판을 내고, 보인 판과 같고 거절이 아니면 고친다.
-        - `plan_edit` — 내 일정 한 건을 고칠 판 — 지금 값 · 바뀔 값 · 새 시각의 겹침 · 고칠 수 있나. 바꾸지 않는다.
+      - `edit_hand` — 내 일정 한 건 고치기 — 판을 짓고, preview 거나 이미 고쳐졌거나 줄이 바뀌었거나 없으면 판을 내고, 보인 판과 같고 거절이 아니면 고친다.
+        - `plan_edit` — 내 일정 한 건을 고칠 판 — (보일 판, 고칠 것). 판은 지금 값 · 바뀔 값 · 새 시각의 겹침 · 고칠 수 있나다.
           - ↑ `agenda_shapes.Seen`
-          - `agenda_changes.locate` — 보인 줄을 지금 읽어 — (끝 낱말, 지금 그 줄). 끝 낱말은 ""(그대로) · ``CHANGED``(옮겨졌거나 제목 · 시작 · 끝이 다르다) · ``GONE``(그날에 없다). 고치기 · 지우기와 그 미리 보기가 이것 하나로 본다.
+          - `agenda_changes.locate` — 보인 줄을 지금 읽어 — (끝 낱말, 지금 그 줄). 끝 낱말은 ""(그대로) · ``CHANGED``(옮겨졌거나 제목 · 시작 · 끝이 다르다) · ``GONE``(그날에 없다). 지우기와 명령의 고칠 판이 이것 하나로 본다.
             - ↑ `agenda_shapes.event_ref`
             - ↑ `agenda_shapes.event_ident`
             - ↑ `agenda_shapes.event_mark`
@@ -518,8 +516,11 @@
           - ↑ `agenda_changes.values_unfit`
           - `agenda_changes.new_title` — 고친 뒤의 제목 — 안 바꾸면 지금 제목(회사 일정에 남는 꼴).
             - ↑ `agenda_shapes.clean_title`
-          - `agenda_changes.row_refusal` — 줄만 보고 가르는 고치지 않는 까닭 — 손수 든 단건이 아니면 그 까닭(``keep_reason``), 하루 종일 줄의 시각을 옮기면 ``KEEP_ALL_DAY``, 아니면 빈 글자. 고칠 판과 고치는 손이 이것 하나로 본다.
-          - `agenda_changes.doc_refusal` — 한 건을 보고 가르는 고치지 않는 까닭 — 한 건을 못 읽었으면 ``KEEP_NO_DOC``, 참석자 · 참조자가 들면(모르면 든 것으로) ``KEEP_GUESTS``, 아니면 빈 글자. 고칠 판과 고치는 손이 이것 하나로 본다.
+          - `agenda_changes.row_refusal` — 줄만 보고 가르는 고치지 않는 까닭 — 손수 든 단건이 아니면 그 까닭(``keep_reason``), 하루 종일 줄의 시각을 옮기면 ``KEEP_ALL_DAY``, 아니면 빈 글자.
+          - `agenda_changes.doc_refusal` — 한 건을 보고 가르는 고치지 않는 까닭 — 한 건을 못 읽었으면 ``KEEP_NO_DOC``, 참석자 · 참조자가 들면(모르면 든 것으로) ``KEEP_GUESTS``, 아니면 빈 글자.
+          - `agenda_changes.change_holds` — 그 줄이 바꿀 값을 이미 다 들었나 — 준 칸(제목 · 시작 · 끝 · 장소)만 견준다.
+            - ↑ `agenda_shapes.clean_title`
+          - ↑ `row`
           - `edit_clashes` — 고친 시각에 겹치는 일정 줄(그 일정 자신은 빼고)과 못 읽은 곁 일정함의 (이름, 까닭) — 겹침은 내 일정함 전부에서 본다.
             - ↑ `agenda_shapes.kst_day`
           - ↑ `keyed`
@@ -529,25 +530,15 @@
             - ↑ `agenda_shapes.kst_day`
             - ↑ `agenda_shapes.clock_span`
             - ↑ `row`
+            - `refused_answer` — 거절한 답 — 까닭과 사람에게 할 말(``KEEP_WORDS`` — 표에 없는 까닭이면 손이 올린 말 ``said``). 고칠 판의 거절과 지우는 손의 거절이 이것 하나로 답한다.
             - ↑ `failed_rows`
-        - ↑ `word_answer`
         - ↑ `shown_changed`
-        - `agenda_changes.edit` — ⚠ 회사 일정을 바꾼다 — 내 일정함의 한 줄의 제목 · 장소 · 시각을 고친다.
-          - ↑ `agenda_shapes.Seen`
-          - ↑ `agenda_shapes.ChangeRefused`
-          - ↑ `agenda_reader.Reader`
-          - ↑ `locate`
-          - `agenda_shapes.Edited` — 고치기의 끝 — ``state`` 는 edited(다시 읽어 바꾼 값이 섰다) · gone · changed(보인 뒤 바뀌었다 · 안 고쳤다) · unsure(불렀는데 다시 읽은 값이 바라던 것과 다르다 — ``event`` 가 지금의 그 줄이다).
-            - ↑ `Event`
-          - ↑ `row_refusal`
-          - ↑ `agenda_shapes.CalendarError`
-          - ↑ `doc_refusal`
+        - ↑ `refused_answer`
+        - `agenda_changes.edit` — ⚠ 회사 일정을 바꾼다 — 보인 손잡이(``seen``)의 지금 줄(``hit``)과 그 한 건(``doc``)의 제목 · 장소 · 시각을 고치고 다시 읽어 ``Edited`` 를 낸다.
           - ↑ `new_times`
           - `edit_values` — 고친 뒤의 (제목, 장소) — 안 바꾸는 칸은 지금 값.
             - ↑ `new_title`
-          - ↑ `values_unfit`
-          - ↑ `agenda_shapes.CalendarConfigError`
-          - `send_edit` — 고칠 요청 — 제목 · 장소가 바뀌면 미리 보기 [저장], 시각이 바뀌면 끌어 옮기기. (일정 앱이 「참석자께 알릴까」를 물었나, 도중에 진 예외 이름 — 서버가 받았는지 모른다 · 끝은 다시 읽어 정한다).
+          - `send_edit` — 고칠 요청 — 제목 · 장소가 바뀌면 미리 보기 [저장], 시각이 바뀌면 끌어 옮기기. 일정 앱이 「참석자께 알릴까」를 물었나를 낸다.
             - ↑ `agenda_shapes.clean_title`
             - `_agent` — 바꾸는 에이전트 한 번 — GET 에 JSONP 로 답한다.
               - ↑ `agenda_rows._jsonp`
@@ -556,28 +547,23 @@
           - `edited_after` — 고친 뒤 다시 읽어 끝을 정한다 — 그 일정의 줄과 한 건이 바란 제목 · 장소 · 시각이면 edited, 다르거나 다시 읽기가 지면 unsure.
             - ↑ `agenda_shapes.kst_day`
             - ↑ `agenda_shapes.CalendarError`
-            - ↑ `agenda_shapes.Edited`
+            - `agenda_shapes.Edited` — 고치기의 끝 — ``state`` 는 edited(다시 읽어 바꾼 값이 섰다) · unsure(불렀는데 다시 읽은 값이 바라던 것과 다르다 — ``event`` 가 지금의 그 줄이다).
+              - ↑ `Event`
             - ↑ `agenda_shapes.clean_title`
-        - ↑ `agenda_shapes.Seen`
-        - ↑ `change_of`
-        - ↑ `agenda_shapes.ChangeRefused`
-        - `refused_answer` — 바꾸는 손이 거절한 답 — 까닭과 사람에게 할 말.
         - ↑ `ended_answer`
       - `delete_hand` — 내 일정 한 건 지우기 — 손잡이가 곧 열쇠다(보인 줄이 바뀌었으면 손이 안 지운다).
-        - `agenda_changes.delete` — ⚠ 회사 일정을 바꾼다 — 내 일정함의 한 줄을 지운다.
-          - ↑ `agenda_shapes.Seen`
-          - ↑ `agenda_shapes.ChangeRefused`
-          - ↑ `agenda_reader.Reader`
+        - `agenda_changes.delete` — ⚠ 회사 일정을 바꾼다 — 사람에게 보인 줄(손잡이 ``seen``)을 지운다.
           - ↑ `locate`
           - `agenda_shapes.Removed` — 지우기의 끝 — ``state`` 는 deleted(다시 읽어 사라졌다) · gone(그날에 없다 · 안 불렀다) · changed(보인 뒤 바뀌었다 · 안 지웠다 — ``event`` 가 지금의 그 줄이다) · unsure(불렀는데 다시 읽어도 남아 있다 · 지웠는지 모른다).
             - ↑ `Event`
           - `has_guests` — 응답 칸이 찬 내 일정에 참석자 · 참조자가 드나 — 한 건을 읽어 본다.
-          - `removed_after` — 지운 뒤 다시 읽어 끝을 정한다 — 그 줄이 사라졌으면 deleted, 남았거나 다시 읽기가 지면 unsure.
+          - ↑ `agenda_shapes.ChangeRefused`
+          - `send_delete` — 지우기 요청 하나 — 도중에 져도 올리지 않는다(서버가 받았는지 모른다 · 끝은 다시 읽어 정한다).
+            - ↑ `agenda_shapes.CalendarError`
+          - `removed_after` — 지운 뒤 그날을 다시 읽어 끝을 정한다 — 그 줄이 사라졌으면 deleted, 남았거나 다시 읽기가 지면 unsure.
             - ↑ `agenda_shapes.CalendarError`
             - ↑ `agenda_shapes.Removed`
             - ↑ `agenda_shapes.event_ref`
-          - `send_delete` — 지우기 요청 하나 — 도중에 지면 그 예외 이름을 낸다(서버가 받았는지 모른다 · 끝은 다시 읽어 정한다). 다 갔으면 빈 글자.
-            - ↑ `agenda_shapes.CalendarError`
         - ↑ `agenda_shapes.Seen`
         - ↑ `agenda_shapes.ChangeRefused`
         - ↑ `refused_answer`

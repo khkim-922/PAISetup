@@ -41,10 +41,10 @@ RUN_KEYS = [C.RUN_PREFIX, C.TASK_PREFIX]          # 이 손이 창에서 읽는 
 SESSION = re.compile(r"^[0-9a-fA-F-]{8,64}$")  # claude 의 세션 번호 꼴 — 창의 부탁이 들고 온 세션을 이 손이 넘긴 판의 것과 견주기 전에 본다
 
 # 실행의 끝 → 창의 끝(계약 — 창이 읽는 `end`). 다 했다 · 로그인이 끊겼다 · 죽었다 · 천장에서 끊었다
-ENDS = {"finished": "done", "login": "session", "died": "stopped", "cut": "stopped"}
+ENDS = {C.RUN_FINISHED: C.PRESS_DONE, C.RUN_LOGIN: C.PRESS_SESSION, C.RUN_DIED: C.PRESS_STOPPED, C.RUN_CUT: C.PRESS_STOPPED}
 # 실행의 일 상태 → 창의 일 상태. 기다림은 창이 스스로 끌어내 적지 않는다
-STATES = {"doing": "doing", "done": "done", "asked": "asked", "failed": "failed", "unknown": "unsure"}
-SETTLED = ("done", "asked", "unsure")          # 맺은 끝 가운데 다시 넘기지 않는 것 — 된 일 · 사람이 이어 답할 일 · 됐는지 모르는 일
+STATES = {C.TASK_DOING: C.CARD_DOING, C.TASK_DONE: C.CARD_DONE, C.TASK_ASKED: C.CARD_ASKED, C.TASK_FAILED: C.CARD_FAILED, C.TASK_UNKNOWN: C.CARD_UNSURE}
+SETTLED = (C.CARD_DONE, C.CARD_ASKED, C.CARD_UNSURE)   # 맺은 끝 가운데 다시 넘기지 않는 것 — 된 일 · 사람이 이어 답할 일 · 됐는지 모르는 일
 SAID = {
     "gone": "누르신 일을 그 보고 글에서 찾지 못해 맡지 않았습니다 — 대화에서 말씀해 주세요",
     "bad": C.TASK_BAD,
@@ -67,7 +67,7 @@ LOG_UNWRITTEN = "맡긴 일 — {key} 를 맡지 않았다(기록을 못 썼다)
 LOG_TAKEN = "맡긴 일 — {key} 맡음 · 넘길 것 {go} · 따름 {held}"
 LOG_LAUNCHED = "맡긴 일 — {key} 넘김 · {how}"
 LOG_ORPHANS = "맡긴 일 — 맡았다고만 적고 기록에 없는 누름 {n}개를 못 맡김으로 맺었다"
-REFUSED = C.RUN_REFUSED                        # 누름의 끝 — 아무것도 넘기지 못했다(까닭은 일마다)
+REFUSED = C.PRESS_REFUSED                      # 누름의 끝 — 아무것도 넘기지 못했다(까닭은 일마다)
 
 
 # ── 창의 칸 ──────────────────────────────────────────────────────────────────
@@ -105,7 +105,7 @@ def live_or_settled(presses: dict, page: str, tid: str, but: str) -> str | None:
     owner = (v.get("held") or {}).get(tid) or key   # 그 일을 실제로 넘긴 누름
     got = task_outcome(presses, key, tid) or {}
     if live(presses.get(owner) or {}):
-        return owner if got.get("state") != "failed" else None   # 넘기는 중 · 도는 중 — 그 판의 끝을 따른다
+        return owner if got.get("state") != C.CARD_FAILED else None   # 넘기는 중 · 도는 중 — 그 판의 끝을 따른다
     return owner if got.get("state") in SETTLED else None
 
 
@@ -118,15 +118,14 @@ def hand_over(folder: pathlib.Path, key: str, value: dict, presses: dict) -> dic
     """누름 하나를 가른다(창에 맡았다고 적은 뒤다) — {entry: 기록에 남길 누름, go: 실행에 넘길 일}. 이미 넘겨진 일은 그 판을 따르고(`held`), 못
     할 일은 그 까닭으로 맺는다. 누름의 `state` · `end` 는 이 누름이 넘긴 판의 몫이다 — 따르는 판까지 합친 끝은 `overall` 이 짓는다."""
     page = press_page(key)
-    entry = {"page": page, "at": str(value.get("at")), "taken": T.stamp(T.local_now()), "ids": [], "held": {}, "tasks": {}, "names": {}, "kinds": {},
-             "launch": None, "state": ENDED, "end": "done", "said": ""}
+    entry = press_entry(page, value.get("at"))
     got = S.page_brief(folder, page)               # 누른 창의 보고 글 — 못 읽으면 일마다 「찾지 못했다」로 맺는다
     tasks = tasks_of(got[1]) if got else None
     go: list[Task] = []
     for tid in dict.fromkeys(value["ids"]):
         t = (tasks or {}).get(tid)
         if t is None or t.row.via != VIA_RUN:
-            entry["tasks"][tid] = {"state": "failed", "at": T.stamp(T.local_now()), "said": SAID["gone" if t is None else "bad"]}
+            entry["tasks"][tid] = {"state": C.CARD_FAILED, "at": T.stamp(T.local_now()), "said": SAID["gone" if t is None else "bad"]}
             continue
         entry["names"][tid], entry["kinds"][tid] = names_of(t), t.kind
         follow = live_or_settled(presses, page, tid, key)
@@ -141,6 +140,12 @@ def hand_over(folder: pathlib.Path, key: str, value: dict, presses: dict) -> dic
     return {"entry": entry, "go": go}
 
 
+def press_entry(page: str, at) -> dict:
+    """기록에 남길 누름 하나의 틀 — 넘긴 것 없이 맺은 꼴. 넘길 일 · 따를 판 · 일마다의 끝은 부르는 쪽이 채운다."""
+    return {"page": page, "at": str(at), "taken": T.stamp(T.local_now()), "ids": [], "held": {}, "tasks": {}, "names": {}, "kinds": {},
+            "launch": None, "state": ENDED, "end": C.PRESS_DONE, "said": ""}
+
+
 def launch(folder: pathlib.Path, key: str, entry: dict, go: list[Task], scan) -> None:
     """넘길 일을 실행에 넘긴다 — 기록에 「넘기는 중」을 남긴 뒤에 부른다(그 사이 손이 죽어도 다음 손이 그 누름을 다시 넘기지 않는다). 맡긴 일
     파일을 쓰고 → `handed start` 한 번 → 그 파일을 걷고 → 답을 가른다(`take_start`)."""
@@ -148,7 +153,7 @@ def launch(folder: pathlib.Path, key: str, entry: dict, go: list[Task], scan) ->
     try:
         path.write_text(json.dumps(tasks_body(key, go), ensure_ascii=False), encoding="utf-8")
     except OSError:
-        settle_all(entry, "failed", SAID["unwritten"], REFUSED)
+        settle_all(entry, C.CARD_FAILED, SAID["unwritten"], REFUSED)
         return
     try:
         end, rec = L.start(scan, path)
@@ -171,9 +176,9 @@ def take_start(entry: dict, key: str, end: str, rec: dict, scan) -> None:
         entry.update(launch=rec["id"], state=RUNNING)
         absorb(entry, rec)
     elif end == L.NOT_LAUNCHED:
-        settle_all(entry, "failed", SAID["nohand"], REFUSED)
+        settle_all(entry, C.CARD_FAILED, SAID["nohand"], REFUSED)
     elif end == L.REFUSED:
-        settle_all(entry, "failed", CANNOT.get(str(rec.get("cannot"))) or str(rec.get("message") or SAID["nohand"]), REFUSED)
+        settle_all(entry, C.CARD_FAILED, CANNOT.get(str(rec.get("cannot"))) or str(rec.get("message") or SAID["nohand"]), REFUSED)
     else:
         found_or_lost(entry, L.find_launch(key, scan))
 
@@ -184,26 +189,26 @@ def found_or_lost(entry: dict, found: dict | None) -> None:
         entry.update(launch=found["id"], state=RUNNING)
         absorb(entry, found)
     else:
-        settle_all(entry, "unsure", SAID["lost"], "stopped")
+        settle_all(entry, C.CARD_UNSURE, SAID["lost"], C.PRESS_STOPPED)
 
 
 def settle_all(entry: dict, state: str, said: str, end: str) -> None:
     """넘기려던 일을 다 그 끝으로 맺는다 — 못 넘긴 판(`REFUSED`)이거나 넘겼는지 모르는 판."""
     for tid in entry["ids"]:
-        entry["tasks"][tid] = unsure_row(entry, tid, said) if state == "unsure" else {"state": state, "at": T.stamp(T.local_now()), "said": said}
+        entry["tasks"][tid] = unsure_row(entry, tid, said) if state == C.CARD_UNSURE else {"state": state, "at": T.stamp(T.local_now()), "said": said}
     entry.update(state=ENDED, end=end, ended=T.stamp(T.local_now()))
 
 
 def unsure_row(entry: dict, tid: str, said: str) -> dict:
     """됐는지 모르는 일의 칸 — 종류는 누름이 넘길 때 적어 둔 것(`entry["kinds"]`)으로 읽고, 「못 함」으로 바꿀지는 `readonly_end` 가 가른다."""
     at = T.stamp(T.local_now())
-    return readonly_end("unsure", (entry.get("kinds") or {}).get(tid), at) or {"state": "unsure", "at": at, "said": said}
+    return readonly_end(C.CARD_UNSURE, (entry.get("kinds") or {}).get(tid), at) or {"state": C.CARD_UNSURE, "at": at, "said": said}
 
 
 def readonly_end(state: str, kind: object, at: str) -> dict | None:
     """아무것도 안 바꾸는 종류(`task_kinds.Kind.read_only`)가 「확인 안 됨」으로 끝났으면 그 일의 「못 함」 칸 — 모를 것이 없어 다시 맡겨도 된다.
     아니면 None. 넘기지 못한 판(`unsure_row`)과 실행의 기록(`absorb`)이 이 한 자로 가른다."""
-    return {"state": "failed", "at": at, "said": SAID["readonly"]} if state == "unsure" and read_only(kind) else None
+    return {"state": C.CARD_FAILED, "at": at, "said": SAID["readonly"]} if state == C.CARD_UNSURE and read_only(kind) else None
 
 
 RESULT_FIELDS = (("said", str), ("facts", list), ("items", list), ("more", str))   # 실행의 기록 `tasks[].result` 의 칸 — 창의 `brief-task:` 칸과 같은 이름
@@ -230,13 +235,13 @@ def absorb(entry: dict, rec: dict) -> None:
             row.setdefault("said", "")
         else:
             row["said"] = str(t.get("text") or "")
-        if state in ("asked", "unsure") and session:
+        if state in (C.CARD_ASKED, C.CARD_UNSURE) and session:
             row["session"] = session
         entry["tasks"][t["id"]] = row
     if session:
         entry["session"] = session
     if rec.get("alive") is False:
-        entry.update(state=ENDED, end=ENDS.get(str(rec.get("end")), "stopped"), said=" ".join(str(rec.get("said") or "").split())[:C.SAID_MAX],
+        entry.update(state=ENDED, end=ENDS.get(str(rec.get("end")), C.PRESS_STOPPED), said=" ".join(str(rec.get("said") or "").split())[:C.SAID_MAX],
                      ended=str(rec.get("ended") or T.stamp(T.local_now())))
 
 
@@ -263,14 +268,15 @@ def follow_running(entry: dict, scan) -> bool:
         entry.pop("missing", None)
         absorb(entry, rec)
         return json.dumps(entry, sort_keys=True, ensure_ascii=False) != before
-    if not entry.get("missing"):
+    missing = T.parse(entry.get("missing"))
+    if missing is None:
         entry["missing"] = T.stamp(T.local_now())
         return True
-    if (T.local_now() - dt.datetime.fromisoformat(entry["missing"])).total_seconds() >= MISSING_S:
+    if (T.local_now() - missing).total_seconds() >= MISSING_S:
         for tid in entry["ids"]:
-            if (entry["tasks"].get(tid) or {}).get("state") in (None, "doing"):
+            if (entry["tasks"].get(tid) or {}).get("state") in (None, C.CARD_DOING):
                 entry["tasks"][tid] = unsure_row(entry, tid, SAID["missing"])
-        entry.update(state=ENDED, end="stopped", ended=T.stamp(T.local_now()))
+        entry.update(state=ENDED, end=C.PRESS_STOPPED, ended=T.stamp(T.local_now()))
         return True
     return False
 
@@ -279,13 +285,7 @@ def follow_running(entry: dict, scan) -> bool:
 
 def latest(times: list[str]) -> str:
     """때들 가운데 가장 늦은 것 — 실행의 때(UTC)와 이 손의 때(서울)가 섞여 글자로는 못 견준다. 읽을 수 없는 때는 안 센다."""
-    def at(x: str) -> dt.datetime | None:
-        try:
-            got = dt.datetime.fromisoformat(x.replace("Z", "+00:00"))
-        except ValueError:
-            return None
-        return got if got.tzinfo else got.astimezone()
-    known = [(at(x), x) for x in times if at(x) is not None]
+    known = [(T.parse(x), x) for x in times if T.parse(x) is not None]
     return max(known)[1] if known else ""
 
 
@@ -294,14 +294,14 @@ def overall(presses: dict, key: str, depth: int = 0) -> tuple[bool, str, str]:
     다 함 차례)이다. 따르기만 한 누름의 때는 따르는 판들이 맺은 때다 — 그 누름을 맡은 때가 아니다. 따르는 누름이 기록에 없으면 멈춘 것으로 본다."""
     v = presses.get(key)
     if v is None or depth > len(presses):
-        return True, "stopped", T.stamp(T.local_now())
+        return True, C.PRESS_STOPPED, T.stamp(T.local_now())
     held = sorted(set((v.get("held") or {}).values()) - {key})
-    parts = [] if held and not v.get("ids") else [(not live(v), str(v.get("end") or "done"), str(v.get("ended") or v.get("taken") or ""))]
+    parts = [] if held and not v.get("ids") else [(not live(v), str(v.get("end") or C.PRESS_DONE), str(v.get("ended") or v.get("taken") or ""))]
     parts += [overall(presses, f, depth + 1) for f in held]
     if not all(p[0] for p in parts):
         return False, "", ""
     ends = [p[1] for p in parts]
-    return True, next((e for e in ("session", "stopped", REFUSED) if e in ends), "done"), latest([p[2] for p in parts])
+    return True, next((e for e in (C.PRESS_SESSION, C.PRESS_STOPPED, REFUSED) if e in ends), C.PRESS_DONE), latest([p[2] for p in parts])
 
 
 def want_rows(presses: dict, run_rows: dict, task_rows: dict) -> list[list[str]]:
@@ -396,15 +396,14 @@ class Runs:
         took = False
         for key, (_, value) in run_rows.items():
             ids = value.get("ids")
-            if key in presses or value.get("taken") or value.get("end") not in ("nohand", "noanswer") or not isinstance(ids, list) or not ids:
+            if key in presses or value.get("taken") or value.get("end") not in (C.PRESS_NOHAND, C.PRESS_NOANSWER) or not isinstance(ids, list) or not ids:
                 continue
             page = press_page(key)
             holds = {tid: live_or_settled(presses, page, tid, key) for tid in ids if isinstance(tid, str)}
             if len(holds) != len(ids) or not all(holds.values()):
                 continue
             names = {tid: ((presses.get(f) or {}).get("names") or {}).get(tid, "") for tid, f in holds.items()}
-            presses[key] = {"page": page, "at": str(value.get("at")), "taken": T.stamp(T.local_now()), "ids": [], "held": holds, "tasks": {}, "names": names,
-                            "launch": None, "state": ENDED, "end": "done", "said": ""}
+            presses[key] = {**press_entry(page, value.get("at")), "held": holds, "names": names}
             took = True
         return took
 
@@ -507,5 +506,5 @@ def refuse_rows(key: str, value: dict, said: str) -> list[list[str]]:
     """맡지 않은 누름의 칸 — 누름은 맺고 일마다 「못 함」과 그 까닭. 아무것도 안 넘겼다."""
     page, at = press_page(key), T.stamp(T.local_now())
     rows = [[C.RUN_PREFIX + key, json.dumps({**value, "ended": at, "end": REFUSED}, ensure_ascii=False)]]
-    return rows + [[C.TASK_PREFIX + f"{page}/{tid}", json.dumps({"run": key, "state": "failed", "at": at, "said": said}, ensure_ascii=False)]
+    return rows + [[C.TASK_PREFIX + f"{page}/{tid}", json.dumps({"run": key, "state": C.CARD_FAILED, "at": at, "said": said}, ensure_ascii=False)]
                    for tid in value.get("ids") or [] if isinstance(tid, str)]

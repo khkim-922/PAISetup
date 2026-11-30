@@ -1,10 +1,7 @@
-"""기록 손의 이름 붙은 값 — 사용자 폴더 · 기록 파일 이름 · 종류 · 자리 · 결과 · 종료 값 · 셈과 말이 주고받는 상태의 이름 · 멈춘 까닭의 이름과 그것을 드는 예외 둘. 아무것도 안 싣는다."""
+"""기록 손의 이름 붙은 값 — 기록 파일 이름 · 종류 · 자리 · 결과 · 종료 값 · 회사 메일 손의 깃발과 종료 값 · 셈과 말이 주고받는 상태의 이름 · 멈춘 까닭의 이름과 그것을 드는 예외 둘. 아무것도 안 싣는다."""
 
 from __future__ import annotations
 
-# 사용자 폴더 — 원본은 스킬 mailbox-scan 의 `scripts/scan_const.py` 「자리」다. 스킬은 서로의 코드를 싣지 않아 옮겨 든다 — 바꾸면 함께 바꾼다
-HOME_ENV = "MAIL_SECRETARY_HOME"         # 개발 · 검사가 사용자 폴더를 바꿀 때만 준다
-HOME_NAME = "mail-secretary"             # %LOCALAPPDATA% 아래의 사용자 폴더 이름
 # 기록 파일 넷 — 이름과 칸은 메일함 스캔이 「비서가 한 일」을 가르려고 읽는다(그 스킬 `scan_const.py` 의 TIDY_*)
 LOG_FILE = "mailbox-tidy-log.jsonl"
 HELD_FILE = "mailbox-tidy-held.json"
@@ -36,23 +33,21 @@ FOLDER_KINDS = (FOLDER_CREATE, FOLDER_DELETE)
 DONE, UNKNOWN = "done", "unknown"
 HELD_KEY = "held"                        # 기록 보기에 덧붙인 잡아 둔 바꿈의 표지 — 파일에는 안 적힌다
 
-# 자리 — 메일이 선 곳
+# 자리 — 메일이 선 곳(회사 메일 손의 답이 대는 낱말과 같다)과 사람에게 그 자리를 말하는 낱말
 INBOX, SENT, DRAFTS, FOLDER = "inbox", "sent", "drafts", "folder"
-# 회사 메일 스킬이 자리를 적는 낱말(그 스킬 `scripts/mail.py` 의 미리 보기 · 실행이 찍는 꼴) — 사람에게 자리를 말할 때도 이 낱말이다
-PLACE_WORDS = {"받은편지함": INBOX, "보낸편지함": SENT, "임시보관함": DRAFTS}
-PLACE_NAMES = {place: word for word, place in PLACE_WORDS.items()}
-FOLDER_SEP = "\\"                        # 폴더 경로의 부모 · 자식 가름(그 스킬 `inbox.py` 의 FOLDER_SEPARATOR)
+PLACE_NAMES = {INBOX: "받은편지함", SENT: "보낸편지함", DRAFTS: "임시보관함"}
+FOLDER_SEP = "\\"                        # 폴더 경로의 부모 · 자식 가름(그 스킬 `inbox.py` 의 FOLDER_SEPARATOR) — 폴더 만들기의 --parent 를 가른다
+
+# 회사 메일 손 — 자리 · 명령마다 붙여 답 한 덩이를 받는 깃발 · 실행의 답이 대는 종료 값(됐다 · 판이 바뀌어 안 바꿨다). 메일함 스캔 · 일일 보고와
+# 같은 사실이라 곁의 `hand_facts`(원본)가 든다
+from hand_facts import HAND_EXIT_OK, HAND_EXIT_STALE, HAND_JSON, HAND_SCRIPT, HAND_SKILL  # noqa: E402,F401
 
 
-# ── 거절 · 어긋남의 까닭 — 읽는 쪽(`hand_text.py` · `journal_view.py` · `journal.py`)이 이름과 값으로 올리고 말(`journal_words.py`)이 그 이름의 문장을 고른다 ──
+# ── 거절 · 어긋남의 까닭 — 읽는 쪽(`hand_answer.py` · `journal_view.py`)이 이름과 값으로 올리고 말(`journal_words.py`)이 그 이름의 문장을 고른다 ──
 # 미리 보기 · 받은 인자를 못 받는 까닭(`Refused`)
-WHY_IS_HEAD, WHY_IS_KEY, WHY_IS_COUNT, WHY_IS_GIVEN = "head", "key", "count", "given"
-WHY_IS_PLACE, WHY_IS_TAIL, WHY_IS_ORDER, WHY_IS_UNID = "place", "tail", "order", "unid"
-WHY_IS_TARGET, WHY_IS_TARGET_MISSING, WHY_IS_RULE_LINES, WHY_IS_FOR_MAILS = "target", "target-missing", "rule-lines", "for-mails"
-WHY_IS_PIECE_NEXT = "piece-next"
-# 실행의 「됐다」 줄이 잡아 둔 바꿈과 다른 까닭(`Mismatch`)
-WHY_IS_APPLIED_FORM, WHY_IS_APPLIED_KEY, WHY_IS_APPLIED_COUNT = "applied-form", "applied-key", "applied-count"
-WHY_IS_APPLIED_TARGET, WHY_IS_APPLIED_FOLDER = "applied-target", "applied-folder"
+WHY_IS_ANSWER, WHY_IS_KIND, WHY_IS_KEY, WHY_IS_TARGET_MISSING, WHY_IS_PIECE_NEXT = "answer", "kind", "key", "target-missing", "piece-next"
+# 실행의 답이 잡아 둔 바꿈과 다른 까닭(`Mismatch`)
+WHY_IS_APPLIED_KEY = "applied-key"
 
 
 class Why(Exception):
@@ -69,7 +64,7 @@ class Refused(Why):
 
 
 class Mismatch(Why):
-    """실행의 「됐다」 줄이 잡아 둔 바꿈과 다르다 — 적지 않고 잡아 둔 것을 그대로 둔다."""
+    """실행의 답이 잡아 둔 바꿈과 다르다 — 적지 않고 잡아 둔 것을 그대로 둔다."""
 
 
 # ── 셈(`journal_view.py`)이 내고 말(`journal_words.py`)이 받는 상태의 이름 ──

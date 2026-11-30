@@ -23,6 +23,7 @@ import base64
 from datetime import date
 import html
 import json
+import os
 import pathlib
 import re
 import sys
@@ -34,10 +35,15 @@ EP_LOGIN_SCRIPTS = pathlib.Path(__file__).resolve().parent.parent.parent / "ep-l
 if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.append(str(EP_LOGIN_SCRIPTS))
 import ep_session  # noqa: E402 — 형제 스킬의 자리를 넣은 뒤에 싣는다
+from ep_session import AppError, SessionExpired, SessionMissing  # noqa: E402
 
-ROOT = "http://swpappr.posco.net:7070/U14/U14010"
+# 게시판 앱 주소와 SSO 넘김 주소는 환경값이 있으면 그것이다 — 시험장이 닫힌 문으로 돌린다. 없으면 회사의 주소다. 이 둘을 읽는 자리는
+# 여기 하나다 — 글 링크도, 짓는 손(draft_board.js)이 여는 게시판도 여기서 지은 값을 쓴다(``hand_env``)
+ROOT = os.environ.get("BOARD_ROOT", "http://swpappr.posco.net:7070/U14/U14010").rstrip("/")
+SSO_BASE = os.environ.get("BOARD_SSO_PAGE", ep_session.SSO_HANDOVER) + "?redir_url="
 ENTRY = ROOT + "/dispatcherSubmitSSO.jsp?menu=BBS_ALL"
-SSO_PAGE = "http://swpsso.posco.net/idms/U61/jsp/redirectSMSP.jsp?redir_url=" + urllib.parse.quote(ENTRY, safe="")
+SSO_PAGE = SSO_BASE + urllib.parse.quote(ENTRY, safe="")
+HAND_ROOT_ENV, HAND_ENTRY_ENV = "BOARD_ROOT", "BOARD_ENTRY"   # 짓는 손이 받는 환경값의 이름 — 그 손이 읽는 이름과 같다
 CONTROLLER = ROOT + "/XClickController"
 BOARD_HOST = urllib.parse.urlsplit(ROOT).hostname   # 본문 그림을 묻는 호스트 — 이 밖은 안 묻는다
 ROOT_ORIGIN = "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(ROOT)).lower()   # 본문 그림을 묻는 자리 — 잰 스킴 · 호스트 · 포트
@@ -55,15 +61,10 @@ WRITE_PARAMS = json.loads((pathlib.Path(__file__).resolve().parent / "write_para
 
 def write_params(kind: str, board: str, article_id: str = "") -> dict:
     """writeArticle 의 칸(곁의 write_params.json — 짓는 손이 창을 열 때와 같은 한 벌)."""
-    return {k: str(v).replace("{board}", board).replace("{id}", article_id) for k, v in WRITE_PARAMS[kind].items() if k != "_"}
+    return {k: str(v).replace("{board}", board).replace("{id}", article_id) for k, v in WRITE_PARAMS[kind].items()}
 
 
 EARLIEST = "1990-01-01"            # 기간을 안 주면 이날부터 — 화면의 기본(6 개월)보다 넓게 찾는다
-
-
-class AppError(Exception):
-    """게시판 손이 낸 실패 — 게시판이 거절했거나 답이 잰 꼴이 아니거나 게시판에 못 닿았다."""
-    pass
 
 
 class Refused(AppError):
@@ -72,16 +73,6 @@ class Refused(AppError):
 
 class NotFound(AppError):
     """받은 id 로 글이 안 열렸다 — 게시판 id 와 글 id 가 안 맞는다. 부르는 쪽은 인자가 틀린 것으로 옮긴다."""
-
-
-class SessionMissing(AppError):
-    """세션 파일이 없거나 비었다 — 받는 손(스킬 ep-login)을 부를 자리다."""
-    pass
-
-
-class SessionExpired(AppError):
-    """사내 세션이 끊겼거나 게시판이 안 들였다 — 받는 손을 다시 부를 자리다."""
-    pass
 
 
 def scramble(plain: str, key: str = SCRAMBLE_KEY) -> str:
@@ -117,7 +108,6 @@ def text_of(fragment: str) -> str:
 
 
 ROW = re.compile(r'<tr class="table_m\d"[^>]*>(.*?)(?=<tr class="table_m\d"|$)', re.S)
-CELL = re.compile(r'<td[^>]*briefYn="\w"[^>]*>(.*?)</td>', re.S)
 CHK = re.compile(r"name=\"chkid\" value='(\{[^']+\})'")
 WRITER_TAG = re.compile(r"<a id='user[^']*'[^>]*>(.*?)</a>", re.S)
 DATE_CELL = re.compile(r'briefYn="\w"[^>]*>\s*((?:\d{4}-)?\d\d-\d\d(?: \d\d:\d\d)?)\s*</td>')
@@ -148,8 +138,7 @@ COMMENT_TAG = re.compile(r'img/tag_\w+\.png" title="([^"]*)"')
 COMMENT_TOTAL = re.compile(r"의견\((\d+)\s*건\)")
 READER_ROW = re.compile(r'<tr class="table_m\d">\s*(.*?)</tr>', re.S)
 TD = re.compile(r"<td[^>]*>(.*?)</td>", re.S)
-LINK_SSO = "http://swpsso.posco.net/idms/U61/jsp/redirectSMSP.jsp?redir_url="   # 화면 「URL복사」 의 시스템 값 ssoURL(xclick-cef //articleURL)
-LINK_ARTICLE = ROOT + "/dispatcherSubmitSSO.jsp?"                               # 같은 자리의 articleURL
+LINK_ARTICLE = ROOT + "/dispatcherSubmitSSO.jsp?"   # 화면 「URL복사」 의 articleURL — 앞에 서는 ssoURL 은 SSO 넘김 주소(``SSO_BASE``)다
 
 
 def row_key(raw: str) -> dict:
@@ -172,7 +161,12 @@ def row_title(key: dict, block: str) -> str:
 def article_link(bbs_id: str, article_id: str) -> str:
     """글 화면 「URL복사」 와 같은 바로가기 — ssoURL + encodeURIComponent(articleURL + menu · bbsid · articleid)."""
     target = f"{LINK_ARTICLE}menu=BBS_ALL&bbsid={bbs_id}&articleid={article_id}"
-    return LINK_SSO + urllib.parse.quote(target, safe="-_.!~*'()")
+    return SSO_BASE + urllib.parse.quote(target, safe="-_.!~*'()")
+
+
+def hand_env() -> dict:
+    """짓는 손(``draft_board.js``)에 넘길 게시판 자리 — 앱 주소와 SSO 를 거쳐 게시판을 여는 주소. 손은 이 둘을 스스로 짓지 않는다."""
+    return {HAND_ROOT_ENV: ROOT, HAND_ENTRY_ENV: SSO_PAGE}
 
 
 def parse_comments(page: str) -> dict:
@@ -326,10 +320,7 @@ class App:
 
     def login(self) -> None:
         """게시판에 들어간다 — SSO 넘김 화면의 토큰을 게시판에 넘기고, 받은 사용자 ID 를 뒤섞어(``scramble``) 내어 게시판 세션을 연다. 못 들어가면 SessionExpired."""
-        page = self._raw(SSO_PAGE).decode("utf-8", "replace")
-        form = ep_session.sso_form(page)
-        if not form.get("ssoToken"):
-            raise SessionExpired("SSO 넘김 화면에 토큰이 없다 — 사내 세션이 끊겼다")
+        form = ep_session.sso_fields(lambda: self._raw(SSO_PAGE).decode("utf-8", "replace"), SessionExpired, AppError)
         hand = self._raw(ENTRY, form).decode("utf-8", "replace")
         uid = re.search(r'plainTxt\s*=\s*"([^"]+)"', hand)
         if not uid:

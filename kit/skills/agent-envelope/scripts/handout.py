@@ -8,15 +8,14 @@
 """
 
 HANDED_OUT = {
-    "runner_common.py": ("BASE_URL_ENV", "CLAUDE_MISSING", "CLAUDE_STREAM_ARGS", "CREATE_NO_WINDOW", "DEFAULT_TIMEOUT_SEC", "Halt",
-                         "HARNESS_TREES", "NOT_LAUNCHED", "Refused", "STDERR_TAIL_CHARS", "base_parser", "check_claude_model",
-                         "claude_env", "claude_failure", "claude_head", "claude_result", "config_dir", "counted", "exit_table",
-                         "footer_help", "footer_line", "git_env", "loopback_proxy", "main", "npm_head", "prompt_help", "read_jsonl",
-                         "remove", "resume_cell", "shared_cells", "shared_field", "tokens_text", "trail", "watch", "wrap_up",
-                         "write_answer"),
+    "runner_common.py": ("AGY_AGENTS", "ATTACH_LEAD", "BASE_URL_ENV", "CLAUDE_MISSING", "CLAUDE_STREAM_ARGS", "CREATE_NO_WINDOW",
+                         "DEFAULT_TIMEOUT_SEC", "ERR_EXT", "Halt", "HARNESS_TREES", "NOT_LAUNCHED", "Refused", "STDERR_TAIL_CHARS",
+                         "base_parser", "check_claude_model", "claude_env", "claude_failure", "claude_head", "claude_result",
+                         "config_dir", "counted", "exit_table", "footer_help", "footer_line", "git_env", "loopback_proxy", "main",
+                         "npm_head", "prompt_help", "read_jsonl", "remove", "resume_cell", "shared_cells", "shared_field", "tokens_text",
+                         "trail", "watch", "wrap_up", "write_answer"),
 }
 
 GUIDES = (
-    "app-lanes.md",   # 회사 일의 긴 읽기를 하위 에이전트에 맡기는 법
     "models.conf",    # 맡기기 모델 표 — 자리 · 도구 · 무게마다의 모델
 )

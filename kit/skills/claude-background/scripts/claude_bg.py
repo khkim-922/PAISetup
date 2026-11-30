@@ -54,24 +54,10 @@ RECEIVER = '받는 Claude 가'   # 이어 묻기 값을 못 싣는 까닭에 설
 
 
 # 러너 넷이 함께 쓰는 바탕은 곁에 깔린 스킬 agent-envelope 의 `runner_common.py` 가 들고, 싣는 이름은 그 스킬의 `handout.py` 에
-# 적힌다. 러너는 창 없이 돌아 말할 곳이 답 파일뿐이라, 그 부품을 못 실으면 여기서 답 파일에 끝 줄을 남기고 끝낸다.
+# 적힌다.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent-envelope' / 'scripts'))
-try:
-    import runner_common as common
-    from runner_common import DEFAULT_TIMEOUT_SEC
-except ImportError as missing:
-    _args = sys.argv[1:]
-    _out = next((x[len('--out='):] for x in _args if x.startswith('--out=')), None)
-    if _out is None and '--out' in _args[:-1]:
-        _out = _args[_args.index('--out') + 1]
-    if _out:
-        try:
-            with open(_out, 'w', encoding='utf-8-sig' if os.name == 'nt' else 'utf-8') as _f:
-                _f.write(f'{FOOTER} failed · 공유 부품이 없다 — {missing}. 스킬 agent-envelope 이 이 스킬 곁에 깔려야 '
-                         '한다(설치를 다시 돌린다)\n')
-        except OSError:
-            pass
-    sys.exit(EXIT['failed'])
+import runner_common as common
+from runner_common import DEFAULT_TIMEOUT_SEC
 
 
 # 끝 줄의 칸 — (이름, 뜻). 끝 줄을 짓는 `footer_line` 과 `--help` 가 같이 읽고, 차례가 끝 줄의 차례다
@@ -244,8 +230,7 @@ def run_once(cmd_head, a):
     denied(거절 칸의 글) · tools(쓴 도구 이름들) · norms(실은 규범 파일 수) · raw(날 출력 경로) · kept · where(대화 기록이 남았나 ·
     본 자리). 못 띄웠으면 Refused. 넘긴 설정 · 시스템 프롬프트 파일은 끝나면 지우고, 날 출력 · stderr 는 `ok` 가 아닐 때만 남긴다.
     프롬프트는 바로 싣는다 — 받는 Claude 는 작업 자리 밖 경로도 스스로 열어, 붙인 파일(`a.attached`)은 안 싣는다."""
-    # stderr 를 .md 로 둔다 — 회사 PC 의 Fasoo 가 .txt 를 감싸 러너가 제 꼬리를 못 읽는다(.md · .json 은 평문으로 남는다)
-    raw_path, err_path = f'{a.out}.claude.jsonl', f'{a.out}.claude.stderr.md'
+    raw_path, err_path = f'{a.out}.claude.jsonl', f'{a.out}.claude{common.ERR_EXT}'
     settings_path = f'{a.out}.claude.settings.json'
     system_path = os.path.abspath(f'{a.out}.claude.system.md')   # 받는 쪽은 `--cwd` 에서 돌아 절대 경로로 준다
     review = a.review is not None

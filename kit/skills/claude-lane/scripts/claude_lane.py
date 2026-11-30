@@ -49,22 +49,18 @@ LANE_TIMEOUT_SEC = 7000
 BUDGET_RE = re.compile(r'[0-9]+(\.[0-9]+)?')
 BUDGET_SUBTYPE = 'error_max_budget_usd'   # 상한에 닿은 결과의 subtype
 GIT_TIMEOUT_SEC = 60
-# 곁 파일 — 답 파일 이름 뒤에 붙는다. stderr 는 .md 로 둔다(회사 PC 의 DRM 이 .txt 를 감싼다)
-RAW_SUFFIX, ERR_SUFFIX, RESULT_SUFFIX = '.jsonl', '.stderr.md', '.result.json'
+# 곁 파일 — 답 파일 이름 뒤에 붙는다(stderr 는 바탕의 `ERR_EXT`)
+RAW_SUFFIX, RESULT_SUFFIX = '.jsonl', '.result.json'
 # 프로세스가 살았나 묻기 — 윈도는 열쇠만 받아 종료 값을 읽는다(신호를 안 보낸다 — 윈도의 `os.kill` 은 프로세스를 끝낸다)
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 STILL_ACTIVE = 259
 
 
 # 러너 넷이 함께 쓰는 바탕은 곁에 깔린 스킬 agent-envelope 의 `runner_common.py` 가 들고, 싣는 이름은 그 스킬의 `handout.py` 에
-# 적힌다. 그 부품을 못 실으면 여기서 말하고 끝낸다.
+# 적힌다.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent-envelope' / 'scripts'))
-try:
-    import runner_common as common
-    from runner_common import Refused
-except ImportError as missing:
-    print(f'{FOOTER} failed · 공유 부품이 없다 — {missing}. 스킬 agent-envelope 이 이 스킬 곁에 깔려야 한다(설치를 다시 돌린다)')
-    sys.exit(EXIT['failed'])
+import runner_common as common
+from runner_common import Refused
 
 # 끝 줄의 칸 — (이름, 뜻). 끝 줄을 짓는 `footer_line` 과 `--help` 가 같이 읽고, 차례가 끝 줄의 차례다
 FOOTER_FIELDS = (
@@ -277,8 +273,8 @@ def settle(a):
 
 
 def prepare(a):
-    """띄울 채비 → (트리, 기록, 레인 환경, 띄울 머리). 값 · 환경 · 머리를 다 본 뒤에 새 레인의 트리를 세워, 못 띄울 판에 빈 트리가
-    안 남는다. 도는 동안의 표(러너 pid)를 기록에 남긴다 — 러너가 끊겨 남아도 그 pid 가 죽어 있어 이어 묻기를 안 막는다. 어느
+    """띄울 채비 → (트리, 기록, 레인 환경, 띄울 머리). 값 · 환경 · 머리를 다 본 뒤에 새 레인의 트리를 세워, 머리(CLI)를 못 찾는 판에
+    빈 트리가 안 남는다. 도는 동안의 표(러너 pid)를 기록에 남긴다 — 러너가 끊겨 남아도 그 pid 가 죽어 있어 이어 묻기를 안 막는다. 어느
     걸음이든 틀리면 Refused."""
     main, tree, record = settle(a)
     env = child_env(record['billing'], record['key_env'])
@@ -329,7 +325,7 @@ def alive(pid):
 def launch(cmd, tree, env, prompt, out, timeout):
     """레인을 한 번 띄워 끝까지 지켜본다 → (갈래 또는 None, 종료 코드, stderr 글). 날 출력은 `<out>.jsonl` 에 남기고, 빈 stderr 파일은
     걷는다. 못 띄웠으면 Refused."""
-    err_path = out + ERR_SUFFIX
+    err_path = out + common.ERR_EXT
     waited, rc, err_text = common.watch(cmd, str(tree), env, out + RAW_SUFFIX, err_path, timeout, stdin_text=prompt)
     if waited == 'spawn':
         raise Refused(common.NOT_LAUNCHED.format(why=err_text))

@@ -1,7 +1,8 @@
 """문서함 손의 바탕 — 서버 · 에이전트 · 패스 · 명령이 함께 기대는 이름 붙은 값 · 예외 · 기록의 꼴과 서버 없이 값을 가리는 손가락을 든다.
 
 값은 회사 ECM 화면에서 잰 꼴 그대로다(``references/SOURCES.md`` 「사내 ECM 에서 잰 것」). 형제 스킬 ep-login 의 ``ep_command`` ·
-``ep_session``(종료 값 표 · ECM 주소) 과 drm-office-read 의 ``places.json``(받는 자리)을 여기서 싣는다 — 못 읽으면 실리지 않는다.
+``ep_session``(종료 값 표 · ECM 주소) 과 drm-office-read 가 내준 값 파일(받는 자리 · 확장자 표 · 읽는 손의 답의 꼴)을 여기서 싣는다 —
+못 읽으면 실리지 않는다.
 """
 
 from __future__ import annotations
@@ -28,23 +29,39 @@ import ep_session  # noqa: E402
 
 DEFAULT_URL = ep_session.ECM_URL
 DEFAULT_AGENT = "ws://localhost:8383/"
-DRM_READ_SCRIPTS = SKILLS_HOME / "drm-office-read" / "scripts"   # 형제 스킬 — 글자를 뽑는 손과 받는 자리의 값 파일
+DRM_READ_SCRIPTS = SKILLS_HOME / "drm-office-read" / "scripts"   # 형제 스킬 — 글자를 뽑는 손과 그 스킬이 내준 값 파일
+
+
+def _drm_values(name: str, *keys: str) -> tuple:
+    """형제 스킬 drm-office-read 가 내준 값 파일(그 폴더의 ``handout.py`` 가 든 표) 하나의 열쇠들 — 못 읽으면 ``ImportError``(설치가 깨졌다)."""
+    path = DRM_READ_SCRIPTS / name
+    try:
+        table = json.loads(path.read_text(encoding="utf-8"))
+        return tuple(table[key] for key in keys)
+    except (OSError, ValueError, KeyError) as exc:
+        raise ImportError(f"스킬 drm-office-read 의 값을 못 읽었다: {path} ({exc!r}) — 그 스킬이 이 스킬 곁에 깔렸는지 본다"
+                          "(설치를 다시 돌린다)") from exc
+
+
 # 에이전트가 받은 파일을 두는 자리의 원본 — 등급 문을 세우는 읽는 손 · 뜨는 손 · DRM 길잡이 훅이 함께 읽는 값 파일 하나다. 그 스킬이
 # 어느 도구 홈에나 깔려 이 스킬이 없는 홈에서도 문이 같은 자리에 선다
 DRM_PLACES_FILE = DRM_READ_SCRIPTS / "places.json"
-try:
-    DEFAULT_DOCS_ROOT = json.loads(DRM_PLACES_FILE.read_text(encoding="utf-8"))["ecm_docs_root"]
-except (OSError, ValueError, KeyError) as _exc:
-    raise ImportError(f"문서함 받는 자리의 값 파일을 못 읽었다: {DRM_PLACES_FILE} ({_exc}) — 스킬 drm-office-read 가 이 스킬 곁에 "
-                      "깔렸는지 본다(설치를 다시 돌린다)") from _exc
+DEFAULT_DOCS_ROOT, = _drm_values(DRM_PLACES_FILE.name, "ecm_docs_root")
 DOCS_ROOT_ENV = "ECM_DOCS_ROOT"
 DEFAULT_READER = DRM_READ_SCRIPTS / "read-drm.ps1"
-# 읽는 손이 받는 확장자 — 그 손의 값 파일(handler.json)이 원본이다. 읽는 손은 받는 꼴마다 글 맨 위에 목차를 둔다
-try:
-    READER_SUFFIXES = frozenset(json.loads((DRM_READ_SCRIPTS / "handler.json").read_text(encoding="utf-8"))["handler"])
-except (OSError, ValueError, KeyError) as _exc:
-    raise ImportError(f"읽는 손의 확장자 표를 못 읽었다: {DRM_READ_SCRIPTS / 'handler.json'} ({_exc}) — 스킬 drm-office-read 가 이 스킬 곁에 "
-                      "깔렸는지 본다") from _exc
+CAPTURE_PAGES = DRM_READ_SCRIPTS / "capture_pages.ps1"     # 그 스킬의 그림 뜨기 — 쪽 · 표 · 엑셀 그림
+CAPTURE_SLIDES = DRM_READ_SCRIPTS / "capture_slides.ps1"   # 그 스킬의 장 찍기 — 덱
+# PowerShell 손을 띄우는 머리 — 프로필 없이, 실행 정책은 그 프로세스에서만 푼다. 이 손이 띄우는 것도 답에 내는 명령도 이 머리다
+POWERSHELL_FILE = ("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File")
+NO_KEEP_FLAG = "-NoKeep"   # 읽는 손 · 뜨는 손이 그 스킬의 남긴 자리에 한 벌 더 두지 않게 하는 깃발
+# 읽는 손이 받는 확장자 → 여는 앱(Word · Excel · PPT) — 받는 꼴마다 글 맨 위에 목차를 둔다. 덱(PPT)인가가 그림 뜨기 명령을 고른다
+READER_APPS, = _drm_values("handler.json", "handler")
+READER_SUFFIXES = frozenset(READER_APPS)
+# 읽는 손의 답의 꼴 — 받는 확장자가 아닌 파일의 실패 줄 머리 · -OutDir 의 셈할 자료 꼴 · 판독한 쪽 그림 이름(첫 자리 칸 앞까지가 고르는
+# 무늬다) · 글 맨 위 목차의 머리
+READER_UNREADABLE, DATA_EXT, _SCAN_SHOT_NAME, OUTLINE_HEAD = _drm_values("answer.json", "unreadable_head", "data_ext", "scan_shot_name",
+                                                                         "outline_head")
+SCAN_SHOT_GLOB = _SCAN_SHOT_NAME.split("{", 1)[0] + "*"
 # 읽는 손 · 뜨는 손이 받는 자리 밑의 파일을 여는 깃발 — 그 손은 이 깃발 없이는 문서함 받은 파일을 안 연다. 이 손은 등급 문을 지난 뒤에만 준다
 READER_GATE_FLAG = "-EcmGated"
 CLOSE_SCRIPT = pathlib.Path(__file__).resolve().parent / "close_view.ps1"
@@ -60,7 +77,7 @@ CHECKIN_WAIT = 60.0       # 오피스가 끝난 뒤 에이전트의 편집완료
 CHECKIN_ATTACH_TRIES = 4  # 편집완료 창의 칸을 못 읽었을 때 새 프로세스로 다시 붙는 판 수(첫 판 포함)
 CHECKIN_REATTACH_WAIT = 10.0  # 다시 붙는 판이 창을 찾는 시한 — 창은 이미 떠 있다
 UNCHANGED_WAIT = 3.0      # 오피스가 끝난 뒤 고친 것 없는 판의 잠금이 풀리기를 보는 시한
-CANCEL_WAIT = 10.0        # 편집취소를 보낸 뒤 잠금이 풀리기를 보는 시한 — 쟀을 때는 곧바로 풀렸다
+CANCEL_WAIT = 10.0        # 편집취소를 보낸 뒤 잠금이 풀리기를 보는 시한
 CANCEL_FIND_WAIT = 3.0    # 편집취소 앞에서 편집 창을 찾는 시한 — 창이 없으면 바로 넘어간다
 VERSION_WAIT = 60.0       # 편집완료를 누른 뒤 문서 정보의 최종 버전이 바뀔 때까지
 VERSION_POLL = 3.0
@@ -110,11 +127,11 @@ BOXES = {"recent": ("F_LIST_RECENT_ACCESS", "최근 활용 컨텐츠"), "new": (
          "important": ("F_LIST_FAVFOLDER", "중요 컨텐츠"), "editing": ("F_LIST_CHECKOUT", "편집 중 컨텐츠"),
          "trash": ("F_LIST_RCB", "휴지통"), "asked-me": ("F_LIST_GRANT", "권한 받은 요청"),
          "i-asked": ("F_LIST_REQUESTED_GRANT", "권한 보낸 요청")}
-READ_FORMS = (MY_DOCS, DEPT_DOCS, FOLDER_DOCS, *(f for f, _ in BOXES.values()))    # formId 로 잰 값
+READ_FORMS = (MY_DOCS, DEPT_DOCS, FOLDER_DOCS, *(f for f, _ in BOXES.values()))    # 목록 읽기가 싣는 formId
 # 목록 머리 글 누르기(정렬) — 낱말 → orderBy. ms_reg_date 는 서버가 거절했다(MB_RTN_VALUE 거짓) — 등록일 정렬은 없다
 SORTS = {"modified": "ms_modify_date", "title": "ms_title", "size": "ms_file_size", "owner": "ms_owner_name",
          "security": "ms_security_level", "version": "ms_doc_version"}
-# 목록 위 확장자 모아보기 — 낱말 → fileType. 모르는 값은 거절 없이 0 건이 온다(GATHER_NOPE 로 쟀다)
+# 목록 위 확장자 모아보기 — 낱말 → fileType. 모르는 값은 거절 없이 0 건이 온다
 FILE_TYPES = {"ppt": "GATHER_POWERPOINT", "excel": "GATHER_EXCEL", "word": "GATHER_WORD", "pdf": "GATHER_PDF",
               "hwp": "GATHER_HWP", "image": "GATHER_IMAGE"}
 NOTICE_WORDS = (("APP_PERMIT", "받은 권한 요청"), ("REQ_PERMIT", "보낸 권한 요청"), ("APP_SECURITY", "받은 보안등급 요청"),
@@ -182,7 +199,7 @@ DOC_STATUS_DRAFT = "0"
 NO_DUE_DATE = "0001-01-01"
 TITLE_MAX = 125                         # 화면의 addFile 이 거는 한도 — 이름은 확장자를 빼고, 바이트는 한글을 3 으로 센다
 TITLE_BYTES_MAX = 250
-TITLE_BAD = re.compile(r'[\\/:*?"<>|`%#\'‘’＇｀´′]')   # 화면이 막는 글자 + # (서버가 등록 때 말없이 뗐다 — 쟀다)
+TITLE_BAD = re.compile(r'[\\/:*?"<>|`%#\'‘’＇｀´′]')   # 화면이 막는 글자 + # (서버가 등록 때 말없이 뗀다)
 SERVER_NAME = re.compile(r"^[/\w.\-]+$")   # 에이전트가 준 서버 임시 자리 · 파일 이름의 글자 — 몸의 칸을 가르는 & · = · + · % 가 없게
 # 권한 — 속성 화면의 저장 하나(ModifyDocProperty-service)와 그 화면 · 권한 iframe 이 묻는 json.do 읽기들
 JSON_READ = "/json.do"
@@ -191,6 +208,7 @@ ROLE_QUERY = {"ServiceName": "DocPropertyHtml-service", "role": "true", "pageTyp
 FAVORITE_QUERY = {"ServiceName": "DocPropertyHtml-service", "favorite_info": "true", "pageType": "user"}  # + ECM_DOC_ID
 PEOPLE_QUERY = {"ServiceName": "searchPeople-service", "language": "ko", "isHTML": "T", "searchKind": "single", "kind": "name"}
 ORGAN_SERVICE = "searchOrgan2-service"
+ORGAN_QUERY = {"ServiceName": ORGAN_SERVICE, "language": "ko"}   # 조직 질의(찾기 · 아래 부서 · 부서원)의 머리
 ORGAN_FIND = {"search": "1", "searchKind": "role"}           # + value — 부서 이름(일부)
 ORGAN_SUBS = {"getDept": "1", "kind": "dept"}                # + deptId — 바로 아래 부서
 ORGAN_USERS = {"getUser": "1"}                               # + deptId — 그 부서에 바로 든 사람
@@ -259,7 +277,7 @@ TEXT_DIR = "~/.company-ecm-text"       # read 가 뽑은 글자를 남기는 자
 TEXT_DIR_ENV = "ECM_TEXT_DIR"
 KEPT_SOURCE_WORD = " · 받은 파일 "      # 남긴 글자의 머리 둘째 줄에서 받은 파일의 자리를 여는 말 — keep_text 가 쓰고 read_kept_file 이 읽는다
 KEPT_WHEN_WORD = " · 뽑은 때 "         # 같은 줄에서 그 자리를 닫는 말
-TEXT_EXT = ".md"                     # 글자 파일의 꼴 — 읽는 손(-OutDir)이 내는 것도 여기 남기는 것도. Fasoo 가 .txt · .csv 는 감싸고 .md 는 평문으로 둔다
+TEXT_EXT = ".md"                     # 글자 파일의 꼴 — 읽는 손(-OutDir)이 내는 것도 여기 남기는 것도
 TEXT_SPLIT = "\n---\n"                 # 남긴 파일에서 머리(읽는 손의 한 줄 · 열쇠와 뽑은 때)와 글자를 가르는 줄
 OBJECT_ID = re.compile(r"^[0-9A-Fa-f]{16}$")
 AGENT_FIELD_SEPARATOR = "\x08"
@@ -273,21 +291,21 @@ LOCK_PREFIX = "~$"
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 # 오피스 앱 — ProgId 의 앞머리 → 닫는 손이 붙을 앱(이름은 drm-office-read 의 앱 이름과 같다)
 OFFICE_OF_PROGID = {"word.": "Word", "excel.": "Excel", "powerpoint.": "PPT"}
-# pdf 보기 앱 — 이 ProgId 면 close_acrobat.ps1 이 그 탭을 닫는다. 그 밖의 앱(Edge 따위)은 안 닫는다
+# pdf 보기 앱 — 파일을 연 앱이 Acrobat(ProgId 는 default_app.py 의 .pdf 줄)이면 close_acrobat.ps1 이 그 탭을 닫는다. 그 밖의 앱(Edge 따위)은
+# 안 닫는다
 ACROBAT = "Acrobat"
-ACROBAT_PROGID = "acroexch."
 # 닫는 손(close_view.ps1 · close_acrobat.ps1)의 종료 값 → 창의 상태. 그 밖의 값은 실패다
 CLOSE_EXIT = {0: "closed", 2: "not-found", 3: "not-front", 4: "dirty"}
 # 고치는 손(change_doc.ps1)의 종료 값 — 0 고치고 저장했다 · 2 그 문서가 안 떴다 · 3 아무것도 안 고쳤다(까닭) · 그 밖은 고치다 멈췄다
 CHANGE_DONE, CHANGE_NOT_FOUND, CHANGE_REFUSED = 0, 2, 3
-# 끼워 넣거나 갈아 끼울 평문 파일의 꼴 — 받는 앱마다(파워포인트는 장, 엑셀은 시트, 워드는 본문)
-PLAIN_FAMILY ={"PPT": (".pptx", ".ppt"), "Excel": (".xlsx", ".xls", ".xlsm"), "Word": (".docx", ".doc")}
 WORD_FIND_MAX = 255                     # 워드 찾기가 받는 글자 수 — 조각이 길면 워드가 못 찾는다
 LINE_BREAK = re.compile(r"[\r\n\v]")
 # 보기를 거절한 코드 — 사람에게 서버 글 대신 할 일을 낸다. 볼 권한이 없는 문서(문서함 화면에도 안 보인다)에 ECM 이 내는 코드다
 VIEW_DENIED = "MSG_E_0035"
 OFFICE_BY_EXT = {".docx": "Word", ".doc": "Word", ".xlsx": "Excel", ".xls": "Excel", ".xlsm": "Excel",
                  ".pptx": "PPT", ".ppt": "PPT"}
+# 끼워 넣거나 갈아 끼울 평문 파일의 꼴 — 받는 앱마다(파워포인트는 장, 엑셀은 시트, 워드는 본문). 위 표를 앱으로 묶은 것이다
+PLAIN_FAMILY = {app: tuple(ext for ext, of in OFFICE_BY_EXT.items() if of == app) for app in dict.fromkeys(OFFICE_BY_EXT.values())}
 
 log = logging.getLogger("ecm")   # 기록 이름은 명령 이름 그대로
 
@@ -297,11 +315,11 @@ class EcmError(Exception):
 
 
 class SessionMissing(EcmError):
-    """세션 파일이 없거나 그 안에 ECM 호스트의 쿠키가 없다 — 스킬 ep-login 으로 받는다."""
+    """세션 파일이 없거나 그 안에 ECM 호스트의 쿠키가 없다 — 명령줄은 종료 3 과 바탕의 다음 걸음 한 줄로 낸다(``ecm.report``)."""
 
 
 class SessionExpired(EcmError):
-    """ECM 이 세션을 안 받았다(``302 → /ECM/logout.jsp`` 따위) — 스킬 ep-login 으로 다시 받는다."""
+    """ECM 이 세션을 안 받았다(``302 → /ECM/logout.jsp`` 따위) — 명령줄은 ``SessionMissing`` 과 같이 낸다."""
 
 
 class Refused(EcmError):
@@ -622,10 +640,10 @@ class Ticket:
 
 @dataclass(frozen=True)
 class Opened:
-    """받은 파일을 연 결과 — 받은 파일 · 열기 표 · 그 확장자의 기본 앱 · 이번에 기본 앱을 적었나."""
+    """받은 파일을 연 결과 — 받은 파일 · 열기 표 · 그 파일을 연 앱 · 이번에 기본 앱을 적었나."""
     path: pathlib.Path
     ticket: Ticket
-    progid: str            # 연 확장자의 기본 앱 — 사람이 고르는 창으로 갔으면 빈 글자일 수 있다
+    progid: str            # 그 파일을 연 앱 — Windows 가 그 확장자를 푸는 ProgId(못 풀면 UserChoice 값 · 둘 다 없으면 빈 글자)
     app_written: bool      # 이번에 기본 앱을 적었나
 
 
@@ -639,7 +657,7 @@ class ReadResult:
 
 
 def url_from_env() -> str:
-    """ECM 주소 — 환경변수 ``ECM_URL``, 비었으면 ``DEFAULT_URL``. 세션 파일 없이 주소만 드는 자리(이 손을 깔린 자리에서 싣는 앱)도 이것을 부른다."""
+    """ECM 주소 — 환경변수 ``ECM_URL``, 비었으면 ``DEFAULT_URL``."""
     return os.environ.get("ECM_URL", "").strip() or DEFAULT_URL
 
 
@@ -654,7 +672,7 @@ def session_path() -> pathlib.Path:
     """환경변수 ``MAILBOX_COOKIES`` 의 세션 파일 자리. 비었으면 ``SessionMissing`` — 자리는 스킬 ep-login 의 받는 손이 정한다."""
     raw = os.environ.get("MAILBOX_COOKIES", "").strip()
     if not raw:
-        raise SessionMissing("세션 파일 자리를 안 받았다 — 받는 손이 남긴 자리를 --session 이나 MAILBOX_COOKIES 로 준다(스킬 ep-login)")
+        raise SessionMissing("세션 파일 자리를 안 받았다 — 받는 손이 남긴 자리를 --session 이나 MAILBOX_COOKIES 로 준다")
     return pathlib.Path(raw).expanduser()
 
 
@@ -678,7 +696,7 @@ def check_search(query: SearchQuery) -> SearchQuery:
     unknown = [lv for lv in query.security if lv not in {s for s, _ in SECURITY_PAIRS}]
     if unknown:
         raise ArgsError(f"보안등급은 {' · '.join(sorted({s for s, _ in SECURITY_PAIRS}))} 가운데서 준다: {unknown}")
-    if query.security and query.scope == SEARCH_COMPANY:   # 쟀다 — 문서함 칸이 비면 등급 거르기는 늘 0 건이다(「없다」로 읽게 된다)
+    if query.security and query.scope == SEARCH_COMPANY:   # 문서함 칸이 비면 등급 거르기는 늘 0 건이다(「없다」로 읽게 된다)
         raise ArgsError(f"보안등급 거르기는 --scope {SEARCH_MINE}(내 문서함들)에서만 선다 — 전사 범위에서는 서버가 늘 0 건을 낸다")
     if query.file_ext and not query.file_ext.isalnum():
         raise ArgsError(f"꼴은 확장자 하나(xlsx 따위)다: {query.file_ext!r}")
@@ -710,11 +728,17 @@ def spec_kind(spec: str) -> tuple[str, str]:
     return SPEC_PERSON, spec
 
 
-def folder_name(name: str) -> str:
-    """폴더 이름 찾기에 줄 이름(일부) — 화면처럼 두 글자부터. 다듬은 이름을 낸다."""
+# 찾기에 준 이름이 짧을 때의 말 — {min} 은 NAME_MIN, {name} 은 준 이름(따옴표째)
+FOLDER_NAME_SHORT = "폴더 이름은 {min} 글자부터 찾는다(화면과 같다)"
+PERSON_NAME_SHORT = "이름은 {min} 글자부터 찾는다(화면과 같다): {name}"
+ORGAN_NAME_SHORT = "부서 이름은 {min} 글자부터 찾는다: {name}"
+
+
+def search_name(name: str, short: str) -> str:
+    """폴더 · 사람 · 부서 찾기에 줄 이름(일부) — 화면처럼 ``NAME_MIN`` 글자부터. 다듬은 이름을 내고, 모자라면 ``short`` 의 말로 ``ArgsError``."""
     name = name.strip()
     if len(name) < NAME_MIN:
-        raise ArgsError(f"폴더 이름은 {NAME_MIN} 글자부터 찾는다(화면과 같다)")
+        raise ArgsError(short.format(min=NAME_MIN, name=repr(name)))
     return name
 
 
@@ -724,35 +748,19 @@ def refuse_box_with_place(box: str, cabinet: str, folder: str) -> None:
         raise ArgsError("--box 는 --cabinet · --folder 와 함께 안 받는다 — 왼쪽 메뉴의 그 목록은 문서함을 가리지 않는다")
 
 
-def person_name(name: str) -> str:
-    """사람 찾기에 줄 이름 — 화면의 checkValue 처럼 두 글자부터. 다듬은 이름을 낸다."""
-    name = name.strip()
-    if len(name) < NAME_MIN:
-        raise ArgsError(f"이름은 {NAME_MIN} 글자부터 찾는다(화면과 같다): {name!r}")
-    return name
-
-
-def organ_name(name: str) -> str:
-    """부서 찾기에 줄 이름(일부) — 두 글자부터. 다듬은 이름을 낸다."""
-    name = name.strip()
-    if len(name) < NAME_MIN:
-        raise ArgsError(f"부서 이름은 {NAME_MIN} 글자부터 찾는다: {name!r}")
-    return name
-
-
 def check_person_spec(spec: str) -> None:
     """권한에 줄 사람 말 하나를 서버 없이 가린다 — 「org:코드|부서 이름」 · 「이름[/메일ID|/메일 주소]」. 이름 없이 주소만 준 말은
     ECM 이 못 찾는다(이름으로만 찾는다). 못 쓸 말이면 ``ArgsError``."""
     kind, value = spec_kind(spec)
     if kind == SPEC_ORGAN:
-        organ_name(value)
+        search_name(value, ORGAN_NAME_SHORT)
     if kind != SPEC_PERSON:
         return
     name, _, _ = spec.partition("/")
     if "@" in name:
         raise ArgsError(f"「{spec}」 — 메일 주소만으로는 ECM 이 사람을 못 찾는다(이름으로만 찾는다). 「이름/메일 주소」 로 준다 — 이름은 "
                         "스킬 company-directory 의 find 가 낸다")
-    person_name(name)
+    search_name(name, PERSON_NAME_SHORT)
 
 
 def _dept_code(value: str) -> str:

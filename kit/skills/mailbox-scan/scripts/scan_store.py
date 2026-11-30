@@ -25,20 +25,12 @@ from collections.abc import Iterable
 from datetime import datetime, timezone
 from typing import Any
 
-from scan_const import (FORMAT, HOME_ENV, HOME_NAME, LOCK_FILE, LOCK_STALE_S, LOCK_WAIT_POLL_S, REPLACE_TRIES, REPLACE_WAIT_S, SCAN_DIR,
+from scan_const import (FORMAT, LOCK_FILE, LOCK_STALE_S, LOCK_WAIT_POLL_S, REPLACE_TRIES, REPLACE_WAIT_S, SCAN_DIR,
                         STATE_FILE)
 from scan_time import now, parse, stamp
+from secretary_base import home
 
 # ── 자리 ─────────────────────────────────────────────────────────────────────
-
-def home() -> pathlib.Path:
-    """사용자 폴더 — `MAIL_SECRETARY_HOME` 이 있으면 그 자리, 없으면 `%LOCALAPPDATA%\\mail-secretary`(이름의 원본과 사본은 scan_const 「자리」)."""
-    override = os.environ.get(HOME_ENV, "").strip()
-    if override:
-        return pathlib.Path(override)
-    local = os.environ.get("LOCALAPPDATA", "").strip()
-    return (pathlib.Path(local) if local else pathlib.Path.home() / "AppData" / "Local") / HOME_NAME
-
 
 def scan_dir(make: bool = False) -> pathlib.Path:
     """사용자 폴더 안의 스캔 자리 — `make` 면 없을 때 만든다."""
@@ -78,7 +70,7 @@ def _swap(temp: pathlib.Path, path: pathlib.Path) -> None:
 
 
 def _temp_of(path: pathlib.Path) -> pathlib.Path:
-    """쓰는 쪽마다 따로인 새 파일 — 두 프로세스가 같은 파일을 함께 쓰면(스캔 판과 창 곁의 손) 한 이름의 새 파일을 서로 비우고 옮겨, 반쯤 써진
+    """쓰는 쪽마다 따로인 새 파일 — 두 프로세스가 같은 파일을 함께 쓰면 한 이름의 새 파일을 서로 비우고 옮겨, 반쯤 써진
     판이 제자리에 서거나 한쪽이 FileNotFoundError 로 진다."""
     return path.with_name(f"{path.name}.{os.getpid()}-{secrets.token_hex(4)}.new")
 
@@ -175,8 +167,8 @@ def rewrite_jsonl(path: pathlib.Path, rows: Iterable[dict[str, Any]]) -> None:
 
 def load_state(folder: pathlib.Path) -> tuple[dict[str, Any] | None, str]:
     """지금 모습 한 장 — (판, 깨진 까닭). 파일이 없으면 (None, ""), 글이 깨졌거나 꼴 번호가 다르면 (None, 까닭) — 메일함에서 다시 지어도 되는 판.
-    있는데 못 읽었으면(다른 손이 쥐었다) `Unreadable` 이 그대로 나간다 — 그 판을 깨진 것으로 읽어 다시 지으면 그날 띄운 보고 · 보낸 메일의 기록이
-    사라져 두 번 띄우고 두 번 보낸다."""
+    있는데 못 읽었으면(다른 손이 쥐었다) `Unreadable` 이 그대로 나간다 — 그 판을 깨진 것으로 읽어 다시 지으면 메일마다 처음 본 때 · 이음점 ·
+    끊긴 세션의 기다림이 사라진다."""
     path = folder / STATE_FILE
     try:
         data = read_json(path)

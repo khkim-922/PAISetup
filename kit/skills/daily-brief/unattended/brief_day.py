@@ -55,12 +55,6 @@ def slot_of(day: dict[str, Any], t: str) -> dict[str, Any]:
     return day.setdefault("slots", {}).setdefault(t, {"tries": [], "launched": None})
 
 
-def last_try(state: dict[str, Any]) -> str | None:
-    """그날 가장 늦은 살펴보기의 답 — 판 기록에 싣는다. 없으면 None."""
-    tries = [t for s in ((state.get("brief") or {}).get("slots") or {}).values() for t in s.get("tries") or []]
-    return max(tries, key=lambda t: t.get("at") or "").get("session") if tries else None
-
-
 def next_slot(setting: dict[str, Any], state: dict[str, Any] | None, folder: pathlib.Path, at: datetime) -> str | None:
     """다음 사람 없는 보고의 시각 — 지금 모습(`state` · 모르면 None — 오늘 남은 첫 칸을 댄다)의 그날 장부에서 오늘 아직 안 띄운 칸 가운데
     끝나지 않은 첫 것. 없으면 None. `folder` 는 앞 칸이 띄운 보고의 잠금을 볼 자리."""

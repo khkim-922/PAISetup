@@ -298,7 +298,7 @@ function Find-SourceRef($Document, [string]$SourceName) {
 }
 
 function Remove-OrphanLink($Document, [string]$SourceFullName) {
-    <# 새 파일을 가리키는 것이 하나도 없는데 남은 연결 표(시트를 옮길 때 앱이 남긴다 — 차트가 든 시트에서 났다)를 걷는다. 걷은 뒤에도
+    <# 새 파일을 가리키는 것이 하나도 없는데 남은 연결 표(시트를 옮길 때 앱이 남긴다)를 걷는다. 걷은 뒤에도
        남았으면 $false #>
     foreach ($link in @($Document.LinkSources($XL_LINK_EXCEL))) {
         if ($link -eq $SourceFullName) { $Document.BreakLink($link, $XL_LINK_EXCEL) }

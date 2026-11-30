@@ -1,12 +1,15 @@
-"""본문 그림 — 메일 · 게시글 본문의 그림을 파일로 받아 둔다. 이 스킬의 명령과 형제 스킬 company-board · company-regulation 이 부른다.
+"""본문 그림 — 사내 앱 본문(메일 · 게시글 · 사규)의 그림을 파일로 받아 둔다. 이 스킬의 명령이 부르고, 다른 스킬은 내준 이름(``handout.py``)으로 싣는다.
 
 부르는 꼴::
 
     import body_images
+    fetch = body_images.refusing(app.image, through=(SessionExpired,), refuse=(AppError,))   # 앱 손의 그림 받기 → save 가 받는 꼴
     got = body_images.save(srcs, fetch, out_dir)   # [{"no", "path", "kind", "bytes", "px"[, "shrunk_from" | "note"]} · {"no", "same_as"} · {"no", "skipped"}]
 
 ``srcs`` 는 본문에 나온 차례의 그림 주소고 ``no`` 는 그 차례(1 부터)다 — 본문 글자의 ``[그림 N]`` 과 같은 수다. ``fetch(src)`` 는 그 주소를
 사내 세션으로 받아 바이트를 내고, 받을 수 없는 주소면 ``Refused`` 를 올린다(까닭이 ``skipped`` 에 든다). 그 밖의 예외는 그대로 오른다.
+앱 손의 예외를 그 꼴로 옮기는 자리는 ``refusing`` 하나다 — 끊긴 세션(``through``)은 명령 전체가 다시 세우게 그대로 올리고, 그 앱의
+거절 · 못 닿음(``refuse``)은 그 그림만 안 받는 ``Refused`` 로 낮춘다.
 ``data:`` 주소는 묻지 않고 풀고, 같은 주소는 한 번만 받는다. ``px`` 는 남긴 그림의 「가로×세로」, ``shrunk_from`` 은 줄이기 전 치수다.
 
 ⚠ 확장자는 Content-Type 이 아니라 파일 머리로 붙인다 — 모델이 파일을 여는 순간 그림 문(홈 훅 ``image-gate``)이 재는데, 확장자 없는 파일은
@@ -43,6 +46,19 @@ SHRINK_LOST = "줄이기가 져서 받은 치수 그대로다(흔한 까닭은 P
 
 class Refused(Exception):
     """앱 손이 그 주소를 안 받는다 — 사내 밖 · 읽기 전용으로 잰 꼴이 아니다 · 서버가 거절했다."""
+
+
+def refusing(fetch, *, through: tuple, refuse: tuple):
+    """앱 손의 그림 받기(``fetch(src)`` → 바이트)를 ``save`` 가 받는 꼴로 — ``through`` 예외는 그대로 올리고 ``refuse`` 예외는 ``Refused``
+    로 바꾼다. ``through`` 를 먼저 가린다 — 끊긴 세션이 그 앱의 뿌리 예외의 갈래여도 「안 받았다」로 낮아지지 않는다."""
+    def guarded(src: str) -> bytes:
+        try:
+            return fetch(src)
+        except through:
+            raise
+        except refuse as exc:
+            raise Refused(str(exc)) from exc
+    return guarded
 
 
 def _seed():

@@ -38,6 +38,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "scripts"), str(HERE)]   # 같은 스킬의 바탕(scripts/)을 먼저 · 곁의 모듈 — 안의 `clock` 은 바탕의 것이다
+from secretary_base import utf8_out  # noqa: E402
 import cli  # noqa: E402
 import clock_setup as U  # noqa: E402
 import clock_tick as K  # noqa: E402
@@ -102,8 +103,7 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """명령 입구 — 사용자 폴더를 정하고(`--dir` · 없으면 스캔에 묻는다) 받은 하위 명령을 그 손에 나눈다. 못 정하면 그 말과 1."""
-    if hasattr(sys.stdout, "reconfigure") and sys.stdout is not None:
-        sys.stdout.reconfigure(encoding="utf-8")
+    utf8_out()
     args = parser().parse_args(argv)
     if args.command == "tick":
         return K.tick(pathlib.Path(args.dir), pathlib.Path(args.hand))

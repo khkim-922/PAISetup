@@ -1,29 +1,17 @@
-"""회사 일정 스킬의 얇은 명령 — 곁의 일정 손(``agenda.py``)을 불러 보기 · 넣기 · 지우기를 한다.
+"""회사 일정 스킬의 얇은 명령 — 곁의 일정 손(``agenda.py``)을 불러 보기 · 찾기 · 넣기 · 고치기 · 지우기를 하고, Teams 회의 예약 창을 띄운다.
 
-부르는 꼴::
-
-    python -X utf8 -I company_calendar.py --help      # 지도 — 출발 × 바꿀 것 × 끝 · 읽기. 아래 표(STARTS · CHANGES · ENDS · READS)에서 짓는다
-    python -X utf8 -I company_calendar.py show [오늘|내일|모레|YYYY-MM-DD] [끝 날] [--shared] [--who 이름 …] [--people-file people.json …]
-                                               [--free 분 [--hours HH:MM-HH:MM]]
-    python -X utf8 -I company_calendar.py calendars
-    python -X utf8 -I company_calendar.py preview --title T --start "YYYY-MM-DD HH:MM" --end "…" [--note N]   # 안 바꾼다 · key 를 낸다
-    python -X utf8 -I company_calendar.py preview --title T --due "<날>[ HH:MM]" [--alongside "시작|끝|제목" …]   # 기한 알림 자리를 손이 찾는다
-    python -X utf8 -I company_calendar.py add     …preview 와 같은 값… --confirm <preview 의 key>               # ⚠ 바꾼다
-    python -X utf8 -I company_calendar.py delete  --handle <show 의 handle>                                    # ⚠ 바꾼다
-    python -X utf8 -I company_calendar.py remember "<일정 화면 주소창의 주소>"                                # 주소를 재 보고 남긴다
-    python -X utf8 -I company_calendar.py teams-meeting [--title T] [--start …] [--end …] [--note N] [--to 메일 …] [--people-file people.json …]
-                                                                         # ⚠ 사람 화면에 Teams 회의 예약 창을 띄운다 — 회사 일정은 안 바꾼다
-
-    공통 — ``--url``(없으면 ``CALENDAR_URL`` → 남긴 주소 → 잰 기본 ``agenda.DEFAULT_APP_URL``). 시각은 다 서울 벽시계 ``YYYY-MM-DD HH:MM``
-    이고, 답의 ``start`` · ``end`` 도 그 꼴이라 그대로 다음 명령(이 스킬 · 회의실 예약)에 준다.
+부르는 꼴 — 하위 명령 · 인자 · 종료 값의 지도는 ``python -X utf8 -I company_calendar.py --help`` 가 아래 표(STARTS · CHANGES · ENDS ·
+READS)에서 낸다. ``--url`` 이 없으면 ``CALENDAR_URL`` → 남긴 주소 → 잰 기본(``agenda.DEFAULT_APP_URL``)이다. 시각은 다 서울 벽시계
+``YYYY-MM-DD HH:MM`` 이고, 답의 ``start`` · ``end`` 도 그 꼴이라 그대로 다음 명령(이 스킬 · 회의실 예약)에 준다.
 
 한 번 부름이 일정 한 건을 한 번 다룬다 — 출발 하나(새 일정 · show 가 보인 내 일정 한 건)에 바꿀 것을 아무 조합으로 주고 끝 하나로 맺는다.
-없는 손가락을 주면 그 일을 어디서 하는지 대며 종료 2 로 멈춘다. ⚠ 넣기 · 지우기는 사람이 그 한 건을 확인한 뒤에만 부른다 — 열쇠가 그
-확인을 손 안에서 지킨다: ``add`` 는 preview 를 다시 지어 그 ``key``(보인 값 · 겹침 · 이미 있나)가 다르면 안 넣고, ``delete`` 의
-``handle`` 은 보인 줄의 지문이라 그 줄이 바뀌었으면 안 지운다.
+없는 손가락을 주면 그 일을 어디서 하는지 대며 종료 2 로 멈춘다. ⚠ 넣기 · 고치기 · 지우기는 사람이 그 한 건을 확인한 뒤에만 부른다 — 열쇠가
+그 확인을 손 안에서 지킨다: ``add`` · ``edit`` 는 preview 를 다시 지어 그 ``key``(보인 값 · 겹침 · 이미 있나 · 그 줄)가 다르면 안 바꾸고,
+``delete`` 의 ``handle`` 은 보인 줄의 지문이라 그 줄이 바뀌었으면 안 지운다.
 
-세션 — 형제 스킬 ep-login 의 ``ep_session.session_first`` 가 쥔다: 보기는 있는 세션 파일로 먼저 돌고, 넣기 · 지우기(``MUTATING``)는
-늘 쓰는 사람의 Edge 에서 받는다(까닭은 그 함수의 머리말). 판단(무엇을 넣을까 · 지워도 되나)은 여기 없다.
+세션 — 형제 스킬 ep-login 의 세션 앞 거름 뒤 한 판(``ep_command.guarded_session`` → ``ep_session.session_first``)이 쥔다: 보기는 있는 세션
+파일로 먼저 돌고, 넣기 · 고치기 · 지우기(``MUTATING``)는 늘 쓰는 사람의 Edge 에서 받는다(까닭은 그 함수의 머리말). 판단(무엇을 넣을까 ·
+지워도 되나)은 여기 없다.
 
 내는 것 — 표준 출력에 JSON 하나. 종료 값과 그 뜻은 맨 위 ``--help`` 의 범례(``EXITS`` — ``ep_command.exit_legend``)가 낸다. 일정 줄 — ``day`` · ``weekday`` · ``when`` · ``start`` · ``end`` · ``handle``(지우기의 열쇠 ·
 사람에게 안 보인다) · ``pending``(참석 답을 안 한 받은 초대) · ``keep`` 이 차면 지우지 않는 줄이고 ``keep_word`` 가 사람에게 할 말이다 ·
@@ -39,6 +27,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import pathlib
@@ -54,9 +43,8 @@ if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(EP_LOGIN_SCRIPTS))   # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
 try:
     import ep_command
-    import ep_session
-    from ep_command import (DAY_HELP, EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_TOOL, EXIT_URL, OUT_BYTES, STAMP_HELP, WEEKDAYS, Change, NotYet,
-                            Start, Stop, day_of, gaps_of, given, load, size, stamp)
+    from ep_command import (DAY_HELP, EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_STALE, EXIT_TOOL, EXIT_URL, OUT_BYTES, STAMP_HELP, WEEKDAYS, Change, NotYet,
+                            STALE, Start, Stop, day_of, gaps_of, given, size, stamp)
 except ImportError:                             # 형제 스킬 ep-login 이 곁에 없다 — 답의 꼴(JSON 하나 · 종료 1)은 지킨다
     print(json.dumps({"error": "tool", "message": f"스킬 ep-login 이 이 스킬 곁에 없다: {EP_LOGIN_SCRIPTS} — 설치를 다시 돌린다"}, ensure_ascii=False))
     sys.exit(1)
@@ -71,7 +59,6 @@ UNMEASURED = "회사에서 안 쟀다"
 # 모두 비는 때(show --free) — 회사의 근무 시간은 안 쟀다. 사람이 때를 말했으면(「오후에」 · 「3시에 되나」) --hours 로 그 구간을 준다
 WORK_HOURS = "09:00-18:00"
 HOURS_FORM = re.compile(r"^\s*(\d{1,2}:\d{2})\s*[-~–]\s*(\d{1,2}:\d{2})\s*$")
-WEEKEND = (5, 6)                          # date.weekday() 의 토 · 일 — 모두 비는 때를 안 찾는 날
 SLOT_STEP_MINUTES = 10                    # 오늘의 비는 때는 지금 뒤 이 분 단위의 첫 눈금부터 — 잘린 분 · 초 때문에 회의실 손이 「지난 시각」으로 막지 않게
 MY_BOOK = "내 기본 일정함"                 # 기본 일정함을 부르는 이름 — 일정함 목록에 그 줄의 이름이 안 온다
 ROOM_BOOKING = "[회의실 예약]"            # 회의실 예약 앱이 Teams 일정함에 저절로 넣는 줄의 제목 머리(references/SOURCES.md)
@@ -89,7 +76,6 @@ TEAMS_RELAY_TAIL = "&type=meeting&deeplinkId=" + "0" * 36 + "&directDl=true&msLa
 TEAMS_URL_MOST = 8188                     # 넘긴 주소가 이보다 길면 teams.microsoft.com 이 404 를 낸다
 TEAMS_SINK_ENV = "TEAMS_LINK_SINK"        # 시험장이 채운다 — 차면 창을 안 열고 그 파일에 연 주소를 한 줄 적는다
 ADDRESS = re.compile(r"[^@\s,;<>\"'()]+@[^@\s,;<>\"'()]+\.[^@\s,;<>\"'().]+")   # 참석자 주소의 꼴(fullmatch) — 앞 · @ · 점 든 도메인
-ADDRESS_SPLIT = re.compile(r"[\s,;]+")    # --to 한 칸에 여럿을 이은 꼴 — 빈칸 · 쉼표 · 쌍반점
 
 
 # ── 손가락의 표 — 출발 × 바꿀 것 × 끝. 손가락을 더하거나 빼는 일은 이 표의 줄과 그 일을 하는 손 하나다(칸의 꼴은 ep_command) ──────
@@ -170,10 +156,11 @@ READS = {
             "--text 면 오늘 앞뒤 1 년)",
 }
 MUTATING = tuple(ENDS)                   # 회사 일정을 바꾼다 — 세션 손부터 받아 한 번만 돈다
-# 이 명령이 내는 종료 값 — 뜻은 ep_command 의 한 표, 여기는 이 손이 덧붙일 말만. 「보인 판과 다르다」는 종료 값이 아니라 0 의 state moved 다
-EXITS = ep_command.exit_legend((EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION, EXIT_URL),
-                               {EXIT_OK: "넣기 · 고치기 · 지우기가 보인 판과 달라 안 했으면 0 에 state moved — 답의 지금 판을 다시 보인다",
-                                EXIT_ARGS: "없는 손가락 · 빠진 값이면 어디서 하나나 받는 꼴을 댄다"})
+# 이 명령이 내는 종료 값 — 뜻은 ep_command 의 한 표, 여기는 이 손이 덧붙일 말만. 「보인 판과 다르다」는 4 와 답의 state(STALE)를 함께 낸다
+# (종료 값만으로는 「달라졌다」와 「이미 됐다」를 못 가른다 — 답의 낱말이 가른다)
+EXITS = ep_command.exit_legend((EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION, EXIT_STALE, EXIT_URL),
+                               {EXIT_ARGS: "없는 손가락 · 빠진 값이면 어디서 하나나 받는 꼴을 댄다",
+                                EXIT_STALE: f"넣기 · 고치기 · 지우기가 보인 판과 달라 안 했다 — 답은 state {STALE} 와 지금 판(preview · event)이다. 그 판을 다시 보인다"})
 
 # 지우지 않는 줄 — 사람에게 할 말. 까닭은 agenda.Event.keep_reason 이 가른다
 KEEP_WORDS = {
@@ -186,11 +173,12 @@ KEEP_WORDS = {
     "no_doc": "일정 줄에 문서 열쇠가 없어 그 일정을 열어 보지 못했습니다 — 참석자가 있는지 몰라 여기서는 고치지 않습니다. 회사 일정 화면에서 고쳐 주세요",
     "guests": "참석자 · 참조자가 든 일정입니다 — 고치거나 지우면 그분들께 알림이 갈 수 있어 여기서는 하지 않습니다. 회사 일정 화면에서 해 주세요",
 }
-# 넣기 · 지우기의 끝 — 낱말 하나가 뜻 하나다(형제 스킬 company-meeting-room 의 같은 낱말과도 같은 뜻)
+# 넣기 · 고치기 · 지우기의 끝 — 낱말 하나가 뜻 하나다
 STATE_WORDS = {
     "added": "넣었습니다(다시 읽어 확인했습니다). 다음: 이 줄의 handle 을 들고 있다가 「방금 것 지워 줘」 에 delete --handle 로 쓴다",
-    "already": "같은 일정(제목 · 시작 · 끝)이 이미 있어 넣지 않았습니다",
-    "moved": "보여 드린 뒤 달라진 것이 있어 하지 않았습니다. 다음: 답의 preview · event(지금 판)를 보이고 다시 묻는다 — 답에 없으면 "
+    "already": "바라신 대로 이미 되어 있어 하지 않았습니다 — 넣기면 같은 일정(제목 · 시작 · 끝)이, 고치기면 바꿀 값이 이미 든 그 일정이 "
+               "있습니다(답의 event 가 지금 그 일정이다 — 그 handle 이 지금 손잡이다)",
+    STALE: "보여 드린 뒤 달라진 것이 있어 하지 않았습니다. 다음: 답의 preview · event(지금 판)를 보이고 다시 묻는다 — 답에 없으면 "
              "preview · show 로 다시 읽어 보인다",
     "deleted": "지웠습니다(다시 읽어 사라진 것을 확인했습니다)",
     "edited": "고쳤습니다(다시 읽어 바뀐 값을 확인했습니다). 다음: 답의 event 의 handle 이 새 손잡이다 — 옛 handle 은 안 맞는다",
@@ -198,10 +186,10 @@ STATE_WORDS = {
     "refused": "여기서는 하지 않습니다 — 답의 reason 에 맞는 말을 그대로 전한다",
     "unsure": "됐는지 확인하지 못했습니다. 다음: 다시 부르지 말고 show 로 그날을 읽어 보인다",
 }
-# 손(agenda)의 끝 낱말 → 이 명령의 낱말 — 손의 clashed(확인 뒤 새 겹침) · changed(보인 뒤 바뀐 줄)는 다 「보인 판과 다르다」다
-ADDED_STATE = {"added": "added", "already": "already", "clashed": "moved", "unsure": "unsure"}
-REMOVED_STATE = {"deleted": "deleted", "gone": "gone", "changed": "moved", "unsure": "unsure"}
-EDITED_STATE = {"edited": "edited", "gone": "gone", "changed": "moved", "unsure": "unsure"}
+word_answer = functools.partial(ep_command.word_answer, STATE_WORDS)   # 끝 낱말과 그 말의 답
+# 손(agenda)의 끝 낱말 → 이 명령의 낱말 — 손의 changed(보인 뒤 바뀐 줄)는 「보인 판과 다르다」다. 넣는 손의 낱말(added · unsure)은 그대로다
+REMOVED_STATE = {"deleted": "deleted", "gone": "gone", "changed": STALE, "unsure": "unsure"}
+EDITED_STATE = {"edited": "edited", "gone": "gone", "changed": STALE, "unsure": "unsure"}
 
 
 
@@ -221,7 +209,7 @@ def common_steps() -> str:
         "  영상 회의 창       teams-meeting --title <제목> --start \"<날> HH:MM\" --end \"<날> HH:MM\" --people-file <people.json> [--note <설명>]"
         "  (채운 Teams 회의 예약 창을 띄운다 — 보내기는 사람이)",
         f"  날은 {DAY_HELP} · 시각은 \"<날> HH:MM\"(「내일 15:00」) — 답의 day · weekday 로 사람이 바로잡게 보인다",
-        f"  요일로 말한 날은 어느 날인지 정해 날짜로 준다(손이 고르지 않는다) — 날짜 표: {ep_command.weeks_word(datetime.now(ep_command.SEOUL).date())}"])
+        f"  {ep_command.weekday_help()}"])
 
 
 def finger_map() -> str:
@@ -244,7 +232,6 @@ DUE_PREVIEW_ONLY = "--due 는 preview 만 받는다. 다음: {command} 에는 pr
 DUE_ALONE = ("--due 는 --start · --end · --all-day 와 함께 주지 않는다 — 손이 알림 자리를 찾는다. 다음: 셋을 빼고 "
              "--due 만 주거나, 시각을 정했으면 --due 없이 --start · --end 로 준다")
 NO_PREVIEW = "「{word}」의 끝({ends})은 미리 보기가 없다 — {keys}. 다음: 사람에게 그 줄을 보이고 그 끝으로 부른다"
-END_ELSEWHERE = "「{word}」에서는 {end}({end_word})를 못 한다 — 이 출발의 끝: {ends}. 다음: 출발을 바꾸거나({starts}) 끝을 바꾼다"
 END_TAKES_NONE = "{end}({end_word})는 바꿀 것({changing})을 안 받는다. 다음: 바꾸려면 preview --handle … 로 고칠 판을 보이고 edit 로 부른다"
 EDIT_NEEDS_ONE = "「{word}」을 고치려면 바꿀 것이 하나는 든다. 다음: --title · --place · --start · --end 가운데 바꿀 것을 더해 다시 부른다"
 
@@ -284,9 +271,7 @@ def end_of(args, start: str) -> str:
         end = next((k for k in ends if ENDS[k].confirm), "")
         if not end:
             raise Stop(EXIT_ARGS, "args", NO_PREVIEW.format(word=word, ends=" · ".join(ends), keys=" · ".join(ENDS[k].key for k in ends)))
-    if start not in ENDS[end].starts:
-        raise Stop(EXIT_ARGS, "args", END_ELSEWHERE.format(word=word, end=end, end_word=ENDS[end].word, ends=" · ".join(ends),
-                                                           starts=" · ".join(s.takes or k for k, s in STARTS.items())))
+    ep_command.refuse_end(STARTS, ENDS, start, end)
     return end
 
 
@@ -308,11 +293,6 @@ def refuse_change_count(args, start: str, end: str) -> None:
 def shown_changed(view: dict, confirm: str) -> bool:
     """사람이 본 판과 지금 판이 다른가 — 다시 지은 판의 열쇠(``key``)가 받은 ``--confirm`` 과 다르면 참. 넣기 · 고치기가 이것 하나로 본다."""
     return view["key"] != confirm
-
-
-def word_answer(state: str, **more) -> dict:
-    """끝 낱말과 그 말(``STATE_WORDS``)의 답 — 더 실을 칸은 그 뒤에."""
-    return {"state": state, "state_word": STATE_WORDS[state], **more}
 
 
 def keyed(view: dict) -> dict:
@@ -367,7 +347,7 @@ def row(agenda, e) -> dict:
     """사람에게 보일 일정 한 줄 — 날 · 요일 · 때 · 제목 · 지우기 손잡이 · 지우지 않는 까닭, 그 일정이 든 칸만 더한다."""
     out = {"day": e.day.isoformat(), "weekday": weekday_of(e.day), "when": e.when(), "start": stamp(e.start),
            "end": stamp(e.end), "title": e.title, "handle": agenda.Seen.of(e).handle, "keep": e.keep_reason,
-           "pending": e.response == agenda.RESPONSE_PENDING, "meeting": e.meeting, "repeat": e.repeat, "all_day": e.all_day}
+           "pending": e.pending, "meeting": e.meeting, "repeat": e.repeat, "all_day": e.all_day}
     if e.important:                      # 「중요」 표시 — 켠 줄에만 싣는다(답의 꼴을 늘리지 않게)
         out["important"] = True
     if e.unid:                           # 한 건 읽기(event <id>)의 열쇠 — 내 일정함(기본 · Teams)의 줄
@@ -391,16 +371,24 @@ def shared_row(agenda, e) -> dict:
     return out
 
 
-def fit_days(out: dict, last: date, again: str) -> None:
-    """보기의 답이 OUT_BYTES 를 넘으면 뒤 날짜의 줄부터 덜어 낸다 — 하루를 가운데서 끊지 않는다(그날이 비어 보이면 그날에 일정을
-    겹쳐 잡는다). 덜었으면 ``more`` 가 이어 볼 구간을 든다. 하루치만으로 넘치면 그 하루는 그대로 낸다."""
-    lists = [k for k in ("events", "shared") if k in out]
+DAY_LISTS = ("events", "shared", "found")     # 답에서 날로 갈리는 줄 목록 — 보기의 내 · 공유 일정, 찾기의 줄
+
+
+def fit_days(out: dict, more) -> None:
+    """답이 OUT_BYTES 를 넘으면 뒤 날짜의 줄(``DAY_LISTS``)부터 덜어 낸다 — 하루를 가운데서 끊지 않는다(그날이 비어 보이면 그날에 일정을
+    겹쳐 잡는다). 덜었으면 ``more(덜어 낸 첫날)`` 의 말(이어 볼 길)을 ``more`` 칸에 단다. 하루치만으로 넘치면 그 하루는 그대로 낸다."""
+    lists = [k for k in DAY_LISTS if k in out]
     days = sorted({r["day"] for k in lists for r in out[k]})
     while len(days) > 1 and size(out, INDENT) > OUT_BYTES:
         cut = days.pop()
         for k in lists:
             out[k] = [r for r in out[k] if r["day"] < cut]
-        out["more"] = f"다음: {cut} 부터는 안 실었다 — show {cut} {last.isoformat()}{again} 로 이어 본다"
+        out["more"] = more(cut)
+
+
+def show_more(last: date, args):
+    """덜어 낸 보기를 이어 볼 말 — 덜어 낸 첫날부터 끝날까지 같은 인자로."""
+    return lambda cut: f"다음: {cut} 부터는 안 실었다 — show {cut} {last.isoformat()}{again_args(args)} 로 이어 본다"
 
 
 def shared_books(reader, who: list | None) -> list:
@@ -418,9 +406,10 @@ def shared_books(reader, who: list | None) -> list:
 
 
 # 줄의 칸이 보장하는 것 — 이 말로 다시 묻지 않게 한다(meeting 이 회의실을 뜻하나 · 회의실 예약이 일정에 섰나)
+PENDING_UNREAD = "pending 이 null 인 줄은 참석 답을 읽지 못한 회의다 — 답 전이라고도 답했다고도 말하지 않는다"
 SHOW_WORD = ("meeting 은 일정 앱의 회의 꼴(참석자를 부른 일정)일 뿐 회의실과 무관하다. 회의실 예약은 Teams 일정함에 「[회의실 예약] 제목」 줄로 "
              "저절로 서고(calendar · room_booking 이 붙는다) 취소하면 함께 사라진다 — 회의실 · 참석자 · Teams 링크는 스킬 company-meeting-room 의 "
-             "mine. handle 이 있는 줄만 고치기 · 지우기를 받고, keep 이 찬 줄은 keep_word 를 전한다")
+             "mine. handle 이 있는 줄만 고치기 · 지우기를 받고, keep 이 찬 줄은 keep_word 를 전한다. " + PENDING_UNREAD)
 NOT_SHARED = "일정함을 공유받지 않았다"
 NO_NOTES = "주소록에 Notes 이름이 없어 일정함을 못 맞췄다 — 이름으로 맞추면 동명이인을 엉뚱한 일정함에 잇는다. --who 로 일정함을 고른다"
 UNSEEN_WORD = ("일정함을 못 본 분({who})은 셈에 없다 — 그분이 그때 비는지는 모른다고 사람에게 말하고 그분께 직접 여쭙게 한다(공유하지 않은 "
@@ -456,18 +445,12 @@ def people_books(reader, people) -> tuple[list, list, list]:
     return books, seen, unseen
 
 
-def whole_day_of(text: str) -> date:
-    """하루 종일의 첫날 · 끝날 — 날 말 · 요일 말 · YYYY-MM-DD(``day_of``)."""
-    try:
-        return day_of(text, datetime.now(ep_command.SEOUL).date())
-    except Stop as exc:
-        raise Stop(EXIT_ARGS, "args", f"하루 종일은 --start · --end 를 날로 준다 — {exc}") from exc
-
-
 def want_of(args, agenda):
     """넣을 일정 한 건을 인자에서 짓는다 — 하루 종일이면 날을 그 날들의 구간으로, 회사 일정에 남는 꼴로 다듬고 못 넣는 값이면 Stop(인자)."""
     if args.all_day:
-        start, end = agenda.whole_days(whole_day_of(args.start), whole_day_of(args.end))
+        today = datetime.now(ep_command.SEOUL).date()
+        start, end = (day_of(t, today, "하루 종일은 --start · --end 를 날로 준다") for t in (args.start, args.end))
+        start, end = agenda.whole_days(start, end)
     else:
         start, end = agenda.kst(args.start), agenda.kst(args.end)
     w = agenda.Want(args.title, start, end, args.note or "", place=args.place or "", private=bool(args.private),
@@ -511,32 +494,34 @@ def along_row(agenda, a: Along) -> dict:
             "start": stamp(a.start), "end": stamp(a.end), "title": a.title, "planned": True}
 
 
-def landed_of(agenda, mine: list, alongs: list) -> list:
-    """함께 넣는 건 가운데 이미 기본 일정함에 선 줄 — 제목 · 시작 · 끝이 같은 것만(``agenda.same_event``). 시각만 겹치는 줄을 여기 넣으면
-    사람이 못 본 일정이 겹침에서 말없이 빠져 그 위에 넣는다."""
-    return [e for e in mine if not e.calendar and any(agenda.same_event(e, agenda.Want(a.title, a.start, a.end)) for a in alongs)]
+def landed_of(agenda, own: list, alongs: list) -> list:
+    """함께 넣는 건 가운데 이미 기본 일정함(``own``)에 선 줄 — 제목 · 시작 · 끝이 같은 것만(``agenda.same_event``). 시각만 겹치는 줄을 여기
+    넣으면 사람이 못 본 일정이 겹침에서 말없이 빠져 그 위에 넣는다."""
+    return [e for e in own if any(agenda.same_event(e, agenda.Want(a.title, a.start, a.end)) for a in alongs)]
 
 
 def plan_new(args, agenda, reader) -> tuple[dict, object, list]:
-    """새 일정 한 건의 판 — (보일 판 · 넣을 것 · 확인에 보인 겹침의 일정 줄). 바꾸지 않는다. preview 와 add 가 같은 판을 짓고, 판 전체의
-    해시가 key 다 — 값이든 겹침이든 이미 있나든 보인 뒤 달라졌으면 key 가 달라진다. 함께 넣는 건(``--alongside``)은 일정에 섰든 안 섰든
-    겹침에 「planned」 한 줄로 서서, 그 건을 먼저 넣어도 이 판이 그대로다 — 그 건과 겹친다는 것은 확인 때 이미 보였다."""
+    """새 일정 한 건의 판 — (보일 판 · 넣을 것 · 그 판이 읽은 기본 일정함의 줄). 바꾸지 않는다. preview 와 add 가 같은 판을 짓고, 판 전체의
+    해시가 key 다 — 값이든 겹침이든 이미 있나든 보인 뒤 달라졌으면 key 가 달라진다(넣는 손은 이 판을 다시 가리지 않는다). 함께 넣는
+    건(``--alongside``)은 일정에 섰든 안 섰든 겹침에 「planned」 한 줄로 서서, 그 건을 먼저 넣어도 이 판이 그대로다 — 그 건과 겹친다는 것은
+    확인 때 이미 보였다."""
     w = want_of(args, agenda)
     alongs = alongs_of(args, agenda)
     mine, side_failed = reader.mine_between(w.day, w.last_day)   # 겹침은 내 일정함 전부(기본 · Teams)에서 본다
-    same, landed, clash, planned = new_state(agenda, w, alongs, mine)
+    own = [e for e in mine if not e.calendar]                     # 넣을 자리(기본 일정함)의 줄
+    same, landed, clash, planned = new_state(agenda, w, alongs, mine, own)
     view = new_view(agenda, w, same, clash, planned, side_failed)
     keyed(view)
     if not w.all_day:                    # 판 밖의 덧말 — 같은 확인에서 함께 넣을 다음 건의 --alongside 에 그대로 준다
         view["alongside"] = along_word(w)
-    return view, w, clash + [e for e in landed if e.overlaps(w.start, w.end)]
+    return view, w, own
 
 
-def new_state(agenda, w, alongs: list, mine: list) -> tuple[object, list, list, list]:
-    """새 일정의 판 셈 — (이미 있는 같은 일정이나 None, 이미 선 함께 넣는 건, 겹침의 일정 줄, 겹치는 함께 넣는 건). 이미 있나는 넣을
-    자리(기본 일정함)에서만 본다."""
-    same = agenda.already_in([e for e in mine if not e.calendar], w)
-    landed = landed_of(agenda, mine, alongs)
+def new_state(agenda, w, alongs: list, mine: list, own: list) -> tuple[object, list, list, list]:
+    """새 일정의 판 셈 — (이미 있는 같은 일정이나 None, 이미 선 함께 넣는 건, 겹침의 일정 줄, 겹치는 함께 넣는 건). 겹침은 내 일정함
+    전부(``mine``)에서, 이미 있나 · 이미 선 함께 넣는 건은 넣을 자리(기본 일정함 ``own``)에서만 본다."""
+    same = agenda.already_in(own, w)
+    landed = landed_of(agenda, own, alongs)
     clash = [e for e in mine if e.overlaps(w.start, w.end) and e is not same and e not in landed]
     planned = [a for a in alongs if a.start < w.end and w.start < a.end]
     return same, landed, clash, planned
@@ -579,20 +564,24 @@ def change_of(args, agenda):
                          end=agenda.kst(args.end) if args.end else None).cleaned()
 
 
-def plan_edit(args, agenda, reader) -> dict:
-    """내 일정 한 건을 고칠 판 — 지금 값 · 바뀔 값 · 새 시각의 겹침 · 고칠 수 있나. 바꾸지 않는다. preview 와 edit 가 같은 판을 짓고
-    그 해시가 key 다 — 보인 뒤 그 줄 · 장소 · 겹침이 바뀌었으면 key 가 달라진다."""
+def plan_edit(args, agenda, reader) -> tuple[dict, tuple | None]:
+    """내 일정 한 건을 고칠 판 — (보일 판, 고칠 것). 판은 지금 값 · 바뀔 값 · 새 시각의 겹침 · 고칠 수 있나다. 바꾸지 않는다. preview 와
+    edit 가 같은 판을 짓고 그 해시가 key 다 — 보인 뒤 그 줄 · 장소 · 겹침이 바뀌었으면 key 가 달라진다(고치는 손은 이 판을 다시 가리지
+    않는다). 보인 줄이 그대로인데 바꿀 값을 이미 다 들었으면 already 다 — 장소만 고친 뒤 같은 부름을 다시 받은 판이다. 고칠 것은
+    ``agenda.edit`` 에 넘길 (손잡이, 지금 줄, 한 건, 바꿀 칸)이고, 열쇠 없는 판(바뀜 · 없음 · already)이면 None 이다."""
     seen = agenda.Seen.parse(args.handle)
     state, hit = agenda.locate(reader, reader.book(), seen)
     if state:
-        return lost_view(agenda, state, hit)
+        return lost_view(agenda, state, hit), None
     c = change_of(args, agenda)
     doc = row_doc(reader, hit)
     start, end = agenda.new_times(hit, c)
     unfit_stop(agenda.values_unfit(agenda.new_title(hit, c), start, end, span=c.moves), start, end, EDIT_UNFIT)
     refuse = agenda.row_refusal(hit, c) or agenda.doc_refusal(doc)
+    if not refuse and agenda.change_holds(hit, doc.place if doc else None, c):   # 장소만 고친 뒤 다시 받은 부름도 줄의 지문은 그대로다
+        return {"state": "already", "event": row(agenda, hit)}, None
     clash, side_failed = edit_clashes(agenda, reader, hit, start, end) if not refuse and c.moves else ([], [])
-    return keyed(edit_view(agenda, hit, doc, c, start, end, refuse, clash, side_failed))
+    return keyed(edit_view(agenda, hit, doc, c, start, end, refuse, clash, side_failed)), (seen, hit, doc, c)
 
 
 def lost_view(agenda, state: str, hit) -> dict:
@@ -639,7 +628,7 @@ def edit_view(agenda, hit, doc, c, start: datetime, end: datetime, refuse: str, 
                "start": stamp(start), "end": stamp(end), "day": new_day.isoformat(), "weekday": weekday_of(new_day)}
     view = {"state": "refused" if refuse else "ready", "was": was, "becomes": becomes, "clash": [row(agenda, e) for e in clash]}
     if refuse:
-        view["reason"], view["state_word"] = refuse, KEEP_WORDS.get(refuse, refuse)
+        view.update(refused_answer(refuse))
     if side_failed:
         view["shared_failed"] = failed_rows(side_failed)
     return view
@@ -673,11 +662,8 @@ def find_span(args, today: date) -> tuple[date, date] | None:
         return None
     if not any((args.title, args.place, args.note, args.attendee)):
         raise Stop(EXIT_ARGS, "args", "찾을 것이 없다. 다음: --text 낱말 · --title · --place · --note · --attendee 가운데 하나는 준다")
-    try:
-        first = day_of(args.since, today) if args.since else today - timedelta(days=FIND_SPAN_DAYS)
-        last = day_of(args.until, today) if args.until else today + timedelta(days=FIND_SPAN_DAYS)
-    except Stop as exc:
-        raise Stop(EXIT_ARGS, "args", f"찾기의 기간 — {exc}") from exc
+    first = day_of(args.since, today, "찾기의 기간") if args.since else today - timedelta(days=FIND_SPAN_DAYS)
+    last = day_of(args.until, today, "찾기의 기간") if args.until else today + timedelta(days=FIND_SPAN_DAYS)
     if last < first:
         raise Stop(EXIT_ARGS, "args", f"--to({last})가 --from({first})보다 앞이다. 다음: 둘을 맞바꿔 --from <첫날> --to <끝날> 차례로 준다")
     return first, last
@@ -716,11 +702,24 @@ def find_of(args, agenda, reader, today: date) -> dict:
     span = find_span(args, today)
     got, how = find_main(args, reader, span)
     side, failed, side_state = side_found(args, agenda, reader, span, today)
-    return found_answer(found_rows(agenda, got, side, how), find_word(how, side_state), failed)
+    out = found_answer(found_rows(agenda, got, side, how), find_word(how, side_state), failed)
+    fit_days(out, find_more(args, span, out))
+    return out
+
+
+def find_more(args, span, out: dict):
+    """덜어 낸 찾기를 이어 볼 말 — 칸 조건이면 같은 조건으로 덜어 낸 첫날부터, 본문 낱말은 기간을 못 받아 좁혀 찾는 길을 댄다."""
+    def word(cut: str) -> str:
+        head = f"다음: {cut} 부터는 안 실었다(찾은 {out['count']} 건 가운데 {len(out['found'])} 건) — "
+        if span is None:
+            return head + f'제목에 든 낱말이면 find --title "{args.text}" --from {cut} 로 이어 보고, 아니면 낱말을 좁혀 다시 찾는다'
+        fields = "".join(f' --{k} "{getattr(args, k)}"' for k in ("title", "place", "note", "attendee") if getattr(args, k))
+        return head + f"find{fields} --from {cut} --to {span[1].isoformat()} 로 이어 본다"
+    return word
 
 
 def found_answer(rows: list, word: str, failed: list) -> dict:
-    """찾기의 답 — 찾은 줄 · 줄 수 · 말, 못 읽은 일정함이 있으면 그 줄."""
+    """찾기의 답 — 찾은 줄 · 찾은 줄 수(``count`` — 답 크기에 맞춰 줄을 덜어도 찾은 수다) · 말, 못 읽은 일정함이 있으면 그 줄."""
     out = {"found": rows, "count": len(rows), "word": word}
     if failed:
         out["shared_failed"] = failed_rows(failed)
@@ -742,7 +741,7 @@ def found_rows(agenda, got: list, side: list, how: str) -> list:
     for e in sorted(got + [e for e in side if agenda.event_key(e) not in have], key=lambda e: (e.start, e.title)):
         r = {"day": e.day.isoformat(), "weekday": weekday_of(e.day), "start": stamp(e.start), "title": e.title,
              "id": e.unid, "meeting": e.meeting, "repeat": e.repeat, "all_day": e.all_day,
-             "pending": e.response == agenda.RESPONSE_PENDING}
+             "pending": e.pending}
         if (how == "text" or e.calendar) and e.end > e.start:   # Teams 일정함의 줄은 일정 목록에서 와 끝 시각이 든다
             r["end"] = stamp(e.end)
         if e.calendar:
@@ -755,7 +754,7 @@ def find_word(how: str, side: str) -> str:
     """찾기의 말 — 어떻게 찾았나(``text`` · ``fields``) · Teams 일정함을 어떻게 했나(``side_found`` 의 낱말 — 읽었으면 그 기간, 조건 때문에
     안 읽었으면 그 까닭, 곁 일정함이 없으면 말이 없다) · 다음 걸음."""
     return (FOUND_HOW[how] + {SIDE_READ: TEAMS_READ[how], SIDE_SKIPPED: TEAMS_SKIPPED, SIDE_NONE: ""}[side] +
-            "다음: 장소 · 참석자는 event <id>, 고치기 · 지우기는 show <그날> 의 handle 로")
+            PENDING_UNREAD + ". 다음: 장소 · 참석자는 event <id>, 고치기 · 지우기는 show <그날> 의 handle 로")
 
 
 def holidays_of(reader, agenda, first: date, last: date) -> tuple[dict, str]:
@@ -768,11 +767,8 @@ def holidays_of(reader, agenda, first: date, last: date) -> tuple[dict, str]:
 
 def show_days(args, today: date) -> tuple[date, date]:
     """show 의 첫날 · 끝날 — 첫날을 안 주면 오늘 · 내일, 첫날만 주면 그 하루. 꼴이 아니거나 끝날이 첫날보다 앞이면 Stop(인자)."""
-    try:
-        first = day_of(args.first or "오늘", today)
-        last = day_of(args.last, today) if args.last else (first + timedelta(days=1) if not args.first else first)
-    except Stop as exc:
-        raise Stop(EXIT_ARGS, "args", f"show 의 날 — {exc}") from exc
+    first = day_of(args.first or "오늘", today, "show 의 날")
+    last = day_of(args.last, today, "show 의 날") if args.last else (first + timedelta(days=1) if not args.first else first)
     if last < first:
         raise Stop(EXIT_ARGS, "args", f"끝날({last})이 첫날({first})보다 앞이다. 다음: show <첫날> <끝날> 차례로 준다")
     return first, last
@@ -897,7 +893,7 @@ def split_days(first: date, last: date, holidays: dict) -> tuple[list, list, lis
     weekend, off, open_days = [], [], []
     day = first
     while day <= last:
-        if day.weekday() in WEEKEND:
+        if day.weekday() in ep_command.WEEKEND:
             weekend.append(day.isoformat())
         elif day in holidays:
             off.append(holiday_row(day, holidays[day]))
@@ -967,10 +963,7 @@ def due_of(text: str, today: date) -> tuple[date, datetime | None]:
         return at.date(), at
     except Stop:
         pass
-    try:
-        return day_of(text, today), None
-    except Stop as exc:
-        raise Stop(EXIT_ARGS, "args", f"--due 는 날이나 「<날> HH:MM」 으로 준다 — {exc}") from exc
+    return day_of(text, today, "--due 는 날이나 「<날> HH:MM」 으로 준다"), None
 
 
 def due_span(args, agenda, reader, now: datetime) -> tuple[datetime, datetime, str]:
@@ -1024,22 +1017,18 @@ TEAMS_TOO_LONG = ("Teams 회의 창의 주소가 너무 길다 — teams.microso
 
 
 def teams_attendees(args) -> list[str]:
-    """참석자 메일 주소 — --to(빈칸 · 쉼표로 여럿)와 사람 파일(사람마다 그 email)을 준 차례대로, 같은 주소는 한 번. 주소 꼴이 아닌 것과
-    주소가 없는 사람 파일의 사람은 Stop(인자) — 빼고 열면 사람이 모르는 채 그분이 빠진다."""
-    given_ = [a for chunk in args.to or () for a in ADDRESS_SPLIT.split(chunk) if a]
-    people = ep_command.distinct(ep_command.people_of(args.people_file))
-    no_mail = [f"{p.label()}({p.where})" for p in people if not p.email]
+    """참석자 메일 주소 — --to(빈칸 · 쉼표로 여럿)와 사람 파일(사람마다 그 email)을 준 차례대로, 같은 주소는 한 번
+    (``ep_command.split_addresses``). 주소 꼴이 아닌 것과 주소가 없는 사람 파일의 사람은 Stop(인자) — 빼고 열면 사람이 모르는 채 그분이 빠진다."""
+    emails, no_mail = ep_command.people_mails(args.people_file)
     if no_mail:
         raise Stop(EXIT_ARGS, "args", f"사람 파일에 메일 주소가 없는 분이 있어 참석자로 못 넣는다: {', '.join(no_mail)}. 다음: 주소록으로 그분을 다시 "
                                       "찾거나 사람에게 주소를 받아 --to 로 준다")
-    bad = [a for a in given_ + [p.email for p in people] if not ADDRESS.fullmatch(a)]
+    attendees = ep_command.split_addresses([*(args.to or ()), *emails])
+    bad = [a for a in attendees if not ADDRESS.fullmatch(a)]
     if bad:
         raise Stop(EXIT_ARGS, "args", f"메일 주소의 꼴이 아니다: {', '.join(bad)}. 다음: 그분의 메일 주소(아이디@도메인)를 주거나 주소록의 사람 파일을 "
                                       f"{ep_command.PEOPLE_FLAG} 로 준다 — Teams 는 참석자를 메일 주소로만 받는다")
-    out: dict[str, str] = {}
-    for a in given_ + [p.email for p in people]:
-        out.setdefault(a.casefold(), a)                 # 먼저 준 꼴이 남는다
-    return list(out.values())
+    return attendees
 
 
 def teams_link(args, agenda) -> tuple[str, dict]:
@@ -1139,6 +1128,7 @@ def teams_word(where: str, form: dict) -> str:
 BAD_URL = f"일정 앱 주소(…/calperson<NN>.nsf)가 든 주소가 아니다. {NEXT_URL}"
 SAVE_UNREAD = "이 주소로 내 일정함을 못 읽었다({why}). " + NEXT_URL
 DEFAULT_UNREAD = "기본 일정 앱 주소({url})로 내 일정함이 안 읽힌다({why}) — 일정 DB 가 다른 서버에 있는 사람이다. " + NEXT_URL
+HOME_UNREAD = "일정함 목록이 댄 내 일정 앱 주소({url})로 내 일정함이 안 읽힌다({why}). " + NEXT_URL
 
 
 def app_url(args, agenda) -> tuple[str, bool]:
@@ -1171,31 +1161,44 @@ def remember(agenda, reader, url: str) -> dict:
     return {"saved": str(save_url(url)), "url": url}
 
 
-def default_reads(agenda, reader, url: str) -> None:
-    """잰 기본 주소가 이 사람의 일정함을 드나 — 다른 서버에 일정이 있는 사람이면 Stop(주소)으로 주소를 받게 한다."""
-    why = book_unread(agenda, reader)
+def default_home(agenda, reader, url: str, session):
+    """잰 기본 주소로 선 판의 읽는 손 — 기본 주소로 일정함 목록을 물어 내 줄이 대는 제 주소(``Reader.home_url``)를 받는다.
+    기본 주소가 곧 제 주소면 그대로다. 다르면 그 주소로 손을 옮기고, 내 일정함이 읽히면 remember 와 같은 파일에 남긴다(다음 판은
+    남긴 주소로 바로 간다). 목록이 안 읽히거나 내 줄이 서버 · DB 를 안 대거나 그 주소로 안 읽히면 Stop(주소) — 사람에게 주소를 받는다.
+    끊긴 세션은 올린다(``book_unread`` 와 같은 갈래)."""
+    try:
+        home = reader.home_url()
+    except agenda.SessionExpired:
+        raise
+    except agenda.CalendarError as exc:
+        raise Stop(EXIT_URL, "url", DEFAULT_UNREAD.format(url=url, why=exc)) from exc
+    if home == reader.url:
+        return reader
+    moved = agenda.Reader(home, session)
+    why = book_unread(agenda, moved)
     if why is not None:
-        raise Stop(EXIT_URL, "url", DEFAULT_UNREAD.format(url=url, why=why)) from why
+        raise Stop(EXIT_URL, "url", HOME_UNREAD.format(url=home, why=why)) from why
+    save_url(home)
+    return moved
 
 
-def run(args, session: pathlib.Path) -> dict:
-    """명령 하나의 판 — 일정 앱 주소를 고르고 그 명령의 손에 넘긴다. 세션은 부른 쪽이 쥐어 준다."""
-    agenda = load("agenda", HERE)
+def run(args, session: pathlib.Path, agenda) -> dict:
+    """명령 하나의 판 — 일정 앱 주소를 고르고 그 명령의 손에 넘긴다. 세션과 일정 손은 부른 쪽이 쥐어 준다."""
     url, by_default = app_url(args, agenda)
     today = datetime.now(agenda.KST).date()
     reader = agenda.Reader(url, session)
     if args.command == "remember":
         return remember(agenda, reader, url)
     if by_default:
-        default_reads(agenda, reader, url)
+        reader = default_home(agenda, reader, url, session)
     if args.command in READ_HANDS:
         return READ_HANDS[args.command](args, agenda, reader, today)
     start = fingers(args)
     if start == "new":
-        return add_hand(args, agenda, reader, url, session)
+        return add_hand(args, agenda, reader)
     if args.command in ("preview", "edit"):
-        return edit_hand(args, agenda, reader, url, session)
-    return delete_hand(args, agenda, reader, url, session)
+        return edit_hand(args, agenda, reader)
+    return delete_hand(args, agenda, reader)
 
 
 def calendars_of(args, agenda, reader, today: date) -> dict:
@@ -1219,7 +1222,7 @@ def show_of(args, agenda, reader, today: date) -> dict:
                    reader.unread, holidays, holidays_failed, unseen) if hours else None
     out = show_answer(agenda, today, first, last, mine, shared if shared_asked(args, picked) else None,
                       people_answer(seen, unseen) if args.people_file else None, failed, reader.unread, holidays, holidays_failed, free)
-    fit_days(out, last, again_args(args))
+    fit_days(out, show_more(last, args))
     return out
 
 
@@ -1323,20 +1326,20 @@ DUE_THEN = "넣을 때는 이 답의 title · start · end 를 add 의 --title �
 NOTICE_ASKED = "일정 앱이 「참석자께 알릴까」를 물었다 — 알림은 안 보냈다"
 
 
-def add_hand(args, agenda, reader, url: str, session) -> dict:
-    """새 일정 — 기한이면 알림 자리를 고르고, 판을 짓고, preview 면 판을 내고, 보인 판과 같고 아직 없으면 넣는다."""
+def add_hand(args, agenda, reader) -> dict:
+    """새 일정 — 기한이면 알림 자리를 고르고, 판을 짓고, preview 면 판을 내고, 이미 있으면 그 일정을, 보인 판과 같으면 넣는다."""
     how = due_place(args, agenda, reader)
-    view, w, clash = plan_new(args, agenda, reader)
+    view, w, own = plan_new(args, agenda, reader)
     if args.command == "preview":
         if how:                          # 판 밖의 덧말이라 key 에 안 든다
             view["due"] = {"how": how, "then": DUE_THEN}
         return view
-    if shown_changed(view, args.confirm):
-        return word_answer("moved", preview=view)
-    if view["already"]:
+    if view["already"]:                  # 열쇠보다 먼저 — 넣기가 선 뒤 다시 받은 부름은 판이 달라졌어도 이미 든 그 일정이다
         return word_answer("already", event=view["already"])
-    got = agenda.register(url, session, w, reader=reader, shown_clash={agenda.event_ref(e) for e in clash})
-    return ended_answer(agenda, ADDED_STATE[got.state], got.event)
+    if shown_changed(view, args.confirm):
+        return word_answer(STALE, preview=view)
+    got = agenda.register(reader, w, own)
+    return ended_answer(agenda, got.state, got.event)
 
 
 def due_place(args, agenda, reader) -> str:
@@ -1349,19 +1352,16 @@ def due_place(args, agenda, reader) -> str:
     return how
 
 
-def edit_hand(args, agenda, reader, url: str, session) -> dict:
-    """내 일정 한 건 고치기 — 판을 짓고, preview 거나 줄이 바뀌었거나 없으면 판을 내고, 보인 판과 같고 거절이 아니면 고친다."""
-    view = plan_edit(args, agenda, reader)
-    if args.command == "preview" or view["state"] in ("moved", "gone"):
+def edit_hand(args, agenda, reader) -> dict:
+    """내 일정 한 건 고치기 — 판을 짓고, preview 거나 이미 고쳐졌거나 줄이 바뀌었거나 없으면 판을 내고, 보인 판과 같고 거절이 아니면 고친다."""
+    view, target = plan_edit(args, agenda, reader)
+    if args.command == "preview" or view["state"] in ("already", STALE, "gone"):
         return view if args.command == "preview" else {**view, **word_answer(view["state"])}
     if shown_changed(view, args.confirm):
-        return word_answer("moved", preview=view)
+        return word_answer(STALE, preview=view)
     if view["state"] == "refused":
-        return {"state": "refused", "reason": view["reason"], "state_word": view["state_word"]}
-    try:
-        got = agenda.edit(url, session, agenda.Seen.parse(args.handle), change_of(args, agenda), reader=reader)
-    except agenda.ChangeRefused as exc:
-        return refused_answer(exc)
+        return refused_answer(view["reason"])
+    got = agenda.edit(reader, *target)
     out = ended_answer(agenda, EDITED_STATE[got.state], got.event)
     if got.place is not None:
         out["place"] = got.place
@@ -1370,12 +1370,12 @@ def edit_hand(args, agenda, reader, url: str, session) -> dict:
     return out
 
 
-def delete_hand(args, agenda, reader, url: str, session) -> dict:
+def delete_hand(args, agenda, reader) -> dict:
     """내 일정 한 건 지우기 — 손잡이가 곧 열쇠다(보인 줄이 바뀌었으면 손이 안 지운다)."""
     try:
-        got = agenda.delete(url, session, agenda.Seen.parse(args.handle), reader=reader)
+        got = agenda.delete(reader, agenda.Seen.parse(args.handle))
     except agenda.ChangeRefused as exc:
-        return refused_answer(exc)
+        return refused_answer(exc.reason, str(exc))
     return ended_answer(agenda, REMOVED_STATE[got.state], got.event)
 
 
@@ -1384,9 +1384,10 @@ def ended_answer(agenda, state: str, event) -> dict:
     return word_answer(state, event=row(agenda, event) if event else None)
 
 
-def refused_answer(exc) -> dict:
-    """바꾸는 손이 거절한 답 — 까닭과 사람에게 할 말."""
-    return {"state": "refused", "reason": exc.reason, "state_word": KEEP_WORDS.get(exc.reason) or str(exc)}
+def refused_answer(reason: str, said: str = "") -> dict:
+    """거절한 답 — 까닭과 사람에게 할 말(``KEEP_WORDS`` — 표에 없는 까닭이면 손이 올린 말 ``said``). 고칠 판의 거절과 지우는 손의 거절이
+    이것 하나로 답한다."""
+    return {"state": "refused", "reason": reason, "state_word": KEEP_WORDS.get(reason) or said or reason}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -1426,15 +1427,7 @@ def parser() -> argparse.ArgumentParser:
     for name in ("preview", *ENDS):
         a = sub.add_parser(name, help="넣을 꼴 미리 보기 · key(바꾸지 않는다)" if name == "preview" else f"⚠ {ENDS[name].word}",
                            epilog=finger_map(), formatter_class=raw)
-        for s_ in STARTS.values():
-            if s_.takes:
-                a.add_argument(s_.takes, default=None, help=f"출발 — {s_.word}")
-        for c in CHANGES.values():
-            for flag, extra in c.flags:
-                a.add_argument(flag, default=None, **{"help": c.word, **extra})
-        for n in NOT_YET.values():
-            for flag, extra in n.flags:
-                a.add_argument(flag, default=None, **{"help": f"아직 없다 — {n.word}", **extra})
+        ep_command.add_table_args(a, STARTS, CHANGES, NOT_YET)
         if name in ENDS and ENDS[name].confirm:
             a.add_argument("--confirm", required=True, help="preview 의 key — 사람이 본 판")
     return p
@@ -1471,20 +1464,19 @@ GUARDS = {   # 명령 → 세션 앞 거름. find 는 섞인 조건 · 틀린 �
 
 
 def work(args, agenda) -> dict:
-    """명령 하나 — teams-meeting 은 세션 없이 창을 띄우고, 나머지는 세션 앞 거름을 지난 뒤 세션을 쥐고 판을 돈다."""
+    """명령 하나 — teams-meeting 은 세션 없이 창을 띄우고, 나머지는 세션 앞 거름 뒤 세션 한 판(``ep_command.guarded_session``)을 돈다."""
     if args.command == "teams-meeting":
         return teams_meeting(args, agenda)   # 일정 앱 · 세션에 안 닿는다 — 창 하나를 띄울 뿐이다
-    if args.command in GUARDS:
-        GUARDS[args.command](args, agenda)
-    return ep_session.session_first(lambda f: run(args, f), expired=(agenda.SessionExpired, agenda.SessionMissing),
-                                    file_first=args.command not in MUTATING)
+    return ep_command.guarded_session(args, GUARDS, lambda a, f: run(a, f, agenda), (agenda.SessionExpired, agenda.SessionMissing),
+                                      MUTATING, agenda)
 
 
 def main() -> int:
-    """명령 입구 — 인자를 읽고 일정 손을 실어 ``work`` 의 답을 JSON 하나로 찍는다(종료 값은 ``ep_command.finish``)."""
+    """명령 입구 — 인자를 읽고 일정 손을 실어 ``work`` 의 답을 JSON 하나로 찍는다(``ep_command.finish`` — 답의 끝 낱말 moved 는 종료 4)."""
+    ep_command.utf8_out()
     args = parser().parse_args()
     return ep_command.finish(lambda agenda: work(args, agenda), "agenda", HERE, indent=INDENT, app_error="CalendarError",
-                             args_errors=("CalendarConfigError",))   # 설정 · 인자가 틀린 것은 2
+                             args_errors=("CalendarConfigError",), stale=STALE)   # 설정 · 인자가 틀린 것은 2
 
 
 if __name__ == "__main__":

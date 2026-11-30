@@ -6,8 +6,9 @@
 
 ## 무엇을 하나 — 사람이 보는 것
 
-스캔 한 판은 사람이 메일함을 보는 때에만 돈다 — 일일 보고의 시계가 보고 시각에 청하거나, 대화에서 보고 · 정리를 청하셔서 돌린다. 작업 스케줄러에
-몇 분마다 걸지 않는다 — 메일 서버에 닿는 때를 사람이 보는 때로 줄인다. 판은 회사 메일 손의 읽는 명령으로 메일함의 메일 머리를 받아 사용자 폴더
+스캔 한 판은 기본으로 사람이 메일함을 보는 때에만 돈다 — 일일 보고의 시계가 보고 시각에 청하거나, 대화에서 보고 · 정리를 청하셔서 돌린다.
+메일 서버에 닿는 때를 사람이 보는 때로 줄인다. 몇 분마다 읽기를 바라는 사용자는 작업 스케줄러의 예약을 켠다(`scan.py register` — 아래
+「스캔 예약」). 판은 회사 메일 손의 읽는 명령으로 메일함의 메일 머리를 받아 사용자 폴더
 `mailbox-scan/` 에 쌓고, 지난 모습과 견줘 새 메일과 사람이 한 일(연 · 옮긴 · 지운 메일)을 적는다. 메일함 · 본문 · 모델에는 안 닿는다.
 
 스캔은 이 일 하나만 한다 — 모델도 보고도 창도 모르고, 다른 프로그램이 청할 때 한 판을 돌려 주고 지금 모습을 읽게 내줄 뿐이다(아래 「약속」의
@@ -15,7 +16,7 @@
 
 사람이 보는 것은 둘이다.
 
-- **status** — 대화에서 「스캔 어때」 하시면 `scan.py status` 가 마지막 판 · 멈췄으면 까닭과 다음 걸음 · 옛 판이 건 예약이 남았나를 말한다
+- **status** — 대화에서 「스캔 어때」 하시면 `scan.py status` 가 마지막 판 · 멈췄으면 까닭과 다음 걸음 · 걸린 예약(켠 것 · 옛 판의 것)을 말한다
 - **읽기** — 일일 보고 · 메일함 정리 · 대화가 쌓인 것을 `reader.py` 로 잘라 읽는다(지난번 뒤 온 메일 · 그 사이 사람이 한 일)
 
 ## 조각의 지도
@@ -31,40 +32,42 @@
 <!-- drawn:piece-map · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 | 조각 | 맡은 일 | 싣는 곁 조각 | 다른 스킬에서 싣는 것 |
 |---|---|---|---|
-| `scan.py` · 입구 | 메일함 스캔 — 회사 메일 손을 명령으로 불러 메일함의 지금을 사용자 폴더에 쌓는다. | `scan_const` · `scan_round` · `scan_setup` | — |
-| `reader.py` · 입구 | 메일함 스캔이 쌓은 것을 잘라 읽는 명령 — 일일 보고 · 메일함 정리 · 대화가 스캔 파일을 직접 열지 않고 이것만 쓴다. | `hand_lines` · `scan_const` · `scan_diff` · `scan_store` · `scan_time` | — |
-| `scan_round.py` | 스캔 한 판 — 잠금 쥐기 → 판 준비 → (세션을 기다리는 주기면 판 맺기로) 판 하기 → 판 맺기. | `hand_lines` · `scan_const` · `scan_diff` · `scan_hand` · `scan_identity` · `scan_store` · `scan_time` · `scan_words` · `session_login` | — |
-| `scan_identity.py` | 보낸 분에 신원 붙이기 — 스캔이 쌓은 받은 메일의 보낸 분 주소마다 주소록 스킬의 신원 명령이 지은 신원을 지금 모습에 적는다. | `proc_base` · `scan_const` · `scan_diff` · `scan_time` | — |
+| `scan.py` · 입구 | 메일함 스캔 — 회사 메일 손을 명령으로 불러 메일함의 지금을 사용자 폴더에 쌓는다. | `scan_const` · `scan_round` · `scan_setup` · `secretary_base` | — |
+| `reader.py` · 입구 | 메일함 스캔이 쌓은 것을 잘라 읽는 명령 — 일일 보고 · 메일함 정리 · 대화가 스캔 파일을 직접 열지 않고 이것만 쓴다. | `scan_const` · `scan_diff` · `scan_store` · `scan_task` · `scan_time` · `secretary_base` · `task_base` | — |
+| `scan_round.py` | 스캔 한 판 — 잠금 쥐기 → 판 준비 → (세션을 기다리는 주기면 판 맺기로) 판 하기 → 판 맺기. | `hand_answer` · `scan_const` · `scan_diff` · `scan_hand` · `scan_identity` · `scan_store` · `scan_time` · `scan_words` · `session_login` | — |
+| `scan_identity.py` | 보낸 분에 신원 붙이기 — 스캔이 쌓은 받은 메일의 보낸 분 주소마다 주소록 스킬의 신원 명령이 지은 신원을 지금 모습에 적는다. | `proc_base` · `scan_const` · `scan_diff` · `scan_time` · `secretary_base` | — |
 | `scan_diff.py` | 두 지금 모습을 견주어 바뀜을 짓고, 그 바뀜을 누가 했나(사람 · 비서 · 모름)를 정리 스킬의 기록에 대어 가른다. | `scan_const` · `scan_store` · `scan_time` | — |
-| `scan_setup.py` | 보기 · 끄기 · 거두기 — `scan.py status · unregister · adopt` 의 손(`register` 는 거절만 한다). 메일함 스캔은 작업 스케줄러에 걸지 않는다 — 메일함은 일일 보고의 시계가 보고 시각에 청한 판과 대화의 판에서만 읽는다. | `scan_const` · `scan_store` · `scan_task` · `scan_time` · `scan_words` · `task_base` | — |
-| `scan_hand.py` | 회사 메일 손 이음 — 손(스킬 company-mail 의 `scripts/mail.py`)을 찾고 명령으로 부른다. | `hand_lines` · `proc_base` · `scan_const` | — |
-| `scan_store.py` | 스캔 파일의 자리와 쓰는 법 — 사용자 폴더 · 시각 · 한 번에 바꾸는 쓰기 · 덧붙이는 기록 · 한 판만 도는 잠금. | `scan_const` · `scan_time` | — |
+| `scan_setup.py` | 켜기 · 보기 · 끄기 · 거두기 — `scan.py register · status · unregister · adopt` 의 손. 스캔 예약(`scan_task.TASK_NAME`)은 사용자가 켤 때만 선다 — 켜지 않은 PC 의 메일함은 일일 보고의 시계가 보고 시각에 청한 판과 대화의 판에서만 읽는다. | `scan_const` · `scan_hand` · `scan_store` · `scan_task` · `scan_time` · `scan_words` · `task_base` | — |
+| `scan_hand.py` | 회사 메일 손 이음 — 손(스킬 company-mail 의 `scripts/mail.py`)을 찾고 명령으로 부른다. | `hand_answer` · `proc_base` · `scan_const` | — |
+| `scan_store.py` | 스캔 파일의 자리와 쓰는 법 — 사용자 폴더 · 시각 · 한 번에 바꾸는 쓰기 · 덧붙이는 기록 · 한 판만 도는 잠금. | `scan_const` · `scan_time` · `secretary_base` | — |
 | `scan_words.py` | 스캔 한 판의 말 — 판 끝 한 줄 · 판의 갈래와 끝 낱말 · 세션을 기다리는 주기의 말. 바깥에 안 닿고 셈은 안 한다. | `scan_const` · `scan_time` | — |
-| `hand_lines.py` | 회사 메일 손의 글 풀기 — 손(스킬 company-mail 의 `scripts/mail.py`)이 찍은 사람용 글을 메일 머리 · 폴더 · 규칙으로 푼다. | `scan_const` | — |
+| `hand_answer.py` | 회사 메일 손의 답 받기 — 손(스킬 company-mail 의 `scripts/mail.py`)이 `--json` 으로 낸 답의 칸을 메일 머리 · 폴더 · 규칙으로 옮긴다. | `scan_const` | — |
+| `scan_task.py` | 스캔 예약 — 작업 하나(`TASK_NAME`)가 몇 분마다 `scan.py run` 을 창 없이(pythonw) 부르게 정의를 짓고, 걸린 정의를 되읽는다. | `scan_const` · `task_base` | — |
 | `scan_time.py` | 스캔의 시각 — 저장은 UTC ISO 8601(사전순이 시간순이다), 보이기는 서울(+09:00 고정 — `zoneinfo` 는 윈도에서 `tzdata` 가 따로 들어 안 쓴다). 파일 · 프로세스에 안 닿는다. | `scan_const` | — |
-| `session_login.py` | 사내 세션 파일의 자리 — 회사 메일 손이 쓰는 세션 파일이 어디 있나를 댄다. | `scan_const` | — |
+| `session_login.py` | 사내 세션 파일의 자리 — 회사 메일 손이 쓰는 세션 파일이 어디 있나를 댄다. | `scan_const` · `secretary_base` | — |
 | `scan_const.py` | 메일함 스캔의 이름 붙은 값 — 자리 · 파일 이름 · 상한 · 주기. 스캔 스크립트가 다 여기서 읽는다. | `hand_facts` | — |
-| `scan_task.py` | 옛 스캔 작업의 이름과 인자 — 옛 판은 작업 하나(`TASK_NAME`)가 몇 분마다 `scan.py run` 을 창 없이 부르게 걸었다. | `task_base` | — |
-| `hand_facts.py` | 메일함 스캔이 기대는 형제 스킬의 사실 — 회사 메일 손의 자리 · 종료 값 · 시한, 로그인이 사는 스킬, 사내 세션의 답 낱말, 세션이 끊겼을 때 사람에게 이를 다음 걸음. | — | — |
+| `hand_facts.py` | 메일 비서들이 기대는 형제 스킬의 사실 — 회사 메일 손의 자리 · 깃발 · 종료 값 · 멈춘 까닭의 이름 · 시한, 로그인이 사는 스킬, 사내 세션의 답 낱말, 세션이 끊겼을 때 사람에게 이를 다음 걸음. | — | — |
 | `proc_base.py` | 프로세스 바탕 — 곁의 파이썬 손(회사 메일 손 · 형제 스킬의 입구)을 창 없이 · UTF-8 로 띄우는 한 자리. | — | — |
-| `task_base.py` | 작업 스케줄러 바탕 — 비서의 작업 하나를 schtasks · PowerShell 로 걸고 · 묻고 · 지우고 · 정의를 받나 묻고, 그 답을 푼다. | — | — |
+| `secretary_base.py` | 메일 비서 바탕 — 메일 비서 스킬 넷(메일함 정리 · 메일함 스캔 · 업무 파악 · 일일 보고)이 함께 기대는, 바뀔 수 있는 사실: 사용자 폴더 · 받은 글 풀기 · 표준 출력의 UTF-8 · 형제 스킬의 자리. | — | — |
+| `task_base.py` | 작업 스케줄러 바탕 — 비서의 작업 하나를 schtasks · PowerShell 로 걸고 · 묻고 · 지우고, 그 답을 푼다. | — | — |
 
 **입구에서 내려가는 나무** — 줄마다 조각과 그 머리말 첫 문장. 한 조각은 처음 닿은 자리에서만 펴고 다시 닿으면 `↑` 로 가리킨다. 클래스는 메서드를 그 아래에 든다. `←` 뒤는 그 조각을 부르는 다른 스킬이다. 인스턴스를 거친 부름은 이어지지 않는다.
 
 - `main` — 읽는 명령의 입구 — 스캔을 열어 하위 명령에 나눈다.
+  - `secretary_base.utf8_out` — 표준 출력을 UTF-8 로 다시 잡는다 — 한글 Windows 의 cp949 콘솔이 리디렉션 · 파이프에서 한글을 깨지 않게. 창 없는 파이썬(pythonw)은 표준 출력이 없어 그대로 둔다.
   - `parser` — 명령줄의 꼴 — 하위 명령 · 인자 · 도움말.
     - `span_word` — 몇 시간 전의 한 구절 — 하루 단위면 「N일쯤 전」.
   - `moment` — 「YYYY-MM-DD HH:MM」 · 「YYYY-MM-DD」(서울) → 시각. 없으면 `default`. 꼴이 틀리면 argparse 의 오류로 나간다.
   - `scan_time.now` — 지금(UTC).
   - `open_scan` — 읽는 명령 한 번이 쥘 스캔 — 스캔 파일이 없거나 못 읽으면 그렇다고 찍고 종료 값 3.
-    - `scan_store.load_state` — 지금 모습 한 장 — (판, 깨진 까닭). 파일이 없으면 (None, ""), 글이 깨졌거나 꼴 번호가 다르면 (None, 까닭) — 메일함에서 다시 지어도 되는 판. 있는데 못 읽었으면(다른 손이 쥐었다) `Unreadable` 이 그대로 나간다 — 그 판을 깨진 것으로 읽어 다시 지으면 그날 띄운 보고 · 보낸 메일의 기록이 사라져 두 번 띄우고 두 번 보낸다.
+    - `scan_store.load_state` — 지금 모습 한 장 — (판, 깨진 까닭). 파일이 없으면 (None, ""), 글이 깨졌거나 꼴 번호가 다르면 (None, 까닭) — 메일함에서 다시 지어도 되는 판. 있는데 못 읽었으면(다른 손이 쥐었다) `Unreadable` 이 그대로 나간다 — 그 판을 깨진 것으로 읽어 다시 지으면 메일마다 처음 본 때 · 이음점 · 끊긴 세션의 기다림이 사라진다.
       - `read_json` — 스캔 자리의 JSON 파일 한 장 — 답은 셋이다: 없으면 None · 읽었으면 그 dict · 있는데 못 읽었으면 `Unreadable`. 꼴 번호는 부르는 쪽이 본다.
         - `_read_bytes` — 파일 그대로 — 없으면 FileNotFoundError, 있는데 못 읽으면 `Unreadable`. ⚠ 윈도에서는 다른 프로세스가 그 파일을 새 판으로 바꿔 끼우는 그 순간 읽기가 PermissionError 로 진다 — 쓰는 쪽(`_swap`)이 기다리는 것과 같은 수만큼 기다려 다시 읽는다.
           - `Unreadable` — 파일은 있는데 못 읽었다 — 「없다」가 아니다.
         - ↑ `Unreadable`
       - ↑ `Unreadable`
     - `scan_store.scan_dir` — 사용자 폴더 안의 스캔 자리 — `make` 면 없을 때 만든다.
-      - `home` — 사용자 폴더 — `MAIL_SECRETARY_HOME` 이 있으면 그 자리, 없으면 `%LOCALAPPDATA%\mail-secretary`(이름의 원본과 사본은 scan_const 「자리」).
+      - `secretary_base.home` — 사용자 폴더 — `MAIL_SECRETARY_HOME` 이 있으면 그 자리, 없으면 `%LOCALAPPDATA%\mail-secretary`.
     - ↑ `scan_store.Unreadable`
     - `Scan` — 읽는 명령 한 번이 쥐는 것 — 지금 모습 · 지금.
     - ↑ `scan_time.now`
@@ -81,6 +84,18 @@
           - ↑ `scan_time.seoul`
         - ↑ `scan_time.parse`
         - ↑ `scan_time.seoul`
+        - `knock_words` — 세션이 끊긴 뒤 다시 두드리는 때의 구절 — 두드리는 것은 켜진 스캔 예약뿐이라, 작업 스케줄러에 걸리고 켜진 예약이 있을 때만 판이 적은 다음 두드림(`next_try`)을 댄다.
+          - ↑ `scan_time.parse`
+          - `task_base.ask` — 작업 스케줄러(schtasks) · PowerShell 을 한 번 띄워 답을 받는다 — 출력은 물을 때 `decode` 로 푼다.
+            - `Answer` — 작업 스케줄러 · PowerShell 한 번의 답 — 종료 값과 받은 그대로의 표준 출력 · 표준 오류. 글자(`out` · `err`)는 읽는 쪽이 물을 때만 푼다 — 종료 값만 보는 쪽이 못 푸는 출력에 넘어지지 않게.
+              - `Answer.out` — 표준 출력을 푼 글자.
+                - `decode` — 작업 스케줄러 · PowerShell 의 출력 — UTF-16(BOM · 0 바이트)이나 UTF-8, 아니면 콘솔의 OEM 코드 페이지(한글 윈도는 949)다.
+              - `Answer.err` — 표준 오류를 푼 글자.
+                - ↑ `decode`
+          - `task_base.query_command` — 걸린 작업의 정의를 묻는 schtasks 명령줄.
+          - `task_base.is_enabled` — 걸린 정의(`read_definition`)가 켜진 작업인가 — 작업 스케줄러가 「꺼짐」으로 적은 것만 거짓(칸이 없으면 켜짐이 기본이다).
+          - `task_base.read_definition` — 작업 스케줄러가 돌려준 정의(XML)에서 사람에게 말할 것 — 설명 · 간격 · 켜짐 · 한 번에 하나 · 부르는 인자.
+          - ↑ `scan_time.seoul`
         - `place_name` — 자리를 손의 말로 — 받은편지함 · 보낸편지함 · 「폴더 <경로>」.
   - `cmd_new` — new — 그 시각 뒤 새 메일(때나 스캔이 처음 본 때가 그 뒤)을 지금 자리 · 읽음과 함께 새것부터 보인다.
     - ↑ `moment`
@@ -151,7 +166,6 @@
     - `full_counts` — 판 기록에서 메일함 전체를 다 본 판마다 센 받은편지함 \[통 수, 안 읽음\](옛것부터) — 스캔(`scan_round.inbox_count`)이 그 판에 실은 셈이다.
       - ↑ `scan_time.parse`
     - `rule_target_lines` — 규칙이 채우는 폴더 — 폴더로 옮기는 규칙의 폴더마다 수 · 지금 폴더 목록에 있나 · 규칙 수.
-      - `hand_lines.rule_folder` — 규칙 글(`parse_rules` 의 text) → 그 규칙이 메일을 옮기는 폴더의 경로. 폴더로 옮기지 않는 규칙이면 None. 동작 칸은 조건 뒤에 서므로 마지막 표지에서 자른다 — 조건 값에 그 낱말이 들어도 안 헷갈린다.
       - ↑ `place_name`
       - ↑ `count_word`
     - `folder_age_lines` — 폴더마다 가장 새 메일의 때 — 옛것부터, 메일 없는 폴더가 맨 앞.
@@ -161,6 +175,7 @@
       - ↑ `count_word`
     - ↑ `framed`
 - `main` — 명령 입구 — 받은 하위 명령을 그 손에 나눈다.
+  - ↑ `secretary_base.utf8_out`
   - `parser` — 명령줄의 꼴 — 하위 명령 · 인자 · 도움말.
   - `scan_round.cmd_run` — 한 판(`scan.py run`) — 판 하나의 잠금을 쥐고(`--wait` 면 그 초 안에서 앞 판을 기다려) 판을 맡긴다(`play`). 못 쥐면 「건너뛰었다」를 판 기록에 적고, 판이 기대는 파일을 못 읽으면 판 기록에만 적고 멈춘다(`unread`). 종료 값 — 0 됐다(앞 판이 돌아 건너뛴 것도) · 1 멈췄다.
     - ↑ `scan_store.scan_dir`
@@ -189,7 +204,7 @@
       - ↑ `scan_time.seoul`
     - `scan_words.busy_words` — 앞 판이 돌아 이번 주기를 건너뛴 한 줄 — 앞 판의 시작 때와 함께.
       - ↑ `scan_time.seoul`
-    - `play` — 판 하나를 엮는다 — 지금 모습 · 손 · 손의 능력을 갖추고, 세션을 기다리는 주기면 판 없이 맺고, 아니면 판을 하고 맺는다.
+    - `play` — 판 하나를 엮는다 — 지금 모습 · 손을 갖추고, 세션을 기다리는 주기면 판 없이 맺고, 아니면 판을 하고 맺는다.
       - `ready_state` — 판이 고칠 지금 모습 — 글이 깨진 판은 `.broken` 으로 옮겨 두고 새로 시작한다.
         - ↑ `scan_store.load_state`
         - ↑ `scan_words.waited_note`
@@ -214,7 +229,7 @@
             - ↑ `scan_store.read_jsonl`
             - ↑ `scan_store.Unreadable`
             - `scan_store.rewrite_jsonl` — 기록을 새로 쓴다(오래된 줄을 접을 때) — 새 파일에 다 쓴 뒤 바꿔 끼운다.
-              - `_temp_of` — 쓰는 쪽마다 따로인 새 파일 — 두 프로세스가 같은 파일을 함께 쓰면(스캔 판과 창 곁의 손) 한 이름의 새 파일을 서로 비우고 옮겨, 반쯤 써진 판이 제자리에 서거나 한쪽이 FileNotFoundError 로 진다.
+              - `_temp_of` — 쓰는 쪽마다 따로인 새 파일 — 두 프로세스가 같은 파일을 함께 쓰면 한 이름의 새 파일을 서로 비우고 옮겨, 반쯤 써진 판이 제자리에 서거나 한쪽이 FileNotFoundError 로 진다.
               - `_swap` — 다 쓴 새 파일을 제자리에 바꿔 끼운다.
                 - `SwapFailed` — 새 판을 다 썼는데 바꿔 끼우지 못했다 — 읽는 쪽이 오래 쥐고 있다.
           - `scan_store.write_json` — 새 파일에 다 쓰고 디스크에 내린 뒤 한 번에 바꿔 끼운다(`_swap`) — 반쯤 써진 판은 어디에도 안 선다.
@@ -226,234 +241,209 @@
       - `session_back` — 세션이 끊긴 뒤 이번 주기에 두드려도 되나 — (돈다, 끊긴 때, 다음 두드림). 세션 파일이 끊긴 뒤 새로 쓰였거나 다음 두드림 때가 왔거나 `--now` 면 돈다.
         - ↑ `scan_time.parse`
         - `session_login.session_file` — 손이 쓰는 세션 파일의 자리 — `MAILBOX_COOKIES`, 없으면 형제 스킬 ep-login 의 받는 손 곁 `places.json` 의 기본 자리. 모르면 None.
+          - `secretary_base.skills_root` — 그 파일(`<뿌리>/<스킬>/<폴더>/<파일>`)의 스킬과 형제 스킬이 나란히 선 스킬 뿌리 — 설치가 스킬을 한 부모 폴더에 나란히 깐다.
       - `scan_words.waiting_words` — 세션이 끊겨 이번 판을 안 도는 까닭과 다음 걸음.
         - ↑ `scan_time.seoul`
-      - `read` — 판 하기 한 번 — 손의 능력을 보고, 「list --since」 없는 옛 손이면 판을 안 하고, 아니면 판을 한다(`sweep`). `since` 는 시간의 상한을 잴 시작이다(`Run`). 내는 것 — (판의 끝, 그 셈).
-        - `hand_probe` — 손이 받는 명령(`list --since` · `serve`) — 손 파일이 바뀌었을 때만 손에 묻고 지금 모습에 적는다.
-          - `scan_hand.has_since` — 「list --since」를 받는 판인가 — 손의 `list --help` 에 그 깃발이 서나로 묻는다(그 깃발이 없는 옛 판의 손이 깔린 PC 도 있다).
-            - `call` — 손 한 번 — 종료 값 · 표준 출력의 줄 · 0 이 아닐 때의 까닭. 표준 오류(손의 경고)는 안 읽는다.
-              - `proc_base.run_python` — 곁의 파이썬 스크립트 한 번 — 창 없이 · UTF-8 로 띄워 출력을 받는다.
-                - `python_argv` — 곁의 파이썬 스크립트를 지금 파이썬으로 부르는 명령줄 — `-X utf8 -I`(UTF-8 · 사용자 자리의 모듈을 안 싣는다).
-                - `utf8_env` — 띄운 파이썬이 출력을 UTF-8 로 내게 하는 환경 — 지금 환경에 `PYTHONIOENCODING` 만 얹는다.
-                - `quiet` — 창 없는 실행(작업 스케줄러의 pythonw)에서 띄운 손 · 손이 띄우는 node 가 콘솔 창을 안 띄우게 하는 `subprocess` 인자 — 창 없는 콘솔을 준다.
-              - `_timed_out` — 시한을 넘긴 손의 답 — 손의 종료 1 과 같게, 까닭은 시한이다.
-                - `Called` — 손 한 번의 답 — 종료 값 · 표준 출력의 줄 · 0 이 아닐 때의 까닭 · 물은 명령.
-              - `_called` — 손의 종료 값 · 표준 출력 → `Called`. 출력을 UTF-8 로 못 풀면 `ShapeError`.
-                - `hand_lines.ShapeError` — 손의 글이 이 파일이 아는 꼴이 아니다 — 메일의 글은 싣지 않고 어느 명령의 몇째 줄인지만 댄다.
-                - ↑ `Called`
-          - `scan_hand.has_serve` — 명령 여럿을 한 프로세스로 받는 판인가(`serve`) — 없는 옛 판의 손이면 명령마다 `call` 로 부른다.
-            - ↑ `call`
-        - `Run` — 한 판의 셈 — 손 부르기 · 받은 줄 · 시간의 상한. 손이 `serve` 를 받으면 판 내내 손 하나에 잇달아 묻고(`H.Served`), 옛 판의 손이면 명령마다 띄운다(`H.call`) — 어느 쪽이든 메일함에 가는 요청과 그 차례는 같다.
-          - `scan_hand.Served` — 손 하나(`mail.py serve`)를 판 내내 띄워 두고 명령을 하나씩 묻는다 — 명령마다 파이썬을 새로 안 띄운다.
-            - `Served._start` — 손 하나를 `serve` 로 띄우고 그 답을 큐로 받는 일꾼을 세운다.
-              - ↑ `proc_base.python_argv`
-              - ↑ `proc_base.utf8_env`
-              - ↑ `proc_base.quiet`
-              - `_read_answers` — 손의 답을 하나씩 큐에 넣는다 — (머리, 몸) · 답 머리가 아닌 줄이 오면 그 줄부터 끝까지의 바이트 · 끝(답이 다 오기 전의 끝 포함)이면 None.
-            - `Served._drop` — 손을 거둔다 — 그 손의 종료 값(거둬서 끝났으면 그 값).
-            - `Served.ask` — 띄워 둔 손에 명령 하나를 묻는다 — 답의 꼴과 뜻은 `call` 과 같다.
-              - ↑ `Served._drop`
-              - ↑ `Served._start`
+      - `Run` — 한 판의 셈 — 손 부르기 · 받은 줄 · 시간의 상한. 판 내내 손 하나에 잇달아 묻는다(`H.Served`).
+        - `scan_hand.Served` — 손 하나(`mail.py serve`)를 판 내내 띄워 두고 명령을 하나씩 묻는다 — 명령마다 파이썬을 새로 안 띄운다.
+          - `Served._start` — 손 하나를 `serve` 로 띄우고 그 답을 큐로 받는 일꾼을 세운다.
+            - `proc_base.python_argv` — 곁의 파이썬 스크립트를 지금 파이썬으로 부르는 명령줄 — `-X utf8 -I`(UTF-8 · 사용자 자리의 모듈을 안 싣는다).
+            - `proc_base.utf8_env` — 띄운 파이썬이 출력을 UTF-8 로 내게 하는 환경 — 지금 환경에 `PYTHONIOENCODING` 만 얹는다.
+            - `proc_base.quiet` — 창 없는 실행(작업 스케줄러의 pythonw)에서 띄운 손 · 손이 띄우는 node 가 콘솔 창을 안 띄우게 하는 `subprocess` 인자 — 창 없는 콘솔을 준다.
+            - `_read_answers` — 손의 답을 하나씩 큐에 넣는다 — (머리, 몸) · 답 머리가 아닌 줄이 오면 그 줄부터 끝까지의 바이트 · 끝(답이 다 오기 전의 끝 포함)이면 None.
+          - `Served._drop` — 손을 거둔다 — 그 손의 종료 값(거둬서 끝났으면 그 값).
+          - `Served.ask` — 띄워 둔 손에 명령 하나를 묻는다 — `Called`. 손의 출력을 UTF-8 로 못 풀거나 답의 차례가 어긋나면 `ShapeError`.
+            - ↑ `Served._drop`
+            - ↑ `Served._start`
+            - `Called` — 손 한 번의 답 — 종료 값 · 답의 칸 · 사람에게 찍은 줄 · 0 이 아닐 때의 까닭 · 물은 명령 · 멈춘 까닭의 이름.
+            - `_timed_out` — 시한을 넘긴 손의 답 — 손의 종료 1 과 같게, 까닭은 시한이다.
               - ↑ `Called`
-              - ↑ `_timed_out`
-              - ↑ `_called`
-              - ↑ `hand_lines.ShapeError`
-            - `Served.close` — 표준 입력을 닫아 손이 스스로 끝나게 한다 — 안 끝나면 거둔다.
-          - ↑ `scan_time.now`
-          - `Run.over_budget` — 한 판의 시간 상한(`RUN_BUDGET_S`)을 넘었나.
-          - `Run.hand` — 손에 명령 하나를 묻고 셈한다 — 세션 없음(종료 3)이면 `SessionLost`.
-            - ↑ `scan_hand.call`
-            - `SessionLost` — 손이 종료 3 을 냈다 — 사내 세션이 없다 · 끊겼다.
-          - `Run.close` — 띄워 둔 손을 거둔다.
-          - `Run.seconds` — 이 셈을 세운 뒤 지난 초 — 판 하기(손 부르기 · 풀기 · 견주기)가 다 든다.
-        - ↑ `Ended`
-        - `sweep` — 판을 골라(전체 · 새 메일) 돌리고 손을 거둔 뒤, 손이 멈춘 까닭을 끝 낱말로 바꾼다.
-          - `wants_full` — 이 판이 메일함 전체를 봐야 하나 — `--full` · 지금 모습이 없다 · 전체 판을 해 본 적이 없다 · 전체 주기(`full_every_of`)가 지났다(`--new` 가 아니면).
-            - ↑ `scan_time.parse`
-            - `full_every_of` — 이 판의 전체 주기(분) — 준 것(`--full-every`), 없으면 앞 판이 마지막으로 받아 적은 것(`note_full_every`), 그것도 없으면 기본.
-          - `run_full` — 메일함 전체 판 — 폴더 · 규칙을 받고, 이어 볼 상자를 잇고, 상자를 돌고, 덜 봤으면 다 본 상자를 남기고(그 새 메일은 적는다), 다 봤으면 한 모습으로 합쳐 지난 모습과 견주고 새 지금 모습을 짓는다.
-            - `mailbox_frame` — 폴더 목록과 규칙을 손에서 받는다 — 규칙을 못 받으면 지난 모습의 규칙을 그대로 쓴다.
-              - `HandFailed` — 손이 0 · 3 밖의 종료 값을 냈다 — `said` 가 손의 말이다.
-              - `hand_lines.parse_folders` — 폴더 목록(`folders`) → 폴더 경로들 — 끝 줄이 댄 수와 줄 수를 견준다.
-                - `_bad` — 손의 글이 꼴이 아닌 자리 — 어느 명령의 몇째 줄인지와 까닭만 실은 `ShapeError`.
-                  - ↑ `ShapeError`
-              - `hand_lines.parse_rules` — 메일 규칙 목록(`rules`) → [{unid, text}] — 끝 줄이 댄 수와 줄 수를 견준다.
-                - ↑ `_bad`
-              - `Frame` — 전체 판의 틀 — 폴더 목록 · 규칙 · 규칙을 이번에 읽었나 · 볼 상자들.
-            - `resume` — 이어 볼 상자들 — 다 못 본 판이 남긴 다 본 상자. 폴더 목록이 그 사이 바뀌었으면 버리고 처음부터 본다.
-              - `load_pending` — 다 못 본 판의 다 본 상자들 — 없거나 못 읽으면 None(메일함에서 다시 읽으면 되는 이음 자료라 처음부터 본다). 기한(`PENDING_MAX_MIN`)을 넘은 상자 그림은 버린다.
-                - ↑ `scan_store.read_json`
-                - ↑ `scan_store.Unreadable`
-                - ↑ `scan_time.parse`
-            - `walk_boxes` — 다 본 상자(`done`)를 건너 상자마다 끝까지 읽어 `done` 에 더한다 — 판의 시간 상한을 넘으면 남은 상자는 덜 본 자리다.
-              - `scan_diff.box_key` — 상자의 열쇠 — 폴더면 「folder:<경로>」, 아니면 상자 이름.
-              - `sweep_box` — 상자 하나를 끝까지 읽는다 — 끝을 가르는 법은 `references/DESIGN.md` 「상자 하나를 끝까지」. 내는 것 — {mails, complete, why, said, unfilled, read_at, paged — 한 번에 다 못 받은 상자인가(쪽이 찼거나 둘째 쪽에 줄이 왔다)}.
-                - ↑ `scan_time.stamp`
-                - ↑ `scan_time.now`
-                - `hand_lines.parse_list` — 상자 하나의 한 쪽(`list` · `list --folder` · `list --sent` 에 --count · --start) → 메일 머리와 수.
-                  - ↑ `_bad`
-                  - `Listed` — 한 상자의 한 쪽 — 메일 머리 · 끝 줄이 댄 수 · 보낸 분을 못 채운 폴더 메일 수.
-                  - `_sent` — 보낸편지함 줄 → 메일 머리. 받는 분은 손의 목록이 준 첫 사람(들)이다.
-                    - `_date` — 손이 찍은 때 → 쌓는 꼴(초까지). 분까지인 꼴(폴더 줄)은 「:00」 을 붙여 맞춘다.
-                  - `_received` — 받은편지함 · 폴더 줄(`entry_line`) → 메일 머리. 꼴이 아니면 None.
-                    - `_split_place` — 「자리 · 나머지」 → (상자, 폴더 경로, 나머지). 폴더 경로는 아는 폴더 가운데 가장 긴 것부터 맞추고, 없으면 첫 가름에서 끊는다.
-                    - ↑ `_date`
-                    - `_sender` — 손의 보낸 분 칸(`who_sent`) → 이름 · 주소 · 못 채움.
-            - ↑ `SessionLost`
-            - ↑ `scan_time.stamp`
-            - `save_pending` — 다 본 상자들을 이어 볼 파일에 남긴다 — 다음 판이 잇는다.
-              - ↑ `scan_store.write_json`
-            - `scan_diff.Journal` — 정리 스킬의 기록(`rows` · 옛것부터)과 잡아 둔 채인 바꿈(`held`). 묻는 쪽이 그 바뀜이 일어났을 수 있는 때의 처음(`since`)을 준다 — 그 뒤의 기록만 댄다.
-              - `Journal.load` — 정리 스킬의 기록을 읽는다 — 있는데 못 읽으면 `st.Unreadable` 이 그대로 나간다(판이 멈춘다): 잡아 둔 바꿈을 빈 것으로 읽으면 비서가 하는 중인 옮김을 사람이 한 일로 바뀜 기록에 굳힌다.
-                - ↑ `scan_store.read_jsonl`
-                - ↑ `scan_store.read_json`
-                - ↑ `scan_store.Unreadable`
-              - `Journal._within` — `since` 뒤의 기록 — 때를 못 읽은 기록은 남긴다(사람 탓으로 안 돌린다). `since` 가 없으면 다.
-                - ↑ `scan_time.parse`
-              - `Journal._target` — 그 바꿈이 메일을 보낸 자리 — 옮기기는 받은편지함이나 그 폴더, 휴지통으로는 None(목록에서 사라진다).
-              - `Journal._touches` — 정리 기록 한 줄이 그 메일에 닿았나.
-              - `Journal.mail_by` — 메일 한 통의 바뀜(옮겨짐 `to` · 사라짐 `to=None` · 다시 나타남)을 누가 했나.
-                - ↑ `Journal._touches`
-                - ↑ `Journal._within`
-                - ↑ `Journal._target`
-              - `Journal.folder_by` — 폴더 하나의 생김 · 없어짐을 누가 했나.
-                - ↑ `Journal._within`
-              - `Journal.rule_by` — 규칙 하나의 생김 · 바뀜 · 없어짐을 누가 했나.
-                - ↑ `Journal._within`
-            - ↑ `scan_store.home`
-            - `add_new` — 처음 보는 메일을 지금 모습에 더하고 그 바뀜을 낸다 — 아는 메일은 안 건드린다(바뀜은 전체 판의 견주기가 낸다).
-              - ↑ `scan_time.stamp`
+            - `_called` — 손의 종료 값 · 표준 출력 → `Called`. 출력을 UTF-8 로 못 풀거나, 0 으로 끝났는데 답이 JSON 이 아니면 `ShapeError`. 0 이 아닌 끝의 까닭은 답의 said 첫 줄(멈춘 사실 — 뒤의 「다음:」 걸음은 손을 부른 사람의 몫이다)이고, JSON 이 아닌 출력(손이 싣다가 졌다)은 그 글의 끝 줄(예외)이다.
+              - `hand_answer.ShapeError` — 손의 답이 이 파일이 아는 꼴이 아니다 — 메일의 글은 싣지 않고 어느 명령의 어느 칸인지만 댄다.
+              - ↑ `Called`
+            - ↑ `hand_answer.ShapeError`
+          - `Served.close` — 표준 입력을 닫아 손이 스스로 끝나게 한다 — 안 끝나면 거둔다.
+        - `Run.over_budget` — 한 판의 시간 상한(`RUN_BUDGET_S`)을 넘었나.
+        - `Run.hand` — 손에 명령 하나를 묻고 셈한다 — 세션 없음(종료 3)이면 `SessionLost`.
+          - `SessionLost` — 손이 종료 3 을 냈다 — 사내 세션이 없다 · 끊겼다.
+        - `Run.close` — 띄워 둔 손을 거둔다.
+        - `Run.seconds` — 이 셈을 세운 뒤 지난 초 — 판 하기(손 부르기 · 풀기 · 견주기)가 다 든다.
+      - `sweep` — 판을 골라(전체 · 새 메일) 돌리고 손을 거둔 뒤, 손이 멈춘 까닭을 끝 낱말로 바꾼다.
+        - `wants_full` — 이 판이 메일함 전체를 봐야 하나 — `--full` · 지금 모습이 없다 · 전체 판을 해 본 적이 없다 · 전체 주기(`full_every_of`)가 지났다(`--new` 가 아니면).
+          - ↑ `scan_time.parse`
+          - `full_every_of` — 이 판의 전체 주기(분) — 준 것(`--full-every`), 없으면 앞 판이 마지막으로 받아 적은 것(`note_full_every`), 그것도 없으면 기본.
+        - `run_full` — 메일함 전체 판 — 폴더 · 규칙을 받고, 이어 볼 상자를 잇고, 상자를 돌고, 덜 봤으면 다 본 상자를 남기고(그 새 메일은 적는다), 다 봤으면 한 모습으로 합쳐 지난 모습과 견주고 새 지금 모습을 짓는다.
+          - `mailbox_frame` — 폴더 목록과 규칙을 손에서 받는다 — 규칙을 못 받으면 지난 모습의 규칙을 그대로 쓴다.
+            - `HandFailed` — 손이 0 · 3 밖의 종료 값을 냈다 — `said` 가 손의 말이다.
+            - `hand_answer.folders_of` — 폴더 목록의 답 → 폴더 경로들.
+              - ↑ `ShapeError`
+            - `hand_answer.rules_of` — 메일 규칙의 답 → [{unid, text, folder}] — `folder` 는 폴더로 옮기는 규칙의 받을 폴더, 아니면 None.
+              - ↑ `ShapeError`
+            - `Frame` — 전체 판의 틀 — 폴더 목록 · 규칙 · 규칙을 이번에 읽었나 · 볼 상자들.
+          - `resume` — 이어 볼 상자들 — 다 못 본 판이 남긴 다 본 상자. 폴더 목록이 그 사이 바뀌었으면 버리고 처음부터 본다.
+            - `load_pending` — 다 못 본 판의 다 본 상자들 — 없거나 못 읽으면 None(메일함에서 다시 읽으면 되는 이음 자료라 처음부터 본다). 기한(`PENDING_MAX_MIN`)을 넘은 상자 그림은 버린다.
+              - ↑ `scan_store.read_json`
+              - ↑ `scan_store.Unreadable`
               - ↑ `scan_time.parse`
-              - `scan_diff.new_mail` — 처음 보는 메일 하나 → (지금 모습에 넣을 줄, 바뀜). 사라졌다고 적은 메일이면 「다시 나타남」이다.
-                - ↑ `place`
-                - ↑ `scan_time.parse`
-                - `head` — 바뀜에 실어 두는 메일 머리 — 사라진 뒤에도 읽는 명령이 그 메일을 말할 수 있게.
-                - `opened_before_seen` — 처음 보는 받은 메일이 이미 읽음이고, 지난번 본 때 뒤에 온 메일인가 — 사람이 스캔보다 먼저 연 것이다.
-                  - ↑ `scan_time.mail_time`
-            - `one_picture` — 다 본 상자들을 메일함 한 모습으로 합친다 — 두 상자에 선 메일은 나중에 읽은 상자가 지금 자리다(읽는 사이 옮겨졌다). 내는 것 — (상자마다 읽은 때, 메일 번호마다 메일).
-              - ↑ `scan_diff.box_key`
-            - `compare_picture` — 다 본 메일함을 지난 모습과 견줘 메일 · 폴더 · 규칙의 바뀜을 내고 지금 모습의 메일을 고친다 — 지난 모습이 없으면 바닥만 적는다(첫 판). 내는 것 — (끝 낱말, 바뀜).
-              - ↑ `scan_time.stamp`
-              - ↑ `scan_time.parse`
-              - `scan_diff.compare_folders` — 폴더 목록의 바뀜(생김 · 없어짐)과 바꾼 이를 낸다.
-              - `scan_diff.compare_rules` — 메일 규칙의 바뀜(생김 · 바뀜 · 없어짐)과 바꾼 이를 낸다.
-              - `scan_diff.compare` — 앞 모습(`prev` · 그 판을 보기 시작한 때 `prev_started`)과 이번에 다 본 상자들(`seen` — 메일 번호 → 머리 · `read_at[상자 열쇠]`)을 견준다.
-                - ↑ `new_mail`
-                - ↑ `scan_time.parse`
-                - ↑ `place`
-                - ↑ `head`
-                - `recalled` — 보낸 메일을 회수했나 — 수신상태 낱말에 「회수」가 든다.
-                - ↑ `box_key`
-            - `new_picture` — 다 본 판의 새 지금 모습 — 메일함의 그림(때 · 폴더 · 규칙 · 상자마다 읽은 때) · 이음점 · 다 본 때를 적는다.
+          - `walk_boxes` — 다 본 상자(`done`)를 건너 상자마다 끝까지 읽어 `done` 에 더한다 — 판의 시간 상한을 넘으면 남은 상자는 덜 본 자리다.
+            - `scan_diff.box_key` — 상자의 열쇠 — 폴더면 「folder:<경로>」, 아니면 상자 이름.
+            - `sweep_box` — 상자 하나를 끝까지 읽는다 — 끝을 가르는 법은 `references/DESIGN.md` 「상자 하나를 끝까지」. 내는 것 — {mails, complete, why, said, unfilled, read_at, paged — 한 번에 다 못 받은 상자인가(쪽이 찼거나 둘째 쪽에 줄이 왔다)}.
               - ↑ `scan_time.stamp`
               - ↑ `scan_time.now`
-              - `latest_cursor` — 다 본 메일함에서 다시 잡은 이음점 — 자리를 확인 중이 아닌 메일 가운데 가장 늦은 때(지금보다 뒤면 지금). 때 있는 메일이 없으면 None.
-                - `not_ahead` — 메일의 때 글자를 지금보다 뒤가 아니게 — 앞날의 때를 단 메일 하나가 이음점을 앞질러 보내 그 사이 메일을 놓치지 않게.
-                  - ↑ `scan_time.seoul`
-            - `drop_pending` — 다 본 판이 이어 볼 파일을 걷는다.
-          - `run_new` — 새 메일 판 — 「이 시각 뒤」 쪽을 다 받고, 다 봤나를 가르고, 처음 보는 메일을 더하고, 다 봤으면 이음점을 옮긴다.
-            - `cursor_date` — 「이 시각 뒤」의 시각 — 이음점(가장 늦은 메일의 때)이고, 지금보다 뒤면 지금이다(앞날의 때를 단 메일 하나가 이음점을 앞질러 보내지 않게).
-              - ↑ `scan_time.seoul`
-              - ↑ `scan_time.parse`
-              - ↑ `not_ahead`
-            - `since_pages` — 「이 시각 뒤」 목록을 끝까지(--start 로 이어) 받는다 — 쪽 수의 안전 상한에 닿으면 다 못 본 것이다.
-              - `SincePages` — 「이 시각 뒤」 목록을 끝까지 이어 받은 것 — 메일(번호마다 처음 것) · 쪽마다 댄 총수 · 다 봤나 · 못 내려간 자리 · 가장 늦은 메일.
-              - ↑ `HandFailed`
-              - `hand_lines.parse_since` — 「이 시각 뒤」 목록(`list --since … --start N`) 한 쪽 → 메일 머리 · 끝 줄들이 댄 것. 메일 줄 수를 끝 줄의 차례와 견준다.
-                - `Since` — 「이 시각 뒤」 목록 한 쪽.
-                - ↑ `_bad`
-                - ↑ `_sent`
-                - ↑ `_received`
-            - `saw_all` — 「이 시각 뒤」 목록을 다 봤나 — 손이 다 봤다고 했고, 못 내려간 자리가 없고, 쪽마다 댄 총수가 하나다(받는 사이 목록이 안 바뀌었다).
-            - ↑ `add_new`
-            - ↑ `scan_diff.Journal`
-            - ↑ `scan_store.home`
-            - ↑ `scan_time.mail_time`
-            - ↑ `not_ahead`
-            - ↑ `scan_time.stamp`
-            - `since_short` — 새 메일 판이 덜 본 자리 — 손이 훑는 상한에 닿은 상자마다, 그런 상자 없이 덜 봤으면 받은편지함 하나(목록이 바뀌었나 · 안전 상한).
-              - ↑ `scan_diff.box_key`
+              - `hand_answer.listed_of` — 상자 한 쪽(`list` · `list --folder` · `list --sent`)의 답 → (메일 머리들, 보낸 분을 못 채운 폴더 메일 수 — 보낸편지함 답에는 그 칸이 없어 0).
+                - `mails_of` — 목록의 답 → 메일 머리들. 칸이 없거나 꼴이 다르면 `ShapeError`.
+                  - `mail_of` — 답의 메일 한 통 → 쌓는 메일 머리.
+                    - `_date` — 손이 댄 때 → 쌓는 꼴(초까지). 분까지인 꼴(폴더 보기)은 「:00」 을 붙여 맞춘다.
+                      - ↑ `ShapeError`
+                  - ↑ `ShapeError`
+                - ↑ `ShapeError`
           - ↑ `SessionLost`
-          - `mark_session_lost` — 끊긴 세션을 적는다 — 다음 두드림 때를 두 배씩(상한까지) 늘린다.
+          - ↑ `scan_time.stamp`
+          - `save_pending` — 다 본 상자들을 이어 볼 파일에 남긴다 — 다음 판이 잇는다.
+            - ↑ `scan_store.write_json`
+          - `scan_diff.Journal` — 정리 스킬의 기록(`rows` · 옛것부터)과 잡아 둔 채인 바꿈(`held`). 묻는 쪽이 그 바뀜이 일어났을 수 있는 때의 처음(`since`)을 준다 — 그 뒤의 기록만 댄다.
+            - `Journal.load` — 정리 스킬의 기록을 읽는다 — 있는데 못 읽으면 `st.Unreadable` 이 그대로 나간다(판이 멈춘다): 잡아 둔 바꿈을 빈 것으로 읽으면 비서가 하는 중인 옮김을 사람이 한 일로 바뀜 기록에 굳힌다.
+              - ↑ `scan_store.read_jsonl`
+              - ↑ `scan_store.read_json`
+              - ↑ `scan_store.Unreadable`
+            - `Journal._within` — `since` 뒤의 기록 — 때를 못 읽은 기록은 남긴다(사람 탓으로 안 돌린다). `since` 가 없으면 다.
+              - ↑ `scan_time.parse`
+            - `Journal._target` — 그 바꿈이 메일을 보낸 자리 — 옮기기는 받은편지함이나 그 폴더, 휴지통으로는 None(목록에서 사라진다).
+            - `Journal._touches` — 정리 기록 한 줄이 그 메일에 닿았나.
+            - `Journal.mail_by` — 메일 한 통의 바뀜(옮겨짐 `to` · 사라짐 `to=None` · 다시 나타남)을 누가 했나.
+              - ↑ `Journal._touches`
+              - ↑ `Journal._within`
+              - ↑ `Journal._target`
+            - `Journal.folder_by` — 폴더 하나의 생김 · 없어짐을 누가 했나.
+              - ↑ `Journal._within`
+            - `Journal.rule_by` — 규칙 하나의 생김 · 바뀜 · 없어짐을 누가 했나.
+              - ↑ `Journal._within`
+          - ↑ `secretary_base.home`
+          - `add_new` — 처음 보는 메일을 지금 모습에 더하고 그 바뀜을 낸다 — 아는 메일은 안 건드린다(바뀜은 전체 판의 견주기가 낸다).
             - ↑ `scan_time.stamp`
-          - ↑ `Ended`
-          - ↑ `HandFailed`
-          - ↑ `hand_lines.ShapeError`
-          - `settle` — 손이 답한 판의 지금 모습 — 세션 기다림을 걷고, 다 본 판이면 본 때를 적는다.
+            - ↑ `scan_time.parse`
+            - `scan_diff.new_mail` — 처음 보는 메일 하나 → (지금 모습에 넣을 줄, 바뀜). 사라졌다고 적은 메일이면 「다시 나타남」이다.
+              - ↑ `place`
+              - ↑ `scan_time.parse`
+              - `head` — 바뀜에 실어 두는 메일 머리 — 사라진 뒤에도 읽는 명령이 그 메일을 말할 수 있게.
+              - `opened_before_seen` — 처음 보는 받은 메일이 이미 읽음이고, 지난번 본 때 뒤에 온 메일인가 — 사람이 스캔보다 먼저 연 것이다.
+                - ↑ `scan_time.mail_time`
+          - `one_picture` — 다 본 상자들을 메일함 한 모습으로 합친다 — 두 상자에 선 메일은 나중에 읽은 상자가 지금 자리다(읽는 사이 옮겨졌다). 내는 것 — (상자마다 읽은 때, 메일 번호마다 메일).
+            - ↑ `scan_diff.box_key`
+          - `compare_picture` — 다 본 메일함을 지난 모습과 견줘 메일 · 폴더 · 규칙의 바뀜을 내고 지금 모습의 메일을 고친다 — 지난 모습이 없으면 바닥만 적는다(첫 판). 내는 것 — (끝 낱말, 바뀜).
             - ↑ `scan_time.stamp`
-          - `identity_info` — 손이 답한 판의 끝에 보낸 분 신원을 붙인다(`scan_identity.attach`) — 판 값의 이름을 판 기록의 칸으로 옮긴다.
-            - `scan_identity.attach` — 물을 주소(`wanted`)의 신원을 신원 명령으로 받아 지금 모습의 `senders` 에 적는다 — 「모름」 은 안 적는다.
-              - `wanted` — 신원을 물을 주소 — 받은 메일(보낸편지함 밖)의 보낸 분 모두, 새 메일의 보낸 분이 먼저다.
-              - `find_identity` — 신원 명령의 자리 — `MAILBOX_SCAN_IDENTITY` → 회사 메일 손과 같은 스킬 뿌리. 없으면 None.
-              - `call` — 신원 명령 한 번 — (답, 못 받은 까닭). 답이 꼴이 아니면 (None, 까닭).
-                - ↑ `proc_base.run_python`
-              - ↑ `scan_time.stamp`
+            - ↑ `scan_time.parse`
+            - `scan_diff.compare_folders` — 폴더 목록의 바뀜(생김 · 없어짐)과 바꾼 이를 낸다.
+            - `scan_diff.compare_rules` — 메일 규칙의 바뀜(생김 · 바뀜 · 없어짐)과 바꾼 이를 낸다.
+            - `scan_diff.compare` — 앞 모습(`prev` · 그 판을 보기 시작한 때 `prev_started`)과 이번에 다 본 상자들(`seen` — 메일 번호 → 머리 · `read_at[상자 열쇠]`)을 견준다.
+              - ↑ `new_mail`
+              - ↑ `scan_time.parse`
+              - ↑ `place`
+              - ↑ `head`
+              - `recalled` — 보낸 메일을 회수했나 — 수신상태 낱말에 「회수」가 든다.
+              - ↑ `box_key`
+          - `new_picture` — 다 본 판의 새 지금 모습 — 메일함의 그림(때 · 폴더 · 규칙 · 상자마다 읽은 때) · 이음점 · 다 본 때를 적는다.
+            - ↑ `scan_time.stamp`
+            - ↑ `scan_time.now`
+            - `latest_cursor` — 다 본 메일함에서 다시 잡은 이음점 — 자리를 확인 중이 아닌 메일 가운데 가장 늦은 때(지금보다 뒤면 지금). 때 있는 메일이 없으면 None.
+              - `not_ahead` — 메일의 때 글자를 지금보다 뒤가 아니게 — 앞날의 때를 단 메일 하나가 이음점을 앞질러 보내 그 사이 메일을 놓치지 않게.
+                - ↑ `scan_time.seoul`
+          - `drop_pending` — 다 본 판이 이어 볼 파일을 걷는다.
+        - `run_new` — 새 메일 판 — 「이 시각 뒤」 쪽을 다 받고, 다 봤나를 가르고, 처음 보는 메일을 더하고, 다 봤으면 이음점을 옮긴다.
+          - `cursor_date` — 「이 시각 뒤」의 시각 — 이음점(가장 늦은 메일의 때)이고, 지금보다 뒤면 지금이다(앞날의 때를 단 메일 하나가 이음점을 앞질러 보내지 않게).
+            - ↑ `scan_time.seoul`
+            - ↑ `scan_time.parse`
+            - ↑ `not_ahead`
+          - `since_pages` — 「이 시각 뒤」 목록을 끝까지(--start 로 이어) 받는다 — 쪽 수의 안전 상한에 닿으면 다 못 본 것이다.
+            - `SincePages` — 「이 시각 뒤」 목록을 끝까지 이어 받은 것 — 메일(번호마다 처음 것) · 쪽마다 댄 총수 · 다 봤나 · 못 내려간 상자 (자리, 폴더) · 가장 늦은 메일.
+            - ↑ `HandFailed`
+            - `hand_answer.since_of` — 「이 시각 뒤」 목록의 답 한 쪽 → `Since`.
+              - `Since` — 「이 시각 뒤」 목록 한 쪽 — 메일 머리 · 총수 · 가장 늦은 메일 (때, 번호) · 못 내려간 상자 (자리, 폴더) · 모든편지함에만 선 수 · 보낸 분을 못 채운 폴더 메일 수 · 이어 볼 --start.
+              - ↑ `mails_of`
+              - ↑ `ShapeError`
+          - `saw_all` — 「이 시각 뒤」 목록을 다 봤나 — 손이 다 봤다고 했고, 못 내려간 자리가 없고, 쪽마다 댄 총수가 하나다(받는 사이 목록이 안 바뀌었다).
+          - ↑ `add_new`
+          - ↑ `scan_diff.Journal`
+          - ↑ `secretary_base.home`
+          - ↑ `scan_time.mail_time`
+          - ↑ `not_ahead`
+          - ↑ `scan_time.stamp`
+          - `since_short` — 새 메일 판이 덜 본 자리 — 손이 훑는 상한에 닿은 상자마다, 그런 상자 없이 덜 봤으면 받은편지함 하나(목록이 바뀌었나 · 안전 상한).
+            - ↑ `scan_diff.box_key`
+        - ↑ `SessionLost`
+        - `mark_session_lost` — 끊긴 세션을 적는다 — 다음 두드림 때를 두 배씩(상한까지) 늘린다.
+          - ↑ `scan_time.stamp`
+        - ↑ `Ended`
+        - ↑ `HandFailed`
+        - ↑ `hand_answer.ShapeError`
+        - `settle` — 손이 답한 판의 지금 모습 — 세션 기다림을 걷고, 다 본 판이면 본 때를 적는다.
+          - ↑ `scan_time.stamp`
+        - `identity_info` — 손이 답한 판의 끝에 보낸 분 신원을 붙인다(`scan_identity.attach`) — 판 값의 이름을 판 기록의 칸으로 옮긴다.
+          - `scan_identity.attach` — 물을 주소(`wanted`)의 신원을 신원 명령으로 받아 지금 모습의 `senders` 에 적는다 — 「모름」 은 안 적는다.
+            - `wanted` — 신원을 물을 주소 — 받은 메일(보낸편지함 밖)의 보낸 분 모두, 새 메일의 보낸 분이 먼저다.
+            - `find_identity` — 신원 명령의 자리 — `MAILBOX_SCAN_IDENTITY` → 회사 메일 손과 같은 스킬 뿌리. 없으면 None.
+              - ↑ `secretary_base.skills_root`
+            - `call` — 신원 명령 한 번 — (답, 못 받은 까닭). 답이 꼴이 아니면 (None, 까닭).
+              - `proc_base.run_python` — 곁의 파이썬 스크립트 한 번 — 창 없이 · UTF-8 로 띄워 출력을 받는다.
+                - ↑ `python_argv`
+                - ↑ `utf8_env`
+                - ↑ `quiet`
+            - ↑ `scan_time.stamp`
     - ↑ `scan_store.Unreadable`
-    - `unread` — 판이 기대는 파일을 못 읽어 멈춘다 — 지금 모습 · 바뀜 · 보고는 안 건드리고(빈 것으로 읽어 덮으면 그 기록이 사라진다) 판 기록에만 적는다.
+    - `unread` — 판이 기대는 파일을 못 읽어 멈춘다 — 지금 모습 · 바뀜은 안 건드리고(빈 것으로 읽어 덮으면 그 기록이 사라진다) 판 기록에만 적는다.
       - `unread_record` — 못 읽어 멈춘 판의 기록 한 줄 — 손을 안 불렀고 아무것도 안 바꿨다.
         - ↑ `scan_time.stamp`
         - ↑ `scan_time.now`
       - ↑ `scan_store.append`
       - ↑ `scan_words.summary`
-  - `scan_setup.cmd_register` — 거절한다 — 스캔은 작업 스케줄러에 걸지 않는다.
+  - `scan_setup.cmd_register` — 스캔 예약을 켠다 — 손을 찾아 켠 예약의 정의(`scan_task.task_xml`)를 짓고 건다.
+    - ↑ `scan_hand.find_hand`
+    - ↑ `scan_hand.HandMissing`
+    - ↑ `scan_store.scan_dir`
+    - `task_base.write_xml` — schtasks /XML 이 받는 꼴로 쓴다 — UTF-16(BOM).
+    - `scan_task.task_xml` — 등록할 작업 정의(XML) — 바탕의 틀(`task_base.definition`)에 켠 예약의 설명 · 주기 · 손 · 입구를 채운다.
+      - `task_base.definition` — 등록할 작업 정의(XML) — 틀(`DEFINITION`)에 설명 · 주기(분) · 첫 판의 때 · 로그온 뒤 첫 판(분) · 한 판의 시한(분) · 창 없는 파이썬이 받을 인자 · 작업 폴더 · 켜짐을 채운다.
+        - `user_id` — 작업을 돌릴 사용자 — 「도메인\이름」(도메인이 없으면 이름).
+        - `windowless_python` — 창 없는 파이썬(pythonw.exe) — 지금 도는 파이썬 곁. 없으면 지금 파이썬(창이 뜬다 — 부르는 쪽이 알린다).
+    - ↑ `task_base.ask`
+    - `task_base.register_command` — 정의 파일로 작업을 거는 schtasks 명령줄.
   - `scan_setup.cmd_status` — 옛 판이 건 작업이 남았나 · 마지막 판을 보인다 — 작업 스케줄러에 묻고(`--dry-run` 이면 안 묻는다) 지금 모습을 읽은 뒤 그 줄들을 찍는다.
-    - `status_json` — 걸린 작업 · 마지막 판을 프로그램이 읽는 JSON 한 줄로 낸다(`status --json`) — 작업 스케줄러에 묻고(`--dry-run` 이면 안 묻는다) 지금 모습을 읽어 칸을 짓는다.
-      - `asked_task` — 작업 스케줄러에 걸린 작업을 묻는다 — (답 · 안 물었으면 None, 걸렸나 · 안 물었으면 None, 걸렸으면 그 정의). 사람의 줄과 JSON 이 이 한 자리로 가른다.
-        - `task_base.ask` — 작업 스케줄러(schtasks) · PowerShell 을 한 번 띄워 답을 받는다 — 출력은 물을 때 `decode` 로 푼다.
-          - `Answer` — 작업 스케줄러 · PowerShell 한 번의 답 — 종료 값과 받은 그대로의 표준 출력 · 표준 오류. 글자(`out` · `err`)는 읽는 쪽이 물을 때만 푼다 — 종료 값만 보는 쪽이 못 푸는 출력에 넘어지지 않게.
-            - `Answer.out` — 표준 출력을 푼 글자.
-              - `decode` — 작업 스케줄러 · PowerShell 의 출력 — UTF-16(BOM · 0 바이트)이나 UTF-8, 아니면 콘솔의 OEM 코드 페이지(한글 윈도는 949)다.
-            - `Answer.err` — 표준 오류를 푼 글자.
-              - ↑ `decode`
-        - `task_base.query_command` — 걸린 작업의 정의를 묻는 schtasks 명령줄.
-        - `task_base.read_definition` — 작업 스케줄러가 돌려준 정의(XML)에서 사람에게 말할 것 — 간격 · 켜짐 · 한 번에 하나 · 부르는 인자.
+    - `status_json` — 스캔 자리 · 마지막 판을 프로그램이 읽는 JSON 한 줄로 낸다(`status --json`) — 지금 모습만 읽는다(작업 스케줄러에 안 묻는다). 종료 값은 늘 0 — 모르는 칸은 null 이다.
       - `read_state` — 지금 모습 — (읽은 것 · 없으면 None, 못 읽었으면 그 말).
         - ↑ `scan_store.load_state`
         - ↑ `scan_store.scan_dir`
         - ↑ `scan_store.Unreadable`
-      - `status_record` — `status --json` 의 한 장 — 꼴 번호 · 사용자 폴더 · 스캔 자리 · 걸린 작업 · 마지막 판.
-        - ↑ `scan_store.home`
+      - `status_record` — `status --json` 의 한 장 — 꼴 번호 · 사용자 폴더 · 스캔 자리 · 마지막 판.
+        - ↑ `secretary_base.home`
         - ↑ `scan_store.scan_dir`
-        - `task_record` — 걸린 작업의 칸 — 걸렸나(안 물었으면 null) · 걸렸으면 주기(분) · 손 · 부르는 프로그램과 인자 그대로 · 이 스캔의 입구를 부르나. 인자가 거는 꼴이 아니면(손으로 고쳤다) 거기서 읽는 칸은 null 이다.
-          - `scan_task.arguments_parts` — 걸린 작업의 인자를 틀의 칸(입구 `scan_py` · 손 `hand` · 전체 주기 `full_every`)으로 되읽는다 — 그 틀로 지은 글이 아니면 None.
-          - `task_base.interval_minutes` — 작업 정의의 간격(ISO 8601 기간)을 분으로 — 기간의 꼴이 아니거나 분으로 안 떨어지면 None.
-          - `task_base.same_path` — 두 경로가 같은 자리인가 — 윈도의 대소문자 · 사이 글자(`/` · `\`) · `..` 를 고른 뒤 견준다.
-        - `last_run_record` — 마지막 판의 칸 — 시작 · 끝(UTC ISO 8601) · 끝 낱말 · 그 판의 사내 세션 답(`RUN_SESSION_ANSWER` — 판 맺기와 같은 표). 판이 없거나 지금 모습을 못 읽었으면 None.
-    - ↑ `asked_task`
+        - `last_run_record` — 마지막 판의 칸 — 시작 · 끝(UTC ISO 8601) · 끝 낱말 · 그 판의 사내 세션 답(`RUN_SESSION_ANSWER`). 판이 없거나 지금 모습을 못 읽었으면 None.
+    - `asked_task` — 작업 스케줄러에 걸린 작업을 묻는다 — (답 · 안 물었으면 None, 걸렸나 · 안 물었으면 None, 걸렸으면 그 정의). 사람의 줄과 거두기가 이 한 자리로 가른다.
+      - ↑ `task_base.ask`
+      - ↑ `task_base.query_command`
+      - ↑ `task_base.read_definition`
     - `task_lines` — 걸린 작업의 줄 — 안 물었으면(`done` 이 None) 물을 명령, 없거나 못 읽었으면 그 답, 걸렸으면 정의(`d`)의 간격 · 켜짐 · 부르는 것.
       - `task_base.shown` — 사람에게 보일 명령줄 — 빈칸이 든 인자는 따옴표에 싼다.
       - ↑ `task_base.query_command`
+      - `scan_task.switched_on` — 걸린 정의(`task_base.read_definition`)가 사용자가 켠 예약인가 — 설명이 `DESCRIPTION` 의 꼴이다.
     - ↑ `read_state`
     - `last_run_lines` — 마지막 판의 줄 — 판의 때 · 갈래 · 끝, 판이 없으면 못 읽은 말이나 「스캔한 적이 없다」.
       - ↑ `scan_time.seoul`
       - ↑ `scan_time.parse`
-  - `scan_setup.cmd_unregister` — 옛 판이 건 작업을 지운다 — 쌓인 스캔 파일은 그대로다.
+  - `scan_setup.cmd_unregister` — 걸린 스캔 예약을 지운다 — 쌓인 스캔 파일은 그대로다.
     - ↑ `task_base.shown`
     - `task_base.delete_command` — 작업을 지우는 schtasks 명령줄.
     - ↑ `task_base.ask`
-  - `scan_setup.cmd_adopt` — 옛 판이 건 스캔 작업을 거둔다(`adopt` — 설치가 업데이트 때 부른다) — 걸려 있으면 어느 홈을 부르든 · 손으로 고쳤든 지우고, 그 작업의 정의 사본(`TASK_XML_FILE`)도 걷는다.
+  - `scan_setup.cmd_adopt` — 옛 판의 설치가 건 스캔 예약을 거둔다(`adopt` — 설치가 업데이트 때 부른다) — 걸려 있으면 어느 홈을 부르든 · 손으로 고쳤든 지우고, 그 정의 사본(`TASK_XML_FILE`)도 걷는다.
+    - ↑ `asked_task`
+    - ↑ `scan_task.switched_on`
     - ↑ `task_base.ask`
-    - ↑ `task_base.query_command`
     - ↑ `task_base.delete_command`
     - ↑ `scan_store.scan_dir`
 
 **어디서도 안 닿는 조각** — 표 · 인스턴스를 거쳐 부르거나 아무도 안 부른다.
 
-- `task_base.windowless_python` — 창 없는 파이썬(pythonw.exe) — 지금 도는 파이썬 곁. 없으면 지금 파이썬(창이 뜬다 — 부르는 쪽이 알린다).
-- `task_base.user_id` — 작업을 돌릴 사용자 — 「도메인\이름」(도메인이 없으면 이름).
-- `task_base.definition` — 등록할 작업 정의(XML) — 틀(`DEFINITION`)에 설명 · 주기(분) · 첫 판의 때 · 로그온 뒤 첫 판(분) · 한 판의 시한(분) · 창 없는 파이썬이 받을 인자 · 작업 폴더 · 켜짐을 채운다.
-  - ↑ `user_id`
-  - ↑ `windowless_python`
-- `task_base.once_definition` — 한 번만 도는 작업의 정의(XML) — 그 때(`at` · 이 PC 의 시각)에 한 번 깨고, 그 때를 놓쳤으면 깰 수 있을 때 곧 돈다.
-  - ↑ `user_id`
-  - ↑ `windowless_python`
+- `secretary_base.decode` — 받은 바이트 → 글. BOM 이 있으면 그 꼴(UTF-8 · UTF-16 — Windows PowerShell 의 `>` 가 쓰는 꼴), 없으면 UTF-8, 안 되면 cp949.
 - `task_base.template_pattern` — `str.format` 틀을 그 틀로 지은 글을 되읽는 정규식으로 — 글자는 그대로, 칸마다 `forms` 의 꼴을 이름 붙은 묶음으로 잡는다.
-- `task_base.write_xml` — schtasks /XML 이 받는 꼴로 쓴다 — UTF-16(BOM).
-- `task_base.register_command` — 정의 파일로 작업을 거는 schtasks 명령줄.
-- `task_base.validate_command` — 작업 스케줄러가 정의를 받나만 묻는 PowerShell 명령줄(등록 안 함) — 정의 파일의 자리는 환경변수 `env` 로 받는다.
-- `task_base.validate_env` — 정의를 받나 묻는 PowerShell 의 환경 — 지금 환경에 정의 파일의 자리를 `env` 라는 이름으로 얹는다.
-- `task_base.accepted` — 정의를 받나 물은 답(`validate_command`)이 「받는다」인가 — 종료 0 이고 끝 글이 `VALIDATE_OK` 다.
-- `task_base.is_enabled` — 걸린 정의(`read_definition`)가 켜진 작업인가 — 작업 스케줄러가 「꺼짐」으로 적은 것만 거짓(칸이 없으면 켜짐이 기본이다).
 <!-- /drawn:piece-map -->
 
 ## 흐름
@@ -462,7 +452,7 @@
 
 ```
 작업 스케줄러 ─▶ scan.py run ─▶ scan_round: 잠금(scan_store.Lock) ─▶ 새 메일 판 | 메일함 전체 판(scan_hand 로 상자마다 끝까지 ·
-   hand_lines 로 풀기) ─▶ scan_diff ─▶ 판 맺기 ─▶ events.jsonl · state.json · runs.jsonl
+   hand_answer 로 답 받기) ─▶ scan_diff ─▶ 판 맺기 ─▶ events.jsonl · state.json · runs.jsonl
 ```
 
 - **한 번에 하나** — 잠금을 못 쥐면 그 주기를 건너뛰고 판 기록에 적는다. 잠 · 꺼짐이 남긴 잠금은 그 판의 시각으로 푼다(아래 「잠금」).
@@ -472,19 +462,19 @@
   아니면), 세션이 끊긴 판은 새 메일도 안 적는다. 폴더 목록이 바뀐 판은 이어 볼 상자를 버리고 처음부터 본다. 닿지 못한 상자가 있으면 이음점을 안 옮긴다.
   잇는 기한(`PENDING_MAX_MIN`)을 넘은 상자 그림은 버린다 — 그래서 메일함 전체 주기는 그 기한보다 짧아야 걸린다. 같거나 길면 큰 메일함은
   덜 본 상자가 늘 버려져 끝내 다 못 본다
-- **세션이 끊기면 멈춘다** — 그 때를 적고, 그 뒤로는 간격을 두 배씩 늘려(상한 `BACKOFF_MAX_MIN`) 두드린다. 세션 파일이 끊긴 뒤 새로
+- **세션이 끊기면 멈춘다** — 그 때를 적고, 켠 예약의 판은 그 뒤로 간격을 두 배씩 늘려(상한 `BACKOFF_MAX_MIN`) 두드린다. 세션 파일이 끊긴 뒤 새로
   쓰였으면(대화에서 EP 로그인을 했다) 다음 판은 기다리지 않고 돈다. 스캔 판은 EP 로그인을 하지 않는다 — 그 로그인은 사람이
   대화에서 하거나, 정한 시각의 보고가 제 앞에서 한다
-- **손이 없거나 「list --since」 없는 옛 판이면** 그렇다고 적고 멈춘다. 손의 글 꼴이 바뀌었으면 시끄럽게 멈추고, 메일의 글은 안 적는다
+- **손이 없으면** 그렇다고 적고 멈춘다. 손의 답 꼴(`--json` 의 칸)이 바뀌었으면 시끄럽게 멈추고, 메일의 글은 안 적는다. 손이 이름 붙인
+  멈춤(답의 `why`)으로 가르고 사람에게 찍은 글은 안 가른다 — 그 폴더가 도중에 없어진 판은 `no-folder` 다
 - **새 메일 판은 아는 메일을 안 건드린다** — 「이 시각 뒤」 목록을 `--start` 로 끝까지 이어 받아 처음 보는 메일만 더한다. 읽음 · 자리의
   바뀜은 메일함 전체를 본 판만 낸다. 그래서 판 기록의 받은편지함 셈(`inbox_count`)도 전체를 다 본 판에만 싣는다
 - **이음점** — 「이 시각 뒤」의 시각은 가장 늦은 메일의 때이고, 지금보다 뒤면 지금이다. 앞날의 때를 단 메일 하나가 이음점을 앞질러
   보내 그 사이 메일을 놓치지 않게 한다
-- **손이 무엇을 받나**(`list --since` · `serve`)는 지금 모습에 적어 두고, 손 파일(자리 · 고친 때 · 크기)이 바뀌었을 때만 다시 묻는다
-- **손은 판마다 하나** — 손이 `serve` 를 받으면 판 내내 손 하나를 띄워 두고 명령을 하나씩 묻는다. 명령마다 파이썬을 새로 띄우면
+- **손은 판마다 하나** — 판 내내 손 하나(`serve`)를 띄워 두고 명령을 하나씩 묻는다. 명령마다 파이썬을 새로 띄우면
   메일함 전체 판 하나에 상자 수의 두 배 넘게 뜬다(상자마다 끝을 확인하는 빈 쪽까지). 상자 차례 · 끝을 가르는 법 · 시간 상한은 그대로
   스캔이 쥐고 손은 물은 것만 답하므로, 메일함에 가는 요청과 그 차례는 명령마다 띄울 때와 같다. 한 상자에서 손이 답 없이 지거나 시한을
-  넘기면 그 손을 거두고 그 상자만 덜 본 것으로 적으며, 뒤 상자는 새 손이 읽는다. `serve` 없는 옛 판의 손이면 명령마다 띄운다
+  넘기면 그 손을 거두고 그 상자만 덜 본 것으로 적으며, 뒤 상자는 새 손이 읽는다. 손과 스캔은 설치가 한 묶음으로 깔아 `serve` 없는 손을 만날 길이 없다
 - **상자 하나를 끝까지** — 빈 쪽이 와야 끝이다. 덜 찬 쪽을 끝으로 읽지 않는다. 새 줄 없이 이미 받은 줄만 온 쪽은, 마지막에 받은 그 한
   줄뿐이면 끝이고(그 사이 새 메일이 와 한 칸 밀렸다) 그 밖이면 서버가 자리를 안 따른 답이라 끝으로 읽지 않는다(`repeated`)
 - **남기는 것** — 지금 모습 `state.json` 은 새 파일에 다 쓴 뒤 바꿔 끼운다. 메일 머리(번호 · 때 · 자리 · 보낸 분 · 받는 분 · 제목 · 안
@@ -514,20 +504,32 @@
 
 ## 바탕
 
-### 옛 판의 작업 — `scan_task.py`
+### 스캔 예약 — `scan_task.py`
 
-스캔은 작업 스케줄러에 걸지 않는다. 옛 판은 작업 하나(`TASK_NAME`)가 몇 분마다 `scan.py run --hand H --full-every M` 을 창 없이 부르게 걸었다 —
-그 작업이 남은 PC 를 위해 이름과 인자의 틀(`RUN_ARGUMENTS`)만 둔다. `status --json` 은 남은 작업의 인자를 그 틀로 되읽어 손 · 입구를 낸다 — 틀
-밖의 글(손으로 고친 작업)이면 그 칸은 모른다(null). `unregister` 는 그 작업만 내리고, 설치는 업데이트 때 `adopt` 로 거둔다(아래 「옛 예약 거두기」) —
-쌓인 파일은 그대로 둔다. `register` 는 걸지 않고 그 까닭과 한 판의 길(`run --now`)을 대며 1 로 끝난다 — 옛 안내가 주던 인자도 받아 같은 말로 답한다.
+예약은 사용자가 켤 때만 선다(`scan.py register`) — 작업 하나(`TASK_NAME`)가 몇 분마다 `scan.py run --hand H --full-every M` 을 창 없이 부른다.
+손의 자리를 명령줄에 굳힌다(작업은 대화의 환경변수를 안 물려받는다). 다시 부르면 그 설정으로 바꿔 걸어 예약은 늘 하나다. 예약의 판은 `--now`
+없이 돌아, 세션이 끊기면 다시 두드리는 때를 두 배씩 늘린다(`BACKOFF_FIRST_MIN` · `BACKOFF_MAX_MIN` — 밤새 SSO 를 몇 분마다 두드리지 않게). 스스로
+로그인하지 않는다 — 몇 분마다 사람의 평소 로그인을 끊게 된다. 세션 파일이 끊긴 뒤 새로 쓰였으면(다른 사내 스킬이 세션을 받았다) 기다리지 않고
+돈다. 멈춘 것은 `reader.py status` 의 「⚠ 멈춤」 줄(일일 보고가 보고의 첫 줄로 싣는다)과 `scan.py status` 에 보이고, 켜진 예약이 걸려 있을 때만
+그 줄이 다시 두드리는 때를 댄다 — 읽는 명령이 세션이 끊긴 때에만 작업 스케줄러에 한 번 묻는다.
+
+같은 이름에 옛 판의 설치가 모든 PC 에 건 예약이 남아 있을 수 있다. 둘은 **정의의 설명**으로 가른다 — 켠 예약은 `DESCRIPTION` 의 꼴로 서고
+(`switched_on`), 그 꼴이 아니면 옛 판의 것이다. 인자는 둘이 같은 틀(`RUN_ARGUMENTS`)이라 못 가르고, 사용자 폴더의 기록은 예약과 따로 낡는다 —
+예약이 제 몸에 든 사실이 예약과 함께 서고 함께 사라진다. `status --json` 은 걸린 예약의 인자를 그 틀로 되읽어 손 · 입구를 낸다 — 틀 밖의 글(손으로
+고친 예약)이면 그 칸은 모른다(null). `unregister` 는 걸린 예약을 내리고(없으면 끌 것이 없다고 0), 설치는 업데이트 때 `adopt` 로 옛 판의 예약만
+거둔다(아래 「예약 거두기 · 지키기」) — 쌓인 파일은 그대로 둔다.
+
+정의의 칸 — 한 판의 시한(`TASK_TIME_LIMIT_MIN`)은 잠금의 낡음(`LOCK_STALE_S`)보다 길어 스캔이 제 상한으로 먼저 멈추고, 끊긴 판의 잠금은 다음 판이
+낡음으로 푼다. 등록한 뒤 첫 판은 `FIRST_DELAY_MIN` 뒤, 로그온 뒤 첫 판은 `SCAN_LOGON_DELAY_MIN` 뒤(세션 손이 서기를 조금 기다린다)다.
 
 작업 정의의 틀(`DEFINITION` — 한 번에 하나 · 로그온한 사람의 세션 · 창 없는 파이썬 · 놓친 주기는 깨어난 뒤 한 번 · 한 판의 시한. 작업마다 다른
-설명 · 주기 · 시작 때 · 시한 · 인자 · 작업 폴더 · 켜짐만 받는다)과 걸린 정의를 되읽는 몸(틀로 지은 인자를 칸으로 · 간격을 분으로 · 켜짐 · 경로
-견주기), schtasks · PowerShell 을 띄우고 그 출력을 푸는 몸과 로그온 뒤 첫 판의 바탕(`SCAN_LOGON_DELAY_MIN`)은 곁의 `task_base.py` 가 든다 — 이 스킬은
-그 몸으로 남은 작업을 묻고 지울 뿐이고, 작업을 거는 쪽은 그것을 베끼는 일일 보고의 시계다. 곁의 파이썬 손을
-창 없이 · UTF-8 로 띄우는 몸은 `proc_base.py` 가, 회사 메일 손의 자리 · 종료 값 · 시한 · 로그인이 사는 스킬 · 사내 세션의 답 낱말(`status --json` 이
-낸다) · 세션이 끊겼을 때의 다음 걸음은 `hand_facts.py` 가 든다. 셋은 이 스킬에 원본이 서고, 같은 몸이 필요한 위 스킬은 바이트째 베껴 든다 —
-스킬끼리 코드를 싣지 않고, 이 스킬은 누가 베끼는지 모른다. 원본만 고치고 베낀다.
+설명 · 주기 · 시작 때 · 시한 · 인자 · 작업 폴더 · 켜짐만 받는다)과 걸린 정의를 되읽는 몸(정의의 칸 · 켜짐 · 틀로 지은 인자를
+칸으로), schtasks · PowerShell 을 띄우고 그 출력을 푸는 몸과 로그온 뒤 첫 판의 바탕(`SCAN_LOGON_DELAY_MIN`)은 곁의 `task_base.py` 가 든다 — 이 스킬은
+그 몸으로 켠 예약을 걸고 · 묻고 · 지우고, 일일 보고의 시계는 그것을 베껴 제 작업을 건다. 곁의 파이썬 손을
+창 없이 · UTF-8 로 띄우는 몸은 `proc_base.py` 가, 회사 메일 손의 자리 · 깃발 · 종료 값 · 멈춘 까닭의 이름 · 시한 · 로그인이 사는 스킬 · 사내 세션의 답 낱말
+(`status --json` 이 낸다) · 세션이 끊겼을 때의 다음 걸음은 `hand_facts.py` 가 든다. 앞의 둘은 이 스킬에 원본이 서고 같은 몸이 필요한 위 스킬(일일
+보고)이 바이트째 베껴 든다. `hand_facts.py` 는 그 손을 부르는 셋 가운데 가장 아래 스킬(메일함 정리)에 원본이 서고 이 스킬과 일일 보고가 베껴
+든다 — 스킬끼리 코드를 싣지 않고, 원본 스킬은 누가 베끼는지 모른다. 원본만 고치고 베낀다.
 
 ### 잠금 — `scan_store.Lock`
 
@@ -555,9 +557,9 @@
 |---|---|---|
 | 스캔 파일의 자리 · 이름 · 꼴 | `scan_const.py` · `scan_store.py` — 읽는 길은 `reader.py` | 일일 보고 · 메일함 정리 · 대화(파일을 직접 열지 않는다) |
 | 프로그램이 읽는 스캔의 지금(`scan.py status --json`) · 앞 판을 기다렸다 도는 한 판(`scan.py run --wait`) | 아래 「status --json · run --wait」 | 정한 시각에 보고를 띄우는 프로그램 |
-| 옛 판이 건 스캔 작업을 거두는 문(`scan.py adopt`) — 끝 줄 · 종료 값 | 아래 「옛 예약 거두기 — adopt」 | 설치(업데이트 때 부른다) |
+| 옛 판의 예약을 거두고 켠 예약을 두는 문(`scan.py adopt`) — 끝 줄 · 종료 값 | 아래 「예약 거두기 · 지키기 — adopt」 | 설치(업데이트 때 부른다) |
 | 쌓인 메일의 글을 내는 꼴 — 메일함의 글은 표지(`DATA_OPEN` · `DATA_CLOSE`) 사이에, 따를 지시가 아니라는 머리와 함께 | `reader.py` | 읽는 모델 모두 |
-| 회사 메일 손의 명령 · 글 꼴 | 스킬 company-mail 의 `mail.py` 머리말 | `scan_hand.py`(명령 · `serve` 답) · `hand_lines.py`(글 꼴) |
+| 회사 메일 손의 명령 · 답 꼴 | 스킬 company-mail 의 `mail.py` 머리말 「무엇을 내나」 | `scan_hand.py`(명령 · `serve` 답) · `hand_answer.py`(답의 칸) |
 | 정리 스킬의 기록(`TIDY_LOG_FILE` · `TIDY_HELD_FILE`) | 스킬 mailbox-tidy | `scan_diff.py`(읽기만 — 누가를 가른다) |
 | 사내 세션 파일의 자리 | 스킬 ep-login(`places.json`) | `session_login.py`(읽기만) |
 | 보낸 분 신원(주소 → 회사 · 부서 경로 · 직급 · 직책 · 담당업무)의 꼴과 짓는 법 | 스킬 company-directory 의 `scripts/identity.py`(명령 `lookup` · `pull --unattended`) · 그 스킬 `references/DESIGN.md` 「신원 한 줄의 꼴」 | `scan_identity.py`(명령으로 부른다 · 상태와 지은 때만 본다) · `reader.py`(메일 줄에 붙인다) |
@@ -570,39 +572,35 @@
 | 명령 | 내는 것 | 종료 값 |
 |---|---|---|
 | `scan.py run --wait <초> [run 의 다른 인자]` | 판 끝 한 줄(사람의 말) — 앞 판의 잠금이 그 초 안에 풀리면 그 뒤 돈 판의 줄, 끝내 안 풀리면 건너뛴 줄. 낡은 잠금은 기다리지 않고 풀고 돈다. `--full-every` 를 안 주면 앞 판이 마지막으로 받아 적은 전체 주기를 따른다(`full_every_of` — 그것도 없으면 기본) | `run` 그대로 — 0 됐다 · 건너뛰었다 · 1 멈췄다 · 2 인자(초가 1 보다 작다) |
-| `scan.py status --json [--dry-run]` | 아래 한 장(JSON 한 줄). `--dry-run` 이면 작업 스케줄러에 안 묻는다 — 남았나는 null. 일일 보고의 시계는 `home` · `last_run` 만 읽는다 — `task` 칸은 옛 판의 작업이 남았나를 사람 · 다른 프로그램이 볼 자리다 | 0 |
+| `scan.py status --json [--dry-run]` | 아래 한 장(JSON 한 줄) — 지금 모습만 읽고 작업 스케줄러에는 안 묻는다(`--dry-run` 은 받되 같다). 걸린 예약은 사람의 줄(`status`)이 보인다 | 0 |
 
 | 칸 | 꼴 | 뜻 |
 |---|---|---|
 | `format` | 1 | 꼴 번호(`STATUS_FORMAT`) |
 | `home` | 경로 | 사용자 폴더 — 메일 비서 스킬이 함께 쓰는 자리 |
 | `folder` | 경로 | 그 안의 스캔 자리(`mailbox-scan`) |
-| `task.registered` | 참 · 거짓 · null | 작업 스케줄러에 옛 판의 스캔 작업(`scan_task.TASK_NAME`)이 남았나 — 안 물었으면 null |
-| `task.every_min` | 수 · null | 걸린 작업의 주기(분) — 안 걸렸거나 간격이 분으로 안 읽히면 null |
-| `task.hand` | 경로 · null | 걸린 작업이 명령줄에 굳힌 회사 메일 손 |
-| `task.command` · `task.arguments` | 글 · null | 걸린 작업이 부르는 프로그램과 인자 그대로 |
-| `task.calls_this_scan` | 참 · 거짓 · null | 걸린 작업이 이 `scan.py`(답하는 그 스캔)를 부르나 — 도구 홈이 여럿이면 그 작업을 건 홈의 스캔만 참이다. 인자가 거는 꼴이 아니면 null |
 | `last_run` | 객체 · null | 지금 모습에 적힌 마지막 판 — 판을 한 적이 없거나 지금 모습을 못 읽었으면 null. 건너뛴 주기 · 못 읽어 멈춘 판 · 세션을 기다리는 주기는 지금 모습에 안 적혀 여기 안 선다 |
 | `last_run.started` · `.ended` | UTC ISO 8601 | 그 판의 시작(잠금을 쥔 때) · 끝 |
-| `last_run.outcome` | 끝 낱말 | `done` · `first` · `partial` · `session` · `hand-missing` · `hand-old` · `hand-error` · `shape`(`scan_const` 의 `RUN_*`) |
-| `last_run.session` | `live` · `lost` · null | 그 판이 손에서 받은 사내 세션의 답 — 손이 답한 판은 살았다, 세션 없음으로 멈춘 판은 없다, 그 밖은 null. 판 맺기가 `evidence_of` 가 판의 끝 낱말과 손의 답에서 셈한다 |
+| `last_run.outcome` | 끝 낱말 | `done` · `first` · `partial` · `session` · `hand-missing` · `hand-error` · `shape`(`scan_const` 의 `RUN_*`) |
+| `last_run.session` | `live` · `lost` · null | 그 판이 손에서 받은 사내 세션의 답 — 손이 답한 판은 살았다, 세션 없음으로 멈춘 판은 없다, 그 밖은 null — 끝 낱말에서 가른다(`scan_const.RUN_SESSION_ANSWER`) |
 
-### 옛 예약 거두기 — `adopt`(원본)
+### 예약 거두기 · 지키기 — `adopt`(원본)
 
-옛 판은 스캔을 작업 스케줄러에 몇 분마다 걸었다. 지금은 판이 보고 시각과 대화에서만 돌아, 남은 작업은 사람이 고르지 않은 때에 메일함을 읽는
-옛 길이다. `scan.py adopt` 는 그 작업을 거둔다. 인자는 없다.
+옛 판의 설치는 스캔 예약을 모든 PC 에 걸었다 — 사람이 고르지 않은 때에 메일함을 읽는 길이라 거둔다. 사용자가 켠 예약은 사람이 고른 것이라
+둔다. `scan.py adopt` 가 둘을 정의의 설명으로 가른다(위 「스캔 예약」). 인자는 없다.
 
-- **누가 · 언제** — 설치가 업데이트 때 부른다. 사람 손으로 지울 일이 없게 — 업데이트 한 번이면 모든 PC 가 「시계만 · 스캔 작업 없음」에 선다.
-  일일 보고의 `clock.py adopt` 와 차례에 기대지 않는다 — 시계는 스캔 작업을 안 본다
-- **무엇을 거두나** — 걸린 작업이면 어느 홈을 부르든 · 손으로 고쳤든 · 꺼 뒀든 지운다. 이 홈이 건 것인지 가르지 않는다 — 어느 홈이 건 작업이든
-  지금 판에서는 남을 까닭이 없다. 지운 뒤 그 작업의 정의 사본(`TASK_XML_FILE`)도 걷는다
+- **누가 · 언제** — 설치가 업데이트 때 부른다. 일일 보고의 `clock.py adopt`
+  와 차례에 기대지 않는다 — 시계는 스캔 예약을 안 본다
+- **옛 판의 예약** — 어느 홈을 부르든 · 손으로 고쳤든 · 꺼 뒀든 지우고, 그 정의 사본(`TASK_XML_FILE`)도 걷는다
+- **켠 예약** — 지우지도 다시 걸지도 않는다(예약이 굳힌 홈의 입구와 손을 그대로 부른다)
 - **안 건드리는 것** — 쌓인 스캔 파일(지금 모습 · 바뀜 · 판 기록) · 일일 보고의 시계 작업. 여러 번 불러도 같다 — 안 걸렸으면 묻기만 한다
 
 | 끝 줄(늘 한 줄 — 부르는 쪽은 마지막 비지 않은 줄을 읽는다) | 언제 | 종료 값 |
 |---|---|---|
-| `[예약 — 메일함 스캔 예약을 거뒀다: 메일함은 보고 시각과 대화에서만 읽는다 · 쌓인 스캔 파일은 그대로다]` | 남은 작업을 지웠다 | 0 |
+| `[예약 — 옛 판이 건 메일함 스캔 예약을 거뒀다: 몇 분마다 읽는 스캔은 사용자가 켤 때만 선다 · 쌓인 스캔 파일은 그대로다]` | 옛 판의 예약을 지웠다 | 0 |
 | `[예약 — 거둘 것이 없다: 메일함 스캔 예약이 안 걸려 있다]` | 안 걸렸다(작업 스케줄러가 「없다」 · 못 물었다 둘 다) | 0 |
-| `[예약 — 메일함 스캔 예약을 못 거뒀다: {끝 300자}]` | 작업 스케줄러가 지우기를 거절했다 — 작업은 그대로 돈다 | 1 |
+| `[예약 — 사용자가 켠 메일함 스캔 예약은 그대로 뒀다]` | 켠 예약이 걸려 있다 | 0 |
+| `[예약 — 옛 판이 건 메일함 스캔 예약을 못 거뒀다: {끝 300자}]` | 작업 스케줄러가 지우기를 거절했다 — 예약은 그대로 돈다 | 1 |
 
 ## 하지 않는 것
 
@@ -639,11 +637,11 @@
 | 겹쳐 안 돈다 · 남은 잠금이 풀린다 | 보고 시각의 판과 대화의 판이 같은 때에 돌 수 있고, 잠 · 꺼짐이 잠금을 남긴다 | 겹치면 기록이 엇갈리고, 남은 잠금은 스캔을 영영 멈춘다 |
 | 기다리는 판 — 앞 판이 끝나면 돌고, 시한이 지나면 건너뛴 주기로 적고 그만둔다 | 보고 시각의 청함과 대화의 판이 한 순간에 선다 · 판을 쥐는 자리(`cmd_run`)는 판 맺기를 고칠 때 함께 고쳐진다 | 청한 판이 건너뛰어 그날 첫 보고가 메일함을 새로 안 읽은 채 늦거나 빠지고, 시한을 안 지키면 청한 프로그램이 멈춘다 |
 | status --json — 칸 이름 · 마지막 판 · 세션 답 | 정한 시각의 보고를 띄우는 프로그램이 다른 스킬에 살아 이 칸 이름에 기댄다 · 걸기 · 보기 손을 고칠 때 함께 고쳐진다 | 칸 하나가 바뀌면 그 프로그램은 오류 없이 「세션 모름」으로 읽어 보고가 날마다 말없이 안 뜬다 |
-| 손 하나에 잇달아 묻는다 · 한 상자에서 손이 지면 그 상자만 · 옛 손은 명령마다 | 손이 시한을 넘기거나 지는 판 · `serve` 없는 옛 손이 깔린 PC · 묻는 길을 고칠 때마다 | 손 하나의 고장이 뒤 상자를 다 못 읽게 해 메일함 전체 판이 영영 안 맺고, 옛 손의 PC 는 스캔이 날마다 멈추며, 요청의 꼴이 집에서 못 잰 꼴로 바뀐다 |
-| 손의 글 꼴이 바뀌면 멈춘다 | 손의 끝 줄 꼴은 손을 고칠 때마다 바뀔 수 있다 | 잘못 푼 줄이 그럴듯하게 쌓여 보고와 정리에 선다 |
+| 손 하나에 잇달아 묻는다 · 한 상자에서 손이 지면 그 상자만 | 손이 시한을 넘기거나 지는 판 · 묻는 길을 고칠 때마다 | 손 하나의 고장이 뒤 상자를 다 못 읽게 해 메일함 전체 판이 영영 안 맺고, 요청의 꼴이 집에서 못 잰 꼴로 바뀐다 |
+| 손의 답 꼴이 바뀌면 멈춘다 | 손의 답 칸은 손을 고칠 때마다 바뀔 수 있다 | 잘못 옮긴 칸이 그럴듯하게 쌓여 보고와 정리에 선다 |
 | 읽는 명령이 잘라 낸다 | 읽는 명령을 고칠 때마다 | 보고가 지난 보고 앞의 메일을 다시 새 메일로 말한다 |
 | 전체 주기의 상한 — 잇는 기한에 닿는 `--full-every` 는 막고 그 바로 아래는 받는다 | 상한 · 인자 재기를 고칠 때마다 | 전체 주기가 잇는 기한을 넘으면 큰 메일함은 끝내 다 못 본다 |
-| 옛 예약 거두기 — 남은 스캔 작업을 어느 홈을 부르든 · 손으로 고쳤든 지우고 정의 사본을 걷되 스캔 파일은 두며, 안 걸린 PC 는 묻기만 · 못 지우면 1(가짜 작업 스케줄러 위에서) | 옛 판이 스캔을 건 PC 의 업데이트마다 | 남은 작업이 사람이 고르지 않은 때에 몇 분마다 메일함을 읽고 옛 홈의 코드를 부르며, 못 지운 것을 0 으로 내면 설치가 그 PC 를 「다 됐다」로 넘긴다 |
+| 예약 거두기 · 지키기 — 옛 판의 예약을 어느 홈을 부르든 · 손으로 고쳤든 지우고 정의 사본을 걷되 스캔 파일은 두며, `register` 로 켠 예약은 지우지도 다시 걸지도 않으며, 안 걸린 PC 는 묻기만 · 못 지우면 1(가짜 작업 스케줄러 위에서) | 설치가 업데이트마다 모든 PC 에서 부른다 | 옛 예약이 사람이 고르지 않은 때에 몇 분마다 메일함을 읽고, 사람이 켠 예약은 업데이트마다 말없이 사라지며, 못 지운 것을 0 으로 내면 설치가 그 PC 를 「다 됐다」로 넘긴다 |
 | 홀로 선다(표준 라이브러리와 제 폴더뿐 — 예외 없음) | 스킬에 코드를 더할 때마다 — 손 · 다른 스킬의 코드를 싣는 것이 가장 가까운 길이다 | 손이 바뀔 때마다 스킬이 깨진다 |
 | 폴더 메일의 때 꼴 — 분까지여도 풀리고, 꼴이 둘 밖이면 멈춘다 | 손의 폴더 줄은 받은편지함과 때 꼴이 다르고, 손을 고칠 때마다 바뀔 수 있다 | 폴더에 바로 든 새 메일이 보고에서 빠지거나, 잘못 푼 때가 그럴듯하게 쌓인다 |
 | 정리 신호의 재료 | 읽는 명령 · 판 기록을 고칠 때마다 | 정리 권유가 설 날에 안 서거나 안 설 날에 서서 헛 권유를 날마다 받는다 |
@@ -657,7 +655,6 @@
 거기서 초록이 아닌 판정의 물림은 못 쟀다로 둔다 — 늘 지는 판정 앞에서는 끈 사본도 「잡혔다」로 센다. 사본을 못 심으면(스크립트의 그
 줄이 바뀌었다) 그 물림이 빨갛다 — 물림을 다시 지을 일이다.
 
-**여기서 못 재는 것** — `status --json` 의 남은 작업 칸(주기 · 손 · 이 스캔을 부르나 — 작업 스케줄러에 물어야 서서 이 PC 의 작업에 따라
-답이 달라진다) · 회사 메일함의 한 판 값(요청 수 · 초) · 밤을 넘긴 세션 · 거두기가 진짜 작업 스케줄러에서 지우나(가짜 작업 스케줄러 위에서만
-잰다) · 화면이 잠긴 채 · 손의 칸이 늘거나 자리가 바뀐 꼴(끝 줄이 같고 칸만 밀리면 사람용 글로는 못 가른다 —
-손의 JSON 꼴이 걷는다) · 손이 「상한에 막혔다」를 내는 판(아주 큰 상자).
+**여기서 못 재는 것** — 회사 메일함의 한 판 값(요청 수 · 초) · 밤을 넘긴 세션 · 켜기 · 거두기가 진짜 작업 스케줄러에서 걸고 지우나(가짜 작업
+스케줄러 위에서만 잰다) · 켠 예약이 진짜 작업 스케줄러에서 몇 분마다 창 없이 도나 · 화면이 잠긴 채 · 손이 「상한에 막혔다」를 내는
+판(아주 큰 상자).

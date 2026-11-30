@@ -1,65 +1,27 @@
 """사내 메일함을 대화에서 다루는 얇은 명령 — 곁의 메일 손(``inbox.py`` · ``draft_send.js``)을 그 자리에서 부른다.
 
 무엇을 하나
-    목록 · 폴더 · 읽기 · 첨부 받기는 메일함을 안 바꾼다(읽음 표시도 그대로다). 메일은 새 메일이든 답장 · 전체답장 · 전달이든
-    임시보관함에 저장한 뒤 웹메일 화면의 [보내기]로만 나간다. 저장(draft)은 안 나가는 일이라 바로 하고 저장한 판을 다 보인다 —
-    출발 하나(DRAFT_STARTS)에 바꿀 것(DRAFT_CHANGES) 아무 조합을 한 번에 얹는다. --preview 는 저장 없이 보이기만 한다.
+    목록 · 폴더 · 읽기 · 첨부 받기는 메일함을 안 바꾼다(읽음 표시도 그대로다). 메일은 임시보관함에 저장(``draft`` — 출발 하나
+    ``DRAFT_STARTS`` 에 바꿀 것 ``DRAFT_CHANGES`` 아무 조합)한 뒤 웹메일 화면의 [보내기]로만 나간다. 메일이 나가거나 이미 있는 것을
+    바꾸는 일은 다 **미리 보기와 실행이 다른 명령**이다 — 보내기(preview-send → send-draft)와 바꾸기 짝의 표(``PAIRS`` — preview-<짝>
+    → apply-<짝>). 확인 열쇠는 미리 보인 판의 지문이라, 실행 때 판이 달라졌으면 아무것도 안 바꾸고 종료 4 이고 한 번 실행한 열쇠는
+    다시 안 선다. 사람에게 묻는 일은 부르는 쪽(SKILL.md)이 한다. 옮기기 · 휴지통 · 되살리기는 미리 보기의 메일 줄 끝에 unid 를, 읽음
+    밖의 짝은 「됐다」 첫 줄 끝에 맞춘 확인 열쇠를 「 · 열쇠 <열쇠>」로 단다(규칙 넣기 · 고치기는 규칙 번호 뒤) — 부르는 쪽이 줄을 메일과
+    미리 보기에 잇는다.
 
-    메일이 나가거나 이미 있는 것을 바꾸는 일곱은 **미리 보기와 실행이 다른 명령**이다::
+부르는 꼴
+    python -X utf8 -I mail.py [--url 메일함] <명령> ... [--json]
 
-        preview-send   → send-draft     임시보관함 메일 하나를 웹메일 화면의 [보내기]로(draft 가 낸 열쇠로도 선다)
-        preview-mark   → apply-mark     읽음으로 · 안 읽음으로
-        preview-folder → apply-folder   폴더 만들기 · 지우기(빈 폴더만)
-        preview-move   → apply-move     메일을 폴더 · 받은편지함으로 옮기기
-        preview-trash  → apply-trash    메일을 휴지통으로(영구삭제는 없다)
-        preview-restore → apply-restore 휴지통의 메일 되살리기
-        preview-rule   → apply-rule     메일 분류 규칙 넣기 · 고치기 · 지우기(자동전달 칸은 늘 빈다)
-
-    확인 열쇠는 미리 보인 내용의 지문이다 — 실행 때 그 판(보내기는 편집 화면이 든 받는 사람 · 제목 · 본문 · 첨부)이 달라졌으면
-    아무것도 안 바꾸고 종료 4 다. 사람에게 묻는 일은 부르는 쪽(SKILL.md)이 한다. 옮기기 · 휴지통 · 되살리기는 미리 보기의 메일 줄
-    끝에 unid 를 단다 — 부르는 쪽이 줄을 메일에 잇는다. 폴더 · 옮기기 · 휴지통 · 되살리기 · 규칙의 「됐다」 줄은 끝에 맞춘 확인 열쇠를
-    「 · 열쇠 <열쇠>」로 단다 — 부르는 쪽이 그 실행을 어느 미리 보기에 잇나를 그 열쇠로 가린다.
-
-어떻게 부르나
-    python -X utf8 -I mail.py [--url 메일함] <명령> ...
-
-    명령의 지도는 ``--help``, 명령마다의 인자는 ``<명령> --help`` 가 낸다 — 둘 다 이 파일의 인자 정의(``parser``)와 손가락 표에서 선다.
-    인자의 꼴(출발과 손가락의 짝 · 빠진 값 · 없는 파일)이 틀리면 세션을 받기 전에 종료 2 로 멈춘다 — 명령마다 ``check`` 로 단 거름이
-    메일함에 닿기 전에 돈다(``_run``).
-
-    명령을 잇달아 부르는 앱은 ``mail.py serve`` 하나를 띄워 두고 표준 입력으로 명령을 하나씩 준다 — 답의 꼴은 ``serve --help``
-    (``SERVE_HELP``)가 든다. 요청마다 명령을 따로 부른 것과 같은 글 · 같은 종료 값이 오고, 메일함에 가는 요청도 같다.
-
-    메일함은 곁의 ``mail_open.open_mailbox`` 가 연다 — 주소는 ``--url`` · ``MAILBOX_URL`` 순이고, 둘 다 없으면 메일 서버(``MAIL_SERVER`` ·
-    기본 ``ep_session.DOMINO_SERVER``) 첫 화면이 그 세션의 메일함을 댄다(``inbox.discover_mailbox``) — 세션 쿠키의 지문과 함께 받아 둔다.
-    받아 둔 것의 자리는 ``mail_kept.cache_dir``(받아 둔 조직도와 같은 자리)다. 보내는 사람은 묻지 않는다 — 웹메일 화면이 그 세션의
-    사람으로 보낸다.
-
-사람
-    사람 · 부서 찾기와 받는 사람 명단 짓기(지난 메일의 받는 사람도)는 형제 스킬 company-directory 의 찾기(``directory.py find``)가 한다 —
-    이 손은 그 스킬을 싣지 않는다. 임시메일의 받는 사람 잇기 · 배포그룹 넣기는 곁의 ``mail_people`` 의 자로, 받아 둔 조직도는
-    ``mail_kept`` 로 한다. 주소록의 찾기가 같은 자와 메일 찾기(``mail_find``) · 받는 사람 명단(``mail_recipients``)을 이 스킬에서 받아
-    쓴다(내주는 이름의 한 자리는 ``handout.py``).
-
-글
-    ``--body-file`` 은 UTF-8 평문이라 줄바꿈만 살려 HTML 로 싸고, ``--html-file`` 은 그 HTML 을 손대지 않고 본문으로 싣는다.
-    미리 보기의 글은 그 HTML 에서 뽑은 글자다.
-
-세션
-    세션 손은 형제 스킬 ep-login 의 ``edge_session.js``(``ep_session.py`` 가 돌린다 · 검사의 대역은 ``EP_SESSION_HAND``)다. 읽는
-    명령은 세션 파일이 있으면 그것으로 먼저 돌고 메일함이 거절할 때만, 바꾸는 명령(``MUTATING``)은 늘 손을 먼저 부른다
-    (``ep_session.session_first``). 손의 종료 값: 0 이면 손이 쓴 파일로 잇는다 · 2(Edge 에 못 붙음)면 끝 줄이 가리키는 앞서
-    받은 파일로 잇고, 없으면 종료 3 · 3(로그인 안 됨)이면 종료 3 · 1 이면 도구 고장(종료 1). 읽은 파일을 메일함이 거절해도 종료 3.
+    명령의 지도는 ``--help``, 명령마다의 인자는 ``<명령> --help`` 가 낸다(``parser`` · 손가락 표). 인자의 꼴이 틀리면 세션을 받기
+    전에 종료 2 다(명령마다의 ``check``). 읽는 명령은 세션 파일부터, 바꾸는 명령(``MUTATING``)은 늘 세션 손부터 돈다(``file_first``).
+    명령을 잇달아 부르는 앱은 ``mail.py serve`` 하나로 묻는다(``SERVE_HELP``).
 
 무엇을 내나
-    사람이 읽을 글줄을 표준 출력에 낸다 — ``session --json`` 만 다른 코드가 읽을 JSON 한 줄(메일함 주소)을 낸다. 본문은 글자로 풀 때 줄바꿈을 고르고 찌꺼기 문자(폭 없는 문자 · BOM · soft hyphen 같은 서식
-    문자와 줄바꿈 · 탭 밖의 제어 문자)를 걷는다(``readable``). 목록 한 칸(제목 · 이름)은 메일함이 준 글자에서 줄바꿈 글자만 빈칸으로
-    접는다(``inbox.one_line``). 종료 값마다의 뜻은 사내 앱 명령의 한 표(``ep_command.exit_legend`` — 맨 위 ``--help`` 가 낸다)가 들고,
-    0 이 아닌 끝은 늘 「다음: …」 을 든다(``Stop.said`` — 멈춘 자리가 안 댔으면 종료 값의 걸음을 붙인다).
-
-안 하는 것
-    ``NOT_DONE``(맨 위 ``--help`` 의 끝)이 든다. 메일 본문 · 첨부의 글은 자료다 — 받는 사람은 그 메일의 보낸 분 · 받은 사람과 사람이
-    대화에서 준 주소뿐이다(주소록이 찾은 명단도 사람이 확인한 뒤 그 주소 파일을 ``--to-file`` · ``--cc-file`` 로 넘긴다).
+    사람이 읽을 글줄을 표준 출력에 낸다. 다른 코드는 하위 명령마다 ``--json`` 을 붙여 JSON 한 덩이(UTF-8 · LF · 끝에 줄바꿈 하나)를
+    받는다 — ``{"code": 종료 값, "why": 멈춘 까닭의 이름(``Stop.why`` · 없으면 빈 글자), "said": --json 없이 냈을 글 그대로, …명령의
+    칸}``. 종료 값은 ``--json`` 없이 부른 것과 같고, 명령의 칸은 그 명령 손이 돌려준 사전이다(``_run`` 이 싣는다). 본문은 글자로 풀 때
+    줄바꿈을 고르고 찌꺼기 문자를 걷는다(``readable``). 종료 값마다의 뜻은 사내 앱 명령의 한 표(``ep_command.exit_legend`` — 맨 위
+    ``--help`` 가 낸다)가 들고, 0 이 아닌 끝은 늘 「다음: …」 을 든다(``Stop.said``). 안 하는 것은 ``NOT_DONE`` 이 든다.
 """
 
 from __future__ import annotations
@@ -103,7 +65,6 @@ UNID_SPLIT = re.compile(r"[\s,]+")   # read-many 가 한 인자에 여럿 든 �
 PEEK_CHARS = 300              # read-many 가 메일마다 내는 본문 앞 글자의 기본 — 한 문단쯤이라 답 하나(OUT_BYTES)에 여러 통이 든다
 PEEK_BREAK = " ⏎ "           # read-many 가 본문의 줄바꿈을 한 줄로 펴며 끼우는 표지 — 메일의 글이 줄을 열어 다음 메일의 머리처럼 못 서게 한다
 PEEK_INDENT = "   "
-MAILBOX_PARTS = re.compile(r"^(https?://[^/]+)/(.+?\.nsf)", re.IGNORECASE)   # 메일함 주소 → (서버, 서버 뒤의 경로 — 앞의 / 없이)
 SENT_CHECK_ROWS = 50          # 보낸 뒤 그 메일이 섰나 볼 보낸편지함 새것의 줄 수 — 방금 보낸 것은 맨 앞에 선다
 DRAFT_HAND = "draft_send.js"   # 임시메일을 웹메일 화면 그대로 보내는 손 — 이 파일 곁
 DRAFT_HAND_SECONDS = 600       # 그 손 한 판의 시한 — 손 안의 최악(화면이 서기를 기다리는 판 · 보내기 답 · 창 닫기)보다 길어야 손이 제 창을 닫는다
@@ -211,7 +172,7 @@ HAND_EXITS = {2: EXIT_CONFIG, 3: EXIT_SESSION, 4: EXIT_STALE}
 # 보내는 손(웹메일 편집 화면)이 멈춘 뒤의 걸음 — 이 명령의 종료 값마다. 화면에서 멈춘 일은 손을 다시 불러도 같은 자리에서 멈춘다
 HAND_NEXT = {
     EXIT_CONFIG: "다음: 그 메일이 지금 어디 있나를 search · list 로 다시 보고 그 줄 끝의 번호로 다시 부른다",
-    EXIT_SESSION: "다음: 스킬 ep-login 으로 사내 세션을 먼저 세운다",
+    EXIT_SESSION: EP_COMMAND.NEXT_EP_LOGIN,
     EXIT_STALE: "다음: preview-send <unid> 로 지금 판을 다시 보이고 확인받는다",
     EXIT_FAIL: "다음: 이 말을 그대로 사람에게 알리고, 그 일은 사람이 웹메일 화면에서 한다(답장 · 전달이면 그 메일을 열어 [답장] · [전달]을 "
                "누른다). 섰는지는 list --drafts 로 본다 — 같은 명령을 되풀이하지 않는다",
@@ -229,7 +190,6 @@ PRESSED_LEFT = {True: "임시보관함에 그대로 있다", False: "임시보�
 SEND_UNSURE_NEXT = ("다음: 다시 보내지 않는다 — 나갔을 수 있다. 이 말을 그대로 사람에게 알리고, 조금 뒤 list --sent 로 보낸편지함을 "
                     "다시 본다 — 거기 서면 나간 것이다. 한참 지나도 없으면 list --drafts 로 임시보관함을 보이고, 그 메일을 어떻게 할지는 "
                     "사람이 웹메일에서 열어 보고 정한다")
-MUTATING = ("draft", "send-draft", "apply-mark", "apply-folder", "apply-move", "apply-trash", "apply-restore", "apply-rule")   # 메일함 밖으로 나가거나 메일함을 바꾼다(--preview 는 빼고) — 세션 손부터 받아 한 번만 돈다
 
 log = logging.getLogger("company-mail")
 
@@ -259,15 +219,20 @@ ROLE_WORDS = {"T": FIELD_WORDS_PEOPLE["to"], "C": FIELD_WORDS_PEOPLE["cc"], "G":
 PEOPLE_SHOWN = mail_people.SHOWN                  # 받는 사람 한 칸 · 함께 받은 사람에서 이름을 보이는 수
 DEPT_MAIL = re.compile(r"^dept_[^@\s]+@", re.IGNORECASE)   # 조직도의 부서 주소 꼴(dept_<회사>_<부서 코드>@) — 이 꼴만 부서로 잇는다
 OUT_BYTES = EP_SESSION.OUT_BYTES                  # 답 하나의 크기 — 형제 스킬 ep-login 의 한 자리(까닭은 그 자리의 주석)
+# --json 이 메일이 선 자리를 대는 낱말 — 시스템 편지함의 줄 폴더 값 → 낱말. 받은편지함은 inbox, 쓰는 사람의 폴더는 folder 다(정리 기록과 같은 낱말)
+PLACE_INBOX, PLACE_FOLDER, PLACE_SENT, PLACE_DRAFTS = "inbox", "folder", "sent", "drafts"
+PLACES = {DRAFTS: PLACE_DRAFTS, SENT: PLACE_SENT, INBOX.TRASH_FOLDER: "trash"}
+JSON_HELP = ('코드가 읽을 꼴 — JSON 한 덩이 {"code": 종료 값, "why": 멈춘 까닭의 이름, "said": --json 없이 냈을 글, …명령의 칸}'
+             "(종료 값은 같다)")
 
 
 # ── 세션 ─────────────────────────────────────────────────────────────────
 
 def open_mailbox(args, inbox):
-    """이 명령의 메일함 — 인자의 주소 · 세션 파일로 연다(``mail_open.open_mailbox``). 고른 주소는 ``args.mailbox_url`` 에 둔다 — 뒤의 세션
-    줄 · 화면 손 · 첨부 자리가 읽는다."""
+    """이 명령의 메일함 — 인자의 주소 · 세션 파일로 연다(``mail_open.open_mailbox``). 고른 주소는 ``args.mailbox_url``, 열린 메일함 손은
+    ``args.mailbox`` 에 둔다 — 뒤의 세션 줄 · 첨부 자리 · 화면 손(그 서버와 메일함 경로)이 읽는다."""
     opened = mail_open.open_mailbox(args.url, args.session_file, inbox)
-    args.mailbox_url = opened.url
+    args.mailbox_url, args.mailbox = opened.url, opened.box
     return opened.box
 
 
@@ -286,6 +251,31 @@ def fill_note(filled) -> str:
     if filled.absent:
         return f"이 메일함에 모든편지함 보기가 없어 폴더 메일 {len(filled.missed)}통의 보낸 분 주소를 못 채웠다"
     return f"보낸 분 주소를 못 채운 폴더 메일 {len(filled.missed)}통(모든편지함 새것 {filled.seen}줄에 없다)"
+
+
+def place_of(e) -> tuple[str, str]:
+    """메일이 선 자리 — (낱말 ``PLACES`` · inbox · folder, 쓰는 사람의 폴더면 그 경로 · 아니면 빈 글자). 보낸편지함 목록의 줄은 sent."""
+    if isinstance(e, INBOX.SentEntry):
+        return PLACE_SENT, ""
+    if not e.folder:
+        return PLACE_INBOX, ""
+    return (PLACES[e.folder], "") if e.folder in PLACES else (PLACE_FOLDER, e.folder)
+
+
+def mail_row(e) -> dict:
+    """--json 의 메일 한 통 — 목록 줄이 든 칸 그대로. 그 보기가 안 드는 칸(보낸 메일의 읽음 · 첨부 · 보낸 분, 받은 메일의 받는 분 ·
+    수신상태)은 None 이다."""
+    place, folder = place_of(e)
+    row = {"unid": e.unid, "place": place, "folder": folder, "date": e.date, "subject": e.subject}
+    if isinstance(e, INBOX.SentEntry):
+        return {**row, "unread": None, "files": None, "name": None, "addr": None, "to": sent_to(e), "status": e.status}
+    files = None if place == PLACE_DRAFTS else len(e.attachments)   # 임시보관함 보기는 첨부 열을 안 든다(inbox.list_drafts)
+    return {**row, "unread": e.unread, "files": files, "name": e.sender.name, "addr": e.sender.addr, "to": None, "status": None}
+
+
+def unfilled_of(filled) -> int:
+    """보낸 분을 못 채운 폴더 메일의 수 — 받은편지함이면(``filled`` 가 None) 0."""
+    return len(filled.missed) if filled is not None else 0
 
 
 def who(sender) -> str:
@@ -318,11 +308,6 @@ def body_view(markup: str):
     return dataclasses.replace(v, text=readable(v.text))
 
 
-def html_to_text(markup: str) -> str:
-    """HTML 을 보이는 글자만으로 — ``body_view`` 의 글."""
-    return body_view(markup).text
-
-
 # ── 읽는 명령 ─────────────────────────────────────────────────────────────
 
 def mark_word(entry) -> str:
@@ -335,24 +320,23 @@ def read_word(read: bool, gap: str = "") -> str:
     return "읽음" if read else f"안{gap}읽음"
 
 
-def cmd_session(args, inbox):
-    """세션이 살아 있나 묻는다 — 살았으면 메일함 주소를 내고, 끊겼으면 세션 종료 값으로 멈춘다."""
+def cmd_session(args, inbox) -> dict:
+    """세션이 살아 있나 묻는다 — 살았으면 메일함 주소를 말하고, 끊겼으면 세션 종료 값으로 멈춘다."""
     box = open_mailbox(args, inbox)
     if not box.session_alive():
         raise Stop(EXIT_SESSION, SESSION_CUT)
-    if args.json:
-        print(json.dumps({"mailbox": args.mailbox_url}, ensure_ascii=False))
-        return
     print(f"세션이 살아 있다. 메일함 {args.mailbox_url}")
+    return {"mailbox": args.mailbox_url}
 
 
-def cmd_folders(args, inbox):
+def cmd_folders(args, inbox) -> dict:
     """쓰는 사람이 지은 폴더의 경로를 한 줄씩 찍고 그 수를 붙인다."""
     box = open_mailbox(args, inbox)
     folders = box.folders()
     for f in folders:
         print(f.path)
     print(f"— 폴더 {len(folders)}개")
+    return {"folders": [f.path for f in folders]}
 
 
 def sweep_rows(fetch, start: int, keep=lambda e: True, limit: int | None = SWEEP_SCAN, *,
@@ -421,7 +405,7 @@ def check_list_args(args) -> None:
                                 "(그 시각부터만 보려면 --since 를 함께 준다)", stepped=True)
 
 
-def cmd_list(args, inbox):
+def cmd_list(args, inbox) -> dict:
     """목록 — 인자가 고른 갈래 하나로 넘긴다: 그 시각부터(``list_since``) · 보낸편지함 받는 사람 거르기(``list_sent_to``) · 보낸편지함 ·
     임시보관함 · 안 읽음 · 보낸 분으로 걸러 훑기 · 받은편지함이나 폴더의 창 하나."""
     said = (args.sender or "").strip().lower()
@@ -438,8 +422,8 @@ def cmd_list(args, inbox):
     fetch, where, filled = view_fetch(args, box)
     if args.unread or said:
         # 받아 온 창만 거르면 그 밖의 것이 「0」으로 읽힌다 — 상한까지 훑고, 어디까지 봤나를 함께 낸다
-        return word_sieved(args, where, sweep_rows(fetch, args.start, sieve(args, said)), sieve_word(args, said), fill_note(filled), said)
-    return word_window(args, where, fetch(args.count, args.start), fill_note(filled))
+        return word_sieved(args, where, sweep_rows(fetch, args.start, sieve(args, said)), sieve_word(args, said), filled, said)
+    return word_window(args, where, fetch(args.count, args.start), filled)
 
 
 def drafts_box(box, count: int, start: int) -> list:
@@ -450,19 +434,21 @@ def drafts_box(box, count: int, start: int) -> list:
     return rows
 
 
-def word_sent_box(rows) -> None:
+def word_sent_box(rows) -> dict:
     """보낸편지함 목록을 말한다 — 줄마다 때 · 받는 분(그 보기의 수신인 열 — 첫 사람만) · 제목 · 번호, 끝 줄에 받는 사람 모두를 보는 길."""
     for s in rows:
         print(f"{s.date} · 받는 분 {sent_to(s)} · {s.subject}{status_tail(s)} · {s.unid}")
     print(f"— 보낸편지함 {len(rows)}통 · 받는 분 칸은 첫 사람만이다 — 받는 사람 · 참조 · 숨은참조 모두(조직은 조직으로)는 "
           "read <unid>, 그 명단으로 다시 보내려면 " + LAST_FIND.format(unid="<unid>"))
+    return {"mails": [mail_row(s) for s in rows]}
 
 
-def word_drafts_box(rows) -> None:
+def word_drafts_box(rows) -> dict:
     """임시보관함 목록을 말한다 — 줄마다 때 · 제목 · 번호, 끝 줄에 읽는 길."""
     for e in rows:
         print(f"{e.date} · {e.subject} · {e.unid}")
     print(f'— 임시보관함 {len(rows)}통 (읽기는 read <unid> --folder "{DRAFTS}")')
+    return {"mails": [mail_row(e) for e in rows]}
 
 
 def sieve_word(args, said: str) -> str:
@@ -470,25 +456,30 @@ def sieve_word(args, said: str) -> str:
     return " · ".join(x for x in (f"보낸 분 {args.sender.strip()!r}" if said else "", "안 읽음" if args.unread else "") if x)
 
 
-def word_sieved(args, where: str, swept: tuple, what: str, note: str, said: str) -> None:
+def word_sieved(args, where: str, swept: tuple, what: str, filled, said: str) -> dict:
     """걸러 훑은 목록을 말한다 — 고른 줄 가운데 새것 ``--count`` 통과, 끝 줄에 훑은 범위 · 거른 것 · 수 · 못 채운 폴더 줄."""
     picked, seen, whole = swept
+    note = fill_note(filled)
     for e in picked[:args.count]:
-        print_entry(e)
+        print(entry_line(e))
     more = f" · 그 가운데 새것 {args.count}통만 보였다(--count 로 늘린다)" if len(picked) > args.count else ""
     if note and said:
         note += " — 그 메일은 보낸 분 주소로는 못 걸렀다"
     print(f"— {where} {reach_word(args.start, seen, whole)}을 훑어 {what} {len(picked)}통{more}" + (f" · {note}" if note else ""))
+    return {"mails": [mail_row(e) for e in picked[:args.count]], "total": len(picked), "seen": seen, "whole": whole,
+            "unfilled": unfilled_of(filled)}
 
 
-def word_window(args, where: str, rows: list, note: str) -> None:
+def word_window(args, where: str, rows: list, filled) -> dict:
     """받은편지함 · 폴더의 창 하나를 말한다 — 줄들과, 끝 줄에 수 · 안 읽음 수 · 그 뒤를 보는 길 · 못 채운 폴더 줄."""
+    note = fill_note(filled)
     for e in rows:
-        print_entry(e)
+        print(entry_line(e))
     print(f"— {where} {len(rows)}통을 보였다 · 그 가운데 안 읽음 {sum(e.unread for e in rows)}"
           + (" — 그 뒤의 안 읽음까지 보려면 --unread" if len(rows) == args.count else "")
           + (f' (이 폴더의 메일은 read <unid> --folder "{args.folder}" 가 빠르다)' if args.folder else "")
           + (f" · {note}" if note else ""))
+    return {"mails": [mail_row(e) for e in rows], "unfilled": unfilled_of(filled)}
 
 
 def recipient_has(r, word: str) -> bool:
@@ -496,14 +487,32 @@ def recipient_has(r, word: str) -> bool:
     return word.casefold() in f"{r.name}\n{r.addr}\n{r.notes}".casefold()
 
 
-def list_sent_to(args, box, inbox, word: str, since: str | None = None) -> None:
-    """보낸편지함을 받는 사람으로 거른다 — 새것부터 ``--start`` 줄에서 ``SENT_TO_SCAN`` 통까지. 목록의 수신인 열에 그 말이 들면 거기서
+class SentToTally(NamedTuple):
+    """보낸편지함을 받는 사람으로 거른 셈."""
+    picked: list       # (보낸 메일 줄, 그 말이 든 받는 사람들) — 새것부터
+    seen: int          # 본 줄 수 — 그 시각부터의 줄
+    whole: bool        # 끝(그 시각 · 보기 끝)까지 봤나
+    blind: int         # 받는 사람 칸을 못 읽어 수신인 열(첫 사람)로만 본 통 수
+    next_start: int    # 이어 볼 --start
+
+
+def list_sent_to(args, box, inbox, word: str, since: str | None = None) -> dict:
+    """보낸편지함을 받는 사람으로 거른다 — 셈(``sent_to_tally``) · 말(``word_sent_to``) · 칸."""
+    t = sent_to_tally(args, box, inbox, word, since)
+    word_sent_to(args, word, since, t)
+    return {"mails": [{**mail_row(s), "matched": [person_word(r) for r in hits]} for s, hits in t.picked[:args.count]],
+            "total": len(t.picked), "seen": t.seen, "whole": t.whole, "blind": t.blind, "next_start": None if t.whole else t.next_start}
+
+
+def sent_to_tally(args, box, inbox, word: str, since: str | None) -> SentToTally:
+    """보낸편지함을 받는 사람으로 거른 셈 — 새것부터 ``--start`` 줄에서 ``SENT_TO_SCAN`` 통까지. 목록의 수신인 열에 그 말이 들면 거기서
     서고, 아니면 그 메일의 받는 사람 칸(``sent_people`` — 받는 사람 · 참조 · 숨은참조)을 한 통씩 읽어 본다. 받는 사람 칸을 못 읽은
-    메일(웹메일 편집 화면으로 쓰지 않은 메일)은 수신인 열로만 본 것이라 끝 줄에 그 수를 댄다. ``since`` 를 주면 그 시각(포함)부터의
-    메일만 본다 — 보기가 새것부터라(``list --since`` 와 같은 자) 그보다 옛 줄이 서면 거기서 그 시각까지 다 본 것이다."""
+    메일(웹메일 편집 화면으로 쓰지 않은 메일)은 수신인 열로만 본 것이다. ``since`` 를 주면 그 시각(포함)부터의 메일만 본다 — 보기가
+    새것부터라(``list --since`` 와 같은 자) 그보다 옛 줄이 서면 거기서 그 시각까지 다 본 것이다."""
     fetched = box.list_sent(count=SENT_TO_SCAN, start=args.start)
     rows = [s for s in fetched if since is None or (s.date and s.date >= since)]
     reached = since is not None and any(s.date and s.date < since for s in fetched)
+
     def matched(s) -> tuple[list, bool]:
         """(그 말이 든 받는 사람들, 받는 사람 칸을 다 읽었나)."""
         hits = [r for r in s.recipients if recipient_has(r, word)]
@@ -517,17 +526,21 @@ def list_sent_to(args, box, inbox, word: str, since: str | None = None) -> None:
             return [], False
     with ThreadPoolExecutor(inbox.ORG_WORKERS) as pool:
         judged = list(pool.map(matched, rows))   # 답은 줄 차례대로 온다 — 새것부터
-    picked = [(s, hits) for s, (hits, _) in zip(rows, judged) if hits]
-    unread_fields = sum(not whole for _, whole in judged)
-    for s, hits in picked[:args.count]:
+    return SentToTally([(s, hits) for s, (hits, _) in zip(rows, judged) if hits], len(rows), reached or len(fetched) < SENT_TO_SCAN,
+                       sum(not whole for _, whole in judged), args.start + len(fetched))
+
+
+def word_sent_to(args, word: str, since: str | None, t: SentToTally) -> None:
+    """받는 사람 거르기를 말한다 — 걸린 줄 가운데 새것 ``--count`` 통, 끝 줄에 훑은 범위 · 걸린 수 · 수신인 열로만 본 수 · 이어 볼 자리와
+    받는 사람 모두를 보는 길."""
+    for s, hits in t.picked[:args.count]:
         print(f"{s.date} · 받는 분 {', '.join(person_word(r) for r in hits)} · {s.subject}{status_tail(s)} · {s.unid}")
-    whole = reached or len(fetched) < SENT_TO_SCAN
-    more = f" · 그 가운데 새것 {args.count}통만 보였다(--count 로 늘린다)" if len(picked) > args.count else ""
-    reach = (f"{since} 부터 {'그 시각까지 다 본' if whole else '새것'} {len(rows)}통" if since is not None
-             else reach_word(args.start, len(rows), whole))
-    print(f"— 보낸편지함 {reach}을 훑어 받는 사람 · 참조 · 숨은참조 거르기 「{word}」 에 걸린 메일 {len(picked)}통{more}"
-          + (f" · 받는 사람 칸을 못 읽은 {unread_fields}통은 수신인 열(첫 사람)로만 봤다" if unread_fields else "")
-          + ("" if whole else f" — 한 번에 {SENT_TO_SCAN}통까지 훑는다. 그 뒤는 같은 명령에 --start {args.start + len(fetched)}"))
+    more = f" · 그 가운데 새것 {args.count}통만 보였다(--count 로 늘린다)" if len(t.picked) > args.count else ""
+    reach = (f"{since} 부터 {'그 시각까지 다 본' if t.whole else '새것'} {t.seen}통" if since is not None
+             else reach_word(args.start, t.seen, t.whole))
+    print(f"— 보낸편지함 {reach}을 훑어 받는 사람 · 참조 · 숨은참조 거르기 「{word}」 에 걸린 메일 {len(t.picked)}통{more}"
+          + (f" · 받는 사람 칸을 못 읽은 {t.blind}통은 수신인 열(첫 사람)로만 봤다" if t.blind else "")
+          + ("" if t.whole else f" — 한 번에 {SENT_TO_SCAN}통까지 훑는다. 그 뒤는 같은 명령에 --start {t.next_start}"))
     print("— 받는 분 칸은 그 말이 든 사람만이다 — 그 메일의 받는 사람 모두는 read <unid>, 그 명단으로 다시 보내려면 "
           + LAST_FIND.format(unid="<unid>"))
 
@@ -544,18 +557,28 @@ def since_time(text: str) -> str:
     raise Stop(EXIT_CONFIG, f"--since 는 「YYYY-MM-DD HH:MM」 꼴의 서울 시각이다(초까지 줘도 된다): {text!r}")
 
 
-def since_boxes(args, box) -> list[tuple[str, object, str]]:
-    """--since 가 훑을 상자 — (사람 말로 그 자리, (count, start) → 줄, 그 자리를 이어 보는 list 의 인자). 상자를 안 고르면
+class SinceBox(NamedTuple):
+    """--since 가 훑을 상자 하나."""
+    where: str         # 사람 말로 그 자리
+    fetch: object      # (count, start) → 줄
+    resume: str        # 그 자리를 이어 보는 list 의 인자
+    place: str         # --json 의 자리 낱말(``PLACE_*``)
+    folder: str = ""   # 쓰는 사람의 폴더면 그 경로
+
+
+def since_boxes(args, box) -> list[SinceBox]:
+    """--since 가 훑을 상자(``SinceBox``). 상자를 안 고르면
     받은편지함 · 쓰는 사람이 지은 폴더 모두 · 보낸편지함이고, ``--folder`` · ``--sent`` 는 그 상자 하나다. 휴지통 · 임시보관함은
     온 메일 · 보낸 메일의 자리가 아니라 안 훑는다. 폴더는 폴더 보기가 든다 — 모든편지함의 폴더 열은 폴더의 진본이 아니다."""
     out = []
     if not (args.folder or args.sent):
-        out.append(("받은편지함", lambda n, s: box.list(count=n, start=s), ""))
+        out.append(SinceBox("받은편지함", lambda n, s: box.list(count=n, start=s), "", PLACE_INBOX))
     if not args.sent:
         folders = [user_folder(box, args.folder)] if args.folder else box.folders()
-        out += [(f"폴더 {f.path}", lambda n, s, f=f: box.list_folder(f, count=n, start=s), f'--folder "{f.path}"') for f in folders]
+        out += [SinceBox(f"폴더 {f.path}", lambda n, s, f=f: box.list_folder(f, count=n, start=s), f'--folder "{f.path}"', PLACE_FOLDER, f.path)
+                for f in folders]
     if not args.folder:
-        out.append(("보낸편지함", lambda n, s: box.list_sent(count=n, start=s), "--sent"))
+        out.append(SinceBox("보낸편지함", lambda n, s: box.list_sent(count=n, start=s), "--sent", PLACE_SENT))
     return out
 
 
@@ -566,7 +589,7 @@ def since_line(e, inbox) -> str:
     return entry_line(e, where=True)
 
 
-def list_since(args, box, inbox, since: str, said: str) -> None:
+def list_since(args, box, inbox, since: str, said: str) -> dict:
     """그 시각(``since`` · 그 시각 포함)부터 온 메일을 받은편지함 · 폴더 · 보낸편지함에 걸쳐 새것부터 한 목록으로 낸다 — 줄은
     답의 크기(``OUT_BYTES``)와 ``--count`` 안에서 ``--start`` 째부터, 남으면 다음 ``--start`` 를 댄다. 읽음이 그대로다.
     ``SWEEP_SCAN`` 줄을 받고도 그 시각에 못 닿은 상자는 끝 줄이 「못 내려갔다」로 댄다 — 그 앞을 「없다」로 읽게 두지 않는다.
@@ -577,7 +600,7 @@ def list_since(args, box, inbox, since: str, said: str) -> None:
     filled = AllMail(box)
     with ThreadPoolExecutor(inbox.ORG_WORKERS) as pool:
         spine = pool.submit(filled.reach_date, since) if every else None
-        swept, rows, walked = sweep_boxes([fetch for _, fetch, _ in boxes], lambda e: e.date >= since,
+        swept, rows, walked = sweep_boxes([b.fetch for b in boxes], lambda e: e.date >= since,
                                           lambda e: bool(e.date) and e.date < since, pool)
         spine_reached = spine.result() if spine else False
     rows = filled_newest(rows, filled, inbox)
@@ -587,7 +610,9 @@ def list_since(args, box, inbox, since: str, said: str) -> None:
     printed = fit_lines(lines, args.count, OUT_BYTES - TAIL_BYTES)
     for line in lines[:printed]:
         print(line)
-    word_since_tail(since_tally(args, boxes, swept, rows, shown, said, filled, spine_reached, walked, since, inbox), since, start, printed)
+    t = since_tally(args, boxes, swept, rows, shown, said, filled, spine_reached, walked, since, inbox, start, printed)
+    word_since_tail(t, since)
+    return since_fields(t, shown[start - 1:start - 1 + printed], filled)
 
 
 class SinceTally(NamedTuple):
@@ -600,9 +625,13 @@ class SinceTally(NamedTuple):
     places: dict       # 자리(받은편지함 · 폴더 · 보낸편지함) → 거른 뒤 수
     unread: int        # 거른 뒤 안 읽음 수
     newest: tuple      # 가장 늦은 메일 (때, 번호) — 없으면 빈 짝
-    stuck: tuple       # 그 시각까지 못 내려간 상자 (자리, 훑은 수, 이어 볼 list 인자)
+    stuck: tuple       # 그 시각까지 못 내려간 상자 (상자 ``SinceBox``, 훑은 수)
     lonely: tuple      # 모든편지함에만 있는 메일 (수, 가장 새것의 번호) — 안 셌거나 없으면 빈 짝
     fill: str          # 폴더 줄을 못 채운 수의 말(``fill_note``)
+    start: int         # 보인 첫 줄의 차례(1 부터)
+    printed: int       # 보인 줄 수
+    left: int          # 더 옛 메일로 남은 수
+    next_start: int | None   # 남은 줄을 이어 볼 --start — 다 보였으면 None
 
 
 def sweep_boxes(fetches, keep, stop, pool) -> tuple[list, list, set]:
@@ -646,26 +675,28 @@ def fit_lines(lines: list[str], count: int | None, room: int) -> int:
     return printed
 
 
-def since_tally(args, boxes, swept, rows, shown, said: str, filled, spine_reached: bool, walked: set, since: str, inbox) -> SinceTally:
+def since_tally(args, boxes, swept, rows, shown, said: str, filled, spine_reached: bool, walked: set, since: str, inbox,
+                start: int, printed: int) -> SinceTally:
     """그 시각부터의 목록 끝 줄이 말할 셈(``SinceTally``) — 자리별 수 · 못 내려간 상자 · 모든편지함에만 있는 메일(상자를 안 골랐고 상자가
-    다 닿았고 모든편지함도 그 시각까지 받았을 때만 센다)."""
+    다 닿았고 모든편지함도 그 시각까지 받았을 때만 센다) · ``start`` 째부터 ``printed`` 줄을 보인 뒤 남은 수와 이어 볼 자리."""
     every = not (args.folder or args.sent)
     places = {"받은편지함": 0, "폴더": 0, "보낸편지함": 0}
     for e in shown:
         places["보낸편지함" if isinstance(e, inbox.SentEntry) else "폴더" if e.folder else "받은편지함"] += 1
-    stuck = tuple((where, seen, resume) for (where, _, resume), (_, seen, reached) in zip(boxes, swept) if not reached)
+    stuck = tuple((b, seen) for b, (_, seen, reached) in zip(boxes, swept) if not reached)
     lonely = ()
     if every and not stuck and spine_reached and not filled.absent:
         alone = [m for m in filled.marks.values() if m.date >= since and m.unid.upper() not in walked]
         lonely = (len(alone), alone[0].unid) if alone else ()
     return SinceTally(
-        every=every, scope=f"받은편지함 · 폴더 {len(boxes) - 2}개 · 보낸편지함" if every else boxes[0][0], total=len(rows),
+        every=every, scope=f"받은편지함 · 폴더 {len(boxes) - 2}개 · 보낸편지함" if every else boxes[0].where, total=len(rows),
         what=sieve_word(args, said),
         shown=len(shown), places=places, unread=sum(getattr(e, "unread", False) for e in shown),
-        newest=(rows[0].date, rows[0].unid) if rows else (), stuck=stuck, lonely=lonely, fill=fill_note(filled))
+        newest=(rows[0].date, rows[0].unid) if rows else (), stuck=stuck, lonely=lonely, fill=fill_note(filled),
+        start=start, printed=printed, left=(left := len(shown) - (start - 1) - printed), next_start=start + printed if left > 0 else None)
 
 
-def word_since_tail(t: SinceTally, since: str, start: int, printed: int) -> None:
+def word_since_tail(t: SinceTally, since: str) -> None:
     """그 시각부터의 목록 끝 줄들을 말한다 — 머리(수 · 자리별 · 가장 늦은 메일) · 못 내려간 자리나 다 봤다 · 못 채운 수 · 보낸 메일의
     받는 분 · 남은 줄과 다음 ``--start``."""
     split = " · ".join(f"{k} {n}" for k, n in t.places.items()) + f" · 안 읽음 {t.unread}" if t.every else t.scope
@@ -678,8 +709,8 @@ def word_since_tail(t: SinceTally, since: str, start: int, printed: int) -> None
         head += " · 그 시각부터 메일이 없다"
     print(head)
     if t.stuck:
-        cut = " · ".join(f"{where} 새것 {seen}통까지만 봤다(" + " ".join(x for x in ("list", resume, f"--start {seen + 1}") if x) + " 로 잇는다)"
-                         for where, seen, resume in t.stuck)
+        cut = " · ".join(f"{b.where} 새것 {seen}통까지만 봤다(" + " ".join(x for x in ("list", b.resume, f"--start {seen + 1}") if x)
+                         + " 로 잇는다)" for b, seen in t.stuck)
         print(f"— ⚠ 그 시각까지 못 내려간 자리가 있다 — {cut} · 그 앞은 안 봤다(그 사이 메일이 없다는 뜻이 아니다)")
     else:
         notes = [f"{t.scope} — 그 시각까지 다 봤다"]
@@ -691,8 +722,17 @@ def word_since_tail(t: SinceTally, since: str, start: int, printed: int) -> None
         print(f"— {t.fill}")
     if t.places["보낸편지함"]:
         print("— 보낸 메일의 받는 분은 첫 사람만이다 — 받는 사람 · 참조 · 숨은참조 모두는 read <unid> · " + LAST_FIND.format(unid="<unid>"))
-    if (left := t.shown - (start - 1) - printed) > 0:
-        print(f"— {start}–{start + printed - 1}번째를 보였다 · 더 옛 메일 {left}통이 남았다 — 다음: 같은 명령에 --start {start + printed}")
+    if t.next_start is not None:
+        print(f"— {t.start}–{t.start + t.printed - 1}번째를 보였다 · 더 옛 메일 {t.left}통이 남았다 — 다음: 같은 명령에 --start {t.next_start}")
+
+
+def since_fields(t: SinceTally, rows: list, filled) -> dict:
+    """그 시각부터의 목록이 --json 에 싣는 칸 — 셈(``SinceTally``)과 보인 줄(``rows``) 그대로."""
+    return {"mails": [mail_row(e) for e in rows], "total": t.total, "shown": t.shown,
+            "newest": {"date": t.newest[0], "unid": t.newest[1]} if t.newest else None,
+            "stuck": [{"place": b.place, "folder": b.folder, "seen": seen, "resume": b.resume} for b, seen in t.stuck],
+            "lonely": {"count": t.lonely[0], "unid": t.lonely[1]} if t.lonely else None, "unfilled": unfilled_of(filled),
+            "next_start": t.next_start}
 
 
 def subject_head(subject: str) -> str:
@@ -765,11 +805,6 @@ def entry_line(e, *, where: bool = False) -> str:
     files = f" · 첨부 {len(e.attachments)}" if e.attachments else ""
     place = f"{where_word(e)} · " if where else ""
     return f"[{mark_word(e)}] {e.date} · {place}{who_sent(e)} · {e.subject}{files} · {e.unid}"
-
-
-def print_entry(e):
-    """목록 한 줄(``entry_line``)을 찍는다."""
-    print(entry_line(e))
 
 
 def where_word(e) -> str:
@@ -1557,14 +1592,8 @@ def show_body_images(box, inbox, unid: str, images, save: bool) -> None:
 
 def save_body_images(box, inbox, unid: str, images) -> list[dict]:
     """본문 그림들을 곁의 ``body_images`` 로 받아 임시 폴더(``SAVE_ROOT`` / unid / ``IMAGES_DIR``)에 남긴다 — 그림마다의 결과(dict). 그림
-    한 장을 메일함이 안 주면 그 그림만 안 받은 것으로 서고(``body_images.Refused``), 끊긴 세션은 명령 전체를 멈춘다."""
-    def fetch(src):
-        try:
-            return box.body_image(src)
-        except inbox.SessionExpired:
-            raise
-        except inbox.MailboxError as exc:
-            raise BODY_IMAGES.Refused(str(exc)) from exc
+    한 장을 메일함이 안 주면 그 그림만 안 받은 것으로 서고, 끊긴 세션은 명령 전체를 멈춘다(``body_images.refusing``)."""
+    fetch = BODY_IMAGES.refusing(box.body_image, through=(inbox.SessionExpired,), refuse=(inbox.MailboxError,))
     return BODY_IMAGES.save(list(images), fetch, pathlib.Path(tempfile.gettempdir()) / SAVE_ROOT / unid / IMAGES_DIR)
 
 
@@ -1664,7 +1693,7 @@ def read_body(args, word: str) -> tuple[str, str, bool]:
     if not (args.html_file or args.body_file):
         raise Stop(EXIT_CONFIG, f"{word}이 없다 — --body-file(평문) 이나 --html-file(HTML) 로 준다")
     raw = floor_text(args.html_file or args.body_file, f"{word} 파일").strip()
-    text = html_to_text(raw) if args.html_file else raw
+    text = body_view(raw).text if args.html_file else raw
     if not raw or not text:
         raise Stop(EXIT_CONFIG, f"{word}이 비었다")
     if args.html_file:
@@ -1776,7 +1805,15 @@ def marked_text(html: str) -> str:
     return f'<div id="{TEXT_MARK}{os.urandom(6).hex()}">{html}</div>'
 
 
-def send_at_of(args, inbox) -> str | None:
+class DraftInput(NamedTuple):
+    """짓기의 인자가 든 글 · 파일 — 거름(``check_draft_args``)이 한 번 읽고 계획이 받아 쓴다."""
+    body: tuple        # ``read_body`` 의 (나갈 HTML, 평문, HTML 파일이었나) — 글을 안 줬으면 (None, "", False)
+    swaps: list        # ``swaps_of``
+    attach: list       # ``attach_paths``
+    addresses: dict    # ``draft_addresses``
+
+
+def send_at_of(args) -> str | None:
     """--send-at → 저장할 예약 시각(``YYYY-MM-DD HH:MM``) · 빈 글자(예약을 푼다) · None(안 줬다). 꼴 · 지난 시각을 메일함에 닿기 전에
     막는다 — 화면은 지난 시각을 [보내기] 때에야 막아, 저장해 둔 예약이 보낼 때 멈춘다. 분 눈금은 화면의 값이라 저장하는 손이 가린다."""
     raw = (getattr(args, "send_at", None) or "").strip()
@@ -1793,10 +1830,10 @@ def send_at_of(args, inbox) -> str | None:
     return EP_COMMAND.stamp(when)
 
 
-def options_of(args, inbox) -> dict:
+def options_of(args) -> dict:
     """준 메일속성만 — {칸: 값}. 칸은 ``inbox.DraftOptions`` 의 이름이다. 안 준 칸은 들지 않는다(편집 화면이면 화면 그대로 둔다)."""
     got = {k: getattr(args, k) for k in OPTION_WORDS if getattr(args, k, None) is not None}
-    when = send_at_of(args, inbox)
+    when = send_at_of(args)                          # 저장하는 판에 다시 잰다 — 세션 손이 도는 사이 그 시각이 지났을 수 있다
     return got | ({"send_at": when} if when is not None else {})
 
 
@@ -1843,7 +1880,7 @@ def plan_draft(args, box, inbox) -> dict:
     """저장할 임시메일을 짓는다 — 저장하지 않는다. 글 · 첨부 · 주소는 ``mail_parts`` 가 인자에서 읽는다. 제 사본 숨은참조는 안
     붙인다 — 웹메일로 보낸 메일은 보낸편지함에 남는다."""
     parts = mail_parts(args)
-    plan = {k: parts[k] for k in ("subject", "html", "body", "is_html")} | {"options": options_of(args, inbox)}
+    plan = {k: parts[k] for k in ("subject", "html", "body", "is_html")} | {"options": options_of(args)}
     plan["attachments"] = [inbox.DraftFile(name=n, data=d) for n, d in parts["attachments"]]
     people, plan["chart"] = book_people(box, inbox, args, {k: parts[k] for k in ("to", "cc", "bcc")},
                                         "사람이 웹메일에서 직접 보낸다")
@@ -1879,7 +1916,7 @@ def show_saved_tail(box, inbox, unid: str, body: str) -> None:
     except inbox.MailboxError as exc:
         print(f"저장한 판의 끝을 못 읽었다({exc}) — 서명이 붙었나는 띄운 창에서 본다")
         return
-    text = html_to_text(markup or "")
+    text = body_view(markup or "").text
     last = next((x.strip() for x in reversed(body.strip().splitlines()) if x.strip()), "")
     at = text.rfind(last) if last else -1
     tail = text[at + len(last):].strip() if at >= 0 else ""
@@ -1908,13 +1945,10 @@ def draft_hand(args, verb: str, *extra, unid: str = "") -> dict:
 
     손의 종료 값을 이 명령의 종료 값으로 옮긴다 — 2 못 찾음 → 설정 · 3 Edge 없음 → 세션 · 4 판이 바뀜 → 열쇠 · 5 다른 물음 → 오류.
     """
-    parts = MAILBOX_PARTS.search(args.mailbox_url)
-    if not parts:
-        raise Stop(EXIT_CONFIG, f"메일함 주소에서 서버 · 메일함 경로를 못 뽑았다: {args.mailbox_url}")
     hand = os.environ.get("DRAFT_SEND_HAND", "").strip() or str(HERE / DRAFT_HAND)   # 대역은 검사만 세운다
     try:
-        ran = EP_SESSION.run_hand(hand, [verb, unid or args.unid, *extra],
-                                  env={"MAIL_SERVER": parts.group(1), "MAILBOX_DB": parts.group(2)}, timeout=DRAFT_HAND_SECONDS)
+        ran = EP_SESSION.run_hand(hand, [verb, unid or args.unid, *extra], timeout=DRAFT_HAND_SECONDS,
+                                  env={"MAIL_SERVER": args.mailbox.server, "MAILBOX_DB": args.mailbox.db_path.lstrip("/")})
     except EP_SESSION.NoNode as exc:
         said = "node 가 없다 — 보내는 손은 node 로 돈다"
         raise HandStopped(EXIT_FAIL, said, hand_said=said, unpressed=True) from exc
@@ -1961,11 +1995,11 @@ SCREEN_KINDS = {
 def screen_names(s: dict, inbox, got) -> dict:
     """편집 화면 판의 칸마다 (사람 수, 앞 ``PEOPLE_SHOWN`` 명의 ``ScreenName``) — 열쇠(Notes 이름)를 받아 둔 조직도(``got`` — 없으면
     None)의 사람 · 부서로 풀고, 배포그룹 열쇠는 그 꼴(``GROUP_KEY``)에서 이름과 갈래를 뽑는다."""
-    known = {inbox.notes_key(p.notes): p for p in (got[0].people() if got else ()) if p.notes}
+    known = {EP_COMMAND.notes_key(p.notes): p for p in (got[0].people() if got else ()) if p.notes}
     depts = got[0].depts if got else {}
 
     def name(notes: str) -> ScreenName:
-        p, d, g = known.get(inbox.notes_key(notes)), depts.get(notes), GROUP_KEY.match(notes)
+        p, d, g = known.get(EP_COMMAND.notes_key(notes)), depts.get(notes), GROUP_KEY.match(notes)
         return (ScreenName("person", (p.name, p.dept, p.email)) if p else ScreenName("dept", (d.name, d.email)) if d
                 else ScreenName("group", (g.group(2), g.group(1))) if g else ScreenName("key", (notes,)))
     return {field: (len(s[field]), tuple(name(n) for n in s[field][:PEOPLE_SHOWN])) for field in FIELD_WORDS_PEOPLE}
@@ -1977,9 +2011,9 @@ def screen_files(s: dict) -> list[tuple[str, int]]:
 
 
 def show_draft_state(s: dict, inbox, company: str) -> None:
-    """편집 화면이 든 판 하나를 보인다 — 받는 사람 열쇠를 받아 둔 조직도로 풀고(``screen_names``) 글자를 뽑아(``html_to_text``) 판을
+    """편집 화면이 든 판 하나를 보인다 — 받는 사람 열쇠를 받아 둔 조직도로 풀고(``screen_names``) 글자를 뽑아(``body_view``) 판을
     말한다(``word_draft_state``)."""
-    word_draft_state(s, screen_names(s, inbox, mail_kept.cached_org(company)), screen_files(s), html_to_text(s["body"] or ""))
+    word_draft_state(s, screen_names(s, inbox, mail_kept.cached_org(company)), screen_files(s), body_view(s["body"] or "").text)
 
 
 def word_draft_state(s: dict, names: dict, files: list, text: str) -> None:
@@ -2072,7 +2106,8 @@ def check_read_many_args(args) -> None:
 
 def check_draft_args(args) -> None:
     """임시메일 짓기의 인자가 서나 — 세션 · 메일함에 닿기 전에 가린다(``_run``). 출발과 바꿀 것이 표에 맞나, 빠진 값 · 없는 파일 ·
-    같은 글로 바꾸기 같은 인자의 꼴을 다 본다. 메일함을 봐야 아는 것(원래 메일이 어디 있나 · 주소록에 서나)은 짓는 쪽이 본다."""
+    같은 글로 바꾸기 같은 인자의 꼴을 다 본다. 읽은 글 · 조각 · 첨부 · 받는 사람 주소는 ``args.inputs``(``DraftInput``)에 둔다 — 계획이
+    받아 쓴다. 메일함을 봐야 아는 것(원래 메일이 어디 있나 · 주소록에 서나)은 짓는 쪽이 본다."""
     start = DRAFT_STARTS[args.start]
     if start.takes and not args.unid:
         raise Stop(EXIT_CONFIG, f"{start.word}은 {start.takes}의 unid 를 받는다 — draft {args.start} <unid>")
@@ -2091,18 +2126,18 @@ def check_draft_args(args) -> None:
         raise Stop(EXIT_CONFIG, "고칠 것이 없다 — 바꿀 것을 하나는 준다(draft --help 의 지도)")
     if not start.on_screen and not (args.subject or "").strip():
         raise Stop(EXIT_CONFIG, "제목이 없다 — --subject 로 준다")
-    to = draft_addresses(args)["to"] or getattr(args, "to_group", None)   # 받는 사람 칸에 들 것 — 사람이든 배포그룹이든
+    addresses = draft_addresses(args)
+    to = addresses["to"] or getattr(args, "to_group", None)   # 받는 사람 칸에 들 것 — 사람이든 배포그룹이든
     if not start.on_screen and not to:
         raise Stop(EXIT_CONFIG, "받는 사람이 없다 — --to · --to-file · --to-group 으로 준다")
     if args.start == "forward" and not to:
         raise Stop(EXIT_CONFIG, "전달은 받는 사람을 --to · --to-group 으로 준다 — 웹메일 화면이 받는 사람을 비워 연다")
     if "to" in (args.replace or ()) and not to:
         raise Stop(EXIT_CONFIG, "받는 사람 칸은 비울 수 없다 — --replace to 에는 --to · --to-group 으로 사람을 준다")
-    send_at_of(args, INBOX)                          # 예약 시각의 꼴 · 지난 시각 — 분 눈금은 화면의 값이라 저장하는 손이 가린다
-    if args.body_file or args.html_file or not start.on_screen:
-        read_body(args, "메일 글")
-    swaps_of(args)
-    attach_paths(args)
+    send_at_of(args)                                 # 예약 시각의 꼴 · 지난 시각 — 분 눈금은 화면의 값이라 저장하는 손이 가린다
+    body = read_body(args, "메일 글") if args.body_file or args.html_file or not start.on_screen else (None, "", False)
+    swaps = swaps_of(args)
+    args.inputs = DraftInput(body, swaps, attach_paths(args), addresses)
 
 
 def draft_addresses(args) -> dict[str, list[str]]:
@@ -2163,8 +2198,8 @@ def plan_on_screen(args, box, inbox) -> dict:
     (``screen_changes``) → 받는 사람이 주소록에 서나(``book_people``) · 배포그룹(``group_people``)을 다 가린다."""
     unid = args.unid.strip().upper()
     mail, before = screen_origin(args, box, inbox, unid)
-    changes = screen_changes(args, inbox)
-    fields = {f: v for f, v in draft_addresses(args).items() if v}
+    changes = screen_changes(args)
+    fields = {f: v for f, v in args.inputs.addresses.items() if v}
     people, chart = book_people(box, inbox, args, fields, "사람이 웹메일에서 직접 더한다") if fields else ({}, "")
     return {"args": args, "groups": group_people(args, box, inbox), "start": args.start, "unid": unid, "mail": mail, "before": before,
             "people": people, "chart": chart, **changes}
@@ -2187,12 +2222,12 @@ def screen_origin(args, box, inbox, unid: str) -> tuple:
     return mail, None
 
 
-def screen_changes(args, inbox) -> dict:
+def screen_changes(args) -> dict:
     """편집 화면에 얹을 바꿀 것의 인자 — 메일속성 · 제목 · 글(HTML · 평문) · 바꿀 조각 · 비울 칸 · 붙일 · 뺄 첨부. 받는 사람은 따로 잇는다."""
-    html, body, is_html = read_body(args, "메일 글") if (args.body_file or args.html_file) else (None, "", False)
-    return {"options": options_of(args, inbox), "subject": None if args.subject is None else args.subject.strip(),
-            "html": html, "body": body, "is_html": is_html, "swaps": swaps_of(args), "replace": list(dict.fromkeys(args.replace or ())),
-            "attach": attach_paths(args), "detach": list(dict.fromkeys(args.detach or ()))}
+    html, body, is_html = args.inputs.body
+    return {"options": options_of(args), "subject": None if args.subject is None else args.subject.strip(),
+            "html": html, "body": body, "is_html": is_html, "swaps": args.inputs.swaps, "replace": list(dict.fromkeys(args.replace or ())),
+            "attach": args.inputs.attach, "detach": list(dict.fromkeys(args.detach or ()))}
 
 
 def show_screen_plan(plan: dict) -> None:
@@ -2386,25 +2421,16 @@ def cmd_send_draft(args, inbox):
 
 def addresses(values, files) -> list[str]:
     """``--to`` 같은 칸의 주소들 — 쉼표 · 줄로 나눈 것도 받고, 파일은 한 줄에 하나(``#`` 뒤는 버린다). 같은 주소는 한 번."""
-    out: list[str] = []
-    seen: set[str] = set()
-    chunks = list(values or ())
-    for f in files or ():
-        chunks += [line.split("#", 1)[0] for line in floor_text(f, "주소 파일").splitlines()]
-    for chunk in chunks:
-        for a in re.split(r"[,;\s]+", chunk):
-            if a and a.casefold() not in seen:
-                seen.add(a.casefold())
-                out.append(a)
-    return out
+    lines = [line for f in files or () for line in EP_COMMAND.text_lines(floor_text(f, "주소 파일"))]
+    return EP_COMMAND.split_addresses([*(values or ()), *lines])
 
 
 def mail_parts(args) -> dict:
-    """새 메일의 인자 → 제목 · 글 · 첨부(이름, 바이트) · 받는 사람 셋. 빠진 값 · 없는 파일은 ``check_draft_args`` 가 앞서 막았다."""
-    html, body, is_html = read_body(args, "메일 글")
-    files = [(pathlib.Path(p).name, pathlib.Path(p).read_bytes()) for p in attach_paths(args)]
+    """새 메일의 인자 → 제목 · 글 · 첨부(이름, 바이트) · 받는 사람 셋. 글 · 첨부 경로는 ``check_draft_args`` 가 읽어 둔 것이다."""
+    html, body, is_html = args.inputs.body
+    files = [(pathlib.Path(p).name, pathlib.Path(p).read_bytes()) for p in args.inputs.attach]
     return {"subject": args.subject.strip(), "html": html, "body": body, "is_html": is_html, "attachments": files,
-            **draft_addresses(args)}
+            **args.inputs.addresses}
 
 
 # ── 폴더 · 옮기기 · 규칙 ──────────────────────────────────────────────────────
@@ -2423,13 +2449,15 @@ def rule_line(r) -> str:
     return f"{RULE_BOX_WORDS.get(r.box, r.box)} · {cond or '조건 없음'} · {RULE_ACTION_WORDS.get(r.action, r.action)}{where}{fwd}"
 
 
-def cmd_rules(args, inbox):
+def cmd_rules(args, inbox) -> dict:
     """메일 규칙을 한 줄씩 unid 와 함께 찍고 그 수를 붙인다."""
     box = open_mailbox(args, inbox)
     rules = box.rules()
     for r in rules:
         print(f"{rule_line(r)} · {r.unid}")
     print(f"— 규칙 {len(rules)}개 (=: 일치 · ∋: 포함)")
+    return {"rules": [{"unid": r.unid, "text": rule_line(r), "box": r.box, "action": r.action, "folder": r.folder, "forwards": r.forwards}
+                      for r in rules]}
 
 
 # ── 여러 명령을 한 프로세스로 — serve ───────────────────────────────────────
@@ -2478,8 +2506,7 @@ def serve_one(p: argparse.ArgumentParser, raw: bytes) -> tuple[object, int, byte
     return ident, code, held.getvalue().encode("utf-8")
 
 
-# ── 바꾸기 — 짝 여섯을 한 꼴로(미리 보기 → 확인 열쇠 → 실행) ─────────────────────────
-# ⚠ 아래 미리 보기 · 「됐다」 줄의 앞쪽 꼴은 머리로 읽는 쪽이 있다 — 더할 것은 줄 끝에 단다(줄 끝의 번호 · 열쇠는 머리말 「무엇을 하나」)
+# ── 바꾸기 — 짝(``PAIRS``)을 한 꼴로(미리 보기 → 확인 열쇠 → 실행) ─────────────────────────
 
 KEY_LINE = "확인 열쇠: {key}"   # 미리 보기가 사람에게 보이는 열쇠 줄 — 실행은 같은 인자에 --confirm 으로 그 열쇠를 받는다
 ASK_LINE = "사람이 {asks} 같은 인자에 apply-{verb} · --confirm <열쇠> 로 {does}."   # 미리 보기의 맺음 줄
@@ -2502,13 +2529,25 @@ def unsettled(plan) -> bool:
     return False
 
 
+def no_fields(*_) -> dict:
+    """--json 에 짝만의 칸을 더하지 않는 짝의 자리."""
+    return {}
+
+
+def spot(e) -> dict:
+    """짝의 --json 이 대는 메일 한 통 — 번호(미리 보기 줄과 같은 대문자)와 선 자리(``place_of``)."""
+    place, folder = place_of(e)
+    return {"unid": e.unid.upper(), "place": place, "folder": folder}
+
+
 class Pair(NamedTuple):
     """바꾸기 짝 하나가 한 꼴(``preview_pair`` · ``apply_pair``)에 대는 것 — 짝마다 다른 조각과 말 몫이다.
 
     ``plan(args, box, inbox)`` → 그 짝의 계획 · ``parts(계획)`` → 확인 열쇠의 재료(``token`` 의 인자) · ``shown(계획, 이미)`` → 미리 보기의
     줄들(열쇠 줄 앞) · ``change(box, inbox, args, 계획)`` → 바꾸고 다시 본 결과 · ``done(계획, 결과, 열쇠)`` → 「됐다」 줄들.
     ``settled(계획)`` 은 이미 바라는 판이라 바꿀 것이 없나(셈), ``state(계획)`` 은 그 판의 말이다. ``asks`` · ``does`` 는 맺음 줄(``ASK_LINE``)의,
-    ``stale`` 은 열쇠가 어긋난 멈춤(``STALE_LINE``)의 몫이다."""
+    ``stale`` 은 열쇠가 어긋난 멈춤(``STALE_LINE``)의 몫이다. --json 의 칸 — ``kind(계획)`` 은 바꿈의 갈래 낱말(없으면 짝 이름),
+    ``preview_fields(계획)`` · ``apply_fields(계획, 결과)`` 는 미리 보기 · 실행이 더하는 짝만의 칸이다."""
     plan: object
     parts: object
     shown: object
@@ -2519,20 +2558,30 @@ class Pair(NamedTuple):
     stale: str
     settled: object = unsettled
     state: object = None
+    kind: object = None
+    preview_fields: object = no_fields
+    apply_fields: object = no_fields
 
 
-def preview_pair(verb: str, args, inbox) -> None:
+def kind_of(verb: str, pair: Pair, plan) -> str:
+    """--json 의 바꿈의 갈래 — 짝이 계획으로 가르면(``kind``) 그 낱말, 아니면 짝 이름."""
+    return pair.kind(plan) if pair.kind else verb
+
+
+def preview_pair(verb: str, args, inbox) -> dict:
     """미리 보기 — 메일함을 열어 짝(``PAIRS[verb]``)의 계획을 세우고 바뀔 판을 보인다. 이미 그 판이면 그렇다고만, 아니면 확인 열쇠와
     맺음 줄을 낸다. 아무것도 안 바꾼다."""
     pair = PAIRS[verb]
     plan = pair.plan(args, open_mailbox(args, inbox), inbox)
     settled = pair.settled(plan)
     key = None if settled else token(*pair.parts(plan))
-    show_lines(pair.shown(plan, settled))
+    shown = pair.shown(plan, settled)
+    show_lines(shown)
     show_lines(word_preview_end(verb, pair, plan, settled, key))
+    return {"kind": kind_of(verb, pair, plan), "key": key, "settled": settled, "lines": shown, **pair.preview_fields(plan)}
 
 
-def apply_pair(verb: str, args, inbox) -> None:
+def apply_pair(verb: str, args, inbox) -> dict:
     """실행 — 메일함을 열어 짝(``PAIRS[verb]``)의 계획을 다시 세우고, 이미 그 판이면 그렇다고만 낸다. 아니면 지금 판의 열쇠가 미리 본
     열쇠(``--confirm``)와 같을 때만(``refuse_stale``) 바꾸고 다시 본 결과를 낸다."""
     pair = PAIRS[verb]
@@ -2540,13 +2589,15 @@ def apply_pair(verb: str, args, inbox) -> None:
     plan = pair.plan(args, box, inbox)
     if pair.settled(plan):
         show_lines([SETTLED_APPLY.format(state=pair.state(plan))])
-        return
+        return {"kind": kind_of(verb, pair, plan), "key": None, "settled": True}
     key = refuse_stale(verb, pair, plan, args.confirm)
-    show_lines(pair.done(plan, pair.change(box, inbox, args, plan), key))
+    got = pair.change(box, inbox, args, plan)
+    show_lines(pair.done(plan, got, key))
+    return {"kind": kind_of(verb, pair, plan), "key": key, "settled": False, **pair.apply_fields(plan, got)}
 
 
 def refuse_stale(verb: str, pair: Pair, plan, confirm: str) -> str:
-    """지금 판의 확인 열쇠 — 미리 본 열쇠(``confirm``)와 다르면 Stop(4 · 아무것도 안 바꿨다). 여섯 짝의 실행이 이 한 자리로 가른다."""
+    """지금 판의 확인 열쇠 — 미리 본 열쇠(``confirm``)와 다르면 Stop(4 · 아무것도 안 바꿨다). 짝의 실행이 다 이 한 자리로 가른다."""
     key = token(*pair.parts(plan))
     if key != confirm:
         raise Stop(EXIT_STALE, STALE_LINE.format(stale=pair.stale, verb=verb))
@@ -2666,6 +2717,16 @@ def folder_change(box, inbox, args, plan: FolderPlan):
     return None
 
 
+def folder_kind(plan: FolderPlan) -> str:
+    """폴더 짝의 갈래 낱말 — 만들기 · 지우기."""
+    return "folder-create" if plan.create else "folder-delete"
+
+
+def folder_fields(plan: FolderPlan, made=None) -> dict:
+    """폴더 짝의 칸 — 그 경로(``path`` — 만든 뒤면 메일함 손이 다시 봐서 선 경로)."""
+    return {"path": made.path if made is not None else plan.path}
+
+
 def folder_done(plan: FolderPlan, made, key: str) -> list[str]:
     """폴더를 만들거나 지운 「됐다」 줄."""
     if plan.create:
@@ -2703,6 +2764,16 @@ def move_shown(plan: MovePlan, settled: bool) -> list[str]:
 def move_change(box, inbox, args, plan: MovePlan) -> None:
     """메일들을 옮긴다 — 메일함 손이 다시 봐서 다 들었나를 본다."""
     box.move_mails([e.unid for e in plan.mails], plan.to)
+
+
+def move_fields(plan: MovePlan) -> dict:
+    """옮기기 미리 보기의 칸 — 받을 폴더(``to`` — 받은편지함이면 빈 글자)와 메일마다 번호 · 지금 자리(``mails``)."""
+    return {"to": plan.to, "mails": [spot(e) for e in plan.mails]}
+
+
+def mails_fields(mails: list) -> dict:
+    """휴지통 · 되살리기 미리 보기의 칸 — 메일마다 번호 · 지금 자리(``mails``)."""
+    return {"mails": [spot(e) for e in mails]}
 
 
 def move_done(plan: MovePlan, _, key: str) -> list[str]:
@@ -2774,6 +2845,11 @@ def restore_change(box, inbox, args, mails: list) -> set:
     return {u.upper() for u in box.restore_mails([e.unid for e in mails])}
 
 
+def restore_got(mails: list, elsewhere: set) -> dict:
+    """되살린 뒤의 칸 — 받은편지함이 아닌 자리로 돌아온 메일의 번호(``elsewhere`` — 준 차례대로)."""
+    return {"elsewhere": [e.unid.upper() for e in mails if e.unid.upper() in elsewhere]}
+
+
 def restore_done(mails: list, elsewhere: set, key: str) -> list[str]:
     """되살린 「됐다」 줄 — 받은편지함에 든 수, 다른 자리로 돌아온 메일이 있으면 그 알림과 메일마다 한 줄."""
     lines = [f"되살렸다: {len(mails)}통 (다시 봐서 {TRASH_WORD}에서 다 빠졌다) — 받은편지함 {len(mails) - len(elsewhere)}통 · 열쇠 {key}"]
@@ -2786,14 +2862,16 @@ def restore_done(mails: list, elsewhere: set, key: str) -> list[str]:
 # 규칙 넣기 · 고치기 · 지우기
 
 class RulePlan(NamedTuple):
-    """규칙의 계획 — 지금 규칙(``old`` — 넣기면 None)과 저장할 규칙(``new`` — 지우기면 None)."""
+    """규칙의 계획 — 지금 규칙(``old`` — 넣기면 None)과 저장할 규칙(``new`` — 지우기면 None), 넣기면 지금 있는 규칙들의 번호(``kept``)."""
     old: object
     new: object
+    kept: tuple = ()
 
 
 def rule_plan(args, box, inbox) -> RulePlan:
     """규칙 넣기 · 고치기 · 지우기의 계획 — 지우기는 지금 규칙만, 넣기 · 고치기는 칸을 합쳐(``rule_conditions`` · ``rule_folder``) 메일함 손이
-    저장 앞에서 막을 것을 먼저 막고(``refuse_rule``) 새 규칙을 짓는다(``new_rule``). 자동전달 규칙은 고치지 않는다(``refuse_forwarding``)."""
+    저장 앞에서 막을 것을 먼저 막고(``refuse_rule``) 새 규칙을 짓는다(``new_rule``). 자동전달 규칙은 고치지 않는다(``refuse_forwarding``).
+    넣기는 지금 있는 규칙들의 번호를 함께 든다 — 넣은 뒤에는 그 목록이 바뀌어, 같은 열쇠로 다시 부른 넣기가 두 번째 규칙을 짓지 않는다."""
     if args.delete:
         return RulePlan(box.rule(args.delete), None)
     old = box.rule(args.unid) if args.unid else None
@@ -2803,7 +2881,7 @@ def rule_plan(args, box, inbox) -> RulePlan:
     action = args.action or base.action
     folder = rule_folder(args, base, action)
     refuse_rule(box, conditions, action, folder)
-    return RulePlan(old, new_rule(args, inbox, base, conditions, action, folder))
+    return RulePlan(old, new_rule(args, inbox, base, conditions, action, folder), () if old else tuple(box.rule_unids()))
 
 
 def refuse_forwarding(old) -> None:
@@ -2843,20 +2921,30 @@ def new_rule(args, inbox, base, conditions: dict, action: str, folder: str):
                       exact_to=base.exact_to if args.exact_to is None else args.exact_to)
 
 
+RULE_ADD, RULE_EDIT, RULE_DELETE = "rule-add", "rule-edit", "rule-delete"   # 규칙 짝의 갈래 — --json 의 kind 낱말이기도 하다
+
+
+def rule_kind(plan: RulePlan) -> str:
+    """규칙 짝의 갈래 — 지우기(바꿀 규칙이 없다) · 고치기(지금 규칙이 있다) · 넣기. 열쇠 재료 · 미리 보기 · 실행이 이 한 자리로 가른다."""
+    return RULE_DELETE if plan.new is None else RULE_EDIT if plan.old is not None else RULE_ADD
+
+
 def rule_parts(plan: RulePlan) -> tuple:
-    """규칙의 확인 열쇠 재료 — 지우기는 지금 규칙, 넣기 · 고치기는 지금과 바꿀 규칙의 줄과 번호."""
-    if plan.new is None:
+    """규칙의 확인 열쇠 재료 — 지우기는 지금 규칙, 고치기는 지금과 바꿀 규칙의 줄과 번호, 넣기는 넣을 규칙의 줄과 지금 있는 규칙들의 번호."""
+    kind = rule_kind(plan)
+    if kind == RULE_DELETE:
         return ("rule-", plan.old.unid, rule_line(plan.old))
-    if plan.old is not None:
+    if kind == RULE_EDIT:
         return ("rule", rule_line(plan.old), rule_line(plan.new), plan.new.unid)
-    return ("rule", "", rule_line(plan.new), "")
+    return ("rule", "", rule_line(plan.new), "", plan.kept)
 
 
 def rule_shown(plan: RulePlan, settled: bool) -> list[str]:
     """규칙의 미리 보기 줄 — 지우기 · 고치기(지금과 바꿀) · 넣기의 줄과 서버가 규칙을 쓰는 법."""
-    if plan.new is None:
+    kind = rule_kind(plan)
+    if kind == RULE_DELETE:
         said = f"규칙 지우기: {rule_line(plan.old)}"
-    elif plan.old is not None:
+    elif kind == RULE_EDIT:
         said = f"규칙 고치기:\n  지금 {rule_line(plan.old)}\n  바꿀 {rule_line(plan.new)}"
     else:
         said = f"규칙 넣기: {rule_line(plan.new)}"
@@ -2865,11 +2953,22 @@ def rule_shown(plan: RulePlan, settled: bool) -> list[str]:
 
 def rule_change(box, inbox, args, plan: RulePlan):
     """규칙을 지우거나 저장한다 — 저장했으면 (그 번호, 다시 읽은 규칙), 지웠으면 None. 지운 규칙이 목록에서 빠졌나는 메일함 손이 다시 본다."""
-    if plan.new is None:
+    if rule_kind(plan) == RULE_DELETE:
         box.delete_rule(args.delete)
         return None
     unid = box.save_rule(plan.new)
     return unid, box.rule(unid)
+
+
+def rule_fields(plan: RulePlan) -> dict:
+    """규칙 미리 보기의 칸 — 지금 판과 바뀔 판의 줄(``rule`` 의 ``before`` · ``after`` — 넣기의 지금 · 지우기의 바뀔 판은 None)."""
+    return {"rule": {"before": rule_line(plan.old) if plan.old is not None else None,
+                     "after": rule_line(plan.new) if plan.new is not None else None}}
+
+
+def rule_got(plan: RulePlan, saved) -> dict:
+    """규칙을 저장한 뒤의 칸 — 그 규칙의 번호(``rule_unid`` — 지웠으면 칸이 없다)."""
+    return {"rule_unid": saved[0]} if saved is not None else {}
 
 
 def rule_done(plan: RulePlan, saved, key: str) -> list[str]:
@@ -2884,17 +2983,24 @@ def rule_done(plan: RulePlan, saved, key: str) -> list[str]:
 
 RECEIPT_GONE = "회수"     # 수신상태 낱말에 이것이 들면 이미 회수됐다
 RECALL_SETTLE_SECONDS, RECALL_POLL_SECONDS = 30, 2   # 회수 뒤 수신상태가 바뀌기를 기다리는 시한 · 다시 보는 눈금
+# 이 PC 에서 보낸 재발송의 기록 — 받아 둔 것의 자리(``mail_kept.cache_dir``)에 메일 번호 → 보낸 때들. 재발송은 서버에서 원 메일의
+# 받는 분 상태를 안 바꿔(보낸편지함에 새 문서만 선다) 확인 열쇠가 스스로 안 낡는다 — 열쇠가 이 기록의 수를 덮어 한 번 쓴 열쇠는 다시 안 선다
+RESENT_FILE = "resent.json"
+RESENT_FORM = "%Y-%m-%d %H:%M"
+RESENT_BEFORE = "⚠ 이 PC 에서 이 메일을 이미 {n}번 재발송했다(마지막 {last}) — 또 보내면 받는 분께 같은 메일이 한 번 더 간다"
 # 회수 손의 거절 낱말 → 사람 말(웹메일 화면의 alert_mail_return_not · _2 · _3)
 RECALL_REFUSED = {"ExMail": "사외 분께 간 메일이라 회수가 안 된다", "ExMail-2": "회수가 안 되는 받는 분이 들었다",
                   "noReturn": "회수할 분이 없다"}
 
 
 class ReceiptPlan(NamedTuple):
-    """회수 · 재발송의 계획 — 보낸 메일 한 줄 · 고른 줄(이번에 닿을 분) · 못 닿는 줄과 그 까닭 · 회사가 읽은 메일도 회수하나."""
+    """회수 · 재발송의 계획 — 보낸 메일 한 줄 · 고른 줄(이번에 닿을 분) · 못 닿는 줄과 그 까닭 · 회사가 읽은 메일도 회수하나 · 재발송이면
+    이 PC 에서 그 메일을 다시 보낸 때들(``resent_stamps``)."""
     sent: object
     picked: tuple
     skipped: tuple
     read_too: bool
+    resent: tuple = ()
 
 
 def find_sent(box, unid: str):
@@ -2972,14 +3078,17 @@ def receipt_state(plan: ReceiptPlan) -> str:
 
 
 def receipt_parts(verb: str, plan: ReceiptPlan) -> tuple:
-    """확인 열쇠 재료 — 메일 번호 · 고른 분마다 (열쇠, 상태). 그 사이 누가 읽으면 열쇠가 바뀐다."""
-    return (verb, plan.sent.unid.upper(), [(r.key, r.state) for r in plan.picked])
+    """확인 열쇠 재료 — 메일 번호 · 고른 분마다 (열쇠, 상태), 이 PC 에서 다시 보낸 적이 있으면 그 수. 그 사이 누가 읽거나 한 번 다시
+    보내면 열쇠가 바뀐다."""
+    return (verb, plan.sent.unid.upper(), [(r.key, r.state) for r in plan.picked]) + ((len(plan.resent),) if plan.resent else ())
 
 
 def receipt_shown(word: str, plan: ReceiptPlan, settled: bool) -> list[str]:
-    """미리 보기 줄 — 메일 머리 · 닿을 분 · 못 닿는 분과 까닭."""
+    """미리 보기 줄 — 메일 머리 · 이 PC 에서 이미 다시 보냈으면 그 알림 · 닿을 분 · 못 닿는 분과 까닭."""
     s = plan.sent
     out = [f"{word}할 메일 · {s.date} · {s.subject} · {s.unid} — 아직 안 했다"]
+    if plan.resent:
+        out.append(RESENT_BEFORE.format(n=len(plan.resent), last=plan.resent[-1]))
     if plan.picked:
         out += [f"{word}할 분 {len(plan.picked)}명:", *(receipt_row(r) for r in plan.picked)]
     if plan.skipped:
@@ -3021,12 +3130,15 @@ def recall_done(plan: ReceiptPlan, got, key: str) -> list[str]:
 
 
 def resend_plan(args, box, inbox) -> ReceiptPlan:
-    """재발송의 계획 — 안 읽은 사내 분만 닿는다."""
-    return receipt_plan(args, box, resend_why_not)
+    """재발송의 계획 — 안 읽은 사내 분만 닿는다. 이 PC 에서 그 메일을 다시 보낸 때들을 함께 든다."""
+    plan = receipt_plan(args, box, resend_why_not)
+    return plan._replace(resent=resent_stamps(plan.sent.unid))
 
 
 def resend_change(box, inbox, args, plan: ReceiptPlan) -> str:
-    """재발송한다 — 고른 안 읽은 사내 분께 같은 메일을(말머리 · 긴급을 붙여) 다시 보낸다."""
+    """재발송한다 — 보내기 전에 이 PC 의 기록에 먼저 남기고(``note_resend`` — 답을 잃어도 같은 열쇠가 다시 안 선다), 고른 안 읽은 사내
+    분께 같은 메일을(말머리 · 긴급을 붙여) 다시 보낸다."""
+    note_resend(plan.sent.unid)
     return box.resend(plan.sent.unid, [r.notes for r in plan.picked], every=not args.who,
                       prefix=(args.prefix or "").strip(), urgent=bool(args.urgent))
 
@@ -3036,6 +3148,33 @@ def resend_done(plan: ReceiptPlan, said, key: str) -> list[str]:
     note = f" — 웹메일 답: {said}" if said else ""
     return [f"재발송을 보냈다: {len(plan.picked)}명{note} · 열쇠 {key}", *(receipt_row(r) for r in plan.picked),
             "— 다시 보낸 메일은 보낸편지함에 새 줄로 선다(list --sent)"]
+
+
+def resent_path() -> pathlib.Path:
+    """이 PC 의 재발송 기록 파일."""
+    return mail_kept.cache_dir() / RESENT_FILE
+
+
+def resent_log() -> dict:
+    """이 PC 의 재발송 기록 — 메일 번호 → 보낸 때들. 파일이 없으면 빈 기록."""
+    try:
+        return json.loads(resent_path().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def resent_stamps(unid: str) -> tuple:
+    """이 PC 에서 그 메일을 다시 보낸 때들 — 옛것부터."""
+    return tuple(resent_log().get(unid.upper(), ()))
+
+
+def note_resend(unid: str) -> None:
+    """그 메일을 지금 다시 보낸다고 기록에 더한다."""
+    log_now = resent_log()
+    log_now.setdefault(unid.upper(), []).append(datetime.datetime.now(EP_COMMAND.SEOUL).strftime(RESENT_FORM))
+    path = resent_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(json.dumps(log_now, ensure_ascii=False).encode("utf-8"))
 
 
 def cmd_receipts(args, inbox) -> None:
@@ -3053,27 +3192,32 @@ def cmd_receipts(args, inbox) -> None:
           + " — 회수는 preview-recall, 안 읽은 사내 분께 다시 보내기는 preview-resend")
 
 
-# 짝 여덟 — 짝마다 한 줄(``Pair``). 미리 보기 · 실행 명령(preview-<짝> · apply-<짝>)이 이 표로 선다
+# 바꾸기 짝의 표 — 짝마다 한 줄(``Pair``). 미리 보기 · 실행 명령(preview-<짝> · apply-<짝>)이 이 표로 선다
 PAIRS = {
     "mark": Pair(mark_plan, mark_parts, mark_shown, mark_change, mark_done, "이 한 통을 바꾸자고 하면", "바꾼다",
                  "메일 상태와 다르다 — 바꾸지 않았다", settled=mark_settled, state=mark_state),
     "folder": Pair(folder_plan, folder_parts, folder_shown, folder_change, folder_done, "이대로 하자고 하면", "바꾼다",
-                   "폴더와 다르다 — 바꾸지 않았다"),
+                   "폴더와 다르다 — 바꾸지 않았다", kind=folder_kind, preview_fields=folder_fields, apply_fields=folder_fields),
     "move": Pair(move_plan, move_parts, move_shown, move_change, move_done, "이 목록 그대로 옮기자고 하면", "옮긴다",
-                 "메일 자리와 다르다 — 옮기지 않았다"),
+                 "메일 자리와 다르다 — 옮기지 않았다", preview_fields=move_fields),
     "trash": Pair(trash_plan, trash_parts, trash_shown, trash_change, trash_done, "이 목록 그대로 지우자고 하면", "휴지통에 보낸다",
-                  "메일 자리와 다르다 — 지우지 않았다"),
+                  "메일 자리와 다르다 — 지우지 않았다", preview_fields=mails_fields),
     "restore": Pair(restore_plan, restore_parts, restore_shown, restore_change, restore_done, "이 목록 그대로 되살리자고 하면", "되살린다",
-                    "고른 메일과 다르다 — 되살리지 않았다"),
+                    "고른 메일과 다르다 — 되살리지 않았다", preview_fields=mails_fields, apply_fields=restore_got),
     "rule": Pair(rule_plan, rule_parts, rule_shown, rule_change, rule_done, "이대로 하자고 하면", "바꾼다",
-                 "규칙과 다르다 — 바꾸지 않았다"),
+                 "규칙과 다르다 — 바꾸지 않았다", kind=rule_kind, preview_fields=rule_fields, apply_fields=rule_got),
     "recall": Pair(recall_plan, functools.partial(receipt_parts, "recall"), functools.partial(receipt_shown, "회수"), recall_change,
                    recall_done, "이 분들께 간 메일을 거두자고 하면", "회수한다",
                    "수신상태와 다르다(그 사이 읽으셨거나 회수됐다) — 회수하지 않았다", settled=receipt_settled, state=receipt_state),
     "resend": Pair(resend_plan, functools.partial(receipt_parts, "resend"), functools.partial(receipt_shown, "재발송"), resend_change,
                    resend_done, "이 분들께 다시 보내자고 하면", "다시 보낸다",
-                   "수신상태와 다르다(그 사이 읽으셨다) — 다시 보내지 않았다", settled=receipt_settled, state=receipt_state),
+                   "수신상태 · 이 PC 의 재발송 기록과 다르다(그 사이 읽으셨거나 이미 다시 보냈다) — 다시 보내지 않았다",
+                   settled=receipt_settled, state=receipt_state),
 }
+
+# 메일함 밖으로 나가거나 메일함을 바꾸는 명령(--preview 는 빼고) — 세션 손부터 받아 한 번만 돈다. 짝의 실행 명령은 위 표가 낳아,
+# 짝을 더하면 그 실행 명령도 여기 든다
+MUTATING = ("draft", "send-draft", *(f"apply-{pair}" for pair in PAIRS))
 
 
 # ── 인자 ──────────────────────────────────────────────────────────────────
@@ -3180,13 +3324,14 @@ def parser() -> argparse.ArgumentParser:
     """명령마다의 인자 정의를 지은 명령줄 해석기 — 도움말 끝에 명령 지도를 단다."""
     p = argparse.ArgumentParser(prog="mail.py", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=top_map(),
                                 description="사내 메일함(Lotus Notes · Domino 웹메일)을 찾고 읽고, 임시메일을 지어 웹메일 화면으로 보내고, "
-                                            "읽음 · 폴더 · 옮기기 · 휴지통 · 규칙을 미리 본 판의 열쇠로만 바꾼다")
+                                            "메일함을 바꾸거나 보낸 메일을 회수 · 재발송하는 일은 미리 본 판의 열쇠로만 한다")
     p.add_argument("--url", default="", help="메일함 주소 …/<번호>.nsf — 없으면 MAILBOX_URL, 그것도 없으면 세션이 댄다")
     sub = p.add_subparsers(dest="command", required=True, metavar="<명령>", help="아래 지도의 명령 하나")
 
     def one(name, fn, *, mail=True):
         q = sub.add_parser(name, description=COMMAND_HELP[name])
         q.set_defaults(fn=fn)
+        q.add_argument("--json", action="store_true", help=JSON_HELP)
         if mail:
             q.add_argument("unid")
             q.add_argument("--folder", default=None, help="그 메일이 든 폴더 경로 · (Drafts) · (Sent) — 없으면 받은편지함 · 폴더 · 임시보관함 · 보낸편지함을 차례로 찾는다")
@@ -3194,9 +3339,7 @@ def parser() -> argparse.ArgumentParser:
             q.set_defaults(check=check_unid_args)
         return q
 
-    q = one("session", cmd_session, mail=False)
-    q.add_argument("--json", action="store_true",
-                   help='코드가 읽을 꼴 — 세션이 살아 있으면 {"mailbox": <메일함 주소>} 한 줄만 낸다(끊겼을 때의 종료 값 · 말은 같다)')
+    one("session", cmd_session, mail=False)
     one("folders", cmd_folders, mail=False)
     sub.add_parser("serve", description=SERVE_HELP)   # 앱이 부르는 꼴 — 대화의 지도(COMMAND_MAP)에는 안 싣는다
     q = one("list", cmd_list, mail=False)
@@ -3254,6 +3397,7 @@ def parser() -> argparse.ArgumentParser:
     q = sub.add_parser("draft", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=draft_map(),
                        description="임시메일을 짓는다 — 출발 하나에 바꿀 것 아무 조합을 한 번에 얹어 임시보관함에 저장한다(안 나간다)")
     q.set_defaults(fn=cmd_draft, check=check_draft_args)
+    q.add_argument("--json", action="store_true", help=JSON_HELP)
     q.add_argument("start", choices=tuple(DRAFT_STARTS), help="출발 — 아래 지도")
     q.add_argument("unid", nargs="?", default="", help="원래 메일(reply · all · forward · reuse) · 임시메일(draft)의 unid — new 는 안 받는다")
     q.add_argument("--subject", default=None, help="제목")
@@ -3362,51 +3506,66 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     """명령줄 한 번 — 출력을 UTF-8 로, 경고 로그를 세우고 ``dispatch`` 로 넘긴다 → 종료 값."""
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8")
+    EP_COMMAND.utf8_out()
     logging.basicConfig(level=logging.WARNING, format="경고: %(message)s")
     return dispatch(parser(), argv)
 
 
 def dispatch(p: argparse.ArgumentParser, argv) -> int:
-    """인자를 풀어 명령 하나를 돌린다 — 명령줄 한 번(``main``)과 serve 의 요청 하나가 같이 지난다."""
+    """인자를 풀어 명령 하나를 돌린다 — 명령줄 한 번(``main``)과 serve 의 요청 하나가 같이 지난다. 메일 한 통만 받는 명령(``SINGLE_UNID``)에
+    더 준 번호는 ``_run`` 이 멈춤으로 낸다 — 그 밖의 모르는 인자는 argparse 의 말 그대로(종료 2)."""
     args, extra = p.parse_known_args(argv)
-    if extra and args.command in SINGLE_UNID and all(is_unid(x.strip()) for x in extra):
-        print(f"{args.command} 는 메일 한 통(unid 하나)만 받는다 — 준 번호 {len(extra) + 1}개. 다음: {SINGLE_UNID[args.command]}")
-        return EXIT_CONFIG                           # 세션 · 메일함에 닿기 전이다
-    if extra:
-        p.parse_args(argv)                           # 그 밖의 모르는 인자는 argparse 의 말 그대로(종료 2)
+    if extra and not (args.command in SINGLE_UNID and all(is_unid(x.strip()) for x in extra)):
+        p.parse_args(argv)
     if args.command == "serve":
         return serve(p)                              # 요청마다 dispatch 를 다시 지난다 — 세션은 요청마다 _run 이 세운다
-    return _run(args)
+    return _run(args, len(extra))
 
 
-def _run(args) -> int:
-    """명령 한 판 — 인자의 꼴을 세션 앞에서 거르고(명령마다 단 ``check`` · 종료 2) 세션 차례로 명령 손을 돌린다(``run_in_session``).
-    멈추면 그 말을 내고 그 종료 값이다."""
+def _run(args, more: int = 0) -> int:
+    """명령 한 판(``run_command``) → 종료 값. ``--json`` 이면 그 판이 찍은 글을 ``said`` 로 담아 명령의 칸과 함께 JSON 한 덩이로 낸다
+    (머리말 「무엇을 내나」) — 답의 꼴을 짓는 자리는 여기 하나다."""
+    if not getattr(args, "json", False):
+        return run_command(args, more)[0]
+    held = io.StringIO()
     try:
+        with contextlib.redirect_stdout(held):
+            code, why, fields = run_command(args, more)
+    except BaseException:
+        sys.stdout.write(held.getvalue())            # 멈춤 밖의 고장 — 깃발 없이 부른 것처럼 찍은 데까지 내고 그대로 올린다
+        raise
+    EP_COMMAND.print_answer({"code": code, "why": why, "said": held.getvalue(), **fields})
+    return code
+
+
+def run_command(args, more: int) -> tuple[int, str, dict]:
+    """명령 한 판 — 인자의 꼴을 세션 앞에서 거르고(메일 한 통만 받는 명령에 더 준 번호 ``more`` · 명령마다 단 ``check`` · 종료 2) 세션
+    차례로 명령 손을 돌린다(``run_in_session``). (종료 값, 멈춘 까닭의 이름, 명령 손이 돌려준 칸) — 멈추면 그 말을 내고 칸은 빈다."""
+    try:
+        if more:
+            raise Stop(EXIT_CONFIG, f"{args.command} 는 메일 한 통(unid 하나)만 받는다 — 준 번호 {more + 1}개. 다음: "
+                                    f"{SINGLE_UNID[args.command]}", stepped=True)
         if check := getattr(args, "check", None):
             check(args)
-        run_in_session(args)
+        fields = run_in_session(args) or {}
     except Stop as stop:
         print(stop.said())
-        return stop.code
-    return EXIT_OK
+        return stop.code, stop.why, {}
+    return EXIT_OK, "", fields
 
 
-def run_in_session(args) -> None:
-    """명령 손 하나(``args.fn``)를 세션 차례(형제 스킬 ep-login 의 ``session_first``)로 돌린다 — 세션 손 · 메일함 손의 실패는 이
-    명령의 멈춤으로 옮긴다(``mail_open.stops_from_mail``)."""
+def run_in_session(args):
+    """명령 손 하나(``args.fn``)를 세션 차례(형제 스킬 ep-login 의 ``session_first``)로 돌려 그 손이 돌려준 칸(없으면 None)을 낸다 — 세션
+    손 · 메일함 손의 실패는 이 명령의 멈춤으로 옮긴다(``mail_open.stops_from_mail``)."""
     url = mail_open.given_url(args.url)
 
     def once(file):
         args.session_file = file
-        args.fn(args, INBOX)
+        return args.fn(args, INBOX)
 
     with mail_open.stops_from_mail(INBOX):
-        EP_SESSION.session_first(once, expired=(INBOX.SessionExpired,), env={"MAILBOX_URL": url} if url else None,
-                                 file_first=file_first(args))
+        return EP_SESSION.session_first(once, expired=(INBOX.SessionExpired,), env={"MAILBOX_URL": url} if url else None,
+                                        file_first=file_first(args))
 
 
 def file_first(args) -> bool:

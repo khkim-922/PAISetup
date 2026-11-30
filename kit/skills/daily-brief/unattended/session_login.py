@@ -4,7 +4,7 @@
     got = look(hand)                    # LIVE · LOST · ERROR — 살았다 · 없다 · 손이 답을 못 냈다
     cmd = login_command(hand)           # 스스로 로그인이 부를 명령 — 입구나 node 가 없으면 None(거는 명령이 이것으로 거절한다)
     signed = sign_in(hand, at)          # 입구 한 번 — {at, ok: True} 나 {at, ok: False, said}
-    given = give_back(hand, at)         # 돌려주는 문 한 번 — {at, ok, line} · SSO 가 안 서는 로그온은 {…, typed: True}
+    given = give_back(hand, at)         # 돌려주는 문 한 번 — {at, ok, line} · 못 했으면 {at, ok: False, said}
 
 언제 로그인하고 언제 안 하나는 `references/DESIGN.md` 「정한 시각의 보고」가 든다.
 """
@@ -21,6 +21,7 @@ from typing import Any
 import clock as tm
 import proc_base as P
 import unattended_const as C
+from secretary_base import skills_root
 
 
 LIVE, LOST, ERROR = C.SESSION_LIVE, C.SESSION_LOST, C.SESSION_ERROR   # 살펴보기의 답(값의 자리는 unattended_const)
@@ -45,7 +46,7 @@ def entrance(hand: pathlib.Path | None) -> pathlib.Path | None:
     if given:
         path = pathlib.Path(given)
     elif hand is not None:
-        path = hand.parents[2] / C.SESSION_SKILL / pathlib.Path(*C.LOGIN_ENTRANCE)
+        path = skills_root(hand) / C.SESSION_SKILL / pathlib.Path(*C.LOGIN_ENTRANCE)
     else:
         return None
     return path if path.is_file() else None
@@ -99,11 +100,8 @@ def sign_in(hand: pathlib.Path | None, at: datetime) -> dict[str, Any]:
 
 def give_back(hand: pathlib.Path | None, at: datetime) -> dict[str, Any]:
     """사람의 로그인을 돌려준다 — 같은 입구의 돌려주는 문(`GIVE_BACK_ARGS`) 한 번: 평소 Edge 에 로그인을 다시 열고 쓸모가 끝난 EP 탭을 닫는다.
-    내는 것 — {at, ok: True, line: 끝 줄} · SSO 가 안 서는 로그온이면 {at, ok: False, typed: True, said}(아무것도 안 열고 안 닫았다) ·
-    그 밖에 못 했으면 {at, ok: False, said}."""
-    got, code, out = call(hand, at, C.GIVE_BACK_ARGS, C.GIVE_BACK_TIMEOUT_S)
+    내는 것 — {at, ok: True, line: 끝 줄} · 못 했으면 {at, ok: False, said}."""
+    got, _, out = call(hand, at, C.GIVE_BACK_ARGS, C.GIVE_BACK_TIMEOUT_S)
     if got["ok"]:
         got["line"] = out[:C.LOGIN_SAID_CHARS]
-    elif code == C.GIVE_BACK_TYPED:
-        got["typed"] = True
     return got

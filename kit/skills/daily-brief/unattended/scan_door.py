@@ -4,7 +4,7 @@
 
     home = home_of(args.dir)                    # `--dir` 이 있으면 그것, 없으면 스캔의 `status --json --dry-run` 의 `home` — 못 정하면 None
     hand, missing = mail_hand(args.hand)        # `--hand` · 없으면 형제 스킬 company-mail 의 mail.py — 없으면 (None, 까닭)
-    got = status(dry_run=True)                  # `status --json` 한 장 — 못 부르거나 꼴을 모르면 None
+    got = status()                              # `status --json --dry-run` 한 장 — 못 부르거나 꼴을 모르면 None
     seen = answer_since(after)                  # 그 뒤에 시작한 스캔 판의 세션 답 — 없으면 None
     answer, missed = ask_round(hand, since)     # 「지금 한 판」을 청해 그 판의 세션 답 — 안 돌았으면 (None, 까닭)
 """
@@ -30,12 +30,12 @@ HAND_GIVEN_MISSING = "--hand 가 가리키는 회사 메일 손이 없다: {path
 HAND_SIBLING_MISSING = "회사 메일 손(company-mail 의 scripts/mail.py)을 못 찾았다 — 본 자리: {path}"
 
 
-def status(dry_run: bool = True) -> dict[str, Any] | None:
-    """스캔의 `status --json` 한 장 — 못 부르거나 · 끝 줄이 JSON 사전이 아니거나 · 꼴 번호를 모르면 None. `dry_run` 이면 작업 스케줄러에 안 묻는다."""
+def status() -> dict[str, Any] | None:
+    """스캔의 `status --json --dry-run`(작업 스케줄러에 안 묻는다) 한 장 — 못 부르거나 · 끝 줄이 JSON 사전이 아니거나 · 꼴 번호를 모르면 None."""
     if not SCAN.is_file():
         return None
     try:
-        done = P.run_python(SCAN, ["status", "--json", *(["--dry-run"] if dry_run else [])], C.SCAN_STATUS_TIMEOUT_S)
+        done = P.run_python(SCAN, ["status", "--json", "--dry-run"], C.SCAN_STATUS_TIMEOUT_S)
     except (subprocess.TimeoutExpired, OSError):
         return None
     lines = done.stdout.decode("utf-8", "replace").strip().splitlines()
@@ -50,7 +50,7 @@ def home_of(given: str | None) -> pathlib.Path | None:
     """사용자 폴더 — 준 것(`--dir`)이 있으면 그것, 없으면 스캔이 대는 자리(사본을 안 든다). 못 정하면 None."""
     if given:
         return pathlib.Path(given).expanduser()
-    got = (status(dry_run=True) or {}).get("home")
+    got = (status() or {}).get("home")
     return pathlib.Path(got) if isinstance(got, str) and got else None
 
 
@@ -84,7 +84,7 @@ def started_since(got: dict[str, Any] | None, since: datetime) -> dict[str, Any]
 
 def answer_since(after: datetime) -> str | None:
     """`after` 뒤(같은 초는 안 든다)에 시작한 스캔 판이 손에서 받은 사내 세션의 답 — 그런 판이 없거나 답이 없으면 None."""
-    last = started_since(status(dry_run=True), after + timedelta(seconds=1))
+    last = started_since(status(), after + timedelta(seconds=1))
     return last.get("session") if last else None
 
 
@@ -92,7 +92,7 @@ def ask_round(hand: pathlib.Path, since: datetime) -> tuple[str | None, str]:
     """스캔에 「지금 한 판」을 청하고(`run_now`) 그 판의 세션 답을 읽는다 — (세션 답 · 판이 돌았는데 답이 없으면 None, "") 이나 판이 안 돌았으면
     (None, 까닭 — SCAN_UNREACHED 못 불렀다 · SCAN_LATE 앞 판이 시한 안에 안 끝나 건너뛰었다 · SCAN_STOPPED 판을 못 하고 멈췄다)."""
     code = run_now(hand)
-    got = status(dry_run=True) if code is not None else None
+    got = status() if code is not None else None
     if got is None:
         return None, SCAN_UNREACHED
     last = started_since(got, since)

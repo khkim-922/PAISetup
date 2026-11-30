@@ -12,14 +12,14 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 손가락들 — `-I` 로 돌아도 싣는다
 import clock as T  # noqa: E402
 import records as R  # noqa: E402
-from brief_const import SEOUL  # noqa: E402
+from brief_const import CARD_ASKED, CARD_DOING, CARD_DONE, CARD_FAILED, CARD_UNSURE, SEOUL  # noqa: E402
 from brief_files import kept_briefs, made_of  # noqa: E402
 
 PUT_WORDS = {R.ADDED: "넣음", R.ALREADY: "같은 일정이 이미 있어 안 넣음", R.MOVED: "그 사이 일정이 바뀌어 안 넣음", R.UNSURE: "넣었는지 확인 못 함",
              R.PAST: "지난 약속이라 안 넣음", R.SESSION: "사내 로그인이 끊겨 아직 못 넣음", R.FAILED: "못 넣음", R.ENTERING: "넣는 중"}
 PUT_HEAD = "일정에 넣기 — 지난 보고 뒤 창에서 누르신 카드의 끝이다. 다시 세울지는 lane.md 「무엇이 내 약속인가」의 「지난번 누르신 카드」:"
 PUT_UNREAD = "일정에 넣기 — 기록({path})을 못 읽었다({exc}). 지난 보고 뒤 창에서 누르신 카드의 끝을 모른다"
-RUN_WORDS = {"done": "됨", "asked": "여쭐 것이 있어 멈춤", "failed": "못 함", "unsure": "됐는지 확인 못 함", "doing": "하는 중"}
+RUN_WORDS = {CARD_DONE: "됨", CARD_ASKED: "여쭐 것이 있어 멈춤", CARD_FAILED: "못 함", CARD_UNSURE: "됐는지 확인 못 함", CARD_DOING: "하는 중"}
 RUN_HEAD = "맡긴 일 — 지난 보고 뒤 창에서 맡기신 일의 끝이다. 다시 올릴지는 lane.md 「맡길 일」의 「지난번 맡기신 일」:"
 RUN_UNREAD = "맡긴 일 — 기록({path})을 못 읽었다({exc}). 지난 보고 뒤 창에서 맡기신 일의 끝을 모른다"
 RUN_DOING, RUN_WAITING = "하는 중", "기다림"     # 일의 끝이 아직 없을 때 — 판이 돈다 · 판이 맺었는데 그 일의 칸이 없다

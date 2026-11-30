@@ -1,5 +1,5 @@
 """일정에 넣을 값 한 칸을 읽는다 — 칸의 값 → `Put`(`put_of`) · 두 시각을 사람이 읽는 때로(`span_words`) · 「시각: 메일에 없음」 칸 떼기(`no_time_of`).
-파일 · 망에 닿지 않는다. 꼴의 원본은 스킬 폴더의 `lane.md` 「보고 글의 꼴」이다.
+파일 · 망에 닿지 않는다. 칸의 꼴은 `PUT_SHAPE` 다.
 """
 
 from __future__ import annotations
@@ -14,12 +14,14 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 brie
 from brief_const import SEOUL, WEEKDAYS  # noqa: E402
 from brief_inline import plain  # noqa: E402
 
-# 일정에 없는 약속 — 「일정 넣기」 · 옛 「넣을 일정」의 값은 일정 손 preview 답의 값을 손대지 않고 옮긴 것이고, 열쇠는 창을 지을 때 스크립트가
-# 그 값의 미리 보기에서 받아 붙인다(`finish.py`):
-#   <start> | <end> | <title> | 곳 <place> | <visibility> [| 열쇠 <key>]   (곳은 없으면 뺀다)
+# 일정에 없는 약속 — 「일정 넣기」 · 옛 「넣을 일정」의 값은 일정 손 preview 답의 값을 손대지 않고 옮긴 것이고(꼴은 `PUT_SHAPE` — 곳은 없으면
+# 뺀다), 열쇠(「 | 열쇠 <key>」)는 창을 지을 때 스크립트가 그 값의 미리 보기에서 받아 붙인다(`finish.py`).
 # 「 | 」는 맡길 일 한 칸의 값을 가르는 자이기도 하다(`brief_tasks.task_of`)
 NO_TIME_FIELD, NO_TIME_VALUE = "시각", "메일에 없음"   # 날은 있고 시각이 없는 모임 — 단추 대신 대화로 가는 말을 단다
 PUT_SPLIT, PLACE_MARK, KEY_MARK = " | ", "곳 ", "열쇠 "
+# 모델이 적는 꼴(`window.py --help`) — 때가 든 칸의 앞 두 값 · 일정 넣기 칸 한 줄(적었을 때만 서는 칸은 「[| …]」)
+SPAN_SHAPES, OPTIONAL = ("<start>", "<end>"), " [" + PUT_SPLIT.lstrip() + "{}]"
+PUT_SHAPE = PUT_SPLIT.join((*SPAN_SHAPES, "<title>")) + OPTIONAL.format(f"{PLACE_MARK}<place>") + PUT_SPLIT + "<visibility>"
 VISIBILITY = {"public": False, "공개": False, "private": True, "비공개": True}   # preview 의 visibility(앞) · 사람 말(뒤) → 비공개인가
 PUT_KEY = re.compile(r"^[0-9a-f]{8,64}$")      # 일정 손의 key(판의 해시 · 16진) — 길이는 그 손이 정한다
 # 일정 손의 시각 꼴(서울 벽시계) — 글로 거르는 자(두 자리 · 시의 범위)와 읽는 꼴이 한 짝이다. 거른 것만 읽는다(`put_moment`)

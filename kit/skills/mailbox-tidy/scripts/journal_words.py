@@ -28,11 +28,7 @@ DROPPED = "[기록 — 잡아 둔 바꿈을 기록 없이 놓았다({what})]"
 NO_HELD_DROP = "[기록 — 잡아 둔 바꿈이 없어 놓을 것이 없다]"
 MISMATCH = ("[기록 — 실행의 글이 잡아 둔 바꿈과 달라 적지 않았다({why}). 잡아 둔 바꿈은 그대로 둔다. 다음: 이 실행이 어느 미리 보기의 "
             "것인지 본다 — 잡아 둔 바꿈의 실행이면 그 실행의 글을 다시 주고, 아니면 사람에게 이 실행은 기록이 맞지 않는다고 말씀드린다]")
-WHY_APPLIED_FORM = "실행의 「됐다」 줄을 이 파일이 아는 꼴로 못 읽었다"
 WHY_APPLIED_KEY = "실행이 맞춘 확인 열쇠 {got} · 잡아 둔 미리 보기의 열쇠 {want}"
-WHY_APPLIED_COUNT = "실행은 {got}통 · 잡아 둔 것은 {want}통"
-WHY_APPLIED_TARGET = "실행의 받을 자리 「{got}」 · 잡아 둔 것 「{want}」"
-WHY_APPLIED_FOLDER = "실행의 폴더 「{got}」 · 잡아 둔 것 「{want}」"
 NOT_HELD = ("[기록 — 이 바꿈을 잡지 않았다: {why}. 이대로 실행하면 비서가 되돌릴 기록이 안 남는다 — 사람에게 그렇게 말씀드리고, 하자고 "
             "하시면 그때만 실행한다. 다음: 회사 메일 스킬의 미리 보기를 다시 받아 같은 종류로 hold 에 흘린다]")
 NO_HELD = "[기록 — 잡아 둔 바꿈이 없어 적지 않았다. 다음: 다음 바꿈은 미리 보기를 journal.py hold 로 받는다 — 이번 바꿈은 사람에게 기록이 안 남았다고 말씀드린다]"
@@ -40,18 +36,11 @@ STALE_DONE = "[기록 — 실행 손이 확인 열쇠가 안 맞아 바꾸지 �
 WROTE = "[기록 {id} 에 적었다 — {what} · {outcome}. 되돌리려면 journal.py undo {id}]"
 WROTE_UNKNOWN_HINT = " — 실행 손의 「됐다」 줄이 없었다. 메일함에서 지금 자리를 본 뒤 사람에게 말씀드린다"
 
-WHY_HEAD = "미리 보기에 「{kind}」의 머리 줄이 없다"
+WHY_ANSWER = ("회사 메일 손의 --json 답이 아니거나 칸이 빠졌다 — 미리 보기 명령에 --json 을 붙여 다시 받는다(붙였는데도 이러면 회사 메일 "
+              "스킬과 이 스킬의 판이 다르다)")
+WHY_KIND = "미리 보기의 답이 「{kind}」의 것이 아니다 — 다른 종류의 미리 보기이거나 미리 보기가 멈췄다"
 WHY_KEY = "미리 보기에 확인 열쇠 줄이 없다"
-WHY_COUNT = "미리 보기의 메일 {lines}줄과 머리의 {head}통이 같지 않다"
-WHY_GIVEN = "준 메일 번호 {unids}개와 미리 보기의 메일 {lines}줄이 같지 않다 — 번호는 미리 보기 줄 끝에서 읽으니 주지 않아도 된다"
-WHY_PLACE = "{n}번째 메일 줄에서 자리(받은편지함 · 보낸편지함 · 임시보관함 · 폴더)를 못 읽었다"
-WHY_TAIL = "{n}번째 메일 줄 끝에 메일 번호(32자리)가 없다 — 회사 메일 스킬이 이 파일보다 옛 판이면 그 스킬부터 맞춘다"
-WHY_ORDER = "{n}번째 메일 줄 끝의 메일 번호가 준 {n}번째 번호와 다르다 — 번호는 미리 보기 줄 끝에서 읽으니 주지 않아도 된다"
-WHY_UNID = "메일 번호가 아니다(32자리): {bad}"
-WHY_TARGET = "받을 자리가 미리 보기(「{head}」)와 준 것(「{given}」)이 다르다"
 WHY_TARGET_MISSING = "휴지통 미리 보기를 옮기기 조각으로 적을 때는 옮길 폴더를 --to 로 준다 — 그 미리 보기에는 받을 자리가 없다"
-WHY_RULE_LINES = "규칙의 지금 · 바꿀 두 줄을 못 읽었다"
-WHY_FOR_MAILS = "메일 번호와 받을 자리는 메일을 건드리는 바꿈(move · trash · restore)에만 준다"
 WHY_PIECE_NEXT = ("조각은 안 안에서 차례대로 적는다 — 지금 안의 다음 조각은 {next}번이다. 새 안이면 --piece 1 부터 센다(plans 가 보인 "
                   "옛 조각 번호는 새 안에서 다시 센다). 이미 보인 조각을 빼거나 고칠 때도 --piece 1 부터 안을 다시 적는다 — 고친 조각을 "
                   "뒤 번호로 덧붙이면 옛 조각이 안에 남아 함께 잡힌다")
@@ -122,7 +111,7 @@ UNDO_HEAD = ("되돌리는 차례 — 차례마다 그 줄 끝의 명령을 그�
              "보이고 확인받으면 기록이 내는 실행 줄을 친다. 명령이 없는 차례는 그 말대로 미리 보기를 지어 [ ] 안의 기록 명령에 흘린다:")
 UNDO_FOOT = ("미리 보기가 메일의 지금 자리를 보인다 — 이미 제자리인 메일 · 그 사이 사람이 다른 데로 옮긴 메일은 그대로 말씀드리고 옮기지 "
              "않는다. 이 기록의 결과가 「결과 모름」이면 바뀌지 않은 몫이 있을 수 있다 — 미리 보기가 그것을 가린다")
-HOLD_STEP = " [journal.py hold {kind} --undoes {id}]"   # 명령 줄을 못 짓는 차례 — 모델이 지은 미리 보기를 잡는 기록 손의 명령
+HOLD_STEP = " [<그 미리 보기> --json | journal.py hold {kind} --undoes {id}]"   # 명령 줄을 못 짓는 차례 — 모델이 지은 미리 보기를 잡는 기록 손의 명령
 STEP_MOVE_BACK = "{n}. {place}(으)로 옮길 메일 {count}통: {cmd}"
 STEP_NO_HAND = "{n}. {place}에 있던 메일 {count}통은 되돌리지 못한다 — 회사 메일 스킬에 그 자리로 옮기는 손이 없다(웹메일에서 사람이): {unids}"
 STEP_RESTORE = "{n}. 휴지통에서 되살릴 메일 {count}통: {cmd}"
@@ -164,12 +153,8 @@ STEP_FORMS = {c.STEP_IS_MOVE_BACK: STEP_MOVE_BACK, c.STEP_IS_NO_HAND: STEP_NO_HA
               c.STEP_IS_RULE_BACK_NOKEY: STEP_RULE_BACK_NOKEY, c.STEP_IS_RULE_READD: STEP_RULE_READD}
 LINK_WORDS = {c.LINK_IS_UNDO: LINK_UNDO, c.LINK_IS_REDO: LINK_REDO}
 LINK_TAILS = {c.ENDED_DONE: "", c.ENDED_HELD: LINK_HELD, c.ENDED_UNKNOWN: LINK_UNKNOWN}
-WHY_FORMS = {c.WHY_IS_HEAD: WHY_HEAD, c.WHY_IS_KEY: WHY_KEY, c.WHY_IS_COUNT: WHY_COUNT, c.WHY_IS_GIVEN: WHY_GIVEN, c.WHY_IS_PLACE: WHY_PLACE,
-             c.WHY_IS_TAIL: WHY_TAIL, c.WHY_IS_ORDER: WHY_ORDER, c.WHY_IS_UNID: WHY_UNID, c.WHY_IS_TARGET: WHY_TARGET,
-             c.WHY_IS_TARGET_MISSING: WHY_TARGET_MISSING, c.WHY_IS_RULE_LINES: WHY_RULE_LINES, c.WHY_IS_FOR_MAILS: WHY_FOR_MAILS,
-             c.WHY_IS_PIECE_NEXT: WHY_PIECE_NEXT, c.WHY_IS_APPLIED_FORM: WHY_APPLIED_FORM, c.WHY_IS_APPLIED_KEY: WHY_APPLIED_KEY,
-             c.WHY_IS_APPLIED_COUNT: WHY_APPLIED_COUNT, c.WHY_IS_APPLIED_TARGET: WHY_APPLIED_TARGET,
-             c.WHY_IS_APPLIED_FOLDER: WHY_APPLIED_FOLDER}
+WHY_FORMS = {c.WHY_IS_ANSWER: WHY_ANSWER, c.WHY_IS_KIND: WHY_KIND, c.WHY_IS_KEY: WHY_KEY, c.WHY_IS_TARGET_MISSING: WHY_TARGET_MISSING,
+             c.WHY_IS_PIECE_NEXT: WHY_PIECE_NEXT, c.WHY_IS_APPLIED_KEY: WHY_APPLIED_KEY}
 
 
 # ── 자리 · 때 · 기록 한 줄 ─────────────────────────────────────────────────────────

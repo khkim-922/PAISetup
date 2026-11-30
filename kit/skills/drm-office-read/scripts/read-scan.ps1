@@ -244,7 +244,8 @@ function New-ScanSession {
 }
 
 # ── 창 — 이 판이 띄운 Acrobat 의 문서 창 하나(보기)를 띄우고 · 두고 · 닫는다 ─────────────────────────────
-# 보기는 @{ Frame(틀 창) · Pids(띄운 프로세스 나무) · OrigRect(뜬 자리 — 닫기 전에 되돌린다) } 이다
+# 보기는 @{ Frame(틀 창) · Pids(띄운 프로세스 나무) · OrigRect(뜬 자리 — 닫기 전에 되돌린다) · Page · Zoom(보기가 선 쪽과 확대율 —
+# 확대 0 은 Acrobat 이 고른 확대) } 이다
 
 function Get-PageViewWindow {
     <# 틀 창 안의 문서 칸(쪽을 그리는 칸) 가운데 가장 큰 보이는 것 — 없으면 $null. 조회(창) #>
@@ -308,7 +309,7 @@ function Assert-NoDialog {
 function Open-AcrobatView {
     <# Acrobat 을 /n 으로 따로 띄워 PDF 를 고른 쪽(-Zoom 을 주면 그 확대율)으로 열고, 문서 칸이 선 틀 창이 응답할 때까지 기다린다 — 띄우는 사이
        앞 창을 가져갔으면 돌려놓고, 최소화로 떴으면 앞에 안 띄우고 되살린다. 한도 안에 창이 안 서거나 선 창이 응답하지 않으면(알림 창 포함) 띄운 것을 닫고 던진다. 창 · 프로세스.
-       내는 것: 보기 @{ Frame; Pids; OrigRect = $null } #>
+       내는 것: 보기 @{ Frame; Pids; OrigRect = $null; Page; Zoom } #>
     param($Session, [string]$LiteralPath, [int]$Page, [int]$Zoom = 0)
     $open = if ($Zoom -gt 0) { $ACROBAT_OPEN_PAGE_ZOOM -f $Page, $Zoom } else { $ACROBAT_OPEN_PAGE -f $Page }
     $prevFg = [DrmScan.Win]::GetForegroundWindow()
@@ -318,7 +319,7 @@ function Open-AcrobatView {
     $launched = [DrmScan.Win]::Launch($Session.Exe, ($ACROBAT_OPEN_ARGS -f $open, $LiteralPath), $SW_SHOWMINNOACTIVE)
     [void]$pids.Add($launched)
     Join-ScanJob -Job $Session.Job -ProcessId $launched
-    $view = @{ Frame = [IntPtr]::Zero; Pids = $pids; OrigRect = $null }
+    $view = @{ Frame = [IntPtr]::Zero; Pids = $pids; OrigRect = $null; Page = $Page; Zoom = $Zoom }
     $watch = [Diagnostics.Stopwatch]::StartNew()
     while ($watch.Elapsed.TotalSeconds -lt $ACROBAT_OPEN_SEC) {
         Update-ScanTree -Pids $pids
@@ -533,19 +534,21 @@ function Set-EditValue {
     }
 }
 
-function Set-ViewZoom {
-    <# 보기의 확대율을 -Zoom(%)으로 — 확대 칸에 넣고(Set-EditValue), 칸이 없으면 그 확대율로 새로 연다(Reset-AcrobatView). 창.
-       내는 것: 보기(바뀔 수 있다) #>
+function Set-ViewState {
+    <# 보기를 (-Page 쪽 · -Zoom 확대율)에 세운다 — 두 Acrobat 이 같은 길을 가고, 다른 것은 그 상태에 닿는 법뿐이다: 칸이 있는 옛 화면은 칸에
+       넣고(Set-EditValue), 칸이 없는 새 화면은 그 상태로 한 번 새로 연다(Reset-AcrobatView). 확대는 지금 확대(확대 칸이 있으면 그 값, 없으면
+       보기가 아는 값)와 다를 때만 넣는다. 쪽 칸이 있으면 지금 쪽이어도 넣는다 — 그 쪽의 위가 문서 칸 위에 다시 맞는다. 칸이 없고 보기가
+       이미 그 상태면 아무것도 안 한다 — 새 화면의 다시 열기는 Acrobat 을 한 번 더 띄우는 값이다. 창 · 프로세스.
+       내는 것: 보기(바뀔 수 있다 · Page · Zoom 이 새 상태) #>
     param($View, $Session, [string]$LiteralPath, [int]$Page, [int]$Zoom)
-    if (Set-EditValue -Frame $View.Frame -Kind Zoom -Value $Zoom) { return $View }
-    return (Reset-AcrobatView -View $View -Session $Session -LiteralPath $LiteralPath -Page $Page -Zoom $Zoom)
-}
-
-function Move-ViewToPage {
-    <# 보기를 -Page 쪽으로 — 쪽 칸에 넣는다(지금 쪽이어도 넣는다 — 그 쪽의 위가 문서 칸 위에 다시 맞는다). 칸이 없으면 그 쪽 · 확대율로 새로
-       연다. 창. 내는 것: 보기(바뀔 수 있다) #>
-    param($View, $Session, [string]$LiteralPath, [int]$Page, [int]$Zoom)
-    if (Set-EditValue -Frame $View.Frame -Kind Page -Value $Page) { return $View }
+    $edits = Get-ScanEdits -Frame $View.Frame
+    $zoomNow = if ($edits.Zoom) { $edits.ZoomValue } else { $View.Zoom }
+    $typed = ($zoomNow -eq $Zoom) -or (Set-EditValue -Frame $View.Frame -Kind Zoom -Value $Zoom)
+    $typed = $typed -and (Set-EditValue -Frame $View.Frame -Kind Page -Value $Page)
+    if ($typed -or ($View.Page -eq $Page -and $View.Zoom -eq $Zoom)) {
+        $View.Page = $Page; $View.Zoom = $Zoom
+        return $View
+    }
     return (Reset-AcrobatView -View $View -Session $Session -LiteralPath $LiteralPath -Page $Page -Zoom $Zoom)
 }
 
@@ -577,14 +580,14 @@ function Get-FitZoom {
 
 # ── 손 — 확대를 재어 맞추고 · 쪽마다 받아 판독하고 · 글로 잇는다 ─────────────────────────────
 
-function Set-FitZoom {
-    <# 보기의 확대율을 쪽이 통째로 드는 가장 큰 값으로 맞추는 걸음을 엮는다 — 재는 확대로 → 그 쪽으로(위를 맞춘다) → 멎은 그림 → 쪽 자르기 →
-       확대율 셈 → 그 확대로. 재는 확대들($SCAN_PROBE_ZOOMS)을 차례로 써서 쪽이 통째로 든 첫 그림으로 셈한다 — 다 안 들면 던진다(잘린 쪽으로
-       셈한 확대율은 엉뚱하다). 창. 내는 것: @{ View(바뀔 수 있다); Zoom } #>
+function Measure-FitZoom {
+    <# 쪽이 문서 칸에 통째로 드는 가장 큰 확대율을 재는 걸음을 엮는다 — 그 쪽 · 재는 확대에 서기(Set-ViewState) → 멎은 그림 → 쪽 자르기 →
+       확대율 셈. 재는 확대들($SCAN_PROBE_ZOOMS)을 차례로 써서 쪽이 통째로 든 첫 그림으로 셈한다 — 다 안 들면 던진다(잘린 쪽으로 셈한
+       확대율은 엉뚱하다). 그 확대에 서는 것은 부르는 쪽이 쪽마다 한다 — 여기서 서면 새 화면은 첫 쪽에서 같은 상태로 한 번 더 선다. 창.
+       내는 것: @{ View(바뀔 수 있다); Zoom } #>
     param($View, $Session, [string]$LiteralPath, [int]$Page)
     foreach ($probe in $SCAN_PROBE_ZOOMS) {
-        $View = Set-ViewZoom -View $View -Session $Session -LiteralPath $LiteralPath -Page $Page -Zoom $probe
-        $View = Move-ViewToPage -View $View -Session $Session -LiteralPath $LiteralPath -Page $Page -Zoom $probe
+        $View = Set-ViewState -View $View -Session $Session -LiteralPath $LiteralPath -Page $Page -Zoom $probe
         Confirm-ViewPage -Frame $View.Frame -Page $Page
         $shot = Wait-ScanSettled -Frame $View.Frame
         try { $crop = Get-PageCrop -Frame $View.Frame -Bitmap $shot } finally { $shot.Dispose() }
@@ -593,7 +596,6 @@ function Set-FitZoom {
             $zoom = Get-FitZoom -PaneW $crop.PaneW -PaneH $crop.PaneH -PageW $crop.Bitmap.Width -PageH $crop.Bitmap.Height -ProbeZoom $probe `
                                 -Dpi ([DrmScan.Win]::Dpi($View.Frame))
         } finally { $crop.Bitmap.Dispose() }
-        $View = Set-ViewZoom -View $View -Session $Session -LiteralPath $LiteralPath -Page $Page -Zoom $zoom
         return @{ View = $View; Zoom = $zoom }
     }
     throw ($SCAN_FIT_FAILED -f ($SCAN_PROBE_ZOOMS -join ' · '))
@@ -627,28 +629,29 @@ function Get-ViewPageCount {
         Wait-ScanResponsive -Frame $View.Frame
         $now = (Get-ScanEdits -Frame $View.Frame).PageValue
         if ($now -ne $last) { $last = $now; $since.Restart() }
-        elseif ($now -gt 0 -and $since.ElapsedMilliseconds -ge $ACROBAT_EDIT_GRACE_MS) { return $now }
+        elseif ($now -gt 0 -and $since.ElapsedMilliseconds -ge $ACROBAT_EDIT_GRACE_MS) { $View.Page = $now; return $now }
         Start-Sleep -Milliseconds $ACROBAT_POLL_MS
     }
     throw $SCAN_NO_PAGE_COUNT
 }
 
 function Save-AcrobatPages {
-    <# 감긴 PDF 하나의 쪽을 Acrobat 창에서 받는 걸음을 엮는다 — 첫 쪽으로 띄우기 → 받을 자리 → 확대 맞추기 → (쪽을 안 골랐으면 쪽 수) →
-       쪽마다(쪽 옮기기 → 받기) → 닫기. 받는 것: -Session(New-ScanSession) -LiteralPath -Pages(준 차례 · 비면 다) -Dir(없으면 짓는다)
+    <# 감긴 PDF 하나의 쪽을 Acrobat 창에서 받는 걸음을 엮는다 — 첫 쪽 · 첫 재는 확대로 띄우기 → 받을 자리 → 맞춤 확대 재기 → (쪽을 안
+       골랐으면 쪽 수) → 쪽마다(그 쪽 · 맞춤 확대에 서기 → 받기) → 닫기. 칸이 없는 새 화면은 띄움이 쪽 수 + 1 번이다(첫 띄움이 곧 재는 판이고,
+       맞춤 확대로 서는 첫 쪽에서 한 번 · 그 뒤 쪽마다 한 번). 받는 것: -Session(New-ScanSession) -LiteralPath -Pages(준 차례 · 비면 다) -Dir(없으면 짓는다)
        -NameFormat(쪽 그림 이름 — {0} 쪽 번호 · {1} -Tag). 쪽 번호는 PDF 자신의 쪽이다. 띄운 Acrobat 은 무슨 일이 있어도 닫는다. 없는 쪽은
        Acrobat 의 알림 글로 던진다. 창 · 파일. 내는 것: @{ Page; Png } 들(쪽 차례) #>
     param($Session, [string]$LiteralPath, [int[]]$Pages = @(), [string]$Dir, [string]$NameFormat, [string]$Tag = '')
     [void](New-Item -ItemType Directory -Path $Dir -Force)
     $first = if ($Pages.Count) { $Pages[0] } else { 1 }
-    $view = Open-AcrobatView -Session $Session -LiteralPath $LiteralPath -Page $first
+    $view = Open-AcrobatView -Session $Session -LiteralPath $LiteralPath -Page $first -Zoom $SCAN_PROBE_ZOOMS[0]
     try {
         Set-CaptureSeat -View $view
-        $fit = Set-FitZoom -View $view -Session $Session -LiteralPath $LiteralPath -Page $first
+        $fit = Measure-FitZoom -View $view -Session $Session -LiteralPath $LiteralPath -Page $first
         $view = $fit.View
         if ($Pages.Count -eq 0) { $Pages = @(1..(Get-ViewPageCount -View $view)) }
         foreach ($page in $Pages) {
-            $view = Move-ViewToPage -View $view -Session $Session -LiteralPath $LiteralPath -Page $page -Zoom $fit.Zoom
+            $view = Set-ViewState -View $view -Session $Session -LiteralPath $LiteralPath -Page $page -Zoom $fit.Zoom
             @{ Page = $page; Png = (Save-ScanPage -Frame $view.Frame -Page $page -Dir $Dir -Name ($NameFormat -f $page, $Tag)) }
         }
     } finally {

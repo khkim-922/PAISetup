@@ -30,10 +30,12 @@ from typing import Any
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 모듈 — `-I` 로 돌아도 싣는다
 import scan_const as C  # noqa: E402
+from secretary_base import utf8_out  # noqa: E402
 import scan_diff as D  # noqa: E402
-import hand_lines as HL  # noqa: E402
 import scan_store as st  # noqa: E402
+import scan_task as T  # noqa: E402
 import scan_time as tm  # noqa: E402
+import task_base as TB  # noqa: E402
 
 EXIT_OK, EXIT_NO_SCAN = 0, 3
 MOST = 100           # 메일 줄 보기가 한 번에 싣는 줄 — 읽는 쪽의 대화 자리를 한 번에 다 먹지 않을 만큼
@@ -61,9 +63,8 @@ WHY_SHORT = {"budget": "한 판의 시간 상한", "folder-gone": "그 폴더가
 OUTCOME_STATE = {
     C.RUN_PARTIAL: "⚠ 마지막 판이 메일함을 다 못 봤다 — 다 본 상자까지 적었고 다음 판이 잇는다. 그 판의 바뀜은 안 냈다",
     C.RUN_HAND_MISSING: f"⚠ 멈춤 — 회사 메일 손을 못 찾았다. 다음: {C.NEXT_HAND_MISSING}",
-    C.RUN_HAND_OLD: f"⚠ 멈춤 — 회사 메일 손이 「list --since」 없는 옛 판이다. 다음: {C.NEXT_HAND_OLD}",
     C.RUN_HAND_ERROR: "⚠ 멈춤 — 회사 메일 손이 오류를 냈다",
-    C.RUN_SHAPE: "⚠ 멈춤 — 회사 메일 손의 글 꼴이 이 스킬이 아는 꼴과 다르다(손이 바뀌었다). 그 뒤 메일은 안 들었다",
+    C.RUN_SHAPE: "⚠ 멈춤 — 회사 메일 손의 답 꼴이 이 스킬이 아는 꼴과 다르다(손이 바뀌었다). 그 뒤 메일은 안 들었다",
     C.RUN_SWAP: "⚠ 마지막 판의 지금 모습을 바꿔 끼우지 못했다 — 그 앞 판이 남아 있다",
 }
 
@@ -106,8 +107,8 @@ def state_lines(s: Scan) -> list[str]:
     last = st_.get("last_run") or {}
     if lost:
         said = f" · 손의 말: {lost['said']}" if lost.get("said") else ""
-        rows.append(f"⚠ 멈춤 — 사내 세션이 끊겼다({tm.seoul(tm.parse(lost.get('lost_at')))}부터){said} · 다음 두드림 "
-                    f"{tm.seoul(tm.parse(lost.get('next_try')))}. 다음: {C.NEXT_LOGIN} 하신 뒤 scan.py run --now 로 한 판을 돌린다")
+        rows.append(f"⚠ 멈춤 — 사내 세션이 끊겼다({tm.seoul(tm.parse(lost.get('lost_at')))}부터){said}{knock_words(lost)}. "
+                    f"다음: {C.NEXT_LOGIN} 하신 뒤 scan.py run --now 로 한 판을 돌린다")
     elif last.get("outcome") in OUTCOME_STATE:
         rows.append(f"{OUTCOME_STATE[last['outcome']]} ({tm.seoul(tm.parse(last.get('started')))} 판)")
         for part in (p for p in last.get("short") or () if isinstance(p, dict)):
@@ -119,10 +120,22 @@ def state_lines(s: Scan) -> list[str]:
             if last.get(key):
                 rows.append(f"  {'손의 말' if key == 'said' else '적은 말'}: {last[key]}")
     else:
-        rows.append(f"지금: 돈다 — 마지막 판 {tm.seoul(tm.parse(last.get('started')))}" if last else "지금: 판 기록이 없다")
+        rows.append(f"지금: 멈춤 없음 — 마지막 판 {tm.seoul(tm.parse(last.get('started')))}" if last else "지금: 판 기록이 없다")
     if s.checking:
         rows.append(f"자리를 확인 중인 메일 {s.checking}통 — 한 판 안에서 옮겨졌을 수 있어 다음 판에 가른다(수에 안 들었다)")
     return rows
+
+
+def knock_words(lost: dict[str, Any]) -> str:
+    """세션이 끊긴 뒤 다시 두드리는 때의 구절 — 두드리는 것은 켜진 스캔 예약뿐이라, 작업 스케줄러에 걸리고 켜진 예약이 있을 때만 판이 적은
+    다음 두드림(`next_try`)을 댄다. 예약이 없거나 꺼졌거나 못 물었으면 빈 글자다. 세션이 끊긴 때에만 묻는다(작업 스케줄러 한 번)."""
+    next_try = tm.parse(lost.get("next_try"))
+    if next_try is None:
+        return ""
+    done = TB.ask(TB.query_command(T.TASK_NAME))
+    if done.code != 0 or not TB.is_enabled(TB.read_definition(done.out.strip())):
+        return ""
+    return f" · 켜 둔 스캔 예약이 다시 두드리는 때 {tm.seoul(next_try)}"
 
 
 def framed(s: Scan, body: list[str], tail: list[str]) -> None:
@@ -446,16 +459,20 @@ def rule_target_lines(pic: dict[str, Any], placed: dict[tuple[str, str], list[di
     rules = pic.get("rules") or []
     targets: dict[str, int] = {}
     for r in rules:
-        folder = HL.rule_folder(r.get("text") or "")
+        folder = r.get("folder")
         if folder is not None:
             targets[folder] = targets.get(folder, 0) + 1
+    # 받을 폴더 칸이 없는 규칙은 그 칸을 쌓기 전의 그림이다 — 「옮기는 규칙 없음」으로 읽지 않게 모른다고 댄다(다음 전체 판이 규칙을 다시 받아 채운다)
+    unknown = sum("folder" not in r for r in rules)
     known = list(pic.get("folders") or [])
     unread_note = "" if pic.get("rules_read", True) else " — 마지막 판에서 규칙을 못 읽어 그 앞 판의 것이다"
     body = [f"규칙이 채우는 폴더 — 폴더로 옮기는 규칙 {sum(targets.values())}개(규칙 전체 {len(rules)}개){unread_note}:"]
     for folder in sorted(targets):
         there = "" if folder in known else " · 지금 폴더 목록에 없다"
         body.append(f"- {place_name(D.FOLDER, folder)} · {count_word(placed.get((D.FOLDER, folder), []))}{there} · 규칙 {targets[folder]}개")
-    if not targets:
+    if unknown:
+        body.append(f"- 규칙 {unknown}개는 받을 폴더를 아직 모른다 — 다음 메일함 전체 판이 규칙을 다시 받으면 채워진다")
+    elif not targets:
         body.append("- (없다)")
     return body
 
@@ -520,8 +537,7 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """읽는 명령의 입구 — 스캔을 열어 하위 명령에 나눈다. 종료 값은 머리말이 든다."""
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    utf8_out()
     ap = parser()
     args = ap.parse_args(argv)
     for name in ("since", "before"):

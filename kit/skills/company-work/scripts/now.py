@@ -9,11 +9,12 @@
     사용자 폴더  형제 스킬 mailbox-work 의 `work.py where --json` 의 `folder`
     오늘 보고    사용자 폴더의 가장 늦은 보고 글(형제 스킬 daily-brief 의 `window.py --latest` 가 대는 자리와 지은 때)이 오늘 것이면 지은
                 때와 글 전부, 아니면 가장 늦은 것의 때와 자리
-    업무 파일    자리(`work.py where --json` 의 `work_file`) · 마지막으로 쓴 때와 `READ_SECTIONS` 의 절 글 — 나머지 절은 이름만(파일의
-                절 이름 · 차례는 mailbox-work 의 `lane.md`)
+    업무 파일    자리(`work.py where --json` 의 `work_file`) · 마지막으로 쓴 때와 `READ_SECTIONS` 의 절 글 — 나머지 절은 이름만(절
+                가르기는 mailbox-work 가 내준 `sections` · `name_of`)
 
-형제 스킬은 이 스킬 곁(같은 스킬 뿌리)에서 찾고 명령으로만 묻는다 — 코드를 싣지 않고, 사람에게 하는 말이 아니라 `--json` 이 내는 한
-줄을 읽는다. 형제의 파일은 계약된 이름으로 읽기만 한다. 한 칸을 못 물으면 그 칸이 까닭을 말하고 나머지 칸은 그대로 낸다.
+형제 스킬은 이 스킬 곁(같은 스킬 뿌리)에서 찾고 명령으로 묻는다 — 사람에게 하는 말이 아니라 `--json` 이 내는 한 줄을 읽는다. 코드는
+그 스킬이 내준 이름(`handout.py`)만 싣는다 — 업무 파일의 절 가르기(mailbox-work)와 종료 값 · 입구의 글 층 · 모듈 싣기(ep-login 의
+`ep_command`). 한 칸을 못 물으면 그 칸이 까닭을 말하고 나머지 칸은 그대로 낸다.
 
 종료 값 — 0 냈다 · 2 인자가 틀렸다 · 3 사내 세션이 없다(나머지 칸은 그대로 낸다 — 다음 걸음은 스킬 ep-login).
 """
@@ -35,18 +36,18 @@ MAIL_HAND = SKILLS / "company-mail" / "scripts" / "mail.py"
 WORK_HAND = SKILLS / "mailbox-work" / "scripts" / "work.py"
 BRIEF_HAND = SKILLS / "daily-brief" / "scripts" / "window.py"
 HAND_CEILING_S = 200                          # 형제 명령 하나를 기다리는 천장 — ep-login 세션 손의 제 천장(`ep_session.TIMEOUT_SECONDS`)보다 길게
-EXIT_OK, EXIT_ARGS, EXIT_SESSION = 0, 2, 3    # 3 은 사내 앱 손들과 같은 뜻이다(세션이 없다 → 스킬 ep-login) — 사본이다: 원본은 ep-login `ep_command.py` 의 EXIT_SESSION
+sys.path.insert(0, str(SKILLS / "ep-login" / "scripts"))   # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
+import ep_command  # noqa: E402 — 사내 앱 명령의 바닥: 종료 값 · 입구의 글 층 · 형제 모듈 싣기
+from ep_command import EXIT_OK, EXIT_SESSION  # noqa: E402
 
 # 형제가 코드에 내는 한 줄의 열쇠 — 없거나 비면 그 칸이 「못 읽었다」와 받은 답을 그대로 낸다(조용히 틀린 값을 안 낸다)
 JSON_FLAG = "--json"
-MAILBOX_KEY = "mailbox"                      # mail.py session --json
+MAILBOX_KEY, SAID_KEY = "mailbox", "said"    # mail.py session --json — 세션의 메일함 주소 · 손이 --json 없이 냈을 글(멈춘 판의 까닭)
 FOLDER_KEY, WORK_FILE_KEY = "folder", "work_file"   # work.py where --json
 LATEST_FLAG = "--latest"
 BRIEF_KEY, MADE_KEY = "brief", "made"         # window.py --latest — 없으면 빈 객체
-HEAD = "## "
-NOTE_OPEN = " ("                             # 절 머리 뒤의 덧말 — 「## 사용자 (짐작 — 확인받지 않음)」. 가르는 것은 그 앞의 절 이름이다(mailbox-work `work.py` 의 `name_of` 와 같은 꼴)
 READ_SECTIONS = ("본 날 · 본 범위", "사용자", "일", "열린 것")         # 「무엇이 굴러가고 누구 차례인가」와 그것이 언제까지의 파악인가
-WEEKDAYS = "월화수목금토일"                            # date.weekday() 의 0 ~ 6 — 사본이다: ep-login `ep_command.py` · daily-brief `brief_const.py` 가 같은 값을 든다(코드를 서로 안 싣는다)
+WEEKDAYS = "월화수목금토일"                            # date.weekday() 의 0 ~ 6 — 안 바뀌는 상수라 바탕(ep_command)의 같은 값을 싣지 않고 제자리에 둔다
 NO_ANSWER = "(답이 비었다)"
 STAMP = "{day}({weekday}) {time}"
 DAY_FORM, TIME_FORM = "%Y-%m-%d", "%H:%M"
@@ -176,14 +177,17 @@ def say(lines: list[str]) -> None:
 # ── 셈 — 칸마다의 상태 ─────────────────────────────────────────────────────────
 
 def session_state() -> tuple[str, str]:
-    """사내 세션 — (상태, 메일함 주소 · 아니면 손이 남긴 끝 줄). 메일 손에 `session --json` 으로 묻는다."""
+    """사내 세션 — (상태, 메일함 주소 · 아니면 손이 남긴 끝 줄). 메일 손에 `session --json` 으로 묻는다 — 손의 말은 답의 `said` 에서,
+    답이 JSON 이 아니면(손이 넘어졌다 · 인자 오류) 받은 글 그대로에서 읽는다."""
     code, out, said = ask(MAIL_HAND, "session", JSON_FLAG)
+    got = last_json(out)
+    told = last_line(got[SAID_KEY] if isinstance(got, dict) and isinstance(got.get(SAID_KEY), str) else said)
     if code == EXIT_OK:
-        url = pick(last_json(out), MAILBOX_KEY)
-        return (SESSION_IS_UP, url[0]) if url else (SESSION_IS_UP_NO_URL, last_line(said))
+        url = pick(got, MAILBOX_KEY)
+        return (SESSION_IS_UP, url[0]) if url else (SESSION_IS_UP_NO_URL, told)
     if code == EXIT_SESSION:
-        return SESSION_IS_GONE, last_line(said)
-    return SESSION_IS_UNKNOWN, last_line(said)
+        return SESSION_IS_GONE, told
+    return SESSION_IS_UNKNOWN, told
 
 
 def exit_for(session: str) -> int:
@@ -251,22 +255,13 @@ def read_work(path: pathlib.Path | None) -> Work:
     return Work(WORK_IS_READ, written, *pick_sections(text))
 
 
-def sections(text: str) -> list[tuple[str, list[str]]]:
-    """「## 」 머리마다 (이름, 그 절의 줄들 — 머리 포함). 첫 머리 앞의 줄은 버린다."""
-    out: list[tuple[str, list[str]]] = []
-    for line in text.splitlines():
-        if line.startswith(HEAD):
-            out.append((line[len(HEAD):].strip(), [line]))
-        elif out:
-            out[-1][1].append(line)
-    return out
-
-
 def pick_sections(text: str) -> tuple[list[list[str]], list[str]]:
-    """업무 파일의 절 → (실을 절의 줄들 — `READ_SECTIONS` 의 것, 이름만 댈 나머지 절)."""
-    parts = sections(text)
-    picked = [name.split(NOTE_OPEN, 1)[0].strip() in READ_SECTIONS for name, _ in parts]
-    return [lines for (_, lines), on in zip(parts, picked) if on], [name for (name, _), on in zip(parts, picked) if not on]
+    """업무 파일의 절 → (실을 절의 줄들 — `READ_SECTIONS` 의 것, 이름만 댈 나머지 절). 절 가르기는 업무 파일을 쓰는 mailbox-work 가 내준
+    `sections`(절 머리 → 머리 줄부터의 글) · `name_of`(덧말을 뗀 절 이름)다."""
+    work = ep_command.load("work", WORK_HAND.parent)
+    parts = work.sections(text)
+    shown = {head: work.name_of(head) in READ_SECTIONS for head in parts}
+    return [parts[h].splitlines() for h, on in shown.items() if on], [h for h, on in shown.items() if not on]
 
 
 # ── 말 — 상태를 칸의 줄로 ───────────────────────────────────────────────────────
@@ -347,6 +342,7 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """「지금」을 한 번에 — 지금 → 세션 칸 → 폴더 칸 → 보고 칸 → 업무 칸을 이 차례로 엮어 내고, 세션이 없으면 3 으로 끝낸다."""
+    ep_command.utf8_out()                     # --help · 인자 오류 · 칸의 한글이 -X utf8 없이도 산다
     parser().parse_args(argv)
     now = clock()
     session, value = session_state()

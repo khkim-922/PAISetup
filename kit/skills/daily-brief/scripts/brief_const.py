@@ -17,8 +17,10 @@ EDGE_HOST = "127.0.0.1"                        # 사용자의 로그인 Edge 는
 EDGE_PORT_DEFAULT = "9222"                     # 스킬 ep-login 이 여는 포트(환경변수 EDGE_DEBUG_PORT 로 바뀐다 · 쉼표로 여럿이면 첫 것)
 # 누르신 표시 — 창은 메일 번호마다 localStorage 의 이 열쇠에 남기고(값의 `mark` 가 무엇을 누르셨나다), 곁의 ticks.py 가 같은 이름으로 거둔다
 DONE_PREFIX = "brief-done:"
+# 표시의 값(`mark`) — 줄의 단추 셋(끝났음 · 내일 다시 · 이런 건 빼기)과, 거둔 뒤 되돌리신 것(다시 엶 · 되돌림). 창이 적고 ticks.py 가 읽는다
+MARK_DONE, MARK_LATER, MARK_QUIET, MARK_OPEN, MARK_CLEAR = "done", "later", "quiet", "open", "clear"
 # 업무 파일과 그 「끝난 일」 절 — 「끝났다고 하신 것」의 줄은 그 일이 이 절로 옮겨졌으면 다음 보고 글에 잇지 않는다(주인은 스킬 mailbox-work ·
-# 원본 이름은 그 쓰는 손의 WORK_FILE · 그 스킬 lane.md 「업무 파일의 꼴」)
+# 원본 이름은 그 쓰는 손 `work.py` 의 WORK_FILE · 그 스킬 lane.md 「업무 파일」)
 WORK_FILE, WORK_DONE = "work.md", "끝난 일"
 TIMES_KEY = "brief-times"                      # 「보고 맞추기」에서 고르신 보고 시각 — 창 곁의 손이(없으면 시계 판이 창의 문 window_door 로) 받아 건다
 STATE_KEY = "brief-state"                      # 창이 보이는 지금 모습(`state_of` — 시각표 · 규칙의 수 · 보고에서 빼는 것 · 내일 다시 볼 것) — 그것을 바꾸는
@@ -27,7 +29,8 @@ UNQUIET_PREFIX = "brief-unquiet:"              # 「보고에서 빼는 것」�
 CAL_PREFIX = "brief-cal:"                      # 「일정에 넣기」의 누름 — 카드의 열쇠(일정 손 preview 의 key)마다. 곁의 presses.py 가 거둬 넣고 끝을 돌려 적는다
 HAND_KEY = "brief-hand"                        # 창 곁의 거두는 손이 살아 있다는 숨 표 — 창이 누름 직후의 말을 고르는 데 쓴다
 AWAY_KEY = "brief-away"                        # 「보고 맞추기」의 「자리 밖에서 보기」 켜고 끄기 — 창 곁의 손이(없으면 시계 판이) 받아 건다
-HAND_BEAT_S = 5                                # 그 손이 숨 표를 적는 사이(초). 창은 이 세 배 넘게 숨 표가 없으면 손이 없다고 본다
+HAND_BEAT_S = 5                                # 그 손이 숨 표를 적는 사이(초)
+HAND_STALE_S = 3 * HAND_BEAT_S                 # 창은 숨 표가 이만큼 넘게 없으면 손이 없다고 본다
 # 창 머리의 「비서에게 부탁하기」 — 친 말을 채운 Claude Code 대화를 VS Code 의 작업 폴더 창에 연다(곁의 asks.py). 부탁은 한 번에 하나다 —
 # 여는 동안 단추가 잠긴다. 거두는 것은 창 곁의 손뿐이고 스캔 판은 안 거둔다 — 자리를 뜬 뒤에 VS Code 가 뜨면 놀란다
 ASK_KEY = "brief-ask"
@@ -39,16 +42,28 @@ APPR_PREFIX = "brief-appr:"
 APPR_OPEN_S = 120                              # 결재 손 open 한 번의 시한 — 세션을 받고 결재함 둘을 훑은 뒤 Edge 에 탭을 연다. 창은 맡은 누름을 이만큼에
                                                # ASK_TAKE_S 를 더한 때까지 기다린 뒤에야 「확인하지 못했다」고 말한다
 ASK_OPEN_CEILING_S = 30                        # 손이 작업 폴더 창이 서기를 기다리는 천장 — 정한 시간으로 기다리지 않고 그 상태를 본다
+OPENED = "opened"                              # 부탁 · 결재 창 열기의 끝 — 열었다(창이 그 칸을 「됐다」로 세운다)
 ASK_NO_VSCODE = "이 PC 에는 VS Code 의 Claude Code 가 없어 여기서는 부탁하실 수 없습니다 — 쓰시는 대화 창에서 말씀해 주세요."
 TASK_BAD = "적힌 꼴이 틀려 이 창에서는 맡기실 수 없습니다 — 대화에서 말씀해 주세요"
 # 창이 남기는 누름 · 창 곁의 손이 적는 결과 — 열쇠의 꼴과 칸은 `references/DESIGN.md` 「맡길 일」의 표가 원본이다
 RUN_PREFIX = "brief-run:"                      # 누름 하나 — <창 이름>~<누른 때(ms)>
-RUN_REFUSED = "refused"                        # 누름의 끝 — 창 곁의 손이 아무것도 넘기지 못했다(까닭은 일마다). 창은 「못 맡김」으로 세운다
+PRESS_REFUSED = "refused"                      # 누름의 끝 — 창 곁의 손이 아무것도 넘기지 못했다(까닭은 일마다). 창은 「못 맡김」으로 세운다
 TASK_PREFIX = "brief-task:"                    # 일 하나의 결과 — <창 이름>/<일의 번호>
+# 창에 적는 맡긴 일의 끝 — 카드마다의 상태(`brief-task:` 의 `state` — 창은 줄의 상태로 그대로 쓴다)와 누름의 끝(`brief-run:` 의 `end` — 아무도 안
+# 맡은 누름은 창이 nohand · noanswer 로 맺는다 · 못 맡김은 PRESS_REFUSED). 창 곁의 손(`runs.py`)과 창이 함께 쓰고 읽는다
+CARD_DOING, CARD_DONE, CARD_ASKED, CARD_FAILED, CARD_UNSURE = "doing", "done", "asked", "failed", "unsure"
+PRESS_DONE, PRESS_SESSION, PRESS_STOPPED, PRESS_NOHAND, PRESS_NOANSWER = "done", "session", "stopped", "nohand", "noanswer"
+# 맡긴 일의 실행(`unattended/handed.py`)이 기록에 쓰는 낱말 — 일의 상태(`tasks[].state`) · 판의 끝(`end`). 쓰는 쪽과 읽는 창 곁의 손(`runs.py`)이 함께 싣는다
+TASK_WAITING, TASK_DOING, TASK_DONE, TASK_ASKED, TASK_FAILED, TASK_UNKNOWN = "waiting", "doing", "done", "asked", "failed", "unknown"
+RUN_FINISHED, RUN_LOGIN, RUN_DIED, RUN_CUT = "finished", "login", "died", "cut"
 VIA_EDGE = "via=edge"                          # 로그인 Edge 로 연 창의 주소 꼬리 — 표시가 거둬지는 창만 단추를 보인다
 # 사람 없는 실행 — 같은 스킬의 `unattended/` 폴더와 그 입구 둘(시계 · 맡긴 일). 창 곁의 손은 이 이름으로 부르고(`unattended_link`), 그 폴더는 이
 # 이름을 여기서 싣는다(`unattended_const`) — 입구의 이름은 작업 스케줄러의 작업 · 설치가 기대는 약속이다
 UNATTENDED_DIR, CLOCK_ENTRY, HANDED_ENTRY = "unattended", "clock.py", "handed.py"
+# 시계 작업이 깨는 주기(분) — 거는 명령과 옮겨 받기가 늘 이 값으로 건다(옛 스캔의 주기를 베낀 시계도 이 값으로 다시 선다). 판은 보고 시각의 칸
+# 안에서만 메일함을 읽어(스캔에 한 판을 청한다) 주기는 메일 서버의 부담이 아니라 보고가 얼마나 늦게 서나 · 보고 창의 누름을 얼마나 늦게 거두나다.
+# 보고 창의 말(「다음 확인(N분 안팎)」)도 이 값을 읽는다
+CLOCK_EVERY_MIN = 15
 # 사람의 로그인 돌려주기 — 보고 창의 말 · 창 곁의 손 · 시계의 셈이 함께 읽는 값의 자리(뜻 · 언제 부르나는 `unattended_const` 의 돌려주기 묶음 ·
 # `references/DESIGN.md` 「사람의 로그인을 돌려준다」)
 GIVE_BACK_AFTER_MIN = 10   # 시계가 스스로 로그인해 띄운 보고가 끝나고 사람의 로그인을 돌려주기까지(분)

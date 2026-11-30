@@ -20,9 +20,12 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 손�
 import clock as T  # noqa: E402
 import prefs_file as P  # noqa: E402
 from render_base import DATELINE, NO_TIME_SAID, inline_walk  # noqa: E402
-from brief_const import (APPR_OPEN_S, GIVE_BACK_AFTER_MIN, APPR_PREFIX, ASK_KEY, ASK_NO_VSCODE, ASK_OPEN_CEILING_S, ASK_TAKE_S, AWAY_KEY, CAL_PREFIX, DONE_PREFIX, HAND_BEAT_S,  # noqa: E402
-                         HAND_KEY, RUN_PREFIX, RUN_REFUSED, RUN_TAKE_S, SEOUL_OFFSET, STATE_KEY, TASK_BAD,
-                         TASK_PREFIX, TIMES_KEY, UNQUIET_PREFIX, VIA_EDGE, WEEKDAYS)
+import records as R  # noqa: E402
+from brief_const import (APPR_OPEN_S, GIVE_BACK_AFTER_MIN, APPR_PREFIX, ASK_KEY, ASK_NO_VSCODE, ASK_OPEN_CEILING_S, ASK_TAKE_S, AWAY_KEY, CAL_PREFIX, DONE_PREFIX,  # noqa: E402
+                         HAND_KEY, HAND_STALE_S, HHMM, RUN_PREFIX, RUN_TAKE_S, SEOUL_OFFSET, STATE_KEY, TASK_BAD,
+                         TASK_PREFIX, TIMES_KEY, UNQUIET_PREFIX, VIA_EDGE, WEEKDAYS, CLOCK_EVERY_MIN, OPENED,
+                         MARK_DONE, MARK_LATER, MARK_QUIET, MARK_OPEN, MARK_CLEAR, CARD_DOING, CARD_DONE, CARD_ASKED, CARD_FAILED, CARD_UNSURE,
+                         PRESS_DONE, PRESS_SESSION, PRESS_STOPPED, PRESS_NOHAND, PRESS_NOANSWER, PRESS_REFUSED)
 from brief_cards import WAIT_ME, WAIT_THEM, card_head, item_key, item_title  # noqa: E402
 from brief_inline import OVER, UNID_HEX, approvals_in, plain  # noqa: E402
 from brief_people import people_in  # noqa: E402
@@ -45,6 +48,7 @@ PUT_NOKEY = "이 창에서는 넣지 않습니다 — 까닭은 위 카드에 �
 TOP_TAG = "· 창 맨 위에 추천으로 올린 일"
 APPR_GO = "결재 창 열기"                       # 결재 문서 곁의 단추 — 창 곁의 손이 형제 스킬 company-approval 의 open 으로 그 창을 띄운다
 TASK_GO, TALK_GO = "이것만 맡기기", "대화로 열기"
+UNQUIET_GO, TIME_DROP = "다시 넣기", "빼기"      # 「보고에서 빼는 것」 줄의 단추 · 보고 시각 칩의 단추
 TICK_LABEL = "바로 맡길 일에 넣기"
 BOARD_TITLE = "바로 맡길 일"
 BAR_HINT = "무엇을 하는지는 아래 카드마다 적혀 있습니다 — 읽어 보시고 뺄 것은 카드에서 표시를 푸세요. 맨 아래에서도 맡기실 수 있습니다."
@@ -53,14 +57,16 @@ LIST_OPEN, LIST_CLOSE = "목록 펴기", "목록 접기"
 ASK_SUGGEST_HINT = ("「{title}」 카드의 일입니다. 그대로 누르시면 이 말로, 치시면 치신 말로 VS Code 에 대화를 엽니다 — 엔터를 누르셔야 "
                     "시작합니다.")
 TICK_NONE, TICK_TODO, TICK_DONE = "", "todo", "done"   # 줄의 단추 — 없음 · 할 일의 줄(셋 · 바탕은 안 눌림) · 「끝났다고 하신 것」의 줄(끝났음 하나 · 바탕은 눌림)
+MARK_DONE_SAID, MARK_LATER_SAID = "다음 보고부터 올리지 않습니다", "내일 첫 보고에 다시 올립니다"   # 누르신 뒤 창이 다는 말
 # 할 일의 줄에 서는 단추 — (표시의 값, 단추 글, 단추에 올리면 보이는 말). 「끝났다고 하신 것」의 줄에는 첫 것만 선다
-MARKS = (("done", "끝났음", "끝난 일 — 다음 보고부터 올리지 않습니다"),
-         ("later", "내일 다시", "오늘은 넘기고 내일 첫 보고에 다시 올립니다"),
-         ("quiet", "이런 건 빼기", "이 메일과 같은 곳 · 같은 꼴의 메일은 다음 보고부터 빼고 「이 보고가 본 데」에 수만 적습니다(아래 「보고 맞추기」에서 되돌립니다)"))
+MARKS = ((MARK_DONE, "끝났음", f"끝난 일 — {MARK_DONE_SAID}"),
+         (MARK_LATER, "내일 다시", f"오늘은 넘기고 {MARK_LATER_SAID}"),
+         (MARK_QUIET, "이런 건 빼기", "이 메일과 같은 곳 · 같은 꼴의 메일은 다음 보고부터 빼고 「이 보고가 본 데」에 수만 적습니다(아래 「보고 맞추기」에서 되돌립니다)"))
 TICK_OFF = "이 창은 메일 비서의 Edge 밖에서 열려 누르신 것을 받지 않습니다 — 끝난 일 · 미룰 일은 대화에서 말씀해 주세요."
 # 부탁 칸도 서는 창의 같은 줄 — 부탁 칸의 줄(ASK_OFF)과 거의 같은 말이라 창의 스크립트가 이 한 줄만 세운다
 TICK_ASK_OFF = "이 창은 메일 비서의 Edge 밖에서 열려 누르신 것을 받지 않고, 여기서 부탁하실 수도 없습니다 — 끝난 일 · 미룰 일 · 부탁은 대화에서 말씀해 주세요."
 PEOPLE_BAD = "적힌 꼴이 틀려 사람별에 세우지 않았습니다"
+TIMES_OFF = "사람 없는 보고가 걸려 있지 않습니다 — 대화에서 「보고 시각 걸어 줘」 하시면 겁니다"   # 보고 시각이 안 걸린 때 — 창의 스크립트는 「지금은 」을 앞에 붙인다
 # 보고 맞추기의 시각 곁 한 줄 — 보고 시각을 건 것이 곧 그 시각의 스스로 로그인이라 고를 거리가 아니라 사실과 그 값으로 말한다
 TIMES_LOGIN = (" 첫 시각은 그 보고 앞에 한 번, 뒤 시각은 사내 로그인이 끊겨 있을 때만 비서가 스스로 로그인합니다 — 그러면 평소 쓰시는 Edge 의 "
                f"사내 메일 · 일정 창이 닫히고 그 EP 포털 탭에서는 앱을 새로 못 띄웁니다 — 그 보고가 끝나고 {GIVE_BACK_AFTER_MIN}분 뒤 비서가 로그인을 평소 Edge 로 "
@@ -191,11 +197,15 @@ def note_row(ink: Ink, t: Task, shape: str, anchor: str) -> None:
         ink.tasks.append((t, anchor))
 
 
+def inert_row(label: str, text: str, said: str) -> str:
+    """누를 수 없는 줄 — 이름표 · 글 · 안 맡는다는 말. 창 스크립트 · CSS 가 읽는 class 의 꼴은 이 한 자리다."""
+    return (f'<div class="todo-row bad"><span class="todo-what"><span class="kind">{html.escape(label)}</span>{html.escape(text)}'
+            f'<span class="todo-cons no">{html.escape(said)}</span></span></div>')
+
+
 def bad_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
     """꼴이 틀린 칸의 줄 — 칸 이름 · 적힌 글 그대로 · 맡길 수 없다는 말(옛 「넣을 일정」 칸이면 그 칸의 말)."""
-    return (f'<div class="todo-row bad"><span class="todo-what"><span class="kind">{html.escape(t.field)}</span>'
-            f'{html.escape(t.written)}<span class="todo-cons no">{html.escape(PUT_BAD if shape == ROW_BAD_PUT else TASK_BAD)}'
-            '</span></span></div>')
+    return inert_row(t.field, t.written, PUT_BAD if shape == ROW_BAD_PUT else TASK_BAD)
 
 
 def talk_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
@@ -212,8 +222,7 @@ def talk_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
 
 def unkeyed_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
     """열쇠를 못 받은 일정 넣기의 줄 — 줄과 이 창에서는 안 넣는다는 말. 까닭은 마무리(`finish.py`)가 카드의 점으로 넣었다."""
-    return (f'<div class="todo-row bad"><span class="todo-what"><span class="kind">{html.escape(t.kind)}</span>{html.escape(t.line)}'
-            f'<span class="todo-cons no">{html.escape(PUT_NOKEY)}</span></span></div>')
+    return inert_row(t.kind, t.line, PUT_NOKEY)
 
 
 def task_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
@@ -442,16 +451,29 @@ def section_tick(title: str | None) -> str:
     return TICK_NONE if names_section(title, RECORD_SECTIONS) or is_meetings(title) else TICK_TODO
 
 
+def page_values() -> dict[str, object]:
+    """창의 스크립트가 파이썬과 함께 쓰는 값 — `assets/report.js` 의 `$이름` 자리마다 하나(`page_script` 가 채운다). 저장 열쇠 · 시한 · 창이 적고
+    파이썬이 읽는(또는 그 반대) 낱말 · 파이썬이 먼저 그린 단추와 말을 창이 다시 그릴 때의 글. 창에 손으로 옮긴 값은 없다.
+    ⚠ 값은 창의 「"…"」 · 「/…/」 · 객체의 열쇠 자리에 걸러지지 않고 그대로 든다 — 큰따옴표 · 역슬래시 · 빗금이 들거나 열쇠로 쓰는 낱말이
+    이름 꼴(영문 · 밑줄)이 아니면 스크립트가 통째로 안 돈다."""
+    away_head, _, away_tail = AWAY_TO.partition("{address}")
+    return dict(done_prefix=DONE_PREFIX, unid_hex=UNID_HEX, seoul_offset=SEOUL_OFFSET, via_edge=VIA_EDGE, times_key=TIMES_KEY,
+                unquiet_prefix=UNQUIET_PREFIX, state_key=STATE_KEY, cal_prefix=CAL_PREFIX, hand_key=HAND_KEY, away_key=AWAY_KEY,
+                ask_key=ASK_KEY, run_prefix=RUN_PREFIX, task_prefix=TASK_PREFIX, appr_prefix=APPR_PREFIX,
+                hand_stale_ms=HAND_STALE_S * 1000, ask_take_ms=ASK_TAKE_S * 1000, run_take_ms=RUN_TAKE_S * 1000,
+                ask_open_ms=(ASK_OPEN_CEILING_S + ASK_TAKE_S) * 1000, appr_open_ms=(APPR_OPEN_S + ASK_TAKE_S) * 1000, clock_every_min=CLOCK_EVERY_MIN,
+                mark_done=MARK_DONE, mark_later=MARK_LATER, mark_quiet=MARK_QUIET, mark_open=MARK_OPEN, mark_clear=MARK_CLEAR,
+                put_added=R.ADDED, put_already=R.ALREADY, put_moved=R.MOVED, put_past=R.PAST, put_unsure=R.UNSURE, put_session=R.SESSION,
+                card_doing=CARD_DOING, card_done=CARD_DONE, card_asked=CARD_ASKED, card_failed=CARD_FAILED, card_unsure=CARD_UNSURE,
+                press_done=PRESS_DONE, press_session=PRESS_SESSION, press_stopped=PRESS_STOPPED, press_nohand=PRESS_NOHAND,
+                press_noanswer=PRESS_NOANSWER, press_refused=PRESS_REFUSED, opened=OPENED, kind_teams=TEAMS.name, hhmm=HHMM.pattern,
+                mark_done_said=MARK_DONE_SAID, mark_later_said=MARK_LATER_SAID, task_go=TASK_GO, talk_go=TALK_GO, unquiet_go=UNQUIET_GO,
+                time_drop=TIME_DROP, times_off=TIMES_OFF, away_off=AWAY_OFF, away_to_head=away_head, away_to_tail=away_tail, unread_tail=UNREAD_TAIL)
+
+
 def page_script() -> tuple[str, str]:
     """창에 싣는 스크립트와 그것만 여는 CSP 칸(`'sha256-…'`). 해시는 실을 글 그대로에서 낸다 — 손으로 옮긴 해시는 없다."""
-    code = string.Template(SCRIPT.read_text(encoding="utf-8")).substitute(done_prefix=DONE_PREFIX, unid_hex=UNID_HEX, seoul_offset=SEOUL_OFFSET, via_edge=VIA_EDGE, times_key=TIMES_KEY,
-                                                                          unquiet_prefix=UNQUIET_PREFIX, state_key=STATE_KEY,
-                                                                          cal_prefix=CAL_PREFIX, hand_key=HAND_KEY, away_key=AWAY_KEY,
-                                                                          hand_stale_ms=str(3 * HAND_BEAT_S * 1000), ask_key=ASK_KEY,
-                                                                          ask_take_ms=str(ASK_TAKE_S * 1000), run_prefix=RUN_PREFIX,
-                                                                          task_prefix=TASK_PREFIX, appr_prefix=APPR_PREFIX, run_take_ms=str(RUN_TAKE_S * 1000), run_refused=RUN_REFUSED, kind_teams=TEAMS.name, unread_tail=UNREAD_TAIL,
-                                                                          ask_open_ms=str((ASK_OPEN_CEILING_S + ASK_TAKE_S) * 1000),
-                                                                          appr_open_ms=str((APPR_OPEN_S + ASK_TAKE_S) * 1000))
+    code = string.Template(SCRIPT.read_text(encoding="utf-8")).substitute(page_values())
     digest = base64.b64encode(hashlib.sha256(code.encode("utf-8")).digest()).decode("ascii")
     return code, f"'sha256-{digest}'"
 
@@ -461,7 +483,7 @@ def signed_note(signed: dict | None, now: dt.datetime) -> str:
     안에서 짓는 창의 머리에 서는 한 줄. 범위 밖에 지은 창 · 적힌 범위가 없는 창에는 빈 글 — 로그인 없이 지은 보고는 그 줄을 안 든다."""
     if not signed:
         return ""
-    at, until = dt.datetime.fromisoformat(signed["at"]), dt.datetime.fromisoformat(signed["until"])
+    at, until = T.parse(signed["at"]), T.parse(signed["until"])
     if not at <= now.astimezone() < until:
         return ""
     return f'<p class="signed-note" id="signed-note">{html.escape(SIGNED_NOTE.format(at=f"{at.astimezone():%H:%M}"))}</p>'
@@ -500,13 +522,12 @@ def unread_note(names: list[str]) -> str:
 
 def now_words(iso: str) -> str:
     """「M/D HH:MM」 — 창이 보이는 모습이 언제 것인가."""
-    try:
-        at = dt.datetime.fromisoformat(iso)
-    except ValueError:
-        return "이 보고를 지을 때"
-    return T.moment_words(at)
+    at = T.parse(iso)
+    return T.moment_words(at) if at else "이 보고를 지을 때"
 
 
+AWAY_TO = "받는 분 — 본인({address}) · 바꿀 수 없습니다"   # 켰을 때 — 켤 때 주소록에서 받은 본인 주소
+AWAY_OFF = "지금 꺼져 있습니다 — 받는 분은 본인뿐입니다(켜시면 주소록에서 본인 주소를 받습니다)"
 AWAY_NOTE = ("켜 두시면 사람 없이 지은 보고를 본인 메일로도 한 통씩 보내 드립니다 — 휴대폰 메일로 보실 수 있습니다. 대화에서 청하신 보고는 안 "
              "보냅니다. 메일에서는 누를 수 없어, 맡길 일 · 끝났음은 이 창에서 하십니다.")
 
@@ -514,8 +535,8 @@ AWAY_NOTE = ("켜 두시면 사람 없이 지은 보고를 본인 메일로도 �
 def away_to(away: dict) -> str:
     """받는 분의 한 줄 — 켰으면 켤 때 주소록에서 받은 본인 주소. 창에는 고칠 칸이 없다."""
     if away.get("on") and away.get("address"):
-        return f"받는 분 — 본인({away['address']}) · 바꿀 수 없습니다"
-    return "지금 꺼져 있습니다 — 받는 분은 본인뿐입니다(켜시면 주소록에서 본인 주소를 받습니다)"
+        return AWAY_TO.format(address=away["address"])
+    return AWAY_OFF
 
 
 def away_part(away: dict) -> str:
@@ -545,7 +566,7 @@ def ask_panel(ready: bool, top: Task | None = None) -> str:
     return ('<div class="ask" id="ask" role="region" aria-labelledby="ask-label" hidden>'
             f'<label class="ask-label" id="ask-label" for="ask-in">비서에게 부탁하기{tag}</label>'
             f'<div class="ask-row"><textarea id="ask-in" rows="1" maxlength="{ASK_MAX}"{cls} placeholder="{html.escape(ph, quote=True)}"{data}></textarea>'
-            '<button type="button" class="btn" id="ask-go">대화로 열기</button></div>'
+            f'<button type="button" class="btn" id="ask-go">{TALK_GO}</button></div>'
             f'<p class="ask-hint" id="ask-hint">{html.escape(hint)}</p>'
             '<p class="ask-said" id="ask-said" aria-live="polite"></p></div>'
             f'<p class="tick-off" id="ask-off">{html.escape(ASK_OFF)}</p>')
@@ -595,17 +616,17 @@ def prefs_panel(state: dict, prefs: P.Prefs, ink: Ink) -> str:
     창의 스크립트가 표시를 거둘 수 있는 창에서만 꺼낸다 — 아닌 창은 지금 값만 보인다."""
     times = state["times"] or None
     if times is None:
-        when = '<p class="pref-none" id="times-none">사람 없는 보고가 걸려 있지 않습니다 — 대화에서 「보고 시각 걸어 줘」 하시면 겁니다.</p>'
+        when = f'<p class="pref-none" id="times-none">{TIMES_OFF}.</p>'
     else:
         chips = "".join(f'<span class="chip" data-time="{t}">{t}<button type="button" class="chip-x" data-drop="{t}" hidden '
-                        f'aria-label="{t} 빼기">빼기</button></span>' for t in times)
+                        f'aria-label="{t} {TIME_DROP}">{TIME_DROP}</button></span>' for t in times)
         when = (f'<div class="chips" id="times" data-times="{" ".join(times)}">{chips}'
                 '<span class="add-time" hidden><input type="time" id="time-new" aria-label="더할 시각"><button type="button" class="btn ghost" '
                 'id="time-add">더하기</button></span><button type="button" class="btn" id="times-save" hidden>이대로 바꾸기</button></div>'
                 f'<p class="note">시각마다 다음 시각까지 사내 로그인을 기다려 한 번 띄웁니다.{TIMES_LOGIN}</p>'
                 '<p class="note times-said" id="times-said" aria-live="polite"></p>' + away_part(state["away"]))
     quiet = "".join(f'<li data-key="{P.key(line)}"><span>{ink.inline(line[2:])}</span><button type="button" class="undo" '
-                    f'data-key="{P.key(line)}" hidden>다시 넣기</button><span class="undo-note" aria-live="polite"></span></li>'
+                    f'data-key="{P.key(line)}" hidden>{UNQUIET_GO}</button><span class="undo-note" aria-live="polite"></span></li>'
                     for line in prefs.quiet)
     later = "".join(f'<li data-key="{P.key(line)}"><span>{ink.inline(line[2:])}</span></li>' for line in prefs.later)
     href = html.escape(MAIL_URL.format(mailbox=ink.mailbox, unid="UNID"), quote=True) if ink.mailbox else ""

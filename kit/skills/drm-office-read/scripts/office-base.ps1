@@ -1,6 +1,7 @@
 ﻿<#
     drm-office-read 의 바탕 — 확장자 표 · 읽기 전용 열기 · 앱 띄우기 · 끝내기와 Job · 머리 바이트 · 문서함 문 · 번호 고름 · 글 밖 셈을 든다.
-    실으면 곁의 값 파일 handler.json 에서 확장자 표를 읽고(못 읽거나 비면 던진다) Job · 창 C# 형을 한 번 짓는 것 말고는 아무것도 안 돈다.
+    실으면 곁의 값 파일 handler.json 에서 확장자 표를, answer.json 에서 답의 꼴을 읽고(못 읽거나 비면 던진다) Job · 창 C# 형을 한 번
+    짓는 것 말고는 아무것도 안 돈다.
     싣개 office-read.ps1 이 값 자리 다음에 싣는다.
 #>
 
@@ -31,6 +32,13 @@ if ($handlerTable) {
 }
 Remove-Variable handlerTable
 if ($HANDLER.Count -eq 0) { throw "확장자 표가 없다: $HANDLER_FILE 의 $HANDLER_KEY — 스킬 drm-office-read 를 다시 깐다" }
+
+# ── 답의 꼴 — 곁의 값 파일 answer.json 의 네 값(못 읽거나 빠지면 던진다) ────────────────────────
+$answerShape = Get-Content -LiteralPath $ANSWER_FILE -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+$UNREADABLE_HEAD, $DATA_EXT, $SCAN_SHOT_NAME, $OUTLINE_HEAD = $answerShape.unreadable_head, $answerShape.data_ext,
+    $answerShape.scan_shot_name, $answerShape.outline_head
+Remove-Variable answerShape
+if (-not ($UNREADABLE_HEAD -and $DATA_EXT -and $SCAN_SHOT_NAME -and $OUTLINE_HEAD)) { throw "답의 꼴이 다 안 섰다: $ANSWER_FILE — 스킬 drm-office-read 를 다시 깐다" }
 
 function Get-ExtensionApp {
     <# 경로의 확장자를 여는 앱 이름(Word · Excel · PPT)을 확장자 표에서 찾는다 — 표에 없으면 $null. 셈 #>
