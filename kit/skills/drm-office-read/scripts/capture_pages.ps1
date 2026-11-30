@@ -5,6 +5,8 @@
 .DESCRIPTION
     워드 · PDF 는 쪽마다, 엑셀은 시트 탭 차례대로 시트째 차트 · 시트 사용 영역 · 시트 위 도형마다, 워드의 표는 표마다 한 장을 떠서
     줄인 WebP 로 낸다(-Width 는 그리는 폭 · 못 줄이면 PNG). 원본을 저장하거나 DRM 을 풀지 않는다 — 디스크를 안 거치는 길이다(references/DESIGN.md).
+    PDF 는 워드로 변환하지 않고 Acrobat(Reader) 창에 그린 쪽을 받는다 — 쪽 번호가 PDF 자신의 쪽이고, 표 그림은 따로 안 뜨며(쪽 그림에
+    든다), -Width 대신 화면에 쪽이 통째로 드는 크기다. 그동안 Acrobat 창이 화면 맨 뒤에 떴다 닫힌다.
     read-drm.ps1 의 글자가 그림 · 도형 · 머리글 · 배치를 놓칠 때 쓴다. 클립보드를 쓰므로 하던 복사는 사라진다.
 
     -Pictures 는 문서 안의 그림만 하나씩 뜬다 — 덱(.pptx · .ppt)은 장마다의 그림 도형, 워드는 그림, 엑셀은 차트 · 그림만. 이때
@@ -135,7 +137,6 @@ $SHEET_PICTURE_MAX_ROWS = 200   # 사용 영역이 이보다 크면 한 장에 �
 $SHEET_PICTURE_MAX_COLS = 40
 $WD_COLLAPSE_START = 1          # Range.Collapse — 표가 시작하는 자리로 접는다
 $WD_PRINT_VIEW = 3              # View.Type — 인쇄 모양(wdPrintView). 쪽 그림은 이 모양에서 쪽마다 선다
-$PDF_HEAD_CHARS = 16            # 워드가 PDF 를 날글로 읽었나를 보는 머리 글자 수
 $MSO_CHART = 3
 $MSO_LINKED_PICTURE = 11
 $MSO_PICTURE = 13
@@ -152,6 +153,7 @@ $WORD_TABLE_NAME = 'table-{0:D2}{1}.png'
 # ── 말 — 멈춤 말 · 경고 · 요약 ─────────────────────────────────────────
 $DECK_NEEDS_PICTURES = '덱의 장 전체는 capture_slides.ps1 로 찍습니다 — 이 스크립트는 -Pictures(장 안의 그림만)일 때만 덱을 받습니다.'
 $PDF_NO_PICTURES = 'PDF 는 그림만 뜨는 길이 없습니다 — -Pictures 없이 쪽 그림으로 뜹니다.'
+$PDF_PAGES_OWN = '쪽은 PDF 자신의 쪽이다(Acrobat 이 그렸다) — read-drm.ps1 의 글은 워드 변환 쪽이라 번호가 어긋날 수 있어, 그림 속 내용으로 맞춘다'
 $UNSUPPORTED_FORMAT = '페이지 캡처를 지원하지 않는 형식입니다: {0}'
 $RECORD_DROP_FAILED = '앞서 남긴 기록을 못 걷었다({0}) — 다음 부름이 그 그림으로 답할 수 있다'
 $KEEP_DIR_FAILED = '남길 자리를 못 지었다({0}) — 이번에는 남기지 않고 뜬다'
@@ -463,7 +465,7 @@ function Save-ExcelVisuals {
     return $Made
 }
 
-# ── 워드 · PDF 의 그림 ──────────────────────────────────────────────────
+# ── 워드의 그림 ──────────────────────────────────────────────────
 
 function Open-WordWindow {
     <# 문서를 앞으로 올려 그 창을 낸다. 워드 문서 #>
@@ -476,12 +478,6 @@ function Set-WordPrintView {
     <# 창을 인쇄 모양으로 돌린다 — 이미 그 모양이면 둔다. 워드 문서 #>
     param($Window)
     if ($Window.View.Type -ne $WD_PRINT_VIEW) { $Window.View.Type = $WD_PRINT_VIEW }
-}
-
-function Get-WordDocHead {
-    <# 문서 머리 글자 $PDF_HEAD_CHARS 자 — 워드가 PDF 를 날글로 읽었나를 본다. 조회(문서) #>
-    param($Doc)
-    return [string]$Doc.Range(0, $PDF_HEAD_CHARS).Text
 }
 
 function Get-WordShotPageCount {
@@ -589,10 +585,10 @@ function Close-WordShots {
 }
 
 function Save-WordShots {
-    <# 워드 · PDF 문서의 그림을 뜨는 걸음을 엮는다 — 띄우고 (PDF 면 안내창 값 확인) 열고 (PDF 면 날글 막기) 인쇄 모양 · 쪽 수 → 고른 쪽 →
+    <# 워드 문서의 그림을 뜨는 걸음을 엮는다 — 띄우고 열고 인쇄 모양 · 쪽 수 → 고른 쪽 →
        그림만이면 그림 하나씩, 아니면 쪽마다와 표마다 → 끝 정리. 내는 것: @{ Pages = 쪽 그림 경로들; Tables = 표 그림 경로들;
        Pictures = @{ Path; Label } 들 } #>
-    param([IO.FileInfo]$File, [bool]$IsPdf, [string]$Pages, [bool]$Pictures, [string]$Out, [string]$Tag, [int]$TargetWidth, [hashtable]$SpawnedPids, [IntPtr]$Job)
+    param([IO.FileInfo]$File, [string]$Pages, [bool]$Pictures, [string]$Out, [string]$Tag, [int]$TargetWidth, [hashtable]$SpawnedPids, [IntPtr]$Job)
     $Word = $null
     $DocSession = $null
     $Window = $null
@@ -603,11 +599,8 @@ function Save-WordShots {
     $Shown = @()
     try {
         $Word = New-OfficeApp -AppName 'Word' -SpawnedPids ([ref]$SpawnedPids) -Job $Job
-
-        if ($IsPdf) { Assert-WordPdfQuiet $Word }
         $DocSession = Open-ReadOnlyWord -App $Word -LiteralPath $File.FullName -OffRecent $true
         $Doc = $DocSession.Document
-        if ($IsPdf) { Assert-PdfConverted (Get-WordDocHead -Doc $Doc) }
         $Window = Open-WordWindow -Doc $Doc
         Set-WordPrintView -Window $Window
         $Pane = Get-WordPane $Window
@@ -622,6 +615,21 @@ function Save-WordShots {
         Close-WordShots -Clip $Clip -Pane $Pane -Window $Window -DocSession $DocSession -Word $Word -SpawnedPids $SpawnedPids -Job $Job
     }
     return @{ Pages = $Made; Tables = $Tables; Pictures = $Shown }
+}
+
+function Save-PdfShots {
+    <# PDF 의 쪽 그림을 뜨는 걸음을 엮는다 — 준비(판독 엔진은 안 세운다) → Acrobat 창에서 고른 쪽(비면 다) 받기(Save-AcrobatPages) → 끝 정리
+       (Job 손잡이를 닫는다 — 남은 이 판의 Acrobat 이 있으면 함께 끝난다). 내는 것: @{ Path; Label = $null } 들 #>
+    param([IO.FileInfo]$File, [string]$Pages, [string]$Out, [string]$Tag, [IntPtr]$Job)
+    try {
+        $session = New-ScanSession -Job $Job -Ocr $false
+        $picked = @(ConvertTo-NumberList -Value $Pages -Name 'Pages')
+        foreach ($shot in @(Save-AcrobatPages -Session $session -LiteralPath $File.FullName -Pages $picked -Dir $Out -NameFormat $WORD_PAGE_NAME -Tag $Tag)) {
+            [pscustomobject]@{ Path = $shot.Png; Label = $null }
+        }
+    } finally {
+        Close-OfficeApps -Job $Job
+    }
 }
 
 function Join-WordShotVisuals {
@@ -804,8 +812,8 @@ Assert-EcmGateOpen -LiteralPath $File.FullName -Gated $EcmGated
 $Ext = $File.Extension.ToLowerInvariant()
 $IsPdf = Test-PdfPath -LiteralPath $File.FullName
 Assert-CaptureFormat -Ext $Ext -IsPdf $IsPdf -Pictures $Pictures
-# PDF 의 쪽 그림은 워드가 변환한 판의 쪽이다 — 그림의 번호(page-NNN)가 PDF 자신의 쪽 번호와 어긋날 수 있다고 먼저 이른다
-if ($IsPdf) { Write-Output "($PDF_PAGES_NOTE)" }
+# PDF 의 쪽 그림은 Acrobat 이 그린 PDF 자신의 쪽이다 — 글(워드 변환 쪽)과 번호가 어긋날 수 있다고 먼저 이른다
+if ($IsPdf) { Write-Output "($PDF_PAGES_OWN)" }
 
 # 번호가 아닌 쪽 고름은 뒤(번호 풀기)에서 까닭을 대며 멈추므로 기록을 안 짓는다
 $Keep = New-NoShotRecord
@@ -840,5 +848,11 @@ if ($Ext -in $ExcelExtensions) {
     return
 }
 
-$WordShots = Save-WordShots -File $File -IsPdf $IsPdf -Pages $Pages -Pictures $Pictures -Out $Out -Tag $Keep.Tag -TargetWidth $Width -SpawnedPids $spawnedPids -Job $officeJob
+if ($IsPdf) {
+    $Visuals = @(Save-PdfShots -File $File -Pages $Pages -Out $Out -Tag $Keep.Tag -Job $officeJob)
+    Complete-Shots -Summary ($SUMMARY_PAGES -f $Visuals.Count) -Visuals $Visuals @Finish
+    return
+}
+
+$WordShots = Save-WordShots -File $File -Pages $Pages -Pictures $Pictures -Out $Out -Tag $Keep.Tag -TargetWidth $Width -SpawnedPids $spawnedPids -Job $officeJob
 Complete-Shots -Summary (Format-WordShotSummary -Shots $WordShots -Pictures $Pictures) -Visuals @(Join-WordShotVisuals -Shots $WordShots) @Finish

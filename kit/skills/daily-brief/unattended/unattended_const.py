@@ -126,6 +126,11 @@ APPROVAL_SKILL = "company-approval"      # 전자결재 손 — 같은 스킬 �
 APPROVAL_SCRIPT = ("scripts", "approval.py")
 MEETING_SKILL = "company-meeting-room"   # 회의실 예약 손 — 같은 스킬 뿌리에 선다. 보고의 회의 한 장이 내 예약을 읽는다
 MEETING_SCRIPT = ("scripts", "meeting_room.py")
+ECM_SKILL = "company-ecm"                # 문서함 손 — 같은 스킬 뿌리에 선다. 보고가 중요한 일의 문서함 첨부를 read 로 읽는다
+ECM_SCRIPT = ("scripts", "company_ecm.py")
+DRM_SKILL = "drm-office-read"            # 감긴 문서를 읽는 손 — 같은 스킬 뿌리에 선다. 메일에 바로 붙은 감긴 첨부를 읽는다
+DRM_SCRIPT = ("scripts", "read-drm.ps1")
+POWERSHELL_FILE = "powershell -NoProfile -ExecutionPolicy Bypass -File"   # 그 손을 부르는 머리 — 그 스킬 SKILL.md 의 꼴 그대로
 CLAUDE_NAMES = ("claude.exe", "claude")  # PATH 에서 찾는 차례 — 네이티브 판이 먼저, 없으면 npm 판의 claude.cmd(PATHEXT 가 붙인다)
 CLAUDE_TOOLS = "Bash,Read,Glob,Grep"     # 사람 없는 실행에 남기는 기본 도구 — 쓰기 · 고치기 · 웹 · 스킬 · 하위 에이전트 · PowerShell 은 아예 없다.
                                          # 업무 파일은 아래 쓰는 손(열린 명령)으로만 쓴다 — 파일 도구를 주면 그 손의 절 지킴을 건너뛴다
@@ -147,8 +152,9 @@ BASE_URL_ENV = "ANTHROPIC_BASE_URL"
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 # 손의 읽는 명령 — 사람 없는 보고에 여는 것(손 mail.py 머리말 「어떻게 부르나」 · company_calendar.py 머리말). 권한 규칙의 꼴 그대로다 —
 # 끝의 「 *」는 그 뒤에 무엇이 와도(인자 · `2>&1`) 되고 명령만 써도 된다. 「;」 · 「&&」 · 「|」로 이은 다른 명령은 따로 대어 막힌다
-MAIL_READS = ("session *", "folders *", "rules *", "list *", "read *", "read-many *", "summary *", "search *")
-# session 은 보고 창의 메일함 주소를, folders · rules 는 업무 파악이 폴더 · 규칙을(스캔이 낡았을 때) 받는다
+MAIL_READS = ("session *", "folders *", "rules *", "list *", "read *", "read-many *", "summary *", "search *", "attachment *")
+# session 은 보고 창의 메일함 주소를, folders · rules 는 업무 파악이 폴더 · 규칙을(스캔이 낡았을 때), list --drafts 는 아직 안 보내신 임시메일을,
+# attachment 는 중요한 일의 첨부 목록과 받은 파일(손의 기본 임시 폴더 — --out 은 아래에서 막는다)을 받는다
 DIRECTORY_READS = ("find *",)
 # 주소록 손(DIRECTORY_SKILL)의 찾기 — 업무 파악이 사용자 · 윗분을 짐작하는 주소록 · 조직도를 받는다(업무 파악 스킬의 「읽는 법」 ·
 # first-understanding.md). `--out` 은 아래에서 막는다 — 준 자리에 아무 파일이나 쓴다
@@ -156,31 +162,47 @@ IDENTITY_READS = ("lookup *",)
 # 보낸 분 신원(주소록 손 identity.py)의 lookup — 표준 입력의 주소(heredoc)마다 신원 JSON 을 낸다. 세션 파일을 있는 그대로만 써 로그인 손을 안
 # 띄우고 아무것도 안 바꾼다(그 손 머리말). show · pull 은 대화의 문이라 안 연다
 APPROVAL_READS = ("box *", "read *")
-# 전자결재 손의 읽기 — 결재하실 것(box todo) · 올리신 결재(box sent · sent-stopped)와 결재선(read). 결재 앱에 아무것도 안 남긴다(그 손 SKILL.md
+# 전자결재 손의 읽기 — 결재하실 것(box todo) · 올리신 결재(box sent · sent-stopped) · 아직 안 올리신 임시저장(box drafts)과 결재선 · 본문(read).
+# 결재 앱에 아무것도 안 남긴다(그 손 SKILL.md
 # 「읽는다」). 창을 띄우는 open 과 쓰기는 아래에서 막는다
 CALENDAR_READS = ("show *", "calendars *", "event *", "preview *")
-# event 는 회의 한 장의 참석자 · 곳 · Teams 를, preview 는 「일정에 없는 약속」 카드의 값과 열쇠를 받는다(일정을 안 바꾼다 — 넣기는 사람이 카드를
+# show --who 는 공유받은 윗분 일정함을, event 는 회의 한 장의 참석자 · 곳 · Teams 를, preview 는 「일정에 없는 약속」 카드의 값과 열쇠를 받는다(일정을 안 바꾼다 — 넣기는 사람이 카드를
 # 누른 뒤 일일 보고의 넣는 손이 그 열쇠로 한다)
+ECM_READS = ("read *",)
+# 문서함 손의 read — 문서를 받아 글자를 뽑고 그 창을 닫는다(보안등급 문을 지난다 — 기밀 · 핵심기술은 --ai-ok 없이 안 받는다). 그 손의 창은
+# 사용자 화면에 잠깐 떴다 닫힌다. 평소 EP 로그인이 없으면 종료 3 으로 멈춘다 — 이 실행은 로그인하지 않는다(일일 보고 lane.md 「첨부」)
+ECM_MUTATING = ("open", "edit", "change", "preview-checkin", "checkin", "cancel-edit", "preview-register", "register",
+                "preview-access", "apply-access", "preview-props", "apply-props")
+# ↑ 문서함 손에서 막는 명령 — 끝이 「읽기만」이 아닌 패스(보기 · 편집 · 등록 · 권한 · 속성)의 손가락 가운데 연 read 밖의 것. 원본은 그 손
+#   ecm.py 의 FINGERS · PASSES 이고, 일일 보고의 검사(check_clock.py 「띄운 것」)가 거기서 뽑은 명령이 다 막히나로 견준다
 MEETING_READS = ("mine *", "free *", "rooms *")
 # mine 은 회의 한 장이 그 시각에 내 회의실 예약이 있나를, 그리고 지난 날을 주면 늘 잡던 건물 · 층을 본다. free(그 시각에 빈 회의실) · rooms(회의실
 # 찾기)는 카드의 「회의실 잡기」 줄에 그 시각에 정말 비는 방 하나를 적으려 읽는다(일일 보고 lane.md 「맡길 일」). 셋 다 예약 · 설정을 안 바꾸고
 # 파일을 안 쓰고 창을 안 띄운다(손 meeting_room.py 머리말 · 그 READS 표). 사람의 근무지는 열린 주소록 find 가 낸다
 # 막는 명령 — 사용자 설정의 allow 가 함께 실려도 막을 자리다(deny 가 어느 allow 보다 앞선다): 손의 바꾸는 · 내보내는 · 파일을 쓰는 ·
-# 사람의 화면에 창을 띄우는(일정 손의 teams-meeting) 명령, EP 로그인 · 문서함 스킬, 밖으로 나가거나 무엇이든 돌리는 프로그램, MCP.
+# 사람의 화면에 창을 띄우는(일정 손의 teams-meeting) 명령, EP 로그인, 문서함 손의 read 밖 명령과 사람의 답이 드는 깃발, 밖으로 나가거나
+# 무엇이든 돌리는 프로그램, MCP.
 # ⚠ 열린 명령의 깃발이 파일을 쓰면(`read --images` · 주소록 `find --out`) 열린 꼴에 맞으므로 여기서 따로 막는다
 # ⚠ 일정 손의 바꾸는 명령은 스크립트 이름 바로 뒤의 자리로만 막는다 — 열린 `preview` 는 메일에서 온 제목 · 곳을 인자로 받아, 글자만 보면
 #   「credit · address」 가 든 미리 보기가 막혀 그 약속의 카드가 말없이 안 선다
 BRIEF_DENY = ("Bash(*mail.py* draft *)", "Bash(*mail.py*send-draft*)", "Bash(*mail.py*apply-*)",
-              "Bash(*mail.py*preview-*)", "Bash(*mail.py*attachment*)", "Bash(*mail.py*--images*)",
+              "Bash(*mail.py*preview-*)", "Bash(*mail.py*attachment*--out*)", "Bash(*mail.py*--images*)",
               "Bash(*directory.py*--out*)",
               *(f"Bash(*company_calendar.py{q} {c}*)" for c in ("add", "delete", "edit", "remember", "teams-meeting") for q in ('"', "")),
               "Bash(*meeting_room.py*book*)", "Bash(*meeting_room.py*change*)", "Bash(*meeting_room.py*cancel*)",
               "Bash(*meeting_room.py*preview*)", "Bash(*meeting_room.py*pref*)",
               *(f"Bash(*approval.py{q} {c}*)" for c in ("open", "save", "discard", "preview", "form", "forms") for q in ('"', "")),
               *(f"Bash(*identity.py{q} {c}*)" for c in ("show", "pull") for q in ('"', "")),
-              "Bash(*ep-login/scripts*)", "Bash(*edge_session.js*)", "Bash(*ep_login.js*)", "Bash(*company-ecm/scripts*)",
-              "Bash(gh *)", "Bash(git *)", "Bash(curl *)", "Bash(wget *)", "Bash(node *)", "Bash(npx *)", "Bash(powershell*)",
-              "Bash(pwsh*)", "Bash(cmd*)", "Bash(claude*)", "Bash(schtasks*)", "mcp__*")
+              *(f"Bash(*company_ecm.py{q} {c}*)" for c in ECM_MUTATING for q in ('"', "")),
+              "Bash(*company_ecm.py*--ai-ok*)", "Bash(*company_ecm.py*--allow-picker*)",
+              "Bash(*company-ecm/scripts/ecm*)", "Bash(*company-ecm/scripts/*.ps1*)", "Bash(*company-ecm/scripts/default_app*)",
+              "Bash(*read-drm.ps1*-OutDir*)",
+              "Bash(*ep-login/scripts*)", "Bash(*edge_session.js*)", "Bash(*ep_login.js*)",
+              "Bash(gh *)", "Bash(git *)", "Bash(curl *)", "Bash(wget *)", "Bash(node *)", "Bash(npx *)",
+              "Bash(powershell*-c *)", "Bash(powershell*-Command*)", "Bash(powershell*-EncodedCommand*)", "Bash(powershell*-enc *)",
+              "Bash(powershell*-ec *)", "Bash(pwsh*)", "Bash(cmd*)", "Bash(claude*)", "Bash(schtasks*)", "mcp__*")
+# ⚠ PowerShell 은 통째로 막지 않는다 — 막는 줄은 여는 줄보다 앞서, 통째로 막으면 열린 감긴 문서 읽기(POWERSHELL_FILE … read-drm.ps1)까지
+#   막힌다. 아무 글이나 돌리는 꼴(-Command 와 그 줄임)만 막는다
 
 # 작업 스케줄러가 시계 판 하나를 끊는 시한(분) — 판이 그 안에서 제 일을 다 맺게 판의 가장 긴 길(자리 밖 메일을 시작해도 되는 끝 · 메일 한 장 ·
 # 보내기 · 로그인 · 창의 고름 · 청한 스캔 · 누름 거두기와 그 안의 쓴다고 적기 · 끝 뒤의 놓기 · 판 끝의 돌려주기)에 5분을 더한다

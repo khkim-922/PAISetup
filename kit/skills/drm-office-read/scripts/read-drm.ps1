@@ -2,6 +2,7 @@
 #
 #     powershell -NoProfile -ExecutionPolicy Bypass -File read-drm.ps1 -Path <파일 · 폴더>… [-OutDir <폴더>] [-Preview N] [-NoKeep] [-EcmGated]
 #         [-Sheets "<시트>/<시트>"] [-Range "<시트>!<A1 주소>/…"] [-Slides "<장>,<장>"] [-Pages "<쪽>,<쪽>"] [-MaxCells N] [-Outline] [-Json]
+#         [-Ocr]
 #
 # 글자 뽑기의 입구다 — 대상 고르기 → 놓인 재료로 답하기 → 앱별로 파일 하나씩 읽기 → 끝 정리 → 끝 셈 → 문서 자리 줄을 엮는다. 읽는 손은
 # `office-read.ps1` 이 싣는 조각이 든다.
@@ -54,7 +55,12 @@ param(
 
     # 엑셀의 값(고른 시트 · 범위, 고름이 없으면 전부 — 칸 한도 없이 다)을 셈할 자료 「파일 이름.json」으로 낸다 — 수는 수, 날짜 칸은 ISO
     # 글, 오류 칸은 오류 이름, 빈 칸은 null. 그 부름의 글은 목차뿐이다(칸마다 글을 짓지 않는다). 워드 · 파워포인트 · PDF 는 받지 않는다
-    [switch]$Json
+    [switch]$Json,
+
+    # 스캔본 PDF 의 고른 쪽(-Pages 가 있어야 한다)을 판독한다 — 워드로 열지 않고 Acrobat(Reader) 창에 그린 쪽을 받아 Windows 내장 판독기로
+    # 읽는다. 쪽 번호는 PDF 자신의 쪽이고, 그 쪽 그림도 함께 놓인다(대조용). 사람이 스캔본이라고 한 문서에만 준다 — 글자 층이 있는 PDF 는
+    # -Ocr 없이 읽는 글이 낫다
+    [switch]$Ocr
 )
 
 $ErrorActionPreference = 'Stop'
@@ -82,7 +88,7 @@ $PREVIEW_CUT_NOWHERE = '…(글자 {1} 가운데 앞 {0} 자만 보였다 — �
 $WRAPPED_OPEN_HINT = (' — 감긴 파일을 앱이 못 열었다: 대개 이 PC 에 Fasoo 에이전트가 없어서다(회사 PC 에서 읽는다). 에이전트가 도는 PC 에서도 ' +
                       '지면 파일이 깨진 것이라 원본 시스템에서 다시 받고, git 저장소 안이면 커밋된 판(git show HEAD:<경로>)이 평문인지 본다')
 # 바이트는 있는데 글이 빈 문서에 붙이는 말 — 스캔본인지는 쪽마다 떠야 알 수 있어 다 뜨지 않고 사람에게 묻는다
-$EMPTY_WORD = '글이 비었다 — 스캔본이냐고 사람에게 묻고, 그렇다면 볼 쪽을 받아 그 쪽만 capture_pages.ps1 -Pages 로 뜬다'
+$EMPTY_WORD = '글이 비었다 — 스캔본이냐고 사람에게 묻고, 그렇다면 볼 쪽을 받아 그 쪽만 -Pages "<쪽>" -Ocr 로 판독한다(문서함은 read --pages --ocr)'
 $NO_TARGETS = '읽을 파일이 없다.'
 # 끝 셈의 남긴 자리 줄 꼬리 — 앱으로 읽은 판과, 남긴 글자로만 답하고 끝난 판
 $HINT_REUSE = '같은 파일을 다시 읽으면 앱을 안 띄우고 이 글자로 답한다'
@@ -125,6 +131,7 @@ function Format-Outline($Read, [string]$AppName) {
             return " · 목차 시트 $($Read.Sheets)$cut"
         }
         'PPT' { return " · 목차 장 $($Read.Slides)" }
+        $SCAN_APP { return " · 판독 쪽 $(@($Read.Pages) -join ', ')" }
         'Word' {
             $pages = " · 목차 쪽 $($Read.Pages)$(if ($Read.Converted) { $PDF_PAGES_TAG })"
             if ($Read.Empty) { return "$pages · $EMPTY_WORD" }
@@ -175,6 +182,11 @@ function Format-ReadFailedLine([string]$Mark, [string]$Name, [string]$AppName, [
        (-WrappedUnopened) 그것이 대개 무슨 뜻이고 다음에 무엇을 하나를 붙인다. 말 #>
     $hint = if ($WrappedUnopened) { $WRAPPED_OPEN_HINT } else { '' }
     "[$Mark] $Name — 실패($AppName): $Message$hint"
+}
+
+function Format-ScanShotsLine([string]$Dir, [string[]]$Shots) {
+    <# 판독한 쪽 그림이 놓인 자리 한 줄 — 판독 글의 「(쪽 그림 이름)」 이 이 폴더의 파일이다. 말 #>
+    $SCAN_SHOTS_LINE -f $Dir, ($Shots -join ' · ')
 }
 
 function Format-KeepDirFailedLine([string]$Message) {
@@ -299,28 +311,30 @@ function Set-TallyTotal($Tally, [int]$Found) {
 function Get-ReadPicks {
     <# 부름의 고름을 푼다 — 시트 이름 열(/ 로 잇는다) · 범위 고름 열 · 장 번호 열 · 쪽 번호 열 · 칸 한도(안 주면 기본값)와, 고른 부름인가.
        번호가 아닌 낱말 · ! 없는 범위 고름이면 던진다(장 · 쪽 · 범위 차례). 고름 글(Canon)은 받은 고름을 다 담은 한 줄이다 — 문서 자리의
-       재료 이름이 그것을 열쇠로 쓴다(빠진 입력은 낡은 답을 낸다). 셈. 내는 것: @{ Sheets; Ranges; Slides; Pages; MaxCells; Picked; Canon } #>
-    param([string]$Sheets, [string]$Range, [string]$Slides, [string]$Pages, [int]$MaxCells)
+       재료 이름이 그것을 열쇠로 쓴다(빠진 입력은 낡은 답을 낸다 — 판독(-Ocr)도 든다). 셈.
+       내는 것: @{ Sheets; Ranges; Slides; Pages; MaxCells; Picked; Canon } #>
+    param([string]$Sheets, [string]$Range, [string]$Slides, [string]$Pages, [int]$MaxCells, [bool]$Ocr = $false)
     $sheetList = @($Sheets -split '/' | Where-Object { $_ })
     $slideList = @(ConvertTo-NumberList -Value $Slides -Name 'Slides')
     $pageList = @(ConvertTo-NumberList -Value $Pages -Name 'Pages')
     $rangeList = @(ConvertTo-RangeList -Value $Range)
     $cells = if ($MaxCells -lt 0) { $XL_READ_CELLS_MAX } else { $MaxCells }
-    $canon = Format-PickCanon -Sheets $sheetList -Ranges $rangeList -Slides $slideList -Pages $pageList -MaxCells $MaxCells
+    $canon = Format-PickCanon -Sheets $sheetList -Ranges $rangeList -Slides $slideList -Pages $pageList -MaxCells $MaxCells -Ocr $Ocr
     return @{ Sheets = $sheetList; Ranges = $rangeList; Slides = $slideList; Pages = $pageList; MaxCells = $cells
               Picked = [bool]$canon; Canon = $canon }
 }
 
 function Format-PickCanon {
-    <# 받은 고름을 다 담은 한 줄 — 「sheets=…;range=…;slides=…;pages=…;cells=…」(준 것만 · 이 차례). 빈 글이면 고른 부름이 아니다 — 고른
-       부름인가와 문서 자리의 재료 열쇠가 이 한 줄에서 나온다. 셈 #>
-    param([string[]]$Sheets = @(), $Ranges = @(), [int[]]$Slides = @(), [int[]]$Pages = @(), [int]$MaxCells = -1)
+    <# 받은 고름을 다 담은 한 줄 — 「sheets=…;range=…;slides=…;pages=…;cells=…;ocr」(준 것만 · 이 차례). 빈 글이면 고른 부름이 아니다 — 고른
+       부름인가와 문서 자리의 재료 열쇠가 이 한 줄에서 나온다. 판독은 같은 쪽의 워드 읽기와 재료가 안 섞이게 꼬리($PICK_OCR)가 붙는다. 셈 #>
+    param([string[]]$Sheets = @(), $Ranges = @(), [int[]]$Slides = @(), [int[]]$Pages = @(), [int]$MaxCells = -1, [bool]$Ocr = $false)
     $parts = @(
         $(if ($Sheets.Count) { 'sheets=' + ($Sheets -join '/') })
         $(if (@($Ranges).Count) { 'range=' + (@($Ranges | ForEach-Object { $_.Text }) -join '/') })
         $(if ($Slides.Count) { 'slides=' + ($Slides -join ',') })
         $(if ($Pages.Count) { 'pages=' + ($Pages -join ',') })
         $(if ($MaxCells -ge 0) { "cells=$MaxCells" })
+        $(if ($Ocr) { $PICK_OCR })
     ) | Where-Object { $_ }
     return (@($parts) -join ';')
 }
@@ -331,9 +345,19 @@ function Assert-OutlineAlone {
     if ($Outline -and ($Picked -or $Json)) { throw $OUTLINE_WITH_PICK }
 }
 
+function Assert-ScanPicks {
+    <# 판독(-Ocr) 부름의 고름이 맞나 — 쪽 고름이 있어야 하고(다 판독하는 길은 없다), 다른 고름 · 구조만 · 셈할 자료와 함께 주지 않는다.
+       어긋나면 던진다. 셈 #>
+    param([bool]$Ocr, $Picks, [bool]$Outline, [bool]$Json, [int]$MaxCells = -1)
+    if (-not $Ocr) { return }
+    if ($Picks.Pages.Count -eq 0) { throw $SCAN_NEEDS_PAGES }
+    if ($Outline -or $Json -or $Picks.Sheets.Count -or @($Picks.Ranges).Count -or $Picks.Slides.Count -or $MaxCells -ge 0) { throw $SCAN_WITH_OTHER }
+}
+
 function Get-ReadMode {
-    <# 부름의 갈래 — Outline(구조만) · Data(셈할 자료) · Text(읽을 글). 셈 #>
-    param([bool]$Outline, [bool]$Json)
+    <# 부름의 갈래 — Outline(구조만) · Data(셈할 자료) · Scan(스캔본 쪽 판독) · Text(읽을 글). 셈 #>
+    param([bool]$Outline, [bool]$Json, [bool]$Ocr = $false)
+    if ($Ocr) { return 'Scan' }
     if ($Outline) { return 'Outline' }
     if ($Json) { return 'Data' }
     return 'Text'
@@ -343,7 +367,7 @@ function Get-ModeShape {
     <# 갈래와 고름이 내려놓기 · 답하기 · 화면에 거는 것 — Data(셈할 자료 파일도 놓고 · 있어야 답한다) · Whole(글을 화면에 통째로 낸다 — 구조
        한 장) · Lead(화면에 보일 글의 머리 — 고른 읽을 글은 고른 것부터 Body, 그 밖은 맨 앞부터 Top). 셈 #>
     param([string]$Mode, [bool]$Picked = $false)
-    $lead = if ($Mode -eq 'Text' -and $Picked) { 'Body' } else { 'Top' }
+    $lead = if ($Mode -in @('Text', 'Scan') -and $Picked) { 'Body' } else { 'Top' }
     return @{ Data = ($Mode -eq 'Data'); Whole = ($Mode -eq 'Outline'); Lead = $lead }
 }
 
@@ -431,15 +455,26 @@ function Save-OutDirText {
 }
 
 function Group-ReadTargets {
-    <# 읽을 파일을 확장자의 앱별로 묶는다 — 앱 생성이 비싸므로 앱마다 한 번만 띄운다. 셈 #>
-    param($Targets)
+    <# 읽을 파일을 확장자의 앱별로 묶는다 — 앱 생성이 비싸므로 앱마다 한 번만 띄운다. 판독(Scan) 부름은 다 판독 손($SCAN_APP) 하나다. 셈 #>
+    param($Targets, [string]$Mode = 'Text')
+    if ($Mode -eq 'Scan') { return ($Targets | Group-Object { $SCAN_APP }) }
     $Targets | Group-Object { Get-ExtensionApp -LiteralPath $_ }
 }
 
+function Get-ScanShotDir {
+    <# 판독한 쪽 그림을 둘 폴더 — 문서 자리에 남기는 부름이면(-Keep.Place · 지문이 있다) 그 문서의 자리, 아니면 -OutDir, 그것도 없으면 임시
+       자리(Get-TempShotDir). 짓지는 않는다. 셈(남긴 자리 · 시계) #>
+    param([string]$Name, [string]$Print, $Keep, [string]$OutDir)
+    if ($Keep.Place -and $Print) { return (Get-KeptShotDir -Name $Name -Print $Print) }
+    if ($OutDir) { return $OutDir }
+    return (Get-TempShotDir -Sub $SCAN_TEMP_SUB -Stem ([IO.Path]::GetFileNameWithoutExtension($Name)))
+}
+
 function Assert-PickFitsApp {
-    <# 고름과 갈래가 이 파일의 앱 것인가 — -Sheets · -Range · 셈할 자료(Data)는 엑셀 · -Slides 는 파워포인트 · -Pages 는 워드 · PDF 만
-       받고, 아니면 던진다. 셈 #>
-    param($Picks, [string]$AppName, [string]$Mode = 'Text')
+    <# 고름과 갈래가 이 파일의 앱 것인가 — -Sheets · -Range · 셈할 자료(Data)는 엑셀 · -Slides 는 파워포인트 · -Pages 는 워드 · PDF ·
+       판독(Scan)은 PDF(-File)만 받고, 아니면 던진다. 셈 #>
+    param($Picks, [string]$AppName, [string]$Mode = 'Text', [string]$File = '')
+    if ($Mode -eq 'Scan' -and -not (Test-PdfPath -LiteralPath $File)) { throw ($SCAN_NOT_PDF -f [IO.Path]::GetExtension($File)) }
     if ($Mode -eq 'Data' -and $AppName -ne 'Excel') { throw ($DATA_NOT_EXCEL -f $AppName) }
     if ($Picks.Sheets.Count -and $AppName -ne 'Excel') { throw ($PICK_NOT_EXCEL -f $AppName) }
     if ($Picks.Ranges.Count -and $AppName -ne 'Excel') { throw ($PICK_NOT_RANGE -f $AppName) }
@@ -599,7 +634,7 @@ function Add-FittingTargets {
     param($From, $Into, $Picks, [string]$Mode, $Tally)
     foreach ($file in $From) {
         $appName = Get-ExtensionApp -LiteralPath $file
-        try { Assert-PickFitsApp -Picks $Picks -AppName $appName -Mode $Mode }
+        try { Assert-PickFitsApp -Picks $Picks -AppName $appName -Mode $Mode -File $file }
         catch {
             $mark = Format-WrapMark -Plain (Test-PlainFormat -LiteralPath $file)
             Format-ReadFailedLine -Mark $mark -Name ([System.IO.Path]::GetFileName($file)) -AppName $appName -Message $_.Exception.Message
@@ -611,9 +646,12 @@ function Add-FittingTargets {
 }
 
 function Start-ReadApp {
-    <# 앱 하나를 띄워 -Apps(앱 이름 → 앱 개체)에 두고 낸다 — 못 띄우면 경고하고 $null(그 앱의 파일은 부르는 쪽이 실패로 센다) #>
+    <# 앱 하나를 띄워 -Apps(앱 이름 → 앱 개체)에 두고 낸다 — 판독 손이면 그 판의 준비(New-ScanSession)를 낸다. 못 띄우면 경고하고 $null(그
+       앱의 파일은 부르는 쪽이 실패로 센다) #>
     param([string]$AppName, [hashtable]$Apps, [hashtable]$SpawnedPids, [IntPtr]$Job)
     try {
+        # 판독 손은 오피스 앱이 아니다 — 끝내기(Close-OfficeApps)가 Quit 을 부르지 않게 -Apps 에 안 둔다. 띄운 Acrobat 은 파일마다 닫는다
+        if ($AppName -eq $SCAN_APP) { return (New-ScanSession -Job $Job) }
         $Apps[$AppName] = New-OfficeApp -AppName $AppName -SpawnedPids ([ref]$SpawnedPids) -Job $Job
         return $Apps[$AppName]
     } catch {
@@ -623,9 +661,10 @@ function Start-ReadApp {
 }
 
 function Invoke-AppRead {
-    <# 부름의 갈래(Text · Outline · Data)와 앱에 맞는 읽기 손을 부르고 그 손이 낸 것을 그대로 낸다 #>
-    param($App, [string]$AppName, [string]$File, $Picks, [string]$Mode)
+    <# 부름의 갈래(Text · Outline · Data · Scan)와 앱에 맞는 읽기 손을 부르고 그 손이 낸 것을 그대로 낸다 — 판독은 -ShotDir 에 쪽 그림을 둔다 #>
+    param($App, [string]$AppName, [string]$File, $Picks, [string]$Mode, [string]$ShotDir = '')
     switch ("$Mode/$AppName") {
+        "Scan/$SCAN_APP" { Read-ScanPages    -Session $App -LiteralPath $File -Pages $Picks.Pages -ShotDir $ShotDir }
         'Text/Word'     { Read-WithWord     -App $App -LiteralPath $File -Pages $Picks.Pages }
         'Text/Excel'    { Read-WithExcel    -App $App -LiteralPath $File -Sheets $Picks.Sheets -Ranges $Picks.Ranges -MaxCells $Picks.MaxCells }
         'Text/PPT'      { Read-WithPPT      -App $App -LiteralPath $File -Slides $Picks.Slides }
@@ -637,7 +676,8 @@ function Invoke-AppRead {
 }
 
 function Read-OneFile {
-    <# 파일 하나를 읽는 걸음을 엮는다 — 머리 바이트 · 감겼나 → 갈래와 꼴에 맞는 읽기 손 → 머리 줄 → 내려놓기 → 글 내기(놓인 파일을 댄다).
+    <# 파일 하나를 읽는 걸음을 엮는다 — 머리 바이트 · 감겼나 → (판독이면 쪽 그림 자리) → 갈래와 꼴에 맞는 읽기 손 → 머리 줄 → (판독이면 쪽
+       그림 자리 줄) → 내려놓기 → 글 내기(놓인 파일을 댄다).
        못 읽으면 실패 줄 하나(감긴 파일을 앱이 못 열었으면 다음 걸음을 붙인다). 셈은 -Tally 에, 내려놓은 파일은 -Laid 에, 이 부름의 글
        파일은 -CallText 에 둔다. 머리 바이트 · 감겼나는 실패 줄의 딱지로도 쓰여 읽기의 try 밖이다 #>
     param($App, [string]$AppName, [string]$File, $Picks, [string]$Mode, $Shape, [string]$Stem, $Keep, [hashtable]$KeptPrint, [string]$OutDir,
@@ -647,11 +687,14 @@ function Read-OneFile {
     $plain = Test-PlainFormat -LiteralPath $File
     $mark = Format-WrapMark -Plain $plain
     try {
-        $read = Invoke-AppRead -App $App -AppName $AppName -File $File -Picks $Picks -Mode $Mode
+        $shotDir = ''
+        if ($Mode -eq 'Scan') { $shotDir = Get-ScanShotDir -Name $name -Print $KeptPrint[$File] -Keep $Keep -OutDir $OutDir }
+        $read = Invoke-AppRead -App $App -AppName $AppName -File $File -Picks $Picks -Mode $Mode -ShotDir $shotDir
         $text = [string]$read.Text
         $line = Format-HeadLine -Mark $mark -Name $name -AppName $AppName -Bytes (Get-FileBytes -LiteralPath $File) -Text $text -Read $read -Head $head `
                                 -Picked $Picks.Picked
         $line
+        if ($read.ShotDir) { Format-ScanShotsLine -Dir $read.ShotDir -Shots $read.Shots }
         Write-ReadLaying -File $File -Name $name -Print $KeptPrint[$File] -Keep $Keep -Stem $Stem -Shape $Shape -Line $line -Text $text `
                          -Json ([string]$read.Data) -OutDir $OutDir
         $saved = Get-CallTextPath -Name $name -Print $KeptPrint[$File] -Keep $Keep -Stem $Stem
@@ -666,9 +709,10 @@ function Read-OneFile {
 
 # ── 입구 — 대상 고르기 → 남긴 글자 → 앱별로 읽기 → 끝 정리 → 끝 셈 ────────────────────────
 # 차례가 곧 화면 줄의 차례다 — 문서함 문은 꼴 가르기 · 앱 띄우기보다 앞이다
-$picks = Get-ReadPicks -Sheets $Sheets -Range $Range -Slides $Slides -Pages $Pages -MaxCells $MaxCells
+$picks = Get-ReadPicks -Sheets $Sheets -Range $Range -Slides $Slides -Pages $Pages -MaxCells $MaxCells -Ocr $Ocr
+Assert-ScanPicks -Ocr $Ocr -Picks $picks -Outline $Outline -Json $Json -MaxCells $MaxCells
 Assert-OutlineAlone -Outline $Outline -Json $Json -Picked $picks.Picked
-$mode = Get-ReadMode -Outline $Outline -Json $Json
+$mode = Get-ReadMode -Outline $Outline -Json $Json -Ocr $Ocr
 $shape = Get-ModeShape -Mode $mode -Picked $picks.Picked
 $preview = Get-PreviewLimit -Preview $Preview -Lead $shape.Lead
 $tally = New-ReadTally
@@ -710,7 +754,7 @@ $apps = @{}
 $spawnedPids = @{}                     # 이 판이 띄운 PID → 앱 이름
 $officeJob = New-OfficeJob
 try {
-    foreach ($group in (Group-ReadTargets -Targets $toRead)) {
+    foreach ($group in (Group-ReadTargets -Targets $toRead -Mode $mode)) {
         $app = Start-ReadApp -AppName $group.Name -Apps $apps -SpawnedPids $spawnedPids -Job $officeJob
         if ($null -eq $app) { $tally.Failed += $group.Count; continue }
         foreach ($file in $group.Group) {

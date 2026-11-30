@@ -44,6 +44,7 @@ FOLDER_KEY, WORK_FILE_KEY = "folder", "work_file"   # work.py where --json
 LATEST_FLAG = "--latest"
 BRIEF_KEY, MADE_KEY = "brief", "made"         # window.py --latest — 없으면 빈 객체
 HEAD = "## "
+NOTE_OPEN = " ("                             # 절 머리 뒤의 덧말 — 「## 사용자 (짐작 — 확인받지 않음)」. 가르는 것은 그 앞의 절 이름이다(mailbox-work `work.py` 의 `name_of` 와 같은 꼴)
 READ_SECTIONS = ("본 날 · 본 범위", "사용자", "일", "열린 것")         # 「무엇이 굴러가고 누구 차례인가」와 그것이 언제까지의 파악인가
 WEEKDAYS = "월화수목금토일"                            # date.weekday() 의 0 ~ 6 — 사본이다: ep-login `ep_command.py` · daily-brief `brief_const.py` 가 같은 값을 든다(코드를 서로 안 싣는다)
 NO_ANSWER = "(답이 비었다)"
@@ -264,7 +265,8 @@ def sections(text: str) -> list[tuple[str, list[str]]]:
 def pick_sections(text: str) -> tuple[list[list[str]], list[str]]:
     """업무 파일의 절 → (실을 절의 줄들 — `READ_SECTIONS` 의 것, 이름만 댈 나머지 절)."""
     parts = sections(text)
-    return [lines for name, lines in parts if name in READ_SECTIONS], [name for name, _ in parts if name not in READ_SECTIONS]
+    picked = [name.split(NOTE_OPEN, 1)[0].strip() in READ_SECTIONS for name, _ in parts]
+    return [lines for (_, lines), on in zip(parts, picked) if on], [name for (name, _), on in zip(parts, picked) if not on]
 
 
 # ── 말 — 상태를 칸의 줄로 ───────────────────────────────────────────────────────
