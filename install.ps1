@@ -6356,11 +6356,14 @@ function Read-FreeSkillTable([string]$Table) {
 }
 
 # 그 도구 홈에 깔 이름 — `$FreeSkills` 의 그 도구 칸(`Claude` · `Codex` · `Agy` · `Copilot`)이 참이고, 갈 곳 표가 그 홈에 안 놓는다고 하지 않은
-#   것(`not` 이름 · 자리와 무관하게 회사 묶음 `inside` 이름 — 묶음은 작업 폴더에 놓인다). 손도 같은 줄을 읽는다. 까는 칸과 끝 검증이
-#   같은 목록을 쓴다.
+#   것(`not` 이름 · 회사 묶음 `inside` 이름 — 묶음은 작업 폴더에 놓인다). 손도 같은 줄을 읽는다. 까는 칸과 끝 검증이 같은 목록을 쓴다.
+# 사내에서 Codex 를 고르면 Codex 홈에는 회사 묶음도 깐다 — Codex 는 세션을 연 폴더(작업 영역이면 첫 폴더)의 스킬과 사용자 범위
+#   `~/.agents/skills` 만 싣고 붙인 폴더를 안 봐, 다른 저장소에서 연 Codex 가 회사 스킬을 받을 길이 그 홈뿐이다.
 function Get-FreeSkillNames([string]$Tool) {
-  $not = @($FreeSkillHomes[$Tool].Place.Not) + @($FreeSkillHomes[$Tool].Place.Inside)
-  return @($FreeSkills.Keys | Where-Object { $FreeSkills[$_].$Tool -and $not -notcontains $_ })
+  $place = $FreeSkillHomes[$Tool].Place
+  $names = @($FreeSkills.Keys | Where-Object { $FreeSkills[$_].$Tool -and (@($place.Not) + @($place.Inside)) -notcontains $_ })
+  if ($Tool -eq 'Codex' -and $inside -and $hostCodex) { $names += @($place.Inside | Where-Object { @($place.Not) -notcontains $_ }) }
+  return $names
 }
 
 # 기록으로 우리 것을 아는 스킬 자리 하나를 짐의 이름 목록에 맞춘다 — 깔기(거울) · 비켜 두기 · 걷기 · 기록 맞추기. 자리는 둘이다:
@@ -11538,8 +11541,9 @@ if (-not $toolHomesOn -and $toolHomesProbe -ne 'unmeasured') {
 #   걷나 · 우리 것이 무엇인가는 그 함수의 곁말이 든다.
 # ⚠ **손 다음에 돈다** — 칸은 설치 창이 바꾸므로 넘겨받기가 이 한 판 안에서 끝난다: 끈 홈은 손이 제 것을 걷은 뒤 여기서
 #   칸 없이 까는 것을 깔고, 켠 홈은 손이 이 걸음의 사본을 처음 만남으로 받아 그 기록을 옮긴다.
+# Codex 홈의 회사 묶음은 작업 폴더가 섰나와 무관하게 깔린다(`Get-FreeSkillNames`) — 그 홈에는 묶음을 비켜 두지 않는다.
 $bundleHeld = @(if (-not $retireBundle) { $FreeSkillTable.Bundle })
-foreach ($t in $FreeSkillHomes.Keys) { Install-FreeSkills $t $bundleHeld }
+foreach ($t in $FreeSkillHomes.Keys) { Install-FreeSkills $t $(if ($t -eq 'Codex' -and $inside) { @() } else { $bundleHeld }) }
 
 # ── 걷힌 회사 기준 룰을 홈에서 걷는다 ─────────────────────────────────────────
 # 회사 코딩 기준에서 구운 룰 `futurem-*.md`(1.30.0 이 영역 룰로 깐 것)는 스킬 `inhouse-app` 으로 바뀌었다(claude-config 결정 0075).
