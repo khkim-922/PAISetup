@@ -627,12 +627,14 @@ $Steps = @(
 #   `Record` — 지난번에 고른 것의 기록 위에서만 도나(바꾸기). 걷어내기는 기록이 없는 PC 에서도 돈다.
 # 키 묶음에 「사내 연결」이 드는 것은 실제 키로 게이트웨이에 묻는 끝 검증이 그 걸음이 세운 프록시를 지나고 주소가 바뀌면 프록시 포트도
 #   바뀌어서다. 「Claude 홈 설정」은 사외 판에서 홈 settings.json 의 env 로 미는 주소 · 모델과 옛 키 사본을 맞춘다.
+# 저장소 묶음에 「작업 폴더」가 드는 것은 새 저장소의 훅이 작업 폴더 자리에 같은 이름의 저장소를 받을 수 있어서다 — 그 걸음이 놓기를 넘기기
+#   뒤로 미루고(그 걸음 머리의 ⚠), 넘긴 뒤 그 폴더에 놓고 가린다.
 # 걷어내기 묶음은 칸을 끈 도구의 것을 걷는 손이 든 걸음이다 — 고른 것을 다 끄고 돌리면 그 손들이 우리 것을 걷는다. 그래서 걸음에 심는
 #   자리를 더하면서 칸을 껐을 때 걷는 손을 같이 지으면 걷어내기에도 저절로 든다. 프로그램 · 확장 · 앱 · CLI · 공용 자산 · 설정 저장소 ·
 #   플러그인 걸음은 까는 걸음이라 안 돈다. 그 길로 안 걷히는 것은 끝 걸음 「걷어내기」가 든다.
 $OnlyBundles = [ordered]@{
   key       = @{ Steps = @('keys', 'site', 'home');                    Launch = $true;  Record = $true }
-  repo      = @{ Steps = @('repo');                                    Launch = $false; Record = $true }
+  repo      = @{ Steps = @('work', 'repo');                            Launch = $false; Record = $true }
   uninstall = @{ Steps = @('keys', 'site', 'home', 'work', 'tools', 'remove'); Launch = $false; Record = $false }
 }
 # ── 걷어내기 표 — 미리 보기와 끝 걸음 「걷어내기」가 같이 읽는다 ─────────────────────────────────────────
@@ -6307,7 +6309,7 @@ function Install-VcRuntime([bool]$Attended) {
 #   <기록> shared` 줄 · 그 대상으로 가는 `route <항목> <도구> copy <대상>` 줄이 도구 이름을 댄다), 그 홈에 안 놓는 이름(`not <항목> <이름>
 #   <도구 | *>`), 회사 묶음(`inside <항목> <이름>` — 어느 도구 홈에도 안 가고 작업 폴더에 놓인다). 사실은 손(`tool-homes.py`)이 칸을 켠
 #   홈에서 같은 줄로 쓴다 — 칸을 켜고 끌 때 손과 이 걸음이 같은 기록을 넘겨받고, 받는 쪽 홈에 러너가 안 가는 것과 홈에 안 가는 회사 묶음이
-#   두 손에서 같다. 그래서 여기 다시 적지 않고 표에서 짓는다(PAISetup #47 ⑤).
+#   두 손에서 같다. 그래서 여기 다시 적지 않고 표에서 짓는다.
 # 표의 꼴(주석은 `#` 로 여는 줄 전체 · 칸은 빈칸으로 가른다)은 표 머리가 든다. 여기는 네 낱말의 줄만 읽고 나머지 줄은 안 본다 —
 #   표의 다른 줄을 가르는 것은 손의 몫이다. 파이썬을 안 부른다 — 칸 없이 까는 걸음은 Codex · agy 만 고른 PC(파이썬이 안 깔릴 수
 #   있다)에서도 돈다.
@@ -6485,9 +6487,10 @@ function Get-MarkedBlock([string]$Text, $Marks) {
 #   파일이 CRLF 를 들면 CRLF, 아니면 LF 로 쓴다. 표지 바로 안의 첫 줄은 `$Marks.Note` 다.
 #   · 걷어서 남는 것이 없으면(BOM 도 없다) 파일을 지운다 — 우리가 지은 파일이다
 #   · 표지가 짝이 안 맞으면(broken) 안 건드린다 — 어디까지가 사람 글인지 모른다
-#   · 쓰기는 `Write-FileSafely` 다 — 재는 사이 다른 프로그램이 고쳤으면 안 덮는다
-# 내는 것 — @{ Ok; Did; Why; Alone }. Did — placed(놓거나 갈았다) · same(이미 그 글이다) · removed(덩이를 걷었다) · deleted(걷고 빈 파일을
-#   지웠다) · none(걷을 덩이가 없다). Alone — 놓은 뒤 그 파일에 우리 덩이밖에 없나(가린 목록에 그 파일을 올리는 조건).
+#   · 쓰기는 `Write-FileSafely` 다 — 재는 사이 다른 프로그램이 고쳤으면 안 덮고, 링크 자리는 안 쓴다
+# 내는 것 — @{ Ok; Did; Why; Alone; Person }. Did — placed(놓거나 갈았다) · same(이미 그 글이다) · removed(덩이를 걷었다) · deleted(걷고 빈
+#   파일을 지웠다) · none(걷을 덩이가 없다). Alone — 놓은 뒤 그 파일에 우리 덩이밖에 없나(가린 목록에 그 파일을 올리는 조건). Person — 못 쓴
+#   까닭이 사람이 둔 꼴(표지의 짝 · 링크)이라 그 사람이 손으로 맞출 자리다(실패로 안 센다).
 function Set-MarkedBlock([string]$Path, $Marks, [string[]]$Lines) {
   $old = $null
   if (Test-Path -LiteralPath $Path -PathType Leaf) {
@@ -6499,7 +6502,7 @@ function Set-MarkedBlock([string]$Path, $Marks, [string[]]$Lines) {
   $text = ''
   if ($null -ne $old) { $text = if ($bom) { $utf8.GetString($old, 3, $old.Length - 3) } else { $utf8.GetString($old) } }
   $at = Get-MarkedBlock $text $Marks
-  if ($at.State -eq 'broken') { return @{ Ok = $false; Why = "표지($($Marks.Begin) · $($Marks.End))의 짝이 맞지 않아 건드리지 않음"; Alone = $false } }
+  if ($at.State -eq 'broken') { return @{ Ok = $false; Person = $true; Why = "표지($($Marks.Begin) · $($Marks.End))의 짝이 맞지 않아 건드리지 않음 — 표지 줄을 다 지우면 다음 설치가 다시 놓는다"; Alone = $false } }
   $outside = if ($at.State -eq 'one') { $text.Substring(0, $at.Start) + $text.Substring($at.Stop) } else { $text }
   if ($null -eq $Lines) {
     if ($at.State -eq 'none') { return @{ Ok = $true; Did = 'none'; Alone = $false } }
@@ -6518,20 +6521,23 @@ function Set-MarkedBlock([string]$Path, $Marks, [string[]]$Lines) {
   if ($bom) { $bytes = [byte[]](@(0xEF, 0xBB, 0xBF) + $bytes) }
   $w = Write-FileSafely $Path $bytes $old
   if ($w.Did -ceq 'same') { $did = 'same' }
-  elseif ($w.Did -cne 'written') { return @{ Ok = $false; Why = $w.Why; Alone = $false } }
+  elseif ($w.Did -cne 'written') { return @{ Ok = $false; Person = ($w.Did -ceq 'linked'); Why = $w.Why; Alone = $false } }
   return @{ Ok = $true; Did = $did; Alone = ($null -ne $Lines -and -not $outside -and -not $bom) }
 }
 
 # 작업 폴더를 품은 git 저장소를 git 에 묻는다 — 그 폴더가 저장소 뿌리든 그 안이든(부모 저장소 · 딸린 작업 트리 · 하위 모듈) git 이 가른다.
 # 내는 것 — @{ Repo; Prefix; Exclude; Why }. Repo — 저장소 안이다. Prefix — 저장소 뿌리에서 그 폴더까지(`/` 로 · 끝에 `/` · 뿌리면 빈 글).
 #   Exclude — 그 저장소의 가린 목록 파일(`info/exclude` · 전체 경로). Why — git 을 못 띄웠거나 목록 자리를 못 물은 까닭(그때 가리지 않는다).
+# ⚠ 목록 자리는 `--git-path` 의 답을 그 폴더에 대어 푼다 — 그 답은 `-C` 의 자리 기준 상대 경로일 수 있고, 절대 경로로 묻는 깃발은 옛 git 이
+#   모르는 낱말로 받아 그대로 되돌려 준다(그 글자를 파일 이름으로 쓰게 된다).
 function Get-WorkGit([string]$Dir) {
   $pre = @(Get-Quiet 'git' @('-C', $Dir, 'rev-parse', '--show-prefix'))
   if ($LASTEXITCODE -eq -1) { return @{ Repo = $false; Why = 'git 을 실행하지 못함' } }
   if ($LASTEXITCODE -ne 0) { return @{ Repo = $false } }
-  $ex = @(Get-Quiet 'git' @('-C', $Dir, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'))
-  if ($LASTEXITCODE -ne 0 -or -not "$($ex | Select-Object -First 1)".Trim()) { return @{ Repo = $true; Why = 'git 이 가린 목록(info/exclude)의 자리를 답하지 않음' } }
-  return @{ Repo = $true; Prefix = "$($pre | Select-Object -First 1)".Trim(); Exclude = "$($ex | Select-Object -First 1)".Trim() }
+  $ex = "$(@(Get-Quiet 'git' @('-C', $Dir, 'rev-parse', '--git-path', 'info/exclude')) | Select-Object -First 1)".Trim()
+  if ($LASTEXITCODE -ne 0 -or -not $ex -or $ex.StartsWith('-')) { return @{ Repo = $true; Why = 'git 이 가린 목록(info/exclude)의 자리를 답하지 않음' } }
+  if (-not [IO.Path]::IsPathRooted($ex)) { $ex = Join-Path $Dir $ex }
+  return @{ Repo = $true; Prefix = "$($pre | Select-Object -First 1)".Trim(); Exclude = [IO.Path]::GetFullPath($ex) }
 }
 
 # 작업 폴더에 놓은 것을 그 폴더를 품은 저장소의 가린 목록에 올린다 — 받는 것: 작업 폴더 · 놓은 자리들(작업 폴더 기준 · 폴더는 끝에 `\`).
@@ -6567,18 +6573,19 @@ function Get-WorkMapLines {
 
 # 작업 폴더의 회사 묶음이 섰나 — 이번 판에 놓는 자리(`Test-WorkSpotOn`)마다 묶음의 스킬이 짐과 파일 묶음 · 바이트로 같고(`Compare-AssetTree`),
 #   지시 파일의 표지 사이가 짐의 지도 그대로인가. 놓는 자리가 없으면(사외 · 걷어내기 · 그 자리를 읽는 제품을 안 골랐다) 설 것이 없어 Ready 다.
-#   「작업 폴더」 걸음이 놓은 뒤 이것으로 도구 홈의 묶음 사본을 걷을지 가르고(`Sync-WorkBundle`), 끝 검증이 같은 것을 칸으로 찍는다.
-# 내는 것 — @{ Ready; Rows }. Rows 는 끝 검증 칸(`Add-Check` 꼴)이고, Ready 는 칸이 다 섰다(못 잰 칸도 안 선 것으로 센다)다.
+#   「작업 폴더」 걸음이 이것으로 도구 홈의 묶음 사본을 걷을지 가르고(`Get-WorkReady`), 끝 검증이 같은 것을 칸으로 찍는다.
+# 내는 것 — @{ Ready; Rows }. Rows 는 끝 검증 칸(`Add-Check` 꼴)이다. Ready 는 스킬 칸이 다 섰다(못 잰 칸도 안 선 것으로 센다)다 — 도구 홈의
+#   사본이 들던 것은 스킬이라 지도 칸은 안 본다. 지도를 사람이 둔 꼴(링크 · 짝이 안 맞는 표지) 때문에 못 놓았으면 그 칸은 알림(`Advice`)이다.
 function Measure-WorkBundle([string]$Dir) {
-  $rows = @()
+  $rows = @(); $skillsOk = $true
   $on = @($WorkSpots | Where-Object { Test-WorkSpotOn $_ })
   if (-not $on.Count) { return @{ Ready = $true; Rows = $rows } }
   $bundle = @($FreeSkillTable.Bundle)
   if (-not $Dir) {
-    $rows += @{ Name = '회사 묶음 — 작업 폴더가 없어 놓지 못함 (「작업 폴더」 단계의 줄을 확인하세요)'; Ok = $false }
+    $rows += @{ Name = '회사 묶음 — 작업 폴더가 없어 놓지 못함 (「작업 폴더」 단계의 줄을 확인하세요)'; Ok = $false }; $skillsOk = $false
   } elseif (-not $bundle.Count) {
     $why = if ($FreeSkillTable.Why) { $FreeSkillTable.Why } else { '설치 위치 표에 회사 묶음(inside) 줄이 없음' }
-    $rows += @{ Name = "회사 묶음 — 놓을 스킬을 몰라 놓지 못함 ($why)"; Ok = $false }
+    $rows += @{ Name = "회사 묶음 — 놓을 스킬을 몰라 놓지 못함 ($why)"; Ok = $false }; $skillsOk = $false
   } else {
     $map = Get-WorkMapLines
     foreach ($s in $on) {
@@ -6590,23 +6597,29 @@ function Measure-WorkBundle([string]$Dir) {
         elseif ($cmp.Unread.Count) { $unread += @($cmp.Unread); $unreadSay += "$n($($cmp.Say))" }
       })
       $tail = $(if ($bad.Count) { ' · 불일치: ' + ($bad -join ' · ') }) + $(if ($unreadSay.Count) { ' · ' + ($unreadSay -join ' · ') })
-      $rows += New-AssetRow "회사 묶음 — $($s.Label) ($at · 스킬 $($bundle.Count)개$tail)" ($bad.Count -eq 0 -and -not $unread.Count) ($bad.Count -gt 0) $unread
+      $ok = ($bad.Count -eq 0 -and -not $unread.Count)
+      $rows += New-AssetRow "회사 묶음 — $($s.Label) ($at · 스킬 $($bundle.Count)개$tail)" $ok ($bad.Count -gt 0) $unread
+      if (-not $ok) { $skillsOk = $false }
       $file = Join-Path $Dir $s.Map
-      $say = ''
+      $say = ''; $person = $false
+      $item = Get-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
       if ($null -eq $map) { $say = "설치 패키지에 지도가 없음 ($WorkMapSource)" }
-      elseif (-not (Test-Path -LiteralPath $file -PathType Leaf)) { $say = '파일이 없음' }
-      else {
+      elseif (-not $item -or $item.PSIsContainer) { $say = '파일이 없음' }
+      elseif (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or [string]$item.LinkType -ceq 'HardLink') {
+        $say = '링크라 지도를 놓지 않음 — 링크가 가리키는 파일은 사람이 맞춘다'; $person = $true
+      } else {
         $text = try { [IO.File]::ReadAllText($file, [Text.Encoding]::UTF8) } catch { $null }
         $blk = if ($null -ne $text) { Get-MarkedBlock $text $WorkMapMarks } else { @{ State = 'unread' } }
         $want = (@($WorkMapMarks.Note) + @($map)) -join "`n"
         if ($blk.State -eq 'unread') { $say = '읽지 못함' }
-        elseif ($blk.State -ne 'one') { $say = $(if ($blk.State -eq 'none') { '표지가 없음' } else { '표지의 짝이 맞지 않음' }) }
+        elseif ($blk.State -eq 'broken') { $say = '표지의 짝이 맞지 않아 건드리지 않음 — 표지 줄을 다 지우면 다음 설치가 다시 놓는다'; $person = $true }
+        elseif ($blk.State -eq 'none') { $say = '표지가 없음' }
         elseif (($blk.Inner -replace "`r`n", "`n").TrimEnd("`n") -cne $want) { $say = '표지 사이가 지도와 다름' }
       }
-      $rows += @{ Name = "회사 일 지도 — $file 의 표지 사이$(if ($say) { ' · ' + $say })"; Ok = (-not $say) }
+      $rows += @{ Name = "회사 일 지도 — $file 의 표지 사이$(if ($say) { ' · ' + $say })"; Ok = (-not $say); Advice = $person }
     }
   }
-  return @{ Ready = (-not @($rows | Where-Object { -not $_.Ok }).Count); Rows = $rows }
+  return @{ Ready = $skillsOk; Rows = $rows }
 }
 
 # 작업 폴더의 회사 묶음을 맞춘다 — 받는 것: 작업 폴더(못 세웠거나 모르면 빈 글). 자리(`$WorkSpots`)마다:
@@ -6614,55 +6627,73 @@ function Measure-WorkBundle([string]$Dir) {
 #     -Spot` — 거울 · 같은 이름의 사람 폴더는 비켜 두기 · 걷는 것은 `$PaiHub` 의 `backups/` 로 옮긴다)
 #   · 지도 — 그 자리의 지시 파일 표지 사이에 짐의 지도를 놓거나 걷는다(`Set-MarkedBlock`). 지도가 짐에 없으면 그 파일을 안 건드린다
 #   · 걷은 자리는 비면 그 폴더(`.claude\skills` → `.claude`)도 걷는다 — 사람이 둔 것이 남으면 둔다
-#   그 뒤 놓은 것을 그 폴더를 품은 저장소에서 가리고(`Sync-WorkHide` — 지시 파일은 우리 덩이만 든 판에만 올린다), 섰나를 잰다(`Measure-WorkBundle`).
-#   작업 폴더를 모르면 아무것도 안 쓴다 — 기록은 다음 판이 이어 쓴다.
-# 내는 것 — @{ Ready; Hide; Clock; ClockWho }. Ready — 도구 홈의 묶음 사본을 이번 판에 걷어도 되나(놓을 자리가 다 섰거나 놓을 자리가 없다).
-#   Hide — 가린 자리 목록(「설정 저장소」 걸음이 그 폴더가 저장소로 선 뒤 다시 건넨다). Clock · ClockWho — 일일 보고 시계를 다시 겨눌 자리(묶음이
-#   섰을 때만 · 아니면 빈 글).
+#   · 놓을 이름을 모르면(짐의 표를 못 읽었다) 그 자리의 스킬은 안 건드린다 — 빈 목록으로 맞추면 놓아 둔 묶음을 다 걷는다
+#   그 뒤 놓은 것을 그 폴더를 품은 저장소에서 가린다(`Sync-WorkHide` — 지시 파일은 우리 덩이만 든 판에만 올린다). 작업 폴더를 모르면 아무것도
+#   안 쓴다 — 기록은 다음 판이 이어 쓴다. 내는 것 없음 — 섰나는 `Get-WorkReady` 가 잰다.
 function Sync-WorkBundle([string]$Dir) {
-  $res = @{ Ready = $false; Hide = @(); Clock = ''; ClockWho = '' }
-  if ($Dir) {
-    $bundle = @($FreeSkillTable.Bundle)
-    $map = Get-WorkMapLines
-    if (@($WorkSpots | Where-Object { Test-WorkSpotOn $_ }).Count -and $null -eq $map) {
-      Write-Host "  ! 회사 일 지도 — 설치 패키지에 없음 ($WorkMapSource)" -ForegroundColor Red
-      $Fails.Add('회사 일 지도 (설치 패키지에 없음)')
-    }
-    foreach ($s in $WorkSpots) {
-      $on = Test-WorkSpotOn $s
-      $skills = Join-Path $Dir $s.Skills
+  if (-not $Dir) { return }
+  $bundle = @($FreeSkillTable.Bundle)
+  $map = Get-WorkMapLines
+  $hide = @()
+  if (@($WorkSpots | Where-Object { Test-WorkSpotOn $_ }).Count -and $null -eq $map) {
+    Write-Host "  ! 회사 일 지도 — 설치 패키지에 없음 ($WorkMapSource)" -ForegroundColor Red
+    $Fails.Add('회사 일 지도 (설치 패키지에 없음)')
+  }
+  foreach ($s in $WorkSpots) {
+    $on = Test-WorkSpotOn $s
+    $skills = Join-Path $Dir $s.Skills
+    if (-not ($on -and -not $bundle.Count)) {
       Install-FreeSkills -Spot @{ Label = $s.Label; Names = $(if ($on) { $bundle } else { @() })
                                   Place = @{ Skills = $skills; Ledger = (Join-Path $PaiHub $s.Ledger); Root = $PaiHub } }
-      $file = Join-Path $Dir $s.Map
-      if (-not ($on -and $null -eq $map)) {
-        $m = Set-MarkedBlock $file $WorkMapMarks $(if ($on) { $map } else { $null })
-        if (-not $m.Ok) {
-          Write-Host "  ! 회사 일 지도 — $($m.Why) ($file)" -ForegroundColor Red
-          $Fails.Add("회사 일 지도 ($file)")
-        }
-        elseif ($m.Did -ceq 'placed') { Write-Host "  회사 일 지도 — 놓음 ($file)" -ForegroundColor Green }
-        elseif ($m.Did -ceq 'same') { Write-Host "  회사 일 지도 — 이미 최신 상태 ($file)" }
-        elseif ($m.Did -ceq 'removed' -or $m.Did -ceq 'deleted') { Write-Host "  회사 일 지도 — 걷음 ($file)" -ForegroundColor Green }
-        if ($on -and $m.Alone) { $res.Hide += $s.Map }
+    }
+    $file = Join-Path $Dir $s.Map
+    if (-not ($on -and $null -eq $map)) {
+      $m = Set-MarkedBlock $file $WorkMapMarks $(if ($on) { $map } else { $null })
+      if (-not $m.Ok -and $m.Person) { Write-Host "  ! 회사 일 지도 — $($m.Why) ($file)" -ForegroundColor Yellow }
+      elseif (-not $m.Ok) {
+        Write-Host "  ! 회사 일 지도 — $($m.Why) ($file)" -ForegroundColor Red
+        $Fails.Add("회사 일 지도 ($file)")
       }
-      if ($on) { $res.Hide += @($bundle | ForEach-Object { "$($s.Skills)\$_\" }) }
-      else {
-        for ($d = $skills; $d.Length -gt $Dir.Length; $d = Split-Path $d -Parent) {
-          if (-not (Test-Path -LiteralPath $d -PathType Container)) { continue }
-          if (Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Select-Object -First 1) { break }
-          Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue
-        }
+      elseif ($m.Did -ceq 'placed') { Write-Host "  회사 일 지도 — 놓음 ($file)" -ForegroundColor Green }
+      elseif ($m.Did -ceq 'same') { Write-Host "  회사 일 지도 — 이미 최신 상태 ($file)" }
+      elseif ($m.Did -ceq 'removed' -or $m.Did -ceq 'deleted') { Write-Host "  회사 일 지도 — 걷음 ($file)" -ForegroundColor Green }
+      if ($on -and $m.Alone) { $hide += $s.Map }
+    }
+    if ($on) { $hide += @($bundle | ForEach-Object { "$($s.Skills)\$_\" }) }
+    else {
+      for ($d = $skills; $d.Length -gt $Dir.Length; $d = Split-Path $d -Parent) {
+        if (-not (Test-Path -LiteralPath $d -PathType Container)) { continue }
+        if (Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Select-Object -First 1) { break }
+        Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue
       }
     }
-    Sync-WorkHide $Dir $res.Hide
   }
-  $res.Ready = (Measure-WorkBundle $Dir).Ready
-  if ($res.Ready -and $Dir) {
+  Sync-WorkHide $Dir $hide
+}
+
+# 작업 폴더의 회사 묶음이 섰고 일일 보고 시계가 그 사본을 겨누나 — 도구 홈의 묶음 사본을 이번 판에 걷어도 되나를 가른다. 묶음의 스킬이 다
+#   섰으면(`Measure-WorkBundle`) 시계 입구가 놓인 첫 자리에서 시계를 다시 겨누고(`Invoke-SecretaryAdopt`), 그것까지 서야 Ready 다 — 홈 사본을
+#   부르는 시계를 두고 홈 사본을 걷으면 아침 보고가 말없이 멎는다. 사내인데 안 섰으면 홈 사본을 그대로 둔다고 노란 줄로 알린다.
+# 내는 것 — @{ Ready; Deferred }(Deferred 는 부르는 쪽이 채운다).
+function Get-WorkReady([string]$Dir) {
+  $ready = (Measure-WorkBundle $Dir).Ready
+  if ($ready -and $Dir) {
     $c = @($WorkSpots | Where-Object { (Test-WorkSpotOn $_) -and (Test-Path -LiteralPath (Join-Path (Join-Path $Dir $_.Skills) 'daily-brief\unattended\clock.py') -PathType Leaf) }) |
          Select-Object -First 1
-    if ($c) { $res.Clock = Join-Path $Dir $c.Skills; $res.ClockWho = $c.Label }
+    if ($c) { $ready = Invoke-SecretaryAdopt (Join-Path $Dir $c.Skills) $c.Label }
   }
-  return $res
+  if ($inside -and -not $ready) {
+    Write-Host '  ! 회사 묶음 — 작업 폴더에 서지 않아 도구 홈에 앞서 놓인 회사 스킬 사본이 있으면 이번에는 그대로 둠 (그 사본은 이번 판으로 바뀌지 않음)' -ForegroundColor Yellow
+  }
+  return @{ Ready = [bool]$ready; Deferred = $false }
+}
+
+# 작업 폴더를 짓고(`New-WorkDir`) 그 자리를 사용자 값으로 남기고(`Set-WorkDirVar`) 묶음을 맞춘다(`Sync-WorkBundle`) — 「작업 폴더」 걸음과, 그
+#   걸음이 미룬 판의 「설정 저장소」 걸음이 부른다. 작업 폴더는 `$script:WorkDir` 에 세운다(못 세웠으면 빈 글). 내는 것 없음.
+function Start-WorkFolder {
+  $script:WorkDir = New-WorkDir $configRepoRoot $configRepoUrls
+  Set-WorkDirVar $script:WorkDir
+  Sync-WorkBundle $script:WorkDir
 }
 
 #endregion 작업 폴더의 회사 묶음
@@ -6679,13 +6710,13 @@ function Sync-WorkBundle([string]$Dir) {
 #   일일 보고 「사람 없는 실행의 문」)가 든다.
 # ⚠ **한 자리에서만 부른다** — 자리마다 부르면 자리끼리 서로 제 쪽으로 시계를 다시 겨눈다.
 # ⚠ **작업 폴더에 놓인 사본을 부른다 — 짐의 사본이 아니다.** `adopt` 는 제 곁의 입구 · 손을 「이 자리」로 본다 — 짐의 사본을 부르면 작업을 짐
-#   자리로 겨눈다. 부르는 자리는 「작업 폴더」 걸음이 묶음을 다 놓은 뒤다(`Sync-WorkBundle` 의 `Clock`).
+#   자리로 겨눈다. 부르는 자리는 작업 폴더의 묶음이 다 선 것을 잰 뒤다(`Get-WorkReady`).
 
 # 문 하나(`<입구> adopt`)를 부르고 끝 줄을 설치 줄로 옮긴다 — 끝 줄의 머리 `[<머리> — …]` 는 줄의 이름(`$Name`)이 대신 든다. 0 아닌 종료
 #   값(작업 스케줄러가 거절했다 · 이 자리의 회사 메일 손이 없다 · 사용자 폴더를 못 정했다)은 빨간 줄 · 마지막 출력 · `$Fails` 다. 입구가 그
-#   자리에 없으면 안 부른다.
+#   자리에 없으면 안 부른다. 내는 것 — 섰나(0 으로 끝났거나 입구가 없다).
 function Invoke-SecretaryDoor([string]$Name, [string]$Entry, [string]$Head, [string]$Who, [string]$Failed) {
-  if (-not (Test-Path -LiteralPath $Entry -PathType Leaf)) { return }
+  if (-not (Test-Path -LiteralPath $Entry -PathType Leaf)) { return $true }
   $log = [IO.Path]::GetTempFileName()
   try {
     $rc = Invoke-Logged 'python' @('-X', 'utf8', '-I', $Entry, 'adopt') $log
@@ -6693,33 +6724,36 @@ function Invoke-SecretaryDoor([string]$Name, [string]$Entry, [string]$Head, [str
       Write-Host "  ! $Name ($Who) — $Failed (종료 코드 $rc). 마지막 출력:" -ForegroundColor Red
       Show-Log $log
       $Fails.Add("$Name $Who ($Failed)")
-      return
+      return $false
     }
     $last = @(Get-Content -LiteralPath $log -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) |
             Select-Object -Last 1
     $line = if ("$last" -match ('^\[' + [regex]::Escape($Head) + ' — (.+)\]$')) { $Matches[1] } else { "$last" }
     Write-Host "  $Name ($Who) — $line"
+    return $true
   }
   finally { Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue }
 }
 
 # 받은 스킬 자리(`$Skills` — 작업 폴더의 회사 묶음 자리 하나 · `$Who` — 그 자리의 화면 이름)에서 스캔의 문 → 시계의 문 차례로 부른다. 그
 #   자리에 시계 입구가 없으면 아무것도 안 한다(python 도 안 잰다). python 을 못 쟀으면 부르지도 건너뛰지도 않고 「안 한 걸음」으로 남긴다.
+# 내는 것 — 두 문이 다 섰나(시계 입구가 없으면 참 · python 을 못 쟀거나 없으면 거짓).
 # 짝 — 설정 저장소의 스킬 mailbox-scan `scripts/scan.py` 와 daily-brief `unattended/clock.py` 의 `adopt`.
 function Invoke-SecretaryAdopt([string]$Skills, [string]$Who) {
-  if (-not $Skills -or -not (Test-Path -LiteralPath (Join-Path $Skills 'daily-brief\unattended\clock.py') -PathType Leaf)) { return }
+  if (-not $Skills -or -not (Test-Path -LiteralPath (Join-Path $Skills 'daily-brief\unattended\clock.py') -PathType Leaf)) { return $true }
   $py = Measure-Runs 'python' '--version'
   if ($py -eq 'unmeasured') {
     Add-UnmeasuredStep '메일 비서 작업' 'python --version' '옛 메일함 스캔 예약을 거두지도, 걸린 일일 보고 시계를 이번 판으로 다시 겨누지도 않음'
-    return
+    return $false
   }
   if ($py -ne 'yes') {
     Write-Host '  ! 메일 비서 작업 — python 이 실행되지 않아 옛 스캔 예약을 거두고 시계를 이번 판으로 다시 겨누는지 확인하지 못함' -ForegroundColor Red
     $Fails.Add('메일 비서 작업 (python 없음)')
-    return
+    return $false
   }
-  Invoke-SecretaryDoor '옛 메일함 스캔 예약' (Join-Path $Skills 'mailbox-scan\scripts\scan.py') '예약' $Who '옛 예약을 거두지 못함'
-  Invoke-SecretaryDoor '일일 보고 시계' (Join-Path $Skills 'daily-brief\unattended\clock.py') '시계' $Who '이번 판 스킬로 다시 겨누지 못함'
+  $scan  = Invoke-SecretaryDoor '옛 메일함 스캔 예약' (Join-Path $Skills 'mailbox-scan\scripts\scan.py') '예약' $Who '옛 예약을 거두지 못함'
+  $clock = Invoke-SecretaryDoor '일일 보고 시계' (Join-Path $Skills 'daily-brief\unattended\clock.py') '시계' $Who '이번 판 스킬로 다시 겨누지 못함'
+  return [bool]($scan -and $clock)
 }
 
 #endregion 메일 비서 작업 다시 겨누기
@@ -11373,25 +11407,34 @@ Exit-Step 'assets'
 
 # ══ 걸음 「작업 폴더」 ═════════════════════════════════════════════════════════════════════════
 #   층 — 작업 폴더
-#   하는 일 — 작업 폴더를 짓고(`New-WorkDir`) 그 자리를 사용자 값으로 남기고(`Set-WorkDirVar`), 사내에서는 고른 도구가 읽는 그 폴더 자리에
-#     회사 묶음과 지도를 놓고 가리며 사외 · 걷어내기는 걷고(`Sync-WorkBundle`), 묶음이 섰으면 일일 보고 시계를 그 사본으로 다시 겨눈다
-#     (`Invoke-SecretaryAdopt`). 그 답(`$script:WorkBundle`)이 「도구별 홈」에게 앞 판이 홈에 놓은 묶음 사본을 걷어도 되나를 건넨다
-#   앞에서 받는 것 — 준비의 짐(`$Kit` — 갈 곳 표의 묶음 이름 · 지도) · 고른 제품 · 자리, 「프로그램」의 git · 파이썬
+#   하는 일 — 작업 폴더를 짓고 그 자리를 사용자 값으로 남기고, 사내에서는 고른 도구가 읽는 그 폴더 자리에 회사 묶음과 지도를 놓고 가리며
+#     사외 · 걷어내기는 걷고(`Start-WorkFolder` · `Sync-WorkBundle`), 묶음이 섰으면 일일 보고 시계를 그 사본으로 다시 겨눈다(`Get-WorkReady`).
+#     그 답(`$script:WorkBundle`)이 「도구별 홈」에게 앞 판이 홈에 놓은 묶음 사본을 걷어도 되나를 건넨다
+#   앞에서 받는 것 — 준비의 짐(`$Kit` — 갈 곳 표의 묶음 이름 · 지도) · 고른 제품 · 자리 · 받을 저장소 주소, 「프로그램」의 git · 파이썬
 #   안 하는 것 — 도구 홈(「도구별 홈」) · 폴더 신뢰(「설정 저장소」의 심기) · 사람이 그 폴더에 둔 파일(표지 밖 글 · 기록에 없는 폴더)
-#   ⚠ 「도구별 홈」보다 먼저 선다 — 홈의 묶음 사본은 작업 폴더에 묶음이 선 뒤에만 걷는다(안 서면 홈 사본이 그대로 돈다)
-#   ⚠ 걷어내기는 폴더를 짓지 않고 앞 판이 남긴 사용자 값(`$WorkDirVar`)의 폴더에서 걷는다 — 그 값은 끝의 「마지막 정리」가 걷는다
+#   ⚠ 「도구별 홈」보다 먼저 선다 — 홈의 묶음 사본은 작업 폴더에 묶음이 서고 시계가 그 사본으로 간 뒤에만 걷는다(안 서면 홈 사본이 그대로 돈다)
+#   ⚠ 작업 폴더가 아직 제 저장소가 아니고 이번 판에 받은 저장소의 훅으로 넘기면 짓고 놓기를 「설정 저장소」 걸음의 넘기기 뒤로 미룬다 —
+#     그 훅의 배포가 같은 이름의 형제 저장소를 그 자리에 받는데, 우리가 먼저 놓은 파일이 그 저장소가 든 파일과 겹치면 받기가 진다. 미룬 판도
+#     앞 판이 놓은 묶음이 지금 짐 그대로 서 있으면 그것으로 홈 사본을 걷을지 가른다
+#   ⚠ 걷어내기는 폴더를 짓지 않고 앞 판이 남긴 사용자 값(`$WorkDirVar` · 없으면 짓는 자리)의 폴더에서 걷는다 — 그 값은 끝의 「마지막 정리」가 걷는다
 if (Test-StepOn 'work') {  # 걸음 문 — 이번 실행에 안 드는 걸음(「바꾸기」 묶음 밖)은 통째로 건너뛴다
 Enter-Step 'work'
 try {  # 걸음 경계 — 아래 catch 까지가 이 걸음이다(`Write-StepFault`)
+$workAt = Join-Path $configRepoRoot $WorkDirName
+$workDeferred = [bool]((-not $Uninstalling) -and (Test-StepOn 'repo') -and $configRepoUrls.Count -and -not (Test-Path -LiteralPath (Join-Path $workAt '.git')))
 if ($Uninstalling) {
-  $workAt = [string][Environment]::GetEnvironmentVariable($WorkDirVar, 'User')
+  $workVar = [string][Environment]::GetEnvironmentVariable($WorkDirVar, 'User')
+  if ($workVar) { $workAt = $workVar } elseif (-not (Test-Path -LiteralPath $workAt -PathType Container)) { $workAt = '' }
+  Sync-WorkBundle $workAt
+} elseif ($workDeferred) {
+  Write-Host "  작업 폴더 — 저장소를 받은 뒤 놓음 (「$(Get-StepTitle 'repo')」 단계 · 받을 저장소가 그 자리에 같은 이름의 저장소를 받을 수 있음)"
+  if (-not (Test-Path -LiteralPath $workAt -PathType Container)) { $workAt = '' }
 } else {
-  $script:WorkDir = New-WorkDir $configRepoRoot $configRepoUrls
-  Set-WorkDirVar $script:WorkDir
+  Start-WorkFolder
   $workAt = $script:WorkDir
 }
-$script:WorkBundle = Sync-WorkBundle $workAt
-Invoke-SecretaryAdopt $script:WorkBundle.Clock $script:WorkBundle.ClockWho
+$script:WorkBundle = Get-WorkReady $workAt
+$script:WorkBundle.Deferred = $workDeferred
 } catch { Write-StepFault $_ }
 Exit-Step 'work'
 }  # 걸음 문 「work」
@@ -11934,8 +11977,7 @@ Exit-Step 'tools'
 # ══ 걸음 「설정 저장소」 ═══════════════════════════════════════════════════════════════════════
 #   층 — 저장소
 #   하는 일 — GitHub CLI 로그인 · 설정 저장소 받기 · 옛 우리 사본을 갈고 그 저장소 훅을 `--install` 로 부르기 · 작업 루트의 옛 우리 사본
-#     훑기(claude-config 결정 0129) · PC 마다 홈 씨앗의 `--plant`(claude-config 결정 0134 · 0135) · 작업 폴더에 놓은 것을 다시 가리기(그 폴더가
-#     이 걸음에서 저장소로 섰을 수 있다)
+#     훑기(claude-config 결정 0129) · 「작업 폴더」 걸음이 미룬 짓기 · 놓기 · 시계 겨누기 · PC 마다 홈 씨앗의 `--plant`(claude-config 결정 0134 · 0135)
 #   앞에서 받는 것 — 준비의 주소 · 자리(`$configRepoUrls` · `$configRepoRoot`), 제작자 칸(`$personalAny`), 「도구별 홈」이 이 프로세스에 둔 `PAISETUP_PERSONAL` ·
 #     `PAISETUP_PICK`, 「공용 자산」이 깐 홈 씨앗, 「작업 폴더」가 지은 폴더와 그 답(`$script:WorkDir` · `$script:WorkBundle`)
 #   안 하는 것 — 그 뒤의 개인화. 그 저장소의 배포가 든다
@@ -12251,6 +12293,13 @@ if ($handOff) {
 #   넘긴 훅의 배포가 형제를 먼저 맞추도록 넘기기 뒤에 선다 — 배포가 맞춘 형제는 지금 판으로 읽혀 지나간다. 무엇을 하고 안 하나는
 #   `Invoke-WorkRootScan` 이 든다.
 $scanHooks = Invoke-WorkRootScan $configRepoRoot $got $personalAny $ConfigSeedHome
+# ── 미룬 작업 폴더 — 「작업 폴더」 걸음이 넘기기 뒤로 미룬 짓기 · 놓기 · 시계 겨누기를 여기서 한다(그 걸음 머리의 ⚠). 넘긴 훅의 배포가 같은
+#   이름의 형제 저장소를 받았으면 그 저장소에 놓고 그 저장소에서 가린다. 홈 사본을 걷을지는 이미 갈랐다 — 다음 판이 이 묶음으로 가른다.
+#   심기 앞에 선다 — 몸통은 그때 있는 폴더에만 신뢰를 건다.
+if ($script:WorkBundle -and $script:WorkBundle.Deferred) {
+  Start-WorkFolder
+  $null = Get-WorkReady $script:WorkDir
+}
 # ── 심기만 — PC 마다 홈 씨앗의 `--plant` (claude-config 결정 0134 · 부르는 차례는 결정 0135) ──────────────────────────────────
 # 칸이 비어도 돈다 — 설정 저장소를 안 받은 PC 는 이 부름 말고는 홈 SessionStart 훅 · 폴더 신뢰 · 데스크탑 상태를 심는 길이 없다.
 #   넘긴 훅의 `--install` 이 이미 심었어도 또 부른다 — 같은 값을 다시 쓸 뿐이고(겹쳐 안 쌓인다), 넘긴 훅이 남의 것이거나 중간에 져도
@@ -12258,13 +12307,10 @@ $scanHooks = Invoke-WorkRootScan $configRepoRoot $got $personalAny $ConfigSeedHo
 # 못 부른 것(Git Bash · 홈 씨앗의 훅이 없다)은 노란 줄로만 낸다 — Git Bash 가 없는 것은 「프로그램」 걸음이 셌거나 개발 도구를
 #   끈 PC(`-NoDevTools`)가 고른 몫이고, 홈 씨앗이 모자라면 끝 검증의 씨앗 줄이 [X] 다. 불렀는데 0 이 아니면 센다. 0 은 「다
 #   심었다」가 아니다 — 미룬 칸과 걸 저장소가 없는 루트도 0 이다. 무엇을 심고 미뤘나는 몸통이 찍는 줄이 든다.
-# 작업 폴더는 「작업 폴더」 걸음이 앞서 지었다 — 몸통이 그 폴더에도 신뢰를 건다.
+# 작업 폴더는 「작업 폴더」 걸음(미룬 판은 바로 위)이 앞서 지었다 — 몸통이 그 폴더에도 신뢰를 건다.
 $plant = Invoke-Plant $bash $configRepoRoot
 if (-not $plant.Ran) { Write-Host "  ! 설정 적용 — $($plant.Why) · 홈 훅 · 신뢰 · 데스크탑 상태를 설정하지 못함" -ForegroundColor Yellow }
 elseif (-not $plant.Ok) { $Fails.Add("설정 적용 --plant ($($plant.Why))") }
-# ── 작업 폴더를 다시 가린다 — 넘긴 훅의 배포가 작업 폴더를 그 자리에서 저장소로 세웠을 수 있다(형제 저장소 받기 · 파일이 든 폴더는 그
-#   자리에서 저장소로 선다). 「작업 폴더」 걸음이 놓은 것을 그 저장소의 가린 목록에 올린다 — 이미 올렸으면 바꿀 것이 없다(`Sync-WorkHide`).
-if ($script:WorkBundle) { Sync-WorkHide $script:WorkDir $script:WorkBundle.Hide }
 } catch { Write-StepFault $_ } finally {
 # ── 앞당겨 띄운 로그인 창을 거둔다 — 로그인 칸에 안 닿은 판(그 사이 git 이 안 닿았다 · 이 걸음이 도중에 멎었다)의 자리 ──────────────────
 # 로그인 칸이 답을 받았으면 비어 있어 아무것도 안 한다. 남았으면 저장소를 받을 길이 이미 끊긴 판이라 기다리지 않고 거두고 곁 파일을 지운다.
