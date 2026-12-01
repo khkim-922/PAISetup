@@ -1,0 +1,205 @@
+"""원장 목록 — 원장 파일에 받아 둔 원장마다 무엇으로 가르고(차원) 무엇을 더하나(값) · 한 달 크기를 뽑아 모델이 받기 전에 읽는 글 한 장을
+짓는다. 망에 닿지 않는다.
+
+부르는 꼴::
+
+    text = render(path, ledgers())     # 원장 파일 · 원장 정의 → 마크다운 한 장(``references/LEDGERS.md`` 의 몸)
+
+원장 정의(``ledgers.toml``)가 원장 이름 · 메뉴 이름 · 기간 꼴의 원본이고, 열 · 크기는 받아 둔 원장의 가장 나중 칸에서 잰다. 받는 시간은
+``fetch`` 가 여러 달을 한 번에 받은 판의 달 수 · 초(``_paces``)를 ``PACE_MONTHS`` 달 몫으로 고쳐 싣는다. 이 글은 어느
+원장을 받을지 고르는 데 쓴다 — 열마다 이름 · 값 수만 싣고, 값 보기는 갈래가 적은 분류 열(``FEW`` 까지)에만 단다. 고객 · 프로젝트 ·
+코드처럼 낱낱의 이름을 드는 열(``NAME_COLUMN``)은 값이 적어도 보기를 안 단다 — 고르는 데 안 쓰는 회사 자료다. 그 칸에서 값이 하나뿐인 열
+(년월 · 분기 따위)은 가르는 데 못 써 뺀다.
+"""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import sqlite3
+
+from bim_ledger import MONTHS, PACE_MONTHS, PACES, quoted
+SAMPLES = 3            # 분류 열마다 싣는 값 보기 수
+FEW = 15               # 값 보기를 다는 분류 열의 값 수 끝 — 넘으면 이름 열이라 값 수만 싣는다
+NAME_COLUMN = re.compile(r"고객|거래처|업체|PROJ|내역|코드|성명|사원|HNAME|EMP|자재$|계정$|오더$|전기일|일자")
+
+
+def profile(db: sqlite3.Connection, ledger: str) -> dict | None:
+    """원장 하나 — 받은 달 · 가장 나중 달의 줄 수 · 받는 시간(``_paces`` 의 (달 수, 초) 이나 None) · 열마다 (이름, 형, 서로 다른 값 수,
+    보기). 원장이 없으면 None."""
+    months = [m for (m,) in db.execute(f"SELECT month FROM {MONTHS} WHERE ledger = ? ORDER BY month", (ledger,))]
+    if not months:
+        return None
+    paced = db.execute(f"SELECT months, seconds FROM {PACES} WHERE ledger = ?", (ledger,)).fetchone()
+    last = months[-1]
+    rows = db.execute(f"SELECT COUNT(*) FROM {quoted(ledger)} WHERE _month = ?", (last,)).fetchone()[0]
+    cols = []
+    for _, name, kind, *_ in list(db.execute(f"PRAGMA table_info({quoted(ledger)})"))[1:]:
+        if kind == "REAL":
+            cols.append((name, "값", None, []))
+            continue
+        n = db.execute(f"SELECT COUNT(DISTINCT {quoted(name)}) FROM {quoted(ledger)} WHERE _month = ?", (last,)).fetchone()[0]
+        if n <= 1:
+            continue
+        seen = [] if n > FEW or NAME_COLUMN.search(name) else [str(v) for (v,) in db.execute(
+            f"SELECT DISTINCT {quoted(name)} FROM {quoted(ledger)} WHERE _month = ? AND {quoted(name)} IS NOT NULL ORDER BY 1 LIMIT {SAMPLES}", (last,))]
+        cols.append((name, "차원", n, seen))
+    return {"months": months, "rows": rows, "pace": paced, "columns": cols}
+
+
+def _period(spec: dict, months: list) -> str:
+    if not spec.get("month"):
+        return "기간 없음 — 한 칸"
+    span = f" · {spec['span']} 달씩 한 번에" if int(spec.get("span", 1)) > 1 else ""
+    got = f"{months[0][:4]}-{months[0][4:]} ~ {months[-1][:4]}-{months[-1][4:]}" if months else "안 받음"
+    return f"달마다{span} · 이 PC 에 받은 달 {got}"
+
+
+def _size(p: dict, timeless: bool) -> str:
+    """한 칸 줄 수와 받는 시간 — 「9,678 줄 · 6 달 약 21 초」 · 기간 없는 원장은 「한 번 약 6 초」. 잰 판이 없으면 그렇게 말한다."""
+    if p["pace"] is None:
+        took = "시간 안 잼"
+    else:
+        n, s = p["pace"]
+        s = s if timeless else s / n * PACE_MONTHS
+        took = ("한 번" if timeless else f"{PACE_MONTHS} 달") + (f" 약 {s:.0f} 초" if s < 120 else f" 약 {s / 60:.0f} 분")
+    return f"{p['rows']:,} 줄 · {took}"
+
+
+def _column(name: str, role: str, n, seen: list) -> str:
+    if role == "값" or n is None:
+        return f"`{name}`"
+    if not seen:
+        return f"`{name}` {n:,}"
+    return f"`{name}` {n}({' · '.join(seen)}{' …' if n > len(seen) else ''})"
+
+
+MENU = re.compile(r"^[《〈]([^》〉]+)[》〉]")
+SHARED = 2             # 열 색인에 싣는 열 — 이만큼 넘는 원장에 같은 이름으로 서는 열(원장을 잇거나 같은 갈래로 견주는 열)
+
+
+def _menu(spec: dict) -> tuple[str, str]:
+    """원장 정의의 메뉴 이름 → (묶음, 묶음을 뗀 이름) — 「《원가》 당기제조원가 세부」 → (원가, 당기제조원가 세부)."""
+    title = spec.get("title", "")
+    m = MENU.match(title)
+    return (m.group(1), title[m.end():].strip()) if m else ("기타", title)
+
+
+def _map(specs: dict, profiles: dict) -> list:
+    """메뉴 지도 — 묶음마다 원장 이름과 메뉴 이름 · 기간 꼴 · 한 칸 줄 수 · 시간 한 줄."""
+    groups: dict[str, list] = {}
+    for name, spec in specs.items():
+        groups.setdefault(_menu(spec)[0], []).append(name)
+    out = ["## 메뉴 지도", ""]
+    for group, names in groups.items():
+        out.append(f"- **{group}**")
+        for name in names:
+            p, spec = profiles[name], specs[name]
+            size = _size(p, not spec.get("month")) if p else "안 받음"
+            when = "기간 없음" if not spec.get("month") else "달마다"
+            out.append(f"  - `{name}` {_menu(spec)[1]} — {when} · 한 칸 {size}")
+    return out + [""]
+
+
+CODE_HEAD = re.compile(r"^\(([^)\s]+)\)\s")         # 「(B100) 내화물」 · 「(KPJ10) 포스코-포항」 — 괄호 안이 코드
+CODE_MARK = re.compile(r"^(?:▶\s*)?\[[^\]]+\]\s*")    # 「▶ [투입] 1002959」 · 「[KR] 주식회사 포스코」 — 앞의 표지를 걷는다
+CODE_TAIL = re.compile(r"\s*[:(]|\s")                  # 「AA0001 : 임원-CEO」 · 「110101 (마그네시아소결)」 — 첫 빈칸 · 쌍점 · 괄호 앞까지가 코드
+JOIN_MIN = 0.9         # 기준과 코드가 이만큼 맞으면 「잇는다」, 그 아래는 「일부만」 — 다른 꼴 · 다른 범위의 값이다
+JOIN_SOME = 0.5
+JOIN_CODES = 3         # 기준 코드가 이만큼 안 되는 열(구분 · 잠금 · 차대구분 따위)은 잇는 열쇠가 아니라 뺀다
+
+
+def code(value) -> str:
+    """열 값 하나의 코드 — 원장마다 「AA0001 : 임원-CEO」 · 「AA0001」 처럼 꼴이 달라도 같은 코드가 나온다."""
+    text = str(value).strip()
+    m = CODE_HEAD.match(text)
+    if m:
+        return m.group(1)
+    return CODE_TAIL.split(CODE_MARK.sub("", text), maxsplit=1)[0]
+
+
+def _codes(db: sqlite3.Connection, ledger: str, column: str, month: str) -> set:
+    rows = db.execute(f"SELECT DISTINCT {quoted(column)} FROM {quoted(ledger)} WHERE _month = ? AND {quoted(column)} IS NOT NULL", (month,))
+    return {c for (v,) in rows if (c := code(v))}
+
+
+def _against(codes: dict, base: str) -> list:
+    """원장마다 (원장, 코드 수, 그 코드 가운데 ``base`` 에도 있는 몫)."""
+    return [(n, len(codes[n]), len(codes[n] & codes[base]) / len(codes[n])) for n in codes if n != base]
+
+
+def joins(db: sqlite3.Connection, profiles: dict) -> list:
+    """여러 원장에 같은 이름으로 서는 가르는 열마다 (열, 기준 원장, 기준 코드 수, [(원장, 코드 수, 맞는 몫)]) — 맞는 몫은 그 원장의
+    코드 가운데 기준에도 있는 것의 몫이다. 기준은 가장 많은 원장의 코드가 「잇는다」로 서는 원장이고(같으면 코드가 많은 쪽), 그렇게도
+    잇는 원장이 없는 열은 뺀다 — 같은 이름이 원장마다 다른 뜻인 열(``구분`` 따위)이다."""
+    where: dict[str, list] = {}
+    for name, p in profiles.items():
+        for col, role, *_ in (p or {}).get("columns", []):
+            if role == "차원":
+                where.setdefault(col, []).append(name)
+    out = []
+    for col, names in where.items():
+        if len(names) <= SHARED:
+            continue
+        codes = {n: _codes(db, n, col, profiles[n]["months"][-1]) for n in names if profiles[n]}
+        codes = {n: c for n, c in codes.items() if c}
+        base = max(codes, key=lambda b, c=codes: (sum(s >= JOIN_MIN for *_, s in _against(c, b)), len(c[b])))
+        rest = _against(codes, base)
+        if len(codes[base]) >= JOIN_CODES and any(s >= JOIN_MIN for *_, s in rest):
+            out.append((col, base, len(codes[base]), rest))
+    return sorted(out, key=lambda x: (-len(x[3]), x[0]))
+
+
+def _index(joined: list) -> list:
+    """열 → 원장 — 열마다 기준 원장과, 코드로 잇는 원장 · 일부만 맞는 원장 · 안 맞는 원장."""
+    out = ["## 열 → 원장", "",
+           "여러 원장에 같은 이름으로 서는 가르는 열이다. 값은 원장마다 「AA0001 : 임원-CEO」 · 「AA0001」 · 「(B100) 내화물」 처럼 꼴이",
+           "달라, 잇거나 견줄 때는 앞의 코드(괄호 안 · 첫 빈칸이나 쌍점 앞)로 맞춘다. 맞는 몫은 그 원장의 코드 가운데 기준 원장에도 있는 것이다 —",
+           f"「잇는다」는 {JOIN_MIN:.0%} 이상, 「일부만」은 {JOIN_SOME:.0%} 이상이고, 그 아래는 같은 이름의 다른 값이라 잇지 않는다.", ""]
+    for col, base, n, rest in joined:
+        good = [f"`{r}`" for r, _, s in rest if s >= JOIN_MIN]
+        some = [f"`{r}` {s:.0%}" for r, _, s in rest if JOIN_SOME <= s < JOIN_MIN]
+        none = [f"`{r}`" for r, _, s in rest if s < JOIN_SOME]
+        out.append(f"- **`{col}`** — 기준 `{base}`({n:,} 코드)")
+        if good:
+            out.append("  - 잇는다: " + " · ".join(good))
+        if some:
+            out.append("  - 일부만: " + " · ".join(some))
+        if none:
+            out.append("  - 다른 값: " + " · ".join(none))
+    return out + [""]
+
+
+def _detail(specs: dict, profiles: dict) -> list:
+    """원장 자세히 — 원장마다 절 하나: 기간 · 받은 달 · 한 칸 줄 수 · 시간 · 더하는 값 · 가르는 열(값 수 · 분류 열은 보기)."""
+    out = ["## 원장 자세히", ""]
+    for name, spec in specs.items():
+        p = profiles[name]
+        out += [f"### `{name}` — {spec.get('title', '')}", ""]
+        if p is None:
+            out += [f"- {_period(spec, [])} · 열은 받은 뒤에 안다", ""]
+            continue
+        out.append(f"- {_period(spec, p['months'])} · 한 칸 {_size(p, not spec.get('month'))}")
+        out.append("- 더하는 값: " + (" · ".join(_column(*c) for c in p["columns"] if c[1] == "값") or "없음"))
+        out.append("- 가르는 열: " + " · ".join(_column(*c) for c in p["columns"] if c[1] == "차원"))
+        out.append("")
+    return out
+
+
+HEAD = f"""# 원장 목록
+
+어느 원장을 받을지 · 받은 원장을 무엇으로 잇고 가를지 고를 때 앞에서부터 읽는다 — 메뉴 지도에서 후보 원장을 좁히고, 가르거나 이을
+열이 정해졌으면 「열 → 원장」에서 그 열이 실제로 이어지는 원장을 찾고, 고른 원장만 「원장 자세히」에서 값 · 열을 본다. 받는 시간은
+이 원장을 받은 PC 에서 {PACE_MONTHS} 달을 한 번에 받은 판의 시간이고(기간 없는 원장은 한 번 받는 시간), 줄 수는 원장 파일 크기의 어림이다. 이 글은 `bim.py catalog` 가 받아 둔 원장에서 짓는다 — 손으로 고치지 않는다.
+"""
+
+
+def render(path: pathlib.Path, specs: dict) -> str:
+    """원장 목록 한 장 — 메뉴 지도(고를 원장 좁히기) · 열 → 원장(이 갈래 · 이 값은 어디에 · 무엇으로 잇나) · 원장 자세히(고른 원장만)."""
+    db = sqlite3.connect(f"file:{pathlib.Path(path).as_posix()}?mode=ro", uri=True)
+    try:
+        profiles = {name: profile(db, name) for name in specs}
+        joined = joins(db, profiles)
+    finally:
+        db.close()
+    return HEAD + "\n" + "\n".join(_map(specs, profiles) + _index(joined) + _detail(specs, profiles)).rstrip() + "\n"

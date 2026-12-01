@@ -8,7 +8,8 @@
 ``Person.label`` 은 ``ep_command.people_of`` · ``distinct`` 가 낸 사람에서 부르는 메서드다. ``Person`` 의 칸(사람 파일의 칸 그대로와
 ``where``), ``run_hand`` 가 내는 ``Ran`` 의 칸(``code`` · ``answer`` · ``said``), ``NoSession.got`` 이 드는 ``Attached`` 의 칸(``code`` ·
 ``said``), ``Redirected.location`` · ``Stop`` 의 ``code`` · ``kind`` 는 내준 이름이 내는 답의 꼴이라 그 칸이 약속이다 — 다른 스킬이 지어
-넘기는 ``Start`` · ``Change`` · ``NotYet`` 의 칸도 같다. 이 파일은 표만 든다 — 아무 코드도 싣지 않고 아무 명령 · 검사도 이 파일을 싣지 않는다.
+넘기는 ``Start`` · ``Change`` · ``NotYet`` 의 칸도 같다. ``AppSession`` 은 물려받는 꼴이라 그 클래스 값 · 칸(``jar`` · ``user``) · 메서드와 앱 손이
+짓는 ``enter`` · ``alive`` 의 꼴이 약속이다. 이 파일은 표만 든다 — 아무 코드도 싣지 않고 아무 명령 · 검사도 이 파일을 싣지 않는다.
 """
 
 HANDED_OUT = {
@@ -20,7 +21,7 @@ HANDED_OUT = {
                       "people_mails", "people_of", "pick_start", "print_answer", "refuse_end", "refuse_foreign", "refuse_missing", "refuse_not_yet", "size",
                       "split_addresses", "stamp", "stamp_of", "text_file", "text_lines", "today_word", "utf8_out", "weekday_help", "weeks_word",
                       "word_answer", "Person.label"),
-    "ep_session.py": ("AppError", "DEFAULT_FILE", "DOMINO_SERVER", "ECM_HANDOFF", "ECM_MAIN_PAGE", "ECM_URL", "NOT_LOGGED_IN", "NO_EDGE", "NoNode",
+    "ep_session.py": ("AppError", "AppSession", "DEFAULT_FILE", "DOMINO_SERVER", "ECM_HANDOFF", "ECM_MAIN_PAGE", "ECM_URL", "NOT_LOGGED_IN", "NO_EDGE", "NoNode",
                       "NoSession", "NotOpened", "OK", "OPENED_IN_ORDINARY", "OPENED_IN_SESSION", "ORDINARY_MISSING", "ORDINARY_STOOD", "OUT_BYTES", "Redirected", "SSO_FIELDS", "SSO_HANDOVER", "SSO_PAGES", "SessionExpired",
                       "SessionMissing", "TimedOut", "known_file", "load_jar", "open_for_person", "opener", "ordinary_login", "run_hand", "session_first", "squash", "sso_fields"),
     "edge_cdp.js": ("edgeLine", "framesOf", "sleep", "waitFor"),

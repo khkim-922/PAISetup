@@ -68,8 +68,8 @@ BRIEF_TRY_GAP_MIN = 5                    # 판이 답을 안 준 주기에 손�
                                          # 촘촘히 안 묻는다. 분 단위로 잰다: 작업은 정각 분에 깨우고 프로세스가 뜨는 데 몇십 초가 들어, 초까지 재면
                                          # 5분마다의 판이 한 판씩 건너뛴다
 # 스스로 로그인 — 보고 시각을 건 PC 에서(시각을 건 것이 곧 이 로그인이다 · 따로 켜는 값은 없다), 보고 시각의 띄우기 앞에 형제 스킬 ep-login 의 입구를 사람 없는 꼴로 부른다: 그날 첫 시각에 한 번
-# (세션이 살았어도), 뒤 시각은 세션이 끊겨 있을 때 그 칸에서 한 번. 보고 시각 사이의 판은 안 부른다 — 로그인하는 순간 사람의 평소 Edge 에서
-# 메일 · 일정 창이 닫히고 EP 포털이 죽어, 그 값을 보고 시각에만 치른다
+# (세션이 살았어도), 뒤 시각은 세션이 끊겨 있을 때 그 칸에서 한 번. 보고 시각 사이의 판은 안 부른다 — 로그인하는 순간 사람이 평소 Edge 에
+# 띄워 둔 메일 · 일정 화면과 EP 포털이 눌러도 안 되게 끊겨, 그 값을 보고 시각에만 치른다
 LOGIN_ENTRANCE = ("scripts", "ep_login.js")   # 그 스킬의 입구 — 받아 보고, 안 서면 평소 Edge 에서 먼저 · 이어 제 창을 띄워 통합 인증으로
                                               # 세운다(명령으로만 부른다)
 LOGIN_ENTRANCE_ENV = "EP_LOGIN_ENTRANCE"  # 검사가 입구를 대역으로 바꿀 때만 준다
@@ -80,7 +80,7 @@ LOGIN_SAID_CHARS = 200                    # status 가 옮겨 보이는 입구�
 # 돌려주기 — 시계가 끊긴 세션 위에서 스스로 로그인한 판(그 로그인이 사람의 평소 Edge 의 EP 포털을 죽였다)은 그 보고가 끝나고 그 뒤 이만큼 지나
 # 처음 도는 판에 같은 입구의 돌려주는 문을 사람 없는 꼴로 한 번 부른다 — 평소 Edge 에 로그인을 다시 열고 쓸모가 끝난 EP 탭을 닫는다. 보고 창의
 # 「일정에 넣기」가 그 사이 그 세션에서 넣을 틈이다. 언제 부르고 언제 안 부르나는 `references/DESIGN.md` 「사람의 로그인을 돌려준다」가 든다
-from brief_const import GIVE_BACK_AFTER_MIN  # noqa: E402,F401 — 값의 자리는 바탕(보고 창의 말도 같은 값을 읽는다)
+from brief_const import GIVE_BACK_AFTER_MIN, CUT_SCREENS  # noqa: E402,F401 — 값 · 말의 자리는 바탕(보고 창의 말도 같은 것을 읽는다)
 GIVE_BACK_ARGS = ("--give-back", "--unattended")   # 그 문의 끝 줄(종료 0) — 꼴은 ep-login 입구의 머리말이 든다(닫은 합은 `closed=` 칸)
 from brief_const import GIVE_BACK_TIMEOUT_S  # noqa: E402,F401 — 돌려주는 문 한 번의 시한(값의 자리는 바탕)
 GIVE_BACK_TASK_XML = "daily-brief-give-back.xml"   # 돌려줄 때에 한 번 깨는 작업의 정의 파일(작업 스케줄러에 건네고 남는다 — 다음에 덮어쓴다)

@@ -298,6 +298,9 @@ class App:
                 raise SessionExpired(f"결재 앱이 세션을 안 받았다({exc.location}) — 사내 세션이 끊겼다") from exc
             raise AppError(f"결재 앱이 {path} 를 다른 곳으로 넘겼다({exc.location})") from exc
         except urllib.error.HTTPError as exc:
+            # 끊긴 세션에는 넘길 곳(Location) 없는 302 가 온다 — 넘김 처리기를 안 타고 HTTPError 로 온다
+            if 300 <= exc.code < 400 and not exc.headers.get("Location"):
+                raise SessionExpired(f"결재 앱이 넘길 곳 없는 {exc.code} 를 냈다({path}) — 사내 세션이 끊겼다") from exc
             raise AppError(f"결재 앱이 {exc.code} 로 거절했다: {path}") from exc
         except (urllib.error.URLError, OSError) as exc:
             raise AppError(f"결재 앱에 못 닿았다: {exc}") from exc

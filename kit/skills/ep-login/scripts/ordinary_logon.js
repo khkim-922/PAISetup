@@ -170,12 +170,13 @@ async function lookForPortal(eye) {
   }
 }
 
-// 눈에 줄 환경값 — 볼 프로필 · 포털과 로그인 화면의 호스트 · 포털 제목(로그인 화면의 제목과 다를 때만 — 같으면 로그인 화면의 탭을 포털로 읽는다)
+// 눈에 줄 환경값 — 볼 프로필 · 포털과 로그인 화면의 호스트 · 포털 제목(로그인 화면의 제목과 다를 때만 — 같으면 로그인 화면의 탭을 포털로 읽는다) ·
+// 답 하나의 시한(눈의 close 가 그 안에서 상태를 기다린다)
 function eyeSelect() {
   const titles = readTitles();
   const title = titles.portal && titles.portal !== titles.login ? titles.portal : '';
   return { EP_ORDINARY_PROFILE: ordinaryProfile(), EP_TAB_PORTAL: hostOf(cfg.portal), EP_TAB_LOGIN: cfg.loginHosts.join(','), EP_TAB_TITLE: title,
-    EP_TAB_LOGIN_TITLE: titles.login && titles.login !== titles.portal ? titles.login : '' };
+    EP_TAB_LOGIN_TITLE: titles.login && titles.login !== titles.portal ? titles.login : '', EP_EYE_LOOK_S: String(PLACES.eye_look_s) };
 }
 
 const NO_KEY = '-';                   // EP_LOGON_KEY 에 이 값을 주면 열쇠가 없는 PC 를 흉내 낸다

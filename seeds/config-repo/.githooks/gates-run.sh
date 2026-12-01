@@ -15,6 +15,7 @@
 #     [pre-commit] · [commit-msg] · [pre-push]   단계마다 켤 조각 이름
 #     [when]    `이름 = 글롭 …` — 그 조각이 지키는 경로. 이 판에서 바뀐 경로가 하나도 안 걸리면 안 띄운다
 #     [alone]   이름 — 다른 조각과 같이 돌면 안 되는 조각. 혼자 돈다
+#     [fresh]   `이름 = 까닭` — 도장을 안 믿고 늘 새로 도는 조각. 절이 서야(비어 있어도) 그 저장소에서 도장을 쓴다(아래 「도장」)
 # 검사가 늘면 조각을 더하고 선언에 한 줄을 적는다. 이 파일을 고치는 것은 새 계약이
 # 필요할 때뿐이다 (도구 선언 tools.conf 와 같은 결 · claude-config 0004).
 #
@@ -87,6 +88,19 @@
 #   같다. GATES_JOBS=1 이거나 다른 셸(dash)이면 차례로 띄우고 출력을 그대로 흘린다.
 #   ⚠ [alone] 의 조각은 앞이 다 끝난 뒤 혼자 돌고, 그것이 끝나야 다음이 뜬다 — 같은 자리(고정 임시 파일 ·
 #     잠금 · 포트)를 쓰는 조각이다. 러너는 그 자리를 스스로 모른다
+#
+# ── 도장 ─────────────────────────────────────────────────────────────────────
+#   띄울 조각마다 지문을 내어(곁의 도장 손 `gate-stamp.py`) 같은 지문의 마지막 판정이 그날의 초록이면 안 띄우고 「앞서 쟀다」
+#   줄에 이름과 잰 시각을 댄다. 돈 조각은 판정을 지문과 함께 남긴다 — 손으로 몸통을 부른 판(`sh .githooks/pre-commit`)이 남긴
+#   도장을 뒤의 커밋이, 막힌 커밋의 도장을 다시 친 커밋이 읽는다. 지문의 입력: 단계 · 조각 파일 · 이 러너 · 선언 · 바뀐 경로
+#   목록 · 조각에 넘길 인자(파일이면 그 바이트) · 저장소의 작업 트리가 보는 판(HEAD 커밋 · 색인 — 훅이 준 색인 그대로 · 색인과
+#   다른 파일과 무시 안 된 새 파일의 바이트) · 러너가 저장소 밖에 서면 그쪽 저장소의 판.
+#   ⚠ **조각이 무엇을 읽는지 러너는 모른다** — 그래서 저장소 판 전부를 입력으로 든다. 한 글자만 바뀌어도 다 다시 돈다. 저장소와
+#     러너 자리 밖을 읽는 조각(형제 저장소 · 홈 · 배포본 작업 나무)은 선언 [fresh] 에 까닭과 함께 적어 늘 돌게 한다.
+#   ⚠ **[fresh] 절이 없는 저장소는 도장을 안 쓴다** — 그 절이 「이 저장소의 조각이 무엇을 읽나를 가렸다」는 표지다. 가리지 않은
+#     저장소에서 밖을 읽는 조각이 말없이 믿히지 않게.
+#   ⚠ 도는 사이 입력이 바뀌면(조각이 나무에 쓴다 · 곁에서 고친다) 그 판의 도장은 안 남기고 이름을 댄다. 빨강 · 못 잰 것도 남겨
+#     같은 지문의 앞선 초록을 덮는다. GATES_FRESH=1 이면 도장을 안 믿는다(남기기는 한다). 도장 손 · 파이썬이 없으면 다 돈다.
 #
 # ── 시간 ─────────────────────────────────────────────────────────────────────
 #   돈 조각마다 걸린 시간과 「모두 N초 · 기다린 것 M초 — 오래 걸린 셋」을 꼬리에 낸다 — 어디서 시간이 드나를
@@ -194,6 +208,20 @@ _GATES_RETIRED=' markdown commit-format shell-syntax rule-globs agy-desktop-proj
 
 # gate_retired <이름> — 걷은 조각이면 0.
 gate_retired() { case "$_GATES_RETIRED" in *" $1 "*) return 0 ;; esac; return 1; }
+
+# gates_fresh <선언파일> — 판정 도장을 쓰나와 안 믿을 이름. 0 = 쓴다(_gates_fresh 에 「 이름 이름 … 」) · 1 = 안 쓴다([fresh] 절이 없다).
+#   절이 서야(비어 있어도) 그 저장소에서 도장을 쓴다 — 뜻은 머리말 「도장」. 도장을 쓰는 문(러너 · 스킬 검사 · tool-homes · 뽑기)이 다 이것을 묻는다.
+gates_fresh() {
+    _gates_fresh=' '
+    grep -Eq '^[[:space:]]*\[fresh\][[:space:]]*(#.*)?.?$' "$1" 2>/dev/null || return 1
+    while IFS= read -r _gf_l; do
+        [ -n "$_gf_l" ] || continue
+        _gf_l=${_gf_l#fresh }; _gates_fresh="$_gates_fresh${_gf_l%% = *} "
+    done <<EOF
+$(_gates_conf "$1" fresh 1)
+EOF
+    return 0
+}
 
 # _gates_now — 지금을 마이크로초로 _gn 에 둔다. 못 재면 빈 값.
 _gates_now() {
@@ -313,6 +341,94 @@ _gates_times() {
     printf '· 모두 %s초 · 기다린 것 %s초(%s) — 오래 걸린 셋:%s\n' "$_gss" "$_gs" "$_gjobs_used" "${_gtop# ·}" >&2
 }
 
+# _gates_stamp_look [조각에 넘길 인자…] — 띄울 조각마다 지문을 내고 같은 지문의 초록 도장이 있는 조각을 「앞서 쟀다」(seen)로 돌린다.
+#   뜻은 머리말 「도장」. 둔다: _stamp — 도장을 쓰나(빈 값 = 안 쓴다) · _gkey_<i> — 조각의 지문 · _seen · _nseen · _stampwhy.
+#   읽는 것: _conf · _home · _tmpd · _gn_n · _gnm_<i> · _gf_<i> · _gst_<i> · GATES_CHANGED · GATES_FRESH.
+_gates_stamp_look() {
+    _stamp=''; _seen=''; _nseen=0; _stampwhy=''
+    gates_fresh "$_conf" || return 0
+    _gsp="$_home/gate-stamp.py"
+    _gpysh="$_home/../seeds/check/_check/_py.sh"
+    [ -n "$_tmpd" ] || { _stampwhy='임시 자리를 못 만들어 도장 없이 다 돌렸다'; return 0; }
+    if [ ! -f "$_gsp" ] || [ ! -f "$_gpysh" ]; then
+        _stampwhy="도장 손($_gsp)이나 파이썬 고르개를 못 찾아 도장 없이 다 돌렸다"; return 0
+    fi
+    # shellcheck disable=SC1090 # 파이썬 고르개의 자리는 러너 곁에서 정해진다
+    _gpy=$(. "$_gpysh" 2>/dev/null && printf '%s' "$PY") || _gpy=''
+    [ -n "$_gpy" ] || { _stampwhy='파이썬이 없어 도장 없이 다 돌렸다'; return 0; }
+    # 러너가 저장소 밖(홈 씨앗 · 붙은 설정 저장소)에 서면 조각이 그쪽 파일도 읽는다 — 그 판도 입력이다.
+    _gout=''
+    case "$(cd "$_home" 2>/dev/null && pwd -P)/" in
+        "$(cd "$PROJECT_DIR" 2>/dev/null && pwd -P)"/*) ;;
+        *) _gout="	w=$_home" ;;
+    esac
+    _gchg="	s=바뀐 경로 없음"
+    [ -z "${GATES_CHANGED:-}" ] || _gchg="	f=$GATES_CHANGED"
+    _gargs="	s=args"
+    # 파일인 인자는 바이트만 든다 — 경로는 작업 나무마다 달라(메시지 파일) 같은 바이트의 도장을 못 읽게 한다
+    for _ga in "$@"; do
+        if [ -f "$_ga" ]; then _gargs="$_gargs	f=$_ga"; else _gargs="$_gargs	s=$_ga"; fi
+    done
+    : >"$_tmpd/stamp.spec"
+    _gi=0
+    while [ "$_gi" -lt "$_gn_n" ]; do
+        _gi=$((_gi + 1))
+        eval "_g=\$_gnm_$_gi _f=\$_gf_$_gi _st=\$_gst_$_gi _gkey_$_gi=-"
+        [ "$_st" = run ] || continue
+        case "$_gates_fresh" in *" $_g "*) continue ;; esac
+        printf 'piece/%s\ts=%s\tf=%s\tf=%s\tf=%s%s%s%s\tw=%s\n' "$_g" "$_stage" "$_f" "$_home/gates-run.sh" "$_conf" \
+            "$_gchg" "$_gargs" "$_gout" "$PROJECT_DIR" >>"$_tmpd/stamp.spec"
+    done
+    [ -s "$_tmpd/stamp.spec" ] || return 0
+    if ! "$_gpy" -X utf8 -I "$_gsp" look "$_tmpd/stamp.spec" >"$_tmpd/stamp.look" 2>/dev/null; then
+        _stampwhy='도장 손이 지문을 못 내 도장 없이 다 돌렸다'; return 0
+    fi
+    _stamp=1
+    while IFS='	' read -r _gname _gkey _gat _gsec; do
+        _g=${_gname#piece/}
+        _gi=0
+        while [ "$_gi" -lt "$_gn_n" ]; do
+            _gi=$((_gi + 1))
+            eval "[ \"\$_gnm_$_gi\" = \"\$_g\" ]" || continue
+            eval "_gkey_$_gi=\$_gkey"
+            # GATES_FRESH=1 이면 도장을 안 믿는다(남기기는 한다) — 틀린 초록이 의심될 때 다시 재는 길이다.
+            # ⚠ 믿는 것은 시각이 선 줄뿐이다 — 「-」 · 빈 값 · 줄끝 글자(CR) 따위를 「있다」로 읽으면 없는 도장을 믿는다.
+            case "$_gat" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' '*) ;; *) _gat='' ;; esac
+            if [ -n "$_gat" ] && [ "${GATES_FRESH:-}" != 1 ]; then
+                eval "_gst_$_gi=seen"
+                _seen="$_seen $_g(${_gat#* })"; _nseen=$((_nseen + 1)); _nrun=$((_nrun - 1))
+            fi
+            break
+        done
+    done <"$_tmpd/stamp.look"
+}
+
+# _gates_stamp_put — 돈 조각의 판정을 도장으로 남긴다. 도는 사이 입력이 바뀐 조각은 안 남기고 이름을 댄다(_stampwhy).
+#   읽는 것: _stamp · _tmpd · _gn_n · _gnm_<i> · _gst_<i> · _gkey_<i> · _grc_<i> · _gtm_<i> · _gsp · _gpy.
+_gates_stamp_put() {
+    [ -n "$_stamp" ] || return 0
+    : >"$_tmpd/stamp.put"
+    _gi=0
+    while [ "$_gi" -lt "$_gn_n" ]; do
+        _gi=$((_gi + 1))
+        _grc=''; _gt=0
+        eval "_g=\$_gnm_$_gi _st=\$_gst_$_gi _gkey=\${_gkey_$_gi:--} _grc=\${_grc_$_gi:-} _gt=\${_gtm_$_gi:-0}"
+        [ "$_st" = run ] && [ "$_gkey" != - ] || continue
+        case "$_grc" in ''|*[!0-9]*) continue ;; esac
+        printf 'piece/%s\t%s\t%s\t%s\n' "$_g" "$_gkey" "$_grc" "$((_gt / 1000000)).$((_gt % 1000000 / 100000))" >>"$_tmpd/stamp.put"
+    done
+    [ -s "$_tmpd/stamp.put" ] || return 0
+    _gnot=''
+    if "$_gpy" -X utf8 -I "$_gsp" put "$_tmpd/stamp.spec" "$_tmpd/stamp.put" >"$_tmpd/stamp.not" 2>/dev/null; then
+        while IFS='	' read -r _gname _gwhy; do
+            _gnot="$_gnot ${_gname#piece/}($_gwhy)"
+        done <"$_tmpd/stamp.not"
+        [ -z "$_gnot" ] || _stampwhy="도장을 안 남겼다:$_gnot — 다음 판에 다시 돈다"
+    else
+        _stampwhy='도장 손이 도장을 못 써 이 판의 판정을 안 남겼다'
+    fi
+}
+
 # run_gates <절> [조각에 넘길 인자…]
 run_gates() {
     _stage="$1"; shift
@@ -338,6 +454,7 @@ run_gates() {
     _home="${GATES_DIR:-$PROJECT_DIR/.githooks}"
 
     _fail=0; _cant=''; _ran=0; _skip=''; _nskip=0; _plan=''; _tmpd=''; _retired=''; _red=''; _redat=''
+    _stamp=''; _seen=''; _nseen=0; _stampwhy=''
     _gates_now; _gw0=$_gn
 
     # 저장소 조각 폴더와 러너 곁이 같은 자리인가 — 같으면(설정 저장소 자신) 가림을 잴 까닭이 없다.
@@ -426,16 +543,19 @@ EOF
         _nrun=0
     fi
 
+    # 조각의 출력 · 도장 명세를 받아 둘 자리 — 같이 띄우는 판은 이것이 있어야 하고, 차례로 도는 판은 없어도 돈다(도장만 빠진다).
+    if [ -z "$_tmpd" ] && [ "$_nrun" -gt 0 ]; then
+        _tmpd=$(mktemp -d 2>/dev/null) || _tmpd=''
+    fi
+    # 도장 — 같은 입력으로 그날 이미 초록인 조각은 안 띄운다(뜻은 머리말 「도장」).
+    [ "$_nrun" -eq 0 ] || _gates_stamp_look "$@"
+
     # 같이 띄우나 — 수 · 셸 · 시계 · 띄울 조각이 둘 이상인가.
     _jobs=${GATES_JOBS:-$_GATES_JOBS_DEFAULT}
     case "$_jobs" in ''|*[!0-9]*|0) _jobs=$_GATES_JOBS_DEFAULT ;; esac
     _pool=''
     if [ "$_jobs" -gt 1 ] && [ "$_nrun" -gt 1 ] && [ -n "${EPOCHREALTIME:-}" ]; then
         case "${BASH_VERSION:-}" in 5.[1-9]*|[6-9].*|[1-9][0-9].*) _pool=1 ;; esac
-    fi
-    # 조각의 출력을 받아 둘 자리 — 같이 띄우는 판은 이것이 있어야 하고, 차례로 도는 판은 없어도 돈다.
-    if [ -z "$_tmpd" ] && [ "$_nrun" -gt 0 ]; then
-        _tmpd=$(mktemp -d 2>/dev/null) || _tmpd=''
     fi
     [ -n "$_tmpd" ] || _pool=''
 
@@ -448,7 +568,7 @@ EOF
                 eval "_g=\$_gnm_$_next _f=\$_gf_$_next _st=\$_gst_$_next _sh=\$_gsh_$_next"
                 _o="$_tmpd/$_next.out"
                 case "$_st" in
-                    skip) eval "_gdn_$_next=1 _grc_$_next=skip"; _next=$((_next + 1)); continue ;;
+                    skip|seen) eval "_gdn_$_next=1 _grc_$_next=skip"; _next=$((_next + 1)); continue ;;
                     gone) _gates_msg_gone "$_g" >"$_o"; eval "_gdn_$_next=1 _grc_$_next=gone"; _next=$((_next + 1)); continue ;;
                 esac
                 case "$_alone" in
@@ -506,7 +626,7 @@ EOF
             _gi=$((_gi + 1))
             eval "_g=\$_gnm_$_gi _f=\$_gf_$_gi _st=\$_gst_$_gi _sh=\$_gsh_$_gi"
             case "$_st" in
-                skip) continue ;;
+                skip|seen) continue ;;
                 gone) _gates_msg_gone "$_g" >&2; _cant="$_cant $_g"; continue ;;
                 nogit) _cant="$_cant $_g"; continue ;;
             esac
@@ -529,18 +649,23 @@ EOF
                 _at=''
             fi
             [ -n "$_t0" ] && [ -n "$_gn" ] && eval "_gtm_$_gi=\$((_gn - _t0))"
+            eval "_grc_$_gi=\$_rc"
             _gates_judge "$_g" "$_rc" "$_at"
         done
     fi
 
-    # 안 띄운 것 · 고르지 못한 까닭 · 못 잰 것을 판정 곁에 찍는다.
+    _gates_stamp_put
+
+    # 안 띄운 것 · 앞서 잰 것 · 고르지 못한 까닭 · 못 잰 것을 판정 곁에 찍는다.
     # ⚠ 못 잰 까닭은 조각이 이미 제 줄로 냈다 — 여기는 **목록**만 든다. 러너가 까닭을 짐작해 적으면
     #   도구는 있는데 못 잰 자리에서 그 문장이 거짓이 된다.
     [ -z "$_skip" ] || printf '· 안 돌렸다 %s개 — 바뀐 경로가 지키는 자리([when]) 밖이다:%s\n' "$_nskip" "$_skip" >&2
+    [ -z "$_seen" ] || printf '· 앞서 쟀다 %s개 — 같은 입력으로 오늘 이미 초록이다(판정 도장 · 괄호는 잰 시각):%s\n' "$_nseen" "$_seen" >&2
+    [ -z "$_stampwhy" ] || printf '· %s\n' "$_stampwhy" >&2
     [ -z "$_plan" ] || printf '· %s\n' "$_plan" >&2
     [ -z "$_gwhy" ] || printf '· 조각을 안 띄웠다 — %s\n' "$_gwhy" >&2
     [ -z "$_cant" ] || printf '· 못 쟀다:%s — 위 까닭을 본다. 초록은 여기까지다.\n' "$_cant" >&2
-    [ "$_ran" -gt 0 ] || [ -n "$_cant" ] || [ -n "$_skip" ] || [ -n "$_retired" ] ||
+    [ "$_ran" -gt 0 ] || [ -n "$_cant" ] || [ -n "$_skip" ] || [ -n "$_retired" ] || [ -n "$_seen" ] ||
         printf '· [%s] 절에 켜진 조각이 없다 — 이 단계는 아무것도 안 잰다.\n' "$_stage" >&2
     _gates_times
 

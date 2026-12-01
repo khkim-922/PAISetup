@@ -14,6 +14,9 @@
 #   · 검사의 검사는 막는 문 어디에도 못 선다 — 그 층은 정기적으로 돌고 막지 않고 알린다(3 절). 게이트의 문은 셋 다 막는다
 #   · 네 절([layer] · [when] · [always] · [alone])에 적힌 이름은 다 켠 조각이다 — 오타면 선언한 사람만 속는다
 #   · [when] 의 글롭과 [always] 의 까닭은 비지 않는다 — 러너는 빈 [when] 을 「늘 돈다」로 읽는다
+#   · [fresh](판정 도장을 안 믿는 것)의 이름은 켠 조각이거나, `/` 가 들면 있는 스킬 검사 파일(`_check/skills/<스킬>/check_*.py`)이다.
+#     까닭은 비지 않는다. 검사 파일을 하나라도 적었으면 skill-checks 도 적는다 — 러너가 그 조각을 조각째 믿으면 적은 검사가 안 돈다.
+#     오타 한 줄이면 늘 돌아야 할 것이 그날의 초록으로 믿혀 조용히 지나간다
 #
 # ⚠ **못 재는 것** — 층 이름이 맞나(조각이 정말 그 층인가)와 무게(잰 시간)다. 층만으로는 무거운 조각이 커밋 문에 서는 것을
 #   못 가린다 — 러너 꼬리의 조각별 시간이 그 증거고, 문을 고르는 판단은 스킬 4 절이 든다. [when] 이 조각의 문보다 넓은가는
@@ -45,7 +48,7 @@ command -v _gates_conf >/dev/null 2>&1 ||
     { printf '· 게이트 선언 — 곁의 러너(%s)에 선언 파서가 없다 · 못 쟀다.\n' "$runner" >&2; exit 2; }
 
 # 줄마다 「절 이름 + 빈칸 + 본문」 — 선언 절은 본문이 「이름 = 값」으로 다듬어져 온다.
-found="$(_gates_conf "$conf" "pre-commit commit-msg pre-push layer when always alone" 1 |
+found="$(_gates_conf "$conf" "pre-commit commit-msg pre-push layer when always alone fresh" 1 |
     awk -v layers="$LAYERS" -v noblock="$NO_BLOCK" '
         BEGIN { n = split(layers, L, "|"); for (i = 1; i <= n; i++) known[L[i]] = 1 }
         {
@@ -79,6 +82,12 @@ found="$(_gates_conf "$conf" "pre-commit commit-msg pre-push layer when always a
             }
             for (j = 1; j <= m; j++) {
                 split(decl[j], kk, SUBSEP)
+                if (kk[1] == "fresh") {
+                    if (val_of["fresh", kk[2]] == "") emptyfresh = add(emptyfresh, kk[2])
+                    if (index(kk[2], "/")) { print "?검사 " kk[2]; files = 1 }
+                    else if (!(kk[2] in on)) strayfresh = add(strayfresh, kk[2])
+                    continue
+                }
                 if (!(kk[2] in on)) stray = add(stray, "[" kk[1] "] " kk[2])
             }
             if (nolayer != "")     print "[layer] 가 없다:" nolayer
@@ -90,10 +99,34 @@ found="$(_gates_conf "$conf" "pre-commit commit-msg pre-push layer when always a
             if (emptyalways != "") print "[always] 의 까닭이 비었다:" emptyalways
             if (stray != "")       print "켠 조각이 아닌 이름:" stray " — 오타거나 걷은 조각의 남은 줄이다"
             if (dup != "")         print "같은 절에 같은 이름이 두 줄이다:" dup " — 러너는 첫 줄만 읽으므로 덧붙인 줄은 아무것도 안 바꾼다"
+            if (strayfresh != "")  print "[fresh] 의 이름이 켠 조각이 아니다:" strayfresh " — 오타면 늘 돌아야 할 조각이 그날의 초록으로 믿힌다"
+            if (emptyfresh != "")  print "[fresh] 의 까닭이 비었다:" emptyfresh
+            if (files && !(("fresh", "skill-checks") in val_of)) print "[fresh] 에 스킬 검사 파일을 적었는데 skill-checks 가 없다 — 러너가 그 조각을 조각째 믿어 적은 검사가 안 돈다"
         }')" || { printf '· 게이트 선언 — 선언을 못 읽었다(%s) · 못 쟀다.\n' "$conf" >&2; exit 2; }
 
+# 검사 파일 이름 — 검사 자리 한 층의 `check_*.py` 로 담겨 있나(오타 · 옮긴 검사면 늘 돌아야 할 검사가 믿힌다). 작업 사본만 보지 않고
+#   색인에 있나도 본다 — 담지 않은 파일을 가리키는 선언이 커밋되면 클론 · 내보낸 푸시 나무에는 그 검사가 없다.
+nl='
+'
+rest=''
+while IFS= read -r _l; do
+    case "$_l" in
+        '?검사 '*)
+            _c=${_l#'?검사 '}
+            case "$_c" in
+                _check/skills/*/*/*) ;;
+                _check/skills/*/check_*.py)
+                    [ -f "$root/$_c" ] && git -C "$root" ls-files --error-unmatch -- "$_c" >/dev/null 2>&1 && continue ;;
+            esac
+            rest="${rest}[fresh] 의 검사 파일이 검사 자리 한 층의 담긴 check_*.py 가 아니다: $_c — 오타 · 옮긴 검사거나 아직 안 담았다$nl" ;;
+        ?*) rest="$rest$_l$nl" ;;
+    esac
+done <<EOF
+$found
+EOF
+found=${rest%"$nl"}
 [ -n "$found" ] || exit 0
-printf '✖ 게이트 선언(.githooks/gates.conf)이 켠 조각의 층 · 깨우는 길을 다 대지 않았다 —\n' >&2
+printf '✖ 게이트 선언(.githooks/gates.conf)에 어긋난 줄이 있다 —\n' >&2
 printf '%s\n' "$found" | sed 's/^/    · /' >&2
 printf '  뜻과 문법은 선언 머리말과 이 조각(gates.d/gate-decl.sh) 머리말이 든다.\n' >&2
 exit 1

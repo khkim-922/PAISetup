@@ -1,0 +1,103 @@
+"""모듈 사이 고리 · 손이 같은 단위의 손을 싣는 자리 · 단위를 넘는 싣기를 센다.
+
+줄(탭으로 가른 칸, 첫 칸이 갈래):
+- ``CYCLE``        서로 싣거나 서로 띄우는 대상 모듈 묶음 — 단위 · 모듈 수와 싣기 수(함수 안의 것) · 고리 안의 손 · 모듈들
+- ``HAND>HAND``    손(명령 파일)이 같은 단위의 손을 싣는다 — 자리 · 실리는 파일 · 가져간 이름 · 맨 위인가
+- ``FINGER>HAND``  손가락(명령 아닌 모듈)이 같은 단위의 손을 싣는다(위로 싣기) — 칸은 위와 같다
+- ``CROSS``        단위를 넘는 싣기 — 자리 · 싣는 쪽 임자 · 실리는 파일 · 꼴 · 가져간 이름. 싣는 쪽은 참조 나무 어디든 세고, 그 단위의 검사가
+  제 단위를 싣는 것과 띄우기(``run``)는 안 센다
+못 보는 것: 지어 낸 문자열로 싣기 · 변수에 든 경로, 프로세스로 띄우는 파이썬 · JS 의 부름, 점 소싱이 가져간 함수 이름.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from control import Control, no_rows, row_with
+from import_graph import Graph, graph_of
+from source_text import is_hand
+from sweep_base import Field
+
+
+def cycles(edges: dict[Path, set[Path]]) -> list[list[Path]]:
+    """강하게 이어진 묶음(Tarjan) 가운데 둘 넘는 것 — 묶음마다 자리 차례로."""
+    index: dict[Path, int] = {}
+    low: dict[Path, int] = {}
+    stack: list[Path] = []
+    on: set[Path] = set()
+    out: list[list[Path]] = []
+    counter = [0]
+
+    def visit(v: Path) -> None:
+        index[v] = low[v] = counter[0]
+        counter[0] += 1
+        stack.append(v)
+        on.add(v)
+        for w in sorted(edges.get(v, ())):
+            if w not in index:
+                visit(w)
+                low[v] = min(low[v], low[w])
+            elif w in on:
+                low[v] = min(low[v], index[w])
+        if low[v] == index[v]:
+            comp = []
+            while True:
+                w = stack.pop()
+                on.discard(w)
+                comp.append(w)
+                if w == v:
+                    break
+            if len(comp) > 1:
+                out.append(sorted(comp))
+
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), 10000))
+    for v in sorted(edges):
+        if v not in index:
+            visit(v)
+    return out
+
+
+def cycle_rows(fld: Field, g: Graph, hands: set[Path]) -> list[list[str]]:
+    """``CYCLE`` 줄 — 대상 모듈 사이의 싣기(띄우기도)로 이은 고리마다 하나."""
+    edges: dict[Path, set[Path]] = {}
+    for ld in g.loads:
+        if ld.src in g.target_set and ld.dst in g.target_set:
+            edges.setdefault(ld.src, set()).add(ld.dst)
+    rows = []
+    for comp in cycles(edges):
+        members = set(comp)
+        inside = [ld for ld in g.loads if ld.src in members and ld.dst in members]
+        held = sorted(p.name for p in comp if p in hands)
+        rows.append(["CYCLE", fld.owner(comp[0]), f"모듈 {len(comp)} · 싣기 {len(inside)}(함수 안 {sum(ld.lazy for ld in inside)})",
+                     "고리 안의 손: " + (", ".join(held) or "없음"), " ↔ ".join(p.name for p in comp)])
+    return rows
+
+
+def hand_rows(fld: Field, g: Graph, hands: set[Path]) -> list[list[str]]:
+    """``HAND>HAND`` · ``FINGER>HAND`` 줄 — 파이썬 · JS 모듈이 같은 단위의 손을 싣는 자리."""
+    return [["HAND>HAND" if ld.src in hands else "FINGER>HAND", f"{fld.rel(ld.src)}:{ld.line}", fld.rel(ld.dst), ld.names_cell(),
+             "함수 안" if ld.lazy else "맨 위"]
+            for ld in g.loads
+            if ld.src.suffix in (".py", ".js", ".mjs") and ld.dst in hands and fld.owner(ld.src) == fld.owner(ld.dst)]
+
+
+def cross_rows(fld: Field, g: Graph) -> list[list[str]]:
+    """``CROSS`` 줄 — 단위를 넘는 싣기마다 하나, 자리 차례로."""
+    return sorted(["CROSS", f"{fld.rel(ld.src)}:{ld.line}", fld.owner(ld.src), fld.rel(ld.dst), ld.kind, ld.names_cell()]
+                  for ld in g.loads if g.crossing(ld))
+
+
+def run(fld: Field) -> list[list[str]]:
+    """고리 · 손이 손을 싣기 · 단위를 넘는 싣기의 줄."""
+    g = graph_of(fld)
+    hands = {p for p in g.targets if is_hand(p, fld.read(p))}
+    return cycle_rows(fld, g, hands) + hand_rows(fld, g, hands) + cross_rows(fld, g)
+
+
+CONTROLS = [
+    Control("+ 단위 alpha 의 손이 경로를 지어 단위 beta 의 shared_name 을 싣는다 — 단위를 넘는 싣기", "pos",
+            row_with("CROSS", "alpha/hand_a.py", "beta/beta_core.py", "shared_name")),
+    Control("+ ring_one ↔ ring_two 는 서로 싣는다 — 고리", "pos", row_with("CYCLE", "ring_one.py", "ring_two.py")),
+    Control("+ 손 hand_b 가 같은 단위의 손 hand_a 를 싣는다", "pos", row_with("HAND>HAND", "hand_b.py", "hand_a.py")),
+    Control("- 곁의 모듈만 싣는 단위는 고리도 · 손 싣기도 · 단위 넘기도 없다", "neg", no_rows()),
+]

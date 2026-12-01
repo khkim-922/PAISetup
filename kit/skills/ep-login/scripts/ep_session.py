@@ -1,6 +1,6 @@
 """받는 손(``edge_session.js``)을 파이썬에서 부르고 그 손이 남긴 세션 파일을 읽는 한 자리 — 사내 앱 스킬의 얇은 명령과 앱
 손이 이 폴더를 ``sys.path`` 에 넣고 싣는다. 손 돌리기(``attach`` · ``session_first``) · 세션 파일 → 쿠키 통(``load_jar``) · 프록시
-없이 리다이렉트를 안 따르는 ``opener`` · 앱 손의 예외 셋(``AppError`` · ``SessionMissing`` · ``SessionExpired``) · SSO 넘김 화면의 숨은 칸(``sso_form`` · 받기와 끊긴 세션 가름까지 ``sso_fields``) · 이름 견주기 꼴(``squash``) · node 손 돌리기
+없이 리다이렉트를 안 따르는 ``opener`` · 앱 손의 예외 셋(``AppError`` · ``SessionMissing`` · ``SessionExpired``) · SSO 넘김 화면의 숨은 칸(``sso_form`` · 받기와 끊긴 세션 가름까지 ``sso_fields``) · 제 앱 쿠키를 홈에 받아 두는 앱 손의 바탕(``AppSession``) · 이름 견주기 꼴(``squash``) · node 손 돌리기
 (``run_hand``) · 이 로그온에 평소 EP 로그인이 섰나(``ordinary_login`` — 아무것도 안 연다) · 사람에게 주소 하나 띄우기(``open_for_person`` — 세션이 사는 포트 Edge, 없으면 평소 Edge) · 회사 자리 값(``places.json`` → ``DEFAULT_FILE`` · ``DOMINO_SERVER`` · ``ECM_URL`` · ``ECM_MAIN_PAGE`` · ``SSO_PAGES`` · ``SSO_HANDOVER``) · 대화에 내는
 답 하나의 크기(``OUT_BYTES``)를 든다. 얇은 명령의 뼈대는 곁의 ``ep_command.py`` 가 든다. 파일부터 도는 바퀴 · 리다이렉트를 안
 따르는 까닭 · 쿠키 통이 무엇을 싣나는 ``references/DESIGN.md`` 가 든다.
@@ -26,6 +26,7 @@
     except ep_session.Redirected as exc:                          # exc.location — 넘기려던 주소
         raise SessionExpired(...) from exc
     form = ep_session.sso_fields(lambda: app.get(SSO_PAGE), SessionExpired, AppError)   # 받기까지 — 끊긴 세션 · 못 닿음은 그 앱의 예외로
+    class App(ep_session.AppSession): ...                         # 클래스 값과 enter(form) · alive() 만 짓고 — got = App(file).again(send, accepted)
 
     ep_session.squash("안전 · 환경(포항)")                         # → "안전환경포항" — 이름 · 낱말을 견줄 때 양쪽에 댄다
     try:
@@ -58,6 +59,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 HAND = pathlib.Path(__file__).resolve().with_name("edge_session.js")
@@ -71,6 +73,9 @@ ECM_URL = PLACES["ecm"]                            # ECM 주소 — 맥락(``…
 ECM_MAIN_PAGE = PLACES["ecm_main_page"]            # ECM 메인 화면 — ``ECM_URL`` 뒤에 붙는 자리
 SSO_PAGES = PLACES["sso_pages"]                    # 회사 SSO 의 화면 자리 — 넘김 화면 · 로그인 화면이 그 아래 선다
 SSO_HANDOVER = f"{SSO_PAGES}/redirectSMSP.jsp"     # 앱 손이 토큰 칸을 받는 SSO 넘김 화면 — ``?redir_url=<앱 주소>`` 를 붙여 연다
+HANDOVER_TIMEOUT_SECONDS = 60                      # ``AppSession`` 이 SSO 넘김 화면 하나를 기다리는 시한
+APP_SESSION_FILE = "session.json"                  # ``AppSession`` 이 홈 아래 앱 폴더에 받아 두는 {cookies, user, at}
+PROXIES = {}                                       # opener 들이 쓰는 프록시 — 없다. 사내 앱은 PC 의 프록시 설정을 안 거친다
 OK, TOOL, NO_EDGE, NOT_LOGGED_IN, ECM_HANDOFF = 0, 1, 2, 3, 4   # edge_session.js 의 종료 값 — 닫힌 다섯
 TIMEOUT_SECONDS = 180                              # ECM 넘김(열두 걸음 · 걸음마다 5 초)까지 든다
 # 사내 앱 스킬의 얇은 명령이 대화에 내는 답 하나의 크기(바이트) — 대화 도구가 긴 출력을 잘라 싣는 한도 아래에 둔다. 넘친 답은
@@ -145,8 +150,7 @@ def _lasting_until(raw) -> float | None:
 def load_jar(path, *, missing: type[Exception] = SessionMissing) -> http.cookiejar.CookieJar:
     """세션 파일(``{"cookies": [...]}``)을 쿠키 통으로 낸다. 파일이 없거나 · JSON 으로 못 읽거나 · 실을
     쿠키가 하나도 없으면 ``missing``(부르는 앱 손의 「세션 없음」 예외)을 그 까닭과 함께 낸다 — 까닭만 든다. 다음 걸음(ep-login)은 그
-    예외를 종료 3 으로 옮기는 자리가 한 번 붙인다. 파일을 바꾸지 않는다. 만료 칸이 수가 아니거나 음수면 세션 쿠키로 싣고, 지난 시각이면
-    버리고, 이름 · 도메인이 없는 줄은 건너뛴다."""
+    예외를 종료 3 으로 옮기는 자리가 한 번 붙인다. 파일을 바꾸지 않는다. 줄마다 싣는 법은 ``_put_cookies`` 가 든다."""
     path = pathlib.Path(path).expanduser()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -157,8 +161,14 @@ def load_jar(path, *, missing: type[Exception] = SessionMissing) -> http.cookiej
     cookies = data.get("cookies") if isinstance(data, dict) else None
     if not isinstance(cookies, list) or not cookies:
         raise missing(f"세션 파일에 쿠키가 없다: {path}")
-    jar, now = http.cookiejar.CookieJar(), time.time()
-    for item in cookies:
+    return _put_cookies(http.cookiejar.CookieJar(), cookies)
+
+
+def _put_cookies(jar: http.cookiejar.CookieJar, items) -> http.cookiejar.CookieJar:
+    """쿠키 줄(``name`` · ``value`` · ``domain`` · ``path`` · ``secure`` · ``expires``)을 ``jar`` 에 싣고 그 통을 낸다. 만료 칸이 수가 아니거나
+    음수면 세션 쿠키로 싣고, 지난 시각이면 버리고, 이름 · 도메인이 없는 줄은 건너뛴다."""
+    now = time.time()
+    for item in items:
         if not isinstance(item, dict) or not item.get("domain") or not item.get("name"):
             continue
         until = _lasting_until(item.get("expires"))
@@ -172,6 +182,24 @@ def load_jar(path, *, missing: type[Exception] = SessionMissing) -> http.cookiej
             expires=None if until is None else int(until), discard=until is None,
             comment=None, comment_url=None, rest={}))
     return jar
+
+
+def keep(path: pathlib.Path, data: dict) -> str:
+    """``data`` 를 JSON 으로 ``path`` 에 남긴다 — 곁의 임시 파일에 다 쓴 뒤 바꿔 끼워, 도중에 죽어도 반쯤 쓴 파일이 안 남는다.
+    내는 것은 못 남긴 까닭이다(남겼으면 빈 글자). 못 남겨도(권한 · 디스크 · 다른 프로세스가 그 파일을 쥠) 예외를 안 올린다 —
+    받아 둔 것은 다음 판을 빠르게 할 뿐이라, 못 남겼다고 방금 받은 답을 잃으면 안 된다."""
+    temp = path.with_suffix(f".{os.getpid()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        temp.replace(path)
+    except OSError as exc:
+        try:
+            temp.unlink(missing_ok=True)           # 못 바꿔 끼운 임시 파일을 남기지 않는다
+        except OSError:
+            pass
+        return f"{type(exc).__name__}: {exc}"
+    return ""
 
 
 class Redirected(Exception):
@@ -194,7 +222,7 @@ def opener(jar: http.cookiejar.CookieJar | None = None) -> urllib.request.Opener
     """``jar`` 를 싣고(주면) 프록시 없이 묻고 리다이렉트는 안 따라가는 opener — 3xx 를 만나면 ``Redirected``. 3xx 의 ``Location``
     을 성공 신호로 읽는 앱은 이 opener 대신 제 처리기를 둔다."""
     handlers = [urllib.request.HTTPCookieProcessor(jar)] if jar is not None else []
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}), *handlers, NoRedirect())
+    return urllib.request.build_opener(urllib.request.ProxyHandler(PROXIES), *handlers, NoRedirect())
 
 
 def sso_form(page: str) -> dict:
@@ -231,6 +259,91 @@ def squash(text: str | None) -> str:
     """견주기 꼴 — 빈칸 · 가운뎃점 · 괄호를 빼고 대소문자를 접는다(「안전 · 환경」 = 「안전환경」 · 「(포항)화성」 = 「포항화성」 ·
     「[공지] 식단」 = 「공지식단」). None 은 빈 글자다. 견주는 양쪽에 같이 댄다."""
     return SQUASHED.sub("", text or "").casefold()
+
+
+class AppSession:
+    """앱 쿠키 통 — 홈 아래 앱 폴더의 ``session.json`` 을 싣고 남기며(``_load`` · ``_keep``), 그 앱의 UA 로 넘김을 따르는 opener 를
+    내고(``agent_opener``), 세션 파일의 EP 쿠키로 그 앱 주소의 SSO 넘김 칸을 받아 들어가고(``login``), 거절된 요청은 앱이 세션이 죽었다고
+    할 때만 한 번 다시 들어가 한 번 더 보낸다(``again``). EP 쿠키보다 오래 사는 제 앱 쿠키를 받아 두는 앱 손이 물려받아 클래스 값과
+    들어가기(``enter``) · 사는지 묻기(``alive``)만 짓는다 — 앱 쿠키가 살아 있으면 EP 쿠키가 끊겨도 SSO 를 다시 안 돈다."""
+    FOLDER = ""            # 홈 아래 이 앱의 폴더
+    COOKIE = ""            # 들어가면 통에 서는 앱 쿠키의 이름
+    ADDRESS = ""           # SSO 넘김이 칸을 낼 이 앱의 주소(``redir_url``)
+    BROWSER = ""           # SSO 넘김 화면을 받는 UA
+    NO_USER = ""           # 들어가기 전의 사용자 — ``enter`` 가 내는 것과 같은 꼴의 빈 값(바꾸지 않고 갈아 끼운다)
+
+    def __init__(self, ep_file=None):
+        self.ep_file = ep_file                       # 세션 파일 — 없으면 ``known_file``
+        self.jar = http.cookiejar.CookieJar()
+        self.user = self.NO_USER
+        self._load()
+
+    def folder(self) -> pathlib.Path:
+        """홈 아래 이 앱의 폴더 — 받아 둔 쿠키와 앱 손이 받아 두는 다른 파일이 산다."""
+        return pathlib.Path.home() / self.FOLDER
+
+    def _load(self) -> None:
+        """받아 둔 앱 쿠키 · 사용자를 싣는다 — 없거나 못 읽으면 빈 채로 둔다."""
+        try:
+            data = json.loads((self.folder() / APP_SESSION_FILE).read_text(encoding="utf-8"))
+            self.user, cookies = data.get("user") or self.NO_USER, data.get("cookies") or []
+        except (OSError, ValueError, AttributeError):
+            return
+        _put_cookies(self.jar, cookies)
+
+    def _keep(self) -> None:
+        """선 앱 쿠키 · 사용자를 남긴다 — 못 남겨도 올리지 않는다(``keep``)."""
+        cookies = [{"name": c.name, "value": c.value, "domain": c.domain, "path": c.path} for c in self.jar]
+        keep(self.folder() / APP_SESSION_FILE, {"cookies": cookies, "user": self.user, "at": int(time.time())})
+
+    @staticmethod
+    def agent_opener(agent: str, jar: http.cookiejar.CookieJar) -> urllib.request.OpenerDirector:
+        """``jar`` 를 싣고 프록시 없이 ``agent`` 로 묻고 넘김을 따르는 opener — 앱 입구는 넘김으로 쿠키를 세운다(``opener`` 와 다른 길)."""
+        op = urllib.request.build_opener(urllib.request.ProxyHandler(PROXIES), urllib.request.HTTPCookieProcessor(jar))
+        op.addheaders = [("User-Agent", agent)]
+        return op
+
+    @property
+    def standing(self) -> bool:
+        """들어간 적이 있나 — 사용자와 앱 쿠키가 통에 있다. 살아 있는지는 ``alive`` 가 앱에 묻는다."""
+        return bool(self.user) and any(c.name == self.COOKIE for c in self.jar)
+
+    def login(self):
+        """세션 파일의 EP 쿠키로 이 앱 주소의 SSO 넘김 칸을 받아(``sso_fields`` · ``_handover_page``) 통을 비우고 들어가(``enter``) 선 쿠키 ·
+        사용자를 남기고 사용자를 낸다. 세션 파일이 없거나 못 읽으면 ``SessionMissing``, EP 쿠키가 끊겼으면 ``SessionExpired``, SSO 에 못 닿으면
+        ``AppError``."""
+        form = sso_fields(self._handover_page, SessionExpired, AppError)
+        self.jar.clear()
+        self.user = self.enter(form)
+        self._keep()
+        return self.user
+
+    def _handover_page(self) -> str:
+        """세션 파일(없으면 받는 손의 자리)의 EP 쿠키로 이 앱 주소의 SSO 넘김 화면을 받아 그 글을 낸다 — 파일이 없거나 못 읽으면
+        ``load_jar`` 의 ``SessionMissing``."""
+        ep = self.agent_opener(self.BROWSER, load_jar(self.ep_file or session_path()))
+        url = f"{SSO_HANDOVER}?redir_url={urllib.parse.quote(self.ADDRESS, safe='')}"
+        return ep.open(url, timeout=HANDOVER_TIMEOUT_SECONDS).read().decode("utf-8", "replace")
+
+    def again(self, send, accepted):
+        """``send()`` 의 답 — 들어간 적이 없으면 먼저 들어가고, 앱이 안 받았는데(``accepted(답)`` 이 거짓) ``alive`` 가 죽었다고 하면 한 번 다시
+        들어가 한 번 더 보낸다. 세션이 살았으면 거절을 그대로 낸다 — 앱이 요청 자체를 거절한 것을 끊긴 세션으로 읽어 SSO 를 돌고 같은 요청을
+        두 번 보내지 않는다. 두 번 보내도 되는 요청(읽기)만 이 길로 보낸다."""
+        if not self.standing:
+            self.login()
+        got = send()
+        if not accepted(got) and not self.alive():
+            self.login()
+            got = send()
+        return got
+
+    def enter(self, form: dict):
+        """SSO 넘김 칸으로 앱에 들어가 앱 쿠키를 이 통에 세우고 사용자를 낸다 — 앱 손이 짓는다. 앱이 안 들이면 ``SessionExpired``."""
+        raise NotImplementedError
+
+    def alive(self) -> bool:
+        """이 통의 앱 세션이 사나 — 앱 손이 짓는다. 거절의 글이 아니라 앱에 물어 가린다."""
+        raise NotImplementedError
 
 
 class NoSession(Exception):
