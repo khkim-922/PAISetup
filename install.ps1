@@ -419,6 +419,10 @@ $Clis = @(
   #   줄이 든다. lychee 는 winget 휴대용(zip)이라 사용자 범위에 풀리고 그 자리(`WinGet\Links` 나 패키지 폴더 — winget 이 PC 마다 고른다)가
   #   사용자 PATH 에 걸린다 — 관리자 승인이 안 든다.
   @{ Key='lychee';       Via='winget'; Cmd='lychee'; Label='lychee'; Id='lycheeverse.lychee'; Maker=$true }
+  # 제작자 칸이 보내는 코드 그래프 스킬(`code-impact` · `code-optimize` 의 나무 뼈대)이 정해 둔 판의 graphify 를 받아 부르는 도구 — uv. 설정
+  #   저장소의 세션 훅도 까지만(전역 도구 선언의 `[uv]`), 그 저장소를 안 붙인 PC 에도 서야 해서 여기서도 깐다. winget 휴대용(zip)이라
+  #   사용자 범위에 풀리고 관리자 승인이 안 든다 — 훅은 winget 자리의 사본을 보면 제 사본을 안 깐다.
+  @{ Key='uv';           Via='winget'; Cmd='uv';     Label='uv (코드 그래프)'; Id='astral-sh.uv'; Maker=$true }
   # 설정 저장소의 전역 도구 선언이 든 npm 도구는 여기 안 적는다 — 「준비」의 「선언의 npm 도구」 칸이 값 파일의 `#npm-global` 줄을
   #   이 표의 npm 행으로 붙인다(`ConvertFrom-NpmDirective`). 손으로 적으면 선언에만 더한 도구가 이 PC 에서 조용히 빠진다.
 )
