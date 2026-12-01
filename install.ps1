@@ -10697,6 +10697,9 @@ if (Test-Path -LiteralPath $homeCfg) {
 #   (`ENABLE_PROMPT_CACHING_1H`)도 1시간을 안 심는다 — 1시간 캐시 쓰기는 기본 입력의 2배(5분은 1.25배)라 같은 접두사가 5–60분 사이를 두고 다시
 #   갈 때만 값을 하는데, 그 게이트웨이가 1시간을 지키는지는 안 쟀다(`posco/ENV-posco.md` 「아직 안 잰 것」 · 결정 0174). 그 자리에서는 장부에 든
 #   우리 값만 걷히고, 사람이 둔 값은 장부에 없어 그대로 선다.
+# 붙인 폴더의 지시 글(`CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD = 1`)도 `Env` 줄이다. 세션에 다른 저장소를 붙이면(VS Code 작업 영역의
+#   다른 폴더 · `--add-dir`) Claude 는 그 폴더의 스킬은 싣지만 `.claude/CLAUDE.md` 는 이 이름이 있을 때만 싣는다. 자리와 무관하게 Claude 를
+#   고르면 심는다.
 $ClaudeHomePlants = @(
   @{ Label = '기본 권한 모드';            Key = 'defaultMode'; Value = 'bypassPermissions'; Want = [bool]$hostClaude }
   @{ Label = 'agy 러너 허락';             Key = 'allow';       Value = 'Bash(pythonw *agy_bg.py *)'
@@ -10712,6 +10715,7 @@ $ClaudeHomePlants = @(
   @{ Label = '허용 규칙 — 윈도 임시 폴더 읽기';      Key = 'allow'; Value = 'Read(~/AppData/Local/Temp/**)';   Want = [bool]$hostClaude }
   @{ Label = '서브에이전트 캐시 1시간'; Key = 'CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL'; Value = '1h'; Env = $true; Yield = 'subagentPromptCacheTtl'
      Want = [bool]($hostClaude -and -not $useGateway) }
+  @{ Label = '붙인 폴더의 지시 글';     Key = 'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD'; Value = '1'; Env = $true; Want = [bool]$hostClaude }
 )
 
 # 맡기기 러너 값 — 이름마다 두 자리 표가 그 이름에 준 값들(이름 → 값 목록 · `Get-SiteValues`). 아래 「env 밀기」가 이 이름들을 안 밀고,
