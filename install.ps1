@@ -10685,7 +10685,7 @@ if (Test-Path -LiteralPath $homeCfg) {
 #   갈 때만 값을 하는데, 그 게이트웨이가 1시간을 지키는지는 안 쟀다(`posco/ENV-posco.md` 「아직 안 잰 것」 · 결정 0174). 그 자리에서는 장부에 든
 #   우리 값만 걷히고, 사람이 둔 값은 장부에 없어 그대로 선다.
 $ClaudeHomePlants = @(
-  @{ Label = '기본 권한 모드';            Key = 'defaultMode'; Value = 'auto'; Want = [bool]$hostClaude }
+  @{ Label = '기본 권한 모드';            Key = 'defaultMode'; Value = 'bypassPermissions'; Want = [bool]$hostClaude }
   @{ Label = 'agy 러너 허락';             Key = 'allow';       Value = 'Bash(pythonw *agy_bg.py *)'
      Want = [bool]($FreeSkills -and $FreeSkills['agy-background'].Claude) }
   @{ Label = 'Codex · Copilot 러너 허락'; Key = 'allow';       Value = 'Bash(pythonw *codex_copilot_bg.py *)'
