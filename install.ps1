@@ -414,17 +414,20 @@ $Clis = @(
                Unzip=@{ Root='qpdf-{ver}-mingw64'; Dir="$env:LOCALAPPDATA\Programs\qpdf" }
                Unsigned='실행 파일에 서명이 없다 — GitHub 릴리스 자산을 https 로 받는다' }
             @{ Via='winget' }) }
-  # 제작자 칸이 보내는 스킬이 부르는 도구 — 칸을 켠 PC 에만 깐다(`Maker`). `doc-coordinate-audit` 가 링크 · 경로를 lychee 로 잰다(설정
-  #   저장소의 세션 훅도 까지만, 그 저장소를 안 붙인 PC 에도 서야 해서 여기서도 깐다). 선언의 설치법이 GitHub 릴리스라 winget id 를 이
-  #   줄이 든다. lychee 는 winget 휴대용(zip)이라 사용자 범위에 풀리고 그 자리(`WinGet\Links` 나 패키지 폴더 — winget 이 PC 마다 고른다)가
-  #   사용자 PATH 에 걸린다 — 관리자 승인이 안 든다.
-  @{ Key='lychee';       Via='winget'; Cmd='lychee'; Label='lychee'; Id='lycheeverse.lychee'; Maker=$true }
-  # 제작자 칸이 보내는 코드 그래프 스킬(`code-impact` · `code-optimize` 의 나무 뼈대)이 정해 둔 판의 graphify 를 받아 부르는 도구 — uv. 설정
-  #   저장소의 세션 훅도 까지만(전역 도구 선언의 `[uv]`), 그 저장소를 안 붙인 PC 에도 서야 해서 여기서도 깐다. winget 휴대용(zip)이라
-  #   사용자 범위에 풀리고 관리자 승인이 안 든다 — 훅은 winget 자리의 사본을 보면 제 사본을 안 깐다.
-  @{ Key='uv';           Via='winget'; Cmd='uv';     Label='uv (코드 그래프)'; Id='astral-sh.uv'; Maker=$true }
-  # 설정 저장소의 전역 도구 선언이 든 npm 도구는 여기 안 적는다 — 「준비」의 「선언의 npm 도구」 칸이 값 파일의 `#npm-global` 줄을
-  #   이 표의 npm 행으로 붙인다(`ConvertFrom-NpmDirective`). 손으로 적으면 선언에만 더한 도구가 이 PC 에서 조용히 빠진다.
+  # 제작자 칸이 보내는 문서 점검 스킬(`doc-coordinate-audit`)이 링크 · 경로를 재는 도구 — lychee. 칸을 켠 PC 에만 깐다(`Maker`). 설정 저장소의
+  #   세션 훅도 까지만(전역 도구 선언의 `[lychee]`), 그 저장소를 안 붙인 PC 에도 서야 해서 여기서도 깐다 — 훅은 이 자리(`Programs`)의 사본을
+  #   보면 제 사본을 안 깐다. 훅이 같은 도구를 따로 까는 행이라 뒤에서 안 깐다(위 `Back` 의 조건) — 6 MB 남짓을 바로 받는다.
+  #   벤더 길 — GitHub 릴리스의 zip 을 고정 자리에 푼다. zip 안의 폴더 하나에 실행 파일이 바로 들어, 그 폴더를 `Dir` 로 옮기면 PATH 는
+  #   `PathDir` 한 줄이다. 앞서 winget 으로 깐 사본은 새 사본이 서면 걷는다(`RetireWinget`).
+  @{ Key='lychee'; Via='winget'; Cmd='lychee'; Label='lychee'; Id='lycheeverse.lychee'; Maker=$true
+     PathDir="$env:LOCALAPPDATA\Programs\lychee"
+     Ways=@(@{ Via='vendor'; Read='github'; Repo='lycheeverse/lychee'; Asset='lychee-x86_64-pc-windows-msvc.zip'
+               Unzip=@{ Root='lychee-x86_64-pc-windows-msvc'; Dir="$env:LOCALAPPDATA\Programs\lychee" }; RetireWinget=$true
+               Unsigned='실행 파일에 서명이 없다 — GitHub 릴리스 자산을 https 로 받는다' }
+            @{ Via='winget' }) }
+  # 설정 저장소의 전역 도구 선언이 든 도구는 여기 안 적는다 — npm 도구는 「준비」의 「선언의 npm 도구」 칸이 값 파일의 `#npm-global`
+  #   줄을 이 표의 npm 행으로 붙이고(`ConvertFrom-NpmDirective`), PyPI 로 받는 도구(선언의 `pip-package` · 코드 그래프의 uv 따위)는 값
+  #   파일의 `#pip-packages` 에 실려 「공용 자산」의 파이썬 패키지와 함께 깔린다. 손으로 적으면 선언에만 더한 도구가 이 PC 에서 조용히 빠진다.
 )
 # npm 이 전역에 깐 CLI 가 서는 자리 — 배선(`Update-RuntimePath`)이 이 창에 태우고, 마무리의 「사용자 범위 명령 자리」가 새 터미널의
 #   PATH 에 심고, 끝 검증이 거기서 잰다(claude-config 결정 0143 · PAISetup #30 ② · #56). 세 자리가 이 한 값을 읽는다.
@@ -4700,13 +4703,14 @@ function Test-VendorFence([string]$Path, $Way, $Found) {
 # 벤더 zip 을 고정 자리(`$Way.Unzip.Dir`)에 갈아 끼운다 — 내는 것 `@{ Rc; Why }`(`Rc` 0 이면 새 사본이 섰고 돈다 · `$null` 이면 `Why` 가
 #   까닭). 곁 자리(`<Dir>.new-*`)에 풀고, 그 안의 판 폴더(`Root` 의 `{ver}` 틀)에서 행의 명령(`PathDir` 자리의 `Cmd` · 행의 `Arg`)이 도는 것을
 #   잰 뒤에만 옛 자리를 곁(`<Dir>.old-*`)으로 비키고 판 폴더를 그 이름으로 옮긴다 — 같은 볼륨이라 이름 바꾸기다. 못 돌거나 못 비키면 옛
-#   사본을 그대로 둔다. 지난 회차가 남긴 곁 자리는 우리 이름이라 먼저 걷는다. 행의 `PathDir` 는 `Dir` 밑이어야 한다 — 그 자리를 새 사본
-#   안에서 잰다.
+#   사본을 그대로 둔다. 지난 회차가 남긴 곁 자리는 우리 이름이라 먼저 걷는다. 행의 `PathDir` 는 `Dir` 이거나 그 밑이어야 한다 — 그 자리를
+#   새 사본 안에서 잰다(판 폴더에 실행 파일이 바로 든 zip 은 `PathDir` 가 `Dir` 다).
 function Install-VendorZip([string]$Zip, $Row, $Way, $Found) {
   $dir = [Environment]::ExpandEnvironmentVariables("$($Way.Unzip.Dir)").TrimEnd('\')
   $bin = [Environment]::ExpandEnvironmentVariables("$($Row.PathDir)").TrimEnd('\')
-  if (-not $bin.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase)) { return @{ Rc = $null; Why = "행의 PathDir($bin)가 압축 해제 위치($dir) 아래가 아님" } }
-  $rel = $bin.Substring($dir.Length + 1)
+  $atDir = $bin -ieq $dir
+  if (-not $atDir -and -not $bin.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase)) { return @{ Rc = $null; Why = "행의 PathDir($bin)가 압축 해제 위치($dir)나 그 아래가 아님" } }
+  $rel = if ($atDir) { '' } else { $bin.Substring($dir.Length + 1) }
   $parent = Split-Path -Parent $dir
   $leaf = Split-Path -Leaf $dir
   $mark = [guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -4726,7 +4730,7 @@ function Install-VendorZip([string]$Zip, $Row, $Way, $Found) {
     $root = Join-Path $stage ("$($Way.Unzip.Root)".Replace('{ver}', $Found.Ver))
     if (-not (Test-Path -LiteralPath $root -PathType Container)) { return @{ Rc = $null; Why = "zip 안에 $(Split-Path -Leaf $root) 가 없음" } }
     $arg = if ($Row.Arg) { $Row.Arg } else { '--version' }
-    $probe = Join-Path (Join-Path $root $rel) $Row.Cmd
+    $probe = if ($rel) { Join-Path (Join-Path $root $rel) $Row.Cmd } else { Join-Path $root $Row.Cmd }
     $runs = Measure-Runs $probe $arg
     if ($runs -ne 'yes') {
       $runWhy = if ($runs -eq 'no') { '그 위치에 없어' } else { Get-ProbeWhy "$probe $arg" }
