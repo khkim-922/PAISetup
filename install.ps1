@@ -10655,9 +10655,9 @@ if (Test-Path -LiteralPath $homeCfg) {
 }
 
 # ── 기본 권한 모드 · 허용 규칙 — 심는 표 (claude-config #147 · claude-config #142 ㉲ · PAISetup #50)─────────────────────────────────────────
-# 기본 권한 모드(`permissions.defaultMode = auto` — 자동 모드)는 Claude 를 고르면 심는다. 서브에이전트가 묻지 않고 돌려면 이 모드가
-#   기본이어야 한다 — 편집 자동 승인(`acceptEdits`)은 허락 목록 밖 셸 명령마다 사람에게 물어 레인이 거기서 멈춘다. 회사 게이트웨이에서
-#   분류기 판정이 가끔 끊기는 값은 그보다 작다고 보았다(claude-config #180). 판이 값을 바꾸면 장부에 든 옛 우리 값 그대로인 것만 새 값으로
+# 기본 권한 모드(`permissions.defaultMode = bypassPermissions` — 권한 무시)는 Claude 를 고르면 심는다. 묻지도 분류기로 가르지도 않아
+#   서브에이전트도 멈추지 않는다 — 편집 자동 승인(`acceptEdits`)은 허락 목록 밖 셸 명령마다 사람에게 물어 레인이 거기서 멈추고, 자동
+#   모드(`auto`)는 회사 게이트웨이에서 분류기 판정이 끊겨 헛 멈춘다. 판이 값을 바꾸면 장부에 든 옛 우리 값 그대로인 것만 새 값으로
 #   간다. 러너를 부르는 Bash 명령의 허락은 그 러너 스킬이 Claude 홈에 서는 조건(`$FreeSkills` 의 Claude 칸)에서 심는다 — 허락이 없으면
 #   스킬이 시킨 호출마다 묻거나(편집 자동 승인) 분류기가 막는다(자동 모드 · claude-config #142).
 # ⚠ **스킬이 Claude 에게 시키는 꼴(`pythonw "<스킬 폴더>/scripts/<러너>" …`)만 연다** — `python` 꼴을 열면 `python -c "…" agy_bg.py`
