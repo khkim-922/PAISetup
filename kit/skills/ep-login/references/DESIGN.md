@@ -113,9 +113,10 @@ Chromium 136 부터 기본 프로필에는 디버깅 포트가 안 열린다(Chr
 
 ### 왜 따로 사는 프로필로 띄우나
 
-프로필이 따로라 평소 Edge 가 떠 있어도 포트가 서고(Chromium 136 이 기본 프로필에 포트를 안 여는 것도 비켜 간다), 사람의 창은
-그대로 산다. 그 창은 평소 Edge 와 쿠키를 안 나눠, 거기서 한 로그인은 SSO 가 앞선 로그인(평소 Edge 의 메일)을 끊고 새로 선다 —
-사람이 평소 Edge 에서 메일을 다시 열면 거꾸로 이쪽이 끊기고, 다음 부름이 다시 로그인한다. 창을 띄우지 않는 플래그
+프로필이 따로라 평소 Edge 가 떠 있어도 포트가 서고(Chromium 136 이 기본 프로필에 포트를 안 여는 것도 비켜 간다), 사람의 Edge
+창은 안 닫힌다. 그 창은 평소 Edge 와 쿠키를 안 나눠, 거기서 한 로그인은 SSO 가 앞선 로그인을 끊고 새로 선다 — 사람이 평소 Edge 에 띄워
+둔 메일 · 일정 화면과 EP 포털이 눌러도 안 되게 끊긴다. 거꾸로 사람이 평소 Edge 에서 메일에 다시 로그인하면 모델이 쓰는 메일 · 일정
+세션(포트 창의 쿠키)이 끊기고, 다음 부름이 다시 로그인한다. 창을 띄우지 않는 플래그
 (`--no-startup-window`)는 안 쓴다 — 사람이 그 창에서 바로 로그인한다. 동기화는 끈다(`--disable-sync`) — 새 프로필은 윈도 계정으로 저절로
 로그인해 동기화를 묻는 작은 창을 따로 띄우고, 동기화로 들어온 확장의 안내 탭이 앞으로 나오면 로그인 탭에 뜬 확인 창이 닫힌다(`SOURCES.md` 「잰
 것」). 그 창은 로그인 자리라 사람의 즐겨찾기 · 확장을 들일 까닭이 없다.
@@ -310,18 +311,18 @@ company-regulation 의 `references/SOURCES.md` 「대화 도구에서 잰 것」
 
 **다른 스킬이 부르는 조각** — 입구에서 안 닿는 것.
 
-- `ep_command.Stop` ← company-approval · company-board · company-calendar · company-directory · company-ecm · company-mail · company-meeting-room · company-regulation — 명령을 멈춘다 — ``code`` 가 종료 값, ``kind`` 가 JSON 의 error 값, 메시지가 사람에게 낼 까닭이다.
+- `ep_command.Stop` ← bi-matrix-data · company-approval · company-board · company-calendar · company-directory · company-ecm · company-mail · company-meeting-room · company-regulation · refractory-mes-data — 명령을 멈춘다 — ``code`` 가 종료 값, ``kind`` 가 JSON 의 error 값, 메시지가 사람에게 낼 까닭이다.
 - `ep_command.load` ← company-approval · company-board · company-directory · company-regulation · company-work — ``where`` 폴더의 모듈을 싣는다 — ``-I`` 로 돌면 그 폴더가 ``sys.path`` 에 없어 넣고 싣는다.
   - ↑ `Stop`
-- `ep_command.utf8_out` ← company-approval · company-board · company-calendar · company-directory · company-ecm · company-mail · company-meeting-room · company-regulation · company-work — 표준 출력 · 오류의 글 층을 UTF-8 로 — 입구의 머리에서 부른다.
-- `ep_command.size` ← company-board · company-calendar · company-meeting-room · company-regulation — 답이 표준 출력에서 차지할 바이트 수 — ``finish`` 가 쓰는 바이트(``answer_bytes``) 그대로 센다.
+- `ep_command.utf8_out` ← bi-matrix-data · company-approval · company-board · company-calendar · company-directory · company-ecm · company-mail · company-meeting-room · company-regulation · company-work · refractory-mes-data — 표준 출력 · 오류의 글 층을 UTF-8 로 — 입구의 머리에서 부른다.
+- `ep_command.size` ← company-board · company-calendar · company-meeting-room · company-regulation · refractory-mes-data — 답이 표준 출력에서 차지할 바이트 수 — ``finish`` 가 쓰는 바이트(``answer_bytes``) 그대로 센다.
   - `answer_bytes` — 답 하나가 표준 출력에 쓰일 바이트 — JSON(``indent`` 의 꼴) · UTF-8 · 줄 끝은 LF, 끝에 줄바꿈 하나. ``size`` 가 세고 ``print_answer`` 가 쓰는 한 자리다 — 인터프리터의 깃발(``-X utf8`` 없는 ``-I`` 는 cp949)과 윈도 글 모드(LF → CRLF)에 안 맡긴다.
-- `ep_command.exit_legend` ← company-approval · company-board · company-calendar · company-directory · company-ecm · company-mail · company-meeting-room · company-regulation — 맨 위 --help 의 종료 값 범례 — 그 손이 내는 값(``codes``)마다 ``EXIT_MEANINGS`` 의 뜻을 한 줄씩, 손이 덧붙일 것(``more`` — 값 → 말)은 그 아래 줄에 단다.
+- `ep_command.exit_legend` ← bi-matrix-data · company-approval · company-board · company-calendar · company-directory · company-ecm · company-mail · company-meeting-room · company-regulation · refractory-mes-data — 맨 위 --help 의 종료 값 범례 — 그 손이 내는 값(``codes``)마다 ``EXIT_MEANINGS`` 의 뜻을 한 줄씩, 손이 덧붙일 것(``more`` — 값 → 말)은 그 아래 줄에 단다.
 - `ep_command.no_session` ← company-directory · company-mail — 받는 손이 못 선 까닭(``ep_session.NoSession`` 의 ``got``)을 종료 값으로 옮긴다 — 남은 파일 없는 2 와 3 은 ep-login(종료 3), 1 과 경로 없는 0 은 도구 고장이다.
   - ↑ `Stop`
 - `ep_command.print_answer` ← company-mail — 답을 표준 출력에 JSON 하나로 쓴다 — ``size`` 가 센 바이트(``answer_bytes``) 그대로, 글 층을 건너 바이트 층에. 표준 출력이 바이트 층이 없는 것으로 바뀐 판(검사가 담는 글 통)은 그 글을 그대로 넘긴다.
   - ↑ `answer_bytes`
-- `ep_command.finish` ← company-approval · company-board · company-calendar · company-meeting-room · company-regulation — 얇은 명령의 끝 — 앱 손(``where`` 폴더의 모듈 ``hand``)을 싣고(``load``) ``work(앱 손)`` 을 돌려(``_worked``) 예외를 답과 종료 값으로 옮기고(``_stopped`` · ``_failed``) 찍는다(``print_answer``)(머리말 「내는 것」). ``work`` 가 세션을 쥐는 법(``ep_session.session_first`` · 파일부터인가 손부터인가 · 세션 없이 답하는 갈래)을 든다.
+- `ep_command.finish` ← bi-matrix-data · company-approval · company-board · company-calendar · company-meeting-room · company-regulation · refractory-mes-data — 얇은 명령의 끝 — 앱 손(``where`` 폴더의 모듈 ``hand``)을 싣고(``load``) ``work(앱 손)`` 을 돌려(``_worked``) 예외를 답과 종료 값으로 옮기고(``_stopped`` · ``_failed``) 찍는다(``print_answer``)(머리말 「내는 것」). ``work`` 가 세션을 쥐는 법(``ep_session.session_first`` · 파일부터인가 손부터인가 · 세션 없이 답하는 갈래)을 든다.
   - `_worked` — ``work(앱 손)`` 을 돌려 그 답을 낸다 — 받는 손이 못 선 것(``NoSession``)은 ``no_session`` 의 ``Stop`` 으로 바꿔 올린다.
     - `ep_session.NoSession` ← company-directory · company-mail — 손을 띄웠는데 못 섰다 — ``got`` 이 손의 종료 값 · 말을 든다.
     - ↑ `no_session`
@@ -331,7 +332,7 @@ company-regulation 의 `references/SOURCES.md` 「대화 도구에서 잰 것」
   - `_failed` — 앱 손의 예외 → (답, 종료 값). 끊긴 · 없는 세션은 3, ``args_errors`` 는 2, 앱 손의 나머지 예외는 1, 모르는 예외는 꼴 이름과 함께 1.
   - ↑ `print_answer`
 - `ep_command.word_answer` ← company-calendar · company-meeting-room — 끝 낱말과 그 말의 답 ``{"state", "state_word", …}`` — 말은 손의 낱말 표(``words``)가 들고, 더 실을 칸은 그 뒤에. ``finish(stale=)`` 가 이 ``state`` 를 읽는다.
-- `ep_command.guarded_session` ← company-approval · company-calendar · company-meeting-room — 명령 하나의 세션 판 — 그 명령의 세션 앞 거름(``guards\[명령\](args, *given)`` — 틀리면 Stop(인자))을 세션을 받기 전에 돌린 뒤 ``run(args, 세션 파일)`` 을 ``ep_session.session_first`` 로 돈다: 읽기는 있는 세션 파일부터, 바꾸는 명령(``mutating``)은 받는 손부터. ``expired`` 는 앱 손의 끊긴 · 없는 세션 예외다.
+- `ep_command.guarded_session` ← bi-matrix-data · company-approval · company-calendar · company-meeting-room · refractory-mes-data — 명령 하나의 세션 판 — 그 명령의 세션 앞 거름(``guards\[명령\](args, *given)`` — 틀리면 Stop(인자))을 세션을 받기 전에 돌린 뒤 ``run(args, 세션 파일)`` 을 ``ep_session.session_first`` 로 돈다: 읽기는 있는 세션 파일부터, 바꾸는 명령(``mutating``)은 받는 손부터. ``expired`` 는 앱 손의 끊긴 · 없는 세션 예외다.
   - `ep_session.session_first` ← company-board · company-directory · company-mail · company-regulation — 흔한 길에서 손을 안 띄운다 — 있는 세션 파일로 ``use(file)`` 을 먼저 돌리고, 그것이 ``expired`` 를 내거나 파일이 없을 때만 손을 띄워 새 파일로 한 번 더 돈다(``file_first=False`` 면 늘 손부터 받아 한 번만). 손이 못 서면 ``NoSession``. 손이 같은 낡은 파일만 가리키면(Edge 에 못 붙어 안 고쳤다) 둘째 판 없이 첫 판의 ``expired`` 를 올린다.
     - `known_file` ← company-directory — 받는 손을 안 띄우고 세션 파일을 낸다 — ``session_path`` 의 자리에 파일이 있을 때만, 없으면 None.
       - `session_path` — 받는 손이 쓰는 세션 파일의 자리 — 손과 같은 차례(``MAILBOX_COOKIES`` → 손 곁 ``places.json`` 의 기본 자리). 파일이 있는지는 안 본다.
@@ -351,10 +352,9 @@ company-regulation 의 `references/SOURCES.md` 「대화 도구에서 잰 것」
 - `ep_command.fit_text` ← company-approval · company-board · company-regulation — 답 ``out`` 의 ``key`` 칸에 본문을 start 부터 most 자까지 싣되 답 전체가 ``limit`` 바이트를 안 넘게 끝을 당긴다(``fit_end``). 남은 글이 있으면 ``out["more"]`` 에 ``more(다음 자리)`` 를 싣는다 — 그 말은 명령마다 제 것이다.
   - ↑ `size`
   - ↑ `fit_end`
-- `ep_command.fit_rows` ← company-approval · company-regulation — ``fit_text`` 의 줄 목록 판 — ``key`` 칸에 줄을 start 째부터 most 줄 싣되 답이 ``limit`` 을 넘으면 줄 수를 여덟에 하나씩(적어도 하나 · 한 줄까지) 덜고 다시 잰다.
+- `ep_command.fit_rows` ← bi-matrix-data · company-approval · company-regulation · refractory-mes-data — ``fit_text`` 의 줄 목록 판 — ``key`` 칸에 줄을 start 째부터 most 줄 싣되 답이 ``limit`` 을 넘으면 줄 수를 여덟에 하나씩(적어도 하나 · 한 줄까지) 덜고 다시 잰다.
   - ↑ `size`
-- `ep_command.kept` ← company-approval · company-board · company-directory · company-mail · company-regulation — 받아 둔 JSON 파일 — 꼴 번호(``format`` 칸)가 ``form`` 이고 받은 지 ``days`` 날이 안 된 것만 (내용, 받은 시각)으로 낸다.
-- `ep_command.keep` ← company-approval · company-board · company-directory · company-mail · company-regulation — ``data`` 를 JSON 으로 ``path`` 에 남긴다 — 곁의 임시 파일에 다 쓴 뒤 바꿔 끼워, 도중에 죽어도 반쯤 쓴 파일이 안 남는다.
+- `ep_command.kept` ← company-approval · company-board · company-directory · company-mail · company-regulation · refractory-mes-data — 받아 둔 JSON 파일 — 꼴 번호(``format`` 칸)가 ``form`` 이고 받은 지 ``days`` 날이 안 된 것만 (내용, 받은 시각)으로 낸다.
 - `ep_command.text_file` ← company-approval · company-board · company-directory · company-ecm · company-mail — 모델이 쓴 글 파일 하나(바꿀 조각 · 글) — UTF-8 로 읽어 앞의 BOM 과 끝 줄바꿈을 걷는다.
   - ↑ `Stop`
 - `ep_command.add_people_file` ← company-calendar · company-meeting-room — 사람 파일 인자 하나를 단다 — 이름 · 꼴(여러 번 · 안 주면 None) · 도움말이 손마다 같게.
@@ -398,7 +398,7 @@ company-regulation 의 `references/SOURCES.md` 「대화 도구에서 잰 것」
 - `ep_command.add_table_args` ← company-approval · company-calendar · company-meeting-room — 하위 명령 하나에 표의 인자를 세운다 — 출발을 고르는 인자(``metavar`` 는 그 값의 이름) · 바꿀 것의 인자 · 아직 없는 손가락의 인자(받아 두었다가 세션 전에 멈춘다). 바꿀 것을 안 받는 끝은 ``changes`` · ``not_yet`` 을 안 준다.
 - `ep_command.given` ← company-approval · company-calendar · company-meeting-room — 표의 줄(``Change`` · ``NotYet``)의 인자 가운데 하나라도 받았나.
   - ↑ `flag_dest`
-- `ep_command.fingerprint` ← company-approval · company-calendar · company-meeting-room — 보인 판의 열쇠 — 판 전체(JSON 으로 옮길 것)의 해시. 같은 판이면 늘 같은 글자이고, 무엇이든 달라지면 달라진다.
+- `ep_command.fingerprint` ← company-approval · company-calendar · company-meeting-room · refractory-mes-data — 보인 판의 열쇠 — 판 전체(JSON 으로 옮길 것)의 해시. 같은 판이면 늘 같은 글자이고, 무엇이든 달라지면 달라진다.
 - `ep_command.refuse_not_yet` ← company-approval · company-calendar · company-meeting-room — 아직 없는 손가락을 받았으면 사람이 어디서 하나를 대며 Stop(인자) — 거듭 준 칸(``NotYet.again``)도 그 손가락을 바란 것이다.
   - ↑ `flag_dest`
   - ↑ `given`
@@ -416,11 +416,12 @@ company-regulation 의 `references/SOURCES.md` 「대화 도구에서 잰 것」
 - `ep_command.change_lines` ← company-approval · company-calendar · company-meeting-room — --help 지도의 「바꿀 것」 줄 — 손가락마다 출발별 표시(● 꼭 든다 · △ 받되 안 쟀다 · ○ 받는다 · — 없다)와 사람 말, 그 아래 — 의 자리 · △ 의 자리. 아래 두 자리는 같은 말을 한 줄에 손가락을 모아 낸다(△ 는 안 잰 출발이 같은 손가락끼리).
 - `ep_command.not_yet_lines` ← company-approval · company-calendar · company-meeting-room — --help 지도의 「아직 없는 손가락」 줄 — 부르는 인자(거듭이면 「인자 거듭」)와 무엇을 · 어디서.
   - ↑ `NotYet`
-- `ep_session.AppError` ← company-board · company-directory · company-regulation — 앱 손이 낸 실패 — 앱이 거절했거나 답이 꼴이 아니거나 앱에 못 닿았다.
-- `ep_session.SessionMissing` ← company-board · company-directory · company-mail · company-regulation — 세션 파일이 없거나 · 못 읽거나 · 쿠키가 없다 — 받는 손(스킬 ep-login)을 부를 자리다.
-- `ep_session.SessionExpired` ← company-board · company-directory · company-regulation — 사내 세션이 끊겼거나 앱이 안 들였다 — 받는 손을 다시 부를 자리다.
+- `ep_session.AppError` ← bi-matrix-data · company-board · company-directory · company-regulation · refractory-mes-data — 앱 손이 낸 실패 — 앱이 거절했거나 답이 꼴이 아니거나 앱에 못 닿았다.
+- `ep_session.SessionMissing` ← bi-matrix-data · company-board · company-directory · company-mail · company-regulation · refractory-mes-data — 세션 파일이 없거나 · 못 읽거나 · 쿠키가 없다 — 받는 손(스킬 ep-login)을 부를 자리다.
+- `ep_session.SessionExpired` ← bi-matrix-data · company-board · company-directory · company-regulation · refractory-mes-data — 사내 세션이 끊겼거나 앱이 안 들였다 — 받는 손을 다시 부를 자리다.
 - `ep_session.load_jar` ← company-approval · company-board · company-directory · company-ecm · company-mail · company-meeting-room · company-regulation — 세션 파일(``{"cookies": [...]}``)을 쿠키 통으로 낸다.
-  - `_lasting_until` — 만료 칸을 시각으로 — 수가 아니거나(``None`` · 글자 · 참거짓) 음수면 None(세션 쿠키), 그 밖은 그 시각.
+  - `_put_cookies` — 쿠키 줄(``name`` · ``value`` · ``domain`` · ``path`` · ``secure`` · ``expires``)을 ``jar`` 에 싣고 그 통을 낸다.
+    - `_lasting_until` — 만료 칸을 시각으로 — 수가 아니거나(``None`` · 글자 · 참거짓) 음수면 None(세션 쿠키), 그 밖은 그 시각.
 - `ep_session.Redirected` ← company-approval · company-board · company-directory · company-ecm · company-mail · company-regulation — ``opener`` 가 리다이렉트를 따라가지 않고 멈췄다 — ``location`` 은 넘기려던 주소.
 - `ep_session.opener` ← company-approval · company-board · company-directory · company-ecm · company-mail · company-regulation — ``jar`` 를 싣고(주면) 프록시 없이 묻고 리다이렉트는 안 따라가는 opener — 3xx 를 만나면 ``Redirected``. 3xx 의 ``Location`` 을 성공 신호로 읽는 앱은 이 opener 대신 제 처리기를 둔다.
   - `NoRedirect` — 리다이렉트를 따라가지 않고 ``Redirected`` 를 낸다 — 따라가면 세션 쿠키가 SSO 에 실린다.
@@ -429,7 +430,34 @@ company-regulation 의 `references/SOURCES.md` 「대화 도구에서 잰 것」
 - `ep_session.sso_fields` ← company-approval · company-board · company-directory · company-meeting-room · company-regulation — SSO 넘김 화면을 받아(``fetch()`` 가 그 글을 낸다) 숨은 칸(``sso_form``)을 낸다.
   - ↑ `Redirected`
   - `sso_form` — SSO 넘김 화면의 ``<input>`` 칸 → ``{name: value}`` — name · value 의 차례와 따옴표 꼴(겹 · 홑)을 안 가리고, 값의 HTML 엔티티는 푼다(브라우저가 폼을 낼 때와 같은 글자). value 없는 칸은 빈 글자, name 없는 칸은 버린다.
-- `ep_session.squash` ← company-board · company-mail · company-regulation — 견주기 꼴 — 빈칸 · 가운뎃점 · 괄호를 빼고 대소문자를 접는다(「안전 · 환경」 = 「안전환경」 · 「(포항)화성」 = 「포항화성」 · 「[공지] 식단」 = 「공지식단」). None 은 빈 글자다.
+- `ep_session.squash` ← company-board · company-mail · company-regulation · refractory-mes-data — 견주기 꼴 — 빈칸 · 가운뎃점 · 괄호를 빼고 대소문자를 접는다(「안전 · 환경」 = 「안전환경」 · 「(포항)화성」 = 「포항화성」 · 「[공지] 식단」 = 「공지식단」). None 은 빈 글자다.
+- `ep_session.AppSession` ← bi-matrix-data · refractory-mes-data — 앱 쿠키 통 — 홈 아래 앱 폴더의 ``session.json`` 을 싣고 남기며(``_load`` · ``_keep``), 그 앱의 UA 로 넘김을 따르는 opener 를 내고(``agent_opener``), 세션 파일의 EP 쿠키로 그 앱 주소의 SSO 넘김 칸을 받아 들어가고(``login``), 거절된 요청은 앱이 세션이 죽었다고 할 때만 한 번 다시 들어가 한 번 더 보낸다(``again``). EP 쿠키보다 오래 사는 제 앱 쿠키를 받아 두는 앱 손이 물려받아 클래스 값과 들어가기(``enter``) · 사는지 묻기(``alive``)만 짓는다 — 앱 쿠키가 살아 있으면 EP 쿠키가 끊겨도 SSO 를 다시 안 돈다.
+  - `AppSession.folder` — 홈 아래 이 앱의 폴더 — 받아 둔 쿠키와 앱 손이 받아 두는 다른 파일이 산다.
+  - `AppSession._load` — 받아 둔 앱 쿠키 · 사용자를 싣는다 — 없거나 못 읽으면 빈 채로 둔다.
+    - ↑ `AppSession.folder`
+    - ↑ `_put_cookies`
+  - `AppSession._keep` — 선 앱 쿠키 · 사용자를 남긴다 — 못 남겨도 올리지 않는다(``keep``).
+    - `keep` — ``data`` 를 JSON 으로 ``path`` 에 남긴다 — 곁의 임시 파일에 다 쓴 뒤 바꿔 끼워, 도중에 죽어도 반쯤 쓴 파일이 안 남는다.
+    - ↑ `AppSession.folder`
+  - `AppSession.agent_opener` — ``jar`` 를 싣고 프록시 없이 ``agent`` 로 묻고 넘김을 따르는 opener — 앱 입구는 넘김으로 쿠키를 세운다(``opener`` 와 다른 길).
+  - `AppSession.standing` — 들어간 적이 있나 — 사용자와 앱 쿠키가 통에 있다.
+  - `AppSession.login` — 세션 파일의 EP 쿠키로 이 앱 주소의 SSO 넘김 칸을 받아(``sso_fields`` · ``_handover_page``) 통을 비우고 들어가(``enter``) 선 쿠키 · 사용자를 남기고 사용자를 낸다.
+    - ↑ `sso_fields`
+    - `AppSession._handover_page` — 세션 파일(없으면 받는 손의 자리)의 EP 쿠키로 이 앱 주소의 SSO 넘김 화면을 받아 그 글을 낸다 — 파일이 없거나 못 읽으면 ``load_jar`` 의 ``SessionMissing``.
+      - ↑ `AppSession.agent_opener`
+      - ↑ `load_jar`
+      - ↑ `session_path`
+    - ↑ `SessionExpired`
+    - ↑ `AppError`
+    - `AppSession.enter` — SSO 넘김 칸으로 앱에 들어가 앱 쿠키를 이 통에 세우고 사용자를 낸다 — 앱 손이 짓는다.
+    - ↑ `AppSession._keep`
+  - ↑ `AppSession._handover_page`
+  - `AppSession.again` — ``send()`` 의 답 — 들어간 적이 없으면 먼저 들어가고, 앱이 안 받았는데(``accepted(답)`` 이 거짓) ``alive`` 가 죽었다고 하면 한 번 다시 들어가 한 번 더 보낸다.
+    - ↑ `AppSession.standing`
+    - ↑ `AppSession.login`
+    - `AppSession.alive` — 이 통의 앱 세션이 사나 — 앱 손이 짓는다.
+  - ↑ `AppSession.enter`
+  - ↑ `AppSession.alive`
 - `ep_session.run_hand` ← company-board · company-mail — 화면을 다루는 node 손(임시저장 · 보내기 · 창 띄우기) 한 판 — 손은 표준 출력의 끝 줄(빈 줄 아닌)에 답을 JSON 객체 하나로 낸다.
   - ↑ `_node`
   - `Ran` — node 손 한 판의 끝 — ``code`` 손의 종료 값 · ``answer`` 끝 줄의 답 · ``said`` 손이 댄 까닭(없으면 빈 글자).

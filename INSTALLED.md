@@ -424,10 +424,11 @@ Python 이 깔리는 판에서는 Microsoft 의 「Visual C++ 재배포 가능 �
 
 ### 문서 점검 도구
 
-제작자 칸을 켜면 문서 점검 스킬(`doc-coordinate-audit`)이 부르는 lychee 와 markdownlint-cli2 를 깐다.
+제작자 칸을 켜면 문서 점검 스킬(`doc-coordinate-audit`)이 부르는 lychee 와 markdownlint-cli2 를 깐다. 칸을 끄면 안 깐다.
 
-링크 · 경로는 lychee(winget 휴대용 · 사용자 범위라 승인이 안 든다), 마크다운 구조는 markdownlint-cli2(npm 전역)가 잰다. 칸을 끄면
-안 깐다.
+링크 · 경로는 lychee 가, 마크다운 구조는 markdownlint-cli2(npm 전역)가 잰다. lychee 는 GitHub 릴리스의 zip 을
+`%LOCALAPPDATA%\Programs\lychee` 에 풀고 그 폴더를 사용자 PATH 끝에 더한다 — 사용자 범위라 승인이 안 든다. 배포처를 못 열면 winget 으로
+깔고, 앞서 winget 으로 깐 사본은 새 사본이 서면 걷는다.
 
 ## 회사 게이트웨이 연결
 
@@ -503,10 +504,11 @@ Python 이 깔리는 판에서는 Microsoft 의 「Visual C++ 재배포 가능 �
 | 기능 스위치 | 홈 설정 견본의 `env` 대로 늘 맞추고, 견본에서 빠진 스위치는 걷는다 |
 | `/model` 에 뜰 모델 목록 | 사내에서만 둔다 — 사람이 고친 목록은 사내 · 사외 어디서나 안 덮고 안 걷는다 |
 | 웹페치 검증 건너뛰기(`skipWebFetchPreflight`) | 사내 망이 웹페치가 미리 묻는 Anthropic 차단 목록 조회를 끊어, 사내에서만 켠다 |
-| 기본 권한 모드 「permissions.defaultMode」 | Claude 를 고르면 `auto`(자동 모드 — 서브에이전트가 묻지 않고 돈다)로 둔다 |
+| 기본 권한 모드 「permissions.defaultMode」 | Claude 를 고르면 `bypassPermissions`(권한 무시 — 묻지도 가르지도 않고 돈다 · 서브에이전트도 같다)로 둔다 |
 | 맡기기 러너 허락 `permissions.allow` | agy · Codex/Copilot 러너 스킬이 Claude 홈에 서면 그 러너를 부르는 `pythonw` 명령을 한 줄씩 허락한다 |
-| 일반 허용 규칙 일곱 `permissions.allow` | Claude 를 고르면 읽기 전용이거나 로컬에서 멱등인 호출을 허락해 자동 모드의 판정을 건너뛴다 — `gh issue view` · `git fetch` · `codex --version` · `agy --version` · `agy --help` 와 Git Bash · 윈도 임시 폴더 읽기. 쓰기 명령과 해석기 와일드카드는 안 든다 |
+| 일반 허용 규칙 일곱 `permissions.allow` | Claude 를 고르면 읽기 전용이거나 로컬에서 멱등인 호출을 허락해 자동 모드로 도는 자리(제 모드를 따로 주는 레인 따위)의 판정을 건너뛴다 — `gh issue view` · `git fetch` · `codex --version` · `agy --version` · `agy --help` 와 Git Bash · 윈도 임시 폴더 읽기. 쓰기 명령과 해석기 와일드카드는 안 든다 |
 | 서브에이전트 캐시 1시간 `env` 의 `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` | 사외에서 Claude 를 고르면 `1h` 로 둔다 — 서브에이전트(맡긴 레인)는 구독에서도 캐시가 5분이라, 몇 분 뒤 말을 이으면 대화 전체를 캐시 없이 다시 읽는다. 사내에는 서브에이전트도 메인 대화(`ENABLE_PROMPT_CACHING_1H`)도 1시간을 안 둔다 — 1시간 캐시 쓰기는 5분보다 비싼데 회사 게이트웨이는 1시간 표식을 옮기지 않아 수명이 5분이다(결정 0174 · 실측은 `posco/ENV-posco.md` 「캐시 1시간」). 사내로 옮기면 우리가 둔 값을 걷는다 |
+| 붙인 폴더의 지시 글 `env` 의 `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` | Claude 를 고르면 `1` 로 둔다 — 세션에 다른 저장소를 붙이면(VS Code 작업 영역에 폴더 더하기 · `claude --add-dir`) Claude 는 그 폴더의 스킬은 싣지만 지시 글(그 저장소의 CLAUDE.md)은 이 값이 있을 때만 싣는다. 대화 도중에 붙인 폴더와 설정 파일 권한 칸의 추가 폴더(additionalDirectories)는 파일 권한만 열고 둘 다 안 싣는다 |
 | `env` 칸 | 설치가 심은 사용자 환경변수 가운데 `install.env` 의 공통값 · `NODE_EXTRA_CA_CERTS` 를 같이 두고, 키 · 맡기기 러너 값(`AGY_*` · `CC_BG_*`) · 설치가 물을 때 친 값은 환경변수에만 둔다. 앞 판이 둔 값이 `install.env` 에서 빠졌거나 `#settings-env` 가 빠지면 걷는다 |
 | 훅의 등록 | Claude 를 고르면 놓는다 — [아래 표](#claude-훅) |
 | 홈 SessionStart 훅 | Git Bash 가 있으면 칸과 상관없이 두며, Claude 세션을 연 저장소나 `~/repos` 의 설정 저장소가 든 세션 훅을 부른다. 세션이 새로 서는 startup · resume · clear 에만 걸리고 압축(compact)에는 안 걸린다(결정 0184) — 글자는 같은데 사건이 다른 옛 항목은 다음 설치가 갈아 심는다 |
@@ -658,7 +660,7 @@ Claude 를 고르면 Anthropic 공식 마켓플레이스(GitHub 저장소 anthro
 
 고른 agy · Copilot · Codex 에는 그 도구가 사람에게 묻던 자리를 스스로 진행하게 하는 제 설정 하나를 심는다.
 
-설치 창에 칸은 없다. Claude 는 [기본 권한 모드](#claude-code-홈-설정)의 자동 모드가 같은 몫을 한다.
+설치 창에 칸은 없다. Claude 는 [기본 권한 모드](#claude-code-홈-설정)의 권한 무시가 같은 몫을 한다.
 
 | 도구 | 심는 자리 | 언제 |
 |---|---|---|
@@ -726,6 +728,10 @@ Claude 를 고르면 Anthropic 공식 마켓플레이스(GitHub 저장소 anthro
 - 공식 문서 스킬이 부르는 파이썬 패키지도 같은 자리에서 함께 깐다 — pptx 쪽 `markitdown` · `python-pptx` · `defusedxml` · `lxml`,
   xlsx 쪽 `openpyxl` · `pandas`, pdf 쪽 `pypdf` · `pdfplumber` · `reportlab` · `pypdfium2`. 스캔 PDF 의 글자 읽기(OCR)는 무겁고 드물어
   안 깔고, 쓸 때 그 스킬이 깐다
+- 코드 그래프 스킬(`code-impact` — 고치기 전에 부르는 쪽을 모은다 · `code-optimize` 가 나무 뼈대를 그릴 때도 쓴다)이 부르는 `uv` 도
+  같은 자리에서 pip 으로 깐다. 그 스킬은 첫 부름에 `uv` 로 정해 둔 판의 graphify 를 받아 둔다. 이미 깔린 `uv` 는 올리지 않는다
+- BI-Matrix 스킬(`bi-matrix-data`)이 서버에서 받은 데이터를 풀 때 쓰는 암호 패키지(`cryptography`)도 같은 자리에서 깐다. 못 깔았으면
+  그 스킬은 받아 둔 원장만 보고, 서버에 가는 명령은 까는 명령을 대며 멈춘다
 
 ## 칸 없이 깔리는 스킬
 
@@ -741,6 +747,7 @@ Claude 를 고르면 Anthropic 공식 마켓플레이스(GitHub 저장소 anthro
 | `ep-login` | 위 사내 앱 스킬이 빌려 쓰는 사내 세션을 받아 둔다 — 사람의 Edge 는 그대로 두고 따로 띄운 Edge 창에서 로그인한다 — 그 스킬들이 이 스킬의 세션 손을 불러 쓰므로 다 함께 깔린다 |
 | `company-work` | 회사 일의 바탕 — 사용자의 말이 오늘 보고 · 굴러가는 일에 기댈 때 사내 세션 · 메일함 주소 · 사용자 폴더 · 오늘 보고 · 업무 파일을 한 번에 받는다(메일함 · 일정 · 비서의 파일은 안 바꾼다) — 위 메일 스킬과 아래 메일 비서의 파일을 읽으므로 그 묶음과 함께 깔린다 |
 | `daily-brief` · `mailbox-work` · `mailbox-scan` · `mailbox-tidy` | 메일 비서 — 사내 메일과 일정에서 지금 보실 것을 골라 보고 창으로 띄우고, 메일함만 보고 업무를 파악해 업무 파일에 적어 날마다 이어 고치고, 메일함을 사람 없이 정해진 주기로 읽어 쌓아 두고(메일함은 안 바꾼다), 정리가 필요해 보일 때 메일함을 한 안으로 정리하고 되돌린다 — 위 메일 · 일정 스킬을 불러 쓰므로 그 묶음과 함께 깔린다 |
+| `refractory-mes-data` · `bi-matrix-data` · `atelier-report` | 내화물 MES 와 BI-Matrix 의 데이터를 받아 이 PC 의 원장에 쌓고 골라 보고, 글을 사내 아뜰리에 서버로 보내 HTML 보고서로 지어 메일 본문이나 첨부로 싣는다 — 사내 세션 손을 빌려 위 묶음과 함께 사내에서만 깔린다 |
 | `agent-envelope` | 다른 에이전트에게 일을 맡길 때 누구에게 맡길지 고르고 작업 지시서를 짓는 맡기기 스킬의 앞문이다 |
 | `agy-background` | agy 에게 일을 맡기고, 한도나 과부하에 걸리면 다음 모델로 넘어간다 |
 | `codex-copilot-background` | Codex 에게 일을 맡기고, 자리가 허락하면 Codex 한도에서 Copilot 이 받는다 |

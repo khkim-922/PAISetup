@@ -29,6 +29,8 @@
 #               {"key":열쇠,"state":"closable"|"closed"|"gone"|"not-ep"|"failed","why":…}
 #               EP 탭 — 이름(메모리 꼬리를 뗀)이 EP_TAB_TITLE · EP_TAB_LOGIN_TITLE 과 통째로 같거나, 창의 앞 탭이고 주소창이 포털 · 로그인 화면
 #               호스트다. 사람이 그 탭을 다른 화면으로 옮겼으면 EP 탭이 아니라 안 닫는다(not-ep). 창의 마지막 탭이면 창째 닫힌다
+#               close 의 기다림(탭 선택 → 단추 그림 → 탭 사라짐 → 앞 탭 복원)은 시계가 아니라 그 상태를 보고 끝나며, 환경변수 EP_EYE_LOOK_S(부르는 쪽이 답 하나에 주는
+#               시한 · 초)의 안쪽에서만 기다린다
 #   빈 줄 · 끝 → 끝낸다(입구가 죽어 표준 입력이 닫혀도 여기서 끝난다 — 남지 않는다)
 # 첫 단추가 「확인」인 까닭 — 윈도의 Chromium 물음 창은 「확인」을 앞에 둔다(views 의 PlatformStyle::kIsOkButtonLeading). 물음 창의 꼴
 # (JavaScriptTabModalDialogViewViews · 제목 「<호스트>의 메시지」)은 references/SOURCES.md 「잰 것」이 든다.
@@ -48,6 +50,13 @@ $MemoryTail = [regex]' - [^-]+ - [0-9][0-9.,]* ?[KMG]B$'
 #   가르는 하나뿐인 표다. 한국어판 · 영문판(--lang=en-US)의 것이다(references/SOURCES.md 「잰 것」). 다른 말의 Edge 는 이 눈이 바뀌는 것을 보고 배운다
 $Placeholders = @('제목 없음', 'Untitled')
 $Profile = $env:EP_ORDINARY_PROFILE
+# 답 하나의 시한(초) — 부르는 쪽이 이 시한을 넘기면 눈을 끊는다. 안 주면(검사가 눈을 직접 띄운 판) 손과 같은 값 파일(곁의 places.json 의 eye_look_s)에서
+# 읽는다. close 의 기다림은 이 시한의 일부 안에서만 서 사람의 앞 탭을 되돌릴 틈이 늘 남는다
+if ($env:EP_EYE_LOOK_S -match '^\d+(\.\d+)?$' -and [double]$env:EP_EYE_LOOK_S -gt 0) { $LookLimitS = [double]$env:EP_EYE_LOOK_S }
+else { $LookLimitS = [double](Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'places.json') | ConvertFrom-Json).eye_look_s }
+$ShutShare = 0.6         # 탭을 앞에 세워 닫고 사라지기를 보는 데 쓰는 시한의 몫
+$RestoreShare = 0.85     # 사람의 앞 탭을 도로 세우는 일이 끝나야 하는 시한의 몫
+$PollMs = 50             # 상태를 다시 보는 사이
 
 function Cond($property, $value) { New-Object System.Windows.Automation.PropertyCondition($property, $value) }
 
@@ -190,13 +199,29 @@ function Ids($ids) {
     @{ tabs = $all; pids = @($ids) }
 }
 
+# 상태가 설 때까지 본다 — $state 의 답이 참이면 그 답을 내고, $by 를 넘으면 $null. 정해 둔 시간을 자는 것이 아니라 그 상태를 기다리는 것이라, 한가한 PC 는
+# 바로 끝나고 바쁜 PC 는 시한까지 기다린다
+function Until([scriptblock]$state, [datetime]$by) {
+    while ($true) {
+        $got = & $state
+        if ($got) { return $got }
+        if ([datetime]::UtcNow -ge $by) { return $null }
+        Start-Sleep -Milliseconds $PollMs
+    }
+}
+
+function Key($tab) { $tab.GetRuntimeId() -join '.' }
+
 # 열쇠로 짚은 탭이 지금도 EP 탭인가를 보고, $press 면 그 탭의 닫기 단추를 누른다
 function Shut([string]$key, [bool]$press) {
+    $began = [datetime]::UtcNow
+    $shutBy = $began.AddSeconds($LookLimitS * $ShutShare)
+    $restoreBy = $began.AddSeconds($LookLimitS * $RestoreShare)
     foreach ($top in (Windows $ids)) {
         try {
             $strip = Strip $top
             $tab = $null
-            foreach ($t in $strip.tabs) { if (($t.GetRuntimeId() -join '.') -eq $key) { $tab = $t; break } }
+            foreach ($t in $strip.tabs) { if ((Key $t) -eq $key) { $tab = $t; break } }
             if (-not $tab) { continue }
             $name = $MemoryTail.Replace($tab.Current.Name.Trim(), '').Trim()
             $front = Front $strip.tabs
@@ -206,34 +231,42 @@ function Shut([string]$key, [bool]$press) {
             if (-not $press) { return @{ key = $key; state = 'closable' } }
             # 닫기 단추는 그 꼴(EdgeTabCloseButton)로 찾는다 — 소리가 나는 탭은 음소거 단추가 앞에 설 수 있다. 탭이 많아 좁아진 창은 뒤쪽 탭의 닫기
             # 단추를 안 그린다(references/SOURCES.md 「잰 것」) — 그때만 그 탭을 잠깐 앞에 세워 단추를 그리게 하고, 닫은 뒤 사람의 앞 탭을 도로 세운다
-            $button = $tab.FindFirst($Scope::Descendants, (Cond $AE::ClassNameProperty 'EdgeTabCloseButton'))
+            $drawn = { $tab.FindFirst($Scope::Descendants, (Cond $AE::ClassNameProperty 'EdgeTabCloseButton')) }
+            $button = & $drawn
             $restore = $null
             if (-not $button -and $front -and $front.id -ne $key) {
-                foreach ($t in $strip.tabs) { if (($t.GetRuntimeId() -join '.') -eq $front.id) { $restore = $t; break } }
+                foreach ($t in $strip.tabs) { if ((Key $t) -eq $front.id) { $restore = $t; break } }
                 $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-                for ($n = 0; $n -lt 10 -and -not $button; $n++) {
-                    Start-Sleep -Milliseconds 100
-                    $button = $tab.FindFirst($Scope::Descendants, (Cond $AE::ClassNameProperty 'EdgeTabCloseButton'))
+                $button = Until $drawn $shutBy
+            }
+            $answer = $null
+            try {
+                if (-not $button) { $answer = @{ key = $key; state = 'failed'; why = '탭 닫기 단추가 없다' } }
+                else {
+                    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                    # 닫혔나를 본다 — 그 열쇠가 탭 줄에서 사라져야 닫은 것이다(남았으면 다른 단추를 누른 것이다). 창의 하나뿐인 탭이었으면 창째 사라져
+                    # 탭 줄을 못 읽는다 — 그것도 닫은 것이다(숨은 탭이 있는 창은 단추가 그 탭만 닫아 창이 남는다)
+                    $gone = Until {
+                        try { $left = (Strip $top).tabs } catch { return $true }
+                        foreach ($t in $left) { if ((Key $t) -eq $key) { return $null } }
+                        $true
+                    } $shutBy
+                    $answer = if ($gone) { @{ key = $key; state = 'closed' } } else { @{ key = $key; state = 'failed'; why = '단추를 눌렀는데 탭이 남았다' } }
+                }
+            } finally {
+                # 사람의 앞 탭은 무엇으로 끝나든 도로 세운다 — 그 탭이 앞 탭이 될 때까지 본다
+                if ($restore) {
+                    [void](Until {
+                        try {
+                            $item = $restore.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+                            if ($item.Current.IsSelected) { return $true }
+                            $item.Select()
+                        } catch { }
+                        $null
+                    } $restoreBy)
                 }
             }
-            try {
-                if (-not $button) { return @{ key = $key; state = 'failed'; why = '탭 닫기 단추가 없다' } }
-                $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-            } finally {
-                # 사람의 앞 탭은 무엇으로 끝나든 도로 세운다
-                if ($restore) { Start-Sleep -Milliseconds 200; try { $restore.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() } catch { } }
-            }
-            # 닫혔나를 본다 — 그 열쇠가 탭 줄에서 사라져야 닫은 것이다(남았으면 다른 단추를 누른 것이다). 창의 하나뿐인 탭이었으면 창째 사라져
-            # 탭 줄을 못 읽는다 — 그것도 닫은 것이다(숨은 탭이 있는 창은 단추가 그 탭만 닫아 창이 남는다)
-            for ($n = 0; $n -lt 10; $n++) {
-                Start-Sleep -Milliseconds 200
-                $still = $false
-                $left = $null
-                try { $left = (Strip $top).tabs } catch { return @{ key = $key; state = 'closed' } }
-                foreach ($t in $left) { if (($t.GetRuntimeId() -join '.') -eq $key) { $still = $true; break } }
-                if (-not $still) { return @{ key = $key; state = 'closed' } }
-            }
-            return @{ key = $key; state = 'failed'; why = '단추를 눌렀는데 탭이 남았다' }
+            return $answer
         } catch { return @{ key = $key; state = 'failed'; why = $_.Exception.Message } }
     }
     @{ key = $key; state = 'gone' }

@@ -43,7 +43,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import pathlib
 import re
 import sys
@@ -79,8 +78,8 @@ STALE = "moved"         # 「보여 드린 뒤 달라졌다」의 끝 낱말 —
 # 하위 에이전트 · 사람 없는 실행의 멈춤이 맨 앞이다 — 같은 줄을 받는 그쪽이 앞의 명령부터 치지 않게
 NEXT_EP_LOGIN = ("다음: 하위 에이전트와 사람 없는 실행은 로그인하지 않고 여기서 멈춰 돌려준다. 대화면 사람에게 먼저 알린다 — EP 로그인 창이 "
                  "뜰 수 있고(평소 Edge 가 작은 창으로 아이디 · 비밀번호를 물으면 회사 메일 주소와 비밀번호를 넣는다 · SSO 가 안 서는 PC 면 "
-                 "평소 Edge 의 EP 탭에서 먼저, 그 창에서 한 번 더 친다), 로그인하면 평소 Edge 에 떠 있던 사내 메일 · 일정 창이 닫히고 평소 "
-                 "Edge 의 EP 포털에서 앱을 새로 못 띄운다(「EP 돌려줘」 하시면 돌린다). 그 뒤 Git Bash 에서 "
+                 "평소 Edge 의 EP 탭에서 먼저, 그 창에서 한 번 더 친다), 로그인하면 평소 Edge 에 띄워 두신 사내 메일 · 일정 화면과 EP "
+                 "포털이 눌러도 안 되게 끊긴다(EP 포털에서 앱을 새로 못 띄운다 · 「EP 돌려줘」 하시면 돌린다). 그 뒤 Git Bash 에서 "
                  f'bash "{(HERE / "login.sh").as_posix()}" 로 사내 세션을 세우고(문서함 일이면 끝에 ecm · 로그인을 지켜보느라 5 분 남짓 '
                  "걸리니 셸 시한을 길게 주거나 배경으로 띄운다) 같은 명령을 다시 부른다")
 OUT_BYTES = ep_session.OUT_BYTES                   # 답 하나(JSON)의 크기 — 수가 사는 자리와 까닭은 ep_session
@@ -289,22 +288,7 @@ def kept(path: pathlib.Path, form: int, days: float, *, by_mtime: bool = False) 
         return None
 
 
-def keep(path: pathlib.Path, data: dict) -> str:
-    """``data`` 를 JSON 으로 ``path`` 에 남긴다 — 곁의 임시 파일에 다 쓴 뒤 바꿔 끼워, 도중에 죽어도 반쯤 쓴 파일이 안 남는다.
-    내는 것은 못 남긴 까닭이다(남겼으면 빈 글자). 못 남겨도(권한 · 디스크 · 다른 프로세스가 그 파일을 쥠) 예외를 안 올린다 —
-    받아 둔 것은 다음 판을 빠르게 할 뿐이라, 못 남겼다고 방금 받은 답을 잃으면 안 된다."""
-    temp = path.with_suffix(f".{os.getpid()}.tmp")
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        temp.replace(path)
-    except OSError as exc:
-        try:
-            temp.unlink(missing_ok=True)           # 못 바꿔 끼운 임시 파일을 남기지 않는다
-        except OSError:
-            pass
-        return f"{type(exc).__name__}: {exc}"
-    return ""
+keep = ep_session.keep   # 받아 둔 JSON 을 남기는 손은 세션 층이 든다 — 앱 쿠키 통도 같은 손으로 남긴다
 
 
 # ── 모델이 쓴 글 파일 ─────────────────────────────────────────────────────

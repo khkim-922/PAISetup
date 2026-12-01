@@ -1,0 +1,578 @@
+# BI-Matrix 원장 정의 — 원장 하나가 보고서 하나의 데이터셋 하나다. 손(bim_fetch.py)이 이 파일을 읽어 달마다 조건을 채우고 받는다.
+#
+# 칸
+#   report     보고서 코드(MTX_REPORT.REPORT_CODE) — `bim.py reports <낱말>` 이 찾는다
+#   dataset    그 보고서 안의 데이터셋 이름 — `bim.py report <코드>` 가 보인다
+#   title      사람이 부르는 이름
+#   span       묻지 않고 받는 확정 달을 해 안에서 몇 달씩 한 번에 받나(없으면 1 — 달마다). 두 달을 한 번에 받은 줄이 달마다 받은 줄과
+#              같다고 잰 원장에만 단다 — 기간을 넓히면 다른 줄을 내는 보고서가 있다(미착 세부는 끝 달만 낸다). 받은 줄은 `년월` 열로 가른다
+#   [ledger.<이름>.month]   달을 받는 조건 — 값은 달(YYYYMM)에서 짓는 틀이다. {yyyy} 네 자리 해 · {mm} 두 자리 달 · {dd} 그 달 말일 · {yyyymm}
+#   [ledger.<이름>.fixed]   달과 상관없이 늘 같은 조건 — 넓게 받고 로컬에서 고른다(공장 전부 · 단위 원)
+#   보고서의 조건 셀이 든 값(고객 묶음 같은 코드 목록)은 적지 않는다 — 손이 보고서 파일에서 그대로 읽는다. 여기 적은 값이 그 위에 선다.
+#   SQL 은 여기 옮기지 않는다 — 부를 때마다 서버의 보고서 정의에서 읽는다.
+
+[ledger.pl_center]
+report = "REP683CCA80EBFF4D159DB2C6BBF11AD716"
+dataset = "CE11000"
+title = "〈손익〉 손익센터별 세부"
+span = 6
+
+[ledger.pl_center.month]
+"VS_기준년월P_FROM" = "{yyyy}0{mm}"
+"VS_기준년월P_TO" = "{yyyy}0{mm}"
+
+[ledger.pl_center.fixed]
+"VS_단위" = "원"
+"VS_공장_내" = "P1100;DUMMY"
+"VS_공장_내외" = "P2100;P2200;P2300;P3100;P3200;P4100;P4200;P5100;P5200;P6100;P6200;P6400;P6300"
+"VS_공장" = "P2100;P2200;P2300;P3100;P3200;P4100;P4200;P5100;P5200;P6100;P6200;P6400;P6300"
+
+# 플랜트(P2300)는 보고서 SQL 이 박아 들어 공장 조건이 없다 — 조건은 달과 단위뿐이다
+[ledger.pl_project_plant]
+report = "REP7E78BD5180544144AED100CDD59EF3BD"
+dataset = "CE11000"
+title = "《손익》 프로젝트별 세부 (플랜트)"
+span = 6
+
+[ledger.pl_project_plant.month]
+"VS_기준년월P_FROM" = "{yyyy}0{mm}"
+"VS_기준년월P_TO" = "{yyyy}0{mm}"
+
+[ledger.pl_project_plant.fixed]
+"VS_단위" = "원"
+
+# 공장 조건(VS_공장)이 SQL 의 PRCTR IN (…) 에 들어간다 — 보고서에 저장된 값이 공장 전부라 적지 않는다
+[ledger.sales_customer]
+report = "REP991E5B0C2BED4872B7B027D1E5B7D31A"
+dataset = "CE11000"
+title = "《판매》 고객별 매출 세부"
+span = 6
+
+[ledger.sales_customer.month]
+"VS_기준년월P_FROM" = "{yyyy}0{mm}"
+"VS_기준년월P_TO" = "{yyyy}0{mm}"
+
+# 《판매》 일자별 환율 세부(REP32D8DB60C33C4A32B35893AD925CF0FA)는 원장으로 안 받는다 — 고객별 매출과 같은 줄을 내고 환율 열이 따로 없어,
+# 환율은 sales_customer 의 원화매출액 ÷ 외화매출액으로 낸다
+
+# 화성(P4100 · P4200)은 SQL 이 박아 든다 — 기간을 해와 세 자리 달로도 따로 받는다
+[ledger.sales_chem]
+report = "REP8A400F94055F433F9BD14A9FF7DECEF1"
+dataset = "CE11000"
+title = "《판매》 화성품 세부"
+span = 6
+
+[ledger.sales_chem.month]
+"VS_기준년월P_FROM" = "{yyyy}0{mm}"
+"VS_기준년월P_TO" = "{yyyy}0{mm}"
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+# 원가 쪽 보고서는 기간을 해(VS_MINYEAR) · 세 자리 달(VS_MINMONTH, 0MM)로 받는다 — 한 달이면 처음과 끝이 같다
+[ledger.cost_mfg]
+report = "REP062BD08C92F9471CB49185BFEB209DF5"
+dataset = "ZTPP065"
+title = "《원가》 당기제조원가 세부"
+span = 6
+
+[ledger.cost_mfg.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.cost_raw]
+report = "REP1F7ACC06744F4473B7C1EA1FE84F5BC8"
+dataset = "COEP"
+title = "《원가》 사업별 원료비 세부"
+
+[ledger.cost_raw.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.cost_proc]
+report = "REP3EE7870890C84849AEF5A16C41810F4E"
+dataset = "COEP"
+title = "《원가》 사업별 가공비 세부"
+span = 6
+
+[ledger.cost_proc.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.cost_sga]
+report = "REP4478BD4B22CE4DCBB67289530E6EDE5E"
+dataset = "COEP"
+title = "《원가》 사업별 판관비 세부"
+span = 6
+
+[ledger.cost_sga.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.cost_sga.fixed]
+"VS_단위" = "원"
+
+[ledger.inv_flow]
+report = "REP0578987ED495488DB129F279F8F281D3"
+dataset = "ZCOT060"
+title = "《재고》 재고수불 (NEW)"
+
+[ledger.inv_flow.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_STARTMONTH" = "0{mm}"
+"VS_ENDMONTH" = "0{mm}"
+
+# 아래는 메뉴를 한 판에 다 더한 것이다 — 달 조건은 보고서의 기간 조건 이름에서 짓고, 목록 조건은 보고서에 저장된 값(전부)을 쓴다
+
+[ledger.close_ztable_ztext]
+report = "REP2F1B488E876A4BCBA66A276DBEEA51E8"
+dataset = "ZTEXT"
+title = "《결산》 Z테이블 관리 · ZTEXT"
+
+[ledger.close_ztable_zplan]
+report = "REP2F1B488E876A4BCBA66A276DBEEA51E8"
+dataset = "ZPLAN"
+title = "《결산》 Z테이블 관리 · ZPLAN"
+
+[ledger.close_ztable_zinven]
+report = "REP2F1B488E876A4BCBA66A276DBEEA51E8"
+dataset = "ZINVEN"
+title = "《결산》 Z테이블 관리 · ZINVEN"
+
+[ledger.close_ztable_zsnapshot]
+report = "REP2F1B488E876A4BCBA66A276DBEEA51E8"
+dataset = "ZSNAPSHOT"
+title = "《결산》 Z테이블 관리 · ZSNAPSHOT"
+
+[ledger.buy_service]
+report = "REP2BD4F9F14D074C35A15AAF71DC3E0FD7"
+dataset = "EKBE"
+title = "《구매》 구매 이력 세부 (용역)"
+span = 6
+
+[ledger.buy_service.month]
+"VS_기준일자_FROM" = "{yyyy}{mm}01"
+"VS_기준일자_TO" = "{yyyy}{mm}{dd}"
+
+[ledger.buy_raw]
+report = "REP6DDD9848DEBD4B6BAA1D0B0EE140CDE5"
+dataset = "EKBE"
+title = "《구매》 구매 이력 세부 (원료&상품)"
+span = 6
+
+[ledger.buy_raw.month]
+"VS_기준일자_FROM" = "{yyyy}{mm}01"
+"VS_기준일자_TO" = "{yyyy}{mm}{dd}"
+
+[ledger.buy_stock]
+report = "REPD7214518CFF44C44A2906D01C739A77C"
+dataset = "EKBE"
+title = "《구매》 구매 이력 세부 (저장품)"
+span = 6
+
+[ledger.buy_stock.month]
+"VS_기준일자_FROM" = "{yyyy}{mm}01"
+"VS_기준일자_TO" = "{yyyy}{mm}{dd}"
+
+[ledger.buy_expense]
+report = "REP1217F3BCD245452BB9AFA2BE80AC78BB"
+dataset = "EKBE"
+title = "《구매》 비용구매 이력 세부"
+span = 6
+
+[ledger.buy_expense.month]
+"VS_기준일자_FROM" = "{yyyy}{mm}01"
+"VS_기준일자_TO" = "{yyyy}{mm}{dd}"
+
+[ledger.buy_outsource_yield]
+report = "REP872C6BB39F734077A3C049F4BB91BF11"
+dataset = "EKBE"
+title = "《구매》 외주수율 세부"
+span = 6
+
+[ledger.buy_outsource_yield.month]
+"VS_기준일자_FROM" = "{yyyy}{mm}01"
+"VS_기준일자_TO" = "{yyyy}{mm}{dd}"
+
+[ledger.ref_order]
+report = "REPA3BA021D4C274993B6961003D5FB9CC3"
+dataset = "AUFK"
+title = "《기준정보》 내부오더 리스트"
+
+[ledger.ref_cost_element]
+report = "REPA7A176DAD78A4B64819E18B162C475A2"
+dataset = "SETLEAF"
+title = "《기준정보》 원가요소 리스트"
+
+[ledger.ref_material]
+report = "REPF38CA721A5424C049CA5C40E8A6E3DBD"
+dataset = "MARA"
+title = "《기준정보》 자재 리스트"
+
+[ledger.ref_cost_center]
+report = "REPD508538EAF9F4EACBFB0806195F3CF32"
+dataset = "CSKS"
+title = "《기준정보》 코스트센터 리스트"
+
+[ledger.ref_cost_center_group]
+report = "REPE4938A2F766E48CFB98803002130F69B"
+dataset = "DS"
+title = "《기준정보》 코스트센터그룹 리스트"
+
+[ledger.prod_byproduct]
+report = "REP16631B9916D74453A1A26BDE4660F702"
+dataset = "COEP"
+title = "《생산》 부산물 입고 세부"
+span = 6
+
+[ledger.prod_byproduct.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.prod_cathode_mes]
+report = "REP9CC778EDB43A49BCB96531EF7D7086FA"
+dataset = "MES"
+title = "《생산》 양극재MES 실적 세부"
+span = 6
+
+[ledger.prod_cathode_mes.month]
+"VS_기준일자_FROM" = "{yyyy}{mm}01"
+"VS_기준일자_TO" = "{yyyy}{mm}{dd}"
+
+[ledger.prod_utilization]
+report = "REPED33B97A071F40E89BA2556999A9B33F"
+dataset = "AFRU"
+title = "《생산》 에너지소재 가동율"
+
+[ledger.prod_utilization.month]
+"VS_기준일자_FROM" = "{yyyy}{mm}01"
+"VS_기준일자_TO" = "{yyyy}{mm}{dd}"
+
+[ledger.prod_cost_center]
+report = "REPC1D11CA9285A49368236409138037D06"
+dataset = "AFRU"
+title = "《생산》 코스트센터별 세부"
+span = 6
+
+[ledger.prod_cost_center.month]
+"VS_기준일자_FROM" = "{yyyy}{mm}01"
+"VS_기준일자_TO" = "{yyyy}{mm}{dd}"
+
+[ledger.prod_input_yield]
+report = "REP23DD3ACBBDC04B82ACEF50EE9D67ED4D"
+dataset = "AUFM"
+title = "《생산》 투입수율 세부 (개선)"
+span = 6
+
+[ledger.prod_input_yield.month]
+"VS_기준일자_FROM" = "{yyyy}{mm}01"
+"VS_기준일자_TO" = "{yyyy}{mm}{dd}"
+
+[ledger.pl_org_refractory]
+report = "REP7F958122F0FF47A7BBEC7EDA62F4BCE6"
+dataset = "CE11000"
+title = "《손익》 조직별 세부 (내화물)"
+
+[ledger.pl_org_refractory.month]
+"VS_기준년월P_FROM" = "{yyyy}0{mm}"
+"VS_기준년월P_TO" = "{yyyy}0{mm}"
+
+[ledger.pl_org_refractory.fixed]
+"VS_단위" = "원"
+
+[ledger.pl_org_refractory_r2]
+report = "REP990DCB49BF2E4DFDB3C1855F312F4A9A"
+dataset = "CE11000"
+title = "《손익》 조직별 세부 (내화물) R2"
+span = 6
+
+[ledger.pl_org_refractory_r2.month]
+"VS_기준년월P_FROM" = "{yyyy}0{mm}"
+"VS_기준년월P_TO" = "{yyyy}0{mm}"
+
+[ledger.pl_org_refractory_r2.fixed]
+"VS_단위" = "원"
+
+[ledger.order_transfer]
+report = "REP144590467A91452C85D7DF3DC9B13F7A"
+dataset = "COEP"
+title = "《오더정산》 계정대체 세부"
+span = 6
+
+[ledger.order_transfer.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.order_byproduct]
+report = "REPB42C73414B1644A884F7ACA53B9DC4D9"
+dataset = "COEP"
+title = "《오더정산》 부산물 세부"
+span = 6
+
+[ledger.order_byproduct.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.order_idle]
+report = "REPB77A7C6518E14974A3AE30F66DE9F9C9"
+dataset = "COEP"
+title = "《오더정산》 유휴비 세부"
+span = 6
+
+[ledger.order_idle.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.order_capital_dev]
+report = "REP6624781D627C4BE48034BC794C2759BF"
+dataset = "COEP"
+title = "《오더정산》 자산화 세부 (개발)"
+span = 6
+
+[ledger.order_capital_dev.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.order_capital_inv]
+report = "REPB85F173EF0404E28B8E3260B0F03B67C"
+dataset = "COEP"
+title = "《오더정산》 자산화 세부 (투자)"
+
+[ledger.order_capital_inv.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.cost_overhead_mfg]
+report = "REP97C3DD31DB674D0DBA5BF76659D3CF9B"
+dataset = "COEP"
+title = "《원가》 간접비 배부 세부 (제조)"
+span = 6
+
+[ledger.cost_overhead_mfg.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.cost_overhead_sga]
+report = "REPDE09C26BF7234F20B70893F47B1ADC52"
+dataset = "COEP"
+title = "《원가》 간접비 배부 세부 (판관)"
+span = 6
+
+[ledger.cost_overhead_sga.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.costref_alloc_cycle_t811]
+report = "REPCAC0776EB6A04D69B4D800787C91A5BA"
+dataset = "T811"
+title = "《원가기준》 배부싸이클 현황 · T811"
+
+[ledger.costref_alloc_cycle_setleaf]
+report = "REPCAC0776EB6A04D69B4D800787C91A5BA"
+dataset = "SETLEAF"
+title = "《원가기준》 배부싸이클 현황 · SETLEAF"
+
+[ledger.costref_alloc_cycle_cynu]
+report = "REPCAC0776EB6A04D69B4D800787C91A5BA"
+dataset = "CYNU"
+title = "《원가기준》 배부싸이클 현황 · CYNU"
+
+[ledger.costref_eval_cycle]
+report = "REP30957537EFCA4DF0B980189843CC050D"
+dataset = "T811"
+title = "《원가기준》 평가싸이클 현황"
+
+[ledger.hr_cost_center]
+report = "REP4A9CC4121C624F6CBA5617C995C9A060"
+dataset = "DB"
+title = "《인사》 코스트센터 지정 이력 세부 · DB"
+
+[ledger.hr_cost_center.month]
+"VS_기준일자_FROM" = "{yyyy}-{mm}-01 00:00:00"
+"VS_기준일자_TO" = "{yyyy}-{mm}-{dd} 00:00:00"
+
+
+[ledger.asset_depreciation]
+report = "REP7487BA4534EA4002B7F7E34B1F7092A4"
+dataset = "ANLP"
+title = "《자산》 감가상각비 세부"
+
+[ledger.asset_depreciation.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_기준년월_FROM" = "{yyyy}{mm}"
+"VS_기준년월_TO" = "{yyyy}{mm}"
+
+[ledger.asset_acquire_dispose]
+report = "REP2C1E7BA58B7A4474ADA0C0466E83D69D"
+dataset = "ANEP"
+title = "《자산》 취득처분 세부"
+
+[ledger.asset_acquire_dispose.month]
+"VS_기준일자_FROM" = "{yyyy}{mm}01"
+"VS_기준일자_TO" = "{yyyy}{mm}{dd}"
+
+[ledger.inv_ending]
+report = "REPE12C0B22C2F64055AAB0F36D6320B909"
+dataset = "ZCOT0001"
+title = "《재고》 기말재고 세부"
+
+[ledger.inv_ending.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_STARTMONTH" = "0{mm}"
+"VS_ENDMONTH" = "0{mm}"
+"VS_기준년월_FROM" = "{yyyy}{mm}"
+"VS_기준년월_TO" = "{yyyy}{mm}"
+
+[ledger.inv_other_out]
+report = "REPDD77E736915F4F56A5CBB9BF0C996954"
+dataset = "COEP"
+title = "《재고》 기타출고 세부"
+
+[ledger.inv_other_out.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.inv_other_out_writeoff]
+report = "REPB8244438D1EE4610A857E0BA00FF88C2"
+dataset = "COEP"
+title = "《재고》 기타출고 세부 (제각)"
+span = 6
+
+[ledger.inv_other_out_writeoff.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.inv_in_transit]
+report = "REP79879F3A5F44474F99DDD9E4504F311E"
+dataset = "EKBE"
+title = "《재고》 미착재고 세부"
+
+[ledger.inv_in_transit.month]
+"VS_기준일자_TO" = "{yyyy}{mm}{dd}"
+
+[ledger.inv_cost_component]
+report = "REPFE236475D7CD47C6A3D92B8F0A2A30A8"
+dataset = "ZTPP065"
+title = "《재고》 원가구성요소별 세부"
+span = 6
+
+[ledger.inv_cost_component.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.invval_semi_progress]
+report = "REP030A9488CA154EEEB3E5578263970B1D"
+dataset = "ZCOT0001"
+title = "《재고평가BD》 반제품 공정율 세부"
+span = 6
+
+[ledger.invval_semi_progress.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_STARTMONTH" = "0{mm}"
+"VS_ENDMONTH" = "0{mm}"
+
+[ledger.invval_separate]
+report = "REP5558BE48DBB843E1BBF99B0C760678CE"
+dataset = "ZCOT0001"
+title = "《재고평가BD》 분리평가재고 세부"
+span = 6
+
+[ledger.invval_separate.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_STARTMONTH" = "0{mm}"
+"VS_ENDMONTH" = "0{mm}"
+"VS_기준년월_FROM" = "{yyyy}{mm}"
+"VS_기준년월_TO" = "{yyyy}{mm}"
+
+[ledger.invval_group_unit_cost]
+report = "REP7AF43FD1A66A48BA91B1251391532759"
+dataset = "ZTPP065"
+title = "《재고평가BD》 자재그룹별 가공단가"
+span = 6
+
+[ledger.invval_group_unit_cost.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"
+
+[ledger.fin_bs]
+report = "REP83C114DAFB834305A21D40302DF6599B"
+dataset = "FAGLFLEXT"
+title = "《재무》 별도 재무제표 세부 (BS) · FAGLFLEXT"
+span = 6
+
+[ledger.fin_bs.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_기준년월_FROM" = "{yyyy}{mm}"
+"VS_기준년월_TO" = "{yyyy}{mm}"
+"VS_현재" = "{yyyy}{mm}"
+
+[ledger.fin_bs.fixed]
+"VS_단위" = "원"
+
+[ledger.fin_pl]
+report = "REPBFC559656AE64833AF66A67582EB25A9"
+dataset = "FAGLFLEXT"
+title = "《재무》 별도 재무제표 세부 (PL)"
+span = 6
+
+[ledger.fin_pl.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_기준년월_FROM" = "{yyyy}{mm}"
+"VS_기준년월_TO" = "{yyyy}{mm}"
+"VS_현재" = "{yyyy}{mm}"
+
+[ledger.fin_pl.fixed]
+"VS_단위" = "원"
+
+[ledger.fin_pl_business]
+report = "REPCD12CCC656214EE48B4849BD3225DA14"
+dataset = "FAGLFLEXT"
+title = "《재무》 사업별 손익계정 세부"
+span = 6
+
+[ledger.fin_pl_business.month]
+"VS_MINYEAR" = "{yyyy}"
+"VS_기준년월_FROM" = "{yyyy}{mm}"
+"VS_기준년월_TO" = "{yyyy}{mm}"
+"VS_현재" = "{yyyy}{mm}"
+"VS_MAXYEAR" = "{yyyy}"
+"VS_MINMONTH" = "0{mm}"
+"VS_MAXMONTH" = "0{mm}"

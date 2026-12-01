@@ -4575,11 +4575,12 @@ export PYTHONUTF8=1
 # `GRB_HOME` — 릴리스 바이너리(github-release-binary)를 훅이 놓는 자리. 놓는 자(`install_tool`)와 제 사본을 비키는 자
 #   (`install_global`)가 이 한 값을 본다. 환경에 서 있으면 그 값이 이긴다 — 검사가 시스템 폴더 대신 임시 폴더를 가리키는
 #   자리다.
-# `GRB_FOREIGN_ROOTS` — 다른 손이 릴리스 바이너리를 놓는 자리(`%LOCALAPPDATA%` 밑) — 설치기의 winget 하나다. 리눅스는
-#   비어 그 가름이 없다(`grb_foreign`).
+# `GRB_FOREIGN_ROOTS` — 다른 손이 릴리스 바이너리를 놓는 자리(`%LOCALAPPDATA%` 밑) — 설치기의 winget 과, 설치기가 사용자 범위에
+#   까는 자리(`Programs` — 벤더 zip 과 설치기의 파이썬 · 그 site 에 pip 으로 까는 선언의 `pip-package`)다. 리눅스는 비어 그 가름이
+#   없다(`grb_foreign`).
 if [ "$OS" = windows ]; then
   VENV_BIN="$VENV/Scripts"; PY_CMD=python;  GRB_HOME="${GRB_HOME:-$HOME/bin}"
-  GRB_FOREIGN_ROOTS="Microsoft/WinGet/Links Microsoft/WinGet/Packages"
+  GRB_FOREIGN_ROOTS="Microsoft/WinGet/Links Microsoft/WinGet/Packages Programs"
 else
   VENV_BIN="$VENV/bin";     PY_CMD=python3; GRB_HOME="${GRB_HOME:-/usr/local/bin}"
   GRB_FOREIGN_ROOTS=""

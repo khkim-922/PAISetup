@@ -198,7 +198,7 @@ def waiting_line(t: str, end: datetime, at: datetime, evidence: str, signed: dic
 
 def note_launch(folder: pathlib.Path, day: dict[str, Any], slot: dict[str, Any], order: int, at: datetime) -> None:
     """띄우는 판 — 이 보고가 세션 없이 선 스스로 로그인 위에서 뜨면 그 로그인한 때와 이 보고의 끝을 보고 창이 읽는 자리에 남긴다
-    (`note_signed` — 그 로그인이 사람의 평소 Edge 에서 메일 · 일정 창을 닫고 EP 포털을 죽였다는 것을 그 보고의 창이 말한다): 그 칸의 로그인이
+    (`note_signed` — 그 로그인이 사람이 평소 Edge 에 띄워 둔 메일 · 일정 화면과 EP 포털을 끊었다는 것을 그 보고의 창이 말한다): 그 칸의 로그인이
     섰다(뒤 시각 — 칸의 로그인은 끊긴 세션에서만 부른다) · 그날의 한 번이 끊긴 세션에서 섰다(그날 첫 시각의 칸만). 살아 있던 세션 앞의
     부름은 로그인을 새로 했는지 몰라 안 남긴다."""
     login = slot_login(day, slot, order)

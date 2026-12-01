@@ -534,10 +534,22 @@
           <div class="say"><span>이렇게 말해 보세요</span><q>결재할 거 뭐 있어</q><q>지난달 개발비 품의 다시 써서 올려 줘</q></div>
           <span class="tag"><code class="nm">company-approval</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
         </div>
+        <div class="app">
+          <h5>BI-Matrix 보고서 데이터</h5>
+          <p>BI-Matrix 메뉴의 보고서(손익 · 원가 · 구매 · 재고 · 판매)를 달마다 받아 이 PC 의 원장에 쌓고, 공장 · 기간 · 계정으로 골라 합계를 냅니다. 한 번 받은 달은 다시 받지 않아 여러 해치를 이어 볼 수 있고, 받는 데 오래 걸리면 걸릴 시간을 먼저 알려 드리고 묻습니다. 고른 표는 파일로 남겨 메일에 붙일 수 있습니다.</p>
+          <div class="say"><span>이렇게 말해 보세요</span><q>손익센터별 세부 5 년치 받아 줘</q><q>원장에서 공장별 매출 합계 내 줘</q></div>
+          <span class="tag"><code class="nm">bi-matrix-data</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
+        </div>
+        <div class="app">
+          <h5>내화물 MES</h5>
+          <p>MES 화면이 서버에 보내는 요청을 그대로 보내, 조업실적 · 재고 같은 데이터를 화면 없이 읽고 쓰는 자동화 코드를 짜도록 돕습니다. 메뉴 이름으로 화면을 찾아 그 화면이 보내는 조회 · 저장 요청을 보여 주고, 저장 같은 쓰기는 보낼 내용을 먼저 보여 드리고 확인을 받은 뒤에 보냅니다.</p>
+          <div class="say"><span>이렇게 말해 보세요</span><q>MES 조업실적을 10 분마다 받아 와</q><q>로내 재고가 기준을 넘으면 알려 줘</q></div>
+          <span class="tag"><code class="nm">refractory-mes-data</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
+        </div>
       </div>
       <div class="parts">
         <div class="more">보내기 · 옮기기 · 규칙 · 일정 넣고 지우기 · 올리기 · 권한 · 회의실 예약처럼 바꾸는 일은 먼저 다 보여 주고 확인을 받은 뒤에 합니다. 회사 일을 시키면 먼저 그 일의 목적과 가장 나은 길 — 어느 스킬을 어떤 차례로 쓰고 무엇을 하위 에이전트에 맡길지 — 부터 세우고 시작합니다.
-             사내 세션이 살아 있으면 메일 · 일정 일은 창 없이 끝납니다. 로그인이 필요하면 평소 쓰는 Edge 에 EP 가 없을 때만 탭을 하나 연 뒤 따로 띄운 Edge 창에서 세웁니다 — 끊기면 그 창에서 다시 로그인하도록 이끕니다. 그 로그인 때문에 평소 Edge 에 떠 있던 사내 메일 · 일정 창은 닫히고, 거기 EP 포털에서는 ERP · MES 같은 앱을 새로 띄울 수 없게 됩니다. 이미 띄운 앱 창은 그대로 쓰고, 새로 띄우려면 「EP 돌려줘」라고 하거나 평소 Edge 에서 EP 에 다시 로그인하면 됩니다 — 회사 일을 마치면 이 안내와 함께 돌려 드릴지 묻습니다. 새 대화에서 「아침 보고에 있던 그 건」 · 「그 일 지금 누구 차례야」처럼 오늘 보고나 굴러가는 일에 기대어 말하면, 사내 세션 · 오늘 보고 · 업무 파일을 한 번에 받아 다시 찾지 않고 이어 갑니다.</div>
+             사내 세션이 살아 있으면 문서함 일 말고는 창 없이 끝납니다. 로그인이 필요하면 평소 쓰는 Edge 에 EP 가 없을 때만 탭을 하나 연 뒤 따로 띄운 Edge 창에서 세웁니다 — AI 쪽 세션이 끊기면 그 창에서 다시 로그인하도록 이끕니다. 그 로그인 때문에 평소 Edge 에 띄워 둔 사내 메일 · 일정 화면과 EP 포털은 창이 떠 있는 채로 눌러도 안 되게 끊겨, 거기서는 ERP · MES 같은 앱을 새로 띄울 수 없게 됩니다. 이미 띄운 앱 창은 그대로 쓰고, 새로 띄우려면 「EP 돌려줘」라고 하거나 평소 Edge 에서 EP 에 다시 로그인하면 됩니다 — 회사 일을 마치면 이 안내와 함께 돌려 드릴지 묻습니다. 새 대화에서 「아침 보고에 있던 그 건」 · 「그 일 지금 누구 차례야」처럼 오늘 보고나 굴러가는 일에 기대어 말하면, 사내 세션 · 오늘 보고 · 업무 파일을 한 번에 받아 다시 찾지 않고 이어 갑니다.</div>
         <div><b>사내 세션 세우기</b><span class="tag"><code class="nm">ep-login</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span></div>
         <div><b>지금 선 자리 받기</b><span class="tag"><code class="nm">company-work</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span></div>
       </div>
@@ -612,7 +624,7 @@
   <section id="noask">
     <h3 class="sec"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M4 6l7 6-7 6zM13 6l7 6-7 6z"/></svg></span>고른 도구는 묻지 않고 일합니다</h3>
     <p class="h3-sub"><span class="why">없으면 도구가 명령을 돌리거나 파일을 고칠 때마다 「해도 될까요」를 묻고, 누가 눌러 줄 때까지 일이 멈춥니다.</span>
-       그래서 고른 도구마다 그 도구의 자동 모드를 켜 둡니다. 위험한 것을 가르는 장치는 도구마다 달라 마지막 칸에 적었습니다.
+       그래서 고른 도구마다 묻지 않고 도는 모드를 켜 둡니다. 위험한 것을 가르는 장치는 도구마다 달라 마지막 칸에 적었습니다.
        도구의 설정 화면에서 되돌리면 다음 설치가 덮지 않습니다(Codex 데스크탑 앱만 예외).</p>
     <div class="kv-wrap">
     <table class="kv">
@@ -621,8 +633,8 @@
         <tr><td><span class="t claude">Claude</span></td>
           <td><span class="tag"><code class="nm">permissions.defaultMode</code><span class="k setting">Setting</span><span class="src pai">PAI</span></span>
               <span class="tag"><code class="nm">permissions.allow</code><span class="k setting">Setting</span><span class="src pai">PAI</span></span></td>
-          <td><code>auto</code><br><small>읽기만 하는 명령 일곱 · 맡기기 명령</small></td>
-          <td>위험해 보이는 동작은 분류기가 따로 가릅니다. 허락 목록의 읽기 명령은 분류기를 건너뛰어 그 기다림을 덜고, 고치거나 보내는 명령은 목록에 없습니다.</td></tr>
+          <td><code>bypassPermissions</code><br><small>권한 무시 · 허락 목록은 읽기 명령 일곱 · 맡기기 명령</small></td>
+          <td>가르는 판단 없이 다 돌립니다 — 분류기가 헛 멈추는 일이 없어 빠릅니다. DRM 이 걸린 회사 문서를 여는 것만 DRM 길잡이가 막습니다.</td></tr>
         <tr><td><span class="t codex">Codex</span> <span class="s out">사외</span></td>
           <td><span class="tag"><code class="nm">approvals_reviewer</code><span class="k setting">Setting</span><span class="src pai">PAI</span></span></td>
           <td><code>"auto_review"</code><br><small>나 대신 승인</small></td>
@@ -833,7 +845,7 @@
         <h5>글과 문서</h5>
         <div class="chips-grid">
           <div class="mini"><b>보고 세우기</b><span class="tag"><code class="nm">report-plan</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
-            <span>보고를 시작할 때 덱 · 문서 · 메일을 고르기 전에, 분석을 세우고 받는 사람이 무엇을 판단하려는지 묻고 구성안을 글로 승인받습니다.</span></div>
+            <span>보고를 시작할 때 덱 · 문서 · 메일을 고르기 전에, 분석을 세우고 받는 사람이 무엇을 판단하려는지 묻고 구성안을 글로 승인받습니다. 원하면 결론을 레드팀과 스틸맨 두 검증자에게 따로 맡겨 양쪽에서 시험합니다.</span></div>
           <div class="mini"><b>보고서 덱</b><span class="tag"><code class="nm">ppt-report</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
             <span>회사 보고 양식으로 슬라이드 덱을 만듭니다. 받는 사람이 누구인지 먼저 묻고, 결론을 앞에 두는 꼴로 세웁니다. 덱을 짓는 손은 Anthropic 공식 PPT 스킬입니다.</span></div>
           <div class="mini"><b>글 다듬기</b><span class="tag"><code class="nm">explain-the-essence</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
@@ -863,6 +875,10 @@
             <span>형제 저장소의 코드 · 규격 · 검사를 옮겨 올 때, 같이 옮겨야 할 짝을 먼저 셉니다.</span></div>
           <div class="mini"><b>계획 세우기</b><span class="tag"><code class="nm">plan-depth</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
             <span>계획 · 설계를 내놓기 전에 사안에 박힌 제약을 캐고 떠오른 길들을 속에서 겨뤄, 선택지 목록이 아니라 계획 하나를 기댄 제약 · 버린 길과 함께 냅니다.</span></div>
+          <div class="mini"><b>고치기 전에 닿는 자리 모으기</b><span class="tag"><code class="nm">code-impact</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
+            <span>함수 · 표 · 출력 꼴을 바꾸기 전에 그것을 부르고 읽는 자리를 코드 그래프와 찾기로 모아, 고친 뒤 깨지는 곳이 없게 합니다.</span></div>
+          <div class="mini"><b>쌓인 코드 다듬기</b><span class="tag"><code class="nm">code-optimize</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
+            <span>여러 번 고쳐 불어난 코드 · 스킬 묶음을 자로 훑고 목표 짜임을 세워 덜어 내며, 끝에 줄었나를 잽니다. 판의 크기는 일에 맞춰 고릅니다.</span></div>
         </div>
         <h5>검사와 규칙 다듬기</h5>
         <div class="chips-grid">

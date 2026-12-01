@@ -6,7 +6,16 @@
   1. 트리의 출발점(본 사본 HEAD 와의 공통 조상)을 잡고, 본 사본이 그 사이 바꾼 파일을 센다 — 출발점 뒤의 커밋과 지금 작업 사본의 변경
   2. 레인이 커밋한 것 가운데 본 사본에 같은 고침이 아직 없는 커밋을 오래된 것부터 본 사본 HEAD 위에 하나씩 얹는다(`git cherry-pick`).
      못 얹은 커밋(충돌 · 본 사본의 커밋 안 한 변경과 겹침)은 그 얹기를 되물려 본 사본을 얹기 전 꼴로 두고, 거기서 멈춘다 — 종료 1.
-     이미 든 고침은 「같다」로 둔다(두 번째 부름 · 손으로 얹은 뒤)
+     이미 든 고침은 「같다」로 둔다(두 번째 부름 · 손으로 얹은 뒤).
+     충돌이 다 생성기가 짓는 자리(뽑은 자리)에만 있으면 멈추지 않고 푼다 — 저장소 선언(`.githooks/gates.conf`)의 [drawn] 절이
+     생성기를 댈 때만이다. 충돌한 덩어리를 본 사본 쪽으로 · 레인 쪽으로 각각 풀어 둘 다 그 생성기로 다시 그리고, 둘이 같으면(생성기가
+     짓는 자리뿐이다) 본 사본 쪽을 다시 그린 판을 담아 `git cherry-pick --continue` 로 얹는다 — 본 사본의 커밋 훅이 돈다. 다르거나,
+     생성기 · 그 검사가 지거나, 본 사본의 커밋 안 한 고침을 덮어야 하면 위처럼 되물리고 멈춘다. 다시 그리기는 담긴 판을 편 임시
+     나무에서 돈다. 선언 꼴 —
+         [drawn]
+         redraw = <뽑은 자리를 다시 그리는 명령>
+         check = <그 생성기의 검사 — 0 이 맞다>
+     명령은 셸 없이 낱말로 갈라 저장소 뿌리에서 띄우고(따옴표는 셸처럼 · `#` 부터는 주석), 첫 낱말이 `python` 이면 이 손을 띄운 해석기로 띄운다
   3. 레인이 커밋 안 한 파일 — 본 사본과 이미 같으면 「같다」로 두고, 겹치지 않으면 바이트 그대로 복사하고(레인이 지운 것은 지운다)
      해시로 같음을 본다. 겹친 파일은 손대지 않고 양쪽을 볼 명령을 댄다 — 어떻게 얹나는 사람의 판단이다.
      `--merge` 면 겹친 파일 가운데 양쪽이 고치기만 한 것을 파일마다 3-way 로 얹는다(`git merge-file` — 출발점 판이 바탕). 충돌이
@@ -17,12 +26,15 @@
 종료 — 0 다 거뒀다 · 1 손에 남은 것이 있다(못 얹은 커밋 · 겹침 · 해시 어긋남 · 충돌 표식 · 잠긴 트리) · 2 못 쟀다(트리가 아니다 ·
   git 이 졌다) · 4 부르는 법이 틀렸다
 안 하는 것 — 레인 가지의 병합 커밋은 안 얹는다 · 본 사본을 밀지 않는다.
-커밋은 커밋째 · 파일은 바이트 복사인 까닭 · 임시 커밋 없이 파일마다 합치는 까닭은 references/DESIGN.md 「거두기」 가 든다.
+커밋은 커밋째 · 파일은 바이트 복사인 까닭 · 임시 커밋 없이 파일마다 합치는 까닭 · 뽑은 자리 충돌을 두 쪽 다 다시 그려 가르는 까닭은
+references/DESIGN.md 「거두기」 가 든다.
 """
 import argparse
+import collections
 import hashlib
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -39,6 +51,15 @@ HARNESS_TREES = '/'.join(common.HARNESS_TREES) + '/'   # 본 사본의 변경을
 NUL = chr(0)
 COMMIT_RE = re.compile(r'[0-9a-f]{40}|[0-9a-f]{64}')   # 커밋 해시(SHA-1 · SHA-256)
 MERGE_CONFLICTS_MAX = 127   # `git merge-file` 이 충돌 수로 내는 끝값 — 충돌 수는 127 에서 잘리고, 오류(-1)는 종료 값으로 255 가 된다
+# 저장소 선언 — 게이트 씨앗이 저장소마다 읽는 자리다. 거두기는 그 가운데 생성기를 대는 절 하나만 읽는다(머리말 차례 2)
+DECL = ('.githooks', 'gates.conf')
+DECL_SECTION, DECL_KEYS = 'drawn', ('redraw', 'check')
+Drawn = collections.namedtuple('Drawn', DECL_KEYS)   # 선언 [drawn] — 낱말로 가른 명령 둘
+PYTHON_WORD = 'python'   # 선언의 명령이 이 낱말로 열리면 이 손의 해석기로 띄운다 — PATH 의 python 은 윈도 스토어 껍데기일 수 있다
+REGULAR_MODES = ('100644', '100755')   # 다시 그려 풀 수 있는 파일 — 보통 파일(실행 비트는 세 판이 같아야 한다)
+STAGES = (2, 1, 3)   # `git merge-file` 이 받는 차례 — 본 사본(2) · 바탕(1) · 레인(3)
+SIDES = ('--ours', '--theirs')   # 충돌한 덩어리를 푸는 두 쪽 — 앞이 본 사본 쪽이고, 담는 것은 그쪽이다
+CONFLICT_SHOWN = 3   # 까닭에 이름을 댈 파일 수 — 그 위는 수로만 댄다
 
 
 class GitFailed(Exception):
@@ -49,24 +70,24 @@ class Fence(Exception):
     """아무것도 만지기 전에 멈춘다 — 글이 그 까닭이다(종료 2)."""
 
 
-def git_run(cwd, *args, quote=False):
+def git_run(cwd, *args, quote=False, env=None, data=None, capture=True):
     """git 한 번 → 끝난 프로세스(종료 코드 · 바이트 출력). 훅이 물려준 저장소 변수는 걷고 `cwd` 에서 돈다. `quote` 면 파일 이름을
-    그대로 낸다(`core.quotePath=false`)."""
-    return subprocess.run(['git', *(['-c', 'core.quotePath=false'] if quote else []), '-C', str(cwd), *args], capture_output=True,
-                          env=common.git_env())
+    그대로 낸다(`core.quotePath=false`). `env` 는 더할 변수 · `data` 는 표준 입력 바이트 · `capture` 가 거짓이면 출력을 그대로 흘린다."""
+    return subprocess.run(['git', *(['-c', 'core.quotePath=false'] if quote else []), '-C', str(cwd), *args], capture_output=capture,
+                          input=data, env={**common.git_env(), **(env or {})})
 
 
-def git_bytes(cwd, *args, quote=False):
+def git_bytes(cwd, *args, quote=False, env=None, data=None):
     """git 의 답을 바이트 그대로 — 파일 내용(`show <판>:<경로>`)을 줄끝째 옮길 때. 지면 GitFailed."""
-    p = git_run(cwd, *args, quote=quote)
+    p = git_run(cwd, *args, quote=quote, env=env, data=data)
     if p.returncode != 0:
         raise GitFailed(f'git {" ".join(args)} → {p.returncode}: {p.stderr.decode("utf-8", "replace").strip()}')
     return p.stdout
 
 
-def git(cwd, *args):
+def git(cwd, *args, env=None, data=None):
     """git 의 답을 글로(파일 이름은 그대로). 지면 GitFailed."""
-    return git_bytes(cwd, *args, quote=True).decode('utf-8', 'replace')
+    return git_bytes(cwd, *args, quote=True, env=env, data=data).decode('utf-8', 'replace')
 
 
 def merge_one(main, base, path, src, dst):
@@ -120,9 +141,185 @@ def lane_commits(main, main_head, tree_head):
     return [(row[0], row[1].rstrip()) for row in rows if len(row) == 2 and COMMIT_RE.fullmatch(row[0])]
 
 
-def carry(main, commit):
-    """레인 커밋 하나를 본 사본 HEAD 위에 얹는다 — ('carried' | 'same' | 'stuck', 까닭). 못 얹은 얹기는 되물려 본 사본을 얹기 전 꼴로 둔다.
-    'same' 은 얹어 보니 빈 커밋인 것 — 그 고침이 본 사본에 이미 들었다."""
+def drawn_decl(main):
+    """본 사본의 선언에서 생성기를 대는 절 → (Drawn | None, 못 쓴 까닭). 선언이나 절이 없으면 (None, ''). 줄은 게이트 러너가 선언을
+    읽는 꼴로 읽는다 — `#` 부터 줄 끝은 주석 · 앞뒤 빈칸은 걷는다 · 절 안의 줄은 `열쇠 = 값`."""
+    path = main.joinpath(*DECL)
+    try:
+        lines = path.read_text(encoding='utf-8-sig').splitlines()
+    except FileNotFoundError:
+        return None, ''
+    except (OSError, UnicodeDecodeError) as e:
+        return None, f'{path} 를 못 읽었다 — {e}'
+    found, inside, vals = False, False, {}
+    for raw in lines:
+        line = raw.split('#', 1)[0].strip()
+        if line.startswith('[') and line.endswith(']'):
+            inside = line[1:-1].strip() == DECL_SECTION
+            found = found or inside
+        elif inside and line:
+            key, eq, val = line.partition('=')
+            if not eq:
+                return None, f'[{DECL_SECTION}] 의 줄이 `열쇠 = 명령` 꼴이 아니다: {line}'
+            vals[key.strip()] = val.strip()
+    if not found:
+        return None, ''
+    missing = [k for k in DECL_KEYS if not vals.get(k)]
+    if missing:
+        return None, f'[{DECL_SECTION}] 에 {" · ".join(missing)} 가 없다'
+    try:
+        return Drawn(*(shlex.split(vals[k]) for k in DECL_KEYS)), ''
+    except ValueError as e:
+        return None, f'[{DECL_SECTION}] 의 명령을 낱말로 못 갈랐다 — {e}'
+
+
+def run_declared(argv, cwd):
+    """선언의 명령 하나를 셸 없이 `cwd` 에서 띄운다 → (종료 값, 까닭에 붙일 끝 줄 — ` — <줄>` 꼴이거나 빈 글자). 못 띄웠으면
+    (None, 그 까닭)."""
+    argv = [sys.executable, *argv[1:]] if argv[0] == PYTHON_WORD else argv
+    try:
+        p = subprocess.run(argv, cwd=cwd, capture_output=True, stdin=subprocess.DEVNULL, env=common.git_env())
+    except OSError as e:
+        return None, f' — {e}'
+    tail = (p.stderr.strip() or p.stdout.strip()).decode('utf-8', 'replace').splitlines()
+    return p.returncode, (f' — {tail[-1]}' if tail else '')
+
+
+def named(paths):
+    """까닭에 댈 파일 이름 — 앞의 몇과 나머지 수."""
+    paths = sorted(paths)
+    more = len(paths) - CONFLICT_SHOWN
+    return ' · '.join(paths[:CONFLICT_SHOWN]) + (f' 외 {more}' if more > 0 else '')
+
+
+def unmerged(main):
+    """얹기 도중 못 합친 파일 → {경로: {단: (모드, 해시)}} — 단 1 바탕 · 2 본 사본 · 3 레인."""
+    out = {}
+    for item in zsplit(git(main, 'ls-files', '-u', '-z')):
+        meta, path = item.split('\t', 1)
+        mode, obj, stage = meta.split()
+        out.setdefault(path, {})[int(stage)] = (mode, obj)
+    return out
+
+
+def side_trees(main, conflicts, work):
+    """충돌한 파일마다 본 사본 쪽 · 레인 쪽으로 푼 두 나무 → (본 쪽 나무, 레인 쪽 나무) · 못 풀면 그 까닭(글). 푸는 것은 충돌한
+    덩어리뿐이라 깨끗이 합쳐진 레인의 고침은 두 나무에 다 든다(`git merge-file --ours` · `--theirs`). 나무는 본 사본 색인의 사본에
+    지어 본 사본의 색인은 안 건드린다 — 푼 파일의 객체만 본 사본 저장소에 쓴다."""
+    feeds = {side: [] for side in SIDES}
+    for path, stages in sorted(conflicts.items()):
+        modes = {stages[st][0] for st in stages}
+        if set(stages) != set(STAGES) or len(modes) != 1 or not modes <= set(REGULAR_MODES):
+            return f'{path} — 양쪽이 고치기만 한 보통 파일이 아니다(더하기 · 지우기 · 이름 바꿈 · 모드가 엇갈렸다)'
+        files = []
+        for st in STAGES:
+            f = work / f'stage{st}'
+            f.write_bytes(git_bytes(main, 'cat-file', 'blob', stages[st][1]))
+            files.append(str(f))
+        mode = stages[2][0]
+        for side in SIDES:
+            p = git_run(main, 'merge-file', '-p', side, *files)
+            if p.returncode != 0:
+                return f'{path} — git merge-file {side} 가 졌다: {p.stderr.decode("utf-8", "replace").strip()}'
+            obj = git(main, 'hash-object', '-w', '--no-filters', '--stdin', data=p.stdout).strip()
+            feeds[side].append(f'{mode} {obj} 0\t{path}\n')
+    index = git(main, 'rev-parse', '--path-format=absolute', '--git-path', 'index').strip()
+    trees = []
+    for side in SIDES:
+        side_index = work / f'index{side}'
+        shutil.copyfile(index, side_index)
+        env = {'GIT_INDEX_FILE': str(side_index)}
+        # 0 단 항목은 그 경로의 못 합친 단들을 갈아 낸다 — 남은 단이 있으면 write-tree 가 진다
+        git(main, 'update-index', '--index-info', env=env, data=''.join(feeds[side]).encode('utf-8'))
+        trees.append(git(main, 'write-tree', env=env).strip())
+    return tuple(trees)
+
+
+def scratch_repo(main, work):
+    """본 사본의 객체를 빌려 쓰는 빈 저장소를 `work` 아래 세운다 → 그 자리. 줄끝이 본 사본과 같게 펴지도록 그 줄끝 설정과 저장소의
+    exclude · attributes 를 옮긴다 — 다시 그린 파일을 바이트째 본 사본에 옮긴다."""
+    tree = work / 'tree'
+    git(work, 'init', '-q', str(tree))
+    objects = git(main, 'rev-parse', '--path-format=absolute', '--git-path', 'objects').strip()
+    # 바이트로 쓴다 — 글로 쓰면 윈도에서 줄끝이 CRLF 가 되어 git 이 그 자리를 `objects\r` 로 읽는다
+    (tree / '.git' / 'objects' / 'info' / 'alternates').write_bytes((objects + '\n').encode('utf-8'))
+    for key in ('core.autocrlf', 'core.eol'):
+        got = git_run(main, 'config', '--local', '--get', key)
+        if got.returncode == 0:
+            git(tree, 'config', key, got.stdout.decode('utf-8', 'replace').strip())
+    info = Path(git(main, 'rev-parse', '--path-format=absolute', '--git-path', 'info').strip())
+    for name in ('exclude', 'attributes'):
+        if (info / name).is_file():
+            shutil.copyfile(info / name, tree / '.git' / 'info' / name)
+    return tree
+
+
+def redrawn_state(tree, git_tree, redraw):
+    """임시 나무를 그 나무로 펴고 생성기를 돌린다 → (생성기가 고치거나 새로 둔 파일 집합, '') · 지거나 지웠으면 (None, 까닭)."""
+    git(tree, 'read-tree', '--reset', '-u', git_tree)
+    # 무시되는 파일(생성기가 띄운 해석기의 캐시)은 둔다 — 견주기에 안 들고, 지우면 다음 판이 처음부터 다시 짓느라 느리다
+    git(tree, 'clean', '-fdq')
+    rc, last = run_declared(redraw, tree)
+    if rc != 0:
+        return None, f'생성기({shlex.join(redraw)})가 {rc} 로 끝났다{last}'
+    deleted = set(zsplit(git(tree, 'diff', '--name-only', '--no-renames', '--diff-filter=D', '-z')))
+    if deleted:
+        return None, f'생성기가 파일을 지웠다 — {named(deleted)}'
+    changed = set(zsplit(git(tree, 'diff', '--name-only', '--no-renames', '-z')))
+    return changed | set(zsplit(git(tree, 'ls-files', '-o', '--exclude-standard', '-z'))), ''
+
+
+def untouched_in_main(main, path):
+    """본 사본의 작업 사본에서 그 파일을 덮어도 잃는 것이 없나 — 색인과 같은 추적 파일이거나, 추적 안 하는 자리에 아무것도 없다."""
+    if git_run(main, '--literal-pathspecs', 'ls-files', '--error-unmatch', '--', path).returncode == 0:
+        return git_run(main, '--literal-pathspecs', 'diff', '--quiet', '--', path).returncode == 0
+    return not (main / path).exists()
+
+
+def settle(main, drawn):
+    """생성기가 짓는 자리만 부딪친 얹기를 본 사본 쪽으로 풀고 다시 그려 담는다 → (담은 파일들, '') · 못 풀면 ([], 까닭) — 그때 본
+    사본은 얹기가 멈춘 꼴 그대로다. 가름은 두 쪽을 다 다시 그려 견주는 것이다 — 같으면 충돌은 생성기가 짓는 자리뿐이다. 다시
+    그리기 · 검사는 임시 나무에서 돌고, 본 사본에는 담을 파일만 쓴다."""
+    conflicts = unmerged(main)
+    with tempfile.TemporaryDirectory(prefix='harvest-drawn-') as d:
+        work = Path(d)
+        trees = side_trees(main, conflicts, work)
+        if isinstance(trees, str):
+            return [], trees
+        # 레인 쪽을 먼저 그린다 — 본 사본 쪽을 뒤에 그려 두면 임시 나무가 곧 담을 판이다
+        tree, states = scratch_repo(main, work), []
+        for git_tree in reversed(trees):
+            changed, why = redrawn_state(tree, git_tree, drawn.redraw)
+            if changed is None:
+                return [], why
+            states.append((changed, {p: (tree / p).read_bytes() for p in changed | set(conflicts)}))
+        (theirs_set, theirs_bytes), (ours_set, ours_bytes) = states
+        if theirs_set - set(conflicts) != ours_set - set(conflicts) or theirs_bytes != ours_bytes:
+            differ = ((theirs_set ^ ours_set) - set(conflicts)) | {p for p in theirs_bytes.keys() & ours_bytes.keys()
+                                                                   if theirs_bytes[p] != ours_bytes[p]}
+            return [], f'두 쪽을 다시 그려도 다르다(생성기가 짓는 자리 밖에도 충돌이 있다) — {named(differ)}'
+        rc, last = run_declared(drawn.check, tree)
+        if rc != 0:
+            return [], f'검사({shlex.join(drawn.check)})가 {rc} 로 끝났다{last}'
+        paths = sorted(ours_set | set(conflicts))
+        marked = [p for p in paths if marker_lines(tree / p)]
+        if marked:
+            return [], f'다시 그린 판에 충돌 표식이 남았다 — {named(marked)}'
+        kept = [p for p in paths if p not in conflicts and not untouched_in_main(main, p)]
+        if kept:
+            return [], f'본 사본에 커밋 안 한 고침이 있어 다시 그린 판을 못 쓴다 — {named(kept)}'
+        for p in paths:
+            (main / p).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(tree / p, main / p)
+    git(main, '--literal-pathspecs', 'add', '--', *paths)
+    return paths, ''
+
+
+def carry(main, commit, subject, drawn, tell):
+    """레인 커밋 하나를 본 사본 HEAD 위에 얹는다 — ('carried' | 'redrawn' | 'same' | 'stuck', 까닭). 못 얹은 얹기는 되물려 본 사본을
+    얹기 전 꼴로 둔다. 'same' 은 얹어 보니 빈 커밋인 것 — 그 고침이 본 사본에 이미 들었다. 'redrawn' 은 생성기가 짓는 자리의 충돌을
+    풀고 본 사본의 커밋 훅을 지나 얹은 것이다 — 견주기 앞과 커밋 앞에 `tell` 로 한 줄씩 말한다(둘 다 오래 걸리고 훅의 출력이 그 뒤에
+    흐른다)."""
     p = git_run(main, 'cherry-pick', commit)
     if p.returncode == 0:
         return 'carried', ''
@@ -134,6 +331,21 @@ def carry(main, commit):
         return 'stuck', why
     staged = git_run(main, 'diff', '--cached', '--quiet').returncode != 0
     empty = not staged and not git(main, 'ls-files', '-u').strip()
+    if not empty and drawn:
+        tell(('settling', subject, ''))
+        try:
+            paths, reason = settle(main, drawn)
+        except (GitFailed, OSError) as e:   # 다시 그리다 지면 아래에서 되물린다 — 본 사본을 얹기 도중으로 두지 않는다
+            paths, reason = [], f'다시 그리다 졌다 — {e}'
+        if paths and git_run(main, 'diff', '--cached', '--quiet').returncode == 0:
+            empty = True   # 다시 그려 보니 본 사본 HEAD 와 같다 — 그 고침이 이미 들었다
+        elif paths:
+            tell(('redrawing', subject, named(paths)))
+            if git_run(main, 'cherry-pick', '--continue', env={'GIT_EDITOR': 'true'}, capture=False).returncode == 0:
+                return 'redrawn', ''
+            reason = 'git cherry-pick --continue 가 졌다(본 사본의 커밋 훅이 막았나 — 위 출력)'
+        if reason:
+            why = f'{why} · 다시 그려 풀지 않았다 — {reason}'
     git(main, 'cherry-pick', '--abort')
     return ('same', '') if empty else ('stuck', why)
 
@@ -192,6 +404,10 @@ def moved_in_main(main, base, head):
 SAY = {
     'dry-carry': '{tag}커밋 얹음  {path}', 'carried': '커밋 얹음  {path}', 'same-commit': '같다  {path} (본 사본에 이미 든 고침이다)',
     'stuck': '✗ 커밋 못 얹음  {path} — {detail}',
+    'settling': '· 충돌  {path} — 생성기가 짓는 자리뿐인지 두 쪽을 다시 그려 견준다(선언 [drawn] · 생성기를 세 번 돌린다)',
+    'redrawing': '· 충돌이 생성기가 짓는 자리에만 있다  {path} — 본 사본 쪽을 두고 다시 그렸다({detail}). 본 사본의 커밋 훅을 지나 얹는다',
+    'redrawn': '커밋 얹음  {path} (생성기가 짓는 자리의 충돌을 다시 그려 풀었다)',
+    'decl-unused': '· 선언 [drawn] 을 안 쓴다 — {detail} (충돌한 커밋은 다시 그리지 않고 멈춘다)',
     'gone': '같다  {path} (이미 없다)', 'same-file': '같다  {path} (이미 거뒀다)',
     'overlap': '겹침  {path} — 본 사본도 그 사이 바꿨다. 레인 판: git -C "{tree}" diff {base} -- "{path}" · 본 판: git -C "{main}" diff {base} -- "{path}"',
     'deleted': '{tag}지움  {path}', 'not-file': '✗ 못 잼  {path} — 트리에 보통 파일로 없다(서브모듈 · 링크?)', 'dry-copy': '{tag}복사  {path}',
@@ -249,20 +465,24 @@ def grasp(a):
             'base': base, 'branch': branch, 'ahead': ahead}
 
 
-def carry_commits(main, todo, dry):
-    """레인 커밋을 차례로 얹는다 → (상태 줄들, 못 얹은 것부터 남은 커밋들, 얹은 수). 못 얹은 커밋에서 멈춘다. dry-run 은 안 얹는다."""
-    said, carried = [], 0
+CARRY_WORDS = {'carried': 'carried', 'redrawn': 'redrawn', 'same': 'same-commit'}   # 얹기의 끝 → 상태 낱말
+
+
+def carry_commits(main, todo, dry, drawn, tell):
+    """레인 커밋을 차례로 얹고 상태 줄을 바로 말한다(`tell`) → (못 얹은 것부터 남은 커밋들, 얹은 수). 못 얹은 커밋에서 멈춘다.
+    dry-run 은 안 얹는다. 바로 말하는 까닭 — 다시 그려 얹는 커밋은 본 사본의 커밋 훅이 돌아 오래 걸리고 그 출력이 사이에 흐른다."""
+    carried = 0
     for n, (commit, subject) in enumerate(todo):
         if dry:
-            said.append(('dry-carry', subject, ''))
+            tell(('dry-carry', subject, ''))
             continue
-        state, why = carry(main, commit)
+        state, why = carry(main, commit, subject, drawn, tell)
         if state == 'stuck':
-            said.append(('stuck', subject, why))
-            return said, todo[n:], carried
-        carried += state == 'carried'
-        said.append(('carried' if state == 'carried' else 'same-commit', subject, ''))
-    return said, [], carried
+            tell(('stuck', subject, why))
+            return todo[n:], carried
+        carried += state != 'same'
+        tell((CARRY_WORDS[state], subject, ''))
+    return [], carried
 
 
 def move_files(seat, lane, moved, moved_dirs, dry):
@@ -418,8 +638,10 @@ def run(a):
     todo = lane_commits(main, seat['main_head'], seat['tree_head'])
     print(header_line(seat, todo))
 
-    said, stuck, carried = carry_commits(main, todo, a.dry_run)
-    show(say(seat, tag, row) for row in said)
+    drawn, unused = drawn_decl(main) if todo and not a.dry_run else (None, '')
+    if unused:
+        print(say(seat, tag, ('decl-unused', '', unused)))
+    stuck, carried = carry_commits(main, todo, a.dry_run, drawn, lambda row: print(say(seat, tag, row), flush=True))
     if stuck and not (a.remove and a.force):
         print(stuck_line(len(stuck), short_head(main)))
         return 1
