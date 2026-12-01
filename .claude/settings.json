@@ -2,6 +2,17 @@
   "env": {
     "PYTHONUTF8": "1"
   },
+  "permissions": {
+    "allow": [
+      "Bash(git push)",
+      "Bash(git push origin main)",
+      "Bash(git push origin HEAD:main)",
+      "Bash(git -C * push)",
+      "Bash(git -C * push origin main)",
+      "PowerShell(git push)",
+      "PowerShell(git push origin main)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {
