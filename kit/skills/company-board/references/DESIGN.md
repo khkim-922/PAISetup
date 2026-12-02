@@ -218,9 +218,12 @@
     - `swaps_of` — --swap · --swap-file 의 [옛 조각, 새 조각] — 파일 쌍은 UTF-8 글 둘(조각이 길거나 따옴표가 들 때 · BOM 과 앞뒤 줄바꿈은 걷는다).
     - `end_of` — --end 의 날 — 앞뒤 빈칸을 걷은 YYYY-MM-DD(``ep_command.date_of``). 안 줬으면 None. 칸 꼴 가림(``refuse_fields``)이 먼저 있는 날인가를 본다.
   - `xclick.App` — 게시판 한 판 — 사내 세션의 쿠키로 들어가 게시판 화면을 읽고 푼다.
-    - `App._raw` — 주소 하나를 (``data`` 를 주면 폼 POST 로) 열어 받은 바이트 — 넘김은 SessionExpired, 그 밖의 거절 · 닿지 못함은 AppError.
+    - `App._fetch` — 주소 하나를 (``data`` 를 주면 폼 POST 로) 열어 받은 바이트 — 넘김 · urllib 의 예외는 그대로 올린다.
+    - `App._raw` — ``_fetch`` 의 바이트 — 넘김은 SessionExpired, 그 밖의 거절 · 닿지 못함은 AppError.
+      - ↑ `App._fetch`
     - `App._ask` — 게시판에 묻는 바이트 — 아직 안 들어갔으면 먼저 들어간다(``login``). 들어가기 밖의 모든 물음이 이 한 자리를 지난다.
       - `App.login` — 게시판에 들어간다 — SSO 넘김 화면의 토큰을 게시판에 넘기고, 받은 사용자 ID 를 뒤섞어(``scramble``) 내어 게시판 세션을 연다.
+        - ↑ `App._fetch`
         - ↑ `App._raw`
         - `scramble` — 화면의 jQuery.encrypt 와 같은 글자 — UTF-8 바이트를 4 바이트 작은끝 수로 묶어 XXTEA 꼴로 세 번 섞고 base64 의 「=」 을 「!」 로.
       - ↑ `App._raw`

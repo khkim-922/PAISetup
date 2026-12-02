@@ -48,9 +48,9 @@ CARRIED_MARKS = ("CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPO
 OPENED, NO_VSCODE, NO_WORK, TOO_LONG, NOT_READY, FAILED = C.OPENED, "novscode", "nowork", "toolong", "notready", "failed"
 FAIL_HEAD = "대화를 열지 못했습니다 — "
 WORDS = {
-    "front": "VS Code 의 작업 폴더 창에 열었습니다 · {when} — 채워 둔 말이 입력 칸에 있습니다. 엔터를 누르셔야 시작합니다.",
-    "behind": ("VS Code 의 작업 폴더 창에 열었습니다 · {when} — 그 창은 이 창 뒤에 떠 있습니다. 작업 표시줄에서 깜빡이는 VS Code 를 누르시면 "
-               "채워 둔 말이 보이고, 엔터를 누르셔야 시작합니다."),
+    "front": "VS Code 에 대화를 열었습니다 · {when} — 입력 칸에 채워 둔 말을 확인하시고 Enter 를 누르시면 비서가 시작합니다.",
+    "behind": ("VS Code 에 대화를 열었습니다 · {when} — 그 창은 이 창 뒤에 떠 있습니다. 작업 표시줄에서 깜빡이는 VS Code 를 누르시면 "
+               "입력 칸에 채워 둔 말이 보이고, 확인하시고 Enter 를 누르시면 비서가 시작합니다."),
     NO_VSCODE: FAIL_HEAD + C.ASK_NO_VSCODE,
     NO_WORK: FAIL_HEAD + "작업 폴더{where}가 없습니다. 설치 프로그램(PAI Setup)을 다시 돌리시면 생깁니다.",
     TOO_LONG: FAIL_HEAD + "말이 너무 길어 VS Code 에 넘길 수 없습니다. 줄여서 다시 눌러 주세요.",

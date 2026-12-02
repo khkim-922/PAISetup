@@ -291,13 +291,17 @@ class App:
         self._timeout = timeout
         self._in = False
 
-    def _raw(self, url: str, data: dict | list | None = None) -> bytes:
-        """주소 하나를 (``data`` 를 주면 폼 POST 로) 열어 받은 바이트 — 넘김은 SessionExpired, 그 밖의 거절 · 닿지 못함은 AppError."""
+    def _fetch(self, url: str, data: dict | list | None = None) -> bytes:
+        """주소 하나를 (``data`` 를 주면 폼 POST 로) 열어 받은 바이트 — 넘김 · urllib 의 예외는 그대로 올린다."""
         body = None if data is None else urllib.parse.urlencode(data).encode()
         req = urllib.request.Request(url, data=body, headers={"User-Agent": UA})
+        with self._open(req, timeout=self._timeout) as r:
+            return r.read()
+
+    def _raw(self, url: str, data: dict | list | None = None) -> bytes:
+        """``_fetch`` 의 바이트 — 넘김은 SessionExpired, 그 밖의 거절 · 닿지 못함은 AppError."""
         try:
-            with self._open(req, timeout=self._timeout) as r:
-                return r.read()
+            return self._fetch(url, data)
         except ep_session.Redirected as exc:
             raise SessionExpired(f"게시판이 다른 곳으로 넘겼다({exc.location}) — 사내 세션이 끊겼다") from exc
         except urllib.error.HTTPError as exc:
@@ -320,7 +324,7 @@ class App:
 
     def login(self) -> None:
         """게시판에 들어간다 — SSO 넘김 화면의 토큰을 게시판에 넘기고, 받은 사용자 ID 를 뒤섞어(``scramble``) 내어 게시판 세션을 연다. 못 들어가면 SessionExpired."""
-        form = ep_session.sso_fields(lambda: self._raw(SSO_PAGE).decode("utf-8", "replace"), SessionExpired, AppError)
+        form = ep_session.sso_fields(lambda: self._fetch(SSO_PAGE).decode("utf-8", "replace"), SessionExpired, AppError)   # 넘김 화면의 거절은 sso_fields 가 끊긴 세션으로 가른다
         hand = self._raw(ENTRY, form).decode("utf-8", "replace")
         uid = re.search(r'plainTxt\s*=\s*"([^"]+)"', hand)
         if not uid:

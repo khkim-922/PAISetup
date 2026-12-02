@@ -1,4 +1,5 @@
 # BI-Matrix 원장 정의 — 원장 하나가 보고서 하나의 데이터셋 하나다. 손(bim_fetch.py)이 이 파일을 읽어 달마다 조건을 채우고 받는다.
+# 모두에게 깔리는 정의다. 한 PC 에서 더하는 정의는 원장 파일 곁의 ledgers.local.toml 에 같은 꼴로 적는다 — 이 파일과 같은 이름은 못 쓴다.
 #
 # 칸
 #   report     보고서 코드(MTX_REPORT.REPORT_CODE) — `bim.py reports <낱말>` 이 찾는다

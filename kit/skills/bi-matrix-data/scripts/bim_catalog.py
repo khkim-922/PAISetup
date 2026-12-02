@@ -18,7 +18,7 @@ import pathlib
 import re
 import sqlite3
 
-from bim_ledger import MONTHS, PACE_MONTHS, PACES, quoted
+from bim_ledger import MONTHS, PACE_MONTHS, PACES, quoted, read_only
 SAMPLES = 3            # 분류 열마다 싣는 값 보기 수
 FEW = 15               # 값 보기를 다는 분류 열의 값 수 끝 — 넘으면 이름 열이라 값 수만 싣는다
 NAME_COLUMN = re.compile(r"고객|거래처|업체|PROJ|내역|코드|성명|사원|HNAME|EMP|자재$|계정$|오더$|전기일|일자")
@@ -196,10 +196,7 @@ HEAD = f"""# 원장 목록
 
 def render(path: pathlib.Path, specs: dict) -> str:
     """원장 목록 한 장 — 메뉴 지도(고를 원장 좁히기) · 열 → 원장(이 갈래 · 이 값은 어디에 · 무엇으로 잇나) · 원장 자세히(고른 원장만)."""
-    db = sqlite3.connect(f"file:{pathlib.Path(path).as_posix()}?mode=ro", uri=True)
-    try:
+    with read_only(path) as db:
         profiles = {name: profile(db, name) for name in specs}
         joined = joins(db, profiles)
-    finally:
-        db.close()
     return HEAD + "\n" + "\n".join(_map(specs, profiles) + _index(joined) + _detail(specs, profiles)).rstrip() + "\n"

@@ -1,0 +1,248 @@
+"""전자전표 스킬의 얇은 명령 — 곁의 손(``eacc.py``)으로 전자전표 모니터링에서 전표를 찾고, 한 건의 결재 흐름 · 첨부를 보고, 첨부를 받는다.
+
+부르는 꼴 · 인자 · 종료 값은 ``--help`` 가 낸다. 짜임 — ``main`` 이 세션 바퀴(``ep_session.session_first``) 안에서 명령의 손(``HANDS``)에
+넘긴다. ``find`` 는 목록 한 쪽을 줄로 고르고(``row_of``), ``show`` 는 전표번호 하나의 줄 · 결재 라인(``approvals``) · 첨부를 모으고, ``save``
+는 첨부를 받아 폴더에 쓴다(``save_files``). 앱에 아무것도 쓰지 않는다 — PC 에 남는 것은 ``save`` 가 받은 파일뿐이다.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "ep-login" / "scripts"))   # 형제 스킬 — ``-I`` 로 돌면 어느 폴더도 sys.path 에 없다
+import ep_command  # noqa: E402
+import ep_session  # noqa: E402
+from ep_command import EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_TOOL, Stop  # noqa: E402
+
+BILL = re.compile(r"\d{10}")                  # 전표번호의 꼴 — SAP 전표번호(BKPF.BELNR) 열 자리
+DAY = re.compile(r"\d{8}")                    # 전기일의 꼴 — YYYYMMDD
+MOST = 30                                     # find 한 쪽의 줄 수
+# find 의 거르는 칸 — (인자, 앱의 칸, 꼴, 도움말). 꼴: list 쉼표로 여럿 · pick 이름 표(eacc 의 표)에서 여럿 · text 말 하나 · flag 고르기 하나.
+# 화면 상세 검색의 칸 전부다 — 날 기간 셋(전기일 · 증빙일 · 지급기산일)과 총액 기간은 DATES · --min · --max 가 든다
+FILTERS = (
+    ("--bill", "erpbill", "list", "전표번호(쉼표로 여럿)"),
+    ("--kind", "doc_name", "pick:KINDS", "증빙유형"),
+    ("--approval", "approval_status", "pick:APPROVALS", "결재상태"),
+    ("--state", "billstatus", "pick:BILL_STATES", "전표상태"),
+    ("--site", "bupla", "pick:SITES", "사업장"),
+    ("--year", "erpbillyear", "list", "회계년도(쉼표로 여럿)"),
+    ("--account", "glcode", "list", "G/L 계정 코드(쉼표로 여럿)"),
+    ("--tax", "taxcode", "list", "세금코드(쉼표로 여럿)"),
+    ("--pay", "zuonr", "list", "지급조건 코드(쉼표로 여럿 · B004 따위)"),
+    ("--drafter", "appname", "list", "기안자 이름(쉼표로 여럿 · 이름 그대로)"),
+    ("--dept", "deptname", "list", "부서명(쉼표로 여럿 · 이름 그대로)"),
+    ("--text", "document_title", "text", "적요에 든 말"),
+    ("--title", "document_subject", "text", "결재문서 제목에 든 말"),
+    ("--checked", "check_status", "flag:1,0", "확인처리 — 1 확인 · 0 미확인"),
+    ("--bank-changed", "bank_change_flag", "flag:Y,N", "계좌변경 여부 — Y · N"),
+)
+DATES = (("posted", "budat", "전기일"), ("evidence", "bldat", "증빙일"), ("pay-start", "zuonr", "지급기산일"))   # (인자 머리, 앱 칸 머리, 이름)
+ROW = (   # 줄에 싣는 칸 — (답의 이름, 앱의 칸). 차례가 답의 차례다
+    ("bill", "ERPBILL"), ("year", "ERPBILLYEAR"), ("kind", "DOC_NAME_TEXT"), ("posted", "BUDAT"), ("evidence_date", "BLDAT"),
+    ("text", "ZUONR2"), ("title", "TITLE"), ("total", "WRBTR1"), ("supply", "FWBAS2"), ("tax", "WRBTR2"), ("account", "HKONT3"),
+    ("account_name", "HKONT3_TEXT"), ("drafter", "APPNAME"), ("dept", "DEPTNAME"), ("approver", "TARGETLAST_B"),
+    ("approval", "GWSTATUS_TEXT"), ("bill_state", "BILLSTATUS"), ("drafted", "APPDATE"), ("vendor", "LIFNR"), ("appno", "APPNO"),
+)
+APPROVAL_ROW = re.compile(r"<tr>\s*<td[^>]*>([^<]*결재라인[^<]*)</td>(.*?)</tr>", re.S)   # 상세 화면의 결재 라인 한 줄
+CELL = re.compile(r"<td[^>]*>(.*?)</td>", re.S)
+APPROVAL_KEYS = ("line", "state", "name", "dept", "role", "at", "empno")   # 결재 라인 한 줄의 칸 — 화면의 열 차례
+NEXT_FIND = "다음: 한 건의 결재 흐름 · 첨부는 show <전표번호> · 더 보려면 --page {}"
+UNNAMED = "첨부"                               # 경로 글자를 걷고 나니 빈 첨부 이름의 자리
+NEXT_SHOW = "다음: 첨부를 읽으려면 save <전표번호> --out <폴더> 로 받아 그 파일을 연다"
+
+
+def bill_of(text: str) -> str:
+    """전표번호 인자 — 열 자리가 아니면 Stop(인자)."""
+    word = (text or "").strip()
+    if not BILL.fullmatch(word):
+        raise Stop(EXIT_ARGS, "args", f"전표번호는 열 자리 숫자다: {word!r}. 다음: BI · 메일에서 받은 번호를 그대로 준다")
+    return word
+
+
+def day_of(text: str | None, lead: str) -> str:
+    """날 인자(YYYY-MM-DD 나 YYYYMMDD) → YYYYMMDD — 비면 빈 글자, 있는 날이 아니면 Stop(인자)(``ep_command.date_of``)."""
+    if not text:
+        return ""
+    word = text.strip()
+    if DAY.fullmatch(word):
+        word = f"{word[:4]}-{word[4:6]}-{word[6:]}"
+    return ep_command.date_of(word, lead).strftime("%Y%m%d")
+
+
+def row_of(raw: dict) -> dict:
+    """목록 한 줄 → 답의 줄(``ROW`` 의 칸만 · 빈 칸은 뺀다)."""
+    out = {}
+    for name, key in ROW:
+        value = raw.get(key)
+        if value not in (None, "", " "):
+            out[name] = " ".join(value.split()) if isinstance(value, str) else value
+    return out
+
+
+def plain(cell: str) -> str:
+    """표 칸 HTML → 글자 한 줄."""
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", cell))).strip()
+
+
+def approvals(page: str) -> list:
+    """상세 화면 HTML → 결재 라인 줄들 [{line, state, name, dept, role, at, empno}]."""
+    out = []
+    for line, rest in APPROVAL_ROW.findall(page):
+        cells = [plain(line)] + [plain(c) for c in CELL.findall(rest)]
+        out.append({k: v for k, v in zip(APPROVAL_KEYS, cells) if v})
+    return out
+
+
+def one(app, bill: str) -> dict:
+    """전표번호 하나의 목록 줄 — 없으면 Stop(인자)."""
+    got = app.monitoring({"erpbill": bill}, 1, 5).get("rows") or []
+    rows = [r for r in got if r.get("ERPBILL") == bill]
+    if not rows:
+        raise Stop(EXIT_ARGS, "args", f"전자전표 모니터링에 전표 {bill} 이 없다 — 전자전표로 올라온 전표만 든다. 다음: SAP 에서 바로 친 전표라 SAP 화면에서 본다")
+    return rows[0]
+
+
+def files_of(app, bill: str) -> list:
+    """첨부 → [{key, name}] — 앱의 [열쇠, 이름, …] 묶음을 푼다."""
+    out = []
+    for group in app.file_names(bill):
+        out += [{"key": group[0], "name": n} for n in group[1:]]
+    return out
+
+
+def picked(kind: str, value: str, flag: str, eacc) -> str:
+    """인자 하나의 값 → 앱의 값. 표에 없는 이름 · 고르기 밖의 값은 Stop(인자)."""
+    words = [w.strip() for w in value.split(",") if w.strip()]
+    if kind.startswith("pick:"):
+        table = getattr(eacc, kind[5:])
+        wrong = [w for w in words if w not in table]
+        if wrong:
+            raise Stop(EXIT_ARGS, "args", f"{flag} 에 없는 이름: {', '.join(wrong)}. 다음: 이 가운데서 고른다 — {' · '.join(table)}")
+        return ",".join(table[w] for w in words)
+    if kind.startswith("flag:") and value not in kind[5:].split(","):
+        raise Stop(EXIT_ARGS, "args", f"{flag} 는 {kind[5:].replace(',', ' · ')} 가운데 하나다: {value!r}")
+    if flag == "--bill":
+        return ",".join(bill_of(w) for w in words)
+    return value.strip() if kind == "text" else ",".join(words)
+
+
+def conditions_of(args, eacc) -> dict:
+    """find 의 인자 → 앱의 상세 검색 칸. 거르는 것이 하나도 없거나(30 만 건 전부를 묻지 않는다) 날 기간에 -to 만 있으면 Stop(인자)."""
+    out = {}
+    for flag, key, kind, _ in FILTERS:
+        value = getattr(args, ep_command.flag_dest(flag))
+        if value:
+            out[key] = picked(kind, value, flag, eacc)
+    for head, key, name in DATES:
+        start = day_of(getattr(args, ep_command.flag_dest(f"--{head}-from")), f"--{head}-from 은")
+        end = day_of(getattr(args, ep_command.flag_dest(f"--{head}-to")), f"--{head}-to 는")
+        if end and not start:
+            raise Stop(EXIT_ARGS, "args", f"--{head}-to 만으로는 기간이 안 선다: {end}. 다음: --{head}-from 도 준다(-from 만 주면 그 하루)")
+        if start:
+            out[f"{key}_start"], out[f"{key}_end"] = start, end or start
+    for flag, key in (("min", "amount_start"), ("max", "amount_end")):
+        if getattr(args, flag) is not None:
+            out[key] = str(getattr(args, flag))
+    if not out:
+        raise Stop(EXIT_ARGS, "args", "거를 것을 하나는 준다 — 아무것도 안 주면 30 만 건 전부다. 다음: --text <적요 말> 이나 --posted-from <날>")
+    return out
+
+
+def do_find(args, app) -> dict:
+    """목록 한 쪽 — 화면 상세 검색의 칸을 아무 조합으로."""
+    got = app.monitoring(args.conditions, args.page, MOST)
+    out = {"count": got.get("records"), "page": got.get("page"), "pages": got.get("total"),
+           "rows": [row_of(r) for r in got.get("rows") or []]}
+    if (got.get("total") or 0) > args.page:
+        out["next"] = NEXT_FIND.format(args.page + 1)
+    return out
+
+
+def do_show(args, app) -> dict:
+    """전표 한 건 — 목록 줄 · 결재 라인 · 첨부 이름."""
+    raw = one(app, args.bill)
+    return {"bill": row_of(raw), "approvals": approvals(app.detail(raw["APPNO"])), "files": [f["name"] for f in files_of(app, args.bill)],
+            "next": NEXT_SHOW}
+
+
+def file_path(folder: pathlib.Path, name: str, taken: set) -> pathlib.Path:
+    """첨부 하나를 쓸 자리 — 이름의 경로 글자는 걷고, 빈 이름은 ``UNNAMED``, 이 판에 이미 쓴 이름 · 폴더에 있던 파일과 겹치면 「(2)」 를
+    붙인다 — 안 그러면 같은 이름의 첨부가 둘일 때 뒤가 앞을 덮어 하나를 잃는다."""
+    clean = re.sub(r'[\\/:*?"<>|]', "_", name).strip().strip(".") or UNNAMED
+    stem, dot, ext = clean.rpartition(".") if "." in clean else (clean, "", "")
+    path, n = folder / clean, 1
+    while path.name.lower() in taken or path.exists():
+        n += 1
+        path = folder / (f"{stem} ({n}){dot}{ext}")
+    taken.add(path.name.lower())
+    return path
+
+
+def save_files(app, files: list, folder: pathlib.Path) -> list:
+    """첨부를 받아 폴더에 쓴다 — 쓴 파일의 절대 경로들(``file_path`` 가 겹치지 않는 자리를 고른다)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    written, taken = [], set()
+    for f in files:
+        path = file_path(folder, f["name"], taken)
+        path.write_bytes(app.file(f["key"], f["name"]))
+        written.append(str(path.resolve()))
+    return written
+
+
+def do_save(args, app) -> dict:
+    """전표 한 건의 첨부를 다 받는다 — 전자전표에 없는 전표는 ``one`` 이 멈춘다."""
+    one(app, args.bill)
+    files = files_of(app, args.bill)
+    if not files:
+        return {"bill": args.bill, "saved": [], "note": "이 전표에는 첨부가 없다"}
+    return {"bill": args.bill, "saved": save_files(app, files, pathlib.Path(args.out).expanduser())}
+
+
+HANDS = {"find": do_find, "show": do_show, "save": do_save}
+
+
+def parser() -> argparse.ArgumentParser:
+    """명령줄의 꼴 — 명령 셋과 인자."""
+    p = argparse.ArgumentParser(prog="voucher.py", description="사내 전자전표(eacc) 모니터링 — 전표를 찾고, 결재 흐름 · 첨부를 보고, 첨부를 받는다(읽기만)",
+                                epilog=ep_command.exit_legend((EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION)),
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="command", required=True, metavar="<명령>")
+    f = sub.add_parser("find", help="모니터링 목록에서 찾는다 — 화면 상세 검색의 칸을 아무 조합으로 · 새 결재부터")
+    for flag, _, _, line in FILTERS:
+        f.add_argument(flag, metavar="값", help=line)
+    for head, _, name in DATES:
+        f.add_argument(f"--{head}-from", metavar="날", help=f"{name} 부터(YYYY-MM-DD)")
+        f.add_argument(f"--{head}-to", metavar="날", help=f"{name} 까지(-from 과 함께 · 안 주면 부터와 같은 날)")
+    f.add_argument("--min", type=int, metavar="원", help="총액 이상")
+    f.add_argument("--max", type=int, metavar="원", help="총액 이하")
+    f.add_argument("--page", type=int, default=1, metavar="N", help=f"N 째 쪽(한 쪽 {MOST} 줄)")
+    s = sub.add_parser("show", help="전표 한 건 — 목록 줄 · 결재 라인 · 첨부 이름")
+    s.add_argument("bill", metavar="전표번호")
+    v = sub.add_parser("save", help="전표 한 건의 첨부를 다 받아 폴더에 쓴다")
+    v.add_argument("bill", metavar="전표번호")
+    v.add_argument("--out", required=True, metavar="폴더", help="받을 폴더 — 없으면 만든다")
+    return p
+
+
+def main() -> int:
+    """명령 입구 — 인자를 읽고 세션 바퀴 안에서 명령의 손을 돌려 답 하나와 종료 값을 낸다. 인자는 세션 전에 거른다 — 틀린 인자가 「로그인하라」 로 답하지 않게."""
+    ep_command.utf8_out()
+    args = parser().parse_args()
+
+    def work(eacc) -> dict:
+        if args.command == "find":
+            args.conditions = conditions_of(args, eacc)
+        else:
+            args.bill = bill_of(args.bill)
+        return ep_session.session_first(lambda f: HANDS[args.command](args, eacc.App(f)), expired=(eacc.SessionExpired, eacc.SessionMissing))
+
+    return ep_command.finish(work, "eacc", HERE)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

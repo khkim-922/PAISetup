@@ -5,9 +5,10 @@
     db = Ledger(path)                                  # 파일이 없으면 만든다
     db.put("pl_center", "202605", columns, types, rows, (9678, "1549…"))   # 그 달을 통째로 바꿔 끼운다
     db.month("pl_center", "202605")                    # {"rows", "probe_n", "probe_h", "fetched_at"} 이나 None
-    db.months("pl_center")                             # 받아 둔 달 목록
     db.paced("pl_center", 6, 21.1)                     # 한 번에 여러 달을 받은 판의 달 수 · 초를 적는다
-    cols, rows = query(path, "SELECT … FROM pl_center WHERE …")   # 읽기 전용 연결 — 원장을 못 바꾼다
+    with read_only(path) as ro:                        # 읽기만 하는 쪽 — 원장을 못 바꾼다
+        months(ro, "pl_center"); columns(ro, "pl_center")   # 받아 둔 달 목록 · 받아 둔 열
+    cols, rows = query(path, "SELECT … FROM pl_center WHERE …")   # 읽기 전용 연결로 SELECT 하나
     holes(path, "SELECT … FROM pl_center WHERE _month BETWEEN '202501' AND '202612'")   # {"pl_center": ["202606", …]} — 짚은 기간의 안 받은 달
     month_range("202511", "202602")                   # 두 끝을 포함하는 달 목록
 
@@ -19,12 +20,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import pathlib
 import re
 import sqlite3
 import time
 
+LEDGER_ENV = "BIM_LEDGER"   # 원장 파일의 자리를 바꾸는 환경값 — 검사가 임시 자리를 세운다
 MONTHS = "_months"
 PACES = "_paces"
 PACE_MONTHS = 6           # 받는 시간을 적는 판의 달 수 끝 — 이보다 적게 받은 판은 보고서를 열고 열을 묻는 몫이 커 달 수로 못 늘려 잰다
@@ -40,6 +43,13 @@ MONTH_TERM = re.compile(rf"{_COL}\s*(?:{_OP}\s*{_M}|BETWEEN\s*{_M}\s*AND\s*{_M}|
                         re.IGNORECASE)
 COMPARE = re.compile(_OP)   # MONTH_TERM 하나 안의 견줌 — 없으면 BETWEEN · IN 이다
 NAME = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
+
+
+def ledger_path() -> pathlib.Path:
+    """원장 파일의 자리 — ``%LOCALAPPDATA%\\bi-matrix\\ledger.sqlite``(``LEDGER_ENV`` 가 바꾼다). 사람이 더한 원장 정의도 이 곁에 산다."""
+    if os.environ.get(LEDGER_ENV):
+        return pathlib.Path(os.environ[LEDGER_ENV])
+    return pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home()) / "bi-matrix" / "ledger.sqlite"
 
 
 class BadLedger(Exception):
@@ -80,7 +90,7 @@ def _lock(path: pathlib.Path, ledger: str):
 
 
 class Ledger:
-    """원장 파일 하나 — 쓰기 연결 하나를 들고, 질의는 읽기 전용 연결을 따로 연다."""
+    """원장 파일 하나를 받는 쪽 — 쓰기 연결 하나를 든다. 읽기만 하는 쪽은 이것을 열지 않고 ``read_only`` 로 연다."""
 
     def __init__(self, path: pathlib.Path, ledger: str | None = None):
         self.path = pathlib.Path(path)
@@ -98,15 +108,11 @@ class Ledger:
             self.held.close()      # 닫으면 OS 가 잠금을 푼다
             self.held = None
 
-    def columns(self, ledger: str) -> list[str]:
-        """받아 둔 표의 열(``_month`` 빼고) — 표가 없으면 빈 목록."""
-        return [r[1] for r in self.db.execute(f"PRAGMA table_info({quoted(ledger)})")][1:]
-
-    def same_columns(self, ledger: str, columns: list[str]) -> list[str]:
-        """받아 둔 열이 보고서가 내는 ``columns`` 와 같나 — 받아 둔 열을 내고(표가 없으면 빈 목록), 있는데 다르면 ``BadLedger``(보고서가
+    def same_columns(self, ledger: str, wanted: list[str]) -> list[str]:
+        """받아 둔 열이 보고서가 내는 ``wanted`` 와 같나 — 받아 둔 열을 내고(표가 없으면 빈 목록), 있는데 다르면 ``BadLedger``(보고서가
         바뀌었다 — 부르는 쪽이 원장을 새 이름으로 다시 짓게 한다)."""
-        have = self.columns(ledger)
-        if have and have != list(columns):
+        have = columns(self.db, ledger)
+        if have and have != list(wanted):
             raise BadLedger(f"원장 {ledger} 의 열이 보고서가 내는 열과 다르다 — 보고서가 바뀌었다")
         return have
 
@@ -138,21 +144,34 @@ class Ledger:
         r = self.db.execute(f"SELECT rows, probe_n, probe_h, fetched_at FROM {MONTHS} WHERE ledger = ? AND month = ?", (ledger, month)).fetchone()
         return r and {"rows": r[0], "probe_n": r[1], "probe_h": r[2], "fetched_at": r[3]}
 
-    def months(self, ledger: str | None = None) -> list[dict]:
-        """받아 둔 달 — 원장 · 달 차례로."""
-        sql = f"SELECT ledger, month, rows, fetched_at FROM {MONTHS}" + (" WHERE ledger = ?" if ledger else "") + " ORDER BY ledger, month"
-        return [{"ledger": a, "month": b, "rows": c, "fetched_at": d} for a, b, c, d in self.db.execute(sql, (ledger,) if ledger else ())]
+
+
+def columns(conn: sqlite3.Connection, ledger: str) -> list[str]:
+    """받아 둔 표의 열(``_month`` 빼고) — 표가 없으면 빈 목록. 쓰기 · 읽기 전용 어느 연결로든 읽는다."""
+    return [r[1] for r in conn.execute(f"PRAGMA table_info({quoted(ledger)})")][1:]
+
+
+def months(conn: sqlite3.Connection, ledger: str | None = None) -> list[dict]:
+    """받아 둔 달 — 원장 · 달 차례로. 원장을 안 주면 전부."""
+    sql = f"SELECT ledger, month, rows, fetched_at FROM {MONTHS}" + (" WHERE ledger = ?" if ledger else "") + " ORDER BY ledger, month"
+    return [{"ledger": a, "month": b, "rows": c, "fetched_at": d} for a, b, c, d in conn.execute(sql, (ledger,) if ledger else ())]
+
+
+@contextlib.contextmanager
+def read_only(path: pathlib.Path):
+    """원장 파일의 읽기 전용 연결 — 원장을 바꾸는 문은 SQLite 가 거절한다(``sqlite3.Error``). 블록을 나가면 닫는다."""
+    ro = sqlite3.connect(f"file:{pathlib.Path(path).as_posix()}?mode=ro", uri=True)
+    try:
+        yield ro
+    finally:
+        ro.close()
 
 
 def query(path: pathlib.Path, sql: str) -> tuple[list[str], list]:
-    """원장 파일에 읽기 전용 연결로 SELECT 하나 — 원장을 바꾸는 문은 SQLite 가 거절한다(``sqlite3.Error``)."""
-    ro = sqlite3.connect(f"file:{pathlib.Path(path).as_posix()}?mode=ro", uri=True)
-    try:
+    """원장 파일에 읽기 전용 연결로 SELECT 하나."""
+    with read_only(path) as ro:
         cur = ro.execute(sql)
-        rows = cur.fetchall()
-        return [d[0] for d in cur.description or []], rows
-    finally:
-        ro.close()
+        return [d[0] for d in cur.description or []], cur.fetchall()
 
 
 def month_range(first: str, last: str) -> list[str]:
@@ -197,13 +216,10 @@ def holes(path: pathlib.Path, sql: str) -> dict:
     막지 않은 쪽은 그 원장에 받아 둔 처음 · 끝 달이다. 기간 없는 원장(``TIMELESS`` 한 칸)과 받은 달이 없는 원장은 안 본다. 안 받은 달은 원장에 줄이
     없어 합에서 조용히 빠진다 — 부르는 쪽이 사람에게 말하거나 받게 한다."""
     low, high = asked_period(sql)
-    ro = sqlite3.connect(f"file:{pathlib.Path(path).as_posix()}?mode=ro", uri=True)
-    try:
-        got: dict[str, set] = {}
+    got: dict[str, set] = {}
+    with read_only(path) as ro:
         for ledger, month in ro.execute(f"SELECT ledger, month FROM {MONTHS}"):
             got.setdefault(ledger, set()).add(month)
-    finally:
-        ro.close()
     out = {}
     for ledger in dict.fromkeys(NAME.findall(sql)):
         have = got.get(ledger, set()) - {TIMELESS}

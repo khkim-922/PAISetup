@@ -1,10 +1,11 @@
-"""BI-Matrix 보고서 데이터를 받아 이 PC 의 원장에 쌓고 골라 본다 — 서버에는 보고서가 든 SELECT 만 보내고, 고르기 · 합계는 원장에서 한다.
+"""BI-Matrix 보고서 데이터를 받아 이 PC 의 원장에 쌓고 골라 본다 — 서버에는 보고서가 든 SELECT 와 보고서 찾기 · 전표 줄 SELECT 만 보내고, 고르기 · 합계는 원장에서 한다.
 
 부르는 꼴 · 명령마다의 인자 · 종료 값은 ``--help`` 가 낸다. 이 머리말은 고치는 사람이 읽는 계약만 든다.
 
 - 세션 — ``bim_session.Bim`` 이 ep-login 의 세션 파일로 스스로 선다(``ep_command.guarded_session`` — 인자를 먼저 가리고, 낡은 파일이면 받는
   손을 한 번 띄운다). 끊겼으면 종료 3 과 ep-login 의 다음 걸음
-- 서버에 가는 명령 — ``reports``(보고서 찾기) · ``report``(보고서 하나의 데이터셋 · 조건) · ``fetch``(원장 채우기)
+- 서버에 가는 명령 — ``reports``(보고서 찾기) · ``report``(보고서 하나의 데이터셋 · 조건) · ``fetch``(원장 채우기) · ``lines``(원장 숫자의
+  SAP 전표 줄 — 보고서 밖의 SELECT 를 ``bim_sap`` 이 짓는다)
 - 로컬만 보는 명령 — ``status``(받아 둔 달) · ``query``(원장에 SELECT) · ``catalog``(원장 목록 짓기). 서버에 안 닿아 세션이 없어도 돈다
 - 원장 — ``%LOCALAPPDATA%\\bi-matrix\\ledger.sqlite``(``BIM_LEDGER`` 로 바꾼다)
 - 내는 것 — 표준 출력에 JSON 하나 · ``OUT_BYTES`` 를 안 넘는다. 표 전부는 ``--out`` 의 CSV 로
@@ -14,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import os
 import pathlib
 import re
 import sys
@@ -30,20 +30,15 @@ import bim_book  # noqa: E402
 import bim_catalog  # noqa: E402
 import bim_fetch  # noqa: E402
 import bim_ledger  # noqa: E402
+import bim_sap  # noqa: E402
 import bim_sql  # noqa: E402
+from bim_ledger import ledger_path  # noqa: E402
 
 EXITS = {EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION}
 CATALOG_CONN = "MTXRPTY"                      # BI-Matrix 저장소(보고서 목록)의 연결 코드
-LEDGER_ENV = "BIM_LEDGER"
 MOST_ROWS = 60
 MONTH = re.compile(r"^\d{4}-?\d{2}$")
 CATALOG = HERE.parent / "references" / "LEDGERS.md"     # 원장 목록 — 받기 전에 모델이 읽는다
-
-
-def ledger_path() -> pathlib.Path:
-    if os.environ.get(LEDGER_ENV):
-        return pathlib.Path(os.environ[LEDGER_ENV])
-    return pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home()) / "bi-matrix" / "ledger.sqlite"
 
 
 def _month(text: str, what: str) -> str:
@@ -56,11 +51,39 @@ def _month(text: str, what: str) -> str:
 
 
 def _period(args) -> tuple[str, str]:
-    """``--from`` · ``--to`` → (첫 달, 끝 달) — 꼴이 아니거나 거꾸로면 Stop(인자). fetch 의 세션 앞 거름이기도 하다."""
+    """``--from`` · ``--to`` → (첫 달, 끝 달) — 꼴이 아니거나 거꾸로면 Stop(인자)."""
     first, last = _month(args.since, "--from"), _month(args.until, "--to")
     if first > last:
         raise Stop(EXIT_ARGS, "args", f"--from({args.since}) 이 --to({args.until}) 보다 뒤다")
     return first, last
+
+
+def _specs() -> dict:
+    """원장 정의 전부(스킬 + 이 PC 에서 더한 것) — 꼴이 틀렸거나 이름이 겹치면 Stop(인자)."""
+    try:
+        return bim_fetch.ledgers()
+    except bim_fetch.BadPlan as exc:
+        raise Stop(EXIT_ARGS, "args", str(exc)) from exc
+
+
+def _fetch_args(args) -> tuple[str, str]:
+    """fetch 의 원장 이름 · 기간 → (첫 달, 끝 달) — 모르는 원장이거나 기간이 틀리면 Stop(인자). 세션 앞 거름이기도 하다."""
+    specs = _specs()
+    if args.ledger not in specs:
+        raise Stop(EXIT_ARGS, "args", f"원장 {args.ledger!r} 이 원장 정의(스킬의 ledgers.toml · {bim_fetch.local_path()})에 없다"
+                                      f" — 있는 것: {', '.join(specs) or '없음'}")
+    return _period(args)
+
+
+def _want(args) -> bim_sap.Want:
+    """lines 의 인자 → 고를 것(``bim_sap.Want``) — 기간 · 계정 · 코스트센터가 틀리면 Stop(인자). 세션 앞 거름이기도 하다."""
+    first, last = _period(args)
+    want = bim_sap.Want(args.account or [], args.center or [], first, last, args.text or "")
+    try:
+        bim_sap.check(want)
+    except bim_sap.BadWant as exc:
+        raise Stop(EXIT_ARGS, "args", str(exc)) from exc
+    return want
 
 
 def _rows_out(out: dict, columns: list, rows: list, start: int, most: int) -> dict:
@@ -96,9 +119,8 @@ def _write_sqls(folder: str, datasets: list) -> list:
 # ── 서버에 가는 명령 ─────────────────────────────────────────────────────
 def do_reports(args, bim) -> dict:
     """보고서 이름에 낱말이 든 것 — 코드 · 이름 · 폴더 · 고친 때."""
-    word = args.find.replace("'", "''")
     table = bim.select(CATALOG_CONN, "SELECT REPORT_CODE, REPORT_NAME, FOLDER_CODE, MODIFY_DATE FROM MTX_REPORT"
-                                     f" WHERE REPORT_NAME LIKE '%{word}%' ORDER BY REPORT_NAME")
+                                     f" WHERE REPORT_NAME LIKE {bim_sql.literal('%' + args.find + '%')} ORDER BY REPORT_NAME")
     return _rows_out({"count": len(table["rows"])}, ["code", "name", "folder", "modified"], table["rows"], args.start, args.most)
 
 
@@ -114,7 +136,7 @@ def do_report(args, bim) -> dict:
         sets.append({"name": d["name"], "connection": d["connection"], "connection_name": d["connection_name"], "columns": d["columns"],
                      "sql_chars": len(d["sql"]), "conditions": {n: saved.get(n) for n in names}})
     out = {"code": book["code"], "name": book["name"], "datasets": sets, "choices": bim_book.choices(cells, book["names"]),
-           "next": "원장으로 받으려면 ledgers.toml 에 [ledger.<이름>] 한 벌을 더한다 — 칸은 그 파일 머리가 든다"}
+           "next": f"원장으로 받으려면 {bim_fetch.local_path()} 에 [ledger.<이름>] 한 벌을 더한다 — 칸은 스킬의 ledgers.toml 머리가 든다"}
     if args.sql:
         out["files"] = _write_sqls(args.sql, book["datasets"])
     return out
@@ -125,7 +147,7 @@ def do_fetch(args, bim) -> dict:
     마감 전 달이 있으면 「다음」이 사용자에게 물을 것을 댄다. ``PACE_MONTHS`` 달 이상(기간 없는 원장은 한 칸을) 새로 받은 판은 걸린 초를
     원장에 적는다 — 원장 목록이 받는 시간의 어림으로 싣는다. 도중에 멎어도 앞서 받은 달은
     원장에 남는다 — 같은 명령을 다시 부르면 남은 달부터 잇는다."""
-    first, last = _period(args)
+    first, last = _fetch_args(args)
     try:
         db = bim_ledger.Ledger(ledger_path(), ledger=args.ledger)
     except bim_ledger.BadLedger as exc:
@@ -139,14 +161,14 @@ def do_fetch(args, bim) -> dict:
         except bim_fetch.BadPlan as exc:
             raise Stop(EXIT_ARGS, "args", str(exc)) from exc
         except bim_sql.Unbound as exc:
-            raise Stop(EXIT_ARGS, "args", f"{exc} — ledgers.toml 의 [ledger.{args.ledger}.fixed] 나 month 에 그 값을 더한다") from exc
+            raise Stop(EXIT_ARGS, "args", f"{exc}. {bim_fetch.fix_at(args.ledger, 'fixed 나 month 에 그 값을 더한다')}") from exc
         for step in bim_fetch.fetch(plan, bim, db, bim_ledger.month_range(first, last), args.check, args.closed):
             steps.append(step)
         did = {k: sum(1 for s in steps if s["did"] == k) for k in ("got", "same", "kept", "open")}
         if did["got"] >= bim_ledger.PACE_MONTHS or (did["got"] and not plan.month_rule):
             db.paced(args.ledger, did["got"], time.time() - began)
     except bim_ledger.BadLedger as exc:
-        raise Stop(EXIT_ARGS, "args", f"{exc}. 다음: ledgers.toml 에서 그 원장을 새 이름으로 더해 처음부터 받는다 — 옛 원장은 그대로 남는다") from exc
+        raise Stop(EXIT_ARGS, "args", f"{exc}. 다음: {bim_fetch.local_path()} 에 그 원장을 새 이름으로 더해 처음부터 받는다 — 옛 원장은 그대로 남는다") from exc
     finally:
         db.close()
     nxt = f"query \"SELECT … FROM {args.ledger} WHERE _month BETWEEN '…' AND '…'\" 로 골라 본다"
@@ -159,29 +181,50 @@ def do_fetch(args, bim) -> dict:
             "done": did, "months": steps, "next": nxt}
 
 
+def do_lines(args, bim) -> dict:
+    """원장 숫자 → 그 숫자를 이룬 SAP 전표 줄 — 금액 큰 차례 ``--most`` 줄(답 크기에 맞춰 덜어)과 다 더한 합. 원장의 합과 견줄 값(``--expect``)을
+    주면 맞나를 단다."""
+    out = bim_sap.lines(bim, _want(args), args.most)
+    if args.expect is not None:
+        gap = round(out["total"] - args.expect)
+        out["expect"], out["gap"] = args.expect, gap
+        out["note"] = ("원장의 합과 맞다 — 이 줄들이 그 숫자다" if abs(gap) < 1 else
+                       "원장의 합과 다르다 — 원장 보고서가 다르게 센 것(배부 · 조정 · 다른 계정 묶음)이 있다. 그렇다고 사용자에게 말하고 줄을 근거로 쓰지 않는다")
+    out["next"] = ("그 조건의 전표 줄이 없다 — 흔히 배부만으로 선 숫자다(보고서가 스스로 센 몫)" if not out["count"] else
+                   "전자전표로 올라온 전표(eacc)는 스킬 company-voucher 의 show <전표번호> 가 결재 흐름 · 첨부를 낸다" if any(r.get("eacc") for r in out["rows"]) else
+                   "이 줄들은 전자전표를 거치지 않은 전표다 — 적요(text) · 배정(assignment)이 근거다")
+    return ep_command.fit_rows(out, "rows", out["rows"], 0, len(out["rows"]),
+                               lambda n: f"금액 큰 차례 {n} 줄까지 실었다 — 나머지는 --center · --text 로 좁히거나 달을 나눠 부른다", ep_command.OUT_BYTES)
+
+
 # ── 로컬만 보는 명령 ─────────────────────────────────────────────────────
+def _local(mine: dict) -> dict:
+    """status 의 ``local`` 칸 — 이 PC 에서 더한 원장(이름 → 이름표)이 없으면 빈 것이라 답에 안 선다."""
+    return {"local": {"file": str(bim_fetch.local_path()), "ledgers": mine,
+                      "note": "이 PC 에서 더한 원장이다 — 모두가 쓸 만하면 사용자에게 스킬 원본의 ledgers.toml 로 옮길지 묻는다"}} if mine else {}
+
+
 def do_status(args) -> dict:
     """받아 둔 원장 · 달 — 원장마다 한 줄(처음 · 끝 달 · 달 수 · 줄 수 · 확정 안 된 달), 원장 하나를 짚으면 달마다 줄 수 · 받은 때 · 확정인가.
     원장마다 달을 다 펴면 받은 해만큼 답이 길어진다."""
-    defined = {k: v.get("title", "") for k, v in bim_fetch.ledgers().items()}
+    specs = _specs()
+    defined = {k: v.get("title", "") for k, v in specs.items() if not v.get("local")}
+    mine = {k: v.get("title", "") for k, v in specs.items() if v.get("local")}
     if not ledger_path().is_file():
-        return {"file": str(ledger_path()), "defined": defined, "ledgers": {},
+        return {"file": str(ledger_path()), "defined": defined, "ledgers": {}, **_local(mine),
                 "next": f"어느 원장을 받을지는 {CATALOG} 을 앞에서부터 읽고 고른다 — 그 뒤 fetch <원장> --from YYYY-MM --to YYYY-MM"}
-    db = bim_ledger.Ledger(ledger_path())
-    try:
-        out = {}
-        for m in db.months(args.ledger):
-            out.setdefault(m["ledger"], {"columns": db.columns(m["ledger"]), "months": []})["months"].append(
+    out = {}
+    with bim_ledger.read_only(ledger_path()) as ro:
+        for m in bim_ledger.months(ro, args.ledger):
+            out.setdefault(m["ledger"], {"columns": bim_ledger.columns(ro, m["ledger"]), "months": []})["months"].append(
                 {"month": m["month"], "rows": m["rows"], "fetched": time.strftime("%Y-%m-%d %H:%M", time.localtime(m["fetched_at"])),
                  "settled": bim_fetch.settled(m["month"], m["fetched_at"])})
-    finally:
-        db.close()
     if args.ledger:
         return {"file": str(ledger_path()), "ledgers": out}
     brief = {name: {"from": v["months"][0]["month"], "to": v["months"][-1]["month"], "months": len(v["months"]),
                     "rows": sum(m["rows"] for m in v["months"]), "open": [m["month"] for m in v["months"] if not m["settled"]]}
              for name, v in out.items()}
-    return {"file": str(ledger_path()), "defined": defined, "ledgers": brief,
+    return {"file": str(ledger_path()), "defined": defined, "ledgers": brief, **_local(mine),
             "next": "status <원장> 이 그 원장의 열과 달마다 줄 수 · 받은 때를 낸다"}
 
 
@@ -190,7 +233,7 @@ def do_catalog(args) -> dict:
     if not ledger_path().is_file():
         raise Stop(EXIT_ARGS, "args", "원장이 아직 없다 — 원장 목록은 받아 둔 원장에서 짓는다. 다음: fetch 로 원장을 먼저 받는다")
     out = pathlib.Path(args.out or CATALOG)
-    text = bim_catalog.render(ledger_path(), bim_fetch.ledgers())
+    text = bim_catalog.render(ledger_path(), {k: v for k, v in _specs().items() if not v.get("local")})   # 동료가 읽는 목록 — 이 PC 에서 더한 원장은 안 싣는다
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8", newline="\n")
     return {"file": str(out), "bytes": len(text.encode("utf-8")), "next": "고친 원장 목록을 커밋한다 — 동료 PC 의 모델이 받기 전에 읽는다"}
@@ -227,11 +270,19 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("code", help="보고서 코드(reports 의 code)")
     p.add_argument("--sql", metavar="폴더", help="데이터셋마다의 SQL 원문을 그 폴더에 남긴다")
     p = sub.add_parser("fetch", help="원장 하나를 기간만큼 채운다 — 없는 달은 받고, 바뀌었을 수 있는 달은 묻고 바뀐 것만 받는다")
-    p.add_argument("ledger", help="원장 이름(ledgers.toml 의 [ledger.<이름>] · status 의 defined)")
+    p.add_argument("ledger", help="원장 이름(status 의 defined · local)")
     p.add_argument("--from", dest="since", required=True, metavar="YYYY-MM")
     p.add_argument("--to", dest="until", required=True, metavar="YYYY-MM")
     p.add_argument("--check", action="store_true", help="확정된 달도 바뀌었나 묻는다(감사로 뒤집힌 달을 찾을 때)")
     p.add_argument("--closed", action="store_true", help=f"마감({bim_fetch.CLOSE_RULE}) 전 달도 받는다 — 사용자가 그 달이 마감됐다고 했을 때만")
+    p = sub.add_parser("lines", help="원장 숫자에서 SAP 전표 줄로 내려간다 — 계정 · 코스트센터 · 달로 고른 줄(금액 큰 차례)과 다 더한 합")
+    p.add_argument("--account", action="append", metavar="계정", help="계정 코드 — 원장 열의 값(「52216105 : …」)을 그대로 줘도 된다 · 여러 번")
+    p.add_argument("--center", action="append", metavar="코스트센터", help="코스트센터 코드(「AA0200 : …」도) · 여러 번")
+    p.add_argument("--text", metavar="말", help="전표 줄 적요에 든 말")
+    p.add_argument("--from", dest="since", required=True, metavar="YYYY-MM")
+    p.add_argument("--to", dest="until", required=True, metavar="YYYY-MM", help="같은 해 안 — 해가 다르면 해마다 부른다")
+    p.add_argument("--most", type=int, default=30, metavar="N", help="싣는 줄 수(기본 30) — 합 · 줄 수는 다 센 것이다")
+    p.add_argument("--expect", type=float, metavar="원", help="원장에서 낸 같은 조건의 합 — 주면 맞나(gap)를 단다")
     p = sub.add_parser("status", help="받아 둔 원장 · 달 — 서버에 안 간다")
     p.add_argument("ledger", nargs="?", help="원장 이름 — 없으면 전부")
     p = sub.add_parser("catalog", help="받아 둔 원장에서 원장 목록(references/LEDGERS.md)을 짓는다 — 서버에 안 간다")
@@ -245,8 +296,8 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-SERVER = {"reports": do_reports, "report": do_report, "fetch": do_fetch}
-GUARDS = {"fetch": _period}                   # 세션을 받기 전에 가리는 인자 — 세션이 없어도 인자 오류가 먼저 나온다
+SERVER = {"reports": do_reports, "report": do_report, "fetch": do_fetch, "lines": do_lines}
+GUARDS = {"fetch": _fetch_args, "lines": _want}                   # 세션을 받기 전에 가리는 인자 — 세션이 없어도 인자 오류가 먼저 나온다
 LOCAL = {"status": do_status, "query": do_query, "catalog": do_catalog}
 
 

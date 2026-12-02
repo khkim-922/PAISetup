@@ -217,12 +217,17 @@ class App:
         self.names: dict = {}               # 회사 값 → 이름(첫 화면의 고름 상자)
         self.own = ""                       # 쓰는 사람의 회사 값
 
-    def _post(self, url: str, data: dict | None, most: int | None = None) -> tuple[str, bool]:
-        """주소 하나를 (``data`` 를 주면 폼 POST 로) 열어 받은 글자와 ``most`` 에서 잘랐나 — 넘김 · 거절 · 못 닿음을 손의 예외로."""
+    def _fetch(self, url: str, data: dict | None, most: int | None = None) -> bytes:
+        """주소 하나를 (``data`` 를 주면 폼 POST 로) 열어 받은 바이트(``most`` 를 주면 그보다 한 바이트 더까지) — 넘김 · urllib 의 예외는
+        그대로 올린다."""
         body = None if data is None else urllib.parse.urlencode(data).encode()
+        with self._open(urllib.request.Request(url, data=body, headers={"User-Agent": UA}), timeout=self._timeout) as r:
+            return r.read(most + 1) if most else r.read()
+
+    def _post(self, url: str, data: dict | None, most: int | None = None) -> tuple[str, bool]:
+        """``_fetch`` 의 글자와 ``most`` 에서 잘랐나 — 넘김 · 거절 · 못 닿음을 손의 예외로."""
         try:
-            with self._open(urllib.request.Request(url, data=body, headers={"User-Agent": UA}), timeout=self._timeout) as r:
-                raw = r.read(most + 1) if most else r.read()
+            raw = self._fetch(url, data, most)
         except ep_session.Redirected as exc:
             raise SessionExpired(f"사람찾기 앱이 다른 곳으로 보냈다({exc.location}) — 사내 세션이 끊겼다") from exc
         except urllib.error.HTTPError as exc:
@@ -235,7 +240,7 @@ class App:
     def login(self) -> None:
         """앱에 들어간다 — SSO 넘김 화면의 칸을 앱의 auth 에 넘겨 스스로 내는 폼(``searchFrm2``)을 받고, 그것을 내 첫 화면이 서면 들어간
         것이다. 토큰 칸이 와도 세션이 산 것은 아니라(``ep_session.sso_form``) 앱이 그 폼을 내나로 가린다."""
-        form = ep_session.sso_fields(lambda: self._post(SSO_PAGE, None)[0], SessionExpired, AppError)
+        form = ep_session.sso_fields(lambda: self._fetch(SSO_PAGE, None).decode("utf-8", "replace"), SessionExpired, AppError)   # 넘김 화면의 거절은 sso_fields 가 끊긴 세션으로 가른다
         page, _ = self._post(AUTH, form)
         hand = form_of(page, "searchFrm2")
         if not hand:
