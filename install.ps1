@@ -1527,8 +1527,11 @@ function Stop-BackRuns {
 
 # 「도나」를 묻는 한 번에 주는 한도 — `--version` 류의 즉답에 20초면 넉넉하다. 느린 기계를 재는 값이 아니라 멈춤을 가르는
 #   값이다: 짧게 잡으면 멀쩡한 자리가 「못 쟀다」로 남아 설치가 성공으로 안 끝나고, 길게 잡아도 잃는 것은 멎은 한 자리의
-#   그 초뿐이라 의심스러우면 길게 잡는다.
+#   그 초뿐이라 의심스러우면 길게 잡는다. 넘기면 한 번 다시 재므로(`$ProbeTries`) 정말 멎은 물음 하나가 쓰는 초는 이 값의 그 배다.
 $ProbeCap = 20
+# `Measure-Runs` 가 울타리를 넘긴 물음을 띄우는 판의 수 — 보안 에이전트가 띄우기를 가끔 울타리 언저리만큼 붙드는 PC 가 있어, 넘김
+#   한 번을 「못 쟀다」로 굳히지 않고 한 번 더 띄운다. 그 멈춤이 한 판에 두 번 겹칠 일은 드물고, 늘리면 정말 멎은 PC 의 기다림만 는다.
+$ProbeTries = 2
 # 할 일을 가르려고 「무엇이 깔렸나 · 무엇을 올릴까」를 묻는 바깥 명령의 한도 — 넘기면 「못 쟀다」다(결정 0145). 위와 같이 멈춤을 가르는 값이라
 #   의심스러우면 길게 둔다.
 $WingetListCap = 120   # winget 의 첫 부름은 원본을 새로 받느라 수십 초를 쓰고, 막힌 소스를 붙든 사내 회선에서는 더 쓴다
@@ -1564,6 +1567,8 @@ $script:UnmeasuredSteps = New-Object System.Collections.Generic.List[hashtable]
 # `Measure-Runs` 가 `unmeasured` 를 낸 물음(「명령 인자」 글자)마다 그 까닭 — 「``명령`` 이 …」 뒤에 이어 읽히는 꼴(`Format-ProbeWhy`).
 #   못 잰 줄을 찍는 두 자리(`Add-UnmeasuredStep` · 끝 검증의 `[?]` 칸)가 `Get-ProbeWhy` 로 읽는다.
 $script:ProbeWhy = @{}
+# 이 판에서 `yes` 를 낸 물음 — 열쇠는 「명령 인자|집은 실행 파일 자리」다. `Measure-Runs` 가 같은 물음을 다시 띄우지 않고 읽는다.
+$script:ProbeYes = @{}
 
 # 「그 명령이 도나」를 세 값으로 잰다 — 명령 · 인자 · 부른 행(`$Site`, 없으면 이 함수를 부른 행)을 받아 `yes`(0 으로 끝났다) ·
 #   `no`(그 이름이 이 창에 없다) · `unmeasured`(이름은 서는데 울타리를 넘겼거나 · 못 띄웠거나 · 0 아닌 값으로 끝났다)를 낸다.
@@ -1577,20 +1582,33 @@ $script:ProbeWhy = @{}
 #   거기 두는 스토어행 `python` 껍데기는 진짜가 없을 때 0 아닌 값을 내라고 있는 것이고, 낡아 못 띄우는 별칭도 같다 — 못
 #   쟀다로 읽으면 그 PC 에 파이썬이 영영 안 깔린다. 넘김은 거기서도 못 쟀다다. 스토어로 깐 진짜 파이썬도 그 자리에 서므로,
 #   그것이 지면 winget 판을 곁에 하나 더 깐다(결정 0151).
+# 한 판 안에서는 묻는 수가 멈춤의 확률을 곱한다 — 띄우기가 가끔 붙들리는 PC 에서 같은 물음을 자리마다 새로 띄우면 그 가운데 한 번이
+#   그 자리의 단계를 뺀다. 그래서 둘을 한다:
+#   · `yes` 는 그 판 동안 기억한다(`$script:ProbeYes`) — 같은 명령 · 인자가 같은 실행 파일로 풀리면 다시 안 띄운다. 설치기는 깐 것을
+#     지우지 않으므로 판 도중에 `yes` 가 거짓이 될 길은 다른 실행 파일을 집는 것뿐이고, 그건 열쇠의 자리가 가른다.
+#   · 넘김은 `$ProbeTries` 판까지 다시 띄운다 — 0 이면 `yes` 이고 넘김으로 안 남는다. 0 아닌 끝 · 못 띄움은 다시 안 띄운다(즉답이라
+#     일시 멈춤의 꼴이 아니다).
+#   `no` · `unmeasured` 는 기억하지 않는다 — 깐 뒤 다시 묻는 자리가 새로 깐 것을 `yes` 로 읽어야 한다.
 function Measure-Runs([string]$Cmd, [string]$Arg, [int]$Site = 0) {
   if (-not $Site) { $Site = $MyInvocation.ScriptLineNumber }
   $c = Get-Command $Cmd -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $c) { return 'no' }
   $probe = "$Cmd $Arg"
-  # 울타리 손을 갈아 끼운 판(검사의 대역)은 띄운 결과를 안 남긴다 — 앞 부름의 것을 읽지 않게 비우고 부른다
-  $script:ProbeLaunch = $null
-  $took = [Diagnostics.Stopwatch]::StartNew()
-  $rc = Invoke-ProbeCapped $Cmd $Arg $ProbeCap
-  if ($rc -eq 0) { return 'yes' }
-  $why = Format-ProbeWhy $rc $ProbeCap $script:ProbeLaunch
-  # 진 물음은 세부 기록에 한 판 — 풀린 자리 · 종료 값 · 까닭. 선 물음은 안 적는다(재는 부름은 기록에 안 남기는 규칙): 진 것이 다
-  #   남으므로 그 판에 같은 이름의 줄이 없으면 그 앞뒤의 물음은 섰다
-  try { Add-RunDetail $Cmd @($Arg) $rc $took.Elapsed.TotalSeconds @() "프로브 · $($c.Source) · $why" } catch { }
+  $known = "$probe|$($c.Source)"
+  if ($script:ProbeYes.ContainsKey($known)) { return 'yes' }
+  for ($try = 1; $try -le $ProbeTries; $try++) {
+    # 울타리 손을 갈아 끼운 판(검사의 대역)은 띄운 결과를 안 남긴다 — 앞 부름의 것을 읽지 않게 비우고 부른다
+    $script:ProbeLaunch = $null
+    $took = [Diagnostics.Stopwatch]::StartNew()
+    $rc = Invoke-ProbeCapped $Cmd $Arg $ProbeCap
+    if ($rc -eq 0) { $script:ProbeYes[$known] = $true; return 'yes' }
+    $why = Format-ProbeWhy $rc $ProbeCap $script:ProbeLaunch
+    $again = ($rc -eq -2 -and $try -lt $ProbeTries)
+    # 진 판은 세부 기록에 한 줄 — 풀린 자리 · 종료 값 · 까닭, 다시 재는 판이면 그 말도. 선 판은 안 적는다(재는 부름은 기록에 안
+    #   남기는 규칙): 진 것이 다 남으므로 그 판에 같은 이름의 줄이 없으면 그 앞뒤의 물음은 섰다
+    try { Add-RunDetail $Cmd @($Arg) $rc $took.Elapsed.TotalSeconds @() "프로브 · $($c.Source) · $why$(if ($again) { ' · 다시 잼' })" } catch { }
+    if (-not $again) { break }
+  }
   if ($rc -eq -2) { $script:ProbeTimedOut.Add(@{ Probe = $probe; Site = $Site; Cap = $ProbeCap }) }
   elseif ("$($c.Source)" -like '*\Microsoft\WindowsApps\*') { return 'no' }
   $script:ProbeWhy[$probe] = $why
