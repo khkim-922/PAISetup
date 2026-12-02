@@ -3,3 +3,4 @@ commit = 6e83444ffacecd38b93d1be8381967de84a427f6
 skills = docx xlsx pdf
 license = Apache-2.0 (각 형식 폴더의 LICENSE.txt)
 renamed = SKILL.md -> GUIDE.md (스킬 목록에 따로 안 뜨게)
+patched = soffice-windows-af-unix.patch (scripts/vendor-anthropic-skills.patches)

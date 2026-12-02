@@ -1,3 +1,5 @@
+# Modified from anthropics/skills (Apache-2.0): _needs_shim() returns False on Windows Python, which has
+# no socket.AF_UNIX (the LD_PRELOAD shim is Linux-only). Applied by scripts/vendor-anthropic-skills.sh.
 """
 Helper for running LibreOffice (soffice) in environments where AF_UNIX
 sockets may be blocked (e.g., sandboxed VMs).  Detects the restriction
@@ -138,6 +140,8 @@ def _needs_shim() -> bool:
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.close()
+        return False
+    except AttributeError:
         return False
     except OSError:
         return True

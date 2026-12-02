@@ -5,7 +5,7 @@
 | 무엇 | 어디가 드나 |
 |---|---|
 | 보고의 분석 문서 · 받는 사람의 맥락 · 구성안 · 보고서의 말 | `report-plan` — 기대는 표준(한국 보고서 관행 · Pyramid Principle)의 출처도 그쪽 `references/SOURCES.md` 가 든다 |
-| 덱 생성 · 엔진 선택 · pptxgenjs 함정 · 템플릿 편집 · QA 3갈래 · 디자인 원칙 | Anthropic 공식 pptx 안내 `office/pptx/GUIDE.md` — 상류 저장소의 한 판을 그대로 든다(판은 `office/UPSTREAM` · Apache 2.0 · `scripts/vendor-anthropic-skills.sh` 로 다시 받는다) |
+| 덱 생성 · 엔진 선택 · pptxgenjs 함정 · 템플릿 편집 · QA 3갈래 · 디자인 원칙 | Anthropic 공식 pptx 안내 `office/pptx/GUIDE.md` — 상류 저장소의 한 판에 덧댄 고침만 얹어 든다(판은 `office/UPSTREAM` · Apache 2.0 · `scripts/vendor-anthropic-skills.sh` 로 다시 받는다) |
 | 감긴 오피스 문서 읽기 · 슬라이드 화면 캡처 | `drm-office-read` |
 
 ## 본 후보와 가른 자리
