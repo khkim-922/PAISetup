@@ -20,3 +20,8 @@ node_modules/
 
 # 코드 그래프(graphify)의 산출물 — 스킬 code-impact 가 고치기 전에 짓고 읽는다. 지금 트리에서 언제든 다시 지어 커밋 안 한다.
 graphify-out/
+
+# 찾기 무시 파일 — 설정 저장소의 뽑기가 제작자 PC 에서 짓는다(뽑아 온 짐을 rg · 그래프에서 가린다). 추적하면 설치본의 짐에 실려
+#   받는 사람 PC 까지 가므로 커밋 안 한다.
+/.ignore
+/.graphifyignore
