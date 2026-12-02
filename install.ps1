@@ -9041,9 +9041,6 @@ $wantAgyDelegate = [bool]($wantAgentHost -and $hostAgy)
 #   * `CC_BG_CODEX_WEB_SEARCH` — Codex 의 `web_search`. 두 자리 다 `live`(실시간 검색) —사내는 회사 설정 틀이 Codex 를
 #     로컬 프록시에 물리고, 프록시가 그 검색을 게이트웨이 Responses 로 잇는다(claude-config #121). 래퍼가 이 값을 `-c` 로
 #     넘겨 틀의 값보다 앞서므로, 검색을 끌 자리는 여기서 `disabled` 로 끈다(`cached` 도 검색 도구를 싣는다)
-#   * `CC_BG_CODEX_WIN_SANDBOX` — Codex 의 `windows.sandbox`. 두 자리 다 `unelevated` —관리자 승인 설정이 안 드는
-#     값이라 뒤에서 띄운 래퍼가 승인 창을 안 띄운다. `elevated` 는 그 설정이 없는 PC 에서 설정부터 하려 들고, 값이
-#     없으면(새 PC) 읽기 전용을 지키는 OS 샌드박스가 아예 안 선다
 # 사내 게이트웨이의 180초 벽은 무게로 넘는다 — 벽은 요청 하나의 실행 시계라(`posco/ENV-posco.md`) 래퍼의 시간 한도로는 못 넘는다.
 #   사내 Codex 의 추론 깊이는 회사 설정 틀이 든다(`model_reasoning_effort = "low"`).
 # 모델 둘(`CC_BG_CODEX_MODEL_DELEGATE` 깊은 판단, `CC_BG_CODEX_MODEL` 심부름)은 이 표에 없다 — 맡기기 모델 표가 그 자리에 이름을 줄
@@ -9054,12 +9051,10 @@ $CcBgVarsBySite = @{
   inside  = [ordered]@{
     CC_BG_AGENTS            = 'codex'
     CC_BG_CODEX_WEB_SEARCH  = 'live'
-    CC_BG_CODEX_WIN_SANDBOX = 'unelevated'
   }
   outside = [ordered]@{
     CC_BG_AGENTS            = 'codex,copilot'
     CC_BG_CODEX_WEB_SEARCH  = 'live'
-    CC_BG_CODEX_WIN_SANDBOX = 'unelevated'
   }
 }
 $CcBgVars       = $CcBgVarsBySite[$ModelSite]
@@ -9805,6 +9800,10 @@ if ($wantCcBg) {
   Remove-OtherSiteVars $CcBgVarsBySite $ModelSite
 } else {
   Remove-OurRunnerVars $CcBgVarsBySite 'Codex · Copilot 위임을 사용하지 않음'
+}
+# 래퍼가 Codex 를 샌드박스 없이 띄우게 되어 안 읽는 자리 값 — 앞 판이 심은 값(`unelevated`) 그대로면 걷고, 다르면 사람이 둔 것이라 둔다
+if ([Environment]::GetEnvironmentVariable('CC_BG_CODEX_WIN_SANDBOX', 'User') -eq 'unelevated') {
+  Remove-UserVar 'CC_BG_CODEX_WIN_SANDBOX' '래퍼가 Codex 를 샌드박스 없이 띄워 안 읽음'
 }
 
 # ── 맡기기 러너 값의 장부 — 표에서 빠지거나 `-` 가 된 이름 · 값이 바뀐 이름은 장부로 걷는다 (PAISetup #44 ⑤) ─────────────────
