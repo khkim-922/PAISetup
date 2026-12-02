@@ -62,13 +62,18 @@ CALLER_COPILOT_SAY = '부른 쪽이 Copilot 세션이다 — Copilot 이 부른 
 # 끝난 기록도 있어 그것보다 이 이벤트를 먼저 본다.
 COPILOT_QUOTA_TYPES = ('quota', 'rate_limit')
 COPILOT_TOOLS = ('view', 'web_fetch', 'glob', 'rg')   # 읽기 · 웹 읽기만 — 셸 · 쓰기는 모델이 아예 못 본다
-# 고치기 레인에 더 보이는 편집 도구 — Copilot 이 「edit」 갈래로 묶는 넷(모델 계열마다 받는 것이 다르다). 셸은 안 보인다 —
-# OS 샌드박스 없이 사용자 권한으로 돌아 경로 검사를 울타리로 못 믿는다
+# 고치기 레인에 더 보이는 편집 · 셸 도구 — 편집 넷은 Copilot 이 「edit」 갈래로 묶는 것(모델 계열마다 받는 것이 다르다),
+# 셸 열은 윈도(PowerShell)와 그 밖의 자리(bash)의 실행 · 입출력 · 멈춤 · 목록 도구다
 COPILOT_EDIT_TOOLS = ('apply_patch', 'create', 'edit', 'str_replace_editor')
+COPILOT_SHELL_TOOLS = (
+    'powershell', 'write_powershell', 'read_powershell', 'stop_powershell', 'list_powershell',
+    'bash', 'write_bash', 'read_bash', 'stop_bash', 'list_bash',
+)
 COPILOT_ARGS = ['--allow-tool=web_fetch', '--allow-all-urls', '--no-ask-user', '--output-format', 'json']
-# 고치기 레인의 울타리 — 쓰기는 묻지 않고 허락하되 경로 검사의 허락 자리에서 시스템 임시 폴더를 뺀다. 경로 검사를 끄는 깃발
-# (`--allow-all-paths` · `--allow-all` · `--yolo`)과 `--add-dir` 은 싣지 않는다
-COPILOT_WRITE = ['--allow-tool=write', '--disallow-temp-dir']
+# 고치기 레인의 권한 · 울타리 — 쓰기와 셸 명령을 묻지 않고 허락하되 `git push` 만 막고(deny 는 allow 를 이긴다), 편집 도구의
+# 경로 검사에서는 시스템 임시 폴더를 뺀다. 경로 검사를 끄는 깃발(`--allow-all-paths` · `--allow-all` · `--yolo`)과 `--add-dir` 은
+# 싣지 않는다. 셸은 사용자 권한으로 도므로 고치기 레인의 울타리는 부모가 세운 격리 작업 자리와 봉투의 소유권이다(references/DESIGN.md)
+COPILOT_WRITE = ['--allow-tool=write', '--allow-tool=shell', '--deny-tool=shell(git push)', '--disallow-temp-dir']
 # 리뷰 모드(`--review`)의 대상 — 값 꼴과 리뷰어에게 줄 한 줄. 문장은 `codex exec review` 의 세 대상과 같은 뜻이다.
 REVIEW_TARGET_RE = re.compile(r'uncommitted|(base|commit):([A-Za-z0-9._/@^~][A-Za-z0-9._/@^~-]*)')   # `-` 머리는 git 깃발이 된다
 REVIEW_TARGETS = {'uncommitted': 'Review the uncommitted changes: staged, unstaged and untracked.',
@@ -240,7 +245,7 @@ def argv(agent, resume, knobs, write=False, model='', review=False):
         return ['exec', *tail, '-']
     if review:
         return ['--available-tools', *COPILOT_REVIEW_TOOLS, *COPILOT_ARGS]
-    tools = COPILOT_TOOLS + (COPILOT_EDIT_TOOLS if write else ())
+    tools = COPILOT_TOOLS + (COPILOT_EDIT_TOOLS + COPILOT_SHELL_TOOLS if write else ())
     return (['--available-tools', *tools, *COPILOT_ARGS, *(COPILOT_WRITE if write else [])]
             + ([f'--resume={resume}'] if resume else []))
 
@@ -482,7 +487,7 @@ def help_epilog():
         '모드(끝 줄 mode= 에 적힌다):',
         '  read(기본)       읽기만 한다. Codex 는 사용자 권한 + 승인 never, 앱 · 플러그인 · MCP 를 끄고 띄운다. Copilot 은 읽기 · 웹 읽기 도구만 보인다.',
         '  --write          고치기 레인 — 작업 자리(--cwd) 안만 고친다. Codex 도 사용자 권한으로 뜨며 작업 자리는 봉투의 소유권이 울타리다.',
-        '                   Copilot 은 편집 도구 + 쓰기 허락(셸은 안 보인다). 이어 물을 때도 다시 준다(안 주면 읽기 레인으로 이어진다).',
+        '                   Copilot 도 편집 · 셸 도구 + 쓰기 · 셸 허락(`git push` 만 막고 임시 폴더를 뺀다)으로 뜨며 격리 작업 자리와 봉투의 소유권이 울타리다. 이어 물을 때도 다시 준다(안 주면 읽기 레인으로 이어진다).',
         '  --review [대상]  리뷰 — 받는 차례는 읽기 레인과 같다. 쪽마다 제 공식 리뷰를 프롬프트 머리로 부른다: Codex 는 사용자 권한으로',
         '                   리뷰를 실행하고 파일 편집 금지 지시도 싣는다. Copilot 은 내장 리뷰 에이전트(code-review)를 부른다:',
         '                   리뷰 스킬을, Copilot 은 내장 리뷰 에이전트(code-review)를 — 읽기 레인 도구에 task · read_agent 만 더한다(셸 · 편집 도구 없음).',
