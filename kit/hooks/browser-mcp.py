@@ -4,11 +4,14 @@
     python -X utf8 browser-mcp.py remove  --host codex
     python -X utf8 browser-mcp.py check   --host claude --host agy --host copilot [--gone codex]
 
-**쓰는 손은 도구 제 CLI 다** — `claude mcp add -s user` · `codex mcp add` · `agy mcp add` · `copilot mcp add`(와 각자의 `remove`). 설정 파일을 우리가
-고쳐 쓰지 않는다 — Claude 의 `~/.claude.json` 은 도는 세션이 같이 쓰는 파일이다. Codex 만 예외다: 그 CLI 는 도구 시간 한도를
-못 적고, 다시 달면 표를 통째로 새로 써 사람이 둔 키를 잃는다. 그래서 Codex 는 처음 달 때만 CLI 를 쓰고, 시간 한도와 옛 꼴
-고치기(명령 · 인자)는 곁의 Codex 틀 병합기(`codex-config-merge.py` 의 `merge`)가 그 자리만 맞춘다. 이 판의 첫 쓰기 전에 원본을
-곁에 떠 둔다(`<config.toml>.before-browser-mcp-<시각>`).
+**쓰는 손은 도구 제 CLI 다** — `claude mcp add -s user` · `codex mcp add` · `agy mcp add`(와 각자의 `remove`). 설정 파일을 우리가
+고쳐 쓰지 않는다 — Claude 의 `~/.claude.json` 은 도는 세션이 같이 쓰는 파일이다. 예외는 둘이다:
+  · Codex — 그 CLI 는 도구 시간 한도를 못 적고, 다시 달면 표를 통째로 새로 써 사람이 둔 키를 잃는다. 그래서 처음 달 때만 CLI 를
+    쓰고, 시간 한도와 옛 꼴 고치기(명령 · 인자)는 곁의 Codex 틀 병합기(`codex-config-merge.py` 의 `merge`)가 그 자리만 맞춘다
+  · Copilot — 달기 · 걷기 · 끄기를 다 두 파일(`mcp-config.json` · `settings.json` 의 `disabledMcpServers`)에 직접 쓴다. 설치 도중의
+    `copilot mcp add` 는 뜨는 데만 울타리 언저리까지 걸릴 수 있고, 두 파일은 우리 서버 이름 하나만 만지면 되는 목록이다
+    (아래 「Copilot 의 두 파일을 직접 고친다」)
+  두 예외 다 이 판의 첫 쓰기 전에 그 파일의 원본을 곁에 떠 둔다(`<파일>.before-browser-mcp-<시각>`).
 **도구 CLI 는 껍데기를 건너 부른다** — 윈도의 npm 껍데기(`.cmd`)는 `cmd.exe` 가 인자를 다시 읽어 `%이름%` 을 펼치고 `" & | < > ^`
 를 제 글자로 먹는다 — 사람의 값이 글자 그대로 안 닿는다. 껍데기가 가리키는 진짜 실행 파일(`…\\claude.exe` · `…\\codex.js` 면
 `node …`)을 껍데기 글에서 읽어 직접 부른다. 못 읽으면 껍데기로 부르되, 넘길 값에 껍데기가 못 나르는 글자가 있으면 아무것도
@@ -45,7 +48,7 @@ Copilot `<COPILOT_HOME>/mcp-config.json` 의 `mcpServers` — 끈 값은 같은 
 띄운다 — 설치 도중에 창이 뜨지 않게. 창 있게 뜨나는 이 판이 안 잰다.
 
 출력 — 한 줄에 하나:
-  install · remove   CHANGE=<도구> <add|readd|fix|remove|timeout> · BACKUP=codex <경로> · WARN=<도구> <까닭> · SKIP=<까닭> ·
+  install · remove   CHANGE=<도구> <add|readd|fix|remove|timeout> · BACKUP=codex|copilot <경로> · WARN=<도구> <까닭> · SKIP=<까닭> ·
                      ERROR=<도구> <까닭> · 끝에 CHANGED=0|1
   check              OK=<도구> · DIFF=<도구> <까닭> · LIVE=ok <도구 수> tools · LIVE=fail <까닭> · UNMEASURED=<무엇> <까닭>
 종료 — install · remove: 0 됐다 · 1 ERROR 가 있었다. check: 0 다 맞다 · 1 어긋났다 · 2 못 쟀다(어긋남이 없을 때).
@@ -73,7 +76,7 @@ NODE = 'node'
 HOSTS = ('claude', 'codex', 'agy', 'copilot')
 CODEX_MERGER = 'codex-config-merge.py'   # TOML 한 자리를 뜻으로 재고 맞추는 손의 진본 — 이 파일 곁에 같이 실린다
 CODEX_HOOK_MERGER = 'codex-hook-install.py'   # 위 손이 부르는 원본 떠 두기 · 옆 파일 쓰기 · TOML 값 짓기의 진본
-CODEX_BACKUP_SUFFIX = '.before-browser-mcp-'
+BACKUP_SUFFIX = '.before-browser-mcp-'   # 직접 고치는 파일(Codex · Copilot)의 원본 이름 꼬리
 # Codex 의 도구 시간 한도(초) — 기본 60 은 서버의 이동 한도(playwright `--timeout-navigation` 기본 60 000 ms)와 같아, 느린 페이지
 # 하나가 서버의 답보다 Codex 의 끊기에 먼저 닿는다. 이동 한도의 두 배를 준다
 CODEX_TOOL_TIMEOUT_SEC = 120
@@ -394,7 +397,9 @@ def env_pairs(env):
 
 
 def refuse_unsafe(host, command, args, env):
-    """껍데기로만 부를 수 있는데 값에 그것이 못 나르는 글자가 있으면 — 아무것도 고치기 전에 — 멈춘다."""
+    """껍데기로만 부를 수 있는데 값에 그것이 못 나르는 글자가 있으면 — 아무것도 고치기 전에 — 멈춘다. Copilot 은 파일에 직접 쓰니 안 잰다."""
+    if host == 'copilot':
+        return
     _, verbatim = host_argv(host)
     if verbatim:
         return
@@ -405,7 +410,9 @@ def refuse_unsafe(host, command, args, env):
 
 
 def cli_add(host, command, args, env):
-    """그 꼴로 단다 — 깃발 자리는 도구마다 다르다(Claude 는 이름 뒤 · agy · Codex · Copilot 은 이름 앞)."""
+    """그 꼴로 단다 — 깃발 자리는 도구마다 다르다(Claude 는 이름 뒤 · agy · Codex 는 이름 앞). Copilot 은 파일에 직접 단다."""
+    if host == 'copilot':
+        return copilot_write(copilot_add, command, args, env)
     cmd = ['--', command] + list(args)
     pairs = env_pairs(env)
     if host == 'claude':   # `-e` 는 여러 값을 먹어 이름 앞에 두면 이름을 삼킨다 · 기본 범위는 그 폴더 하나(local)다
@@ -414,9 +421,105 @@ def cli_add(host, command, args, env):
 
 
 def cli_remove(host):
+    if host == 'copilot':
+        return copilot_write(copilot_remove)
     if host == 'claude':
         return run_cli(host, ['mcp', 'remove', SERVER, '-s', 'user'])
     return run_cli(host, ['mcp', 'remove', SERVER])
+
+
+def cli_disable(host):
+    """agy · Copilot — 우리 서버를 끈 값으로 둔다(사람이 꺼 둔 것을 다시 달 때 잇는다)."""
+    if host == 'copilot':
+        return copilot_write(copilot_disable)
+    return run_cli(host, ['mcp', 'disable', SERVER])
+
+
+# ── Copilot 의 두 파일을 직접 고친다 ─────────────────────────────────────────────────────
+# 등록(`mcp-config.json` 의 `mcpServers`)과 끈 값(`settings.json` 의 `disabledMcpServers`)을 CLI 대신 여기서 쓴다 — 설치 도중의
+#   `copilot mcp add` 는 뜨는 데만 울타리(`HOST_CLI_CAP`) 언저리까지 걸릴 수 있어, 넘기면 그 한 번이 등록을 뺀다. 두 파일 다 이 서버
+#   목록 · 끈 이름 목록만 우리가 만지고, 그 밖의 키 · 남의 서버는 글자째 둔다. 읽기 · 쓰는 꼴(BOM · 줄끝 · 들여쓰기)은 곁의 Copilot
+#   훅 어댑터(`read_config` · `dump`)가, 원본 떠 두기 · 옆 파일에 써서 바꿔 달기는 Codex 훅 병합기가 진본이다.
+# 이 판의 첫 쓰기 전에만 그 파일의 원본을 곁에 뜬다(`BACKUP_SUFFIX`) — 걷고 다는 둘째 쓰기 앞의 파일은 이미 우리가 고친 것이다.
+# ⚠ CLI 가 쓰는 제 잠금 파일(`mcp-config.json.copilot-mcp.lock`)은 안 잡는다 — 같은 순간 사람이 Copilot 에서 MCP 를 고치면 한쪽이
+#   덮일 수 있다. 원본을 떠 두므로 되살릴 수 있다.
+COPILOT_HOOKS = 'copilot-hooks.py'
+COPILOT_BACKUPS = []           # 이 판에 뜬 원본 자리 — `install` 이 BACKUP 줄로 낸다
+_copilot_touched = set()
+_copilot_removed = None        # 바로 앞에 걷은 우리 항목 — 다시 달 때 우리 몫 밖의 키(`tools` · `timeout` · `cwd` 따위)를 이 위에 잇는다
+
+
+def copilot_edit(path, change):
+    """`change(표)` 가 고친 표를 그 파일의 꼴 그대로 쓴다 — 바뀐 것이 없으면 안 쓴다. 못 읽는 파일은 예외다."""
+    hooks = load_module('copilot_hooks', COPILOT_HOOKS)
+    io = load_module('codex_hook_install', CODEX_HOOK_MERGER)
+    table, fmt, why = hooks.read_config(path)
+    if table is None:
+        raise RuntimeError(why)
+    new = change(json.loads(json.dumps(table)))
+    if new == table:
+        return
+    if path not in _copilot_touched and path.exists():
+        COPILOT_BACKUPS.append(str(io.backup_copy(path, BACKUP_SUFFIX)))
+    _copilot_touched.add(path)
+    io.write_atomic(path, hooks.dump(new, fmt))
+
+
+def copilot_add(command, args, env):
+    """단다 — 바로 앞에 걷은 항목이 있으면 그 위에 우리 몫(명령 · 인자 · 환경값)만 덮는다. 걷고 다는 둘(다시 달기 · 되돌리기)이
+    통째로 새로 지으면 사람이 그 항목에 둔 다른 키가 조용히 사라진다."""
+    global _copilot_removed
+    base, _copilot_removed = _copilot_removed, None
+
+    def change(table):
+        servers = table.setdefault('mcpServers', {})
+        if not isinstance(servers, dict):
+            raise RuntimeError(f'{registry_path("copilot")} 의 mcpServers 가 이름 → 항목의 표가 아니다')
+        entry = dict(base or {'type': 'local', 'tools': ['*']})
+        entry.update(command=command, args=[str(a) for a in args])
+        entry.pop('env', None)
+        if env:
+            entry['env'] = {str(k): str(v) for k, v in env.items()}
+        servers[SERVER] = entry
+        return table
+    copilot_edit(registry_path('copilot'), change)
+
+
+def copilot_remove():
+    """걷는다 — CLI 의 `mcp remove` 처럼 끈 이름 목록에서도 뺀다(사람이 꺼 둔 것은 다시 다는 쪽이 `cli_disable` 로 잇는다)."""
+    def drop_entry(table):
+        global _copilot_removed
+        if isinstance(table.get('mcpServers'), dict):
+            gone = table['mcpServers'].pop(SERVER, None)
+            _copilot_removed = gone if isinstance(gone, dict) else None
+        return table
+
+    def drop_name(table):
+        names = table.get('disabledMcpServers')
+        if isinstance(names, list) and SERVER in names:
+            table['disabledMcpServers'] = [n for n in names if n != SERVER]
+        return table
+    copilot_edit(registry_path('copilot'), drop_entry)
+    copilot_edit(copilot_home() / 'settings.json', drop_name)
+
+
+def copilot_disable():
+    def add_name(table):
+        names = table.get('disabledMcpServers')
+        names = names if isinstance(names, list) else []
+        if SERVER not in names:
+            table['disabledMcpServers'] = names + [SERVER]
+        return table
+    copilot_edit(copilot_home() / 'settings.json', add_name)
+
+
+def copilot_write(fn, *args):
+    """CLI 손과 같은 `(종료 값, 끝 줄)` 꼴로 돌려준다 — 부르는 쪽은 도구를 안 가린다."""
+    try:
+        fn(*args)
+        return 0, ''
+    except Exception as exc:
+        return 1, str(exc)
 
 
 def load_module(name, filename):
@@ -442,7 +545,7 @@ class CodexFile:
         if self.first and self.path.exists():
             with open(self.path, encoding='utf-8', newline='') as f:
                 self.original = f.read()
-            self.backup = self.merger.M.backup_copy(self.path, CODEX_BACKUP_SUFFIX)
+            self.backup = self.merger.M.backup_copy(self.path, BACKUP_SUFFIX)
         self.first = False
 
     def settle(self, entry):
@@ -525,7 +628,7 @@ def readd(host, entry, target):
     if rc != 0:
         raise RuntimeError(f'못 달았다({rc}: {tail})')
     if target and target['disabled'] and host in ('agy', 'copilot'):   # agy 의 `mcp add` 는 꺼 둔 값도 켜고, Copilot 의 `mcp remove` 는 끈 값을 지운다
-        rc, tail = run_cli(host, ['mcp', 'disable', SERVER])
+        rc, tail = cli_disable(host)
         if rc != 0:
             raise RuntimeError(f'사람이 끈 항목을 다시 못 껐다({rc}: {tail})')
 
@@ -542,7 +645,7 @@ def restore(host, entry):
             if rc != 0:
                 return f'옛 항목을 못 달았다({rc}: {tail})'
             if disabled(host, entry):
-                run_cli(host, ['mcp', 'disable', SERVER])
+                cli_disable(host)
         back = read_entry(host)
         if (back is None) != (entry is None) or (entry is not None and (
                 person_part(host, back) != person_part(host, entry) or back.get('args') != entry.get('args'))):
@@ -601,6 +704,10 @@ def install(hosts, out):
                 wrote = True
                 readd(host, entry, target)
                 out(f'CHANGE={host} ' + ('readd' if entry is not None else 'add'))
+                if host == 'copilot':
+                    for bak in COPILOT_BACKUPS:
+                        out(f'BACKUP=copilot {bak}')
+                    COPILOT_BACKUPS.clear()
             changed = changed or wrote
             now = read_entry(host) or {'command': None}
             left = shape_diff(host, now)
