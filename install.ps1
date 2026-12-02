@@ -1567,7 +1567,7 @@ $script:UnmeasuredSteps = New-Object System.Collections.Generic.List[hashtable]
 # `Measure-Runs` 가 `unmeasured` 를 낸 물음(「명령 인자」 글자)마다 그 까닭 — 「``명령`` 이 …」 뒤에 이어 읽히는 꼴(`Format-ProbeWhy`).
 #   못 잰 줄을 찍는 두 자리(`Add-UnmeasuredStep` · 끝 검증의 `[?]` 칸)가 `Get-ProbeWhy` 로 읽는다.
 $script:ProbeWhy = @{}
-# 이 판에서 `yes` 를 낸 물음 — 열쇠는 「명령 인자|집은 실행 파일 자리」다. `Measure-Runs` 가 같은 물음을 다시 띄우지 않고 읽는다.
+# 이 판에서 `yes` 를 낸 물음 — 열쇠는 「명령 인자|집은 실행 파일 자리|그 파일의 고친 시각」이다. `Measure-Runs` 가 같은 물음을 다시 띄우지 않고 읽는다.
 $script:ProbeYes = @{}
 
 # 「그 명령이 도나」를 세 값으로 잰다 — 명령 · 인자 · 부른 행(`$Site`, 없으면 이 함수를 부른 행)을 받아 `yes`(0 으로 끝났다) ·
@@ -1584,8 +1584,9 @@ $script:ProbeYes = @{}
 #   그것이 지면 winget 판을 곁에 하나 더 깐다(결정 0151).
 # 한 판 안에서는 묻는 수가 멈춤의 확률을 곱한다 — 띄우기가 가끔 붙들리는 PC 에서 같은 물음을 자리마다 새로 띄우면 그 가운데 한 번이
 #   그 자리의 단계를 뺀다. 그래서 둘을 한다:
-#   · `yes` 는 그 판 동안 기억한다(`$script:ProbeYes`) — 같은 명령 · 인자가 같은 실행 파일로 풀리면 다시 안 띄운다. 설치기는 깐 것을
-#     지우지 않으므로 판 도중에 `yes` 가 거짓이 될 길은 다른 실행 파일을 집는 것뿐이고, 그건 열쇠의 자리가 가른다.
+#   · `yes` 는 그 판 동안 기억한다(`$script:ProbeYes`) — 같은 명령 · 인자가 같은 실행 파일로 풀리고 그 파일이 그대로면 다시 안 띄운다.
+#     판 도중에 `yes` 가 거짓이 될 길은 둘이다 — 다른 실행 파일을 집거나(PATH 가 바뀜), 같은 자리의 파일을 올리기가 다시 쓴 것(갱신기 ·
+#     winget · npm 이 제자리에 덮는다). 열쇠에 자리와 그 파일의 고친 시각을 함께 넣어 둘 다 새로 잰다.
 #   · 넘김은 `$ProbeTries` 판까지 다시 띄운다 — 0 이면 `yes` 이고 넘김으로 안 남는다. 0 아닌 끝 · 못 띄움은 다시 안 띄운다(즉답이라
 #     일시 멈춤의 꼴이 아니다).
 #   `no` · `unmeasured` 는 기억하지 않는다 — 깐 뒤 다시 묻는 자리가 새로 깐 것을 `yes` 로 읽어야 한다.
@@ -1594,7 +1595,8 @@ function Measure-Runs([string]$Cmd, [string]$Arg, [int]$Site = 0) {
   $c = Get-Command $Cmd -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $c) { return 'no' }
   $probe = "$Cmd $Arg"
-  $known = "$probe|$($c.Source)"
+  $stamp = try { (Get-Item -LiteralPath $c.Source -ErrorAction Stop).LastWriteTimeUtc.Ticks } catch { '' }
+  $known = "$probe|$($c.Source)|$stamp"
   if ($script:ProbeYes.ContainsKey($known)) { return 'yes' }
   for ($try = 1; $try -le $ProbeTries; $try++) {
     # 울타리 손을 갈아 끼운 판(검사의 대역)은 띄운 결과를 안 남긴다 — 앞 부름의 것을 읽지 않게 비우고 부른다
