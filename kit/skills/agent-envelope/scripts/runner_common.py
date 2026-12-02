@@ -59,7 +59,8 @@ AGY_AGENTS = ('.gemini', 'config', 'agents')
 # ── 끝 줄 ── 러너 넷이 함께 쓰는 칸의 뜻 — 칸 표(`FOOTER_FIELDS`)는 러너가 들고 이 칸들의 줄만 `shared_field` 로 받는다. 칸의 글은
 # `shared_cells` 가 짓는다
 SHARED_FIELDS = {'rc': '종료 코드', 'elapsed': '걸린 시간 — `<N>s` 꼴(초)', 'tokens': '`tokens in=<N> out=<N>` — 입력 · 출력 토큰',
-                 'raw': '날 출력(jsonl) 파일 경로 — 답이 안 온 갈래에서만'}
+                 'raw': '날 출력(jsonl) 파일 경로 — 답이 안 온 갈래에서만',
+                 'log': '받는 쪽의 대화 기록 절대 경로 — 기록이 남았을 때만'}
 FIELD_COLUMN_MIN = 9            # `--help` 의 칸 표에서 이름 칸의 너비 — 가장 긴 이름 + 1 이 이보다 크면 그쪽
 PROMPT_VIA_STDIN = '표준 입력으로 넘긴다(길이 한도 없음)'   # 프롬프트가 받는 쪽에 가는 길 — `--help` 의 「프롬프트 파일」 문단이 읽는다
 # 이어 묻기 값을 못 싣는 까닭 — `{who}` 는 받는 쪽의 이름, `{where}` 는 그 대화가 남았어야 할 자리
@@ -438,14 +439,16 @@ def tokens_text(usage):
     return f'in={usage.get("input_tokens", "-")} out={usage.get("output_tokens", "-")}'
 
 
-def shared_cells(rc, elapsed, tokens=None, raw=None):
+def shared_cells(rc, elapsed, tokens=None, raw=None, log=None):
     """함께 쓰는 칸의 글 — `rc`(받는 쪽의 종료 코드 · None 이면 `-`)와 `elapsed`(초)는 늘, `tokens`(`tokens_text` 의 글)를 주면
-    `tokens`, `raw`(날 출력 경로)를 주면 `raw` 를 든다."""
+    `tokens`, `raw`(날 출력 경로)를 주면 `raw`, `log`(대화 기록 경로)를 주면 절대경로 `log` 를 든다."""
     cells = {'rc': f'rc={"-" if rc is None else rc}', 'elapsed': f'{elapsed}s'}
     if tokens is not None:
         cells['tokens'] = f'tokens {tokens}'
     if raw:
         cells['raw'] = f'raw={raw}'
+    if log:
+        cells['log'] = f'log={os.path.abspath(log)}'
     return cells
 
 
@@ -524,6 +527,15 @@ def git_local_vars():
 def config_dir(env=None):
     """부른 쪽 Claude 의 설정 폴더 — `CLAUDE_CONFIG_DIR` 가 서 있으면 그것, 아니면 홈의 `.claude`."""
     return (os.environ if env is None else env).get(CONFIG_DIR_ENV) or os.path.join(os.path.expanduser('~'), '.claude')
+
+
+def claude_conversation_path(conv):
+    """Claude 대화 `conv` 의 실제 프로젝트 기록 절대 경로 — 남지 않았으면 None."""
+    if not conv:
+        return None
+    transcripts = os.path.join(config_dir(), 'projects')
+    matches = glob.glob(os.path.join(glob.escape(transcripts), '*', glob.escape(conv) + '.jsonl'))
+    return os.path.abspath(matches[0]) if matches else None
 
 
 def loopback_proxy(env=None):

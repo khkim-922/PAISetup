@@ -71,7 +71,8 @@ FOOTER_FIELDS = (
     ('failover', '한도나 과부하로 다음 모델로 넘어온 자취 `<모델>: <갈래>`(`;` 로 여럿) — 넘어왔을 때만'),
     common.shared_field('tokens', after='. `-` 는 못 받은 것'),
     ('conversation', '이어 묻기 id — 그 홈에 대화가 실제로 남았을 때만. 아니면 `-` 와 까닭'),
-    ('log', 'agy 의 로그 파일 경로 — 답이 안 온 갈래에서만'),
+    common.shared_field('log'),
+    ('agylog', 'agy 진단 로그 파일 경로 — 답이 안 온 갈래에서만'),
 )
 
 
@@ -79,8 +80,15 @@ def conversation_kept(home, conv):
     """대화 `conv` 가 띄운 홈에 남았나 — (남았나, 본 자리). id 가 없으면(홈을 못 지은 판도) 안 보고 (거짓, None)."""
     if not conv:
         return False, None
-    where = os.path.join(home, *CONVERSATIONS)
-    return bool(conv) and os.path.isfile(os.path.join(where, CONVERSATION_FILE.format(id=conv))), where
+    return bool(conversation_path(home, conv)), os.path.join(home, *CONVERSATIONS)
+
+
+def conversation_path(home, conv):
+    """대화 `conv` 의 실제 기록 절대 경로 — 남지 않았으면 None."""
+    if not conv:
+        return None
+    path = os.path.join(home, *CONVERSATIONS, CONVERSATION_FILE.format(id=conv))
+    return os.path.abspath(path) if os.path.isfile(path) else None
 
 
 class LogTail:
@@ -385,15 +393,16 @@ def check_args(a):
         raise Refused('api: 후보는 키가 있어야 띄운다 — GOOGLE_API_KEY 나 GEMINI_API_KEY 가 없다')
 
 
-def footer_cells(status, rc, elapsed, res, model, kept, where, tried, log):
+def footer_cells(status, rc, elapsed, res, model, kept, where, tried, log, conversation_log=None):
     """끝 줄 칸의 글 — 한 판의 갈래 · 결과 JSON · 마지막 후보 · 대화가 남았나(`conversation_kept`) · 넘어온 자취에서 짓는다."""
     conv = res.get('conversation_id')
-    cells = {**common.shared_cells(rc, elapsed, common.tokens_text(res.get('usage'))), 'model': f'model={model or "agy 기본"}',
+    cells = {**common.shared_cells(rc, elapsed, common.tokens_text(res.get('usage')), log=conversation_log),
+             'model': f'model={model or "agy 기본"}',
              'conversation': common.resume_cell('conversation', conv, kept, where, RECEIVER)}
     if tried:
         cells['failover'] = f'failover={common.trail(tried)}'
     if status != 'ok':
-        cells['log'] = f'log={log}'
+        cells['agylog'] = f'agylog={log}'
     return cells
 
 
@@ -407,7 +416,9 @@ def run(a):
     elapsed = int(time.monotonic() - started)
     answer = res.get('response') or ''
     kept, where = conversation_kept(home, res.get('conversation_id'))
-    footer = common.footer_line(FOOTER, FOOTER_FIELDS, status, footer_cells(status, rc, elapsed, res, model, kept, where, tried, log))
+    footer = common.footer_line(FOOTER, FOOTER_FIELDS, status,
+                                footer_cells(status, rc, elapsed, res, model, kept, where, tried, log,
+                                             conversation_path(home, res.get('conversation_id'))))
     if status == 'ok':
         common.remove(raw_path, err_path, log)
     # 실패 때는 다른 러너와 달리 agy 가 낸 것(답이 없으면 날 출력)과 stderr 를 통째로 둔다 — 까닭이 거기 있다. 로그도 남긴다

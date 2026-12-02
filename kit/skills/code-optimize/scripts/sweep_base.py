@@ -12,8 +12,8 @@ from pathlib import Path
 
 CODE_EXT = (".py", ".js", ".mjs", ".sh", ".ps1")
 TEXT_EXT = CODE_EXT + (".cjs", ".json", ".conf", ".toml", ".md", ".txt", ".bat", ".cmd", ".psm1", ".psd1", ".xml", ".yml", ".yaml", ".html")
-# 남의 도구 · 생성물 · 다른 작업 트리 · 문서 폴더 · 심은 표본 — 문서가 이름을 대는 것은 코드가 닿는 것이 아니고, 표본은 일부러 심은 결함이다
-SKIP_DIRS = {".git", "vendor", "node_modules", "__pycache__", ".ruff_cache", ".venv", "venv", "graphify-out", "worktrees", "docs", "fixtures"}
+# 남의 도구(`office` 는 스킬 안에 든 공식 문서 스킬의 상류 판) · 생성물 · 다른 작업 트리 · 문서 폴더 · 심은 표본 — 문서가 이름을 대는 것은 코드가 닿는 것이 아니고, 표본은 일부러 심은 결함이다
+SKIP_DIRS = {".git", "vendor", "office", "node_modules", "__pycache__", ".ruff_cache", ".venv", "venv", "graphify-out", "worktrees", "docs", "fixtures"}
 LOOSE = "."                 # 뿌리에 바로 놓인 파일의 단위
 CHECK_MARK = "(검사)"       # 대상 밖 검사 파일이 경로에 단위 이름을 들면 그 단위의 검사다 — 임자 글 뒤에 붙는다
 OUTSIDE = "밖:"             # 대상 밖 파일의 임자 머리 — 뒤에 참조 나무 뿌리 아래 첫 폴더가 붙는다

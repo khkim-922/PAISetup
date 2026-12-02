@@ -32,8 +32,10 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
   이어지는 원장은 보고서 SQL 이 아니라 받은 표가 드니, 받아 둔 원장에서 `catalog` 가 `references/LEDGERS.md` 를 짓는다. 같은 이름의 열이
   원장마다 꼴이 달라(「AA0001 : 임원-CEO」 · 「AA0001」) 앞의 코드로 맞춰 기준 원장과 맞는 몫을 재고, 몫으로 잇는 원장 · 일부만 · 다른
   값을 가른다 — 이름만 같은 열을 이으면 합이 조용히 빈다
-- **서버에는 보고서가 든 SELECT 와 보고서 찾기 · 전표 줄 SELECT 만** — 보내는 SQL 은 보고서 정의에서 나온 것과 그것을 감싼 묻기 · 열
-  받기, `reports` 가 보고서 목록(`MTX_REPORT`)에서 이름으로 찾는 것, `bim_sap` 이 짓는 SAP 전표 줄 SELECT 뿐이다. 아무 SQL 이나 보내는 명령은 두지 않는다 — 고르기는 원장에서 한다
+- **보고서의 숫자는 원장에서 고르고, 보고서 밖의 테이블은 `sql` 이 바로 묻는다** — 보고서 숫자의 고르기 · 합계는 원장이 한다(배부 · 묶음이
+  보고서에만 있다). 보고서에 없는 SAP 테이블의 건수 · 합계는 원장으로 받을 보고서가 없어, `sql` 이 모델이 지은 SELECT 하나를 연결 하나로
+  보낸다 — 안 그러면 모델이 엑셀 애드인을 찾아 헤매다 SQL 을 사람에게 넘긴다. 늘 `SELECT * FROM (…)` 로 감싸 보내 SELECT 가 아닌 글은
+  서버가 문법으로 거절하고, `--out` 이 없으면 줄 수를 끊어 큰 테이블을 통째로 끌고 오지 않는다
 
 ## 조건 값은 어디서 오나
 
@@ -46,7 +48,7 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
 <!-- drawn:piece-map · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 | 조각 | 맡은 일 | 싣는 곁 조각 | 다른 스킬에서 싣는 것 |
 |---|---|---|---|
-| `bim.py` · 입구 | BI-Matrix 보고서 데이터를 받아 이 PC 의 원장에 쌓고 골라 본다 — 서버에는 보고서가 든 SELECT 와 보고서 찾기 · 전표 줄 SELECT 만 보내고, 고르기 · 합계는 원장에서 한다. | `bim_book` · `bim_catalog` · `bim_fetch` · `bim_ledger` · `bim_sap` · `bim_session` · `bim_sql` | ep-login 의 `ep_command` |
+| `bim.py` · 입구 | BI-Matrix 보고서 데이터를 받아 이 PC 의 원장에 쌓고 골라 보고, 보고서에 없는 SAP 테이블은 SELECT 하나로 서버에 바로 묻는다. | `bim_book` · `bim_catalog` · `bim_fetch` · `bim_ledger` · `bim_sap` · `bim_session` · `bim_sql` | ep-login 의 `ep_command` |
 | `bim_catalog.py` | 원장 목록 — 원장 파일에 받아 둔 원장마다 무엇으로 가르고(차원) 무엇을 더하나(값) · 한 달 크기를 뽑아 모델이 받기 전에 읽는 글 한 장을 짓는다. | `bim_ledger` | — |
 | `bim_fetch.py` | 원장 하나를 채운다 — 원장 정의(스킬의 ``ledgers.toml`` 위에 이 PC 에서 더한 ``local_path``)와 서버의 보고서 정의로 달마다 조건을 짓고, 원장에 없거나 바뀌었을 수 있는 달만 바뀌었나 묻고, 바뀐 달만 받아 바꿔 끼운다. | `bim_book` · `bim_ledger` · `bim_sql` | — |
 | `bim_sap.py` | 원장 숫자에서 전표로 내려간다 — 계정 · 코스트센터 · 달로 SAP 계정별 전표 줄(BSIS · BSAS)을 골라, 금액 큰 차례의 줄과 다 더한 합을 낸다. | `bim_sql` | — |
@@ -226,6 +228,9 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
     - `_write_sqls` — 데이터셋마다 SQL 원문 한 장(``<이름>.sql``) — 경로들을 낸다.
   - `do_reports` — 보고서 이름에 낱말이 든 것 — 코드 · 이름 · 폴더 · 고친 때.
     - ↑ `bim_sql.literal`
+    - ↑ `_rows_out`
+  - `do_sql` — SELECT 하나를 연결 하나(기본은 SAP 테이블이 읽히는 「MES분석시스템」)로 서버에 보낸다 — 보고서 · 원장에 없는 테이블의 건수 · 합계를 묻는 자리다.
+    - ↑ `_write_csv`
     - ↑ `_rows_out`
 
 **어디서도 안 닿는 조각** — 표 · 인스턴스를 거쳐 부르거나 아무도 안 부른다.

@@ -304,7 +304,7 @@ Claude · Codex · Copilot 가운데 하나와 안티그래비티를 같이 골�
 
 ### Codex 와 Copilot 맡기기 값
 
-Codex 와 함께 Claude · 안티그래비티 · Copilot 가운데 하나를 골랐으면 사용자 환경변수 `CC_BG_AGENTS` · `CC_BG_CODEX_WEB_SEARCH` · `CC_BG_CODEX_WIN_SANDBOX` 를 지운다.
+Codex 와 함께 Claude · 안티그래비티 · Copilot 가운데 하나를 골랐으면 사용자 환경변수 `CC_BG_AGENTS` · `CC_BG_CODEX_WEB_SEARCH` 를 지운다.
 
 맡기기 모델 표가 Codex 모델 이름을 준 자리면 `CC_BG_CODEX_MODEL` · `CC_BG_CODEX_MODEL_DELEGATE` 도 지운다.
 

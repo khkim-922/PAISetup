@@ -33,34 +33,22 @@ NPM_PACKAGE = {'codex': ('@openai', 'codex'), 'copilot': ('@github', 'copilot')}
 # U+2019 · ASCII 로 갈려 그 뒤부터 문다. 마지막 둘은 API 키 방식 · 일반 429 를 재시도하다 다 쓴 꼴이다.
 CODEX_QUOTA_RE = re.compile(r'hit your usage limit|Quota exceeded\. Check your plan|Selected model is at capacity|'
                             r'exceeded retry limit, last status: 429|rate limit exceeded')
-# 앱 · 플러그인 · MCP 를 끄고 승인을 `never` 로 박는다 — 샌드박스가 두 레인의 유일한 울타리여야 한다(까닭은 references/DESIGN.md
-# 「Codex 를 띄우는 고정 인자」)
-CODEX_ARGS = ['-c', 'approval_policy="never"', '-c', 'features.apps=false', '-c', 'features.plugins=false',
+# Codex 는 사용자 권한으로 띄우되 앱 · 플러그인 · MCP 를 끄고 승인을 `never` 로 박는다(references/DESIGN.md).
+CODEX_ARGS = ['-c', 'sandbox_mode="danger-full-access"', '-c', 'approval_policy="never"',
+              '-c', 'features.apps=false', '-c', 'features.plugins=false',
               '-c', 'mcp_servers={}', '--skip-git-repo-check', '--json']
-CODEX_SANDBOX = {False: 'read-only', True: 'workspace-write'}   # 읽기 레인 · 고치기 레인
-# 고치기 레인의 쓰는 범위 — 작업 자리와 임시 폴더 변수 하나(러너가 세운 빈 폴더로 돌린다). 그 변수를 아예 닫으면 셸 도구의
-# 검사 · 빌드가 진다
-WRITE_SANDBOX = ['-c', 'sandbox_workspace_write.writable_roots=[]',
-                 '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=false',
-                 '-c', 'sandbox_workspace_write.exclude_slash_tmp=true']
-# 임시 폴더 변수 — Codex 는 윈도에서 `TEMP` · `TMP`, 그 밖에서 `TMPDIR` 을 읽고 Copilot 의 「시스템 임시 폴더」도 이 변수를
-# 따른다. 고치기 레인이면 셋 다 같은 새 폴더로 돌린다
-TEMP_VARS = ('TEMP', 'TMP', 'TMPDIR')
-WRITE_TMP_PREFIX = 'cc-bg-write-'
 # 이어 묻기가 서는 대화 기록의 자리 — (홈 변수 · 그 변수가 없을 때의 홈 · 홈 아래 폴더 · 파일 이름 꼴). Codex 는
 # `sessions/<년>/<월>/<일>/rollout-<시각>-<id>.jsonl`, Copilot 은 `session-state/<id>/`
 STORE = {'codex': ('CODEX_HOME', '.codex', ('sessions', '*', '*', '*'), 'rollout-*-{id}.jsonl'),
          'copilot': ('COPILOT_HOME', '.copilot', ('session-state',), '{id}')}
 RECEIVER = '받는 쪽이'   # 이어 묻기 값을 못 싣는 까닭에 설 받는 쪽의 이름
 
-# 자리 값의 이름과 받는 값 — 받는 값은 Codex 설정의 낱말 그대로다(`web_search` · `windows.sandbox`).
+# 자리 값의 이름과 받는 값 — 받는 값은 Codex 설정의 낱말 그대로다(`web_search`).
 KNOB_AGENTS = 'CC_BG_AGENTS'
 KNOB_WEB_SEARCH = 'CC_BG_CODEX_WEB_SEARCH'
-KNOB_WIN_SANDBOX = 'CC_BG_CODEX_WIN_SANDBOX'
 KNOB_MODEL = 'CC_BG_CODEX_MODEL'
 KNOB_MODEL_DELEGATE = 'CC_BG_CODEX_MODEL_DELEGATE'
 WEB_SEARCH_MODES = ('disabled', 'cached', 'indexed', 'live')
-WIN_SANDBOX_MODES = ('elevated', 'unelevated', 'mxc')
 DEFAULT_WEB_SEARCH = 'live'                       # 값이 없으면 실시간 검색
 MODEL_NAME_RE = re.compile(r'[A-Za-z0-9._:/-]+')  # TOML 따옴표 안에 그대로 들어간다 — 따옴표 · 공백을 막는다
 
@@ -110,6 +98,9 @@ REVIEW_GIT_DIFF = ['--no-ext-diff', '--no-textconv', '--no-color']
 REVIEW_GIT_ENV = {'GIT_OPTIONAL_LOCKS': '0', 'GIT_PAGER': 'cat', 'GIT_NO_LAZY_FETCH': '1', 'GIT_TERMINAL_PROMPT': '0'}
 REVIEW_GIT_TIMEOUT_SEC = 300                   # diff 를 뽑는 git 한 번의 끝
 REVIEW_DIFF_PREFIX = 'cc-bg-review-'           # diff 를 두는 이 실행만의 임시 폴더 — 작업 자리 밖이고 끝나면 지운다
+# Copilot 은 세션의 임시 파일을 실행마다 비우고, 경로 검사에서 그 폴더를 빼기 위해 TEMP · TMP · TMPDIR 을 이 자리로 돌린다
+COPILOT_WRITE_TMP_PREFIX = 'cc-bg-write-'
+COPILOT_TEMP_VARS = ('TEMP', 'TMP', 'TMPDIR')
 REVIEW_NOTHING = '리뷰할 변경이 없다 — 대상 `{target}` 의 diff 가 비어 Copilot 을 띄우지 않았다.'
 # 저장된 로그인(gh 키링)보다 앞서는 환경변수 토큰 — 받는 Copilot 에는 걷는다(Copilot 권한이 없는 토큰이면 인증부터 깨진다 ·
 # `COPILOT_GITHUB_TOKEN` 은 Copilot 에 쓰라고 둔 것이라 남긴다). 이것이 선 셸에서는 `gh auth login` 이 로그인을 안 받는다
@@ -143,6 +134,7 @@ FOOTER_FIELDS = (
     common.shared_field('tokens', after='. Copilot 은 `in=- out=-`'),
     ('web', 'Codex 가 실제로 마친 웹 검색 수 — 0 이면 기억으로 낸 답이다. Copilot 은 `-`'),
     ('resume', '이어 묻기 값 `<쪽>:<id>` — 그쪽 대화 기록이 실제로 남았을 때만. 아니면 `-` 와 까닭'),
+    common.shared_field('log'),
     ('reviewer', 'Copilot 리뷰에서만 — 내장 리뷰 에이전트(code-review)가 끝까지 돌았으면 `code-review`, 아니면 `-`(본 세션이 스스로 '
                  '답했다 — 도구 · 에이전트 이름이 바뀐 판일 수 있다). 리뷰할 변경이 없어 띄우지 않았으면 `none`'),
     common.shared_field('raw'),
@@ -150,7 +142,7 @@ FOOTER_FIELDS = (
 # 작업 자리 밖 경로를 못 여는 쪽 — 러너가 붙인 파일(`--attach`)의 글을 프롬프트 앞에 싣는다. Copilot 은 경로 검사가 작업 자리와 임시
 # 폴더만 연다(references/DESIGN.md)
 FENCED = ('copilot',)
-# 셸로 읽은 글이 깨지는 쪽 — 윈도의 Codex(샌드박스의 PowerShell 이 내보내는 글이 깨진다 — references/DESIGN.md). 붙인 파일의 글을
+# 셸로 읽은 글이 깨지는 쪽 — 윈도의 Codex(PowerShell 이 내보내는 글이 깨진다 — references/DESIGN.md). 붙인 파일의 글을
 # 머리말만 이 까닭으로 바꿔 싣고(`GARBLED_LEAD`), 프롬프트 머리에 글 파일을 읽는 길(`READ_SAY`)을 얹는다
 GARBLED = ('codex',) if os.name == 'nt' else ()
 # 받는 쪽이 읽는 글이라 영어다. 머리말은 공유 머리말(`common.ATTACH_LEAD`)을 갈음한다 — 그 까닭(작업 자리 밖을 못 연다)은 Codex 에
@@ -171,8 +163,18 @@ def conversation_kept(agent, conv):
         return False, None
     var, default, sub, name = STORE[agent]
     home = os.environ.get(var) or os.path.join(os.path.expanduser('~'), default)
-    kept = bool(glob.glob(os.path.join(glob.escape(home), *sub, name.format(id=glob.escape(conv)))))
+    kept = bool(conversation_path(agent, conv))
     return kept, os.path.join(home, sub[0])
+
+
+def conversation_path(agent, conv):
+    """그쪽 대화 `conv` 의 실제 기록 절대 경로 — 남지 않았으면 None."""
+    if not conv:
+        return None
+    var, default, sub, name = STORE[agent]
+    home = os.environ.get(var) or os.path.join(os.path.expanduser('~'), default)
+    matches = glob.glob(os.path.join(glob.escape(home), *sub, name.format(id=glob.escape(conv))))
+    return os.path.abspath(matches[0]) if matches else None
 
 
 def gh_login_dead_say(agent, status, reason, env):
@@ -199,16 +201,13 @@ def read_knobs(env):
     web = env.get(KNOB_WEB_SEARCH, '').strip() or DEFAULT_WEB_SEARCH
     if web not in WEB_SEARCH_MODES:
         return None, f'{KNOB_WEB_SEARCH}={web!r} — {" · ".join(WEB_SEARCH_MODES)} 가운데 하나'
-    sandbox = env.get(KNOB_WIN_SANDBOX, '').strip()
-    if sandbox and sandbox not in WIN_SANDBOX_MODES:
-        return None, f'{KNOB_WIN_SANDBOX}={sandbox!r} — {" · ".join(WIN_SANDBOX_MODES)} 가운데 하나'
     models = {}
     for key, knob in (('model', KNOB_MODEL), ('model_delegate', KNOB_MODEL_DELEGATE)):
         name = env.get(knob, '').strip()
         if model_problem(name):
             return None, f'{knob}={name!r} — {model_problem(name)}'
         models[key] = name
-    return {'agents': agents, 'web_search': web, 'win_sandbox': sandbox, **models}, None
+    return {'agents': agents, 'web_search': web, **models}, None
 
 
 def model_problem(name):
@@ -224,8 +223,6 @@ def codex_model(knobs, given=''):
 def codex_config(knobs, model=''):
     """자리 값을 Codex 설정 덮어쓰기(`-c`)로 — 이어 묻기에도 같이 건다. `model` 은 `--model` 로 받은 이름이다."""
     out = ['-c', f'web_search="{knobs["web_search"]}"']
-    if knobs['win_sandbox']:
-        out += ['-c', f'windows.sandbox="{knobs["win_sandbox"]}"']
     chosen = codex_model(knobs, model)
     if chosen:
         out += ['-c', f'model="{chosen}"']
@@ -237,8 +234,7 @@ def argv(agent, resume, knobs, write=False, model='', review=False):
     `model` 은 `--model` 로 받은 이름이고 Codex 에만 간다. `review` 면 Copilot 은 리뷰 레인 도구(`COPILOT_REVIEW_TOOLS`)로 뜬다.
     Codex 의 리뷰 모드는 읽기 레인 인자 그대로다 — 리뷰는 프롬프트 머리(`review_head`)가 부른다."""
     if agent == 'codex':
-        tail = ['-c', f'sandbox_mode="{CODEX_SANDBOX[write]}"', *(WRITE_SANDBOX if write else []), *CODEX_ARGS,
-                *codex_config(knobs, model)]
+        tail = [*CODEX_ARGS, *codex_config(knobs, model)]
         if resume:
             return ['exec', 'resume', *tail, resume, '-']
         return ['exec', *tail, '-']
@@ -257,11 +253,15 @@ def review_head(agent, target, diff_path=None):
     return f'{REVIEW_CALL[agent]}{REVIEW_TARGETS[kind].format(ref=ref)}{" " + said if said else ""}\n\n'
 
 
+# 읽기 레인의 머리에 싣는 한 줄 — Codex 는 사용자 권한으로 뜨니, 읽기 레인이 안 고치는 것은 이 지시와 봉투가 든다
+READ_ONLY_SAY = 'Read-only lane: do not edit or create files.\n\n'
+
 def prompt_text(a, agent, diff_path=None):
     """그 쪽의 표준 입력에 실을 글 — 리뷰 모드면 그 쪽의 머리, 셸로 읽은 글이 깨지는 쪽(`GARBLED`)이면 글 파일을 읽는 길, 그 쪽에 실을
     붙인 파일의 글(`carried`), 그 뒤에 프롬프트(`run` 이 읽어 BOM 을 걷은 글 — 머리 뒤에 BOM 이 남으면 본문 첫 글자가 된다)."""
     head_text = review_head(agent, a.review, diff_path) if a.review else ''
-    return head_text + (READ_SAY if agent in GARBLED else '') + carried(agent, a.attached) + a.prompt
+    mode_text = READ_ONLY_SAY if agent == 'codex' and not a.write else ''
+    return head_text + mode_text + (READ_SAY if agent in GARBLED else '') + carried(agent, a.attached) + a.prompt
 
 
 def carried(agent, attached):
@@ -396,13 +396,11 @@ JUDGE = {'codex': judge_codex, 'copilot': judge_copilot}
 
 
 def agent_env(agent, write):
-    """받는 쪽에 줄 환경 → (환경, 이 실행만의 임시 폴더 또는 None). Copilot 에는 저장된 로그인보다 앞서는 환경변수 토큰을 걷는다.
-    고치기 레인은 임시 폴더를 이 실행만의 빈 폴더로 돌린다 — Codex 샌드박스가 여는 임시 폴더가 그것뿐이게(`WRITE_SANDBOX`),
-    Copilot 은 제 임시 파일이 거기 남아 함께 지워지게(그 모델은 거기도 못 쓴다 — `COPILOT_WRITE`). 폴더는 부른 쪽이 걷는다."""
+    """받는 쪽에 줄 환경과 Copilot 의 쓰기 실행 임시 폴더(없으면 None). Copilot 은 저장된 로그인보다 앞서는 환경변수 토큰을 걷는다."""
     env = {k: v for k, v in os.environ.items() if not (agent == 'copilot' and k in COPILOT_DROP_ENV)}
-    tmp = tempfile.mkdtemp(prefix=WRITE_TMP_PREFIX) if write else None
+    tmp = tempfile.mkdtemp(prefix=COPILOT_WRITE_TMP_PREFIX) if agent == 'copilot' and write else None
     if tmp:
-        env.update({k: tmp for k in TEMP_VARS})
+        env.update({k: tmp for k in COPILOT_TEMP_VARS})
     return env, tmp
 
 
@@ -482,10 +480,11 @@ def help_epilog():
     종료 코드는 `EXIT` 에서 짓는다."""
     return '\n'.join([
         '모드(끝 줄 mode= 에 적힌다):',
-        '  read(기본)       읽기만 한다. Codex 는 읽기 전용 샌드박스에 앱 · 플러그인 · MCP 를 끄고 승인 never, Copilot 은 읽기 · 웹 읽기 도구만 보인다.',
-        '  --write          고치기 레인 — 작업 자리(--cwd) 안만 고친다. Codex 는 쓰기 샌드박스에 임시 폴더를 이 실행만의 빈 폴더로 돌리고,',
+        '  read(기본)       읽기만 한다. Codex 는 사용자 권한 + 승인 never, 앱 · 플러그인 · MCP 를 끄고 띄운다. Copilot 은 읽기 · 웹 읽기 도구만 보인다.',
+        '  --write          고치기 레인 — 작업 자리(--cwd) 안만 고친다. Codex 도 사용자 권한으로 뜨며 작업 자리는 봉투의 소유권이 울타리다.',
         '                   Copilot 은 편집 도구 + 쓰기 허락(셸은 안 보인다). 이어 물을 때도 다시 준다(안 주면 읽기 레인으로 이어진다).',
-        '  --review [대상]  리뷰 — 받는 차례는 읽기 레인과 같다. 쪽마다 제 공식 리뷰를 프롬프트 머리로 부른다: Codex 는 읽기 레인 인자 그대로',
+        '  --review [대상]  리뷰 — 받는 차례는 읽기 레인과 같다. 쪽마다 제 공식 리뷰를 프롬프트 머리로 부른다: Codex 는 사용자 권한으로',
+        '                   리뷰를 실행하고 파일 편집 금지 지시도 싣는다. Copilot 은 내장 리뷰 에이전트(code-review)를 부른다:',
         '                   리뷰 스킬을, Copilot 은 내장 리뷰 에이전트(code-review)를 — 읽기 레인 도구에 task · read_agent 만 더한다(셸 · 편집 도구 없음).',
         '                   Copilot 에는 러너가 대상의 diff 를 작업 자리 밖 임시 파일로 뽑아 그 자리를 준다. diff 가 비면 안 띄우고',
         '                   답 파일에 그 말을 쓴다(ok · reviewer=none). 끝 줄 reviewer= 가 내장 에이전트가 정말 돌았나를 적는다.',
@@ -499,7 +498,6 @@ def help_epilog():
         '자리 값(환경변수 — 설치기가 자리마다 심고, 없으면 기본):',
         f'  {KNOB_AGENTS:<27}차례이자 쓸 수 있는 쪽(쉼표)',
         f'  {KNOB_WEB_SEARCH:<27}Codex web_search — {" · ".join(WEB_SEARCH_MODES)}(기본 {DEFAULT_WEB_SEARCH})',
-        f'  {KNOB_WIN_SANDBOX:<27}Codex windows.sandbox — {" · ".join(WIN_SANDBOX_MODES)}(없으면 Codex 설정을 따른다)',
         f'  {KNOB_MODEL_DELEGATE:<27}맡기기 모델(깊은 판단) — --model 이 없으면 이것을 먼저 쓴다',
         f'  {KNOB_MODEL:<27}기본 모델(심부름) — 맡기기 모델이 없을 때 쓴다. 값이 틀리면 그 이름을 대고 `usage` 로 멈춘다',
         '',
@@ -577,7 +575,8 @@ def footer_cells(a, ran, facts, tried, caller_copilot):
     agent, status, rc, answer, conv, reason, tokens, searches, raw_path, reviewer = ran
     elapsed, model, kept, where, said = (facts[k] for k in ('elapsed', 'model', 'kept', 'where', 'said'))
     # 띄우기 전에 진 갈래(리뷰 대상 뽑기)는 날 출력이 없다(None)
-    cells = {**common.shared_cells(rc, elapsed, tokens, raw_path if status != 'ok' else None),
+    cells = {**common.shared_cells(rc, elapsed, tokens, raw_path if status != 'ok' else None,
+                                   conversation_path(agent, conv)),
              'mode': f'mode={"write" if a.write else "review" if a.review else "read"}', 'agent': f'agent={agent}',
              'model': f'model={model}', 'web': f'web={"-" if searches is None else searches}',
              'resume': common.resume_cell('resume', conv and f'{agent}:{conv}', kept, where, RECEIVER)}

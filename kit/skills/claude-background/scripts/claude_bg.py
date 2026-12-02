@@ -7,7 +7,6 @@
 코드 · 이어 묻기 · 규범이 어떻게 실리나는 `--help` 가 든다(표준 출력에 찍는 것은 그것뿐이다).
 레인마다 무엇을 열고 닫나 · 사용자 설정을 어떻게 싣나 · 빌린 자리는 `references/DESIGN.md` 가 든다.
 """
-import glob
 import json
 import os
 import re
@@ -72,6 +71,7 @@ FOOTER_FIELDS = (
     common.shared_field('tokens'),
     ('resume', '이어 묻기 값 `<id>` — 대화 기록이 실제로 남았을 때만. 아니면 `-` 와 까닭'),
     common.shared_field('raw'),
+    common.shared_field('log'),
 )
 
 
@@ -83,8 +83,12 @@ def transcripts_dir():
 
 def conversation_kept(conv):
     """대화 `conv` 의 기록 파일이 설정 폴더에 남았나 — (남았나, 본 자리). id 가 없으면 안 보고 거짓이다."""
-    where = transcripts_dir()
-    return bool(conv) and bool(glob.glob(os.path.join(glob.escape(where), '*', glob.escape(conv) + '.jsonl'))), where
+    return bool(conversation_path(conv)), transcripts_dir()
+
+
+def conversation_path(conv):
+    """대화 `conv` 의 실제 기록 절대 경로 — 남지 않았으면 None."""
+    return common.claude_conversation_path(conv)
 
 
 def head():
@@ -259,7 +263,8 @@ def footer_cells(a, ran, elapsed):
     """끝 줄 칸의 글 — 인자와 한 판의 사전(`run_once`)에서 짓는다."""
     result, ok = ran['result'], ran['status'] == 'ok'
     lane = 'write' if a.write else 'review' if a.review is not None else 'read'
-    cells = {**common.shared_cells(ran['rc'], elapsed, common.tokens_text(result['usage']), None if ok else ran['raw']),
+    cells = {**common.shared_cells(ran['rc'], elapsed, common.tokens_text(result['usage']),
+                                   None if ok else ran['raw'], conversation_path(result['session'])),
              'mode': f'mode={lane}', 'norms': f'norms={ran["norms"] or "-"}', 'model': f'model={result["model"]}',
              'tools': f'tools={common.counted(ran["tools"]) or "-"}',
              'resume': common.resume_cell('resume', result['session'], ran['kept'], ran['where'], RECEIVER)}

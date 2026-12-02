@@ -669,12 +669,20 @@ EOF
         printf '· [%s] 절에 켜진 조각이 없다 — 이 단계는 아무것도 안 잰다.\n' "$_stage" >&2
     _gates_times
 
-    # 빨간 조각을 맨 끝에 이름으로 대고 그 출력을 한 번 더 낸다 — 까닭은 그 조각의 차례에 이미 나갔지만 뒤 조각들의 출력과
-    #   위 요약 줄에 밀려 올라가, 끝 몇 줄만 읽는 쪽은 무엇이 왜 막았는지 못 보고 한 번 더 돌린다.
+    # 빨간 조각마다 씨앗의 공용 손이 판정 · ERROR 원인 줄을 꼬리에 모은다 — 끝 몇 줄만 읽는 쪽이 무엇이 왜 막았는지 보게.
+    #   손이나 파이썬 고르개를 못 찾거나 손이 지면 그 조각의 출력을 통째로 다시 낸다(원인을 잃지 않는다).
     if [ "$_fail" -ne 0 ]; then
         if [ -n "$_redat" ]; then
-            printf '✖ 막은 조각:%s — 그 조각이 낸 것을 다시 낸다:\n' "$_red" >&2
-            for _ra in $_redat; do _gates_replay "$_tmpd/$_ra.out"; done
+            _gcz="$_home/../seeds/check/_check"
+            for _ra in $_redat; do
+                _ra_name="$(eval "printf '%s' \"\${_gnm_$_ra}\"")"
+                if [ -f "$_gcz/gate_causes.py" ] && [ -f "$_gcz/_py.sh" ] &&
+                    sh "$_gcz/_py.sh" -X utf8 "$_gcz/gate_causes.py" "$_ra_name" "$_tmpd/$_ra.out" >&2; then :
+                else
+                    printf '✖ 막은 조각: %s — 그 조각이 낸 것을 다시 낸다:\n' "$_ra_name" >&2
+                    _gates_replay "$_tmpd/$_ra.out"
+                fi
+            done
         else
             printf '✖ 막은 조각:%s — 까닭은 위 그 조각의 줄에 있다.\n' "$_red" >&2
         fi
