@@ -32,8 +32,8 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
   이어지는 원장은 보고서 SQL 이 아니라 받은 표가 드니, 받아 둔 원장에서 `catalog` 가 `references/LEDGERS.md` 를 짓는다. 같은 이름의 열이
   원장마다 꼴이 달라(「AA0001 : 임원-CEO」 · 「AA0001」) 앞의 코드로 맞춰 기준 원장과 맞는 몫을 재고, 몫으로 잇는 원장 · 일부만 · 다른
   값을 가른다 — 이름만 같은 열을 이으면 합이 조용히 빈다
-- **서버에는 보고서가 든 SELECT 만** — 보내는 SQL 은 보고서 정의에서 나온 것과 그것을 감싼 묻기 · 열 받기뿐이다. 서버에 아무 SQL 이나 보내는
-  명령을 두지 않는다 — 고르기는 원장에서 한다
+- **서버에는 보고서가 든 SELECT 와 보고서 찾기 · 전표 줄 SELECT 만** — 보내는 SQL 은 보고서 정의에서 나온 것과 그것을 감싼 묻기 · 열
+  받기, `reports` 가 보고서 목록(`MTX_REPORT`)에서 이름으로 찾는 것, `bim_sap` 이 짓는 SAP 전표 줄 SELECT 뿐이다. 아무 SQL 이나 보내는 명령은 두지 않는다 — 고르기는 원장에서 한다
 
 ## 조건 값은 어디서 오나
 
@@ -46,9 +46,10 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
 <!-- drawn:piece-map · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 | 조각 | 맡은 일 | 싣는 곁 조각 | 다른 스킬에서 싣는 것 |
 |---|---|---|---|
-| `bim.py` · 입구 | BI-Matrix 보고서 데이터를 받아 이 PC 의 원장에 쌓고 골라 본다 — 서버에는 보고서가 든 SELECT 만 보내고, 고르기 · 합계는 원장에서 한다. | `bim_book` · `bim_catalog` · `bim_fetch` · `bim_ledger` · `bim_session` · `bim_sql` | ep-login 의 `ep_command` |
+| `bim.py` · 입구 | BI-Matrix 보고서 데이터를 받아 이 PC 의 원장에 쌓고 골라 본다 — 서버에는 보고서가 든 SELECT 와 보고서 찾기 · 전표 줄 SELECT 만 보내고, 고르기 · 합계는 원장에서 한다. | `bim_book` · `bim_catalog` · `bim_fetch` · `bim_ledger` · `bim_sap` · `bim_session` · `bim_sql` | ep-login 의 `ep_command` |
 | `bim_catalog.py` | 원장 목록 — 원장 파일에 받아 둔 원장마다 무엇으로 가르고(차원) 무엇을 더하나(값) · 한 달 크기를 뽑아 모델이 받기 전에 읽는 글 한 장을 짓는다. | `bim_ledger` | — |
-| `bim_fetch.py` | 원장 하나를 채운다 — 원장 정의(``ledgers.toml``)와 서버의 보고서 정의로 달마다 조건을 짓고, 원장에 없거나 바뀌었을 수 있는 달만 바뀌었나 묻고, 바뀐 달만 받아 바꿔 끼운다. | `bim_book` · `bim_ledger` · `bim_sql` | — |
+| `bim_fetch.py` | 원장 하나를 채운다 — 원장 정의(스킬의 ``ledgers.toml`` 위에 이 PC 에서 더한 ``local_path``)와 서버의 보고서 정의로 달마다 조건을 짓고, 원장에 없거나 바뀌었을 수 있는 달만 바뀌었나 묻고, 바뀐 달만 받아 바꿔 끼운다. | `bim_book` · `bim_ledger` · `bim_sql` | — |
+| `bim_sap.py` | 원장 숫자에서 전표로 내려간다 — 계정 · 코스트센터 · 달로 SAP 계정별 전표 줄(BSIS · BSAS)을 골라, 금액 큰 차례의 줄과 다 더한 합을 낸다. | `bim_sql` | — |
 | `bim_session.py` | BI-Matrix 세션 — ep-login 의 세션 파일로 SSO 를 지나 BI-Matrix 쿠키 · 사용자 번호를 받고, 보고서 파일 · SELECT 를 보낸다. | `bim_wire` | ep-login 의 `ep_session` |
 | `bim_book.py` | 보고서 파일(.mtzb — 엑셀 바이너리 통합 문서) 하나를 읽는다 — 데이터셋의 SQL · 연결, 조건 이름이 가리키는 셀, 그 셀에 저장된 값. 망에 닿지 않는다. | — | — |
 | `bim_ledger.py` | 원장 — 받은 보고서 표를 이 PC 의 SQLite 한 파일에 달 단위로 쌓는다. | — | — |
@@ -60,8 +61,9 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
 - `main` — 명령 하나 — JSON 답 하나와 종료 값.
   - `parser` — 명령마다의 인자 — --help 가 이것에서 선다.
   - `do_catalog` — 원장 목록 한 장 — 받아 둔 원장에서 메뉴 지도 · 열 → 원장 · 원장 자세히를 지어 ``--out`` 에 쓴다(없으면 스킬의 원장 목록).
-    - `ledger_path` — (머리말 없음)
+    - `bim_ledger.ledger_path` — 원장 파일의 자리 — ``%LOCALAPPDATA%\bi-matrix\ledger.sqlite``(``LEDGER_ENV`` 가 바꾼다). 사람이 더한 원장 정의도 이 곁에 산다.
     - `bim_catalog.render` — 원장 목록 한 장 — 메뉴 지도(고를 원장 좁히기) · 열 → 원장(이 갈래 · 이 값은 어디에 · 무엇으로 잇나) · 원장 자세히(고른 원장만).
+      - `bim_ledger.read_only` — 원장 파일의 읽기 전용 연결 — 원장을 바꾸는 문은 SQLite 가 거절한다(``sqlite3.Error``). 블록을 나가면 닫는다.
       - `profile` — 원장 하나 — 받은 달 · 가장 나중 달의 줄 수 · 받는 시간(``_paces`` 의 (달 수, 초) 이나 None) · 열마다 (이름, 형, 서로 다른 값 수, 보기). 원장이 없으면 None.
         - `bim_ledger.quoted` — 이름을 SQLite 이름 꼴로 — 겹따옴표로 감싸고 안의 겹따옴표는 둘로 쓴다.
       - `joins` — 여러 원장에 같은 이름으로 서는 가르는 열마다 (열, 기준 원장, 기준 코드 수, [(원장, 코드 수, 맞는 몫)]) — 맞는 몫은 그 원장의 코드 가운데 기준에도 있는 것의 몫이다.
@@ -77,29 +79,58 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
         - `_period` — (머리말 없음)
         - ↑ `_size`
         - `_column` — (머리말 없음)
-    - `bim_fetch.ledgers` — 원장 정의 전부 — 이름 → 정의.
+    - `_specs` — 원장 정의 전부(스킬 + 이 PC 에서 더한 것) — 꼴이 틀렸거나 이름이 겹치면 Stop(인자).
+      - `bim_fetch.ledgers` — 원장 정의 전부 — 이름 → 정의. 스킬의 정의 위에 사람이 더한 정의(``local_path``)를 얹고, 사람이 더한 원장에는 ``local`` 표시를 단다.
+        - `_read` — 정의 파일 하나의 원장들 — 없으면 빈 것. 꼴이 틀렸으면 BadPlan.
+          - `BadPlan` — 원장 정의의 꼴이 틀렸거나 이름이 겹치거나, 보고서에서 그 데이터셋 · 조건을 못 찾았거나, span 으로 못 받는다.
+        - `local_path` — 사람이 더한 원장 정의의 자리 — 원장 파일 곁. 원장 파일의 자리를 정하는 환경값(``BIM_LEDGER``)을 따른다.
+          - ↑ `bim_ledger.ledger_path`
+        - ↑ `BadPlan`
+      - ↑ `bim_fetch.BadPlan`
   - `do_query` — 원장에 SELECT 하나 — 읽기 전용 연결이라 원장을 못 바꾼다.
-    - ↑ `ledger_path`
-    - `bim_ledger.query` — 원장 파일에 읽기 전용 연결로 SELECT 하나 — 원장을 바꾸는 문은 SQLite 가 거절한다(``sqlite3.Error``).
+    - ↑ `bim_ledger.ledger_path`
+    - `bim_ledger.query` — 원장 파일에 읽기 전용 연결로 SELECT 하나.
+      - ↑ `read_only`
     - `bim_ledger.holes` — SQL 이 짚은 원장마다 그 기간에서 안 받은 달 — 원장 → 달 목록(빈 원장은 안 싣는다). 기간은 SQL 이 막은 처음 ~ 끝(``asked_period``)이고, 막지 않은 쪽은 그 원장에 받아 둔 처음 · 끝 달이다.
       - `asked_period` — SQL 이 ``_month`` 를 견준 달 값(``MONTH_TERM``)이 막은 기간의 (처음, 끝) — 막지 않은 쪽은 None 이다.
         - `_step` — ``YYYYMM`` 에서 ``by`` 달 옮긴 ``YYYYMM``.
+      - ↑ `read_only`
       - `month_range` — ``YYYYMM`` 두 끝을 포함하는 달 목록.
     - `_write_csv` — CSV 한 장(UTF-8 BOM — 엑셀이 한글을 그대로 연다).
     - `_rows_out` — 줄을 답 크기에 맞춰 싣는다 — 줄은 열 이름 → 값.
   - `do_status` — 받아 둔 원장 · 달 — 원장마다 한 줄(처음 · 끝 달 · 달 수 · 줄 수 · 확정 안 된 달), 원장 하나를 짚으면 달마다 줄 수 · 받은 때 · 확정인가. 원장마다 달을 다 펴면 받은 해만큼 답이 길어진다.
-    - ↑ `bim_fetch.ledgers`
-    - ↑ `ledger_path`
-    - `bim_ledger.Ledger` — 원장 파일 하나 — 쓰기 연결 하나를 들고, 질의는 읽기 전용 연결을 따로 연다.
+    - ↑ `_specs`
+    - ↑ `bim_ledger.ledger_path`
+    - `_local` — status 의 ``local`` 칸 — 이 PC 에서 더한 원장(이름 → 이름표)이 없으면 빈 것이라 답에 안 선다.
+      - ↑ `bim_fetch.local_path`
+    - ↑ `bim_ledger.read_only`
+    - `bim_ledger.months` — 받아 둔 달 — 원장 · 달 차례로. 원장을 안 주면 전부.
+    - `bim_ledger.columns` — 받아 둔 표의 열(``_month`` 빼고) — 표가 없으면 빈 목록. 쓰기 · 읽기 전용 어느 연결로든 읽는다.
+      - ↑ `quoted`
+    - `bim_fetch.settled` — 그 달을 받은 때가 바뀔 수 있는 때(그 달 뒤 ``OPEN_MONTHS`` 달의 끝)를 지났나. 기간 없는 원장의 칸(``TIMELESS``)은 늘 바뀔 수 있다.
+  - `_fetch_args` — fetch 의 원장 이름 · 기간 → (첫 달, 끝 달) — 모르는 원장이거나 기간이 틀리면 Stop(인자). 세션 앞 거름이기도 하다.
+    - ↑ `_specs`
+    - ↑ `bim_fetch.local_path`
+    - `_period` — ``--from`` · ``--to`` → (첫 달, 끝 달) — 꼴이 아니거나 거꾸로면 Stop(인자).
+      - `_month` — (머리말 없음)
+  - `_want` — lines 의 인자 → 고를 것(``bim_sap.Want``) — 기간 · 계정 · 코스트센터가 틀리면 Stop(인자). 세션 앞 거름이기도 하다.
+    - ↑ `_period`
+    - `bim_sap.Want` — 무엇을 고르나 — 계정 · 코스트센터는 하나 이상 가운데 적어도 한 갈래, 달은 같은 해 안의 처음 · 끝.
+    - `bim_sap.check` — 서버에 가기 전에 고르는 값을 잰다 — 계정이나 코스트센터가 하나는 있고 · 코드가 꼴이고 · 달이 같은 해 안이다.
+      - `BadWant` — 고르는 값의 꼴이 틀렸다 — 서버에 가기 전에 멈춘다.
+      - `code_of` — 원장 열의 값(「52216105 : 이름」)이나 코드 → 코드. 꼴이 아니면 BadWant.
+        - ↑ `BadWant`
+    - ↑ `bim_sap.BadWant`
+  - `do_fetch` — 원장 하나를 그 기간만큼 채운다 — 달마다 받았나(got) · 그대로였나(same) · 확정이라 안 물었나(kept) · 마감 전이라 안 건드렸나(open). 마감 전 달이 있으면 「다음」이 사용자에게 물을 것을 댄다.
+    - ↑ `_fetch_args`
+    - `bim_ledger.Ledger` — 원장 파일 하나를 받는 쪽 — 쓰기 연결 하나를 든다.
       - `_lock` — 잠금 파일의 첫 바이트를 쥔다 — 쥔 파일을 내고, 다른 손이 쥐었으면 ``Busy``.
         - `Busy` — 다른 손이 이 원장을 받고 있다 — 그 받기가 끝난 뒤 다시 부른다.
       - `_named` — 원장 이름이 표 이름으로 설 꼴인가 — 그 이름을 내고, 아니면 ``BadLedger``.
         - `BadLedger` — 원장 이름이 꼴이 아니거나, 받아 둔 열과 새로 받은 열이 다르다.
       - `Ledger.close` — (머리말 없음)
-      - `Ledger.columns` — 받아 둔 표의 열(``_month`` 빼고) — 표가 없으면 빈 목록.
-        - ↑ `quoted`
-      - `Ledger.same_columns` — 받아 둔 열이 보고서가 내는 ``columns`` 와 같나 — 받아 둔 열을 내고(표가 없으면 빈 목록), 있는데 다르면 ``BadLedger``(보고서가 바뀌었다 — 부르는 쪽이 원장을 새 이름으로 다시 짓게 한다).
-        - ↑ `Ledger.columns`
+      - `Ledger.same_columns` — 받아 둔 열이 보고서가 내는 ``wanted`` 와 같나 — 받아 둔 열을 내고(표가 없으면 빈 목록), 있는데 다르면 ``BadLedger``(보고서가 바뀌었다 — 부르는 쪽이 원장을 새 이름으로 다시 짓게 한다).
+        - ↑ `columns`
         - ↑ `BadLedger`
       - `Ledger.put` — 그 달을 통째로 바꿔 끼운다 — 지우고 넣고 달 기록을 고치는 일이 한 거래다.
         - ↑ `Ledger.same_columns`
@@ -108,20 +139,12 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
       - `Ledger.touch` — 바뀌지 않았다고 확인한 달 — 받은 때만 지금으로 고친다(확정 판정은 받은 때로 한다).
       - `Ledger.paced` — 한 번에 받은 달 수와 걸린 초 — 그 원장의 앞 기록을 갈아 끼운다(서버 · 보고서가 바뀌면 가장 나중 판이 맞다).
       - `Ledger.month` — (머리말 없음)
-      - `Ledger.months` — 받아 둔 달 — 원장 · 달 차례로.
-    - `bim_fetch.settled` — 그 달을 받은 때가 바뀔 수 있는 때(그 달 뒤 ``OPEN_MONTHS`` 달의 끝)를 지났나. 기간 없는 원장의 칸(``TIMELESS``)은 늘 바뀔 수 있다.
-  - `_period` — ``--from`` · ``--to`` → (첫 달, 끝 달) — 꼴이 아니거나 거꾸로면 Stop(인자). fetch 의 세션 앞 거름이기도 하다.
-    - `_month` — (머리말 없음)
-  - `do_fetch` — 원장 하나를 그 기간만큼 채운다 — 달마다 받았나(got) · 그대로였나(same) · 확정이라 안 물었나(kept) · 마감 전이라 안 건드렸나(open). 마감 전 달이 있으면 「다음」이 사용자에게 물을 것을 댄다.
-    - ↑ `_period`
-    - ↑ `bim_ledger.Ledger`
-    - ↑ `ledger_path`
+    - ↑ `bim_ledger.ledger_path`
     - ↑ `bim_ledger.BadLedger`
     - ↑ `bim_ledger.Busy`
     - `bim_fetch.Plan` — 원장 하나를 받는 판 — SQL · 연결 · 보고서가 내는 열과, 달을 빼고 다 채운 조건 값.
-      - `Plan.of` — 원장 정의와 서버의 보고서로 판을 세운다 — 열은 ``sample_month`` 의 SQL 을 줄 없이 돌려 받는다(서버가 열 정의만 낸다).
+      - `Plan.of` — 원장 정의와 서버의 보고서로 판을 세운다 — ``name`` 은 부르는 쪽이 ``ledgers`` 에서 가린 이름이다.
         - ↑ `ledgers`
-        - `BadPlan` — 원장 정의가 없거나 꼴이 아니거나, 보고서에서 그 데이터셋 · 조건을 못 찾았다.
         - `bim_book.read_book` — 보고서의 뼈 — 코드 · 이름 · 데이터셋(이름 · 연결 코드 · 연결 이름 · SQL · 열 수) · 조건 이름 → 셀 자리.
           - `_zip` — (머리말 없음)
             - `BadBook` — 보고서 파일이 꼴이 아니다 — 통합 문서가 아니거나 MatrixBook 이 없다.
@@ -134,6 +157,7 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
             - `_ref_of` — 이름 수식 하나 → ``'시트'!$C$11`` · ``'시트'!$O$8:$O$22`` — 셀 · 범위 하나가 아니면 None.
               - `_xti_sheet` — 외부 시트 표의 한 줄 → 이 통합 문서의 시트 이름 — 다른 통합 문서를 가리키면 None.
               - `_col` — (머리말 없음)
+        - ↑ `BadPlan`
         - `bim_book.saved_values` — 조건 이름마다 보고서 조건 셀에 저장된 값 — 셀 하나를 가리키는 이름만, 글자로. 범위 이름(콤보의 선택지)은 조건 값이 아니다.
           - `cell_of` — ``'P1'!$C$11`` 꼴의 자리 하나의 값 — 범위면 그 칸들의 값 목록(빈 칸은 뺀다). 시트나 셀이 없으면 None.
             - `_cols` — (머리말 없음)
@@ -155,6 +179,9 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
         - `bim_sql.conditions` — SQL 이 받는 조건 이름 — 주석을 걷은 뒤 ``:VS_…`` 를 나온 차례대로 한 번씩.
           - `strip_comments` — ``--`` 줄 주석과 ``/* */`` 덩어리 주석을 걷는다 — 홑따옴표 글자 · 겹따옴표 이름 안과 ``/*+`` 힌트는 둔다.
         - `bim_sql.no_rows` — 채운 SQL 의 열만 받는 SELECT — 서버가 열 정의를 내고 줄은 안 낸다.
+        - `fix_at` — 그 원장의 정의를 고치라는 「다음」 — ``change`` 를 어디서 하나. 스킬의 원장은 설치가 다시 까는 사본이라 원본 저장소를 대고, 이 PC 에서만 고칠 길(``local_path`` 에 새 이름으로 한 벌)을 곁에 단다.
+          - ↑ `ledgers`
+          - ↑ `local_path`
       - `Plan.values` — 그 달의 조건 값 전부 — 달 조건이 없는 원장은 달과 상관없이 같다.
       - `Plan.sql_for` — 그 달의 SQL — ``last`` 를 주면 기간 조건의 뒤 끝을 그 달로 채워 ``month`` ~ ``last`` 를 한 번에 받는다.
         - ↑ `Plan.values`
@@ -164,6 +191,7 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
           - `Unbound` — 채우지 않은 조건이 SQL 에 남았다 — ``names`` 가 그 이름들이다.
     - ↑ `bim_fetch.BadPlan`
     - ↑ `bim_sql.Unbound`
+    - ↑ `bim_fetch.fix_at`
     - `bim_fetch.fetch` — 원장 하나를 그 달들만큼 채운다 — 달마다 할 일을 가르고(``decide``) 묶은 뒤(``batches``) 차례로 한다.
       - `batches` — (달, 할 일) 차례 → (할 일, 달 묶음) 차례 — 잇단 ``TAKE`` 달은 해 안에서 ``span`` 까지 한 묶음이고, 나머지는 달 하나가 한 묶음이다.
       - `decide` — 그 달에 할 일 하나 — 서버 · 원장에 닿지 않는다.
@@ -173,11 +201,20 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
       - ↑ `closes_on`
       - `_take` — 잇단 확정 달 묶음을 한 번에 받아 ``SPAN_COLUMN`` 으로 달마다 갈라 바꿔 끼운다 — 달마다 한 줄을 낸다.
         - ↑ `BadPlan`
+        - ↑ `fix_at`
       - `_get` — 그 달 하나를 받아 바꿔 끼운다 — 묻기 값 ``probe`` 를 함께 적는다.
       - `_probe` — 서버에서 그 달의 (줄 수, 해시 글자) — 원장에 적어 둔 것과 견줄 두 값.
         - `bim_sql.fingerprint` — 채운 SQL 을 감싸 ``N``(줄 수) · ``H``(행 해시의 합을 글자로)를 내는 SELECT — 행의 차례와 상관없이 같은 행들이면 같은 값이다.
           - `_ident` — (머리말 없음)
     - ↑ `bim_ledger.month_range`
+    - ↑ `bim_fetch.local_path`
+  - `do_lines` — 원장 숫자 → 그 숫자를 이룬 SAP 전표 줄 — 금액 큰 차례 ``--most`` 줄(답 크기에 맞춰 덜어)과 다 더한 합. 원장의 합과 견줄 값(``--expect``)을 주면 맞나를 단다.
+    - `bim_sap.lines` — 금액(절댓값) 큰 차례(``ORDER``)의 줄 ``most`` 개와 다 더한 합 · 줄 수 — ``want`` 는 ``check`` 를 지난 것이다.
+      - `lines_sql` — 고른 줄 전부 — 두 표를 잇고, 금액을 원으로 · 차대로 부호를 단다.
+        - `where` — 한 표의 WHERE — 클라이언트 · 회사 · 해 · 달 · 계정 · 코스트센터 · 적요. ``want`` 는 ``check`` 를 지난 것이다.
+          - ↑ `bim_sql.literal`
+          - ↑ `code_of`
+    - ↑ `_want`
   - `do_report` — 보고서 하나 — 데이터셋마다 연결 · 조건과, 조건마다 보고서에 저장된 값 · 콤보의 선택지.
     - ↑ `bim_book.read_book`
     - ↑ `bim_book.read_cells`
@@ -185,8 +222,10 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
     - ↑ `bim_book.saved_values`
     - `bim_book.choices` — 범위를 가리키는 이름마다 그 칸들의 값 목록 — 콤보의 선택지다.
       - ↑ `cell_of`
+    - ↑ `bim_fetch.local_path`
     - `_write_sqls` — 데이터셋마다 SQL 원문 한 장(``<이름>.sql``) — 경로들을 낸다.
   - `do_reports` — 보고서 이름에 낱말이 든 것 — 코드 · 이름 · 폴더 · 고친 때.
+    - ↑ `bim_sql.literal`
     - ↑ `_rows_out`
 
 **어디서도 안 닿는 조각** — 표 · 인스턴스를 거쳐 부르거나 아무도 안 부른다.
@@ -196,18 +235,20 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
 - `bim_session.Bim` — BI-Matrix 세션 하나 — ``download`` · ``select`` 가 보낸다.
   - `Bim.enter` — 토큰을 SSO 입구에 내 쿠키를 이 통에 세우고(``_hand_in``) 뷰어 화면의 사용자 번호를 낸다 — 번호가 없으면 ``SessionExpired``.
     - `Bim._hand_in` — SSO 넘김 칸을 BI-Matrix SSO 입구에 낸다 — 쿠키가 이 통에 선다.
-    - `Bim._viewer_user` — 이 통의 쿠키로 뷰어 화면을 받아 박힌 사용자 번호를 낸다 — 세션이 안 섰으면 빈 글자, 못 닿으면 ``AppError``.
+      - `Bim._open` — 이 통의 쿠키로 요청 하나를 ``agent`` 로 보내고(본문이 있으면 폼으로) 답 바이트를 낸다 — 앱의 거절 글도 답으로 낸다.
+    - `Bim._viewer_user` — 이 통의 쿠키로 뷰어 화면을 받아 박힌 사용자 번호를 낸다 — 세션이 안 섰으면 빈 글자, 못 받으면 ``AppError``.
+      - ↑ `Bim._open`
   - ↑ `Bim._hand_in`
   - `Bim.alive` — 세션이 사나 — 뷰어 화면이 사용자 번호를 박아 내면 산 것이다.
     - ↑ `Bim._viewer_user`
   - ↑ `Bim._viewer_user`
-  - `Bim._send` — 요청 하나를 클라이언트의 UA 로 보내고 답 바이트를 낸다 — 거절이어도 답으로 낸다.
+  - ↑ `Bim._open`
   - `Bim.download` — 보고서 파일 — 서버가 거절하면 ``AppError``.
-    - ↑ `Bim._send`
+    - ↑ `Bim._open`
     - ↑ `answered`
     - ↑ `bim_wire.refusal`
   - `Bim.select` — SELECT 하나 — ``bim_wire.parse_table`` 꼴. 서버가 SQL 을 거절하면 ``AppError``(그 말을 붙여).
-    - ↑ `Bim._send`
+    - ↑ `Bim._open`
     - `bim_wire.query_body` — SELECT 하나를 보내는 본문 — 연결 코드 · 채운 SQL · 사용자 번호. ``hashcode`` 는 요청마다 새 값이다(클라이언트가 그렇게 보낸다).
       - `seed` — 클라이언트의 ``MTXEncoder.Encrypt(encSEED, text)`` 와 같은 글자.
     - ↑ `answered`

@@ -332,7 +332,7 @@ TEAMS = Kind("Teams 회의 띄우기", VIA_RUN, teams_fits, teams_values, teams_
 CAL = Kind("일정 넣기", VIA_PUT, put_fits, no_values, put_line, put_start, cells=None, cons="내 일정함에만 넣습니다 — 아무에게도 알림이 안 갑니다",
            short="일정", late="지난 약속이라 넣지 않았습니다", dated=True)   # 끝의 말은 넣은 손이 끝마다 짓는다(`presses.WORDS`) — 머리가 없다
 TALK = Kind("같이 의논", VIA_TALK, read_fits, no_values, say_line, no_start, cells=(("say", ""),), field=TALK_FIELD, topped=True,
-            cons="누르시면 이 카드의 근거와 함께 VS Code 에 대화를 엽니다 — 엔터를 누르셔야 시작합니다")   # 칸 이름이 곧 이 종류다
+            cons="누르시면 이 카드의 근거를 담아 VS Code 에 대화를 열고 입력 칸에 채워 둡니다 — 확인하시고 Enter 를 누르시면 비서가 시작합니다")   # 칸 이름이 곧 이 종류다
 BAD = Kind("", VIA_NONE, never_fits, no_values, written_line, no_start)   # 꼴이 틀린 칸 — 적힌 글 그대로 서고 맡길 수 없다
 
 KINDS = (FIND, REPLY, MAIL, ROOM, TEAMS, CAL, TALK)

@@ -5,6 +5,7 @@
     cmd = login_command(hand)           # 스스로 로그인이 부를 명령 — 입구나 node 가 없으면 None(거는 명령이 이것으로 거절한다)
     signed = sign_in(hand, at)          # 입구 한 번 — {at, ok: True} 나 {at, ok: False, said}
     given = give_back(hand, at)         # 돌려주는 문 한 번 — {at, ok, line} · 못 했으면 {at, ok: False, said}
+                                        # 두 부름 모두 입구의 말 전부를 사용자 폴더의 `LOGIN_LOG_FILE` 에 잇는다(`keep_said`)
 
 언제 로그인하고 언제 안 하나는 `references/DESIGN.md` 「정한 시각의 보고」가 든다.
 """
@@ -21,7 +22,7 @@ from typing import Any
 import clock as tm
 import proc_base as P
 import unattended_const as C
-from secretary_base import skills_root
+from secretary_base import home, skills_root
 
 
 LIVE, LOST, ERROR = C.SESSION_LIVE, C.SESSION_LOST, C.SESSION_ERROR   # 살펴보기의 답(값의 자리는 unattended_const)
@@ -81,16 +82,32 @@ def call(hand: pathlib.Path | None, at: datetime, args: tuple[str, ...], timeout
     try:
         done = subprocess.run(command_of(script, node, args), capture_output=True, timeout=timeout,
                               stdin=subprocess.DEVNULL, **P.quiet())
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as exc:
+        keep_said(at, args, None, exc.stderr or b"")
         return failed(f"로그인 입구가 {timeout}초 안에 안 끝났다")
     except OSError as exc:
         return failed(f"{type(exc).__name__}: {exc}")
+    keep_said(at, args, done.returncode, done.stderr)
     outs = [x.strip() for x in done.stdout.decode("utf-8", "replace").splitlines() if x.strip()]
     out = outs[-1] if outs else ""
     if done.returncode == 0:
         return {"at": tm.utc_stamp(at), "ok": True}, 0, out
     lines = [x.strip() for x in done.stderr.decode("utf-8", "replace").splitlines() if x.strip()]
     return failed(lines[-1] if lines else f"로그인 입구가 종료 {done.returncode} 로 끝났다", done.returncode, out)
+
+
+def keep_said(at: datetime, args: tuple[str, ...], code: int | None, said: bytes) -> None:
+    """입구가 한 판에 낸 말(표준 오류 — 걸음마다 한 줄) 전부를 사용자 폴더의 `LOGIN_LOG_FILE` 에 머리 줄과 함께 잇는다. 장부에는 끝말 한 줄만
+    들어, 어느 걸음에서 멈췄나는 이 말에만 남는다. 날이 바뀐 뒤 첫 판은 새로 쓴다. `code` 는 종료 값 · 시한에 끊겼으면 None. 못 쓰면 넘어간다 —
+    남기기가 로그인을 막지 않는다."""
+    path = home() / C.LOGIN_LOG_FILE
+    try:
+        fresh = not path.is_file() or tm.seoul(tm.utc_now(), "%Y-%m-%d") != tm.seoul(datetime.fromtimestamp(path.stat().st_mtime).astimezone(), "%Y-%m-%d")
+        head = f"── {tm.seoul(at, '%Y-%m-%d %H:%M:%S')} · {' '.join(args)} · " + ("시한에 끊겼다" if code is None else f"종료 {code}") + " ──\n"
+        with path.open("w" if fresh else "a", encoding="utf-8") as f:
+            f.write(head + said.decode("utf-8", "replace").rstrip() + "\n")
+    except OSError:
+        pass
 
 
 def sign_in(hand: pathlib.Path | None, at: datetime) -> dict[str, Any]:

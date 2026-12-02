@@ -1270,6 +1270,7 @@
         if (!b) return;
         var id = row.getAttribute("data-talk"), mine = v && v.task === id, note = row.nextElementSibling, said = "";
         b.hidden = false;
+        row.querySelector(".todo-cons").hidden = false;
         if (mine && !v.done && waiting) { b.textContent = W.opening; b.disabled = true; }
         else if (mine && v.done && v.state === "$opened") { b.textContent = fmt(W.opened, { t: hm(v.done) }); b.disabled = true; }
         else {

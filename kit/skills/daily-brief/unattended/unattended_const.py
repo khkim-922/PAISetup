@@ -22,6 +22,7 @@ LAUNCH_FILE = "daily-brief-launch.json"       # 띄운 보고 하나 — 띄운 
 LAUNCH_SETTINGS_FILE = "daily-brief-launch-settings.json"   # 띄울 때마다 짓는 claude 의 권한(열린 · 막은 명령) — `claude --settings` 로 준다
 LAUNCH_PROMPT_FILE = "daily-brief-launch-prompt.txt"        # 띄울 때마다 짓는 부탁 글 — 표준 입력으로 준다(명령줄에 한글 · 따옴표를 안 싣는다)
 LAUNCH_LOG_FILE = "daily-brief-launch.log"                  # 마지막으로 띄운 보고의 출력 — 띄울 때마다 새로 쓴다
+LOGIN_LOG_FILE = "daily-brief-login.log"                    # 그날 사람 없이 부른 ep-login 입구의 말 전부 — 부를 때마다 잇고, 날이 바뀌면 새로 쓴다
 AWAY_SENDING_FILE = "daily-brief-away-sending.json"         # 중계를 부르기 전에 굳히는 「보내는 중」 표지(그날 · 칸의 시각 · 때) — 다음 판이 칸의 기록과 견줘 걷는다
 AWAY_TEMP_PREFIX = "daily-brief-away-me-"                   # 주소록 손이 「나」를 쓰는 임시 폴더의 머리 — 쓰고 곧 지운다
 HANDED_DIR = "daily-brief-handed"             # 맡긴 판의 폴더 — 판마다 하나(기록 · 맡긴 일 · 부탁 글 · 흐름)

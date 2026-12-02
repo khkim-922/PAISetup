@@ -41,7 +41,7 @@ SCRIPT = TEMPLATE.with_name("report.js")      # 창의 하나뿐인 스크립트
 
 ASK_MAX = 1000                                 # 칸이 받는 글자 수 — 두 번 인코딩한 주소가 Windows 명령 줄 한도의 절반 남짓에 든다
 ASK_OFF = "이 창은 메일 비서의 Edge 밖에서 열려 여기서는 부탁하실 수 없습니다 — 대화에서 말씀해 주세요."
-ASK_HINT = "누르시면 VS Code 의 작업 폴더 창에 새 대화가 열리고 이 말이 입력 칸에 채워집니다 — 엔터를 누르셔야 시작합니다."
+ASK_HINT = "누르시면 VS Code 에 새 대화가 열리고 이 말이 입력 칸에 채워집니다 — 아직 보내지 않은 상태라, 확인하시고 Enter 를 누르시면 비서가 시작합니다."
 PUT_BAD = "넣을 값의 꼴이 틀려 이 창에서는 넣을 수 없습니다 — 대화에서 「그 약속 넣어 줘」 하시면 넣습니다"
 PUT_NOKEY = "이 창에서는 넣지 않습니다 — 까닭은 위 카드에 적었습니다"
 
@@ -54,8 +54,8 @@ BOARD_TITLE = "바로 맡길 일"
 BAR_HINT = "무엇을 하는지는 아래 카드마다 적혀 있습니다 — 읽어 보시고 뺄 것은 카드에서 표시를 푸세요. 맨 아래에서도 맡기실 수 있습니다."
 END_HINT = "위 카드에서 표시한 일입니다. 누르시면 카드에 적힌 그대로 위에서부터 차례로 하고, 하나 끝날 때마다 그 카드에 결과가 섭니다."
 LIST_OPEN, LIST_CLOSE = "목록 펴기", "목록 접기"
-ASK_SUGGEST_HINT = ("「{title}」 카드의 일입니다. 그대로 누르시면 이 말로, 치시면 치신 말로 VS Code 에 대화를 엽니다 — 엔터를 누르셔야 "
-                    "시작합니다.")
+ASK_SUGGEST_HINT = ("「{title}」 카드의 일입니다. 그대로 누르시면 이 말로, 치시면 치신 말로 VS Code 에 대화를 열어 입력 칸에 채워 둡니다 — "
+                    "확인하시고 Enter 를 누르시면 비서가 시작합니다.")
 TICK_NONE, TICK_TODO, TICK_DONE = "", "todo", "done"   # 줄의 단추 — 없음 · 할 일의 줄(셋 · 바탕은 안 눌림) · 「끝났다고 하신 것」의 줄(끝났음 하나 · 바탕은 눌림)
 MARK_DONE_SAID, MARK_LATER_SAID = "다음 보고부터 올리지 않습니다", "내일 첫 보고에 다시 올립니다"   # 누르신 뒤 창이 다는 말
 # 할 일의 줄에 서는 단추 — (표시의 값, 단추 글, 단추에 올리면 보이는 말). 「끝났다고 하신 것」의 줄에는 첫 것만 선다
@@ -90,6 +90,7 @@ class Ink:
     bad_refs: int = 0
     bad_approvals: int = 0          # 결재 문서 id 의 꼴이 아닌 approval: 표시
     boxes: int = 0
+    keyed: set = field(default_factory=set)         # 단추를 단 일 열쇠 — 창의 표시는 열쇠마다 하나라 한 열쇠에 단추는 한 벌이다
     bad_puts: int = 0               # 「넣을 일정」 칸의 꼴이 틀려 단추를 못 단 카드
     bad_tasks: list = field(default_factory=list)   # 꼴이 틀린 맡길 일의 칸 — 그 글 그대로(끝 줄 앞에서 경고한다)
     tasks: list = field(default_factory=list)       # 선 「바로 할 일」 — (Task, 카드의 닻)
@@ -208,11 +209,11 @@ def bad_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
 
 
 def talk_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
-    """「대화로 할 일」의 줄 — 줄 · 추천이면 그 표 · `ready`(이 PC 에 VS Code 의 Claude Code 가 있다)이면 무엇이 되나와 숨은 「대화로 열기」.
+    """「대화로 할 일」의 줄 — 줄 · 추천이면 그 표 · `ready`(이 PC 에 VS Code 의 Claude Code 가 있다)이면 숨은 무엇이 되나와 숨은 「대화로 열기」 — 창의 스크립트가 둘을 함께 꺼낸다.
     `ready` 가 거짓이면 추천 표도 안 단다."""
     is_top = ready and shape == ROW_TALK_TOP
     tag = f'<span class="top-tag">{html.escape(TOP_TAG)}</span>' if is_top else ""
-    cons = f'<span class="todo-cons">{html.escape(t.cons)}</span>' if ready else ""
+    cons = f'<span class="todo-cons" hidden>{html.escape(t.cons)}</span>' if ready else ""   # 단추와 함께 선다 — 누를 것 없이 「누르시면」만 서지 않게
     go = f'<button type="button" class="put ghost talk-go" hidden>{TALK_GO}</button>' if ready else ""
     return (f'<div class="todo-row"{attr(talk=t.id, words=t.words(), line=t.line, top="1" if is_top else None)}>'
             f'<span class="todo-what"><span class="kind talk">{t.kind}</span>「{html.escape(t.line)}」{tag}{cons}</span>{go}</div>'
@@ -248,13 +249,15 @@ ROW_WORDS = {ROW_BAD_PUT: bad_row, ROW_BAD: bad_row, ROW_TALK: talk_row, ROW_TAL
 
 def tick_box(it: Item, ink: Ink, tick: str) -> str:
     """누름 단추 무리 — 줄의 일 열쇠(`item_key` — 「일:」 칸의 메일, 없으면 첫 메일 번호)가 열쇠다(업무 파일은 일을 그 일을 연 메일로 잇는다).
-    메일 번호가 없거나 결재 문서 링크가 든 줄이면 빈 글.
+    메일 번호가 없거나 결재 문서 링크가 든 줄이면 빈 글. 앞의 줄이 이미 그 열쇠로 단추를 달았어도 빈 글이다 — 창은 표시를 열쇠마다 하나
+    두어, 두 벌을 달면 한쪽을 누를 때 다른 쪽도 함께 눌린다(같은 일을 카드와 「여쭐 것」에 함께 올린 보고).
     할 일의 줄에는 「끝났음 · 내일 다시 · 이런 건 빼기」 셋이 서고, `tick` 이 `TICK_DONE` 이면 「끝났다고 하신 것」의 줄이라 「끝났음」 하나가
     눌린 채 선다(`data-done`) — 풀면 끝나지 않았다고 되돌리신 것이다. 처음엔 숨어 있다 — 창의 스크립트가 표시를 거둘 수 있는 창에서만 꺼낸다.
     스크립트가 막혀도 누를 수 없는 단추는 안 선다."""
     unid = item_key(it)
-    if unid is None or approvals_in(" ".join([it.text, *it.subs])):
+    if unid is None or unid in ink.keyed or approvals_in(" ".join([it.text, *it.subs])):
         return ""                                   # 결재 줄에는 안 단다 — 결재하시면 결재함에서 저절로 빠진다
+    ink.keyed.add(unid)
     ink.boxes += 1
     title = item_title(it)
     base = ' data-done="1"' if tick == TICK_DONE else ""

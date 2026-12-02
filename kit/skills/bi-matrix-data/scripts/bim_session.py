@@ -8,8 +8,7 @@
 
 세션 — ``Bim`` 은 ep-login 의 앱 쿠키 통(``ep_session.AppSession``)을 물려받는다. EP 쿠키로 SSO 넘김 화면의 토큰을 받아 ``epSimpleSSO.jsp``
 에 내면 BI-Matrix 쿠키(``JSESSIONID`` · ``bimatrix_logno``)가 서고, 뷰어 화면(``iwidget.jsp``)이 사용자 번호를 박아 낸다. 선 쿠키 · 사용자
-번호는 홈(``STATE_DIR``)에 남겨 다음 부름이 다시 안 선다. 읽기만 하는 손이라 거절되면 뷰어 화면이 세션이 죽었다고 할 때만 한 번 다시
-서서 한 번 더 보낸다 — 살았으면 그 거절(SQL · 보고서 코드)을 그대로 낸다.
+번호는 홈(``STATE_DIR``)에 남겨 다음 부름이 다시 안 선다.
 """
 
 from __future__ import annotations
@@ -63,11 +62,7 @@ class Bim(ep_session.AppSession):
 
     def _hand_in(self, form: dict) -> None:
         """SSO 넘김 칸을 BI-Matrix SSO 입구에 낸다 — 쿠키가 이 통에 선다. 입구가 토큰을 거절하면 ``SessionExpired``."""
-        req = urllib.request.Request(SSO_ENTRY, urllib.parse.urlencode(form).encode(), {"Content-Type": "application/x-www-form-urlencoded"})
-        try:
-            landed = self.agent_opener(BROWSER_UA, self.jar).open(req, timeout=TIMEOUT).read()
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"BI-Matrix SSO 입구에 못 닿았다: {exc}") from exc
+        landed = self._open(BROWSER_UA, SSO_ENTRY, urllib.parse.urlencode(form).encode(), TIMEOUT, "BI-Matrix SSO 입구")
         if SSO_REFUSED.encode() in landed:
             raise SessionExpired("BI-Matrix SSO 입구가 EP 토큰을 거절했다 — 사내 세션이 끊겼다")
 
@@ -76,27 +71,27 @@ class Bim(ep_session.AppSession):
         return bool(self._viewer_user())
 
     def _viewer_user(self) -> str:
-        """이 통의 쿠키로 뷰어 화면을 받아 박힌 사용자 번호를 낸다 — 세션이 안 섰으면 빈 글자, 못 닿으면 ``AppError``."""
-        try:
-            page = self.agent_opener(BROWSER_UA, self.jar).open(VIEWER, timeout=TIMEOUT).read().decode("utf-8", "replace")
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"BI-Matrix 뷰어 화면에 못 닿았다: {exc}") from exc
+        """이 통의 쿠키로 뷰어 화면을 받아 박힌 사용자 번호를 낸다 — 세션이 안 섰으면 빈 글자, 못 받으면 ``AppError``."""
+        page = self._open(BROWSER_UA, VIEWER, None, TIMEOUT, "BI-Matrix 뷰어 화면").decode("utf-8", "replace")
         user = USER_CODE.search(page)
         return user.group(1) if user else ""
 
-    def _send(self, url: str, body: bytes | None, timeout: float) -> bytes:
-        """요청 하나를 클라이언트의 UA 로 보내고 답 바이트를 낸다 — 거절이어도 답으로 낸다."""
+    def _open(self, agent: str, url: str, body: bytes | None, timeout: float, where: str) -> bytes:
+        """이 통의 쿠키로 요청 하나를 ``agent`` 로 보내고(본문이 있으면 폼으로) 답 바이트를 낸다 — 앱의 거절 글도 답으로 낸다. 서버가 HTTP
+        오류로 답했거나 못 닿았으면 ``where`` 를 단 ``AppError``."""
         req = urllib.request.Request(url, body)
         if body is not None:
             req.add_header("Content-Type", "application/x-www-form-urlencoded")
         try:
-            return self.agent_opener(CLIENT_UA, self.jar).open(req, timeout=timeout).read()
+            return self.agent_opener(agent, self.jar).open(req, timeout=timeout).read()
+        except urllib.error.HTTPError as exc:
+            raise AppError(f"{where}에서 HTTP {exc.code} {exc.reason} 오류가 왔다") from exc
         except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"BI-Matrix 에 못 닿았다: {exc}") from exc
+            raise AppError(f"{where}에 못 닿았다: {exc}") from exc
 
     def download(self, report_code: str) -> bytes:
         """보고서 파일 — 서버가 거절하면 ``AppError``."""
-        raw = self.again(lambda: self._send(DOWNLOAD_URL + urllib.parse.quote(report_code), None, TIMEOUT), answered)
+        raw = self.again(lambda: self._open(CLIENT_UA, DOWNLOAD_URL + urllib.parse.quote(report_code), None, TIMEOUT, "BI-Matrix"), answered)
         why = bim_wire.refusal(raw)
         if why is not None:
             raise AppError(f"보고서 {report_code} 를 못 받았다 — {why[:200]}")
@@ -104,7 +99,7 @@ class Bim(ep_session.AppSession):
 
     def select(self, conn: str, sql: str) -> dict:
         """SELECT 하나 — ``bim_wire.parse_table`` 꼴. 서버가 SQL 을 거절하면 ``AppError``(그 말을 붙여)."""
-        raw = self.again(lambda: self._send(QUERY_URL, bim_wire.query_body(conn, sql, self.user), QUERY_TIMEOUT), answered)
+        raw = self.again(lambda: self._open(CLIENT_UA, QUERY_URL, bim_wire.query_body(conn, sql, self.user), QUERY_TIMEOUT, "BI-Matrix"), answered)
         try:
             return bim_wire.parse_table(raw)
         except bim_wire.Refused as exc:

@@ -1,0 +1,34 @@
+# 출처 — 전자전표 스킬
+
+밖의 표준을 빌리지 않았다 — 전자전표 시스템은 사내 앱이라 공개 스킬 · 명세가 없다. 앱의 자리와 꼴은 모니터링 화면
+(`/gw/monitoring_list.action`)이 내려 주는 HTML · 스크립트에서 읽고, 회사 PC 에서 실물로 쟀다.
+
+## 회사 PC 에서 잰 것
+
+- 들어가는 길 — SSO 넘김(`redirectSMSP.jsp?redir_url=<입구>`)의 숨은 칸을 입구 `ssoLogin_SWP.action` 에 POST 하면 앱 쿠키(`JSESSIONID`)가
+  서고 첫 화면(제목 「포스코퓨처엠 전자전표 시스템」)이 온다. 입구를 GET 하면 「존재하지 않는 페이지」 404 꼴 화면이 온다
+- 앱 세션 없이 화면을 부르면 「로그인 정보가 유실되었습니다」 경고 스크립트가 오고, 목록 JSON 자리는 500 으로 답한다
+- 모니터링 목록(`getMonitoringList.action`)은 jqGrid JSON(`page` · `total` · `records` · `rows`)이다. 쪽 · 줄 수 인자 이름은 화면의
+  `prmNames`(`currentPage` · `showCount` · `sortField` · `order`)다. 화면 상세 검색(`getSearchOption`)의 칸은 같은 주소에 함께 싣고, 칸마다
+  홀로 걸어 좁혀지는 것을 쟀다 — `doc_name` · `approval_status` · `billstatus` · `bupla` · `erpbillyear` · `glcode` · `taxcode` · `zuonr`(지급조건)
+  · `erpbill` · `appname` · `deptname`(이름 그대로) · `document_title`(적요) · `document_subject`(제목) · `amount_start` · `amount_end` ·
+  `check_status` · `bank_change_flag` · 날 기간 `budat_*`(전기일) · `bldat_*`(증빙일) · `zuonr_*`(지급기산일). 여럿은 쉼표로 잇는다.
+  조건 없이 부르면 30 만 건 남짓이 걸린다
+- 증빙유형(`doc_name`) — 0 법인카드 · 1 세금계산서 · 2 일반비용 · 3 지로/종이 · 4 역발행 · 5 ERP전표 · 6 지불전표 · 7 후정발행 · 8 관세.
+  화면의 간단 검색은 1 ~ 8 만 주어 법인카드 전표가 안 걸린다 — 손은 0 까지 준다
+- 결재 상세(`monitoring_detail.action?appno=`)는 HTML 조각이다 — 결재 라인 표(구분 · 상태 · 이름 · 부서 · 직책 · 결재시간 · 숨은 사번)와 전표내역
+- 첨부 목록(`getAttatchFilePaths.action?erpbill=`)은 `[[<BILL_NDX>-<DOC_NAME>-<전표번호>, 파일 이름, …]]` 이고, 받기는
+  `Fdownload.action?Fileload=<그 열쇠>&filename=<이름>` 이 `application/download` 로 파일 바이트를 낸다(PDF · PNG 를 받아 열었다)
+- 화면은 결재 · 반려 · 확인 표시 · 검색 설정 저장 주소도 부른다(`approvalDocument` · `rejectDocument` · `insertBillAdminCheck` ·
+  `saveSearchOption`) — 손은 부르지 않는다
+
+## BI-Matrix 와 잇기
+
+- BI-Matrix 의 SAP 연결로 읽히는 전표 머리 `CSAP.BKPF` 에서 입력자(`USNAM`)가 `RFCEACC` 인 줄이 이 시스템이 넘긴 전표다. 그 `BELNR` 이
+  모니터링의 `ERPBILL` 과 같다 — 세금계산서 · 법인카드 전표 셋에서 맞았다
+- 전표 줄 `BSEG` · 거래처 줄 `BSIK` · `BSAK` · 부가세 줄 `BSET` · `ACDOCA` 는 BI-Matrix 서버가 「조회 중 오류」로 거절했다. `BSIS` · `BSAS` ·
+  `FAGLFLEXA` 는 읽혔다
+
+## 회사에서 잴 것
+
+- 모니터링 권한이 없는 사람의 목록이 무엇을 내나(빈 목록인가 · 제 전표만인가)

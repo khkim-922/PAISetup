@@ -1,4 +1,4 @@
-"""원장 하나를 채운다 — 원장 정의(``ledgers.toml``)와 서버의 보고서 정의로 달마다 조건을 짓고, 원장에 없거나 바뀌었을 수 있는 달만
+"""원장 하나를 채운다 — 원장 정의(스킬의 ``ledgers.toml`` 위에 이 PC 에서 더한 ``local_path``)와 서버의 보고서 정의로 달마다 조건을 짓고, 원장에 없거나 바뀌었을 수 있는 달만
 바뀌었나 묻고, 바뀐 달만 받아 바꿔 끼운다.
 
 부르는 꼴::
@@ -30,11 +30,13 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 import bim_book
+import bim_ledger
 import bim_sql
 from bim_ledger import TIMELESS
 
 HERE = pathlib.Path(__file__).resolve().parent
 LEDGERS = HERE / "ledgers.toml"
+LOCAL_NAME = "ledgers.local.toml"   # 사람이 더한 원장 정의 — 원장 파일 곁(홈)에 산다. 스킬 폴더는 설치가 다시 깔아 거기 더한 정의는 지워진다
 OPEN_MONTHS = 2        # 그 달 뒤로 이만큼의 달이 끝날 때까지 값이 바뀔 수 있다
 CLOSE_DAYS = 5         # 그 달은 이듬달 이만큼째 영업일에 마감한다
 CLOSE_RULE = f"이듬달 {CLOSE_DAYS} 번째 영업일"   # 사람에게 마감을 말하는 글 — 답 · --help 가 이것을 싣는다
@@ -49,13 +51,42 @@ NO_PROBE = (-1, "")    # 묻지 않고 받은 달의 묻기 값 — 서버가 �
 
 
 class BadPlan(Exception):
-    """원장 정의가 없거나 꼴이 아니거나, 보고서에서 그 데이터셋 · 조건을 못 찾았다."""
+    """원장 정의의 꼴이 틀렸거나 이름이 겹치거나, 보고서에서 그 데이터셋 · 조건을 못 찾았거나, span 으로 못 받는다."""
+
+
+def _read(path: pathlib.Path) -> dict:
+    """정의 파일 하나의 원장들 — 없으면 빈 것. 꼴이 틀렸으면 BadPlan."""
+    if not path.is_file():
+        return {}
+    try:
+        with path.open("rb") as f:
+            return tomllib.load(f).get("ledger", {})
+    except tomllib.TOMLDecodeError as exc:
+        raise BadPlan(f"원장 정의 {path} 의 꼴이 틀렸다 — {exc}") from exc
+
+
+def local_path() -> pathlib.Path:
+    """사람이 더한 원장 정의의 자리 — 원장 파일 곁. 원장 파일의 자리를 정하는 환경값(``BIM_LEDGER``)을 따른다."""
+    return bim_ledger.ledger_path().with_name(LOCAL_NAME)
+
+
+def fix_at(name: str, change: str) -> str:
+    """그 원장의 정의를 고치라는 「다음」 — ``change`` 를 어디서 하나. 스킬의 원장은 설치가 다시 까는 사본이라 원본 저장소를 대고, 이 PC
+    에서만 고칠 길(``local_path`` 에 새 이름으로 한 벌)을 곁에 단다."""
+    if ledgers().get(name, {}).get("local"):
+        return f"다음: {local_path()} 의 [ledger.{name}] 에서 {change}"
+    return (f"다음: 스킬 원본 저장소의 ledgers.toml [ledger.{name}] 에서 {change} — 설치된 사본은 고쳐도 다음 설치가 지운다."
+            f" 이 PC 에서만이면 {local_path()} 에 새 이름으로 한 벌 더해 거기서 한다")
 
 
 def ledgers() -> dict:
-    """원장 정의 전부 — 이름 → 정의."""
-    with LEDGERS.open("rb") as f:
-        return tomllib.load(f).get("ledger", {})
+    """원장 정의 전부 — 이름 → 정의. 스킬의 정의 위에 사람이 더한 정의(``local_path``)를 얹고, 사람이 더한 원장에는 ``local`` 표시를 단다.
+    사람이 더한 이름이 스킬의 이름과 같으면 BadPlan — 같은 이름이 PC 마다 다른 뜻이 된다."""
+    shared, mine = _read(LEDGERS), _read(local_path())
+    same = sorted(set(shared) & set(mine))
+    if same:
+        raise BadPlan(f"{local_path()} 의 원장 {', '.join(same)} 이 스킬의 원장 이름과 같다 — 다음: 그 파일에서 다른 이름으로 바꾼다")
+    return {**shared, **{name: {**spec, "local": True} for name, spec in mine.items()}}
 
 
 @dataclass
@@ -72,10 +103,9 @@ class Plan:
 
     @classmethod
     def of(cls, name: str, app, sample_month: str) -> "Plan":
-        """원장 정의와 서버의 보고서로 판을 세운다 — 열은 ``sample_month`` 의 SQL 을 줄 없이 돌려 받는다(서버가 열 정의만 낸다)."""
-        spec = ledgers().get(name)
-        if spec is None:
-            raise BadPlan(f"원장 {name!r} 이 원장 정의(ledgers.toml)에 없다 — 있는 것: {', '.join(ledgers()) or '없음'}")
+        """원장 정의와 서버의 보고서로 판을 세운다 — ``name`` 은 부르는 쪽이 ``ledgers`` 에서 가린 이름이다. 열은 ``sample_month`` 의 SQL 을 줄
+        없이 돌려 받는다(서버가 열 정의만 낸다)."""
+        spec = ledgers()[name]
         raw = app.download(spec["report"])
         book = bim_book.read_book(raw)
         ds = next((d for d in book["datasets"] if d["name"] == spec["dataset"]), None)
@@ -89,7 +119,7 @@ class Plan:
             odd = sorted(set(plan.month_rule) - SPAN_START - SPAN_END)
             if odd or SPAN_COLUMN not in plan.columns:
                 raise BadPlan(f"원장 {name} 은 span 으로 못 받는다 — " + (f"앞 · 뒤 끝을 모르는 달 조건 {', '.join(odd)}" if odd
-                              else f"달을 가를 열 {SPAN_COLUMN} 이 없다") + ". ledgers.toml 에서 span 을 걷는다")
+                              else f"달을 가를 열 {SPAN_COLUMN} 이 없다") + f". {fix_at(name, 'span 을 걷는다')}")
         return plan
 
     def values(self, month: str) -> dict:
@@ -211,7 +241,7 @@ def _take(plan: Plan, app, db, months: list[str]):
         m = SPAN_MONTH.match(str(row[at] or ""))
         key = m and f"{m.group(1)}{int(m.group(2)):02d}"
         if key not in by:
-            raise BadPlan(f"원장 {plan.name} 을 {months[0]}~{months[-1]} 로 받았는데 {SPAN_COLUMN} 이 {row[at]!r} 인 줄이 왔다 — ledgers.toml 에서 span 을 걷는다")
+            raise BadPlan(f"원장 {plan.name} 을 {months[0]}~{months[-1]} 로 받았는데 {SPAN_COLUMN} 이 {row[at]!r} 인 줄이 왔다. {fix_at(plan.name, 'span 을 걷는다')}")
         by[key].append(row)
     for month in months:
         db.put(plan.name, month, table["columns"], table["types"], by[month], NO_PROBE)
