@@ -1656,8 +1656,13 @@ def sweep_ledger(run, desired, whole, link_dirs, fresh_dirs, tops):
     """기록에 있는데 이번에 바라지 않는 파일 — 우리가 쓴 그대로면 지우고, 사람이 고쳤으면 백업으로 옮긴다. 그 뒤 빈 폴더를
     걷는다(clear_empty)."""
     swept = []
+    # 대소문자를 안 가르는 홈(윈도)에서는 이름의 대소문자만 바뀐 옛 기록이 새로 놓은 그 파일을 가리킨다 — 지우면 방금 놓은 것이 사라진다
+    wanted = {os.path.normcase(k) for k in desired} | {os.path.normcase(k) for k in whole}
     for key in sorted(run.ledger):
         if key in desired or key in whole or run.kept(key):
+            continue
+        if os.path.normcase(key) in wanted:
+            run.record(key, None, '이름의 대소문자만 바뀌었다 — 파일은 새 이름의 것이다')
             continue
         under = [d for d in link_dirs if key.startswith(d)]
         if any(link_dirs[d] for d in under):
