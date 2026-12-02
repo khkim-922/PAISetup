@@ -4,6 +4,7 @@
 |---|---|
 | `graph.sh` | graphify(판은 스크립트 머리)를 지금 저장소의 뿌리에서 LLM 없이 부르고, 끝에 「다음:」 한 줄을 낸다. 부르는 꼴은 `sh graph.sh --help` |
 | `graph_fill.py` | `graph.sh update` 가 그래프를 지은 뒤 부른다 — 파이썬의 곁 모듈 부름을 더하고 지역 이름을 남의 함수로 이은 간선을 걷는다. `affected` 의 줄에 채운 부름의 표시도 붙인다. 무엇을 채우나는 머리말 |
+| `version_diff.py` | `graph.sh --probe <판>` 이 부른다 — 같은 나무를 두 판으로 지은 그래프의 부름 간선을 견줘 잃은 것을 댄다. 판을 올리는 차례는 `references/SOURCES.md` 「판 고르기」 |
 
 ## 산출물과 준비
 
