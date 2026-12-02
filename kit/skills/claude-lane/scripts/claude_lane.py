@@ -74,6 +74,7 @@ FOOTER_FIELDS = (
     ('denied', '거절된 도구 호출 `<이름>:<수>`(쉼표로 여럿), 없으면 `-` — 자동 모드 분류기와 push 막음이 한 일이다'),
     ('commits', '`commits=<N>` 출발점 뒤 레인 가지의 커밋 수 · `dirty=<N>` 커밋 안 한 경로 수'),
     ('resume', '`resume=<이름>` — 이어 묻기는 `--resume <이름>` 으로. 대화 id 가 안 남았으면 `-`'),
+    common.shared_field('log'),
     ('tree', '레인의 워크트리 — 거두기는 agent-envelope 의 harvest_worktree.py 로'),
     ('result', f'칸 전부를 든 `<out>{RESULT_SUFFIX}` · 날 출력 `<out>{RAW_SUFFIX}`'),
 )
@@ -344,7 +345,8 @@ def started_line(tree, record, out):
 def footer_cells(facts, name, denied_names, out):
     """끝 줄 칸의 글 — 한 판의 칸 전부(`facts` — `.result.json` 에 쓰는 것)와 레인 이름 · 거절된 도구 이름들에서 짓는다."""
     cost = facts['cost_usd']
-    return {**common.shared_cells(facts['rc'], facts['elapsed_sec']), 'billing': f'billing={facts["billing"]}',
+    return {**common.shared_cells(facts['rc'], facts['elapsed_sec'], log=common.claude_conversation_path(facts['session'])),
+            'billing': f'billing={facts["billing"]}',
             'auth': f'auth={facts["auth"]}', 'cost': f'cost=${cost:.4f}' if isinstance(cost, (int, float)) else 'cost=-',
             'model': f'model={facts["model"]}', 'turns': f'turns={facts["turns"] if facts["turns"] is not None else "-"}',
             'denied': f'denied={common.counted(denied_names) or "-"}', 'commits': f'commits={facts["commits"]} dirty={facts["dirty"]}',

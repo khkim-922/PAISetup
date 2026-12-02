@@ -1,12 +1,12 @@
 ---
 name: deck-build
-description: 구성안이 선 보고를 회사 양식의 슬라이드 덱(.pptx)으로 구울 때 부른다 — 회사 양식 그림의 자리 · 한국어 줄바꿈 · 진본이 스크립트라는 것을 공식 pptx 스킬 위에 얹는다. "이 구성으로 장표 만들어줘" · "회사 양식 덱으로 구워줘". 구성안이 아직 없는 「보고서 PPT 만들어줘」에는 부르지 않는다 — report-plan 이 먼저 구성안을 세운다.
+description: 구성안이 선 보고를 회사 양식의 슬라이드 덱(.pptx)으로 구울 때 부른다 — 회사 양식 그림의 자리 · 한국어 줄바꿈 · 진본이 스크립트라는 것을 곁에 든 Anthropic 공식 pptx 안내 위에 얹는다. "이 구성으로 장표 만들어줘" · "회사 양식 덱으로 구워줘". 구성안이 아직 없는 「보고서 PPT 만들어줘」에는 부르지 않는다 — report-plan 이 먼저 구성안을 세운다.
 ---
 
 # 보고 덱을 짓는다
 
-Anthropic 공식 pptx 스킬이 짓고 검수한다 — Claude 에서는 `anthropic-skills:pptx`(계정 동기화본 · 앞선다) 또는
-`document-skills:pptx`, Codex · agy 에서는 홈의 `pptx` 다. 구성안(report-plan)에서 출발한다.
+Anthropic 공식 pptx 안내 `office/pptx/GUIDE.md` 를 열어 그대로 짓고 검수한다 — 그 안내가 대는 `scripts/…` 는 그 안내가
+든 폴더가 기준이다. 구성안(report-plan)에서 출발한다.
 
 **회사 양식** — `template/report-a4/ppt/media/` 의 그림 셋을 레이아웃 배경으로 건다: `cover.jpg` · `chapter.jpg` · `body.jpg`.
 지면은 10.833 × 7.5 인치(A4 가로)다. `body.jpg` 의 위 머리 띠가 제목 자리다 — 본문 레이아웃의 제목 자리표시자를

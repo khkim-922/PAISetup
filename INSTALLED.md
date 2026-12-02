@@ -18,7 +18,7 @@ PAISetup 설치본이 이 PC 의 어디에 무엇을 어떤 조건으로 까는�
 - [Codex 훅](#codex-훅)
 - [Copilot 훅과 스킬 설명 한도](#copilot-훅과-스킬-설명-한도)
 - [브라우저 MCP](#브라우저-mcp)
-- [Anthropic 공식 스킬](#anthropic-공식-스킬)
+- [Anthropic 공식 마켓플레이스](#anthropic-공식-마켓플레이스)
 - [워드의 PDF 변환 안내 끄기](#워드의-pdf-변환-안내-끄기)
 - [자동 승인](#자동-승인)
 - [사내 환경 문서와 견본 폴더](#사내-환경-문서와-견본-폴더)
@@ -296,7 +296,7 @@ Claude · Codex · Copilot 의 CLI 가 Node.js 로 돌아서, 무엇을 골랐�
 ### PDF 를 그림으로 여는 poppler
 
 Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 poppler(`pdftoppm`)를 깐다 — Claude Code 의 Read 가 PDF 를 열 때 페이지를 그림으로
-그리는 손이고, 공식 문서 스킬이 문서를 그림으로 확인하는 길의 뒷손이다. 없으면
+그리는 손이고, `report-plan` 안의 형식 안내가 문서를 그림으로 확인하는 길의 뒷손이다. 없으면
 Read 가 「pdftoppm is not installed」로 지고, 사내 게이트웨이는 PDF 블록(`document`)을 그대로 보내면 삼키므로 PDF 가 모델에 보이는 길은
 그림뿐이다.
 
@@ -311,8 +311,8 @@ Read 가 「pdftoppm is not installed」로 지고, 사내 게이트웨이는 PD
 
 ### 덱을 짓는 pptxgenjs
 
-Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 pptxgenjs 를 npm 전역에 깔고, 새 판이 있으면 올린다. 공식 pptx 스킬이 덱(.pptx)을 짓는 스크립트가
-`require('pptxgenjs')` 로 부르는 꾸러미다. 없으면 그 스킬이 양식을 풀어 XML 을 손으로 쓰는 길로 물러나, 덱에 글상자와 표만 남는다.
+Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 pptxgenjs 를 npm 전역에 깔고, 새 판이 있으면 올린다. deck-build 안의 pptx 안내가 덱(.pptx)을 짓는 스크립트가
+`require('pptxgenjs')` 로 부르는 꾸러미다. 없으면 안내가 양식을 풀어 XML 을 손으로 쓰는 길로 물러나, 덱에 글상자와 표만 남는다.
 
 - npm 전역 폴더는 Node 가 이름을 찾는 자리가 아니라서, 깐 것을 `%USERPROFILE%\.node_modules\pptxgenjs` 에 이어 둔다(정션이라
   관리자 승인이 안 든다). 그래야 저장소 밖에 사는 스킬 스크립트도, 아무 폴더에서 짠 덱 스크립트도 그 이름을 찾는다
@@ -320,12 +320,12 @@ Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 p
 - `require` 로 부르는 스크립트에서만 풀린다 — `import` 로 부르는 스크립트(`.mjs`)는 이 자리를 안 본다
 - 끝 검증은 저장소 밖에서 `require` 가 이 이름을 푸나를 잰다
 - 설정 저장소를 붙인 PC 는 그 저장소의 세션 훅도 같은 자리에 같은 것을 잇는다
-- 공식 docx 스킬이 워드 문서를 짓는 `docx`(docx-js)도 같은 규칙으로 깔고 같은 자리에 잇는다 — 없으면 그 스킬이 작업 폴더에
+- report-plan 안의 docx 안내가 워드 문서를 짓는 `docx`(docx-js)도 같은 규칙으로 깔고 같은 자리에 잇는다 — 없으면 안내가 작업 폴더에
   `npm install docx` 를 해 저장소에 `node_modules` 가 남는다
 
 ### 덱을 그림으로 보는 LibreOffice
 
-Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 LibreOffice 를 깐다 — 공식 pptx 스킬이 만든 덱을 눈으로 확인할 때 덱을 PDF 로 바꾸는 손(`soffice`)이다.
+Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 LibreOffice 를 깐다 — deck-build 안의 pptx 안내가 만든 덱을 눈으로 확인할 때 덱을 PDF 로 바꾸는 손(`soffice`)이다.
 그 PDF 를 페이지 그림으로 그리는 것은 위 poppler 다. 회사 PC 에서도 LibreOffice 가 쓴 PDF 는 DRM 이 감싸지 않아(재 본 10분 동안), 덱을
 보는 기본 길이 이것이다.
 
@@ -346,8 +346,8 @@ Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 L
 
 Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 둘을 뒤에서 깐다 — 결과 줄은 LibreOffice 처럼 「Claude 플러그인」 걸음 끝에 선다.
 
-- pandoc — 공식 docx 스킬이 워드 문서를 읽고 바꾸는 손이다. winget 으로 깔고, 사용자 범위(`%LOCALAPPDATA%\Pandoc`)라 승인이 안 든다
-- qpdf — 공식 pdf 스킬이 PDF 를 합치고 · 쪼개고 · 고치고 · 줄이는 명령이다. 망가진 PDF 고치기 · 용량 줄이기는 파이썬 패키지로 대신
+- pandoc — report-plan 안의 docx 안내가 워드 문서를 읽고 바꾸는 손이다. winget 으로 깔고, 사용자 범위(`%LOCALAPPDATA%\Pandoc`)라 승인이 안 든다
+- qpdf — report-plan 안의 pdf 안내가 PDF 를 합치고 · 쪼개고 · 고치고 · 줄이는 명령이다. 망가진 PDF 고치기 · 용량 줄이기는 파이썬 패키지로 대신
   못 한다. GitHub 릴리스의 zip 을 `%LOCALAPPDATA%\Programs\qpdf` 에 풀고 그 안의 bin 폴더를 사용자 PATH 끝에 더한다 — winget 설치본은
   판 이름이 붙은 폴더에 깔려 PATH 줄이 판마다 갈리기 때문이다. 실행 파일에 서명이 없어 받는 주소가 https 인 것을 울타리로 삼고,
   배포처를 못 열면 winget 으로 깐다
@@ -627,24 +627,23 @@ Claude · Codex · 구글 Antigravity · GitHub Copilot 가운데 하나라도 �
 - 같은 이름(`playwright`)으로 손수 붙인 서버가 있으면 그것을 두고 우리 것은 안 단다(노란 줄)
 - 개발 도구를 뺀 판(`-NoDevTools`)은 브라우저를 받을 Git Bash 가 없어 건너뛰고, 끝 검증에도 그 줄을 안 세운다
 
-## Anthropic 공식 스킬
+## Anthropic 공식 마켓플레이스
 
-Claude 를 고르면 Anthropic 공식 마켓플레이스(GitHub 저장소 anthropics/skills)에서 플러그인 둘을 받는다.
+Claude 를 고르면 Anthropic 공식 마켓플레이스(GitHub 저장소 anthropics/skills)에서 `example-skills` 플러그인을 받는다.
 
 | 플러그인 | 무엇 |
 |---|---|
-| `document-skills` | 워드 · 엑셀 · 파워포인트 · PDF 를 읽고 만든다(docx · xlsx · pptx · pdf) |
 | `example-skills` | 스킬 만들기 · 화면 디자인 · MCP 서버 만들기 · 웹앱 시험 같은 예제 스킬 열둘 |
 
 - 마켓플레이스가 등록돼 있지 않으면 먼저 등록하고, 없는 플러그인만 하나씩 깐다
 - 깔렸는데 꺼져 있으면 다시 깔지도 켜지도 않고 켜는 명령(`claude plugin enable <이름>`)만 찍는다 — 끈 것은 사람의 결정이다
-- 같은 마켓의 나머지 셋은 안 받는다. `claude-api` 는 Claude Code 에 같은 스킬이 이미 들어 있고, `academy-guide` ·
-  `discernment-nudge` 는 답의 끝에 끼어든다
-- claude.ai 구독으로 로그인한 PC 는 계정 동기화가 문서 넷과 스킬 만들기를 `anthropic-skills:<이름>` 으로 따로 싣는다. 겹쳐도
-  깔고, 한쪽을 끄는 것은 사람 몫이다
-- Codex · 안티그래비티 · Copilot 을 고르면 같은 문서 스킬 넷(pptx · docx · xlsx · pdf)을 그 홈(`~/.agents/skills` ·
-  `~/.gemini/config/skills` · `~/.copilot/skills`)에도 놓는다. 이쪽은 마켓이 아니라 배포본이 싣고 온 상류 한 판(Apache 2.0)이라 GitHub 이 막힌 PC 에서도 선다. Claude 홈에는 안 놓는다 —
-  플러그인과 두 벌이 된다
+- 공식 문서 플러그인 `document-skills`(pptx · docx · xlsx · pdf)는 받지 않고, 깔려 있으면 켜졌든 꺼졌든 지운다 — 같은 안내가
+  아래 「칸 없이 깔리는 스킬」의 `report-plan` · `deck-build` 안에 들어, PPT · 워드 · 엑셀 · PDF 일은 `report-plan` 한 문으로
+  들어온다. 지우다 지면 노란 줄과 손으로 할 명령(`claude plugin uninstall document-skills@anthropic-agent-skills`)을 찍는다
+- `claude-api` 는 Claude Code 에 같은 스킬이 이미 들어 있고, `academy-guide` · `discernment-nudge` 는 답의 끝에 끼어들어 받지 않는다
+- claude.ai 구독으로 로그인한 PC 는 계정 동기화가 같은 문서 넷을 `anthropic-skills:<이름>` 으로 따로 싣는다. 설치는 이것을 못
+  건드린다 — 끄려면 claude.ai 설정의 Settings → Capabilities → Skills 에서 pptx · docx · xlsx · pdf 를 끈다. 끈 뒤 Claude Code
+  스킬 목록에서도 빠지는지는 아직 재지 않았다
 - 사내망이 GitHub 을 막으면 못 받을 수 있다. 그때는 노란 줄과 손으로 할 명령을 찍고 설치를 실패로 세지 않는다
 
 ## 워드의 PDF 변환 안내 끄기
@@ -725,7 +724,7 @@ Claude 를 고르면 Anthropic 공식 마켓플레이스(GitHub 저장소 anthro
   폴더에 둔 파일은 남기고 알린다
 - 검사 견본의 그림 줄이기가 드는 파이썬 패키지(`pillow`)도 여기서 깐다. 그림 문이 큰 그림을 「줄여서 연다」로 돌려보내면 그 부품이
   돈다. 파이썬이 없으면 건너뛰고, 회사망이 막아 못 깔면 알리고 넘어간다 — 그때 줄이기는 원본 크기로 물러난다
-- 공식 문서 스킬이 부르는 파이썬 패키지도 같은 자리에서 함께 깐다 — pptx 쪽 `markitdown` · `python-pptx` · `defusedxml` · `lxml`,
+- 문서 형식 안내가 부르는 파이썬 패키지도 같은 자리에서 함께 깐다 — pptx 쪽 `markitdown` · `python-pptx` · `defusedxml` · `lxml`,
   xlsx 쪽 `openpyxl` · `pandas`, pdf 쪽 `pypdf` · `pdfplumber` · `reportlab` · `pypdfium2`. 스캔 PDF 의 글자 읽기(OCR)는 무겁고 드물어
   안 깔고, 쓸 때 그 스킬이 깐다
 - 코드 그래프 스킬(`code-impact` — 고치기 전에 부르는 쪽을 모은다 · `code-optimize` 가 나무 뼈대를 그릴 때도 쓴다)이 부르는 `uv` 도
@@ -747,8 +746,9 @@ Claude 를 고르면 Anthropic 공식 마켓플레이스(GitHub 저장소 anthro
 | `ep-login` | 위 사내 앱 스킬이 빌려 쓰는 사내 세션을 받아 둔다 — 사람의 Edge 는 그대로 두고 따로 띄운 Edge 창에서 로그인한다 — 그 스킬들이 이 스킬의 세션 손을 불러 쓰므로 다 함께 깔린다 |
 | `company-work` | 회사 일의 바탕 — 사용자의 말이 오늘 보고 · 굴러가는 일에 기댈 때 사내 세션 · 메일함 주소 · 사용자 폴더 · 오늘 보고 · 업무 파일을 한 번에 받는다(메일함 · 일정 · 비서의 파일은 안 바꾼다) — 위 메일 스킬과 아래 메일 비서의 파일을 읽으므로 그 묶음과 함께 깔린다 |
 | `daily-brief` · `mailbox-work` · `mailbox-scan` · `mailbox-tidy` | 메일 비서 — 사내 메일과 일정에서 지금 보실 것을 골라 보고 창으로 띄우고, 메일함만 보고 업무를 파악해 업무 파일에 적어 날마다 이어 고치고, 메일함을 사람 없이 정해진 주기로 읽어 쌓아 두고(메일함은 안 바꾼다), 정리가 필요해 보일 때 메일함을 한 안으로 정리하고 되돌린다 — 위 메일 · 일정 스킬을 불러 쓰므로 그 묶음과 함께 깔린다 |
-| `refractory-mes-data` · `bi-matrix-data` · `atelier-report` | 내화물 MES 와 BI-Matrix 의 데이터를 받아 이 PC 의 원장에 쌓고 골라 보고, 글을 사내 아뜰리에 서버로 보내 HTML 보고서로 지어 메일 본문이나 첨부로 싣는다 — 사내 세션 손을 빌려 위 묶음과 함께 사내에서만 깔린다 |
+| `refractory-mes-data` · `bi-matrix-data` · `atelier-report` | 내화물 MES 와 SAP(BI-Matrix)의 데이터를 받아 이 PC 의 원장에 쌓고 골라 보고, 글을 사내 아뜰리에 서버로 보내 HTML 보고서로 지어 메일 본문이나 첨부로 싣는다 — 사내 세션 손을 빌려 위 묶음과 함께 사내에서만 깔린다 |
 | `agent-envelope` | 다른 에이전트에게 일을 맡길 때 누구에게 맡길지 고르고 작업 지시서를 짓는 맡기기 스킬의 앞문이다 |
+| `report-plan` · `deck-build` | PPT · 워드 · 엑셀 · PDF 일의 문과 회사 양식 덱을 짓는 손이다 — 보고면 분석 · 받는 사람 · 구성안을 세운 뒤, 보고가 아니면 곧바로 그 형식의 Anthropic 공식 안내(Apache 2.0 · 스킬 안의 `office/`)를 열어 짓고 읽는다 |
 | `agy-background` | agy 에게 일을 맡기고, 한도나 과부하에 걸리면 다음 모델로 넘어간다 |
 | `codex-copilot-background` | Codex 에게 일을 맡기고, 자리가 허락하면 Codex 한도에서 Copilot 이 받는다 |
 | `claude-background` | Claude 에게 일을 맡긴다 |
@@ -762,7 +762,7 @@ Copilot 을 빼고 Codex 에게만 맡긴다. `claude-lane` 하나는 받는 쪽
 
 | 스킬 | Claude 홈 `~/.claude/skills/` | Codex 홈 `~/.agents/skills/` | agy 홈 `~/.gemini/config/skills/` | Copilot 홈 `~/.copilot/skills/` |
 |---|---|---|---|---|
-| `inhouse-app` · `agent-envelope` | Claude 를 고르면 | Codex 를 고르면 | 안티그래비티를 고르면 | Copilot 을 고르면 |
+| `inhouse-app` · `agent-envelope` · `report-plan` · `deck-build` | Claude 를 고르면 | Codex 를 고르면 | 안티그래비티를 고르면 | Copilot 을 고르면 |
 | 사내 앱 묶음(`company-*` · `ep-login` · 메일 비서 `daily-brief` · `mailbox-work` · `mailbox-scan` · `mailbox-tidy`)과 `drm-office-read` | 사내에서 Claude 를 고르면 | 사내에서 Codex 를 고르면 | 사내에서 안티그래비티를 고르면 | — (사내에서는 Copilot 을 안 내놓는다) |
 | `agy-background` | Claude 와 안티그래비티를 같이 고르면 | Codex 와 안티그래비티를 같이 고르면 | — | Copilot 과 안티그래비티를 같이 고르면 |
 | `codex-copilot-background` | Claude 와 Codex 를 같이 고르면 | — | 안티그래비티와 Codex 를 같이 고르면 | Copilot 과 Codex 를 같이 고르면 |
@@ -867,7 +867,7 @@ Claude 와 Codex 를 같이 고르면 Claude 가 Codex 에게 일을 뒤에서 �
 |---|---|
 | 스킬 `codex-copilot-background` | `~/.claude/skills/`, 안티그래비티를 같이 골랐으면 `~/.gemini/config/skills/`, Copilot 을 같이 골랐으면 `~/.copilot/skills/` 에도 깐다 |
 | Python | 그 스킬이 돌아서(Claude 는 `pythonw` 로 뒤에서, agy 는 `python` 으로 앞에서) 개발 도구를 빼도 깐다 |
-| 자리 값 | 사용자 환경변수 `CC_BG_AGENTS` · `CC_BG_CODEX_WEB_SEARCH` · `CC_BG_CODEX_WIN_SANDBOX` 에 심고, 스킬의 래퍼가 읽는다 |
+| 자리 값 | 사용자 환경변수 `CC_BG_AGENTS` · `CC_BG_CODEX_WEB_SEARCH` 에 심고, 스킬의 래퍼가 읽는다 |
 | Copilot CLI | 제품 칸에서 Copilot 을 고르면 사외에서 깔리고(사내는 회사 지원 전이라 안 깐다), Codex 한도가 찼을 때 받는 쪽도 사외다 |
 
 - 받는 쪽의 권한은 맡길 때 일에 맞춰 고른다 — `--write` 없이 맡기면 읽기만 하고, 고치거나 적어 봐야 할 일(`--write`)은 맡긴 쪽이

@@ -215,5 +215,5 @@ Apache License 2.0 에 Commons Clause 조건을 더한 것입니다. 전문은 �
   컨설팅 · 지원 포함)를 남에게 내는 일입니다. 허락은 이 저장소에 이슈로 문의합니다.
 - 이 조건은 3.0.0 부터 걸립니다. 2.26.0 까지의 판은 Apache License 2.0 만으로 나갔습니다.
 
-짐에 실린 Anthropic 공식 문서 스킬 넷(`kit/skills/` 의 pptx · docx · xlsx · pdf)은 Anthropic 의 저작물이고, 같은 Apache License
+짐에 실린 Anthropic 공식 문서 안내는 `kit/skills/deck-build/office/pptx/` 와 `kit/skills/report-plan/office/{docx,xlsx,pdf}/` 에 있으며, Anthropic 의 저작물이고 같은 Apache License
 2.0 으로 각 폴더의 LICENSE.txt 가 그 조건을 듭니다.

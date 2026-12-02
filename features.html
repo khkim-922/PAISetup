@@ -450,7 +450,7 @@
       <div class="say"><span>이렇게 말해 보세요</span><q>(파일을 붙이고) 이 보고서 핵심만 세 줄로</q><q>이 표로 발표 슬라이드 한 장 만들어 줘</q></div>
       <div class="parts">
         <div><b>DRM 문서 읽기 <span class="s in">사내</span></b><span class="tag"><code class="nm">drm-office-read</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span></div>
-        <div><b>워드 · 엑셀 · PPT · PDF</b><span class="tag"><code class="nm">document-skills</code><span class="k plugin">Plugin</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src anth">Anthropic</span></span></div>
+        <div><b>워드 · 엑셀 · PPT · PDF</b><span class="tag"><code class="nm">report-plan</code><span class="k skill">Skill</span><span class="t all">전체 도구</span><span class="src anth">Anthropic 안내 포함</span></span></div>
       </div>
     </article>
     <article class="tile">
@@ -541,7 +541,7 @@
           <span class="tag"><code class="nm">company-voucher</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
         </div>
         <div class="app">
-          <h5>BI-Matrix 보고서 데이터</h5>
+          <h5>SAP 데이터 조회 (BI-Matrix)</h5>
           <p>BI-Matrix 메뉴의 보고서(손익 · 원가 · 구매 · 재고 · 판매)를 달마다 받아 이 PC 의 원장에 쌓고, 공장 · 기간 · 계정으로 골라 합계를 냅니다. 한 번 받은 달은 다시 받지 않아 여러 해치를 이어 볼 수 있고, 받는 데 오래 걸리면 걸릴 시간을 먼저 알려 드리고 묻습니다. 숫자가 왜 그런지 궁금하면 그 숫자를 이룬 SAP 전표 줄까지 내려가고, 전자전표로 올라온 전표는 결재 흐름 · 첨부로 이어 봅니다. 고른 표는 파일로 남겨 메일에 붙일 수 있습니다.</p>
           <div class="say"><span>이렇게 말해 보세요</span><q>손익센터별 세부 5 년치 받아 줘</q><q>6 월 법무그룹 판관비가 왜 늘었는지 전표로 보여 줘</q></div>
           <span class="tag"><code class="nm">bi-matrix-data</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
@@ -853,7 +853,7 @@
           <div class="mini"><b>보고 세우기</b><span class="tag"><code class="nm">report-plan</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
             <span>보고서를 새로 쓰거나 써 둔 · 받은 보고서를 분석하고 고칠 때, 덱 · 문서 · 메일을 고르기 전에 분석을 세우고 받는 사람이 무엇을 판단하려는지 묻고 구성안을 글로 승인받습니다. 원하면 결론을 레드팀과 스틸맨 두 검증자에게 따로 맡겨 근거를 단 지적을 받고, 보완한 뒤 최종 검증합니다.</span></div>
           <div class="mini"><b>보고서 덱</b><span class="tag"><code class="nm">deck-build</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
-            <span>구성안이 선 보고를 회사 보고 양식의 슬라이드 덱으로 굽습니다. 덱을 짓는 손은 Anthropic 공식 PPT 스킬이고, 이 스킬은 회사 양식의 자리와 한국어 줄바꿈을 얹습니다.</span></div>
+            <span>구성안이 선 보고를 회사 보고 양식의 슬라이드 덱으로 굽습니다. 곁에 든 Anthropic 공식 PPT 안내 위에 회사 양식의 자리와 한국어 줄바꿈을 얹습니다.</span></div>
           <div class="mini"><b>글 다듬기</b><span class="tag"><code class="nm">explain-the-essence</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
             <span>사람이 읽을 글을 내밀기 전에, 무엇을 위한 글인지부터 서고 번역투가 없게 다듬습니다.</span></div>
           <div class="mini"><b>README</b><span class="tag"><code class="nm">readme-standard</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
@@ -885,6 +885,8 @@
             <span>함수 · 표 · 출력 꼴을 바꾸기 전에 그것을 부르고 읽는 자리를 코드 그래프와 찾기로 모아, 고친 뒤 깨지는 곳이 없게 합니다.</span></div>
           <div class="mini"><b>쌓인 코드 다듬기</b><span class="tag"><code class="nm">code-optimize</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
             <span>여러 번 고쳐 불어난 코드 · 스킬 묶음을 자로 훑고 목표 짜임을 세워 덜어 내며, 끝에 줄었나를 잽니다. 판의 크기는 일에 맞춰 고릅니다.</span></div>
+          <div class="mini"><b>업무 플러그인 들이기</b><span class="tag"><code class="nm">work-plugins</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
+            <span>깔린 스킬이 안 맡는 업무(재무 · 법무 · 운영 · 기획 따위)를 만나면 Anthropic 업무 플러그인에서 한국 업무 환경에 맞는 것을 골라, 기준을 한국 것으로 바꿔 씁니다. 한 번 쓸 일은 읽어 따르고, 되풀이될 일은 물어본 뒤 이 프로젝트에만 깝니다.</span></div>
         </div>
         <h5>검사와 규칙 다듬기</h5>
         <div class="chips-grid">

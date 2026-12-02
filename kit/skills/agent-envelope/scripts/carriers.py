@@ -33,12 +33,13 @@ CLAUDE_LANE = 'claude-lane'
 FENCE = {'claude': '같은 앱의 서브에이전트: 셸 ○ · 격리 워크트리 · 세션의 한도를 같이 쓴다. 러너(claude-background): 셸 × · 허락 + 작업 자리. '
                    f'-p 레인({CLAUDE_LANE}): 셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음 · 결제는 구독이나 API 키',
          'agy': '셸 ○ · 묻지 않고 작업 자리 밖에도 쓴다 — 막는 울타리가 없다(작업 자리는 출발점)',
-         'codex': '셸 ○ · OS 샌드박스(읽기 레인은 읽기 전용 · 고치기 레인은 작업 자리만 쓰기). Copilot 이 받으면 셸 × · 작업 자리 밖을 '
+          'codex': '셸 ○ · 사용자 권한(고치기 레인은 부모가 만든 격리 작업 자리와 봉투의 소유권이 울타리). Copilot 이 받으면 셸 × · 작업 자리 밖을 '
                   '못 읽는다. 종류 파일은 --attach 로 준다 — Copilot 과 윈도의 Codex(셸로 읽은 한국어가 깨진다)는 러너가 그 글을 싣는다'}
 # 리뷰 — 도구마다 제 리뷰 기능을 부르는 법. 리뷰는 봉투가 아니라 이것으로 맡긴다. 띄우는 깃발 · 대상의 꼴은 러너 스킬이 든다
 REVIEW_CLAUDE = '같은 앱이면 `/code-review`(레인이 제 트리를 리뷰하면 대상은 작업 트리 경로로 준다) · 러너는 `--review [대상]`'
-REVIEW_CODEX = {'inside': 'Codex 가 리뷰한다', 'outside': 'Codex 가 리뷰하고 한도면 Copilot 의 내장 리뷰 에이전트가 받는다',
-                None: 'Codex 가 리뷰한다(사외는 한도면 Copilot 의 내장 리뷰 에이전트가 받는다)'}
+REVIEW_CODEX = {'inside': 'Codex 레인이 `--review` 로 제 변경을 직접 리뷰한다',
+                'outside': 'Codex 레인이 `--review` 로 제 변경을 리뷰하고 한도면 Copilot 의 내장 리뷰 에이전트가 받는다',
+                None: 'Codex 레인이 `--review` 로 제 변경을 리뷰한다(사외는 한도면 Copilot 의 내장 리뷰 에이전트가 받는다)'}
 REVIEW_COPILOT_SESSION = 'Copilot 세션 안에서는 `/review`'
 # agy 는 내장 리뷰가 없어 우리가 놓은 사용자 에이전트로 리뷰한다 — 그 파일이 이 PC 의 agy 홈에 놓였을 때만 된다
 AGY_REVIEW_AGENT = 'change-review'

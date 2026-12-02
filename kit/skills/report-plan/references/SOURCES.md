@@ -54,7 +54,7 @@
 
 | 후보 | 왜 안 들였나 |
 |---|---|
-| 공식 pptx 스킬의 「Deck content and flow」 | 같은 방향(장마다 메시지 하나 · 피라미드)이라 이름만 부른다 |
+| deck-build 안의 pptx 안내 「Deck content and flow」 | 같은 방향(장마다 메시지 하나 · 피라미드)이라 이름만 부른다 |
 | 예제 스킬 `doc-coauthoring` · `internal-comms` | 영어 문서를 절 단위로 함께 쓰는 절차 · 회사별 서식 묶음 — 기획의 관문이 아니다 |
 | ANSI/NISO Z39.18 · 개인 스킬(`minto` · `communication-optimizer` · `executive-summary-writer` · `decision-memo` 등) · 플러그인 「AI Skills」 · 「ISO 24495 Plain Language」 | 출판용 기술 보고서 짜임 · 별 한두 자리의 개인 스킬 · 영어 문장 규칙 — 우리보다 아는 것이 없다 |
 | 국립국어원 공공언어 자료 | 원문 페이지를 못 열었다(2026-10-20) |

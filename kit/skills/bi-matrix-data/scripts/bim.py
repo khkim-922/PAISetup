@@ -1,11 +1,12 @@
-"""BI-Matrix 보고서 데이터를 받아 이 PC 의 원장에 쌓고 골라 본다 — 서버에는 보고서가 든 SELECT 와 보고서 찾기 · 전표 줄 SELECT 만 보내고, 고르기 · 합계는 원장에서 한다.
+"""BI-Matrix 보고서 데이터를 받아 이 PC 의 원장에 쌓고 골라 보고, 보고서에 없는 SAP 테이블은 SELECT 하나로 서버에 바로 묻는다.
 
 부르는 꼴 · 명령마다의 인자 · 종료 값은 ``--help`` 가 낸다. 이 머리말은 고치는 사람이 읽는 계약만 든다.
 
 - 세션 — ``bim_session.Bim`` 이 ep-login 의 세션 파일로 스스로 선다(``ep_command.guarded_session`` — 인자를 먼저 가리고, 낡은 파일이면 받는
   손을 한 번 띄운다). 끊겼으면 종료 3 과 ep-login 의 다음 걸음
 - 서버에 가는 명령 — ``reports``(보고서 찾기) · ``report``(보고서 하나의 데이터셋 · 조건) · ``fetch``(원장 채우기) · ``lines``(원장 숫자의
-  SAP 전표 줄 — 보고서 밖의 SELECT 를 ``bim_sap`` 이 짓는다)
+  SAP 전표 줄 — 보고서 밖의 SELECT 를 ``bim_sap`` 이 짓는다) · ``sql``(모델이 지은 SELECT 하나를 연결 하나로 — 보고서 · 원장에 없는 건수 ·
+  합계)
 - 로컬만 보는 명령 — ``status``(받아 둔 달) · ``query``(원장에 SELECT) · ``catalog``(원장 목록 짓기). 서버에 안 닿아 세션이 없어도 돈다
 - 원장 — ``%LOCALAPPDATA%\\bi-matrix\\ledger.sqlite``(``BIM_LEDGER`` 로 바꾼다)
 - 내는 것 — 표준 출력에 JSON 하나 · ``OUT_BYTES`` 를 안 넘는다. 표 전부는 ``--out`` 의 CSV 로
@@ -23,7 +24,7 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
-import bim_session  # noqa: E402,F401 — 형제 스킬 ep-login 의 자리를 sys.path 에 넣는 한 곳이다
+import bim_session  # noqa: E402 — 형제 스킬 ep-login 의 자리를 sys.path 에 넣는 한 곳이다
 import ep_command  # noqa: E402
 from ep_command import EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_TOOL, Stop  # noqa: E402
 import bim_book  # noqa: E402
@@ -37,6 +38,8 @@ from bim_ledger import ledger_path  # noqa: E402
 EXITS = {EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION}
 CATALOG_CONN = "MTXRPTY"                      # BI-Matrix 저장소(보고서 목록)의 연결 코드
 MOST_ROWS = 60
+SAP_REFUSED = "CSAP.BSEG · BSIK · BSAK · BSET · ACDOCA"   # 「MES분석시스템」 연결이 읽기를 막은 SAP 테이블 — references/SOURCES.md 에 잰 것
+SQL_CAP = 1000                                # sql 이 --out 없이 서버에서 받는 줄의 끝 — 넘으면 더 있다고만 알린다
 MONTH = re.compile(r"^\d{4}-?\d{2}$")
 CATALOG = HERE.parent / "references" / "LEDGERS.md"     # 원장 목록 — 받기 전에 모델이 읽는다
 
@@ -197,6 +200,28 @@ def do_lines(args, bim) -> dict:
                                lambda n: f"금액 큰 차례 {n} 줄까지 실었다 — 나머지는 --center · --text 로 좁히거나 달을 나눠 부른다", ep_command.OUT_BYTES)
 
 
+def do_sql(args, bim) -> dict:
+    """SELECT 하나를 연결 하나(기본은 SAP 테이블이 읽히는 「MES분석시스템」)로 서버에 보낸다 — 보고서 · 원장에 없는 테이블의 건수 · 합계를
+    묻는 자리다. ``--out`` 이 없으면 ``SQL_CAP`` 줄까지만 받아 답 크기에 맞춰 싣고, 있으면 전부 받아 CSV 로 쓴다. 늘 ``SELECT * FROM (…)`` 로 감싸
+    보내 SELECT 가 아닌 글은 서버가 문법으로 거절한다. 서버가 거절하면 그 말이 도구 오류로 온다."""
+    sql = args.sql.strip().rstrip(";")
+    capped = not args.out
+    try:
+        table = bim.select(args.conn, f"SELECT * FROM ({sql})" + (f" WHERE ROWNUM <= {SQL_CAP + 1}" if capped else ""))
+    except bim_session.AppError as exc:
+        raise Stop(EXIT_TOOL, "tool", f"{exc} 다음: 서버는 SQL 문법 오류도 · 읽기를 막은 테이블도 같은 말로 거절한다 — 막힌 테이블은 {SAP_REFUSED}"
+                                      f" 이고 전표 줄은 CSAP.BSIS · CSAP.BSAS 가 든다. 문법이면 고쳐 다시 부른다") from exc
+    columns, rows = table["columns"], table["rows"]
+    out = {"connection": args.conn}
+    if capped and len(rows) > SQL_CAP:
+        rows = rows[:SQL_CAP]
+        out["truncated"] = f"서버에서 {SQL_CAP} 줄까지만 받았다 — 더 있다. 건수 · 합계는 SQL 의 COUNT · SUM · GROUP BY 로 서버에서 세고, 줄 전부는 --out <파일.csv>"
+    out["count"] = len(rows)
+    if args.out:
+        out["file"] = _write_csv(args.out, columns, rows)
+    return _rows_out(out, columns, rows, args.start, args.most)
+
+
 # ── 로컬만 보는 명령 ─────────────────────────────────────────────────────
 def _local(mine: dict) -> dict:
     """status 의 ``local`` 칸 — 이 PC 에서 더한 원장(이름 → 이름표)이 없으면 빈 것이라 답에 안 선다."""
@@ -283,6 +308,11 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--to", dest="until", required=True, metavar="YYYY-MM", help="같은 해 안 — 해가 다르면 해마다 부른다")
     p.add_argument("--most", type=int, default=30, metavar="N", help="싣는 줄 수(기본 30) — 합 · 줄 수는 다 센 것이다")
     p.add_argument("--expect", type=float, metavar="원", help="원장에서 낸 같은 조건의 합 — 주면 맞나(gap)를 단다")
+    p = sub.add_parser("sql", help="SELECT 하나를 서버에 바로 보낸다 — 보고서 · 원장에 없는 SAP 테이블(CSAP.…)의 건수 · 합계")
+    p.add_argument("sql", help="오라클 SELECT — SAP 테이블은 CSAP.<테이블>(MANDT='100' · 포스코퓨처엠은 BUKRS='1000'). 원화 금액은 ×100 이 원이다")
+    p.add_argument("--conn", default=bim_sap.SAP_CONN, metavar="연결",
+                   help="연결 코드 — 기본은 SAP 테이블이 읽히는 「MES분석시스템」 · 다른 연결은 report 의 datasets[].connection")
+    p.add_argument("--out", metavar="파일.csv", help=f"결과 전부를 CSV 로(없으면 서버에서 {SQL_CAP} 줄까지)")
     p = sub.add_parser("status", help="받아 둔 원장 · 달 — 서버에 안 간다")
     p.add_argument("ledger", nargs="?", help="원장 이름 — 없으면 전부")
     p = sub.add_parser("catalog", help="받아 둔 원장에서 원장 목록(references/LEDGERS.md)을 짓는다 — 서버에 안 간다")
@@ -290,13 +320,13 @@ def parser() -> argparse.ArgumentParser:
     p = sub.add_parser("query", help="원장에 SELECT 하나 — 서버에 안 간다")
     p.add_argument("sql", help="SQLite SELECT — 표 이름은 원장 이름, 달은 _month(YYYYMM)")
     p.add_argument("--out", metavar="파일.csv", help="결과 전부를 CSV 로")
-    for name in ("reports", "query"):
+    for name in ("reports", "query", "sql"):
         sub.choices[name].add_argument("--start", type=int, default=0, help="몇째 줄부터")
         sub.choices[name].add_argument("--most", type=int, default=MOST_ROWS, help="몇 줄까지")
     return ap
 
 
-SERVER = {"reports": do_reports, "report": do_report, "fetch": do_fetch, "lines": do_lines}
+SERVER = {"reports": do_reports, "report": do_report, "fetch": do_fetch, "lines": do_lines, "sql": do_sql}
 GUARDS = {"fetch": _fetch_args, "lines": _want}                   # 세션을 받기 전에 가리는 인자 — 세션이 없어도 인자 오류가 먼저 나온다
 LOCAL = {"status": do_status, "query": do_query, "catalog": do_catalog}
 
