@@ -1,0 +1,2 @@
+# 표본 — 저장소 뿌리 설정이 전역 설정을 잇는다. 심을 때 ruff.toml 이 된다 — 저장소 안에서 ruff 가 이 폴더의 설정을 집지 않게.
+extend = ".claude/ruff.global.toml"

@@ -3,13 +3,13 @@ paths:
   - "**/*.md"
 trigger: glob
 globs: "**/*.md"
-description: "문서(.md)를 쓸 때 — 목록 섞임 · 손사본 · 표의 원본 · 재사용 문서의 줄"
+description: "문서(.md)를 쓸 때 — 목록 섞임 · 손사본 · 표의 원본 · 재사용 문서의 줄 · 절차의 걸음 차례"
 ---
 
 # 문서 규율 기전 — 쓰는 자리 층
 
 > 원본은 설정 저장소의 `.claude/rules.global/doc-discipline.md` 다 — 홈에 놓인 사본을 고치지 않는다.
-> 규범의 ⚠ 기전 가운데 **문서를 쓰는 자리에서 걸리는** 것이 여기 산다. [Diátaxis Axis] · [Reusable Means Anonymous] 는 문서 파일 안에서만 뜻이 서서 원칙째 여기 산다 — 절 이름이 곧 규범의 원칙 이름이다(문서 규율 · 사고 원칙 [Single Source · Point or Derive]).
+> 규범의 ⚠ 기전 가운데 **문서를 쓰는 자리에서 걸리는** 것이 여기 산다. [Diátaxis Axis] · [Reusable Means Anonymous] · [Order by Dependency] 는 문서 파일 안에서만 뜻이 서서 원칙째 여기 산다 — 절 이름이 곧 규범의 원칙 이름이다(문서 규율 · 사고 원칙 [Single Source · Point or Derive]).
 
 1. **[Diátaxis Axis]** — 한 문서는 Reference · Explanation · How-to · Tutorial 중 하나만 든다. 문서가 부풀면 줄 수가 아니라
    **축이 섞였나**를 본다.
@@ -24,3 +24,6 @@ description: "문서(.md)를 쓸 때 — 목록 섞임 · 손사본 · 표의 �
    넣지 않는다. **까닭도 겪은 사례가 아니라 원리로 댄다** — 누가 언제 읽어도 서야 한다. 겪은 일은 [Docs-as-Code · State Only]
    가 가리키는 자리가 든다.
    ⚠ **날짜 · 사람 · 「옛 판」 · 잰 값 · 「~했더니」 · 결정 번호가 든 줄은 경위다** — 재사용 문서(스킬 · 룰 · 규범)에 쓰는 자리에서 그런 줄이 나오면 원리 한 줄로 바꾸고, 나머지는 커밋 · 결정 기록에 둔다. 결정 기록이 문서를 아래로 가리키지, 문서가 결정을 가리키지 않는다 — 씨앗은 결정 기록이 없는 저장소에서도 돈다.
+
+4. **[Order by Dependency]** — 절차의 걸음 차례는 무엇에 기대는가로 정한다 — 앎을 짓는 걸음은 그 앎에 기대는 걸음보다
+   앞에 선다. 결과물이 나가는 때와 그것을 짓는 때는 다르다.

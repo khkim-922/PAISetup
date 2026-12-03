@@ -195,7 +195,7 @@ def decode(raw: bytes) -> str:
 
 
 def read_definition(xml: str) -> dict[str, str]:
-    """작업 스케줄러가 돌려준 정의(XML)에서 사람에게 말할 것 — 설명 · 간격 · 켜짐 · 한 번에 하나 · 부르는 인자."""
+    """작업 스케줄러가 돌려준 정의(XML)에서 사람에게 말할 것 — 설명 · 간격 · 로그온 뒤 첫 판까지 · 켜짐 · 한 번에 하나 · 부르는 인자."""
     import xml.etree.ElementTree as ET
     ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
     root = ET.fromstring(xml)
@@ -204,7 +204,8 @@ def read_definition(xml: str) -> dict[str, str]:
         """정의에서 그 자리의 글 — 없으면 빈 글."""
         node = root.find(path, ns)
         return (node.text or "").strip() if node is not None else ""
-    return {"description": text("./t:RegistrationInfo/t:Description"), "interval": text(".//t:TimeTrigger/t:Repetition/t:Interval"), "enabled": text("./t:Settings/t:Enabled"),
+    return {"description": text("./t:RegistrationInfo/t:Description"), "interval": text(".//t:TimeTrigger/t:Repetition/t:Interval"),
+            "logon_delay": text(".//t:LogonTrigger/t:Delay"), "enabled": text("./t:Settings/t:Enabled"),
             "instances": text("./t:Settings/t:MultipleInstancesPolicy"), "command": text(".//t:Exec/t:Command"),
             "arguments": text(".//t:Exec/t:Arguments")}
 

@@ -1,0 +1,145 @@
+"""축 하나를 마당에 돌린 줄 — 언어마다 누가 재나(``CELL``)를 가르고, 표준 도구가 찾은 것과 우리 더하기 손가락의 줄을 낸다.
+
+칸(``CELL`` 축 · 언어 · 누가 · 무엇 · 줄 수)의 「누가」는 다섯이다 — ``문``(저장소의 커밋 · 푸시 게이트가 그 규칙을 이미 막아 다시 안 센다) ·
+``표준``(표준 도구를 불러 셌다) · ``더하기``(표준이 없는 자리의 우리 손가락) · ``다른 축``(같은 규칙의 줄을 다른 축이 낸다) · ``못 잼``(읽는
+도구가 없거나 이 PC 에 없다 — 0 이 아니다). 대상에 파일이 있는 언어만 칸을 낸다.
+줄: 표준 도구가 찾은 것은 ``STD`` 도구:규칙 · 자리 · 도구의 말, 같은 몸은 ``CLONE`` 도구:형식 · 자리 · 짝 자리 · 크기, 도구가 읽지 못한
+파일은 ``SKIP`` 도구 · 자리 · 도구의 말(칸 글에 그 수가 붙는다). 더하기 손가락의 줄은 그
+손가락의 꼴 그대로이고, 손가락이 낸 ``UNREAD`` 언어 · 까닭 줄은 그 언어의 「못 잼」 칸이 된다. 도구나 손가락이 넘어지면 그 칸은 「못 잼」이고
+``ERROR`` 줄(축 · 무엇이 어떻게)이 곁에 서며, 축은 넘어진 것으로 돌아간다 — 셈을 믿지 않는다.
+"""
+from __future__ import annotations
+
+from types import ModuleType
+
+import gates
+import tool_biome
+import tool_jscpd
+import tool_pssa
+import tool_ruff
+import tool_shellcheck
+import tool_vulture
+from rules import AXES, Elsewhere, Nobody, Std
+from sweep_base import LANG, LANGS, Field
+from tool_base import SKIPPED, Absent, Finding
+
+TOOLS: dict[str, ModuleType] = {m.NAME: m for m in (tool_ruff, tool_vulture, tool_biome, tool_shellcheck, tool_pssa, tool_jscpd)}
+UNREAD = "읽는 도구 없음"
+SKIP_ROW = "SKIP"          # 표준 도구가 읽지 못한 파일(문법 오류 따위) — 도구 · 자리 · 도구의 말. 그 파일은 그 칸에서 안 재였다
+UNREAD_ROW = "UNREAD"      # 더하기 손가락이 「이 언어는 이 판에 못 읽었다」를 내는 줄 — 언어 · 까닭. 칸으로 옮긴다
+INSTALL_ROW = "INSTALL"    # 이 PC 에 없어 칸을 못 잰 표준 도구 — 도구 · 깔기 명령 · 그 도구가 잴 축. 깔지는 사람이 고른다
+
+
+def present(fld: Field) -> list[str]:
+    """대상에 파일이 있는 언어 — 표의 차례대로."""
+    have = {LANG[p.suffix] for p in fld.targets}
+    return [lang for lang in LANGS if lang in have]
+
+
+
+def tally(cells: list[list[str]], rows: list[list[str]]) -> str:
+    """축 머리 줄의 셈 — 줄 수에, 못 잰 칸이 있으면 그 수를 붙이고, 칸이 다 못 잰 것이면 「못 잼」. 못 잰 축의 0 이 「없다」로 안 읽히게."""
+    unread = sum(1 for c in cells if c[3] == "못 잼")
+    if cells and unread == len(cells) and not rows:
+        return "못 잼"
+    return f"{len(rows)} · 못 잼 칸 {unread}" if unread else str(len(rows))
+
+
+def install_rows(lines: list[list[str]]) -> list[list[str]]:
+    """「<도구> 없음」 칸에서 모은 깔 도구 — 도구마다 한 줄(도구 · 깔기 명령 · 그 도구가 잴 축). 표준이 없거나 도구가 넘어진 칸은 깔아도
+    안 풀려 안 낸다."""
+    need: dict[str, list[str]] = {}
+    for r in lines:
+        if r[0] != "CELL" or r[3] != "못 잼":
+            continue
+        tool = r[4].split(maxsplit=1)[0]
+        if tool in TOOLS and r[4].startswith(f"{tool} 없음"):
+            axes = need.setdefault(tool, [])
+            axes += [] if r[1] in axes else [r[1]]
+    return [[INSTALL_ROW, tool, TOOLS[tool].INSTALL, " · ".join(axes)] for tool, axes in need.items()]
+
+def finding_row(fld: Field, f: Finding) -> list[str]:
+    """찾은 것 한 줄 — 짝이 있으면 ``CLONE``, 아니면 ``STD``."""
+    where = f"{fld.rel(f.path)}:{f.line}"
+    if f.pair:
+        other = f"{fld.rel(f.pair[0])}:{f.pair[1]}-{f.pair[2]}"
+        return ["CLONE", f.rule, f"{where}-{f.end}", other, f.text]
+    return ["STD", f.rule, where, f.text]
+
+
+def picked(fld: Field, found: list[Finding], tool: str, rules: list[str], lang: str) -> list[list[str]]:
+    """도구가 찾은 것 가운데 이 칸의 몫 — 고른 규칙이고 그 언어의 대상 파일에 선 것의 줄."""
+    keep = {f"{tool}:{r}" for r in rules}
+    targets = set(fld.targets)
+    return [finding_row(fld, f) for f in found if f.rule in keep and f.path in targets and LANG.get(f.path.suffix) == lang]
+
+
+def skipped(fld: Field, found: list[Finding], tool: str, lang: str) -> list[list[str]]:
+    """도구가 읽지 못했다고 댄 그 언어의 대상 파일 — 파일마다 ``SKIP`` 한 줄."""
+    targets = set(fld.targets)
+    return [[SKIP_ROW, tool, f"{fld.rel(f.path)}:{f.line}", f.text] for f in found
+            if f.rule == f"{tool}:{SKIPPED}" and f.path in targets and LANG.get(f.path.suffix) == lang]
+
+
+def std_cell(name: str, lang: str, cell: Std, fld: Field) -> tuple[list[list[str]], list[list[str]], bool]:
+    """표준 칸 하나 — (칸 줄, 찾은 것의 줄, 넘어졌나). 문이 든 규칙은 「문」 칸만, 나머지는 도구를 불러 그 칸의 몫을 고른다. 도구가 없으면
+    「못 잼」, 문의 설정 읽기나 도구가 넘어지면 「못 잼」과 ``ERROR`` 줄이다. 도구가 읽지 못한 파일은 칸 글에 그 수를 달고 ``SKIP`` 줄로 낸다."""
+    label = f"{cell.tool} {' · '.join(cell.rules)}"
+    try:
+        holds, where = gates.holder(fld, cell.tool)
+        held = [r for r in cell.rules if holds(r)]
+        rest = [r for r in cell.rules if r not in held]
+        found = TOOLS[cell.tool].findings(fld) if rest else []
+    except Absent as exc:
+        return [["CELL", name, lang, "못 잼", str(exc), "-"]], [], False
+    except Exception as exc:                      # 문 읽기 · 도구 · 출력 읽기 무엇이 넘어져도 이 칸만 못 잰 것이다 — 셈을 믿지 않는다
+        return [["CELL", name, lang, "못 잼", label, "-"]], [["ERROR", name, f"{cell.tool}: {type(exc).__name__}: {exc}"]], True
+    cells = [["CELL", name, lang, "문", f"{cell.tool} {' · '.join(held)} — {where}", "-"]] if held else []
+    if not rest:
+        return cells, [], False
+    label = f"{cell.tool} {' · '.join(rest)}"
+    rows, skips = picked(fld, found, cell.tool, rest, lang), skipped(fld, found, cell.tool, lang)
+    if skips:
+        label += f" · 못 읽은 파일 {len(skips)}"
+    return cells + [["CELL", name, lang, "표준", label, str(len(rows))]], rows + skips, False
+
+
+def table_cell(name: str, lang: str, cell: Elsewhere | Nobody) -> list[str]:
+    """표가 도구 없이 정한 칸 — 다른 축이 드나, 읽는 표준 도구가 없나."""
+    if isinstance(cell, Elsewhere):
+        return ["CELL", name, lang, "다른 축", f"{cell.axis} — {cell.note}", "-"]
+    return ["CELL", name, lang, "못 잼", cell.why, "-"]
+
+
+def addition(name: str, mod: ModuleType, fld: Field, langs: list[str]) -> tuple[list[list[str]], list[list[str]], bool]:
+    """더하기 손가락 하나 — (칸 줄, 그 손가락의 줄, 넘어졌나). 넘어지면 그 손가락이 읽는 말은 다 「못 잼」 이다."""
+    try:
+        got = mod.run(fld)
+    except Exception as exc:                      # 한 손가락이 넘어져도 축의 다른 칸은 낸다 — 넘어진 것은 못 잰 것으로 댄다
+        why = f"넘어졌다 — {type(exc).__name__}"
+        cells = [["CELL", name, lang, "못 잼", f"{mod.__name__} — {why}", "-"] for lang in langs if lang in mod.READS]
+        return cells, [["ERROR", name, f"{mod.__name__}: {type(exc).__name__}: {exc}"]], True
+    unread = {r[1]: r[2] for r in got if r[0] == UNREAD_ROW}
+    cells = [["CELL", name, lang, "못 잼", f"{mod.__name__} — {unread[lang]}", "-"] if lang in unread
+             else ["CELL", name, lang, "더하기", mod.__name__, "-"] for lang in langs if lang in mod.READS]
+    return cells, [r for r in got if r[0] != UNREAD_ROW], False
+
+
+def run(name: str, fld: Field, adds: tuple[ModuleType, ...] = ()) -> tuple[list[list[str]], list[list[str]], bool]:
+    """축 하나 — (칸 줄, 그 밖의 줄, 넘어졌나). ``adds`` 는 이 축에 붙은 우리 더하기 손가락(``run(마당)`` · ``READS`` 언어를 낸다)."""
+    ax = AXES[name]
+    langs = [lang for lang in present(fld) if lang in ax.langs]
+    cells, rows, broke = [], [], False
+    for lang in langs:
+        cell = ax.std.get(lang)
+        if isinstance(cell, Std):
+            c, r, b = std_cell(name, lang, cell, fld)
+        else:
+            c, r, b = ([table_cell(name, lang, cell)] if cell else []), [], False
+        cells, rows, broke = cells + c, rows + r, broke or b
+    for mod in adds:
+        c, r, b = addition(name, mod, fld, langs)
+        cells, rows, broke = cells + c, rows + r, broke or b
+    read = {c[2] for c in cells}
+    cells += [["CELL", name, lang, "못 잼", UNREAD, "-"] for lang in langs if lang not in read]
+    return cells, rows, broke

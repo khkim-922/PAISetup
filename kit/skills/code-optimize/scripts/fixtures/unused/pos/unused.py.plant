@@ -1,0 +1,7 @@
+"""표본 — 안 쓴 import 와 값만 넣고 안 읽는 지역 변수."""
+import os
+
+
+def answer() -> int:
+    spare = 41
+    return 42

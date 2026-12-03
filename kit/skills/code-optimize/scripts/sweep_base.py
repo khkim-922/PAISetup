@@ -10,7 +10,9 @@ import os
 import re
 from pathlib import Path
 
-CODE_EXT = (".py", ".js", ".mjs", ".sh", ".ps1")
+LANG = {".py": "py", ".js": "js", ".mjs": "js", ".sh": "sh", ".ps1": "ps1"}   # 대상 코드 파일의 확장자 → 언어
+LANGS = ("py", "js", "sh", "ps1")
+CODE_EXT = tuple(LANG)
 TEXT_EXT = CODE_EXT + (".cjs", ".json", ".conf", ".toml", ".md", ".txt", ".bat", ".cmd", ".psm1", ".psd1", ".xml", ".yml", ".yaml", ".html")
 # 남의 도구(`office` 는 스킬 안에 든 공식 문서 스킬의 상류 판) · 생성물 · 다른 작업 트리 · 문서 폴더 · 심은 표본 — 문서가 이름을 대는 것은 코드가 닿는 것이 아니고, 표본은 일부러 심은 결함이다
 SKIP_DIRS = {".git", "vendor", "office", "node_modules", "__pycache__", ".ruff_cache", ".venv", "venv", "graphify-out", "worktrees", "docs", "fixtures"}
@@ -42,11 +44,13 @@ def walk(top: Path, exts: tuple[str, ...]) -> list[Path]:
 
 
 class Field:
-    """훑는 마당 하나 — 뿌리 · 참조 나무 뿌리 · 단위 · 대상 파일 · 읽은 글과, 한 판 안에서 축들이 함께 쓰는 셈의 자리(``memo``)."""
+    """훑는 마당 하나 — 뿌리 · 참조 나무 뿌리 · 단위 · 대상 파일 · 읽은 글 · 표준 도구의 허용 목록과, 한 판 안에서 축들이 함께 쓰는 셈의
+    자리(``memo``)."""
 
-    def __init__(self, root: Path, refs: Path | None = None):
+    def __init__(self, root: Path, refs: Path | None = None, allow: tuple[Path, ...] = ()):
         self.root = root.resolve()
         self.refs = (refs or repo_of(self.root)).resolve()
+        self.allow = tuple(p.resolve() for p in allow)     # 표준 도구의 허용 목록 파일(vulture 꼴) — 헛줄을 그 도구의 법으로 든다
         self.skill_mode = any(self.root.glob("*/SKILL.md"))
         self.units = sorted(d.name for d in self.root.iterdir() if d.is_dir() and d.name not in SKIP_DIRS)
         self.targets = walk(self.root, CODE_EXT)

@@ -17,7 +17,10 @@ to test against the code, not a result.
 - Read a script's argument handling before you pass it `--help`: a script that does not handle the flag may take it as "go".
   Never run a command that writes, sends, logs in, or opens a window.
 - Start from the machine sweep rows for your units — they are the denominator. A sweep row is a lead, not a finding, until you
-  have held it against the code.
+  have held it against the code. Each sweep axis opens with `CELL` rows saying, per language, who measured it: `문` (a commit
+  or push gate already refuses it — nothing to read), `표준` (a standard tool's rule), `더하기` (one of the skill's own fingers),
+  `다른 축` (another axis's rule covers it). A `못 잼` cell is not zero: no tool read that language here, so you read it by
+  hand on the axes it touches (dead code → B, swallowed errors → K, length and tangles → C) and say so in your report.
 - Callers and importers come from the code graph (skill code-impact: `graph.sh explain` · `affected`); what the graph cannot
   see — values, string keys, table rows, text another process parses — comes from `rg --hidden -w` over the whole repository
   (a plain `rg` from the root skips hidden folders such as `.claude/` and reports "absent").

@@ -3334,7 +3334,7 @@ def parser() -> argparse.ArgumentParser:
         q.add_argument("--json", action="store_true", help=JSON_HELP)
         if mail:
             q.add_argument("unid")
-            q.add_argument("--folder", default=None, help="그 메일이 든 폴더 경로 · (Drafts) · (Sent) — 없으면 받은편지함 · 폴더 · 임시보관함 · 보낸편지함을 차례로 찾는다")
+            q.add_argument("--folder", default=None, help="그 메일이 든 폴더 경로 · (Drafts) · (Sent) · 화면 이름(보낸편지함 따위) — 없으면 받은편지함 · 폴더 · 임시보관함 · 보낸편지함을 차례로 찾는다")
             q.add_argument("--scan", type=int, default=DEFAULT_SCAN, help=SCAN_HELP)
             q.set_defaults(check=check_unid_args)
         return q

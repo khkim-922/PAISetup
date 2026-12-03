@@ -22,6 +22,7 @@ import unattended_const as C
 STILL_ACTIVE = 259                                               # 윈도 GetExitCodeProcess 가 도는 프로세스에 내는 값
 NO_SUCH_PROCESS = 87                                             # ERROR_INVALID_PARAMETER — OpenProcess 가 그런 번호의 프로세스가 없을 때 내는 값
 QUERY_LIMITED = 0x1000                                           # PROCESS_QUERY_LIMITED_INFORMATION — 같은 사용자의 프로세스를 묻는 권한
+SYNCHRONIZE = 0x00100000                                         # 그 프로세스의 끝을 기다리는 권한
 
 
 def process_born(pid: Any) -> int | None:
@@ -73,6 +74,24 @@ def process_alive(pid: Any, born: Any = None) -> bool | None:
     except PermissionError:
         return True
     return True
+
+
+def wait_end(pid: Any, born: Any, limit_s: float) -> None:
+    """그 프로세스가 끝나기를 기다린다 — 끝나거나 `limit_s` 가 지나면 돌아온다. 그 번호의 지금 프로세스가 다른 때(`born`)에 떴으면 이미 끝난
+    것이다. 윈도 밖이거나 그 프로세스를 못 열면 기다리지 않는다."""
+    if sys.platform != "win32" or not isinstance(pid, int) or pid <= 0:
+        return
+    import ctypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle = kernel.OpenProcess(SYNCHRONIZE | QUERY_LIMITED, False, pid)
+    if not handle:
+        return
+    try:
+        if isinstance(born, int) and _born(kernel, handle) not in (None, born):
+            return
+        kernel.WaitForSingleObject(handle, int(limit_s * 1000))
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def find_claude(explicit: str | None) -> pathlib.Path | None:

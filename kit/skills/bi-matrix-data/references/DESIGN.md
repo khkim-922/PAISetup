@@ -257,6 +257,7 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
       - `Bim._open` — 이 통의 쿠키로 요청 하나를 ``agent`` 로 보내고(본문이 있으면 폼으로) 답 바이트를 낸다 — 앱의 거절 글도 답으로 낸다.
     - `Bim._viewer_user` — 이 통의 쿠키로 뷰어 화면을 받아 박힌 사용자 번호를 낸다 — 세션이 안 섰으면 빈 글자, 못 받으면 ``AppError``.
       - ↑ `Bim._open`
+  - `Bim.handover_url` — 환경이 가리키는 SSO 넘김 화면의 URL.
   - ↑ `Bim._hand_in`
   - `Bim.alive` — 세션이 사나 — 뷰어 화면이 사용자 번호를 박아 내면 산 것이다.
     - ↑ `Bim._viewer_user`

@@ -66,7 +66,7 @@ UNATTENDED_DIR, CLOCK_ENTRY, HANDED_ENTRY = "unattended", "clock.py", "handed.py
 CLOCK_EVERY_MIN = 15
 # 사람의 로그인 돌려주기 — 보고 창의 말 · 창 곁의 손 · 시계의 셈이 함께 읽는 값의 자리(뜻 · 언제 부르나는 `unattended_const` 의 돌려주기 묶음 ·
 # `references/DESIGN.md` 「사람의 로그인을 돌려준다」)
-GIVE_BACK_AFTER_MIN = 10   # 시계가 스스로 로그인해 띄운 보고가 끝나고 사람의 로그인을 돌려주기까지(분)
+APPR_HOLD_MIN = 10         # 보고 창이 띄운 결재 창이 그 세션을 더 쥐는 때(분) — 결재 창은 그 세션이 사는 Edge 에 떠 사람이 거기서 누른다
 LOGIN_TIMEOUT_S = 240      # 로그인 입구 한 번의 시한 — 입구가 사람 없는 부름의 두 걸음(평소 Edge · ep-login 창)에 저마다 쓰는 시한(1분씩)과
                            # 창 · 포트가 서는 틈보다 넉넉히. 넘기면 입구가 끝말 없이 끊겨 status 가 까닭을 못 댄다
 GIVE_BACK_TIMEOUT_S = 180  # 돌려주는 문 한 번의 시한 — 평소 Edge 에 로그인을 열고 확인 창을 누르는 틈(그 스킬의 `SESSION_ORDINARY_SECONDS` 30초)과 탭을 닫는 틈보다 넉넉히

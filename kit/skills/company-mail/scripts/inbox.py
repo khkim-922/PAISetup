@@ -1010,6 +1010,8 @@ class Mailbox:
         (``<영문ID>(<약칭>)``)면 ``user_id`` 가 같은 사람만 낸다. 하나면 그 사람이고, 둘 넘게면 잇지 않는다(부르는 쪽이 가른다).
         이름 · 사번은 그 글자가 같은 사람이다 — 같은 이름이 여럿이면 다 낸다. 찾을 말을 못 짓는 꼴이면 빈 목록이다.
 
+        ``org`` 로 한 사람도 못 찾으면 같은 말로 그룹사 주소록(``org_family``)에 한 번 더 묻는다.
+
         이름 찾기의 답에는 이름이 같은 다른 사람과 이름에 그 글자가 든 사람이 섞여 온다 — 이 걸러내기 없이 첫 줄을 쓰면 다른
         사람에게 간다.
         """
@@ -1017,7 +1019,11 @@ class Mailbox:
         if query is None:
             return []
         word, same = query
-        return [p for p in self.find_people(word, company) if same(p)]
+        found = [p for p in self.find_people(word, company) if same(p)]
+        if found:
+            return found
+        # 그룹사 사람은 고름 type ``org_family`` 로 물어야만 나온다 — ``org`` 는 0 건이다(SOURCES.md 실측)
+        return [p for p in self.find_people(word, company, tree="org_family") if same(p)]
 
     # ── 조직도 — 웹메일 고름 창의 나무 · 구성원 · 배포그룹 ───────────────────────────────
 

@@ -20,6 +20,8 @@ from import_graph import Graph, front_dirs, graph_of
 from source_text import is_hand
 from sweep_base import Field
 
+READS = ("py",)
+
 GUARD = re.compile(r"\.reconfigure\(\s*encoding|TextIOWrapper\(\s*sys\.stdout")
 LAUNCH = re.compile(r"python|sys\.executable|PYTHON|\bpy\b")
 UTF8_GIVEN = re.compile(r"-X\s*utf8|X_UTF8|PYTHONIOENCODING|PYTHONUTF8|utf8_env|UTF8_ENV")
@@ -146,7 +148,7 @@ def run(fld: Field) -> list[list[str]]:
 
 
 CONTROLS = [
-    Control("+ loud.py 는 한국어를 찍는데 표준 출력을 UTF-8 로 안 세운다", "pos", row_with("ENCODING", "loud.py")),
-    Control("+ bare.py 는 제 폴더를 넣기 전에 곁의 모듈 kin 을 싣는다", "pos", row_with("ISOLATED", "bare.py", "kin")),
-    Control("- 표준 출력을 세우고 제 폴더를 먼저 넣는 입구는 안 선다", "neg", no_rows()),
+    Control("+ loud.py 는 한국어를 찍는데 표준 출력을 UTF-8 로 안 세운다", "start_guards/pos", row_with("ENCODING", "loud.py")),
+    Control("+ bare.py 는 제 폴더를 넣기 전에 곁의 모듈 kin 을 싣는다", "start_guards/pos", row_with("ISOLATED", "bare.py", "kin")),
+    Control("- 표준 출력을 세우고 제 폴더를 먼저 넣는 입구는 안 선다", "start_guards/neg", no_rows()),
 ]

@@ -21,7 +21,7 @@ import clock as T  # noqa: E402
 import prefs_file as P  # noqa: E402
 from render_base import DATELINE, NO_TIME_SAID, inline_walk  # noqa: E402
 import records as R  # noqa: E402
-from brief_const import (APPR_OPEN_S, GIVE_BACK_AFTER_MIN, CUT_SCREENS, APPR_PREFIX, ASK_KEY, ASK_NO_VSCODE, ASK_OPEN_CEILING_S, ASK_TAKE_S, AWAY_KEY, CAL_PREFIX, DONE_PREFIX,  # noqa: E402
+from brief_const import (APPR_OPEN_S, CUT_SCREENS, APPR_PREFIX, ASK_KEY, ASK_NO_VSCODE, ASK_OPEN_CEILING_S, ASK_TAKE_S, AWAY_KEY, CAL_PREFIX, DONE_PREFIX,  # noqa: E402
                          HAND_KEY, HAND_STALE_S, HHMM, RUN_PREFIX, RUN_TAKE_S, SEOUL_OFFSET, STATE_KEY, TASK_BAD,
                          TASK_PREFIX, TIMES_KEY, UNQUIET_PREFIX, VIA_EDGE, WEEKDAYS, CLOCK_EVERY_MIN, OPENED,
                          MARK_DONE, MARK_LATER, MARK_QUIET, MARK_OPEN, MARK_CLEAR, CARD_DOING, CARD_DONE, CARD_ASKED, CARD_FAILED, CARD_UNSURE,
@@ -47,12 +47,12 @@ PUT_NOKEY = "이 창에서는 넣지 않습니다 — 까닭은 위 카드에 �
 
 TOP_TAG = "· 창 맨 위에 추천으로 올린 일"
 APPR_GO = "결재 창 열기"                       # 결재 문서 곁의 단추 — 창 곁의 손이 형제 스킬 company-approval 의 open 으로 그 창을 띄운다
-TASK_GO, TALK_GO = "이것만 맡기기", "대화로 열기"
+PUT_CANCEL, TALK_GO = "넣기 취소", "대화로 열기"   # 기다리는 「일정 넣기」를 거두는 카드의 단추 · 대화로 여는 줄의 단추
 UNQUIET_GO, TIME_DROP = "다시 넣기", "빼기"      # 「보고에서 빼는 것」 줄의 단추 · 보고 시각 칩의 단추
 TICK_LABEL = "바로 맡길 일에 넣기"
 BOARD_TITLE = "바로 맡길 일"
-BAR_HINT = "무엇을 하는지는 아래 카드마다 적혀 있습니다 — 읽어 보시고 뺄 것은 카드에서 표시를 푸세요. 맨 아래에서도 맡기실 수 있습니다."
-END_HINT = "위 카드에서 표시한 일입니다. 누르시면 카드에 적힌 그대로 위에서부터 차례로 하고, 하나 끝날 때마다 그 카드에 결과가 섭니다."
+BAR_HINT = "무엇을 하는지는 아래 카드마다 적혀 있습니다 — 뺄 것은 이 목록이나 카드에서 표시를 푸시고, 다시 넣으실 것은 표시하세요. 표시한 일은 한 번에 맡깁니다 — 맨 아래에서도 맡기실 수 있습니다."
+END_HINT = "위 목록이나 카드에서 표시한 일입니다. 누르시면 한 번에 맡겨 카드에 적힌 그대로 위에서부터 차례로 하고, 하나 끝날 때마다 그 카드에 결과가 섭니다."
 LIST_OPEN, LIST_CLOSE = "목록 펴기", "목록 접기"
 ASK_SUGGEST_HINT = ("「{title}」 카드의 일입니다. 그대로 누르시면 이 말로, 치시면 치신 말로 VS Code 에 대화를 열어 입력 칸에 채워 둡니다 — "
                     "확인하시고 Enter 를 누르시면 비서가 시작합니다.")
@@ -69,11 +69,11 @@ PEOPLE_BAD = "적힌 꼴이 틀려 사람별에 세우지 않았습니다"
 TIMES_OFF = "사람 없는 보고가 걸려 있지 않습니다 — 대화에서 「보고 시각 걸어 줘」 하시면 겁니다"   # 보고 시각이 안 걸린 때 — 창의 스크립트는 「지금은 」을 앞에 붙인다
 # 보고 맞추기의 시각 곁 한 줄 — 보고 시각을 건 것이 곧 그 시각의 스스로 로그인이라 고를 거리가 아니라 사실과 그 값으로 말한다
 TIMES_LOGIN = (" 첫 시각은 그 보고 앞에 한 번, 뒤 시각은 비서 쪽 사내 세션이 끊겨 있을 때만 비서가 스스로 로그인합니다 — 그러면 "
-               f"{CUT_SCREENS}이 끊겨 거기서는 앱을 새로 못 띄웁니다 — 그 보고가 끝나고 {GIVE_BACK_AFTER_MIN}분 뒤 비서가 로그인을 평소 "
-               "Edge 로 돌려드립니다.")
+               f"{CUT_SCREENS}이 끊겨 거기서는 앱을 새로 못 띄웁니다 — 그 보고가 끝나면 곧 비서가 로그인을 평소 Edge 로 "
+               "돌려드립니다.")
 # 비서가 사람 없이 로그인해 지은 보고의 머리에 서는 한 줄 — 무엇이 끊겼고 언제 돌려받나 · 그 전에 쓰려면 할 일
 SIGNED_NOTE = ("{at}에 비서가 사내 로그인을 새로 해 " + CUT_SCREENS + "이 끊겼습니다. "
-               f"이 보고가 끝나고 {GIVE_BACK_AFTER_MIN}분 뒤 돌려드리고, 그 전에 쓰시려면 평소 Edge 에서 EP 에 다시 로그인하시면 됩니다.")
+               "이 보고가 끝나면 곧 돌려드리고, 그 전에 쓰시려면 평소 Edge 에서 EP 에 다시 로그인하시면 됩니다.")
 
 MAIL_URL = "{mailbox}/XML_Inbox/{unid}?OpenDocument"   # 웹메일에서 그 메일을 여는 주소 — 폴더에만 든 메일에도 먹는다
 
@@ -226,8 +226,9 @@ def unkeyed_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
 
 
 def task_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
-    """누를 수 있는 일의 줄 — 숨은 표시 칸 · 줄 · 무엇이 되나 · 숨은 「이것만 맡기기」(일정 넣기면 그 열쇠와 시작을 단다) · 결과 자리. 표시 칸과
-    단추는 창의 스크립트가 누름을 남길 수 있는 창에서만 꺼낸다(스크립트가 막혀도 누를 수 없는 단추는 안 선다)."""
+    """누를 수 있는 일의 줄 — 숨은 표시 칸(막대 하나로 맡길 목록에 넣고 빼기) · 줄 · 무엇이 되나 · 숨은 「넣기 취소」(일정 넣기면 그 열쇠와 시작을
+    단다 — 기다리는 그 누름을 거둔다) · 결과 자리. 표시 칸과 단추는 창의 스크립트가 누름을 남길 수 있는 창에서만 꺼낸다(스크립트가 막혀도 누를 수
+    없는 단추는 안 선다)."""
     label = f"{TICK_LABEL} — " + (f"카드 {t.num} " if t.num else f"「{t.card}」 ") + t.kind
     data = attr(t=t.id, kind=t.kind, k=t.row.short, c=t.num or "", title=t.card, anchor=anchor, line=t.line, head=t.row.head,
                 tail=t.row.tail or None, start=t.start or None, late=t.row.late or None, ev="\n".join(t.evidence))
@@ -235,7 +236,7 @@ def task_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
     return (f'<div class="todo-row"{data}><span class="todo-tick" hidden><input type="checkbox" checked{attr(t=t.id)} '
             f'aria-label="{html.escape(label, quote=True)}"></span><span class="todo-what"><span class="kind">{t.kind}</span>'
             f'{html.escape(t.line)}<span class="todo-cons">{html.escape(t.cons)}</span></span>'
-            f'<button type="button" class="put task-go"{key} aria-pressed="false" hidden>{TASK_GO}</button><span class="st" hidden></span></div>'
+            f'<button type="button" class="put put-cancel"{key} hidden>{PUT_CANCEL}</button><span class="st" hidden></span></div>'
             '<p class="put-note" aria-live="polite"></p><div class="run" hidden></div>')
 
 
@@ -469,7 +470,7 @@ def page_values() -> dict[str, object]:
                 card_doing=CARD_DOING, card_done=CARD_DONE, card_asked=CARD_ASKED, card_failed=CARD_FAILED, card_unsure=CARD_UNSURE,
                 press_done=PRESS_DONE, press_session=PRESS_SESSION, press_stopped=PRESS_STOPPED, press_nohand=PRESS_NOHAND,
                 press_noanswer=PRESS_NOANSWER, press_refused=PRESS_REFUSED, opened=OPENED, kind_teams=TEAMS.name, hhmm=HHMM.pattern,
-                mark_done_said=MARK_DONE_SAID, mark_later_said=MARK_LATER_SAID, task_go=TASK_GO, talk_go=TALK_GO, unquiet_go=UNQUIET_GO,
+                mark_done_said=MARK_DONE_SAID, mark_later_said=MARK_LATER_SAID, talk_go=TALK_GO, unquiet_go=UNQUIET_GO,
                 time_drop=TIME_DROP, times_off=TIMES_OFF, away_off=AWAY_OFF, away_to_head=away_head, away_to_tail=away_tail, unread_tail=UNREAD_TAIL)
 
 

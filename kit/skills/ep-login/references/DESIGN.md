@@ -447,11 +447,13 @@ company-regulation 의 `references/SOURCES.md` 「대화 도구에서 잰 것」
       - ↑ `AppSession.agent_opener`
       - ↑ `load_jar`
       - ↑ `session_path`
+      - `AppSession.handover_url` — 이 앱 주소를 넘기는 SSO 화면의 URL.
     - ↑ `SessionExpired`
     - ↑ `AppError`
     - `AppSession.enter` — SSO 넘김 칸으로 앱에 들어가 앱 쿠키를 이 통에 세우고 사용자를 낸다 — 앱 손이 짓는다.
     - ↑ `AppSession._keep`
   - ↑ `AppSession._handover_page`
+  - ↑ `AppSession.handover_url`
   - `AppSession.again` — ``send()`` 의 답 — 들어간 적이 없으면 먼저 들어가고, 앱이 안 받았는데(``accepted(답)`` 이 거짓) ``alive`` 가 죽었다고 하면 한 번 다시 들어가 한 번 더 보낸다.
     - ↑ `AppSession.standing`
     - ↑ `AppSession.login`

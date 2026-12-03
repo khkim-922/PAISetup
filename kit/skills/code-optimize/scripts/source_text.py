@@ -1,7 +1,7 @@
-"""코드 글을 언어마다 낱말 줄기 · 주석 줄 · 정의 줄 · 입구 여부로 읽는다.
+"""코드 글을 언어마다 낱말 줄기 · 주석 줄 · 입구 여부로 읽는다.
 
-받은 글만 읽고 파일 · 프로세스에 닿지 않는다. 낱말 줄기는 같은 몸을 견주는 축과 사본을 맞대는 축이, 주석 줄은 이력 · 사본 · 닿음 축이,
-정의 줄은 닿음 · 삼킨 오류 축이, 입구 여부는 싣기 · 입구 · 시작 축이 함께 쓴다.
+받은 글만 읽고 파일 · 프로세스에 닿지 않는다. 낱말 줄기는 같은 몸을 견주는 손가락과 사본을 맞대는 손가락이, 주석 줄은 이력 · 사본 ·
+입구 손가락이, 입구 여부는 싣기 · 입구 · 시작 손가락이 함께 쓴다.
 """
 from __future__ import annotations
 
@@ -18,14 +18,6 @@ JS_KEEP = {"function", "return", "const", "let", "var", "if", "else", "for", "wh
            "await", "async", "null", "undefined", "true", "false", "typeof", "break", "continue", "this"}
 LINE_MARK = {".py": "#", ".sh": "#", ".ps1": "#", ".js": "//", ".mjs": "//"}
 BLOCK_MARK = {".ps1": ("<#", "#>"), ".js": ("/*", "*/"), ".mjs": ("/*", "*/")}
-# 맨 위 함수의 정의 줄 — 묶음이 그 이름이다(JS 는 둘째 묶음이 화살표 함수)
-DEF_LINE = {
-    ".sh": re.compile(r"^\s*(?:function\s+)?([A-Za-z_]\w*)\s*\(\)"),
-    ".ps1": re.compile(r"^\s*function\s+([A-Za-z][\w-]*)", re.I),
-    ".js": re.compile(r"^(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(|"
-                      r"^(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>"),
-    ".mjs": re.compile(r"^\s*(?:export\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\("),
-}
 COMMENT_EDGE_HEAD = re.compile(r"""^(?:#+|//+|/\*+|<#|\*|[rbuRBU]{0,2}(?:\"\"\"|'''))\s?""")
 COMMENT_EDGE_TAIL = re.compile(r"""(?:\*/|#>|\"\"\"|''')$""")
 # JS 의 ``function 이름(`` — 묶음이 이름이다. 몸은 ``brace_end`` 로 뗀다
@@ -89,15 +81,6 @@ def js_tokens(src: str) -> tuple[list[str], list[str]]:
             shape.append(tok)
             named.append(tok)
     return shape, named
-
-
-def tokens(src: str, suffix: str) -> tuple[list[str], list[str]]:
-    """언어에 맞는 (꼴 줄기, 이름 줄기) — 파이썬 · JS 밖이면 빈 줄기 둘."""
-    if suffix == ".py":
-        return py_tokens(src)
-    if suffix in (".js", ".mjs"):
-        return js_tokens(src)
-    return [], []
 
 
 def _py_comment_lines(text: str) -> dict[int, str]:
@@ -208,13 +191,6 @@ def brace_end(text: str, start: int) -> int:
         if depth == 0:
             return j
     return len(text) - 1
-
-
-def def_name(line: str, suffix: str) -> str:
-    """그 줄이 맨 위 함수의 정의면 그 이름 — 아니면 빈 글."""
-    pat = DEF_LINE.get(suffix)
-    m = pat.match(line) if pat else None
-    return next((g for g in m.groups() if g), "") if m else ""
 
 
 def is_hand(path: Path, text: str) -> bool:

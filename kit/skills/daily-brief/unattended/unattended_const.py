@@ -81,12 +81,13 @@ LOGIN_SAID_CHARS = 200                    # status 가 옮겨 보이는 입구�
 # 돌려주기 — 시계가 끊긴 세션 위에서 스스로 로그인한 판(그 로그인이 사람의 평소 Edge 의 EP 포털을 죽였다)은 그 보고가 끝나고 그 뒤 이만큼 지나
 # 처음 도는 판에 같은 입구의 돌려주는 문을 사람 없는 꼴로 한 번 부른다 — 평소 Edge 에 로그인을 다시 열고 쓸모가 끝난 EP 탭을 닫는다. 보고 창의
 # 「일정에 넣기」가 그 사이 그 세션에서 넣을 틈이다. 언제 부르고 언제 안 부르나는 `references/DESIGN.md` 「사람의 로그인을 돌려준다」가 든다
-from brief_const import GIVE_BACK_AFTER_MIN, CUT_SCREENS  # noqa: E402,F401 — 값 · 말의 자리는 바탕(보고 창의 말도 같은 것을 읽는다)
+from brief_const import APPR_HOLD_MIN, CUT_SCREENS  # noqa: E402,F401 — 값 · 말의 자리는 바탕(보고 창의 말도 같은 것을 읽는다)
 GIVE_BACK_ARGS = ("--give-back", "--unattended")   # 그 문의 끝 줄(종료 0) — 꼴은 ep-login 입구의 머리말이 든다(닫은 합은 `closed=` 칸)
 from brief_const import GIVE_BACK_TIMEOUT_S  # noqa: E402,F401 — 돌려주는 문 한 번의 시한(값의 자리는 바탕)
 GIVE_BACK_TASK_XML = "daily-brief-give-back.xml"   # 돌려줄 때에 한 번 깨는 작업의 정의 파일(작업 스케줄러에 건네고 남는다 — 다음에 덮어쓴다)
 WAKE_SLACK_S = 30                         # 그 작업이 깨는 때 — 돌려줄 때 뒤 이만큼(작업 스케줄러가 몇 초 일찍 깨도 그 판이 아직 이르다고 넘기지 않게)
 WAKE_OFF_ENV = "DAILY_BRIEF_NO_WAKE"      # 검사가 이 PC 의 작업 스케줄러에 안 닿게 할 때만 준다(정의 파일은 쓰고 걸지만 않는다)
+WATCH_OFF_ENV = "DAILY_BRIEF_NO_WATCH"    # 검사가 띄운 보고의 끝을 지키는 지킴이를 안 띄울 때만 준다(그 판이 검사의 판과 겹치지 않게)
 LOAN_FILE = "daily-brief-loan.json"       # 보고 창의 단추가 돌려준 뒤 잠깐 다시 세운 로그인 한 장(그날 · 빌린 때 · 쓰는 일들 · 돌려준 끝) — 쓰는 것은 `loan.py` 하나다
 LOAN_LOCK_FILE = "daily-brief-loan.lock"  # 빌리고 돌려주는 손 하나 — 시계 판 · 창 곁의 손 · 맡긴 일의 지킴이가 함께 불러도 입구를 한 번 부른다
 from brief_const import LEND_CALL_S as LEND_TIMEOUT_S  # noqa: E402 — 빌리기 · 놓기 한 번의 시한(원본은 바탕 — 창 곁의 손도 같은 값으로 부른다)

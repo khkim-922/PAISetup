@@ -1,0 +1,2 @@
+// 표본 — biome 가 읽지 못하는 JS(파싱 오류).
+function broken( {

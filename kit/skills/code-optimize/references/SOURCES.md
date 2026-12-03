@@ -22,6 +22,59 @@
   (Speculative Generality) · 죽은 코드(Dead Code) · 냄새를 가리는 주석(Comments) · 중개자(Middle Man). 저작물이라 묶지 않는다. 축 B · C · N
   과 나무의 「pass-through」 · 「drop」 이 이 이름들의 우리 판이고, 갈리는 자리는 코드 룰([Hands and Fingers] · [Comment Shape]) 이 든다
 
+## 기계 훑기가 선 표준 도구
+
+훑기는 도구를 묶지 않고 이 PC 에 깔린 것을 부른다 — 없는 PC 에서는 그 칸이 「못 잼」이다. 고른 판은 아래고, 출력 꼴(JSON · 줄 꼴)에
+기대므로 판을 올리면 그 도구의 대조부터 돌린다.
+
+| 도구 | 고른 판 | 읽는 말 | 부르는 꼴 | 라이선스 |
+|---|---|---|---|---|
+| ruff | 0.17.6 | py | `ruff check --isolated --select <규칙> --output-format json` | MIT |
+| vulture | 2.16 | py | `python -m vulture <사본> [허용 목록]` · 기본 확신 60 | MIT |
+| Biome | 2.6.9 | js · mjs | 사본 뿌리에 규칙만 켠 `biome.json` 을 두고 `biome lint --reporter=github` | MIT · Apache-2.0 |
+| ShellCheck | 0.11.0 | sh | `shellcheck -f json1 -S style --include <규칙>` | GPL-3.0(실행 파일만 부른다) |
+| PSScriptAnalyzer | 1.25.0 | ps1 | Windows PowerShell 5.1(없으면 pwsh)에서 `Invoke-ScriptAnalyzer -IncludeRule` | MIT |
+| jscpd | 5.4.3 | 넷 다 | `jscpd --reporters json` · 기본 문턱(50 낱말 · 5 줄) · 보고는 임시 자리에 | MIT |
+
+도구가 말없이 건너뛰는 파일 — ruff 의 문법 오류(`invalid-syntax`)와 Biome 의 파싱 오류(`title=parse`)는 훑기가 `SKIP` 줄로 옮긴다.
+jscpd 는 1 MB 를 넘는 파일(`--max-size` 기본값)을, ShellCheck 는 `--include` 로 규칙을 고르면 파싱 오류를 아무 말 없이 건너뛴다 — 출력에
+그 파일이 안 남아 훑기가 못 가린다. 그런 파일이 대상에 있으면 읽는 레인이 손으로 읽는다.
+
+문이 드는 규칙 — ruff 는 파이썬 조각과 같은 설정을 골라 `ruff check --show-settings` 가 낸 켜진 규칙 목록을 읽는다. Biome 는 설정에
+수준을 `error` 로 적은 규칙만이다(JS 조각이 경고에 안 진다). ShellCheck 는 조각의 `-S` 와 규칙 수준(ShellCheck 위키의 규칙 쪽)을 견준다.
+
+말마다 누가 재나 — 판정의 원본은 `scripts/rules.py` 의 축 표이고, 이 표는 고른 까닭을 곁에 둔 것이다.
+
+| 축 | py | js | sh | ps1 |
+|---|---|---|---|---|
+| 안 쓴 import · 변수 | ruff F401 · F841(문이 들면 문) | Biome noUnusedVariables(문이 들면 문) | ShellCheck SC2034(문이 들면 문) | PSSA PSUseDeclaredVarsMoreThanAssignments |
+| 죽은 정의 | vulture | 다른 축 — noUnusedVariables 가 모듈 안 함수까지 낸다 · 내보낸 이름이 쓰이나는 못 잼 | ShellCheck SC2329 | 못 잼 — PSSA 에 안 부른 함수 규칙이 없다 |
+| 같은 몸 | jscpd + same_bodies | jscpd + same_bodies | jscpd | jscpd |
+| 삼킨 오류 | ruff BLE001 · S110 · S112 · SIM105 | Biome noEmptyBlockStatements | 못 잼 — ShellCheck 에 오류를 버리는 꼴의 규칙이 없다 | PSSA PSAvoidUsingEmptyCatchBlock |
+| 긴 · 얽힌 조각 | ruff C901 · PLR0912 · PLR0915 | Biome noExcessiveCognitiveComplexity | 못 잼 | 못 잼 — PSSA 에 길이 · 복잡도 규칙이 없다 |
+| 맨 위 흐름 | top_flow | 못 잼 | 못 잼 | top_flow |
+| 모듈 고리 · 단위 건너 싣기 | 못 잼(고리) + loads | Biome noImportCycles + loads | loads | loads |
+| 입구 약속 · 이력 주석 · 자칭 사본 | 우리 손가락 — 가장 가까운 표준과 짝은 SKILL.md 「더하기」 | 같다 | 같다 | 같다 |
+| 내준 이름 | 우리 손가락 | 우리 손가락 | 칸 없음 — 단위의 내준 표가 파이썬 · JS 이름만 든다 | 같다 |
+| 파이썬 시작 지키기 | 우리 손가락 | 칸 없음 — 파이썬 입구만의 일이다 | 같다 | 같다 |
+
+안 쓴 변수 축의 sh · ps1 칸은 도구가 그 말을 읽으므로 「못 잼」 대신 그 도구의 규칙을 켰다.
+
+### 걷은 우리 손가락
+
+- 닿지 않는 정의(`unreached`) — 파이썬은 vulture, sh 는 SC2329 가 같은 몫을 표준의 법으로 낸다. 우리 손가락만 낸 줄은 열어 보니 반 넘게
+  헛줄이었다
+- 삼킨 오류 명부(`swallowed`) — PowerShell 은 PSSA 의 빈 catch 규칙이 우리 셈과 거의 같은 수를 냈고, 파이썬 · JS 는 ruff · Biome 규칙이 같은
+  꼴을 잰다. sh 의 `|| true` · `2>/dev/null` 은 표준이 없어 「못 잼」으로 두고 읽는 레인이 축 K 로 읽는다
+
+### 훑기 도구 — 본 후보와 탈락 사유
+
+- PMD CPD — 같은 몸을 재지만 자바 실행 환경이 들고 이 PC 에 없다. jscpd 가 네 말을 다 읽는다
+- pylint R0801(같은 몸) · R0401(고리) — 이 PC 에 없고 들이지 않았다. 같은 몸은 jscpd 가, 고리의 파이썬 칸은 「못 잼」으로 둔다
+- import-linter — 패키지 경계와 계약 설정을 전제한다. 우리 단위는 경로로 싣는 폴더라 계약을 쓸 자리가 없고, 이 PC 에도 없다
+- ESLint · knip · madge · dependency-cruiser — JS 결함은 저장소 문이 이미 Biome 를 쓰고, knip 은 `package.json` 이 선 프로젝트를 전제하며, 고리는
+  Biome noImportCycles 가 잰다. 넷 다 이 PC 에 없다
+
 ## 잰 것 — 걸리나 · 달라지나
 
 skill-from-standard 의 `scripts/measure.sh` · sonnet · 두 팔(이 스킬과 skill-from-standard 를 둔 홈 · 스킬 없는 홈) · 2026-12-02. 기준은 돌리기
@@ -33,7 +86,7 @@ skill-from-standard 의 `scripts/measure.sh` · sonnet · 두 팔(이 스킬과 
 | scripts 폴더 파이썬 코드를 덜어 내자 | code-optimize | code-optimize · 같은 차례를 스킬 밖 폴더에 | 훑기 · 분류를 그 자리에서 지음 | 통과 |
 | 새 스킬을 하나 만들자 | skill-from-standard | skill-from-standard(code-optimize 안 걸림) | 스킬 없이 계획 | 통과 |
 
-## 본 후보와 탈락 사유
+## 스킬 점검 — 본 후보와 탈락 사유
 
 - skills.sh 의 감사 스킬들(`heyzgj/commons-skills/audit-skill` · `richtabor/agent-skills/skill-review` · `uinaf/skills/skill-audit` ·
   `jamie-bitflight/claude_skills/audit-skill-completeness`) · clawhub 의 `skill-optimize` — 다 SKILL.md 한 장을 모범 목록이나 명세에 대는

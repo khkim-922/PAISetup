@@ -44,7 +44,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 | 무엇 | 드는 것 | 왜 묻나 | 손으로 지울 때 |
 |---|---|---|---|
 | 도구 CLI | Claude Code CLI · Codex CLI · Copilot CLI · 안티그래비티 CLI | 설치 전부터 쓰던 것일 수 있습니다 | [남겨도 되는 것](#남겨도-되는-것) |
-| 문서 도구 | poppler · LibreOffice · pandoc · qpdf · lychee | 설치 전부터 쓰던 것일 수 있습니다 | [남겨도 되는 것](#남겨도-되는-것) |
+| 문서 도구 | poppler · LibreOffice · pandoc · qpdf | 설치 전부터 쓰던 것일 수 있습니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | Playwright 와 내려받은 브라우저 | Playwright · ~\AppData\Local\ms-playwright | 다른 도구도 쓸 수 있습니다 | [브라우저 MCP](#브라우저-mcp) |
 | 데스크탑 앱 | Claude 데스크탑 · Codex 데스크탑 · Antigravity 데스크탑 · GitHub Copilot 데스크탑 | 설치 전부터 쓰던 것일 수 있습니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | VS Code 확장 | 클로드 확장 · Codex 확장 · 안티그래비티 확장 | 설치 전부터 쓰던 것일 수 있습니다 | [남겨도 되는 것](#남겨도-되는-것) |

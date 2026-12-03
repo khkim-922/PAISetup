@@ -46,6 +46,8 @@ NO_FOLDER_WHY = "no-folder"   # 그 멈춤의 이름 — mail.py --json 의 why 
 # 찾을 자리의 이름 — 받은편지함 · 쓰는 사람이 지은 폴더 모두. 시스템 편지함처럼 「(」 로 시작해 쓰는 사람의 폴더 경로와 안 겹친다
 INBOX_PLACE, FOLDERS_PLACE = "($Inbox)", "(Folders)"
 EVERY_VIEW = (INBOX_PLACE, FOLDERS_PLACE, DRAFTS, SENT)   # --folder 를 안 준 찾기가 훑는 자리와 그 차례
+# 화면 이름 → 찾을 자리 — 이 손의 줄과 메일함 스캔의 줄은 시스템 편지함을 화면 이름으로 내니, --folder 로 그 이름을 받아도 같은 자리를 찾는다
+BOX_NAMES = {"받은편지함": INBOX_PLACE, **{name: box for box, name in SYSTEM_BOXES.items()}}
 
 
 class NotFound(Stop):
@@ -75,7 +77,7 @@ def find_mail(box, inbox, unid: str, folder: str | None, scan: int, *, first: st
 
 
 def find_mails(box, inbox, unids, folder: str | None, scan: int, *, first: str = "") -> list:
-    """unid 들의 목록 줄(Entry)을 준 차례대로 찾는다 — ``--folder`` 를 주면 그 폴더(``(Drafts)`` · ``(Sent)`` 도), 아니면
+    """unid 들의 목록 줄(Entry)을 준 차례대로 찾는다 — ``--folder`` 를 주면 그 폴더(``(Drafts)`` · ``(Sent)`` 도 · 화면 이름이면 ``BOX_NAMES``), 아니면
     받은편지함 · 폴더 · 임시보관함 · 보낸편지함 차례로(``sweep_order`` 의 무리마다 ``sweep_views``). ``first`` 는 그 보기들 가운데 끝까지
     먼저 훑을 하나다 — 거기서 찾은 메일은 그 보기의 줄로 선다. 하나라도 없으면 Stop.
     폴더 줄의 보낸 분 주소 · 받는 꼴은 ``AllMail`` 이 모든편지함에서 채운다.
@@ -83,6 +85,7 @@ def find_mails(box, inbox, unids, folder: str | None, scan: int, *, first: str =
     wanted = [u.strip().upper() for u in unids]
     for unid in wanted:
         unid_shape(unid)
+    folder = BOX_NAMES.get(folder, folder) if folder else folder
     got, left = swept(box, inbox, wanted, folder, scan, first=first)
     if left:
         missing = ", ".join(u for u in dict.fromkeys(wanted) if u in left)

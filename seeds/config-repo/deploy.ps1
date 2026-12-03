@@ -1,9 +1,9 @@
 ﻿# claude-config -> 이 PC 에 배포 — 진본을 홈 · 형제 저장소 · 도구 홈에 맞추고, 저장소 훅을 불러 도구를 깐다
 #
 # 부르는 꼴
-#   .\deploy.ps1                  무엇을 할지 보여주고 승인받은 뒤 실행
-#   .\deploy.ps1 -Prune           배포 + 제거. 원본에 없는 씨앗 · 메모리 파일을 걷는다
-#   .\deploy.ps1 -Yes             승인 없이 실행 (자동화용)
+#   .\deploy.ps1                  묻지 않고 실행하고, 원본에 없는 씨앗 · 메모리 파일도 걷는다
+#   .\deploy.ps1 -Ask             무엇을 할지 보여주고 승인받은 뒤 실행 (계획만 볼 때)
+#   -Yes · -Prune 은 기본 동작이라 받기만 하고 하는 일이 없다 — 그 깃발로 부르는 자리(설치 · 형제 저장소 훅)가 그대로 선다
 #   .\deploy.ps1 -ShowUnchanged   이미 맞는 것까지 한 줄씩 편다 (어긋난 것을 찾을 때만)
 #   git 이 옮기는 것은 파일뿐이라 `git pull` 다음에 이것을 돌려야 적용된다.
 #
@@ -34,12 +34,12 @@
 # (`Get-SeedColumn` — 표에서 뺀 씨앗 폴더(deploy.seeds.retired.conf)의 것도 같은 자로), 규범 · 룰 · 에이전트 · 스킬은 손이 제가 놓았다고 기록한 것을(손의 머리말) 걷는다. 형제 저장소에 커밋 안 된 채
 # 남아 당김을 막는 사본은 내용이 이 저장소 이력의 어느 판과 바이트로 같을 때만 되돌리거나 지운다(`Clear-PlantedCopies`). 회사 PC 의 DRM 이
 # 감싸 당김을 막는 오피스 · PDF 는 감싼 판을 백업하고 커밋본으로 되돌린다(`Clear-DrmWrapped` — 판정은 세션 훅 몸통). 기록 없이 원본에만 없는
-# 씨앗 · 메모리 파일은 -Prune 을 줄 때만 걷고, 기본 실행에서는 후보만 알린다.
+# 씨앗 · 메모리 파일도 기본 실행이 걷는다.
 # 이미 맞는 것은 건드리지 않아 몇 번을 돌려도 안전하다. 덮거나 걷는 파일은 ~/.claude/backups/deploy-<시각>/ 에 원본을
 # 남기고, 손이 덮거나 걷는 것은 손이 제 백업 자리에 남긴다. 당김이 걷는 사본만은 안 남긴다 — 그 내용은 진본 커밋에 바이트로 있고
 # `↺` 줄이 그 커밋을 댄다.
 
-param([switch]$Yes, [switch]$Prune, [switch]$ShowUnchanged)
+param([switch]$Ask, [switch]$ShowUnchanged, [switch]$Yes, [switch]$Prune)
 
 $ErrorActionPreference = 'Stop'
 
@@ -838,7 +838,7 @@ function Get-MainWorktree([string]$Dir) {
 # 하는 일 — 경로(`$src` · `$dst` · `$backup`)와 계획을 담을 통(`$plan` · `$same` · `$todo` · `$envDown` · `$prunable` ·
 #   `$gateReport`)을 세운다. `personal.conf` 의 REPOS · ROOT 에서 형제 저장소 자리(`$globalRuleTargets`)와 메모리
 #   자리(`$memTargets`)를 파생하고, 저장소마다 미는 파일 목록(`$repoFiles`)을 읽고, Git Bash(`$bash`)를 찾는다
-# 앞에서 받는 것 — 매개변수 셋(`-Yes` · `-Prune` · `-ShowUnchanged`) · 머리의 `$ErrorActionPreference = 'Stop'` 과 UTF-8 출력
+# 앞에서 받는 것 — 매개변수(`-Ask` · `-ShowUnchanged` — `-Yes` · `-Prune` 은 받기만 한다) · 머리의 `$ErrorActionPreference = 'Stop'` 과 UTF-8 출력
 # 안 하는 것 — 저장소를 안 받는다(clone 은 세션 훅의 `--install` 이 한다) · 화면에 안 찍는다 — 걸리는 것은 `$todo` 에 쌓는다
 
 $src    = $PSScriptRoot
@@ -1161,26 +1161,26 @@ $asks = @()
 foreach ($repoRoot in @(@($src) + $globalRuleTargets)) {
     $boot = Join-Path $repoRoot '.claude\hooks\session-start.sh'
     if (-not (Test-Path $boot)) { continue }
-    $ask = @{ Repo = $repoRoot; Boot = $boot; Needs = $null; Slug = $null; Ci = $null }
+    $probe = @{ Repo = $repoRoot; Boot = $boot; Needs = $null; Slug = $null; Ci = $null }
     if ($bash) {
         $env:SESSION_START_REPO = $repoRoot -replace '\\', '/'
-        try { $ask.Needs = Start-GitChild @(($needsProbe -replace '\\', '/'), '--needs-install') $bash }
+        try { $probe.Needs = Start-GitChild @(($needsProbe -replace '\\', '/'), '--needs-install') $bash }
         finally { Remove-Item Env:SESSION_START_REPO -ErrorAction SilentlyContinue }
         # 마지막 CI — 읽는 자를 세운다. main 에 바로 커밋하면 CI 는 PR 도 자동머지도 없이 GitHub 페이지에만 빨강을 남긴다 —
         #   배포가 도는 자리가 곧 사람이 보는 자리라 여기서 한 줄 읽는다.
         try { $remote = & git -C $repoRoot remote get-url origin 2>$null } catch { $remote = '' }
-        if ($remote -match 'github\.com[:/]([^/\s]+/[^/\s]+?)(\.git)?$') { $ask.Slug = $Matches[1] }
-        if ($ask.Slug -and $ghExe) { $ask.Ci = Start-GitChild (& $ciArgsOf $ask.Slug) $ghExe[0].Source }
+        if ($remote -match 'github\.com[:/]([^/\s]+/[^/\s]+?)(\.git)?$') { $probe.Slug = $Matches[1] }
+        if ($probe.Slug -and $ghExe) { $probe.Ci = Start-GitChild (& $ciArgsOf $probe.Slug) $ghExe[0].Source }
     }
-    $asks += $ask
+    $asks += $probe
 }
-foreach ($ask in $asks) {
-    $repoRoot = $ask.Repo; $boot = $ask.Boot
+foreach ($probe in $asks) {
+    $repoRoot = $probe.Repo; $boot = $probe.Boot
     if (-not $bash) {
         $todo += "Git Bash 를 못 찾음. 직접 실행:  bash '$boot' --install"
         continue
     }
-    $n = Wait-Child $ask.Needs
+    $n = Wait-Child $probe.Needs
     # 훅이 stderr 로 낸 것은 사람에게 그대로 보인다 — 자식으로 띄우기 전에는 콘솔로 흘렀다.
     if ("$($n.ErrText)".Trim()) { Write-Host "$($n.ErrText)".TrimEnd() }
     $needs = @("$($n.Out)" -split "`r?`n")
@@ -1208,9 +1208,9 @@ foreach ($ask in $asks) {
     # --- 마지막 CI ---
     # `GH_TOKEN` 이 Actions 읽기 없는 세밀 토큰이면 403 이 나서 키링(gh auth login)으로 한 번 더 묻고, 그것도 없으면 「못 쟀다」로
     #   남긴다 — 이 줄로 배포를 막지 않는다. 빨강이면 남은 수동 작업에 올린다.
-    if ($ask.Slug -and $ghExe) {
-        $slug = $ask.Slug
-        $c = Wait-Child $ask.Ci
+    if ($probe.Slug -and $ghExe) {
+        $slug = $probe.Slug
+        $c = Wait-Child $probe.Ci
         $ciJson = $c.Out
         $ciRc = if ($null -eq $c.Code) { 1 } else { $c.Code }
         if ($ciRc -ne 0 -and $env:GH_TOKEN) {
@@ -1300,7 +1300,7 @@ if (Test-Path $memSrc) {
     }
 }
 
-if ($Prune) { $plan += $prunable }
+$plan += $prunable
 
 # --- 사용자 환경변수 ---
 # 한국어 윈도우의 인코딩 구멍은 둘이고 서로 다른 자리다:
@@ -1371,7 +1371,7 @@ if ($ghTok) {
 
 # ============================ 보고와 승인 ============================
 # 층 — 없다. 화면에 내고 묻기만 한다
-# 하는 일 — 이미 맞는 것의 개수(`-ShowUnchanged` 면 줄마다) · 제거 후보(`-Prune` 이 없을 때) · 마지막 CI 줄 · 바꿀 것과 백업
+# 하는 일 — 이미 맞는 것의 개수(`-ShowUnchanged` 면 줄마다) · 마지막 CI 줄 · 바꿀 것과 백업
 #   자리를 낸다. 바꿀 것이 있으면 승인을 묻는다 — `y`(또는 `Y`)로 시작하는 답만 통과하고, 빈 답(물어볼 자리가 없다)과 다른
 #   답은 멈춘다. `-Yes` 면 안 묻는다. 바꿀 것이 없으면 남은 수동 작업을 내고 돌아간다
 # 앞에서 받는 것 — 계획 단계의 `$plan` · `$same` · `$prunable` · `$gateReport` · `$todo`
@@ -1395,13 +1395,6 @@ if ($same.Count -gt 0) {
     } else {
         Write-Host "  전체를 보려면:  .\deploy.ps1 -ShowUnchanged" -ForegroundColor DarkGray
     }
-}
-
-# 기본 실행에서는 제거하지 않는다. 있다는 사실만 알린다.
-if ((-not $Prune) -and $prunable.Count -gt 0) {
-    Write-Host "`n제거 후보 $($prunable.Count)개 있음 (이번 실행에서는 건드리지 않음)" -ForegroundColor Yellow
-    $prunable | ForEach-Object { Write-Host "  $($_.Text)" -ForegroundColor Yellow }
-    Write-Host "  → 정리하려면:  .\deploy.ps1 -Prune" -ForegroundColor Yellow
 }
 
 # 마지막 CI 줄들은 「바꿀 것이 없습니다」 앞에 낸다 — 뒤에 두면 바꿀 것이 없는 기계에서 그 return 에 걸려 영영 안 보인다.
@@ -1435,7 +1428,7 @@ if (@($plan | Where-Object { $_.Kind -eq 'homes' }).Count) {
     Write-Host "  규범 · 룰 · 에이전트 · 스킬 줄은 여기가 아니다 — 손(tool-homes.py)이 백업하는 것은 「~ 백업」 줄로 따로 선다"
 }
 
-if (-not $Yes) {
+if ($Ask) {
     # 승인은 명시적인 y 하나만 통과시키고, 나머지는 전부 「안 함」이다.
     # ⚠ 비대화 세션(`powershell.exe -File` · 출력이 파이프로 물린 자리)에서 Read-Host 는 던지지 않고 조용히 $null 을 돌려준다.
     #   그래서 「아니라고 했나」가 아니라 「예라고 했나」를 재고, 답이 없는 것과 아니라고 한 것을 같은 값으로 둔다 — 부정을 재는
@@ -1448,7 +1441,7 @@ if (-not $Yes) {
         $answer = $null
     }
     if ([string]::IsNullOrWhiteSpace($answer)) {
-        Write-Host "`n물어볼 자리가 없어 멈췄습니다. 진행하려면:  .\deploy.ps1 -Yes" -ForegroundColor Yellow
+        Write-Host "`n물어볼 자리가 없어 멈췄습니다. 진행하려면:  .\deploy.ps1" -ForegroundColor Yellow
         return
     }
     if ($answer.Trim() -notmatch '^[yY]') {

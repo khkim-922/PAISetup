@@ -38,10 +38,9 @@ MAX_DEPTH = 4                                   # 안쪽 명령을 다시 가르
 STATE_SCRIPTS = ('deploy.ps1', 'install.ps1', 'install.cmd', 'setup-remote.sh', 'build-dist.sh', 'tool-homes.py')
 STATE_NAME = re.compile(r'(?:^|[\\/.:])(%s)$' % '|'.join(re.escape(s) for s in STATE_SCRIPTS))
 # 읽기만 하는 판 — 그 스크립트가 아무것도 안 쓰는 깃발 · 부명령. 끊겨도 잃는 것이 없어 안 막는다(소문자로 견주고 PowerShell 의
-#   `-깃발:값` 은 `:` 앞까지). deploy.ps1 은 승인 스위치 없이는 계획만 찍고 묻는다 — `-Yes` 가 없는 판이 읽기다.
+#   `-깃발:값` 은 `:` 앞까지). deploy.ps1 은 `-Ask` 를 주면 계획만 찍고 묻는다.
 READ_ONLY_ARGS = {'install.ps1': ('-describe',), 'build-dist.sh': ('--check', '--touches', '--gate-only'),
-                  'tool-homes.py': ('check', '--dry-run')}
-PLAN_UNLESS = {'deploy.ps1': '-yes'}
+                  'tool-homes.py': ('check', '--dry-run'), 'deploy.ps1': ('-ask',)}
 
 # 앞붙이 — 뒤의 명령을 돌리는 말. 그 선택 가운데 값을 하나 받는 것 · 이름=값 꼴 · timeout 의 시간도 같이 걷는다
 PREFIX_CMDS = ('sudo', 'exec', 'nohup', 'time', 'command', 'builtin', 'nice', 'stdbuf', 'env', 'timeout', 'xargs', '&', '.', 'call')
@@ -519,7 +518,7 @@ def kill_by_name(pipe, i, dialect):
 
 def state_script(seg, dialect):
     """이 단이 실행하는 STATE_SCRIPTS 의 이름 — 도는 낱말이거나, 스크립트를 받아 돌리는 명령의 인자다. 읽기만 하는 판
-    (READ_ONLY_ARGS · PLAN_UNLESS)이거나 아니면 None."""
+    (READ_ONLY_ARGS)이거나 아니면 None."""
     k = effective(seg, dialect)
     if k is None:
         return None
@@ -535,8 +534,6 @@ def state_script(seg, dialect):
     name = m.group(1)
     args = [t.lower().split(':')[0] if t.startswith('-') else t.lower() for t, _ in seg[j + 1:]]
     if any(a in READ_ONLY_ARGS.get(name, ()) for a in args):
-        return None
-    if name in PLAN_UNLESS and PLAN_UNLESS[name] not in args:
         return None
     return name
 
