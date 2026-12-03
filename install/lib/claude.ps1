@@ -1,7 +1,7 @@
 ﻿#region 도구별 · Claude — 구독 로그인을 재고, 끝 검증이 Claude 홈 설정의 훅 등록을 되읽는다
 
 # Claude 구독 로그인이 섰나 — `claude auth status` 가 `"loggedIn": true` 를 내면 참이다. CLI 가 안 서거나 넘기면 거짓이다.
-#   `--version` 이 선 뒤 다시 부르는 자리라 `$ProbeCap` 울타리를 두르고(#26), 넘김은 `$script:ProbeTimedOut` 에 남아 부르는 자리가
+#   `--version` 이 선 뒤 다시 부르는 자리라 `$ProbeCap` 울타리를 두르고, 넘김은 `$script:ProbeTimedOut` 에 남아 부르는 자리가
 #   그 수로 「못 쟀다」를 가른다 — 거짓을 「로그인 안 됨」으로 읽어 창을 띄우지 않게.
 function Test-ClaudeLoggedIn {
   if (-not (Test-Runs 'claude' '--version')) { return $false }
@@ -39,7 +39,7 @@ function Get-HookHead([string]$Path) {
 #   우리 꼴은 표 머리의 hook 명령 꼴이다 — `<변수>="<폴더>"; [ -f "$<변수>/<껍데기>" ] || exit 0; . "$<변수>/<껍데기>"`(가드와 끝
 #   주석은 없어도 된다). 같은 항목에 든 남의 훅은 안 센다.
 # ⚠ **UserPromptSubmit 항목에는 matcher 키가 없어야 한다** — 그 이벤트는 matcher 를 안 받고, 키가 있으면 거는 자가 항목째
-#   걸러낸다(claude-config #120). 손이 고정으로 드는 규칙이라 머리말에 안 든다.
+#   걸러낸다. 손이 고정으로 드는 규칙이라 머리말에 안 든다.
 # `$Cfg` 는 `ConvertFrom-Json` 으로 읽은 홈 설정(못 읽었으면 $null)이다. 돌려주는 것 — Events(머리말의 이벤트) · Missing(우리 훅이
 #   없거나 그 훅이 껍데기 없는 폴더를 가리키는 이벤트) · BadMatcher(어긋난 matcher · 거름의 까닭) · Why(머리말을 못 읽은 까닭).
 function Get-ClaudeHookWiring($Cfg, [string]$Shell, [string]$KitShell) {

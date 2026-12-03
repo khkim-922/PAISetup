@@ -3,13 +3,13 @@
 # 표 한 줄(`$ToolAutoRun` — 「도구별 홈」 걸음)이 받는 꼴 — Label · Want · Path(설정 파일) · Under(그 안의 표 이름 · 맨 위면 빈 글) ·
 #   Set(심을 키와 값 · 순서대로) · Guard(있으면 사람이 정한 것으로 보는 키 · 없으면 Set 의 키) · Toml(참이면 TOML 맨 위 키) ·
 #   Need(심기 전에 그 자리에 그 값으로 서 있어야 하는 키 · JSON 줄만 — 표의 앞 줄이 심은 뒤에 재므로 같은 파일의 앞 줄을 먼저 둔다) ·
-#   Was(옛 판이 그 줄에 심던 키와 값 · JSON 줄만 — 서 있는 Guard 키가 꼭 이 키들이고 값도 같으면 우리 것이라 새 값으로 간다).
+#   Was(기존 설치본이 그 줄에 심던 키와 값 · JSON 줄만 — 서 있는 Guard 키가 꼭 이 키들이고 값도 같으면 우리 것이라 새 값으로 간다).
 # 심는 규칙은 하나다 — **Guard 의 키가 하나라도 서 있으면 그 줄을 통째로 둔다.** 한 줄의 키들은 그 도구의 스위치 하나라, 사람이
-#   하나만 정해 둔 자리에 나머지를 채우면 그 사람이 고른 적 없는 조합이 선다(claude-config 결정 0127). 예외는 Was 하나다 — 우리가
-#   심던 값을 바꾼 판에서, 옛 판이 심은 값을 사람 값으로 읽으면 새 값이 그 PC 에 끝내 안 닿는다(결정 0205).
+#   하나만 정해 둔 자리에 나머지를 채우면 그 사람이 고른 적 없는 조합이 선다. 예외는 Was 하나다 — 우리가
+#   심던 값을 바꾼 판에서, 기존 설정에 저장된 값을 사람 값으로 읽으면 새 값이 그 PC 에 끝내 안 닿는다.
 # 내는 것 — @{ Did = set · kept · skipped(Need 가 안 섰다) · broken · nopython · unmeasured(파이썬 물음이 울타리를 넘겼다 — 안 건드렸다) ·
 #   raced(쓰는 사이 다른 프로그램이 그 파일을 고쳤다 — 그 글을 둔다 · `Write-FileSafely`) · linked(그 파일이 링크다 — 안 썼다);
-#   Have = 서 있던 Guard 키와 값(「키 = 값」 글 · set 이면 Was 로 갈아 낀 옛 값) · Why = skipped · broken · unmeasured 의 까닭 ·
+#   Have = 서 있던 Guard 키와 값(「키 = 값」 글 · set 이면 Was 로 갈아 낀 저장된 값) · Why = skipped · broken · unmeasured 의 까닭 ·
 #   Probe = unmeasured 의 물음 }.
 #   화면 · 실패 줄은 부르는 쪽이 든다. 파일을 못 읽으면 안 건드린다 — 사람이 손댄 것이 거기 들어 있을 수 있다.
 # ⚠ 표인가는 `[System.Management.Automation.PSCustomObject]` 로 가른다 — `[pscustomobject]` 는 `[psobject]` 라 파이프에서 온 글 · 목록도
@@ -17,11 +17,11 @@
 function Set-ToolAutoRun($Row) {
   $guard = if ($Row.Guard) { @($Row.Guard) } else { @($Row.Set.Keys) }
   if ($Row.Toml) {
-    # 「python 이 서나」는 세 값으로 묻는다 — 못 잰 것(넘김 · 선 이름이 짐)을 「없다」로 읽지 않는다(결정 0141 · `Test-Runs` 곁말)
+    # 「python 이 서나」는 세 값으로 묻는다 — 못 잰 것(넘김 · 선 이름이 짐)을 「없다」로 읽지 않는다(`Test-Runs` 곁말)
     $tpy = Measure-Runs 'python' '--version'
     if ($tpy -eq 'unmeasured') { return @{ Did = 'unmeasured'; Probe = 'python --version'; Why = (Get-ProbeWhy 'python --version') } }
     if ($tpy -ne 'yes') { return @{ Did = 'nopython'; Why = 'python 이 실행되지 않음' } }
-    # `--version` 이 선 뒤 다시 부르는 자리라 울타리를 두른다 — 넘기면 못 잰 것이라 심지도 건너뛰지도 않는다(결정 0141)
+    # `--version` 이 선 뒤 다시 부르는 자리라 울타리를 두른다 — 넘기면 못 잰 것이라 심지도 건너뛰지도 않는다
     $tl = [IO.Path]::GetTempFileName()
     # `-I` — 작업 폴더의 `tomllib.py` 를 안 집는다(3.11 이 전제라 받는다)
     try { $trc = Invoke-LoggedCapped 'python' @('-I', '-c', 'import tomllib') $tl $ProbeCap -Quiet } finally { Remove-Item -LiteralPath $tl, "$tl.err" -ErrorAction SilentlyContinue }

@@ -5,7 +5,7 @@
 
 
 # 이 자리에서 VS Code 가 필수인가 — 사내는 VS Code 가 주 무대라 참이다. 「준비」의 「자리」 칸이 참이면 VS Code 칸을 꺼도 깔고(기록은
-#   사람이 고른 값 그대로 둔다), `-Describe` 가 `vscode|required` 로 내 설치 창의 칸을 켠 채 잠근다(PAISetup #46 ④).
+#   사람이 고른 값 그대로 둔다), `-Describe` 가 `vscode|required` 로 내 설치 창의 칸을 켠 채 잠근다.
 function Test-VsCodeRequired([string]$Site) {
   return ($Site -eq 'inside')
 }
@@ -62,7 +62,7 @@ function Read-CertFile([string]$Path) {
 # ── Node 에 신뢰를 잇는다 — **새 신뢰를 만드는 것이 아니라 있는 것을 파생한다** ──────
 # 윈도우 신뢰 저장소가 이 PC 의 신뢰 진본인데 Node 는 제가 안고 다니는 CA 목록만 본다 — TLS 를 가로채는 망에서 브라우저 · git ·
 #   파워셸은 멀쩡한데 `code --install-extension` 과 `npm` 만 죽는다. Node 에게 알려주는 자리가 `NODE_EXTRA_CA_CERTS` 하나다
-#   (런타임마다 제 신뢰 목록을 드는 같은 병의 Node 갈래 — 파이썬은 `truststore` 가 든다 · 결정 0016, git 은
+#   (런타임마다 제 신뢰 목록을 드는 같은 병의 Node 갈래 — 파이썬은 `truststore` 가 든다, git 은
 #   `http.sslBackend=schannel` 로 저장소를 본다).
 # 검증을 끄지 않는다 — 그 변수는 기본 목록에 더한다. VS Code 의 `http.proxyStrictSSL: false` 는 검증 자체를 없애므로 안 쓴다.
 # 판정은 사건(「가로채였나」)이 아니라 상태로 한다 — 잰 뿌리를 이 PC 가 이미 신뢰하나. 신뢰하면 담고, 아니면 안 담고 이름을 대

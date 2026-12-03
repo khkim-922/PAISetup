@@ -8,12 +8,12 @@ $Products = @(
   @{ Key='claude';      Label='Claude';      Default=$true  }
   @{ Key='codex';       Label='Codex';       Default=$true  }
   @{ Key='antigravity'; Label='구글 Antigravity'; Default=$true  }
-  # 기본이 꺼져 있다 — 파일럿이라 켜는 사람만 받는다(이슈 #16). 데스크탑 앱과 CLI 에 한 줄씩 들고 확장 표에는 없다.
+  # 기본이 꺼져 있다 — 파일럿이라 켜는 사람만 받는다. 데스크탑 앱과 CLI 에 한 줄씩 들고 확장 표에는 없다.
   # 사내 지원 전 — 지원되면 any 로
   @{ Key='copilot';     Label='GitHub Copilot'; Default=$false; When='offsite' }
 )
 # 걷은 제품 이름 — 지난 설치가 고른 값(로그온 자동 실행이 든 `-Pick`)에 남아 들어온다. 「준비」의 「고른 제품」 칸이 이 이름을
-#   말없이 빼고, 「모르는 제품 이름」 노란 줄은 이 목록 밖의 이름에만 선다(claude-config 결정 0136).
+#   말없이 빼고, 「모르는 제품 이름」 노란 줄은 이 목록 밖의 이름에만 선다.
 $RetiredProducts = @('gemini')
 # 제작자 세트를 받는 도구 — 도구 이름(`-PersonalFor` · `PAISETUP_PERSONAL` 에 드는 글자) · 그 도구의 홈이 서는 제품 · 화면 글자.
 #   「제작자 세트를 받을 도구」 칸이 이 표로 고른 도구를 가르고, `-Describe` 가 `personal|도구|제품|글자` 줄로 내 설치 창이 칸을 짓는다.
@@ -33,7 +33,7 @@ $PersonalTools = @(
 #    `{line}` 을 `3.14` 로, `{line_nodot}` 을 `314` 로 채운다(`Set-RowLine` — CPython 의 `py_version_nodot` 꼴). 못 받으면 그 줄을 뺀다.
 #    `VerArgs` — 판을 찍는 인자가 `Arg` 와 다를 때(`Get-Ver`). `Arg` 는 「도나」를 재고, 판 글자는 이 인자로 읽는다.
 #
-# ── 길 목록(`Ways`) — **세 표(`$Apps` · `$DesktopApps` · `$Clis` 의 winget 줄)가 같은 꼴로 든다** (claude-config 결정 0180) ──
+# ── 길 목록(`Ways`) — **세 표(`$Apps` · `$DesktopApps` · `$Clis` 의 winget 줄)가 같은 꼴로 든다** ──
 #   깔 때는 앞에서부터 차례로 가고, 앞길이 지면 다음 길이다. 안 적으면 `@(@{ Via = 'winget' })` 하나다.
 #   · `@{ Via = 'winget' }` — 행의 `Id`(데스크탑 앱은 `Source` 도)로 winget 이 깐다
 #   · `@{ Via = 'vendor'; … }` — 벤더 주소에서 받아 깐다. `Read` 가 있으면 벤더의 최신 판을 읽는 길이고(아래), 없으면 판 없는 고정 주소
@@ -72,14 +72,14 @@ $Apps = @(
                SilentArgs=@('/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/MERGETASKS=!runcode') }
             @{ Via='winget' }) }
   # `Scope='machine'` — winget 이 이 꾸러미에 고르는 설치본이 기계 범위(MSI)라 승격이 든다. 승인 창이 뜨는 PC 의 무인 판에서는
-  #   안 걸고 노란 줄로 미루고, 승격이 안 서는 PC 에서는 안 건다(`Test-ElevationDoor` · 결정 0146 의 VC++ 규칙과 같은 자 · PAISetup #34 ③)
+  #   안 걸고 노란 줄로 미루고, 승격이 안 서는 PC 에서는 안 건다(`Test-ElevationDoor` 의 VC++ 규칙과 같은 자)
   @{ Name='Node.js';    Id='OpenJS.NodeJS.LTS';          Cmd='node';   Arg='--version'; Need='core'; Scope='machine'
      Dirs=@("$env:ProgramFiles\nodejs") }
   @{ Name='Git';        Id='Git.Git';                    Cmd='git';    Arg='--version'; Need='dev'
      Dirs=@("$env:ProgramFiles\Git\cmd") }
   # 판 줄은 값 파일의 `#python-version` 이 든다 — 진본은 설정 저장소의 전역 도구 선언이고 뽑는 자가 싣는다. winget 에는 판 없는 CPython
   #   id 가 없어 Id 도 그 줄로 짓는다.
-  # `VerArgs` — DRM(Fasoo)이 프로세스 초기화를 가로채는 PC 에서 `--version` 의 글자가 자주 사라지고 종료 0 만 남는다(#32). 인터프리터가
+  # `VerArgs` — DRM(Fasoo)이 프로세스 초기화를 가로채는 PC 에서 `--version` 의 글자가 자주 사라지고 종료 0 만 남는다. 인터프리터가
   #   다 선 뒤의 출력은 안 잃어 판은 `-c` 로 찍는다. 「도나」는 종료 코드라 `Arg` 그대로다.
   # 벤더 길 — 설치본은 사용자 범위(`InstallAllUsers=0`)이고 winget 의 설치본과 같은 UpgradeCode 라 깔린 판 위에서 제자리로 오른다. 무음
   #   인자는 winget 이 그 설치본에 주는 것이다.
@@ -94,7 +94,7 @@ $Apps = @(
      Dirs=@("$env:ProgramFiles\GitHub CLI") }
 )
 
-# ── 확장과 CLI — **목록이 진본이다.** 깔 때도 끝에 잴 때도 이 두 표에서 판다 (결정 0041 · 0045) ──
+# ── 확장과 CLI — **목록이 진본이다.** 깔 때도 끝에 잴 때도 이 두 표에서 판다 ──
 # 어디서나 깐다(행의 `When='offsite'` 는 사외에서만) — 자리가 가르는 것은 대개 프로그램이 아니라 그 뒤에 무엇으로 붙나다. 사내는 회사 키 · 설정 틀 · 프록시로
 #   게이트웨이에 붙고(`$wantCodex` · `$wantAgy`), 사외는 각자 로그인(Codex 는 ChatGPT · 안티그래비티는 Google)으로 쓴다.
 # Codex 확장은 CLI 의 `~/.codex/config.toml` 을 같이 읽어 게이트웨이를 탄다. 사용자 정의 프로바이더에서 CLI 와 다르게 구는
@@ -121,7 +121,7 @@ $Extensions = @(
 #   winget(`Google.AntigravityCLI`)이 받는다. 설치 스크립트는 안 돌린다 — 그 스크립트는 한 연결로 받고, 우리는 같은 파일을 나눠 받는다.
 #   깔린 뒤 올리기는 `agy update`(제 갱신기 · 제 지문을 재고 묻지 않고 돈다)가 든다 — `Upgrade` 칸.
 #   ⚠ **winget 으로는 못 올린다** — agy 는 돌 때 제 손으로 `agy.exe` 를 갈아 끼우고(곁에 `agy.exe.<수>.old`), winget 은 장부의 지문과
-#   다른 휴대용 파일을 「바뀌었다」(`0x8a150057`)로 보고 받은 판을 버린다. 장부의 판도 처음 깐 판에 머물러 「올릴 것」에 늘 뜬다(PAISetup #58).
+#   다른 휴대용 파일을 「바뀌었다」(`0x8a150057`)로 보고 받은 판을 버린다. 장부의 판도 처음 깐 판에 머물러 「올릴 것」에 늘 뜬다.
 #   VS Code 의 안티그래비티 확장이 받는 `agy` 는 PATH 에 안 서므로 확장을 깐 기계도 이 줄을 건너뛰지 않는다(같은 것을 두 번
 #   받는다 — 줄이려면 제품 칸을 끈다).
 # `Upgrade` — 깔린 CLI 를 무엇이 올리나. 안 적으면 winget 「올릴 것」 목록이다(`Get-UpgradeRoute`). `@{ Via = 'updater'; Args }` 는 그 명령
@@ -135,7 +135,7 @@ $Clis = @(
   #   (`…\WinGet\Packages\Google.AntigravityCLI_…\agy.exe`)에 두고 그 자리를 사용자 PATH 에 심는다.
   # `Back` — 「CLI」 걸음이 이 행을 숨은 자식(`Start-RowChild`)으로 띄워 두고 거둔다. 폴더를 심는 행(`PathDir` — 이 행도 든다)은 「Claude
   #   플러그인」 걸음 끝에서, 안 심는 행은 끝 검증이 처음 쓰므로 「마무리」 끝에서 거둔다. 회사 영속 PC 에서
-  #   이 한 행이 550초 넘게 걸렸고(2026-11-09), 그 사이 뒤 걸음은 `agy` 를 안 부른다 — 회사 설정 · 훅 · 허용 규칙은 파일만 쓴다.
+  #   오래 걸릴 수 있는 행은 뒤 걸음과 겹쳐 돌려 설치가 멈추지 않게 한다 — 회사 설정 · 훅 · 허용 규칙은 파일만 쓴다.
   #   이 칸을 다는 행의 조건: 뒤 걸음이 그 명령을 안 부르고, 설정 저장소의 세션 훅이 같은 도구를 따로 깔지 않는다(lychee 는 훅이
   #   winget 사본이 없으면 제 사본을 깐다). 기계 범위 행도 된다 — 승인 문은 자식이 부모와 같은 답을 낸다(요청의 `Yes` · `NoLaunch`).
   # 처음 깔 때는 공식 판 목록(공식 설치 스크립트가 읽는 그 JSON)의 실행 파일을 직접 받는다 — 2백 MB 넘는 한 파일이라 받는 손이 여러
@@ -151,22 +151,22 @@ $Clis = @(
                Exe=@{ Dir="$env:LOCALAPPDATA\agy\bin" }; Local=@("$env:USERPROFILE\.gemini\bin\agy.exe")
                Signer='Google LLC' }
             @{ Via='winget' }) }
-  # 이 줄은 자리를 안 가린다(결정 0045 · 0093) — 사내에서 안 까는 것은 제품 표의 `When` 이 든다. Codex · Copilot 맡기기가 Copilot 을
+  # 이 줄은 자리를 안 가린다 — 사내에서 안 까는 것은 제품 표의 `When` 이 든다. Codex · Copilot 맡기기가 Copilot 을
   #   쓰나는 자리 값 `CC_BG_AGENTS` 를 읽는 래퍼의 몫이다. winget 의 `GitHub.Copilot` 은 이름이 비슷한 딴 물건이라 npm 꾸러미로 받는다.
   @{ Key='copilot'; Pkg='@github/copilot';          Cmd='copilot'; Label='Copilot CLI' }
   # 브라우저 MCP 의 꾸러미 — 고른 제품이 `For` 가운데 하나라도 있으면 깐다. 그 제품들에 다는 서버(`playwright mcp`)가 이 전역
-  #   꾸러미에 들어 있다(claude-config 결정 0149). 브라우저 받기와 등록은 「도구별 홈」 걸음의 「브라우저 MCP」 칸이 든다.
+  #   꾸러미에 들어 있다. 브라우저 받기와 등록은 「도구별 홈」 걸음의 「브라우저 MCP」 칸이 든다.
   @{ Key='playwright'; Pkg='playwright'; Cmd='playwright'; Label='Playwright (브라우저 MCP)'; For=@('claude','codex','antigravity','copilot') }
   # Claude Code 의 Read 가 PDF 를 열 때 페이지를 그림으로 그리는 손 — poppler 의 `pdftoppm`. 없으면 Read 가 「pdftoppm is not installed」로
-  #   지고, 사내 게이트웨이는 `document` 블록을 삼키므로 PDF 가 모델에 보이는 길은 그림뿐이다(claude-config #193 ③㉡ · 회사 실측
-  #   2026-10-18). 사용자 범위라 승인이 안 든다. 공식 pptx 스킬이 덱을 그림으로 보는 길의 뒷손이기도 해서, 그 스킬이 서는 Codex ·
+  #   지고, 사내 게이트웨이는 `document` 블록을 삼키므로 PDF 가 모델에 보이는 길은 그림뿐이다.
+  #   사용자 범위라 승인이 안 든다. 공식 pptx 스킬이 덱을 그림으로 보는 길의 뒷손이기도 해서, 그 스킬이 서는 Codex ·
   #   안티그래비티를 고른 PC 에도 깐다.
   #   ⚠ `Arg='-v'` — pdftoppm 은 `--version` 을 모르는 옵션으로 받아 0 아닌 값을 내니, 그 자로 재면 「못 쟀다」로 접혀 영영 안 깔린다.
   #   벤더 길 — GitHub 릴리스의 zip 을 고정 자리에 푼다. zip 안의 폴더 이름이 판마다 바뀌어(`poppler-<판>`) 그대로 풀면 PATH 줄이 판마다
   #   갈리므로, 그 폴더를 `Dir` 하나로 옮겨 PATH 는 `PathDir` 한 줄로 둔다(아래 LibreOffice 줄의 `PathDir` 와 같은 손이 심는다).
   #   `Unsigned` — 실행 파일에 서명이 없다. winget 사본도 같은 자산의 해시를 옮겨 적을 뿐이라, 벤더 길의 울타리는 그 자산을 https 로
   #   받는 것이다.
-  #   `RetireWinget` — winget 사본은 패키지 폴더(판 폴더)를 사용자 PATH 에 심어 두어, 새 줄을 끝에 덧대면 옛 `pdftoppm` 이 이긴다. 그래서 이
+  #   `RetireWinget` — winget 사본은 패키지 폴더(판 폴더)를 사용자 PATH 에 심어 두어, 새 줄을 끝에 덧대면 기존 `pdftoppm` 이 이긴다. 그래서 이
   #   길로 더 높은 판을 세우고 그 사본이 도는 것을 잰 뒤에는 이 행의 winget 꾸러미(`Id`) 하나를 걷는다 — 「프로그램은 지우지 않는다」의
   #   예외다(`Remove-WingetCopy`).
   #   `NeedsVcRuntime` — winget 매니페스트가 드는 짝(VC++ 런타임)을 벤더 zip 은 안 싣는다. 그 런타임이 없는 PC 에서 새 사본을 재면 로더의
@@ -179,7 +179,7 @@ $Clis = @(
                Unsigned='실행 파일에 서명이 없다 — GitHub 릴리스 자산을 https 로 받는다' }
             @{ Via='winget' }) }
   # 공식 pptx 스킬이 덱을 그림으로 보는 길(soffice → PDF → pdftoppm)의 앞 손 — LibreOffice 의 `soffice`. 그 스킬이 이 이름을 PATH 에서
-  #   부르고, 회사 PC 에서 LibreOffice 가 쓴 PDF 는 10분까지 DRM 에 안 감겼다(claude-config #204 · 결정 0172). 공식 pptx 스킬이 서는
+  #   부르고, 공식 pptx 스킬이 서는 제품(Claude 는 공식 플러그인 · Codex · 안티그래비티는 짐의 스킬)마다 깐다.
   #   제품(Claude 는 공식 플러그인 · Codex · 안티그래비티는 짐의 스킬)마다 깐다.
   #   `Scope='machine'` — winget 이 이 꾸러미에 내는 설치본이 기계 범위(MSI)뿐이라 승격이 든다. 문은 `$Apps` 의 같은 칸과 같다.
   #   `PathDir` — winget 도 그 MSI 도 이 자리를 PATH 에 안 심는다. 배선(`Update-RuntimePath`)이 이 창 끝에, 마무리의 「사용자 범위
@@ -231,7 +231,7 @@ $Clis = @(
   #   파일의 `#pip-packages` 에 실려 「공용 자산」의 파이썬 패키지와 함께 깔린다. 손으로 적으면 선언에만 더한 도구가 이 PC 에서 조용히 빠진다.
 )
 # npm 이 전역에 깐 CLI 가 서는 자리 — 배선(`Update-RuntimePath`)이 이 창에 태우고, 마무리의 「사용자 범위 명령 자리」가 새 터미널의
-#   PATH 에 심고, 끝 검증이 거기서 잰다(claude-config 결정 0143 · PAISetup #30 ② · #56). 세 자리가 이 한 값을 읽는다.
+#   PATH 에 심고, 끝 검증이 거기서 잰다. 세 자리가 이 한 값을 읽는다.
 # 값은 npm 에 묻는다(`Update-NpmGlobalDir` — `npm prefix -g`). 사람이 `npm config set prefix` 를 했거나 Node 가 다른 길(nvm 류 · 다른
 #   계정의 MSI)로 선 PC 는 npm 의 기본 자리와 갈린다. 아래 줄은 묻기 전 · 못 물은 판의 물러설 값(npm 의 윈도 기본 자리)이고, 끝 검증은
 #   못 물은 판을 「못 쟀다」로 찍는다.
@@ -245,15 +245,15 @@ $NodeHomeModules = if ($env:USERPROFILE) { Join-Path $env:USERPROFILE '.node_mod
 #   훅의 재는 법과 같다). 이름은 첫 인자로 받는다.
 $NodeResolveCode = "require('module').createRequire(require('path').parse(process.execPath).root + 'noop.js').resolve(process.argv[1])"
 
-# ── VC++ 런타임 — 파이썬의 C++ 확장이 싣는 `msvcp140.dll` (claude-config 결정 0146) ─────────────────────────
-# markitdown → magika → onnxruntime 의 확장 모듈이 이 런타임을 싣는다 — 판이 낮으면 `import` 하는 순간 파이썬이 죽는다(PAISetup #30).
+# ── VC++ 런타임 — 파이썬의 C++ 확장이 싣는 `msvcp140.dll` ─────────────────────────
+# markitdown → magika → onnxruntime 의 확장 모듈이 이 런타임을 싣는다 — 판이 낮으면 `import` 하는 순간 파이썬이 죽는다.
 #   공식 재배포 패키지를 winget 으로 받는다. 기계 범위라 관리자 승격이 든다(`Get-ElevationGo`).
 $VcRuntime = @{ Name = 'VC++ 런타임'; Id = 'Microsoft.VCRedist.2015+.x64'; Dll = 'msvcp140.dll' }
-# 받아들이는 가장 낮은 판 — 14.40 에서 STL 의 `std::mutex` 꼴이 바뀌어, 그 뒤 도구로 지은 모듈을 그보다 옛 런타임에서 돌리면 초기화 중에 죽는다.
+# 받아들이는 가장 낮은 판 — 14.40 에서 STL 의 `std::mutex` 꼴이 바뀌어, 더 낮은 런타임에서 도구 모듈을 돌리면 초기화 중에 죽는다.
 #   설치 창의 「올리기」 칸 글자는 이 값을 `-Describe` 의 `vcruntime-min|` 줄로 받는다. `-NoUpgrade` 칸별 설명은 이 판을 글자로 든다 —
 #   옮기면 그것도 고친다.
 $VcRuntimeMin = [version]'14.40'
-# winget · 설치본이 낸 값 가운데 뜻이 정해진 것(결정 0146 — winget 「Return codes」 · Windows Installer 오류 값). 올랐나는 파일의 판이
+# winget · 설치본이 낸 값 가운데 뜻이 정해진 것( — winget 「Return codes」 · Windows Installer 오류 값). 올랐나는 파일의 판이
 #   가르고, 이 값들은 안 오른 까닭의 말만 고른다.
 $VcRedistRcReboot    = @(3010, 1641, 0x8A150109, 0x8A15010A, 0x8A15010B)   # 다시 시작해야 끝난다 · 다시 시작한 뒤 다시 깐다
 $VcRedistRcCancelled = @(1602, 1223, 0x8A15010C, 0x800704C7)                # 사람이(승인 창에서) 물렸다
@@ -270,10 +270,10 @@ $WGOpts = @('--exact','--silent',
             '--accept-package-agreements','--accept-source-agreements','--disable-interactivity')
 $WG = @('--source','winget') + $WGOpts
 # winget 이 「입력 조건과 일치하는 설치된 패키지를 찾을 수 없다」로 끝난 값(`APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND`). `winget list`
-#   의 0 아닌 값 가운데 이것만 「없다」다 —소스를 못 열었거나(인증서 `0x8A15005E`) 그 밖으로 진 값은 「못 쟀다」다(결정 0145).
+#   의 0 아닌 값 가운데 이것만 「없다」다 —소스를 못 열었거나(인증서 `0x8A15005E`) 그 밖으로 진 값은 「못 쟀다」다.
 $WingetNotInstalled = 0x8A150014
 
-# ── 데스크탑 앱의 짝으로 먼저 서야 하는 런타임 — **있으면 안 깐다** (PAISetup #16 · 결정 0059) ──────────────────
+# ── 데스크탑 앱의 짝으로 먼저 서야 하는 런타임 — **있으면 안 깐다** ──────────────────
 # ⚠ **`Test-DesktopApp` 으로 못 잰다 — 레지스트리에 묻는다.** WebView2 는 GUI 앱이 아니라 런타임이라 시작 메뉴(`Get-StartApps`)에
 #   안 서고, `winget list` 는 찾기는 하는데 이름과 판을 Edge 의 것으로 낸다. 레지스트리가 WebView2 를 찾는 앱이 실제로 보는
 #   자리다. 기계 자리와 사용자 자리를 둘 다 본다(설치 갈래가 둘이다).
@@ -313,12 +313,12 @@ $TlsHosts = @(
 #     판과 견주고 MSIX 로 올린다(`Update-MsixApp`). winget 목록과는 견주지 않는다 — 번호 체계가 달라 「최신」이 거짓이 된다
 # `App` — 시작 메뉴에 뜨는 이름(띄울 때 찾는 글자). 패키지 id 와 다른 것을 가리켜 따로 적는다 — 스토어 제품은 id 가
 #   `9PLM9XGG6VKS` 꼴이라 거기서 팔 것이 없다.
-# 「깔렸나」는 시작 메뉴 이름(`App`) → 윈도우의 설치 목록 → winget 목록 차례로 묻는다(`Measure-DesktopApp` · 결정 0145).
+# 「깔렸나」는 시작 메뉴 이름(`App`) → 윈도우의 설치 목록 → winget 목록 차례로 묻는다(`Measure-DesktopApp`).
 #   설치 목록의 자는 행이 든다:
 #     · `Reg`  — 레지스트리 `Uninstall` 의 `DisplayName` 에 거는 `-like` 꼴. 「있다」만 세운다(이름은 벤더가 바꾼다)
 #     · `Appx` — 스토어 꼴 앱의 꾸러미 가족. 「있다」도 「없다」도 세우고, 이 행에는 winget 목록을 안 묻는다
 #   둘 다 없는 행은 시작 메뉴와 winget 목록이 잰다.
-# `When` — 언제 까나는 행이 든다(이슈 #16 · 결정 0059). 게이트웨이를 물어야 쓸모가 있나는 앱의 성질이라서다. 값 파일의
+# `When` — 언제 까나는 행이 든다. 게이트웨이를 물어야 쓸모가 있나는 앱의 성질이라서다. 값 파일의
 #   `#desktop-app` 은 전체 스위치로 남는다(없으면 아무것도 안 깐다).
 #     · `offsite` — 사외로 판정될 때만. 게이트웨이를 물어야 쓸모가 있는 앱들. 안 적으면 이 값이다
 #     · `any`     — 자리를 안 가린다. 제 인증으로 서는 앱
@@ -334,7 +334,7 @@ $DesktopApps = @(
   #   받는 손(.NET)에 열린 것은 MSIX 주소(`$ClaudeMsixLatest`) 하나이고(exe · setup 주소는 403), 그 넘김이 가리키는 판 폴더에 같은 이름의
   #   Squirrel 설치본(`…/releases/win32/x64/<판>/Claude-<지문>.exe`)이 나란히 선다(`Sibling`). 그 설치본은 winget 매니페스트의 exe 설치본과
   #   같은 꼴 · 같은 무음 인자(`--silent`)다. 판을 넘김 주소의 경로에서 읽으므로 한 번에 최신 판이 선다 — winget 은 매니페스트에 박힌
-  #   옛 판을 깔아 갱신기가 곧바로 한 번 더 받게 된다. 벤더 길이 지면(곁 파일이 없다 · 서명이 다르다) winget 이다. 서명자는 Claude 의
+  #   기존 설치본을 깔아 갱신기가 곧바로 한 번 더 받게 된다. 벤더 길이 지면(곁 파일이 없다 · 서명이 다르다) winget 이다. 서명자는 Claude 의
   #   MSIX 꾸러미 게시자 · Claude Code CLI 의 서명자와 같은 이름이다.
   #   MSIX 파일로는 깔지 않는다 — 관리자 승인이 드는 꾸러미 서비스를 싣고, 설정 자리가 Squirrel 꼴과 갈린다. 깔린 앱의 판은 갱신기가 공식
   #   배포 주소에서 따라간다. 공식 배포 주소는 그 갱신기가 읽는 공개 목록(`RELEASES`)이 선 자리다 — 앱이 제 안에서 쓰는 주소는 기기 값이
@@ -433,7 +433,7 @@ $Steps = @(
 #   `Launch` — 끝에 앱을 다시 여나. 환경을 바꾼 묶음만 연다 — 이미 뜬 창은 새 환경을 안 문다.
 #   `Record` — 지난번에 고른 것의 기록 위에서만 도나(바꾸기). 걷어내기는 기록이 없는 PC 에서도 돈다.
 # 키 묶음에 「사내 연결」이 드는 것은 실제 키로 게이트웨이에 묻는 끝 검증이 그 걸음이 세운 프록시를 지나고 주소가 바뀌면 프록시 포트도
-#   바뀌어서다. 「Claude 홈 설정」은 사외 판에서 홈 settings.json 의 env 로 미는 주소 · 모델과 옛 키 사본을 맞춘다.
+#   바뀌어서다. 「Claude 홈 설정」은 사외 판에서 홈 settings.json 의 env 로 미는 주소 · 모델과 저장된 키 사본을 맞춘다.
 # 걷어내기 묶음은 칸을 끈 도구의 것을 걷는 손이 든 걸음이다 — 고른 것을 다 끄고 돌리면 그 손들이 우리 것을 걷는다. 그래서 걸음에 심는
 #   자리를 더하면서 칸을 껐을 때 걷는 손을 같이 지으면 걷어내기에도 저절로 든다. 프로그램 · 확장 · 앱 · CLI · 공용 자산 · 설정 저장소 ·
 #   플러그인 걸음은 까는 걸음이라 안 돈다. 그 길로 안 걷히는 것은 끝 걸음 「걷어내기」가 든다.
