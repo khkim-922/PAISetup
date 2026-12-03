@@ -34,7 +34,7 @@ function Restore-Winget {
     [bool](Get-Command winget -ErrorAction SilentlyContinue)
   }
   # 갈래마다 걸린 초를 세부 기록에 한 줄로 남긴다(`Add-RunSpan`) — 갈래의 `finally` 가 부르므로 되살린 갈래 · 진 갈래 · 던진 갈래가 다
-  #   한 줄씩이다. 갈래의 이름이 그 줄의 이름이다 — 차례가 바뀌어도 회차끼리 견줄 수 있게 번호를 안 단다(PAISetup #69).
+  #   한 줄씩이다. 갈래의 이름이 그 줄의 이름이다 — 차례가 바뀌어도 회차끼리 견줄 수 있게 번호를 안 단다.
   $tier = { param([string]$What, [string]$Said, $Sw) try { Add-RunSpan "winget 복구 $What" $Said $Sw.Elapsed.TotalSeconds } catch { } }
 
   # GitHub 릴리스에서 받아 깐다
@@ -161,13 +161,13 @@ function Test-UpgradeRow([string]$Text, [hashtable]$App) {
 }
 
 # 할 일을 가른다 — 설치 갈래(프로그램 · 데스크탑 앱 · npm CLI · winget CLI · VS Code 확장)가 다 이 한 자리에 묻는다. 갈래마다
-#   다른 것은 재는 손과 하는 손뿐이다(claude-config 결정 0145).
+#   다른 것은 재는 손과 하는 손뿐이다.
 #   받는 것 — `$Installed` 깔렸나(`yes` · `no` · `unmeasured`) · `$Current` 깔린 판 · `$Latest` 최신 판(빈 글자는 「모른다」) ·
 #     `$Listed` 맨 앞에서 한 번에 받은 「올릴 것」 목록의 답(`$true` 목록에 있다 · `$false` 목록을 받았는데 없다 · `$null` 못 받았거나
 #     그 목록에 안 묻는 갈래) · `$CanAsk` 판을 모를 때 그 도구에 올리기를 물어도 되나(winget `upgrade` 와 `code --update-extensions`
 #     는 판을 안 내린다 · npm 은 묻는 것이 곧 다시 받기다) · `$NoUpgrade` 올리기를 안 하는 판(`-NoUpgrade` · 올릴 도구가 없다 · 그 행이
 #     안 올린다)
-#   내는 것 — `hold` 손대지 않는다(「안 한 걸음」 · 결정 0141) · `install` 깐다 · `present` 있음 · `latest` 최신 · `upgrade` 올린다 ·
+#   내는 것 — `hold` 손대지 않는다(「안 한 걸음」) · `install` 깐다 · `present` 있음 · `latest` 최신 · `upgrade` 올린다 ·
 #     `upcheck` 올릴 것이 있는지 모르는 채 묻는다 · `keep` 깔린 것을 두고 노란 줄로 말한다
 # ⚠ **`install` 은 `no` 에서만 난다.** 깔린 것 위에 새로 깔면 그 도구 목록의 판으로 간다 — 그 판은 앱이 스스로 올린 판보다 늦을 수
 #   있어 앱을 내린다. 모르는 값도 `hold` 다.
@@ -443,7 +443,7 @@ function Measure-VendorMirrors([string[]]$Urls) {
 #   못 읽었거나, 지문이 없거나, 잰 곳이 다 0 이면 `$null` 이다(부르는 쪽이 다음 길로 간다). 지문이 없으면 고르지 않는다 — 미러의 파일을
 #   원본과 맞출 자가 그것뿐이다.
 #   목록 읽기부터 고르기까지 걸린 초와 곳마다의 빠르기를 세부 기록에 한 줄로 남긴다(`Add-RunSpan`) — 재기만 하고 고르는 것은 안 바꾼다.
-#   사내 VDI 맨바닥에서 「CLI」 걸음의 받기 앞 몫을 가른다(PAISetup #69).
+#   사내 VDI 맨바닥에서 「CLI」 걸음의 받기 앞 몫을 가른다.
 function Get-VendorMirror([string]$Url) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $best = $null; $seen = @(); $said = '미러 순위나 원본 해시를 읽지 못함'
@@ -467,7 +467,7 @@ function Get-VendorMirror([string]$Url) {
   }
 }
 
-# 받은 파일이 그 벤더의 것인가 — 맞으면 빈 글자, 아니면 어긋난 까닭. 길(`$Way`)이 울타리 하나를 꼭 든다(결정 0179 — winget 의 지문 대신
+# 받은 파일이 그 벤더의 것인가 — 맞으면 빈 글자, 아니면 어긋난 까닭. 길(`$Way`)이 울타리 하나를 꼭 든다( — winget 의 지문 대신
 #   서는 울타리):
 #   · `Signer` — Authenticode 서명이 유효하고 서명자 인증서의 CN 이 그 이름일 때만 맞다
 #   · `Unsigned` — 서명이 없는 배포라고 행이 까닭을 적은 길. 받은 주소가 https 일 때만 맞다(넘김이 http 로 내려앉으면 받는 손이 던진다 ·
@@ -503,8 +503,8 @@ function Test-VendorFence([string]$Path, $Way, $Found) {
 
 # 벤더 zip 을 고정 자리(`$Way.Unzip.Dir`)에 갈아 끼운다 — 내는 것 `@{ Rc; Why }`(`Rc` 0 이면 새 사본이 섰고 돈다 · `$null` 이면 `Why` 가
 #   까닭). 곁 자리(`<Dir>.new-*`)에 풀고, 그 안의 판 폴더(`Root` 의 `{ver}` 틀)에서 행의 명령(`PathDir` 자리의 `Cmd` · 행의 `Arg`)이 도는 것을
-#   잰 뒤에만 옛 자리를 곁(`<Dir>.old-*`)으로 비키고 판 폴더를 그 이름으로 옮긴다 — 같은 볼륨이라 이름 바꾸기다. 못 돌거나 못 비키면 옛
-#   사본을 그대로 둔다. 지난 회차가 남긴 곁 자리는 우리 이름이라 먼저 걷는다. 행의 `PathDir` 는 `Dir` 이거나 그 밑이어야 한다 — 그 자리를
+#   잰 뒤에만 기존 자리를 곁(`<Dir>.old-*`)으로 비키고 판 폴더를 그 이름으로 옮긴다 — 같은 볼륨이라 이름 바꾸기다. 못 돌거나 못 비키면
+#   기존 사본을 그대로 둔다. 남은 곁 자리는 우리 이름이므로 먼저 걷는다. 행의 `PathDir` 는 `Dir` 이거나 그 밑이어야 한다 — 그 자리를
 #   새 사본 안에서 잰다(판 폴더에 실행 파일이 바로 든 zip 은 `PathDir` 가 `Dir` 다).
 function Install-VendorZip([string]$Zip, $Row, $Way, $Found) {
   $dir = [Environment]::ExpandEnvironmentVariables("$($Way.Unzip.Dir)").TrimEnd('\')
@@ -555,7 +555,7 @@ function Install-VendorZip([string]$Zip, $Row, $Way, $Found) {
 
 # 벤더 실행 파일 하나를 고정 자리(`$Way.Exe.Dir`)에 갈아 끼운다 — 내는 것과 갈아 끼우는 차례는 `Install-VendorZip` 과 같다. 곁 자리
 #   (`<Dir>.new-*`)에 행의 `Cmd` 이름으로 두고 인터넷 표시를 걷은 뒤(`Unblock-File` — 남기면 띄울 때 경고가 사람을 기다린다) 도는 것을 잰
-#   다음에만 옛 자리를 비킨다. 행의 `PathDir` 는 `Dir` 와 같아야 한다 — 그 자리가 PATH 에 서는 이름의 자리다.
+#   다음에만 기존 자리를 비킨다. 행의 `PathDir` 는 `Dir` 와 같아야 한다 — 그 자리가 PATH 에 서는 이름의 자리다.
 function Install-VendorExe([string]$Exe, $Row, $Way, $Found) {
   $dir = [Environment]::ExpandEnvironmentVariables("$($Way.Exe.Dir)").TrimEnd('\')
   $bin = [Environment]::ExpandEnvironmentVariables("$($Row.PathDir)").TrimEnd('\')
@@ -710,7 +710,7 @@ function Invoke-RowUpgrade([string]$Label, $Row, $Route, [string]$Act, [string]$
 }
 
 # 벤더 판으로 「최신」인 행을 winget 목록은 「올릴 것」으로 댄다 — winget 이 더 높은 판을 댄다는 말이다. 노란 줄만 남기고 winget 으로는
-#   안 올린다 — 거기까지 가면 winget 사본이 틀린 날 같은 판을 회차마다 다시 까는 고리(결정 0179)가 다시 돈다. 벤더가 늦는지 winget 이
+#   안 올린다 — 거기까지 가면 winget 사본이 틀린 날 같은 판을 회차마다 다시 까는 고리가 다시 돈다. 벤더가 늦는지 winget 이
 #   틀렸는지는 사람이 본다.
 function Write-WingetAhead([string]$Label, $Route) {
   if ($Route.Via -eq 'vendor' -and $Route.Ahead) {
@@ -838,7 +838,7 @@ function Invoke-CliUpdater($C, [string]$Before, [string]$VerArg) {
 
 # winget 으로 올리기를 물은 뒤의 한 줄 — 프로그램 · 데스크탑 앱 · winget CLI 가 이 한 자리를 쓴다.
 # ⚠ **앞 판을 못 읽었으면 「올렸다」로 안 찍는다** — 빈 글자와 읽힌 판은 늘 다르므로 그 비교가 참이 되어, 올린 적 없는 자리에
-#   ` -> 3.14.7` 이 선다(#32 처럼 앞 판이 삼켜진 회차). 둘 다 읽혔을 때만 견주고, 한쪽이라도 비면 「최신」에 읽힌 판을 대거나
+#   ` -> 3.14.7` 이 선다( 처럼 앞 판이 삼켜진 회차). 둘 다 읽혔을 때만 견주고, 한쪽이라도 비면 「최신」에 읽힌 판을 대거나
 #   못 읽음을 말한다(`Format-VerPart`).
 function Write-UpgradeResult([string]$Name, [string]$before, [string]$after) {
   if ($after -and $before -and $after -ne $before) {
@@ -906,7 +906,7 @@ function Test-ProductHere($Row, [bool]$Offsite) {
 # ⚠ **이름은 「있다」만 세운다.** 시작 메뉴 이름과 `DisplayName` 은 벤더가 바꾸는 글자라, 못 찾은 것이 없는 것이 아니다. 「없다」는
 #   꾸러미의 정체가 세운다 — `Appx` 행은 그 가족(게시자에 묶인 이름이고 그 행의 꼴이 그것뿐이다)이, 나머지는 `winget list --exact`
 #   가 「깔린 꾸러미가 없다」(`$WingetNotInstalled`)로 답할 때만이다. winget 이 없거나 다른 값으로 지면 `unmeasured` 다 — 소스
-#   인증서(`0x8A15005E`) · 인덱싱 지연이 흔하다(claude-config 결정 0145).
+#   인증서(`0x8A15005E`) · 인덱싱 지연이 흔하다.
 #   `Appx` 행에는 winget 목록을 안 묻는다 — msstore 소스는 깔린 스토어 꼴 앱에 「안 깔렸다」를 내고, 막힌 회선에서는 열리지도 않는다.
 # ⚠ **winget 에는 `--exact` 를 준다** — 없으면 Id 가 글자 조각으로 걸려 `Google.Antigravity` 가 `Google.AntigravityCLI` 에 「있음」을
 #   낸다. 같은 까닭으로 `Reg` 는 이름 전체에 거는 `-like` 꼴이다 — `Antigravity CLI` 가 데스크탑 앱 곁에 선다.
@@ -940,7 +940,7 @@ function Measure-DesktopApp($A) {
   }
   $probe = "winget list --id $($A.Id) --exact --source $($A.Source)"
   if (-not $A.Id -or $noWinget) { return @{ State = 'unmeasured'; Ver = ''; Probe = $probe; Why = 'winget 이 없어 안 불려' } }
-  # `$WingetListCap` 울타리를 두른다 — 멎은 `winget list` 하나가 설치를 영구히 세우지 않게(#26). 넘기면 「못 쟀다」다.
+  # `$WingetListCap` 울타리를 두른다 — 멎은 `winget list` 하나가 설치를 영구히 세우지 않게. 넘기면 「못 쟀다」다.
   $tl = [IO.Path]::GetTempFileName()
   $rc = Invoke-LoggedCapped 'winget' @('list','--id',$A.Id,'--exact','--source',$A.Source) $tl $WingetListCap -Quiet
   $txt = "$(Get-Content -LiteralPath $tl -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)"
@@ -1031,7 +1031,7 @@ function Install-DesktopApp($A) {
     return
   }
   # ⚠ **못 쟀으면 깔지도 올리지도 않는다** — 못 잰 것을 「없다」로 읽으면 깔린 앱 위에 `winget install` 을 돌려 winget 목록의 판으로
-  #   내린다(결정 0145).
+  #   내린다.
   if ($deskAct -eq 'hold') {
     Add-UnmeasuredStep $A.Label $m.Probe '설치도 업데이트도 하지 않음' $m.Why
     return
@@ -1111,7 +1111,7 @@ function Install-DesktopApp($A) {
   Remove-Item $al -ErrorAction SilentlyContinue
 }
 
-# ── 표의 한 행을 숨은 자식에서 깐다 — 오래 걸리는 행을 뒤 걸음과 겹쳐 돌릴 때 (PAISetup #69) ─────────────────────────
+# ── 표의 한 행을 숨은 자식에서 깐다 — 오래 걸리는 행을 뒤 걸음과 겹쳐 돌릴 때 ─────────────────────────
 # 쓰는 자리는 둘이다(`$RowChildKinds`) — 「데스크탑 앱」 걸음이 앱 여럿을 동시에 깔 때(`desktop`)와, 「CLI」 걸음이 표에서 `Back` 을 든
 #   winget CLI 를 「Claude 플러그인」 걸음 끝까지 뒤에서 깔 때(`cli`)다.
 # 자식은 이 몸통을 `-RowOnly <요청 파일>` 로 다시 띄운 것이다 — 라이브러리만 읽고 빗장 앞에서 그 갈래의 까는 손(`Run`) 한 번을 돌린 뒤
@@ -1268,8 +1268,8 @@ function Complete-RowChild([string]$Kind, $Row) {
 }
 
 # 깔린 확장과 그 판 — `@{ Vers = @{ Id = 판 }; Why = '' }`. 못 읽었으면 `Vers` 가 `$null` 이고 `Why` 가 그 까닭이다
-#   (`Add-UnmeasuredStep` 의 꼴): 못 읽은 목록을 빈 목록으로 읽으면 깔린 확장을 「없다」로 보고 다시 깐다(결정 0145).
-#   `$ExtListCap` 울타리를 두른다 — 멎은 `code` 하나가 설치를 영구히 세우지 않게(#26). 넘기면 「못 쟀다」다.
+#   (`Add-UnmeasuredStep` 의 꼴): 못 읽은 목록을 빈 목록으로 읽으면 깔린 확장을 「없다」로 보고 다시 깐다.
+#   `$ExtListCap` 울타리를 두른다 — 멎은 `code` 하나가 설치를 영구히 세우지 않게. 넘기면 「못 쟀다」다.
 function Get-ExtVersions {
   $log = [IO.Path]::GetTempFileName()
   try {
@@ -1286,10 +1286,10 @@ function Get-ExtVersions {
 }
 
 # 고른 확장을 까는 한 자리 — 확장마다 같은 걸음을 적으면 함정(곧바로 물으면 아직 없다 · 인증서면 다른 병이다)을 사본마다
-#   따로 지켜야 한다(결정 0041). 이 손과 `Complete-Extension` 이 한 쌍이다 — 이 손은 할 일을 가르고 빠진 확장의 묶음을 백그라운드로
+#   따로 지켜야 한다. 이 손과 `Complete-Extension` 이 한 쌍이다 — 이 손은 할 일을 가르고 빠진 확장의 묶음을 백그라운드로
 #   띄우며(`Start-BackRun`), 거두기 · 깔았나 재기 · 결과 줄은 저 손이 든다. 할 일이 `hold` 인 행은 「안 한 걸음」(`Add-UnmeasuredStep`),
 #   그 밖에 `install` 이 아닌 행은 결과 줄만 여기서 찍고, 못 깐 확장은 저 손의 빨간 줄 · `$Fails` 다.
-# 빠진 확장은 `code` 한 번에 넘긴다(`--install-extension` 여럿 · PAISetup #35 B) — `code` 를 띄울 때마다 node 가 새로 서고
+# 빠진 확장은 `code` 한 번에 넘긴다(`--install-extension` 여럿) — `code` 를 띄울 때마다 node 가 새로 서고
 #   마켓플레이스에 한 번 묻는 값이 VDI 에서 몇 초씩이라 확장 수만큼 쌓인다. 깔았나도 목록 한 번으로 잰다. `--force` 는 같은 판을
 #   다시 받지 않는다(`already installed` 만 찍는다) — 느린 것은 `code` 를 띄우는 횟수다.
 #   띄우기 앞에 한 줄을 찍는다 — 무엇을 백그라운드로 깔고 결과가 어디서 서는지를 댄다. 안 찍으면 이 걸음이 「완료」로 끝난 뒤 확장이
@@ -1362,8 +1362,8 @@ function Complete-Extension {
   }
   # ⚠ **곧바로 물으면 아직 없을 수 있다** — VS Code 가 떠 있으면 설치가 그 인스턴스로 넘어가고 명령은 바로 돌아와, 그때 목록을
   #   물으면 멀쩡한 설치가 실패로 찍힌다. 몇 초를 두고 다시 묻는다.
-  # 묻는 한 번마다 `$ExtListCap` 울타리를 두른다(#26). 목록을 못 읽었으면(넘김 · 0 아닌 값) 더 안 묻고 「깔았나를 못 쟀다」로
-  #   남긴다 — 못 읽은 목록은 빈 목록이 아니다(결정 0141 · 0145).
+  # 묻는 한 번마다 `$ExtListCap` 울타리를 두른다. 목록을 못 읽었으면(넘김 · 0 아닌 값) 더 안 묻고 「깔았나를 못 쟀다」로
+  #   남긴다 — 못 읽은 목록은 빈 목록이 아니다.
   $listExt = {
     $ll = [IO.Path]::GetTempFileName()
     try {
@@ -1374,7 +1374,7 @@ function Complete-Extension {
   }
   #   다시 묻기는 깐 확장이 다 뜰 때까지 다섯 번 · 2초 틈이다 — 느린 `code` 에서도 그 횟수는 묻는다(끝 시각으로 자르면 한 번이 몇 초 걸리는
   #   PC 에서 다시 묻기가 한두 번으로 줄어 늦게 뜬 확장을 「설치 실패」로 찍는다). 목록을 못 읽은 물음이 하나라도 나면 그 자리에서 멈춘다 —
-  #   넘김이 횟수의 곱으로 쌓이지 않는다(결정 0141).
+  #   넘김이 횟수의 곱으로 쌓이지 않는다.
   $ls = & $listExt
   $missing = { @($ids | Where-Object { $ls.Ids -notcontains $_ }).Count }
   for ($i = 0; $i -lt 5 -and (& $missing) -and $ls.Rc -eq 0; $i++) {
@@ -1413,7 +1413,7 @@ function Complete-Extension {
 #   거두는 판(「공용 자산」 걸음이 앞에서 띄운 것이 없을 때)이라 「설치 중」 줄을 찍는다. 거두기 · 결과 줄은 `Complete-PipPackages` 가 든다.
 #   무엇을 왜 까는지는 「공용 자산」 걸음의 「씨앗이 드는 파이썬 패키지」 칸이 든다.
 # ⚠ **못 쟀으면 건너뛰지 않는다** — 넘김을 「없다」로 읽고 건너뛰면 값 파일이 청한 패키지가 끝 검증에도 안 잡힌 채 초록으로 끝난다.
-#   「안 한 걸음」으로 남긴다(결정 0141).
+#   「안 한 걸음」으로 남긴다.
 # ⚠ **`pip` 가 아니라 `python -m pip` 로 깐다.** `pip` 를 따로 부르면 어느 파이썬의 것인지 PATH 가 따로 정해, 부품을 부르는 `python` 과
 #   갈릴 수 있다.
 # ⚠ **빈 작업 폴더에서 부른다**(`-EmptyCwd`) — `-m` 은 작업 폴더를 `sys.path` 맨 앞에 둬, 그 폴더의 `pip.py` · `pip/` 가 돈다. `-P` 는 3.11
@@ -1457,21 +1457,21 @@ function Complete-PipPackages {
 
 # npm 이 제 기록에 적은 그 패키지들 — 패키지 이름마다 `@{ State = yes · no · unmeasured; Ver = 깔린 판(모르면 빈 글자); Probe; Why }`
 #   (`Add-UnmeasuredStep` 의 꼴)를 든 표. `npm ls -g <pkg…> --depth=0 --json` 의 `dependencies.<pkg>` 가 있으면 `yes`, JSON 을 냈는데
-#   없으면 `no` 다. npm 으로 깐 CLI 가 깔렸나와 그 판은 이 자 하나가 잰다 — 「CLI」 걸음과 끝 검증이 같이 쓴다(PAISetup #30 ③).
-# 고른 패키지를 한 번에 묻는다(PAISetup #35 C) — npm 을 띄울 때마다 node 가 새로 서는 값이 패키지 수만큼 쌓인다. 이름을 넘겨
+#   없으면 `no` 다. npm 으로 깐 CLI 가 깔렸나와 그 판은 이 자 하나가 잰다 — 「CLI」 걸음과 끝 검증이 같이 쓴다.
+# 고른 패키지를 한 번에 묻는다 — npm 을 띄울 때마다 node 가 새로 서는 값이 패키지 수만큼 쌓인다. 이름을 넘겨
 #   거르는 것은 하나씩 물을 때와 같다: 넘긴 이름의 꼴(있는 것만 `dependencies` 에 · 맨바닥의 `ENOENT`)이 하나씩 물을 때와 같고
 #   (npm 11), 넘긴 이름 밖의 전역 패키지는 이 물음에 안 든다. 물음이 지면 넘긴 패키지가 다 그 하나에 걸린 못 잼이다.
 # ⚠ **그 CLI 를 띄워 재지 않는다** — 첫 실행에 제 짐을 푸는 CLI 는 첫 `--version` 이 울타리(`$ProbeCap`)를 넘겨, npm 이 성공한
-#   설치가 「설치 실패」 · 끝 검증 `[?]` 로 선다(PAISetup #30). 이 기록의 글자는 node 가 다 선 뒤에 나와 DRM 이 끼는 PC 에서도 안
-#   잃는다(#32).
+#   설치가 「설치 실패」 · 끝 검증 `[?]` 로 선다. 이 기록의 글자는 node 가 다 선 뒤에 나와 DRM 이 끼는 PC 에서도 안
+#   잃는다.
 # ⚠ **종료코드로 안 가른다** — npm 은 그 패키지가 없거나 전역 폴더에 군더더기가 있으면 1 로 끝나면서도 JSON 은 온전히 낸다. 못
-#   띄웠거나 npm 이 오류를 적었으면 `unmeasured` 다 — 「없다」가 아니다(결정 0141). 넘겼으면 아래 전역 폴더로 다시 재고, 그것도 못
+#   띄웠거나 npm 이 오류를 적었으면 `unmeasured` 다 — 「없다」가 아니다. 넘겼으면 아래 전역 폴더로 다시 재고, 그것도 못
 #   재야 `unmeasured` 다. 넘김의 `Why` 는 비운다(`Add-UnmeasuredStep` 이 `$ProbeCap` 넘김 글로 채운다).
 # 맨바닥 PC 의 `ENOENT` 는 「없다」다 — 전역 폴더(`$NpmGlobalDir`)는 첫 `npm install -g` 가 만들어, 그 전에는 npm 이 그 자리를 못
 #   읽고 `error.code = ENOENT` 를 적는다. 그때 전역 패키지가 사는 폴더를 묻고(`$askRoot`), 그 폴더가 정말 없으면 깔린 것이
 #   없다는 잰 값이다. 폴더가 있는데 `ENOENT` 거나 그 물음이 졌으면 그대로 못 쟀다다.
-# ⚠ **돌았는데 JSON 이 없으면 한 번 더 묻고, 그래도 없으면 전역 폴더를 직접 읽는다**(PAISetup #70). Fasoo DRM 이 끼는 회사 PC 는
-#   금방 끝나는 짧은 실행의 stdout 을 삼킬 수 있다(#32 의 python 과 같은 그림) — 그 한 번으로 CLI 깔기가 통째로 빠졌다. 폴더가
+# ⚠ **돌았는데 JSON 이 없으면 한 번 더 묻고, 그래도 없으면 전역 폴더를 직접 읽는다**. Fasoo DRM 이 끼는 회사 PC 는
+#   금방 끝나는 짧은 실행의 stdout 을 삼킬 수 있다( 의 python 과 같은 그림) — 그 한 번으로 CLI 깔기가 통째로 빠졌다. 폴더가
 #   없으면 깔린 것이 없고, 있으면 패키지 폴더가 곧 npm 이 `ls` 로 읽는 기록이다(판은 그 `package.json`). 폴더를 못 물었으면 못 쟀다고
 #   남기되, 까닭에 마지막 판의 종료 값 · stdout · stderr 끝 줄을 단다. 진 판마다 받은 글 원문은 세부 기록에 남긴다 — 재는 부름이라
 #   러너(`-Quiet`)는 안 남긴다.
@@ -1570,7 +1570,7 @@ function Measure-NpmGlobal([string[]]$Pkgs) {
 # npm 이 「깔았다」 한 CLI 가 진짜 실행 파일 대신 자리표시만 들었나 — `@{ State; Probe; Why }`. 행의 `NativeBin` 파일이 4 KB 밑이면
 #   `yes`(꾸러미의 postinstall 이 자리표시로 보는 문턱과 같다)이고, 그보다 크거나 없거나 행에 `NativeBin` 이 없으면 `no` 다 — 깔렸나는
 #   npm 의 기록이 든다. npm 전역 자리를 못 물었으면(`$script:NpmGlobalAsk` 가 `asked` 가 아니다) `unmeasured` 와 그 물음 · 까닭이다
-#   (결정 0141) — 그때의 `$NpmGlobalDir` 는 물러선 값이라 그 PC 의 전역 자리가 아닐 수 있고, 거기 없는 파일은 「자리표시 아님」이 아니다.
+#    — 그때의 `$NpmGlobalDir` 는 물러선 값이라 그 PC 의 전역 자리가 아닐 수 있고, 거기 없는 파일은 「자리표시 아님」이 아니다.
 # ⚠ **띄워서 재지 않는다** — 자리표시는 실행 파일이 아니라 띄우면 윈도가 「지원되지 않는 16비트 응용 프로그램」 창을 띄운다.
 function Measure-NpmNativeStub($Row) {
   if (-not $Row.NativeBin) { return @{ State = 'no'; Probe = ''; Why = '' } }
@@ -1584,15 +1584,15 @@ function Measure-NpmNativeStub($Row) {
 }
 
 # npm 으로 까는 한 자리 — 확장과 같은 까닭이다. `$Rows` 는 고른 npm CLI 의 행(`Pkg` · `Cmd` · `Label`)이다. 깔렸나 · 깔린 판은 npm 의
-#   기록(`Measure-NpmGlobal`)이 재고 그 CLI 를 띄우지 않는다(PAISetup #30 ③). 할 일은 CLI 마다 한 표(`Get-InstallAction`)가 가른다.
+#   기록(`Measure-NpmGlobal`)이 재고 그 CLI 를 띄우지 않는다. 할 일은 CLI 마다 한 표(`Get-InstallAction`)가 가른다.
 #   못 깐 CLI 는 빨간 줄 · `$Fails`, 못 올린 CLI 는 노란 줄이다.
-# 할 일이 같은 CLI 는 npm 한 번에 넘긴다(PAISetup #35 C) — npm 을 띄울 때마다 node 가 새로 서고 레지스트리를 풀이하는 값이 CLI
+# 할 일이 같은 CLI 는 npm 한 번에 넘긴다 — npm 을 띄울 때마다 node 가 새로 서고 레지스트리를 풀이하는 값이 CLI
 #   마다 쌓인다. 묻기도 한 번씩이다: `npm --version` 하나 · 기록 읽기는 깔기 앞뒤로 하나씩. 최신 판을 묻는 `npm view` 는 패키지 하나만
 #   받아 깔린 CLI 마다 묻는다.
 #   묶음이 지면 하나씩 다시 깐다 — npm 은 묶음 안의 하나가 지면 묶음을 다 되돌린다. 하나씩 깔아야 진 CLI 가 제 이름 · 제 종료 값 ·
 #   제 끝 줄로 서고 나머지는 깔린다. 하나만 넘긴 묶음은 다시 안 깐다.
 function Install-NpmCli($Rows) {
-  # ⚠ **npm 을 못 쟀으면 손대지 않는다**(결정 0141) — 기록을 못 읽은 채 깔면 깔린 것 위에 다시 깔고, 「있음」으로 끝내면 올리기가
+  # ⚠ **npm 을 못 쟀으면 손대지 않는다** — 기록을 못 읽은 채 깔면 깔린 것 위에 다시 깔고, 「있음」으로 끝내면 올리기가
   #   조용히 빠진다. 하지도 건너뛰지도 않고 끝 검증에 남긴다.
   $npmRuns = Measure-Runs 'npm' '--version'
   if ($npmRuns -eq 'unmeasured') {
@@ -1619,7 +1619,7 @@ function Install-NpmCli($Rows) {
     $rec = $recs[$Pkg]
     $b = $rec.Ver; $rv = ''; $vrc = 0
     # 기록에는 섰는데 자리표시만 든 CLI 는 「최신」이어도 다시 깐다 — 같은 판을 다시 받으면 빠진 선택 꾸러미가 들어온다.
-    #   자리표시인지 못 쟀으면 그 행은 다시 받지도 올리지도 않고 안 한 걸음으로 남긴다(결정 0141).
+    #   자리표시인지 못 쟀으면 그 행은 다시 받지도 올리지도 않고 안 한 걸음으로 남긴다.
     $stub = if ($rec.State -eq 'yes') { Measure-NpmNativeStub $r } else { @{ State = 'no' } }
     if ($stub.State -eq 'unmeasured') {
       Add-UnmeasuredStep $Label $stub.Probe '실제 실행 파일이 있는지 모르는 채로 다시 다운로드도 업데이트도 하지 않음' $stub.Why
@@ -1634,7 +1634,7 @@ function Install-NpmCli($Rows) {
     if ($rec.State -eq 'yes' -and -not $NoUpgrade) {
       Say-Busy $Label 'upcheck' @('npm', "현재 $(Format-VerPart $b)")     # 나가는 명령 앞의 한 줄 — 확장 칸과 같은 까닭
       # 먼저 묻고 다르면 깐다 — 판정하려고 `npm install` 을 돌리면 같은 판이어도 풀이 · 받기 · 링크를 다시 밟고, 판 하나 묻는 GET 은
-      #   1초 안팎이다(사외 VDI 는 로그인마다 이 걸음을 지난다). `$NpmViewCap` 울타리를 두르고(#26), 넘기면 최신 판을 「못 쟀다」다.
+      #   판 하나를 묻는 GET 은 짧게 끝나지만 멎을 수 있어 `$NpmViewCap` 울타리를 두른다. 넘기면 최신 판을 「못 쟀다」다.
       # ⚠ **묻는 것도 `@latest` 로 묻는다** — install 이 보는 태그와 다른 것을 물으면 엉뚱한 판과 견주게 되고, 그 어긋남은 「올렸는데
       #   또 올린다」로만 드러난다.
       $vl  = [IO.Path]::GetTempFileName()
@@ -1876,7 +1876,7 @@ function Measure-NodeResolvable([string]$Module) {
 #   이 손이 푼 뒤에 잰다.
 function Install-WingetCli($C) {
   $arg = if ($C.Arg) { $C.Arg } else { '--version' }
-  # ⚠ **못 쟀으면 깔지 않는다** — 넘김이나 선 이름의 실패를 「없다」로 읽으면 깔린 것 위에 `winget install` 을 돌린다(결정 0141 · 0145 · 0151).
+  # ⚠ **못 쟀으면 깔지 않는다** — 넘김이나 선 이름의 실패를 「없다」로 읽으면 깔린 것 위에 `winget install` 을 돌린다.
   $cliRuns = Measure-Runs $C.Cmd $arg
   $b = if ($cliRuns -eq 'yes') { Get-Ver $C.Cmd $arg } else { '' }
   $route = Get-UpgradeRoute $C $cliRuns
@@ -1999,9 +1999,9 @@ function Read-ElevationState {
 #   미룬다) · `denied`(이 PC 에서는 승격이 안 선다). `$State` 는 `Read-ElevationState` 의 꼴, `$Attended` 는 승인 창을 눌러 줄 사람이 있는
 #   판인가다.
 # 창이 뜨나는 상태로 가른다 — 무인 판인가 하나로 안 가른다. 관리자를 정책이 묻지 않고 올리는 PC(`ConsentPromptBehaviorAdmin` 0)는
-#   무인 판에서도 승격이 조용히 서고, 창이 뜨는 PC 의 무인 판만 그 창 앞에서 사람을 기다리며 선다(PAISetup #34 ③). 못 읽었으면
+#   무인 판에서도 승격이 조용히 서고, 창이 뜨는 PC 의 무인 판만 그 창 앞에서 사람을 기다리며 선다. 못 읽었으면
 #   창이 뜨는 판으로 친다 — 무인 판을 세우는 것보다 한 판 미루는 것이 싸다.
-# 값의 뜻(결정 0146 — Microsoft 「User Account Control settings and configuration」 · 「Administrator protection」 · Policy CSP):
+# 값의 뜻( — Microsoft 「User Account Control settings and configuration」 · 「Administrator protection」 · Policy CSP):
 #   `ConsentPromptBehaviorAdmin` 0 은 관리자를 묻지 않고 올린다 · 1~5 는 묻는다 · 없으면 5
 #   `ConsentPromptBehaviorUser` 0 은 표준 사용자의 승격을 자동으로 거절한다 · 1 · 3 은 관리자 자격을 묻는다 · 없으면 3
 #   `EnableLUA` 0 은 승인 모드가 꺼진 PC 다 — 관리자는 늘 승격된 토큰이고(`elevated`) 표준 사용자는 승격할 길이 없다 · 없으면 1
@@ -2023,7 +2023,7 @@ function Test-Attended {
   return [bool]((-not ($Yes -and $NoLaunch)) -and [Environment]::UserInteractive)
 }
 
-# 기계 범위 설치(관리자 승격)의 문 — 프로그램 · winget CLI · VC++ 런타임이 이 한 손을 지난다(결정 0146). 걸어도 되면 참이고, 아니면
+# 기계 범위 설치(관리자 승격)의 문 — 프로그램 · winget CLI · VC++ 런타임이 이 한 손을 지난다. 걸어도 되면 참이고, 아니면
 #   까닭 한 줄을 찍고 거짓을 낸다(`Get-ElevationGo` 의 답대로):
 #   · `later` — 승인 창이 뜨는 PC 인데 누를 사람이 없는 판. 노란 줄이다 — 설치 창으로 다시 누르면 승인 창이 한 번 뜨고, 그 사이 빠진
 #     것은 끝 검증이 든다

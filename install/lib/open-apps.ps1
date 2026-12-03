@@ -22,7 +22,7 @@ function Find-VSCode {
 #   자리를 묻지 않고 윈도우에 앱을 묻는다(`Get-StartApps` — 띄울 수 있는 앱과 그 손잡이를 꼴과 상관없이 같은 답으로 낸다). 스토어
 #   꼴(MSIX)로 깔리면 실행 파일도 `Uninstall` 등록도 시작 메뉴 `.lnk` 도 안 생기고 실물 자리(`WindowsApps`)는 권한으로 막혀 경로로는
 #   못 찾는다. 찾을 이름은 표의 `App` 칸이 든다.
-#   고른 것이 아니라 이 판에서 선 것을 훑는다(0059) — 고른 것으로 훑으면 사내에서 안 깐 앱(`When = offsite`)을 「못 찾았다」로
+#   고른 것이 아니라 이 판에서 선 것을 훑는다 — 고른 것으로 훑으면 사내에서 안 깐 앱(`When = offsite`)을 「못 찾았다」로
 #   찍는다. 부르는 쪽도 같은 자에 묻는다.
 function Find-DesktopApps {
   $rows = @($script:InstalledAppRows.Values)
@@ -106,7 +106,7 @@ function Test-AppUp($App) {
 }
 
 # 이미 돌고 있는 앱을 끌지 사람에게 묻는다 — 「끈다」면 참이다. 이 창에는 콘솔이 없어(화면 껍데기가 `CreateNoWindow` 로 띄우고
-#   표준입력을 NUL 로 돌린다) `Read-Host` 가 못 서므로 물음창(`Show-AskDialog` · #17)으로 묻는다.
+#   표준입력을 NUL 로 돌린다) `Read-Host` 가 못 서므로 물음창(`Show-AskDialog`)으로 묻는다.
 function Ask-Restart([string]$AppName) {
   # ⚠ **묻는 자리를 가르는 것은 `-Yes` 가 아니라 「누를 사람이 있나」다** — 화면 껍데기는 사람을 앞에 두고도 몸통을 늘 `-Yes` 로
   #   부른다. `-Yes` 로 이 물음을 지우면 화면으로 깐 사람이 안 물어지고, 떠 있던 낡은 창이 남는데 사람은 재시작한 줄 안다.

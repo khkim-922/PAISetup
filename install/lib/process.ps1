@@ -4,7 +4,7 @@
 
 # 빗장을 쥔 쪽을 찾는다 — 우리 설치 몸통 · 배포(`Get-EngineKind` 가 `install` · `deploy`)인 다른 파워셸 프로세스의 목록을 낸다(못 물으면
 #   빈 목록). 이름(`powershell.exe`)만으로 고르면 치고 있는 이 창과 화면 껍데기까지 든다. 배포는 설치의 손자로 서서 홈 사본을 쓰고, 그
-#   설치가 끝나도 고아로 남아 파일을 쥘 수 있다(claude-config #198) — 그것만 돌아도 겹침이다. 자동 실행 몸통은 안 센다 — 그것이 이 몸통을
+#   설치가 끝나도 고아로 남아 파일을 쥘 수 있다 — 그것만 돌아도 겹침이다. 자동 실행 몸통은 안 센다 — 그것이 이 몸통을
 #   자식으로 띄우므로, 세면 자동 실행이 띄운 설치가 제 부모를 겹침으로 읽고 물러난다. `install.ui.ps1` 은 빗장을 안 쥐고 그 이름에 안 걸린다.
 function Find-EngineHolders {
   try {
@@ -25,15 +25,15 @@ function Format-EngineHolder($H) {
 # ⚠ **심는 자와 걷는 자가 같은 이름을 봐야 한다.** 아래 「로컬 프록시」 칸이 이 자리들을 만들고 「사외로 간 자리의 사내 잔재」 칸이
 #   걷는다 — 두 자리에 글자를 따로 박으면 한쪽만 고쳐지는 날 걷는 손이 딴 자리를 지우고 진짜 잔재는 그대로 돈다. 지우는 손은 헛도는
 #   줄도 안 남긴다.
-$ProxyRunName  = 'PGPTProxy'          # HKCU\...\Run 의 등록 이름 (이전 판 잔재 정리용)
+$ProxyRunName  = 'PGPTProxy'          # HKCU\...\Run 의 등록 이름 (남은 자동 실행 항목 정리용)
 $ProxyTaskName = 'PGPTProxy-Watchdog' # 작업 스케줄러의 프록시 감시 작업 이름
 $ProxyDirName  = 'PGPT-Proxy'         # %LOCALAPPDATA% 아래 실행 폴더 이름
 
 # 겹친 엔진 하나를 나무째 끈다 — 사람이 겹침 물음에 「끝내고 새로 시작」을 골랐을 때만 부른다. 받는 것: Win32_Process 하나.
 # 내는 것: @{ Ended = 끝난 것들의 한 줄; Left = 못 끝낸 것들의 한 줄 } — 둘 다 끄는 명령의 답이 아니라 **다시 잰** 답이다. 뿌리만 끄면
-#   그 손자(배포)가 살아남아 파일을 쥔 채 다음 설치를 깬다(claude-config #198).
+#   그 손자(배포)가 살아남아 파일을 쥔 채 다음 설치를 깬다.
 # 나무는 그 프로세스와, 부모보다 늦게 선 자식을 따라간 자손이다 — 부모 PID 만 따르면(`taskkill /T`) 그 PID 를 앞서 쓴 죽은 프로세스의
-#   고아(먼저 선 남)까지 끈다(`Stop-ProbeTree` 와 같은 자 · claude-config 결정 0142). 뿌리를 먼저 끈다 — 자식부터 끄면 그 끝을 기다리던
+#   고아(먼저 선 남)까지 끈다(`Stop-ProbeTree` 와 같은 자). 뿌리를 먼저 끈다 — 자식부터 끄면 그 끝을 기다리던
 #   뿌리가 다음 걸음으로 가 새 자식을 띄운다. 하나마다 끄기 직전에 시작 시각을 다시 본다 — 그 사이 PID 가 남에게 갔을 수 있다.
 # ⚠ 프로세스 목록을 못 읽으면 뿌리만 끄고 「자손을 못 쟀다」를 Left 에 둔다 — 못 본 자손이 살았는지 모르는 채 들어가지 않는다.
 function Stop-HolderTree($Holder) {
@@ -95,7 +95,7 @@ function Stop-HolderTree($Holder) {
 }
 
 # 이 폴더 밑에서 지금 누가 쥔 파일 — 홀로 열기(`FileShare.None`)가 「다른 프로세스가 쓰는 중」으로 지는 파일이다. 겹침을 끝낸 뒤
-#   그 나무가 쥐던 잠금이 풀렸나를 잰다 — 멈춘 배포는 홈 씨앗 파일을 0 바이트로 쥔 채 섰다(claude-config #198). 잠깐 쥐는 손(백신
+#   그 나무가 쥐던 잠금이 풀렸나를 잰다 — 멈춘 배포는 홈 씨앗 파일을 0 바이트로 쥔 채 섰다. 잠깐 쥐는 손(백신
 #   검사)에 헛걸리지 않게 진 파일만 사이를 두고 다시 연다. 없는 파일(그 사이 지워졌다) · 권한으로 못 여는 파일은 쥔 것이 아니다.
 # 받는 것: 폴더 · 다시 여는 횟수 · 사이(밀리초). 내는 것: 쥔 파일의 자리들(폴더가 없으면 빈 목록).
 function Find-LockedFiles([string]$Root, [int]$Tries = 3, [int]$GapMs = 1000) {
@@ -115,7 +115,7 @@ function Find-LockedFiles([string]$Root, [int]$Tries = 3, [int]$GapMs = 1000) {
 
 # 판을 한 줄로 읽는다 — 명령 · 인자를 받아 나가는 글의 첫 줄을 낸다. 못 읽거나 `$ProbeCap` 을 넘기면 빈 글자이고, 넘김은
 #   끝 검증의 넘김 목록에 남는다(`Add-ProbeOverflow`). 판은 화면에만 쓰므로 판정은 안 바뀐다. 「도나」가 `yes` 를 낸 뒤 같은
-#   명령을 다시 부르는 자리라 울타리를 두른다(#26).
+#   명령을 다시 부르는 자리라 울타리를 두른다.
 # `$VerArgs` — 판을 찍는 인자가 「도나」의 인자와 다른 행(`$Apps` 의 `VerArgs`)이 준다. 비면 `$Arg` 하나로 부른다.
 function Get-Ver([string]$Cmd, [string]$Arg, [string[]]$VerArgs = @()) {
   $log = [IO.Path]::GetTempFileName()
@@ -131,7 +131,7 @@ function Get-Ver([string]$Cmd, [string]$Arg, [string[]]$VerArgs = @()) {
 }
 
 # 판 번호를 결과 줄의 괄호에 넣는다 — 비면 `(판을 못 읽었다)` 를 낸다. 빈 괄호 `()` 는 「값만 못 읽었다」와 「판정이
-#   틀렸다」를 못 갈라 사람이 고장을 의심한다(#32 · 못 잰 자리는 제 상태를 말한다 — 결정 0141). 판정은 안 바꾼다.
+#   틀렸다」를 못 갈라 사람이 고장을 의심한다(못 잰 자리는 제 상태를 말한다 —). 판정은 안 바꾼다.
 function Format-VerPart([string]$Ver) {
   if ("$Ver".Trim()) { return "($Ver)" }
   return '(버전 확인 안 됨)'
@@ -264,7 +264,7 @@ function Get-Quiet([string]$File, [string[]]$CmdArgs) {
 # ⚠ **윈도우가 프로세스로 만드는 것은 실행 파일뿐이다.** `Get-Command` 가 집은 자리를 그대로 넘기면 npm 이 깐 `.ps1`
 #   껍데기(`npm` · `claude` · `codex` · `copilot`)는 띄우기부터 `Win32Exception`(193)으로 지고, 그 판정은 「없다」로 읽혀
 #   깔린 것을 다시 깔러 간다. 파워셸 연산자(`&`)는 그 꼴을 알아서 돌리지만 울타리를 두를 손잡이를 안 준다. 그래서 꼴마다
-#   그 꼴을 읽는 호스트에 맡긴다(claude-config 결정 0141):
+#   그 꼴을 읽는 호스트에 맡긴다:
 #     `.ps1`        — Windows PowerShell 에 `-NoProfile -ExecutionPolicy Bypass -File` 로
 #     `.cmd` `.bat` — `cmd.exe /d /s /c` 로. `/d` 는 사람이 걸어 둔 cmd 의 AutoRun 을 안 태우고, `/s` 는 바깥 따옴표
 #                     한 쌍만 걷어 안의 따옴표를 그대로 둔다
@@ -322,7 +322,7 @@ function Join-NativeArgs([string[]]$CmdArgs) {
 #   혼자 다 먹을 수 있다. 부르는 쪽 울타리는 어느 칸이 먹었나를 모르고 거두면 안 돈 칸까지 잃으므로, 느린 칸 하나만 포기하고
 #   뒤 칸이 돌게 한다. 포기해도 되는 칸(갱신)과 안 되는 칸(설치)은 부르는 쪽이 가린다.
 # ⚠ **`Start-Process -PassThru` 로 띄우지 않는다** — 그것이 주는 Process 는 손잡이를 안 쥐어, 잡기 전에 자식이 끝나면
-#   `ExitCode` 가 빈 값이다(#139). `Process.Start` 는 띄우는 순간의 손잡이를 쥔다.
+#   `ExitCode` 가 빈 값이다. `Process.Start` 는 띄우는 순간의 손잡이를 쥔다.
 # 두 스트림을 파이프로 받아 `CopyToAsync` 가 파일에 붓는다(파워셸 스레드 없이 돈다) — 늘 읽으므로 파이프 버퍼가 차서 자식이
 #   멈추지 않는다. `cmd /c … >` 로 감싸 파일로 돌리지 않는다 — 그러면 `Kill()` 이 자식 대신 cmd 만 죽인다.
 # 나무째 거둔다 — `code` · `npm` 류는 제 자식을 띄우고 껍데기(`.cmd` · `.ps1`)는 그 호스트가 부모로 서서, 부모만 죽이면
@@ -388,7 +388,7 @@ function Invoke-LoggedCapped([string]$File, [string[]]$CmdArgs, [string]$LogPath
 # 울타리를 넘긴 프로브를 나무째 거둔다 — 두 울타리 손(`Invoke-LoggedCapped` · `Invoke-ProbeCapped`)이 쓴다. 거둠의 성공은
 #   기다리지 않는다. 프로세스 목록을 못 읽으면 던진다 — 부르는 쪽이 뿌리만 끈다.
 # ⚠ **자손은 부모보다 늦게 선 것만 잇는다** — 부모 PID 만 따라가면(`taskkill /T`) 그 PID 를 앞서 쥐었다 죽은 프로세스의 고아
-#   (먼저 선 남)까지 끈다(claude-config 결정 0142).
+#   (먼저 시작된 프로세스)까지 끈다.
 # 뿌리를 먼저 쥔 손잡이(`$Proc`)로 끈다 — PID 를 남이 물려받았을 틈이 없고, 자식부터 끄면 그 끝을 기다리던 뿌리가 새 자식을
 #   띄운다. 자손은 끄기 직전에 손잡이를 다시 쥐고 시작 시각이 목록의 것과 같을 때만 끈다 — 그 사이 PID 가 남에게 갔을 수 있다.
 function Stop-ProbeTree([Diagnostics.Process]$Proc) {
@@ -421,10 +421,10 @@ function Stop-ProbeTree([Diagnostics.Process]$Proc) {
   }
 }
 
-# ── 백그라운드 부름 — 띄워 두고 뒤 걸음을 잇다가, 정한 자리에서 거둔다 (PAISetup #69) ──────────────────────────
+# ── 백그라운드 부름 — 띄워 두고 뒤 걸음을 잇다가, 정한 자리에서 거둔다 ──────────────────────────
 # 서로 안 기대는 오래 걸리는 부름(VS Code 확장 묶음 · 씨앗의 파이썬 패키지 · 표의 한 행을 까는 자식 `Start-RowChild`)을 뒤 걸음과
-#   겹쳐 돌린다 — 사내 VDI 는 프로세스 띄우기와 작은 파일 쓰기가 느려, 확장 묶음과 파이썬 패키지를 앞에서 기다리는 몫만 맨바닥 한
-#   판에서 300초 남짓이었고 안티그래비티 CLI 한 행이 회사 영속 PC 에서 550초 넘게 걸렸다. 띄우기 · 거두기는 이 넷이 든다.
+#   겹쳐 돌린다 — 사내 VDI 는 프로세스 띄우기와 작은 파일 쓰기가 느려, 확장 묶음과 파이썬 패키지를 앞에서 기다리면
+#   설치가 오래 걸릴 수 있다. 띄우기 · 거두기는 이 넷이 든다.
 #   `Start-BackRun` — 이름 · 명령 · 인자를 받아 띄우고 `$script:BackRuns` 에 그 이름으로 둔다. 같은 이름이 서 있으면 던진다.
 #     `-EmptyCwd` 면 이 회차의 빈 폴더(`%TEMP%\claude-setup-<이름>-<PID>`)를 지어 그 안에서 띄우고 거둘 때 지운다. `-CapSec` 이 0 보다
 #     크면 띄운 때부터 그 초가 울타리다(0 이면 끝까지 기다린다). `-Label` 은 거둘 때 아직 돌고 있으면 기다리는 줄에 댈 이름이다(비면 그
@@ -562,7 +562,7 @@ $ProbeCap = 20
 # `Measure-Runs` 가 울타리를 넘긴 물음을 띄우는 판의 수 — 보안 에이전트가 띄우기를 가끔 울타리 언저리만큼 붙드는 PC 가 있어, 넘김
 #   한 번을 「못 쟀다」로 굳히지 않고 한 번 더 띄운다. 그 멈춤이 한 판에 두 번 겹칠 일은 드물고, 늘리면 정말 멎은 PC 의 기다림만 는다.
 $ProbeTries = 2
-# 할 일을 가르려고 「무엇이 깔렸나 · 무엇을 올릴까」를 묻는 바깥 명령의 한도 — 넘기면 「못 쟀다」다(결정 0145). 위와 같이 멈춤을 가르는 값이라
+# 할 일을 가르려고 「무엇이 깔렸나 · 무엇을 올릴까」를 묻는 바깥 명령의 한도 — 넘기면 「못 쟀다」다. 위와 같이 멈춤을 가르는 값이라
 #   의심스러우면 길게 둔다.
 $WingetListCap = 120   # winget 의 첫 부름은 원본을 새로 받느라 수십 초를 쓰고, 막힌 소스를 붙든 사내 회선에서는 더 쓴다
 $NpmViewCap    = 60    # 레지스트리에 판 하나를 묻는 GET 이라 평소 1초 안팎이다 — 느린 프록시를 넉넉히 덮는다
@@ -573,19 +573,19 @@ $VendorListTries = 3   # 목록 쪽(`listing`)에서 받을 파일이 있나를 
 $VendorMirrorTries = 8      # 미러 순위(`Mirrors = 'metalink'`)에서 빠르기를 재는 곳의 수 — 가까운 곳부터. 순위는 묻는 쪽의 대륙 미러를 앞에 세운다
 $VendorMirrorProbe = 4MB    # 한 곳을 재려고 받는 앞 토막 — 작으면 연결을 여는 시간만 잰다
 $VendorMirrorCap   = 4      # 곳들을 한꺼번에 재는 마감 초 — 넘기면 그때까지 받은 양으로 잰다. 고르기 전체가 Metalink 한 번 묻기와 이 초 안팎이다
-$DownloadParts    = 8       # 큰 것을 나눠 받는 연결 수(`Get-DownloadParts`) — 연결 하나의 빠르기를 묶는 길(먼 지연 · 프록시)에서 회선을 다 쓴다. 회선이 묶인 자리에서는 4 와 8 이 같다(PAISetup #67)
+$DownloadParts    = 8       # 큰 것을 나눠 받는 연결 수(`Get-DownloadParts`) — 연결 하나의 빠르기를 묶는 길(먼 지연 · 프록시)에서는 연결 수를 늘려도 회선이 포화되어 속도가 나아지지 않는다.
 $DownloadSplitMin = 20MB    # 이보다 작은 것은 한 연결로 받는다 — 조각을 여는 값이 받는 시간을 넘는다. 수십 MB 대의 벤더 zip(qpdf 약 23MB)이 나눠 받는 쪽에 든다
 # 받는 동안 진척 줄(10% 눈금 · 25 MB 눈금)을 찍나 — 받는 자 둘(`Get-Download` · `Get-DownloadParts`)이 읽는다. 백그라운드 자식(`-RowOnly`)은
 #   끄고 돈다 — 그 줄은 거둘 때 한꺼번에 다시 찍혀 「지금 받는 중」이 아니라 지난 눈금만 늘어놓는다. 끝 줄(「다운로드 완료」)은 늘 찍는다.
 $DownloadTicks = $true
-$ClaudePluginCap = 60  # `claude plugin list` · `plugin marketplace list` — node 로 선 CLI 가 플러그인 기록을 읽는다. 첫 실행에 제 짐을 푸는 CLI 가 `--version` 에 20초 가까이 쓴 PC 가 있어(PAISetup #30) 넉넉히 둔다
+$ClaudePluginCap = 60  # `claude plugin list` · `plugin marketplace list` — node 로 선 CLI 가 플러그인 기록을 읽는다. 첫 실행에 초기화 작업이 걸릴 수 있어 여유를 둔다.
 # 끝 검증이 묻는 바깥 명령의 한도 — 넘기면 그 칸이 「못 쟀다」다. 위와 같이 멈춤을 가르는 값이라 의심스러우면 길게 둔다.
 $ToolHomesCheckCap = 120   # 손(`tool-homes.py check`)이 도구 홈 넷의 규범 · 룰 · 에이전트 · 스킬을 표와 견준다 — 파일을 읽기만 하는데, 느린 디스크와 보안 소프트가 낀 VDI 를 넉넉히 덮는다
 # 상태를 바꾸는 바깥 명령의 한도 — 넘기면 거두고 「못 했다」로 간다. 무인 판이 사람을 기다리는 창 앞에서 영영 서지 않게 한다.
 $VcRedistCap   = 900   # VC++ 재배포 패키지를 받고(17.8 MB) 까는 한 번 — 사내 회선의 받기와 승인 창을 누를 사람의 몫까지 넉넉히 덮는다
 $AppUpdaterCap = 900   # 제 갱신기(`Invoke-AppUpdater` · `Invoke-CliUpdater`)가 새 판을 받아 펼치는 한 번 — Claude 의 통짜 꾸러미가 수백 MB 라 사내 회선의 받기를 넉넉히 덮는다
 $WingetRemoveCap = 300 # 벤더 사본이 갈음한 winget 휴대용 꾸러미 하나를 걷는 한 번(`Remove-WingetCopy`) — 파일을 지우고 PATH 줄을 걷는다. 원본을 새로 받는 첫 부름까지 덮는다
-$BackRunExitWait = 300 # 설치가 도중에 끝날 때 안 거둔 백그라운드 부름(`Stop-BackRuns`)의 끝을 기다리는 초 — 사내 VDI 맨바닥에서 확장 묶음 한 번이 242초였다(PAISetup #69). 넘기면 나무째 거둔다
+$BackRunExitWait = 300 # 설치가 도중에 끝날 때 안 거둔 백그라운드 부름(`Stop-BackRuns`)의 끝을 기다리는 초 — 백그라운드 작업이 오래 걸릴 수 있어 제한 시간을 둔다. 넘기면 나무째 거둔다.
 
 # 울타리를 넘긴 프로브 — **넘김 하나가 한 줄이다.** 같은 명령이 여러 자리에서 넘기면 그 수만큼 서고, 줄마다 명령(`Probe`) ·
 #   부른 자리(`Site` — 이 파일의 행) · 한도(`Cap`)를 든다. 끝 검증이 이것을 명령마다 「몇 자리 · 몇 번」으로 센다.
@@ -604,14 +604,14 @@ $script:ProbeYes = @{}
 #   `no`(그 이름이 이 창에 없다) · `unmeasured`(이름은 서는데 울타리를 넘겼거나 · 못 띄웠거나 · 0 아닌 값으로 끝났다)를 낸다.
 #   넘김은 `$script:ProbeTimedOut` 에, 못 잰 까닭은 `$script:ProbeWhy` 에 남는다. 설치기의 「도나」는 다 이 자를 거친다.
 # `$ProbeCap` 울타리를 두른다 — 보안 소프트가 낀 PC 에서 `--version` 하나가 안 돌아오면 울타리 없는 부름(`Get-Quiet`)은 그
-#   걸음에서 설치를 영영 세운다. 멈추는 까닭은 우리 밖이라 쫓지 않고, 멈춰도 설치가 끝나게 한다(#26).
-# ⚠ **「없다」는 이름이 없을 때만이다 — 선 이름이 진 것과 넘김은 「못 쟀다」다**(결정 0141 · claude-config 결정 0151). 그것을
-#   「없다」로 읽으면 깔린 것 위에 `winget install` 을 건다(PAISetup #37). 부재에 기대 상태를 바꾸는 자리(깔기 · 올리기나 걷기를
+#   걸음에서 설치를 영영 세운다. 멈추는 까닭은 우리 밖이라 쫓지 않고, 멈춰도 설치가 끝나게 한다.
+# ⚠ **「없다」는 이름이 없을 때만이다 — 선 이름이 진 것과 넘김은 「못 쟀다」다**. 그것을
+#   「없다」로 읽으면 깔린 것 위에 `winget install` 을 건다. 부재에 기대 상태를 바꾸는 자리(깔기 · 올리기나 걷기를
 #   건너뛰기)는 참 · 거짓이 아니라 이 세 값으로 묻고, `unmeasured` 면 하지도 건너뛰지도 않고 `Add-UnmeasuredStep` 으로 남긴다.
 # 예외 하나 — 윈도우의 앱 실행 별칭 자리(`…\Microsoft\WindowsApps\`)에서 0 아닌 값으로 끝났거나 못 띄운 것은 「없다」다. 윈도우가
 #   거기 두는 스토어행 `python` 껍데기는 진짜가 없을 때 0 아닌 값을 내라고 있는 것이고, 낡아 못 띄우는 별칭도 같다 — 못
 #   쟀다로 읽으면 그 PC 에 파이썬이 영영 안 깔린다. 넘김은 거기서도 못 쟀다다. 스토어로 깐 진짜 파이썬도 그 자리에 서므로,
-#   그것이 지면 winget 판을 곁에 하나 더 깐다(결정 0151).
+#   그것이 지면 winget 판을 곁에 하나 더 깐다.
 # 한 판 안에서는 묻는 수가 멈춤의 확률을 곱한다 — 띄우기가 가끔 붙들리는 PC 에서 같은 물음을 자리마다 새로 띄우면 그 가운데 한 번이
 #   그 자리의 단계를 뺀다. 그래서 둘을 한다:
 #   · `yes` 는 그 판 동안 기억한다(`$script:ProbeYes`) — 같은 명령 · 인자가 같은 실행 파일로 풀리고 그 파일이 그대로면 다시 안 띄운다.
@@ -655,7 +655,7 @@ function Get-ProbeWhy([string]$Probe) {
 
 # 「그 명령이 도나」를 참 · 거짓으로 — `Measure-Runs` 가 `yes` 일 때만 참이다. 스무 자리 넘게 `if` 의 조건으로 쓴다.
 # ⚠ **거짓은 「없다」가 아니다** — 넘김도, 선 이름이 진 것도 거짓이다. 거짓에 기대 깔거나 일을 빼는 자리는 이 자가 아니라
-#   `Measure-Runs` 로 묻는다(결정 0141 · 0151). 넘긴 것은 그 자리와 함께 `$script:ProbeTimedOut` 에 남아 끝 검증이 센다.
+#   `Measure-Runs` 로 묻는다. 넘긴 것은 그 자리와 함께 `$script:ProbeTimedOut` 에 남아 끝 검증이 센다.
 function Test-Runs([string]$Cmd, [string]$Arg) {
   return ((Measure-Runs $Cmd $Arg $MyInvocation.ScriptLineNumber) -eq 'yes')
 }
@@ -666,7 +666,7 @@ function Test-Runs([string]$Cmd, [string]$Arg) {
 #   남으면 설치는 성공이 아니다(끝 검증). `$Redo` 는 그 프로그램이 깨졌을 때 사람이 손으로 다시 까는 명령이다 — 아는 자리(winget
 #   Id 를 든 행)만 넘기고, 끝 검증이 그 걸음 아래 찍는다.
 #   넘김이 아닌 못 잼(winget 의 종료 값 · 던진 오류 · 도구가 없음)은 부르는 쪽이 제 까닭을 `$Why` 로 넘긴다 — 넘김 글로 찍으면
-#   사람이 멎은 것을 찾아 헤맨다(결정 0145).
+#   사람이 멎은 것을 찾아 헤맨다.
 function Add-UnmeasuredStep([string]$Step, [string]$Probe, [string]$Held, [string]$Why = '', [string]$Redo = '') {
   if (-not $Why) { $Why = Get-ProbeWhy $Probe }
   $script:UnmeasuredSteps.Add(@{ Step = $Step; Probe = $Probe; Held = $Held; Why = $Why; Redo = $Redo })
@@ -747,7 +747,7 @@ function Test-AutoRunTask([string]$Name) {
   return (Test-ScheduledTaskExists $Name)
 }
 
-# 자동 실행 작업 셋(로그온 · 밤 · 옛 EP 로그인)을 걷는다 — 「마무리」의 자동 실행 끄기와 걷어내기가 같이 쓴다. 작업마다 따로 걷어 하나를
+# 자동 실행 작업 셋(로그온 · 밤 · 기존 EP 로그인)을 걷는다 — 「마무리」의 자동 실행 끄기와 걷어내기가 같이 쓴다. 작업마다 따로 걷어 하나를
 #   못 걷어도 나머지는 걷는다. 내는 것 — 걷은 작업 이름들. 못 걷은 것은 노란 줄이다(작업 스케줄러가 막은 PC 는 IT 몫이다).
 function Remove-AutoRunTasks {
   $gone = @()
@@ -766,7 +766,7 @@ function Remove-AutoRunTasks {
 
 # 깃발 없는 판의 자동 실행 — 짐의 `#autorun` 지시로 켬(`$true`) · 걷음(`$false` — 지시가 `no`) · 그대로 둠(`$null`)을 낸다. 「자동
 #   실행을 켜나」 칸이 `-AutoRun` · `-NoAutoRun` 이 없을 때 이 답을 쓰고, `-Describe` 가 같은 답을 `autorun|on·off` 로 내 설치 창의 칸이
-#   그대로 뜬다(그대로 둠은 작업이 있나로) — 창이 규칙을 따로 지으면 지시가 `no` 인 판에서 둘이 갈린다(PAISetup #46 ③).
+#   그대로 뜬다(그대로 둠은 작업이 있나로) — 창이 규칙을 따로 지으면 지시가 `no` 인 판에서 둘이 갈린다.
 # ⚠ **`yes` 여도 사람이 끈 PC 는 다시 안 켠다** — 짐이 늘 `yes` 를 실어 지시만으로는 끈 것을 못 기억한다. 끈 기록(`$AutoRunOffRecord`)이
 #   있고 작업이 없으면 그대로 둠이다. 작업이 서 있으면 기록보다 작업이 이긴다. 지시가 없어도 그대로 둠이다.
 function Get-AutoRunDefault([string]$Directive) {

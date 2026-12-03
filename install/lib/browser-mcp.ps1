@@ -1,4 +1,4 @@
-﻿#region 도구별 · 브라우저 MCP — 고른 도구에 우리 크로미움을 물린 playwright MCP 를 달고 안 고른 도구에서 걷는다 (claude-config 결정 0149)
+﻿#region 도구별 · 브라우저 MCP — 고른 도구에 우리 크로미움을 물린 playwright MCP 를 달고 안 고른 도구에서 걷는다
 
 # 고른 제품 키 → 어댑터(`browser-mcp.py`)의 도구 이름. 표 밖의 제품은 브라우저 MCP 와 무관하다.
 $BrowserMcpHosts = [ordered]@{ claude = 'claude'; codex = 'codex'; antigravity = 'agy'; copilot = 'copilot' }
@@ -6,7 +6,7 @@ $BrowserMcpHosts = [ordered]@{ claude = 'claude'; codex = 'codex'; antigravity =
 #   넘기면 노랑으로 남기고 잇는다 — 어댑터는 브라우저가 없으면 안 단다.
 $BrowserGetCap = 900
 # 끝 검증의 어댑터 `check` 의 울타리(초) — 그 안에서 도는 실행기 확인 판이 제 울타리 120 초를 들고, 넘기면 나무째 끊는 데 15 초를
-#   더 쓴다. 등록 파일 읽기는 순간이다. 넘기면 [?] 다(결정 0141).
+#   더 쓴다. 등록 파일 읽기는 순간이다. 넘기면 [?] 다.
 $BrowserMcpCheckCap = 240
 
 # Git Bash — 짐의 bash 몸통(브라우저 받기 · 「설정 저장소」 걸음의 심기)을 부르는 자리들이 같이 찾는다. 못 찾으면 빈 값.
@@ -63,7 +63,7 @@ function Show-BrowserMcpLines([string]$Label, $Result, [switch]$Replay) {
 }
 
 # 끝 검증 한 칸 — 어댑터의 `check` 를 한 번 부른다: 고른 도구의 등록 꼴 · 안 고른 도구에 우리 등록이 없나 · 실행기를 MCP 로
-#   띄워 이동 · 그림 한 장(「우리 크로미움이 여기서 뜨나」). 0 맞다 `[O]` · 1 어긋났다 `[X]` · 2 못 쟀다 `[?]`(결정 0141).
+#   띄워 이동 · 그림 한 장(「우리 크로미움이 여기서 뜨나」). 0 맞다 `[O]` · 1 어긋났다 `[X]` · 2 못 쟀다 `[?]`.
 function Get-BrowserMcpCheck([string]$Adapter, [string[]]$Picked, [string[]]$Unpicked) {
   $name = '브라우저 MCP'
   if (-not (Test-Path -LiteralPath $Adapter -PathType Leaf)) { return @{ Name = "$name (씨앗에 등록 도구가 없음: $Adapter)"; Ok = $false } }

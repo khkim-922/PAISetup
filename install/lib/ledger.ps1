@@ -1,6 +1,6 @@
 ﻿#region 장부 — 설치기가 심은 것을 적고, 선언 · 장부 · 지금 값으로 그 자리를 맞추고(심기 · 걷기 · 사람 값은 두고 알리기), 끝 검증이 장부와 실물을 견준다
 
-# 장부의 꼴(`$ClaudePlantLedger` · PAISetup #44) — UTF-8(BOM 없음) · 첫 줄은 머리(`Read-PlantLedger` 의 Head · 첫 쓰기가 세운다 —
+# 장부의 꼴(`$ClaudePlantLedger`) — UTF-8(BOM 없음) · 첫 줄은 머리(`Read-PlantLedger` 의 Head · 첫 쓰기가 세운다 —
 #   `Save-PlantLedger` 의 ⚠), 그 뒤 한 줄에 하나씩 `자리<탭>그 안의 자리<탭>이름<탭>심은 손<탭>값`.
 #   · 자리 — user-env(사용자 환경) · settings-env(홈 settings.json 의 env) · settings(홈 settings.json 의 맨 위 키와 permissions) ·
 #     tool(도구 설정 파일의 키)
@@ -8,8 +8,8 @@
 #   · 심은 손 — 그 줄을 선언하는 무리: agy-model · ccbg · values(「키와 값」) · env-push · features · model-picker · permissions ·
 #     plants-env(「Claude 홈 설정」) · autorun · codex-sandbox(「도구별 홈」). `seen` 은 우리가 알린 사람 값이다 — 같은 값을 판마다 다시 알리지 않으려고 적는다
 #   · 값 — 그 자리에 심은 글(JSON 칸의 표 · 참거짓은 압축 JSON 글). 탭 · 줄바꿈이 든 값은 안 적는다 — 그 값은 우리 것으로 못 알아본다
-# ⚠ **permissions 의 두 줄(`defaultMode` · `allow`)은 옛 꼴 `키<탭>값` 으로 쓴다** — 설정 저장소의 세션 훅(`home_settings_seed`)이 그 꼴을 읽어
-#   홈을 씨앗으로 덮을 때 우리 권한을 넘겨 준다(claude-config 결정 0119). 머리 없는 파일은 옛 판의 기록이다 — 두 칸 줄을 permissions
+# ⚠ **permissions 의 두 줄(`defaultMode` · `allow`)은 호환 형식 `키<탭>값` 으로 쓴다** — 설정 저장소의 세션 훅(`home_settings_seed`)이 그 형식을 읽어
+#   홈을 씨앗으로 덮을 때 우리 권한을 넘겨 준다. 머리 없는 파일은 기존 설치본의 기록이다 — 두 칸 줄을 permissions
 #   줄로 읽고, 이 판이 장부를 처음 세우는 판(`Migrating`)으로 본다.
 # ⚠ **비밀은 안 적는다** — 회사 키와 그 별칭(`$SettingsEnvSkip`)은 값으로 임자를 가른다(`Test-CompanyKey`). 적으면 평문이 하나 더 는다.
 # 장부 손(`Sync-Planted`)은 값으로 임자를 가르는 손(회사 키 · 우리 주소 · 오늘 표 · 오늘 값 파일 — 첫 물결)이 그 판에 이미 가른 이름에는
@@ -66,7 +66,7 @@ function Read-PlantLedger([string]$Path) {
 
 # 이 판의 장부를 읽는다 — 처음 세우는 판인가(Migrating)는 판의 첫 읽기(「키와 값」 · `$script:LedgerMigrating` 를 세운다)가 한 번 정하고, 뒤
 #   걸음은 머리가 선 장부를 읽어도 그 판정을 잇는다 — 첫 쓰기가 머리를 세우므로(`Save-PlantLedger` 의 ⚠) 판정을 걸음마다 다시 하면 같은 판의
-#   뒤 걸음이 옛 판이 심은 값을 안 받는다. 첫 읽기가 없는 판(걸음 하나만 떼어 돌린 판)은 그 장부의 머리로 가른다.
+#   뒤 걸음이 기존 설정에 저장된 값을 안 받는다. 첫 읽기가 없는 판(걸음 하나만 떼어 돌린 판)은 그 장부의 머리로 가른다.
 function Read-RunLedger([string]$Path) {
   $L = Read-PlantLedger $Path
   if ($null -ne $script:LedgerMigrating) { $L.Migrating = [bool]$script:LedgerMigrating }
@@ -76,7 +76,7 @@ function Read-RunLedger([string]$Path) {
 # 장부를 쓴다 — 받는 것: 장부. 머리를 세우고 줄을 한 차례로 늘어 쓴다(같으면 안 쓴다). 내는 것 — 썼거나 같으면 $true.
 #   못 쓰면 노란 줄과 $false 다 — 이 판에 심은 것을 다음 판이 사람 값으로 읽어 안 걷을 수 있다(우리 것을 남의 것으로 세는 쪽으로만 진다).
 # ⚠ **머리는 첫 쓰기가 세운다** — 머리가 곧 「처음 세우는 판이 지났다」는 표지다. 판이 중간에 져도 그 앞 걸음이 쓴 줄은 우리가 심은 것이라,
-#   다음 판이 다시 처음 세우는 판이 되면 그 사이 사람이 고친 값을 옛 판의 값으로 받아 덮는다(PAISetup #44 끝 조건 「앞 판이 중간에 진 뒤」).
+#   다음 판이 다시 처음 세우는 판이 되면 그 사이 사람이 고친 값을 기존 설치본의 값으로 받아 덮는다( 끝 조건 「앞 판이 중간에 진 뒤」).
 #   같은 판의 뒤 걸음은 머리가 선 장부를 읽어도 그 판의 판정을 잇는다(`Read-RunLedger`).
 function Save-PlantLedger($Ledger) {
   if ($Ledger.Why) { return $false }

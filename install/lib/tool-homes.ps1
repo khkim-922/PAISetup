@@ -1,6 +1,6 @@
 ﻿#region 도구 홈의 규범 · 룰 · 스킬 — 손(`tool-homes.py`)을 부르고, 뱉은 줄을 화면과 끝 검증의 꼴로 옮긴다
 
-# 무엇이 어느 도구 홈에 어떤 꼴로 가나는 짐의 표(`tool-homes.conf`)와 손(`tool-homes.py`)만 안다(claude-config 결정 0112).
+# 무엇이 어느 도구 홈에 어떤 꼴로 가나는 짐의 표(`tool-homes.conf`)와 손(`tool-homes.py`)만 안다.
 #   이 설치기는 그 사실을 안 들고 손을 부를 뿐이다. 줄의 꼴(`CHANGE=` · `WARN=` · `ERROR=` · `CHANGED=`)과 종료 값의 뜻은
 #   손의 머리말이 들고, 그 꼴을 읽는 자리는 이 절의 세 함수뿐이다.
 
@@ -52,11 +52,11 @@ function Show-ToolHomesLine([string]$Line) {
 
 # 끝 검증 한 칸 — 손의 `check` 를 한 번 부르고 `$checks` 의 꼴로 돌려준다. 0 홈이 표대로다 · 1 다르다(바꿀 자리와 막힌
 #   까닭을 댄다) · 그 밖은 못 쟀다(짐에 손이 없다 · 층이나 표가 없다 · 손이 못 떴다) — 못 잰 것도 [X] 다. 울타리를 넘긴 것만 [?] 다
-#   (그 칸이 든 물음이 멎었을 뿐 홈은 모른다 — 결정 0141).
+#   (그 칸이 든 물음이 멎었을 뿐 홈은 모른다 —).
 function Get-ToolHomesCheck([string]$Hand) {
   $name = '규범 · 룰 · 에이전트 · 스킬'
   if (-not (Test-Path -LiteralPath $Hand -PathType Leaf)) { return @{ Name = "$name (확인하지 못함 — 설치 패키지에 설치 도구가 없음: $Hand)"; Ok = $false } }
-  # 울타리 안에서 묻는다(`$ToolHomesCheckCap`) — 멎은 python 하나가 검증을 영구히 세운다(#26 과 같은 꼴). 넘기면 「못 쟀다」 칸이다
+  # 울타리 안에서 묻는다(`$ToolHomesCheckCap`) — 멎은 python 하나가 검증을 영구히 세운다( 과 같은 꼴). 넘기면 「못 쟀다」 칸이다
   $Result = Invoke-ToolHomes $Hand @('check') $ToolHomesCheckCap
   if ($Result.Rc -eq -2) {
     Add-ProbeOverflow 'python tool-homes.py check' $ToolHomesCheckCap

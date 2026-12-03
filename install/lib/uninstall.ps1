@@ -106,7 +106,7 @@ function Remove-NodeCa {
   }
 }
 
-# 바탕화면 · 시작 메뉴의 설치기 바로 가기 — 지금 이름(`$AppName`)과 옛 이름(`$OldLnkNames`) 가운데 설치기(`…\Claude Code Setup\Setup.exe`)를
+# 바탕화면 · 시작 메뉴의 설치기 바로 가기 — 지금 이름(`$AppName`)과 기존 이름(`$OldLnkNames`) 가운데 설치기(`…\Claude Code Setup\Setup.exe`)를
 #   가리키는 것만 걷는다. 같은 이름이어도 다른 곳을 가리키면 사람 것이라 둔다.
 function Remove-OurShortcuts {
   $launcher = Join-Path $env:LOCALAPPDATA 'Claude Code Setup\Setup.exe'

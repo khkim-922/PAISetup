@@ -67,7 +67,7 @@ function Update-RuntimePath {
   #   `PathDir` 라 위 `PathDir` 줄이 붙인다. 확장이 따로 둔 사본(`~/.gemini/bin`)은 박지 않는다 — 그쪽이 앞에 서서 진짜 CLI 를 가린다.
 }
 
-# ── 영구 사용자 PATH — **새 터미널이 볼 자리에 한 자리를 덧댄다** (claude-config 결정 0143) ─────────────────
+# ── 영구 사용자 PATH — **새 터미널이 볼 자리에 한 자리를 덧댄다** ─────────────────
 # 위 배선은 이 창의 `$env:PATH` 만 고친다 — 설치가 끝나면 그 자리는 사라진다. 이 설치가 깐 것을 새 터미널이 이름만으로
 #   부르려면 그 자리가 사용자 PATH(`HKCU\Environment` 의 `Path`)에 서 있어야 한다. 아래 넷이 그 값을 읽고 · 재고 · 알리고 ·
 #   덧댄다. 기계 PATH 는 안 쓴다 — 관리자 권한이 들고 그 PC 의 다른 사용자에게 번진다.
@@ -126,7 +126,7 @@ $EnvVarMax = 32767
 #   · 남의 자리는 한 글자도 안 바꾼다 — 원문 끝에 `;<자리>` 를 붙여 되쓸 뿐이라 빈 자리 · 겹친 자리 · 차례가 그대로다. 값이
 #     없으면 지어 쓴다
 #   · 편 경로로 심는다(`C:\Users\…\npm` — `%APPDATA%\npm` 이 아니다). 값이 `REG_SZ` 인 PC 에서도 서고, 로그온 때 `APPDATA` 가
-#     서 있나에 기대지 않는다(결정 0143)
+#     서 있나에 기대지 않는다
 #   · 길이 — 새 프로세스가 받는 PATH 는 기계 PATH 와 사용자 PATH 를 이어 편 것이고 `$EnvVarMax` 를 못 넘는다. 덧대면 넘는 PC
 #     에서는 안 쓰고 `toolong` 을 낸다
 # ⚠ **값의 꼴을 지킨다** — `REG_EXPAND_SZ` 는 `REG_EXPAND_SZ` 로, `REG_SZ` 는 `REG_SZ` 로 되쓴다(바꾸면 남의 `%…%` 자리가
@@ -155,7 +155,7 @@ function Add-ToUserPath([string]$Dir,
   }
 }
 
-# ── 새 터미널 — **다시 로그인한 뒤 새로 연 창이 보는 것** (PAISetup #56) ─────────────────
+# ── 새 터미널 — **다시 로그인한 뒤 새로 연 창이 보는 것** ─────────────────
 # 이 창에서 잰 「돈다」는 새 터미널의 답이 아니다 — 이 창의 PATH 는 레지스트리 위에 이름 박은 보험(`Update-RuntimePath`)을 얹었고, 이 창은
 #   Bypass 로 떠 그 값이 `PSExecutionPolicyPreference` 로 자식에게까지 물린다(끝의 「연다」가 띄운 VS Code 의 터미널도 그렇다). 아래 손은
 #   새 창이 읽는 자리(레지스트리)만 읽는다. 「사용자 범위 명령 자리」와 끝 검증이 부른다.
@@ -211,7 +211,7 @@ function Find-NewShellCommand([string]$Name,
 }
 
 # 새 터미널에서 그 이름이 풀려 도나 — `@{ State = yes · no · unmeasured; Say; Probe; Why }`. `Say` 는 진 까닭이고 칸 이름 곁에 붙는다.
-#   띄우지 않는다(PAISetup #30 ③ — 첫 실행이 수십 초인 CLI 가 있다). 예외 하나 — 집은 것이 앱 실행 별칭 자리(`…\Microsoft\WindowsApps\`)
+#   띄우지 않는다 — 일부 CLI 는 첫 실행에 초기화 작업을 한다. 예외 하나 — 집은 것이 앱 실행 별칭 자리(`…\Microsoft\WindowsApps\`)
 #   면 그 경로로 `$Arg` 를 띄워 0 으로 끝나야 선다. 스토어행 `python` 껍데기는 진짜가 없을 때 0 아닌 값을 낸다(`Measure-Runs` 의 예외와
 #   같은 자). 그 폴더에 `.ps1` 이 섰고 실행 정책(`$Policy` — `Get-ShellScriptPolicy` 의 답)이 막으면 PowerShell 에서 진다.
 function Measure-NewShellCommand([string]$Name, [string]$Arg, $Policy) {
@@ -246,7 +246,7 @@ function New-NewShellRow([string]$Label, $M) {
 # pip 가 사용자 자리에 까는 명령의 폴더 — 이 설치와 넘긴 훅이 쓰는 그 `python`(PATH 의 것)에 `sysconfig` 의 사용자 꼴(`nt_user`)로 묻는다.
 #   `@{ State = yes · no · unmeasured; Dir; Probe; Why }`(`Add-UnmeasuredStep` 의 꼴) — python 이 이 창에 없으면 `no` 다. 띄우는 것은 python
 #   하나이고 울타리를 두른다. 폴더가 아직 없어도 그 자리를 낸다 — 있나는 부르는 쪽이 본다.
-#   글자는 인터프리터가 선 뒤의 출력이라 DRM 이 끼는 PC 에서도 안 잃는다(#32 · 결정 0144 — `Get-Ver` 곁말).
+#   글자는 인터프리터가 선 뒤의 출력이라 DRM 이 끼는 PC 에서도 안 잃는다( — `Get-Ver` 곁말).
 # ⚠ **작업 폴더의 같은 이름 모듈을 안 집는다** — `-c` 는 작업 폴더(`''`)를 `sys.path` 맨 앞에 둬, 그 폴더의 `sysconfig.py` 가 돈다.
 #   `-I` 는 `PYTHONUSERBASE` 까지 버려 다른 답을 내고 `-P` 는 3.11 앞 판이 못 받으므로, 빈 자리를 지운 뒤 가져온다(`sys` 는 내장이라 안 집힌다).
 $PipUserScriptsCode = "import sys;sys.path[:]=[p for p in sys.path if p];import sysconfig;print(sysconfig.get_path('scripts','nt_user'))"
@@ -331,7 +331,7 @@ function Test-CompanyKey([string]$Value) {
 
 # 안티그래비티 설정의 인증 방식 줄이 우리가 심은 회사 연결인가 — 받는 것: 그 설정을 읽은 것(`ConvertFrom-Json` 의 결과 · 빈 파일이면
 #   $null). 내는 것: 회사 연결이면 $true. 값이 회사 값(`$AgyProvider`)이라는 것만으로는 안 선다 — 그 값은 agy 의 API 키 갈래라 제 Gemini
-#   키를 둔 사람도 같은 줄을 쓴다(claude-config 결정 0085). 그래서 키가 가른다: 남은 `GEMINI_API_KEY`(사용자 환경 · 없으면 머신 환경)가
+#   키를 둔 사람도 같은 줄을 쓴다. 그래서 키가 가른다: 남은 `GEMINI_API_KEY`(사용자 환경 · 없으면 머신 환경)가
 #   회사 키이거나(`Test-CompanyKey`) 아예 없으면 회사 연결이고, 다른 키면 사람의 갈래다. 「사내 연결」의 「안 세우는 도구」 칸이 걷기
 #   앞에서, 끝 검증이 같은 자로 묻는다 — 「키와 값」이 회사 키 사본을 걷은 뒤라야(사외는 「사외로 간 자리의 사내 잔재」 · 사내는 「안 세우는
 #   회사 키 이름」) 「남은」 키다.
@@ -477,14 +477,14 @@ function Remove-OurRunnerVars([hashtable]$BySite, [string]$Why) {
 # ── 워드의 PDF 변환 안내 — 스킬 `drm-office-read` 의 숨은 워드가 그 창에 갇히지 않게 ─────────────
 # 워드로 PDF 를 열면 「PDF 를 편집할 수 있는 문서로 바꾼다」 안내창이 뜬다. 그 스킬은 워드를 숨겨 띄우므로 창이 아무도
 #   못 누르는 자리에 떠, 워드가 멈춘 채 RPC 가 끊긴다(`0x800706BE`). `DisplayAlerts` · `ConfirmConversions` 로는 이 창이
-#   안 눌리고, 끄는 것은 창의 「이 메시지를 다시 표시 안 함」이 쓰는 값 하나다(claude-config #143 · 판 16.0).
+#   안 눌리고, 끄는 것은 창의 「이 메시지를 다시 표시 안 함」이 쓰는 값 하나다(판 16.0).
 # 사람이 PDF 를 워드로 열 때도 그 안내가 안 뜨게 되므로, 심는 자리가 설치 기록에 그 뜻을 한 줄로 밝힌다. 값 자리
 #   (`$WordPdfQuiet`)는 「키와 값」 걸음이 들고, 심는 손과 끝 검증이 그 한 자리를 본다.
 
 # 깔린 워드의 판 목록(`16.0` 따위) — 오피스가 HKCU 에 판마다 설정을 두는 자리의 이름이고, 워드가 제 `Version` 으로 내는 값이기도
 #   하다(스킬이 그 값으로 이 자리를 찾는다). 뿌리 넷(64비트 · 32비트 `WOW6432Node` · 클릭 투 런의 가상 레지스트리 둘)에서 판마다
 #   `Word\InstallRoot` 의 `Path` 를 읽고, 그 자리에 WINWORD.EXE 가 있는 판만 센다 — 지운 오피스는 판 키를 남긴다.
-# ⚠ **`Word.Application.N` 이름으로 세지 않는다** — 요즘 오피스도 옛 이름 `Word.Application.8` 을 같이 둔다.
+# ⚠ **`Word.Application.N` 이름으로 세지 않는다** — 요즘 오피스도 기존 이름 `Word.Application.8` 을 같이 둔다.
 function Get-WordVersions([string[]]$Bases = @(
     'HKLM:\SOFTWARE\Microsoft\Office',
     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Office',

@@ -48,7 +48,7 @@ $GhEnvTokens = @('GH_TOKEN', 'GITHUB_TOKEN')
 # 키링을 재는 한 번(`gh auth status` — GitHub 에 한 번 묻는다)에 주는 한도. 즉답 프로브(`$ProbeCap`)보다 길다 — 망을 한 번 탄다.
 $GhStatusCap = 30
 
-# gh 키링 로그인 하나만 잰다 — 개인 쪽 gh · git 과 Copilot CLI 가 쓰는 로그인이다(claude-config 결정 0137). Copilot 러너는
+# gh 키링 로그인 하나만 잰다 — 개인 쪽 gh · git 과 Copilot CLI 가 쓰는 로그인이다. Copilot 러너는
 #   환경변수 토큰을 빼고 띄우므로 그 토큰이 있어도 키링이 죽으면 Copilot 이 진다 — 그래서 `$GhEnvTokens` 를 이 호출 동안만
 #   이 프로세스에서 빼고 묻고 되돌린다(사용자 · 기계 범위의 값은 안 건드린다).
 # 내는 것 — @{ State = 'ok' | 'invalid' | 'none' | 'unmeasured'; Why = 까닭 }. 판정은 gh 의 JSON(`gh auth status --json hosts`)
@@ -112,7 +112,7 @@ function Get-GhKeyringLines($St, [string[]]$TokenVars) {
 #   함수 블록(`${function:…}`)을 변수로 잡아 넘기면 그 블록은 몸통의 범위에서 돈다.
 # `-Raised` — 가운데 위쪽에 선다. 설치가 같은 때 띄우는 물음창(`Show-AskDialog`)은 화면 한가운데에 서므로, 앞당겨 띄운 창(`Invoke-GhLoginChild`)이
 #   그 자리를 덮지 않고 둘이 다 보이게 한다. 둘 다 맨 위(TopMost) 창이라 어느 것도 다른 창 뒤로 숨지 않는다.
-# `-Rescope` — 로그인이 이미 선 PC 에서 이 PC 의 범위로 다시 받는 판(`Get-GhLoginGo` 의 rescope). 옛 자격으로도 `gh api user` 가 서므로
+# `-Rescope` — 로그인이 이미 선 PC 에서 이 PC 의 범위로 다시 받는 판(`Get-GhLoginGo` 의 rescope). 기존 자격으로도 `gh api user` 가 서므로
 #   틱의 재기를 안 띄우고 로그인 프로세스가 끝나기를 기다리며, 섰나는 새 자격이 범위를 다 들었나(`Test-GhScopesHeld`)로 가른다.
 function Show-GhLoginWindow([string]$OutFile, [System.Diagnostics.Process]$Proc, [int]$Wait, [switch]$Raised, [switch]$Rescope) {
   Add-Type -AssemblyName System.Windows.Forms
@@ -242,7 +242,7 @@ $GhLoginScopesKept  = 'workflow,read:user'
 $GhLoginFreshMinutes = 15
 
 # 비영속 VDI 인가 — 홈 폴더가 이번 로그온 무렵에 새로 섰다. 로그온 시각은 이 세션의 탐색기가 뜬 시각으로 본다(탐색기가 다시
-#   떠도 홈은 옛 시각이라 영속 PC 는 그대로 「아니다」다).
+#   떠도 홈은 기존 시각이라 영속 PC 는 그대로 「아니다」다).
 # 내는 것 — $true(이번 로그온에 선 홈) · $false(앞서 선 홈) · $null(못 쟀다 — 이 세션에 탐색기가 없거나 읽기가 졌다)
 function Test-FreshProfile {
   try {
@@ -267,7 +267,7 @@ $GhLoginRaise = 140
 #   `already`(이 PC 의 범위로 서 있다 · 범위를 못 쟀으면 여기다) · `unmeasured`(섰나를 울타리 안에 못 쟀다) · `night`(밤 자동 실행 ·
 #   창을 안 띄운다) · `noreach`(github.com 에 못 닿는다). 그 칸 바깥의 조건(`#config-repo` · git · 개발 도구)은 부르는 쪽이 든다.
 #   못 쟀으면 · 망이 막혔으면 창을 안 띄운다 — 로그인이 선 PC 에 창을 띄우거나 못 열릴 브라우저를 사람에게 기다리게 하는 꼴이고,
-#   거짓인 까닭이 망이면 사람은 엉뚱한 데를 고치러 간다(결정 0141 · Claude 로그인 칸과 같은 규율).
+#   거짓인 까닭이 망이면 사람은 엉뚱한 데를 고치러 간다(Claude 로그인 칸과 같은 규율).
 function Get-GhLoginGo {
   if (-not (Test-Runs 'gh' '--version')) { return 'nogh' }
   $timedBefore = $script:ProbeTimedOut.Count
@@ -286,7 +286,7 @@ function Get-GhLoginGo {
 $GhLoginOpens = @('open', 'rescope')
 # rescope 로 창을 열 때 사람에게 까닭을 대는 줄 — 로그인이 선 PC 에 창이 뜨는 까닭이다
 $GhRescopeWhy = "이 PC 의 gh 로그인 범위가 다른 PC(VDI)와 같아 서로 로그인을 끊습니다 — 이 PC 의 범위($GhLoginScopes)로 다시 로그인합니다"
-# rescope 창에서 새 로그인이 안 섰을 때의 줄 — 옛 자격은 살아 있어 이번 설치는 그것으로 가고, 다음 설치가 창을 다시 연다
+# rescope 창에서 새 로그인이 안 섰을 때의 줄 — 기존 자격은 살아 있어 이번 설치는 그것으로 가고, 다음 설치가 창을 다시 연다
 $GhRescopeMissed = "! gh 로그인 범위를 바꾸지 못함 — 지금 로그인을 그대로 쓰고, 다음 설치에서 다시 엽니다"
 
 # `gh auth login` 을 숨은 cmd 자식으로 띄운다 — 코드 창(`Show-GhLoginWindow`)이 `$OutFile` 과 `$OutFile.err` 에서 코드를 읽는다.
@@ -381,7 +381,7 @@ function Invoke-GhLoginChild([string]$ResultFile) {
 # ⚠ **손잡이를 하나도 안 물려준다**(`CreateProcess` 의 상속 끔 · 표준 손잡이 셋은 비움). 물려주면 이 설치의 출력 파이프를 자식이
 #   제 수명 동안 쥐어, 이 설치가 끝나도 읽는 쪽(자동 실행의 `… | ForEach-Object` · 화면 껍데기)이 끝을 못 받고 자식이 끝날 때까지 선다.
 #   그래서 자식의 글자는 자식 파워셸이 스스로 결과 파일 곁의 `.log` 에 쓴다(`*>`) — 답이 안 섰을 때 까닭으로 편다.
-# ⚠ **콘솔 없이 띄운다**(`CREATE_NO_WINDOW`) — 숨김 창(`-WindowStyle Hidden`)은 Windows Terminal 이 기본 터미널인 PC 에서 번쩍 뜬다(결정 0150).
+# ⚠ **콘솔 없이 띄운다**(`CREATE_NO_WINDOW`) — 숨김 창(`-WindowStyle Hidden`)은 Windows Terminal 이 기본 터미널인 PC 에서 번쩍 뜬다.
 function Start-GhLoginChild([string]$Engine) {
   $result = Join-Path ([IO.Path]::GetTempPath()) ('paisetup-gh-login-' + [guid]::NewGuid().ToString('N') + '.txt')
   try {
