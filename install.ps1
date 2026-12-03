@@ -87,6 +87,9 @@ $SwMark = 0
 $OutputEncoding = [System.Text.Encoding]::UTF8
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
+# 이 설치기 파일 — 걸음 몸은 점으로 실은 곁 파일에서 돌아, 거기서는 `$PSCommandPath` · `$MyInvocation` 이 그 곁 파일을 가리킨다.
+#   자식을 다시 띄우거나 제 이름을 가리는 자리는 이 값을 쓴다.
+$InstallerPath = $MyInvocation.MyCommand.Path
 $Here    = Split-Path -Parent $MyInvocation.MyCommand.Path
 # 로컬 페이지를 기본 브라우저로 여는 손(`Open-InBrowser`)은 곁의 조각이 든다 — 설치 창과 같이 쓴다
 $OpenPageLib = Join-Path $Here 'open-page.ps1'
@@ -1365,7 +1368,7 @@ foreach ($app in $Apps) {
 $script:GhLoginChild = $null
 $ghEarlyGo = if ($configRepoOnGitHub -and -not $NoDevTools -and (Test-Runs 'git' '--version')) { Get-GhLoginGo } else { '' }
 if ($GhLoginOpens -contains $ghEarlyGo) {
-  $script:GhLoginChild = Start-GhLoginChild $MyInvocation.MyCommand.Path
+  $script:GhLoginChild = Start-GhLoginChild $InstallerPath
   if ($script:GhLoginChild.Proc) {
     if ($ghEarlyGo -eq 'rescope') { Write-Host "  $GhRescopeWhy" -ForegroundColor Yellow }
     Write-Host "  GitHub 로그인 — 창을 열었습니다 · 코드는 팝업에 표시 (최대 ${GhLoginWait}초) · 설치는 계속 진행됩니다" -ForegroundColor Yellow
@@ -1643,16 +1646,16 @@ if ($appWhen -eq 'yes' -or $appWhen -eq 'offsite') {
   #   길을 든 행은 다른 설치와 겹치지 않게 이 창에서 깐다. 짝(`Requires`)이 안 선 행도 이 창에서 깐다 — 짝을 기계 범위로 깔 때 관리자
   #   승인 창이 뜰 수 있어, 그 안내 줄이 창과 같이 서야 한다(`Measure-Require`). 이 창에서 깔 행이 없으면 첫 행을 이 창에서 깐다 — 겹칠
   #   것 없이 자식을 띄우면 띄우는 값만 든다.
-  # ⚠ **자식은 이 설치기(`install.ps1`)를 다시 띄운 것이다** — 이 흐름을 다른 스크립트가 떼어 돌리면(`$PSCommandPath` 가 그 스크립트다)
+  # ⚠ **자식은 이 설치기(`install.ps1`)를 다시 띄운 것이다** — 이 흐름을 다른 스크립트가 떼어 돌리면(`$InstallerPath` 가 그 스크립트다)
   #   자식이 그 스크립트를 띄워 그 흐름을 되풀이한다. 그 판은 자식 없이 다 이 창에서 깐다.
-  $deskBack  = @(if ([IO.Path]::GetFileName("$PSCommandPath") -ieq 'install.ps1') {
+  $deskBack  = @(if ([IO.Path]::GetFileName("$InstallerPath") -ieq 'install.ps1') {
     $deskHere | Where-Object { -not $_.Front -and -not @(Get-RowWays $_ | Where-Object { $_.Msi }).Count -and
                                -not @(@($_.Requires) | Where-Object { $_ -and -not (Measure-Require $_).Ver }).Count } })
   $deskFront = @($deskHere | Where-Object { $deskBack -notcontains $_ })
   if (-not $deskFront.Count -and $deskBack.Count) { $deskFront = @($deskBack[0]); $deskBack = @($deskBack | Select-Object -Skip 1) }
   if ($deskBack.Count) {
     Write-Host ''
-    foreach ($da in $deskBack) { Start-RowChild 'desktop' $da $PSCommandPath }
+    foreach ($da in $deskBack) { Start-RowChild 'desktop' $da $InstallerPath }
     Say-Busy (@($deskBack | ForEach-Object { $_.Label }) -join ' · ') 'background' @(
       "$(@($deskFront | ForEach-Object { $_.Label }) -join ' · ') 설치와 함께 진행", '결과는 「공용 자산」 단계 끝에 표시')
   }
@@ -1684,11 +1687,11 @@ if (-not $CliPicks) { Write-Host '  선택한 제품이 없어 CLI 를 설치하
 $wingetCliPicks = @($CliPicks | Where-Object { $_.Via -eq 'winget' })
 # 뒤로 보낼 행은 이 걸음 맨 앞에서 띄운다 — 아래 npm · 다른 winget CLI 와도 겹친다(winget 부름끼리는 winget 빗장이 차례를 세운다).
 #   이 흐름을 다른 스크립트가 떼어 돌리면 자식이 그 스크립트를 띄우므로 다 이 창에서 깐다(「데스크탑 앱」 걸음의 같은 가름).
-$cliBack = @(if ([IO.Path]::GetFileName("$PSCommandPath") -ieq 'install.ps1') { $wingetCliPicks | Where-Object { $_.Back } })
+$cliBack = @(if ([IO.Path]::GetFileName("$InstallerPath") -ieq 'install.ps1') { $wingetCliPicks | Where-Object { $_.Back } })
 $cliBackPath = @($cliBack | Where-Object { $_.PathDir })
 $cliBackLate = @($cliBack | Where-Object { -not $_.PathDir })
 if ($cliBack.Count) {
-  foreach ($c in $cliBack) { Start-RowChild 'cli' $c $PSCommandPath }
+  foreach ($c in $cliBack) { Start-RowChild 'cli' $c $InstallerPath }
   # 기계 범위 행이 뒤로 갔고, 이 PC 가 승격을 묻지 않고 올리지 못하는데(무인으로 넘기면 `go` 가 아니다) 누를 사람이 있는 판이면 승인
   #   창이 다른 걸음 사이에 뜬다 — 그 창이 무엇인지 여기서 미리 말한다. 묻지 않고 오르는 PC 와 사람이 없는 판(자식이 노란 줄로 미룬다)은
   #   안 말한다.
