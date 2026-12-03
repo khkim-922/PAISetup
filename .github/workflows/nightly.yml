@@ -96,11 +96,12 @@ jobs:
           echo "$(pw wiring-env)=$(npm root -g)/$(pw package)" >> "$GITHUB_ENV"
           bash "$SRC_DIR/$(pw browsers-fallback)"
 
-      # 홈 훅 검사의 「사람이 막은 자리는 안 덮는다」 갈래가 Codex 를 띄운다 — 꾸러미 이름의 진본은 설치기의 도구 표다.
+      # 홈 훅 검사의 「사람이 막은 자리는 안 덮는다」 갈래가 Codex 를 띄운다 — 꾸러미 이름의 진본은 설치기의 도구 표다. 표는 설치기
+      #   몸통에도 그 조각(`install/`)에도 설 수 있어 둘을 함께 훑는다.
       - name: Codex CLI
         run: |
-          pkg="$(sed -n "s/.*Key='codex'; *Pkg='\([^']*\)'.*/\1/p" "$DIST_DIR/install.ps1" | head -n 1)"
-          [ -n "$pkg" ] || { echo "::error::설치기 도구 표에서 Codex 꾸러미 이름을 못 읽었다 ($DIST_DIR/install.ps1)"; exit 1; }
+          pkg="$(find "$DIST_DIR/install.ps1" "$DIST_DIR/install" -name '*.ps1' -exec cat {} + | sed -n "s/.*Key='codex'; *Pkg='\([^']*\)'.*/\1/p" | head -n 1)"
+          [ -n "$pkg" ] || { echo "::error::설치기 도구 표에서 Codex 꾸러미 이름을 못 읽었다 ($DIST_DIR/install.ps1 · $DIST_DIR/install/)"; exit 1; }
           npm i -g --no-audit --no-fund "$pkg"
 
       # 메일 비서 스킬은 서울 시계의 PC(회사 PC)를 전제한다 — 보고 창 손은 PC 시계로 보고 글 이름을 짓고 스캔은 서울 날짜로 찾아, 그
