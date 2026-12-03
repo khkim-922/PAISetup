@@ -183,6 +183,17 @@ $ClaudePlantLedger = Join-Path $RecordRoot 'claude-settings.tsv'
 
 . "$PSScriptRoot/install/tables.ps1"
 
+# 고른 것을 바꾸는 깃발은 `-Only` 와 같이 못 준다 — 묶음 밖 걸음이 안 도는데 기록만 새 선택으로 바뀌면, 깔지 않은 것이 깔린 것으로
+#   남는다. 받은 깃발은 이 파일만 안다 — 점으로 실은 조각 안의 `$PSBoundParameters` 는 그 조각의 것이라 비어 있다.
+if ($Only) {
+  $clash = @('Pick', 'ChoicesFull', 'PersonalFor', 'WithPersonalConfig', 'NoVsCode', 'NoDevTools', 'DevTools', 'AutoRun', 'NoAutoRun', 'NoUpgrade' |
+    Where-Object { $PSBoundParameters.ContainsKey($_) })
+  if ($clash.Count) {
+    Write-Host "! -Only 는 고른 것을 바꾸는 깃발과 함께 줄 수 없습니다 — $(@($clash | ForEach-Object { "-$_" }) -join ' · ') (설치 전체로 실행하세요)" -ForegroundColor Red
+    exit 2
+  }
+}
+
 #region 라이브러리 — 흐름이 부르는 함수는 다 여기 선다. 정의만 있고 도는 문장은 없다
 
 . "$PSScriptRoot/install/lib/screen.ps1"
@@ -2591,7 +2602,7 @@ Exit-Step 'site'
 #   앞에서 받는 것 — 「키와 값」의 심은 값(`$Planted`) · 값 파일(`$fromFile` · 짐의 값 파일 이름 `$DistNames` · 그 파일이 있나 `$DistComplete`) ·
 #     게이트웨이를 쓰나 · settings 에 안 밀 이름 · 회사 키로 아는 값(`Test-CompanyKey`) · 우리 게이트웨이 주소(`$OurGatewayUrls`) · 고른 제품
 #     (`$hostClaude`) · 칸 없이 까는 스킬 표(`$FreeSkills`) · 맡기기 러너 값의 두 자리 표(`$AgyModelVarsBySite` · `$CcBgVarsBySite`) ·
-#     기능 스위치와 홈 설정 씨앗(`$Features` · `$HomeSeed`)
+#     기능 스위치와 홈 설정 씨앗(`$Features` · `$HomeSeed`) · 사람이 둔 값의 이름(`$HumanValueNames`)
 #   안 하는 것 — 스킬 · 규범 · 훅 등록. 훅 등록은 「도구별 홈」의 손(`tool-homes.py`)이 이 걸음이 쓴 파일 위에 놓는다
 #   ⚠ **이 설치기가 이 파일을 쓰는 자리는 이 걸음 하나다** — 손이 놓은 뒤에 이 걸음의 `$cfg`(손 앞에서 읽은 것)로 다시 쓰면 손이
 #     놓은 등록이 그 앞 판으로 되돌아간다. 이 파일을 고칠 일은 여기서 하고 손 앞에서 한 번 쓴다
@@ -3000,7 +3011,8 @@ Exit-Step 'home'
 #   층 — 홈
 #   하는 일 — 사내 환경 문서 · 씨앗(거울로 깔거나, 설정 저장소가 들면 비켜선다) · 씨앗 판 줄 · 씨앗이 드는 파이썬 패키지 · 끝에서 앞
 #     걸음이 백그라운드로 띄운 둘(파이썬 패키지 · VS Code 확장 묶음) 거두기(경계의 `finally`)
-#   앞에서 받는 것 — 준비의 설정 저장소 주소 · 배포본 판(`$DistVersion`), 「프로그램」의 파이썬 · 그 걸음과 「VS Code 확장」 걸음이 띄운 부름
+#   앞에서 받는 것 — 준비의 설정 저장소 주소 · 배포본 판(`$DistVersion`), 「프로그램」의 파이썬 · 그 걸음과 「VS Code 확장」 걸음이 띄운 부름,
+#     「데스크탑 앱」이 뒤로 미룬 설치(`$deskBack`)
 #   안 하는 것 — 도구별 홈
 # 고를 것이 아니라 환경이라 스위치가 없다 — 사내 게이트웨이의 배선 · 오류 명세와, 복사해 출발하는 씨앗은 누가 받아도 쓴다.
 # 홈에 깐다 — zip 이 풀린 자리는 바탕화면 폴더를 지우면 사라지고, 스킬과 형제 저장소 문서가 가리키는 `claude-config/posco/` 는
@@ -3194,7 +3206,9 @@ Exit-Step 'assets'
 #     Codex(훅 병합과 신뢰 — 안 골랐으면 걷기) · 브라우저 MCP · 묻지 않고 돌기(고른 agy · Copilot · Codex 의 제 승인 설정) · Copilot(훅 ·
 #     스킬 설명 한도 — 안 골랐으면 걷기) · 그 값들과 Codex 데스크탑 샌드박스 키의 장부(안 고르게 되면 장부의 우리 값만 걷는다) · 이 판의
 #     마지막 장부 쓰기
-#   앞에서 받는 것 — 준비의 짐(`$Kit` — 손과 그 표가 뿌리에 실린다), 「공용 자산」의 씨앗(훅 몸통 · 병합기 · 어댑터)
+#   앞에서 받는 것 — 준비의 짐(`$Kit` — 손과 그 표가 뿌리에 실린다), 「공용 자산」의 씨앗(훅 몸통 · 병합기 · 어댑터), 「데스크탑 앱」이
+#     심은 샌드박스 키와 그 결과(`$CodexSandboxMode` · `$sbx`), 「CLI」가 백그라운드로 띄운 설치(`$cliBackPath`), 「키와 값」의 사용자
+#     환경값 손(`$UserEnvGet` · `$UserEnvSet` · `$UserEnvRemove`)
 #   안 하는 것 — 설정 저장소를 안 받는다 · 홈 `settings.json` 을 쓰지 않는다(손만 쓴다 — 「Claude 홈 설정」 머리의 ⚠)
 #   ⚠ 제작자 칸 값(`PAISETUP_PERSONAL`)과 고른 제품 값(`PAISETUP_PICK`)은 사용자 환경에 심지만 이 걸음에 선다 — 「Claude 홈
 #     설정」 뒤라 settings.json 의 env 로 안 밀리고, 손이 그 값을 읽으며, 「설정 저장소」의 배포가 이 프로세스에서 그 값을 물려받는다
@@ -3721,7 +3735,7 @@ Exit-Step 'tools'
 #   하는 일 — GitHub CLI 로그인 · 설정 저장소 받기 · 옛 우리 사본을 갈고 그 저장소 훅을 `--install` 로 부르기 · 작업 루트의 옛 우리 사본
 #     훑기(claude-config 결정 0129) · PC 마다 홈 씨앗의 `--plant`(claude-config 결정 0134 · 0135)
 #   앞에서 받는 것 — 준비의 주소 · 자리(`$configRepoUrls` · `$configRepoRoot`), 제작자 칸(`$personalAny`), 「도구별 홈」이 이 프로세스에 둔 `PAISETUP_PERSONAL` ·
-#     `PAISETUP_PICK`, 「공용 자산」이 깐 홈 씨앗
+#     `PAISETUP_PICK`, 「공용 자산」이 깐 홈 씨앗, 「프로그램」이 앞당겨 띄운 GitHub 로그인 자식(`$GhLoginChild` · `$ghEarlyGo`)
 #   안 하는 것 — 그 뒤의 개인화. 그 저장소의 배포가 든다
 # ── 개인 값 저장소 (선택) ────────────────────────────────────────────────────
 # 주소는 이 파일에 없다 — `install.env` 가 `#config-repo` 를 들 때만 이 칸이 선다. 그래야 이 스크립트가 익명으로 남아 남에게
@@ -4070,7 +4084,8 @@ Exit-Step 'repo'
 #   층 — 등록
 #   하는 일 — Anthropic 공식 스킬 플러그인 둘 · agy 로그인 안내 한 줄(agy 회사 설정이 안 서는 자리) · 「CLI」 걸음이 뒤로 보낸 CLI
 #     가운데 폴더를 심을 행 거두기(경계의 `finally`)
-#   앞에서 받는 것 — 「CLI」의 Claude CLI
+#   앞에서 받는 것 — 「CLI」의 Claude CLI 와 백그라운드로 띄운 설치(`$cliBackPath`), 「도구별 홈」이 미룬 agy 브라우저 MCP 등록
+#     (`$browserMcpLater` · `$browserMcpPlant`)
 #   안 하는 것 — 꺼진 플러그인 켜기(사람 몫)
 if (Test-StepOn 'register') {  # 걸음 문 — 이번 실행에 안 드는 걸음(「바꾸기」 묶음 밖)은 통째로 건너뛴다
 Enter-Step 'register'

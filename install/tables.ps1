@@ -500,13 +500,6 @@ if ($Only) {
     Write-Host "! -Only 는 $(@($OnlyBundles.get_Keys()) -join ' · ') 가운데 하나입니다 — 받은 값: $Only" -ForegroundColor Red
     exit 2
   }
-  # 고른 것을 바꾸는 깃발은 같이 못 준다 — 묶음 밖 걸음이 안 도는데 기록만 새 선택으로 바뀌면, 깔지 않은 것이 깔린 것으로 남는다.
-  $choiceFlags = @('Pick', 'ChoicesFull', 'PersonalFor', 'WithPersonalConfig', 'NoVsCode', 'NoDevTools', 'DevTools', 'AutoRun', 'NoAutoRun', 'NoUpgrade')
-  $clash = @($choiceFlags | Where-Object { $PSBoundParameters.ContainsKey($_) })
-  if ($clash.Count) {
-    Write-Host "! -Only 는 고른 것을 바꾸는 깃발과 함께 줄 수 없습니다 — $(@($clash | ForEach-Object { "-$_" }) -join ' · ') (설치 전체로 실행하세요)" -ForegroundColor Red
-    exit 2
-  }
   $StepsOn = @($Steps | ForEach-Object { $_.Key } | Where-Object { $OnlyBundles[$Only].Steps -contains $_ })
 }
 if (($Remove -or $Preview) -and -not $Uninstalling) {
