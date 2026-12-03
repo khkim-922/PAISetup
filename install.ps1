@@ -1553,14 +1553,7 @@ Exit-Step 'register'
 if (Test-StepOn 'remove') {  # 걸음 문 — 이번 실행에 안 드는 걸음(「바꾸기」 묶음 밖)은 통째로 건너뛴다
 Enter-Step 'remove'
 try {  # 걸음 경계 — 아래 catch 까지가 이 걸음이다(`Write-StepFault`)
-Remove-LedgerFiles
-$null = Remove-OwnedDir (Join-Path $homeDir 'seeds') '홈 씨앗(~/.claude/seeds)'
-Remove-NodeHomeLinks
-Remove-NodeCa
-Remove-OurShortcuts
-foreach ($q in @($UninstallAsk | Where-Object { $RemoveKeys -contains $_.Key })) { Invoke-UninstallAsk $q }
-$askLeft = @($UninstallAsk | Where-Object { $RemoveKeys -notcontains $_.Key } | ForEach-Object { $_.Label })
-if ($askLeft.Count) { Write-Host ''; Write-Host "  고르지 않아 남긴 것 — $($askLeft -join ' · ')" }
+. "$PSScriptRoot/install/steps/remove.ps1"
 } catch { Write-StepFault $_ }
 Exit-Step 'remove'
 }  # 걸음 문 「remove」
