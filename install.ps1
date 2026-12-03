@@ -2158,7 +2158,6 @@ $null = Save-PlantLedger $Ledger
 # 왜 끄나 · 무엇이 바뀌나는 라이브러리의 「워드의 PDF 변환 안내」 칸이 든다. 판은 깔린 워드에서 읽고(`Get-WordVersions`), 끝 검증이
 #   같은 판 목록(`$WordVersions`)으로 되읽는다 — 묻는 것은 한 번이다.
 # 설치 창에 칸을 두지 않는다 — 고를 것을 늘리지 않고, 심었으면 기록 한 줄이 그 뜻(사람이 PDF 를 열 때도 안내가 안 뜬다)을 밝힌다.
-$WordPdfQuiet = @{ Office = 'HKCU:\Software\Microsoft\Office'; Name = 'DisableConvertPdfWarning' }
 $WordVersions = @(Get-WordVersions)
 if ($Uninstalling) {
   # 걷지 않는다 — 설치가 그 값을 바꿨는지 사람이 정했는지 가를 기록이 없다. 되돌리는 법은 안내 글이 든다.
@@ -2255,10 +2254,6 @@ Assert-StepsDone 'keys'   # 자리(`$useGateway`)와 심은 주소 · 키(`$Plan
 # ⚠ **이미 도는 것을 함부로 안 죽인다.** 동료 설치본이 같은 프록시를 같은 포트에 띄워 둔 PC 가 있다. `/health` 의 판이 이 판
 #   이상이면 그대로 쓰고, 낡았으면 그 포트를 잡은 파이썬만 끄고 새로 띄운다.
 # 포트 · 주소는 심은 `ANTHROPIC_BASE_URL` 에서 판다 — 파일에 못박힌 18901 을 여기 또 적으면 사본이다.
-# 문은 여러 번 두드린다 — 상류가 응답 전에 끊으면(앞단 · 게이트웨이 재시작) 프록시는 그 요청을 다시 보내지 않고 502 로 돌린다
-#   . 단발로 재면 상류의 운이 설치 판정이 된다.
-$DoorTries = 3                          # 문을 두드리는 횟수 — 상류가 끊은 것만 다시 묻는다
-$DoorGapMs = 700                        # 사이 쉼 — 상류가 숨을 고를 만큼
 
 $proxyHealthUrl = $null
 if ($wantProxy) {
