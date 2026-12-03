@@ -136,8 +136,7 @@ $Clis = @(
   # `Back` — 「CLI」 걸음이 이 행을 숨은 자식(`Start-RowChild`)으로 띄워 두고 거둔다. 폴더를 심는 행(`PathDir` — 이 행도 든다)은 「Claude
   #   플러그인」 걸음 끝에서, 안 심는 행은 끝 검증이 처음 쓰므로 「마무리」 끝에서 거둔다. 회사 영속 PC 에서
   #   오래 걸릴 수 있는 행은 뒤 걸음과 겹쳐 돌려 설치가 멈추지 않게 한다 — 회사 설정 · 훅 · 허용 규칙은 파일만 쓴다.
-  #   이 칸을 다는 행의 조건: 뒤 걸음이 그 명령을 안 부르고, 설정 저장소의 세션 훅이 같은 도구를 따로 깔지 않는다(lychee 는 훅이
-  #   winget 사본이 없으면 제 사본을 깐다). 기계 범위 행도 된다 — 승인 문은 자식이 부모와 같은 답을 낸다(요청의 `Yes` · `NoLaunch`).
+  #   이 칸을 다는 행의 조건: 뒤 걸음이 그 명령을 안 부르고, 설정 저장소의 세션 훅이 같은 도구를 따로 깔지 않는다. 기계 범위 행도 된다 — 승인 문은 자식이 부모와 같은 답을 낸다(요청의 `Yes` · `NoLaunch`).
   # 처음 깔 때는 공식 판 목록(공식 설치 스크립트가 읽는 그 JSON)의 실행 파일을 직접 받는다 — 2백 MB 넘는 한 파일이라 받는 손이 여러
   #   연결로 나눠 받고(`$DownloadParts`), 서명(Google LLC)과 판 목록이 댄 SHA512 가 다 맞아야 둔다. 자리는 공식 스크립트와 같은 `%LOCALAPPDATA%\agy\bin` 이다.
   #   판 목록을 못 읽거나 받기 · 확인 · 실행이 지면 winget 이 깐다. 깔린 뒤에는 어느 길로 깔렸든 `agy update` 가 올린다(`Upgrade`).
@@ -213,17 +212,6 @@ $Clis = @(
      PathDir="$env:LOCALAPPDATA\Programs\qpdf\bin"; Back=$true
      Ways=@(@{ Via='vendor'; Read='github'; Repo='qpdf/qpdf'; Asset='qpdf-{tag}-mingw64.zip'
                Unzip=@{ Root='qpdf-{ver}-mingw64'; Dir="$env:LOCALAPPDATA\Programs\qpdf" }
-               Unsigned='실행 파일에 서명이 없다 — GitHub 릴리스 자산을 https 로 받는다' }
-            @{ Via='winget' }) }
-  # 제작자 칸이 보내는 문서 점검 스킬(`doc-coordinate-audit`)이 링크 · 경로를 재는 도구 — lychee. 칸을 켠 PC 에만 깐다(`Maker`). 설정 저장소의
-  #   세션 훅도 까지만(전역 도구 선언의 `[lychee]`), 그 저장소를 안 붙인 PC 에도 서야 해서 여기서도 깐다 — 훅은 이 자리(`Programs`)의 사본을
-  #   보면 제 사본을 안 깐다. 훅이 같은 도구를 따로 까는 행이라 뒤에서 안 깐다(위 `Back` 의 조건) — 6 MB 남짓을 바로 받는다.
-  #   벤더 길 — GitHub 릴리스의 zip 을 고정 자리에 푼다. zip 안의 폴더 하나에 실행 파일이 바로 들어, 그 폴더를 `Dir` 로 옮기면 PATH 는
-  #   `PathDir` 한 줄이다. 앞서 winget 으로 깐 사본은 새 사본이 서면 걷는다(`RetireWinget`).
-  @{ Key='lychee'; Via='winget'; Cmd='lychee'; Label='lychee'; Id='lycheeverse.lychee'; Maker=$true
-     PathDir="$env:LOCALAPPDATA\Programs\lychee"
-     Ways=@(@{ Via='vendor'; Read='github'; Repo='lycheeverse/lychee'; Asset='lychee-x86_64-pc-windows-msvc.zip'
-               Unzip=@{ Root='lychee-x86_64-pc-windows-msvc'; Dir="$env:LOCALAPPDATA\Programs\lychee" }; RetireWinget=$true
                Unsigned='실행 파일에 서명이 없다 — GitHub 릴리스 자산을 https 로 받는다' }
             @{ Via='winget' }) }
   # 설정 저장소의 전역 도구 선언이 든 도구는 여기 안 적는다 — npm 도구는 「준비」의 「선언의 npm 도구」 칸이 값 파일의 `#npm-global`
