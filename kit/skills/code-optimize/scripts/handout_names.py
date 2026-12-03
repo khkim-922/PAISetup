@@ -23,6 +23,8 @@ from control import Control, no_rows, row_with
 from import_graph import Graph, graph_of
 from sweep_base import CHECK_MARK, HANDOUT, LOOSE, TEXT_EXT, Field
 
+READS = ("py", "js")
+
 
 @dataclass
 class Table:
@@ -139,11 +141,13 @@ def _guide_rows(fld: Field, unit: str, t: Table) -> list[list[str]]:
 
 
 CONTROLS = [
-    Control("+ borrower 가 lender 의 표 밖 이름 hidden 을 가져간다", "pos", row_with("MISSING", "borrower/use.py", "lend.py", "hidden")),
-    Control("+ 표에 선 spare 는 아무도 안 가져간다", "pos", row_with("UNTAKEN", "lender/scripts/handout.py", "spare")),
-    Control("+ GUIDES 의 gone.md 는 단위에 없다", "pos", row_with("GONE", "gone.md")),
-    Control("+ GUIDES 의 quiet.md 는 다른 단위의 글이 안 가리킨다", "pos", row_with("UNTAKEN", "GUIDES", "quiet.md")),
-    Control("+ 표가 없는 단위 plainfolk 의 파일을 borrower 가 싣는다", "pos", row_with("NOTABLE", "plainfolk/plain.py")),
-    Control("- 표에 선 이름만 가져가고 표의 글을 다 가리키는 뿌리는 어긋남이 없다", "neg", no_rows()),
-    Control("- 어느 단위에도 표가 없는 뿌리는 단위를 넘는 싣기가 있어도 아무 줄도 안 낸다", "none", no_rows()),
+    Control("+ borrower 가 lender 의 표 밖 이름 hidden 을 가져간다", "handout_names/pos", row_with("MISSING", "borrower/use.py", "lend.py", "hidden")),
+    Control("+ borrower 의 JS 가 lender 의 표에 없는 lend.js 를 싣는다", "handout_names/pos",
+            row_with("NOFILE", "borrower/use.js", "lender/scripts/lend.js", "secret")),
+    Control("+ 표에 선 spare 는 아무도 안 가져간다", "handout_names/pos", row_with("UNTAKEN", "lender/scripts/handout.py", "spare")),
+    Control("+ GUIDES 의 gone.md 는 단위에 없다", "handout_names/pos", row_with("GONE", "gone.md")),
+    Control("+ GUIDES 의 quiet.md 는 다른 단위의 글이 안 가리킨다", "handout_names/pos", row_with("UNTAKEN", "GUIDES", "quiet.md")),
+    Control("+ 표가 없는 단위 plainfolk 의 파일을 borrower 가 싣는다", "handout_names/pos", row_with("NOTABLE", "plainfolk/plain.py")),
+    Control("- 표에 선 이름만 가져가고 표의 글을 다 가리키는 뿌리는 어긋남이 없다", "handout_names/neg", no_rows()),
+    Control("- 어느 단위에도 표가 없는 뿌리는 단위를 넘는 싣기가 있어도 아무 줄도 안 낸다", "handout_names/none", no_rows()),
 ]

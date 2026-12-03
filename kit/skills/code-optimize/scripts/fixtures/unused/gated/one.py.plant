@@ -1,0 +1,6 @@
+"""표본 — 문이 이미 막는 안 쓴 import."""
+import os
+
+
+def answer() -> int:
+    return 42

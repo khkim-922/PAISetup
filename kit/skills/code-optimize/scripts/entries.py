@@ -26,6 +26,8 @@ from import_graph import graph_of
 from source_text import code_lines, is_hand
 from sweep_base import Field
 
+READS = ("py", "js", "sh", "ps1")
+
 FLAG = "!"
 NO_ARGS = ["인자 안 읽음", "!없음 — 주면 그대로 돈다", "!버린다", "-", "-"]
 JSON_PRINT = re.compile(r"print\(\s*json\.dumps|stdout\.write\(\s*json\.dumps")
@@ -232,15 +234,17 @@ def run(fld: Field) -> list[list[str]]:
 
 
 CONTROLS = [
-    Control("+ json_hand.py 는 JSON 을 찍는데 argparse 오류를 안 돌려 받는다", "pos",
+    Control("+ json_hand.py 는 JSON 을 찍는데 argparse 오류를 안 돌려 받는다", "entries/pos",
             row_with("ENTRY", "json_hand.py", "!표준 오류의 쓰는 꼴 글(JSON 아님)")),
-    Control("+ thin_hand.py 는 실은 모듈의 끝 함수(finish → print_answer)로 JSON 을 찍는데 argparse 오류를 안 돌려 받는다", "pos",
+    Control("+ thin_hand.py 는 실은 모듈의 끝 함수(finish → print_answer)로 JSON 을 찍는데 argparse 오류를 안 돌려 받는다", "entries/pos",
             row_with("ENTRY", "thin_hand.py", "!표준 오류의 쓰는 꼴 글(JSON 아님)")),
-    Control("+ known_hand.py 는 parse_known_args 의 남은 것을 _ 로 버린다", "pos", row_with("ENTRY", "known_hand.py", "!버린다(parse_known_args)")),
-    Control("+ args.sh 는 --help 도 모르는 인자 거절도 없이 $1 · $2 자리로 읽는다", "pos", row_with("ENTRY", "args.sh", "!$1 · $2 … 자리에 묶임")),
-    Control("+ swallow.ps1 은 남은 인자를 다 삼킨다", "pos", row_with("ENTRY", "swallow.ps1", "!다 삼킨다(ValueFromRemainingArguments)")),
-    Control("- 걸린 칸이 없는 입구만 서고, 입구 아닌 모듈은 줄이 없다", "neg",
-            lambda rows: bool(rows) and all(r[0] == "ENTRY" and r[-1] == "0" and "helper" not in r[1] for r in rows)),
-    Control("- based_hand.py 는 실은 모듈의 바탕 파서가 인자 오류를 돌려 받는다", "neg",
+    Control("+ known_hand.py 는 parse_known_args 의 남은 것을 _ 로 버린다", "entries/pos", row_with("ENTRY", "known_hand.py", "!버린다(parse_known_args)")),
+    Control("+ args.sh 는 --help 도 모르는 인자 거절도 없이 $1 · $2 자리로 읽는다", "entries/pos", row_with("ENTRY", "args.sh", "!$1 · $2 … 자리에 묶임")),
+    Control("+ argv.js 는 process.argv 를 읽는데 --help 글자가 없다", "entries/pos", row_with("ENTRY", "argv.js", "손 파싱(process.argv)", "!없음")),
+    Control("+ swallow.ps1 은 남은 인자를 다 삼킨다", "entries/pos", row_with("ENTRY", "swallow.ps1", "!다 삼킨다(ValueFromRemainingArguments)")),
+    Control("- 걸린 칸이 없는 입구만 서고, 입구 아닌 모듈은 줄이 없다", "entries/neg",
+            lambda rows: (found := [r for r in rows if r[0] != "CELL"]) != []
+            and all(r[0] == "ENTRY" and r[-1] == "0" and "helper" not in r[1] for r in found)),
+    Control("- based_hand.py 는 실은 모듈의 바탕 파서가 인자 오류를 돌려 받는다", "entries/neg",
             row_with("ENTRY", "based_hand.py", "argparse(base_parser)", "돌려 받는다")),
 ]

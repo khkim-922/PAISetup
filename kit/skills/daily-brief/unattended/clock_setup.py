@@ -44,6 +44,7 @@ ADOPT_SKIPPED = {"unchosen": "[시계 — 걸 것이 없다: 시계가 안 걸�
                  "foreign": "[시계 — 건드리지 않았다: 걸린 시계의 명령줄이 거는 꼴이 아니다(손으로 고친 작업이다)]"}
 ADOPTED, ADOPTED_FRESH = "[시계 — 걸었다 · 옛 보고 시각표를 옮겨 받았다]", "[시계 — 걸었다]"
 REAIMED = "[시계 — 이 홈으로 다시 걸었다{off}]"     # 다른 홈의 입구 · 손을 부르던 시계 — 보고 시각표는 사용자 폴더에 그대로다
+REFRESHED = "[시계 — 지금 판의 정의로 다시 걸었다(로그온하면 곧 보고 시각을 본다){off}]"   # 이 홈을 부르던 옛 판의 정의
 REAIMED_OFF = " · 꺼 둔 채로"                       # 사람이 작업 스케줄러에서 꺼 둔 시계 — 다시 걸어도 끈 채다
 
 
@@ -306,24 +307,29 @@ def held_clock() -> dict[str, Any] | None:
     if done.code != 0:
         return None
     d = TB.read_definition(done.out.strip())
-    return {"enabled": TB.is_enabled(d), "parts": T.arguments_parts(d["arguments"])}
+    return {"enabled": TB.is_enabled(d), "parts": T.arguments_parts(d["arguments"]), "logon_delay": d["logon_delay"]}
 
 
 def clock_skip(held: dict[str, Any] | None) -> str:
-    """걸린 시계를 건드리지 않을 까닭 — "foreign" 손으로 고친 꼴이다 · "present" 이미 이 홈의 입구와 손을 부른다 · "" 건다(없거나 다른 홈이다)."""
+    """걸린 시계를 건드리지 않을 까닭 — "foreign" 손으로 고친 꼴이다 · "present" 이미 이 홈의 입구와 손을 부르고 로그온 뒤 첫 판도 지금
+    판의 것이다 · "" 건다(없거나 · 다른 홈이거나 · 로그온 뒤 첫 판이 옛 판의 늦은 것이다)."""
     if held is None:
         return ""
-    parts = held["parts"]
-    if parts is None:
+    if held["parts"] is None:
         return "foreign"
-    here = same_path(parts["clock_py"], C.HERE / C.CLOCK_ENTRY) and same_path(parts["hand"], D.HAND.resolve())
-    return "present" if here else ""
+    return "present" if points_here(held) and held.get("logon_delay") == f"PT{T.LOGON_DELAY_MIN}M" else ""
+
+
+def points_here(held: dict[str, Any]) -> bool:
+    """걸린 시계(거는 꼴)가 이 홈의 입구와 회사 메일 손을 부르나."""
+    parts = held["parts"]
+    return same_path(parts["clock_py"], C.HERE / C.CLOCK_ENTRY) and same_path(parts["hand"], D.HAND.resolve())
 
 
 def adopted_line(held: dict[str, Any] | None, enabled: bool, moved: list[str]) -> str:
     """건 뒤의 끝 줄 — 다른 홈의 시계를 다시 걸었으면 그 말(끈 채면 그것도), 새로 걸었으면 옛 시각표를 이번에 옮겨 받았나."""
     if held is not None:
-        return REAIMED.format(off="" if enabled else REAIMED_OFF)
+        return (REFRESHED if points_here(held) else REAIMED).format(off="" if enabled else REAIMED_OFF)
     return ADOPTED if C.SCHEDULE_FILE in moved else ADOPTED_FRESH
 
 

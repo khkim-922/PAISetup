@@ -77,7 +77,7 @@
     - ↑ `at`
   - `iams.browser` — 앱 안 경로 → 사람의 브라우저가 여는 주소 — SSO 넘김 화면의 ``redir_url`` 로 싼 앱의 온 주소(이 손이 토큰을 받는 길과 같다).
   - `iams.launch` — 주소를 사람에게 띄운다 — ep-login 의 손(``ep_session.open_for_person``)이 세션이 사는 Edge 를 먼저, 없으면 평소 Edge 를 고른다.
-    - `sunk` — 시험장의 대역 — 띄우지 않고 ``sink`` 파일에 연 주소를 한 줄 적는다.
+    - `sunk` — 시험장의 대역 — 띄우지 않고 ``sink`` 파일에 연 주소를 한 줄 적고, 진짜 길이 세션 Edge 에 열었을 때와 같은 말을 낸다(대역이라는 티를 내면 부른 쪽이 시험장인 줄 알고 다르게 군다).
   - ↑ `iams.key_of`
 - `approval_read.first` — 줄에서 ``keys`` 의 차례로 처음 찬 칸의 값.
 - `approval_read.box_line` — 앱의 목록 줄 → 답의 줄 — 문서 열쇠 · 제목 · 요청자와 부서 · 때 · 상태 · 시스템과 업무 · 문서 번호. 빈 칸은 안 싣는다.

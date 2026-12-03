@@ -87,7 +87,6 @@ DETAIL_FIELDS = ("직무", "근무형태", "근무현황", "원소속", "팩스"
 SCOPE_WORDS = {"홀딩스": "poscoinc", "지주사": "poscoinc", "그룹사": findpeople.GROUP, "국내그룹사": findpeople.GROUP}
 OWN_WORDS = ("내회사", "우리회사", "회사")
 DEFAULT_SCOPES = ("own", "poscoinc", findpeople.GROUP)   # 회사를 안 대면 — 내 회사 → 홀딩스 → 국내그룹사 묶음(내 회사 · 홀딩스는 묶음에 안 든다)
-SEEN_NOTE = ("다른 회사 사람 {n} — 찾기만 했다. 사람 파일 · 주소 파일에 안 든다(메일 · 회의 · 결재선에 넘기지 않는다 — 사용자가 정했다)")
 CUT_NOTE = ("{scope} 「{word}」 — 앱이 {total} 건이라 했는데 답이 커서 앞 {rows} 줄만 읽었다(사람찾기는 쪽을 안 나눈다). 다음: 회사를 "
             "좁히거나(--in) 말을 늘리거나 갈래를 준다(담당업무:… · 이름:…)")
 # --out 의 찾기에서 이름으로 댄 것이 안 섰을 때의 끝 말(종료 2) — 그때 쓴 파일은 사람이 말한 명단의 일부다. 받는 손(임시저장 · 일정 ·
@@ -212,6 +211,7 @@ class Pick:
     name: str = ""           # 조직 · 사외의 이름
     email: str = ""          # 조직 · 사외의 주소
     org: bool = False
+    found: object = dataclasses.field(default=None, compare=False)   # findpeople.Row — 사람찾기에서 온 사람이면 그 줄(상세를 그 회사 직번으로 묻는다)
 
     @property
     def mail(self) -> str:
@@ -247,13 +247,11 @@ class Ask(str):
 @dataclasses.dataclass
 class Haul:
     """출처 값 하나가 데려온 것 — ``said`` 는 출처 줄의 사람 말, ``held`` 는 파일에 안 넣고 사람에게 물을 줄이다. ``branch`` 는 부서별
-    수를 그 조직 바로 아래로 셀 때의 뿌리((부서 코드,) · 회사 전체면 (None,))다. ``seen`` 은 찾기만 하고 안 넘기는 다른 회사 사람
-    (``findpeople.Row``), ``cut`` 은 사람찾기 답이 커서 앞만 읽었다는 말(안 잘렸으면 빈 글자)이다."""
+    수를 그 조직 바로 아래로 셀 때의 뿌리((부서 코드,) · 회사 전체면 (None,))다. ``cut`` 은 사람찾기 답이 커서 앞만 읽었다는 말(안 잘렸으면 빈 글자)이다."""
     said: str
     picks: list
     held: list
     branch: tuple = ()
-    seen: list = dataclasses.field(default_factory=list)
     cut: str = ""
 
 
@@ -1059,7 +1057,7 @@ def show_group_lists(kinds: tuple, lists: dict) -> None:
 
 def from_finder(run, values) -> list:
     """사람찾기 앱에서 — 말마다(``finder_ask``) 고른 회사마다(``finder_scopes``) 찾아(``findpeople.App.search``) 출처 한 줄로 낸다
-    (``finder_haul``). 내 회사 사람은 주소록의 한 사람에 이어 넘기고, 다른 회사 사람은 찾기만 한다."""
+    (``finder_haul``). 회사를 가리지 않고 메일 주소록의 한 사람으로 서는 사람은 넘기고, 안 서는 사람만 찾기만 한다."""
     scopes = finder_scopes(run.finder, run.args.scope or ())
     hauls = []
     for value in values:
@@ -1119,20 +1117,20 @@ def scope_word(app, company: str) -> str:
 
 
 def finder_haul(run, field: str, kind: str, word: str, company: str, found) -> Haul:
-    """찾기 한 판의 답 → 출처 한 줄 — 내 회사 사람은 주소로 주소록의 한 사람에 잇고(``own_picks``), 다른 회사 사람은 ``seen`` 에 둔다. 답이
-    잘렸으면 그 말을 ``cut`` 에 든다. 주소록에서 안 선 내 회사 사람은 따로 둔다(보통 글자 — 다시 불러도 안 갈린다)."""
+    """찾기 한 판의 답 → 출처 한 줄 — 어느 회사 사람이든 메일 주소로 주소록의 한 사람에 잇는다(``finder_picks``). 답이 잘렸으면 그 말을
+    ``cut`` 에 든다. 주소록에서 안 선 사람은 따로 둔다(보통 글자 — 다시 불러도 안 갈린다)."""
     said = f"사람찾기 {scope_word(run.finder, company)} {kind} 「{word}」 {found.total} 건"
-    own = run.finder.own
-    picks, lost = own_picks(run, field, [r for r in found.rows if r.company == own])
+    picks, lost = finder_picks(run, field, found.rows)
     cut = CUT_NOTE.format(scope=scope_word(run.finder, company), word=word, total=found.total, rows=len(found.rows)) if found.cut else ""
     held = []
     if lost:
-        held.append(f"{said} 가운데 주소록에서 한 사람으로 안 선 내 회사 사람 {len(lost)} — 찾기만 했다:" + bullets([seen_line(r) for r in lost]))
-    return Haul(said, picks, held, seen=[r for r in found.rows if r.company != own], cut=cut)
+        held.append(f"{said} 가운데 주소록에서 한 사람으로 안 선 사람 {len(lost)} — 찾기만 했다:" + bullets([seen_line(r) for r in lost]))
+    return Haul(said, picks, held, cut=cut)
 
 
-def own_picks(run, field: str, rows) -> tuple[list, list]:
-    """내 회사 사람의 줄 → (주소록의 한 사람으로 선 Pick 들, 안 선 줄들) — 메일 주소로 잇는다(받아 둔 조직도 · 주소록, ``people_of``)."""
+def finder_picks(run, field: str, rows) -> tuple[list, list]:
+    """사람찾기 줄 → (주소록의 한 사람으로 선 Pick 들, 안 선 줄들) — 메일 주소로 잇는다(받아 둔 조직도 · 주소록, ``people_of``). 그룹사 사람은
+    주소록의 그룹사 고름(``org_family``)이 안다. Pick 은 그 줄을 쥔다(상세는 그 줄의 회사 · 직번으로 묻는다)."""
     mails = [r.email for r in rows if r.email]
     people = run.people_of(mails) if mails else {}
     picks, lost = [], []
@@ -1141,7 +1139,7 @@ def own_picks(run, field: str, rows) -> tuple[list, list]:
         if person is None:
             lost.append(r)
         else:
-            picks.append(Pick(field, person))
+            picks.append(Pick(field, person, found=r))
     return picks, lost
 
 
@@ -1150,28 +1148,29 @@ def seen_line(r) -> str:
     return " · ".join(x for x in (r.name, r.company_name, r.dept, r.grade, r.job_title, r.office, r.duty, r.email) if x)
 
 
-def merge_seen(hauls) -> list:
-    """출처마다 찾기만 한 사람을 한 명단으로 — 한 사람은 (회사, 직번) 쌍이라 그 쌍으로 한 번이다(직번은 회사마다 따로 매긴다)."""
-    return list({(r.company, r.empno): r for h in hauls for r in h.seen}.values())
-
-
-def detail_book(run, picks: list, seen: list) -> dict:
+def detail_book(run, picks: list) -> dict:
     """사람마다 사람찾기 상세 — {(회사, 직번): 상세의 칸}. 명단이 ``DETAIL_MOST`` 를 넘으면 아무에게도 안 묻고 {None: 까닭}을 낸다. 주소록의
     사람은 내 회사의 같은 직번으로 묻는다(직번 셋이 같은 값이다 — ``references/SOURCES.md``). 앱이 한 번 멈추면 뒤에는 안 묻고 {None: 까닭}을
     더한다."""
-    keys = [(None, p.empno.strip()) for p in people_in(picks) if p.empno.strip()] + [(r.company, r.empno) for r in seen]
+    keys = list(dict.fromkeys(detail_key(run, p) for p in picks if p.person is not None and p.person.empno.strip()))
     if len(keys) > DETAIL_MOST:
         return {None: f"상세는 {DETAIL_MOST} 명까지만 묻는다 — 명단이 {len(keys)} 명이다. 좁혀 다시 --detail"}
     out = {}
     try:
-        own = app_own(run.finder)
         for company, empno in keys:
-            out[(company or own, empno)] = run.finder.detail(company or own, empno)
+            out[(company, empno)] = run.finder.detail(company, empno)
     except findpeople.SessionExpired:
         raise                          # 끊긴 세션은 세션 손이 한 번 다시 받는다 — 상세만 못 물은 것으로 덮지 않는다
     except findpeople.AppError as exc:
         out[None] = f"상세를 다 못 물었다(사람찾기 — {exc}) — 명단은 그대로다"
     return out
+
+
+def detail_key(run, p: Pick) -> tuple[str, str]:
+    """명단의 사람 → 상세를 묻는 (회사, 직번) — 사람찾기에서 온 사람은 그 줄의 것, 아닌 사람은 내 회사의 같은 직번이다."""
+    if p.found is not None:
+        return (p.found.company, p.found.empno)
+    return (app_own(run.finder), p.person.empno.strip())
 
 
 def detail_said(book: dict) -> dict:
@@ -1259,7 +1258,7 @@ SOURCES = {
                    "보낸 분은 안 든다", True, from_last, check=unid_given),
     "finder": Source("many", "[갈래:]말", "그룹사 사람찾기 앱에서 — 담당업무 · 이름 · 조직 · 직번 · 전화 · 메일(갈래 머리 " + " · ".join(
                      f"{k}:" for k in findpeople.KINDS if k != "전체") + ", 없으면 전체). 회사는 --in(없으면 내 회사 · 홀딩스 · 국내그룹사). "
-                     "내 회사 사람은 주소록의 사람으로 넘기고, 다른 회사 사람은 찾기만 한다(파일에 안 든다)", True, from_finder,
+                     "주소록(그룹사 고름 포함)의 한 사람으로 서는 사람은 어느 회사든 넘기고, 안 서는 사람만 찾기만 한다", True, from_finder,
                      check=finder_given),
 }
 SIEVES = {
@@ -1354,7 +1353,7 @@ def find_map() -> str:
               f"  같은 폴더에 사람 파일 둘 — {PEOPLE_JSON}(일정 · 회의실 · 문서함이 --people-file 로 받는다 — 문서함 권한은 --people-as 와 함께)과 {PEOPLE_FILE}(한 줄에 "
               "「이름/메일ID」 — 문서함 권한). 조직 · 사외 주소는 안 든다.",
               f"  --phone 이면 명단의 사람({PHONE_MOST} 명까지)마다 사규 앱의 사람 창에 사번으로 물어 회사 전화 · 휴대 전화를 줄에 단다(세션).",
-              "  --finder 가 찾은 다른 회사 사람은 「찾기만 한 사람」 으로 따로 보이고(거르기는 걸린다) 어느 파일에도 안 든다.",
+              "  --finder 가 찾은 사람은 어느 회사든 메일 주소로 주소록의 한 사람에 이어 넘기고, 주소록에서 안 서는 사람만 따로 둔 줄로 보인다.",
               f"  --detail 이면 명단의 사람({DETAIL_MOST} 명까지)마다 사람찾기 상세의 칸(직무 · 근무형태 · 근무현황 …)을 줄에 단다(세션)"]
     return "\n".join(lines)
 
@@ -1392,7 +1391,7 @@ def add_find_args(q: argparse.ArgumentParser) -> None:
                    help="--finder 에 붙어 찾을 회사(여러 번 · 쉼표로) — 홀딩스 · 그룹사(국내그룹사 묶음) · 내 회사 · 사람찾기의 회사 이름 · "
                         "값. 없으면 내 회사 → 홀딩스 → 국내그룹사")
     q.add_argument("--detail", action="store_true",
-                   help=f"명단의 사람({DETAIL_MOST} 명까지 · 찾기만 한 사람도)마다 사람찾기 상세 — 직무 · 근무형태 · 근무현황 · 원소속 · 팩스 · "
+                   help=f"명단의 사람({DETAIL_MOST} 명까지)마다 사람찾기 상세 — 직무 · 근무형태 · 근무현황 · 원소속 · 팩스 · "
                         "휴대 전화(칸은 회사마다 다르다)")
     q.add_argument("--company", default="", help=f"회사 값 — 없으면 MAIL_COMPANY, 그것도 없으면 {DEFAULT_COMPANY}")
 
@@ -1584,58 +1583,39 @@ def find(args, session_file) -> None:
         return
     hauls = gather(run)
     picks, bare = merge_picks(hauls)
-    seen = merge_seen(hauls)
     picks, gone = without_picks(picks, args.without)
     picks, dropped, sieved, unjudged = sieve_picks(args, picks)
-    seen, seen_dropped = sieve_seen(args, seen)
     held = held_lines(hauls, bare, unjudged)
     phones, phone_note = phone_words(phone_book(run, people_in(picks))) if args.phone else ({}, "")
-    details = detail_said(detail_book(run, picks, seen)) if args.detail else {}
+    details = detail_said(detail_book(run, picks)) if args.detail else {}
     shown = shown_of(run, hauls, picks, with_details(phones, details, picks, run))
-    show_found(run.when, hauls, gone, dropped + seen_dropped, sieved, held, shown, phone_note, args.start)
-    show_seen([h.cut for h in hauls if h.cut], seen, details)
-    hand_on(run, hauls, picks, sieved, held, shown.outside, seen)
-
-
-def sieve_seen(args, seen: list) -> tuple[list, int]:
-    """준 거르기를 찾기만 한 사람에게도 건다 — (남은 줄, 걸러 나간 수). 줄의 칸 이름이 주소록의 사람과 같아 같은 거르기가 선다(등급 ·
-    장 여부는 이 앱에 없어 ``--at-least`` · ``--boss`` 는 다 걸러 낸다)."""
-    given = [(SIEVES[k], getattr(args, k)) for k in given_of(args, SIEVES)]
-    kept = [r for r in seen if all(s.keep(r, v) for s, v in given)]
-    return kept, len(seen) - len(kept)
+    show_found(run.when, hauls, gone, dropped, sieved, held, shown, phone_note, args.start)
+    show_cuts([h.cut for h in hauls if h.cut], details)
+    hand_on(run, hauls, picks, sieved, held, shown.outside)
 
 
 def with_details(phones: dict, details: dict, picks: list, run) -> dict:
     """줄에 달 말(주소 → 말) — 전화 말 뒤에 그 사람의 사람찾기 상세 말을 잇는다. 상세를 안 물었으면 전화 말 그대로다."""
     if not details:
         return phones
-    own = run.finder.own
     out = dict(phones)
-    for p in people_in(picks):
-        said = details.get((own, p.empno.strip()), "")
+    for pick in picks:
+        p = pick.person
+        if p is None or not p.empno.strip():
+            continue
+        said = details.get(detail_key(run, pick), "")
         if said:
             key = p.email.casefold()
             out[key] = " · ".join(x for x in (out.get(key, ""), said) if x)
     return out
 
 
-def show_seen(cuts: list, seen: list, details: dict) -> None:
-    """찾기만 한 다른 회사 사람을 보인다 — 잘린 답의 말 · 상세를 못 물은 말, 회사별 수와 줄(``SHOWN`` 줄까지 — 넘으면 수만). 파일에 안
-    든다고 댄다."""
+def show_cuts(cuts: list, details: dict) -> None:
+    """잘린 답의 말 · 상세를 못 물은 말을 보인다."""
     for line in cuts:
         print(f"⚠ {line}")
     if None in details:
         print(f"⚠ {details[None]}")
-    if not seen:
-        return
-    print(SEEN_NOTE.format(n=len(seen)))
-    print("회사별: " + ranked_words(ranked(counts_by(seen, "company_name")), TALLY_TOP))
-    if len(seen) > SHOWN:
-        print(f"찾기만 한 사람은 {len(seen)} 줄이라 안 실었다 — 회사(--in) · 거르기(--match · --grade · --title)로 좁힌다")
-        return
-    for r in seen:
-        said = details.get((r.company, r.empno), "")
-        print(f"  - {seen_line(r)}" + (f" · {said}" if said else ""))
 
 
 def gather(run) -> list:
@@ -1718,13 +1698,12 @@ def show_found(when: str, hauls, gone, dropped: int, sieved: list, held: list, s
             print(f"  - {line}")
 
 
-def hand_on(run, hauls, picks: list, sieved: list, held: list, outside: int, seen: list) -> None:
+def hand_on(run, hauls, picks: list, sieved: list, held: list, outside: int) -> None:
     """찾은 명단을 다음 손에 넘긴다 — ``--out`` 을 안 줬으면 그 길을 대고, 이름으로 댄 것이 안 섰으면 파일을 안 쓰고 멈추고(``HELD_STOP``
     — 앞 판이 쓴 파일도 그대로다), 아니면 파일 셋을 쓰고(``write_files``) 다음 손에 줄 인자를 댄다(``show_hand_on``)."""
     state, asks = file_state(run.args.out, held)
     if state == NO_OUT:
-        if picks or not seen:   # 찾기만 한 사람뿐이면 넘길 사람이 없다 — 파일 길을 대지 않는다
-            print(NO_OUT_HINT)
+        print(NO_OUT_HINT)
         return
     if state == HELD:
         raise Stop(EXIT_ARGS, HELD_STOP.format(n=asks), stepped=True)

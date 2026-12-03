@@ -876,7 +876,7 @@
     - `cmd_read` — 메일 한 통을 읽는다 — 머리(``show_read_head``) · 본문 앞의 줄(``show_body_lead`` — 그림 · 숨긴 글 · 본문 시작)을 한 덩이로 센 뒤 남은 크기 안의 본문 한 쪽(``show_body_page``)과 끝 줄(``show_read_end``)을 낸다.
       - ↑ `open_mailbox`
       - `mail_find.find_mail` ← company-directory — unid 한 통의 목록 줄(Entry) — ``find_mails`` 의 한 통 꼴.
-        - `find_mails` — unid 들의 목록 줄(Entry)을 준 차례대로 찾는다 — ``--folder`` 를 주면 그 폴더(``(Drafts)`` · ``(Sent)`` 도), 아니면 받은편지함 · 폴더 · 임시보관함 · 보낸편지함 차례로(``sweep_order`` 의 무리마다 ``sweep_views``). ``first`` 는 그 보기들 가운데 끝까지 먼저 훑을 하나다 — 거기서 찾은 메일은 그 보기의 줄로 선다.
+        - `find_mails` — unid 들의 목록 줄(Entry)을 준 차례대로 찾는다 — ``--folder`` 를 주면 그 폴더(``(Drafts)`` · ``(Sent)`` 도 · 화면 이름이면 ``BOX_NAMES``), 아니면 받은편지함 · 폴더 · 임시보관함 · 보낸편지함 차례로(``sweep_order`` 의 무리마다 ``sweep_views``). ``first`` 는 그 보기들 가운데 끝까지 먼저 훑을 하나다 — 거기서 찾은 메일은 그 보기의 줄로 선다.
           - ↑ `unid_shape`
           - `swept` — unid(32자리 대문자)들의 목록 줄을 찾을 자리의 무리마다(``sweep_order``) 훑는다 — (찾은 unid → 목록 줄, 못 찾은 unid). 앞 무리에서 다 찾으면 뒤 무리는 안 훑는다.
             - `sweep_order` — 찾을 자리(``views_of``)를 훑을 무리로 — ``first`` 를 주면 그 보기 하나가 앞 무리, 나머지가 뒤 무리다.

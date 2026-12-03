@@ -322,8 +322,11 @@ class AppSession:
         """세션 파일(없으면 받는 손의 자리)의 EP 쿠키로 이 앱 주소의 SSO 넘김 화면을 받아 그 글을 낸다 — 파일이 없거나 못 읽으면
         ``load_jar`` 의 ``SessionMissing``."""
         ep = self.agent_opener(self.BROWSER, load_jar(self.ep_file or session_path()))
-        url = f"{SSO_HANDOVER}?redir_url={urllib.parse.quote(self.ADDRESS, safe='')}"
-        return ep.open(url, timeout=HANDOVER_TIMEOUT_SECONDS).read().decode("utf-8", "replace")
+        return ep.open(self.handover_url(), timeout=HANDOVER_TIMEOUT_SECONDS).read().decode("utf-8", "replace")
+
+    def handover_url(self) -> str:
+        """이 앱 주소를 넘기는 SSO 화면의 URL."""
+        return f"{SSO_HANDOVER}?redir_url={urllib.parse.quote(self.ADDRESS, safe='')}"
 
     def again(self, send, accepted):
         """``send()`` 의 답 — 들어간 적이 없으면 먼저 들어가고, 앱이 안 받았는데(``accepted(답)`` 이 거짓) ``alive`` 가 죽었다고 하면 한 번 다시

@@ -1,7 +1,7 @@
 """정한 시각의 시계 — 일일 보고를 정한 시각마다 사람 없이 띄우고, 보고 창에서 고르신 것 · 누르신 「일정에 넣기」를 받는 작업과 그 시각표를
 걸고 · 보이고 · 내린다. 사람 없는 실행의 입구 하나다 — 어느 모듈도 이 파일을 싣지 않는다.
 
-    python -X utf8 -I clock.py tick --dir <사용자 폴더> --hand <mail.py>
+    python -X utf8 -I clock.py tick --dir <사용자 폴더> --hand <mail.py> [--after <pid> [--born <뜬 때>]]
     python -X utf8 -I clock.py register [--at [HH:MM …]] [--hand <mail.py>] [--claude <claude>] [--dry-run | --validate] [--dir …]
     python -X utf8 -I clock.py at [HH:MM …] [--claude <claude>] [--dry-run] [--dir …]
     python -X utf8 -I clock.py off [--dry-run] [--dir …]
@@ -14,7 +14,8 @@
     python -X utf8 -I clock.py release --why put|appr|run [--hold] [--futile] [--dir …]
 
 tick — 작업 스케줄러가 주기마다 부르는 한 판. 보고 시각의 칸이면 사내 세션을 보고 · 부를 판이면 스스로 로그인하고 · 메일함 스캔에 「지금 한
-    판」을 청한 뒤 그 판이 산 세션에서 읽었으면 일일 보고를 띄운다. 보고 창의 고름 · 누름은 판마다 받는다.
+    판」을 청한 뒤 그 판이 산 세션에서 읽었으면 일일 보고를 띄운다. 보고 창의 고름 · 누름은 판마다 받는다. `--after` 는 그 보고를 띄운
+    판이 떼어 띄운 지킴이다 — 그 보고가 끝나기를 기다렸다가 한 판을 돌아, 스스로 한 로그인을 곧 돌려준다.
 register · status · unregister — 작업 스케줄러의 시계 작업 하나(`clock_task.TASK_NAME`)를 걸고 · 보이고 · 지운다. 주기는 시계의 것
     (`unattended_const.CLOCK_EVERY_MIN`)이다. 쌓인 파일은 안 건드린다.
 at · off — 보고 시각표(시각 하나 이상 · 서울)와 띄울 claude 를 걸고 · 내린다. 시각은 전부를 준다. 보고 시각을 거는 것이 곧 그 시각의 스스로
@@ -43,13 +44,14 @@ import cli  # noqa: E402
 import clock_setup as U  # noqa: E402
 import clock_tick as K  # noqa: E402
 import loan as LN  # noqa: E402
+from launch_base import wait_end  # noqa: E402
 import scan_door as D  # noqa: E402
 import unattended_const as C  # noqa: E402
 
 AT_HELP = (f"보고 시각표 — 시각 하나 이상(서울 · 빈칸이나 쉼표로 · 안 주면 {C.BRIEF_AT_DEFAULT}). 시각마다 그 시각부터 다음 시각까지(길어야 "
            f"{C.BRIEF_WAIT_MIN}분 · 그날 자정까지) 사내 세션이 서는 첫 판에 일일 보고를 한 번 띄운다. 시각마다 {C.BRIEF_ROOM_MIN}분 넘게 띄어야 걸린다. "
            f"보고 시각에 비서 쪽 사내 세션이 끊겨 있으면 그 판이 스스로 로그인해 메일함을 읽고 띄운다 — 그러면 {C.CUT_SCREENS}이 끊겨 "
-           f"거기서 앱을 새로 못 띄우다가, 그 보고가 끝나고 {C.GIVE_BACK_AFTER_MIN}분 뒤 로그인을 평소 Edge 로 돌려준다(거는 줄이 말한다)")
+           f"거기서 앱을 새로 못 띄우다가, 그 보고가 끝나면 곧 로그인을 평소 Edge 로 돌려준다(거는 줄이 말한다)")
 CLAUDE_HELP = "띄울 claude 의 자리 — 없으면 걸어 둔 것, 그것도 없으면 PATH 에서 찾는다"
 CHOSEN_HELP = "보고 창에서 고르신 때(창 곁의 손이 준다 · 나중의 말씀이 이긴다)"
 
@@ -61,6 +63,8 @@ def parser() -> argparse.ArgumentParser:
     t = sub.add_parser("tick", help="한 판 — 작업 스케줄러가 부른다")
     t.add_argument("--dir", required=True, help="사용자 폴더")
     t.add_argument("--hand", required=True, help="회사 메일 손 mail.py 의 자리")
+    t.add_argument("--after", type=int, metavar="PID", help="이 프로세스(시계가 띄운 보고)가 끝나기를 기다린 뒤 한 판을 돈다 — 그 판이 곧 로그인을 돌려준다")
+    t.add_argument("--born", type=int, help="--after 의 프로세스가 뜬 때 — 그 번호를 남이 받았으면 기다리지 않는다")
     g = sub.add_parser("register", help="시계를 작업 스케줄러에 건다")
     g.add_argument("--at", nargs="*", metavar="HH:MM", help=AT_HELP)
     g.add_argument("--hand", help="회사 메일 손 mail.py 의 자리 — 없으면 형제 스킬 company-mail 의 것")
@@ -106,6 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     utf8_out()
     args = parser().parse_args(argv)
     if args.command == "tick":
+        wait_end(args.after, args.born, C.BRIEF_LOCK_STALE_S)   # 띄운 보고의 지킴이 — 시계의 주기를 안 기다리고 그 끝에 판을 돈다(--after 가 없으면 곧)
         return K.tick(pathlib.Path(args.dir), pathlib.Path(args.hand))
     home = D.home_of(args.dir)
     if home is None:

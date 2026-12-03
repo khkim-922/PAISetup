@@ -30,9 +30,17 @@ npx markdownlint-cli2 "**/*.md"               # 마크다운 구조
 markdownlint 기본값의 **줄 길이·표 정렬**은 문체와 부딪혀 오탐이 대부분을 덮는다 — 부딪히는 규칙만 끄고 나머지는
 살린다.
 
-**도구가 깔렸나는 세션 시작 진단이 먼저 안다** — lychee·markdownlint-cli2 줄이 ❌ 면 도구 단계를 건너 아래 수동
-갈래로 간다. 깔고 재는 것은 훅으로 한다(`bash .claude/hooks/session-start.sh --check`) — `npx --yes` 는 깔기와
-닿는지 재기를 한 번에 해서 성공이 어느 쪽 성공인지 모른다.
+**도구가 없으면 사람에게 묻고 깐다** — 둘은 이 스킬의 곁 도구라 설치기가 안 깐다. `command -v lychee` ·
+`command -v markdownlint-cli2` 로 먼저 보고(설정 저장소를 붙인 PC 는 세션 시작 진단 줄이 같은 답을 낸다), 없는 도구는 깔
+명령을 대고 깔지 묻는다 — 스스로 깔지 않는다. lychee 는 링크 게이트가 쓰는 저장소를 붙인 PC 면 세션 훅이 깐다.
+
+```bash
+winget install --id lycheeverse.lychee     # lychee
+npm install -g markdownlint-cli2           # markdownlint-cli2
+```
+
+깐 뒤에도 이 세션이 `lychee` 를 못 찾으면, winget 이 사용자 PATH 에 더한 링크 폴더가 뒤에 뜨는 프로세스에만 보여서다 —
+`"$LOCALAPPDATA/Microsoft/WinGet/Links/lychee"` 로 부른다. 사람이 안 깔겠다고 하면 아래 수동 갈래로 간다.
 
 도구가 없을 때 셸로 메우는 것은 **깨진 상대경로 링크** 하나다 — 낡은 문서에서 가장 흔하고 가장 확실한 결함이라서다.
 

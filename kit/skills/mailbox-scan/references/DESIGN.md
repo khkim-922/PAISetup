@@ -94,7 +94,7 @@
                 - ↑ `decode`
           - `task_base.query_command` — 걸린 작업의 정의를 묻는 schtasks 명령줄.
           - `task_base.is_enabled` — 걸린 정의(`read_definition`)가 켜진 작업인가 — 작업 스케줄러가 「꺼짐」으로 적은 것만 거짓(칸이 없으면 켜짐이 기본이다).
-          - `task_base.read_definition` — 작업 스케줄러가 돌려준 정의(XML)에서 사람에게 말할 것 — 설명 · 간격 · 켜짐 · 한 번에 하나 · 부르는 인자.
+          - `task_base.read_definition` — 작업 스케줄러가 돌려준 정의(XML)에서 사람에게 말할 것 — 설명 · 간격 · 로그온 뒤 첫 판까지 · 켜짐 · 한 번에 하나 · 부르는 인자.
           - ↑ `scan_time.seoul`
         - `place_name` — 자리를 손의 말로 — 받은편지함 · 보낸편지함 · 「폴더 <경로>」.
   - `cmd_new` — new — 그 시각 뒤 새 메일(때나 스캔이 처음 본 때가 그 뒤)을 지금 자리 · 읽음과 함께 새것부터 보인다.

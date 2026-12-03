@@ -17,6 +17,8 @@ from control import Control, no_rows, row_with
 from source_text import comment_lines
 from sweep_base import Field
 
+READS = ("py", "js", "sh", "ps1")
+
 SOURCES_DOC = "SOURCES.md"
 PATTERNS = {
     "날짜": r"\b20\d\d-\d\d(?:-\d\d)?\b|\b\d{1,2}월\s?\d{1,2}일",
@@ -75,8 +77,10 @@ def run(fld: Field) -> list[list[str]]:
 
 
 CONTROLS = [
-    Control("+ 주석의 날짜", "pos", row_with("HIST", "stamped.py", "주석", "날짜")),
-    Control("+ 주석의 이슈 번호", "pos", row_with("HIST", "stamped.py", "주석", "이슈")),
-    Control("+ 단위 글의 「옛 판」", "pos", row_with("HIST", "README.md", "글", "옛꼴")),
-    Control("- 색 값(#000) · 코드 줄의 날짜 글 · 지금 꼴 주석은 안 건다", "neg", no_rows("HIST")),
+    Control("+ 주석의 날짜", "history/pos", row_with("HIST", "stamped.py", "주석", "날짜")),
+    Control("+ 주석의 이슈 번호", "history/pos", row_with("HIST", "stamped.py", "주석", "이슈")),
+    *(Control(f"+ {name} 의 줄 주석에 선 날짜", "history/pos", row_with("HIST", name, "주석", "날짜"))
+      for name in ("stamped.js", "stamped.sh", "stamped.ps1")),
+    Control("+ 단위 글의 「옛 판」", "history/pos", row_with("HIST", "README.md", "글", "옛꼴")),
+    Control("- 색 값(#000) · 코드 줄의 날짜 글 · 지금 꼴 주석은 안 건다", "history/neg", no_rows("HIST")),
 ]

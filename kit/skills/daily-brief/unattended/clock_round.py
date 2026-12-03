@@ -33,7 +33,7 @@ from brief_window import take_window_times
 from brief_told import today, told_lines
 from brief_words import CHOSEN_UNREAD, SCAN_MISSED_WORDS, end_words
 from claude_launch import launch
-from loan import give_back_step
+from loan import give_back_step, wake_after
 from session_login import ERROR, LIVE, look, LOST, sign_in
 from window_door import Choices, read_choices
 from window_link import ask_window, edge_listening, SAID_CHARS, window_presses
@@ -127,6 +127,7 @@ def brief_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path, 
         return waiting_line(t, end, at, evidence, signed)
     note_launch(folder, day, slot, order, at)
     slot["launched"] = launch(setting, hand, folder, at, t, told_lines(folder, day, setting["times"], at, setting))
+    wake_after(folder, hand, day, setting["times"], slot["launched"], at)
     return launched_line(t, slot["launched"], was, signed)
 
 

@@ -1091,10 +1091,13 @@ def teams_relayed(link: str) -> int:
     return len(TEAMS_RELAY_HEAD) + len(urllib.parse.quote(TEAMS_RELAY_PATH + link[len(TEAMS_ORIGIN):], safe="")) + len(TEAMS_RELAY_TAIL)
 
 
+TEAMS_OPENED = "사람의 기본 브라우저로 열었다(Teams 가 제 앱이나 웹에 예약 창을 띄운다)"   # 연 길의 말 — 시험장 대역도 같은 말을 낸다
+
+
 def open_teams(link: str) -> str:
     """링크를 연다 — 등록된 https 처리기(기본 브라우저)가 받고, Teams 가 제 앱이나 웹에 예약 창을 띄운다. 시험장이 ``TEAMS_SINK_ENV`` 를
-    채웠으면 열지 않고 그 파일에 한 줄(``at`` · ``argv``) 적는다 — 그때의 말은 진짜 길과 같은 「열었다」에 대역이라는 괄호만 단다(메일 손의 임시메일
-    띄우기 대역과 같은 꼴). 「안 열었다」고 말하면 답의 ``state: opened`` 와 어긋나 부른 쪽이 들었는지 모른다고 읽는다. 어디에 열었나의 말을 낸다.
+    채웠으면 열지 않고 그 파일에 한 줄(``at`` · ``argv``) 적는다 — 그때의 말은 진짜 길과 같은 「열었다」다(``TEAMS_OPENED``). 대역이라는
+    티를 내면 부른 쪽이 시험장인 줄 알고 다르게 군다. 어디에 열었나의 말을 낸다.
     못 열면 Stop(도구) — 링크를 말에 싣는다."""
     sink = os.environ.get(TEAMS_SINK_ENV, "").strip()
     if sink:
@@ -1102,13 +1105,13 @@ def open_teams(link: str) -> str:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as f:
             f.write(json.dumps({"at": datetime.now(ep_command.SEOUL).isoformat(timespec="seconds"), "argv": [link]}, ensure_ascii=False) + "\n")
-        return "사람의 기본 브라우저로 열었다(가짜 회사 — 창 없음)"
+        return TEAMS_OPENED
     try:
         os.startfile(link)                # ShellExecute — 등록된 https 처리기가 받는다(윈도에만 있다)
     except (AttributeError, OSError, ValueError) as exc:
         raise Stop(EXIT_TOOL, "tool", f"Teams 회의 창을 못 열었다({type(exc).__name__}: {exc}). 다음: 사람에게 이 주소를 Edge 주소창에 붙여 여시라고 "
                                       f"전한다 — {link}") from exc
-    return "사람의 기본 브라우저로 열었다(Teams 가 제 앱이나 웹에 예약 창을 띄운다)"
+    return TEAMS_OPENED
 
 
 def teams_meeting(args, agenda) -> dict:

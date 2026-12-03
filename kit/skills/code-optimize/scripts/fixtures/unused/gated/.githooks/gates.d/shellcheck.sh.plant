@@ -1,0 +1,3 @@
+#!/bin/sh
+# 표본 — warning 이상을 막는 셸 조각.
+shellcheck -S warning -f gcc "$@"

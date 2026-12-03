@@ -22,6 +22,8 @@ from import_graph import pick_file
 from source_text import JS_FUNCTION, brace_end, comment_blocks, js_tokens, py_tokens
 from sweep_base import Field
 
+READS = ("py", "js", "sh", "ps1")
+
 MARK = re.compile(r"손사본|의 사본|(?<!본 )사본이다|사본을 든다|원본은|함께 고친다|함께 바꾼다|같은 몸|바이트째 베껴|옮겨 든|베껴 든|same as|copy of", re.I)
 FILE_NAME = re.compile(r"(?<![\w.-])([\w-]+\.(?:py|js|mjs|ps1|sh|json))\b")
 POOL_EXT = (".py", ".js", ".mjs", ".ps1", ".sh", ".json")
@@ -124,7 +126,7 @@ def same_value(fld: Field, path: Path, mine) -> str:
                     continue
         return ""
     for m in re.finditer(r"(?m)^\s*(?:(?:const|let|var)\s+|\$(?:script:)?)?([A-Za-z_]\w*)\s*=\s*(.+)$", text):
-        if re.sub(r"[\s'\";]", "", re.split(r"\s(?://|#)\s", m.group(2))[0]) == want:
+        if _flat(re.split(r"\s(?://|#)\s", m.group(2))[0]) == want:
             return m.group(1)
     return ""
 
@@ -178,9 +180,11 @@ def run(fld: Field) -> list[list[str]]:
 
 
 CONTROLS = [
-    Control("+ twin_a.py 의 「함께 고친다」 짝 twin_b.py 는 지금 같은 몸이다", "pos", row_with("MIRROR", "twin_a.py", "twin_b.py: 같음")),
-    Control("+ drift_a.py 의 사본 상수는 drift_b.py 의 원본과 값이 다르다", "pos", row_with("MIRROR", "drift_a.py", "drift_b.py: 다름")),
-    Control("+ PowerShell 함수 짝(ps_a.ps1 ↔ ps_b.ps1)은 몸을 읽을 줄 몰라 「짝 없음」 이 아니라 「못 견줌」", "pos",
+    Control("+ twin_a.py 의 「함께 고친다」 짝 twin_b.py 는 지금 같은 몸이다", "mirrors/pos", row_with("MIRROR", "twin_a.py", "twin_b.py: 같음")),
+    *(Control(f"+ drift_a{ext} 의 사본 상수는 drift_b{ext} 의 원본과 값이 다르다", "mirrors/pos",
+              row_with("MIRROR", f"drift_a{ext}", f"drift_b{ext}: 다름"))
+      for ext in (".py", ".js", ".sh")),
+    Control("+ PowerShell 함수 짝(ps_a.ps1 ↔ ps_b.ps1)은 몸을 읽을 줄 몰라 「짝 없음」 이 아니라 「못 견줌」", "mirrors/pos",
             row_with("MIRROR", "ps_a.ps1", "ps_b.ps1: 못 견줌")),
-    Control("- 「본 사본」(작업 트리의 뜻)과 색인 낱말 없는 주석은 안 건다", "neg", no_rows("MIRROR")),
+    Control("- 「본 사본」(작업 트리의 뜻)과 색인 낱말 없는 주석은 안 건다", "mirrors/neg", no_rows("MIRROR")),
 ]

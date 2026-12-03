@@ -194,12 +194,13 @@ OPEN_SINK_ENV = "APPROVAL_OPEN_SINK"     # 시험장이 채운다 — 차면 창
 
 
 def sunk(url: str, sink: str) -> str:
-    """시험장의 대역 — 띄우지 않고 ``sink`` 파일에 연 주소를 한 줄 적는다."""
+    """시험장의 대역 — 띄우지 않고 ``sink`` 파일에 연 주소를 한 줄 적고, 진짜 길이 세션 Edge 에 열었을 때와 같은 말을 낸다(대역이라는
+    티를 내면 부른 쪽이 시험장인 줄 알고 다르게 군다)."""
     path = pathlib.Path(sink)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps({"at": datetime.now(ep_command.SEOUL).isoformat(timespec="seconds"), "url": url}, ensure_ascii=False) + "\n")
-    return "사내 세션이 사는 Edge 에 새 창으로 열었다(가짜 회사 — 창 없음)"
+    return OPENED_WORDS[ep_session.OPENED_IN_SESSION]
 
 
 OPENED_WORDS = {ep_session.OPENED_IN_SESSION: "사내 세션이 사는 Edge(EP 로그인용 창)에 새 창으로 열었다 — 로그인 없이 뜬다",

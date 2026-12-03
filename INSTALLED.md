@@ -424,11 +424,10 @@ Python 이 깔리는 판에서는 Microsoft 의 「Visual C++ 재배포 가능 �
 
 ### 문서 점검 도구
 
-제작자 칸을 켜면 문서 점검 스킬(`doc-coordinate-audit`)이 부르는 lychee 와 markdownlint-cli2 를 깐다. 칸을 끄면 안 깐다.
-
-링크 · 경로는 lychee 가, 마크다운 구조는 markdownlint-cli2(npm 전역)가 잰다. lychee 는 GitHub 릴리스의 zip 을
-`%LOCALAPPDATA%\Programs\lychee` 에 풀고 그 폴더를 사용자 PATH 끝에 더한다 — 사용자 범위라 승인이 안 든다. 배포처를 못 열면 winget 으로
-깔고, 앞서 winget 으로 깐 사본은 새 사본이 서면 걷는다.
+설치기는 안 깐다. 문서 점검 스킬(`doc-coordinate-audit`)이 부르는 lychee(링크 · 경로)와 markdownlint-cli2(마크다운 구조)는 그
+스킬이 처음 부를 때 없으면 깔 명령을 대고 깔지 묻는다. 코드 다듬기 스킬(`code-optimize`)의 훑기가 부르는 표준 도구도 같다 — 없는
+도구는 그 칸을 「못 잼」으로 대고 깔 명령을 함께 낸다. 설정 저장소를 붙인 PC 는 훑기 도구(PSScriptAnalyzer 를 뺀 것)와 lychee 를 세션
+시작 훅이 미리 깐다.
 
 ## 회사 게이트웨이 연결
 

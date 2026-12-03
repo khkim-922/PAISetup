@@ -1,0 +1,11 @@
+// 표본 — JS 조각이 쓰는 설정(안 쓴 변수는 막고, 빈 블록은 경고만 한다 — 조각은 경고에 안 진다).
+{
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "none",
+      "correctness": { "noUnusedVariables": "error", },
+      "suspicious": { "noEmptyBlockStatements": "warn", },
+    },
+  },
+}

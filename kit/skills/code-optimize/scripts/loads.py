@@ -1,7 +1,8 @@
-"""모듈 사이 고리 · 손이 같은 단위의 손을 싣는 자리 · 단위를 넘는 싣기를 센다.
+"""sh · PowerShell 의 점 소싱 · 띄우기 고리, 손이 같은 단위의 손을 싣는 자리, 단위를 넘는 싣기를 센다 — 모듈 고리의 표준 도구가 못 읽는 자리다.
 
+파이썬 · JS 모듈의 고리는 이 손가락의 몫이 아니다 — JS 는 biome 이 재고, 파이썬은 표준 도구를 들이지 않아 「못 잼」 칸이다.
 줄(탭으로 가른 칸, 첫 칸이 갈래):
-- ``CYCLE``        서로 싣거나 서로 띄우는 대상 모듈 묶음 — 단위 · 모듈 수와 싣기 수(함수 안의 것) · 고리 안의 손 · 모듈들
+- ``CYCLE``        서로 점 소싱하거나 서로 띄우는 대상 sh · PowerShell 스크립트 묶음 — 단위 · 스크립트 수와 싣기 수 · 고리 안의 손 · 스크립트들
 - ``HAND>HAND``    손(명령 파일)이 같은 단위의 손을 싣는다 — 자리 · 실리는 파일 · 가져간 이름 · 맨 위인가
 - ``FINGER>HAND``  손가락(명령 아닌 모듈)이 같은 단위의 손을 싣는다(위로 싣기) — 칸은 위와 같다
 - ``CROSS``        단위를 넘는 싣기 — 자리 · 싣는 쪽 임자 · 실리는 파일 · 꼴 · 가져간 이름. 싣는 쪽은 참조 나무 어디든 세고, 그 단위의 검사가
@@ -13,10 +14,13 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from control import Control, no_rows, row_with
+from control import Control, no_rows, none_with, row_with
 from import_graph import Graph, graph_of
 from source_text import is_hand
 from sweep_base import Field
+
+READS = ("py", "js", "sh", "ps1")
+SCRIPT_EXT = (".sh", ".ps1")      # 고리를 이 손가락이 재는 말 — 모듈 고리의 표준 도구가 못 읽는 점 소싱 · 띄우기
 
 
 def cycles(edges: dict[Path, set[Path]]) -> list[list[Path]]:
@@ -58,10 +62,10 @@ def cycles(edges: dict[Path, set[Path]]) -> list[list[Path]]:
 
 
 def cycle_rows(fld: Field, g: Graph, hands: set[Path]) -> list[list[str]]:
-    """``CYCLE`` 줄 — 대상 모듈 사이의 싣기(띄우기도)로 이은 고리마다 하나."""
+    """``CYCLE`` 줄 — 대상 sh · PowerShell 스크립트 사이의 점 소싱 · 띄우기로 이은 고리마다 하나."""
     edges: dict[Path, set[Path]] = {}
     for ld in g.loads:
-        if ld.src in g.target_set and ld.dst in g.target_set:
+        if ld.src in g.target_set and ld.dst in g.target_set and ld.src.suffix in SCRIPT_EXT and ld.dst.suffix in SCRIPT_EXT:
             edges.setdefault(ld.src, set()).add(ld.dst)
     rows = []
     for comp in cycles(edges):
@@ -95,9 +99,13 @@ def run(fld: Field) -> list[list[str]]:
 
 
 CONTROLS = [
-    Control("+ 단위 alpha 의 손이 경로를 지어 단위 beta 의 shared_name 을 싣는다 — 단위를 넘는 싣기", "pos",
+    Control("+ 단위 alpha 의 손이 경로를 지어 단위 beta 의 shared_name 을 싣는다 — 단위를 넘는 싣기", "loads/pos",
             row_with("CROSS", "alpha/hand_a.py", "beta/beta_core.py", "shared_name")),
-    Control("+ ring_one ↔ ring_two 는 서로 싣는다 — 고리", "pos", row_with("CYCLE", "ring_one.py", "ring_two.py")),
-    Control("+ 손 hand_b 가 같은 단위의 손 hand_a 를 싣는다", "pos", row_with("HAND>HAND", "hand_b.py", "hand_a.py")),
-    Control("- 곁의 모듈만 싣는 단위는 고리도 · 손 싣기도 · 단위 넘기도 없다", "neg", no_rows()),
+    Control("+ 단위 alpha 의 JS 가 require 로 단위 beta 의 모듈을 싣는다 — 단위를 넘는 싣기", "loads/pos",
+            row_with("CROSS", "alpha/reach.js", "beta/beta_util.js", "require")),
+    Control("+ ring_one.ps1 ↔ ring_two.ps1 은 서로 점 소싱한다 — 고리", "loads/pos", row_with("CYCLE", "ring_one.ps1", "ring_two.ps1")),
+    Control("+ loop_a.sh ↔ loop_b.sh 는 서로 띄운다 — 고리", "loads/pos", row_with("CYCLE", "loop_a.sh", "loop_b.sh")),
+    Control("- 서로 싣는 파이썬 모듈(py_one ↔ py_two)은 이 손가락의 고리가 아니다", "loads/pos", none_with("CYCLE", "py_one.py")),
+    Control("+ 손 hand_b 가 같은 단위의 손 hand_a 를 싣는다", "loads/pos", row_with("HAND>HAND", "hand_b.py", "hand_a.py")),
+    Control("- 곁의 모듈만 싣는 단위는 고리도 · 손 싣기도 · 단위 넘기도 없다", "loads/neg", no_rows()),
 ]
