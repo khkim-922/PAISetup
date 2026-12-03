@@ -33,3 +33,8 @@ kit/skills/deck-build/template/report-a4/**   -text
 # 알아서 가르지만, 이 저장소는 줄끝을 못박는 곳이라 짐작에 안 맡긴다.
 *.ico   -text
 *.exe   -text
+
+# 찾기 무시 파일 — 설정 저장소의 뽑기(scripts/build-dist.sh)가 [배포본이 집이다] 에서 지어 여기 커밋한다. 어느 체크아웃 · 워크트리에서든
+#   rg · 코드 그래프가 뽑아 온 짐을 가리게 추적하되, 설치본의 짐(scripts/build-setup-exe.ps1)에는 안 싣는다 — 받는 사람 PC 의 것이 아니다.
+/.ignore           export-ignore
+/.graphifyignore   export-ignore

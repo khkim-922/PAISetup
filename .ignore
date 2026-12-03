@@ -1,0 +1,25 @@
+# .ignore — 뽑는 자(설정 저장소 scripts/build-dist.sh)가 [배포본이 집이다] 에서 지은 것이다. **손으로 고치지 않는다.**
+# 이 저장소가 집인 자리만 찾기에 남기고, 설정 저장소에서 뽑아 온 짐(고칠 자리는 거기다)은 가린다.
+# 짐을 찾으려면 그 폴더를 경로로 짚는다 — 예: rg <이름> kit/
+/*
+!/install.cmd
+!/install.ps1
+!/install/
+!/install.ui.ps1
+!/update-check.ps1
+!/open-page.ps1
+!/VERSION
+!/LICENSE
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/release.yml
+!/.github/workflows/nightly.yml
+!/.gitattributes
+!/.gitignore
+!/.githooks/
+/.githooks/*
+!/.githooks/gates.conf
+!/.markdownlint-cli2.jsonc
+!/lychee.toml
