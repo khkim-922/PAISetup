@@ -393,7 +393,7 @@ _gates_stamp_look() {
             eval "_gkey_$_gi=\$_gkey"
             # GATES_FRESH=1 이면 도장을 안 믿는다(남기기는 한다) — 틀린 초록이 의심될 때 다시 재는 길이다.
             # ⚠ 믿는 것은 시각이 선 줄뿐이다 — 「-」 · 빈 값 · 줄끝 글자(CR) 따위를 「있다」로 읽으면 없는 도장을 믿는다.
-            case "$_gat" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' '*) ;; *) _gat='' ;; esac
+            case "$_gat" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]" "*) ;; *) _gat='' ;; esac
             if [ -n "$_gat" ] && [ "${GATES_FRESH:-}" != 1 ]; then
                 eval "_gst_$_gi=seen"
                 _seen="$_seen $_g(${_gat#* })"; _nseen=$((_nseen + 1)); _nrun=$((_nrun - 1))
@@ -413,7 +413,7 @@ _gates_stamp_put() {
         _gi=$((_gi + 1))
         _grc=''; _gt=0
         eval "_g=\$_gnm_$_gi _st=\$_gst_$_gi _gkey=\${_gkey_$_gi:--} _grc=\${_grc_$_gi:-} _gt=\${_gtm_$_gi:-0}"
-        [ "$_st" = run ] && [ "$_gkey" != - ] || continue
+        [ "$_st" = run ] && [ "$_gkey" != "-" ] || continue
         case "$_grc" in ''|*[!0-9]*) continue ;; esac
         printf 'piece/%s\t%s\t%s\t%s\n' "$_g" "$_gkey" "$_grc" "$((_gt / 1000000)).$((_gt % 1000000 / 100000))" >>"$_tmpd/stamp.put"
     done

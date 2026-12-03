@@ -49,7 +49,7 @@ ALLOWED_PREFIX = "/gpgpta01-gpt/"
 # 앞 칸은 마지막으로 받은 상류 판(결정 0163 — 33 에 선다), 뒤 칸은 그 위에 우리가 얹은 덩어리 수다.
 # ⚠ 설치기는 두 이름을 각각 정수로 읽어 견준다 — 점 찍힌 `VERSION` 을 문자열로 견주면 `"9" > "10"` 이 된다.
 VERSION_UPSTREAM = 33
-VERSION_OURS = 41
+VERSION_OURS = 43
 VERSION = f"{VERSION_UPSTREAM}.{VERSION_OURS}"
 PID_PATH = Path(__file__).with_name("opus5_proxy.pid")
 LOG_PATH = Path(__file__).with_name("proxy.log")
@@ -62,6 +62,10 @@ SLOW_REQUEST_SEC = 30.0
 # Codex 는 HTTP 500 의 본문을 버리고 고정 문구(「high demand」)만 보여, 어느 층이 졌나는 이 기록에만 남는다.
 ERROR_BODY_LOG_BYTES = 8192
 ERROR_FIELD_LOG_CHARS = 200
+# 게이트웨이의 월 비용 한도 429 를 다른 429(분당 한도 따위)와 가르는 오류 문구 조각 — 그 달 안에는 다시 보내도 안 풀린다
+SPEND_LIMIT_MARKERS = ("비용 한도", "spend limit")
+# 클라이언트 SDK 가 읽는 다시 보내기 머리 — `false` 면 429 도 다시 보내지 않는다
+SHOULD_RETRY_HEADER = "x-should-retry"
 # 자동 모드 분류기(판 없는 claude-sonnet-5) 답의 글을 끝에서 이만큼 `classifier answer` 줄에 남긴다 — 판정 꼴은 글 끝에 선다
 CLASSIFIER_TAIL_CHARS = 300
 
@@ -284,6 +288,8 @@ _EXECUTION_CUT_300_TOTAL = 0
 _HEAD_CUT_TOTAL = 0
 _CLASSIFIER_HEAD_RETRY_TOTAL = 0
 _CLASSIFIER_EMPTY_RETRY_TOTAL = 0
+_SPEND_LIMIT_TOTAL = 0
+_ORPHAN_RESULTS_TOTAL = 0
 _MAX_REQUEST_BYTES = 0
 _MODEL_SUBSTITUTION_TOTAL = 0
 _CLIENT_CANCELLED_TOTAL = 0
@@ -563,6 +569,12 @@ def _count_trimmed() -> None:
     global _TRIMMED_PREFILLS
     with _STATS_LOCK:
         _TRIMMED_PREFILLS += 1
+
+
+def _count_orphan_results(count: int) -> None:
+    global _ORPHAN_RESULTS_TOTAL
+    with _STATS_LOCK:
+        _ORPHAN_RESULTS_TOTAL += count
 
 
 def _count_hoisted(count: int) -> None:
@@ -849,6 +861,26 @@ def _count_classifier_empty_retry() -> None:
         _CLASSIFIER_EMPTY_RETRY_TOTAL += 1
 
 
+def _count_spend_limit() -> None:
+    global _SPEND_LIMIT_TOTAL
+    with _STATS_LOCK:
+        _SPEND_LIMIT_TOTAL += 1
+
+
+def is_spend_limit(raw: bytes) -> bool:
+    """429 본문이 게이트웨이의 월 비용 한도인가 — ``error.message`` 에 ``SPEND_LIMIT_MARKERS`` 의 조각이 서면 그렇다."""
+    try:
+        body = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        return False
+    error = body.get("error") if isinstance(body, dict) else None
+    message = error.get("message") if isinstance(error, dict) else None
+    if not isinstance(message, str):
+        return False
+    lowered = message.lower()
+    return any(marker in lowered for marker in SPEND_LIMIT_MARKERS)
+
+
 def _count_classifier_head_retry() -> None:
     global _CLASSIFIER_HEAD_RETRY_TOTAL
     with _STATS_LOCK:
@@ -930,6 +962,10 @@ def stats() -> dict[str, object]:
             "classifier_head_wait_sec": CLASSIFIER_HEAD_WAIT_SEC,
             # 분류기가 200 으로 판정 꼴 없이 끝나 다시 보낸 횟수 — 다시 보낸 판도 비면 그 답이 그대로 클라이언트에 간다
             "classifier_empty_retries": _CLASSIFIER_EMPTY_RETRY_TOTAL,
+            # 월 비용 한도 429 에 다시 보내지 말라는 머리를 붙여 넘긴 횟수
+            "spend_limit_hits": _SPEND_LIMIT_TOTAL,
+            # 앞 assistant 턴이 없어 짝 없이 남은 tool_result 를 글로 바꾼 수
+            "orphan_tool_results": _ORPHAN_RESULTS_TOTAL,
             "max_request_bytes": _MAX_REQUEST_BYTES,
             "model_substitutions": _MODEL_SUBSTITUTION_TOTAL,
         }
@@ -2110,6 +2146,44 @@ def _content_blocks(content: object) -> list[dict[str, object]]:
     return blocks
 
 
+# 짝 없는 tool_result 를 바꾼 글 블록의 머리 — 모델이 읽는 글이라 영어로 둔다
+_ORPHAN_RESULT_HEAD = "[earlier tool result {id}]"
+
+
+def _unpair_orphan_results(content: list) -> int:
+    """앞 assistant 턴이 없는 user 턴의 tool_result 를 글 블록으로 바꾸고 바꾼 수를 돌려준다.
+
+    Bedrock 은 앞 턴의 tool_use 와 짝이 없는 tool_result 를 400(Expected toolResult blocks)으로 거절하고, 그 대화는 같은
+    요청을 되풀이하다 못 선다. 안의 글은 머리 뒤에 잇고 글이 아닌 블록(그림 따위)은 그 뒤에 그대로 둔다. tool_result 의
+    cache_control 은 바꾼 글 블록으로 옮긴다 — 캐시 표식의 자리 수가 그대로다.
+    """
+    converted = 0
+    out: list = []
+    for block in content:
+        if not isinstance(block, dict) or block.get("type") != "tool_result":
+            out.append(block)
+            continue
+        converted += 1
+        inner = block.get("content")
+        texts: list[str] = [inner] if isinstance(inner, str) else []
+        extra: list = []
+        for item in inner if isinstance(inner, list) else []:
+            if isinstance(item, dict) and item.get("type") == "text":
+                texts.append(str(item.get("text", "")))
+            elif isinstance(item, dict):
+                extra.append(item)
+        head = _ORPHAN_RESULT_HEAD.format(id=block.get("tool_use_id", ""))
+        body = "\n".join(text for text in texts if text.strip())
+        note: dict[str, object] = {"type": "text", "text": f"{head}\n{body}" if body else head}
+        if "cache_control" in block:
+            note["cache_control"] = block["cache_control"]
+        out.append(note)
+        out.extend(extra)
+    if converted:
+        content[:] = out
+    return converted
+
+
 def _hoist_tool_images(content: list) -> int:
     """tool_result 안의 그림(_HOISTED_BLOCKS)을 같은 user 메시지의 마지막 tool_result 뒤로 옮기고, 옮긴 수를 돌려준다.
 
@@ -2321,6 +2395,11 @@ def sanitize_payload(payload: dict[str, object]) -> dict[str, object]:
                          if m["role"] == "user" and isinstance(m["content"], list))
             if warned:
                 _count_truncation_notes(warned)
+        # 첫 user 턴 앞에는 assistant 턴이 없다(위에서 뗐다) — 그 턴의 tool_result 는 다 짝이 없다
+        if cleaned and isinstance(cleaned[0]["content"], list):
+            orphaned = _unpair_orphan_results(cleaned[0]["content"])
+            if orphaned:
+                _count_orphan_results(orphaned)
         if HOIST_TOOL_IMAGES:
             moved = [_hoist_tool_images(m["content"]) if m["role"] == "user" and isinstance(m["content"], list) else 0
                      for m in cleaned]
@@ -3396,6 +3475,25 @@ class ProxyHandler(BaseHTTPRequestHandler):
             client_status = upstream_status
             if response.status >= 400:
                 log(f"{self.command} {parsed.path} -> HTTP {response.status} {self._request_context}{self._gw()}")
+            spend_limit = False
+            if (response.status == 429 and not web_search and response.length is not None
+                    and response.length <= ERROR_BODY_LOG_BYTES):
+                # 짧은 429 본문만 미리 읽어 문구를 본다 — 길이를 모르거나 긴 본문은 손대지 않고 그대로 중계한다
+                try:
+                    raw = response.read()
+                except (OSError, http.client.HTTPException) as error:
+                    outcome = "upstream_error"
+                    client_status = 502
+                    log(f"{self.command} {parsed.path} -> 429 body unreadable: {error!r} {self._request_context}{self._gw()}")
+                    self._send_json(502, {"type": "error", "error": {
+                        "type": "api_error", "message": "Proxy could not read the gateway's 429 response; please retry."}},
+                        keep_alive=False)
+                    return
+                spend_limit = is_spend_limit(raw)
+                if spend_limit:
+                    _count_spend_limit()
+                    self._request_context += " spend_limit"
+                response = _BufferedResponse(response, raw)
 
             if web_search:
                 # 상류가 지거나 꼴이 어긋나도 4xx · 5xx 로 넘기지 않고 검색 오류 칸으로 답한다 — 그래야 대화가 안 깨진다.
@@ -3491,9 +3589,12 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     "content-length",
                     "date",
                     "server",
-                }:
+                } or (spend_limit and key.lower() == SHOULD_RETRY_HEADER):
                     continue
                 self.send_header(key, value)
+            if spend_limit:
+                # 월 비용 한도는 그 달 안에 안 풀린다 — SDK 가 429 를 다시 보내며 사용자를 몇 분씩 묶지 않게 한다
+                self.send_header(SHOULD_RETRY_HEADER, "false")
             # 본문 길이를 클라이언트가 알 수 있게 한다: 업스트림 길이를 그대로 쓰거나(본문을 바꾸지 않을 때),
             # chunked 로 다시 싼다. 그래야 업스트림이 도중에 끊긴 응답을 클라이언트가 잘린 것으로 안다.
             no_body = (
@@ -3696,6 +3797,17 @@ def self_test() -> None:
     assert result["messages"][0]["role"] == "user"
     assert len(result["messages"][0]["content"]) == 2
     assert result["tools"][0]["description"] == ""  # sanitize 는 도구를 안 만진다
+
+    # 짝 없는 tool_result: 앞 assistant 턴(그 짝의 tool_use)을 떼면 첫 user 턴에 tool_result 가 남지 않는다 — 남으면
+    # Bedrock 이 400(Expected toolResult blocks at messages.0)으로 거절하고 그 대화는 못 선다.
+    # 층은 쓰는 사람의 계약이고, 프록시가 앞 assistant 턴을 떼지 않게 되거나 게이트웨이가 짝 없는 결과를 받으면 걷는다
+    payload = {"messages": [
+        {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_a", "name": "Read", "input": {}}]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_a", "content": "body"},
+                                     {"type": "text", "text": "next"}]},
+    ]}
+    first = sanitize_payload(payload)["messages"][0]["content"]
+    assert not any(block.get("type") == "tool_result" for block in first), first
 
     # 그림 끌어내기: 그림만 이름표와 함께 나가고 PDF 는 tool_result 안에 바이트 그대로 남는다(결정 0165)
     doc = {"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": "JVBERi0xLjQ="}}

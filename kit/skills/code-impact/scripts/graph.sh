@@ -17,9 +17,9 @@
 # PYTHONUTF8=1 — 한국어 이름 · 주석을 윈도 콘솔 코드 페이지로 찍다 죽지 않게 한다.
 # 빌린 자리 — mail-secretary `.claude/skills/code-impact/scripts/graph.sh` @ 21e97039.
 set -u
-VERSION=0.9.123
+VERSION=0.9.125
 # 재 보고 안 쓰기로 한 판 — 까닭은 references/SOURCES.md 「판 고르기」. `--check` 는 PyPI 최신이 이 가운데 있으면 새 판으로 안 센다
-SKIPPED="0.9.124 0.9.125"
+SKIPPED="0.9.124"
 
 case "${1:-}" in
   ''|-h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -82,7 +82,8 @@ if [ "$1" = update ] && [ -f graphify-out/.graphify_build_state.json ]; then
 fi
 
 if [ "$1" = affected ]; then
-  # affected 는 간선의 표시를 안 찍는다 — 채운 간선으로 닿은 줄은 채우기 손이 줄 끝에 표시를 붙인다. 붙이기가 죽으면 원래 출력을 낸다.
+  # affected 는 간선의 표시를 안 찍고 한 쌍에 첫 부름 줄만 낸다 — 채우기 손이 채운 간선의 줄 끝에 표시를 붙이고, 바로 부르는 파일마다
+  #   그 파일의 다른 부름 줄을 단다. 붙이기가 죽으면 원래 출력을 낸다.
   out="$(uv tool run --from "graphifyy==$VERSION" graphify "$@")"
   code=$?
   [ -z "$out" ] || printf '%s\n' "$out" | python -X utf8 -I "$FILL" mark "$GRAPH" || printf '%s\n' "$out"

@@ -4,12 +4,12 @@
 부르는 꼴::
 
     plan = Plan.of("pl_center", app, months[0])          # 원장 정의 + 서버의 보고서(SQL · 조건 셀 값) + 보고서가 내는 열
-    for step in fetch(plan, app, db, months, check=False, closed=False):
-        ...      # 달마다 한 줄 {"month", "did", "rows"} — did: got · same · kept · open(마감 전이라 안 건드렸다 — "closes" 에 마감 날)
+    for step in fetch(plan, app, db, months, check=False):
+        ...      # 달마다 한 줄 {"month", "did", "rows"} — did: got · same · kept. 마감 전 달은 "closes" 에 마감 날 · "prev_rows" 에 직전 달 줄 수도
 
-마감 — M 월은 ``CLOSE_RULE`` 이 지나야 마감이라 그 전에는 받지 않는다(덜 찬 값이 원장에 앉는다). 사람이 마감됐다고 하면
-``closed`` 로 받는다. 영업일은 주말과 양력 공휴일을 뺀 날이다 — 설 · 추석 · 대체공휴일은 안 뺀다. 그 해에는 마감을 하루이틀 앞서 보지만,
-받은 달은 확정 전까지 다시 물으니 덜 찬 값은 다음 판에 바뀐다.
+마감 — M 월은 ``CLOSE_RULE`` 이 지나야 마감이다. 마감 전 달도 받는다 — 받은 달은 확정 전까지 부를 때마다 묻고 바뀐 것만 다시 받으니,
+덜 찬 값은 다음 판에 채워진다. 마감은 받기를 막지 않고, 그 달의 숫자가 아직 들어오는 중이라는 표시(``"closes"``)로만 선다. 영업일은 주말과
+양력 공휴일을 뺀 날이다 — 설 · 추석 · 대체공휴일은 안 뺀다. 그 해에는 마감을 하루이틀 앞서 본다.
 
 확정 — M 월의 값은 그 달 뒤 ``OPEN_MONTHS`` 달이 끝날 때까지 바뀔 수 있다(마감 뒤 한 달 · 12 월 결산은 이듬해 2 월). 그 뒤에 받은 달은 확정이라 묻지도 않는다.
 ``check`` 이면 확정 달도 묻는다(감사로 뒤집힌 달을 찾을 때).
@@ -46,7 +46,7 @@ SPAN_START = frozenset({"VS_기준년월P_FROM", "VS_기준년월_FROM", "VS_기
 SPAN_END = frozenset({"VS_기준년월P_TO", "VS_기준년월_TO", "VS_기준일자_TO", "VS_MAXYEAR", "VS_MAXMONTH", "VS_ENDMONTH", "VS_현재"})
 SPAN_COLUMN = "년월"     # 한 번에 받은 줄을 달마다 가르는 열 — 값은 「2026년 05월」 꼴
 SPAN_MONTH = re.compile(r"^(\d{4})\D+(\d{1,2})\D*$")
-OPEN, KEPT, TAKE, ASK = "open", "kept", "take", "ask"   # 달마다 할 일(``decide``)
+KEPT, TAKE, ASK = "kept", "take", "ask"   # 달마다 할 일(``decide``)
 NO_PROBE = (-1, "")    # 묻지 않고 받은 달의 묻기 값 — 서버가 내는 줄 수는 0 이상이라 어느 묻기와도 안 같아, --check 가 그 달을 다시 받는다
 
 
@@ -166,16 +166,14 @@ def is_closed(month: str, today: date | None = None) -> bool:
     return (today or date.today()) > closes_on(month)
 
 
-def decide(month: str, have: dict | None, check: bool = False, closed: bool = False) -> str:
-    """그 달에 할 일 하나 — 서버 · 원장에 닿지 않는다. ``have`` 는 원장에 적어 둔 그 달(``Ledger.month``)이나 None.
+def decide(month: str, have: dict | None, check: bool = False) -> str:
+    """그 달에 할 일 하나 — 서버 · 원장에 닿지 않는다. ``have`` 는 원장에 적어 둔 그 달(``Ledger.month``)이나 None. 마감 전 달은 확정 전이라
+    늘 ``ASK`` 다.
 
-    - ``OPEN`` — 마감 전이라 건드리지 않는다(``closed`` 면 이 갈래가 없다 · 기간 없는 칸에는 마감이 없다)
     - ``KEPT`` — 받아 둔 달이 확정이라 묻지 않는다(``check`` 면 이 갈래가 없다)
     - ``TAKE`` — 원장에 없고 지금 이미 확정이라 묻지 않고 받는다 — 묻기 값을 견줄 판이 다시 안 온다
     - ``ASK`` — 묻고, 적어 둔 묻기 값과 다르면 받는다
     """
-    if month != TIMELESS and not closed and not is_closed(month):
-        return OPEN
     if have and not check and settled(month, have["fetched_at"]):
         return KEPT
     if not have and settled(month, time.time()):
@@ -196,19 +194,29 @@ def batches(steps: list[tuple[str, str]], span: int) -> list[tuple[str, list[str
     return out
 
 
-def fetch(plan: Plan, app, db, months: list[str], check: bool = False, closed: bool = False):
+def fetch(plan: Plan, app, db, months: list[str], check: bool = False):
     """원장 하나를 그 달들만큼 채운다 — 달마다 할 일을 가르고(``decide``) 묶은 뒤(``batches``) 차례로 한다. 달마다 한 줄
-    ``{"month", "did", "rows"}`` 을 낸다(did: got · same · kept · open — open 은 ``"closes"`` 에 마감 날도). 달 조건이 없는 원장은 기간과
+    ``{"month", "did", "rows"}`` 을 낸다(did: got · same · kept — 마감 전 달은 ``"closes"`` 에 마감 날과,
+    원장에 직전 달이 있으면 ``"prev_rows"`` 에 그 줄 수도 — 덜 들어왔나를 모델이 견줄 거리다). 달 조건이 없는 원장은 기간과
     상관없이 ``TIMELESS`` 한 칸만 다룬다. 원장의 열이 보고서가 내는 열과 다르면 한 달도 안 건드리고 ``bim_ledger.BadLedger``."""
     db.same_columns(plan.name, plan.columns)
     if not plan.month_rule:
         months = [TIMELESS]                                  # 기간 없는 원장은 어느 기간을 불러도 한 칸 — 달마다 쌓으면 기간 없이 고른 합이 달 수만큼 부푼다
     have = {m: db.month(plan.name, m) for m in months}
-    for act, group in batches([(m, decide(m, have[m], check, closed)) for m in months], plan.span):
+    for step in _steps(plan, app, db, months, have, check):
+        if step["month"] != TIMELESS and not is_closed(step["month"]):
+            step["closes"] = closes_on(step["month"]).isoformat()
+            before = db.month(plan.name, bim_ledger.shift(step["month"], -1))
+            if before:
+                step["prev_rows"] = before["rows"]
+        yield step
+
+
+def _steps(plan: Plan, app, db, months: list[str], have: dict, check: bool):
+    """``fetch`` 의 몸통 — 묶음마다 서버 · 원장에 닿아 달마다 한 줄을 낸다."""
+    for act, group in batches([(m, decide(m, have[m], check)) for m in months], plan.span):
         month = group[0]
-        if act == OPEN:
-            yield {"month": month, "did": "open", "rows": 0, "closes": closes_on(month).isoformat()}
-        elif act == KEPT:
+        if act == KEPT:
             yield {"month": month, "did": "kept", "rows": have[month]["rows"]}
         elif act == TAKE and plan.span > 1:
             yield from _take(plan, app, db, group)

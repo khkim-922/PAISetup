@@ -154,6 +154,8 @@
 | `PGPT_PROXY_PORT` 환경변수 | **쓴다** — 기본은 `18901`. 시험(`Test-ProxyFaults.py` · `pair_check.py`)은 이 값으로 다른 포트에 띄워, 떠 있는 프록시와 부딪히지 않는다 |
 | `/health` 에 `pid` 포함 | **쓴다** — 설치기·검사기가 포트를 쥔 프로세스가 방금 제가 띄운 것인지 확인한다(한 PC 를 여럿이 쓰면 남의 프록시가 포트를 쥘 수 있다) |
 | **(상류 v47 에서 빌림)** **토큰 세기**(`PGPT_PROXY_COUNT_TOKENS_LOCAL` · 기본 켬) — `POST …/v1/messages/count_tokens` 는 본문을 읽은 뒤 게이트웨이로 넘기지 않고 `404`(`not_found_error`)로 답한다. 기록 줄은 안 남기고 `/health` 의 `count_tokens_answered` 가 센다 · `0` 이면 그대로 넘긴다 | **쓴다** — 게이트웨이에 그 길이 없어 늘 404(`E006`)다(`../ENV-posco.md` · 옛 판 실측 775회). Claude Code 는 이 호출이 지면 제 어림셈으로 넘어가(「count unavailable, estimating locally」) 누가 404 를 내든 같다 — 본문을 싣고 게이트웨이까지 다녀오는 왕복만 없앤다. 상류는 호출마다 기록 줄을 남기지만 우리는 안 남긴다 — 턴마다 오는 호출이라 1 MB 에서 넘어가는 기록을 그만큼 빨리 넘긴다. ⚠ 게이트웨이가 그 길을 열어도 이 문 너머로는 안 보인다 — 손잡이를 끄거나 직결로 잰다 |
+| **(상류 v62 에서 빌림)** **월 비용 한도 429 는 다시 보내지 않게** — 상류가 429 로 답하고 본문 길이가 `ERROR_BODY_LOG_BYTES`(8 KB) 안이면 본문을 미리 읽어, `error.message` 에 `SPEND_LIMIT_MARKERS`(「비용 한도」 · `spend limit`)가 서면 상류의 `x-should-retry` 를 떼고 `x-should-retry: false` 하나를 붙여 본문 그대로 넘긴다 · 기록 줄에 `spend_limit` · `/health` 의 `spend_limit_hits`. 다른 429(분당 한도 따위)와 길이를 모르는 본문은 손대지 않는다 · 본문을 못 읽으면 502 | **쓴다** — Claude Code 의 SDK 는 429 를 늘 다시 보내고 `x-should-retry: false` 일 때만 멈춘다. 그 한도는 그 달 안에 안 풀려, 다시 보내는 몇 분 동안 사람과 레인이 같은 오류를 기다리기만 한다(상류 실측 — 한 세션이 9분 동안 20번 · 상류 PR 726). 프롬프트가 아니라 게이트웨이의 오류 글만 읽는다 |
+| **(상류 v61 에서 빌림 · 좁은 판)** **짝 없는 `tool_result` 를 글로** — 맨 앞 assistant 턴을 뗀 뒤 첫 user 턴의 `tool_result` 를 `[earlier tool result <id>]` 머리 뒤에 안의 글을 이은 글 블록으로 바꾸고, 안의 그림 따위는 그 뒤에 그대로 둔다 · `tool_result` 의 `cache_control` 은 그 글 블록으로 옮긴다 · 그림 옮기기 앞에서, 그 손잡이와 상관없이 돈다 · `/health` 의 `orphan_tool_results` | **쓴다** — 첫 user 턴 앞에는 assistant 턴이 없어 거기 남은 결과는 다 짝이 없고, Bedrock 은 그것을 400(`Expected toolResult blocks at messages.0.content`)으로 거절해 그 대화가 같은 오류만 되풀이한다(상류 실측 · 상류 PR 725). 짝이 맞는 요청은 첫 user 턴에 결과가 없어 바이트째 그대로다 |
 | 응답 | **거의 그대로 중계한다** — 스트리밍 포함, 생각 낱말도 안 건드린다. 손대는 것은 위 칸들뿐이다: 침묵 동안 끼우는 keepalive 주석 · 비스트리밍 갈래의 SSE 짓기 · 웹서치 하위 요청과 Codex 검색의 답 짓기(위 웹서치 칸 둘) · 응답 `model` 칸 되돌리기 · Claude 사용량의 캐시 수명 묶음 채우기. 180초 벽을 중계로는 못 넘는다(`../ENV-posco.md`) — 넘는 길은 비스트리밍 갈래뿐이고(압축은 기본으로 그 길이다), 그 길의 `/v1/messages` 응답은 중계가 아니라 프록시가 지은 것이다 |
 
 ## 실행 규약
@@ -164,7 +166,7 @@
 - `proxy.log` · `proxy.log.1` 과 `opus5_proxy.pid` 를 **제 파일 곁에** 쓴다 — 그래서 설치기는 이 파일을 실행 폴더로 복사해 띄운다.
   저장소·홈 사본에서 바로 띄우면 그 곁에 남고, 저장소는 `.gitignore` 가 받는다
 - `GET /health` — `status` · `service` · `version` · `pid` · 계수(`trimmed_prefills` · `hoisted_tool_images` · `documents_noted` · `hoist_cache_marks` · `hoist_cache_marks_skipped` · `web_search_filled` · `web_search_failed` ·
-  `web_search_empty` · `model_substitutions` · `execution_cuts` · `execution_cuts_300` · `head_cuts` · `max_tokens_hits` · `cache_warm_sent` · `cache_warm_failed` · `cache_warm_alive_until` · `slow_requests` · `count_tokens_answered` · `truncation_notes` 등) · 모델 목록(`model_list_size` ·
+  `web_search_empty` · `model_substitutions` · `execution_cuts` · `execution_cuts_300` · `head_cuts` · `spend_limit_hits` · `orphan_tool_results` · `max_tokens_hits` · `cache_warm_sent` · `cache_warm_failed` · `cache_warm_alive_until` · `slow_requests` · `count_tokens_answered` · `truncation_notes` 등) · 모델 목록(`model_list_size` ·
   `model_list_fetches` · `model_list_failures`)과 지금 걸린 손잡이(`compact_unstream` · `stream_max_tokens` · `hoist_tool_images` · `document_note` · `web_search` ·
   `cache_warm_cycles` · `count_tokens_local` · `truncation_note` · `model_list` 등)
 - `--self-test` — 보정 함수를 스스로 검사하고 끝난다(프록시는 안 뜬다)
@@ -274,6 +276,22 @@ Rust 소스 본문은 안 읽었다. 안 빌린 것과 그 까닭:
   까닭을 묻는 일이 없다. 사용량 칸의 이름 기록(v47)은 안 들인 진단 모드의 것이다
 - v47 의 검토 고침 — 본문 딸린 `/health` 에 연결 닫기는 그렇게 부르는 클라이언트가 없고, 세션 속도 표 · SSE 가 아닌 Gemini 스트림의 빈 답 ·
   하루 집계의 토큰 누락은 우리 판에 그 코드가 없으며, surrogate 조각 경계 · nan/inf 손잡이는 Rust 판의 것이다
+
+**v49 ~ v63(`529070a7`)에서 빌린 것은 둘이다** — 월 비용 한도 429 를 다시 보내지 않게(v62 · `ffa954c1`) · 짝 없는 `tool_result`
+를 글로 바꾸기의 좁은 판(v61 · `00ac5cd3` · 둘 다 위 쓰임 표의 그 칸).
+읽은 범위는 프록시 커밋의 메시지 · 상류 PR 725 · 726 의 본문 · v60 ~ v62 의 Rust 설명서와 claude.rs · server.rs 의 그 고침 차이다.
+v49 ~ v53 · v56 · v58 · v59 · v63 의 본체는 상류가 우리 33.20 ~ 33.41 을 가져간 판이고, v55 는 파이썬 판을 걷은 판이다. 안 빌린 것과 그 까닭:
+
+- v61 의 넓은 판(모든 user 턴에서 빠진 결과를 `is_error` 로 채우고 앞 턴에 없는 id 의 결과를 글로) — 그 길(압축 · 기록 잘림이
+  짝을 깨는 요청)은 상류에도 실제로 난 사례가 없고, 회사 기록 이틀에 `Expected toolResult` 가 0 건이다(#355 코멘트). messages.0
+  이 아닌 자리에 그 오류가 보이면 들인다
+- 스트림 머리 한도 135초(v62 앞 절반) — 우리 한도는 이미 120초다. 상류 실측의 최대 머리(112초)가 그 안에 선다
+- 분류기 답 글자를 기록에서 빼고 classifier-miss 폴더를 기본으로 끄기(v60) — 개인정보만을 위한 고침이다. 그 글은 분류기가 막힌
+  까닭을 가를 자리라 일부러 남기고(위 진단 칸), 기록은 이 PC 밖으로 안 나간다
+- 다시 보낸 분류기 요청이 지면 첫 판의 200 답을 돌려주기(v60) — 어느 답을 돌려주든 그 판정은 안 서 얻는 것이 적다
+- 몰아 보낸 스트림 세기(v54) · 기록 회전과 하루 집계 다듬기(v57) · 독립 검토 고침(panic 문구 · accept 반복 · 청크 파서) — 앞의 것은
+  동작을 안 바꾸는 진단이고, 나머지는 우리 판에 그 코드가 없거나 Rust 판의 것이다. 요청의 chunked · Content-Length 겹침은 우리가
+  `Transfer-Encoding` 이 오면 411 로 돌려 이미 막혀 있다(위 기록 보존 칸)
 - 미뤄진 프록시 교체를 업데이트 감시자가 다시 시도하기(설치기 v2.3.13) — 우리 설치에는 그 감시자가 없고 프록시는 설치를 돌릴 때 갈린다
 
 ## 안 담은 것

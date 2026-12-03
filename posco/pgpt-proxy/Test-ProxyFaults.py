@@ -14,6 +14,9 @@
 * (33.19) 상류 스트림 요청에 응답 머리가 한도(제 손잡이 PGPT_PROXY_HEAD_WAIT_LIMIT_SEC · 0297) 안에 안 오면 프록시가 500 으로 대신 끊고 head_cuts 로 센다 —
   한도 안의 머리 · 압축의 비스트리밍 길 · 비스트리밍 요청은 그대로 기다린다(#237). 층은 쓰는 사람의 계약이고,
   게이트웨이가 스트림 시한을 늘 지키게 되거나 프록시가 머리 기다림 한도를 걷으면 이 판정 다섯을 걷는다
+* (33.42) 게이트웨이의 월 비용 한도 429 에는 ``x-should-retry: false`` 하나만 붙여 넘긴다 — 빠지면 SDK 가 같은 429 를
+  몇 분씩 다시 보내며 사용자를 묶는데 아무도 모른다. 층은 쓰는 사람의 계약이고, 게이트웨이가 그 429 에 스스로
+  ``x-should-retry: false`` 를 달거나 Claude Code 가 그 머리를 안 읽게 되면 걷는다
 """
 
 from __future__ import annotations
@@ -148,6 +151,14 @@ def handle(conn: socket.socket) -> None:
                 conn.sendall(b"HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\n"
                              b"Content-Length: %d\r\n\r\n" % len(data) + data)
                 continue
+            if key == "spend429":
+                # 게이트웨이의 월 비용 한도 429(실물 문구) — 다시 보내라는 머리를 달고 와, 프록시가 그것을 갈아 끼우나 본다
+                data = json.dumps({"type": "error", "error": {"type": "rate_limit_error",
+                                                              "message": "월별 비용 한도를 초과했습니다"}},
+                                  ensure_ascii=False).encode()
+                conn.sendall(b"HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nx-should-retry: true\r\n"
+                             b"Content-Length: %d\r\n\r\n" % len(data) + data)
+                continue
             if key == "short":
                 data = b'{"ok":1}'
                 conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(data) + data)
@@ -258,6 +269,17 @@ def main() -> int:
         log_text = (work / "proxy.log").read_text(encoding="utf-8", errors="replace")
         check("stream error after" in log_text and "gw=req-test-1" in log_text,
               "스트림 오류 로그에 경과 시간과 게이트웨이 요청 번호가 붙는다")
+
+        # (33.42) 월 비용 한도 429 — 다시 보내지 말라는 머리가 붙고 본문은 그대로 간다
+        conn = http.client.HTTPConnection("127.0.0.1", proxy_port, timeout=15)
+        try:
+            conn.request("POST", f"{base}/spend429", body=b"{}", headers={"Content-Type": "application/json"})
+            response = conn.getresponse()
+            retry_headers, data = response.headers.get_all("x-should-retry"), response.read()
+        finally:
+            conn.close()
+        check(response.status == 429 and retry_headers == ["false"] and "비용 한도".encode() in data,
+              f"월 비용 한도 429 에는 x-should-retry: false 하나만 붙고 본문은 그대로 간다 ({response.status} {retry_headers})")
 
         # (v19) SSE 프레임이 아니라 HTTP 500 으로 오는 절단 — v18 의 stream_errors 는 이것을 놓쳤다
         before = json.loads(request(proxy_port, "GET", "/health")[1])
