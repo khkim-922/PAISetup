@@ -479,7 +479,7 @@ function Remove-OurRunnerVars([hashtable]$BySite, [string]$Why) {
 #   못 누르는 자리에 떠, 워드가 멈춘 채 RPC 가 끊긴다(`0x800706BE`). `DisplayAlerts` · `ConfirmConversions` 로는 이 창이
 #   안 눌리고, 끄는 것은 창의 「이 메시지를 다시 표시 안 함」이 쓰는 값 하나다(판 16.0).
 # 사람이 PDF 를 워드로 열 때도 그 안내가 안 뜨게 되므로, 심는 자리가 설치 기록에 그 뜻을 한 줄로 밝힌다. 값 자리
-#   (`$WordPdfQuiet`)는 「키와 값」 걸음이 들고, 심는 손과 끝 검증이 그 한 자리를 본다.
+#   (`$WordPdfQuiet`)는 표 조각(`install/tables.ps1`)이 들고, 심는 손과 끝 검증이 그 한 자리를 본다.
 
 # 깔린 워드의 판 목록(`16.0` 따위) — 오피스가 HKCU 에 판마다 설정을 두는 자리의 이름이고, 워드가 제 `Version` 으로 내는 값이기도
 #   하다(스킬이 그 값으로 이 자리를 찾는다). 뿌리 넷(64비트 · 32비트 `WOW6432Node` · 클릭 투 런의 가상 레지스트리 둘)에서 판마다
