@@ -38,7 +38,7 @@ $WinW = 360
 $WinH = 112
 $Edge = 12
 # 첫 머리줄이 오기 전 막대의 분모 — 설치기가 이 파일을 쓸 때 설치 전체가 도는 걸음 수(`$Steps` 의 묶음 전용이 아닌 행)로 채운다. 머리줄(`[n/N]`)이 오면 그 분모로 간다.
-$StepsDefault = @@STEPS@@
+$StepsDefault = [int]'@@STEPS@@'
 
 try {
   try { [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' } catch { }
