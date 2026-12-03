@@ -199,22 +199,21 @@ def asked_period(sql: str) -> tuple[str | None, str | None]:
             continue
         inward = 0 if op.group(0).endswith("=") else 1
         if (op.group(0)[0] == ">") != text.startswith("'"):
-            lows.append(_step(months[0], inward))
+            lows.append(shift(months[0], inward))
         else:
-            highs.append(_step(months[0], -inward))
+            highs.append(shift(months[0], -inward))
     return (min(lows) if lows else None, max(highs) if highs else None)
 
 
-def _step(month: str, by: int) -> str:
+def shift(month: str, by: int) -> str:
     """``YYYYMM`` 에서 ``by`` 달 옮긴 ``YYYYMM``."""
     n = int(month[:4]) * 12 + int(month[4:]) - 1 + by
     return f"{n // 12:04d}{n % 12 + 1:02d}"
 
 
-def holes(path: pathlib.Path, sql: str) -> dict:
-    """SQL 이 짚은 원장마다 그 기간에서 안 받은 달 — 원장 → 달 목록(빈 원장은 안 싣는다). 기간은 SQL 이 막은 처음 ~ 끝(``asked_period``)이고,
-    막지 않은 쪽은 그 원장에 받아 둔 처음 · 끝 달이다. 기간 없는 원장(``TIMELESS`` 한 칸)과 받은 달이 없는 원장은 안 본다. 안 받은 달은 원장에 줄이
-    없어 합에서 조용히 빠진다 — 부르는 쪽이 사람에게 말하거나 받게 한다."""
+def _spans(path: pathlib.Path, sql: str) -> dict[str, tuple[list[str], set]]:
+    """SQL 이 짚은 원장마다 (그 기간의 달 차례, 받아 둔 달) — 기간은 SQL 이 막은 처음 ~ 끝(``asked_period``)이고, 막지 않은 쪽은 그 원장에 받아 둔
+    처음 · 끝 달이다. 기간 없는 원장(``TIMELESS`` 한 칸)과 받은 달이 없는 원장은 안 싣는다."""
     low, high = asked_period(sql)
     got: dict[str, set] = {}
     with read_only(path) as ro:
@@ -223,10 +222,27 @@ def holes(path: pathlib.Path, sql: str) -> dict:
     out = {}
     for ledger in dict.fromkeys(NAME.findall(sql)):
         have = got.get(ledger, set()) - {TIMELESS}
-        if not have:
-            continue
-        first, last = low or min(have), high or max(have)
-        missing = [m for m in month_range(first, last) if m not in have]
+        if have:
+            out[ledger] = (month_range(low or min(have), high or max(have)), have)
+    return out
+
+
+def holes(path: pathlib.Path, sql: str) -> dict:
+    """SQL 이 짚은 원장마다 그 기간에서 안 받은 달 — 원장 → 달 목록(빈 원장은 안 싣는다). 기간은 ``_spans`` 가 든다. 안 받은 달은 원장에 줄이
+    없어 합에서 조용히 빠진다 — 부르는 쪽이 사람에게 말하거나 받게 한다."""
+    out = {}
+    for ledger, (months, have) in _spans(path, sql).items():
+        missing = [m for m in months if m not in have]
         if missing:
             out[ledger] = missing
+    return out
+
+
+def held(path: pathlib.Path, sql: str) -> dict:
+    """SQL 이 짚은 원장마다 그 기간에서 받아 둔 달 — 원장 → 달 목록(빈 원장은 안 싣는다). 기간은 ``_spans`` 가 든다."""
+    out = {}
+    for ledger, (months, have) in _spans(path, sql).items():
+        kept = [m for m in months if m in have]
+        if kept:
+            out[ledger] = kept
     return out

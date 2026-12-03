@@ -51,6 +51,10 @@ unit, an installer).
 PowerShell function, JS function — gets one sentence for its job and one outside it touches (file · process · network ·
 another module · words to a person). Do not sample. Verdicts and their meaning are in `tree.md` §2. This axis fills the
 structure score in your report.
+Where the code graph cannot place a stretch of code (long top-level statements, an unnamed block), the blindness usually marks
+a missing piece a reader also pays for — report it here. A graph that now sees the code is not the end; the piece still needs
+one job. A miss on ordinary code (one edge kept per caller pair, a call the parser drops) is the tool's fault, not a finding —
+list it for the parent as a code-impact fix.
 
 **D. Between units.** Ruler: skill-from-standard 「스킬과 스킬 사이」 — read "skill" as "unit" outside skills. Findings: a name
 taken that the owning unit has not put in its exported-names table · a whole module loaded to reach one helper · another

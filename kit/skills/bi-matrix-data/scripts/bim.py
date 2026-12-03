@@ -146,8 +146,8 @@ def do_report(args, bim) -> dict:
 
 
 def do_fetch(args, bim) -> dict:
-    """원장 하나를 그 기간만큼 채운다 — 달마다 받았나(got) · 그대로였나(same) · 확정이라 안 물었나(kept) · 마감 전이라 안 건드렸나(open).
-    마감 전 달이 있으면 「다음」이 사용자에게 물을 것을 댄다. ``PACE_MONTHS`` 달 이상(기간 없는 원장은 한 칸을) 새로 받은 판은 걸린 초를
+    """원장 하나를 그 기간만큼 채운다 — 달마다 받았나(got) · 그대로였나(same) · 확정이라 안 물었나(kept). 마감 전 달도 받고, 그 달이 있으면
+    「다음」이 그 달의 숫자가 아직 들어오는 중이라고 사용자에게 말하게 한다(줄이 없으면 아직 안 들어왔다고). ``PACE_MONTHS`` 달 이상(기간 없는 원장은 한 칸을) 새로 받은 판은 걸린 초를
     원장에 적는다 — 원장 목록이 받는 시간의 어림으로 싣는다. 도중에 멎어도 앞서 받은 달은
     원장에 남는다 — 같은 명령을 다시 부르면 남은 달부터 잇는다."""
     first, last = _fetch_args(args)
@@ -165,9 +165,9 @@ def do_fetch(args, bim) -> dict:
             raise Stop(EXIT_ARGS, "args", str(exc)) from exc
         except bim_sql.Unbound as exc:
             raise Stop(EXIT_ARGS, "args", f"{exc}. {bim_fetch.fix_at(args.ledger, 'fixed 나 month 에 그 값을 더한다')}") from exc
-        for step in bim_fetch.fetch(plan, bim, db, bim_ledger.month_range(first, last), args.check, args.closed):
+        for step in bim_fetch.fetch(plan, bim, db, bim_ledger.month_range(first, last), args.check):
             steps.append(step)
-        did = {k: sum(1 for s in steps if s["did"] == k) for k in ("got", "same", "kept", "open")}
+        did = {k: sum(1 for s in steps if s["did"] == k) for k in ("got", "same", "kept")}
         if did["got"] >= bim_ledger.PACE_MONTHS or (did["got"] and not plan.month_rule):
             db.paced(args.ledger, did["got"], time.time() - began)
     except bim_ledger.BadLedger as exc:
@@ -175,11 +175,12 @@ def do_fetch(args, bim) -> dict:
     finally:
         db.close()
     nxt = f"query \"SELECT … FROM {args.ledger} WHERE _month BETWEEN '…' AND '…'\" 로 골라 본다"
-    opened = [s for s in steps if s["did"] == "open"]
-    if opened:
-        names = ", ".join(f"{s['month'][:4]}-{s['month'][4:]}(마감 {s['closes']})" for s in opened)
-        nxt = (f"{names} 은 마감({bim_fetch.CLOSE_RULE}) 전이라 안 받았다. 사용자에게 그 달이 마감됐나 묻고, 됐다고 하면 그 달만 --closed 로"
-               f" 다시 부른다 — 아니면 마감 뒤에 부른다. 받은 달은 {nxt}")
+    unclosed = [s for s in steps if "closes" in s]
+    if unclosed:
+        nxt = f"{_unclosed_note([s['month'] for s in unclosed])} {nxt}"
+        empty = [_ym(s["month"]) for s in unclosed if not s["rows"]]
+        if empty:
+            nxt = f"{', '.join(empty)} 은 서버에 아직 데이터가 안 들어왔다 — 사용자에게 그렇게 말한다. {nxt}"
     return {"ledger": args.ledger, "title": plan.title, "file": str(ledger_path()), "seconds": round(time.time() - began, 1),
             "done": did, "months": steps, "next": nxt}
 
@@ -265,7 +266,8 @@ def do_catalog(args) -> dict:
 
 
 def do_query(args) -> dict:
-    """원장에 SELECT 하나 — 읽기 전용 연결이라 원장을 못 바꾼다. 짚은 원장의 그 기간에 안 받은 달이 있으면 ``missing`` 과 「다음」에 싣는다."""
+    """원장에 SELECT 하나 — 읽기 전용 연결이라 원장을 못 바꾼다. 짚은 원장의 그 기간에 안 받은 달이 있으면 ``missing`` 에, 마감 전 달이
+    있으면 ``unclosed`` 에 싣고 「다음」이 사용자에게 할 말을 댄다."""
     if not ledger_path().is_file():
         raise Stop(EXIT_ARGS, "args", "원장이 아직 없다. 다음: fetch <원장> --from YYYY-MM --to YYYY-MM 로 먼저 받는다")
     try:
@@ -278,9 +280,27 @@ def do_query(args) -> dict:
         out["missing"] = missing
         out["next"] = ("missing 의 달은 원장에 안 받아 합 · 줄에서 빠졌다 — 사용자에게 그 달이 빠진 답이라고 말하거나, 사용자에게 묻고"
                        " fetch <원장> 으로 그 달을 받은 뒤 다시 고른다")
+    unclosed = {ledger: ms for ledger, months in bim_ledger.held(ledger_path(), args.sql).items()
+                if (ms := [m for m in months if not bim_fetch.is_closed(m)])}
+    if unclosed:
+        out["unclosed"] = unclosed
+        note = _unclosed_note(sorted({m for ms in unclosed.values() for m in ms}))
+        out["next"] = f"{out['next']} {note}" if "next" in out else note
     if args.out:
         out["file"] = _write_csv(args.out, columns, rows)
     return _rows_out(out, columns, rows, args.start, args.most)
+
+
+def _ym(month: str) -> str:
+    return f"{month[:4]}-{month[4:]}"
+
+
+def _unclosed_note(months: list[str]) -> str:
+    """마감 전 달을 사용자에게 말하라는 「다음」 — 그 달의 숫자는 아직 들어오는 중이라 마감된 달처럼 읽히면 분석이 조용히 작다."""
+    names = ", ".join(f"{_ym(m)}(마감 {bim_fetch.closes_on(m).isoformat()})" for m in months)
+    return (f"{names} 은 마감({bim_fetch.CLOSE_RULE}) 전이라 숫자가 아직 들어오는 중이다 — 그 달을 쓰기 전에 fetch 를 다시 불러 바뀐 것을"
+            f" 받고(바뀐 달만 다시 받는다), 직전 달과 줄 수(fetch 의 prev_rows) · 합계를 견준다. 눈에 띄게 적으면 아직 덜 들어온 값이라고, 아니어도"
+            f" 마감 전 값이라고 답에 말한다.")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -299,7 +319,6 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="since", required=True, metavar="YYYY-MM")
     p.add_argument("--to", dest="until", required=True, metavar="YYYY-MM")
     p.add_argument("--check", action="store_true", help="확정된 달도 바뀌었나 묻는다(감사로 뒤집힌 달을 찾을 때)")
-    p.add_argument("--closed", action="store_true", help=f"마감({bim_fetch.CLOSE_RULE}) 전 달도 받는다 — 사용자가 그 달이 마감됐다고 했을 때만")
     p = sub.add_parser("lines", help="원장 숫자에서 SAP 전표 줄로 내려간다 — 계정 · 코스트센터 · 달로 고른 줄(금액 큰 차례)과 다 더한 합")
     p.add_argument("--account", action="append", metavar="계정", help="계정 코드 — 원장 열의 값(「52216105 : …」)을 그대로 줘도 된다 · 여러 번")
     p.add_argument("--center", action="append", metavar="코스트센터", help="코스트센터 코드(「AA0200 : …」도) · 여러 번")

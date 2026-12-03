@@ -16,7 +16,10 @@ fill — graphify 의 그래프를 되살린 위에서 처음부터 판정한다
     나가는 안쪽 def(돌려주거나 넘기거나 꾸민 def)를 가리키고 그 def 가 같은 파일이나 부르는 파일이 싣는 모듈에 있다 — 넘겨받거나
     돌려받아 같은 이름에 담겨 올 수 있어 간선이 맞을 수 있다 · 매개변수인데 어딘가가 그 함수에 같은 이름의 값을 넘긴다(`handle(log)`)
   안 하는 것 — 파이썬 밖의 파일 · 객체의 메서드 부름(`run.hand()`) · 곁 폴더 밖의 모듈(실행 중에 sys.path 를 고쳐 싣는 것)
-mark — affected 의 줄 가운데 우리가 더한 간선으로 닿은 줄 끝에 표시(MARK)를 붙이고 나머지는 그대로 낸다.
+mark — affected 의 줄 가운데 우리가 더한 간선으로 닿은 줄 끝에 표시(MARK)를 붙이고, 물은 노드를 바로 부르는 파일마다 그 파일의
+  다른 부름 줄을 한 줄(ALSO)로 단다 — graphify 는 (부르는 쪽, 불리는 쪽) 한 쌍에 첫 줄 하나만 남긴다. 그 노드가 정의된 파일의
+  부름 줄은 간선이 없어도 「(간선 없음)」 줄로 댄다 — PowerShell 파일의 맨 위 문장이 같은 파일의 함수를 부르면 간선이 안 선다.
+  나머지는 그대로 낸다.
 
 내는 것 — fill 은 「더함 N · 걷음 M」 한 줄(못 읽은 .py 가 있으면 그 수와 앞의 셋) — 걷음은 지금 걷혀 있는 간선 전부다.
   종료 0 채웠다 · 2 못 채웠다(그래프 · 기록을 못 읽거나 못 썼다 · 파이썬을 하나도 못 읽었다 — 파일은 그대로다).
@@ -42,6 +45,9 @@ LINKED_RELATIONS = CALL_RELATIONS + ("references",)   # 이 관계로 이미 이
 SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef,
           ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 AFFECTED_LINE = re.compile(r"^- (?P<label>.+) \[(?:calls|indirect_call)\] (?P<file>.+):(?P<loc>L\d+)$")
+AFFECTED_HEAD = re.compile(r"^Affected nodes for (?P<label>.+)$")
+ALSO = "    같은 파일의 다른 부름 줄 — "   # graphify 는 (부르는 쪽, 불리는 쪽) 한 쌍에 간선 하나 · 첫 줄만 남긴다
+DASHED_NAMES = (".ps1", ".psm1", ".sh", ".bash")   # 이름에 `-` 가 드는 언어 — 낱말 경계에 `-` 를 넣는다
 
 
 class Unfilled(Exception):
@@ -440,18 +446,79 @@ def added_keys(graph: dict) -> set:
     return ours - theirs
 
 
+def direct_keys(graph: dict, lines: list) -> tuple[set, str, list]:
+    """affected 의 머리 줄이 댄 노드를 바로 부르는 간선이 찍히는 꼴 {(부르는 쪽 이름표, 파일, 자리)} · 그 노드의 이름표 · 그 노드가
+    정의된 파일들. 머리 줄이 없거나 그 이름표의 노드가 없으면 빈 셋."""
+    head = next((AFFECTED_HEAD.match(x) for x in lines if AFFECTED_HEAD.match(x)), None)
+    if not head:
+        return set(), "", []
+    label = {n["id"]: str(n.get("label") or n["id"]) for n in graph["nodes"]}
+    targets = {i for i, x in label.items() if x == head["label"]}
+    keys = {(label.get(e["source"], e["source"]), e.get("source_file"), e.get("source_location"))
+            for e in graph["links"] if e.get("relation") in CALL_RELATIONS and e.get("target") in targets}
+    homes = sorted({n["source_file"] for n in graph["nodes"] if n["id"] in targets and n.get("source_file")})
+    return keys, head["label"], homes
+
+
+def code_part(line: str) -> str:
+    """줄에서 따옴표 밖의 `#` 주석(줄 머리이거나 빈칸 뒤)을 뗀 앞부분."""
+    quote = ""
+    for i, ch in enumerate(line):
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1].isspace()):
+            return line[:i]
+    return line
+
+
+def call_lines(path: pathlib.Path, label: str) -> list:
+    """파일에서 그 이름을 부르는 줄 번호 — 주석과 정의 줄은 뺀다. 메서드(`.m()`)는 `.m(` 꼴만. 못 읽으면 빈 목록."""
+    name = re.escape(bare_name(label))
+    dashed = path.suffix.lower() in DASHED_NAMES
+    if label.startswith("."):
+        call = re.compile(rf"\.{name}\s*\(")
+    elif dashed:
+        call = re.compile(rf"(?<![\w-]){name}(?![\w-])")
+    else:
+        call = re.compile(rf"(?<![\w.$]){name}\s*\(")
+    define = re.compile(rf"^\s*(?:function|def|async\s+def)\s+{name}\b|^\s*{name}\s*\(\)\s*\{{?", re.IGNORECASE if dashed else 0)
+    try:
+        text = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    except OSError:
+        return []
+    return [i for i, x in enumerate(text, 1) if call.search(code_part(x)) and not define.search(x)]
+
+
 def mark(graph_path: pathlib.Path, lines: list) -> list:
-    """affected 의 줄 가운데 우리가 더한 간선으로 닿은 줄 끝에 MARK 를 붙인다. 나머지 줄은 그대로.
-    그래프가 채운 판이 아니면(채운 뒤 graphify 가 다시 썼다) 표시 없이 그렇다는 줄을 끝에 단다."""
+    """affected 의 줄 가운데 우리가 더한 간선으로 닿은 줄 끝에 MARK 를 붙이고, 그 노드를 바로 부르는 파일마다 첫 줄 밑에 그 파일의
+    다른 부름 줄(ALSO)을 단다 — 파일은 graph.json 곁 저장소 뿌리에서 읽는다. 나머지 줄은 그대로.
+    그래프가 채운 판이 아니면(채운 뒤 graphify 가 다시 썼다) MARK 없이 그렇다는 줄을 끝에 단다."""
     graph, graph_print = load_graph(graph_path)
-    if not is_filled(graph_print, load_record(graph_path.with_name(RECORD_NAME))):
-        return lines + [STALE]
-    keys = added_keys(graph)
-    out = []
+    filled = is_filled(graph_print, load_record(graph_path.with_name(RECORD_NAME)))
+    keys = added_keys(graph) if filled else set()
+    direct, target, homes = direct_keys(graph, lines)
+    shown = {}
+    for line in lines:
+        m = AFFECTED_LINE.match(line)
+        if m and (m["label"], m["file"], m["loc"]) in direct:
+            shown.setdefault(m["file"], set()).add(line_no(m["loc"]))
+    root = graph_path.resolve().parent.parent
+    out, told = [], set()
     for line in lines:
         m = AFFECTED_LINE.match(line)
         out.append(line + MARK if m and (m["label"], m["file"], m["loc"]) in keys else line)
-    return out
+        if m and (m["label"], m["file"], m["loc"]) in direct and m["file"] not in told:
+            told.add(m["file"])
+            rest = [n for n in call_lines(root / m["file"], target) if n not in shown[m["file"]]]
+            if rest:
+                out.append(ALSO + " · ".join(f"L{n}" for n in rest))
+    for home in (h for h in homes if h not in told):
+        rest = [n for n in call_lines(root / home, target) if n not in shown.get(home, set())]
+        if rest:
+            out.append(f"- (간선 없음) {home}: " + " · ".join(f"L{n}" for n in rest))
+    return out if filled else out + [STALE]
 
 
 def main(argv: list) -> int:
