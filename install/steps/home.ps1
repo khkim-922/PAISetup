@@ -2,7 +2,6 @@
 #   안 하는 것은 설치기의 걸음 머리가 든다. 설치기와 한 범위에서 돌아 설치기의 값 · 손을 그대로 쓰고, 지은 값을 뒤 걸음에 남긴다.
 
 Assert-StepsDone 'keys'   # 자리 · 심은 값 · 안 밀 이름 목록(키 · 러너 값 · 사람이 친 값)으로 settings.json 에 밀고 걷는다
-$homeCfg = Join-Path $homeDir 'settings.json'
 $homeAt  = ConvertTo-LedgerAt $homeCfg
 New-Item -ItemType Directory -Path $homeDir -Force | Out-Null
 $Ledger = Read-RunLedger $ClaudePlantLedger
