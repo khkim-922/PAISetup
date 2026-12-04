@@ -89,7 +89,7 @@ from dataclasses import dataclass
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import default_app  # noqa: E402 — 곁의 파일이다
 from ecm_base import (ACCESS_OF_WORD, ACCESS_ROLES, ACROBAT, ACROBAT_CLOSE_SCRIPT, AGENT_FILE_SUFFIX, AI_OK_FLAG,
-    ASK_BEFORE_AI, AUDIENCE, AgentError, ArgsError, BOXES, CANCEL_FIND_WAIT, CANCEL_NEXT, CANCEL_WAIT, CHANGE_DONE, CHANGE_NOT_FOUND,
+    ASK_BEFORE_AI, AUDIENCE, AgentDown, AgentError, ArgsError, BOXES, CANCEL_FIND_WAIT, CANCEL_NEXT, CANCEL_WAIT, CHANGE_DONE, CHANGE_NOT_FOUND,
     CHANGE_REFUSED, CHANGE_SCRIPT, CHANGE_TIMEOUT, CHECKIN_ATTACH_TRIES, CHECKIN_REATTACH_WAIT, CHECKIN_SCRIPT, CHECKIN_WAIT,
     CHECKOUT_FOLDER, CLOSE_EXIT, CLOSE_SCRIPT, Cabinet, Classified, DATE_TEXT, DEFAULT_PERIOD, DEFAULT_PER_PAGE, DEFAULT_READER, Doc,
     CAPTURE_PAGES, CAPTURE_SLIDES, NO_KEEP_FLAG, POWERSHELL_FILE, READER_APPS, EXITS, EXIT_ARGS, EXIT_CLASSIFIED, EXIT_DEFAULT_APP, EXIT_FAIL, EXIT_OK, EXIT_SESSION, EXIT_STALE, EcmError, FILE_TYPES,
@@ -196,23 +196,33 @@ def close_window(path: pathlib.Path, app: str, *, wait: float = WINDOW_WAIT) -> 
 class Changes:
     """편집 패스의 바꿀 것 — 한 부름에 묶는다. ``replace`` 는 (옛 조각, 새 조각) 들, ``insert`` 는 옮길 평문 파일들,
     ``after`` 는 파워포인트 장 · 엑셀 시트 번호(그 뒤에 넣는다 · None 이면 끝), ``rebuild`` 는 열린 문서의 내용을 통째로 갈아 끼울
-    평문 파일 하나다(홀로만 준다 — 그 파일이 문서 전체다). 무엇을 받나는 ``EDIT_CHANGES`` 표가 든다."""
+    평문 파일 하나다(홀로만 준다 — 그 파일이 문서 전체다). ``drop_pivots`` 는 엑셀을 통째로 갈아 끼울 때 피벗을 잃어도 된다는 사람의
+    답이다. ``sheets`` 는 엑셀의 이름이 같은 시트들의 내용만 갈아 끼울 평문 통합 문서 하나다(홀로만 준다 — 피벗은 남아 원본을 다시
+    건다). 무엇을 받나는 ``EDIT_CHANGES`` 표가 든다."""
     replace: tuple[tuple[str, str], ...] = ()
     insert: tuple[pathlib.Path, ...] = ()
     after: int | None = None
     rebuild: pathlib.Path | None = None
+    drop_pivots: bool = False
+    sheets: pathlib.Path | None = None
 
     def empty(self) -> bool:
         """고칠 조각도 넣을 파일도 갈아 끼울 파일도 없나."""
-        return not self.replace and not self.insert and self.rebuild is None
+        return not self.replace and not self.insert and self.rebuild is None and self.sheets is None
+
+    def swap_flag(self) -> str:
+        """갈아 끼우는 판이면 그 깃발(``--rebuild-from`` · ``--sheets-from``), 아니면 빈 글자 — 멈춘 판의 말 · 다시 부르는 길이 이것으로 갈린다."""
+        return "--rebuild-from" if self.rebuild is not None else "--sheets-from" if self.sheets is not None else ""
 
     def plain_files(self) -> tuple[tuple[str, tuple[pathlib.Path, ...]], ...]:
-        """받은 평문 파일을 바꿀 것(``EDIT_CHANGES`` 의 열쇠)마다 — (("insert", 넣을 파일들), ("rebuild", 갈아 끼울 파일 0 · 1 개)).
-        파일을 가리는 손이 함께 쓰고, 말은 ``PLAIN_WORD`` 가 든다."""
-        return (("insert", tuple(self.insert)), ("rebuild", (self.rebuild,) if self.rebuild is not None else ()))
+        """받은 평문 파일을 바꿀 것(``EDIT_CHANGES`` 의 열쇠)마다 — (("insert", 넣을 파일들), ("rebuild", 갈아 끼울 파일 0 · 1 개),
+        ("sheets", 시트를 갈아 끼울 파일 0 · 1 개)). 파일을 가리는 손이 함께 쓰고, 말은 ``PLAIN_WORD`` 가 든다."""
+        return (("insert", tuple(self.insert)), ("rebuild", (self.rebuild,) if self.rebuild is not None else ()),
+                ("sheets", (self.sheets,) if self.sheets is not None else ()))
 
 
-PLAIN_WORD = {"insert": ("넣을", "넣는다"), "rebuild": ("갈아 끼울", "받는다")}   # 평문 파일을 가리는 말 — (파일 앞, 받는 꼴의 끝)
+# 평문 파일을 가리는 말 — (파일 앞, 받는 꼴의 끝)
+PLAIN_WORD = {"insert": ("넣을", "넣는다"), "rebuild": ("갈아 끼울", "받는다"), "sheets": ("시트를 갈아 끼울", "받는다")}
 
 
 @dataclass(frozen=True)
@@ -226,10 +236,12 @@ def check_change_shape(changes: Changes) -> None:
     """바꿀 것 가운데 문서의 꼴을 몰라도 가릴 수 있는 것 — 빈 조각 · 줄바꿈 · 같은 글 · 조각끼리 겹침 · 넣을 · 갈아 끼울 파일이 있나 ·
     자리(``--after``) · 갈아 끼우기를 홀로 줬나. 서버 · 문서 없이 돌아 명령줄이 세션보다 먼저 부른다(``precheck``). 못 할 까닭이 있으면
     ``ArgsError``."""
-    if changes.rebuild is not None:
-        # 조각은 옛 문서를 가리키는 말이고 끼워 넣기는 옛 문서에 덧붙인다 — 문서 전체를 갈아 끼우는 판에는 설 자리가 없다
-        if changes.replace or changes.insert or changes.after is not None:
-            raise ArgsError("--rebuild-from 은 홀로 준다 — 그 파일이 문서 전체다. 고칠 것은 그 파일을 지을 때 다 넣는다")
+    if changes.rebuild is not None or changes.sheets is not None:
+        # 조각은 옛 문서를 가리키는 말이고 끼워 넣기는 옛 문서에 덧붙인다 — 문서나 시트 내용 전체를 갈아 끼우는 판에는 설 자리가 없다
+        if changes.replace or changes.insert or changes.after is not None or (changes.rebuild is not None and changes.sheets is not None):
+            raise ArgsError(f"{changes.swap_flag()} 은 홀로 준다 — 그 파일이 갈아 끼울 내용 전체다. 고칠 것은 그 파일을 지을 때 다 넣는다")
+    if changes.drop_pivots and changes.rebuild is None:
+        raise ArgsError("--drop-pivots 는 --rebuild-from 과 함께만 준다 — 통째로 갈아 끼우며 피벗을 버려도 된다는 답이다")
     olds = [old.strip() for old, _ in changes.replace]
     for (old, new), bare in zip(changes.replace, olds):
         if not bare:
@@ -289,7 +301,9 @@ def change_document(path: pathlib.Path, app: str, changes: Changes, *, wait: flo
     check_changes(changes, app)
     spec = {"replace": [{"old": old.strip(), "new": new} for old, new in changes.replace],
             "insert": [str(pathlib.Path(f).resolve()) for f in changes.insert], "after": changes.after,
-            "rebuild": str(pathlib.Path(changes.rebuild).resolve()) if changes.rebuild is not None else None}
+            "rebuild": str(pathlib.Path(changes.rebuild).resolve()) if changes.rebuild is not None else None,
+            "drop_pivots": changes.drop_pivots,
+            "sheets": str(pathlib.Path(changes.sheets).resolve()) if changes.sheets is not None else None}
     work = pathlib.Path(tempfile.mkdtemp(prefix="ecm-change-"))
     try:
         ops = work / "ops.json"
@@ -297,7 +311,7 @@ def change_document(path: pathlib.Path, app: str, changes: Changes, *, wait: flo
         proc = _powershell(CHANGE_SCRIPT, "-Path", str(path), "-App", app, "-Ops", str(ops), "-WaitSeconds", str(int(wait)),
                            timeout=wait + CHANGE_TIMEOUT)
     except subprocess.TimeoutExpired:
-        if changes.rebuild is None:
+        if not changes.swap_flag():
             raise
         # 시한에 끊긴 손은 결과 줄을 못 낸다 — 옛 것을 걷다 끊겼을 수 있으니 섞인 판으로 본다
         raise RebuildStopped(rebuild_stopped_word(
@@ -314,7 +328,7 @@ def change_document(path: pathlib.Path, app: str, changes: Changes, *, wait: flo
         raise EcmError(f"{wait:.0f} 초 안에 열린 그 문서를 못 찾았다 — 아무것도 안 고쳤다. 문서가 닫혔으면 edit 로 다시 연다")
     if proc.returncode == CHANGE_REFUSED:
         raise EcmError(f"{got.get('why') or '못 고칠 까닭이 있다'} — 아무것도 안 고쳤다")
-    if changes.rebuild is not None:
+    if changes.swap_flag():
         raise RebuildStopped(rebuild_stopped_word(got, out or proc.stderr.decode("utf-8", "replace").strip()))
     done = "; ".join(f"{a.get('where')} {a.get('op')}" for a in applied) or "없음"
     raise EcmError(f"{got.get('why') or out or proc.stderr.decode('utf-8', 'replace').strip()} — 고친 것: {done}. 저장하지 않았다 — "
@@ -420,7 +434,7 @@ def edit_document(ecm: Ecm, agent: Agent, object_id: str, *, ai_ok: bool = False
     """편집으로 연다 — 서버가 그 문서를 이 사람 이름으로 잠그고, 에이전트가 읽기 쓰기로 띄운다. ``Opened`` 를 낸다.
 
     잠그기 전에 멈추는 것 — 등급(``check_readable``) · ``OFFICE_BY_EXT`` 밖의 꼴(``EcmError``) · 그 꼴에 못 할 바꿀 것
-    (``check_changes``) · 기본 앱 없음(``DefaultAppNeeded``). 끝까지 못 가는 판에 잠그면 사람이 모르는 잠금이 남는다. 서버가 잠그기를
+    (``check_changes``) · 기본 앱 없음(``DefaultAppNeeded``) · 에이전트 포트가 빔(``AgentDown`` — 종료 3). 끝까지 못 가는 판에 잠그면 사람이 모르는 잠금이 남는다. 서버가 잠그기를
     거절하면 그 거절에, 내가 이미 편집으로 연 문서일 때만 다음 걸음을 붙여 올린다(``refused_checkout``). 잠근 뒤 받기가 안 서면
     「편집취소」를 이르는 ``AgentError``. 바꿀 것은 가리기만 한다 — 고치는 일은 ``change_document`` 가 한다."""
     check_readable(ecm, object_id, ai_ok=ai_ok)
@@ -429,6 +443,7 @@ def edit_document(ecm: Ecm, agent: Agent, object_id: str, *, ai_ok: bool = False
     if changes is not None and not changes.empty():
         check_changes(changes, OFFICE_BY_EXT[ticket.ext])
     ensured = default_app.ensure(ticket.ext)
+    agent.ensure_listening()
     try:
         locked = ecm.checkout(object_id)
     except (SessionMissing, SessionExpired, Refused):
@@ -438,7 +453,7 @@ def edit_document(ecm: Ecm, agent: Agent, object_id: str, *, ai_ok: bool = False
     try:
         path = agent.download_edit(locked)
     except AgentError as exc:
-        raise AgentError(locked_but_not_received_word(exc, object_id)) from exc
+        raise type(exc)(locked_but_not_received_word(exc, object_id)) from exc   # 못 닿음은 종료 3 의 갈래 그대로 올린다
     return Opened(path, locked, launched_app(ticket.ext, ensured.progid), ensured.written)
 
 
@@ -1574,7 +1589,7 @@ def _print_changed(done: Changed) -> None:
     for a in done.applied:
         if a.get("op") == "replace":
             print(f"고침 · {a.get('where')}: 「{a.get('old')}」 → 「{a.get('new')}」")
-        elif a.get("op") == "rebuild":
+        elif a.get("op") in ("rebuild", "sheets"):
             print(f"갈아 끼움 · {a.get('where')}: {pathlib.Path(str(a.get('file', ''))).name}")
         else:
             print(f"넣음 · {a.get('where')}: {pathlib.Path(str(a.get('file', ''))).name}")
@@ -1623,7 +1638,8 @@ def changes_of(args) -> Changes:
     for old_file, new_file in args.replace_file or ():
         pairs.append((read(old_file), read(new_file)))
     return Changes(tuple(pairs), tuple(pathlib.Path(p) for p in args.insert_from or ()), args.after,
-                   pathlib.Path(args.rebuild_from) if args.rebuild_from else None)
+                   pathlib.Path(args.rebuild_from) if args.rebuild_from else None, bool(args.drop_pivots),
+                   pathlib.Path(args.sheets_from) if args.sheets_from else None)
 
 
 # ── 손가락의 구현 — (명령줄 인자, ECM 서버 | None) → 종료 값 ─────────────
@@ -2248,11 +2264,12 @@ def _change_and_maybe_plan(ecm: Ecm, args, path: pathlib.Path, changes: Changes,
         try:
             _print_changed(change_document(path, OFFICE_BY_EXT[path.suffix.lower()], changes))
         except RebuildStopped as exc:
-            raise RebuildStopped(rebuild_failed_word(exc, args.object_id)) from exc
+            raise RebuildStopped(rebuild_failed_word(exc, args.object_id, changes.swap_flag())) from exc
         except EcmError as exc:
             if opened_now:   # 방금 잠근 문서 — 잠금과 다시 부르는 길을 그 바꿀 것의 말로 붙인다
-                word = rebuild_failed_word if changes.rebuild is not None else change_failed_word
-                raise EcmError(word(exc, args.object_id)) from exc
+                if changes.swap_flag():
+                    raise EcmError(rebuild_failed_word(exc, args.object_id, changes.swap_flag())) from exc
+                raise EcmError(change_failed_word(exc, args.object_id)) from exc
             raise
     if args.desc:
         _print_checkin_plan(prepare_checkin(ecm, path, args.object_id, args.desc, ai_ok=args.ai_ok))
@@ -2267,11 +2284,11 @@ def change_failed_word(exc: Exception, object_id: str) -> str:
             f"다시 부르거나, 그만두면 {CANCEL_NEXT.format(object_id=object_id)}")
 
 
-def rebuild_failed_word(exc: Exception, object_id: str) -> str:
-    """갈아 끼우다 멈췄을 때의 말 — 편집 열기에서든 change 에서든 문서는 잠긴 채다. 다시 부르면 창에 선 것을 통째로 다시 갈아 끼우고,
-    그만두면 잠금을 푼다(서버의 판은 그대로다)."""
-    return (f"{exc} — 문서는 편집으로 열려 있고 서버에서 잠겼다. 까닭을 고쳐 change {object_id} <받은 파일> --rebuild-from <파일> 로 "
-            f"다시 부르면 창에 선 것을 통째로 다시 갈아 끼운다. {CANCEL_NEXT.format(object_id=object_id)}")
+def rebuild_failed_word(exc: Exception, object_id: str, flag: str) -> str:
+    """갈아 끼우다 멈췄을 때의 말 — 편집 열기에서든 change 에서든 문서는 잠긴 채다. 다시 부르면(``flag`` — ``--rebuild-from`` ·
+    ``--sheets-from``) 창에 선 것을 다시 갈아 끼우고, 그만두면 잠금을 푼다(서버의 판은 그대로다)."""
+    return (f"{exc} — 문서는 편집으로 열려 있고 서버에서 잠겼다. 까닭을 고쳐 change {object_id} <받은 파일> {flag} <파일> 로 "
+            f"다시 부르면 창에 선 것을 다시 갈아 끼운다. {CANCEL_NEXT.format(object_id=object_id)}")
 
 
 def next_change_words(object_id: str) -> None:
@@ -2534,7 +2551,8 @@ def _pre_change(args) -> tuple[Changes, pathlib.Path]:
     """change 의 값 — (바꿀 것, 그 문서를 편집으로 받은 파일). cmd_change 도 이것으로 받는다."""
     changes = changes_of(args)
     if changes.empty() and not args.desc:
-        given = " · ".join(ARGS[key][0][0] for key in EDIT_CHANGE_ARGS if key != "after")   # --after 는 자리일 뿐 바꿀 것이 아니다
+        # --after 는 자리, --drop-pivots 는 갈아 끼우기에 붙는 답일 뿐 바꿀 것이 아니다
+        given = " · ".join(ARGS[key][0][0] for key in EDIT_CHANGE_ARGS if key not in ("after", "drop_pivots"))
         raise ArgsError(f"바꿀 것({given})을 하나는 준다 — 올리기만 보려면 preview-checkin")
     check_change_shape(changes)
     return changes, checkout_file(args.path, _object_id(args.object_id))
@@ -2713,7 +2731,13 @@ ARGS = {
     "after": (("--after",), dict(type=int, default=None, help="파워포인트 장 · 엑셀 시트 번호 — 그 뒤에 넣는다(0 은 맨 앞 · 안 주면 끝)")),
     "rebuild_from": (("--rebuild-from",), dict(default=None, metavar="파일",
                                                help="열린 문서의 내용을 이 평문 파일(자료로 다시 지은 덱 · 통합 문서 · 문서)의 것으로 통째로 "
-                                                    "갈아 끼운다 — 다른 바꿀 것과 함께 안 준다")),
+                                                    "갈아 끼운다 — 다른 바꿀 것과 함께 안 준다. 엑셀에 피벗이 있으면 멈춘다")),
+    "drop_pivots": (("--drop-pivots",), dict(action="store_true",
+                                             help="--rebuild-from 이 엑셀의 피벗을 버려도 된다 — 사람이 그렇게 답한 뒤에만 준다")),
+    "sheets_from": (("--sheets-from",), dict(default=None, metavar="파일",
+                                             help="엑셀 — 이 평문 통합 문서의 시트마다 이름이 같은 시트의 내용만 갈아 끼운다. 시트는 그대로라 "
+                                                  "다른 시트의 수식 · 피벗이 계속 가리키고, 그 시트를 원본으로 쓰는 피벗은 같은 열 · 새 끝 행까지 "
+                                                  "다시 걸어 새로 고친다 — 다른 바꿀 것과 함께 안 준다")),
     "desc_opt": (("--desc",), dict(default="", help="수정 내용 — 주면 고친 뒤 올리기 미리 보기와 확인 열쇠까지 낸다")),
     "desc": (("--desc",), dict(required=True, help="수정 내용 — 편집완료 창의 글칸 · 동료가 판 이력에서 읽을 한 줄")),
     "confirm_checkin": (("--confirm",), dict(required=True, help="preview-checkin(또는 --desc 를 준 edit · change)이 낸 확인 열쇠")),
@@ -2756,10 +2780,14 @@ EDIT_CHANGES = {
     "insert": Change(("insert_from", "after"), ("Word", "Excel", "PPT"),
                      "끼워 넣기 — 평문 파일의 장(파워포인트) · 시트(엑셀)를 --after 뒤에, 본문(워드)을 끝에 옮긴다. 옮긴 장은 받는 덱의 "
                      "디자인을 따른다", unmeasured=("Word",)),
-    "rebuild": Change(("rebuild_from",), ("Word", "Excel", "PPT"),
+    "rebuild": Change(("rebuild_from", "drop_pivots"), ("Word", "Excel", "PPT"),
                       "갈아 끼우기 — 평문 파일 하나의 시트(엑셀 · 시트 사이 수식과 이름은 이 문서 안을 가리킨다) · 장(파워포인트 · "
-                      "받는 덱의 마스터와 장 크기를 입는다) · 본문(워드)으로 옛 내용을 통째로 바꾼다. 홀로만 준다 · 멈추면 저장하지 않는다",
-                      unmeasured=("Word",)),
+                      "받는 덱의 마스터와 장 크기를 입는다) · 본문(워드)으로 옛 내용을 통째로 바꾼다. 홀로만 준다 · 멈추면 저장하지 않는다. "
+                      "엑셀에 피벗이 있으면 --drop-pivots 없이는 멈춘다", unmeasured=("Word",)),
+    "sheets": Change(("sheets_from",), ("Excel",),
+                     "시트 갈아 끼우기 — 평문 통합 문서의 시트마다 이름이 같은 시트의 내용만 바꾼다. 피벗 · 다른 시트의 수식은 남고, 그 "
+                     "시트를 원본으로 쓰는 피벗은 같은 열 · 새 끝 행까지 다시 걸어 새로 고친다(다른 시트 수식의 범위는 안 넓힌다). 피벗이 "
+                     "이웃 칸을 덮거나 오류 칸이 새로 나면 옛 판으로 되돌린다. 홀로만 준다"),
 }
 EDITABLE_APPS = frozenset(app for c in EDIT_CHANGES.values() for app in c.apps)   # 편집 패스가 고치는 앱 — 표의 apps 칸에서
 EDIT_CHANGE_ARGS = tuple(a for c in EDIT_CHANGES.values() for a in c.flags)
@@ -2884,7 +2912,7 @@ def report(exc: BaseException) -> int:
     if isinstance(exc, default_app.DefaultAppNeeded):
         print(f"{exc}\n{DEFAULT_APP_NEXT}", file=sys.stderr)
         return EXIT_DEFAULT_APP
-    if isinstance(exc, (SessionMissing, SessionExpired)):
+    if isinstance(exc, (SessionMissing, SessionExpired, AgentDown)):
         print(f"{exc}. {ep_command.NEXT_EP_LOGIN}", file=sys.stderr)
         return EXIT_SESSION
     print(exc, file=sys.stderr)

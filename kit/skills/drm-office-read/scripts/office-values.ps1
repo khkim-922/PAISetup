@@ -110,12 +110,6 @@ $PDF_PAGES_NOTE = '쪽은 워드가 PDF 를 변환한 판의 쪽이다 — PDF �
 $PDF_PAGES_TAG = '(워드 변환 쪽)'
 # 바로 위와 같은 줄이 잇따른 수를 적는 줄 — 표 밖의 글이라 표 줄로 안 읽힌다
 $XL_REPEAT_NOTE = '(위 줄과 같은 줄이 {0} 줄 더 있다)'
-# Range.Find 의 인자 — 값 · 수식이 든 칸을(xlFormulas · xlPart) 뒤에서부터(xlPrevious) 행 · 열 차례로(xlByRows · xlByColumns)
-$XL_LOOK_IN_FORMULAS = -4123
-$XL_LOOK_AT_PART = 2
-$XL_BY_ROWS = 1
-$XL_BY_COLUMNS = 2
-$XL_PREVIOUS = 2
 # Sheet.Visible 의 「보임」(xlSheetVisible) — 그 밖(0 숨김 · 2 아주 숨김)이면 숨은 시트다. 숨은 시트는 그 위 도형도 숨은 것이다
 $XL_SHEET_VISIBLE = -1
 # 파워포인트 글의 도형 꼬리표 — 읽는 모델이 나란한 칸의 머리말과 값을 같은 「왼」끼리 짝짓는 근거다.

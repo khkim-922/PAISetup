@@ -273,6 +273,14 @@ Claude 칸을 켜면 VS Code 사용자 설정(`%APPDATA%\Code\User\settings.json
   눌러도 다음부터 안 묻는다 — 그 칸은 VS Code 제 저장소에 적혀 `[!]` 줄은 남는다
 - Claude 칸을 꺼도 이 이름은 안 걷는다 — 확장을 안 걷는 것과 같다
 
+같은 파일에 Claude 확장이 읽는 권한 모드 두 줄도 더한다. 확장은 `~/.claude/settings.json` 의 `permissions.defaultMode` 를 안 따르고
+제 키를 보기 때문이다 — `claudeCode.allowDangerouslySkipPermissions` 가 없으면 「Bypass permissions」 를 모드 메뉴에서 숨기고, 새 대화는
+`claudeCode.initialPermissionMode` 로 연다.
+
+- `claudeCode.allowDangerouslySkipPermissions: true` · `claudeCode.initialPermissionMode: "bypassPermissions"` 를 없을 때만 더한다 —
+  사람이 둔 키는 값이 달라도 안 고치고, 끝 검증 줄이 그 값을 그대로 둔 것을 알린다
+- 끼우는 자 · 못 고친 판의 `[!]` 줄 · 칸을 꺼도 안 걷는 것은 위 주소 설정과 같다
+
 ### Node.js 와 npm 전역 폴더
 
 Claude · Codex · Copilot 의 CLI 가 Node.js 로 돌아서, 무엇을 골랐든 늘 깔린다.
