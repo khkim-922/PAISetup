@@ -136,6 +136,8 @@ if (Test-Path -LiteralPath $DistVersionPath) {
 # 걸음들이 이 아래에 파일을 쓰고 끝의 검증이 같은 자리를 다시 잰다 — 글자를 자리마다 박으면 한쪽만 고쳐지는 날 재는 자가
 #   딴 자리를 보고 [O] 를 찍는다 (#3).
 $homeDir = Join-Path $env:USERPROFILE '.claude'
+# 홈 settings.json — 「Claude 홈 설정」 걸음이 쓰고, 끝 검증의 장부 대조 · 훅 칸은 그 걸음이 안 든 실행(바꾸기 묶음)에서도 읽는다
+$homeCfg = Join-Path $homeDir 'settings.json'
 # 홈 씨앗 — 짐의 설정 저장소 씨앗이 「공용 자산」 걸음에서 거울로 깔리는 자리(그 걸음의 `$envAssets` 줄이 이 값을 쓴다)와 그 훅 폴더.
 #   씨앗의 손 · 훅 · 예시를 부르는 자리와 끝 검증은 다 이 둘에서 잇는다.
 $ConfigSeedHome  = Join-Path $homeDir 'seeds\config-repo'
