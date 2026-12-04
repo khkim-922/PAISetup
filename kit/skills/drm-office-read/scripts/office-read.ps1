@@ -16,6 +16,7 @@
 . (Join-Path $PSScriptRoot 'office-keep.ps1')
 . (Join-Path $PSScriptRoot 'shape-text.ps1')
 . (Join-Path $PSScriptRoot 'read-word.ps1')
+. (Join-Path $PSScriptRoot 'excel-extent.ps1')
 . (Join-Path $PSScriptRoot 'read-excel.ps1')
 . (Join-Path $PSScriptRoot 'read-ppt.ps1')
 . (Join-Path $PSScriptRoot 'ocr-image.ps1')

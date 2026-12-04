@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 
 from ecm_base import (AGENT_ACTION_EDIT, AGENT_ACTION_VIEW, AGENT_CANCEL, AGENT_FIELD_SEPARATOR, AGENT_OK, AGENT_SYSTEM, AGENT_TIMEOUT,
-    AGENT_UPLOAD, AgentError, AgentTimeout, CHECKOUT_FOLDER, OFFICE_BY_EXT, DEFAULT_AGENT, DEFAULT_DOCS_ROOT, FILE_TIMEOUT, LOCK_PREFIX, POLL, REGISTER_ROW, Ticket,
+    AGENT_UPLOAD, AgentDown, AgentError, AgentTimeout, CHECKOUT_FOLDER, OFFICE_BY_EXT, DEFAULT_AGENT, DEFAULT_DOCS_ROOT, FILE_TIMEOUT, LOCK_PREFIX, POLL, REGISTER_ROW, Ticket,
     VIEW_FOLDER, WS_GUID, _object_id, agent_docs_root)
 
 
@@ -61,7 +61,7 @@ def ws_exchange(url: str, text: str, *, timeout: float = AGENT_TIMEOUT) -> str:
     try:
         sock = socket.create_connection((parts.hostname, port), timeout=timeout)
     except OSError as exc:
-        raise AgentError(f"ECM 에이전트에 못 닿았다({url}) — 이 PC 에서 ECM 에이전트(트레이의 Rayful)가 도는지 본다: {exc}") from exc
+        raise AgentDown(f"ECM 에이전트에 못 닿았다({url}) — 그 포트를 듣는 것이 없다: {exc}") from exc
     with sock:
         try:
             sock.sendall(request.encode("ascii"))
@@ -140,6 +140,15 @@ class Agent:
     def from_env(cls) -> "Agent":
         """환경변수 ``ECM_AGENT_URL``(비면 ``DEFAULT_AGENT``)과 받는 자리(``agent_docs_root``)로 에이전트 하나를 짓는다."""
         return cls(os.environ.get("ECM_AGENT_URL", "").strip() or DEFAULT_AGENT, agent_docs_root())
+
+    def ensure_listening(self) -> None:
+        """에이전트 포트를 듣는 것이 있나만 본다(연결을 열었다 바로 닫는다) — 없으면 ``AgentDown``. 서버에서 잠그기 전에 불러, 받지 못할
+        판에 사람이 모르는 잠금을 남기지 않는다."""
+        parts = urllib.parse.urlsplit(self.url)
+        try:
+            socket.create_connection((parts.hostname, parts.port or 80), timeout=AGENT_TIMEOUT).close()
+        except OSError as exc:
+            raise AgentDown(f"ECM 에이전트에 못 닿았다({self.url}) — 그 포트를 듣는 것이 없다: {exc}") from exc
 
     def _received(self, folder: str) -> set[pathlib.Path]:
         """``<받는 자리>\\<계정>\\<folder>\\<시각 번호>\\`` 아래 받은 파일들(잠금 파일 ``~$`` 은 뺀다)."""

@@ -1,0 +1,36 @@
+﻿<#
+    엑셀 시트의 마지막 칸 찾기 — 값이나 수식이 든 마지막 행 · 열. 읽는 손(read-excel.ps1 의 실제 범위)과 문서함의 시트 갈아 끼우기
+    (company-ecm 의 change_doc.ps1)가 함께 쓴다. 실어도 아무것도 안 돈다 — 다른 조각의 값에 기대지 않아 홀로 점 소싱해도 선다.
+#>
+
+function Find-LastFilled {
+    <# $Low ~ $High 에서 $FilledFrom 이 참인 가장 큰 수 — 없으면 0. $FilledFrom(n) 은 「n 부터 끝까지 값이 있나」라 n 이 커질수록 참에서
+       거짓으로 한 번만 바뀐다. 반씩 좁혀 물음은 범위 크기의 로그만큼이다 #>
+    param([int]$Low, [int]$High, [scriptblock]$FilledFrom)
+    if (-not (& $FilledFrom $Low)) { return 0 }
+    while ($Low -lt $High) {
+        $mid = [int][Math]::Floor(($Low + $High + 1) / 2)
+        if (& $FilledFrom $mid) { $Low = $mid } else { $High = $mid - 1 }
+    }
+    return $Low
+}
+
+function Get-SheetLastCell {
+    <# 시트에서 값이나 수식이 든 마지막 행과 마지막 열 — @{ Row; Col }, 빈 시트는 둘 다 0. 조회(시트).
+       쓰인 범위(UsedRange) 안에서 「여기부터 끝까지 빈가」를 CountA 로 물어 반씩 좁힌다 — 행 · 열마다 스무 번 남짓의 물음이다.
+       ⚠ Range.Find 를 안 쓴다 — 자동 필터가 숨긴 행을 건너뛰어, 끝 행들이 숨은 시트에서 끝을 줄인다(A1 한 칸까지 줄었다). CountA 는 숨은
+         칸도 센다
+       ⚠ 쓰인 범위의 끝을 그대로 쓰지 않는다 — 서식 · 지운 흔적이 시트 끝(104 만 행)까지 끌려 있으면 자료의 수천 배가 된다 #>
+    param($Sheet)
+    $used = $Sheet.UsedRange
+    $top = [int]$used.Row
+    $left = [int]$used.Column
+    $bottom = $top + [int]$used.Rows.Count - 1
+    $right = $left + [int]$used.Columns.Count - 1
+    $fn = $Sheet.Application.WorksheetFunction
+    $rowsFrom = { param($n) $fn.CountA($Sheet.Range($Sheet.Rows.Item($n), $Sheet.Rows.Item($bottom))) -gt 0 }.GetNewClosure()
+    $colsFrom = { param($n) $fn.CountA($Sheet.Range($Sheet.Columns.Item($n), $Sheet.Columns.Item($right))) -gt 0 }.GetNewClosure()
+    $row = Find-LastFilled -Low $top -High $bottom -FilledFrom $rowsFrom
+    if ($row -eq 0) { return @{ Row = 0; Col = 0 } }
+    return @{ Row = $row; Col = (Find-LastFilled -Low $left -High $right -FilledFrom $colsFrom) }
+}

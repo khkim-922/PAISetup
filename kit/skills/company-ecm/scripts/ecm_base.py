@@ -343,6 +343,11 @@ class AgentTimeout(AgentError):
     """ECM 에이전트가 시한 안에 답하지 않았다 — 어느 줄에서든. 받기에서는 메일 첨부의 머리 열쇠가 흔한 까닭이다(그 말은 받는 쪽이 든다)."""
 
 
+class AgentDown(AgentError):
+    """ECM 에이전트의 포트를 듣는 것이 없다 — 트레이의 Rayful 이 떠 있어도 그 웹소켓은 EP 로그인과 함께 선다. 명령줄은
+    ``SessionMissing`` 과 같이 종료 3 과 EP 로그인 다음 걸음으로 낸다(``ecm.report``)."""
+
+
 class RebuildStopped(EcmError):
     """열린 문서의 내용을 갈아 끼우다 멈췄다 — 저장하지 않았다. 메시지가 어디까지 갔나와 창의 문서가 어떤 판인가를 든다."""
 

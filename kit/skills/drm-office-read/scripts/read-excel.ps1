@@ -5,17 +5,14 @@
 #>
 
 function Get-ExcelSheetExtent {
-    <# 시트의 실제 자료 범위 — 값 · 수식이 든 마지막 행 · 열을 엑셀의 찾기(뒤에서 · 값으로)로 묻는다. 사용 영역(UsedRange)을 안 쓰는 까닭 —
+    <# 시트의 실제 자료 범위 — 값 · 수식이 든 마지막 행 · 열(Get-SheetLastCell)까지. 사용 영역(UsedRange)을 그대로 안 쓰는 까닭 —
        서식 · 지운 칸이 시트 끝까지 끌려 있으면 사용 영역이 자료의 수천 배가 되어, 그 값을 받고 칸마다 도는 데 몇 분이 든다.
        내는 것: @{ Rows; Cols; Address } — 빈 시트는 Rows · Cols 가 0. 범위는 A1 에서 마지막 행 · 열까지다(앞쪽 빈 줄도 든다) #>
     param($Sheet)
     $lastRow = 0; $lastCol = 0
     try {
-        $after = $Sheet.Cells.Item(1, 1)
-        $r = $Sheet.Cells.Find('*', $after, $XL_LOOK_IN_FORMULAS, $XL_LOOK_AT_PART, $XL_BY_ROWS, $XL_PREVIOUS)
-        $c = $Sheet.Cells.Find('*', $after, $XL_LOOK_IN_FORMULAS, $XL_LOOK_AT_PART, $XL_BY_COLUMNS, $XL_PREVIOUS)
-        if ($r) { $lastRow = [int]$r.Row }
-        if ($c) { $lastCol = [int]$c.Column }
+        $last = Get-SheetLastCell $Sheet
+        $lastRow = [int]$last.Row; $lastCol = [int]$last.Col
     } catch { }
     $address = ''
     if ($lastRow -gt 0 -and $lastCol -gt 0) { $address = $Sheet.Range($Sheet.Cells.Item(1, 1), $Sheet.Cells.Item($lastRow, $lastCol)).Address($false, $false) }
