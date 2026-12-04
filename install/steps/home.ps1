@@ -80,7 +80,7 @@ if (Test-Path -LiteralPath $homeCfg) {
 #   다른 폴더 · `--add-dir`) Claude 는 그 폴더의 스킬은 싣지만 `.claude/CLAUDE.md` 는 이 이름이 있을 때만 싣는다. 자리와 무관하게 Claude 를
 #   고르면 심는다.
 $ClaudeHomePlants = @(
-  @{ Label = '기본 권한 모드';            Key = 'defaultMode'; Value = 'bypassPermissions'; Want = [bool]$hostClaude }
+  @{ Label = '기본 권한 모드';            Key = 'defaultMode'; Value = $ClaudePermissionMode; Want = [bool]$hostClaude }
   @{ Label = 'agy 러너 허락';             Key = 'allow';       Value = 'Bash(pythonw *agy_bg.py *)'
      Want = [bool]($FreeSkills -and $FreeSkills['agy-background'].Claude) }
   @{ Label = 'Codex · Copilot 러너 허락'; Key = 'allow';       Value = 'Bash(pythonw *codex_copilot_bg.py *)'

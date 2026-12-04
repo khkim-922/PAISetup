@@ -2071,6 +2071,9 @@ if (-not $NoVsCode) {
   # 고른 확장의 주소를 묻지 않고 여나 — 「VS Code 확장」 걸음이 더한 사용자 설정을 디스크에서 다시 읽는다. `code` 가 안 서는 판은 위 VS Code 칸이 든다.
   $uriConsentNow = @($ExtPicks | Where-Object { $_.OpenUri } | ForEach-Object { $_.Id })
   if ($uriConsentNow.Count -and $codeRuns -ne 'no') { Add-Check (Get-VsCodeUriConsentCheck (Get-VsCodeUserSettings) $uriConsentNow) }
+  if ($codeRuns -ne 'no') {
+    foreach ($x in @($ExtPicks | Where-Object { $_.Settings })) { Add-Check (Get-VsCodeSettingsCheck (Get-VsCodeUserSettings) $x.Label $x.Settings) }
+  }
 }
 # npm 으로 깐 CLI 는 「CLI」 걸음과 같은 자(npm 의 기록)로 잰다 — 띄우지 않고 기록은 한 번에 읽는다
 #   . winget CLI 는 이름이 서나를 띄워 잰다. 섰으면 새 터미널에서 그 이름이 서나를 잰다 — 기록에

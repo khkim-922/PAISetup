@@ -216,4 +216,67 @@ function Get-VsCodeUriConsentCheck([string]$Path, [string[]]$Ids) {
   return @{ Name = "$label — $Path 에 없음 · $fix"; Ok = $false }
 }
 
+# VS Code 사용자 설정의 맨 위 표에 없는 키만 더한다 — 받는 것: 파일 자리 · 키 → 값(순서 있는 표). 사람이 둔 키는 값이 달라도 안 고친다(그 사람의
+#   선택이다). 끼우기 · 되읽기 · 쓰기는 `Add-VsCodeUriConsent` 와 같은 자다 — 사람의 글자는 바이트째 두고, 안전하게 못 읽는 파일은 안 고친다.
+# 내는 것 — @{ Did = kept(다 있다) · made · added · left · 그 밖은 `Write-FileSafely` 의 것; Why; Path; Added = 더한 키들 }.
+function Add-VsCodeSettings([string]$Path, $Values) {
+  $old = $null
+  if (Test-Path -LiteralPath $Path -PathType Leaf) {
+    try { $old = [IO.File]::ReadAllBytes($Path) } catch { return @{ Did = 'left'; Why = "읽지 못함 ($(Say-Why $_))"; Path = $Path } }
+  }
+  $cur = Read-VsCodeSettings $old
+  if ($cur.Why) { return @{ Did = 'left'; Why = $cur.Why; Path = $Path } }
+  $vsKeys = @($Values.Keys)
+  $miss = @($vsKeys | Where-Object { $cur.Doc.Empty -or $cur.Doc.Top.Keys -cnotcontains (ConvertTo-PlainJson $_) })
+  if (-not $miss.Count) { return @{ Did = 'kept'; Path = $Path } }
+  $t = $cur.Text; $eol = $cur.Eol; $added = ''
+  foreach ($k in $miss) {
+    $member = (ConvertTo-PlainJson $k) + ': ' + (ConvertTo-PlainJson $Values[$k])
+    $doc = Read-JsoncTop $t $k
+    if ($doc.Empty) {
+      $add = $(if ($t.Length -and -not $t.EndsWith("`n")) { $eol } else { '' }) + '{' + $eol + $JsoncIndent + $member + $eol + '}' + $eol
+      $t += $add; $added += $add
+    } else {
+      $ins = Add-JsoncItem $t $doc.Top $member $eol
+      $t = $ins.Text; $added += $ins.Added
+    }
+  }
+  $vsCount = $cur.Doc.Count + (Get-JsoncTokens $added).Tokens.Count
+  $check = {
+    param($side)
+    $r = Read-VsCodeSettings ([IO.File]::ReadAllBytes($side))
+    if ($r.Why -or $r.Doc.Count -ne $vsCount) { return $false }
+    foreach ($k in $vsKeys) { if (@($r.Doc.Top.Keys | Where-Object { $_ -ceq (ConvertTo-PlainJson $k) }).Count -ne 1) { return $false } }
+    return $true
+  }
+  $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($t)
+  if ($cur.Bom) { $bytes = [byte[]](@(0xEF, 0xBB, 0xBF) + $bytes) }
+  $w = Write-FileSafely $Path $bytes $old -Check $check
+  $did = if ($w.Did -eq 'written') { if ($null -eq $old) { 'made' } else { 'added' } } else { $w.Did }
+  return @{ Did = $did; Why = $w.Why; Path = $Path; Added = $miss }
+}
+
+# 끝 검증 칸 — 확장이 읽는 VS Code 설정 키가 섰나를 그 파일에서 다시 읽어 잰다. 받는 것: 파일 자리 · 확장 이름표 · 키 → 값. 사람이 다른 값을 둔 키는
+#   그 사람의 선택이라 선 것으로 보되 이름에 그 값을 적는다.
+function Get-VsCodeSettingsCheck([string]$Path, [string]$Label, $Values) {
+  $label = "$Label 의 VS Code 설정 ($(@($Values.Keys) -join ', '))"
+  $b = $null
+  if (Test-Path -LiteralPath $Path -PathType Leaf) {
+    try { $b = [IO.File]::ReadAllBytes($Path) } catch { return @{ Name = "$label — 설정 파일을 읽지 못함 ($(Say-Why $_))"; Ok = $false; Advice = $true } }
+  }
+  $r = Read-VsCodeSettings $b
+  if ($r.Why) { return @{ Name = "$label — 설정 파일을 안전하게 고칠 수 없어 그대로 둠: $($r.Why) · $Path 에 직접 넣으세요"; Ok = $false; Advice = $true } }
+  $miss = @(); $other = @()
+  foreach ($k in @($Values.Keys)) {
+    $want = ConvertTo-PlainJson $Values[$k]
+    $i = if ($r.Doc.Empty) { -1 } else { $r.Doc.Top.Keys.IndexOf((ConvertTo-PlainJson $k)) }
+    if ($i -lt 0) { $miss += $k; continue }
+    $v = $r.Doc.Top.Items[$i]
+    if ($v.Kind -notin 's', 'v' -or $v.Text -cne $want) { $other += $k }
+  }
+  if ($miss.Count) { return @{ Name = "$label — $Path 에 $($miss -join ', ') 없음"; Ok = $false } }
+  if ($other.Count) { return @{ Name = "$label — $($other -join ', ') 는 사람이 둔 다른 값 그대로"; Ok = $true } }
+  return @{ Name = $label; Ok = $true }
+}
+
 #endregion 도구별 · VS Code 사용자 설정

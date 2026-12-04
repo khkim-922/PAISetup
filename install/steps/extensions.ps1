@@ -66,3 +66,14 @@ if ($uriConsentIds.Count -and -not $NoVsCode -and $extCodeRuns -ne 'no') {
     Write-Host "  VS Code 주소 열기 — 묻지 않게 설정함 ($($uriConsentIds -join ', ') · $($uc.Path))" -ForegroundColor Green
   } else { Write-Host "  ! VS Code 주소 열기 — 설정 파일을 고치지 않음: $($uc.Why) ($($uc.Path))" -ForegroundColor Yellow }
 }
+# ── 고른 확장이 VS Code 사용자 설정에서 읽는 값 — 확장 표의 `Settings` 칸. 위와 같은 조건 · 같은 자(덧붙이기만 · 사람이 둔 키는 안 고친다)다 ──
+# 못 고친 판은 실패로 안 센다 — 확장은 서고 그 값만 기본값이다. 까닭과 길은 끝 검증이 댄다.
+if (-not $NoVsCode -and $extCodeRuns -ne 'no') {
+  foreach ($x in @($ExtPicks | Where-Object { $_.Settings })) {
+    $vs = Add-VsCodeSettings (Get-VsCodeUserSettings) $x.Settings
+    if ($vs.Did -eq 'kept') { Write-Host "  $($x.Label) 설정 — 이미 있음" }
+    elseif ($vs.Did -eq 'made' -or $vs.Did -eq 'added') {
+      Write-Host "  $($x.Label) 설정 — 더함 ($($vs.Added -join ', ') · $($vs.Path))" -ForegroundColor Green
+    } else { Write-Host "  ! $($x.Label) 설정 — 설정 파일을 고치지 않음: $($vs.Why) ($($vs.Path))" -ForegroundColor Yellow }
+  }
+}
