@@ -450,6 +450,8 @@
           - `_print_docs` — 목록 한 쪽의 말 — 머리(자리 · 문서함 안 폴더 ``folder``)와 줄마다 한 줄. ``mixed`` 면(여러 문서함이 섞인 왼쪽 메뉴의 목록) 줄마다 그 문서가 든 문서함을 댄다.
             - `ecm_base.level_name` — 등급 글자(``1A`` …)의 이름 — 공개 짝과 무관한 앞 이름(기밀 · 사외비A · 사외비B · 일반). 모르는 글자는 그대로.
           - ↑ `_tell_skipped`
+        - `cmd_mail_attach` — ⚠ 메일함을 바꾼다 — 화면의 「메일로 첨부하기」 와 같이 문서들의 지금 판을 가리키는 쪽지를 붙인 새 임시메일을 쓰는 사람의 메일함에 짓는다(안 나간다). 그 임시메일의 번호를 내어 메일 손이 받는 사람 · 글을 얹게 한다.
+          - ↑ `older_key`
         - `cmd_notices` — ECM 알림 숫자를 읽어 말한다.
           - `notice_words` — 알림 숫자마다 한 줄과 목록을 보는 길.
         - `cmd_open` — 문서를 받아 화면에 띄우고 받은 파일 줄을 말한다(등급 문을 안 지난 사람의 창이다).
@@ -610,6 +612,7 @@
       - ↑ `cmd_latest`
       - ↑ `cmd_link`
       - ↑ `cmd_list`
+      - ↑ `cmd_mail_attach`
       - ↑ `cmd_notices`
       - ↑ `cmd_open`
       - ↑ `cmd_preview_access`
@@ -653,6 +656,7 @@
       - ↑ `cmd_latest`
       - ↑ `cmd_link`
       - ↑ `cmd_list`
+      - ↑ `cmd_mail_attach`
       - ↑ `cmd_notices`
       - ↑ `cmd_open`
       - ↑ `cmd_preview_access`
@@ -707,6 +711,7 @@
     - ↑ `cmd_latest`
     - ↑ `cmd_link`
     - ↑ `cmd_list`
+    - ↑ `cmd_mail_attach`
     - ↑ `cmd_notices`
     - ↑ `cmd_open`
     - ↑ `cmd_preview_access`
@@ -859,6 +864,27 @@
       - `Ecm.cancel_checkout` — 편집취소의 서버 걸음 — 화면이 에이전트 줄 앞에 보내는 요청. 이것만으로는 잠금이 안 풀린다 — ``cancel_edit`` 가 잇는다.
         - ↑ `Ecm._ajax`
         - ↑ `ecm_base._object_id`
+      - `Ecm.mail_note` — 첫 걸음 — 그 판을 가리키는 쪽지(「이름(확장자_NKB).html」)를 서버가 ECMTEMP 에 짓는다.
+        - ↑ `ecm_base._object_id`
+        - `mail_system` — 메일로 첨부하기의 SYSID — 화면의 갈래 그대로(``MAIL_SYSTEM_POSCO_COMPANIES`` 면 포스코 메일, 그 밖은 그룹사 메일).
+        - `Ecm.company` — 그 사람의 회사 열쇠(``com…``) — 메인 화면이 든다.
+          - ↑ `Ecm._main_page`
+          - ↑ `ecm_base.EcmError`
+        - `_mail_answer` — 메일로 첨부하기의 답 — 이 서비스는 ``RTN_VALUE`` · ``MSG_DESC`` 로 답한다(다른 서비스의 ``MB_`` 머리가 없다).
+          - ↑ `json_answer`
+          - ↑ `ecm_base.EcmError`
+        - `Ecm._mail_fetch` — 메일로 첨부하기의 GET 하나 — 잰 두 꼴(``mail_attach_shape``)일 때만 보낸다.
+          - `mail_attach_shape` — 메일로 첨부하기의 잰 두 꼴인가 — 쪽지 짓기(문서 열쇠 하나 · SYSID 갈래 · ACTID) · 임시메일 짓기(ECMTEMP 쪽지 자리들).
+          - ↑ `ecm_base.Refused`
+          - ↑ `Ecm._send`
+        - `MailNote` — 메일로 첨부하기 첫 걸음의 답 — 서버가 지은 쪽지 하나.
+        - ↑ `ecm_base.EcmError`
+      - `Ecm.mail_draft` — ⚠ 메일함을 바꾼다 — 둘째 걸음. 쪽지들을 붙인 새 임시메일을 서버가 쓰는 사람의 메일함에 짓고, 그 편집 화면 주소를 낸다.
+        - ↑ `ecm_base.ArgsError`
+        - ↑ `_mail_answer`
+        - ↑ `Ecm._mail_fetch`
+        - ↑ `ecm_base.EcmError`
+      - ↑ `Ecm._mail_fetch`
       - `Ecm.list` — 문서함의 한 쪽 — 새것부터. 비우면 내 문서함, ``cabinet`` 이면 그 부서 · 프로젝트 문서함(``cabinets`` 의 열쇠) · 거기에 ``folder`` 까지 주면 그 폴더에 바로 든 문서, ``box`` 면 왼쪽 메뉴의 다른 목록(``BOXES``). 내 문서함만이면 ``folder`` 는 목록 줄의 ``folder_id``. ``sort`` · ``file_type`` 은 화면의 머리 글 · 모아보기(``SORTS`` · ``FILE_TYPES``).
         - ↑ `ecm_base.ArgsError`
         - ↑ `Ecm._list_params`
@@ -932,9 +958,7 @@
         - `parse_hits` — 검색 답의 ``gsa_data_key``(XML 글) → (모두 몇 건, 줄들). 줄의 칸은 ``<MT N="이름" V="값"/>`` 이다.
           - `ecm_base.Hit` — 전사 검색의 한 줄 — ``object_id`` 는 지금 판의 열쇠다(read · open 이 받는다).
       - ↑ `Ecm._json`
-      - `Ecm.company` — 그 사람의 회사 열쇠(``com…``) — 메인 화면이 든다.
-        - ↑ `Ecm._main_page`
-        - ↑ `ecm_base.EcmError`
+      - ↑ `Ecm.company`
       - ↑ `Ecm.property_page`
       - `Ecm.security` — 문서의 보안등급 — 속성 화면 읽기 하나(파일을 안 받는다). 칸이 없거나 모르는 등급이면 ``SecurityUnread``. 세션이 끊긴 것과 문서 열쇠의 꼴이 틀린 것(``ArgsError`` — 서버에 안 갔다)은 그대로 올린다 — 세션 · 열쇠를 고치면 읽히는 자리다.
         - ↑ `Ecm.property_page`

@@ -10,8 +10,9 @@
     --no-open — 짓기만 하고 띄우지 않는다. 띄울 때는 로그인 Edge 의 새 탭이 먼저고, 안 되면 기본 브라우저다
     --latest  — 가장 늦은 보고 글(.md)의 자리와 지은 때(이 PC 의 시각)를 `{"brief": 자리, "made": "YYYY-MM-DDTHH:MM"}` 한 줄로 낸다 — 없으면
                 `{}`. 보고 글의 이름 꼴을 아는 곳은 이 스킬 하나다 — 형제 스킬은 이 답을 읽는다. 폴더가 없으면 종료 1
-    --sheet   — 창 대신 같은 보고 글에서 휴대폰 너비의 메일 한 장을 지어 표준 출력에 JSON({subject, html, text})으로 낸다. 아무것도 안 쓰고
-                안 띄우고 안 보낸다 — 보내는 것은 사람 없는 실행의 시계 판이다(켠 PC 에서만)
+    --sheet   — 창 대신 같은 보고 글에서 메일 한 장을 지어 표준 출력에 JSON({subject, html, text})으로 낸다. 메일함 주소는 같은 이름의 창
+                HTML 이 남긴 것을 되읽어 근거 메일을 링크로 세운다(없으면 글만). 아무것도 안 쓰고 안 띄우고 안 보낸다 — 보내는 것은 사람 없는
+                실행의 시계 판이다(켠 PC 에서만)
 
 내는 것 — `<--dir>/brief-YYYY-MM-DD-HHMM.html`(이 PC 의 시각)과 같은 이름의 `.md`(받은 보고 글을 마무리한 글 · 다음 보고가 읽는 기록). 짓기
 전에 곁의 `finish.py` 가 받은 글을 마무리한다 — 지난 보고 글의 기록 절을 잇고, 「일정 넣기」 줄마다 곁의 일정 손 미리 보기(일정을 안 바꾼다)를
@@ -49,10 +50,11 @@ import store as S  # noqa: E402
 import window_words as W  # noqa: E402
 from hand_wanted import hand_wanted  # noqa: E402
 from render import Ink, build  # noqa: E402
+from render_base import mailbox_in  # noqa: E402
 from render_mail import mail_sheet  # noqa: E402
 from state import state_of  # noqa: E402
 from brief_const import EXIT_FAIL, EXIT_OK, FILE_NAME, LATEST_BRIEF, LATEST_MADE  # noqa: E402
-from brief_files import TEXT_SUFFIX, kept_briefs, made_of  # noqa: E402
+from brief_files import TEXT_SUFFIX, WINDOW_SUFFIX, kept_briefs, made_of  # noqa: E402
 from brief_inline import url_count  # noqa: E402
 from brief_sections import missing_ends  # noqa: E402
 from brief_text import parse  # noqa: E402
@@ -161,8 +163,19 @@ def sheet_main(folder: pathlib.Path, name: str, slot: str, slot_day: dt.date | N
     except cli.Stop as stop:
         cli.say([stop.line])
         return EXIT_FAIL
-    sys.stdout.buffer.write(json.dumps(mail_sheet(text, made, slot or f"{made:%H:%M}", slot_day), ensure_ascii=False).encode("utf-8"))
+    sheet = mail_sheet(text, made, slot or f"{made:%H:%M}", slot_day, sheet_mailbox(folder, name))
+    sys.stdout.buffer.write(json.dumps(sheet, ensure_ascii=False).encode("utf-8"))
     return EXIT_OK
+
+
+def sheet_mailbox(folder: pathlib.Path, name: str) -> str | None:
+    """그 보고 글과 같은 이름의 창 HTML 이 남긴 메일함 주소(꼴을 잰 것) — 창이 없거나 못 읽거나 주소 없이 지은 창이면 None(메일 한 장은 근거
+    메일을 글로만 세운다)."""
+    try:
+        raw = S.read_bytes(folder / pathlib.Path(name).with_suffix(WINDOW_SUFFIX))
+    except S.Unreadable:
+        return None
+    return mailbox_of(mailbox_in(decode(raw))) if raw else None
 
 
 def sheet_made(name: str) -> dt.datetime:

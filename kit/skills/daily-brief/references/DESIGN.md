@@ -21,7 +21,7 @@
 - **절과 카드** — 모델이 그날 형편대로 세운 절. 메일 줄은 그 메일을 웹메일에서 여는 링크이고, 할 일의 줄마다 「끝났음 · 내일 다시 · 안 올려도
   됨」 단추, 카드마다 그 건에서 맡길 일(「일정 넣기」 · 회의실 잡기 · 답장 따위)과 표시 칸 · 단추가 선다
 - **끝의 「보고 맞추기」** — 보고 시각 · 「자리 밖에서 보기」 · 보고에서 빼는 것 · 내일 다시 볼 것
-- 「자리 밖에서 보기」를 켜셨으면 사람 없이 지은 보고가 휴대폰 너비의 **메일 한 장**으로도 온다(보내는 것은 시계)
+- 「자리 밖에서 보기」를 켜셨으면 사람 없이 지은 보고가 **메일 한 장**으로도 온다(보내는 것은 시계)
 
 사람이 부르지 않아도 도는 일이 둘 더 있다. 하나는 **정한 시각의 보고** — 사용자가 시각을 걸어 두셨으면 시계(`unattended/`)가 그 시각마다 사내
 세션을 보고 · 필요하면 로그인하고 · 메일함 스캔에 한 판을 청한 뒤 보고를 짓는 claude 를 사람 없이 띄운다. 그 보고가 창을 띄워 두고 사용자는 오셔서
@@ -66,7 +66,7 @@
 |---|---|---|---|
 | `unattended/clock.py` · 입구 | 정한 시각의 시계 — 일일 보고를 정한 시각마다 사람 없이 띄우고, 보고 창에서 고르신 것 · 누르신 「일정에 넣기」를 받는 작업과 그 시각표를 걸고 · 보이고 · 내린다. | `cli` · `secretary_base` · `unattended/clock_setup` · `unattended/clock_tick` · `unattended/launch_base` · `unattended/loan` · `unattended/scan_door` · `unattended/unattended_const` | — |
 | `ticks.py` · 입구 | 보고 창에서 누르신 것을 로그인 Edge 에서 거둔다 — 일일 보고 스킬의 거두는 손. 「끝났음」 · 푸신 「끝났음」은 가장 늦은 보고 글의 「끝났다고 하신 것」 · 「안 끝났다고 하신 것」에, 「내일 다시」 · 「이런 건 빼기」 · 「다시 넣기」는 보고 맞춤 파일(곁의 `prefs.py`)에 옮기고, 끝에 이 보고가 보고에서 빼는 것 · 오늘 돌아온 것 · 아직 미룬 것을 댄다. | `brief_const` · `brief_files` · `brief_inline` · `brief_sections` · `cli` · `clock` · `edge` · `prefs` · `prefs_file` · `press_kinds` · `presses` · `report_reads` · `secretary_base` · `state` · `store` · `window_door` | — |
-| `window.py` · 입구 | 보고 글(md)을 보고 창의 틀에 채워 그날의 HTML 로 남기고, 그 글을 곁에 남기고, 브라우저로 띄운다 — 일일 보고 스킬의 내는 손. | `asks` · `brief_const` · `brief_files` · `brief_inline` · `brief_put` · `brief_sections` · `brief_text` · `cli` · `clock` · `edge` · `finish` · `hand_wanted` · `prefs_file` · `presses` · `render` · `render_mail` · `secretary_base` · `state` · `store` · `task_kinds` · `window_words` | — |
+| `window.py` · 입구 | 보고 글(md)을 보고 창의 틀에 채워 그날의 HTML 로 남기고, 그 글을 곁에 남기고, 브라우저로 띄운다 — 일일 보고 스킬의 내는 손. | `asks` · `brief_const` · `brief_files` · `brief_inline` · `brief_put` · `brief_sections` · `brief_text` · `cli` · `clock` · `edge` · `finish` · `hand_wanted` · `prefs_file` · `presses` · `render` · `render_base` · `render_mail` · `secretary_base` · `state` · `store` · `task_kinds` · `window_words` | — |
 | `unattended/handed.py` · 입구 | 맡긴 일 — 보고 창에서 사람이 골라 맡긴 일들을 작업 폴더에서 claude 한 번으로 차례로 하게 뒤에 띄우고, 도는 동안 일마다의 끝을 프로그램이 읽는 기록으로 낸다. | `asks` · `brief_const` · `clock` · `detach` · `proc_base` · `secretary_base` · `unattended/brief_schedule` · `unattended/launch_base` · `unattended/loan` · `unattended/scan_door` · `unattended/session_login` · `unattended/unattended_const` · `unattended/unattended_store` | — |
 | `prefs.py` · 입구 | 보고 맞춤의 대화 명령 — 사용자가 대화에서 「이런 건 빼기」 · 「내일 다시」 하신 것을 보고 맞춤 파일에 보이고 더하고 걷고, 열린 보고 창에 바로 알린다. | `brief_const` · `brief_inline` · `cli` · `clock` · `prefs_file` · `secretary_base` · `state` | — |
 | `unattended/away_sender.py` · 입구 | 자리 밖에서 보기의 보내는 손 — 시계 판이 사람 없이 띄운 보고가 지은 보고 한 장을 메일 한 장으로 지어 표준 입력으로 주면, 사용자가 켤 때 적어 둔 본인 주소 하나를 받는 사람과 보내는 사람으로 삼아 회사 메일 손의 사내 중계(`mailer.py` 의 `send`)로 한 통 보낸다. | `secretary_base` · `unattended/brief_schedule` · `unattended/unattended_const` · `unattended/unattended_store` | company-mail 의 `mailer` |
@@ -87,7 +87,7 @@
 | `state.py` | 창이 보이는 지금 모습 — 사용자 폴더의 보고 시각표 · 그날 장부(사람 없는 실행 `unattended/` 의 파일)와 보고 맞춤 파일에서 짓고(`state_of`), 열린 보고 창에 적는다(`sync` — 저장 열쇠 `brief_const.STATE_KEY`). 사용자 폴더의 파일은 읽기만 한다. | `brief_const` · `brief_inline` · `clock` · `edge` · `prefs` · `prefs_file` · `store` | — |
 | `hand_wanted.py` | 창 곁의 거두는 손을 띄울 창인가를 가르는 한 자리 — 창을 여는 손(`window.py`)과 시계 판의 뒷받침(`presses.round_once`)이 같은 자로 잰다. | `brief_inline` · `brief_tasks` · `task_kinds` | — |
 | `prefs_file.py` | 보고 맞춤 파일 — 사용자가 보고 창이나 대화에서 「이런 건 빼기」 · 「내일 다시」 하신 것을 사람이 읽는 글로 든다. | `brief_inline` · `brief_sections` · `old_forms` · `prefs` · `store` | — |
-| `render_mail.py` | 같은 보고 글에서 휴대폰 너비의 메일 한 장을 짓는다(`mail_sheet`) — 자리 밖에서 보기. 창과 같은 꼴 읽기(`brief_text` · 곁의 `brief_*`)와 같은 줄 안의 걸음 (`render_base.inline_walk`)을 메일의 겉으로 쓴다. | `brief_cards` · `brief_const` · `brief_inline` · `brief_sections` · `brief_tasks` · `brief_text` · `render_base` · `task_kinds` | — |
+| `render_mail.py` | 같은 보고 글에서 메일 한 장을 짓는다(`mail_sheet`) — 자리 밖에서 보기. 창과 같은 꼴 읽기(`brief_text` · 곁의 `brief_*`)와 같은 줄 안의 걸음 (`render_base.inline_walk`)을 메일의 겉으로 쓴다. | `brief_cards` · `brief_const` · `brief_inline` · `brief_sections` · `brief_tasks` · `brief_text` · `render_base` · `task_kinds` | — |
 | `runs.py` | 보고 창의 맡길 일 — 창에서 누른 일들을 뒤의 실행(같은 스킬 `unattended/handed.py`)에 넘기고, 그 실행의 기록을 따라 일마다의 끝을 창에 돌려 적는다. | `brief_const` · `brief_files` · `brief_tasks` · `clock` · `edge` · `presses` · `records` · `store` · `task_kinds` · `unattended_link` | — |
 | `unattended/brief_state.py` | 칸의 상태 — 그날 칸 하나가 지금 어느 상태인가를 한 번 셈한다. | `clock` · `unattended/brief_kinds` · `unattended/brief_reports` · `unattended/brief_slots` · `unattended/unattended_const` | — |
 | `unattended/brief_window.py` | 보고 창의 고름 걸기 — 보고 창에서 고르신 보고 시각을, 창이 보이던 시각에서 더하고 빼신 것만 걸린 시각표 위에 얹는다. | `clock` · `unattended/brief_kinds` · `unattended/brief_schedule` · `unattended/brief_slots` · `unattended/brief_words` · `unattended/unattended_store` | — |
@@ -120,7 +120,7 @@
 | `brief_put.py` | 일정에 넣을 값 한 칸을 읽는다 — 칸의 값 → `Put`(`put_of`) · 두 시각을 사람이 읽는 때로(`span_words`) · 「시각: 메일에 없음」 칸 떼기(`no_time_of`). 파일 · 망에 닿지 않는다. | `brief_const` · `brief_inline` | — |
 | `clock.py` | 일일 보고 손들이 때를 짓는 한 자리 — 서울 벽시계 · 이 PC 의 시각 · 이 PC 의 벽시계 · 기록에 남기는 때의 꼴 · 사람이 읽는 때의 꼴. | `brief_const` | — |
 | `detach.py` | 떼어 띄우는 인자 — 띄운 것이 부른 손보다 오래 살게 하는 `Popen` 인자의 한 자리. 창을 안 띄우는 몫은 곁의 `proc_base.quiet` 가 들고, 여기는 다른 프로세스 묶음 · 작업 묶음(job) 밖이라는 몫만 더한다. | `proc_base` | — |
-| `render_base.py` | 창과 메일 한 장이 함께 쓰는 그림 바탕 — 줄 안의 꼴을 읽는 한 걸음(`inline_walk` — 겉만 바꿔 끼운다), 지은 때의 꼴, 시각 없는 모임의 말. 파일을 읽지 않고 망에 닿지 않는다. | `brief_inline` | — |
+| `render_base.py` | 창과 메일 한 장이 함께 쓰는 그림 바탕 — 줄 안의 꼴을 읽는 한 걸음(`inline_walk` — 겉만 바꿔 끼운다), 웹메일에서 메일 한 통을 여는 주소 (`mail_url` — 창이 제 HTML 에 남긴 주소 틀에서 메일함 주소를 되읽는 `mailbox_in` 과 짝), 지은 때의 꼴, 시각 없는 모임의 말. 파일을 읽지 않고 망에 닿지 않는다. | `brief_inline` | — |
 | `unattended/unattended_const.py` | 일일 보고의 사람 없는 실행(정한 시각의 시계 · 맡긴 일)이 쓰는 이름 붙은 값 — 사용자 폴더의 파일 이름 · 시한 · 형제 스킬의 자리 · 띄운 claude 의 울타리. `unattended/` 의 손이 다 여기서 읽는다. | `brief_const` · `secretary_base` · `unattended/hand_facts` | — |
 | `unattended_link.py` | 사람 없는 실행 이음 — 같은 스킬의 `unattended/` 입구 명령(`handed.py start · show · list` · `clock.py away · window-times … --chosen-at`)의 인자를 짓고 그 끝 줄 · JSON 을 읽는 창 곁의 유일한 자리. 프로그램은 띄우지 않는다 — 부르는 쪽이 준 `run`(`presses.run_unattended` — `run(인자, 시한) -> (종료 값, 표준 출력)` · 인자의 첫 칸이 입구의 이름) 하나로 부른다. | `brief_const` | — |
 | `brief_const.py` | 일일 보고의 창 · 창 곁의 손 · 형제 스킬과의 이음이 함께 쓰는 이름 붙은 값 — 저장 열쇠 · 시한 · 파일 이름 꼴 · Edge 이름. | — | — |
@@ -697,21 +697,23 @@
     - ↑ `cli.say`
     - `render_mail.mail_sheet` — 보고 글 한 장 → 메일 한 장 {subject, html, text}. 창과 같은 글을 같은 꼴 읽기(`parse`)로 읽어 같은 사실을 다 싣고, 빈 「끝났다고 하신 것」은 창처럼 뺀다.
       - ↑ `brief_text.parse`
-      - `mail_plain` — 평문 짝의 한 줄 — 꼴 표시를 걷은 맨글자(메일 링크는 그 글만).
+      - `MailSkin` — 메일의 겉 — 메일 프로그램은 <style> 을 거르므로 꾸밈은 줄마다의 style 속성에 든다.
+        - `MailSkin.inside` — 링크 글 속에 쓸 겉 — 링크 안에 링크를 안 짓는다.
+          - ↑ `MailSkin`
+        - `MailSkin.code` — 고정 글자 — 글만.
+        - `MailSkin.bad_ref` — 꼴이 틀린 메일 표시를 안 센다 — 메일 한 장은 그 수를 안 댄다.
+        - `MailSkin.mail` — 메일 표시 — 메일함 주소가 있으면 웹메일에서 그 메일을 여는 링크, 없으면 그 글만. 글 없이 번호만 든 표시는 번호를 안 드러낸다.
+          - `render_base.mail_url` — 웹메일에서 그 메일을 여는 주소 — 메일 번호는 큰 글자로.
+        - `MailSkin.person` — 사람 — 이름만.
+        - `MailSkin.room` — 회의실 — 방 이름만.
+        - `MailSkin.bad_approval` — 꼴이 틀린 결재 문서 표시를 안 센다 — 메일 한 장은 그 수를 안 댄다.
+        - `MailSkin.approval` — 결재 문서 — 이름만(창을 띄우는 단추는 PC 의 보고 창에만 선다).
+        - `MailSkin.pill` — 표지 — 줄마다의 style 속성으로 지은 둥근 표(`over` 면 넘친 표).
+        - `MailSkin.bold` — 굵게 — <b> 로.
+      - `mail_plain` — 평문 짝의 한 줄 — 꼴 표시를 걷은 맨글자(메일 링크는 그 글만 · 맨 메일 번호는 걷는다).
         - ↑ `brief_inline.plain`
-      - `mail_inline` — 줄 안 — 메일의 겉(`MailSkin`)으로. 창과 같은 걸음(`inline_walk`)이 같은 꼴을 읽는다.
+      - `mail_inline` — 줄 안 — 메일의 겉(`skin`)으로. 창과 같은 걸음(`inline_walk`)이 같은 꼴을 읽는다.
         - `render_base.inline_walk` — 줄 안의 꼴을 왼쪽부터 읽어 겉(`skin` — 창 · 메일)으로 짓는다: 고정 글자 · 메일 링크 · 사람 · 회의실 · 결재 문서 · 표지 · 굵게. 꼴 밖의 글과 꼴이 아닌 표시(번호가 아닌 mail: · 빈 표지)는 이스케이프해 쓴 그대로 둔다.
-        - `MailSkin` — 메일의 겉 — 메일 프로그램은 <style> 을 거르므로 꾸밈은 줄마다의 style 속성에 든다.
-          - `MailSkin.inside` — 링크 글 속에 쓸 겉 — 메일의 겉은 링크가 없어 그대로다.
-          - `MailSkin.code` — 고정 글자 — 글만.
-          - `MailSkin.bad_ref` — 꼴이 틀린 메일 표시를 안 센다 — 메일 한 장은 그 수를 안 댄다.
-          - `MailSkin.mail` — 메일 표시 — 링크 없이 그 글만.
-          - `MailSkin.person` — 사람 — 이름만.
-          - `MailSkin.room` — 회의실 — 방 이름만.
-          - `MailSkin.bad_approval` — 꼴이 틀린 결재 문서 표시를 안 센다 — 메일 한 장은 그 수를 안 댄다.
-          - `MailSkin.approval` — 결재 문서 — 이름만(창을 띄우는 단추는 PC 의 보고 창에만 선다).
-          - `MailSkin.pill` — 표지 — 줄마다의 style 속성으로 지은 둥근 표(`over` 면 넘친 표).
-          - `MailSkin.bold` — 굵게 — <b> 로.
       - `mail_blocks` — 덩이를 차례대로 — 문단 · 줄 · 작은 절 · 주의 상자 · 시간줄.
         - ↑ `mail_inline`
         - ↑ `mail_plain`
@@ -726,6 +728,13 @@
       - ↑ `brief_sections.is_empty_done`
       - `task_section` — 맡길 일이 든 절인가 — 그 절의 머리에 어디서 맡기나를 한 줄 세운다.
         - ↑ `brief_tasks.take_card`
+      - `skeleton` — 메일 한 장의 뼈대 — 바깥 면 표 안에 카드 표 하나, 그 칸 하나에 글(`inner`).
+    - `sheet_mailbox` — 그 보고 글과 같은 이름의 창 HTML 이 남긴 메일함 주소(꼴을 잰 것) — 창이 없거나 못 읽거나 주소 없이 지은 창이면 None(메일 한 장은 근거 메일을 글로만 세운다).
+      - ↑ `store.read_bytes`
+      - ↑ `store.Unreadable`
+      - `mailbox_of` — 꼴에 맞는 메일함 주소(끝의 / 를 뗀 것) — 없거나 꼴이 아니면 None.
+      - `render_base.mailbox_in` — 창 HTML 이 남긴 주소 틀(`MAIL_HREF_ATTR`)에서 메일함 주소 — 틀이 없거나 비었거나 `MAIL_URL` 의 꼴이 아니면 None. 주소의 꼴은 부르는 쪽이 다시 잰다.
+      - ↑ `secretary_base.decode`
   - `slot_of` — `--slot` 의 값 → (그 시각 HH:MM, 그 날) — 꼴이 아니면 ("", None).
   - `build_main` — 창 짓기 — 받은 글 → 제목 · 폴더 → 마무리 → 그리기 → 두 파일 → 경고 → 띄우기 → 끝 줄. 멈추면 그 까닭 한 줄과 종료 1.
     - `received` — 받은 보고 글 — `--in` 의 파일, 없으면 표준 입력을 글로 풀고 줄끝을 「\n」으로 맞춘다.
@@ -769,6 +778,7 @@
     - ↑ `brief_text.parse`
     - `render.Ink` — 줄 안을 짓는 손 — 메일함 주소를 들고, 지은 링크 · 링크로 못 지은 메일 번호 · 번호 꼴이 아닌 mail: 표시 · 누름 단추 무리를 세고, 사람을 댄 줄(`WAIT_ME` · `WAIT_THEM`)을 모은다 — (칸 이름, 주소, 이름, 줄의 닻, 일 이름, 기한 지남 표지).
       - `Ink.mail` — 메일 링크 하나 — 메일함 주소가 있으면 웹메일에서 그 메일을 여는 링크(링크 수를 센다), 없으면 글 곁에 메일 번호(못 이은 수를 센다).
+        - ↑ `render_base.mail_url`
       - `Ink.inline` — 줄 안 — 창의 겉(`WindowSkin`)으로. `links` 가 거짓이면 링크 · 표 없이 글만 짓는다(링크 글 속 · 왼쪽 목록 · 창의 이름).
         - ↑ `render_base.inline_walk`
         - `WindowSkin` — 창의 겉 — 메일 링크는 웹메일에서 그 메일을 여는 링크(`Ink.mail` 이 센다), 사람 · 회의실은 이름이 서고 주소 · id 는 올리면 보이는 표, 표지는 둥근 표, 굵게는 <strong>. `links` 가 거짓이면 링크 · 사람 · 회의실의 겉 없이 글만 — 같은 글을 링크 없이 한 번 더 짓는 자리라 번호가 아닌 mail: 표시도 안 센다.
@@ -784,7 +794,7 @@
           - `WindowSkin.approval` — 결재 문서 — 이름 곁에 숨은 「결재 창 열기」 단추(창의 스크립트가 누름을 남길 수 있는 창에서만 꺼낸다)와 그 끝의 말 자리. 누르시면 창 곁의 손이 그 문서의 창을 평소 Edge 에 띄운다 — 결재 · 반려 · 상신은 사람이 그 창에서 누른다.
           - `WindowSkin.pill` — 표지 — 둥근 표로(`over` 면 넘친 표).
           - `WindowSkin.bold` — 굵게 — <strong> 으로.
-    - `mailbox_of` — 꼴에 맞는 메일함 주소(끝의 / 를 뗀 것) — 없거나 꼴이 아니면 None.
+    - ↑ `mailbox_of`
     - ↑ `clock.wall_now`
     - ↑ `state.state_of`
     - ↑ `prefs_file.read`
@@ -1996,13 +2006,20 @@ report.js ─▶ brief-appr:<문서 id> {at, brief} ─▶ presses.collect_appro
 
 ### 메일 한 장 — 자리 밖에서 보기
 
-`window.py --sheet <보고 글> --slot <칸의 날과 시각>` 이 창과 같은 보고 글을 같은 꼴 읽기로 읽어 휴대폰 너비의 메일 한 장({subject, html,
-text})을 표준 출력에 낸다(`render_mail.mail_sheet`) — 같은 사실을 두 자리에 쓰지 않는다. 쓰지도 보내지도 않는다 — 부르고 보내는 것은 스킬
-mailbox-scan 의 판이다.
+`window.py --sheet <보고 글> --slot <칸의 날과 시각>` 이 창과 같은 보고 글을 같은 꼴 읽기로 읽어 메일 한 장({subject, html, text})을 표준
+출력에 낸다(`render_mail.mail_sheet`) — 같은 사실을 두 자리에 쓰지 않는다. 쓰지도 보내지도 않는다 — 부르고 보내는 것은 이 스킬 `unattended/` 의
+시계 판이다.
 
+- 뼈대는 아뜰리에 메일 모드의 세이프 티어를 빌린다(설정 저장소 곁의 atelier `prompts/atelier-exec-mail-ko.md` 「Structural Skeleton — Mail」 ·
+  `atelier-prompt-mail-ko.md` 「Contrast Floor」) — 바깥 면 표(`width="100%"`) 안에 840 카드 표, 둘 다 `role="presentation"`, 바깥 면과 카드의
+  배경이 다르다. 회사 메일을 PC 웹메일로 보는 것이 주라 카드 폭은 840 이고, 좁은 화면의 메일 앱은 `max-width:100%` 로 줄인다. 아웃룩은 표에서
+  서체 상속이 끊겨 글이 든 칸에 서체를 다시 댄다. 메일을 아뜰리에 서버로 짓지 않는다 — 사람 없는 판이 서버와 게이트웨이에 기대게 된다
 - 꾸밈은 줄마다의 style 속성에 든다 — 메일 프로그램이 `<style>` · 스크립트 · 바깥 글꼴을 거른다
-- 누름 단추와 링크가 없다 — 근거 메일은 보고 글이 쓴 그 글(보낸 분 · 날짜 · 제목)로 서고, 맡길 일은 종류와 창의 줄과 같은 글로 서며 맡길
-  일이 든 절에는 PC 의 보고 창에서 맡기시라는 한 줄(`MAIL_TASK_INTRO`)이 더 선다
+- 누름 단추가 없다 — 맡길 일은 종류와 창의 줄과 같은 글로 서며 맡길 일이 든 절에는 PC 의 보고 창에서 맡기시라는 한 줄(`MAIL_TASK_INTRO`)이
+  더 선다
+- 근거 메일은 웹메일에서 그 메일을 여는 링크로 선다 — 메일함 주소는 같은 이름의 창 HTML 이 「보고 맞추기」에 남긴 주소 틀(`data-mail-href`)에서
+  되읽는다(`render_base.mailbox_in`). 주소 없이 지은 창이거나 창이 없으면 보고 글이 쓴 그 글만 선다. 메일 번호는 맨글자로 드러내지 않는다 —
+  괄호에 싸인 번호는 괄호째 걷고, 글 없이 번호만 든 링크는 「메일」로 선다
 - 제목은 그 칸이 든 날과 그 시각이고 끝의 「… 지음」은 지은 때다 — 저녁 칸의 보고가 자정 뒤에 지어져도 제목이 다음 날을 대지 않는다
 - 빈 기록 절은 창처럼 빼고 나머지 절은 다 싣는다. 끝에 끄는 자리를 댄다
 
@@ -2508,6 +2525,7 @@ claude 는 `--claude` · 보고 예약에 건 claude · PATH 차례, 메일 손�
 | 맡긴 일은 한 번 | 창 곁의 손 · 창 · 뒤의 실행이 따로 돈다 · 손이 죽었다 다시 뜨거나 창이 손을 잃어 맺은 누름이 실제로 생긴다 · 같은 일을 판 뒤의 목록으로 또 맡길 수 있다 | 다시 넘긴 일도, 덮인 기록도 창에는 멀쩡히 선다 | 같은 회의실이 두 번 잡히고 다른 분들께 안내 메일이 두 번 가거나, 된 일이 「못 함」으로 서서 또 맡기게 된다 |
 | 누름 하나 맺기의 차례 | 누름 하나 맺기를 가르고 고칠 때마다 차례가 옮길 수 있다 — 견줌 판 · 「누른 그 한 건만」의 흉내는 부르기 직전의 취소와 기록 쓰기 실패를 못 짓는다 | 취소된 누름이 들어도 · 「넣는 중」 없이 불러도 창은 「넣었습니다」만 보인다 | 사람이 거둔 약속이 남이 보는 회사 일정에 들거나, 넣다 끊긴 판에서 들었는지 모르는 일정이 기록 없이 남아 또 넣게 된다 |
 | 시한을 넘긴 넘기기 | 맡긴 일 넘기기가 시한을 넘기는 판이 실제로 생긴다(바쁜 PC) — 흉내는 프로세스 시한을 못 짓는다 | 「못 함」으로 맺어도 창은 멀쩡히 그 줄을 다시 목록에 넣는다 | 넘겨진 일을 사람이 또 맡겨 같은 방이 두 번 잡히고 안내 메일이 두 번 간다 |
+| 메일 한 장이 보고 글을 다 싣는다 | 줄을 가르는 손 · 창의 그림이 고쳐질 때 메일 한 장은 따로 안 따라온다 — 덩이 종류마다 갈래를 치는 자리가 창과 메일에 따로 있고 모르는 종류는 둘 다 말없이 건너뛴다. 시간줄의 이름 · 뒤 줄이 평문 짝에서 빠져 있었다 | 메일은 만드는 쪽이 안 열어 본다 — 사람이 자리 밖에서 받아 봐야 빠진 줄이 없는 줄인지 모른다 | 자리에 없는 사람이 기한 · 정하실 것을 메일에서 못 보고 놓친다 — 그 메일이 자리 밖에서 보는 유일한 보고다 |
 | 누른 그 한 건만 한 번 | 넣는 길이 둘(창 곁의 손 · 시계 판)이라 같은 누름을 함께 본다 · 넣다 끊긴 판이 실제로 생긴다(시한 · PC 꺼짐) · 창끼리 저장소가 하나라 다른 창의 같은 카드가 같은 열쇠로 다시 눌린다 · 세션이 끊긴 누름을 다시 해 보는 때를 두 길이 따로 정한다 | 두 벌 든 일정 · 안 누른 일정은 넣는 쪽에 아무 표도 안 낸다. 덮인 기록 · 안 다시 해 본 누름도 창은 멀쩡하다 | 남이 보는 회사 일정에 사람이 고르지 않은 건이 서고, 지운 일정은 되돌릴 손이 없다 · 넣은 약속이 「안 넣음」으로 보여 또 넣게 되거나, 「살아나면 넣는다」던 약속이 영영 안 든다 |
 
 다른 무엇도 이 넷을 안 잰다.
@@ -2544,7 +2562,7 @@ claude 는 `--claude` · 보고 예약에 건 claude · PATH 차례, 메일 손�
 **여기서 못 재는 것** — 창이 고른 디자인 그대로 보이나(사람의 눈이 가른다) · 기본 브라우저가 실제로 뜨나 · 진짜 Edge 에서 「창의 스크립트가
 돈다」가 누르는 것(줄의 「끝났음」 · 막대의 맡기기 · 손과 연락이 끊긴 창) 밖의 단추와 칸(「내일 다시」 · 「이런 건 빼기」 · 「보고
 맞추기」 · 「일정 넣기」 · 부탁 · 상태마다의 막대) · 회사 Edge 의 정책 아래에서 창의 스크립트가 도나(회사 판) · 모델이 「보고에서 빼는 것」의 보기로
-같은 갈래를 가르나 · 메일 한 장이 휴대폰 메일 앱에서 그 꼴로 서나(회사 판) · 링크를 눌러 회사 웹메일에서 그 메일이 한 번에 열리나(회사 판) ·
+같은 갈래를 가르나 · 메일 한 장이 회사 웹메일 · 휴대폰 메일 앱에서 그 꼴로 서나(회사 판 — 뼈대의 꼴은 한 번 쟀고 판정으로 두지 않는다) · 링크를 눌러 회사 웹메일에서 그 메일이 한 번에 열리나(회사 판) ·
 모델이 스킬 글의 꼴대로 쓰나 · 다음 날 보고가 남은 글을 읽고 달라진 것만 보이나.
 
 ## 검사가 남는 까닭 — 설정 저장소의 `_check/skills/daily-brief/check_clock.py`

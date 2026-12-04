@@ -11,12 +11,14 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
 
 from ecm_base import (AGENT_SYSTEM, AJAX, ArgsError, BOXES, CABINET_ID, CABINET_KIND, CABINET_OPTION, CANCEL_FLAG,
     CANCEL_NEXT, COMPANY_ID, COMPANY_VAR, CONTEXT_QUERY, Cabinet, DEFAULT_PERIOD, DEFAULT_PER_PAGE, DEFAULT_URL, DEPT_CABINETS, DEPT_CODE,
     DEPT_DOCS, DOC_STATUS_DRAFT, DOC_TYPE_GENERAL, DUP_QUERY, Doc, DocState, EDIT_FLAG, EDIT_SERVICE, EcmError, FAVORITE_QUERY, FILE_TYPES,
     FOLDER_DOCS, FOLDER_FIND_QUERY, FOLDER_ID, FOLDER_KEY, FOLDER_ROOT_TYPES, FOLDER_SEP, FOLDER_SERVICE, FOLDER_TYPE, FOLDER_WALK_MAX,
-    Folder, Grant, HISTORY_PER_PAGE, HISTORY_PER_PAGE_MAX, HISTORY_QUERY, HTTP_TIMEOUT, Hit, JSON_READ, LIST_DEFAULTS, MAIN_PAGE, MY_DOCS,
+    Folder, Grant, HISTORY_PER_PAGE, HISTORY_PER_PAGE_MAX, HISTORY_QUERY, HTTP_TIMEOUT, Hit, JSON_READ, LIST_DEFAULTS, MAIL_ATTACH_SERVICE, MAIL_DRAFT_FLAG, MAIL_NOTE_FIXED,
+    MAIL_NOTE_FLAG, MAIL_NOTE_PATH, MAIL_SYSTEM_GROUP, MAIL_SYSTEM_POSCO, MAIL_SYSTEM_POSCO_COMPANIES, MAIN_PAGE, MY_DOCS,
     NAME_MIN, NOTICE_WORDS, NO_DUE_DATE, OBJECT_ID, ORGAN_FIND, ORGAN_QUERY, ORGAN_SUBS, ORGAN_USERS, OWN_CABINET, Organ, PEOPLE_QUERY,
     PERIODS, PERSONAL_OPTION, PERSON_ID, PROPERTY_LOCK, PROPERTY_PAGE, PROPERTY_QUERY, PROPERTY_SAVE_QUERY, PROPERTY_VERSION, Person,
     PropChange, PropertyPage, RAW_BAD, READS, READ_FORMS, REGISTER_QUERY, REGISTER_ROW, REGISTER_SERVICE, ROLE_ORDER, ROLE_QUERY, Refused,
@@ -347,6 +349,35 @@ class Ecm:
     def cancel_checkout(self, object_id: str) -> None:
         """편집취소의 서버 걸음 — 화면이 에이전트 줄 앞에 보내는 요청. 이것만으로는 잠금이 안 풀린다 — ``cancel_edit`` 가 잇는다."""
         self._ajax(EDIT_SERVICE, CANCEL_FLAG, {"MS_OBJECT_ID": _object_id(object_id)}, edit=True)
+
+    # 메일로 첨부하기 — 화면의 우클릭 메뉴 「메일로 첨부하기」 의 두 걸음. 둘째 걸음은 쓰는 사람의 메일함에 임시메일을 짓는다
+    def mail_note(self, object_id: str) -> "MailNote":
+        """첫 걸음 — 그 판을 가리키는 쪽지(「이름(확장자_NKB).html」)를 서버가 ECMTEMP 에 짓는다. 쪽지의 서버 자리 · 이름을 낸다."""
+        object_id = _object_id(object_id)
+        query = {"ServiceName": MAIL_ATTACH_SERVICE, MAIL_NOTE_FLAG: "true", "MS_OBJECT_ID": object_id,
+                 "SYSID": mail_system(self.company()), **MAIL_NOTE_FIXED}
+        data = _mail_answer(*self._mail_fetch(query), "쪽지 짓기")
+        note = MailNote(str(data.get("SERVER_FILE_NAME", "")), str(data.get("ATTACH_FILE_NAME", "")), str(data.get("OBJECT_ID", "")))
+        if not MAIL_NOTE_PATH.match(note.server_path) or not note.name:
+            raise EcmError("쪽지 짓기 답에 쪽지의 서버 자리(SERVER_FILE_NAME) · 이름이 없다 — ECM 화면이 바뀌었을 수 있다")
+        return note
+
+    def mail_draft(self, notes: list["MailNote"]) -> str:
+        """⚠ 메일함을 바꾼다 — 둘째 걸음. 쪽지들을 붙인 새 임시메일을 서버가 쓰는 사람의 메일함에 짓고, 그 편집 화면 주소를 낸다."""
+        if not notes:
+            raise ArgsError("붙일 쪽지가 없다")
+        query = {"ServiceName": MAIL_ATTACH_SERVICE, MAIL_DRAFT_FLAG: "true", "ServerFullPath": "|".join(n.server_path for n in notes)}
+        url = str(_mail_answer(*self._mail_fetch(query), "임시메일 짓기").get("url", ""))
+        if not re.match(r"^https?://[^/]+/.+\.nsf/0/[0-9A-Fa-f]{32}\?editdocument", url, re.IGNORECASE):
+            raise EcmError(f"임시메일 짓기 답에 편집 화면 주소가 없다: {url!r}")
+        return url
+
+    def _mail_fetch(self, query: dict) -> tuple[bytes, str]:
+        """메일로 첨부하기의 GET 하나 — 잰 두 꼴(``mail_attach_shape``)일 때만 보낸다. 읽기 길(``guard``)은 이 서비스를 막는다."""
+        if not mail_attach_shape(query):
+            raise Refused(f"메일로 첨부하기의 잰 꼴이 아니라 보내지 않는다: {query}")
+        url = f"{self.server}{self.context}{AJAX}?{urllib.parse.urlencode(query)}"
+        return self._send(urllib.request.Request(url, headers={"Cookie": self._cookie, "X-Requested-With": "XMLHttpRequest"}))
 
     def list(self, *, search: str = "", page: int = 1, per_page: int = DEFAULT_PER_PAGE, period: str = DEFAULT_PERIOD,
              folder: str = "", cabinet: str = "", box: str = "", sort: str = "", direction: str = "desc", file_type: str = "") -> list[Doc]:
@@ -779,6 +810,44 @@ def _is_folder_find_body(fields: dict) -> bool:
     """폴더 이름 찾기 몸인가 — 칸 셋 · 사람 열쇠 · 두 글자부터."""
     return (set(fields) == {"companyId", "userId", "value"} and PERSON_ID.match(fields["userId"]) is not None
             and len(fields["value"].strip()) >= NAME_MIN)
+
+
+@dataclass(frozen=True)
+class MailNote:
+    """메일로 첨부하기 첫 걸음의 답 — 서버가 지은 쪽지 하나."""
+    server_path: str   # ECMTEMP 의 쪽지 자리 — 둘째 걸음이 싣는다
+    name: str          # 메일 첨부 칸에 설 이름 「이름(확장자_NKB).html」
+    object_id: str     # 쪽지가 가리키는 판의 열쇠
+
+
+def mail_system(company: str) -> str:
+    """메일로 첨부하기의 SYSID — 화면의 갈래 그대로(``MAIL_SYSTEM_POSCO_COMPANIES`` 면 포스코 메일, 그 밖은 그룹사 메일)."""
+    return MAIL_SYSTEM_POSCO if company in MAIL_SYSTEM_POSCO_COMPANIES else MAIL_SYSTEM_GROUP
+
+
+def mail_attach_shape(query: dict) -> bool:
+    """메일로 첨부하기의 잰 두 꼴인가 — 쪽지 짓기(문서 열쇠 하나 · SYSID 갈래 · ACTID) · 임시메일 짓기(ECMTEMP 쪽지 자리들)."""
+    q = dict(query)
+    if q.pop("ServiceName", None) != MAIL_ATTACH_SERVICE:
+        return False
+    if q.pop(MAIL_NOTE_FLAG, None) == "true":
+        object_id, system = q.pop("MS_OBJECT_ID", ""), q.pop("SYSID", "")
+        return (q == MAIL_NOTE_FIXED and OBJECT_ID.match(object_id) is not None
+                and system in (MAIL_SYSTEM_POSCO, MAIL_SYSTEM_GROUP))
+    if q.pop(MAIL_DRAFT_FLAG, None) == "true":
+        paths = q.pop("ServerFullPath", "")
+        return not q and bool(paths) and all(MAIL_NOTE_PATH.match(p) for p in paths.split("|"))
+    return False
+
+
+def _mail_answer(body: bytes, kind: str, what: str) -> dict:
+    """메일로 첨부하기의 답 — 이 서비스는 ``RTN_VALUE`` · ``MSG_DESC`` 로 답한다(다른 서비스의 ``MB_`` 머리가 없다)."""
+    data = json_answer(body, kind, f"{what} 답", errors="strict")
+    if not isinstance(data, dict):
+        raise EcmError(f"{what} 답이 JSON 객체가 아니다")
+    if data.get("RTN_VALUE") not in (True, "true"):
+        raise EcmError(f"ECM 이 {what}를 거절했다: {data.get('MSG_CODE', '')} {data.get('MSG_DESC', '')}".strip())
+    return data
 
 
 def _answer_search(body: bytes, kind: str) -> dict:

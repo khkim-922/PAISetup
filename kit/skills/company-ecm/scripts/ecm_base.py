@@ -165,6 +165,15 @@ DEPT_CABINETS = re.compile(r"\bs_deptCabinets\s*=\s*'([^']*)'")   # 메인 화�
 EDIT_SERVICE, EDIT_FLAG = "CheckOutCheckIn-service", "checkout"
 CANCEL_FLAG = "cancelcheckout"          # 편집취소의 서버 걸음 — 같은 문(_guard_edit)이 갈래 둘만 연다
 AGENT_CANCEL = "cancelcheckout"         # 편집취소의 에이전트 한 줄 — cancelcheckout␈<문서 열쇠>. 잠금을 푸는 것은 이 줄이다(SOURCES.md)
+# 메일로 첨부하기 — 화면의 우클릭 메뉴와 같은 두 걸음. 쪽지 짓기(문서 열쇠 하나) → 쪽지를 붙인 새 임시메일 짓기(쪽지의 서버 자리).
+# 둘째 걸음은 쓰는 사람의 메일함에 임시메일 하나를 짓는다 — 같은 문(_guard_mail_attach)이 이 두 꼴만 연다
+MAIL_ATTACH_SERVICE = "InterfaceContentAttachFile-service"
+MAIL_NOTE_FLAG, MAIL_DRAFT_FLAG = "mailAttachHtml", "mailAttach"
+MAIL_NOTE_FIXED = {"ACTID": "attach"}   # + MS_OBJECT_ID · SYSID
+# SYSID — 화면의 갈래 그대로: 포스코 · 포스코홀딩스 회사 열쇠면 pcpma, 그 밖은 pcfma(메일 서버 갈래)
+MAIL_SYSTEM_POSCO, MAIL_SYSTEM_GROUP = "pcpma", "pcfma"
+MAIL_SYSTEM_POSCO_COMPANIES = ("com0000bf4b00000001", "com1000bf4b11600001")
+MAIL_NOTE_PATH = re.compile(r"^/WAS/ECMTEMP/[^?#|]+\.html$")   # 첫 걸음이 낸 쪽지의 서버 자리 — 둘째 걸음이 그대로 싣는다
 # 폴더 나무 — 문서함 열쇠 아래 첫 층(menuType = 문서함 갈래), 폴더 아래(menuType = F_LIST_FOLDER · upperKey = <문서함>_<폴더>)
 FOLDER_SERVICE = "GetSubNaviMenu-service"
 FOLDER_ROOT_TYPES = ("MENU_DEPT", "MENU_PROJECT")

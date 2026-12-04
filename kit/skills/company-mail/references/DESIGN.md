@@ -1073,6 +1073,14 @@
       - `flag_of` — 인자 이름(``dest``)을 명령줄 깃발 꼴(``--a-b``)로.
     - `cmd_draft` — 임시메일을 짓는다 — 출발 하나(DRAFT_STARTS)에 바꿀 것(DRAFT_CHANGES) 아무 조합을 한 번에 얹어 임시보관함에 저장한다.
       - ↑ `open_mailbox`
+      - `ecm_keys` — ``--attach-ecm`` 의 문서 열쇠들 — 앞뒤 빈칸을 떼고 소문자로, 같은 열쇠는 한 번.
+      - `ecm_notes` — ``--attach-ecm`` 의 문서 열쇠들 → 지금 판을 가리키는 쪽지 파일들의 경로. 쪽지는 문서함만 짓는다 — 형제 스킬의 ``mail-attach`` 가 쪽지를 붙인 빈 임시메일을 짓고, 그 첨부를 받아 남긴 뒤 그 빈 임시메일은 휴지통에 보낸다.
+        - ↑ `ecm_keys`
+        - `ecm_mail_attach` — 형제 스킬 company-ecm 의 ``mail-attach`` 한 판 — 그 손이 제 차례로 ECM 세션을 받아 돈다(메일 세션 파일에는 ECM 쿠키가 없을 수 있다). 그 답(JSON 끝 줄 · ``unid`` · ``notes``)을 낸다.
+          - ↑ `mail_stop.Stop`
+        - ↑ `mail_stop.Stop`
+        - ↑ `inbox.ecm_note_key`
+        - ↑ `inbox.MailboxError`
       - ↑ `Start`
       - `draft_on_screen` — 편집 화면 출발의 길 — 계획을 짓고(``plan_on_screen``) ``--preview`` 면 보이기만, 아니면 화면에서 저장한다(``save_on_screen``).
         - `plan_on_screen` — 편집 화면에서 지을 임시메일 — 저장하지 않는다.
@@ -1134,6 +1142,7 @@
           - `show_people` — 받는 사람 한 칸을 이름 · 주소로 한 줄씩 보인다 — PEOPLE_SHOWN 명까지, 넘으면 남은 인원을 댄다.
             - `rest_of_people` — 받는 사람 한 칸이 PEOPLE_SHOWN 을 넘으면 남은 인원을 댄다.
           - `show_options` — 메일속성을 보인다 — 새 메일은 켠 칸만, 편집 화면은 바꿀 칸마다 켠다 · 끈다.
+          - ↑ `body_view`
           - `show_body` — 지을 메일의 글을 ``word`` 머리 아래 찍는다 — HTML 이면 그대로 나간다는 말과 거기서 뽑은 글자를 낸다.
         - `save_on_screen` — 편집 화면에서 짓고 [임시저장]한다 — 일감(``screen_ops``)을 화면 손에 한 번에 넘기고(``screen_save``) 임시보관함에 섰나를 본 뒤 (``refuse_unsaved``) 저장한 줄 · 갈라짐(``word_screen_saved``) · 판 · 메일속성 · 띄운 창 · 다음 걸음(``word_screen_next``)을 낸다.
           - `screen_save` — 일감을 임시 파일에 써서 화면 손의 edit 를 부른다(``draft_hand``) — 손의 답(JSON). 임시 파일은 부름이 끝나면 지운다.
@@ -1203,6 +1212,16 @@
         - ↑ `is_document`
       - `swaps_of` — 바꿀 조각들 — [옛 글, 새 글]. 파일로 준 것은 BOM · 끝 줄바꿈을 걷는다(편집기 · 파워셸이 붙인 것이라 글이 아니다).
         - ↑ `floor_text`
+        - ↑ `mail_stop.Stop`
+      - `inserts_of` — 끼울 것들 — [조각, HTML, 몇째]. 조각은 본문에 보이는 글자, HTML 은 파일에서 읽어 기본 모양(``BODY_STYLE``)의 div 로 감싼다(문서 꼴은 body 안만 화면 손이 뽑는다).
+        - `nth_of` — ``--insert-after`` · ``--cut`` 끝의 몇째 — 안 주면 None(꼭 한 번 나와야 한다). 1 보다 작거나 수가 아니면 Stop.
+          - ↑ `mail_stop.Stop`
+        - ↑ `mail_stop.Stop`
+        - ↑ `floor_text`
+        - ↑ `body_view`
+        - ↑ `is_document`
+      - `cuts_of` — 뺄 자리들 — [시작 조각, 끝 조각, 몇째].
+        - ↑ `nth_of`
         - ↑ `mail_stop.Stop`
       - `DraftInput` — 짓기의 인자가 든 글 · 파일 — 거름(``check_draft_args``)이 한 번 읽고 계획이 받아 쓴다.
       - `attach_paths` — 붙일 파일들의 절대 경로 — 없는 파일 · 같은 이름 두 번이면 Stop. 편집 화면에서 붙일 것은 대용량(``inbox.DRAFT_ATTACH_BIG`` 넘음)도 멈춘다 — 웹메일 임시저장이 안 든다.

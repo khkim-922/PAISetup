@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 손가락들 — `-I` 로 돌아도 싣는다
 import clock as T  # noqa: E402
 import prefs_file as P  # noqa: E402
-from render_base import DATELINE, NO_TIME_SAID, inline_walk  # noqa: E402
+from render_base import DATELINE, MAIL_HOLE, MAIL_HREF_ATTR, MAIL_URL, NO_TIME_SAID, inline_walk, mail_url  # noqa: E402
 import records as R  # noqa: E402
 from brief_const import (APPR_OPEN_S, CUT_SCREENS, APPR_PREFIX, ASK_KEY, ASK_NO_VSCODE, ASK_OPEN_CEILING_S, ASK_TAKE_S, AWAY_KEY, CAL_PREFIX, DONE_PREFIX,  # noqa: E402
                          HAND_KEY, HAND_STALE_S, HHMM, RUN_PREFIX, RUN_TAKE_S, SEOUL_OFFSET, STATE_KEY, TASK_BAD,
@@ -75,7 +75,6 @@ TIMES_LOGIN = (" 첫 시각은 그 보고 앞에 한 번, 뒤 시각은 비서 �
 SIGNED_NOTE = ("{at}에 비서가 사내 로그인을 새로 해 " + CUT_SCREENS + "이 끊겼습니다. "
                "이 보고가 끝나면 곧 돌려드리고, 그 전에 쓰시려면 평소 Edge 에서 EP 에 다시 로그인하시면 됩니다.")
 
-MAIL_URL = "{mailbox}/XML_Inbox/{unid}?OpenDocument"   # 웹메일에서 그 메일을 여는 주소 — 폴더에만 든 메일에도 먹는다
 
 
 # ── 줄 안 — 이스케이프와 메일 링크 ──────────────────────────────────────────
@@ -108,7 +107,7 @@ class Ink:
             self.unlinked += 1
             return f'{label_html} <span class="unid">{unid}</span>'
         self.links += 1
-        href = html.escape(MAIL_URL.format(mailbox=self.mailbox, unid=unid), quote=True)
+        href = html.escape(mail_url(self.mailbox, unid), quote=True)
         return f'<a href="{href}" target="_blank" rel="noopener noreferrer">{label_html}</a>'
 
     def inline(self, text: str, links: bool = True) -> str:
@@ -632,10 +631,10 @@ def prefs_panel(state: dict, prefs: P.Prefs, ink: Ink) -> str:
                     f'data-key="{P.key(line)}" hidden>{UNQUIET_GO}</button><span class="undo-note" aria-live="polite"></span></li>'
                     for line in prefs.quiet)
     later = "".join(f'<li data-key="{P.key(line)}"><span>{ink.inline(line[2:])}</span></li>' for line in prefs.later)
-    href = html.escape(MAIL_URL.format(mailbox=ink.mailbox, unid="UNID"), quote=True) if ink.mailbox else ""
+    href = html.escape(MAIL_URL.format(mailbox=ink.mailbox, unid=MAIL_HOLE), quote=True) if ink.mailbox else ""
     asof = f"{now_words(state['at'])} 기준입니다 — 그 뒤 대화에서 바꾸신 것은 메일 비서의 Edge 로 연 창에 바로 보입니다"
     return (f'<aside class="prefs" id="prefs" aria-labelledby="h-prefs" data-state="{html.escape(json.dumps(state, ensure_ascii=False), quote=True)}" '
-            f'data-mail-href="{href}"><h2 id="h-prefs">보고 맞추기</h2>'
+            f'{MAIL_HREF_ATTR}="{href}"><h2 id="h-prefs">보고 맞추기</h2>'
             '<p class="hint" id="prefs-hint" hidden>여기서 고르신 것은 비서가 받아 다음 보고부터 따릅니다. 대화에서 말씀하셔도 같습니다.</p>'
             f'<p class="note" id="prefs-asof">{html.escape(asof)}</p>'
             + f'<p class="note no" id="prefs-unread"{"" if state["unread"] else " hidden"}>{html.escape(unread_note(state["unread"]))}</p>'
