@@ -1,4 +1,5 @@
-"""창과 메일 한 장이 함께 쓰는 그림 바탕 — 줄 안의 꼴을 읽는 한 걸음(`inline_walk` — 겉만 바꿔 끼운다), 지은 때의 꼴, 시각 없는 모임의 말.
+"""창과 메일 한 장이 함께 쓰는 그림 바탕 — 줄 안의 꼴을 읽는 한 걸음(`inline_walk` — 겉만 바꿔 끼운다), 웹메일에서 메일 한 통을 여는 주소
+(`mail_url` — 창이 제 HTML 에 남긴 주소 틀에서 메일함 주소를 되읽는 `mailbox_in` 과 짝), 지은 때의 꼴, 시각 없는 모임의 말.
 파일을 읽지 않고 망에 닿지 않는다.
 """
 
@@ -6,13 +7,35 @@ from __future__ import annotations
 
 import html
 import pathlib
+import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 brief_inline.py — `-I` 로 돌아도 싣는다
 from brief_inline import APPROVAL, INLINE, UNID  # noqa: E402
 
+MAIL_URL = "{mailbox}/XML_Inbox/{unid}?OpenDocument"   # 웹메일에서 그 메일을 여는 주소 — 폴더에만 든 메일에도 먹는다
+MAIL_HOLE = "UNID"                                     # 창이 남기는 주소 틀의 메일 번호 자리 — 창의 스크립트(`report.js`)도 이 글로 갈아 끼운다
+MAIL_HREF_ATTR = "data-mail-href"                      # 창이 「보고 맞추기」에 남기는 주소 틀의 속성 — 메일 한 장이 같은 보고의 창에서 메일함 주소를 되읽는다
+MAIL_HREF = re.compile(rf'{MAIL_HREF_ATTR}="([^"]*)"')
 DATELINE = "{:%Y-%m-%d}({}) {:%H:%M} 지음"
 NO_TIME_SAID = "메일에 시각이 없어 넣지 못합니다 — 시각을 정해 대화에서 「그 약속 ○시로 넣어 줘」 하시면 넣습니다."
+
+
+def mail_url(mailbox: str, unid: str) -> str:
+    """웹메일에서 그 메일을 여는 주소 — 메일 번호는 큰 글자로."""
+    return MAIL_URL.format(mailbox=mailbox, unid=unid.upper())
+
+
+def mailbox_in(page: str) -> str | None:
+    """창 HTML 이 남긴 주소 틀(`MAIL_HREF_ATTR`)에서 메일함 주소 — 틀이 없거나 비었거나 `MAIL_URL` 의 꼴이 아니면 None. 주소의 꼴은 부르는 쪽이
+    다시 잰다."""
+    got = MAIL_HREF.search(page)
+    href = html.unescape(got.group(1)) if got else ""
+    head, sep, tail = MAIL_URL.partition("{unid}")
+    lead = head.removeprefix("{mailbox}")
+    if not (sep and href.endswith(MAIL_HOLE + tail) and lead in href):
+        return None
+    return href.removesuffix(lead + MAIL_HOLE + tail) or None
 
 
 def inline_walk(text: str, skin) -> str:

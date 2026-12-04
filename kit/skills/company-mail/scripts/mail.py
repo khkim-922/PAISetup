@@ -38,8 +38,10 @@ import logging
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import tempfile
+import urllib.parse
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
@@ -125,12 +127,23 @@ DRAFT_CHANGES = {
     "swap": Change(("swap", "swap_file"), ON_SCREEN,
                    "글 일부 — 본문 글자에 꼭 한 번 나오는 조각만 바꾼다. 서명 · 인용 · 서식 · 그림은 그대로다",
                    "새 메일은 글 전체를 --body-file · --html-file 로 준다"),
+    "insert": Change(("insert_after",), ON_SCREEN,
+                     "끼우기 — 본문 글자에 꼭 한 번 나오는 조각(몇째를 주면 그 번째)이 든 문단 바로 뒤에 HTML 조각 파일을 넣는다. 같은 자리에 "
+                     "다시 끼우면 앞서 끼운 덩이를 간다. 사람이 쓴 본문 · 서명 · 인용 · 그림 · 첨부는 그대로다",
+                     "새 메일은 글 전체를 --body-file · --html-file 로 준다", unmeasured=("reply", "all", "forward", "reuse")),
+    "cut": Change(("cut",), ON_SCREEN,
+                  "빼기 — 시작 조각(몇째를 주면 그 번째)이 든 문단부터 그 뒤 처음 나오는 끝 조각이 든 문단까지 뺀다. 나머지는 그대로다",
+                  "새 메일은 글 전체를 --body-file · --html-file 로 준다", unmeasured=("reply", "all", "forward", "reuse")),
     "people": Change(("to", "to_file", "cc", "cc_file", "bcc", "bcc_file"), tuple(DRAFT_STARTS),
                      "받는 사람 — 받는 사람 · 참조 · 숨은참조 칸에 더한다. 사내 주소록의 사람과 조직도의 부서 주소만 든다"),
     "replace": Change(("replace",), ON_SCREEN, "칸 갈기 — 그 칸을 먼저 비우고 준 사람들로. 사람을 안 주면 비우기만 한다",
                       "새 메일의 칸은 처음부터 비어 있다 — 사람만 준다"),
     "attach": Change(("attach",), tuple(DRAFT_STARTS), "첨부 — 파일을 붙인다. 대용량(20MB 넘음)은 웹메일 임시저장이 안 든다",
                      unmeasured=("all", "forward", "reuse")),
+    "attach_ecm": Change(("attach_ecm",), tuple(DRAFT_STARTS),
+                         "문서함 첨부 — 문서함 문서의 지금 판을 가리키는 쪽지(「이름(확장자_NKB).html」)를 붙인다. 웹메일 [추가]의 「컨텐츠 "
+                         "첨부」 창에서 고른 것과 같다. 쪽지는 스킬 company-ecm 의 mail-attach 가 짓는다",
+                         unmeasured=("reply", "all", "forward", "reuse", "draft")),
     "detach": Change(("detach",), ON_SCREEN, "첨부 빼기 — 저장된 첨부를 이름으로 뺀다(그 이름이 꼭 하나일 때만)",
                      "새 메일에는 뺄 첨부가 없다 — 붙일 것만 --attach 로 준다", unmeasured=("reply", "all", "forward", "reuse")),
     "group": Change(("to_group", "cc_group", "bcc_group"), tuple(DRAFT_STARTS),
@@ -1809,6 +1822,8 @@ class DraftInput(NamedTuple):
     """짓기의 인자가 든 글 · 파일 — 거름(``check_draft_args``)이 한 번 읽고 계획이 받아 쓴다."""
     body: tuple        # ``read_body`` 의 (나갈 HTML, 평문, HTML 파일이었나) — 글을 안 줬으면 (None, "", False)
     swaps: list        # ``swaps_of``
+    inserts: list      # ``inserts_of``
+    cuts: list         # ``cuts_of``
     attach: list       # ``attach_paths``
     addresses: dict    # ``draft_addresses``
 
@@ -2137,7 +2152,12 @@ def check_draft_args(args) -> None:
     send_at_of(args)                                 # 예약 시각의 꼴 · 지난 시각 — 분 눈금은 화면의 값이라 저장하는 손이 가린다
     body = read_body(args, "메일 글") if args.body_file or args.html_file or not start.on_screen else (None, "", False)
     swaps = swaps_of(args)
-    args.inputs = DraftInput(body, swaps, attach_paths(args), addresses)
+    inserts = inserts_of(args)
+    cuts = cuts_of(args)
+    for key in args.attach_ecm or ():
+        if not re.fullmatch(r"[0-9A-Fa-f]{16}", key.strip()):
+            raise Stop(EXIT_CONFIG, f"문서함 문서 열쇠(16 자리 hex)가 아니다: {key!r} — 스킬 company-ecm 의 list · 메일 attachment --save 가 낸다")
+    args.inputs = DraftInput(body, swaps, inserts, cuts, attach_paths(args), addresses)
 
 
 def draft_addresses(args) -> dict[str, list[str]]:
@@ -2193,6 +2213,44 @@ def swaps_of(args) -> list[list[str]]:
     return pairs
 
 
+def nth_of(values: list, flag: str, shape: str) -> int | None:
+    """``--insert-after`` · ``--cut`` 끝의 몇째 — 안 주면 None(꼭 한 번 나와야 한다). 1 보다 작거나 수가 아니면 Stop."""
+    if len(values) == 2:
+        return None
+    if len(values) == 3 and re.fullmatch(r"[0-9A-Fa-f]{32}", values[2]):
+        raise Stop(EXIT_CONFIG, f"{flag} 가 메일 번호({values[2]})까지 받았다 — 메일 번호를 {flag} 앞에 둔다")
+    if len(values) != 3 or not re.fullmatch(r"[0-9]+", values[2]) or int(values[2]) < 1:
+        raise Stop(EXIT_CONFIG, f"{flag} 는 {shape} 꼴이다 — 몇째는 1 부터의 수")
+    return int(values[2])
+
+
+def inserts_of(args) -> list[list]:
+    """끼울 것들 — [조각, HTML, 몇째]. 조각은 본문에 보이는 글자, HTML 은 파일에서 읽어 기본 모양(``BODY_STYLE``)의 div 로 감싼다(문서 꼴은
+    body 안만 화면 손이 뽑는다)."""
+    out = []
+    for values in args.insert_after or ():
+        nth = nth_of(values, "--insert-after", "<조각> <HTML파일> [몇째]")
+        anchor, name = values[:2]
+        if not anchor.strip():
+            raise Stop(EXIT_CONFIG, "끼울 자리의 조각이 비었다 — 본문에 보이는 글자를 준다")
+        raw = floor_text(name, "끼울 글 파일").strip()
+        if not raw or not body_view(raw).text:
+            raise Stop(EXIT_CONFIG, f"끼울 글이 비었다: {name} — 덩이를 빼려면 --cut")
+        out.append([anchor, raw if is_document(raw) else f'<div style="{BODY_STYLE}">{raw}</div>', nth])
+    return out
+
+
+def cuts_of(args) -> list[list]:
+    """뺄 자리들 — [시작 조각, 끝 조각, 몇째]."""
+    out = []
+    for values in args.cut or ():
+        nth = nth_of(values, "--cut", "<시작 조각> <끝 조각> [몇째]")
+        if not values[0].strip() or not values[1].strip():
+            raise Stop(EXIT_CONFIG, "뺄 자리의 조각이 비었다 — 본문에 보이는 글자를 준다")
+        out.append([values[0], values[1], nth])
+    return out
+
+
 def plan_on_screen(args, box, inbox) -> dict:
     """편집 화면에서 지을 임시메일 — 저장하지 않는다. 원래 메일 · 임시메일이 그 출발에 맞나(``screen_origin``) → 바꿀 것의 인자
     (``screen_changes``) → 받는 사람이 주소록에 서나(``book_people``) · 배포그룹(``group_people``)을 다 가린다."""
@@ -2226,7 +2284,7 @@ def screen_changes(args) -> dict:
     """편집 화면에 얹을 바꿀 것의 인자 — 메일속성 · 제목 · 글(HTML · 평문) · 바꿀 조각 · 비울 칸 · 붙일 · 뺄 첨부. 받는 사람은 따로 잇는다."""
     html, body, is_html = args.inputs.body
     return {"options": options_of(args), "subject": None if args.subject is None else args.subject.strip(),
-            "html": html, "body": body, "is_html": is_html, "swaps": args.inputs.swaps, "replace": list(dict.fromkeys(args.replace or ())),
+            "html": html, "body": body, "is_html": is_html, "swaps": args.inputs.swaps, "inserts": args.inputs.inserts, "cuts": args.inputs.cuts, "replace": list(dict.fromkeys(args.replace or ())),
             "attach": args.inputs.attach, "detach": list(dict.fromkeys(args.detach or ()))}
 
 
@@ -2257,6 +2315,11 @@ def show_screen_plan(plan: dict) -> None:
         print(f"제목을 간다: {plan['subject']}")
     for old, new in plan["swaps"]:
         print(f"조각을 바꾼다: 「{old}」 → 「{new}」")
+    nth = lambda n: f" ({n} 번째)" if n else ""
+    for anchor, piece, n in plan["inserts"]:
+        print(f"「{anchor}」{nth(n)} 이 든 문단 뒤에 끼운다: {body_view(piece).text[:SIGNATURE_TAIL]}")
+    for first, last, n in plan["cuts"]:
+        print(f"「{first}」{nth(n)} 이 든 문단부터 「{last}」 이 든 문단까지 뺀다")
     for name in plan["detach"]:
         print(f"첨부를 뺀다: {name}")
     for path in plan["attach"]:
@@ -2288,7 +2351,7 @@ def save_on_screen(args, box, inbox, plan: dict) -> None:
 def screen_ops(plan: dict) -> dict:
     """화면 손(draft_send.js edit)에 넘길 일감 — 계획에서 바꿀 것만(빈 칸은 뺀다). 받는 사람은 주소, 부서는 주소 → 이름, 배포그룹은 열쇠 · 이름."""
     people = plan["people"]
-    ops = {"subject": plan["subject"], "body": plan["html"], "swaps": plan["swaps"], "replace": plan["replace"],
+    ops = {"subject": plan["subject"], "body": plan["html"], "swaps": plan["swaps"], "inserts": plan["inserts"], "cuts": plan["cuts"], "replace": plan["replace"],
            "attach": plan["attach"], "detach": plan["detach"],
            "people": {f: [p.email for p in rows] for f, rows in people.items()},
            "depts": {p.email.casefold(): p.name for rows in people.values() for p in rows if p.dept},
@@ -2336,6 +2399,10 @@ def cmd_draft(args, inbox):
     """임시메일을 짓는다 — 출발 하나(DRAFT_STARTS)에 바꿀 것(DRAFT_CHANGES) 아무 조합을 한 번에 얹어 임시보관함에 저장한다. 안 나간다.
     --preview 는 저장 없이 보이기만 한다. 새 메일은 쓰기 화면과 같은 요청으로, 나머지는 웹메일 편집 화면에서 저장한다."""
     box = open_mailbox(args, inbox)
+    if args.attach_ecm and args.preview:
+        print(f"문서함 첨부: 저장할 때 문서 {len(ecm_keys(args))} 개의 지금 판을 가리키는 쪽지를 문서함에서 받아 붙인다 — 미리 보기는 쪽지를 안 짓는다")
+    elif args.attach_ecm:
+        args.inputs = args.inputs._replace(attach=[*args.inputs.attach, *ecm_notes(args, box)])
     if DRAFT_STARTS[args.start].on_screen:
         return draft_on_screen(args, box, inbox)
     return draft_new(args, box, inbox)
@@ -2431,6 +2498,76 @@ def mail_parts(args) -> dict:
     files = [(pathlib.Path(p).name, pathlib.Path(p).read_bytes()) for p in args.inputs.attach]
     return {"subject": args.subject.strip(), "html": html, "body": body, "is_html": is_html, "attachments": files,
             **args.inputs.addresses}
+
+
+# ── 문서함 첨부 — 문서 열쇠 → 지금 판을 가리키는 쪽지 파일 ──────────────────────────
+
+ECM_HAND = HERE.parents[1] / "company-ecm" / "scripts" / "company_ecm.py"   # 형제 스킬 — 「메일로 첨부하기」 의 서버 두 걸음을 든다
+ECM_HAND_SECONDS = 180                     # 그 손 한 판 — 판 묻기 · 쪽지 짓기 · 임시메일 짓기의 서버 걸음 셋에 넉넉히
+ECM_NOTES_DIR = "ecm-notes"                # 받은 쪽지를 남길 자리 — 첨부 받는 자리(SAVE_ROOT) 아래 그 빈 임시메일의 번호마다
+
+
+def ecm_keys(args) -> list[str]:
+    """``--attach-ecm`` 의 문서 열쇠들 — 앞뒤 빈칸을 떼고 소문자로, 같은 열쇠는 한 번."""
+    return list(dict.fromkeys(k.strip().lower() for k in args.attach_ecm or ()))
+
+
+def ecm_notes(args, box) -> list[str]:
+    """``--attach-ecm`` 의 문서 열쇠들 → 지금 판을 가리키는 쪽지 파일들의 경로. 쪽지는 문서함만 짓는다 — 형제 스킬의 ``mail-attach`` 가
+    쪽지를 붙인 빈 임시메일을 짓고, 그 첨부를 받아 남긴 뒤 그 빈 임시메일은 휴지통에 보낸다. 남긴 쪽지는 웹메일이 문서함 첨부로
+    알아보는 꼴 그대로라 보통 첨부(``--attach``) 길로 붙는다. 손이 못 서면 Stop — 그 손이 댄 말과 종료 값으로."""
+    keys = ecm_keys(args)
+    if not keys:
+        return []
+    made = ecm_mail_attach(keys)
+    shell = made["unid"].upper()
+    try:
+        names = [n["name"] for n in made["notes"]]
+        if len(set(names)) != len(names):
+            # 빈 임시메일의 첨부는 이름으로만 받아진다 — 같은 이름 둘은 하나가 다른 하나를 가린다
+            raise Stop(EXIT_CONFIG, f"이름이 같은 문서함 문서 둘은 한 메일에 함께 못 붙인다: {', '.join(sorted({n for n in names if names.count(n) > 1}))}")
+        paths = []
+        for note in made["notes"]:
+            data, _ = box._get(f"/0/{shell}/$FILE/{urllib.parse.quote(note['name'])}")
+            if not INBOX.ecm_note_key(data.decode("utf-8", "replace")):
+                raise Stop(EXIT_FAIL, f"문서함이 지은 첨부가 쪽지 꼴이 아니다: {note['name']} — 붙이지 않았다")
+            where = pathlib.Path(tempfile.gettempdir()) / SAVE_ROOT / ECM_NOTES_DIR / note["object_id"].lower()
+            where.mkdir(parents=True, exist_ok=True)
+            (where / note["name"]).write_bytes(data)
+            paths.append(str(where / note["name"]))
+            print(f"문서함 첨부: {note['name']} · 판 열쇠 {note['object_id']}")
+    finally:
+        try:
+            box.trash_mails([shell])
+        except INBOX.MailboxError as exc:   # 쪽지는 받았다 — 빈 임시메일 하나가 남을 뿐이라 저장을 막지 않는다
+            print(f"⚠ 문서함이 지은 빈 임시메일 {shell} 를 휴지통에 못 보냈다({exc}) — 임시보관함에서 지운다")
+    return paths
+
+
+def ecm_mail_attach(keys: list[str]) -> dict:
+    """형제 스킬 company-ecm 의 ``mail-attach`` 한 판 — 그 손이 제 차례로 ECM 세션을 받아 돈다(메일 세션 파일에는 ECM 쿠키가 없을 수
+    있다). 그 답(JSON 끝 줄 · ``unid`` · ``notes``)을 낸다. 손이 지난 판을 지금 판으로 옮겼다는 줄은 그대로 보인다."""
+    if not ECM_HAND.is_file():
+        raise Stop(EXIT_FAIL, f"스킬 company-ecm 이 이 스킬 곁에 없다: {ECM_HAND} — 설치를 다시 돌린다")
+    command = [sys.executable, "-X", "utf8", "-I", str(ECM_HAND), "mail-attach", *keys, "--json"]
+    left = "임시보관함에 받는 사람 · 제목 없는 빈 임시메일이 섰으면 지운다"
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=ECM_HAND_SECONDS)
+    except subprocess.TimeoutExpired as exc:
+        raise Stop(EXIT_FAIL, f"문서함 손이 {ECM_HAND_SECONDS} 초 안에 안 끝났다 — {left}") from exc
+    lines = [line for line in done.stdout.splitlines() if line.strip()]
+    if done.returncode != EXIT_OK or not lines:
+        said = (done.stderr or done.stdout).strip()
+        raise Stop(HAND_EXITS.get(done.returncode, EXIT_FAIL), f"문서함이 쪽지를 짓지 못했다 — {said}")
+    try:
+        made = json.loads(lines[-1])
+        made["unid"], made["notes"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise Stop(EXIT_FAIL, f"문서함 손의 끝 줄이 답 꼴이 아니다: {lines[-1][:200]} — {left}") from exc
+    for line in lines[:-1]:
+        if "지난 판이다" in line:
+            print(f"문서함 첨부: {line}")
+    return made
 
 
 # ── 폴더 · 옮기기 · 규칙 ──────────────────────────────────────────────────────
@@ -3407,11 +3544,17 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("--swap", nargs=2, action="append", metavar=("옛조각", "새조각"),
                    help="본문 글자에 꼭 한 번 나오는 조각을 바꾼다(여러 번) — 화면에 보이는 글자 그대로, 서식 경계 안에서")
     q.add_argument("--swap-file", nargs=2, action="append", metavar=("옛파일", "새파일"), help="조각이 길거나 따옴표가 들 때 — UTF-8 파일 둘")
+    q.add_argument("--insert-after", nargs="+", action="append", metavar="조각·HTML파일·[몇째]",
+                   help="조각이 든 문단 바로 뒤에 HTML 조각 파일을 끼운다(여러 번) — 같은 자리에 다시 끼우면 그 덩이를 간다")
+    q.add_argument("--cut", nargs="+", action="append", metavar="시작조각·끝조각·[몇째]",
+                   help="시작 조각이 든 문단부터 그 뒤 끝 조각이 든 문단까지 뺀다(여러 번)")
     for field, word in FIELD_WORDS_PEOPLE.items():
         q.add_argument(f"--{field}", action="append", help=f"{word}에 더할 주소(여러 번 · 쉼표로 여럿)")
         q.add_argument(f"--{field}-file", action="append", help=f"{word} 주소 파일 — 한 줄에 하나(# 뒤는 버린다)")
     q.add_argument("--replace", action="append", choices=tuple(FIELD_WORDS_PEOPLE), help="그 칸을 먼저 비운다(여러 번) — 준 사람만 남는다")
     q.add_argument("--attach", action="append", help="붙일 파일(여러 번)")
+    q.add_argument("--attach-ecm", action="append", metavar="문서열쇠",
+                   help="문서함(ECM) 문서를 문서함 첨부로 붙인다(여러 번) — 16 자리 열쇠. 지난 판 열쇠면 지금 판을 붙인다")
     q.add_argument("--detach", action="append", metavar="첨부이름", help="뺄 첨부의 이름(여러 번) — 저장된 판의 첨부 이름 그대로")
     for field, word in FIELD_WORDS_PEOPLE.items():
         q.add_argument(f"--{field}-group", action="append", metavar="[갈래:]이름",

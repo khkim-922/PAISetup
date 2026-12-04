@@ -190,9 +190,15 @@
   이것이다. 링크 글은 열쇠만으로 지을 수 있는 꼴이지만 서버 기록(사용 로그 · 임시 파일)을 안 가렸다.
   잴 것 — 시험 문서로 두 번 불러 `SERVER_FILE_NAME` 의 시각 마디가 매번 새로 서나 보고, 그 링크를 다른 사람이 열 때 권한 검사를 받나
   (역할자에 없는 사람)를 본다. 화면의 답 글이 「타시스템 첨부 시 역할자에 추가하시기 바랍니다」 다 — 링크만으로는 안 열린다
-- **메일로 첨부하기** — 읽음: 문서마다 `InterfaceContentAttachFile-service&mailAttachHtml=true&MS_OBJECT_ID=&SYSID=pcpma|pcfma&ACTID=attach` →
-  `SERVER_FILE_NAME` 들을 모아 `&mailAttach=true&ServerFullPath=` → 답 `url`(웹메일 쓰기 창)을 연다 · 사용 로그
-  `CreateLog-service&eventType=ATTACH…`. 받는 사람 · 본문은 company-mail 이 든다 — 두 스킬 사이 어디서 잇나는 부모가 정한다
+- **메일로 첨부하기** — 쟀다(회사 PC · 한 문서 · 두 걸음을 차례로): 첫 걸음 `InterfaceContentAttachFile-service&mailAttachHtml=true&MS_OBJECT_ID=<지금 판 열쇠>&SYSID=pcfma&ACTID=attach`
+  (GET) → `RTN_VALUE` 참 · `SERVER_FILE_NAME`(`/WAS/ECMTEMP/<월>/<일>/<년>/MAILATTACH/<문서 이름>(<꼴>_<크기>KB).html`) ·
+  `ATTACH_FILE_NAME`(그 이름) · `OBJECT_ID`. 이 서비스의 답 머리는 `RTN_VALUE` · `MSG_CODE` · `MSG_DESC` 다(`MB_` 가 없다). 그 쪽지는 웹으로
+  안 받아진다(`/ECM/WAS/ECMTEMP/…` 는 쪽지가 아니라 빈 화면을 낸다). 둘째 걸음 `&mailAttach=true&ServerFullPath=<쪽지 자리들 | 로>` (GET) →
+  `url` — 그 쪽지를 붙인 **빈 임시메일이 쓰는 사람의 메일함에 선** 편집 화면 주소다(받는 사람 · 제목 · 글 없음). 그 임시메일은 임시보관함
+  보기에 바로 안 잡혀도 `/0/<unid>/$FILE/<쪽지 이름>` 으로 쪽지가 받아지고, 쪽지 `<title>` 과 본문 링크의 `OBJECTID` 가 첫 걸음에 준 지금 판
+  열쇠다. 그 쪽지를 새 메일에 보통 첨부로 올리면 웹메일이 문서함 첨부로 알아본다(메일 손 `attachment` 가 그 열쇠를 낸다). 화면은 둘째
+  걸음 뒤 `CreateLog-service&eventType=ATTACH…` 로 사용 로그를 남긴다 — 손은 안 남긴다. 웹메일 [추가] 단추는 웹 코드로는 파일 고르기
+  창만 열고, 「컨텐츠 첨부」 창은 이 PC 의 문서함 에이전트가 띄운다(디버그 포트의 탭이 아니다)
 - **PC 에 저장(작업방 내리기)** — 읽음: `DownWorkPlace-service&MS_OBJECT_ID=<열쇠>[&isDecrypt=T]` 뒤 에이전트 웹소켓. `read` 가 이미
   에이전트로 받는다(`VIEW`) — 다른 점은 받은 파일이 사람의 PC 작업방에 남는 것이다. 다운로드 로그가 남는다
 

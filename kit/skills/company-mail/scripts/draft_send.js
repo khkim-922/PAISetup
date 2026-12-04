@@ -10,11 +10,13 @@
 //                                                     여는 화면(reuse 는 보낸 메일의 [재사용]), draft 는 임시메일의 편집 화면이다. 못 할 까닭(넣은 글 자리가 없다 · 조각이
 //                                                     한 번이 아니다 · 주소록에 없다)을 다 가린 뒤에야 화면을 건드리고, 하나라도 걸리면
 //                                                     아무 칸도 안 고치고 종료 2. 임시메일의 unid · 저장한 판 · 그 열쇠를 낸다
-//   ops — {subject?, body?(HTML), swaps?[[옛 글, 새 글]…], people?{to?, cc?, bcc?: [주소…]}, replace?[to|cc|bcc…], depts?{부서 주소: 부서 이름},
+//   ops — {subject?, body?(HTML), swaps?[[옛 글, 새 글]…], inserts?[[조각, HTML, 몇째?]…], cuts?[[시작 조각, 끝 조각, 몇째?]…], people?{to?, cc?, bcc?: [주소…]}, replace?[to|cc|bcc…], depts?{부서 주소: 부서 이름},
 //          attach?[파일 경로…], detach?[첨부 이름…], groups?{to?, cc?, bcc?: [{key, name}…]},
 //          options?{urgent?, no_forward?, one_by_one?: bool, send_at?: 'YYYY-MM-DD HH:MM' | ''}}
 //     people 은 그 칸에 더하고 replace 에 든 칸은 먼저 비운다 · depts 에 든 주소는 조직 하나로 넣는다. body 의 자리는 출발마다 다르다(STARTS 의
-//     body). swaps 는 본문 글자에서 한 번만 나오는 조각을 그 글자 자리에서만 바꾼다 — 서명 · 인용 · 서식은 그대로다.
+//     body). swaps 는 본문 글자에서 한 번만 나오는 조각을 그 글자 자리에서만 바꾼다 — 서명 · 인용 · 서식은 그대로다. inserts 는 본문 글자에서
+//     한 번만 나오는 조각이 든 문단(가장 가까운 블록) 바로 뒤에 HTML 을 넣는다 — 사람이 쓴 본문의 원하는 자리에 꾸민 글을 끼운다. 같은 자리에
+//     다시 끼우면 앞서 끼운 덩이를 간다. cuts 는 시작 조각의 문단부터 그 뒤 처음 나오는 끝 조각의 문단까지 뺀다. 몇째를 주면 그 번째 조각이다.
 //     attach 는 첨부 칸에 더하고(같은 이름이 칸에 있으면 멈춘다), detach 는 그 이름의 저장된 첨부(꼭 하나)를 뺀다. 임시메일 · 재사용은
 //     저장된 본문의 <style> 을 지켜 저장한다. 쓰는 사람이 연 화면에서 바꾸기 시작한 뒤에 멈추면 그 말을 오류 글에 붙인다.
 //     groups 는 배포그룹을 그룹째(열쇠 하나) 그 칸에 더한다 — 고름 창의 [배포그룹] 탭과 같은 토큰이다. options 는 메일속성 체크 칸을
@@ -55,6 +57,7 @@ const SAVED_ASK = /^임시저장이 완료되었습니다/;
 // 넣은 글을 감싼 div 의 id 머리 — 임시메일을 다시 고칠 때 이 자리만 갈아 끼운다. 새 메일을 저장하는 쪽(mail.py)이 이 줄을 읽어
 // 같은 표지를 단다 — ⚠ 줄의 꼴(const TEXT_MARK = '…')을 바꾸면 mail.py 의 TEXT_MARK_IN_HAND 도 함께 바꾼다
 const TEXT_MARK = 'cm-text-';
+const ADD_MARK = 'cm-add-';   // 끼운 덩이의 id 머리 — 같은 자리에 다시 끼우면 그 덩이를 간다
 const PEOPLE_FIELDS = {to: 'send_to', cc: 'copy_to', bcc: 'bcopy_to'};   // ops 의 받는 사람 칸 → 편집 화면의 받는 사람 칸 id
 const SAVE_SECONDS = 60;           // [임시저장] 뒤 저장 답을 기다리는 시한 — 전달의 첨부를 다시 싣는 데 든다
 const BODY_SECONDS = 10;           // 편집기가 넣은 글을 그리기를 기다리는 시한 — setBodyValue 는 늦게 든다
@@ -234,11 +237,16 @@ const innerBody = h => {
 };
 
 // 본문의 새 판을 짓는다 — 편집기는 안 건드린다. 화면 안에서도 검사에서도 같은 함수가 돌아(문자열로 실어 보낸다) 바깥 이름을 안 쓴다.
-// ``html`` 은 편집기의 본문 HTML(getHTML), ``spec`` 은 {place, piece, mark, prefix, swaps}. 지으면 {html: body 안, text: 보이는 글자},
-// 못 지으면 {why} 다. 조각 바꾸기가 먼저고 넣을 글이 그 뒤다 — 조각은 원래 본문을 가리키는 말이다.
+// ``html`` 은 편집기의 본문 HTML(getHTML), ``spec`` 은 {place, piece, mark, prefix, swaps, inserts, cuts, addMark, addPrefix} — addMark 는
+// 이번에 끼운 덩이의 id 머리, addPrefix 는 앞서 끼운 덩이를 알아보는 머리다(안 주면 다시 끼울 때 덩이가 하나 더 선다). 지으면 {html: body 안, text: 보이는 글자},
+// 못 지으면 {why} 다. 조각 바꾸기가 먼저고 넣을 글이 그 뒤다 — 조각은 원래 본문을 가리키는 말이다(끼울 자리의 조각도 바꾸기 전에 고른다).
 // - body 태그 없는 조각이면 맨 앞의 <style> 을 파서가 head 로 옮긴다 — 본문의 서식이라 새 판 앞에 되돌려 싣는다
 // - swaps: 조각은 보이는 글자(style · script 밖)에서 공백을 너그럽게 맞춰 **꼭 한 번** 나와야 하고, 한 글자 마디 안에 들어야 한다 —
 //   마디 안의 글자만 바꾸니 태그 · 서식 · 그림은 그대로다. 마디를 걸친 조각(굵게 · 링크 경계)은 고르지 않고 멈춘다
+// - inserts: 조각은 swaps 와 같은 규칙(몇째를 주면 그 번째)으로 고르고, 그 마디를 품은 가장 가까운 블록(p · div · li · td · 제목 · 인용)
+//   바로 뒤에 HTML 을 세운다. 블록 바로 뒤가 앞서 끼운 덩이(addPrefix 머리의 id)면 그 덩이를 간다 — 다시 돌려도 두 벌이 안 선다
+// - cuts: 두 조각을 함께 품은 가장 가까운 블록 아래에서 시작 조각을 든 자식부터 끝 조각(시작 조각이 끝난 뒤 처음)을 든 자식까지 뺀다 —
+//   시작 앞의 글은 남는다. 뺄 자리 안의 조각을 바꾸거나 그 뒤에 끼우려 하면 멈춘다. 한 문단 뒤에는 한 덩이만 끼운다
 // - place top: 넣을 글을 표지 div 로 감싸 본문 맨 앞(서명 · 인용 앞)에 세운다
 // - place mark: 넣은 글의 자리를 간다 — 본문의 첫 표지이고 **그 앞에 다른 글이 없을 때만** 그것이다. 표지는 인용한 옛 메일에도 들 수
 //   있어(이 손으로 보낸 메일에 웹메일에서 직접 쓴 답장) 앞에 글이 있는 표지를 고르면 인용을 갈아 끼운다
@@ -252,21 +260,63 @@ function rebody(html, spec) {
     for (let n = walk.nextNode(); n; n = walk.nextNode()) if (!/^(STYLE|SCRIPT|TITLE)$/.test(n.parentNode.nodeName)) out.push(n);
     return out;
   };
+  // 조각 하나를 본문 글자에서 고른다 — {node, index, length, at}(그 글자 마디 · 마디 안 자리 · 길이 · 본문 글자 안 자리) 또는 {why}.
+  // ``nth`` 는 몇째(1 부터)인가 — 안 주면 꼭 한 번 나와야 한다. ``after`` 를 주면 본문 글자의 그 자리 뒤에서 처음 나오는 것이다
+  const find = (from, nth, after) => {
+    const words = String(from).trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return {why: '조각이 비었다'};
+    const pattern = words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+    let at = 0;
+    const spans = shown().map(n => { const s = at; at += n.data.length; return [n, s, at]; });
+    const all = spans.map(([n]) => n.data).join('');
+    const hits = [...all.matchAll(new RegExp(pattern, 'g'))].filter(m => after == null || m.index >= after);
+    if (!hits.length) return {why: `「${from}」 이 본문 글자에 없다 — 화면에 보이는 글자 그대로, 한 문단 안의 조각을 준다`};
+    const once = nth == null && after == null;
+    if (once && hits.length > 1) return {why: `「${from}」 이 본문 글자에 ${hits.length} 번 나온다 — 앞뒤 글을 더 붙여 한 번만 나오는 조각을 주거나 몇째인지 준다`};
+    const m = hits[(nth || 1) - 1];
+    if (!m) return {why: `「${from}」 의 ${nth} 번째가 없다 — ${hits.length} 번 나온다`};
+    const span = spans.find(([, s, e]) => m.index >= s && m.index + m[0].length <= e);
+    if (!span) return {why: `「${from}」 이 서식 경계(굵게 · 색 · 링크)를 걸쳐 있다 — 경계 안의 더 짧은 조각을 준다`};
+    return {node: span[0], index: m.index - span[1], length: m[0].length, at: m.index};
+  };
   // 조각 하나를 바꾼다 — 못 바꾸면 그 까닭, 바꿨으면 null
   const swap = (from, to) => {
-    const words = String(from).trim().split(/\s+/).filter(Boolean);
-    if (!words.length) return '바꿀 조각이 비었다';
-    const pattern = words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
-    const nodes = shown();
-    const hits = (nodes.map(n => n.data).join('').match(new RegExp(pattern, 'g')) || []).length;
-    if (!hits) return `「${from}」 이 본문 글자에 없다 — 화면에 보이는 글자 그대로, 한 문단 안의 조각을 준다`;
-    if (hits > 1) return `「${from}」 이 본문 글자에 ${hits} 번 나온다 — 앞뒤 글을 더 붙여 한 번만 나오는 조각을 준다`;
-    const one = new RegExp(pattern);
-    const node = nodes.find(n => one.test(n.data));
-    if (!node) return `「${from}」 이 서식 경계(굵게 · 색 · 링크)를 걸쳐 있다 — 경계 안의 더 짧은 조각을 준다`;
-    const m = node.data.match(one);
-    node.data = node.data.slice(0, m.index) + String(to) + node.data.slice(m.index + m[0].length);
+    const {node, index, length, why} = find(from);
+    if (why) return why;
+    node.data = node.data.slice(0, index) + String(to) + node.data.slice(index + length);
     return null;
+  };
+  // 마디를 품은 가장 가까운 블록 — 웹메일 편집기는 글을 span 으로 싸서, 서식 마디가 아니라 문단이 자리다
+  const BLOCK = /^(P|DIV|LI|TD|TH|H[1-6]|BLOCKQUOTE|PRE|TABLE|UL|OL)$/;
+  const blockOf = node => {
+    let el = node.parentNode;
+    while (el && el !== doc.body && !BLOCK.test(el.nodeName)) el = el.parentNode;
+    return el;
+  };
+  const firstReal = el => { let c = el.firstChild; while (c && c.nodeType === 3 && !c.data.trim()) c = c.nextSibling; return c; };
+  const lastReal = el => { let c = el.lastChild; while (c && c.nodeType === 3 && !c.data.trim()) c = c.previousSibling; return c; };
+  // 뺄 자리 — 두 조각을 함께 품은 가장 가까운 블록 아래에서, 시작 조각을 든 자식부터 끝 조각을 든 자식까지의 형제들. 두 조각이 한
+  // 블록 안이면 그 블록이다. 그 형제들이 부모의 글을 다 들면 부모째 뺀다 — 끼운 덩이 하나를 뺄 때 빈 껍데기가 안 남는다. 못 고르면 {why}
+  const rangeOf = (from, to, nth) => {
+    const a = find(from, nth);
+    if (a.why) return {why: a.why};
+    // 끝 조각은 시작 조각이 끝난 뒤에서 처음 나오는 것이다 — 시작 조각과 같은 글이면 그 문단 하나다
+    const same = String(to).trim().split(/\s+/).join(' ') === String(from).trim().split(/\s+/).join(' ');
+    const b = same ? a : find(to, null, a.at + a.length);
+    if (b.why) return {why: `${b.why} — 끝 조각은 시작 조각이 끝난 뒤에서 처음 나오는 것을 고른다`};
+    let top = blockOf(a.node);
+    while (top !== doc.body && !top.contains(b.node)) top = blockOf(top);
+    const childOf = n => { while (n.parentNode !== top) n = n.parentNode; return n; };
+    let first, last;
+    if (top !== doc.body && top === blockOf(a.node) && top === blockOf(b.node)) first = last = top;
+    else { first = childOf(a.node); last = childOf(b.node); }
+    let parent = first.parentNode;
+    while (parent !== doc.body && first === firstReal(parent) && last === lastReal(parent)) {
+      first = last = parent; parent = parent.parentNode;
+    }
+    const els = [];
+    for (let el = first; el; el = el.nextSibling) { els.push(el); if (el === last) break; }
+    return {els};
   };
   // 넣을 글을 세운다 — top 은 표지 div 로 감싸 본문 맨 앞에, mark 는 앞에 다른 글이 없는 첫 표지 자리에. 못 세우면 그 까닭, 세웠으면 null
   const put = () => {
@@ -286,11 +336,44 @@ function rebody(html, spec) {
     return null;
   };
   // 글자 뽑기 — 보이는 글자를 빈칸 하나로 펴서
-  const text = () => shown().map(n => n.data).join('').replace(/[\s​﻿]+/g, ' ').trim();
+  const text = () => shown().map(n => n.data).join('').replace(/[\s\u200b\ufeff]+/g, ' ').trim();
+  // 자리는 다 바꾸기 전 본문에서 고른다 — 조각은 원래 본문을 가리키는 말이다
+  const cuts = [];
+  for (const [from, to, nth] of spec.cuts || []) {
+    const {els, why} = rangeOf(from, to, nth);
+    if (why) return {why};
+    cuts.push(...els);
+  }
+  const cutOff = n => cuts.some(c => c === n || c.contains(n));
+  // 끼울 자리마다 앞서 끼운 덩이(바로 뒤 형제 · addPrefix 머리의 id)를 바꾸기 전 본문에서 정해 둔다 — 빼기가 형제를 옮긴 뒤에 보면
+  // 남의 문단 덩이를 갈아 끼운다
+  const spots = [];
+  for (const [from, piece, nth] of spec.inserts || []) {
+    const {node, why} = find(from, nth);
+    if (why) return {why};
+    const el = blockOf(node);
+    if (cutOff(el)) return {why: `「${from}」 이 든 문단을 빼면서 그 뒤에 끼우려 했다 — 끼울 자리를 뺄 자리 밖에서 준다`};
+    if (spots.some(([e]) => e === el)) return {why: `「${from}」 이 든 문단에 이미 끼울 글이 있다 — 한 문단 뒤에는 한 덩이만 끼운다(글을 한 파일로 합친다)`};
+    const next = el === doc.body ? doc.body.firstElementChild : el.nextElementSibling;
+    const old = next && spec.addPrefix && String(next.id).startsWith(spec.addPrefix) && !cutOff(next) ? next : null;
+    spots.push([el, piece, old]);
+  }
   for (const [from, to] of spec.swaps || []) {
+    const hit = find(from);
+    if (!hit.why && cutOff(hit.node)) return {why: `「${from}」 이 뺄 자리 안에 있다 — 바꿀 조각을 뺄 자리 밖에서 준다`};
     const why = swap(from, to);
     if (why) return {why};
   }
+  for (const el of cuts) el.remove();
+  // 끼운 덩이에는 표지(ADD 머리)를 단다 — 같은 자리에 다시 끼우면 덧붙지 않고 그 덩이를 간다
+  spots.forEach(([el, piece, old], i) => {
+    if (old) { old.innerHTML = piece; return; }
+    const box = doc.createElement('div');
+    if (spec.addMark) box.id = `${spec.addMark}${i}`;
+    box.innerHTML = piece;
+    if (el === doc.body) doc.body.prepend(box);
+    else el.parentNode.insertBefore(box, el.nextSibling);
+  });
   const why = spec.piece != null ? put() : null;
   if (why) return {why};
   return {html: hoisted + doc.body.innerHTML, text: text()};
@@ -299,7 +382,7 @@ const BODY_NOW = "(_PWEC.getHTML() || '')";
 
 // 지은 본문(rebody 의 답)을 편집기에 넣는다 — 편집기가 늦게 그려서 다 섰나를 본 뒤에 돌아온다. ``mark`` 가 있으면 그 표지가 서기를, 없으면
 // 판이 바뀌기를 기다린다 — 글자를 맞추면 편집기가 엔티티를 다시 쓴 판 · 그림만 든 글을 못 가린다. ``check`` 면 선 판의 보이는 글자가 지은
-// 판과 같은지까지 본다 — 조각이 엉뚱한 자리에 선 판은 저장하지 않는다
+// 판과 같은지까지 본다(빈칸은 빼고) — 조각이 엉뚱한 자리에 선 판은 저장하지 않는다
 async function putBody(ev, built, mark, check) {
   const before = await ev('_PWEC.getHTML()');
   await ev(`_PWEC.setBodyValue(${JSON.stringify(built.html)}); 1`);
@@ -307,8 +390,12 @@ async function putBody(ev, built, mark, check) {
   if (!(await waitFor(BODY_SECONDS, async () => drawn(await ev('_PWEC.getHTML()'))))) {
     throw fail(EXIT.FAIL, `편집기에 고친 본문이 ${BODY_SECONDS} 초 안에 안 섰다 — 저장하지 않았다`);
   }
-  if (check && (await ev(`(${rebody})(${BODY_NOW}, {}).text`)) !== built.text) {
-    throw fail(EXIT.FAIL, '편집기에 선 본문의 글자가 지은 판과 다르다 — 저장하지 않았다. 띄운 편집 화면에서 본다');
+  // 빈칸은 안 견준다 — 편집기는 받은 판을 다시 쓰며 블록 사이에 줄바꿈을 넣어(실측 · 끼운 글) 「다.각」 이 「다. 각」 으로 읽힌다
+  const bare = t => String(t).replace(/\s+/g, '');
+  if (check && bare(await ev(`(${rebody})(${BODY_NOW}, {}).text`)) !== bare(built.text)) {
+    // 옛 본문을 되돌려 놓는다 — 쓰는 사람이 연 화면에 고친 판이 남으면 다음 부름이 그 위에 또 끼운다
+    await ev(`_PWEC.setBodyValue(${JSON.stringify(before)}); 1`);
+    throw fail(EXIT.FAIL, '편집기에 선 본문의 글자가 지은 판과 다르다 — 본문을 되돌리고 저장하지 않았다. 띄운 편집 화면에서 본다');
   }
 }
 
@@ -480,13 +567,15 @@ async function editDraft(cdp, unid, rest) {
   const pairs = Object.entries(PEOPLE_FIELDS).flatMap(([k, id]) => (ops.people?.[k] || []).map(a => [id, a]));
   const clear = (ops.replace || []).map(k => PEOPLE_FIELDS[k]).filter(Boolean);
   const swaps = ops.swaps || [];
+  const inserts = (ops.inserts || []).map(([from, h, nth]) => [from, innerBody(h), nth]);
+  const cuts = ops.cuts || [];
   const piece = typeof ops.body === 'string' ? innerBody(ops.body) : null;
   const attach = ops.attach || [], detach = ops.detach || [];
   const groups = Object.entries(PEOPLE_FIELDS).flatMap(([k, id]) => (ops.groups?.[k] || []).map(g => [id, g]));
   const options = ops.options || {};
   const bad = Object.keys(options).filter(k => !(k in OPTION_BOXES) && k !== 'send_at');
   if (bad.length) throw fail(EXIT.FAIL, `모르는 메일속성: ${bad.join(', ')}`);
-  if (!start.fresh && ops.subject == null && piece === null && !swaps.length && !pairs.length && !clear.length && !attach.length
+  if (!start.fresh && ops.subject == null && piece === null && !swaps.length && !inserts.length && !cuts.length && !pairs.length && !clear.length && !attach.length
       && !detach.length && !groups.length && !Object.keys(options).length) {
     throw fail(EXIT.FAIL, '임시메일 고치기는 바꿀 것을 하나는 받는다');
   }
@@ -499,8 +588,9 @@ async function editDraft(cdp, unid, rest) {
     });
     const draft = start.fresh ? await ev('_form.info.unid') : unid;
     const mark = TEXT_MARK + crypto.randomBytes(6).toString('hex');
-    const built = piece !== null || swaps.length
-      ? await ev(`(${rebody})(${BODY_NOW}, ${JSON.stringify({place: start.body, piece, mark, prefix: TEXT_MARK, swaps})})`) : null;
+    const addMark = ADD_MARK + crypto.randomBytes(6).toString('hex') + '-';
+    const built = piece !== null || swaps.length || inserts.length || cuts.length
+      ? await ev(`(${rebody})(${BODY_NOW}, ${JSON.stringify({place: start.body, piece, mark, prefix: TEXT_MARK, swaps, inserts, cuts, addMark, addPrefix: ADD_MARK})})`) : null;
     if (built && built.why) throw fail(EXIT.MISSING, `${built.why}. 저장하지 않았다`);
     const files = JSON.parse(await ev(FILES_NOW));
     const gone = detach.filter(n => files.filter(f => f.name === n && f.status === 'complete').length !== 1);
@@ -510,7 +600,7 @@ async function editDraft(cdp, unid, rest) {
     const clash = attach.map(p => require('path').basename(p))
       .filter(n => detach.includes(n) || files.some(f => f.name === n && f.status !== 'remove'));
     if (clash.length) throw fail(EXIT.MISSING, `첨부 칸에 같은 이름의 파일이 이미 있다: ${clash.join(', ')}. 저장하지 않았다 — 같은 이름으로 갈려면 detach 로 빼서 저장한 뒤 다시 붙인다`);
-    const css = [...(start.styles ? await ev(STORED_STYLES(unid), READY_SECONDS) : []), ...(piece !== null ? stylesOf(piece) : [])];
+    const css = [...(start.styles ? await ev(STORED_STYLES(unid), READY_SECONDS) : []), ...(piece !== null ? stylesOf(piece) : []), ...inserts.flatMap(([, h]) => stylesOf(h))];
     const blocked = Object.keys(options).length ? await ev(CHECK_OPTIONS(options)) : '';
     if (blocked) throw fail(EXIT.MISSING, `${blocked}. 저장하지 않았다`);
     // 여기부터 화면을 바꾼다 — 쓰는 사람이 연 화면이면 저장 전에 멈춰도 바꾼 것이 남고, 웹메일의 자동저장이 그것을 실을 수 있다
@@ -521,7 +611,7 @@ async function editDraft(cdp, unid, rest) {
     const refused = Object.keys(options).length ? await ev(SET_OPTIONS(options)) : '';
     if (refused) throw fail(EXIT.FAIL, `${refused}. 저장하지 않았다`);
     if (attach.length) await attachFiles(cdp, ed, ev, attach);
-    if (built) await putBody(ev, built, piece !== null ? mark : null, swaps.length > 0);
+    if (built) await putBody(ev, built, piece !== null ? mark : null, swaps.length > 0 || inserts.length > 0 || cuts.length > 0);
     if (css.length) await ev(KEEP_STYLES(css));
     for (const n of detach) if (!(await ev(DETACH(n)))) throw fail(EXIT.FAIL, `첨부 「${n}」 를 못 뺐다 — 저장하지 않았다`);
     if (ops.subject != null) await ev(`document.forms[0].Subject.value = ${JSON.stringify(ops.subject)}; 1`);

@@ -1942,6 +1942,27 @@ def cmd_link(args, ecm: Ecm) -> int:
     return EXIT_OK
 
 
+def cmd_mail_attach(args, ecm: Ecm) -> int:
+    """⚠ 메일함을 바꾼다 — 화면의 「메일로 첨부하기」 와 같이 문서들의 지금 판을 가리키는 쪽지를 붙인 새 임시메일을 쓰는 사람의
+    메일함에 짓는다(안 나간다). 그 임시메일의 번호를 내어 메일 손이 받는 사람 · 글을 얹게 한다. 준 열쇠가 지난 판이면 지금 판으로 간다."""
+    current: dict[str, None] = {}   # 지금 판 열쇠 — 한 문서의 여러 판 열쇠를 줘도 쪽지는 하나다
+    for given in dict.fromkeys(args.object_ids):
+        now = ecm.current_key(given)
+        if older_key(given, now):
+            print(f"{given} 는 지난 판이다 — 지금 판({now} · 판 {ecm.version(now) or '?'})을 붙인다")
+        current[now.lower()] = None
+    notes = [ecm.mail_note(now) for now in current]
+    url = ecm.mail_draft(notes)
+    unid = re.search(r"/0/([0-9A-Fa-f]{32})\?", url).group(1).upper()
+    for note in notes:
+        print(f"쪽지: {note.name} · 판 열쇠 {note.object_id}")
+    print(f"임시메일: {unid} — 쪽지 {len(notes)} 개를 붙인 빈 임시메일을 임시보관함에 지었다(받는 사람 · 제목 · 글 없음 · 안 나갔다)")
+    print(f"다음: 스킬 company-mail 의 draft draft {unid} … 로 받는 사람 · 제목 · 글을 얹는다")
+    if args.json:
+        print(json.dumps({"unid": unid, "notes": [{"name": n.name, "object_id": n.object_id} for n in notes]}, ensure_ascii=False))
+    return EXIT_OK
+
+
 def older_link_words(now: str) -> None:
     """준 열쇠가 지난 판이라 지금 판의 링크를 짓는다는 머리."""
     print(f"준 열쇠는 지난 판이다 — 지금 판({now})의 링크를 짓는다")
@@ -2611,6 +2632,7 @@ PASSES = {
 
 ARGS = {
     "object_id": (("object_id",), dict(help="문서 열쇠(16 자리 hex) — list · 메일 · 게시판의 문서함 첨부가 낸다")),
+    "object_ids": (("object_ids",), dict(nargs="+", metavar="object_id", help="문서 열쇠들(16 자리 hex) — 지난 판 열쇠면 지금 판을 붙인다")),
     "search": (("--search",), dict(default="", help="찾을 낱말(화면의 찾기 칸)")),
     "period": (("--period",), dict(default=DEFAULT_PERIOD, choices=PERIODS,
                                    help=f"기간 — 화면의 기간 필터 값(1년은 12M · 전체는 ALL). 기본 {DEFAULT_PERIOD}")),
@@ -2778,6 +2800,9 @@ FINGERS = {
     "latest": Finger("문서", "옛 열쇠(메일 · 게시판에 남은 지난 판) → 지금 판의 열쇠", ("object_id",), cmd_latest),
     "link": Finger("문서", "문서의 보기 링크 — 화면의 「URL 복사」 꼴을 지금 판의 열쇠로 짓는다(서버에 임시 파일을 안 짓는다). 권한이 있는 "
                    "사람에게만 열린다", ("object_id",), cmd_link),
+    "mail-attach": Finger("문서", "메일로 첨부하기 — 문서들의 지금 판을 가리키는 쪽지를 붙인 빈 임시메일을 내 메일함에 짓는다(안 나간다 · "
+                          "받는 사람 · 글은 company-mail 의 draft draft 가 얹는다)", ("object_ids", "json"), cmd_mail_attach, mutating=True,
+                          check=lambda a: [_object_id(k) for k in a.object_ids]),
     "can": Finger("문서", "그 문서에 지금 할 수 있는 것 — 잠금(누가) · 우클릭 메뉴의 켜진 것 · 꺼진 것", ("object_id",), cmd_can),
     "notices": Finger("문서", "ECM 알림 숫자 — 받은 · 보낸 권한 · 보안등급 · 검토 요청", (), cmd_notices),
     "access": Finger("문서", "문서에 걸린 권한(편집 · 복사 · 읽기) 명단", ("object_id",), cmd_access),
