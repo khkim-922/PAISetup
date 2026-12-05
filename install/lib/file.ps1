@@ -66,7 +66,7 @@ function Read-RunValues([string]$Kit, [string]$Passed, [string]$TypedUrl) {
 # ⚠ 한 줄이라도 꼴에 안 맞으면 표 전체를 버린다 — 틀린 줄만 빼고 옮기면 남은 줄이 다른 무게의 모델을 그 자리 값에 심는다.
 function Read-ModelTable([string]$Path) {
   $sites   = @('inside', 'outside')
-  $tools   = @('claude', 'codex', 'agy')
+  $tools   = @('claude', 'codex', 'agy', 'local')
   $weights = @('deep', 'errand', 'fallback')
   $none    = '-'
   $empty   = @{ Agy = @{ inside = [ordered]@{}; outside = [ordered]@{} }; Codex = @{ inside = [ordered]@{}; outside = [ordered]@{} }; Why = $null }
