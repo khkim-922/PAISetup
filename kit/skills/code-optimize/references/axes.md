@@ -147,7 +147,10 @@ comments kept only for a caller that no longer exists — list what is kept for 
 
 **O. The caller's path.** For the two to four things callers most often ask of the bundle: the calls made and the texts read
 today, counted, not guessed — and which seam forces a call (a value the caller copies by hand, something looked up again that
-an earlier answer already held, a text opened only to find one name).
+an earlier answer already held, a text opened only to find one name). A forced call is removed at its seam — answer in the
+shape the next command takes, reuse what an earlier answer held. Merging fingers the model already composes into one command,
+or moving a judgment that needs context into a hand as a fixed rule, is not a finding's fix: the hand returns the material for
+the judgment (a table, candidate rows, the next step) and the model decides.
 
 ## Report — what this ruler adds to your kind file's report
 

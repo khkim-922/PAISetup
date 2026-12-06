@@ -22,7 +22,7 @@
 | 조각 | 맡은 일 | 싣는 곁 조각 | 다른 스킬에서 싣는 것 |
 |---|---|---|---|
 | `company_ecm.py` · 입구 | 스킬 company-ecm 의 얇은 명령 — 형제 스킬 ep-login 의 받는 손으로 사내 세션을 맞춘 뒤 곁의 ECM 손(``ecm.py``)을 부른다. | `ecm` | — |
-| `ecm.py` · 입구 | 사내 문서함(ECM)에서 문서를 찾고 읽고, 사람이 확인한 한 편은 편집해 다음 판으로 올리거나 새 문서로 올리고, 문서의 권한을 주고 거두는 손. 표준 라이브러리와 곁의 ``ecm_base.py``(값 · 예외 · 기록의 꼴) · ``ecm_server.py``(서버 이음) · ``ecm_agent.py``(에이전트 이음) · ``default_app.py`` · ``office_doc.ps1``(``close_view.ps1`` · ``change_doc.ps1`` 이 싣는다) · ``close_acrobat.ps1`` · ``checkin_window.ps1``, 형제 스킬 ep-login 의 ``ep_session.py``(스킬 홈에 나란히 깔린 ``../../ep-login/scripts/``)를 쓴다. | `default_app` · `ecm_agent` · `ecm_base` · `ecm_server` | ep-login 의 `ep_command` · `ep_session` |
+| `ecm.py` · 입구 | 사내 문서함(ECM)에서 문서를 찾고 읽고, 사람이 확인한 한 편은 편집해 다음 판으로 올리거나 새 문서로 올리고, 문서의 권한을 주고 거두는 손. 표준 라이브러리와 곁의 ``ecm_base.py``(값 · 예외 · 기록의 꼴) · ``ecm_server.py``(서버 이음) · ``ecm_agent.py``(에이전트 이음) · ``default_app.py`` · ``close_view.ps1`` · ``close_acrobat.ps1`` · ``checkin_window.ps1``, 형제 스킬 ep-login 의 ``ep_session.py``(스킬 홈에 나란히 깔린 ``../../ep-login/scripts/``)와 drm-office-read 의 입히는 손 ``change_doc.ps1`` 을 쓴다. | `default_app` · `ecm_agent` · `ecm_base` · `ecm_server` | ep-login 의 `ep_command` · `ep_session` |
 | `ecm_agent.py` | PC 의 ECM 에이전트와 주고받는 손 — 웹소켓 한 줄로 받기 · 편집취소 · 올림을 맡기고 받은 파일이 다 쓰이기를 기다린다. | `ecm_base` | — |
 | `ecm_server.py` | ECM 서버 하나와 주고받는 손 — 요청마다 서버에 닿기 전에 잰 꼴에 대어 막고(읽기 ``guard`` · 바꾸는 GET ``_guard_edit`` · POST ``POST_SHAPES``), 보내고, 답을 푼다. | `ecm_base` | ep-login 의 `ep_command` · `ep_session` |
 | `default_app.py` | 확장자의 기본 앱(Windows 「항상 이 앱 사용」)을 보고, 비어 있을 때만 깔린 앱으로 채우는 손 — 표준 라이브러리만 쓰는 파일 하나. | — | — |
@@ -42,19 +42,14 @@
             - `Changes` — 편집 패스의 바꿀 것 — 한 부름에 묶는다.
               - `Changes.empty` — 고칠 조각도 넣을 파일도 갈아 끼울 파일도 없나.
               - `Changes.swap_flag` — 갈아 끼우는 판이면 그 깃발(``--rebuild-from`` · ``--sheets-from``), 아니면 빈 글자 — 멈춘 판의 말 · 다시 부르는 길이 이것으로 갈린다.
-              - `Changes.plain_files` — 받은 평문 파일을 바꿀 것(``EDIT_CHANGES`` 의 열쇠)마다 — (("insert", 넣을 파일들), ("rebuild", 갈아 끼울 파일 0 · 1 개), ("sheets", 시트를 갈아 끼울 파일 0 · 1 개)). 파일을 가리는 손이 함께 쓰고, 말은 ``PLAIN_WORD`` 가 든다.
+              - `Changes.ops` — 입히는 손(drm-office-read 의 ``change_doc.ps1``)이 받는 ops — 파일은 전체 경로로.
           - ↑ `ecm_base.ArgsError`
-          - `check_change_shape` — 바꿀 것 가운데 문서의 꼴을 몰라도 가릴 수 있는 것 — 빈 조각 · 줄바꿈 · 같은 글 · 조각끼리 겹침 · 넣을 · 갈아 끼울 파일이 있나 · 자리(``--after``) · 갈아 끼우기를 홀로 줬나. 서버 · 문서 없이 돌아 명령줄이 세션보다 먼저 부른다(``precheck``). 못 할 까닭이 있으면 ``ArgsError``.
-            - ↑ `ecm_base.ArgsError`
           - `checkout_file` — 에이전트가 그 문서를 편집으로 받은 파일인가 — <받는 자리>\<계정>\CHECKOUT\<시각 번호>\<이름에 그 문서 열쇠>. 아니면 ``EcmError``. 편집 패스는 여러 부름을 건너므로 모델이 이 경로를 들고 다닌다 — 손이 부를 때마다 다시 잰다.
             - `ecm_base.agent_docs_root` — 에이전트가 받은 파일을 두는 자리 — 환경변수 ``ECM_DOCS_ROOT``, 비었으면 ``DEFAULT_DOCS_ROOT``(``DRM_PLACES_FILE``). 스킬 drm-office-read 의 읽는 부품(``Get-EcmDocsRoot``)과 DRM 길잡이 훅이 같은 차례 · 같은 값 파일로 읽어 그 자리 밑의 파일을 등급 문 밖에서 안 연다.
             - ↑ `ecm_base.ArgsError`
             - `ecm_base.EcmError` — ECM 일을 못 했다.
           - `ecm_base._object_id` — 문서 열쇠(16 자리 hex)의 꼴을 가려 다듬은 값을 낸다 — 아니면 ``ArgsError``.
             - ↑ `ArgsError`
-        - `_pre_edit` — edit 의 바꿀 것을 서버 없이 가린다(``check_change_shape``).
-          - ↑ `check_change_shape`
-          - ↑ `changes_of`
         - `_pre_find_folder` — find-folder 의 이름을 서버 없이 가린다 — 두 글자부터.
           - `ecm_base.search_name` — 폴더 · 사람 · 부서 찾기에 줄 이름(일부) — 화면처럼 ``NAME_MIN`` 글자부터. 다듬은 이름을 내고, 모자라면 ``short`` 의 말로 ``ArgsError``.
             - ↑ `ArgsError`
@@ -103,6 +98,7 @@
               - ↑ `search_name`
               - ↑ `ArgsError`
             - ↑ `ecm_base.ArgsError`
+        - ↑ `changes_of`
         - `checkin_inputs` — 올리기 · 그 미리 보기의 값 가운데 서버 없이 가릴 수 있는 것 — 문서 열쇠 · 수정 내용 · 그 문서를 편집으로 받은 파일인가. (열쇠, 다듬은 수정 내용, 받은 파일)을 낸다.
           - ↑ `ecm_base._object_id`
           - ↑ `ecm_base.ArgsError`
@@ -280,18 +276,15 @@
               - `ecm_base.Classified` — 기밀 · 핵심기술 문서라 사람에게 묻기 전에 멈췄다 — AI 로 보내도 된다고 답하면 ``ai_ok`` 로 넘긴다.
           - `_change_and_maybe_plan` — 열린 그 문서를 고치고(바꿀 것이 있으면), ``--desc`` 가 있으면 올리기 미리 보기와 열쇠까지 낸다.
             - `_print_changed` — 고친 뒤의 말 — 고친 것 · 넣은 것 · 갈아 끼운 것마다 한 줄과 저장했나.
-            - `change_document` — 편집으로 열린 그 문서를 창 안에서 고치고 저장한다(창은 남긴다). 바꿀 것이 비면 저장 안 된 고침이 있을 때만 저장한다.
-              - `check_changes` — 바꿀 것을 문서를 건드리기 전에 가린다(잠그기 전에도 부른다) — 못 할 까닭이 있으면 ``EcmError``. 어느 앱이 어느 바꿀 것을 받나는 ``EDIT_CHANGES`` 의 ``apps`` 칸이 든다.
-                - ↑ `ecm_base.EcmError`
-                - `Change` — 편집 패스의 바꿀 것 하나.
-                - ↑ `ecm_base.ArgsError`
-                - ↑ `check_change_shape`
-              - ↑ `_powershell`
+            - `change_document` — 편집으로 열린 그 문서를 창 안에서 고치고 저장한다(창은 남긴다) — 입히는 손을 기다림 판으로 부른다(에이전트가 창을 띄우는 중이다). 바꿀 것이 비면 저장 안 된 고침이 있을 때만 저장한다.
+              - `_put_back` — 입히는 손 한 판 — 바꿀 것을 ops 파일로 임시 폴더에 써서 넘기고(끝나면 지운다), 나머지 인자를 그대로 붙인다.
+                - ↑ `_powershell`
               - `ecm_base.RebuildStopped` — 열린 문서의 내용을 갈아 끼우다 멈췄다 — 저장하지 않았다.
               - `rebuild_stopped_word` — 갈아 끼우다 멈춘 상태를 사람 말로 — 고치는 손이 낸 ``rebuild``(어디까지 갔나의 글 · 창의 상태)에서 짓는다.
               - ↑ `_last_json`
               - `Changed` — 열린 문서를 고친 한 판의 결과 — 고친 것들과 이 판에 저장했나.
               - ↑ `ecm_base.EcmError`
+              - ↑ `ecm_base.ArgsError`
             - ↑ `ecm_base.RebuildStopped`
             - `rebuild_failed_word` — 갈아 끼우다 멈췄을 때의 말 — 편집 열기에서든 change 에서든 문서는 잠긴 채다.
             - ↑ `ecm_base.EcmError`
@@ -383,7 +376,11 @@
             - ↑ `check_readable`
             - `refuse_uneditable` — 보기 첫 걸음의 표가 편집으로 열어 올릴 수 있는 꼴(오피스 셋)인가 — 아니면 잠그기 전에 ``EcmError``.
               - ↑ `ecm_base.EcmError`
-            - ↑ `check_changes`
+            - `check_changes` — 바꿀 것을 문서 없이 가린다(잠그기 전에 부른다) — 그 앱이 받는 바꿀 것인가 · 조각 · 평문 파일의 꼴은 입히는 손이 가린다 (``-CheckOnly``). 못 할 까닭이 있으면 ``ArgsError``, 손이 못 가렸으면 ``EcmError``. 문서 안에서 조각이 몇 번 나오나는 열린 창에서만 셀 수 있어 고치는 판이 다시 가린다.
+              - ↑ `_put_back`
+              - ↑ `ecm_base.EcmError`
+              - ↑ `ecm_base.ArgsError`
+              - ↑ `_last_json`
             - `default_app.ensure` — 그 확장자의 기본 앱이 서 있게 한다 — 있으면 그대로 두고, 없으면 깔린 앱으로 적은 뒤 Windows 가 받았나 본다.
               - ↑ `normalize`
               - `_ensure_choice` — 그 확장자에 고름이 없으면 깔린 앱으로 적고 Windows 가 받았나 본다 — 이미 있으면 그대로 두고, 사람이 골라야 하면 ``DefaultAppNeeded``.
@@ -497,15 +494,14 @@
           - `_register_args` — 명령줄 → 등록 손의 칸 — 문서함 이름 · 열쇠는 여기서 한 번 열쇠로 푼다(``Ecm.cabinet_of``). 등록 손은 열쇠만 받는다.
         - `cmd_read` — 문서의 글자를 말한다 — ``--fresh`` 가 아니고 남긴 글자가 있으면 그것을, 아니면 새로 받아 뽑은 것을 내고, 준 열쇠가 지난 판이면 그렇다고 이른다.
           - `picks_of` — read 명령의 인자에서 고름 — ``pick_args`` 의 한 자리.
-            - `pick_args` — read 의 고름(``--sheets`` · ``--range`` · ``--slides`` · ``--pages`` · ``--max-cells`` · ``--outline`` · ``--json`` · ``--ocr``)을 읽는 손의 인자로 — 엑셀 시트는 이름을 / 로 잇고(시트 이름에 못 드는 글자다 · 이름은 앞뒤 빈칸까지 그대로 넘긴다), 시트 안 범위는 「시트!A1 주소」를 / 로 이은 글 그대로, 파워포인트 장 · 워드 쪽은 번호를 쉼표로 잇는다.
+            - `pick_args` — read 의 고름(``--sheets`` · ``--range`` · ``--slides`` · ``--pages`` · ``--max-cells`` · ``--outline`` · ``--ocr``)을 읽는 손의 인자로 — 엑셀 시트는 이름을 / 로 잇고(시트 이름에 못 드는 글자다 · 이름은 앞뒤 빈칸까지 그대로 넘긴다), 시트 안 범위는 「시트!A1 주소」를 / 로 이은 글 그대로, 파워포인트 장 · 워드 쪽은 번호를 쉼표로 잇는다.
           - `read_picked` — 고른 시트 · 장만 읽어 말한다.
             - ↑ `check_readable`
             - `extract_text` — 받은 파일을 drm-office-read 의 읽는 손에 넘겨 (글자, 그 손의 한 줄)을 낸다.
               - `reader_path` — 글자를 뽑는 손(read-drm.ps1)의 자리 — 환경변수 ``ECM_DRM_READER``, 비었으면 ``DEFAULT_READER``.
               - `ecm_base.ReadError` — 받은 파일에서 글자를 못 뽑았다.
               - ↑ `_powershell`
-              - `read_reader_data` — 읽는 손이 ``-OutDir`` 에 둔 셈할 자료(이름 차례로 첫 ``.json``)의 글 — 없으면 진다.
-                - ↑ `ecm_base.ReadError`
+              - `read_reader_plain` — 읽는 손이 ``-OutDir`` 의 글 곁에 둔 평문 파일 — 「<받은 파일 이름><꼬리>」(꼬리는 「.xlsx」 · 쪽 고름이면 「.p2.docx」 꼴)마다 꼬리 → 바이트. 없으면 빈 것이다(덱 · 구조 한 장 · 칸 한도에 잘린 엑셀은 안 놓는다).
             - ↑ `received_gated`
             - `read_document` — 보안등급을 보고(``check_readable``) → 열고 → 에이전트가 띄운 창을 닫고 → 받은 파일에서 글자를 뽑아 ``ReadResult`` 를 낸다.
               - ↑ `check_readable`
@@ -526,7 +522,8 @@
               - ↑ `superseded`
             - `keep_text` — 뽑은 글자를 ``text_dir()`` 에 남기고 그 경로를 낸다 — 이름은 받은 파일의 이름과 문서 열쇠, 머리는 읽는 손의 한 줄과 열쇠 · 받은 파일의 자리 · 뽑은 때다.
               - `text_dir` — read 가 뽑은 글자를 남기는 자리 — 환경변수 ``ECM_TEXT_DIR``, 비었으면 ``TEXT_DIR``.
-            - `keep_data` — 셈할 자료 글을 남긴 고른 글자 장 곁에 같은 이름의 ``.json`` 으로 쓰고 그 경로를 낸다 — 같은 문서의 다음 고른 읽기가 덮는다.
+            - `plain_kept_words` — 남긴 평문 파일을 이르는 줄(머리 뒤에 붙인다) — 없으면 빈 글.
+            - `keep_plain` — 읽는 손이 놓은 평문 파일(꼬리 → 바이트)을 남긴 글자 장 곁에 「<장 이름><꼬리>」로 쓰고 그 경로들을 낸다 — 같은 문서의 다음 읽기가 덮는다.
             - `keep_shots` — 판독한 쪽 그림(이름 → 바이트)을 남긴 고른 글자 장 곁의 폴더(``SHOTS_DIR_SUFFIX``)에 쓰고 그 폴더를 낸다 — 같은 문서의 다음 판독이 같은 이름의 쪽을 덮는다.
             - `_tell_text` — 머리와 글자를 낸다 — 한 답(``ep_session.OUT_BYTES``)에 드는 글자는 화면에, 안 드는 글자는(``as_file`` 이면 짧아도) 남긴 파일의 경로만. 화면에 찍으면 통째로 실리거나 잘리고, 파일이면 모델이 나눠 읽고 찾는다.
           - `picked_source` — 고른 읽기가 다시 받지 않고 읽을 받은 파일 — 남긴 글자가 가리키는 받은 파일이 아직 있으면 그 자리, ``--fresh`` 이거나 없으면 None. 에이전트가 드나(``read_needs_agent``)와 어디서 읽나(``read_picked``)가 이 한 판정을 함께 쓴다.
@@ -545,13 +542,17 @@
             - `kept_words` — 남긴 글자로 한 답의 말 — 문서를 받지 않았다는 것과 다시 받아야 하는 자리. ``received`` 는 아직 있는 받은 파일이다.
               - ↑ `received_gated`
               - ↑ `_tell_text`
+            - ↑ `plain_kept_words`
+            - `kept_plain` — 남긴 글자 장 곁에 남긴 평문 파일 — 「<장 이름><꼬리>」(꼬리는 평문 확장자 · 쪽 고름이면 「.p<쪽>」 이 그 앞에). 이름이 꼭 그 꼴인 것만 — 온 판 장의 이름은 고른 장(「<장 이름>.picked…」)의 앞머리라 넓게 고르면 고른 장의 평문까지 걸린다.
             - ↑ `still_received`
           - ↑ `read_document`
           - ↑ `ecm_agent.Agent`
-          - `tell_read` — 읽은 결과로 답한다 — 글자를 늘 파일로 남기고(``keep_text``) 그 파일과 머리(``read_head``)를 ``_tell_text`` 의 갈래로 낸다.
+          - `tell_read` — 읽은 결과로 답한다 — 글자를 늘 파일로 남기고(``keep_text``) 읽는 손이 곁에 놓은 평문 파일(``plain``)도 그 곁에 남긴 뒤 (``keep_plain``) 그 파일들과 머리(``read_head``)를 ``_tell_text`` 의 갈래로 낸다.
             - ↑ `keep_text`
             - ↑ `_tell_text`
             - ↑ `read_head`
+            - ↑ `plain_kept_words`
+            - ↑ `keep_plain`
         - `cmd_register` — 미리 본 그대로 새 문서로 올리고 새 문서의 열쇠 · 링크를 말한다.
           - `register_document` — 미리 본 그대로 새 문서로 올리고 ``Registered`` 를 낸다 — 화면의 「컨텐츠 등록」과 같은 차례다.
             - ↑ `plan_register`
@@ -585,12 +586,11 @@
           - ↑ `picks_of`
           - ↑ `kept_text`
           - ↑ `picked_source`
-        - ↑ `Change`
+        - `Change` — 편집 패스의 바꿀 것 하나.
         - `unmeasured_word` — 안 잰 앱의 바꿀 것을 한 줄로 — 표의 unmeasured 칸에서 짓는다.
           - ↑ `Change`
       - ↑ `Finger`
       - ↑ `_pre_change`
-      - ↑ `_pre_edit`
       - ↑ `_pre_find_folder`
       - ↑ `_pre_folders`
       - ↑ `_pre_list`
@@ -598,6 +598,7 @@
       - ↑ `_pre_register`
       - ↑ `_pre_search`
       - ↑ `access_specs`
+      - ↑ `changes_of`
       - ↑ `checkin_inputs`
       - ↑ `cmd_access`
       - ↑ `cmd_apply_access`
@@ -634,7 +635,6 @@
     - `precheck` — 서버 없이 가릴 수 있는 값을 세션보다 먼저 가린다 — 칸 하나는 ``ARG_CHECKS``, 칸 여럿은 그 손가락의 ``check``. 못 쓸 값이면 ``ArgsError``(조각 파일이 없거나 UTF-8 이 아닐 때도 · 받은 파일이 오피스 꼴이 아니면 ``EcmError``). 아무것도 안 건드린다.
       - ↑ `Finger`
       - ↑ `_pre_change`
-      - ↑ `_pre_edit`
       - ↑ `_pre_find_folder`
       - ↑ `_pre_folders`
       - ↑ `_pre_list`
@@ -642,6 +642,7 @@
       - ↑ `_pre_register`
       - ↑ `_pre_search`
       - ↑ `access_specs`
+      - ↑ `changes_of`
       - ↑ `checkin_inputs`
       - ↑ `cmd_access`
       - ↑ `cmd_apply_access`
@@ -690,7 +691,6 @@
   - `ecm.run` — 가린 인자로 그 줄의 손을 부르고 멈춘 까닭을 종료 값으로 옮긴다 — 세션이 드는 줄이면 서버 하나를 세운다.
     - ↑ `Finger`
     - ↑ `_pre_change`
-    - ↑ `_pre_edit`
     - ↑ `_pre_find_folder`
     - ↑ `_pre_folders`
     - ↑ `_pre_list`
@@ -698,6 +698,7 @@
     - ↑ `_pre_register`
     - ↑ `_pre_search`
     - ↑ `access_specs`
+    - ↑ `changes_of`
     - ↑ `checkin_inputs`
     - ↑ `cmd_access`
     - ↑ `cmd_apply_access`
@@ -1078,7 +1079,9 @@
 파일의 글자를 스킬 drm-office-read 의 읽는 손으로 뽑는다(`read_document`). 닫는 것이 먼저다 — 오피스가 그 파일을 쥐고 있으면 읽는
 손이 파일 머리를 못 읽는다. 에이전트는 받은 파일을 그 확장자의 기본 앱으로 **화면에 띄운다** — 이 손은 사람이 보는 대화에서만 쓴다.
 예외는 읽기 하나다 — 일일 보고의 사람 없는 실행이 중요한 일의 첨부를 `read` 로 연다. 창은 받은 그 문서만 닫으니(`close_view.ps1`) 사람이 쓰던
-문서는 그대로다. 닫을 앱은 Windows 가 그 확장자를 푸는 ProgId(`launched_app`)로 고른다 — 에이전트는 셸 연결로 띄우는데, UserChoice
+문서는 그대로다. 앱을 끌지는 남은 사람의 문서 수가 가르고, 그 세기는 drm-office-read 의 세션 조각(`Measure-PersonDocuments` — 창이 보이는
+문서와 보호된 보기 창)이 든다 — 보호된 보기로 띄운 메일 첨부는 문서 모음에 안 들어, 따로 세면 같은 앱이든 다른 엑셀이든 사람이 보던 창이
+앱째 사라진다. 닫을 앱은 Windows 가 그 확장자를 푸는 ProgId(`launched_app`)로 고른다 — 에이전트는 셸 연결로 띄우는데, UserChoice
 값이 남아 있어도 Windows 가 그 값을 안 받아들이고 다른 앱으로 여는 PC 가 있다. 「기본 앱 …」 줄도 그 앱을 댄다. 기본 앱이 서 있나를
 가르는 `default_app.ensure` 는 UserChoice 값을 본다 — 비었을 때만 채우는 판정이라 그 값이 곧 사람의 고름이다.
 
@@ -1116,44 +1119,19 @@ doc 열쇠(속성 화면의 `MS_DOC_ID` — 판이 올라도 같다)로 묻는�
 
 ## 편집 — 잠그고 열기 · 열린 창에서 고치기 · 미리 보고 다음 판으로
 
-`edit_document` 는 워드 · 엑셀 · 파워포인트 문서(`OFFICE_BY_EXT`)만 서버에서 잠그고 에이전트로 읽기 쓰기로 연다. 잠그기 전에 등급 ·
-꼴 · 바꿀 것(`check_changes` — 그 꼴에 넣을 수 있는 파일인가 · 조각에 줄바꿈이 없나 · 조각끼리 겹치지 않나) · 기본 앱을 본다 — 끝까지
-못 가는 판에 잠그면 사람이 모르는 잠금이 남는다.
+`edit_document` 는 워드 · 엑셀 · 파워포인트 문서(`OFFICE_BY_EXT` — drm-office-read 의 값 파일 `putback.json` 의 입힐 꼴)만 서버에서
+잠그고 에이전트로 읽기 쓰기로 연다. 잠그기 전에 등급 · 꼴 · 바꿀 것(`check_changes` — 입히는 손의 `-CheckOnly` 가 문서 없이 가린다: 그
+꼴에 넣을 수 있는 파일인가 · 조각에 줄바꿈이 없나 · 조각끼리 겹치지 않나) · 기본 앱을 본다 — 끝까지 못 가는 판에 잠그면 사람이 모르는
+잠금이 남는다. 그 판정은 입히는 손 안에 한 벌만 있다 — 로컬 파일을 고치는 쪽은 이 손을 안 거쳐, 이쪽에 사본을 두면 두 벌이 갈린다.
 
-고치기는 모델이 오피스 COM 을 짓지 않고 손이 한다(`change_document` → `change_doc.ps1`). 손은 에이전트가 띄운 그 창의 문서를 전체
-경로로 찾는다(`office_doc.ps1` — 셸이 띄운 오피스는 포커스를 잃기 전까지 ROT 에 안 올라, 창마다 `AccessibleObjectFromWindow` 로 앱을
-받는다). 같은 파일을 한 벌 더 열지 않고, 문서를 닫거나 앱을 끄지 않는다 — 올리기가 닫는다.
+고치기는 모델이 오피스 COM 을 짓지 않고 손이 한다(`change_document` → drm-office-read 의 입히는 손 `change_doc.ps1` 을 기다림 판으로 —
+에이전트가 그 창을 띄우는 중이다). 손은 에이전트가 띄운 그 창의 문서를 전체 경로로 찾아 같은 파일을 한 벌 더 열지 않고, 문서를 닫거나
+앱을 끄지 않는다 — 올리기가 닫는다. 무엇을 꼭 한 번만 고치고 · 못 고치면 하나도 안 고치고 · 갈아 끼우다 멈추면 되돌리나는 그 스킬의
+`references/DESIGN.md` 「입히는 손」이 든다. 이 손은 그 결과를 문서함의 말로 옮긴다 — 문서를 찾기 전에 가린 까닭은 `ArgsError`, 갈아
+끼우다 멈춘 창의 상태는 `rebuild_stopped_word` 가 사람 말로 옮기고 그 멈춤에만 `rebuild_failed_word` 가 잠금과 푸는 길을 붙인다. 디스크의
+받은 파일은 늘 옛 판이고, 창이 갈아 끼우다 만 판이면 말이 `preview-checkin` 을 부르지 말라고 이른다(그 미리 보기는 창의 판을 저장한다)
 
-- **조각은 꼭 한 번** — 문서 글자 전체(파워포인트는 장마다 글 칸 · 표 칸 · 묶음 안, 워드는 이야기 모두, 엑셀은 값 칸)에서 세어 0 번 ·
-  여러 번이면 고르지 않는다. 엑셀의 수식 칸에 걸리면 안 고친다. 빈칸 · 탭의 수는 너그럽게 맞추고 줄은 안 건넌다 — 추출한 글자와
-  문서의 빈칸이 달라도 같은 조각을 찾는다
-- **하나라도 못 고치면 하나도 안 고친다** — 조각 · 넣을 자리 · 파일을 다 가린 뒤에야 문서를 건드린다. 조각 바꾸기가 먼저고 끼워 넣기가
-  뒤다 — 조각은 원래 문서를 가리키는 말이다
-- **갈아 끼우기는 새 것을 다 들인 뒤에야 옛 것을 걷는다** — 열린 문서의 내용을 평문 파일 하나의 것으로 바꾸는 바꿀 것(`rebuild`)은
-  홀로만 온다(조각은 옛 문서를 가리키고 끼워 넣기는 옛 문서에 덧붙인다). 앱마다 손 하나다. 엑셀은 옛 시트를 비켜 서는 이름으로 바꾸고
-  옛 통합 문서 이름을 걷은 뒤 새 파일을 서식 파일로 삼아 그 시트를 한 번에 맨 앞에 들인다 — 시트끼리의 수식 · 통합 문서 이름 · 차트
-  계열이 처음부터 이 통합 문서 안을 가리킨다. 새 파일을 통합 문서로 열어 시트를 복사하는 길은 쓰지 않는다 — 이름 · 수식은 연결을 돌려
-  안으로 오지만, 차트가 든 시트를 옮기면 앱이 아무것도 안 가리키는 연결 표를 남기고 그 표는 `BreakLink` 로도 안 걷혀 저장된 파일에 바깥
-  연결이 선다. 옛 이름은 먼저 걷는다(이름이 같으면 옛 뜻이 남는다). 들인 뒤 새 파일을 가리키는 이름 · 수식 · 차트 계열이나 연결 표가
-  하나라도 남으면 옛 판으로 되돌린다. 파워포인트는 새 파일의 장을 끝에 들인 뒤 옛 장 · 구역을
-  걷는다 — 들인 장은 열린 덱의 마스터 · 장 크기를 입고 새 파일의 장마다 칠한 바탕은 안 따라온다(복사 · 붙여 넣기로 새 파일의 꼴을 지키는
-  길은 사람의 클립보드를 쓰고 이 PC 에서 앱을 죽였다). 워드는 문서 전체 범위에 파일을 넣어 한 걸음에 갈아 낸다 — 끝 구역(머리글 · 쪽
-  설정)과 같은 이름의 스타일은 열린 문서의 것이 남고 본문 끝에 빈 문단 하나가 선다. 들이다 멈추면 들인 것을 걷어 창의 문서를 옛 판으로
-  되돌리고, 어디까지 갔나(글)와 창의 상태(손 안 댐 · 섞임 · 되돌림 · 다 갈아 끼우고 저장만 못 함)를 결과 줄에 싣는다
-  (`rebuild_stopped_word` 가 상태를 말로 옮기고, 그 멈춤에만 `rebuild_failed_word` 가 잠금과 푸는 길을 붙인다). 멈추면 저장하지 않는다 — 디스크의 받은
-  파일은 늘 옛 판이고, 창이 갈아 끼우다 만 판이면 말이 `preview-checkin` 을 부르지 말라고 이른다(그 미리 보기는 창의 판을 저장한다)
-- **시트 갈아 끼우기는 시트를 두고 내용만 바꾼다** — 엑셀의 데이터 시트만 다시 지은 판(`sheets`)은 사람이 만든 피벗 · 요약 시트를 그대로
-  둬야 한다. 시트를 걷고 들이면 다른 시트의 수식 · 이름 · 피벗 원본이 `#REF!` 가 되므로, 시트는 그대로 두고 칸을 비운 뒤 새 파일 시트의
-  쓰인 범위를 같은 자리로 옮긴다(복사라 글자 칸은 글자로 선다 — 값 배열로 쓰면 「09」 가 수가 된다). 걸러진 범위를 복사하면 보이는 행만
-  오므로 옮기기 전에 양쪽의 자동 필터를 걷고, 있던 필터는 옛 머리 줄 · 열에 조건 없이 다시 건다. 그 시트를 원본으로 쓰는 피벗은 캐시마다 새
-  캐시(같은 열 · 새 끝)를 지어 건다. 새 끝은 옛 원본 끝을 시트의 마지막 행이 늘어난 만큼 옮긴 자리다 — 원본이 아래 합계 줄을 뺐으면 새
-  판에서도 빼고, 필터의 끝도 같이 옮긴다. 열 통째로 건 원본은 새 행을 이미 품어 다시 걸지 않고 새로 고치기만 한다. 앱은 다른 피벗이 이미 받은 캐시로 옮기기를 거절해 둘째부터는 캐시 번호를 옮겨 붙이고, 아무도 안
-  쓰는 옛 캐시는 앱이 걷는다. 못 할 까닭(그 이름의 시트가 없다 · 그 시트에 피벗 · 표가 있다 · 보호 · 머리 줄이 피벗 필드와 다르다 ·
-  이름으로 건 원본)은 건드리기 전에 가린다. 새 파일의 수식이 그 파일의 다른 시트를 가리키면 복사가 사라질 임시 사본으로의 바깥 연결을
-  남기므로, 옮긴 뒤 연결이 섰으면 되돌리고 멈춘다. 앱은 경고를 끈 채 피벗이 커지면 아래 · 옆 칸을 묻지 않고 덮으므로, 피벗이 놓인 시트의 피벗
-  밖 칸과 오류 칸을 떠 두었다가 새로 고친 뒤 견주고 — 바뀐 칸이나 새 오류가 있으면 비켜 둔 옛 내용 · 옛 원본 · 덮인 칸을 되돌린다.
-  통째 갈아 끼우기(`rebuild`)는 피벗을 실을 수 없어, 엑셀에 피벗이 있으면 사람의 답(`drop_pivots`) 없이는 건드리기 전에 멈춘다
-- **어느 앱이 어느 바꿀 것을 받나는 표가 든다** — `EDIT_CHANGES` 의 `apps` 칸을 `check_changes` 가 읽는다. 받되 어느 PC 에서도 안
+- **어느 앱이 어느 바꿀 것을 받나는 입히는 손이 든다** — 시트 갈아 끼우기는 엑셀만이다. `EDIT_CHANGES` 는 명령줄의 깃발과 말을 들고, 받되 어느 PC 에서도 안
   잰 앱은 `unmeasured` 칸이 들고 `--help` 가 「회사에서 안 쟀다」로 낸다 — 워드 갈래는 그 칸에 있다. 잠근 뒤 고치는 손이 멈추면 잠금은
   사람이 화면의 「편집취소」로만 풀어(그 요청은 안 쟀다), 고치기 전에 사람이 그 값을 안다
 - **편집취소는 그 문서를 잠근 이가 나일 때만** — `cancel_edit` 은 `checkuser` 로 잠근 이를 보고(남의 편집은 버리지 않는다), 편집으로

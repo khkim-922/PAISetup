@@ -26,12 +26,14 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import traceback
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 CREATE_NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
@@ -92,6 +94,49 @@ SESSION_ENV = 'CLAUDE_CODE_SESSION_ID'
 BASE_URL_ENV = 'ANTHROPIC_BASE_URL'
 CONFIG_DIR_ENV = 'CLAUDE_CONFIG_DIR'
 LOOPBACK_HOSTS = ('127.0.0.1', 'localhost', '::1')
+# ── 로컬 추론 서버 ── 이 PC 의 GPU 에 띄운 OpenAI · Anthropic 호환 서버(llama-server 의 기본 포트). 루프백에만 묶어 다른 기계가 못 닿는다.
+# Claude CLI 는 인증 값이 없으면 로그인을 찾아 안 뜨는데 서버는 그 값을 안 보니, 자리만 채우는 토큰을 싣는다
+LOCAL_URL = 'http://127.0.0.1:9931'
+LOCAL_TOKEN = 'local'
+LOCAL_MODELS_PATH = '/v1/models'
+LOCAL_WINDOW_KEY = 'n_ctx'      # 모델 목록의 meta 가 서버의 문맥 크기를 드는 열쇠(llama-server)
+LOCAL_PROBE_SEC = 2             # 떠 있나 묻기의 끝 — 안 뜬 서버는 바로 거절하고, 적재 중인 서버는 이 안에 답을 못 낸다
+# 포트를 누가 받나 묻기의 끝 — 듣는 포트는 앱이 바빠도 커널이 바로 받는다. ⚠ 윈도는 닫힌 루프백 포트의 거절을 다시 두드린 뒤 2초쯤에야
+#   알려, 이 끝이 없으면 안 뜬 서버를 묻는 한 번이 그만큼 든다
+PORT_PROBE_SEC = 0.3
+PORT_POLL_SEC = 0.2             # 끝낸 프로세스가 포트를 놓았나 보는 간격
+# 서버가 안 떴으면 local 레인이 띄운다 — 무엇을 어떤 설정으로 띄우나는 이 PC 의 로컬 모델 집에 둔 설정 파일 한 자리가 든다.
+# ⚠ 집은 AppData 밖이어야 한다 — 패키지로 깔린 앱(Claude 데스크톱)이 띄운 셸이 AppData 에 쓴 파일은 그 앱 전용 폴더로 돌려져 다른
+#   프로세스에 안 보인다
+LOCAL_HOME = os.path.join(os.path.expanduser('~'), 'llm')
+LOCAL_SETTINGS = 'server.conf'  # `exe = <서버 실행 파일>` · `args = <서버 인자>` · (있으면) `env = 이름=값 …` — 경로는 집 기준. 주소(--host · --port)는 여기서 덧붙인다
+# 다른 서버 판 — 기본 판(`LOCAL_SETTINGS`)과 같은 꼴의 파일을 `server.<이름>.conf` 로 두면 레인이 `--server <이름>` 으로 고른다. 판마다
+#   `use = <쓰는 때 한 줄>`(조회가 찍어 부모가 고른다) · `effort = <레인 기본 노력>`(레인이 노력을 안 받았을 때)을 둘 수 있다
+LOCAL_PROFILE_FILE = 'server.{}.conf'
+LOCAL_PROFILE_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,31}')
+LOCAL_USERS = 'server-users'    # 도는 local 레인마다 러너 pid 이름의 파일(안은 레인 이름 한 줄) — 판을 바꾸려고 서버를 내리기 전에 남이 쓰는 중인가를 본다
+LOCAL_STOP_SEC = 30             # 판을 바꿀 때 내린 서버가 포트를 놓기를 기다리는 끝
+# 프로세스가 살았나 묻기 — 윈도는 열쇠만 받아 종료 값을 읽는다
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+STILL_ACTIVE = 259
+LOCAL_LOG = 'llama-server.log'
+LOCAL_LOCK = 'server-start.lock'  # 서버를 띄우는 러너가 홀로 쥐는 잠금 파일 — 집에 둔다
+LOCAL_START_SEC = 300           # 띄운 서버가 모델을 다 올리기를 기다리는 끝 — 넘으면 서버를 두고 거절한다
+# 이만큼 요청이 없으면 서버가 잠들어 모델을 내리고 GPU 메모리를 놓는다 — 프로세스와 모델 목록은 남아 조회는 안 깨우고, 다음 요청이
+# 모델을 다시 올린다(몇 초). 설정 파일의 args 앞에 붙여, 설정에 같은 깃발을 적으면 그 값이 이긴다
+LOCAL_IDLE_SEC = 600
+LOCAL_IDLE_FLAG = '--sleep-idle-seconds'
+# CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP — 숨은 콘솔과 제 프로세스 묶음으로 떼어 띄워, 부른 쪽이 끝나도 서버는 산다.
+# ⚠ DETACHED_PROCESS(콘솔 없음)를 쓰지 않는다 — 띄운 것이 콘솔 프로그램을 또 띄우면(가상환경 python.exe 는 진짜 파이썬을 자식으로
+#   띄운다) Windows 가 그 자식에게 새 콘솔 창을 연다. 숨은 콘솔은 자식이 물려받아 창이 안 뜬다
+LOCAL_DETACH = 0x08000000 | 0x00000200 if os.name == 'nt' else 0
+LOCAL_PROPS_PATH = '/props'     # 서버 상태 — 잠들었나를 `LOCAL_SLEEP_KEY` 가 든다(llama-server)
+LOCAL_SLEEP_KEY = 'is_sleeping'
+# ── 그림 앱 ── 같은 GPU 에 띄우는 ComfyUI. 둘을 함께 올리면 VRAM 이 넘쳐, 한쪽이 GPU 를 쓰기 전에 다른 쪽을 내린다(`yield_comfy` ·
+# `yield_local_server`). ⚠ 그림 앱이 알리는 빈 VRAM 은 로컬 서버가 Vulkan 으로 쥔 메모리를 못 본다 — 그 값으로 가르지 않는다
+COMFY_URL = 'http://127.0.0.1:8188'
+COMFY_QUEUE_PATH = '/queue'     # 도는 일(`queue_running`) · 기다리는 일(`queue_pending`)
+COMFY_ENTRY = 'main.py'         # ComfyUI 프로세스 명령줄의 진입 파일 — 포트를 쥔 프로세스가 그림 앱인가를 가른다
 WAIT_PATH = '/runner-wait'      # 프록시의 로컬 문 — 상류로 안 넘긴다. 옛 프록시는 403 으로 답해 아무 일도 없다
 WAIT_EVERY_SEC = 60             # 알리는 간격 — 프록시의 데우기 간격(270초)보다 짧으면 러너가 도는 동안 횟수가 안 찬다
 WAIT_TIMEOUT_SEC = 0.5          # 알림 한 번의 끝 — 곁 스레드에서만 기다려 러너를 안 늦춘다
@@ -108,6 +153,14 @@ def write(path, text):
     """답 파일을 쓴다 — 인코딩은 `ANSWER_ENCODING`."""
     with open(path, 'w', encoding=ANSWER_ENCODING) as f:
         f.write(text)
+
+
+def leave(path, text):
+    """끝 갈래의 답을 남긴다 — 답 파일을 못 쓰면(폴더가 없다 · 막혔다) 같은 글을 stderr 에 찍어, 부른 쪽이 traceback 대신 까닭을 받는다."""
+    try:
+        write(path, text)
+    except OSError as e:
+        print(f'{text.rstrip()}\n(답 파일 {path} 을 못 썼다 — {e})', file=sys.stderr, flush=True)
 
 
 class Usage(Exception):
@@ -552,6 +605,397 @@ def loopback_proxy(env=None):
     return parts.hostname, port
 
 
+class LocalServed(NamedTuple):
+    """로컬 추론 서버가 띄운 모델 — 이름과 서버의 문맥 크기(토큰 · 서버가 안 알리면 None)."""
+    name: str
+    window: int | None
+
+
+def local_model(url=LOCAL_URL):
+    """로컬 추론 서버가 띄운 모델(`LocalServed`) — 서버의 모델 목록에 묻는다. 안 떴거나 적재 중이거나 목록이 비면 None. 서버가 곧
+    원본이라 이름도 문맥 크기도 어디에도 따로 적지 않는다. 문맥 크기는 서버 전체의 것이다 — 서버 하나에 레인 하나다."""
+    data = _get_json(url, LOCAL_MODELS_PATH).get('data')
+    first = next((m for m in (data if isinstance(data, list) else ()) if isinstance(m, dict) and m.get('id')), None)
+    if first is None:
+        return None
+    window = (first.get('meta') or {}).get(LOCAL_WINDOW_KEY)
+    return LocalServed(first['id'], window if isinstance(window, int) and window > 0 else None)
+
+
+def local_port_taken(parts):
+    """`parts`(urlsplit 한 주소)에서 누가 연결을 받나 — 모델 목록이 아직 답 못 하는(적재 중 · 바쁜) 서버도 연결은 받는다."""
+    try:
+        with socket.create_connection((parts.hostname, parts.port), timeout=PORT_PROBE_SEC):
+            return True
+    except OSError:
+        return False
+
+
+class LocalSettings(NamedTuple):
+    """서버 판 하나 — 이름(기본 판은 빈 글) · 띄울 명령([실행 파일, 인자…]) · 서버에만 실을 환경 · 쓰는 때 · 레인 기본 노력(없으면 None)."""
+    name: str
+    command: list
+    env: dict
+    use: str
+    effort: str | None
+
+
+def local_settings(home=LOCAL_HOME, name=None):
+    """로컬 모델 집의 서버 판(`LocalSettings`) — `name` 이 없으면 기본 판(`LOCAL_SETTINGS`), 있으면 `server.<name>.conf`. 파일이 없으면
+    None, 이름 · 꼴이 틀리면 Refused. 경로는 집 기준 그대로다. `env = 이름=값 …` 줄은 없어도 된다 — 서버 런타임이 깃발이 아니라
+    환경으로 받는 값(보일 GPU 따위)이 든다."""
+    if name and not LOCAL_PROFILE_RE.fullmatch(name):
+        raise Refused(f'서버 판 이름 {name!r} — 영숫자로 열고 영숫자 · _ · - 만(32 자까지)')
+    path = os.path.join(home, LOCAL_PROFILE_FILE.format(name) if name else LOCAL_SETTINGS)
+    if not os.path.isfile(path):
+        return None
+    cells = {}
+    with open(path, encoding='utf-8-sig') as f:
+        for line in f:
+            t = line.strip()
+            if t and not t.startswith('#'):
+                key, sep, value = t.partition('=')
+                if sep:
+                    cells[key.strip()] = value.strip()
+    if not cells.get('exe'):
+        raise Refused(f'{path} 에 exe = <서버 실행 파일> 줄이 없다')
+    import shlex
+    args = [a.strip('"') for a in shlex.split(cells.get('args', ''), posix=False)]
+    env = {}
+    for pair in cells.get('env', '').split():
+        key, sep, value = pair.partition('=')
+        if not (key and sep):
+            raise Refused(f'{path} 의 env 줄에 이름=값 꼴이 아닌 「{pair}」 가 있다')
+        env[key] = value
+    return LocalSettings(name or '', [os.path.join(home, cells['exe']), *args], env, cells.get('use', ''),
+                         cells.get('effort') or None)
+
+
+def local_profiles(home=LOCAL_HOME):
+    """집에 둔 서버 판 전부 — 기본 판이 먼저, 그 뒤 다른 판은 이름 차례. 꼴이 틀린 판은 뺀다(조회가 부를 때 한 판 때문에 다 지지 않게)."""
+    names = [''] + sorted(os.path.basename(p)[len('server.'):-len('.conf')]
+                          for p in glob.glob(os.path.join(glob.escape(home), LOCAL_PROFILE_FILE.format('*'))))
+    found = []
+    for name in names:
+        try:
+            settings = local_settings(home, name or None)
+        except Refused:
+            continue
+        if settings:
+            found.append(settings)
+    return found
+
+
+def running_server(parts):
+    """`parts`(urlsplit 한 주소)의 포트를 쥔 프로세스의 (pid, 명령 토큰들) — 서버에 어느 판으로 떴나를 직접 묻는다. 못 읽으면 None(윈도
+    밖이거나 프로세스가 없다)."""
+    if os.name != 'nt':
+        return None
+    script = (f"$c=Get-NetTCPConnection -LocalPort {parts.port} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1;"
+              "if($c){$p=Get-CimInstance Win32_Process -Filter \"ProcessId=$($c.OwningProcess)\"; $p.ProcessId; $p.CommandLine}")
+    try:
+        out = subprocess.run(['powershell', '-NoProfile', '-Command', script], capture_output=True, text=True, encoding='utf-8',
+                             errors='replace', timeout=30, creationflags=CREATE_NO_WINDOW).stdout.strip().splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if len(out) < 2 or not out[0].strip().isdigit():
+        return None
+    import shlex
+    return int(out[0]), [t.strip('"') for t in shlex.split(out[1], posix=False)]
+
+
+def serves(settings, tokens):
+    """떠 있는 서버(명령 토큰들)가 이 판으로 떴나 — 실행 파일이 같고 판의 인자가 그 차례 그대로 이어 들었다. 러너가 앞뒤에 붙인 깃발
+    (잠드는 시간 · 주소)은 판의 인자 밖이라 안 본다."""
+    exe, *args = settings.command
+    if not tokens or os.path.normcase(os.path.abspath(tokens[0])) != os.path.normcase(os.path.abspath(exe)):
+        return False
+    n = len(args)
+    return any(tokens[i:i + n] == args for i in range(1, len(tokens) - n + 1)) if n else True
+
+
+def running_profile(home=LOCAL_HOME):
+    """떠 있는 서버의 판 이름(기본 판은 빈 글) — 서버가 없거나 못 읽으면 None, 어느 판과도 안 맞으면 `?`."""
+    running = running_server(urlsplit(LOCAL_URL))
+    if running is None:
+        return None
+    return next((s.name for s in local_profiles(home) if serves(s, running[1])), '?')
+
+
+def pid_alive(pid):
+    """프로세스 `pid` 가 살았나 — 없거나 못 물으면 거짓. 윈도는 열쇠만 받아 종료 값을 읽는다(신호를 안 보낸다 — 윈도의 `os.kill` 은
+    프로세스를 끝낸다)."""
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if os.name != 'nt':
+        try:
+            os.kill(pid, 0)
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+        return True
+    import ctypes
+    kernel = ctypes.windll.kernel32
+    handle = kernel.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        return bool(kernel.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == STILL_ACTIVE
+    finally:
+        kernel.CloseHandle(handle)
+
+
+class LocalHolder(NamedTuple):
+    """로컬 서버를 쓰는 중인 러너 하나 — pid · 레인 이름(기록이 없으면 빈 글) · 쓰기 시작한 때(`time.time()` 꼴)."""
+    pid: int
+    name: str
+    since: float
+
+
+def hold_lane(path):
+    """점유 파일에 적힌 레인 이름 — 못 읽거나 글로 안 풀리면 빈 글(그 표지의 주인은 살아 있다)."""
+    try:
+        with open(path, encoding=ANSWER_ENCODING) as f:
+            return f.read().strip()
+    except (OSError, ValueError):
+        return ''
+
+
+def hold_since(path):
+    """점유 파일의 고친 때 — 못 물으면 지금."""
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return time.time()
+
+
+def local_holders(home):
+    """이 러너 밖에서 로컬 서버를 쓰는 중인 러너들 — 죽은 pid 의 파일은 걷는다. 이름은 파일 안의 한 줄, 시작은 파일의 고친 때."""
+    folder = os.path.join(home, LOCAL_USERS)
+    live = []
+    for name in os.listdir(folder) if os.path.isdir(folder) else ():
+        if not name.isdigit() or int(name) == os.getpid():
+            continue
+        path = os.path.join(folder, name)
+        if not pid_alive(int(name)):
+            remove(path)
+            continue
+        live.append(LocalHolder(int(name), hold_lane(path), hold_since(path)))
+    return live
+
+
+def other_users(home):
+    """이 러너 밖에서 로컬 서버를 쓰는 중인 러너들의 pid — 죽은 pid 의 파일은 걷는다."""
+    return [h.pid for h in local_holders(home)]
+
+
+def holders_phrase(holders, now=None):
+    """쓰는 레인들을 한 구로 — `레인 <이름>(<N>분째)`(이름이 없으면 `이름 없는 레인(<N>분째)`), 여럿이면 `, ` 로 잇는다."""
+    now = time.time() if now is None else now
+    return ', '.join(f'{"레인 " + h.name if h.name else "이름 없는 레인"}({max(0, int((now - h.since) // 60))}분째)' for h in holders)
+
+
+@contextlib.contextmanager
+def local_lane_hold(home=LOCAL_HOME, lane=''):
+    """이 러너가 로컬 서버를 쓰는 동안 집의 `LOCAL_USERS` 에 제 pid 이름의 파일(안은 레인 이름 `lane` 한 줄)을 둔다 — 다른 판을 띄우려는
+    러너가 서버를 내리지 않게, 그리고 조회가 누가 쓰나를 찍게. 러너가 죽어 파일이 남아도 그 pid 가 죽어 있어 안 막는다. 다른 러너가 이미
+    쓰는 중이면 파일을 두기 전에 Refused — 서버는 한 번에 하나만 받는다."""
+    holders = local_holders(home)
+    folder = os.path.join(home, LOCAL_USERS)
+    if holders:
+        marks = ', '.join(os.path.abspath(os.path.join(folder, str(h.pid))) for h in holders)
+        raise Refused(f'로컬 서버는 {holders_phrase(holders)}가 쓰는 중이다 — 한 번에 레인 하나다. 끝난 뒤 다시 띄우거나 이 심부름을 다른 줄로 보낸다 '
+                      f'그 레인이 이미 끝났는데 남은 표지면 지운다: {marks}')
+    os.makedirs(folder, exist_ok=True)
+    mine = os.path.join(folder, str(os.getpid()))
+    write(mine, lane)
+    try:
+        yield
+    finally:
+        remove(mine)
+
+
+def stop_local_server(home, pid, parts, deadline):
+    """판을 바꾸려고 떠 있는 서버(`pid`)를 내린다 — 다른 러너가 쓰는 중이면 Refused. 포트를 놓을 때까지 기다리고, `deadline` 을 넘으면
+    Refused."""
+    users = other_users(home)
+    if users:
+        raise Refused(f'로컬 서버가 다른 판으로 떠 있고 local 레인 {len(users)} 개가 쓰는 중이다(러너 pid {", ".join(map(str, users))}) — '
+                      '그 레인이 끝난 뒤 띄운다. 서버 하나에 레인 하나다')
+    if not end_process(pid, parts, deadline):
+        raise Refused(f'판을 바꾸려고 내린 로컬 서버(pid {pid})가 {LOCAL_STOP_SEC}초 안에 포트를 안 놓았다')
+
+
+def end_process(pid, parts, deadline):
+    """프로세스 나무 `pid` 를 끝내고 `parts`(urlsplit 한 주소)의 포트를 놓을 때까지 기다린다 — `deadline` 까지 못 놓으면 False."""
+    if os.name == 'nt':
+        subprocess.run(['taskkill', '/T', '/F', '/PID', str(pid)], capture_output=True, creationflags=CREATE_NO_WINDOW)
+    else:
+        with contextlib.suppress(OSError):
+            os.kill(pid, 9)
+    while local_port_taken(parts):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(PORT_POLL_SEC)
+    return True
+
+
+def local_sleeping(url=LOCAL_URL):
+    """로컬 추론 서버가 잠들어 모델을 내렸나 — 서버 상태에 묻는다. 답이 없거나 그 칸이 없으면 거짓(깨어 있다고 본다)."""
+    return _get_json(url, LOCAL_PROPS_PATH).get(LOCAL_SLEEP_KEY) is True
+
+
+def comfy_jobs(url=COMFY_URL):
+    """그림 앱(ComfyUI) 큐에 든 일의 수(도는 것 + 기다리는 것) — 답이 없으면(안 떴거나 뜨는 중) None."""
+    data = _get_json(url, COMFY_QUEUE_PATH) if local_port_taken(urlsplit(url)) else {}
+    if not data:
+        return None
+    return sum(len(data.get(k) or []) for k in ('queue_running', 'queue_pending'))
+
+
+def _get_json(url, path):
+    """`url` 의 `path` 에 GET 으로 물은 JSON 표 — 답이 없거나 200 이 아니거나 표가 아니면 빈 표."""
+    parts = urlsplit(url)
+    conn = http.client.HTTPConnection(parts.hostname, parts.port, timeout=LOCAL_PROBE_SEC)
+    try:
+        conn.request('GET', path)
+        resp = conn.getresponse()
+        data = json.loads(resp.read().decode('utf-8')) if resp.status == 200 else {}
+    except (OSError, ValueError, http.client.HTTPException):
+        data = {}
+    finally:
+        conn.close()
+    return data if isinstance(data, dict) else {}
+
+
+def yield_comfy(deadline, url=COMFY_URL):
+    """로컬 추론 서버가 GPU 를 쓰기 전에 그림 앱을 내린다 — 그림 앱은 일을 마쳐도 GPU 메모리를 몇 GB 쥐고, 놓으라는 요청(`/free`)에도
+    그 아래로 안 놓아 서버와 함께 올리면 VRAM 이 넘친다. 다시 띄우는 것은 그림 차례 훅이 그림을 부를 때 한다. 안 떴으면 아무것도 안
+    한다. 큐에 일이 있거나 큐가 답하지 않으면(바빠서 늦는 그림 앱일 수 있다) Refused. 포트를 쥔 프로세스를 못 읽거나 그림 앱이 아니면
+    안 내린다 — 모르는 프로세스를 끄지 않는다. `deadline` 까지 포트를 못 놓으면 Refused."""
+    parts = urlsplit(url)
+    if not local_port_taken(parts):
+        return
+    jobs = comfy_jobs(url)
+    if jobs is None:
+        raise Refused(f'그림 앱(ComfyUI · {url})이 포트를 쥐었는데 큐에 답하지 않는다(뜨는 중이거나 바쁘다) — 돌던 일을 끊지 않게 '
+                      '끄지 않았다. 큐가 답하게 된 뒤 띄운다')
+    if jobs:
+        raise Refused(f'그림 앱(ComfyUI · {url})이 일 {jobs} 개를 돌리는 중이다 — 끝난 뒤 띄운다. GPU 하나를 둘이 함께 못 쓴다')
+    running = running_server(parts)
+    if running is None or not any(os.path.basename(t).lower() == COMFY_ENTRY for t in running[1]):
+        return
+    if not end_process(running[0], parts, deadline):
+        raise Refused(f'GPU 를 비우려고 내린 그림 앱(pid {running[0]})이 포트를 안 놓았다')
+
+
+def yield_local_server(deadline, home=LOCAL_HOME, url=LOCAL_URL):
+    """그림 앱이 GPU 를 쓰기 전에 로컬 추론 서버를 내린다 → 내렸으면 그 pid, 안 내렸으면 None. 안 떴거나 잠들었으면(GPU 를 거의 안
+    쥔다) 둔다 — 다음 local 레인이 깨우거나 다시 띄운다. local 레인이 쓰는 중이면 Refused. 포트를 쥔 프로세스가 집의 어느 판으로도
+    안 떴으면(사람이 따로 띄운 서버) 끄지 않고 Refused — 깨어 GPU 를 쥔 채로 그림을 돌리면 VRAM 이 넘친다. `deadline` 까지 포트를
+    못 놓으면 Refused."""
+    # 사용자를 포트보다 먼저 본다 — 레인은 사용자 표를 두고 나서 서버를 띄워, 띄우는 동안은 포트를 아직 안 쥐었다
+    users = other_users(home)
+    if users:
+        raise Refused(f'local 레인 {len(users)} 개가 로컬 추론 서버로 GPU 를 쓰는 중이다(러너 pid {", ".join(map(str, users))}) — '
+                      '그 레인이 끝난 뒤 그림을 돌린다. GPU 하나를 둘이 함께 못 쓴다')
+    parts = urlsplit(url)
+    if not local_port_taken(parts) or local_sleeping(url):
+        return None
+    running = running_server(parts)
+    if running is None or not any(serves(s, running[1]) for s in local_profiles(home)):
+        raise Refused(f'로컬 추론 서버({url})가 깨어 GPU 를 쥐었는데 집({home})의 판으로 뜬 서버가 아니라 끄지 않았다 — '
+                      '사람이 그 서버를 내린 뒤 그림을 돌린다')
+    if not end_process(running[0], parts, deadline):
+        raise Refused(f'GPU 를 비우려고 내린 로컬 추론 서버(pid {running[0]})가 포트를 안 놓았다')
+    return running[0]
+
+
+def ensure_local_server(home=LOCAL_HOME, name=None):
+    """로컬 추론 서버가 판 `name`(없으면 기본 판)으로 띄운 모델(`LocalServed`) — 안 떴으면 그 판으로 떼어 띄우고, 다른 판으로 떠 있으면
+    아무 레인도 안 쓸 때 내리고 다시 띄운 뒤, 모델 목록이 답할 때까지 기다린다. 그 전에 같은 GPU 의 그림 앱을 내린다(`yield_comfy`). 판 파일이 없거나, 남이 다른 판을 쓰는 중이거나, 서버가
+    먼저 죽거나, `LOCAL_START_SEC` 안에 안 서면 Refused(까닭과 기록 자리). 띄운 서버는 러너가 끝나도 살고, `LOCAL_IDLE_SEC` 쉬면 잠들어
+    GPU 메모리를 놓는다 — 프로세스를 내리는 것은 사람 몫이다(판을 바꿀 때만 러너가 내린다)."""
+    settings = local_settings(home, name)
+    parts = urlsplit(LOCAL_URL)
+    if settings is None:
+        served = None if name else local_model()
+        if served:
+            return served
+        missing = os.path.join(home, LOCAL_PROFILE_FILE.format(name) if name else LOCAL_SETTINGS)
+        raise Refused(f'로컬 추론 서버를 띄울 판 설정({missing})이 없다' + ('' if name else f' — 서버도 {LOCAL_URL} 에 안 떴다'))
+    log_path = os.path.join(home, LOCAL_LOG)
+    deadline = time.monotonic() + LOCAL_START_SEC
+    # ⚠ 띄우기는 한 번에 한 러너만 — 윈도는 같은 포트를 두 서버가 함께 쥐게 두어, 함께 띄우면 둘이 모델을 반씩 올리고 RAM 으로 넘친다
+    with local_start_lock(home, deadline):
+        yield_comfy(min(deadline, time.monotonic() + LOCAL_STOP_SEC))
+        if local_port_taken(parts):
+            running = running_server(parts)
+            # 못 읽으면(남이 띄운 서버 · 윈도 밖) 판을 안 가린다 — 모르는 서버를 내리지 않는다
+            if running is None or serves(settings, running[1]):
+                # 연결은 받는데 모델 목록이 아직 답 못 하면 적재 중 · 바쁜 서버다 — 띄우지 않고 기다린다
+                return wait_local_server(None, deadline, log_path)
+            stop_local_server(home, running[0], parts, min(deadline, time.monotonic() + LOCAL_STOP_SEC))
+        return wait_local_server(spawn_local_server(home, settings, parts), deadline, log_path)
+
+
+@contextlib.contextmanager
+def local_start_lock(home, deadline, busy=None):
+    """로컬 모델 집의 잠금 파일(`LOCAL_LOCK`)을 홀로 쥔다 — 쥔 러너가 끝나면(죽어도) OS 가 놓는다. `deadline` 까지 못 쥐면 Refused
+    (까닭은 `busy`, 없으면 띄우기가 오래 걸린다는 말). 그림 차례 훅도 같은 잠금을 쥐어, 서버를 띄우는 레인과 서버를 내리는 훅 ·
+    그림 앱을 띄우는 훅끼리가 겹치지 않는다."""
+    with open(os.path.join(home, LOCAL_LOCK), 'a+b') as f:
+        while True:
+            try:
+                f.seek(0)
+                if os.name == 'nt':
+                    import msvcrt
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise Refused(busy or f'다른 러너가 로컬 추론 서버를 {LOCAL_START_SEC}초 넘게 띄우는 중이다 — 기록 {os.path.join(home, LOCAL_LOG)}') from None
+                time.sleep(POLL_SEC)
+        try:
+            yield
+        finally:
+            if os.name == 'nt':
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def spawn_local_server(home, settings, parts):
+    """판(`LocalSettings`)으로 서버를 떼어 띄운다 → 프로세스. 잠드는 시간은 args 앞, 주소(`parts`)는 뒤에 붙이고 출력은 집의
+    기록에 덧붙인다. 못 띄우면 Refused."""
+    (exe, *args), env = settings.command, settings.env
+    with open(os.path.join(home, LOCAL_LOG), 'ab') as log:
+        try:
+            return subprocess.Popen([exe, LOCAL_IDLE_FLAG, str(LOCAL_IDLE_SEC), *args, '--host', parts.hostname, '--port', str(parts.port)],
+                                    cwd=home, env={**os.environ, **env}, stdin=subprocess.DEVNULL,
+                                    stdout=log, stderr=log, creationflags=LOCAL_DETACH, close_fds=True)
+        except OSError as e:
+            raise Refused(f'로컬 추론 서버를 못 띄웠다 — {e}') from e
+
+
+def wait_local_server(proc, deadline, log_path):
+    """모델 목록이 답할 때까지 기다린다 → `LocalServed`. 띄운 서버(`proc` — 남이 띄운 것을 기다리면 None)가 먼저 끝나거나 `deadline` 을
+    넘으면 Refused(기록 자리 `log_path`)."""
+    while time.monotonic() < deadline:
+        served = local_model()
+        if served:
+            return served
+        if proc is not None and proc.poll() is not None:
+            raise Refused(f'로컬 추론 서버가 서기 전에 끝났다(종료 {proc.returncode}) — 기록 {log_path}')
+        time.sleep(POLL_SEC)
+    held = f'pid {proc.pid} 는 두었다' if proc else '먼저 뜬 서버를 기다렸다'
+    raise Refused(f'로컬 추론 서버가 {LOCAL_START_SEC}초 안에 안 섰다({held}) — 기록 {log_path}')
+
+
 def caller_lane(session, marker, config_dir):
     """이 러너를 부른 레인의 번호 — 그 세션의 레인 기록 가운데 끝 조각의 도구 호출(`command` 칸)에 `marker`(이 러너의 답 파일
     이름)가 든 기록이 꼭 하나면 그 번호, 없거나 둘 이상이면 빈 글(메인이 불렀거나 못 가른다 — 레인은 어림하지 않는다)."""
@@ -674,10 +1118,7 @@ def main(build_parser, help_epilog, run, footer, exit_codes, echo=False):
     except Usage as e:
         out = out_arg(args)
         if out:
-            try:
-                write(out, bare_footer(footer, 'usage', f'인자가 틀렸다 — {e}') + '\n')
-            except OSError:
-                pass
+            leave(out, bare_footer(footer, 'usage', f'인자가 틀렸다 — {e}') + '\n')
         return exit_codes['usage']
     try:
         with waiting_notice(getattr(a, 'out', None)):
@@ -685,10 +1126,10 @@ def main(build_parser, help_epilog, run, footer, exit_codes, echo=False):
             return run(a)
     except Halt as e:
         line = bare_footer(footer, e.status, e)
-        write(a.out, line + '\n')
+        leave(a.out, line + '\n')
         if echo:
             print(line, flush=True)
         return exit_codes[e.status]
     except Exception as e:   # 어디서 멈췄든 답 파일과 끝 줄을 남긴다
-        write(a.out, f'{traceback.format_exc()}\n' + bare_footer(footer, 'failed', f'러너가 멈췄다 — {type(e).__name__}: {e}') + '\n')
+        leave(a.out, f'{traceback.format_exc()}\n' + bare_footer(footer, 'failed', f'러너가 멈췄다 — {type(e).__name__}: {e}') + '\n')
         return exit_codes['failed']

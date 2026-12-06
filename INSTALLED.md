@@ -734,6 +734,8 @@ Claude 를 고르면 Anthropic 공식 마켓플레이스(GitHub 저장소 anthro
 - 문서 형식 안내가 부르는 파이썬 패키지도 같은 자리에서 함께 깐다 — pptx 쪽 `markitdown` · `python-pptx` · `defusedxml` · `lxml`,
   xlsx 쪽 `openpyxl` · `pandas`, pdf 쪽 `pypdf` · `pdfplumber` · `reportlab` · `pypdfium2`. 스캔 PDF 의 글자 읽기(OCR)는 무겁고 드물어
   안 깔고, 쓸 때 그 스킬이 깐다
+- 데이터 분석 안내(`data-analysis`)가 차트를 그릴 때 부르는 파이썬 패키지(`matplotlib` · `seaborn` · `plotly`)도 같은 자리에서 깐다 — 표 읽기는
+  위의 `pandas` 를 함께 쓴다
 - 코드 그래프 스킬(`code-impact` — 고치기 전에 부르는 쪽을 모은다 · `code-optimize` 가 나무 뼈대를 그릴 때도 쓴다)이 부르는 `uv` 도
   같은 자리에서 pip 으로 깐다. 그 스킬은 첫 부름에 `uv` 로 정해 둔 판의 graphify 를 받아 둔다. 이미 깔린 `uv` 는 올리지 않는다
 - BI-Matrix 스킬(`bi-matrix-data`)이 서버에서 받은 데이터를 풀 때 쓰는 암호 패키지(`cryptography`)도 같은 자리에서 깐다. 못 깔았으면

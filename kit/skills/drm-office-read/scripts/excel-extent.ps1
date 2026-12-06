@@ -1,6 +1,7 @@
 ﻿<#
-    엑셀 시트의 마지막 칸 찾기 — 값이나 수식이 든 마지막 행 · 열. 읽는 손(read-excel.ps1 의 실제 범위)과 문서함의 시트 갈아 끼우기
-    (company-ecm 의 change_doc.ps1)가 함께 쓴다. 실어도 아무것도 안 돈다 — 다른 조각의 값에 기대지 않아 홀로 점 소싱해도 선다.
+    엑셀 시트의 바탕 — 값이나 수식이 든 마지막 칸 찾기 · 칸이 있는 시트인가 · 범위의 칸 격자(1×1 함정). 읽는 손(read-excel.ps1)과 벗기는
+    손(strip.ps1)과 입히는 손(change_doc.ps1 — 제가 문서를 안 여는 판에도 싣는다)이 함께 쓴다. 실어도 아무것도 안 돈다 — 다른 조각의 값에
+    기대지 않아 홀로 점 소싱해도 선다.
 #>
 
 function Find-LastFilled {
@@ -33,4 +34,22 @@ function Get-SheetLastCell {
     $row = Find-LastFilled -Low $top -High $bottom -FilledFrom $rowsFrom
     if ($row -eq 0) { return @{ Row = 0; Col = 0 } }
     return @{ Row = $row; Col = (Find-LastFilled -Low $left -High $right -FilledFrom $colsFrom) }
+}
+
+function Test-ExcelGridSheet {
+    <# 칸이 있는 시트인가 — 시트의 칸 모음(Cells)이 있나를 묻는다. 시트째 차트는 그 속성이 없어 빈 값이 온다. 조회(시트)
+       ⚠ 칸 모음의 수(Cells.Count)로 가르지 않는다 — 칸 시트에서는 그 수가 Int32 를 넘어 빈 값이 오고, 차트 시트에서는 빈 값의 Count 가
+       0 이라 어느 쪽도 지지 않는다 #>
+    param($Sheet)
+    try { return ($null -ne $Sheet.Cells) } catch { return $false }
+}
+
+function Get-CellGrid($Range, [string]$Property) {
+    <# 범위의 칸 값(``Property`` — Formula · Value2)을 한 번에 읽어 1 부터 세는 2 차원 배열로 낸다. ⚠ 1×1 범위는 앱이 배열이 아니라
+       낱값으로 준다 — 그 함정을 여기 한 자리에서 받아 늘 [행, 열] 로 읽게 한다 #>
+    $values = $Range.$Property
+    if ($values -is [array]) { return , $values }
+    $grid = [Array]::CreateInstance([object], [int[]]@(1, 1), [int[]]@(1, 1))
+    $grid[1, 1] = $values
+    return , $grid
 }

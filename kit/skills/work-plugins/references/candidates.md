@@ -8,7 +8,7 @@
 
 | 판정 | 플러그인 | 쓸 자리 · 조건 |
 |---|---|---|
-| 그대로 맞음 | data | SQL · 통계 · 시각화 · 데이터 검증. 조회는 bi-matrix-data 가 들고 분석은 겹치지 않는다 |
+| 들였다 | data | 스킬 data-analysis 안에 원본으로 들었다 — 이 표로 다시 거르지 않는다. 조회는 bi-matrix-data 가 든다 |
 | 그대로 맞음 | operations | 공정 문서 · 위험 평가 · 생산 능력 계획 · 변경 요청 · 협력사 평가 · 런북. status-report 는 report-plan 으로 |
 | 그대로 맞음 | product-management | 기획서 · 로드맵 · 조사 종합 · 스프린트 계획 |
 | 그대로 맞음 | design | UX 검토 · 접근성 검토 · 화면 글 · 디자인 시스템 |

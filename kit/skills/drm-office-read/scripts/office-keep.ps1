@@ -1,6 +1,6 @@
 ﻿<#
-    drm-office-read 의 내려놓기 바탕 — 남긴 글자 · 문서 자리의 재료(구조 한 장 · 고른 글 · 셈할 자료)와 놓인 것 세기 · 남긴 그림의 자리와
-    지문, 그림 · 자료를 놓을 임시 자리 · -OutDir 로 베끼기, 뜬 그림 줄이기를 든다.
+    drm-office-read 의 내려놓기 바탕 — 남긴 글자 · 문서 자리의 재료(구조 한 장 · 고른 글 · 평문 파일)와 놓인 것 세기 · 남긴 그림의 자리와
+    지문, 그림을 놓을 임시 자리 · -OutDir 로 베끼기, 뜬 그림 줄이기를 든다.
     실어도 아무것도 안 돈다. 싣개 office-read.ps1 이 싣는다.
 #>
 
@@ -84,7 +84,7 @@ function Get-KeptTextPath {
     return (Join-Path (Get-KeptTextDir) ('{0}.{1}{2}' -f $Name, $Print, $KEPT_TEXT_EXT))
 }
 
-# ── 문서 자리의 재료 — 구조 한 장 · 고른 글 · 셈할 자료를 고름을 열쇠로 그 문서의 폴더에 둔다 ──────────────────
+# ── 문서 자리의 재료 — 구조 한 장 · 고른 글 · 평문 파일을 고름을 열쇠로 그 문서의 폴더에 둔다 ──────────────────
 # 폴더는 남긴 그림과 같은 「파일 이름.지문」(Get-KeptShotDir)이다. 무엇이 놓였나는 따로 적지 않는다 — 폴더의 파일이 곧 상태다
 
 function Get-PickKey {
@@ -102,21 +102,27 @@ function Get-PickKey {
 }
 
 function Get-LaidStem {
-    <# 부름의 재료가 문서 자리에서 갖는 이름(확장자 앞) — 문서 자리에 안 놓는 부름(-Place 거짓 — 온 판 글이나 남기지 않는 판)은 $null,
-       구조만은 $PLACE_OUTLINE, 셈할 자료는 「$PLACE_DATA.<열쇠>」, 그 밖은 「$PLACE_READ.<열쇠>」. 셈 #>
+    <# 부름의 글이 문서 자리에서 갖는 이름(확장자 앞) — 문서 자리에 안 놓는 부름(-Place 거짓 — 온 판 글이나 남기지 않는 판)은 $null,
+       구조만은 $PLACE_OUTLINE, 벗기기는 평문 파일과 같은 이름(Get-SideStem), 그 밖은 「$PLACE_READ.<열쇠>」. 셈 #>
     param([bool]$Place, [string]$Mode, [string]$Canon)
     if (-not $Place) { return $null }
     switch ($Mode) {
         'Outline' { return $PLACE_OUTLINE }
-        'Data' { return "$PLACE_DATA.$(Get-PickKey -Canon $Canon)" }
+        'Plain' { return (Get-SideStem -Canon $Canon) }
     }
     return "$PLACE_READ.$(Get-PickKey -Canon $Canon)"
 }
 
+function Get-SideStem {
+    <# 그 고름의 평문 파일이 문서 자리에서 갖는 이름(꼬리 · 확장자 앞) 「$PLACE_PLAIN.<열쇠>」 — 같은 고름이면 읽을 글의 부름 · 벗기기가 같은
+       파일을 놓는다. 셈 #>
+    param([string]$Canon)
+    return "$PLACE_PLAIN.$(Get-PickKey -Canon $Canon)"
+}
+
 function Get-LaidName {
-    <# 문서 자리 재료의 파일 이름 — 재료 이름(확장자 앞)과 꼴. 글은 $KEPT_TEXT_EXT, 셈할 자료는 $DATA_EXT 다. 셈 #>
-    param([string]$Stem, [ValidateSet('Text', 'Data')][string]$Kind)
-    if ($Kind -eq 'Data') { return "$Stem$DATA_EXT" }
+    <# 문서 자리 글 재료의 파일 이름 — 재료 이름(확장자 앞)에 $KEPT_TEXT_EXT. 셈 #>
+    param([string]$Stem)
     return "$Stem$KEPT_TEXT_EXT"
 }
 
@@ -125,42 +131,47 @@ function Save-PlacedText {
        남긴 자리 #>
     param([string]$Dir, [string]$Stem, [string]$Line = '', [string]$Source = '', [string]$Text = '')
     [void](New-Item -ItemType Directory -Path $Dir -Force)
-    $path = Join-Path $Dir (Get-LaidName -Stem $Stem -Kind Text)
+    $path = Join-Path $Dir (Get-LaidName -Stem $Stem)
     Write-KeptFile -Path $path -Line $Line -Source $Source -Text $Text
     return $path
 }
 
 function Find-LaidText {
-    <# 앞서 놓은 재료 → @{ Path; Line; Text; Data(셈할 자료 경로 · 없으면 $null) } — 이름이 없으면(Stem 이 빔) 그 지문의 온 판 글
-       (Find-KeptText), 있으면 문서 자리의 「<Stem>.md」. -NeedData 면 곁의 「<Stem>.json」 까지 있어야 낸다. 없으면 $null · 던지지 않는다.
-       조회(남긴 자리) #>
-    param([string]$Print, [string]$File, [string]$Stem, [bool]$NeedData = $false)
+    <# 앞서 놓은 글 → @{ Path; Line; Text } — 이름이 없으면(Stem 이 빔) 그 지문의 온 판 글(Find-KeptText), 있으면 문서 자리의 「<Stem>.md」.
+       없으면 $null · 던지지 않는다. 조회(남긴 자리) #>
+    param([string]$Print, [string]$File, [string]$Stem)
     if (-not $Stem) { return (Find-KeptText -Print $Print -Name $File) }
     $dir = Get-KeptShotDir -Name ([IO.Path]::GetFileName($File)) -Print $Print
-    $found = Read-KeptFile -Path (Join-Path $dir (Get-LaidName -Stem $Stem -Kind Text)) -Name $File
-    if (-not $found) { return $null }
-    $data = Join-Path $dir (Get-LaidName -Stem $Stem -Kind Data)
-    $found.Data = if (Test-Path -LiteralPath $data -PathType Leaf) { $data } else { $null }
-    if ($NeedData -and -not $found.Data) { return $null }
-    return $found
+    return (Read-KeptFile -Path (Join-Path $dir (Get-LaidName -Stem $Stem)) -Name $File)
+}
+
+function Find-LaidSides {
+    <# 앞서 놓은 평문 파일 — 문서 자리의 「<SideStem><꼬리>」 가운데 있는 것마다 @{ Path; Tag(쪽 고름의 「.p<쪽>」 · 아니면 빈 글) }(-Suffixes
+       차례 · 꼬리는 「.xlsx」 · 「.p2.docx」 꼴). 조회(남긴 자리) #>
+    param([string]$Print, [string]$File, [string]$SideStem, [string[]]$Suffixes = @())
+    $dir = Get-KeptShotDir -Name ([IO.Path]::GetFileName($File)) -Print $Print
+    foreach ($suffix in $Suffixes) {
+        $side = Join-Path $dir "$SideStem$suffix"
+        if (Test-Path -LiteralPath $side -PathType Leaf) { @{ Path = $side; Tag = [IO.Path]::GetFileNameWithoutExtension($suffix) } }
+    }
 }
 
 function Get-PlaceHoldings {
     <# 문서 하나의 자리에 무엇이 놓였나 — 폴더의 파일 이름과 곁의 온 판 글을 보고 센다(따로 적은 기록이 없다). 조회(남긴 자리).
-       내는 것: @{ Dir; Whole = 온 판 글 경로 · 없으면 $null; Outline = 구조 한 장의 파일 이름 · 없으면 $null; Reads; Data; Pictures
-       (남긴 그림으로 치는 것 — Test-KeptShotName) } #>
+       내는 것: @{ Dir; Whole = 온 판 글 경로 · 없으면 $null; Outline = 구조 한 장의 파일 이름 · 없으면 $null; Reads; Plain(평문 파일);
+       Pictures(남긴 그림으로 치는 것 — Test-KeptShotName) } #>
     param([string]$Name, [string]$Print)
     $dir = Get-KeptShotDir -Name $Name -Print $Print
     $whole = Find-KeptText -Print $Print
     $files = @()
     try { if (Test-Path -LiteralPath $dir -PathType Container) { $files = @(Get-ChildItem -LiteralPath $dir -File -ErrorAction Stop | ForEach-Object { $_.Name }) } } catch { }
-    $outline = Get-LaidName -Stem $PLACE_OUTLINE -Kind Text
+    $outline = Get-LaidName -Stem $PLACE_OUTLINE
     return @{
         Dir = $dir
         Whole = $(if ($whole) { $whole.Path } else { $null })
         Outline = $(if ($files -contains $outline) { $outline } else { $null })
-        Reads = @($files | Where-Object { $_ -like (Get-LaidName -Stem "$PLACE_READ.*" -Kind Text) }).Count
-        Data = @($files | Where-Object { $_ -like (Get-LaidName -Stem "$PLACE_DATA.*" -Kind Data) }).Count
+        Reads = @($files | Where-Object { $_ -like (Get-LaidName -Stem "$PLACE_READ.*") }).Count
+        Plain = @($files | Where-Object { $_ -like "$PLACE_PLAIN.*" -and $PLAIN_EXT.Values -contains [IO.Path]::GetExtension($_) }).Count
         Pictures = @($files | Where-Object { Test-KeptShotName $_ }).Count
     }
 }
@@ -221,32 +232,14 @@ function Copy-ShotFile {
     return $dest
 }
 
-# ── 셈할 자료를 놓기 — 문서 자리 · -OutDir · 남기지 않는 판의 임시 자리 ──────────────────
+# ── 평문 파일을 놓기 — 문서 자리 · -OutDir ──────────────────
 
-function Get-DataCopyDir {
-    <# 셈할 자료 「이름.json」을 문서 자리 밖에 놓을 폴더 — -OutDir 를 받았으면 그것, 문서 자리에 남겼으면($Laid) 없음($null), 둘 다 아니면
-       임시 자리(Get-TempShotDir — 짓지는 않는다). 셈(시계) #>
-    param([string]$OutDir, [bool]$Laid, [string]$Name)
-    if ($OutDir) { return $OutDir }
-    if ($Laid) { return $null }
-    return (Get-TempShotDir -Sub $DATA_TEMP_SUB -Stem ([IO.Path]::GetFileNameWithoutExtension($Name)))
-}
-
-function Save-DataFile {
-    <# 셈할 자료 글을 폴더의 「이름.json」으로 쓰고(폴더가 없으면 짓는다 · BOM 없는 UTF-8) 그 경로를 낸다 — 문서 자리에는 이름이 재료
-       이름(「data.<고름>」)이다. 파일 #>
-    param([string]$Dir, [string]$Name, [string]$Json)
-    [void](New-Item -ItemType Directory -Path $Dir -Force)
-    $path = Join-Path $Dir (Get-LaidName -Stem $Name -Kind Data)
-    [System.IO.File]::WriteAllText($path, $Json, (New-Object System.Text.UTF8Encoding($false)))
-    return $path
-}
-
-function Copy-DataFile {
-    <# 놓인 셈할 자료 파일을 폴더의 「이름.json」으로 베끼고(폴더가 없으면 짓는다) 그 경로를 낸다. 파일 #>
+function Copy-PlainFile {
+    <# 지은 · 놓인 평문 파일을 폴더의 「<이름><평문 확장자>」로 베끼고(폴더가 없으면 짓는다) 그 경로를 낸다 — 문서 자리에는 이름이 재료
+       이름(「plain.<고름>」 · 쪽 고름이면 「.p<쪽>」 꼬리까지), -OutDir 에는 파일 이름(「a.xlsx」 → 「a.xlsx.xlsx」)이다. 파일 #>
     param([string]$Source, [string]$Dir, [string]$Name)
     [void](New-Item -ItemType Directory -Path $Dir -Force)
-    $path = Join-Path $Dir (Get-LaidName -Stem $Name -Kind Data)
+    $path = Join-Path $Dir ($Name + [IO.Path]::GetExtension($Source))
     Copy-Item -LiteralPath $Source -Destination $path -Force
     return $path
 }

@@ -2,11 +2,14 @@
 
     python carriers.py [--site inside|outside] [--table <models.conf>]
 
-읽는 것 — 이 스킬 폴더의 `models.conf` 와 사용자 환경변수 `PAISETUP_SITE`(설치기가 심는다. `--site` 가 이긴다).
+읽는 것 — 이 스킬 폴더의 `models.conf` 와 사용자 환경변수 `PAISETUP_SITE`(설치기가 심는다. `--site` 가 이긴다), 그리고 로컬 추론
+  서버의 모델 목록(떠 있나 · 무엇을 띄웠나).
 내는 것 — 도구마다 한 줄: deep 모델 · errand 모델 · 그 도구의 러너 스킬이 깔린 자리, 그리고 도구마다 셸과 울타리(고르기에 드는
   차이 — FENCE)와 리뷰를 부르는 법(이 PC · 이 자리에서 되는 것만 — `review_lines`). 칸이 `-` 면 그 도구는
   이 자리에서 그 무게를 못 진다(표에 줄이 없다). 「도구 기본」은 표가 `-` 로 두어 도구 제 설정의 모델로 뜨는 칸이다.
   자리를 모르면 두 자리에 다 있는 칸만 남기고 그렇다고 말한다 — 모를 때 넓게 남기면 그 자리에서 무게를 못 지는 칸을 고르게 된다.
+  맨 뒤에는 자리와 무관한 둘 — 이 PC 한 줄(논리 코어 수 · 남은 메모리 — `machine_line`)과 이 저장소가 upstream 보다 앞선 커밋
+  수(앞선 것이 있을 때만 — `ahead_line`).
 종료 — 0 찍었다 · 2 표를 못 읽었다(꼴에 안 맞는 줄은 번호와 까닭을 댄다) · 4 부르는 법이 틀렸다.
 
 표의 꼴 검사는 설치기(`Read-ModelTable`)와 같은 규칙이다 — 한 줄이라도 틀리면 표 전체를 버린다. 틀린 줄만 빼고 읽으면
@@ -14,6 +17,7 @@
 """
 import argparse
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -22,22 +26,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner_common as common   # noqa: E402 — 표준 출력의 인코딩 · agy 에이전트 자리
 
 SITES = ('inside', 'outside')
-TOOLS = ('claude', 'agy', 'codex')
+TOOLS = ('claude', 'agy', 'codex', 'local')
 WEIGHTS = ('deep', 'errand', 'fallback')
 NONE = '-'
-# 도구마다 그 도구에게 맡기는 러너 스킬 — Claude 는 같은 앱 안에서는 서브에이전트(Agent 도구)라 러너가 없다
-RUNNER = {'claude': 'claude-background', 'agy': 'agy-background', 'codex': 'codex-copilot-background'}
 # 셸 · 제 격리 워크트리가 드는 레인을 `claude -p` 로 띄우는 러너 — 어느 도구가 맡기든 받는 쪽은 Claude 다
 CLAUDE_LANE = 'claude-lane'
+# 도구마다 그 도구에게 맡기는 러너 스킬 — Claude 는 같은 앱 안에서는 서브에이전트(Agent 도구)라 러너가 없다. 로컬 추론 서버의 레인은
+#   셸 레인 러너를 그 서버로 돌린다(`--billing local`) — 셸 · 트리 · 끝 줄이 같고 요청이 가는 곳만 다르다
+RUNNER = {'claude': 'claude-background', 'agy': 'agy-background', 'codex': 'codex-copilot-background', 'local': CLAUDE_LANE}
 # 고르기에 드는 차이 둘 — 셸(제 주장을 재 볼 손)과 울타리(상태 변화를 막는 것). 띄우는 법 · 플래그 · 한도는 러너 스킬이 든다
 FENCE = {'claude': '같은 앱의 서브에이전트: 셸 ○ · 격리 워크트리 · 세션의 한도를 같이 쓴다. 러너(claude-background): 셸 × · 허락 + 작업 자리. '
                    f'-p 레인({CLAUDE_LANE}): 셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음 · 결제는 구독이나 API 키',
          'agy': '셸 ○ · 묻지 않고 작업 자리 밖에도 쓴다 — 막는 울타리가 없다(작업 자리는 출발점)',
           'codex': '셸 ○ · 사용자 권한(고치기 레인은 부모가 만든 격리 작업 자리와 봉투의 소유권이 울타리). Copilot 이 받으면 고치기 레인은 셸 ○ · '
                   'push 막음 · 같은 울타리, 읽기 · 리뷰 레인은 셸 ×. 경로 검사로 작업 자리 밖을 못 읽어 종류 파일은 --attach 로 준다 — '
-                  'Copilot 과 윈도의 Codex(셸로 읽은 한국어가 깨진다)는 러너가 그 글을 싣는다'}
+                  'Copilot 과 윈도의 Codex(셸로 읽은 한국어가 깨진다)는 러너가 그 글을 싣는다',
+         'local': f'{CLAUDE_LANE} 과 같은 울타리(셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음) · 한도도 비용도 없다 · '
+                  '서버가 요청을 하나씩 받아 동시에 레인 하나'}
 # 리뷰 — 도구마다 제 리뷰 기능을 부르는 법. 리뷰는 봉투가 아니라 이것으로 맡긴다. 띄우는 깃발 · 대상의 꼴은 러너 스킬이 든다
-REVIEW_CLAUDE = '같은 앱이면 `/code-review`(레인이 제 트리를 리뷰하면 대상은 작업 트리 경로로 준다) · 러너는 `--review [대상]`'
+REVIEW_CLAUDE = '같은 앱이면 `/code-review`(레인이 제 트리를 리뷰하면 대상은 작업 트리 경로로 준다 · 부르는 쪽의 모델로 돈다) · 러너는 `--review [대상]`'
 REVIEW_CODEX = {'inside': 'Codex 레인이 `--review` 로 제 변경을 직접 리뷰한다',
                 'outside': 'Codex 레인이 `--review` 로 제 변경을 리뷰하고 한도면 Copilot 의 내장 리뷰 에이전트가 받는다',
                 None: 'Codex 레인이 `--review` 로 제 변경을 리뷰한다(사외는 한도면 Copilot 의 내장 리뷰 에이전트가 받는다)'}
@@ -122,7 +129,8 @@ def review_lines(site, has_agent):
     agy = (f'리뷰 에이전트 `{AGY_REVIEW_AGENT}` 를 이름으로 부르게 한다' if has_agent
            else f'리뷰 기능 없음(리뷰 에이전트 `{AGY_REVIEW_AGENT}` 가 이 PC 의 agy 홈에 없다) — 리뷰는 봉투로 맡긴다')
     return [f'claude: {REVIEW_CLAUDE}', f'agy: {agy}',
-            f'codex: {RUNNER["codex"]} `--review [대상]` — {REVIEW_CODEX[site]}', REVIEW_COPILOT_SESSION]
+            f'codex: {RUNNER["codex"]} `--review [대상]` — {REVIEW_CODEX[site]}', REVIEW_COPILOT_SESSION,
+            'local: 레인 안에서 리뷰하지 않는다 — 한 창에 짓기와 리뷰가 다 안 든다. 부모 몫이다(SKILL.md 3 절)']
 
 
 def pick_site(given):
@@ -147,10 +155,31 @@ def runner_places(tool, here):
     return {name: runner_homes(name, here) for name in names}
 
 
-def runner_text(tool, places):
-    """러너 칸의 말 — `runner_places` 의 것을 사람이 읽는 한 칸으로."""
+def local_text(served):
+    """로컬 서버 칸의 말 — 떠 있나(모델 · 문맥 · 판)와 집에 둔 서버 판마다 고르는 깃발과 쓰는 때. 판을 고르는 것은 부모다 — 일의 갈래를
+    판의 쓰는 때에 대어 `--server` 를 준다(안 주면 기본 판)."""
+    profiles = common.local_profiles()
+    holders = common.local_holders(common.LOCAL_HOME)
+    if holders:
+        taken = f' · 지금 {common.holders_phrase(holders)}가 쓰는 중이다 — 한 번에 하나라 이 심부름은 다음 줄로 넘기거나 끝난 뒤 준다'
+    else:
+        taken = ' · 지금 비어 있다' if served else ''
+    if not profiles and not served:
+        return f'서버가 안 떴고 띄울 설정({os.path.join(common.LOCAL_HOME, common.LOCAL_SETTINGS)})도 없다 — 이 PC 에서 못 띄운다' + taken
+    running = common.running_profile() if served else None
+    state = (f'서버 {common.LOCAL_URL} 에 {served.name} 가 떠 있다(문맥 {served.window or "?"} 토큰 · 판 '
+             f'{"기본" if running == "" else running or "?"})' if served else '서버가 안 떴다 — 맡기면 러너가 고른 판으로 띄운다') + taken
+    picks = [f'{"(기본)" if not p.name else "--server " + p.name}: {p.use or "쓰는 때가 안 적혔다"}'
+             f'{" · 노력 " + p.effort if p.effort else ""}' for p in profiles]
+    return state + (' · 판 — ' + ' / '.join(picks) if picks else '')
+
+
+def runner_text(tool, places, served):
+    """러너 칸의 말 — `runner_places` 의 것을 사람이 읽는 한 칸으로. `served` 는 로컬 추론 서버가 띄운 모델(`LocalServed` · 안 떴으면 None)."""
     def where(name, missing):
         return f'({" · ".join(places[name])})' if places[name] else missing
+    if tool == 'local':
+        return f'{CLAUDE_LANE} --billing local{where(CLAUDE_LANE, "(없음)")} · {local_text(served)}'
     if tool == 'claude':
         return (f'같은 앱이면 서브에이전트(Agent) · 밖에서는 {RUNNER[tool]}{where(RUNNER[tool], "(없음)")}'
                 f' · 셸 레인 {CLAUDE_LANE}{where(CLAUDE_LANE, "(없음)")}')
@@ -162,16 +191,74 @@ def tool_rows(cell, site, here):
     return [(tool, model_of(cell, site, tool, 'deep'), model_of(cell, site, tool, 'errand'), runner_places(tool, here)) for tool in TOOLS]
 
 
-def report(site, unknown, rows, has_agent):
-    """찍을 줄들 — 자리 줄 · 도구마다 무게 둘과 러너 칸(`tool_rows` 의 것) · 셸과 울타리 · 리뷰."""
+def free_memory():
+    """남은 메모리 바이트 — 윈도는 GlobalMemoryStatusEx 의 사용 가능한 물리 메모리, 그 밖에는 /proc/meminfo 의 MemAvailable.
+    못 읽으면 None."""
+    try:
+        if sys.platform == 'win32':
+            import ctypes
+
+            class MemoryStatusEx(ctypes.Structure):
+                _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong),
+                            ('ullTotalPhys', ctypes.c_ulonglong), ('ullAvailPhys', ctypes.c_ulonglong),
+                            ('ullTotalPageFile', ctypes.c_ulonglong), ('ullAvailPageFile', ctypes.c_ulonglong),
+                            ('ullTotalVirtual', ctypes.c_ulonglong), ('ullAvailVirtual', ctypes.c_ulonglong),
+                            ('ullAvailExtendedVirtual', ctypes.c_ulonglong)]
+
+            status = MemoryStatusEx()
+            status.dwLength = ctypes.sizeof(status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return status.ullAvailPhys
+            return None
+        for line in Path('/proc/meminfo').read_text().splitlines():
+            if line.startswith('MemAvailable:'):
+                return int(line.split()[1]) * 1024
+        return None
+    except Exception:
+        return None
+
+
+def machine_line():
+    """이 PC 한 줄 — 논리 코어 수(`os.cpu_count`)와 남은 메모리. 메모리를 못 읽으면 「못 쟀다」."""
+    free = free_memory()
+    mem = f'{free / 2 ** 30:.1f} GB' if free is not None else '못 쟀다'
+    return f'이 PC — 논리 코어 {os.cpu_count()} · 남은 메모리 {mem}'
+
+
+AHEAD_BASES = ('origin/HEAD', '@{upstream}')   # 안 민 커밋을 견줄 자리 — 원격 기본 브랜치가 먼저, 없으면 이 가지의 upstream
+
+
+def ahead_line():
+    """안 민 커밋 줄 — 이 자리의 HEAD 가 원격 기본 브랜치(`AHEAD_BASES` 의 첫째 — 하네스의 격리 워크트리가 뜨는 자리)보다 앞선 커밋 수.
+    그 참조가 없으면 upstream 과 견준다. 앞선 것이 있을 때만 그 수를 대고, 저장소가 아니거나 견줄 원격이 없거나 git 이 없거나 0 이면 빈 줄."""
+    count = ''
+    for base in AHEAD_BASES:
+        try:
+            run = subprocess.run(['git', 'rev-list', '--count', f'{base}..HEAD'], capture_output=True, text=True)
+        except OSError:
+            return ''
+        count = run.stdout.strip() if run.returncode == 0 else ''
+        if count.isdigit():
+            break
+    if not count.isdigit() or int(count) == 0:
+        return ''
+    return f'이 저장소 — 로컬이 원격보다 {count} 커밋 앞섰다: 하네스의 격리 워크트리는 원격에서 뜨니 레인이 기댈 커밋이면 먼저 민다'
+
+
+def report(site, unknown, rows, has_agent, served):
+    """찍을 줄들 — 자리 줄 · 도구마다 무게 둘과 러너 칸(`tool_rows` 의 것 · 로컬 서버가 띄운 모델 `served`) · 셸과 울타리 · 리뷰 ·
+    이 PC(`machine_line`) · 안 민 커밋(`ahead_line` — 있을 때만)."""
     lines = [f'· PAISETUP_SITE={unknown} 는 모르는 자리다 — 두 자리의 교집합으로 본다'] if unknown else []
     lines.append(f'자리 {site} (PAISETUP_SITE)' if site else '자리를 모른다 — 두 자리에 다 있는 칸만 남겼다. 설치기가 PAISETUP_SITE 를 심는다')
     lines.append(f'{"도구":<8}{"deep":<34}{"errand":<34}러너')
     for tool, deep, errand, places in rows:
-        lines.append(f'{tool:<8}{shown(deep):<34}{shown(errand):<34}{runner_text(tool, places)}')
+        lines.append(f'{tool:<8}{shown(deep):<34}{shown(errand):<34}{runner_text(tool, places, served)}')
     lines.append('칸이 - 면 그 도구는 이 자리에서 그 무게를 못 진다. 넘길 차례(fallback)는 러너가 스스로 따른다.')
     lines.append('셸 · 울타리 — ' + ' / '.join(f'{tool}: {FENCE[tool]}' for tool in TOOLS))
     lines.append('리뷰 — ' + ' / '.join(review_lines(site, has_agent)))
+    for line in (machine_line(), ahead_line()):
+        if line:
+            lines.append(line)
     return lines
 
 
@@ -192,7 +279,7 @@ def main():
         print(f'✗ 맡기기 모델 표를 버렸다 — {e} ({table})')
         return 2
     site, unknown = pick_site(a.site)
-    print('\n'.join(report(site, unknown, tool_rows(cell, site, here), has_review_agent())))
+    print('\n'.join(report(site, unknown, tool_rows(cell, site, here), has_review_agent(), common.local_model())))
     return 0
 
 

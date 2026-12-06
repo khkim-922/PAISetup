@@ -57,17 +57,21 @@ NO_KEEP_FLAG = "-NoKeep"   # 읽는 손 · 뜨는 손이 그 스킬의 남긴 �
 # 읽는 손이 받는 확장자 → 여는 앱(Word · Excel · PPT) — 받는 꼴마다 글 맨 위에 목차를 둔다. 덱(PPT)인가가 그림 뜨기 명령을 고른다
 READER_APPS, = _drm_values("handler.json", "handler")
 READER_SUFFIXES = frozenset(READER_APPS)
-# 읽는 손의 답의 꼴 — 받는 확장자가 아닌 파일의 실패 줄 머리 · -OutDir 의 셈할 자료 꼴 · 판독한 쪽 그림 이름(첫 자리 칸 앞까지가 고르는
-# 무늬다) · 글 맨 위 목차의 머리
-READER_UNREADABLE, DATA_EXT, _SCAN_SHOT_NAME, OUTLINE_HEAD = _drm_values("answer.json", "unreadable_head", "data_ext", "scan_shot_name",
-                                                                         "outline_head")
+# 읽는 손의 답의 꼴 — 받는 확장자가 아닌 파일의 실패 줄 머리 · 앱마다 벗긴 평문 파일의 확장자(-OutDir 의 글 곁에 놓인다) · 판독한 쪽 그림
+# 이름(첫 자리 칸 앞까지가 고르는 무늬다) · 글 맨 위 목차의 머리
+READER_UNREADABLE, PLAIN_EXT, _SCAN_SHOT_NAME, OUTLINE_HEAD = _drm_values("answer.json", "unreadable_head", "plain_ext", "scan_shot_name",
+                                                                          "outline_head")
 SCAN_SHOT_GLOB = _SCAN_SHOT_NAME.split("{", 1)[0] + "*"
 # 읽는 손 · 뜨는 손이 받는 자리 밑의 파일을 여는 깃발 — 그 손은 이 깃발 없이는 문서함 받은 파일을 안 연다. 이 손은 등급 문을 지난 뒤에만 준다
 READER_GATE_FLAG = "-EcmGated"
 CLOSE_SCRIPT = pathlib.Path(__file__).resolve().parent / "close_view.ps1"
 ACROBAT_CLOSE_SCRIPT = pathlib.Path(__file__).resolve().parent / "close_acrobat.ps1"
 CHECKIN_SCRIPT = pathlib.Path(__file__).resolve().parent / "checkin_window.ps1"
-CHANGE_SCRIPT = pathlib.Path(__file__).resolve().parent / "change_doc.ps1"
+CHANGE_SCRIPT = DRM_READ_SCRIPTS / "change_doc.ps1"   # 그 스킬의 입히는 손
+CHECK_ONLY_FLAG = "-CheckOnly"   # 입히는 손이 문서 없이 바꿀 것만 가리고 끝나는 깃발
+# 입히는 손의 값 — 종료 값 · 창 상태 낱말 · 입힐 꼴(확장자 → 앱). 그 스킬의 값 파일 하나를 손과 이 손이 함께 읽는다. 입힐 꼴은 편집으로
+# 열어 올릴 수 있는 꼴이고, 닫는 손이 붙을 앱이다
+_PUT_BACK_EXIT, PUT_BACK_WINDOW, OFFICE_BY_EXT = _drm_values("putback.json", "exit", "window", "app_of_ext")
 
 HTTP_TIMEOUT = 30.0
 AGENT_TIMEOUT = 60.0      # 에이전트가 OK 를 낼 때까지
@@ -84,6 +88,7 @@ VERSION_POLL = 3.0
 FIND_ONLY_DESC = "find-only"   # 찾기만 할 때의 자리 글 — 「-」 하나는 PowerShell 이 인자 이름으로 읽어 부름이 진다
 READ_TIMEOUT = 600.0      # 읽는 손 한 판
 CHANGE_TIMEOUT = 300.0    # 고치는 손 한 판 — 문서를 찾는 시한 뒤에 더한다(큰 덱 · 시트를 옮기는 데 든다)
+CHECK_TIMEOUT = 60.0      # 입히는 손이 바꿀 것만 가리는 한 판 — 문서를 안 연다
 POLL = 0.5
 
 # 명령줄의 종료 값 — 사내 앱 명령이 함께 쓰는 한 표(ep_command)를 그대로 쓴다. 뜻은 머리말 「무엇을 내나」
@@ -305,16 +310,10 @@ OFFICE_OF_PROGID = {"word.": "Word", "excel.": "Excel", "powerpoint.": "PPT"}
 ACROBAT = "Acrobat"
 # 닫는 손(close_view.ps1 · close_acrobat.ps1)의 종료 값 → 창의 상태. 그 밖의 값은 실패다
 CLOSE_EXIT = {0: "closed", 2: "not-found", 3: "not-front", 4: "dirty"}
-# 고치는 손(change_doc.ps1)의 종료 값 — 0 고치고 저장했다 · 2 그 문서가 안 떴다 · 3 아무것도 안 고쳤다(까닭) · 그 밖은 고치다 멈췄다
-CHANGE_DONE, CHANGE_NOT_FOUND, CHANGE_REFUSED = 0, 2, 3
-WORD_FIND_MAX = 255                     # 워드 찾기가 받는 글자 수 — 조각이 길면 워드가 못 찾는다
-LINE_BREAK = re.compile(r"[\r\n\v]")
+# 입히는 손의 종료 값 — 고치고 저장했다 · 그 문서가 안 떴다 · 아무것도 안 고쳤다(까닭). 그 밖은 고치다 멈췄다
+CHANGE_DONE, CHANGE_NOT_FOUND, CHANGE_REFUSED = _PUT_BACK_EXIT["done"], _PUT_BACK_EXIT["not_found"], _PUT_BACK_EXIT["refused"]
 # 보기를 거절한 코드 — 사람에게 서버 글 대신 할 일을 낸다. 볼 권한이 없는 문서(문서함 화면에도 안 보인다)에 ECM 이 내는 코드다
 VIEW_DENIED = "MSG_E_0035"
-OFFICE_BY_EXT = {".docx": "Word", ".doc": "Word", ".xlsx": "Excel", ".xls": "Excel", ".xlsm": "Excel",
-                 ".pptx": "PPT", ".ppt": "PPT"}
-# 끼워 넣거나 갈아 끼울 평문 파일의 꼴 — 받는 앱마다(파워포인트는 장, 엑셀은 시트, 워드는 본문). 위 표를 앱으로 묶은 것이다
-PLAIN_FAMILY = {app: tuple(ext for ext, of in OFFICE_BY_EXT.items() if of == app) for app in dict.fromkeys(OFFICE_BY_EXT.values())}
 
 log = logging.getLogger("ecm")   # 기록 이름은 명령 이름 그대로
 

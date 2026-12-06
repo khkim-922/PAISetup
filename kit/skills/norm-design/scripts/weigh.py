@@ -1,0 +1,130 @@
+"""닫기 전에 재는 명령 셋 — norm-design 스킬 「5. 닫기 전에」의 재기를 한 명령으로 모은다.
+
+    python -X utf8 -I weigh.py <명령>
+
+명령 —
+  sections <SKILL.md>
+      SKILL.md 의 절(`## `)마다 무게 — 그 절의 UTF-8 바이트 수(줄끝 포함)와 제목. 첫 `## ` 앞 글자는 `(머리)` 절이다.
+      찍는 숫자의 합은 파일의 바이트 수다.
+  opened <스킬> [--days N] [--min-kb N] [--projects 폴더]
+      최근 세션 기록(`*.jsonl` — `--projects` 아래 최대 두 층, 기본 `~/.claude/projects`) 가운데 `--days` 일 안에 바뀌고
+      `--min-kb` KiB 보다 큰 것이 몇 개인지, 그중 `skills/<스킬>/SKILL.md` 를 담은 것이 몇 개인지 — `<열린 수> / <전체 수>`.
+  always [--root 폴더]
+      늘 실리는 몫의 무게 — `<루트>/.claude/CLAUDE.global.md` · `<루트>/memory/global/MEMORY.md`(없는 것은 0 이고 줄에 이름을
+      대고) · `<루트>/.claude/skills/*/SKILL.md` 의 description 값 바이트 · 합계 · 합계를 2.1 B/tok 로 나눈 어림 토큰.
+
+종료 — 0 재었다 · 2 부르는 법이 틀렸다(사용법은 stderr) 또는 잰 자리에 파일이 없다.
+"""
+from __future__ import annotations
+
+import argparse
+import itertools
+import re
+import sys
+import time
+from pathlib import Path
+
+ALWAYS_FILES = ('.claude/CLAUDE.global.md', 'memory/global/MEMORY.md')
+DESC = re.compile(r'^description:\s*(.*)$', re.M)
+DAY_SECONDS = 86400
+TOK_BYTES = 2.1          # 한국어 글의 어림 — 토큰 하나당 바이트
+EXIT_OK, EXIT_ARGS = 0, 2
+
+
+def sections(path):
+    """SKILL.md 의 절(`## `)마다 `<바이트>  <제목>` 한 줄 — 첫 `## ` 앞 글자는 `(머리)` 절."""
+    try:
+        data = Path(path).read_bytes()
+    except OSError as e:
+        print(f'✗ 파일을 못 읽었다 — {e}', file=sys.stderr)
+        return EXIT_ARGS
+    name, size = '(머리)', 0
+    parts = data.split(b'\n')
+    for i, part in enumerate(parts):
+        line = part if i == len(parts) - 1 else part + b'\n'
+        if not line:
+            continue
+        if line.startswith(b'## '):
+            print(f'{size:>6}  {name}')
+            name, size = line.decode('utf-8', 'replace').rstrip('\r\n'), 0
+        size += len(line)
+    print(f'{size:>6}  {name}')
+    return EXIT_OK
+
+
+def opened(skill, days, min_kb, projects):
+    """최근 세션 기록에서 그 스킬이 열린 비율 — `<열린 수> / <전체 수>` 한 줄."""
+    root = Path(projects).expanduser() if projects else Path.home() / '.claude' / 'projects'
+    if not root.is_dir():
+        print(f'✗ 세션 기록 폴더가 없다 — {root}', file=sys.stderr)
+        return EXIT_ARGS
+    needle = f'skills/{skill}/SKILL.md'.encode()
+    cutoff = time.time() - days * DAY_SECONDS
+    total = hit = 0
+    for path in sorted(itertools.chain(root.glob('*.jsonl'), root.glob('*/*.jsonl'))):
+        try:
+            stat = path.stat()
+            if stat.st_mtime < cutoff or stat.st_size <= min_kb * 1024:
+                continue
+            total += 1
+            if needle in path.read_bytes():
+                hit += 1
+        except OSError:
+            continue
+    print(f'{hit} / {total}')
+    return EXIT_OK
+
+
+def always(root):
+    """늘 실리는 몫의 무게 — 규범 · 공용 메모리 목차 · 스킬 설명의 바이트와 어림 토큰 한 줄."""
+    root = Path(root)
+    try:
+        parts, base = [], 0
+        for rel in ALWAYS_FILES:
+            path = root / rel
+            if path.is_file():
+                size = len(path.read_text(encoding='utf-8').encode())
+                parts.append(f'{rel} {size} B')
+            else:
+                size = 0
+                parts.append(f'{rel} 0 B(없음)')
+            base += size
+        desc = 0
+        for path in sorted(root.glob('.claude/skills/*/SKILL.md')):
+            match = DESC.search(path.read_text(encoding='utf-8'))
+            desc += len((match.group(1) if match else '').encode())
+    except OSError as e:
+        print(f'✗ 파일을 못 읽었다 — {e}', file=sys.stderr)
+        return EXIT_ARGS
+    both = base + desc
+    print(f'always-on {" + ".join(parts)} = {base} B + skill descriptions {desc} B = {both} B ≈ {both / TOK_BYTES:.0f} tok')
+    return EXIT_OK
+
+
+def parser() -> argparse.ArgumentParser:
+    """명령의 인자 꼴 — 명령 하나와 그 인자."""
+    ap = argparse.ArgumentParser(prog='weigh.py', description=__doc__.split('\n\n')[0])
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    p = sub.add_parser('sections', help='SKILL.md 의 절마다 무게(바이트)와 제목')
+    p.add_argument('skill_md', help='잰 SKILL.md')
+    p = sub.add_parser('opened', help='최근 세션 기록에서 그 스킬이 열린 비율')
+    p.add_argument('skill', help='스킬 이름 — SKILL.md 가 사는 폴더 이름')
+    p.add_argument('--days', type=int, default=14, help='이 기간 안에 바뀐 기록만 센다(기본 14 일)')
+    p.add_argument('--min-kb', type=int, default=20, help='이 KiB보다 큰 기록만 센다(기본 20)')
+    p.add_argument('--projects', help='세션 기록 폴더(기본 ~/.claude/projects)')
+    p = sub.add_parser('always', help='늘 실리는 몫의 무게 — 규범 · 공용 메모리 목차 · 스킬 설명')
+    p.add_argument('--root', default='.', help='저장소 뿌리(기본 현재 자리)')
+    return ap
+
+
+def main(argv=None) -> int:
+    a = parser().parse_args(argv)
+    if a.cmd == 'sections':
+        return sections(a.skill_md)
+    if a.cmd == 'opened':
+        return opened(a.skill, a.days, a.min_kb, a.projects)
+    return always(a.root)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

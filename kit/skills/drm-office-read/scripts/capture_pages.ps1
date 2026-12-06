@@ -9,8 +9,8 @@
     든다), -Width 대신 화면에 쪽이 통째로 드는 크기다. 그동안 Acrobat 창이 화면 맨 뒤에 떴다 닫힌다.
     read-drm.ps1 의 글자가 그림 · 도형 · 머리글 · 배치를 놓칠 때 쓴다. 클립보드를 쓰므로 하던 복사는 사라진다.
 
-    -Pictures 는 문서 안의 그림만 하나씩 뜬다 — 덱(.pptx · .ppt)은 장마다의 그림 도형, 워드는 그림, 엑셀은 차트 · 그림만. 이때
-    -Pages 는 덱에서 장 번호다. PDF 는 안 받는다.
+    -Pictures 는 엑셀의 차트 · 그림만 하나씩 뜬다. 워드 · 덱의 원본 그림은 뜨지 않는다 — read-drm.ps1 -Plain 이 놓은 평문 파일을 풀어(공식
+    안내의 zipfile) media 폴더에서 받는다. 덱의 장은 capture_slides.ps1 이 찍는다. PDF 는 -Pictures 를 안 받는다.
 
     뜬 그림은 남긴 글자 곁의 폴더에 남기고, 같은 파일을 같은 부름(-Pictures · -Pages · -Width · -MaxEdge)으로 다시 부르면 앱을 안
     띄우고 그 그림으로 답한다. -OutDir 를 주면 그 폴더에도 한 벌 놓아 그 경로를 낸다. -NoKeep 은 남기지도 쓰지도 않고 -OutDir(없으면
@@ -24,7 +24,6 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File capture_pages.ps1 -Path report.pdf
     powershell -NoProfile -ExecutionPolicy Bypass -File capture_pages.ps1 -Path report.docx -Pages "1,3"
     powershell -NoProfile -ExecutionPolicy Bypass -File capture_pages.ps1 -Path sales.xlsx -Pages "2"
-    powershell -NoProfile -ExecutionPolicy Bypass -File capture_pages.ps1 -Path deck.pptx -Pictures -Pages "3,5"
 #>
 [CmdletBinding()]
 param(
@@ -34,7 +33,7 @@ param(
     [ValidateRange(400, 4000)][int]$Width = 1600,
     # 줄인 뒤 긴 변 픽셀 — 안 주면 줄이는 손의 기본 눈금이다. 그림의 값은 치수가 정하므로 작은 글자를 더 크게 봐야 할 때만 올린다
     [ValidateRange(0, 4000)][int]$MaxEdge = 0,
-    # 문서 안의 그림만 하나씩 뜬다(쪽 · 표 · 시트 사용 영역은 안 뜬다) — 덱(.pptx · .ppt)은 이 값일 때만 받는다
+    # 엑셀의 차트 · 그림만 하나씩 뜬다(시트 사용 영역 · 도형은 안 뜬다)
     [switch]$Pictures,
     # 뜬 그림을 남기지도, 남긴 그림을 쓰지도 않는다 — -OutDir(없으면 임시 폴더)에만 뜬다
     [switch]$NoKeep,
@@ -52,80 +51,11 @@ $ErrorActionPreference = 'Stop'
 $Warned = New-Object System.Collections.Generic.List[string]
 function Write-Warning([string]$Message) { $Warned.Add($Message); Microsoft.PowerShell.Utility\Write-Warning $Message }
 Add-Type -AssemblyName System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing @"
-using System;
-using System.Drawing;
-using System.IO;
-using System.Runtime.InteropServices;
-using System.Threading;
-// Win32 로 직접 연다 — WinForms Clipboard 는 STA 를 요구하고 EMF 를 못 꺼낸다.
-public static class DrmClipboard {
-    const uint CF_ENHMETAFILE = 14;
-    [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr owner);
-    [DllImport("user32.dll")] static extern bool CloseClipboard();
-    [DllImport("user32.dll")] static extern bool EmptyClipboard();
-    [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint format);
-    [DllImport("gdi32.dll")] static extern uint GetEnhMetaFileBits(IntPtr metafile, uint size, byte[] buffer);
-    // 다른 프로세스가 잠깐 쥐고 있을 수 있어 몇 번 다시 연다.
-    static bool Open() {
-        for (int i = 0; i < 20; i++) { if (OpenClipboard(IntPtr.Zero)) return true; Thread.Sleep(50); }
-        return false;
-    }
-    public static bool Clear() {
-        if (!Open()) return false;
-        try { return EmptyClipboard(); } finally { CloseClipboard(); }
-    }
-    public static byte[] EnhMetaFileBits() {
-        if (!Open()) return null;
-        try {
-            IntPtr handle = GetClipboardData(CF_ENHMETAFILE);
-            if (handle == IntPtr.Zero) return null;
-            uint size = GetEnhMetaFileBits(handle, 0, null);
-            if (size == 0) return null;
-            byte[] bits = new byte[size];
-            GetEnhMetaFileBits(handle, size, bits);
-            return bits;
-        } finally { CloseClipboard(); }
-    }
-    const uint CF_BITMAP = 2;
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterClipboardFormat(string name);
-    [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr memory);
-    [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr memory);
-    [DllImport("kernel32.dll")] static extern UIntPtr GlobalSize(IntPtr memory);
-    // 그림 도형을 복사한 뒤의 클립보드 그림 — PNG(오피스가 올리는 등록 형식) 먼저, 없거나 못 풀면 비트맵. 둘 다 없으면 null 이고
-    // 부르는 쪽이 메타파일로 간다. 형식 하나를 못 풀어도 다음 형식으로 간다 — 감긴 문서의 PNG 를 못 푸는 PC 가 있다(상류의 난간)
-    public static Bitmap Picture() {
-        if (!Open()) return null;
-        try {
-            try {
-                IntPtr memory = GetClipboardData(RegisterClipboardFormat("PNG"));
-                int size = memory == IntPtr.Zero ? 0 : (int)GlobalSize(memory).ToUInt64();
-                IntPtr at = size > 0 ? GlobalLock(memory) : IntPtr.Zero;
-                if (at != IntPtr.Zero) {
-                    try {
-                        byte[] bytes = new byte[size];
-                        Marshal.Copy(at, bytes, 0, size);
-                        using (MemoryStream stream = new MemoryStream(bytes))
-                        using (Bitmap read = new Bitmap(stream)) return new Bitmap(read);
-                    } finally { GlobalUnlock(memory); }
-                }
-            } catch { }
-            try {
-                IntPtr handle = GetClipboardData(CF_BITMAP);
-                if (handle != IntPtr.Zero) return Image.FromHbitmap(handle);
-            } catch { }
-            return null;
-        } finally { CloseClipboard(); }
-    }
-}
-"@
+Initialize-Clipboard      # 클립보드 형은 바탕(office-base.ps1)이 든다
 
 $PICTURE_KINDS = @('Chart', 'Picture')   # 엑셀에서 「그림만」이 뜨는 갈래
 # 엑셀 뜰 것의 갈래 → 딱지의 낱말
 $KIND_WORD = @{ Chart = '차트'; Picture = '그림'; Shape = '도형' }
-$PICTURE_MISS_MAX = 2   # 그림 복사가 잇달아 이만큼 지면 그 문서에서는 더 안 뜬다 — 복사가 막힌 PC 에서 그림마다 헛돈다(값은 상류를 따랐다)
-$CLIPBOARD_TRIES = 5    # 복사 뒤 클립보드에서 그림을 읽어 보는 횟수 — 오피스가 그림을 늦게 올릴 때가 있다
-$CLIPBOARD_WAIT_MS = 200
 $XL_SCREEN = 1         # CopyPicture Appearance — 화면에 보이는 대로
 $XL_PICTURE = -4147    # CopyPicture Format — 벡터 그림(EMF)
 $MSO_COMMENT = 4       # Shape.Type — 메모는 그림이 아니라 글이다
@@ -141,14 +71,15 @@ $MSO_PICTURE = 13
 $SHOT_WARNING = '!'
 # 그림 · 기록의 이름 — 번호와 폭 꼬리(남기는 판에서만 「.w<폭>[.e<긴 변>]」)
 $SHOT_RECORD_NAME = 'shots-{0}{1}{2}.txt'
-$DECK_PICTURE_NAME = 'slide-{0:D3}-pic-{1:D2}{2}.png'
 $EXCEL_VISUAL_NAME = 'item-{0:D3}{1}.png'
-$WORD_PICTURE_NAME = 'picture-{0:D2}{1}.png'
 $WORD_PAGE_NAME = 'page-{0:D3}{1}.png'
 $WORD_TABLE_NAME = 'table-{0:D2}{1}.png'
 
 # ── 말 — 멈춤 말 · 경고 · 요약 ─────────────────────────────────────────
-$DECK_NEEDS_PICTURES = '덱의 장 전체는 capture_slides.ps1 로 찍습니다 — 이 스크립트는 -Pictures(장 안의 그림만)일 때만 덱을 받습니다.'
+$DECK_NOT_HERE = ('덱은 이 스크립트가 안 뜹니다 — 장은 capture_slides.ps1 로 찍고, 장 안의 원본 그림은 read-drm.ps1 -Plain 의 평문 .pptx 를 ' +
+                  '풀어(zipfile) media 폴더에서 받습니다.')
+$WORD_PICTURES_PLAIN = ('워드의 그림만 뜨는 길은 없습니다 — 원본 그림은 read-drm.ps1 -Plain 의 평문 .docx 를 풀어(zipfile) word/media 에서 ' +
+                        '받고, 배치는 -Pictures 없이 쪽 그림으로 봅니다.')
 $PDF_NO_PICTURES = 'PDF 는 그림만 뜨는 길이 없습니다 — -Pictures 없이 쪽 그림으로 뜹니다.'
 $PDF_PAGES_OWN = '쪽은 PDF 자신의 쪽이다(Acrobat 이 그렸다) — read-drm.ps1 의 글은 워드 변환 쪽이라 번호가 어긋날 수 있어, 그림 속 내용으로 맞춘다'
 $UNSUPPORTED_FORMAT = '페이지 캡처를 지원하지 않는 형식입니다: {0}'
@@ -160,10 +91,6 @@ $KEPT_WARNING_AGAIN = '앞서 뜰 때 — {0}'
 $SUMMARY_PICTURES = '그림 {0}장'
 $SUMMARY_PAGES_TABLES = '페이지 {0}장 · 표 {1}장'
 $SUMMARY_PAGES = '페이지 {0}장'
-$DECK_EMPTY = '덱에 슬라이드가 없습니다.'
-$DECK_PICTURE_LABEL = '슬라이드 {0} · {1}'
-$DECK_COPY_BLOCKED = '그림 복사가 잇달아 {0} 번 져 슬라이드 {1} 뒤로는 더 뜨지 않습니다 — 같은 명령을 다시 부르지 말고 장 전체를 capture_slides.ps1 로 찍습니다.'
-$DECK_NONE = '그림을 한 장도 못 떴습니다 — 고른 장에 그림 도형이 없거나, 위 경고대로 복사가 막혔습니다.'
 $EXCEL_EMPTY = '통합문서에 그림으로 뜰 시트 · 차트 · 그림 · 도형이 없습니다.'
 $EXCEL_HIDDEN = '그림 {0} ({1}) 은 숨겨져 있어 건너뜁니다 — 숨긴 것은 그림으로 복사되지 않는다.'
 $EXCEL_COPY_FAILED = '그림 {0} ({1}) 을 복사하지 못해 건너뜁니다: {2}'
@@ -172,16 +99,8 @@ $EXCEL_ALL_EMPTY = '보이는 그림 {0}장이 다 복사는 됐는데 클립보
 $EXCEL_NO_PICTURES = '통합문서에 뜰 차트 · 그림이 없습니다(고른 번호 안에) — -Pictures 없이 부르면 시트 사용 영역과 도형까지 뜹니다.'
 $EXCEL_NONE = '그림을 한 장도 못 떴습니다 — 위 경고를 본다.'
 $WORD_NO_PAGES = 'Word가 문서 페이지를 만들지 못했습니다.'
-$WORD_HELD_BY_PERSON = '이 문서는 사람이 워드로 열어 두었습니다 — 그림만 뜨려면 문서 안의 선택을 옮겨야 해서 뜨지 않습니다. -Pictures 없이 쪽 그림으로 뜹니다.'
-$WORD_PICTURE_LABEL = '쪽 {0} · 그림 {1}'
-$WORD_COPY_BLOCKED = '그림 복사가 잇달아 {0} 번 져 그림 {1} 뒤로는 더 뜨지 않습니다 — 같은 명령을 다시 부르지 말고 -Pictures 없이 쪽 그림으로 뜹니다.'
-$WORD_NONE = '그림을 한 장도 못 떴습니다 — 문서(고른 쪽)에 그림이 없거나, 위 경고대로 복사가 막혔습니다.'
 $WORD_TABLE_EMPTY = '표 {0} — 복사는 됐는데 클립보드에 그림이 없어 건너뜁니다.'
 $WORD_TABLE_FAILED = '표 {0} 를 그림으로 못 떠 건너뜁니다: {1}'
-$COPY_CLEAR_FAILED = '{0} — 클립보드를 못 비워 건너뜁니다.'
-$COPY_FAILED = '{0} — 복사하지 못해 건너뜁니다: {1}'
-$COPY_NOTHING = '{0} — 복사는 됐는데 클립보드에 읽을 그림이 없어 건너뜁니다.'
-$SHAPE_READ_FAILED = '도형 하나를 읽지 못해 건너뜁니다: {0}'
 $SHEET_TOO_BIG = '시트 {0} 은 사용 영역이 {1}행 × {2}열이라 그림으로 안 뜬다 — 글자는 read-drm.ps1 이 읽는다.'
 
 # ── 그림 하나 받기 · 쓰기 ──────────────────────────────────────────────
@@ -250,103 +169,9 @@ function Save-Shot($Bitmap, [string]$Target) {
     return $Target
 }
 
-# ── 그림만 — 문서 안의 그림 도형을 하나씩 복사시켜 클립보드에서 받는다(-Pictures) ──────────────────────────
-# 상류 office-com-read 의 「-What Pictures」 에서 빌렸다(references/SOURCES.md) — 덱은 Shape.Copy, 워드는 그림을 고른 뒤
-# Selection.CopyAsPicture 다(Range.CopyAsPicture 는 그림에서 클립보드를 비워 둔다)
-
-# 그림 하나를 복사시켜($Copy) 폭 $TargetWidth 로 뜬다 → 뜬 PNG 의 경로. 못 뜬 그림은 어느 걸음에서 졌나를 경고로 내고 $null 이다.
-# 클립보드를 못 비우면 복사로 치지 않는다 — 안 비운 채 복사가 조용히 막히면 앞 그림이 이 이름으로 남는다(상류의 난간)
-function Save-CopiedPicture([scriptblock]$Copy, [string]$Target, [string]$Label, [int]$TargetWidth) {
-    if (-not [DrmClipboard]::Clear()) { Write-Warning ($COPY_CLEAR_FAILED -f $Label); return $null }
-    try { [void](& $Copy) } catch { Write-Warning ($COPY_FAILED -f $Label, $_.Exception.Message); return $null }
-    $Bitmap = $null
-    for ($Try = 0; $Try -lt $CLIPBOARD_TRIES -and $null -eq $Bitmap; $Try++) {
-        if ($Try) { Start-Sleep -Milliseconds $CLIPBOARD_WAIT_MS }
-        $Bitmap = [DrmClipboard]::Picture()
-        if ($null -eq $Bitmap) {
-            $Bits = [DrmClipboard]::EnhMetaFileBits()
-            if ($null -ne $Bits) { $Bitmap = ConvertFrom-MetafileBits $Bits $TargetWidth }
-        }
-    }
-    if ($null -eq $Bitmap) { Write-Warning ($COPY_NOTHING -f $Label); return $null }
-    return (Save-Shot $Bitmap $Target)
-}
-
 function Test-PictureType([int]$Type) {
     <# 도형 꼴 값이 그림인가 — 그림 · 연결된 그림. 셈 #>
     return ($Type -eq $MSO_PICTURE -or $Type -eq $MSO_LINKED_PICTURE)
-}
-
-# 그림 도형 · 연결된 그림 · 그림이 든 개체 틀 · 묶음 안의 그림까지. 도형 하나를 읽다 져도 나머지는 낸다
-function Get-PictureShapes($Shapes) {
-    foreach ($Shape in @($Shapes)) {
-        try {
-            $Type = [int]$Shape.Type
-            if (Test-PictureType $Type) { $Shape; continue }
-            if ($Type -eq $MSO_PLACEHOLDER) {
-                $Held = 0
-                try { $Held = [int]$Shape.PlaceholderFormat.ContainedType } catch { }
-                if (Test-PictureType $Held) { $Shape; continue }
-            }
-            if ($Type -eq $MSO_GROUP) { Get-PictureShapes $Shape.GroupItems }
-        } catch {
-            Write-Warning ($SHAPE_READ_FAILED -f $_.Exception.Message)
-        }
-    }
-}
-
-function Get-ShapeName($Shape) {
-    <# 도형의 이름 — 못 읽으면 빈 글. 조회(문서) #>
-    try { return [string]$Shape.Name } catch { return '' }
-}
-
-function Step-CopyMisses {
-    <# 그림 하나를 뜬 결과로 잇단 실패 수를 센다 — 뜨면 0, 못 뜨면 하나 더. 잇단 실패가 $PICTURE_MISS_MAX 에 닿았나를 낸다 — 복사가 막힌
-       PC 에서 그림마다 헛돌지 않게 그 문서에서 멈출 때다. 셈 #>
-    param([ref]$Misses, [bool]$Saved)
-    if ($Saved) { $Misses.Value = 0; return $false }
-    $Misses.Value++
-    return ($Misses.Value -ge $PICTURE_MISS_MAX)
-}
-
-# ── 덱의 그림 ───────────────────────────────────────────────────────────
-
-function Save-DeckPictures {
-    <# 덱의 고른 장마다 그림 도형을 하나씩 뜨는 걸음을 엮는다 — 띄우고 열기 → 장 번호 풀기 → 그림마다 뜨기(잇달아 지면 멈춘다) → 닫기.
-       창 없이 열어 슬라이드쇼가 없다 — 화면을 안 가져간다. 내는 것: @{ Path; Label } 들 #>
-    param([IO.FileInfo]$File, [string]$Selection, [string]$Out, [string]$Tag, [int]$TargetWidth, [hashtable]$SpawnedPids, [IntPtr]$Job)
-    $Ppt = $null
-    $Session = $null
-    $Made = @()
-    $Misses = 0
-    try {
-        $Ppt = New-OfficeApp -AppName 'PPT' -SpawnedPids ([ref]$SpawnedPids) -Job $Job
-        $Session = Open-ReadOnlyDeck -App $Ppt -LiteralPath $File.FullName
-        $Deck = $Session.Document
-        $Count = Get-PptSlideCount -Pres $Deck
-        if ($Count -lt 1) { throw $DECK_EMPTY }
-        :Slides foreach ($Number in (ConvertTo-PageNumbers $Selection $Count '슬라이드')) {
-            $Index = 0
-            foreach ($Picture in @(Get-PictureShapes $Deck.Slides.Item($Number).Shapes)) {
-                $Index++
-                $Label = $DECK_PICTURE_LABEL -f $Number, (Get-ShapeName $Picture)
-                $Target = Join-Path $Out ($DECK_PICTURE_NAME -f $Number, $Index, $Tag)
-                $Saved = Save-CopiedPicture { $Picture.Copy() } $Target $Label $TargetWidth
-                if ($Saved) { $Made += [pscustomobject]@{ Path = $Saved; Label = $Label } }
-                if (Step-CopyMisses -Misses ([ref]$Misses) -Saved ([bool]$Saved)) {
-                    Write-Warning ($DECK_COPY_BLOCKED -f $PICTURE_MISS_MAX, $Number)
-                    break Slides
-                }
-            }
-        }
-    } finally {
-        try { [void][DrmClipboard]::Clear() } catch { }
-        Close-OwnedDocument $Session
-        # 붙은 파워포인트가 사람의 것이었나는 New-OfficeApp 이 이 스크립트 범위에 적는다
-        Close-OfficeApps -AppByName @{ PPT = $Ppt } -SpawnedPids $SpawnedPids -Job $Job -PptWasRunning $script:PptWasRunning
-    }
-    if ($Made.Count -eq 0) { throw $DECK_NONE }
-    return $Made
 }
 
 # ── 엑셀의 그림 ─────────────────────────────────────────────────────────
@@ -485,50 +310,9 @@ function Get-WordShotPageCount {
     return $Count
 }
 
-function Get-WordPictureSources {
-    <# 워드 문서의 그림 — 글 안 그림(InlineShapes)과 떠 있는 그림 도형(Shapes 의 그림 · 연결 그림)을 그 자리(범위 · 닻)와 함께. 조회(문서) #>
-    param($Doc)
-    $Sources = @($Doc.InlineShapes | ForEach-Object { [pscustomobject]@{ Shape = $_; Place = $_.Range } })
-    $Sources += @($Doc.Shapes | Where-Object { Test-PictureType ([int]$_.Type) } |
-        ForEach-Object { [pscustomobject]@{ Shape = $_; Place = $_.Anchor } })
-    return $Sources
-}
-
-function Get-PlacePage($Place) {
-    <# 그 자리(범위 · 닻)가 놓인 쪽 번호 — 못 물으면 0. 조회(문서) #>
-    try { return [int]$Place.Information($WD_PAGE_NUMBER) } catch { return 0 }
-}
-
 function Get-WordPane($Window) {
     <# 창의 첫 창틀 — 인쇄 모양의 쪽들이 여기 선다. 조회(문서) #>
     return $Window.Panes.Item(1)
-}
-
-function Save-WordPictures {
-    <# 워드 문서의 고른 쪽 그림을 하나씩 떠 낸다 — 잇달아 지면 멈추고, 하나도 못 떴으면 던진다. 그림을 고르는(Select) 길이라 선택이 옮겨
-       가므로 사람이 열어 둔 문서를 돌려받았으면 뜨지 않는다. 클립보드를 쓰면 -Clip 에 적는다. 내는 것: @{ Path; Label } 들. 워드 문서 · 클립보드 #>
-    param($Word, $Doc, [bool]$Owned, [int[]]$Selected, [string]$Pages, [string]$Out, [string]$Tag, [int]$TargetWidth, $Clip)
-    if (-not $Owned) { throw $WORD_HELD_BY_PERSON }
-    $Shown = @()
-    $Index = 0
-    $Misses = 0
-    foreach ($Source in @(Get-WordPictureSources -Doc $Doc)) {
-        $Index++
-        $Page = Get-PlacePage $Source.Place
-        if ($Pages -and $Selected -notcontains $Page) { continue }
-        $Label = $WORD_PICTURE_LABEL -f $Page, $Index
-        $Target = Join-Path $Out ($WORD_PICTURE_NAME -f $Index, $Tag)
-        $Shape = $Source.Shape
-        $Clip.Used = $true
-        $Saved = Save-CopiedPicture { $Shape.Select(); $Word.Selection.CopyAsPicture() } $Target $Label $TargetWidth
-        if ($Saved) { $Shown += [pscustomobject]@{ Path = $Saved; Label = $Label } }
-        if (Step-CopyMisses -Misses ([ref]$Misses) -Saved ([bool]$Saved)) {
-            Write-Warning ($WORD_COPY_BLOCKED -f $PICTURE_MISS_MAX, $Index)
-            break
-        }
-    }
-    if ($Shown.Count -eq 0) { throw $WORD_NONE }
-    return $Shown
 }
 
 function Save-WordPages {
@@ -582,10 +366,9 @@ function Close-WordShots {
 }
 
 function Save-WordShots {
-    <# 워드 문서의 그림을 뜨는 걸음을 엮는다 — 띄우고 열고 인쇄 모양 · 쪽 수 → 고른 쪽 →
-       그림만이면 그림 하나씩, 아니면 쪽마다와 표마다 → 끝 정리. 내는 것: @{ Pages = 쪽 그림 경로들; Tables = 표 그림 경로들;
-       Pictures = @{ Path; Label } 들 } #>
-    param([IO.FileInfo]$File, [string]$Pages, [bool]$Pictures, [string]$Out, [string]$Tag, [int]$TargetWidth, [hashtable]$SpawnedPids, [IntPtr]$Job)
+    <# 워드 문서의 그림을 뜨는 걸음을 엮는다 — 띄우고 열고 인쇄 모양 · 쪽 수 → 고른 쪽 → 쪽마다와 표마다 → 끝 정리.
+       내는 것: @{ Pages = 쪽 그림 경로들; Tables = 표 그림 경로들 } #>
+    param([IO.FileInfo]$File, [string]$Pages, [string]$Out, [string]$Tag, [int]$TargetWidth, [hashtable]$SpawnedPids, [IntPtr]$Job)
     $Word = $null
     $DocSession = $null
     $Window = $null
@@ -593,7 +376,6 @@ function Save-WordShots {
     $Clip = [pscustomobject]@{ Used = $false }
     $Made = @()
     $Tables = @()
-    $Shown = @()
     try {
         $Word = New-OfficeApp -AppName 'Word' -SpawnedPids ([ref]$SpawnedPids) -Job $Job
         $DocSession = Open-ReadOnlyWord -App $Word -LiteralPath $File.FullName -OffRecent $true
@@ -602,16 +384,12 @@ function Save-WordShots {
         Set-WordPrintView -Window $Window
         $Pane = Get-WordPane $Window
         $Selected = @(ConvertTo-PageNumbers $Pages (Get-WordShotPageCount -Pane $Pane))
-        if ($Pictures) {
-            $Shown = @(Save-WordPictures -Word $Word -Doc $Doc -Owned $DocSession.Owned -Selected $Selected -Pages $Pages -Out $Out -Tag $Tag -TargetWidth $TargetWidth -Clip $Clip)
-        } else {
-            $Made = @(Save-WordPages -Pane $Pane -Selected $Selected -Out $Out -Tag $Tag -TargetWidth $TargetWidth)
-            $Tables = @(Save-WordTables -Doc $Doc -Selected $Selected -Pages $Pages -Out $Out -Tag $Tag -TargetWidth $TargetWidth -Clip $Clip)
-        }
+        $Made = @(Save-WordPages -Pane $Pane -Selected $Selected -Out $Out -Tag $Tag -TargetWidth $TargetWidth)
+        $Tables = @(Save-WordTables -Doc $Doc -Selected $Selected -Pages $Pages -Out $Out -Tag $Tag -TargetWidth $TargetWidth -Clip $Clip)
     } finally {
         Close-WordShots -Clip $Clip -Pane $Pane -Window $Window -DocSession $DocSession -Word $Word -SpawnedPids $SpawnedPids -Job $Job
     }
-    return @{ Pages = $Made; Tables = $Tables; Pictures = $Shown }
+    return @{ Pages = $Made; Tables = $Tables }
 }
 
 function Save-PdfShots {
@@ -630,15 +408,14 @@ function Save-PdfShots {
 }
 
 function Join-WordShotVisuals {
-    <# 워드 그림 뜨기의 결과를 맺을 뜬 것 열로 — 쪽 그림 · 표 그림(딱지 없음) 뒤에 그림만(딱지 있음). 셈 #>
+    <# 워드 그림 뜨기의 결과를 맺을 뜬 것 열로 — 쪽 그림 · 표 그림(딱지 없음). 셈 #>
     param($Shots)
-    @(@($Shots.Pages) + @($Shots.Tables) | ForEach-Object { [pscustomobject]@{ Path = $_; Label = $null } }) + @($Shots.Pictures)
+    @(@($Shots.Pages) + @($Shots.Tables) | ForEach-Object { [pscustomobject]@{ Path = $_; Label = $null } })
 }
 
 function Format-WordShotSummary {
-    <# 워드 그림 뜨기의 요약 — 그림만이면 그림 수, 표가 있으면 쪽 · 표 수, 아니면 쪽 수. 말 #>
-    param($Shots, [bool]$Pictures)
-    if ($Pictures) { return (Format-PictureSummary @($Shots.Pictures).Count) }
+    <# 워드 그림 뜨기의 요약 — 표가 있으면 쪽 · 표 수, 아니면 쪽 수. 말 #>
+    param($Shots)
     if (@($Shots.Tables).Count) { return ($SUMMARY_PAGES_TABLES -f @($Shots.Pages).Count, @($Shots.Tables).Count) }
     return ($SUMMARY_PAGES -f @($Shots.Pages).Count)
 }
@@ -789,11 +566,12 @@ function Format-PictureSummary([int]$Count) {
 }
 
 function Assert-CaptureFormat {
-    <# 이 확장자(그 앱 — Get-ExtensionApp)를 이 부름으로 뜨나 — 받는 꼴은 확장자 표다. 덱은 -Pictures 일 때만(장 전체는 capture_slides.ps1 이 찍는다) ·
-       PDF 는 그림만 뜨는 길이 없다 · 표 밖은 멈춘다. 셈 #>
+    <# 이 확장자(그 앱 — Get-ExtensionApp)를 이 부름으로 뜨나 — 받는 꼴은 확장자 표다. 덱은 안 뜬다(장은 capture_slides.ps1 · 원본 그림은
+       평문 파일) · PDF 는 그림만 뜨는 길이 없다 · 워드의 그림만은 평문 파일의 원본 그림이 든다 · 표 밖은 멈춘다. 셈 #>
     param([string]$Ext, [string]$App, [bool]$IsPdf, [bool]$Pictures)
-    if ($App -eq 'PPT' -and -not $Pictures) { throw $DECK_NEEDS_PICTURES }
+    if ($App -eq 'PPT') { throw $DECK_NOT_HERE }
     if ($IsPdf -and $Pictures) { throw $PDF_NO_PICTURES }
+    if ($App -eq 'Word' -and $Pictures) { throw $WORD_PICTURES_PLAIN }
     if (-not $App) { throw ($UNSUPPORTED_FORMAT -f $Ext) }
 }
 
@@ -822,18 +600,10 @@ if (Test-ShotsKept -Kept $Kept -KeepDir $Keep.KeepDir) {
 }
 $Out = Open-ShotOut -KeepDir $Keep.KeepDir -OutDir $OutDir -Stem $File.BaseName
 
-# 띄우기와 끝내기는 읽는 부품이 든다(New-OfficeApp · Close-OfficeApps). 붙은 파워포인트가 사람의 것인지 New-OfficeApp 이
-# $PptWasRunning 에 적는다
-$PptWasRunning = $false
+# 띄우기와 끝내기는 읽는 부품이 든다(New-OfficeApp · Close-OfficeApps)
 $spawnedPids = @{}                     # 이 판이 띄운 PID → 앱 이름
 $officeJob = New-OfficeJob
 $Finish = @{ Out = $Out; MaxEdge = $MaxEdge; Record = $Keep.Record; Warned = $Warned; KeepDir = $Keep.KeepDir; OutDir = $OutDir }
-
-if ($App -eq 'PPT') {
-    $Visuals = @(Save-DeckPictures -File $File -Selection $Pages -Out $Out -Tag $Keep.Tag -TargetWidth $Width -SpawnedPids $spawnedPids -Job $officeJob)
-    Complete-Shots -Summary (Format-PictureSummary $Visuals.Count) -Visuals $Visuals @Finish
-    return
-}
 
 if ($App -eq 'Excel') {
     $Visuals = @(Save-ExcelVisuals -File $File -Selection $Pages -Out $Out -Tag $Keep.Tag -TargetWidth $Width -Pictures $Pictures -SpawnedPids $spawnedPids -Job $officeJob)
@@ -847,5 +617,5 @@ if ($IsPdf) {
     return
 }
 
-$WordShots = Save-WordShots -File $File -Pages $Pages -Pictures $Pictures -Out $Out -Tag $Keep.Tag -TargetWidth $Width -SpawnedPids $spawnedPids -Job $officeJob
-Complete-Shots -Summary (Format-WordShotSummary -Shots $WordShots -Pictures $Pictures) -Visuals @(Join-WordShotVisuals -Shots $WordShots) @Finish
+$WordShots = Save-WordShots -File $File -Pages $Pages -Out $Out -Tag $Keep.Tag -TargetWidth $Width -SpawnedPids $spawnedPids -Job $officeJob
+Complete-Shots -Summary (Format-WordShotSummary -Shots $WordShots) -Visuals @(Join-WordShotVisuals -Shots $WordShots) @Finish
