@@ -36,6 +36,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -547,6 +548,39 @@ def scan_markers(main, copied):
     return said
 
 
+def is_link(path):
+    """디렉터리 연결(심볼릭 링크 · 윈도우 정션)인가 — 정션은 `islink` 가 못 봐 재해석 표지로 본다."""
+    return os.path.islink(path) or bool(getattr(os.lstat(path), 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def cut_link(path):
+    """연결 하나를 끊는다 — 가리키는 폴더는 그대로 남는다."""
+    try:
+        os.rmdir(path)
+    except NotADirectoryError:
+        os.unlink(path)
+
+
+def unlink_modules(tree):
+    """트리의 `node_modules` 에 걸린 꾸러미 연결(`<이름>` · `@묶음/<이름>`)을 끊고 비게 된 폴더를 걷는다 — 연결이 남은 트리는 git 이
+    걷었다고 답하고도 폴더째 남긴다.
+    ⚠ 통째로 지우지 않는다 — 연결을 따라 내려가면 그것이 가리키는 전역 꾸러미가 지워진다. 연결은 하나씩 끊고 폴더는 비었을 때만 걷는다."""
+    top = Path(tree) / 'node_modules'
+    if not top.is_dir() or is_link(top):
+        return
+    for entry in list(top.iterdir()):
+        if is_link(entry):
+            cut_link(entry)
+        elif entry.is_dir() and entry.name.startswith('@'):
+            for inner in list(entry.iterdir()):
+                if is_link(inner):
+                    cut_link(inner)
+            if not any(entry.iterdir()):
+                entry.rmdir()
+    if not any(top.iterdir()):
+        top.rmdir()
+
+
 def take_down(seat, pending, overlaps, stuck, force):
     """트리와 그 브랜치를 걷는다 → 상태 줄들. 손에 남은 것이 있으면 안 걷고, 목록에서 사라졌거나 잠긴 트리(레인이 도는 중)는 `--force`
     로도 안 걷는다(`not-listed` · `locked` — 부른 쪽이 그것을 남은 것으로 센다). 브랜치는 다른 트리가 쓰지 않을 때만 걷는다. 잠금과 쓰임은
@@ -562,6 +596,7 @@ def take_down(seat, pending, overlaps, stuck, force):
         return said + [('not-listed', '', '')]
     if any(line.startswith('locked') for line in entry):
         return said + [('locked', '', '')]
+    unlink_modules(tree)
     git(main, 'worktree', 'remove', '--force', str(tree))
     said.append(('removed', '', ''))
     if branch:

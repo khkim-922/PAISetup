@@ -1,7 +1,8 @@
 ﻿<#
-    drm-office-read 의 바탕 — 확장자 표 · 읽기 전용 열기 · 앱 띄우기 · 끝내기와 Job · 머리 바이트 · 문서함 문 · 번호 고름 · 글 밖 셈을 든다.
+    drm-office-read 의 바탕 — 확장자 표 · 읽기 전용 열기와 여는 실패의 갈래 · 앱 띄우기 · 멈춤 지킴 · 끝내기와 Job · 머리 바이트 · 문서함 문 ·
+    번호 고름 · 글 밖 셈 · 클립보드 한 판 · 값 격자의 JSON 고리를 든다.
     실으면 곁의 값 파일 handler.json 에서 확장자 표를, answer.json 에서 답의 꼴을 읽고(못 읽거나 비면 던진다) Job · 창 C# 형을 한 번
-    짓는 것 말고는 아무것도 안 돈다.
+    짓는 것 말고는 아무것도 안 돈다 — 클립보드 · JSON 고리의 C# 형은 처음 부를 때 짓는다.
     싣개 office-read.ps1 이 값 자리 다음에 싣는다.
 #>
 
@@ -15,6 +16,13 @@ if (-not ('DrmRead.Job' -as [type])) {
 [DllImport("kernel32.dll", SetLastError = true)] public static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
 [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
 [DllImport("kernel32.dll", SetLastError = true)] public static extern bool CloseHandle(IntPtr handle);
+const uint TerminateAndSetQuota = 0x0101;   // PROCESS_TERMINATE | PROCESS_SET_QUOTA — Job 에 넣는 데 드는 권한
+// 프로세스 하나를 Job 에 넣는다 — 못 열거나 못 넣으면 거짓. 띄운 앱과 멈춤 지킴의 변환 엔진이 함께 쓴다
+public static bool Enroll(IntPtr job, int pid) {
+    IntPtr h = OpenProcess(TerminateAndSetQuota, false, pid);
+    if (h == IntPtr.Zero) return false;
+    try { return AssignProcessToJobObject(job, h); } finally { CloseHandle(h); }
+}
 '@
 }
 if (-not ('DrmRead.Window' -as [type])) {
@@ -35,10 +43,12 @@ if ($HANDLER.Count -eq 0) { throw "확장자 표가 없다: $HANDLER_FILE 의 $H
 
 # ── 답의 꼴 — 곁의 값 파일 answer.json 의 네 값(못 읽거나 빠지면 던진다) ────────────────────────
 $answerShape = Get-Content -LiteralPath $ANSWER_FILE -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
-$UNREADABLE_HEAD, $DATA_EXT, $SCAN_SHOT_NAME, $OUTLINE_HEAD = $answerShape.unreadable_head, $answerShape.data_ext,
-    $answerShape.scan_shot_name, $answerShape.outline_head
+$UNREADABLE_HEAD, $SCAN_SHOT_NAME, $OUTLINE_HEAD = $answerShape.unreadable_head, $answerShape.scan_shot_name, $answerShape.outline_head
+# 앱 → 벗긴 평문 파일의 확장자 — 문서함 손이 같은 값으로 -OutDir 의 곁 파일을 고른다
+$PLAIN_EXT = @{}
+if ($answerShape.plain_ext) { foreach ($pair in $answerShape.plain_ext.PSObject.Properties) { $PLAIN_EXT[$pair.Name] = [string]$pair.Value } }
 Remove-Variable answerShape
-if (-not ($UNREADABLE_HEAD -and $DATA_EXT -and $SCAN_SHOT_NAME -and $OUTLINE_HEAD)) { throw "답의 꼴이 다 안 섰다: $ANSWER_FILE — 스킬 drm-office-read 를 다시 깐다" }
+if (-not ($UNREADABLE_HEAD -and $SCAN_SHOT_NAME -and $OUTLINE_HEAD -and $PLAIN_EXT.Count)) { throw "답의 꼴이 다 안 섰다: $ANSWER_FILE — 스킬 drm-office-read 를 다시 깐다" }
 
 function Get-ExtensionApp {
     <# 경로의 확장자를 여는 앱 이름(Word · Excel · PPT)을 확장자 표에서 찾는다 — 표에 없으면 $null. 셈 #>
@@ -47,7 +57,7 @@ function Get-ExtensionApp {
 }
 
 function Test-PdfPath {
-    <# 경로의 확장자가 .pdf 인가 — PDF 는 워드가 변환해 연다(안내창 값을 먼저 보고 날글로 읽었나를 본다). 셈 #>
+    <# 경로의 확장자가 .pdf 인가 — PDF 는 워드가 변환해 연다(안내창 값을 먼저 본다). 셈 #>
     param([string]$LiteralPath)
     return ([System.IO.Path]::GetExtension($LiteralPath).ToLower() -eq '.pdf')
 }
@@ -63,17 +73,34 @@ function Open-ReadDocument {
     catch { $_.Exception.Data[$OPEN_FAILED_KEY] = $true; throw }
 }
 
-function Test-OpenFailed($ErrorRecord) {
-    <# 그 실패가 앱이 파일을 못 연 것인가(Open-ReadDocument 의 표지). 셈 #>
-    return [bool]($ErrorRecord.Exception.Data -and $ErrorRecord.Exception.Data.Contains($OPEN_FAILED_KEY))
+function Get-OpenFailure($ErrorRecord) {
+    <# 읽다 진 실패 하나를 갈래 낱말 하나로 — Stalled(멈춤 지킴이 끊었다 · $STALL_KEY 표지) · AppGone(표지 없이 COM 이 끊긴 꼴 —
+       $RPC_GONE_HRESULTS · 앱이 열다 끝났다) · Unopened(앱이 파일을 못 열었다 · $OPEN_FAILED_KEY 표지) · Other. 형 있는 표지와 HResult 로
+       가르고 오류 글은 안 본다 — 끊긴 앱의 RPC 오류는 열기 중에 나면 「못 열었다」 표지도 달고 와 그 앞에서 가른다. 셈 #>
+    $exception = $ErrorRecord.Exception
+    $marks = $exception.Data
+    if ($marks -and $marks.Contains($STALL_KEY)) { return 'Stalled' }
+    if (Test-RpcGone $exception) { return 'AppGone' }
+    if ($marks -and $marks.Contains($OPEN_FAILED_KEY)) { return 'Unopened' }
+    return 'Other'
+}
+
+function Test-RpcGone($Exception) {
+    <# 그 예외(감싼 안쪽까지)가 앱이 끝나 COM 이 끊긴 꼴($RPC_GONE_HRESULTS)인가. 셈 #>
+    for ($e = $Exception; $e; $e = $e.InnerException) { if ($RPC_GONE_HRESULTS -contains $e.HResult) { return $true } }
+    return $false
 }
 
 function Open-ReadOnlyWord {
     <# 워드 문서(PDF 포함)를 읽기 전용으로 연다 — 경로 · ConfirmConversions=$false · ReadOnly=$true, -OffRecent 면 AddToRecentFiles=$false
-       까지. 워드 문서 #>
+       까지. 워드가 문서로 못 열고 글자 파일로 주워 담았으면(Assert-WordDocument) 제가 연 그것을 닫고 「못 열었다」 표지로 던진다 —
+       워드를 읽기로 여는 길(읽을 글 · 구조 한 장 · 벗기기 · 쪽 그림)이 다 여기를 지난다. 워드 문서 #>
     param($App, [string]$LiteralPath, [bool]$OffRecent = $false)
     $open = if ($OffRecent) { { $App.Documents.Open($LiteralPath, $false, $true, $false) } } else { { $App.Documents.Open($LiteralPath, $false, $true) } }
-    return (Open-ReadDocument -Kind 'Word' -Collection $App.Documents -Open $open)
+    $session = Open-ReadDocument -Kind 'Word' -Collection $App.Documents -Open $open
+    try { Assert-WordDocument $session.Document }
+    catch { Close-OwnedDocument $session; throw }
+    return $session
 }
 
 function Open-ReadOnlyBook {
@@ -86,6 +113,20 @@ function Open-ReadOnlyDeck {
     <# 덱을 읽기 전용으로 연다 — 경로 · ReadOnly=$true · Untitled=$false · WithWindow(쇼를 띄울 때만 창과 함께). 파워포인트 #>
     param($App, [string]$LiteralPath, [bool]$WithWindow = $false)
     return (Open-ReadDocument -Kind 'PPT' -Collection $App.Presentations -Open { $App.Presentations.Open($LiteralPath, $true, $false, $WithWindow) })
+}
+
+function Open-WritableDocument {
+    <# 문서를 쓰기로 연다 — 입히는 손이 고쳐 저장할 문서다(워드는 최근 문서에 안 올린다 · 엑셀은 바깥 연결을 새로 고치지 않는다 · 파워포인트는
+       창 없이). 새로 연 것인가를 든 세션을 낸다(Open-OwnedDocument). 다른 쪽이 쥔 파일은 앱이 읽기 전용으로 여니 부르는 쪽이 ReadOnly 를
+       본다. 읽기 입구의 열기 실패 표지는 안 단다 #>
+    param($App, [ValidateSet('Word', 'Excel', 'PPT')][string]$Kind, [string]$LiteralPath)
+    $documents = Get-OpenDocuments -Application $App -Kind $Kind
+    $open = switch ($Kind) {
+        'Word'  { { $documents.Open($LiteralPath, $false, $false, $false) } }
+        'Excel' { { $documents.Open($LiteralPath, $XL_NO_LINK_UPDATE, $false) } }
+        'PPT'   { { $documents.Open($LiteralPath, $false, $false, $false) } }
+    }
+    return (Open-OwnedDocument -Kind $Kind -Collection $documents -Open $open)
 }
 
 function New-OfficeJob {
@@ -119,11 +160,7 @@ function Join-OfficeJob {
     param([IntPtr]$Job, [int[]]$Pids)
     if ($Job -eq [IntPtr]::Zero) { return }
     foreach ($id in $Pids) {
-        $h = [DrmRead.Job]::OpenProcess(0x0101, $false, $id)        # PROCESS_TERMINATE | PROCESS_SET_QUOTA
-        if ($h -eq [IntPtr]::Zero -or -not [DrmRead.Job]::AssignProcessToJobObject($Job, $h)) {
-            Write-Warning "띄운 오피스(PID $id)를 Job 에 못 넣었다 — 끊기면 남을 수 있다"
-        }
-        if ($h -ne [IntPtr]::Zero) { [void][DrmRead.Job]::CloseHandle($h) }
+        if (-not [DrmRead.Job]::Enroll($Job, $id)) { Write-Warning "띄운 오피스(PID $id)를 Job 에 못 넣었다 — 끊기면 남을 수 있다" }
     }
 }
 
@@ -190,20 +227,20 @@ function Start-OfficeComApp {
     param([string]$AppName)
     switch ($AppName) {
         'Word' {
-            $a = New-Object -ComObject Word.Application
+            $a = New-Object -ComObject $OFFICE_COM_NAME['Word']
             $a.Visible = $false
             $a.DisplayAlerts = 0          # wdAlertsNone — 변환 대화창이 뜨면 무인 실행이 멈춘다
             try { $a.AutomationSecurity = $MSO_AUTOMATION_FORCE_DISABLE } catch { }
         }
         'Excel' {
-            $a = New-Object -ComObject Excel.Application
+            $a = New-Object -ComObject $OFFICE_COM_NAME['Excel']
             $a.Visible = $false
             $a.DisplayAlerts = $false
             try { $a.AutomationSecurity = $MSO_AUTOMATION_FORCE_DISABLE } catch { }
         }
         'PPT' {
             # ⚠ 파워포인트는 Visible=$false 를 거부하고 하나만 뜬다(그 앱만 그렇다) — 떠 있었으면 그 앱에 붙는다.
-            $a = New-Object -ComObject PowerPoint.Application
+            $a = New-Object -ComObject $OFFICE_COM_NAME['PPT']
             # 매크로 끔은 여기 안 건다 — 붙은 자리가 사람의 앱이면 건 값이 그 앱에 남는다
         }
     }
@@ -246,6 +283,107 @@ function New-OfficeApp {
     foreach ($id in $spawned.Pids) { $SpawnedPids.Value[$id] = $AppName }
     if ($spawned.Pids.Count -gt 0) { Join-OfficeJob -Job $Job -Pids $spawned.Pids }
     return $a
+}
+
+function Get-SpawnedPid {
+    <# 이 판이 띄운 그 앱의 살아 있는 PID — $SpawnedPids(PID → 앱 이름)에서 그 앱 것으로 아직 그 앱인 것 하나, 없으면 0(못 가렸거나 사람의
+       앱에 붙었다 · 끊겨 끝났다). 조회(프로세스) #>
+    param([hashtable]$SpawnedPids, [string]$AppName)
+    foreach ($entry in @($SpawnedPids.GetEnumerator())) {
+        if ([string]$entry.Value -eq $AppName -and (Test-SpawnedAlive -Id ([int]$entry.Key) -AppName $AppName)) { return [int]$entry.Key }
+    }
+    return 0
+}
+
+function Test-SpawnedAlive {
+    <# 이 판이 띄운 그 PID 가 아직 그 앱인가 — 끝난 PID 를 다른 프로세스가 물려받았으면 이름이 다르다. 조회(프로세스) #>
+    param([int]$Id, [string]$AppName)
+    $left = Get-Process -Id $Id -ErrorAction SilentlyContinue
+    return [bool]($left -and $left.ProcessName -eq $PROCESS_OF[$AppName])
+}
+
+function Test-AppAnswers($App) {
+    <# 앱 개체가 아직 살아 있나 — 멈춤 지킴이 끊었거나 스스로 끝난 앱은 부름마다 COM 이 끊긴 꼴($RPC_GONE_HRESULTS)로 진다. 그 밖의 오류(창을
+       띄워 바쁜 앱의 거절 따위)는 산 것으로 본다 — 죽은 것으로 읽어 새로 띄우면 바쁜 옛 앱이 끝내기 밖에 숨은 채 남는다. 조회(앱) #>
+    try { [void]$App.Name; return $true }
+    catch { return -not (Test-RpcGone $_.Exception) }
+}
+
+function Clear-GoneSpawnedPids {
+    <# $SpawnedPids(PID → 앱 이름)에서 끝난 프로세스를 걷는다 — 끊긴 앱을 새로 띄우기 전에 부른다. 끝난 PID 는 OS 가 남에게 다시 주므로,
+       남겨 두면 멈춤 지킴 · 끝내기가 그 번호를 물려받은 사람의 앱을 이 판의 것으로 읽는다. 조회(프로세스) · 표를 고친다 #>
+    param([hashtable]$SpawnedPids)
+    foreach ($entry in @($SpawnedPids.GetEnumerator())) {
+        if (-not (Test-SpawnedAlive -Id ([int]$entry.Key) -AppName ([string]$entry.Value))) { $SpawnedPids.Remove($entry.Key) }
+    }
+}
+
+# 멈춤 지킴의 감시 — 같은 프로세스의 런스페이스가 돈다. 이 판이 띄운 앱 · 그 판에 새로 뜬 PDF 변환 엔진 · 부르는 스레드의 CPU 시간을 더해
+# 창(stallMs) 안에 minCpuMs 도 안 늘면 새 엔진과 앱을 끝내고 $state.Stalled 를 세운다. 새 엔진은 보이는 대로 Job 에 넣는다 — COM 이 따로
+# 띄워 저절로 안 들고, 부르는 쪽이 시한으로 이 프로세스를 끊어도 함께 끝나야 그 PDF 를 안 쥔 채 남는다. 부르는 스레드를 더하는 까닭 —
+# 앱이 쉬는 동안 이쪽이 받은 값을 짓는 것도 나아가는 것이다(COM 을 기다리는 스레드는 CPU 가 서 있다)
+$STALL_WATCH = @'
+param($State, [int]$AppPid, [int]$ThreadId, [int[]]$EnginesBefore, [string]$EngineName, [IntPtr]$Job, [int]$StallMs, [int]$MinCpuMs, [int]$PollMs)
+function Join-NewEngines($Engines, $Joined) {
+    # 새로 본 엔진을 Job 에 넣는다 — 한 엔진은 한 번
+    foreach ($engine in $Engines) {
+        if ($Joined.ContainsKey($engine.Id) -or $Job -eq [IntPtr]::Zero) { continue }
+        $Joined[$engine.Id] = $true
+        [void][DrmRead.Job]::Enroll($Job, $engine.Id)
+    }
+}
+function Measure-WatchedCpu($App, $Engines) {
+    # 앱 · 새 엔진 · 부르는 스레드의 CPU 시간 합(ms)
+    $cpu = $App.TotalProcessorTime.TotalMilliseconds
+    foreach ($engine in $Engines) { try { $cpu += $engine.TotalProcessorTime.TotalMilliseconds } catch { } }
+    try { $cpu += @([Diagnostics.Process]::GetCurrentProcess().Threads | Where-Object { $_.Id -eq $ThreadId })[0].TotalProcessorTime.TotalMilliseconds } catch { }
+    return $cpu
+}
+$joined = @{}
+$base = -1.0
+$window = [Diagnostics.Stopwatch]::StartNew()
+while ($true) {
+    $app = Get-Process -Id $AppPid -ErrorAction SilentlyContinue
+    if (-not $app) { return }
+    $engines = @(Get-Process -Name $EngineName -ErrorAction SilentlyContinue | Where-Object { $EnginesBefore -notcontains $_.Id })
+    Join-NewEngines -Engines $engines -Joined $joined
+    $cpu = Measure-WatchedCpu -App $app -Engines $engines
+    if ($base -lt 0 -or ($cpu - $base) -ge $MinCpuMs) { $base = $cpu; $window.Restart() }
+    elseif ($window.ElapsedMilliseconds -ge $StallMs) {
+        $State.Stalled = $true
+        foreach ($engine in $engines) { Stop-Process -Id $engine.Id -Force -ErrorAction SilentlyContinue }
+        Stop-Process -Id $AppPid -Force -ErrorAction SilentlyContinue
+        return
+    }
+    Start-Sleep -Milliseconds $PollMs
+}
+'@
+
+function Invoke-WithStallGuard {
+    <# -Body 를 부르는 동안 앱이 나아가나를 지킨다 — 런스페이스($STALL_WATCH)가 $OFFICE_STALL_SEC 동안 CPU 가 안 는 것을 보면 이 판이 띄운
+       앱(-AppPid)과 그 판에 새로 뜬 $PDF_ENGINE_PROCESS 를 끝낸다. 그러면 본문에서 막혀 있던 COM 부름이 RPC 오류로 돌아오고, 그 실패를
+       「멈춰 끊었다」 표지($STALL_KEY)를 단 예외로 바꿔 던진다. 본문이 낸 것을 그대로 낸다.
+       -AppPid 가 0 이면(PID 를 못 가렸거나 사람의 앱에 붙었다) 지키지 않고 본문만 부른다 — 남의 앱을 끊지 않는다. 오피스 프로세스 #>
+    param([int]$AppPid, [IntPtr]$Job = [IntPtr]::Zero, [scriptblock]$Body)
+    if (-not $AppPid) { return (& $Body) }
+    $state = [hashtable]::Synchronized(@{ Stalled = $false })
+    $enginesBefore = [int[]]@(Get-Process -Name $PDF_ENGINE_PROCESS -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    $watch = [powershell]::Create()
+    [void]$watch.AddScript($STALL_WATCH).AddParameters(@{
+        State = $state; AppPid = $AppPid; ThreadId = [AppDomain]::GetCurrentThreadId(); EnginesBefore = $enginesBefore
+        EngineName = $PDF_ENGINE_PROCESS; Job = $Job; StallMs = $OFFICE_STALL_SEC * 1000; MinCpuMs = $OFFICE_STALL_MIN_CPU_MS
+        PollMs = $OFFICE_STALL_POLL_MS })
+    [void]$watch.BeginInvoke()
+    try { return (& $Body) }
+    catch {
+        if (-not $state.Stalled) { throw }
+        $cut = [System.TimeoutException]::new(($STALL_CUT -f $OFFICE_STALL_SEC))
+        $cut.Data[$STALL_KEY] = $true
+        throw $cut
+    } finally {
+        $watch.Stop()
+        $watch.Dispose()
+    }
 }
 
 function Close-OfficeApps {
@@ -413,29 +551,38 @@ function Add-Count {
 }
 
 function Measure-WordVisual {
-    <# 워드 문서의 글 밖 — -Bounds(고른 쪽들의 자리 @{ Start; End })를 주면 그 쪽들의 것만 센다: 표는 그 쪽에서 시작하는 것(그림 뜨기의 표와
-       같은 셈), 나머지는 그 쪽의 범위에 든 것 #>
+    <# 워드 문서의 글 밖 — 벗긴 패키지의 글(pandoc)에 못 담기는 그림 · 도형(차트는 글 안 그림 · 떠 있는 도형으로 세인다 — 그 글에서 표지 없이
+       빠진다). 표 · 수식 · 필드는 그 글에 든다. -Bounds(고른 쪽들의 자리 @{ Start; End })를 주면 그 쪽들의 것만 센다 #>
     param($Doc, $Bounds = @())
     $c = @{}
     # ⚠ 빈 열을 if 식으로 넘기면 $null 이 오고 @($null) 은 한 칸이다 — 빈 칸을 걸러야 「안 골랐다」가 선다
     $Bounds = @($Bounds | Where-Object { $_ })
     if (-not $Bounds.Count) {
-        Add-Count $c 'tables'   { $Doc.Tables.Count }
-        Add-Count $c 'images'   { $Doc.InlineShapes.Count }
-        Add-Count $c 'shapes'   { $Doc.Shapes.Count }
-        Add-Count $c 'formulas' { $Doc.OMaths.Count }
-        Add-Count $c 'fields'   { $Doc.Fields.Count }
+        Add-Count $c 'images' { $Doc.InlineShapes.Count }
+        Add-Count $c 'shapes' { $Doc.Shapes.Count }
         return $c
     }
     foreach ($bound in $Bounds) {
         $range = $Doc.Range($bound.Start, $bound.End)
-        Add-Count $c 'tables'   { @($range.Tables | Where-Object { [int]$_.Range.Start -ge $bound.Start }).Count }
-        Add-Count $c 'images'   { $range.InlineShapes.Count }
-        Add-Count $c 'shapes'   { $range.ShapeRange.Count }
-        Add-Count $c 'formulas' { $range.OMaths.Count }
-        Add-Count $c 'fields'   { $range.Fields.Count }
+        Add-Count $c 'images' { $range.InlineShapes.Count }
+        Add-Count $c 'shapes' { $range.ShapeRange.Count }
     }
     return $c
+}
+
+function Assert-SheetsExist {
+    <# 고른 시트 이름이 시트 목록(-Plan — 이름이 Name 인 칸들)에 다 있는지 보고, 없으면 있는 이름을 대며 던진다 — 고름이 비면 볼 것이 없다. 셈 #>
+    param($Plan, [string[]]$Sheets = @())
+    if (-not $Sheets.Count) { return }
+    $names = @($Plan | ForEach-Object { $_.Name })
+    $missing = @($Sheets | Where-Object { $names -notcontains $_ })
+    if ($missing.Count) { throw ($XL_NO_SUCH_SHEET -f ($missing -join ', '), ($names -join ', ')) }
+}
+
+function Test-TextEmpty {
+    <# 받은 글에 글자 · 숫자가 하나도 없나(쪽 나눔 · 문단 끝만이면 참) — 스캔본일 수 있다는 표지다. 가르는 일은 사람에게 묻는다. 셈 #>
+    param([string]$Text)
+    return ($Text -notmatch '[\p{L}\p{N}]')
 }
 
 function Test-ExcelSheetHidden {
@@ -502,4 +649,196 @@ function Measure-PptVisual {
         }
     }
     return $c
+}
+
+# ── 클립보드 한 판 — 그림 뜨기(capture_pages.ps1)와 덱 벗기기가 함께 쓴다 ──────────────────────────────────────
+# 클립보드는 PC 에 하나다 — 한 판은 비우고 복사하고 받고 다시 비운다. 프로세스 사이의 차례는 없다: 그 사이 다른 복사가 끼어들면 받는
+# 쪽이 제 것인지 가린다(덱 벗기기는 장 수로)
+
+function Initialize-Clipboard {
+    <# Win32 클립보드를 직접 여는 C# 형(DrmClipboard)을 짓는다 — 이미 있으면 안 짓는다(한 프로세스에서 여러 번 부르는 쪽이 있다).
+       WinForms Clipboard 는 STA 를 요구하고 EMF 를 못 꺼낸다. 형 짓기(이 프로세스 안) #>
+    if ('DrmClipboard' -as [type]) { return }
+    Add-Type -AssemblyName System.Drawing
+    Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
+using System;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+// Win32 로 직접 연다 — WinForms Clipboard 는 STA 를 요구하고 EMF 를 못 꺼낸다.
+public static class DrmClipboard {
+    const uint CF_ENHMETAFILE = 14;
+    [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr owner);
+    [DllImport("user32.dll")] static extern bool CloseClipboard();
+    [DllImport("user32.dll")] static extern bool EmptyClipboard();
+    [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint format);
+    [DllImport("gdi32.dll")] static extern uint GetEnhMetaFileBits(IntPtr metafile, uint size, byte[] buffer);
+    // 다른 프로세스가 잠깐 쥐고 있을 수 있어 몇 번 다시 연다.
+    static bool Open() {
+        for (int i = 0; i < 20; i++) { if (OpenClipboard(IntPtr.Zero)) return true; Thread.Sleep(50); }
+        return false;
+    }
+    public static bool Clear() {
+        if (!Open()) return false;
+        try { return EmptyClipboard(); } finally { CloseClipboard(); }
+    }
+    public static byte[] EnhMetaFileBits() {
+        if (!Open()) return null;
+        try {
+            IntPtr handle = GetClipboardData(CF_ENHMETAFILE);
+            if (handle == IntPtr.Zero) return null;
+            uint size = GetEnhMetaFileBits(handle, 0, null);
+            if (size == 0) return null;
+            byte[] bits = new byte[size];
+            GetEnhMetaFileBits(handle, size, bits);
+            return bits;
+        } finally { CloseClipboard(); }
+    }
+    const uint CF_BITMAP = 2;
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterClipboardFormat(string name);
+    [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr memory);
+    [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr memory);
+    [DllImport("kernel32.dll")] static extern UIntPtr GlobalSize(IntPtr memory);
+    // 등록 형식 하나의 바이트 그대로 — 덱을 장째 복사한 발표 패키지(pptx) 따위. 없거나 못 풀면 null
+    public static byte[] Bytes(string name) {
+        if (!Open()) return null;
+        try {
+            IntPtr memory = GetClipboardData(RegisterClipboardFormat(name));
+            if (memory == IntPtr.Zero) return null;
+            int size = (int)GlobalSize(memory).ToUInt64();
+            IntPtr at = size > 0 ? GlobalLock(memory) : IntPtr.Zero;
+            if (at == IntPtr.Zero) return null;
+            try {
+                byte[] bytes = new byte[size];
+                Marshal.Copy(at, bytes, 0, size);
+                return bytes;
+            } finally { GlobalUnlock(memory); }
+        } finally { CloseClipboard(); }
+    }
+    // 그림 도형을 복사한 뒤의 클립보드 그림 — PNG(오피스가 올리는 등록 형식) 먼저, 없거나 못 풀면 비트맵. 둘 다 없으면 null 이고
+    // 부르는 쪽이 메타파일로 간다. 형식 하나를 못 풀어도 다음 형식으로 간다 — 감긴 문서의 PNG 를 못 푸는 PC 가 있다(상류의 난간)
+    public static Bitmap Picture() {
+        if (!Open()) return null;
+        try {
+            try {
+                IntPtr memory = GetClipboardData(RegisterClipboardFormat("PNG"));
+                int size = memory == IntPtr.Zero ? 0 : (int)GlobalSize(memory).ToUInt64();
+                IntPtr at = size > 0 ? GlobalLock(memory) : IntPtr.Zero;
+                if (at != IntPtr.Zero) {
+                    try {
+                        byte[] bytes = new byte[size];
+                        Marshal.Copy(at, bytes, 0, size);
+                        using (MemoryStream stream = new MemoryStream(bytes))
+                        using (Bitmap read = new Bitmap(stream)) return new Bitmap(read);
+                    } finally { GlobalUnlock(memory); }
+                }
+            } catch { }
+            try {
+                IntPtr handle = GetClipboardData(CF_BITMAP);
+                if (handle != IntPtr.Zero) return Image.FromHbitmap(handle);
+            } catch { }
+            return null;
+        } finally { CloseClipboard(); }
+    }
+}
+"@
+}
+
+function Invoke-ClipboardPass {
+    <# 클립보드 한 판 — 비우기 → 복사(-Copy) → 받기(-Take 의 답을 낸다) → 비우기. 못 비우면 복사 전에 던진다(남의 것을 제 것으로 받는다).
+       끝의 비우기는 늘 한다 — 복사한 문서 조각이 사람의 붙여넣기로 새지 않게. ⚠ 받은 것을 쉼표로 감싸 낸다 — 바이트 열을 그대로 내면
+       PowerShell 이 바이트마다 풀어 낸다. 클립보드 #>
+    param([scriptblock]$Copy, [scriptblock]$Take)
+    Initialize-Clipboard
+    if (-not [DrmClipboard]::Clear()) { throw $CLIP_CLEAR_FAILED }
+    try {
+        [void](& $Copy)
+        $taken = & $Take
+        if ($null -eq $taken) { return $null }
+        return , $taken
+    } finally { [void][DrmClipboard]::Clear() }
+}
+
+# ── 값 격자 → JSON 고리 — 벗기는 손의 칸 격자 · 이름 · 메모를 짓는 손에 넘긴다 ─────────────────
+# 칸 고리는 인라인 C# 이 돈다 — 파워셸 고리 · ConvertTo-Json 은 칸 수에 비례해 큰 시트에서 수십 초가 들고 C# 은 그 수십 분의 일이다. 형은
+# 처음 부를 때 한 번 짓는다(실을 때 짓지 않는다 — 안 부르는 판이 짓는 값을 안 치른다). 격자는 Formula · Value2 라 날짜 · 통화 꼴이 안
+# 온다(Value2 는 날짜 · 통화를 수로 준다)
+
+function Initialize-DataShaper {
+    <# 칸 격자의 고리를 도는 C# 형(DrmRead.DataShaper)을 짓는다 — 이미 있으면 안 짓는다(한 프로세스에서 여러 번 부르는 쪽이 있다).
+       형이 하는 일: 글 하나를 JSON 글로(Text) · 받은 값 2 차원 열을 행마다 한 줄인 JSON 열로(Rows) — 수는 수, 참거짓은 true/false, 정수는
+       오류 번호 표에 있으면 오류 이름, 빈 값은 null, 그 밖은 글. 형 짓기(이 프로세스 안) #>
+    if ('DrmRead.DataShaper' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.Globalization;
+using System.Text;
+namespace DrmRead {
+public static class DataShaper {
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    public static string Text(string s) {
+        var sb = new StringBuilder(s.Length + 2);
+        AppendText(sb, s);
+        return sb.ToString();
+    }
+
+    static void AppendText(StringBuilder sb, string s) {
+        sb.Append('"');
+        foreach (char c in s) {
+            switch (c) {
+                case '"': sb.Append("\\\""); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default:
+                    if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4", Inv));
+                    else sb.Append(c);
+                    break;
+            }
+        }
+        sb.Append('"');
+    }
+
+    static void AppendCell(StringBuilder sb, object x, int[] codes, string[] names) {
+        if (x == null) { sb.Append("null"); return; }
+        if (x is double) { sb.Append(((double)x).ToString("R", Inv)); return; }
+        if (x is bool) { sb.Append((bool)x ? "true" : "false"); return; }
+        if (x is int) {
+            int at = Array.IndexOf(codes, (int)x);
+            if (at >= 0) AppendText(sb, names[at]);
+            else sb.Append(((int)x).ToString(Inv));
+            return;
+        }
+        AppendText(sb, Convert.ToString(x, Inv));
+    }
+
+    public static string Rows(object[,] v, int[] codes, string[] names) {
+        int lo1 = v.GetLowerBound(0), lo2 = v.GetLowerBound(1), rows = v.GetLength(0), cols = v.GetLength(1);
+        var sb = new StringBuilder("[\n");
+        for (int r = 0; r < rows; r++) {
+            if (r > 0) sb.Append(",\n");
+            sb.Append('[');
+            for (int k = 0; k < cols; k++) {
+                if (k > 0) sb.Append(',');
+                AppendCell(sb, v[r + lo1, k + lo2], codes, names);
+            }
+            sb.Append(']');
+        }
+        return sb.Append("\n]").ToString();
+    }
+}
+}
+'@
+}
+
+function ConvertTo-JsonRows {
+    <# 받은 값 2 차원 열을 행마다 한 줄인 JSON 열 글로(DrmRead.DataShaper.Rows) — 오류 번호는 $XL_ERROR_TEXT 의 이름으로. 셈 #>
+    param($Grid)
+    Initialize-DataShaper
+    $codes = [int[]]@($XL_ERROR_TEXT.Keys)
+    $names = [string[]]@(foreach ($code in $codes) { $XL_ERROR_TEXT[$code] })
+    return [DrmRead.DataShaper]::Rows($Grid, $codes, $names)
 }

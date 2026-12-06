@@ -183,6 +183,8 @@ MEETING_READS = ("mine *", "free *", "rooms *")
 # 사람의 화면에 창을 띄우는(일정 손의 teams-meeting) 명령, EP 로그인, 문서함 손의 read 밖 명령과 사람의 답이 드는 깃발, 밖으로 나가거나
 # 무엇이든 돌리는 프로그램, MCP.
 # ⚠ 열린 명령의 깃발이 파일을 쓰면(`read --images` · 주소록 `find --out`) 열린 꼴에 맞으므로 여기서 따로 막는다
+# ⚠ 읽는 손의 `-Plain` 도 열린 꼴에 맞아 따로 막는다 — 덱을 벗기는 문은 클립보드뿐이라, 사람 없는 판이 부르면 사람이 복사해 둔 것이
+#   말없이 사라진다(이 판은 평문 파일을 읽을 도구도 없다)
 # ⚠ 일정 손의 바꾸는 명령은 스크립트 이름 바로 뒤의 자리로만 막는다 — 열린 `preview` 는 메일에서 온 제목 · 곳을 인자로 받아, 글자만 보면
 #   「credit · address」 가 든 미리 보기가 막혀 그 약속의 카드가 말없이 안 선다
 BRIEF_DENY = ("Bash(*mail.py* draft *)", "Bash(*mail.py*send-draft*)", "Bash(*mail.py*apply-*)",
@@ -196,7 +198,7 @@ BRIEF_DENY = ("Bash(*mail.py* draft *)", "Bash(*mail.py*send-draft*)", "Bash(*ma
               *(f"Bash(*company_ecm.py{q} {c}*)" for c in ECM_MUTATING for q in ('"', "")),
               "Bash(*company_ecm.py*--ai-ok*)", "Bash(*company_ecm.py*--allow-picker*)",
               "Bash(*company-ecm/scripts/ecm*)", "Bash(*company-ecm/scripts/*.ps1*)", "Bash(*company-ecm/scripts/default_app*)",
-              "Bash(*read-drm.ps1*-OutDir*)",
+              "Bash(*read-drm.ps1*-OutDir*)", "Bash(*read-drm.ps1*-Plain*)", "Bash(*drm-office-read/scripts/change_doc.ps1*)",
               "Bash(*ep-login/scripts*)", "Bash(*edge_session.js*)", "Bash(*ep_login.js*)",
               "Bash(gh *)", "Bash(git *)", "Bash(curl *)", "Bash(wget *)", "Bash(node *)", "Bash(npx *)",
               "Bash(powershell*-c *)", "Bash(powershell*-Command*)", "Bash(powershell*-EncodedCommand*)", "Bash(powershell*-enc *)",

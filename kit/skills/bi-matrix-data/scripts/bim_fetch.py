@@ -48,6 +48,7 @@ SPAN_COLUMN = "년월"     # 한 번에 받은 줄을 달마다 가르는 열 �
 SPAN_MONTH = re.compile(r"^(\d{4})\D+(\d{1,2})\D*$")
 KEPT, TAKE, ASK = "kept", "take", "ask"   # 달마다 할 일(``decide``)
 NO_PROBE = (-1, "")    # 묻지 않고 받은 달의 묻기 값 — 서버가 내는 줄 수는 0 이상이라 어느 묻기와도 안 같아, --check 가 그 달을 다시 받는다
+FILE_SOURCE = "file"   # 원장 정의의 source — 이 값이면 BI-Matrix 가 아니라 load 가 CSV 에서 넣는 원장이다
 
 
 class BadPlan(Exception):
@@ -86,7 +87,23 @@ def ledgers() -> dict:
     same = sorted(set(shared) & set(mine))
     if same:
         raise BadPlan(f"{local_path()} 의 원장 {', '.join(same)} 이 스킬의 원장 이름과 같다 — 다음: 그 파일에서 다른 이름으로 바꾼다")
-    return {**shared, **{name: {**spec, "local": True} for name, spec in mine.items()}}
+    every = {**shared, **{name: {**spec, "local": True} for name, spec in mine.items()}}
+    for name, spec in every.items():
+        _check_split(name, spec.get("split", {}))
+        if spec.get("source", FILE_SOURCE) != FILE_SOURCE:
+            raise BadPlan(f"원장 {name} 의 source 는 {FILE_SOURCE!r} 만 쓴다 — BI-Matrix 보고서 원장은 source 를 안 단다")
+    return every
+
+
+def is_file(spec: dict) -> bool:
+    """파일 원장인가 — BI-Matrix 보고서가 아니라 ``load`` 가 CSV 에서 넣는 원장(계획 · 목표처럼 문서에 든 숫자)이다. 마감 · 확정이 없다."""
+    return spec.get("source") == FILE_SOURCE
+
+
+def _check_split(name: str, split) -> None:
+    """원장 정의의 ``split`` 꼴 — 값 열 → 가를 열 이름 목록(하나 이상)이 아니면 BadPlan."""
+    if not isinstance(split, dict) or not all(isinstance(by, list) and by and all(isinstance(c, str) for c in by) for by in split.values()):
+        raise BadPlan(f"원장 {name} 의 split 은 「값 열 = [가를 열, …]」 꼴이다")
 
 
 @dataclass

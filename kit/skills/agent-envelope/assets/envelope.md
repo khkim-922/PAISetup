@@ -7,8 +7,7 @@ the lane cannot find them.)
 
 (The output contract and the lane rules are not written here, and never pasted into a prompt: they live in this skill's
 `assets/lanes/` folder, each in one place — `common.md` for every lane, `build.md` and `restructure.md` adding to it,
-`acceptance.md` for the owner's seat. A rule for every lane is changed there; a rule for this run alone goes under "This run
-only".)
+`acceptance.md` for the owner's seat.)
 
 Read `<absolute path of the kind file>` in full before anything else — it binds you.
 <Parent: this line opens the prompt, as written but for the path. The path is absolute — the folder of the agent-envelope
@@ -40,14 +39,14 @@ the path.>
   rule. Parent: "it edits code" is not a reason — a review finds something whenever it is asked; what decides is whether it
   sees what the maker could not. For triage or yes, write here the call of this harness's own review feature from the 「리뷰」
   line of `carriers.py` — and the target as the lane's worktree PATH, since a bare branch name is resolved against the
-  session's own folder. Whoever decides, the lane runs the review itself; it is yours after harvest only when the lane's
-  harness has no review feature, or the lane runs on a light model — then write "no in-lane review: the parent runs
-  its own harness's review feature on this tree after harvest" (SKILL.md principles 1 · 2)>
+  session's own folder. Whoever decides, the lane runs the review itself — except in the cases SKILL.md §3 gives to the
+  parent; then write "no in-lane review: the parent runs its own harness's review feature on this tree after harvest">
 - Carrier · model: <e.g. Claude subagent · sonnet | agy | Codex --write. Parent: this field is text the lane reads — it
   sets nothing. The model is set by the launch itself: the `model` argument of the Agent call, or the runner's `--model`.
   A launch without it runs on the launching session's model, silently — take the model from the weight's line of
-  `carriers.py` and pass it every time, also when it is the session's own model. An errand goes to the lightest line
-  first; when that line is another tool than yours, ask the user once before launching it (SKILL.md §1 「맡길 곳」)>
+  `carriers.py` and pass it every time, also when it is the session's own model. Run `carriers.py` again as you fill
+  this — its lines are the state right now (which server is up, what each line is for); which line takes this errand, and
+  when to ask the user first: SKILL.md §1 「맡길 곳」>
 
 ## Ownership (writing lanes only — SKILL.md §1 「소유」)
 - Files or areas you may edit: <paths>

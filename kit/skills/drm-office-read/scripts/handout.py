@@ -2,20 +2,27 @@
 
 다른 스킬 · 훅은 이 폴더에서 여기 적힌 값만 읽는다 — 스크립트 소스를 읽어 그 안의 표나 상수를 긁어 쓰지 않는다. 열쇠를 더하거나
 빼거나 값의 꼴을 바꾸면 그 열쇠를 읽는 스킬 · 훅을 같은 판에 고친다. 명령(``read-drm.ps1`` · ``capture_pages.ps1`` ·
-``capture_slides.ps1``)은 값이 아니라 명령으로 내준다 — 그 꼴은 스크립트 머리의 인자 블록이 든다. DRM 길잡이 훅은 ``SKILL.md`` ·
+``capture_slides.ps1`` · 입히는 손 ``change_doc.ps1``)은 값이 아니라 명령으로 내준다 — 그 꼴은 스크립트 머리의 인자 블록이 든다. 조각
+둘은 점 소싱으로 내준다 — 스킬 company-ecm 의 닫는 손(``close_view.ps1``)이 ``office-values.ps1`` 을 싣고 ``office-session.ps1`` 의
+``Find-OpenDocument`` · ``Get-RunningOfficeApps`` · ``Get-OpenDocuments`` · ``Test-Clean`` · ``Release-ComObject`` · ``Measure-PersonDocuments`` ·
+``Get-PersonDocumentNames`` 를 부른다(파워셸 싣기는
+아래 표를 재는 훑기가 못 읽어 표 밖에 적는다). DRM 길잡이 훅은 ``SKILL.md`` ·
 ``read-drm.ps1`` · ``office-read.ps1`` 이 다 있는가로 이 스킬이 깔렸나를 가려 그 세 이름도 약속이다. 함수마다의 계약은 그 함수 머리가 든다.
 
 ``handler.json`` 의 ``handler`` 는 확장자(소문자 · 점 붙임) → 그 확장자를 여는 앱(``Word`` · ``Excel`` · ``PPT``)이다. 읽는 부품이 이
 값을 실어 제 표로 쓰고, 다른 쪽은 열쇠(읽는 손이 받는 확장자)를 읽는다 — 문서함 손은 앱이 ``PPT`` 인가로 그림 뜨기 명령(장 찍기 · 쪽
 그림)을 고른다. ``places.json`` 의 ``ecm_docs_root`` 는 문서함 에이전트가 받은
 파일을 두는 자리다(환경변수 ``ECM_DOCS_ROOT`` 가 없을 때). ``answer.json`` 은 읽는 손의 답의 꼴이다 — ``unreadable_head`` 받는 확장자가
-아닌 파일의 실패 줄 머리 · ``data_ext`` ``-OutDir`` 에 두는 셈할 자료의 꼴 · ``scan_shot_name`` 판독(``-Ocr``)한 쪽 그림 이름(``{0}`` 쪽
-번호 · ``{1}`` 꼬리 — 첫 ``{`` 앞이 고정 머리라 다른 쪽은 그 머리로 그림을 고른다) ·``outline_head`` 글 맨 위 목차 표의 머리. 이 파일은 표만 든다 — 아무 코드도 싣지 않고 아무 명령 · 검사도 이
+아닌 파일의 실패 줄 머리 · ``plain_ext`` 앱(``Word`` · ``Excel`` · ``PPT``) → 벗긴 평문 파일의 확장자(``-OutDir`` 에 글 곁에 놓인다) · ``scan_shot_name`` 판독(``-Ocr``)한 쪽 그림 이름(``{0}`` 쪽
+번호 · ``{1}`` 꼬리 — 첫 ``{`` 앞이 고정 머리라 다른 쪽은 그 머리로 그림을 고른다) ·``outline_head`` 글 맨 위 목차 표의 머리.
+``putback.json`` 은 입히는 손의 답과 받는 꼴이다 — ``exit`` 종료 값(``done`` · ``stopped`` · ``not_found`` · ``refused``) · ``window`` 갈아
+끼우다 멈춘 창의 상태 낱말 · ``app_of_ext`` 입힐 수 있는 확장자 → 앱(문서함 손은 편집으로 열어 올릴 꼴로 쓴다). 이 파일은 표만 든다 — 아무 코드도 싣지 않고 아무 명령 · 검사도 이
 파일을 싣지 않는다.
 """
 
 HANDED_OUT = {
     "handler.json": ("handler",),
     "places.json": ("ecm_docs_root",),
-    "answer.json": ("unreadable_head", "data_ext", "scan_shot_name", "outline_head"),
+    "answer.json": ("unreadable_head", "plain_ext", "scan_shot_name", "outline_head"),
+    "putback.json": ("exit", "window", "app_of_ext"),
 }

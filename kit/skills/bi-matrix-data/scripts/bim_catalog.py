@@ -18,7 +18,9 @@ import pathlib
 import re
 import sqlite3
 
+from bim_fetch import is_file
 from bim_ledger import MONTHS, PACE_MONTHS, PACES, quoted, read_only
+
 SAMPLES = 3            # 분류 열마다 싣는 값 보기 수
 FEW = 15               # 값 보기를 다는 분류 열의 값 수 끝 — 넘으면 이름 열이라 값 수만 싣는다
 NAME_COLUMN = re.compile(r"고객|거래처|업체|PROJ|내역|코드|성명|사원|HNAME|EMP|자재$|계정$|오더$|전기일|일자")
@@ -48,6 +50,9 @@ def profile(db: sqlite3.Connection, ledger: str) -> dict | None:
 
 
 def _period(spec: dict, months: list) -> str:
+    if is_file(spec):
+        got = f"{months[0][:4]}-{months[0][4:]} ~ {months[-1][:4]}-{months[-1][4:]}" if months else "안 넣음"
+        return f"파일에서 넣는다(load) · 이 PC 에 넣은 달 {got}"
     if not spec.get("month"):
         return "기간 없음 — 한 칸"
     span = f" · {spec['span']} 달씩 한 번에" if int(spec.get("span", 1)) > 1 else ""
@@ -96,7 +101,7 @@ def _map(specs: dict, profiles: dict) -> list:
         for name in names:
             p, spec = profiles[name], specs[name]
             size = _size(p, not spec.get("month")) if p else "안 받음"
-            when = "기간 없음" if not spec.get("month") else "달마다"
+            when = "파일에서 넣음" if is_file(spec) else "기간 없음" if not spec.get("month") else "달마다"
             out.append(f"  - `{name}` {_menu(spec)[1]} — {when} · 한 칸 {size}")
     return out + [""]
 
@@ -171,7 +176,7 @@ def _index(joined: list) -> list:
 
 
 def _detail(specs: dict, profiles: dict) -> list:
-    """원장 자세히 — 원장마다 절 하나: 기간 · 받은 달 · 한 칸 줄 수 · 시간 · 더하는 값 · 가르는 열(값 수 · 분류 열은 보기)."""
+    """원장 자세히 — 원장마다 절 하나: 기간 · 받은 달 · 한 칸 줄 수 · 시간 · 더하는 값 · 가르는 열(값 수 · 분류 열은 보기) · 갈라 더할 값 열."""
     out = ["## 원장 자세히", ""]
     for name, spec in specs.items():
         p = profiles[name]
@@ -182,8 +187,15 @@ def _detail(specs: dict, profiles: dict) -> list:
         out.append(f"- {_period(spec, p['months'])} · 한 칸 {_size(p, not spec.get('month'))}")
         out.append("- 더하는 값: " + (" · ".join(_column(*c) for c in p["columns"] if c[1] == "값") or "없음"))
         out.append("- 가르는 열: " + " · ".join(_column(*c) for c in p["columns"] if c[1] == "차원"))
+        out += split_lines(spec)
         out.append("")
     return out
+
+
+def split_lines(spec: dict) -> list:
+    """원장 정의의 ``split`` 한 줄씩 — 값 열마다 가를 열과 까닭. 없으면 빈 목록."""
+    return [f"- 갈라 더한다: `{value}` — {' · '.join(f'`{c}`' for c in by)} 가운데 하나로 거르거나 묶은 뒤 더한다(단위 · 통화가 다른 값이 한 열에 섞였다)"
+            for value, by in spec.get("split", {}).items()]
 
 
 HEAD = f"""# 원장 목록

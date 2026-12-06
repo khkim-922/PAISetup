@@ -11,6 +11,7 @@
     cols, rows = query(path, "SELECT … FROM pl_center WHERE …")   # 읽기 전용 연결로 SELECT 하나
     holes(path, "SELECT … FROM pl_center WHERE _month BETWEEN '202501' AND '202612'")   # {"pl_center": ["202606", …]} — 짚은 기간의 안 받은 달
     month_range("202511", "202602")                   # 두 끝을 포함하는 달 목록
+    unsplit("SELECT SUM(값필드값) FROM pl_center", {"pl_center": {"값필드값": ["값필드그룹1"]}})   # {"pl_center": {"값필드값": [...]}} — 안 가르고 더한 값 열
 
 원장 하나는 표 하나다(이름은 원장 정의의 이름). 표의 열은 보고서가 낸 열 그대로에 ``_month``(``YYYYMM``)를 앞에 더한다. 달마다 받은 때와
 바뀌었나를 묻는 두 값(줄 수 · 해시)은 ``_months`` 표가, 원장마다 가장 나중에 여러 달을 한 번에 받은 판의 달 수 · 걸린 초는 ``_paces`` 표가 든다. 한 달을 바꿔 끼우는 일은 한 거래다 — 도중에 죽어도 반쯤 바뀐 달이 안 남는다.
@@ -43,6 +44,7 @@ MONTH_TERM = re.compile(rf"{_COL}\s*(?:{_OP}\s*{_M}|BETWEEN\s*{_M}\s*AND\s*{_M}|
                         re.IGNORECASE)
 COMPARE = re.compile(_OP)   # MONTH_TERM 하나 안의 견줌 — 없으면 BETWEEN · IN 이다
 NAME = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
+AGGREGATE = re.compile(r"\b(?:SUM|TOTAL|AVG)\s*\(", re.IGNORECASE)   # 값을 더하는 SQL — 줄만 고르는 SQL 은 섞여도 줄마다 제 열이 보인다
 
 
 def ledger_path() -> pathlib.Path:
@@ -151,6 +153,12 @@ def columns(conn: sqlite3.Connection, ledger: str) -> list[str]:
     return [r[1] for r in conn.execute(f"PRAGMA table_info({quoted(ledger)})")][1:]
 
 
+def text_columns(conn: sqlite3.Connection) -> set[str]:
+    """원장 파일의 어느 원장에서든 글(TEXT)인 열의 이름 — 다른 원장과 잇는 코드 열은 수처럼 보여도 글로 넣어야 값 꼴이 맞는다."""
+    names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'") if r[0] not in (MONTHS, PACES)]
+    return {r[1] for n in names for r in conn.execute(f"PRAGMA table_info({quoted(n)})") if r[1] != "_month" and r[2] == "TEXT"}
+
+
 def months(conn: sqlite3.Connection, ledger: str | None = None) -> list[dict]:
     """받아 둔 달 — 원장 · 달 차례로. 원장을 안 주면 전부."""
     sql = f"SELECT ledger, month, rows, fetched_at FROM {MONTHS}" + (" WHERE ledger = ?" if ledger else "") + " ORDER BY ledger, month"
@@ -235,6 +243,29 @@ def holes(path: pathlib.Path, sql: str) -> dict:
         missing = [m for m in months if m not in have]
         if missing:
             out[ledger] = missing
+    return out
+
+
+def _says(sql: str, column: str) -> bool:
+    """SQL 에 그 열 이름이 낱말로 나오나 — 한글 열 이름도 낱말 경계로 보고, SQLite 처럼 대소문자를 안 가린다(``\\w`` 가 한글을 든다)."""
+    return re.search(rf"(?<!\w){re.escape(column)}(?!\w)", sql, re.IGNORECASE) is not None
+
+
+def unsplit(sql: str, splits: dict) -> dict:
+    """SQL 이 짚은 원장마다 갈라 더해야 할 값 열을 가를 열 없이 더한 것 — 원장 → {값 열: 가를 열 목록}. ``splits`` 는 원장 → {값 열: 가를 열
+    목록}(원장 정의의 ``split``)이다. 값을 더하는 SQL 에 그 값 열이 나오는데 가를 열이 하나도 안 나오면 싣는다 — 어느 절(WHERE · GROUP BY ·
+    CASE)에 나왔나는 안 가린다. 원장 이름도 SQLite 처럼 대소문자를 안 가린다. 망 · 파일에 닿지 않는다."""
+    if not AGGREGATE.search(sql):
+        return {}
+    named = {name.lower(): name for name in splits}
+    out = {}
+    for written in dict.fromkeys(NAME.findall(sql)):
+        ledger = named.get(written.lower())
+        if ledger is None or ledger in out:
+            continue
+        mixed = {value: by for value, by in splits[ledger].items() if _says(sql, value) and not any(_says(sql, c) for c in by)}
+        if mixed:
+            out[ledger] = mixed
     return out
 
 

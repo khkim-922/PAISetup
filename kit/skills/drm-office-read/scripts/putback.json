@@ -1,0 +1,23 @@
+{
+  "exit": {
+    "done": 0,
+    "stopped": 1,
+    "not_found": 2,
+    "refused": 3
+  },
+  "window": {
+    "untouched": "untouched",
+    "touched": "touched",
+    "restored": "restored",
+    "rebuilt": "rebuilt"
+  },
+  "app_of_ext": {
+    ".docx": "Word",
+    ".doc": "Word",
+    ".xlsx": "Excel",
+    ".xls": "Excel",
+    ".xlsm": "Excel",
+    ".pptx": "PPT",
+    ".ppt": "PPT"
+  }
+}

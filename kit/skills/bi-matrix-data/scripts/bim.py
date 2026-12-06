@@ -7,7 +7,8 @@
 - 서버에 가는 명령 — ``reports``(보고서 찾기) · ``report``(보고서 하나의 데이터셋 · 조건) · ``fetch``(원장 채우기) · ``lines``(원장 숫자의
   SAP 전표 줄 — 보고서 밖의 SELECT 를 ``bim_sap`` 이 짓는다) · ``sql``(모델이 지은 SELECT 하나를 연결 하나로 — 보고서 · 원장에 없는 건수 ·
   합계)
-- 로컬만 보는 명령 — ``status``(받아 둔 달) · ``query``(원장에 SELECT) · ``catalog``(원장 목록 짓기). 서버에 안 닿아 세션이 없어도 돈다
+- 로컬만 보는 명령 — ``status``(받아 둔 달) · ``query``(원장에 SELECT) · ``catalog``(원장 목록 짓기) · ``load``(파일 원장에 CSV 를 넣기 —
+  계획 · 목표처럼 BI-Matrix 밖의 숫자). 서버에 안 닿아 세션이 없어도 돈다
 - 원장 — ``%LOCALAPPDATA%\\bi-matrix\\ledger.sqlite``(``BIM_LEDGER`` 로 바꾼다)
 - 내는 것 — 표준 출력에 JSON 하나 · ``OUT_BYTES`` 를 안 넘는다. 표 전부는 ``--out`` 의 CSV 로
 """
@@ -31,6 +32,7 @@ import bim_book  # noqa: E402
 import bim_catalog  # noqa: E402
 import bim_fetch  # noqa: E402
 import bim_ledger  # noqa: E402
+import bim_load  # noqa: E402
 import bim_sap  # noqa: E402
 import bim_sql  # noqa: E402
 from bim_ledger import ledger_path  # noqa: E402
@@ -75,6 +77,8 @@ def _fetch_args(args) -> tuple[str, str]:
     if args.ledger not in specs:
         raise Stop(EXIT_ARGS, "args", f"원장 {args.ledger!r} 이 원장 정의(스킬의 ledgers.toml · {bim_fetch.local_path()})에 없다"
                                       f" — 있는 것: {', '.join(specs) or '없음'}")
+    if bim_fetch.is_file(specs[args.ledger]):
+        raise Stop(EXIT_ARGS, "args", f"원장 {args.ledger} 은 파일 원장이라 BI-Matrix 에서 안 받는다. 다음: load {args.ledger} --file <표.csv> 로 넣는다")
     return _period(args)
 
 
@@ -244,7 +248,7 @@ def do_status(args) -> dict:
         for m in bim_ledger.months(ro, args.ledger):
             out.setdefault(m["ledger"], {"columns": bim_ledger.columns(ro, m["ledger"]), "months": []})["months"].append(
                 {"month": m["month"], "rows": m["rows"], "fetched": time.strftime("%Y-%m-%d %H:%M", time.localtime(m["fetched_at"])),
-                 "settled": bim_fetch.settled(m["month"], m["fetched_at"])})
+                 "settled": bim_fetch.is_file(specs.get(m["ledger"], {})) or bim_fetch.settled(m["month"], m["fetched_at"])})
     if args.ledger:
         return {"file": str(ledger_path()), "ledgers": out}
     brief = {name: {"from": v["months"][0]["month"], "to": v["months"][-1]["month"], "months": len(v["months"]),
@@ -255,19 +259,23 @@ def do_status(args) -> dict:
 
 
 def do_catalog(args) -> dict:
-    """원장 목록 한 장 — 받아 둔 원장에서 메뉴 지도 · 열 → 원장 · 원장 자세히를 지어 ``--out`` 에 쓴다(없으면 스킬의 원장 목록)."""
+    """원장 목록 한 장 — 받아 둔 원장에서 메뉴 지도 · 열 → 원장 · 원장 자세히를 지어 ``--out`` 에 쓴다(없으면 스킬의 원장 목록 — 이 PC 에서
+    더한 원장은 ``--out`` 의 목록에만 싣는다)."""
     if not ledger_path().is_file():
         raise Stop(EXIT_ARGS, "args", "원장이 아직 없다 — 원장 목록은 받아 둔 원장에서 짓는다. 다음: fetch 로 원장을 먼저 받는다")
     out = pathlib.Path(args.out or CATALOG)
-    text = bim_catalog.render(ledger_path(), {k: v for k, v in _specs().items() if not v.get("local")})   # 동료가 읽는 목록 — 이 PC 에서 더한 원장은 안 싣는다
+    # 스킬의 목록은 동료가 읽어 이 PC 에서 더한 원장을 안 싣고, --out 의 목록은 이 PC 의 것이라 싣는다 — 계획 원장이 실적 원장과 잇나를 본다
+    text = bim_catalog.render(ledger_path(), {k: v for k, v in _specs().items() if args.out or not v.get("local")})
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8", newline="\n")
+    if args.out:
+        return {"file": str(out), "bytes": len(text.encode("utf-8")), "next": "「열 → 원장」에서 이을 열이 원장끼리 얼마나 맞나를 본다"}
     return {"file": str(out), "bytes": len(text.encode("utf-8")), "next": "고친 원장 목록을 커밋한다 — 동료 PC 의 모델이 받기 전에 읽는다"}
 
 
 def do_query(args) -> dict:
-    """원장에 SELECT 하나 — 읽기 전용 연결이라 원장을 못 바꾼다. 짚은 원장의 그 기간에 안 받은 달이 있으면 ``missing`` 에, 마감 전 달이
-    있으면 ``unclosed`` 에 싣고 「다음」이 사용자에게 할 말을 댄다."""
+    """원장에 SELECT 하나 — 읽기 전용 연결이라 원장을 못 바꾼다. 원장 정의의 ``split`` 이 든 값 열을 가를 열 없이 더했으면 ``mixed`` 에,
+    짚은 원장의 그 기간에 안 받은 달이 있으면 ``missing`` 에, 마감 전 달이 있으면 ``unclosed`` 에 싣고 「다음」이 할 말을 댄다."""
     if not ledger_path().is_file():
         raise Stop(EXIT_ARGS, "args", "원장이 아직 없다. 다음: fetch <원장> --from YYYY-MM --to YYYY-MM 로 먼저 받는다")
     try:
@@ -275,20 +283,70 @@ def do_query(args) -> dict:
     except bim_ledger.sqlite3.Error as exc:
         raise Stop(EXIT_ARGS, "args", f"원장이 SQL 을 거절했다 — {exc}. status 로 원장 · 열 이름을 본다") from exc
     out = {"count": len(rows)}
+    try:      # 정의의 꼴이 틀려도 원장은 읽는다 — 그 원장을 안 짚는 SELECT 까지 막지 않는다
+        specs = bim_fetch.ledgers()
+    except bim_fetch.BadPlan as exc:
+        specs = None
+        _add_next(out, f"원장 정의를 못 읽어 섞인 합 · 마감 전 달은 짚지 못했다 — {exc}. 그 정의를 고친 뒤 다시 고른다")
+    mixed = specs and bim_ledger.unsplit(args.sql, {name: spec["split"] for name, spec in specs.items() if spec.get("split")})
+    if mixed:
+        out["mixed"] = mixed
+        _add_next(out, "mixed 의 값 열은 단위 · 통화가 다른 값이 한 열에 섞였는데 SQL 이 가를 열 없이 더했다 — 그 합은 섞인 숫자라 답에 쓰지 않는다."
+                       " 가를 열 가운데 하나를 WHERE 로 거르거나 GROUP BY 로 묶어 다시 고른다")
     missing = bim_ledger.holes(ledger_path(), args.sql)
     if missing:
         out["missing"] = missing
-        out["next"] = ("missing 의 달은 원장에 안 받아 합 · 줄에서 빠졌다 — 사용자에게 그 달이 빠진 답이라고 말하거나, 사용자에게 묻고"
-                       " fetch <원장> 으로 그 달을 받은 뒤 다시 고른다")
-    unclosed = {ledger: ms for ledger, months in bim_ledger.held(ledger_path(), args.sql).items()
-                if (ms := [m for m in months if not bim_fetch.is_closed(m)])}
+        ways = " · ".join(f"load {name} --file <표.csv>" if bim_fetch.is_file((specs or {}).get(name, {})) else f"fetch {name}"
+                          for name in missing)
+        _add_next(out, "missing 의 달은 원장에 안 받아 합 · 줄에서 빠졌다 — 사용자에게 그 달이 빠진 답이라고 말하거나, 사용자에게 묻고"
+                       f" 그 달을 넣은 뒤({ways}) 다시 고른다")
+    unclosed = specs is not None and {ledger: ms for ledger, months in bim_ledger.held(ledger_path(), args.sql).items()
+                if not bim_fetch.is_file(specs.get(ledger, {})) and (ms := [m for m in months if not bim_fetch.is_closed(m)])}
     if unclosed:
         out["unclosed"] = unclosed
-        note = _unclosed_note(sorted({m for ms in unclosed.values() for m in ms}))
-        out["next"] = f"{out['next']} {note}" if "next" in out else note
+        _add_next(out, _unclosed_note(sorted({m for ms in unclosed.values() for m in ms})))
     if args.out:
         out["file"] = _write_csv(args.out, columns, rows)
     return _rows_out(out, columns, rows, args.start, args.most)
+
+
+def do_load(args) -> dict:
+    """파일 원장 하나에 CSV 한 장을 넣는다 — 표에 든 달마다 그 달을 통째로 바꿔 끼우고(표에 없는 달은 그대로), 달마다 넣은 줄 수를 낸다.
+    계획이 고쳐지면 고친 표를 다시 넣는 것으로 끝난다."""
+    specs = _specs()
+    if args.ledger not in specs or not bim_fetch.is_file(specs[args.ledger]):
+        known = ", ".join(k for k, v in specs.items() if bim_fetch.is_file(v)) or "없음"
+        raise Stop(EXIT_ARGS, "args", f"원장 {args.ledger!r} 이 파일 원장(source = \"file\")으로 정의되지 않았다 — 있는 것: {known}."
+                                      f" 다음: {bim_fetch.local_path()} 에 [ledger.{args.ledger}] 와 source = \"file\" · title 을 더한다")
+    texts = set()
+    if ledger_path().is_file():
+        with bim_ledger.read_only(ledger_path()) as ro:
+            texts = bim_ledger.text_columns(ro)
+    try:
+        table = bim_load.read_table(pathlib.Path(args.file), _month(args.month, "--month") if args.month else None, texts)
+    except (bim_load.BadTable, OSError, UnicodeDecodeError) as exc:
+        raise Stop(EXIT_ARGS, "args", f"표를 못 읽었다 — {exc}") from exc
+    try:
+        db = bim_ledger.Ledger(ledger_path(), ledger=args.ledger)
+    except bim_ledger.Busy as exc:
+        raise Stop(EXIT_TOOL, "tool", f"{exc}. 다음: 그 넣기가 끝난 뒤 다시 부른다") from exc
+    try:
+        for month, rows in sorted(table.months.items()):
+            db.put(args.ledger, month, table.columns, table.types, rows, (len(rows), "file"))
+    except bim_ledger.BadLedger as exc:
+        raise Stop(EXIT_ARGS, "args", f"{exc} — 표의 열이 넣어 둔 원장과 다르다. 다음: 같은 열로 표를 고치거나, {bim_fetch.local_path()} 에"
+                                      " 새 이름으로 한 벌 더해 그 이름으로 넣는다 — 옛 원장은 그대로 남는다") from exc
+    finally:
+        db.close()
+    return {"ledger": args.ledger, "file": str(ledger_path()), "columns": dict(zip(table.columns, table.types)),
+            "months": {m: len(r) for m, r in sorted(table.months.items())},
+            "next": ("query 로 실적 원장과 견준다. 이을 열이 맞나는 catalog --out <파일.md> 의 「열 → 원장」이 낸다 — 몫이 낮으면 표의 코드를"
+                     " 실적 원장의 값 꼴대로 고쳐 다시 넣는다")}
+
+
+def _add_next(out: dict, note: str) -> None:
+    """「다음」에 할 말 하나를 잇는다 — 앞선 말 뒤에 붙인다."""
+    out["next"] = f"{out['next']} {note}" if "next" in out else note
 
 
 def _ym(month: str) -> str:
@@ -336,6 +394,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("ledger", nargs="?", help="원장 이름 — 없으면 전부")
     p = sub.add_parser("catalog", help="받아 둔 원장에서 원장 목록(references/LEDGERS.md)을 짓는다 — 서버에 안 간다")
     p.add_argument("--out", metavar="파일.md", help="쓸 자리(없으면 스킬의 references/LEDGERS.md)")
+    p = sub.add_parser("load", help="파일 원장에 CSV 한 장을 넣는다 — 계획 · 목표처럼 BI-Matrix 밖의 숫자 · 서버에 안 간다")
+    p.add_argument("ledger", help="파일 원장 이름(원장 정의에 source = \"file\")")
+    p.add_argument("--file", required=True, metavar="표.csv", help="UTF-8 CSV — 첫 줄이 열 이름, 달은 _month 열(YYYYMM)이나 --month")
+    p.add_argument("--month", metavar="YYYY-MM", help="CSV 에 _month 열이 없을 때 줄 전부의 달")
     p = sub.add_parser("query", help="원장에 SELECT 하나 — 서버에 안 간다")
     p.add_argument("sql", help="SQLite SELECT — 표 이름은 원장 이름, 달은 _month(YYYYMM)")
     p.add_argument("--out", metavar="파일.csv", help="결과 전부를 CSV 로")
@@ -347,7 +409,7 @@ def parser() -> argparse.ArgumentParser:
 
 SERVER = {"reports": do_reports, "report": do_report, "fetch": do_fetch, "lines": do_lines, "sql": do_sql}
 GUARDS = {"fetch": _fetch_args, "lines": _want}                   # 세션을 받기 전에 가리는 인자 — 세션이 없어도 인자 오류가 먼저 나온다
-LOCAL = {"status": do_status, "query": do_query, "catalog": do_catalog}
+LOCAL = {"status": do_status, "query": do_query, "catalog": do_catalog, "load": do_load}
 
 
 def main(argv=None) -> int:

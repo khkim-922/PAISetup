@@ -5,10 +5,14 @@
 #   report     보고서 코드(MTX_REPORT.REPORT_CODE) — `bim.py reports <낱말>` 이 찾는다
 #   dataset    그 보고서 안의 데이터셋 이름 — `bim.py report <코드>` 가 보인다
 #   title      사람이 부르는 이름
+#   source     "file" 이면 BI-Matrix 보고서가 아니라 load 가 CSV 에서 넣는 파일 원장이다(계획 · 목표) — report · dataset · 달 조건을 안 단다.
+#              문서마다 다른 원장이라 대개 이 PC 의 ledgers.local.toml 에 둔다
 #   span       묻지 않고 받는 확정 달을 해 안에서 몇 달씩 한 번에 받나(없으면 1 — 달마다). 두 달을 한 번에 받은 줄이 달마다 받은 줄과
 #              같다고 잰 원장에만 단다 — 기간을 넓히면 다른 줄을 내는 보고서가 있다(미착 세부는 끝 달만 낸다). 받은 줄은 `년월` 열로 가른다
 #   [ledger.<이름>.month]   달을 받는 조건 — 값은 달(YYYYMM)에서 짓는 틀이다. {yyyy} 네 자리 해 · {mm} 두 자리 달 · {dd} 그 달 말일 · {yyyymm}
 #   [ledger.<이름>.fixed]   달과 상관없이 늘 같은 조건 — 넓게 받고 로컬에서 고른다(공장 전부 · 단위 원)
+#   [ledger.<이름>.split]   값 열 = [가를 열, …] — 한 값 열에 단위 · 통화가 다른 값이 섞인 원장에만 단다. 그 값을 더할 때 가를 열 가운데
+#                           하나로 거르거나 묶어야 하는 열이다. query 가 안 가르고 더한 SQL 을 짚고, catalog 가 원장 목록에 싣는다
 #   보고서의 조건 셀이 든 값(고객 묶음 같은 코드 목록)은 적지 않는다 — 손이 보고서 파일에서 그대로 읽는다. 여기 적은 값이 그 위에 선다.
 #   SQL 은 여기 옮기지 않는다 — 부를 때마다 서버의 보고서 정의에서 읽는다.
 
@@ -27,6 +31,9 @@ span = 6
 "VS_공장_내" = "P1100;DUMMY"
 "VS_공장_내외" = "P2100;P2200;P2300;P3100;P3200;P4100;P4200;P5100;P5200;P6100;P6200;P6400;P6300"
 "VS_공장" = "P2100;P2200;P2300;P3100;P3200;P4100;P4200;P5100;P5200;P6100;P6200;P6400;P6300"
+
+[ledger.pl_center.split]
+"값필드값" = ["값필드그룹1", "값필드"]
 
 # 플랜트(P2300)는 보고서 SQL 이 박아 들어 공장 조건이 없다 — 조건은 달과 단위뿐이다
 [ledger.pl_project_plant]
@@ -52,6 +59,9 @@ span = 6
 [ledger.sales_customer.month]
 "VS_기준년월P_FROM" = "{yyyy}0{mm}"
 "VS_기준년월P_TO" = "{yyyy}0{mm}"
+
+[ledger.sales_customer.split]
+"외화매출액" = ["통화"]
 
 # 《판매》 일자별 환율 세부(REP32D8DB60C33C4A32B35893AD925CF0FA)는 원장으로 안 받는다 — 고객별 매출과 같은 줄을 내고 환율 열이 따로 없어,
 # 환율은 sales_customer 의 원화매출액 ÷ 외화매출액으로 낸다
@@ -83,6 +93,9 @@ span = 6
 "VS_MAXYEAR" = "{yyyy}"
 "VS_MINMONTH" = "0{mm}"
 "VS_MAXMONTH" = "0{mm}"
+
+[ledger.cost_mfg.split]
+"VALUE" = ["대분류", "소분류"]
 
 [ledger.cost_raw]
 report = "REP1F7ACC06744F4473B7C1EA1FE84F5BC8"
@@ -133,6 +146,9 @@ title = "《재고》 재고수불 (NEW)"
 "VS_STARTMONTH" = "0{mm}"
 "VS_ENDMONTH" = "0{mm}"
 
+[ledger.inv_flow.split]
+"수량" = ["단위", "자재"]
+
 # 아래는 메뉴를 한 판에 다 더한 것이다 — 달 조건은 보고서의 기간 조건 이름에서 짓고, 목록 조건은 보고서에 저장된 값(전부)을 쓴다
 
 [ledger.close_ztable_ztext]
@@ -165,6 +181,9 @@ span = 6
 "VS_기준일자_FROM" = "{yyyy}{mm}01"
 "VS_기준일자_TO" = "{yyyy}{mm}{dd}"
 
+[ledger.buy_service.split]
+"외화구매액" = ["통화"]
+
 [ledger.buy_raw]
 report = "REP6DDD9848DEBD4B6BAA1D0B0EE140CDE5"
 dataset = "EKBE"
@@ -174,6 +193,9 @@ span = 6
 [ledger.buy_raw.month]
 "VS_기준일자_FROM" = "{yyyy}{mm}01"
 "VS_기준일자_TO" = "{yyyy}{mm}{dd}"
+
+[ledger.buy_raw.split]
+"외화구매액" = ["통화"]
 
 [ledger.buy_stock]
 report = "REPD7214518CFF44C44A2906D01C739A77C"
@@ -305,6 +327,9 @@ span = 6
 
 [ledger.pl_org_refractory_r2.fixed]
 "VS_단위" = "원"
+
+[ledger.pl_org_refractory_r2.split]
+"값필드값" = ["값필드그룹1", "값필드"]
 
 [ledger.order_transfer]
 report = "REP144590467A91452C85D7DF3DC9B13F7A"
@@ -452,6 +477,9 @@ title = "《재고》 기말재고 세부"
 "VS_기준년월_FROM" = "{yyyy}{mm}"
 "VS_기준년월_TO" = "{yyyy}{mm}"
 
+[ledger.inv_ending.split]
+"수량" = ["단위", "자재"]
+
 [ledger.inv_other_out]
 report = "REPDD77E736915F4F56A5CBB9BF0C996954"
 dataset = "COEP"
@@ -494,6 +522,9 @@ span = 6
 "VS_MAXYEAR" = "{yyyy}"
 "VS_MINMONTH" = "0{mm}"
 "VS_MAXMONTH" = "0{mm}"
+
+[ledger.inv_cost_component.split]
+"VALUE" = ["대분류", "소분류"]
 
 [ledger.invval_semi_progress]
 report = "REP030A9488CA154EEEB3E5578263970B1D"

@@ -162,7 +162,8 @@
 
 - 듣는 자리 `127.0.0.1:18901` (환경변수 `PGPT_PROXY_PORT` 로 바꿀 수 있다 · 포트를 받는 명령 인자는 없다) · 받는 경로는 `/gpgpta01-gpt/` 아래뿐
 - 상류는 `PGPT_PROXY_UPSTREAM` (기본 `http://aigpt.posco.net`) — 사내 `HTTP_PROXY` 를 **안 탄다**(직결). 게이트웨이 말고는
-  어디로도 나가지 않는다
+  어디로도 나가지 않는다.
+  ⚠ 상류를 바꾸면 이 프록시를 타는 세션이 끊긴다 — 되돌리기를 같은 명령에 묶을 수 없으면 바꾸지 않는다.
 - `proxy.log` · `proxy.log.1` 과 `opus5_proxy.pid` 를 **제 파일 곁에** 쓴다 — 그래서 설치기는 이 파일을 실행 폴더로 복사해 띄운다.
   저장소·홈 사본에서 바로 띄우면 그 곁에 남고, 저장소는 `.gitignore` 가 받는다
 - `GET /health` — `status` · `service` · `version` · `pid` · 계수(`trimmed_prefills` · `hoisted_tool_images` · `documents_noted` · `hoist_cache_marks` · `hoist_cache_marks_skipped` · `web_search_filled` · `web_search_failed` ·

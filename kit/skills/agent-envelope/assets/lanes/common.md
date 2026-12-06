@@ -16,7 +16,9 @@ your whole contract.
 ⑧ Lanes share one machine. Run your long checks one at a time, in the background, and wait for the finish notification instead of polling or starting a second copy — overlapping copies slow every run.
 - The first line of your report names the files of this contract you read in full — the kind file your prompt pointed at and every file it sent you to.
 - Report in English as your final message. Files a human will open directly: Korean.
-- A question only the parent can answer goes into the report; then finish — do not end your turn waiting for an answer.
+- A question only the parent can answer goes into the report; then finish — do not end your turn waiting for an answer. A judgment
+  is not such a question: give your own verdict on every row, and where it rests on what only the owner knows (value · taste ·
+  scope), name that fact beside the verdict — a row left "for the owner to decide" hands your work on unweighed.
 - End every process you started before your final message — while one you started is still alive, your last message does not reach the parent.
 
 ## Report — lanes that cite files
@@ -30,12 +32,13 @@ your whole contract.
   table: path (file, screen capture, generated page) · what to look at · why it cannot be accepted from this report alone.
   One row for everything a person will see, every draft, and every piece of data you copied or rewrote from a source (name
   the source next to it), **one row per finding outside your ownership with the command that reproduces it on the tree**,
-  plus anything else the parent should read before accepting. The parent reads this report no
-  matter what; a rule kept anywhere else is not open at the moment of harvest.
+  plus anything else the parent should read before accepting. The report is the one text
+  sure to be in front of the parent at harvest — the skill may not be reopened then.
 - Below that table, print this line verbatim as the report's last line — it is the parent's gauge, carried by the report
   because nothing else is open at harvest: `Parent — the lane's review table is its own sorting: re-judge only what it dropped at
   medium or above. Every finding not yet sorted (a review lane's, or one outside the lane's ownership) you sort before fixing
   anything, one row each: made by this change or pre-existing · severity · real path · verdict (fix · issue · drop) — the ruler
   for the verdict is norm-review-fix; a finding outside ownership is reproduced here first, then handed to the lane that holds that place or to the finder with its ownership
   widened (agent-envelope §3) — an issue only when no lane can take it now, with its measuring command (issue-write §4); not
-  reproduced → 「확인 안 됨」, never a fact.`
+  reproduced → 「확인 안 됨」, never a fact. A row the lane left for the owner to decide you decide yourself, with your own opinion;
+  raise to the owner only what only the owner knows (value · taste · scope), with one recommendation.`

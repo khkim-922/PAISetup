@@ -60,6 +60,7 @@ SH_HOST_VALUE = ('-o', '+o', '-O', '+O')
 STOP_VERBS = ('stop-process', 'spps')           # PowerShell 의 kill 별칭은 문법이 PS 일 때만 이 무리다
 LISTERS = ('get-process', 'gps')                # 프로세스를 이름 · 속성으로 고르는 자 — PowerShell 의 ps 별칭도
 PID_LOOKUPS = ('pgrep', 'pidof')
+PID_WORD = re.compile(r'\d+(,\d+)*,?')          # 숫자로 적은 PID 한 낱말 — `12,34` · 쉼표 뒤에 띄어 쓴 `12,` 도
 
 WHY_KILL = ('이름 · 창 제목으로 프로세스를 끈다(%s). 같은 이름 · 제목을 가진 다른 프로그램(브라우저 · 편집기)까지 함께 닫힌다. '
             '직접 띄운 프로세스라면 띄울 때 PID 를 받아(Start-Process -PassThru 의 .Id · $!) 그 PID 로만 끈다 — '
@@ -516,6 +517,21 @@ def kill_by_name(pipe, i, dialect):
     return None
 
 
+def literal_pid_kill(seg, dialect):
+    """끄는 단이 숫자로 적은 PID 만 받나(Stop-Process -Id 12,34 · taskkill /PID 12) — 그런 끄기는 창 제목으로 고른 것일 수 없다."""
+    _, args = head_of(seg, dialect)
+    low = [a.lower() for a in args]
+    for j, a in enumerate(low):
+        if a[:1] in ('/', '-') and a.lstrip('/-') in ('id', 'pid'):
+            pids = []
+            for b in low[j + 1:]:
+                if not PID_WORD.fullmatch(b):
+                    break
+                pids.append(b)
+            return bool(pids)
+    return False
+
+
 def state_script(seg, dialect):
     """이 단이 실행하는 STATE_SCRIPTS 의 이름 — 도는 낱말이거나, 스크립트를 받아 돌리는 명령의 인자다. 읽기만 하는 판
     (READ_ONLY_ARGS)이거나 아니면 None."""
@@ -569,7 +585,8 @@ def judge(command, tool_name):
         if script and script not in scripts:
             scripts.append(script)
         segs += [(s, d) for s in pipe]
-    if 'mainwindowtitle' in raw and (any(is_kill_verb(s, d) for s, d in segs) or '.kill(' in raw or '.closemainwindow(' in raw):
+    if 'mainwindowtitle' in raw and (any(is_kill_verb(s, d) and not literal_pid_kill(s, d) for s, d in segs)
+                                     or '.kill(' in raw or '.closemainwindow(' in raw):
         kills.append('창 제목(MainWindowTitle)으로 고른 것을 끈다')
     if '.kill(' in raw and (any(is_lister(s, d) for s, d in segs) or 'getprocessesbyname' in raw):
         kills.append('이름으로 고른 프로세스의 .Kill()')

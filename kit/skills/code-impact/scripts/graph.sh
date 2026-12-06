@@ -17,7 +17,7 @@
 # PYTHONUTF8=1 — 한국어 이름 · 주석을 윈도 콘솔 코드 페이지로 찍다 죽지 않게 한다.
 # 빌린 자리 — mail-secretary `.claude/skills/code-impact/scripts/graph.sh` @ 21e97039.
 set -u
-VERSION=0.9.126
+VERSION=0.9.127
 # 재 보고 안 쓰기로 한 판 — 까닭은 references/SOURCES.md 「판 고르기」. `--check` 는 PyPI 최신이 이 가운데 있으면 새 판으로 안 센다
 SKIPPED="0.9.124"
 
