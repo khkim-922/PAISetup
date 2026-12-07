@@ -112,7 +112,7 @@ command -v curl >/dev/null || { echo "[browser] curl 이 없다" >&2; exit 1; }
 # ⚠ 이 깃발은 **schannel 빌드에만 있다.** 빌드에 물어보고 붙인다 — 리눅스 curl(OpenSSL)에
 #   그냥 붙이면 알 수 없는 옵션으로 죽어, 지금 도는 자리를 이 고침이 깨뜨린다.
 TLS_OPT=""
-if curl --version 2>/dev/null | grep -qi schannel; then
+if grep -qi schannel <<<"$(curl --version 2>/dev/null)"; then
   TLS_OPT="--ssl-revoke-best-effort"
 fi
 
