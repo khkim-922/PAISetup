@@ -844,7 +844,7 @@ Write-Host ''
 #   도구 선언이고 뽑는 자가 값 파일에 싣는다(파이썬은 `#python-version`).
 # ⚠ **못 정하면 그 줄을 빼고 실패로 적는다** — 판을 박은 기본값을 두면 그것이 선언의 손사본이라 판을 올리는 날 조용히 갈린다.
 # 남기는 이름 — `$Apps` · `$Clis`
-function Add-DirectiveRows {
+function Update-DirectiveRows {
 foreach ($lineRow in @($Apps | Where-Object { $_.LineFrom })) {
   $lineVal = Read-Directive $DistEnvFile $lineRow.LineFrom
   if ($lineVal -match '^\d+\.\d+$') { $null = Set-RowLine $lineRow $lineVal; continue }
@@ -865,7 +865,7 @@ foreach ($npmLine in @(Read-Directive $DistEnvFile 'npm-global' -All)) {
   $Fails.Add("선언의 npm 도구 (설정 파일의 #npm-global 줄을 읽지 못함 — $($npmRow.Why))")
 }
 }
-. Add-DirectiveRows
+. Update-DirectiveRows
 
 # ── winget ────────────────────────────────────────────────────────────────────
 # 없다고 여기서 죽지 않는다 — winget 이 없으면 못 까는 것이지, 확장 · CLI · 키 심기 · 홈 설정은 winget 없이 다 선다. 사내 PC 에는
@@ -1067,13 +1067,13 @@ $personalByRepo = [bool]$configRepoUrls.Count
 #   폴더 신뢰를 거는 Copilot(`copilot`)도 싣는다 — 손은 그 이름을 아는 제품으로 넘긴다. 사용자 환경변수
 #   `PAISETUP_PICK` 으로 심어(「도구별 홈」) 설정 저장소의 배포 · 세션 훅이 부르는 손도 같은 값을 읽는다 — 고른 제품에만 우리
 #   Claude 훅이 서고, 빼면 우리 것이 걷힌다. 넷 다 안 골랐으면 `none` — 빈 값은 손이 「설치기가 안 돈 자리」로 읽어 claude 로 본다.
-# 남기는 이름 — `$CcBgVars` · `$CcBgVarsBySite` · `$hostCopilot` · `$PickValue` · `$wantAgyDelegate` · `$wantCcBg` · `$wantCcBgAgy` · `$wantCcBgClaude` · `$wantCcBgCopilot` · `$wantClaudeBg` · `$wantClaudeBgAgy` · `$wantClaudeBgCodex` · `$wantClaudeBgCopilot`
-function Resolve-Delegation {
 $PickValue = @(([ordered]@{ claude = 'claude'; codex = 'codex'; antigravity = 'agy'; copilot = 'copilot' }).GetEnumerator() |
                Where-Object { $PickKeys -contains $_.Key } | ForEach-Object { $_.Value }) -join ','
 if (-not $PickValue) { $PickValue = 'none' }
 # Copilot 도 맡기는 쪽이다 — Copilot 세션이 러너 셋(`claude-background` · `agy-background` · `codex-copilot-background`)을 띄워 끝까지
 #   거둔다. 러너가 그 자리에서 무엇을 띄우나(Copilot 이 부른 Codex 맡기기는 한도에서 Copilot 으로 안 넘긴다)는 러너가 든다.
+# 남기는 이름 — `$CcBgVars` · `$CcBgVarsBySite` · `$hostCopilot` · `$wantAgyDelegate` · `$wantCcBg` · `$wantCcBgAgy` · `$wantCcBgClaude` · `$wantCcBgCopilot` · `$wantClaudeBg` · `$wantClaudeBgAgy` · `$wantClaudeBgCodex` · `$wantClaudeBgCopilot`
+function Resolve-Delegation {
 $hostCopilot     = [bool]($PickKeys -contains 'copilot')
 $wantAgentHost   = [bool](($PickKeys -contains 'claude') -or ($PickKeys -contains 'codex') -or $hostCopilot)
 $wantAgyDelegate = [bool]($wantAgentHost -and $hostAgy)
@@ -1130,8 +1130,6 @@ $wantClaudeBg        = [bool]($wantClaudeBgCodex -or $wantClaudeBgAgy -or $wantC
 # 받는 PC 의 도구 홈 여럿에 나눠 깔 것(규범 · 룰 · 스킬)과 그것을 놓는 손(`tool-homes.py` · 그 표 `tool-homes.conf`)이 한
 # 폴더에 산다. 도구가 스스로 읽는 자리 이름(`.claude/skills` · `.agents/skills`)에 안 두는 것이 요점이다 — 이 폴더를
 # Claude Code · Codex 로 열면 그 자리가 그 세션의 스킬로 실린다.
-# 남기는 이름 — `$FreeSkillHomes` · `$FreeSkills` · `$FreeSkillTable` · `$hostClaude` · `$hostCodex` · `$Kit` · `$KitSkills`
-function Build-FreeSkillTable {
 $Kit = Join-Path $Here 'kit'
 $KitSkills = Join-Path $Kit 'skills'
 # ── 칸 없이 까는 스킬 — 일하는 환경에 딸린 도구라 제작자의 사유 방식과 갈린다 ──────
@@ -1144,6 +1142,9 @@ $KitSkills = Join-Path $Kit 'skills'
 #   저장소의 스킬을 다 놓는다(이 표의 스킬 포함 · 러너는 같은 `not` 줄로 받는 쪽 홈에서 빠진다).
 $hostClaude = [bool]($PickKeys -contains 'claude')
 $hostCodex  = [bool]($PickKeys -contains 'codex')
+# 칸 없이 까는 스킬 표와 그 홈을 짓는다
+# 남기는 이름 — `$FreeSkillHomes` · `$FreeSkills` · `$FreeSkillTable`
+function Build-FreeSkillTable {
 $FreeSkills = [ordered]@{
   # 회사 DRM 이 감싼 오피스 · PDF 를 읽는다 — 회사 PC 의 Fasoo 에이전트가 있어야 풀어, 사외에서는 짐의 갈 곳 표 `inside` 줄로 빠진다
   'drm-office-read'          = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
@@ -1227,8 +1228,6 @@ $needPython = [bool]$needPythonWhy.Count
 }
 . Get-PythonNeeds
 # 안티그래비티는 틀 파일이 없다 — 심을 것이 `modelProvider` 한 줄이라, 무는 것은 「사내인가」와 「이 제품을 켰나」뿐이다.
-# 남기는 이름 — `$AgyCfg` · `$AgyProvider` · `$CodexCfg` · `$CodexCfgMerge` · `$OffLinkWhy` · `$wantAgy` · `$wantNeed`
-function Resolve-CompanyConfigs {
 $wantAgy    = [bool]($inside -and ($PickKeys -contains 'antigravity'))
 # 회사 키의 다른 이름 표(`$KeyAliases`)의 `Need` 를 이 자리가 푼다 — 표는 이름만 들고 켜고 끄는 것은 여기다.
 # ⚠ **`gemini` 칸은 안티그래비티의 것이다 — 이름만 구글이 정한 키 이름을 따른다.** `agy` 는 `modelProvider: "gemini"` 아래에서
@@ -1258,8 +1257,6 @@ if ($proxyRel -or $codexTpl) {
   if ($more.Count) { Write-Host ("  사내 추가 설정 — " + ($more -join ' · ')); Write-Host '' }
   elseif (-not $inside) { Write-Host '  프록시와 Codex·안티그래비티 회사 설정은 사내 전용 — 사외에서는 프로그램만 설치하고 각자 계정으로 로그인해 사용합니다'; Write-Host '' }
 }
-}
-. Resolve-CompanyConfigs
 
 # ── 올릴 것이 있는 앱을 **한 번에** 묻는다 ─────────────────────────────────────
 # 앱마다 `winget upgrade --id` 를 부르지 않는다 — winget 은 뜰 때마다 원본을 새로 훑어 앱 수만큼 그 값을 낸다.
@@ -1271,13 +1268,14 @@ if ($proxyRel -or $codexTpl) {
 #   묻는다 — 그 줄은 벤더 판으로 가르고, 그 판을 못 읽은 회차에만 이 답으로 물러서며, 읽은 회차에는 winget 이 더 높은 판을 대나만
 #   본다(`Write-WingetAhead`). 제 갱신기 행도 묻는다 — 갱신기 파일이 없는 PC 는 이 답으로 올린다. 올리지 않는 행(`Upgrade = none`)과,
 #   제 갱신기를 든 CLI 행(갱신기가 그 명령 자신이라 깔렸으면 늘 있다 · winget 장부는 처음 깐 판에 머문다 —)은 뺀다.
-# 남기는 이름 — `$CliPicks` · `$upgradable`
-function Measure-Upgradable {
 $upgradable = $null
 # CLI 표에서 이번 설치가 깔 줄 — 고른 제품의 CLI 와, 제작자 칸을 켰을 때 그 칸의 스킬이 부르는 도구(`Maker`), 고른 제품이 쓰는
 #   꾸러미(`For`), 늘 까는 것(`Always`). 올리기를 묻는 이 덩어리와 「CLI」 걸음이 같은 목록을 쓴다.
 $CliPicks = @($Clis | Where-Object { ($PickKeys -contains $_.Key) -or ($_.Maker -and $personalAny) -or $_.Always -or
                                      ($_.For -and @($_.For | Where-Object { $PickKeys -contains $_ }).Count) })
+# 올릴 것을 winget 에 한 번에 묻는다
+# 남기는 이름 — `$upgradable`
+function Measure-Upgradable {
 if (-not ($NoUpgrade -or $noWinget)) {
   Say-Busy '프로그램 버전' 'upcheck' @('winget · 한 번에')
   # 시간 울타리를 두른다 — 멎은 winget 하나가 설치를 영구히 세운다( 과 같은 꼴). 넘기면 목록을 못 받은 것(`$null`)이라 앱마다 묻는다.
@@ -1984,7 +1982,7 @@ if ($null -ne $wantAutoRun) {
     #   **돌려서** 본다 — 그 아래 자식이 파일을 쓰면 안다. 모르면 로그온 작업은 지금까지의 보이는 콘솔로, 밤 작업은
     #   `-WindowStyle Hidden` 으로 간다(창이 잠깐 보일 수 있다). 밤 회차는 시험을 안 돌린다 — 그 깃발을 모르는 conhost 는 시험
     #   중에 창을 띄울 수 있다. 지금 걸린 밤 작업의 꼴을 그대로 잇는다.
-    # 남기는 이름 — `$gateArgs` · `$headless`
+    # 남기는 이름 — `$headless`
     function Test-HeadlessConhost {
     $headless = $false
     $hf = Join-Path ([IO.Path]::GetTempPath()) "paisetup-headless-$PID.txt"
@@ -2006,10 +2004,10 @@ if ($null -ne $wantAutoRun) {
         $headless = (Test-Path -LiteralPath $hf) -and ((Get-Content -LiteralPath $hf -Raw).Trim() -eq 'True')
       }
     } catch { $headless = $false } finally { Remove-Item -LiteralPath $hf, $hc -Force -ErrorAction SilentlyContinue }
-    $headless = $headless -and $gateOk
-    $gateArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $setupRoot $AutoRunGate)`""
     }
     . Test-HeadlessConhost
+    $headless = $headless -and $gateOk
+    $gateArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $setupRoot $AutoRunGate)`""
 
     # 로그온 · 야간 자동 실행 작업을 건다
     # 남기는 이름 — 없음
@@ -2165,7 +2163,7 @@ $hasCode = ($codeRuns -eq 'yes')
 $psNow = Get-ShellScriptPolicy
 if (Test-StepOn 'programs', 'extensions', 'cli') {  # 칸 문 「프로그램 · 확장 · CLI」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 # VS Code · 확장 · 주소 열기 동의를 다시 잰다
-# 남기는 이름 — `$script:ProbeLaunch`
+# 남기는 이름 — 없음
 function Measure-VsCodeChecks {
 $extList = @()
 # 깔린 확장 목록도 울타리 안에서 묻는다(`$ExtListCap`) — 못 읽었으면(넘김 · 0 아닌 값) 고른 확장 칸이 다 그 물음 하나에 걸린 「못 쟀다」다
@@ -3145,7 +3143,7 @@ if ($NoLaunch) {
     # ⚠ **떠 있는 것을 설치가 묻지 않고 죽이지 않는다** — 저장 안 한 것이 날아간다. 끌지는 사람이 정한다(`Ask-Restart`).
     # 모아서 한 번만 묻는다 — 앱마다 물으면 모달 창이 연달아 뜬다. 묻는 값은 하나로 묶고 답은 다 같이 든다.
     # 남기는 이름 — `$skip`
-    function Confirm-RestartRunning {
+    function Restart-RunningApps {
     $up = @($apps | Where-Object { $skip -notcontains $_.Name -and (Test-AppUp $_) })
     if ($up) {
       $names = ($up | ForEach-Object { $_.Name }) -join ' · '
@@ -3175,7 +3173,7 @@ if ($NoLaunch) {
       }
     }
     }
-    . Confirm-RestartRunning
+    . Restart-RunningApps
 
     $go = @($apps | Where-Object { $skip -notcontains $_.Name })
     $opened = @()

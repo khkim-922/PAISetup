@@ -39,9 +39,9 @@ if ($wantProxy) {
         Write-Host '  ! pythonw.exe 를 찾지 못함 — 위 「프로그램」 단계의 Python 설치 결과를 먼저 확인하세요' -ForegroundColor Red
         $Fails.Add('로컬 프록시 (Python 없음)')
       } else {
-        # 실행 폴더에 둘 프록시 판을 골라 파일을 놓는다
-        # 남기는 이름 — `$proxyDir` · `$proxyPath` · `$proxyStale` · `$runVer` · `$setPair` · `$setVer` · `$start` · `$watchdogPath`
-        function Copy-ProxyFiles {
+        # 실행 폴더에 둘 프록시 판을 고른다 — 우리 판과 이미 놓인 더 높은 판 가운데
+        # 남기는 이름 — `$keepPair` · `$ourVer` · `$proxyDir` · `$proxyPath` · `$setPair` · `$setVer` · `$watchdogPath` · `$watchdogSrc`
+        function Select-ProxyVersion {
         $proxyDir  = Join-Path $env:LOCALAPPDATA $ProxyDirName
         $proxyPath = Join-Path $proxyDir $ProxyFile
         $ourPair = Get-ProxyVer (Get-Content -LiteralPath $proxySrc -Raw -Encoding UTF8)
@@ -64,6 +64,11 @@ if ($wantProxy) {
         }
         $setPair = if ($keepPair) { $keepPair } else { $ourPair }
         $setVer  = '{0}.{1}' -f $setPair[0], $setPair[1]
+        }
+        . Select-ProxyVersion
+        # 떠 있는 프록시가 고른 판 이상인가 재서, 띄울지 · 낡은 것을 끌지 정한다
+        # 남기는 이름 — `$proxyStale` · `$runVer` · `$start`
+        function Test-ProxyUpToDate {
         $up = Get-ProxyHealth $proxyHealthUrl
         $start = $true
         $proxyStale = $false
@@ -77,6 +82,11 @@ if ($wantProxy) {
             $proxyStale = $true
           }
         }
+        }
+        . Test-ProxyUpToDate
+        # 실행 폴더에 고른 판의 프록시 · 감시 파일을 놓는다
+        # 남기는 이름 — 없음
+        function Copy-ProxyFiles {
         New-Item -ItemType Directory -Path $proxyDir -Force | Out-Null
         if ($keepPair) {
           Write-Host "  실행 폴더 — $proxyDir (실행 폴더의 버전 v$setVer 이 설치 패키지의 v$ourVer 보다 새로워 덮어쓰지 않음)"

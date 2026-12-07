@@ -175,7 +175,7 @@ public class PAISetupProgressForm : System.Windows.Forms.Form {
   $script:grewAt  = Get-Date
 
   # 창과 그 칸(제목 · 단계 · 막대 · 마지막 줄 · 링크 둘)을 짓는다
-  # 남기는 이름 — `$aHide` · `$aLog` · `$bar` · `$f` · `$font` · `$lCell` · `$lLast` · `$lTitle` · `$pane`
+  # 남기는 이름 — `$aHide` · `$aLog` · `$bar` · `$f` · `$lCell` · `$lLast` · `$lTitle`
   function New-ProgressForm {
   $font = New-Object Drawing.Font('Malgun Gothic', 12, [Drawing.GraphicsUnit]::Pixel)
   $f = New-Object PAISetupProgressForm

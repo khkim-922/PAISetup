@@ -18,9 +18,9 @@ if ($ModelTable.Why -and ($wantAgyDelegate -or $wantCcBg)) {
 # agy — 래퍼(스킬 `agy-background`)가 읽는다
 $AgyModelVarsBySite = $ModelTable.Agy
 $AgyModelVars       = $AgyModelVarsBySite[$ModelSite]
-# 맡기기 러너 값을 이 자리 것으로 심고 다른 자리 · 안 세우는 판의 우리 값을 걷는다
+# agy 맡기기 모델 값을 이 자리 것으로 심거나 안 세우는 판의 우리 값을 걷는다
 # 남기는 이름 — 없음
-function Set-RunnerModelVars {
+function Set-AgyModelVars {
 if ($wantAgyDelegate) {
   foreach ($k in $AgyModelVars.Keys) {
     if ([Environment]::GetEnvironmentVariable($k, 'User') -eq $AgyModelVars[$k]) {
@@ -34,6 +34,8 @@ if ($wantAgyDelegate) {
   # 안 세우는 맡기기 — 끈 기능의 값도 심은 손이 걷는다(우리 값 그대로인 것만 · 사람 값은 둔다)
   Remove-OurRunnerVars $AgyModelVarsBySite 'agy 위임을 사용하지 않음'
 }
+}
+. Set-AgyModelVars
 
 # Codex · Copilot — 위 `$CcBgVars`(이 자리의 것)에 표가 이 자리에 준 Codex 모델(맡기기 · 기본)을 더해 심는다. 래퍼(스킬
 #   `codex-copilot-background`)가 읽는다. 두 자리가 다 드는 이름은 덮으면 끝이고, 한 자리에만 선 Codex 모델은 agy 와 같은 손이
@@ -41,6 +43,9 @@ if ($wantAgyDelegate) {
 foreach ($s in @($ModelTable.Codex.Keys)) {
   foreach ($k in $ModelTable.Codex[$s].Keys) { $CcBgVarsBySite[$s][$k] = $ModelTable.Codex[$s][$k] }
 }
+# Codex · Copilot 맡기기 값을 이 자리 것으로 심거나 안 세우는 판의 우리 값을 걷는다
+# 남기는 이름 — 없음
+function Set-CcBgModelVars {
 if ($wantCcBg) {
   foreach ($k in $CcBgVars.Keys) {
     if ([Environment]::GetEnvironmentVariable($k, 'User') -eq $CcBgVars[$k]) {
@@ -53,12 +58,12 @@ if ($wantCcBg) {
 } else {
   Remove-OurRunnerVars $CcBgVarsBySite 'Codex · Copilot 위임을 사용하지 않음'
 }
+}
+. Set-CcBgModelVars
 # 래퍼가 Codex 를 샌드박스 없이 띄우게 되어 안 읽는 자리 값 — 앞 판이 심은 값(`unelevated`) 그대로면 걷고, 다르면 사람이 둔 것이라 둔다
 if ([Environment]::GetEnvironmentVariable('CC_BG_CODEX_WIN_SANDBOX', 'User') -eq 'unelevated') {
   Remove-UserVar 'CC_BG_CODEX_WIN_SANDBOX' '래퍼가 Codex 를 샌드박스 없이 띄워 안 읽음'
 }
-}
-. Set-RunnerModelVars
 
 # ── 맡기기 러너 값의 장부 — 표에서 빠지거나 `-` 가 된 이름 · 값이 바뀐 이름은 장부로 걷는다 ─────────────────
 # 위 두 손은 오늘 표의 값으로만 우리 것을 가른다 — 표에서 빠진 이름과 표가 값을 바꾼 이름의 저장된 값은 그 손이 못 본다. 장부 손이 그 몫을

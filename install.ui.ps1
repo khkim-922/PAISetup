@@ -716,7 +716,7 @@ $tRepo.Text = if ($null -ne $Saved.Repo) { [string]$Saved.Repo } else { [string]
 # 데스크탑 앱을 통째로 든다 — 확장은 아래 VS Code 칸까지 켜야 선다. **뺀 것은 아무 데도 안 깔린다.** 이 자리에서 안 내놓는 제품
 # (사내의 Copilot)은 몸통이 `product-here|키|no` 를 내 칸을 잠근다(아래 `$NotHere`).
 # 남기는 이름 — `$cApps` · `$cVsc`
-function Add-ProductChips {
+function Initialize-ProductBoxes {
 $cApps = @()
 $cVsc  = $null
 $chips = Get-El 'AppChips'
@@ -779,7 +779,7 @@ if ($Choices.Count) {
   (Get-El 'ToolsCard').Visibility = 'Collapsed'
 }
 }
-. Add-ProductChips
+. Initialize-ProductBoxes
 
 # 로그온할 때 · 밤마다 자동 실행 — 작업 스케줄러가 로그온 때와 매일 새벽 설치 몸통을 다시 돌려(작업 이름은 몸통의
 #   `$AutoRunTaskName` · `$AutoRunNightTaskName`) 깔린 것을 최신으로 올리고 환경을 다시 맞춘다 — 하루 한 번. 설치본 자신도 `#update-repo` 의 최신 릴리스를
@@ -941,7 +941,7 @@ function Open-Thing([string]$Path, [string]$What, [switch]$Folder, [switch]$Page
 #   페이지가 든다(결정 0091). 무엇이 어디에 놓이나의 진본은 install.ps1 「공용 자산」 걸음과 `INSTALLED.md` 라 목록을 여기 옮기지 않는다.
 # 소개 영상 — 같은 안내 페이지의 맨 위 영상 자리(`#intro`)로 연다. 영상은 짐에 없고 그 페이지가 깃허브에 올린 파일을 튼다 —
 #   주소를 이 창에 또 적지 않는다.
-# 남기는 이름 — 없음
+# 남기는 이름 — `$ReleaseList`(「변경 내역」 링크를 누를 때 읽는다)
 function Connect-Links {
 (Get-El 'LnkVideo').Add_Click({ Open-Thing (Join-Path $Here 'features.html') '안내 페이지(features.html)' -Page -Fragment 'intro' })
 (Get-El 'LnkFeat').Add_Click({ Open-Thing (Join-Path $Here 'features.html') '안내 페이지(features.html)' -Page })
@@ -1552,9 +1552,8 @@ function Close-RunFiles {
   }
 }
 
-# 몸통이 끝난 판의 마무리 — 남은 출력을 거두고 기록 · 임시 파일을 정리한 뒤 종료 코드로 결과를 말하고 칸을 되돌린다. 타이머가 몸통이 끝난 틱에
-#   한 번 부른다. 내는 것 없음.
-function Complete-Run {
+# 끝난 몸통을 닫는다 — 남은 출력을 거두고 타이머 · 읽는 손 · 기록 · 임시 파일을 정리한다. 내는 것 — 몸통의 종료 코드(못 읽으면 `$null`).
+function Close-Run {
   Start-Sleep -Milliseconds 150      # 마지막 쓰기가 파일에 닿을 틈
   Pump-Tail $script:rdOut | Out-Null
   Pump-Tail $script:rdErr | Out-Null
@@ -1567,7 +1566,11 @@ function Complete-Run {
   Close-RunFiles
   $script:proc = $null
   if ($script:sw) { $script:sw.Stop() }
+  $rc
+}
 
+# 끝난 판의 결과를 종료 코드로 말하고 칸을 되돌린다. 받는 것 — 종료 코드(`$null` 은 「못 읽었다」). 내는 것 없음.
+function Show-RunResult($rc) {
   # ⚠ **끝났다고 됐다고 하지 않는다.** 몸통이 하나라도 못 세우면 0 이 아닌 값으로 끝나고,
   #   그것을 안 재고 「완료」를 찍으면 안 선 기계가 성공으로 보고된다.
   # 「못 읽었다」를 「실패했다」로 뭉치지 않는다 — 종료코드가 없는 것은 실패가 아니라 재는 자가 고장났다는 뜻이라, 같은
@@ -1587,6 +1590,11 @@ function Complete-Run {
   }
   $bGo.Text = '다시 설치'; $bGo.Enabled = $true
   Show-Form $true
+}
+
+# 몸통이 끝난 판의 마무리 — 타이머가 몸통이 끝난 틱에 한 번 부른다. 내는 것 없음.
+function Complete-Run {
+  Show-RunResult (Close-Run)
 }
 
 # ── 파일을 따라 읽는 타이머 — 화면 실에서만 화면을 만진다 ──────────────────────
