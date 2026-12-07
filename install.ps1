@@ -824,8 +824,6 @@ if ($sitePassed) { $siteBy += ' · 설치 창 판정과 같음' }
 Write-Host ("  네트워크 환경 = {0}  ({1} {2})" -f $siteSaid[$site], $probe, $siteBy)
 # 사내는 VS Code 가 필수다(`Test-VsCodeRequired`) — 칸을 꺼도 깐다. 기록은 사람이 고른 값(`$NoVsCodeChosen`) 그대로 둔다 — 사외로
 #   나가면 그 값이 다시 선다.
-# 남기는 이름 — `$NoVsCode` · `$PickHeld` · `$PickKeys`
-function Limit-ChoicesToSite {
 if ($NoVsCode -and (Test-VsCodeRequired $site)) {
   $NoVsCode = $false
   Write-Host '  VS Code — 사내에서는 필수라 선택을 해제했어도 설치 (선택 해제 기록은 그대로 유지)'
@@ -840,8 +838,6 @@ $PickHeld = @($Products | Where-Object { -not (Test-ProductHere $_ $offsite) -an
 foreach ($heldRow in @($Products | Where-Object { $PickHeld -contains $_.Key })) { Write-Host "  $($heldRow.Label) — 사내에서는 설치하지 않음 (사내 지원 전) · 선택 기록은 유지" }
 $PickKeys = @($PickKeys | Where-Object { $PickHeld -notcontains $_ })
 Write-Host ''
-}
-. Limit-ChoicesToSite
 
 # ── 판 줄 — **행이 판을 박지 않고 값 파일의 지시 한 줄(`LineFrom`)을 따른다** ──
 # 그 값(부판까지 · `3.14`)으로 행의 글자 칸을 채운다(`Set-RowLine`) — Id · 서는 폴더 · 벤더 길의 판 줄. 지시의 진본은 설정 저장소의 전역
