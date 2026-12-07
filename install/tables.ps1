@@ -183,8 +183,7 @@ $Clis = @(
                Unsigned='실행 파일에 서명이 없다 — GitHub 릴리스 자산을 https 로 받는다' }
             @{ Via='winget' }) }
   # 공식 pptx 스킬이 덱을 그림으로 보는 길(soffice → PDF → pdftoppm)의 앞 손 — LibreOffice 의 `soffice`. 그 스킬이 이 이름을 PATH 에서
-  #   부르고, 공식 pptx 스킬이 서는 제품(Claude 는 공식 플러그인 · Codex · 안티그래비티는 짐의 스킬)마다 깐다.
-  #   제품(Claude 는 공식 플러그인 · Codex · 안티그래비티는 짐의 스킬)마다 깐다.
+  #   부르고, 공식 pptx 스킬의 사본을 든 짐의 deck-build 가 서는 도구마다 깐다.
   #   `Scope='machine'` — winget 이 이 꾸러미에 내는 설치본이 기계 범위(MSI)뿐이라 승격이 든다. 문은 `$Apps` 의 같은 칸과 같다.
   #   `PathDir` — winget 도 그 MSI 도 이 자리를 PATH 에 안 심는다. 배선(`Update-RuntimePath`)이 이 창 끝에, 마무리의 「사용자 범위
   #   명령 자리」가 사용자 PATH 끝에 붙이고, 끝 검증이 새 터미널의 PATH(기계 · 사용자)에서 잰다. ⚠ 그 폴더에 LibreOffice 의 `python.exe` 가 같이 서서

@@ -1517,11 +1517,11 @@ Exit-Step 'repo'
 
 # ══ 걸음 「Claude 플러그인」 ═══════════════════════════════════════════════════════════════════
 #   층 — 등록
-#   하는 일 — Anthropic 공식 스킬 플러그인 둘 · agy 로그인 안내 한 줄(agy 회사 설정이 안 서는 자리) · 「CLI」 걸음이 뒤로 보낸 CLI
+#   하는 일 — Anthropic 공식 플러그인 둘 거두기 · agy 로그인 안내 한 줄(agy 회사 설정이 안 서는 자리) · 「CLI」 걸음이 뒤로 보낸 CLI
 #     가운데 폴더를 심을 행 거두기(경계의 `finally`)
 #   앞에서 받는 것 — 「CLI」의 Claude CLI 와 백그라운드로 띄운 설치(`$cliBackPath`), 「도구별 홈」이 미룬 agy 브라우저 MCP 등록
 #     (`$browserMcpLater` · `$browserMcpPlant`)
-#   안 하는 것 — 꺼진 플러그인 켜기(사람 몫)
+#   안 하는 것 — 공식 플러그인 받기
 if (Test-StepOn 'register') {  # 걸음 문 — 이번 실행에 안 드는 걸음(「바꾸기」 묶음 밖)은 통째로 건너뛴다
 Enter-Step 'register'
 try {  # 걸음 경계 — 아래 catch 까지가 이 걸음이다(`Write-StepFault`)
