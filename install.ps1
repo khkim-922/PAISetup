@@ -6,7 +6,7 @@
 #   .\install.ps1 -DevTools          기록에 남은 위 끔을 되돌려 git·python·gh 를 깐다
 #   .\install.ps1 -PersonalFor claude,codex,agy,copilot  제작자의 규범·룰·스킬을 그 도구에 (고른 것만 ·
 #                                  설정 저장소를 넣었으면 그 저장소의 것이 간다)
-#   .\install.ps1 -WithPersonalConfig  위를 Claude 에만 (기존 설치본의 단일 칸)
+#   .\install.ps1 -WithPersonalConfig  위를 Claude 에만 (`-PersonalFor claude` 와 같다)
 #   .\install.ps1 -NoLaunch          끝에 창을 안 띄운다 (기본은 띄운다)
 #   나머지 칸은 `param` 바로 위의 칸별 설명이 든다.
 #
@@ -1029,7 +1029,7 @@ $configRepoUrls = @($repoUrl -split '\s+' | Where-Object { $_ })
 $configRepoOnGitHub = [bool]@($configRepoUrls | Where-Object { $_ -match 'github\.com' }).Count
 
 # ── 제작자 세트를 받을 도구 — 도구마다 고른다 ───────────────────────────────────────
-# `-PersonalFor claude,codex,agy,copilot` 이 고른다. `-WithPersonalConfig` 만 주면 Claude 다 — 기존 설치본의 단일 칸이다. 고른 제품이 아닌 도구는 빠진다 — 깔 홈이 없다. 고른 것은 사용자 환경변수
+# `-PersonalFor claude,codex,agy,copilot` 이 고른다. `-WithPersonalConfig` 만 주면 Claude 다(`-PersonalFor claude` 와 같다). 고른 제품이 아닌 도구는 빠진다 — 깔 홈이 없다. 고른 것은 사용자 환경변수
 #   `PAISETUP_PERSONAL` 로도 심어, 설정 저장소의 배포 · 세션 훅이 같은 값을 읽는다(「도구별 홈」 걸음). 아무것도 안 골랐으면
 #   `none` — 비운 값은 「이 설치기를 안 돌렸다」와 갈라야 한다.
 # 칸 하나가 스위치다 — 설정 저장소를 넣어도 그대로다. 규범 · 룰 · 에이전트 · 스킬은 비켜서지 않는다 — 이 설치는 짐으로
