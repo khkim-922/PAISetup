@@ -109,7 +109,7 @@ function Remove-NodeCa {
 # 바탕화면 · 시작 메뉴의 설치기 바로 가기 — 지금 이름(`$AppName`)과 기존 이름(`$OldLnkNames`) 가운데 설치기(`…\Claude Code Setup\Setup.exe`)를
 #   가리키는 것만 걷는다. 같은 이름이어도 다른 곳을 가리키면 사람 것이라 둔다.
 function Remove-OurShortcuts {
-  $launcher = Join-Path $env:LOCALAPPDATA 'Claude Code Setup\Setup.exe'
+  $launcher = Join-Path $RecordRoot 'Setup.exe'
   $gone = @()
   try { $sh = New-Object -ComObject WScript.Shell } catch { Write-Host "  ! 바로 가기 — 확인하지 못함: $(Say-Why $_)" -ForegroundColor Yellow; return }
   foreach ($dir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {
@@ -238,7 +238,7 @@ function Remove-UninstallLast {
   if ((Test-Path -LiteralPath $claudeBak -PathType Container) -and -not @(Get-ChildItem -LiteralPath $claudeBak -Force -ErrorAction SilentlyContinue).Count) {
     Remove-Item -LiteralPath $claudeBak -Force -ErrorAction SilentlyContinue
   }
-  $root = Join-Path $env:LOCALAPPDATA 'Claude Code Setup'
+  $root = $RecordRoot
   if (Test-Path -LiteralPath $root) {
     $hereFull = try { [IO.Path]::GetFullPath($Here).TrimEnd('\') } catch { '' }
     $keep = @('logs') + @(if ($RemoveKeys -notcontains 'key-blob') { Split-Path -Leaf $CompanyKeyBlob })
