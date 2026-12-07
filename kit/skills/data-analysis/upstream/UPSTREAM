@@ -1,6 +1,6 @@
 repo = https://github.com/anthropics/knowledge-work-plugins
 commit = 93a4bd1e3f6d2fcdb8a826e036fe4a2c2fa006c6
-skills = sql-queries write-query explore-data analyze statistical-analysis validate-data data-visualization create-viz build-dashboard
-license = Apache-2.0 (플러그인의 LICENSE — 이 폴더의 LICENSE)
+skills = sql-queries write-query explore-data analyze statistical-analysis validate-data data-visualization create-viz build-dashboard variance-analysis
+license = Apache-2.0 (data · finance 플러그인의 LICENSE(같은 글) — 이 폴더의 LICENSE)
 renamed = SKILL.md -> GUIDE.md (스킬 목록에 따로 안 뜨게)
 patched = (없음) (scripts/vendor-anthropic-skills.patches)

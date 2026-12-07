@@ -204,7 +204,7 @@ gates_wakes() {
 # 걷은 조각 — 옛 씨앗 틀로 만든 저장소의 선언에 아직 남은 이름(#170). 그 선언은 그 저장소 것이라 우리가 안 고치므로, 조각을
 #   못 찾아도 「못 쟀다」로 안 세고 말없이 지나간다 — 매 커밋 「당겨 온다」를 내면 고칠 것이 없는 사람에게 소음만 쌓인다.
 #   저장소가 제 조각을 들고 있으면 그것은 그대로 돈다. 세션 진단도 이 목록을 묻는다(`gate_retired`) — 목록은 이 한 자리다.
-_GATES_RETIRED=' markdown commit-format shell-syntax rule-globs agy-desktop-projects word-pdf-quiet python-version ui-personal-boxes gh-keyring '
+_GATES_RETIRED=' markdown commit-format shell-syntax rule-globs agy-desktop-projects word-pdf-quiet python-version ui-personal-boxes gh-keyring free-skills npm-path dist-hooks dist-keys offsite-config dist-records model-table tool-autorun stall-plant '
 
 # gate_retired <이름> — 걷은 조각이면 0.
 gate_retired() { case "$_GATES_RETIRED" in *" $1 "*) return 0 ;; esac; return 1; }

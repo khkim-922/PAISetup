@@ -41,9 +41,13 @@ if ($handlerTable) {
 Remove-Variable handlerTable
 if ($HANDLER.Count -eq 0) { throw "확장자 표가 없다: $HANDLER_FILE 의 $HANDLER_KEY — 스킬 drm-office-read 를 다시 깐다" }
 
-# ── 답의 꼴 — 곁의 값 파일 answer.json 의 네 값(못 읽거나 빠지면 던진다) ────────────────────────
+# ── 답의 꼴 — 곁의 값 파일 answer.json 의 다섯 값(못 읽거나 빠지면 던진다) ────────────────────────
 $answerShape = Get-Content -LiteralPath $ANSWER_FILE -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
 $UNREADABLE_HEAD, $SCAN_SHOT_NAME, $OUTLINE_HEAD = $answerShape.unreadable_head, $answerShape.scan_shot_name, $answerShape.outline_head
+# 남긴 글의 꼴의 판 — 남긴 파일 둘째 줄 끝에 「 · 꼴 N」 으로 적고, 읽는 꼴의 글은 이 판이 아니면 낡은 것으로 다시 읽는다(Test-StaleText).
+# 읽을 글의 꼴이 바뀌면 answer.json 에서 올린다 — 문서함 손도 같은 값으로 제 남긴 글의 낡음을 가른다
+$KEPT_TEXT_FORMAT = [int]$answerShape.text_format
+if ($KEPT_TEXT_FORMAT -lt 1) { throw "답의 꼴에 text_format 이 없다: $ANSWER_FILE — 스킬 drm-office-read 를 다시 깐다" }
 # 앱 → 벗긴 평문 파일의 확장자 — 문서함 손이 같은 값으로 -OutDir 의 곁 파일을 고른다
 $PLAIN_EXT = @{}
 if ($answerShape.plain_ext) { foreach ($pair in $answerShape.plain_ext.PSObject.Properties) { $PLAIN_EXT[$pair.Name] = [string]$pair.Value } }
@@ -318,12 +322,28 @@ function Clear-GoneSpawnedPids {
     }
 }
 
+function Step-StallWindow {
+    <# 멈춤 판정 — CPU 표본 하나를 받아 창을 옮기고 끊을 때인가를 낸다. 받는 것 — -Window(창 상태 · 처음은 빈 표 · 이 함수만 고친다) ·
+       -CpuMs(지켜보는 CPU 시간의 합 · 누적 ms) · -AtMs(그 표본의 시각 · 한 시계의 ms) · -StallMs(창) · -MinCpuMs(문턱). 내는 것 — 끊을
+       때면 참. 첫 표본과, 창을 연 표본보다 CPU 가 -MinCpuMs 만큼 는 표본이 창을 새로 연다 — 나아감을 끊기보다 먼저 본다. 못 늘고
+       -StallMs 가 차면 끊는다. 바깥에 안 닿는다 — 표본을 재고 끊는 것은 감시($STALL_WATCH)의 몫이다 #>
+    param([hashtable]$Window, [double]$CpuMs, [long]$AtMs, [int]$StallMs, [int]$MinCpuMs)
+    if (-not $Window.ContainsKey('Base') -or ($CpuMs - $Window.Base) -ge $MinCpuMs) {
+        $Window.Base = $CpuMs
+        $Window.Since = $AtMs
+        return $false
+    }
+    return (($AtMs - $Window.Since) -ge $StallMs)
+}
+
 # 멈춤 지킴의 감시 — 같은 프로세스의 런스페이스가 돈다. 이 판이 띄운 앱 · 그 판에 새로 뜬 PDF 변환 엔진 · 부르는 스레드의 CPU 시간을 더해
-# 창(stallMs) 안에 minCpuMs 도 안 늘면 새 엔진과 앱을 끝내고 $state.Stalled 를 세운다. 새 엔진은 보이는 대로 Job 에 넣는다 — COM 이 따로
-# 띄워 저절로 안 들고, 부르는 쪽이 시한으로 이 프로세스를 끊어도 함께 끝나야 그 PDF 를 안 쥔 채 남는다. 부르는 스레드를 더하는 까닭 —
+# 주기마다 멈춤 판정(Step-StallWindow)에 넘기고, 끊을 때면 새 엔진과 앱을 끝내고 $state.Stalled 를 세운다. 새 엔진은 보이는 대로 Job 에
+# 넣는다 — COM 이 따로 띄워 저절로 안 들고, 부르는 쪽이 시한으로 이 프로세스를 끊어도 함께 끝나야 그 PDF 를 안 쥔 채 남는다. 부르는 스레드를 더하는 까닭 —
 # 앱이 쉬는 동안 이쪽이 받은 값을 짓는 것도 나아가는 것이다(COM 을 기다리는 스레드는 CPU 가 서 있다)
 $STALL_WATCH = @'
-param($State, [int]$AppPid, [int]$ThreadId, [int[]]$EnginesBefore, [string]$EngineName, [IntPtr]$Job, [int]$StallMs, [int]$MinCpuMs, [int]$PollMs)
+param([string]$Decide, $State, [int]$AppPid, [int]$ThreadId, [int[]]$EnginesBefore, [string]$EngineName, [IntPtr]$Job, [int]$StallMs, [int]$MinCpuMs,
+      [int]$PollMs)
+. ([scriptblock]::Create($Decide))
 function Join-NewEngines($Engines, $Joined) {
     # 새로 본 엔진을 Job 에 넣는다 — 한 엔진은 한 번
     foreach ($engine in $Engines) {
@@ -340,16 +360,15 @@ function Measure-WatchedCpu($App, $Engines) {
     return $cpu
 }
 $joined = @{}
-$base = -1.0
-$window = [Diagnostics.Stopwatch]::StartNew()
+$window = @{}
+$clock = [Diagnostics.Stopwatch]::StartNew()
 while ($true) {
     $app = Get-Process -Id $AppPid -ErrorAction SilentlyContinue
     if (-not $app) { return }
     $engines = @(Get-Process -Name $EngineName -ErrorAction SilentlyContinue | Where-Object { $EnginesBefore -notcontains $_.Id })
     Join-NewEngines -Engines $engines -Joined $joined
     $cpu = Measure-WatchedCpu -App $app -Engines $engines
-    if ($base -lt 0 -or ($cpu - $base) -ge $MinCpuMs) { $base = $cpu; $window.Restart() }
-    elseif ($window.ElapsedMilliseconds -ge $StallMs) {
+    if (Step-StallWindow -Window $window -CpuMs $cpu -AtMs $clock.ElapsedMilliseconds -StallMs $StallMs -MinCpuMs $MinCpuMs) {
         $State.Stalled = $true
         foreach ($engine in $engines) { Stop-Process -Id $engine.Id -Force -ErrorAction SilentlyContinue }
         Stop-Process -Id $AppPid -Force -ErrorAction SilentlyContinue
@@ -369,7 +388,10 @@ function Invoke-WithStallGuard {
     $state = [hashtable]::Synchronized(@{ Stalled = $false })
     $enginesBefore = [int[]]@(Get-Process -Name $PDF_ENGINE_PROCESS -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
     $watch = [powershell]::Create()
+    # 런스페이스는 이 파일의 함수를 못 본다 — 멈춤 판정을 그 글째(-Decide) 넘겨 감시가 제 안에 세운다. 검사와 감시가 한 정의를 부른다.
+    # ⚠ 판정을 앞 문장(AddStatement)으로 세우지 않는다 — 그러면 감시를 멈출 때 이 프로세스가 말없이 통째로 끝나기도 한다(다음 파일 · 끝 줄이 없다)
     [void]$watch.AddScript($STALL_WATCH).AddParameters(@{
+        Decide = "function Step-StallWindow {${function:Step-StallWindow}}"
         State = $state; AppPid = $AppPid; ThreadId = [AppDomain]::GetCurrentThreadId(); EnginesBefore = $enginesBefore
         EngineName = $PDF_ENGINE_PROCESS; Job = $Job; StallMs = $OFFICE_STALL_SEC * 1000; MinCpuMs = $OFFICE_STALL_MIN_CPU_MS
         PollMs = $OFFICE_STALL_POLL_MS })
@@ -381,8 +403,13 @@ function Invoke-WithStallGuard {
         $cut.Data[$STALL_KEY] = $true
         throw $cut
     } finally {
+        # 멈추기 전에 본다 — 멈춘 뒤에는 상태가 감시의 오류를 가릴 수 있다
+        $fault = if ($watch.InvocationStateInfo.State -eq 'Failed') { $watch.InvocationStateInfo.Reason }
+                 elseif ($watch.Streams.Error.Count -gt 0) { $watch.Streams.Error[0].Exception }
         $watch.Stop()
         $watch.Dispose()
+        # 오류 줄로만 알린다 — Write-Error 는 부르는 쪽의 'Stop' 아래서 읽기째 던지고, 지킴이 빠진 것은 읽기의 실패가 아니다
+        if ($fault) { $Host.UI.WriteErrorLine(($STALL_WATCH_FAILED -f $fault.Message)) }
     }
 }
 

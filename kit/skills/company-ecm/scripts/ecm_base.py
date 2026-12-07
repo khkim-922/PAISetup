@@ -59,8 +59,8 @@ READER_APPS, = _drm_values("handler.json", "handler")
 READER_SUFFIXES = frozenset(READER_APPS)
 # 읽는 손의 답의 꼴 — 받는 확장자가 아닌 파일의 실패 줄 머리 · 앱마다 벗긴 평문 파일의 확장자(-OutDir 의 글 곁에 놓인다) · 판독한 쪽 그림
 # 이름(첫 자리 칸 앞까지가 고르는 무늬다) · 글 맨 위 목차의 머리
-READER_UNREADABLE, PLAIN_EXT, _SCAN_SHOT_NAME, OUTLINE_HEAD = _drm_values("answer.json", "unreadable_head", "plain_ext", "scan_shot_name",
-                                                                          "outline_head")
+READER_UNREADABLE, PLAIN_EXT, _SCAN_SHOT_NAME, OUTLINE_HEAD, TEXT_FORMAT = _drm_values(
+    "answer.json", "unreadable_head", "plain_ext", "scan_shot_name", "outline_head", "text_format")
 SCAN_SHOT_GLOB = _SCAN_SHOT_NAME.split("{", 1)[0] + "*"
 # 읽는 손 · 뜨는 손이 받는 자리 밑의 파일을 여는 깃발 — 그 손은 이 깃발 없이는 문서함 받은 파일을 안 연다. 이 손은 등급 문을 지난 뒤에만 준다
 READER_GATE_FLAG = "-EcmGated"
@@ -74,7 +74,8 @@ CHECK_ONLY_FLAG = "-CheckOnly"   # 입히는 손이 문서 없이 바꿀 것만 
 _PUT_BACK_EXIT, PUT_BACK_WINDOW, OFFICE_BY_EXT = _drm_values("putback.json", "exit", "window", "app_of_ext")
 
 HTTP_TIMEOUT = 30.0
-AGENT_TIMEOUT = 60.0      # 에이전트가 OK 를 낼 때까지
+AGENT_TIMEOUT = 60.0      # 에이전트가 OK 를 낼 때까지(받기 밖의 줄)
+RECEIVE_QUIET = 30.0      # 받기 줄 — 받는 자리의 새 파일이 이만큼 안 커지면 OK 를 그만 기다린다 — 서버가 첫 바이트를 내기까지의 틈보다 길어야 한다(references/SOURCES.md 의 ``RECEIVE_QUIET`` 줄)
 FILE_TIMEOUT = 120.0      # OK 뒤 받은 파일이 다 생길 때까지
 WINDOW_WAIT = 30.0        # 받은 파일을 띄운 창이 오피스에 잡힐 때까지
 CHECKIN_WAIT = 60.0       # 오피스가 끝난 뒤 에이전트의 편집완료 창이 뜰 때까지
@@ -291,6 +292,8 @@ TEXT_DIR = "~/.company-ecm-text"       # read 가 뽑은 글자를 남기는 자
 TEXT_DIR_ENV = "ECM_TEXT_DIR"
 KEPT_SOURCE_WORD = " · 받은 파일 "      # 남긴 글자의 머리 둘째 줄에서 받은 파일의 자리를 여는 말 — keep_text 가 쓰고 read_kept_file 이 읽는다
 KEPT_WHEN_WORD = " · 뽑은 때 "         # 같은 줄에서 그 자리를 닫는 말
+KEPT_FORMAT_WORD = " · 꼴 {0}"        # 같은 줄 끝 — 읽는 손의 글의 꼴의 판(TEXT_FORMAT). 받는 꼴의 글이 이 판이 아니면 낡은 것이라 다시 받는다
+TABLES_BUILDER = DRM_READ_SCRIPTS / "plain_build.py"   # 그 스킬의 짓는 손 — 남긴 평문 .docx 에서 고른 표의 글만 짓는다(앱이 안 든다)
 TEXT_EXT = ".md"                     # 글자 파일의 꼴 — 읽는 손(-OutDir)이 내는 것도 여기 남기는 것도
 TEXT_SPLIT = "\n---\n"                 # 남긴 파일에서 머리(읽는 손의 한 줄 · 열쇠와 뽑은 때)와 글자를 가르는 줄
 OBJECT_ID = re.compile(r"^[0-9A-Fa-f]{16}$")
@@ -308,6 +311,11 @@ OFFICE_OF_PROGID = {"word.": "Word", "excel.": "Excel", "powerpoint.": "PPT"}
 # pdf 보기 앱 — 파일을 연 앱이 Acrobat(ProgId 는 default_app.py 의 .pdf 줄)이면 close_acrobat.ps1 이 그 탭을 닫는다. 그 밖의 앱(Edge 따위)은
 # 안 닫는다
 ACROBAT = "Acrobat"
+# 모델이 Reader 에 띄운 pdf 의 장부 — 그 Reader 인스턴스(PID · 시작 시각)와 아직 못 닫은 파일 이름들. 홈 아래 한 장(저장소 밖 · 임시
+# 폴더 정리에 안 걸린다)이고 ecm.py 의 닫기만 읽고 쓴다
+READER_LEDGER = "~/.company-ecm-reader.json"
+READER_NAME_SEP = "|"      # 닫는 손에 이름들을 넘기는 이음 — 원본은 close_acrobat.ps1 머리말의 -Names 꼴이다(파일 이름에 못 드는 글자)
+NO_INSTANCE = "none"       # 장부가 묶인 Reader 가 없다 — 닫는 손이 내는 어느 인스턴스 열쇠(「PID:시작 시각」)와도 안 같다
 # 닫는 손(close_view.ps1 · close_acrobat.ps1)의 종료 값 → 창의 상태. 그 밖의 값은 실패다
 CLOSE_EXIT = {0: "closed", 2: "not-found", 3: "not-front", 4: "dirty"}
 # 입히는 손의 종료 값 — 고치고 저장했다 · 그 문서가 안 떴다 · 아무것도 안 고쳤다(까닭). 그 밖은 고치다 멈췄다

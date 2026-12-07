@@ -370,7 +370,32 @@
 
 - Reader DC 는 문서 목록을 주는 COM 이 없고, DDE(`AcroViewR21`)는 붙기는 해도 명령을 다 거절한다(`DMLERR_NOTPROCESSED` · Reader DC
   21.11 에서 잰 것). 탭도 UI Automation 에 안 드러난다
-- 에이전트는 받은 파일을 마지막에 띄우므로 읽기 판에서는 받은 pdf 가 앞 탭이다. 닫은 뒤 제목에 문서 이름이 없으면(「Adobe Acrobat
+- 에이전트는 받은 파일을 마지막에 띄우므로 부름이 하나일 때는 받은 pdf 가 앞 탭이다. 닫은 뒤 제목에 문서 이름이 없으면(「Adobe Acrobat
   Reader DC …」) 남은 문서가 0 이다
+- `read` 를 잇달아 부르면 pdf 들이 같은 Reader 의 탭으로 쌓인다(2026-12-07 회사 PC — `0900bf4bad0cde12` 뒤 `0900bf4bac4fe411`). 앞 판의
+  pdf 를 닫을 때 뒤 판의 pdf 가 앞 탭이라, 부름마다 「이번 파일이 앞 탭인가」만 보면 먼저 연 것이 늘 남는다 — 그래서 모델이 연 pdf
+  이름을 장부(`ecm_base.READER_LEDGER`)에 그 Reader 인스턴스(PID · 시작 시각)와 함께 두고, 앞 탭이 장부에 든 동안 닫는다
+- 에이전트는 받기 줄에 파일을 다 쓴 뒤에야 OK 를 낸다 — 큰 파일은 1 분을 넘긴다(2026-12-07 회사 PC · 종합본 322,370,800 B 를 여덟 판 —
+  34~69 초. 에이전트 로그 `C:\Rayful2_Logs\updown\rayful.ecm.UpDown.log` 의 `[Main] Start Time` 에서 `szReturnToEXE` 까지). 받는 자리의
+  `<시각 번호>\` 폴더와 파일은 서버가 첫 바이트를 내는 10~18 초 뒤에 함께 서고, 그 뒤 파일이 끝 크기까지 꾸준히 커진다(1 초마다 잰 판 —
+  초당 6~12 MB). 그래서 받기 줄은 파일이 커지는 동안 OK 를 더 기다린다(`ecm_base.RECEIVE_QUIET`)
+- 받는 자리는 에이전트의 정리(`rayful.ecm.cleanup` · 로그 `C:\Rayful2_Logs\CleanUp\CleanUp.log`)가 10 분마다 훑어, 받은 지 1 분이 지나고 아무도
+  안 쥔 파일을 백업 자리로 옮긴다(규칙 `VIEW, sDiff:Minute,1` · 쥔 파일은 `Already used a File` 로 건너뛴다 · 2026-12-07 회사 PC). 큰 pdf 를
+  읽는 몇 분 동안은 워드가 쥐어 남지만, 놓은 순간 사라질 수 있다 — 읽는 손은 원본에 기댄 일(머리 바이트 · 크기)을 앱이 쥐기 전에 끝낸다
+- 창 제목의 앞 탭 자리는 파일 이름이 아닐 수 있다 — Reader 는 pdf 에 문서 제목이 있으면 그것을 띄운다(2026-12-07 회사 PC — PowerPoint 에서
+  만든 강의 교안이 「슬라이드 1 - Adobe Acrobat Reader (32-bit)」). 받은 pdf 는 DRM 으로 감겨 파일에서 제목을 미리 못 읽으니, 받기 전의 앞
+  탭들(`-Peek`)에 없던 탭 하나가 앞에 선 것을 이번 pdf 로 받는다
+- 탭마다 글자 「AVPageView」 인 자식 창이 하나 선다 — 탭 셋에 둘 · 하나 · 0 으로 줄었다(같은 날 회사 PC · Reader DC 32-bit · 갓 연 탭은
+  그려지기 전에 안 셀 수 있다). Ctrl+W 를 보낸 뒤 이 수가 줄었나로 닫혔나를 본다 — 300 MB pdf 를 닫은 판에 키를 보내고 「닫았다」로 셌는데
+  탭이 남았다
+- 탭마다 선 `AVPageView` 의 핸들은 그 탭이 살아 있는 동안 그대로고, 앞 탭의 것만 보인다(IsWindowVisible) — 탭 둘에 앞 탭의 것 하나만
+  보이고, 묻힌 탭의 핸들은 그것이 앞이던 때와 같았다(2026-12-07 집 PC · Adobe Acrobat (64-bit) 26.003.22110 · 창 제목 「… - Adobe Acrobat
+  Reader (64-bit)」). Reader DC 32-bit 에서 묻힌 탭의 것이 숨나는 안 쟀다 — 보이는 것이 하나가 아니면 손은 제목만 쓴다
+- 같은 집 PC 의 Acrobat (64-bit) 은 pdf 를 연 뒤 UI 스레드가 몇 초에서 몇 분씩 멈춘다(`Process.Responding` 거짓 · WM_NULL 에 답 없음).
+  아무 키도 안 보낸 판에도 멈췄고, 멈춘 동안 두 번째 pdf 는 탭으로 안 들어오며 보낸 Ctrl+W 는 탭을 안 닫는다(10 초 × 3 번). 그 사이
+  「Font Capture: Windows - 응용 프로그램 오류 — 알 수 없는 소프트웨어 예외(0xc06d007e)」 창이 쌓였다 — 0xc06d007e 는 늦게 싣는 DLL 을
+  못 찾은 예외다. Acrobat.exe 는 창 프로세스(`--type=renderer`) · 계산 곁 프로세스(`--type=compute-only-broker` · `compute-only-renderer`)를
+  같은 이름으로 띄워, 창 닫기만 보내면 멈춘 창 프로세스와 곁 프로세스가 남는다. 이 PC 는 pdf 기본 앱(`UserChoice`)이 비어
+  `HKCR\.pdf` 의 `Acrobat.Document.DC` 로만 열렸다 — 기본 앱을 고른 뒤에도 멈추나는 안 쟀다(멈춤이 그 탓인지 DLL 오류 탓인지 못 갈랐다)
 - 받은 파일을 셸로 다시 열면 떠 있는 Reader 에 파일을 넘기는 길이 DDE 라 Reader 가 「Acrobat failed to send a DDE command」 오류 창을
   띄우고 멈췄다

@@ -17,7 +17,7 @@ function Save-PlainFile {
     $plain = New-PlainBuildPath -LiteralPath $LiteralPath -Ext $PLAIN_EXT[$AppName]
     try {
         switch ($AppName) {
-            'Word'  { $got = Save-PlainWord -App $App -LiteralPath $LiteralPath -Plain $plain -Mode $Mode -Pages $Picks.Pages }
+            'Word'  { $got = Save-PlainWord -App $App -LiteralPath $LiteralPath -Plain $plain -Mode $Mode -Pages $Picks.Pages -Tables @($Picks.Tables | Where-Object { $_ }) }
             'Excel' { $got = Save-PlainExcel -App $App -LiteralPath $LiteralPath -Plain $plain -Mode $Mode -Picks $Picks }
             'PPT'   { $got = Save-PlainDeck -App $App -LiteralPath $LiteralPath -Plain $plain; $got.Files = @(@{ Path = $plain; Tag = '' }) }
         }
@@ -54,14 +54,38 @@ function Invoke-PlainBuild {
        끝나면 져도 지운다) → 섰나 가르기(Assert-PlainBuilt). -Works 마다 @{ Content = 일감 글; Plain = 낼 파일 }, -Text 를 주면 그 자리에 읽을 글도
        짓는다(-Pages — 낼 파일 차례대로 그 쪽 번호). 내는 것: 짓는 손이 표준 출력에 낸 한 줄 JSON(엑셀 글의 셈 — @{ sheets; partial; built }) ·
        없으면 $null #>
-    param([ValidateSet('docx', 'xlsx')][string]$Kind, $Works, [string]$Text = '', [int[]]$Pages = @())
+    param([ValidateSet('docx', 'xlsx')][string]$Kind, $Works, [string]$Text = '', [int[]]$Pages = @(), [int[]]$Tables = @(), [int[]]$TablePages = @())
     if (-not (Get-Command python -ErrorAction SilentlyContinue)) { throw $PLAIN_NO_PYTHON }
     $argv = @($Kind) + @(Write-PlainWorks -Works $Works)
     if ($Text) { $argv += $PLAIN_TEXT_ARG, $Text }
-    if ($Pages.Count) { $argv += $PLAIN_PAGES_ARG, ($Pages -join ',') }
+    $argv += @(Get-NumberArgs -Pages $Pages -Tables $Tables -TablePages $TablePages)
     try { $said = Invoke-PlainBuilder -Argv $argv }
     finally { foreach ($work in @($Works)) { Remove-Item -LiteralPath "$($work.Plain)$PLAIN_WORK_EXT" -Force -ErrorAction SilentlyContinue } }
     return (Assert-PlainBuilt -Said $said -Works $Works -Text $Text)
+}
+
+function Get-NumberArgs {
+    <# 짓는 손의 번호 인자 — 쪽 고름 · 표 고름 · 겉 표마다의 쪽 가운데 준 것만 「인자 1,2,3」 짝으로. 셈 #>
+    param([int[]]$Pages = @(), [int[]]$Tables = @(), [int[]]$TablePages = @())
+    if ($Pages.Count) { $PLAIN_PAGES_ARG; ($Pages -join ',') }
+    if ($Tables.Count) { $PLAIN_TABLES_ARG; ($Tables -join ',') }
+    if ($TablePages.Count) { $PLAIN_TABLE_PAGES_ARG; ($TablePages -join ',') }
+}
+
+function Read-LaidTables {
+    <# 앞서 놓인 평문 .docx(-Files — 쪽 고름이면 고른 쪽 차례)에서 고른 표(-Tables)의 글을 짓는다 — 앱을 안 띄운다. 짓는 손의 표 갈래
+       ($PLAIN_TABLES_KIND)가 임시 자리에 쓴 글을 읽고 걷는다. 쪽 고름이 아닌 판의 표 쪽은 놓인 패키지에 없어, 앞서 지은 읽을 글(-ListedFrom —
+       앱으로 읽은 판의 표 목록이 워드가 센 쪽을 든다)에서 잇는다 — 없으면 「?」 다. 내는 것: @{ Text; Tables = 겉 표 수 }. 못 지으면 짓는
+       손의 끝 줄로 던진다(없는 표 번호 따위). 파일 · 프로세스 #>
+    param([string[]]$Files, [int[]]$Tables, [int[]]$Pages = @(), [string]$ListedFrom = '')
+    if (-not (Get-Command python -ErrorAction SilentlyContinue)) { throw $PLAIN_NO_PYTHON }
+    $md = Join-Path ([IO.Path]::GetTempPath()) ('drm-tables-{0}{1}' -f [guid]::NewGuid().ToString('N'), $KEPT_TEXT_EXT)
+    $argv = @($PLAIN_TABLES_KIND) + @($Files) + @($PLAIN_TEXT_ARG, $md) + @(Get-NumberArgs -Pages $Pages -Tables $Tables)
+    if ($ListedFrom) { $argv += $PLAIN_PAGES_FROM_ARG, $ListedFrom }
+    try {
+        $summary = Assert-PlainBuilt -Said (Invoke-PlainBuilder -Argv $argv) -Works @() -Text $md
+        return @{ Text = (Read-PlainText $md); Tables = [int]$summary.tables }
+    } finally { Remove-Item -LiteralPath $md -Force -ErrorAction SilentlyContinue }
 }
 
 function Write-PlainWorks {
@@ -111,13 +135,16 @@ function Save-PlainWord {
     <# 워드 · PDF 하나를 벗기는 걸음을 엮는다 — (PDF 면 안내창 값 확인) 읽기 전용 열기(글자 파일로 연 판은 거기서 던진다) → (쪽 고름 ·
        읽을 글이면) 쪽 수와 고른 쪽 자리(Get-WordPageBounds) → (읽을 글이면) 목차(Format-WordOutlineText) · 글 밖 셈 → 패키지(Get-WordPackages) ·
        글이 비었나(Get-WordBodyText — 스캔본일 수 있다는 표지) → 닫기 → 짓는 손(docx · 읽을 글이면 pandoc 글도) → 목차와 글.
-       쪽 고름이면 쪽마다 그 쪽 범위의 패키지 하나다(Get-PlainPageFiles) — 글은 쪽마다 「### 쪽 N」 머리를 단다.
-       내는 것: @{ Files; Text = 목차와 글(읽을 글일 때); Converted = PDF 를 워드가 변환했나; Empty; Pages = 쪽 수(셌을 때); Visual } #>
-    param($App, [string]$LiteralPath, [string]$Plain, [string]$Mode, [int[]]$Pages = @())
+       쪽 고름이면 쪽마다 그 쪽 범위의 패키지 하나다(Get-PlainPageFiles) — 글은 쪽마다 「### 쪽 N」 머리를 단다. 통째 읽을 글이면 겉 표마다의
+       쪽(Get-WordTablePages)을 짓는 손에 넘겨 표 목록에 싣는다. 표 고름(-Tables)이면 글은 목차 없이 고른 표의 글이다(목차 · 글 밖을 안 센다).
+       내는 것: @{ Files; Text = 목차와 글(읽을 글일 때); Converted = PDF 를 워드가 변환했나; Empty; Pages = 쪽 수(셌을 때); Visual;
+       Tables = 겉 표 수(읽을 글일 때) } #>
+    param($App, [string]$LiteralPath, [string]$Plain, [string]$Mode, [int[]]$Pages = @(), [int[]]$Tables = @())
     $isPdf = Test-PdfPath -LiteralPath $LiteralPath
     if ($isPdf) { Assert-WordPdfQuiet $App }
     $reading = $Mode -eq 'Text'
-    $count = 0; $bounds = @(); $outline = ''; $visual = @{}
+    $picking = $reading -and $Tables.Count
+    $count = 0; $bounds = @(); $outline = ''; $visual = @{}; $tablePages = @()
     $session = Open-ReadOnlyWord -App $App -LiteralPath $LiteralPath
     try {
         $doc = $session.Document
@@ -125,20 +152,23 @@ function Save-PlainWord {
             $count = Get-WordPageCount -Doc $doc
             $bounds = @(Get-WordPageBounds -Doc $doc -Pages $Pages -Count $count)
         }
-        if ($reading) {
+        if ($reading -and -not $picking) {
             $outline = Format-WordOutlineText -Doc $doc -Count $count -Pages $Pages -Converted $isPdf
             $visual = Measure-WordVisual -Doc $doc -Bounds $bounds
         }
+        if ($reading -and -not $Pages.Count) { $tablePages = @(Get-WordTablePages -Doc $doc) }
         $packages = @(Get-WordPackages -Doc $doc -Bounds $bounds)
         $empty = Test-TextEmpty -Text (Get-WordBodyText -Doc $doc -Bounds $bounds)
     } finally { Close-OwnedDocument $session }
     $files = @(Get-PlainPageFiles -Plain $Plain -Packages $packages)
     $md = if ($reading) { "$Plain$KEPT_TEXT_EXT" } else { '' }
-    [void](Invoke-PlainBuild -Kind docx -Works @($files | ForEach-Object { @{ Content = $_.Content; Plain = $_.Path } }) -Text $md `
-                             -Pages @($files | Where-Object { $_.Page } | ForEach-Object { $_.Page }))
+    $summary = Invoke-PlainBuild -Kind docx -Works @($files | ForEach-Object { @{ Content = $_.Content; Plain = $_.Path } }) -Text $md `
+                                 -Pages @($files | Where-Object { $_.Page } | ForEach-Object { $_.Page }) -Tables $(if ($picking) { $Tables } else { @() }) `
+                                 -TablePages $tablePages
     $text = if ($md) { $outline + (Read-PlainText $md) } else { '' }
+    $tableCount = if ($summary) { [int]$summary.tables } else { 0 }
     return @{ Files = @($files | ForEach-Object { @{ Path = $_.Path; Tag = $_.Tag } }); Text = $text; Converted = $isPdf; Empty = $empty; Pages = $count
-              Visual = $visual }
+              Visual = $visual; Tables = $tableCount }
 }
 
 function Get-WordPageBounds {
@@ -371,7 +401,8 @@ function Get-BandMerges {
 
 function Get-PlainComments {
     <# 시트의 칸 메모를 다 — 시트의 메모 모음을 한 번 훑는다(메모 하나에 두 번). Value(11) 는 받은 범위 안의 메모만 싣는데, 값이 없는 칸의
-       메모는 끝 칸 밖에 설 수 있다. 조회(시트). 내는 것: @{ Json = [{"row", "col", "text", "author"}] 글; Count } #>
+       메모는 끝 칸 밖에 설 수 있다. 스레드 메모는 옛 메모 모음에 안 들고 CommentsThreaded 에 따로 있어 그것도 훑는다 — 답글은 본문 뒤에
+       줄을 바꿔 잇는다(그 모음을 모르는 엑셀이면 건너뛴다). 조회(시트). 내는 것: @{ Json = [{"row", "col", "text", "author"}] 글; Count } #>
     param($Sheet)
     $items = @()
     try {
@@ -379,6 +410,15 @@ function Get-PlainComments {
             $cell = $comment.Parent
             $items += '{"row": ' + [int]$cell.Row + ', "col": ' + [int]$cell.Column + ', "text": ' + [DrmRead.DataShaper]::Text([string]$comment.Text()) +
                       ', "author": ' + [DrmRead.DataShaper]::Text([string]$comment.Author) + '}'
+        }
+    } catch { }
+    try {
+        foreach ($thread in $Sheet.CommentsThreaded) {
+            $cell = $thread.Parent
+            $lines = @([string]$thread.Text())
+            foreach ($reply in $thread.Replies) { $lines += ([string]$reply.Author.Name + ': ' + [string]$reply.Text()) }
+            $items += '{"row": ' + [int]$cell.Row + ', "col": ' + [int]$cell.Column + ', "text": ' + [DrmRead.DataShaper]::Text($lines -join "`n") +
+                      ', "author": ' + [DrmRead.DataShaper]::Text([string]$thread.Author.Name) + '}'
         }
     } catch { }
     return @{ Json = '[' + ($items -join ', ') + ']'; Count = $items.Count }

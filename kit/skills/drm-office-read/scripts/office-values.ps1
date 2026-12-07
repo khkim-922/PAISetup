@@ -9,6 +9,7 @@ $KEPT_TEXT_DIR_ENV = 'DRM_READ_TEXT_DIR'
 $KEPT_SPLIT = "`n---`n"                # 남긴 파일에서 머리와 글자를 가르는 줄
 $KEPT_TEXT_EXT = '.md'
 $KEPT_PRINT_CHARS = 12                 # 지문 — SHA-256 의 앞 몇 자
+# 남긴 글의 꼴의 판($KEPT_TEXT_FORMAT)은 바탕(office-base.ps1)이 answer.json 의 text_format 에서 싣는다 — 문서함 손과 함께 쓴다
 
 # ── 문서 자리 — 남긴 글자 곁의 폴더 「파일 이름.지문」에 구조 한 장 · 고른 글 · 평문 파일 · 그림을 둔다 ──────────────────
 # 재료 이름의 머리 — 구조 한 장 「outline.md」 · 고른 글 「read.<고름>.md」. 온 판 글은 폴더 곁의 「파일 이름.지문.md」 그대로다. 무엇이
@@ -134,8 +135,6 @@ $WD_PAGE_NUMBER = 3
 $WD_GOTO_PAGE = 1
 $WD_GOTO_ABSOLUTE = 1
 $WD_STAT_PAGES = 2
-# 워드 Range.Text 의 칸 끝 표지(CR + BEL) — 그 글자가 남은 남긴 글은 표지 글자를 고르기 앞의 판이 남긴 것이다(Test-StaleText)
-$WD_CELL_END = "`r" + [char]7
 # 읽을 글의 쪽 · 장 머리 — 본문 조각은 다 이 머리로 시작한다(엑셀 · 워드 본문을 짓는 plain_text.py 도 같은 머리다)
 $PART_HEAD = '### '
 # PDF 의 쪽 번호에 붙이는 말 — PDF 는 워드가 변환해 연다. 쪽은 그 변환본의 쪽이라 PDF 자신의 쪽 번호와 어긋날 수 있다
@@ -181,6 +180,12 @@ $PLAIN_BUILD = Join-Path $PSScriptRoot 'plain_build.py'
 # 짓는 손이 읽을 글을 함께 짓게 하는 인자 · 쪽 고름의 쪽 번호를 대는 인자
 $PLAIN_TEXT_ARG = '--text'
 $PLAIN_PAGES_ARG = '--pages'
+# 표 고름의 표 번호 · 워드가 센 겉 표마다의 쪽을 대는 인자, 짓지 않고 놓인 평문 .docx 에서 고른 표의 글만 짓는 갈래
+$PLAIN_TABLES_ARG = '--tables'
+$PLAIN_TABLE_PAGES_ARG = '--table-pages'
+$PLAIN_TABLES_KIND = 'tables'
+# 놓인 평문에서 표를 받는 판이 표의 쪽을 이을 앞서 지은 읽을 글을 대는 인자
+$PLAIN_PAGES_FROM_ARG = '--pages-from'
 # 평문 파일을 짓는 임시 자리 이름에 다는 무작위 표의 길이 — 같은 이름의 파일이 한 초 안에 겹쳐도 자리가 안 겹친다
 $PLAIN_BUILD_MARK_CHARS = 8
 # 짓는 손에 넘기는 일감 파일의 꼬리 — 큰 글을 관으로 넘기면 PowerShell 5.1 의 $OutputEncoding(기본 ASCII)이 한글을 깬다
@@ -213,7 +218,7 @@ $PLAIN_CLIP_MIXED = '클립보드의 발표 패키지가 이 덱이 아니다(�
 # ── 멈춤 지킴 — 워드가 파일에서 멈추면 끊는다(Invoke-WithStallGuard) ─────────────────────────────────────────
 # 정해 둔 시한이 아니라 「나아가나」로 끊는다 — 큰 스캔본의 정상 변환은 몇 분이 들고, 멈춘 변환은 CPU 가 서 있다. 이 판이 띄운 앱 ·
 # 그 판에 새로 뜬 PDF 변환 엔진 · 부르는 스레드의 CPU 시간을 합해, $OFFICE_STALL_SEC 동안 $OFFICE_STALL_MIN_CPU_MS 도 안 늘면 끊는다.
-# 회사에서 잴 것(references/SOURCES.md) — 감긴 파일을 Fasoo 가 다른 프로세스에서 푸는 동안 워드가 쉬는 가장 긴 틈
+# 감긴 파일을 Fasoo 가 푸는 동안 앱이 쉬는 틈보다 넉넉히 길다(references/SOURCES.md 「회사에서 잰 것 — 벗기기 · 걷기」)
 $OFFICE_STALL_SEC = 60
 $OFFICE_STALL_MIN_CPU_MS = 1000
 $OFFICE_STALL_POLL_MS = 1000
@@ -222,6 +227,8 @@ $PDF_ENGINE_PROCESS = 'PDFREFLOW'
 # 멈춰 끊었다는 예외의 표지(Exception.Data 열쇠) · 그 말({0} 초)
 $STALL_KEY = 'DrmRead.Stalled'
 $STALL_CUT = '앱이 {0} 초 동안 나아가지 않아(CPU 시간이 안 늘었다) 끊었다'
+# 감시가 오류로 끝나 멈춤 지킴이 빠진 채 읽었다는 줄({0} 감시의 오류) — 읽기는 그대로 돌려주고 오류 줄로만 알린다
+$STALL_WATCH_FAILED = '멈춤 지킴이 빠졌다 — 감시가 오류로 끝나 이 읽기는 멈춰도 안 끊겼다: {0}'
 # 앱이 끝나 COM 이 끊긴 꼴(RPC_S_SERVER_UNAVAILABLE · RPC_S_CALL_FAILED · RPC_E_DISCONNECTED) — 표지 없이 이것이면 「앱이 끝났다」다
 $RPC_GONE_HRESULTS = @(-2147023174, -2147023170, -2147417848)
 # 오피스가 죽으며 남기는 복구 기록의 열쇠(앱마다 Resiliency 아래) — 문서 복구와, 다음 열기를 「그래도 여시겠습니까」 창에 묶는 시작 항목
@@ -306,7 +313,7 @@ $SCAN_SHOTS_LINE = '쪽 그림 — {0} ({1})'
 $SCAN_NO_ACROBAT = 'Acrobat(Reader) 실행 파일을 못 찾았다 — 스캔본 판독은 Acrobat 창에 그린 쪽을 받는다. 찾아본 곳: {0}'
 $SCAN_NO_OCR = '이 PC 의 Windows 판독기에 한국어({0})가 없다 — 있는 언어: {1}. 설정 → 시간 및 언어 → 언어에서 한국어를 더하면 선다'
 $SCAN_NEEDS_PAGES = '-Ocr 은 고른 쪽만 판독한다 — -Pages "<쪽>,<쪽>" 와 함께 준다(무엇이 든지 몰라 다 판독하는 길은 없다 — 쪽은 사람에게 묻는다)'
-$SCAN_WITH_OTHER = '-Ocr 은 -Pages 말고 다른 고름(-Sheets · -Range · -Slides · -MaxCells) · -Outline · -Plain 과 함께 주지 않는다'
+$SCAN_WITH_OTHER = '-Ocr 은 -Pages 말고 다른 고름(-Sheets · -Range · -Slides · -Tables · -MaxCells) · -Outline · -Plain 과 함께 주지 않는다'
 $SCAN_NOT_PDF = '-Ocr 은 PDF 만 받는다 — 이 파일은 {0} 다'
 $SCAN_OPEN_TIMEOUT = 'Acrobat 문서 창이 {0} 초 안에 안 섰다{1}'
 $SCAN_DIALOG = 'Acrobat 이 알림 창을 띄웠다(닫았다): {0} — 없는 쪽을 골랐으면 쪽 번호를 PDF 의 쪽 수 안에서 다시 고른다'

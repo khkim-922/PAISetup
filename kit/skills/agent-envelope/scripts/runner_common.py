@@ -38,7 +38,7 @@ from urllib.parse import urlsplit
 
 CREATE_NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 DEFAULT_TIMEOUT_SEC = 1800      # 기본 한도 — 짧은 일도 그대로 둔다(끝나는 대로 돌아온다)
-POLL_SEC = 2                    # 받는 쪽이 끝났나 보는 간격
+POLL_SEC = 2                    # 두 확인(tick) 사이 최대 간격 — 기다림의 끝은 자식 프로세스의 상태에서 보고, 이건 그 사이 한도일 뿐
 STDERR_TAIL_CHARS = 2000        # 실패 때 답 파일에 옮기는 stderr 꼬리
 # stderr 곁 파일의 확장자 — 러너가 답 파일 이름과 제 머리 뒤에 붙인다. .md 로 둔다 — 회사 PC 의 Fasoo 가 .txt 를 감싸 러너가
 # 제 꼬리를 못 읽는다(.md · .json 은 평문으로 남는다)
@@ -387,7 +387,10 @@ def watch(cmd, cwd, env, raw_path, err_path, timeout, stdin_text=None, tick=None
                 kill_tree(proc)
                 status = hit or 'timeout'
                 break
-            time.sleep(POLL_SEC)
+            try:
+                proc.wait(timeout=POLL_SEC)   # 기다림의 끝은 받는 쪽의 상태 — 끝나는 순간 깨어난다
+            except subprocess.TimeoutExpired:
+                pass                          # 아직 산다 — POLL_SEC 뒤에 tick 와 한도를 다시 본다
     with open(err_path, encoding='utf-8', errors='replace') as f:
         err_text = f.read()
     return status, proc.returncode, err_text

@@ -32,25 +32,25 @@ function Read-KeptFile {
         if ($at -lt 0) { return $null }
         $text = $raw.Substring($at + $KEPT_SPLIT.Length)
         if (-not $text.Trim()) { return $null }
-        if ($Name -and $null -ne (Get-ExtensionApp -LiteralPath $Name) -and (Test-StaleText $text)) { return $null }
+        if ($Name -and $null -ne (Get-ExtensionApp -LiteralPath $Name) -and (Test-StaleText -Text $text -Head $raw.Substring(0, $at))) { return $null }
         return @{ Path = $Path; Line = ($raw.Substring(0, $at) -split "`n")[0].Trim(); Text = $text }
     } catch { return $null }
 }
 
-function Test-StaleText([string]$Text) {
-    <# 읽는 꼴의 남긴 글이 지금 꼴 앞의 판이 남긴 것인가 — 목차로 시작하지 않거나(목차 앞의 판), 워드의 표지 글자(낱 CR · 칸 끝 BEL)가 남았으면
-       (표지 글자를 고르기 앞의 판) 참이다. 참이면 앱으로 다시 읽어 새 판으로 덮는다. 셈 #>
-    if (-not $Text.TrimStart([char]0xFEFF).StartsWith($OUTLINE_HEAD)) { return $true }
-    # 표지 글자는 칸 끝 표지($WD_CELL_END — CR 과 BEL)에서 꺼낸다. 고른 글에는 BEL 이 없고 CR 은 늘 줄 나눔(CRLF)의 앞이다
-    $cr = [regex]::Escape([string]$WD_CELL_END[0]); $bel = [string]$WD_CELL_END[1]
-    return ($Text.Contains($bel) -or $Text -match "$cr(?!\n)")
+function Test-StaleText([string]$Text, [string]$Head) {
+    <# 읽는 꼴의 남긴 글이 지금 꼴 앞의 판이 남긴 것인가 — 머리(가르는 줄 앞)의 둘째 줄이 지금 꼴의 판(「 · 꼴 $KEPT_TEXT_FORMAT」)으로 안 끝나거나
+       글이 목차로 시작하지 않으면 참이다. 참이면 앱으로 다시 읽어 새 판으로 덮는다. 글을 들여다보아 옛 꼴을 가르지 않는다 — 옛 꼴의 글(격자 표 ·
+       표 목록 없는 표)과 지금 꼴이 표를 못 가른 판의 글이 같아 보여, 들여다보면 그 판을 끝없이 다시 읽는다. 셈 #>
+    $second = @($Head -split "`n")
+    if ($second.Count -lt 2 -or -not $second[1].TrimEnd().EndsWith(" · 꼴 $KEPT_TEXT_FORMAT")) { return $true }
+    return (-not $Text.TrimStart([char]0xFEFF).StartsWith($OUTLINE_HEAD))
 }
 
 function Write-KeptFile {
-    <# 글자를 남긴 꼴(읽을 때의 한 줄 · 원본과 뽑은 때 · 가르는 줄 · 글자)로 쓴다 — BOM 없는 UTF-8. 못 쓰면 던진다. 파일 #>
+    <# 글자를 남긴 꼴(읽을 때의 한 줄 · 원본과 뽑은 때와 꼴의 판 · 가르는 줄 · 글자)로 쓴다 — BOM 없는 UTF-8. 못 쓰면 던진다. 파일 #>
     param([string]$Path, [string]$Line = '', [string]$Source = '', [string]$Text = '')
     $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm'
-    [System.IO.File]::WriteAllText($Path, "$Line`n원본 $Source · 뽑은 때 $stamp$KEPT_SPLIT$Text", (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText($Path, "$Line`n원본 $Source · 뽑은 때 $stamp · 꼴 $KEPT_TEXT_FORMAT$KEPT_SPLIT$Text", (New-Object System.Text.UTF8Encoding($false)))
 }
 
 function Find-KeptText {

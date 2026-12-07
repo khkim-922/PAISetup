@@ -70,6 +70,8 @@ PEEK_INDENT = "   "
 SENT_CHECK_ROWS = 50          # 보낸 뒤 그 메일이 섰나 볼 보낸편지함 새것의 줄 수 — 방금 보낸 것은 맨 앞에 선다
 DRAFT_HAND = "draft_send.js"   # 임시메일을 웹메일 화면 그대로 보내는 손 — 이 파일 곁
 DRAFT_HAND_SECONDS = 600       # 그 손 한 판의 시한 — 손 안의 최악(화면이 서기를 기다리는 판 · 보내기 답 · 창 닫기)보다 길어야 손이 제 창을 닫는다
+# 그 손의 글 — 그 손이 든 사실(편집 화면 출발 · 넣은 글 표지)은 이 글의 줄에서 읽는다. 옮겨 적으면 한쪽만 바뀐 날 어긋난다
+DRAFT_HAND_SOURCE = (HERE / DRAFT_HAND).read_text(encoding="utf-8")
 
 RECENT_SCOPES = ("all", "inbox")   # 색인 밖 새 메일을 직접 훑는 검색 범위 — 받은편지함 · 폴더 · 보낸편지함 보기가 드는 범위
 RECENT_SCAN = 200             # 제목 검색이 보기마다 함께 훑는 새것의 줄 수 — 검색 색인은 새 메일을 몇 시간 늦게 든다
@@ -93,7 +95,6 @@ class Start:
     word: str        # 사람 말
     screen: str      # 그 화면이 무엇을 채우나 — --help 의 지도
     takes: str       # 받는 unid 의 말 — 빈 글자면 unid 를 안 받는다
-    on_screen: bool = True   # 웹메일 편집 화면에서 짓나 — 참이면 화면 손(draft_send.js 의 STARTS)에 같은 이름의 줄이 있어야 선다
     unmeasured: str = ""     # 이 출발에서 회사 화면으로 아직 안 돌려 본 몫 — --help 가 「회사에서 안 쟀다」 로 낸다
 
 
@@ -111,7 +112,7 @@ class Change:
 # (new 는 inbox.save_draft, 나머지는 draft_send.js 의 STARTS · rebody). 인자의 거르기와 --help 의 지도가 다 이 표에서 선다.
 # 회사에서 잰 사실 없이 지은 몫은 unmeasured 칸에 적는다 — 잴 것은 references/SOURCES.md 「회사에서 잴 것」 이 든다
 DRAFT_STARTS = {
-    "new": Start("새 메일", "쓰기 화면의 [임시저장]과 같은 요청 — 웹메일 설정의 서명이 글 아래 붙는다", "", on_screen=False),
+    "new": Start("새 메일", "쓰기 화면의 [임시저장]과 같은 요청 — 웹메일 설정의 서명이 글 아래 붙는다", ""),
     "reply": Start("답장", "[답장] 화면 — 받는 사람(보낸 분) · Re: · 서명 · 인용을 화면이 채운다", "받은 · 보낸 메일"),
     "all": Start("전체답장", "[전체답장] 화면 — 보낸 분 · 받은 분 · 참조 전원과 Re: · 서명 · 인용을 화면이 채운다", "받은 · 보낸 메일"),
     "forward": Start("전달", "[전달] 화면 — 받는 사람을 비워 열고 Fwd: · 서명 · 인용 · 원래 첨부를 화면이 채운다", "받은 · 보낸 메일"),
@@ -119,7 +120,12 @@ DRAFT_STARTS = {
                    " 옮긴다. 인용 · 서명을 더 안 붙인다", "보낸 메일", unmeasured="옮긴 본문의 서식(<style>)을 지켜 저장하는 것"),
     "draft": Start("임시메일", "임시보관함 메일의 편집 화면 — 사람이 그 메일을 열어 두었으면 그 화면에서 고친다", "임시메일"),
 }
-ON_SCREEN = tuple(k for k, s in DRAFT_STARTS.items() if s.on_screen)   # 웹메일 편집 화면에서 짓는 출발 — 화면 손이 연다
+# 웹메일 편집 화면에서 짓는 출발 — 화면 손이 여는 출발(그 손의 STARTS 표의 열쇠)을 그 손의 글에서 읽어 이 표의 차례로 세운다. 화면 손에
+# 없는 출발은 쓰기 화면의 요청(inbox.save_draft)으로 짓는데, 그 길에는 원래 메일이 없어 unid 를 받는 출발은 못 선다(check_draft_args)
+STARTS_IN_HAND = re.compile(r"^const STARTS = \{\n(.*?)^\};", re.MULTILINE | re.DOTALL)
+START_KEY_IN_HAND = re.compile(r"^  (\w+):", re.MULTILINE)
+SCREEN_HAND_STARTS = frozenset(START_KEY_IN_HAND.findall(STARTS_IN_HAND.search(DRAFT_HAND_SOURCE).group(1)))
+ON_SCREEN = tuple(k for k in DRAFT_STARTS if k in SCREEN_HAND_STARTS)
 DRAFT_CHANGES = {
     "subject": Change(("subject",), tuple(DRAFT_STARTS), "제목 — 이 글로 간다. 답장 셋은 화면이 붙인 Re: · Fwd: 까지 갈린다"),
     "body": Change(("body_file", "html_file"), tuple(DRAFT_STARTS),
@@ -158,7 +164,7 @@ UNMEASURED_WORD = "회사에서 안 쟀다"   # 회사 화면으로 아직 안 �
 # 넣은 글을 감싼 div 의 id 머리 — 임시메일 고치기에서 화면 손(draft_send.js)이 이 자리만 갈아 끼운다. 그 손이 든 줄에서 읽는다 —
 # 옮겨 적으면 한쪽만 바뀐 날 새 메일의 글을 못 고친다
 TEXT_MARK_IN_HAND = re.compile(r"^const TEXT_MARK\s*=\s*'([^']+)'", re.MULTILINE)
-TEXT_MARK = TEXT_MARK_IN_HAND.search((HERE / DRAFT_HAND).read_text(encoding="utf-8")).group(1)
+TEXT_MARK = TEXT_MARK_IN_HAND.search(DRAFT_HAND_SOURCE).group(1)
 BODY_STYLE = "font-family:'맑은 고딕','Malgun Gothic',sans-serif;font-size:13pt;line-height:1.8"   # 넣은 글의 기본 모양 — 회사 메일의 본문 꼴
 SAVE_ROOT = "company-mail"    # 첨부를 받는 기본 자리 — 임시 폴더 아래
 IMAGES_DIR = "body-images"    # 본문 그림을 받는 자리 — 그 메일의 첨부 자리 아래
@@ -2124,6 +2130,9 @@ def check_draft_args(args) -> None:
     같은 글로 바꾸기 같은 인자의 꼴을 다 본다. 읽은 글 · 조각 · 첨부 · 받는 사람 주소는 ``args.inputs``(``DraftInput``)에 둔다 — 계획이
     받아 쓴다. 메일함을 봐야 아는 것(원래 메일이 어디 있나 · 주소록에 서나)은 짓는 쪽이 본다."""
     start = DRAFT_STARTS[args.start]
+    on_screen = args.start in ON_SCREEN
+    if start.takes and not on_screen:
+        raise Stop(EXIT_FAIL, f"{start.word}은 편집 화면에서 짓는데 화면 손({DRAFT_HAND})의 출발 표에 없다 — 설치를 다시 돌린다")
     if start.takes and not args.unid:
         raise Stop(EXIT_CONFIG, f"{start.word}은 {start.takes}의 unid 를 받는다 — draft {args.start} <unid>")
     if not start.takes and args.unid:
@@ -2139,18 +2148,18 @@ def check_draft_args(args) -> None:
         raise Stop(EXIT_CONFIG, "제목을 비울 수 없다")
     if args.start == "draft" and not given:
         raise Stop(EXIT_CONFIG, "고칠 것이 없다 — 바꿀 것을 하나는 준다(draft --help 의 지도)")
-    if not start.on_screen and not (args.subject or "").strip():
+    if not on_screen and not (args.subject or "").strip():
         raise Stop(EXIT_CONFIG, "제목이 없다 — --subject 로 준다")
     addresses = draft_addresses(args)
     to = addresses["to"] or getattr(args, "to_group", None)   # 받는 사람 칸에 들 것 — 사람이든 배포그룹이든
-    if not start.on_screen and not to:
+    if not on_screen and not to:
         raise Stop(EXIT_CONFIG, "받는 사람이 없다 — --to · --to-file · --to-group 으로 준다")
     if args.start == "forward" and not to:
         raise Stop(EXIT_CONFIG, "전달은 받는 사람을 --to · --to-group 으로 준다 — 웹메일 화면이 받는 사람을 비워 연다")
     if "to" in (args.replace or ()) and not to:
         raise Stop(EXIT_CONFIG, "받는 사람 칸은 비울 수 없다 — --replace to 에는 --to · --to-group 으로 사람을 준다")
     send_at_of(args)                                 # 예약 시각의 꼴 · 지난 시각 — 분 눈금은 화면의 값이라 저장하는 손이 가린다
-    body = read_body(args, "메일 글") if args.body_file or args.html_file or not start.on_screen else (None, "", False)
+    body = read_body(args, "메일 글") if args.body_file or args.html_file or not on_screen else (None, "", False)
     swaps = swaps_of(args)
     inserts = inserts_of(args)
     cuts = cuts_of(args)
@@ -2173,7 +2182,7 @@ def draft_addresses(args) -> dict[str, list[str]]:
 def attach_paths(args) -> list[str]:
     """붙일 파일들의 절대 경로 — 없는 파일 · 같은 이름 두 번이면 Stop. 편집 화면에서 붙일 것은 대용량(``inbox.DRAFT_ATTACH_BIG`` 넘음)도
     멈춘다 — 웹메일 임시저장이 안 든다."""
-    on_screen = DRAFT_STARTS[args.start].on_screen
+    on_screen = args.start in ON_SCREEN
     out: list[str] = []
     for raw in args.attach or ():
         path = pathlib.Path(raw).expanduser().resolve()
@@ -2403,7 +2412,7 @@ def cmd_draft(args, inbox):
         print(f"문서함 첨부: 저장할 때 문서 {len(ecm_keys(args))} 개의 지금 판을 가리키는 쪽지를 문서함에서 받아 붙인다 — 미리 보기는 쪽지를 안 짓는다")
     elif args.attach_ecm:
         args.inputs = args.inputs._replace(attach=[*args.inputs.attach, *ecm_notes(args, box)])
-    if DRAFT_STARTS[args.start].on_screen:
+    if args.start in ON_SCREEN:
         return draft_on_screen(args, box, inbox)
     return draft_new(args, box, inbox)
 

@@ -41,6 +41,14 @@ function Get-WordOutline {
     return @($heads | Sort-Object Start)
 }
 
+function Get-WordTablePages {
+    <# 겉 표(본문의 Document.Tables — 표 · 글상자 안의 표는 안 든다)마다 그 표가 시작하는 쪽 — 문서 차례. 표 첫 자리의 접힌 범위에 쪽을
+       묻는다(표 범위 통째에 물으면 끝 쪽이 온다). 쪽 수를 센 뒤라 레이아웃을 다시 안 한다. 못 물으면 빈 열 — 표 목록의 쪽 칸이 「?」 다. 조회(문서) #>
+    param($Doc)
+    try { return @(foreach ($t in $Doc.Tables) { $at = [int]$t.Range.Start; [int]$Doc.Range($at, $at).Information($WD_PAGE_NUMBER) }) }
+    catch { return @() }
+}
+
 function Get-WordPageBound {
     <# 쪽 $Page 의 자리 — 그 쪽 첫 자리와 다음 쪽 첫 자리(끝 쪽은 문서 끝). 조회(문서). 내는 것: @{ Page; Start; End } #>
     param($Doc, [int]$Page, [int]$Pages)

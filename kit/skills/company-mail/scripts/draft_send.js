@@ -24,8 +24,8 @@
 //   node draft_send.js show <unid>                    임시메일 하나를 쓰는 사람의 Edge 에 편집 화면으로 띄워 둔다 — 사람이 거기서
 //                                                     [보내기]를 누른다. 열린 화면이 있으면 그 탭을 앞으로 올리기만 한다
 //   환경변수 EDGE_DEBUG_PORT(사내 세션이 사는 Edge 의 포트 — 읽는 자리와 기본값은 ep-login 의 Edge 줄) · MAIL_SERVER(필수 · http://<메일 서버>) · MAILBOX_DB(필수 · 02/mail2/<번호>.nsf 꼴) —
-//   뒤의 둘은 부르는 쪽(mail.py)이 메일함 주소에서 뽑아 준다. require 로 실으면 아무것도 안 돌고 본문 짓는 함수(rebody)와 출발 표(STARTS)만
-//   내준다 — 출발 표의 이름은 mail.py 의 DRAFT_STARTS 가운데 편집 화면에서 짓는 것(ON_SCREEN)과 같아야 한다. Edge 에 붙는 줄과 Edge 의 답 하나의 시한은 형제 스킬 ep-login 의
+//   뒤의 둘은 부르는 쪽(mail.py)이 메일함 주소에서 뽑아 준다. require 로 실으면 아무것도 안 돌고 본문 짓는 함수(rebody)만
+//   내준다. 출발 표(STARTS)의 열쇠는 mail.py 가 이 파일의 글에서 읽어 편집 화면 출발(ON_SCREEN)로 쓴다. Edge 에 붙는 줄과 Edge 의 답 하나의 시한은 형제 스킬 ep-login 의
 //   scripts/edge_cdp.js 를 싣는다 — 멈춘 탭은 그 시한에 종료 1 이다
 //
 // 어느 화면에서 보내나
@@ -544,7 +544,8 @@ async function putFiles(cdp, ed, ev, paths, asked) {
 
 // 출발 — 어느 화면에서 시작하나. 손가락 하나가 한 줄이다: open 은 그 화면을 연다 · fresh 는 화면이 새 문서를 지었나(저장하면 새
 // 임시메일이 선다) · body 는 ops.body 가 설 자리(rebody 의 place) · styles 는 받은 unid 의 저장된 본문 <style> 을 지켜 저장하나 — 본문이
-// 그 메일의 것인 출발만 그렇다(답장 · 전달의 원래 메일은 인용이라 그 서식을 새 메일 전체에 걸지 않는다)
+// 그 메일의 것인 출발만 그렇다(답장 · 전달의 원래 메일은 인용이라 그 서식을 새 메일 전체에 걸지 않는다).
+// mail.py 가 이 표의 열쇠를 글에서 읽는다 — 「const STARTS = {」 줄 · 두 칸 들여 쓴 「이름:」 줄 · 맨 앞의 「};」 줄의 꼴을 지킨다
 const STARTS = {
   reply: {open: (cdp, unid) => openReplyEditor(cdp, unid, 'Reply'), fresh: true, body: 'top'},
   all: {open: (cdp, unid) => openReplyEditor(cdp, unid, 'AllReply'), fresh: true, body: 'top'},
@@ -682,5 +683,5 @@ if (require.main === module) {
   main().then(out => { console.log(JSON.stringify(out)); process.exit(EXIT.OK); })
     .catch(e => { console.log(JSON.stringify({error: e.message, ...(e.extra || {})})); process.exit(e.code ?? EXIT.FAIL); });
 } else {
-  module.exports = {rebody, STARTS};
+  module.exports = {rebody};
 }

@@ -29,7 +29,8 @@ ADR_GEN=""
 #   패턴에 안 걸리고 `[ -f ]` 도 거짓이라 **한 줄도 안 말하고 빠진다.** 우리 문서는 한국어라
 #   그 이름이 드물지 않다 — 실측 2026-09-11: 한 형제 저장소에 그런 이름의 `.md` 가 322개였고,
 #   같은 위반을 ASCII 이름이면 막고 한글 이름이면 통과했다.
-staged_adr="$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM |
+# 지운 결정 파일도 든다 — 결정을 지워도 색인이 낡는다(옮김은 떠난 자리와 새 자리로 갈라 든다).
+staged_adr="$(git -c core.quotePath=false diff --cached --name-only --no-renames |
               grep -E "^$DEC/[0-9]{4}-.*\.md$" || true)"
 [ -n "$staged_adr" ] || exit 0
 
