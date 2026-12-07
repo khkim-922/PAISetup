@@ -6,7 +6,7 @@
 #   .\install.ps1 -DevTools          기록에 남은 위 끔을 되돌려 git·python·gh 를 깐다
 #   .\install.ps1 -PersonalFor claude,codex,agy,copilot  제작자의 규범·룰·스킬을 그 도구에 (고른 것만 ·
 #                                  설정 저장소를 넣었으면 그 저장소의 것이 간다)
-#   .\install.ps1 -WithPersonalConfig  위를 Claude 에만 (기존 자동 실행 기록이 드는 칸 — 아래 「옛 제작자 칸」)
+#   .\install.ps1 -WithPersonalConfig  위를 Claude 에만 (기존 설치본의 단일 칸)
 #   .\install.ps1 -NoLaunch          끝에 창을 안 띄운다 (기본은 띄운다)
 #   나머지 칸은 `param` 바로 위의 칸별 설명이 든다.
 #
@@ -109,14 +109,6 @@ $Planted = @{}
 $StepFaults = [ordered]@{}
 # 끝 검증의 칸 목록 — 「검증」 칸이 채우고, 「설정 저장소」 걸음이 당김을 막은 손질을 알림 칸으로 더한다. 칸 경계 밖에서 비워 둔다 — 검증이 첫 칸 앞에서 멎으면 빈 값이 끝 셈에서 빨간 칸 하나로 읽힌다.
 $checks = @()
-
-# ── 옛 제작자 칸으로 창 없이 불리면 — 설치는 그대로 가고, 끝나면 한 번만 알린다 ──────────
-# 호환 자동 실행 기록(`autorun.args`)은 `-WithPersonalConfig` 하나를 담고, 자동 실행은 그 기록을 읽어 설치를 부른다.
-#   이 몸통을 창 없이(`-Yes`) 부른다. 그 칸은 Claude 로 읽고(「준비」의 「제작자 세트를 받을 도구」) 설치를 멈추지 않는다 —
-#   자동 실행은 조용히 올리려고 있는 것이라, 고를 때까지 세우면 올림이 멎고 로그온마다 창이 뜬다. 대신 끝에서 기록을 새 꼴로
-#   쓰고(「마무리」의 「회차를 넘기는 기록」) 설치 창을 한 번 띄운다(「옛 제작자 칸을 이어받은 판의 마무리」). 창이 부르는 판은
-#   `-PersonalFor` 로 넘기므로 여기 안 걸린다.
-$PersonalUpgrade = [bool]($Yes -and $WithPersonalConfig -and -not $PersonalFor -and -not $Describe)
 
 # ── 이 배포본의 판 — **진본은 곁의 `VERSION` 한 줄이고 릴리스 태그가 그 값에서 난다.** ──
 # 창(`install.ui.ps1`)도 같은 파일을 같은 꼴로 읽는다 — 무인 실행(autorun)에는 창이 없어 넘겨받을 수 없다. 없으면 빈 값으로
@@ -3049,37 +3041,15 @@ if ($NoLaunch) {
   Write-Host "  ! 프로그램 실행 단계에서 오류 — $(Say-Why $_)" -ForegroundColor Yellow
 }
 
-# ── 옛 제작자 칸을 이어받은 판의 마무리 — 알림 창을 한 번 띄운다 ──────────
-# 기록은 「회차를 넘기는 기록」 칸이 이미 새 꼴(`personal=claude`)로 썼다 — 다음 회차는 기존 칸으로 안 와 다시 안 묻는다.
-# 창은 기다리지 않는다 — 따로 띄우고 이 몸통은 끝난다. 닫으면 그대로(Claude), 고르고 누르면 그 선택이 새 기록이 된다.
-# 알림 창을 띄웠나(`$noticeShown`) — 그 창이 닫힐 때 「제공기능」을 열므로 아래 「제공기능」 칸이 안 연다.
-$noticeShown = $false
-# 밤 자동 실행은 창을 안 띄운다. 그 회차가 새 형식의 기록을 쓰면 알림도 뜨지 않는다 —
-#   호환 자동 실행은 이 기록으로 기본 선택을 이어받는다.
-if ($PersonalUpgrade -and -not $NightRun -and -not $Only) {
-  $uiScript = Join-Path $Here 'install.ui.ps1'
-  if (Test-Path -LiteralPath $uiScript) {
-    try {
-      Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
-                                                              ('"' + $uiScript + '"'), '-PersonalNotice') | Out-Null
-      $noticeShown = $true
-      Write-Host '  제작자 칸이 도구별 선택으로 바뀜 — 이전 선택을 Claude 로 이어받아 설치했고, 바꿀 수 있도록 설치 창을 한 번 열었습니다' -ForegroundColor Yellow
-    } catch {
-      Write-Host "  ! 알림 창을 열지 못함 — $(Say-Why $_). 바꾸려면 설치 창을 열어 제작자 칸을 선택하세요" -ForegroundColor Yellow
-    }
-  }
-}
-
 # ── 「제공기능」 — 처음 까는 PC 에서 설치 끝에 한 번 연다 ──────────
-# 설치 창 · 콘솔 · 로그온 자동 실행 어느 판이든 같다 — 창의 「제공기능」 링크는 다시 볼 때의 길로 남는다. 옛 제작자 칸 알림 창을 띄운
-#   판은 그 창이 연다(위 `$noticeShown`).
+# 설치 창 · 콘솔 · 로그온 자동 실행 어느 판이든 같다 — 창의 「제공기능」 링크는 다시 볼 때의 길로 남는다.
 # ⚠ **무엇을 던져도 설치를 못 끝낸다** — 안내 페이지는 덤이다(「연다」 칸과 같은 규율).
 # 밤 자동 실행은 열지도 적지도 않는다 — 적으면 그 판을 본 것으로 남아 다음 로그온 · 설치 창이 안 연다.
 if ($NightRun) {
   Write-Host '  제공기능 — 야간 자동 실행이라 열지 않음 (이 PC 에서 아직 열지 않았다면 다음 로그온이나 설치 창에서 엽니다)'
 } elseif (-not $Only) {   # 바꾸기는 지난 설치 기록이 선 PC 에서만 돈다 — 첫 설치가 아니다
   try {
-    $featHow = Open-FeaturesOnce $DistVersion $noticeShown `
+    $featHow = Open-FeaturesOnce $DistVersion $false `
                                  (Join-Path (Join-Path $env:LOCALAPPDATA 'Claude Code Setup') 'features.major') (Join-Path $Here 'features.html')
     switch ($featHow) {
       'opened' { Write-Host "  제공기능 — 이 PC 의 첫 설치라 브라우저로 엶 (다시 보려면 설치 창의 「제공기능」 링크)" -ForegroundColor Green }

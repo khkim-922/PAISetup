@@ -16,15 +16,14 @@
 #   없고, 창이 화면 배율을 알아(시스템 DPI 인식) 125 · 150 % 에서 윈도가 늘려 흐리게 하지 않는다. 옛 윈도 폼 창은 배율을 몰라
 #   (잰 DPI 인식 0) 늘려 그려졌다(PAISetup #52).
 
-# 사람이 칠 것이 아닌 스위치 셋:
+# 사람이 칠 것이 아닌 스위치 둘:
 #   `-NoConsole` — 「이 프로세스에는 보여 줄 콘솔이 없다」는 상태. 이 파일이 제 자신을 숨김으로 다시 띄울 때와 `Setup.exe` 가
 #     띄울 때(그쪽은 처음부터 콘솔을 안 붙인다) 넘긴다. 아래 「검은 창을 없애는 자리」가 읽는다.
 #     ⚠ **사건이 아니라 상태로 묻는다.** 「다시 띄워졌나」로 물으면 exe 갈래가 그 물음에 안 걸려 콘솔이 없는데도 한 번 더
 #       띄운다 — 창은 하나만 뜨니 안 보이고 0.5 초만 조용히 샌다.
 #   `-Unattended` — 로그온 자동 실행이 새 판의 `Setup.exe` 를 푸는 자로만 쓸 때 넘긴다. 아래 「무인 갈래」가 든다.
-#   `-PersonalNotice` — 몸통이 옛 제작자 칸을 이어받아 설치한 뒤 이 창을 한 번 띄울 때 넘긴다. 파일 끝 알림이 든다.
 param([switch]$NoDevTools, [switch]$WithPersonalConfig, [string]$PersonalFor, [switch]$NoUpgrade, [switch]$NoConsole, [switch]$Unattended,
-      [switch]$PersonalNotice, [switch]$DevTools)
+      [switch]$DevTools)
 
 $ErrorActionPreference = 'Stop'
 # ⚠ **콘솔 인코딩은 던지게 두지 않는다.** 출력이 파일로 돌려진 채 뜨면 그 줄이 걸릴 수 있고, 위 `Stop` 이 그 자리에서
@@ -80,8 +79,7 @@ if ($Unattended) { exit 0 }
 #   안 샌다.
 # ⚠ **켠 스위치 · 빈 값이 아닌 것만 넣는다** — Windows PowerShell 5.1 의 `-File` 은 `-NoDevTools:False` 를 스위치로 못 바꾸고
 #   (인자 변환 오류), 빈 `-PersonalFor` 는 값이 떨어져 「인자가 없다」로 진다 — 둘 다 받는 쪽이 아예 안 뜬다.
-# 사람이 칠 것이 아닌 셋(`-NoConsole` · `-Unattended` · `-PersonalNotice`)은 안 든다 — 이 프로세스의 상태 · 한 번만 띄우는 알림이라
-#   받는 자리마다 따로 정한다.
+# 사람이 칠 것이 아닌 둘(`-NoConsole` · `-Unattended`)은 안 든다 — 이 프로세스의 상태라 받는 자리마다 따로 정한다.
 $PassArgs = @(
   if ($NoDevTools)         { '-NoDevTools' }
   if ($DevTools)           { '-DevTools' }
@@ -95,8 +93,8 @@ $PassArgs = @(
 #   사람은 「화면이 뜨는 줄 알았는데 왜」에서 멈춘다.
 $uiOk = $true
 try {
-  # ⚠ **STA 가 아니면 화면을 안 세운다** — WPF 창은 STA 실에서만 선다. 이 파일을 띄우는 셋(`install.cmd` · `Setup.exe` · 몸통의 알림
-  #   띄우기)은 다 `powershell -File` 이라 Windows PowerShell 5.1 의 기본값 STA 로 서지만, `-MTA` 로 불린 판에서 창을 지으면 그 자리에서
+  # ⚠ **STA 가 아니면 화면을 안 세운다** — WPF 창은 STA 실에서만 선다. 이 파일을 띄우는 둘(`install.cmd` · `Setup.exe`)은 다
+  #   `powershell -File` 이라 Windows PowerShell 5.1 의 기본값 STA 로 서지만, `-MTA` 로 불린 판에서 창을 지으면 그 자리에서
   #   던지고 사람은 아무것도 못 본다 — 그 판은 아래 콘솔 갈래로 간다.
   if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { throw 'STA 가 아닌 셸이다' }
   Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase -ErrorAction Stop
@@ -146,7 +144,6 @@ function Quote-Argv([string[]]$Argv) {
 # ⚠ **숨었나는 `Visible` 로 잰다 — `WindowState` 가 아니다.** 숨은 창도 `Normal` 이라 그 값으로 재면 초록으로 읽힌다.
 if (-not $NoConsole) {
   $again = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $MyInvocation.MyCommand.Path, '-NoConsole') + $PassArgs
-  if ($PersonalNotice) { $again += '-PersonalNotice' }
   try {
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName         = (Get-Process -Id $PID).Path     # 지금 나를 돌린 그 파워셸
@@ -932,11 +929,9 @@ function Open-Thing([string]$Path, [string]$What, [switch]$Folder, [switch]$Page
 # 이 판에서 바뀐 것 — 그 판의 릴리스 노트(결정 0099). 판마다 바뀐 것은 판마다 낡으므로 「제공기능」 페이지에 안 적고 릴리스가 든다.
 #   주소는 값 파일의 `#update-repo` 와 곁의 `VERSION` 에서 짓는다 — 이 파일에 저장소를 안 박는다. 둘 중 하나가 없으면 링크를 안
 #   세운다 — 못 짓는 주소를 열게 두지 않는다.
-# 알약은 판을 다 든 릴리스 목록을 연다 — 이 판만이 아니라 앞뒤 판에서 무엇이 바뀌었나를 한 자리에서 본다. 판 하나의 노트(`$ReleasePage`)는
-#   옛 제작자 칸 알림이 「이 판에서 바뀐 것」으로 쓴다. 저장소를 모르면 알약은 제자리에서 잠그고 까닭을 단다(결정 0167 의 한 판).
-$ReleasePage = $null
+# 알약은 판을 다 든 릴리스 목록을 연다 — 이 판만이 아니라 앞뒤 판에서 무엇이 바뀌었나를 한 자리에서 본다. 저장소를 모르면 알약은
+#   제자리에서 잠그고 까닭을 단다(결정 0167 의 한 판).
 $relRepo = Read-Directive $EnvPath 'update-repo'
-if ($relRepo -and $DistVersion) { $ReleasePage = "https://github.com/$relRepo/releases/tag/v$DistVersion" }
 $ReleaseList = if ($relRepo) { "https://github.com/$relRepo/releases" } else { $null }
 $lnkNews = Get-El 'LnkNews'
 if ($ReleaseList) {
@@ -1746,25 +1741,7 @@ $script:upTimer.Add_Tick({
 
 # 닫기는 `IsCancel` 하나로 닫는다 — 클릭에서 또 닫으면 `ShowDialog` 의 취소 명령이 한 번 더 닫아 「멈추고 닫을까요」가 두 번 뜬다
 
-# 몸통이 옛 제작자 칸(`-WithPersonalConfig`)을 이어받아 설치한 뒤 이 창을 `-PersonalNotice` 로 한 번 띄운 판 — 무엇이 바뀌었나를
-#   먼저 알린다(몸통 끝의 「옛 제작자 칸을 이어받은 판의 마무리」 · 결정 0099). 몸통의 그 칸을 걷을 때 같이 걷는다.
-function Show-PersonalNotice {
-  $ans = [Windows.MessageBox]::Show($F,
-    ('이번 버전부터 제작자의 규범 · 룰 · 스킬을 도구별로 선택합니다 — Claude · Codex · agy.' + [Environment]::NewLine + [Environment]::NewLine +
-     '자동 실행이 이전 선택을 Claude 로 이어받아 방금 설치했습니다. 그대로 두려면 이 창을 닫으면 됩니다 — 다시 묻지 않습니다.' +
-     [Environment]::NewLine + [Environment]::NewLine +
-     '바꾸려면 「자세히 설정」의 「규범 · 룰 · 스킬을 받을 모델」을 선택하고 [설치 시작]을 누르세요. 이전 선택은 agy 를 함께 고른 PC 의 ' +
-     'agy 에도 규범을 설치했는데, 이번 설치에서 그것은 백업 위치로 옮겨졌습니다 — agy 에서도 쓰려면 agy 항목을 켜세요.' + [Environment]::NewLine + [Environment]::NewLine +
-     '주로 쓰는 도구에만 켜면 가끔 맡기는 도구는 더 가볍게 실행됩니다. 무엇이 설치되는지는 이 창을 닫으면 열리는 「제공기능」 페이지에 있습니다.' +
-     $(if ($ReleasePage) { [Environment]::NewLine + [Environment]::NewLine + '이 버전의 변경 내역을 릴리스 노트에서 자세히 볼까요?' } else { '' })),
-    $AppName, $(if ($ReleasePage) { 'YesNo' } else { 'OK' }), 'Information')
-  if ($ReleasePage -and $ans -eq 'Yes') { try { Start-Process -FilePath $ReleasePage | Out-Null } catch { } }
-  # 「제공기능」도 같이 연다(결정 0099) — 못 열면 창의 링크가 그대로 남는다
-  $featPage = Join-Path $Here 'features.html'
-  if (Test-Path -LiteralPath $featPage) { try { Open-InBrowser $featPage } catch { } }
-}
-
-# 처음 그려진 뒤 한 번 — 새 판 묻기를 집는 타이머를 켜고, 빈 칸으로 손을 보내고, 알림 판이면 알린다.
+# 처음 그려진 뒤 한 번 — 새 판 묻기를 집는 타이머를 켜고, 빈 칸으로 손을 보낸다.
 $script:shown = $false
 $F.Add_ContentRendered({
   if ($script:shown) { return }
@@ -1775,7 +1752,6 @@ $F.Add_ContentRendered({
   if ($tUrl -and $tUrl.IsEnabled -and -not $tUrl.Text.Trim())     { [void]$tUrl.Focus() }
   elseif ($tKey -and $tKey.IsEnabled -and -not $tKey.Text.Trim()) { [void]$tKey.Focus() }
   else { [void]$bGo.Focus() }
-  if ($PersonalNotice) { Show-PersonalNotice }
 })
 Sync-PersonalBoxes    # 제작자 칸의 켜짐을 제품 칸 첫 상태에 맞춘다
 Sync-PersonalSource   # 출처 줄 · 접힌 머리의 한 줄을 저장소 칸 첫 값에 맞춘다
