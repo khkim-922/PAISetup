@@ -115,28 +115,20 @@ if ($PickKeys -contains 'codex') {
     # Codex 훅을 config.toml 에 병합한다
     # 남기는 이름 — 없음
     function Sync-CodexHooks {
-    $codexHookLog = [IO.Path]::GetTempFileName()
-    try {
-      $codexHookRc = Invoke-Logged 'python' @('-X', 'utf8', $codexHookPlant, '--config', $CodexCfg, '--example', $codexHookExample) $codexHookLog
-      $codexHookOut = @(Get-Content -LiteralPath $codexHookLog -ErrorAction SilentlyContinue |
-                        ForEach-Object { "$_".Trim() } | Where-Object { $_ })
-      if ($codexHookRc -ne 0) {
-        Write-Host '  ! Codex 훅 병합 실패 — config.toml 은 그대로입니다. 마지막 출력:' -ForegroundColor Red
-        Show-Log $codexHookLog
-        $Fails.Add('Codex 훅 (config.toml 병합 실패)')
+    $codexHook = Invoke-SeedAdapter $codexHookPlant @('--config', $CodexCfg, '--example', $codexHookExample) '  ! Codex 훅 병합 실패 — config.toml 은 그대로입니다. 마지막 출력:'
+    if ($codexHook.Failed) {
+      $Fails.Add('Codex 훅 (config.toml 병합 실패)')
+    } else {
+      $skipped = @($codexHook.Said | Where-Object { $_ -like 'SKIP=*' })
+      if ($skipped.Count) {
+        Write-Host "  ! Codex 훅 — 알아볼 수 없는 형식의 이벤트는 변경하지 않음: $($skipped -join ' ')" -ForegroundColor Yellow
+      } elseif ($codexHook.Said -contains 'CHANGED=1') {
+        Write-Host '  Codex 훅 — 씨앗 예시(codex-hooks.example.toml)의 훅을 config.toml 에 등록함' -ForegroundColor Green
+        Write-AdapterBackup $codexHook.Said
       } else {
-        $skipped = @($codexHookOut | Where-Object { $_ -like 'SKIP=*' })
-        if ($skipped.Count) {
-          Write-Host "  ! Codex 훅 — 알아볼 수 없는 형식의 이벤트는 변경하지 않음: $($skipped -join ' ')" -ForegroundColor Yellow
-        } elseif ($codexHookOut -contains 'CHANGED=1') {
-          Write-Host '  Codex 훅 — 씨앗 예시(codex-hooks.example.toml)의 훅을 config.toml 에 등록함' -ForegroundColor Green
-          $codexHookBak = @($codexHookOut | Where-Object { $_ -like 'BACKUP=*' }) | Select-Object -First 1
-          if ($codexHookBak) { Write-Host "     변경 전 파일은 $($codexHookBak.Substring(7)) 에 백업함" }
-        } else {
-          Write-Host '  Codex 훅 — 이미 등록됨'
-        }
+        Write-Host '  Codex 훅 — 이미 등록됨'
       }
-    } finally { Remove-Item -LiteralPath $codexHookLog -ErrorAction SilentlyContinue }
+    }
     }
     . Sync-CodexHooks
     # ── 신뢰 — Codex 를 고르면 우리 훅에 신뢰까지 적는다 ──
@@ -153,19 +145,14 @@ if ($PickKeys -contains 'codex') {
       Write-Host '  ! Codex 훅 신뢰 — 씨앗에 신뢰 등록 도구가 없어 등록하지 못함' -ForegroundColor Red
       $Fails.Add('Codex 훅 신뢰 (씨앗 없음)')
     } else {
-      $codexTrustLog = [IO.Path]::GetTempFileName()
-      try {
-        $codexTrustRc = Invoke-Logged 'python' @('-X', 'utf8', $codexTrustPlant, 'trust', '--example', $codexHookExample) $codexTrustLog
-        $codexTrustOut = @(Get-Content -LiteralPath $codexTrustLog -Encoding UTF8 -ErrorAction SilentlyContinue |
-                           ForEach-Object { "$_".Trim() } | Where-Object { $_ })
-      } finally { Remove-Item -LiteralPath $codexTrustLog -ErrorAction SilentlyContinue }
-      $codexTrustNow = @($codexTrustOut | Where-Object { $_ -like 'TRUSTED_NOW=*' })
+      $codexTrust = Invoke-SeedAdapter $codexTrustPlant @('trust', '--example', $codexHookExample) ''
+      $codexTrustNow = @($codexTrust.Said | Where-Object { $_ -like 'TRUSTED_NOW=*' })
       if ($codexTrustNow.Count) { Write-Host "  Codex 훅 신뢰 — 등록함 (훅 $($codexTrustNow.Count)개)" -ForegroundColor Green }
-      if ($codexTrustRc -eq 0) {
+      if ($codexTrust.Rc -eq 0) {
         if (-not $codexTrustNow.Count) { Write-Host '  Codex 훅 신뢰 — 이미 등록됨' }
       } else {
-        $codexTrustWhy = @($codexTrustOut | Where-Object { $_ -like 'UNMEASURED=*' -or $_ -like 'ERROR=*' }) | Select-Object -Last 1
-        Write-Host "  ! Codex 훅 신뢰 — 등록하지 못함 ($(if ($codexTrustWhy) { $codexTrustWhy } else { "종료 코드 $codexTrustRc" })). Codex 를 열어 새 훅을 한 번 신뢰해 주세요" -ForegroundColor Red
+        $codexTrustWhy = @($codexTrust.Said | Where-Object { $_ -like 'UNMEASURED=*' -or $_ -like 'ERROR=*' }) | Select-Object -Last 1
+        Write-Host "  ! Codex 훅 신뢰 — 등록하지 못함 ($(if ($codexTrustWhy) { $codexTrustWhy } else { "종료 코드 $($codexTrust.Rc)" })). Codex 를 열어 새 훅을 한 번 신뢰해 주세요" -ForegroundColor Red
         $Fails.Add('Codex 훅 신뢰 (등록 실패)')
       }
     }
@@ -200,23 +187,15 @@ if ($hostAgy) {
     Write-Host '  ! agy 훅 — python 이 실행되지 않아 등록하지 않음' -ForegroundColor Red
     $Fails.Add('agy 훅 (python 없음)')
   } else {
-    $agyHookLog = [IO.Path]::GetTempFileName()
-    try {
-      $agyHookRc = Invoke-Logged 'python' @('-X', 'utf8', $agyHookPlant, 'install', '--config', $AgyHooksCfg) $agyHookLog
-      $agyHookOut = @(Get-Content -LiteralPath $agyHookLog -ErrorAction SilentlyContinue |
-                      ForEach-Object { "$_".Trim() } | Where-Object { $_ })
-      if ($agyHookRc -ne 0) {
-        Write-Host '  ! agy 훅 — 등록 실패 · hooks.json 은 그대로입니다. 마지막 출력:' -ForegroundColor Red
-        Show-Log $agyHookLog
-        $Fails.Add('agy 훅 (hooks.json 병합 실패)')
-      } elseif ($agyHookOut -contains 'CHANGED=1') {
-        Write-Host '  agy 훅 — 씨앗 연결 도구(agy-hooks.py)의 훅을 hooks.json 에 등록함' -ForegroundColor Green
-        $agyHookBak = @($agyHookOut | Where-Object { $_ -like 'BACKUP=*' }) | Select-Object -First 1
-        if ($agyHookBak) { Write-Host "     변경 전 파일은 $($agyHookBak.Substring(7)) 에 백업함" }
-      } else {
-        Write-Host '  agy 훅 — 이미 등록됨'
-      }
-    } finally { Remove-Item -LiteralPath $agyHookLog -ErrorAction SilentlyContinue }
+    $agyHook = Invoke-SeedAdapter $agyHookPlant @('install', '--config', $AgyHooksCfg) '  ! agy 훅 — 등록 실패 · hooks.json 은 그대로입니다. 마지막 출력:'
+    if ($agyHook.Failed) {
+      $Fails.Add('agy 훅 (hooks.json 병합 실패)')
+    } elseif ($agyHook.Said -contains 'CHANGED=1') {
+      Write-Host '  agy 훅 — 씨앗 연결 도구(agy-hooks.py)의 훅을 hooks.json 에 등록함' -ForegroundColor Green
+      Write-AdapterBackup $agyHook.Said
+    } else {
+      Write-Host '  agy 훅 — 이미 등록됨'
+    }
   }
 } else {
   # 안 골랐으면 우리 이름(`paisetup-…`)의 항목만 걷는다 — 어댑터의 걷기 판. 고치기 전 원본을 떠 두는 손은 곁의 Codex 병합기라
@@ -470,24 +449,15 @@ if ($PickKeys -contains 'copilot') {
     Write-Host '  ! Copilot 훅 — python 이 실행되지 않아 등록하지 않음' -ForegroundColor Red
     $Fails.Add('Copilot 훅 (python 없음)')
   } else {
-    $copilotHookLog = [IO.Path]::GetTempFileName()
-    try {
-      $copilotHookRc = Invoke-Logged 'python' @('-X', 'utf8', $copilotHookPlant, 'install', '--config', $CopilotCfg) $copilotHookLog
-      $copilotHookOut = @(Get-Content -LiteralPath $copilotHookLog -Encoding UTF8 -ErrorAction SilentlyContinue |
-                          ForEach-Object { "$_".Trim() } | Where-Object { $_ })
-      $copilotHookWhy = @($copilotHookOut | Where-Object { $_ -like 'ERROR=*' }) | Select-Object -First 1
-      if ($copilotHookRc -ne 0 -or $copilotHookWhy) {
-        Write-Host "  ! Copilot 훅 — 등록 실패 · settings.json 은 그대로입니다$(if ($copilotHookWhy) { " ($($copilotHookWhy.Substring('ERROR='.Length)))" }). 마지막 출력:" -ForegroundColor Red
-        Show-Log $copilotHookLog
-        $Fails.Add('Copilot 훅 (settings.json 병합 실패)')
-      } elseif ($copilotHookOut -contains 'CHANGED=1') {
-        Write-Host '  Copilot 훅 — 씨앗 연결 도구(copilot-hooks.py)의 훅을 settings.json 에 등록함' -ForegroundColor Green
-        $copilotHookBak = @($copilotHookOut | Where-Object { $_ -like 'BACKUP=*' }) | Select-Object -First 1
-        if ($copilotHookBak) { Write-Host "     변경 전 파일은 $($copilotHookBak.Substring('BACKUP='.Length)) 에 백업함" }
-      } else {
-        Write-Host '  Copilot 훅 — 이미 등록됨'
-      }
-    } finally { Remove-Item -LiteralPath $copilotHookLog -ErrorAction SilentlyContinue }
+    $copilotHook = Invoke-SeedAdapter $copilotHookPlant @('install', '--config', $CopilotCfg) '  ! Copilot 훅 — 등록 실패 · settings.json 은 그대로입니다@ERR@. 마지막 출력:'
+    if ($copilotHook.Failed) {
+      $Fails.Add('Copilot 훅 (settings.json 병합 실패)')
+    } elseif ($copilotHook.Said -contains 'CHANGED=1') {
+      Write-Host '  Copilot 훅 — 씨앗 연결 도구(copilot-hooks.py)의 훅을 settings.json 에 등록함' -ForegroundColor Green
+      Write-AdapterBackup $copilotHook.Said
+    } else {
+      Write-Host '  Copilot 훅 — 이미 등록됨'
+    }
   }
 } elseif ($PickHeld -notcontains 'copilot') {
   # 안 골랐으면 우리 항목(인자에 `copilot-hooks.py` 가 선 것)만 걷는다 — 어댑터의 걷기 판. 고치기 전 원본을 떠 두는 손은 곁의 Codex

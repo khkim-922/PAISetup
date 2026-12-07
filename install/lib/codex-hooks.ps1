@@ -1,4 +1,33 @@
-﻿#region 도구별 · Codex · agy 훅 — 고르지 않은 도구에서 우리 훅을 걷는다
+﻿#region 도구별 · Codex · agy 훅 — 씨앗의 파이썬 어댑터를 부르는 손가락 · 고르지 않은 도구에서 우리 훅을 걷는다
+
+# 씨앗의 파이썬 어댑터(Codex 병합기 · 훅 신뢰 · agy · Copilot 훅 어댑터)를 한 번 부르고 그 말을 읽는다. 어댑터는 `KEY=값` 줄
+#   (`CHANGED=1` · `BACKUP=` · `SKIP=` · `ERROR=` · `SET=` · `UNSET=` · `KEPT=` · `TRUSTED_NOW=` · `UNMEASURED=`)로 말하고, 그 약속은 씨앗 쪽
+#   어댑터의 머리말이 든다 — 줄을 어떻게 읽나는 부르는 쪽이 정한다.
+# 받는 것 — 어댑터 파일 · 그 인자 · 진 판에 찍을 빨간 줄(`$FailSay` — `@RC@` 자리에 종료 값이, `@ERR@` 자리에 ` (ERROR= 의 값)` 이
+#   들어간다 · 비면 안 찍는다).
+# 내는 것 — @{ Rc = 종료 값; Said = 다듬은 빈 줄 없는 줄들; Failed = 종료 값이 0 이 아니거나 `ERROR=` 줄이 섰나 }. 진 판에 `$FailSay` 를
+#   주었으면 그 줄 뒤에 기록의 마지막 줄을 보인다(`Show-Log`). 실패를 `$Fails` 에 세는 것은 부르는 쪽이다 — 칸마다 이름이 다르다.
+# 기록 파일은 여기서 짓고 지운다.
+function Invoke-SeedAdapter([string]$Adapter, [string[]]$AdapterArgs, [string]$FailSay) {
+  $log = [IO.Path]::GetTempFileName()
+  try {
+    $rc = Invoke-Logged 'python' (@('-X', 'utf8', $Adapter) + $AdapterArgs) $log
+    $said = @(Get-Content -LiteralPath $log -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+    $err = @($said | Where-Object { $_ -like 'ERROR=*' }) | Select-Object -First 1
+    $failed = ($rc -ne 0 -or [bool]$err)
+    if ($failed -and $FailSay) {
+      Write-Host $FailSay.Replace('@RC@', "$rc").Replace('@ERR@', $(if ($err) { " ($($err.Substring('ERROR='.Length)))" } else { '' })) -ForegroundColor Red
+      Show-Log $log
+    }
+    @{ Rc = $rc; Said = $said; Failed = $failed }
+  } finally { Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue }
+}
+
+# 어댑터가 고치기 전 파일을 떠 둔 자리(`BACKUP=`)를 한 줄로 알린다 — 그 줄이 없으면 아무것도 안 낸다.
+function Write-AdapterBackup([string[]]$Said) {
+  $bak = @($Said | Where-Object { $_ -like 'BACKUP=*' }) | Select-Object -First 1
+  if ($bak) { Write-Host "     변경 전 파일은 $($bak.Substring('BACKUP='.Length)) 에 백업함" }
+}
 
 # 걷는 손은 씨앗의 Codex 병합기 · agy 어댑터의 걷기 판이다 — 무엇이 우리 것이고 남의 훅과 그 자리를 어떻게 지키나는 그 파일의
 #   머리말이 든다. 여기는 부를지 가르고 뱉은 줄을 화면에 옮긴다. `$Parts` 는 있어야 부르는 씨앗 파일이고 맨 앞이 걷는 손이다.
@@ -28,27 +57,21 @@ function Remove-UnpickedHooks([string]$Label, [string]$Config, [string[]]$Parts,
     Write-Host "  ! $Label — 선택하지 않았지만 $ProbeWhat 실행되지 않아 제거하지 못함 · 설치기 훅이 $Config 에 남아 있을 수 있음" -ForegroundColor Yellow
     return
   }
-  $log = [IO.Path]::GetTempFileName()
-  $rc = Invoke-Logged 'python' (@('-X', 'utf8', $Parts[0]) + $HandArgs) $log
-  $said = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
-  if ($rc -ne 0 -or @($said | Where-Object { $_ -like 'ERROR=*' }).Count) {
-    Write-Host "  ! $Label — 선택하지 않아 설치기 훅을 제거하려 했지만 실패 (종료 코드 $rc) · $Config 는 그대로입니다. 마지막 출력:" -ForegroundColor Red
-    Show-Log $log
+  $run = Invoke-SeedAdapter $Parts[0] $HandArgs "  ! $Label — 선택하지 않아 설치기 훅을 제거하려 했지만 실패 (종료 코드 @RC@) · $Config 는 그대로입니다. 마지막 출력:"
+  if ($run.Failed) {
     $script:Fails.Add("$Label 제거 (실패)")
   } else {
-    if ($said -contains 'CHANGED=1') {
+    if ($run.Said -contains 'CHANGED=1') {
       Write-Host "  $Label — 선택하지 않아 설치기 훅을 제거함" -ForegroundColor Green
-      $bak = @($said | Where-Object { $_ -like 'BACKUP=*' }) | Select-Object -First 1
-      if ($bak) { Write-Host "     변경 전 파일은 $($bak.Substring('BACKUP='.Length)) 에 백업함" }
+      Write-AdapterBackup $run.Said
     } else {
       Write-Host "  $Label — 선택 안 함 · 제거할 설치기 훅 없음"
     }
-    $skipped = @($said | Where-Object { $_ -like 'SKIP=*' })
+    $skipped = @($run.Said | Where-Object { $_ -like 'SKIP=*' })
     if ($skipped.Count) {
       Write-Host "  ! $Label — 알아볼 수 없는 형식의 이벤트는 변경하지 않음: $($skipped -join ' ') · 그 안의 설치기 훅은 남아 있을 수 있음" -ForegroundColor Yellow
     }
   }
-  Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
 }
 
 #endregion 도구별 · Codex · agy 훅
