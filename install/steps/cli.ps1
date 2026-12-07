@@ -4,8 +4,7 @@
 if (-not $CliPicks) { Write-Host '  선택한 제품이 없어 CLI 를 설치하지 않음' }
 $wingetCliPicks = @($CliPicks | Where-Object { $_.Via -eq 'winget' })
 # 뒤로 보낼 행은 이 걸음 맨 앞에서 띄운다 — 아래 npm · 다른 winget CLI 와도 겹친다(winget 부름끼리는 winget 빗장이 차례를 세운다).
-#   이 흐름을 다른 스크립트가 떼어 돌리면 자식이 그 스크립트를 띄우므로 다 이 창에서 깐다(「데스크탑 앱」 걸음의 같은 가름).
-$cliBack = @(if ([IO.Path]::GetFileName("$InstallerPath") -ieq 'install.ps1') { $wingetCliPicks | Where-Object { $_.Back } })
+$cliBack = @($wingetCliPicks | Where-Object { $_.Back })
 $cliBackPath = @($cliBack | Where-Object { $_.PathDir })
 $cliBackLate = @($cliBack | Where-Object { -not $_.PathDir })
 if ($cliBack.Count) {

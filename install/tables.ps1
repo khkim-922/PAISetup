@@ -491,29 +491,6 @@ $UninstallKeep = @(
   @{ Label = '~/repos 의 저장소와 폴더 신뢰 설정'; Doc = @('남겨도 되는 것'); Why = '내 작업물입니다' }
 )
 
-# 이번 실행이 도는 걸음 — 묶음을 안 골랐으면 묶음 전용(`Only`)이 아닌 걸음 전부다. 머리줄의 번호 · 분모(`Get-StepTitle`)와 걸음의
-#   문(`Test-StepOn`)이 이것을 읽는다.
-$StepsOn = @($Steps | Where-Object { -not $_.Only } | ForEach-Object { $_.Key })
-$Uninstalling = ($Only -ceq 'uninstall')
-if ($Only) {
-  if (-not $OnlyBundles.Contains($Only)) {
-    Write-Host "! -Only 는 $(@($OnlyBundles.get_Keys()) -join ' · ') 가운데 하나입니다 — 받은 값: $Only" -ForegroundColor Red
-    exit 2
-  }
-  $StepsOn = @($Steps | ForEach-Object { $_.Key } | Where-Object { $OnlyBundles[$Only].Steps -contains $_ })
-}
-if (($Remove -or $Preview) -and -not $Uninstalling) {
-  Write-Host '! -Remove · -Preview 는 걷어내기(-Only uninstall)에서만 씁니다' -ForegroundColor Red
-  exit 2
-}
-# 물어서 걷을 것 가운데 사람이 고른 열쇠 — 표에 없는 열쇠는 멈춘다(오타 하나로 걷을 것이 조용히 빠지지 않게).
-$RemoveKeys = @($Remove -split '[,\s]+' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
-$removeUnknown = @($RemoveKeys | Where-Object { @($UninstallAsk | ForEach-Object { $_.Key }) -notcontains $_ })
-if ($removeUnknown.Count) {
-  Write-Host "! -Remove 에 모르는 열쇠 — $($removeUnknown -join ' · ') (쓸 수 있는 것: $(@($UninstallAsk | ForEach-Object { $_.Key }) -join ' · '))" -ForegroundColor Red
-  exit 2
-}
-
 # 「도는 중」 한 줄(`Say-Busy`)이 고르는 동작 낱말 표 — 줄의 꼴 `  <대상> — <동작>중 … (<수단> · <덧말>)` 은 그 함수 하나가 든다.
 # 설치 창은 몸통이 찍은 마지막 한 줄을 「지금 하는 일」로 띄운다(`install.ui.ps1` 의 `Step-Line`) — 안 찍는 자리는 직전 결과
 #   줄이 걸린 채 오래 돌아 멎은 것과 구분이 안 된다. 그래서 시간이 드는 걸음은 들어가기 전에 `Say-Busy` 를 부르고, 동작 낱말은

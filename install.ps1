@@ -111,18 +111,17 @@ $StepFaults = [ordered]@{}
 $checks = @()
 
 # ── 이 배포본의 판 — **진본은 곁의 `VERSION` 한 줄이고 릴리스 태그가 그 값에서 난다.** ──
-# 창(`install.ui.ps1`)도 같은 파일을 같은 꼴로 읽는다 — 무인 실행(autorun)에는 창이 없어 넘겨받을 수 없다. 없으면 빈 값으로
-#   가고, 이 값을 쓰는 자리(씨앗 판 줄)가 안 적고 넘어간다.
+# 받는 것 — 배포본 폴더. 내는 것 — 그 폴더 `VERSION` 의 첫 줄을 다듬은 글. 없거나 못 읽으면 빈 글 — 이 값을 쓰는 자리(씨앗 판 줄 ·
+#   창 제목)가 안 적고 넘어간다. 창(`install.ui.ps1`)은 이 함수를 이 파일에서 떼어 같은 규칙으로 읽는다 — 무인 실행(autorun)에는 창이
+#   없어 넘겨받을 수 없다.
 # ⚠ **BOM 을 손으로 걷는다.** 이 파일은 인코딩 문지기가 안 보는 종류라(`*.ps1`·`*.cmd` 만 본다) BOM 이 붙어 저장되면 번호
 #   앞에 안 보이는 글자가 붙고, 화면에는 멀쩡히 찍히되 **견주는 자리에서만** 안 맞는다.
-$DistVersion = ''
-$DistVersionPath = Join-Path $Here 'VERSION'
-if (Test-Path -LiteralPath $DistVersionPath) {
-  try {
-    $DistVersion = (([string](Get-Content -LiteralPath $DistVersionPath -TotalCount 1 -Encoding UTF8)) `
-                     -replace "^﻿", '').Trim()
-  } catch { $DistVersion = '' }
+function Read-DistVersion([string]$Dir) {
+  $path = Join-Path $Dir 'VERSION'
+  if (-not (Test-Path -LiteralPath $path)) { return '' }
+  try { return (([string](Get-Content -LiteralPath $path -TotalCount 1 -Encoding UTF8)) -replace "^\uFEFF", '').Trim() } catch { return '' }
 }
+$DistVersion = Read-DistVersion $Here
 
 # ── 홈 아래 우리가 쓰는 자리 — **이름은 여기 한 자리다** ────────────────────────
 # 걸음들이 이 아래에 파일을 쓰고 끝의 검증이 같은 자리를 다시 잰다 — 글자를 자리마다 박으면 한쪽만 고쳐지는 날 재는 자가
@@ -180,16 +179,45 @@ $ClaudePlantLedger = Join-Path $RecordRoot 'claude-settings.tsv'
 
 . "$PSScriptRoot/install/tables.ps1"
 
+# ── 받은 깃발을 거르고 이번 실행이 도는 걸음을 정한다 — 틀린 깃발은 빨간 한 줄과 종료 2 로 멈춘다 ────────────────────────
+# 받은 깃발은 이 파일만 안다 — 함수 안 · 점으로 실은 조각 안의 `$PSBoundParameters` 는 그 함수 · 조각의 것이라 비어 있어, 맨 위에서 이름에 담아 넘긴다.
+$GivenFlags = @($PSBoundParameters.Keys)
+# 남기는 이름 — `$StepsOn` · `$Uninstalling` · `$RemoveKeys`
+function Resolve-RunFlags {
+# 이번 실행이 도는 걸음 — 묶음을 안 골랐으면 묶음 전용(`Only`)이 아닌 걸음 전부다. 머리줄의 번호 · 분모(`Get-StepTitle`)와 걸음의
+#   문(`Test-StepOn`)이 이것을 읽는다.
+$StepsOn = @($Steps | Where-Object { -not $_.Only } | ForEach-Object { $_.Key })
+$Uninstalling = ($Only -ceq 'uninstall')
+if ($Only) {
+  if (-not $OnlyBundles.Contains($Only)) {
+    Write-Host "! -Only 는 $(@($OnlyBundles.get_Keys()) -join ' · ') 가운데 하나입니다 — 받은 값: $Only" -ForegroundColor Red
+    exit 2
+  }
+  $StepsOn = @($Steps | ForEach-Object { $_.Key } | Where-Object { $OnlyBundles[$Only].Steps -contains $_ })
+}
+if (($Remove -or $Preview) -and -not $Uninstalling) {
+  Write-Host '! -Remove · -Preview 는 걷어내기(-Only uninstall)에서만 씁니다' -ForegroundColor Red
+  exit 2
+}
+# 물어서 걷을 것 가운데 사람이 고른 열쇠 — 표에 없는 열쇠는 멈춘다(오타 하나로 걷을 것이 조용히 빠지지 않게).
+$RemoveKeys = @($Remove -split '[,\s]+' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
+$removeUnknown = @($RemoveKeys | Where-Object { @($UninstallAsk | ForEach-Object { $_.Key }) -notcontains $_ })
+if ($removeUnknown.Count) {
+  Write-Host "! -Remove 에 모르는 열쇠 — $($removeUnknown -join ' · ') (쓸 수 있는 것: $(@($UninstallAsk | ForEach-Object { $_.Key }) -join ' · '))" -ForegroundColor Red
+  exit 2
+}
 # 고른 것을 바꾸는 깃발은 `-Only` 와 같이 못 준다 — 묶음 밖 걸음이 안 도는데 기록만 새 선택으로 바뀌면, 깔지 않은 것이 깔린 것으로
-#   남는다. 받은 깃발은 이 파일만 안다 — 점으로 실은 조각 안의 `$PSBoundParameters` 는 그 조각의 것이라 비어 있다.
+#   남는다.
 if ($Only) {
   $clash = @('Pick', 'ChoicesFull', 'PersonalFor', 'WithPersonalConfig', 'NoVsCode', 'NoDevTools', 'DevTools', 'AutoRun', 'NoAutoRun', 'NoUpgrade' |
-    Where-Object { $PSBoundParameters.ContainsKey($_) })
+    Where-Object { $GivenFlags -contains $_ })
   if ($clash.Count) {
     Write-Host "! -Only 는 고른 것을 바꾸는 깃발과 함께 줄 수 없습니다 — $(@($clash | ForEach-Object { "-$_" }) -join ' · ') (설치 전체로 실행하세요)" -ForegroundColor Red
     exit 2
   }
 }
+}
+. Resolve-RunFlags
 
 #region 라이브러리 — 흐름이 부르는 함수는 다 여기 선다. 정의만 있고 도는 문장은 없다
 
@@ -903,7 +931,7 @@ if ($Uninstalling) {
 }
 
 $AutoRunSiteFile   = '.autorun-site'
-$AutoRunSiteRecord = Join-Path (Join-Path $env:LOCALAPPDATA 'Claude Code Setup') $AutoRunSiteFile
+$AutoRunSiteRecord = Join-Path $RecordRoot $AutoRunSiteFile
 $siteRecorded = ''
 if (Test-Path -LiteralPath $AutoRunSiteRecord) {
   try { $siteRecorded = (Get-Content -LiteralPath $AutoRunSiteRecord -Raw -Encoding UTF8 -ErrorAction Stop).Trim() } catch { $siteRecorded = '' }
@@ -1240,9 +1268,21 @@ $script:InstalledAppRows = @{}
 $deskBack = @()
 # 숨은 자식으로 띄운 CLI 행(`$Clis` 의 `Back`) — 「CLI」 걸음이 띄우고 둘로 갈라 거둔다. 마무리가 쓰는 행(폴더를 PATH 에 심는 `PathDir`)은
 #   「Claude 플러그인」 걸음의 `finally` 가, 그 밖은 끝 검증이 처음 쓰므로 「마무리」의 `finally` 가 거둔다 — 오래 걸리는 행이 마무리와 겹친다.
-$cliBack     = @()
 $cliBackPath = @()
 $cliBackLate = @()
+# 숨은 자식으로 띄운 행을 거둔다 — 머리줄 하나(`<이름> — 백그라운드 설치 결과`) 뒤 행마다 `Complete-RowChild`, `-RePath` 면 그 뒤 이 창의
+#   PATH 를 다시 태운다(winget 이 휴대용 꾸러미의 자리를 사용자 PATH 에 심은 것은 자식의 창만 알았다). 행이 없으면 아무 줄도 안 낸다.
+# 받는 것 — 행 종류(`desktop` · `cli`) · 행들 · 머리줄의 이름 · 던짐을 셀 칸 이름(안 주면 지금 걸음).
+# 걸음 · 칸 경계의 `finally` 가 부른다 — 거두기마다 제 `try` 로 감싼다: `finally` 는 경계의 `catch` 밖이라 여기서 던지면 칸 고장이 아니라
+#   맨 위 `trap` 까지 가서 설치가 통째로 끝나고, 앞 행이 던지면 뒤 행은 안 거둔다.
+function Complete-BackRows([string]$Kind, $Rows, [string]$Title, [string]$Cell, [switch]$RePath) {
+  if (-not @($Rows).Count) { return }
+  $cellAt = @(if ($Cell) { $Cell })
+  Write-Host ''
+  Write-Host "  $Title — 백그라운드 설치 결과" -ForegroundColor Cyan
+  foreach ($row in $Rows) { try { Complete-RowChild $Kind $row } catch { Write-StepFault $_ @cellAt } }
+  if ($RePath) { try { Update-RuntimePath } catch { Write-StepFault $_ @cellAt } }
+}
 
 # 「준비」 — 값 파일 읽기 · 자리 프로브 · winget 의 판 대조. 「프로그램」 걸음 앞에도 시간이 든다.
 Write-Elapsed '준비'
@@ -1437,11 +1477,7 @@ try {  # 걸음 경계 — 아래 catch 까지가 이 걸음이다(`Write-StepFa
 #   끝나고, 앞 거두기가 던지면 뒤 거두기는 안 돈다.
 try { Complete-PipPackages } catch { Write-StepFault $_ }
 try { Complete-Extension } catch { Write-StepFault $_ }
-if ($deskBack.Count) {
-  Write-Host ''
-  Write-Host '  데스크탑 앱 — 백그라운드 설치 결과' -ForegroundColor Cyan
-  foreach ($da in $deskBack) { try { Complete-RowChild 'desktop' $da } catch { Write-StepFault $_ } }
-}
+Complete-BackRows 'desktop' $deskBack '데스크탑 앱'
 }
 Exit-Step 'assets'
 }  # 걸음 문 「assets」
@@ -1523,20 +1559,14 @@ try {  # 걸음 경계 — 아래 catch 까지가 이 걸음이다(`Write-StepFa
 # 마무리의 「사용자 범위 명령 자리」가 그 CLI 의 폴더(`PathDir`)를 심으므로 그 앞에서 거둔다 — 폴더는 설치가 끝나야 선다. 그 밖의 행은
 #   끝 검증이 처음 쓰므로 「마무리」의 `finally` 가 거둔다(`$cliBackLate`). 그 사이 「키와 값」 ~ 이 걸음이 겹쳐 돈다 — 그 걸음들은 뒤로
 #   보낸 CLI 의 명령을 안 부르고(행의 `Back` 곁말) winget 도 안 부른다.
-# 거둔 뒤 이 창의 PATH 를 다시 태운다 — winget 이 휴대용 꾸러미의 자리를 사용자 PATH 에 심은 것은 자식의 창만 알았다.
-# 걸음 경계의 `finally` 에 선다 — 이 걸음이 도중에 멎어도 거둔다. 거두기마다 제 `try` 로 감싼다(「공용 자산」 걸음의 거두기와 같은 까닭).
-if ($cliBackPath.Count) {
-  Write-Host ''
-  Write-Host '  CLI — 백그라운드 설치 결과' -ForegroundColor Cyan
-  foreach ($c in $cliBackPath) { try { Complete-RowChild 'cli' $c } catch { Write-StepFault $_ } }
-  try { Update-RuntimePath } catch { Write-StepFault $_ }
-  # 「도구별 홈」 걸음이 미룬 agy 의 브라우저 MCP 등록 — agy 가 이제 이 창의 PATH 에 선다
-  if ($browserMcpLater) {
-    try {
-      $bmLater = Invoke-BrowserMcp $browserMcpPlant (@('install') + @($browserMcpLater | ForEach-Object { '--host', $_ })) -OnLine { param($l) Show-BrowserMcpLine '브라우저 MCP' $l }
-      Show-BrowserMcpLines '브라우저 MCP' $bmLater
-    } catch { Write-StepFault $_ }
-  }
+# 걸음 경계의 `finally` 에 선다 — 이 걸음이 도중에 멎어도 거둔다.
+Complete-BackRows 'cli' $cliBackPath 'CLI' -RePath
+# 「도구별 홈」 걸음이 미룬 agy 의 브라우저 MCP 등록 — 거둔 CLI 의 agy 가 이제 이 창의 PATH 에 선다
+if ($cliBackPath.Count -and $browserMcpLater) {
+  try {
+    $bmLater = Invoke-BrowserMcp $browserMcpPlant (@('install') + @($browserMcpLater | ForEach-Object { '--host', $_ })) -OnLine { param($l) Show-BrowserMcpLine '브라우저 MCP' $l }
+    Show-BrowserMcpLines '브라우저 MCP' $bmLater
+  } catch { Write-StepFault $_ }
 }
 }
 Exit-Step 'register'
@@ -1691,7 +1721,7 @@ if ($psPolicy.State -ne 'yes') {
 #   깨진다.
 # `Setup.exe` 가 없으면 건너뛴다 — `install.cmd` 로 직접 들어온 갈래에는 그 파일이 없다. 진 것도 실패로 세지 않는다 — 바로가기는
 #   덤이라 빨강으로 세면 멀쩡히 깔린 기계가 빨갛게 보고된다(「연다」 칸과 같은 까닭).
-$launcher = Join-Path $env:LOCALAPPDATA 'Claude Code Setup\Setup.exe'
+$launcher = Join-Path $RecordRoot 'Setup.exe'
 if (Test-Path -LiteralPath $launcher) {
   Write-Host ''
   Write-Host '  바탕화면 · 시작 메뉴 바로 가기'
@@ -1808,7 +1838,7 @@ function Read-AutoRunTemplate([string]$Name) {
 if ($null -ne $wantAutoRun) {
   Write-Host ''
   if ($wantAutoRun) {
-    $setupRoot = Join-Path $env:LOCALAPPDATA 'Claude Code Setup'
+    $setupRoot = $RecordRoot
     if (-not (Test-Path -LiteralPath $setupRoot)) { New-Item -ItemType Directory -Path $setupRoot -Force | Out-Null }
     # 거는 판은 끈 기록을 지운다 — 사람이 다시 켰다(깃발 없는 판이 여기 오는 것도 작업이 서 있거나 기록이 없을 때뿐이다).
     Remove-Item -LiteralPath $AutoRunOffRecord -Force -ErrorAction SilentlyContinue
@@ -1940,7 +1970,7 @@ if ($null -ne $wantAutoRun) {
     if ($gone) {
       # 걷으면 저것이 쓰던 파일도 같이 걷는다 — 남겨 두면 다음에 켤 때 지난 회차의 표지(「오늘 끝났다」 · 지난 자리)를 물려받는다.
       #   사람이 고른 것의 기록(`$ChoiceRecord`)은 자동 실행의 것이 아니라 안 걷는다 — 다음 설치 창 · 콘솔이 그것을 읽는다.
-      $setupRoot = Join-Path $env:LOCALAPPDATA 'Claude Code Setup'
+      $setupRoot = $RecordRoot
       foreach ($f in @('autorun.ps1', '.autorun-stamp', '.autorun-night.env', '.autorun-last', $AutoRunGate, $AutoRunProgress, (Split-Path -Leaf $AutoRunSiteRecord))) {
         Remove-Item -LiteralPath (Join-Path $setupRoot $f) -Force -ErrorAction SilentlyContinue
       }
@@ -1995,14 +2025,9 @@ if ($script:ClaudeLogin) {
 # ── 「CLI」 걸음이 숨은 자식으로 띄운 CLI 의 나머지를 거둔다 — **검증 앞의 정한 자리다** ──────────────────
 # 폴더를 심지 않는 행(`$cliBackLate` — 지금 표의 `Back` 행은 다 폴더를 심어 비어 있다)은 끝 검증이 그 명령을 처음 부르므로 여기까지 겹쳐 돌린다 — 사내 회선에서 오래
 #   걸리는 행이 「Claude 플러그인」 끝에서 설치를 세우지 않게. 마무리는 그 명령을 안 부르고 winget 도 안 부르며, 세션 훅을 다시 부르는
-#   심기는 검증 뒤다. 거둔 뒤 이 창의 PATH 를 다시 태운다(「Claude 플러그인」 끝의 거두기와 같은 까닭) — 검증이 그 명령을 이름으로 찾는다.
-# 「마무리」 칸 경계의 `finally` 에 선다 — 마무리가 도중에 멎어도 거둔다. 거두기마다 제 `try` 로 감싼다.
-if ($cliBackLate.Count) {
-  Write-Host ''
-  Write-Host '  CLI — 백그라운드 설치 결과' -ForegroundColor Cyan
-  foreach ($c in $cliBackLate) { try { Complete-RowChild 'cli' $c } catch { Write-StepFault $_ '마무리' } }
-  try { Update-RuntimePath } catch { Write-StepFault $_ '마무리' }
-}
+#   심기는 검증 뒤다. 거둔 뒤 이 창의 PATH 를 다시 태운다 — 검증이 그 명령을 이름으로 찾는다.
+# 「마무리」 칸 경계의 `finally` 에 선다 — 마무리가 도중에 멎어도 거둔다.
+Complete-BackRows 'cli' $cliBackLate 'CLI' '마무리' -RePath
 }
 
 # ── 검증 — **재고 나서 말한다** ─────────────────────────────────────────────────
@@ -3050,7 +3075,7 @@ if ($NightRun) {
 } elseif (-not $Only) {   # 바꾸기는 지난 설치 기록이 선 PC 에서만 돈다 — 첫 설치가 아니다
   try {
     $featHow = Open-FeaturesOnce $DistVersion $false `
-                                 (Join-Path (Join-Path $env:LOCALAPPDATA 'Claude Code Setup') 'features.major') (Join-Path $Here 'features.html')
+                                 (Join-Path $RecordRoot 'features.major') (Join-Path $Here 'features.html')
     switch ($featHow) {
       'opened' { Write-Host "  제공기능 — 이 PC 의 첫 설치라 브라우저로 엶 (다시 보려면 설치 창의 「제공기능」 링크)" -ForegroundColor Green }
       'nopage' { Write-Host '  ! 제공기능 — 이 폴더에 features.html 이 없어 열지 못함 (다음 설치나 로그온 때 다시 확인)' -ForegroundColor Yellow }
