@@ -35,6 +35,9 @@ if (-not $repoUrl) {
   # 안 누른 것은 실패가 아니다 — 시간이 다 가거나 [건너뛰기]면 「비었다」로 두고 간다. 아래 clone 이 제 자격 창을 띄우므로 길은
   #   안 막힌다(「사외 Claude 구독 로그인」 칸과 같은 규율).
 
+  # GitHub 로그인의 답을 받는다 — 앞당긴 자식 · 이 자리 팝업
+  # 남기는 이름 — `$script:GhLoginChild`
+  function Receive-GhLogin {
   $ghLoggedIn = $false
   if (-not $configRepoOnGitHub) {
     Write-Host ''
@@ -131,6 +134,8 @@ if (-not $repoUrl) {
     # 갈래(앞서 띄운 창의 답 · gh 없음 · 이미 섬 · 못 잼 · 망 못 닿음 · 이 자리의 팝업)가 다 지나는 자리라 여기 하나면 된다.
     Write-Took 'GitHub CLI 로그인' $tGh
   }
+  }
+  . Receive-GhLogin
 
   # 주소를 여럿 받는다(빈칸으로 가른다) — 받을 저장소 목록의 진본이 받는 사람 저장소에 없으면 여기 적을 수밖에 없다. 주소에는
   #   빈칸이 없어 가르는 자로 안전하다. 가르는 줄은 「설정 저장소의 주소와 자리」 칸(`$configRepoUrls`)에 있다.
@@ -139,6 +144,8 @@ if (-not $repoUrl) {
   #   저장소를 뒤진다.
   # ⚠ git 의 말은 버리지도 합치지도 않고 파일에 잡아 질 때만 편다 — 합치면 `Stop` 이 던지고, 버리면 단서가 사라진다.
   # 하나가 져도 나머지를 계속 받는다 — 첫 실패로 멈추면 성한 저장소까지 못 받고 까닭도 하나만 본다.
+  # 남기는 이름 — `$checks` · `$got`
+  function Get-ConfigRepos {
   $got = @()
   foreach ($u in $configRepoUrls) {
     $dest = Get-ConfigRepoDir $u
@@ -217,6 +224,8 @@ if (-not $repoUrl) {
     }
     Remove-Item $log -ErrorAction SilentlyContinue
   }
+  }
+  . Get-ConfigRepos
 
   # 넘길 자리는 순서가 아니라 훅으로 찾는다 — 받아 온 것 가운데 넘겨도 되는 훅을 든 첫 저장소다. 「첫째가 설정 저장소」 같은
   #   규칙은 사람이 순서를 기억해야 하고, 기억해야 하는 것은 그 순간에 안 걸린다.

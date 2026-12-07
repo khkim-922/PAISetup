@@ -1,9 +1,12 @@
 ﻿# 걸음 「도구별 홈」의 몸 — 설치기(`install.ps1`)가 이 걸음의 문 · 경계 안에서 점으로 싣는다. 층 · 하는 일 · 앞에서 받는 것 ·
 #   안 하는 것은 설치기의 걸음 머리가 든다. 설치기와 한 범위에서 돌아 설치기의 값 · 손을 그대로 쓰고, 지은 값을 뒤 걸음에 남긴다.
 
-# 고른 도구와 고른 제품 — 손(`tool-homes.py`) · 설정 저장소의 배포(`deploy.ps1`) · 세션 훅이 같은 값을 읽는다. 제작자 칸은 어느
-# 도구 홈을 개인화할지를, 고른 제품은 어느 도구에 우리 훅을 놓을지를 정한다.
-foreach ($pv in @(@{ Name = 'PAISETUP_PERSONAL'; Value = $PersonalValue }, @{ Name = 'PAISETUP_PICK'; Value = $PickValue })) {
+# 고른 도구 · 고른 제품 · 자리 — 손(`tool-homes.py`) · 설정 저장소의 배포(`deploy.ps1`) · 세션 훅이 같은 값을 읽는다. 제작자 칸은 어느
+# 도구 홈을 개인화할지를, 고른 제품은 어느 도구에 우리 훅을 놓을지를 정한다. 자리는 맡기는 세션이 맡기기 모델 표(스킬
+# `agent-envelope`)에서 읽을 자리 줄이다 — 「키와 값」이 러너의 자리 값을 고른 그 줄이다. 셋 다 이 걸음에 심어 settings.json 의
+# env 로 안 밀린다 — 밀리면 자리를 옮긴 PC 에서 앞선 자리가 그 파일에 남아 사용자 값을 가린다.
+foreach ($pv in @(@{ Name = 'PAISETUP_PERSONAL'; Value = $PersonalValue }, @{ Name = 'PAISETUP_PICK'; Value = $PickValue },
+                  @{ Name = 'PAISETUP_SITE'; Value = $ModelSite })) {
   if ([Environment]::GetEnvironmentVariable($pv.Name, 'User') -eq $pv.Value) {
     # ⚠ **이 프로세스의 값도 맞춘다** — 뒤의 설정 저장소 배포(「설정 저장소」 걸음)는 이 프로세스의 자식이라 그 값을 물려받는다.
     #   지금의 배포는 사용자 값을 먼저 읽지만, 포크한 설정 저장소는 사람이 당기기 전까지 프로세스 값을 먼저 읽는 판을 든다 — 오래
@@ -13,15 +16,6 @@ foreach ($pv in @(@{ Name = 'PAISETUP_PERSONAL'; Value = $PersonalValue }, @{ Na
   } else {
     Plant-Var $pv.Name $pv.Value
   }
-}
-# 자리 — 맡기는 세션이 맡기기 모델 표(스킬 `agent-envelope`)에서 읽을 자리 줄. 「키와 값」이 러너의
-#   자리 값을 고른 그 줄이다. 위 두 값처럼 이 걸음에 심어 settings.json 의 env 로 안 밀린다 — 밀리면 자리를 옮긴 PC 에서 앞선
-#   자리가 그 파일에 남아 사용자 값을 가린다.
-if ([Environment]::GetEnvironmentVariable('PAISETUP_SITE', 'User') -eq $ModelSite) {
-  Set-Item -Path 'Env:PAISETUP_SITE' -Value $ModelSite
-  Write-Host "  PAISETUP_SITE — 이미 설정됨 ($ModelSite)"
-} else {
-  Plant-Var 'PAISETUP_SITE' $ModelSite
 }
 # ── 규범 · 룰 · 에이전트 · 스킬 · Claude 훅 등록 — 짐의 손(`tool-homes.py`)이 표준 층을 채우고 도구 홈에 놓는다 ──
 # 무엇이 어느 홈에 어떤 꼴로 가나 · 칸을 끈 도구와 뺀 제품에서 무엇을 걷나는 손과 그 표(`tool-homes.conf`)가 든다 — 손의 머리말.
@@ -36,6 +30,9 @@ $toolHomesHand   = Join-Path $Kit 'tool-homes.py'
 $toolHomesProbe  = Measure-Runs 'python' '--version'
 $toolHomesPython = ($toolHomesProbe -eq 'yes')
 $toolHomesOn     = [bool]($personalAny -or $hostClaude -or $toolHomesPython)
+# 손(tool-homes.py)을 부를지 가르고 불러 결과를 말한다
+# 남기는 이름 — 없음
+function Sync-ToolHomes {
 if (-not $toolHomesOn -and $toolHomesProbe -ne 'unmeasured') {
   Write-Host '  규범 · 룰 · 에이전트 · 스킬 — 건너뜀 (python 이 실행되지 않고, 켠 제작자 칸도 선택한 Claude 도 없음)'
 } elseif (-not (Test-Path -LiteralPath $toolHomesHand -PathType Leaf)) {
@@ -60,6 +57,8 @@ if (-not $toolHomesOn -and $toolHomesProbe -ne 'unmeasured') {
     Write-Host "  규범 · 룰 · 에이전트 · 스킬 — 이미 최신 상태 (제작자 칸 $PersonalValue · 선택한 제품 $PickValue)"
   }
 }
+}
+. Sync-ToolHomes
 
 # ── 칸 없이 까는 스킬 — 위 `$FreeSkills` · `$FreeSkillHomes` ─────────────────────────
 # 도구 홈마다 `Install-FreeSkills` 한 번 — 그 도구가 제작자 칸에 들면 아무것도 안 한다(그 홈은 위 손이 쓴다). 무엇을 깔고
@@ -113,6 +112,9 @@ if ($PickKeys -contains 'codex') {
     Write-Host '  ! Codex 훅 — python 이 실행되지 않아 등록하지 않음' -ForegroundColor Red
     $Fails.Add('Codex 훅 (python 없음)')
   } else {
+    # Codex 훅을 config.toml 에 병합한다
+    # 남기는 이름 — 없음
+    function Sync-CodexHooks {
     $codexHookLog = [IO.Path]::GetTempFileName()
     try {
       $codexHookRc = Invoke-Logged 'python' @('-X', 'utf8', $codexHookPlant, '--config', $CodexCfg, '--example', $codexHookExample) $codexHookLog
@@ -135,6 +137,8 @@ if ($PickKeys -contains 'codex') {
         }
       }
     } finally { Remove-Item -LiteralPath $codexHookLog -ErrorAction SilentlyContinue }
+    }
+    . Sync-CodexHooks
     # ── 신뢰 — Codex 를 고르면 우리 훅에 신뢰까지 적는다 ──
     # Codex 는 신뢰한 사용자 훅만 돌린다 — 대화형 시작은 묻지만 `codex exec`(다른 도구가 Codex 에 일을 맡기는 길)는
     # 말없이 건너뛴다. 배선만 세우면 고른 기능이 반쯤 죽은 채 끝나서, 신뢰 적기까지가 이 칸의 일이다. 씨앗의
@@ -142,6 +146,8 @@ if ($PickKeys -contains 'codex') {
     # 해시는 Codex 가 낸 값을 그대로 되돌려 적을 뿐이다. 화면에는 적은 수만 찍고, 적은 명령은 세부 기록에 남는다.
     # 홈은 Codex 가 고르는 차례(`CODEX_HOME` → `~/.codex`)를 그대로 따른다 — Codex 가 실제로 읽는 설정에 적는다.
     # 끝 검증이 같은 손(`status`)으로 Codex 가 읽은 상태를 다시 잰다 — 여기서 못 적었으면 거기서 [X] 로 남는다.
+    # 남기는 이름 — 없음
+    function Set-CodexHookTrust {
     $codexTrustPlant = Join-Path $codexHookDir 'codex-hook-trust.py'
     if (-not (Test-Path -LiteralPath $codexTrustPlant)) {
       Write-Host '  ! Codex 훅 신뢰 — 씨앗에 신뢰 등록 도구가 없어 등록하지 못함' -ForegroundColor Red
@@ -163,6 +169,8 @@ if ($PickKeys -contains 'codex') {
         $Fails.Add('Codex 훅 신뢰 (등록 실패)')
       }
     }
+    }
+    . Set-CodexHookTrust
   }
 } else {
   # 안 골랐으면 우리 훅만 걷는다 — 병합기의 걷기 판이 뒤 항목의 자리(신뢰 열쇠)를 그대로 두고, Codex 가 적은 신뢰
@@ -179,6 +187,9 @@ if ($PickKeys -contains 'codex') {
 # 홈 훅 가운데 무엇이 agy 에 가고 나머지가 왜 안 가나는 어댑터의 머리말(`wanted()`)이 든다 — 여기 이름을 늘어놓지 않는다.
 $agyHookPlant = Join-Path $ConfigSeedHooks 'agy-hooks.py'
 $AgyHooksCfg  = Join-Path $env:USERPROFILE '.gemini\config\hooks.json'
+# agy 훅을 hooks.json 에 얹거나 걷는다
+# 남기는 이름 — 없음
+function Sync-AgyHooks {
 if ($hostAgy) {
   if (-not (Test-Path -LiteralPath $agyHookPlant)) {
     Write-Host '  ! agy 훅 — 씨앗에 연결 도구가 없어 등록하지 않음' -ForegroundColor Red
@@ -213,6 +224,8 @@ if ($hostAgy) {
   Remove-UnpickedHooks 'agy 훅' $AgyHooksCfg @($agyHookPlant, (Join-Path $ConfigSeedHooks 'codex-hook-install.py')) `
                        @('remove', '--config', $AgyHooksCfg) @('--version') 'python 이'
 }
+}
+. Sync-AgyHooks
 
 # ── 브라우저 MCP — 고른 도구에 `playwright` 서버를 달고, 안 고른 도구에서 우리 것만 걷는다 ─────────
 # 서버는 「CLI」 걸음이 깐 전역 playwright 에 들어 있고, 브라우저는 씨앗의 `get-browser.sh`(구글 스냅숏)가 받는다. 무엇을 어떻게
@@ -232,6 +245,9 @@ $browserMcpOn    = @($BrowserMcpHosts.Keys | Where-Object { $PickKeys -contains 
 $browserMcpOff   = @($BrowserMcpHosts.Keys | Where-Object { $PickKeys -notcontains $_ -and $PickHeld -notcontains $_ } | ForEach-Object { $BrowserMcpHosts[$_] })
 # python 은 `Measure-Runs` 로 묻는다 — 넘김을 「없다」로 읽으면 멀쩡한 PC 가 빨강이 된다.
 $browserMcpPython = Measure-Runs 'python' '--version'
+# 브라우저 MCP 가 쓸 브라우저(크로미움)를 받는다
+# 남기는 이름 — `$browserGetSkipped`
+function Get-McpBrowser {
 if ($browserMcpOn.Count) {
   $gitBash = Find-GitBash
   if (-not $gitBash -and $NoDevTools) {
@@ -258,6 +274,11 @@ if ($browserMcpOn.Count) {
     Remove-Item -LiteralPath $gbLog, "$gbLog.err" -ErrorAction SilentlyContinue
   }
 }
+}
+. Get-McpBrowser
+# 고른 도구에 브라우저 MCP 를 달고 안 고른 도구에서 걷는다
+# 남기는 이름 — `$browserMcpLater` · `$browserMcpSkipped`
+function Sync-BrowserMcp {
 if (-not (Test-Path -LiteralPath $browserMcpPlant)) {
   if ($browserMcpOn.Count) {
     Write-Host '  ! 브라우저 MCP — 씨앗에 등록 도구가 없어 등록하지 않음' -ForegroundColor Red
@@ -295,6 +316,8 @@ if (-not (Test-Path -LiteralPath $browserMcpPlant)) {
     Show-BrowserMcpLines '브라우저 MCP 걷기' $bmRemove
   }
 }
+}
+. Sync-BrowserMcp
 
 # ── 묻지 않고 돌기 — 고른 도구마다 그 도구 제 승인 설정을 심는다 ─────────────────────
 # 설치 창에 칸이 없다 — 그 도구를 고르면 선다(Codex 만 아직 사외에서만). Claude 의 기본 권한 모드는 「Claude 홈 설정」의 표가 든다.
@@ -343,6 +366,9 @@ $ToolDocRemove = { param($n, $v) Remove-ToolDocValue $ToolDoc $n }
 $Ledger = Read-RunLedger $ClaudePlantLedger
 $autoWant = @{}   # 그 안의 자리 → 이번 판에 선 키 → 장부 칸 글(압축 JSON)
 $autoHold = @{}   # 그 안의 자리 → 이번 판에 못 가른 키(안 걷는다 — 못 읽었거나 조건이 안 섰다)
+# 줄마다 그 도구 제 승인 설정을 장부로 심고 이 자리가 안 심는 줄을 모은다
+# 남기는 이름 — 없음
+function Sync-ToolAutoRun {
 foreach ($r in @($ToolAutoRun | Where-Object { $_.Want })) {
   $at = ConvertTo-LedgerAt $r.Path $r.Under
   if (-not $autoWant.ContainsKey($at)) { $autoWant[$at] = [ordered]@{}; $autoHold[$at] = @() }
@@ -393,6 +419,11 @@ foreach ($r in @($ToolAutoRun | Where-Object { $_.Hold })) {
   if (-not $autoHold.ContainsKey($at)) { $autoHold[$at] = @() }
   $autoHold[$at] += @($r.Set.Keys)
 }
+}
+. Sync-ToolAutoRun
+# 안 고른 줄 · 빠진 키의 우리 값을 걷는다
+# 남기는 이름 — 없음
+function Remove-ToolAutoRunLeft {
 $autoAts = @(@($autoWant.Keys) + @($Ledger.Rows | Where-Object { $_.Place -ceq 'tool' -and $_.By -ceq 'autorun' } | ForEach-Object { $_.At }) | Sort-Object -Unique)
 foreach ($at in $autoAts) {
   $want = if ($autoWant.ContainsKey($at)) { $autoWant[$at] } else { [ordered]@{} }
@@ -413,6 +444,8 @@ foreach ($at in $autoAts) {
     Write-Host "  ! 자동 승인 — 이전 설치가 설정한 값을 제거하지 못함 ($($sv.Why)) · 변경하지 않음 ($($where.Path))" -ForegroundColor Yellow
   }
 }
+}
+. Remove-ToolAutoRunLeft
 
 # ── Copilot 훅 — 씨앗 어댑터의 우리 항목을 Copilot 설정(`settings.json`)의 hooks 에 얹는다 ─────────────────
 # Copilot 을 고르면 선다. 무엇을 싣나 · 우리 항목을 무엇으로 가리나 · 남의 항목과 그 파일의 다른 열쇠를 어떻게 두나는 씨앗의
@@ -424,6 +457,9 @@ foreach ($at in $autoAts) {
 #   다 쓰기 직전에 파일을 새로 읽어 앞 손이 쓴 것을 잃지 않고, 끝 검증이 두 몫을 따로 되읽는다.
 # 이 자리에서 안 내놓는 판(`$PickHeld`)은 심지도 걷지도 않는다.
 $copilotHookPlant = Join-Path $ConfigSeedHooks 'copilot-hooks.py'
+# Copilot 훅을 settings.json 에 얹거나 걷는다
+# 남기는 이름 — `$copilotHookPython`
+function Sync-CopilotHooks {
 if ($PickKeys -contains 'copilot') {
   if (-not (Test-Path -LiteralPath $copilotHookPlant)) {
     Write-Host '  ! Copilot 훅 — 씨앗에 연결 도구가 없어 등록하지 않음' -ForegroundColor Red
@@ -459,6 +495,8 @@ if ($PickKeys -contains 'copilot') {
   Remove-UnpickedHooks 'Copilot 훅' $CopilotCfg @($copilotHookPlant, (Join-Path $ConfigSeedHooks 'codex-hook-install.py')) `
                        @('remove', '--config', $CopilotCfg) @('--version') 'python 이'
 }
+}
+. Sync-CopilotHooks
 
 # ── Copilot 스킬 설명 한도 — 사용자 환경변수 `SKILL_CHAR_BUDGET` ─────────────────────────────────────
 # Copilot 은 세션에 싣는 스킬 설명 목록을 이 글자 수에서 자른다 — 기본 한도로는 짐 · 저장소의 스킬이 다 안 실려, 잘린 스킬은 이름을
@@ -487,6 +525,8 @@ if ($budgetWant.Count -or @(Find-LedgerRows $Ledger 'user-env' 'HKCU' 'copilot-s
 #   Codex 를 안 고르게 되면 장부의 값 그대로인 그 키를 걷는다(그 표에 남은 키가 없으면 머리째). 사람이 바꾼 값은 둔다.
 # 고른 채 이번 판에 데스크탑을 안 깐 자리(사내)는 심지도 걷지도 않고 장부만 실물에 맞춘다(guard · 걷기 없음) — 키는 이미 깐 데스크탑이 읽고,
 #   앱 · 사람이 바꾼 값을 장부에 그대로 두면 끝 검증이 판마다 거짓 빨강을 낸다. 그래서 바뀐 값 · 사라진 값은 장부에서만 뺀다.
+# 남기는 이름 — 없음
+function Sync-CodexSandboxLedger {
 $sbxAt   = ConvertTo-LedgerAt $CodexCfg 'windows'
 $sbxDid  = if ($sbx) { [string]$sbx.Did } else { '' }
 $sbxOn   = ($sbxDid -ceq 'made' -or $sbxDid -ceq 'added' -or $sbxDid -ceq 'kept')
@@ -507,4 +547,6 @@ if ($sbxOn -or $sbxRows) {
     Write-Host "  ! Codex 데스크탑 · 샌드박스 키 — 저장하지 못함 ($($sv.Why)) · 변경하지 않음 ($CodexCfg)" -ForegroundColor Yellow
   }
 }
+}
+. Sync-CodexSandboxLedger
 $null = Save-PlantLedger $Ledger

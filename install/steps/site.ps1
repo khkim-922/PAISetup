@@ -39,6 +39,9 @@ if ($wantProxy) {
         Write-Host '  ! pythonw.exe 를 찾지 못함 — 위 「프로그램」 단계의 Python 설치 결과를 먼저 확인하세요' -ForegroundColor Red
         $Fails.Add('로컬 프록시 (Python 없음)')
       } else {
+        # 실행 폴더에 둘 프록시 판을 골라 파일을 놓는다
+        # 남기는 이름 — `$proxyDir` · `$proxyPath` · `$proxyStale` · `$runVer` · `$setPair` · `$setVer` · `$start` · `$watchdogPath`
+        function Copy-ProxyFiles {
         $proxyDir  = Join-Path $env:LOCALAPPDATA $ProxyDirName
         $proxyPath = Join-Path $proxyDir $ProxyFile
         $ourPair = Get-ProxyVer (Get-Content -LiteralPath $proxySrc -Raw -Encoding UTF8)
@@ -87,8 +90,12 @@ if ($wantProxy) {
           }
           Write-Host "  실행 폴더 — $proxyDir (v$ourVer)"
         }
+        }
+        . Copy-ProxyFiles
         # ⚠ **새 파일을 놓은 뒤에 끈다** — 감시 작업(`$ProxyTaskName`)은 5초마다 프록시가 안 돌면 실행 폴더의 파일로 다시 띄운다. 끄고
         #   나서 베끼면 그 틈에 깬 감시자가 기존 파일을 띄우고, 이 판이 띄운 새 판은 포트를 기다리다(프록시의 bind 재시도 15초) 물러난다.
+        # 남기는 이름 — 없음
+        function Start-ProxyAtVersion {
         if ($proxyStale) {
           Write-Host "  이전 버전 프록시 v$runVer 실행 중 — 종료하고 v$setVer 로 다시 실행합니다"
           Stop-ProxyOnPort $u.Port $ProxyFile
@@ -121,8 +128,12 @@ if ($wantProxy) {
             $Fails.Add('로컬 프록시 (실행 안 됨)')
           }
         }
+        }
+        . Start-ProxyAtVersion
 
         # 기존 HKCU\Run\PGPTProxy 일회성 등록은 제거하고, 작업 스케줄러 감시 작업으로 승격한다.
+        # 남기는 이름 — 없음
+        function Register-ProxyWatchdog {
         $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
         try {
           if (Get-ItemProperty -Path $runKey -Name $ProxyRunName -ErrorAction SilentlyContinue) {
@@ -160,6 +171,8 @@ if ($wantProxy) {
           Write-Host "  ! 감시 작업 스케줄러 등록 실패 — $(Say-Why $_)" -ForegroundColor Red
           $Fails.Add('로컬 프록시 (감시 작업)')
         }
+        }
+        . Register-ProxyWatchdog
       }
     }
   }
@@ -181,6 +194,9 @@ if ($useGateway -and ($wantCodex -or $wantAgy)) {
   if ($wantAgy)    { $cfgWho += '안티그래비티' }
   Write-Host ('  ' + ($cfgWho -join ' · ') + ' 설정') -ForegroundColor Cyan
   $noBom = New-Object Text.UTF8Encoding($false)
+  # Codex config.toml 을 회사 틀에 맞춘다
+  # 남기는 이름 — 없음
+  function Sync-CodexCompanyConfig {
   if ($wantCodex) {
     $src = Join-Path $Here $codexTpl
     $dst = $CodexCfg
@@ -222,6 +238,8 @@ if ($useGateway -and ($wantCodex -or $wantAgy)) {
       Remove-Item -LiteralPath $cmLog -ErrorAction SilentlyContinue
     }
   }
+  }
+  . Sync-CodexCompanyConfig
   # ── 안티그래비티 — **로그인 대신 회사 키로 세운다** ─────────
   # 손잡이는 확장이 아니라 `agy` 가 든다 — 확장 설정에는 주소 자리가 없고, `agy` 는 `modelProvider: "gemini"` 를 두고
   #   `GEMINI_API_KEY` 를 환경에 두면 로그인 없이 서며 `GOOGLE_GEMINI_BASE_URL` 로 주소를 돌린다(`agy` 체인지로그).
@@ -230,6 +248,8 @@ if ($useGateway -and ($wantCodex -or $wantAgy)) {
   # 주소도 여기 안 쓴다 — `agy` 는 `GOOGLE_GEMINI_BASE_URL` 을 환경에서 읽어 「값 파일이 든 나머지 이름」 칸이 심은 값을 그대로
   #   본다. 파일에 또 적으면 같은 사실이 두 자리에 산다.
   # 사람 것은 둔다 — 우리가 더하는 것은 `modelProvider` 하나다. 그 줄을 지우면 로그인 갈래로 돌아간다(`agy` 문서).
+  # 남기는 이름 — 없음
+  function Set-AgyCompanyProvider {
   if ($wantAgy) {
     $dst = $AgyCfg
     $a = $null
@@ -259,6 +279,8 @@ if ($useGateway -and ($wantCodex -or $wantAgy)) {
       }
     }
   }
+  }
+  . Set-AgyCompanyProvider
 }
 # ── 안 세우는 도구 — **사내에서 심은 회사 연결을 걷는다** ─────────
 # 그 도구를 회사 키로 안 세우는 판(`$wantNeed` 의 그 칸이 거짓 — 사외이거나, 사내에서 그 제품을 껐거나 짐이 `#codex-config` 를 뺐다)은
@@ -282,6 +304,9 @@ if (-not ($wantNeed['codex'] -and $wantNeed['gemini'])) {   # 둘 가운데 하�
     if ($offAgy)   { $offWho += '안티그래비티' }
     Write-Host ('  ' + ($offWho -join ' · ') + " 회사 연결 ($OffLinkWhy)") -ForegroundColor Cyan
   }
+  # Codex 회사 연결을 걷는다
+  # 남기는 이름 — 없음
+  function Remove-CodexCompanyLink {
   if ($offCodex) {
     $src = Join-Path $Here $codexTpl
     $ocPython = if ((Test-Path -LiteralPath $src) -and (Test-Path -LiteralPath $CodexCfgMerge)) { Measure-Runs 'python' '--version' } else { '' }
@@ -322,6 +347,11 @@ if (-not ($wantNeed['codex'] -and $wantNeed['gemini'])) {   # 둘 가운데 하�
       Remove-Item -LiteralPath $cmLog -ErrorAction SilentlyContinue
     }
   }
+  }
+  . Remove-CodexCompanyLink
+  # agy 회사 연결을 걷는다
+  # 남기는 이름 — 없음
+  function Remove-AgyCompanyLink {
   if ($offAgy) {
     $a = $null
     $agyOld = $null
@@ -344,4 +374,6 @@ if (-not ($wantNeed['codex'] -and $wantNeed['gemini'])) {   # 둘 가운데 하�
       Write-Host '  안티그래비티 settings.json — 회사 연결 없음'
     }
   }
+  }
+  . Remove-AgyCompanyLink
 }
