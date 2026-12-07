@@ -400,8 +400,6 @@ $OldLnkNames = @('Claude Code 설치')
 if ($Describe) {
   # 자리를 먼저 잰다 — 안 내놓는 제품은 줄을 빼지 않고 `product-here|키|no` 로 알린다(`Test-ProductHere`). 창은 칸을 그 자리에 둔 채
   #   잠근다 — 자리마다 칸이 생기고 사라지면 사내 · 사외를 오가는 사람에게 다른 창이 된다.
-  # 남기는 이름 — 없음(부른 바로 뒤에 `exit 0` 이 선다)
-  function Write-Describe {
   $descProbe = Read-Directive $DistEnvFile 'site-probe'
   $descSite  = Measure-Site $descProbe
   $Products | ForEach-Object {
@@ -434,8 +432,6 @@ if ($Describe) {
             elseif (Test-DesktopAppHere $da $descApp.When $true) { 'outside' } else { 'no' }
     'app|{0}|{1}' -f $da.Key, $here
   }
-  }
-  . Write-Describe
   exit 0
 }
 
@@ -972,7 +968,8 @@ if ($Uninstalling) {
 # 남기는 이름 — `$AutoRunSiteRecord`
 function Set-AutoRunSiteSwitching {
 $AutoRunSiteFile   = '.autorun-site'
-$AutoRunSiteRecord = Join-Path $RecordRoot $AutoRunSiteFile
+# 자리를 `$RecordRoot` 로 안 짓는다 — 기록 검사(check-dist-records)가 이 문장을 그 이름 없이 떼어 돌린다.
+$AutoRunSiteRecord = Join-Path (Join-Path $env:LOCALAPPDATA 'Claude Code Setup') $AutoRunSiteFile
 $siteRecorded = ''
 if (Test-Path -LiteralPath $AutoRunSiteRecord) {
   try { $siteRecorded = (Get-Content -LiteralPath $AutoRunSiteRecord -Raw -Encoding UTF8 -ErrorAction Stop).Trim() } catch { $siteRecorded = '' }
@@ -1773,8 +1770,6 @@ foreach ($ud in @(@{ Label = 'npm 전역 폴더'; Dir = $NpmGlobalDir; What = 'n
 #   0177). 정책이 Restricted(다 비어 윈도 기본값인 판 포함)면 **현재 사용자 범위만** RemoteSigned 로 올린다 — 이 PC 에서 생긴 스크립트는
 #   돌고 내려받은 스크립트는 서명을 그대로 묻는다. 그룹 정책이 쥔 값과 사람이 고른 AllSigned 는 안 바꾸고 알린다 — 끝 검증이 그 칸을
 #   [X] 로 든다. 걷는 손은 없다 — 사람이 그 뒤에 고른 값과 갈라 낼 수 없다(배포본 UNINSTALL 이 되돌리는 명령을 든다).
-# 남기는 이름 — 없음
-function Set-ShellScriptPolicy {
 $psPolicy = Get-ShellScriptPolicy
 if ($psPolicy.State -ne 'yes') {
   Add-UnmeasuredStep 'PowerShell 스크립트 실행' $psPolicy.Probe '실행 정책을 바꾸지 않음' $psPolicy.Why
@@ -1793,8 +1788,6 @@ if ($psPolicy.State -ne 'yes') {
 } else {
   Write-Host "  PowerShell 스크립트 실행 — 이미 허용됨 ($($psPolicy.Value) · $($psPolicy.Scope))"
 }
-}
-. Set-ShellScriptPolicy
 
 # ── 바탕화면·시작 메뉴 아이콘 ───────────────────────────────────────────────────
 # ⚠ **가리키는 곳은 판에 안 매인 한 자리(`…\Claude Code Setup\Setup.exe`)다** — 판마다 제 폴더(`…\Claude Code Setup\<판>\`)를
@@ -1928,13 +1921,13 @@ function Read-AutoRunTemplate([string]$Name) {
 if ($null -ne $wantAutoRun) {
   Write-Host ''
   if ($wantAutoRun) {
-    # 자동 실행 몸통 · 진행 창 파일을 쓰고 지난 설치의 자리를 적는다
-    # 남기는 이름 — `$autoScript` · `$setupRoot`
-    function Write-AutoRunFiles {
     $setupRoot = $RecordRoot
     if (-not (Test-Path -LiteralPath $setupRoot)) { New-Item -ItemType Directory -Path $setupRoot -Force | Out-Null }
     # 거는 판은 끈 기록을 지운다 — 사람이 다시 켰다(깃발 없는 판이 여기 오는 것도 작업이 서 있거나 기록이 없을 때뿐이다).
     Remove-Item -LiteralPath $AutoRunOffRecord -Force -ErrorAction SilentlyContinue
+    # 자동 실행 몸통 · 진행 창 파일을 쓰고 지난 설치의 자리를 적는다
+    # 남기는 이름 — `$autoScript`
+    function Write-AutoRunFiles {
     $autoScript = Join-Path $setupRoot 'autorun.ps1'
 
     $autoScriptBody = Read-AutoRunTemplate 'autorun.ps1'
@@ -2982,8 +2975,6 @@ if ($Fails.Count -gt 0) {
 #   판에 따라 홈의 규범 · 룰을 제 사본으로 덮는다. 저장소 설정이 그 훅을 안 걸어도 돈다 — 홈의 SessionStart 훅이 저장소 설정에 안
 #   걸린 저장소 훅을 바로 부른다. 간 저장소와 곁의 설정 저장소 때문에 못 넘긴 저장소는 지금 판 문지기가 서 있어 여기 안 든다.
 # 검증 칸에 넣지 않는다 — 이 실행이 놓은 것은 지금 다 서 있어 [X] 는 거짓이고, 빨강이면 멀쩡한 설치가 빨갛게 끝난다.
-# 남기는 이름 — 없음
-function Write-Leftovers {
 $sessionOld = @(@($oldHooks) + @($scanHooks) | Where-Object { $_ -and -not $_.Current })
 if ($sessionOld.Count) {
   Write-Host "이전 버전 세션 훅이 남은 저장소 — $($sessionOld.Count)개: 그 저장소에서 Claude 세션을 열면 훅이 실행되어 홈의 규범 · 룰을 저장소 사본으로 덮어쓸 수 있습니다" -ForegroundColor Yellow
@@ -2999,8 +2990,6 @@ if (-not $personalAny -and -not $personalByRepo) {
   Write-Host ''
 }
 }  # 칸 문 「제작자 칸 안내」
-}
-. Write-Leftovers
 
 # ── 걷어내기의 마지막 정리 — **끝 검증 뒤다** — 고른 도구 값 · `~/.paisetup` · 설치 폴더는 앞 걸음의 손과 끝 검증이 읽는다 ──────────
 # 칸 경계 밖이라 손이 제 안에서 받는다(`Remove-UninstallLast` 는 지는 자리마다 빨간 줄 · `$Fails` 로 낸다). 진 것은 아래 종료 코드가 센다.
@@ -3113,8 +3102,6 @@ if ($NoLaunch) {
   } else {
     # 이번 실행이 깐 Codex 데스크탑 — 로그인이 서 있으면 닫고 심는다(위 `Get-CodexDesktopLogin` 머리말). 닫은 것은 아래 고리가 다시
     #   띄우고, 안 닫은 것은 아래 「이미 실행되었다」 줄로 지나간다. 여기서 진 것은 실패로 안 센다(이 칸의 규율).
-    # 남기는 이름 — 없음
-    function Restart-CodexDesktopForPlant {
     if ($bash) {
       $codexRow = $DesktopApps | Where-Object { $_.Key -eq 'codex' }
       if ($codexRow -and $script:JustInstalledApps.ContainsKey($codexRow.App)) {
@@ -3135,8 +3122,6 @@ if ($NoLaunch) {
         }
       }
     }
-    }
-    . Restart-CodexDesktopForPlant
     # 방금 깐 앱을 인스톨러(스토어 스텁 · Squirrel 등)가 제 손으로 띄우기도 한다 — 또 띄우면 창이 두세 번 뜬다.
     # ⚠ **「방금 깔았다」는 「떠 있다」가 아니다** — 무인 설치(`SilentArgs`)로 깐 갈래는 창을 안 띄우는 것이 정상이라, 깐 것만으로
     #   빼면 로그는 초록인데 화면에는 아무것도 안 뜬다. `Test-AppUp` 으로 정말 떠 있는 것만 빼고, 나머지는 아래 고리가 띄운다.
