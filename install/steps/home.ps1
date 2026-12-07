@@ -8,6 +8,8 @@ $Ledger = Read-RunLedger $ClaudePlantLedger
 
 # 읽기 — 바이트를 한 번 읽어 그 글을 고치고, 쓸 때 그 바이트와 다시 견준다(`Write-FileSafely`). 빈 파일은 빈 표로 읽는다 — 반쪽 쓰기의
 #   가장 흔한 끝이 빈 파일이라, 「있음」으로 읽고 이 칸을 건너뛰면 사람이 둔 것을 잃은 자리가 그대로 남는다.
+# 남기는 이름 — `$cfg` · `$homeBlank` · `$homeOld`
+function Read-HomeSettings {
 $cfg = $null
 $homeOld = $null
 $homeBlank = $false
@@ -44,6 +46,8 @@ if (Test-Path -LiteralPath $homeCfg) {
   }
   Write-Host '  설정 파일이 없어 씨앗으로 새로 만듦'
 }
+}
+. Read-HomeSettings
 
 # ── 기본 권한 모드 · 허용 규칙 — 심는 표 ( ㉲)─────────────────────────────────────────
 # 기본 권한 모드(`permissions.defaultMode = bypassPermissions` — 권한 무시)는 Claude 를 고르면 심는다. 묻지도 분류기로 가르지도 않아
@@ -134,6 +138,9 @@ if ($cfg) {
   #   그대로인 것만 새 목록으로 간다. 장부를 처음 세우는 판은 호환 형식으로 덮고 적는다 — 기존 설정에 둔 목록은 기록이 없어 사람 것과 못 가르고,
   #   그대로 두면 기존 설치본의 목록이 사람 것으로 굳는다.
   $pickWant = [ordered]@{}
+  # 고를 모델 목록을 장부로 맞춘다
+  # 남기는 이름 — `$dirty`
+  function Sync-HomeModelPicker {
   if ($useGateway) {
     $want = $ModelPicker | ForEach-Object { [pscustomobject]$_ }
     $pickerObj = [pscustomobject]@{ options = @($want); replaceBuiltInOptions = $ModelPickerOnly }
@@ -147,6 +154,8 @@ if ($cfg) {
             -Label @{ modelPicker = '모델 목록' } -Where 'modelPicker' -Speak -SayKept
   if (& $HomeChanged $pick) { $dirty = $true }
   elseif ($useGateway -and -not $pick.Kept.Count -and -not $pick.Unread.Count) { Write-Host '  모델 목록 — 이미 설정됨' }
+  }
+  . Sync-HomeModelPicker
 
   # WebFetch 검증 건너뛰기 — **사내 자리에만 켠다** .
   # 사내 망이 `api.anthropic.com` 을 SNI 로 끊어, WebFetch 가 가져오기 전에 묻는 Anthropic 차단 목록 조회
@@ -155,6 +164,9 @@ if ($cfg) {
   # 잃는 것은 Anthropic 의 페치 차단 목록 검사다 — 그래서 사외에서는 안 켜고, 우리가 켠 값(참)이 남았으면 걷는다(거짓이나 다른 값은 사람이
   #   둔 것이라 안 건드린다).
   $skipOn = $cfg.PSObject.Properties['skipWebFetchPreflight'] -and ($cfg.skipWebFetchPreflight -eq $true)
+  # WebFetch 검증 건너뛰기를 맞춘다
+  # 남기는 이름 — `$dirty`
+  function Sync-WebFetchPreflight {
   if ($inside) {
     if ($skipOn) {
       Write-Host '  WebFetch 검증 건너뛰기 — 이미 켜져 있음'
@@ -168,11 +180,16 @@ if ($cfg) {
     $dirty = $true
     Write-Host '  WebFetch 검증 건너뛰기 — 제거함 (사외에서는 그 확인이 정상 동작함)' -ForegroundColor Green
   }
+  }
+  . Sync-WebFetchPreflight
 
   # 기본 권한 모드 · 허용 규칙 · env 의 이름 — 위 표(`$ClaudeHomePlants`)대로 장부 손이 심고 장부에 든 우리 것만 걷는다(guard 꼴 · 표의 값이 바뀌면
   #   장부의 기존 우리 값 그대로인 것만 새 값으로 간다). `permissions` 가 표가 아니거나 `allow` 가 목록이 아니면 그 칸을 안 건드리고 장부는
   #   잇는다 — 사람이 고친 뒤 다음 설치가 맞춘다. 장부는 설정을 쓴 뒤에 쓴다(이 걸음 끝).
   $permWant = [ordered]@{}; $allowWant = [ordered]@{}; $envWant = [ordered]@{}
+  # 기본 권한 모드 · 허용 규칙 · env 이름을 장부로 심고 걷는다
+  # 남기는 이름 — `$dirty`
+  function Sync-HomePermissions {
   foreach ($p in @($ClaudeHomePlants | Where-Object { $_.Want })) {
     if ($p.Env) {
       if ($p.Yield -and $cfg.PSObject.Properties[$p.Yield] -and -not (Test-SameText ([string]$cfg.($p.Yield)) $p.Value)) {
@@ -223,6 +240,8 @@ if ($cfg) {
           -not ($pm.Kept.Count + $pm.Unread.Count + $pa.Unread.Count + $pe.Kept.Count + $pe.Unread.Count)) {
     Write-Host '  기본 권한 모드 · 허용 규칙 · env 의 이름 — 이미 설정됨'
   }
+  }
+  . Sync-HomePermissions
 
   # 러너 값 사본 — 이 파일에 맡기기 러너 이름(`$RunnerEnvValues`)이 있으면 판마다 맞춘다. 이 칸은 그 이름을 안 밀지만, 그 이름을
   #   밀던 판(장부가 서기 전)이 남긴 줄이나 사람이 넣은 줄이 있을 수 있다.
@@ -232,6 +251,8 @@ if ($cfg) {
   #   알린다 — 사람의 선택이 이기고 실패가 아니다. 이 파일의 값이 이기므로 그 세션의 러너가 그 값으로 나간다는 것까지 말한다.
   # ⚠ **알리는 것은 한 번이다** — 알린 값은 장부에 `seen` 으로 적고, 그 값 그대로면 다음 판은 다시 안 알린다. 값이
   #   바뀌거나 사라지면 그 기록을 뺀다(다시 서면 다시 알린다).
+  # 남기는 이름 — `$dirty`
+  function Sync-RunnerEnvCopies {
   if ($cfg.PSObject.Properties['env']) {
     $seenRows = @(Find-LedgerRows $Ledger 'settings-env' $homeAt 'seen')
     foreach ($p in @($cfg.env.PSObject.Properties)) {
@@ -252,6 +273,8 @@ if ($cfg) {
       if (-not (Test-SameText (Get-SettingsSlot $cfg 'settings-env' $r.Name) $r.Value)) { [void]$Ledger.Rows.Remove($r) }
     }
   }
+  }
+  . Sync-RunnerEnvCopies
 
   # 안 밀기로 한 이름(`$SettingsEnvSkip` — 회사 키와 그 별칭 둘)이 남아 있으면 걷는다 — 심는 자리를 줄였으면 걷는 자리가 선다. 안
   #   걷으면 그 이름을 밀던 배포본으로 깐 기계는 키를 그대로 든다. 여기는 이름 대신 자리가 물러난 것이다.
@@ -260,6 +283,8 @@ if ($cfg) {
   #   이름이면 이 파일의 값이 이겨 방금 심은 키를 가리므로 빨갛게 문다. 안 심은 이름은 두고 이름을 댄다(`ANTHROPIC_` 는 아래 「홀로
   #   있다」 칸이 든다). 키는 장부 밖이다 — 평문을 하나 더 두지 않는다.
   # 이 파일에서 우리 주소와 짝으로 선 키(사외 판)는 「키와 값」의 「회사 키」 칸이 이미 회사 키로 세우고 덩이에 두었다.
+  # 남기는 이름 — `$dirty`
+  function Remove-SettingsKeyCopies {
   if ($cfg.PSObject.Properties['env']) {
     foreach ($k in $SettingsEnvSkip) {
       if (-not $cfg.env.PSObject.Properties[$k]) { continue }
@@ -276,6 +301,8 @@ if ($cfg) {
       }
     }
   }
+  }
+  . Remove-SettingsKeyCopies
 
   # 사외면 프록시 주소와 사내 전용 이름도 이 파일에서 걷는다 — 걷는 자리가 둘이라는 말이 여기에도 선다. 밀기는 더하기만 해서
   #   안 밀기로 한 이름은 스스로 사라지지 않고, 아래 「홀로 있다」는 `ANTHROPIC_` 만 물어 `GOOGLE_GEMINI_BASE_URL` 같은 것을 못 잡는다.
@@ -285,6 +312,8 @@ if ($cfg) {
   #   칸이 모은 우리 주소(`$OurGatewayUrls`)와 글자로 견준다. 다른 주소는 루프백이어도 두고, 아래 「홀로 있다」가 그 이름을 댄다.
   #   이 칸이 든 이름(짐의 값 파일이 든 이름 가운데 이 자리가 안 심은 것)은 아래 「env 밀기」의 장부 손이 기록만 잇는다.
   # ⚠ **훑는 목록을 먼저 뜬다** — 도는 중에 지우면 열거가 깨진다.
+  # 남기는 이름 — `$dirty`
+  function Remove-OffsiteSettingsEnv {
   if (-not $useGateway -and $cfg.PSObject.Properties['env']) {
     foreach ($p in @($cfg.env.PSObject.Properties)) {
       # 까닭마다 말이 다르다 — 로그를 읽는 사람이 주소가 죽어서인지, 이름이 사외에서 뜻이 없어서인지 가른다.
@@ -301,6 +330,8 @@ if ($cfg) {
       Write-Host "  $($p.Name) — settings.json 에서 제거함 ($why)" -ForegroundColor Green
     }
   }
+  }
+  . Remove-OffsiteSettingsEnv
 
   # env 밀기 — 선언은 이번 판에 사용자 환경에 심은 값(`$Planted`)에서 키 · 맡기기 러너 값 · 물음에 사람이 친 값을 뺀 것이다(`#settings-env = yes` 일 때만 ·
   #   ). 장부 손이 민 것을 적고, 선언에서 빠진 우리 값(값 파일 · 표에서 걷힌 이름 · `#settings-env` 를 뺀 판 · 이 자리가 안
@@ -308,6 +339,9 @@ if ($cfg) {
   #   가른다 — 장부는 기록만 잇는다(`-Owned`). 짐의 값 파일이 없는 판은 걷지 않는다(`$DistComplete`).
   # 게이트웨이에서 그 값이 세션에 실제로 이기나는 사내 PC 에서 사람이 한 판 잰다( 가-1 끝).
   $pushWant = [ordered]@{}
+  # env 를 장부로 민다
+  # 남기는 이름 — `$dirty` · `$push`
+  function Sync-SettingsEnvPush {
   if ($wantEnv) {
     foreach ($k in @($Planted.Keys | Sort-Object)) {
       if ($SettingsEnvSkip -contains $k) { continue }
@@ -323,11 +357,15 @@ if ($cfg) {
   if (& $HomeChanged $push) { $dirty = $true }
   if ($pushWant.Count) { Write-Host "  env 항목 $($pushWant.Count)개 설정함 (#settings-env = yes · 키와 위임 실행 값은 환경 변수에만 둠)" -ForegroundColor Green }
   elseif (-not $wantEnv) { Write-Host '  env 항목은 설정하지 않음 — 설정 파일에 #settings-env 가 없음 · 이전 설치가 넣은 값은 제거' }
+  }
+  . Sync-SettingsEnvPush
   foreach ($k in $push.Removed) { Write-Host "  $k — settings.json 에서 제거함 (이전 설치가 넣은 값 · 이번에는 사용 안 함)" -ForegroundColor Green }
 
   # 우리가 안 민 `ANTHROPIC_` 이름이 남아 있으면 문다(「홀로 있다」) — 사내 안내 문서가 손으로 적으라고 하는 자리라, 앞선 값이 남으면 그쪽이
   #   이겨 방금 심은 것이 가려진다. 지우지는 않는다 — 사람이 뜻을 두고 넣었을 수 있다. 우리 것은 장부에 든 밀기 줄이다(바로 위 칸이 이번
   #   판에 민 것을 적었다).
+  # 남기는 이름 — 없음
+  function Test-LoneAnthropicEnv {
   if ($cfg.PSObject.Properties['env']) {
     $pushedNow = @(Find-LedgerRows $Ledger 'settings-env' $homeAt 'env-push' | ForEach-Object { $_.Name })
     foreach ($p in $cfg.env.PSObject.Properties) {
@@ -338,12 +376,16 @@ if ($cfg) {
       $Fails.Add("$($p.Name) 이 settings.json 에만 있음")
     }
   }
+  }
+  . Test-LoneAnthropicEnv
 
   # ── 걷힌 Tavily 키 안내 — 이전 배포본이 홈 SessionStart 에 심은 한 줄을 걷는다 ──────────────────────
   # 웹 검색 · 웹 가져오기가 대부분 서서 Tavily 키가 여는 덤(사이트 지도 · 크롤 · 리서치)의 값이 작고, 웹이 못 닿은 자리는
   #   「웹 다시 찾기」 훅이 다른 길을 결과 곁에 붙인다. 그래서 안내는 안 심는다.
   # ⚠ **우리가 심은 항목만 걷는다** — 그 명령 끝의 표지(`tavily-key-hint`)로 알아본다. 표지가 없는 SessionStart 항목은
   #   사람 것이거나 설정 저장소 훅의 것이라 안 건드린다.
+  # 남기는 이름 — `$dirty`
+  function Remove-TavilyHint {
   if ($cfg.hooks -and $cfg.hooks.SessionStart) {
     $hintKept = @(); $hintDropped = 0
     foreach ($entry in @($cfg.hooks.SessionStart)) {
@@ -357,7 +399,12 @@ if ($cfg) {
       $dirty = $true
     }
   }
+  }
+  . Remove-TavilyHint
 
+  # 바뀌었으면 settings.json 을 쓴다
+  # 남기는 이름 — `$homeWrote`
+  function Write-HomeSettings {
   if ($dirty -or -not (Test-Path -LiteralPath $homeCfg)) {
     # ⚠ **BOM 없이 쓴다.** PowerShell 5.1 의 `Set-Content -Encoding UTF8` 은 BOM 을 붙이는데,
     #   JSON 을 읽는 쪽이 그 세 바이트에 걸릴 수 있다. 설정이 통째로 안 읽히면 고장이 조용하다.
@@ -377,6 +424,8 @@ if ($cfg) {
   } else {
     Write-Host '  settings.json — 이미 설정됨 (변경 없음)'
   }
+  }
+  . Write-HomeSettings
 
   # 장부 — 설정을 쓴 뒤에만 이 걸음의 줄을 쓴다(못 썼으면 디스크의 장부 그대로다 — 장부가 설정보다 앞서지 않게).
   if (-not $homeWrote -or $homeWrote.Did -ceq 'written' -or $homeWrote.Did -ceq 'same') { $null = Save-PlantLedger $Ledger }

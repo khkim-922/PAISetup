@@ -34,6 +34,8 @@ $envAssets = @(
 # 찾는 자는 이 짐의 것을 부른다(`Get-ConfigRootGen` — 「설정 저장소」 걸음이 넘길 자리를 재는 그 손) — 홈 사본은 이 걸음이 바로 아래에서
 #   같은 판으로 깐다. 처음 까는 판은 저장소가 아직 없어 임자가 없고, 뒤따르는 배포가 새 판으로 덮는다 — 끝 검증이 그때의 임자를 다시 묻는다.
 # 묻다 졌으면 노란 줄을 내고 설치 묶음 판으로 깐다 — 비켜서면 임자 없는 PC 의 씨앗이 영영 안 바뀐다.
+# 남기는 이름 — `$homeOwners` · `$ownedHome` · `$ownerBash` · `$ownerFinder`
+function Install-EnvAssets {
 $ownerBash   = Find-GitBash
 $ownerFinder = Join-Path $Here 'seeds\config-repo\.githooks\claude-config-path.sh'
 $homeOwners = Get-OwnedHome $ownerBash $ownerFinder $configRepoUrls $configRepoRoot
@@ -67,6 +69,8 @@ foreach ($a in $envAssets) {
   Write-Host "     $($a.To)"
   Write-Host "     $($a.Desc)"
 }
+}
+. Install-EnvAssets
 
 # ── 걷은 씨앗 — 진본이 씨앗 표에서 뺀 폴더를 홈에서 걷는다 ──────────────
 # 표에서 줄만 빼면 이미 깐 홈의 사본은 아무도 안 걷어, 낡은 손이 그 자리에서 조용히 계속 불린다. 목록은 짐의 `kit\deploy.seeds.retired.conf`
@@ -77,6 +81,8 @@ foreach ($a in $envAssets) {
 # 비켜서는 자리가 셋이다 — 이 설치가 그 폴더를 방금 깔았다(`$envAssets` — 두 목록이 어긋났다 · 걷으면 설치마다 깔고 걷는다), 설정 저장소가
 #   그 폴더를 아직 민다(`$ownedHome` — 그 저장소가 이 짐보다 기존 설치본이다), 설정 저장소가 홈 씨앗의 원본이다(그 뿌리에 `deploy.seeds.conf`) —
 #   그쪽 배포 · 세션 훅이 그 저장소 이력으로 저장소가 놓은 파일만 걷고 사람의 파일은 둔다. 두 손이 같은 폴더를 다른 자로 걷지 않게 한다.
+# 남기는 이름 — 없음
+function Move-RetiredSeeds {
 $retiredList = Join-Path $Kit 'deploy.seeds.retired.conf'
 $seedSource = @($homeOwners.Roots | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'deploy.seeds.conf') -PathType Leaf }) | Select-Object -First 1
 if (-not (Test-Path -LiteralPath $retiredList -PathType Leaf)) {
@@ -112,6 +118,8 @@ if (-not (Test-Path -LiteralPath $retiredList -PathType Leaf)) {
     }
   }
 }
+}
+. Move-RetiredSeeds
 
 # ── 씨앗의 판 줄 — 홈 사본이 **어느 판에서 왔나**를 그 자리에 남긴다 ──────────────
 # 홈 사본을 진본으로 믿고 재는 자가 있다(`seeds/check/_check/borrowed_check.py`) — 홈 뿌리는 git 나무가 아니라 판을 물을 데가
@@ -122,6 +130,8 @@ if (-not (Test-Path -LiteralPath $retiredList -PathType Leaf)) {
 #   덮으면 그 날짜가 늘 오늘이라 낡음을 말하지 않는다. 씨앗을 민 뒤에 적어야 「그 판이 깔렸다」가 참이다.
 # ⚠ **씨앗 하나라도 설정 저장소가 들면 안 쓴다** — 그 자리의 판 줄은 저쪽 배포가 커밋 해시로 적는다. 여기서 판 번호로 덮으면
 #   위 비켜서기를 해도 이 한 줄이 매번 튄다.
+# 남기는 이름 — 없음
+function Write-SeedVersionLine {
 $seedRoot = Join-Path $homeDir 'seeds'
 $seedOwned = [bool]@($envAssets | Where-Object { $_.Owner -and $_.To -like "$seedRoot\*" }).Count
 if ((Test-Path -LiteralPath $seedRoot) -and $DistVersion -and -not $seedOwned) {
@@ -141,6 +151,8 @@ if ((Test-Path -LiteralPath $seedRoot) -and $DistVersion -and -not $seedOwned) {
     Write-Host "  씨앗 버전 — $DistVersion" -ForegroundColor Green
   }
 }
+}
+. Write-SeedVersionLine
 
 # ── 씨앗이 드는 파이썬 패키지 — **부품이 오는 자리에 의존성도 온다** ──────
 # 검사 씨앗의 그림 줄이기(`_shrink.py`)가 PIL 을 든다. 부르는 자는 모델이지만 그 길을 여는 것은

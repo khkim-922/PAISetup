@@ -18,6 +18,9 @@ if ($ModelTable.Why -and ($wantAgyDelegate -or $wantCcBg)) {
 # agy — 래퍼(스킬 `agy-background`)가 읽는다
 $AgyModelVarsBySite = $ModelTable.Agy
 $AgyModelVars       = $AgyModelVarsBySite[$ModelSite]
+# 맡기기 러너 값을 이 자리 것으로 심고 다른 자리 · 안 세우는 판의 우리 값을 걷는다
+# 남기는 이름 — 없음
+function Set-RunnerModelVars {
 if ($wantAgyDelegate) {
   foreach ($k in $AgyModelVars.Keys) {
     if ([Environment]::GetEnvironmentVariable($k, 'User') -eq $AgyModelVars[$k]) {
@@ -54,6 +57,8 @@ if ($wantCcBg) {
 if ([Environment]::GetEnvironmentVariable('CC_BG_CODEX_WIN_SANDBOX', 'User') -eq 'unelevated') {
   Remove-UserVar 'CC_BG_CODEX_WIN_SANDBOX' '래퍼가 Codex 를 샌드박스 없이 띄워 안 읽음'
 }
+}
+. Set-RunnerModelVars
 
 # ── 맡기기 러너 값의 장부 — 표에서 빠지거나 `-` 가 된 이름 · 값이 바뀐 이름은 장부로 걷는다 ─────────────────
 # 위 두 손은 오늘 표의 값으로만 우리 것을 가른다 — 표에서 빠진 이름과 표가 값을 바꾼 이름의 저장된 값은 그 손이 못 본다. 장부 손이 그 몫을
@@ -142,6 +147,9 @@ if (-not $useGateway) {
   }
 }
 
+# 표의 값을 심는다 — 비었으면 환경 · 덩이에서 받고 그래도 없으면 묻는다
+# 남기는 이름 — 없음
+function Set-TableValues {
 foreach ($v in $Vars) {
   if ($Uninstalling) { continue }   # 걷어내기는 심을 것이 없다 — 남은 우리 값은 아래 장부 · 「사내 잔재」 칸이 걷는다
   $val = $fromFile[$v.Name]
@@ -199,6 +207,8 @@ foreach ($v in $Vars) {
 
   Plant-Var $v.Name $val
 }
+}
+. Set-TableValues
 
 # ── 짐의 키 줄을 이번에 심은 키로 맞춘다 — 자동 실행이 저장된 키를 되살리지 않게 ─────────────────────────────
 # 자동 실행은 키를 넘기지 않아 키를 짐의 값 파일 → 사용자 환경 차례로 읽는다(`Read-RunValues` · 위 고리). 짐에 키를 적어 둔 PC 에서 창에
@@ -206,6 +216,8 @@ foreach ($v in $Vars) {
 #   그 줄을 새 키로 고친다 — 다음 회차가 읽는 원본이 사람이 마지막으로 넣은 키 하나가 된다.
 # 짐이 키를 안 들면(배포본의 기본 — 키 줄이 비었다) 안 건드린다 — 그 PC 는 사용자 환경이 원본이다. 짐이 따로 없는 판(넘겨받은 파일이 곧
 #   짐)도 안 건드린다. 그 줄 말고는 바이트 그대로 둔다.
+# 남기는 이름 — 없음
+function Sync-DistKeyLine {
 $distKey = [string](Read-EnvFile $DistEnvFile)['ANTHROPIC_AUTH_TOKEN']
 $plantedKey = [string]$Planted['ANTHROPIC_AUTH_TOKEN']
 if ($useGateway -and $DistEnvFile -ne $EnvFile -and $distKey -and $plantedKey -and $distKey -cne $plantedKey) {
@@ -227,6 +239,8 @@ if ($useGateway -and $DistEnvFile -ne $EnvFile -and $distKey -and $plantedKey -a
     $Fails.Add('설치 폴더의 install.env 키 (새 키로 바꾸지 못함)')
   }
 }
+}
+. Sync-DistKeyLine
 
 # ── 값 파일이 든 나머지 이름 — **몸통이 모르는 것도 심는다** ────────────────
 # 위 표(`$Vars`)는 「물을 것」이라 회사 공통 설정을 다 들지 않는다 — 표에 있는 것만 심으면 파일이 실어 보낸 나머지가 조용히
@@ -310,6 +324,9 @@ $SettingsEnvSkip = @($Vars | Where-Object { $_.Secret } | ForEach-Object { $_.Na
 #   근거가 안 서면(우리 주소가 아닌 주소와 그 짝의 키 · 덩이가 없는 PC 의 홀로 남은 키) 안 걷고 그 이름을 댄다 — 끝 검증이 [X] 로
 #   남겨 조용히 지나가지는 않는다.
 if (-not $useGateway) {
+  # 사외로 간 PC 의 사내 환경값(사내 전용 · 주소 · 키 · 별칭 · 프록시 값)을 걷는다
+  # 남기는 이름 — 없음
+  function Remove-OffsiteEnvResidue {
   Write-Host ''
   Write-Host '  사내 잔재' -ForegroundColor Cyan
 
@@ -353,9 +370,13 @@ if (-not $useGateway) {
     if ($known -contains $k) { continue }        # 표 갈래는 바로 위에서 이미 들었다
     if (Test-OurProxyEntry $k ([Environment]::GetEnvironmentVariable($k, 'User')) $fromFile) { Remove-UserVar $k }
   }
+  }
+  . Remove-OffsiteEnvResidue
 
   # ⚠ **감시 작업과 기존 자동시작을 먼저 걷는다.** 작업 스케줄러의 감시 작업(`$ProxyTaskName`)을 먼저 멈추고 지워야, 프록시
   #   프로세스를 죽였을 때 감시자가 다시 되살리지 않는다.
+  # 남기는 이름 — 없음
+  function Remove-ProxyResidue {
   try {
     if (Test-ScheduledTaskExists $ProxyTaskName) {
       Stop-ScheduledTask -TaskName $ProxyTaskName -ErrorAction SilentlyContinue
@@ -390,6 +411,8 @@ if (-not $useGateway) {
       Write-Host "  프록시 사본 — 제거함 ($oldProxyDir)" -ForegroundColor Green
     }
   }
+  }
+  . Remove-ProxyResidue
 }
 
 # ── 값 파일 이름의 장부 — 값 파일 · 표에서 빠진 이름은 장부로 걷는다 ─────────────────
@@ -423,6 +446,8 @@ $null = Save-PlantLedger $Ledger
 # 왜 끄나 · 무엇이 바뀌나는 라이브러리의 「워드의 PDF 변환 안내」 칸이 든다. 판은 깔린 워드에서 읽고(`Get-WordVersions`), 끝 검증이
 #   같은 판 목록(`$WordVersions`)으로 되읽는다 — 묻는 것은 한 번이다.
 # 설치 창에 칸을 두지 않는다 — 고를 것을 늘리지 않고, 심었으면 기록 한 줄이 그 뜻(사람이 PDF 를 열 때도 안내가 안 뜬다)을 밝힌다.
+# 남기는 이름 — `$WordVersions`
+function Sync-WordPdfNotice {
 $WordVersions = @(Get-WordVersions)
 if ($Uninstalling) {
   # 걷지 않는다 — 설치가 그 값을 바꿨는지 사람이 정했는지 가를 기록이 없다. 되돌리는 법은 안내 글이 든다.
@@ -447,6 +472,8 @@ if ($Uninstalling) {
     $Fails.Add("워드 PDF 변환 안내 끄기 ($($wordFail.Version))")
   }
 }
+}
+. Sync-WordPdfNotice
 
 # ── 사외 Claude 구독 로그인 — **저장소와 세션 훅에 매지 않는다** ────────────
 # 로그인은 클론한 저장소의 일이 아니다 — 저장소 칸을 비운 사람도 사외에서는 Claude CLI 자체의 자격이 필요하다. 세션 훅은 로그인한
@@ -456,6 +483,9 @@ if ($Uninstalling) {
 #   안 누르는 것도 선택이라 안 선 것을 설치 실패로 세지 않는다.
 # 띄운 로그인(숨은 `cmd` 와 그 아래 CLI)은 거두지 않는다 — 설치가 끝난 뒤에 브라우저에서 마쳐도 그 CLI 가 자격을 적는다.
 
+# 사외 Claude 구독 로그인을 잰 뒤 비었을 때만 띄운다
+# 남기는 이름 — `$script:ClaudeLogin`
+function Start-ClaudeSubscriptionLogin {
 $script:ClaudeLogin = $null
 if ($offsite -and -not $Uninstalling) {   # 걷어내기는 사외로 보고 돌 뿐 로그인을 세우지 않는다
   Write-Host ''
@@ -493,3 +523,5 @@ if ($offsite -and -not $Uninstalling) {   # 걷어내기는 사외로 보고 돌
     }
   }
 }
+}
+. Start-ClaudeSubscriptionLogin
