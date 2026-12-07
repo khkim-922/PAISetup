@@ -1,6 +1,7 @@
 ---
 name: codex-copilot-background
 description: "Codex 에게 일을 맡기고 거둘 때 부른다 — Claude 에서는 띄워 두고 대화를 잇다가 끝나면 알림으로, agy 에서는 끝날 때까지 기다려 답을 읽고, 자리 값이 허락하면 Codex 한도에서 Copilot 이 받는다. 긴 조사 · 큰 코드나 여러 파일 읽기 · 분석 · 리뷰 · 다른 모델 계열의 의견 · 웹 조사를 Claude 맥락 밖으로 넘길 때 부른다. 맡길 프롬프트는 agent-envelope 로 짓는다. 「코덱스한테 시켜」·「코파일럿으로 돌려」·「코덱스한테 리뷰 받아 보자」·「웹 조사 맡기자」."
+disable-model-invocation: true
 ---
 
 # Codex · Copilot 에게 맡긴다 — 기본은 읽기, 쓰기는 봉투의 소유 자리 안에서

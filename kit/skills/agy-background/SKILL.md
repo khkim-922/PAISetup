@@ -1,6 +1,7 @@
 ---
 name: agy-background
 description: "agy(Antigravity CLI · 제미나이)에게 일을 맡기고 거둘 때 부른다 — Claude 에서는 백그라운드로 띄워 두고 끝나면 알림으로, Codex 에서는 끝날 때까지 기다려 답을 읽는다. 긴 조사 · 큰 코드나 여러 파일 읽기 · 분석 · 리뷰 · 다른 모델의 의견 · 작업 자리를 따로 세운 실험은 사람이 짚지 않아도 맡길 거리다. 맡길 프롬프트는 agent-envelope 로 짓는다. 「agy 한테 시켜」·「제미나이로 조사시켜」·「오래 걸리는 조사 맡기자」·「제미나이 의견도 들어 보자」."
+disable-model-invocation: true
 ---
 
 # agy 에게 맡긴다 — 막는 울타리가 없다

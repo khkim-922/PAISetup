@@ -1,4 +1,5 @@
-"""코드 그래프 채우기 — graphify 가 지은 graph.json 에 파이썬 부름 가운데 빠진 것을 더하고, 지역 이름을 남의 함수로 읽은 부름을 걷는다.
+"""코드 그래프 채우기 — graphify 가 지은 graph.json 에 파이썬 부름 가운데 빠진 것을 더하고, 파일 싣기로 읽힌 파워셸 점 부름을
+  진짜 함수로 가는 부름으로 이어 단다. 지역 이름을 남의 함수로 읽은 부름을 걷는다.
 
     python -X utf8 -I graph_fill.py fill <graphify-out/graph.json>
     python -X utf8 -I graph_fill.py mark <graphify-out/graph.json>  < graphify affected 의 출력
@@ -6,6 +7,10 @@
 fill — graphify 의 그래프를 되살린 위에서 처음부터 판정한다: 앞 판에 우리가 더한 간선은 빼고, 앞 판에 걷은 간선은 부르는 파일이
   그대로면 돌려놓는다(파일이 바뀌었으면 graphify 가 새로 낸 간선이 답이다). 몇 번을 돌려도 같은 그래프가 되고, 증명이 더 서지 않는
   걷음은 저절로 돌아온다.
+  더하는 것 — 점 부름 유령: `.ps1` 파일 노드에 자리 없는 유령 노드로 간 `imports_from` 간선이 있고 그 유령의 이름표가 그래프 안
+    파워셸 함수 이름의 정규화와 같으면, 그 이름이 부르는 파일 하나(아니면 그 파일이 싣는 파일 하나)로 정해져 있을 때만 유령을 걷고
+    `calls` 간선을 단다. 여럿이면 추측하지 않고 그대로 둔다. 부르는 파일의 지문을 기록에 남겨 graphify 가 다시 내지 않은 판에서도
+    같은 간선을 다시 단다
   더하는 것 — 곁 모듈(부르는 파일과 같은 폴더의 .py)을 `import 모듈 [as A]` 로 실어 `A.f()` · `A.C()` · `A.C.m()` 로 부르는 자리와
     `from 모듈 import f [as g]` 로 실어 `g()` · `C.m()` 로 부르는 자리. 부르는 함수가 그 이름을 매개변수 · 지역 이름으로 다시
     묶어도 더한다 — 모듈을 같은 이름으로 넘겨받는 꼴(`def f(args, inbox)`)이 흔하다. 간선의 `_origin` 과 `confidence` 가 우리 값이라 explain 에 보인다
@@ -15,13 +20,15 @@ fill — graphify 의 그래프를 되살린 위에서 처음부터 판정한다
     (`log = presses.log`)으로 묶었다 · global · nonlocal 로 밝혔다 · 간선이 그 함수 안의 def 를 가리킨다 · 간선이 둘레 함수 밖으로
     나가는 안쪽 def(돌려주거나 넘기거나 꾸민 def)를 가리키고 그 def 가 같은 파일이나 부르는 파일이 싣는 모듈에 있다 — 넘겨받거나
     돌려받아 같은 이름에 담겨 올 수 있어 간선이 맞을 수 있다 · 매개변수인데 어딘가가 그 함수에 같은 이름의 값을 넘긴다(`handle(log)`)
-  안 하는 것 — 파이썬 밖의 파일 · 객체의 메서드 부름(`run.hand()`) · 곁 폴더 밖의 모듈(실행 중에 sys.path 를 고쳐 싣는 것)
+  안 하는 것 — 파이썬 밖의 파일의 일반 부름(파워셸은 파일 싣기로 읽힌 점 부름 유령만 이어 단다) · 객체의 메서드 부름(`run.hand()`) ·
+    곁 폴더 밖의 모듈(실행 중에 sys.path 를 고쳐 싣는 것)
 mark — affected 의 줄 가운데 우리가 더한 간선으로 닿은 줄 끝에 표시(MARK)를 붙이고, 물은 노드를 바로 부르는 파일마다 그 파일의
   다른 부름 줄을 한 줄(ALSO)로 단다 — graphify 는 (부르는 쪽, 불리는 쪽) 한 쌍에 첫 줄 하나만 남긴다. 그 노드가 정의된 파일의
   부름 줄은 간선이 없어도 「(간선 없음)」 줄로 댄다 — PowerShell 파일의 맨 위 문장이 같은 파일의 함수를 부르면 간선이 안 선다.
   나머지는 그대로 낸다.
 
-내는 것 — fill 은 「더함 N · 걷음 M」 한 줄(못 읽은 .py 가 있으면 그 수와 앞의 셋) — 걷음은 지금 걷혀 있는 간선 전부다.
+내는 것 — fill 은 「더함 N · 걷음 M」 한 줄(점 부름을 이어 단 판은 「· 점 부름 K」가 뒤따르고, 못 읽은 .py 가 있으면 그 수와 앞의
+  셋) — 걷음은 지금 걷혀 있는 간선 전부다.
   종료 0 채웠다 · 2 못 채웠다(그래프 · 기록을 못 읽거나 못 썼다 · 파이썬을 하나도 못 읽었다 — 파일은 그대로다).
 """
 
@@ -34,10 +41,11 @@ import os
 import pathlib
 import re
 import sys
+import unicodedata
 
 ORIGIN = "code-impact-fill"          # 우리가 더한 간선의 `_origin` — 다음 판이 이 값으로 제 것을 걷는다
 CONFIDENCE = "FILLED"                # explain 이 [FILLED] 로 찍는다. graphify 는 다음 갱신에서 이 값을 INFERRED 로 바꾸지만 fill 이 다시 짓는다
-RECORD_NAME = "graph-fill.json"      # 걷은 간선 · 더한 간선의 기록. graph.json 곁에 산다
+RECORD_NAME = "graph-fill.json"      # 걷은 간선 · 더한 간선 · 이어 단 점 부름의 기록. graph.json 곁에 산다
 MARK = "  [FILLED — 소스의 구문 나무로 채운 부름]"
 STALE = "(그래프가 채운 판이 아니다 — 곁 모듈 부름이 빠졌을 수 있다. update 를 다시 돌린다)"
 CALL_RELATIONS = ("calls", "indirect_call")
@@ -91,7 +99,8 @@ def load_record(path: pathlib.Path) -> dict:
         record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise Unfilled(f"채우기 기록을 못 읽었다 — {exc}") from exc
-    if not isinstance(record, dict) or not isinstance(record.get("removed"), list):
+    if (not isinstance(record, dict) or not isinstance(record.get("removed"), list)
+            or not isinstance(record.get("relinked", []), list)):
         raise Unfilled(f"채우기 기록의 꼴이 아니다 — {path}")
     return record
 
@@ -382,6 +391,91 @@ def drop_edges(links: list, shadowed: list) -> list:
     return [e for e in links if edge_key(e) not in gone]
 
 
+def norm_name(name: str) -> str:
+    """함수 이름표의 정규화 — graphify `ids.py` `normalize_id` 의 법을 따른다(판은 `graph.sh` 머리가 든다): casefold · NFKC 를
+    멎을 때까지, 낱말이 아닌 것 전부 `_`, 겹치는 `_` 는 하나, 양 끝 `_` 는 뗀다. 유령 노드의 이름표와 함수 이름표를 견주는
+    자리에만 쓴다. graphify 판을 올리면 그 함수와 견준다 — 어긋나면 이어 달기가 말없이 멈추고 검사
+    `_check/skills/code-impact/check_dot_call_relink.py` 가 표본 그래프를 다시 지어야 잡는다."""
+    s = name
+    for _ in range(6):
+        nxt = unicodedata.normalize("NFKC", s.casefold())
+        if nxt == s:
+            break
+        s = nxt
+    return re.sub(r"_+", "_", re.sub(r"[^\w]+", "_", s, flags=re.UNICODE)).strip("_")
+
+
+def file_print(root: pathlib.Path, rel: str) -> str | None:
+    """파일의 지문(sha256) — 못 읽으면 None. 기록의 file_sha 와 견는 자리에만 쓴다."""
+    try:
+        return hashlib.sha256((root / rel).read_bytes()).hexdigest()
+    except (OSError, ValueError):
+        return None
+
+
+def relinked_dot_calls(root: pathlib.Path, nodes: list, links: list, record: dict) -> tuple[list, set, set]:
+    """점 부름 유령 — `.ps1` 파일 노드에서 자리 없는 유령 노드로 가는 `imports_from` 간선. graphify 가 점 부름을 파일 싣기로
+    읽어 낸 것이고, 유령의 이름표는 부른 함수 이름의 정규화다. 유령의 이름표가 그래프 안 파워셸 함수 이름의 정규화와 같고
+    그 이름이 부르는 파일 하나(아니면 그 파일이 싣는 파일 하나)로 정해지면 유령 간선을 빼고 진짜 함수로 가는 `calls` 간선을
+    단다. 이름이 여럿이고 한 자리로 안 모이면 추측하지 않고 그대로 둔다. 앞 판 기록의 간선 가운데 끝 노드가 있고 부르는 파일의
+    지문이 그때와 같은 것도 여기서 다시 단다 — graphify 가 다시 내지 않은 판에서도 채우기가 같은 그래프를 내게 한다.
+    ( 잇는 간선[], 걷을 유령 간선 자리[], 걷을 유령 노드 id[] )."""
+    by_id = {n["id"]: n for n in nodes}
+    funcs: dict = {}
+    for n in nodes:
+        label = str(n.get("label") or "")
+        if label.endswith("()") and str(n.get("source_file") or "").endswith((".ps1", ".psm1")) and n.get("source_location"):
+            funcs.setdefault(norm_name(label[:-2]), []).append(n)
+    loaded: dict = {}
+    for e in links:
+        if e.get("relation") == "imports_from":
+            src, tgt = by_id.get(e.get("source")), by_id.get(e.get("target"))
+            if src and tgt and tgt.get("source_file"):
+                loaded.setdefault(src["id"], set()).add(tgt["source_file"])
+    linked = {(e["source"], e["target"]) for e in links if e.get("relation") in LINKED_RELATIONS}
+    out, consumed, touched = [], set(), set()
+    for e in links:
+        if e.get("relation") != "imports_from":
+            continue
+        src, ghost = by_id.get(e.get("source")), by_id.get(e.get("target"))
+        if not src or not ghost or ghost.get("source_location") or ghost.get("source_file"):
+            continue
+        if not str(src.get("source_file") or "").endswith(".ps1"):
+            continue
+        cands = funcs.get(norm_name(str(ghost.get("label") or ghost.get("id") or "")))
+        if not cands:
+            continue
+        same = [n for n in cands if n.get("source_file") == str(src.get("source_file"))]
+        pool = same or [n for n in cands if n.get("source_file") in loaded.get(src["id"], ())]
+        if len(pool) != 1:
+            continue
+        pair = (e["source"], pool[0]["id"])
+        consumed.add(edge_key(e))
+        touched.add(ghost["id"])
+        if pair not in linked:
+            linked.add(pair)
+            out.append({"source": e["source"], "target": pool[0]["id"], "relation": "calls", "confidence": CONFIDENCE,
+                        "confidence_score": 1.0, "context": "dot-call", "source_file": e.get("source_file"),
+                        "source_location": e.get("source_location"), "weight": 1.0, "_origin": ORIGIN})
+    for x in record.get("relinked", []):
+        e = x.get("edge") if isinstance(x, dict) else None
+        if not isinstance(e, dict) or e.get("relation") != "calls" or e.get("_origin") != ORIGIN:
+            continue
+        if e.get("source") not in by_id or e.get("target") not in by_id:
+            continue
+        rel = str(e.get("source_file") or "")
+        if not rel or x.get("file_sha") != file_print(root, rel):
+            continue
+        pair = (e["source"], e["target"])
+        if pair in linked:
+            continue
+        linked.add(pair)
+        out.append(e)
+    remaining = {(e["source"], e["target"]) for e in links if edge_key(e) not in consumed}
+    ghosts = {gid for gid in touched if not any(a == gid or b == gid for a, b in remaining)}
+    return out, consumed, ghosts
+
+
 def describe(nodes: list, pairs: list) -> list:
     """기록에 남길 꼴 — 사람이 읽는 부르는 쪽 · 불린 쪽 · 까닭과 원래 간선."""
     by_id = {n["id"]: n for n in nodes}
@@ -425,12 +519,19 @@ def fill(graph_path: pathlib.Path) -> str:
     removed = shadowed_edges(nodes, links, trees, defs)
     kept = drop_edges(links, removed)
     added = add_edges(nodes, kept, resolve_calls(trees, defs))
-    graph["links"] = kept + added
+    relinked, consumed, ghosts = relinked_dot_calls(graph_path.parent.parent, nodes, kept, record)
+    graph["links"] = [e for e in kept if edge_key(e) not in consumed] + added + relinked
+    if ghosts:
+        graph["nodes"] = [n for n in nodes if n["id"] not in ghosts]
     save(graph_path, graph, record_path, {
         "origin": ORIGIN, "unread": unread,
         "added": describe(nodes, [(e, e["context"]) for e in added]),
+        "relinked": [{**x, "file_sha": file_print(graph_path.parent.parent, str(x["edge"].get("source_file") or ""))}
+                     for x in describe(nodes, [(e, e["context"]) for e in relinked])],
         "removed": [{**x, "file_sha": caller_print(file_of, prints, x["edge"])} for x in describe(nodes, removed)]})
     line = f"더함 {len(added)} · 걷음 {len(removed)}"
+    if relinked:
+        line += f" · 점 부름 {len(relinked)}"
     return line + (f" · 못 읽은 파이썬 {len(unread)}({', '.join(unread[:3])})" if unread else "")
 
 

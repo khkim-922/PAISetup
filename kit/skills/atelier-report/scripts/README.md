@@ -1,56 +1,25 @@
-# atelier-report 의 손
+# 아뜰리에 손
 
-| 손 | 하는 일 |
-|---|---|
-| `atelier.py` | 아뜰리에 서버 문을 밟아 짓고(`make`) · 고치기 화면으로 넘기고(`open`) · 최신 판을 받는다(`fetch`). 계약은 머리말 |
+**이 PC 의 스크립트가 아뜰리에 서버의 문을 밟아 보고를 짓고 · 고치고 · 판을 받아, 그 HTML 을 메일 손에 건네는 파일이다.**
 
-내주는 것 — `atelier.py` 의 세 명령과 그 답(`HTML:` · `화면:` · 「다음:」 줄)을 제작자의 회사 밖 판 스킬 atelier-report-home 이 개인 층의
-이 자리에서 그대로 부른다. 서버 · 갈래 · 모델 · 키는 설치기가 자리마다 심은 환경값으로 갈려 코드는 한 벌이다 — 자리 · 명령 이름 ·
-그 줄들의 꼴을 바꾸면 그 스킬 글도 같이 본다.
+조각마다 맡은 일과 사람의 동작마다 밟는 서버 문은 `../references/DESIGN.md`(조각 지도 · 남이 읽는 이름 표 포함), 빌린 서버 계약과
+회사에서 잴 것은 `../references/SOURCES.md`, 대화에서 쓰는 차례는 스킬 `atelier-report` 가 든다.
 
-영구 검사는 없다 — 깨지는 길(추천을 못 읽음 · 드라이런 · 넘김 표 없음 · 그림 파일 없음 · 그림이 지면에서 빠짐)이 다 종료 값과
-「다음:」 줄로 시끄럽고, 지은 HTML 은 보내기 전에 사람이 본다. 돌려 보기는 로컬 아뜰리에 서버를 띄워 `ATELIER_URL` 로 가리키고,
-그 서버에서 닿는 갈래를 `ATELIER_REPORT_PROVIDER` 로 준다(기본 갈래는 회사 게이트웨이에 닿는 망에서만 열린다).
-서버 없이 그림 박기만 볼 때는 atelier 의 파이썬으로 `embed_images` 가 낸 글을 `app.assemble.fold_data_images` ·
+- **검사** — 영구 검사는 없다. 깨지는 길(목록에 없는 디자인 · 추천을 못 읽음 · 드라이런 · 넘김 표 없음 · 그림 파일 없음 · 블록 하나로 안
+  맞는 그림 자리 · 그림이 지면에서 빠짐)이 다 종료 값과 「다음:」 줄로 시끄럽고, 지은 HTML 은 보내기 전에 사람이 본다
+
+## 돌려 보기
+
+로컬 아뜰리에 서버를 `ATELIER_URL` 로 가리키고(안 떴으면 `atelier.py serve` 가 띄운다), 그 서버에서 닿는 갈래를 `ATELIER_REPORT_PROVIDER` 로 준다(기본 갈래는 회사
+게이트웨이에 닿는 망에서만 열린다). 서버 PC 의 구독 갈래(`claude-cli`)는 키 없이 간다.
+
+```bash
+python -X utf8 -I atelier.py designs                                    # 모델 없음
+python -X utf8 -I atelier.py make --source-file 글.md --design futurem-internal
+python -X utf8 -I atelier.py fix <문서>                                  # 그림 형편 — 모델 없음 · 종료 2
+python -X utf8 -I atelier.py fix <문서> --figure "1:width=150%"          # 그림 문 — 모델 없음
+python -X utf8 -I atelier.py fix <문서> --ask "요청" --attach 바뀐글.md --attach "그림.png@after=글자"   # 바뀐 원문 · 그림을 실은 말로 고치기
+```
+
+서버 없이 그림 박기만 볼 때는 atelier 의 파이썬으로 `source.embed_images` 가 낸 글을 `app.assemble.fold_data_images` ·
 `assemble.assemble` 에 댄다 — 그림 수만큼 자리표가 제 줄에 서고 `unfoldable` 이 비면 선 것이다.
-
-## 빌린 것
-
-- 추천 줄 · 서브 줄의 꼴 — atelier `app/static/app.js` 의 `adviceRows` · `adviceSubs` (atelier 7f357211 판). 손으로 따라간다 — 저쪽 지시문
-  (`prompts/advise-system.md` 「어떻게 답하나」)과 정규식이 바뀌면 고치고, 저쪽 곁말이 이 자리를 가리킨다. 이름은 디자인 목록과 대조해
-  없는 것은 버린다(저쪽 난간 그대로). `변형:` 줄은 안 가져왔다 — 다이얼 없이 보내면 렌더가 모드 기본값을 세운다
-- 넘김 표 문(`/api/handoff` · `/api/handoff/take`) — atelier 결정 0307 · `docs/reference/http-api.md` §5
-- 갈래 표(`/api/status` 의 `providers`)의 `key_group` · `local` · `reach` · `why` — atelier `app/config.py` 의 `provider_rows`
-  (atelier 5d3d008d 판). 키 묶음 이름(`KEY_GROUP_POSCO` · `KEY_GROUP_ANTHROPIC`)은 손으로 따라간다 — 저쪽이 이름을 바꾸면
-  「키가 어느 환경값에 드는지 모른다」로 멈춘다. 화면이 묶음마다 키 칸을 따로 두는 것과 같은 금이다 — 묶음이 다른 갈래에는
-  키를 안 싣는다. 키 자리를 안 둔 묶음(「내 키로 Gemini」)은 화면에서만 쓴다
-- 갈아입히기 — `/api/render` 의 `redress` 칸(atelier 결정 0057 · 0058 · `app/server.py` · `app/assemble.py`). 화면의 「완성 HTML」 문과
-  같은 칸이고, 그 문처럼 원문 칸은 비우지 않고 완성 HTML 통짜가 원문이 된다. 화면이 갈아입히기 중 추천을 잠그는 것과 달리 여기는
-  보이는 글자(`visible_text`)로 추천을 받는다 — 디자인을 사람에게 안 묻는 스킬이라 추천 없이는 고를 수 없다. 보충 원문
-  (`supplement`)은 안 싣는다
-- 원문에 박힌 그림 — atelier `app/assemble.py` 의 `fold_data_images`(박힌 `<img src="data:image/…">` 를 그림 자리표로 접는다) ·
-  `_press_fig`(서버가 누른다) · `fig_tag`(지면에 앉은 그림의 표식 `data-atelier-fig`) · `docs/reference/http-api.md` 4 절의 `extra`
-  (atelier b408a7da 판). 손으로 따라간다 — 저쪽에는 이 자리를 가리키는 곁말이 없다. 저쪽 꼴이 바뀌어 그림이 안 접히면
-  `make` 가 「그림 N 장 가운데 몇 장이 안 섰다」로 말한다
-  - 안 가져온 것 — 화면의 첨부 길(`files[]` 의 `figures` · `inspected` · 그림 번호 매기기)은 안 쓴다: 번호를 매기는 자가
-    서버 하나로 남는다. 화면이 그림을 판 폭에 맞춰 미리 누르는 걸음(`shrinkFigure`)도 없다 — 서버가 폭 `FIG_SCAN_W` 로 누른 판이
-    실려 화면에서 붙인 그림보다 무겁다
-  - 화면의 「알아서 만들기」 사슬과 같은 문 · 같은 칸을 쓴다(`extra` 는 화면의 요청 칸) — 그 사슬 가운데 계획 · 설계검토 · 상담 ·
-    알아서 고치기는 안 밟는다. 지면 형태는 `--mode auto` 일 때만 화면처럼 추천 줄의 지면 칸을 따르고, 메일 본문용 기본은
-    추천이 무엇을 짚든 문서형태다 — 추천은 지면까지 묶어 디자인을 고르므로, 웹으로 짚은 디자인이 문서형태로 지어질 수 있다
-    (추천 문에 지면을 정해 건넬 칸이 없다)
-
-## 안 하는 것
-
-메일 보내기(company-mail 이 한다) · 설계 → 검토 → 상담 · 알아서 고치기(화면의 「알아서 만들기」 사슬 가운데 느린 몫 — 고치기는 사람이
-화면에서 한다) · 문서 파일(오피스 · PDF)을 원문 첨부로 싣기(글 파일 하나와 그 글이 가리킨 그림만 보낸다) · 참고 그림(모양만 따오는 그림)
-싣기 · 원문구조 다이얼(모드 기본값으로 돈다) · 세이프모드(바깥 메일용 지면 — 사내 메일에는 안 쓴다).
-
-## 회사에서 잴 것
-
-- 사내 아뜰리에 서버(`DEFAULT_URL`)가 넘김 표 문을 든 판으로 떠 있나 — 없으면 `open` 이 404 로 거절된다
-- `gpt-6.1-sol` 로 추천 → 렌더 → 자체 점검이 걸리는 시간
-- 넘겨받은 화면에서 고치기가 그 키로 도나(드라이런 알약이 아닌가)
-- 아뜰리에 메일 지면 HTML 이 사내 중계를 거쳐 Notes 에서 제 꼴로 서나 · 첨부가 중계를 지나나
-- 사진을 든 원문과 `--extra` 로 지은 판 — 그림이 원문의 그 자리에 서나 · 요청이 지면에 먹나 · 사내 서버가 사진을 누르나
-  (받은 HTML 의 크기) · 문서형태 지면의 WebP 그림이 Notes 본문에서 뜨나(세이프모드는 안 쓴다)

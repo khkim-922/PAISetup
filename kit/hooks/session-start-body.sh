@@ -285,6 +285,7 @@ decl_get() {  # decl_get <파일> <절> <키> — 값 한 줄 · 키가 없거�
 . "$_body_dir/session-start/decl-pick-v.sh"
 . "$_body_dir/session-start/path-catchup.sh"
 . "$_body_dir/session-start/probe-tool.sh"
+. "$_body_dir/session-start/ps-module.sh"
 # ── 묶어 묻기 — import 로 재는 갈래 셋(`python-importable` · `machine-python-importable` · `node-resolvable`)을 해석기마다 한 번에 ──
 #    진단은 도구마다 해석기를 하나씩 띄운다 — 맨바닥 VDI 는 프로세스 하나가 몇 초라 저장소마다 그 물음이 진단 몫의 큰 덩이다
 #    (PAISetup #69). 진단 단계 머리에서 한 번 묻고(`probe_batch`) 답을 `_PB` 에 둔다 — `probe_tool` 이 답을 먼저 본다.
@@ -468,6 +469,7 @@ tool_version_have() {  # tool_version_have <선언파일> <이름> — 깔린 �
                 ver_first ;;
     # winget 이 깐 것도 실행해서 읽는다 — `winget list` 는 표를 내 칸을 가려야 하고, 도구가 제 판을
     #   말하는 자리가 이미 있다.
+    powershell-module) ps_module_version "$_vhp" ;;
     github-release-binary|winget)
       command -v "$_vht" >/dev/null 2>&1 || return 0
       # shellcheck disable=SC2086 # probe-arg 는 인자 여럿을 한 줄에 든다 — 갈라야 인자가 된다
@@ -495,6 +497,7 @@ tool_version_latest() {  # tool_version_latest <선언파일> <이름> — 받�
       [ -n "$_vlv" ] || _vlv="$("$PC_PY" -m pip index versions "$_vlp" --disable-pip-version-check --timeout 15 \
               --retries 1 2>/dev/null | ver_first)"
       printf '%s\n' "$_vlv" ;;
+    powershell-module) ps_module_latest "$_vlp" ;;
     github-release-binary)
       if [ -n "$_vlt" ]; then printf '%s\n' "$_vlt" | ver_first
       else gh_asset_tag "$_vlr" "$(grb_asset_name "$1" "$2")" | ver_first; fi ;;
@@ -1275,7 +1278,7 @@ unset -f _migrate_name
 
 # 형제가 서는 자리 — 이 저장소 본 작업 폴더의 부모(`main_worktree`). 아래 설정 저장소 후보 · 작업 루트(`home_hook_root`) ·
 # 리눅스의 붙은 저장소 훑기가 다 이 값을 읽는다 — 묻는 것은 한 번이고, 성한 꼴이면 `.git` 을 읽을 뿐 아무것도 안 띄운다.
-SIBLING_BASE=""; main_worktree_v "$PROJECT_DIR"; _dir_of "$_mwv"; SIBLING_BASE="$_dir"
+SIBLING_BASE=""; main_worktree_v "$PROJECT_DIR"; MAIN_DIR="$_mwv"; _dir_of "$_mwv"; SIBLING_BASE="$_dir"
 # claude-config 가 어디 붙었나 — 커밋 게이트와 같은 자리(.githooks 의 경로 스크립트)를 본다.
 # 그 스크립트가 없거나 못 찾은 저장소(작업 트리를 모르는 옛 배포본 포함)는 아래서 직접 짚는다.
 CONFIG_ROOT=""; ADR_GEN=""; GATES_HOME=""
@@ -1298,8 +1301,10 @@ fi
 #    ⚠ claude-config 가 이 PC 에 없으면 형제 세션도 맡는다 — 동료 PC(설치기만 쓰고 설정 저장소가 없는 자리)에는 위 넷
 #      가운데 서는 자리가 없어(설치기는 설정 저장소가 없으면 이 몸통을 안 부르고, 설정 저장소 세션도 없다), 형제 세션까지
 #      빠지면 전역 도구(게이트가 쓰는 lint 들)를 아무도 안 깐다.
+#    ⚠ 설정 저장소 세션은 본 작업 폴더의 세션뿐이다 — 연결된 작업 트리(앱의 세션 트리 · 레인 트리)도 `CONFIG_ROOT` 가 제 자신이라
+#      같은 문을 지나는데, 맡으면 그 가지의 안 거둔 룰 · 스킬이 홈에 깔려 이 PC 의 모든 세션에 실린다. 그 세션은 형제처럼 알림만 낸다.
 PC_WIDE=""
-if [ "$MODE" != auto ] || [ -z "$CONFIG_ROOT" ] || [ "$CONFIG_ROOT" = "$PROJECT_DIR" ]; then
+if [ "$MODE" != auto ] || [ -z "$CONFIG_ROOT" ] || { [ "$CONFIG_ROOT" = "$PROJECT_DIR" ] && [ "$PROJECT_DIR" = "$MAIN_DIR" ]; }; then
   PC_WIDE=1
 fi
 # deploy.ps1 의 저장소 고리 안이고 그 deploy.ps1 을 바깥 `--install` 이 불렀으면 안 맡는다 — 바깥이 deploy 앞에서 개인 칸을,

@@ -1,6 +1,7 @@
 ---
 name: claude-background
 description: "Claude 에게 일을 맡기고 답을 받을 때 부른다 — Codex 나 agy 가 맡기는 쪽이다. 긴 조사 · 큰 코드나 여러 파일 읽기 · 분석 · 리뷰 · 다른 모델 계열의 의견 · 웹 조사를 Claude 에게 넘길 때 쓰고, 봉투가 고치기를 고르면 작업 자리 안만 고치게 맡긴다. 맡길 프롬프트는 agent-envelope 로 짓는다. 「클로드한테 시켜」·「클로드 의견도 들어 보자」·「클로드한테 리뷰 받아 보자」."
+disable-model-invocation: true
 ---
 
 # Claude 에게 맡긴다 — 쓰기는 작업 자리 안만

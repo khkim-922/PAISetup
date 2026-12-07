@@ -354,6 +354,9 @@
 - 새 메일(`draft new`)을 저장한 뒤 손이 그 임시메일을 편집 화면으로 다시 연다(`show_on_screen`). 편집기는 열 때 메일의 `<style>` 을 버리고
   1 분쯤마다 저절로 저장한다(위 「draft_send.js」) — 서식 있는 새 메일이 그 창이 열린 채 자동저장되면 서식 없이 나가나, 그때 `draft` 가 낸
   판으로 `send-draft` 하면 종료 4 가 나나
+- 문서 꼴 HTML(아뜰리에 지면)을 `draft new --html-file` 로 저장하면 body 안쪽을 표지 div 가 감싼다(`marked_text`) — 조각 메일의 표지는
+  편집으로 다시 연 판에 남았다. 문서 꼴에서도 남나, 감싼 지면이 웹메일 · Notes 에서 제 모양으로 서나, 다른 판으로
+  `draft draft <unid> --html-file` 하면 본문만 갈리고 서명이 남나를 한 통으로 본다
 - 답장 · 전달 화면을 여는 `process_doc` 에 손은 `forward_deny_type` 을 빈 값으로 준다(`draft_send.js` 의 `openReplyEditor`) — 「전달 금지」
   메일 · 대용량 첨부 메일이 그래도 전달 화면으로 열리나, 웹메일의 `copyEdit` 이 띄우는 알림과 같은 길로 막히나
 - 답장 · 전달 화면을 여는 것(`process_doc`)이 안 읽은 원본을 읽음으로 바꾸나 — 바꾸면 `draft reply` · `all` · `forward` 가 읽음을 지키는

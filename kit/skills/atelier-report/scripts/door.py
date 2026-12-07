@@ -1,0 +1,258 @@
+"""아뜰리에 서버의 문 — 문 하나에 조각 하나로, 자격 머리를 실어 두드리고 답을 낸다.
+
+서버는 ``URL_ENV`` · 없으면 ``DEFAULT_URL`` 이다. 갈래 · 모델은 ``PROVIDER_ENV`` · ``MODEL_ENV`` 로 바꾸고, 비우면 ``PROVIDER`` ·
+``MODEL`` 이다(모델만 비면 그 갈래의 첫 모델). 키는 서버의 갈래 표가 그 갈래에 댄 키 묶음의 환경값(``KEY_ENV_OF_GROUP``)에서만
+읽고, 표가 그 갈래를 ``local``(서버 PC 의 구독 로그인)로 대면 키 없이 간다. 시스템 프록시를 안 탄다.
+
+보내는 몸통의 칸 이름과 판을 얹는 문의 착지(``Landed``)는 이 파일에만 선다 — 목록 · 고침 틀 같은 읽기 답은 그대로 내고 곁의
+``resolve.py`` 가 가린다. 계약은 atelier ``docs/reference/http-api.md`` (곁의 ``../references/SOURCES.md`` 「빌린 것」). 거절 · 못 닿음 ·
+JSON 아님 · 드라이런 · 문서 대신 온 말은 ``Stop`` 으로 올린다.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+
+from stop import EXIT_CONFIG, EXIT_FAIL, Stop
+
+DEFAULT_URL = "http://192.168.221.83:8765"   # 사내 아뜰리에 서버
+URL_ENV = "ATELIER_URL"
+KEY_ENV = "ANTHROPIC_AUTH_TOKEN"   # 설치가 까는 회사 게이트웨이 키 — 아뜰리에의 회사 묶음(회사 Claude · 회사 GPT)이 같은 키를 받는다
+GOOGLE_KEY_ENV = "GOOGLE_API_KEY"   # 「내 키로 Gemini」 갈래의 구글 키 — ⚠ `GEMINI_API_KEY` 는 사내 Gemini CLI 가 회사 키를 심는 이름이라 안 읽는다(서버의 구글 묶음도 같다)
+OWN_KEY_ENV = "ATELIER_REPORT_KEY"   # 아뜰리에의 「내 키로 Claude」 갈래에 싣는 내 API 키
+# 서버 갈래 표의 키 묶음(`key_group`) → 그 묶음의 키가 든 환경값 — 묶음 이름은 atelier `app/config.py` 의 `KEY_GROUP_*` 의
+# 손사본(SOURCES.md 「빌린 것」). ⚠ 묶음이 다른 갈래에 키를 실으면 그 키가 남의 서비스로 나간다 — 표에 없는
+# 묶음의 갈래는 싣지 않고 멈춘다
+KEY_ENV_OF_GROUP = {"posco": KEY_ENV, "anthropic-key": OWN_KEY_ENV, "gemini": GOOGLE_KEY_ENV}
+PROVIDER = "openai"                # 아뜰리에의 「회사 GPT」 갈래
+MODEL = "gpt-6.1-sol"              # 그 갈래에서 빠른 쪽 — 화면의 알아서 만들기보다 빨리 돌리려는 판
+PROVIDER_ENV = "ATELIER_REPORT_PROVIDER"   # 서버의 `ATELIER_PROVIDER`(제 기본 갈래)와 이름을 가른다 — 같은 PC 에서 서버를 띄우면 그 값을 서버도 읽는다
+MODEL_ENV = "ATELIER_REPORT_MODEL"
+REQUEST_TIMEOUT_S = 1800           # 렌더 · 고치기 한 문의 상한 — 서버가 게이트웨이를 기다리는 시한(ATELIER_TIMEOUT_S)보다 길게
+PROBE_TIMEOUT_S = 3                # 떠 있나만 묻는 한 번의 상한 — 떠 있는 서버는 /api/status 를 곧바로 답한다
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")   # 이 PC 를 가리키는 서버 주소 — 그 서버는 `serve` 가 띄울 수 있다
+
+
+@dataclass(frozen=True)
+class Landed:
+    """판을 얹는 문(렌더 · 자체 점검 · 말로 고치기 · 그림 문)이 낸 착지 — 문서 · 판 번호 · 고친 노트 · 잘렸나 · 손질이 없어 안 구웠나."""
+
+    doc: str
+    version: int
+    note: str = ""
+    cut: bool = False
+    unchanged: bool = False
+
+
+def landed(body: dict, doc: str = "") -> Landed:
+    """착지 한 벌의 답을 `Landed` 로 — 답에 문서가 없으면 부른 문서(``doc``)다."""
+    return Landed(body.get("doc") or doc, int(body["version"]), str(body.get("note") or ""),
+                  bool(body.get("cut")), bool(body.get("unchanged")))
+
+
+def provider_row(status: dict, provider: str) -> dict:
+    """갈래 표(`/api/status` 의 `providers`)에서 쓸 갈래 줄 — 표에 없으면 `Stop`(설정), 이 서버에서 막혔으면 `Stop`(서버)."""
+    rows = {r.get("id"): r for r in status.get("providers") or []}
+    row = rows.get(provider)
+    if row is None:
+        raise Stop(EXIT_CONFIG, f"이 서버에 갈래 {provider} 가 없다 — 열린 갈래: {', '.join(map(str, rows)) or '없음'}",
+                   f"{PROVIDER_ENV} 를 열린 갈래로 고치거나 비운다")
+    if not row.get("reach"):
+        raise Stop(EXIT_FAIL, f"갈래 {provider} 가 이 서버에서 막혔다 — {row.get('why') or '까닭을 안 댔다'}",
+                   "그 말을 사람에게 그대로 전한다")
+    return row
+
+
+def key_of(row: dict) -> str:
+    """그 갈래 줄의 키 묶음이 드는 환경값에서 키를 읽는다 — 묶음의 환경값을 모르거나 비었으면 `Stop`(설정)."""
+    key_env = KEY_ENV_OF_GROUP.get(row.get("key_group"))
+    if key_env is None:
+        raise Stop(EXIT_CONFIG, f"갈래 {row.get('id')} 의 키가 어느 환경값에 드는지 이 스크립트가 모른다"
+                                f"(키 묶음 {row.get('key_group') or '없음'})",
+                   f"{PROVIDER_ENV} 를 다른 갈래로 고치거나 비운다 — 그 갈래는 아뜰리에 화면에서 쓴다")
+    key = os.environ.get(key_env, "").strip()
+    if not key:
+        raise Stop(EXIT_CONFIG, f"키가 없다 — 갈래 {row.get('id')} 의 키가 드는 환경값 {key_env} 가 비었다",
+                   f"{key_env} 가 심겼는지 사람에게 묻는다(회사 키는 설치(PAISetup)가 깐다). 심었으면 새 셸에서 다시 연다")
+    return key
+
+
+class Door:
+    """아뜰리에 서버 한 대 — 자격 머리를 실어 JSON 문을 두드린다. 문마다의 메서드가 몸통 칸을 짓고 답을 가린다."""
+
+    def __init__(self, base: str, provider: str, model: str):
+        self.base = base.rstrip("/")
+        self.provider, self.model = provider, model
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        self._heads = None
+        self._status = None
+
+    def send(self, method: str, path: str, body=None, *, creds=True, raw=False):
+        """문 하나를 두드려 답 JSON(``raw`` 면 바이트)을 낸다 — ``creds`` 면 자격 머리를 싣는다. 거절 · 못 닿음 · JSON 아님은 `Stop`."""
+        data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(self.base + path, data=data, method=method)
+        if data is not None:
+            req.add_header("content-type", "application/json")
+        if creds:
+            for name, value in self.heads().items():
+                req.add_header(name, value)
+        try:
+            with self.opener.open(req, timeout=REQUEST_TIMEOUT_S) as res:
+                payload = res.read()
+        except urllib.error.HTTPError as exc:
+            try:
+                why = json.loads(exc.read().decode("utf-8")).get("error", "")
+            except (ValueError, AttributeError):
+                why = ""
+            raise Stop(EXIT_FAIL, f"아뜰리에가 {path} 를 {exc.code} 로 거절했다 — {why or exc.reason}",
+                       "그 말을 사람에게 그대로 전한다") from exc
+        except (urllib.error.URLError, OSError) as exc:
+            raise Stop(EXIT_FAIL, f"아뜰리에 서버 {self.base} 에 못 닿았다({exc})",
+                       "이 PC 의 아뜰리에 서버가 안 떴다 — serve 로 띄운 뒤 하던 명령을 다시 부른다" if self.is_local() else
+                       f"그 서버가 떠 있나 · 이 PC 가 그 망 안인가 본다. 주소가 다르면 {URL_ENV} 로 준다") from exc
+        if raw:
+            return payload
+        try:
+            return json.loads(payload.decode("utf-8"))
+        except ValueError as exc:   # 아뜰리에가 아닌 서버(포털 · 다른 포트)가 HTML 로 답했다
+            raise Stop(EXIT_FAIL, f"{self.base}{path} 가 JSON 이 아닌 답을 냈다 — 아뜰리에 서버가 아닌가",
+                       f"주소를 본다 — 다르면 {URL_ENV} 로 준다") from exc
+
+    def heads(self) -> dict:
+        """자격 머리 — 첫 부름에 갈래 표로 고른 갈래를 재고 굳힌다. 머리 이름을 안 대면 `Stop`, 갈래 · 키는 `provider_row` · `key_of`."""
+        if self._heads is None:
+            status = self.status()
+            names = status.get("creds_headers") or {}
+            if not all(names.get(k) for k in ("key", "provider", "model")):
+                raise Stop(EXIT_FAIL, "아뜰리에가 자격 머리 이름을 안 댔다(/api/status 의 creds_headers)",
+                           "서버 판이 이 스크립트와 맞는지 본다")
+            row = provider_row(status, self.provider)
+            heads = {names["provider"]: self.provider}
+            if not row.get("local"):   # 구독 갈래에 실으면 서버가 그 키를 구독 토큰으로 받는다
+                heads[names["key"]] = key_of(row)
+            if not self.model:
+                self.model = next(iter(row.get("models") or []), "")
+            heads[names["model"]] = self.model
+            self._heads = heads
+        return self._heads
+
+    def is_local(self) -> bool:
+        """서버 주소가 이 PC 를 가리키나 — 그 서버는 `serve` 가 띄운다."""
+        return urllib.parse.urlsplit(self.base).hostname in LOCAL_HOSTS
+
+    def port(self) -> int:
+        """서버 주소의 포트 — 안 적혔으면 http 기본 80."""
+        return urllib.parse.urlsplit(self.base).port or 80
+
+    def alive(self) -> bool:
+        """`GET /api/status` 가 곧바로 답하나 — 떠 있나만 본다(답의 값은 안 쓰고, 못 닿음 · 거절은 거짓)."""
+        try:
+            with self.opener.open(self.base + "/api/status", timeout=PROBE_TIMEOUT_S) as res:
+                return res.status == 200
+        except (urllib.error.URLError, OSError):
+            return False
+
+    def status(self) -> dict:
+        """`GET /api/status` — 갈래 표 · 자격 머리 이름 · 다이얼 낱말. 한 부름에 한 번만 묻는다."""
+        if self._status is None:
+            self._status = self.send("GET", "/api/status", creds=False)
+        return self._status
+
+    def dial_words(self) -> dict[str, str]:
+        """변형 다이얼의 낱말 표(열쇠 → 화면 이름표) — `/api/status` 의 `dial.words`."""
+        return (self.status().get("dial") or {}).get("words") or {}
+
+    def designs(self) -> list[dict]:
+        """`GET /api/designs` — 사람 앞에 설 디자인 줄(slug · description · fits …). 지참 MD 칸(custom)은 뺀다."""
+        return [d for d in self.send("GET", "/api/designs", creds=False) if not d.get("custom")]
+
+    def docs(self) -> list[dict]:
+        """`GET /api/docs` — 문서함의 이름표 줄(id · title · design · mode · versions · deletable), 최신이 앞.
+
+        자격 머리를 싣는다 — 서버가 `deletable`(이 자격이 지은 문서인가)을 실어 온 키의 지문으로 가른다."""
+        return self.send("GET", "/api/docs")
+
+    def advise(self, source: str) -> str:
+        """`POST /api/advise` — 디자인 하나를 고르라는 추천 답 글. 드라이런으로 답하면 `Stop`(설정)."""
+        advice = self.send("POST", "/api/advise", {"source": source, "single": True})
+        if advice.get("dry_run"):
+            raise Stop(EXIT_CONFIG, f"서버가 드라이런으로 답했다 — 키가 안 먹었거나 이 서버가 갈래 {self.provider} 를 닫았다",
+                       "심긴 키가 살아 있는지 · 서버의 ATELIER_SITES 에 그 갈래의 담장이 열렸는지 본다")
+        return advice.get("reply") or ""
+
+    def render(self, source: str, design: str, mode: str, *, sub: str = "", extra: str = "", emoji: bool = True,
+               redress: bool = False, dial: str = "", files: list | None = None) -> Landed:
+        """`POST /api/render` — 새 문서의 첫 판을 짓고 그 착지를 낸다.
+
+        문서 대신 말이 오면(되물음 · 끊김) 그 말을 든 `Stop`(서버), 드라이런으로 서면 `Stop`(설정). ``dial`` 이 빈 글자면 칸을
+        안 실어 서버가 모드 기본값을 세운다."""
+        body = {"source": source, "design": design, "mode": mode, "sub_design": sub, "extra": extra,
+                "files": files or [], "emoji": emoji, "redress": redress}
+        if dial:
+            body["transform_dial"] = dial
+        answer = self.send("POST", "/api/render", body)
+        if not answer.get("doc") or "reply" in answer:
+            raise Stop(EXIT_FAIL, "문서 대신 말이 왔다" + (" — 만들다 끊겼다" if answer.get("cut") else "")
+                       + f":\n{answer.get('reply') or '(빈 말)'}",
+                       "그 물음에 답할 것을 원문에 더해 다시 짓거나, 아뜰리에 화면에서 잇는다")
+        if answer.get("dry_run"):
+            raise Stop(EXIT_CONFIG, "렌더가 드라이런으로 섰다", "심긴 키와 서버의 담장(ATELIER_SITES)을 본다")
+        return landed(answer)
+
+    def selfcheck(self, doc: str) -> int | None:
+        """`POST /api/selfcheck` — 그 문서의 최신 판을 서버가 스스로 점검해 고친 판 번호. 고칠 것이 없다고 말로 답하면 None."""
+        answer = self.send("POST", "/api/selfcheck", {"doc": doc})
+        return landed(answer, doc).version if answer.get("version") else None
+
+    def patch(self, doc: str, ask: str, version: int, files: list | None = None) -> Landed:
+        """`POST /api/patch` 의 반영(``go``) — 요청으로 ``version`` 판(최신이어야 한다)을 고친 다음 판의 착지.
+
+        ``files`` 는 바뀐 원문 · 그림 첨부(`source.attachments` 의 칸) — 문서는 보충 원문으로, 그림은 본문 그림으로 서고 ``at`` 을
+        든 그림은 그 블록 뒤에 앉는다. 모델이 고칠 것을 안 냈으면(답이 말뿐) 그 말을 든 `Stop`(서버). 판이 그새 바뀌었으면 서버가
+        409 로 거절한다."""
+        body = {"doc": doc, "version": version, "go": True, "thread": [{"role": "user", "text": ask}]}
+        if files:
+            body["files"] = files
+        answer = self.send("POST", "/api/patch", body)
+        if not answer.get("version"):
+            raise Stop(EXIT_FAIL, f"아뜰리에가 고칠 것을 안 냈다 — 문서는 그대로다:\n{answer.get('reply') or '(빈 말)'}",
+                       "요청을 더 또렷하게 다시 주거나, 사람에게 open 으로 화면에서 고치기를 권한다")
+        return landed(answer, doc)
+
+    def fix_page(self, doc: str, version: int) -> dict:
+        """`POST /api/fix/page` — 그 판의 고침 틀(블록 · 그림 형편 · 그림 문이 여나). 아무것도 안 바꾼다."""
+        return self.send("POST", "/api/fix/page", {"doc": doc, "version": version})
+
+    def fix_figures(self, doc: str, version: int, ops: list[dict]) -> Landed:
+        """`POST /api/fix/figures` — 그림 손질(크기 · 옮기기 · 빼기)로 모델 없이 다음 판을 굽고 그 착지(손질이 없으면 ``unchanged``)."""
+        return landed(self.send("POST", "/api/fix/figures", {"doc": doc, "version": version, "fig_ops": ops}), doc)
+
+    def discard(self, doc: str) -> dict:
+        """`POST /api/doc/discard` — 문서를 통째로 걷는다(되돌릴 수 없다). 내 것이 아니면 서버가 403 으로 거절한다."""
+        return self.send("POST", "/api/doc/discard", {"doc": doc})
+
+    def handoff(self, doc: str) -> tuple[str, int]:
+        """`POST /api/handoff` — 그 문서와 이 자격을 한 번만 받히는 넘김 표의 (온 주소, 받힐 수 있는 초)."""
+        ticket = self.send("POST", "/api/handoff", {"doc": doc})
+        return self.base + ticket["url"], int(ticket.get("ttl") or 0)
+
+    def page(self, doc: str, version: int) -> bytes:
+        """`GET /out/<문서>/v<N>.html` — 그 판의 HTML 바이트."""
+        return self.send("GET", self.page_path(doc, version), creds=False, raw=True)
+
+    def page_path(self, doc: str, version: int) -> str:
+        """그 판이 서버에 선 길 — 받기와 사람에게 보일 화면 주소가 같은 길이다."""
+        return f"/out/{urllib.parse.quote(doc)}/v{version}.html"
+
+
+def from_env() -> Door:
+    """환경값으로 서버 · 갈래 · 모델을 세운다 — 키는 서버의 갈래 표를 봐야 어느 것인지 알아 `Door.heads` 가 읽는다."""
+    env = lambda name: os.environ.get(name, "").strip()
+    provider = env(PROVIDER_ENV) or PROVIDER
+    model = env(MODEL_ENV) or (MODEL if provider == PROVIDER else "")
+    return Door(env(URL_ENV) or DEFAULT_URL, provider, model)

@@ -14,6 +14,7 @@ your whole contract.
 ⑤ Before reporting "absent", run a positive control — first ask whether the specimen really has that shape.
 ⑥ Never run commands that print the environment or the process list (env, printenv, set, ps aux, pgrep -af) — they write secrets into the transcript.
 ⑧ Lanes share one machine. Run your long checks one at a time, in the background, and wait for the finish notification instead of polling or starting a second copy — overlapping copies slow every run.
+⑨ When you hand part of your work to subagents of your own, each one costs a full context. An errand (search, read, run a check) goes to a light model. A fork, which inherits your whole context, is only for a branch that truly needs that context. Never split branches that edit the same files.
 - The first line of your report names the files of this contract you read in full — the kind file your prompt pointed at and every file it sent you to.
 - Report in English as your final message. Files a human will open directly: Korean.
 - A question only the parent can answer goes into the report; then finish — do not end your turn waiting for an answer. A judgment

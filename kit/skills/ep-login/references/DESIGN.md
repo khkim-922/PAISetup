@@ -335,7 +335,7 @@ company-regulation 의 `references/SOURCES.md` 「대화 도구에서 잰 것」
 - `ep_command.guarded_session` ← bi-matrix-data · company-approval · company-calendar · company-meeting-room · refractory-mes-data — 명령 하나의 세션 판 — 그 명령의 세션 앞 거름(``guards\[명령\](args, *given)`` — 틀리면 Stop(인자))을 세션을 받기 전에 돌린 뒤 ``run(args, 세션 파일)`` 을 ``ep_session.session_first`` 로 돈다: 읽기는 있는 세션 파일부터, 바꾸는 명령(``mutating``)은 받는 손부터. ``expired`` 는 앱 손의 끊긴 · 없는 세션 예외다.
   - `ep_session.session_first` ← company-board · company-directory · company-mail · company-regulation · company-voucher — 흔한 길에서 손을 안 띄운다 — 있는 세션 파일로 ``use(file)`` 을 먼저 돌리고, 그것이 ``expired`` 를 내거나 파일이 없을 때만 손을 띄워 새 파일로 한 번 더 돈다(``file_first=False`` 면 늘 손부터 받아 한 번만). 손이 못 서면 ``NoSession``. 손이 같은 낡은 파일만 가리키면(Edge 에 못 붙어 안 고쳤다) 둘째 판 없이 첫 판의 ``expired`` 를 올린다.
     - `known_file` ← company-directory — 받는 손을 안 띄우고 세션 파일을 낸다 — ``session_path`` 의 자리에 파일이 있을 때만, 없으면 None.
-      - `session_path` — 받는 손이 쓰는 세션 파일의 자리 — 손과 같은 차례(``MAILBOX_COOKIES`` → 손 곁 ``places.json`` 의 기본 자리). 파일이 있는지는 안 본다.
+      - `session_path` ← company-ecm — 받는 손이 쓰는 세션 파일의 자리 — 손과 같은 차례(``MAILBOX_COOKIES`` → 손 곁 ``places.json`` 의 기본 자리). 파일이 있는지는 안 본다.
         - `hand_path` — 받는 손(``edge_session.js``)의 자리 — ``EP_SESSION_HAND`` 이 있으면 그 값, 없으면 이 파일 곁.
     - `_held` — ``use(file)`` 을 돌리되 표준 출력을 담는다 — 선 뒤에 내보내고, ``expired`` 면 버리고(둘째 판이 다시 찍는다), 그 밖의 예외로 멈추면 멈춘 자리까지의 글을 먼저 내보내고 올린다.
     - `attach` — 받는 손을 말없이 돌린다 — ``apps`` 는 꼭 서야 하는 앱(``"ecm"``), 안 주면 손의 기본(domino)이다.

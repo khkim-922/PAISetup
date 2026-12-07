@@ -78,7 +78,8 @@ check — place --dry-run 이 바꿀 것이 없으면 0, 있으면 그 줄과 �
   놓는다. 도장 줄은 「배포본의 사본」이라는 표시라 값을 안 읽고, 표의 어디에 있어도 된다. 개인 층이 없거나 그 표 파일을 못
   열거나 그 원본이 사라졌으면(아래) 짐의 손이고, 표준 층에 손이 없으면 선 손이 놓는다. 한 PC 에 짐의 손(설치기)과 저장소의
   손(배포)이 같이 있어, 부른 쪽 손으로 놓으면 둘이 홈을 번갈아 고친다. 그래서 place · check 를 다른 손이 받으면 같은 인자로 그 손을 띄워 넘기고, 그 줄을 이어
-  낸다. 넘겨받은 손은 다시 고르지 않고 제가 놓는다(넘김의 표지 값은 넘긴 손의 자리다). sync --dry-run 은 안 넘기고 부른 손이
+  낸다. 넘겨받은 손은 다시 고르지 않고 제가 놓는다(넘김의 표지 값은 넘긴 손의 자리다). 받을 손이 부른 손과 바이트가 같으면
+  (sync 가 제 몸을 실은 층이 이길 때가 그렇다) 띄우지 않고 부른 손이 그 손의 자리에서 놓는다 — 같은 글이 같은 일을 한다. sync --dry-run 은 안 넘기고 부른 손이
   셈한다 — 채운 뒤 놓기를 맡을 층의 표로 놓을 줄을 셈하고, 그 표를 못 읽으면 ERROR 다.
 **개인 층 표를 못 읽으면 그 층을 뺀다** — 놓는 손이 개인 층의 표를 못 읽으면(표가 없다 · 모르는 꼴이 든다) 그 층을 빼고
   표준 층만 놓고, 그 자리를 댄 WARN 한 줄을 낸다(ERROR 가 아니다). 씨앗 사본의 표는 만든 사람 것이라 짐의 손이 그 문법을 다
@@ -2061,6 +2062,16 @@ def same_file(a, b):
         return False
 
 
+def same_hand(a, b):
+    """같은 손인가 — 같은 파일이거나 바이트가 같다. 바이트가 같은 손을 띄우면 새 프로세스가 같은 글로 같은 일을 할 뿐이다."""
+    if same_file(a, b):
+        return True
+    try:
+        return pathlib.Path(a).read_bytes() == pathlib.Path(b).read_bytes()
+    except OSError:
+        return False
+
+
 def passthrough(a):
     args = []
     if a.home:
@@ -2095,7 +2106,8 @@ def hand_over(hand, args, out):
 
 
 def cmd_place(a, home, out, dry, check):
-    """place · check — 놓기를 맡을 층의 손이 아니면 넘긴다. 넘겨받은 손은 다시 고르지 않는다. 돌려주는 값은 종료 값이다."""
+    """place · check — 놓기를 맡을 층의 손이 이 손과 바이트가 다르면 넘기고, 같으면 그 손의 자리(그 층의 표)에서 제가 놓는다.
+    넘겨받은 손은 다시 고르지 않는다. 돌려주는 값은 종료 값이다."""
     absent = 2 if check else 1
     if os.environ.get(RELAYED):
         hand = pathlib.Path(__file__).resolve()
@@ -2104,7 +2116,7 @@ def cmd_place(a, home, out, dry, check):
         if hand is None:
             out.error('층에 손이 없다 — sync 가 먼저 돈다(%s)' % (home / HUB))
             return absent
-        if not same_file(hand, __file__):
+        if not same_hand(hand, __file__):
             args = ['check'] if check else ['place'] + (['--dry-run'] if dry else [])
             rc = hand_over(hand, args + passthrough(a), out)
             return rc if rc in (0, 1, absent) else absent

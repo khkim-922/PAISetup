@@ -1,7 +1,8 @@
 """함수 밖 맨 위 문장의 코드 줄(맨 위 흐름)을 파일마다 센다 — 이름이 없어 코드 그래프가 줄로 못 잡는 자리다.
 
 줄(탭으로 가른 칸): ``TOP`` 자리 · 파일의 줄 수 · 맨 위 흐름 줄 수 · 비율 — 맨 위 흐름이 있는 파일만, 많은 차례로 / 언어마다 ``TOTAL`` 언어 ·
-파일 수 · 줄 수 · 맨 위 흐름 줄 수 / PowerShell 이 없으면 ``UNREAD`` ps1 · 까닭. 셈: 맨 위 문장 가운데 함수 · 클래스 정의가 아닌 것이 차지한 줄에서 빈 줄과 ``#`` 로 시작하는 줄을 뺀다.
+파일 수 · 줄 수 · 맨 위 흐름 줄 수 / PowerShell 이 없으면 ``UNREAD`` ps1 · 까닭. 셈: 맨 위 문장 가운데 함수 · 클래스 정의가 아닌 것이 차지한 줄에서 그 안에 선 함수 · 클래스 정의의 줄(``try`` · ``if`` 안에 둔 조각)과
+빈 줄 · ``#`` 로 시작하는 줄을 뺀다.
 파이썬은 표준 라이브러리의 구문 나무로 읽고 싣기(``import``)와 모듈 머리 글도 뺀다. PowerShell 은 PowerShell 의 파서로 읽어 스크립트 몸통(끝
 덩어리)의 문장을 센다 — ``param`` 덩어리는 문장이 아니다. PowerShell 을 한 번 띄워 파일을 다 읽는다.
 못 보는 것: sh · JS(이 PC 에 구문 나무를 읽는 표준 도구가 없다 — 그 칸은 「못 잼」), 함수 안의 긴 흐름(그것은 긴 · 얽힌 조각 축의 몫).
@@ -29,16 +30,19 @@ foreach ($f in [IO.File]::ReadAllLines('LIST', [Text.Encoding]::UTF8)) {
         for ($i = $s.Extent.StartLineNumber; $i -le $s.Extent.EndLineNumber; $i++) {
             $x = $L[$i - 1].Trim(); if ($x -and -not $x.StartsWith('#')) { $o[$i] = 1 }
         }
+        foreach ($d in $s.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+            for ($i = $d.Extent.StartLineNumber; $i -le $d.Extent.EndLineNumber; $i++) { $o.Remove($i) }
+        }
     }
     [Console]::Out.WriteLine(("{0}`t{1}`t{2}" -f $f, $L.Count, $o.Count))
 }
 """
 
 
-def counted(lines: list[str], spans: list[tuple[int, int]]) -> int:
-    """줄 범위들이 덮는 줄 가운데 빈 줄 · ``#`` 로 시작하는 줄을 뺀 수."""
+def counted(lines: list[str], spans: list[tuple[int, int]], inner: list[tuple[int, int]] = ()) -> int:
+    """줄 범위들이 덮는 줄 가운데 ``inner`` 범위(그 안에 선 정의)와 빈 줄 · ``#`` 로 시작하는 줄을 뺀 수."""
     hit = {i for a, b in spans for i in range(a, b + 1) if lines[i - 1].strip() and not lines[i - 1].strip().startswith("#")}
-    return len(hit)
+    return len(hit - {i for a, b in inner for i in range(a, b + 1)})
 
 
 def py_flow(text: str) -> int | None:
@@ -50,7 +54,10 @@ def py_flow(text: str) -> int | None:
     if body and isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], "value", None), ast.Constant) \
             and isinstance(body[0].value.value, str):
         body = body[1:]
-    return counted(text.splitlines(), [(n.lineno, n.end_lineno or n.lineno) for n in body if not isinstance(n, DEFS)])
+    flow = [n for n in body if not isinstance(n, DEFS)]
+    inner = [(d.lineno, d.end_lineno or d.lineno) for n in flow for d in ast.walk(n)
+             if isinstance(d, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+    return counted(text.splitlines(), [(n.lineno, n.end_lineno or n.lineno) for n in flow], inner)
 
 
 def ps_flows(fld: Field, files: list[Path]) -> dict[Path, tuple[int, int]]:

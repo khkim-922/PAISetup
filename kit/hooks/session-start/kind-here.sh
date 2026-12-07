@@ -4,7 +4,7 @@
 #    빨강이라 진짜 빨강을 가린다. 그 자리에 이미 있으면(배포판이 들고 온 jq 등) 프로브가 먼저 초록을 낸다.
 kind_here() {  # kind_here <install 값>
   case "$1" in
-    winget)      [ "$OS" = windows ] ;;
+    winget|powershell-module) [ "$OS" = windows ] ;;
     apt-package) [ "$OS" = linux ] ;;
     *)           return 0 ;;
   esac

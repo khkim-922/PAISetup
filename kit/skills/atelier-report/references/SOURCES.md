@@ -1,0 +1,45 @@
+# 출처 — 아뜰리에 손
+
+밖의 표준을 빌리지 않았다 — 아뜰리에는 사내 앱이라 공개 스킬 · 명세가 없다. 서버의 문은 아뜰리에 저장소의 `docs/reference/http-api.md`
+(진본은 `app/server.py`)에서, 사람의 동작은 화면 `app/static/app.js` 에서 읽었다(atelier f94961b1 판). 손이 어느 동작을 어느 문으로
+하나는 곁의 `DESIGN.md` 가 든다.
+
+## 빌린 것
+
+- 문의 몸통 · 답의 칸 — `/api/designs` · `/api/docs` · `/api/status`(`creds_headers` · `providers` · `dial`) · `/api/advise` ·
+  `/api/render`(`design` · `mode` · `sub_design` · `extra` · `emoji` · `transform_dial` · `redress` · `files[]`) · `/api/selfcheck` ·
+  `/api/patch`(`thread` · `go` · `version` · `files[]` · 그림의 `at` — 이름 · 갈래는 `/api/render` 의 `files[]` 와 같다 · 그림은 판이 설 때 본문 그림으로 등록되고 `at` 에는 `version` 이 따른다) · `/api/fix/page` · `/api/fix/figures`(`fig_ops`) · `/api/doc/discard` · `/api/handoff` ·
+  `/out/<문서>/v<N>.html`. 칸 이름은 `scripts/door.py` 한 파일에만 선다 — 저쪽 계약이 바뀌면 거기를 고친다
+- 추천 줄 · 서브 줄의 꼴 — atelier `app/static/app.js` 의 `adviceRows` · `adviceSubs`. 손으로 따라간다 — 저쪽 지시문
+  (`prompts/advise-system.md` 「어떻게 답하나」)과 정규식이 바뀌면 `scripts/resolve.py` 를 고치고, 저쪽 곁말이 이 자리를 가리킨다.
+  이름은 디자인 목록과 대조해 없는 것은 버린다(저쪽 난간 그대로). `변형:` 줄은 안 가져왔다 — 다이얼은 사람이 `--dial` 로 짚는다
+- 갈래 표(`/api/status` 의 `providers`)의 `key_group` · `local` · `reach` · `why` — atelier `app/config.py` 의 `provider_rows`.
+  키 묶음 이름(`KEY_GROUP_POSCO` · `KEY_GROUP_GEMINI` · `KEY_GROUP_ANTHROPIC`)은 손으로 따라간다 — 저쪽이 이름을 바꾸면 「키가 어느 환경값에 드는지
+  모른다」로 멈춘다. 화면이 묶음마다 키 칸을 따로 두는 것과 같은 금이다 — 묶음이 다른 갈래에는 키를 안 싣는다. 구글 묶음(「내 키로
+  Gemini」)은 `GOOGLE_API_KEY` 에서 읽는다 — 저쪽 `_KEY_ENV` 와 같고, `GEMINI_API_KEY` 는 회사 키가 드는 이름이라 안 읽는다. 키 자리를
+  안 둔 묶음은 화면에서만 쓴다
+- 갈아입히기 — `/api/render` 의 `redress` 칸(atelier `app/server.py` · `app/assemble.py`). 화면의 「다른 디자인으로 교체하기」와 같은
+  칸이고, 그 문처럼 완성 HTML 통짜가 원문이 된다. 화면이 갈아입히기 중 추천을 잠그는 것과 달리 여기는 보이는 글자(`visible_text`)로
+  추천을 받는다 — 디자인을 짚지 않은 부름은 추천 없이는 고를 수 없다. 보충 원문(`supplement`)은 안 싣는다. 새 문서를 낳는 까닭은 곁의
+  `DESIGN.md` 가 든다
+- 원문에 박힌 그림 — atelier `app/assemble.py` 의 `fold_data_images`(박힌 `<img src="data:image/…">` 를 그림 자리표로 접는다) ·
+  `_press_fig`(서버가 누른다) · `fig_tag`(지면에 앉은 그림의 표식 `data-atelier-fig` 와 메일 지면의 `width` 속성). 손으로 따라간다 —
+  저쪽에는 이 자리를 가리키는 곁말이 없다. 저쪽 꼴이 바뀌어 그림이 안 접히면 `make` 가 「그림 N 장이 지면에 안 섰다」로 말한다
+  - 화면의 첨부 검수 길(`/api/doctext` · `files[]` 의 `text` · `figures` · `inspected`)은 안 쓴다 — `--attach` 는 원본 바이트만 실어 갈래와
+    그림 번호를 서버 하나가 매긴다. 화면이 그림을 판 폭에 맞춰 미리 누르는 걸음(`shrinkFigure`)도 없다 — 서버가 폭 `FIG_SCAN_W` 로
+    누른 판이 실려 화면에서 붙인 그림보다 무겁다
+- 그림 손질 — `/api/fix/page` 의 `blocks` · `fig_sizes` · `fig_on_page` · `fig_door` · `fig_fixed` 와 `/api/fix/figures` 의 `fig_ops`
+  (`id` · `width` · `height` · `after` · `remove`). `after` 의 블록 번호는 그 판의 `blocks[].text` 에서 글자 하나로 찾는다. 그림 문은 그
+  문서를 지은 자격이나 관리자(서버 PC 앞)에게만 연다
+- 넘김 표 문(`/api/handoff` · `/api/handoff/take`) — atelier `docs/reference/http-api.md` §5
+
+## 회사에서 잴 것
+
+- 사내 아뜰리에 서버(`door.DEFAULT_URL`)가 넘김 표 문 · 그림 문 · 문서 지우기 문을 든 판으로 떠 있나 — 없으면 그 명령이 404 로 거절된다
+- `gpt-6.1-sol` 로 추천 → 렌더 → 자체 점검, `fix --ask` 한 번이 걸리는 시간
+- 사내 서버에서 `fix --figure` · `discard` 가 지은 사람의 회사 키로 열리나(서버는 키의 지문으로 주인을 가린다)
+- 넘겨받은 화면에서 고치기가 그 키로 도나(드라이런 알약이 아닌가)
+- 아뜰리에 메일 지면 HTML 이 사내 중계를 거쳐 Notes 에서 제 꼴로 서나 · 첨부가 중계를 지나나
+- 사진을 든 원문과 `--extra` 로 지은 판 — 그림이 원문의 그 자리에 서나 · 요청이 지면에 먹나 · 사내 서버가 사진을 누르나
+  (받은 HTML 의 크기) · 문서형태 지면의 WebP 그림이 Notes 본문에서 뜨나(세이프모드는 안 쓴다)
+- `--attach` 로 실은 DRM 감긴 엑셀 · PPT 를 사내 서버가 신뢰 앱으로 읽나

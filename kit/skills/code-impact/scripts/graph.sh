@@ -97,7 +97,7 @@ if [ "$1:$code" = update:0 ]; then
     echo "그래프를 못 채웠다 — graph.json 은 채우지 않은 판이다(곁 모듈 부름이 빠지거나 앞 판에 채운 간선이 INFERRED 로 남았고, 지역 이름으로 지어낸 간선이 섞였다). 위 줄의 까닭을 풀고 update 를 다시 돌린다" >&2
     exit 5
   }
-  echo "다음: explain 으로 고칠 노드를 고른다 — 채움 $filled. 채움은 파이썬만이고(자바스크립트 · PowerShell · 셸은 graphify 가 이은 그대로) 걷은 간선은 graphify-out/graph-fill.json 이 든다"
+  echo "다음: explain 으로 고칠 노드를 고른다 — 채움 $filled. 채움은 파이썬 부름과 파일 싣기로 읽힌 파워셸 점 부름이고(자바스크립트 · 셸은 graphify 가 이은 그대로) 걷은 간선은 graphify-out/graph-fill.json 이 든다"
 fi
 
 case "$1:$code" in
