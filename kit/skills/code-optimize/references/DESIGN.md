@@ -461,7 +461,7 @@ jscpd 가 낸 구간을 받으러 내려가 부르는 것은 아래로 부르는
 - `tool_vulture.findings` — vulture 가 찾은 것 — 한 판에 한 번 돈다.
   - ↑ `tool_base.once`
   - ↑ `_run`
-- `top_flow.counted` — 줄 범위들이 덮는 줄 가운데 빈 줄 · ``#`` 로 시작하는 줄을 뺀 수.
+- `top_flow.counted` — 줄 범위들이 덮는 줄 가운데 ``inner`` 범위(그 안에 선 정의)와 빈 줄 · ``#`` 로 시작하는 줄을 뺀 수.
 - `top_flow.py_flow` — 파이썬 파일의 맨 위 흐름 줄 수 — 못 읽으면 None.
   - ↑ `counted`
 - `top_flow.ps_flows` — PowerShell 파일마다 (줄 수, 맨 위 흐름 줄 수) — PowerShell 이 없으면 ``Absent``.

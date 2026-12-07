@@ -165,6 +165,10 @@ UNMEASURED_WORD = "회사에서 안 쟀다"   # 회사 화면으로 아직 안 �
 # 옮겨 적으면 한쪽만 바뀐 날 새 메일의 글을 못 고친다
 TEXT_MARK_IN_HAND = re.compile(r"^const TEXT_MARK\s*=\s*'([^']+)'", re.MULTILINE)
 TEXT_MARK = TEXT_MARK_IN_HAND.search(DRAFT_HAND_SOURCE).group(1)
+BODY_OPEN = re.compile(r"<body\b[^>]*>", re.IGNORECASE)   # 문서 꼴의 몸 여는 태그 — 표지는 그 안쪽을 감싼다
+BODY_CLOSE = re.compile(r"</body\s*>", re.IGNORECASE)
+# body 의 자식 선택자 — 그런 문서의 body 안을 감싸면 그 규칙이 어긋난다. 태그(`<body>` · `</body>`)의 body 는 안 센다
+BODY_CHILD_RULE = re.compile(r"(?<![</\w-])body\s*>", re.IGNORECASE)
 BODY_STYLE = "font-family:'맑은 고딕','Malgun Gothic',sans-serif;font-size:13pt;line-height:1.8"   # 넣은 글의 기본 모양 — 회사 메일의 본문 꼴
 SAVE_ROOT = "company-mail"    # 첨부를 받는 기본 자리 — 임시 폴더 아래
 IMAGES_DIR = "body-images"    # 본문 그림을 받는 자리 — 그 메일의 첨부 자리 아래
@@ -1817,11 +1821,18 @@ def show_people(word: str, rows) -> None:
 
 
 def marked_text(html: str) -> str:
-    """나갈 HTML 조각을 표지 달린 div 로 감싼다 — 임시메일을 다시 고칠 때 그 자리만 갈아 끼우게. 문서 꼴(``<body>`` 가 든 것 ·
-    아뜰리에가 지은 지면)은 손대지 않는다 — body 안을 감싸면 그 문서의 배치 규칙이 어긋날 수 있다. 그런 메일은 글을 못 고친다."""
-    if is_document(html):
+    """나갈 HTML 을 표지 달린 div 로 감싼다 — 임시메일을 다시 고칠 때 그 자리만 갈아 끼우게. 문서 꼴(``<body>`` 가 든 것 · 아뜰리에가
+    지은 지면)은 body 안쪽을 감싼다 — 서명은 ``</body>`` 앞에 붙어 표지 밖에 서고, 편집기는 body 안쪽만 열어 조각과 같은 짜임이 된다.
+    body 의 자식 선택자(``BODY_CHILD_RULE``)를 쓰는 문서는 감싸면 그 규칙이 어긋나 그대로 둔다 — 그런 메일은 글을 통째로 못 간다."""
+    box = f'<div id="{TEXT_MARK}{os.urandom(6).hex()}">'
+    if not is_document(html):
+        return f"{box}{html}</div>"
+    if BODY_CHILD_RULE.search(html):
         return html
-    return f'<div id="{TEXT_MARK}{os.urandom(6).hex()}">{html}</div>'
+    start = BODY_OPEN.search(html).end()
+    ends = [m.start() for m in BODY_CLOSE.finditer(html, start)]
+    end = ends[-1] if ends else len(html)
+    return f"{html[:start]}{box}{html[start:end]}</div>{html[end:]}"
 
 
 class DraftInput(NamedTuple):

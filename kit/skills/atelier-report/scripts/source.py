@@ -1,0 +1,137 @@
+"""이 PC 의 파일 — 원문 글 · 그림 · 첨부를 서버가 받는 꼴로 읽고, 서버가 지은 판을 임시 폴더에 쓴다.
+
+- 원문 — 글 파일의 그림 줄 ``![캡션](경로)`` 이 이 PC 의 파일이면 그 자리에 박는다(경로는 원문 파일의 폴더에서 푼다 · 바깥 주소는
+  글자 그대로). ``.html`` · ``.htm`` 은 갈아입히기라 통짜로 싣고, 추천은 보이는 글자(``visible_text``)만 본다
+- 첨부 — 파일마다 원본 바이트를 서버의 ``files[]`` 한 칸으로 싣는다. 갈래(인라인 · 그림 · 잠김 …)는 서버가 매긴다
+- 받은 판 — ``<임시 폴더>/OUT_ROOT/<문서>-v<N>.html``
+"""
+
+from __future__ import annotations
+
+import base64
+import html
+import mimetypes
+import os
+import pathlib
+import re
+import tempfile
+from dataclasses import dataclass
+
+from stop import EXIT_CONFIG, Stop
+
+OUT_ROOT = "atelier-report"        # 받은 HTML 의 자리 — 임시 폴더 아래
+REDRESS_SUFFIXES = (".html", ".htm")  # 완성 HTML 원문 — 서버의 갈아입히기(`redress`)로 보낸다
+# 원문 글의 그림 줄 — 표준 마크다운 그림 문법. 경로는 `(<…>)` 로 감싼 꼴이 먼저다(괄호 · 빈칸이 든 경로).
+SOURCE_IMAGE = re.compile(r"!\[([^\]]*)\]\(\s*(?:<([^>]+)>|([^)]+?))\s*\)")
+OUTSIDE_REF = re.compile(r"^(?:https?:|data:|cid:)", re.I)   # 이 PC 의 파일이 아닌 그림 줄 — 글자 그대로 둔다
+# 박는 꼴 · 이름표 — atelier `app/assemble.py` 의 박힌 그림 계약의 손사본(SOURCES.md 「빌린 것」).
+# ⚠ 이름표가 `EMBED_MIME` 꼴을 벗어나면 저쪽이 그림으로 못 접어 base64 가 글자로 봉투에 샌다 — 보내기 전에 여기서 막는다.
+EMBED_TAG = '<img src="data:{mime};base64,{data}">'
+EMBED_MIME = re.compile(r"image/[a-z.+-]+")
+# 저쪽이 그림으로 실을 수 있는 바이트의 머리(WebP 는 `raster` 가 따로 본다) — 저쪽은 이름표가 아니라 속으로 가려, 이름만 그림인
+# 파일(EMF · WMF · SVG)은 못 접힌다
+RASTER_HEADS = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"BM", b"II*\x00", b"MM\x00*")
+_INVISIBLE = re.compile(r"<!--.*?-->|<(style|script)\b.*?</\1\s*>", re.S | re.I)
+MAIL_HAND = ("company-mail", "scripts", "mail.py")   # 형제 스킬 company-mail 의 손 — 스킬 홈에 이 스킬과 나란히 깔린다
+SITE_ENV, OUTSIDE = "PAISETUP_SITE", "outside"     # 설치기가 잰 자리 값 — 회사 밖이면 회사 메일이 없다
+
+
+@dataclass(frozen=True)
+class Source:
+    """렌더에 실을 원문 한 벌 — 렌더 글 · 추천이 볼 글 · 박은 그림 파일 이름들 · 갈아입히기인가."""
+
+    text: str
+    advise_on: str
+    images: tuple[str, ...]
+    redress: bool
+
+
+def read_source(path_word: str) -> Source:
+    """원문 파일을 읽어 `Source` 로 — 파일이 없거나 비었으면 `Stop`(설정). ``.html`` 이면 `html_source`, 아니면 그림 줄을 박는다."""
+    path = pathlib.Path(path_word).expanduser()
+    if not path.is_file():
+        raise Stop(EXIT_CONFIG, f"원문 파일이 없다: {path}", "보고 글을 UTF-8 글 파일로 쓰고 그 경로를 준다")
+    text = path.read_text(encoding="utf-8").strip()
+    if not text:
+        raise Stop(EXIT_CONFIG, "원문이 비었다", "보고 글을 채운다")
+    if path.suffix.lower() in REDRESS_SUFFIXES:
+        return html_source(text)
+    # 추천은 글만 보고 고른다 — 박은 판은 렌더에만 싣는다(추천 문은 그림을 안 접어 base64 가 글자로 간다)
+    with_images, images = embed_images(text, path.parent)
+    return Source(with_images, text, tuple(images), False)
+
+
+def html_source(text: str) -> Source:
+    """완성 HTML 한 판을 갈아입히기 원문으로 — 통짜로 싣고(벗기면 절 · 표 · 그림의 짜임을 모델이 못 본다), 추천은 보이는 글자만 본다."""
+    return Source(text, visible_text(text), (), True)
+
+
+def raster(raw: bytes) -> bool:
+    """그 바이트가 아뜰리에가 그림으로 실을 수 있는 꼴인가 — 파일 머리로 가린다."""
+    return raw.startswith(RASTER_HEADS) or (raw[:4] == b"RIFF" and raw[8:12] == b"WEBP")
+
+
+def embed_images(source: str, base: pathlib.Path) -> tuple[str, list[str]]:
+    """원문 글의 그림 줄을 제 줄의 박힌 그림 태그로 바꾼다(캡션은 아랫줄 글자) — (바꾼 글, 박은 파일 이름들).
+    파일이 없거나 이름표를 못 얻거나 `raster` 가 아니면 `Stop`(설정 오류)."""
+    names = []
+
+    def embed(m):
+        caption, ref = m.group(1).strip(), (m.group(2) or m.group(3)).strip()
+        if OUTSIDE_REF.match(ref):
+            return m.group(0)
+        path = pathlib.Path(ref).expanduser()
+        path = path if path.is_absolute() else base / path
+        if not path.is_file():
+            raise Stop(EXIT_CONFIG, f"원문이 가리킨 그림 파일이 없다: {path}",
+                       "경로를 바로잡는다 — 원문 파일의 폴더에서 풀고, 괄호가 든 경로는 (<경로>) 로 감싼다")
+        mime = (mimetypes.guess_type(path.name)[0] or "").lower()
+        raw = path.read_bytes()
+        if not EMBED_MIME.fullmatch(mime) or not raster(raw):
+            raise Stop(EXIT_CONFIG, f"그림으로 실을 수 없는 파일이다: {path.name}",
+                       "PNG 나 JPEG 로 바꿔 그 경로를 원문에 적는다")
+        names.append(path.name)
+        tag = EMBED_TAG.format(mime=mime, data=base64.b64encode(raw).decode("ascii"))
+        return "\n\n" + tag + ("\n" + caption if caption else "") + "\n\n"
+
+    return SOURCE_IMAGE.sub(embed, source), names
+
+
+def visible_text(source: str) -> str:
+    """완성 HTML 의 보이는 글자 — 주석 · style · script · 태그를 걷는다. 추천이 옛 옷의 CSS 를 글로 읽지 않게."""
+    bare = re.sub(r"<[^>]+>", " ", _INVISIBLE.sub(" ", source))
+    return re.sub(r"[ \t]*\n\s*", "\n", re.sub(r"[ \t]+", " ", html.unescape(bare))).strip()
+
+
+def attachments(paths: list[str]) -> list[dict]:
+    """첨부 파일들을 서버의 ``files[]`` 칸(name · type · data(base64) · bytes)으로 — 없는 파일이 있으면 `Stop`(설정)."""
+    files = []
+    for word in paths:
+        path = pathlib.Path(word).expanduser()
+        if not path.is_file():
+            raise Stop(EXIT_CONFIG, f"첨부 파일이 없다: {path}", "경로를 바로잡아 다시 준다")
+        raw = path.read_bytes()
+        files.append({"name": path.name, "type": mimetypes.guess_type(path.name)[0] or "application/octet-stream",
+                      "data": base64.b64encode(raw).decode("ascii"), "bytes": len(raw)})
+    return files
+
+
+def keep_html(doc: str, version: int, raw: bytes) -> pathlib.Path:
+    """판 바이트를 임시 폴더의 ``OUT_ROOT/<문서>-v<N>.html`` 로 쓰고 그 경로를 낸다 — 문서 이름의 파일 이름에 못 쓰는 글자는 「_」."""
+    folder = pathlib.Path(tempfile.gettempdir()) / OUT_ROOT
+    folder.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r'[\\/:*?"<>|\s]+', "_", doc).strip("_") or "doc"
+    path = folder / f"{safe}-v{version}.html"
+    path.write_bytes(raw)
+    return path
+
+
+def outside() -> bool:
+    """이 PC 가 회사 밖 자리인가 — 설치기가 심은 자리 값으로 가린다."""
+    return os.environ.get(SITE_ENV, "").strip() == OUTSIDE
+
+
+def mail_hand() -> pathlib.Path | None:
+    """메일 손 스크립트가 이 스킬 곁에 깔렸으면 그 경로, 아니면 None — 불러 오지 않고 가리키기만 한다."""
+    script = pathlib.Path(__file__).resolve().parents[2].joinpath(*MAIL_HAND)
+    return script if script.is_file() else None

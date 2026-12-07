@@ -3,8 +3,8 @@
 # events = PreToolUse
 # var = _ss
 #
-# PreToolUse(Bash · PowerShell) — 셸 명령의 비싼 실수 셋을 그 순간에 건다. 이름 · 창 제목으로 프로세스 끄기는 묻고, 상태를 바꾸는
-# 스크립트(설치기 · 배포)를 앞만 읽고 끊는 자에 물리기와 한글이 든 파워셸 스크립트를 셸 넘김으로 쓰기는 막는다. 무엇에 걸고 무엇을 두나는 몸통(`shell-slip.py`) 머리말이 든다.
+# PreToolUse(Bash · PowerShell) — 셸 명령의 비싼 실수 넷을 그 순간에 건다. 이름 · 창 제목으로 프로세스 끄기는 묻고, 상태를 바꾸는
+# 스크립트(설치기 · 배포)를 앞만 읽고 끊는 자에 물리기 · 한글이 든 파워셸 스크립트를 셸 넘김으로 쓰기 · 레인이 설치기를 돌리기는 막는다. 무엇에 걸고 무엇을 두나는 몸통(`shell-slip.py`) 머리말이 든다.
 # 윗줄들이 홈 `~/.claude/settings.json` 등록의 진본이다 — 갈 곳 표의 손(`tool-homes.py`)이 짓고, 머리말의 뜻과 심기는 명령 꼴은
 # 표(`tool-homes.conf`)의 hook 꼴이 든다. 홈 등록은 이 파일을 점(`.`)으로 읽고, 셔뱅과 끝의 `exit 0` 은 바로 돌려도(검사) 서게 둔다.
 #
@@ -35,6 +35,14 @@ case "$j" in
     esac ;;
 esac
 case "$j" in
+  *[Ii][Nn][Ss][Tt][Aa][Ll][Ll].[Pp][Ss]1*|*[Ii][Nn][Ss][Tt][Aa][Ll][Ll].[Uu][Ii].[Pp][Ss]1*|*[Ii][Nn][Ss][Tt][Aa][Ll][Ll].[Cc][Mm][Dd]*|\
+  *[Ss][Ee][Tt][Uu][Pp].[Ee][Xx][Ee]*)
+    case "$j" in
+      *'"agent_id"'*) hint="${hint:+$hint · }레인의 설치기" ;;
+      *) [ -n "$PAISETUP_LANE" ] && hint="${hint:+$hint · }레인의 설치기" ;;
+    esac ;;
+esac
+case "$j" in
   *.[Pp][Ss]1*|*.[Pp][Ss][Mm]1*|*.[Pp][Ss][Dd]1*)
     case "$j" in
       *'>'*|*[Tt][Ee][Ee]*) hint="${hint:+$hint · }파워셸 스크립트를 셸로 쓰기" ;;
@@ -47,5 +55,5 @@ for p in python python3; do
   # shellcheck disable=SC2154 # _ss 는 홈에 심긴 한 줄이 이 파일을 읽기 전에 세운다(위)
   out=$(printf '%s' "$j" | "$p" -X utf8 "$_ss/shell-slip.py" 2>/dev/null) && { printf '%s' "$out"; exit 0; }
 done
-printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"셸 실수 문의 몸통(shell-slip.py)이 못 돌았다 — 파이썬이 없거나 몸통이 졌다. 이 명령에 %s 의 낌새가 있어 정밀 판정 없이 묻는다. 이름 · 창 제목으로 프로세스를 끄거나, 설치기 · 배포 스크립트의 출력을 head · Select-Object -First 로 끊는 명령이 아니면 승인한다."}}' "$hint"
+printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"셸 실수 문의 몸통(shell-slip.py)이 못 돌았다 — 파이썬이 없거나 몸통이 졌다. 이 명령에 %s 의 낌새가 있어 정밀 판정 없이 묻는다. 이름 · 창 제목으로 프로세스를 끄거나, 설치기 · 배포 스크립트의 출력을 head · Select-Object -First 로 끊거나, 레인이 설치기를 -Describe 없이 돌리는 명령이 아니면 승인한다."}}' "$hint"
 exit 0

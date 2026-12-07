@@ -1,4 +1,4 @@
-# ── 프로브 — 유한 4갈래, 전부 실행형. 새 갈래가 필요할 때만 이 함수가 는다. 0 이면 닿는다 ──
+# ── 프로브 — 유한 갈래, 전부 실행형. 새 갈래가 필요할 때만 이 함수가 는다. 0 이면 닿는다 ──
 #    npx --yes 는 갈래가 아니다 — 설치법과 도달 판정을 섞어 제3의 상태를 만든다.
 #    실행 갈래의 인자는 기본 --version 이되 선언의 probe-arg 가 덮는다 — 인자를 받고도 멈추지 않는 도구가 있다(--version
 #    을 받고 저장소 전체를 린트한다).
@@ -33,6 +33,8 @@ probe_tool() {  # probe_tool <갈래> <대상> <npm패키지|빈값> [인자…]
     #   저장소에서 깔린 패키지가 ❌ 로 읽힌다.
     machine-python-importable)
                        "$PC_PY" -c "import $_tg" >/dev/null 2>&1 ;;
+    # 모듈이 사는 자리(문서 폴더)를 셸이 짐작하지 않고 Windows PowerShell 에 묻는다 — 부르는 자가 그 셸로 모듈을 싣는다.
+    powershell-module) [ -n "$(ps_module_version "$_tg")" ] ;;
     python-version)    # 「깔렸나」가 아니라 「선언한 판(probe-target)과 같나」 — venv 가
                        # 서 있으면 그 판을, 아니면 venv 를 만들 판(PY_CMD)을 잰다 (판 일치)
                        if [ -x "$VENV_PY" ]; then _pv="$(py_num "$VENV_PY")"

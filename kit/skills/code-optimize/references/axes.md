@@ -75,7 +75,7 @@ the lines and the bytes that can go.
 **F. Design and source texts.** Every file, function, module, flag, section and command they name exists; every statement
 about structure (layers, who calls whom, "the only place that …", "change only this table") matches the code — test strong
 claims both ways; history lines that belong in a commit message. Say which text is stale as a whole and which only in lines.
-Skills doc-rederive-from-source and doc-coordinate-audit do this reading.
+Skill doc-audit (rederive and coordinate audit) does this reading.
 
 ## Across units — what one unit's inside does not show
 
@@ -113,8 +113,8 @@ sentence, an asset a model reads — who reads it (a person, the model, a subage
 Findings: the same rule or paragraph in two texts (count the copies and name the one source, or say that none exists) · a text
 that reaches its reader after the moment it was needed · help or a table written by hand next to the code table that holds
 the same values (flags, exit values, column names) instead of drawn from it · a line that tells the model "always" or "never"
-where a finger could simply do it or a hook could refuse it. Rulers: norm-design (which layer) and agents-md-standard
-(instruction files).
+where a finger could simply do it or a hook could refuse it. Rulers: norm-design (which layer) and repo-docs
+(instruction files — its `references/agents-md.md`).
 
 ## What a call costs and what it leaves
 

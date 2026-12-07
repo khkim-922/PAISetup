@@ -163,6 +163,9 @@ SEARCH_COMPANY, SEARCH_MINE = "company", "mine"     # 전사 — docbox 빈 글�
 SEARCH_PER_PAGE_MAX = 100
 SEARCH_DATE_FIELDS = {"modified": "udaterange", "registered": "cdaterange"}
 SEARCH_WORD_BAD = re.compile(r'["\\{}]')            # 화면은 posmeta 를 글자 이어 붙이기로 짓는다 — 이 글자가 들면 꼴이 깨진다
+SIX_DIGIT_WORD = re.compile(r"^\d{6}$")             # 낱째 여섯 자리 숫자 낱말 — 서버가 NO_PRIVATE 로 거절한다(이름에서 짐작: 개인정보 거르개 · 네 자리는 받는다)
+SIX_DIGIT_SAID = "서버가 여섯 자리 숫자를 개인정보 꼴로 거절한다 — 숫자를 빼고 찾거나 `list --search` 로 찾는다"
+SEARCH_NO_PRIVATE = "NO_PRIVATE"                    # 서버 검색 답 ``gsa_error_key`` 의 거절 낱말 — ``_answer_search`` 가 ``검색 시스템이 거절했다: …`` 로 올린다
 DATE_TEXT = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 PERSONAL_OPTION = re.compile(r"""<option\s+id=["']MENU_PERSONAL["']\s+value=["'](usr[0-9a-f]+)["']""", re.IGNORECASE)   # 메인 화면이 든 내 사람 열쇠
 COMPANY_VAR = re.compile(r"\bcompanyId\s*=\s*['\"](com[0-9A-Fa-f]+)['\"]")   # 메인 화면 — 그 사람의 회사 열쇠(사람 · 조직 찾기가 싣는다)
@@ -690,21 +693,31 @@ def agent_docs_root() -> pathlib.Path:
 
 
 def session_path() -> pathlib.Path:
-    """환경변수 ``MAILBOX_COOKIES`` 의 세션 파일 자리. 비었으면 ``SessionMissing`` — 자리는 스킬 ep-login 의 받는 손이 정한다."""
-    raw = os.environ.get("MAILBOX_COOKIES", "").strip()
-    if not raw:
+    """세션 파일 자리 — 스킬 ep-login 의 한 자리(``ep_session.session_path``: ``MAILBOX_COOKIES`` → 받는 손 곁 ``places.json`` 의
+    기본 자리)이고 그 자리에 파일이 있을 때만 낸다. 자리도 파일도 없으면 ``SessionMissing``."""
+    path = ep_session.session_path()
+    if path is None:
         raise SessionMissing("세션 파일 자리를 안 받았다 — 받는 손이 남긴 자리를 --session 이나 MAILBOX_COOKIES 로 준다")
-    return pathlib.Path(raw).expanduser()
+    if not path.is_file():
+        raise SessionMissing(f"세션 파일이 자리에 없다: {path} — 세션 파일이 다른 자리에면 --session 이나 MAILBOX_COOKIES 로 자리를 준다")
+    return path
+
+
+def six_digit_words(query: SearchQuery) -> list[str]:
+    """제목 · 본문 낱말 가운데 서버가 거절할 낱째 여섯 자리 숫자 낱말들."""
+    return [w for w in (*query.title.split(), *query.text.split()) if SIX_DIGIT_WORD.match(w)]
 
 
 def check_search(query: SearchQuery) -> SearchQuery:
-    """전사 검색의 칸을 서버 없이 가린다 — 못 쓸 값이면 ``ArgsError``. 다 빈 판 · 꼴이 깨지는 글자 · 날짜 꼴 · 등급 · 범위."""
+    """전사 검색의 칸을 서버 없이 가린다 — 못 쓸 값이면 ``ArgsError``. 다 빈 판 · 꼴이 깨지는 글자 · 여섯 자리 낱말 · 날짜 꼴 · 등급 · 범위."""
     words = {"제목": query.title, "본문": query.text, "소유자": query.owner, "등록자": query.creator, "꼴": query.file_ext}
     if not any(v.strip() for v in (query.title, query.text, query.owner, query.creator)):
         raise ArgsError("찾을 것(문서 이름 낱말 · --text · --owner · --creator)을 하나는 준다 — 다 비우면 전사의 모든 문서가 온다")
     bad = [k for k, v in words.items() if SEARCH_WORD_BAD.search(v)]
     if bad:
         raise ArgsError(f"{' · '.join(bad)} 칸에 따옴표 · 역빗금 · 중괄호는 못 쓴다 — 검색 몸의 꼴이 깨진다")
+    if six_digit_words(query):
+        raise ArgsError(SIX_DIGIT_SAID)
     for when in (query.since, query.until):
         if when and not DATE_TEXT.match(when):
             raise ArgsError(f"날짜는 YYYY-MM-DD 꼴이다: {when!r}")

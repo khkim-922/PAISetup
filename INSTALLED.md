@@ -18,7 +18,7 @@ PAISetup 설치본이 이 PC 의 어디에 무엇을 어떤 조건으로 까는�
 - [Codex 훅](#codex-훅)
 - [Copilot 훅과 스킬 설명 한도](#copilot-훅과-스킬-설명-한도)
 - [브라우저 MCP](#브라우저-mcp)
-- [Anthropic 공식 마켓플레이스](#anthropic-공식-마켓플레이스)
+- [Anthropic 공식 플러그인 거두기](#anthropic-공식-플러그인-거두기)
 - [워드의 PDF 변환 안내 끄기](#워드의-pdf-변환-안내-끄기)
 - [자동 승인](#자동-승인)
 - [사내 환경 문서와 견본 폴더](#사내-환경-문서와-견본-폴더)
@@ -432,9 +432,9 @@ Python 이 깔리는 판에서는 Microsoft 의 「Visual C++ 재배포 가능 �
 
 ### 문서 점검 도구
 
-설치기는 안 깐다. 문서 점검 스킬(`doc-coordinate-audit`)이 부르는 lychee(링크 · 경로)와 markdownlint-cli2(마크다운 구조)는 그
+설치기는 안 깐다. 문서 점검 스킬(`doc-audit`)이 부르는 lychee(링크 · 경로)와 markdownlint-cli2(마크다운 구조)는 그
 스킬이 처음 부를 때 없으면 깔 명령을 대고 깔지 묻는다. 코드 다듬기 스킬(`code-optimize`)의 훑기가 부르는 표준 도구도 같다 — 없는
-도구는 그 칸을 「못 잼」으로 대고 깔 명령을 함께 낸다. 설정 저장소를 붙인 PC 는 훑기 도구(PSScriptAnalyzer 를 뺀 것)와 lychee 를 세션
+도구는 그 칸을 「못 잼」으로 대고 깔 명령을 함께 낸다. 설정 저장소를 붙인 PC 는 훑기 도구(윈도우에서는 PowerShell 분석기 PSScriptAnalyzer 까지)와 lychee 를 세션
 시작 훅이 미리 깐다.
 
 ## 회사 게이트웨이 연결
@@ -634,24 +634,25 @@ Claude · Codex · 구글 Antigravity · GitHub Copilot 가운데 하나라도 �
 - 같은 이름(`playwright`)으로 손수 붙인 서버가 있으면 그것을 두고 우리 것은 안 단다(노란 줄)
 - 개발 도구를 뺀 판(`-NoDevTools`)은 브라우저를 받을 Git Bash 가 없어 건너뛰고, 끝 검증에도 그 줄을 안 세운다
 
-## Anthropic 공식 마켓플레이스
+## Anthropic 공식 플러그인 거두기
 
-Claude 를 고르면 Anthropic 공식 마켓플레이스(GitHub 저장소 anthropics/skills)에서 `example-skills` 플러그인을 받는다.
+Claude 를 고르면 예전 설치가 Anthropic 공식 마켓플레이스(GitHub 저장소 anthropics/skills)에서 깔던 플러그인 둘을, 깔려 있으면
+켜졌든 꺼졌든 지우고, 그 마켓 등록(`anthropic-agent-skills`)도 걷는다. 새로 받는 플러그인은 없다.
 
-| 플러그인 | 무엇 |
+| 플러그인 | 왜 지우나 |
 |---|---|
-| `example-skills` | 스킬 만들기 · 화면 디자인 · MCP 서버 만들기 · 웹앱 시험 같은 예제 스킬 열둘 |
+| `document-skills`(pptx · docx · xlsx · pdf) | 같은 안내가 아래 「칸 없이 깔리는 스킬」의 `report-plan` · `deck-build` 안에 들어, PPT · 워드 · 엑셀 · PDF 일은 `report-plan` 한 문으로 들어온다 |
+| `example-skills`(예제 스킬 열둘) | 설명 열둘이 모든 세션의 스킬 목록 예산을 먹어 다른 스킬의 설명을 떨군다. 스킬 만들기 안내는 `skill-from-standard` 안에 사본이 든다 |
 
-- 마켓플레이스가 등록돼 있지 않으면 먼저 등록하고, 없는 플러그인만 하나씩 깐다
-- 깔렸는데 꺼져 있으면 다시 깔지도 켜지도 않고 켜는 명령(`claude plugin enable <이름>`)만 찍는다 — 끈 것은 사람의 결정이다
-- 공식 문서 플러그인 `document-skills`(pptx · docx · xlsx · pdf)는 받지 않고, 깔려 있으면 켜졌든 꺼졌든 지운다 — 같은 안내가
-  아래 「칸 없이 깔리는 스킬」의 `report-plan` · `deck-build` 안에 들어, PPT · 워드 · 엑셀 · PDF 일은 `report-plan` 한 문으로
-  들어온다. 지우다 지면 노란 줄과 손으로 할 명령(`claude plugin uninstall document-skills@anthropic-agent-skills`)을 찍는다
-- `claude-api` 는 Claude Code 에 같은 스킬이 이미 들어 있고, `academy-guide` · `discernment-nudge` 는 답의 끝에 끼어들어 받지 않는다
-- claude.ai 구독으로 로그인한 PC 는 계정 동기화가 같은 문서 넷을 `anthropic-skills:<이름>` 으로 따로 싣는다. 설치는 이것을 못
-  건드린다 — 끄려면 claude.ai 설정의 Settings → Capabilities → Skills 에서 pptx · docx · xlsx · pdf 를 끈다. 끈 뒤 Claude Code
-  스킬 목록에서도 빠지는지는 아직 재지 않았다
-- 사내망이 GitHub 을 막으면 못 받을 수 있다. 그때는 노란 줄과 손으로 할 명령을 찍고 설치를 실패로 세지 않는다
+- 마켓 등록은 플러그인을 다 본 뒤에 걷는다 — 거기서 받는 플러그인이 이제 없다. 업무 플러그인은 `work-plugins` 스킬이 제 길로 찾아 쓴다
+- 깔린 것이 없으면 「지울 것 없음」만 찍는다. 다른 플러그인 · 마켓 등록은 건드리지 않는다
+- 지우다 지면 노란 줄과 손으로 할 명령(`claude plugin uninstall <이름>@anthropic-agent-skills` · `claude plugin marketplace remove anthropic-agent-skills`)을
+  찍고 설치를 실패로 세지 않는다
+- 예제 스킬이 필요하면 손으로 받는다 — `claude plugin marketplace add anthropics/skills` 뒤 `claude plugin install example-skills@anthropic-agent-skills`.
+  다음 설치가 그것과 마켓 등록을 다시 걷는다
+- claude.ai 구독으로 로그인한 PC 는 계정 동기화가 문서 넷과 skill-creator 를 `anthropic-skills:<이름>` 으로 따로 싣는다. 설치는 이것을
+  못 건드린다 — 끄려면 claude.ai 설정의 Settings → Capabilities → Skills 에서 pptx · docx · xlsx · pdf · skill-creator 를 끈다. 끈 뒤
+  Claude Code 스킬 목록에서도 빠지는지는 아직 재지 않았다
 
 ## 워드의 PDF 변환 안내 끄기
 
@@ -768,6 +769,8 @@ Claude 를 고르면 Anthropic 공식 마켓플레이스(GitHub 저장소 anthro
 셋에게 다 맡기는 스킬을 받는다 — `codex-copilot-background` 는 Codex 한도에서 Copilot 이 받기도 하지만, Copilot 이 부르면 그 스킬이
 Copilot 을 빼고 Codex 에게만 맡긴다. `claude-lane` 하나는 받는 쪽인 Claude 홈에도 선다 — 셸과 제 작업 폴더를 가진 Claude 레인을
 따로 띄우는 길이라, 하던 대화의 한도를 비우거나 API 크레딧으로 따로 결제하려는 Claude 세션도 쓴다.
+러너 넷은 홈에 깔려도 도구가 세션마다 싣는 스킬 목록에는 안 뜬다 — 모델은 맡길 때 `agent-envelope` 하나를 고르고, 받는 쪽이 정해지면
+그 러너의 글을 경로로 연다(Claude Code 는 러너 머리말, Codex 는 러너 폴더의 `agents/openai.yaml` 이 목록에서 뺀다).
 
 | 스킬 | Claude 홈 `~/.claude/skills/` | Codex 홈 `~/.agents/skills/` | agy 홈 `~/.gemini/config/skills/` | Copilot 홈 `~/.copilot/skills/` |
 |---|---|---|---|---|

@@ -21,7 +21,7 @@
     · 깔리는 이름은 실물에서 딴다 — 스킬은 폴더 이름(`kit/skills/<이름>`), 훅은 훅 파일 이름(`kit/hooks/<이름>.*`), 규범 · 룰은
       `kit/norms/` 의 조항 · 파일 이름, MCP · 예약 작업은 설치기가 다는 이름이다
     · 받는 도구는 갈 곳 표(`tool-homes.conf` 의 route · not 줄)와 `INSTALLED.md` 의 표에서 딴다 — 맡기기 스킬은 맡기는 쪽에만 간다
-    · 출처 — Anthropic 은 공식 마켓에서 그대로 받는 플러그인, Microsoft 는 그대로 다는 Playwright MCP 다. 나머지 설치기가 제 것으로 싣는 것은 PAI 다
+    · 출처 — Anthropic 은 Anthropic 공식 안내를 그대로 옮겨 든 스킬, Microsoft 는 그대로 다는 Playwright MCP 다. 나머지 설치기가 제 것으로 싣는 것은 PAI 다
     · 범위 — 설치 창에 설정 저장소 주소를 넣었을 때만 생기는 것(그 저장소의 세션 훅 `--install` · `deploy.ps1` 이 하는 일과, 그
       저장소들을 대상으로 하는 일)은 출처 자리에 `설정 저장소` 배지를 달고 「내 설정 저장소」 절(`#repo`)에 모은다. 배지가 없으면
       누구나 받는다 — 「규범 · 룰 · 스킬을 받을 모델」 칸은 저장소가 아니라 그 칸이 켜는 것이라 누구나 쪽이다
@@ -417,7 +417,7 @@
         <h3>출처 — 누가 만들었나</h3>
         <dl>
           <dt><span class="src pai">PAI</span></dt><dd>이 설치기에서 만든 기능</dd>
-          <dt><span class="src anth">Anthropic</span></dt><dd>Anthropic 공식 마켓에서 그대로 받는 것</dd>
+          <dt><span class="src anth">Anthropic</span></dt><dd>Anthropic 공식 안내를 그대로 옮겨 든 것</dd>
           <dt><span class="src ms">Microsoft</span></dt><dd>Microsoft 의 것을 그대로 다는 것</dd>
         </dl>
       </div>
@@ -605,14 +605,6 @@
       <div class="say"><span>이렇게 말해 보세요</span><q>이 보고서 아뜰리에로 만들어서 메일로 보내 줘</q></div>
       <div class="parts">
         <div><b>아뜰리에 보고</b><span class="tag"><code class="nm">atelier-report</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span></div>
-      </div>
-    </article>
-    <article class="tile">
-      <div class="top"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l2.4 5 5.6.8-4 3.9.9 5.5L12 15.6 7.1 18.2l.9-5.5-4-3.9 5.6-.8z"/></svg></span><h4>스킬 · 화면 · MCP 서버 만들기</h4></div>
-      <p class="desc">스킬 만들기 · 화면 디자인 · MCP 서버 만들기 · 웹앱 시험 같은 Anthropic 의 예제 스킬을 함께 받습니다.</p>
-      <div class="say"><span>이렇게 말해 보세요</span><q>이 일을 스킬로 만들어 줘</q><q>이 화면 디자인 다듬어 줘</q></div>
-      <div class="parts">
-        <div><b>예제 스킬</b><span class="tag"><code class="nm">example-skills</code><span class="k plugin">Plugin</span><span class="t claude">Claude</span><span class="src anth">Anthropic</span></span></div>
       </div>
     </article>
     <article class="tile">
@@ -861,16 +853,10 @@
             <span>구성안이 선 보고를 회사 보고 양식의 슬라이드 덱으로 굽습니다. 곁에 든 Anthropic 공식 PPT 안내 위에 회사 양식의 자리와 한국어 줄바꿈을 얹습니다.</span></div>
           <div class="mini"><b>글 다듬기</b><span class="tag"><code class="nm">explain-the-essence</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
             <span>사람이 읽을 글을 내밀기 전에, 무엇을 위한 글인지부터 서고 번역투가 없게 다듬습니다.</span></div>
-          <div class="mini"><b>README</b><span class="tag"><code class="nm">readme-standard</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
-            <span>README 를 쓰거나 실물과 맞게 고칩니다.</span></div>
-          <div class="mini"><b>AI 협업자 안내</b><span class="tag"><code class="nm">agents-md-standard</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
-            <span>저장소의 AGENTS.md · CLAUDE.md 를 쓰거나 고칩니다. 코드를 보면 아는 것은 빼고, AI 가 코드만 봐서는 모르는 것만 남깁니다.</span></div>
-          <div class="mini"><b>설계도</b><span class="tag"><code class="nm">architecture-doc</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
-            <span>아키텍처 문서를 쓰거나 고칩니다.</span></div>
-          <div class="mini"><b>문서 좌표 점검</b><span class="tag"><code class="nm">doc-coordinate-audit</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
-            <span>문서가 가리키는 경로 · 링크 · 숫자 · 사본이 실제로 있는지 검사합니다.</span></div>
-          <div class="mini"><b>실물에서 문서 짚기</b><span class="tag"><code class="nm">doc-rederive-from-source</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
-            <span>코드 · 설정을 먼저 읽고, 문서에 빠졌거나 낡은 문장을 거꾸로 찾습니다.</span></div>
+          <div class="mini"><b>저장소 문서</b><span class="tag"><code class="nm">repo-docs</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
+            <span>저장소의 README · AI 협업자 안내(AGENTS.md · CLAUDE.md) · 설계도를 쓰거나 실물과 맞게 고칩니다. 새 저장소면 무엇부터 쓸지 차례를 잡고, AI 안내에는 코드만 봐서는 모르는 것만 남깁니다.</span></div>
+          <div class="mini"><b>문서 감사</b><span class="tag"><code class="nm">doc-audit</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
+            <span>문서가 가리키는 경로 · 링크 · 숫자 · 사본이 실제로 있는지 검사하고, 코드 · 설정을 먼저 읽어 문서에 빠졌거나 낡은 문장을 거꾸로 찾습니다.</span></div>
         </div>
         <h5>일의 기록과 흐름</h5>
         <div class="chips-grid">
@@ -916,7 +902,8 @@
     <div class="det">
       <p>맡기는 법(<code>agent-envelope</code>)은 고른 도구마다 깔리고, Claude 안의 서브에이전트에게 맡길 때도 같은 절차를 씁니다.
          받는 쪽을 띄우는 스킬은 맡기는 도구에만 깔려, 받은 도구가 다시 되맡기는 일은 없습니다 — 아래 도구 칩이 그 스킬을 받는 쪽, 곧 맡기는 쪽입니다.
-         Claude 셸 레인만 Claude 에도 깔립니다 — 서브에이전트와 달리 따로 띄운 프로그램이라, 하던 대화의 한도를 비워 두거나 API 크레딧으로 돌릴 수 있어서입니다.</p>
+         Claude 셸 레인만 Claude 에도 깔립니다 — 서브에이전트와 달리 따로 띄운 프로그램이라, 하던 대화의 한도를 비워 두거나 API 크레딧으로 돌릴 수 있어서입니다.
+         아래 넷은 세션마다 실리는 스킬 목록에는 안 뜹니다 — 맡길 때 모델이 고르는 것은 <code>agent-envelope</code> 하나이고, 받는 쪽이 정해지면 그 스킬의 글을 엽니다.</p>
       <div class="chips-grid">
         <div class="mini"><b>agy 에게</b><span class="tag"><code class="nm">agy-background</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="src pai">PAI</span></span>
           <span>큰 파일 읽기 · 여러 파일 훑기 · 긴 조사를 넘깁니다. 한도에 걸리거나 서버가 몰려 답을 못 내면 다음 모델로 다시 띄웁니다.</span></div>

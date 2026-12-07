@@ -1,11 +1,11 @@
-"""셸 실수 문의 몸통 — Bash · PowerShell 도구의 명령에서 비싼 실수 셋을 그 순간에 골라 묻거나 막는다.
+"""셸 실수 문의 몸통 — Bash · PowerShell 도구의 명령에서 비싼 실수 넷을 그 순간에 골라 묻거나 막는다.
 
 부르는 꼴: 껍데기(`shell-slip.sh`)가 PreToolUse 입력 JSON 을 표준입력으로 넘긴다(낌새가 있을 때만).
 내는 것: 걸리면 `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":…,"permissionDecisionReason":…}}`
   한 덩이 — 막을 것이 하나라도 들면 `deny`, 아니면 `ask`. 안 걸리면 아무것도 안 낸다.
 종료 값: 0 — 냈거나 낼 것이 없다. 입력을 못 읽거나 가르다 지면 예외로 끝나고, 껍데기가 낌새를 대며 묻는 답으로 갈음한다.
 
-거는 셋 — 무엇에 걸고 무엇을 두나. 커밋의 출력을 파이프로 넘기는 실수는 안 건다 — 두 달에 369 번 걸릴 물음은 소음이다(결정 0162).
+거는 넷 — 무엇에 걸고 무엇을 두나. 커밋의 출력을 파이프로 넘기는 실수는 안 건다 — 두 달에 369 번 걸릴 물음은 소음이다(결정 0162).
   이름 · 창 제목으로 끄기(묻는다) — 같은 이름 · 제목을 가진 남의 프로그램까지 함께 닫힌다.
     건다: pkill · killall · taskkill /IM · taskkill /FI 의 PID 아닌 거르개 · Stop-Process(spps · PowerShell 의 kill)가 -Name 이거나
     -Id 없이 Get-Process 가 고른 것을 받을 때 · 창 제목(MainWindowTitle)으로 고른 것을 끄기 · 이름으로 고른 것의 .Kill() ·
@@ -19,6 +19,9 @@
   한글이 든 파워셸 스크립트를 셸 넘김으로 쓰기(막는다) — sh 문법의 `>` · `>>` · tee 가 .ps1 · .psm1 · .psd1 에 쓰고 명령 글에 ASCII
     밖 글자가 든다. BOM 은 Write · Edit 뒤의 훅만 찍어, 그 파일을 PowerShell 5.1 이 cp949 로 읽고 파서가 죽는다.
     둔다: 글이 다 ASCII · 그 스크립트를 읽거나 돌리기만 하는 명령 · 다른 확장자에 쓰기.
+  레인이 설치기를 돌리기(막는다) — 부른 쪽이 레인(훅 입력의 `agent_id` · 환경값 LANE_ENV)이고 INSTALLERS 가운데 하나를 실행한다.
+    레인은 봉투의 「돌리지 말라」를 제 판단으로 넘고, 설치 · 걷어내기는 되돌릴 수 없는 이 PC 의 동작이다.
+    둔다: install.ps1 -Describe · 설치기를 떼어 돌리는 검사 스크립트 · 설치기 글을 읽는 명령 · 부모 세션(사람)의 실제 설치.
 
 어떻게 읽나 — 따옴표 · heredoc · here-string · 묶음(`( )` · `{ }` · `$( )` · 백틱)을 아는 작은 가르개로 명령 글을 파이프 ·
 단 · 낱말로 가르고, 단마다 실제로 도는 명령을 앞붙이(sudo · env · xargs · & · .)를 걷고 고른다. 셸을 띄우는 명령
@@ -27,6 +30,7 @@
 """
 import base64
 import json
+import os
 import re
 import sys
 
@@ -44,6 +48,14 @@ STATE_NAME = re.compile(r'(?:^|[\\/.:])(%s)$' % '|'.join(re.escape(s) for s in S
 #   `-깃발:값` 은 `:` 앞까지). deploy.ps1 은 `-Ask` 를 주면 계획만 찍고 묻는다.
 READ_ONLY_ARGS = {'install.ps1': ('-describe',), 'build-dist.sh': ('--check', '--touches', '--gate-only'),
                   'tool-homes.py': ('check', '--dry-run'), 'deploy.ps1': ('-ask',)}
+# 설치기 — 창(install.ui.ps1) · 감싸개(install.cmd) · 묶은 실행 파일(Setup.exe)도 몸통(install.ps1)을 부른다. 레인은 읽기만 하는 판
+#   (install.ps1 -Describe)만 돌린다 — 나머지는 이 PC 의 설치를 깔거나 걷는다. 앞 셋은 -Describe 를 안 받아 늘 막힌다.
+INSTALLERS = ('install.ps1', 'install.ui.ps1', 'install.cmd', 'setup.exe')
+INSTALLER_NAME = re.compile(r'(?:^|[\\/.:])(%s)$' % '|'.join(re.escape(s) for s in INSTALLERS))
+# 레인의 표지 — 서브에이전트 안에서 부른 훅의 입력에는 `agent_id` 가 들고(부모 세션에는 없다), 레인 러너가 띄운 `claude -p` 에는
+#   러너가 이 환경값을 싣는다(agent-envelope `runner_common.LANE_ENV` 가 원본 · 검사가 그 상수로 견준다). 값이 비지 않으면 레인이다.
+LANE_INPUT_KEY = 'agent_id'
+LANE_ENV = 'PAISETUP_LANE'
 
 # 앞붙이 — 뒤의 명령을 돌리는 말. 그 선택 가운데 값을 하나 받는 것 · 이름=값 꼴 · timeout 의 시간도 같이 걷는다
 PREFIX_CMDS = ('sudo', 'exec', 'nohup', 'time', 'command', 'builtin', 'nice', 'stdbuf', 'env', 'timeout', 'xargs', '&', '.', 'call')
@@ -55,6 +67,8 @@ PS_HOSTS = ('powershell', 'pwsh')
 SH_HOSTS = ('bash', 'sh', 'zsh', 'dash')
 CMD_HOSTS = ('cmd',)
 RUNNERS = ('python', 'python3', 'pythonw', 'py', 'node', 'uv', 'uvx')   # 스크립트 파일을 인자로 받아 돌리는 것
+LAUNCHERS = ('start-process', 'saps', 'start')  # 실행 파일을 인자로 받아 띄우는 것
+SCRIPT_WORD = re.compile(r'\.(ps1|psm1|py|pyw|sh|bash|cmd|bat|exe|js|mjs|cjs)$', re.I)   # 셸 · 러너가 돌리는 스크립트 꼴 낱말
 PS_HOST_VALUE = ('windowstyle', 'inputformat', 'outputformat', 'version', 'configurationname', 'psconsolefile',
                  'settingsfile', 'workingdirectory')                   # 값을 하나 받는 powershell 매개변수(앞 두 글자 이상)
 PS_HOST_VALUE_SHORT = ('w', 'v', 'wd', 'if', 'of', 'ep')
@@ -72,6 +86,9 @@ WHY_KILL = ('이름 · 창 제목으로 프로세스를 끈다(%s). 같은 이�
 WHY_STATE = ('상태를 바꾸는 스크립트(%s)의 출력을 앞만 읽고 끊는 자(head · Select-Object -First)에 물렸다 — 그 줄 수가 차면 '
              '스크립트가 그 자리에서 멈춘다. 쓰기 전에 끊기면 성공처럼 보이고 아무것도 안 바뀐다. 출력을 파일로 받고(> out.txt '
              '2>&1) 그 파일을 거른다 — head -n N out.txt · Get-Content out.txt -TotalCount N.')
+WHY_LANE = ('레인이 설치기(%s)를 돌린다 — 읽기만 하는 판(install.ps1 -Describe) 밖의 설치기는 이 PC 의 설치를 깔거나 걷고, 틀린 깃발도 '
+            '그 자리에서 멈춘다는 보장이 없다. 설치기의 동작은 -Describe 판 · 설치기를 떼어 가짜 홈에서 돌리는 검사'
+            '(scripts/check-dist-*.ps1)로 잰다. 실제 설치 · 걷어내기가 꼭 들면 멈추고 부모 세션에 그 까닭을 보고한다 — 돌리는 것은 사람이 정한다.')
 
 # 파워셸 스크립트 — Windows PowerShell 5.1 은 BOM 없는 스크립트를 cp949 로 읽어 한글이 깨지고 파서가 죽는다. BOM 은 Write · Edit 뒤의
 #   훅(utf8-bom.sh)이 찍고, 셸 넘김(> · >> · tee)으로 쓴 파일은 그 훅이 못 본다. 글이 다 ASCII 면 BOM 이 없어도 같아 둔다.
@@ -543,18 +560,20 @@ def literal_pid_kill(seg, dialect):
     return False
 
 
-def state_script(seg, dialect):
-    """이 단이 실행하는 STATE_SCRIPTS 의 이름 — 도는 낱말이거나, 스크립트를 받아 돌리는 명령의 인자다. 읽기만 하는 판
-    (READ_ONLY_ARGS)이거나 아니면 None."""
+def script_run(seg, dialect, names):
+    """이 단이 실행하는 스크립트 가운데 `names`(이름 정규식)에 걸린 것의 이름 — 도는 낱말이거나, 스크립트를 받아 돌리는 명령의
+    인자다. 읽기만 하는 판(READ_ONLY_ARGS)이거나 안 걸리면 None."""
     k = effective(seg, dialect)
     if k is None:
         return None
     j = k
-    m = STATE_NAME.search(seg[k][0].lower())
-    if not m and cmd_name(seg[k][0]) in PS_HOSTS + SH_HOSTS + RUNNERS:
+    m = names.search(seg[k][0].lower())
+    if not m and cmd_name(seg[k][0]) in PS_HOSTS + SH_HOSTS + RUNNERS + LAUNCHERS:
+        # 도는 것은 셸 뒤의 첫 스크립트 꼴 낱말 하나다 — 그 뒤의 낱말은 그 스크립트의 인자다(설치기를 떼어 재는 검사가
+        #   `-Installer …/install.ps1` 로 받는다)
         for j in range(k + 1, len(seg)):
-            m = STATE_NAME.search(seg[j][0].lower())
-            if m:
+            if SCRIPT_WORD.search(seg[j][0]):
+                m = names.search(seg[j][0].lower())
                 break
     if not m:
         return None
@@ -563,6 +582,14 @@ def state_script(seg, dialect):
     if any(a in READ_ONLY_ARGS.get(name, ()) for a in args):
         return None
     return name
+
+
+def state_script(seg, dialect):
+    return script_run(seg, dialect, STATE_NAME)
+
+
+def installer_run(seg, dialect):
+    return script_run(seg, dialect, INSTALLER_NAME)
 
 
 def truncates(seg, dialect):
@@ -598,11 +625,11 @@ def ps_script_written(seg, dialect):
     return out
 
 
-def judge(command, tool_name):
-    """(판단, 까닭) — 판단은 'deny' · 'ask' · None."""
+def judge(command, tool_name, lane=False):
+    """(판단, 까닭) — 판단은 'deny' · 'ask' · None. lane — 부른 쪽이 레인이다(설치기를 읽기만 하는 판 밖에서 막는다)."""
     dialect = TOOL_DIALECT.get(tool_name, SH)
     raw = command.lower()
-    kills, scripts, ps_writes = [], [], []
+    kills, scripts, ps_writes, installers = [], [], [], []
     segs = []
     non_ascii = any(ord(c) > 127 for c in command)
     for pipe, d in walk(command, dialect):
@@ -616,6 +643,8 @@ def judge(command, tool_name):
         script = state_truncated(pipe, d)
         if script and script not in scripts:
             scripts.append(script)
+        if lane:
+            installers += [n for n in (installer_run(s, d) for s in pipe) if n and n not in installers]
         segs += [(s, d) for s in pipe]
     if 'mainwindowtitle' in raw and (any(is_kill_verb(s, d) and not literal_pid_kill(s, d) for s, d in segs)
                                      or '.kill(' in raw or '.closemainwindow(' in raw):
@@ -623,6 +652,8 @@ def judge(command, tool_name):
     if '.kill(' in raw and (any(is_lister(s, d) for s, d in segs) or 'getprocessesbyname' in raw):
         kills.append('이름으로 고른 프로세스의 .Kill()')
     why = []
+    if installers:
+        why.append(WHY_LANE % ' · '.join(installers))
     if scripts:
         why.append(WHY_STATE % ' · '.join(scripts))
     if ps_writes:
@@ -631,7 +662,12 @@ def judge(command, tool_name):
         why.append(WHY_KILL % ' · '.join(kills))
     if not why:
         return None, ''
-    return ('deny' if scripts or ps_writes else 'ask'), ' '.join(why)
+    return ('deny' if installers or scripts or ps_writes else 'ask'), ' '.join(why)
+
+
+def is_lane(hook_input, env):
+    """부른 쪽이 레인인가 — 훅 입력의 서브에이전트 표지나 레인 러너가 실은 환경값."""
+    return bool(hook_input.get(LANE_INPUT_KEY)) or bool((env.get(LANE_ENV) or '').strip())
 
 
 def main():
@@ -639,7 +675,7 @@ def main():
     command = (hook_input.get('tool_input') or {}).get('command')
     if not isinstance(command, str):
         return 0
-    decision, why = judge(command, hook_input.get('tool_name') or '')
+    decision, why = judge(command, hook_input.get('tool_name') or '', is_lane(hook_input, os.environ))
     if decision:
         sys.stdout.write(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': decision,
                                                             'permissionDecisionReason': why}}, ensure_ascii=False))

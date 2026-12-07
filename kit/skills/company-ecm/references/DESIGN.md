@@ -78,8 +78,9 @@
             - ↑ `ecm_base.folder_key`
             - ↑ `ecm_base.check_title`
         - `_pre_search` — search 의 칸과 쪽을 서버 없이 가린다.
-          - `ecm_base.check_search` — 전사 검색의 칸을 서버 없이 가린다 — 못 쓸 값이면 ``ArgsError``. 다 빈 판 · 꼴이 깨지는 글자 · 날짜 꼴 · 등급 · 범위.
+          - `ecm_base.check_search` — 전사 검색의 칸을 서버 없이 가린다 — 못 쓸 값이면 ``ArgsError``. 다 빈 판 · 꼴이 깨지는 글자 · 여섯 자리 낱말 · 날짜 꼴 · 등급 · 범위.
             - ↑ `ArgsError`
+            - `six_digit_words` — 제목 · 본문 낱말 가운데 서버가 거절할 낱째 여섯 자리 숫자 낱말들.
           - `_search_query` — 명령줄 → 전사 검색의 칸 — 자리 낱말과 ``--title`` 을 제목 낱말 하나로 잇는다.
             - `ecm_base.SearchQuery` — 전사 검색의 칸 — 상세검색 화면의 칸과 같다.
           - `ecm_base.check_search_page` — 전사 검색의 쪽 번호 · 쪽마다 건수를 가린다 — 범위 밖이면 ``ArgsError``.
@@ -600,6 +601,8 @@
           - ↑ `doc_link`
         - `cmd_search` — 전사 검색을 돌려 그 쪽의 줄과 0 건의 넓힐 길을 말한다.
           - ↑ `_search_query`
+          - ↑ `ecm_base.EcmError`
+          - ↑ `ecm_base.ArgsError`
           - `search_words` — 전사 검색 한 쪽의 말 — 범위와 건수, 0 건이면 넓힐 길, 줄마다 이름 · 올린 이 · 부서 · 보안 · 고침 · 열쇠.
             - `search_widen` — 0 건일 때 넓힐 다음 걸음 — 이 칸 · 이 범위로 못 찾았다는 뜻이지 그런 문서가 없다는 뜻이 아니다.
             - ↑ `ecm_base.level_name`
@@ -768,7 +771,7 @@
     - ↑ `read_needs_agent`
     - `ecm_server.Ecm` — ECM 서버 하나. 모든 요청을 서버에 닿기 전에 잰 꼴에 댄다 — 읽기는 ``guard``(닫힌 목록), 편집 열기 · 편집취소는 ``_guard_edit``, 잰 POST 여섯(``POST_SHAPES``)은 ``_post`` 가 든다.
       - ↑ `ecm_base.ArgsError`
-      - `ecm_base.session_path` — 환경변수 ``MAILBOX_COOKIES`` 의 세션 파일 자리. 비었으면 ``SessionMissing`` — 자리는 스킬 ep-login 의 받는 손이 정한다.
+      - `ecm_base.session_path` — 세션 파일 자리 — 스킬 ep-login 의 한 자리(``ep_session.session_path``: ``MAILBOX_COOKIES`` → 받는 손 곁 ``places.json`` 의 기본 자리)이고 그 자리에 파일이 있을 때만 낸다.
         - ↑ `SessionMissing`
       - `cookie_header` — 세션 파일에서 ``url`` 에 실릴 쿠키만 골라 ``Cookie`` 머리 글로 낸다 — 없으면 빈 글자. 고르기(도메인 · 경로 · secure · 포트를 뗀 호스트)는 쿠키 통(``ep_session.load_jar``)이 한다.
         - ↑ `ecm_base.SessionMissing`
@@ -1154,7 +1157,9 @@ pdf 는 Reader 한 창의 탭으로 쌓여 잇단 `read` 의 앞 pdf 가 뒤 pdf
 
 전사 검색(`search`)은 상세검색의 검색엔진 요청 하나다. 사람은 문서를 이름으로 말하므로 자리 인자로 준 낱말이 제목 낱말이 된다 — 따옴표
 없이 셸이 갈라 여럿으로 와도, `--title` 값 곁에 남아도 한 제목 낱말로 잇는다. 0 건이면 「이 칸 · 이 범위로 못 찾았다」 와 아직 안 쓴 넓힐
-길(낱말 하나만 · 본문 · 전사)을 댄다(`search_widen`) — 0 건을 「없다」 로 옮기지 않게. 기본 범위는 「내 문서함들」 — 메인 화면의 `s_deptCabinets` 를 그대로 실어 볼 수
+길을 댄다(`search_widen`) — 제목 낱말이 여럿이면 낱말 하나씩 뺀 찾기 · 같은 낱말의 목록(`list --search … --period ALL`) · 밑줄이나
+숫자에 붙은 낱말은 붙은 꼴 그대로 주라는 말이 먼저다. 검색엔진이 붙은 낱말을 한 낱말로 색인하고 제목 낱말을 다 맞춰야 걸어서다. 그 뒤가
+낱말 하나만 · 본문 · 전사다 — 0 건을 「없다」 로 옮기지 않게. 여섯 자리 숫자 낱말은 서버가 거절하므로(`NO_PRIVATE`) 보내기 전에 가린다. 기본 범위는 「내 문서함들」 — 메인 화면의 `s_deptCabinets` 를 그대로 실어 볼 수
 있는 문서함 전부를 한 요청으로 찾는다. 「전사」는 그 칸을 비운다. 보안등급 거르기는 문서함 칸이 비면 서버가 늘 0 건을 내므로 전사
 범위에서는 세션 전에 멈춘다 — 0 건을 「없다」로 읽게 된다. 폴더 이름 찾기는 둘이다 — `find-folder` 는 모든 문서함에서 요청 하나로 이름
 일부를 찾아 후보를 내고, `folders --find` 는 문서함 하나의 나무를 훑어 꼭 맞는 이름을 먼저 낸다(등록 경로 `--folder-path` 가 그

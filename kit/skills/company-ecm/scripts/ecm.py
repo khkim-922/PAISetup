@@ -58,8 +58,9 @@
 
 환경변수(``from_env``)
     ``ECM_URL``           ECM 주소 — ``…/ECM`` 까지                         기본 ``DEFAULT_URL``(ep-login ``places.json``)
-    ``MAILBOX_COOKIES``   세션 파일(Playwright 저장 상태) — ``--session`` 을 안 줄 때만. 기본 자리는 없다 — 받는 손(스킬
-                          ep-login)이 정하고 부르는 쪽이 넘긴다
+    ``MAILBOX_COOKIES``   세션 파일(Playwright 저장 상태) — ``--session`` 을 안 주면 이 값, 빈 글자면 받는 손(스킬
+                          ep-login)의 차례(``ep_session.session_path`` — 받는 손 곁 ``places.json`` 의 기본 자리)이고
+                          그 자리에 파일이 있을 때만 낸다 — 없으면 ``SessionMissing``
     ``ECM_AGENT_URL``     ECM 에이전트 웹소켓                               기본 ``ws://localhost:8383/``
     ``ECM_DOCS_ROOT``     에이전트가 받은 파일을 두는 자리                   기본 ``DEFAULT_DOCS_ROOT``(곁의 스킬 drm-office-read 의
                                                                              ``scripts/places.json`` 의 ``ecm_docs_root``)
@@ -97,7 +98,7 @@ from ecm_base import (ACCESS_OF_WORD, ACCESS_ROLES, ACROBAT, ACROBAT_CLOSE_SCRIP
     FIND_ONLY_DESC, FOLDER_SEP, GATE_EDIT, GATE_RECEIVE, Grant, HISTORY_PER_PAGE, KEPT_SOURCE_WORD, KEPT_WHEN_WORD,
     NOT_HERE, OBJECT_ID, OFFICE_BY_EXT, OFFICE_OF_PROGID, Opened, Organ, PERIODS, POLL, Person, PUT_BACK_WINDOW,
     PropChange, PropertyPage, READER_GATE_FLAG, RebuildStopped, READER_SUFFIXES, READ_TIMEOUT, ReadError, ReadResult, Registered, SCREEN_NO_DUE, SEARCH_COMPANY,
-    SEARCH_DATE_FIELDS, SEARCH_MINE, SECURITY_PAIRS, SORTS, SearchQuery, Security, SecurityUnread, SessionExpired, SessionMissing, Stale,
+    SEARCH_DATE_FIELDS, SEARCH_MINE, SEARCH_NO_PRIVATE, SECURITY_PAIRS, SIX_DIGIT_SAID, SORTS, SearchQuery, Security, SecurityUnread, SessionExpired, SessionMissing, Stale,
     TAG_MAX, TAG_WORD, READER_UNREADABLE, PLAIN_EXT, SCAN_SHOT_GLOB, OUTLINE_HEAD, TEXT_FORMAT, KEPT_FORMAT_WORD, TABLES_BUILDER, TEXT_DIR, TEXT_DIR_ENV, TEXT_EXT, TEXT_SPLIT, UNCHANGED_WAIT, VERSION_POLL, VERSION_WAIT, WINDOW_WAIT,
     _object_id, agent_docs_root, cabinet_key, check_person_spec, check_search, check_search_page, check_title, folder_key,
     FOLDER_NAME_SHORT, grants_key, level_name, ORGAN_NAME_SHORT, outside_roles, path_word, refuse_box_with_place, PERSON_NAME_SHORT,
@@ -1851,7 +1852,15 @@ def _search_query(args) -> SearchQuery:
 def search_widen(query: SearchQuery) -> str:
     """0 건일 때 넓힐 다음 걸음 — 이 칸 · 이 범위로 못 찾았다는 뜻이지 그런 문서가 없다는 뜻이 아니다. 아직 안 쓴 넓히기만 든다."""
     steps = []
-    if len(query.title.split()) > 1 and not query.any_word:
+    words = query.title.split()
+    if len(words) > 1:
+        # 여럿 낱말 제목은 AND 로 묻는다 — 낱말 하나가 어긋나도 0 건이고, 밑줄 · 숫자에 붙은 낱말은 한 낱말로 색인돼 낱말째 찾기에는 안 걸린다
+        without = [" ".join(w for i, w in enumerate(words) if i != skip) for skip in range(len(words))]
+        steps.append("제목 낱말을 하나씩 뺀 찾기 — " + " · ".join(f'search "{w}"' for w in without))
+        all_words = " ".join(words)
+        steps.append(f'같은 낱말로 목록 찾기 — list --search "{all_words}" --period ALL')
+        steps.append("밑줄이나 숫자에 붙은 낱말은 붙은 꼴 그대로 준다(예: 260100_내화물) — 한 낱말로 색인돼 낱말째 찾기에는 안 걸린다")
+    if len(words) > 1 and not query.any_word:
         steps.append("제목 낱말 가운데 하나만 맞아도 — 같은 부름에 --any-word")
     if query.title and not query.text:
         steps.append(f"문서 안의 글로 — 제목 낱말 대신 --text \"{query.title}\"")
@@ -1864,7 +1873,12 @@ def search_widen(query: SearchQuery) -> str:
 def cmd_search(args, ecm: Ecm) -> int:
     """전사 검색을 돌려 그 쪽의 줄과 0 건의 넓힐 길을 말한다."""
     query = _search_query(args)
-    total, hits = ecm.search_all(query, page=args.page, per_page=args.per_page)
+    try:
+        total, hits = ecm.search_all(query, page=args.page, per_page=args.per_page)
+    except EcmError as exc:
+        if SEARCH_NO_PRIVATE in str(exc):
+            raise ArgsError(SIX_DIGIT_SAID) from exc   # 보내기 전에 막는 말과 한 자리 — 거절의 뜻과 다음 걸음
+        raise
     search_words(query, total, hits, args.page, args.per_page)
     return EXIT_OK
 
@@ -3004,7 +3018,7 @@ def parser() -> argparse.ArgumentParser:
     """명령줄 — 손가락의 표에서 짓는다. 부르는 쪽(company_ecm.py)도 이것으로 인자를 먼저 가린다(--help 는 세션 없이 끝난다)."""
     p = argparse.ArgumentParser(description="사내 문서함(ECM) — 찾고 읽고, 사람이 확인한 문서는 고쳐 다음 판으로 올리고, "
                                 "새 문서로 올리고, 권한을 주고 거둔다", epilog=help_map(), formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--session", help="세션 파일(Playwright 저장 상태) — 안 주면 MAILBOX_COOKIES")
+    p.add_argument("--session", help="세션 파일(Playwright 저장 상태) — 안 주면 MAILBOX_COOKIES, 빈 글자면 ep-login places.json 기본 자리")
     sub = p.add_subparsers(dest="command", required=True, metavar="<명령>")   # 명령마다의 줄은 지도(help_map)가 한 번 낸다
     for name, finger in FINGERS.items():
         changes_here = any(a in EDIT_CHANGE_ARGS for a in finger.args)

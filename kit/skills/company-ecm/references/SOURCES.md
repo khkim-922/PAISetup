@@ -396,6 +396,8 @@
   「Font Capture: Windows - 응용 프로그램 오류 — 알 수 없는 소프트웨어 예외(0xc06d007e)」 창이 쌓였다 — 0xc06d007e 는 늦게 싣는 DLL 을
   못 찾은 예외다. Acrobat.exe 는 창 프로세스(`--type=renderer`) · 계산 곁 프로세스(`--type=compute-only-broker` · `compute-only-renderer`)를
   같은 이름으로 띄워, 창 닫기만 보내면 멈춘 창 프로세스와 곁 프로세스가 남는다. 이 PC 는 pdf 기본 앱(`UserChoice`)이 비어
-  `HKCR\.pdf` 의 `Acrobat.Document.DC` 로만 열렸다 — 기본 앱을 고른 뒤에도 멈추나는 안 쟀다(멈춤이 그 탓인지 DLL 오류 탓인지 못 갈랐다)
+  `HKCR\.pdf` 의 `Acrobat.Document.DC` 로만 열렸다. 기본 앱을 Acrobat 으로 고르고(`UserChoiceLatest` `Acrobat.Document.DC`) 생성형 AI 기능까지
+  끈 뒤에도 같은 멈춤이 났다(2026-12-07 · 네 판) — 기본 앱 · AI 요약 띠는 원인이 아니다. 회사 PC 의 Reader DC 32-bit(`AcroRd32.exe`)와 다른
+  프로그램이라, 진짜 Acrobat 닫기 판정은 그 Reader 를 계약 프로그램으로 재고 다른 프로그램에서는 안 잰다(`check_ecm.py` 의 `CONTRACT_PDF_APP`)
 - 받은 파일을 셸로 다시 열면 떠 있는 Reader 에 파일을 넘기는 길이 DDE 라 Reader 가 「Acrobat failed to send a DDE command」 오류 창을
   띄우고 멈췄다

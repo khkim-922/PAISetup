@@ -20,7 +20,7 @@ cowork-plugin-management · enterprise-search 는 판 `c71b6f30` 의 스킬 설�
 | 기준 바꿔 | human-resources | 면접 · 평가 · 온보딩 · 보상. 노무 판단은 근로기준법 |
 | 기준 바꿔 | marketing | 콘텐츠 · 캠페인 · 성과 보고. 검색 최적화는 구글 기준이라 네이버 검색 환경으로 바꿔 댄다 |
 | 도구 몫 뺌 | customer-support | 응대 초안 · 지식 글 · 에스컬레이션은 쓰고, 헬프데스크 서비스에 붙는 몫은 안 쓴다 |
-| 깔지 않음 · 골라 읽음 | engineering | architecture · code-review · system-design · tech-debt · testing-strategy · documentation 은 우리 스킬(adr-and-source-together · /code-review · plan-depth · code-optimize · check-design · readme-standard)과 이름째 다퉈 깔지 않는다. incident-response(장애 대응 · 포스트모템) · standup · deploy-checklist · debug 는 맡는 스킬이 없어 그 일이 오면 스킬 글을 읽어 따른다 |
+| 깔지 않음 · 골라 읽음 | engineering | architecture · code-review · system-design · tech-debt · testing-strategy · documentation 은 우리 스킬(adr-and-source-together · /code-review · plan-depth · code-optimize · check-design · repo-docs)과 이름째 다퉈 깔지 않는다. incident-response(장애 대응 · 포스트모템) · standup · deploy-checklist · debug 는 맡는 스킬이 없어 그 일이 오면 스킬 글을 읽어 따른다 |
 | 쓸 자리 좁음 | pdf-viewer | PDF 를 화면에 띄워 주석 · 도장 · 양식 · 서명을 함께 다는 뷰어다 — 합치기 · 쪼개기 · 글자 뽑기는 report-plan 의 PDF 안내가 든다. 커넥터는 이 PC 의 로컬 서버라 밖으로 안 보낸다. DRM 이 감싼 파일은 일반 파서처럼 못 열고(drm-office-read), 사내 서명 · 도장은 전자결재 몫이라 사외 PDF 에 주석 · 서명을 달 때만 본다 |
 | 뺌 · 겹침 | productivity · cowork-plugin-management | 할 일 · 업무 맥락은 company-work · daily-brief, 기억은 메모리 체계가 든다. cowork-plugin-management 는 Cowork 앱의 플러그인 폴더를 전제해 Claude Code 에서 안 돈다 — 한국판은 skill-from-standard 로 짓는다 |
 | 뺌 · 미국 서비스 몸통 | sales · small-business · slack-by-salesforce · apollo · common-room · zoom-plugin · enterprise-search | HubSpot · Salesforce · QuickBooks · Slack · Zoom · Notion · Guru 에 기댄다. enterprise-search 의 digest 몫은 daily-brief 가 든다 |

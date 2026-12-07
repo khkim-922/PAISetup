@@ -50,6 +50,8 @@ CLAUDE_BIN = 'claude'
 CLAUDE_NPM_PACKAGE = ('@anthropic-ai', 'claude-code')   # 셔틀(`.cmd`)이 부르는 꾸러미 — 띄울 것은 그 `package.json` 의 `bin`(`npm_head`)
 # 부른 쪽 Claude 세션의 표지 — 남으면 받는 쪽이 그 대화 id 를 이어 쓴다(리모트 세션은 `CLAUDE_CODE_REMOTE_SESSION_ID` 까지 걷어야 새 id 가 선다)
 CLAUDE_DROP_ENV = ('CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_REMOTE_SESSION_ID')
+# 레인의 표지 — 받는 Claude 가 부르는 훅(셸 실수 문 `shell-slip.py`)이 이 값으로 레인을 알아보고 설치기 실행을 막는다
+LANE_ENV = 'PAISETUP_LANE'
 # 한도 · 과부하의 꼴 — 결과의 `api_error_status`(429 · 529)나 문구. 다른 실패와 갈라야 「잠시 뒤 다시」와 「고칠 것」이 갈린다
 CLAUDE_QUOTA_STATUS = (429, 529)
 CLAUDE_QUOTA_RE = re.compile(r'usage limit|rate[_ ]limit|overloaded|\b429\b|\b529\b', re.I)
@@ -315,8 +317,8 @@ NOT_LAUNCHED = '못 띄웠다 — {why}'                          # 받는 쪽 �
 
 
 def claude_env(env):
-    """받는 Claude 에 줄 환경의 바탕 — `env` 에서 부른 쪽 세션의 표지(`CLAUDE_DROP_ENV`)를 걷은 사본."""
-    return {k: v for k, v in env.items() if k not in CLAUDE_DROP_ENV}
+    """받는 Claude 에 줄 환경의 바탕 — `env` 에서 부른 쪽 세션의 표지(`CLAUDE_DROP_ENV`)를 걷고 레인의 표지(`LANE_ENV`)를 실은 사본."""
+    return {**{k: v for k, v in env.items() if k not in CLAUDE_DROP_ENV}, LANE_ENV: '1'}
 
 
 def check_claude_model(model):

@@ -394,6 +394,12 @@ install_step() {
         else _pu='--user'; fi
         try "$_t" env PIP_BREAK_SYSTEM_PACKAGES=1 "$PC_PY" -m pip install ${_pu:+"$_pu"} --upgrade \
           --disable-pip-version-check --no-input --timeout 15 --retries 1 "$_pkg" ;;
+      powershell-module)   # PowerShell 모듈 — Windows PowerShell(5.1)의 사용자 자리에 갤러리에서 깐다(`ps-module.sh` 머리말)
+        _pkg="$(decl_get "$_f" "$_t" package)"
+        [ -n "$_pkg" ] || { nogo "$_t" "선언에 package 가 없다"; return 1; }
+        { [ "$OS" = windows ] && command -v "$PS_MODULE_EXE" >/dev/null 2>&1; } ||
+          { nogo "$_t" "powershell-module 갈래를 못 탄다 — 여기는 $OS 이거나 Windows PowerShell($PS_MODULE_EXE)이 없다"; return 1; }
+        try "$_t" ps_module_install "$_pkg" ;;
       project-axis) : ;;   # 설치 없음 — 판의 진본은 package.json·requirements.txt 다
       # 모르는 갈래도 사유를 남긴다 — 선언에 `install` 을 빠뜨리거나 오타를 내면 아무것도 안 하고 지나가, 진단은 「안
       #   닿는다」만 내고 선언이 틀렸다는 말은 아무 데도 없다. 이름을 그대로 되돌려 준다.
