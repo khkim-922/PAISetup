@@ -229,46 +229,75 @@ function Find-RunOutput($Proc, $Table) {
   return $null
 }
 
-# 한 프로세스를 재어 판정한다 — 「멎었다」는 그 회차의 글자가 한도를 넘게 안 자랐고, 재는 창 동안
-#   프로세스 나무가 그대로이며 CPU 도 안 움직였을 때뿐이다. 나머지는 다 「둔다」다.
-# 내는 것 — @{ Verdict = 'stalled' | 'hold' | 'gone'; Why = 로그에 적을 까닭 }. 'gone' 은 재는 사이에
-#   끝난 것이다 — 일하는 것으로 세지 않고 목록에서 뺀다.
+# 한 프로세스의 사진 한 장 — 프로세스 표를 한 번 읽어 그것이 아직 그것인지, 그 회차가 글자를 내는 자리의 크기 · 고친 시각,
+#   그 프로세스 나무의 CPU 를 담는다.
+# 받는 것 — 그 프로세스(Win32_Process) · 글자를 내는 자리(앞 사진이 찾은 것 — 비었으면 이 사진이 찾는다).
+# 내는 것 — @{ Here = 같은 PID 에 같은 시작 시각인가; Out = 글자를 내는 자리 또는 $null; Length · Written = 그 파일의 크기 ·
+#   고친 시각; At = 잰 시각; Cpu = `Get-TreeCpu` 의 답 }. 없어졌으면 @{ Here = $false } 뿐이다. 표나 파일을 못 읽으면 던진다.
+function Read-EngineSample($Proc, [string]$Out) {
+  $t = Get-ProcTable
+  $r = $t[[int]$Proc.ProcessId]
+  if (-not $r -or $r.CreationDate -ne $Proc.CreationDate) { return @{ Here = $false } }
+  if (-not $Out) { $Out = Find-RunOutput $r $t }
+  $s = @{ Here = $true; Out = $Out }
+  if ($Out) {
+    $f = Get-Item -LiteralPath $Out -ErrorAction Stop
+    $s.Length = $f.Length; $s.Written = $f.LastWriteTime
+  }
+  $s.At = Get-Date
+  $s.Cpu = Get-TreeCpu $t ([int]$Proc.ProcessId)
+  return $s
+}
+
+# 사진들로 판정한다 — 표도 파일도 시계도 안 읽는다. 「멎었다」는 그 회차의 글자가 한도를 넘게 안 자랐고, 두 사진 사이 프로세스
+#   나무가 그대로이며 CPU 도 문턱만큼 안 움직였을 때뿐이다. 나머지는 다 「둔다」다.
+# 받는 것 — 그 프로세스의 시작 시각 · 사진을 찍기 전의 시각 · 지금까지의 사진(`Read-EngineSample`, 0 ~ 2 장) · 한도(분) · CPU 문턱(초).
+# 내는 것 — @{ Verdict = 'stalled' | 'hold' | 'gone'; Why = 로그에 적을 까닭 }. 사진이 더 있어야 가를 수 있으면 $null 이다 — 두 장이면
+#   늘 판정을 낸다. 'gone' 은 재기 전이나 재는 사이에 끝난 것이다 — 일하는 것으로 세지 않고 목록에서 뺀다.
+function Get-EngineVerdict([datetime]$Born, [datetime]$Now, $Samples, [double]$OrphanMin, [double]$CpuSec) {
+  $Samples = @($Samples)
+  if (-not $Samples.Count) {
+    if (($Now - $Born).TotalMinutes -lt $OrphanMin) { return @{ Verdict = 'hold'; Why = "한도(${OrphanMin}분)가 안 됐다 — 안 잰다" } }
+    return $null
+  }
+  $s1 = $Samples[0]
+  if (-not $s1.Here) { return @{ Verdict = 'gone'; Why = '재기 전에 끝났다 (목록에서 뺀다)' } }
+  if (-not $s1.Out) { return @{ Verdict = 'hold'; Why = '글자를 내는 자리가 없어 멎었나를 못 가른다 — 안 거둔다' } }
+  $quietMin = ($s1.At - $s1.Written).TotalMinutes
+  if ($quietMin -lt $OrphanMin) {
+    return @{ Verdict = 'hold'; Why = ('글자가 {0}분 전에 자랐다 — 안 거둔다' -f [int]$quietMin) }
+  }
+  if ($Samples.Count -lt 2) { return $null }
+  $s2 = $Samples[1]
+  if (-not $s2.Here) { return @{ Verdict = 'gone'; Why = '재는 사이에 끝났다 (목록에서 뺀다)' } }
+  if ($s2.Length -ne $s1.Length -or $s2.Written -ne $s1.Written) {
+    return @{ Verdict = 'hold'; Why = '재는 사이에 글자가 자랐다 — 일하고 있다' }
+  }
+  $c1 = $s1.Cpu; $c2 = $s2.Cpu
+  $moved = 0.0
+  $changed = $c1.Count -ne $c2.Count
+  foreach ($k in $c1.Keys) {
+    if ($c2.ContainsKey($k)) { $moved += $c2[$k] - $c1[$k] } else { $changed = $true }
+  }
+  if ($changed) { return @{ Verdict = 'hold'; Why = '재는 사이에 자식이 서거나 졌다 — 일하고 있다' } }
+  if ($moved -ge $CpuSec) {
+    return @{ Verdict = 'hold'; Why = ('재는 사이에 프로세스 나무의 CPU 가 {0:N2}초 움직였다 — 일하고 있다' -f $moved) }
+  }
+  return @{ Verdict = 'stalled'; Why = ('글자가 {0}분째 안 자라고 프로세스 나무({1}개)의 CPU 도 안 움직인다 (멎은 것으로 본다)' -f [int]$quietMin, $c2.Count) }
+}
+
+# 한 프로세스를 재어 판정한다 — 판정(`Get-EngineVerdict`)이 사진을 더 달라는 동안 사진(`Read-EngineSample`)을 찍고, 둘째 사진은
+#   재는 창(`$stallWindowSec`)을 둔 뒤에 찍는다.
+# 내는 것 — `Get-EngineVerdict` 의 판정. 사진을 못 찍으면 「둔다」다.
 function Measure-Engine($Proc) {
   try {
-    $id = [int]$Proc.ProcessId
-    if (((Get-Date) - $Proc.CreationDate).TotalMinutes -lt $orphanMin) {
-      return @{ Verdict = 'hold'; Why = "한도(${orphanMin}분)가 안 됐다 — 안 잰다" }
+    $samples = @()
+    while (-not ($v = Get-EngineVerdict $Proc.CreationDate (Get-Date) $samples $orphanMin $stallCpuSec)) {
+      if ($samples.Count) { Start-Sleep -Seconds $stallWindowSec }
+      $out = if ($samples.Count) { $samples[0].Out } else { '' }
+      $samples += , (Read-EngineSample $Proc $out)
     }
-    $t1 = Get-ProcTable
-    $r1 = $t1[$id]
-    if (-not $r1 -or $r1.CreationDate -ne $Proc.CreationDate) { return @{ Verdict = 'gone'; Why = '재기 전에 끝났다 (목록에서 뺀다)' } }
-    $out = Find-RunOutput $r1 $t1
-    if (-not $out) { return @{ Verdict = 'hold'; Why = '글자를 내는 자리가 없어 멎었나를 못 가른다 — 안 거둔다' } }
-    $f1 = Get-Item -LiteralPath $out -ErrorAction Stop
-    $quietMin = ((Get-Date) - $f1.LastWriteTime).TotalMinutes
-    if ($quietMin -lt $orphanMin) {
-      return @{ Verdict = 'hold'; Why = ('글자가 {0}분 전에 자랐다 — 안 거둔다' -f [int]$quietMin) }
-    }
-    $c1 = Get-TreeCpu $t1 $id
-    Start-Sleep -Seconds $stallWindowSec
-    $t2 = Get-ProcTable
-    $r2 = $t2[$id]
-    if (-not $r2 -or $r2.CreationDate -ne $Proc.CreationDate) { return @{ Verdict = 'gone'; Why = '재는 사이에 끝났다 (목록에서 뺀다)' } }
-    $f2 = Get-Item -LiteralPath $out -ErrorAction Stop
-    if ($f2.Length -ne $f1.Length -or $f2.LastWriteTime -ne $f1.LastWriteTime) {
-      return @{ Verdict = 'hold'; Why = '재는 사이에 글자가 자랐다 — 일하고 있다' }
-    }
-    $c2 = Get-TreeCpu $t2 $id
-    $moved = 0.0
-    $changed = $c1.Count -ne $c2.Count
-    foreach ($k in $c1.Keys) {
-      if ($c2.ContainsKey($k)) { $moved += $c2[$k] - $c1[$k] } else { $changed = $true }
-    }
-    if ($changed) { return @{ Verdict = 'hold'; Why = '재는 사이에 자식이 서거나 졌다 — 일하고 있다' } }
-    if ($moved -ge $stallCpuSec) {
-      return @{ Verdict = 'hold'; Why = ('재는 사이에 프로세스 나무의 CPU 가 {0:N2}초 움직였다 — 일하고 있다' -f $moved) }
-    }
-    return @{ Verdict = 'stalled'; Why = ('글자가 {0}분째 안 자라고 프로세스 나무({1}개)의 CPU 도 안 움직인다 (멎은 것으로 본다)' -f [int]$quietMin, $c2.Count) }
+    return $v
   } catch {
     # 못 재면 안 거둔다 — 못 본 것을 끝내지 않는다(사람용 가드와 같은 규율).
     return @{ Verdict = 'hold'; Why = "못 쟀다 — 안 거둔다 ($(($_.Exception.Message -split '\r?\n')[0]))" }
