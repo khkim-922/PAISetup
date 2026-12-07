@@ -1,11 +1,11 @@
-"""셸 실수 문의 몸통 — Bash · PowerShell 도구의 명령에서 비싼 실수 둘을 그 순간에 골라 묻거나 막는다.
+"""셸 실수 문의 몸통 — Bash · PowerShell 도구의 명령에서 비싼 실수 셋을 그 순간에 골라 묻거나 막는다.
 
 부르는 꼴: 껍데기(`shell-slip.sh`)가 PreToolUse 입력 JSON 을 표준입력으로 넘긴다(낌새가 있을 때만).
 내는 것: 걸리면 `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":…,"permissionDecisionReason":…}}`
   한 덩이 — 막을 것이 하나라도 들면 `deny`, 아니면 `ask`. 안 걸리면 아무것도 안 낸다.
 종료 값: 0 — 냈거나 낼 것이 없다. 입력을 못 읽거나 가르다 지면 예외로 끝나고, 껍데기가 낌새를 대며 묻는 답으로 갈음한다.
 
-거는 둘 — 무엇에 걸고 무엇을 두나. 커밋의 출력을 파이프로 넘기는 실수는 안 건다 — 두 달에 369 번 걸릴 물음은 소음이다(결정 0162).
+거는 셋 — 무엇에 걸고 무엇을 두나. 커밋의 출력을 파이프로 넘기는 실수는 안 건다 — 두 달에 369 번 걸릴 물음은 소음이다(결정 0162).
   이름 · 창 제목으로 끄기(묻는다) — 같은 이름 · 제목을 가진 남의 프로그램까지 함께 닫힌다.
     건다: pkill · killall · taskkill /IM · taskkill /FI 의 PID 아닌 거르개 · Stop-Process(spps · PowerShell 의 kill)가 -Name 이거나
     -Id 없이 Get-Process 가 고른 것을 받을 때 · 창 제목(MainWindowTitle)으로 고른 것을 끄기 · 이름으로 고른 것의 .Kill() ·
@@ -16,6 +16,9 @@
     바뀐다.
     둔다: 스크립트 글을 읽는 명령(Get-Content · cat · grep · git diff) · -Last · tail · 파일로 받은 뒤 거르기 · 읽기만 하는 판
     (설치기 -Describe · 뽑기 --check · --touches · --gate-only · 손 check · --dry-run · 배포의 -Yes 없는 계획 판) — 끊겨도 잃는 것이 없다.
+  한글이 든 파워셸 스크립트를 셸 넘김으로 쓰기(막는다) — sh 문법의 `>` · `>>` · tee 가 .ps1 · .psm1 · .psd1 에 쓰고 명령 글에 ASCII
+    밖 글자가 든다. BOM 은 Write · Edit 뒤의 훅만 찍어, 그 파일을 PowerShell 5.1 이 cp949 로 읽고 파서가 죽는다.
+    둔다: 글이 다 ASCII · 그 스크립트를 읽거나 돌리기만 하는 명령 · 다른 확장자에 쓰기.
 
 어떻게 읽나 — 따옴표 · heredoc · here-string · 묶음(`( )` · `{ }` · `$( )` · 백틱)을 아는 작은 가르개로 명령 글을 파이프 ·
 단 · 낱말로 가르고, 단마다 실제로 도는 명령을 앞붙이(sudo · env · xargs · & · .)를 걷고 고른다. 셸을 띄우는 명령
@@ -69,6 +72,14 @@ WHY_KILL = ('이름 · 창 제목으로 프로세스를 끈다(%s). 같은 이�
 WHY_STATE = ('상태를 바꾸는 스크립트(%s)의 출력을 앞만 읽고 끊는 자(head · Select-Object -First)에 물렸다 — 그 줄 수가 차면 '
              '스크립트가 그 자리에서 멈춘다. 쓰기 전에 끊기면 성공처럼 보이고 아무것도 안 바뀐다. 출력을 파일로 받고(> out.txt '
              '2>&1) 그 파일을 거른다 — head -n N out.txt · Get-Content out.txt -TotalCount N.')
+
+# 파워셸 스크립트 — Windows PowerShell 5.1 은 BOM 없는 스크립트를 cp949 로 읽어 한글이 깨지고 파서가 죽는다. BOM 은 Write · Edit 뒤의
+#   훅(utf8-bom.sh)이 찍고, 셸 넘김(> · >> · tee)으로 쓴 파일은 그 훅이 못 본다. 글이 다 ASCII 면 BOM 이 없어도 같아 둔다.
+PS_SCRIPT = re.compile(r'\.ps[md]?1$', re.I)
+REDIRECT = re.compile(r'^(?:[0-9]|&)?>>?(.*)$')
+WHY_PS_WRITE = ('한글이 든 파워셸 스크립트(%s)를 셸 넘김으로 쓴다 — BOM 이 안 붙어 PowerShell 5.1 이 cp949 로 읽고 한글 · 따옴표가 깨진다. '
+                'BOM 은 Write · Edit 도구 뒤의 훅이 찍으니 그 도구로 쓴다. 길면 코드 룰 [Small Writes] 대로 뼈대를 먼저 Write 하고 '
+                'Edit 로 덩어리씩 덧붙인다 — 한 번에 크게 쓴 호출은 잘려 통째로 진다.')
 
 
 # ── 가르개 ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -570,13 +581,34 @@ def state_truncated(pipe, dialect):
     return None
 
 
+def ps_script_written(seg, dialect):
+    """이 단이 셸 넘김(> · >>) · tee 로 쓰는 파워셸 스크립트 경로들 — sh 문법에서만 본다."""
+    if dialect != SH:
+        return []
+    out, words = [], [t for t, _ in seg]
+    for i, t in enumerate(words):
+        m = REDIRECT.match(t)
+        if m:
+            target = m.group(1) or (words[i + 1] if i + 1 < len(words) else '')
+            if PS_SCRIPT.search(target):
+                out.append(target)
+    k = effective(seg, dialect)
+    if k is not None and cmd_name(seg[k][0]) == 'tee':
+        out += [t for t in words[k + 1:] if not t.startswith('-') and PS_SCRIPT.search(t)]
+    return out
+
+
 def judge(command, tool_name):
     """(판단, 까닭) — 판단은 'deny' · 'ask' · None."""
     dialect = TOOL_DIALECT.get(tool_name, SH)
     raw = command.lower()
-    kills, scripts = [], []
+    kills, scripts, ps_writes = [], [], []
     segs = []
+    non_ascii = any(ord(c) > 127 for c in command)
     for pipe, d in walk(command, dialect):
+        if non_ascii:
+            for seg in pipe:
+                ps_writes += [p for p in ps_script_written(seg, d) if p not in ps_writes]
         for i in range(len(pipe)):
             why = kill_by_name(pipe, i, d)
             if why and why not in kills:
@@ -593,11 +625,13 @@ def judge(command, tool_name):
     why = []
     if scripts:
         why.append(WHY_STATE % ' · '.join(scripts))
+    if ps_writes:
+        why.append(WHY_PS_WRITE % ' · '.join(ps_writes))
     if kills:
         why.append(WHY_KILL % ' · '.join(kills))
     if not why:
         return None, ''
-    return ('deny' if scripts else 'ask'), ' '.join(why)
+    return ('deny' if scripts or ps_writes else 'ask'), ' '.join(why)
 
 
 def main():

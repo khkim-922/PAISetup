@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 
 from ecm_base import (AGENT_ACTION_EDIT, AGENT_ACTION_VIEW, AGENT_CANCEL, AGENT_FIELD_SEPARATOR, AGENT_OK, AGENT_SYSTEM, AGENT_TIMEOUT,
-    AGENT_UPLOAD, AgentDown, AgentError, AgentTimeout, CHECKOUT_FOLDER, OFFICE_BY_EXT, DEFAULT_AGENT, DEFAULT_DOCS_ROOT, FILE_TIMEOUT, LOCK_PREFIX, POLL, REGISTER_ROW, Ticket,
+    AGENT_UPLOAD, AgentDown, AgentError, AgentTimeout, CHECKOUT_FOLDER, OFFICE_BY_EXT, DEFAULT_AGENT, DEFAULT_DOCS_ROOT, FILE_TIMEOUT, LOCK_PREFIX, POLL, RECEIVE_QUIET, REGISTER_ROW, Ticket,
     VIEW_FOLDER, WS_GUID, _object_id, agent_docs_root)
 
 
@@ -34,14 +34,20 @@ def _ws_frame(payload: bytes, opcode: int) -> bytes:
 
 
 class _Reader:
-    """웹소켓 답을 바라는 바이트 수만큼씩 꺼내는 받기 버퍼 — 머리 뒤에 이미 받은 몫(``buffered``)부터 쓴다."""
-    def __init__(self, sock: socket.socket, buffered: bytes = b""):
-        self.sock, self.buf = sock, buffered
+    """웹소켓 답을 바라는 바이트 수만큼씩 꺼내는 받기 버퍼 — 머리 뒤에 이미 받은 몫(``buffered``)부터 쓴다. 소켓 시한이 차면
+    ``keep_waiting()`` 이 참인 동안 한 시한씩 더 기다린다(받은 몫은 버퍼에 남는다)."""
+    def __init__(self, sock: socket.socket, buffered: bytes = b"", keep_waiting=None):
+        self.sock, self.buf, self.keep_waiting = sock, buffered, keep_waiting
 
     def take(self, n: int) -> bytes:
         """``n`` 바이트가 찰 때까지 소켓에서 받아 앞의 ``n`` 바이트를 낸다 — 그 전에 연결이 닫히면 ``AgentError``."""
         while len(self.buf) < n:
-            chunk = self.sock.recv(65536)
+            try:
+                chunk = self.sock.recv(65536)
+            except socket.timeout:
+                if self.keep_waiting is not None and self.keep_waiting():
+                    continue
+                raise
             if not chunk:
                 raise AgentError("ECM 에이전트가 답 없이 연결을 닫았다")
             self.buf += chunk
@@ -49,8 +55,9 @@ class _Reader:
         return out
 
 
-def ws_exchange(url: str, text: str, *, timeout: float = AGENT_TIMEOUT) -> str:
-    """웹소켓 하나를 열어 글 한 줄을 보내고 첫 글 답을 낸다(RFC 6455 의 쓰는 몫만)."""
+def ws_exchange(url: str, text: str, *, timeout: float = AGENT_TIMEOUT, keep_waiting=None) -> str:
+    """웹소켓 하나를 열어 글 한 줄을 보내고 첫 글 답을 낸다(RFC 6455 의 쓰는 몫만). 답이 ``timeout`` 안에 안 오면 ``keep_waiting()``
+    에 묻고, 참이면 ``timeout`` 을 한 번 더 기다린다 — 거짓이면(또는 없으면) ``AgentTimeout``."""
     parts = urllib.parse.urlsplit(url)
     if parts.scheme != "ws" or not parts.hostname:
         raise AgentError(f"에이전트 주소(ws://…)가 아니다: {url}")
@@ -80,7 +87,7 @@ def ws_exchange(url: str, text: str, *, timeout: float = AGENT_TIMEOUT) -> str:
             if headers.get("sec-websocket-accept") != accept:
                 raise AgentError("ECM 에이전트의 웹소켓 답 열쇠가 틀렸다")
             sock.sendall(_ws_frame(text.encode("utf-8"), 0x1))
-            reader = _Reader(sock, rest)
+            reader = _Reader(sock, rest, keep_waiting)
             while True:
                 b0, b1 = reader.take(2)
                 size = b1 & 0x7F
@@ -104,7 +111,8 @@ def ws_exchange(url: str, text: str, *, timeout: float = AGENT_TIMEOUT) -> str:
                         pass
                     return payload.decode("utf-8", "replace")
         except socket.timeout as exc:
-            raise AgentTimeout(f"ECM 에이전트가 {timeout:.0f} 초 안에 답하지 않았다") from exc
+            raise AgentTimeout(f"ECM 에이전트가 {timeout:.0f} 초 안에 답하지 않았다"
+                               + (" — 그동안 받는 자리의 파일이 안 커졌다" if keep_waiting is not None else "")) from exc
         except OSError as exc:
             raise AgentError(f"ECM 에이전트와 주고받다 끊겼다: {exc}") from exc
 
@@ -150,7 +158,7 @@ class Agent:
         except OSError as exc:
             raise AgentDown(f"ECM 에이전트에 못 닿았다({self.url}) — 그 포트를 듣는 것이 없다: {exc}") from exc
 
-    def _received(self, folder: str) -> set[pathlib.Path]:
+    def received(self, folder: str) -> set[pathlib.Path]:
         """``<받는 자리>\\<계정>\\<folder>\\<시각 번호>\\`` 아래 받은 파일들(잠금 파일 ``~$`` 은 뺀다)."""
         found: set[pathlib.Path] = set()
         if not self.docs_root.is_dir():
@@ -166,21 +174,46 @@ class Agent:
 
     def newest_edit_file(self, object_id: str) -> pathlib.Path | None:
         """편집으로 받은 그 문서의 가장 새 파일(오피스 꼴) — 지금 잠금은 가장 새로 받은 판의 것이다. 없으면 None."""
-        mine = [f for f in self._received(CHECKOUT_FOLDER) if object_id.lower() in f.name.lower() and f.suffix.lower() in OFFICE_BY_EXT]
+        mine = [f for f in self.received(CHECKOUT_FOLDER) if object_id.lower() in f.name.lower() and f.suffix.lower() in OFFICE_BY_EXT]
         return max(mine, key=lambda f: f.stat().st_mtime, default=None)
 
     def _download(self, ticket: Ticket, action: str, folder: str, file_timeout: float) -> pathlib.Path:
         """에이전트에 받기 한 줄을 보내고, ``folder`` 아래 새로 생긴 받은 파일이 다 쓰일 때까지 기다려 그 경로를 낸다.
-        받은 파일 이름은 짓지 않는다 — 편집 열기는 이름 끝에 열쇠 · 계정을 한 번 더 붙여 받는다."""
+        받은 파일 이름은 짓지 않는다 — 편집 열기는 이름 끝에 열쇠 · 계정을 한 번 더 붙여 받는다.
+
+        에이전트는 파일을 다 쓴 뒤에 OK 를 낸다 — 큰 파일은 받는 데 1 분을 넘긴다(references/SOURCES.md 의 ``RECEIVE_QUIET`` 줄). 그래서 OK 를
+        ``RECEIVE_QUIET`` 씩 기다리되 그동안 받는 자리의 새 파일이 커졌으면 한 번 더 기다린다.
+        에이전트가 끝내 말이 없으면 무응답이다 — 아무 파일도 안 섰으면 메일 첨부의 머리 열쇠가 흔한 까닭이라 그 길을 이르고, 파일이
+        섰으면 그 파일은 받다 멈춘 것일 수 있어(다 받은 크기를 이 손은 모른다) 읽지 않고 그렇게 이른다."""
         line = download_line(ticket, action)
-        before = self._received(folder)
+        before = self.received(folder)
         try:
-            answer = ws_exchange(self.url, line)
+            answer = ws_exchange(self.url, line, timeout=RECEIVE_QUIET, keep_waiting=self._growing(folder, before))
         except AgentTimeout as exc:
-            raise AgentError(no_answer_word(exc, action)) from exc
+            landed = sorted(self.received(folder) - before)
+            if not landed:
+                raise AgentError(no_answer_word(exc, action)) from exc
+            raise AgentError(f"{exc} — 받는 자리에 {landed[0].name} 이 섰지만 에이전트가 받기를 끝냈다고 하지 않아 다 받은 파일인지 모른다"
+                             " — 읽지 않는다. 다시 부른다") from exc
         if answer.strip().strip('"') != AGENT_OK:
             raise AgentError(f"ECM 에이전트가 OK 대신 이렇게 답했다: {answer[:200]}")
         return self._wait_received(folder, before, ticket, file_timeout)
+
+    def _growing(self, folder: str, before: set[pathlib.Path]):
+        """물을 때마다 ``folder`` 아래 ``before`` 에 없던 파일들의 크기가 지난번에 물었을 때보다 커졌나를 내는 손 — 첫 물음은 0 바이트에
+        견준다. 받기가 나아가는 흔적이다."""
+        last = {"total": 0}
+
+        def grew() -> bool:
+            total = 0
+            for f in self.received(folder) - before:
+                try:
+                    total += f.stat().st_size
+                except OSError:
+                    pass
+            grown, last["total"] = total > last["total"], total
+            return grown
+        return grew
 
     def _wait_received(self, folder: str, before: set[pathlib.Path], ticket: Ticket, file_timeout: float) -> pathlib.Path:
         """``folder`` 아래 ``before`` 에 없던 받은 파일이 생겨 크기가 두 번 같게 볼 때까지 기다려 그 경로를 낸다 — 시한을 넘기면
@@ -188,7 +221,7 @@ class Agent:
         deadline = time.monotonic() + file_timeout
         last: tuple[pathlib.Path, int] | None = None
         while time.monotonic() < deadline:
-            fresh = sorted(self._received(folder) - before, key=lambda f: (f.name != ticket.file_name, f.name))
+            fresh = sorted(self.received(folder) - before, key=lambda f: (f.name != ticket.file_name, f.name))
             if fresh:
                 target = fresh[0]
                 try:

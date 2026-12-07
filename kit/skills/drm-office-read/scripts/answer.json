@@ -2,5 +2,6 @@
   "unreadable_head": "[못 읽는 꼴]",
   "plain_ext": {"Word": ".docx", "Excel": ".xlsx", "PPT": ".pptx"},
   "scan_shot_name": "scan-page-{0:D3}{1}.png",
-  "outline_head": "## 목차"
+  "outline_head": "## 목차",
+  "text_format": 2
 }

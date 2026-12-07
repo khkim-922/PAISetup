@@ -21,7 +21,8 @@ for f in sorted((out / "runs").glob("*.jsonl")):
                     if name == "Skill":
                         skills.append(inp.get("skill") or inp.get("name") or "?")
                     elif name == "Read":
-                        reads.append(pathlib.Path(str(inp.get("file_path", ""))).name)
+                        # 폴더 하나를 붙인다 — 문 스킬의 갈래 안내는 다 GUIDE.md 라 이름만으로는 어느 갈래인지 안 갈린다
+                        reads.append("/".join(pathlib.Path(str(inp.get("file_path", ""))).parts[-2:]))
         elif d.get("type") == "result":
             result = d.get("result", "") or ""
             cost = float(d.get("total_cost_usd", 0) or 0)

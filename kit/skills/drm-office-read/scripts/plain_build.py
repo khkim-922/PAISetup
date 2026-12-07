@@ -2,11 +2,17 @@
 
 부르는 꼴::
 
-    python -X utf8 plain_build.py docx <Flat OPC 파일> <낼 .docx> [<Flat OPC 파일> <낼 .docx> …] [--text <낼 .md> [--pages 2,3]]
+    python -X utf8 plain_build.py docx <Flat OPC 파일> <낼 .docx> [<Flat OPC 파일> <낼 .docx> …] [--text <낼 .md> [--pages 2,3]
+                                       [--tables 3,7] [--table-pages 1,1,4]]
     python -X utf8 plain_build.py xlsx <칸 JSON 파일> <낼 .xlsx> [--text <낼 .md>]
+    python -X utf8 plain_build.py tables <놓인 .docx> [<놓인 .docx> …] --text <낼 .md> --tables 3,7 [--pages 2,3]
+                                         [--table-pages 1,1,4 | --pages-from <앞서 지은 읽을 글>]
 
 내는 것 — 낼 파일마다 하나(``<낼 파일>.part`` 에 다 쓴 뒤 이름을 바꾼다 — 반쯤 쓴 파일이 놓인 재료로 읽히지 않게). ``--text`` 를 주면 지은
 파일에서 읽을 글(``plain_text.py``)도 그 자리에 짓는다 — 워드는 쪽 고름(``--pages`` — 낼 파일 차례대로 그 쪽 번호)이면 쪽마다 머리를 달고,
+겉 표마다의 쪽(``--table-pages`` — 워드가 센 것 · 통째 판)을 표 목록에 싣고, 표 고름(``--tables``)이면 읽을 글 대신 고른 표의 글을 짓고,
+표준 출력에 한 줄 JSON(``{"tables", …}``)을 낸다. ``tables`` 는 짓지 않고 앞서 놓인 평문 ``.docx`` 에서 고른 표의 글만 짓는다(앱이 안 든다) —
+표의 쪽은 앞서 지은 읽을 글의 표 목록(``--pages-from`` — 없거나 못 읽으면 「?」)에서 잇는다.
 엑셀은 칸 JSON 의 ``plan``(창 계획)으로 짓고 표준 출력에 한 줄 JSON(``{"sheets", "partial"}``)을 낸다. 종료 값 0 지었다 · 1 못 지었다(까닭
 한 줄을 오류 흐름 끝 줄에) · 2 부르는 꼴이 틀렸다. 앱에 닿는 일(COM · 클립보드)은 PowerShell 조각(``strip.ps1``)이 들고, 이 손은 바깥이
 파일과 pandoc 뿐이다. 파이썬을 한 판에 한 번 띄우려고 글도 이 프로세스에서 짓는다. ``-I`` 없이 부른다 — 설치기가 사용자 자리(``--user``)에
@@ -471,9 +477,16 @@ def build_xlsx(shape: dict, out: Path, *, need_grid: bool = True) -> bool:
     return True
 
 
-def write_word_text(md: Path, outs: list[Path], pages: list[int]) -> None:
-    """지은 워드 패키지들의 읽을 글을 쓴다 — 쪽 고름이면 낼 파일 차례대로 그 쪽 번호의 머리를 단다."""
-    write_atomic(md, plain_text.word_text(list(zip(pages or [None] * len(outs), outs))).encode("utf-8"))
+def write_word_text(md: Path, outs: list[Path], pages: list[int], tables: list[int], table_pages: list[int]) -> None:
+    """워드 패키지들의 읽을 글을 쓰고 그 셈(``{"tables", …}``)을 표준 출력에 한 줄 JSON 으로 낸다 — 쪽 고름이면 낼 파일 차례대로 그 쪽
+    번호의 머리를 단다. 표 고름(``tables``)이면 읽을 글 대신 고른 표의 글이다(``plain_text.picked_tables_text``)."""
+    parts = list(zip(pages or [None] * len(outs), outs))
+    if tables:
+        text, summary = plain_text.picked_tables_text(parts, tables, plain_text.outline_head(), table_pages or None)
+    else:
+        text, summary = plain_text.word_text(parts, table_pages or None)
+    write_atomic(md, text.encode("utf-8"))
+    print(json.dumps(summary))
 
 
 def write_sheet_text(md: Path, xlsx: Path, plan: dict, built: bool) -> None:
@@ -483,39 +496,62 @@ def write_sheet_text(md: Path, xlsx: Path, plan: dict, built: bool) -> None:
     print(json.dumps({**summary, "built": built}))
 
 
-KINDS = ("docx", "xlsx")
-USAGE = ("부르는 꼴: plain_build.py docx <들 것> <낼 것> [<들 것> <낼 것> …] [--text <낼 .md> [--pages 2,3]] · "
-         "plain_build.py xlsx <들 것> <낼 것> [--text <낼 .md>]")
+KINDS = ("docx", "xlsx", "tables")
+USAGE = ("부르는 꼴: plain_build.py docx <들 것> <낼 것> [<들 것> <낼 것> …] [--text <낼 .md> [--pages 2,3] [--tables 3,7] "
+         "[--table-pages 1,1,4]] · plain_build.py xlsx <들 것> <낼 것> [--text <낼 .md>] · "
+         "plain_build.py tables <놓인 .docx> [<놓인 .docx> …] --text <낼 .md> --tables 3,7 [--pages 2,3] [--table-pages 1,1,4 | "
+         "--pages-from <앞서 지은 읽을 글>]")
+NUMBER_OPTIONS = ("--pages", "--tables", "--table-pages")
+
+
+def take_numbers(rest: list, name: str) -> tuple[list[int], list]:
+    """``rest`` 에서 「<이름> 1,2,3」 을 빼 번호 열과 남은 인자를 낸다 — 없으면 빈 열."""
+    if name not in rest:
+        return [], rest
+    at = rest.index(name)
+    return [int(p) for p in rest[at + 1].split(",") if p], rest[:at] + rest[at + 2:]
 
 
 def parse_args(argv):
-    """부르는 꼴을 푼다 → (갈래, [(들 것, 낼 것)], 글 파일 | None, 쪽 번호들). 틀리면 ``ValueError``."""
-    kind, rest, md, pages = (argv[0] if argv else ""), list(argv[1:]), None, []
+    """부르는 꼴을 푼다 → (갈래, [(들 것, 낼 것)] — ``tables`` 는 [(놓인 것, 놓인 것)], 글 파일 | None, {쪽 · 표 · 표 쪽 번호들}). 틀리면
+    ``ValueError``."""
+    kind, rest, md, listed = (argv[0] if argv else ""), list(argv[1:]), None, None
     if "--text" in rest:
         at = rest.index("--text")
         md, rest = Path(rest[at + 1]), rest[:at] + rest[at + 2:]
-    if "--pages" in rest:
-        at = rest.index("--pages")
-        pages, rest = [int(p) for p in rest[at + 1].split(",")], rest[:at] + rest[at + 2:]
-    pairs = [(Path(rest[i]), Path(rest[i + 1])) for i in range(0, len(rest) - 1, 2)]
-    if (kind not in KINDS or not pairs or len(rest) % 2 or (kind == "xlsx" and (len(pairs) != 1 or pages))
-            or (pages and len(pages) != len(pairs))):
+    if "--pages-from" in rest:
+        at = rest.index("--pages-from")
+        listed, rest = Path(rest[at + 1]), rest[:at] + rest[at + 2:]
+    numbers = {}
+    for name in NUMBER_OPTIONS:
+        numbers[name], rest = take_numbers(rest, name)
+    pages = numbers["--pages"]
+    if kind == "tables":
+        pairs = [(Path(p), Path(p)) for p in rest]
+        bad = not pairs or md is None or not numbers["--tables"]
+    else:
+        pairs = [(Path(rest[i]), Path(rest[i + 1])) for i in range(0, len(rest) - 1, 2)]
+        bad = not pairs or len(rest) % 2 or (kind == "xlsx" and (len(pairs) != 1 or any(numbers.values())))
+    if kind not in KINDS or bad or (pages and len(pages) != len(pairs)) or (listed and kind != "tables"):
         raise ValueError(kind)
-    return kind, pairs, md, pages
+    if listed is not None and not numbers["--table-pages"] and listed.is_file():
+        numbers["--table-pages"] = plain_text.listed_pages(listed.read_text(encoding="utf-8-sig")) or []
+    return kind, pairs, md, numbers
 
 
 def main(argv) -> int:
     try:
-        kind, pairs, md, pages = parse_args(argv)
+        kind, pairs, md, numbers = parse_args(argv)
     except (ValueError, IndexError):
         print(USAGE, file=sys.stderr)
         return 2
     try:
-        if kind == "docx":
-            for src, out in pairs:
-                build_docx(src, out)
+        if kind in ("docx", "tables"):
+            if kind == "docx":
+                for src, out in pairs:
+                    build_docx(src, out)
             if md is not None:
-                write_word_text(md, [out for _, out in pairs], pages)
+                write_word_text(md, [out for _, out in pairs], numbers["--pages"], numbers["--tables"], numbers["--table-pages"])
         else:
             (src, out), = pairs
             shape = read_work(src)

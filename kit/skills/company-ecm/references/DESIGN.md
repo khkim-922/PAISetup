@@ -221,9 +221,16 @@
               - ↑ `ecm_base.EcmError`
             - `close_edit_window` — 편집으로 받은 그 문서의 가장 새 창을 닫고 창의 상태(closed · not-found)를 낸다 — 저장 안 된 고침이 있으면 ``discard`` 없이는 아무것도 안 보내고 ``EcmError``.
               - `_close` — 그 문서만 닫는다 — 저장하지 않는다.
-                - `_powershell` — PowerShell 손 하나를 띄워 끝까지 기다린다 — 프로필 없이, 실행 정책은 그 프로세스에서만 푼다.
-                - `_last_json` — 손이 표준 출력 끝 줄에 낸 JSON — 출력이 비었거나 끝 줄이 JSON 이 아니면 빈 dict.
-                - ↑ `ecm_base.EcmError`
+                - `_close_reader_tabs` — Reader 에서 이번 pdf 와 앞 판에 모델이 띄운 탭(장부)을 닫는다 — 닫는 손이 앞 탭이 모델 것인 동안 닫고 사람의 탭에서 멈춘다.
+                  - `reader_ledger` — 모델이 Reader 에 띄운 pdf 의 장부(``READER_LEDGER``) — (묶인 인스턴스 — 닫는 손이 낸 열쇠 그대로, 아직 못 닫은 이름들). 장부가 없거나 못 읽으면 (``NO_INSTANCE``, []).
+                  - `write_reader_ledger` — 장부를 통째로 다시 쓴다 — 이름이 없으면 장부를 지운다.
+                  - `_powershell` — PowerShell 손 하나를 띄워 끝까지 기다린다 — 프로필 없이, 실행 정책은 그 프로세스에서만 푼다.
+                  - `_last_json` — 손이 표준 출력 끝 줄에 낸 JSON — 출력이 비었거나 끝 줄이 JSON 이 아니면 빈 dict.
+                  - `_close_state` — 닫는 손의 끝 → (창의 상태, 손이 낸 JSON). 표(``CLOSE_EXIT``) 밖의 종료 값이면 ``EcmError``.
+                    - ↑ `_last_json`
+                    - ↑ `ecm_base.EcmError`
+                - ↑ `_close_state`
+                - ↑ `_powershell`
               - ↑ `ecm_base.EcmError`
             - `wait_unlocked` — 편집취소를 보낸 뒤 다시 읽은 잠금이 풀릴 때까지 기다린다 — 시한 안에 안 풀리면 에이전트 답을 대고 ``EcmError``.
               - ↑ `ecm_base.EcmError`
@@ -235,14 +242,14 @@
               - ↑ `ecm_base.agent_docs_root`
             - `Agent.ensure_listening` — 에이전트 포트를 듣는 것이 있나만 본다(연결을 열었다 바로 닫는다) — 없으면 ``AgentDown``. 서버에서 잠그기 전에 불러, 받지 못할 판에 사람이 모르는 잠금을 남기지 않는다.
               - `ecm_base.AgentDown` — ECM 에이전트의 포트를 듣는 것이 없다 — 트레이의 Rayful 이 떠 있어도 그 웹소켓은 EP 로그인과 함께 선다.
-            - `Agent._received` — ``<받는 자리>\<계정>\<folder>\<시각 번호>\`` 아래 받은 파일들(잠금 파일 ``~$`` 은 뺀다).
+            - `Agent.received` — ``<받는 자리>\<계정>\<folder>\<시각 번호>\`` 아래 받은 파일들(잠금 파일 ``~$`` 은 뺀다).
             - `Agent.newest_edit_file` — 편집으로 받은 그 문서의 가장 새 파일(오피스 꼴) — 지금 잠금은 가장 새로 받은 판의 것이다.
-              - ↑ `Agent._received`
+              - ↑ `Agent.received`
             - `Agent._download` — 에이전트에 받기 한 줄을 보내고, ``folder`` 아래 새로 생긴 받은 파일이 다 쓰일 때까지 기다려 그 경로를 낸다.
               - `download_line` — 받기 한 줄을 짓는다 — 열기 표의 값에 제어 글자가 들면 보내지 않고 ``AgentError``.
                 - `ecm_base.AgentError` — PC 의 ECM 에이전트가 안 돌거나, 거절했거나, 받은 파일이 안 생겼다.
-              - ↑ `Agent._received`
-              - `ws_exchange` — 웹소켓 하나를 열어 글 한 줄을 보내고 첫 글 답을 낸다(RFC 6455 의 쓰는 몫만).
+              - ↑ `Agent.received`
+              - `ws_exchange` — 웹소켓 하나를 열어 글 한 줄을 보내고 첫 글 답을 낸다(RFC 6455 의 쓰는 몫만). 답이 ``timeout`` 안에 안 오면 ``keep_waiting()`` 에 묻고, 참이면 ``timeout`` 을 한 번 더 기다린다 — 거짓이면(또는 없으면) ``AgentTimeout``.
                 - ↑ `ecm_base.AgentError`
                 - ↑ `ecm_base.AgentDown`
                 - `_ws_frame` — 보내는 쪽 웹소켓 틀 하나 — FIN · ``opcode`` 에 길이를 달고 바이트를 무작위 가리개로 덮는다.
@@ -250,12 +257,15 @@
                   - `_Reader.take` — ``n`` 바이트가 찰 때까지 소켓에서 받아 앞의 ``n`` 바이트를 낸다 — 그 전에 연결이 닫히면 ``AgentError``.
                     - ↑ `ecm_base.AgentError`
                 - `ecm_base.AgentTimeout` — ECM 에이전트가 시한 안에 답하지 않았다 — 어느 줄에서든. 받기에서는 메일 첨부의 머리 열쇠가 흔한 까닭이다(그 말은 받는 쪽이 든다).
+              - `Agent._growing` — 물을 때마다 ``folder`` 아래 ``before`` 에 없던 파일들의 크기가 지난번에 물었을 때보다 커졌나를 내는 손 — 첫 물음은 0 바이트에 견준다.
+                - ↑ `Agent.received`
               - ↑ `ecm_base.AgentTimeout`
               - ↑ `ecm_base.AgentError`
               - `no_answer_word` — 받기 줄에 에이전트가 말이 없을 때의 말 — 메일 첨부에서 온 열쇠면 다시 받는 길을 이른다.
               - `Agent._wait_received` — ``folder`` 아래 ``before`` 에 없던 받은 파일이 생겨 크기가 두 번 같게 볼 때까지 기다려 그 경로를 낸다 — 시한을 넘기면 ``AgentError``. 이름이 표의 파일 이름과 같은 것을 먼저 고른다.
-                - ↑ `Agent._received`
+                - ↑ `Agent.received`
                 - ↑ `ecm_base.AgentError`
+            - ↑ `Agent._growing`
             - ↑ `Agent._wait_received`
             - `Agent.download_view` — 보기로 받는다 — 읽기 전용으로 뜬다.
               - ↑ `Agent._download`
@@ -461,9 +471,9 @@
           - `open_document` — 문서 하나를 에이전트로 받아 연다 — 열기 전에 그 확장자의 기본 앱을 세운다.
             - ↑ `default_app.ensure`
             - ↑ `default_app.DefaultAppNeeded`
-            - ↑ `ecm_base.Opened`
-            - ↑ `launched_app`
             - ↑ `default_app.state`
+            - ↑ `launched_app`
+            - ↑ `ecm_base.Opened`
           - ↑ `ecm_agent.Agent`
         - `cmd_preview_access` — 권한 바꾸기를 미리 보고 확인 열쇠를 말한다 — 서버를 안 바꾼다.
           - `_print_plan` — 권한 미리 보기의 말 — 지금 → 뒤 사람 수 · 덧붙인 말 · 더함 · 뺌 · 옮김 · 뒤 명단 · 확인 열쇠와 다음 걸음.
@@ -494,22 +504,50 @@
           - `_register_args` — 명령줄 → 등록 손의 칸 — 문서함 이름 · 열쇠는 여기서 한 번 열쇠로 푼다(``Ecm.cabinet_of``). 등록 손은 열쇠만 받는다.
         - `cmd_read` — 문서의 글자를 말한다 — ``--fresh`` 가 아니고 남긴 글자가 있으면 그것을, 아니면 새로 받아 뽑은 것을 내고, 준 열쇠가 지난 판이면 그렇다고 이른다.
           - `picks_of` — read 명령의 인자에서 고름 — ``pick_args`` 의 한 자리.
-            - `pick_args` — read 의 고름(``--sheets`` · ``--range`` · ``--slides`` · ``--pages`` · ``--max-cells`` · ``--outline`` · ``--ocr``)을 읽는 손의 인자로 — 엑셀 시트는 이름을 / 로 잇고(시트 이름에 못 드는 글자다 · 이름은 앞뒤 빈칸까지 그대로 넘긴다), 시트 안 범위는 「시트!A1 주소」를 / 로 이은 글 그대로, 파워포인트 장 · 워드 쪽은 번호를 쉼표로 잇는다.
+            - `pick_args` — read 의 고름(``--sheets`` · ``--range`` · ``--slides`` · ``--pages`` · ``--tables`` · ``--max-cells`` · ``--outline`` · ``--ocr``)을 읽는 손의 인자로 — 엑셀 시트는 이름을 / 로 잇고(시트 이름에 못 드는 글자다 · 이름은 앞뒤 빈칸까지 그대로 넘긴다), 시트 안 범위는 「시트!A1 주소」를 / 로 이은 글 그대로, 파워포인트 장 · 워드 쪽 · 워드 표(읽을 글 「표 목록」의 번호)는 번호를 쉼표로 잇는다.
+          - `tables_source` — 표만 고른 읽기(``--tables`` 하나)가 다시 받지 않고 답할 재료 — 남긴 온 판 글자와 그 곁의 평문 ``.docx``(앞 읽기의 ``keep_plain``)가 다 있으면 (글자 파일, 평문 파일), ``--fresh`` 이거나 다른 고름이 섞였거나 없으면 None(읽는 손에 ``-Tables`` 로 넘긴다). 쪽까지 고르면 그 쪽의 평문이 따로라 여기서 안 받는다.
+            - ↑ `picks_of`
+            - ↑ `pick_args`
+            - `kept_text` — 그 문서 열쇠로 남겨 둔 글자 파일 — 없으면 None. 판이 오르면 열쇠가 바뀌므로 열쇠가 같으면 같은 판의 글자다.
+              - `text_dir` — read 가 뽑은 글자를 남기는 자리 — 환경변수 ``ECM_TEXT_DIR``, 비었으면 ``TEXT_DIR``.
+              - `read_kept_file` — 남긴 글자 파일을 (머리, 글자, 받은 파일의 자리 · 머리에 없으면 None)으로 푼다 — 쓰는 쪽(``keep_text``)과 같은 낱말 (``TEXT_SPLIT`` · ``KEPT_SOURCE_WORD`` · ``KEPT_WHEN_WORD``)로 읽는다.
+              - `stale_reader_text` — 받는 꼴의 남긴 글이 지금 읽는 손의 꼴이 아닌가 — 목차(``OUTLINE_HEAD``)가 없거나 머리 끝이 꼴의 판(``KEPT_FORMAT_WORD`` · ``TEXT_FORMAT``)이 아니면 낡았다.
+          - `read_laid_tables` — 고른 표를 남긴 평문에서 받아 말한다 — 등급 문을 지난 뒤 drm-office-read 의 짓는 손(``TABLES_BUILDER`` 의 ``tables`` 갈래)에 맡긴다.
+            - ↑ `ecm_base.EcmError`
+            - ↑ `check_readable`
+            - `laid_tables_text` — 짓는 손을 한 번 띄워 남긴 평문에서 고른 표의 글을 받는다 — 진 판은 그 손의 끝 줄을 실어 ``ReadError``.
+              - `ecm_base.ReadError` — 받은 파일에서 글자를 못 뽑았다.
+            - ↑ `read_kept_file`
+            - `tell_superseded` — 읽기의 머리 한 줄 — 준 열쇠가 지난 판이면 그렇다고 지금 판의 열쇠와 함께 말한다(읽기는 준 열쇠의 판 그대로다). 지금 판이면 말이 없다.
+            - `superseded_version` — 준 열쇠가 지난 판이면 (지금 판의 열쇠, 그 판 · 못 읽으면 ?, 빈 글자), 못 가렸으면 (빈 글자, 빈 글자, 까닭), 지금 판이면 빈 글자 셋.
+              - ↑ `superseded`
+            - `keep_text` — 뽑은 글자를 ``text_dir()`` 에 남기고 그 경로를 낸다 — 이름은 받은 파일의 이름과 문서 열쇠, 머리는 읽는 손의 한 줄과 열쇠 · 받은 파일의 자리 · 뽑은 때다.
+              - ↑ `text_dir`
+            - `_tell_text` — 머리와 글자를 낸다 — 한 답(``ep_session.OUT_BYTES``)에 드는 글자는 화면에, 안 드는 글자는(``as_file`` 이면 짧아도) 남긴 파일의 경로만. 화면에 찍으면 통째로 실리거나 잘리고, 파일이면 모델이 나눠 읽고 찾는다.
           - `read_picked` — 고른 시트 · 장만 읽어 말한다.
             - ↑ `check_readable`
             - `extract_text` — 받은 파일을 drm-office-read 의 읽는 손에 넘겨 (글자, 그 손의 한 줄)을 낸다.
               - `reader_path` — 글자를 뽑는 손(read-drm.ps1)의 자리 — 환경변수 ``ECM_DRM_READER``, 비었으면 ``DEFAULT_READER``.
-              - `ecm_base.ReadError` — 받은 파일에서 글자를 못 뽑았다.
+              - ↑ `ecm_base.ReadError`
               - ↑ `_powershell`
               - `read_reader_plain` — 읽는 손이 ``-OutDir`` 의 글 곁에 둔 평문 파일 — 「<받은 파일 이름><꼬리>」(꼬리는 「.xlsx」 · 쪽 고름이면 「.p2.docx」 꼴)마다 꼬리 → 바이트. 없으면 빈 것이다(덱 · 구조 한 장 · 칸 한도에 잘린 엑셀은 안 놓는다).
             - ↑ `received_gated`
             - `read_document` — 보안등급을 보고(``check_readable``) → 열고 → 에이전트가 띄운 창을 닫고 → 받은 파일에서 글자를 뽑아 ``ReadResult`` 를 낸다.
               - ↑ `check_readable`
-              - ↑ `open_document`
-              - `close_window` — 에이전트가 띄운 그 문서만 닫는다 — 그 앱에 남은 문서가 없을 때만 앱을 끈다.
-                - ↑ `_close`
+              - ↑ `ecm_base.Ticket`
               - `viewer_of` — ProgId → 보기 창을 닫는 손이 붙을 앱 이름 — 오피스 셋에 Acrobat(Reader 포함)을 더한다.
                 - `office_of` — ProgId → 닫는 손이 붙을 오피스 앱 이름(Word · Excel · PPT). 오피스가 아니면 빈 글자.
+              - `reader_peek` — 받기 전에 떠 있는 Reader 의 인스턴스 · 탭 자리들 · 앞 탭 제목(「인스턴스|자리들|제목」 · 닫는 손의 ``-Peek``) — 닫을 때 ``-Before`` 로 넘기면 손이 받기 전에 없던 탭 하나가 앞에 선 것을 이번 pdf 로 받는다(Reader 는 pdf 의 문서 제목을 파일 이름 대신 띄운다). 손이 실패하면 빈 글자다 — 그때 닫는 손은 파일 이름으로만 받는다.
+                - ↑ `_powershell`
+              - ↑ `open_document`
+              - ↑ `ecm_base.AgentError`
+              - `close_landed` — 받기가 실패했는데 보기 받는 자리에 ``before`` 에 없던 파일이 하나 섰으면 그 창을 닫고 닫은 형편의 말을 낸다 — 에이전트는 파일을 받아 띄운 뒤에 답을 못 줄 수 있다.
+                - `close_window` — 에이전트가 띄운 그 문서만 닫는다 — 그 앱에 남은 문서가 없을 때만 앱을 끈다.
+                  - ↑ `_close`
+                - ↑ `viewer_of`
+                - ↑ `launched_app`
+                - ↑ `ecm_base.EcmError`
+              - ↑ `close_window`
               - ↑ `extract_text`
               - ↑ `ecm_base.ReadError`
               - `ecm_base.ReadResult` — 읽기 한 판의 결과 — 뽑은 글자 · 읽는 손의 한 줄 · 연 결과 · 그 창을 닫은 형편.
@@ -517,19 +555,15 @@
             - ↑ `ecm_agent.Agent`
             - `read_head` — 새로 받아 읽은 답의 머리 — 읽는 손의 한 줄 · 받은 파일 · 기본 앱 · 창.
               - ↑ `_describe_open`
-            - `tell_superseded` — 읽기의 머리 한 줄 — 준 열쇠가 지난 판이면 그렇다고 지금 판의 열쇠와 함께 말한다(읽기는 준 열쇠의 판 그대로다). 지금 판이면 말이 없다.
-            - `superseded_version` — 준 열쇠가 지난 판이면 (지금 판의 열쇠, 그 판 · 못 읽으면 ?, 빈 글자), 못 가렸으면 (빈 글자, 빈 글자, 까닭), 지금 판이면 빈 글자 셋.
-              - ↑ `superseded`
-            - `keep_text` — 뽑은 글자를 ``text_dir()`` 에 남기고 그 경로를 낸다 — 이름은 받은 파일의 이름과 문서 열쇠, 머리는 읽는 손의 한 줄과 열쇠 · 받은 파일의 자리 · 뽑은 때다.
-              - `text_dir` — read 가 뽑은 글자를 남기는 자리 — 환경변수 ``ECM_TEXT_DIR``, 비었으면 ``TEXT_DIR``.
+            - ↑ `tell_superseded`
+            - ↑ `superseded_version`
+            - ↑ `keep_text`
             - `plain_kept_words` — 남긴 평문 파일을 이르는 줄(머리 뒤에 붙인다) — 없으면 빈 글.
             - `keep_plain` — 읽는 손이 놓은 평문 파일(꼬리 → 바이트)을 남긴 글자 장 곁에 「<장 이름><꼬리>」로 쓰고 그 경로들을 낸다 — 같은 문서의 다음 읽기가 덮는다.
             - `keep_shots` — 판독한 쪽 그림(이름 → 바이트)을 남긴 고른 글자 장 곁의 폴더(``SHOTS_DIR_SUFFIX``)에 쓰고 그 폴더를 낸다 — 같은 문서의 다음 판독이 같은 이름의 쪽을 덮는다.
-            - `_tell_text` — 머리와 글자를 낸다 — 한 답(``ep_session.OUT_BYTES``)에 드는 글자는 화면에, 안 드는 글자는(``as_file`` 이면 짧아도) 남긴 파일의 경로만. 화면에 찍으면 통째로 실리거나 잘리고, 파일이면 모델이 나눠 읽고 찾는다.
+            - ↑ `_tell_text`
           - `picked_source` — 고른 읽기가 다시 받지 않고 읽을 받은 파일 — 남긴 글자가 가리키는 받은 파일이 아직 있으면 그 자리, ``--fresh`` 이거나 없으면 None. 에이전트가 드나(``read_needs_agent``)와 어디서 읽나(``read_picked``)가 이 한 판정을 함께 쓴다.
-            - `kept_text` — 그 문서 열쇠로 남겨 둔 글자 파일 — 없으면 None. 판이 오르면 열쇠가 바뀌므로 열쇠가 같으면 같은 판의 글자다.
-              - ↑ `text_dir`
-              - `read_kept_file` — 남긴 글자 파일을 (머리, 글자, 받은 파일의 자리 · 머리에 없으면 None)으로 푼다 — 쓰는 쪽(``keep_text``)과 같은 낱말 (``TEXT_SPLIT`` · ``KEPT_SOURCE_WORD`` · ``KEPT_WHEN_WORD``)로 읽는다.
+            - ↑ `kept_text`
             - `still_received` — 남긴 글자가 가리키는 받은 파일이 아직 디스크에 있으면 그 자리 — 에이전트가 비웠으면 None.
             - ↑ `read_kept_file`
           - `read_kept` — 남겨 둔 글자가 있으면 등급 문(``check_readable``)을 지난 뒤 그 파일을 낸다 — 없으면 None. 문서는 받지 않는다.
@@ -585,6 +619,7 @@
         - `read_needs_agent` — read 가 문서를 새로 받나 — 받으면 문서함 에이전트가 든다.
           - ↑ `picks_of`
           - ↑ `kept_text`
+          - ↑ `tables_source`
           - ↑ `picked_source`
         - `Change` — 편집 패스의 바꿀 것 하나.
         - `unmeasured_word` — 안 잰 앱의 바꿀 것을 한 줄로 — 표의 unmeasured 칸에서 짓는다.
@@ -1085,6 +1120,30 @@
 값이 남아 있어도 Windows 가 그 값을 안 받아들이고 다른 앱으로 여는 PC 가 있다. 「기본 앱 …」 줄도 그 앱을 댄다. 기본 앱이 서 있나를
 가르는 `default_app.ensure` 는 UserChoice 값을 본다 — 비었을 때만 채우는 판정이라 그 값이 곧 사람의 고름이다.
 
+pdf 는 Reader 한 창의 탭으로 쌓여 잇단 `read` 의 앞 pdf 가 뒤 pdf 아래에 묻힌다. 그래서 모델이 연 탭은 장부(`READER_LEDGER` ·
+`reader_ledger` · `write_reader_ledger`)에 그 Reader 인스턴스(PID · 시작 시각)와 함께 남고, 닫기마다 장부의 탭 전부를 닫는 손
+(`close_acrobat.ps1`)에 넘긴다. 탭 하나는 창 제목의 앞 탭 자리와 그 탭의 자식 창(`AVPageView`) 핸들로 가리킨다 — 제목은 파일 이름이
+아닐 수 있고(pdf 의 문서 제목) 흔히 겹치지만(「슬라이드 1」) 핸들은 탭마다 하나라, 장부에 묻힌 모델 탭과 제목이 같은 사람 탭을 닫지
+않는다. 앞 탭의 핸들은 보이는 `AVPageView` 하나다 — 그것을 못 가리는 앱이면 제목만 쓴다. `read_document` 는 Reader 가 띄울 파일일 때만
+받기 전에 Reader 의 탭들을 보고(`reader_peek` — 받을 파일 이름을 안 뒤 · 받기 전에 `open_document` 가 부른다) 닫을 때 넘기면, 손은
+그때 없던 탭 하나가 앞에 선 것을 이번 pdf 로 받는다 — 앞 탭이 바뀐 것만 보면 사람이 받는 사이 누른 제 탭을 이번 pdf 로 받는다.
+
+손은 앞 탭이 장부에 든 동안 Ctrl+W 를 되풀이하고 사람의 탭이 앞에 서면 멈추며, 이번 탭을 닫았고 탭이 0 이면 Reader 를 끈다(이번 탭을
+못 봤으면 아직 뜨는 중일 수 있다). 닫혔나는 탭 수(`AVPageView` 의 수)가 줄었나로 본다 — Reader 가 답하는데 안 줄면 키를 다시 보내고,
+그래도 안 줄면 실패로 멈춰 그 탭을 장부에 남긴다. Reader 가 답하지 않으면(UI 스레드가 멈췄다) 키를 안 보내고, 보낸 뒤 멈췄으면 다시
+안 보낸 채 실패로 멈춘다 — 멈춘 창에 쌓인 키는 깨어난 뒤 한꺼번에 먹어 모델 탭 아래 사람 탭까지 닫는다. 그 말에는 「응답하지 않」이
+들어, 진짜 Acrobat 판정이 그 판을 이 PC 의 앱 사정(못 잼)으로 가른다. 탭 수를 못 세는 앱이면 키 하나를 보내고 닫은 것으로 치며(JSON 의
+`counted` 거짓), 같은 제목이 앞에 남으면 그 아래 사람 탭일 수 있어 거기서 멈춘다. 떠 있는 Reader 가 장부의 인스턴스가 아니면 장부를 버리고 이번 파일만 센다 — PID 만으로 묶으면 다시
+뜬 Reader 가 같은 수를 받은 판에 사람의 탭을 닫는다. 장부를 아는 자리는 `_close_reader_tabs` 하나다 — 손을 띄우기 전에 이번 파일
+이름을 적고(손이 멈춰도 남는다), 손이 낸 남은 탭 · 지금 인스턴스로 다시 쓴다(손이 이번 탭을 받았으면 그 탭이 파일 이름 자리에 든다) —
+손이 도는 동안 다른 부름이 더한 탭은 남긴다. 사람 탭 뒤에 묻힌 모델 탭은 키를 더 보내 찾지 않는다(Ctrl+Tab 은 사람 창에 키를 여러 번
+보내고 Reader 가 받는지 안 쟀다) — 장부에 남아 그 탭이 앞에 선 다음 닫기가 닫는다.
+받는 자리(`C:\Rayful2_Docs\<user>\VIEW\…`)로 모델 것을 가르지 않는다 — 사람이 문서함 화면에서 연 pdf 도 같은 자리에 받힌다.
+
+받기가 실패해도 에이전트가 파일을 받아 띄운 뒤일 수 있다 — `read_document` 는 받기 전의 받는 자리와 견줘 새로 선 파일이 하나면
+닫고(`close_landed`), 같은 꼴의 예외에 닫은 형편을 붙여 낸다. 둘 넘게 섰으면 사람이 그 사이 문서함 화면에서 연 것일 수 있어 안 닫고
+이름만 댄다.
+
 폴더 나무는 문서함 바로 아래부터 한 층씩 내려가며 훑는다(`walk_folders`) — 아래 폴더가 있는 폴더만 열고, 찾으면 거기서 멈추며, 요청이
 `FOLDER_WALK_MAX` 를 넘으면 경로로 달라고 멈춘다. 경로(`resolve_folder`)는 층마다 이름이 꼭 맞는 폴더 하나만 따라간다 — 일부만 맞는
 폴더를 고르면 엉뚱한 폴더에 올린다. `folders --find` 는 나무를 한 번 끝까지 훑어 꼭 맞는 이름을 먼저 내고, 없을 때만 이름에 그 글이
@@ -1264,8 +1323,15 @@ check-design §1 의 넷이 다 걸린다.
 - 다른 무엇도 안 잡는다 — 회사 ECM 은 회사 PC 에서만 닿는다
 
 창 닫기 · 고치기 묶음(`--office`)이 재는 까닭 — 워드와 파워포인트는 사용자 하나에 하나만 떠 사람의 앱에 들어가고, Acrobat · Reader 는
-창 하나에 탭으로 들어 Ctrl+W 가 앞 탭을 닫는다. 앞 탭이 사람의 pdf 면 닫는 손이 키를 안 보내야 한다. 고치는 손은 실물 앱의 문서
-모델(장 · 글 칸 · 표 · 시트 · 수식)에서 조각을 센다 — 가짜로는 못 잰다. 시트 갈아 끼우기의 두 판정(피벗을 새 끝 행으로 다시 거나 ·
+창 하나에 탭으로 들어 Ctrl+W 가 앞 탭을 닫는다. 앞 탭이 사람의 pdf 면 닫는 손이 키를 안 보내야 한다. Reader 의 장부 규칙(잇단 모델
+pdf · 사람 탭 아래 묻힌 모델 탭 · 모델의 Reader 에 사람이 연 탭 · 다시 뜬 Reader · 받는 사이 사람이 앞에 세운 탭 · 제목이 같은
+사람 탭)은 가짜 Reader(`_check/skills/company-ecm/fake_reader.cs`
+— 그 판에서 짓는 작은 실행 파일, 프로세스 이름이 진짜와 달라 닫는 손은 이름을 받을 때만 찾는다)로 돈다 — 진짜 Reader 의 탭은 어디서도
+안 읽혀 사람 탭이 닫혔나를 못 본다. 진짜 Reader 판정은 pdf 를 연결의 열기 명령이 대는 실행 파일로 연다 — 셸로 열면 UserChoice 가 없는
+PC 에서 고르는 창이 떠 판이 멈춘다. 그 PC 의 앱이 멈춰 pdf 를 못 열거나 닫는 손이 응답하지 않는다고 내면 앱 이름 · 판을 댄 못 잼이다 —
+손의 결함이 아니라 그 PC 에서 잴 수 없는 판이다. 고치는 손은 실물 앱의 문서
+모델(장 · 글 칸 · 표 · 시트 · 수식)에서 조각을 센다 — 손대기 전에 멈추는 결정(조각이 둘이거나 없음 · 수식 칸)은 그 물음에 답하는 대역
+앱 개체로 막는 문에서 재고, 실물 앱이 조각을 어떻게 내나는 `--office` 가 잰다. 시트 갈아 끼우기의 두 판정(피벗을 새 끝 행으로 다시 거나 ·
 피벗이 사람 칸을 덮으면 되돌리나)은 행을 손으로 덧붙인 판에서 실제로 난 결함(숨은 행 덮기 · 글자 칸이 수로 · 피벗 원본 어긋남 ·
 `#분산!`)을 막는다 — 저장 직후의 창은 멀쩡해 보여 올린 뒤 동료가 필터를 바꿀 때에야 드러나고, 피벗의 캐시 · 새로 고침은 실물 엑셀에만
 있다. 앱은 셸이 띄우듯 실행 파일에 파일을 줘서 띄운다.

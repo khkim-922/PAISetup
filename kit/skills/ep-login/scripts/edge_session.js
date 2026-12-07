@@ -44,7 +44,7 @@ const http = require('http');
 const https = require('https');
 
 // 회사 자리 값 · 볼 포트 · CDP 한 줄 · 종료 값은 입구와 함께 쓰는 바탕이다
-const { settings } = require('./ep_places.js');
+const { settings, onLoginScreen } = require('./ep_places.js');
 const { version, portsToSee } = require('./edge_process.js');
 const { edgeLine } = require('./edge_cdp.js');
 const { EXIT, Exit, needNode } = require('./ep_exit.js');
@@ -248,6 +248,8 @@ async function follow(cfg, jar, changed, start, goal = null) {
     }
     if (page.status !== 200 || !/html/i.test(page.type)) return FOLLOW.END;
     if (goal && samePage(page.url, goal)) return FOLLOW.END;  // 다다랐다 — 메인 화면의 폼을 따라 되보내지 않는다
+    // SSO 가 세션을 모르면 넘김 화면이 로그인 화면 경로로 보낸다 — 암호 칸이 없는 판(모바일의 「로그아웃되었습니다」 mlogin.jsp)도 로그인이다
+    if (onLoginScreen(page.url.href, cfg)) return FOLLOW.LOGIN;
     const step = nextStep(page);
     if (step.stop) return step.stop;
     req = { ...step, referer: page.url.href };

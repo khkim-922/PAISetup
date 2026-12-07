@@ -84,6 +84,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -97,11 +98,11 @@ from ecm_base import (ACCESS_OF_WORD, ACCESS_ROLES, ACROBAT, ACROBAT_CLOSE_SCRIP
     NOT_HERE, OBJECT_ID, OFFICE_BY_EXT, OFFICE_OF_PROGID, Opened, Organ, PERIODS, POLL, Person, PUT_BACK_WINDOW,
     PropChange, PropertyPage, READER_GATE_FLAG, RebuildStopped, READER_SUFFIXES, READ_TIMEOUT, ReadError, ReadResult, Registered, SCREEN_NO_DUE, SEARCH_COMPANY,
     SEARCH_DATE_FIELDS, SEARCH_MINE, SECURITY_PAIRS, SORTS, SearchQuery, Security, SecurityUnread, SessionExpired, SessionMissing, Stale,
-    TAG_MAX, TAG_WORD, READER_UNREADABLE, PLAIN_EXT, SCAN_SHOT_GLOB, OUTLINE_HEAD, TEXT_DIR, TEXT_DIR_ENV, TEXT_EXT, TEXT_SPLIT, UNCHANGED_WAIT, VERSION_POLL, VERSION_WAIT, WINDOW_WAIT,
+    TAG_MAX, TAG_WORD, READER_UNREADABLE, PLAIN_EXT, SCAN_SHOT_GLOB, OUTLINE_HEAD, TEXT_FORMAT, KEPT_FORMAT_WORD, TABLES_BUILDER, TEXT_DIR, TEXT_DIR_ENV, TEXT_EXT, TEXT_SPLIT, UNCHANGED_WAIT, VERSION_POLL, VERSION_WAIT, WINDOW_WAIT,
     _object_id, agent_docs_root, cabinet_key, check_person_spec, check_search, check_search_page, check_title, folder_key,
     FOLDER_NAME_SHORT, grants_key, level_name, ORGAN_NAME_SHORT, outside_roles, path_word, refuse_box_with_place, PERSON_NAME_SHORT,
     search_name, session_path, spec_kind, token, url_from_env, SPEC_CODE, SPEC_ORGAN,
-    SPEC_PERSON, DocState, Folder, Hit, Ticket, Version)
+    SPEC_PERSON, DocState, Folder, Hit, Ticket, Version, NO_INSTANCE, READER_LEDGER, READER_NAME_SEP, VIEW_FOLDER)
 # 검사(check_ecm)가 이 모듈 이름으로 읽는 값
 from ecm_base import (AJAX as AJAX, CONTEXT_QUERY as CONTEXT_QUERY, FOLDER_FIND_QUERY as FOLDER_FIND_QUERY, JSON_READ as JSON_READ,
     Refused as Refused, SEARCH_QUERY as SEARCH_QUERY)
@@ -135,8 +136,10 @@ def launched_app(ext: str, chosen: str) -> str:
     return default_app.resolved_progid(ext) or chosen
 
 
-def open_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool = False) -> Opened:
-    """문서 하나를 에이전트로 받아 연다 — 열기 전에 그 확장자의 기본 앱을 세운다.
+def open_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool = False,
+                  before_receive: Callable[[Ticket, str], None] | None = None) -> Opened:
+    """문서 하나를 에이전트로 받아 연다 — 열기 전에 그 확장자의 기본 앱을 세운다. ``before_receive`` 는 받을 파일을 안 뒤 · 받기 전에
+    (열기 표, 그 파일을 열 앱의 ProgId)로 한 번 불린다(받기 전의 화면을 볼 자리).
 
     기본 앱을 사람이 골라야 하면 ``DefaultAppNeeded`` 로 멈춘다. ``allow_picker`` 면 멈추지 않고 열어, 사람이 Windows 의
     고르는 창에서 고르게 둔다(사람에게 그 일을 먼저 알린 뒤에만 준다). 연 앱은 받은 뒤에 묻는다 — 고르는 창에서 고른 것도 든다.
@@ -149,8 +152,11 @@ def open_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool 
         if not allow_picker:
             raise
         progid, written = "", False
+    chosen = progid or default_app.state(ticket.ext).progid
+    if before_receive:
+        before_receive(ticket, launched_app(ticket.ext, chosen))
     path = agent.download_view(ticket)
-    return Opened(path, ticket, launched_app(ticket.ext, progid or default_app.state(ticket.ext).progid), written)
+    return Opened(path, ticket, launched_app(ticket.ext, chosen), written)
 
 
 def _powershell(script: pathlib.Path, *args: str, timeout: float) -> subprocess.CompletedProcess:
@@ -168,26 +174,81 @@ def _last_json(out: str) -> dict:
         return {}
 
 
-def _close(path: pathlib.Path, app: str, wait: float, require_clean: bool) -> tuple[str, dict]:
-    """그 문서만 닫는다 — 저장하지 않는다. ``require_clean`` 이면 저장 안 된 고침이 있을 때 안 닫고 "dirty" 를 낸다."""
+def _close(path: pathlib.Path, app: str, wait: float, require_clean: bool, before: str = "") -> tuple[str, dict]:
+    """그 문서만 닫는다 — 저장하지 않는다. ``require_clean`` 이면 저장 안 된 고침이 있을 때 안 닫고 "dirty" 를 낸다. ``before`` 는
+    받기 전에 본 Reader 의 앞 탭(``reader_peek``)이다."""
     if app == ACROBAT:     # 보기 전용 — 저장할 것이 없다
-        script, args = ACROBAT_CLOSE_SCRIPT, ["-Path", str(path), "-WaitSeconds", str(int(wait))]
-    else:
-        script, args = CLOSE_SCRIPT, ["-Path", str(path), "-App", app, "-WaitSeconds", str(int(wait)),
-                                      *(["-RequireClean"] if require_clean else [])]
-    proc = _powershell(script, *args, timeout=wait + 60)
+        return _close_reader_tabs(path, wait, before)
+    args = ["-Path", str(path), "-App", app, "-WaitSeconds", str(int(wait)), *(["-RequireClean"] if require_clean else [])]
+    return _close_state(_powershell(CLOSE_SCRIPT, *args, timeout=wait + 60))
+
+
+def _close_state(proc: subprocess.CompletedProcess) -> tuple[str, dict]:
+    """닫는 손의 끝 → (창의 상태, 손이 낸 JSON). 표(``CLOSE_EXIT``) 밖의 종료 값이면 ``EcmError``."""
     out = proc.stdout.decode("utf-8", "replace").strip()
     if proc.returncode in CLOSE_EXIT:
         return CLOSE_EXIT[proc.returncode], _last_json(out)
     raise EcmError(f"창 닫는 손이 실패했다(종료 {proc.returncode}): {out or proc.stderr.decode('utf-8', 'replace').strip()}")
 
 
-def close_window(path: pathlib.Path, app: str, *, wait: float = WINDOW_WAIT) -> str:
-    """에이전트가 띄운 그 문서만 닫는다 — 그 앱에 남은 문서가 없을 때만 앱을 끈다. closed · not-found · not-front(Acrobat 에서 다른
-    pdf 가 앞 탭이라 안 건드렸다) · not-office 를 낸다."""
+def reader_peek() -> str:
+    """받기 전에 떠 있는 Reader 의 인스턴스 · 탭 자리들 · 앞 탭 제목(「인스턴스|자리들|제목」 · 닫는 손의 ``-Peek``) — 닫을 때
+    ``-Before`` 로 넘기면 손이 받기 전에 없던 탭 하나가 앞에 선 것을 이번 pdf 로 받는다(Reader 는 pdf 의 문서 제목을 파일 이름 대신
+    띄운다). 손이 실패하면 빈 글자다 — 그때 닫는 손은 파일 이름으로만 받는다."""
+    try:
+        proc = _powershell(ACROBAT_CLOSE_SCRIPT, "-Peek", timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    out = proc.stdout.decode("utf-8", "replace").strip().splitlines()
+    return out[-1] if proc.returncode == 0 and out and READER_NAME_SEP in out[-1] else ""
+
+
+def _close_reader_tabs(path: pathlib.Path, wait: float, before: str = "") -> tuple[str, dict]:
+    """Reader 에서 이번 pdf 와 앞 판에 모델이 띄운 탭(장부)을 닫는다 — 닫는 손이 앞 탭이 모델 것인 동안 닫고 사람의 탭에서 멈춘다.
+    장부는 탭을 든다(「제목<TAB>탭 자리」 · 자리를 못 가리면 제목 — 꼴은 손의 머리말이 원본). 이번 pdf 는 손을 띄우기 전에 파일 이름으로
+    장부에 적고(손이 도중에 멈춰도 남는다), 손이 낸 남은 탭 · 인스턴스로 장부를 다시 쓴다 — 손이 이번 탭을 받았으면 그 탭이 파일 이름
+    자리에 든다."""
+    instance, owned = reader_ledger()
+    owned = list(dict.fromkeys([*owned, path.name]))
+    write_reader_ledger(instance, owned)
+    proc = _powershell(ACROBAT_CLOSE_SCRIPT, "-Path", str(path), "-WaitSeconds", str(int(wait)), "-Names", READER_NAME_SEP.join(owned),
+                       "-Instance", instance, *(["-Before", before] if before else []), timeout=wait + 60)
+    said = _last_json(proc.stdout.decode("utf-8", "replace").strip())
+    if "left_names" in said:
+        # 손이 도는 동안 다른 부름이 장부에 더한 이름은 이 손이 모르는 것이라 남긴다 · 손이 제목으로 받은 이번 pdf 의 파일 이름은 걷는다
+        known = {*owned, *([path.name] if said.get("title") else [])}
+        added = [name for name in reader_ledger()[1] if name not in known]
+        write_reader_ledger(str(said.get("instance", NO_INSTANCE)), list(dict.fromkeys([*map(str, said["left_names"]), *added])))
+    return _close_state(proc)
+
+
+def reader_ledger() -> tuple[str, list[str]]:
+    """모델이 Reader 에 띄운 pdf 의 장부(``READER_LEDGER``) — (묶인 인스턴스 — 닫는 손이 낸 열쇠 그대로, 아직 못 닫은 이름들).
+    장부가 없거나 못 읽으면 (``NO_INSTANCE``, [])."""
+    try:
+        got = json.loads(pathlib.Path(READER_LEDGER).expanduser().read_text(encoding="utf-8"))
+        return str(got["instance"]), [str(name) for name in got["names"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return NO_INSTANCE, []
+
+
+def write_reader_ledger(instance: str, names: list[str]) -> None:
+    """장부를 통째로 다시 쓴다 — 이름이 없으면 장부를 지운다. 반쯤 쓴 장부가 안 남게 곁에 쓰고 바꿔 단다."""
+    place = pathlib.Path(READER_LEDGER).expanduser()
+    if not names:
+        place.unlink(missing_ok=True)
+        return
+    draft = place.with_name(place.name + ".tmp")
+    draft.write_text(json.dumps({"instance": instance, "names": names}, ensure_ascii=False), encoding="utf-8")
+    os.replace(draft, place)
+
+
+def close_window(path: pathlib.Path, app: str, *, wait: float = WINDOW_WAIT, before: str = "") -> str:
+    """에이전트가 띄운 그 문서만 닫는다 — 그 앱에 남은 문서가 없을 때만 앱을 끈다. closed · not-found · not-front(Acrobat 에서 사람의
+    pdf 가 앞 탭이라 이번 pdf 를 장부에 남겼다 — 그 탭이 앞에 서면 다음 닫기가 닫는다) · not-office 를 낸다."""
     if not app:
         return "not-office"
-    return _close(path, app, wait, require_clean=False)[0]
+    return _close(path, app, wait, require_clean=False, before=before)[0]
 
 
 # ── 편집 — 잠그고 열기 · 열린 창에서 고치기 · 미리 보고 다음 판으로 올리기 ─────────
@@ -1277,10 +1338,10 @@ def read_reader_plain(out_dir: pathlib.Path, name: str) -> dict:
 
 
 def pick_args(sheets: str = "", slides: str = "", max_cells: int | None = None, pages: str = "", *, range_: str = "",
-              outline: bool = False, ocr: bool = False) -> tuple[str, ...]:
-    """read 의 고름(``--sheets`` · ``--range`` · ``--slides`` · ``--pages`` · ``--max-cells`` · ``--outline`` · ``--ocr``)을 읽는 손의 인자로 —
+              outline: bool = False, ocr: bool = False, tables: str = "") -> tuple[str, ...]:
+    """read 의 고름(``--sheets`` · ``--range`` · ``--slides`` · ``--pages`` · ``--tables`` · ``--max-cells`` · ``--outline`` · ``--ocr``)을 읽는 손의 인자로 —
     엑셀 시트는 이름을 / 로 잇고(시트 이름에 못 드는 글자다 · 이름은 앞뒤 빈칸까지 그대로 넘긴다), 시트 안 범위는 「시트!A1 주소」를 / 로
-    이은 글 그대로, 파워포인트 장 · 워드 쪽은 번호를 쉼표로 잇는다. 구조만(-Outline) · 스캔본 쪽 판독(-Ocr)은 깃발 하나다 — 판독에 쪽이
+    이은 글 그대로, 파워포인트 장 · 워드 쪽 · 워드 표(읽을 글 「표 목록」의 번호)는 번호를 쉼표로 잇는다. 구조만(-Outline) · 스캔본 쪽 판독(-Ocr)은 깃발 하나다 — 판독에 쪽이
     없는 것 같은 어긋남은 읽는 손이 가른다."""
     out: tuple[str, ...] = ()
     if sheets:
@@ -1291,6 +1352,8 @@ def pick_args(sheets: str = "", slides: str = "", max_cells: int | None = None, 
         out += ("-Slides", slides.strip())
     if pages.strip():
         out += ("-Pages", pages.strip())
+    if tables.strip():
+        out += ("-Tables", tables.strip())
     if max_cells is not None:
         out += ("-MaxCells", str(max_cells))
     if outline:
@@ -1302,7 +1365,8 @@ def pick_args(sheets: str = "", slides: str = "", max_cells: int | None = None, 
 
 def picks_of(args) -> tuple[str, ...]:
     """read 명령의 인자에서 고름 — ``pick_args`` 의 한 자리."""
-    return pick_args(args.sheets, args.slides, args.max_cells, args.pages, range_=args.range, outline=args.outline, ocr=args.ocr)
+    return pick_args(args.sheets, args.slides, args.max_cells, args.pages, range_=args.range, outline=args.outline, ocr=args.ocr,
+                     tables=args.tables)
 
 
 def text_dir() -> pathlib.Path:
@@ -1323,9 +1387,16 @@ def kept_text(object_id: str) -> pathlib.Path | None:
     if not found:
         return None
     _, text, received = read_kept_file(found[0])
-    if received is not None and received.suffix.lower() in READER_SUFFIXES and not text.lstrip("\ufeff").startswith(OUTLINE_HEAD):
+    if received is not None and received.suffix.lower() in READER_SUFFIXES and stale_reader_text(found[0], text):
         return None
     return found[0]
+
+
+def stale_reader_text(path: pathlib.Path, text: str) -> bool:
+    """받는 꼴의 남긴 글이 지금 읽는 손의 꼴이 아닌가 — 목차(``OUTLINE_HEAD``)가 없거나 머리 끝이 꼴의 판(``KEPT_FORMAT_WORD`` ·
+    ``TEXT_FORMAT``)이 아니면 낡았다. 판이 없으면 워드 · PDF 의 표가 격자 표로 든 옛 글이라 표 목록도 없다."""
+    head = path.read_text(encoding="utf-8").partition(TEXT_SPLIT)[0]
+    return not text.lstrip("\ufeff").startswith(OUTLINE_HEAD) or not head.rstrip().endswith(KEPT_FORMAT_WORD.format(TEXT_FORMAT))
 
 
 def keep_text(text: str, summary: str, source: pathlib.Path, object_id: str, *, suffix: str = "") -> pathlib.Path:
@@ -1337,7 +1408,8 @@ def keep_text(text: str, summary: str, source: pathlib.Path, object_id: str, *, 
     key = object_id.lower()
     name = re.sub(r"[^\w.\-]+", "_", source.stem)[:80].strip("_") or "document"
     path = folder / f"{name}-{key}{suffix}{TEXT_EXT}"
-    head = f"{summary}\n문서 열쇠 {key}{KEPT_SOURCE_WORD}{source}{KEPT_WHEN_WORD}{time.strftime('%Y-%m-%d %H:%M')}"
+    head = (f"{summary}\n문서 열쇠 {key}{KEPT_SOURCE_WORD}{source}{KEPT_WHEN_WORD}{time.strftime('%Y-%m-%d %H:%M')}"
+            f"{KEPT_FORMAT_WORD.format(TEXT_FORMAT)}")
     path.write_text(head + TEXT_SPLIT + text, encoding="utf-8")
     return path
 
@@ -1370,7 +1442,8 @@ def _tell_text(head: str, text: str, path: pathlib.Path, *, as_file: bool) -> No
     if as_file or len(whole.encode("utf-8")) > ep_session.OUT_BYTES:
         print(head)
         print(f"글자 {len(text)} 자는 파일에 있다: {path} — 머리 두 줄과 --- 아래가 글자다. 앞에서부터 나눠 읽거나 낱말로 찾아 필요한 "
-              "대목만 본다(통째로 읽지 않는다). 이 문서를 다시 보려면 같은 열쇠로 read 를 부른다(다시 받지 않고 이 파일로 답한다)")
+              "대목만 본다(통째로 읽지 않는다). 워드 · PDF 의 표는 본문에 「[표 N · 쪽 P · 행 × 열]」 한 줄로 서고, 글 앞 「표 목록」의 번호로 "
+              "read --tables N,M 을 부르면 그 표만 받는다. 이 문서를 다시 보려면 같은 열쇠로 read 를 부른다(다시 받지 않고 이 파일로 답한다)")
         return
     print(whole, end="")
 
@@ -1443,16 +1516,48 @@ def read_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool 
     """보안등급을 보고(``check_readable``) → 열고 → 에이전트가 띄운 창을 닫고 → 받은 파일에서 글자를 뽑아 ``ReadResult`` 를 낸다.
     ``plain`` · ``shots`` 는 ``extract_text`` 에 그대로 넘긴다(곁의 평문 파일 · 판독한 쪽 그림을 담을 자리).
 
-    닫는 것이 먼저다 — 오피스가 그 파일을 쥐고 있으면 읽는 손이 파일 머리를 못 읽는다. 받은 파일은 그 자리에 남는다.
+    닫는 것이 먼저다 — 오피스가 그 파일을 쥐고 있으면 읽는 손이 파일 머리를 못 읽는다. 받은 파일은 그 자리에 남는다. 받기가
+    실패해도 받는 자리에 새 파일이 섰으면 그 창을 닫고 같은 예외를 낸다(``close_landed`` — ``front`` 는 받기 전에 본 Reader 의 앞 탭).
     """
     check_readable(ecm, object_id, ai_ok=ai_ok)
-    opened = open_document(ecm, agent, object_id, allow_picker=allow_picker)
-    window = close_window(opened.path, viewer_of(opened.progid))
+    before = agent.received(VIEW_FOLDER)
+    front = ""                 # 받기 전에 본 Reader 의 탭들 — Reader 가 띄울 파일일 때만 본다(손 하나를 띄우는 값이 든다)
+
+    def peek(_ticket: Ticket, progid: str) -> None:
+        nonlocal front
+        if viewer_of(progid) == ACROBAT:
+            front = reader_peek()
+
+    try:
+        opened = open_document(ecm, agent, object_id, allow_picker=allow_picker, before_receive=peek)
+    except AgentError as exc:
+        closed = close_landed(agent, before, front)
+        if not closed:
+            raise
+        raise type(exc)(f"{exc} — {closed}") from exc
+    window = close_window(opened.path, viewer_of(opened.progid), before=front)
     try:
         text, summary = extract_text(opened.path, reader=reader, picks=picks, plain=plain, shots=shots)
     except ReadError as exc:
         raise ReadError(f"{exc} — 받은 파일: {opened.path}") from exc
     return ReadResult(text, summary, opened, window)
+
+
+def close_landed(agent: Agent, before: set[pathlib.Path], front: str = "") -> str:
+    """받기가 실패했는데 보기 받는 자리에 ``before`` 에 없던 파일이 하나 섰으면 그 창을 닫고 닫은 형편의 말을 낸다 — 에이전트는 파일을
+    받아 띄운 뒤에 답을 못 줄 수 있다. 둘 넘게 섰으면 사람이 문서함 화면에서 그 사이 연 것일 수 있어 안 닫고 그 이름들을 댄다. 선 파일이
+    없으면 빈 글자."""
+    landed = sorted(agent.received(VIEW_FOLDER) - before)
+    if len(landed) > 1:
+        return f"받는 자리에 파일이 여럿 섰다({', '.join(p.name for p in landed)}) — 어느 것이 이 부름의 것인지 몰라 안 닫았다. 다 봤으면 사람이 닫는다"
+    if not landed:
+        return ""
+    path = landed[0]
+    try:
+        window = WINDOW_WORD[close_window(path, viewer_of(launched_app(path.suffix, "")), before=front)]
+    except (EcmError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        window = f"못 닫았다 — {exc}"
+    return f"받는 자리에 선 {path.name} 의 창: {window}"
 
 
 # ── 명령줄 ───────────────────────────────────────────────────────────────
@@ -1474,7 +1579,7 @@ def received_gated(path: pathlib.Path) -> str:
 RECEIVED_SHOWN = ("사람이 보는 창이라 등급 문을 안 지났다: 이 파일은 스킬 drm-office-read 로 열지 않는다 — 글자 · 표 · 그림이 필요하면 "
                   "read {object_id} 로 받는다")
 WINDOW_WORD = {"closed": "닫았다", "not-found":f"{WINDOW_WAIT:.0f} 초 안에 못 찾았다 — 떠 있으면 사람이 닫는다",
-               "not-front": "다른 pdf 가 앞 탭이라 안 건드렸다 — 다 봤으면 사람이 그 탭을 닫는다",
+               "not-front": "사람의 pdf 가 앞 탭이라 키를 안 보냈다 — 이 pdf 는 장부에 남아 그 탭이 앞에 서면 다음 닫기가 닫는다",
                "not-office": "닫을 줄 아는 앱(오피스 · Acrobat)이 아니라 안 닫았다 — 다 봤으면 사람이 닫는다"}
 
 
@@ -2127,6 +2232,8 @@ def cmd_read(args, ecm: Ecm) -> int:
     """문서의 글자를 말한다 — ``--fresh`` 가 아니고 남긴 글자가 있으면 그것을, 아니면 새로 받아 뽑은 것을 내고, 준 열쇠가 지난 판이면 그렇다고 이른다.
     고름(``pick_args`` 의 깃발 — 구조만 · 판독도)을 주면 ``read_picked`` 로 간다."""
     picks = picks_of(args)
+    if picks and (laid := tables_source(args)) is not None:
+        return read_laid_tables(ecm, args, *laid)
     if picks:
         # 명령 틀이 먼저 read_needs_agent 를 불러 받은 파일을 정해 두었다 — 그 판정 하나로 읽는다(안 불린 자리에서는 여기서 정한다)
         return read_picked(ecm, args, picks, args.picked_source if hasattr(args, "picked_source") else picked_source(args))
@@ -2157,6 +2264,8 @@ def read_needs_agent(args) -> bool:
     파일이 없다고 진다 — 다시 받는 길로 몰래 넘어가지 않는다)."""
     if not picks_of(args):
         return args.fresh or kept_text(args.object_id) is None
+    if tables_source(args) is not None:
+        return False
     args.picked_source = picked_source(args)
     return args.picked_source is None
 
@@ -2185,6 +2294,52 @@ def read_picked(ecm: Ecm, args, picks: tuple[str, ...], received: pathlib.Path |
         head += "\n" + SHOTS_KEPT_WORD.format(path=keep_shots(shots, path))
     _tell_text(f"{head}\n고른 것만 읽었다({' '.join(picks)}) — 온 판의 남긴 글자는 그대로다", text, path, as_file=args.as_file)
     return EXIT_OK
+
+
+TABLES_PICK = re.compile(r"\s*\d+\s*(?:,\s*\d+\s*)*")
+LAID_TABLES_WORD = "남긴 평문에서 표를 받았다(문서를 다시 받지 않았다 · 앱도 안 떴다): {plain}"
+
+
+def tables_source(args) -> tuple[pathlib.Path, pathlib.Path] | None:
+    """표만 고른 읽기(``--tables`` 하나)가 다시 받지 않고 답할 재료 — 남긴 온 판 글자와 그 곁의 평문 ``.docx``(앞 읽기의 ``keep_plain``)가
+    다 있으면 (글자 파일, 평문 파일), ``--fresh`` 이거나 다른 고름이 섞였거나 없으면 None(읽는 손에 ``-Tables`` 로 넘긴다). 쪽까지 고르면
+    그 쪽의 평문이 따로라 여기서 안 받는다."""
+    if args.fresh or not args.tables.strip() or picks_of(args) != pick_args(tables=args.tables):
+        return None
+    if (kept := kept_text(args.object_id)) is None:
+        return None
+    plain = kept.with_name(kept.stem + PLAIN_EXT["Word"])
+    return (kept, plain) if plain.is_file() else None
+
+
+def read_laid_tables(ecm: Ecm, args, kept: pathlib.Path, plain: pathlib.Path) -> int:
+    """고른 표를 남긴 평문에서 받아 말한다 — 등급 문을 지난 뒤 drm-office-read 의 짓는 손(``TABLES_BUILDER`` 의 ``tables`` 갈래)에 맡긴다.
+    표의 쪽은 남긴 글자의 표 목록에서 잇는다. 고른 글자는 온 판의 남긴 글자를 덮지 않고 곁의 한 장(``PICKED_WORD``)에 덮어 남긴다."""
+    if not TABLES_PICK.fullmatch(args.tables):
+        raise EcmError(f"--tables 는 표 번호를 쉼표로 잇는다(읽을 글 「표 목록」의 번호) — 받은 것: {args.tables!r}")
+    check_readable(ecm, args.object_id, ai_ok=args.ai_ok)
+    text = laid_tables_text(kept, plain, args.tables)
+    received = read_kept_file(kept)[2] or plain
+    head = "\n".join([f"[표] {received.name} — 고른 표 {args.tables.strip()}", LAID_TABLES_WORD.format(plain=plain)])
+    tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))
+    path = keep_text(text, head.splitlines()[0], received, args.object_id, suffix=PICKED_WORD)
+    _tell_text(f"{head}\n고른 것만 읽었다(-Tables {args.tables.strip()}) — 온 판의 남긴 글자는 그대로다", text, path, as_file=args.as_file)
+    return EXIT_OK
+
+
+def laid_tables_text(kept: pathlib.Path, plain: pathlib.Path, tables: str) -> str:
+    """짓는 손을 한 번 띄워 남긴 평문에서 고른 표의 글을 받는다 — 진 판은 그 손의 끝 줄을 실어 ``ReadError``."""
+    out = pathlib.Path(tempfile.mkdtemp(prefix="ecm-tables-")) / f"tables{TEXT_EXT}"
+    try:
+        proc = subprocess.run([sys.executable, "-X", "utf8", str(TABLES_BUILDER), "tables", str(plain), "--text", str(out),
+                               "--tables", tables.replace(" ", ""), "--pages-from", str(kept)],
+                              capture_output=True, timeout=READ_TIMEOUT)
+        if proc.returncode != 0 or not out.is_file():
+            why = proc.stderr.decode("utf-8", "replace").strip().splitlines()
+            raise ReadError(f"남긴 평문에서 표를 못 받았다 — {why[-1] if why else f'종료 {proc.returncode}'}")
+        return out.read_text(encoding="utf-8-sig")
+    finally:
+        shutil.rmtree(out.parent, ignore_errors=True)
 
 
 PLAIN_KEPT_WORD = "평문 파일을 남겼다: {path} — 셈 · 수식 · 메모 · 숨김은 report-plan 의 형식 안내(office/<꼴>/GUIDE.md)로 이 파일을 읽는다"
@@ -2667,6 +2822,8 @@ ARGS = {
                                      help="짧은 문서도 글자를 대화에 싣지 않고 남긴 파일의 경로만 낸다 — 긴 문서는 이 깃발 없이도 그렇게 된다")),
     "sheets": (("--sheets",), dict(default="", help="엑셀에서 읽을 시트 — 이름을 / 로 잇는다(목차의 이름 그대로). 먼저 read 로 글 맨 위 「목차」를 보고 고른다")),
     "pages": (("--pages",), dict(default="", help="워드 · PDF 에서 읽을 쪽 번호 — 쉼표로 잇는다. 먼저 read 로 「목차」(쪽 · 머리말)를 보고 고른다")),
+    "tables": (("--tables",), dict(default="", help="워드 · PDF 에서 받을 표 번호 — 쉼표로 잇는다. 먼저 read 로 글 앞 「표 목록」(쪽 · 앞 글 · 행 × 열)을 "
+                                                   "보고 고른다. 앞 읽기가 남긴 평문이 있으면 문서를 다시 받지 않고 거기서 받는다")),
     "max_cells": (("--max-cells",), dict(type=int, default=None, help="엑셀 한 부름이 읽을 글로 받는 칸 수의 한도(0 은 한도 없음) — 넘친 "
                                                                        "시트의 뒤는 --range 로 그 자리만 받는다. 넘친 부름은 평문 .xlsx 를 안 남긴다")),
     "slides": (("--slides",), dict(default="", help="파워포인트에서 읽을 장 번호 — 쉼표로 잇는다. 먼저 read 로 「목차」를 보고 고른다")),
@@ -2794,7 +2951,7 @@ FINGERS = {
     "open": Finger("보기", "문서를 받아 화면에 띄운다(창이 남는다 · 사람이 보는 창이라 등급 문을 안 지난다 — 글자 · 그림은 read 로)",
                    ("object_id", "allow_picker"), cmd_open, agent=True),
     "read": Finger("보기", "문서를 받아 글자를 뽑고 창을 닫는다 — 글자는 문서 열쇠로 남고, 같은 열쇠는 남긴 글자로 답한다",
-                   ("object_id", "allow_picker", "ai_ok", "as_file", "fresh", "sheets", "slides", "pages", "max_cells", "range", "outline",
+                   ("object_id", "allow_picker", "ai_ok", "as_file", "fresh", "sheets", "slides", "pages", "tables", "max_cells", "range", "outline",
                     "ocr"), cmd_read, agent=read_needs_agent),
     "edit": Finger("편집", "잠그고 읽기 쓰기로 연다 — 바꿀 것을 주면 열린 창에서 고쳐 저장하고, --desc 면 올리기 미리 보기까지",
                    ("object_id", "ai_ok", *EDIT_CHANGE_ARGS, "desc_opt"), cmd_edit, mutating=True, check=changes_of, agent=True),

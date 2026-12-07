@@ -20,7 +20,8 @@ command -v markdownlint-cli2 >/dev/null 2>&1 || {
 }
 
 # ⚠ **`core.quotePath=false` 가 있어야 비ASCII 이름이 온다** — 형제 조각 `encoding.sh` 와 같은 자리다.
-staged_md="$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM |
+# 지운 파일은 거르고 옮긴 파일은 새 자리로 잰다 — 까닭은 형제 조각 `encoding.sh` 의 같은 문.
+staged_md="$(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=ACM |
              grep -E '\.(md|markdown)$' || true)"
 [ -n "$staged_md" ] || exit 0
 

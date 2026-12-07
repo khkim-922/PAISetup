@@ -36,7 +36,9 @@ head3_of() {
 #   패턴에 안 걸리고 `[ -f ]` 도 거짓이라 **한 줄도 안 말하고 빠진다.** 우리 문서는 한국어라
 #   그 이름이 드물지 않다 — 실측 2026-09-11: 한 형제 저장소에 그런 이름의 `.md` 가 322개였고,
 #   같은 위반을 ASCII 이름이면 막고 한글 이름이면 통과했다.
-STAGED="$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM)"
+# 재는 것은 담긴 파일 그 자체라 지운 파일은 잴 몸이 없어 거른다. 옮긴 파일은 새 자리로 잰다(`--no-renames` — 옮김으로 접히면 거름에
+#   안 걸려 옮기며 고친 내용이 안 재인다). 형제 조각 javascript · python · markdownlint 가 같은 문을 쓴다.
+STAGED="$(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=ACM)"
 [ -n "$STAGED" ] || exit 0
 
 # ⚠ **줄바꿈으로만 가른다.** 기본 `IFS` 로 돌리면 `my script.ps1` 이 두 조각이 되어 둘 다

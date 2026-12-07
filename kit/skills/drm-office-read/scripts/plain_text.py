@@ -1,13 +1,17 @@
 """벗기는 손의 글 짓기 — 벗긴 평문 파일에서 부르는 쪽이 받는 읽을 글(``.md``)을 짓는다.
 
 코드를 못 돌리는 부르는 쪽(사람 없는 아침 보고 · 문서함 ``read`` · DRM 길잡이)은 감긴 문서의 글을 이 손을 거쳐서만 받는다 — 그 글을
-평문 파일 곁에서 함께 낸다. 워드 · PDF 는 공식 안내의 명령(``pandoc -t markdown``) 그대로, 엑셀은 openpyxl 로 읽어 칸에 저장된 서식으로
+평문 파일 곁에서 함께 낸다. 워드 · PDF 는 공식 안내의 명령(``pandoc -t markdown``) 그대로(겉 표만 꼬리표로 · 받은 표는 ``-t json`` 의
+칸으로 지은 파이프 표), 엑셀은 openpyxl 로 읽어 칸에 저장된 서식으로
 되살린 표 줄이다 — 날값을 그대로 내는 파서는 ``87.5%`` 를 ``0.875`` 로, ``1.2345E-05`` 를 ``0.000012`` 로 바꾼다.
 
 부르는 꼴 — 짓는 손(``plain_build.py``)이 지은 뒤 같은 프로세스에서 부른다(파이썬을 한 판에 한 번 띄운다)::
 
-    word_text([(쪽 번호 | None, 벗긴 .docx), …]) -> 글
+    word_text([(쪽 번호 | None, 벗긴 .docx), …], 겉 표마다의 쪽 | None) -> (글, {"tables": 겉 표 수, "inline": 표를 글 끝에 다 실었나})
+    picked_tables_text([(쪽 번호 | None, 벗긴 .docx), …], [표 번호, …], 목차 머리, 겉 표마다의 쪽 | None) -> (글, {"tables", "picked"})
     sheet_text(벗긴 .xlsx, 창 계획) -> (글, {"sheets": 시트 수, "partial": 다 못 읽은 수})
+
+워드 · PDF 의 표는 본문에서 꼬리표 한 줄이 되고 글 앞에 표 목록이 선다 — 표는 번호로 골라 받는다(아래 「워드 · PDF 의 표」).
 
 창 계획(``strip.ps1`` 의 시트 창 짓기가 칸 JSON 의 ``plan`` 에 싣는다)::
 
@@ -84,14 +88,498 @@ def pandoc_text(docx: Path) -> str:
     return done.stdout
 
 
-def word_text(parts: list[tuple[int | None, Path]]) -> str:
-    """벗긴 워드 패키지들의 글 — 쪽 고름이면 쪽마다 「### 쪽 N」 머리와 그 쪽 패키지의 글, 아니면 패키지 하나의 글."""
+def pandoc_json(docx: Path) -> dict:
+    """벗긴 ``.docx`` 하나의 pandoc 문서 나무(``-t json``) — 표의 칸 · 병합을 pandoc 이 읽은 그대로 받는다."""
+    pandoc = shutil.which("pandoc")
+    if not pandoc:
+        raise TextFailed(PANDOC_MISSING)
+    done = subprocess.run([pandoc, "-t", "json", str(docx)], capture_output=True, encoding="utf-8", errors="replace")
+    if done.returncode != 0:
+        last = next((line for line in reversed(done.stderr.splitlines()) if line.strip()), f"종료 {done.returncode}")
+        raise TextFailed(PANDOC_FAILED.format(docx.name, last))
+    return json.loads(done.stdout)
+
+
+# ── 워드 · PDF 의 표 — 표 목록 · 꼬리표 본문 · 골라 받기 ──────────────────────────────────────────────────
+# 큰 보고서의 표를 pandoc 마크다운에 그대로 두면 칸 너비를 맞춘 격자 표의 빈칸 · 테두리가 글의 대부분이 된다(회사 175 쪽 PDF — 71.1 만 자 가운데
+# 표를 뺀 글은 16.4 만 자). 그래서 첫 판은 본문의 겉 표(다른 표 · 글상자 안이 아닌 표 — 워드의 ``Document.Tables`` 와 같은 모음)를 꼬리표 한
+# 줄로 바꾸고 표 목록을 앞에 세우며, 표는 번호로 골라 놓인 평문 ``.docx`` 에서 받는다(앱을 안 띄운다).
+
+W_URI = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+DOC_PART = "word/document.xml"
+# pandoc 에 넘기기 전 표 자리에 두는 낱말 — 글에 안 나올 꼴(영문 대문자 · 숫자만이라 pandoc 이 안 바꿔 적는다). 짓고 나서 꼬리표로 바꾼다
+TABLE_TOKEN = "QZDRMTABLE{0:05d}QZ"
+TOKEN_RE = re.compile(r"QZDRMTABLE(\d{5})QZ")
+LEAD_CHARS = 40                     # 표 목록의 앞 글 — 바로 앞 문단의 첫 낱말들을 이만큼까지
+# 표를 다 합친 글이 이만큼 이하면 글 끝 「## 표」 절에 표를 다 싣는다 — 작은 문서는 한 판에 끝나고, 꼬리표만 보고 표를 건너뛰지 않는다
+TABLES_INLINE_CHARS = 12000
+MERGED_LEFT = "←"                   # 왼쪽 칸과 합친 칸(가로 병합이 덮은 자리)
+MERGED_UP = "↑"                     # 위 칸과 합친 칸(세로 병합이 덮은 자리)
+# 말
+TABLE_LIST_HEAD = "## 표 목록 — 표 {0} 개 · 본문의 표 자리는 「[표 N · 쪽 P · 행 × 열]」 한 줄이다"
+TABLE_LIST_ALL = " · 표는 글 끝 「## 표」 절에 다 실었다"
+TABLE_LIST_PICK = (" · 표는 이 글에 안 실었다 — 같은 부름에 -Tables \"N\"(여럿은 \"N,M\")을 더해 받는다(앞서 놓인 평문에서 받아 "
+                   "앱을 안 띄운다 · 문서함은 그 손의 표 고름)")
+TABLE_LIST_COLS = ("| 표 | 쪽 | 앞 글 | 행 × 열 |", "|---|---|---|---|")
+TABLE_LIST_ROW = "| {0} | {1} | {2} | {3} × {4} |"
+TABLE_LIST_FAILED = "(표 목록을 못 지었다 — {0}. 표는 본문에 그대로 둔다)"
+TABLE_TAG = "[표 {0} · 쪽 {1} · {2} × {3}]"
+TABLES_SECTION = "## 표"
+TABLE_HEAD = "### 표 {0} · 쪽 {1} · {2} × {3}{4}"
+TABLE_LEAD_TAIL = " · 앞 글 「{0}」"
+FIRST_ROW_WORD = "(첫 행) "
+PAGE_UNKNOWN = "?"
+MERGE_NOTE = f"({MERGED_LEFT} 는 왼쪽 칸과, {MERGED_UP} 는 위 칸과 합친 칸이다 · 칸 안 줄 나눔은 {CELL_BREAK})"
+EMPTY_TABLE = "(빈 표 — pandoc 이 칸을 못 읽었다)"
+PICK_HEAD = "{0} — 고른 표 {1} · 표 {2} 개 가운데"
+NO_SUCH_TABLE = "표 {0} 가 없다 — 이 문서{1}의 표는 {2}"
+NO_TABLES_WORD = "없다"
+PAGES_SCOPE = "(고른 쪽 {0})"
+
+
+def _w(local: str) -> str:
+    return f"{{{W_URI}}}{local}"
+
+
+SKIP_TEXT = {_w("txbxContent"), _w("delText"), _w("instrText"), _w("delInstrText"),
+             "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"}
+
+
+def run_text(node) -> str:
+    """요소 안의 글 — ``w:t`` 를 차례로 잇고 탭 · 줄 나눔은 빈칸으로. 글상자 · 지운 글 · 필드 명령 · 갈음 판(``mc:Fallback``)은 건넌다."""
+    if node.tag in SKIP_TEXT:
+        return ""
+    if node.tag == _w("t"):
+        return node.text or ""
+    if node.tag in (_w("tab"), _w("br"), _w("cr")):
+        return " "
+    return "".join(run_text(child) for child in node)
+
+
+def squeeze(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def table_rows(tbl) -> list:
+    """표의 행 — 그 표에 바로 든 ``w:tr``(내용 컨트롤 · 사용자 XML 감싸개 안 포함 · 안의 표는 안 센다)."""
+    rows = []
+    for child in tbl:
+        if child.tag == _w("tr"):
+            rows.append(child)
+        elif child.tag not in (_w("tbl"), _w("tblPr"), _w("tblGrid")):
+            rows.extend(table_rows(child))
+    return rows
+
+
+def row_cells(tr) -> list:
+    cells = []
+    for child in tr:
+        if child.tag == _w("tc"):
+            cells.append(child)
+        elif child.tag not in (_w("trPr"), _w("tblPrEx")):
+            cells.extend(row_cells(child))
+    return cells
+
+
+def table_shape(tbl) -> tuple[int, int, str, int]:
+    """겉 표 하나의 (행 수, 열 수, 첫 행의 글, 표 글의 어림 크기). 열은 표 격자(``w:tblGrid``)의 칸 수 — 없으면 행마다 합친 칸을 센 가장
+    큰 값. 어림 크기는 칸 글 길이 · 칸마다 구분자 몫을 더한 것이다(글 끝에 다 실을까를 가른다)."""
+    rows = table_rows(tbl)
+    grid = tbl.find(_w("tblGrid"))
+    grid_cols = len(grid.findall(_w("gridCol"))) if grid is not None else 0
+    size = widest = 0
+    for tr in rows:
+        span_sum = 0
+        for tc in row_cells(tr):
+            span = tc.find(f"{_w('tcPr')}/{_w('gridSpan')}")
+            span_sum += int(span.get(_w("val"), "1")) if span is not None else 1
+            size += len(squeeze(run_text(tc))) + 3
+        widest = max(widest, span_sum)
+    cols = grid_cols or widest
+    first = " · ".join(t for t in (squeeze(run_text(tc)) for tc in row_cells(rows[0])) if t) if rows else ""
+    return len(rows), cols, first, size
+
+
+def body_tables(body) -> list[tuple[object, str]]:
+    """본문의 겉 표마다 (표 요소, 바로 앞 문단의 글) — 문서 차례. 겉 표는 다른 표 · 글상자 안이 아닌 표다(내용 컨트롤 · 사용자 XML ·
+    고친 흔적 감싸개 안은 든다). 앞 문단은 앞 표 뒤의 마지막 글 있는 문단이다 — 표가 잇달면 비어 첫 행이 대신 선다."""
+    found, last = [], [""]
+
+    def walk(node):
+        for child in node:
+            if child.tag == _w("p"):
+                text = squeeze(run_text(child))
+                if text:
+                    last[0] = text
+            elif child.tag == _w("tbl"):
+                found.append((child, last[0]))
+                last[0] = ""
+            elif child.tag not in SKIP_TEXT and child.tag != _w("sectPr"):
+                walk(child)
+    walk(body)
+    return found
+
+
+def table_spans(xml: str, prefix: str) -> list[tuple[int, int]]:
+    """``document.xml`` 글에서 겉 표마다 (시작, 끝) 자리 — 표 · 글상자의 깊이를 세어 깊이 0 의 ``<w:tbl>`` 부터 짝 ``</w:tbl>`` 까지. 바이트를
+    그대로 두고 그 자리만 바꿔 끼우려고 나무가 아니라 글에서 찾는다(되짓기는 접두사를 바꾼다 — 짓는 손 머리말)."""
+    tag = re.compile(rf"<(/?){re.escape(prefix)}:(tbl|txbxContent)(?=[\s/>])[^>]*?(/?)>")
+    spans, tbl, box, start = [], 0, 0, 0
+    for m in tag.finditer(xml):
+        closing, name, empty = m.group(1), m.group(2), m.group(3)
+        if empty:
+            continue
+        if name == "txbxContent":
+            box += -1 if closing else 1
+            continue
+        if not closing:
+            if tbl == 0 and box == 0:
+                start = m.start()
+            tbl += 1
+        else:
+            tbl -= 1
+            if tbl == 0 and box == 0:
+                spans.append((start, m.end()))
+    return spans
+
+
+def word_prefix(xml: str) -> str:
+    m = re.search(rf'xmlns:([\w.-]+)="{re.escape(W_URI)}"', xml)
+    if not m:
+        raise TextFailed(f"본문 파트에 워드 이름공간이 없다({DOC_PART})")
+    return m.group(1)
+
+
+def lead_words(text: str) -> str:
+    """앞 글 칸 — 첫 낱말들을 ``LEAD_CHARS`` 자까지(넘으면 낱말 끝에서 자르고 「…」)."""
+    if len(text) <= LEAD_CHARS:
+        return text
+    cut = text[:LEAD_CHARS]
+    at = cut.rfind(" ")
+    return (cut[:at] if at > LEAD_CHARS // 2 else cut).rstrip() + "…"
+
+
+def cell_escape(text: str) -> str:
+    return text.replace("|", "\\|")
+
+
+class WordPart:
+    """벗긴 워드 패키지 하나 — 본문 글과 그 겉 표들. ``page`` 는 쪽 고름의 쪽(통째면 None), ``table_pages`` 는 워드가 센 겉 표마다의 쪽."""
+
+    def __init__(self, page: int | None, docx: Path, table_pages: list[int] | None = None):
+        import xml.etree.ElementTree as ET
+        import zipfile
+
+        self.page, self.docx = page, docx
+        with zipfile.ZipFile(docx) as z:
+            self.xml = z.read(DOC_PART).decode("utf-8")
+        self.prefix = word_prefix(self.xml)
+        self.spans = table_spans(self.xml, self.prefix)
+        body = ET.fromstring(self.xml.encode("utf-8")).find(_w("body"))
+        found = body_tables(body) if body is not None else []
+        if len(found) != len(self.spans):
+            raise TextFailed(f"겉 표의 수가 갈린다 — 나무 {len(found)} · 글 {len(self.spans)}")
+        self.tables = []
+        for k, (tbl, lead) in enumerate(found):
+            rows, cols, first, size = table_shape(tbl)
+            self.tables.append({"rows": rows, "cols": cols, "lead": lead or (FIRST_ROW_WORD + first if first else ""),
+                                "size": size, "page": self.table_page(k, table_pages)})
+
+    def table_page(self, k: int, table_pages: list[int] | None):
+        if self.page is not None:
+            return self.page
+        if table_pages and len(table_pages) == len(self.spans):
+            return table_pages[k]
+        return PAGE_UNKNOWN
+
+    def token_para(self, n: int) -> str:
+        p = self.prefix
+        return f"<{p}:p><{p}:r><{p}:t>{TABLE_TOKEN.format(n)}</{p}:t></{p}:r></{p}:p>"
+
+    def write_variant(self, xml: str, out: Path) -> None:
+        """본문 파트만 바꾼 패키지 사본을 쓴다 — 나머지 파트(번호 · 스타일 · 관계 · 그림)는 바이트째 옮긴다."""
+        import zipfile
+
+        with zipfile.ZipFile(self.docx) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+            for info in src.infolist():
+                dst.writestr(info, xml.encode("utf-8") if info.filename == DOC_PART else src.read(info.filename))
+
+    def tagged_markdown(self, first_number: int, work: Path) -> str:
+        """겉 표마다 그 자리에 낱말 문단을 둔 사본의 pandoc 글 — 낱말은 표 번호(``first_number`` 부터)다."""
+        pieces, at = [], 0
+        for k, (s, e) in enumerate(self.spans):
+            pieces += [self.xml[at:s], self.token_para(first_number + k)]
+            at = e
+        pieces.append(self.xml[at:])
+        variant = work / f"{self.docx.stem}.tagged.docx"
+        self.write_variant("".join(pieces), variant)
+        return pandoc_text(variant)
+
+    def picked_tree(self, picked: list[tuple[int, int]], work: Path) -> dict:
+        """고른 겉 표(번호, 이 패키지 안의 차례)만 본문에 둔 사본의 pandoc 나무 — 표마다 앞에 그 번호의 낱말 문단을 둔다."""
+        m = re.search(rf"<{re.escape(self.prefix)}:body(?=[\s>])[^>]*>", self.xml)
+        end = self.xml.rfind(f"</{self.prefix}:body>")
+        inner = "".join(self.token_para(n) + self.xml[self.spans[k][0]:self.spans[k][1]] for n, k in picked)
+        variant = work / f"{self.docx.stem}.picked.docx"
+        self.write_variant(self.xml[:m.end()] + inner + self.xml[end:], variant)
+        return pandoc_json(variant)
+
+
+# ── pandoc 나무의 표 → 파이프 표 ──
+
+def inline_text(items) -> str:
+    out = []
+    for item in items:
+        kind, content = item.get("t"), item.get("c")
+        if kind == "Str":
+            out.append(content)
+        elif kind in ("Space", "SoftBreak"):
+            out.append(" ")
+        elif kind == "LineBreak":
+            out.append(CELL_BREAK)
+        elif kind in ("Code", "Math", "RawInline"):
+            out.append(content[1])
+        elif kind in ("Emph", "Strong", "Underline", "Strikeout", "Superscript", "Subscript", "SmallCaps"):
+            out.append(inline_text(content))
+        elif kind == "Quoted":
+            mark = '"' if content[0].get("t") == "DoubleQuote" else "'"
+            out.append(mark + inline_text(content[1]) + mark)
+        elif kind in ("Span", "Link", "Cite"):
+            out.append(inline_text(content[1] if kind != "Cite" else content[1]))
+        # Image · Note 은 칸 값이 아니다 — 그림은 그림 뜨기의 몫, 각주는 본문 글이 싣는다
+    return "".join(out)
+
+
+def block_lines(blocks) -> list[str]:
+    """칸 안 문단들을 줄마다 — 안의 표는 행마다 「칸 / 칸」, 글머리는 「- 」를 붙인다."""
+    lines = []
+    for block in blocks:
+        kind, content = block.get("t"), block.get("c")
+        if kind in ("Para", "Plain"):
+            lines.append(inline_text(content))
+        elif kind == "Header":
+            lines.append(inline_text(content[2]))
+        elif kind == "LineBlock":
+            lines += [inline_text(line) for line in content]
+        elif kind == "CodeBlock":
+            lines += content[1].splitlines()
+        elif kind in ("BulletList", "OrderedList"):
+            items = content if kind == "BulletList" else content[1]
+            lines += ["- " + " ".join(block_lines(item)) for item in items]
+        elif kind == "BlockQuote":
+            lines += block_lines(content)
+        elif kind == "Div":
+            lines += block_lines(content[1])
+        elif kind == "Table":
+            lines += [" / ".join(row) for row in table_grid(content)[0]]
+    return [line.strip() for line in lines if line.strip()]
+
+
+def table_grid(table) -> tuple[list[list[str]], bool]:
+    """pandoc 나무의 표 하나 → (칸 글의 격자, 합친 칸이 있나). 합친 칸은 왼쪽 위 칸에 값을 두고 덮인 자리를 ``MERGED_LEFT``(같은 행) ·
+    ``MERGED_UP``(아래 행)로 채운다 — 값이 한 번만 나와 합을 두 번 세지 않고, 덮인 자리가 어느 칸의 것인가가 남는다."""
+    _attr, _caption, specs, head, bodies, foot = table
+    rows = list(head[1])
+    for body in bodies:
+        rows += body[2] + body[3]
+    rows += foot[1]
+    width = len(specs)
+    grid: list[list[str | None]] = []
+    merged = False
+    for r, row in enumerate(rows):
+        while len(grid) <= r:
+            grid.append([None] * width)
+        c = 0
+        for cell in row[1]:
+            _cattr, _align, rowspan, colspan, blocks = cell
+            while c < width and grid[r][c] is not None:
+                c += 1
+            if c >= width:
+                break
+            grid[r][c] = cell_escape(CELL_BREAK.join(block_lines(blocks)))
+            for dr in range(rowspan):
+                while len(grid) <= r + dr:
+                    grid.append([None] * width)
+                for dc in range(colspan):
+                    if (dr or dc) and c + dc < width:
+                        grid[r + dr][c + dc] = MERGED_LEFT if dr == 0 else MERGED_UP
+                        merged = True
+            c += colspan
+    return [[cell if cell is not None else "" for cell in row] for row in grid], merged
+
+
+def pipe_lines(grid: list[list[str]]) -> list[str]:
+    if not grid:
+        return [EMPTY_TABLE]
+    width = len(grid[0])
+    lines = ["| " + " | ".join(grid[0]) + " |", "|" + "---|" * width]
+    return lines + ["| " + " | ".join(row) + " |" for row in grid[1:]]
+
+
+def tables_in_tree(tree: dict) -> dict[int, dict]:
+    """고른 사본의 나무에서 번호 낱말 문단마다 그 뒤 첫 표 — {번호: pandoc 표}. 낱말 뒤에 표가 없으면(pandoc 이 빈 표를 버렸다) 안 든다."""
+    found, current = {}, None
+    for block in tree.get("blocks", []):
+        if block.get("t") in ("Para", "Plain"):
+            m = TOKEN_RE.fullmatch(inline_text(block["c"]).strip())
+            if m:
+                current = int(m.group(1))
+                continue
+        if block.get("t") == "Table" and current is not None:
+            found[current] = block["c"]
+            current = None
+    return found
+
+
+# ── 엮기 ──
+
+def number_tables(parts: list[WordPart]) -> list[tuple[int, WordPart, int]]:
+    """부름의 겉 표 모두에 번호를 단다 — (번호, 패키지, 패키지 안의 차례). 번호는 패키지 차례(쪽 고름이면 고른 쪽 차례)로 1 부터 잇는다."""
+    out, n = [], 0
+    for part in parts:
+        for k in range(len(part.tables)):
+            n += 1
+            out.append((n, part, k))
+    return out
+
+
+def table_head(n: int, facts: dict, with_lead: bool) -> str:
+    lead = TABLE_LEAD_TAIL.format(facts["lead"]) if with_lead and facts["lead"] else ""
+    return TABLE_HEAD.format(n, facts["page"], facts["rows"], facts["cols"], lead)
+
+
+def render_tables(numbered: list[tuple[int, WordPart, int]], work: Path, with_lead: bool) -> list[str]:
+    """번호 붙은 겉 표들을 「### 표 N · …」 머리와 파이프 표로 — 패키지마다 고른 표만 든 사본을 pandoc 나무로 한 번 읽는다."""
+    trees = {}
+    for part in {id(p): p for _, p, _ in numbered}.values():
+        trees[id(part)] = tables_in_tree(part.picked_tree([(n, k) for n, p, k in numbered if p is part], work))
+    lines, merged = [], False
+    for n, part, k in numbered:
+        table = trees[id(part)].get(n)
+        grid, has_merge = table_grid(table) if table is not None else ([], False)
+        merged = merged or has_merge
+        lines += ["", table_head(n, part.tables[k], with_lead), ""] + pipe_lines(grid)
+    return ([MERGE_NOTE] if merged else []) + lines
+
+
+def list_lines(numbered, staged_note: str) -> list[str]:
+    lines = [TABLE_LIST_HEAD.format(len(numbered)) + staged_note, *TABLE_LIST_COLS]
+    for n, part, k in numbered:
+        facts = part.tables[k]
+        lines.append(TABLE_LIST_ROW.format(n, facts["page"], cell_escape(lead_words(facts["lead"])), facts["rows"], facts["cols"]))
+    return lines
+
+
+# 표 목록 한 줄의 꼴을 되읽는 틀 — 쓰는 꼴(TABLE_LIST_ROW)에서 짓는다: 번호 · 쪽(숫자나 「?」) · 앞 글 · 행 · 열
+LIST_ROW = re.compile("^" + re.escape(TABLE_LIST_ROW).replace(r"\{0\}", r"(\d+)").replace(r"\{1\}", r"(\d+|\?)")
+                      .replace(r"\{2\}", ".*").replace(r"\{3\}", r"\d+").replace(r"\{4\}", r"\d+") + "$")
+
+
+def listed_pages(text: str) -> list[int] | None:
+    """앞서 지은 읽을 글의 「## 표 목록」 에서 겉 표마다의 쪽 — 놓인 평문만으로 표를 받는 판이 그 쪽을 잇는다(평문 패키지는 쪽을 안 싣는다).
+    목록이 없거나 쪽이 「?」 이거나 번호가 1 부터 안 이으면 None."""
+    pages, inside = [], False
+    for line in text.splitlines():
+        if line.startswith(TABLE_LIST_HEAD.split("{")[0]):
+            inside = True
+            continue
+        if inside:
+            m = LIST_ROW.match(line)
+            if m:
+                if int(m.group(1)) != len(pages) + 1 or m.group(2) == PAGE_UNKNOWN:
+                    return None
+                pages.append(int(m.group(2)))
+            elif line not in TABLE_LIST_COLS:
+                break
+    return pages or None
+
+
+def tag_line(n: int, facts: dict) -> str:
+    return TABLE_TAG.format(n, facts["page"], facts["rows"], facts["cols"])
+
+
+def plain_word_text(parts: list[tuple[int | None, Path]]) -> str:
+    """표를 안 가른 글 — 쪽 고름이면 쪽마다 「### 쪽 N」 머리와 그 쪽 패키지의 pandoc 글, 아니면 패키지 하나의 글."""
     out = []
     for page, docx in parts:
         if page is not None:
             out.append(f"{PART_HEAD}쪽 {page}\n")
         out.append(pandoc_text(docx).rstrip("\n") + "\n")
     return "".join(out)
+
+
+def load_parts(parts: list[tuple[int | None, Path]], table_pages: list[int] | None = None) -> list[WordPart]:
+    return [WordPart(page, docx, table_pages if page is None else None) for page, docx in parts]
+
+
+def word_text(parts: list[tuple[int | None, Path]], table_pages: list[int] | None = None) -> tuple[str, dict]:
+    """벗긴 워드 패키지들의 읽을 글과 셈 ``{"tables": 겉 표 수, "inline": 표를 글 끝에 다 실었나}``.
+
+    겉 표가 없으면 pandoc 글 그대로다. 있으면 「## 표 목록」(표마다 번호 · 쪽 · 앞 글 · 행 × 열) → 본문(표 자리는 꼬리표 한 줄 · 쪽 고름이면
+    쪽마다 「### 쪽 N」) → 표를 다 합친 어림 크기가 ``TABLES_INLINE_CHARS`` 이하면 「## 표」 절에 표를 다 싣는다. ``table_pages`` 는 통째 판에서
+    워드가 센 겉 표마다의 쪽이다 — 수가 안 맞거나 없으면 쪽 칸이 ``PAGE_UNKNOWN`` 이다. 표를 가르는 걸음 어디서든 지면(겉 표를 두 길이 다르게
+    센 판 · 표 자리 낱말이 pandoc 글에서 빠진 판 · 패키지 꼴이 낯선 판) 표를 안 가른 글에 그 까닭 한 줄을 단다 — 읽기 자체는 선다."""
+    try:
+        return staged_text(parts, table_pages)
+    except Exception as exc:                  # 표 가르기는 덧붙인 걸음이다 — 그 걸음이 진 것으로 읽기를 잃지 않는다
+        if isinstance(exc, TextFailed) and str(exc) == PANDOC_MISSING:
+            raise
+        why = str(exc) if isinstance(exc, TextFailed) else f"{type(exc).__name__}: {exc}"
+        return TABLE_LIST_FAILED.format(why) + "\n\n" + plain_word_text(parts), {"tables": 0, "inline": False}
+
+
+def staged_text(parts: list[tuple[int | None, Path]], table_pages: list[int] | None = None) -> tuple[str, dict]:
+    """``word_text`` 의 표를 가른 글 — 지면 던진다(까닭은 ``word_text`` 가 글에 단다)."""
+    import tempfile
+
+    loaded = load_parts(parts, table_pages)
+    numbered = number_tables(loaded)
+    if not numbered:
+        return plain_word_text(parts), {"tables": 0, "inline": False}
+    inline = sum(part.tables[k]["size"] for _, part, k in numbered) <= TABLES_INLINE_CHARS
+    work = Path(tempfile.mkdtemp(prefix="drm-tables-"))
+    try:
+        out = list_lines(numbered, TABLE_LIST_ALL if inline else TABLE_LIST_PICK) + [""]
+        facts = {n: part.tables[k] for n, part, k in numbered}
+        first = 1
+        for part in loaded:
+            if part.page is not None:
+                out.append(f"{PART_HEAD}쪽 {part.page}")
+            md = part.tagged_markdown(first, work)
+            missing = [n for n in range(first, first + len(part.tables)) if TABLE_TOKEN.format(n) not in md]
+            if missing:
+                raise TextFailed(f"표 자리 낱말을 pandoc 글에서 못 찾았다 — 표 {missing[:5]}")
+            out.append(TOKEN_RE.sub(lambda m: tag_line(int(m.group(1)), facts[int(m.group(1))]), md).rstrip("\n"))
+            first += len(part.tables)
+        if inline:
+            out += ["", TABLES_SECTION] + render_tables(numbered, work, with_lead=False)
+        return "\n".join(out) + "\n", {"tables": len(numbered), "inline": inline}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def picked_tables_text(parts: list[tuple[int | None, Path]], picks: list[int], head: str,
+                       table_pages: list[int] | None = None) -> tuple[str, dict]:
+    """고른 표의 글 — 「## 목차 — 고른 표 …」 한 줄 · 빈 줄 → (합친 칸이 있으면 그 표기 줄) → 표마다 「### 표 N · 쪽 · 행 × 열 · 앞 글」과
+    파이프 표. 번호는 읽을 글의 표 목록과 같은 차례다(같은 패키지 · 같은 쪽 고름). 없는 번호면 ``TextFailed``(있는 번호의 범위를 댄다)."""
+    import tempfile
+
+    loaded = load_parts(parts, table_pages)
+    numbered = number_tables(loaded)
+    by_number = {n: (n, part, k) for n, part, k in numbered}
+    pages = [p for p, _ in parts if p is not None]
+    scope = PAGES_SCOPE.format(", ".join(map(str, pages))) if pages else ""
+    for n in picks:
+        if n not in by_number:
+            have = f"1–{len(numbered)}" if numbered else NO_TABLES_WORD
+            raise TextFailed(NO_SUCH_TABLE.format(n, scope, have))
+    work = Path(tempfile.mkdtemp(prefix="drm-tables-"))
+    try:
+        lines = [PICK_HEAD.format(head, ", ".join(map(str, picks)), len(numbered)) + (f" {scope}" if scope else ""), ""]
+        lines += render_tables([by_number[n] for n in picks], work, with_lead=True)
+        return "\n".join(lines).replace("\n\n\n", "\n\n") + "\n", {"tables": len(numbered), "picked": picks}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 # ── 엑셀 — 칸에 저장된 서식으로 되살린 표 줄 ──────────────────────────────────────────────────────

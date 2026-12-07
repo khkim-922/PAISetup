@@ -3,8 +3,8 @@
 # events = PreToolUse
 # var = _ss
 #
-# PreToolUse(Bash · PowerShell) — 셸 명령의 비싼 실수 둘을 그 순간에 건다. 이름 · 창 제목으로 프로세스 끄기는 묻고, 상태를 바꾸는
-# 스크립트(설치기 · 배포)를 앞만 읽고 끊는 자에 물리기는 막는다. 무엇에 걸고 무엇을 두나는 몸통(`shell-slip.py`) 머리말이 든다.
+# PreToolUse(Bash · PowerShell) — 셸 명령의 비싼 실수 셋을 그 순간에 건다. 이름 · 창 제목으로 프로세스 끄기는 묻고, 상태를 바꾸는
+# 스크립트(설치기 · 배포)를 앞만 읽고 끊는 자에 물리기와 한글이 든 파워셸 스크립트를 셸 넘김으로 쓰기는 막는다. 무엇에 걸고 무엇을 두나는 몸통(`shell-slip.py`) 머리말이 든다.
 # 윗줄들이 홈 `~/.claude/settings.json` 등록의 진본이다 — 갈 곳 표의 손(`tool-homes.py`)이 짓고, 머리말의 뜻과 심기는 명령 꼴은
 # 표(`tool-homes.conf`)의 hook 꼴이 든다. 홈 등록은 이 파일을 점(`.`)으로 읽고, 셔뱅과 끝의 `exit 0` 은 바로 돌려도(검사) 서게 둔다.
 #
@@ -32,6 +32,12 @@ case "$j" in
   *[Tt][Oo][Oo][Ll]-[Hh][Oo][Mm][Ee][Ss].[Pp][Yy]*)
     case "$j" in
       *[Hh][Ee][Aa][Dd]*|*[Ss][Ee][Ll][Ee][Cc][Tt]*) hint="${hint:+$hint · }상태를 바꾸는 스크립트 끊기" ;;
+    esac ;;
+esac
+case "$j" in
+  *.[Pp][Ss]1*|*.[Pp][Ss][Mm]1*|*.[Pp][Ss][Dd]1*)
+    case "$j" in
+      *'>'*|*[Tt][Ee][Ee]*) hint="${hint:+$hint · }파워셸 스크립트를 셸로 쓰기" ;;
     esac ;;
 esac
 [ -n "$hint" ] || exit 0

@@ -116,7 +116,8 @@ check — place --dry-run 이 바꿀 것이 없으면 0, 있으면 그 줄과 �
 **자리 값(inside)** — 표에 inside 줄이 있으면 `PAISETUP_SITE` 를 조건 값과 같은 차례로 읽는다(`--site` 가 덮는다). 앞뒤 빈칸 ·
   대소문자를 안 가리고 `outside` 일 때만 사외다 — 그때 inside 이름은 not `*` 처럼 어느 홈에도 안 놓고, 놓았던 것은 걷기가 걷는다.
   비었거나 다른 값이면 inside 줄이 없는 것과 같다.
-**한 번에 하나** — 잠금 파일 `~/.paisetup/.lock`. 잡혀 있으면 LOCK_WAIT 초까지 기다리고 못 잡으면 ERROR. 아무것도 안 쓰는
+**한 번에 하나** — 잠금 파일 `~/.paisetup/.lock`. 잡혀 있으면 LOCK_WAIT 초(환경 변수 `TOOL_HOMES_LOCK_WAIT` 가 덮는다 — 가짜 홈
+  시험용이라 부르는 셋은 안 준다)까지 기다리고 못 잡으면 ERROR. 아무것도 안 쓰는
   판(--dry-run · check)은 잠금을 안 잡고 그 파일도 안 만든다.
 **표가 틀리면 아무것도 안 한다** — 계약과 까닭은 표 머리가 든다.
 
@@ -165,6 +166,9 @@ BACKUPS = 'backups'
 BACKUP_STAMP = '%Y%m%d-%H%M%S'         # 같은 초에 두 번 돌면 `-2` · `-3` … 을 단다
 LOCK = '.lock'
 LOCK_WAIT = 15.0                       # 초 — 한 판은 1 초 안쪽이다. 느린 PC 에서도 남의 한 판을 넉넉히 기다리되 세션 시작을 오래 안 막는다
+# 기다림(초)을 덮는 환경 변수 — 가짜 홈 시험용이라 부르는 셋은 안 준다. 인자가 아니라 환경 변수다: 넘김(launch)이 환경을 그대로
+#   물려주고, 이 값을 모르는 옛 손은 그냥 지나친다(모르는 인자는 옛 손의 argparse 를 죽인다)
+LOCK_WAIT_VAR = 'TOOL_HOMES_LOCK_WAIT'
 LOCK_POLL = 0.2
 STAGE = '.tool-homes-'                 # 바꿔 끼우기 전에 곁에 짓는 자리의 이름 머리 — 남은 것은 다음 sync 가 걷는다
 SKIP_DIRS = frozenset(['__pycache__'])
@@ -765,6 +769,15 @@ def read_offsite(a, table):
 
 
 # ── 잠금 ─────────────────────────────────────────────────────────────────────────────────────────────────
+def lock_wait():
+    """잠금을 기다리는 초 — LOCK_WAIT_VAR 가 0 이상의 유한한 수면 그 값, 아니면(없음 · 수가 아님 · 음수 · nan · inf) LOCK_WAIT."""
+    try:
+        wait = float(os.environ.get(LOCK_WAIT_VAR, ''))
+    except ValueError:
+        return LOCK_WAIT
+    return wait if 0 <= wait < float('inf') else LOCK_WAIT
+
+
 class Lock:
     def __init__(self, hub):
         self.path = hub / LOCK
@@ -782,7 +795,8 @@ class Lock:
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.fd = os.open(str(self.path), os.O_RDWR | os.O_CREAT, 0o644)
-        deadline = time.monotonic() + LOCK_WAIT
+        wait = lock_wait()
+        deadline = time.monotonic() + wait
         while True:
             try:
                 self._try()
@@ -790,7 +804,7 @@ class Lock:
             except OSError:
                 if time.monotonic() >= deadline:
                     os.close(self.fd)
-                    raise Busy('잠금을 못 잡았다 — 다른 손이 %g 초 넘게 돌고 있다(%s)' % (LOCK_WAIT, self.path)) from None
+                    raise Busy('잠금을 못 잡았다 — 다른 손이 %g 초 넘게 돌고 있다(%s)' % (wait, self.path)) from None
                 time.sleep(LOCK_POLL)
 
     def __exit__(self, *exc):
