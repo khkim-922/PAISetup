@@ -400,6 +400,8 @@ $OldLnkNames = @('Claude Code 설치')
 if ($Describe) {
   # 자리를 먼저 잰다 — 안 내놓는 제품은 줄을 빼지 않고 `product-here|키|no` 로 알린다(`Test-ProductHere`). 창은 칸을 그 자리에 둔 채
   #   잠근다 — 자리마다 칸이 생기고 사라지면 사내 · 사외를 오가는 사람에게 다른 창이 된다.
+  # 남기는 이름 — 없음(부른 바로 뒤에 `exit 0` 이 선다)
+  function Write-Describe {
   $descProbe = Read-Directive $DistEnvFile 'site-probe'
   $descSite  = Measure-Site $descProbe
   $Products | ForEach-Object {
@@ -432,6 +434,8 @@ if ($Describe) {
             elseif (Test-DesktopAppHere $da $descApp.When $true) { 'outside' } else { 'no' }
     'app|{0}|{1}' -f $da.Key, $here
   }
+  }
+  . Write-Describe
   exit 0
 }
 
@@ -576,6 +580,8 @@ if (-not $script:HasEngineMutex -or $holders.Count -gt 0) {
 #   것을 지운다 — 산 창의 파일은 그 창이 아직 쓰는 중이다(이 회차가 받은 파일도 그렇고, 「마무리」가 지운다). PID 를 남이 물려받았으면
 #   한 회차 더 남을 뿐이다. 못 훑으면 조용히 넘긴다 — 설치를 막을 일이 아니다.
 # ⚠ **이 회차가 받은 값 파일(`-EnvFile`)은 안 지운다** — 그 창이 이미 죽었어도(PID 가 안 산다) 몸통은 이 뒤 걸음에서 그 파일을 읽는다.
+# 남기는 이름 — 없음
+function Remove-StaleEnvFiles {
 try {
   $liveIds = @{}
   foreach ($lp in @(Get-Process -ErrorAction SilentlyContinue)) { $liveIds["$($lp.Id)"] = $true }
@@ -586,6 +592,8 @@ try {
                    -not [string]::Equals($_.FullName, $ownEnv, [StringComparison]::OrdinalIgnoreCase) } |
     ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
 } catch { }
+}
+. Remove-StaleEnvFiles
 
 # ── 저장된 선택 — 이번 회차의 사람 값을 정한다 ──────────────────────────────
 # 준 깃발과 넘겨받은 값 파일의 줄이 먼저고, 안 준 것은 기록(`Read-ChoiceRecord`)이 채운다 — `-Pick` 을 준 판도 그렇다. 콘솔에서
@@ -608,6 +616,8 @@ if ($Only -and $OnlyBundles[$Only].Record -and -not $Recorded.Count) {
 }
 $PickSet      = $PSBoundParameters.ContainsKey('Pick')
 # 걷어내기는 고른 것을 다 끈 판이다 — 칸을 끈 도구 · 뺀 제품의 것을 걷는 손들이 그 판에서 우리 것을 다 걷는다. 기록으로 안 채운다.
+# 남기는 이름 — `$AutoRun` · `$NoAutoRun` · `$NoDevTools` · `$NoUpgrade` · `$NoVsCode` · `$NoVsCodeChosen` · `$PersonalFor` · `$Pick` · `$PickSet` · `$repoChoice` · `$TypedGatewayUrl` · `$WithPersonalConfig`
+function Resolve-RecordedChoices {
 if ($Uninstalling) {
   $ChoicesGiven = $true; $Pick = $ChoiceNone; $PickSet = $true; $PersonalFor = ''; $WithPersonalConfig = $false
   $NoVsCode = $true; $AutoRun = $false; $NoAutoRun = $true; $NoUpgrade = $true
@@ -630,10 +640,14 @@ if (-not (Read-EnvFile $DistEnvFile)['ANTHROPIC_BASE_URL']) {
     $TypedGatewayUrl = [string]$Recorded['gateway-url']
   }
 }
+}
+. Resolve-RecordedChoices
 
 # 고른 제품. **안 주면 지난번 기록, 그것도 없으면 표의 기본값** — 화면 갈래와 콘솔 갈래가 같은 자를 쓴다. `$ChoiceNone` 은
 #   「하나도 안 고름」이다.
 # 모르는 이름은 삼키지 않고 경고한다 — 오타 하나로 제품이 조용히 안 깔리면 초록으로 끝나 값을 준 사람이 제일 늦게 안다.
+# 남기는 이름 — `$PickKeys` · `$PickUnreadable`
+function Resolve-PickKeys {
 $PickUnreadable = $false
 if ($PickSet) {
   # ⚠ **쉼표만 구분자로 두지 않는다 — 공백도 받는다.** 파워셸에서 `-Pick a,b,c` 를 따옴표 없이 넘기면 껍데기가 배열로 읽고
@@ -663,6 +677,8 @@ if ($PickSet) {
 }
 # 제품을 하나도 안 고른 판에도 `$PickKeys` 는 빈 배열로 선다 — 아래 걸음들은 `$null` 이 아닌 빈 목록을 돈다.
 if (-not $PickKeys) { $PickKeys = @() }
+}
+. Resolve-PickKeys
 
 $Vars = @(
   @{ Name='ANTHROPIC_BASE_URL';   Desc='게이트웨이 주소 — 사내는 로컬 프록시 루프백 · 끝에 /v1 을 붙이지 마세요 (CLI 가 붙임)'; Gateway=$true }
@@ -744,6 +760,9 @@ function Stop-RunLog {
   try { Stop-Transcript | Out-Null } catch { }
 }
 trap { Stop-RunLog; break }
+# 세부 기록 파일을 열고 콘솔 판이면 화면을 옮겨 적는다
+# 남기는 이름 — `$script:DetailLog` · `$script:RunTranscript`
+function Start-RunLog {
 try {
   New-Item -ItemType Directory -Path $RunLogDir -Force -ErrorAction Stop | Out-Null
   Get-ChildItem -LiteralPath $RunLogDir -Filter 'detail-*.log' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending |
@@ -757,6 +776,8 @@ try {
 if ($script:DetailLog -and -not [Console]::IsOutputRedirected) {
   try { Start-Transcript -LiteralPath (Join-Path $RunLogDir "install-$runStamp.log") | Out-Null; $script:RunTranscript = $true } catch { }
 }
+}
+. Start-RunLog
 
 Write-Host ''
 Write-Host '=== Claude Code 환경 설치 ===' -ForegroundColor Cyan
@@ -807,6 +828,8 @@ if ($sitePassed) { $siteBy += ' · 설치 창 판정과 같음' }
 Write-Host ("  네트워크 환경 = {0}  ({1} {2})" -f $siteSaid[$site], $probe, $siteBy)
 # 사내는 VS Code 가 필수다(`Test-VsCodeRequired`) — 칸을 꺼도 깐다. 기록은 사람이 고른 값(`$NoVsCodeChosen`) 그대로 둔다 — 사외로
 #   나가면 그 값이 다시 선다.
+# 남기는 이름 — `$NoVsCode` · `$PickHeld` · `$PickKeys`
+function Limit-ChoicesToSite {
 if ($NoVsCode -and (Test-VsCodeRequired $site)) {
   $NoVsCode = $false
   Write-Host '  VS Code — 사내에서는 필수라 선택을 해제했어도 설치 (선택 해제 기록은 그대로 유지)'
@@ -821,11 +844,15 @@ $PickHeld = @($Products | Where-Object { -not (Test-ProductHere $_ $offsite) -an
 foreach ($heldRow in @($Products | Where-Object { $PickHeld -contains $_.Key })) { Write-Host "  $($heldRow.Label) — 사내에서는 설치하지 않음 (사내 지원 전) · 선택 기록은 유지" }
 $PickKeys = @($PickKeys | Where-Object { $PickHeld -notcontains $_ })
 Write-Host ''
+}
+. Limit-ChoicesToSite
 
 # ── 판 줄 — **행이 판을 박지 않고 값 파일의 지시 한 줄(`LineFrom`)을 따른다** ──
 # 그 값(부판까지 · `3.14`)으로 행의 글자 칸을 채운다(`Set-RowLine`) — Id · 서는 폴더 · 벤더 길의 판 줄. 지시의 진본은 설정 저장소의 전역
 #   도구 선언이고 뽑는 자가 값 파일에 싣는다(파이썬은 `#python-version`).
 # ⚠ **못 정하면 그 줄을 빼고 실패로 적는다** — 판을 박은 기본값을 두면 그것이 선언의 손사본이라 판을 올리는 날 조용히 갈린다.
+# 남기는 이름 — `$Apps` · `$Clis`
+function Add-DirectiveRows {
 foreach ($lineRow in @($Apps | Where-Object { $_.LineFrom })) {
   $lineVal = Read-Directive $DistEnvFile $lineRow.LineFrom
   if ($lineVal -match '^\d+\.\d+$') { $null = Set-RowLine $lineRow $lineVal; continue }
@@ -845,11 +872,16 @@ foreach ($npmLine in @(Read-Directive $DistEnvFile 'npm-global' -All)) {
   Write-Host "  ! 설정 파일의 #npm-global 줄을 읽지 못함 — $($npmRow.Why) · 해당 도구를 설치도 업데이트도 하지 않음" -ForegroundColor Yellow
   $Fails.Add("선언의 npm 도구 (설정 파일의 #npm-global 줄을 읽지 못함 — $($npmRow.Why))")
 }
+}
+. Add-DirectiveRows
 
 # ── winget ────────────────────────────────────────────────────────────────────
 # 없다고 여기서 죽지 않는다 — winget 이 없으면 못 까는 것이지, 확장 · CLI · 키 심기 · 홈 설정은 winget 없이 다 선다. 사내 PC 에는
 #   런타임이 이미 깔린 일이 흔하다. 조용히 넘기지도 않는다 — 못 깐 것은 아래에서 이름을 대고 실패로 적힌다.
 
+# winget 이 없으면 되살리고, 못 살리면 알린다
+# 남기는 이름 — `$noWinget`
+function Restore-WingetIfMissing {
 $noWinget = -not (Get-Command winget -ErrorAction SilentlyContinue)
 # 걷어내기는 winget 을 되살리지 않는다 — 까는 판이 아니다. 없으면 물어서 걷는 프로그램이 그 줄에서 「winget 이 없어 못 지움」을 낸다.
 if ($noWinget -and -not $Uninstalling) {
@@ -863,6 +895,8 @@ if ($noWinget -and -not $Uninstalling) {
 }
 
 Update-RuntimePath
+}
+. Restore-WingetIfMissing
 
 # ── winget 받는 손 ─────────────────────────────────────────────────────────────
 # 앱 · CLI 걸음 앞에서 winget 의 받기 엔진을 전달 최적화(DO)로 박고, 진척 없이 60초가 가면 다른 엔진으로 넘기게 한다 — 회사 PC 에서
@@ -875,6 +909,8 @@ Update-RuntimePath
 #   심은 값(`"downloader": "wininet"` 한 칸)만 서 있으면 우리 것이라 새 값으로 간다(`Was`). 그 파일이 주석 든 JSON 이라 못 읽으면 안
 #   건드리고 노란 줄로 남긴다(winget 은 `winget settings` 를 연 PC 에만 그 파일을 주석과 함께 짓는다).
 # 장부에 안 적는다 — 걷지 않는 설정이고, 지울 자리는 UNINSTALL 「winget 다운로드 방식」이 든다. 걷어내기는 심지 않는다.
+# 남기는 이름 — 없음
+function Set-WingetDownloader {
 if (-not $noWinget -and -not $Uninstalling) {
   $WingetCfg = @{ Label = 'winget 다운로드 방식'; Under = 'network'; Set = [ordered]@{ downloader = 'do'; doProgressTimeoutInSeconds = 60 }
                   Was = [ordered]@{ downloader = 'wininet' }
@@ -896,6 +932,8 @@ if (-not $noWinget -and -not $Uninstalling) {
     }
   }
 }
+}
+. Set-WingetDownloader
 
 # ── 자동 실행을 켜나 · 자동 실행이 읽는 「지난 설치의 자리」 ─────────────────────────────────
 # 켜나(`$wantAutoRun`)는 `-AutoRun` · `-NoAutoRun` 이 먼저고, 없으면 짐의 `#autorun = yes|no` 를 `Get-AutoRunDefault` 가 푼다. 「부팅 시
@@ -930,6 +968,9 @@ if ($Uninstalling) {
   else { Write-Host '  자동 실행 작업 — 등록되어 있지 않음' }
 }
 
+# 자리를 바꾸는 판이면 자동 실행의 자리 기록에 switching 을 적는다
+# 남기는 이름 — `$AutoRunSiteRecord`
+function Set-AutoRunSiteSwitching {
 $AutoRunSiteFile   = '.autorun-site'
 $AutoRunSiteRecord = Join-Path $RecordRoot $AutoRunSiteFile
 $siteRecorded = ''
@@ -944,6 +985,8 @@ if ($wantAutoRun -eq $true -and $siteRecorded -ne $site -and (Test-Path -Literal
     Write-Host "  ! 자동 실행용 네트워크 환경 기록을 저장하지 못함 — $(Say-Why $_) (야간 자동 실행은 다음 설치 때까지 건너뜀)" -ForegroundColor Yellow
   }
 }
+}
+. Set-AutoRunSiteSwitching
 
 # ── 사내에서만 더 서는 것 — 로컬 프록시 · Codex 회사 설정 · 안티그래비티 회사 설정 ──
 # 몸통은 파일 이름도 모델 이름도 모른다 — 짐의 값 파일이 `#gateway-proxy = <프록시 파일>` · `#codex-config = <틀>` 로 이 폴더 안의
@@ -953,6 +996,8 @@ if ($wantAutoRun -eq $true -and $siteRecorded -ne $site -and (Test-Path -Literal
 #   회사 키로 게이트웨이에 물리나뿐이다.
 # ⚠ **`#config-repo` 가 있어도 여기서 세운다.** 그 저장소의 부트스트랩은 설정 파일만 쓰고 프로그램은 안 깔아, 이 스위치를 그 줄에
 #   걸면 확장 · CLI 를 아무도 안 깐다. 그 줄은 「다 세운 뒤 저장소를 더 받는다」는 뜻일 뿐이다.
+# 남기는 이름 — `$codexTpl` · `$inside` · `$ModelSite` · `$ProxyFile` · `$proxyRel` · `$wantCodex` · `$wantProxy`
+function Resolve-CompanyLinks {
 $proxyRel   = Read-Directive $DistEnvFile 'gateway-proxy'
 # 프록시 파일 이름 — 실행 폴더의 파일 · 끄기 · 끝 검증의 「단일 프로세스」가 다 이 값으로 그 프로세스를 가린다(값 파일의 줄이 진본이다).
 $ProxyFile  = if ($proxyRel) { Split-Path $proxyRel -Leaf } else { '' }
@@ -964,6 +1009,8 @@ $ModelSite  = if ($inside) { 'inside' } else { 'outside' }
 $wantProxy  = [bool]($proxyRel  -and $inside)
 # 회사 설정도 제품 칸을 탄다 — 안 켠 제품에 회사 설정만 심으면 쓰지도 않는 파일이 남아 「깔렸나 보다」로 읽힌다.
 $wantCodex  = [bool]($codexTpl  -and $inside -and ($PickKeys -contains 'codex'))
+}
+. Resolve-CompanyLinks
 # ── agy 묶음 — agy 모델 값 ──────
 # Claude Code 가 agy 에게 일을 맡기는 길은 백그라운드 래퍼(스킬 `agy-background`) 하나다 — 그 래퍼가 고를 모델이
 #   `$AgyModelVars` 다. 자리는 안 가리고 모델 값만 갈린다 — 사내 agy 는 회사 키로 게이트웨이를 타서 서는 모델 이름이 다르다
@@ -997,6 +1044,8 @@ $configRepoOnGitHub = [bool]@($configRepoUrls | Where-Object { $_ -match 'github
 #   0112). 칸에 안 든 도구의 홈에는 손이 스킬을 안 놓고, 이 설치가 칸 없이 까는 스킬만 깐다(아래 `$FreeSkills`). 끈 도구는 저장소가
 #   있어도 우리 것을 걷는다 — 손은 제 기록에 든 것을, 칸 없이 까는 걸음은 제 기록에 든 것 가운데 이번에 안 까는 것을.
 #   `$personal*` 은 고른 값이고, `$personalByRepo` 는 설정 저장소를 넣었나다(끝의 안내 한 줄이 가른다).
+# 남기는 이름 — `$personalAgy` · `$personalAny` · `$personalByRepo` · `$personalClaude` · `$personalCodex` · `$personalCopilot` · `$personalOn` · `$PersonalRecord` · `$PersonalValue`
+function Resolve-PersonalTools {
 $personalAsked  = if ($PersonalFor) { @($PersonalFor -split '[,\s]+' | Where-Object { $_ } | ForEach-Object { $_.ToLower() }) }
                   elseif ($WithPersonalConfig) { @('claude') } else { @() }
 # 칸이 사는 도구 — 고른 도구 가운데 그 도구의 홈이 서는 제품(`$PersonalTools` 의 `Product`)도 고른 것만. 도구 ↔ 제품은 그 표 하나가 든다.
@@ -1018,11 +1067,15 @@ if (-not $PersonalValue) { $PersonalValue = 'none' }
 $PersonalRecord = @($PersonalTools | Where-Object { (@($personalOn) + @($personalHeld)) -contains $_.Tool } | ForEach-Object { $_.Tool }) -join ','
 if (-not $PersonalRecord) { $PersonalRecord = 'none' }
 $personalByRepo = [bool]$configRepoUrls.Count
+}
+. Resolve-PersonalTools
 # ── 고른 제품 — 갈 곳 표의 도구 이름으로 ( 「훅」 걸음) ──────
 # 손(`tool-homes.py`)의 조건 `pick` 이 읽는 값이라 표의 도구 이름(claude · codex · agy)으로 짓고, 표에 길은 없지만 세션 훅이
 #   폴더 신뢰를 거는 Copilot(`copilot`)도 싣는다 — 손은 그 이름을 아는 제품으로 넘긴다. 사용자 환경변수
 #   `PAISETUP_PICK` 으로 심어(「도구별 홈」) 설정 저장소의 배포 · 세션 훅이 부르는 손도 같은 값을 읽는다 — 고른 제품에만 우리
 #   Claude 훅이 서고, 빼면 우리 것이 걷힌다. 넷 다 안 골랐으면 `none` — 빈 값은 손이 「설치기가 안 돈 자리」로 읽어 claude 로 본다.
+# 남기는 이름 — `$CcBgVars` · `$CcBgVarsBySite` · `$hostCopilot` · `$PickValue` · `$wantAgyDelegate` · `$wantCcBg` · `$wantCcBgAgy` · `$wantCcBgClaude` · `$wantCcBgCopilot` · `$wantClaudeBg` · `$wantClaudeBgAgy` · `$wantClaudeBgCodex` · `$wantClaudeBgCopilot`
+function Resolve-Delegation {
 $PickValue = @(([ordered]@{ claude = 'claude'; codex = 'codex'; antigravity = 'agy'; copilot = 'copilot' }).GetEnumerator() |
                Where-Object { $PickKeys -contains $_.Key } | ForEach-Object { $_.Value }) -join ','
 if (-not $PickValue) { $PickValue = 'none' }
@@ -1078,10 +1131,14 @@ $wantClaudeBgCodex   = $wantCcBgClaude
 $wantClaudeBgAgy     = [bool](($PickKeys -contains 'claude') -and $hostAgy)
 $wantClaudeBgCopilot = [bool](($PickKeys -contains 'claude') -and $hostCopilot)
 $wantClaudeBg        = [bool]($wantClaudeBgCodex -or $wantClaudeBgAgy -or $wantClaudeBgCopilot)
+}
+. Resolve-Delegation
 # ── 도구 홈 짐 — `kit/` ────────────────────────────────────────────
 # 받는 PC 의 도구 홈 여럿에 나눠 깔 것(규범 · 룰 · 스킬)과 그것을 놓는 손(`tool-homes.py` · 그 표 `tool-homes.conf`)이 한
 # 폴더에 산다. 도구가 스스로 읽는 자리 이름(`.claude/skills` · `.agents/skills`)에 안 두는 것이 요점이다 — 이 폴더를
 # Claude Code · Codex 로 열면 그 자리가 그 세션의 스킬로 실린다.
+# 남기는 이름 — `$FreeSkillHomes` · `$FreeSkills` · `$FreeSkillTable` · `$hostClaude` · `$hostCodex` · `$Kit` · `$KitSkills`
+function Build-FreeSkillTable {
 $Kit = Join-Path $Here 'kit'
 $KitSkills = Join-Path $Kit 'skills'
 # ── 칸 없이 까는 스킬 — 일하는 환경에 딸린 도구라 제작자의 사유 방식과 갈린다 ──────
@@ -1155,7 +1212,11 @@ $FreeSkillHomes = [ordered]@{
   Agy     = @{ Label = 'agy 홈'; Box = $personalAgy; Place = $FreeSkillTable.Homes['agy'] }
   Copilot = @{ Label = 'Copilot 홈'; Box = $personalCopilot; Hold = [bool]($PickHeld -contains 'copilot'); Place = $FreeSkillTable.Homes['copilot'] }
 }
+}
+. Build-FreeSkillTable
 # 개발도구 칸을 꺼도 파이썬을 까는 까닭들 — 「프로그램」 걸음이 곁말로 그대로 찍는다.
+# 남기는 이름 — `$needPython` · `$needPythonWhy`
+function Get-PythonNeeds {
 $needPythonWhy = @()
 if ($wantProxy)       { $needPythonWhy += '로컬 프록시가 Python 으로 실행됨' }
 if ($wantAgyDelegate) { $needPythonWhy += 'agy 백그라운드 실행 도구가 pythonw 로 실행됨' }
@@ -1170,7 +1231,11 @@ if ($PickKeys -contains 'claude') { $needPythonWhy += 'Claude 훅 등록 도구(
 if ($personalAny) { $needPythonWhy += '제작자 칸의 규범 · 룰 · 스킬 설치 도구(tool-homes.py)가 Python 으로 실행됨' }
 if (@($BrowserMcpHosts.Keys | Where-Object { $PickKeys -contains $_ }).Count) { $needPythonWhy += '브라우저 MCP 등록 도구(browser-mcp.py)가 Python 으로 실행됨' }
 $needPython = [bool]$needPythonWhy.Count
+}
+. Get-PythonNeeds
 # 안티그래비티는 틀 파일이 없다 — 심을 것이 `modelProvider` 한 줄이라, 무는 것은 「사내인가」와 「이 제품을 켰나」뿐이다.
+# 남기는 이름 — `$AgyCfg` · `$AgyProvider` · `$CodexCfg` · `$CodexCfgMerge` · `$OffLinkWhy` · `$wantAgy` · `$wantNeed`
+function Resolve-CompanyConfigs {
 $wantAgy    = [bool]($inside -and ($PickKeys -contains 'antigravity'))
 # 회사 키의 다른 이름 표(`$KeyAliases`)의 `Need` 를 이 자리가 푼다 — 표는 이름만 들고 켜고 끄는 것은 여기다.
 # ⚠ **`gemini` 칸은 안티그래비티의 것이다 — 이름만 구글이 정한 키 이름을 따른다.** `agy` 는 `modelProvider: "gemini"` 아래에서
@@ -1200,6 +1265,8 @@ if ($proxyRel -or $codexTpl) {
   if ($more.Count) { Write-Host ("  사내 추가 설정 — " + ($more -join ' · ')); Write-Host '' }
   elseif (-not $inside) { Write-Host '  프록시와 Codex·안티그래비티 회사 설정은 사내 전용 — 사외에서는 프로그램만 설치하고 각자 계정으로 로그인해 사용합니다'; Write-Host '' }
 }
+}
+. Resolve-CompanyConfigs
 
 # ── 올릴 것이 있는 앱을 **한 번에** 묻는다 ─────────────────────────────────────
 # 앱마다 `winget upgrade --id` 를 부르지 않는다 — winget 은 뜰 때마다 원본을 새로 훑어 앱 수만큼 그 값을 낸다.
@@ -1211,6 +1278,8 @@ if ($proxyRel -or $codexTpl) {
 #   묻는다 — 그 줄은 벤더 판으로 가르고, 그 판을 못 읽은 회차에만 이 답으로 물러서며, 읽은 회차에는 winget 이 더 높은 판을 대나만
 #   본다(`Write-WingetAhead`). 제 갱신기 행도 묻는다 — 갱신기 파일이 없는 PC 는 이 답으로 올린다. 올리지 않는 행(`Upgrade = none`)과,
 #   제 갱신기를 든 CLI 행(갱신기가 그 명령 자신이라 깔렸으면 늘 있다 · winget 장부는 처음 깐 판에 머문다 —)은 뺀다.
+# 남기는 이름 — `$CliPicks` · `$upgradable`
+function Measure-Upgradable {
 $upgradable = $null
 # CLI 표에서 이번 설치가 깔 줄 — 고른 제품의 CLI 와, 제작자 칸을 켰을 때 그 칸의 스킬이 부르는 도구(`Maker`), 고른 제품이 쓰는
 #   꾸러미(`For`), 늘 까는 것(`Always`). 올리기를 묻는 이 덩어리와 「CLI」 걸음이 같은 목록을 쓴다.
@@ -1248,6 +1317,8 @@ if (-not ($NoUpgrade -or $noWinget)) {
     Write-Host "  (업데이트 목록을 한 번에 받지 못함 — $uwhy 프로그램마다 따로 확인합니다)"
   }
 }
+}
+. Measure-Upgradable
 # 씨앗이 드는 파이썬 패키지의 이름 — 값 파일의 `#pip-packages` 가 든다(무엇을 왜 까나는 「공용 자산」 걸음의 그 칸). 「프로그램」 걸음
 #   끝에서 띄우고(`$pipAsked`) 「공용 자산」 걸음이 거둔다 — 둘이 같은 이름을 읽게 여기서 한 번 읽는다.
 $pipLine  = Read-Directive $DistEnvFile 'pip-packages'
@@ -1621,6 +1692,8 @@ if ($PSBoundParameters.ContainsKey('EnvFile') -and $EnvFile) {
 # VS Code 는 사람이 고른 값(`$NoVsCodeChosen`)을 적는다 — 사내에서 필수라 깐 판(「준비」의 「자리」 칸)도 사람의 「끔」을 지우지 않는다.
 # 새 기록을 쓴 뒤 호환 형식 둘을 걷는다 — 남겨 두면 그 꼴을 읽는 호환 자동 실행 스크립트가 기존 설치본 짐의 줄과 낡은 선택을 다시 넘긴다.
 #   못 쓰면 호환 형식을 두고 말한다 — 다음 회차가 그것을 다시 읽는다.
+# 남기는 이름 — 없음
+function Save-ChoiceRecord {
 $recValue = @{
   'pick'        = $(if ($PickUnreadable -and $Recorded['pick']) { $Recorded['pick'] }
                     else { $recPick = @(@($PickKeys) + @($PickHeld) | Where-Object { $_ }); if ($recPick.Count) { $recPick -join ',' } else { $ChoiceNone } })
@@ -1645,6 +1718,8 @@ try {
 } catch {
   Write-Host "  ! 선택 내용을 다음 실행용으로 저장하지 못함 — $(Say-Why $_) (다음 실행은 이전 기록을 사용)" -ForegroundColor Yellow
 }
+}
+. Save-ChoiceRecord
 
 # ── 「바꾸기」 문 — 사용자 PATH · 실행 정책 · 아이콘 · 자동 실행은 설치 전체에서만 맞춘다 ─────────────────────────────
 # 묶음(`-Only`)은 그 자리를 채우는 걸음(「CLI」 · 「공용 자산」)도, 자동 실행의 선택도 안 바꾼다 — 지난 설치가 맞춰 둔 그대로 둔다.
@@ -1659,6 +1734,8 @@ if (-not $Only) {
 #   채운다. 그 앞에서 심으면 맨바닥 PC 의 첫 설치는 폴더가 아직 없어 못 심고 다음 로그온까지 비어 있다.
 # 폴더가 있을 때만 심는다 — 무엇이든 깔아야 생기는 폴더다. 걷는 손은 없다 — 같은 자리를 다른 설치나 사람이 넣었을 수 있다.
 # 고른 CLI 가운데 winget 이 PATH 에 안 심는 것(`$Clis` 의 `PathDir` · LibreOffice)도 같은 손으로 심는다 — 「CLI」 걸음이 깔아야 그 폴더가 선다.
+# 남기는 이름 — `$PipUser`
+function Add-CommandDirsToPath {
 $PipUser = Measure-PipUserScripts
 if ($PipUser.State -eq 'unmeasured') { Add-UnmeasuredStep 'pip 사용자 폴더' $PipUser.Probe '사용자 PATH 에 추가하지 않음' $PipUser.Why }
 foreach ($ud in @(@{ Label = 'npm 전역 폴더'; Dir = $NpmGlobalDir; What = 'npm 으로 설치한 CLI 를' },
@@ -1689,11 +1766,15 @@ foreach ($ud in @(@{ Label = 'npm 전역 폴더'; Dir = $NpmGlobalDir; What = 'n
     }
   }
 }
+}
+. Add-CommandDirsToPath
 # PowerShell 의 스크립트 실행 — npm 은 명령마다(`npm` 자신도) `.ps1` 껍데기를 깔고 PowerShell 은 그것을 먼저 집어, 실행 정책이 막는 PC 의
 #   새 터미널(VS Code 의 기본 터미널 포함)에서는 깔린 CLI 가 「스크립트를 실행할 수 없으므로」로 진다(claude-config 결정
 #   0177). 정책이 Restricted(다 비어 윈도 기본값인 판 포함)면 **현재 사용자 범위만** RemoteSigned 로 올린다 — 이 PC 에서 생긴 스크립트는
 #   돌고 내려받은 스크립트는 서명을 그대로 묻는다. 그룹 정책이 쥔 값과 사람이 고른 AllSigned 는 안 바꾸고 알린다 — 끝 검증이 그 칸을
 #   [X] 로 든다. 걷는 손은 없다 — 사람이 그 뒤에 고른 값과 갈라 낼 수 없다(배포본 UNINSTALL 이 되돌리는 명령을 든다).
+# 남기는 이름 — 없음
+function Set-ShellScriptPolicy {
 $psPolicy = Get-ShellScriptPolicy
 if ($psPolicy.State -ne 'yes') {
   Add-UnmeasuredStep 'PowerShell 스크립트 실행' $psPolicy.Probe '실행 정책을 바꾸지 않음' $psPolicy.Why
@@ -1712,6 +1793,8 @@ if ($psPolicy.State -ne 'yes') {
 } else {
   Write-Host "  PowerShell 스크립트 실행 — 이미 허용됨 ($($psPolicy.Value) · $($psPolicy.Scope))"
 }
+}
+. Set-ShellScriptPolicy
 
 # ── 바탕화면·시작 메뉴 아이콘 ───────────────────────────────────────────────────
 # ⚠ **가리키는 곳은 판에 안 매인 한 자리(`…\Claude Code Setup\Setup.exe`)다** — 판마다 제 폴더(`…\Claude Code Setup\<판>\`)를
@@ -1720,6 +1803,8 @@ if ($psPolicy.State -ne 'yes') {
 #   깨진다.
 # `Setup.exe` 가 없으면 건너뛴다 — `install.cmd` 로 직접 들어온 갈래에는 그 파일이 없다. 진 것도 실패로 세지 않는다 — 바로가기는
 #   덤이라 빨강으로 세면 멀쩡히 깔린 기계가 빨갛게 보고된다(「연다」 칸과 같은 까닭).
+# 남기는 이름 — 없음
+function New-SetupShortcuts {
 $launcher = Join-Path $RecordRoot 'Setup.exe'
 if (Test-Path -LiteralPath $launcher) {
   Write-Host ''
@@ -1756,6 +1841,8 @@ if (Test-Path -LiteralPath $launcher) {
   if ($made.Count) { Write-Host ("    " + ($made -join ' · ') + " — 바로 가기 만듦 · 다음에는 이것을 실행하면 됩니다") -ForegroundColor Green }
   else { Write-Host '    ! 바로 가기를 만들지 못함 — 설치에는 지장 없음' -ForegroundColor Yellow }
 }
+}
+. New-SetupShortcuts
 
 # ── VS Code 바탕화면 아이콘 — VS Code 가 주 무대인 자리(`Test-VsCodeRequired` · 사내)에만 ──
 #   winget 의 조용한 설치는 VS Code 설치본의 기본 칸만 켜고, 바탕화면 아이콘은 기본이 꺼져 있어 안 생긴다. 회사가 미리 깐 VS Code
@@ -1763,6 +1850,8 @@ if (Test-Path -LiteralPath $launcher) {
 #   내 바탕화면이나 공용 바탕화면에 그 `Code.exe` 를 가리키는 바로가기가 이미 있으면 안 만든다 — 이름이 아니라 가리키는 곳으로 가린다
 #   (사람이 이름을 바꿨거나 VS Code 설치본이 공용 자리에 둔 것도 겹치지 않게). 비영속 VDI 는 로그온 자동 실행이 다시 세운다.
 #   진 것은 실패로 세지 않는다 — 위 아이콘과 같은 덤이다.
+# 남기는 이름 — 없음
+function New-VsCodeShortcut {
 if (-not $NoVsCode -and (Test-VsCodeRequired $site)) {
   $vs = Find-VSCode
   $desk = [Environment]::GetFolderPath('Desktop')
@@ -1787,6 +1876,8 @@ if (-not $NoVsCode -and (Test-VsCodeRequired $site)) {
     } catch { Write-Host '    ! VS Code 바탕화면 바로 가기를 만들지 못함 — 설치에는 지장 없음' -ForegroundColor Yellow }
   }
 }
+}
+. New-VsCodeShortcut
 
 # ── 부팅 시 자동 실행 (작업 스케줄러) ─────────────────────────────────────────
 # **로그온할 때와 밤마다 이 몸통을 다시 돌린다** — 깔린 것을 최신으로 올리고 환경을 다시 맞춘다. 둘 다 창 없이
@@ -1837,6 +1928,9 @@ function Read-AutoRunTemplate([string]$Name) {
 if ($null -ne $wantAutoRun) {
   Write-Host ''
   if ($wantAutoRun) {
+    # 자동 실행 몸통 · 진행 창 파일을 쓰고 지난 설치의 자리를 적는다
+    # 남기는 이름 — `$autoScript` · `$setupRoot`
+    function Write-AutoRunFiles {
     $setupRoot = $RecordRoot
     if (-not (Test-Path -LiteralPath $setupRoot)) { New-Item -ItemType Directory -Path $setupRoot -Force | Out-Null }
     # 거는 판은 끈 기록을 지운다 — 사람이 다시 켰다(깃발 없는 판이 여기 오는 것도 작업이 서 있거나 기록이 없을 때뿐이다).
@@ -1864,6 +1958,8 @@ if ($null -ne $wantAutoRun) {
       Remove-Item -LiteralPath $AutoRunSiteRecord -Force -ErrorAction SilentlyContinue
       Write-Host "  ! 이번 설치의 네트워크 환경을 기록하지 못함 — $(Say-Why $_) (야간 자동 실행은 다음 설치 때까지 건너뜀)" -ForegroundColor Yellow
     }
+    }
+    . Write-AutoRunFiles
 
     # 두 작업 다 사용자 권한 그대로 돈다(`Interactive` · 승격 없음) — 사람이 로그온해 있을 때만 서고, 잠긴 세션에서도 선다.
     # 한 작업이 아직 돌고 있으면 그 작업의 새 회차는 안 뜬다(`IgnoreNew`). 두 작업이 겹치면 몸통의 가드가 가른다.
@@ -1879,6 +1975,8 @@ if ($null -ne $wantAutoRun) {
     #   읽었으면(백신 · 백업의 잠금, 다시 쓰는 중) 걷지 않고 진 것으로 남기고 나간다 — 멀쩡한 PC 의 밤 작업이 저절로 사라지면 안 된다.
     # 알려진 한계 — 이 문지기 뒤에 기존 설치본 몸통이 놓이면 로그온 회차는 그 판의 꼴로 돈다 — 진행 창 앞의 판은 큰 기록 창을, 그것도 모르는 판은 머리 없는 콘솔에서 창 없이. 기존 설치본
     #   설치기는 로그온 작업을 제 꼴로 다시 걸므로 그 판을 다시 누른 PC 에서는 안 생긴다.
+    # 남기는 이름 — `$gateOk`
+    function Write-AutoRunGate {
     $gateOk = $false
     try {
       $gateText = Read-AutoRunTemplate 'gate.ps1'
@@ -1889,12 +1987,16 @@ if ($null -ne $wantAutoRun) {
     } catch {
       Write-Host "  ! 자동 실행 시작 스크립트를 저장하지 못함 — $(Say-Why $_)" -ForegroundColor Yellow
     }
+    }
+    . Write-AutoRunGate
 
     # 창 없이 띄운다 — 머리 없는 콘솔(`conhost --headless`)은 창을 안 만든다. `powershell -WindowStyle Hidden` 은 기본 터미널이
     #   Windows Terminal 인 PC 에서 창을 잠깐 띄운 뒤 작업 표시줄에 남는다. 이 PC 의 conhost 가 그 깃발을 아는지는 이름이 아니라
     #   **돌려서** 본다 — 그 아래 자식이 파일을 쓰면 안다. 모르면 로그온 작업은 지금까지의 보이는 콘솔로, 밤 작업은
     #   `-WindowStyle Hidden` 으로 간다(창이 잠깐 보일 수 있다). 밤 회차는 시험을 안 돌린다 — 그 깃발을 모르는 conhost 는 시험
     #   중에 창을 띄울 수 있다. 지금 걸린 밤 작업의 꼴을 그대로 잇는다.
+    # 남기는 이름 — `$gateArgs` · `$headless`
+    function Test-HeadlessConhost {
     $headless = $false
     $hf = Join-Path ([IO.Path]::GetTempPath()) "paisetup-headless-$PID.txt"
     $hc = Join-Path ([IO.Path]::GetTempPath()) "paisetup-headless-$PID.ps1"
@@ -1917,7 +2019,12 @@ if ($null -ne $wantAutoRun) {
     } catch { $headless = $false } finally { Remove-Item -LiteralPath $hf, $hc -Force -ErrorAction SilentlyContinue }
     $headless = $headless -and $gateOk
     $gateArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $setupRoot $AutoRunGate)`""
+    }
+    . Test-HeadlessConhost
 
+    # 로그온 · 야간 자동 실행 작업을 건다
+    # 남기는 이름 — 없음
+    function Register-AutoRunTasks {
     try {
       $action = if ($headless) {
         New-ScheduledTaskAction -Execute $conhost -Argument "--headless `"$psExe`" $gateArgs"
@@ -1952,10 +2059,14 @@ if ($null -ne $wantAutoRun) {
     } catch {
       Write-Host "  ! 야간 자동 실행 스케줄러 등록 실패 — $(Say-Why $_)" -ForegroundColor Yellow
     }
+    }
+    . Register-AutoRunTasks
 
     # 로그온 EP 로그인 창(파일 머리의 `$AutoRunEpTaskName`)은 걸지 않고, 기존 설치본이 걸어 둔 것이 있으면 걷는다 — 로그온마다 평소 Edge 를
     #   디버깅 포트로 띄우면 그 포트로 뜬 Edge 와 같이 못 도는 앱이 그날 안 된다. 포트는 사내 앱 스킬이 대화에서 세션이 필요할 때
     #   스킬 ep-login 으로 연다.
+    # 남기는 이름 — 없음
+    function Remove-EpLoginTask {
     try {
       if (Test-AutoRunTask $AutoRunEpTaskName) {
         Unregister-ScheduledTask -TaskName $AutoRunEpTaskName -Confirm:$false -ErrorAction Stop
@@ -1964,7 +2075,12 @@ if ($null -ne $wantAutoRun) {
     } catch {
       Write-Host "  ! 로그온 EP 로그인 창 스케줄러 등록 해제 실패 — $(Say-Why $_)" -ForegroundColor Yellow
     }
+    }
+    . Remove-EpLoginTask
   } else {
+    # 자동 실행을 끄는 판 — 작업 · 파일을 걷고 사람이 끈 기록을 적는다
+    # 남기는 이름 — 없음
+    function Unregister-AutoRun {
     $gone = @(Remove-AutoRunTasks)
     if ($gone) {
       # 걷으면 저것이 쓰던 파일도 같이 걷는다 — 남겨 두면 다음에 켤 때 지난 회차의 표지(「오늘 끝났다」 · 지난 자리)를 물려받는다.
@@ -1989,6 +2105,8 @@ if ($null -ne $wantAutoRun) {
         Write-Host "  ! 끈 설정을 저장하지 못함 — $(Say-Why $_) (다음 설치 창에서 자동 실행이 켜진 상태로 보일 수 있음)" -ForegroundColor Yellow
       }
     }
+    }
+    . Unregister-AutoRun
   }
 } elseif ($autoKeptOff) {
   Write-Host ''
@@ -2005,6 +2123,8 @@ if ($null -ne $wantAutoRun) {
 #   · 안 섰다 — 로그인 CLI 가 아직 기다리는 중이면 「브라우저에서 마치면 그대로 적용된다」, 끝났으면 손으로 칠 명령이다. 둘 다 노란
 #     줄이고 실패로 안 센다 — 로그인은 사람이 안 눌러도 되는 자리다
 # 「마무리」 칸의 마지막 문장이다 — 그 칸의 경계(`Write-StepFault`)가 받고, 칸 밖에 문장을 두지 않는다(검증 앞까지가 한 칸이다).
+# 남기는 이름 — 없음
+function Write-ClaudeLoginResult {
 if ($script:ClaudeLogin) {
   Write-Host ''
   Write-Host '  Claude 구독 로그인' -ForegroundColor Cyan
@@ -2020,6 +2140,8 @@ if ($script:ClaudeLogin) {
     Write-Host '  ! 아직 로그인되지 않음 — 새 터미널에서 claude auth login 을 실행하세요' -ForegroundColor Yellow
   }
 }
+}
+. Write-ClaudeLoginResult
 } catch { Write-StepFault $_ '마무리' } finally {
 # ── 「CLI」 걸음이 숨은 자식으로 띄운 CLI 의 나머지를 거둔다 — **검증 앞의 정한 자리다** ──────────────────
 # 폴더를 심지 않는 행(`$cliBackLate` — 지금 표의 `Back` 행은 다 폴더를 심어 비어 있다)은 끝 검증이 그 명령을 처음 부르므로 여기까지 겹쳐 돌린다 — 사내 회선에서 오래
@@ -2053,6 +2175,9 @@ $hasCode = ($codeRuns -eq 'yes')
 # 명령 칸은 이 창에서 서나에 더해 새 터미널에서 서나를 잰다(`Measure-NewShellCommand`) — 그 판정이 읽는 실행 정책을 한 번 읽는다.
 $psNow = Get-ShellScriptPolicy
 if (Test-StepOn 'programs', 'extensions', 'cli') {  # 칸 문 「프로그램 · 확장 · CLI」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
+# VS Code · 확장 · 주소 열기 동의를 다시 잰다
+# 남기는 이름 — `$script:ProbeLaunch`
+function Measure-VsCodeChecks {
 $extList = @()
 # 깔린 확장 목록도 울타리 안에서 묻는다(`$ExtListCap`) — 못 읽었으면(넘김 · 0 아닌 값) 고른 확장 칸이 다 그 물음 하나에 걸린 「못 쟀다」다
 #   (못 읽은 목록은 빈 목록이 아니다 —).
@@ -2093,10 +2218,14 @@ if (-not $NoVsCode) {
     foreach ($x in @($ExtPicks | Where-Object { $_.Settings })) { Add-Check (Get-VsCodeSettingsCheck (Get-VsCodeUserSettings) $x.Label $x.Settings) }
   }
 }
+}
+. Measure-VsCodeChecks
 # npm 으로 깐 CLI 는 「CLI」 걸음과 같은 자(npm 의 기록)로 잰다 — 띄우지 않고 기록은 한 번에 읽는다
 #   . winget CLI 는 이름이 서나를 띄워 잰다. 섰으면 새 터미널에서 그 이름이 서나를 잰다 — 기록에
 #   있거나 이 창에서 도는 것은 새 터미널에서 불린다는 말이 아니다. 자리표시인지 못 쟀으면 그 칸은 「못 쟀다」고 새 터미널에서도 안
 #   띄운다 — 자리표시일 수 있는 것을 띄우면 16비트 창이 사람을 기다린다(`Measure-NpmNativeStub`).
+# 남기는 이름 — 없음
+function Measure-CliChecks {
 $npmCheckPkgs = @($CliPicks | Where-Object { $_.Via -ne 'winget' } | ForEach-Object { $_.Pkg })
 $npmCheckRecs = if ($npmCheckPkgs.Count) { Measure-NpmGlobal $npmCheckPkgs } else { @{} }
 foreach ($c in $CliPicks) {
@@ -2123,6 +2252,8 @@ foreach ($c in $CliPicks) {
   elseif ($cliRuns -ne 'yes')    { Add-Check @{ Name = $c.Label; Ok = $false } }
   else                           { Add-Check (New-NewShellRow $c.Label (Measure-NewShellCommand $c.Cmd $cliArg $psNow)) }
 }
+}
+. Measure-CliChecks
 # 공용 프로그램(Node · Git · Python · gh) — 「프로그램」 걸음이 깔거나 있던 것으로 지나간 것이 새 터미널에서 서나. 이 창은
 #   보험 PATH 로 이름을 집어 「있음」으로 지나가지만, 훅은 새 창의 PATH 로 `python` 을 부르고 못 찾으면 조용히 안 돈다. VS Code 는 위
 #   칸이 든다. 안 까는 판은 안 잰다(`Get-AppSkip`) · 이 창에서도 안 잡히면 「프로그램」 걸음이 이미 말했다.
@@ -2141,6 +2272,8 @@ if (Test-StepOn 'assets') {  # 칸 문 「공용 자산」 — 그 값을 지은
 #   까는 스킬은 아래에서 이름마다 잰다.
 # 임자는 지금 다시 묻는다(`Get-OwnedHome`) — 「공용 자산」 걸음의 답은 그때의 것이다. 맨바닥 판은 그때 저장소가 없어 동봉본을 깔았고,
 #   그 뒤 「설정 저장소」 걸음이 받은 저장소의 배포가 같은 자리를 저장소 판으로 덮었다 — 그 답으로 견주면 멀쩡한 자리가 [X] 다.
+# 남기는 이름 — 없음
+function Measure-AssetChecks {
 $homeOwnersNow = (Get-OwnedHome $ownerBash $ownerFinder $configRepoUrls $configRepoRoot).Map
 foreach ($a in $envAssets) {
   if (-not (Test-Path -LiteralPath $a.From)) { continue }
@@ -2191,6 +2324,8 @@ foreach ($a in $envAssets) {
   }
   Add-Check (New-CountCheck $a.Name $a.From $a.To)
 }
+}
+. Measure-AssetChecks
 }  # 칸 문 「공용 자산」
 if (Test-StepOn 'tools') {  # 칸 문 「Claude 훅」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 # ── Claude 훅 — **놓았다는 초록과 섰다는 것은 다른 명제다** ──────────────────────────
@@ -2207,6 +2342,8 @@ if (Test-StepOn 'tools') {  # 칸 문 「Claude 훅」 — 그 값을 지은 걸
 #   껍데기와 그것이 제 변수로 부르는 곁 파일(주석 밖 `"$<변수>/<이름>"`)이다 — 손(`tool-homes.py`)이 등록을 짓고 층에 싣는 것과 같은
 #   자다(꼴은 표 `tool-homes.conf` 의 hook 꼴). 적어 둔 목록은 원본에 훅이 는 날 안 따라와, 심긴 훅이 끝 검증에 없다.
 #   껍데기를 하나도 못 찾으면 그것이 [X] 다 — 빈 목록을 초록으로 지나가지 않는다.
+# 남기는 이름 — 없음
+function Measure-ClaudeHookChecks {
 if ($hostClaude) {
   $gc = $null; $gcWhy = ''
   try { $gc = Get-Content -LiteralPath $homeCfg -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $gcWhy = '홈 설정을 읽지 못함' }
@@ -2245,6 +2382,8 @@ if ($hostClaude) {
                   Ok = ($bad.Count -eq 0) }
   }
 }
+}
+. Measure-ClaudeHookChecks
 }  # 칸 문 「Claude 훅」
 if (Test-StepOn 'keys') {  # 칸 문 「워드의 PDF 안내」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 # 워드의 PDF 변환 안내 — 「키와 값」 걸음이 읽은 판 목록 그대로 되읽는다. 워드가 없으면 줄이 없다.
@@ -2253,6 +2392,8 @@ if ($wordCheck) { Add-Check $wordCheck }
 }  # 칸 문 「워드의 PDF 안내」
 if (Test-StepOn 'home') {  # 칸 문 「Claude 홈 설정」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 # WebFetch 검증 건너뛰기 — 사내에서만 잰다. 위 심는 칸의 「켰다」는 메모리의 객체를 고쳤다는 말이라 되읽는다.
+# 남기는 이름 — 없음
+function Measure-HomeSettingChecks {
 if ($inside) {
   $skipSet = $false
   try { $skipSet = ((Get-Content -LiteralPath $homeCfg -Raw -Encoding UTF8 | ConvertFrom-Json).skipWebFetchPreflight -eq $true) } catch { }
@@ -2280,6 +2421,8 @@ foreach ($p in @($ClaudeHomePlants | Where-Object { $_.Want })) {
     Add-Check @{ Name = "$($p.Label) (홈 settings.json 의 $slot = $pvShow)"; Ok = ($null -ne $pv) }
   }
 }
+}
+. Measure-HomeSettingChecks
 }  # 칸 문 「Claude 홈 설정」
 if (Test-StepOn 'tools') {  # 칸 문 「묻지 않고 돌기」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 # 묻지 않고 돌기 — 「도구별 홈」의 표(`$ToolAutoRun`)에서 이번에 심을 것을 파일에서 되읽는다.
@@ -2291,6 +2434,8 @@ Add-Check @(Get-PlantLedgerChecks (Read-PlantLedger $ClaudePlantLedger) $userEnv
 if (Test-StepOn 'keys') {  # 칸 문 「맡기기 값」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 # agy 묶음 — 맡기기(모델 값). 심는 조건 그대로 잰다(위 `$wantAgyDelegate` 곁말). agy 설정 둘은 손의 `check` 가 잰다.
 # ⚠ 맡기기 모델 표를 못 읽은 판은 [X] 다 — 견줄 값이 비어 그대로 재면 빈 목록이 [O] 로 찍힌다.
+# 남기는 이름 — 없음
+function Measure-DelegationChecks {
 if ($wantAgyDelegate) {
   Add-Check @{ Name = $(if ($ModelTable.Why) { 'agy 모델 (위임 모델 표를 읽지 못함)' } else { "agy 모델 ($($AgyModelVars.Keys -join ' · '))" })
                 Ok = ((-not $ModelTable.Why) -and
@@ -2301,9 +2446,13 @@ if ($wantCcBg) {
   Add-Check @{ Name = "Codex · Copilot 위임 값 ($($CcBgVars.Keys -join ' · '))"
                 Ok = (@($CcBgVars.Keys | Where-Object { $userEnv[$_] -ne $CcBgVars[$_] }).Count -eq 0) }
 }
+}
+. Measure-DelegationChecks
 }  # 칸 문 「맡기기 값」
 if (Test-StepOn 'tools') {  # 칸 문 「도구 훅」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 # Codex 훅 — 부품(설정 저장소 씨앗) · config.toml 배선 · Codex 가 읽은 신뢰. Codex 를 골랐을 때만 잰다.
+# 남기는 이름 — 없음
+function Measure-CodexHookChecks {
 if ($PickKeys -contains 'codex') {
   $codexHookText = ''
   if (Test-Path -LiteralPath $CodexCfg) {
@@ -2355,9 +2504,13 @@ if ($PickKeys -contains 'codex') {
     }
   }
 }
+}
+. Measure-CodexHookChecks
 # 칸 없이 까는 스킬 — 제작자 칸에 안 든 도구의 홈만 잰다(칸에 든 홈은 손의 `check` 가 잰다). 까는 칸과 같은 목록
 #   (`Get-FreeSkillNames`)으로 잰다 — 따로 지으면 까는 것과 재는 것이 갈린다. 스킬마다 짐의 그 스킬과 파일 묶음 · 바이트가 같은가를
 #   잰다(거울 — `Compare-AssetTree`) — SKILL.md 가 있나만 보면 짐에서 빠진 파일이 남은 판이 초록이다.
+# 남기는 이름 — 없음
+function Measure-FreeSkillChecks {
 foreach ($t in $FreeSkillHomes.Keys) {
   $fh = $FreeSkillHomes[$t]
   $freeWant = @(Get-FreeSkillNames $t)
@@ -2372,7 +2525,11 @@ foreach ($t in $FreeSkillHomes.Keys) {
   Add-Check (New-AssetRow "기본 설치 스킬 — $($fh.Label) ($($freeWant -join ' · ')$(if ($freeBad.Count) { ' · 불일치: ' + ($freeBad -join ' · ') })$(if ($freeUnreadSay.Count) { ' · ' + ($freeUnreadSay -join ' · ') }))" `
                ($freeBad.Count -eq 0 -and -not $freeUnread.Count) ($freeBad.Count -gt 0) $freeUnread)
 }
+}
+. Measure-FreeSkillChecks
 # agy — 훅 셋이 우리 어댑터로 걸렸나 (컨텍스트 알림은)
+# 남기는 이름 — 없음
+function Measure-AgyHookChecks {
 if ($hostAgy) {
   $agyHooksNow = $null
   try { $agyHooksNow = Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.gemini\config\hooks.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
@@ -2412,11 +2569,15 @@ if ($hostAgy) {
   Add-Check @{ Name = 'agy 훅 배선 (~/.gemini/config/hooks.json 의 PreToolUse · PostToolUse · PreInvocation · agy 와 같은 방식으로 실행해 확인)'
                 Ok = ($agyWired.Count -eq 3 -and $agyRan.Count -eq 3) }
 }
+}
+. Measure-AgyHookChecks
 # Copilot 묶음 — 훅 · 스킬 설명 한도. 심는 조건 그대로(고른 판만) 잰다.
 # 훅 — 이벤트마다 우리 항목(인자에 `copilot-hooks.py` 가 선 것)이 꼭 하나고, 그 등록이 부르는 해석기와 어댑터가 디스크에 있나. 등록은
 #   `cmd.exe` 가 둘 다 있을 때만 띄우고 진 끝도 0 으로 바꿔(어댑터 머리말 「재다 져도 막지 않는다」) 빠진 것은 훅이 말없이 안 돈 채로
 #   남는다 — 그래서 돌려 보지 않고 경로를 잰다. 이벤트 셋은 어댑터의 배선 표(`EVENTS`)와 짝이다. 부품 줄은 어댑터가 곁에서 불러 쓰는
 #   파일이고, 목록은 어댑터 머리의 파일 이름 줄(`<이름> = '<파일>.py'`)에서 짓는다 — 몸통 하나가 빠지면 그 판정만 말없이 진다.
+# 남기는 이름 — 없음
+function Measure-CopilotChecks {
 if ($PickKeys -contains 'copilot') {
   $cpEvents = @('preToolUse', 'postToolUse', 'userPromptSubmitted')
   $cpNow = $null; $cpWhy = ''
@@ -2454,6 +2615,8 @@ if ($PickKeys -contains 'copilot') {
   $cpBudgetSay = if (-not $cpBudget) { '없음' } elseif ($cpBudget -ceq $cpBudgetWant) { $cpBudget } else { "$cpBudget · 사용자가 정한 값이라 덮어쓰지 않음" }
   Add-Check @{ Name = "Copilot 스킬 설명 한도 (사용자 환경 SKILL_CHAR_BUDGET = $cpBudgetSay)"; Ok = [bool]$cpBudget }
 }
+}
+. Measure-CopilotChecks
 }  # 칸 문 「도구 훅」
 if (-not $Only) {  # 칸 문 「고른 도구 값」 — 설치 전체에서만 잰다 · 걷어내기는 끝에 이 값들을 걷는다
 # 고른 도구 값 · 고른 제품 값 — 손 · 설정 저장소의 배포 · 세션 훅이 읽는다
@@ -2468,6 +2631,8 @@ Add-Check @{ Name = "네트워크 환경 값 (PAISETUP_SITE = $ModelSite)"
 if (Test-StepOn 'repo') {  # 칸 문 「작업 폴더 값」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 # 작업 폴더 값 — 보고 창의 여는 손 · 맡긴 일을 띄우는 손이 작업 폴더를 이 값으로 안다. 바라는 값은 「설정 저장소」 걸음이 정한 작업 폴더다
 #   (`Set-WorkDirVar`) — 그 걸음이 작업 폴더를 정하기 전에 멎었으면(`$script:WorkDir` 가 없다) 무엇이어야 하는지 몰라 진 칸이다.
+# 남기는 이름 — 없음
+function Measure-WorkDirCheck {
 $workNow = [Environment]::GetEnvironmentVariable($WorkDirVar, 'User')
 if ($null -eq $script:WorkDir) {
   Add-Check @{ Name = "작업 폴더 값 ($WorkDirVar — 「$(Get-StepTitle 'repo')」 단계가 중단되어 정하지 못함)"; Ok = $false }
@@ -2479,6 +2644,8 @@ if ($null -eq $script:WorkDir) {
 } else {
   Add-Check @{ Name = "작업 폴더 값 ($WorkDirVar — 작업 폴더를 만들지 않아 $(if ($workNow) { "설치기가 넣지 않은 값을 그대로 둠: $workNow" } else { '비워 둠' }))"; Ok = $true }
 }
+}
+. Measure-WorkDirCheck
 }  # 칸 문 「작업 폴더 값」
 if (Test-StepOn 'tools') {  # 칸 문 「규범 · 브라우저 MCP」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 # 규범 · 룰 · 에이전트 · 스킬 — 손의 `check` 한 번. 「설정 저장소」 걸음의 배포가 개인 층을 채웠으면 그 층의
@@ -2499,6 +2666,9 @@ if ($browserMcpOn.Count -and $browserMcpPython -eq 'yes' -and -not $browserMcpSk
 #   몸통이 없을 때 키가 안 심긴 채 초록으로 끝난다.
 if (Test-StepOn 'keys', 'site') {  # 칸 문 「게이트웨이 값 · 회사 연결」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 if ($useGateway) {
+  # 게이트웨이를 쓰는 자리의 값 · 키 사본 · 회사 설정을 다시 잰다
+  # 남기는 이름 — 없음
+  function Measure-GatewayChecks {
   foreach ($v in $Vars) {
     if (-not $v.Gateway) { continue }
     Add-Check @{ Name = $v.Name; Ok = [bool]$userEnv[$v.Name] }
@@ -2537,12 +2707,16 @@ if ($useGateway) {
     else                            { Add-Check @{ Name = "Codex config.toml ($cmWhy)"; Ok = $cmOk } }
   }
   if ($wantAgy)    { Add-Check @{ Name = '안티그래비티 settings.json'; Ok = (Test-Path -LiteralPath $AgyCfg) } }
+  }
+  . Measure-GatewayChecks
   # ⚠ **프록시는 「떠 있나」와 「문을 여나」를 따로 잰다** — 떠 있는 것만 보면 보정이 안 도는 판이 초록이 된다. 문은 assistant 로
   #   끝나는 본문을 프록시 너머로 보내 200 이 오는가로 잰다 — 이 게이트웨이가 Opus 5 에서 그 본문을 400 으로 거절하는 것이 프록시가
   #   있는 까닭이라, 짧은 답이 오나가 아니라 그 400 이 사라졌나를 묻는다. 모델 이름은 그 결함의 이름이다. 429(한도)는
   #   게이트웨이가 prefill 을 판정하기 전에 돌려보낸 것이라 [?] 다.
   # 떠 있나는 판까지 견준다 — 떴나만 보면 기존 설치본이 그 포트를 쥔 PC 가 초록이 된다. 견줄 판은 실행 폴더의 파일이다(감시 작업이 다음에
   #   띄울 것).
+  # 남기는 이름 — 없음
+  function Measure-ProxyChecks {
   if ($wantProxy -and $proxyHealthUrl) {
     $h = Get-ProxyHealth $proxyHealthUrl
     $hName = '로컬 프록시 (/health)'
@@ -2586,7 +2760,12 @@ if ($useGateway) {
     $taskOk = ($taskArgs -and ($taskArgs -notlike '*WindowsApps\pythonw.exe*'))
     Add-Check @{ Name = "와치독 감시 등록 (실행형 인터프리터 경로)"; Ok = [bool]$taskOk }
   }
+  }
+  . Measure-ProxyChecks
 } else {
+  # 게이트웨이를 안 쓰는 자리에 남은 값이 없나를 잰다
+  # 남기는 이름 — 없음
+  function Measure-OffGatewayChecks {
   Write-Host '  (게이트웨이 사용 안 함 — 구독 계정 로그인으로 사용)'
   # ⚠ **안 쓰기로 한 자리에서는 「없나」를 잰다** — 안 재면 사내에서 한 번 깐 기계에 남은 값이 검증을 지나가고, 화면은 전부 [O]
   #   인데 CLI 는 닿지 않는 루프백으로 나간다(「사외로 간 자리의 사내 잔재」 칸).
@@ -2603,6 +2782,8 @@ if ($useGateway) {
     if (-not (Test-ProxyValue $fromFile[$k])) { continue }
     Add-Check @{ Name = "$k — 프록시 주소 없음 (사외)"; Ok = (-not (Test-ProxyValue $userEnv[$k])) }
   }
+  }
+  . Measure-OffGatewayChecks
 }
 }  # 칸 문 「게이트웨이 값 · 회사 연결」
 # Codex · 안티그래비티 — 이 판이 회사 키로 안 세우는 도구에 사내에서 심은 회사 연결이 걷혔나(「사내 연결」의 「안 세우는 도구」 칸 —
@@ -2611,6 +2792,9 @@ if ($useGateway) {
 #   API 키 갈래로 둔 `modelProvider` 도 [O] 다. 파일이 없으면 칸을 안 세운다. python 을 못 쟀으면 [?], 병합기나 python 이 안 서면 [X]
 #   다(사내 칸과 같은 자).
 if (Test-StepOn 'site') {  # 칸 문 「안 세우는 회사 연결」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
+# 안 세우는 회사 연결이 남지 않았나를 잰다
+# 남기는 이름 — 없음
+function Measure-OffLinkChecks {
 if (-not ($wantNeed['codex'] -and $wantNeed['gemini'])) {   # 둘 가운데 하나라도 회사 키로 안 세운다
   if ((-not $wantNeed['codex']) -and $codexTpl -and (Test-Path -LiteralPath $CodexCfg -PathType Leaf)) {
     $ocPython = if (Test-Path -LiteralPath $CodexCfgMerge) { Measure-Runs 'python' '--version' } else { '' }
@@ -2644,11 +2828,15 @@ if (-not ($wantNeed['codex'] -and $wantNeed['gemini'])) {   # 둘 가운데 하�
     Add-Check @{ Name = "안티그래비티 settings.json ($OffLinkWhy — $oaWhy)"; Ok = $oaOk }
   }
 }
+}
+. Measure-OffLinkChecks
 }  # 칸 문 「안 세우는 회사 연결」
 if (-not $Only) {  # 칸 문 「새 터미널의 PATH」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 # npm 전역 자리 — 새 터미널이 볼 PATH(기계 · 사용자)에 섰나. 이 창의 PATH 는 배선이 태워 늘
 #   서 있으므로 검증 칸 머리대로 레지스트리를 읽는다. 자리는 npm 에 물은 값이고, 못 물었으면 물러선 값을 재지 않고 「못 쟀다」다.
 #   npm 으로 까는 CLI 를 골랐을 때만 잰다.
+# 남기는 이름 — 없음
+function Measure-NewShellPathChecks {
 if (@($CliPicks | Where-Object { $_.Via -ne 'winget' }).Count) {
   if ($script:NpmGlobalAsk.State -ne 'asked') {
     Add-Check @{ Name = 'npm 전역 폴더 — 새 터미널의 PATH'; State = 'unmeasured'; Probe = $script:NpmGlobalAsk.Probe; Why = $script:NpmGlobalAsk.Why }
@@ -2666,9 +2854,13 @@ if ($PipUser.Dir -and (Test-Path -LiteralPath $PipUser.Dir)) {
 foreach ($pd in @($CliPicks | Where-Object { $_.PathDir -and (Test-Path -LiteralPath $_.PathDir) })) {
   Add-Check @{ Name = "$($pd.Label) 폴더 — 새 터미널의 PATH ($($pd.PathDir))"; Ok = (Test-NewShellPathHas $pd.PathDir) }
 }
+}
+. Measure-NewShellPathChecks
 }  # 칸 문 「새 터미널의 PATH」
 if (Test-StepOn 'programs') {  # 칸 문 「VC++ 런타임」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 # VC++ 런타임 — 「프로그램」 걸음과 같은 문 · 같은 자(파일의 판)로 문턱 위인가를 잰다.
+# 남기는 이름 — 없음
+function Measure-VcRuntimeCheck {
 if ($wantVcRuntime) {
   $vcNow = Measure-VcRuntime
   if ($vcNow.State -eq 'unmeasured') {
@@ -2679,6 +2871,8 @@ if ($wantVcRuntime) {
                   Ok = [bool]($vcNow.State -eq 'yes' -and [version]$vcNow.Ver -ge $VcRuntimeMin) }
   }
 }
+}
+. Measure-VcRuntimeCheck
 }  # 칸 문 「VC++ 런타임」
 if (-not $Only) {  # 칸 문 「자동 실행」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 if ($wantAutoRun -eq $true) {
@@ -2691,6 +2885,8 @@ if (Test-StepOn 'tools', 'repo') {  # 칸 문 「규범 · 룰 · 스킬의 출�
 # 규범 · 룰 · 스킬이 어디서 와 어느 홈에 갔나 — 제작자 칸은 저장소 칸 하나로 뜻이 바뀌어(비면 설치 묶음의 제작자 세트, 차면 그
 #   저장소의 배포) 창의 출처 줄이 그것을 말하고, 끝에서도 같은 말을 한 줄로 한다. 판정은 위 칸들
 #   (`PAISETUP_PERSONAL` · 손의 check)이 든다 — 이 줄은 무엇이 돌았나만 말하고 세지 않는다.
+# 남기는 이름 — 없음
+function Write-NormSourceLine {
 $persLabels = @($PersonalTools | Where-Object { $personalOn -contains $_.Tool } | ForEach-Object { $_.Label })
 $persHomes  = ($persLabels -join ' · ') + ' 홈'
 $persRepo   = if ($dest) { Split-Path -Leaf $dest } else { '' }
@@ -2701,9 +2897,13 @@ $persSaid = if (-not $persLabels.Count) { '받을 도구를 선택하지 않아 
             elseif ($configRepoUrls.Count) { "내 저장소를 받았지만 실행할 훅이 없어 $($persHomes)에 설치 패키지의 제작자 세트를 설치함" }
             else { "설치 패키지의 제작자 세트를 $($persHomes)에 설치함" }
 Write-Host "  · 규범 · 룰 · 스킬 — $persSaid"
+}
+. Write-NormSourceLine
 }  # 칸 문 「규범 · 룰 · 스킬의 출처」
 # 안 한 걸음 —못 재서 하지도 건너뛰지도 않은 걸음(`Add-UnmeasuredStep`). 끝 검증에 짝 칸이 없어 여기서 따로 찍는다. 까닭은 걸음이
 #   든 것(`Why` — 넘김 · 종료 값 · 던진 오류)을 그대로 찍는다.
+# 남기는 이름 — 없음
+function Write-UnmeasuredLines {
 foreach ($s in $script:UnmeasuredSteps) {
   Write-Host "  [?] 건너뛴 단계 · $($s.Step) — 확인하지 못함: ``$($s.Probe)`` 이 $($s.Why) $($s.Held)" -ForegroundColor Yellow
   if ($s.Redo) { Write-Host "      새 터미널에서도 오류로 끝나면 프로그램이 손상된 것입니다 — 직접 다시 설치하세요:  $($s.Redo)" -ForegroundColor Yellow }
@@ -2720,6 +2920,8 @@ if ($script:ProbeTimedOut.Count) {
     Write-Host "      · ``$($g.Name)`` — ${gSites}곳 · $($g.Count)번 (제한 시간 ${gCap}초)" -ForegroundColor Yellow
   }
 }
+}
+. Write-UnmeasuredLines
 # gh 로그인 — 설정 저장소를 받는 PC 와 Copilot 을 고른 PC 만 잰다. 그 둘이 이 로그인을 쓴다(개인 쪽 gh · git ·
 #   Copilot CLI). 사내에서 안 내놓는 Copilot 은 `$PickKeys` 에서 이미 빠졌다(제품 표의 `When`).
 # `$checks` 에 안 넣는다 — 무효 · 없음은 노란 줄이다. 다른 기기의 gh 로그인에 밀려 죽은 토큰은 이 설치가 못 세운 것이
@@ -2744,6 +2946,9 @@ if ($repoUrl -or ($PickKeys -contains 'copilot')) {
 $redChecks = @($checks | Where-Object { -not $_.Ok -and -not $_.Advice -and $_.State -ne 'unmeasured' }).Count
 $unmeasuredChecks = @($checks | Where-Object { $_.State -eq 'unmeasured' }).Count + $script:UnmeasuredSteps.Count
 
+# 끝 검증의 셈과 진 것을 요약한다
+# 남기는 이름 — 없음
+function Write-VerifySummary {
 Write-Host ''
 if ($redChecks -gt 0) {
   Write-Host "검증 실패 ${redChecks}개 — 바로 위 [X] 항목입니다" -ForegroundColor Red
@@ -2771,10 +2976,14 @@ if ($Fails.Count -gt 0) {
   }
   Write-Host ''
 }
+}
+. Write-VerifySummary
 # 못 갈고 남은 기존 설치본 훅을 든 저장소(칸에서 받은 것 · 작업 루트에서 찾은 것) — 거기서 세션을 열면 그 훅이 「설정 저장소」 걸음 밖에서 돌아,
 #   판에 따라 홈의 규범 · 룰을 제 사본으로 덮는다. 저장소 설정이 그 훅을 안 걸어도 돈다 — 홈의 SessionStart 훅이 저장소 설정에 안
 #   걸린 저장소 훅을 바로 부른다. 간 저장소와 곁의 설정 저장소 때문에 못 넘긴 저장소는 지금 판 문지기가 서 있어 여기 안 든다.
 # 검증 칸에 넣지 않는다 — 이 실행이 놓은 것은 지금 다 서 있어 [X] 는 거짓이고, 빨강이면 멀쩡한 설치가 빨갛게 끝난다.
+# 남기는 이름 — 없음
+function Write-Leftovers {
 $sessionOld = @(@($oldHooks) + @($scanHooks) | Where-Object { $_ -and -not $_.Current })
 if ($sessionOld.Count) {
   Write-Host "이전 버전 세션 훅이 남은 저장소 — $($sessionOld.Count)개: 그 저장소에서 Claude 세션을 열면 훅이 실행되어 홈의 규범 · 룰을 저장소 사본으로 덮어쓸 수 있습니다" -ForegroundColor Yellow
@@ -2790,6 +2999,8 @@ if (-not $personalAny -and -not $personalByRepo) {
   Write-Host ''
 }
 }  # 칸 문 「제작자 칸 안내」
+}
+. Write-Leftovers
 
 # ── 걷어내기의 마지막 정리 — **끝 검증 뒤다** — 고른 도구 값 · `~/.paisetup` · 설치 폴더는 앞 걸음의 손과 끝 검증이 읽는다 ──────────
 # 칸 경계 밖이라 손이 제 안에서 받는다(`Remove-UninstallLast` 는 지는 자리마다 빨간 줄 · `$Fails` 로 낸다). 진 것은 아래 종료 코드가 센다.
@@ -2862,6 +3073,8 @@ if ($NoLaunch) {
 
   # 열 것을 모은다 — 깔았으면 띄운다. 자리가 아니라 깐 목록(`$script:InstalledAppRows`)에 묻는다 — 사내에서도 깔리는 앱이 있어
   #    자리로 물으면 방금 깐 앱이 안 뜨고 로그만 초록이다.
+  # 남기는 이름 — `$apps`
+  function Find-AppsToOpen {
   $apps = @()
   if ($script:InstalledAppRows.Count) {
     $apps = @(Find-DesktopApps)
@@ -2891,6 +3104,8 @@ if ($NoLaunch) {
       $apps = @($apps) + @($vsc)
     }
   }
+  }
+  . Find-AppsToOpen
 
   $skip = @()
   if (-not $apps) {
@@ -2898,6 +3113,8 @@ if ($NoLaunch) {
   } else {
     # 이번 실행이 깐 Codex 데스크탑 — 로그인이 서 있으면 닫고 심는다(위 `Get-CodexDesktopLogin` 머리말). 닫은 것은 아래 고리가 다시
     #   띄우고, 안 닫은 것은 아래 「이미 실행되었다」 줄로 지나간다. 여기서 진 것은 실패로 안 센다(이 칸의 규율).
+    # 남기는 이름 — 없음
+    function Restart-CodexDesktopForPlant {
     if ($bash) {
       $codexRow = $DesktopApps | Where-Object { $_.Key -eq 'codex' }
       if ($codexRow -and $script:JustInstalledApps.ContainsKey($codexRow.App)) {
@@ -2918,9 +3135,13 @@ if ($NoLaunch) {
         }
       }
     }
+    }
+    . Restart-CodexDesktopForPlant
     # 방금 깐 앱을 인스톨러(스토어 스텁 · Squirrel 등)가 제 손으로 띄우기도 한다 — 또 띄우면 창이 두세 번 뜬다.
     # ⚠ **「방금 깔았다」는 「떠 있다」가 아니다** — 무인 설치(`SilentArgs`)로 깐 갈래는 창을 안 띄우는 것이 정상이라, 깐 것만으로
     #   빼면 로그는 초록인데 화면에는 아무것도 안 뜬다. `Test-AppUp` 으로 정말 떠 있는 것만 빼고, 나머지는 아래 고리가 띄운다.
+    # 남기는 이름 — `$skip`
+    function Skip-SelfLaunched {
     $newlyLaunched = @()
     foreach ($a in $apps) {
       if ($a.App -and $script:JustInstalledApps.ContainsKey($a.App) -and (Test-AppUp $a)) {
@@ -2931,6 +3152,8 @@ if ($NoLaunch) {
       Write-Host ('  ' + ($newlyLaunched -join ' · ') + ' — 설치 후 이미 실행됨') -ForegroundColor Green
       $skip += $newlyLaunched
     }
+    }
+    . Skip-SelfLaunched
 
     # ⚠ **떠 있는 것은 그대로 다시 띄우지 않는다** — 돌던 것은 뒤에 온 것을 모른다:
     #   · 환경 — 창은 뜰 때 환경을 한 번 복사한다. VS Code 는 `code` 를 다시 불러도 돌던 그 프로세스가 창을 내므로 방금 심은 키를
@@ -2940,6 +3163,8 @@ if ($NoLaunch) {
     #   창을 앞으로 불러 주지도 않는다 — 트레이에 내려간 것을 다시 띄우면 새로 뜬 것처럼 보여도 안에 든 것은 그대로다.
     # ⚠ **떠 있는 것을 설치가 묻지 않고 죽이지 않는다** — 저장 안 한 것이 날아간다. 끌지는 사람이 정한다(`Ask-Restart`).
     # 모아서 한 번만 묻는다 — 앱마다 물으면 모달 창이 연달아 뜬다. 묻는 값은 하나로 묶고 답은 다 같이 든다.
+    # 남기는 이름 — `$skip`
+    function Confirm-RestartRunning {
     $up = @($apps | Where-Object { $skip -notcontains $_.Name -and (Test-AppUp $_) })
     if ($up) {
       $names = ($up | ForEach-Object { $_.Name }) -join ' · '
@@ -2968,11 +3193,15 @@ if ($NoLaunch) {
         $skip += @($up | ForEach-Object { $_.Name })
       }
     }
+    }
+    . Confirm-RestartRunning
 
     $go = @($apps | Where-Object { $skip -notcontains $_.Name })
     $opened = @()
     if ($go) {
       # 띄우기 전에 한 박자 둔다 — 새 창은 설치 창을 덮으므로, 바로 띄우면 이 설치의 결론인 검증 칸의 `[O]/[X]` 를 아무도 못 읽는다.
+      # 남기는 이름 — `$opened`
+      function Start-Apps {
       Write-Host '  3초 뒤에 엽니다 — 위 검증 결과를 먼저 확인하세요' -ForegroundColor Yellow
       Start-Sleep -Seconds 3
       # ⚠ **`Start-Process` 로 띄운다** — 이 창의 나가는 손잡이는 화면 껍데기가 따라 읽는 파일로 돌려져 있어, 그것을 물려주면
@@ -3024,11 +3253,15 @@ if ($NoLaunch) {
           $opened += $one.Name
         }
       }
+      }
+      . Start-Apps
       # VS Code 는 저장소를 처음 열 때 제 작업 영역 신뢰를 따로 묻고, 그 전에는 제한 모드라 확장이 다 꺼진다 — 한 번 신뢰하면
       #   Claude · Codex · agy 확장이 함께 풀린다. 설정 저장소 훅이 작업 루트 저장소를 VS Code 의 신뢰 목록에 미리 적되(claude-config
       #   ) VS Code 가 떠 있었으면 미루므로, 「Trust 한 번」 줄은 심은 기록이 하나도 없을 때만 낸다. 기록의 자리와 꼴은
       #   씨앗의 도우미가 들고 여기는 그 `status` 를 묻는다 — 못 물으면 줄을 낸다. 끝 줄은 창의 한 줄 칸에 떠 길게 못 붙이므로
       #   기록 칸 한 줄에 드는 길이로 따로 낸다.
+      # 남기는 이름 — 없음
+      function Show-VsCodeTrustHint {
       if ($opened -contains 'VS Code') {
         $vsTrust = Join-Path $ConfigSeedHooks 'vscode-trust.py'
         # 묻는 한 번에 울타리를 두른다 — 넘기면 「못 물었다」라 줄을 낸다
@@ -3045,6 +3278,8 @@ if ($NoLaunch) {
           Write-Host '  VS Code 가 이 폴더를 신뢰할지 물으면 Trust 를 한 번 누르세요 — 확장도 함께 사용할 수 있게 됩니다' -ForegroundColor Yellow
         }
       }
+      }
+      . Show-VsCodeTrustHint
     }
 
     # 끝 줄은 실제로 무슨 일이 났나로 갈린다 — 띄운 것 · 안 띄운 것 · 아무것도 아닌 것.
@@ -3069,6 +3304,8 @@ if ($NoLaunch) {
 # 설치 창 · 콘솔 · 로그온 자동 실행 어느 판이든 같다 — 창의 「제공기능」 링크는 다시 볼 때의 길로 남는다.
 # ⚠ **무엇을 던져도 설치를 못 끝낸다** — 안내 페이지는 덤이다(「연다」 칸과 같은 규율).
 # 밤 자동 실행은 열지도 적지도 않는다 — 적으면 그 판을 본 것으로 남아 다음 로그온 · 설치 창이 안 연다.
+# 남기는 이름 — 없음
+function Open-FeaturesPage {
 if ($NightRun) {
   Write-Host '  제공기능 — 야간 자동 실행이라 열지 않음 (이 PC 에서 아직 열지 않았다면 다음 로그온이나 설치 창에서 엽니다)'
 } elseif (-not $Only) {   # 바꾸기는 지난 설치 기록이 선 PC 에서만 돈다 — 첫 설치가 아니다
@@ -3083,6 +3320,8 @@ if ($NightRun) {
     Write-Host "  ! 제공기능 — $(Say-Why $_)" -ForegroundColor Yellow
   }
 }
+}
+. Open-FeaturesPage
 
 Write-Host ''
 Write-Host "=== 끝 === $tail" -ForegroundColor Yellow
