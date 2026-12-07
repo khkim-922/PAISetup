@@ -117,7 +117,16 @@ if curl --version 2>/dev/null | grep -qi schannel; then
 fi
 
 
-command -v unzip >/dev/null || { echo "[browser] unzip 이 없다" >&2; exit 1; }
+# 풀개 — unzip 이 있으면 그것을, 없는 윈도우는 시스템의 tar.exe(bsdtar)를 쓴다. Git for Windows 판에 따라
+#   unzip 이 안 들어 있다. ⚠ Git 에 든 tar 는 GNU tar 라 zip 을 못 푼다 — 시스템 폴더의 것을 절대 경로로 부른다.
+WIN_TAR="$(cygpath -u "${SYSTEMROOT:-C:\\Windows}" 2>/dev/null)/System32/tar.exe"
+unpack() {   # unpack <zip> <dest>
+  if command -v unzip >/dev/null; then unzip -q -o "$1" -d "$2"
+  else "$WIN_TAR" -xf "$(cygpath -w "$1")" -C "$(cygpath -w "$2")"
+  fi
+}
+command -v unzip >/dev/null || { [ "$PLATFORM" = Win_x64 ] && [ -x "$WIN_TAR" ]; } \
+  || { echo "[browser] unzip 이 없다" >&2; exit 1; }
 
 # 버킷에 닿는 기다림(초) — 막힌 망에서 시도 하나가 닿기에서 곧 진다. 이것이 없으면 닿지도 않는 시도가
 #   `--max-time` 을 다 써서, 받기는 되풀이까지 시도 넷 × 600초를 매달린다(`--max-time` 은 시도마다 새로
@@ -135,7 +144,7 @@ trap 'rm -rf "$tmp"' EXIT
 curl -sSfL $TLS_OPT --connect-timeout "$CONNECT_S" --retry 3 --max-time 600 -o "$tmp/browser.zip" \
   "$BUCKET/$PLATFORM/$rev/${INNER%%/*}.zip"
 mkdir -p "$dest"
-unzip -q -o "$tmp/browser.zip" -d "$dest"
+unpack "$tmp/browser.zip" "$dest"
 
 exe="$dest/$INNER"
 [ -x "$exe" ] || { echo "[browser] 푼 자리에 실행 파일이 없다 — $exe" >&2; exit 1; }
