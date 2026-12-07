@@ -40,6 +40,104 @@ $Edge = 12
 # 첫 머리줄이 오기 전 막대의 분모 — 설치기가 이 파일을 쓸 때 설치 전체가 도는 걸음 수(`$Steps` 의 묶음 전용이 아닌 행)로 채운다. 머리줄(`[n/N]`)이 오면 그 분모로 간다.
 $StepsDefault = [int]'@@STEPS@@'
 
+function New-Line([int]$Y, [bool]$Bold) {
+  $l = New-Object Windows.Forms.Label
+  $l.AutoSize = $false; $l.AutoEllipsis = $true
+  $l.Location = New-Object Drawing.Point(12, $Y); $l.Size = New-Object Drawing.Size(($WinW - 26), 18)
+  if ($Bold) { $l.Font = New-Object Drawing.Font($font, [Drawing.FontStyle]::Bold) }
+  $pane.Controls.Add($l); return $l
+}
+
+function New-Link([string]$Text, [int]$X) {
+  $a = New-Object Windows.Forms.LinkLabel
+  $a.Text = $Text; $a.AutoSize = $true; $a.Location = New-Object Drawing.Point($X, 88)
+  $pane.Controls.Add($a); return $a
+}
+
+function Open-Log {
+  if (-not $Log -or -not (Test-Path -LiteralPath $Log)) { return $null }
+  try {
+    $fs = New-Object IO.FileStream($Log, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    return New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8)
+  } catch { return $null }
+}
+
+# 한 줄을 상태에 반영한다. 몸통의 `Log` 줄은 `[날짜 시각] ` 머리를 떼고 읽는다 — 설치의 줄은 그 머리 없이 그대로 온다.
+function Step-Line([string]$Raw) {
+  $line = $Raw.TrimEnd("`r").TrimStart([char]0xFEFF)
+  $own = $false
+  if ($line -match '^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] (.*)$') { $line = $Matches[1]; $own = $true }
+  $text = $line.Trim()
+  if (-not $text) { return }
+  # 마지막 한 줄은 머리줄(걸음 · 검증)을 안 든다 — 그 글은 바로 위 지금 걸음 칸이 이미 든다.
+  #   설치의 흐름 줄(자식이 낸 줄 · 받는 진행 — 앞 공백 셋 이상, 꼴은 설치기의 `Show-ChildLine` 머리말)은 주제(마지막 항목 줄)를 갈지 않고
+  #   그 뒤에 붙인다 — 「설치 성공」만 떠 어느 프로그램인지 잃지 않게. 주제는 끝의 괄호 곁말을 떼고 40자에서 자른다(설치 창의 같은 칸과 같은 꼴).
+  if ($own -or $line -notmatch '^(\[\d+/\d+\]|=== 검증)') {
+    if (-not $own -and $line -match '^\s{3,}\S' -and $script:topic) {
+      $head = $script:topic -replace '\s*\([^()]*\)\s*$', ''
+      if ($head.Length -gt 40) { $head = $head.Substring(0, 40) + '…' }
+      $script:last = "$head — $text"
+    }
+    else { $script:last = $text; if (-not $own) { $script:topic = $text } }
+  }
+  if ($own) {
+    if ($text -match '^새 판 (\S+) 을 받는다') { $script:to = $Matches[1]; $script:cell = "새 버전 $($Matches[1]) 다운로드 중" }
+    elseif ($text -match '^install\.ps1 실행: (\S+)') { $script:to = $Matches[1]; $script:cell = '준비' }
+    elseif ($text -match '^=== PAISetup 자동 실행 완료 \(코드 (\S+)\) ===') { $script:rc = $Matches[1] }
+    return
+  }
+  if ($line -match '^\[(\d+)/(\d+)\]\s*(.*)$') {
+    $script:steps = [int]$Matches[2]; $script:done = [int]$Matches[1] - 1
+    $script:cell = "[$($Matches[1])/$($Matches[2])] $($Matches[3])"
+  } elseif ($line -match '^\s*── \[(\d+)/(\d+)\] .* — 완료 \(') {
+    $script:steps = [int]$Matches[2]; $script:done = [int]$Matches[1]
+  } elseif ($line -match '^\s*! \[(\d+)/(\d+)\] .* — 중단됨') {
+    $script:steps = [int]$Matches[2]; $script:done = [int]$Matches[1]; $script:hurt = $true
+  } elseif ($line -match '^=== 검증') {
+    $script:done = $script:steps; $script:cell = '검증'
+  } elseif ($line -match '^완료하지 못함') {
+    $script:hurt = $true
+  } elseif ($line -match '^── 설치 완료') {
+    $script:done = $script:steps; $script:cell = '마무리'
+  }
+}
+
+function Pump {
+  if (-not $script:reader) { $script:reader = Open-Log }
+  if (-not $script:reader) { return $false }
+  $chunk = $script:reader.ReadToEnd()
+  if (-not $chunk) { return $false }
+  $parts = ($script:pending + $chunk) -split "`n"
+  # 줄끝 없이 끝난 조각은 다음 틱에 이어 읽는다 — 쓰는 쪽이 한 줄을 다 쓰기 전에 읽었을 수 있다.
+  $script:pending = $parts[-1]
+  for ($i = 0; $i -lt $parts.Count - 1; $i++) { Step-Line $parts[$i] }
+  return $true
+}
+
+function Show-State {
+  $lTitle.Text = if ($script:to -and $script:to -ne $From) { "PAISetup 자동 업데이트 · $From → $($script:to)" } else { "PAISetup 자동 점검 · $From" }
+  $bar.Maximum = [Math]::Max(1, $script:steps)
+  $bar.Value = [Math]::Max(0, [Math]::Min($bar.Maximum, $script:done))
+  switch ($script:final) {
+    'ok'  { $lCell.Text = '완료'; $lCell.ForeColor = [Drawing.Color]::ForestGreen; $lLast.Text = '이 창은 곧 닫힙니다' }
+    'bad' { $lCell.Text = '완료하지 못함 — 기록 보기'; $lCell.ForeColor = [Drawing.Color]::Firebrick }
+    default {
+      $lCell.Text = $script:cell
+      $lCell.ForeColor = if ($script:hurt) { [Drawing.Color]::Firebrick } else { [Drawing.Color]::Black }
+      $lLast.Text = $script:last
+    }
+  }
+}
+
+function Set-Final([string]$Why) {
+  if ($script:rc -eq '0' -and -not $Why) {
+    $script:final = 'ok'; $script:done = $script:steps; $script:closeAt = (Get-Date).AddSeconds($CloseOkSec)
+  } else {
+    $script:final = 'bad'
+    $lLast.Text = if ($Why) { $Why } else { "종료 코드 $($script:rc) — 남은 문제는 기록 끝에서 확인하세요" }
+  }
+}
+
 try {
   try { [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' } catch { }
   Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -76,6 +174,9 @@ public class PAISetupProgressForm : System.Windows.Forms.Form {
   $script:closeAt = $null
   $script:grewAt  = Get-Date
 
+  # 창과 그 칸(제목 · 단계 · 막대 · 마지막 줄 · 링크 둘)을 짓는다
+  # 남기는 이름 — `$aHide` · `$aLog` · `$bar` · `$f` · `$font` · `$lCell` · `$lLast` · `$lTitle` · `$pane`
+  function New-ProgressForm {
   $font = New-Object Drawing.Font('Malgun Gothic', 12, [Drawing.GraphicsUnit]::Pixel)
   $f = New-Object PAISetupProgressForm
   $f.Text = 'PAISetup 자동 업데이트'
@@ -93,13 +194,6 @@ public class PAISetupProgressForm : System.Windows.Forms.Form {
   $pane.BackColor = [Drawing.Color]::White
   $f.Controls.Add($pane)
 
-  function New-Line([int]$Y, [bool]$Bold) {
-    $l = New-Object Windows.Forms.Label
-    $l.AutoSize = $false; $l.AutoEllipsis = $true
-    $l.Location = New-Object Drawing.Point(12, $Y); $l.Size = New-Object Drawing.Size(($WinW - 26), 18)
-    if ($Bold) { $l.Font = New-Object Drawing.Font($font, [Drawing.FontStyle]::Bold) }
-    $pane.Controls.Add($l); return $l
-  }
   $lTitle = New-Line 8 $true
   $lCell  = New-Line 30 $false
   $bar = New-Object Windows.Forms.ProgressBar
@@ -108,97 +202,10 @@ public class PAISetupProgressForm : System.Windows.Forms.Form {
   $pane.Controls.Add($bar)
   $lLast = New-Line 68 $false
   $lLast.ForeColor = [Drawing.Color]::DimGray
-  function New-Link([string]$Text, [int]$X) {
-    $a = New-Object Windows.Forms.LinkLabel
-    $a.Text = $Text; $a.AutoSize = $true; $a.Location = New-Object Drawing.Point($X, 88)
-    $pane.Controls.Add($a); return $a
-  }
   $aLog  = New-Link '기록 보기' ($WinW - 128)
   $aHide = New-Link '숨기기' ($WinW - 62)
-
-  function Open-Log {
-    if (-not $Log -or -not (Test-Path -LiteralPath $Log)) { return $null }
-    try {
-      $fs = New-Object IO.FileStream($Log, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
-      return New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8)
-    } catch { return $null }
   }
-
-  # 한 줄을 상태에 반영한다. 몸통의 `Log` 줄은 `[날짜 시각] ` 머리를 떼고 읽는다 — 설치의 줄은 그 머리 없이 그대로 온다.
-  function Step-Line([string]$Raw) {
-    $line = $Raw.TrimEnd("`r").TrimStart([char]0xFEFF)
-    $own = $false
-    if ($line -match '^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] (.*)$') { $line = $Matches[1]; $own = $true }
-    $text = $line.Trim()
-    if (-not $text) { return }
-    # 마지막 한 줄은 머리줄(걸음 · 검증)을 안 든다 — 그 글은 바로 위 지금 걸음 칸이 이미 든다.
-    #   설치의 흐름 줄(자식이 낸 줄 · 받는 진행 — 앞 공백 셋 이상, 꼴은 설치기의 `Show-ChildLine` 머리말)은 주제(마지막 항목 줄)를 갈지 않고
-    #   그 뒤에 붙인다 — 「설치 성공」만 떠 어느 프로그램인지 잃지 않게. 주제는 끝의 괄호 곁말을 떼고 40자에서 자른다(설치 창의 같은 칸과 같은 꼴).
-    if ($own -or $line -notmatch '^(\[\d+/\d+\]|=== 검증)') {
-      if (-not $own -and $line -match '^\s{3,}\S' -and $script:topic) {
-        $head = $script:topic -replace '\s*\([^()]*\)\s*$', ''
-        if ($head.Length -gt 40) { $head = $head.Substring(0, 40) + '…' }
-        $script:last = "$head — $text"
-      }
-      else { $script:last = $text; if (-not $own) { $script:topic = $text } }
-    }
-    if ($own) {
-      if ($text -match '^새 판 (\S+) 을 받는다') { $script:to = $Matches[1]; $script:cell = "새 버전 $($Matches[1]) 다운로드 중" }
-      elseif ($text -match '^install\.ps1 실행: (\S+)') { $script:to = $Matches[1]; $script:cell = '준비' }
-      elseif ($text -match '^=== PAISetup 자동 실행 완료 \(코드 (\S+)\) ===') { $script:rc = $Matches[1] }
-      return
-    }
-    if ($line -match '^\[(\d+)/(\d+)\]\s*(.*)$') {
-      $script:steps = [int]$Matches[2]; $script:done = [int]$Matches[1] - 1
-      $script:cell = "[$($Matches[1])/$($Matches[2])] $($Matches[3])"
-    } elseif ($line -match '^\s*── \[(\d+)/(\d+)\] .* — 완료 \(') {
-      $script:steps = [int]$Matches[2]; $script:done = [int]$Matches[1]
-    } elseif ($line -match '^\s*! \[(\d+)/(\d+)\] .* — 중단됨') {
-      $script:steps = [int]$Matches[2]; $script:done = [int]$Matches[1]; $script:hurt = $true
-    } elseif ($line -match '^=== 검증') {
-      $script:done = $script:steps; $script:cell = '검증'
-    } elseif ($line -match '^완료하지 못함') {
-      $script:hurt = $true
-    } elseif ($line -match '^── 설치 완료') {
-      $script:done = $script:steps; $script:cell = '마무리'
-    }
-  }
-
-  function Pump {
-    if (-not $script:reader) { $script:reader = Open-Log }
-    if (-not $script:reader) { return $false }
-    $chunk = $script:reader.ReadToEnd()
-    if (-not $chunk) { return $false }
-    $parts = ($script:pending + $chunk) -split "`n"
-    # 줄끝 없이 끝난 조각은 다음 틱에 이어 읽는다 — 쓰는 쪽이 한 줄을 다 쓰기 전에 읽었을 수 있다.
-    $script:pending = $parts[-1]
-    for ($i = 0; $i -lt $parts.Count - 1; $i++) { Step-Line $parts[$i] }
-    return $true
-  }
-
-  function Show-State {
-    $lTitle.Text = if ($script:to -and $script:to -ne $From) { "PAISetup 자동 업데이트 · $From → $($script:to)" } else { "PAISetup 자동 점검 · $From" }
-    $bar.Maximum = [Math]::Max(1, $script:steps)
-    $bar.Value = [Math]::Max(0, [Math]::Min($bar.Maximum, $script:done))
-    switch ($script:final) {
-      'ok'  { $lCell.Text = '완료'; $lCell.ForeColor = [Drawing.Color]::ForestGreen; $lLast.Text = '이 창은 곧 닫힙니다' }
-      'bad' { $lCell.Text = '완료하지 못함 — 기록 보기'; $lCell.ForeColor = [Drawing.Color]::Firebrick }
-      default {
-        $lCell.Text = $script:cell
-        $lCell.ForeColor = if ($script:hurt) { [Drawing.Color]::Firebrick } else { [Drawing.Color]::Black }
-        $lLast.Text = $script:last
-      }
-    }
-  }
-
-  function Set-Final([string]$Why) {
-    if ($script:rc -eq '0' -and -not $Why) {
-      $script:final = 'ok'; $script:done = $script:steps; $script:closeAt = (Get-Date).AddSeconds($CloseOkSec)
-    } else {
-      $script:final = 'bad'
-      $lLast.Text = if ($Why) { $Why } else { "종료 코드 $($script:rc) — 남은 문제는 기록 끝에서 확인하세요" }
-    }
-  }
+  . New-ProgressForm
 
   $timer = New-Object Windows.Forms.Timer
   $timer.Interval = $TickFastMs
