@@ -5,7 +5,7 @@
 #   내는 것    몸통을 `-Yes -EnvFile <임시 값 파일>` 로 돌려 판정을 창에 띄우고, 기록을
 #              `%LOCALAPPDATA%\Claude Code Setup\logs\install-<시각>.log` 로 남긴다. 화면이 못 서면(WPF 를 못 싣는 PC ·
 #              STA 가 아닌 셸) 같은 콘솔에서 몸통을 돌린다.
-#   종료 값    몸통이 옆에 없으면 1 · 콘솔 갈래는 몸통의 값 · 그 밖은 0(판정은 창이 말한다).
+#   종료 값    선언에 없는 낱말은 2 · 몸통이 옆에 없으면 1 · 콘솔 갈래는 몸통의 값 · 그 밖은 0(판정은 창이 말한다).
 #
 # 여기에는 설치 로직이 없다 — 무엇을 어떻게 깔지는 `install.ps1` 한 자리가 든다. 로직을 여기 옮기면 화면 갈래와 콘솔
 #   갈래가 서로 다른 코드를 타고 한쪽만 고쳐진다.
@@ -30,6 +30,16 @@ $ErrorActionPreference = 'Stop'
 #   끝내 **한 줄도 안 찍힌 채 죽는다.** 인코딩은 편의지 조건이 아니다.
 $OutputEncoding = [System.Text.Encoding]::UTF8
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
+
+# ── 선언에 없는 낱말 거름 — **창을 띄우기 전에 멈춘다** ─────────────────────────────────────
+# 이 파일도 고급 스크립트가 아니라 선언에 없는 낱말이 `$args` 로 떨어져 말없이 지나간다 — `install.cmd` · `Setup.exe` 가 사람이
+#   친 낱말을 그대로 넘기므로 오타 깃발이 여기 닿는다. ⚠ **인코딩 강제 뒤, 점 부름 앞에 선다** — 점으로 실은 조각 안에서는 `$args` 가
+#   그 조각의 인자라 거름이 죽고, 인코딩 앞에 두면 파일로 돌려진 출력에서 이 줄이 시스템 코드페이지(cp949)로 나간다.
+#   이름 없이 남은 낱말은 `param` 칸에 자리로 묶여 여기 닿지 않는다.
+if ($args.Count) {
+  Write-Host "! 모르는 낱말 — $($args -join ' · ') — 이 설치기에 없는 낱말이라 아무것도 돌리지 않고 멈춥니다 (쓸 수 있는 깃발은 이 파일 머리와 param 칸)" -ForegroundColor Red
+  exit 2
+}
 
 $Here   = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Engine = Join-Path $Here 'install.ps1'
