@@ -37,19 +37,6 @@ $Engine = Join-Path $Here 'install.ps1'
 $OpenPageLib = Join-Path $Here 'open-page.ps1'
 if (Test-Path -LiteralPath $OpenPageLib) { . $OpenPageLib }
 
-# ── 이 폴더가 몇 판인가 ─────────────────────────────────────────────────────────
-# 진본은 곁의 `VERSION` 한 줄이고 릴리스 태그가 그 값에서 난다 — 푼 폴더가 제 판을 알아야 창 제목에 띄우고 새 판과 견준다.
-# 없으면 빈 값으로 간다 — 보여 주는 값이지 설치의 조건이 아니다.
-# ⚠ **BOM 을 손으로 걷는다.** 인코딩 문지기는 파워셸 · 배치 파일만 보므로 누가 `VERSION` 을 BOM 을 붙여 저장해도 안
-#   걸리고, 번호 앞에 붙은 세 바이트는 화면에는 멀쩡히 찍히고 **견주는 자리에서만** 안 맞는다.
-$DistVersion = ''
-$VersionPath = Join-Path $Here 'VERSION'
-if (Test-Path -LiteralPath $VersionPath) {
-  try {
-    $DistVersion = (([string](Get-Content -LiteralPath $VersionPath -TotalCount 1 -Encoding UTF8)) -replace "^\uFEFF", '').Trim()
-  } catch { $DistVersion = '' }
-}
-
 # ── 콘솔에 남은 글을 사람이 읽을 틈 ────────────────────────────────────────────
 # `Hold-Console [말]` — 말을 띄우고 Enter 를 기다린다. 못 읽는 콘솔이면 그냥 지난다. 내는 것 없음.
 # ⚠ **`install.cmd` 에는 `pause` 가 없다** — 설치 창의 [닫기] 가 뒤의 콘솔까지 닫아야 해서다. 그래서 읽을 것이 남는 콘솔
@@ -91,6 +78,8 @@ $PassArgs = @(
 # ── 화면이 설 수 있나 ───────────────────────────────────────────────────────────
 # 못 서면 말하고 같은 콘솔에서 몸통을 돌린다 — 화면이 안 서는 것과 설치가 안 되는 것은 다른 명제인데, 말없이 내려가면
 #   사람은 「화면이 뜨는 줄 알았는데 왜」에서 멈춘다.
+# 남기는 이름 — `$uiOk`
+function Test-WpfReady {
 $uiOk = $true
 try {
   # ⚠ **STA 가 아니면 화면을 안 세운다** — WPF 창은 STA 실에서만 선다. 이 파일을 띄우는 둘(`install.cmd` · `Setup.exe`)은 다
@@ -102,6 +91,8 @@ try {
   #   PrintWindow)에 내용이 빈 흰 판으로 찍혔다(PAISetup #52 실측). 정적인 서식이라 잃는 것이 없다.
   [Windows.Media.RenderOptions]::ProcessRenderMode = [Windows.Interop.RenderMode]::SoftwareOnly
 } catch { $uiOk = $false }
+}
+. Test-WpfReady
 
 if (-not $uiOk) {
   Write-Host '설치 창을 열 수 없어 콘솔에서 진행합니다.' -ForegroundColor Yellow
@@ -156,13 +147,13 @@ if (-not $NoConsole) {
   } catch { }
 }
 
-# ── 값 파일을 읽는 손 — **몸통의 함수를 그대로 싣는다** ────────────────────────────
-# 지시 줄(`Read-Directive`)과 값 줄(`Read-EnvFile`)을 읽는 규칙은 몸통 하나가 든다 — 여기 옮겨 적으면 규칙을 고치는 날 창과 몸통이
+# ── 값 파일 · 판을 읽는 손 — **몸통의 함수를 그대로 싣는다** ────────────────────────────
+# 지시 줄(`Read-Directive`) · 값 줄(`Read-EnvFile`) · 이 폴더의 판(`Read-DistVersion` — 곁의 `VERSION` 한 줄)을 읽는 규칙은 몸통 하나가 든다 — 여기 옮겨 적으면 규칙을 고치는 날 창과 몸통이
 #   같은 파일에서 다른 값을 읽는다. `-Describe` 로 받지 않는 까닭은 값 줄에 사람이 적어 둔 키(`ANTHROPIC_AUTH_TOKEN`)가 들 수 있어서다 —
 #   키가 표준 출력을 지나게 두지 않는다. 그래서 몸통 파일을 구문으로 읽어 그 두 함수의 정의만 이 창에 세운다(자동 실행 몸통이 엔진에서
 #   자리 재기를 떼어 쓰는 것과 같은 꼴). 몸통을 통째로 점으로 부르면 몸통이 돌아 버린다.
 # 못 세우면 빈 손으로 선다 — 지시는 없고 값 파일은 빈 표다. 그 판은 아래 `-Describe` 도 못 받아 창이 설치를 안 받는다.
-$EngineFns = @('Read-Directive', 'Read-EnvFile')
+$EngineFns = @('Read-Directive', 'Read-EnvFile', 'Read-DistVersion')
 try {
   $engineAst = [System.Management.Automation.Language.Parser]::ParseFile($Engine, [ref]$null, [ref]$null)
   foreach ($fnName in $EngineFns) {
@@ -172,6 +163,9 @@ try {
 } catch { }
 if (-not (Get-Command Read-Directive -CommandType Function -ErrorAction SilentlyContinue)) { function Read-Directive { return $null } }
 if (-not (Get-Command Read-EnvFile -CommandType Function -ErrorAction SilentlyContinue)) { function Read-EnvFile { return @{} } }
+if (-not (Get-Command Read-DistVersion -CommandType Function -ErrorAction SilentlyContinue)) { function Read-DistVersion { return '' } }
+# 이 폴더가 몇 판인가 — 창 제목에 띄우고 새 판과 견준다. 없으면 빈 값이다 — 보여 주는 값이지 설치의 조건이 아니다.
+$DistVersion = Read-DistVersion $Here
 
 # ── 옆에 온 값 파일 — 회사 공통값은 이미 채워져 온다 ────────────────────────────
 # 뽑는 자(claude-config `scripts/build-dist.sh`)가 자리 파일에서 파생해 넣는다. 사람은 키만 넣으면 된다. 지난번에 고른 것은 값 파일이
@@ -209,6 +203,9 @@ $VsRequired = $false; $AutoRunOn = $false; $AppHere = @{}
 $PersonalTools = @(); $VcRuntimeMin = ''; $AppName = ''
 # 몸통이 끝까지 답했나 — 종료 값과, 칸이 기대는 줄(`site|` · `vscode|` · `autorun|`)을 받았나. 아래 묻기 끝에서 가른다.
 $DescribeRc = $null; $DescribeSeen = @{}
+# -Describe 를 물어 몸통의 사실과 지난 기록을 받는다
+# 남기는 이름 — `$AppName` · `$AutoRunOn` · `$Choices` · `$KeySaved` · `$PersonalTools` · `$RepoRoot` · `$Site` · `$SiteWhy` · `$VcRuntimeMin` · `$VsRequired`
+function Read-EngineFacts {
 try {
   # 지금 나를 돌린 그 파워셸로 묻는다 — 되띄우기 · 몸통 띄우기와 같은 꼴이다. 이름(`powershell`)으로 부르면 PATH 가 깨진 PC 에서 이
   #   자리만 못 띄운다.
@@ -250,6 +247,8 @@ try {
   $Site = ''
   $SiteWhy = "설치기에서 정보를 받지 못함 (install.ps1 -Describe — $(("$($_.Exception.Message)" -split '\r?\n')[0]))"
 }
+}
+. Read-EngineFacts
 # 앱 이름이 안 왔으면(몸통에 못 물은 판) 그 판은 설치를 안 받는다 — 상자 제목에만 쓰는 이름이라 일반 낱말로 선다.
 if (-not $AppName) { $AppName = '설치' }
 
@@ -598,6 +597,8 @@ function Add-FormFace($El) {
 }
 
 # 제목이 판을 든다 — 사람이 「내가 몇 판을 들고 있나」를 볼 자리다(제목줄 · 머리의 알약).
+# 남기는 이름 — 없음
+function Set-WindowFace {
 $F.Title = if ($DistVersion) { "$AppName — $DistVersion" } else { $AppName }
 (Get-El 'AppTitle').Text = $AppName
 if ($DistVersion) { (Get-El 'VerText').Text = $DistVersion } else { (Get-El 'VerPill').Visibility = 'Collapsed' }
@@ -614,6 +615,8 @@ $F.Add_SizeChanged({
   $wa = [Windows.SystemParameters]::WorkArea
   if ($F.Top + $F.ActualHeight -gt $wa.Bottom) { $F.Top = [Math]::Max($wa.Top, $wa.Bottom - $F.ActualHeight) }
 })
+}
+. Set-WindowFace
 
 # ── 값 ──────────────────────────────────────────────────────────────────────────
 # 주소는 사람이 넣을 것이 아니다 — 회사 안에서 모두 같은 값이라 입력칸으로 두면 저마다 다르게 칠 자리를 연다(한 글자만
@@ -629,6 +632,8 @@ $noAsk = $offsite
 # ⚠ **판은 하나다 — 자리가 칸을 세우거나 걷지 않는다**(claude-config 결정 0167). 자리가 가르는 칸은 제자리에 둔 채 잠그고 짧은
 #   까닭을 단다. 자리를 말하는 것은 머리의 배지 하나다 — 칸 안에서 자리 · 주소를 다시 말하지 않는다(주소는 창 어디에도 안 띄운다).
 # 머리의 자리 배지 — 몸통이 잰 판정을 그대로 보인다.
+# 남기는 이름 — 없음
+function Show-SiteBadge {
 $siteBadge = Get-El 'SiteBadge'; $siteDot = Get-El 'SiteDot'; $siteText = Get-El 'SiteText'
 if ($Site -eq 'inside') {
   $siteBadge.Background = $Brush.OkBg; $siteDot.Fill = $Brush.Ok; $siteText.Foreground = $Brush.OkInk
@@ -640,10 +645,14 @@ if ($Site -eq 'inside') {
   $siteBadge.Background = $Brush.BadBg; $siteDot.Fill = $Brush.Bad; $siteText.Foreground = $Brush.Bad
   $siteText.Text = '네트워크 환경을 판단하지 못했습니다'
 }
+}
+. Show-SiteBadge
 
 # 주소 칸은 짐이 주소를 안 들 때만 선다 — 자리가 아니라 짐이 가른다(사내 · 사외가 같은 판이다). 짐이 들면 보여 주지도 않는다 — 그
 #   값은 이 PC 의 로컬 프록시 자리라 사람이 볼 까닭이 없다. 안 들 때 지난번에 친 주소(몸통의 기록)를 넣어 둔다 — 키 칸이 이 기계에
 #   심긴 키를 넣어 두는 것과 같은 결이다. 사외는 칸을 잠그고 비운다(아래 키 칸과 같다).
+# 남기는 이름 — `$tKey` · `$tUrl`
+function Initialize-KeyFields {
 $tUrl = $null
 if (-not $urlPreset) {
   $gwBox = Get-El 'GwBox'
@@ -684,6 +693,8 @@ if ($noAsk) {
                   else                 { '사내라면 주소와 키를 입력하세요.' }
 }
 $keyHint.ToolTip = $keyHint.Text   # 한 줄 칸이라 잘린 글의 전문
+}
+. Initialize-KeyFields
 
 # ── 내 저장소 주소 (선택) — 「연결」 칸 ─────────────────────────────────────────
 # 이 칸이 드는 일은 저장소를 「받아 둔다」 하나다 — 훅을 든 설정 저장소를 전제로 이름 짓지 않는다. 보통 사람은 그런 저장소가
@@ -704,6 +715,8 @@ $tRepo.Text = if ($null -ne $Saved.Repo) { [string]$Saved.Repo } else { [string]
 # 제품 칸의 글자도 기본값도 몸통이 준 것을 그대로 쓴다 — 여기서 다시 지으면 두 벌이 된다. 한 칸이 그 제품의 CLI · 확장 ·
 # 데스크탑 앱을 통째로 든다 — 확장은 아래 VS Code 칸까지 켜야 선다. **뺀 것은 아무 데도 안 깔린다.** 이 자리에서 안 내놓는 제품
 # (사내의 Copilot)은 몸통이 `product-here|키|no` 를 내 칸을 잠근다(아래 `$NotHere`).
+# 남기는 이름 — `$cApps` · `$cVsc`
+function Add-ProductChips {
 $cApps = @()
 $cVsc  = $null
 $chips = Get-El 'AppChips'
@@ -765,6 +778,8 @@ if ($Choices.Count) {
 } else {
   (Get-El 'ToolsCard').Visibility = 'Collapsed'
 }
+}
+. Add-ProductChips
 
 # 로그온할 때 · 밤마다 자동 실행 — 작업 스케줄러가 로그온 때와 매일 새벽 설치 몸통을 다시 돌려(작업 이름은 몸통의
 #   `$AutoRunTaskName` · `$AutoRunNightTaskName`) 깔린 것을 최신으로 올리고 환경을 다시 맞춘다 — 하루 한 번. 설치본 자신도 `#update-repo` 의 최신 릴리스를
@@ -773,6 +788,8 @@ if ($Choices.Count) {
 # 칸의 첫 상태는 몸통이 깃발 없는 판에 내릴 답이다(`-Describe` 의 `autorun|on·off` — 몸통의 `Get-AutoRunDefault`) — 작업이 서
 #   있나 · 짐의 `#autorun` · 사람이 끈 기록을 창이 따로 읽어 규칙을 다시 지으면 지시가 `no` 인 판에서 창은 켠 채 뜨고 로그온 회차는
 #   걷는다(PAISetup #46 ③). 몸통에 못 물은 판은 꺼진 채 뜬다 — 그 판은 설치를 안 받는다.
+# 남기는 이름 — `$cAuto` · `$cPers` · `$cUpg` · `$lCfg` · `$lSrc` · `$lSrcText`
+function Initialize-OptionBoxes {
 $cAuto = Get-El 'AutoBox'
 Add-FormFace $cAuto
 $cAuto.Checked = $AutoRunOn
@@ -812,6 +829,8 @@ foreach ($pt in $PersonalTools) {
   [void]$persPanel.Children.Add($c)
   $cPers += ,$c
 }
+}
+. Initialize-OptionBoxes
 # `Test-PersonalBoxLive <제작자 칸>` → 그 칸이 지금 사나: 짝 제품 칸을 골랐나(제품 칸이 없는 판이면 늘 참). 칸의 켜짐
 #   (`Sync-PersonalBoxes`)과 [설치 시작]이 넘길 값이 둘 다 이 함수에 묻는다.
 # ⚠ **넘길 값을 칸의 `Enabled` 로 고르지 않는다** — 칸을 잠그는 판([설치 시작]이 도는 동안)에 켜짐이 거짓으로 읽혀, 무엇을 골라도
@@ -922,6 +941,8 @@ function Open-Thing([string]$Path, [string]$What, [switch]$Folder, [switch]$Page
 #   페이지가 든다(결정 0091). 무엇이 어디에 놓이나의 진본은 install.ps1 「공용 자산」 걸음과 `INSTALLED.md` 라 목록을 여기 옮기지 않는다.
 # 소개 영상 — 같은 안내 페이지의 맨 위 영상 자리(`#intro`)로 연다. 영상은 짐에 없고 그 페이지가 깃허브에 올린 파일을 튼다 —
 #   주소를 이 창에 또 적지 않는다.
+# 남기는 이름 — 없음
+function Connect-Links {
 (Get-El 'LnkVideo').Add_Click({ Open-Thing (Join-Path $Here 'features.html') '안내 페이지(features.html)' -Page -Fragment 'intro' })
 (Get-El 'LnkFeat').Add_Click({ Open-Thing (Join-Path $Here 'features.html') '안내 페이지(features.html)' -Page })
 # 설치 흐름 그림 — 같은 폴더의 `install-flow.svg`(README 가 든 그 그림).
@@ -994,6 +1015,8 @@ $lnkCfgDoc.Add_Click({ Open-Thing (Join-Path $Here 'INSTALLED.md') '설치 안�
       $AppName, 'OK', 'Information')
   }
 })
+}
+. Connect-Links
 
 # ── 설치하는 중 칸 ──────────────────────────────────────────────────────────────
 $bar = Get-El 'Bar'
@@ -1024,7 +1047,6 @@ function Show-Form([bool]$On) {
 
 $bGo = Get-El 'BGo'
 Add-FormFace $bGo
-$bClose = Get-El 'BClose'
 
 # ── 자리를 못 정한 판 — 설치를 안 받는다 ─────────────────────────────────────────
 # 몸통이 자리를 못 정했으면(`site|error|까닭`) · 몸통에 못 물었으면 그 까닭을 빨갛게 띄우고 [설치 시작]을 잠근다 — 그대로 누르면 몸통도
@@ -1518,6 +1540,54 @@ function Save-RunLog {
   }
 }
 
+# 몸통의 두 캡처를 기록으로 옮기고(`Save-RunLog`) 키가 든 임시 파일 셋(넘긴 값 · 나가는 것 · 오류)을 지운다 — 끝난 판의 타이머와 창
+#   닫기가 부른다. 내는 것 없음.
+# ⚠ **키가 든 임시 파일을 반드시 지운다.** 남기면 사람 임시 폴더에 평문으로 눌러앉는다.
+function Close-RunFiles {
+  Save-RunLog | Out-Null   # 지우기 전에 옮긴다 — 나가는 것·오류는 여기가 마지막 독자다 (`Save-RunLog` 머리말)
+  foreach ($tmpFile in @($script:tmpEnv, $script:outFile, $script:errFile)) {
+    if ($tmpFile -and (Test-Path -LiteralPath $tmpFile)) {
+      Remove-Item -LiteralPath $tmpFile -Force -ErrorAction SilentlyContinue
+    }
+  }
+}
+
+# 몸통이 끝난 판의 마무리 — 남은 출력을 거두고 기록 · 임시 파일을 정리한 뒤 종료 코드로 결과를 말하고 칸을 되돌린다. 타이머가 몸통이 끝난 틱에
+#   한 번 부른다. 내는 것 없음.
+function Complete-Run {
+  Start-Sleep -Milliseconds 150      # 마지막 쓰기가 파일에 닿을 틈
+  Pump-Tail $script:rdOut | Out-Null
+  Pump-Tail $script:rdErr | Out-Null
+  $timer.Stop()
+  $rc = $script:proc.ExitCode
+  foreach ($r in @($script:rdOut, $script:rdErr)) {
+    if ($r) { try { $r.Dispose() } catch { } }
+  }
+  $script:rdOut = $null; $script:rdErr = $null
+  Close-RunFiles
+  $script:proc = $null
+  if ($script:sw) { $script:sw.Stop() }
+
+  # ⚠ **끝났다고 됐다고 하지 않는다.** 몸통이 하나라도 못 세우면 0 이 아닌 값으로 끝나고,
+  #   그것을 안 재고 「완료」를 찍으면 안 선 기계가 성공으로 보고된다.
+  # 「못 읽었다」를 「실패했다」로 뭉치지 않는다 — 종료코드가 없는 것은 실패가 아니라 재는 자가 고장났다는 뜻이라, 같은
+  #   문장으로 말하면 멀쩡한 설치가 실패로 보고된다.
+  if ($null -eq $rc) {
+    $runTitle.Text = '끝났지만 결과를 확인하지 못했습니다'
+    Set-State '끝났지만 종료 코드를 읽지 못했습니다 — 기록의 마지막 줄을 확인하세요.' 'Warn'
+  } elseif ($rc -eq 0) {
+    $bar.Value = 100
+    $runTitle.Text = "$script:runNoun 완료"
+    # 마무리 문장을 못 받았으면(몸통이 `=== 끝 ===` 줄 전에 끊긴 판) 지어 내지 않고 기록을 보라고 한다 — 안 한 일을 했다고
+    #   말하지 않게.
+    Set-State $(if ($script:done) { $script:done } else { '완료되었습니다 — 기록의 마지막 줄을 확인하세요.' }) 'Ok'
+  } else {
+    $runTitle.Text = "$($script:runNoun)를 완료하지 못했습니다"
+    Set-State "$($script:runNoun)를 완료하지 못했습니다 (종료 코드 $rc) — 기록을 펼쳐 ! 줄을 확인하세요." 'Bad'
+  }
+  $bGo.Text = '다시 설치'; $bGo.Enabled = $true
+  Show-Form $true
+}
 
 # ── 파일을 따라 읽는 타이머 — 화면 실에서만 화면을 만진다 ──────────────────────
 $timer = New-Object Windows.Threading.DispatcherTimer
@@ -1550,49 +1620,7 @@ $timer.Add_Tick({
     }
   }
 
-  if ($script:proc -and $script:proc.HasExited) {
-    Start-Sleep -Milliseconds 150      # 마지막 쓰기가 파일에 닿을 틈
-    Pump-Tail $script:rdOut | Out-Null
-    Pump-Tail $script:rdErr | Out-Null
-    $timer.Stop()
-    $rc = $script:proc.ExitCode
-    foreach ($r in @($script:rdOut, $script:rdErr)) {
-      if ($r) { try { $r.Dispose() } catch { } }
-    }
-    $script:rdOut = $null; $script:rdErr = $null
-    # 지우기 전에 옮긴다 — 나가는 것·오류는 여기가 마지막 독자다 (`Save-RunLog` 머리말).
-    Save-RunLog | Out-Null
-    # ⚠ **키가 든 임시 파일을 반드시 지운다.** 남기면 사람 임시 폴더에 평문으로 눌러앉는다.
-    # ⚠ 고리 이름을 `$f` 로 두지 않는다 — 파워셸 이름은 대소문자를 안 가려 이 손 안에서 창(`$F`)을 가리고, 뒤의 `Show-Form` 이 창 대신
-    #   글자를 받아 손째 던진다.
-    foreach ($tmpFile in @($script:tmpEnv, $script:outFile, $script:errFile)) {
-      if ($tmpFile -and (Test-Path -LiteralPath $tmpFile)) {
-        Remove-Item -LiteralPath $tmpFile -Force -ErrorAction SilentlyContinue
-      }
-    }
-    $script:proc = $null
-    if ($script:sw) { $script:sw.Stop() }
-
-    # ⚠ **끝났다고 됐다고 하지 않는다.** 몸통이 하나라도 못 세우면 0 이 아닌 값으로 끝나고,
-    #   그것을 안 재고 「완료」를 찍으면 안 선 기계가 성공으로 보고된다.
-    # 「못 읽었다」를 「실패했다」로 뭉치지 않는다 — 종료코드가 없는 것은 실패가 아니라 재는 자가 고장났다는 뜻이라, 같은
-    #   문장으로 말하면 멀쩡한 설치가 실패로 보고된다.
-    if ($null -eq $rc) {
-      $runTitle.Text = '끝났지만 결과를 확인하지 못했습니다'
-      Set-State '끝났지만 종료 코드를 읽지 못했습니다 — 기록의 마지막 줄을 확인하세요.' 'Warn'
-    } elseif ($rc -eq 0) {
-      $bar.Value = 100
-      $runTitle.Text = "$script:runNoun 완료"
-      # 마무리 문장을 못 받았으면(몸통이 `=== 끝 ===` 줄 전에 끊긴 판) 지어 내지 않고 기록을 보라고 한다 — 안 한 일을 했다고
-      #   말하지 않게.
-      Set-State $(if ($script:done) { $script:done } else { '완료되었습니다 — 기록의 마지막 줄을 확인하세요.' }) 'Ok'
-    } else {
-      $runTitle.Text = "$($script:runNoun)를 완료하지 못했습니다"
-      Set-State "$($script:runNoun)를 완료하지 못했습니다 (종료 코드 $rc) — 기록을 펼쳐 ! 줄을 확인하세요." 'Bad'
-    }
-    $bGo.Text = '다시 설치'; $bGo.Enabled = $true
-    Show-Form $true
-  }
+  if ($script:proc -and $script:proc.HasExited) { Complete-Run }
 })
 
 # 창을 닫을 때 도는 자식을 두고 가지 않는다 — 물어서 「예」면 나무째 끄고, 기록을 옮긴 뒤 임시 파일을 지운다.
@@ -1621,12 +1649,7 @@ $F.Add_Closing({
   }
   # 끝까지 못 간 판이야말로 기록이 필요하다 — 여기서도 지우기 전에 옮긴다. 위 갈래가 이미
   # 옮겼으면 파일이 없어 `Save-RunLog` 가 빈 자리를 돌려주고 만다(빈 파일을 안 만든다).
-  Save-RunLog | Out-Null
-  foreach ($tmpFile in @($script:tmpEnv, $script:outFile, $script:errFile)) {
-    if ($tmpFile -and (Test-Path -LiteralPath $tmpFile)) {
-      Remove-Item -LiteralPath $tmpFile -Force -ErrorAction SilentlyContinue
-    }
-  }
+  Close-RunFiles
 })
 # ── 새 판이 있나 — 창이 뜬 뒤에 배경으로 물어본다 ──────────────────────────────
 # 앞을 막지 않는다 — 묻는 데 몇 초가 들 수 있어(사내 프록시가 막으면 시간이 다 갈 때까지) 창이 먼저 서고 이것은 딴 실에서
