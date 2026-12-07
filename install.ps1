@@ -989,8 +989,7 @@ $configRepoUrls = @($repoUrl -split '\s+' | Where-Object { $_ })
 $configRepoOnGitHub = [bool]@($configRepoUrls | Where-Object { $_ -match 'github\.com' }).Count
 
 # ── 제작자 세트를 받을 도구 — 도구마다 고른다 ───────────────────────────────────────
-# `-PersonalFor claude,codex,agy,copilot` 이 고른다. `-WithPersonalConfig` 만 주면 Claude 다 — 기존 설치본의 단일 칸이라, 그 칸으로 자동 실행이
-#   오면 Claude 로 깔고 끝에 설치 창을 한 번 띄운다. 고른 제품이 아닌 도구는 빠진다 — 깔 홈이 없다. 고른 것은 사용자 환경변수
+# `-PersonalFor claude,codex,agy,copilot` 이 고른다. `-WithPersonalConfig` 만 주면 Claude 다 — 기존 설치본의 단일 칸이다. 고른 제품이 아닌 도구는 빠진다 — 깔 홈이 없다. 고른 것은 사용자 환경변수
 #   `PAISETUP_PERSONAL` 로도 심어, 설정 저장소의 배포 · 세션 훅이 같은 값을 읽는다(「도구별 홈」 걸음). 아무것도 안 골랐으면
 #   `none` — 비운 값은 「이 설치기를 안 돌렸다」와 갈라야 한다.
 # 칸 하나가 스위치다 — 설정 저장소를 넣어도 그대로다. 규범 · 룰 · 에이전트 · 스킬은 비켜서지 않는다 — 이 설치는 짐으로
@@ -3074,8 +3073,7 @@ if ($NightRun) {
   Write-Host '  제공기능 — 야간 자동 실행이라 열지 않음 (이 PC 에서 아직 열지 않았다면 다음 로그온이나 설치 창에서 엽니다)'
 } elseif (-not $Only) {   # 바꾸기는 지난 설치 기록이 선 PC 에서만 돈다 — 첫 설치가 아니다
   try {
-    $featHow = Open-FeaturesOnce $DistVersion $false `
-                                 (Join-Path $RecordRoot 'features.major') (Join-Path $Here 'features.html')
+    $featHow = Open-FeaturesOnce $DistVersion (Join-Path $RecordRoot 'features.major') (Join-Path $Here 'features.html')
     switch ($featHow) {
       'opened' { Write-Host "  제공기능 — 이 PC 의 첫 설치라 브라우저로 엶 (다시 보려면 설치 창의 「제공기능」 링크)" -ForegroundColor Green }
       'nopage' { Write-Host '  ! 제공기능 — 이 폴더에 features.html 이 없어 열지 못함 (다음 설치나 로그온 때 다시 확인)' -ForegroundColor Yellow }

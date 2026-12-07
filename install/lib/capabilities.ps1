@@ -90,14 +90,13 @@ function Invoke-Plant([string]$Bash, [string]$Root) {
 
 # 「제공기능」(곁의 `features.html`)을 그 PC 에서 한 번만 연다 — 설치 창 · 콘솔 · 로그온 자동 실행 어느 판이든 설치 끝에서다.
 #   판이 올라가도 다시 열지 않는다 — 다시 볼 길은 설치 창의 「제공기능」 링크다. 다만 페이지를 통째로 새로 지은 판
-#   (`$FeaturesRenewed`) 앞의 판만 본 PC 는 한 번 더 연다 — 다시 통째로 지으면 그 값을 올린다. 옛 제작자 칸 알림 창을 띄운 판
-#   (`$NoticeShown`)은 그 창이 닫힐 때 연다 — 두 번 안 연다.
+#   (`$FeaturesRenewed`) 앞의 판만 본 PC 는 한 번 더 연다 — 다시 통째로 지으면 그 값을 올린다.
 # 기록은 설치본 자리(`%LOCALAPPDATA%\Claude Code Setup`)의 한 줄 — 본 판(`큰.작은`)이다. 읽히는 기록의 판이 `$FeaturesRenewed` 와 같거나
-#   크면 본 것이다(기존 기록에 큰 판의 수 하나만 있으면 그 판의 .0 으로 읽는다). 알림 창을 띄운 판도 적는다. 열지 못했으면 안 적는다 — 다음 설치가 다시 연다. 못 읽는 기록은 없는 것으로
+#   크면 본 것이다(기존 기록에 큰 판의 수 하나만 있으면 그 판의 .0 으로 읽는다). 열지 못했으면 안 적는다 — 다음 설치가 다시 연다. 못 읽는 기록은 없는 것으로
 #   본다. 파일 이름(`features.major`)은 호환 기록을 읽는 데 쓰인다.
-# 내는 것 — 한 낱말: opened · notice · seen · nopage · failed · nover. 화면 줄은 부르는 쪽이 든다.
+# 내는 것 — 한 낱말: opened · seen · nopage · failed · nover. 화면 줄은 부르는 쪽이 든다.
 $FeaturesRenewed = [version]'2.4'   # 제공기능 페이지를 통째로 새로 지은 판 — 이 앞 판만 본 PC 는 한 번 더 연다
-function Open-FeaturesOnce([string]$Version, [bool]$NoticeShown, [string]$Record, [string]$Page) {
+function Open-FeaturesOnce([string]$Version, [string]$Record, [string]$Page) {
   if ($Version -notmatch '^(\d+)\.(\d+)') { return 'nover' }
   $now = [version]"$($Matches[1]).$($Matches[2])"
   $seen = $null
@@ -109,17 +108,14 @@ function Open-FeaturesOnce([string]$Version, [bool]$NoticeShown, [string]$Record
     }
   } catch { $seen = $null }
   if ($seen -and $seen -ge $FeaturesRenewed) { return 'seen' }
-  $how = 'notice'
-  if (-not $NoticeShown) {
-    if (-not (Test-Path -LiteralPath $Page -PathType Leaf)) { return 'nopage' }
-    try { Open-InBrowser $Page; $how = 'opened' } catch { return 'failed' }
-  }
+  if (-not (Test-Path -LiteralPath $Page -PathType Leaf)) { return 'nopage' }
+  try { Open-InBrowser $Page } catch { return 'failed' }
   try {
     New-Item -ItemType Directory -Path (Split-Path -Parent $Record) -Force | Out-Null
     $mark = if ($now -ge $FeaturesRenewed) { $now } else { $FeaturesRenewed }   # 2.4 앞 판이 적은 기록을 다음 판마다 「안 봤다」로 읽지 않게
     [IO.File]::WriteAllText($Record, "$($mark.Major).$($mark.Minor)", (New-Object Text.UTF8Encoding($false)))
   } catch { }
-  $how
+  'opened'
 }
 
 #endregion 심기 · 제공기능
