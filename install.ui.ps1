@@ -36,8 +36,21 @@ try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 #   친 낱말을 그대로 넘기므로 오타 깃발이 여기 닿는다. ⚠ **인코딩 강제 뒤, 점 부름 앞에 선다** — 점으로 실은 조각 안에서는 `$args` 가
 #   그 조각의 인자라 거름이 죽고, 인코딩 앞에 두면 파일로 돌려진 출력에서 이 줄이 시스템 코드페이지(cp949)로 나간다.
 #   이름 없이 남은 낱말은 `param` 칸에 자리로 묶여 여기 닿지 않는다.
+# ⚠ **`-NoConsole` 판은 빨간 줄이 찍힐 곳이 없다** — `Setup.exe` 는 콘솔 없이 띄우고 기다리지 않으므로(claude-config `Setup.c` 끝)
+#   말할 수 있는 것은 이 창 하나다. 콘솔에서 친 낱말은 제 자신을 `-NoConsole` 로 되띄우기 전에 여기서 걸리니 창은 exe 갈래에만 선다.
+#   `-Unattended` 는 사람이 없는 로그온 자리라 창을 안 띄운다. 창을 못 실어도 멈추는 것은 그대로다.
 if ($args.Count) {
-  Write-Host "! 모르는 낱말 — $($args -join ' · ') — 이 설치기에 없는 낱말이라 아무것도 돌리지 않고 멈춥니다 (쓸 수 있는 깃발은 이 파일 머리와 param 칸)" -ForegroundColor Red
+  $said = "모르는 낱말 — $($args -join ' · ') — 이 설치기에 없는 낱말이라 아무것도 돌리지 않고 멈춥니다"
+  if ($NoConsole -and -not $Unattended) {
+    # 깃발 목록은 `param` 칸에서 뽑는다 — 사람이 칠 것이 아닌 둘은 뺀다
+    $flags = @($MyInvocation.MyCommand.Parameters.Keys | Where-Object { $_ -notin 'NoConsole', 'Unattended' } | ForEach-Object { "-$_" })
+    try {
+      Add-Type -AssemblyName PresentationFramework -ErrorAction Stop
+      [void][Windows.MessageBox]::Show("$said." + [Environment]::NewLine + [Environment]::NewLine +
+        "쓸 수 있는 깃발: $($flags -join ' · ')", '설치', 'OK', 'Error')
+    } catch { }
+  }
+  Write-Host "! $said (쓸 수 있는 깃발은 이 파일 머리와 param 칸)" -ForegroundColor Red
   exit 2
 }
 
