@@ -402,6 +402,9 @@ if ($cfg) {
   }
   . Remove-TavilyHint
 
+  # 바뀌었으면 settings.json 을 쓴다
+  # 남기는 이름 — `$homeWrote`
+  function Write-HomeSettings {
   if ($dirty -or -not (Test-Path -LiteralPath $homeCfg)) {
     # ⚠ **BOM 없이 쓴다.** PowerShell 5.1 의 `Set-Content -Encoding UTF8` 은 BOM 을 붙이는데,
     #   JSON 을 읽는 쪽이 그 세 바이트에 걸릴 수 있다. 설정이 통째로 안 읽히면 고장이 조용하다.
@@ -421,6 +424,8 @@ if ($cfg) {
   } else {
     Write-Host '  settings.json — 이미 설정됨 (변경 없음)'
   }
+  }
+  . Write-HomeSettings
 
   # 장부 — 설정을 쓴 뒤에만 이 걸음의 줄을 쓴다(못 썼으면 디스크의 장부 그대로다 — 장부가 설정보다 앞서지 않게).
   if (-not $homeWrote -or $homeWrote.Did -ceq 'written' -or $homeWrote.Did -ceq 'same') { $null = Save-PlantLedger $Ledger }
