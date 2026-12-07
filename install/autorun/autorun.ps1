@@ -6,6 +6,8 @@ $ErrorActionPreference = 'SilentlyContinue'
 #   글을 쓰는 쪽이 전부 멈춘다. 사람이 안 지켜보는 창이라 멎은 줄도 모르고, 로그도 그 줄에서 끊긴다.
 #   입력 모드에서 그 비트 하나만 내리고 나머지는 그대로 둔다. 창 없이 돌아 콘솔이 아니면 모드를 못 읽으므로 그냥 지나간다 — 이
 #   칸이 져도 설치는 간다.
+# 남기는 이름 — 없음
+function Disable-QuickEdit {
 try {
   Add-Type -Namespace PAISetup -Name ConsoleMode -MemberDefinition @"
 [DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int n);
@@ -20,6 +22,8 @@ try {
     [void][PAISetup.ConsoleMode]::SetConsoleMode($conIn, ($conMode -bor 0x80))
   }
 } catch { }
+}
+. Disable-QuickEdit
 
 $setupRoot = Join-Path $env:LOCALAPPDATA 'Claude Code Setup'
 $logDir    = Join-Path $setupRoot 'logs'
@@ -356,6 +360,9 @@ if ($Night -and $youngOthers) {
   Log "다른 자동 실행 또는 설치가 진행 중이라 야간 실행을 중단합니다 ($($youngOthers.ProcessId -join ', '))."
   exit 0
 }
+# 막 선 밤 회차만 돌면 끝나기를 잠깐 기다리고 겹친 엔진을 다시 센다
+# 남기는 이름 — `$otherEngines`
+function Wait-YoungNight {
 if ($otherEngines) {
   $youngNight = @($otherEngines | Where-Object {
     "$($_.CommandLine)" -match '\s-Night(\s|$)' -and ((Get-Date) - $_.CreationDate).TotalSeconds -lt $nightYoungSec })
@@ -366,6 +373,8 @@ if ($otherEngines) {
     $otherEngines = @(Get-OtherEngines)
   }
 }
+}
+. Wait-YoungNight
 
 if ($otherEngines) {
   Log "다른 자동 실행 또는 설치 프로세스가 있습니다 ($($otherEngines.ProcessId -join ', ')). 멈춘 상태인지 확인합니다..."
@@ -456,6 +465,9 @@ if (Test-Path -LiteralPath $siteFile) {
 $siteEnv = Join-Path $versionDirs[0].FullName 'install.env'
 $siteNow = ''
 $siteHold = (-not $Night) -and $siteLast -eq 'inside'
+# 지금 자리를 엔진의 자로 잰다 — 떼어 온 손을 먼저 시험하고, 사내였던 로그온 회차는 망을 기다린다
+# 남기는 이름 — `$siteNow`
+function Measure-SiteNow {
 if ($Night -or $doneToday -or $siteHold) {
   $siteNow = 'unmeasured'
   $siteWhy = ''
@@ -499,6 +511,8 @@ if ($Night -or $doneToday -or $siteHold) {
   Log "네트워크 환경 — 현재 $nowSaid · 지난 설치 $lastSaid"
   if ($siteWhy) { Log "! 네트워크 환경을 판단하지 못함 — $siteWhy · 이 설치 패키지로 설치해도 같은 이유로 중단됩니다 (설치 파일을 새로 받으세요)" }
 }
+}
+. Measure-SiteNow
 $measured = ($siteNow -eq 'inside' -or $siteNow -eq 'outside')
 $sameSite = $measured -and ($siteNow -eq $siteLast)
 
@@ -525,6 +539,9 @@ if ($Night) {
 #   깃발과 보이기 값을 직접 넘긴다.
 # 못 띄우면 창 없이 잇는다 — 기록은 그대로 쓰고, 못 띄운 까닭을 기록에 한 줄 남긴다.
 $progressAsked = (-not $Night -and $env:PAISETUP_AUTORUN_VIEWER -eq '1')
+# 진행 창을 콘솔 없이 · 앞으로 안 가져오며 띄운다
+# 남기는 이름 — 없음
+function Start-ProgressWindow {
 if ($progressAsked) {
   try {
     $progressScript = Join-Path $setupRoot '@@PROGRESS@@'
@@ -554,6 +571,8 @@ public static int StartQuiet(string app, string cmd) {
     Log "진행 창을 열지 못함 — 창 없이 계속합니다 ($(($_.Exception.Message -split '\r?\n')[0]))"
   }
 }
+}
+. Start-ProgressWindow
 Remove-Item Env:PAISETUP_AUTORUN_VIEWER -ErrorAction SilentlyContinue
 
 # ── 설치본 자신을 새 릴리스로 간다 ───────────────────────────────────────────
@@ -677,6 +696,8 @@ if (-not $progressAsked -and [Environment]::UserInteractive) {
 # ⚠ **다 끝난 뒤에 지운다** — 앞에 두면 방금 부를 판을 지울 수 있다.
 # 복구할 수 있도록 설치본 세 개를 남긴다.
 # ⚠ 방금 돈 판은 이름이 아니라 자리로 뺀다 — 새 판을 푼 뒤 다시 센 목록에서 그것이 첫째라고 믿지 않는다.
+# 남기는 이름 — 없음
+function Remove-OldSetups {
 try {
   $keepVersions = 3
   $stale = Find-Versions | Select-Object -Skip $keepVersions |
@@ -687,3 +708,5 @@ try {
     else { Log "이전 버전 정리함: $($d.Name)" }
   }
 } catch { }
+}
+. Remove-OldSetups
