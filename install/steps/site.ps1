@@ -219,23 +219,16 @@ if ($useGateway -and ($wantCodex -or $wantAgy)) {
       Write-Host '  ! Codex config.toml — python 이 실행되지 않아 템플릿을 적용하지 못함 (변경하지 않음)' -ForegroundColor Red
       $Fails.Add('Codex 설정 (python 없음)')
     } else {
-      $cmLog = [IO.Path]::GetTempFileName()
-      $cmRc = Invoke-Logged 'python' @('-X', 'utf8', $CodexCfgMerge, '--config', $dst, '--template', $src) $cmLog
-      $cmOut = @(Get-Content -LiteralPath $cmLog -Encoding UTF8 -ErrorAction SilentlyContinue |
-                 ForEach-Object { "$_".Trim() } | Where-Object { $_ })
-      if ($cmRc -ne 0) {
-        Write-Host '  ! Codex config.toml — 템플릿을 적용하지 못함 · 파일은 그대로입니다. 마지막 출력:' -ForegroundColor Red
-        Show-Log $cmLog
+      $cm = Invoke-SeedAdapter $CodexCfgMerge @('--config', $dst, '--template', $src) '  ! Codex config.toml — 템플릿을 적용하지 못함 · 파일은 그대로입니다. 마지막 출력:'
+      if ($cm.Failed) {
         $Fails.Add('Codex 설정 (템플릿 병합 실패)')
-      } elseif ($cmOut -contains 'CHANGED=1') {
-        $cmSet = @($cmOut | Where-Object { $_ -like 'SET=*' } | ForEach-Object { $_.Substring('SET='.Length) })
+      } elseif ($cm.Said -contains 'CHANGED=1') {
+        $cmSet = @($cm.Said | Where-Object { $_ -like 'SET=*' } | ForEach-Object { $_.Substring('SET='.Length) })
         Write-Host "  Codex config.toml — 템플릿 항목을 적용함 ($($cmSet -join ' · ')) · 다른 키와 표는 그대로 유지" -ForegroundColor Green
-        $cmBak = @($cmOut | Where-Object { $_ -like 'BACKUP=*' }) | Select-Object -First 1
-        if ($cmBak) { Write-Host "     변경 전 파일은 $($cmBak.Substring('BACKUP='.Length)) 에 백업함" }
+        Write-AdapterBackup $cm.Said
       } else {
         Write-Host '  Codex config.toml — 이미 설정됨'
       }
-      Remove-Item -LiteralPath $cmLog -ErrorAction SilentlyContinue
     }
   }
   }
@@ -320,31 +313,24 @@ if (-not ($wantNeed['codex'] -and $wantNeed['gemini'])) {   # 둘 가운데 하�
     } elseif ($ocPython -ne 'yes') {
       Write-Host '  ! Codex config.toml — python 이 실행되지 않아 회사 연결을 제거하지 못함 · 남아 있으면 Codex 가 로그인 대신 그 연결을 써서 실패합니다' -ForegroundColor Yellow
     } else {
-      $cmLog = [IO.Path]::GetTempFileName()
-      $cmRc = Invoke-Logged 'python' @('-X', 'utf8', $CodexCfgMerge, '--config', $CodexCfg, '--template', $src, '--remove-provider') $cmLog
-      $cmOut = @(Get-Content -LiteralPath $cmLog -Encoding UTF8 -ErrorAction SilentlyContinue |
-                 ForEach-Object { "$_".Trim() } | Where-Object { $_ })
-      if ($cmRc -ne 0) {
-        Write-Host '  ! Codex config.toml — 회사 연결을 제거하지 못함 · 파일은 그대로입니다. 마지막 출력:' -ForegroundColor Red
-        Show-Log $cmLog
+      $cm = Invoke-SeedAdapter $CodexCfgMerge @('--config', $CodexCfg, '--template', $src, '--remove-provider') '  ! Codex config.toml — 회사 연결을 제거하지 못함 · 파일은 그대로입니다. 마지막 출력:'
+      if ($cm.Failed) {
         $Fails.Add('Codex 설정 (회사 연결 제거 실패)')
       } else {
-        if ($cmOut -contains 'CHANGED=1') {
-          $cmUnset = @($cmOut | Where-Object { $_ -like 'UNSET=*' } | ForEach-Object { $_.Substring('UNSET='.Length) })
+        if ($cm.Said -contains 'CHANGED=1') {
+          $cmUnset = @($cm.Said | Where-Object { $_ -like 'UNSET=*' } | ForEach-Object { $_.Substring('UNSET='.Length) })
           Write-Host "  Codex config.toml — 회사 연결을 제거함 ($($cmUnset -join ' · ')) · 다른 키와 표는 그대로 유지" -ForegroundColor Green
-          $cmBak = @($cmOut | Where-Object { $_ -like 'BACKUP=*' }) | Select-Object -First 1
-          if ($cmBak) { Write-Host "     변경 전 파일은 $($cmBak.Substring('BACKUP='.Length)) 에 백업함" }
+          Write-AdapterBackup $cm.Said
         } else {
           Write-Host '  Codex config.toml — 회사 연결 없음'
         }
-        $cmKept = @($cmOut | Where-Object { $_ -like 'KEPT=*' } | ForEach-Object { $_.Substring('KEPT='.Length) })
+        $cmKept = @($cm.Said | Where-Object { $_ -like 'KEPT=*' } | ForEach-Object { $_.Substring('KEPT='.Length) })
         # 틀과 다른 표는 사람이 고친 것만이 아니다 — 기존 설치본의 틀이 심은 표도 틀의 값이 바뀐 뒤에는 다르다. 그래서 고친 사람을 단정하지
         #   않고 한 판에 한 줄로만 댄다.
         if ($cmKept.Count) {
           Write-Host "  ! Codex config.toml — 회사 제공자 표에 템플릿과 다른 키가 있어 표는 유지 ($($cmKept -join ' · ')) · 사용자가 고쳤거나 이전 버전 템플릿입니다. 맨 위의 회사 제공자 선택(model_provider)은 제거합니다 — 그 표를 고르는 프로필이 있으면 직접 고치세요" -ForegroundColor Yellow
         }
       }
-      Remove-Item -LiteralPath $cmLog -ErrorAction SilentlyContinue
     }
   }
   }
