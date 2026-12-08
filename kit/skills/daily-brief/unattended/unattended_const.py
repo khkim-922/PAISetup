@@ -16,7 +16,7 @@ SKILLS_ROOT = skills_root(pathlib.Path(__file__).resolve())   # 이 스킬과 �
 from brief_const import CLOCK_AT, CLOCK_ENTRY, DAY_FILE, HANDED_ENTRY, SCHEDULE_FILE  # noqa: E402,F401 — 입구 · 창이 읽는 파일의 이름(원본은 바탕)
 
 # ── 사용자 폴더 — 이 스킬의 파일은 사용자 폴더 바로 밑에 `daily-brief-` 머리로 선다(꼴의 원본은 references/DESIGN.md 「새 파일 이름」) ──
-# SCHEDULE_FILE — 보고 시각표 · 띄울 claude · 자리 밖에서 보기 · 고른 것 · 스스로 로그인한 범위 / DAY_FILE — 그날 장부 + 시계의 마지막 판 때
+# SCHEDULE_FILE — 보고 시각표 · 띄울 claude · 이메일 보고 · 고른 것 · 스스로 로그인한 범위 / DAY_FILE — 그날 장부 + 시계의 마지막 판 때
 # (`CLOCK_AT` — 시계가 판마다 잠금을 쥔 뒤 적고 창의 `seen` 이 읽는다). 시계가 OS 잠금 아래 혼자 쓴다
 LAUNCH_FILE = "daily-brief-launch.json"       # 띄운 보고 하나 — 띄운 때 · 프로세스 번호 · 그 프로세스가 뜬 때(끝났나는 `brief_reports.run_end` 가 가른다)
 LAUNCH_SETTINGS_FILE = "daily-brief-launch-settings.json"   # 띄울 때마다 짓는 claude 의 권한(열린 · 막은 명령) — `claude --settings` 로 준다
@@ -91,8 +91,7 @@ WATCH_OFF_ENV = "DAILY_BRIEF_NO_WATCH"    # 검사가 띄운 보고의 끝을 �
 LOAN_FILE = "daily-brief-loan.json"       # 보고 창의 단추가 돌려준 뒤 잠깐 다시 세운 로그인 한 장(그날 · 빌린 때 · 쓰는 일들 · 돌려준 끝) — 쓰는 것은 `loan.py` 하나다
 LOAN_LOCK_FILE = "daily-brief-loan.lock"  # 빌리고 돌려주는 손 하나 — 시계 판 · 창 곁의 손 · 맡긴 일의 지킴이가 함께 불러도 입구를 한 번 부른다
 from brief_const import LEND_CALL_S as LEND_TIMEOUT_S  # noqa: E402 — 빌리기 · 놓기 한 번의 시한(원본은 바탕 — 창 곁의 손도 같은 값으로 부른다)
-BRIEF_LOCK_STALE_S = 60 * 60             # 띄운 보고가 이보다 오래 안 끝났으면 멈춘 것으로 본다(회사에서 한 판의 값을 재기 전의 기본값). 스스로 로그인한
-                                         # 때부터 이만큼이 그 보고가 창을 지을 수 있는 범위다(시각표 파일의 `signed` — `brief_schedule.note_signed`)
+BRIEF_LOCK_STALE_S = 60 * 60             # 띄운 보고가 이보다 오래 안 끝났으면 멈춘 것으로 본다(회사에서 한 판의 값을 재기 전의 기본값)
 WINDOW_SCRIPT = SKILL_DIR / "scripts" / "window.py"   # 보고 창 손 — 메일 한 장(--sheet) · 띄운 보고가 창을 띄운다
 TICKS_SCRIPT = SKILL_DIR / "scripts" / "ticks.py"     # 거두는 손 — 띄운 보고가 업무 파악보다 먼저 부르고, 시계 판은 그 창에서 고르신 것 · 누름만
                                                       # 묻는다(열린 창이 없으면 아무것도 안 연다)
@@ -102,7 +101,7 @@ BRIEF_PRESSES_WITHIN_S = 360             # 판이 보고 창의 「일정에 넣
 BRIEF_PRESSES_TIMEOUT_S = BRIEF_PRESSES_WITHIN_S + 60   # 그 손 한 번의 시한 — 넣기 도중에 끊으면 들었는지 모르는 끝이 남아 넉넉히 둔다
 # 그 손을 띄우기 전에 로그인 Edge 의 디버깅 포트가 받나만 본다 — 자리 · 포트는 이 스킬 바탕(`brief_const.EDGE_HOST` · `edge.port`)이 든다
 EDGE_PROBE_S = 0.5
-# 자리 밖에서 보기 — 사용자가 켠 PC 에서만, 사람 없이 띄운 보고가 남긴 보고 글 한 장을 칸마다 한 통 본인 주소로 보낸다. 보내는 것은 판의
+# 이메일 보고 — 사용자가 켠 PC 에서만, 사람 없이 띄운 보고가 남긴 보고 글 한 장을 칸마다 한 통 본인 주소로 보낸다. 보내는 것은 판의
 # 코드다 — 띄운 claude 에는 보내는 명령이 없다(BRIEF_DENY 그대로)
 DIRECTORY_SKILL = "company-directory"    # 본인 주소를 받는 주소록 손 — 회사 메일 손과 같은 스킬 뿌리에 나란히 선다
 DIRECTORY_SCRIPT = ("scripts", "directory.py")
@@ -126,6 +125,8 @@ APPROVAL_SKILL = "company-approval"      # 전자결재 손 — 같은 스킬 �
 APPROVAL_SCRIPT = ("scripts", "approval.py")
 MEETING_SKILL = "company-meeting-room"   # 회의실 예약 손 — 같은 스킬 뿌리에 선다. 보고의 회의 한 장이 내 예약을 읽는다
 MEETING_SCRIPT = ("scripts", "meeting_room.py")
+REGULATION_SKILL = "company-regulation"   # 사규 손 — 같은 스킬 뿌리에 선다. 그 주 첫 보고가 지난 7일 시행된 사규 · 지침을 recent 로 읽는다
+REGULATION_SCRIPT = ("scripts", "regulation.py")
 ECM_SKILL = "company-ecm"                # 문서함 손 — 같은 스킬 뿌리에 선다. 보고가 중요한 일의 문서함 첨부를 read 로 읽는다
 ECM_SCRIPT = ("scripts", "company_ecm.py")
 DRM_SKILL = "drm-office-read"            # 감긴 문서를 읽는 손 — 같은 스킬 뿌리에 선다. 메일에 바로 붙은 감긴 첨부를 읽는다
@@ -175,6 +176,10 @@ ECM_MUTATING = ("open", "edit", "change", "preview-checkin", "checkin", "cancel-
                 "preview-access", "apply-access", "preview-props", "apply-props")
 # ↑ 문서함 손에서 막는 명령 — 끝이 「읽기만」이 아닌 패스(보기 · 편집 · 등록 · 권한 · 속성)의 손가락 가운데 연 read 밖의 것. 원본은 그 손
 #   ecm.py 의 FINGERS · PASSES 이고, 일일 보고의 검사(check_clock.py 「띄운 것」)가 거기서 뽑은 명령이 다 막히나로 견준다
+REGULATION_READS = ("recent *",)
+# 사규 손의 recent — 받아 둔 목록(그 손의 홈)에서 시행일이 최근인 것. 낡았으면 목록을 새로 받는다 — 앱에 아무것도 안 남기고 창을 안 띄운다(그 손
+# SKILL.md). find · read · search 는 사람이 묻는 대화의 몫이라 안 연다
+ECM_DENY_ALL = "Bash(*company_ecm.py*)"   # 문서함 읽기를 꺼 두셨을 때 더하는 막는 줄 — 그 손의 read 까지 막는다(`claude_launch.plan`)
 MEETING_READS = ("mine *", "free *", "rooms *")
 # mine 은 회의 한 장이 그 시각에 내 회의실 예약이 있나를, 그리고 지난 날을 주면 늘 잡던 건물 · 층을 본다. free(그 시각에 빈 회의실) · rooms(회의실
 # 찾기)는 카드의 「회의실 잡기」 줄에 그 시각에 정말 비는 방 하나를 적으려 읽는다(일일 보고 lane.md 「맡길 일」). 셋 다 예약 · 설정을 안 바꾸고
@@ -206,7 +211,7 @@ BRIEF_DENY = ("Bash(*mail.py* draft *)", "Bash(*mail.py*send-draft*)", "Bash(*ma
 # ⚠ PowerShell 은 통째로 막지 않는다 — 막는 줄은 여는 줄보다 앞서, 통째로 막으면 열린 감긴 문서 읽기(POWERSHELL_FILE … read-drm.ps1)까지
 #   막힌다. 아무 글이나 돌리는 꼴(-Command 와 그 줄임)만 막는다
 
-# 작업 스케줄러가 시계 판 하나를 끊는 시한(분) — 판이 그 안에서 제 일을 다 맺게 판의 가장 긴 길(자리 밖 메일을 시작해도 되는 끝 · 메일 한 장 ·
+# 작업 스케줄러가 시계 판 하나를 끊는 시한(분) — 판이 그 안에서 제 일을 다 맺게 판의 가장 긴 길(이메일 보고의 메일을 시작해도 되는 끝 · 메일 한 장 ·
 # 보내기 · 로그인 · 창의 고름 · 청한 스캔 · 누름 거두기와 그 안의 쓴다고 적기 · 끝 뒤의 놓기 · 판 끝의 돌려주기)에 5분을 더한다
 CLOCK_TIME_LIMIT_MIN = -(-(AWAY_LATEST_S + AWAY_SHEET_TIMEOUT_S + AWAY_SEND_TIMEOUT_S + LOGIN_TIMEOUT_S + BRIEF_TIMES_TIMEOUT_S
                            + SCAN_STATUS_TIMEOUT_S * 2 + SCAN_CALL_TIMEOUT_S + BRIEF_PRESSES_TIMEOUT_S

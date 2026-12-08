@@ -9,7 +9,7 @@
 <title>$page_title</title>
 <!--
   보고 창의 틀 — 사용자가 고른 디자인(ember-studio · 세리프)에서 뼈대와 CSS 만 떴다. 내용은 하나도 들지 않는다.
-  채우는 손은 곁 폴더의 scripts/window.py 이고, $$ 로 시작하는 자리 다섯(page_title · side_title · toc · hero · sections)에 그날 보고를,
+  채우는 손은 곁 폴더의 scripts/window.py 이고, $$ 로 시작하는 자리 여섯(page_title · side_title · toc · menu · hero · sections)에 그날 보고를,
   script · script_hash 에 곁의 report.js 와 그 해시를 넣는다.
   글꼴은 이 PC 에 깔린 것만 쓴다 — 바깥 글꼴을 부르지 않는다.
 -->
@@ -71,6 +71,8 @@
 
   /* ── 왼쪽 절 목록 ── */
   .side {
+    display: flex;
+    flex-direction: column;
     position: sticky;
     top: 0;
     align-self: start;
@@ -115,8 +117,6 @@
   }
   .lede { font-size: 20px; line-height: 1.5; color: var(--text-2); margin: 0; }
   .dateline { font-size: 14px; color: var(--neutral); margin: 12px 0 0; }
-  /* 비서가 사람 없이 로그인해 지은 보고의 한 줄 — 사람이 할 일이 들어 흐린 글로 두지 않는다 */
-  .signed-note { margin: 16px 0 0; padding: 10px 14px; border-left: 3px solid var(--warning); background: var(--surface); font-size: 14px; line-height: 1.5; color: var(--text); }
 
   /* 마감 시간줄 — 점 하나가 마감 하나 */
   .clock-wrap { margin-top: 32px; border-top: 1px solid var(--border); padding-top: 24px; }
@@ -255,22 +255,43 @@
 
   /* 사람별 — 같은 줄을 사람으로 한 번 더 */
   .people { margin-top: 32px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; scroll-margin-top: 24px; }
+  .people.one { grid-template-columns: minmax(0, 1fr); }
   .pcol { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px 24px; }
-  .pcol h3 { margin: 0; font-size: 17px; font-weight: 600; }
-  .pcol .sub { margin: 2px 0 12px; font-size: 13px; color: var(--neutral); }
+  .pcol h3 { margin: 0 0 12px; font-size: 17px; font-weight: 600; }
   .pcol ul { list-style: none; margin: 0; padding: 0; }
   .pcol li { display: grid; grid-template-columns: minmax(6em, max-content) 1.6em minmax(0, 1fr); gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 14px; }
   .pcol .who { font-weight: 600; }
   .pcol .cnt { color: var(--primary); font-weight: 600; }
-  .pcol .none { margin: 0; font-size: 14px; color: var(--neutral); }
 
-  /* 보고 맞추기 — 보고 시각 · 보고에서 빼는 것 */
+  /* 보고 맞추기 — 사이드바 하단 메뉴. 칸마다 펴는 머리(이름 · 지금 값)와 그 아래로 펼쳐지는 판 */
+  .menu { margin-top: auto; padding-top: 24px; display: flex; flex-direction: column; gap: 6px; }
+  .menu-title { font-size: 12px; letter-spacing: 0.08em; color: var(--neutral); margin: 0 0 4px; }
+  .menu-item > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 8px; padding: 8px 12px;
+                         border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 14px; }
+  .menu-item > summary::-webkit-details-marker { display: none; }
+  .menu-item > summary::after { content: "▾"; font-size: 11px; color: var(--neutral); }
+  .menu-item[open] > summary { border-color: var(--primary); background: var(--bg); }
+  .menu-item[open] > summary::after { content: "▴"; }
+  .menu-item > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .menu-name { color: var(--text-2); }
+  .menu-val { margin-left: auto; font-weight: 600; color: var(--text); white-space: nowrap; }
+  .menu-panel { padding: 12px 4px 8px; }
+  .menu-panel .note:first-child, .menu-panel .switch:first-child, .menu-panel .chips:first-child { margin-top: 0; }
+  .menu-panel .note.what { font-size: 13px; color: var(--text); line-height: 1.6; }
+  .menu-item > summary .switch.mini { padding: 0; border: 0; background: none; align-self: center; }
+  .menu-item > summary .switch.mini .knob { width: 30px; height: 18px; }
+  .menu-item > summary .switch.mini .knob::after { width: 14px; height: 14px; }
+  .menu-item > summary .switch.mini[aria-checked="true"] .knob::after { left: 14px; }
+  .menu-item > summary .switch.mini:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 9999px; }
+  .menu-panel .note.now { font-size: 13px; color: var(--text-2); }
+  .menu-panel .chip { font-size: 16px; }
+  .menu-note { margin: 4px 0 0; font-size: 12px; color: var(--neutral); }
+  .menu-note[hidden] { display: none; }
+  .menu-note.no { color: var(--warning); }
+  /* 빼고 미룬 것 — 창 끝 · 보고에서 빼는 것 · 내일 다시 볼 것 */
   .prefs { margin-top: var(--section-gap); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
   .prefs h2 { font-size: 22px; border: 0; padding: 0; margin: 0 0 4px; }
-  .prefs .hint { margin: 0 0 8px; font-size: 14px; color: var(--text-2); }
   .prefs h3 { font-size: 15px; font-weight: 600; margin: 20px 0 8px; }
-  /* 자리 밖에서 보기 — 켜고 끄는 단추 하나 */
-  .away { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
   .switch { font: inherit; display: inline-flex; align-items: center; gap: 8px; padding: 4px 14px 4px 4px; border-radius: 9999px;
             border: 1px solid var(--border); background: var(--bg); color: var(--text-2); cursor: pointer; font-size: 14px; }
   .switch .knob { width: 34px; height: 20px; border-radius: 9999px; background: var(--raised); position: relative; }
@@ -280,7 +301,6 @@
   .switch[aria-checked="true"] .knob { background: var(--primary); }
   .switch[aria-checked="true"] .knob::after { left: 16px; }
   .switch[hidden] { display: none; }
-  .away-to { font-size: 14px; color: var(--text-2); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 9999px;
           background: var(--bg); font-family: var(--serif); font-weight: 600; font-size: 18px; }
@@ -289,7 +309,7 @@
   .pcol .item.is-done a { color: var(--neutral); text-decoration: line-through; }
   .pcol .item.is-done .pill { opacity: 0.5; }
   .pref-list li.is-fresh > span:first-child { color: var(--primary-hover); }
-  .pref-none[hidden], .hint[hidden], #later-head[hidden] { display: none; }
+  .pref-none[hidden], #later-head[hidden] { display: none; }
   .chip-x, .undo { font: inherit; font-family: var(--sans); font-weight: 400; font-size: 12px; border: 1px solid var(--border); background: var(--bg);
                    border-radius: 9999px; padding: 1px 8px; cursor: pointer; color: var(--text-2); }
   .chip-x:hover, .undo:hover { border-color: var(--primary); color: var(--text); }
@@ -522,6 +542,7 @@
     .mark-note { text-align: left; }
     .people { grid-template-columns: minmax(0, 1fr); }
     .put { min-height: 40px; }
+    .menu { margin-top: 0; padding: 8px 0 16px; }
   }
   @media (max-width: 720px) { .brow { grid-template-columns: 24px minmax(0, 1fr) auto; } .bcard { display: none; } }
 </style>
@@ -539,6 +560,7 @@
 $toc
       </ul>
     </nav>
+$menu
   </aside>
 
   <main>

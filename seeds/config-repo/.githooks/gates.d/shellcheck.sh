@@ -43,6 +43,8 @@ interp_of() {
   printf '%s' "${1##*/}"
 }
 
+# 이 판에서 잴 .sh 경로를 STAGED 에 둔다 — 커밋 판은 담긴 것, 푸시 판은 러너가 준 목록(없으면 추적하는 .sh 전부). 잴 것이 없으면 0 으로 끝낸다.
+pick_sh_files() {
 # 이 판에서 바뀐 것만 잰다 — 손대지 않은 파일로 커밋 · 푸시를 막지 않는다.
 # ⚠ **`core.quotePath=false` 가 있어야 비ASCII 이름이 온다.** 기본값에서는 싸인 이름의 끝이 `"` 라
 #   `*.sh` 에 안 걸리고 **한 줄도 안 말하고 빠진다.**
@@ -63,7 +65,11 @@ else
   STAGED="$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR)"
 fi
 [ -n "$STAGED" ] || exit 0
+}
+pick_sh_files
 
+# STAGED 의 .sh 를 하나씩 그 판의 블롭으로 재서 FAIL · CANT · SYNTAX_ONLY 에 모은다 — shellcheck 가 있으면 정적 결함까지, 없으면 셔뱅이 고른 셸의 문법만.
+judge_sh_files() {
 FAIL=0; CANT=0; SYNTAX_ONLY=0
 
 # ⚠ **줄바꿈으로만 가른다.** 기본 `IFS` 로 돌리면 `my script.sh` 가 두 조각이 되어 둘 다 빠진다.
@@ -154,6 +160,8 @@ for f in $STAGED; do
 '
 done
 IFS=$oldifs
+}
+judge_sh_files
 
 if [ "$FAIL" != 0 ]; then
   printf '  셸이 깨졌거나 정적 결함이 있다 — 깨진 셸은 말없이 반쯤 돌고, 게이트 조각이면 「못 쟀다」로 새어\n' >&2

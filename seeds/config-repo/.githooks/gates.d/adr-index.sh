@@ -38,6 +38,8 @@ staged_adr="$(git -c core.quotePath=false diff --cached --name-only --no-renames
 # 둔다. 두 벌이면 어디까지가 머리말인지를 둘이 다르게 볼 수 있다.
 adr_head() { awk '/^---[[:space:]]*$/ { fm++; if (fm == 2) exit; next } fm == 1'; }
 
+# 색인 생성기가 있으면 생성기로 지은 색인과 담긴 색인을 견준다 — 어긋나면 1 · 생성기가 지면 2 · 맞으면 0 으로 끝낸다. 생성기가 없으면 그냥 돌아간다.
+judge_with_generator() {
 if [ -n "$ADR_GEN" ]; then
     # `:경로` 는 이 커밋에 담길 판이다 — 스테이징했으면 그것, 안 했으면 HEAD 판.
     # ⚠ 생성기는 작업 트리를 읽는다. 결정 파일을 반쯤만 스테이징하면 어긋난다.
@@ -73,7 +75,11 @@ if [ -n "$ADR_GEN" ]; then
     rm -f "$staged" "$fresh"
     exit 0
 fi
+}
+judge_with_generator
 
+# 생성기가 없는 자리 — 담긴 결정 파일의 머리말만 바뀌었는데 색인이 안 담겼으면 1, 아니면 0 으로 끝낸다.
+judge_by_heads() {
 # 생성기가 없는 자리 — 약하게라도 잰다. **안 쟀다고 말하고 간다.**
 printf '· 색인 생성기가 없어 머리말 대조로 갈음한다 (설정 저장소를 붙이면 전부 본다).\n' >&2
 # 머리말이 바뀐 첫 파일. 하나라도 있으면 색인이 낡는다.
@@ -90,3 +96,5 @@ if [ -n "$head_changed" ] && ! git diff --cached --name-only | grep -qx "$DEC/IN
     exit 1
 fi
 exit 0
+}
+judge_by_heads

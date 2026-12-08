@@ -6,6 +6,7 @@
     python -X utf8 -I clock.py at [HH:MM …] [--claude <claude>] [--dry-run] [--dir …]
     python -X utf8 -I clock.py off [--dry-run] [--dir …]
     python -X utf8 -I clock.py away on|off [--chosen-at <고른 때>] [--dry-run] [--dir …]
+    python -X utf8 -I clock.py ecm on|off [--chosen-at <고른 때>] [--dry-run] [--dir …]
     python -X utf8 -I clock.py window-times HH:MM [HH:MM …] [--window-base [HH:MM …]] --chosen-at <고른 때> [--dir …]
     python -X utf8 -I clock.py status [--dry-run] [--dir …]
     python -X utf8 -I clock.py unregister [--dry-run] [--dir …]
@@ -20,7 +21,8 @@ register · status · unregister — 작업 스케줄러의 시계 작업 하나
     (`unattended_const.CLOCK_EVERY_MIN`)이다. 쌓인 파일은 안 건드린다.
 at · off — 보고 시각표(시각 하나 이상 · 서울)와 띄울 claude 를 걸고 · 내린다. 시각은 전부를 준다. 보고 시각을 거는 것이 곧 그 시각의 스스로
     로그인이다(그날 첫 시각에 한 번 · 뒤 시각은 세션이 끊겨 있을 때 · 시각 사이에는 안 한다).
-away — 자리 밖에서 보기 — 켠 PC 에서만 시계 판의 코드가 사람 없이 띄운 보고를 칸마다 한 통 본인 주소로 보낸다.
+away — 이메일 보고 — 켠 PC 에서만 시계 판의 코드가 사람 없이 띄운 보고를 칸마다 한 통 본인 주소로 보낸다.
+ecm — 문서함 읽기 — 끄면 보고가 문서함 첨부를 열지 않는다(사람 없는 실행에는 문서함 손의 read 를 아예 안 연다). 칸이 없으면 켬이다.
 window-times — 보고 창에서 고르신 시각(창 곁의 손이 준다) — 시계 판이 창에서 받을 때와 같은 자로 재고 건다.
 adopt — 시계를 이 홈으로 옮겨 받는다 — 옛 파일을 새 이름으로 옮기고, 걸린 시계가 다른 홈의 입구 · 손을 부르면 이 홈의 것으로 다시 걸며, 시계가
     없으면 보고 시각표가 있는 PC 에만 건다. 메일함 스캔의 작업에는 기대지 않는다(설치는 업데이트 때 한 홈에서 부른다). 여러 번 불러도 같다.
@@ -78,11 +80,16 @@ def parser() -> argparse.ArgumentParser:
     a.add_argument("--dry-run", action="store_true", help="걸지 않고 띄울 명령 · 열린 명령 · 막은 명령만 보인다")
     o = sub.add_parser("off", help="보고 예약을 내린다")
     o.add_argument("--dry-run", action="store_true")
-    w = sub.add_parser("away", help="자리 밖에서 보기를 켜고 끈다 — 켜면 사람 없이 띄운 보고를 칸마다 한 통 본인 주소(켤 때 주소록의 「나」)로 보낸다")
+    w = sub.add_parser("away", help="이메일 보고를 켜고 끈다 — 켜면 사람 없이 띄운 보고를 칸마다 한 통 본인 주소(켤 때 주소록의 「나」)로 보낸다")
     w.add_argument("switch", choices=("on", "off"))
     w.add_argument_group(cli.DOORS_TITLE, "창 곁의 손(presses.py)이 보고 창의 누름을 넘길 때 쓴다 — 끝 줄 하나(그 창에 적을 말)와 종료 값으로 답한다"
                          ).add_argument("--chosen-at", metavar="때", help=CHOSEN_HELP)
     w.add_argument("--dry-run", action="store_true")
+    e = sub.add_parser("ecm", help="문서함 읽기를 켜고 끈다 — 끄면 보고가 중요한 일의 문서함 첨부를 열지 않는다")
+    e.add_argument("switch", choices=("on", "off"))
+    e.add_argument_group(cli.DOORS_TITLE, "창 곁의 손(presses.py)이 보고 창의 누름을 넘길 때 쓴다 — 끝 줄 하나(그 창에 적을 말)와 종료 값으로 답한다"
+                         ).add_argument("--chosen-at", metavar="때", help=CHOSEN_HELP)
+    e.add_argument("--dry-run", action="store_true")
     x = sub.add_parser("window-times", help="보고 창에서 고르신 보고 시각을 건다 — 창 곁의 손이 부른다")
     x.add_argument("times", nargs="+", metavar="HH:MM", help="고르신 보고 시각 전부")
     x.add_argument("--window-base", nargs="*", metavar="HH:MM", help="고르실 때 창이 보이던 시각(없으면 지금 걸린 것)")
@@ -100,7 +107,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--hold", action="store_true", help="사람이 그 세션의 창에서 누른다(결재 창) — 돌려주기를 그만큼 미룬다")
     r.add_argument("--futile", action="store_true", help="빌린 로그인 위에서도 세션 없음이었다 — 그 일에는 오늘 다시 안 빌려 준다")
     sub.add_parser("adopt", help="옛 파일을 옮겨 받고 시계를 이 홈으로 건다(다른 홈을 부르면 · 없는데 보고 시각표가 있으면) — 설치 · 대화가 부른다")
-    for one in (g, a, o, w, x, s, u, n, r, sub.choices["adopt"]):
+    for one in (g, a, o, w, e, x, s, u, n, r, sub.choices["adopt"]):
         one.add_argument("--dir", help=D.DIR_HELP)
     return ap
 
@@ -116,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
     if home is None:
         print(f"[시계 — {D.NO_HOME}]")
         return U.EXIT_STOPPED
-    return {"register": U.cmd_register, "at": U.cmd_at, "off": U.cmd_off, "away": U.cmd_away, "window-times": U.cmd_window_times,
+    return {"register": U.cmd_register, "at": U.cmd_at, "off": U.cmd_off, "away": U.cmd_away, "ecm": U.cmd_ecm, "window-times": U.cmd_window_times,
             "status": U.cmd_status, "unregister": U.cmd_unregister, "adopt": U.cmd_adopt,
             "lend": LN.cmd_lend, "release": LN.cmd_release}[args.command](args, home)
 

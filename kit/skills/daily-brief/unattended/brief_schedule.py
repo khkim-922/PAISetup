@@ -1,10 +1,9 @@
-"""보고 시각표 파일 — 사용자 폴더의 `daily-brief-schedule.json` 을 읽고, 시각표를 걸고 내리고, 칸 하나(`away` · `picked`)를 바꿔 쓰는 유일한 자리.
+"""보고 시각표 파일 — 사용자 폴더의 `daily-brief-schedule.json` 을 읽고, 시각표를 걸고 내리고, 칸 하나(`away` · `ecm` · `picked`)를 바꿔 쓰는 유일한 자리.
 
     setting, problem = load(folder)              # 안 걸었으면 (None, ""), 못 읽으면 (None, 까닭). 시각표는 setting["times"]
     save(folder, times=["07:30", "13:00"], claude=path) · clear(folder)
     put(folder, "away", {...})                   # 칸 하나만 바꿔 쓴다 — 못 읽으면 `st.Unreadable` · 안 걸려 있으면 False
-    away = away_of(setting)                      # 걸어 둔 자리 밖에서 보기 — 안 켰으면 빈 것
-    note_signed(folder, at)                      # 세션이 없다가 스스로 로그인한 때와 그 보고의 끝 — 일일 보고의 창이 읽는 `signed` 칸
+    away = away_of(setting)                      # 걸어 둔 이메일 보고 — 안 켰으면 빈 것
 
 칸의 뜻은 `references/DESIGN.md` 「정한 시각의 보고」가 든다.
 """
@@ -12,7 +11,6 @@
 from __future__ import annotations
 
 import pathlib
-from datetime import datetime, timedelta
 from typing import Any
 
 import unattended_const as C
@@ -50,12 +48,12 @@ def setting_of(data: dict[str, Any] | None) -> tuple[dict[str, Any] | None, str]
     return data, ""
 
 
-KEPT = ("away", "signed")                        # 시각표를 다시 걸어도 그대로 실어 두는 칸 — 자리 밖에서 보기 · 스스로 로그인한 보고의 범위
+KEPT = ("away", "ecm")                           # 시각표를 다시 걸어도 그대로 실어 두는 칸 — 메뉴의 두 스위치(이메일 보고 · 문서함 읽기)
 
 
 def save(folder: pathlib.Path, times: list[str], claude: pathlib.Path) -> None:
-    """시각표를 건다 — 걸려 있던 자리 밖에서 보기(`away`)와 스스로 로그인한 보고의 범위(`signed`)는 그대로 실어 둔다(시각을 바꿔도 켜고
-    끄기 · 지금 짓는 보고의 한 줄은 안 바뀐다). 스스로 로그인을 켜는 칸은 없다 — 시각이 걸린 것이 곧 그 시각의 로그인이라, 옛 파일의
+    """시각표를 건다 — 걸려 있던 두 스위치(이메일 보고 `away` · 문서함 읽기 `ecm`)는 그대로 실어 둔다(시각을 바꿔도 켜고 끄기는 안
+    바뀐다). 스스로 로그인을 켜는 칸은 없다 — 시각이 걸린 것이 곧 그 시각의 로그인이라, 옛 파일의
     `login` 칸은 옮기지 않아 다시 걸면 걷힌다. 걸려 있던 파일을 못 읽으면 `st.Unreadable` 이고 안 쓴다 — 빈 것으로 읽어 쓰면 켜 둔 자리
     밖에서 보기가 꺼진다. 글이 깨진 파일은 새 시각표로 고친다(옮길 칸이 없다)."""
     try:
@@ -80,16 +78,6 @@ def put(folder: pathlib.Path, key: str, value: Any) -> bool:
     return True
 
 
-def note_signed(folder: pathlib.Path, at: datetime, launched: datetime | None = None) -> bool:
-    """세션이 없다가 스스로 로그인한 때를 시각표 파일의 `signed` 칸에 남긴다 — {at 로그인한 때, until 그 로그인으로 띄운 보고가 글을 남길 수
-    있는 끝(띄운 때 `launched` · 안 주면 로그인한 때에서 `BRIEF_LOCK_STALE_S` — 띄운 보고가 그 뒤로는 끝난 것이다)}. 일일 보고의 창이 그 사이에 지은 보고에 한 줄을 세운다. 파일을
-    못 읽거나 못 쓰거나 그 사이 보고가 내려졌으면 False — 그 줄만 안 서고 띄우기는 그대로 간다."""
-    try:
-        return put(folder, "signed", {"at": tm.utc_stamp(at), "until": tm.utc_stamp((launched or at) + timedelta(seconds=C.BRIEF_LOCK_STALE_S))})
-    except OSError:                      # 못 읽음(`st.Unreadable`) · 못 바꿔 끼움
-        return False
-
-
 def clear(folder: pathlib.Path) -> bool:
     """보고를 내린다 — 걸려 있었으면 True."""
     try:
@@ -105,6 +93,6 @@ def claude_present(setting: dict[str, Any]) -> bool:
 
 
 def away_of(setting: dict[str, Any] | None) -> dict[str, Any]:
-    """걸어 둔 자리 밖에서 보기 — {on, address, chosen, set}. 안 켰으면 빈 것."""
+    """걸어 둔 이메일 보고 — {on, address, chosen, set}. 안 켰으면 빈 것."""
     away = (setting or {}).get("away")
     return away if isinstance(away, dict) else {}

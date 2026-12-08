@@ -831,6 +831,61 @@ function Get-MainWorktree([string]$Dir) {
 }
 #endregion 본 작업 폴더 손
 
+#region 저장소 설치 손 — 저장소 설치가 진 것을 남기고, 동시 실행 판의 저장소 설치를 묶음으로 돌린다
+# ── 저장소 설치가 진 것을 남긴다 — 하나씩 도는 판과 동시에 도는 판이 같은 말을 낸다 ──────────
+# ⚠ 여기가 목표를 이뤘나를 아는 유일한 자리다 — 훅은 `--install` 에서도 꺼진 검사를 종료코드로 낸다. 그 신호를 받아 위층까지
+#   물고 가지 않으면 검사가 꺼진 채로 화면이 초록으로 끝난다.
+function Add-RepoInstallFail($step, [string]$why) {
+    Write-Host "! 저장소 설치가 오류로 끝났습니다 ($why)  $($step.Repo)" -ForegroundColor Red
+    $script:envDown += "$($step.Repo) — 꺼진 검사가 남았다 (위 진단의 ❌ 줄이 곧 고칠 자리)"
+    $script:todo += "확인:  bash '$($step.Script)' --check"
+}
+
+# ── 저장소 설치를 동시에 — 바깥 `--install` 이 이 배포를 부른 판(`CLAUDE_CONFIG_PC_WIDE_HELD`)에서만 ──────────
+# 저장소 걸음은 저마다 제 venv · node_modules · 실패 기록만 쓰고, 기계 하나뿐인 것 셋은 따로 막는다: `npm ci` 는 훅의 기계
+#   자물쇠(`npm_ci_lock`)가 하나씩 돌리고, `uv self update` 는 실행 중인 uv 를 갈아 끼우므로 이 판에서는 건너뛴다
+#   (`UV_FRESHED` — 다음 실행이 올린다), 전역 명부는 앞의 전역 걸음이 다 적은 뒤라 읽기만 한다. 사람이 바로 부른 판은 저장소
+#   걸음마다 PC 전체 일(홈 설정 · git 전역 설정 · 사용자 환경변수)까지 하므로 겹치면 깨진다 — 그 판은 하나씩이다.
+# 줄은 저장소마다 모아 끝난 차례로 통째로 낸다 — 섞이면 어느 줄이 어느 저장소 것인지 못 읽는다. stderr 는 bash 안에서
+#   stdout 에 합쳐 한 저장소 안의 차례를 지킨다. 맨바닥 VDI 는 프로세스와 작은 파일 푸는 일이 느려 저장소 걸음 대부분이
+#   기다림이다(PAISetup #69) — 동시에 도는 수는 코어 수와 디스크를 함께 먹으므로 작게 둔다.
+function Invoke-RepoInstallBatch($steps) {
+    $queue = New-Object System.Collections.Queue
+    foreach ($s in @($steps)) { $queue.Enqueue($s) }
+    $running = New-Object System.Collections.ArrayList
+    $savedFresh = $env:UV_FRESHED
+    $env:UV_FRESHED = '1'
+    Write-Host "저장소 설치 $($queue.Count)곳 — 한 번에 ${RepoInstallParallel}곳씩 동시에 돌고, 끝난 차례로 줄을 냅니다"
+    try {
+        while ($queue.Count -or $running.Count) {
+            while ($queue.Count -and $running.Count -lt $RepoInstallParallel) {
+                $s = $queue.Dequeue()
+                $job = Start-GitChild @('-c', "exec bash `"`$0`" --install 2>&1", ($s.Script -replace '\\', '/')) $bash
+                $null = $running.Add(@{ Step = $s; Job = $job; T0 = $deploySw.Elapsed.TotalMilliseconds })
+            }
+            $done = $null
+            while (-not $done) {
+                foreach ($r in $running) {
+                    if ($r.Job.Why) { $done = $r; break }
+                    try { if ($r.Job.Proc.HasExited) { $done = $r; break } } catch { $done = $r; break }
+                }
+                if (-not $done) { Start-Sleep -Milliseconds $RepoInstallPollMs }
+            }
+            $running.Remove($done)
+            $res = Wait-Child $done.Job
+            $secs = [math]::Round(($deploySw.Elapsed.TotalMilliseconds - $done.T0) / 1000)
+            Write-Host "`n── 저장소 설치  $($done.Step.Repo)"
+            if ("$($res.Out)".Trim()) { Write-Host "$($res.Out)".TrimEnd() }
+            Write-Host "── 저장소 설치를 마쳤다  $($done.Step.Repo)  (${secs}초)"
+            if ($null -eq $res.Code) { Add-RepoInstallFail $done.Step "못 쟀다 — $($res.Why)" }
+            elseif ($res.Code -ne 0) { Add-RepoInstallFail $done.Step "exit $($res.Code)" }
+        }
+    } finally {
+        if ($null -eq $savedFresh) { Remove-Item Env:UV_FRESHED -ErrorAction SilentlyContinue } else { $env:UV_FRESHED = $savedFresh }
+    }
+}
+#endregion 저장소 설치 손
+
 #endregion 라이브러리
 
 # ============================ 준비 ============================
@@ -841,18 +896,10 @@ function Get-MainWorktree([string]$Dir) {
 # 앞에서 받는 것 — 매개변수(`-Ask` · `-ShowUnchanged` — `-Yes` · `-Prune` 은 받기만 한다) · 머리의 `$ErrorActionPreference = 'Stop'` 과 UTF-8 출력
 # 안 하는 것 — 저장소를 안 받는다(clone 은 세션 훅의 `--install` 이 한다) · 화면에 안 찍는다 — 걸리는 것은 `$todo` 에 쌓는다
 
+function New-DeployState {
 $src    = $PSScriptRoot
 $dst    = Join-Path $HOME '.claude'
 $backup = Join-Path $dst ('backups\deploy-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
-# 씨앗 복사 한 건의 한도 — 넘기면 그 건을 포기하고 빨강에 이름째 남긴다(`Invoke-FileWorker` 머리). 미는 파일은 몇 MB 안쪽이라
-#   초당 100 KB 로 기는 디스크에서도 수십 초 안에 끝나고, 실시간 감시가 한 파일을 훑는 값은 1 초 안쪽이다 — 멀쩡한 느린 디스크는
-#   안 걸리는 자리에 둔다. 낚아챈 건 하나가 배포를 이만큼 늦춘다(멈춰 세운 것이 보이면 그 자리에서 끈다).
-$FileOpLimitSec = 60
-$FileOpPollMs   = 50     # 복사하는 일꾼이 멎었나 살피는 간격 — 답은 오는 그 자리에서 받아, 정상 건은 이 값만큼 안 기다린다
-# 복사 값은 일꾼이 뜨는 값이 거의 다다 — 일꾼은 회차마다 한 번 뜨고, 멈춰 끈 건이 있으면 그 뒤로 한 번씩 더 뜬다. 잰 값(집 PC ·
-#   씨앗 · 사내 환경 문서 · 메모리 128 건): 일꾼 하나가 차례로 받으면 0.6 초(뜨는 데 0.4 초 · 건마다 2 ms 안팎)이고, 건마다 자식을
-#   띄우면 32 초(건마다 0.25 초)다. 백신이 프로세스가 뜨는 것을 늦추는 PC 에서는 뜨는 몫만 그만큼 는다.
-$fileWorker     = $null  # 복사 일꾼 — `Invoke-FileWorker` 가 첫 건에서 띄우고, 실행 고리 뒤 `Stop-FileWorker` 가 거둔다
 
 $plan    = @()   # 바꿀 것
 $same    = @()   # 이미 맞는 것
@@ -864,6 +911,18 @@ $prunable = @()  # 제거 후보 — 원본에 없는 것 (-Prune 없이는 세�
 # 초록도 편다 — 통과가 화면에서 침묵하면 「재서 다 살아 있다」와 「아예 안 쟀다」가 같아진다. 이 통에 드는 것은 저장소마다
 #   「마지막 CI」 한 줄이다 — 훅 진단은 계획이 안 돌리고 저장소 설치 걸음이 `--install` 끝에 낸다.
 $gateReport = @()  # 저장소마다 마지막 CI 한 줄 — 초록·빨강·못 쟀다
+}
+. New-DeployState
+
+# 씨앗 복사 한 건의 한도 — 넘기면 그 건을 포기하고 빨강에 이름째 남긴다(`Invoke-FileWorker` 머리). 미는 파일은 몇 MB 안쪽이라
+#   초당 100 KB 로 기는 디스크에서도 수십 초 안에 끝나고, 실시간 감시가 한 파일을 훑는 값은 1 초 안쪽이다 — 멀쩡한 느린 디스크는
+#   안 걸리는 자리에 둔다. 낚아챈 건 하나가 배포를 이만큼 늦춘다(멈춰 세운 것이 보이면 그 자리에서 끈다).
+$FileOpLimitSec = 60
+$FileOpPollMs   = 50     # 복사하는 일꾼이 멎었나 살피는 간격 — 답은 오는 그 자리에서 받아, 정상 건은 이 값만큼 안 기다린다
+# 복사 값은 일꾼이 뜨는 값이 거의 다다 — 일꾼은 회차마다 한 번 뜨고, 멈춰 끈 건이 있으면 그 뒤로 한 번씩 더 뜬다. 잰 값(집 PC ·
+#   씨앗 · 사내 환경 문서 · 메모리 128 건): 일꾼 하나가 차례로 받으면 0.6 초(뜨는 데 0.4 초 · 건마다 2 ms 안팎)이고, 건마다 자식을
+#   띄우면 32 초(건마다 0.25 초)다. 백신이 프로세스가 뜨는 것을 늦추는 PC 에서는 뜨는 몫만 그만큼 는다.
+$fileWorker     = $null  # 복사 일꾼 — `Invoke-FileWorker` 가 첫 건에서 띄우고, 실행 고리 뒤 `Stop-FileWorker` 가 거둔다
 
 # 배포 대상은 PC 마다 적지 않고 `personal.conf` 에서 파생한다 — 저장소 목록과 자리는 `personal.conf`(REPOS · ROOT)가 들고
 #   세션 훅도 그것으로 clone 하고 슬러그 폴더를 세우므로, PC 마다 따로 적으면 같은 사실의 사본이 된다 —
@@ -874,6 +933,7 @@ $gateReport = @()  # 저장소마다 마지막 CI 한 줄 — 초록·빨강·�
 #     memory/<REPOS 의 이름>/  → ROOT\<이름>
 #     memory/<이 저장소 이름>/ → 이 저장소 자리
 #     memory/global/           → ROOT (저장소들을 담은 폴더에서 연 세션)
+function Read-RepoTargets {
 $memTargets = @{}          # memory/<이름> -> 그 메모리가 딸린 폴더 경로 (슬러그는 이 경로에서 짓는다)
 $globalRuleTargets = @()   # 저장소 배포본을 받고 설치 걸음이 도는 저장소 루트들
 $personalConf = Join-Path $src 'personal.conf'
@@ -901,16 +961,13 @@ $memTargets['global'] = $repoRoot
 if ($repoNames.Count -gt 0 -and -not ($globalRuleTargets | Where-Object { Test-Path $_ })) {
     $todo += "personal.conf 의 REPOS 가 이 PC 의 $repoRoot 에 하나도 없다 — 저장소 설치 · 전역 설치가 안 선다. 세션 훅의 --install 이 REPO_URL 로 받는다"
 }
-# 안 읽는 선언(`deploy.targets.d/` · `deploy.targets.conf`)이 남았으면 말한다 — 남아 있으면 「고쳤는데 안 먹는다」로 사람을
-#   헤매게 한다.
-if ((Test-Path (Join-Path $src 'deploy.targets.conf')) -or
-    @(Get-ChildItem (Join-Path $src 'deploy.targets.d') -Filter *.conf -File -ErrorAction SilentlyContinue).Count) {
-    $todo += 'deploy.targets.d/ · deploy.targets.conf 는 더 안 읽는다 — 대상은 personal.conf 의 REPOS · ROOT 에서 파생한다. 지운다'
 }
+. Read-RepoTargets
 
 # 저장소마다 한 벌씩 미는 파일 목록 — 계획이 미는 목록을 짓고, 그보다 앞서 당김이 「당김을 막는 파일이 우리 사본인가」를 가를 때
 #   읽는다(`Clear-PlantedCopies`). 그래서 당김 앞인 여기서 읽는다.
 # 목록은 선언이 든다 — 재는 자(scripts/check-global-copies.sh)도 같은 파일을 읽어, 배열로 박으면 두 자가 손사본이 된다.
+function Read-RepoFiles {
 $repoFilesConf = Join-Path $src 'deploy.repofiles.conf'
 $repoFiles = @()
 if (Test-Path $repoFilesConf) {
@@ -922,6 +979,8 @@ if (Test-Path $repoFilesConf) {
 if ($repoFiles.Count -eq 0) {
     $todo += 'deploy.repofiles.conf 없음(또는 빔) — 저장소 배포본이 하나도 안 깔린다'
 }
+}
+. Read-RepoFiles
 
 # PATH 의 bash 는 WSL 일 수 있다(배포판이 없으면 진다) — git.exe 자리에서 Git Bash 를 바로 찾는다.
 $bash = @(
@@ -1000,6 +1059,7 @@ $targets  = @()
 # 저장소마다 한 벌씩 있어야 하는 것들은 각 저장소로 간다 — 홈이 아니라 그 저장소 안에서 읽히는 자리(훅과 그 등록)다.
 #   몸통은 익명이라 저장소마다 바이트가 같다. 여기의 `.claude\settings.json` 은 저장소의 훅 등록 파일이지 홈의 개인
 #   설정이 아니다(머리글). 목록(`$repoFiles`)은 준비가 읽는다
+function Add-RepoFileTargets {
 foreach ($bootFile in $repoFiles) {
     $bootSrc = Join-Path $src $bootFile
     if (-not (Test-Path $bootSrc)) { continue }
@@ -1010,11 +1070,14 @@ foreach ($bootFile in $repoFiles) {
         $targets += @{ From = $bootSrc; To = Join-Path $repoRoot $bootFile; Repo = $repoRoot }
     }
 }
+}
+. Add-RepoFileTargets
 
 # ADR 색인 생성기는 저장소로 안 나른다 — 찾는 자(`claude-config-path.sh`)가 홈 스킬 · 붙은 claude-config 의 스킬로 찾고,
 #   리모트는 늘 claude-config 를 붙이므로 단독 세션용 사본이 필요 없다
 
 # 프로젝트별 메모리: memory/<project>/*.md -> ~/.claude/projects/<슬러그>/memory/
+function Add-MemoryTargets {
 if (Test-Path $memSrc) {
     foreach ($proj in (Get-ChildItem $memSrc -Directory)) {
         $memDsts = Get-ProjectMemDst $proj.Name
@@ -1030,6 +1093,8 @@ if (Test-Path $memSrc) {
         }
     }
 }
+}
+. Add-MemoryTargets
 
 # 씨앗 · 사내 환경 문서 — deploy.seeds.conf 에 적힌 폴더를 폴더째 ~/.claude/ 아래 같은 이름으로 민다(목록은 그 선언이 들고,
 #   뿌리는 자 둘이 같은 줄을 읽는다. `seeds\config-repo` 를 안 미는 까닭도 그 선언의 머리말이 든다).
@@ -1046,6 +1111,7 @@ foreach ($rel in @($seedCol.Files)) {
     $targets += @{ From = Join-Path $src $rel; To = Join-Path $dst $rel }
 }
 
+function Compare-CopyTargets {
 foreach ($t in $targets) {
     # 못 읽는 쪽이 있으면 그 파일만 못 견준 것이다 — 계획에 안 싣고 빨강에 이름째 남긴다(`Get-HashOrWhy` 머리)
     $hFrom = Get-HashOrWhy $t.From
@@ -1060,6 +1126,8 @@ foreach ($t in $targets) {
         $plan += @{ Kind = 'copy'; From = $t.From; To = $t.To; Repo = $t.Repo; Text = "+ 배포  $($t.To)  ($verb)" }
     }
 }
+}
+. Compare-CopyTargets
 
 # --- 도구 홈의 규범 · 룰 · 에이전트 · 스킬 — 손 하나가 놓는다 ---
 # 이 저장소로 PC 의 개인 층을 채우고 갈 곳 표대로 도구 홈에 놓는 일은 손이 한다 — 여기서는 손에게 `--dry-run` 으로 묻고 그
@@ -1113,6 +1181,7 @@ if ($distName) {
         $hookTargets += $distRoot
     }
 }
+function Add-HookPathSteps {
 foreach ($repoRoot in $hookTargets) {
     if (-not (Test-Path (Join-Path $repoRoot '.githooks'))) { continue }
     # ⚠ `2>$null` 은 방패가 아니라 잡아서 넘긴다(당김 손 머리의 「리다이렉트가 곧 위험이다」). 값을 못 읽은 것과 값이 다른
@@ -1128,6 +1197,8 @@ foreach ($repoRoot in $hookTargets) {
         }
     }
 }
+}
+. Add-HookPathSteps
 
 # --- 저장소 설치 ---
 # 게이트가 부르는 도구(링크 검사기 · shellcheck · 파이썬 의존성 등 — 도구 선언이 든다)를 깐다. 이 스크립트가 `git pull`
@@ -1142,6 +1213,7 @@ foreach ($repoRoot in $hookTargets) {
 # ⚠ 그래서 여기서 바로 `$plan` 에 안 쌓는다 — 전역 걸음이 저장소 걸음보다 먼저 서야 배선이 걸 물건이 이미 깔려 있고, 실행은
 #   계획 순서대로다. 고리가 도는 동안 모아 두었다가 고리가 끝난 뒤 전역 하나 + 저장소들 차례로 붙인다.
 $installSteps = @()
+function Start-InstallAsks {
 # 이 저장소 자신도 설치 대상이다 — 파일 배포 대상은 아니지만(진본이라 덮을 것이 없다) 제 도구 선언과 배선이 있고, 세션
 #   훅(auto)은 지난 실패를 다시 안 깔고 알리기만 하므로 다시 까는 손이 여기다.
 # 저장소마다 둘을 묻는다 — 깔 게 있나(`--needs-install` · Git Bash 하나)와 마지막 CI(gh 하나). 둘 다 읽기만 하고 저장소끼리
@@ -1174,6 +1246,9 @@ foreach ($repoRoot in @(@($src) + $globalRuleTargets)) {
     }
     $asks += $probe
 }
+}
+. Start-InstallAsks
+function Read-InstallAsks {
 foreach ($probe in $asks) {
     $repoRoot = $probe.Repo; $boot = $probe.Boot
     if (-not $bash) {
@@ -1241,6 +1316,8 @@ foreach ($probe in $asks) {
         }
     }
 }
+}
+. Read-InstallAsks
 $planSecs['설치 판정 · CI'] = $deploySw.Elapsed.TotalMilliseconds - $tAsk
 
 # --- 전역형 도구 — 저장소 고리 앞에 한 번 ---
@@ -1251,6 +1328,7 @@ $planSecs['설치 판정 · CI'] = $deploySw.Elapsed.TotalMilliseconds - $tAsk
 #   이 걸음도 선다.
 # 「도구가 닿나」는 여기서 안 잰다 — 계획은 파일만 보므로, 선언은 그대로인데 기계에서 도구만 빠진 자리는 안 걸린다. 지난
 #   설치가 진 자리는 `--needs-install` 이 실패 기록으로 들고, 그 밖의 부재는 세션 훅의 진단이 매 세션 낸다.
+function Add-InstallSteps {
 if ($installSteps.Count -gt 0) {
     $globalBoot = Join-Path $src '.claude\hooks\session-start.sh'
     if (Test-Path $globalBoot) {
@@ -1265,12 +1343,15 @@ if ($installSteps.Count -gt 0) {
     }
     $plan += $installSteps
 }
+}
+. Add-InstallSteps
 
 # --- 제거 후보: 원본에 없는 씨앗 파일 ---
 # ⚠ 씨앗 폴더(`seeds\…`)만 센다 — `posco` 는 프록시가 제 기록(`proxy.log` · `*.pid`)을 쓰는 자리라 원본에 없는 파일이 곧
 #   쓰레기가 아니다. 씨앗은 새 프로젝트가 복사해 출발하는 자리라 원본에서 걷은 부품이 홈에 남으면 계속 퍼지고, 설정 저장소를
 #   든 PC 에서는 설치기가 이 폴더를 비켜서므로(PAISetup install.ps1 「공용 자산」 걸음) 걷는 손이 여기다. 원본 이력이 걷은 파일은
 #   이미 기본 실행의 걸음이라(`Get-SeedColumn` 의 Gone) 여기서 다시 안 센다 — 두 번 실으면 `-Prune` 판의 둘째 걷기가 없는 파일에 진다.
+function Add-PruneSteps {
 $goneSet = @{}
 foreach ($g in @($seedCol.Gone)) { $goneSet[$g.Path] = $true }
 # 걷은 씨앗 폴더에 남은, 이 저장소 이력에 없는 파일도 후보다 — 그것이 남으면 폴더가 안 걷힌다. 가르는 것은 `Get-SeedColumn` 이 든다.
@@ -1301,6 +1382,8 @@ if (Test-Path $memSrc) {
 }
 
 $plan += $prunable
+}
+. Add-PruneSteps
 
 # --- 사용자 환경변수 ---
 # 한국어 윈도우의 인코딩 구멍은 둘이고 서로 다른 자리다:
@@ -1309,6 +1392,7 @@ $plan += $prunable
 # PYTHONUTF8=1 은 PEP 540 UTF-8 모드다 — open() · stdio 를 UTF-8 로 고정해 파일마다 encoding= 을 적는 규율을 없앤다.
 # 저장소 settings.json 의 env 로도 같은 값을 걸지만 그것은 Claude Code 세션 안에서만 산다 — 사람이 연 터미널 · 에디터에서도
 #   같으려면 사용자 환경변수여야 한다. 값이 고정이라 안내가 아니라 여기서 심는다.
+function Add-UserEnvSteps {
 $userEnvWant = [ordered]@{ 'PYTHONUTF8' = '1' }
 foreach ($k in $userEnvWant.Keys) {
     $v = $userEnvWant[$k]
@@ -1321,6 +1405,8 @@ foreach ($k in $userEnvWant.Keys) {
         }
     }
 }
+}
+. Add-UserEnvSteps
 
 # --- 실행 순서 — 배선을 맨 앞에 세운다 ---
 # `core.hooksPath` 는 로컬 `git config` 한 줄이라 질 까닭이 없다. 그런데 계획을 짓는 차례로는 배포 걸음 뒤에 서고, 실행 고리는
@@ -1338,6 +1424,7 @@ $plan = @($plan | Where-Object { $_.Kind -eq 'githooks' }) +
 #   있기만 하면 「있음」이라 만료된 토큰이 안 갈린다). 응답 머리글에 만료일이 실려 오므로 호출 한 번으로 잰다 — 죽었으면(401)
 #   실행 환경이 안 선 것(`$envDown`), 30일 안이면 사람이 할 일(`$todo`), 멀쩡하면 날짜를 한 줄 찍는다(초록도 편다). 그 밖에
 #   못 재면 「못 쟀다」 한 줄만 남기고 배포를 막지 않는다.
+function Test-GhTokenExpiry {
 $ghTok = [Environment]::GetEnvironmentVariable('GH_TOKEN', 'User')
 if ($ghTok) {
     try {
@@ -1368,6 +1455,8 @@ if ($ghTok) {
         }
     }
 }
+}
+. Test-GhTokenExpiry
 
 # ============================ 보고와 승인 ============================
 # 층 — 없다. 화면에 내고 묻기만 한다
@@ -1485,65 +1574,15 @@ if (@($plan | Where-Object { $_.Kind -eq 'install' -or $_.Kind -eq 'install-glob
     } catch { }
 }
 
-# ── 저장소 설치가 진 것을 남긴다 — 하나씩 도는 판과 동시에 도는 판이 같은 말을 낸다 ──────────
-# ⚠ 여기가 목표를 이뤘나를 아는 유일한 자리다 — 훅은 `--install` 에서도 꺼진 검사를 종료코드로 낸다. 그 신호를 받아 위층까지
-#   물고 가지 않으면 검사가 꺼진 채로 화면이 초록으로 끝난다.
-function Add-RepoInstallFail($step, [string]$why) {
-    Write-Host "! 저장소 설치가 오류로 끝났습니다 ($why)  $($step.Repo)" -ForegroundColor Red
-    $script:envDown += "$($step.Repo) — 꺼진 검사가 남았다 (위 진단의 ❌ 줄이 곧 고칠 자리)"
-    $script:todo += "확인:  bash '$($step.Script)' --check"
-}
-
-# ── 저장소 설치를 동시에 — 바깥 `--install` 이 이 배포를 부른 판(`CLAUDE_CONFIG_PC_WIDE_HELD`)에서만 ──────────
-# 저장소 걸음은 저마다 제 venv · node_modules · 실패 기록만 쓰고, 기계 하나뿐인 것 셋은 따로 막는다: `npm ci` 는 훅의 기계
-#   자물쇠(`npm_ci_lock`)가 하나씩 돌리고, `uv self update` 는 실행 중인 uv 를 갈아 끼우므로 이 판에서는 건너뛴다
-#   (`UV_FRESHED` — 다음 실행이 올린다), 전역 명부는 앞의 전역 걸음이 다 적은 뒤라 읽기만 한다. 사람이 바로 부른 판은 저장소
-#   걸음마다 PC 전체 일(홈 설정 · git 전역 설정 · 사용자 환경변수)까지 하므로 겹치면 깨진다 — 그 판은 하나씩이다.
-# 줄은 저장소마다 모아 끝난 차례로 통째로 낸다 — 섞이면 어느 줄이 어느 저장소 것인지 못 읽는다. stderr 는 bash 안에서
-#   stdout 에 합쳐 한 저장소 안의 차례를 지킨다. 맨바닥 VDI 는 프로세스와 작은 파일 푸는 일이 느려 저장소 걸음 대부분이
-#   기다림이다(PAISetup #69) — 동시에 도는 수는 코어 수와 디스크를 함께 먹으므로 작게 둔다.
+# 동시 실행의 수와 끝난 것을 살피는 간격(ms) — `Invoke-RepoInstallBatch`(라이브러리의 「저장소 설치 손」)가 부를 때 읽는다
 $RepoInstallParallel = 4
 $RepoInstallPollMs   = 200
-function Invoke-RepoInstallBatch($steps) {
-    $queue = New-Object System.Collections.Queue
-    foreach ($s in @($steps)) { $queue.Enqueue($s) }
-    $running = New-Object System.Collections.ArrayList
-    $savedFresh = $env:UV_FRESHED
-    $env:UV_FRESHED = '1'
-    Write-Host "저장소 설치 $($queue.Count)곳 — 한 번에 ${RepoInstallParallel}곳씩 동시에 돌고, 끝난 차례로 줄을 냅니다"
-    try {
-        while ($queue.Count -or $running.Count) {
-            while ($queue.Count -and $running.Count -lt $RepoInstallParallel) {
-                $s = $queue.Dequeue()
-                $job = Start-GitChild @('-c', "exec bash `"`$0`" --install 2>&1", ($s.Script -replace '\\', '/')) $bash
-                $null = $running.Add(@{ Step = $s; Job = $job; T0 = $deploySw.Elapsed.TotalMilliseconds })
-            }
-            $done = $null
-            while (-not $done) {
-                foreach ($r in $running) {
-                    if ($r.Job.Why) { $done = $r; break }
-                    try { if ($r.Job.Proc.HasExited) { $done = $r; break } } catch { $done = $r; break }
-                }
-                if (-not $done) { Start-Sleep -Milliseconds $RepoInstallPollMs }
-            }
-            $running.Remove($done)
-            $res = Wait-Child $done.Job
-            $secs = [math]::Round(($deploySw.Elapsed.TotalMilliseconds - $done.T0) / 1000)
-            Write-Host "`n── 저장소 설치  $($done.Step.Repo)"
-            if ("$($res.Out)".Trim()) { Write-Host "$($res.Out)".TrimEnd() }
-            Write-Host "── 저장소 설치를 마쳤다  $($done.Step.Repo)  (${secs}초)"
-            if ($null -eq $res.Code) { Add-RepoInstallFail $done.Step "못 쟀다 — $($res.Why)" }
-            elseif ($res.Code -ne 0) { Add-RepoInstallFail $done.Step "exit $($res.Code)" }
-        }
-    } finally {
-        if ($null -eq $savedFresh) { Remove-Item Env:UV_FRESHED -ErrorAction SilentlyContinue } else { $env:UV_FRESHED = $savedFresh }
-    }
-}
 
 # ── 걸음 종류마다 걸린 초 — 줄마다 찍지 않고 종류별로 합쳐 끝에 한 번 낸다 ──────────
 # 계획은 수백 줄이라 줄마다 초를 붙이면 읽을 수 없고, 가르려는 것은 「파일 붓기가 먹나 · 깔기가 먹나」라 종류가 그 물음의
 #   단위다. 이 합은 걸음 안의 시간만 든다 — 계획 쪽은 고리 밖이라 보고 머리의 「계획에 걸린 초」 줄이 든다. 동시 실행 판의
 #   저장소 설치는 묶음 한 판의 벽시계 시간이 `install` 칸에 든다.
+function Invoke-PlanSteps {
 $stepSecs = @{}
 Write-Host ""
 foreach ($step in $plan) {
@@ -1685,6 +1724,8 @@ foreach ($step in $plan) {
     }
     $stepSecs[$step.Kind] = [double]$stepSecs[$step.Kind] + ($deploySw.Elapsed.TotalMilliseconds - $tStep)
 }
+}
+. Invoke-PlanSteps
 # 복사 일꾼을 거둔다(`Invoke-FileWorker` 머리) — 고리 안의 마지막 복사 뒤로는 쓸 데가 없다.
 Stop-FileWorker
 

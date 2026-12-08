@@ -31,7 +31,7 @@ UNSCHEDULED = "unscheduled"                          # status 만의 상태 — 
 MADE_SCAN, MADE_EARLY, MADE_IN = "scan", "early", "in"
 
 # 고름을 받는 가름 — 이미 받았다 · 얹는다 · 새 고름 · 나중의 말씀에 졌다 · 꼴이 아니다 · 못 읽었다 · 걸린 보고가 없다 · 주소를 못 받았다 ·
-# 그 사이 보고가 내려졌다(보고 창의 시각 · 자리 밖에서 보기)
+# 그 사이 보고가 내려졌다(보고 창의 시각 · 이메일 보고)
 AGAIN, APPLY, NEW, STALE, BAD, UNREAD, UNSET, NO_ADDRESS, GONE = (
     "again", "apply", "new", "stale", "bad", "unread", "unset", "no-address", "gone")
 
@@ -40,7 +40,7 @@ SCAN_LATE, SCAN_STOPPED, SCAN_UNREACHED = "scan-late", "scan-stopped", "scan-unr
 
 # 칸의 메일 기록이 지금 어떤가 — 기록 없음 · 보냈다 · 칸이 끝나기 전이라 판마다 다시 보낸다 · 칸이 끝나 못 보냈다 · 보냈는지 모른다
 MAIL_NONE, MAIL_SENT, MAIL_RETRYING, MAIL_FAILED, MAIL_UNSURE = "none", "sent", "retrying", "failed", "unsure"
-# 자리 밖에서 보기 판 끝의 일 — 「보내는 중」 표지를 못 읽었다 · 표지가 없거나 걷었다 · 앞 판의 표지로 칸을 「모른다」로 맺었다 ·
+# 이메일 보고 판 끝의 일 — 「보내는 중」 표지를 못 읽었다 · 표지가 없거나 걷었다 · 앞 판의 표지로 칸을 「모른다」로 맺었다 ·
 # 시간이 모자라 다음 판에 둔다 · 표지를 못 굳혔다 · 한 통 보내 봤다
 AWAY_MARK_UNREAD, AWAY_CLEAR, AWAY_LEFT, AWAY_LATE, AWAY_MARK_FAILED, AWAY_TRIED = (
     "mark-unread", "clear", "left", "late", "mark-failed", "tried")

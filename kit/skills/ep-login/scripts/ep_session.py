@@ -482,13 +482,14 @@ class NotOpened(Exception):
     """주소를 못 띄웠다 — 메시지가 까닭이다(node 가 없다 · Edge 가 없다 · 포트 Edge 가 창을 거절했다 · 띄우기가 졌다)."""
 
 
-def open_for_person(url: str, *, env: dict | None = None, timeout: float = OPEN_TIMEOUT_SECONDS) -> str:
+def open_for_person(url: str, *, ordinary: bool = False, env: dict | None = None, timeout: float = OPEN_TIMEOUT_SECONDS) -> str:
     """사람에게 주소 하나를 띄우고 어디에 열었나(``OPENED_IN_SESSION`` · ``OPENED_IN_ORDINARY``)를 낸다 — 사내 세션이 사는 포트 Edge 가 떠
     있으면 그 Edge 의 새 창, 없으면 평소 Edge(입구가 EP 포털을 여는 길 그대로). 포트 Edge 가 떠 있나는 Edge 줄(``edge_cdp.js`` 의
-    ``devtools``)이 가리고, 포트 Edge 가 먼저인 까닭과 없을 때의 몫은 그 함수의 머리말이 든다. 아무것도 누르지 않는다. 못 열면
-    ``NotOpened``(까닭). 문서 창을 사람에게 띄우는 손(결재)이 부른다."""
+    ``devtools``)이 가리고, 포트 Edge 가 먼저인 까닭과 없을 때의 몫은 그 함수의 머리말이 든다. ``ordinary`` 면 포트 Edge 를 안 보고 평소
+    Edge 에 연다 — 사내 세션이 평소 Edge 에 산다는 것을 부르는 쪽이 알 때다(로그인을 돌려준 뒤). 아무것도 누르지 않는다. 못 열면
+    ``NotOpened``(까닭). 문서 창을 사람에게 띄우는 손(결재)과 보고 창의 메일 링크가 부른다."""
     try:
-        done = _node(OPENER, (url,), env, timeout)
+        done = _node(OPENER, ("--ordinary", url) if ordinary else (url,), env, timeout)
     except NoNode as exc:
         raise NotOpened("node 가 PATH 에 없다 — 설치를 다시 돌린다") from exc
     except TimedOut as exc:

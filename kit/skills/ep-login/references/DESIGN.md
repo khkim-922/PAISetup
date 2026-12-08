@@ -334,7 +334,7 @@ company-regulation 의 `references/SOURCES.md` 「대화 도구에서 잰 것」
 - `ep_command.word_answer` ← company-calendar · company-meeting-room — 끝 낱말과 그 말의 답 ``{"state", "state_word", …}`` — 말은 손의 낱말 표(``words``)가 들고, 더 실을 칸은 그 뒤에. ``finish(stale=)`` 가 이 ``state`` 를 읽는다.
 - `ep_command.guarded_session` ← bi-matrix-data · company-approval · company-calendar · company-meeting-room · refractory-mes-data — 명령 하나의 세션 판 — 그 명령의 세션 앞 거름(``guards\[명령\](args, *given)`` — 틀리면 Stop(인자))을 세션을 받기 전에 돌린 뒤 ``run(args, 세션 파일)`` 을 ``ep_session.session_first`` 로 돈다: 읽기는 있는 세션 파일부터, 바꾸는 명령(``mutating``)은 받는 손부터. ``expired`` 는 앱 손의 끊긴 · 없는 세션 예외다.
   - `ep_session.session_first` ← company-board · company-directory · company-mail · company-regulation · company-voucher — 흔한 길에서 손을 안 띄운다 — 있는 세션 파일로 ``use(file)`` 을 먼저 돌리고, 그것이 ``expired`` 를 내거나 파일이 없을 때만 손을 띄워 새 파일로 한 번 더 돈다(``file_first=False`` 면 늘 손부터 받아 한 번만). 손이 못 서면 ``NoSession``. 손이 같은 낡은 파일만 가리키면(Edge 에 못 붙어 안 고쳤다) 둘째 판 없이 첫 판의 ``expired`` 를 올린다.
-    - `known_file` ← company-directory — 받는 손을 안 띄우고 세션 파일을 낸다 — ``session_path`` 의 자리에 파일이 있을 때만, 없으면 None.
+    - `known_file` ← company-directory · company-mail — 받는 손을 안 띄우고 세션 파일을 낸다 — ``session_path`` 의 자리에 파일이 있을 때만, 없으면 None.
       - `session_path` ← company-ecm — 받는 손이 쓰는 세션 파일의 자리 — 손과 같은 차례(``MAILBOX_COOKIES`` → 손 곁 ``places.json`` 의 기본 자리). 파일이 있는지는 안 본다.
         - `hand_path` — 받는 손(``edge_session.js``)의 자리 — ``EP_SESSION_HAND`` 이 있으면 그 값, 없으면 이 파일 곁.
     - `_held` — ``use(file)`` 을 돌리되 표준 출력을 담는다 — 선 뒤에 내보내고, ``expired`` 면 버리고(둘째 판이 다시 찍는다), 그 밖의 예외로 멈추면 멈춘 자리까지의 글을 먼저 내보내고 올린다.
@@ -463,8 +463,8 @@ company-regulation 의 `references/SOURCES.md` 「대화 도구에서 잰 것」
 - `ep_session.run_hand` ← company-board · company-mail — 화면을 다루는 node 손(임시저장 · 보내기 · 창 띄우기) 한 판 — 손은 표준 출력의 끝 줄(빈 줄 아닌)에 답을 JSON 객체 하나로 낸다.
   - ↑ `_node`
   - `Ran` — node 손 한 판의 끝 — ``code`` 손의 종료 값 · ``answer`` 끝 줄의 답 · ``said`` 손이 댄 까닭(없으면 빈 글자).
-- `ep_session.NotOpened` ← company-approval — 주소를 못 띄웠다 — 메시지가 까닭이다(node 가 없다 · Edge 가 없다 · 포트 Edge 가 창을 거절했다 · 띄우기가 졌다).
-- `ep_session.open_for_person` ← company-approval — 사람에게 주소 하나를 띄우고 어디에 열었나(``OPENED_IN_SESSION`` · ``OPENED_IN_ORDINARY``)를 낸다 — 사내 세션이 사는 포트 Edge 가 떠 있으면 그 Edge 의 새 창, 없으면 평소 Edge(입구가 EP 포털을 여는 길 그대로). 포트 Edge 가 떠 있나는 Edge 줄(``edge_cdp.js`` 의 ``devtools``)이 가리고, 포트 Edge 가 먼저인 까닭과 없을 때의 몫은 그 함수의 머리말이 든다.
+- `ep_session.NotOpened` ← company-approval · company-mail — 주소를 못 띄웠다 — 메시지가 까닭이다(node 가 없다 · Edge 가 없다 · 포트 Edge 가 창을 거절했다 · 띄우기가 졌다).
+- `ep_session.open_for_person` ← company-approval · company-mail — 사람에게 주소 하나를 띄우고 어디에 열었나(``OPENED_IN_SESSION`` · ``OPENED_IN_ORDINARY``)를 낸다 — 사내 세션이 사는 포트 Edge 가 떠 있으면 그 Edge 의 새 창, 없으면 평소 Edge(입구가 EP 포털을 여는 길 그대로). 포트 Edge 가 떠 있나는 Edge 줄(``edge_cdp.js`` 의 ``devtools``)이 가리고, 포트 Edge 가 먼저인 까닭과 없을 때의 몫은 그 함수의 머리말이 든다.
   - ↑ `_node`
   - ↑ `NoNode`
   - ↑ `NotOpened`

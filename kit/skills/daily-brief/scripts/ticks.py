@@ -4,14 +4,15 @@
 
     python -X utf8 -I ticks.py --dir <사용자 폴더>
     python -X utf8 -I ticks.py --dir <사용자 폴더> --times-done <고르신 때> --said <말> [--refused]   시각을 받았나를 그 창에 돌려 적는다
-    python -X utf8 -I ticks.py --dir <사용자 폴더> --away-done <고르신 때> --said <말> [--refused]    자리 밖에서 보기를 받았나를 돌려 적는다
+    python -X utf8 -I ticks.py --dir <사용자 폴더> --away-done <고르신 때> --said <말> [--refused]    이메일 보고를 받았나를 돌려 적는다
+    python -X utf8 -I ticks.py --dir <사용자 폴더> --ecm-done <고르신 때> --said <말> [--refused]     문서함 읽기를 받았나를 돌려 적는다
     python -X utf8 -I ticks.py --dir <사용자 폴더> --presses [--within 초]                  「일정에 넣기」 누름을 거둬 넣는다(시계 판)
     python -X utf8 -I ticks.py --dir <사용자 폴더> --watch                                  창 곁에 남아 그 누름을 바로 거둔다(창을 여는 손이 띄운다)
     (셋 다 · 그리고 거둔 뒤에도 열린 창에 지금 모습(`state.state_of` — 시각표 · 규칙의 수 · 맞춤 파일의 두 절)을 적는다 — 창은 그보다 앞서
     고른 것을 낡았다고 알고, 대화에서 바꾸신 것을 다음 시계 판을 기다리지 않고 보인다. 대화의 명령은 같은 알림을 함수로 부른다 — `state.sync`)
 
     --dir — 보고 글(brief-….md)이 사는 사용자 폴더. 한 번만 받는다 · 그 안의 이름이 가장 늦은 보고 글 하나만 고친다
-    --times-done · --away-done — 같은 스킬의 시계 판(`unattended/clock.py tick`)이 부른다. 열린 file: 탭이 없으면 아무것도 안
+    --times-done · --away-done · --ecm-done — 같은 스킬의 시계 판(`unattended/clock.py tick`)이 부른다. 열린 file: 탭이 없으면 아무것도 안
     연다(고르신 것을 읽는 쪽은 그 판이 `window_door.read_choices` 로 함수로 부른다)
     --presses · --watch — 곁의 `presses.py` 가 든다(그 머리말). 열린 보고 창이 없으면 아무것도 안 연다
 
@@ -309,9 +310,10 @@ def parser() -> argparse.ArgumentParser:
     doors = ap.add_argument_group(cli.DOORS_TITLE, cli.DOORS_NOTE)
     way = doors.add_mutually_exclusive_group()
     way.add_argument("--times-done", metavar="고르신_때", help="고르신 시각을 받았나를 그 창에 돌려 적는다(시계 판이 부른다)")
-    way.add_argument("--away-done", metavar="고르신_때", help="고르신 자리 밖에서 보기를 받았나를 그 창에 돌려 적는다(시계 판이 부른다)")
-    doors.add_argument("--said", default="", help="--times-done · --away-done 과 함께 — 그 창에 보일 한 줄")
-    doors.add_argument("--refused", action="store_true", help="--times-done · --away-done 과 함께 — 안 받았다")
+    way.add_argument("--away-done", metavar="고르신_때", help="고르신 이메일 보고를 받았나를 그 창에 돌려 적는다(시계 판이 부른다)")
+    way.add_argument("--ecm-done", metavar="고르신_때", help="고르신 문서함 읽기를 받았나를 그 창에 돌려 적는다(시계 판이 부른다)")
+    doors.add_argument("--said", default="", help="--times-done · --away-done · --ecm-done 과 함께 — 그 창에 보일 한 줄")
+    doors.add_argument("--refused", action="store_true", help="--times-done · --away-done · --ecm-done 과 함께 — 안 받았다")
     way.add_argument("--presses", action="store_true", help="열린 보고 창의 「일정에 넣기」 누름을 거둬 넣는다(시계 판이 부른다)")
     way.add_argument("--watch", action="store_true", help="보고 창 곁에 남아 누름을 바로 거둔다(창을 여는 손이 띄운다)")
     doors.add_argument("--within", type=int, default=0, metavar="초", help="--presses 와 함께 — 이 안에 끝낼 수 있는 넣기만 시작한다")
@@ -329,6 +331,8 @@ def main(argv: list[str] | None = None) -> int:
         return D.door(folder, args.times_done, args.said, args.refused)
     if args.away_done is not None:
         return D.door(folder, args.away_done, args.said, args.refused, M.AWAY)
+    if args.ecm_done is not None:
+        return D.door(folder, args.ecm_done, args.said, args.refused, M.ECM)
     return gather(folder)
 
 

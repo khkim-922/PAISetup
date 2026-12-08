@@ -1,4 +1,4 @@
-"""자리 밖에서 보기의 보내는 손 — 시계 판이 사람 없이 띄운 보고가 지은 보고 한 장을 메일 한 장으로 지어 표준 입력으로 주면, 사용자가 켤 때 적어 둔 본인
+"""이메일 보고의 보내는 손 — 시계 판이 사람 없이 띄운 보고가 지은 보고 한 장을 메일 한 장으로 지어 표준 입력으로 주면, 사용자가 켤 때 적어 둔 본인
 주소 하나를 받는 사람과 보내는 사람으로 삼아 회사 메일 손의 사내 중계(`mailer.py` 의 `send`)로 한 통 보낸다.
 
     python -X utf8 -I away_sender.py --dir <사용자 폴더> --hand <회사 메일 손 mail.py>   < {"subject": …, "html": …, "text": …}
@@ -65,7 +65,7 @@ def why(exc: BaseException, mailer) -> str:
 
 
 def address_of(folder: pathlib.Path) -> str:
-    """켜 둔 자리 밖에서 보기의 본인 주소 — 꺼졌거나 없으면 "". 시각표를 못 읽으면 `st.Unreadable`(안 보낸다)."""
+    """켜 둔 이메일 보고의 본인 주소 — 꺼졌거나 없으면 "". 시각표를 못 읽으면 `st.Unreadable`(안 보낸다)."""
     away = away_of(read_brief(folder))
     if away.get("on") is not True or not isinstance(away.get("address"), str):
         return ""
@@ -75,7 +75,7 @@ def address_of(folder: pathlib.Path) -> str:
 def main(argv: list[str] | None = None) -> int:
     """보내는 손의 입구 — 표준 입력의 메일 한 장을 본인 주소로 한 통 보낸다. 종료 값은 머리말이 든다."""
     utf8_out()
-    ap = argparse.ArgumentParser(description="자리 밖에서 보기 — 표준 입력의 메일 한 장을 켤 때 적어 둔 본인 주소로 한 통 보낸다")
+    ap = argparse.ArgumentParser(description="이메일 보고 — 표준 입력의 메일 한 장을 켤 때 적어 둔 본인 주소로 한 통 보낸다")
     ap.add_argument("--dir", required=True, help="사용자 폴더(보고 시각표 daily-brief-schedule.json 이 있는 곳)")
     ap.add_argument("--hand", required=True, help="회사 메일 손 mail.py — 곁의 mailer.py 로 보낸다")
     args = ap.parse_args(argv)
@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"못 보냈다 — {exc}")
         return C.SEND_EXIT_BEFORE
     if not address:
-        print("못 보냈다 — 자리 밖에서 보기가 꺼져 있거나 본인 주소가 없다")
+        print("못 보냈다 — 이메일 보고가 꺼져 있거나 본인 주소가 없다")
         return C.SEND_EXIT_BEFORE
     try:
         sheet = json.loads(sys.stdin.buffer.read().decode("utf-8"))

@@ -699,6 +699,13 @@
             - ↑ `inbox.MailboxConfigError`
             - ↑ `mailbox_stop`
       - ↑ `mail_stop.Stop`
+    - `cmd_open` — ``open`` — 세션 차례 밖에서 돈다(끊긴 세션이 이 명령의 뜻이라 받는 손을 안 띄운다). ``run_in_session`` 을 안 지난다.
+      - `open_mail` — 메일 한 통을 사람의 Edge 에 띄운다 — 비서 쪽 세션이 살았으면 그 세션이 사는 포트 Edge, 끊겼으면 평소 Edge(로그인을 사람에게 돌려준 뒤다 — 사내 세션은 평소 Edge 에 산다). 메일은 안 건드린다(읽음 표시는 사람이 연 화면이 바꾼다). 주소는 메일함의 받은편지함 보기 · 번호다 — 폴더에만 든 메일에도 먹는다.
+        - ↑ `mail_find.unid_shape`
+        - ↑ `mail_open.given_url`
+        - ↑ `mail_open.open_mailbox`
+        - ↑ `mail_stop.Stop`
+        - ↑ `inbox.MailboxError`
     - `cmd_folders` — 쓰는 사람이 지은 폴더의 경로를 한 줄씩 찍고 그 수를 붙인다.
       - ↑ `open_mailbox`
     - `cmd_list` — 목록 — 인자가 고른 갈래 하나로 넘긴다: 그 시각부터(``list_since``) · 보낸편지함 받는 사람 거르기(``list_sent_to``) · 보낸편지함 · 임시보관함 · 안 읽음 · 보낸 분으로 걸러 훑기 · 받은편지함이나 폴더의 창 하나.

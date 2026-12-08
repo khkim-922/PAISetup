@@ -24,6 +24,7 @@ import claude_launch as L
 import clock as tm
 import clock_book as B
 import clock_task as T
+import ecm_switch as ES
 import task_base as TB
 from task_base import shown
 import launch_base as LB
@@ -71,7 +72,7 @@ def brief_wanted(args, home: pathlib.Path) -> tuple[list[str] | None, pathlib.Pa
 
 def held_setting(home: pathlib.Path) -> tuple[dict[str, Any] | None, str]:
     """지금 걸린 보고 시각표 — 글이 깨진 파일은 없는 것으로 본다(새로 걸면 고쳐진다). 그 순간 못 읽었으면 거절의 말을 낸다 — 빈 것으로 읽으면
-    claude · 자리 밖에서 보기를 기본값으로 덮어 쓴다. 내는 것 — (설정, 거절의 말)."""
+    claude · 이메일 보고를 기본값으로 덮어 쓴다. 내는 것 — (설정, 거절의 말)."""
     try:
         raw = S.read_brief(home)
     except st.Unreadable as exc:
@@ -140,12 +141,12 @@ def cmd_off(args, home: pathlib.Path) -> int:
 
 
 def cmd_away(args, home: pathlib.Path) -> int:
-    """자리 밖에서 보기를 켜고 끈다 — 대화의 말(고른 때는 지금)과 창 곁의 손이 준 보고 창의 누름(`--chosen-at`)이 같은 길로 간다. 켤 때 본인
-    주소를 주소록 손의 「나」에서 받는다. 나중의 말씀이 이긴다. 끝 줄 — 대화면 「[자리 밖에서 보기 — 말]」, `--chosen-at` 이면 그 창에 적을 말
+    """이메일 보고를 켜고 끈다 — 대화의 말(고른 때는 지금)과 창 곁의 손이 준 보고 창의 누름(`--chosen-at`)이 같은 길로 간다. 켤 때 본인
+    주소를 주소록 손의 「나」에서 받는다. 나중의 말씀이 이긴다. 끝 줄 — 대화면 「[이메일 보고 — 말]」, `--chosen-at` 이면 그 창에 적을 말
     한 줄만(창 곁의 손이 그대로 옮긴다). 종료 값 0 따랐다 · 1 안 따랐다."""
     on = args.switch == "on"
     if args.dry_run:
-        print("[자리 밖에서 보기 — 바꾸지 않고 보이기만 한다. " + ("켜면 주소록의 「나」에서 본인 주소를 받아, 켠 뒤 사람 없이 띄운 보고를 칸마다 한 통 "
+        print("[이메일 보고 — 바꾸지 않고 보이기만 한다. " + ("켜면 주소록의 「나」에서 본인 주소를 받아, 켠 뒤 사람 없이 띄운 보고를 칸마다 한 통 "
               "그 주소로만 보낸다(받는 분 · 보내는 분이 다 본인)]" if on else "끄면 사람 없는 보고를 메일로 안 보낸다]"))
         return EXIT_OK
     chosen = tm.parse_chosen(args.chosen_at) if args.chosen_at else tm.utc_now()
@@ -158,7 +159,24 @@ def cmd_away(args, home: pathlib.Path) -> int:
         print(said)
         return EXIT_STOPPED if refused else EXIT_OK
     address = (S.away_of(S.load(home)[0]).get("address") or "") if on and not refused else ""
-    print(f"[자리 밖에서 보기 — {said}]" + (f" · 받는 분 · 보내는 분 본인({address})" if address else "") + W.tell_window(home))
+    print(f"[이메일 보고 — {said}]" + (f" · 받는 분 · 보내는 분 본인({address})" if address else "") + W.tell_window(home))
+    return EXIT_STOPPED if refused else EXIT_OK
+
+
+def cmd_ecm(args, home: pathlib.Path) -> int:
+    """문서함 읽기를 켜고 끈다 — 대화의 말(고른 때는 지금)과 창 곁의 손이 준 보고 창의 누름(`--chosen-at`)이 같은 길로 간다(`ecm_switch.apply_ecm`).
+    나중의 말씀이 이긴다. 끝 줄 — 대화면 「[문서함 읽기 — 말]」, `--chosen-at` 이면 그 창에 적을 말 한 줄만. 종료 값 0 따랐다 · 1 안 따랐다."""
+    on = args.switch == "on"
+    if args.dry_run:
+        print("[문서함 읽기 — 바꾸지 않고 보이기만 한다. " + ("켜면 보고가 중요한 일의 문서함 첨부를 열어 요지를 단다]" if on else
+              "끄면 보고가 문서함 첨부를 열지 않는다 — 사람 없는 보고에는 문서함 손의 read 를 아예 안 연다]"))
+        return EXIT_OK
+    chosen = tm.parse_chosen(args.chosen_at) if args.chosen_at else tm.utc_now()
+    if chosen is None:
+        print(BW.CHOSEN_UNREAD)
+        return EXIT_STOPPED
+    said, refused = ES.apply_ecm(home, on, chosen)
+    print(said if args.chosen_at else f"[문서함 읽기 — {said}]" + W.tell_window(home))
     return EXIT_STOPPED if refused else EXIT_OK
 
 

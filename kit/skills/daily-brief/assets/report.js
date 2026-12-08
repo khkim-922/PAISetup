@@ -1,10 +1,10 @@
-// 보고 창에서 누르신 것 — 줄의 「끝났음 · 내일 다시 · 이런 건 빼기」은 메일 번호마다, 「보고 맞추기」의 보고 시각 · 자리 밖에서 보기와 「다시 넣기」는 제
+// 보고 창에서 누르신 것 — 줄의 「끝났음 · 내일 다시 · 이런 건 빼기」은 메일 번호마다, 사이드바 하단 「보고 맞추기」의 보고 시각 · 이메일 보고 · 문서함 읽기와 「다시 넣기」는 제
 // 열쇠로 이 창(file://)의 localStorage 에 남긴다. 일일 보고의 ticks.py 가 로그인 Edge 에서 거두고(시각은 시계 판이 그 손으로 받는다), 거둔
 // 때와 결과를 같은 저장소에 돌려 적는다. 창이 보이는 지금 모습(시각표 · 규칙의 수 · 보고에서 빼는 것 · 내일 다시 볼 것)은 지을 때의 것
 // (`data-state`)과, 그것을 바꾸는 명령 · 시계 판 · 거두기가 열린 창에 바로 적는 것(STATE) 가운데 늦은 것이다 — 창은 제가 못 읽는 파일을
 // 그 길로만 안다. 메일에서 온 글로 글을 짓지 않는다 — 바꾸는 것은 단추의 눌림 · 숨김, 줄의 class, 이 파일이 든 말, 「HH:MM」 꼴로 거른
 // 시각, 받은 글을 글자(textContent)로 옮긴 것, 32자리 메일 번호로만 지은 링크뿐이다. 페이지의 CSP 가 이 글 그대로의 해시만 연다.
-// 기능(줄의 단추 · 보고 시각 · 두 목록 · 일정 넣기 · 자리 밖에서 보기 · 부탁 · 결재 창 열기 · 맡길 일)마다 제 함수 범위에 살고, 바탕(열쇠 · 저장소 · 때의 꼴 ·
+// 기능(줄의 단추 · 보고 시각 · 두 목록 · 일정 넣기 · 메뉴의 두 스위치 · 부탁 · 결재 창 열기 · 메일 열기 · 맡길 일)마다 제 함수 범위에 살고, 바탕(열쇠 · 저장소 · 때의 꼴 ·
 // 지금 모습)만 함께 쓴다 — 한 기능의 이름이 다른 기능의 이름을 덮지 못한다. 남의 기능은 그 기능이 내놓은 문(Marks · Cal · Ask)으로만 부른다.
 (function () {
   "use strict";
@@ -14,6 +14,14 @@
   var UNID = /^$unid_hex$$/;
   var FRESH_CHECK_MS = 40 * 60 * 1000;               // 비서의 확인(시계 판)이 이만큼 안에 돌았으면 「다음 확인에 받는다」고 말한다(시계 판은 $clock_every_min분마다 돈다)
   var prefsBox = document.getElementById("prefs");
+  // 사이드바 하단 메뉴 — 한 번에 한 칸만 펴고, 편 칸이 사이드바 안에서 보이게 둔다(누름을 안 받는 창에서도 지금 값은 읽는다)
+  Array.prototype.forEach.call(document.querySelectorAll(".menu-item"), function (d) {
+    d.addEventListener("toggle", function () {
+      if (!d.open) return;
+      Array.prototype.forEach.call(document.querySelectorAll(".menu-item[open]"), function (o) { if (o !== d) o.open = false; });
+      d.scrollIntoView({ block: "nearest" });
+    });
+  });
   var store = null;
   try {
     if (location.search === "?$via_edge") {
@@ -36,8 +44,6 @@
   }
   var prefsOff = document.getElementById("prefs-off");
   if (prefsOff) prefsOff.hidden = true;
-  var hint = document.getElementById("prefs-hint");
-  if (hint) hint.hidden = false;
 
   var madeAt = document.querySelector("[data-made]");
   var made = madeAt ? new Date(madeAt.getAttribute("data-made")).getTime() : NaN;
@@ -70,15 +76,16 @@
     return (d.getMonth() + 1) + "/" + d.getDate() + " " + two(d.getHours()) + ":" + two(d.getMinutes());
   }
 
-  // ── 지금 모습 ── { times, set, room, wait, seen, quiet: [{key, unid, words}], later: [{key, unid, words, due}], at }
+  // ── 지금 모습 ── { times, set, room, wait, seen, away, ecm, quiet: [{key, unid, words}], later: [{key, unid, words, due}], at }
   function live() {
     var b = objectOf(prefsBox && prefsBox.getAttribute("data-state")), s = parse(STATE);
     var got = s && s.times && (!b || !(time(s.at) < time(b.at))) ? s : b;
-    if (!got) return { times: [], set: "", quiet: [], later: [], away: {}, at: "" };
+    if (!got) return { times: [], set: "", quiet: [], later: [], away: {}, ecm: {}, at: "" };
     got.times = (got.times || []).filter(function (t) { return CLOCK.test(t); });
     got.quiet = got.quiet || [];
     got.later = got.later || [];
     got.away = got.away || {};
+    got.ecm = got.ecm || {};
     return got;
   }
 
@@ -316,6 +323,8 @@
         chips(s);
       }
       var on = s.times.length > 0;                     // 이 창을 지은 뒤 대화에서 보고를 내렸으면 고를 것이 없다
+      var val = document.getElementById("times-val");
+      if (val) val.textContent = on ? s.times.join(" · ") : "$times_none_val";
       timesBox.querySelector(".add-time").hidden = !on;
       document.getElementById("times-save").hidden = !on;
       if (!on) {
@@ -481,7 +490,7 @@
         if (head) head.hidden = !s.later.length;
       }
       var asof = document.getElementById("prefs-asof");
-      if (asof && s.at) asof.textContent = stamp(s.at) + " 기준입니다 — 대화에서 바꾸시면 메일 비서의 Edge 가 이 창에 바로 알립니다";
+      if (asof && s.at) asof.textContent = stamp(s.at) + "$asof_tail";
       var none2 = document.getElementById("times-none");     // 지을 때 안 걸렸던 창 — 그 뒤 걸렸으면 그렇다고만 말한다(고르는 칸은 다음 창부터)
       if (none2 && s.times.length) none2.textContent = "지금 걸린 보고 시각은 " + s.times.join(" · ") + " 입니다 — 다음 보고 창부터 여기서 고르실 수 있습니다";
     }
@@ -546,67 +555,76 @@
     return { state: calState, press: pressPut, cancel: cancelPut };
   })();
 
-  // ── 자리 밖에서 보기 ──
-  var Away = (function () {
-    var AWAY = "$away_key";
-    var awayBtn = document.getElementById("away-switch");
-    // 고름 — { on, at, done(받은 때), said, refused } · 창 곁의 손이 바로(없으면 시계 판이) 받아 건다. 걸어 둔 고른 때(지금 모습의 away.chosen)보다
-    // 앞서 고른 것은 낡았다 — 나중의 말씀(대화)이 이긴다. 이 창을 짓기 전에 받은 고름의 말은 이 창에서 안 쓴다. 받는 분 주소는 지금 모습에서만 온다
-    function awayChosen(s) {
-      var c = parse(AWAY);
+  // ── 메뉴의 스위치 — 이메일 보고 · 문서함 읽기 ──
+  // 고름 — { on, at, done(받은 때), said, refused } · 창 곁의 손이 바로(없으면 시계 판이) 받아 건다. 걸어 둔 고른 때(지금 모습의 그 칸 chosen)보다
+  // 앞서 고른 것은 낡았다 — 나중의 말씀(대화)이 이긴다. 이 창을 짓기 전에 받은 고름의 말은 이 창에서 안 쓴다. 지금 값의 한 줄(nowLine)은 지금 모습에서만 온다
+  function Switch(key, name, field, nowLine, talk) {
+    var btn = document.getElementById(name + "-switch");
+    function chosen(s) {
+      var c = parse(key);
       if (!c || typeof c.on !== "boolean") return null;
-      if (time(c.at) < time((s.away || {}).chosen)) return c.done ? null : { stale: true };   // 받은 뒤 대화에서 또 바꾸셨으면 그 말은 지났다
+      if (time(c.at) < time((s[field] || {}).chosen)) return c.done ? null : { stale: true };   // 받은 뒤 대화에서 또 바꾸셨으면 그 말은 지났다
       if (c.done && !isNaN(made) && time(c.done) < made) return null;
       return c;
     }
 
-    function awayPending() {
-      var c = awayChosen(live());
+    function pending() {
+      var c = chosen(live());
       return !!(c && !c.stale && !c.done);
     }
 
-    function paintAway() {
-      var s = live(), a = s.away || {}, c = awayChosen(s);
-      var pending = !!(c && !c.stale && !c.done);
-      var on = pending ? c.on : !!a.on;
-      awayBtn.hidden = !s.times.length;                // 이 창을 지은 뒤 대화에서 보고를 내렸으면 고를 것이 없다
-      awayBtn.setAttribute("aria-checked", on ? "true" : "false");
-      var to = document.getElementById("away-to");
-      if (to) to.textContent = a.on && a.address ? "$away_to_head" + a.address + "$away_to_tail"
-                                                : "$away_off";
+    function paint() {
+      var s = live(), a = s[field] || {}, c = chosen(s);
+      var waiting = !!(c && !c.stale && !c.done);
+      var on = waiting ? c.on : !!a.on;
+      btn.hidden = !s.times.length;                    // 이 창을 지은 뒤 대화에서 보고를 내렸으면 고를 것이 없다
+      btn.setAttribute("aria-checked", on ? "true" : "false");
+      var val = document.getElementById(name + "-val");
+      if (val) val.textContent = on ? "$switch_on" : "$switch_off";
+      var to = document.getElementById(name + "-to");
+      if (to) to.textContent = nowLine(a);
       var said = "", word = on ? "켭니다" : "끕니다";
       if (!s.times.length) said = "지금은 $times_off";
-      else if (pending && handAlive()) said = "곧 " + word;
-      else if (pending && Date.now() - time(s.seen) < FRESH_CHECK_MS) said = "비서의 다음 확인($clock_every_min분 안팎)에 " + word + " · 다시 누르시면 취소";
-      else if (pending) said = "비서의 확인이 한동안 돌지 않아 아직 안 바뀌었습니다 — 대화에서 「보고 메일로도 보내 줘 · 그만 보내」 하시면 바로 바뀝니다";
+      else if (waiting && handAlive()) said = "곧 " + word;
+      else if (waiting && Date.now() - time(s.seen) < FRESH_CHECK_MS) said = "비서의 다음 확인($clock_every_min분 안팎)에 " + word + " · 다시 누르시면 취소";
+      else if (waiting) said = "비서의 확인이 한동안 돌지 않아 아직 안 바뀌었습니다 — 대화에서 「" + talk + "」 하시면 바로 바뀝니다";
       else if (c && c.stale) said = "창에서 고르신 뒤에 대화에서 바꾸셨습니다 — 창에서 고르신 것은 안 따릅니다";
       else if (c && c.done) said = (c.said || "") + " · " + stamp(c.done);
-      var note = document.getElementById("away-said");
+      var note = document.getElementById(name + "-said");
       if (note) note.textContent = said;
     }
 
     // 누르면 지금 보이는 것의 반대로 고름을 남기고, 아직 안 받은 고름을 되돌리면(걸린 것과 같아지면) 지운다 — 고른 적 없는 것과 같다
-    if (awayBtn) {
-      awayBtn.addEventListener("click", function () {
-        var s = live(), a = s.away || {}, c = awayChosen(s);
-        var pending = !!(c && !c.stale && !c.done);
-        var next = !(pending ? c.on : !!a.on);
+    if (btn) {
+      btn.addEventListener("click", function (ev) {
+        ev.preventDefault();                           // 메뉴 줄 안의 스위치 — 누르면 고르기만 하고 그 칸을 펴거나 접지 않는다
+        ev.stopPropagation();
+        var s = live(), a = s[field] || {}, c = chosen(s);
+        var waiting = !!(c && !c.stale && !c.done);
+        var next = !(waiting ? c.on : !!a.on);
         try {
-          if (pending && next === !!a.on) store.removeItem(AWAY);
-          else store.setItem(AWAY, JSON.stringify({ on: next, at: new Date().toISOString() }));
+          if (waiting && next === !!a.on) store.removeItem(key);
+          else store.setItem(key, JSON.stringify({ on: next, at: new Date().toISOString() }));
         } catch (e) {
-          var note = document.getElementById("away-said");
+          var note = document.getElementById(name + "-said");
           if (note) note.textContent = "고르신 것을 못 남겼습니다 — 대화에서 말씀해 주세요";
           return;
         }
-        paintAway();
+        paint();
       });
     }
 
-    return { on: !!awayBtn,
-             paint: function () { if (awayBtn) paintAway(); },
-             tick: function () { if (awayBtn && awayPending()) paintAway(); } };
-  })();
+    return { on: !!btn,
+             paint: function () { if (btn) paint(); },
+             tick: function () { if (btn && pending()) paint(); } };
+  }
+
+  var Away = Switch("$away_key", "away", "away", function (a) {
+    return a.on && a.address ? "$away_to_head" + a.address + "$away_to_tail" : "$away_off";
+  }, "보고 메일로도 보내 줘 · 그만 보내");
+  var Ecm = Switch("$ecm_key", "ecm", "ecm", function (a) {
+    return a.on === false ? "$ecm_off" : "$ecm_on";
+  }, "문서함 첨부 읽어 · 읽지 마");
 
   // ── 비서에게 부탁하기 ──
   var Ask = (function () {
@@ -798,6 +816,51 @@
     return { on: buttons.length > 0,
              paint: function () { buttons.forEach(paintOne); },
              pending: function () { return buttons.some(function (b) { var v = ownPress(APPR + b.getAttribute("data-appr")); return !!(v && !v.done); }); } };
+  })();
+
+  // ── 메일 열기 ──
+  var Mail = (function () {
+    // 보고 글의 메일 링크(data-mail)는 늘 그대로의 링크다. 창 곁의 손이 살아 있으면 누름을 MAIL<메일 번호> 에 { at, brief } 로 남기고, 손이 사내
+    // 세션이 사는 Edge(보고 뒤 로그인을 돌려줬으면 평소 Edge)에 연다 — 이 창은 비서 쪽 Edge 에 떠, 돌려준 뒤 그대로 열면 로그인 창에 떨어진다.
+    // 누르는 그 자리에서 빈 탭 하나를 쥔다: 손이 열었으면 닫고, 못 열었거나 늦으면(맡기 전 TAKE_MS · 맡은 뒤 OPEN_MS) 그 탭을 링크로 보낸다 —
+    // 누름 밖의 때에 새로 여는 창은 팝업 차단에 막혀, 누른 링크가 아무 일도 안 하는 판이 된다
+    var KEY = "$mail_prefix", OPEN_MS = Number("$mail_open_ms");
+    var links = Array.prototype.slice.call(document.querySelectorAll("a[data-mail]"));
+    var waiting = {};                                  // 손을 기다리는 누름 — 메일 번호 → { href, w(쥔 탭) }
+
+    function settle(unid, open) {
+      var got = waiting[unid];
+      delete waiting[unid];
+      if (!got || !got.w) return;
+      try { if (open) got.w.location.href = got.href; else got.w.close(); } catch (e) { /* 사람이 그 탭을 닫았다 */ }
+    }
+
+    links.forEach(function (a) {
+      a.addEventListener("click", function (ev) {
+        var unid = (a.getAttribute("data-mail") || "").toUpperCase();
+        if (!UNID.test(unid) || !store || !handAlive() || ev.ctrlKey || ev.shiftKey || ev.metaKey || ev.altKey) return;
+        ev.preventDefault();
+        if (waiting[unid]) return;                     // 앞 누름을 손이 하는 중 — 덮으면 손의 끝을 잃고 두 번 연다
+        try { store.setItem(KEY + unid, JSON.stringify({ at: new Date().toISOString(), brief: pageName() })); }
+        catch (e) { window.open(a.href, "_blank", "noopener,noreferrer"); return; }
+        var w = window.open("", "_blank");
+        if (w) {
+          try { w.opener = null; w.document.title = "메일을 여는 중"; w.document.body.textContent = "메일을 여는 중입니다…"; } catch (e) { /* 빈 탭이면 된다 */ }
+        }
+        waiting[unid] = { href: a.href, w: w };
+      });
+    });
+
+    return { on: links.length > 0,
+             tick: function () {
+               Object.keys(waiting).forEach(function (unid) {
+                 var v = ownPress(KEY + unid);
+                 if (!v) settle(unid, true);
+                 else if (v.done) settle(unid, v.state !== "$opened");
+                 else if (overdue(v, OPEN_MS)) settle(unid, true);
+               });
+             },
+             pending: function () { return Object.keys(waiting).length > 0; } };
   })();
 
   // ── 맡길 일 ──
@@ -1193,7 +1256,7 @@
         s.hidden = !said;
         s.textContent = said;
         s.className = "board-said" + (saidCls ? " " + saidCls : "");
-        h.hidden = !!said || !canGo;
+        if (h) h.hidden = !!said || !canGo;              // 설명은 머리 칸 아래 막대에만 선다
         var l = bd.querySelector(".end-left");
         if (l) {
           l.hidden = !left;
@@ -1233,7 +1296,6 @@
         if (!b) return;
         var id = row.getAttribute("data-talk"), mine = v && v.task === id, note = row.nextElementSibling, said = "";
         b.hidden = false;
-        row.querySelector(".todo-cons").hidden = false;
         if (mine && !v.done && waiting) { b.textContent = W.opening; b.disabled = true; }
         else if (mine && v.done && v.state === "$opened") { b.textContent = fmt(W.opened, { t: hm(v.done) }); b.disabled = true; }
         else {
@@ -1304,17 +1366,20 @@
     Lists.paint();
     Tasks.paint();
     Away.paint();
+    Ecm.paint();
     Ask.paint();
     Appr.paint();
   }
 
   window.addEventListener("storage", paintAll);
   window.addEventListener("focus", paintAll);
-  if (Tasks.on || Away.on || Times.on || Ask.on || Appr.on) {   // 걸린 누름 · 고름 · 부탁의 말이 손의 숨 표 · 흐른 때로 바뀐다 — 걸린 것이 없으면 안 그린다
+  if (Tasks.on || Away.on || Ecm.on || Times.on || Ask.on || Appr.on || Mail.on) {   // 걸린 누름 · 고름 · 부탁의 말이 손의 숨 표 · 흐른 때로 바뀐다 — 걸린 것이 없으면 안 그린다
     window.setInterval(function () {
       Tasks.tick();
       Away.tick();
+      Ecm.tick();
       Times.tick();
+      if (Mail.pending()) Mail.tick();               // 손은 이 탭의 저장소에 바로 쓴다 — 그 쓰기는 이 탭에 storage 사건을 안 일으킨다
       if (Appr.pending()) Appr.paint();
       if (Ask.pending()) {
         Ask.paint();

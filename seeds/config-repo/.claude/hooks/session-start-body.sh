@@ -79,8 +79,9 @@ set -uo pipefail
 #    앞에서 받는 것 — 인자 하나(`--plant` 는 작업 루트 하나 더 · `PLANT_ROOT` · `--pull-target` 은 저장소와 원격 둘 더 ·
 #      `PT_REPO` · `PT_REMOTE`) · `SESSION_START_REPO`(문지기 · deploy.ps1) ·
 #      `SESSION_LOG`(바깥이 받고 있다는 표식) · `CLAUDE_PROJECT_DIR`
-#    안 하는 것 — 함수를 부르지 않는다(라이브러리는 이 단계 뒤에 선다). 깔지도 홈에 밀지도 않는다 — 쓰는 것은
+#    안 하는 것 — 라이브러리 함수를 부르지 않는다(라이브러리는 이 단계 뒤에 선다). 깔지도 홈에 밀지도 않는다 — 쓰는 것은
 #      바깥 실행의 기록 파일(`~/.claude/logs/`) 하나다
+read_call() {
 MODE=auto
 ASKED=""   # 인자로 명시된 갈래 — auto 가 지문 어긋남으로 install 이 되는 것과 가른다
 PLANT_ROOT=""   # `--plant` 가 받은 작업 루트 — 아래에서 `pwd` 꼴로 굳혀 SIBLING_BASE 가 된다
@@ -110,6 +111,8 @@ if [ "$MODE" = plant ]; then
   fi
   PLANT_ROOT="$_pr"
 fi
+}
+read_call "$@"
 
 # ── 어느 저장소를 깔고 있나 — 넘겨받은 값 → 제 자리 → CLAUDE_PROJECT_DIR 차례로 잡는다 ──
 #    문지기가 부른 자리는 저장소를 넘겨받는다(`SESSION_START_REPO`) — 몸통은 claude-config(또는 홈 씨앗)에 살아 제 경로가
@@ -124,6 +127,7 @@ fi
 #      찍고 배선도 venv 가드에 걸려 걷힌다. 성공으로 보고되는 무작동이다.
 _self="${BASH_SOURCE[0]:-$0}"
 case "$_self" in */*) _body_dir="${_self%/*}" ;; *) _body_dir="." ;; esac
+find_project() {
 PROJECT_DIR=""
 if [ -n "${SESSION_START_REPO:-}" ] && [ -d "$SESSION_START_REPO" ]; then
   PROJECT_DIR="$SESSION_START_REPO"
@@ -144,6 +148,8 @@ case "$PROJECT_DIR" in
      while :; do case "$PROJECT_NAME" in /) break ;; */) PROJECT_NAME="${PROJECT_NAME%/}" ;; *) break ;; esac; done
      case "$PROJECT_NAME" in /) ;; *) PROJECT_NAME="${PROJECT_NAME##*/}" ;; esac ;;
 esac
+}
+find_project
 # ── 명시한 갈래(`--install` · `--install-global` · `--plant`)는 찍는 줄을 파일에도 남긴다 ─────────────
 #    설치 화면이 닫히면 화면의 줄은 사라진다 — 걸음마다 붙는 `(n초)` 도 이 파일에서 읽는다. 세션마다 도는 auto 갈래는
 #    안 쓴다(매 세션 파일이 는다).
@@ -152,6 +158,7 @@ esac
 #      환경에 서 있는 것이 「바깥이 받고 있다」는 표식이다.
 #    stderr 도 같이 받는다 — pip · npm 이 죽은 까닭이 그쪽으로 나오고, 위층(PowerShell 5.1)이 stderr 를 오류로 올리는
 #    자리도 안 밟는다. 제 경로를 못 잡은 세션(파이프로 먹인)은 다시 못 띄우므로 안 남긴다.
+relaunch_logged() {
 if [ -n "$ASKED" ] && [ -z "${SESSION_LOG:-}" ] && [ -f "$_self" ] && mkdir -p "$HOME/.claude/logs" 2>/dev/null; then
   SESSION_LOG="$HOME/.claude/logs/session-start-$(date +%Y%m%d).log"; export SESSION_LOG
   printf '── %s  %s  --%s  %s ──\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$PROJECT_NAME" "$ASKED" "$PROJECT_DIR" >> "$SESSION_LOG"
@@ -159,6 +166,8 @@ if [ -n "$ASKED" ] && [ -z "${SESSION_LOG:-}" ] && [ -f "$_self" ] && mkdir -p "
   _lrc=$?   # pipefail — tee 가 아니라 훅의 종료코드다. 위층(deploy.ps1)이 이 값을 판정으로 받는다
   exit "$_lrc"
 fi
+}
+relaunch_logged "$@"
 
 #region 라이브러리 — 흐름이 부르는 함수는 다 여기 선다. 정의만 있고 도는 문장은 없다
 #   함수가 읽는 전역 값(상태 파일 자리 · 처음 값)은 흐름이 세운다 — 함수는 불릴 때 그 값을 읽는다
@@ -1184,6 +1193,30 @@ render_decl() {  # render_decl <선언파일> <층라벨>
   done
 }
 
+# home_hook_gate <재는 자의 종료 값> <낡은 항목의 루트(줄마다)> — 재는 자(`home_hook_planted`)의 답을 진단 줄 하나로 낸다.
+#   낡은 항목은 이 루트의 것(명령 글자만 옛 꼴이다 — 몸통이 명령을 바꾼 뒤 아직 설치가 안 돌았다)과 딴 루트의 것으로 갈라 댄다.
+#   견주기 전에 그 루트를 `home_hook_root` 의 꼴로 굳힌다 — 굳히기 전에 심긴 `/c/…` 도 같은 루트다.
+home_hook_gate() {
+  _hgh="$(home_hook_root)"; _hgsame=""; _hgother=""
+  while IFS= read -r _hgr; do
+    [ -n "$_hgr" ] || continue
+    if [ "$(SIBLING_BASE="$_hgr"; home_hook_root)" = "$_hgh" ]; then _hgsame=1; else _hgother="$_hgother $_hgr"; fi
+  done <<< "$2"
+  _hgother="${_hgother# }"
+  case "$1" in
+    0) gate "홈 훅" ok  "심겼다 — 저장소 밖(전역 층·홈)에서 연 세션도 auto 가 선다" ;;
+    1) if [ -n "$_hgsame" ]; then
+         gate "홈 훅" off "이 루트($_hgh)로 심긴 항목이 옛 판의 명령이다${_hgother:+ — 딴 루트에도 심겨 있다: $_hgother}. 다음 설치(설치기 · 로그온 자동 실행의 --install)가 지금 명령으로 갈아 심는다"
+       elif [ -n "$_hgother" ]; then
+         gate "홈 훅" off "이 루트($_hgh)로는 안 심겼다 — 딴 루트만 심겨 있다: $_hgother. 저장소를 옮겼으면 다음 설치(설치기 · 로그온 자동 실행의 --install)가 이 루트로 심는다"
+       else
+         gate "홈 훅" off "안 심겼다 — 저장소 밖에서 연 세션은 아무 훅도 안 건다. 다음 설치(설치기 · 로그온 자동 실행의 --install)가 심는다"
+       fi ;;
+    2) gate "홈 훅" off "**못 잼** — $PY_CMD 를 못 부른다(윈도우면 스토어 껍데기다). 심기도 같은 가드에서 진다" ;;
+    3) gate "홈 훅" off "이 루트로는 심겼는데 **낡은 항목이 남아 있다**: $(printf '%s' "$2" | tr '\n' ' ') — 그 루트의 저장소를 세션마다 헛돈다. ~/.claude/settings.json 에서 그 항목을 지운다" ;;
+  esac
+}
+
 #endregion 라이브러리
 
 # ══ 단계 · 당김 문 답 — pull-target 만 ════════════════════════
@@ -1196,6 +1229,7 @@ render_decl() {  # render_decl <선언파일> <층라벨>
 #    ⚠ 준비 단계 앞에 선다 — 준비 단계는 stdout 에 알림 줄을 낼 수 있는데, 부른 쪽은 stdout 을 통째로 병합할 커밋으로 읽는다.
 #    못 답하면(저장소 · `<원격>/main` 을 못 읽는다) 까닭을 stderr 한 줄로 내고 2 다 — 부른 쪽은 그때 원격 끝으로 간다.
 #    빈 저장소 인자는 여기서 막는다 — `git -C ""` 는 지금 폴더를 저장소로 읽는다.
+stage_pull_target() {
 if [ "$MODE" = pull-target ]; then
   if [ -z "$PT_REPO" ] || [ -z "$PT_REMOTE" ] ||
      ! _ptg="$(git -C "$PT_REPO" rev-parse --absolute-git-dir 2>/dev/null)"; then
@@ -1211,6 +1245,8 @@ if [ "$MODE" = pull-target ]; then
   printf '%s\n' "$_pto"
   exit 0
 fi
+}
+stage_pull_target
 
 # ══ 단계 · 감싼 사본 되돌리기 — clear-drm 만 ════════════════════════
 #    층 — 없음(당김을 돕는 갈래). 쓰는 것은 백업 자리와 되돌린 작업 파일뿐이다
@@ -1237,6 +1273,7 @@ fi
 #      읽는다) · 이 실행이 PC 전체 일을 맡나(`PC_WIDE`) · 기계(`OS` · `PY_CMD` · `VENV_BIN`)를 정한다
 #    앞에서 받는 것 — 부름의 `MODE` · `PROJECT_DIR` · `PROJECT_NAME`
 #    안 하는 것 — 깔기 · 홈 밀기 · 망. 쓰는 것은 옛 상태 파일의 이름 옮기기뿐이다
+set_state_paths() {
 VENV="$PROJECT_DIR/.venv"
 FAILS="$PROJECT_DIR/.claude/install-fail"
 # 전역 갈래의 실패는 기계 한 자리에 적는다 — 저장소 파일에 적으면 그 저장소를 여는 세션만 사유를 보고, 같은 도구가
@@ -1253,6 +1290,8 @@ GVERIFIED="$HOME/.claude/install-global-verified"
 GDOWNED="$HOME/.claude/install-global-down"
 FRESH="$PROJECT_DIR/.claude/install-upgraded"  # 마지막으로 도구의 새 판을 견준 날. 같은 자리, 커밋 안 한다
 UPGRADE_DAYS=7                                   # 그 뒤로 이만큼 지나면 한 번 견주고 새 판만 받는다
+}
+set_state_paths
 
 # ── 옛 이름에서 옮긴다 — 상태 파일의 옛 이름 `bootstrap-*` 를 `install-*` 로 ─────────────────────────────────────────────
 #    이름만 갈면 이미 깐 기계의 도장이 통째로 사라져 저장소마다 한 번씩 다시 깐다 — 그래서 옛 이름이 있고 새 이름이 없을
@@ -1279,16 +1318,21 @@ unset -f _migrate_name
 # 형제가 서는 자리 — 이 저장소 본 작업 폴더의 부모(`main_worktree`). 아래 설정 저장소 후보 · 작업 루트(`home_hook_root`) ·
 # 리눅스의 붙은 저장소 훑기가 다 이 값을 읽는다 — 묻는 것은 한 번이고, 성한 꼴이면 `.git` 을 읽을 뿐 아무것도 안 띄운다.
 SIBLING_BASE=""; main_worktree_v "$PROJECT_DIR"; MAIN_DIR="$_mwv"; _dir_of "$_mwv"; SIBLING_BASE="$_dir"
+find_config_root() {
 # claude-config 가 어디 붙었나 — 커밋 게이트와 같은 자리(.githooks 의 경로 스크립트)를 본다.
-# 그 스크립트가 없거나 못 찾은 저장소(작업 트리를 모르는 옛 배포본 포함)는 아래서 직접 짚는다.
+# 그 스크립트가 없거나 못 찾은 저장소(작업 트리를 모르는 옛 배포본 포함)는 아래서 직접 짚는다 — 후보 차례도 그 스크립트와 같다(자기 자신 →
+# 형제 → /workspace → $HOME). 차례가 갈리면 두 자리가 있는 PC 에서 게이트와 진단이 서로 다른 설정 저장소를 본다.
 CONFIG_ROOT=""; ADR_GEN=""; GATES_HOME=""
 [ -f "$PROJECT_DIR/.githooks/claude-config-path.sh" ] &&
   . "$PROJECT_DIR/.githooks/claude-config-path.sh"
 if [ -z "$CONFIG_ROOT" ]; then
-  for _c in "$PROJECT_DIR" "$SIBLING_BASE/claude-config" "$HOME/claude-config" /workspace/claude-config; do
+  for _c in "$PROJECT_DIR" "$SIBLING_BASE/claude-config" /workspace/claude-config "$HOME/claude-config"; do
     [ -f "$_c/deploy.ps1" ] && [ -d "$_c/memory" ] && { CONFIG_ROOT="$_c"; break; }
   done
 fi
+
+}
+find_config_root
 
 # ── 이 실행이 PC 전체 일을 맡나 ─────────────────────────────
 #    PC 전체 일 — 홈에 규범 · 룰 · 에이전트 · 스킬 · Claude 훅 등록 · 씨앗 밀기 · 개인 설정(git 전역 설정 · 키) · 홈 훅과
@@ -1303,6 +1347,7 @@ fi
 #      빠지면 전역 도구(게이트가 쓰는 lint 들)를 아무도 안 깐다.
 #    ⚠ 설정 저장소 세션은 본 작업 폴더의 세션뿐이다 — 연결된 작업 트리(앱의 세션 트리 · 레인 트리)도 `CONFIG_ROOT` 가 제 자신이라
 #      같은 문을 지나는데, 맡으면 그 가지의 안 거둔 룰 · 스킬이 홈에 깔려 이 PC 의 모든 세션에 실린다. 그 세션은 형제처럼 알림만 낸다.
+decide_pc_wide() {
 PC_WIDE=""
 if [ "$MODE" != auto ] || [ -z "$CONFIG_ROOT" ] || { [ "$CONFIG_ROOT" = "$PROJECT_DIR" ] && [ "$PROJECT_DIR" = "$MAIN_DIR" ]; }; then
   PC_WIDE=1
@@ -1324,8 +1369,11 @@ PC_WIDE_STAMP="$HOME/.claude/pc-wide-ran"
 # 안 건드리므로, 「맡는 자리가 돌고 있나」를 묻는 `pc_wide_notice` 는 두 시각 가운데 새것을 본다.
 # ⚠ 한 파일에 두 뜻을 싣지 않는다 — 건너뛸 때 위 표식의 시각을 찍으면 통째로 다시 도는 안전망이 영영 안 선다.
 PC_WIDE_SEEN="$HOME/.claude/pc-wide-seen"
+}
+decide_pc_wide
 
 # 기계를 가른다. Git Bash 는 `uname -s` 가 MINGW64_NT-… 를 낸다.
+pick_machine() {
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) OS=windows ;;
   *)                    OS=linux   ;;
@@ -1348,6 +1396,8 @@ else
   VENV_BIN="$VENV/bin";     PY_CMD=python3; GRB_HOME="${GRB_HOME:-/usr/local/bin}"
   GRB_FOREIGN_ROOTS=""
 fi
+}
+pick_machine
 
 # ══ 단계 · 「깔 게 있나」 답 — needs-install 만 ════════════════════════
 #    층 — 없음(묻는 갈래)
@@ -1361,6 +1411,7 @@ fi
 #    안 하는 것 — 아무것도 안 쓴다(지문 도장도 안 찍는다 — 재는 갈래가 제 자국을 남기면 다음 판정이 그것을 읽는다).
 #      프로브 · 망 · 파이썬을 안 띄운다(해석기 고르기는 이 단계 뒤에 선다)
 #    ⚠ 2 를 0 으로 접지 않는다 — 부재가 통과로 읽히는 자리가 거기다. 사유는 stdout 한 줄이고, 위층이 그 줄을 그대로 싣는다.
+stage_needs_install() {
 if [ "$MODE" = needs-install ]; then
   _nfp="$(decl_fingerprint)"
   if [ -z "$_nfp" ]; then
@@ -1389,6 +1440,8 @@ if [ "$MODE" = needs-install ]; then
   echo "배선·지문 맞음"
   exit 0
 fi
+}
+stage_needs_install
 
 # ══ 단계 · 해석기와 처음 값 — needs-install 을 뺀 갈래 다 ════════════════════════
 #    층 — 없음(준비)
@@ -1408,6 +1461,7 @@ NPM_BIN="$PROJECT_DIR/node_modules/.bin"
 # 이 저장소의 선언 둘을 주 셸에서 읽어 둔다 — 뒤의 조회가 서브셸 안에서 파일을 다시 안 읽는다(`_decl_lines` 곁말).
 decl_prime "$GCONF" "$PCONF"
 
+set_first_values() {
 PATH_CAUGHT=''
 NPM_ROOT_G=''; NPM_ROOT_G_ASKED=''
 # 설치 걸음이 이 프로세스에서 닿는다고 확인한 저장소 도구 — 진단이 인용한다(`repo_verified`). 여기서 비운다:
@@ -1444,6 +1498,8 @@ PW_RUN=full; PW_CHANGED=""; PW_REST=1; PW_HOMESET=1; PW_OID=""; PW_DIRTY=""; PC_
 printf -v _CR '\r'   # 고리 밖에서 한 번
 _SITE=''; _SITE_FILE=''; _SITE_MODE=''; _SITE_DONE=''
 PULL_TTL=90   # 초. 훅 둘(저장소·홈)이 한 세션에서 40여 초 걸러 도는 것을 한 창으로 덮는다
+}
+set_first_values
 
 # ══ 단계 · 심기만 — plant 만 ════════════════════════
 #    층 — 홈과 환경(홈 SessionStart 훅 · 작업 루트 우리 저장소의 폴더 신뢰 · 데스크탑 앱 목록과 권한 — `plant_session_state`)
@@ -1478,6 +1534,7 @@ fi
 #      리눅스(리모트 컨테이너)는 하나 더 — 붙은 저장소마다 main 을 배경으로 원격에 맞춘다(`sync_main_bg` · `pull_ff`).
 #    리모트도 같은 걸음이다 — 도구 · venv · 지문은 환경 이미지 시점에 실려 오고 코드만 세션마다 최신이라, 지문이 「이미지가
 #    낡았나」를 가른다. 맨 컨테이너에서도 옳다: 지문 파일이 없으면 어긋남이라 그대로 설치로 간다.
+stage_session() {
 if [ "$MODE" = auto ]; then
   wire_commit_hooks  # 당김 앞이다 — 망이 느리거나 훅이 잘려도 게이트만은 선다
   run_repo_start     # 당김 앞이다 — 저장소가 제 나무를 당김이 설 수 있는 꼴로 만든다
@@ -1585,6 +1642,8 @@ if [ "$MODE" = auto ]; then
   MT_SNAP=''   # 읽어 둔 표식 시각은 세션 단계 안에서만 맞다 — 설치 걸음은 표식을 고쳐 쓰고 다시 읽는다
   MODE=install; INSTALL_BG=1
 fi
+}
+stage_session
 
 # ══ 단계 · 설치 — install(명시한 갈래 · auto 에서 넘어온 판) ════════════════════════
 #    층 — 기계(전역형 도구) · 저장소(venv · npm ci · 배선 · 로컬 main · 선언 지문) · 홈과 환경(PC 전체 일을 맡을 때)
@@ -1640,29 +1699,6 @@ _gr="$(global_rule_reason)"
 #   내는 자리는 하나다 — 홈 훅은 기계당 하나인데 그 훅이 부르면 저장소마다 이 진단이 돌아 같은 줄이 저장소 수만큼 찍힌다.
 #   홈 층의 진본을 든 저장소(설정 저장소)만 낸다 — 규범 · 룰 · 에이전트가 거기서만 나가는 것과 같은 자리다. 그 저장소가
 #   안 붙은 세션은 이 줄이 없는 대신 위 「전역 규율」이 선다.
-# home_hook_gate <재는 자의 종료 값> <낡은 항목의 루트(줄마다)> — 재는 자(`home_hook_planted`)의 답을 진단 줄 하나로 낸다.
-#   낡은 항목은 이 루트의 것(명령 글자만 옛 꼴이다 — 몸통이 명령을 바꾼 뒤 아직 설치가 안 돌았다)과 딴 루트의 것으로 갈라 댄다.
-#   견주기 전에 그 루트를 `home_hook_root` 의 꼴로 굳힌다 — 굳히기 전에 심긴 `/c/…` 도 같은 루트다.
-home_hook_gate() {
-  _hgh="$(home_hook_root)"; _hgsame=""; _hgother=""
-  while IFS= read -r _hgr; do
-    [ -n "$_hgr" ] || continue
-    if [ "$(SIBLING_BASE="$_hgr"; home_hook_root)" = "$_hgh" ]; then _hgsame=1; else _hgother="$_hgother $_hgr"; fi
-  done <<< "$2"
-  _hgother="${_hgother# }"
-  case "$1" in
-    0) gate "홈 훅" ok  "심겼다 — 저장소 밖(전역 층·홈)에서 연 세션도 auto 가 선다" ;;
-    1) if [ -n "$_hgsame" ]; then
-         gate "홈 훅" off "이 루트($_hgh)로 심긴 항목이 옛 판의 명령이다${_hgother:+ — 딴 루트에도 심겨 있다: $_hgother}. 다음 설치(설치기 · 로그온 자동 실행의 --install)가 지금 명령으로 갈아 심는다"
-       elif [ -n "$_hgother" ]; then
-         gate "홈 훅" off "이 루트($_hgh)로는 안 심겼다 — 딴 루트만 심겨 있다: $_hgother. 저장소를 옮겼으면 다음 설치(설치기 · 로그온 자동 실행의 --install)가 이 루트로 심는다"
-       else
-         gate "홈 훅" off "안 심겼다 — 저장소 밖에서 연 세션은 아무 훅도 안 건다. 다음 설치(설치기 · 로그온 자동 실행의 --install)가 심는다"
-       fi ;;
-    2) gate "홈 훅" off "**못 잼** — $PY_CMD 를 못 부른다(윈도우면 스토어 껍데기다). 심기도 같은 가드에서 진다" ;;
-    3) gate "홈 훅" off "이 루트로는 심겼는데 **낡은 항목이 남아 있다**: $(printf '%s' "$2" | tr '\n' ' ') — 그 루트의 저장소를 세션마다 헛돈다. ~/.claude/settings.json 에서 그 항목을 지운다" ;;
-  esac
-}
 # 바깥 `--install` 이 쥔 deploy 고리 안(`PC_WIDE_HELD`)에서는 안 심겼거나 낡은 항목이 남은 것을 꺼진 검사로 안 센다 —
 #   심기는 그 바깥이 deploy.ps1 뒤에 하고, 못 심었으면 바깥의 종료 값이 센다(설치기는 이어 부르는 `--plant` 로도 센다). 세면 맨바닥 PC 에서 아직
 #   안 온 심기 때문에 deploy 가 1 로 끝나고, 바깥은 PC 전체 일의 표식을 못 적는다. 못 잼(2)은 그대로 센다.
@@ -1676,6 +1712,7 @@ if [ -n "$CONFIG_ROOT" ] && [ "$CONFIG_ROOT" = "$PROJECT_DIR" ]; then
 fi
 
 # 저장소 규약 축 — .githooks/ 의 존재가 곧 선언이다
+diag_commit_gates() {
 if [ -d "$PROJECT_DIR/.githooks" ]; then
   # 자리 일치로 재는 몸통은 앞머리의 `hooks_wired` 한 벌이다 — `--needs-install` 과 같은 자다.
   if hooks_wired; then
@@ -1729,6 +1766,8 @@ if [ -d "$PROJECT_DIR/.githooks" ]; then
     gate "커밋 게이트" off "core.hooksPath 가 안 걸려 **못 잼** — 훅 자체가 안 돈다"
   fi
 fi
+}
+diag_commit_gates
 
 # 선언 축 — 전역·프로젝트 두 층. 이름·뜻은 전부 선언에서 온다
 probe_batch "$GCONF" "$PCONF"
@@ -1748,6 +1787,7 @@ fi
 #    막지 않는다 — 무엇을 남길지는 의미 판단이라 consolidate-memory 스킬이 든다. 여기는 재고 부르기만 한다.
 #    `wc` 는 한 번만 띄운다 — 파일마다 띄우면 세션마다 프로젝트 수만큼 곱해진다. `LC_ALL=C` 는 합계 줄
 #    이름(`total`)이 로케일 따라 옮겨져 파일로 읽히지 않게 한다.
+diag_memory_index() {
 MEMORY_INDEX_MAX_LINES=200
 MEMORY_INDEX_MAX_BYTES=25600
 set -- "$HOME"/.claude/projects/*/memory/MEMORY.md
@@ -1760,6 +1800,8 @@ if [ -f "$1" ]; then
     fi
   done
 fi
+}
+diag_memory_index
 printf '  ── 진단을 마쳤다 (%s초)\n' "$((SECONDS - _dt0))"
 
 # ══ 단계 · 판정 — 진단을 지난 갈래 ════════════════════════

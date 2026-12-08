@@ -1,7 +1,7 @@
-"""정한 시각의 시계 한 판 — 자리 밖에서 보기의 메일 → 보고 창에서 고르신 것 → 지금 칸의 띄우기 → 「일정에 넣기」 누름 거두기를 이 차례로
+"""정한 시각의 시계 한 판 — 이메일 보고의 메일 → 보고 창에서 고르신 것 → 지금 칸의 띄우기 → 「일정에 넣기」 누름 거두기를 이 차례로
 엮고 맨 끝에 사람의 로그인을 돌려준다. 셈 · 살피기 · 띄우기 · 보내기 · 창 부르기 · 스캔 부르기는 저마다의 조각이 든다 — 시각표 파일(`brief_schedule`) · 그날 장부
 (`brief_day`) · 칸의 상태(`brief_state`) · 말(`brief_words`) · 사내 세션과 스스로 로그인(`session_login`) · 보고 띄우기(`claude_launch`) ·
-자리 밖에서 보기(`away_mail`) · 보고 창 이음(`window_link`) · 보고 창에서 고르신 것(같은 스킬 `scripts/` 의
+이메일 보고(`away_mail`) · 보고 창 이음(`window_link`) · 보고 창에서 고르신 것(같은 스킬 `scripts/` 의
 `window_door`) · 스캔 이음(`scan_door`) · 사람의 로그인 돌려주기(`loan`).
 
     line = round_lines(state, folder, hand, at, since)   # 판 끝의 줄 — 할 말이 없으면 "". `state` 는 판의 상태 `{"brief": 그날 장부}`
@@ -25,14 +25,15 @@ import scan_door as D
 import unattended_const as C
 from away_mail import apply_away, late, mail_step
 from brief_day import slot_of
-from brief_schedule import load, note_signed
+from brief_schedule import load
 from brief_slots import current
 from brief_kinds import BUSY, LOGIN_DAILY
-from brief_state import login_due, looked_after, slot_login, slot_state, spaced
+from brief_state import login_due, looked_after, slot_state, spaced
 from brief_window import take_window_times
 from brief_told import today, told_lines
 from brief_words import CHOSEN_UNREAD, SCAN_MISSED_WORDS, end_words
 from claude_launch import launch
+from ecm_switch import apply_ecm
 from loan import give_back_step, wake_after
 from session_login import ERROR, LIVE, look, LOST, sign_in
 from window_door import Choices, read_choices
@@ -42,7 +43,7 @@ MISS_WORDS = {LOST: "사내 세션이 없어", ERROR: "손이 사내 세션을 �
 
 
 def round_lines(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path, at: datetime, since: datetime | None) -> str:
-    """판 한 번 — 자리 밖에서 보기의 메일(`mail_step`)을 먼저 보내 그 끝이 이 판에 띄우는 보고의 부탁 글에 실리게 하고, 보고 창에서 고르신
+    """판 한 번 — 이메일 보고의 메일(`mail_step`)을 먼저 보내 그 끝이 이 판에 띄우는 보고의 부탁 글에 실리게 하고, 보고 창에서 고르신
     것(`window_choices`)을 받아 걸린 시각표에 얹은 뒤 띄우기(`brief_step`)를 하고, 보고 창의 「일정에 넣기」 누름을 그 뒤에 거둔다(보고를
     안 걸었어도). 누름을 거두는 데 몇 분이 들 수 있어 띄우기가 그것을 기다리지 않게 뒤에 둔다. 맨 끝이 사람의 로그인 돌려주기다
     (`loan.give_back_step`) — 남은 누름이 그 세션에서 먼저 들게. 내는 것 — 판 끝에 찍을 줄(할 말이 없으면 "")."""
@@ -57,9 +58,10 @@ def round_lines(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path,
 # ── 보고 창의 고름 ────────────────────────────────────────────────────────────────
 
 def window_choices(folder: pathlib.Path, hand: pathlib.Path | None, at: datetime) -> str:
-    """보고 창에서 고르신 보고 시각과 「자리 밖에서 보기」를 받아 건다 — 보고가 걸려 있을 때만, 보고 창의 문 한 번(`window_door.read_choices`)으로
-    둘을 읽는다. 창은 그 문이 이 PC 의 디버깅 포트로 읽는다 — 열린 보고 창이 없거나 Edge 에 못 닿으면 아무것도 안 한다. 창에서 받는 것은
-    이 둘뿐이다 — 스스로 로그인 · 띄울 claude 는 걸어 둔 그대로다. 내는 것 — 판 끝에 찍을 줄(할 말이 없으면 "")."""
+    """보고 창에서 고르신 보고 시각과 두 스위치(「이메일 보고」 · 「문서함 읽기」)를 받아 건다 — 보고가 걸려 있을 때만, 보고 창의 문 한 번
+    (`window_door.read_choices`)으로 셋을 읽는다. 창은 그 문이 이 PC 의 디버깅 포트로 읽는다 — 열린 보고 창이 없거나 Edge 에 못 닿으면 아무것도
+    안 한다. 창에서 받는 것은 이 셋뿐이다 — 스스로 로그인 · 띄울 claude 는 걸어 둔 그대로다. 띄우기보다 앞서 돌아, 이 판이 띄우는 보고가
+    고르신 문서함 읽기를 따른다. 내는 것 — 판 끝에 찍을 줄(할 말이 없으면 "")."""
     setting, _ = load(folder)
     ticks = C.TICKS_SCRIPT
     if setting is None or not ticks.is_file() or not edge_listening():
@@ -67,7 +69,8 @@ def window_choices(folder: pathlib.Path, hand: pathlib.Path | None, at: datetime
     got = read_choices(folder) or Choices(None, None)
     times = window_times(folder, setting, ticks, got.times)
     away = window_away(folder, ticks, got.away, hand, at)
-    return "\n".join(x for x in (times, away) if x)
+    ecm = window_ecm(folder, ticks, got.ecm)
+    return "\n".join(x for x in (times, away, ecm) if x)
 
 
 def window_times(folder: pathlib.Path, setting: dict[str, Any], ticks: pathlib.Path, picked: tuple[list[str], list[str], str] | None) -> str:
@@ -81,12 +84,12 @@ def window_times(folder: pathlib.Path, setting: dict[str, Any], ticks: pathlib.P
 
 
 def window_away(folder: pathlib.Path, ticks: pathlib.Path, picked: tuple[bool, str] | None, hand: pathlib.Path | None, at: datetime) -> str:
-    """보고 창에서 고르신 「자리 밖에서 보기」(`picked` — 켬인가 · 고른 때)를 건다(`apply_away`) — 창 곁의 손이 없을 때의 뒷받침이다(그 손은
+    """보고 창에서 고르신 「이메일 보고」(`picked` — 켬인가 · 고른 때)를 건다(`apply_away`) — 창 곁의 손이 없을 때의 뒷받침이다(그 손은
     같은 일을 `clock.py away` 로 바로 한다). 받았나와 까닭을 그 창에 돌려 적는다. 내는 것 — 판 끝에 찍을 한 줄(고르신 것이 없으면 "")."""
     if picked is None:
         return ""
     if late(at):
-        return "[자리 밖에서 보기 — 보고 창에서 고르신 것은 이번 판에 시간이 모자라 다음 판에 받는다]"
+        return "[이메일 보고 — 보고 창에서 고르신 것은 이번 판에 시간이 모자라 다음 판에 받는다]"
     on, at_text = picked
     chosen = tm.parse_chosen(at_text)
     if chosen is None:
@@ -94,7 +97,20 @@ def window_away(folder: pathlib.Path, ticks: pathlib.Path, picked: tuple[bool, s
     else:
         said, refused = apply_away(folder, on, chosen, hand)
     ask_window(folder, ticks, ["--away-done", at_text, "--said", said[:SAID_CHARS], *(["--refused"] if refused else [])])
-    return f"[자리 밖에서 보기 — 보고 창에서 고르신 것: {said}]"
+    return f"[이메일 보고 — 보고 창에서 고르신 것: {said}]"
+
+
+def window_ecm(folder: pathlib.Path, ticks: pathlib.Path, picked: tuple[bool, str] | None) -> str:
+    """보고 창에서 고르신 「문서함 읽기」(`picked` — 켬인가 · 고른 때)를 건다(`apply_ecm`) — 창 곁의 손이 없을 때의 뒷받침이다(그 손은 같은
+    일을 `clock.py ecm` 으로 바로 한다). 받았나와 까닭을 그 창에 돌려 적는다. 시각표 칸 하나만 쓰니 시간이 모자랄 일이 없다. 내는 것 — 판 끝에
+    찍을 한 줄(고르신 것이 없으면 "")."""
+    if picked is None:
+        return ""
+    on, at_text = picked
+    chosen = tm.parse_chosen(at_text)
+    said, refused = (CHOSEN_UNREAD, True) if chosen is None else apply_ecm(folder, on, chosen)
+    ask_window(folder, ticks, ["--ecm-done", at_text, "--said", said[:SAID_CHARS], *(["--refused"] if refused else [])])
+    return f"[문서함 읽기 — 보고 창에서 고르신 것: {said}]"
 
 
 # ── 띄우기 ──────────────────────────────────────────────────────────────────────
@@ -102,8 +118,8 @@ def window_away(folder: pathlib.Path, ticks: pathlib.Path, picked: tuple[bool, s
 def brief_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path, at: datetime, since: datetime | None) -> str:
     """판의 띄우기 — 지금 칸을 고르고, 그 칸에서 살펴볼 때면 사내 세션의 답을 잡고(`session_now`), 부를 판이면 입구를 한 번 부르고
     (`self_login`), 세션이 살았으면 스캔에 한 판을 청해(`scan_door.ask_round`) 그 판의 세션 답으로 띄우거나 기다린다. 청한 판이 안 돌았으면
-    살펴보기를 안 적고 다음 판이 다시 청한다(로그인은 그 칸에서 다시 안 한다). `state` 의 그날 칸을 고치고 그 파일 쓰기는 부르는 쪽 몫이다
-    (시각표 파일의 `signed` 칸만 여기서 바로 쓴다 — 띄운 보고가 창을 짓기 전에 서야 한다). 내는 것 — 판 끝에 찍을 줄(할 말이 없으면 "")."""
+    살펴보기를 안 적고 다음 판이 다시 청한다(로그인은 그 칸에서 다시 안 한다). `state` 의 그날 칸을 고치고 그 파일 쓰기는 부르는 쪽 몫이다.
+    내는 것 — 판 끝에 찍을 줄(할 말이 없으면 "")."""
     setting, _ = load(folder)
     if setting is None:
         return ""
@@ -125,7 +141,6 @@ def brief_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path, 
     slot["tries"].append({"at": tm.utc_stamp(tm.utc_now()), "session": evidence})
     if evidence != LIVE:
         return waiting_line(t, end, at, evidence, signed)
-    note_launch(folder, day, slot, order, at)
     slot["launched"] = launch(setting, hand, folder, at, t, told_lines(folder, day, setting["times"], at, setting))
     wake_after(folder, hand, day, setting["times"], slot["launched"], at)
     return launched_line(t, slot["launched"], was, signed)
@@ -195,13 +210,3 @@ def waiting_line(t: str, end: datetime, at: datetime, evidence: str, signed: dic
              " · 스스로 로그인은 섰는데 그 뒤 메일함 읽기가 졌다 — 이 시각에는 다시 로그인하지 않는다")
     return (f"[보고 예약 — {t} 보고: {MISS_WORDS[evidence]} 못 띄웠다{tried} · {end_words(end, at)} 까지 사내 세션이 서는 "
             "첫 판에 띄운다]")
-
-
-def note_launch(folder: pathlib.Path, day: dict[str, Any], slot: dict[str, Any], order: int, at: datetime) -> None:
-    """띄우는 판 — 이 보고가 세션 없이 선 스스로 로그인 위에서 뜨면 그 로그인한 때와 이 보고의 끝을 보고 창이 읽는 자리에 남긴다
-    (`note_signed` — 그 로그인이 사람이 평소 Edge 에 띄워 둔 메일 · 일정 화면과 EP 포털을 끊었다는 것을 그 보고의 창이 말한다): 그 칸의 로그인이
-    섰다(뒤 시각 — 칸의 로그인은 끊긴 세션에서만 부른다) · 그날의 한 번이 끊긴 세션에서 섰다(그날 첫 시각의 칸만). 살아 있던 세션 앞의
-    부름은 로그인을 새로 했는지 몰라 안 남긴다."""
-    login = slot_login(day, slot, order)
-    if login.get("ok") is True and (order or login.get("lost")):
-        note_signed(folder, tm.parse(login["at"]), at)
