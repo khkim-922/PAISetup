@@ -72,10 +72,10 @@ def state_of(folder: pathlib.Path | None) -> dict:
 
 
 def ecm_from(data: dict) -> dict:
-    """시각표 파일의 문서함 읽기 — {on, chosen}. 칸이 없으면 켬(보고가 중요한 일의 문서함 첨부를 연다) — 끈 것은 `on` 이 거짓으로 적힌
-    때뿐이다. 이 한 자를 창 · 거두는 손의 끝 줄 · 사람 없는 실행의 열린 명령(`unattended/claude_launch.commands`)이 함께 쓴다."""
+    """시각표 파일의 문서함 읽기 — {on, chosen}. 칸이 없으면 끔 — 켠 것은 `on` 이 참으로 적힌 때뿐이고, 그때만 아침에 저절로 띄우는
+    보고가 중요한 일의 문서함 첨부를 연다(사람 없는 동안 문서 창이 뜨는 동작이라 사람이 골라 켠다). 대화로 부른 보고는 이 값을 안 본다. 이 한 자를 창 · 거두는 손의 끝 줄 · 사람 없는 실행의 열린 명령(`unattended/claude_launch.commands`)이 함께 쓴다."""
     got = data.get("ecm") if isinstance(data.get("ecm"), dict) else {}
-    return {"on": got.get("on") is not False, "chosen": str(got.get("chosen") or "")}
+    return {"on": got.get("on") is True, "chosen": str(got.get("chosen") or "")}
 
 
 def pref_row(line: str) -> dict:
