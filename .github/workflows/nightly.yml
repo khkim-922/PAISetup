@@ -96,6 +96,14 @@ jobs:
           echo "$(pw wiring-env)=$(npm root -g)/$(pw package)" >> "$GITHUB_ENV"
           bash "$SRC_DIR/$(pw browsers-fallback)"
 
+      # 검사가 싣는 파이썬 꾸러미 — PC 에 설치기가 까는 것과 같은 목록이다. 진본의 도구 선언에서 `install = pip-user` 인 절의
+      #   `package` 를 다 읽는다(손으로 이름을 안 적는다 — 선언에 꾸러미가 늘면 여기도 따라온다).
+      - name: 파이썬 꾸러미
+        run: |
+          pkgs="$(awk -F' *= *' '/^\[/{p=""; i=0; next} $1=="install" && $2=="pip-user"{i=1} $1=="package"{p=$2} i && p{print p; i=0; p=""}' "$SRC_DIR/.claude/tools.global.conf" "$SRC_DIR/.claude/tools.conf" | sort -u)"
+          [ -n "$pkgs" ] || { echo "::error::진본의 도구 선언에서 pip-user 꾸러미를 하나도 못 읽었다"; exit 1; }
+          python -m pip install --disable-pip-version-check $pkgs
+
       # 홈 훅 검사의 「사람이 막은 자리는 안 덮는다」 갈래가 Codex 를 띄운다 — 꾸러미 이름의 진본은 설치기의 도구 표다. 표는 설치기
       #   몸통에도 그 조각(`install/`)에도 설 수 있어 둘을 함께 훑는다.
       - name: Codex CLI
