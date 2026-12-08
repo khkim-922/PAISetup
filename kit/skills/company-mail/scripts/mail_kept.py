@@ -10,7 +10,7 @@
     mail_kept.cached_org(company, tree="org_family", days=7)                    # 다른 고름의 나무 · 쓰는 날을 따로 준 판
     mail_kept.load_org(company, fresh, open_box, tree="org_family", people=False)   # 부서 나무만 받는 판
 
-자리는 ``MAIL_ORG_CACHE_DIR`` 이 있으면 그 폴더, 없으면 홈 아래 ``ORG_CACHE_DIR`` 이다 — 임시 폴더는 정리 도구가 지운다. 조직도는 회사
+자리는 ``MAIL_ORG_CACHE_DIR`` → ``PAISETUP_DATA_ROOT`` 뿌리의 ``company-mail`` → 홈 아래 ``ORG_CACHE_DIR`` 순이다 — 임시 폴더는 정리 도구가 지운다. 조직도는 회사
 값마다 한 파일(``org-<회사>.json`` · 꼴 번호 ``ORG_CACHE_FORMAT``)이고 ``ORG_CACHE_DAYS`` 동안 쓴다. 나의 회사(``org``) 밖의 고름 나무는
 고름 · 회사마다 따로 한 파일(``org-<고름>-<회사>.json``)이고, 부서 나무만 받은 판은 곁의 파일(``….tree.json``)에 따로 산다 — 나무만 받은
 판이 사람까지 받은 판을 덮지 않는다. 칸은 메일함 손(``inbox``)의
@@ -39,6 +39,8 @@ import inbox  # noqa: E402
 DEFAULT_COMPANY = "poscochem(02)"   # 주소록의 회사 값 — 조직도 고름 상자의 값(메일함마다 다르다)
 ORG_CACHE_DAYS = 30           # 받아 둔 조직도를 다시 받지 않고 쓰는 날 — 전사를 받는 데 오래 걸리고 인사는 드물게 바뀐다. 그 사이는 --fresh
 ORG_CACHE_DIR = ".company-mail"   # 받아 둔 조직도 · 메일함 주소의 자리 — 홈 아래(임시 폴더는 정리 도구가 지운다)
+DATA_ROOT_ENV = "PAISETUP_DATA_ROOT"   # 설치기가 심는 사용자 데이터 뿌리 — 있으면 받아 둔 것이 그 아래로 간다
+DATA_ROOT_DIR = "company-mail"         # 데이터 뿌리 아래 받아 둔 자리 이름 — 홈 아래 ``ORG_CACHE_DIR`` 의 점 없는 이름
 ORG_CACHE_FORMAT = 4          # 캐시 파일의 꼴 번호 — DirectoryPerson · Dept 칸이나 받아 두는 칸이 바뀌면 올린다
 ORG_CACHE_BLANK = ("user_id", "name_eng")   # 받아 둘 때 비우는 칸 — 받아 둔 판을 읽는 손이 안 쓰는 ID · 영문 이름(사번은 사람 파일 · 전화가 쓴다)
 FRESH_WORD = "방금"           # 이 판에 새로 받은 조직도의 「받은 시각」 — 받아 둔 판은 파일을 쓴 시각이다
@@ -49,9 +51,15 @@ log = logging.getLogger("company-mail")
 
 
 def cache_dir() -> pathlib.Path:
-    """받아 둔 것(조직도 · 메일함 주소)의 자리 — ``MAIL_ORG_CACHE_DIR`` 이 있으면 그 폴더, 없으면 홈 아래 ``ORG_CACHE_DIR``."""
+    """받아 둔 것(조직도 · 메일함 주소)의 자리 — ``MAIL_ORG_CACHE_DIR`` 이 있으면 그 폴더, 없으면 ``PAISETUP_DATA_ROOT``
+    뿌리의 ``company-mail``, 그것도 없으면 홈 아래 ``ORG_CACHE_DIR``."""
     root = os.environ.get("MAIL_ORG_CACHE_DIR", "").strip()
-    return pathlib.Path(root) if root else pathlib.Path.home() / ORG_CACHE_DIR
+    if root:
+        return pathlib.Path(root)
+    data_root = os.environ.get(DATA_ROOT_ENV, "").strip()
+    if data_root:
+        return pathlib.Path(data_root) / DATA_ROOT_DIR
+    return pathlib.Path.home() / ORG_CACHE_DIR
 
 
 def company_of(given: str) -> str:

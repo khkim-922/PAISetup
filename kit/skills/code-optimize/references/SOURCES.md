@@ -30,7 +30,7 @@
 | 도구 | 고른 판 | 읽는 말 | 부르는 꼴 | 라이선스 |
 |---|---|---|---|---|
 | ruff | 0.17.6 | py | `ruff check --isolated --select <규칙> --output-format json` | MIT |
-| vulture | 2.16 | py | `python -m vulture <사본> [허용 목록]` · 기본 확신 60 | MIT |
+| vulture | 2.16 | py | `python -m vulture <사본> [허용 목록]` — 훑는 해석기에 모듈이 없으면 PATH · 깔기 자리의 `vulture <사본> [허용 목록]` · 기본 확신 60 | MIT |
 | Biome | 2.6.9 | js · mjs | 사본 뿌리에 규칙만 켠 `biome.json` 을 두고 `biome lint --reporter=github` | MIT · Apache-2.0 |
 | ShellCheck | 0.11.0 | sh | `shellcheck -f json1 -S style --include <규칙>` | GPL-3.0(실행 파일만 부른다) |
 | PSScriptAnalyzer | 1.25.0 | ps1 | Windows PowerShell 5.1(없으면 pwsh)에서 `Invoke-ScriptAnalyzer -IncludeRule` | MIT |

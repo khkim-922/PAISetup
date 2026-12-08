@@ -103,6 +103,12 @@ LOOPBACK_HOSTS = ('127.0.0.1', 'localhost', '::1')
 # Claude CLI 는 인증 값이 없으면 로그인을 찾아 안 뜨는데 서버는 그 값을 안 보니, 자리만 채우는 토큰을 싣는다
 LOCAL_URL = 'http://127.0.0.1:9931'
 LOCAL_TOKEN = 'local'
+# local 레인의 인계 표지 — 레인이 인계 보고의 첫 줄과 인계 초안 파일 이름에 단다. 러너가 보고를 가르고 거두기가 초안을 알아본다.
+#   레인 안의 인계 훅은 가볍게 떠야 해 이 바탕을 안 싣고 같은 글자를 따로 들며, 셸 레인 검사가 둘이 같은지 잰다
+HANDOFF_MARK = 'HANDOFF'
+# Codex 의 웹 검색을 정하는 자리 값 — 러너가 띄울 때 읽고, 조회는 그 값이 웹을 끄면 고르는 자리에 찍는다
+CODEX_WEB_SEARCH_ENV = 'CC_BG_CODEX_WEB_SEARCH'
+CODEX_WEB_OFF = 'disabled'
 LOCAL_MODELS_PATH = '/v1/models'
 LOCAL_WINDOW_KEY = 'n_ctx'      # 모델 목록의 meta 가 서버의 문맥 크기를 드는 열쇠(llama-server)
 LOCAL_PROBE_SEC = 2             # 떠 있나 묻기의 끝 — 안 뜬 서버는 바로 거절하고, 적재 중인 서버는 이 안에 답을 못 낸다
@@ -114,7 +120,8 @@ PORT_POLL_SEC = 0.2             # 끝낸 프로세스가 포트를 놓았나 보
 # ⚠ 집은 AppData 밖이어야 한다 — 패키지로 깔린 앱(Claude 데스크톱)이 띄운 셸이 AppData 에 쓴 파일은 그 앱 전용 폴더로 돌려져 다른
 #   프로세스에 안 보인다
 LOCAL_HOME = os.path.join(os.path.expanduser('~'), 'llm')
-LOCAL_SETTINGS = 'server.conf'  # `exe = <서버 실행 파일>` · `args = <서버 인자>` · (있으면) `env = 이름=값 …` — 경로는 집 기준. 주소(--host · --port)는 여기서 덧붙인다
+LOCAL_SETTINGS = 'server.conf'  # 꼴은 `LOCAL_SETTINGS_SHAPE` · (있으면) `env = 이름=값 …` 한 줄. 주소(--host · --port)는 여기서 덧붙인다
+LOCAL_SETTINGS_SHAPE = '`exe = <서버 실행 파일>` · `args = <서버 인자>` 두 줄(경로는 그 폴더 기준 · 주소는 러너가 붙인다)'
 # 다른 서버 판 — 기본 판(`LOCAL_SETTINGS`)과 같은 꼴의 파일을 `server.<이름>.conf` 로 두면 레인이 `--server <이름>` 으로 고른다. 판마다
 #   `use = <쓰는 때 한 줄>`(조회가 찍어 부모가 고른다) · `effort = <레인 기본 노력>`(레인이 노력을 안 받았을 때)을 둘 수 있다
 LOCAL_PROFILE_FILE = 'server.{}.conf'
@@ -528,12 +535,15 @@ def mode_cell(write, review):
     return f'mode={"write" if write else "review" if review else "read"}'
 
 
-def resume_cell(name, value, path, where, who):
+def resume_cell(name, value, path, where, who, again=()):
     """이어 묻기 칸 — 값이 있고 그 대화의 기록 경로(`path`)가 있으면 `<name>=<value>`, 값이 없으면 `<name>=-`, 값은 있는데 기록이
-    없으면 `<name>=-` 뒤에 까닭(`NO_RESUME` — `where` 는 남았어야 할 자리 · `who` 는 받는 쪽의 이름)을 단다."""
+    없으면 `<name>=-` 뒤에 까닭(`NO_RESUME` — `where` 는 남았어야 할 자리 · `who` 는 받는 쪽의 이름)을 단다. `again` 은 이어 물을 때
+    함께 다시 줄 깃발이라 이을 값 뒤에 `함께 <깃발>` 로 붙는다 — 끝 줄만 보고 잇는 쪽이 빠뜨리면 레인의 모드 · 모델이 조용히 바뀐다."""
     if not value:
         return f'{name}=-'
-    return f'{name}={value}' if path else f'{name}=- · ' + NO_RESUME.format(where=where, who=who)
+    if not path:
+        return f'{name}=- · ' + NO_RESUME.format(where=where, who=who)
+    return f'{name}={value}' + (f' 함께 {" ".join(again)}' if again else '')
 
 
 def trail(tried):
@@ -967,7 +977,8 @@ def ensure_local_server(home=LOCAL_HOME, name=None):
         if served:
             return served
         missing = os.path.join(home, LOCAL_PROFILE_FILE.format(name) if name else LOCAL_SETTINGS)
-        raise Refused(f'로컬 추론 서버를 띄울 판 설정({missing})이 없다' + ('' if name else f' — 서버도 {LOCAL_URL} 에 안 떴다'))
+        raise Refused(f'로컬 추론 서버를 띄울 판 설정({missing})이 없다' + ('' if name else f' — 서버도 {LOCAL_URL} 에 안 떴다')
+                      + f'. 설정의 꼴은 {LOCAL_SETTINGS_SHAPE}')
     log_path = os.path.join(home, LOCAL_LOG)
     deadline = time.monotonic() + LOCAL_START_SEC
     # ⚠ 띄우기는 한 번에 한 러너만 — 윈도는 같은 포트를 두 서버가 함께 쥐게 두어, 함께 띄우면 둘이 모델을 반씩 올리고 RAM 으로 넘친다

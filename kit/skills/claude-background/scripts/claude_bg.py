@@ -69,7 +69,7 @@ FOOTER_FIELDS = (
     ('tools', '쓴 도구와 횟수 `<이름>:<수>`(쉼표로 여럿), 없으면 `-` — 읽기 · 검색이 없는 답은 기억으로 낸 것이다'),
     ('denied', '거절된 도구 호출 `<이름>:<수>` — 리뷰 모드에서 답이 온 때만(울타리가 한 일이라 실패로 안 친다)'),
     common.shared_field('tokens'),
-    ('resume', '이어 묻기 값 `<id>` — 대화 기록이 실제로 남았을 때만. 아니면 `-` 와 까닭'),
+    ('resume', '이어 묻기 값 `<id>` — 대화 기록이 실제로 남았을 때만, 고치기 레인이면 `함께 --write` 가 뒤에. 아니면 `-` 와 까닭'),
     common.shared_field('raw'),
     common.shared_field('log'),
 )
@@ -254,7 +254,8 @@ def footer_cells(a, ran, elapsed):
     cells = {**common.shared_cells(ran['rc'], elapsed, common.tokens_text(result['usage']), None if ok else ran['raw'], ran['log']),
              'mode': common.mode_cell(a.write, a.review is not None), 'norms': f'norms={ran["norms"] or "-"}', 'model': f'model={result["model"]}',
              'tools': f'tools={common.counted(ran["tools"]) or "-"}',
-             'resume': common.resume_cell('resume', result['session'], ran['log'], transcripts_dir(), RECEIVER)}
+             'resume': common.resume_cell('resume', result['session'], ran['log'], transcripts_dir(), RECEIVER,
+                                          ['--write'] if a.write else ())}
     if ok and ran['denied']:
         cells['denied'] = f'denied={ran["denied"]}'   # 리뷰 모드의 거절 — `judge`
     return cells
@@ -291,7 +292,7 @@ def help_epilog():
         '',
         *common.footer_help(FOOTER, FOOTER_FIELDS),
         '',
-        '이어 묻기: 끝 줄 `resume=<id>` 의 값을 그대로 --resume 으로 준다. 고치기 레인이면 --write 도 다시 준다.',
+        '이어 묻기: 끝 줄 `resume=<id>` 의 값을 그대로 --resume 으로 주고, 칸 뒤의 `함께 --write` 도 다시 준다(빠뜨리면 읽기 레인으로 잇는다).',
         '  `resume=-` 는 대화 기록이 안 남았다는 뜻이다 — 새로 맡긴다.',
         '',
         *common.prompt_help(more=[

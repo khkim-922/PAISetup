@@ -23,6 +23,8 @@
   있으면 다음 대화는 그것을 잇는다. 읽기는 결과가 커서 이 단에서 멈추고, 쓰기 · 커밋은 결과가 작아 천장 바로 앞까지 연다 — 아는 것을
   쓰는 응답 하나가 긴 생각과 쓸 글을 함께 내 몇 만 토큰을 쓰기도 하니, 쓰기를 일찍 막으면 남기려던 그 응답이 막힌다
 - 인계 단 — 모든 도구를 막는다. 남은 걸음은 마지막 말 하나다 — 그 말을 쓸 몫은 CLI 가 출력 몫으로 떼어 두었다
+- 단 밖에서도 큰 파일을 줄 범위 없이 통째로 여는 Read 는 막는다 — 창이 넓어도 통째 읽기 몇 번이 정리 단을 앞당긴다. 막는 말이 크기와
+  찬 양을 사실로 대고, 같은 파일도 줄 범위를 준 부름은 연다
 - 한 응답이 부른 도구 여럿은 같은 문맥 값으로 하나씩 재이니, 같은 값에서 먼저 연 부름의 어림(Read 는 파일 크기)을 쌓아 그 합으로 가른다
 
 **왜 알림이 아니라 막음인가** — 곁에 붙인 알림은 모델이 「남은 일이 작으니 끝내는 게 낫다」로 읽고 흘린다. 그 판단이 틀리면 레인은
@@ -43,7 +45,7 @@ import urllib.request
 from pathlib import Path
 
 EVENT = 'PreToolUse'
-BASE_URL_ENV = 'ANTHROPIC_BASE_URL'   # 러너가 local 레인의 환경에 서버 주소로 싣는 이름(`runner_common.BASE_URL_ENV`) — 훅은 가볍게 떠야 해 바탕을 안 싣는다
+BASE_URL_ENV = 'ANTHROPIC_BASE_URL'   # 러너가 local 레인의 환경에 서버 주소로 싣는 이름(`runner_common.BASE_URL_ENV`) — 훅은 가볍게 떠야 해 바탕을 안 싣고, 셸 레인 검사가 둘이 같은지 잰다
 SLOTS_PATH = '/slots'
 SLOTS_TIMEOUT_SEC = 2
 # 문맥 크기는 레인 자신의 대화 기록(훅 입력의 `transcript_path`)에서, 이 부름이 든 응답의 사용량으로 읽는다 — 서버 칸(`/slots`)의 값은
@@ -77,7 +79,7 @@ SAVE_GIT = ('add', 'commit', 'status', 'rm', 'mv')
 SAVE_LOG_FLAG = '--oneline'
 CONTENT_FLAGS = ('-p', '-u', '--patch')
 SAVE_DIFF_FLAGS = ('--stat', '--shortstat', '--name-only', '--name-status')
-HANDOFF_MARK = 'HANDOFF'   # 인계 보고의 첫 줄 표지 — 러너(`claude_lane.judge`)가 이 이름을 불러 보고를 가른다
+HANDOFF_MARK = 'HANDOFF'   # 인계 보고의 첫 줄 표지(`runner_common.HANDOFF_MARK`) — 훅은 가볍게 떠야 해 바탕을 안 싣고, 셸 레인 검사가 둘이 같은지 잰다
 SAVE, FINAL = 'save', 'final'
 # 마지막 말의 꼴 — 정리 단 · 인계 단이 함께 알린다. 남은 일을 둔 채 표지 없이 보고하면 러너가 끝난 일(`ok`)로 읽는다
 HANDOFF_SPEC = (f'맡은 일이 다 끝났으면 보통 보고, 남은 일이 있으면 인계다. 인계의 첫 줄은 `{HANDOFF_MARK}` 한 낱말이고, 그 아래에 한 것 · '
@@ -88,6 +90,7 @@ HANDOFF_SPEC = (f'맡은 일이 다 끝났으면 보통 보고, 남은 일이 �
 READ_TOOL = 'Read'
 BYTES_PER_TOKEN = 2.5        # 읽은 결과(줄 번호 포함)의 바이트 대 토큰 — 잰 값보다 작게 둬 토큰을 넉넉히 센다(`DESIGN.md` 「잰 것」)
 READ_MAX_TOKENS = 25000      # CLI 의 Read 가 한 번에 내는 상한 — 넘는 파일은 내용 대신 짧은 오류를 낸다
+BIG_READ_SHARE = 16          # 줄 범위 없이 여는 Read 가 천장의 이 분의 1 을 넘으면 막는다 — 큰 파일 몇 장을 통째로 읽은 판이 인계로 끊겼다
 OTHER_TOKENS = 2000          # 크기를 미리 모르는 부름(셸 · 찾기)의 어림
 COMMIT_TOKENS = 10000        # `git commit` 의 어림 — 커밋 게이트가 판정마다 줄을 찍고, 지면 원인 줄까지 길게 낸다
 PENDING_DIR = 'claude-lane-handoff'   # 시스템 임시 자리 밑
@@ -295,7 +298,9 @@ def fill_words(used, window, top):
 
 def save_message(used, window, top):
     return (f'레인 정리 단 — {fill_words(used, window, top)}. 이 부름(과 같은 응답에서 먼저 연 부름)의 결과까지 더하면 정리 단에 든다. '
-            f'이 단에서는 새 재료를 읽는 도구와 git 밖의 셸이 막히고, 쓰기(Write · Edit)와 git 명령({" · ".join(SAVE_GIT)} · log --oneline · diff --stat)만 열려 있다. '
+            f'이 단에도 열린 것: 쓰기(Write · Edit)와 남기는 git 명령({" · ".join(SAVE_GIT)} · log --oneline · diff --stat) — git add · '
+            'git commit 은 지금 부를 수 있다. 막힌 것: 새 재료를 읽는 도구, git 밖의 셸, 내용을 내는 git 명령(grep · show · 내용을 내는 '
+            'diff · log). '
             f'문맥이 {final_at(top) // 1000}k 에 닿으면 모든 도구가 막힌다. 다음 대화의 레인이 받는 것은 이 작업 트리와 이 레인의 마지막 '
             '말뿐이라, 대화 맥락에만 든 앎은 다음 레인이 원본을 다시 읽어야 되찾는다. 그래서 이 단에서 할 것은 셋이다: 끝낸 고침을 커밋한다 · '
             '지금까지 알게 된 것을 산출물 자체에 초안으로 쓴다(산출물을 묘사하는 글이 아니다 · 한 응답의 출력에는 상한이 있어 큰 글은 '
@@ -309,9 +314,28 @@ def final_message(used, window, top):
             f'남는다. 이 레인에 남은 걸음은 마지막 말 하나다: {HANDOFF_SPEC}')
 
 
+def big_read_at(top):
+    """줄 범위 없이 여는 Read 를 막는 토큰 — 천장(`top`)의 `BIG_READ_SHARE` 분의 1. 러너의 시작 줄도 이 값으로 찍는다."""
+    return top // BIG_READ_SHARE
+
+
+def big_read(tool, tool_input, cost, top):
+    """줄 범위(`limit`) 없이 큰 파일을 통째로 여는 Read 인가."""
+    limit = (tool_input or {}).get('limit')
+    return tool == READ_TOOL and not (isinstance(limit, int) and limit > 0) and cost >= big_read_at(top)
+
+
+def big_read_message(tool_input, cost, used, window, top):
+    name = Path(str((tool_input or {}).get('file_path', ''))).name or '그 파일'
+    return (f'레인 큰 읽기 — {name} 는 통째로 열면 약 {cost // 1000}k 토큰으로, 천장 {top // 1000}k 의 {cost * 100 // top} % 다. '
+            f'{fill_words(used, window, top)}. 줄 범위 없이 여는 Read 는 {big_read_at(top) // 1000}k 토큰을 넘는 파일에서 막힌다 — '
+            '같은 파일도 offset · limit 를 준 Read 는 열리고, 볼 자리는 Grep(-n)으로 줄 번호를 잡을 수 있다.')
+
+
 def decide(tool, tool_input, used, window, top, pending):
     """한 부름의 가름 → (거절 까닭 또는 None, 열면 쌓을 어림). `pending` 은 같은 문맥 값에서 먼저 연 부름의 어림 합이다.
-    인계 단(먼저 연 부름까지 더해)이면 다 막는다. 쓰기 · git 은 그 밖에서 연다. 읽기는 이 부름의 어림까지 더해 정리 단에 들면 막는다."""
+    인계 단(먼저 연 부름까지 더해)이면 다 막는다. 쓰기 · git 은 그 밖에서 연다. 읽기는 이 부름의 어림까지 더해 정리 단에 들면 막고,
+    단 밖에서도 줄 범위 없이 큰 파일을 통째로 여는 Read(`big_read`)는 막는다."""
     now = stage(used + pending, top)
     if now == FINAL:
         return final_message(used, window, top), 0
@@ -322,6 +346,8 @@ def decide(tool, tool_input, used, window, top, pending):
         return None, cost
     if now == SAVE or stage(used + pending + cost, top):
         return save_message(used, window, top), 0
+    if big_read(tool, tool_input, cost, top):
+        return big_read_message(tool_input, cost, used, window, top), 0
     return None, cost
 
 

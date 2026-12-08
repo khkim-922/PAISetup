@@ -38,6 +38,8 @@ MAIL_SCRIPTS = HERE.parents[1] / "company-mail" / "scripts"    # 형제 스킬 �
 IMAGES_ROOT = "company-regulation"   # read --images 가 그림을 받는 자리 — 임시 폴더 아래 <processIdx>
 INDEX_DAYS = 30                # 받아 둔 목록을 다시 안 받고 쓰는 날 — 사규는 드물게 바뀌고 다시 받기는 오래 걸린다. 그 사이는 refresh
 INDEX_DIR = ".company-regulation"   # 받아 둔 목록의 자리 — 홈 아래(임시 폴더는 정리 도구가 지운다)
+DATA_ROOT_ENV = "PAISETUP_DATA_ROOT"      # 설치기가 심는 사용자 데이터 뿌리 — 있으면 받아 둔 목록이 그 아래로 간다
+DATA_ROOT_DIR = "company-regulation"      # 데이터 뿌리 아래 받아 둔 목록의 자리 이름
 INDEX_FILE = "index.json"
 INDEX_FORMAT = 3               # 받아 둔 파일의 꼴 번호 — 줄의 칸이 바뀌면 올린다(옛 꼴의 파일은 kept 가 걸러 새로 받는다)
 PATH_SEP = " > "               # 받아 둔 줄의 경로 칸을 잇는 자리 — 사람이 tree 에 주는 경로도 「>」 로 가른다
@@ -122,9 +124,15 @@ OUT_BYTES = ep_command.OUT_BYTES   # 답 하나(JSON)의 크기 — 수가 사�
 
 # ── 받아 둔 목록 ─────────────────────────────────────────────────────────
 def index_path() -> pathlib.Path:
-    """받아 둔 목록의 자리 — ``REGULATION_INDEX_DIR`` 이 있으면 그 폴더, 없으면 홈 아래 ``INDEX_DIR``."""
+    """받아 둔 목록의 자리 — ``REGULATION_INDEX_DIR`` 가 이기고, 없으면 ``PAISETUP_DATA_ROOT`` 뿌리의 ``company-regulation``,
+    그것도 없으면 홈 아래 ``INDEX_DIR``."""
     root = os.environ.get("REGULATION_INDEX_DIR", "").strip()
-    return (pathlib.Path(root) if root else pathlib.Path.home() / INDEX_DIR) / INDEX_FILE
+    if root:
+        return pathlib.Path(root) / INDEX_FILE
+    data_root = os.environ.get(DATA_ROOT_ENV, "").strip()
+    if data_root:
+        return pathlib.Path(data_root) / DATA_ROOT_DIR / INDEX_FILE
+    return pathlib.Path.home() / INDEX_DIR / INDEX_FILE
 
 
 def path_of(row: dict) -> list:

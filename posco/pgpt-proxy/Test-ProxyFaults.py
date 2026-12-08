@@ -31,8 +31,17 @@ import sys
 import threading
 import time
 
+import importlib.util
+from pathlib import Path
+
 import proxy_rig
 from proxy_rig import free_port
+
+# 회사 게이트웨이의 실물 바이트는 씨앗의 가짜 상류 한 벌이 든다 — 여기서 손으로 다시 적지 않는다.
+_FG_PATH = Path(__file__).resolve().parents[2] / "seeds" / "gateway" / "_check" / "_fake_gateway.py"
+_spec = importlib.util.spec_from_file_location("_fake_gateway", _FG_PATH)
+fg = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(fg)
 
 HEAD_SILENT = b"HEAD-SILENT"   # 이 글자가 든 /v1/messages 요청에는 가짜 게이트웨이가 머리를 늦게 보낸다
 HEAD_SILENT_SEC = 2.0
@@ -115,9 +124,8 @@ def handle(conn: socket.socket) -> None:
                 conn.sendall(b"0\r\n\r\n")
                 continue
             if key == "sse-error":
-                # 게이트웨이가 180초 시한에 끊을 때의 마지막 프레임(회사 실측 문구) + 요청 번호 머리
-                frame = (b'event: error\ndata: {"type":"error","error":{"type":"api_error","message":'
-                         b'"HTTP request execution did not complete before the specified timeout configuration: 180000 millis"}}\n\n')
+                # 게이트웨이가 180초 시한에 끊을 때의 마지막 프레임(실물 바이트 `fg.WALL_FRAME`) + 요청 번호 머리
+                frame = (fg.WALL_FRAME + "\n\n").encode("utf-8")
                 conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n"
                              b"x-pgpt-request-id: req-test-1\r\n\r\n")
                 conn.sendall(b"%X\r\n" % len(frame) + frame + b"\r\n0\r\n\r\n")
@@ -126,10 +134,7 @@ def handle(conn: socket.socket) -> None:
                 # 게이트웨이 절단의 다른 얼굴 — SSE 프레임이 아니라 HTTP 500 으로 온 절단.
                 # 실제로는 180초 뒤에 오지만, 시험은 PGPT_PROXY_EXECUTION_LIMIT_SEC 를 낮춰 그 자리를 만든다.
                 time.sleep(0.6)
-                data = (b'{"type":"error","error":{"type":"api_error","message":'
-                        b'"\xeb\x82\xb4\xeb\xb6\x80 \xec\x84\x9c\xeb\xb2\x84 \xec\x98\xa4\xeb\xa3\x98: '
-                        b'HTTP request execution did not complete before the specified timeout '
-                        b'configuration: 180000 millis"}}')
+                data = fg.WALL_500
                 conn.sendall(b"HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\n"
                              b"x-pgpt-request-id: req-cut-1\r\nContent-Length: %d\r\n\r\n" % len(data) + data)
                 continue
@@ -141,11 +146,10 @@ def handle(conn: socket.socket) -> None:
                 continue
             if key == "spend429":
                 # 게이트웨이의 월 비용 한도 429(실물 문구) — 다시 보내라는 머리를 달고 와, 프록시가 그것을 갈아 끼우나 본다
-                data = json.dumps({"type": "error", "error": {"type": "rate_limit_error",
-                                                              "message": "월별 비용 한도를 초과했습니다"}},
-                                  ensure_ascii=False).encode()
-                conn.sendall(b"HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nx-should-retry: true\r\n"
-                             b"Content-Length: %d\r\n\r\n" % len(data) + data)
+                data = fg.SPEND_429
+                extra = "".join(f"{k}: {v}\r\n" for k, v in fg.SPEND_429_HEADERS.items()).encode()
+                conn.sendall(b"HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\n" + extra
+                             + b"Content-Length: %d\r\n\r\n" % len(data) + data)
                 continue
             if key == "short":
                 data = b'{"ok":1}'

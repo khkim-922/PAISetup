@@ -4,7 +4,7 @@
 이 파일의 원본은 스킬 mailbox-tidy 의 `scripts/secretary_base.py` 다 — 같은 몸이 필요한 스킬은 이 파일을 바이트째 베껴 들고(스킬끼리 코드를
 싣지 않는다), 원본 스킬은 누가 베끼는지 모른다. 원본만 고치고 베낀다.
 
-    folder = home()                  # 사용자 폴더 — `MAIL_SECRETARY_HOME`, 없으면 %LOCALAPPDATA%\\mail-secretary
+    folder = home()                  # 사용자 폴더 — `MAIL_SECRETARY_HOME`, 없으면 `PAISETUP_DATA_ROOT` 뿌리, 그것도 없으면 %LOCALAPPDATA%\\mail-secretary
     text = decode(raw)               # 받은 바이트 → 글(BOM 이 대는 꼴 · UTF-8 · cp949)
     utf8_out()                       # 입구에서 한 번 — 표준 출력을 UTF-8 로
     root = skills_root(path)         # 그 파일의 스킬과 형제 스킬이 나란히 선 스킬 뿌리
@@ -17,14 +17,19 @@ import pathlib
 import sys
 
 HOME_ENV = "MAIL_SECRETARY_HOME"         # 개발 · 검사가 사용자 폴더를 바꿀 때만 준다
-HOME_NAME = "mail-secretary"             # %LOCALAPPDATA% 아래의 사용자 폴더 이름
+DATA_ROOT_ENV = "PAISETUP_DATA_ROOT"     # 설치기가 심는 사용자 데이터 뿌리 — 있으면 사용자 폴더가 그 아래로 간다
+HOME_NAME = "mail-secretary"             # 사용자 폴더 이름 — %LOCALAPPDATA% 아래 · 데이터 뿌리 아래
 
 
 def home() -> pathlib.Path:
-    """사용자 폴더 — `MAIL_SECRETARY_HOME` 이 있으면 그 자리, 없으면 `%LOCALAPPDATA%\\mail-secretary`."""
+    """사용자 폴더 — `MAIL_SECRETARY_HOME` 이 있으면 그 자리, 없으면 `PAISETUP_DATA_ROOT` 뿌리의 `mail-secretary`,
+    그것도 없으면 `%LOCALAPPDATA%\\mail-secretary`."""
     override = os.environ.get(HOME_ENV, "").strip()
     if override:
         return pathlib.Path(override)
+    root = os.environ.get(DATA_ROOT_ENV, "").strip()
+    if root:
+        return pathlib.Path(root) / HOME_NAME
     local = os.environ.get("LOCALAPPDATA", "").strip()
     return (pathlib.Path(local) if local else pathlib.Path.home() / "AppData" / "Local") / HOME_NAME
 

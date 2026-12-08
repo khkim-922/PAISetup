@@ -64,5 +64,5 @@ bash "<이 스킬>/scripts/login.sh" --give-back      # 평소 Edge 에 로그�
 ## 세션 파일 — 사내 앱의 열쇠
 
 입구가 0 으로 낸 경로를 사람에게 그대로 알린다(자리를 바꾸려면 경로를 인자로 주거나 `MAILBOX_COOKIES` 를 둔다). 남에게 넘기지 않는다 —
-공용 PC · 남에게 넘길 PC 에서는 사람이 고르면 세션 파일과 ep-login 창의 프로필 폴더(`%LOCALAPPDATA%\ep-login`)를 지운다. 비영속 VDI 는
+공용 PC · 남에게 넘길 PC 에서는 사람이 고르면 세션 파일과 ep-login 창의 프로필 폴더(`%LOCALAPPDATA%\ep-login` — 데이터 뿌리 `PAISETUP_DATA_ROOT` 를 심은 사내 PC 는 그 뿌리의 `ep-login`)를 지운다. 비영속 VDI 는
 로그오프 때 홈과 함께 사라진다.

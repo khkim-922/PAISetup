@@ -14,6 +14,7 @@ import base64
 import os
 import shutil
 import subprocess
+import sys
 import sysconfig
 import tempfile
 import weakref
@@ -105,6 +106,17 @@ def tool_homes() -> list[str]:
     if os.environ.get("LOCALAPPDATA"):
         homes.append(os.path.join(os.environ["LOCALAPPDATA"], "Microsoft", "WinGet", "Links"))
     return homes
+
+
+def install_cmd(pkg: str) -> str:
+    """이 PC 에 없는 파이썬 도구를 깔 명령 — 훑기를 돌리는 해석기와 같은 판의 사용자 site 로 깔린다(``tool_homes`` 가 그 판의 실행 자리를 본다).
+
+    ⚠ 윈도우에서 ``python`` 꼴과 판표 없는 ``py`` 는 가상 환경이 켜진 자리의 파이썬을 탈 수 있다(``py`` 는 ``VIRTUAL_ENV`` 를 따라간다) —
+    그 자리에서는 ``--user`` 가 거절된다: 사용자 site 는 그 환경 안에 안 보인다. 판표(``py -3.14``)를 달면 설치된 그 판이 켜져 거절이 없다.
+    윈도우 밖에는 ``py`` 실행기가 없어 ``python3`` 이다."""
+    if os.name != "nt":
+        return f"python3 -m pip install --user {pkg}"
+    return f"py -{sys.version_info.major}.{sys.version_info.minor} -m pip install --user {pkg}"
 
 
 def call(argv: list[str], cwd: Path, ok: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess:

@@ -27,6 +27,13 @@ SECTION_HEAD = re.compile(rf"^\[(?P<name>{LABEL}+)\]\(section:(?P<kind>{SECTION_
 # `MEETING_SECTION` 은 종류 표지 없이 쓴 글(표지 전의 보고 글)을 위한 것이다
 MEETINGS = "meetings"
 MEETING_SECTION = "오늘 · 내일 회의"
+# 승인한 휴가의 절 — 모델이 안 쓰고 보고를 맺는 손(`brief_leaves`)이 채운다. 창은 이 절을 사람 × 날의 표로 그린다
+LEAVES = "leaves"
+# 여쭐 것의 절 — 사용자께 답을 청하는 물음들. 창은 물음마다 고르는 칸(처음엔 다 골라 둠)과 절 끝 「답하기」 하나를 세운다. 이름 글자로 읽는
+# `ASKS_SECTION` 은 종류 표지 없이 쓴 글을 위한 것이다. 그 절 안 `NOTICE_HEAD` 머리 뒤의 줄은 물음이 아니라 알림이라 고르는 칸이 없다
+ASKS = "asks"
+ASKS_SECTION = "여쭐 것"
+NOTICE_HEAD = "알려 드립니다"
 
 
 def starts_named(words: str, names: str | tuple[str, ...]) -> bool:
@@ -49,6 +56,11 @@ def section_kind(title: str | None) -> str:
 def is_meetings(title: str | None) -> bool:
     """회의 한 장의 절인가 — 종류 표지(`MEETINGS`)가 든 머리, 표지 없이 쓴 글이면 이름이 `MEETING_SECTION` 으로 시작하는 머리."""
     return section_kind(title) == MEETINGS or names_section(title, MEETING_SECTION)
+
+
+def is_asks(title: str | None) -> bool:
+    """여쭐 것의 절인가 — 종류 표지(`ASKS`)가 든 머리, 표지 없이 쓴 글이면 이름이 `ASKS_SECTION` 으로 시작하는 머리."""
+    return section_kind(title) == ASKS or names_section(title, ASKS_SECTION)
 
 
 def is_empty_done(sec: Section) -> bool:

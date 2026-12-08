@@ -29,6 +29,8 @@ import sqlite3
 import time
 
 LEDGER_ENV = "BIM_LEDGER"   # 원장 파일의 자리를 바꾸는 환경값 — 검사가 임시 자리를 세운다
+DATA_ROOT_ENV = "PAISETUP_DATA_ROOT"   # 설치기가 심는 사용자 데이터 뿌리 — 있으면 원장과 곁 자리 넷이 그 아래로 모인다
+LEDGER_DIR = "bi-matrix"               # 데이터 뿌리 아래 원장 폴더 이름(%LOCALAPPDATA% 아래 폴더와 같은 이름)
 MONTHS = "_months"
 PACES = "_paces"
 PACE_MONTHS = 6           # 받는 시간을 적는 판의 달 수 끝 — 이보다 적게 받은 판은 보고서를 열고 열을 묻는 몫이 커 달 수로 못 늘려 잰다
@@ -48,10 +50,14 @@ AGGREGATE = re.compile(r"\b(?:SUM|TOTAL|AVG)\s*\(", re.IGNORECASE)   # 값을 �
 
 
 def ledger_path() -> pathlib.Path:
-    """원장 파일의 자리 — ``%LOCALAPPDATA%\\bi-matrix\\ledger.sqlite``(``LEDGER_ENV`` 가 바꾼다). 사람이 더한 원장 정의도 이 곁에 산다."""
+    """원장 파일의 자리 — ``BIM_LEDGER`` 가 이기고, 없으면 ``PAISETUP_DATA_ROOT`` 뿌리의 ``bi-matrix``, 그것도 없으면
+    ``%LOCALAPPDATA%\\bi-matrix\\ledger.sqlite``. 사람이 더한 원장 정의도 이 곁에 산다."""
     if os.environ.get(LEDGER_ENV):
         return pathlib.Path(os.environ[LEDGER_ENV])
-    return pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home()) / "bi-matrix" / "ledger.sqlite"
+    root = os.environ.get(DATA_ROOT_ENV, "").strip()
+    if root:
+        return pathlib.Path(root) / LEDGER_DIR / "ledger.sqlite"
+    return pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home()) / LEDGER_DIR / "ledger.sqlite"
 
 
 class BadLedger(Exception):

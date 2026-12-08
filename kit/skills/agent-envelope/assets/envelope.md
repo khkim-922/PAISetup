@@ -12,9 +12,8 @@ the lane cannot find them.)
 Read `<absolute path of the kind file>` in full before anything else — it binds you.
 <Parent: this line opens the prompt, as written but for the path. The path is absolute — the folder of the agent-envelope
 skill you loaded, then `assets/lanes/<kind>.md` — since the lane's working folder is not yours. Which kind: SKILL.md §1 「종류」.
-Through a runner, also pass the kind file and every file it sends the lane to with `--attach` (one each): a receiver that
-cannot read that folder cleanly (its `carriers.py` fence line says so) gets their text ahead of the prompt, the others read
-the path.>
+Through a runner, also pass the kind file and every file it sends the lane to with `--attach` (one each) — the runner decides
+whether its receiver gets their text ahead of the prompt or reads the path.>
 
 ## Task
 - Source: <issue URL or path — the lane opens it itself; never paste its body here. Parent: open every path and
@@ -38,12 +37,12 @@ the path.>
   them) | yes — you already asked those questions for this work; name the one that decided | no — the reason, by the same
   rule. Parent: "it edits code" is not a reason — a review finds something whenever it is asked; what decides is whether it
   sees what the maker could not. For triage or yes, write here the call of this harness's own review feature from the 「리뷰」
-  line of `carriers.py` — and the target as the lane's worktree PATH, since a bare branch name is resolved against the
-  session's own folder. Whoever decides, the lane runs the review itself — except in the cases SKILL.md §3 gives to the
-  parent; then write "no in-lane review: the parent runs its own harness's review feature on this tree after harvest">
+  line of `carriers.py`, as that line gives it. Whoever decides, the lane runs the review itself — except where that line
+  gives the review to the parent; then write "no in-lane review: the parent runs its own harness's review feature on this tree after harvest">
 - Carrier · model: <e.g. Claude subagent · sonnet | agy | Codex --write. Parent: this field is text the lane reads — it
   sets nothing. The model is set by the launch itself: the `model` argument of the Agent call, or the runner's `--model`.
-  A launch without it runs on the launching session's model, silently — take the model from the weight's line of
+  A launch without it falls silently to a default you did not pick (a subagent takes the launching session's model; a
+  runner's `--help` names its own) — take the model from the weight's line of
   `carriers.py` and pass it every time, also when it is the session's own model. Run `carriers.py` again as you fill
   this — its lines are the state right now (which server is up, what each line is for); which line takes this errand, and
   when to ask the user first: SKILL.md §1 「맡길 곳」>

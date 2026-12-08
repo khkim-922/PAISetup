@@ -45,6 +45,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import _fake_gateway as fg
 from _verdict import EXIT_MISMATCH, EXIT_OK, Unmeasured, edge, fails, passes, report
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -222,7 +223,24 @@ class _Fake(BaseHTTPRequestHandler):
         segs = [s for s in self.path.split("?")[0].split("/") if s]
         scene, contract = segs[0], segs[1]
         _Fake.hits[(scene, contract)] = _Fake.hits.get((scene, contract), 0) + 1
-        body, tail = _frames(contract, scene, _Fake.hits[(scene, contract)])
+        hit = _Fake.hits[(scene, contract)]
+        body, tail = _frames(contract, scene, hit)
+        if scene.endswith("_once"):
+            # **첫 부름만 그 국면이고 둘째부터 성한 판이다** — 되보냈으면 받고, 안 되보냈으면 첫 꼴로 끝난다.
+            scene = "ok" if hit > 1 else scene[:-len("_once")]
+        if scene == "headless":
+            # **응답 머리를 안 보낸다** — 물고 있다가 아무 답 없이 닫는다(`fg` 의 `headless` 무늬).
+            time.sleep(HEADLESS_HOLD_S)
+            self.close_connection = True
+            return
+        if scene in PRE_HEAD:
+            status, ctype, raw = PRE_HEAD[scene]
+            self.send_response(status)
+            self.send_header("content-type", ctype)
+            self.send_header("content-length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
         if scene == "reject" or (scene == "fold_reject" and _Fake.hits[(scene, contract)] > 1):
             # **거절은 HTTP 오류로 온다** — 몸통에 게이트웨이의 말과 코드가 든다. `fold_reject` 는 첫 부름이
             # 글자 없이 끝나 접고 다시 부른 **둘째 부름**이 이 거절을 받는 국면이다.
@@ -238,6 +256,13 @@ class _Fake(BaseHTTPRequestHandler):
         self.send_header("content-type", "text/event-stream")
         self.send_header("transfer-encoding", "chunked")
         self.end_headers()
+        if scene in ("c054", "reject_frame"):
+            # **글자 없이 시작 이벤트 하나 뒤에 오류 이벤트** — 시간 초과(`fg.ERR_TIMEOUT`)와 진짜 거절(`fg.ERR_REJECT`).
+            self._chunk(_sse(_prelude(contract)))
+            self._chunk((fg.ERR_TIMEOUT if scene == "c054" else fg.ERR_REJECT) + "\n\n")
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
+            return
         if scene in ("early_frame", "fold_reject"):
             # **글자 없이 시작 이벤트 하나만 흘린다** — `early_frame` 은 곧바로 오류 프레임으로 끊고,
             # `fold_reject` 는 끝 프레임 없이 규격대로 닫는다(접어 다시 부를 자리).
@@ -248,6 +273,12 @@ class _Fake(BaseHTTPRequestHandler):
             self.wfile.flush()
             return
         self._chunk(body)
+        if scene == "c054_late":
+            # **글자를 흘린 뒤** 시간 초과 오류 이벤트 — 되보내면 같은 글을 두 번 생성한다.
+            self._chunk(fg.ERR_TIMEOUT + "\n\n")
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
+            return
         if scene == "cut":
             # **크기를 부르고 덜 쓴 채 닫는다** — TCP 가 죽은 꼴. 예외로 온다.
             self.wfile.write(b"20\r\ndata: half")
@@ -322,13 +353,15 @@ def _reads_alone(halves):
     return False
 
 
-def _outcome(slug, port, scene, contract, msgs):
+def _outcome(slug, port, scene, contract, msgs, cuts=None):
     """그 국면을 한 번 부른 결과 — 예외로 끝났으면 그 예외, 돌아왔으면 `(글자, stop)`.
 
     예외의 종류까지 판정이라(`Rejected` 인가 날것의 `HTTPError` 인가) 가리지 않고 받아 그대로 돌려준다.
+    `cuts` 를 주면 끊김 사유가 거기 쌓인다.
     """
     try:
-        return providers.stream_once(SYSTEM, msgs, creds=_creds_at(slug, port, scene, contract))
+        return providers.stream_once(SYSTEM, msgs, creds=_creds_at(slug, port, scene, contract),
+                                     on_cut=None if cuts is None else cuts.append)
     except Exception as exc:  # noqa: BLE001 — 어떤 예외로 나왔나가 판정이다
         return exc
 
@@ -346,8 +379,18 @@ CUT_SCENES = (("cut", "예외로 끊긴 판"), ("quiet", "조용히 끝난 판")
 # 거절 몸통의 사람 말과 코드 — 접어 다시 부른 부름이 받는 HTTP 500(180초 벽이 그 꼴로 온다)의 몸통.
 REJECT_WHY = "벽에 닿았다"
 REJECT_CODE = "C054"
-FRAME_WHY = ("내부 서버 오류: HTTP request execution did not complete before the specified "
-             "timeout configuration: 180000 millis")
+FRAME_WHY = fg.WALL_SENTENCE   # 실물 바이트는 가짜 상류 한 벌(`_fake_gateway.py`)이 든다
+# 머리 전 HTTP 응답 — (상태, 내용 종류, 몸통). 바이트는 다 가짜 상류 한 벌의 실물이다.
+PRE_HEAD = {"pre500_wall": (500, "application/json", fg.PRE500_WALL),
+            "wall500": (500, "application/json", fg.WALL_500),
+            "pre504": (504, "text/html", fg.FRONT_504),
+            "pre500_plain": (500, "application/json", fg.PRE500_PLAIN),
+            "c055": (504, "application/json", fg.C055_504),
+            "front502": (502, "text/html", fg.FRONT_502),
+            "front503": (503, "text/html", fg.FRONT_503)}
+# 머리 한도와 가짜가 머리 없이 버티는 시간 — 가짜가 먼저 닫으면 「한도에 끊었다」가 아니라 「저쪽이 닫았다」를 잰다.
+HEAD_WAIT_PROBE_S = 0.3
+HEADLESS_HOLD_S = 1.0
 
 
 def self_check():
@@ -442,6 +485,48 @@ def self_check():
                    isinstance(folded, providers.Rejected), repr(folded))
                 ok("  그 말이 첫 부름 때와 같은 꼴이다", str(folded) == str(first), f"{folded!r} ↔ {first!r}")
 
+            # ④-d 글자 없이 진 판 — 시간 초과만 같은 봉투를 한 번 되보낸다(`providers.HeadTimeout` · `GatewayTimeout`).
+            #     음성 대조가 곁에 선다 — 그것이 없으면 「무엇이든 되보낸다」도 초록이다.
+            head_wait = gateway.HEAD_WAIT_S
+            gateway.HEAD_WAIT_S = HEAD_WAIT_PROBE_S
+            try:
+                for scene, want in (("headless_once", "머리 없이 선 판"),
+                                    ("pre500_wall_once", "머리 대신 온 시한 문구 500(290000 millis)"),
+                                    ("wall500_once", "머리 대신 온 벽 문장 500(180000 millis)"),
+                                    ("pre504_once", "머리 대신 온 앞단 기본 504"),
+                                    ("c054_once", "글자 전에 온 C054 시간 초과 이벤트")):
+                    cuts = []
+                    got = _outcome(slug, port, scene, contract, msgs, cuts)
+                    calls = _Fake.hits.get((scene, contract), 0)
+                    ok(f"{want} — 같은 봉투를 한 번 되보내 받는다",
+                       got == ("".join(SAY), "end_turn") and calls == 2, f"{got!r} · 부름 {calls}번")
+                    ok("  그 판의 사유 앞머리에 되보냄이 선다",
+                       bool(cuts) and cuts[0].startswith(providers.CUT_RESENT.split("{")[0]), str(cuts))
+                got = _outcome(slug, port, "headless", contract, msgs)
+                calls = _Fake.hits.get(("headless", contract), 0)
+                ok("머리 없이 두 번 지면 거기서 멈추고 HeadTimeout 으로 오른다 — 거절과 같은 꼴(Rejected)이다",
+                   isinstance(got, providers.HeadTimeout) and isinstance(got, providers.Rejected)
+                   and calls == 2, f"{got!r} · 부름 {calls}번")
+                for scene, want in (("pre500_plain_once", "시한 문구 없는 500"),
+                                    ("c055_once", "게이트웨이의 C055 504(앞단 몸통 아님)"),
+                                    ("front502_once", "앞단 502"), ("front503_once", "앞단 503")):
+                    got = _outcome(slug, port, scene, contract, msgs)
+                    calls = _Fake.hits.get((scene, contract), 0)
+                    ok(f"{want} — 거절 그대로다, 되보내지 않는다 (대조)",
+                       isinstance(got, providers.Rejected) and not isinstance(got, providers.HeadTimeout)
+                       and calls == 1, f"{got!r} · 부름 {calls}번")
+                got = _outcome(slug, port, "reject_frame_once", contract, msgs)
+                calls = _Fake.hits.get(("reject_frame_once", contract), 0)
+                ok("글자 전에 온 진짜 거절 이벤트는 되보내지 않는다 (대조)",
+                   isinstance(got, RuntimeError) and not isinstance(got, providers.GatewayTimeout)
+                   and calls == 1, f"{got!r} · 부름 {calls}번")
+                _outcome(slug, port, "c054_late", contract, msgs)
+                calls = _Fake.hits.get(("c054_late", contract), 0)
+                ok("글자를 받은 뒤 온 C054 는 되보내지 않는다 — 같은 글을 두 번 생성하지 않는다 (대조)",
+                   calls == 1, f"부름 {calls}번")
+            finally:
+                gateway.HEAD_WAIT_S = head_wait
+
             # ⑤ 두 줄로 갈라 온 봉투를 여민다 — 안 여미면 조용히 버려진다
             used, cuts = [], []
             text, stop = providers.stream_once(
@@ -462,7 +547,8 @@ def self_check():
         srv.shutdown()
 
     _exit(f"계약 {len(SELF_CONTRACTS)}갈래({' · '.join(SELF_CONTRACTS)})의 한 바퀴 — 성한 판 · "
-          "상한 이어받기 · 예외로 끊긴 판 · 조용히 끝난 판 · 오류 프레임으로 끊긴 판 · 갈라 온 봉투 · 접어 다시 부른 부름의 거부 · 글자 전의 오류 프레임. "
+          "상한 이어받기 · 예외로 끊긴 판 · 조용히 끝난 판 · 오류 프레임으로 끊긴 판 · 갈라 온 봉투 · 접어 다시 부른 부름의 거부 · 글자 전의 오류 프레임 · "
+          "글자 없이 진 판의 되보냄(머리 없음 · 시한 500 · 앞단 504 · C054)과 그 대조. "
           "가짜 게이트웨이라 저쪽이 무엇을 주는지는 한 자도 안 잰다")
 
 

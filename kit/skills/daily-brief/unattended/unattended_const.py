@@ -162,8 +162,8 @@ DIRECTORY_READS = ("find *",)
 IDENTITY_READS = ("lookup *",)
 # 보낸 분 신원(주소록 손 identity.py)의 lookup — 표준 입력의 주소(heredoc)마다 신원 JSON 을 낸다. 세션 파일을 있는 그대로만 써 로그인 손을 안
 # 띄우고 아무것도 안 바꾼다(그 손 머리말). show · pull 은 대화의 문이라 안 연다
-APPROVAL_READS = ("box *", "read *")
-# 전자결재 손의 읽기 — 결재하실 것(box todo) · 올리신 결재(box sent · sent-stopped) · 아직 안 올리신 임시저장(box drafts)과 결재선 · 본문(read).
+APPROVAL_READS = ("box *", "read *", "leaves *")
+# 전자결재 손의 읽기 — 결재하실 것(box todo) · 올리신 결재(box sent · sent-stopped) · 아직 안 올리신 임시저장(box drafts)과 결재선 · 본문(read) · 내 휴가(leaves).
 # 결재 앱에 아무것도 안 남긴다(그 손 SKILL.md
 # 「읽는다」). 창을 띄우는 open 과 쓰기는 아래에서 막는다
 CALENDAR_READS = ("show *", "calendars *", "event *", "preview *")

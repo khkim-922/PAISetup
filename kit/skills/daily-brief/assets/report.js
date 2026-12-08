@@ -737,6 +737,38 @@
              pending: function () { var v = askBox ? askRecord() : null; return !!(v && !v.done); } };
   })();
 
+  // ── 여쭐 것에 답하기 ──
+  // 절 끝 「답하기」 — 고르신 물음(처음엔 다 골라 둠)을 한 부탁으로 묶어 부탁 칸의 길(Ask.send)로 연다. VS Code 새 대화의 입력 칸에 물음마다
+  // 「→ 」가 채워지고, 사람이 답을 이어 써 보낸다. 부탁 칸이 선 창(손이 부탁을 거둘 수 있는 창)에서만 칸과 단추를 꺼낸다
+  (function () {
+    var ANSWER_HEAD = "여쭐 것에 답합니다 — 물음마다 → 뒤에 답을 이어 썼습니다";
+    var bars = document.querySelectorAll(".answer-bar");
+    if (!Ask.on || !bars.length) return;
+    Array.prototype.forEach.call(bars, function (bar) {
+      var sec = bar.closest("section");
+      if (!sec) return;
+      Array.prototype.forEach.call(sec.querySelectorAll(".ask-pick"), function (p) { p.hidden = false; });
+      bar.hidden = false;
+      var note = bar.querySelector(".answer-note"), first = note.textContent;
+      bar.querySelector(".answer-go").addEventListener("click", function () {
+        var picked = Array.prototype.filter.call(sec.querySelectorAll(".ask-pick input"), function (i) { return i.checked; });
+        if (!picked.length) {
+          note.textContent = "고르신 물음이 없습니다 — 답하실 물음을 골라 주세요.";
+          return;
+        }
+        if (Ask.waiting()) {
+          note.textContent = "앞의 부탁을 여는 중입니다 — 끝나면 다시 눌러 주세요.";
+          return;
+        }
+        var lines = [ANSWER_HEAD];
+        picked.forEach(function (i, n) { lines.push((n + 1) + ". " + i.getAttribute("data-q") + "\n   → "); });
+        Ask.send(lines.join("\n"), "", "");
+        note.textContent = Ask.here() ? Ask.here().said : "VS Code 새 대화에 고르신 물음을 채워 엽니다 — 창 맨 위 「비서에게 부탁하기」에 여는 상태가 섭니다.";
+        if (!Ask.here()) setTimeout(function () { note.textContent = first; }, 15000);
+      });
+    });
+  })();
+
   // ── 결재 창 열기 ──
   var Appr = (function () {
     // 누름 — APPR<문서 id> 에 { at, brief(누른 창의 파일 이름) }. 창 곁의 손만 거둔다: 맡으면 taken 을, 다 하면 { state(opened · failed · session),

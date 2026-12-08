@@ -421,6 +421,25 @@
   .rows .num { font-family: var(--serif); font-weight: 600; font-size: 20px; line-height: 1.4; color: var(--neutral); }
   .src-inline { font-size: 14px; color: var(--neutral); }
 
+  /* 여쭐 것 — 물음마다 고르는 칸 · 절 끝 「답하기」 */
+  .ask-pick { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--neutral); cursor: pointer; }
+  .ask-pick[hidden] { display: none; }
+  .ask-pick input { width: 16px; height: 16px; accent-color: var(--primary); }
+  .answer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0 0; }
+  .answer-bar[hidden] { display: none; }
+  .answer-note { margin: 0; font-size: 13px; color: var(--neutral); }
+
+  /* 승인한 휴가 — 사람 × 날의 표 */
+  .leaves-wrap { overflow-x: auto; margin: 8px 0 0; }
+  .leaves { border-collapse: collapse; font-size: 14px; min-width: 100%; }
+  .leaves th, .leaves td { padding: 6px 8px; text-align: center; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .leaves thead th { font-weight: 600; color: var(--neutral); font-size: 12px; line-height: 1.3; }
+  .leaves tbody th { text-align: left; font-weight: 600; }
+  .leaves .week { border-left: 2px solid var(--raised); }
+  .leaves .today { background: var(--surface); }
+  .leaves thead .today { color: var(--primary); }
+  .leaves .leave { display: inline-block; border-radius: 9999px; padding: 0 8px; background: var(--raised); font-size: 12px; font-weight: 600; }
+
   /* 기한 표지 — 붉은 것은 기한 지남 */
   .pill {
     display: inline-block;

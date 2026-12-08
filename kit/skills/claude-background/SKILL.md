@@ -8,7 +8,6 @@ disable-model-invocation: true
 
 Codex 나 agy 가 Claude 를 부를 때의 러너다(Claude 안에서는 Agent 도구가 그 자리다). 권한은 부를 때 일에 맞춰 고르고(모드는
 `--help`), 고치기 레인의 작업 자리는 따로 세워 준다 — 본 트리를 주면 그 트리를 고친다.
-깊은 리뷰면 모델을 [`models.conf`](../agent-envelope/models.conf) 의 것으로 `--model` 에 준다.
 
 ## 부르는 꼴
 
@@ -26,10 +25,9 @@ Codex 나 agy 가 Claude 를 부를 때의 러너다(Claude 안에서는 Agent �
 - **agy 에서는** 명령의 기다림(`WaitMsBeforeAsync`)을 `--timeout` 보다 길게 주고, 뒤로 넘어가면 끝난 뒤 `--out` 을 읽는다. 승인
   건너뛰기 없이 뜬 헤드리스 agy(`agy -p`)는 이 명령을 자동 거절한다 — 뚫지 말고 거절됐다고 알리고 멈춘다
 
-## 맡기기 전에 가를 것
+## 거둘 때
 
-- **명령을 돌려 재야 하는 일은 셸이 있는 쪽에** — Claude 서브에이전트 · 셸 레인(claude-lane) · Codex 고치기 레인. 이 러너에 맡긴
-  일의 검사 돌리기는 맡긴 쪽이 한다
+- 받는 Claude 는 셸이 없어 검사를 못 돌렸다 — 맡긴 일의 검사 돌리기는 맡긴 쪽이 한다
 
 ## 사람만 하는 일
 

@@ -206,6 +206,9 @@ def stream_once(system, messages, on_text=None, creds=None, on_usage=None,
       — 접고 한 번 다시 부른다. 다른 하나는 **여문 빈손**(신호가 섰는데 0자) — 되부르지
       않고 사유만 올린다. 계약 넷 공용인 까닭은 「글자가 0 이다」가 계약을 안 가리는
       **상태**라서다(`_empty_why`).
+    ⚠ **글자 없이 진 판은 같은 봉투를 한 번 다시 보낸다** — 응답 머리가 안 왔거나(`HeadTimeout`) 글자 전에
+      저쪽이 시간 초과를 말한 판(`GatewayTimeout`)이다. 접는 길과 달리 봉투를 그대로 보낸다 — 끊긴 것이
+      스트림이 아니라 머리라서다. 사유 앞머리에 `CUT_RESENT` 가 선다.
 
     키가 없으면 **안 보내고** 봉투 명세를 글자로 돌려준다(`STOP_DRY_RUN`).
     """
@@ -229,14 +232,32 @@ def stream_once(system, messages, on_text=None, creds=None, on_usage=None,
         if on_usage:
             on_usage(row)
 
-    text, stop = _call_adapter(env, c, on_text, watch, deadline, why.append, on_think)
+    # 흘러간 글자를 센다 — 되보냄은 한 자도 안 흘렀을 때만 선다(아래 `except`).
+    heard = []
+
+    def hear(piece):
+        heard.append(piece)
+        if on_text:
+            on_text(piece)
+
+    # **머리가 안 왔거나 글자 전에 시간 초과가 오면 같은 봉투를 한 번 다시 보낸다** — 받은 것이 없어
+    # 잃을 것도 겹칠 것도 없다. 이 씨앗은 도구 부름을 안 실어(머리말 「능력 넷」), 저쪽에서 다 돈
+    # 생성을 한 번 더 치르는 값 말고는 두 번 보내서 생기는 일이 없다. 둘째도 지면 그대로 오른다.
+    resent = ""
+    try:
+        text, stop = _call_adapter(env, c, hear, watch, deadline, why.append, on_think)
+    except (HeadTimeout, GatewayTimeout) as exc:
+        if heard:
+            raise
+        resent = CUT_RESENT.format(why=_head_why(exc))
+        text, stop = _call_adapter(env, c, hear, watch, deadline, why.append, on_think)
     # **빈 채 끊겼으면 접고 한 번 다시 부른다** — 받은 것이 없어 잃을 것도
     # 겹칠 것도 없는 그 자리에서만.
     folded = ""
     if _fold_wanted(c, text, stop, deadline):
         folded = CUT_FOLDED
-        text, stop = _call_adapter(_plain_env(env), c, on_text, watch, deadline, why.append, on_think)
-    cut = _cut_reason(text, stop, seen, why, folded)
+        text, stop = _call_adapter(_plain_env(env), c, hear, watch, deadline, why.append, on_think)
+    cut = _cut_reason(text, stop, seen, why, " · ".join(x for x in (resent, folded) if x))
     if cut is not None and on_cut:
         on_cut(cut)
     return text, stop
@@ -258,7 +279,12 @@ def _call_adapter(env, c, on_text, on_usage, deadline, on_cut, on_think):
             body = e.read().decode("utf-8", "replace")
         except Exception:
             body = "(응답 몸통 읽기 실패)"
-        raise Rejected(_reject_text(e.code, body[:_REJECT_SAY_CAP]), e.code, body) from e
+        said = _reject_text(e.code, body[:_REJECT_SAY_CAP])
+        # 머리 대신 온 게이트웨이의 시간 초과는 거절이 아니라 「머리가 안 왔다」와 같은 판이다.
+        say = _head_timeout_of(e.code, body, c)
+        if say is not None:
+            raise HeadTimeout(said, e.code, body, why=CUT_GATEWAY_TIMEOUT.format(say=say)) from e
+        raise Rejected(said, e.code, body) from e
 
 
 def _cut_reason(text, stop, seen, why, folded):
@@ -363,7 +389,7 @@ CUT_LOST = "안 여민 봉투 조각 {n}자를 버렸다"
 #   `{"type":"error","error":{"type":"api_error","message":"… timeout configuration: 180000 millis"}}`
 #   가 실린다(같은 행 · 회사 직결 실측). 그 판은 `_frame_why` 가 사유를 뽑아 `on_cut` 으로
 #   올리고 받은 글자는 손에 남는다 — 아래 `CUT_FRAME` 꼴. 머리조차 안 온 채 벽에 닿으면 같은
-#   문장이 HTTP 500 몸통으로 와 `Rejected` 가 든다.
+#   문장이 HTTP 500 몸통으로 와 `HeadTimeout` 이 들고, `stream_once` 가 한 번 되보낸다.
 CUT_NO_SIGNAL = "종료 신호 없이 스트림이 끝났다"
 # 저쪽이 **오류 프레임으로 끊은** 컷 — 글자를 받아 둔 뒤 왔으면 예외가 아니라 사유다. 한 자도
 # 못 받은 채 왔으면 그대로 예외로 오른다(`_sse_events` 의 「하나도 못 받고 끊겼으면 안 삼킨다」와 같은 자).
@@ -377,6 +403,12 @@ _WALL_FLOOR_S = 1.0         # 예산이 바닥나도 **한 번은** 다녀올 �
 EMPTY_HANDS = "여문 빈손 — 종료 신호가 섰는데 글자가 0 이다"
 # 접은 길 — 빈 채 끊긴 스트림을 **스트리밍만 접고** 한 번 다시 부른 판.
 CUT_FOLDED = "빈 채 끊겨 접고 한 번 다시 불렀다"
+# 머리 없이 진 판 — 같은 봉투를 **그대로** 한 번 다시 보낸 판(`HeadTimeout` · `GatewayTimeout`).
+CUT_RESENT = "글자 없이 져 같은 봉투를 한 번 다시 보냈다 — {why}"
+# 응답 머리가 우리 한도 안에 안 와 우리가 끊은 판 — 저쪽이 아무 말도 안 한 채 서 있던 것이다.
+CUT_NO_HEAD = "응답 머리가 {secs:g}초 안에 안 왔다 — 우리가 끊었다"
+# 게이트웨이가 제 입으로 시간 초과를 말한 판 — 위 낱말과 갈라 둔다. 뭉치면 물을 말이 다른 두 사건이 한 줄이 된다.
+CUT_GATEWAY_TIMEOUT = "게이트웨이가 시간 초과를 냈다 — {say}"
 # 안 온 씀씀이 칸의 표. **0 과 갈려야 한다** — 「저쪽이 0 을 실었다」와 「아예 안 실었다」는
 # 다른 진단이고, 빈손을 캘 때 갈리는 것이 바로 그 둘이다. `log.MISSING` 이 표 칸에서 드는
 # 같은 규율이고 여기 것은 **문장에 실리는 말**이라 글자가 다르다.
@@ -501,10 +533,45 @@ def _frame_why(ev):
     event」), 회사 Claude 갈래의 180초 벽은 Anthropic 꼴 `{"type":"error","error":{"message"}}`
     로 온다(ENV-posco 「스트림 180초 컷」 행). 코드는 실려 오면 붙인다 — 카탈로그를 찾는 열쇠다.
     """
-    seat = ev.get("error") if isinstance(ev.get("error"), dict) else ev
+    seat = _frame_seat(ev)
     msg = seat.get("message") or "사유 없음"
     code = seat.get("code") or seat.get("type")
     return CUT_FRAME.format(why=msg + (f" ({code})" if code else ""))[:_CUT_WHY_CAP]
+
+
+def _frame_seat(ev):
+    """오류 봉투에서 말과 코드가 앉은 칸 — 감싼 꼴(`{"error":{…}}`)이면 그 안, 평평한 꼴이면 그 자체."""
+    return ev.get("error") if isinstance(ev.get("error"), dict) else ev
+
+
+def _frame_exc(ev, say):
+    """글자 전에 온 오류 이벤트 하나 → 올릴 예외. 시간 초과(`GATEWAY_TIMEOUT_*`)만 `GatewayTimeout` 이다.
+
+    가르는 자리는 여기 하나다 — 계약마다 손으로 가르면 한 갈래만 고쳐진다.
+    """
+    seat = _frame_seat(ev)
+    if (str(seat.get("code") or "") == GATEWAY_TIMEOUT_CODE
+            and str(seat.get("type") or "") == GATEWAY_TIMEOUT_TYPE):
+        return GatewayTimeout(say)
+    return RuntimeError(say)
+
+
+def _is_timeout(exc):
+    """소켓 시한이 운 예외인가 — `urlopen` 은 접속 중 시한을 `URLError` 로 싸고, 머리를 기다리던 시한은
+    `TimeoutError` 그대로 올린다. 둘 다 머리 전이다."""
+    return isinstance(exc, TimeoutError) or (
+        isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, TimeoutError))
+
+
+def _rearm(resp, secs):
+    """머리를 받은 응답의 소켓 자를 `secs` 로 되건다 — 소켓이 안 보이는 응답(검사의 가짜)이면 아무것도 안 한다.
+
+    ⚠ **이 걸음이 빠지면 머리 한도가 몸통에도 남는다** — 열리고 침묵하는 판(생각 구간 · 벽 판)이 침묵 시계
+      (`gateway.TIMEOUT_S`)가 아니라 머리 한도에 끊긴다.
+    """
+    sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
+    if sock is not None:
+        sock.settimeout(secs)
 
 
 def _sock_timeout(deadline):
@@ -551,6 +618,67 @@ class Rejected(RuntimeError):
 
 # 거절 한 줄에 실을 몸통의 상한 — **전문은 위 `Rejected.body` 가 든다.**
 _REJECT_SAY_CAP = 2000
+
+
+class HeadTimeout(Rejected):
+    """응답 머리가 안 왔다 — 우리 한도(`gateway.HEAD_WAIT_S`)에 끊었거나 머리 대신 게이트웨이의 시간 초과가 왔다.
+
+    `stream_once` 가 이 이름 하나로 「같은 봉투를 한 번 더 보낸다」를 가른다. `Rejected` 를 물려받아 둘째도 진
+    판이 부르는 쪽에 거절과 같은 꼴로 간다. 칸 — `status`·`body` 는 게이트웨이가 낸 판에만 서고(우리가 끊은
+    판은 `None` · `""`), `why` 는 사유 한 줄이다(`CUT_NO_HEAD` · `CUT_GATEWAY_TIMEOUT`).
+    """
+
+    def __init__(self, said, status=None, body="", why=""):
+        super().__init__(said, status, body)
+        self.why = why or said.splitlines()[0][:_CUT_WHY_CAP]
+
+
+class GatewayTimeout(RuntimeError):
+    """스트림이 열린 뒤 글자 전에 게이트웨이가 시간 초과라고 말한 오류 이벤트 — 진짜 오류와 갈리는 이름이다.
+
+    `RuntimeError` 를 물려받아 그 이름으로 잡는 자리는 그대로 돌고, `stream_once` 만 이 이름으로 되보냄을 가른다.
+    """
+
+
+# 게이트웨이가 시간 초과로 낸 오류 이벤트의 두 칸 — 실물 표본(openai 갈래 · 122초):
+#     {"type":"error","error":{"message":"upstream timeout","code":"C054","type":"server_error"}}
+# ⚠ **일부러 좁다 — 두 칸이 그대로 맞는 봉투만 시간 초과다.** 넓히면 진짜 거절을 되보내 같은 실패에
+#   값을 두 번 치른다. 다른 꼴의 시간 초과는 실물에서 본 뒤에 더한다.
+GATEWAY_TIMEOUT_CODE = "C054"
+GATEWAY_TIMEOUT_TYPE = "server_error"
+# 게이트웨이 시한 문구 — 머리 전에 닿으면 HTTP 500 몸통으로 온다(`CUT_NO_SIGNAL` 곁말의 벽 문장).
+# 초 숫자는 안 본다 — 같은 문구가 시도 시한과 호출 전체 시한을 다 문다.
+GATEWAY_WALL_MARK = "did not complete before the specified timeout configuration"
+# 앞단 HAProxy 가 시한에 내는 504 의 기본 몸통 머리 — 표본은 claude-config `posco/gateway-front-haproxy.md`
+# 「오류 본문 대조표」. 게이트웨이(P-GPT)가 낸 504 는 코드(`C055`)를 싣고 이 머리가 없다.
+FRONT_TIMEOUT_MARK = "504 Gateway Time-out"
+
+
+def _head_timeout_of(status, body, c):
+    """머리 대신 온 HTTP 응답(`status` · 몸통 전문 `body`)이 게이트웨이의 시간 초과면 그 사람 말 한 줄, 아니면 `None`.
+
+    시간 초과로 보는 것은 둘뿐이다 — 시한 문구(`GATEWAY_WALL_MARK`)를 적은 500, 앞단 기본 몸통의 504.
+    문구 없는 500 · 502 · 503 · 4xx 와 회사 담장 밖 갈래는 거절 그대로다.
+    ⚠ **몸통은 전문으로 본다** — 사람 말로 접은 뒤(`_REJECT_SAY_CAP`)에 보면 문구가 잘려 나갈 수 있다.
+    """
+    if (gateway._GATEWAY.get(c.provider) or {}).get("site") != gateway.SITE_POSCO:
+        return None
+    if status == 504 and FRONT_TIMEOUT_MARK in (body or ""):
+        return f"HTTP 504 — {FRONT_TIMEOUT_MARK} (앞단)"
+    if status == 500:
+        try:
+            data = json.loads(body)
+        except ValueError:
+            return None
+        msg = str(_frame_seat(data).get("message") or "") if isinstance(data, dict) else ""
+        if GATEWAY_WALL_MARK in msg:
+            return f"HTTP 500 — {_one_line(msg)}"
+    return None
+
+
+def _head_why(exc):
+    """되보냄의 까닭 한 줄 — `HeadTimeout` 은 제 사유 칸을, 오류 이벤트는 그 말을 든다."""
+    return getattr(exc, "why", "") or str(exc).splitlines()[0][:_CUT_WHY_CAP]
 
 
 def _reject_text(status, body):
@@ -740,7 +868,23 @@ def _open(env, c, deadline):
     req = urllib.request.Request(
         env.url, data=json.dumps(env.body).encode("utf-8"), method="POST",
         headers=_sealed(env, c.token))
-    return urllib.request.urlopen(req, timeout=_sock_timeout(deadline))
+    rest = _sock_timeout(deadline)
+    # 머리 단계의 자는 머리 한도와 남은 자 가운데 짧은 쪽이다. 머리 한도가 짧은 쪽으로 걸렸을 때 운 시한만
+    # `HeadTimeout` 이다 — 남은 예산이 먼저 운 판은 원래 예외 그대로 오른다. 0 이하는 한도를 끈다는 뜻이다.
+    # ⚠ **스트리밍 봉투에만 건다** — 통짜 응답(접은 부름 · `_plain_env`)은 생성이 다 끝나야 머리가 와, 머리 한도에
+    #   걸면 멀쩡히 생성 중인 부름을 자른다. 사내 프록시도 비스트리밍은 한도를 넘겨도 머리를 기다린다.
+    streaming = env.headers.get("accept") == "text/event-stream"
+    ours = streaming and 0 < gateway.HEAD_WAIT_S <= rest
+    try:
+        resp = urllib.request.urlopen(req, timeout=gateway.HEAD_WAIT_S if ours else rest)
+    except (TimeoutError, urllib.error.URLError) as exc:
+        if ours and _is_timeout(exc):
+            secs = gateway.HEAD_WAIT_S
+            raise HeadTimeout(f"게이트웨이가 응답을 시작하지 않았다 — 응답 머리를 {secs:g}초 기다리고 끊었다",
+                              why=CUT_NO_HEAD.format(secs=secs)) from exc
+        raise
+    _rearm(resp, _sock_timeout(deadline))
+    return resp
 
 
 def _is_sse(resp):
@@ -867,7 +1011,7 @@ def _anthropic_once(env, c, on_text, on_usage, deadline, on_cut, on_think=None):
                     if on_cut:
                         on_cut(_frame_why(ev))
                     break
-                raise RuntimeError(_frame_why(ev))
+                raise _frame_exc(ev, _frame_why(ev))
             stop = _ant_event(ev, parts, on_text, on_usage, stop)
     return "".join(parts), stop
 
@@ -928,7 +1072,7 @@ def _openai_once(env, c, on_text, on_usage, deadline, on_cut, on_think=None):
                 raise RuntimeError(((ev.get("response") or {}).get("error") or {})
                                    .get("message", "게이트웨이 오류"))
             elif kind == "error":
-                raise RuntimeError(ev.get("message") or "게이트웨이 오류")
+                raise _frame_exc(ev, _frame_seat(ev).get("message") or "게이트웨이 오류")
     return "".join(parts), _oa_stop(final)
 
 
@@ -1019,7 +1163,7 @@ def _gemini_once(env, c, on_text, on_usage, deadline, on_cut, on_think=None):
         parts, stop = [], None
         for ev in _sse_events(resp, deadline, on_cut):
             if ev.get("error"):
-                raise RuntimeError(ev["error"].get("message", "게이트웨이 오류"))
+                raise _frame_exc(ev, _frame_seat(ev).get("message") or "게이트웨이 오류")
             # **이 계약만 씀씀이를 조각마다 싣는다** — 캐시 칸은 마지막 덩이에만 온다.
             _gm_usage(on_usage, ev.get("usageMetadata"), on_think)
             piece, stop = _gemini_take(ev, stop)

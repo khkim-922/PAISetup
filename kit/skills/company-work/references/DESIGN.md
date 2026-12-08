@@ -37,7 +37,7 @@
 | 칸 | 원본 | 주인 | 받는 길 |
 |---|---|---|---|
 | 사내 세션 · 메일함 주소 | 메일함 서버 | company-mail | 그 손의 `session --json` 이 내는 한 줄의 `mailbox`(세션이 없으면 종료 3) |
-| 사용자 폴더 | 사용자 폴더를 정하는 셈(`MAIL_SECRETARY_HOME` · `%LOCALAPPDATA%`) | 비서 스킬마다 같은 셈의 사본이 있다(원본이라 적힌 자리는 mailbox-scan 의 `scan_const.py`) — 이 손가락은 mailbox-work 의 답만 받는다 | 그 손의 `work.py where --json` 이 내는 한 줄의 `folder` |
+| 사용자 폴더 | 사용자 폴더를 정하는 셈(`MAIL_SECRETARY_HOME` → `PAISETUP_DATA_ROOT` 뿌리 → `%LOCALAPPDATA%`) | 비서 스킬마다 같은 셈의 사본이 있다(원본은 mailbox-tidy 의 `secretary_base.py`) — 이 손가락은 mailbox-work 의 답만 받는다 | 그 손의 `work.py where --json` 이 내는 한 줄의 `folder` |
 | 오늘 보고 | 사용자 폴더의 가장 늦은 보고 글 | daily-brief(`window.py --latest` 가 그 자리와 지은 때를 JSON 한 줄로 답한다 — 그 손의 머리말이 계약) | 이름 꼴을 손가락이 옮겨 적지 않고 짓는 쪽에 묻는다 |
 | 업무 파일 | 사용자 폴더의 `work.md` | mailbox-work(자리는 `work.py where --json` 의 `work_file` · 절 이름 · 차례는 그 스킬의 `lane.md` 「업무 파일」 · 절 가르기는 그 스킬이 내준 `sections` · `name_of`) | 「본 날 · 본 범위」 · 「사용자」 · 「일」 · 「열린 것」 절의 글, 나머지 절은 이름만 |
 | 어느 일에 어느 손인가 | 스킬마다의 `description` | 그 스킬 | 대화의 스킬 목록이 이미 싣는다 — 손가락은 다시 안 낸다. 본문은 파일을 쓰는 스킬이 누구인가만 든다 |

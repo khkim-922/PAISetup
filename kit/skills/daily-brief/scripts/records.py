@@ -1,6 +1,6 @@
-"""창 곁의 손이 사용자 폴더에 남기는 기록 둘 — 넣은 누름의 기록(열쇠마다 끝)과 맡긴 일의 기록(누름마다 넘긴 판 · 일마다의 끝)을 읽고 쓰는 한
-자리, 그리고 맡긴 일의 기록에서 일 하나의 끝을 짚는 길. 없음과 못 읽음은 다른 답이다 — 못 읽은 기록 위에 쓰면 「넣는 중」 · 「넣음」 · 맡긴
-판을 잃어 같은 일정을 또 넣고 같은 일을 다시 넘긴다.
+"""사용자 폴더의 기록 셋 — 넣은 누름의 기록(열쇠마다 끝) · 맡긴 일의 기록(누름마다 넘긴 판 · 일마다의 끝) · 보고 글이 지어질 때의 「끝난 일」
+기준(보고 글 이름마다)을 읽고 쓰는 한 자리, 그리고 맡긴 일의 기록에서 일 하나의 끝을 짚는 길. 없음과 못 읽음은 다른 답이다 — 못 읽은 기록
+위에 쓰면 「넣는 중」 · 「넣음」 · 맡긴 판을 잃어 같은 일정을 또 넣고 같은 일을 다시 넘긴다.
 """
 
 from __future__ import annotations
@@ -23,6 +23,8 @@ RUNS_FILE = "daily-brief-runs.json"           # 맡긴 누름의 기록 — 누�
 # 맡긴 누름의 판 — 넘기는 중(기록에 남긴 뒤 넘기기 전) · 도는 중(실행이 맡았다) · 맺음. 앞의 둘이 「살아 있다」(`live`)
 STARTING, RUNNING, ENDED = "starting", "running", "ended"
 RUNS_KEEP_DAYS = 30                            # 맺은 누름의 기록을 두는 날 — 그 보고 창을 다시 열어 결과를 볼 만한 동안. 도는 누름은 날과 상관없이 둔다
+CLOSED_FILE = "daily-brief-closed.json"        # 보고 글이 지어질 때의 「끝난 일」 기준 기록 — 보고 글 이름마다 메일 번호 목록. 창을 짓는 손이 쓰고 거두는 손이 읽는다
+CLOSED_KEEP = 5                                # 기준을 두는 보고 글 수 — 읽는 것은 가장 늦은 하나, 앞의 몇 판은 두었다가 걷는다
 
 Unreadable = S.Unreadable                      # 기록 파일이 있는데 못 읽었다
 
@@ -61,6 +63,28 @@ def write_runs(folder: pathlib.Path, presses: dict) -> None:
     for v in list(keep.values()):                  # 남는 누름이 따르는 누름도 남긴다 — 걷으면 따르는 쪽의 끝을 잃는다
         keep.update({f: presses[f] for f in (v.get("held") or {}).values() if f in presses})
     S.replace(folder / RUNS_FILE, json.dumps({"presses": keep}, ensure_ascii=False, indent=1).encode("utf-8"))
+
+
+def read_closed(folder: pathlib.Path) -> dict:
+    """보고 글이 지어질 때의 「끝난 일」 기준 기록 — {보고 글 이름: [메일 번호]}. 파일이 없으면 빈 기록, 있는데 못 읽거나 꼴이 아니면 `Unreadable`."""
+    data = S.read_json(folder / CLOSED_FILE)
+    if data is None:
+        return {}
+    if not all(isinstance(v, list) and all(isinstance(u, str) for u in v) for v in data.values()):
+        raise Unreadable("꼴이 아니다")
+    return data
+
+
+def write_closed(folder: pathlib.Path, name: str, closed: set[str]) -> None:
+    """보고 글 `name` 의 「끝난 일」 기준 — 짓는 때의 메일 번호 모음. 새 파일에 다 쓴 뒤 바꿔 끼우고 가장 최근 몇 판만 남긴다. 고장 난 옛
+    기록은 이 것으로 덮는다(옛 것은 이미 못 읽는다). 못 쓰면 OSError."""
+    try:
+        snaps = read_closed(folder)
+    except Unreadable:
+        snaps = {}
+    snaps[name] = sorted(closed)
+    keep = dict(sorted(snaps.items())[-CLOSED_KEEP:])
+    S.replace(folder / CLOSED_FILE, json.dumps(keep, ensure_ascii=False, indent=1).encode("utf-8"))
 
 
 def live(entry: dict) -> bool:

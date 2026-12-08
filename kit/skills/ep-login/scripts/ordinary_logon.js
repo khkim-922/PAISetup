@@ -17,9 +17,9 @@ const { PLACES, env, settings } = require('./ep_places.js');
 const { sleep } = require('./edge_cdp.js');
 
 const cfg = settings();
-// 이 스킬이 이 PC 에 남기는 것의 폴더 — 아래 기록들과 입구가 띄우는 창의 프로필. LOCALAPPDATA 아래라 비영속 VDI 는 로그오프 때 함께 사라지고,
-// 사람에게는 이 폴더 하나를 지우라고 이른다
-const EP_HOME = path.join(process.env.LOCALAPPDATA || '', 'ep-login');
+// 이 스킬이 이 PC 에 남기는 것의 폴더 — 아래 기록들과 입구가 띄우는 창의 프로필. 데이터 뿌리(PAISETUP_DATA_ROOT)가 있으면 그 아래,
+// 없으면 LOCALAPPDATA 아래라 비영속 VDI 는 로그오프 때 함께 사라지고, 사람에게는 이 폴더 하나를 지우라고 이른다
+const EP_HOME = path.join((process.env.PAISETUP_DATA_ROOT || '').trim() || process.env.LOCALAPPDATA || '', 'ep-login');
 
 // 이 윈도 로그온에 평소 Edge 의 걸음을 했다는 표 — 로그온 열쇠(logonKey) 한 줄
 const ORDINARY_MARK = path.join(EP_HOME, 'ordinary-logon');

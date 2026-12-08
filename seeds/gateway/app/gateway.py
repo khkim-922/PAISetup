@@ -300,7 +300,7 @@ def _settle():
     """
     global LOGS_DIR, CACHE_TTL, CACHE_TTL_EXTENDED, _CACHE_BETAS, GATEWAY_BASE_URL, ANTHROPIC_API_BASE_URL, GEMINI_API_BASE_URL
     global DEFAULT_PROVIDER, SITES, SITES_ALLOWED, REACH_TIMEOUT_S, CLI_AUTH_TIMEOUT_S
-    global WALL_MAX_TOKENS, TIMEOUT_S, MAX_CONTINUE, MAX_ENVELOPE_CHARS, DRY_RUN_FORCED
+    global WALL_MAX_TOKENS, TIMEOUT_S, HEAD_WAIT_S, MAX_CONTINUE, MAX_ENVELOPE_CHARS, DRY_RUN_FORCED
     global GEMINI_THOUGHTS, GEMINI_THINK_TOKENS
     _FAULT.clear()
 
@@ -416,6 +416,13 @@ def _settle():
     # 소켓에 거는 자 — **침묵**을 잰다(총 시간이 아니다). 조각이 오면 되감긴다.
     # 부르는 쪽이 `deadline` 을 주면 남은 예산과 이 값 중 먼저 오는 쪽이 선다(providers).
     TIMEOUT_S = _int("TIMEOUT_S", "900")
+    # 응답 머리(첫 바이트)를 기다리는 한도 — 넘기면 그 부름을 끊고 같은 봉투를 한 번 다시 보낸다
+    # (`providers.HeadTimeout` · `providers.stream_once`). HTTP 계약 셋에 걸리고 CLI 갈래에는 안 걸린다.
+    # 120 인 까닭 — 아뜰리에가 회사 PC 에서 센 머리 600 개가 모두 37초 안에 왔고(atelier 결정 0309 · 0322),
+    # 사내 프록시도 같은 120초에 끊는다. 벽(180초) 아래라 120~180초에 머리를 보냈을 부름도 끊고 되보낸다 —
+    # 분포의 꼬리가 이 값에 다가가면 올린다.
+    # 머리를 받은 뒤에는 이 자가 안 걸린다 — 몸통은 위 침묵 시계와 남은 예산이 든다. 0 이하면 이 한도를 끈다.
+    HEAD_WAIT_S = _int("HEAD_WAIT_S", "120", float)
     # 이어받기 바퀴 상한(`providers.stream_resumed`) — 끊김이 되풀이되면 한 회가 통째로 3분이라(180초 벽)
     # 크게 두면 사람이 화면 앞에서 십 분을 기다린다. 변수로 연다 — 되풀이 끊김이 사고로 났을 때
     # 재기동만으로 바퀴를 줄일 수 있게.

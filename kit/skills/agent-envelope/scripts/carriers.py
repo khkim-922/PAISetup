@@ -36,13 +36,14 @@ CLAUDE_LANE = 'claude-lane'
 RUNNER = {'claude': 'claude-background', 'agy': 'agy-background', 'codex': 'codex-copilot-background', 'local': CLAUDE_LANE}
 # 고르기에 드는 차이 둘 — 셸(제 주장을 재 볼 손)과 울타리(상태 변화를 막는 것). 띄우는 법 · 플래그 · 한도는 러너 스킬이 든다
 FENCE = {'claude': '같은 앱의 서브에이전트: 셸 ○ · 격리 워크트리 · 세션의 한도를 같이 쓴다. 러너(claude-background): 셸 × · 허락 + 작업 자리. '
-                   f'-p 레인({CLAUDE_LANE}): 셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음 · 결제는 구독이나 API 키',
+                   f'-p 레인({CLAUDE_LANE}): 셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음 · 결제는 구독이나 API 키 — 셸 · 커밋이 드는 '
+                   '레인을 서브에이전트가 못 질 때(맡기는 쪽이 Codex · agy · Copilot), 결제를 API 크레딧으로 돌리거나 맡기는 세션의 한도를 비워 둘 때',
          'agy': '셸 ○ · 묻지 않고 작업 자리 밖에도 쓴다 — 막는 울타리가 없다(작업 자리는 출발점)',
           'codex': '셸 ○ · 사용자 권한(고치기 레인은 부모가 만든 격리 작업 자리와 봉투의 소유권이 울타리). Copilot 이 받으면 고치기 레인은 셸 ○ · '
-                  'push 막음 · 같은 울타리, 읽기 · 리뷰 레인은 셸 ×. 경로 검사로 작업 자리 밖을 못 읽어 종류 파일은 --attach 로 준다 — '
-                  'Copilot 과 윈도의 Codex(셸로 읽은 한국어가 깨진다)는 러너가 그 글을 싣는다',
-         'local': f'{CLAUDE_LANE} 과 같은 울타리(셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음) · 한도도 비용도 없다 · '
-                  '서버가 요청을 하나씩 받아 동시에 레인 하나'}
+                  'push 막음 · 같은 울타리, 읽기 · 리뷰 레인은 셸 ×',
+         'local': f'{CLAUDE_LANE} 과 같은 울타리(셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음) · 한도도 비용도 없다 — 묻지 않고 준다'}
+# Codex 의 웹 — 자리 값이 웹을 끈 자리에서만 울타리 줄에 덧붙인다(그 자리의 Codex 에 웹이 드는 조사를 안 주게)
+CODEX_WEB_OFF_TEXT = f' · 웹 ×({common.CODEX_WEB_SEARCH_ENV}={common.CODEX_WEB_OFF}) — 웹이 드는 조사는 다른 줄로'
 # 리뷰 — 도구마다 제 리뷰 기능을 부르는 법. 리뷰는 봉투가 아니라 이것으로 맡긴다. 띄우는 깃발 · 대상의 꼴은 러너 스킬이 든다
 REVIEW_CLAUDE = '같은 앱이면 `/code-review`(레인이 제 트리를 리뷰하면 대상은 작업 트리 경로로 준다 · 부르는 쪽의 모델로 돈다) · 러너는 `--review [대상]`'
 REVIEW_CODEX = {'inside': 'Codex 레인이 `--review` 로 제 변경을 직접 리뷰한다',
@@ -101,15 +102,23 @@ def read_table(path):
 
 
 def runner_homes(name, here):
-    """러너 스킬 `name` 의 폴더가 보이는 자리 이름들 — 없으면 빈 목록."""
+    """러너 스킬 `name` 이 보이는 자리들 — 이 스킬 곁에 있으면 열 글(그 SKILL.md)의 절대 경로 하나, 없으면 도구 홈의 이름들, 어디에도
+    없으면 빈 목록. 부모는 고른 러너의 글을 이 경로로 연다."""
+    beside = here.parent / name / 'SKILL.md'
+    if beside.is_file():
+        return [f'열 글 {beside}']
     found = []
-    if (here.parent / name / 'SKILL.md').is_file():
-        found.append('이 스킬 곁')
     home = Path(os.path.expanduser('~'))
     for label, parts in HOMES:
         if (home.joinpath(*parts) / name / 'SKILL.md').is_file():
             found.append(label)
     return found
+
+
+def fence_text(tool):
+    """도구 `tool` 의 셸 · 울타리 칸 — `FENCE` 의 것에, Codex 면 자리 값이 웹을 껐을 때 `CODEX_WEB_OFF_TEXT` 를 덧붙인다."""
+    off = tool == 'codex' and os.environ.get(common.CODEX_WEB_SEARCH_ENV, '').strip() == common.CODEX_WEB_OFF
+    return FENCE[tool] + (CODEX_WEB_OFF_TEXT if off else '')
 
 
 def shown(model):
@@ -130,7 +139,7 @@ def review_lines(site, has_agent):
            else f'리뷰 기능 없음(리뷰 에이전트 `{AGY_REVIEW_AGENT}` 가 이 PC 의 agy 홈에 없다) — 리뷰는 봉투로 맡긴다')
     return [f'claude: {REVIEW_CLAUDE}', f'agy: {agy}',
             f'codex: {RUNNER["codex"]} `--review [대상]` — {REVIEW_CODEX[site]}', REVIEW_COPILOT_SESSION,
-            'local: 레인 안에서 리뷰하지 않는다 — 한 창에 짓기와 리뷰가 다 안 든다. 부모 몫이다(SKILL.md 3 절)']
+            'local: 레인 안에서 리뷰하지 않는다 — 한 창에 짓기와 리뷰가 다 안 든다. 부모 몫이다']
 
 
 def pick_site(given):
@@ -155,6 +164,10 @@ def runner_places(tool, here):
     return {name: runner_homes(name, here) for name in names}
 
 
+# 로컬에 맡기는 일 — 서버 하나가 레인 하나를 차례로 받아, 뒤의 일이 그 결과를 기다리면 그만큼 멈춘다. 한 봉투의 크기는 러너가 든다
+LOCAL_ERRAND = ' · 남은 일이 그 결과를 기다리지 않는 심부름을 하나씩 준다'
+
+
 def local_text(served):
     """로컬 서버 칸의 말 — 떠 있나(모델 · 문맥 · 판)와 집에 둔 서버 판마다 고르는 깃발과 쓰는 때. 판을 고르는 것은 부모다 — 일의 갈래를
     판의 쓰는 때에 대어 `--server` 를 준다(안 주면 기본 판)."""
@@ -173,7 +186,8 @@ def local_text(served):
              f'{"기본" if running == "" else running or "?"})' if served else '서버가 안 떴다 — 맡기면 러너가 고른 판으로 띄운다') + taken
     picks = [f'{"(기본)" if not p.name else "--server " + p.name}: {p.use or "쓰는 때가 안 적혔다"}'
              f'{" · 노력 " + p.effort if p.effort else ""}' for p in profiles]
-    return state + (' · 판 — ' + ' / '.join(picks) if picks else '')
+    return (state + LOCAL_ERRAND + (' · 판 — ' + ' / '.join(picks) if picks else '')
+            + (' · 맡길 일에 맞는 쓰는 때의 판이 없으면 로컬에 안 준다' if picks else ''))
 
 
 def runner_text(tool, places, served):
@@ -256,7 +270,7 @@ def report(site, unknown, rows, has_agent, served):
     for tool, deep, errand, places in rows:
         lines.append(f'{tool:<8}{shown(deep):<34}{shown(errand):<34}{runner_text(tool, places, served)}')
     lines.append('칸이 - 면 그 도구는 이 자리에서 그 무게를 못 진다. 넘길 차례(fallback)는 러너가 스스로 따른다.')
-    lines.append('셸 · 울타리 — ' + ' / '.join(f'{tool}: {FENCE[tool]}' for tool in TOOLS))
+    lines.append('셸 · 울타리 — ' + ' / '.join(f'{tool}: {fence_text(tool)}' for tool in TOOLS))
     lines.append('리뷰 — ' + ' / '.join(review_lines(site, has_agent)))
     for line in (machine_line(), ahead_line()):
         if line:
