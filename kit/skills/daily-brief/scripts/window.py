@@ -156,7 +156,7 @@ def sheet_main(folder: pathlib.Path, name: str, slot: str, slot_day: dt.date | N
     except cli.Stop as stop:
         cli.say([stop.line])
         return EXIT_FAIL
-    sheet = mail_sheet(text, made, slot or f"{made:%H:%M}", slot_day, sheet_mailbox(folder, name))
+    sheet = mail_sheet(text, made, slot or f"{made:%H:%M}", slot_day, sheet_mailbox(folder, name), asks.ready())
     sys.stdout.buffer.write(json.dumps(sheet, ensure_ascii=False).encode("utf-8"))
     return EXIT_OK
 
