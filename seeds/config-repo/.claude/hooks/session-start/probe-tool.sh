@@ -12,7 +12,7 @@
 probe_tool() {  # probe_tool <갈래> <대상> <npm패키지|빈값> [인자…]
   _k="$1"; _tg="$2"; _knp="$3"; shift 3
   # 진단이 묶어 물은 답이 있으면 그것이다(`probe_batch`).
-  [ -z "$_PB_ON" ] || [ -z "${_PB[$_k:$_tg]+x}" ] || return "${_PB[$_k:$_tg]}"
+  [ -z "$_PB_ON" ] || [ -z "${_PB["$_k:$_tg"]+x}" ] || return "${_PB["$_k:$_tg"]}"
   [ $# -gt 0 ] || set -- --version
   case "$_k" in
     exec-on-path)      if [ -n "$_knp" ]; then

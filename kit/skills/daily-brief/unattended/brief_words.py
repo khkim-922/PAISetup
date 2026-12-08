@@ -17,6 +17,7 @@ import clock as tm
 from brief_kinds import (AHEAD, AWAY_LATE, AWAY_LEFT, AWAY_MARK_FAILED, AWAY_MARK_UNREAD, EMPTY, FAILED, HAND_ERROR, LEFT, LOGIN_UNSET, MADE,
                          MADE_EARLY, MADE_SCAN, MAIL_FAILED, MAIL_RETRYING, MAIL_SENT, NO_RUN, UNSCHEDULED, NO_SESSION, PAST_SET, RUNNING, SKIPPED,
                          STALE, UNREAD, WAITING, WRITING, Slot, Told, SCAN_LATE, SCAN_STOPPED, SCAN_UNREACHED)
+from brief_const import GAP_CLOSE, GAP_END, ROOM_CLOSE, ROOM_END
 from brief_slots import latest_start
 
 SCAN_MISSED_WORDS = {SCAN_LATE: "앞 판이 시한 안에 안 끝났다", SCAN_STOPPED: "스캔이 멈췄다", SCAN_UNREACHED: "스캔을 못 불렀다"}   # 청한 판이 안 돈 까닭
@@ -59,7 +60,7 @@ def window_words(wins: list[tuple[str, datetime, datetime, datetime]]) -> str:
 
 def gap_words(other: str | None, room: int) -> str:
     """틈이 모자란 까닭의 구절 — 붙은 다른 시각이 있으면 그와 몇 분, 없으면 그날 끝까지 몇 분."""
-    return f"{other} 보고와 {room}분밖에 안 떨어져 있습니다" if other else f"그날이 끝나기까지 {room}분뿐입니다"
+    return GAP_CLOSE.format(other=other, gap=room) if other else GAP_END.format(gap=room)
 
 
 def room_words(tight: tuple[str, str | None, int] | None) -> str:
@@ -68,8 +69,8 @@ def room_words(tight: tuple[str, str | None, int] | None) -> str:
         return ""
     who, other, room = tight
     if other:
-        return f"{who} 보고는 {gap_words(other, room)} — 보고 시각끼리는 {C.BRIEF_ROOM_MIN}분 넘게 띄어 주세요"
-    return f"{who} 보고는 {gap_words(None, room)} — 보고 시각은 {latest_start()} 전에 두어 주세요"
+        return ROOM_CLOSE.format(who=who, other=other, gap=room, room=C.BRIEF_ROOM_MIN)
+    return ROOM_END.format(who=who, gap=room, latest=latest_start())
 
 
 def window_reply(taken: list[str], gone: list[str], dropped: list[tuple[str, str | None, int]], untouched: bool, now: dict[str, Any] | None) -> str:

@@ -536,7 +536,7 @@ def main(argv):
         spec = read_spec(conf)
     except (OSError, UnicodeDecodeError, configparser.Error) as e:
         raise Unmeasured(
-            f"[안 잼] 선언을 못 읽었다 — {conf}: {type(e).__name__}: {e}. **어떻게 주나** — "
+            f"[안 잼] 선언을 못 읽었다 — {conf}: {type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}. **어떻게 주나** — "
             f"절은 `[이름]`, 줄은 glob 하나나 `키 = 까닭` 이다(절 이름과 꼴은 이 파일 머리말 "
             f"「선언」이 든다).") from e
     docs = docs_of(root, spec)

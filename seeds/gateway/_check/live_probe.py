@@ -39,14 +39,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from _plumb import Missing, gateway, get, providers  # noqa: E402 — 배관은 선언이 고른다
+from _plumb import Missing, first_lane, gateway, get, live_creds, providers  # noqa: E402 — 배관은 선언이 고른다
 from _verdict import EXIT_UNMEASURED, Unmeasured, unmeasured, unmeasureds  # noqa: E402
 
 LOG = ROOT / "_check" / "log" / "live-probe.log"
-# 기본 검체 — 없다. 씨앗은 복사해 나가는 밑판이라 「이 저장소의 어느 파일」을 가리키면 복사된
-# 뒤에는 뿌리 밖의 없는 자리가 된다. 검체는 인자로 받는다 — 한국어 산문 한 벌이면 헬퍼 결에
-# 가깝고, 제 봉투의 결이면 제 값이다.
-DEFAULT_SPECIMEN = None
 ASK = "배관 측정 중이다. 「확인」 한 낱말만 답해라."
 # ②의 층 하나 크기 — 계약의 캐시 최소 길이를 넘게. anthropic 1,024토큰은 자/토큰 2.1 로 잡아도
 # 1,900토큰이라 넘는다. 2,048 을 요구하는 일부 모델은 비가 1.95 아래일 때만 넘는다.
@@ -68,32 +64,11 @@ def _log(line):
     print(f"  → {LOG.relative_to(ROOT)}")
 
 
-def _creds(provider, key, **kw):
-    row = gateway._GATEWAY.get(provider)
-    if row is None:
-        raise Unmeasured(f"[안 잼] 모르는 갈래다 — {provider} (있는 것: {', '.join(gateway._GATEWAY)})")
-    if row.get("local"):
-        raise Unmeasured(f"[안 잼] {provider} 는 로컬 CLI 갈래라 이 프로브 밖이다")
-    # 키를 읽는 손은 이름이 갈린다 — 밑줄을 붙여 두는 저장소가 있어(`_env_token`) 선언이
-    #   좌표를 든다. `--key` 를 준 판은 애초에 안 부르므로, 그 손이 없는 저장소도 키를 손으로
-    #   주면 그대로 돈다.
-    try:
-        token = key or get("env_token")(row["key_group"])
-    except Missing as why:
-        raise Unmeasured(f"[안 잼] 키를 읽는 손을 못 찾았다 — {why}") from why
-    if not token:
-        names = gateway._KEY_ENV.get(row["key_group"]) or ()
-        raise Unmeasured("[안 잼] 키가 없다 — " + (
-            f"`--key` 로 주거나 환경변수 {' · '.join(names)} 를 둔다" if names else
-            f"`--key` 로 준다. `{row['key_group']}` 묶음은 환경변수를 안 읽는다"))
-    return gateway.creds(provider=provider, token=token, **kw)
-
-
 def _first_of(contract):
-    for pid, row in gateway._GATEWAY.items():
-        if row["contract"] == contract and not row.get("local"):
-            return pid
-    raise Unmeasured(f"[안 잼] 표에 {contract} 계약의 갈래가 없다")
+    pid = first_lane(contract)
+    if pid is None:
+        raise Unmeasured(f"[안 잼] 표에 {contract} 계약의 갈래가 없다")
+    return pid
 
 
 def _call(c, system, ask):
@@ -142,7 +117,7 @@ def ratio(path, contracts, key):
     print(f"[①] 환산비 — 검체 {path} · {len(text):,}자")
     for contract in contracts:
         pid = _first_of(contract)
-        c = _creds(pid, key, max_tokens=16)
+        c = live_creds(pid, key, max_tokens=16)
         _, stop, u, _, secs, _ = _call(c, [text], ASK)
         if not u:
             unmeasured(f"① 환산비 {pid}", "씀씀이가 안 왔다 — 게이트웨이가 안 실었다")
@@ -158,7 +133,7 @@ def ratio(path, contracts, key):
 # ---------- ② 층 셋의 캐시 ----------
 def cache_layers(provider, key):
     pid = provider or _first_of(gateway.CONTRACT_ANTHROPIC)
-    c = _creds(pid, key, max_tokens=16)
+    c = live_creds(pid, key, max_tokens=16)
     if c.contract != gateway.CONTRACT_ANTHROPIC:
         raise Unmeasured(f"[안 잼] {pid} 는 anthropic 계약이 아니다 — 표를 우리가 다는 계약만 잰다")
     # 층마다 글이 달라야 한다 — 같으면 둘째 층이 첫 층으로 오인된다. 번호를 박아 가른다.
@@ -200,7 +175,7 @@ def cache_layers(provider, key):
 # ---------- ③ 생각 조각 ----------
 def thoughts(provider, key):
     pid = provider or _first_of(gateway.CONTRACT_GEMINI)
-    c = _creds(pid, key)
+    c = live_creds(pid, key)
     if c.contract != gateway.CONTRACT_GEMINI:
         raise Unmeasured(f"[안 잼] {pid} 는 gemini 계약이 아니다")
     ask = ("다음 셋을 풀고 풀이를 각각 두 문장으로 적어라 — 17×23, 1부터 40까지의 합, "

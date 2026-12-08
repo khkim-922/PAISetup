@@ -74,9 +74,9 @@ def _int(name, default, kind=int):
         return kind(default)
 
 
-def _flag(name):
-    """켬·끔 손잡이 — 환경은 `"1"`, 넘긴 값은 참·거짓도 받는다."""
-    raw = _env(name, "")
+def _flag(name, default=""):
+    """켬·끔 손잡이 — 환경은 `"1"`, 넘긴 값은 참·거짓도 받는다. 안 정했을 때의 값은 `default`."""
+    raw = _env(name, default)
     return raw is True or raw == "1"
 
 
@@ -244,7 +244,7 @@ def _lanes():
                           #   자리가 같은 수명으로 돈다.
                           "betas": _CACHE_BETAS},
         # 내 키로 Gemini — 구글 직결. 회사 갈래와 **같은 계약**이라 코드가 하나다.
-        # 첫 항이 기본이다 — 무료 키는 pro 미리보기의 할당량이 0 이라(429 · 2026-09-05 실측) flash 가 앞이다.
+        # 첫 항이 기본이다 — 무료 키는 pro 미리보기의 할당량이 없어 flash 가 앞이다.
         "gemini":    {"url": GEMINI_API_BASE_URL,
                       "models": ("gemini-3.7-flash", "gemini-3.1-pro-preview"),
                       "site": SITE_OUTSIDE, "label": "내 키로 Gemini",
@@ -298,7 +298,7 @@ def _settle():
     `_FAULT` 를 새로 채운다. 세우지 않는다 — 틀린 값은 `_FAULT` 에 남고 `creds` · `configure` 가 올린다.
     같은 손잡이를 두 번 읽으면 둘째가 조용히 이기므로, 손잡이 하나는 여기 한 줄이다.
     """
-    global LOGS_DIR, CACHE_TTL, _CACHE_BETAS, GATEWAY_BASE_URL, ANTHROPIC_API_BASE_URL, GEMINI_API_BASE_URL
+    global LOGS_DIR, CACHE_TTL, CACHE_TTL_EXTENDED, _CACHE_BETAS, GATEWAY_BASE_URL, ANTHROPIC_API_BASE_URL, GEMINI_API_BASE_URL
     global DEFAULT_PROVIDER, SITES, SITES_ALLOWED, REACH_TIMEOUT_S, CLI_AUTH_TIMEOUT_S
     global WALL_MAX_TOKENS, TIMEOUT_S, MAX_CONTINUE, MAX_ENVELOPE_CHARS, DRY_RUN_FORCED
     global GEMINI_THOUGHTS, GEMINI_THINK_TOKENS
@@ -320,7 +320,9 @@ def _settle():
     # 안 싣는다. 128K 낱말은 아직 안 쟀다(같은 문서 「아직 안 잰 것」 절) — 흘려지면 상한은 옛 값이다.
     # 갈래마다 무엇을 싣나는 갈래 표의 `betas` 칸이 든다.
     CACHE_TTL = _env("CACHE_TTL", "1h")
-    _CACHE_BETAS = (CACHE_TTL_BETA,) if CACHE_TTL and CACHE_TTL != "5m" else ()
+    # 「수명이 늘었나」는 여기서 한 번 판정하고 `providers._cache_ctl` 도 이것을 읽는다.
+    CACHE_TTL_EXTENDED = bool(CACHE_TTL and CACHE_TTL != "5m")
+    _CACHE_BETAS = (CACHE_TTL_BETA,) if CACHE_TTL_EXTENDED else ()
 
     # --- 바닥 주소 — **주소도 변수로 연다.** 개발·운영 게이트웨이와 루프백 프록시를 갈아 끼울 때
     # 코드를 안 고친다. 비우면 지금 주소다.
@@ -431,17 +433,14 @@ def _settle():
     # ⚠ **가장 낮은 벽이 사내 GPT 다.** Claude 갈래 넷(`claude-opus-5`·`4.7`·`sonnet-4.6`·
     #   `sonnet-5`)은 1,000,000토큰이고, `gpt-5.6-sol` 의 922,000토큰이 그보다 낮다(값의 출처는
     #   atelier `config.MAX_ENVELOPE_CHARS` 곁말 — 같은 게이트웨이·같은 모델 이름이다).
-    # ⚠ **환산비는 계약마다 다르고, 조이는 자는 「벽 × 비」가 가장 작은 모델이다** — 사내 실측
-    #   2026-09-09(`_check/live_probe.py ratio` · 한국어 산문 19,591자 · `_check/log/live-probe.log`):
-    #     anthropic(claude-opus-5) 1.26 자/토큰 · openai(gpt-5.6-sol) 2.06 · gemini 2.08
-    #   가장 낮은 벽은 GPT(922,000)지만 비가 2.06 이라 1.9M자까지 서고, Claude 는 벽이 1,000,000
-    #   이어도 비가 1.26 이라 **1.26M자에서 먼저 닿는다.** 되짚는 식은 「가장 낮은 벽 × 가장 낮은
-    #   비」가 아니라 **모델마다 벽 × 그 모델의 비를 내어 가장 작은 것**이다. 씨앗의 900,000 은 그
-    #   1.26M 아래에 남는 값이고, 그래서 그대로 둔다 — 낮게 틀리는 것이 안전하다.
-    # ⚠ **결이 다르면 비가 다르다** — 위 셋은 한국어 산문의 것이다. HTML·KB 가 섞인 봉투는 아뜰리에
-    #   표본 아홉이 1.17~2.09 였다. 제 봉투의 결로 다시 잰다 — 프로브가 파일을 받는다.
+    # ⚠ **환산비는 계약마다 다르고, 조이는 자는 「벽 × 비」가 가장 작은 모델이다** — 비는 한국어 산문으로
+    #   쟀고 수치는 README 「안 잰 자리」 표가 든다. 되짚는 식은 「가장 낮은 벽 × 가장 낮은 비」가 아니라
+    #   **모델마다 벽 × 그 모델의 비를 내어 가장 작은 것**이다. 씨앗의 900,000 은 그 아래에 남는 값이고,
+    #   그래서 그대로 둔다 — 낮게 틀리는 것이 안전하다.
+    # ⚠ **결이 다르면 비가 다르다** — 위 비는 한국어 산문의 것이다. HTML·KB 가 섞인 봉투는 넓게 흔들린다.
+    #   제 봉투의 결로 다시 잰다 — 프로브가 파일을 받는다.
     # ⚠ **안 쟀다.** ① 사내 게이트웨이가 모델 벽보다 **먼저** 세우는 입력 상한이 있나(사내 PC 몫)
-    #   ② `gpt-5.6-terra`·gemini 셋·CLI 별칭 셋의 입력 한도 — gemini 는 비(2.08)만 있고 벽이 없다.
+    #   ② `gpt-5.6-terra`·gemini 셋·CLI 별칭 셋의 입력 한도 — gemini 는 비만 있고 벽이 없다.
     MAX_ENVELOPE_CHARS = _int("MAX_ENVELOPE_CHARS", "900000")
 
     # 요청이 키를 실어 와도, 서버 토큰이 있어도 안 보낸다 — 봉투 명세만 돌려준다.
@@ -478,8 +477,7 @@ def _settle():
     # ⚠ **상한을 걸 일이 생기면 `thinkingBudget` 이 아니라 `thinkingLevel` 이다**(gemini 3 ·
     #   low·medium·high). 저쪽은 하위호환 낱말이고 **둘을 같이 실으면 400** 이다. 그리고 이
     #   게이트웨이는 모르는 낱말을 조용히 삼키므로 그 낱말은 쓰기 전에 따로 재야 한다.
-    raw = _env("GEMINI_THOUGHTS", "1")
-    GEMINI_THOUGHTS = raw is True or raw == "1"
+    GEMINI_THOUGHTS = _flag("GEMINI_THOUGHTS", "1")
     # --- gemini 는 **생각 몫이 `maxOutputTokens` 안에 든다** — 사내 게이트웨이에서 상한 2,500 인 문이
     # `out=71 think=2401` 에서 잘린다. 답 크기에 이 몫을 더해 싣는다
     # (`providers._gm_envelope`). 켜고 끄는 것과 무관하다 — 끈 판에도 생각은 같은 만큼 한다.
@@ -862,7 +860,7 @@ def creds(provider=None, token=None, model=None, max_tokens=None):
         provider, token, model = DEFAULT_PROVIDER, "", None
     row = _GATEWAY[provider]
     model = model or row["models"][0]
-    cap = _MODEL_MAX_TOKENS.get(model, _UNKNOWN_MAX_TOKENS)
+    cap = model_cap(model)
     if row["site"] == SITE_POSCO:
         # 벽 안쪽으로 — 절단이 계약으로 오게(`WALL_MAX_TOKENS` 곁말)
         cap = min(cap, WALL_MAX_TOKENS)

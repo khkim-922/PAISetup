@@ -58,6 +58,14 @@ function Get-WordPageBound {
     return @{ Page = $Page; Start = $from; End = [Math]::Max($from, $to) }
 }
 
+function Format-WordOutlineText {
+    <# 읽을 글 맨 위의 목차 — 쪽 수 · 머리말과 그 쪽(사람이 보는 워드 레이아웃의 쪽 — 벗긴 패키지는 쪽을 안 싣는다). 조회(문서) #>
+    param($Doc, [int]$Count, [int[]]$Pages = @(), [bool]$Converted)
+    $out = [System.Text.StringBuilder]::new()
+    Add-WordOutline -Out $out -Count $Count -Heads @(Get-WordOutline $Doc) -Pages $Pages -Converted $Converted
+    return $out.ToString()
+}
+
 function Read-WordOutline {
     <# 워드 · PDF 문서 하나의 구조 한 장을 내는 걸음을 엮는다 — (PDF 면 안내창 값 확인) 열기(글자 파일로 연 판은 거기서 던진다) → 쪽 수 →
        머리말 → 목차 짓기 → 온 글 받기(글로 짓지 않는다 — 비었나에만 쓴다) → 닫기. 「글 밖」은 안 센다 — 글을 받은 부름의 셈이다.
@@ -69,10 +77,8 @@ function Read-WordOutline {
     $doc = $session.Document
     try {
         $count = Get-WordPageCount -Doc $doc
-        $out = [System.Text.StringBuilder]::new()
-        Add-WordOutline -Out $out -Count $count -Heads @(Get-WordOutline $doc) -Converted $isPdf
         $body = [string]$doc.Content.Text
-        return @{ Text = $out.ToString(); Pages = $count; Empty = (Test-TextEmpty -Text $body); Converted = $isPdf }
+        return @{ Text = (Format-WordOutlineText -Doc $doc -Count $count -Converted $isPdf); Pages = $count; Empty = (Test-TextEmpty -Text $body); Converted = $isPdf }
     } finally {
         Close-OwnedDocument $session
     }

@@ -1,5 +1,5 @@
-"""보고 창 손의 입구 명령(`window.py` · `ticks.py` · `prefs.py`)이 함께 쓰는 바탕 — 인자 규칙(사람 없는 실행이 연 명령의 꼴 `--dir "<사용자 폴더>"`을
-지킨다) · `--help` 의 「프로그램이 부르는 문」 절 · 멈춘 까닭 · 사람에게 할 말 내기."""
+"""이 스킬의 명령들이 함께 쓰는 명령줄의 바탕 — 인자 규칙(`Once` — 사람 없는 실행이 연 명령의 꼴 `--dir "<사용자 폴더>"`을 지킨다) · `--help` 의
+「프로그램이 부르는 문」 절 · 멈춘 까닭(`Stop`) · 사람에게 할 말 내기(`say`) · 곁의 명령이 낸 끝 줄 읽기(`end_line`)."""
 
 from __future__ import annotations
 
@@ -31,3 +31,8 @@ def say(lines: list[str]) -> None:
     """사람에게 할 말을 줄마다 표준 출력에 낸다."""
     for line in lines:
         print(line)
+
+
+def end_line(out: str) -> str:
+    """곁의 명령이 낸 출력의 끝 줄 — 마지막의 빈칸 아닌 줄(앞뒤 빈칸을 걷는다). 없으면 빈 글."""
+    return next((x.strip() for x in reversed(out.splitlines()) if x.strip()), "")

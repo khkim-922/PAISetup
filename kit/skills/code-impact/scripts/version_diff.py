@@ -7,8 +7,12 @@
 """
 import json
 import sys
+from pathlib import Path
 
-CALL_RELATIONS = {"calls", "indirect_call"}
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # -I 로 돌면 이 폴더가 sys.path 에 없다 — 곁의 graph_shape 를 싣는다
+
+from graph_shape import CALL_RELATIONS  # noqa: E402
+
 SAMPLE = 15
 
 

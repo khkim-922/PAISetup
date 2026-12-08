@@ -14,8 +14,8 @@ Codex 가 적는 훅 신뢰(`[hooks.state]`)와 폴더 신뢰(`[projects.*]`), �
 틀의 글자로 갈고(같은 줄의 주석은 둔다), 없으면 틀의 꼴(표 머리 · 키 글자 · 값 글자)로 더한다. 뜻이 같으면 글꼴이 달라도
 안 건드린다. 줄끝(CRLF) · BOM 은 원본을 따른다.
 ⚠ **`[hooks]` 는 안 맞춘다** — 이벤트 배열에는 사람 훅이 섞이고 Codex 의 신뢰 열쇠가 그 자리 번호라, 병합 규칙의 진본인
-  곁의 `codex-hook-install.py` 가 든다(설치기가 이 손 뒤에 부른다). 틀의 훅 블록은 그 병합기의 예시와 같다 — 그 병합기의
-  검사가 잰다.
+  곁의 `codex-hook-install.py` 가 든다(설치기가 이 손 뒤에 부른다). 틀의 훅 블록은 그 병합기의 예시와 같다 — 곁의 병합기를 틀에
+  돌려 고칠 것이 없는지 `check-codex-config-merge.py` 가 잰다.
 ⚠ **틀이 더는 안 드는 키는 안 걷는다** — 사람이 둔 키와 가를 기록이 없다.
 
 **뜻으로 재고 나서만 쓴다.** 원본과 결과를 둘 다 TOML 로 읽어, 결과가 「원본 + 틀의 자리마다 틀의 값」과 뜻이 같을 때만
@@ -192,11 +192,8 @@ def template_leaves(template_text):
     return leaves
 
 
-def merge(config_text, template_text):
-    """`(새 글, 고쳤나, 맞춘 자리)`. 못 알아보는 꼴 · 뜻 어긋남이면 Fail — 그때는 아무것도 안 쓴다."""
-    if tomllib is None:
-        raise Fail('config', 'tomllib 이 없다 — 파이썬 3.11 이상이 든다')
-    leaves = template_leaves(template_text.lstrip(M.BOM))
+def parse_config(config_text):
+    """설정 글 → `(BOM 이 있었나, BOM 뗀 글, 줄끝, TOML 로 읽은 표)`. TOML 로 못 읽으면 Fail — 그때는 아무것도 안 쓴다."""
     bom = config_text.startswith(M.BOM)
     text = config_text[1:] if bom else config_text
     nl = '\r\n' if '\r\n' in text else '\n'
@@ -204,6 +201,15 @@ def merge(config_text, template_text):
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         raise Fail('config', f'설정을 TOML 로 못 읽는다 — 안 건드린다({exc})') from exc
+    return bom, text, nl, data
+
+
+def merge(config_text, template_text):
+    """`(새 글, 고쳤나, 맞춘 자리)`. 못 알아보는 꼴 · 뜻 어긋남이면 Fail — 그때는 아무것도 안 쓴다."""
+    if tomllib is None:
+        raise Fail('config', 'tomllib 이 없다 — 파이썬 3.11 이상이 든다')
+    leaves = template_leaves(template_text.lstrip(M.BOM))
+    bom, text, nl, data = parse_config(config_text)
 
     found, keys, tables, arrays = {}, [], [], []
     insert_at = {}             # 표마다 새 대입을 끼울 자리 — 그 표의 마지막 대입 뒤(대입이 없으면 머리 줄 뒤)
@@ -302,13 +308,7 @@ def remove_provider(config_text, template_text):
     if tomllib is None:
         raise Fail('config', 'tomllib 이 없다 — 파이썬 3.11 이상이 든다')
     name, ours, windows = provider_of(template_text.lstrip(M.BOM))
-    bom = config_text.startswith(M.BOM)
-    text = config_text[1:] if bom else config_text
-    nl = '\r\n' if '\r\n' in text else '\n'
-    try:
-        data = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as exc:
-        raise Fail('config', f'설정을 TOML 로 못 읽는다 — 안 건드린다({exc})') from exc
+    bom, text, nl, data = parse_config(config_text)
 
     select, table = (SELECT_KEY,), (PROVIDERS_TABLE, name)
     gone, kept = [], []

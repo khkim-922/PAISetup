@@ -2,7 +2,7 @@
 
 **왜 있나.** 그림의 값은 바이트가 아니라 가로×세로고(28×28 패치 하나가 토큰 하나), 상류 천장 위의
 픽셀은 어차피 깎여 값이 0 이다. 규범이 「찍을 때 치수를 고른다」고 적어도 그 줄은 찍는 순간에
-안 떠오른다 — 안 골라도 아무 데서도 안 걸리는 조용한 부재였다(claude-config #73). 이 문이 그
+안 떠오른다 — 안 골라도 아무 데서도 안 걸리는 조용한 부재였다. 이 문이 그
 순간에 판단과 무관하게 건다.
 
 세 길을 든다 — 픽셀이 **생기기 전**인가 **이미 있나**, 그리고 사람이 쥔 손이 무엇인가로 갈린다:
@@ -29,7 +29,7 @@
    문이 없는 것과 문이 잘못 잠긴 것은 다른 사고고, 뒤엣것이 더 비싸다. 머리 읽기는 그림 파일을 여는 길만 읽는다 — 그 부품만
    없는 씨앗에서는 그 길만 「못 쟀다」고, 스크린샷 · PDF 길은 눈금으로 그대로 선다.
 ⚠ **PIL 을 안 든다** — 치수는 파일 머리에서 읽는다(PNG · JPEG · GIF · WebP — 씨앗의 머리 읽기도 표준 라이브러리뿐이다).
-   줄이는 손은 PIL 이 드는데 그건 모델이 부르는 자리다(#72). PDF 도 표준 라이브러리로만 읽는다(`re` · `zlib`) — poppler 가 없는 PC 는
+   줄이는 손은 PIL 이 드는데 그건 모델이 부르는 자리다. PDF 도 표준 라이브러리로만 읽는다(`re` · `zlib`) — poppler 가 없는 PC 는
    Read 가 애초에 PDF 를 못 여니 문이 그것을 바랄 까닭이 없다.
 ⚠ **PDF 의 dpi 는 Read 구현이 든다** — 곁말은 「그 dpi 로 그린다면」으로 대고, 값의 출처와 다시 읽는 법은 `READ_PDF_DPI`
    곁이 든다. `pages` 없이 연 PDF 는 Claude Code 판과 모델에 따라 통째(document — 상류가 페이지를 그리고 그 해상도는
@@ -51,7 +51,7 @@
 껍데기는 그 값으로 「해석기가 안 떴다」와 「몸통이 죽었다」를 가른다. Codex 는 곁의 `codex-image-gate.py` 가 이 파일을 제
 프로세스 안에서 싣고 `main()` 을 부른다.
 **심는 손은 갈 곳 표의 손(`tool-homes.py`) 하나다** — 껍데기 머리말(events · var · matcher)대로, Claude 를 고른
-PC 에만, 이긴 층(설정 저장소가 있으면 개인 층)의 hooks 폴더를 가리키는 한 줄을 심는다(결정 0112).
+PC 에만, 이긴 층(설정 저장소가 있으면 개인 층)의 hooks 폴더를 가리키는 한 줄을 심는다.
 
 **곁말 띠는 막지 않는다** — 눈금 밖 · 천장 안의 그림은 대개 일부러 크게 본 읽기(긴 화면 통째 · 작은 글자의 문서 쪽)고, 같은 치수의
 되풀이도 한 일감에 몰린다. 막으면 그런 읽기마다 도구 한 번이 더 들어 아끼는 값보다 비싸다 — 판정은 곁말로 넘기고 고르는 것은 모델이다.
@@ -356,6 +356,23 @@ def pdf_gate(path, pages_arg, v):
     return emit(context=ctx)
 
 
+def screen_metrics():
+    """DPI 를 깨우고 잰 `(주 화면, 가상 화면)` 치수 — 윈도우만 · 못 재면 None. 가상 화면은 여러 모니터를 합친 것이다."""
+    if sys.platform != 'win32':
+        return None
+    try:
+        import ctypes  # noqa: PLC0415
+        u = ctypes.windll.user32
+        try:
+            u.SetProcessDPIAware()
+        except Exception:  # noqa: BLE001
+            pass
+        # 0·1 주 화면 · 78·79 가상 화면
+        return (u.GetSystemMetrics(0), u.GetSystemMetrics(1)), (u.GetSystemMetrics(78), u.GetSystemMetrics(79))
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def screen_sizes():
     """이 PC 화면 전체의 치수들 — 주 화면과 가상 화면(여러 모니터를 합친 것). 윈도우만 · 못 재면 빈 집합.
 
@@ -369,20 +386,8 @@ def screen_sizes():
             if m:
                 out.add((int(m.group(1)), int(m.group(2))))
         return out
-    if sys.platform != 'win32':
-        return set()
-    try:
-        import ctypes  # noqa: PLC0415
-        u = ctypes.windll.user32
-        try:
-            u.SetProcessDPIAware()
-        except Exception:  # noqa: BLE001
-            pass
-        # 0·1 주 화면 · 78·79 가상 화면
-        return {s for s in ((u.GetSystemMetrics(0), u.GetSystemMetrics(1)),
-                            (u.GetSystemMetrics(78), u.GetSystemMetrics(79))) if s[0] and s[1]}
-    except Exception:  # noqa: BLE001
-        return set()
+    got = screen_metrics()
+    return {size for size in got if size[0] and size[1]} if got else set()
 
 
 def whole_screen_note(path, size, vdir):
@@ -391,8 +396,8 @@ def whole_screen_note(path, size, vdir):
     ⚠ **왜 있나.** 화면 전체를 찍은 그림은 **맨 위에 보이는 픽셀**이다. 보려던 창이 다른 창 뒤에
     있으면 앞 창이 찍히고, 캡처를 막는 창(VDI 클라이언트 등)은 대체 그림으로 찍힌다. 새 창은 사람이
     쓰던 창의 초점을 못 뺏어 뒤에 뜨는 것이 흔한데, 그 빈 자리를 「창이 안 떴다 · 글씨가 없다」로
-    읽으면 멀쩡한 것을 고치러 간다(실측 2026-09-25 — 떠서 글씨를 흘리던 콘솔이 앞 창에 가려 전체
-    캡처에 없었다). 그 교훈은 **그림을 여는 순간에만** 쓸모가 있어 이 문이 든다.
+    읽으면 멀쩡한 것을 고치러 간다(앞 창에 가린 콘솔이 전체 캡처에 없는 꼴).
+    이 앎은 **그림을 여는 순간에만** 쓸모가 있어 이 문이 든다.
     ⚠ **치수가 화면과 똑같을 때만 붙인다** — 줄인 그림은 비율만 같아 슬라이드 같은 16:9 그림과 안
     갈린다. 원본을 여는 첫 순간(대개 천장 밖이라 막히는 그 자리)에 한 번 뜨면 된다.
     """
@@ -408,18 +413,8 @@ def whole_screen_note(path, size, vdir):
 
 def screen_long_edge():
     """주 화면의 긴 변 — 윈도우만 잰다(ctypes · 표준 라이브러리). 못 재면 None."""
-    if sys.platform != 'win32':
-        return None
-    try:
-        import ctypes  # noqa: PLC0415
-        u = ctypes.windll.user32
-        try:
-            u.SetProcessDPIAware()
-        except Exception:  # noqa: BLE001
-            pass
-        return max(u.GetSystemMetrics(0), u.GetSystemMetrics(1)) or None
-    except Exception:  # noqa: BLE001
-        return None
+    got = screen_metrics()
+    return (max(got[0]) or None) if got else None
 
 
 # ── 판정 ─────────────────────────────────────────────────────────────────────────
@@ -435,7 +430,6 @@ def shots_without_scale(name, inp):
     `viewport`(브라우저 스크린샷 · 패널 뷰포트라 화면 치수와 무관) · `zoom`(region 크기가 기준).
     """
     out = []
-    browser = '__computer-use__' not in name
     if name.endswith('__screenshot'):
         if _no_scale(inp):
             out.append(('screenshot', 'screen'))
@@ -455,7 +449,6 @@ def shots_without_scale(name, inp):
         for i, a in enumerate(inp.get('actions') or []):
             if (a or {}).get('action') in ('screenshot', 'zoom') and _no_scale(a):
                 out.append(('actions[%d] %s' % (i, a['action']), 'zoom' if a['action'] == 'zoom' else 'screen'))
-    del browser
     return out
 
 
@@ -463,7 +456,7 @@ HINT_SCREENS = (3440, 1920)   # 주 화면을 못 쟀을 때 보기로 대는 �
 
 
 def scale_hints(kinds, v):
-    """갈래마다 맞는 힌트 — 주 화면 치수는 computer-use 스크린샷에만 맞다(리뷰 2026-09-22)."""
+    """갈래마다 맞는 힌트 — 주 화면 치수는 computer-use 스크린샷에만 맞다."""
     def scale(edge):
         """긴 변 `edge` 인 화면을 눈금에 맞추는 scale — 키우지는 않는다."""
         return min(1.0, v.MAX_EDGE / edge)

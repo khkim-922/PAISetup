@@ -256,7 +256,7 @@ def collect(folder: pathlib.Path, prefs: P.Prefs) -> tuple[int, str]:
     try:
         latest = latest_brief(folder)
         with E.window(window_of(latest)) as page:
-            ticks, waiting, undo = waiting_marks(page.read())
+            ticks, waiting, undo = waiting_marks(page.read(M.HAND_KEYS))
             if not waiting and not undo:
                 return EXIT_OK, NOTHING_NEW.format(n=len(ticks), latest=latest)
             text = brief_text(latest)

@@ -10,7 +10,7 @@ Codex 는 PATH 의 `codex.cmd` · `codex` 에서 찾고, `--codex` 가 그 자�
 **왜 있나.** 병합기(`codex-hook-install.py`)가 배선을 세워도 Codex 는 사람이 검토해 신뢰한 사용자 훅만 돌린다 —
 대화형 시작에서는 신뢰를 묻지만 `codex exec` 는 신뢰 안 된 훅을 **말없이** 건너뛴다(codex-rs
 `hooks/src/engine/discovery.rs` 의 「켜졌고 managed 이거나 trusted 일 때만 싣는다」). 그래서 설치기의 끝 검증은 설정의 글자가
-아니라 Codex 가 읽은 신뢰 상태를 재야 하고, Codex 를 고른 설치는 그 신뢰까지 적어야 고른 기능이 선다(결정 0106).
+아니라 Codex 가 읽은 신뢰 상태를 재야 하고, Codex 를 고른 설치는 그 신뢰까지 적어야 고른 기능이 선다.
 
 **어디에 묻고 어디로 쓰나.** 신뢰를 적는 문서화된 CLI 는 없다. Codex 의 TUI 가 「Trust all」에서 보내는 것을 같은 통로로
 보낸다(codex-rs `tui/src/hooks_rpc.rs` 의 `write_hook_trusts`) — stdio `codex app-server`(실험 단계 API):
@@ -50,7 +50,7 @@ Codex 가 내는 `command` 는 이 기계의 실효 명령(윈도면 `commandWin
                                         종류 = example · merger · write · version-conflict · verify (그 밖은 예외 이름)
 
 **폴더 신뢰(projects).** Codex 는 연 자리의 git 뿌리를 `[projects.'<자리>'] trust_level` 에서 찾아, 없으면 신뢰를 묻는다.
-받은 저장소 뿌리마다 `trust_level = "trusted"` 를 적는다. 찾는 손이 둘이라 윈도에서는 열쇠도 두 벌이다(결정 0121):
+받은 저장소 뿌리마다 `trust_level = "trusted"` 를 적는다. 찾는 손이 둘이라 윈도에서는 열쇠도 두 벌이다:
   - 본체(CLI · VS Code 확장) — 소문자 · 역슬래시(Codex 가 프로젝트 층을 막을 때 「이 자리를 신뢰로 더하라」고 대는 꼴).
     본체는 역슬래시 열쇠를 대소문자 없이 맞추고 `/` 로 적힌 열쇠는 안 맞춘다 — 서 있나도 그 규칙으로 가린다.
   - 데스크탑 앱 — 폴더 선택기가 준 디스크 철자를 철자 그대로 찾는다(데스크탑 26.1007.2314.0 의 폴더 동의 `confirm` 이
@@ -103,7 +103,8 @@ except ImportError:   # 3.10 이하 — 예시를 못 읽으므로 분모가 안
     tomllib = None
 
 MERGER_FILE = 'codex-hook-install.py'   # 우리 훅 판정의 진본 — 이 파일 곁에 같이 실린다
-# 첫 기동은 느린 VDI 에서 node · 백신 검사가 겹친다(이 PC 0.162.1 실측: 기동 0.2 초 · 호출 0.1 초 미만)
+BASE_FILE = 'plant-base.py'             # 심기 도우미들의 바탕 — 떠 있나 · 기록 읽기 · 옆에 쓰고 옮기기. 이 파일 곁에 같이 실린다
+# 첫 기동은 느린 VDI 에서 node · 백신 검사가 겹친다
 INIT_TIMEOUT_SEC = 120
 CALL_TIMEOUT_SEC = 60
 EXIT_GRACE_SEC = 10   # 표준입력을 닫은 뒤 스스로 끝나기를 기다리는 시간 — 넘으면 자식까지 끊는다
@@ -182,6 +183,18 @@ def load_merger():
     except (OSError, SyntaxError, ImportError) as exc:
         raise error('merger', f'{path}: {exc}') from exc
     return mod
+
+
+def load_base():
+    path = pathlib.Path(__file__).resolve().with_name(BASE_FILE)
+    sys.dont_write_bytecode = True   # 씨앗 자리는 거울로 깔린다 — 캐시를 흘리지 않는다
+    spec = importlib.util.spec_from_file_location('plant_base', path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+BASE = load_base()
 
 
 def count_ours(merger, data):
@@ -565,7 +578,7 @@ def plant_projects(paths, home, codex=None, start=True):
     elif not start:
         raise unmeasured('tomllib', '파이썬 3.11 미만이라 설정 파일로 못 가린다')
     cmd = codex_command(codex)
-    # Codex 는 `CODEX_HOME` 이 가리키는 폴더가 없으면 안 뜬다(0.162.1 실측) — 처음 켤 때 제가 짓는 `~/.codex` 를 먼저 짓는다
+    # Codex 는 `CODEX_HOME` 이 가리키는 폴더가 없으면 안 뜬다 — 처음 켤 때 제가 짓는 `~/.codex` 를 먼저 짓는다
     try:
         os.makedirs(home, exist_ok=True)
     except OSError as exc:
@@ -606,54 +619,20 @@ DESKTOP_SEEN = '.paisetup-desktop-projects.json'
 LOCAL_PROJECTS, PROJECT_ORDER, ROOT_PATHS = 'local-projects', 'project-order', 'rootPaths'
 DESKTOP_PACKAGE_DIR, DESKTOP_EXE = '\\openai.codex_', '\\app\\chatgpt.exe'   # 데스크탑 실행 파일 자리 — 소문자로 견준다.
 #   ChatGPT 데스크탑과 실행 파일 이름이 같아 꾸러미 폴더로 가른다. 같은 꾸러미의 샌드박스 서비스는 늘 돌아 데스크탑이 아니다
-PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-PID_SLOTS, IMAGE_CHARS = 8192, 32768
 DP_HAVE, DP_NOW, DP_GONE = 'listed', 'listed-now', 'removed-by-user'
 DP_OFF, DP_NEVER, DP_RUNNING = 'not-windows', 'desktop-never-ran', 'desktop-running'
 DP_UNKNOWN, DP_RECORD = 'running-unknown', 'record-unreadable'
 
 
-def read_seen_list(path):
-    """우리 기록(글 목록) — 없으면 빈 것. 못 읽거나 글 목록이 아니면 None 이다(부르는 쪽이 미룬다)."""
-    try:
-        with open(path, encoding='utf-8') as f:
-            got = json.load(f)
-    except FileNotFoundError:
-        return set()
-    except (OSError, ValueError):   # 잠겼다 · 폴더다 · 깨졌다
-        return None
-    return set(got) if isinstance(got, list) and all(isinstance(s, str) for s in got) else None
+def is_desktop_image(image):
+    """실행 파일 경로가 Codex 데스크탑의 것인가 — 꾸러미 폴더 + 실행 파일 이름(소문자로 견준다)."""
+    image = image.lower()
+    return DESKTOP_PACKAGE_DIR in image and image.endswith(DESKTOP_EXE)
 
 
 def desktop_running():
-    """Codex 데스크탑이 떠 있나 — 윈도 밖은 None. 프로세스마다 실행 파일 경로를 묻는다(같은 사용자의 것만 열린다)."""
-    if os.name != 'nt':
-        return None
-    import ctypes
-    from ctypes import wintypes
-    psapi, k32 = ctypes.WinDLL('psapi'), ctypes.WinDLL('kernel32')
-    k32.OpenProcess.restype = wintypes.HANDLE
-    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-    k32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
-                                               ctypes.POINTER(wintypes.DWORD))
-    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
-    pids, got = (wintypes.DWORD * PID_SLOTS)(), wintypes.DWORD()
-    if not psapi.EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(got)):
-        return None
-    buf = ctypes.create_unicode_buffer(IMAGE_CHARS)
-    for pid in pids[:got.value // ctypes.sizeof(wintypes.DWORD)]:
-        h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-        if not h:
-            continue
-        try:
-            n = wintypes.DWORD(IMAGE_CHARS)
-            if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
-                image = buf.value.lower()
-                if DESKTOP_PACKAGE_DIR in image and image.endswith(DESKTOP_EXE):
-                    return True
-        finally:
-            k32.CloseHandle(h)
-    return False
+    """Codex 데스크탑이 떠 있나 — 윈도 밖은 None."""
+    return BASE.any_process_image(is_desktop_image)
 
 
 def compact_json(obj):
@@ -689,16 +668,7 @@ def read_desktop_state(text):
 
 def write_compact_json(path, obj):
     """데스크탑이 제 상태 파일을 쓰는 꼴(`compact_json`)로 옆에 쓰고 옮긴다."""
-    d = os.path.dirname(path)
-    fd, tmp = tempfile.mkstemp(dir=d, prefix='.paisetup-', suffix='.tmp')
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8', newline='') as f:
-            f.write(compact_json(obj))
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
+    BASE.replace_into(os.path.dirname(path), path, compact_json(obj))
 
 
 def plant_desktop_projects(paths, home, running=desktop_running):
@@ -719,7 +689,7 @@ def plant_desktop_projects(paths, home, running=desktop_running):
     if up:
         return [], DP_RUNNING
     seen_path = os.path.join(home, DESKTOP_SEEN)
-    seen = read_seen_list(seen_path)
+    seen = BASE.read_seen_list(seen_path)
     if seen is None:
         return [], DP_RECORD
     try:
@@ -770,7 +740,7 @@ def plant_desktop_projects(paths, home, running=desktop_running):
 #   마치기 전에는 `read-only` 다. 앱이 그 칸에 쓰는 때는 사람이 고를 때와, 로그인 뒤 샌드박스 설정을 마칠 때(`auto` — 「승인 요청」 ·
 #   지금 값과 상관없이 덮는다) 둘이다(데스크탑 26.1007 번들 · 결정 0127 「Codex 데스크탑의 기본 권한」).
 # ⚠ **로컬 호스트의 그 한 칸만 「나 대신 승인」으로 쓴다 — 지금 값이 무엇이든**(없음 · `auto` · 그 밖). 앱이 적은 값과 사람이 고른 값이
-#   글자로 안 갈리고, 이 칸은 이 기능 하나만 든다(사용자 결정 2026-10-14). 기록은 안 남긴다 — 설치마다 다시 쓴다.
+#   글자로 안 갈리고, 이 칸은 이 기능 하나만 든다. 기록은 안 남긴다 — 설치마다 다시 쓴다.
 # ⚠ **상태 파일이 없으면 안 짓는다** — 지으면 앱이 첫 실행 준비를 건너뛰고, 심은 값도 로그인 뒤 샌드박스 설정이 덮는다.
 # ⚠ **떠 있으면 안 쓴다** — 앱은 그 파일을 다시 안 읽고 저장 때마다 제 기억을 통째로 써, 그 사이 적은 것이 사라진다.
 # ⚠ **그 칸 밖의 바이트는 그대로다** — 앱이 쓰는 꼴(`JSON.stringify` — 공백 없는 한 줄)로 되짜 원래 글과 같을 때만 쓴다. 다르면 안 쓰고
@@ -827,6 +797,40 @@ def plant_desktop_agent_mode(home, running=desktop_running):
     return DM_NOW, None
 
 
+def run_projects(args):
+    """projects — 저장소 뿌리마다 Codex 폴더 신뢰를 적고 `CODEX_HOME=` · `PROJECT=` 줄을 낸다."""
+    states, shown = plant_projects(args.paths, codex_home(args.codex_home), args.codex)
+    if shown:
+        print(f'CODEX_HOME={shown}')
+    for key, state in states:
+        print(f'PROJECT={key}|{state}')
+    return 0
+
+
+def run_status_trust(args):
+    """status · trust — app-server 에 물어 우리 훅의 신뢰를 재거나(`trust` 면 적고) 보고한다."""
+    merger = load_merger()
+    expected = expected_count(merger, args.example)
+    print(f'EXPECTED={expected}')
+    home = codex_home(args.codex_home)
+    with app_server(codex_command(args.codex), home) as (srv, init, cwd):
+        if init.get('codexHome'):   # 「안 실림」의 까닭은 Codex 가 실제로 읽은 홈에서 가린다
+            home = str(init['codexHome'])
+            print(f'CODEX_HOME={home}')
+        if args.mode == 'status':
+            report(merger, list_ours(merger, srv, cwd), expected, home)
+            return 0
+        written, after = trust(merger, srv, cwd)
+        now = {h['key']: h for h in after}
+        confirmed = [now[h['key']] for h in written if now.get(h['key'], {}).get('trustStatus') == 'trusted']
+        for h in confirmed:
+            print(f'TRUSTED_NOW={event_label(h)}|{h.get("matcher") or ""}|{h.get("command", "")}')
+        report(merger, after, expected, home)
+        if len(confirmed) != len(written):
+            raise error('verify', f'{len(written) - len(confirmed)} 개가 적은 뒤에도 trusted 로 안 읽힌다')
+        return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('mode', choices=('status', 'trust', 'projects'))
@@ -840,33 +844,7 @@ def main():
     if args.mode != 'projects' and (not args.example or args.paths):
         ap.error(f'{args.mode} 는 --example 을 받고 저장소 뿌리는 안 받는다')
     try:
-        if args.mode == 'projects':
-            states, shown = plant_projects(args.paths, codex_home(args.codex_home), args.codex)
-            if shown:
-                print(f'CODEX_HOME={shown}')
-            for key, state in states:
-                print(f'PROJECT={key}|{state}')
-            return 0
-        merger = load_merger()
-        expected = expected_count(merger, args.example)
-        print(f'EXPECTED={expected}')
-        home = codex_home(args.codex_home)
-        with app_server(codex_command(args.codex), home) as (srv, init, cwd):
-            if init.get('codexHome'):   # 「안 실림」의 까닭은 Codex 가 실제로 읽은 홈에서 가린다
-                home = str(init['codexHome'])
-                print(f'CODEX_HOME={home}')
-            if args.mode == 'status':
-                report(merger, list_ours(merger, srv, cwd), expected, home)
-                return 0
-            written, after = trust(merger, srv, cwd)
-            now = {h['key']: h for h in after}
-            confirmed = [now[h['key']] for h in written if now.get(h['key'], {}).get('trustStatus') == 'trusted']
-            for h in confirmed:
-                print(f'TRUSTED_NOW={event_label(h)}|{h.get("matcher") or ""}|{h.get("command", "")}')
-            report(merger, after, expected, home)
-            if len(confirmed) != len(written):
-                raise error('verify', f'{len(written) - len(confirmed)} 개가 적은 뒤에도 trusted 로 안 읽힌다')
-            return 0
+        return run_projects(args) if args.mode == 'projects' else run_status_trust(args)
     except Stop as s:
         print(s.line)
         return s.code

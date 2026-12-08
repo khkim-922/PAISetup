@@ -12,10 +12,10 @@ from urllib.parse import unquote
 from control import Control, row_with
 from rules import rules_of
 from sweep_base import Field
-from tool_base import SKIPPED, Finding, Mirror, call, find_exe, mirror, once
+from tool_base import SKIPPED, Finding, Mirror, call, find_exe, mirror
 
 NAME = "biome"
-INSTALL = "npm install -g @biomejs/biome"  # 이 PC 에 없을 때 깔 명령 — 훑기가 INSTALL 줄로 대고, 깔지는 사람이 고른다
+INSTALL = "npm install -g @biomejs/biome"
 CONFIG = "biome.json"     # 임시 마당 뿌리에 둔다 — 고리 규칙은 설정이 선 프로젝트 뿌리 아래만 훑는다
 # github 꼴 보고 한 줄 — ::warning title=lint/<묶음>/<규칙>,file=<URL 꼴 경로>,line=..,endLine=..,col=..::<말>. 읽지 못한 파일은
 # title=parse 다
@@ -32,7 +32,7 @@ def config(rules: list[str]) -> dict:
             "linter": {"enabled": True, "rules": {"preset": "none", **groups}}}
 
 
-def _run(fld: Field) -> list[Finding]:
+def run(fld: Field) -> list[Finding]:
     """대상 JS 가 든 임시 마당에 biome 를 한 번 — 없으면 ``Absent``."""
     exe = find_exe("biome")
     if not any(p.suffix in (".js", ".mjs") for p in fld.targets):
@@ -47,26 +47,19 @@ def _run(fld: Field) -> list[Finding]:
 
 
 def parse(stdout: str, m: Mirror) -> list[Finding]:
-    """biome 의 github 꼴 보고 줄 → 찾은 것 — 자리는 URL 꼴이라 풀어 되돌린다. 읽지 못한 파일(파싱 오류)은 그 파일 하나에
-    ``biome:skipped`` 한 줄."""
-    out, unread = [], set()
+    """biome 의 github 꼴 보고 줄 → 찾은 것 — 자리는 URL 꼴이라 풀어 되돌린다. 읽지 못한 파일(파싱 오류)은 ``biome:skipped`` 로 다 낸다(파일마다
+    한 줄로 거르는 것은 받는 쪽이다)."""
+    out = []
     for raw in stdout.splitlines():
         hit = LINE.match(raw)
         path = m.back(unquote(hit["file"])) if hit else None
         if path is None:
             continue
         if hit["parse"]:
-            if path not in unread:
-                unread.add(path)
-                out.append(Finding(path, int(hit["line"]), f"{NAME}:{SKIPPED}", hit["text"].strip()))
+            out.append(Finding(path, int(hit["line"]), f"{NAME}:{SKIPPED}", hit["text"].strip()))
             continue
         out.append(Finding(path, int(hit["line"]), f"{NAME}:{hit['rule']}", hit["text"].strip(), int(hit["end"])))
     return out
-
-
-def findings(fld: Field) -> list[Finding]:
-    """biome 가 찾은 것 — 한 판에 한 번 돈다."""
-    return once(fld, NAME, _run)
 
 
 CONTROLS = {

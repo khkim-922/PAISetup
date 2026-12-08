@@ -344,8 +344,8 @@ def resumable(main, name, need_session=True):
         raise Refused(f'트리가 없다 — {tree}. 이미 거뒀으면 새 레인으로 띄운다')
     record = read_record(tree)
     if common.pid_alive(record.get('pid')):
-        raise Refused(f'레인이 아직 돈다(러너 pid {record["pid"]}) — 도는 레인에는 피어 세션 {TREE_PREFIX}{name} 에 SendMessage 로 '
-                      '보내고, 이어 묻기는 끝 줄이 난 뒤에 한다')
+        raise Refused(f'레인이 아직 돈다(러너 pid {record["pid"]}) — 도는 레인에는 말을 보탤 수 없다(SendMessage 는 받기가 보류된 채 '
+                      '만료된다). 봉투를 고치려면 레인을 멈추고 새 레인으로 띄우고, 이어 묻기는 끝 줄이 난 뒤에 한다')
     if need_session and not record.get('session'):
         raise Refused('레인 기록에 대화 id 가 없다 — 앞 판이 대화를 세우기 전에 멈췄다. 새 레인으로 띄운다')
     return tree, record
@@ -454,8 +454,7 @@ def launch(cmd, tree, env, prompt, out, timeout):
 def started_line(tree, record, out):
     """띄우자마자 표준 출력에 찍을 시작 줄 — 트리 · 가지 · 출발점 · 결제 · 피어 세션 이름 · 끝 줄이 설 자리."""
     return (f'{FOOTER} 떴다 · 트리 {tree} · 가지 {record["branch"]} · 출발 {record["base_sha"][:8]} · 결제 {record["billing"]} · '
-            f'피어 세션 {TREE_PREFIX}{record["name"]} — 도는 동안 부모 Claude 세션은 ListAgents 에서 이 이름을 찾아 SendMessage 로 '
-            f'고침을 보낼 수 있다 · 끝 줄은 {out}')
+            f'피어 세션 {TREE_PREFIX}{record["name"]} · 끝 줄은 {out}')
 
 
 def footer_cells(facts, name, denied_names, out):
@@ -479,36 +478,32 @@ def save_result(out, facts):
 def run(a):
     out = os.path.abspath(a.out)
     with contextlib.ExitStack() as stack:
-        return run_lane(a, out, stack)
-
-
-def run_lane(a, out, stack):
-    tree, record, env, head, prompt, effort = prepare(a, stack)
-    print(started_line(tree, record, out), flush=True)
-    started = time.monotonic()
-    cmd = head + lane_argv(record['name'], record['model'], effort, record['budget'],
-                           record.get('session') if a.resume else None,
-                           local_argv() if record['billing'] == 'local' else ())
-    waited, rc, err_text = launch(cmd, tree, env, prompt, out, a.timeout)
-    elapsed = int(time.monotonic() - started)
-    result = common.claude_result(common.read_jsonl(out + RAW_SUFFIX))
-    judged, reason = judge(result, rc, err_text, record['billing'])
-    status = waited or judged
-    session = result['session'] or result['started_session']   # 결과 없이 끊긴 판도 시작 줄의 id 로 잇는다
-    close_record(tree, record, session, out, result['text'])
-    commits, dirty = tree_state(tree, record['base_sha'])
-    # local 결제의 비용 칸은 비운다 — CLI 는 모르는 모델 이름에도 어떤 단가를 대어 셈해, 치르지 않은 돈이 찍힌다
-    cost = None if record['billing'] == 'local' else result['cost']
-    facts = {'status': status, 'reason': reason, 'rc': rc, 'elapsed_sec': elapsed, 'billing': record['billing'],
-             'auth': result['auth'], 'cost_usd': cost, 'model': result['model'], 'turns': result['turns'],
-             'session': session, 'denials': result['denials'], 'commits': commits, 'dirty': dirty,
-             'tree': str(tree), 'branch': record['branch'], 'base_sha': record['base_sha']}
-    save_result(out, facts)
-    footer = common.footer_line(FOOTER, FOOTER_FIELDS, status, footer_cells(facts, record['name'], result['denied_names'], out))
-    # 날 출력은 성공에도 남긴다(끝 줄 result= 가 가리킨다) — 곁 파일은 안 넘긴다
-    common.write_answer(out, status, result['text'], footer, common.wrap_up(status, reason, err_text))
-    print(footer, flush=True)
-    return EXIT[status]
+        tree, record, env, head, prompt, effort = prepare(a, stack)
+        print(started_line(tree, record, out), flush=True)
+        started = time.monotonic()
+        cmd = head + lane_argv(record['name'], record['model'], effort, record['budget'],
+                               record.get('session') if a.resume else None,
+                               local_argv() if record['billing'] == 'local' else ())
+        waited, rc, err_text = launch(cmd, tree, env, prompt, out, a.timeout)
+        elapsed = int(time.monotonic() - started)
+        result = common.claude_result(common.read_jsonl(out + RAW_SUFFIX))
+        judged, reason = judge(result, rc, err_text, record['billing'])
+        status = waited or judged
+        session = result['session'] or result['started_session']   # 결과 없이 끊긴 판도 시작 줄의 id 로 잇는다
+        close_record(tree, record, session, out, result['text'])
+        commits, dirty = tree_state(tree, record['base_sha'])
+        # local 결제의 비용 칸은 비운다 — CLI 는 모르는 모델 이름에도 어떤 단가를 대어 셈해, 치르지 않은 돈이 찍힌다
+        cost = None if record['billing'] == 'local' else result['cost']
+        facts = {'status': status, 'reason': reason, 'rc': rc, 'elapsed_sec': elapsed, 'billing': record['billing'],
+                 'auth': result['auth'], 'cost_usd': cost, 'model': result['model'], 'turns': result['turns'],
+                 'session': session, 'denials': result['denials'], 'commits': commits, 'dirty': dirty,
+                 'tree': str(tree), 'branch': record['branch'], 'base_sha': record['base_sha']}
+        save_result(out, facts)
+        footer = common.footer_line(FOOTER, FOOTER_FIELDS, status, footer_cells(facts, record['name'], result['denied_names'], out))
+        # 날 출력은 성공에도 남긴다(끝 줄 result= 가 가리킨다) — 곁 파일은 안 넘긴다
+        common.write_answer(out, status, result['text'], footer, common.wrap_up(status, reason, err_text))
+        print(footer, flush=True)
+        return EXIT[status]
 
 
 def build_parser():
@@ -541,8 +536,8 @@ def help_epilog():
         f'  본 사본의 --base 에서 트리 {"/".join(common.HARNESS_TREES)}/{TREE_PREFIX}<이름> 과 가지 {BRANCH_PREFIX}<이름> 을 세우고 그 트리에서 claude -p 를 띄운다.',
         '  권한은 자동 모드(분류기가 가르고 .claude/ 아래 편집도 선다) · 묻는 창은 아무도 안 받아 묻는 대신 거절된다(끝 줄 denied=).',
         f'  셸 · 편집 · 스킬 · 홈 규범 · 사용자 설정 · 훅은 대화형 세션과 같이 실린다. {" ".join(PUSH_BAN[1:])} 는 막는다 — 트리 밖으로 나가는 상태는 부모 몫이다.',
-        '  표준 출력: 띄우자마자 시작 줄(트리 · 가지 · 피어 세션 이름), 끝나면 끝 줄. 도는 동안 같은 PC 의 Claude 세션에는 피어 세션',
-        f'  {TREE_PREFIX}<이름> 으로 보여 SendMessage 로 고침을 보낼 수 있다.',
+        '  표준 출력: 띄우자마자 시작 줄(트리 · 가지 · 피어 세션 이름), 끝나면 끝 줄. 도는 레인에는 말을 보탤 수 없다 — SendMessage 는',
+        '  받기가 보류된 채 만료된다. 봉투나 원본이 바뀌었으면 레인을 멈추고 고친 봉투로 다시 띄운다.',
         '',
         '결제:',
         '  subscription(기본)  Claude CLI 가 제 설정으로 붙는다 — 사외는 claude 로그인(구독 한도), 사내는 그 자리의 게이트웨이 값.',

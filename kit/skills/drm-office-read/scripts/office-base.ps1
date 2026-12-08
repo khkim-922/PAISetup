@@ -48,6 +48,7 @@ $UNREADABLE_HEAD, $SCAN_SHOT_NAME, $OUTLINE_HEAD = $answerShape.unreadable_head,
 # 읽을 글의 꼴이 바뀌면 answer.json 에서 올린다 — 문서함 손도 같은 값으로 제 남긴 글의 낡음을 가른다
 $KEPT_TEXT_FORMAT = [int]$answerShape.text_format
 if ($KEPT_TEXT_FORMAT -lt 1) { throw "답의 꼴에 text_format 이 없다: $ANSWER_FILE — 스킬 drm-office-read 를 다시 깐다" }
+$KEPT_FORMAT_TAIL = " · 꼴 $KEPT_TEXT_FORMAT"          # 남긴 파일 둘째 줄의 끝 — 쓰는 쪽(Write-KeptFile)과 읽는 쪽(Test-StaleText)이 같은 글자를 쓴다
 # 앱 → 벗긴 평문 파일의 확장자 — 문서함 손이 같은 값으로 -OutDir 의 곁 파일을 고른다
 $PLAIN_EXT = @{}
 if ($answerShape.plain_ext) { foreach ($pair in $answerShape.plain_ext.PSObject.Properties) { $PLAIN_EXT[$pair.Name] = [string]$pair.Value } }
@@ -95,6 +96,19 @@ function Test-RpcGone($Exception) {
     return $false
 }
 
+function Assert-WordDocument($Document) {
+    <# 워드가 연 것이 문서인가 — 워드는 못 알아본 파일(감긴 봉투 · 변환 못 한 PDF)을 오류 없이 글자 파일로 주워 담는다. 워드가 제가 무엇으로
+       읽었나 적어 두는 SaveFormat 이 글자 파일 꼴($WD_TEXTISH_FORMATS)이면 「못 열었다」 표지($OPEN_FAILED_KEY)를 달아 던진다 — 성공으로
+       세면 봉투의 바이트가 글 · 평문 파일로 나간다. 못 읽으면 문서로 본다(던지지 않는다) #>
+    $format = $null
+    try { $format = [int]$Document.SaveFormat } catch { return }
+    if ($WD_TEXTISH_FORMATS -contains $format) {
+        $failure = [System.InvalidOperationException]::new("워드가 문서로 못 열고 글자 파일로 주워 담았다(SaveFormat $format) — 성공으로 세지 않는다")
+        $failure.Data[$OPEN_FAILED_KEY] = $true
+        throw $failure
+    }
+}
+
 function Open-ReadOnlyWord {
     <# 워드 문서(PDF 포함)를 읽기 전용으로 연다 — 경로 · ConfirmConversions=$false · ReadOnly=$true, -OffRecent 면 AddToRecentFiles=$false
        까지. 워드가 문서로 못 열고 글자 파일로 주워 담았으면(Assert-WordDocument) 제가 연 그것을 닫고 「못 열었다」 표지로 던진다 —
@@ -110,7 +124,7 @@ function Open-ReadOnlyWord {
 function Open-ReadOnlyBook {
     <# 통합문서를 읽기 전용으로 연다 — 경로 · UpdateLinks=0 · ReadOnly=$true. 엑셀 #>
     param($App, [string]$LiteralPath)
-    return (Open-ReadDocument -Kind 'Excel' -Collection $App.Workbooks -Open { $App.Workbooks.Open($LiteralPath, 0, $true) })
+    return (Open-ReadDocument -Kind 'Excel' -Collection $App.Workbooks -Open { $App.Workbooks.Open($LiteralPath, $XL_NO_LINK_UPDATE, $true) })
 }
 
 function Open-ReadOnlyDeck {
@@ -433,17 +447,11 @@ function Close-OfficeApps {
     [GC]::Collect()
     [GC]::WaitForPendingFinalizers()
 
-    $quitPids = @{}                        # Quit 한 앱의, 이 판이 띄운 PID → 프로세스 이름
+    $quitPids = @{}                        # Quit 한 앱의, 이 판이 띄운 PID → 앱 이름
     foreach ($entry in @($SpawnedPids.GetEnumerator())) {
-        if ($quitOf[[string]$entry.Value]) { $quitPids[[int]$entry.Key] = $PROCESS_OF[[string]$entry.Value] }
+        if ($quitOf[[string]$entry.Value]) { $quitPids[[int]$entry.Key] = [string]$entry.Value }
     }
-    # 그 PID 가 아직 그 앱인가 — 끝난 PID 를 다른 프로세스가 물려받았으면 이름이 다르다
-    $alive = {
-        @($quitPids.Keys | Where-Object {
-            $left = Get-Process -Id $_ -ErrorAction SilentlyContinue
-            $left -and $left.ProcessName -eq $quitPids[$_]
-        })
-    }
+    $alive = { @($quitPids.Keys | Where-Object { Test-SpawnedAlive -Id $_ -AppName $quitPids[$_] }) }
     $watch = [Diagnostics.Stopwatch]::StartNew()
     while (@(& $alive).Count -gt 0 -and $watch.ElapsedMilliseconds -lt $OFFICE_EXIT_WAIT_MS) {
         Start-Sleep -Milliseconds $OFFICE_EXIT_POLL_MS
@@ -454,8 +462,7 @@ function Close-OfficeApps {
         $keptAlive = $false                # Quit 을 안 한 앱의 프로세스가 살아 있나 — 앱을 못 받은 판(인자가 빈 판)도 여기 걸려 안 끝낸다
         foreach ($entry in @($SpawnedPids.GetEnumerator())) {
             if ($quitOf[[string]$entry.Value]) { continue }
-            $left = Get-Process -Id ([int]$entry.Key) -ErrorAction SilentlyContinue
-            if ($left -and $left.ProcessName -eq $PROCESS_OF[[string]$entry.Value]) { $keptAlive = $true }
+            if (Test-SpawnedAlive -Id ([int]$entry.Key) -AppName ([string]$entry.Value)) { $keptAlive = $true }
         }
         if ($keptAlive -and -not (Set-OfficeJobKill -Job $Job -On $false)) {
             Write-Warning 'Job 의 끝내기 규칙을 못 껐다 — 살려 둔 앱이 이 프로세스와 함께 끝날 수 있다'
@@ -691,14 +698,10 @@ function Initialize-Clipboard {
     <# Win32 클립보드를 직접 여는 C# 형(DrmClipboard)을 짓는다 — 이미 있으면 안 짓는다(한 프로세스에서 여러 번 부르는 쪽이 있다).
        WinForms Clipboard 는 STA 를 요구하고 EMF 를 못 꺼낸다. 형 짓기(이 프로세스 안) #>
     if ('DrmClipboard' -as [type]) { return }
-    Add-Type -AssemblyName System.Drawing
-    Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
+    Add-Type -TypeDefinition @"
 using System;
-using System.Drawing;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
-// Win32 로 직접 연다 — WinForms Clipboard 는 STA 를 요구하고 EMF 를 못 꺼낸다.
 public static class DrmClipboard {
     const uint CF_ENHMETAFILE = 14;
     [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr owner);
@@ -727,7 +730,6 @@ public static class DrmClipboard {
             return bits;
         } finally { CloseClipboard(); }
     }
-    const uint CF_BITMAP = 2;
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterClipboardFormat(string name);
     [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr memory);
     [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr memory);
@@ -746,31 +748,6 @@ public static class DrmClipboard {
                 Marshal.Copy(at, bytes, 0, size);
                 return bytes;
             } finally { GlobalUnlock(memory); }
-        } finally { CloseClipboard(); }
-    }
-    // 그림 도형을 복사한 뒤의 클립보드 그림 — PNG(오피스가 올리는 등록 형식) 먼저, 없거나 못 풀면 비트맵. 둘 다 없으면 null 이고
-    // 부르는 쪽이 메타파일로 간다. 형식 하나를 못 풀어도 다음 형식으로 간다 — 감긴 문서의 PNG 를 못 푸는 PC 가 있다(상류의 난간)
-    public static Bitmap Picture() {
-        if (!Open()) return null;
-        try {
-            try {
-                IntPtr memory = GetClipboardData(RegisterClipboardFormat("PNG"));
-                int size = memory == IntPtr.Zero ? 0 : (int)GlobalSize(memory).ToUInt64();
-                IntPtr at = size > 0 ? GlobalLock(memory) : IntPtr.Zero;
-                if (at != IntPtr.Zero) {
-                    try {
-                        byte[] bytes = new byte[size];
-                        Marshal.Copy(at, bytes, 0, size);
-                        using (MemoryStream stream = new MemoryStream(bytes))
-                        using (Bitmap read = new Bitmap(stream)) return new Bitmap(read);
-                    } finally { GlobalUnlock(memory); }
-                }
-            } catch { }
-            try {
-                IntPtr handle = GetClipboardData(CF_BITMAP);
-                if (handle != IntPtr.Zero) return Image.FromHbitmap(handle);
-            } catch { }
-            return null;
         } finally { CloseClipboard(); }
     }
 }

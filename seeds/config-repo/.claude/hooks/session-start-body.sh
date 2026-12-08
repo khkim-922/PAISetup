@@ -169,8 +169,9 @@ fi
 }
 relaunch_logged "$@"
 
-#region 라이브러리 — 흐름이 부르는 함수는 다 여기 선다. 정의만 있고 도는 문장은 없다
+#region 라이브러리 — 흐름이 부르는 함수는 다 여기 선다. 정의와, 정의가 기대는 처음 값 · 배열 선언만 둔다
 #   함수가 읽는 전역 값(상태 파일 자리 · 처음 값)은 흐름이 세운다 — 함수는 불릴 때 그 값을 읽는다
+PIP_NET_TIMEOUT_S=15; PIP_NET_RETRIES=1   # pip · uv 가 망을 기다리는 값 — 막힌 망에서 물러나기 전에 무는 만큼(두 도구가 같다)
 
 _migrate_name() {   # $1 옛 이름 · $2 새 이름
   [ -e "$1" ] || return 0
@@ -236,8 +237,13 @@ decl_prime() {
   return 0
 }
 
-# _decl_pick <파일> <절> <키…> — 키마다 값을 `_dpv[번째]` 에 둔다(0 부터 · 없는 키는 칸이 비어 있지 않고 아예 없다) · 늘 0
-_decl_pick() {
+# ── 절 하나의 키 여럿을 한 번에 — 값을 `_dpv[번째]` 에 둔다(0 부터 · 없는 키 · 없는 파일은 빈 칸) · 늘 0 ──
+#    프로브 · 판 검사 · 진단이 한 도구의 키 여럿을 물을 때 `decl_get` 을 키마다 부르지 않고 이것 하나로 묻는다. 명령 치환
+#    없이 부른 셸에서 돈다 — 도구마다 몇 번씩 도는 자리라, 조회마다 서브셸 fork 를 띄우면 맨바닥 VDI 에서 진단 한 판이 그
+#    fork 로 수 초를 쓴다. 부른 자는 다음 조회 전에 `_dpv` 를 제 변수로 옮긴다 — 다음 조회가 덮는다.
+#    키 목록은 부르는 자가 제 자리에서 댄다 — 선언의 낱말을 이 함수가 들면 그 목록이 손사본이 되어 키가 늘 때 조용히 낡는다.
+decl_pick_v() {  # decl_pick_v <파일> <절> <키…>
+  [ -f "$1" ] || { _dpv=(); return 0; }
   _dps="$2"; _decl_lines "$1"; shift 2
   _dpv=(); _dpleft=$#; _dpin=0
   [ "$_dpleft" -gt 0 ] || return 0
@@ -277,7 +283,7 @@ decl_sections() {  # decl_sections <파일> — 절 이름을 파일 차례로 �
     case "$_dsl" in '['*) ;; *) continue ;; esac
     _dst="${_dsl%"${_dsl##*[![:space:]]}"}"
     case "$_dst" in '['?*']') ;; *) continue ;; esac
-    _dst="${_dst#[}"; _dst="${_dst%]}"
+    _dst="${_dst#?}"; _dst="${_dst%?}"
     case "$_dst" in *']'*) continue ;; esac
     _dsl="${_dsl//[][]/}"; printf '%s\n' "${_dsl%"${_dsl##*[![:space:]]}"}"
   done
@@ -285,19 +291,17 @@ decl_sections() {  # decl_sections <파일> — 절 이름을 파일 차례로 �
 }
 
 decl_get() {  # decl_get <파일> <절> <키> — 값 한 줄 · 키가 없거나 파일이 없으면 빈 출력
-  [ -f "$1" ] || return 0
-  _decl_pick "$1" "$2" "$3"
+  decl_pick_v "$1" "$2" "$3"
   [ -z "${_dpv[0]+x}" ] || printf '%s\n' "${_dpv[0]}"
   return 0
 }
 
-. "$_body_dir/session-start/decl-pick-v.sh"
 . "$_body_dir/session-start/path-catchup.sh"
 . "$_body_dir/session-start/probe-tool.sh"
 . "$_body_dir/session-start/ps-module.sh"
 # ── 묶어 묻기 — import 로 재는 갈래 셋(`python-importable` · `machine-python-importable` · `node-resolvable`)을 해석기마다 한 번에 ──
 #    진단은 도구마다 해석기를 하나씩 띄운다 — 맨바닥 VDI 는 프로세스 하나가 몇 초라 저장소마다 그 물음이 진단 몫의 큰 덩이다
-#    (PAISetup #69). 진단 단계 머리에서 한 번 묻고(`probe_batch`) 답을 `_PB` 에 둔다 — `probe_tool` 이 답을 먼저 본다.
+#   진단 단계 머리에서 한 번 묻고(`probe_batch`) 답을 `_PB` 에 둔다 — `probe_tool` 이 답을 먼저 본다.
 #    진단은 깔지 않으므로 그동안 답이 안 낡는다. 설치 걸음은 깔기 앞뒤로 답이 바뀌므로 묶음을 안 쓴다(그때는 `_PB_ON` 이 비었다).
 #    한 해석기 안에서 모듈마다 따로 import 하고, 하나가 던져도 나머지는 묻는다. 해석기가 끝 표지까지 못 갔으면(죽었다) 그
 #    해석기의 답을 하나도 안 두고, 하나씩 띄우는 본래 길이 잰다.
@@ -322,8 +326,8 @@ _pb_store() {  # _pb_store <갈래> <해석기의 답> <물은 모듈…> — �
   case "$_pbo" in *"@@probe-done"*) ;; *) return 0 ;; esac
   for _pbm in "$@"; do
     case "$_NL$_pbo$_NL" in
-      *"${_NL}@@probe-ok $_pbm${_NL}"*) _PB[$_pbk:$_pbm]=0 ;;
-      *) _PB[$_pbk:$_pbm]=1 ;;
+      *"${_NL}@@probe-ok $_pbm${_NL}"*) _PB["$_pbk:$_pbm"]=0 ;;
+      *) _PB["$_pbk:$_pbm"]=1 ;;
     esac
   done
   return 0
@@ -501,10 +505,10 @@ tool_version_latest() {  # tool_version_latest <선언파일> <이름> — 받�
     #   wheel 이 있는 판부터 묻는다 — 설치가 그 판을 고르므로(`PIP_PREFER_BINARY`) 받을 판도 그것이다. wheel 이 아예 없는
     #   패키지는 그 물음이 비어 소스 판을 묻는다.
     pip-user)
-      _vlv="$("$PC_PY" -m pip index versions "$_vlp" --only-binary=:all: --disable-pip-version-check --timeout 15 \
-              --retries 1 2>/dev/null | ver_first)"
-      [ -n "$_vlv" ] || _vlv="$("$PC_PY" -m pip index versions "$_vlp" --disable-pip-version-check --timeout 15 \
-              --retries 1 2>/dev/null | ver_first)"
+      _vlv="$("$PC_PY" -m pip index versions "$_vlp" --only-binary=:all: --disable-pip-version-check --timeout "$PIP_NET_TIMEOUT_S" \
+              --retries "$PIP_NET_RETRIES" 2>/dev/null | ver_first)"
+      [ -n "$_vlv" ] || _vlv="$("$PC_PY" -m pip index versions "$_vlp" --disable-pip-version-check --timeout "$PIP_NET_TIMEOUT_S" \
+              --retries "$PIP_NET_RETRIES" 2>/dev/null | ver_first)"
       printf '%s\n' "$_vlv" ;;
     powershell-module) ps_module_latest "$_vlp" ;;
     github-release-binary)
@@ -715,6 +719,94 @@ EOF
   return 0
 }
 
+# push_seed_dirs <선언파일> — 홈 씨앗 폴더(`deploy.seeds.conf` 가 든 목록)를 홈에 민다 · 견주기 판이면 다른 것을 `HOME_STALE` 에 적는다.
+#   읽는 값 `CONFIG_ROOT` · `HOME_SYNC` · `PUSH_ONLY` · 쓰는 값 `HOME_STALE` · `HOME_UNMEASURED` · `PC_WIDE_FAIL`.
+#   추적 파일 목록을 git 이 못 대 하나도 못 밀었으면 1 · 아니면 0
+push_seed_dirs() {
+  _seeds_conf="$1"
+  # 사내 환경 문서와 씨앗 — 세션마다 민다. 진본은 이 저장소이고 스킬 · 형제 저장소 문서가 홈 좌표를 가리키며, 홈을
+  #   진본으로 믿는 검사(`borrowed_check`)도 있다 — 홈 사본을 사람이 부르는 deploy.ps1 만 갱신하면 커밋이 쌓이는 만큼 홈만
+  #   낡고, 그 검사는 낡은 판과 견준 초록을 낸다(부재보다 나쁘다).
+  # 어느 폴더를 미나는 선언(`$CONFIG_ROOT/deploy.seeds.conf`)이 든다 — deploy.ps1 이 같은 줄을 읽고, `seeds/config-repo` 를
+  #   일부러 안 미는 까닭도 그 머리말이 든다. 어떻게 미나(이 저장소가 추적하는 파일만 · 덮어쓰기만)는 deploy.ps1 의 같은 칸
+  #   (`Get-SeedColumn`)과 같은 뜻이고,
+  #   미는 폴더에서 홈에만 남은 파일은 여기서 안 지운다 — 원본 이력으로 걷는 손은 deploy.ps1 씨앗 칸 하나다(손을 둘 두면 걷는 규칙이
+  #   갈린다). 표에서 뺀 폴더만은 여기서도 걷는다(`_retire_seeds` — deploy.ps1 을 안 부르는 PC · 컨테이너에도 낡은 손이 남지 않게).
+  #   무엇을 안 미나는 git 이 든다(`.gitignore`) — 제외 목록을 따로 두지 않는다. 선언이 없는 저장소를
+  #   위한 후퇴 목록은 없다 — 그 저장소는 위 문에서 끝난다. 목록을 여기 한 벌 더 두면 그것이 곧 손사본이다.
+  # 미는 파일은 그 폴더에서 이 저장소가 추적하는 파일이다(`git ls-files`) — git 이 무시하는 런타임 기록(저장소 안에서 돌린 프록시의
+  #   `proxy.log` · `*.pid`)은 안 가고, 홈의 같은 이름 파일(도는 프록시의 살아 있는 기록)도 안 덮는다. 씨앗이 폴더를 지므로
+  #   (`seeds/gateway/app` · `_check/log`) 추적 목록의 뿌리 상대 경로 그대로 옮긴다. 목록은 낱개 문까지 가는 첫 폴더에서 폴더를 다
+  #   아울러 한 번 묻는다(프로세스 하나) — 폴더 문이 다 「같다」를 내거나 바뀐 것만 보는 판의 목록이 씨앗 폴더를 안 건드리면 안 묻는다.
+  #   못 물으면 하나도 안 민다 — 무엇이 남의 것인지 모른 채 밀면 남의 파일을 덮는다. 밀기 판이면 열쇠를 안 적게 해 다음 세션이 다시
+  #   보고 판 줄도 안 적는다(안 민 판을 「깔렸다」로 적으면 판 줄을 믿는 검사가 낡은 홈과 견준다). 견주기 판이면 못 잰 것으로
+  #   `HOME_UNMEASURED` 에 적는다 — 「다른 것이 없다」로 세면 부르는 쪽이 「같다」로 읽는다.
+  # 문은 셋이다. 열쇠(`pc_wide_key`)가 먼저 서서, 홈이 같은 판으로 이미 맞춰졌으면 이 함수가 아예 안 불리고 그 뒤 바뀐
+  #   것만 있으면 폴더 문을 건너뛰고 낱개 문이 `PUSH_ONLY` 목록 밖을 넘긴다 — 폴더 문이 도는 것은 열쇠를 못 믿는 판(표식이
+  #   없다 · 판이 저장소에 없다 · 오래됐다)과 열쇠를 안 보는 설치 갈래뿐이다. 폴더 문은 폴더 한 벌을 `diff` 로 견주어 같으면
+  #   고리를 통째로 아끼고, 낱개 문(`_push_file`)은 폴더 문이 「다르다」를 낼 때 정말 다른 파일만 남긴다. 정상 상태의
+  #   홈은 이미 같다 — 밀 것이 없는데 매 세션 파일마다 프로세스를 띄우면 그 비용이 곧 이 칸을 걷어내자는 말이 된다.
+  #   deploy.ps1 도 파일마다 해시를 견주어 같으면 복사 계획에서 뺀다 — 여기는 그 견줌을 폴더 단위로 한 벌 할 뿐이다.
+  # 홈에만 남은 파일(이름이 바뀐 씨앗의 옛 사본 · 프록시의 기록)이나 저장소에만 있는 무시 파일이 있으면 `diff -rq` 가 그것도
+  #   「다르다」로 세어 그 폴더는 매 세션 폴더 문을 못 지난다 — 그래도 낱개 문이 받아 실제로 밀리는 파일은 없다(느려지는 값은
+  #   추적 목록 묻기 하나와 고리다 — 고리는 셸 안에서 돌아 프로세스를 안 띄운다). 산문을 읽어 「홈에만 있음」 줄만 걸러내려 들지 않는다: 그 문구는 로케일이 든다.
+  _seed_dirs="$(awk '{ sub(/#.*/, ""); sub(/^[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); if (length) print }' "$_seeds_conf")"
+  _seed_files=""; _seed_list=""   # 추적 목록 — 빈 값 = 아직 안 물었다 · ok · fail
+  for _sd in $_seed_dirs; do
+    [ -d "$CONFIG_ROOT/$_sd" ] || continue
+    # 바뀐 것만 보는 판은 폴더를 안 견준다 — 목록이 곧 밀 후보라 그 폴더 아래 줄이 없으면 넘기고, 있으면 낱개 문이 목록 밖을
+    #   넘긴다(폴더 견주기는 느린 파일시스템에서 폴더마다 초 단위다).
+    if [ -n "$PUSH_ONLY" ]; then
+      case "$PUSH_ONLY" in *"$_NL$_sd/"*) ;; *) continue ;; esac
+    else
+      diff -rq -x __pycache__ "$CONFIG_ROOT/$_sd" "$HOME/.claude/$_sd" >/dev/null 2>&1 && continue
+    fi
+    if [ -z "$_seed_list" ]; then
+      # shellcheck disable=SC2086 # 폴더 목록을 낱말로 편다(위 고리와 같은 가름)
+      if _seed_files="$(git -C "$CONFIG_ROOT" -c core.quotepath=false ls-files -- $_seed_dirs 2>/dev/null)"; then
+        _seed_list=ok
+      else
+        _seed_list=fail
+      fi
+    fi
+    [ "$_seed_list" = ok ] || break
+    # ⚠ 파이프로 먹이지 않는다 — 고리가 하위 셸에서 돌면 견주기 판의 `HOME_STALE` 이 밖으로 안 나온다.
+    while IFS= read -r _sr; do
+      case "$_sr" in "$_sd"/*) _push_file "$CONFIG_ROOT/$_sr" "$HOME/.claude/$_sr" ;; esac
+    done <<EOF
+$_seed_files
+EOF
+  done
+  if [ "$_seed_list" = fail ]; then
+    if [ "$HOME_SYNC" = check ]; then
+      HOME_UNMEASURED="$HOME_UNMEASURED${HOME_UNMEASURED:+ · }씨앗 · 사내 환경 문서 (추적 파일을 git 이 못 댔다: git -C $CONFIG_ROOT ls-files)"
+      return 1
+    fi
+    PC_WIDE_FAIL=1
+    echo "$PROJECT_NAME: ⚠ 씨앗 · 사내 환경 문서를 홈에 안 밀었다 — 추적 파일을 git 이 못 댔다 (git -C $CONFIG_ROOT ls-files · 다음 세션이 다시 해 본다)"
+    return 1
+  fi
+  return 0
+}
+
+# write_seed_version — 씨앗의 판 줄을 홈에 남긴다(홈 사본이 어느 판에서 왔나). 판이 그대로면 안 쓴다. 읽는 값 `CONFIG_ROOT`
+write_seed_version() {
+  # ── 씨앗의 판 줄 — 홈 사본이 어느 판에서 왔나를 그 자리에 남긴다 ────────
+  #    홈 사본을 진본으로 믿고 재는 자가 있다(`seeds/check/_check/borrowed_check.py` 의 `_stamp()`). 홈 뿌리는 git 나무가
+  #    아니라 판을 물을 데가 없어, 이 줄이 없으면 낡은 홈과 견준 초록이 최신처럼 읽힌다. 이름은 그쪽 `VERSION_FILE` 이
+  #    들고, 쓰는 자는 여기와 `deploy.ps1` 의 「씨앗의 판 줄」 칸 둘이다.
+  #    민 뒤에 적어야 「그 판이 깔렸다」가 참이라 위 폴더 목록 밑에 선다. 판이 그대로면 안 쓴다 — 날짜 칸은 「이 판이
+  #    홈에 깔린 날」이라, 매 세션 덮으면 그 날짜가 늘 오늘이 되어 낡음을 아무것도 말하지 않는다. 위 `diff` 는 이 줄을 안
+  #    본다(견주는 자리는 `seeds/<이름>/` 안이고 이 줄은 뿌리 `seeds/` 에 산다) — 판 줄 때문에 폴더가 다시 밀리지 않는다.
+  #    매 세션 프로세스 하나(`git rev-parse`)가 는다 — 그 값으로 홈이 어느 판인지 물을 데가 생긴다.
+  _sv="$(git -C "$CONFIG_ROOT" rev-parse --short HEAD 2>/dev/null || true)"
+  if [ -n "$_sv" ] && [ -d "$HOME/.claude/seeds" ]; then
+    _svf="$HOME/.claude/seeds/.version"
+    [ "$(awk 'NR==1{print $1}' "$_svf" 2>/dev/null)" = "$_sv" ] ||
+      printf '%s %s\n' "$_sv" "$(date +%Y-%m-%d)" > "$_svf" 2>/dev/null || true
+  fi
+}
+
 deploy_home_norms() {
   # 홈 밀기 — 읽는 값 CONFIG_ROOT · HOME_SYNC · PUSH_ONLY · 쓰는 값 HOME_STALE · HOME_UNMEASURED(견주기 판 · 못 잰 것과 그 까닭 —
   #   부르는 쪽이 비워 두고 부른다) · PC_WIDE_FAIL · 늘 0.
@@ -728,85 +820,11 @@ deploy_home_norms() {
   #   deploy.ps1 의 씨앗 칸(`Get-SeedColumn`)이 같은 문을 쓴다.
   _seeds_conf="$CONFIG_ROOT/deploy.seeds.conf"
   if [ -n "$CONFIG_ROOT" ] && [ -f "$_seeds_conf" ]; then
-    # 사내 환경 문서와 씨앗 — 세션마다 민다. 진본은 이 저장소이고 스킬 · 형제 저장소 문서가 홈 좌표를 가리키며, 홈을
-    #   진본으로 믿는 검사(`borrowed_check`)도 있다 — 홈 사본을 사람이 부르는 deploy.ps1 만 갱신하면 커밋이 쌓이는 만큼 홈만
-    #   낡고, 그 검사는 낡은 판과 견준 초록을 낸다(부재보다 나쁘다).
-    # 어느 폴더를 미나는 선언(`$CONFIG_ROOT/deploy.seeds.conf`)이 든다 — deploy.ps1 이 같은 줄을 읽고, `seeds/config-repo` 를
-    #   일부러 안 미는 까닭도 그 머리말이 든다. 어떻게 미나(이 저장소가 추적하는 파일만 · 덮어쓰기만)는 deploy.ps1 의 같은 칸
-    #   (`Get-SeedColumn`)과 같은 뜻이고,
-    #   미는 폴더에서 홈에만 남은 파일은 여기서 안 지운다 — 원본 이력으로 걷는 손은 deploy.ps1 씨앗 칸 하나다(손을 둘 두면 걷는 규칙이
-    #   갈린다). 표에서 뺀 폴더만은 여기서도 걷는다(`_retire_seeds` — deploy.ps1 을 안 부르는 PC · 컨테이너에도 낡은 손이 남지 않게).
-    #   무엇을 안 미나는 git 이 든다(`.gitignore`) — 제외 목록을 따로 두지 않는다. 선언이 없는 저장소를
-    #   위한 후퇴 목록은 없다 — 그 저장소는 위 문에서 끝난다. 목록을 여기 한 벌 더 두면 그것이 곧 손사본이다.
-    # 미는 파일은 그 폴더에서 이 저장소가 추적하는 파일이다(`git ls-files`) — git 이 무시하는 런타임 기록(저장소 안에서 돌린 프록시의
-    #   `proxy.log` · `*.pid`)은 안 가고, 홈의 같은 이름 파일(도는 프록시의 살아 있는 기록)도 안 덮는다. 씨앗이 폴더를 지므로
-    #   (`seeds/gateway/app` · `_check/log`) 추적 목록의 뿌리 상대 경로 그대로 옮긴다. 목록은 낱개 문까지 가는 첫 폴더에서 폴더를 다
-    #   아울러 한 번 묻는다(프로세스 하나) — 폴더 문이 다 「같다」를 내거나 바뀐 것만 보는 판의 목록이 씨앗 폴더를 안 건드리면 안 묻는다.
-    #   못 물으면 하나도 안 민다 — 무엇이 남의 것인지 모른 채 밀면 남의 파일을 덮는다. 밀기 판이면 열쇠를 안 적게 해 다음 세션이 다시
-    #   보고 판 줄도 안 적는다(안 민 판을 「깔렸다」로 적으면 판 줄을 믿는 검사가 낡은 홈과 견준다). 견주기 판이면 못 잰 것으로
-    #   `HOME_UNMEASURED` 에 적는다 — 「다른 것이 없다」로 세면 부르는 쪽이 「같다」로 읽는다.
-    # 문은 셋이다. 열쇠(`pc_wide_key`)가 먼저 서서, 홈이 같은 판으로 이미 맞춰졌으면 이 함수가 아예 안 불리고 그 뒤 바뀐
-    #   것만 있으면 폴더 문을 건너뛰고 낱개 문이 `PUSH_ONLY` 목록 밖을 넘긴다 — 폴더 문이 도는 것은 열쇠를 못 믿는 판(표식이
-    #   없다 · 판이 저장소에 없다 · 오래됐다)과 열쇠를 안 보는 설치 갈래뿐이다. 폴더 문은 폴더 한 벌을 `diff` 로 견주어 같으면
-    #   고리를 통째로 아끼고, 낱개 문(`_push_file`)은 폴더 문이 「다르다」를 낼 때 정말 다른 파일만 남긴다. 정상 상태의
-    #   홈은 이미 같다 — 밀 것이 없는데 매 세션 파일마다 프로세스를 띄우면 그 비용이 곧 이 칸을 걷어내자는 말이 된다.
-    #   deploy.ps1 도 파일마다 해시를 견주어 같으면 복사 계획에서 뺀다 — 여기는 그 견줌을 폴더 단위로 한 벌 할 뿐이다.
-    # 홈에만 남은 파일(이름이 바뀐 씨앗의 옛 사본 · 프록시의 기록)이나 저장소에만 있는 무시 파일이 있으면 `diff -rq` 가 그것도
-    #   「다르다」로 세어 그 폴더는 매 세션 폴더 문을 못 지난다 — 그래도 낱개 문이 받아 실제로 밀리는 파일은 없다(느려지는 값은
-    #   추적 목록 묻기 하나와 고리다 — 고리는 셸 안에서 돌아 프로세스를 안 띄운다). 산문을 읽어 「홈에만 있음」 줄만 걸러내려 들지 않는다: 그 문구는 로케일이 든다.
-    _seed_dirs="$(awk '{ sub(/#.*/, ""); sub(/^[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); if (length) print }' "$_seeds_conf")"
-    _seed_files=""; _seed_list=""   # 추적 목록 — 빈 값 = 아직 안 물었다 · ok · fail
-    for _sd in $_seed_dirs; do
-      [ -d "$CONFIG_ROOT/$_sd" ] || continue
-      # 바뀐 것만 보는 판은 폴더를 안 견준다 — 목록이 곧 밀 후보라 그 폴더 아래 줄이 없으면 넘기고, 있으면 낱개 문이 목록 밖을
-      #   넘긴다(폴더 견주기는 느린 파일시스템에서 폴더마다 초 단위다).
-      if [ -n "$PUSH_ONLY" ]; then
-        case "$PUSH_ONLY" in *"$_NL$_sd/"*) ;; *) continue ;; esac
-      else
-        diff -rq -x __pycache__ "$CONFIG_ROOT/$_sd" "$HOME/.claude/$_sd" >/dev/null 2>&1 && continue
-      fi
-      if [ -z "$_seed_list" ]; then
-        # shellcheck disable=SC2086 # 폴더 목록을 낱말로 편다(위 고리와 같은 가름)
-        if _seed_files="$(git -C "$CONFIG_ROOT" -c core.quotepath=false ls-files -- $_seed_dirs 2>/dev/null)"; then
-          _seed_list=ok
-        else
-          _seed_list=fail
-        fi
-      fi
-      [ "$_seed_list" = ok ] || break
-      # ⚠ 파이프로 먹이지 않는다 — 고리가 하위 셸에서 돌면 견주기 판의 `HOME_STALE` 이 밖으로 안 나온다.
-      while IFS= read -r _sr; do
-        case "$_sr" in "$_sd"/*) _push_file "$CONFIG_ROOT/$_sr" "$HOME/.claude/$_sr" ;; esac
-      done <<EOF
-$_seed_files
-EOF
-    done
-    if [ "$_seed_list" = fail ]; then
-      if [ "$HOME_SYNC" = check ]; then
-        HOME_UNMEASURED="$HOME_UNMEASURED${HOME_UNMEASURED:+ · }씨앗 · 사내 환경 문서 (추적 파일을 git 이 못 댔다: git -C $CONFIG_ROOT ls-files)"
-        return 0
-      fi
-      PC_WIDE_FAIL=1
-      echo "$PROJECT_NAME: ⚠ 씨앗 · 사내 환경 문서를 홈에 안 밀었다 — 추적 파일을 git 이 못 댔다 (git -C $CONFIG_ROOT ls-files · 다음 세션이 다시 해 본다)"
-      return 0
-    fi
+    push_seed_dirs "$_seeds_conf" || return 0
     # 견주기 판은 여기까지다 — 아래 걷기와 판 줄은 「민 뒤에 한다」가 뜻이라 안 민 판에는 할 것이 없다.
     [ "$HOME_SYNC" = push ] || return 0
     _retire_seeds
-    # ── 씨앗의 판 줄 — 홈 사본이 어느 판에서 왔나를 그 자리에 남긴다 ────────
-    #    홈 사본을 진본으로 믿고 재는 자가 있다(`seeds/check/_check/borrowed_check.py` 의 `_stamp()`). 홈 뿌리는 git 나무가
-    #    아니라 판을 물을 데가 없어, 이 줄이 없으면 낡은 홈과 견준 초록이 최신처럼 읽힌다. 이름은 그쪽 `VERSION_FILE` 이
-    #    들고, 쓰는 자는 여기와 `deploy.ps1` 의 「씨앗의 판 줄」 칸 둘이다.
-    #    민 뒤에 적어야 「그 판이 깔렸다」가 참이라 위 폴더 목록 밑에 선다. 판이 그대로면 안 쓴다 — 날짜 칸은 「이 판이
-    #    홈에 깔린 날」이라, 매 세션 덮으면 그 날짜가 늘 오늘이 되어 낡음을 아무것도 말하지 않는다. 위 `diff` 는 이 줄을 안
-    #    본다(견주는 자리는 `seeds/<이름>/` 안이고 이 줄은 뿌리 `seeds/` 에 산다) — 판 줄 때문에 폴더가 다시 밀리지 않는다.
-    #    매 세션 프로세스 하나(`git rev-parse`)가 는다 — 그 값으로 홈이 어느 판인지 물을 데가 생긴다.
-    _sv="$(git -C "$CONFIG_ROOT" rev-parse --short HEAD 2>/dev/null || true)"
-    if [ -n "$_sv" ] && [ -d "$HOME/.claude/seeds" ]; then
-      _svf="$HOME/.claude/seeds/.version"
-      [ "$(awk 'NR==1{print $1}' "$_svf" 2>/dev/null)" = "$_sv" ] ||
-        printf '%s %s\n' "$_sv" "$(date +%Y-%m-%d)" > "$_svf" 2>/dev/null || true
-    fi
+    write_seed_version
   fi
 }
 
@@ -908,18 +926,8 @@ EOF
   return 0
 }
 
-deploy_personal() {   # deploy_personal auto|install
-  [ "$OS" = windows ] || return 0
-  [ -n "$CONFIG_ROOT" ] && [ -f "$CONFIG_ROOT/personal.conf" ] || return 0
-  _bc="$CONFIG_ROOT/personal.conf"
-  _gn="$(conf_get "$_bc" GIT_NAME)"; _ge="$(conf_get "$_bc" GIT_EMAIL)"
-  _repos="$(conf_get "$_bc" REPOS)"; _url="$(conf_get "$_bc" REPO_URL)"
-  # 게이트 없는 저장소 — 받기 · 당기기는 `REPOS` 와 같고, 게이트 · 훅 사본 · 메모리는 `REPOS` 만 읽어 여기엔 안 놓인다.
-  _plain="$(conf_get "$_bc" REPOS_PLAIN)"
-  # `$HOME` 을 값에 쓸 수 있게 한 자리만 펴 준다 — 통째로 eval 하지 않는 대신이다.
-  _root="$(conf_get "$_bc" ROOT)"; _root="$(printf '%s' "$_root" | sed "s|\$HOME|$HOME|g;s|^~|$HOME|")"
-  [ -n "$_root" ] || _root="$HOME/repos"
-
+# personal_git_identity <auto|install> — git 신원과 윈도우에서 물리는 전역 git 설정을 심는다(`$1` 이 install 이면 빠진 신원을 알린다). 읽는 값 `_gn` `_ge`
+personal_git_identity() {
   # git 신원 — **빈 값을 심지 않는다.** 이름을 빼먹은 채 심으면 `user.name` 이 빈 문자열로 굳고
   # 커밋이 「누가 했는지 없는」 채로 선다 — git 은 그걸 막지 않는다.
   if [ -n "$_gn" ] && [ -n "$_ge" ]; then
@@ -939,7 +947,10 @@ deploy_personal() {   # deploy_personal auto|install
   git config --global core.longpaths true     # 260자 벽 — 깊은 나무에서 clone 이 진다
   git config --global credential.helper manager
   git config --global pull.rebase false
+}
 
+# personal_clone_siblings <auto|install> — `--install` 만 — 없는 형제 저장소를 받는다(`$1`). 읽는 값 `_repos` `_plain` `_url` `_root` · 내는 값 `CLONED_NOW`
+personal_clone_siblings() {
   # 형제 저장소 — **없는 것만 받는다.** 당김은 각 저장소의 세션(auto)과 deploy.ps1 이 든다. `--install` 만 —
   # 망을 타고, 맨바닥 VDI 의 첫 판은 설치기가 부르는 이 갈래가 지지 세션 훅의 시간 한도가 지지 않는다.
   # 받은 나무는 당김 문의 답에 세운다(`gate_fresh_clone`) — clone 은 원격 끝을 받고 그 뒤의 당김은 뒤로 못 간다.
@@ -950,17 +961,17 @@ deploy_personal() {   # deploy_personal auto|install
       mkdir -p "$_root"
       # 첫 받기는 혼자 한다 — 자격이 아직 없는 PC 에서 같이 띄우면 로그인 창이 저장소 수만큼 한꺼번에 뜬다. 첫 받기가 서면
       #   도우미(credential.helper)에 자격이 선 것이라 나머지는 동시에 받는다 — 맨바닥 VDI 는 받기보다 파일을 푸는 쪽이 느리고
-      #   (PAISetup #69) 저장소마다 자리가 따로라 서로 안 기댄다. 첫 받기가 지면 나머지도 하나씩 받는다(창이 겹치지 않게).
+      #   저장소마다 자리가 따로라 서로 안 기댄다. 첫 받기가 지면 나머지도 하나씩 받는다(창이 겹치지 않게).
       #   동시에 받은 것의 줄은 저장소마다 모아 두었다가 차례대로 낸다 — 섞이면 어느 줄이 어느 저장소 것인지 못 읽는다.
       # ⚠ 기다리기는 띄운 것의 PID 로만 한다 — 맨 `wait` 는 이 셸이 앞서 띄운 배경 일까지 기다린다.
       # 이번 회차에 받은 저장소의 이름 — deploy.ps1 이 그 저장소를 다시 안 당긴다(`CLAUDE_CONFIG_FRESH_CLONES` · 아래 넘기는 줄).
       CLONED_NOW=''; _cone=''; _cpar=''; _cpids=''; _cwait=''
       _cdir="${TMPDIR:-/tmp}/sibling-clone-$$"
       for _r in $_repos $_plain; do
-        [ -d "$_root/$_r/.git" ] && continue
+        [ -e "$_root/$_r/.git" ] && continue
         if [ -z "$_cpar" ]; then
           clone_sibling "$_r" "$_root" "$_url"
-          if [ -d "$_root/$_r/.git" ]; then
+          if [ -e "$_root/$_r/.git" ]; then
             gate_fresh_clone "$_root/$_r"
             CLONED_NOW="$CLONED_NOW $_r"
             [ -z "$_cone" ] && _cpar=1
@@ -975,12 +986,15 @@ deploy_personal() {   # deploy_personal auto|install
       [ -z "$_cpids" ] || wait $_cpids
       for _r in $_cwait; do
         cat "$_cdir/$_r" 2>/dev/null
-        if [ -d "$_root/$_r/.git" ]; then gate_fresh_clone "$_root/$_r"; CLONED_NOW="$CLONED_NOW $_r"; fi
+        if [ -e "$_root/$_r/.git" ]; then gate_fresh_clone "$_root/$_r"; CLONED_NOW="$CLONED_NOW $_r"; fi
       done
       [ -z "$_cwait" ] || rm -rf "$_cdir"
     fi
   fi
+}
 
+# personal_slug_folders — 저장소마다 메모리 슬러그 폴더를 짓는다. 읽는 값 `_repos` `_root`
+personal_slug_folders() {
   # 슬러그 폴더 — deploy.ps1 은 폴더가 있을 때만 메모리를 민다. 슬러그는 윈도우 경로에서 파생한다(영숫자 아닌 글자가
   #   전부 `-`). `cygpath` 는 루트에 한 번만 부른다 — 영숫자 아닌 글자가 전부 `-` 가 되니 루트의 슬러그 + `-`(구분자 `\`
   #   가 바뀐 것) + 이름의 슬러그로 이어붙임이 선다.
@@ -997,7 +1011,10 @@ deploy_personal() {   # deploy_personal auto|install
   # 전역 층 — 저장소들을 담은 폴더
   [ -d "$HOME/.claude/projects/$_rs" ] || mkdir -p "$HOME/.claude/projects/$_rs" 2>/dev/null || true
   if [ -n "$_olc" ]; then LC_ALL="$_olcv"; else unset LC_ALL; fi
+}
 
+# personal_secret_keys <auto|install> — `secrets.env` 를 사용자 환경변수로 심는다(`$1`). 읽는 값 `CONFIG_ROOT`
+personal_secret_keys() {
   # 개인 키 — `secrets.env` 를 사용자 환경변수로. 값이 같으면 건너뛰고, 빈 값은 안 심는다(심으면 부재가 「있다」로
   #   뒤집힌다). 평문이다 — 저장소가 private 인 것이 유일한 울타리다.
   # 이 셸에도 심는다 — setx 는 새로 뜨는 프로세스부터 걸려서, 안 심으면 뒤따르는 deploy 와 그것이 부르는 도구(`gh` 등)가
@@ -1009,19 +1026,18 @@ deploy_personal() {   # deploy_personal auto|install
   #   `docs/sites-and-keys.md` 가 든다. auto 세션은 그 줄을 아예 안 본다 — 자리를 재려면 프로브가 3초를 무는데 심는 일은
   #   `--install` 이 한다. 안 심을 뿐 걷지는 않는다 — 이미 심긴 값을 걷는 자는 없다.
   if [ -f "$CONFIG_ROOT/secrets.env" ]; then
-    _cr=$(printf '\r'); _tab=$(printf '\t')   # 고리 밖에서 한 번 — `$'\r'` 은 sh 에 없다
     _only=''
     while IFS= read -r _line || [ -n "$_line" ]; do
       case "$_line" in
         '#'*only*=*) _only="${_line#*=}"                        # 바로 다음 이름 한 줄에만 걸린다
-                     while :; do case "$_only" in ' '*|"$_tab"*) _only="${_only#?}" ;; *) break ;; esac; done
-                     while :; do case "$_only" in *' '|*"$_tab"|*"$_cr") _only="${_only%?}" ;; *) break ;; esac; done
+                     while :; do case "$_only" in ' '*|"$_TAB"*) _only="${_only#?}" ;; *) break ;; esac; done
+                     while :; do case "$_only" in *' '|*"$_TAB"|*"$_CR") _only="${_only%?}" ;; *) break ;; esac; done
                      continue ;;
         ''|'#'*)     continue ;;                 # CRLF 인 빈 줄은 CR 만 남아 아래 *=* 에서 걸린다
       esac
       case "$_line" in *=*) ;; *) continue ;; esac
       while :; do                                    # 꼬리의 CR·공백·탭을 걷는다 — sed 없이
-        case "$_line" in *' '|*"$_tab"|*"$_cr") _line="${_line%?}" ;; *) break ;; esac
+        case "$_line" in *' '|*"$_TAB"|*"$_CR") _line="${_line%?}" ;; *) break ;; esac
       done
       _k="${_line%%=*}"; _v="${_line#*=}"
       if [ -n "$_only" ]; then                   # 바로 위 줄이 자리를 걸었다 — 쓰고 비운다
@@ -1046,6 +1062,24 @@ deploy_personal() {   # deploy_personal auto|install
       fi
     done < "$CONFIG_ROOT/secrets.env"
   fi
+}
+
+deploy_personal() {   # deploy_personal auto|install
+  [ "$OS" = windows ] || return 0
+  [ -n "$CONFIG_ROOT" ] && [ -f "$CONFIG_ROOT/personal.conf" ] || return 0
+  _bc="$CONFIG_ROOT/personal.conf"
+  _gn="$(conf_get "$_bc" GIT_NAME)"; _ge="$(conf_get "$_bc" GIT_EMAIL)"
+  _repos="$(conf_get "$_bc" REPOS)"; _url="$(conf_get "$_bc" REPO_URL)"
+  # 게이트 없는 저장소 — 받기 · 당기기는 `REPOS` 와 같고, 게이트 · 훅 사본 · 메모리는 `REPOS` 만 읽어 여기엔 안 놓인다.
+  _plain="$(conf_get "$_bc" REPOS_PLAIN)"
+  # `$HOME` 을 값에 쓸 수 있게 한 자리만 펴 준다 — 통째로 eval 하지 않는 대신이다.
+  _root="$(conf_get "$_bc" ROOT)"; _root="$(printf '%s' "$_root" | sed "s|\$HOME|$HOME|g;s|^~|$HOME|")"
+  [ -n "$_root" ] || _root="$HOME/repos"
+
+  personal_git_identity "$1"
+  personal_clone_siblings "$1"
+  personal_slug_folders
+  personal_secret_keys "$1"
 
   home_settings_seed "$1"
 }
@@ -1315,7 +1349,7 @@ unset -f _migrate_name
 [ -e "$GCONF" ] || [ -e "$PCONF" ] ||
   echo "$PROJECT_NAME: ⚠ 선언이 하나도 없다(requirements.txt · package-lock.json · tools*.conf) — $PROJECT_DIR 를 저장소로 보고 있다. 자리가 맞나 본다."
 
-# 형제가 서는 자리 — 이 저장소 본 작업 폴더의 부모(`main_worktree`). 아래 설정 저장소 후보 · 작업 루트(`home_hook_root`) ·
+# 형제가 서는 자리 — 이 저장소 본 작업 폴더의 부모(`main_worktree_v`). 아래 설정 저장소 후보 · 작업 루트(`home_hook_root`) ·
 # 리눅스의 붙은 저장소 훑기가 다 이 값을 읽는다 — 묻는 것은 한 번이고, 성한 꼴이면 `.git` 을 읽을 뿐 아무것도 안 띄운다.
 SIBLING_BASE=""; main_worktree_v "$PROJECT_DIR"; MAIN_DIR="$_mwv"; _dir_of "$_mwv"; SIBLING_BASE="$_dir"
 find_config_root() {
@@ -1795,7 +1829,7 @@ if [ -f "$1" ]; then
   LC_ALL=C wc -lc "$@" | while read -r _ml _mb _mi; do
     [ "$_mi" = total ] && continue
     if [ "$_ml" -gt "$MEMORY_INDEX_MAX_LINES" ] || [ "$_mb" -gt "$MEMORY_INDEX_MAX_BYTES" ]; then
-      echo "  ⚠ 메모리 목차가 한도(${MEMORY_INDEX_MAX_LINES}줄 · 25KB)를 넘었다 — ${_ml}줄 · ${_mb}바이트: $_mi"
+      echo "  ⚠ 메모리 목차가 한도(${MEMORY_INDEX_MAX_LINES}줄 · $((MEMORY_INDEX_MAX_BYTES / 1024))KB)를 넘었다 — ${_ml}줄 · ${_mb}바이트: $_mi"
       echo "     뒷줄은 세션에 안 실린다. consolidate-memory 스킬로 정리한다(배포되는 메모리면 진본에서)."
     fi
   done

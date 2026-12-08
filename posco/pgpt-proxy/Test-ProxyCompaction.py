@@ -1,12 +1,10 @@
-"""Compact requests are recognized by the client's compact prompt family only (v26), never by size or stream mode."""
+"""Compact requests are recognized by the client's compact prompt family only, never by size or stream mode."""
 import copy
-import importlib.util
 import unittest
-from pathlib import Path
 
-spec = importlib.util.spec_from_file_location("proxy", Path(__file__).resolve().parent / "opus5_proxy.py")
-proxy = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(proxy)
+import proxy_rig
+
+proxy = proxy_rig.load_proxy()
 
 
 def compact():
@@ -15,7 +13,7 @@ def compact():
             "output_config": {"effort": "xhigh", "format": {"type": "text"}},
             "tools": [{"name": "Write", "input_schema": {"type": "object"}}],
             "messages": [{"role": "assistant", "content": [{"type": "tool_use", "input": {"content": "keep all of this"}}]},
-                         {"role": "user", "content": [{"type": "text", "text": proxy._COMPACT_PREAMBLE + proxy._COMPACT_TASK + "\nDetails..."}]}]}
+                         {"role": "user", "content": [{"type": "text", "text": proxy_rig.COMPACT_PREAMBLE + proxy_rig.COMPACT_TASK + "\nDetails..."}]}]}
 
 
 class CompactionTests(unittest.TestCase):
@@ -37,18 +35,18 @@ class CompactionTests(unittest.TestCase):
     def test_known_prompt_variants_and_reworded_bullets_are_compact(self):
         for task in ("Your task is to create a detailed summary of this conversation. This summary will be placed at the start of a continuing session.",
                      "Your task is to create a detailed summary of the RECENT portion of the conversation \u2014 the messages that follow earlier retained context."):
-            p = compact(); p["messages"][-1]["content"][0]["text"] = proxy._COMPACT_PREAMBLE + task
+            p = compact(); p["messages"][-1]["content"][0]["text"] = proxy_rig.COMPACT_PREAMBLE + task
             self.assertTrue(proxy.is_claude_compaction(p))
         p = compact()
         p["messages"][-1]["content"][0]["text"] = (proxy._COMPACT_PREAMBLE_HEAD + "\n\n- A new bullet a future client added.\n\n"
-                                                   + proxy._COMPACT_TASK)
+                                                   + proxy_rig.COMPACT_TASK)
         self.assertTrue(proxy.is_claude_compaction(p))
 
     def test_task_far_from_preamble_or_without_preamble_is_not_compact(self):
         p = compact()
-        p["messages"][-1]["content"][0]["text"] = proxy._COMPACT_PREAMBLE_HEAD + "x" * 5000 + proxy._COMPACT_TASK
+        p["messages"][-1]["content"][0]["text"] = proxy._COMPACT_PREAMBLE_HEAD + "x" * 5000 + proxy_rig.COMPACT_TASK
         self.assertFalse(proxy.is_claude_compaction(p))
-        p = compact(); p["messages"][-1]["content"][0]["text"] = proxy._COMPACT_TASK
+        p = compact(); p["messages"][-1]["content"][0]["text"] = proxy_rig.COMPACT_TASK
         self.assertFalse(proxy.is_claude_compaction(p))
 
     def test_output_limit_resume_inside_a_compaction_is_recognized(self):
@@ -64,18 +62,18 @@ class CompactionTests(unittest.TestCase):
                                {"role": "user", "content": resume}]}
         self.assertFalse(proxy.is_compaction_continuation(normal))
         # A compact prompt quoted by the assistant does not count.
-        quoted = {"messages": [{"role": "assistant", "content": proxy._COMPACT_PREAMBLE + proxy._COMPACT_TASK},
+        quoted = {"messages": [{"role": "assistant", "content": proxy_rig.COMPACT_PREAMBLE + proxy_rig.COMPACT_TASK},
                                {"role": "user", "content": resume}]}
         self.assertFalse(proxy.is_compaction_continuation(quoted))
 
     def test_unrecognized_client_formats_pass_through(self):
-        for content in (None, [], [{"type": "image"}], {"text": proxy._COMPACT_TASK}):
+        for content in (None, [], [{"type": "image"}], {"text": proxy_rig.COMPACT_TASK}):
             p = compact(); p["messages"][-1]["content"] = content
             self.assertFalse(proxy.is_claude_compaction(p))
 
 
 class OutputCeilingTests(unittest.TestCase):
-    """v26: every Claude call is lowered to a ceiling that ends inside its route's gateway limit."""
+    """Every Claude call is lowered to a ceiling that ends inside its route's gateway limit."""
 
     def setUp(self):
         self.original = (proxy.STREAM_MAX_TOKENS, proxy.NONSTREAM_MAX_TOKENS)

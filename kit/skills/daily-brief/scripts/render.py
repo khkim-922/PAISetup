@@ -468,7 +468,8 @@ def page_values() -> dict[str, object]:
                 press_noanswer=PRESS_NOANSWER, press_refused=PRESS_REFUSED, opened=OPENED, kind_teams=TEAMS.name, hhmm=HHMM.pattern,
                 mark_done_said=MARK_DONE_SAID, mark_later_said=MARK_LATER_SAID, talk_go=TALK_GO, unquiet_go=UNQUIET_GO,
                 time_drop=TIME_DROP, times_off=TIMES_OFF, away_off=AWAY_OFF, away_to_head=away_head, away_to_tail=away_tail, ecm_on=ECM_ON, ecm_off=ECM_OFF,
-                switch_on=SWITCH_ON, switch_off=SWITCH_OFF, times_none_val=TIMES_NONE_VAL, asof_tail=ASOF_TAIL, unread_tail=UNREAD_TAIL)
+                switch_on=SWITCH_ON, switch_off=SWITCH_OFF, times_none_val=TIMES_NONE_VAL, asof_tail=ASOF_TAIL, unread_tail=UNREAD_TAIL,
+                mail_hole=MAIL_HOLE)
 
 
 def page_script() -> tuple[str, str]:

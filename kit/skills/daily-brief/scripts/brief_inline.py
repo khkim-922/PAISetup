@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 UNID_HEX = r"[0-9A-Fa-f]{32}"                     # 메일 번호의 꼴 — 보고 글 · 맞춤 파일 · 대화의 명령 · 창의 스크립트가 다 이 글로 짓는다
 UNID = re.compile(rf"^{UNID_HEX}$")               # 메일 번호 하나 — 링크가 되는 것은 이 꼴의 번호뿐이다
@@ -76,24 +77,23 @@ def with_numbers(text: str) -> str:
 
 
 def mails_in(text: str) -> list[str]:
-    """글에 링크로 선 메일 번호들(대문자 · 쓴 차례 · 겹침 없이) — `[글](mail:<번호>)` 가운데 번호 꼴인 것만(굵게 · 절 표지의 이름 속도).
-    창 곁의 손은 이 목록에 든 메일만 연다."""
-    out: list[str] = []
-    for m in INLINE.finditer(text):
-        if m.group("ref") is not None and UNID.match(m.group("ref")) and m.group("ref").upper() not in out:
-            out.append(m.group("ref").upper())
-        elif m.group("bold") is not None or m.group("slabel") is not None:
-            out += [u for u in mails_in(m.group("bold") or m.group("slabel")) if u not in out]
-    return out
+    """글에 링크로 선 메일 번호들(대문자 · 쓴 차례 · 겹침 없이) — `[글](mail:<번호>)` 가운데 번호 꼴인 것만. 창 곁의 손은 이 목록에 든 메일만 연다."""
+    return refs_in(text, "ref", UNID, str.upper)
 
 
 def approvals_in(text: str) -> list[str]:
-    """글에 링크로 선 결재 문서 id 들(쓴 차례 · 겹침 없이) — `[글](approval:<id>)` 가운데 id 의 꼴인 것만(굵게 · 절 표지의 이름 속도 — 창이 거기서도 단추를 짓는다). 창 곁의 손은 이 목록에 든
-    문서의 창만 띄운다."""
+    """글에 링크로 선 결재 문서 id 들(쓴 차례 · 겹침 없이) — `[글](approval:<id>)` 가운데 id 의 꼴인 것만. 창 곁의 손은 이 목록에 든 문서의 창만 띄운다."""
+    return refs_in(text, "aref", APPROVAL)
+
+
+def refs_in(text: str, group: str, form: re.Pattern, norm: Callable[[str], str] = str) -> list[str]:
+    """글의 링크 갈래 하나(`group`)의 참조들 가운데 꼴(`form`)인 것을 `norm` 으로 고쳐 쓴 차례 · 겹침 없이 — 창이 링크를 짓는 속(굵게 · 절 표지의
+    이름)도 읽는다."""
     out: list[str] = []
     for m in INLINE.finditer(text):
-        if m.group("aref") is not None and APPROVAL.match(m.group("aref")) and m.group("aref") not in out:
-            out.append(m.group("aref"))
-        elif m.group("bold") is not None or m.group("slabel") is not None:   # 창이 링크를 짓는 속(굵게 · 절 표지의 이름)도 읽는다
-            out += [a for a in approvals_in(m.group("bold") or m.group("slabel")) if a not in out]
+        ref = m.group(group)
+        if ref is not None and form.match(ref) and norm(ref) not in out:
+            out.append(norm(ref))
+        elif m.group("bold") is not None or m.group("slabel") is not None:
+            out += [x for x in refs_in(m.group("bold") or m.group("slabel"), group, form, norm) if x not in out]
     return out

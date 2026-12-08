@@ -1,4 +1,4 @@
-"""갈 곳 표를 읽어 규범 · 룰 · 에이전트 · 공용 메모리 목차 · 스킬 · Claude 훅 등록을 도구 홈에 놓는 손 하나 (결정 0112 · 0113).
+"""갈 곳 표를 읽어 규범 · 룰 · 에이전트 · 공용 메모리 목차 · 스킬 · Claude 훅 등록을 도구 홈에 놓는 손 하나.
 
     python -X utf8 tool-homes.py sync  --layer standard|personal --from <뿌리> [--dry-run] [--home <홈>] [--box <값>] [--pick <값>] [--site <값>]
     python -X utf8 tool-homes.py place [--dry-run] [--home <홈>] [--box <값>] [--pick <값>] [--site <값>]
@@ -15,7 +15,8 @@
 
 sync  — 한 층을 채운다. standard 는 짐에서 표의 층 안의 자리로, personal 은 설정 저장소에서 표의 저장소 자리로. 손과
         표도 제 몸을 층 뿌리에 싣고, personal 은 원본 기록(아래 「원본이 사라진 개인 층」)도 적는다. 층에는 표의 항목과
-        손 · 표(개인 층은 원본 기록도)만 든다 — 짐의 다른 것은 안 싣고, 층에 남은 다른 것은 걷는다. 원본에 그 자리가
+        손 · 표(개인 층은 원본 기록도)만 든다 — 짐의 다른 것은 안 싣고, 층에 남은 다른 것은 걷는다. 개인 층도 같다.
+        항목 안의 `__pycache__` 는 원본이 아니라 안 싣는다. 원본에 그 자리가
         없거나 실을 파일이 하나도 없으면(표 머리) 그 항목은 그 층에서 조용히 빠지고(층에 있었으면 걷는다) 다른 층이
         이긴다 — 짐이 안 싣는 항목(local)이 있고, 씨앗으로 만든 저장소는 제가 둔 원본만 든다. 층을 읽을 때도 파일 없는 항목
         폴더는 없는 것으로 본다. 저장소 자리가 여럿이면(폴더 항목) 그 자리들의 내용을 한 폴더로 합치고, 같은
@@ -27,15 +28,18 @@ sync  — 한 층을 채운다. standard 는 짐에서 표의 층 안의 자리�
         내고 그 자리만 건너뛴다. 개인 층의 저장소 자리가 있는데 꼴이 표와 다르면(파일 · 폴더가 바뀜 · 끊긴 링크) WARN 을
         내고 그 자리를 그 층에서 뺀다. 항목마다 곁에 다 지은 뒤 바꿔 끼워 반쯤 채운 항목이 이기지 않게 하고, 바꿔 끼우기가
         막히면(윈도에서 누가 안의 파일을 열어 둠) 옛 항목을 그대로 둔다. 바뀐 것이 없으면 안 쓴다. 그 뒤 놓기를 맡을 층의
-        손에게 place 를 넘기고, 그 줄을 이어 끝의 CHANGED 하나로 낸다. 개인 층을 채우러 온 뿌리에 표가 없으면 그 저장소는
+        손에게 place 를 넘기고, 그 줄을 이어 끝의 CHANGED 하나로 낸다 — 출력은 한 벌이고, --dry-run 도 채울 줄 뒤에 놓을
+        줄을 이어 한 벌로 낸다. 개인 층을 채우러 온 뿌리에 표가 없으면 그 저장소는
         개인 층을 안 든다 — 아무것도 안 쓰고 넘기지도 않는다(`CHANGED=0` · 종료 0). 짐에 표가 없으면 짐이 깨진 것이라
         ERROR 다.
 place — 길마다 조건이 서면 항목을 그 항목의 이긴 층에서 놓고, 안 서면 우리 것만 걷는다. 그 뒤 옛 기록(was)의 이름을 가르고,
         옛 자리를 백업으로 옮기고, 옛 기록 파일을 옮기고, 받는 쪽 홈의 러너를 알리고, 원본이 사라진 개인 층을 백업으로
-        옮긴다(아래 차례대로).
+        옮긴다(아래 차례대로). 바뀐 것이 없으면 안 쓴다 — 같은 원본 · 같은 홈으로 다시 돌면 홈에 아무것도 안 쓰고 CHANGED=0 이다.
         import 는 한 자리에 길이 여럿일 수 있다 — 표지 사이에 조건이 서고 이긴 층이 있는 길마다 가져오기 한 줄을 표의
         차례로 두고, 줄이 하나도 없으면 블록을 걷는다. 폴더 항목의 길은 이긴 층의 항목 폴더 안 가져올 파일을 가리키고,
-        그 파일이 없으면 그 줄을 빼고 WARN 을 낸다 — 없는 파일을 가리키는 가져오기는 Claude 가 말없이 건너뛴다.
+        그 파일이 없으면 그 줄을 빼고 WARN 을 낸다 — 없는 파일을 가리키는 가져오기는 Claude 가 말없이 건너뛴다. 줄을 둘
+        파일에 표지가 없으면 옛 통째 사본으로 보고 백업 뒤 블록만 쓴다. 칸을 끄면 블록만 걷고, 표지 없는
+        파일은 끈 칸에서 안 건드린다.
         block 과 include 도 한 자리에 길이 여럿일 수 있다 — block 은 이긴 층이 있는 길의 본문을 표의 차례로 이어 한 블록에
         두고(lines 의 룰 줄은 그 뒤), include 는 길마다 가리킴 한 줄을 표의 차례로 둔다. import 블록 · block · include 파일은
         맨 앞에 알림 한 줄(HOME_NOTE)을 같이 둔다 — 늘 읽히는 자리라, 사본을 고치려는 모델이 고치기 전에 그 줄을 본다.
@@ -44,6 +48,9 @@ check — place --dry-run 이 바꿀 것이 없으면 0, 있으면 그 줄과 �
 **이기는 단위는 항목이다** — 개인 층에 그 항목이 있으면 통째로 개인 층 것이다. 파일 단위로 섞으면 저장소에서 지운 룰이
   지난 릴리스의 표준 층에 남아 계속 깔린다. each 항목은 그 안의 폴더 하나(스킬 하나)가 단위다 — 이름마다 그 이름이 든 앞
   층(개인 → 표준)의 폴더가 통째로 간다. 저장소에서 지운 스킬이 새 짐을 깔 때까지 짐 판으로 놓이는 것은 받아들인 값이다.
+**copy 놓기** — 이긴 층의 파일을 바이트 그대로 쓰고 기록에 적는다. 홈의 같은 이름이 기록에 없으면(처음 만남) 바이트가
+  같을 때 받아들여 기록에 적고, 다르면 백업 뒤 쓴다. 기록에 든 파일은 원본과 같으면 두고, 다르면 기록의 해시 그대로일 때 덮고, 사람이 고쳤으면(원본에는
+  아직 있다) 백업으로 떠 두고 원본 판을 쓴다. 대상 폴더의 다른 파일(놓을 이름이 아니고 기록에도 없는 것)은 안 건드린다. 원본에서 빠졌거나 칸을 끈 것은 아래 걷기가 든다.
 **each 항목 놓기** — 놓을 이름은 길의 조건이 선 도구마다 두 층 이름의 합에서 그 도구의 not 과 keep 에 떨어지는 이름을 뺀
   것이다(사외면 inside 이름도 뺀다). 홈의 그 폴더가 없으면 쓰고, 링크면 백업으로 옮기고 쓰고, 기록에 그 폴더 아래 줄이 있으면 copy 그대로다. 기록에
   없으면(처음 만남) 파일 묶음과 바이트가 이긴 층과 같을 때(`__pycache__` 는 두 쪽 다 안 본다) 쓰지 않고 기록에만 올리고,
@@ -75,16 +82,19 @@ check — place --dry-run 이 바꿀 것이 없으면 0, 있으면 그 줄과 �
   둔다 — 우리 것이 아니다.
 **놓는 손은 개인 층 표의 도장 줄로 가른다** — 개인 층에 손이 섰고 그 층 표에 도장 줄(`stamp` 로 여는 줄 · 뽑는 자가 짐과
   씨앗에 실리는 사본에 찍는다)이 없으면(사람이 작업하는 저장소) 저장소의 손이, 있으면(씨앗에서 복사한 저장소) 짐의 손이
-  놓는다. 도장 줄은 「배포본의 사본」이라는 표시라 값을 안 읽고, 표의 어디에 있어도 된다. 개인 층이 없거나 그 표 파일을 못
+  놓는다. 도장 줄은 「배포본의 사본」이라는 표시라 값을 안 읽고, 표의 어디에 있어도 된다 — 사본이 짐보다 새 판이어도 짐의
+  손이다(새 판은 설치기를 다시 돌려 받는다). 개인 층이 없거나 그 표 파일을 못
   열거나 그 원본이 사라졌으면(아래) 짐의 손이고, 표준 층에 손이 없으면 선 손이 놓는다. 한 PC 에 짐의 손(설치기)과 저장소의
   손(배포)이 같이 있어, 부른 쪽 손으로 놓으면 둘이 홈을 번갈아 고친다. 그래서 place · check 를 다른 손이 받으면 같은 인자로 그 손을 띄워 넘기고, 그 줄을 이어
   낸다. 넘겨받은 손은 다시 고르지 않고 제가 놓는다(넘김의 표지 값은 넘긴 손의 자리다). 받을 손이 부른 손과 바이트가 같으면
   (sync 가 제 몸을 실은 층이 이길 때가 그렇다) 띄우지 않고 부른 손이 그 손의 자리에서 놓는다 — 같은 글이 같은 일을 한다. sync --dry-run 은 안 넘기고 부른 손이
   셈한다 — 채운 뒤 놓기를 맡을 층의 표로 놓을 줄을 셈하고, 그 표를 못 읽으면 ERROR 다.
+  「짐의 손」은 짐 뿌리의 사본과 표준 층의 사본을, 「저장소의 손」은 저장소의 사본과 개인 층의 사본을 함께 이른다. 놓기에는
+  그 손이 내는 check · place --dry-run 도 든다 — 진 쪽 손은 홈의 대상을 안 읽고 넘긴다.
 **개인 층 표를 못 읽으면 그 층을 뺀다** — 놓는 손이 개인 층의 표를 못 읽으면(표가 없다 · 모르는 꼴이 든다) 그 층을 빼고
   표준 층만 놓고, 그 자리를 댄 WARN 한 줄을 낸다(ERROR 가 아니다). 씨앗 사본의 표는 만든 사람 것이라 짐의 손이 그 문법을 다
-  읽어 주지 않는다 — 다만 그 사본이 같은 PC 에서 돌아도 설치기가 놓은 것은 안 망가진다(결정 0115).
-**원본이 사라진 개인 층은 이기지 않는다**(결정 0161) — 개인 층을 채우는 sync 는 그 층 뿌리에 원본 기록(`source.txt` — 채운
+  읽어 주지 않는다 — 다만 그 사본이 같은 PC 에서 돌아도 설치기가 놓은 것은 안 망가진다.
+**원본이 사라진 개인 층은 이기지 않는다** — 개인 층을 채우는 sync 는 그 층 뿌리에 원본 기록(`source.txt` — 채운
   원본 뿌리 `--from` 을 링크까지 푼 절대 자리 한 줄 · BOM 없는 UTF-8 · 끝에 줄바꿈 하나)을 적는다. `--from` 이 git 의 딸린 작업
   트리면 그 저장소의 본 작업 폴더를 적는다 — 그 폴더에 표가 없거나 git 을 못 부르면 받은 자리다. 지금 기록이 한 줄의 절대 자리이고
   그 글이 적을 글과 같으면(대소문자 · 구분자는 안 가린다) 안 쓰고, 아니면(상대 자리 · 여러 줄 · 다른 글자 꼴) 견주지 않고 갈아
@@ -99,10 +109,17 @@ check — place --dry-run 이 바꿀 것이 없으면 0, 있으면 그 줄과 �
   채운다.
 **우리 것만 걷는다** — 표지 사이, 기록(`~/.paisetup/placed.tsv`)에 적은 해시 그대로인 파일, 우리가 써 온 옛 꼴(아래 OLD_*),
   옛 기록(was · old 의 기록 칸)이 말하는 이름의 폴더, 명령 꼴이 우리 것인 훅 등록(표 머리의 hook 꼴)만 우리 것이다. 표지가
-  우리 것을 말하는 import · block 대상과 훅 등록은 기록에 안 든다. 놓을 것이 없는 도구 폴더는 짓지 않는다.
+  우리 것을 말하는 import · block 대상과 훅 등록은 기록에 안 든다. 놓을 것이 없는 도구 폴더는 짓지 않고, 칸을 꺼서 우리
+  것을 걷어도 도구 폴더(`~/.gemini` 처럼 그 도구의 홈 폴더)는 안 지운다 — 그 도구 것이다.
   그 밖의 것을 덮거나 걷어야 하면 먼저 백업 자리(`~/.paisetup/backups/<시각>/<홈 기준 자리>` · 한 번 돌 때 한 자리 · 쓸 일이
   있을 때만)로 떠 두거나 옮긴다. 대상이 링크면 링크를 백업으로 옮기고 쓴다 — 링크 너머의 원본을 고치지 않는다.
-  표지 짝이 안 맞으면 그 파일은 안 건드린다. 블록을 걷고 남은 글이 없으면 파일을 지운다.
+  표지 짝이 안 맞으면(import · block 다) 그 파일은 안 건드리고 ERROR 를 낸다. 표지 블록을 고치는 파일(import · block)과 훅 설정은 있던
+  파일의 줄끝 · BOM 을 잇고, 손이 새로 짓는 파일은 LF · BOM 없이 쓴다. 표지 없는 사람 글에는 빈 줄 하나를 두고 블록을 붙이고, 블록을 걷을 때 표지 사이와 그 빈 줄을 걷는다
+  — 남은 글이 없으면 파일을 지운다(import · block 다).
+**한 벌 뿌리와 기록** — 손이 `~/.paisetup/` 에 두는 것은 두 층 · 기록(`placed.tsv`) · 백업 자리(`backups/`) · 잠금 파일(`.lock`)과 표의 old
+  줄이 가리키는 그 아래 옛 자리다 — 기록과 백업 자리는 층 안이 아니라 여기 한 벌이다. 기록은 한 줄에 홈 기준 자리(`~/`
+  없이 · `/` 로 가른다 · 예 `.claude/rules/x.md`)와 sha256 을 탭으로 가르고, 자리의 코드 포인트 차례로 늘어놓은 BOM 없는
+  UTF-8 이다. 기록에는 지금 놓인 copy · rename · include · list 파일만 든다 — 걷은 파일은 기록에서도 지운다.
 **훅 등록(hook)** — 이긴 층의 껍데기 머리말로 등록을 짓고, 설정 파일을 JSON 으로 읽어(BOM 을 안 가린다) 훅 하나 단위로
   고친다. 등록 하나는 (껍데기, 거름 규칙)이다 — 머리말의 `if.<이벤트>` 규칙마다 하나씩 선다. 등록마다 우리 것의 첫 자리가
   그것을 잇고(그 항목의 matcher 가 다르면 그 바로 뒤의 새 항목으로) 나머지 우리 것은 걷는다.
@@ -124,12 +141,15 @@ check — place --dry-run 이 바꿀 것이 없으면 0, 있으면 그 줄과 �
 
 출력 계약 — 한 줄에 하나: `CHANGE=<동사> <자리> <까닭>`(세 칸은 탭으로 가른다) · `WARN=<까닭>` · `ERROR=<까닭>` · 끝에
   `CHANGED=0|1`. 동사는 fill(층을 원본으로 채운다) · drop(원본에 없는 층 항목을 걷는다) · write · remove · backup ·
-  record(기록 `placed.tsv` 만 고친다)이고, 자리는 `~/` 로 연 홈 기준 자리다(폴더는 `/` 로 끝난다). --dry-run · check 는
-  바꿀 줄을 같은 꼴로 낸다.
-종료 — 0 됐다 · 1 ERROR 가 있었다(다른 대상은 계속 갔다). check 는 위의 0 · 1 · 2.
+  record(기록 `placed.tsv` 만 고친다)이고, 자리는 `~/` 로 연 홈 기준 자리다(`/` 로 가르고, 폴더는 `/` 로 끝난다) — 배포
+  계획 화면이 그대로 싣는다. --dry-run · check 는 바꿀 줄을 같은 꼴로 낸다. CHANGED=1 은 CHANGE 줄이 하나라도 있을 때뿐이고,
+  --dry-run 의 CHANGED 는 「바꿀 것이 있다」를 뜻한다. check 는 place --dry-run 과 같은 줄을 내고 종료 코드만 다르다.
+종료 — 0 됐다 · 1 ERROR 가 있었다(다른 대상은 계속 갔다). check 는 위의 0 · 1 · 2. 입력 핸들이 없는 자리(세션 훅이 부른
+  배포)에서 불러도 sync · place · check 가 입력이 성한 자리와 같은 판정(종료 값 · CHANGE 줄)을 낸다 — 손이 띄우는 자식(git ·
+  넘겨받는 손)에는 입력을 비워 준다.
 파이썬 3.12 이상 · 표준 라이브러리만 — 원격 컨테이너의 기본 파이썬은 3.13(3.12 · 3.11 이 함께 있다) · 설치기가 까는 PC 는 3.14 다.
-정한 자리 — 결정 0112 · 0113 · 0115 · 0161 · claude-config#133 「2 단계 첫 걸음 「규범 · 룰」」 코멘트와 그 뒤의 「계약 보탬」 코멘트들 ·
-  「2 단계 둘째 걸음 「스킬」」 · 「2 단계 셋째 걸음 「훅」」 코멘트 · PAISetup#48 ②(원본이 사라진 개인 층).
+이 머리말(손이 무엇을 하나)과 표 머리(표의 줄이 무엇을 말하나)가 손의 계약이다 — 검사 `scripts/check-tool-homes.py` 는 손의
+  코드가 아니라 이 두 머리에서 기대값을 짓는다. 정한 자리 — 결정 0112 · 0113 · 0115 · 0161.
 """
 import argparse
 import collections
@@ -225,7 +245,7 @@ END = '<!-- paisetup:norms END -->'
 IMPORT_LINE = '@~/%s/%s/%s'            # HUB · 층 · 층 안의 자리(폴더 항목이면 뒤에 가져올 파일)
 
 # 늘 읽히는 자리(import 블록 · block 블록 · include 파일)의 머리 한 줄 — 사본을 고치려는 모델을 원본으로
-#   돌린다(결정 0193). 스킬 설명만으로는 스킬을 읽고도 사본을 고치는 도구가 있다
+#   돌린다. 스킬 설명만으로는 스킬을 읽고도 사본을 고치는 도구가 있다
 HOME_NOTE = '여기와 설치가 홈에 놓은 규범 · 룰 · 스킬 사본은 다음 설치가 다시 쓴다 — 고치려면 먼저 `config-repo-start` 스킬을 부른다.'
 
 # block 블록의 글(Codex 에서 지은 이름 그대로 · block 길의 모든 도구가 쓴다) — 홈에 이미 깔린 블록과 바이트 꼴이 같아야 다시
@@ -259,7 +279,7 @@ IF_EVENTS = ('PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionReque
 VAR_NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]*\Z')
 HOOK_TIMEOUT = 10
 HOOK_COMMAND = '%(v)s="%(d)s"; [ -f "$%(v)s/%(s)s" ] || exit 0; . "$%(v)s/%(s)s"'
-NO_MATCHER = ('UserPromptSubmit',)     # matcher 를 안 받는 이벤트 — 키가 있으면 거는 자가 항목째 걸러낸다(#120)
+NO_MATCHER = ('UserPromptSubmit',)     # matcher 를 안 받는 이벤트 — 키가 있으면 거는 자가 항목째 걸러낸다
 NOT_OURS = ('SessionStart',)           # 세션 훅 문지기의 자리 — 손은 안 건드린다
 HOOKS_KEY, ENTRY_MATCHER = 'hooks', 'matcher'
 OUR_HOOK = re.compile(r'\s*(?P<v>[A-Za-z_][A-Za-z0-9_]*)="[^"]*";\s*'
@@ -476,11 +496,9 @@ def read_old(f, where, bad):
     return None
 
 
-def read_table(path):
-    """(표, 틀린 까닭들). 표 파일이 없으면 (None, [])."""
-    if not path.is_file():
-        return None, []
-    items, routes, olds, bad = collections.OrderedDict(), [], [], []
+def parse_rows(path, bad):
+    """표 파일의 줄 → `(항목 · 길 · 옛 기록 · not · keep · was · inside)`. 줄 하나 안에서 서는 틀림(낱말 수 · 겹침 · 꼴)을 `bad` 에 보탠다."""
+    items, routes, olds = collections.OrderedDict(), [], []
     nots, keeps, wases, insides = [], [], [], []
     for n, raw in enumerate(path.read_text(encoding='utf-8-sig').splitlines(), 1):
         f = raw.split()
@@ -523,6 +541,11 @@ def read_table(path):
                 olds.append(old)
         elif f[0] != KIND_STAMP:
             bad.append('%s — 모르는 줄이다' % where)
+    return items, routes, olds, nots, keeps, wases, insides
+
+
+def route_faults(items, routes, bad):
+    """길마다 항목 · 조건 · 대상 · 꼴이 서로 맞나 — 틀림을 `bad` 에 보탠다."""
     for r in routes:
         item = items.get(r.item)
         folder_item = item is not None and item.path.endswith('/')
@@ -554,6 +577,10 @@ def read_table(path):
                        % (r.item, r.target, ' · '.join(ENTRY_BARRED)))
         elif r.tail is not None and not ((r.form == IMPORT and folder_item) or r.form == RENAME):
             bad.append('길 %s → %s — 끝 칸은 폴더 항목의 import 와 rename 만 쓴다' % (r.item, r.target))
+
+
+def rule_faults(items, routes, nots, insides, bad):
+    """not · inside 줄이 each 항목과 표의 도구를 가리키나 — 틀림을 `bad` 에 보탠다."""
     tools = set(r.tool for r in routes)
     for x in nots:
         item = items.get(x.item)
@@ -565,8 +592,11 @@ def read_table(path):
         item = items.get(x.item)
         if item is None or not item.each:
             bad.append('inside %s %s — %s 항목이 아니다' % (x.item, x.name, EACH))
-    table = Table(items, routes, olds, nots, keeps, wases, insides)
-    for w in wases:
+
+
+def ref_faults(table, bad):
+    """표가 서고 난 뒤에야 보이는 틀림 — was 의 대상이 copy 길인가 · 한 자리에 맞는 꼴들인가."""
+    for w in table.wases:
         if table.route_of(w.target) is None:
             bad.append('was %s — %s 항목의 copy 길 대상이 아니다' % (w.target, EACH))
     for target, rs in table.groups.items():
@@ -581,6 +611,18 @@ def read_table(path):
         if len(forms) == 1 and forms[0] in (LIST, HOOK) + FOLDER_FORMS:
             continue
         bad.append('자리 %s — 한 자리에 맞지 않는 꼴들이다(%s)' % (target, ' · '.join(forms)))
+
+
+def read_table(path):
+    """(표, 틀린 까닭들). 표 파일이 없으면 (None, [])."""
+    if not path.is_file():
+        return None, []
+    bad = []
+    items, routes, olds, nots, keeps, wases, insides = parse_rows(path, bad)
+    route_faults(items, routes, bad)
+    rule_faults(items, routes, nots, insides, bad)
+    table = Table(items, routes, olds, nots, keeps, wases, insides)
+    ref_faults(table, bad)
     return table, bad
 
 
@@ -635,6 +677,12 @@ def hook_spec(name, head, twice):
     return ((var, pairs), ['%s — 등록 머리말이 틀렸다: %s' % (name, why) for why in bad])
 
 
+def hook_command(var, folder, shell):
+    """홈 설정에 적는 등록 명령 한 줄 — 변수 `var` 에 훅 폴더 `folder` 를 담고 `shell`(껍데기 이름)을 점으로 읽는다. 등록 명령의 꼴은
+    `HOOK_COMMAND` 하나이고, 이 손가락이 그 열쇠(`v` · `d` · `s`)를 채워 밖에서는 열쇠를 모른 채 명령만 얻는다."""
+    return HOOK_COMMAND % {'v': var, 'd': folder, 's': shell}
+
+
 def hook_reach(path, var):
     """껍데기가 제 변수로 부르는 곁 파일 이름들 — 표 머리의 꼴(`"$<변수>/<이름>"`)만 읽고 주석 줄은 안 본다. 다른 꼴로 부른
     곁 파일은 싣지 않는다."""
@@ -686,15 +734,8 @@ def source_files(item, layer, root, out, hook=False):
     return hook_carried(got, item.path, out) if hook and got is not None else got
 
 
-def source_merged(item, layer, root, out):
-    """source_files 의 몸 — 걸러 싣기 전의 파일. 파일이 하나도 없으면 None 이다."""
-    rels = (item.path,) if layer == STANDARD else item.repos
-    if not item.path.endswith('/'):
-        p = root / rels[0]
-        got = {'': p} if p.is_file() else None
-        if got is None and layer == PERSONAL and os.path.lexists(str(p)):
-            out.warn('%s — 저장소 자리 %s 의 꼴이 표와 다르다 · 개인 층에서 이 항목을 뺀다' % (item.name, rels[0]))
-        return got
+def source_parts(item, layer, rels, root, out):
+    """폴더 항목의 저장소 자리마다 읽은 파일들 — `[(자리, 파일들)]`. 못 읽는 자리는 말하고 뺀다(each 항목은 뿌리에 바로 든 파일도 뺀다)."""
     parts = []
     for rel in rels:
         p = root / rel.rstrip('/')
@@ -709,8 +750,11 @@ def source_merged(item, layer, root, out):
                 out.warn('%s%s — %s 항목의 뿌리에 바로 든 파일은 단위가 아니다 · 층에 안 싣는다' % (rel, k, item.name))
                 del got[k]
         parts.append((rel, got))
-    if len(parts) < 2:
-        return (parts[0][1] or None) if parts else None
+    return parts
+
+
+def merge_parts(item, parts, out):
+    """저장소 자리 여럿의 파일들을 하나로 — 같은 이름이 둘 이상에 있으면 말하고 그 이름은 다 뺀다."""
     owners = collections.OrderedDict()
     for rel, got in parts:
         for name in sorted(set(k.split('/', 1)[0] for k in got)):
@@ -722,6 +766,21 @@ def source_merged(item, layer, root, out):
             out.error('%s — 같은 이름 %s 가 저장소 자리 %s 에 다 있다 · 개인 층에 안 싣는다(다른 층이 이긴다)'
                       % (item.name, name, ' · '.join(where)))
     return dict((k, p) for rel, got in parts for k, p in got.items() if k.split('/', 1)[0] not in clash) or None
+
+
+def source_merged(item, layer, root, out):
+    """source_files 의 몸 — 걸러 싣기 전의 파일. 파일이 하나도 없으면 None 이다."""
+    rels = (item.path,) if layer == STANDARD else item.repos
+    if not item.path.endswith('/'):
+        p = root / rels[0]
+        got = {'': p} if p.is_file() else None
+        if got is None and layer == PERSONAL and os.path.lexists(str(p)):
+            out.warn('%s — 저장소 자리 %s 의 꼴이 표와 다르다 · 개인 층에서 이 항목을 뺀다' % (item.name, rels[0]))
+        return got
+    parts = source_parts(item, layer, rels, root, out)
+    if len(parts) < 2:
+        return (parts[0][1] or None) if parts else None
+    return merge_parts(item, parts, out)
 
 
 # ── 조건 — 제작자 칸 · 고른 제품 ─────────────────────────────────────────────────────────────────────────
@@ -908,25 +967,31 @@ def strays(root, table, own):
     return found
 
 
-def fill_layer(home, layer, table, fills, selves, out, dry, origin):
-    """한 층을 채운다 — 표의 항목 · 개인 층이면 원본 기록(origin — 채우는 원본 뿌리) · 손과 표(selves) 차례다."""
-    root = home / HUB / layer
-    if not dry:
-        sweep_stage(root, table)
+def in_layer(layer, rest):
+    """층 안의 자리를 사람에게 보이는 글로 — `~/.paisetup/<층>/<자리>`."""
+    return '%s%s/%s/%s' % (TILDE, HUB, layer, rest)
+
+
+def drop_strays(root, layer, table, out, dry):
+    """층 뿌리에서 표에 없는 자리를 걷는다."""
     own = (TABLE, HAND) + ((SOURCE,) if layer == PERSONAL else ())
     for e in strays(root, table, own):
-        shown = '%s%s/%s/%s%s' % (TILDE, HUB, layer, pathlib.PurePath(os.path.relpath(str(e), str(root))).as_posix(),
-                                  '/' if e.is_dir() and not is_link(e) else '')
+        shown = in_layer(layer, pathlib.PurePath(os.path.relpath(str(e), str(root))).as_posix()
+                         + ('/' if e.is_dir() and not is_link(e) else ''))
         try:
             if not dry:
                 take_out(e)
             out.change('drop', shown, '표에 없는 자리다')
         except Exception as x:  # noqa: BLE001
             out.error('%s — 못 걷었다 (%s: %s)' % (shown, type(x).__name__, x))
+
+
+def fill_items(root, layer, table, fills, out, dry):
+    """표의 항목마다 층의 파일을 원본(`fills`)대로 맞춘다 — 한 항목이 막혀도 나머지는 간다."""
     for item in table.items.values():
         new = fills[item.name]
         dest = root / item.path.rstrip('/')
-        shown = '%s%s/%s/%s' % (TILDE, HUB, layer, item.path)
+        shown = in_layer(layer, item.path)
         cur = item_files(root, item.path)
         try:
             if new is None:
@@ -941,8 +1006,10 @@ def fill_layer(home, layer, table, fills, selves, out, dry, origin):
                 out.change('fill', shown, '층에 없다' if cur is None else '원본과 다르다')
         except Exception as e:  # noqa: BLE001 — 한 항목이 막혀도 나머지는 간다
             out.error('%s — 바꿔 끼우지 못했다 · 옛 항목을 그대로 둔다 (%s: %s)' % (shown, type(e).__name__, e))
-    if layer == PERSONAL:
-        note_source(root, origin, out, dry)
+
+
+def fill_selves(root, layer, selves, out, dry):
+    """손과 표 자신을 층 뿌리에 싣는다 — 손이 서야 이 층이 놓기를 맡으므로 마지막이다."""
     for name, src in selves:   # 손을 마지막에 — 손이 서야 이 층이 놓기를 맡는다
         dest = root / name
         data = src.read_bytes()
@@ -951,9 +1018,21 @@ def fill_layer(home, layer, table, fills, selves, out, dry, origin):
         try:
             if not dry:
                 write_atomic(dest, data)
-            out.change('fill', '%s%s/%s/%s' % (TILDE, HUB, layer, name), '제 몸을 층 뿌리에 싣는다')
+            out.change('fill', in_layer(layer, name), '제 몸을 층 뿌리에 싣는다')
         except Exception as e:  # noqa: BLE001
-            out.error('%s%s/%s/%s — 못 실었다 (%s: %s)' % (TILDE, HUB, layer, name, type(e).__name__, e))
+            out.error('%s — 못 실었다 (%s: %s)' % (in_layer(layer, name), type(e).__name__, e))
+
+
+def fill_layer(home, layer, table, fills, selves, out, dry, origin):
+    """한 층을 채운다 — 표의 항목 · 개인 층이면 원본 기록(origin — 채우는 원본 뿌리) · 손과 표(selves) 차례다."""
+    root = home / HUB / layer
+    if not dry:
+        sweep_stage(root, table)
+    drop_strays(root, layer, table, out, dry)
+    fill_items(root, layer, table, fills, out, dry)
+    if layer == PERSONAL:
+        note_source(root, origin, out, dry)
+    fill_selves(root, layer, selves, out, dry)
 
 
 def recorded_source(root):
@@ -991,7 +1070,7 @@ def note_source(root, origin, out, dry):
     """개인 층 뿌리에 원본 기록을 적는다 — 적을 글은 main_checkout 의 자리를 링크까지 푼 것(realpath)이라 정션 · 링크로 채운 판의
     글자가 남지 않는다. 지금 기록이 한 줄의 절대 자리이고 그 글이 적을 글과 같으면(대소문자 · 구분자는 안 가린다) 안 쓴다 —
     상대 자리 · 여러 줄 · 다른 글자 꼴의 기록은 견주지 않고 갈아 쓴다."""
-    shown = '%s%s/%s/%s' % (TILDE, HUB, PERSONAL, SOURCE)
+    shown = in_layer(PERSONAL, SOURCE)
     want = os.path.realpath(str(main_checkout(origin)))
     cur = recorded_source(root)
     if cur is not None and '\n' not in cur and os.path.isabs(cur) and os.path.normcase(cur) == os.path.normcase(want):
@@ -1047,7 +1126,7 @@ def retire_personal(run):
         run.backup(root, True, '개인 층의 원본이 없다(%s) · 표준 층이 이긴다' % where)
     except Exception as e:  # noqa: BLE001
         run.drop_empty_backup(root)
-        run.out.error('%s%s/%s/ — 원본이 사라진 개인 층을 못 옮겼다 (%s: %s)' % (TILDE, HUB, PERSONAL, type(e).__name__, e))
+        run.out.error('%s — 원본이 사라진 개인 층을 못 옮겼다 (%s: %s)' % (in_layer(PERSONAL, ''), type(e).__name__, e))
 
 
 # ── 놓기 ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1253,11 +1332,25 @@ def merge(current, new_block):
     return head + new_block + rest, ''
 
 
-def place_marked(run, path, text, whole_is_old):
-    """표지 사이를 text 로 — 빈 글이면 블록을 걷는다. whole_is_old 면 표지 없는 파일을 옛 통째 사본으로 본다."""
+def open_spot(path):
+    """파일을 놓을 자리를 연다 — 링크인가를 돌려주고, 파일 자리에 폴더가 있으면(링크가 아닌) ValueError."""
     link = is_link(path)
     if path.is_dir() and not link:
         raise ValueError('파일 자리에 폴더가 있다')
+    return link
+
+
+def keep_shape(text, raw, crlf):
+    """새 글을 바이트로 — `crlf` 면 줄끝을 CRLF 로, 원본(`raw`)이 BOM 으로 열렸고 글이 비지 않았으면 BOM 을 앞에 단다."""
+    if crlf:
+        text = text.replace('\n', '\r\n')
+    data = text.encode('utf-8')
+    return BOM + data if raw is not None and raw.startswith(BOM) and text else data
+
+
+def place_marked(run, path, text, whole_is_old):
+    """표지 사이를 text 로 — 빈 글이면 블록을 걷는다. whole_is_old 면 표지 없는 파일을 옛 통째 사본으로 본다."""
+    link = open_spot(path)
     raw = path.read_bytes() if path.is_file() else b''
     current = raw.decode('utf-8-sig')
     crlf = '\r\n' in current
@@ -1272,11 +1365,7 @@ def place_marked(run, path, text, whole_is_old):
         if why:
             run.out.error('%s — %s' % (TILDE + run.rel(path), why))
             return
-    if crlf:
-        merged = merged.replace('\n', '\r\n')
-    data = merged.encode('utf-8')
-    if raw.startswith(BOM) and merged:
-        data = BOM + data
+    data = keep_shape(merged, raw, crlf)
     if data == raw and not (link and text):
         return
     there = os.path.lexists(str(path))
@@ -1338,19 +1427,16 @@ def is_ours(run, form, path, raw, items):
         doc = json.loads(text)
     except ValueError:
         return False
-    if not (isinstance(doc, dict) and list(doc) == ['entries'] and isinstance(doc['entries'], list)
-            and len(doc['entries']) == 1):
+    if not (isinstance(doc, dict) and list(doc) == [LIST_TOP] and isinstance(doc[LIST_TOP], list) and len(doc[LIST_TOP]) == 1):
         return False
-    entry = doc['entries'][0]
-    return isinstance(entry, dict) and list(entry) == ['path'] and entry['path'] in paths
+    entry = doc[LIST_TOP][0]
+    return isinstance(entry, dict) and list(entry) == [LIST_PATH] and entry[LIST_PATH] in paths
 
 
 def place_whole(run, path, text, form, items):
     """파일 통째로 우리 것인 꼴(include · list). text 가 None 이면 우리 것만 걷는다. items — 그 자리로 가는 길들의 항목."""
     key = run.rel(path)
-    link = is_link(path)
-    if path.is_dir() and not link:
-        raise ValueError('파일 자리에 폴더가 있다')
+    link = open_spot(path)
     raw = path.read_bytes() if path.is_file() else None
     if text is not None:
         data = text.encode('utf-8')
@@ -1469,11 +1555,8 @@ def rewire(cfg, want, shells, bodies):
     return new_cfg, notes
 
 
-def place_hooks(run, path, item, got, layers):
-    """hook 길 — 이긴 층(got · 조건이 안 서면 None)의 껍데기마다 등록을 놓고 그 밖의 우리 것은 걷는다. layers — 두 층의 그
-    항목 파일들(없으면 None) · 우리 것을 알아볼 껍데기 · 곁 파일 이름을 거기서 모은다(한 층에서 빠진 껍데기의 등록도 걷힌다).
-    장부에 안 든다. 바뀐 것이 없으면 안 쓴다 — 파일은 바이트 · 시각 그대로다."""
-    shown = TILDE + run.rel(path)
+def hook_shells(layers):
+    """두 층의 껍데기에서 `(우리 껍데기 이름들, 곁 파일 이름 → 자리)` — 한 층에서 빠진 껍데기의 등록도 걷으려고 다 모은다."""
     shells, bodies = set(), {}
     for files in layers:
         if files:
@@ -1481,27 +1564,34 @@ def place_hooks(run, path, item, got, layers):
             shells |= set(specs)
             for k, v in reach.items():
                 bodies.setdefault(k, v)
+    return shells, bodies
+
+
+def wanted_hooks(run, item, got, shown):
+    """이긴 층(got)의 껍데기가 바라는 등록 — `{이벤트: [(껍데기, matcher, 훅)]}`. 머리말 · 자리가 틀려 못 지으면 말하고 None."""
     want = collections.OrderedDict()
-    if got:
-        specs, _, bad = hook_specs(got[1])
-        for why in bad:
-            run.out.error('%s — 이긴 층(%s)의 %s' % (shown, got[0], why))
-        if bad:
-            return
-        folder = layer_abs(run, got[0], item)
-        if any(c in folder for c in UNQUOTABLE):
-            run.out.error('%s — 홈 자리(%s)에 큰따옴표 안에서 셸이 푸는 글자가 있어 명령을 못 짓는다' % (shown, folder))
-            return
-        for shell, (var, pairs) in specs.items():
-            hook = {'type': 'command', 'command': HOOK_COMMAND % {'v': var, 'd': folder, 's': shell}, 'timeout': HOOK_TIMEOUT}
-            for ev, m, ifs in pairs:
-                for rule in ifs:
-                    want.setdefault(ev, []).append((shell, m, dict(hook, **{HEAD_IF: rule}) if rule else hook))
-    if not want and not shells:
-        return
-    link = is_link(path)
-    if path.is_dir() and not link:
-        raise ValueError('파일 자리에 폴더가 있다')
+    if not got:
+        return want
+    specs, _, bad = hook_specs(got[1])
+    for why in bad:
+        run.out.error('%s — 이긴 층(%s)의 %s' % (shown, got[0], why))
+    if bad:
+        return None
+    folder = layer_abs(run, got[0], item)
+    if any(c in folder for c in UNQUOTABLE):
+        run.out.error('%s — 홈 자리(%s)에 큰따옴표 안에서 셸이 푸는 글자가 있어 명령을 못 짓는다' % (shown, folder))
+        return None
+    for shell, (var, pairs) in specs.items():
+        hook = {'type': 'command', 'command': hook_command(var, folder, shell), 'timeout': HOOK_TIMEOUT}
+        for ev, m, ifs in pairs:
+            for rule in ifs:
+                want.setdefault(ev, []).append((shell, m, dict(hook, **{HEAD_IF: rule}) if rule else hook))
+    return want
+
+
+def rewrite_settings(run, path, shown, want, shells, bodies):
+    """홈 설정 파일의 훅 등록을 `want` 대로 고쳐 쓴다 — 바뀐 것이 없으면 안 쓴다."""
+    link = open_spot(path)
     raw = path.read_bytes() if path.is_file() else None
     if raw is None and not want:
         return
@@ -1515,16 +1605,25 @@ def place_hooks(run, path, item, got, layers):
         return
     if not notes:
         return
-    text = json.dumps(new, ensure_ascii=False, indent=2) + '\n'
-    if raw is not None and b'\r\n' in raw:
-        text = text.replace('\n', '\r\n')
-    data = (BOM if raw is not None and raw.startswith(BOM) else b'') + text.encode('utf-8')
+    data = keep_shape(json.dumps(new, ensure_ascii=False, indent=2) + '\n', raw, raw is not None and b'\r\n' in raw)
     if link:
         run.backup(path, True, '링크다 — 걷고 파일로 쓴다')
     if not run.dry:
         write_atomic(path, data)
     for verb, shell, ev in collections.OrderedDict.fromkeys(notes):
         run.out.change('write', shown, '훅 등록을 %s — %s · %s' % (verb, shell, ev))
+
+
+def place_hooks(run, path, item, got, layers):
+    """hook 길 — 이긴 층(got · 조건이 안 서면 None)의 껍데기마다 등록을 놓고 그 밖의 우리 것은 걷는다. layers — 두 층의 그
+    항목 파일들(없으면 None) · 우리 것을 알아볼 껍데기 · 곁 파일 이름을 거기서 모은다(한 층에서 빠진 껍데기의 등록도 걷힌다).
+    장부에 안 든다. 바뀐 것이 없으면 안 쓴다 — 파일은 바이트 · 시각 그대로다."""
+    shown = TILDE + run.rel(path)
+    shells, bodies = hook_shells(layers)
+    want = wanted_hooks(run, item, got, shown)
+    if want is None or (not want and not shells):
+        return
+    rewrite_settings(run, path, shown, want, shells, bodies)
 
 
 def open_folder(run, folder, prefix, link_dirs, fresh_dirs):
@@ -1863,9 +1962,8 @@ def settle_olds(run, table, ledgers):
             elif old.ledgers:
                 if settle_old_names(run, old, p, ledgers):
                     for x in old.ledgers:
-                        q = run.at(x)
-                        if x not in was_ledgers and run.present(q) and q.is_file():
-                            run.backup(q, True, '옛 기록 — 그 옛 자리를 다 갈랐다')
+                        if x not in was_ledgers:
+                            retire_ledger(run, x, '그 옛 자리를 다 갈랐다')
             elif run.present(p):
                 run.backup(p, True, '옛 자리 — 층이 섰다')
         except Exception as e:  # noqa: BLE001
@@ -1884,13 +1982,8 @@ def warn_runners(run, table):
                 run.out.warn('%s%s/ — %s' % (TILDE, top, ANY_WARN if x.tool == ANY_TOOL else RUNNER_WARN))
 
 
-def place(run, table, views, conds, offsite=False):
-    """표대로 놓는다. views — 층 → (항목 → 파일들 또는 None) · conds — 조건 → 켠 도구들 · offsite — 사외인가(read_offsite).
-
-    차례 — 길마다 놓기 · 기록 훑기(걷기 · 빈 폴더) · 옛 기록(was)의 이름 · 옛 자리(old) · 옛 기록 파일 · 받는 쪽 홈의 러너 ·
-    원본이 사라진 개인 층 옮기기(run.retire).
-    옛 기록은 첫머리에 한 번 읽는다 — old 줄도 같은 기록을 읽고, 기록 파일은 옛 자리까지 끝난 뒤 옮긴다."""
-    run.keeps = [fold(k[len(TILDE):].rstrip('/')) for k in table.keeps]
+def winners(table, views):
+    """항목마다 이긴 층 — `(won, each_won)`. won 은 항목 → (층, 파일들), each_won 은 each 항목 → {이름: (층, 단위)}. 층 차례의 앞이 이긴다."""
     won, each_won = {}, {}
     for item in table.items.values():
         if item.each:
@@ -1906,6 +1999,93 @@ def place(run, table, views, conds, offsite=False):
             if files is not None:
                 won[item.name] = (layer, files)
                 break
+    return won, each_won
+
+
+def import_text(run, table, routes, chosen):
+    """import 길들이 한 자리에 쓸 표지 사이 글 — 놓을 줄이 없으면 빈 글."""
+    lines = [import_line(run, r, table.items[r.item], chosen(r)) for r in routes]
+    lines = [x for x in lines if x]
+    return ('%s\n%s\n%s\n%s\n' % (BEGIN, HOME_NOTE, '\n'.join(lines), END)) if lines else ''
+
+
+def block_text(table, routes, chosen):
+    """block 길들의 본문과 lines 길들의 규칙으로 지은 표지 사이 글 — 본문이 없으면 빈 글."""
+    bodies = [g[1][''] for g in (chosen(r) for r in routes if r.form == BLOCK) if g]
+    if not bodies:
+        return ''
+    rule_sets = []
+    for r in routes:
+        g = chosen(r) if r.form == LINES else None
+        if g:
+            home_of_rules = in_layer(g[0], table.items[r.item].path.rstrip('/'))
+            rule_sets.append((home_of_rules, g[1]))
+    return codex_block(bodies, rule_sets)
+
+
+def whole_text(run, table, routes, chosen):
+    """자리 전체를 우리가 쓰는 길들(list · include)의 글 — 가리킬 것이 없으면 None."""
+    ptrs = [agy_text(run, r.form, g[0], table.items[r.item]) for r, g in ((r, chosen(r)) for r in routes) if g]
+    head = HOME_NOTE + '\n' if routes[0].form == INCLUDE else ''   # list 는 JSON 이라 머리 줄을 못 든다
+    return head + ''.join(ptrs) if ptrs else None
+
+
+def place_target(run, table, views, routes, tools, state):
+    """한 대상 자리에 그 자리의 길들을 꼴대로 놓는다. tools — (lit, chosen, each_won, offsite) · state — 놓으며 모으는 것(desired · whole ·
+    link_dirs · fresh_dirs · placing)."""
+    lit, chosen, each_won, offsite = tools
+    desired, whole, link_dirs, fresh_dirs, placing = state
+    first = routes[0]
+    item = table.items[first.item]
+    path = run.at(first.target)
+    if run.kept(run.rel(path)):
+        run.out.warn('%s — 남의 자리(keep)다 · 이 길을 건너뛴다' % first.target)
+    elif first.form == COPY and item.each:
+        placing[first.target] = place_each(run, table, first, each_won[item.name] if lit(first) else None,
+                                           link_dirs, fresh_dirs, desired, offsite)
+    elif first.form == COPY:
+        place_copy(run, first, chosen(first), link_dirs, fresh_dirs, desired)
+    elif first.form == RENAME:
+        place_copy(run, first, renamed(chosen(first), first.tail), link_dirs, fresh_dirs, desired)
+    elif first.form == IMPORT:
+        place_marked(run, path, import_text(run, table, routes, chosen), True)
+    elif first.form == HOOK:
+        seen = [views[layer](item) for layer in LAYERS]
+        if run.retire is not None:   # 옮길 개인 층의 껍데기도 우리 것으로 알아본다 — 그 등록이 걷힌다
+            seen.append(item_files(run.retire[0], item.path))
+        place_hooks(run, path, item, chosen(first), seen)
+    elif first.form == BLOCK:
+        place_marked(run, path, block_text(table, routes, chosen), False)
+    else:
+        whole.add(run.rel(path))
+        place_whole(run, path, whole_text(run, table, routes, chosen), first.form, [table.items[r.item] for r in routes])
+
+
+def retire_ledger(run, x, why):
+    """옛 기록 파일 `x` 를 옮긴다 — 파일이 있을 때만. `why` 는 옮김 줄에 적는 까닭."""
+    q = run.at(x)
+    if run.present(q) and q.is_file():
+        run.backup(q, True, '옛 기록 — ' + why)
+
+
+def retire_settled(run, verdict):
+    """`verdict`(옛 기록 → 이름을 다 갈랐나)에서 다 가른 기록 파일을 옮긴다 — 한 파일이 막혀도 나머지는 간다."""
+    for x, settled in verdict.items():
+        if settled:
+            try:
+                retire_ledger(run, x, '그 이름을 다 갈랐다')
+            except Exception as e:  # noqa: BLE001
+                run.out.error('%s — 옛 기록을 못 옮겼다 (%s: %s)' % (x, type(e).__name__, e))
+
+
+def place(run, table, views, conds, offsite=False):
+    """표대로 놓는다. views — 층 → (항목 → 파일들 또는 None) · conds — 조건 → 켠 도구들 · offsite — 사외인가(read_offsite).
+
+    차례 — 길마다 놓기 · 기록 훑기(걷기 · 빈 폴더) · 옛 기록(was)의 이름 · 옛 자리(old) · 옛 기록 파일 · 받는 쪽 홈의 러너 ·
+    원본이 사라진 개인 층 옮기기(run.retire).
+    옛 기록은 첫머리에 한 번 읽는다 — old 줄도 같은 기록을 읽고, 기록 파일은 옛 자리까지 끝난 뒤 옮긴다."""
+    run.keeps = [fold(k[len(TILDE):].rstrip('/')) for k in table.keeps]
+    won, each_won = winners(table, views)
 
     def lit(route):
         return route.tool in conds.get(route.cond, ())
@@ -1919,47 +2099,8 @@ def place(run, table, views, conds, offsite=False):
             ledgers[x] = read_names(run.at(x))
     desired, whole, link_dirs, fresh_dirs, placing = set(), set(), {}, set(), {}
     for target, routes in table.groups.items():
-        first = routes[0]
-        item = table.items[first.item]
-        path = run.at(target)
         try:
-            if run.kept(run.rel(path)):
-                run.out.warn('%s — 남의 자리(keep)다 · 이 길을 건너뛴다' % target)
-            elif first.form == COPY and item.each:
-                placing[target] = place_each(run, table, first, each_won[item.name] if lit(first) else None,
-                                             link_dirs, fresh_dirs, desired, offsite)
-            elif first.form == COPY:
-                place_copy(run, first, chosen(first), link_dirs, fresh_dirs, desired)
-            elif first.form == RENAME:
-                place_copy(run, first, renamed(chosen(first), first.tail), link_dirs, fresh_dirs, desired)
-            elif first.form == IMPORT:
-                lines = [import_line(run, r, table.items[r.item], chosen(r)) for r in routes]
-                lines = [x for x in lines if x]
-                text = ('%s\n%s\n%s\n%s\n' % (BEGIN, HOME_NOTE, '\n'.join(lines), END)) if lines else ''
-                place_marked(run, path, text, True)
-            elif first.form == HOOK:
-                seen = [views[layer](item) for layer in LAYERS]
-                if run.retire is not None:   # 옮길 개인 층의 껍데기도 우리 것으로 알아본다 — 그 등록이 걷힌다
-                    seen.append(item_files(run.retire[0], item.path))
-                place_hooks(run, path, item, chosen(first), seen)
-            elif first.form == BLOCK:
-                bodies = [g[1][''] for g in (chosen(r) for r in routes if r.form == BLOCK) if g]
-                text = ''
-                if bodies:
-                    rule_sets = []
-                    for r in routes:
-                        g = chosen(r) if r.form == LINES else None
-                        if g:
-                            home_of_rules = '%s%s/%s/%s' % (TILDE, HUB, g[0], table.items[r.item].path.rstrip('/'))
-                            rule_sets.append((home_of_rules, g[1]))
-                    text = codex_block(bodies, rule_sets)
-                place_marked(run, path, text, False)
-            else:
-                whole.add(run.rel(path))
-                ptrs = [agy_text(run, r.form, g[0], table.items[r.item]) for r, g in ((r, chosen(r)) for r in routes) if g]
-                head = HOME_NOTE + '\n' if first.form == INCLUDE else ''   # list 는 JSON 이라 머리 줄을 못 든다
-                place_whole(run, path, head + ''.join(ptrs) if ptrs else None, first.form,
-                            [table.items[r.item] for r in routes])
+            place_target(run, table, views, routes, (lit, chosen, each_won, offsite), (desired, whole, link_dirs, fresh_dirs, placing))
         except Exception as e:  # noqa: BLE001 — 한 자리가 막혀도 나머지는 간다
             run.out.error('%s — %s: %s' % (target, type(e).__name__, e))
     tops = sorted(set(run.rel(run.at(r.target)) + '/' for r in table.routes if r.form in FOLDER_FORMS))
@@ -1968,13 +2109,7 @@ def place(run, table, views, conds, offsite=False):
     known = dict((name, set(got)) for name, got in each_won.items())
     verdict = settle_was(run, table, ledgers, placing, on, link_dirs, known)
     settle_olds(run, table, ledgers)
-    for x, settled in verdict.items():
-        q = run.at(x)
-        if settled and run.present(q) and q.is_file():
-            try:
-                run.backup(q, True, '옛 기록 — 그 이름을 다 갈랐다')
-            except Exception as e:  # noqa: BLE001
-                run.out.error('%s — 옛 기록을 못 옮겼다 (%s: %s)' % (x, type(e).__name__, e))
+    retire_settled(run, verdict)
     warn_runners(run, table)
     if run.retire is not None:
         retire_personal(run)
@@ -2011,12 +2146,12 @@ def layer_views(run, filled=None):
             views[PERSONAL] = lambda item: None
         else:
             if state == UNREACHED:
-                out.warn('%s%s/%s/%s — 원본 자리(%s)의 드라이브 %s 에 닿지 못해 원본이 사라졌는지 못 가린다 · 개인 층을 그대로 둔다'
-                         % (TILDE, HUB, PERSONAL, SOURCE, where, top))
+                out.warn('%s — 원본 자리(%s)의 드라이브 %s 에 닿지 못해 원본이 사라졌는지 못 가린다 · 개인 층을 그대로 둔다'
+                         % (in_layer(PERSONAL, SOURCE), where, top))
             why = unreadable(home / HUB / PERSONAL)
             if why:
-                out.warn('%s%s/%s/%s — 개인 층의 표를 이 손이 못 읽는다(%s) · 그 층을 빼고 표준 층만 놓는다'
-                         % (TILDE, HUB, PERSONAL, TABLE, why))
+                out.warn('%s — 개인 층의 표를 이 손이 못 읽는다(%s) · 그 층을 빼고 표준 층만 놓는다'
+                         % (in_layer(PERSONAL, TABLE), why))
                 views[PERSONAL] = lambda item: None
     return views
 
@@ -2091,7 +2226,7 @@ def launch(hand, args):
     env = dict(os.environ)
     env[RELAYED] = str(pathlib.Path(__file__).resolve())
     # 입력은 비워 준다 — 물려주면 윈도 CPython 이 부모의 입력 핸들을 집는데, 그 핸들이 없는 사슬(세션 훅 → 배포)에서는
-    #   자식을 띄우기도 전에 WinError 6 으로 진다(#201). 손은 입력을 안 읽는다
+    #   자식을 띄우기도 전에 WinError 6 으로 진다. 손은 입력을 안 읽는다
     p = subprocess.run([sys.executable or 'python', '-X', 'utf8', str(hand)] + args, stdin=subprocess.DEVNULL,
                        stdout=subprocess.PIPE, env=env)
     return p.returncode, p.stdout.decode('utf-8', 'replace').splitlines()

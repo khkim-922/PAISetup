@@ -21,9 +21,7 @@
   ④ 기본 갈래가 닫힌 담장 것이면 첫 자격이 세운다 — 안 실어 온 요청마다 닫은 담장으로
      나가는 서버가 되기 때문이다. 기본 갈래를 열린 쪽으로 두면 선다
   ⑤ 모르는 갈래 이름은 담장과 무관하게 선다 — 요청이 실어 오면 `ValueError`, 기본
-     갈래에 적으면 첫 자격에서 `RuntimeError`. 옛 환경과의 호환으로 기본 행에 내리는 길도 있지만, 그 내림이
-     담장 검사보다 앞에 서면 오타가 닫은 담장으로 샌다. 새 프로젝트는 지킬 옛 환경이 없어
-     세우는 쪽을 고른다
+     갈래에 적으면 첫 자격에서 `RuntimeError`. 기본 행으로 내리면 오타가 닫은 담장으로 샌다
 
 ⚠ **③④⑤ 는 불러오기를 안 넘어뜨린다** — 틀린 손잡이는 `_FAULT` 에 남고 첫 자격(`creds`)이 그 말을
   올린다(배관 머리말). 사용자 환경에 걸린 남의 손잡이가 불러와 쓰는 앱의 상주를 못 뜨게 하던 자리라서다.
@@ -46,18 +44,19 @@
   적은 판은 여기서 안 걸리고 그 셋이 초록 곁의 뺀 자리로 사라진다. 되뽑으려면 그 손잡이가
   서나를 재야 하는데 그것이 곧 뺀 판정 자체라 제자리를 돈다. 참인지는 적는 사람이 든다.
 """
+import functools
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
-from _verdict import (EXIT_MISMATCH, EXIT_UNMEASURED, Unmeasured, edge, fails, passes, report,
+from _verdict import (EXIT_MISMATCH, EXIT_UNMEASURED, Unmeasured, fails, passes, report,
                       unmeasured)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from _plumb import MODULE, NO_HANDLE, Missing, get  # noqa: E402 — 접두어와 없는 손잡이
+from _plumb import MODULE, NO_HANDLE, Missing, blank_reasons, get, run_child  # noqa: E402 — 접두어와 없는 손잡이
+from _plumb import cut_off as _cut_off  # noqa: E402 — 부르는 모양은 아래 `cut_off(이름)`
 
 # ⚠ **접두어를 못 읽으면 못 쟀다(2)다 — 지어내지 않는다.** 이 검사가 재는 스위치의 이름 자체가
 #   접두어에서 나와, 지어내면 자식이 아무 스위치도 안 받은 채 돌고 판정 다섯이 통째로 「비운 판」이
@@ -74,35 +73,15 @@ NO_PROVIDER_WHY = NO_HANDLE.get("PROVIDER")
 # 까닭이 빈 선언은 「못 쟀다」(2)다 — 「근거를 대고」가 뺌의 조건이라 까닭이 곧 그 근거다.
 # 빈 채로 받으면 판정 셋이 「」 하나를 달고 사라지고, 안 받으면 적은 사람은 셋이 왜
 # 그대로 빨강인지 모른다. 둘 다 조용하므로 그 자리에서 말하고 나간다.
-if NO_PROVIDER_WHY is not None and not NO_PROVIDER_WHY.strip():
+if blank_reasons(("PROVIDER",)):
     raise Unmeasured("⚠ 선언 `[no_handle] PROVIDER` 에 까닭이 없다 — 뺄 근거가 곧 그 까닭이라 "
                      "빈 줄로는 못 뺀다. 이 앱이 왜 그 손잡이를 안 여나를 적거나, 손잡이가 "
                      "있으면 그 줄을 지운다")
 CUT_OFF = []
+cut_off = functools.partial(_cut_off, handle="PROVIDER", prefix=P, cut=CUT_OFF)
 
-
-def cut_off(name):
-    """근거를 대고 뺀 자리 — 판정이 아니다. 이름과 까닭을 `edge` 줄로 찍고 `CUT_OFF` 에 이름만 든다.
-
-    받는 것: 판정 이름. 내는 것: 없다 · 종료 값을 안 바꾼다.
-
-    ⚠ **`unmeasured()` 로 찍지 않는다** — 저것은 「재려다 못 쟀다」(종료 2)이고 이쪽은 「잴
-      것이 없다」(종료 0)다. 한 표찰에 둘을 담으면 손잡이가 없는 앱은 영원히 2 로 나가,
-      그 앱에서 초록이 도달 불가능한 상태가 된다 — 그러면 아무도 이 검사를 안 돌린다.
-    빈 목록이 통과의 조건이 아니다 — 뺀 자리는 숨기는 것이 아니라 이름과 까닭을 달고
-    서 있다가 줄어들기를 기다리는 목록이다(검사 씨앗 `README.md`).
-    """
-    CUT_OFF.append(name)
-    edge(f"뺀 자리 — {name}\n         까닭: 선언 `[no_handle] PROVIDER` 가 "
-         f"「{NO_PROVIDER_WHY}」 — 이 앱은 {P}_PROVIDER 를 안 읽는다")
-
-# ⚠ **배관 이름을 자식에게 인자로 건넨다** — 자식은 `_check/` 가 경로에 없어 `_plumb` 을 못
-#   문다. 여기서 푼 이름을 그대로 넘겨 같은 모듈을 올리게 한다. 자식이 제 손으로
-#   `app.gateway` 를 적으면 배관을 다르게 두는 저장소에서 남의 모듈을 재고 초록이 난다.
+# 자식은 `_plumb.run_child` 가 올린 `gateway` 를 쓴다 — 배관 이름은 선언이 고른 것을 그대로 건넨다.
 _PROBE = r"""
-import importlib, json, sys
-sys.path.insert(0, sys.argv[1])
-gateway = importlib.import_module(sys.argv[2])
 gateway.reachable = lambda *a, **k: True
 def creds(p, t, m):
     try:
@@ -134,11 +113,7 @@ def _child(**env_over):
     env = {k: v for k, v in os.environ.items()
            if k not in (f"{P}_SITES", f"{P}_PROVIDER", f"{P}_DRY_RUN")}
     env.update(env_over)
-    env["PYTHONUTF8"] = "1"
-    r = subprocess.run([sys.executable, "-c", _PROBE, str(ROOT), MODULE], cwd=ROOT, env=env,
-                       capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       timeout=120)
-    return r.returncode, r.stdout, r.stderr
+    return run_child(_PROBE, env)
 
 
 def _load(code, out, err, label):

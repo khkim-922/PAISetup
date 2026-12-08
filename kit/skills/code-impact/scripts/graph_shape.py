@@ -1,0 +1,23 @@
+"""코드 그래프의 꼴 — 간선의 부름 관계 · 채운 간선의 표 · 자리(``L<줄>``) 읽기.
+
+그래프를 채우는 손(``graph_fill.py``)과 판을 견주는 손(``version_diff.py``)이 함께 쓰고, 다른 스킬(code-optimize 의 ``tree.py``)은
+``handout.py`` 가 내준 이름만 싣는다. 값을 고치면 그것을 싣는 쪽을 같은 판에 고친다.
+"""
+
+CALL_RELATIONS = ("calls", "indirect_call")
+CONFIDENCE = "FILLED"                # explain 이 [FILLED] 로 찍는다. graphify 는 다음 갱신에서 이 값을 INFERRED 로 바꾸지만 fill 이 다시 짓는다
+
+
+def line_no(loc: object) -> int:
+    """`L<줄>` 꼴의 자리에서 줄 번호. 꼴이 아니면 0."""
+    s = str(loc or "")
+    return int(s[1:]) if s[:1] == "L" and s[1:].isdigit() else 0
+
+
+def top_kind(node: dict) -> int:
+    """파일의 맨 위 문장을 싣는 노드인가 — 2 셸의 「<파일 이름> script」 노드(graphify 가 맨 위 문장의 부름을 여기에 단다) · 1 파일 노드
+    (이름표가 파일 이름) · 0 아니다. 한 파일에 둘이 다 있으면 2 가 맨 위 문장의 부름을 싣는다."""
+    rel = str(node.get("source_file") or "")
+    base = rel.rsplit("/", 1)[-1]
+    label = node.get("label")
+    return 0 if not rel else 2 if label == f"{base} script" else 1 if label == base else 0

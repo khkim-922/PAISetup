@@ -15,11 +15,11 @@ from sweep_base import Field
 from tool_base import Absent, Finding, Mirror, call, find_exe, mirror, once, scratch
 
 NAME = "jscpd"
-INSTALL = "npm install -g jscpd"  # 이 PC 에 없을 때 깔 명령 — 훑기가 INSTALL 줄로 대고, 깔지는 사람이 고른다
+INSTALL = "npm install -g jscpd"
 REPORT = "jscpd-report.json"
 
 
-def _run(fld: Field) -> list[Finding]:
+def run(fld: Field) -> list[Finding]:
     """대상 파일이 든 임시 마당에 jscpd 를 한 번 — jscpd 가 없으면 ``Absent``."""
     exe = find_exe(NAME)
     m = mirror(fld, "targets")
@@ -47,15 +47,10 @@ def parse(text: str, m: Mirror) -> list[Finding]:
     return out
 
 
-def findings(fld: Field) -> list[Finding]:
-    """jscpd 가 찾은 같은 몸 — 한 판에 한 번 돈다."""
-    return once(fld, NAME, _run)
-
-
 def covered(fld: Field) -> set[tuple[Path, int]]:
     """jscpd 의 복사 구간에 든 (파일, 줄) — 다른 손가락이 그 줄을 다시 안 내게. jscpd 가 없으면 빈 모음."""
     try:
-        found = findings(fld)
+        found = once(fld, NAME, run)
     except (Absent, RuntimeError):
         return set()
     out: set[tuple[Path, int]] = set()

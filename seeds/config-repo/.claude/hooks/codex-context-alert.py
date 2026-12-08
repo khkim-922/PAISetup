@@ -1,7 +1,7 @@
 """Codex 컨텍스트 알림 — Codex 세션 기록에서 잰 사용량 · 창으로 `context-alert.py` 의 판정을 불러 쓴다 (UserPromptSubmit 훅).
 
 **왜 어댑터인가.** 문턱 · 한 번씩 · 다시 무장은 몸통 하나가 든다(`step`) — 같은 판정을 두 벌 두면 한쪽만 낡는다. 여기서는
-Codex 의 입력에서 사용량과 창을 재고, 알릴 한 줄을 Codex 의 출력 꼴에 싣기만 한다(claude-config #173).
+Codex 의 입력에서 사용량과 창을 재고, 알릴 한 줄을 Codex 의 출력 꼴에 싣기만 한다.
 
 **재는 값** — 훅 입력의 `transcript_path` 가 세션 기록(`rollout-*.jsonl`)이다. 그 기록의 `event_msg` · `token_count` 줄 가운데
 `info` 가 null 이 아닌 마지막 줄에서

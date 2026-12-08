@@ -1,13 +1,12 @@
 """Real HTTP conversion checks with a local gateway; no credentials required."""
-import importlib.util
 import json
 import unittest
-from pathlib import Path
 
-spec = importlib.util.spec_from_file_location("stream_tests", Path(__file__).with_name("Test-ProxyStreaming.py"))
-streams = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(streams)
-proxy = streams.proxy
+import proxy_rig
+from proxy_rig import CASES, START, STOP
+
+proxy = proxy_rig.load_proxy()
+event = proxy_rig.sse_event
 
 
 def message(content=None, stop="tool_use"):
@@ -58,18 +57,16 @@ def summary():
     return message([{"type": "text", "text": "<summary>" + "한글😀\n\\\"" * 60000 + "</summary>"}], "end_turn")
 
 
-class UnstreamHTTPTests(unittest.TestCase):
+class UnstreamHTTPTests(proxy_rig.CaseBed, unittest.TestCase):
     """압축 요청이 타는 비스트리밍 길 — 상류엔 stream=false, 클라이언트엔 지은 SSE."""
 
-    setUpClass = classmethod(streams.StreamingTests.setUpClass.__func__)
-    tearDownClass = classmethod(streams.StreamingTests.tearDownClass.__func__)
-    run_case = streams.StreamingTests.run_case
+    proxy = proxy
 
     def run_compact(self, name, raw=None, **options):
         return self.run_case(name, [json.dumps(summary()).encode() if raw is None else raw],
                              payload={"model": "claude-fixture", "stream": True, "max_tokens": 8192,
                                       "tools": [{"name": "Write", "input_schema": {"required": ["path", "content"]}}],
-                                      "messages": [{"role": "user", "content": proxy._COMPACT_PREAMBLE + proxy._COMPACT_TASK}]},
+                                      "messages": [{"role": "user", "content": proxy_rig.COMPACT_PREAMBLE + proxy_rig.COMPACT_TASK}]},
                              content_type="application/json", fixed=True, **options)
 
     def test_header_and_body_delays_with_large_summary(self):
@@ -77,8 +74,8 @@ class UnstreamHTTPTests(unittest.TestCase):
         self.assertEqual(status, 200); self.assertIsNone(error)
         self.assertIn(b": keepalive", data)
         self.assertEqual(headers["Transfer-Encoding"], "chunked")
-        self.assertFalse(streams.CASES["large"]["received"]["stream"])
-        self.assertEqual(streams.CASES["large"]["received"]["max_tokens"], 8192)
+        self.assertFalse(CASES["large"]["received"]["stream"])
+        self.assertEqual(CASES["large"]["received"]["max_tokens"], 8192)
         events = parse(data)
         text = "".join(e["delta"]["text"] for e in events if e["type"] == "content_block_delta")
         self.assertEqual(text, summary()["content"][0]["text"])
@@ -108,11 +105,11 @@ class UnstreamHTTPTests(unittest.TestCase):
 
     def test_compact_only_default_does_not_switch_normal_work(self):
         normal = {"stream": True, "messages": [{"role": "user", "content": "Make report"}]}
-        compact = {"stream": True, "messages": [{"role": "user", "content": proxy._COMPACT_PREAMBLE + proxy._COMPACT_TASK}]}
+        compact = {"stream": True, "messages": [{"role": "user", "content": proxy_rig.COMPACT_PREAMBLE + proxy_rig.COMPACT_TASK}]}
         raw = json.dumps(message([{"type": "text", "text": "<summary>Next: write report</summary>"}], "end_turn")).encode()
         for name, payload, expected in [("normal", normal, True), ("compact", compact, False)]:
             _, _, data, _ = self.run_case(name, [raw], payload=payload, content_type="application/json", fixed=True)
-            self.assertEqual(streams.CASES[name]["received"]["stream"], expected)
+            self.assertEqual(CASES[name]["received"]["stream"], expected)
             if not expected:
                 self.assertEqual(parse(data)[-1]["type"], "message_stop")
         tool_raw = json.dumps(message()).encode()
@@ -120,18 +117,18 @@ class UnstreamHTTPTests(unittest.TestCase):
         self.assertEqual([e["type"] for e in parse(data)], ["error"])
 
     def test_capped_paths_count_max_tokens(self):
-        """v26: the real compaction path (stream=true -> nonstream bridge) gets the 300s ceiling, a normal
+        """The real compaction path (stream=true -> nonstream bridge) gets the 300s ceiling, a normal
         streaming turn gets the 180s ceiling, and every max_tokens ending is counted on every relay path."""
         original = (proxy.STREAM_MAX_TOKENS, proxy.NONSTREAM_MAX_TOKENS)
         proxy.STREAM_MAX_TOKENS, proxy.NONSTREAM_MAX_TOKENS = 10000, 18000
         try:
-            prompt = proxy._COMPACT_PREAMBLE + proxy._COMPACT_TASK
+            prompt = proxy_rig.COMPACT_PREAMBLE + proxy_rig.COMPACT_TASK
             capped = json.dumps(message([{"type": "text", "text": "<analysis>long"}], "max_tokens")).encode()
             base = proxy.stats()
             _, _, data, _ = self.run_case("cap_bridge", [capped], content_type="application/json", fixed=True,
                                           payload={"stream": True, "max_tokens": 64000, "thinking": {"type": "adaptive"},
                                                    "messages": [{"role": "user", "content": prompt}]})
-            sent = streams.CASES["cap_bridge"]["received"]
+            sent = CASES["cap_bridge"]["received"]
             self.assertEqual((sent["stream"], sent["max_tokens"]), (False, 18000))
             self.assertEqual(parse(data)[-1]["type"], "message_stop")
             # The client's own nonstream retry of a compaction is relayed as-is and still counted.
@@ -139,13 +136,13 @@ class UnstreamHTTPTests(unittest.TestCase):
                                           payload={"stream": False, "max_tokens": 64000,
                                                    "messages": [{"role": "user", "content": prompt}]})
             self.assertEqual(data, capped)
-            self.assertEqual(streams.CASES["cap_raw"]["received"]["max_tokens"], 18000)
+            self.assertEqual(CASES["cap_raw"]["received"]["max_tokens"], 18000)
             # A normal streaming turn: 180s ceiling, counted as a hit but not as a compaction hit.
-            stream_stop = (streams.START + streams.event("message_delta", delta={"stop_reason": "max_tokens"},
-                                                         usage={"output_tokens": 10000}) + streams.STOP)
+            stream_stop = (START + event("message_delta", delta={"stop_reason": "max_tokens"},
+                                       usage={"output_tokens": 10000}) + STOP)
             self.run_case("normal_stream", [stream_stop],
                           payload={"stream": True, "max_tokens": 64000, "messages": [{"role": "user", "content": "Write"}]})
-            self.assertEqual(streams.CASES["normal_stream"]["received"]["max_tokens"], 10000)
+            self.assertEqual(CASES["normal_stream"]["received"]["max_tokens"], 10000)
             # The client's output-limit resume inside that compaction takes the same nonstream, 300s route.
             resume = "Output token limit hit. Resume directly \u2014 no apology. Break remaining work into smaller pieces."
             done = json.dumps(message([{"type": "text", "text": "</summary>"}], "end_turn")).encode()
@@ -154,7 +151,7 @@ class UnstreamHTTPTests(unittest.TestCase):
                                                    "messages": [{"role": "user", "content": prompt},
                                                                 {"role": "assistant", "content": "<analysis>long"},
                                                                 {"role": "user", "content": resume}]})
-            sent = streams.CASES["cap_resume"]["received"]
+            sent = CASES["cap_resume"]["received"]
             self.assertEqual((sent["stream"], sent["max_tokens"]), (False, 18000))
             self.assertEqual(parse(data)[-1]["type"], "message_stop")
             self.assertIn("kind=compact_continue", proxy.LOG_PATH.read_text(encoding="utf-8"))
@@ -167,13 +164,13 @@ class UnstreamHTTPTests(unittest.TestCase):
 
     def test_normal_nonstream_and_other_routes_remain_unchanged(self):
         raw = json.dumps(message()).encode()
-        compact = [{"role": "user", "content": proxy._COMPACT_PREAMBLE + proxy._COMPACT_TASK}]
+        compact = [{"role": "user", "content": proxy_rig.COMPACT_PREAMBLE + proxy_rig.COMPACT_TASK}]
         for name, path, payload in [("plain", "/v1/messages", {"stream": True}),
                                     ("compact_nonstream", "/v1/messages", {"stream": False, "messages": compact}),
                                     ("responses", "/v1/responses", {"stream": True, "messages": compact})]:
             _, _, data, _ = self.run_case(name, [raw], path=path, payload=payload, content_type="application/json", fixed=True)
             self.assertEqual(data, raw)
-            self.assertEqual(streams.CASES[name]["received"]["stream"], payload["stream"])
+            self.assertEqual(CASES[name]["received"]["stream"], payload["stream"])
 
 
 if __name__ == "__main__":

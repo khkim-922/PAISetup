@@ -35,7 +35,6 @@
 """
 import json
 import os
-import subprocess
 import sys
 import threading
 from http.server import ThreadingHTTPServer
@@ -47,7 +46,7 @@ from _verdict import (EXIT_MISMATCH, EXIT_OK, EXIT_UNMEASURED, Unmeasured, edge,
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from _plumb import MODULE, PROVIDERS_MODULE, Missing, gateway, get, slot  # noqa: E402 — 배관은 선언이 고른다
+from _plumb import MODULE, Missing, gateway, get, run_child, slot  # noqa: E402 — 배관은 선언이 고른다
 from gateway_probe import SAY, _Fake  # noqa: E402 — 가짜 게이트웨이는 한 벌이다(지어 옮기지 않는다)
 
 # ⚠ **접두어를 지어내지 않는다** — 재는 손잡이의 이름이 접두어에서 나온다. 지어내면 자식이
@@ -85,13 +84,6 @@ COMPANY = [p for p, r in ROWS.items() if r["site"] == gateway.SITE_POSCO and not
 OUTSIDE = [p for p, r in ROWS.items() if r["site"] != gateway.SITE_POSCO and not r.get("local")]
 LOCAL = [p for p, r in ROWS.items() if r.get("local")]
 
-# ⚠ **배관 이름을 자식에게 인자로 건넨다.** 자식은 `_check/` 가 경로에 없어 `_plumb` 을 못 문다 —
-#   자식이 제 손으로 `app.gateway` 를 적으면 배관을 다르게 두는 저장소에서 남의 모듈을 잰다.
-_HEAD = ("import importlib, json, sys\n"
-         "gateway = importlib.import_module(sys.argv[1])\n"
-         "providers = importlib.import_module(sys.argv[2])\n")
-
-
 def _env_of(**over):
     """자식이 받는 환경 — 이 PC 에 깔린 손잡이를 걷고 얹을 것만 얹는다.
 
@@ -102,16 +94,13 @@ def _env_of(**over):
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith(drop) and k.lower() != "no_proxy"}
     env["NO_PROXY"] = "127.0.0.1,localhost"
-    env["PYTHONUTF8"] = "1"
     env.update(over)
     return env
 
 
 def child(code, **over):
-    r = subprocess.run([sys.executable, "-X", "utf8", "-c", _HEAD + code, MODULE, PROVIDERS_MODULE],
-                       cwd=ROOT, env=_env_of(**over), capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", timeout=120)
-    return r.returncode, r.stdout.strip(), r.stderr
+    """`gateway` · `providers` 를 올린 새 프로세스에서 `code` 를 돌린다 — (종료 값, stdout, stderr)."""
+    return run_child(code, _env_of(**over))
 
 
 def _load(label, rc, out, err):

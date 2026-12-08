@@ -21,6 +21,7 @@ from pathlib import Path
 
 from control import Control, no_rows, row_with
 from import_graph import Graph, graph_of
+from source_text import py_constants
 from sweep_base import CHECK_MARK, HANDOUT, LOOSE, TEXT_EXT, Field
 
 READS = ("py", "js")
@@ -43,18 +44,10 @@ def tables(fld: Field) -> dict[str, Table]:
         if not path.is_file():
             continue
         try:
-            body = ast.parse(fld.read(path)).body
+            consts = py_constants(fld.read(path), top=True)
         except SyntaxError:
             continue
-        found: dict[str, object] = {}
-        for node in body:
-            if isinstance(node, ast.Assign):
-                for t in node.targets:
-                    if isinstance(t, ast.Name) and t.id in ("HANDED_OUT", "GUIDES"):
-                        try:
-                            found[t.id] = ast.literal_eval(node.value)
-                        except (ValueError, TypeError, SyntaxError, RecursionError):
-                            continue
+        found = {n: ast.literal_eval(v) for n, k, v in consts if k == "값" and n in ("HANDED_OUT", "GUIDES")}
         handed, guides = found.get("HANDED_OUT", {}), found.get("GUIDES", ())
         if not isinstance(handed, dict) or not isinstance(guides, (tuple, list)):
             continue                                    # 꼴이 틀린 표는 그 단위만 빠진다 — 다른 단위의 셈은 낸다

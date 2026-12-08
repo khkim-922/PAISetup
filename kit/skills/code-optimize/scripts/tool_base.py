@@ -3,6 +3,10 @@
 도구는 저장소 폴더가 아니라 임시 마당(훑기가 고른 파일만 같은 자리로 옮긴 사본)에서 돈다 — 그래야 훑기와 같은 파일만 읽고(남의 도구 ·
 심은 표본 · 문서 폴더는 마당에 없다), 저장소의 도구 설정 · 무시 파일이 고른 규칙을 바꾸지 못하고, 저장소에 아무것도 안 쓴다. 임시 자리는
 마당(``Field``)이 사라질 때 걷는다.
+
+도구 부름 모듈(``tool_*``)이 내는 이름 — ``NAME``(도구 이름 · ``rules`` 표의 열쇠) · ``INSTALL``(이 PC 에 없을 때 깔 명령 — 훑기가 ``INSTALL``
+줄로 대고, 깔지는 사람이 고른다) · ``CONTROLS``(심은 대조) · ``run(마당)``(도구를 띄워 찾은 것을 낸다 — 한 판에 한 번만 돌게 ``once`` 로 부른다) ·
+``parse``(도구의 출력 → 찾은 것).
 """
 from __future__ import annotations
 
@@ -103,16 +107,6 @@ def tool_homes() -> list[str]:
     return homes
 
 
-def powershell() -> str:
-    """PowerShell 실행 파일 — Windows PowerShell 을 먼저, 없으면 pwsh. 둘 다 없으면 ``Absent``."""
-    return find_exe("powershell", "pwsh")
-
-
-def encoded(script: str) -> str:
-    """PowerShell ``-EncodedCommand`` 꼴(UTF-16LE 의 base64) — 따옴표 · 줄바꿈이 명령 줄에서 안 깨지고, 실행 정책에 안 걸린다."""
-    return base64.b64encode(script.encode("utf-16-le")).decode("ascii")
-
-
 def call(argv: list[str], cwd: Path, ok: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess:
     """도구 한 번 — 표준 출력 · 오류를 UTF-8 로 받는다. 종료 값이 ``ok`` 밖이거나 시한을 넘으면 ``RuntimeError``(못 잰 것이 아니라 도구가 넘어졌다)."""
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "NO_COLOR": "1"}
@@ -125,6 +119,13 @@ def call(argv: list[str], cwd: Path, ok: tuple[int, ...] = (0,)) -> subprocess.C
         tail = " / ".join((r.stderr or r.stdout).strip().splitlines()[-3:])
         raise RuntimeError(f"{Path(argv[0]).name} 가 {r.returncode} 로 졌다 — {tail}")
     return r
+
+
+def powershell(script: str, cwd: Path, ok: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess:
+    """PowerShell 스크립트 한 판 — Windows PowerShell 을 먼저, 없으면 pwsh(둘 다 없으면 ``Absent``). ``-EncodedCommand`` 꼴(UTF-16LE 의
+    base64)로 넘겨 따옴표 · 줄바꿈이 명령 줄에서 안 깨지고 실행 정책에 안 걸린다."""
+    exe = find_exe("powershell", "pwsh")
+    return call([exe, "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.b64encode(script.encode("utf-16-le")).decode("ascii")], cwd, ok)
 
 
 def once(fld: Field, tool: str, run: Callable[[Field], list[Finding]]) -> list[Finding]:

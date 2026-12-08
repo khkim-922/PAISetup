@@ -8,10 +8,10 @@ from __future__ import annotations
 from control import Control, row_with
 from rules import rules_of
 from sweep_base import Field
-from tool_base import Absent, Finding, Mirror, call, encoded, mirror, once, powershell
+from tool_base import Absent, Finding, Mirror, mirror, powershell
 
 NAME = "pssa"
-INSTALL = "Install-Module PSScriptAnalyzer -Scope CurrentUser"  # 이 PC 에 없을 때 깔 명령 — 훑기가 INSTALL 줄로 대고, 깔지는 사람이 고른다
+INSTALL = "Install-Module PSScriptAnalyzer -Scope CurrentUser"
 EXIT_NO_MODULE = 3
 SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
@@ -24,16 +24,14 @@ Invoke-ScriptAnalyzer -Path . -Recurse -IncludeRule @(RULES) | ForEach-Object {
 """
 
 
-def _run(fld: Field) -> list[Finding]:
+def run(fld: Field) -> list[Finding]:
     """대상 PowerShell 이 든 임시 마당에 분석기를 한 번 — PowerShell 이나 분석기 모듈이 없으면 ``Absent``."""
-    try:
-        exe = powershell()
-    except Absent as exc:
-        raise Absent(f"{NAME} 없음(PowerShell 없음)") from exc
     m = mirror(fld, "targets")
     rules = ", ".join(f"'{r}'" for r in rules_of(NAME))
-    r = call([exe, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded(SCRIPT.replace("RULES", rules))],
-             cwd=m.root, ok=(0, EXIT_NO_MODULE))
+    try:
+        r = powershell(SCRIPT.replace("RULES", rules), m.root, ok=(0, EXIT_NO_MODULE))
+    except Absent as exc:
+        raise Absent(f"{NAME} 없음(PowerShell 없음)") from exc
     if r.returncode == EXIT_NO_MODULE:
         raise Absent(f"{NAME} 없음(PSScriptAnalyzer 모듈 없음)")
     return parse(r.stdout, m)
@@ -48,11 +46,6 @@ def parse(stdout: str, m: Mirror) -> list[Finding]:
         if path is not None:
             out.append(Finding(path, int(cells[1] or 0), f"{NAME}:{cells[2]}", cells[3]))
     return out
-
-
-def findings(fld: Field) -> list[Finding]:
-    """분석기가 찾은 것 — 한 판에 한 번 돈다."""
-    return once(fld, NAME, _run)
 
 
 CONTROLS = {

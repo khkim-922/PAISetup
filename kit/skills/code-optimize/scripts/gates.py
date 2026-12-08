@@ -29,6 +29,7 @@ STAGES = ("pre-commit", "pre-push")
 LEVELS = ("style", "info", "warning", "error")     # shellcheck 수준 — 뒤로 갈수록 무겁다
 
 Holds = Callable[[str], bool]
+NOTHING: tuple[Holds, str] = (lambda rule: False, "")      # 문이 아무 규칙도 안 든다 — 조각 · 설정이 없다
 
 
 def stage_pieces(repo: Path) -> set[str]:
@@ -114,7 +115,7 @@ def biome_gate(fld: Field, repo: Path) -> tuple[Holds, str]:
     없이 안 돈다)."""
     p = next((repo / n for n in ("biome.jsonc", "biome.json") if (repo / n).is_file()), None)
     if p is None:
-        return (lambda rule: False), ""
+        return NOTHING
     linter = jsonc(p.read_text(encoding="utf-8")).get("linter", {})
     rules = linter.get("rules", {})
 
@@ -132,7 +133,7 @@ def shellcheck_gate(fld: Field, repo: Path) -> tuple[Holds, str]:
     """shellcheck 문이 드는 규칙(``SC<번호>``)과 그 조각 자리 — 조각의 ``-S`` 수준 이상이고 ``-e`` 로 안 뺀 것."""
     piece = repo / ".githooks" / "gates.d" / "shellcheck.sh"
     if not piece.is_file():
-        return (lambda rule: False), ""
+        return NOTHING
     text = piece.read_text(encoding="utf-8", errors="replace")
     m = re.search(r"(?:-S\s*|--severity[= ])(error|warning|info|style)\b", text)
     floor = LEVELS.index(m.group(1)) if m else 0
@@ -156,7 +157,7 @@ def holder(fld: Field, tool: str) -> tuple[Holds, str]:
         gate = GATE_OF.get(tool)
         try:
             if gate is None or gate not in stage_pieces(repo):
-                cache[tool] = ((lambda rule: False), "")
+                cache[tool] = NOTHING
             else:
                 holds, where = READERS[tool](fld, repo)
                 cache[tool] = (holds, f"{gate} 조각 · {where}" if where else "")

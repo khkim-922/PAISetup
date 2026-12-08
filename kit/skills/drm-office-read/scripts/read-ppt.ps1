@@ -65,11 +65,16 @@ function Get-PptSeatedShapes {
 
 function Get-PptTableCells {
     <# 표 도형의 칸 글을 행마다 받는다 — 합친 칸의 덮인 자리는 빈 글(첫 칸과 같은 글 · 같은 상자를 돌려주어, 비워 두어야 값이 칸 수만큼
-       안 더해진다). 칸을 읽다 지면 그때까지 다 받은 행만 낸다. 조회(덱). 내는 것: 행마다 칸 글 열을 든 List #>
+       안 더해진다). 칸을 읽다 지면 그때까지 다 받은 행과 진 자리를 낸다 — 표지 없이 앞 행만 내면 표 전부로 읽힌다. 조회(덱).
+       내는 것: @{ Rows = 행마다 칸 글 열을 든 List; Cut = 진 자리와 까닭(글) · 다 읽었으면 빈 글 } #>
     param($Shape)
     $rows = New-Object System.Collections.Generic.List[object]
+    $cut = ''
+    $r = 1; $c = 1
     try {
+        # 속성 받기가 지면 던지지 않고 $null 이 온다 — 빈 표 · 빈 칸으로 읽히지 않게 그 값을 진 자리로 돌린다
         $tbl = $Shape.Table
+        if ($null -eq $tbl -or $null -eq $tbl.Rows -or $null -eq $tbl.Columns) { throw $PPT_CELL_NULL }
         $boxes = @{}
         for ($r = 1; $r -le $tbl.Rows.Count; $r++) {
             $rowCells = @()
@@ -81,12 +86,14 @@ function Get-PptTableCells {
                     $rowCells += ''
                     continue
                 }
-                $rowCells += [string]$cellShape.TextFrame.TextRange.Text
+                $range = $cellShape.TextFrame.TextRange
+                if ($null -eq $range) { throw $PPT_CELL_NULL }
+                $rowCells += [string]$range.Text
             }
             $rows.Add($rowCells)
         }
-    } catch { }
-    return , $rows
+    } catch { $cut = $PPT_TABLE_CUT -f $r, $c, $_.Exception.Message }
+    return @{ Rows = $rows; Cut = $cut }
 }
 
 function Get-PptChartTitleText {
@@ -153,7 +160,8 @@ function Get-PptSlideContent {
                 $items.Add(@{ Kind = 'Text'; Top = $seat.Top; Left = $seat.Left; Text = [string]$shape.TextFrame.TextRange.Text })
             }
             if ($shape.HasTable -ne 0) {
-                $items.Add(@{ Kind = 'Table'; Top = $seat.Top; Left = $seat.Left; Rows = (Get-PptTableCells $shape) })
+                $cells = Get-PptTableCells $shape
+                $items.Add(@{ Kind = 'Table'; Top = $seat.Top; Left = $seat.Left; Rows = $cells.Rows; Cut = $cells.Cut })
             }
             if ($shape.HasChart -ne 0) { $items.Add((New-PptChartItem -Chart $shape.Chart -Top $seat.Top -Left $seat.Left)) }
         }
@@ -167,6 +175,14 @@ function Measure-PptChartsLeft {
     $left = 0
     foreach ($slide in $Slides) { foreach ($item in $slide.Items) { if ($item.Kind -eq 'ChartNoValues') { $left++ } } }
     return $left
+}
+
+function Measure-PptTablesCut {
+    <# 받은 장들에서 끝까지 못 읽은 표의 수 — 그 뒤는 글에 없어 글 밖에 센다(장 그림으로 본다). 셈 #>
+    param($Slides)
+    $cut = 0
+    foreach ($slide in $Slides) { foreach ($item in $slide.Items) { if ($item.Kind -eq 'Table' -and $item.Cut) { $cut++ } } }
+    return $cut
 }
 
 function Read-WithPPT {
@@ -184,7 +200,10 @@ function Read-WithPPT {
         Add-PptOutline -Out $out -Count $count -Titles @(Get-PptSlideTitles -Pres $pres) -Slides $Slides
         $content = @(Get-PptSlideContent -Pres $pres -Slides $Slides)
         Add-PptSlidesText -Out $out -Slides $content
-        return @{ Text = $out.ToString(); Visual = (Measure-PptVisual $pres -ChartsLeft (Measure-PptChartsLeft -Slides $content) -Slides $Slides); Slides = $count }
+        $visual = Measure-PptVisual $pres -ChartsLeft (Measure-PptChartsLeft -Slides $content) -Slides $Slides
+        $cut = Measure-PptTablesCut -Slides $content
+        if ($cut) { $visual['tables'] = $cut }
+        return @{ Text = $out.ToString(); Visual = $visual; Slides = $count }
     } finally {
         Close-OwnedDocument $session
     }

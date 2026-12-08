@@ -6,8 +6,7 @@
   ``ep_command.guarded_session`` — 인자를 먼저 가리고, 낡은 파일이면 받는 손을 한 번 띄운다), EP 에 따로 로그인하지 않는다. 그 쿠키로 SSO 토큰을 받아 MES 사용자
   확인(``cm000000000-service&sso=1``)을 지나면 선 MES 쿠키를 홈(``STATE_DIR``)에 남겨 다음 부름이 그대로 쓴다. 읽기가 거절되면 세션이
   죽었을 때만(``alive``) 한 번 다시 서고 같은 요청을 한 번 더 보낸다. 쓰기는 다시 보내지 않는다 — 두 번 들어갈 수 있다
-- 읽기 · 쓰기 — 화면 파일의 호출(``calls_of``)로 가른다. 보내는 표가 있거나 그 호출을 하는 함수가 사람에게 확인을 묻으면 쓰기다. 화면 파일에서
-  못 찾은 호출도 쓰기로 다룬다. 쓰기는 보낼 본문을 먼저 보이고 그 판의 열쇠(``ep_command.fingerprint``)를 받아야 보낸다
+- 읽기 · 쓰기 — 화면 파일의 호출(``calls_of``)로 가른다(쓰기의 가름은 ``_is_write`` 가 든다). 쓰기는 보낼 본문을 먼저 보이고 그 판의 열쇠(``ep_command.fingerprint``)를 받아야 보낸다
 - 이력 — 쓰기가 서면 화면이 하듯 이력 저장(``HISTORY_SERVICE``)을 한 번 보낸다(``history``)
 - 녹화 — ``flows`` 가 pktmon 녹화본(pcapng)에서 MES 요청을 뽑아 ``call --from`` 이 받는 꼴로 남긴다. 세션 값은 안 남긴다
 - 내는 것 — 표준 출력에 JSON 하나 · ``OUT_BYTES`` 를 안 넘는다. 표 전부는 ``--out`` 폴더의 CSV 로
@@ -59,7 +58,6 @@ TIMEOUT = 60
 STATE_DIR = ".refractory-mes"                       # 홈 아래 — MES 쿠키 · 사용자 · 메뉴를 남긴다
 MENU_FILE = "menu.json"
 ROW_TYPES = ("insert", "update", "delete")          # 보내는 표의 줄 상태 — 실행기가 짓는 낱말 그대로
-OUT_BYTES = ep_command.OUT_BYTES
 EXITS = {EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION, EXIT_STALE}
 
 
@@ -554,7 +552,7 @@ def _fit(out: dict, sets: dict, more: str = "") -> dict:
         out.pop("more", None)
         if more and any("shown" in d for d in out["datasets"].values()):
             out["more"] = more
-        if ep_command.size(out) <= OUT_BYTES or most <= 1:
+        if ep_command.size(out) <= ep_command.OUT_BYTES or most <= 1:
             return out
         most = max(1, most * 7 // 8 - 1)
 
@@ -586,7 +584,7 @@ def do_menu(args, mes: Mes) -> dict:
     if args.find:
         word = ep_session.squash(args.find)
         rows = [r for r in rows if word in ep_session.squash(r["name"] + r["path"]) or word in r["screen"]]
-    return ep_command.fit_rows({"count": len(rows)}, "rows", rows, args.start, args.most, lambda n: f"--start {n} 로 이어 본다", OUT_BYTES)
+    return ep_command.fit_rows({"count": len(rows)}, "rows", rows, args.start, args.most, lambda n: f"--start {n} 로 이어 본다", ep_command.OUT_BYTES)
 
 
 def do_screen(args, mes: Mes) -> dict:
@@ -683,7 +681,7 @@ def do_flows(args) -> dict:
             path = root / f"{i:03d}_{re.sub(r'[^A-Za-z0-9_-]+', '_', c['service'])}.json"
             ep_command.keep(path, {"service": c["service"], "params": c["params"], "tables": c["tables"]})
             c["file"] = str(path)
-    return ep_command.fit_rows({"count": len(calls)}, "calls", calls, args.start, args.most, lambda n: f"--start {n} 로 이어 본다", OUT_BYTES)
+    return ep_command.fit_rows({"count": len(calls)}, "calls", calls, args.start, args.most, lambda n: f"--start {n} 로 이어 본다", ep_command.OUT_BYTES)
 
 
 def parser() -> argparse.ArgumentParser:

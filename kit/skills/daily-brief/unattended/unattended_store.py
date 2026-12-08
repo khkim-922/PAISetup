@@ -4,7 +4,7 @@
     data = read_json(path)          # 없으면 None · 있는데 못 읽으면 `Unreadable`(`broken` — 글이 꼴이 아니다)
     write_json(path, data)          # 다 쓴 뒤 바꿔 끼운다 — 못 쓰면 OSError
     held = held_since(path)         # 띄운 기록 한 장 — 못 읽으면 그 파일의 고친 때를 띄운 때로
-    rows, bad = read_jsonl(path)    # 덧붙인 줄들 — 반쯤 써진 끝 줄 · 깨진 줄은 건너뛴다
+    rows = read_jsonl(path)         # 덧붙인 줄들 — 반쯤 써진 끝 줄 · 깨진 줄은 건너뛴다
 """
 
 from __future__ import annotations
@@ -56,25 +56,18 @@ def held_since(path: pathlib.Path) -> dict[str, Any] | None:
         return {"started": tm.utc_stamp(at), "unread": True}
 
 
-def read_jsonl(path: pathlib.Path) -> tuple[list[dict[str, Any]], int]:
-    """덧붙인 줄 전부(옛것부터)와 못 읽은 줄의 수 — 반쯤 써진 끝 줄 · 깨진 줄은 건너뛴다. 파일이 없으면 빈 것, 있는데 못 읽으면 `Unreadable`."""
+def read_jsonl(path: pathlib.Path) -> list[dict[str, Any]]:
+    """덧붙인 줄 전부(옛것부터) — 빈 줄 · 반쯤 써진 끝 줄 · 깨진 줄은 건너뛴다. 파일이 없으면 빈 것, 있는데 못 읽으면 `Unreadable`."""
     try:
         raw = S.read_bytes(path)
     except S.Unreadable as exc:
         raise Unreadable(path, exc.why, exc.broken) from None
-    if raw is None:
-        return [], 0
-    rows, bad = [], 0
-    for line in raw.decode("utf-8", errors="replace").splitlines():
-        if not line.strip():
-            continue
+    rows = []
+    for line in (raw or b"").decode("utf-8", errors="replace").splitlines():
         try:
             row = json.loads(line)
         except ValueError:
-            bad += 1
             continue
         if isinstance(row, dict):
             rows.append(row)
-        else:
-            bad += 1
-    return rows, bad
+    return rows

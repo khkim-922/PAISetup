@@ -162,6 +162,8 @@ def local_text(served):
     holders = common.local_holders(common.LOCAL_HOME)
     if holders:
         taken = f' · 지금 {common.holders_phrase(holders)}가 쓰는 중이다 — 한 번에 하나라 이 심부름은 다음 줄로 넘기거나 끝난 뒤 준다'
+    elif served and common.local_busy():
+        taken = ' · 지금 표지 없이 쓰이는 중이다(러너 밖의 앱이나 스크립트) — 한 번에 하나라 이 심부름은 다음 줄로 넘기거나 끝난 뒤 준다'
     else:
         taken = ' · 지금 비어 있다' if served else ''
     if not profiles and not served:

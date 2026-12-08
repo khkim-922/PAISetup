@@ -25,6 +25,8 @@ import urllib.error
 import urllib.request
 import zlib
 
+import opus5_proxy   # 곁 파일 — 직결 주소(`GATEWAY_BASE`)를 그 이름으로 읽는다
+
 W = H = 320
 SHAPES = ('왼쪽 절반', '오른쪽 아래 사분면', '가운데 가로 띠', '대각선 띠')
 COLORS = {'빨강': (220, 30, 30), '파랑': (30, 60, 220), '초록': (30, 170, 60), '노랑': (240, 200, 20)}
@@ -65,7 +67,7 @@ def bake():
     return png, '%s · %s' % (name, shape)
 
 
-BASE = os.environ['ANTHROPIC_BASE_URL'].rstrip('/')
+BASE = opus5_proxy.GATEWAY_BASE   # 게이트웨이에 곧바로 — 사내 PC 의 ANTHROPIC_BASE_URL 은 로컬 프록시다
 TOK = os.environ['ANTHROPIC_AUTH_TOKEN']
 
 

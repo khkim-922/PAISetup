@@ -28,6 +28,10 @@ SIBLINGS = (("directory", C.DIRECTORY_SKILL, C.DIRECTORY_SCRIPT), ("calendar", C
             ("identity", C.DIRECTORY_SKILL, C.IDENTITY_SCRIPT), ("approval", C.APPROVAL_SKILL, C.APPROVAL_SCRIPT),
             ("meeting", C.MEETING_SKILL, C.MEETING_SCRIPT), ("ecm", C.ECM_SKILL, C.ECM_SCRIPT), ("drm", C.DRM_SKILL, C.DRM_SCRIPT),
             ("regulation", C.REGULATION_SKILL, C.REGULATION_SCRIPT))
+# 열린 명령을 내는 손과 그 읽는 명령 — 열린 명령의 차례다(감긴 문서를 읽는 손 `drm` 은 PowerShell 이라 따로 선다)
+READS = (("mail", C.MAIL_READS), ("directory", C.DIRECTORY_READS), ("calendar", C.CALENDAR_READS), ("meeting", C.MEETING_READS),
+         ("identity", C.IDENTITY_READS), ("approval", C.APPROVAL_READS), ("ecm", C.ECM_READS), ("regulation", C.REGULATION_READS))
+SKILL_PLACES = ("mail", "directory", "calendar", "meeting", "approval", "ecm", "drm", "regulation")   # 더할 폴더 · 부탁 글이 대는 손의 스킬
 
 
 def places(hand: pathlib.Path | None, folder: pathlib.Path) -> dict[str, pathlib.Path]:
@@ -52,14 +56,7 @@ def commands(p: dict[str, pathlib.Path]) -> list[str]:
     def run(script: pathlib.Path) -> str:
         """그 스크립트를 부르는 열린 명령의 머리."""
         return f'python -X utf8 -I "{script.as_posix()}"'
-    got = [f"{run(p['mail'])} {r}" for r in C.MAIL_READS] if "mail" in p else []
-    got += [f"{run(p['directory'])} {r}" for r in C.DIRECTORY_READS] if "directory" in p else []
-    got += [f"{run(p['calendar'])} {r}" for r in C.CALENDAR_READS] if "calendar" in p else []
-    got += [f"{run(p['meeting'])} {r}" for r in C.MEETING_READS] if "meeting" in p else []
-    got += [f"{run(p['identity'])} {r}" for r in C.IDENTITY_READS] if "identity" in p else []
-    got += [f"{run(p['approval'])} {r}" for r in C.APPROVAL_READS] if "approval" in p else []
-    got += [f"{run(p['ecm'])} {r}" for r in C.ECM_READS] if "ecm" in p else []
-    got += [f"{run(p['regulation'])} {r}" for r in C.REGULATION_READS] if "regulation" in p else []
+    got = [f"{run(p[name])} {r}" for name, reads in READS if name in p for r in reads]
     got += [f'{C.POWERSHELL_FILE} "{p["drm"].as_posix()}" *'] if "drm" in p else []
     got += [f"{run(p['reader'])} *", f'{run(p["window"])} --dir "{p["home"].as_posix()}" *', f"{run(p['work_writer'])} *",
             f'{run(p["ticks"])} --dir "{p["home"].as_posix()}"']
@@ -93,13 +90,11 @@ def plan(setting: dict[str, Any], hand: pathlib.Path | None, folder: pathlib.Pat
         p.pop("ecm", None), p.pop("ecm_skill", None)
     opened = commands(p)
     settings = {"permissions": {"allow": [f"Bash({c})" for c in opened], "deny": [*C.BRIEF_DENY, *([C.ECM_DENY_ALL] if ecm_off else [])]}}
-    dirs = [p[k] for k in ("brief_skill", "work_skill", "scan_skill", "mail_skill", "directory_skill", "calendar_skill", "meeting_skill",
-                                  "approval_skill", "ecm_skill", "drm_skill", "regulation_skill") if k in p and p[k].is_dir()]
+    dirs = [p[k] for k in ("brief_skill", "work_skill", "scan_skill", *(f"{n}_skill" for n in SKILL_PLACES)) if k in p and p[k].is_dir()]
     cmd = [str(setting["claude"]), "-p", "--settings", str(folder / C.LAUNCH_SETTINGS_FILE), "--permission-mode", "dontAsk",
            "--tools", C.CLAUDE_TOOLS, "--strict-mcp-config", "--no-session-persistence",
            *[a for d in dirs for a in ("--add-dir", str(d))]]
-    skills = " · ".join(f"{p[k].as_posix()}/SKILL.md" for k in ("mail_skill", "directory_skill", "calendar_skill", "meeting_skill", "approval_skill",
-                                                                 "ecm_skill", "drm_skill", "regulation_skill") if k in p)
+    skills = " · ".join(f"{p[f'{n}_skill'].as_posix()}/SKILL.md" for n in SKILL_PLACES if f"{n}_skill" in p)
     prompt = PROMPT.format(at=at or setting["times"][0], brief_lane=(p["brief_skill"] / C.LANE_FILE).as_posix(),
                            skills=skills or "회사 메일 스킬 company-mail", work_lane=(p["work_skill"] / C.LANE_FILE).as_posix(),
                            writer=pathlib.Path(*C.WORK_WRITER).name, work_name=C.WORK_FILE,

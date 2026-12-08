@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import os
 import pathlib
+import re
 from datetime import datetime, timedelta
 from xml.sax.saxutils import escape
 
-from task_base import SCAN_LOGON_DELAY_MIN, Answer, definition, template_pattern, user_id, windowless_python
+from task_base import DEFINITION, SCAN_LOGON_DELAY_MIN, Answer, definition, template_pattern, user_id, windowless_python
 from unattended_const import CLOCK_ENTRY, CLOCK_TIME_LIMIT_MIN, HERE
 
 TASK_LEAF = "daily-brief"                       # 작업의 이름 — 사람이 읽는 줄이 이 이름으로 댄다
@@ -44,54 +45,19 @@ TICK_ARGUMENTS = '-X utf8 -I "{clock_py}" tick --dir "{home}" --hand "{hand}"'
 TICK_ARGUMENTS_READ = template_pattern(TICK_ARGUMENTS, {"clock_py": r'[^"]*', "home": r'[^"]*', "hand": r'[^"]*'})
 
 
-ONCE_DEFINITION = """<?xml version="1.0" encoding="UTF-16"?>
-<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo>
-    <Description>{description}</Description>
-  </RegistrationInfo>
-  <Triggers>
+# 한 번만 도는 작업의 틀 — 바탕의 되풀이 틀(`task_base.DEFINITION`)에서 짓는다: 깨는 때만 한 번의 때(끝 경계가 있는)로 갈고, 늘 켜 두고,
+# 끝 경계가 지나면 작업 스케줄러가 지운다(`DeleteExpiredTaskAfter`). 돌릴 사람 · 파이썬 · 한 번에 하나는 바탕 그대로다
+ONCE_TRIGGERS = """<Triggers>
     <TimeTrigger>
       <StartBoundary>{start}</StartBoundary>
       <EndBoundary>{end}</EndBoundary>
       <Enabled>true</Enabled>
     </TimeTrigger>
-  </Triggers>
-  <Principals>
-    <Principal id="Author">
-      <UserId>{user}</UserId>
-      <LogonType>InteractiveToken</LogonType>
-      <RunLevel>LeastPrivilege</RunLevel>
-    </Principal>
-  </Principals>
-  <Settings>
-    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
-    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
-    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
-    <AllowHardTerminate>true</AllowHardTerminate>
-    <StartWhenAvailable>true</StartWhenAvailable>
-    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
-    <IdleSettings>
-      <StopOnIdleEnd>false</StopOnIdleEnd>
-      <RestartOnIdle>false</RestartOnIdle>
-    </IdleSettings>
-    <AllowStartOnDemand>true</AllowStartOnDemand>
-    <Enabled>true</Enabled>
-    <Hidden>false</Hidden>
-    <RunOnlyIfIdle>false</RunOnlyIfIdle>
-    <WakeToRun>false</WakeToRun>
-    <DeleteExpiredTaskAfter>PT0S</DeleteExpiredTaskAfter>
-    <ExecutionTimeLimit>PT{limit}M</ExecutionTimeLimit>
-    <Priority>7</Priority>
-  </Settings>
-  <Actions Context="Author">
-    <Exec>
-      <Command>{pythonw}</Command>
-      <Arguments>{arguments}</Arguments>
-      <WorkingDirectory>{workdir}</WorkingDirectory>
-    </Exec>
-  </Actions>
-</Task>
-"""
+  </Triggers>"""
+ONCE_DEFINITION = (re.sub(r"<Triggers>.*?</Triggers>", lambda _: ONCE_TRIGGERS, DEFINITION, flags=re.S).replace("{enabled}", "true")
+                   .replace("    <ExecutionTimeLimit>", "    <DeleteExpiredTaskAfter>PT0S</DeleteExpiredTaskAfter>\n    <ExecutionTimeLimit>"))
+# ↑ 바탕(스킬 mailbox-scan 의 원본)의 꼴이 바뀌어 갈 자리가 사라지면 지우는 줄 없이 조용히 선다 — 그때는 싣는 순간 멈춘다
+assert ONCE_DEFINITION.count("<EndBoundary>") == ONCE_DEFINITION.count("<DeleteExpiredTaskAfter>") == 1 and "{enabled}" not in ONCE_DEFINITION
 
 
 def tick_arguments(home: pathlib.Path, hand: pathlib.Path) -> str:
@@ -120,8 +86,7 @@ def give_back_xml(*, at: datetime, home: pathlib.Path, hand: pathlib.Path) -> st
 
 
 def once_definition(*, description: str, at: datetime, limit: int, arguments: str, workdir: pathlib.Path) -> str:
-    """한 번만 도는 작업의 정의(XML) — 그 때(`at` · 이 PC 의 시각)에 한 번 깨고, 그 때를 놓쳤으면 깰 수 있을 때 곧 돈다. 돌고 나면 작업 스케줄러가
-    지운다(`DeleteExpiredTaskAfter` — 끝 경계가 지난 뒤). 돌릴 사람 · 파이썬 · 한 번에 하나는 되풀이 작업의 틀과 같다."""
+    """한 번만 도는 작업의 정의(XML) — 그 때(`at` · 이 PC 의 시각)에 한 번 깨고, 그 때를 놓쳤으면 깰 수 있을 때 곧 돈다(틀은 `ONCE_DEFINITION`)."""
     ends = at + timedelta(minutes=ONCE_EXPIRE_MIN)
     return ONCE_DEFINITION.format(description=escape(description), start=at.strftime("%Y-%m-%dT%H:%M:%S"), end=ends.strftime("%Y-%m-%dT%H:%M:%S"),
                                   user=escape(user_id()), limit=limit, pythonw=escape(str(windowless_python())), arguments=escape(arguments),

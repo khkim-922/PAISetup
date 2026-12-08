@@ -12,6 +12,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 brief_const.py — `-I` 로 돌아도 싣는다
 from brief_const import CLOCK_ENTRY, HANDED_ENTRY  # noqa: E402
+from cli import end_line  # noqa: E402
 
 START_TIMEOUT_S = 60                           # `handed start` 한 번의 시한 — 기록을 쓰고 지킴이를 떼어 띄운 뒤 곧 돌아온다
 SHOW_TIMEOUT_S = 30                            # `handed show` · `list` 한 번의 시한 — 읽기만 한다
@@ -28,9 +29,9 @@ NO_END = "끝 줄이 없거나 종료 {code} 다"
 
 def last_json(out: str) -> dict:
     """표준 출력의 마지막 줄의 JSON 사전 — 없거나 꼴이 아니면 빈 것."""
-    lines = [x for x in (out or "").strip().splitlines() if x.strip()]
+    line = end_line(out or "")
     try:
-        got = json.loads(lines[-1]) if lines else {}
+        got = json.loads(line) if line else {}
     except ValueError:
         return {}
     return got if isinstance(got, dict) else {}
@@ -81,10 +82,10 @@ def clock_said(scan, args: list[str]) -> tuple[bool | None, str]:
         return None, TIMEOUT_SAID
     if code is None:
         return None, NO_RUNNER
-    lines = out.strip().splitlines()
-    if not lines or code not in (0, 1):
+    said = end_line(out)
+    if not said or code not in (0, 1):
         return None, NO_END.format(code=code)
-    return code != 0, lines[-1].strip()
+    return code != 0, said
 
 
 def switch_args(name: str, on: bool, at: str) -> list[str]:

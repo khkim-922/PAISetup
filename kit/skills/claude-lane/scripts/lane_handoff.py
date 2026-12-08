@@ -42,10 +42,8 @@ import time
 import urllib.request
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent-envelope' / 'scripts'))
-from runner_common import LOCAL_URL  # noqa: E402
-
 EVENT = 'PreToolUse'
+BASE_URL_ENV = 'ANTHROPIC_BASE_URL'   # 러너가 local 레인의 환경에 서버 주소로 싣는 이름(`runner_common.BASE_URL_ENV`) — 훅은 가볍게 떠야 해 바탕을 안 싣는다
 SLOTS_PATH = '/slots'
 SLOTS_TIMEOUT_SEC = 2
 # 문맥 크기는 레인 자신의 대화 기록(훅 입력의 `transcript_path`)에서, 이 부름이 든 응답의 사용량으로 읽는다 — 서버 칸(`/slots`)의 값은
@@ -96,8 +94,11 @@ PENDING_DIR = 'claude-lane-handoff'   # 시스템 임시 자리 밑
 LOCK_WAIT_SEC = 1.0          # 함께 뜬 훅끼리 쌓인 어림 파일을 차례로 쓰는 잠금의 기다림 — 못 쥐면 어림 없이 가른다
 
 
-def slot_fill(url=LOCAL_URL):
-    """서버 첫 슬롯의 (지금 찬 토큰, 창) — 못 물으면 None."""
+def slot_fill(url=None):
+    """서버 첫 슬롯의 (지금 찬 토큰, 창) — 못 물으면 None. 서버 주소는 CLI 가 요청을 보내는 곳(`BASE_URL_ENV`)이다."""
+    url = url or os.environ.get(BASE_URL_ENV)
+    if not url:
+        return None
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # 루프백이다 — 사용자 프록시를 안 탄다
     with opener.open(url + SLOTS_PATH, timeout=SLOTS_TIMEOUT_SEC) as r:
         slots = json.loads(r.read())
@@ -262,21 +263,22 @@ def save_step(words):
     return sub in SAVE_GIT
 
 
-def git_only(command):
-    """셸 명령이 열린 `git` 명령(과 그 앞의 `cd`)뿐인가 — 첫 줄의 마디마다 본다. 첫 줄에서 따옴표가 안 닫히면(여러 줄 `-m`) 명령 전체로
-    가른다. 빈 명령 · `cd` 만인 명령은 아니다."""
+def command_steps(command):
+    """셸 명령의 마디들 — 첫 줄에서 가르고, 첫 줄에서 따옴표가 안 닫히면(여러 줄 `-m`) 명령 전체로 가른다. 빈 명령이면 None."""
     text = (command or '').strip()
     lines = text.splitlines()
-    steps = (shell_steps(lines[0]) or shell_steps(text)) if lines else None
+    return (shell_steps(lines[0]) or shell_steps(text)) if lines else None
+
+
+def git_only(command):
+    """셸 명령이 열린 `git` 명령(과 그 앞의 `cd`)뿐인가 — 첫 줄의 마디마다 본다(`command_steps`). 빈 명령 · `cd` 만인 명령은 아니다."""
+    steps = command_steps(command)
     return bool(steps) and all(save_step(w) for w in steps) and any(w[0] == 'git' for w in steps)
 
 
 def commits(command):
     """셸 명령에 `git commit` 마디가 있나."""
-    text = (command or '').strip()
-    lines = text.splitlines()
-    steps = (shell_steps(lines[0]) or shell_steps(text)) if lines else None
-    return any(w[0] == 'git' and 'commit' in w[1:4] for w in steps or [])
+    return any(w[0] == 'git' and 'commit' in w[1:4] for w in command_steps(command) or [])
 
 
 def save_allows(tool, tool_input):

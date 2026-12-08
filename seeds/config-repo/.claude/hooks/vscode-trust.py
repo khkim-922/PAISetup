@@ -4,7 +4,7 @@
 
 **왜 있나.** VS Code 는 폴더를 처음 열 때 제 작업 영역 신뢰를 묻고, 답하기 전에는 제한 모드라 신뢰를 밝히지 않은 확장(Claude · Codex ·
 agy)이 다 꺼진다. 설정으로 신뢰를 주는 길은 검사를 통째로 끄는 것(`security.workspace.trust.enabled`)뿐이라 안 쓴다 — 모든 폴더를
-믿게 된다. 그래서 사람이 「Trust」를 누를 때 VS Code 가 적는 자리에 같은 꼴로 적는다(결정 0130).
+믿게 된다. 그래서 사람이 「Trust」를 누를 때 VS Code 가 적는 자리에 같은 꼴로 적는다.
 
 **어디에 적나**(VS Code 1.141 `2a59476c` — `workspaceTrust.ts` · `storageMainService.ts` · `storageMain.ts` · `storage.ts` · `uri.ts`).
   열쇠 `content.trust.model.key` · 값은 JSON 글 `{"uriTrustInfo": [{"uri": <URI>, "trusted": true}, ...]}` · SQLite 표 `ItemTable`.
@@ -38,13 +38,13 @@ agy)이 다 꺼진다. 설정으로 신뢰를 주는 길은 검사를 통째로 
 """
 
 import contextlib
+import importlib.util
 import json
 import ntpath
 import os
 import shutil
 import sqlite3
 import sys
-import tempfile
 import urllib.request
 
 PRODUCT_NAME = 'Code'                       # product.json `nameShort` — 앱 DB 의 사용자 데이터 폴더 이름
@@ -65,23 +65,22 @@ UPSERT_SQL = ('INSERT INTO ItemTable VALUES (?,?) '
 BUSY_SEC = 5
 SEEN_FILE = '.paisetup-trusted-folders.json'
 EXE_NAME = 'code.exe'                       # 떠 있나 — 실행 파일 이름을 소문자로 견준다
-PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-PID_SLOTS, IMAGE_CHARS = 8192, 32768
+BASE_FILE = 'plant-base.py'                 # 심기 도우미들의 바탕(곁 파일) — 떠 있나 · 기록 읽기 · 옆에 쓰고 옮기기 · 한 줄 계약
 VT_HAVE, VT_NOW, VT_GONE = 'trusted', 'trusted-now', 'removed-by-user'
 VT_OFF, VT_ABSENT, VT_RUNNING, VT_UNMOVED = 'not-windows', 'vscode-absent', 'vscode-running', 'app-db-unmoved'
 VT_UNKNOWN, VT_RECORD = 'running-unknown', 'record-unreadable'
 SEEN_UNREADABLE = '?'   # status — 기록을 못 읽었다(설치기는 안내 줄을 낸다)
 
 
-class Stop(Exception):
-    """한 줄 계약으로 멈춘다 — `line` 이 표준 출력에 그대로 갈 줄이다."""
-    def __init__(self, line):
-        super().__init__(line)
-        self.line = line
+def load_base():
+    spec = importlib.util.spec_from_file_location('plant_base', os.path.join(os.path.dirname(os.path.abspath(__file__)), BASE_FILE))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
-def error(kind, detail):
-    return Stop(f'ERROR={kind}:{detail}')
+BASE = load_base()
+Stop, error = BASE.Stop, BASE.error   # `Stop` 은 심기 몸통이 `mod.Stop` 으로 잡는다
 
 
 def shared_dir():
@@ -101,32 +100,8 @@ def vscode_on_path():
 
 
 def vscode_running():
-    """VS Code 가 떠 있나 — 윈도 밖은 None. 프로세스마다 실행 파일 경로를 묻는다(같은 사용자의 것만 열린다)."""
-    if os.name != 'nt':
-        return None
-    import ctypes
-    from ctypes import wintypes
-    psapi, k32 = ctypes.WinDLL('psapi'), ctypes.WinDLL('kernel32')
-    k32.OpenProcess.restype = wintypes.HANDLE
-    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-    k32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
-                                               ctypes.POINTER(wintypes.DWORD))
-    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
-    pids, got = (wintypes.DWORD * PID_SLOTS)(), wintypes.DWORD()
-    if not psapi.EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(got)):
-        return None
-    buf = ctypes.create_unicode_buffer(IMAGE_CHARS)
-    for pid in pids[:got.value // ctypes.sizeof(wintypes.DWORD)]:
-        h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-        if not h:
-            continue
-        try:
-            n = wintypes.DWORD(IMAGE_CHARS)
-            if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) and ntpath.basename(buf.value).lower() == EXE_NAME:
-                return True
-        finally:
-            k32.CloseHandle(h)
-    return False
+    """VS Code 가 떠 있나 — 윈도 밖은 None."""
+    return BASE.any_process_image(lambda image: ntpath.basename(image).lower() == EXE_NAME)
 
 
 # ── VS Code 의 URI · 신뢰 규칙(윈도) ───────────────────────────────────────────────────────────────────────
@@ -251,28 +226,13 @@ def seen_path(shared):
 
 
 def read_seen(shared):
-    """우리 기록 — 없으면 빈 것. 못 읽거나 글 목록이 아니면 None 이다 — 「본 적 없음」으로 읽으면 사람이 뺀 저장소를 다시 넣는다."""
-    try:
-        with open(seen_path(shared), encoding='utf-8') as f:
-            got = json.load(f)
-    except FileNotFoundError:
-        return set()
-    except (OSError, ValueError):   # 잠겼다 · 폴더다 · 깨졌다
-        return None
-    return set(got) if isinstance(got, list) and all(isinstance(s, str) for s in got) else None
+    """우리 기록 — 없으면 빈 것. 못 읽거나 글 목록이 아니면 None 이다(「본 적 없음」으로 읽으면 사람이 뺀 저장소를 다시 넣는다)."""
+    return BASE.read_seen_list(seen_path(shared))
 
 
 def write_seen(shared, seen):
     path = seen_path(shared)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.paisetup-', suffix='.tmp')
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8', newline='') as f:
-            f.write(dump(sorted(seen)))
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
+    BASE.replace_into(os.path.dirname(path), path, dump(sorted(seen)))
 
 
 def plant_trusted_folders(paths, shared=None, app_db=None, running=vscode_running, installed=vscode_on_path):

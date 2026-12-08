@@ -22,6 +22,7 @@ from typing import Any
 import clock as tm
 import proc_base as P
 import unattended_const as C
+from cli import end_line
 from secretary_base import home, skills_root
 
 
@@ -88,12 +89,10 @@ def call(hand: pathlib.Path | None, at: datetime, args: tuple[str, ...], timeout
     except OSError as exc:
         return failed(f"{type(exc).__name__}: {exc}")
     keep_said(at, args, done.returncode, done.stderr)
-    outs = [x.strip() for x in done.stdout.decode("utf-8", "replace").splitlines() if x.strip()]
-    out = outs[-1] if outs else ""
+    out = end_line(done.stdout.decode("utf-8", "replace"))
     if done.returncode == 0:
         return {"at": tm.utc_stamp(at), "ok": True}, 0, out
-    lines = [x.strip() for x in done.stderr.decode("utf-8", "replace").splitlines() if x.strip()]
-    return failed(lines[-1] if lines else f"로그인 입구가 종료 {done.returncode} 로 끝났다", done.returncode, out)
+    return failed(end_line(done.stderr.decode("utf-8", "replace")) or f"로그인 입구가 종료 {done.returncode} 로 끝났다", done.returncode, out)
 
 
 def keep_said(at: datetime, args: tuple[str, ...], code: int | None, said: bytes) -> None:

@@ -1,4 +1,4 @@
-"""웹서치 메움 검사 — 프록시가 Claude Code 의 웹서치 하위 요청을 제미나이 검색으로 메우나 (v27 · v28).
+"""웹서치 메움 검사 — 프록시가 Claude Code 의 웹서치 하위 요청을 제미나이 검색으로 메우나.
 
 가짜 게이트웨이와 프록시를 이 프로세스 안에 띄우고 **CLI 가 보내는 꼴 그대로** 하위 요청을 보낸다. 돌아온
 SSE 를 SDK 처럼 칸으로 다시 짓고, CLI 가 그 칸을 읽는 규칙(2.1.293 바이너리의 `hs()` 와 결과 글 짓기)을 그대로
@@ -17,28 +17,22 @@ SSE 를 SDK 처럼 칸으로 다시 짓고, CLI 가 그 칸을 읽는 규칙(2.1
 from __future__ import annotations
 
 import http.client
-import importlib.util
 import json
 import sys
-import tempfile
-import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlsplit
 
-ROOT = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location("proxy", ROOT / "opus5_proxy.py")
-proxy = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(proxy)
+import proxy_rig
+
+proxy = proxy_rig.load_proxy()
 
 KEY = "test-key-0000"
 QUERY_EN = "python 3.13 release notes"
 QUERY_KO = "파이썬 최신 버전 출시일"
 MODE: dict[str, str] = {"answer": "ok"}
 SEEN: list[dict] = []
-# CLI 가 하위 요청을 보내는 경로 — 쿼리까지가 실물이다(사내 PC 의 프록시 기록 2026-10-08)
-CLI_PATH = "/gpgpta01-gpt/v1/messages?beta=true"
+CLI_PATH = proxy_rig.CLI_MESSAGES_PATH
 # 제미나이 경로가 받는 쿼리 이름 — 나머지는 실물 게이트웨이가 「Cannot bind query parameter」 400 으로 거절한다
 GEMINI_QUERY_NAMES = {"key", "alt"}
 
@@ -58,10 +52,7 @@ GROUNDED = {
 }
 
 
-class Gateway(BaseHTTPRequestHandler):
-    def log_message(self, *_args: object) -> None:
-        return
-
+class Gateway(proxy_rig.QuietHandler):
     def do_POST(self) -> None:  # noqa: N802 — http.server 의 이름
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         url = urlsplit(self.path)
@@ -171,20 +162,10 @@ def cli_tool_result(query: str, blocks: list[dict]) -> str:
 
 
 def main() -> int:
-    work = tempfile.TemporaryDirectory(prefix="pgpt-websearch-")
-    proxy.LOG_PATH = Path(work.name) / "proxy.log"
-    gateway = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
-    proxy._UPSTREAM = proxy.UpstreamTarget(f"http://127.0.0.1:{gateway.server_port}")
-    server = proxy.ProxyServer(("127.0.0.1", 0), proxy.ProxyHandler)
-    for s in (gateway, server):
-        threading.Thread(target=s.serve_forever, daemon=True).start()
-    port = server.server_port
-    fails: list[str] = []
-
-    def check(name: str, ok: bool, detail: object = "") -> None:
-        print(("✓ " if ok else "✗ ") + name + ("" if ok else f" — {detail}"))
-        if not ok:
-            fails.append(name)
+    stack = proxy_rig.Stack(proxy, Gateway, prefix="pgpt-websearch-")
+    port = stack.port
+    verdict = proxy_rig.Verdict()
+    check = verdict.check
 
     try:
         # ① 메운다 — 스트림 · 영어
@@ -247,7 +228,7 @@ def main() -> int:
         log = proxy.LOG_PATH.read_text(encoding="utf-8") if proxy.LOG_PATH.exists() else ""
         check("기록에 갈래가 남는다(kind=web_search · sources=2)", "kind=web_search" in log and "sources=2" in log, log[-400:])
 
-        # ⑥ (v28) 서버 웹서치를 선언했어도 CLI 머리가 없는 여러 턴 대화는 가로채지 않는다
+        # ⑥ 서버 웹서치를 선언했어도 CLI 머리가 없는 여러 턴 대화는 가로채지 않는다
         multi = cli_request(QUERY_EN)
         multi["messages"] = [{"role": "user", "content": "Hello, what is new in python?"},
                              {"role": "assistant", "content": [{"type": "text", "text": "Let me check."}]},
@@ -260,7 +241,7 @@ def main() -> int:
         sent = json.loads(SEEN[-1]["body"])["contents"][0]["parts"][0]["text"]
         check("머리 앞에 붙은 다른 글 조각은 질의에 안 섞인다", QUERY_EN in sent and "system-reminder" not in sent, sent)
 
-        # ⑦ (v28) 상태별 오류 코드 · 시한 · 연결 실패도 검색 오류 칸(502 아님)
+        # ⑦ 상태별 오류 코드 · 시한 · 연결 실패도 검색 오류 칸(502 아님)
         MODE["answer"] = "ratelimit"
         status, _, data = post(port, cli_request(QUERY_EN))
         text = cli_tool_result(QUERY_EN, blocks_from_sse(data))
@@ -293,18 +274,10 @@ def main() -> int:
         finally:
             proxy._UPSTREAM = saved_upstream
     finally:
-        for s in (server, gateway):
-            s.shutdown()
-            s.server_close()
-        work.cleanup()
-    print("웹서치 메움 검사: " + ("OK" if not fails else f"{len(fails)} 개 어긋남"))
-    return 1 if fails else 0
+        stack.stop()
+    print("웹서치 메움 검사: " + ("OK" if not verdict.failed else f"{verdict.failures} 개 어긋남"))
+    return 1 if verdict.failed else 0
 
 
 if __name__ == "__main__":
-    # 회사 PC 콘솔은 cp949 라 ✓ 를 못 찍고 첫 줄에서 죽었다(VM 실측) — 못 적는 글자는 물음표로 바꿔 끝까지 돈다
-    try:
-        sys.stdout.reconfigure(errors="replace")
-    except (AttributeError, OSError):
-        pass
     sys.exit(main())

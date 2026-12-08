@@ -35,11 +35,6 @@ IN_BROWSER = "띄웠다(기본 브라우저 — 메일 링크가 로그인을 �
 NOWHERE = "못 띄웠다 — 이 파일을 사용자께 알려 드린다"
 
 
-def edge_words(hand: bool | None, wanted: bool) -> str:
-    """로그인 Edge 의 새 탭에 띄운 말 — 창 곁의 손을 띄울 창이면(`wanted`) 그 끝(`presses.start_hand` 의 답)도 단다."""
-    return IN_EDGE_WITH.format(said=HAND_SAID[hand]) if wanted else IN_EDGE
-
-
 # ── 경고 · 끝 줄 ─────────────────────────────────────────────────────────
 def warn_lines(finished: list[str], extra_titles: int, sections: int, bad_refs: int, urls: int, ends: list[str], bad_puts: int,
                bad_tasks: list[str], tops: int, bad_people: list[str], bad_approvals: int = 0) -> list[str]:

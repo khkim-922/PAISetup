@@ -13,10 +13,10 @@ from pathlib import Path
 
 from control import Control, none_with, row_with
 from sweep_base import Field
-from tool_base import Absent, Finding, Mirror, call, mirror, once
+from tool_base import Absent, Finding, Mirror, call, mirror
 
 NAME = "vulture"
-INSTALL = "python -m pip install --user vulture"  # 이 PC 에 없을 때 깔 명령 — 훑기가 INSTALL 줄로 대고, 깔지는 사람이 고른다
+INSTALL = "python -m pip install --user vulture"
 LINE = re.compile(r"^(?P<path>.+?):(?P<line>\d+): (?P<what>.+?) \((?P<conf>\d+)% confidence")
 EXIT_FOUND = 3            # vulture 의 종료 값 — 0 없음 · 1 못 읽은 파일 · 3 찾았다
 
@@ -28,7 +28,7 @@ def kind(what: str) -> str:
     return "unreachable" if what.startswith("unreachable") else "condition"
 
 
-def _run(fld: Field) -> list[Finding]:
+def run(fld: Field) -> list[Finding]:
     """참조 나무의 파이썬이 든 임시 마당에 vulture 를 한 번 — 이 해석기에 vulture 가 없으면 ``Absent``."""
     if not any(p.suffix == ".py" for p in fld.targets):
         return []
@@ -48,11 +48,6 @@ def parse(stdout: str, m: Mirror, targets: set[Path]) -> list[Finding]:
         if path in targets:
             out.append(Finding(path, int(hit["line"]), f"{NAME}:{kind(hit['what'])}", f"{hit['what']} ({hit['conf']}%)"))
     return out
-
-
-def findings(fld: Field) -> list[Finding]:
-    """vulture 가 찾은 것 — 한 판에 한 번 돈다."""
-    return once(fld, NAME, _run)
 
 
 CONTROLS = {

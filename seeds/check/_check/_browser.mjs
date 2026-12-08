@@ -2,7 +2,8 @@
  *
  * 부르는 꼴 — `import { launch } from "./_browser.mjs"` · 실행 파일만 필요하면 `browserExe`. 내는 것 —
  * `launch(opts)` 는 띄운 브라우저의 Promise · `browserExe()` 는 경로나 null · `chromium` · `HEADLESS_MATCH`.
- * 무는 순간 playwright 모듈을 연다 — 못 열면 import 가 던진다. 부품이라 종료코드를 안 낸다.
+ * 싣는 순간 playwright 모듈을 연다 — 못 열어도 import 는 안 던지고(`browserExe` 만 쓰는 쪽이 있다),
+ * `chromium` 에 닿는 순간 그 오류가 난다. 부품이라 종료코드를 안 낸다.
  *
  * playwright 는 제가 받은 판만 안다. 레지스트리에 박힌 번호와 실물이 어긋나면
  * `Executable doesn't exist at …/chromium_headless_shell-1234/…` 로 서고, 안내는
@@ -44,7 +45,12 @@ function moduleSpec(said) {
   try { return pathToFileURL(createRequire(import.meta.url).resolve(said)).href; }
   catch { return pathToFileURL(said).href; }
 }
-export const { chromium } = await import(moduleSpec(PW)).then(m => m.default ?? m);
+// playwright 가 없는 기계에서도 이 파일은 실린다(찾개 `browserExe` 만 쓰는 쪽이 있다). 못 실으면 `chromium` 은
+// 속성에 닿는 순간 그 import 오류를 그대로 던지는 대역이 된다 — `launch` 가 늘 내던 「playwright 없음」
+// 예외가 같은 꼴로 나오고, `chromium.executablePath()` 를 try 안에서 부르는 쪽도 그대로 받는다.
+let pwError = null;
+const loaded = await import(moduleSpec(PW)).then(m => m.default ?? m, err => { pwError = err; return null; });
+export const chromium = loaded?.chromium ?? new Proxy({}, { get() { throw pwError ?? new Error("playwright 모듈에 chromium 이 없다"); } });
 
 // 크로미움 계열이 쓰는 실행 파일 이름들 — playwright 판에 따라 헤드리스 셸 이름이 `headless_shell`
 // 이거나 `chrome-headless-shell` 이라 다 문다.
@@ -74,8 +80,8 @@ const PATH_EXTS = process.platform === "win32"
   : [""];
 
 // ⚠ 윈도우에서는 확장자가 실행 가능성의 일부다 — `X_OK` 는 거기서 아무것도 안 거른다. 확장자 없는
-//   사본이 실행 파일로 집히면 `spawn` 이 ENOENT 로 진다. 쌍둥이는 설정 저장소(claude-config)의
-//   `scripts/pw-resolve.mjs` 와 `.claude/get-browser.sh` 의 `runnable` 에 살고 같은 줄을 든다 — 바뀌면 셋 다 바꾼다.
+//   사본이 실행 파일로 집히면 `spawn` 이 ENOENT 로 진다. 쌍둥이는 같은 판정을 든 파이썬 `shot_clip_check.py` 와
+//   설정 저장소(claude-config)의 `.claude/get-browser.sh` 의 `runnable` 이다 — 바뀌면 셋 다 바꾼다.
 function runnable(p) {
   if (process.platform === "win32" && !p.toLowerCase().endsWith(".exe")) return false;
   try {
@@ -93,7 +99,7 @@ function runnable(p) {
 //   `ROOT`)이 변수가 없으면 `~/.cache/ms-playwright` 에 풀므로 여기도 같은 기본값을 든다. 한쪽만 바꾸면
 //   받아 둔 것을 아무도 못 본다. 그 자리는 리눅스에서만 playwright 자신의 기본 자리와 겹친다 — 윈도우의
 //   playwright 는 `%LOCALAPPDATA%/ms-playwright` 에 받아 이 갈래에는 안 걸린다(그 판은 기본값이 찾는다).
-const browsersRoot = () => process.env.PLAYWRIGHT_BROWSERS_PATH || join(homedir(), ".cache", "ms-playwright");
+export const browsersRoot = () => process.env.PLAYWRIGHT_BROWSERS_PATH || join(homedir(), ".cache", "ms-playwright");
 
 function underBrowsersPath() {
   // 얕은 곳부터 훑는다(너비 우선) — `…/chromium` 같은 지름길 링크가 먼저 걸린다

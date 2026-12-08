@@ -33,9 +33,6 @@ LOAD_WAIT_S = 3                                  # 뒤 탭으로 연 보고 창�
 LOAD_STEP_S = 0.1
 
 # 창의 localStorage 를 읽고 쓰는 식 — 창에서 받은 글로 식을 짓지 않는다. 쓰는 식은 이 손이 지은 JSON 한 덩이만 인자로 받는다
-HAND_KEYS = [C.DONE_PREFIX, C.UNQUIET_PREFIX, C.TIMES_KEY, C.CAL_PREFIX, C.AWAY_KEY, C.ECM_KEY, C.ASK_KEY, C.APPR_PREFIX, C.MAIL_PREFIX]   # 거두는 손 · 넣는 손이 읽는 칸
-
-
 def read_expr(prefixes: list[str]) -> str:
     """열쇠가 `prefixes` 의 하나로 시작하는 칸을 (열쇠, 값)의 JSON 으로 내는 식."""
     return ("JSON.stringify(Object.keys(localStorage).filter(function (k) { return %s.some(function (p) { return k.indexOf(p) === 0; }); })"
@@ -224,7 +221,7 @@ class Tab:
         except EdgeGone:
             return False
 
-    def read(self, prefixes: list[str] = HAND_KEYS) -> list:
+    def read(self, prefixes: list[str]) -> list:
         """저장소의 (열쇠, 값) 가운데 열쇠가 `prefixes` 의 하나로 시작하는 것. 답이 JSON 글이 아니면 EdgeGone."""
         got = self.cdp.evaluate(self.session, read_expr(prefixes)) or "[]"
         try:
@@ -243,10 +240,8 @@ class Tab:
     def close(self) -> None:
         """이 손이 뒤 탭으로 연 탭이면 그 탭을 닫는다 — 사람이 연 창은 두고, 못 닫아도 그대로 둔다."""
         if self.made:
-            try:
+            with contextlib.suppress(EdgeGone):
                 self.cdp.call("Target.closeTarget", {"targetId": self.made})
-            except EdgeGone:
-                pass
 
 
 def page(cdp: Cdp, fallback: pathlib.Path | None) -> Tab:
@@ -271,10 +266,8 @@ def page(cdp: Cdp, fallback: pathlib.Path | None) -> Tab:
             time.sleep(LOAD_STEP_S)
     except EdgeGone:
         if made is not None:
-            try:
+            with contextlib.suppress(EdgeGone):
                 cdp.call("Target.closeTarget", {"targetId": made})
-            except EdgeGone:
-                pass
         raise
     return tab
 

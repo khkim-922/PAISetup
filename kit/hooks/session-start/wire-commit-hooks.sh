@@ -1,6 +1,6 @@
 # shellcheck disable=SC2154 # 몸통과 조각이 전역 변수를 나눠 세우고 읽는다 — 파일 하나만 재면 안 쓰인 · 안 선 변수로 헛울린다
 # ── 커밋 훅 배선 — `.githooks/` 를 둔 저장소만, 존재가 곧 선언이다. 늘 0 ───────
-#    ⚠ 부르는 자리마다 맨 앞에 둔다(이 파일 머리의 「가볍고 안 죽는 것을 앞에」). SessionStart 훅은 시간이 잘리므로 망을
+#    ⚠ 부르는 자리마다 맨 앞에 둔다(몸통 머리의 「가볍고 안 죽는 것을 앞에」). SessionStart 훅은 시간이 잘리므로 망을
 #      타는 당김 뒤에 서면 느린 저장소에서 훅이 여기 닿기 전에 끊기고, 게이트가 안 걸린 채 커밋이 지나간다 — 그 부재는
 #      조용하다. 로컬 `git config` 한 줄이라 앞에 둬서 잃는 것이 없다.
 #    `--check` 는 이것을 안 부른다 — 재는 갈래가 상태를 바꾸면 판정이 늘 초록이 된다.
@@ -25,7 +25,7 @@ hooks_path_written() {  # 0 = 쓰는 자리에 이미 `core.hooksPath = .githook
     while :; do case "$_hpl" in [[:space:]]*) _hpl="${_hpl#?}" ;; *) break ;; esac; done
     case "$_hpl" in
       '['*)
-        _hps="${_hpl%%]*}"; _hpt="${_hpl#*]}"
+        _hpclose=']'; _hps="${_hpl%%"$_hpclose"*}"; _hpt="${_hpl#*"$_hpclose"}"
         while :; do case "$_hpt" in [[:space:]]*) _hpt="${_hpt#?}" ;; *) break ;; esac; done
         case "$_hpt" in ''|'#'*|';'*) ;; *) return 1 ;; esac
         _hps="${_hps#[}"; _hps="${_hps,,}"

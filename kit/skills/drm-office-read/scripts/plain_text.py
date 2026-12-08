@@ -16,7 +16,7 @@
 창 계획(``strip.ps1`` 의 시트 창 짓기가 칸 JSON 의 ``plan`` 에 싣는다)::
 
     {"mode": "Text" | "Outline", "max_cells": 칸 한도, "outline_rows": 구조 한 장의 앞 행 수,
-     "sheets": [{"name", "grid", "rows", "cols", "address", "hidden", "whole": 창 | null}],
+     "sheets": [{"name", "grid", "rows", "cols", "address", "hidden", "unread": 자료 범위를 못 셌나, "whole": 창 | null}],
      "slices": [{"sheet": 시트 이름, …창}]}      # 창 = {"row0", "col0", "rows", "cols", "take", "range"}
 
 창의 ``rows`` 는 그 창이 시트에서 차지하는 행 수, ``take`` 는 받은 행 수다 — ``take`` 가 ``rows`` 보다 작으면 앞 행만 받은 것이다.
@@ -29,6 +29,9 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -42,7 +45,9 @@ PANDOC_MISSING = "pandoc 이 없다 — 워드 · PDF 의 글은 pandoc 이 짓�
 PANDOC_FAILED = "pandoc 이 글을 못 지었다({0}): {1}"
 SHEETS_HEAD = "{0} — 시트 {1} 장 (범위는 값 · 수식이 든 칸까지다 — 서식만 든 빈 칸은 안 센다)"
 SHEETS_TABLE = ("| # | 시트 | 범위 | 행 × 열 | 읽은 것 |", "|---|---|---|---|---|")
-STATE_WORD = {"Chart": "차트 시트", "Empty": "비었다", "NotPicked": "안 고름", "Whole": "다 읽음"}
+STATE_WORD = {"Chart": "차트 시트", "Unread": "못 셌다 — 엑셀이 자료 범위를 안 줬다(비었는지 모른다 · -NoKeep 으로 다시 읽는다)", "Empty": "비었다",
+              "NotPicked": "안 고름", "Whole": "다 읽음"}
+UNREAD_SIZE = "? × ?"
 PART_WORD = "앞 {0} 행만"
 RANGED_WORD = "범위 {0}"
 SHEET_HIDDEN_TAG = " (숨김)"
@@ -76,33 +81,30 @@ def outline_head() -> str:
 
 # ── 워드 · PDF — 공식 안내의 명령 그대로 ──────────────────────────────────────────────────────────
 
-def pandoc_text(docx: Path) -> str:
-    """벗긴 ``.docx`` 하나의 pandoc 마크다운 — pandoc 이 없거나 지면 ``TextFailed``."""
+def _pandoc(args: list[str], docx: Path) -> str:
+    """벗긴 ``.docx`` 하나에 pandoc 을 돌려 표준 출력을 낸다 — pandoc 이 없거나 지면 ``TextFailed``."""
     pandoc = shutil.which("pandoc")
     if not pandoc:
         raise TextFailed(PANDOC_MISSING)
-    done = subprocess.run([pandoc, *PANDOC_ARGS, str(docx)], capture_output=True, encoding="utf-8", errors="replace")
+    done = subprocess.run([pandoc, *args, str(docx)], capture_output=True, encoding="utf-8", errors="replace")
     if done.returncode != 0:
         last = next((line for line in reversed(done.stderr.splitlines()) if line.strip()), f"종료 {done.returncode}")
         raise TextFailed(PANDOC_FAILED.format(docx.name, last))
     return done.stdout
 
 
+def pandoc_text(docx: Path) -> str:
+    """벗긴 ``.docx`` 하나의 pandoc 마크다운 — pandoc 이 없거나 지면 ``TextFailed``."""
+    return _pandoc(PANDOC_ARGS, docx)
+
+
 def pandoc_json(docx: Path) -> dict:
     """벗긴 ``.docx`` 하나의 pandoc 문서 나무(``-t json``) — 표의 칸 · 병합을 pandoc 이 읽은 그대로 받는다."""
-    pandoc = shutil.which("pandoc")
-    if not pandoc:
-        raise TextFailed(PANDOC_MISSING)
-    done = subprocess.run([pandoc, "-t", "json", str(docx)], capture_output=True, encoding="utf-8", errors="replace")
-    if done.returncode != 0:
-        last = next((line for line in reversed(done.stderr.splitlines()) if line.strip()), f"종료 {done.returncode}")
-        raise TextFailed(PANDOC_FAILED.format(docx.name, last))
-    return json.loads(done.stdout)
+    return json.loads(_pandoc(["-t", "json"], docx))
 
 
 # ── 워드 · PDF 의 표 — 표 목록 · 꼬리표 본문 · 골라 받기 ──────────────────────────────────────────────────
-# 큰 보고서의 표를 pandoc 마크다운에 그대로 두면 칸 너비를 맞춘 격자 표의 빈칸 · 테두리가 글의 대부분이 된다(회사 175 쪽 PDF — 71.1 만 자 가운데
-# 표를 뺀 글은 16.4 만 자). 그래서 첫 판은 본문의 겉 표(다른 표 · 글상자 안이 아닌 표 — 워드의 ``Document.Tables`` 와 같은 모음)를 꼬리표 한
+# 큰 보고서의 표를 pandoc 마크다운에 그대로 두면 칸 너비를 맞춘 격자 표의 빈칸 · 테두리가 글의 대부분이 된다. 그래서 첫 판은 본문의 겉 표(다른 표 · 글상자 안이 아닌 표 — 워드의 ``Document.Tables`` 와 같은 모음)를 꼬리표 한
 # 줄로 바꾸고 표 목록을 앞에 세우며, 표는 번호로 골라 놓인 평문 ``.docx`` 에서 받는다(앱을 안 띄운다).
 
 W_URI = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -267,9 +269,6 @@ class WordPart:
     """벗긴 워드 패키지 하나 — 본문 글과 그 겉 표들. ``page`` 는 쪽 고름의 쪽(통째면 None), ``table_pages`` 는 워드가 센 겉 표마다의 쪽."""
 
     def __init__(self, page: int | None, docx: Path, table_pages: list[int] | None = None):
-        import xml.etree.ElementTree as ET
-        import zipfile
-
         self.page, self.docx = page, docx
         with zipfile.ZipFile(docx) as z:
             self.xml = z.read(DOC_PART).decode("utf-8")
@@ -298,8 +297,6 @@ class WordPart:
 
     def write_variant(self, xml: str, out: Path) -> None:
         """본문 파트만 바꾼 패키지 사본을 쓴다 — 나머지 파트(번호 · 스타일 · 관계 · 그림)는 바이트째 옮긴다."""
-        import zipfile
-
         with zipfile.ZipFile(self.docx) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
             for info in src.infolist():
                 dst.writestr(info, xml.encode("utf-8") if info.filename == DOC_PART else src.read(info.filename))
@@ -345,7 +342,7 @@ def inline_text(items) -> str:
             mark = '"' if content[0].get("t") == "DoubleQuote" else "'"
             out.append(mark + inline_text(content[1]) + mark)
         elif kind in ("Span", "Link", "Cite"):
-            out.append(inline_text(content[1] if kind != "Cite" else content[1]))
+            out.append(inline_text(content[1]))
         # Image · Note 은 칸 값이 아니다 — 그림은 그림 뜨기의 몫, 각주는 본문 글이 싣는다
     return "".join(out)
 
@@ -521,24 +518,20 @@ def word_text(parts: list[tuple[int | None, Path]], table_pages: list[int] | Non
     센 판 · 표 자리 낱말이 pandoc 글에서 빠진 판 · 패키지 꼴이 낯선 판) 표를 안 가른 글에 그 까닭 한 줄을 단다 — 읽기 자체는 선다."""
     try:
         return staged_text(parts, table_pages)
-    except Exception as exc:                  # 표 가르기는 덧붙인 걸음이다 — 그 걸음이 진 것으로 읽기를 잃지 않는다
-        if isinstance(exc, TextFailed) and str(exc) == PANDOC_MISSING:
-            raise
+    except Exception as exc:  # noqa: BLE001 — 표 가르기는 덧붙인 걸음이다: 그 걸음이 진 것으로 읽기를 잃지 않는다
         why = str(exc) if isinstance(exc, TextFailed) else f"{type(exc).__name__}: {exc}"
         return TABLE_LIST_FAILED.format(why) + "\n\n" + plain_word_text(parts), {"tables": 0, "inline": False}
 
 
 def staged_text(parts: list[tuple[int | None, Path]], table_pages: list[int] | None = None) -> tuple[str, dict]:
     """``word_text`` 의 표를 가른 글 — 지면 던진다(까닭은 ``word_text`` 가 글에 단다)."""
-    import tempfile
-
     loaded = load_parts(parts, table_pages)
     numbered = number_tables(loaded)
     if not numbered:
         return plain_word_text(parts), {"tables": 0, "inline": False}
     inline = sum(part.tables[k]["size"] for _, part, k in numbered) <= TABLES_INLINE_CHARS
-    work = Path(tempfile.mkdtemp(prefix="drm-tables-"))
-    try:
+    with tempfile.TemporaryDirectory(prefix="drm-tables-", ignore_cleanup_errors=True) as scratch:
+        work = Path(scratch)
         out = list_lines(numbered, TABLE_LIST_ALL if inline else TABLE_LIST_PICK) + [""]
         facts = {n: part.tables[k] for n, part, k in numbered}
         first = 1
@@ -554,16 +547,12 @@ def staged_text(parts: list[tuple[int | None, Path]], table_pages: list[int] | N
         if inline:
             out += ["", TABLES_SECTION] + render_tables(numbered, work, with_lead=False)
         return "\n".join(out) + "\n", {"tables": len(numbered), "inline": inline}
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
 
 
 def picked_tables_text(parts: list[tuple[int | None, Path]], picks: list[int], head: str,
                        table_pages: list[int] | None = None) -> tuple[str, dict]:
     """고른 표의 글 — 「## 목차 — 고른 표 …」 한 줄 · 빈 줄 → (합친 칸이 있으면 그 표기 줄) → 표마다 「### 표 N · 쪽 · 행 × 열 · 앞 글」과
     파이프 표. 번호는 읽을 글의 표 목록과 같은 차례다(같은 패키지 · 같은 쪽 고름). 없는 번호면 ``TextFailed``(있는 번호의 범위를 댄다)."""
-    import tempfile
-
     loaded = load_parts(parts, table_pages)
     numbered = number_tables(loaded)
     by_number = {n: (n, part, k) for n, part, k in numbered}
@@ -573,13 +562,11 @@ def picked_tables_text(parts: list[tuple[int | None, Path]], picks: list[int], h
         if n not in by_number:
             have = f"1–{len(numbered)}" if numbered else NO_TABLES_WORD
             raise TextFailed(NO_SUCH_TABLE.format(n, scope, have))
-    work = Path(tempfile.mkdtemp(prefix="drm-tables-"))
-    try:
+    with tempfile.TemporaryDirectory(prefix="drm-tables-", ignore_cleanup_errors=True) as scratch:
+        work = Path(scratch)
         lines = [PICK_HEAD.format(head, ", ".join(map(str, picks)), len(numbered)) + (f" {scope}" if scope else ""), ""]
         lines += render_tables([by_number[n] for n in picks], work, with_lead=True)
         return "\n".join(lines).replace("\n\n\n", "\n\n") + "\n", {"tables": len(numbered), "picked": picks}
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
 
 
 # ── 엑셀 — 칸에 저장된 서식으로 되살린 표 줄 ──────────────────────────────────────────────────────
@@ -661,9 +648,12 @@ def cell_text(value, fmt: str) -> str:
 
 
 def sheet_state(sheet: dict, slices: list[dict]) -> str:
-    """시트 하나가 이 부름에서 어떻게 읽혔나 — Chart · Empty · Part(앞 행만) · Whole · Ranged(범위 조각만) · NotPicked."""
+    """시트 하나가 이 부름에서 어떻게 읽혔나 — Chart · Unread(자료 범위를 못 셌다) · Empty · Part(앞 행만) · Whole · Ranged(범위 조각만) ·
+    NotPicked."""
     if not sheet["grid"]:
         return "Chart"
+    if sheet.get("unread"):
+        return "Unread"
     if not sheet["rows"]:
         return "Empty"
     whole = sheet.get("whole")
@@ -696,7 +686,8 @@ def outline_lines(plan: dict, head: str) -> list[str]:
     for i, sheet in enumerate(sheets, start=1):
         word = state_word(sheet, [w for w in slices if w["sheet"] == sheet["name"]])
         label = sheet["name"].replace("|", "\\|") + (SHEET_HIDDEN_TAG if sheet["hidden"] else "")
-        lines.append(f"| {i} | {label} | {sheet['address']} | {sheet['rows']} × {sheet['cols']} | {word} |")
+        size = UNREAD_SIZE if sheet.get("unread") else f"{sheet['rows']} × {sheet['cols']}"
+        lines.append(f"| {i} | {label} | {sheet['address']} | {size} | {word} |")
     return lines
 
 

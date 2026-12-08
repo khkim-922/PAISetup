@@ -1,6 +1,6 @@
 """훑기 한 판 — 뿌리를 받아 고른 축마다 언어별로 누가 재나를 대고 그 셈의 줄을 내고, 그 축에 심은 대조를 돌려 CONTROL 줄을 낸다.
 
-    python -X utf8 -I sweep.py <뿌리> [--axis <축> ...] [--refs <참조 나무 뿌리>] [--allow <허용 목록 파일> ...]
+    python -X utf8 -I sweep.py <뿌리> [--axis <축> ...] [--refs <참조 나무 뿌리>] [--allow <허용 목록 파일> ...] [--specimens]
     python -X utf8 -I sweep.py --self-check [--axis <축> ...]
 
 내는 것 — 표준 출력에 탭으로 가른 줄, 첫 칸이 줄의 갈래다. 축마다 ``AXIS`` 줄(축 · 이름 · 줄 수 — 못 잰 칸이 있으면
@@ -53,6 +53,8 @@ def args(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--refs", type=Path, help="닿음 · 문을 읽는 참조 나무의 뿌리 — 안 주면 뿌리를 품은 저장소")
     ap.add_argument("--allow", action="append", type=Path, default=[],
                     help="표준 도구의 허용 목록 파일(vulture 꼴 — 쓰인 이름을 든 파이썬 파일, 여러 번) — 헛줄을 그 도구의 법으로 걷는다")
+    ap.add_argument("--specimens", action="store_true",
+                    help="심은 표본 폴더(fixtures · *_fixtures)도 훑는다 — 도구가 제 표본을 읽는 날. 안 주면 뺀다(날짜 이름의 기록 폴더는 늘 뺀다)")
     ap.add_argument("--self-check", action="store_true", help="뿌리 없이 축마다 심은 대조만 돌린다")
     a = ap.parse_args(argv)
     if not a.self_check and (a.root is None or not a.root.is_dir()):
@@ -73,13 +75,13 @@ def say(row: list[str]) -> None:
 def axis_lines(name: str, fld: Field) -> tuple[list[list[str]], bool]:
     """축 하나의 ``AXIS`` 머리 줄 · 칸 · 줄과, 넘어졌나."""
     cells, rows, broke = axis_run.run(name, fld, ADDS.get(name, ()))
-    return [["AXIS", name, AXES[name].title, axis_run.tally(cells, rows)], *cells, *rows], broke
+    return [["AXIS", name, AXES[name].title, axis_run.tally(cells, rows, ADDS.get(name, ()))], *cells, *rows], broke
 
 
 def next_line(lines: list[list[str]]) -> tuple[list[str], bool]:
     """낸 줄에서 고른 다음 걸음 한 줄과, 셈을 안 믿어야 하나 — ``FAIL`` · ``ERROR`` 면 안 믿고, 「못 잼」 · 읽지 못한 파일이 섰으면 덧붙인다."""
-    bad = any(r[0] == "ERROR" or (r[0] == "CONTROL" and r[1] == "FAIL") for r in lines)
-    unread = any((r[0] == "CELL" and r[3] == "못 잼") or (r[0] == "CONTROL" and r[1] == "못잼") or r[0] == axis_run.SKIP_ROW for r in lines)
+    bad = any(r[0] == axis_run.ERROR_ROW or (r[0] == "CONTROL" and r[1] == "FAIL") for r in lines)
+    unread = any((r[0] == "CELL" and r[axis_run.WHO] == axis_run.NOT_MEASURED) or (r[0] == "CONTROL" and r[1] == "못잼") or r[0] == axis_run.SKIP_ROW for r in lines)
     return ["NEXT", NEXT_FAIL if bad else NEXT_OK + (" · " + NEXT_UNREAD if unread else "")], bad
 
 
@@ -92,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     lines: list[list[str]] = []
     broke = False
     if not a.self_check:
-        fld = Field(a.root, a.refs, tuple(a.allow))
+        fld = Field(a.root, a.refs, tuple(a.allow), a.specimens)
         for name in axes:
             got, fell = axis_lines(name, fld)
             lines, broke = lines + got, broke or fell

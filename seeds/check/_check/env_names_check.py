@@ -88,7 +88,8 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from _verdict import EXIT_MISMATCH, EXIT_OK, Unmeasured, edge, fails, passes, report  # noqa: E402
+from _verdict import (EXIT_MISMATCH, EXIT_OK, EXIT_UNMEASURED, Unmeasured, edge, fails,  # noqa: E402
+                      passes, refusal, report)
 
 ALL = "*"                                # 소유 그물 = 읽는 이름 전부. 접두어 규율이 없는 저장소가 고른다
 NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")  # 환경변수 이름꼴 — 표 칸과 이름표에 같은 자를 댄다
@@ -526,7 +527,7 @@ def teeth():
         #     프로브 폴더만 읽는 이름 둘 — 문서에 없는 것(①의 몫)과 문서에 있는 것(②의 몫). 그물을 `src` 로 주면 안의
         #     새 읽기만 물고, 프로브의 새 이름은 놓고, 프로브만 읽는 문서 줄은 「실물 없는 줄」로 세우지 않아야 한다.
         #     그물을 안 주면 새 읽기 둘을 다 문다. 이 둘이 없으면 그물이 ②까지 좁혀 프로브만 읽는 줄이 통째로
-        #     빨개지거나, 그물이 아무것도 안 좁혀도(옛 판) · 그물 안까지 놓아도 위 이빨이 다 초록이다.
+        #     빨개지거나, 그물이 아무것도 안 좁혀도 · 그물 안까지 놓아도 위 이빨이 다 초록이다.
         src_new, probe_new, probe_doc = "SEEDNET_SRC_NEW", "SEEDNET_PROBE_ONLY", "SEEDNET_PROBE_DOC"
         trees = _plant(SEED_DOC + f"| `{probe_doc}` | 프로브만 읽는다 |\n",
                        SEED_CODE + f'S = os.environ.get("{src_new}")\n')
@@ -544,6 +545,19 @@ def teeth():
         report(f"㉺ 나무 그물을 안 주면 밖의 새 이름도 ①이 문다 ({probe_new})",
                got == (sorted([probe_new, src_new]), []),
                [f"실측 {got} — 기대 ({sorted([probe_new, src_new])!r}, []). 안 물면 그물 없는 저장소의 ①이 좁아진 것이다"])
+        # ㉼ **BOM 이 붙은 선언도 읽고, 못 읽는 선언은 한 줄과 「못 쟀다」(2)다** — 윈도 파워셸 5.1 의 UTF-8 저장이 BOM 을
+        #     붙인다. 못 읽으면 첫 절 머리가 BOM 글자를 달고 서 역추적과 1 로 나가고, 훅은 그것을 어긋남으로 읽는다.
+        conf_dir = Path(tempfile.mkdtemp(prefix="env-conf-")); tmps.append(conf_dir)
+        body = "[env_names]\ndoc = D.md\nours = X_\n[not_ours]\nPATH = 바깥이 정한다\n"
+        (conf_dir / "bom.conf").write_bytes(b"\xef\xbb\xbf" + body.encode("utf-8"))
+        (conf_dir / "plain.conf").write_text(body, encoding="utf-8")
+        (conf_dir / "broken.conf").write_text("절 머리 없는 줄\n", encoding="utf-8")
+        got_bom, got_plain = _conf(conf_dir / "bom.conf"), _conf(conf_dir / "plain.conf")
+        report("㉼ BOM 이 붙은 선언도 BOM 없는 선언과 같은 값으로 읽힌다", got_bom == got_plain and bool(got_plain[0]),
+               [f"실측 {got_bom} ↔ {got_plain}"])
+        said = refusal(_conf, conf_dir / "broken.conf")
+        report("㉼ 못 읽는 선언은 한 줄과 「못 쟀다」(2)로 나간다",
+               said is not None and said.code == EXIT_UNMEASURED and "\n" not in str(said), [f"실측 {said!r}"])
         stuck = scan_code(trees)
         inside = blind_spots(stuck, ("src",))[0]
         stuck = stuck.unresolved
@@ -560,18 +574,25 @@ def teeth():
 CONF = "env_names.conf"
 
 
-def _conf():
+def _conf(conf=None):
     """곁 선언 — `[env_names]` 의 doc · ours · skip · ours_in 과 `[not_ours]` 의 이름 = 까닭. 없으면 빈 둘.
 
     씨앗은 선언을 안 싣는다. 받은 저장소가 이 파일을 안 고치고 값을 줄 자리다 — 사본은 진본과
-    글자가 같아야 `borrowed_check` 가 초록이다.
+    글자가 같아야 `borrowed_check` 가 초록이다. `conf` 는 읽을 파일(안 주면 이 폴더의 선언).
+
+    BOM 이 붙은 선언도 읽는다 — 윈도 파워셸 5.1 의 `Set-Content -Encoding utf8` 이 붙인다. 못 읽는 선언은
+    한 줄을 내고 「못 쟀다」(2)로 나간다 — 역추적과 1 로 나가면 훅이 선언 한 장의 흠을 어긋남으로 읽는다.
     """
-    conf = HERE / CONF
+    conf = Path(conf) if conf else HERE / CONF
     if not conf.is_file():
         return {}, {}
     cp = configparser.ConfigParser(interpolation=None)
     cp.optionxform = str            # 환경변수 이름은 대소문자가 뜻이다
-    cp.read(conf, encoding="utf-8")
+    try:
+        cp.read(conf, encoding="utf-8-sig")
+    except (UnicodeDecodeError, configparser.Error) as e:
+        raise Unmeasured(f"[안 잼] 선언을 못 읽었다 — {conf}: {type(e).__name__}: "
+                         f"{str(e).splitlines()[0] if str(e) else ''}") from e
     opts = dict(cp["env_names"]) if cp.has_section("env_names") else {}
     return opts, (dict(cp["not_ours"]) if cp.has_section("not_ours") else {})
 
@@ -586,12 +607,12 @@ ENV = {
 }
 
 
-def _opt(argv, flag):
-    """인자 → 환경변수 → 곁 선언 순으로 — 먼저 주는 것이 이긴다."""
+def _opt(argv, flag, declared):
+    """인자 → 환경변수 → 곁 선언(`declared` — `_conf()` 가 읽은 `[env_names]`) 순으로 — 먼저 주는 것이 이긴다."""
     if flag in argv:
         i = argv.index(flag)
         return argv[i + 1] if i + 1 < len(argv) else None
-    return ENV.get(flag) or _conf()[0].get(flag.lstrip("-").replace("-", "_"))
+    return ENV.get(flag) or declared.get(flag.lstrip("-").replace("-", "_"))
 
 
 def _positional(argv):
@@ -616,14 +637,20 @@ HOWTO = ("어떻게 주나 — `--doc <나무뿌리 기준 문서 경로>` 와 `
          "까닭은 이 파일 머리말이 든다")
 
 
-def main(argv):
+def _settings(argv):
+    """잴 자리와 그물 — `(나무뿌리, 문서 인자, 문서 경로, 소유 그물, 건너뛸 폴더, 나무 그물)`. 못 주면 `Unmeasured`.
+
+    손잡이는 인자 → 환경변수 → 곁 선언 순이고 곁 선언은 한 번만 읽는다. 부작용 — 곁 선언의 `[not_ours]` 를
+    모듈의 `NOT_OURS` 에 얹는다(판정이 읽는 자리). 나무 그물은 안 줬으면 None 이다.
+    """
     args = _positional(argv)
     root = Path(args[0]).resolve() if args else HERE.parent
-    doc_arg = _opt(argv, "--doc")
-    ours_arg = _opt(argv, "--ours")
-    skip_arg = _opt(argv, "--skip")
-    trees_arg = _opt(argv, "--ours-in")
-    NOT_OURS.update(_conf()[1])         # 저장소의 소유 선언 — 바깥 이름과 그 까닭
+    declared, not_ours = _conf()
+    doc_arg = _opt(argv, "--doc", declared)
+    ours_arg = _opt(argv, "--ours", declared)
+    skip_arg = _opt(argv, "--skip", declared)
+    trees_arg = _opt(argv, "--ours-in", declared)
+    NOT_OURS.update(not_ours)           # 저장소의 소유 선언 — 바깥 이름과 그 까닭
 
     lack = [n for n, v in (("--doc", doc_arg), ("--ours", ours_arg)) if not v]
     if lack:
@@ -649,27 +676,20 @@ def main(argv):
         if empty:
             raise Unmeasured(f"[안 잼] 나무 그물 안에 잴 원문이 없다 — {' · '.join(empty)}(나무뿌리 기준 폴더 · 뺀 폴더와 "
                              f"점 폴더 밖이어야 한다). ①이 아무것도 안 물어 항진명제가 된다. {HOWTO}")
+    return root, doc_arg, doc_path, ours, skip, trees
 
-    print("--- §1 자기 이빨 — 손댄 사본이 정말 빨강을 내나 (양성 대조가 먼저 선다)")
-    teeth()
-    bitten = len(passes()) + len(fails())
 
-    print(f"\n--- §2 실물 대조 — {root}")
-    if not doc_path.is_file():
-        raise Unmeasured(f"[안 잼] 문서가 없다 — {doc_path}. {HOWTO}")
-
-    doc = scan_doc(doc_path.read_text(encoding="utf-8"))
-    code = scan_code(root, skip)
-
-    # 한쪽만 빈손이면 다른 쪽이 통째로 어긋남으로 서 원인을 잘못 짚고, 둘 다 비면 **아무것도 안 재고 초록이 난다.**
-    if not doc or not code.names:
-        raise Unmeasured(f"[안 잼] 한쪽이 빈손이다 — 문서 이름 {len(doc)}개 · 코드가 읽는 "
-                         f"이름 {len(code.names)}개. 한쪽만 비면 다른 쪽이 통째로 어긋남으로 뜨고 "
-                         f"둘 다 비면 아무것도 안 잰 초록이라 판정이 안 선다. {HOWTO}")
-
-    rel_doc = doc_arg if not Path(doc_arg).is_absolute() else doc_path.name
+def _net_where(ours, trees):
+    """판정 줄에 찍는 두 말 — 소유 그물(접두어들 또는 「전부」)과 나무 그물(폴더들 또는 「나무 전부」)."""
     net = "읽는 이름 전부" if ours == ALL else " · ".join(f"`{p}…`" for p in ours)
     where = "나무 전부" if trees is None else " · ".join(f"`{t}/`" for t in trees)
+    return net, where
+
+
+def _judge(doc, code, doc_arg, doc_path, ours, trees):
+    """실물 대조 판정 넷 — 문서에 없는 이름 · 실물 없는 줄 · 못 푼 읽기 · 그물 밖 읽기 꼴. `report` 를 찍는다."""
+    rel_doc = doc_arg if not Path(doc_arg).is_absolute() else doc_path.name
+    net, where = _net_where(ours, trees)
     missing, ghost = compare(doc, code.names, ours, trees)
     unresolved, outside = blind_spots(code, trees)
     report(f"문서에 없는 이름이 없다 — {where} 의 코드가 읽는 소유 그물({net}) 마다 제 줄이 있다",
@@ -682,6 +702,10 @@ def main(argv):
            [f"{w} — 이름을 못 세 이 자리는 대조 밖이다" for w in unresolved])
     report(f"그물 밖의 읽기 꼴이 없다 — {where}", not outside, list(outside))
 
+
+def _say_scope(doc, code, ours, trees, skip):
+    """잰 범위와 안 잰 자리를 경계 줄로 찍는다 — 판정이 아니라 고지라 계수에 안 든다."""
+    net, where = _net_where(ours, trees)
     edge(f"쟀다: 문서 이름 {len(doc)}개 ↔ 코드가 읽는 이름 {len(code.names)}개 "
          f"(파이썬 {code.files}장 — 표 칸 대 AST · `.mjs` {code.js_files}장 — 정규식)")
     for line in code.indirect:
@@ -716,6 +740,30 @@ def main(argv):
          "접두어 그물에서는 밖이라 조용하고, 전부를 고른 저장소는 문서에 줄을 두거나 "
          "소유 밖으로 뺀다")
     edge("안 쟀다 — 그 줄이 **무엇을 정하나**. 뜻은 사람이 실물을 읽고 적은 판단이다")
+
+
+def main(argv):
+    root, doc_arg, doc_path, ours, skip, trees = _settings(argv)
+
+    print("--- §1 자기 이빨 — 손댄 사본이 정말 빨강을 내나 (양성 대조가 먼저 선다)")
+    teeth()
+    bitten = len(passes()) + len(fails())
+
+    print(f"\n--- §2 실물 대조 — {root}")
+    if not doc_path.is_file():
+        raise Unmeasured(f"[안 잼] 문서가 없다 — {doc_path}. {HOWTO}")
+
+    doc = scan_doc(doc_path.read_text(encoding="utf-8"))
+    code = scan_code(root, skip)
+
+    # 한쪽만 빈손이면 다른 쪽이 통째로 어긋남으로 서 원인을 잘못 짚고, 둘 다 비면 **아무것도 안 재고 초록이 난다.**
+    if not doc or not code.names:
+        raise Unmeasured(f"[안 잼] 한쪽이 빈손이다 — 문서 이름 {len(doc)}개 · 코드가 읽는 "
+                         f"이름 {len(code.names)}개. 한쪽만 비면 다른 쪽이 통째로 어긋남으로 뜨고 "
+                         f"둘 다 비면 아무것도 안 잰 초록이라 판정이 안 선다. {HOWTO}")
+
+    _judge(doc, code, doc_arg, doc_path, ours, trees)
+    _say_scope(doc, code, ours, trees, skip)
 
     bad = fails()
     if bad:

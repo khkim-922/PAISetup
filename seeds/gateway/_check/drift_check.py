@@ -51,7 +51,7 @@ def defs(path):
     return fns, consts
 
 
-def compare(kind, ours, theirs, seed_file, app_file):
+def compare(ours, theirs, seed_file, app_file):
     """두 이름표를 맞대 (이름, 갈래, 씨앗 자리, 앱 자리) 줄들을 이름 차례로 낸다 — 갈림은 줄 단위 닮은 정도를 단다."""
     rows = []
     for name in sorted(set(ours) | set(theirs)):
@@ -89,7 +89,7 @@ def main(app_root):
         label = "+".join(used) or "(없음)"
         print(f"\n== 씨앗 app/{seed_name} ↔ 앱 app/{label}")
         for kind, ours, theirs in (("함수", seed_fns, app_fns), ("상수", seed_consts, app_consts)):
-            rows = compare(kind, ours, theirs, f"app/{seed_name}", f"app/{label}")
+            rows = compare(ours, theirs, f"app/{seed_name}", f"app/{label}")
             # 씨앗에 없는 것은 앱 고유라 목록만 세고 줄은 안 찍는다 — 앱이 크면 소음이다
             own = [r for r in rows if r[1] == "없음(씨앗)"]
             for name, verdict, at_seed, at_app in rows:

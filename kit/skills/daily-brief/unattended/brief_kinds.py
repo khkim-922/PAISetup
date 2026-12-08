@@ -30,10 +30,8 @@ UNSCHEDULED = "unscheduled"                          # status 만의 상태 — 
 # 그 칸의 보고 글이 어떻게 섰나(MADE 만) — 스캔이 띄워서 · 칸이 열리기 전에 지은 글이 대신 · 칸 안에서 지어서
 MADE_SCAN, MADE_EARLY, MADE_IN = "scan", "early", "in"
 
-# 고름을 받는 가름 — 이미 받았다 · 얹는다 · 새 고름 · 나중의 말씀에 졌다 · 꼴이 아니다 · 못 읽었다 · 걸린 보고가 없다 · 주소를 못 받았다 ·
-# 그 사이 보고가 내려졌다(보고 창의 시각 · 이메일 보고)
-AGAIN, APPLY, NEW, STALE, BAD, UNREAD, UNSET, NO_ADDRESS, GONE = (
-    "again", "apply", "new", "stale", "bad", "unread", "unset", "no-address", "gone")
+# 고름을 받는 가름 — 이미 받았다 · 얹는다 · 새 고름 · 나중의 말씀에 졌다 · 꼴이 아니다 · 못 읽었다(보고 창의 시각 · 메뉴의 스위치)
+AGAIN, APPLY, NEW, STALE, BAD, UNREAD = "again", "apply", "new", "stale", "bad", "unread"
 
 # 청한 스캔 판이 안 돈 까닭 — 앞 판이 기다림의 시한 안에 안 끝났다 · 스캔이 판을 못 하고 멈췄다 · 스캔을 못 불렀다(없다 · 시한 · 답의 꼴)
 SCAN_LATE, SCAN_STOPPED, SCAN_UNREACHED = "scan-late", "scan-stopped", "scan-unreached"

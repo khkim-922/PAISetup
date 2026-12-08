@@ -1,18 +1,20 @@
 """코드 그래프에서 단위 폴더 하나의 손 · 손가락 뼈대를 그린다 — 읽기만 한다.
 
-    python -X utf8 -I tree.py <단위 폴더> [--root <저장소 뿌리>] [--json <낼 파일>] [--depth N]
+    python -X utf8 -I tree.py <단위 폴더> [--root <저장소 뿌리>]
 
 읽는 것은 ``<저장소 뿌리>/graphify-out/graph.json`` 하나다(저장소 뿌리는 안 주면 ``.git`` 이 선 가장 가까운 윗 폴더). 그래프를 짓고 채우는
 일은 그래프를 쓰는 스킬(code-impact)의 손이 든다 — 간선의 ``confidence`` 가 ``FILLED`` 면 소스의 구문 나무로 채운 간선(``+ast``)으로 읽는다.
 내는 것(표준 출력, 단위 폴더 안의 코드만 — 훑기가 빼는 폴더(심은 표본 · 남의 도구 · 생성물)는 뺀다):
-  1. 입구 — 명령으로 띄우는 파일(``__main__`` 갈래)의 ``main()``, 그리고 폴더 밖에서 확실한 간선(EXTRACTED · FILLED)으로 불리는 함수
+  1. 입구 — 맨 위 문장이 폴더 안의 것을 부르는 파일(``__main__`` 갈래가 있으면 명령), 그 파일 노드가 부름을 안 실은 명령 파일의
+     ``main()``, 그리고 폴더 밖에서 확실한 간선(EXTRACTED · FILLED)으로 불리는 함수
   2. 나무 — 입구마다 부르는 쪽을 단마다(``calls`` · ``indirect_call``). 한 노드는 처음 닿은 자리에서만 펴고 다시 닿으면 ``↑`` 로 가리킨다.
      노드마다 파일:첫 줄-끝 줄 · 부르는 쪽 수 · 둘 넘게 부르면 [함께] · 파일을 넘으면 ``>파일`` · 짐작 간선이면 ``?INFERRED(근거)``
-  3. 안 놓인 것 — 걸음이 안 닿은 부를 것과 폴더를 넘는 짐작 간선. 그래프가 부를 것을 안 표시하는 파일(PowerShell · 셸)은 따로 댄다
+  3. 안 놓인 것 — 걸음이 안 닿은 부를 것과 폴더를 넘는 짐작 간선. 부를 것 표시가 하나도 없는 파일(채우지 않은 그래프의 PowerShell ·
+     셸 — 채움이 그 표시를 단다)은 따로 댄다
   4. 그래프 밖 — 파일마다 모듈 수준 대문자 이름 · 짓는 패턴 · 글로 적은 파일 이름. 조각 사이 · 단위 사이 약속이 숨는 자리라 grep 으로 잇는다
   5. 들어오는 가리킴 — 폴더 밖 파일 가운데 노드가 폴더 안 노드를 가리키는 것(한 조각을 옮기면 함께 움직일 자리)
-끝 줄은 ``.py`` 만 파이썬 구문 나무로 대고 다른 파일은 첫 줄만 낸다. ``--json`` 을 줄 때만 파일을 쓴다.
-종료 — 0 그렸다 · 2 인자가 틀렸다(그래프를 못 읽었다 · 폴더에 코드 노드가 없다).
+끝 줄은 ``.py`` 만 파이썬 구문 나무로 대고 다른 파일은 첫 줄만 낸다.
+종료 — 0 그렸다 · 2 인자가 틀렸다(그래프를 못 읽었다 · 폴더에 코드 노드가 없다 — 폴더에 코드 파일이 없으면 그렇다고, 있으면 그래프가 낡았다고 댄다).
 """
 from __future__ import annotations
 
@@ -27,23 +29,28 @@ import json  # noqa: E402
 import re  # noqa: E402
 from collections import defaultdict  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'code-impact' / 'scripts'))   # 그래프 꼴의 임자 — 내준 이름만 싣는다
+
+from graph_shape import CALL_RELATIONS, CONFIDENCE, line_no, top_kind  # noqa: E402
 from source_text import MAIN_GUARD  # noqa: E402
-from sweep_base import SKIP_DIRS, repo_of  # noqa: E402
+from sweep_base import LANG, repo_of, skipped  # noqa: E402
 
 GRAPH = Path("graphify-out") / "graph.json"
-CALL_RELATIONS = ("calls", "indirect_call")
 POINTER_RELATIONS = CALL_RELATIONS + ("references", "imports", "imports_from", "inherits")
-SURE = ("EXTRACTED", "FILLED")
-FILLED = "FILLED"
+SURE = ("EXTRACTED", CONFIDENCE)
 FILE_WORD = re.compile(r"""["']([\w.-]+\.(?:py|js|json|jsonl|md|txt|lock|xml|log|html))["']""")
 EXIT_OK, EXIT_ARGS = 0, 2
 NO_FACTS = {"ends": {}, "nested": {}, "names": [], "patterns": [], "files": [], "main": False}
 
 
 def line_of(node: dict) -> int:
-    """``L<줄>`` 꼴 자리의 줄 번호 — 꼴이 아니면 0."""
-    s = str(node.get("source_location") or "")
-    return int(s[1:]) if s[:1] == "L" and s[1:].isdigit() else 0
+    """노드의 줄 번호 — 자리가 ``L<줄>`` 꼴이 아니면 0."""
+    return line_no(node.get("source_location"))
+
+
+def holds_code(folder: Path) -> bool:
+    """폴더(훑기가 빼는 폴더는 뺀다) 아래에 코드 파일이 하나라도 있나."""
+    return any(p.suffix in LANG and not any(skipped(x) for x in p.relative_to(folder).parts[:-1]) for p in folder.rglob("*"))
 
 
 def load_graph(path: Path) -> dict:
@@ -78,12 +85,10 @@ def py_facts(path: Path) -> dict:
 
 
 def parser() -> argparse.ArgumentParser:
-    """명령의 인자 꼴 — 단위 폴더 · 저장소 뿌리 · JSON 으로 낼 파일 · 그릴 깊이."""
+    """명령의 인자 꼴 — 단위 폴더 · 저장소 뿌리."""
     ap = argparse.ArgumentParser(prog="tree.py", description=__doc__.split("\n\n")[0])
     ap.add_argument("folder", type=Path, help="뼈대를 그릴 단위 폴더")
     ap.add_argument("--root", type=Path, help="그래프가 사는 저장소 뿌리 — 안 주면 .git 이 선 가장 가까운 윗 폴더")
-    ap.add_argument("--json", type=Path, help="뼈대를 JSON 으로도 여기에 쓴다")
-    ap.add_argument("--depth", type=int, default=99, help="가장 깊이 그릴 단")
     return ap
 
 
@@ -94,14 +99,13 @@ class Skeleton:
         self.g, self.prefix = g, prefix
         self.nodes = {n["id"]: n for n in g["nodes"]}
         self.inside = {i for i, n in self.nodes.items() if n.get("file_type") == "code" and str(n.get("source_file") or "").startswith(prefix)
-                       and not SKIP_DIRS & set(Path(str(n["source_file"])[len(prefix):]).parts[:-1])}
+                       and not any(skipped(x) for x in Path(str(n["source_file"])[len(prefix):]).parts[:-1])}
         self.facts = {f: self._facts(root / f) for f in sorted({self.nodes[i]["source_file"] for i in self.inside})}
         self.callees, self.callers, self.doubtful = defaultdict(list), defaultdict(list), []
         self.pointers: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
         for e in g.get("links") or g.get("edges") or []:
             self._take(e)
         self.drawn: dict[str, str] = {}
-        self.out_nodes: dict[str, dict] = {}
 
     @staticmethod
     def _facts(p: Path) -> dict:
@@ -139,18 +143,23 @@ class Skeleton:
         return len({e["source"] for e in self.callers[i]})
 
     def starts(self) -> list[tuple[str, str]]:
-        """입구 — (노드, 까닭). 명령 파일의 ``main()`` 과 폴더 밖에서 확실히 불리는 부를 것."""
+        """입구 — (노드, 까닭). 맨 위 문장이 폴더 안의 것을 부르는 파일(``__main__`` 갈래가 있으면 명령), 그 파일 노드가 없는 명령 파일의
+        ``main()``, 폴더 밖에서 확실히 불리는 부를 것."""
+        tops = {self.nodes[i]["source_file"]: i for i in self.inside if top_kind(self.nodes[i]) and self.callees[i]}
         out = []
-        for i in sorted(self.inside, key=lambda i: (self.nodes[i]["source_file"], line_of(self.nodes[i]))):
+        for i in sorted(self.inside, key=lambda i: (self.nodes[i]["source_file"], line_of(self.nodes[i]), -top_kind(self.nodes[i]))):
             n = self.nodes[i]
             outside = sorted({self.nodes[e["source"]]["source_file"] for e in self.callers[i] if e["source"] not in self.inside})
-            if n.get("label") == "main()" and self.facts[n["source_file"]].get("main"):
+            command = self.facts[n["source_file"]].get("main")
+            if tops.get(n["source_file"]) == i:
+                out.append((i, "명령" if command else "맨 위 문장"))
+            elif n.get("label") == "main()" and command and n["source_file"] not in tops:
                 out.append((i, "명령"))
             elif outside and n.get("_callable"):
                 out.append((i, "밖에서 부름: " + " · ".join(outside)))
         return out
 
-    def draw_tree(self, root_id: str, why: str, depth: int) -> None:
+    def draw_tree(self, root_id: str) -> None:
         """입구 하나에서 내려가는 나무를 찍는다 — 처음 닿은 노드만 펴고, 다시 닿으면 ``↑`` 로 가리킨다."""
         stack = [(root_id, 0, None)]
         while stack:
@@ -164,26 +173,21 @@ class Skeleton:
             k = self.n_callers(i)
             self.drawn[i] = self.where(i)
             print(f"{pad}- {n['label']}  {self.where(i)}  부르는 쪽 {k}{' [함께]' if k >= 2 else ''}  {' '.join(mark)}".rstrip())
-            self.out_nodes[i] = {"id": i, "label": n["label"], "file": n["source_file"], "at": self.where(i), "level": level,
-                                 "callers": k, "shared": k >= 2, "entry": i == root_id and why,
-                                 "calls": [{"to": e["target"], "crosses_file": self.nodes[e["target"]]["source_file"] != n["source_file"],
-                                            "confidence": e.get("confidence")} for e in self.callees[i]]}
-            if level < depth:
-                kids = sorted({e["target"]: e for e in self.callees[i]}.values(), key=lambda e: line_of(self.nodes[e["target"]]), reverse=True)
-                stack += [(e["target"], level + 1, e) for e in kids]
+            kids = sorted({e["target"]: e for e in self.callees[i]}.values(), key=lambda e: line_of(self.nodes[e["target"]]), reverse=True)
+            stack += [(e["target"], level + 1, e) for e in kids]
         print()
 
     def _edge_marks(self, edge: dict, n: dict) -> list[str]:
         """간선의 표시 — 파일을 넘으면 ``>파일``, 채운 간선이면 ``+ast``, 짐작이면 ``?<확신>(근거)``."""
         mark = [">" + Path(n["source_file"]).name] if self.nodes[edge["source"]]["source_file"] != n["source_file"] else []
-        if edge.get("confidence") == FILLED:
+        if edge.get("confidence") == CONFIDENCE:
             mark.append("+ast")
         elif edge.get("confidence") != "EXTRACTED":
             mark.append(f"?{edge.get('confidence')}({edge.get('context', '')})")
         return mark
 
-    def draw_unplaced(self) -> list[str]:
-        """안 놓인 것을 찍고 그 노드들을 낸다 — 걸음이 안 닿은 부를 것, 부를 것 표시가 없는 파일, 폴더를 넘는 짐작 간선."""
+    def draw_unplaced(self) -> None:
+        """안 놓인 것을 찍는다 — 걸음이 안 닿은 부를 것, 부를 것 표시가 없는 파일, 폴더를 넘는 짐작 간선."""
         left = sorted((i for i in self.inside if i not in self.drawn and self.nodes[i].get("_callable")),
                       key=lambda i: (self.nodes[i]["source_file"], line_of(self.nodes[i])))
         for i in left:
@@ -193,7 +197,8 @@ class Skeleton:
             print(f"- {self.nodes[i]['label']}  {self.where(i)}  부르는 쪽 {self.n_callers(i)}{why}")
         if not left:
             print("- (없음)")
-        # 그래프는 어떤 말(PowerShell · 셸)에는 부를 것 표시를 안 단다 — 그 파일은 그리지도 안 놓인 것에 서지도 않아 「비었다」로 읽히므로 따로 댄다
+        # graphify 는 어떤 말(PowerShell · 셸)에는 부를 것 표시를 안 단다(채움이 단다) — 표시가 없는 파일은 그리지도 안 놓인 것에 서지도
+        # 않아 「비었다」로 읽히므로 따로 댄다
         marked = {self.nodes[i]["source_file"] for i in self.inside if self.nodes[i].get("_callable")}
         blind = sorted((i for i in self.inside if self.nodes[i]["source_file"] not in marked
                         and self.nodes[i]["label"] != Path(self.nodes[i]["source_file"]).name),
@@ -209,7 +214,6 @@ class Skeleton:
                   f"({e.get('relation')} · {e.get('confidence')} · {e.get('context', '')} · 줄 {e.get('source_location')})")
         if not self.doubtful:
             print("- (없음)")
-        return left
 
     def draw_outside(self) -> None:
         """그래프 밖의 사실을 파일마다 한 줄씩 찍는다 — 대문자 이름 · 짓는 패턴 · 글로 적은 파일 이름."""
@@ -229,16 +233,9 @@ class Skeleton:
         if not self.pointers:
             print("- (없음)")
 
-    def write_json(self, path: Path, graph_path: Path, starts: list[tuple[str, str]], left: list[str]) -> None:
-        """뼈대를 JSON 한 장으로 쓴다."""
-        path.write_text(json.dumps({"folder": self.prefix, "graph": str(graph_path), "built_at": self.g.get("built_at_commit"),
-                                    "entries": [{"id": i, "why": w} for i, w in starts], "nodes": self.out_nodes, "unplaced": left,
-                                    "outside_graph": {f: {k: v for k, v in x.items() if k != "ends"} for f, x in self.facts.items()},
-                                    "pointers_in": {f: dict(v) for f, v in self.pointers.items()}}, ensure_ascii=False, indent=1), encoding="utf-8")
-
 
 def main(argv: list[str] | None = None) -> int:
-    """뼈대 한 장 — 그래프를 읽고 다섯 절을 차례로 찍는다(``--json`` 이면 JSON 도 쓴다)."""
+    """뼈대 한 장 — 그래프를 읽고 다섯 절을 차례로 찍는다."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     a = parser().parse_args(argv)
@@ -253,27 +250,25 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_ARGS
     sk = Skeleton(g, root, prefix)
     if not sk.inside:
-        print(f"{graph_path} 에 {prefix} 아래 코드 노드가 없다 — 그래프를 지금 트리에 맞춰 다시 짓는다(code-impact 의 graph.sh update .)",
-              file=sys.stderr)
+        print(f"{folder} 에는 코드 파일이 없다 — 그릴 뼈대가 없다" if not holds_code(folder) else
+              f"{graph_path} 에 {prefix} 아래 코드 노드가 없다 — 그래프를 지금 트리에 맞춰 다시 짓는다(code-impact 의 graph.sh update .)", file=sys.stderr)
         return EXIT_ARGS
     starts = sk.starts()
-    added = sum(1 for v in sk.callees.values() for e in v if e.get("confidence") == FILLED)
+    added = sum(1 for v in sk.callees.values() for e in v if e.get("confidence") == CONFIDENCE)
     print(f"# {prefix} 의 뼈대 — 그래프 {graph_path} (지은 판 {str(g.get('built_at_commit') or '?')[:8]})")
     print(f"# 코드 노드 {len(sk.inside)} · 안쪽 부름 간선 {sum(len(v) for v in sk.callees.values())}(그 가운데 구문 나무로 채운 간선 {added}, +ast 로 표시)")
     print("\n## 1. 입구")
     for i, why in starts:
         print(f"- {sk.nodes[i]['label']}  {sk.where(i)}  ({why})")
     print("\n## 2. 나무")
-    for i, why in starts:
-        sk.draw_tree(i, why, a.depth)
+    for i, _ in starts:
+        sk.draw_tree(i)
     print("## 3. 안 놓인 것")
-    left = sk.draw_unplaced()
+    sk.draw_unplaced()
     print("\n## 4. 그래프 밖(grep 으로 잇는다)")
     sk.draw_outside()
     print("\n## 5. 들어오는 가리킴(폴더 밖 파일의 노드가 폴더 안 노드를 가리킨다)")
     sk.draw_pointers()
-    if a.json:
-        sk.write_json(a.json, graph_path, starts, left)
     return EXIT_OK
 
 

@@ -18,6 +18,7 @@ from source_text import comment_lines
 from sweep_base import Field
 
 READS = ("py", "js", "sh", "ps1")
+ASIDE = ("FILE", "SUMMARY")   # 셈 줄 — 축 머리는 ``HIST`` 만 센다
 
 SOURCES_DOC = "SOURCES.md"
 PATTERNS = {
@@ -48,12 +49,10 @@ def hits(line: str) -> list[str]:
 def run(fld: Field) -> list[list[str]]:
     """이력 줄 · 파일마다의 수 · 합계."""
     rows: list[list[str]] = []
-    per_file: Counter = Counter()
 
     def add(path_rel: str, line: int, kind: str, text: str) -> None:
         got = hits(text)
         if got:
-            per_file[(path_rel, kind)] += 1
             rows.append(["HIST", f"{path_rel}:{line}", kind, ",".join(got), fld.snippet(text)])
     for f in fld.targets:
         found = comment_lines(fld.read(f), f.suffix)
@@ -68,6 +67,7 @@ def run(fld: Field) -> list[list[str]]:
                     continue
                 if not fence:
                     add(fld.rel(doc), i, "출처" if doc.name == SOURCES_DOC else "글", ln)
+    per_file = Counter((r[1].rsplit(":", 1)[0], r[2]) for r in rows)
     out = rows + [["FILE", r, kind, str(n)] for (r, kind), n in sorted(per_file.items(), key=lambda x: (-x[1], x[0]))]
     by = Counter(k for r in rows for k in r[3].split(","))
     kinds = Counter(r[2] for r in rows)

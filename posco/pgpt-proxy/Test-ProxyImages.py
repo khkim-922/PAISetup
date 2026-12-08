@@ -1,4 +1,4 @@
-"""그림 전달 검사 — 프록시가 tool_result 안의 그림을 user 턴 바깥으로 옮겨 상류로 넘기나 (v31 · 이슈 #144 · #146).
+"""그림 전달 검사 — 프록시가 tool_result 안의 그림을 user 턴 바깥으로 옮겨 상류로 넘기나.
 
 Read 도구로 PNG 를 읽으면 Claude Code 는 그림을 `tool_result` 안의 `image` 블록(base64)으로 싣는다. 게이트웨이는
 user 턴에 바로 붙인 그림은 모델에 넘기지만 tool_result 안의 그림은 버린다(사내 실측). 그래서 프록시가 옮긴다.
@@ -8,38 +8,31 @@ user 턴에 바로 붙인 그림은 모델에 넘기지만 tool_result 안의 �
     python -X utf8 posco/pgpt-proxy/Test-ProxyImages.py
 
 ⚠ **그림 바이트는 한 바이트도 안 바뀌어야 한다** — 자리만 옮긴다. tool_result 는 턴 앞에 그대로 남고 비지 않는다.
-⚠ **PDF(`document`)는 안 옮긴다** — 게이트웨이가 자리와 상관없이 삼켜(결정 0165), 같은 자리에서 프록시의 안내 글
+⚠ **PDF(`document`)는 안 옮긴다** — 게이트웨이가 자리와 상관없이 삼켜, 같은 자리에서 프록시의 안내 글
   (`_document_note` 가 짓는 꼴)로 바뀌고 「붙였다」는 표지도 옮긴 수도 안 생기는지 잰다. 같은 tool_result 의 그림은 그대로 옮겨져야
   한다. 안내 글 손잡이(PGPT_PROXY_DOCUMENT_NOTE=0)를 끄면 PDF 가 바이트 그대로 남는 것도 잰다.
 ⚠ 본문을 고치는 갈래(모델 이름 복원 · 출력 상한 · 빈 글 조각 정리 · 끝 assistant 자르기 · user 턴 합치기)를 모두
   타게 짰다 — 고치는 갈래가 그림을 떨어뜨려도 여기서 걸린다.
 ⚠ 손잡이(PGPT_PROXY_HOIST_TOOL_IMAGES=0)를 끄면 tool_result 를 건드리지 않는 것도 잰다.
 ⚠ 옮긴 묶음은 캐시 표식 사이에 서야 한다 — 그림 한 장이 밖에서는 두 칸이라, 그림 많은 턴은 앞 요청의 저장 지점이 캐시가 찾는
-  20 칸 밖으로 밀린다(결정 0175). 그 칸들은 Claude Code 2.1.304 가 실제로 보낸 표식 배치를 본뜬 꼴로 칸 수를 센다.
+  20 칸 밖으로 밀린다. 그 칸들은 Claude Code 2.1.304 가 실제로 보낸 표식 배치를 본뜬 꼴로 칸 수를 센다.
 """
 from __future__ import annotations
 
 import base64
 import http.client
-import importlib.util
 import json
 import random
 import struct
 import sys
-import tempfile
-import threading
 import zlib
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+import proxy_rig
 
-ROOT = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location("proxy", ROOT / "opus5_proxy.py")
-proxy = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(proxy)
+proxy = proxy_rig.load_proxy()
 
 SEEN: list[dict] = []
-PATH = "/gpgpta01-gpt/v1/messages?beta=true"
-# 옮기는 블록 — 결정 0165 의 계약이다. 프록시 모듈에서 읽지 않는다 — 읽으면 프록시가 틀려도 같이 틀려 초록이다.
+PATH = proxy_rig.CLI_MESSAGES_PATH
+# 옮기는 블록 — 계약이다(그림만 옮긴다). 프록시 모듈에서 읽지 않는다 — 읽으면 프록시가 틀려도 같이 틀려 초록이다.
 HOISTED = ("image",)
 MARKER_TAIL = "after this tool result]"  # tool_result 에 남는 「옮겼다」 표지의 끝
 
@@ -56,11 +49,8 @@ def png(width: int, height: int) -> bytes:
             + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
 
 
-class Gateway(BaseHTTPRequestHandler):
+class Gateway(proxy_rig.QuietHandler):
     protocol_version = "HTTP/1.1"
-
-    def log_message(self, *_args: object) -> None:
-        return
 
     def do_POST(self) -> None:  # noqa: N802 — http.server 의 이름
         length = int(self.headers.get("Content-Length", "0") or "0")
@@ -153,7 +143,7 @@ def hoist_problem(sent: list, got: list) -> str:
 
 
 def claude_code_turn(images: list[dict], mark: dict, *, system_mark: dict | None = None) -> dict:
-    """Claude Code 2.1.304 가 그림 여러 장을 한 턴에 Read 한 다음 요청의 꼴 — 2026-10-20 가짜 게이트웨이로 잰 배치를 본떴다.
+    """Claude Code 2.1.304 가 그림 여러 장을 한 턴에 Read 한 다음 요청의 꼴 — 가짜 게이트웨이로 잰 배치를 본떴다.
 
     표식 셋: system 블록 셋 가운데 뒤 둘 · 끝의 대화 중간 system 메시지(그 턴의 알림). 첫 user 뒤에도 표식 없는 system
     메시지가 선다. 프록시는 system 메시지를 앞 user 에 합치므로 끝 표식이 옮긴 그림 묶음 **뒤**에 선다.
@@ -180,7 +170,7 @@ def claude_code_turn(images: list[dict], mark: dict, *, system_mark: dict | None
 
 
 # 프롬프트 캐시는 표식에서 뒤로 20 칸까지만 앞 요청의 저장 지점을 찾는다(Anthropic · Bedrock 문서). 잇단 tool_use · tool_result 를
-# 한 칸으로 치는 것은 Anthropic 이 Claude API 에만 적었고, Bedrock 에서는 블록마다 세더라는 남의 실측이 있다(결정 0175) — 그래서
+# 한 칸으로 치는 것은 Anthropic 이 Claude API 에만 적었고, Bedrock 에서는 블록마다 세더라는 남의 실측이 있다 — 그래서
 # 칸 수는 두 셈법으로 다 잰다.
 LOOKBACK = 20
 
@@ -222,20 +212,10 @@ def mark_order(body: dict) -> list[str]:
 
 
 def main() -> int:
-    work = tempfile.TemporaryDirectory()
-    proxy.LOG_PATH = Path(work.name) / "proxy.log"
-    gateway = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
-    proxy._UPSTREAM = proxy.UpstreamTarget(f"http://127.0.0.1:{gateway.server_port}")
-    server = proxy.ProxyServer(("127.0.0.1", 0), proxy.ProxyHandler)
-    for s in (gateway, server):
-        threading.Thread(target=s.serve_forever, daemon=True).start()
-    port = server.server_port
-    failures = 0
-
-    def check(name: str, ok: bool, detail: object = "") -> None:
-        nonlocal failures
-        failures += 0 if ok else 1
-        print(f"{'OK  ' if ok else 'FAIL'} {name}" + ("" if ok else f" — {detail}"))
+    stack = proxy_rig.Stack(proxy, Gateway)
+    port = stack.port
+    verdict = proxy_rig.Verdict()
+    check = verdict.check
 
     big = image_block(png(1920, 1329))           # 이슈 표의 원본 크기 · 32bpp
     small = image_block(png(800, 554))
@@ -352,7 +332,7 @@ def main() -> int:
           order == ["1h", "1h", "5m", "5m"], order)
 
     # 표식이 tool_result 에 있는 꼴(대화 중간 system 메시지가 없는 클라이언트) — 묶음의 마지막 이름표에 달려 다음 턴이 읽는다.
-    # 마지막 그림 뒤가 아니라 이름표 글 뒤다 — 게이트웨이가 옮기는 Converse cachePoint 의 그림 바로 뒤 자리는 문서에 없다(결정 0175)
+    # 마지막 그림 뒤가 아니라 이름표 글 뒤다 — 게이트웨이가 옮기는 Converse cachePoint 의 그림 바로 뒤 자리는 문서에 없다
     payload = claude_code_turn([small] * 12, five_min)
     payload["messages"].pop()
     payload["messages"][-1]["content"][-1]["cache_control"] = five_min
@@ -406,11 +386,9 @@ def main() -> int:
     check("손잡이 끔(PGPT_PROXY_HOIST_TOOL_IMAGES=0) → 그대로", status == 200 and SEEN[-1]["messages"][-1]["content"] == sent)
     proxy.HOIST_TOOL_IMAGES = True
 
-    for s in (server, gateway):
-        s.shutdown()
-        s.server_close()
-    print("결과:", "모두 통과" if not failures else f"실패 {failures}")
-    return 1 if failures else 0
+    stack.stop()
+    print("결과:", "모두 통과" if not verdict.failures else f"실패 {verdict.failures}")
+    return 1 if verdict.failures else 0
 
 
 if __name__ == "__main__":

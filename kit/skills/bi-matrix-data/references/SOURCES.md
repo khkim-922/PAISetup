@@ -55,7 +55,7 @@ BI-Matrix 클라이언트와 서버를 직접 열어 읽은 것이다.
 
 1. ILSpy 명령줄(`ilspycmd`)을 NuGet 에서 받아 작업 폴더에 푼다 — 이 PC 의 .NET 런타임 판에 맞는 판을 고른다(`dotnet --list-runtimes`).
    `dotnet <푼 자리>/tools/<런타임>/any/ilspycmd.dll -p -o <출력> -r <클라이언트 폴더> <DLL>` 로 C# 소스를 낸다
-2. 읽을 DLL 은 셋이다 — `BIMATRIX.MATRIX6.Core.dll`(요청 본문 `DataSourceBase.Execute` · 암호 `MTXEncoder` · `SEED` · 응답 `DataSourceMAF`),
+2. 읽을 DLL 은 둘이다 — `BIMATRIX.MATRIX6.Core.dll`(요청 본문 `DataSourceBase.Execute` · 암호 `MTXEncoder` · `SEED` · 응답 `DataSourceMAF`),
    `MCViewer.dll`(조건 채우기 `SQLParsor`). 어떤 함수인지는 위 「읽은 자리」 표가 든다
 3. 암호가 맞는지는 클라이언트 DLL 을 PowerShell 에서 싣고(`Add-Type -Path`) `MTXEncoder.Encrypt(encSEED, …)` 의 값과 `bim_wire.seed` 의 값을
    견준다 — 같은 사용자 번호를 넣어 같은 글자가 나와야 한다

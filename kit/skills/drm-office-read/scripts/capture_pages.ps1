@@ -46,7 +46,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'office-session.ps1')
 . (Join-Path $PSScriptRoot 'office-read.ps1')      # 띄우기 · 끝내기 · 남긴 자리와 지문 · 그림 줄이기
-# 낸 경고를 모아 둔다 — 남긴 그림으로 답할 때 그 판의 경고를 다시 내야 빠진 것이 보인다(Save-ShotRecord · Open-ShotRecord 가 받는다).
+# 낸 경고를 모아 둔다 — 남긴 그림으로 답할 때 그 판의 경고를 다시 내야 빠진 것이 보인다(Save-ShotRecord 가 받는다).
 # 같은 이름의 함수가 cmdlet 보다 먼저 잡혀, 이 스크립트와 실은 부품의 경고가 다 여기를 지난다
 $Warned = New-Object System.Collections.Generic.List[string]
 function Write-Warning([string]$Message) { $Warned.Add($Message); Microsoft.PowerShell.Utility\Write-Warning $Message }
@@ -59,7 +59,6 @@ $KIND_WORD = @{ Chart = '차트'; Picture = '그림'; Shape = '도형' }
 $XL_SCREEN = 1         # CopyPicture Appearance — 화면에 보이는 대로
 $XL_PICTURE = -4147    # CopyPicture Format — 벡터 그림(EMF)
 $MSO_COMMENT = 4       # Shape.Type — 메모는 그림이 아니라 글이다
-$MSO_FALSE = 0         # Shape.Visible — 「선택 창」에서 눈을 끈 도형
 $SHEET_PICTURE_MAX_ROWS = 200   # 사용 영역이 이보다 크면 한 장에 담긴 글자가 못 읽을 만큼 작아진다 — 값은 상류를 따랐다
 $SHEET_PICTURE_MAX_COLS = 40
 $WD_COLLAPSE_START = 1          # Range.Collapse — 표가 시작하는 자리로 접는다
@@ -98,6 +97,9 @@ $EXCEL_CLIPBOARD_EMPTY = '그림 {0} ({1}) — 복사는 됐는데 클립보드�
 $EXCEL_ALL_EMPTY = '보이는 그림 {0}장이 다 복사는 됐는데 클립보드가 비었습니다 — 보호 문서의 복사를 DRM 이 막는 PC 로 보인다.'
 $EXCEL_NO_PICTURES = '통합문서에 뜰 차트 · 그림이 없습니다(고른 번호 안에) — -Pictures 없이 부르면 시트 사용 영역과 도형까지 뜹니다.'
 $EXCEL_NONE = '그림을 한 장도 못 떴습니다 — 위 경고를 본다.'
+$USED_RANGE_NULL = '쓰인 범위(UsedRange)가 빈 값으로 왔다'
+$EXCEL_SHEET_UNREAD ='그림 {0} ({1}) — 엑셀이 그 시트의 쓰인 범위를 안 줘 못 떴습니다(비었는지 모른다): {2}'
+$EXCEL_ALL_UNREAD = '그림을 한 장도 못 떴습니다 — 쓰인 범위를 못 읽은 시트 {0} 장이 있다(비었는지 모른다 · 위 경고를 본다).'
 $WORD_NO_PAGES = 'Word가 문서 페이지를 만들지 못했습니다.'
 $WORD_TABLE_EMPTY = '표 {0} — 복사는 됐는데 클립보드에 그림이 없어 건너뜁니다.'
 $WORD_TABLE_FAILED = '표 {0} 를 그림으로 못 떠 건너뜁니다: {1}'
@@ -198,6 +200,7 @@ function Get-ExcelVisuals($Book) {
         if (-not $SheetHidden) {
             try {
                 $Used = $Sheet.UsedRange
+                if ($null -eq $Used) { throw $USED_RANGE_NULL }   # 속성 받기가 지면 던지지 않고 $null 이 온다 — 0 행으로 읽으면 말없이 빠진다
                 $Rows = [int]$Used.Rows.Count
                 $Cols = [int]$Used.Columns.Count
                 if ($Rows -gt $SHEET_PICTURE_MAX_ROWS -or $Cols -gt $SHEET_PICTURE_MAX_COLS) {
@@ -206,12 +209,18 @@ function Get-ExcelVisuals($Book) {
                     $Address = ([string]$Used.Address()).Replace('$', '')
                     [pscustomobject]@{ Source = $Used; Label = "$($Sheet.Name)!$Address · 시트"; Kind = 'Sheet'; Hidden = $false }
                 }
-            } catch { }
+            } catch {
+                # 못 읽은 시트도 자리 하나를 지킨다 — 빼면 그 시트가 말없이 빠지고, 다른 것이 없으면 통합 문서가 「비었다」로 읽힌다
+                [pscustomobject]@{ Source = $null; Label = "$($Sheet.Name) · 시트"; Kind = 'Unread'; Hidden = $false; Why = $_.Exception.Message }
+            }
         }
         foreach ($Shape in $Sheet.Shapes) {
             if ($Shape.Type -eq $MSO_COMMENT) { continue }
             $Hidden = $SheetHidden
-            try { if ([int]$Shape.Visible -eq $MSO_FALSE) { $Hidden = $true } } catch { }
+            # 「선택 창」에서 눈을 끈 도형 — 보임을 못 받은 빈 값은 [int] 로 0(끔)이 되니 숨긴 것으로 안 친다(뜨기를 해 보고 진 까닭을 이른다)
+            $Visible = $null
+            try { $Visible = $Shape.Visible } catch { }
+            if ($null -ne $Visible -and [int]$Visible -eq $MSO_FALSE) { $Hidden = $true }
             $Kind = Get-ShapeKind $Shape.Type
             [pscustomobject]@{ Source = $Shape; Label = "$($Sheet.Name)!$($Shape.Name) · $($KIND_WORD[$Kind])"; Kind = $Kind; Hidden = $Hidden }
         }
@@ -246,10 +255,12 @@ function Save-ExcelVisual {
 }
 
 function Assert-ExcelShotsMade {
-    <# 엑셀 그림을 한 장도 못 떴으면 까닭 갈래 — 보이는 것이 다 클립보드가 비었다 · 고른 번호에 차트 · 그림이 없다 · 그 밖 — 를 대며 던진다. 셈 #>
-    param([int]$Made, [int]$Empty, [bool]$Pictures)
+    <# 엑셀 그림을 한 장도 못 떴으면 까닭 갈래 — 보이는 것이 다 클립보드가 비었다 · 쓰인 범위를 못 읽은 시트가 있다 · 고른 번호에 차트 · 그림이
+       없다 · 그 밖 — 를 대며 던진다. 셈 #>
+    param([int]$Made, [int]$Empty, [int]$Unread, [bool]$Pictures)
     if ($Made -gt 0) { return }
     if ($Empty -gt 0) { throw ($EXCEL_ALL_EMPTY -f $Empty) }
+    if ($Unread -gt 0) { throw ($EXCEL_ALL_UNREAD -f $Unread) }
     if ($Pictures) { throw $EXCEL_NO_PICTURES }
     throw $EXCEL_NONE
 }
@@ -262,6 +273,7 @@ function Save-ExcelVisuals {
     $BookSession = $null
     $Made = @()
     $Empty = @()
+    $Unread = 0
     try {
         $Excel = New-OfficeApp -AppName 'Excel' -SpawnedPids ([ref]$SpawnedPids) -Job $Job
 
@@ -273,6 +285,7 @@ function Save-ExcelVisuals {
             $Item = $Items[$Number - 1]
             if (-not (Test-ExcelVisualWanted -Item $Item -Pictures $Pictures)) { continue }
             if ($Item.Hidden) { Write-Warning ($EXCEL_HIDDEN -f $Number, $Item.Label); continue }
+            if ($Item.Kind -eq 'Unread') { Write-Warning ($EXCEL_SHEET_UNREAD -f $Number, $Item.Label, $Item.Why); $Unread++; continue }
             $Got = Save-ExcelVisual -Item $Item -Number $Number -Target (Join-Path $Out ($EXCEL_VISUAL_NAME -f $Number, $Tag)) -TargetWidth $TargetWidth
             if ($Got.State -eq 'Saved') { $Made += [pscustomobject]@{ Path = $Got.Path; Label = $Item.Label } }
             elseif ($Got.State -eq 'Empty') { $Empty += $Item.Label }
@@ -283,7 +296,7 @@ function Save-ExcelVisuals {
         Close-OwnedDocument $BookSession
         Close-OfficeApps -AppByName @{ Excel = $Excel } -SpawnedPids $SpawnedPids -Job $Job
     }
-    Assert-ExcelShotsMade -Made $Made.Count -Empty $Empty.Count -Pictures $Pictures
+    Assert-ExcelShotsMade -Made $Made.Count -Empty $Empty.Count -Unread $Unread -Pictures $Pictures
     return $Made
 }
 
@@ -439,9 +452,9 @@ function New-NoShotRecord {
 }
 
 function Open-ShotRecord {
-    <# 남긴 그림 자리를 짓고 이 부름의 기록 자리와 그림 꼬리를 낸다 — 못 지으면 경고하고 남기지 않는 판(New-NoShotRecord)을 낸다. 그 경고는
-       기록에 안 담는다(-Warned 를 비운다). 남긴 자리 #>
-    param([IO.FileInfo]$File, [string]$Pages, [bool]$Pictures, [int]$Width, [int]$MaxEdge, $Warned)
+    <# 남긴 그림 자리를 짓고 이 부름의 기록 자리와 그림 꼬리를 낸다 — 못 지으면 경고하고 남기지 않는 판(New-NoShotRecord)을 낸다(기록이 없는 판이라
+       그 경고는 안 담긴다). 남긴 자리 #>
+    param([IO.FileInfo]$File, [string]$Pages, [bool]$Pictures, [int]$Width, [int]$MaxEdge)
     try {
         $KeepDir = Get-DocKeepDir -LiteralPath $File.FullName
         $Named = Get-ShotRecordName -Pages $Pages -Pictures $Pictures -Width $Width -MaxEdge $MaxEdge
@@ -449,21 +462,19 @@ function Open-ShotRecord {
         return @{ KeepDir = $KeepDir; Record = (Join-Path $KeepDir $Named.Name); Tag = $Named.Tag }
     } catch {
         Write-Warning ($KEEP_DIR_FAILED -f $_.Exception.Message)
-        $Warned.Clear()
         return (New-NoShotRecord)
     }
 }
 
 function Remove-ShotRecord {
-    <# 다시 뜨는 판(-NoKeep) — 이 부름의 기록을 걷는다. 안 걷으면 잘못 떠서 남은 그림이 다음 부름에 다시 답으로 나온다. 못 걷으면 경고하고
-       그 경고는 기록에 안 담는다(-Warned 를 비운다). 남긴 자리 #>
-    param([IO.FileInfo]$File, [string]$Pages, [bool]$Pictures, [int]$Width, [int]$MaxEdge, $Warned)
+    <# 다시 뜨는 판(-NoKeep) — 이 부름의 기록을 걷는다. 안 걷으면 잘못 떠서 남은 그림이 다음 부름에 다시 답으로 나온다. 못 걷으면 경고한다(이 부름은 기록이
+       없어 그 경고는 안 담긴다). 남긴 자리 #>
+    param([IO.FileInfo]$File, [string]$Pages, [bool]$Pictures, [int]$Width, [int]$MaxEdge)
     try {
         $Record = Join-Path (Get-DocKeepDir -LiteralPath $File.FullName) (Get-ShotRecordName -Pages $Pages -Pictures $Pictures -Width $Width -MaxEdge $MaxEdge).Name
         if (Test-Path -LiteralPath $Record) { Remove-Item -LiteralPath $Record -Force }
     } catch {
         Write-Warning ($RECORD_DROP_FAILED -f $_.Exception.Message)
-        $Warned.Clear()
     }
 }
 
@@ -588,7 +599,7 @@ if ($IsPdf) { Write-Output "($PDF_PAGES_OWN)" }
 
 # 번호가 아닌 쪽 고름은 뒤(번호 풀기)에서 까닭을 대며 멈추므로 기록을 안 짓는다
 $Keep = New-NoShotRecord
-$RecordArgs = @{ File = $File; Pages = $Pages; Pictures = $Pictures; Width = $Width; MaxEdge = $MaxEdge; Warned = $Warned }
+$RecordArgs = @{ File = $File; Pages = $Pages; Pictures = $Pictures; Width = $Width; MaxEdge = $MaxEdge }
 if (Test-NumberPick $Pages) {
     if ($NoKeep) { Remove-ShotRecord @RecordArgs } else { $Keep = Open-ShotRecord @RecordArgs }
 }

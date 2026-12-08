@@ -25,6 +25,7 @@ import urllib.parse
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 brief_const.py · 보고 글 읽기 · store.py — `-I` 로 돌아도 싣는다
 import brief_const as C  # noqa: E402
 from brief_inline import plain  # noqa: E402
+from detach import start_detached  # noqa: E402
 from brief_text import parse  # noqa: E402
 import store as S  # noqa: E402
 
@@ -209,16 +210,10 @@ def raise_folder(exe: pathlib.Path, work: pathlib.Path) -> None:
     """`Code.exe <작업 폴더>` — 그 폴더 창이 있으면 VS Code 창들 맨 위로 올리고, 없으면 새 창으로 연다. 기다리지 않는다. 꺼져 있던 VS Code 를
     이 부름이 띄우면 그 VS Code 가 손보다 오래 산다 — 손이 든 작업 묶음(job)에서 떼어 띄운다."""
     cmd = [str(exe), str(work)]
-    flags = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_BREAKAWAY_FROM_JOB, subprocess.CREATE_NEW_PROCESS_GROUP) \
-        if sys.platform == "win32" else (0,)
-    for i, flag in enumerate(flags):
-        try:
-            subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
-                             cwd=str(work), **({"creationflags": flag} if sys.platform == "win32" else {}))
-            return
-        except OSError:
-            if i == len(flags) - 1:
-                raise
+    failed = start_detached(lambda kw: subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                                        close_fds=True, cwd=str(work), **kw))
+    if failed is not None:
+        raise failed
 
 
 def wait_top(exe: pathlib.Path, name: str, ceiling: float, tick=lambda: None) -> int | None:

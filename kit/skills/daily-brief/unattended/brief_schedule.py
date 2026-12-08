@@ -4,6 +4,7 @@
     save(folder, times=["07:30", "13:00"], claude=path) · clear(folder)
     put(folder, "away", {...})                   # 칸 하나만 바꿔 쓴다 — 못 읽으면 `st.Unreadable` · 안 걸려 있으면 False
     away = away_of(setting)                      # 걸어 둔 이메일 보고 — 안 켰으면 빈 것
+    said, refused = apply_switch(folder, setting, "ecm", on, chosen, …)   # 메뉴의 스위치 한 칸을 켜고 끈다 — 나중의 말씀이 이긴다
 
 칸의 뜻은 `references/DESIGN.md` 「정한 시각의 보고」가 든다.
 """
@@ -11,11 +12,14 @@
 from __future__ import annotations
 
 import pathlib
+from collections.abc import Callable
+from datetime import datetime, timezone
 from typing import Any
 
 import unattended_const as C
 import unattended_store as st
 import clock as tm
+from brief_kinds import AGAIN, NEW, STALE
 from brief_slots import times_given
 
 
@@ -63,9 +67,8 @@ def save(folder: pathlib.Path, times: list[str], claude: pathlib.Path) -> None:
             raise
         held = {}
     st.write_json(folder / C.SCHEDULE_FILE, {"format": C.BRIEF_FORMAT, "times": list(times), "claude": str(claude),
-                                          "set": tm.utc_stamp(tm.utc_now()), "room_min": C.BRIEF_ROOM_MIN, "wait_min": C.BRIEF_WAIT_MIN,
+                                          "set": tm.utc_stamp(tm.utc_now()),
                                           **{k: held[k] for k in KEPT if isinstance(held.get(k), dict)}})
-    # ↑ 규칙의 수 둘은 보고 창이 더하실 시각을 바로 재는 데 쓴다(일일 보고의 state.py `state_of`) — 원본은 unattended_const 한 자리다
 
 
 def put(folder: pathlib.Path, key: str, value: Any) -> bool:
@@ -92,7 +95,46 @@ def claude_present(setting: dict[str, Any]) -> bool:
     return pathlib.Path(setting["claude"]).is_file()
 
 
+def cell_of(setting: dict[str, Any] | None, key: str) -> dict[str, Any]:
+    """걸어 둔 스위치 칸 하나(`away` · `ecm`) — {on, chosen, set, …}. 안 적었으면(칸이 사전이 아니면) 빈 것."""
+    cell = (setting or {}).get(key)
+    return cell if isinstance(cell, dict) else {}
+
+
 def away_of(setting: dict[str, Any] | None) -> dict[str, Any]:
     """걸어 둔 이메일 보고 — {on, address, chosen, set}. 안 켰으면 빈 것."""
-    away = (setting or {}).get("away")
-    return away if isinstance(away, dict) else {}
+    return cell_of(setting, "away")
+
+
+def switch_verdict(cell: dict[str, Any], chosen: datetime) -> str:
+    """스위치의 고름을 따르나 — 나중의 말씀이 이긴다: 그 칸에 걸어 둔 고른 때보다 앞이면 STALE(그 사이 대화에서 바꾸셨다), 같으면 AGAIN(이미
+    받은 그 누름), 아니면 NEW."""
+    before = tm.parse(cell.get("chosen"))
+    if before is not None and chosen < before:
+        return STALE
+    if before is not None and chosen == before:
+        return AGAIN
+    return NEW
+
+
+def apply_switch(folder: pathlib.Path, setting: dict[str, Any], key: str, on: bool, chosen: datetime, *, held_on: bool, now: str,
+                 done: Callable[[bool], str], head: str, extra: Callable[[], tuple[dict[str, Any], str]] = lambda: ({}, "")) -> tuple[str, bool]:
+    """메뉴의 스위치 한 칸(`key` — 이메일 보고 · 문서함 읽기)을 켜거나 끈다 — 따르나를 가르고(`switch_verdict`), 새 고름이면 `extra` 가 더할
+    칸(못 받으면 그 거절의 말)과 켬 · 고른 때 · 적은 때를 적는다. 말 — 걸린 모습(`held_on` · 그 구절 `now`) · 켜고 끈 뒤 `done(켬)` · 못 바꾼
+    말의 머리 `head`. 내는 것 — (그 자리에 돌려 적을 말, 따르지 않았나)."""
+    verdict = switch_verdict(cell_of(setting, key), chosen)
+    if verdict == STALE:
+        return f"창에서 고르신 뒤에 대화에서 바꾸셔서 창에서 고르신 것은 따르지 않았습니다. {now}", True
+    if verdict == AGAIN:
+        return done(held_on), False
+    more, refused = extra()
+    if refused:
+        return refused, True
+    new = {"on": on, **more, "chosen": chosen.astimezone(timezone.utc).isoformat(timespec="milliseconds"), "set": tm.utc_stamp(tm.utc_now())}
+    try:
+        wrote = put(folder, key, new)
+    except st.Unreadable as exc:          # 빈 것 위에 쓰면 시각표가 사라진다
+        return f"{head} 않았습니다 — 보고 시각표를 그 순간 못 읽었습니다({exc}). 다시 눌러 주세요. {now}", True
+    if not wrote:
+        return "바꾸지 않았습니다 — 그 사이 사람 없는 보고가 내려졌습니다", True
+    return done(on), False

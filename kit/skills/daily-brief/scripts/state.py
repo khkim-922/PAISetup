@@ -38,8 +38,7 @@ def schedule_of(folder: pathlib.Path | None) -> tuple[list[str] | None, str]:
 
 
 def schedule_from(data: dict) -> tuple[list[str] | None, str]:
-    """읽은 보고 시각표 → (걸린 보고 시각표, 건 때) — 시각이 없으면 (None, …). 시각 하나를 쓰던 꼴(`at`)도 읽는다. 옛 파일의 `login` 칸은
-    안 읽는다 — 보고 시각이 걸린 것이 곧 그 시각의 스스로 로그인이다."""
+    """읽은 보고 시각표 → (걸린 보고 시각표, 건 때) — 시각이 없으면 (None, …). 시각 하나를 쓰던 꼴(`at`)도 읽는다."""
     raw = (data.get("times") or [data.get("at")])
     times = sorted({t for t in raw if isinstance(t, str) and HHMM.fullmatch(t)})
     return (times or None), str(data.get("set") or "")
@@ -62,7 +61,7 @@ def state_of(folder: pathlib.Path | None) -> dict:
     prefs = P.read(folder) if folder else P.Prefs()
 
     away = data.get("away") if isinstance(data.get("away"), dict) else {}
-    return {"times": times or [], "set": set_at, "room": minutes(data, "room_min"), "wait": minutes(data, "wait_min"),
+    return {"times": times or [], "set": set_at,
             "away": {"on": away.get("on") is True, "address": str(away.get("address") or "") if away.get("on") is True else "",
                      "chosen": str(away.get("chosen") or "")},
             "ecm": ecm_from(data),
@@ -77,12 +76,6 @@ def ecm_from(data: dict) -> dict:
     때뿐이다. 이 한 자를 창 · 거두는 손의 끝 줄 · 사람 없는 실행의 열린 명령(`unattended/claude_launch.commands`)이 함께 쓴다."""
     got = data.get("ecm") if isinstance(data.get("ecm"), dict) else {}
     return {"on": got.get("on") is not False, "chosen": str(got.get("chosen") or "")}
-
-
-def minutes(data: dict, name: str) -> int | None:
-    """시각표에 적힌 규칙의 수(분) — 하루 안의 양의 정수가 아니면 None."""
-    value = data.get(name)
-    return value if isinstance(value, int) and 0 < value < 24 * 60 else None
 
 
 def pref_row(line: str) -> dict:

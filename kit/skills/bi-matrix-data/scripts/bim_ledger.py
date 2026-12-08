@@ -9,7 +9,7 @@
     with read_only(path) as ro:                        # 읽기만 하는 쪽 — 원장을 못 바꾼다
         months(ro, "pl_center"); columns(ro, "pl_center")   # 받아 둔 달 목록 · 받아 둔 열
     cols, rows = query(path, "SELECT … FROM pl_center WHERE …")   # 읽기 전용 연결로 SELECT 하나
-    holes(path, "SELECT … FROM pl_center WHERE _month BETWEEN '202501' AND '202612'")   # {"pl_center": ["202606", …]} — 짚은 기간의 안 받은 달
+    coverage(path, "SELECT … FROM pl_center WHERE _month BETWEEN '202501' AND '202612'")   # {"pl_center": (["202606", …], ["202501", …])} — 짚은 기간의 (안 받은 달, 받아 둔 달)
     month_range("202511", "202602")                   # 두 끝을 포함하는 달 목록
     unsplit("SELECT SUM(값필드값) FROM pl_center", {"pl_center": {"값필드값": ["값필드그룹1"]}})   # {"pl_center": {"값필드값": [...]}} — 안 가르고 더한 값 열
 
@@ -235,15 +235,11 @@ def _spans(path: pathlib.Path, sql: str) -> dict[str, tuple[list[str], set]]:
     return out
 
 
-def holes(path: pathlib.Path, sql: str) -> dict:
-    """SQL 이 짚은 원장마다 그 기간에서 안 받은 달 — 원장 → 달 목록(빈 원장은 안 싣는다). 기간은 ``_spans`` 가 든다. 안 받은 달은 원장에 줄이
-    없어 합에서 조용히 빠진다 — 부르는 쪽이 사람에게 말하거나 받게 한다."""
-    out = {}
-    for ledger, (months, have) in _spans(path, sql).items():
-        missing = [m for m in months if m not in have]
-        if missing:
-            out[ledger] = missing
-    return out
+def coverage(path: pathlib.Path, sql: str) -> dict:
+    """SQL 이 짚은 원장마다 그 기간의 (안 받은 달, 받아 둔 달) — 원장 → (안 받은 달 목록, 받아 둔 달 목록). 기간은 ``_spans`` 가 든다.
+    안 받은 달은 원장에 줄이 없어 합에서 조용히 빠진다 — 부르는 쪽이 사람에게 말하거나 받게 한다."""
+    return {ledger: ([m for m in months if m not in have], [m for m in months if m in have])
+            for ledger, (months, have) in _spans(path, sql).items()}
 
 
 def _says(sql: str, column: str) -> bool:
@@ -266,14 +262,4 @@ def unsplit(sql: str, splits: dict) -> dict:
         mixed = {value: by for value, by in splits[ledger].items() if _says(sql, value) and not any(_says(sql, c) for c in by)}
         if mixed:
             out[ledger] = mixed
-    return out
-
-
-def held(path: pathlib.Path, sql: str) -> dict:
-    """SQL 이 짚은 원장마다 그 기간에서 받아 둔 달 — 원장 → 달 목록(빈 원장은 안 싣는다). 기간은 ``_spans`` 가 든다."""
-    out = {}
-    for ledger, (months, have) in _spans(path, sql).items():
-        kept = [m for m in months if m in have]
-        if kept:
-            out[ledger] = kept
     return out

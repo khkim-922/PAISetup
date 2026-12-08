@@ -1,4 +1,4 @@
-"""끝까지 재기 — 고친 프록시를 **거쳐** 보내면 `Read` 꼴 그림이 보이나 (claude-config #76).
+"""끝까지 재기 — 고친 프록시를 **거쳐** 보내면 `Read` 꼴 그림이 보이나.
 
 앞선 것들과 재는 자리가 다르다:
   · `Test-ProxyImages.py`   — 함수가 본문 모양을 옳게 바꾸나 (망 없음 · 모양만)
@@ -12,6 +12,8 @@
 
     PGPT_PROXY_PORT=18907 python -X utf8 opus5_proxy.py &
     python -X utf8 hoist_live_check.py 18907
+
+직결 주소는 프록시의 `GATEWAY_BASE`(`PGPT_PROXY_UPSTREAM` 에서 온다)다 — 사내 PC 의 `ANTHROPIC_BASE_URL` 은 그림을 옮기는 로컬 프록시를 가리켜 대조군이 못 된다.
 
 ⚠ 눈가림이다 — 정답은 곁 파일에만 적고 화면에 안 찍는다.
 ⚠ 본문은 **`Read` 의 실제 꼴**이다: `tool_result` 가 마지막 메시지이고 그 안에 [text, image].
@@ -27,6 +29,8 @@ import sys
 import urllib.error
 import urllib.request
 import zlib
+
+import opus5_proxy   # 곁 파일 — 직결 주소(`GATEWAY_BASE`)를 그 이름으로 읽는다
 
 W = H = 320
 SHAPES = ("왼쪽 절반", "오른쪽 아래 사분면", "가운데 가로 띠", "대각선 띠")
@@ -103,7 +107,7 @@ def hoisted_count(base: str) -> int | None:
 def main() -> int:
     port = sys.argv[1] if len(sys.argv) > 1 else "18907"
     model = sys.argv[2] if len(sys.argv) > 2 else "claude-opus-5"
-    direct = os.environ["ANTHROPIC_BASE_URL"].rstrip("/")          # 도는 옛 판 = 보정 없음
+    direct = opus5_proxy.GATEWAY_BASE                              # 게이트웨이에 곧바로 = 보정 없음
     route = direct.rsplit("/", 1)[-1]                              # gpgpta01-gpt
     patched = "http://127.0.0.1:%s/%s" % (port, route)
     token = os.environ["ANTHROPIC_AUTH_TOKEN"]

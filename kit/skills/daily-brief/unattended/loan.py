@@ -148,12 +148,11 @@ def loans_of(day: dict[str, Any], times: list[str], at: datetime) -> list[tuple[
     끊긴 세션에서만 부른다) 가운데 섰고 아직 돌려준 끝이 없는 것. 그 칸이 띄웠든 못 띄웠든 든다 — 로그인은 이미 평소 Edge 의 포털을 죽였다.
     살아 있던 세션 앞의 부름은 시계가 로그인을 새로 했는지 몰라 안 든다 — 그 세션은 사람이 대화에서 세운 것일 수 있다. 내는 것 — (칸의 시각,
     로그인 기록, 칸의 끝 — 시각표에서 빠진 칸이면 None)."""
-    ends = {t: end for t, _, _, end in windows(times, at)}
     got = []
-    for order, (t, _, _, _) in enumerate(windows(times, at)):
+    for order, (t, _, _, end) in enumerate(windows(times, at)):
         login = slot_login(day, (day.get("slots") or {}).get(t) or {}, order)
         if login.get("ok") is True and (order or login.get("lost")) and GIVEN not in login:
-            got.append((t, login, ends.get(t)))
+            got.append((t, login, end))
     return got
 
 

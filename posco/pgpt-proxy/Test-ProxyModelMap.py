@@ -2,9 +2,9 @@
 
 목록이 이름을 정하는 요청만 목록을 읽는다(키별 캐시). 둘이다 — 대체 대상(하이쿠 · claude-sonnet-5*)은 목록에 있으면
 그대로, 없으면 같은 계열의 가장 높은 판(하이쿠는 소네트까지)으로 보낸다. 판 없는 claude-sonnet-5(자동 모드 분류기)만은
-claude-sonnet-5.5 가 목록에 있으면 그리로 간다(결정 0290). 대시 이름(claude-opus-5-5)은 목록에 선
+claude-sonnet-5.5 가 목록에 있으면 그리로 간다. 대시 이름(claude-opus-5-5)은 목록에 선
 철자를 따른다 — 게이트웨이 철자는 모델마다 달라 대개 점 표기(claude-opus-5.5)고 페이블은 대시 그대로(claude-fable-5-1)다.
-대상이 아닌 이름은 목록에 없어도 갈아 보내지 않고 게이트웨이의 400 이 클라이언트에 보인다(결정 0164). 가짜 게이트웨이와
+대상이 아닌 이름은 목록에 없어도 갈아 보내지 않고 게이트웨이의 400 이 클라이언트에 보인다. 가짜 게이트웨이와
 프록시를 이 프로세스 안에 띄워 잰다. 망도 회사 키도 안 쓴다.
 
     python -X utf8 posco/pgpt-proxy/Test-ProxyModelMap.py
@@ -16,35 +16,25 @@ claude-sonnet-5.5 가 목록에 있으면 그리로 간다(결정 0290). 대시 
 from __future__ import annotations
 
 import http.client
-import importlib.util
 import json
 import sys
-import tempfile
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+import proxy_rig
 
-ROOT = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location("proxy", ROOT / "opus5_proxy.py")
-proxy = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(proxy)
+proxy = proxy_rig.load_proxy()
 
-PATH = "/gpgpta01-gpt/v1/messages?beta=true"
-# 2026-10-15 실측 목록의 Claude 부분(#147) — 페이블 · 소네트 5 · 하이쿠는 없다
+PATH = proxy_rig.CLI_MESSAGES_PATH
+# 옛 목록의 Claude 부분 — 페이블 · 소네트 5 · 하이쿠는 없다
 TODAY = ["claude-opus-5", "claude-opus-4.7", "claude-opus-4.6", "claude-opus-4.5",
          "claude-sonnet-4.6", "claude-sonnet-4.5", "gpt-5.5", "gemini-3.6-flash"]
-# 2026-11-02 회사 실측 목록의 Claude 부분(#228) — 철자가 섞였다(5.5 는 점 · 페이블은 대시). claude-sonnet-5 는 여전히 없다
+# 회사에서 잰 목록의 Claude 부분 — 철자가 섞였다(5.5 는 점 · 페이블은 대시). claude-sonnet-5 는 여전히 없다
 MEASURED = ["claude-fable-5-1", "claude-haiku-5.5", "claude-opus-4.5", "claude-opus-4.6", "claude-opus-4.7",
             "claude-opus-4.8", "claude-opus-5", "claude-opus-5.5", "claude-sonnet-4.5", "claude-sonnet-4.6",
             "claude-sonnet-5.5", "gpt-6-luna", "gemini-3.6-flash"]
 STATE: dict[str, object] = {"models": list(TODAY), "list_status": 200, "list_calls": 0, "seen": []}
 
 
-class Gateway(BaseHTTPRequestHandler):
+class Gateway(proxy_rig.QuietHandler):
     protocol_version = "HTTP/1.1"
-
-    def log_message(self, *_args: object) -> None:
-        return
 
     def _send(self, status: int, payload: dict) -> None:
         data = json.dumps(payload).encode()
@@ -79,8 +69,8 @@ class Gateway(BaseHTTPRequestHandler):
                          "usage": {"input_tokens": 1, "output_tokens": 1}})
 
 
-def post(port: int, model: str, *, key: str = "test-key-0123456789", max_tokens: int = 32000) -> tuple[int, str, str]:
-    """(상태, 상류가 받은 모델, x-pgpt-model-substituted 머리)"""
+def send(port: int, model: str, *, key: str, max_tokens: int) -> tuple[http.client.HTTPResponse, bytes]:
+    """프록시에 비스트리밍 요청 하나를 보내 (응답, 본문)을 낸다."""
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     body = json.dumps({"model": model, "max_tokens": max_tokens, "stream": False,
                        "messages": [{"role": "user", "content": "Reply exactly OK"}]})
@@ -88,45 +78,31 @@ def post(port: int, model: str, *, key: str = "test-key-0123456789", max_tokens:
                                                    "Authorization": f"Bearer {key}",
                                                    "anthropic-version": "2023-06-01"})
     response = conn.getresponse()
-    response.read()
+    data = response.read()
     conn.close()
+    return response, data
+
+
+def post(port: int, model: str, *, key: str = "test-key-0123456789", max_tokens: int = 32000) -> tuple[int, str, str]:
+    """(상태, 상류가 받은 모델, x-pgpt-model-substituted 머리)"""
+    response, _ = send(port, model, key=key, max_tokens=max_tokens)
     seen = STATE["seen"][-1] if STATE["seen"] else {}  # type: ignore[index]
     return response.status, str(seen.get("model")), response.getheader("x-pgpt-model-substituted") or ""
 
 
 def response_model(port: int, model: str, *, key: str) -> str:
     """클라이언트가 받은 응답 본문의 model 칸."""
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    body = json.dumps({"model": model, "max_tokens": 64, "stream": False,
-                       "messages": [{"role": "user", "content": "Reply exactly OK"}]})
-    conn.request("POST", PATH, body=body, headers={"Content-Type": "application/json",
-                                                   "Authorization": f"Bearer {key}",
-                                                   "anthropic-version": "2023-06-01"})
-    response = conn.getresponse()
-    data = response.read()
-    conn.close()
+    _, data = send(port, model, key=key, max_tokens=64)
     return str(json.loads(data).get("model"))
 
 
 def main() -> int:
-    work = tempfile.TemporaryDirectory()
-    proxy.LOG_PATH = Path(work.name) / "proxy.log"
-    gateway = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
-    upstream = f"http://127.0.0.1:{gateway.server_port}"
-    proxy._UPSTREAM = proxy.UpstreamTarget(upstream)
-    proxy._GATEWAY_MODELS = proxy.GatewayModelList(upstream, ttl=600, retry=60, timeout=5)
-    server = proxy.ProxyServer(("127.0.0.1", 0), proxy.ProxyHandler)
-    for s in (gateway, server):
-        threading.Thread(target=s.serve_forever, daemon=True).start()
-    port = server.server_port
-    failures = 0
+    stack = proxy_rig.Stack(proxy, Gateway, models={"ttl": 600, "retry": 60, "timeout": 5})
+    port = stack.port
+    verdict = proxy_rig.Verdict()
+    check = verdict.check
 
-    def check(name: str, ok: bool, detail: object = "") -> None:
-        nonlocal failures
-        failures += 0 if ok else 1
-        print(f"{'OK  ' if ok else 'FAIL'} {name}" + ("" if ok else f" — {detail}"))
-
-    # 1. 점 표기 · 판 없는 이름은 목록을 읽지 않는다 — 목록에 없어도 갈아 보내지 않는다(0164)
+    # 1. 점 표기 · 판 없는 이름은 목록을 읽지 않는다 — 목록에 없어도 갈아 보내지 않는다
     status, sent, header = post(port, "claude-opus-5")
     check("claude-opus-5 그대로 · 목록 안 읽음", (status, sent, header, STATE["list_calls"]) == (200, "claude-opus-5", "", 0),
           (status, sent, header, STATE["list_calls"]))
@@ -135,7 +111,7 @@ def main() -> int:
           (status, sent, header, STATE["list_calls"]) == (400, "claude-opus-5.5", "", 0),
           (status, sent, header, STATE["list_calls"]))
 
-    # 2. 옛 목록(#147): 하이쿠 · 소네트 5 → 소네트 4.6 · 목록에 없는 페이블은 철자만 고쳐 400 이 보인다
+    # 2. 옛 목록: 하이쿠 · 소네트 5 → 소네트 4.6 · 목록에 없는 페이블은 철자만 고쳐 400 이 보인다
     for model, want in (("claude-haiku-4-5-20251001", "claude-sonnet-4.6"), ("claude-sonnet-5", "claude-sonnet-4.6"),
                         ("claude-sonnet-5-5", "claude-sonnet-4.6")):
         status, sent, header = post(port, model)
@@ -145,7 +121,7 @@ def main() -> int:
           (status, sent, header))
     check("목록은 키당 한 번만 읽는다(캐시)", STATE["list_calls"] == 1, STATE["list_calls"])
 
-    # 3. 실측 목록(#228): 대체를 멈추고 목록의 철자를 따른다 — 다른 키는 따로 읽는다
+    # 3. 잰 목록: 대체를 멈추고 목록의 철자를 따른다 — 다른 키는 따로 읽는다
     STATE["models"] = list(MEASURED)
     for model, want, substituted in (("claude-sonnet-5-5", "claude-sonnet-5.5", False),
                                      ("claude-opus-5-5", "claude-opus-5.5", False),
@@ -157,7 +133,7 @@ def main() -> int:
         check(f"실측 목록: {model} → {want}", (status, sent) == (200, want) and bool(header) == substituted,
               (status, sent, header))
     check("새 키는 목록을 다시 읽는다", STATE["list_calls"] == 2, STATE["list_calls"])
-    # 응답 이름은 답한 모델의 하이픈 꼴이다(#230) — 확장이 점 철자를 못 읽어 「The previous model」로 띄운다
+    # 응답 이름은 답한 모델의 하이픈 꼴이다 — 확장이 점 철자를 못 읽어 「The previous model」로 띄운다
     for model, want in (("claude-opus-5-5", "claude-opus-5-5"), ("claude-sonnet-5", "claude-sonnet-5-5"),
                         ("claude-fable-5-1", "claude-fable-5-1"), ("claude-opus-5", "claude-opus-5")):
         served = response_model(port, model, key="other-key-0123456789")
@@ -202,10 +178,9 @@ def main() -> int:
     log = proxy.LOG_PATH.read_text(encoding="utf-8")
     check("로그에 대체 근거(by=list · fixed · config)", all(f"by={src}" in log for src in ("list", "fixed", "config")))
 
-    for s in (gateway, server):
-        s.shutdown()
-    print("전체: 통과" if not failures else f"전체: 실패 {failures}건")
-    return 1 if failures else 0
+    stack.stop()
+    print("전체: 통과" if not verdict.failures else f"전체: 실패 {verdict.failures}건")
+    return 1 if verdict.failures else 0
 
 
 if __name__ == "__main__":

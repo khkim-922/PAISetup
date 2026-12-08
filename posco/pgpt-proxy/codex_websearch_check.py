@@ -1,21 +1,15 @@
-"""Check the Codex /v1/alpha/search -> gateway Responses bridge (#121)."""
+"""Check the Codex /v1/alpha/search -> gateway Responses bridge."""
 
 from __future__ import annotations
 
 import http.client
 import json
-import sys
-import tempfile
-import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from urllib.parse import urlsplit
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+import proxy_rig
 
-import opus5_proxy as proxy  # noqa: E402
-
+proxy = proxy_rig.load_proxy()
 
 KEY = "test-key-0000"
 QUERY = "openai codex latest release"
@@ -41,10 +35,7 @@ RESPONSES = {
 }
 
 
-class Gateway(BaseHTTPRequestHandler):
-    def log_message(self, *_args: object) -> None:
-        return
-
+class Gateway(proxy_rig.QuietHandler):
     def do_POST(self) -> None:  # noqa: N802
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         SEEN.append({"path": urlsplit(self.path).path,
@@ -85,22 +76,12 @@ def post(port: int, payload: dict) -> tuple[int, str, bytes]:
 
 
 def main() -> int:
-    work = tempfile.TemporaryDirectory(prefix="pgpt-codex-websearch-")
-    proxy.LOG_PATH = Path(work.name) / "proxy.log"
-    gateway = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
-    proxy._UPSTREAM = proxy.UpstreamTarget(f"http://127.0.0.1:{gateway.server_port}")
-    server = proxy.ProxyServer(("127.0.0.1", 0), proxy.ProxyHandler)
-    for service in (gateway, server):
-        threading.Thread(target=service.serve_forever, daemon=True).start()
-    failures: list[str] = []
-
-    def check(name: str, ok: bool, detail: object = "") -> None:
-        print(("✓ " if ok else "✗ ") + name + ("" if ok else f" — {detail}"))
-        if not ok:
-            failures.append(name)
+    stack = proxy_rig.Stack(proxy, Gateway, prefix="pgpt-codex-websearch-")
+    verdict = proxy_rig.Verdict()
+    check = verdict.check
 
     try:
-        status, content_type, raw = post(server.server_port, request())
+        status, content_type, raw = post(stack.port, request())
         result = json.loads(raw)
         sent = SEEN[-1]
         sent_body = json.loads(sent["body"])
@@ -131,12 +112,9 @@ def main() -> int:
         check("기록에 Codex 검색 갈래와 출처 수가 남는다",
               "kind=codex_web_search upstream=responses" in log and "sources=1" in log, log[-600:])
     finally:
-        for service in (server, gateway):
-            service.shutdown()
-            service.server_close()
-        work.cleanup()
-    print("Codex 웹서치 메움 검사: " + ("OK" if not failures else f"{len(failures)} 개 어긋남"))
-    return 1 if failures else 0
+        stack.stop()
+    print("Codex 웹서치 메움 검사: " + ("OK" if not verdict.failed else f"{verdict.failures} 개 어긋남"))
+    return 1 if verdict.failed else 0
 
 
 if __name__ == "__main__":

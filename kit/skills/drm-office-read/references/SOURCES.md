@@ -82,9 +82,7 @@
 ## 빌린 자리 둘째 — 사람이 열어 둔 오피스를 안 닫는 난간
 
 같은 상류의 `read-office.ps1`(`$PptWasRunning` · 열기 전후 `Presentations.Count` · 끝에서 열린 문서 수를 세고 끄기)과
-`capture-office-images.ps1` 의 `Close-OfficeCapture` 가 든 규칙이다. 문서를 닫고 앱을 끄는 규칙은 `scripts/office-session.ps1`
-한 자리에 두고 스크립트가 점 소싱한다. 띄운 프로세스를 끝내는 판정은 그 규칙 위에 선 `scripts/office-base.ps1` 의
-`Close-OfficeApps` 하나다 — 글자를 뽑는 손과 그림을 뜨는 손 둘이 다 그것을 부른다.
+`capture-office-images.ps1` 의 `Close-OfficeCapture` 가 든 규칙이다 — 자리는 `references/DESIGN.md` 가 든다.
 
 | 짝 | 무엇 | 여기서 |
 |---|---|---|
@@ -100,8 +98,8 @@
   벗긴 평문 파일이 든다)
 - **복사 재시도(3번 · 300ms)** — 안 가져왔다. 우리 엑셀 길은 재시도 없이 평문 · Fasoo 에서 섰고, 실패해도 그 장만 경고하고 이어 간다
 - **파워포인트 슬라이드를 클립보드로 복사하기(`Slide.Copy`)** — 일부러 갈랐다. 덱 검수는 슬라이드쇼 화면 버퍼(`capture_slides.ps1`)가 든다
-- **시간 제한 감시(`-TimeoutSec` · 감시 스레드가 소유한 숨은 오피스를 끈다)** — **누락이다.** 숨은 오피스가 보이지 않는 창에 멈추면
-  (PDF 변환 안내창 같은 것) 이 스킬의 스크립트는 끝나지 않는다. 아직 안 옮겼다
+- **시간 제한 감시(`-TimeoutSec` · 감시 스레드가 소유한 숨은 오피스를 끈다)** — 시한이 아니라 멈춤을 본다. 숨은 오피스가 보이지 않는 창에
+  멈추면(PDF 변환 안내창 같은 것) 멈춤 지킴(`office-base.ps1` 의 `Invoke-WithStallGuard`)이 CPU 가 안 느는 앱을 끊는다
 - **`-What` 갈래 가운데 Slides · All** — 안 가져왔다. 이 스킬은 「글 밖」을 보완하려고 뜨므로 기본은 갈래 없이 다 뜬다. Pictures 는 `-Pictures` 로 가져왔다
 
 ## 여기서 잰 것 — 스크립트가 도는 사이 사람이 연 문서 (2026-11-16)
@@ -188,7 +186,7 @@ Fasoo 없는 PC · 진짜 오피스 · 평문 표본으로 쟀다. 스크립트�
   열기). 띄움 하나가 2.6 ~ 3 초, 옛 판을 닫은 뒤 새 판이 응답하기까지 8 ~ 12 초 — 판마다 13 초쯤이다. 판독은 워드를 안 연다
 - 같은 PDF 를 `-Outline`(문서함 `read --outline`)으로 보니 워드 변환이 4 분 17 초였고, 그림 141 · 깨진 머리말 19 줄 · 워드 변환 44 쪽을 냈다
   — 스캔본인지 모르는 첫 읽기가 「글이 비었다」를 보려고 치르는 값이다
-- 잰 명령: 받은 파일 `F` 에 `time powershell -NoProfile -ExecutionPolicy Bypass -File read-drm.ps1 -File "$F" -Pages "2" -Ocr -EcmGated`
+- 잰 명령: 받은 파일 `F` 에 `time powershell -NoProfile -ExecutionPolicy Bypass -File read-drm.ps1 "$F" -Pages "2" -Ocr -EcmGated`
   (그동안 Acrobat 프로세스 수를 2 초마다 세면 1 → 3 → 5 로 오르내렸다) · `time python -X utf8 -I company_ecm.py read <id> --outline`
 
 ## 회사에서 잴 것 — 스캔본 판독

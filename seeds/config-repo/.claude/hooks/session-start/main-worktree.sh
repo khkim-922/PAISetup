@@ -9,9 +9,6 @@
 #    git 이 없거나 · git 나무가 아니거나 · 공통 git 폴더가 `.git` 이 아니면(맨 저장소 · 따로 둔 git 폴더 · 하위 모듈) 제
 #    자리를 본 작업 폴더로 본다. 본 작업 폴더에서는 받은 글자를 그대로 낸다 — 꼴 굳히기는 `home_hook_root` 한 자리가 든다.
 #    git 에 묻기 전에 `.git` 을 읽는다(`git_dirs`) — 그 손이 못 가르는 꼴만 git 이 답한다. 찾는 자의 같은 손도 같은 차례다.
-main_worktree() {   # main_worktree <저장소 뿌리> — 그 저장소의 본 작업 폴더를 낸다
-  main_worktree_v "$1"; printf '%s' "$_mwv"
-}
 main_worktree_v() {   # main_worktree_v <저장소 뿌리> — 같은 답을 `_mwv` 에 둔다(부른 쪽에 명령 치환이 없다)
   if git_dirs "$1"; then
     # 본 작업 폴더의 `.git` 폴더 — git 은 상대 꼴(`.git`)로 답하고, 그 답이면 받은 글자가 본 작업 폴더다

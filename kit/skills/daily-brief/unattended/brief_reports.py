@@ -17,6 +17,7 @@ import clock as tm
 from brief_files import BRIEF_PREFIX, TEXT_SUFFIX, made_of
 from brief_kinds import EMPTY, LEFT, WRITING
 from brief_slots import on_day, seoul_date, windows
+from cli import end_line
 from launch_base import process_alive
 
 LOG_TAIL_CHARS = 200                                 # status 가 띄운 보고의 출력에서 옮겨 보이는 끝 줄의 글자 수
@@ -76,8 +77,7 @@ def last_line(log: pathlib.Path) -> str:
         text = log.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
-    lines = [x.strip() for x in text.splitlines() if x.strip()]
-    return lines[-1][:LOG_TAIL_CHARS] if lines else ""
+    return end_line(text)[:LOG_TAIL_CHARS]
 
 
 def run_end(started: datetime, pid: Any, born: Any, log: pathlib.Path, now: datetime, later: datetime | None) -> datetime | None:

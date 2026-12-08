@@ -39,7 +39,8 @@ your whole contract.
   because nothing else is open at harvest: `Parent — the lane's review table is its own sorting: re-judge only what it dropped at
   medium or above. Every finding not yet sorted (a review lane's, or one outside the lane's ownership) you sort before fixing
   anything, one row each: made by this change or pre-existing · severity · real path · verdict (fix · issue · drop) — the ruler
-  for the verdict is norm-review-fix; a finding outside ownership is reproduced here first, then handed to the lane that holds that place or to the finder with its ownership
-  widened (agent-envelope §3) — an issue only when no lane can take it now, with its measuring command (issue-write §4); not
+  for the verdict is norm-review-fix; a finding outside ownership has its real path read first, and only one with a path is
+  reproduced here, then handed to the lane that holds that place or to the finder with its ownership
+  widened — an issue only when no lane can take it now, with its measuring command (issue-write §4); not
   reproduced → 「확인 안 됨」, never a fact. A row the lane left for the owner to decide you decide yourself, with your own opinion;
   raise to the owner only what only the owner knows (value · taste · scope), with one recommendation.`

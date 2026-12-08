@@ -5,9 +5,8 @@
 # var = _ub
 #
 # 파워셸 스크립트에 UTF-8 BOM 을 찍는다 — PostToolUse 훅 (Write|Edit).
-# 윗줄들이 홈 `~/.claude/settings.json` 등록의 진본이다 — 갈 곳 표의 손(`tool-homes.py`)이 짓고, 머리말의 뜻과 심기는 명령
-# 꼴은 표(`tool-homes.conf`)의 hook 꼴이 든다. 이 훅을 거는 쪽은 그 홈 등록 하나다 — 저장소 설정(`.claude/settings.json`)이
-# 또 걸면 쓰기마다 두 번 돈다(결정 0124). 홈 등록은 이 파일을 점(`.`)으로 읽는다.
+# 윗줄들이 홈 `~/.claude/settings.json` 등록의 진본이다(뜻과 심기는 `tool-homes.py` 머리말 · `tool-homes.conf` 의 hook 꼴). 이 훅을 거는 쪽은 그 홈 등록 하나다 — 저장소 설정(`.claude/settings.json`)이
+# 또 걸면 쓰기마다 두 번 돈다. 홈 등록은 이 파일을 점(`.`)으로 읽는다.
 # ⚠ **파워셸 파일이 아닌 쓰기에는 아예 안 뜬다** — 회사에서는 프로세스 하나가 약 0.3 초라, 거는 자가 등록의 거름(`if.PostToolUse`
 #   — 규칙마다 등록 하나)으로 맞는 쓰기에만 이 껍데기를 띄운다. 거름은 `//**/*.<확장자>` 꼴이다 — 어느 폴더에서나 · 대소문자를 안
 #   가리고 맞는다(`tool-homes.conf` hook 꼴). 거름이 늘 맞는다고 믿지 않는다 — 떴으면 입력은 `cat` 이 아니라 셸 `read` 로 받고,

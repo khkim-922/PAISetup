@@ -14,7 +14,7 @@ show — 그 판의 지금 기록(JSON 하나). list — 아직 도는 판의 �
     서고, 옛 자리 `mailbox-scan/handed/` 의 판도 읽는다. `--dir` 이 없으면 사용자 폴더를 곁의 스캔(`scan.py status --json`)에 묻는다.
 
 이 손은 일의 글을 읽어 무엇을 가르지 않는다 — 받은 것을 그대로 넘기고, 돌아온 것을 그대로 적는다. 일마다의 끝은 claude 가 결과 글의 첫 줄에
-다는 표지(`MARK`)에서 읽는다 — 흐름에는 일을 가르는 다른 표가 없다. 입력 · 기록의 칸과 상태 낱말은 `references/DESIGN.md` 「맡긴 일」 표가
+다는 표지(`MARK`)에서 읽는다 — 흐름에는 일을 가르는 다른 표가 없다. 입력 · 기록의 칸과 상태 낱말은 `references/DESIGN.md` 「맡긴 일의 파일과 기록」 표가
 든다.
 
 종료 값 — 0 됐다 · 2 인자가 틀렸다(맡긴 일 파일의 꼴 · 그런 판이 없다) · 5 띄울 수 없다(작업 폴더 · claude · 메일 손이 없다 — 기록을 안 쓴다).
@@ -374,7 +374,7 @@ def watch(home: pathlib.Path, run_id: str) -> int:
     try:
         hand = pathlib.Path(rec["hand"])
         lost = SL.look(hand) == SL.LOST
-        if not LN.lend(home, hand, tm.utc_now(), LN.RUN, CEILING_S + C.LEND_TIMEOUT_S, lost) and lost:   # 오늘 돌려준 로그인이면 잠깐 빌린다
+        if not LN.lend(home, hand, tm.utc_now(), LN.RUN, CEILING_S + C.LEND_CALL_S, lost) and lost:   # 오늘 돌려준 로그인이면 잠깐 빌린다
             update_run(home, run_id, {"end": LOGIN, "ended": stamp(), "said": "띄우기 전에 보니 사내 세션이 없어 claude 를 띄우지 않았다"})
             return EXIT_OK
         borrowed = True
@@ -474,8 +474,7 @@ def parse_stream(path: pathlib.Path, tasks: int) -> dict[str, Any]:
     seen: dict[str, Any] = {"session": None, "model": None, "result": None, "marks": {}, "tools": [], "loose": [], "first": None,
                             "last": None, "cost": None, "turns": None, "called_since_mark": False}
     current = None
-    rows, _ = st.read_jsonl(path) if path.is_file() else ([], 0)
-    for row in rows:
+    for row in st.read_jsonl(path):
         t = str(row.get("t") or "")
         seen["last"] = t or seen["last"]
         try:
