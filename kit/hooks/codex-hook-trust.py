@@ -502,8 +502,9 @@ def app_server(cmd, home):
 
 # ── 폴더 신뢰(projects) ──────────────────────────────────────────────────────────────────────────────────
 def project_key(path):
-    """Codex 본체가 그 자리의 신뢰를 찾는 열쇠 — 윈도면 소문자 · 역슬래시, 그 밖은 경로 그대로."""
-    return os.path.normcase(os.path.abspath(path))
+    """Codex 본체가 그 자리의 신뢰를 찾는 열쇠 — 윈도면 디스크의 긴 철자(짧은 이름 `RUNNER~1` 따위를 편다)를 소문자 · 역슬래시로,
+    그 밖은 경로 그대로. Codex 는 받은 경로를 펴서 찾는다 — 편 철자로 안 적으면 짧은 이름으로 온 저장소의 신뢰를 못 찾는다."""
+    return os.path.normcase(os.path.realpath(path)) if os.name == 'nt' else os.path.abspath(path)
 
 
 def desktop_key(path):

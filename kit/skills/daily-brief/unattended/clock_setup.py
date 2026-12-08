@@ -354,5 +354,6 @@ def adopted_line(held: dict[str, Any] | None, enabled: bool, moved: list[str]) -
 
 
 def same_path(a: str | pathlib.Path, b: str | pathlib.Path) -> bool:
-    """두 경로가 같은 자리인가 — 윈도의 대소문자 · 사이 글자(`/` · `\\`) · `..` 를 고른 뒤 견준다."""
-    return os.path.normcase(os.path.normpath(str(a))) == os.path.normcase(os.path.normpath(str(b)))
+    """두 경로가 같은 자리인가 — 디스크의 철자로 편 뒤(짧은 이름 `RUNNER~1` 따위 · `..`) 윈도의 대소문자 · 사이 글자(`/` · `\\`)를
+    고르고 견준다. 한쪽만 편 철자로 오면(`resolve()`) 같은 자리를 다른 홈으로 읽는다."""
+    return os.path.normcase(os.path.realpath(str(a))) == os.path.normcase(os.path.realpath(str(b)))
