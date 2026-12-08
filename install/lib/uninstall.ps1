@@ -217,7 +217,8 @@ function Invoke-UninstallAsk($Item) {
 function Remove-UninstallLast {
   Write-Host ''
   Write-Host '  마지막 정리' -ForegroundColor Cyan
-  foreach ($n in @('PAISETUP_PERSONAL', 'PAISETUP_PICK', 'PAISETUP_SITE', $WorkDirVar)) {
+  # 데이터 뿌리를 걷어도 옮긴 데이터는 D 에 남고, 옛 자리의 이음이 스킬을 거기로 잇는다.
+  foreach ($n in @('PAISETUP_PERSONAL', 'PAISETUP_PICK', 'PAISETUP_SITE', $WorkDirVar, $DataRootVar)) {
     if ([Environment]::GetEnvironmentVariable($n, 'User')) { Remove-UserVar $n '설치가 넣은 고른 도구 값' }
   }
   $pai = Join-Path $env:USERPROFILE '.paisetup'

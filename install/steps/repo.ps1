@@ -325,4 +325,7 @@ elseif (-not $plant.Ok) { $Fails.Add("설정 적용 --plant ($($plant.Why))") }
 # ⚠ **스킬이 마지막으로 놓인 뒤에 돈다** — 설정 저장소가 있는 PC 는 위 `--install` 의 배포가 개인 층을 이번 판으로 채우고 홈에 다시
 #   놓는다. 「도구별 홈」 걸음 안에서 부르면 아직 기존 설치본인 개인 층 사본을 불러, 그 판에 없는 문은 실패하고 있는 문은 기존 코드로 돈다.
 #   「도구별 홈」이 이번 실행에 안 들면(바꾸기 묶음) 홈에 놓인 것이 없어 안 부른다.
-if (Test-StepOn 'tools') { Invoke-SecretaryAdopt }
+# 데이터 자리(`Sync-DataRoot` — 사내 PC 의 회사 스킬 데이터를 D 의 한 뿌리로 옮기고 심는다)가 그 앞에 같은 까닭으로 선다 — 옮긴 뒤 읽어 보는
+#   명령 · 새 자리로 다시 거는 시계가 이번 판의 사본이어야 하고, 옮기기가 시계를 새 자리로 걸고 뿌리를 심은 뒤라야 `adopt` 가 새 자리를 이
+#   홈의 시계로 읽는다.
+if (Test-StepOn 'tools') { Sync-DataRoot; Invoke-SecretaryAdopt }
