@@ -31,6 +31,9 @@
 #              표준입력은 늘 비어 있다 — 러너가 막는다(아래 고리)
 #              훅이 내보낸 저장소 변수(GIT_DIR · GIT_INDEX_FILE …)는 **없다** — 아래 「git 자리」
 #   나오는 것    0 통과 · 1 어긋남 · **2 못 쟀다**(도구가 없어 이 검사를 못 돌렸다)
+#   쓰는 손      조각이 `. "$(dirname "$0")/../gates-run.sh"` 로 싣고 부른다 — gate_mine · gate_gone(내 몫이 담겼나 · 싣는 파일을 지웠나) ·
+#              gate_stage_paths(이 문의 바뀐 경로) · gates_changed · gates_stamp_seen · gates_ps_loads · gate_head_tree · gate_nogit.
+#              뜻은 각 함수 앞 주석이 든다
 #
 # ── git 자리 ─────────────────────────────────────────────────────────────────
 #   git 은 훅에 저장소 변수를 내보낸다 — 커밋 훅은 GIT_INDEX_FILE · GIT_PREFIX, 연결된 작업 트리에서는 GIT_DIR 까지(절대
@@ -77,9 +80,9 @@
 #     한 줄 실수가 조각을 끈다
 #   ⚠ **바뀐 경로를 못 물으면 안 고른다** — 다 띄우고 까닭을 말한다. git 이 싸서 낸 이름(따옴표 · 제어 문자가
 #     든 이름 — 첫 글자가 `"` 다)이 하나라도 있어도 같다: 싼 글자에는 글롭이 안 걸린다
-#   ⚠ **선언은 조각 안 「내 몫이 담겼나」의 사본이다** — 조각이 선언보다 넓은 경로에 깨면 이 판이 그 조각을
-#     조용히 뺀다. 선언이 넓은 쪽이어야 하고, 그것을 `scripts/check-gate-gatekeeper.sh` 가 조각을 실제로
-#     돌려 잰다(선언 밖의 경로를 다 담아 띄워도 조각이 아무것도 안 하나)
+#   ⚠ **`gate_mine` · `gate_gone`(아래)을 부르는 조각은 이 선언을 읽는다 — 사본이 없다.** 제 손으로 「내 몫이 담겼나」를 짠 조각의 문은
+#     선언의 사본이라, 선언보다 넓은 경로에 깨면 이 판이 그 조각을 조용히 뺀다. 선언이 넓은 쪽이어야 하고, 그것을
+#     `scripts/check-gate-gatekeeper.sh` 가 조각을 실제로 돌려 잰다(선언 밖의 경로를 다 담아 띄워도 조각이 아무것도 안 하나)
 #   안 띄운 조각은 판정 곁 「안 돌렸다」 줄에 이름으로 선다 — 초록은 돈 데까지다
 #
 # ── 동시 ─────────────────────────────────────────────────────────────────────
@@ -147,20 +150,21 @@ _gates_conf() {
 # gate_list <절> <선언파일> — 절 안의 이름을 한 줄에 하나씩. 세션 진단도 이것을 부른다(파서를 두 벌 안 둔다).
 gate_list() { _gates_conf "$2" "$1" 0; }
 
-# gates_changed <절> <파일> — 이 판에서 바뀐 경로를 한 줄에 하나 <파일> 에 쓴다.
+# gates_changed <절> <파일> [<거름>] — 이 판에서 바뀐 경로를 한 줄에 하나 <파일> 에 쓴다. <거름>(`--diff-filter` 의 값, 예 AD)을 주면
+#   그 상태의 경로만 쓴다 — 조각이 「있음이 바뀐 것」만 물을 때 같은 바탕(올라갈 가지와 갈라진 자리)에서 묻는다.
 #   0 = 섰다 · 1 = 못 세웠다(까닭은 _gates_why). 뜻은 머리말 「고르기」가 든다.
 gates_changed() {
     _gates_why=''
     case "$1" in
         pre-commit)
-            git -c core.quotePath=false diff --cached --name-only --no-renames >"$2" 2>/dev/null ||
+            git -c core.quotePath=false diff --cached --name-only --no-renames ${3:+--diff-filter=$3} >"$2" 2>/dev/null ||
                 { _gates_why='담긴 것을 못 물었다(git diff --cached)'; return 1; } ;;
         pre-push)
             _gc_base=$(git merge-base '@{upstream}' HEAD 2>/dev/null) ||
                 { _gates_why='올라갈 가지(upstream)가 없어 고친 경로를 못 가린다'; return 1; }
             # 미는 커밋까지만 묻는다 — 뜻은 머리말 「고르기」.
             # ⚠ 아래 줄은 한 줄로 두고 끝의 ` HEAD` 를 지키라 — 게이트지기 검사가 그 낱말을 지운 러너(작업 트리를 세는 러너)로 양성 대조를 돈다.
-            git -c core.quotePath=false diff --name-only --no-renames "$_gc_base" HEAD >"$2" 2>/dev/null || { _gates_why='미는 커밋의 경로를 못 뽑았다(git diff … HEAD)'; return 1; } ;;
+            git -c core.quotePath=false diff --name-only --no-renames ${3:+--diff-filter=$3} "$_gc_base" HEAD >"$2" 2>/dev/null || { _gates_why='미는 커밋의 경로를 못 뽑았다(git diff … HEAD)'; return 1; } ;;
         *)
             _gates_why="[$1] 절은 바뀐 경로로 안 고른다"; return 1 ;;
     esac
@@ -201,6 +205,114 @@ gates_wakes() {
     return "$_gw_rc"
 }
 
+# gate_stage_paths — 이 문에서 바뀐 경로를 한 줄에 하나 _gsp_list 에, 그 판의 git 블롭 앞머리(`:` 담긴 판 · `HEAD:` 미는 판)를 _gsp_at 에 둔다.
+#   푸시 판은 러너가 준 목록(GATES_CHANGED)을 읽는다 — 푸시 때 담긴 것은 비어 있어 `diff --cached` 로 물으면 늘 초록이다. 러너가 목록을 못 줬으면
+#   _gsp_list 는 비고 _gsp_all=1 이다 — 못 줬을 때 물러나는 꼴(다 돈다 · 손이 든 것으로 친다)은 조각마다 다르니 조각이 고른다.
+#   상태는 안 본다 — 지움 · 옮겨 떠난 자리도 바뀐 것이다.
+gate_stage_paths() {
+    _gsp_all=''
+    if [ "${GATES_STAGE:-}" = pre-push ]; then
+        _gsp_at='HEAD:'
+        if [ -n "${GATES_CHANGED:-}" ] && [ -f "$GATES_CHANGED" ]; then _gsp_list="$(cat "$GATES_CHANGED")"; else _gsp_list=''; _gsp_all=1; fi
+    else
+        _gsp_at=':'
+        _gsp_list="$(git -c core.quotePath=false diff --cached --name-only --no-renames)"
+    fi
+}
+
+# gates_ps_loads <스크립트 폴더> <입구 …> — 폴더 안 PowerShell 입구에서 점 소싱 줄(`. …`)이 대는 `.ps1` 을 끝까지 따라간 이름들(입구 포함)을
+#   「 이름 이름 … 」 꼴로 낸다. 모르는 꼴의 싣기는 못 본다 — 그 조각은 싣개(입구 쪽 파일)가 함께 바뀌는 커밋에서만 깨운다.
+gates_ps_loads() {
+    _pl_dir="$1"; shift
+    _pl_seen=' '
+    while [ "$#" -gt 0 ]; do
+        _pl_f="$1"; shift
+        case "$_pl_seen" in *" $_pl_f "*) continue ;; esac
+        _pl_seen="$_pl_seen$_pl_f "
+        [ -f "$_pl_dir/$_pl_f" ] || continue
+        # shellcheck disable=SC2046 # 이름은 빈칸 없는 낱말이다 — 낱말로 갈라 할 일 줄 끝에 붙인다
+        set -- "$@" $(grep -E '^[[:space:]]*\.[[:space:]]' "$_pl_dir/$_pl_f" | grep -oE '[A-Za-z0-9_.-]+\.ps1')
+    done
+    printf '%s' "$_pl_seen"
+}
+
+# gate_nogit <명령 …> — 훅의 저장소 변수(GIT_INDEX_FILE · GIT_DIR · GIT_WORK_TREE) 없이 명령을 부른다 — 임시 나무를 짓고 그 안에서 git 을 치는 조각이
+#   진짜 저장소의 색인 · 설정을 안 건드리게 한다(머리말 「git 자리」). 하위 셸에서 돈다.
+gate_nogit() { ( unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE; "$@" ); }
+
+# _gate_head_tree_clean — gate_head_tree 가 지은 임시 작업 나무를 걷는다(EXIT 에서 불린다).
+_gate_head_tree_clean() {
+    gate_nogit git -C "$_gx_root" worktree remove --force "$wt" >/dev/null 2>&1
+    gate_nogit git -C "$_gx_root" worktree prune >/dev/null 2>&1
+    rm -rf "$box"
+}
+
+# gate_head_tree <말 이름> — 미는 커밋(HEAD)을 임시 작업 나무로 내보내 그 자리를 wt 에, 임시 자리를 box 에 둔다. 어떻게 끝나든 나무를 걷는다(EXIT trap).
+#   못 하면 <말 이름>으로 까닭을 말하고 2(못 쟀다)로 끝낸다. 조각이 EXIT trap 을 따로 두지 않아야 한다.
+gate_head_tree() {
+    box="$(mktemp -d 2>/dev/null)" && [ -n "$box" ] ||
+        { printf '· %s — 임시 자리를 못 만들어 미는 판을 못 쟀다.\n' "$1" >&2; exit 2; }
+    wt="$box/tree"
+    _gx_root="$(git rev-parse --show-toplevel)"
+    trap _gate_head_tree_clean EXIT
+    gate_nogit git -C "$_gx_root" worktree add --detach -q "$wt" HEAD >/dev/null 2>&1 ||
+        { printf '· %s — HEAD 를 임시 작업 나무로 못 내보내 미는 판을 못 쟀다.\n' "$1" >&2; exit 2; }
+}
+
+# _gate_decl — 조각이 제 이름(파일 이름에서 `.sh` 를 뗀 것)을 _gd_name 에, 선언의 [when] 을 _gates_when 에 둔다. 조각이 부르는 쪽이다.
+_gate_decl() {
+    _gd_name=${0##*/}; _gd_name=${_gd_name%.sh}
+    _gates_when="$(_gates_conf "${PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}/.githooks/gates.conf" when 1 | sed 's/^when //')"
+}
+
+# gate_mine [<있음만 묻는 무늬>] — 이 판에 담긴 경로 가운데 내 몫이 있나. 0 = 있다 · 1 = 없다(조각은 `gate_mine || exit 0`).
+#   내 몫은 선언 [when] 이 이 조각에 댄 글롭이다 — 조각이 사본을 안 든다. 선언이 없거나 글롭이 빈 조각은 늘 있다(러너의 「모르면 돈다」).
+#   <있음만 묻는 무늬>(ERE)에 드는 경로는 더하거나 지울 때만 내 몫이다 — 고친 글은 결과에 안 닿는 파일이다.
+gate_mine() {
+    _gate_decl
+    gates_when_of "$_gd_name"
+    [ -n "$_gw_globs" ] || return 0
+    _gm_list="$(git -c core.quotePath=false diff --cached --name-only --no-renames)"
+    if [ -n "${1:-}" ]; then
+        _gm_list="$(printf '%s\n' "$_gm_list" | grep -Ev "$1" || true)
+$(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=AD | grep -E "$1" || true)"
+    fi
+    _gm_list="$(printf '%s\n' "$_gm_list" | grep . || true)"
+    [ -n "$_gm_list" ] || return 1
+    gates_wakes "$_gd_name" /dev/stdin <<EOF
+$_gm_list
+EOF
+}
+
+# gate_gone [<뺄 무늬>] — 검사가 싣는 파일(내 몫)을 지운 커밋이면 이름마다 「  ✗ 검사가 싣는 파일을 지웠다 — 」 줄을 내고 1, 아니면 0.
+#   지운 입력은 판정이다 — 띄우면 검사가 넘어지거나 「못 쟀다」로 지나간다. 폴더째 싣는 자리의 지움은 검사가 재므로 <뺄 무늬>(ERE)로 뺀다.
+gate_gone() {
+    _gate_decl
+    gates_when_of "$_gd_name"
+    [ -n "$_gw_globs" ] || return 0
+    _gg_del="$(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=D)"
+    [ -z "${1:-}" ] || _gg_del="$(printf '%s\n' "$_gg_del" | grep -Ev "$1" || true)"
+    _gg_del="$(printf '%s\n' "$_gg_del" | grep . || true)"
+    [ -n "$_gg_del" ] || return 0
+    # 한 번에 걸린 것이 없으면 이름마다 묻지 않는다 — 지운 경로가 많아도 느려지지 않는다
+    gates_wakes "$_gd_name" /dev/stdin <<EOF || return 0
+$_gg_del
+EOF
+    _gg_out=''
+    while IFS= read -r _gg_p; do
+        if gates_wakes "$_gd_name" /dev/stdin <<EOF
+$_gg_p
+EOF
+        then _gg_out="$_gg_out  ✗ 검사가 싣는 파일을 지웠다 — $_gg_p
+"; fi
+    done <<EOF
+$_gg_del
+EOF
+    [ -n "$_gg_out" ] || return 0
+    printf '%s' "$_gg_out"
+    return 1
+}
+
 # 걷은 조각 — 옛 씨앗 틀로 만든 저장소의 선언에 아직 남은 이름(#170). 그 선언은 그 저장소 것이라 우리가 안 고치므로, 조각을
 #   못 찾아도 「못 쟀다」로 안 세고 말없이 지나간다 — 매 커밋 「당겨 온다」를 내면 고칠 것이 없는 사람에게 소음만 쌓인다.
 #   저장소가 제 조각을 들고 있으면 그것은 그대로 돈다. 세션 진단도 이 목록을 묻는다(`gate_retired`) — 목록은 이 한 자리다.
@@ -223,8 +335,13 @@ EOF
     return 0
 }
 
+# gates_stamp_seen <잰 줄> — 도장 손이 낸 「날짜 시각」 줄이면 0. 도장을 믿는 문(러너 · 스킬 검사 · tool-homes · 뽑기)이 다 이것을 묻는다.
+# ⚠ 믿는 것은 시각이 선 줄뿐이다 — 「-」 · 빈 값 · 줄끝 글자(CR) 따위를 「있다」로 읽으면 없는 도장을 믿는다.
+gates_stamp_seen() { case "$1" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]" "*) return 0 ;; esac; return 1; }
+
 # _gates_now — 지금을 마이크로초로 _gn 에 둔다. 못 재면 빈 값.
 _gates_now() {
+    # shellcheck disable=SC3028 # bash 의 시계다 — 없는 셸은 빈 값이라 아래 `date` 로 물러선다
     _gn=${EPOCHREALTIME:-}
     if [ -n "$_gn" ]; then
         _gn=${_gn%[.,]*}${_gn#*[.,]}
@@ -392,8 +509,7 @@ _gates_stamp_look() {
             eval "[ \"\$_gnm_$_gi\" = \"\$_g\" ]" || continue
             eval "_gkey_$_gi=\$_gkey"
             # GATES_FRESH=1 이면 도장을 안 믿는다(남기기는 한다) — 틀린 초록이 의심될 때 다시 재는 길이다.
-            # ⚠ 믿는 것은 시각이 선 줄뿐이다 — 「-」 · 빈 값 · 줄끝 글자(CR) 따위를 「있다」로 읽으면 없는 도장을 믿는다.
-            case "$_gat" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]" "*) ;; *) _gat='' ;; esac
+            gates_stamp_seen "$_gat" || _gat=''
             if [ -n "$_gat" ] && [ "${GATES_FRESH:-}" != 1 ]; then
                 eval "_gst_$_gi=seen"
                 _seen="$_seen $_g(${_gat#* })"; _nseen=$((_nseen + 1)); _nrun=$((_nrun - 1))
@@ -429,39 +545,8 @@ _gates_stamp_put() {
     fi
 }
 
-# run_gates <절> [조각에 넘길 인자…]
-run_gates() {
-    _stage="$1"; shift
-    _conf="$PROJECT_DIR/.githooks/gates.conf"
-
-    # ⚠ **선언이 없는 저장소는 잴 것이 없다** — 막지 않고 지나간다. 게이트를 아직 안 켠
-    #   저장소도 정당하기 때문이다. 다만 자리를 말하고 간다: 있다고 믿는 채 없는 것이
-    #   제일 나쁘다.
-    if [ ! -f "$_conf" ]; then
-        printf '· 게이트 선언이 없다(.githooks/gates.conf) — 이 저장소는 아무것도 안 잰다.\n' >&2
-        return 0
-    fi
-
-    # ⚠ **조각은 하위 셸에서 돈다** — `export` 없이는 계약의 변수가 안 넘어가고, 조각은 `set -u`
-    #   아래서 그 자리에 죽는다. 계약을 지키는 자리는 러너 한 곳이다.
-    export PROJECT_DIR
-    GATES_STAGE="$_stage"; export GATES_STAGE
-    unset GATES_CHANGED
-
-    # 러너 곁 — 몸통이 제 자리에서 굳혀 넘긴다(GATES_DIR). 사본에서 돌면 저장소 `.githooks` 와
-    #   같은 자리고, 저장소가 설정 저장소의 원본을 바로 가리킬 때는 원본 곁이다.
-    # ⚠ 안 넘어오면 저장소 자리로 물러난다 — 이 값을 모르는 옛 몸통이 새 러너를 부르는 자리다.
-    _home="${GATES_DIR:-$PROJECT_DIR/.githooks}"
-
-    _fail=0; _cant=''; _ran=0; _skip=''; _nskip=0; _plan=''; _tmpd=''; _retired=''; _red=''; _redat=''
-    _stamp=''; _seen=''; _nseen=0; _stampwhy=''
-    _gates_now; _gw0=$_gn
-
-    # 저장소 조각 폴더와 러너 곁이 같은 자리인가 — 같으면(설정 저장소 자신) 가림을 잴 까닭이 없다.
-    # 한 번만 잰다: 조각마다 `cmp` 를 띄우지 않으려는 것이다.
-    _same=""
-    [ "$(cd "$PROJECT_DIR/.githooks/gates.d" 2>/dev/null && pwd -P)" = "$(cd "$_home/gates.d" 2>/dev/null && pwd -P)" ] && _same=1
-
+# _gates_read_stage — 이 문의 조각 이름([<문>]) · 글롭([when]) · 혼자 돌 조각([alone])을 선언에서 한 번에 읽어 _list · _gates_when · _alone 에 둔다.
+_gates_read_stage() {
     # 선언 한 벌 — 이 단계의 이름 · [when] · [alone] 을 파서 한 번에 읽는다.
     # ⚠ **목록을 인용 없는 확장으로 펴지 않는다.** `for _g in $(…)` 는 낱말 분리와 파일 이름
     #   확장을 같이 받아, 이름에 공백이 들면 두 조각을 찾다 막고 `*` 한 줄은 저장소 뿌리의
@@ -478,7 +563,10 @@ run_gates() {
     done <<EOF
 $(_gates_conf "$_conf" "$_stage when alone" 1)
 EOF
+}
 
+# _gates_select — [when] 을 든 조각이 이 문에 있으면 바뀐 경로를 물어 GATES_CHANGED 로 세운다(_sel). 못 물으면 까닭을 _plan 에 두고 다 띄운다.
+_gates_select() {
     # 바뀐 경로 — 이 단계의 조각 가운데 [when] 을 든 것이 있을 때만 묻는다(없으면 git 을 안 띄운다).
     _sel=''
     case "$_stage" in
@@ -501,7 +589,10 @@ EOF
             _sel=''; _plan="고른 판 — $_gates_why · 경로로 안 가리고 다 띄운다"
         fi
     fi
+}
 
+# _gates_plan — 조각마다 자리와 할 일을 정한다 — 못 찾음(gone) · 안 띄움(skip) · 띄움(run) · 가림(_gsh) 을 번호 붙은 변수(_gnm_<i> …)에 둔다.
+_gates_plan() {
     # 조각마다 자리와 할 일을 정한다 — 못 찾음(gone) · 안 띄움(skip) · 띄움(run).
     _gn_n=0; _nrun=0
     while IFS= read -r _g; do
@@ -531,7 +622,10 @@ EOF
     done <<EOF
 $_list
 EOF
+}
 
+# _gates_git_or_hold — 조각에 물릴 git 자리를 세운다(머리말 「git 자리」). 못 세우면 띄울 조각을 다 「git 없음」(nogit)으로 돌리고 _nrun 을 0 으로 둔다.
+_gates_git_or_hold() {
     # 조각에 물릴 git 자리 — 뜻은 머리말 「git 자리」. 못 세우면 띄울 조각을 하나도 안 띄우고 「못 쟀다」에 올린다.
     _gunset=''; _gidx=''; _gwhy=''
     if [ "$_nrun" -gt 0 ] && ! _gates_gitenv; then
@@ -542,24 +636,10 @@ EOF
         done
         _nrun=0
     fi
+}
 
-    # 조각의 출력 · 도장 명세를 받아 둘 자리 — 같이 띄우는 판은 이것이 있어야 하고, 차례로 도는 판은 없어도 돈다(도장만 빠진다).
-    if [ -z "$_tmpd" ] && [ "$_nrun" -gt 0 ]; then
-        _tmpd=$(mktemp -d 2>/dev/null) || _tmpd=''
-    fi
-    # 도장 — 같은 입력으로 그날 이미 초록인 조각은 안 띄운다(뜻은 머리말 「도장」).
-    [ "$_nrun" -eq 0 ] || _gates_stamp_look "$@"
-
-    # 같이 띄우나 — 수 · 셸 · 시계 · 띄울 조각이 둘 이상인가.
-    _jobs=${GATES_JOBS:-$_GATES_JOBS_DEFAULT}
-    case "$_jobs" in ''|*[!0-9]*|0) _jobs=$_GATES_JOBS_DEFAULT ;; esac
-    _pool=''
-    if [ "$_jobs" -gt 1 ] && [ "$_nrun" -gt 1 ] && [ -n "${EPOCHREALTIME:-}" ]; then
-        case "${BASH_VERSION:-}" in 5.[1-9]*|[6-9].*|[1-9][0-9].*) _pool=1 ;; esac
-    fi
-    [ -n "$_tmpd" ] || _pool=''
-
-    if [ -n "$_pool" ]; then
+# _gates_run_pool — 조각을 GATES_JOBS 개씩 같이 띄우고 선언 순서대로 출력 · 판정을 모은다(머리말 「동시」).
+_gates_run_pool() {
         _gjobs_used="동시 $_jobs"
         _next=1; _flush=1; _running=0; _solo=''; _pidmap=' '
         while [ "$_flush" -le "$_gn_n" ]; do
@@ -619,7 +699,10 @@ EOF
                 _running=0; _solo=''
             fi
         done
-    else
+}
+
+# _gates_run_serial — 조각을 차례로 띄운다. 출력은 받아 뒀다가 낸다 — 받을 자리가 없으면 곧장 낸다.
+_gates_run_serial() {
         _gjobs_used='차례로'
         _gi=0
         while [ "$_gi" -lt "$_gn_n" ]; do
@@ -652,10 +735,10 @@ EOF
             eval "_grc_$_gi=\$_rc"
             _gates_judge "$_g" "$_rc" "$_at"
         done
-    fi
+}
 
-    _gates_stamp_put
-
+# _gates_report — 안 띄운 것 · 앞서 잰 것 · 고르지 못한 까닭 · 못 잰 것을 판정 곁에 찍고 조각마다 걸린 시간을 낸다.
+_gates_report() {
     # 안 띄운 것 · 앞서 잰 것 · 고르지 못한 까닭 · 못 잰 것을 판정 곁에 찍는다.
     # ⚠ 못 잰 까닭은 조각이 이미 제 줄로 냈다 — 여기는 **목록**만 든다. 러너가 까닭을 짐작해 적으면
     #   도구는 있는데 못 잰 자리에서 그 문장이 거짓이 된다.
@@ -668,7 +751,10 @@ EOF
     [ "$_ran" -gt 0 ] || [ -n "$_cant" ] || [ -n "$_skip" ] || [ -n "$_retired" ] || [ -n "$_seen" ] ||
         printf '· [%s] 절에 켜진 조각이 없다 — 이 단계는 아무것도 안 잰다.\n' "$_stage" >&2
     _gates_times
+}
 
+# _gates_red_tail — 빨간 조각마다 판정 · ERROR 원인 줄을 꼬리에 모은다. 손이나 파이썬 고르개가 없으면 그 조각의 출력을 통째로 다시 낸다.
+_gates_red_tail() {
     # 빨간 조각마다 씨앗의 공용 손이 판정 · ERROR 원인 줄을 꼬리에 모은다 — 끝 몇 줄만 읽는 쪽이 무엇이 왜 막았는지 보게.
     #   손이나 파이썬 고르개를 못 찾거나 손이 지면 그 조각의 출력을 통째로 다시 낸다(원인을 잃지 않는다).
     if [ "$_fail" -ne 0 ]; then
@@ -687,6 +773,77 @@ EOF
             printf '✖ 막은 조각:%s — 까닭은 위 그 조각의 줄에 있다.\n' "$_red" >&2
         fi
     fi
+}
+
+# run_gates <절> [조각에 넘길 인자…]
+run_gates() {
+    _stage="$1"; shift
+    _conf="$PROJECT_DIR/.githooks/gates.conf"
+
+    # ⚠ **선언이 없는 저장소는 잴 것이 없다** — 막지 않고 지나간다. 게이트를 아직 안 켠
+    #   저장소도 정당하기 때문이다. 다만 자리를 말하고 간다: 있다고 믿는 채 없는 것이
+    #   제일 나쁘다.
+    if [ ! -f "$_conf" ]; then
+        printf '· 게이트 선언이 없다(.githooks/gates.conf) — 이 저장소는 아무것도 안 잰다.\n' >&2
+        return 0
+    fi
+
+    # ⚠ **조각은 하위 셸에서 돈다** — `export` 없이는 계약의 변수가 안 넘어가고, 조각은 `set -u`
+    #   아래서 그 자리에 죽는다. 계약을 지키는 자리는 러너 한 곳이다.
+    export PROJECT_DIR
+    GATES_STAGE="$_stage"; export GATES_STAGE
+    unset GATES_CHANGED
+
+    # 러너 곁 — 몸통이 제 자리에서 굳혀 넘긴다(GATES_DIR). 사본에서 돌면 저장소 `.githooks` 와
+    #   같은 자리고, 저장소가 설정 저장소의 원본을 바로 가리킬 때는 원본 곁이다.
+    # ⚠ 안 넘어오면 저장소 자리로 물러난다 — 이 값을 모르는 옛 몸통이 새 러너를 부르는 자리다.
+    _home="${GATES_DIR:-$PROJECT_DIR/.githooks}"
+
+    _fail=0; _cant=''; _ran=0; _skip=''; _nskip=0; _plan=''; _tmpd=''; _retired=''; _red=''; _redat=''
+    _stamp=''; _seen=''; _nseen=0; _stampwhy=''
+    _gates_now; _gw0=$_gn
+
+    # 저장소 조각 폴더와 러너 곁이 같은 자리인가 — 같으면(설정 저장소 자신) 가림을 잴 까닭이 없다.
+    # 한 번만 잰다: 조각마다 `cmp` 를 띄우지 않으려는 것이다.
+    _same=""
+    [ "$(cd "$PROJECT_DIR/.githooks/gates.d" 2>/dev/null && pwd -P)" = "$(cd "$_home/gates.d" 2>/dev/null && pwd -P)" ] && _same=1
+
+    _gates_read_stage
+
+    _gates_select
+
+    _gates_plan
+
+    _gates_git_or_hold
+
+    # 조각의 출력 · 도장 명세를 받아 둘 자리 — 같이 띄우는 판은 이것이 있어야 하고, 차례로 도는 판은 없어도 돈다(도장만 빠진다).
+    if [ -z "$_tmpd" ] && [ "$_nrun" -gt 0 ]; then
+        _tmpd=$(mktemp -d 2>/dev/null) || _tmpd=''
+    fi
+    # 도장 — 같은 입력으로 그날 이미 초록인 조각은 안 띄운다(뜻은 머리말 「도장」).
+    [ "$_nrun" -eq 0 ] || _gates_stamp_look "$@"
+
+    # 같이 띄우나 — 수 · 셸 · 시계 · 띄울 조각이 둘 이상인가.
+    _jobs=${GATES_JOBS:-$_GATES_JOBS_DEFAULT}
+    case "$_jobs" in ''|*[!0-9]*|0) _jobs=$_GATES_JOBS_DEFAULT ;; esac
+    _pool=''
+    # shellcheck disable=SC3028 # 시계가 없는 셸은 빈 값이라 풀을 안 켠다 — 켜는 것은 아래 bash 판 확인 뒤다
+    if [ "$_jobs" -gt 1 ] && [ "$_nrun" -gt 1 ] && [ -n "${EPOCHREALTIME:-}" ]; then
+        case "${BASH_VERSION:-}" in 5.[1-9]*|[6-9].*|[1-9][0-9].*) _pool=1 ;; esac
+    fi
+    [ -n "$_tmpd" ] || _pool=''
+
+    if [ -n "$_pool" ]; then
+        _gates_run_pool "$@"
+    else
+        _gates_run_serial "$@"
+    fi
+
+    _gates_stamp_put
+
+    _gates_report
+
+    _gates_red_tail
 
     [ -z "$_tmpd" ] || rm -rf "$_tmpd"
     [ "$_fail" -eq 0 ] || printf '\n' >&2

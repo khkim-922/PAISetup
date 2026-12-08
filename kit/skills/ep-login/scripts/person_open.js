@@ -6,6 +6,9 @@
 //
 // 부르는 꼴:
 //     node person_open.js <주소>
+//     node person_open.js --ordinary <주소>
+//   --ordinary — 포트 Edge 를 안 보고 평소 Edge 에 연다. 사내 세션이 평소 Edge 에 산다는 것을 부르는 쪽이 안 때(로그인을 돌려준 뒤 포트 Edge 의
+//     세션이 끊겼다) — 포트 Edge 에 열면 로그인 화면에 떨어진다.
 // 내는 것 — 열었으면 표준 출력에 한 줄 「opened session」(포트 Edge) 또는 「opened ordinary」(평소 Edge) · 종료 0. 못 열었으면(Edge 가 없다 · 주소가
 // http(s) 가 아니다 · 띄우기가 졌다) 종료 1 과 표준 오류의 까닭.
 // 환경변수 — 입구와 같다(EDGE_DEBUG_PORT · EP_ORDINARY_PROFILE — 검사가 버리는 프로필 · 닫힌 포트를 준다).
@@ -41,12 +44,17 @@ function openOrdinaryEdge(url) {
   });
 }
 
-async function main(url) {
+const ORDINARY = '--ordinary';
+
+async function main(argv) {
+  const ordinary = argv[0] === ORDINARY;
+  const url = ordinary ? argv[1] : argv[0];
   if (!/^https?:\/\//i.test(url || '')) { console.error(`http(s) 주소가 아니다: ${url || '(없음)'}`); return 1; }
+  if (ordinary) return openOrdinaryEdge(url);
   try {
     if (await openInSession(url)) { console.log('opened session'); return 0; }
   } catch (e) { console.error(`세션이 사는 Edge 에 창을 못 열었다(${e.message})`); return 1; }
   return openOrdinaryEdge(url);
 }
 
-if (require.main === module) main(process.argv[2]).then(code => process.exit(code));
+if (require.main === module) main(process.argv.slice(2)).then(code => process.exit(code));

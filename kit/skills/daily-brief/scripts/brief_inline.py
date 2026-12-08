@@ -75,6 +75,18 @@ def with_numbers(text: str) -> str:
     return " ".join(plain(INLINE.sub(keep, text)).split())
 
 
+def mails_in(text: str) -> list[str]:
+    """글에 링크로 선 메일 번호들(대문자 · 쓴 차례 · 겹침 없이) — `[글](mail:<번호>)` 가운데 번호 꼴인 것만(굵게 · 절 표지의 이름 속도).
+    창 곁의 손은 이 목록에 든 메일만 연다."""
+    out: list[str] = []
+    for m in INLINE.finditer(text):
+        if m.group("ref") is not None and UNID.match(m.group("ref")) and m.group("ref").upper() not in out:
+            out.append(m.group("ref").upper())
+        elif m.group("bold") is not None or m.group("slabel") is not None:
+            out += [u for u in mails_in(m.group("bold") or m.group("slabel")) if u not in out]
+    return out
+
+
 def approvals_in(text: str) -> list[str]:
     """글에 링크로 선 결재 문서 id 들(쓴 차례 · 겹침 없이) — `[글](approval:<id>)` 가운데 id 의 꼴인 것만(굵게 · 절 표지의 이름 속도 — 창이 거기서도 단추를 짓는다). 창 곁의 손은 이 목록에 든
     문서의 창만 띄운다."""

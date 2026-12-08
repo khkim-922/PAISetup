@@ -44,8 +44,8 @@ def put_back(press: dict, state: str, said: str) -> dict:
     return row
 
 
-def away_due(row: dict | None, eager: bool = False) -> tuple[bool, str] | None:
-    """「자리 밖에서 보기」 고름이 거둘 때인가 — (켬인가, 고른 때) · 아니면 None. 안 받은 고름만 — 못 부른 고름은 `SESSION_RETRY_S` 뒤에
+def switch_due(row: dict | None, eager: bool = False) -> tuple[bool, str] | None:
+    """메뉴의 스위치(이메일 보고 · 문서함 읽기) 고름이 거둘 때인가 — (켬인가, 고른 때) · 아니면 None. 안 받은 고름만 — 못 부른 고름은 `SESSION_RETRY_S` 뒤에
     다시 해 본다(`eager` — 시계 판 — 면 늘)."""
     if not row or row.get("done") or not isinstance(row.get("on"), bool) or not C.AT.match(str(row.get("at") or "")) or not due(row, eager):
         return None
@@ -54,7 +54,7 @@ def away_due(row: dict | None, eager: bool = False) -> tuple[bool, str] | None:
 
 def times_due(row: dict | None, eager: bool = False) -> tuple[list[str], list[str], str] | None:
     """「보고 시각」 고름(「이대로 바꾸기」)이 거둘 때인가 — (고르신 시각, 그때 보던 시각, 고른 때) · 아니면 None. 시각은 「HH:MM」 꼴만 ·
-    겹침 없이 차례로. 안 받은 고름만(`away_due` 와 같은 다시 해 보기)."""
+    겹침 없이 차례로. 안 받은 고름만(`switch_due` 와 같은 다시 해 보기)."""
     picked = row.get("times") if row else None
     if not row or row.get("done") or not (isinstance(picked, list) and picked and all(isinstance(t, str) and C.HHMM.match(t) for t in picked)) \
             or not C.AT.match(str(row.get("at") or "")) or not due(row, eager):
@@ -113,8 +113,15 @@ class Measure:
     back: Callable[..., dict]
 
 
+def mail_due(press: dict, eager: bool = False) -> dict | None:
+    """메일 링크 누름 하나가 거둘 때인가 — 그 누름 · 아니면 None. 결재 창 열기와 같은 자(`appr_due`) — 시계 판은 안 거둔다."""
+    return appr_due(press, eager)
+
+
 ASK = Measure("부탁", C.ASK_KEY, ask_due, ask_back)
 PUT = Measure("일정에 넣기", C.CAL_PREFIX, put_due, put_back)
-AWAY = Measure("자리 밖에서 보기", C.AWAY_KEY, away_due, said_back)
+AWAY = Measure("이메일 보고", C.AWAY_KEY, switch_due, said_back)
+ECM = Measure("문서함 읽기", C.ECM_KEY, switch_due, said_back)
 TIMES = Measure("보고 시각", C.TIMES_KEY, times_due, said_back)
 APPR = Measure("결재 창 열기", C.APPR_PREFIX, appr_due, appr_back)
+MAIL = Measure("메일 열기", C.MAIL_PREFIX, mail_due, appr_back)

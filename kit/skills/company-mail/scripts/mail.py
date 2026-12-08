@@ -3334,6 +3334,38 @@ def note_resend(unid: str) -> None:
     path.write_bytes(json.dumps(log_now, ensure_ascii=False).encode("utf-8"))
 
 
+MAIL_OPENED = {"session": "사내 세션이 사는 Edge(EP 로그인용 창)에 열었다", "ordinary": "평소 Edge 에 열었다"}
+
+
+def open_mail(unid: str, url: str, session_file) -> dict:
+    """메일 한 통을 사람의 Edge 에 띄운다 — 비서 쪽 세션이 살았으면 그 세션이 사는 포트 Edge, 끊겼으면 평소 Edge(로그인을 사람에게 돌려준
+    뒤다 — 사내 세션은 평소 Edge 에 산다). 메일은 안 건드린다(읽음 표시는 사람이 연 화면이 바꾼다). 주소는 메일함의 받은편지함 보기 ·
+    번호다 — 폴더에만 든 메일에도 먹는다. 메일함 주소는 준 것(``--url`` · ``MAILBOX_URL``)이 먼저고, 없으면 산 세션에 묻는다 — 끊긴 세션은
+    주소를 못 대니 그때 부르는 쪽이 준다. 내는 것 — {where: session · ordinary}. 주소를 모르면 Stop(2), 못 띄우면 Stop(1)."""
+    unid_shape(unid)
+    box_url, alive = mail_open.given_url(url), False
+    if session_file is not None:                     # 세션 파일이 없으면 물을 것도 없다 — 평소 Edge 에 연다
+        try:
+            opened = mail_open.open_mailbox(box_url, session_file, INBOX)
+            alive, box_url = opened.box.session_alive(), opened.url
+        except (Stop, INBOX.MailboxError):
+            pass                                     # 세션이 끊겼다 — 평소 Edge 에 연다
+    if not box_url:
+        raise Stop(EXIT_CONFIG, "메일함 주소를 모른다 — 비서 쪽 세션이 끊겼고 주소를 안 받았다. 다음: --url <메일함 주소> 로 다시 부르거나 "
+                                "웹메일에서 그 메일을 연다", stepped=True)
+    try:
+        where = EP_SESSION.open_for_person(f"{box_url.rstrip('/')}/{INBOX.INBOX_VIEW}/{unid.upper()}?OpenDocument", ordinary=not alive)
+    except EP_SESSION.NotOpened as exc:
+        raise Stop(EXIT_FAIL, f"메일을 못 띄웠다 — {exc}. 다음: 웹메일에서 그 메일을 연다", stepped=True) from exc
+    print(f"{MAIL_OPENED[where]} — 메일 {unid.upper()}")
+    return {"where": where}
+
+
+def cmd_open(args, inbox) -> dict:
+    """``open`` — 세션 차례 밖에서 돈다(끊긴 세션이 이 명령의 뜻이라 받는 손을 안 띄운다). ``run_in_session`` 을 안 지난다."""
+    return open_mail(args.unid, args.url, EP_SESSION.known_file())
+
+
 def cmd_receipts(args, inbox) -> None:
     """receipts — 보낸 메일 한 통의 받는 사람마다 수신상태 · 읽은 때. 읽기만 한다."""
     box = open_mailbox(args, inbox)
@@ -3375,6 +3407,7 @@ PAIRS = {
 # 메일함 밖으로 나가거나 메일함을 바꾸는 명령(--preview 는 빼고) — 세션 손부터 받아 한 번만 돈다. 짝의 실행 명령은 위 표가 낳아,
 # 짝을 더하면 그 실행 명령도 여기 든다
 MUTATING = ("draft", "send-draft", *(f"apply-{pair}" for pair in PAIRS))
+SESSIONLESS = ("open",)   # 세션 차례를 안 지나는 명령 — 끊긴 세션이 그 명령의 한 갈래라, 받는 손을 띄워 세션을 다시 받으면 안 된다
 
 
 # ── 인자 ──────────────────────────────────────────────────────────────────
@@ -3401,6 +3434,7 @@ COMMAND_HELP = {
     "read": "메일 한 통 — 머리 · 받는 사람 · 본문(글자로 푼 것) · 첨부 목록. 읽음은 그대로다",
     "read-many": "메일 여러 통의 앞부분을 한 세션에 준 차례대로 — 머리 · 받으신 칸 · 첨부 수 · 본문 앞 N 자",
     "attachment": "첨부 목록 · 받기 — DRM 문서와 문서함 첨부는 읽을 손을 댄다",
+    "open": "메일 한 통을 사람의 Edge 에 띄운다 — 비서 쪽 세션이 살았으면 그 Edge, 끊겼으면 평소 Edge(세션을 새로 받지 않는다). 띄운 화면이 그 메일을 읽음으로 바꾼다",
     "draft": "임시메일 짓기 — 출발 하나 × 바꿀 것 아무 조합 → 임시저장(안 나간다)",
     "rules": "메일 분류 규칙 — 줄 끝의 unid 로 고치고 지운다",
     "receipts": "보낸 메일 한 통의 받는 분마다 수신상태 · 읽은 때(웹메일의 「수신상태」 창)",
@@ -3412,6 +3446,7 @@ COMMAND_HELP = {
 # PAIRED_HELP 에서 온다. 명령을 더하면 그 표 한 줄과 여기 한 자리다
 COMMAND_MAP = (
     ("찾기 · 읽기 — 끝: 읽기만", "읽음 표시도 그대로다", ("search", "list", "summary", "read", "read-many", "attachment", "folders", "rules", "receipts", "session")),
+    ("사람에게 띄우기 — 끝: 사람의 Edge 에 그 메일 화면", "띄운 화면이 그 메일을 읽음으로 바꾼다 — 사람이 열라고 한 메일만 띄운다", ("open",)),
     ("짓기 → 보내기 — 끝: 임시저장, 그 뒤 따로 [보내기]", "저장은 안 나간다 · 보내기는 미리 본 판의 열쇠로만(편집 화면에서 지은 것은 "
      "draft 가 열쇠를 낸다)", ("draft", "send")),
     ("바꾸기 — 미리 보기 → 확인 열쇠 → 실행", "사람이 미리 보기를 보고 「이대로」 한 뒤에만 실행한다 · 실행은 같은 인자에 --confirm <열쇠>",
@@ -3497,6 +3532,7 @@ def parser() -> argparse.ArgumentParser:
         return q
 
     one("session", cmd_session, mail=False)
+    one("open", cmd_open, mail=False).add_argument("unid", help="띄울 메일의 unid")
     one("folders", cmd_folders, mail=False)
     sub.add_parser("serve", description=SERVE_HELP)   # 앱이 부르는 꼴 — 대화의 지도(COMMAND_MAP)에는 안 싣는다
     q = one("list", cmd_list, mail=False)
@@ -3710,7 +3746,7 @@ def run_command(args, more: int) -> tuple[int, str, dict]:
                                     f"{SINGLE_UNID[args.command]}", stepped=True)
         if check := getattr(args, "check", None):
             check(args)
-        fields = run_in_session(args) or {}
+        fields = (args.fn(args, INBOX) if args.command in SESSIONLESS else run_in_session(args)) or {}
     except Stop as stop:
         print(stop.said())
         return stop.code, stop.why, {}

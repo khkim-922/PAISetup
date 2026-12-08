@@ -47,6 +47,8 @@ runner="$(dirname "$0")/../gates-run.sh"
 command -v _gates_conf >/dev/null 2>&1 ||
     { printf '· 게이트 선언 — 곁의 러너(%s)에 선언 파서가 없다 · 못 쟀다.\n' "$runner" >&2; exit 2; }
 
+# 선언 한 장을 읽어 줄마다 어긋남(층 · [when] · [always] · [fresh] · 켠 조각이 아닌 이름 …)을 모아 found 에 둔다. 선언을 못 읽으면 2 로 끝낸다.
+decl_findings() {
 # 줄마다 「절 이름 + 빈칸 + 본문」 — 선언 절은 본문이 「이름 = 값」으로 다듬어져 온다.
 found="$(_gates_conf "$conf" "pre-commit commit-msg pre-push layer when always alone fresh" 1 |
     awk -v layers="$LAYERS" -v noblock="$NO_BLOCK" '
@@ -103,7 +105,11 @@ found="$(_gates_conf "$conf" "pre-commit commit-msg pre-push layer when always a
             if (emptyfresh != "")  print "[fresh] 의 까닭이 비었다:" emptyfresh
             if (files && !(("fresh", "skill-checks") in val_of)) print "[fresh] 에 스킬 검사 파일을 적었는데 skill-checks 가 없다 — 러너가 그 조각을 조각째 믿어 적은 검사가 안 돈다"
         }')" || { printf '· 게이트 선언 — 선언을 못 읽었다(%s) · 못 쟀다.\n' "$conf" >&2; exit 2; }
+}
+decl_findings
 
+# [fresh] 의 검사 파일 이름이 검사 자리 한 층에 담긴 check_*.py 인가를 가려 found 에 어긋남 줄만 남긴다.
+fresh_check_files() {
 # 검사 파일 이름 — 검사 자리 한 층의 `check_*.py` 로 담겨 있나(오타 · 옮긴 검사면 늘 돌아야 할 검사가 믿힌다). 작업 사본만 보지 않고
 #   색인에 있나도 본다 — 담지 않은 파일을 가리키는 선언이 커밋되면 클론 · 내보낸 푸시 나무에는 그 검사가 없다.
 nl='
@@ -125,6 +131,8 @@ done <<EOF
 $found
 EOF
 found=${rest%"$nl"}
+}
+fresh_check_files
 [ -n "$found" ] || exit 0
 printf '✖ 게이트 선언(.githooks/gates.conf)에 어긋난 줄이 있다 —\n' >&2
 printf '%s\n' "$found" | sed 's/^/    · /' >&2

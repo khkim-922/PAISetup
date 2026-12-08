@@ -28,7 +28,8 @@ STATE_KEY = "brief-state"                      # 창이 보이는 지금 모습(
 UNQUIET_PREFIX = "brief-unquiet:"              # 「보고에서 빼는 것」의 「다시 넣기」 — 맞춤 파일 줄의 열쇠(`prefs_file.key`)마다
 CAL_PREFIX = "brief-cal:"                      # 「일정에 넣기」의 누름 — 카드의 열쇠(일정 손 preview 의 key)마다. 곁의 presses.py 가 거둬 넣고 끝을 돌려 적는다
 HAND_KEY = "brief-hand"                        # 창 곁의 거두는 손이 살아 있다는 숨 표 — 창이 누름 직후의 말을 고르는 데 쓴다
-AWAY_KEY = "brief-away"                        # 「보고 맞추기」의 「자리 밖에서 보기」 켜고 끄기 — 창 곁의 손이(없으면 시계 판이) 받아 건다
+AWAY_KEY = "brief-away"                        # 「보고 맞추기」의 「이메일 보고」 켜고 끄기 — 창 곁의 손이(없으면 시계 판이) 받아 건다
+ECM_KEY = "brief-ecm"                          # 「보고 맞추기」의 「문서함 읽기」 켜고 끄기 — 받는 길은 「이메일 보고」와 같다
 HAND_BEAT_S = 5                                # 그 손이 숨 표를 적는 사이(초)
 HAND_STALE_S = 3 * HAND_BEAT_S                 # 창은 숨 표가 이만큼 넘게 없으면 손이 없다고 본다
 # 창 머리의 「비서에게 부탁하기」 — 친 말을 채운 Claude Code 대화를 VS Code 의 작업 폴더 창에 연다(곁의 asks.py). 부탁은 한 번에 하나다 —
@@ -41,7 +42,12 @@ RUN_TAKE_S = ASK_TAKE_S                        # 맡길 일의 누름도 같다 
 APPR_PREFIX = "brief-appr:"
 APPR_OPEN_S = 120                              # 결재 손 open 한 번의 시한 — 세션을 받고 결재함 둘을 훑은 뒤 Edge 에 탭을 연다. 창은 맡은 누름을 이만큼에
                                                # ASK_TAKE_S 를 더한 때까지 기다린 뒤에야 「확인하지 못했다」고 말한다
-ASK_OPEN_CEILING_S = 30                        # 손이 작업 폴더 창이 서기를 기다리는 천장 — 정한 시간으로 기다리지 않고 그 상태를 본다
+# 메일 링크 — 창 곁의 손이 살아 있으면 창은 링크를 바로 열지 않고 메일 번호마다 누름을 남기고, 손이 사내 세션이 사는 Edge 에 연다: 비서 쪽
+# 세션이 살았으면 그 Edge, 끊겼으면(로그인을 돌려줬다) 평소 Edge. 손이 없으면 창이 링크를 그대로 연다
+MAIL_PREFIX = "brief-mail:"
+MAIL_OPEN_S = 60                               # 손이 메일 한 통을 여는 한 판의 시한 — 메일 손의 세션 묻기(메일함 손의 시한 30초)와 Edge 띄우기(20초)의 합을 덮는다.
+                                               # 창은 손이 맡은 뒤 이만큼에 ASK_TAKE_S 를 더해 기다린 뒤 쥔 탭을 링크로 보낸다
+ASK_OPEN_CEILING_S = 30                       # 손이 작업 폴더 창이 서기를 기다리는 천장 — 정한 시간으로 기다리지 않고 그 상태를 본다
 OPENED = "opened"                              # 부탁 · 결재 창 열기의 끝 — 열었다(창이 그 칸을 「됐다」로 세운다)
 ASK_NO_VSCODE = "이 PC 에는 VS Code 의 Claude Code 가 없어 여기서는 부탁하실 수 없습니다 — 쓰시는 대화 창에서 말씀해 주세요."
 TASK_BAD = "적힌 꼴이 틀려 이 창에서는 맡기실 수 없습니다 — 대화에서 말씀해 주세요"

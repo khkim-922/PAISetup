@@ -1,10 +1,10 @@
-"""자리 밖에서 보기 — 켠 PC 에서 사람 없이 띄운 보고가 남긴 보고 글 한 장을 칸마다 한 통 본인 메일로 보내고, 켜고 끄기를 건다.
+"""이메일 보고 — 켠 PC 에서 사람 없이 띄운 보고가 남긴 보고 글 한 장을 칸마다 한 통 본인 메일로 보내고, 켜고 끄기를 건다.
 
     said, refused = apply_away(folder, on, chosen, hand)  # 켜고 끈다 — 보고 창 · 대화가 함께 쓴다(켤 때 본인 주소를 주소록에서)
     line = mail_step(state, folder, hand, at)              # 판 끝의 맨 앞 — 앞 판이 남긴 「보내는 중」을 맺고, 끝난 보고마다 한 통
     if late(at): …                                         # 이 판이 메일 한 통 · 주소록 한 번을 새로 시작하기에 늦었나
 
-언제 어떻게 한 통씩 보내나 · 두 통을 안 보내는 까닭은 `references/DESIGN.md` 「자리 밖에서 보기」가 든다.
+언제 어떻게 한 통씩 보내나 · 두 통을 안 보내는 까닭은 `references/DESIGN.md` 「이메일 보고」가 든다.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def away_now(away: dict[str, Any]) -> str:
 
 
 def away_verdict(away: dict[str, Any], chosen: datetime) -> str:
-    """자리 밖에서 보기의 고름을 따르나 — 나중의 말씀이 이긴다: 걸어 둔 고른 때보다 앞이면 STALE(그 사이 대화에서 바꾸셨다), 같으면 AGAIN(이미
+    """이메일 보고의 고름을 따르나 — 나중의 말씀이 이긴다: 걸어 둔 고른 때보다 앞이면 STALE(그 사이 대화에서 바꾸셨다), 같으면 AGAIN(이미
     받은 그 누름), 아니면 NEW."""
     before = tm.parse(away.get("chosen"))
     if before is not None and chosen < before:
@@ -52,7 +52,7 @@ def away_verdict(away: dict[str, Any], chosen: datetime) -> str:
 
 
 def away_refusal(why: str, on: bool, away: dict[str, Any], detail: str = "") -> str:
-    """자리 밖에서 보기를 안 바꾼 말 — 걸린 보고가 없다(UNSET · 못 읽은 까닭 `detail`) · 뒤에 대화에서 바꾸셨다(STALE) · 본인 주소를 못 받았다
+    """이메일 보고를 안 바꾼 말 — 걸린 보고가 없다(UNSET · 못 읽은 까닭 `detail`) · 뒤에 대화에서 바꾸셨다(STALE) · 본인 주소를 못 받았다
     (NO_ADDRESS) · 시각표를 못 읽었다(UNREAD) · 그 사이 보고가 내려졌다(GONE)."""
     if why == UNSET:
         if detail:
@@ -76,7 +76,7 @@ def away_words(on: bool, next_t: str | None, first: str) -> str:
 
 
 def apply_away(folder: pathlib.Path, on: bool, chosen: datetime, hand: pathlib.Path | None) -> tuple[str, bool]:
-    """「자리 밖에서 보기」를 켜거나 끈다 — 보고 창의 누름(창 곁의 손 · 시계 판)과 대화(`clock.py away`)가 함께 쓰는 한 자리. 걸린
+    """「이메일 보고」를 켜거나 끈다 — 보고 창의 누름(창 곁의 손 · 시계 판)과 대화(`clock.py away`)가 함께 쓰는 한 자리. 걸린
     보고를 읽고, 따르나를 가르고(`away_verdict`), 켤 때는 본인 주소를 주소록 손의 「나」에서 받아(못 받으면 안 켠다) 시각표 파일의 칸 하나로
     적는다. 내는 것 — (그 자리에 돌려 적을 말, 따르지 않았나)."""
     setting, problem = load(folder)
@@ -187,7 +187,7 @@ def late(at: datetime) -> bool:
 
 
 def mail_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path | None, at: datetime) -> str:
-    """자리 밖에서 보기 — 켠 PC 에서, 켠 뒤에 사람 없이 띄운 보고가 끝나 남긴 보고 글 한 장을 칸마다 한 통 본인 주소로 보낸다. 대화에서 지은
+    """이메일 보고 — 켠 PC 에서, 켠 뒤에 사람 없이 띄운 보고가 끝나 남긴 보고 글 한 장을 칸마다 한 통 본인 주소로 보낸다. 대화에서 지은
     보고는 띄운 칸이 없어 안 보낸다. 칸의 시각이 열쇠다 — 중계를 부르기 전에 「보내는 중」 표지(그날 · 칸의 시각)를 따로 굳히고, 끝을 받은 뒤
     칸의 기록(`slots.<시각>.mail`)에 그 끝을 적는다(그날 장부는 판 끝에 부르는 쪽이 쓴다 · 표지는 다음 판이 걷는다 — `left_sending`). 넘기기 전에 진 것은 그 칸이 끝날 때까지 판마다 다시 보내고(칸이 끝난 뒤 처음 보내 본 것은 한 번),
     넘기는 도중이나 뒤에 진 것과 앞 판이 남긴 「보내는 중」은 다시 안 보낸다 — 두 통을 보내기보다 못 보낸 채 알린다. 한 판에 한 통까지,

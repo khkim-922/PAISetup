@@ -1,7 +1,7 @@
 """보고 글(md)을 보고 창의 틀에 채워 그날의 HTML 로 남기고, 그 글을 곁에 남기고, 브라우저로 띄운다 — 일일 보고 스킬의 내는 손.
 
     python -X utf8 -I window.py --dir <사용자 폴더> --mailbox <메일함 주소> [--in <보고 글>] [--no-open]
-    python -X utf8 -I window.py --dir <사용자 폴더> --sheet <보고 글 이름> [--slot "YYYY-MM-DD HH:MM"]   메일 한 장(자리 밖에서 보기)
+    python -X utf8 -I window.py --dir <사용자 폴더> --sheet <보고 글 이름> [--slot "YYYY-MM-DD HH:MM"]   메일 한 장(이메일 보고)
     python -X utf8 -I window.py --dir <사용자 폴더> --latest      가장 늦은 보고 글의 자리와 지은 때 — 코드가 읽는 JSON 한 줄
 
     보고 글 — `--in` 의 파일, 없으면 표준 입력(UTF-8 · BOM 있는 UTF-16 · cp949). 꼴은 `lane.md` 「보고 글의 꼴」이, 맡길 일의 꼴은 `--help` 끝이 든다
@@ -18,10 +18,11 @@
 전에 곁의 `finish.py` 가 받은 글을 마무리한다 — 지난 보고 글의 기록 절을 잇고, 「일정 넣기」 줄마다 곁의 일정 손 미리 보기(일정을 안 바꾼다)를
 불러 열쇠를 단다. 표준 출력의 끝 줄이 두 파일 · 절 · 줄 · 메일 링크의 수 · 띄웠나를 말하고, 경고 줄이 앞에, 「다음: …」이 뒤에 선다. 메일함
 주소는 부르지 않는다.
-창의 끝에는 「보고 맞추기」가 선다 — 같은 폴더의 보고 시각표(사람 없는 실행 `unattended/` 의 설정)와 보고 맞춤 파일(곁의 `prefs.py`)을 읽기만 해 보인다.
+사이드바 하단에는 「보고 맞추기」(보고 시각 · 이메일 보고 · 문서함 읽기)가, 창의 끝에는 「빼고 미룬 것」이 선다 — 같은 폴더의 보고 시각표(사람 없는
+실행 `unattended/` 의 설정)와 보고 맞춤 파일(곁의 `prefs.py`)을 읽기만 해 보인다.
 카드의 「바로 할 일」 · 「대화로 할 일」 칸(맡길 일)은 표시 칸 · 단추로 서고 창 머리 아래에 「바로 맡길 일」 막대가 선다 — 창은 누름만 남기고,
 하는 것은 창 곁의 손이다. 로그인 Edge 에 연 창이면 그 곁에 누름을 바로 거두는 손(곁의 `presses.py`)을 띄운다 — 맡길 일이 없어도 보고가 걸려
-「자리 밖에서 보기」 단추가 서는 창이면 띄운다. 창 머리에는 「비서에게 부탁하기」 칸이 선다 — 이 PC 에 VS Code 의
+「이메일 보고」 단추가 서는 창이면 띄운다. 창 머리에는 「비서에게 부탁하기」 칸이 선다 — 이 PC 에 VS Code 의
 Claude Code 확장이 있을 때만(곁의 `asks.py` 가 대화를 연다 · 그 칸이 서는 창도 손을 띄운다).
 무엇을 지키고 왜 그런가는 `references/DESIGN.md` 가 든다.
 
@@ -241,7 +242,7 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--in", dest="src", default="", help="보고 글 파일 — 없으면 표준 입력")
     ap.add_argument("--no-open", action="store_true", help="짓기만 하고 브라우저로 띄우지 않는다")
     doors = ap.add_argument_group(cli.DOORS_TITLE, cli.DOORS_NOTE)
-    doors.add_argument("--sheet", metavar="보고 글", help="창 대신 그 보고 글(--dir 안의 이름)에서 메일 한 장을 지어 JSON 으로 낸다 — 자리 밖에서 보기(시계 판이 부른다)")
+    doors.add_argument("--sheet", metavar="보고 글", help="창 대신 그 보고 글(--dir 안의 이름)에서 메일 한 장을 지어 JSON 으로 낸다 — 이메일 보고(시계 판이 부른다)")
     doors.add_argument("--latest", action="store_true", help="가장 늦은 보고 글의 자리와 지은 때를 JSON 한 줄로 낸다(없으면 {}) — 형제 스킬이 읽는다")
     doors.add_argument("--slot", default="", metavar="YYYY-MM-DD HH:MM",
                        help="--sheet 와 함께 — 그 보고를 띄운 칸의 날과 시각(제목 · 머리에 선다 · 없으면 지은 날 · 때)")

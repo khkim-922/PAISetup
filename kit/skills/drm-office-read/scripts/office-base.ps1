@@ -380,7 +380,7 @@ while ($true) {
 
 function Invoke-WithStallGuard {
     <# -Body 를 부르는 동안 앱이 나아가나를 지킨다 — 런스페이스($STALL_WATCH)가 $OFFICE_STALL_SEC 동안 CPU 가 안 는 것을 보면 이 판이 띄운
-       앱(-AppPid)과 그 판에 새로 뜬 $PDF_ENGINE_PROCESS 를 끝낸다. 그러면 본문에서 막혀 있던 COM 부름이 RPC 오류로 돌아오고, 그 실패를
+       앱(-AppPid)과 그 판에 새로 뜬 $PDF_ENGINE_PROCESS 를 끝낸다(끊은 뒤 늦게 뜬 엔진은 이 함수가 한 번 더 쓸어 끝낸다). 그러면 본문에서 막혀 있던 COM 부름이 RPC 오류로 돌아오고, 그 실패를
        「멈춰 끊었다」 표지($STALL_KEY)를 단 예외로 바꿔 던진다. 본문이 낸 것을 그대로 낸다.
        -AppPid 가 0 이면(PID 를 못 가렸거나 사람의 앱에 붙었다) 지키지 않고 본문만 부른다 — 남의 앱을 끊지 않는다. 오피스 프로세스 #>
     param([int]$AppPid, [IntPtr]$Job = [IntPtr]::Zero, [scriptblock]$Body)
@@ -399,6 +399,11 @@ function Invoke-WithStallGuard {
     try { return (& $Body) }
     catch {
         if (-not $state.Stalled) { throw }
+        # 감시가 끊은 뒤에 뜬 엔진도 끝낸다 — 끊는 때의 표본에 없던 엔진(늦게 뜬 것)은 감시가 못 보고, 남으면 그 PDF 를 쥔다
+        foreach ($late in @(Get-Process -Name $PDF_ENGINE_PROCESS -ErrorAction SilentlyContinue | Where-Object { $enginesBefore -notcontains $_.Id })) {
+            Stop-Process -Id $late.Id -Force -ErrorAction SilentlyContinue
+            [void]$late.WaitForExit($OFFICE_EXIT_WAIT_MS)
+        }
         $cut = [System.TimeoutException]::new(($STALL_CUT -f $OFFICE_STALL_SEC))
         $cut.Data[$STALL_KEY] = $true
         throw $cut

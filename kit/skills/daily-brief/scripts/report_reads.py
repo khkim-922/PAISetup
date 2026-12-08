@@ -1,5 +1,5 @@
-"""보고를 짓는 쪽이 거두는 손(`ticks.py`)의 끝 줄 앞에서 읽을 무리 — 맞춤(보고에서 빼는 것 · 돌아온 것 · 미룬 것), 그리고 가장 늦은 보고 글 뒤에
-창에서 누르신 「일정에 넣기」의 끝과 맡기신 일의 끝. 「지난 보고 뒤」는 가장 늦은 보고 글의 이름에서 한 번 읽고, 두 기록은 저마다 제 시계의
+"""보고를 짓는 쪽이 거두는 손(`ticks.py`)의 끝 줄 앞에서 읽을 무리 — 맞춤(보고에서 빼는 것 · 돌아온 것 · 미룬 것), 꺼 두신 문서함 읽기, 그리고
+가장 늦은 보고 글 뒤에 창에서 누르신 「일정에 넣기」의 끝과 맡기신 일의 끝. 「지난 보고 뒤」는 가장 늦은 보고 글의 이름에서 한 번 읽고, 두 기록은 저마다 제 시계의
 꼴로 견준다. 사용자 폴더의 기록 둘을 읽기만 한다.
 """
 
@@ -12,6 +12,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 손가락들 — `-I` 로 돌아도 싣는다
 import clock as T  # noqa: E402
 import records as R  # noqa: E402
+import state as V  # noqa: E402
 from brief_const import CARD_ASKED, CARD_DOING, CARD_DONE, CARD_FAILED, CARD_UNSURE, SEOUL  # noqa: E402
 from brief_files import kept_briefs, made_of  # noqa: E402
 
@@ -22,14 +23,25 @@ PUT_UNREAD = "일정에 넣기 — 기록({path})을 못 읽었다({exc}). 지�
 RUN_WORDS = {CARD_DONE: "됨", CARD_ASKED: "여쭐 것이 있어 멈춤", CARD_FAILED: "못 함", CARD_UNSURE: "됐는지 확인 못 함", CARD_DOING: "하는 중"}
 RUN_HEAD = "맡긴 일 — 지난 보고 뒤 창에서 맡기신 일의 끝이다. 다시 올릴지는 lane.md 「맡길 일」의 「지난번 맡기신 일」:"
 RUN_UNREAD = "맡긴 일 — 기록({path})을 못 읽었다({exc}). 지난 보고 뒤 창에서 맡기신 일의 끝을 모른다"
+ECM_OFF = ("문서함 읽기 — 꺼 두셨다. 이 보고는 문서함 손을 부르지 않고, 문서함 첨부는 그 카드에 「첨부는 대화에서 여실 것 — 문서함 읽기를 "
+           "꺼 두셨습니다」로 단다")
+WEEK_FIRST = "사규 · 지침 — 이번 주 첫 보고다. lane.md 「사규 · 지침」대로 지난 7일 시행된 것을 본다"
 RUN_DOING, RUN_WAITING = "하는 중", "기다림"     # 일의 끝이 아직 없을 때 — 판이 돈다 · 판이 맺었는데 그 일의 칸이 없다
 FIRST_MAX = 80                                 # 일마다 댈 결과 첫 줄의 길이
 
 
 def report_lines(folder: pathlib.Path, quiet: list[str], back: list[str], wait: list[str]) -> list[str]:
-    """보고가 읽을 무리 셋 — 맞춤, 지난 보고 뒤의 「일정에 넣기」, 지난 보고 뒤의 맡긴 일. 없는 무리는 안 선다."""
+    """보고가 읽을 무리 — 맞춤, 꺼 두신 문서함 읽기, 그 주 첫 보고면 사규 · 지침을 볼 차례, 지난 보고 뒤의 「일정에 넣기」, 지난 보고 뒤의 맡긴
+    일. 없는 무리는 안 선다."""
     made = latest_made(folder)
-    return summary(quiet, back, wait) + put_lines(folder, made) + run_lines(folder, made)
+    ecm = [] if V.ecm_from(V.read_json(folder, V.SCHEDULE))["on"] else [ECM_OFF]
+    return summary(quiet, back, wait) + ecm + week_first(made) + put_lines(folder, made) + run_lines(folder, made)
+
+
+def week_first(made: dt.datetime | None) -> list[str]:
+    """이 보고가 그 주(월요일에 시작하는 주 · 보고 글 이름과 같은 이 PC 의 시각) 첫 보고인가 — 가장 늦은 보고 글이 지난주 이전에 지어졌거나 없으면 그 차례의 한 줄."""
+    week = T.local_now().isocalendar()[:2]
+    return [] if made is not None and made.isocalendar()[:2] == week else [WEEK_FIRST]
 
 
 def latest_made(folder: pathlib.Path) -> dt.datetime | None:

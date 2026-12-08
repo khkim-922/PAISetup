@@ -116,18 +116,18 @@ def mail_failure_words(t: str, status: str, why: str) -> str:
 
 
 def away_line(item: tuple[Any, ...]) -> str:
-    """자리 밖에서 보기의 판 끝 한 줄 — 표지를 못 읽었다 · 앞 판의 표지로 칸을 맺었다 · 다음 판에 둔다 · 표지를 못 굳혔다 · 한 통 보내 봤다."""
+    """이메일 보고의 판 끝 한 줄 — 표지를 못 읽었다 · 앞 판의 표지로 칸을 맺었다 · 다음 판에 둔다 · 표지를 못 굳혔다 · 한 통 보내 봤다."""
     kind = item[0]
     if kind == AWAY_MARK_UNREAD:
-        return f"[자리 밖에서 보기 — 「보내는 중」 표지를 못 읽어 이번 판에는 안 보냈다({item[1]}) — 다음 판이 다시 읽는다]"
+        return f"[이메일 보고 — 「보내는 중」 표지를 못 읽어 이번 판에는 안 보냈다({item[1]}) — 다음 판이 다시 읽는다]"
     if kind == AWAY_LEFT:
-        return f"[자리 밖에서 보기 — {item[1]} 보고: 메일을 보냈는지 확인하지 못했다 — {item[2]}. 다시 보내지 않는다]"
+        return f"[이메일 보고 — {item[1]} 보고: 메일을 보냈는지 확인하지 못했다 — {item[2]}. 다시 보내지 않는다]"
     if kind == AWAY_LATE:
-        return f"[자리 밖에서 보기 — {item[1]} 보고: 이번 판에는 시간이 모자라 다음 판에 보낸다]"
+        return f"[이메일 보고 — {item[1]} 보고: 이번 판에는 시간이 모자라 다음 판에 보낸다]"
     if kind == AWAY_MARK_FAILED:
-        return f"[자리 밖에서 보기 — {item[1]} 보고: 「보내는 중」을 못 굳혀 이번 판에는 안 보냈다({item[2]})]"
+        return f"[이메일 보고 — {item[1]} 보고: 「보내는 중」을 못 굳혀 이번 판에는 안 보냈다({item[2]})]"
     _, t, status, mail, end, at = item
-    return f"[자리 밖에서 보기 — {t} 보고: {mail_words(status, mail, end, at)}]"
+    return f"[이메일 보고 — {t} 보고: {mail_words(status, mail, end, at)}]"
 
 
 def told_words(told: Told, before: list[str]) -> list[str]:
@@ -204,12 +204,12 @@ def unset_lines(problem: str) -> list[str]:
 
 def head_lines(setting: dict[str, Any], away: dict[str, Any], wins: list[tuple[str, datetime, datetime, datetime]], task: bool | None, claude_ok: bool,
                tight: str) -> list[str]:
-    """status 의 보고 예약 머리 줄 — 언제 · 로그인 · claude, 자리 밖에서 보기, 그리고 작업이 안 걸렸다(`task` False) · claude 가 없다 ·
+    """status 의 보고 예약 머리 줄 — 언제 · 로그인 · claude, 이메일 보고, 그리고 작업이 안 걸렸다(`task` False) · claude 가 없다 ·
     틈이 모자라다(`tight` — 거절의 말)의 경고."""
     times = setting["times"]
     lines = [f"  보고 예약: {window_words(wins)} 일일 보고를 띄운다 · {LOGIN_WORDS} · claude {setting['claude']}"]
-    lines.append(f"  자리 밖에서 보기: 켰다({tm.seoul(tm.parse(away.get('chosen')), '%m/%d %H:%M')}) — 사람 없이 띄운 보고를 칸마다 한 통 본인 주소"
-                 f"({away.get('address')})로 보낸다" if away.get("on") else "  자리 밖에서 보기: 꺼져 있다 — 사람 없는 보고는 아무것도 안 보낸다")
+    lines.append(f"  이메일 보고: 켰다({tm.seoul(tm.parse(away.get('chosen')), '%m/%d %H:%M')}) — 사람 없이 띄운 보고를 칸마다 한 통 본인 주소"
+                 f"({away.get('address')})로 보낸다" if away.get("on") else "  이메일 보고: 꺼져 있다 — 사람 없는 보고는 아무것도 안 보낸다")
     if task is False:
         lines.append("  ⚠ 일일 보고의 시계가 작업 스케줄러에 안 걸려 있어 정한 시각의 보고가 안 뜬다 — 시계 판이 보고를 띄운다. 다음: clock.py "
                      "register --at " + " ".join(times))

@@ -13,8 +13,8 @@
 열쇠를 「넣는 중」으로 굳히고, 끝을 받은 뒤 그 끝으로 고친다. 잠금을 쥐고 「넣는 중」을 만나면 앞 손이 넣다 죽은 것이다 — 들었는지
 모르니 다시 안 넣고 「확인 안 됨」으로 맺는다(두 벌이 들 수 있다). 창 곁의 손과 시계 판이 같은 누름을 함께 봐도 기록이 한 번을 지킨다.
 
-창 곁의 손은 「보고 맞추기」의 「자리 밖에서 보기」 켜고 끄기(`brief-away`)와 보고 시각 고름(`brief-times`)도 바로 거둔다 — 시계 판이 부르는
-것과 같은 자로 재는 시계의 명령(같은 스킬 `unattended/clock.py away … --chosen-at <누른 때>` · `clock.py window-times …
+창 곁의 손은 「보고 맞추기」의 두 스위치(「이메일 보고」 `brief-away` · 「문서함 읽기」 `brief-ecm`)와 보고 시각 고름(`brief-times`)도 바로
+거둔다 — 시계 판이 부르는 것과 같은 자로 재는 시계의 명령(같은 스킬 `unattended/clock.py away|ecm … --chosen-at <누른 때>` · `clock.py window-times …
 --window-base … --chosen-at <누른 때>`)으로 걸고, 그 끝 줄을 그 창에 돌려 적는다. 못 부르면 남겨 두어 시계 판이 받는다.
 창 머리의 「비서에게 부탁하기」(`brief-ask`)도 이 손만 거둔다 — 곁의 `asks.py` 가 VS Code 의 작업 폴더 창에 대화를 연다. 시계 판은 부탁을 안
 거두고, 손은 누른 지 오래된 부탁을 안 연다 — 자리를 뜬 뒤에 VS Code 가 뜨면 놀란다. 맡길 일의 누름(`brief-run:`)도 이 손만 거둔다 — 곁의
@@ -56,16 +56,18 @@ from records import (ADDED, ALREADY, ENTERING, FAILED, LEDGER_LOCK, MOVED, PAST,
                      write_ledger)
 from hand_wanted import hand_wanted  # noqa: E402
 from brief_put import PUT_KEY, Put, put_moment  # noqa: E402
-from brief_inline import APPROVAL as APPROVAL_ID, approvals_in  # noqa: E402
+from brief_inline import APPROVAL as APPROVAL_ID, approvals_in, mails_in  # noqa: E402
 from brief_tasks import cards_of  # noqa: E402
 from task_kinds import CAL, Cells  # noqa: E402
-from secretary_base import skills_root  # noqa: E402
+from secretary_base import decode, skills_root  # noqa: E402
+from render_base import mailbox_in  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 TICKS = HERE / "ticks.py"
 CALENDAR = skills_root(pathlib.Path(__file__).resolve()) / "company-calendar" / "scripts" / "company_calendar.py"   # 형제 스킬
 APPROVAL = skills_root(pathlib.Path(__file__).resolve()) / "company-approval" / "scripts" / "approval.py"          # 형제 스킬 — 결재 창을 띄우는 손(open)
-UNATTENDED = HERE.parent / C.UNATTENDED_DIR   # 같은 스킬의 사람 없는 실행 — 보고 시각 · 「자리 밖에서 보기」 · 맡긴 일의 명령(clock.py · handed.py)의 자리
+MAIL = skills_root(pathlib.Path(__file__).resolve()) / "company-mail" / "scripts" / "mail.py"                      # 형제 스킬 — 메일을 사람의 Edge 에 띄우는 손(open)
+UNATTENDED = HERE.parent / C.UNATTENDED_DIR   # 같은 스킬의 사람 없는 실행 — 보고 시각 · 「이메일 보고」 · 맡긴 일의 명령(clock.py · handed.py)의 자리
 WAIT_STEP_S = 0.5                              # 다른 프로그램의 끝을 기다리는 동안 숨 표 · 맡긴 일을 돌보는 사이
 HAND_LOCK = "daily-brief-hand.lock"            # 창 곁의 손 하나 — 쥔 동안 산다. 둘째 손은 못 쥐고 바로 끝난다
 HAND_LOG = "daily-brief-hand.log"              # 그 손이 언제 떴고 왜 끝났나 — 마지막 판만(뜰 때마다 새로 쓴다)
@@ -350,7 +352,7 @@ def collect_puts(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand") -
     return "거뒀다 — " + count_said(counts) if counts else ""
 
 
-# ── 자리 밖에서 보기 ────────────────────────────────────────────────────────
+# ── 이메일 보고 ────────────────────────────────────────────────────────
 
 def run_unattended(folder: pathlib.Path, args: list[str], timeout: float) -> tuple[int | None, str]:
     """사람 없는 실행의 명령 한 번(`unattended/<args[0]> <args[1:]> --dir <사용자 폴더>`) — (종료 값, 표준 출력). 못 띄웠거나 입구가 없으면
@@ -406,9 +408,9 @@ def wait_out(proc, timeout: float) -> bytes | None:
 ticker = [lambda: None]                            # 창 곁의 손이 걸어 두는 돌봄 — 그 밖에서 부르면 아무것도 안 한다
 
 
-def run_away(folder: pathlib.Path, on: bool, at: str) -> tuple[bool | None, str]:
-    """시계의 켜고 끄는 명령 한 번 — `clock_said` 의 답."""
-    return L.clock_said(functools.partial(run_unattended, folder), L.away_args(on, at))
+def run_switch(name: str, folder: pathlib.Path, on: bool, at: str) -> tuple[bool | None, str]:
+    """시계의 켜고 끄는 명령(`name` — away · ecm) 한 번 — `clock_said` 의 답."""
+    return L.clock_said(functools.partial(run_unattended, folder), L.switch_args(name, on, at))
 
 
 # ── 보고 시각 ───────────────────────────────────────────────────────────────
@@ -426,7 +428,7 @@ def eul(word: str) -> str:
 
 
 def collect_said(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand") -> str:
-    """창의 고름 하나(자리 밖에서 보기 · 보고 시각)를 거둔다 — 거둘 때면 시계의 명령으로 걸고 받았나 · 까닭을 그 창에 적는다. 못 부른 고름은
+    """창의 고름 하나(이메일 보고 · 문서함 읽기 · 보고 시각)를 거둔다 — 거둘 때면 시계의 명령으로 걸고 받았나 · 까닭을 그 창에 적는다. 못 부른 고름은
     「해 본 때」를 적어 `press_kinds.SESSION_RETRY_S` 뒤에 다시 해 보고, 그 사이 시계 판이 받는다(나중의 말씀이 이긴다 — 두 길이 같은 자로 잰다).
     내는 것 — 기록에 남길 한 구절(거둔 것이 없으면 "")."""
     row = dict(E.stored(tab.read(), kind.key)).get("")
@@ -550,6 +552,76 @@ def collect_approvals(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Han
     return f"{kind.name} — {' · '.join(said)}" if said else ""
 
 
+# ── 메일 열기 ──────────────────────────────────────────────────────────────
+# 보고 창은 비서 쪽 Edge 에 뜨고, 보고가 끝나면 로그인이 사람의 평소 Edge 로 돌아가 그 Edge 의 메일 세션이 끊긴다. 그래서 손이 있으면 창은 링크를
+# 바로 열지 않고 누름을 남기고, 손이 메일 손의 open 으로 세션이 사는 Edge 에 연다. 손이 없거나 늦으면 창이 누를 때 쥔 탭을 링크로 보낸다(report.js)
+MAIL_OPENED, MAIL_FAILED = C.OPENED, "failed"
+MAIL_WORDS = {MAIL_OPENED: "메일을 열었습니다 — {where}", MAIL_FAILED: "메일을 못 열었습니다 — {why}"}
+
+
+def open_mail(folder: pathlib.Path, unid: str, press: dict):
+    """누른 메일 한 통을 메일 손의 open 으로 띄우기 시작한다 — 그 프로세스, 또는 바로 맺을 (끝, 말). 기다리지 않는다 — 창 곁의 손은 걸음마다
+    끝났나만 본다(`mail_done`). 누른 창의 보고 글에 링크로 선 메일만, 그 창이 지은 메일함 주소로 연다 — 창의 저장소는 file: 창끼리 하나라
+    거기 적힌 번호를 믿지 않는다."""
+    name = str(press.get("brief") or "")
+    got = S.page_brief(folder, name)
+    if got is None or unid not in mails_in(got[1]):
+        return MAIL_FAILED, MAIL_WORDS[MAIL_FAILED].format(why="누르신 메일을 그 보고 글에서 찾지 못했습니다")
+    box = window_mailbox(folder, name)
+    if box is None or not MAIL.is_file():
+        return MAIL_FAILED, MAIL_WORDS[MAIL_FAILED].format(why="메일함 주소나 메일 손이 없습니다")
+    try:
+        return subprocess.Popen(P.python_argv(MAIL, "--url", box, "open", unid, "--json"), **piped())
+    except OSError as exc:
+        return MAIL_FAILED, MAIL_WORDS[MAIL_FAILED].format(why=f"메일 손을 못 띄웠습니다({type(exc).__name__})")
+
+
+def mail_done(proc, started: float) -> tuple[str, str] | None:
+    """띄운 open 이 끝났으면 (끝, 말), 아직이면 None. `C.MAIL_OPEN_S` 를 넘기면 끊고 못 엶으로 맺는다(창이 쥔 탭을 링크로 보낸다)."""
+    if proc.poll() is None:
+        if time.monotonic() - started < C.MAIL_OPEN_S:
+            return None
+        proc.kill()
+        proc.communicate()
+        return MAIL_FAILED, MAIL_WORDS[MAIL_FAILED].format(why="시한 안에 끝나지 않았습니다")
+    answer = answer_of(proc.communicate()[0])
+    if proc.returncode == 0 and answer.get("where"):
+        return MAIL_OPENED, MAIL_WORDS[MAIL_OPENED].format(where=str(answer.get("said") or "").strip().split(" — ")[0])
+    return MAIL_FAILED, MAIL_WORDS[MAIL_FAILED].format(why=str(answer.get("said") or "메일 손이 답하지 않았습니다").strip().split(". 다음:")[0])
+
+
+def window_mailbox(folder: pathlib.Path, name: str) -> str | None:
+    """그 창 HTML 이 남긴 메일함 주소 — 창이 링크를 지은 그 주소다. 없거나 못 읽으면 None."""
+    try:
+        raw = S.read_bytes(folder / name)
+    except S.Unreadable:
+        return None
+    return mailbox_in(decode(raw)) if raw else None
+
+
+def collect_mails(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand") -> str:
+    """메일 링크 누름을 거둔다 — 거둘 때인 누름마다 맡고(창의 값이 그대로일 때만 — 한 누름은 한 번 연다) 메일 손을 띄워 두고, 띄워 둔 것
+    가운데 끝난 것의 끝을 그 창에 적는다(맡은 값 그대로일 때만). 결재 창 열기와 같은 꼴이다 — 여는 동안 다른 누름을 제때 맡는다. 내는 것 —
+    기록에 남길 한 구절(거둔 것이 없으면 "")."""
+    for unid, (raw, press) in E.cells(tab.read(), kind.key).items():
+        if kind.due(press) is None or press.get("taken") or unid in hand.mailing:
+            continue
+        taken = json.dumps({**press, "taken": T.stamp(T.seoul_now())}, ensure_ascii=False)
+        if not tab.swap(kind.key + unid, raw, taken):
+            continue
+        got = kind.job(folder, unid.upper(), press)
+        hand.mailing[unid] = (taken, got if isinstance(got, tuple) else None, None if isinstance(got, tuple) else got, time.monotonic())
+    said = []
+    for unid, (taken, end, proc, started) in list(hand.mailing.items()):
+        end = end or mail_done(proc, started)
+        if end is None:
+            continue
+        tab.swap(kind.key + unid, taken, json.dumps(kind.back(json.loads(taken), *end), ensure_ascii=False))
+        del hand.mailing[unid]
+        said.append(end[0])
+    return f"{kind.name} — {' · '.join(said)}" if said else ""
+
+
 # ── 누름 종류 표 ────────────────────────────────────────────────────────────
 
 @dataclass(frozen=True)
@@ -568,13 +640,15 @@ class Kind:
 
 ASK = Kind(M.ASK.name, M.ASK.key, M.ASK.due, open_ask, M.ASK.back, collect_ask)
 PUT = Kind(M.PUT.name, M.PUT.key, M.PUT.due, settle, M.PUT.back, collect_puts)
-AWAY = Kind(M.AWAY.name, M.AWAY.key, M.AWAY.due, run_away, M.AWAY.back, collect_said)
+AWAY = Kind(M.AWAY.name, M.AWAY.key, M.AWAY.due, functools.partial(run_switch, "away"), M.AWAY.back, collect_said)
+ECM = Kind(M.ECM.name, M.ECM.key, M.ECM.due, functools.partial(run_switch, "ecm"), M.ECM.back, collect_said)
 TIMES = Kind(M.TIMES.name, M.TIMES.key, M.TIMES.due, run_times, M.TIMES.back, collect_said)
 APPR = Kind(M.APPR.name, M.APPR.key, M.APPR.due, open_approval, M.APPR.back, collect_approvals)
-# 창 곁의 손이 걸음마다 거두는 차례 — 부탁이 맨 앞이다(사람이 VS Code 를 기다리고 있다). 결재 창 열기가 그다음이다(사람이 창을 기다린다). 맡길 일의 누름(`brief_const.RUN_PREFIX`)은 이 표에
+MAIL_LINK = Kind(M.MAIL.name, M.MAIL.key, M.MAIL.due, open_mail, M.MAIL.back, collect_mails)
+# 창 곁의 손이 걸음마다 거두는 차례 — 부탁이 맨 앞이다(사람이 VS Code 를 기다리고 있다). 메일 열기 · 결재 창 열기가 그다음이다(사람이 창을 기다린다). 맡길 일의 누름(`brief_const.RUN_PREFIX`)은 이 표에
 # 없다 — 누른 지 `brief_const.RUN_TAKE_S` 안에 맡아야 해서, 표의 줄이 오래 걸리는 동안(일정 손 · 시계의 명령 · VS Code 기다리기)에도
 # `Hand.tend` 가 맡는다(곁의 `runs.py`). 표의 줄은 한 걸음에 한 번 돈다
-KINDS = (ASK, APPR, PUT, AWAY, TIMES)
+KINDS = (ASK, MAIL_LINK, APPR, PUT, AWAY, ECM, TIMES)
 
 
 # ── 시계 판의 뒷받침 ────────────────────────────────────────────────────────
@@ -681,6 +755,7 @@ class Hand:
     def __init__(self, folder: pathlib.Path):
         self.folder, self.tab, self.beat, self.inside, self.stepped = folder, None, 0.0, False, 0.0
         self.opening: dict = {}                     # 띄워 둔 결재 창 열기 — 문서 id → (맡은 값, 끝 · 없으면 None, 프로세스, 띄운 때, 빌림)
+        self.mailing: dict = {}                     # 띄워 둔 메일 열기 — 메일 번호 → (맡은 값, 끝 · 없으면 None, 프로세스, 띄운 때)
         self.runs = R.Runs(folder, functools.partial(run_unattended, folder))
 
     def tend(self) -> None:

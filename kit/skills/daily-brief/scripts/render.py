@@ -21,7 +21,7 @@ import clock as T  # noqa: E402
 import prefs_file as P  # noqa: E402
 from render_base import DATELINE, MAIL_HOLE, MAIL_HREF_ATTR, MAIL_URL, NO_TIME_SAID, inline_walk, mail_url  # noqa: E402
 import records as R  # noqa: E402
-from brief_const import (APPR_OPEN_S, CUT_SCREENS, APPR_PREFIX, ASK_KEY, ASK_NO_VSCODE, ASK_OPEN_CEILING_S, ASK_TAKE_S, AWAY_KEY, CAL_PREFIX, DONE_PREFIX,  # noqa: E402
+from brief_const import (APPR_OPEN_S, MAIL_OPEN_S, MAIL_PREFIX, CUT_SCREENS, APPR_PREFIX, ASK_KEY, ASK_NO_VSCODE, ASK_OPEN_CEILING_S, ASK_TAKE_S, AWAY_KEY, CAL_PREFIX, DONE_PREFIX, ECM_KEY,  # noqa: E402
                          HAND_KEY, HAND_STALE_S, HHMM, RUN_PREFIX, RUN_TAKE_S, SEOUL_OFFSET, STATE_KEY, TASK_BAD,
                          TASK_PREFIX, TIMES_KEY, UNQUIET_PREFIX, VIA_EDGE, WEEKDAYS, CLOCK_EVERY_MIN, OPENED,
                          MARK_DONE, MARK_LATER, MARK_QUIET, MARK_OPEN, MARK_CLEAR, CARD_DOING, CARD_DONE, CARD_ASKED, CARD_FAILED, CARD_UNSURE,
@@ -51,8 +51,8 @@ PUT_CANCEL, TALK_GO = "넣기 취소", "대화로 열기"   # 기다리는 「�
 UNQUIET_GO, TIME_DROP = "다시 넣기", "빼기"      # 「보고에서 빼는 것」 줄의 단추 · 보고 시각 칩의 단추
 TICK_LABEL = "바로 맡길 일에 넣기"
 BOARD_TITLE = "바로 맡길 일"
-BAR_HINT = "무엇을 하는지는 아래 카드마다 적혀 있습니다 — 뺄 것은 이 목록이나 카드에서 표시를 푸시고, 다시 넣으실 것은 표시하세요. 표시한 일은 한 번에 맡깁니다 — 맨 아래에서도 맡기실 수 있습니다."
-END_HINT = "위 목록이나 카드에서 표시한 일입니다. 누르시면 한 번에 맡겨 카드에 적힌 그대로 위에서부터 차례로 하고, 하나 끝날 때마다 그 카드에 결과가 섭니다."
+BAR_HINT = ("무엇을 하는지는 아래 카드마다 적혀 있습니다 — 뺄 것은 이 목록이나 카드에서 표시를 푸시고, 다시 넣으실 것은 표시하세요. 표시한 일은 "
+            "한 번에 맡겨 위에서부터 차례로 하고, 하나 끝날 때마다 그 카드에 결과가 섭니다 — 맨 아래에서도 맡기실 수 있습니다.")
 LIST_OPEN, LIST_CLOSE = "목록 펴기", "목록 접기"
 ASK_SUGGEST_HINT = ("「{title}」 카드의 일입니다. 그대로 누르시면 이 말로, 치시면 치신 말로 VS Code 에 대화를 열어 입력 칸에 채워 둡니다 — "
                     "확인하시고 Enter 를 누르시면 비서가 시작합니다.")
@@ -61,7 +61,7 @@ MARK_DONE_SAID, MARK_LATER_SAID = "다음 보고부터 올리지 않습니다", 
 # 할 일의 줄에 서는 단추 — (표시의 값, 단추 글, 단추에 올리면 보이는 말). 「끝났다고 하신 것」의 줄에는 첫 것만 선다
 MARKS = ((MARK_DONE, "끝났음", f"끝난 일 — {MARK_DONE_SAID}"),
          (MARK_LATER, "내일 다시", f"오늘은 넘기고 {MARK_LATER_SAID}"),
-         (MARK_QUIET, "이런 건 빼기", "이 메일과 같은 곳 · 같은 꼴의 메일은 다음 보고부터 빼고 「이 보고가 본 데」에 수만 적습니다(아래 「보고 맞추기」에서 되돌립니다)"))
+         (MARK_QUIET, "이런 건 빼기", "이 메일과 같은 곳 · 같은 꼴의 메일은 다음 보고부터 빼고 「이 보고가 본 데」에 수만 적습니다(창 끝 「빼고 미룬 것」에서 되돌립니다)"))
 TICK_OFF = "이 창은 메일 비서의 Edge 밖에서 열려 누르신 것을 받지 않습니다 — 끝난 일 · 미룰 일은 대화에서 말씀해 주세요."
 # 부탁 칸도 서는 창의 같은 줄 — 부탁 칸의 줄(ASK_OFF)과 거의 같은 말이라 창의 스크립트가 이 한 줄만 세운다
 TICK_ASK_OFF = "이 창은 메일 비서의 Edge 밖에서 열려 누르신 것을 받지 않고, 여기서 부탁하실 수도 없습니다 — 끝난 일 · 미룰 일 · 부탁은 대화에서 말씀해 주세요."
@@ -71,9 +71,6 @@ TIMES_OFF = "사람 없는 보고가 걸려 있지 않습니다 — 대화에서
 TIMES_LOGIN = (" 첫 시각은 그 보고 앞에 한 번, 뒤 시각은 비서 쪽 사내 세션이 끊겨 있을 때만 비서가 스스로 로그인합니다 — 그러면 "
                f"{CUT_SCREENS}이 끊겨 거기서는 앱을 새로 못 띄웁니다 — 그 보고가 끝나면 곧 비서가 로그인을 평소 Edge 로 "
                "돌려드립니다.")
-# 비서가 사람 없이 로그인해 지은 보고의 머리에 서는 한 줄 — 무엇이 끊겼고 언제 돌려받나 · 그 전에 쓰려면 할 일
-SIGNED_NOTE = ("{at}에 비서가 사내 로그인을 새로 해 " + CUT_SCREENS + "이 끊겼습니다. "
-               "이 보고가 끝나면 곧 돌려드리고, 그 전에 쓰시려면 평소 Edge 에서 EP 에 다시 로그인하시면 됩니다.")
 
 
 
@@ -108,7 +105,7 @@ class Ink:
             return f'{label_html} <span class="unid">{unid}</span>'
         self.links += 1
         href = html.escape(mail_url(self.mailbox, unid), quote=True)
-        return f'<a href="{href}" target="_blank" rel="noopener noreferrer">{label_html}</a>'
+        return f'<a href="{href}" data-mail="{unid}" target="_blank" rel="noopener noreferrer">{label_html}</a>'
 
     def inline(self, text: str, links: bool = True) -> str:
         """줄 안 — 창의 겉(`WindowSkin`)으로. `links` 가 거짓이면 링크 · 표 없이 글만 짓는다(링크 글 속 · 왼쪽 목록 · 창의 이름)."""
@@ -208,14 +205,13 @@ def bad_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
 
 
 def talk_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
-    """「대화로 할 일」의 줄 — 줄 · 추천이면 그 표 · `ready`(이 PC 에 VS Code 의 Claude Code 가 있다)이면 숨은 무엇이 되나와 숨은 「대화로 열기」 — 창의 스크립트가 둘을 함께 꺼낸다.
-    `ready` 가 거짓이면 추천 표도 안 단다."""
+    """「대화로 할 일」의 줄 — 줄 · 추천이면 그 표 · `ready`(이 PC 에 VS Code 의 Claude Code 가 있다)이면 숨은 「대화로 열기」(창의 스크립트가 꺼낸다).
+    누르면 무엇이 되나는 창 머리의 부탁 칸이 한 번 말한다 — 카드마다 되풀이하지 않는다. `ready` 가 거짓이면 추천 표도 안 단다."""
     is_top = ready and shape == ROW_TALK_TOP
     tag = f'<span class="top-tag">{html.escape(TOP_TAG)}</span>' if is_top else ""
-    cons = f'<span class="todo-cons" hidden>{html.escape(t.cons)}</span>' if ready else ""   # 단추와 함께 선다 — 누를 것 없이 「누르시면」만 서지 않게
     go = f'<button type="button" class="put ghost talk-go" hidden>{TALK_GO}</button>' if ready else ""
     return (f'<div class="todo-row"{attr(talk=t.id, words=t.words(), line=t.line, top="1" if is_top else None)}>'
-            f'<span class="todo-what"><span class="kind talk">{t.kind}</span>「{html.escape(t.line)}」{tag}{cons}</span>{go}</div>'
+            f'<span class="todo-what"><span class="kind talk">{t.kind}</span>「{html.escape(t.line)}」{tag}</span>{go}</div>'
             '<p class="put-note" aria-live="polite"></p>')
 
 
@@ -461,7 +457,8 @@ def page_values() -> dict[str, object]:
     away_head, _, away_tail = AWAY_TO.partition("{address}")
     return dict(done_prefix=DONE_PREFIX, unid_hex=UNID_HEX, seoul_offset=SEOUL_OFFSET, via_edge=VIA_EDGE, times_key=TIMES_KEY,
                 unquiet_prefix=UNQUIET_PREFIX, state_key=STATE_KEY, cal_prefix=CAL_PREFIX, hand_key=HAND_KEY, away_key=AWAY_KEY,
-                ask_key=ASK_KEY, run_prefix=RUN_PREFIX, task_prefix=TASK_PREFIX, appr_prefix=APPR_PREFIX,
+                ask_key=ASK_KEY, ecm_key=ECM_KEY, run_prefix=RUN_PREFIX, task_prefix=TASK_PREFIX, appr_prefix=APPR_PREFIX, mail_prefix=MAIL_PREFIX,
+                mail_open_ms=(MAIL_OPEN_S + ASK_TAKE_S) * 1000,
                 hand_stale_ms=HAND_STALE_S * 1000, ask_take_ms=ASK_TAKE_S * 1000, run_take_ms=RUN_TAKE_S * 1000,
                 ask_open_ms=(ASK_OPEN_CEILING_S + ASK_TAKE_S) * 1000, appr_open_ms=(APPR_OPEN_S + ASK_TAKE_S) * 1000, clock_every_min=CLOCK_EVERY_MIN,
                 mark_done=MARK_DONE, mark_later=MARK_LATER, mark_quiet=MARK_QUIET, mark_open=MARK_OPEN, mark_clear=MARK_CLEAR,
@@ -470,7 +467,8 @@ def page_values() -> dict[str, object]:
                 press_done=PRESS_DONE, press_session=PRESS_SESSION, press_stopped=PRESS_STOPPED, press_nohand=PRESS_NOHAND,
                 press_noanswer=PRESS_NOANSWER, press_refused=PRESS_REFUSED, opened=OPENED, kind_teams=TEAMS.name, hhmm=HHMM.pattern,
                 mark_done_said=MARK_DONE_SAID, mark_later_said=MARK_LATER_SAID, talk_go=TALK_GO, unquiet_go=UNQUIET_GO,
-                time_drop=TIME_DROP, times_off=TIMES_OFF, away_off=AWAY_OFF, away_to_head=away_head, away_to_tail=away_tail, unread_tail=UNREAD_TAIL)
+                time_drop=TIME_DROP, times_off=TIMES_OFF, away_off=AWAY_OFF, away_to_head=away_head, away_to_tail=away_tail, ecm_on=ECM_ON, ecm_off=ECM_OFF,
+                switch_on=SWITCH_ON, switch_off=SWITCH_OFF, times_none_val=TIMES_NONE_VAL, asof_tail=ASOF_TAIL, unread_tail=UNREAD_TAIL)
 
 
 def page_script() -> tuple[str, str]:
@@ -480,24 +478,13 @@ def page_script() -> tuple[str, str]:
     return code, f"'sha256-{digest}'"
 
 
-def signed_note(signed: dict | None, now: dt.datetime) -> str:
-    """스캔이 세션 없이 스스로 로그인해 띄운 보고의 범위(`state["signed"]` — 로그인한 때 `at` 부터 그 보고가 글을 남길 수 있는 끝 `until` 까지)
-    안에서 짓는 창의 머리에 서는 한 줄. 범위 밖에 지은 창 · 적힌 범위가 없는 창에는 빈 글 — 로그인 없이 지은 보고는 그 줄을 안 든다."""
-    if not signed:
-        return ""
-    at, until = T.parse(signed["at"]), T.parse(signed["until"])
-    if not at <= now.astimezone() < until:
-        return ""
-    return f'<p class="signed-note" id="signed-note">{html.escape(SIGNED_NOTE.format(at=f"{at.astimezone():%H:%M}"))}</p>'
-
-
 def people_panel(ink: Ink) -> str:
     """사람별 — 같은 줄들을 사람으로 한 번 더 세운다: 나를 기다리는 분(`WAIT_ME`) · 내가 답을 기다리는 분(`WAIT_THEM`). 사람마다 그 일들로
-    가는 닻 링크다. 사람을 댄 줄이 없으면 빈 글 — 새로 읽는 것도 더하는 글도 없다."""
+    가는 닻 링크다. 사람이 선 쪽만 세운다(한쪽뿐이면 한 칸이 폭을 다 쓴다). 사람을 댄 줄이 없으면 빈 글 — 새로 읽는 것도 더하는 글도 없다."""
     if not ink.waits:
         return ""
     cols = []
-    for label, head, sub in ((WAIT_ME, "나를 기다리는 분", "그분께 내가 할 차례인 일"), (WAIT_THEM, "내가 기다리는 분", "그분의 답이 와야 나아가는 일")):
+    for label, head in ((WAIT_ME, "나를 기다리는 분"), (WAIT_THEM, "내가 기다리는 분")):
         people: dict[str, list[tuple[str, str, str]]] = {}     # 주소 → 그분의 일들 — 한 분은 한 줄이다
         names: dict[str, str] = {}                            # 주소 → 처음 적힌 이름
         for kind, address, name, anchor, title, over in ink.waits:
@@ -509,16 +496,17 @@ def people_panel(ink: Ink) -> str:
                        + " · ".join(f'<span class="item" data-anchor="{a}"><a href="#{a}">{html.escape(t)}</a>'
                                     + (f' <span class="pill over">{html.escape(o)}</span>' if o else "") + "</span>" for a, t, o in items)
                        + "</span></li>" for address, items in people.items())
-        cols.append(f'<div class="pcol"><h3>{head}</h3><p class="sub">{sub}</p>'
-                    + (f"<ul>{rows}</ul>" if rows else '<p class="none">없습니다</p>') + "</div>")
-    return '<div class="people" id="people" role="region" aria-label="사람별">' + "".join(cols) + "</div>"
+        if rows:
+            cols.append(f'<div class="pcol"><h3>{head}</h3><ul>{rows}</ul></div>')
+    one = " one" if len(cols) == 1 else ""
+    return f'<div class="people{one}" id="people" role="region" aria-label="사람별">' + "".join(cols) + "</div>"
 
 
 UNREAD_TAIL = "을(를) 지금 읽지 못했습니다 — 아래가 비어 보여도 비어 있는 것이 아닙니다. 잠시 뒤 창을 다시 여시면 보입니다."   # 창의 스크립트도 이 글을 받는다
 
 
 def unread_note(names: list[str]) -> str:
-    """못 읽은 파일이 있을 때 「보고 맞추기」 머리에 서는 한 줄 — 비어 보이는 칸이 비어 있는 것이 아니라고 말한다. 없으면 빈 글."""
+    """못 읽은 파일이 있을 때 「보고 맞추기」 메뉴 끝에 서는 한 줄 — 비어 보이는 칸이 비어 있는 것이 아니라고 말한다. 없으면 빈 글."""
     return " · ".join(names) + UNREAD_TAIL if names else ""
 
 
@@ -532,6 +520,14 @@ AWAY_TO = "받는 분 — 본인({address}) · 바꿀 수 없습니다"   # 켰�
 AWAY_OFF = "지금 꺼져 있습니다 — 받는 분은 본인뿐입니다(켜시면 주소록에서 본인 주소를 받습니다)"
 AWAY_NOTE = ("켜 두시면 사람 없이 지은 보고를 본인 메일로도 한 통씩 보내 드립니다 — 휴대폰 메일로 보실 수 있습니다. 대화에서 청하신 보고는 안 "
              "보냅니다. 메일에서는 누를 수 없어, 맡길 일 · 끝났음은 이 창에서 하십니다.")
+ECM_ON = "켜져 있습니다 — 중요한 일의 문서함 첨부를 열어 그 카드에 요지를 답니다"
+ECM_OFF = "꺼져 있습니다 — 문서함 첨부는 열지 않고 카드에 「대화에서 여실 것」으로 답니다"
+ECM_NOTE = ("켜 두시면 「오늘 정하실 것」 · 「답하실 것」 같은 일의 문서함 첨부를 읽습니다 — 여는 동안 문서 창이 잠깐 떴다 닫힙니다. "
+            "기밀 · 핵심기술 문서는 열지 않습니다.")
+SWITCH_ON, SWITCH_OFF = "켜짐", "꺼짐"          # 메뉴 머리의 지금 값 — 창의 스크립트도 이 낱말로 고쳐 쓴다
+TIMES_NONE_VAL = "안 걸림"
+ASOF_TAIL = " 기준입니다 — 그 뒤 대화에서 바꾸신 것은 메일 비서의 Edge 로 연 창에 바로 보입니다"   # 메뉴 끝 한 줄의 꼬리 — 창의 스크립트도 이 글을 받는다
+TIMES_NONE = "사람 없는 보고가 걸려 있을 때 고르십니다 — 대화에서 「보고 시각 걸어 줘」 하시면 겁니다"
 
 
 def away_to(away: dict) -> str:
@@ -541,14 +537,55 @@ def away_to(away: dict) -> str:
     return AWAY_OFF
 
 
-def away_part(away: dict) -> str:
-    """「자리 밖에서 보기」 칸 — 켜고 끄는 단추 하나와 받는 분 · 한 줄 설명. 단추는 처음엔 숨고 창의 스크립트가 거둘 수 있는 창에서만 꺼낸다 —
-    아닌 창은 지금 켜졌나만 보인다."""
-    on = "true" if away.get("on") else "false"
-    return ('<h3>자리 밖에서 보기</h3><div class="away">'
-            f'<button type="button" class="switch" id="away-switch" role="switch" aria-checked="{on}" hidden><span class="knob"></span>메일로도 받기</button>'
-            f'<span class="away-to" id="away-to">{html.escape(away_to(away))}</span></div>'
-            f'<p class="note">{html.escape(AWAY_NOTE)}</p><p class="note away-said" id="away-said" aria-live="polite"></p>')
+def switch_part(name: str, key: str, on: bool, label: str, now_line: str, note: str, ready: bool) -> str:
+    """메뉴의 스위치 칸 하나 — 메뉴 줄에 이름 · 지금 값 · 켜고 끄는 스위치가 서서 펴지 않고 바로 고른다. 펴면 켜 두면 무엇을 하나(설명)와 지금
+    모습 한 줄. 스위치는 처음엔 숨고 창의 스크립트가 거둘 수 있는 창에서만 꺼낸다 — 아닌 창은 지금 켜졌나만 보인다. 보고가 안 걸렸으면(`ready`
+    가 거짓) 스위치 대신 그렇다는 한 줄이 판에 선다 — 두 값은 시각표 파일의 칸이다."""
+    aria = "true" if on else "false"
+    switch = (f'<button type="button" class="switch mini" id="{key}-switch" role="switch" aria-checked="{aria}" aria-label="{html.escape(label, quote=True)}" '
+              'hidden><span class="knob"></span></button>' if ready else "")
+    now = f'<p class="note now" id="{key}-to">{html.escape(now_line)}</p>' if ready else f'<p class="note now">{html.escape(TIMES_NONE)}</p>'
+    return menu_item(key, name, SWITCH_ON if on else SWITCH_OFF,
+                     f'<p class="note what">{html.escape(note)}</p>{now}<p class="note said" id="{key}-said" aria-live="polite"></p>', switch)
+
+
+def menu_item(key: str, name: str, value: str, panel: str, control: str = "") -> str:
+    """메뉴의 칸 하나 — 펴는 머리(이름 · 지금 값 · 바로 고르는 칸 `control`)와 그 아래 판. 지금 값은 창의 스크립트가 고르신 대로 고쳐
+    쓴다(`menu-val`)."""
+    return (f'<details class="menu-item" id="menu-{key}"><summary><span class="menu-name">{name}</span>'
+            f'<span class="menu-val" id="{key}-val">{html.escape(value)}</span>{control}</summary><div class="menu-panel">{panel}</div></details>')
+
+
+def times_part(times: list[str] | None) -> str:
+    """메뉴의 「보고 시각」 칸 — 걸린 시각 칩(빼기) · 더할 시각 · 「이대로 바꾸기」와 한 줄 설명. 고르는 칸은 처음엔 숨는다. 안 걸렸으면 그렇다는 한 줄."""
+    if times is None:
+        return menu_item("times", "보고 시각", TIMES_NONE_VAL, f'<p class="pref-none" id="times-none">{TIMES_OFF}.</p>')
+    chips = "".join(f'<span class="chip" data-time="{t}">{t}<button type="button" class="chip-x" data-drop="{t}" hidden '
+                    f'aria-label="{t} {TIME_DROP}">{TIME_DROP}</button></span>' for t in times)
+    return menu_item("times", "보고 시각", " · ".join(times),
+                     f'<div class="chips" id="times" data-times="{" ".join(times)}">{chips}'
+                     '<span class="add-time" hidden><input type="time" id="time-new" aria-label="더할 시각"><button type="button" class="btn ghost" '
+                     'id="time-add">더하기</button></span><button type="button" class="btn" id="times-save" hidden>이대로 바꾸기</button></div>'
+                     f'<p class="note">시각마다 다음 시각까지 사내 로그인을 기다려 한 번 띄웁니다.{TIMES_LOGIN}</p>'
+                     '<p class="note said" id="times-said" aria-live="polite"></p>')
+
+
+def menu_panel(state: dict, ink: Ink) -> str:
+    """사이드바 하단의 「보고 맞추기」 메뉴 — 보고 시각 · 이메일 보고 · 문서함 읽기. 지금 모습(`data-state`)과 메일 링크의 틀을 함께 든다(창의
+    스크립트가 읽는다). 거둘 수 없는 창에는 고를 수 없다는 한 줄이 선다 — 창의 스크립트가 거둘 수 있는 창에서 숨긴다."""
+    times = state["times"] or None
+    ready = times is not None
+    href = html.escape(MAIL_URL.format(mailbox=ink.mailbox, unid=MAIL_HOLE), quote=True) if ink.mailbox else ""
+    asof = f"{now_words(state['at'])}{ASOF_TAIL}"
+    ecm = state["ecm"]
+    return (f'<nav class="menu" id="prefs" aria-label="보고 맞추기" data-state="{html.escape(json.dumps(state, ensure_ascii=False), quote=True)}" '
+            f'{MAIL_HREF_ATTR}="{href}"><p class="menu-title">보고 맞추기</p>'
+            + times_part(times)
+            + switch_part("이메일 보고", "away", bool(state["away"]["on"]), "메일로도 받기", away_to(state["away"]), AWAY_NOTE, ready)
+            + switch_part("문서함 읽기", "ecm", bool(ecm["on"]), "문서함 첨부 읽기", ECM_ON if ecm["on"] else ECM_OFF, ECM_NOTE, ready)
+            + f'<p class="menu-note" id="prefs-asof">{html.escape(asof)}</p>'
+            + f'<p class="menu-note no" id="prefs-unread"{"" if state["unread"] else " hidden"}>{html.escape(unread_note(state["unread"]))}</p>'
+            + '<p class="menu-note tick-off" id="prefs-off">이 창에서는 고르실 수 없습니다 — 대화에서 말씀해 주세요.</p></nav>')
 
 
 def ask_panel(ready: bool, top: Task | None = None) -> str:
@@ -605,60 +642,41 @@ def board_panel(ink: Ink) -> str:
 
 
 def board_end(ink: Ink) -> str:
-    """마지막 카드 뒤의 같은 누름 — 카드를 다 읽은 자리에서 맡긴다. 셈 · 단추 · 상태는 머리 칸 아래 막대와 한 몸이고, 뺀 것을 이름으로 댄다."""
+    """마지막 카드 뒤의 같은 누름 — 카드를 다 읽은 자리에서 맡긴다. 셈 · 단추 · 상태는 머리 칸 아래 막대와 한 몸이고, 뺀 것을 이름으로 댄다.
+    설명은 머리 칸 아래 막대가 한 번 든다."""
     if not ink.tasks:
         return ""
     return (f'<div class="board end" role="region" aria-label="{BOARD_TITLE} — 맨 아래" hidden>{board_bar(True)}'
-            f'<p class="bar-hint">{html.escape(END_HINT)}</p><p class="board-said" aria-live="polite" hidden></p>'
-            '<p class="end-left" hidden></p></div>')
+            '<p class="board-said" aria-live="polite" hidden></p><p class="end-left" hidden></p></div>')
 
 
-def prefs_panel(state: dict, prefs: P.Prefs, ink: Ink) -> str:
-    """보고 맞추기 — 보고 시각(고르시면 스캔이 받아 건다) · 보고에서 빼는 것(「다시 넣기」) · 내일 다시 볼 것. 고르는 칸은 처음엔 숨고
-    창의 스크립트가 표시를 거둘 수 있는 창에서만 꺼낸다 — 아닌 창은 지금 값만 보인다."""
-    times = state["times"] or None
-    if times is None:
-        when = f'<p class="pref-none" id="times-none">{TIMES_OFF}.</p>'
-    else:
-        chips = "".join(f'<span class="chip" data-time="{t}">{t}<button type="button" class="chip-x" data-drop="{t}" hidden '
-                        f'aria-label="{t} {TIME_DROP}">{TIME_DROP}</button></span>' for t in times)
-        when = (f'<div class="chips" id="times" data-times="{" ".join(times)}">{chips}'
-                '<span class="add-time" hidden><input type="time" id="time-new" aria-label="더할 시각"><button type="button" class="btn ghost" '
-                'id="time-add">더하기</button></span><button type="button" class="btn" id="times-save" hidden>이대로 바꾸기</button></div>'
-                f'<p class="note">시각마다 다음 시각까지 사내 로그인을 기다려 한 번 띄웁니다.{TIMES_LOGIN}</p>'
-                '<p class="note times-said" id="times-said" aria-live="polite"></p>' + away_part(state["away"]))
+def kept_panel(prefs: P.Prefs, ink: Ink) -> str:
+    """창 끝의 「빼고 미룬 것」 — 보고에서 빼는 것(「다시 넣기」) · 내일 다시 볼 것. 고르는 단추는 처음엔 숨고 창의 스크립트가 표시를 거둘 수 있는
+    창에서만 꺼낸다. 보고 시각 · 스위치는 사이드바 하단 메뉴가 든다(`menu_panel`)."""
     quiet = "".join(f'<li data-key="{P.key(line)}"><span>{ink.inline(line[2:])}</span><button type="button" class="undo" '
                     f'data-key="{P.key(line)}" hidden>{UNQUIET_GO}</button><span class="undo-note" aria-live="polite"></span></li>'
                     for line in prefs.quiet)
     later = "".join(f'<li data-key="{P.key(line)}"><span>{ink.inline(line[2:])}</span></li>' for line in prefs.later)
-    href = html.escape(MAIL_URL.format(mailbox=ink.mailbox, unid=MAIL_HOLE), quote=True) if ink.mailbox else ""
-    asof = f"{now_words(state['at'])} 기준입니다 — 그 뒤 대화에서 바꾸신 것은 메일 비서의 Edge 로 연 창에 바로 보입니다"
-    return (f'<aside class="prefs" id="prefs" aria-labelledby="h-prefs" data-state="{html.escape(json.dumps(state, ensure_ascii=False), quote=True)}" '
-            f'{MAIL_HREF_ATTR}="{href}"><h2 id="h-prefs">보고 맞추기</h2>'
-            '<p class="hint" id="prefs-hint" hidden>여기서 고르신 것은 비서가 받아 다음 보고부터 따릅니다. 대화에서 말씀하셔도 같습니다.</p>'
-            f'<p class="note" id="prefs-asof">{html.escape(asof)}</p>'
-            + f'<p class="note no" id="prefs-unread"{"" if state["unread"] else " hidden"}>{html.escape(unread_note(state["unread"]))}</p>'
-            + f'<h3>보고 시각</h3>{when}'
+    return ('<aside class="prefs" id="kept" aria-labelledby="h-kept"><h2 id="h-kept">빼고 미룬 것</h2>'
             f'<details class="fold"><summary><h3>보고에서 빼는 것</h3></summary><ul class="pref-list" id="quiet-list">{quiet}</ul>'
             + f'<p class="pref-none" id="quiet-none"{" hidden" if quiet else ""}>없습니다</p></details>'
-            + f'<h3 id="later-head"{"" if later else " hidden"}>내일 다시 볼 것</h3><ul class="pref-list" id="later-list">{later}</ul>'
-            + '<p class="tick-off" id="prefs-off">이 창에서는 고르실 수 없습니다 — 대화에서 말씀해 주세요.</p></aside>')
+            + f'<h3 id="later-head"{"" if later else " hidden"}>내일 다시 볼 것</h3><ul class="pref-list" id="later-list">{later}</ul></aside>')
 
 
 def build(rep: Report, ink: Ink, now: dt.datetime, state: dict, prefs: P.Prefs, ready: bool) -> tuple[str, int, int]:
-    """틀에 채운 HTML · 절 수 · 줄 수 — 맡길 일 미리 가르기 → 머리 → 절 → 머리 아래 패널 → 왼쪽 목록 → 끝의 막대 · 보고 맞추기 → 틀 채우기.
-    `state` 는 창이 보이는 지금 모습(`state.state_of` — 그 `signed` 가 머리의 한 줄을 정한다), `prefs` 는 보고 맞춤, `ready` 는 이 PC 에 VS Code 의 Claude Code 가 있나(`asks.ready`)
+    """틀에 채운 HTML · 절 수 · 줄 수 — 맡길 일 미리 가르기 → 머리 → 절 → 머리 아래 패널 → 왼쪽 목록 → 끝의 막대 · 빼고 미룬 것 → 사이드바 하단 메뉴
+    「보고 맞추기」와 틀 채우기. `state` 는 창이 보이는 지금 모습(`state.state_of` — 메뉴가 보인다), `prefs` 는 보고 맞춤, `ready` 는 이 PC 에 VS Code 의 Claude Code 가 있나(`asks.ready`)
     — 그리기는 사용자 폴더 · 이 PC 를 읽지 않는다."""
     ink.ready = ready
     top = sort_tasks(rep, ink)
     toc: list[str] = []
-    hero, head_lines = head_part(rep, ink, now, toc, state["signed"])
+    hero, head_lines = head_part(rep, ink, now, toc)
     sections, records_at, body_lines = section_parts(rep, ink, toc)
     people = people_panel(ink)
     hero += head_panels(ink, top, people)
     side_list(toc, ink, people)
-    tail_parts(sections, records_at, ink, state, prefs, toc)
-    return filled(rep.title or "", ink, toc, hero, sections), len(sections) - 2, head_lines + body_lines
+    tail_parts(sections, records_at, ink, prefs, toc)
+    return filled(rep.title or "", ink, toc, menu_panel(state, ink), hero, sections), len(sections) - 2, head_lines + body_lines
 
 
 def sort_tasks(rep: Report, ink: Ink) -> Task | None:
@@ -675,8 +693,8 @@ def sort_tasks(rep: Report, ink: Ink) -> Task | None:
     return top
 
 
-def head_part(rep: Report, ink: Ink, now: dt.datetime, toc: list[str], signed: dict | None) -> tuple[list[str], int]:
-    """창 머리 — 제목 · 머리글(첫 문단) · 지은 때 · 스스로 로그인해 지은 보고의 한 줄(`signed` 의 범위 안일 때만) · 제목 밑 덩이 — 와 그 덩이의
+def head_part(rep: Report, ink: Ink, now: dt.datetime, toc: list[str]) -> tuple[list[str], int]:
+    """창 머리 — 제목 · 머리글(첫 문단) · 지은 때 · 제목 밑 덩이 — 와 그 덩이의
     줄 수. 지은 때는 창의 스크립트가 이보다 먼저 거둔 표시를 이 창에서 안 쓰는 기준이다(report.js)."""
     head_blocks = list(rep.sections[0].blocks)
     hero = [f"<h1>{ink.inline(rep.title or '')}</h1>"]
@@ -684,7 +702,6 @@ def head_part(rep: Report, ink: Ink, now: dt.datetime, toc: list[str], signed: d
         hero.append(f'<p class="lede">{ink.inline(" ".join(head_blocks.pop(0).lines))}</p>')
     made = T.stamp(now.astimezone())
     hero.append(f'<p class="dateline" data-made="{made}">{DATELINE.format(now, WEEKDAYS[now.weekday()], now)}</p>')
-    hero += [note for note in [signed_note(signed, now)] if note]
     hero.append(render_blocks(head_blocks, ink, "s0", toc, head=True))
     return hero, sum(len(b.lines) for b in head_blocks if b.kind == "list")
 
@@ -726,21 +743,22 @@ def side_list(toc: list[str], ink: Ink, people: str) -> None:
                    f'<li><a href="#board">{BOARD_TITLE} {len(ink.tasks)}</a></li>')
 
 
-def tail_parts(sections: list[str], records_at: int | None, ink: Ink, state: dict, prefs: P.Prefs, toc: list[str]) -> None:
-    """끝의 덩이 — 맨 아래의 「바로 맡길 일」은 기록 절 앞(없으면 끝), 「보고 맞추기」는 맨 끝에 — 와 그 목록 줄(`sections` · `toc` 를 고친다)."""
+def tail_parts(sections: list[str], records_at: int | None, ink: Ink, prefs: P.Prefs, toc: list[str]) -> None:
+    """끝의 덩이 — 맨 아래의 「바로 맡길 일」은 기록 절 앞(없으면 끝), 「빼고 미룬 것」은 맨 끝에 — 와 그 목록 줄(`sections` · `toc` 를 고친다)."""
     sections.insert(len(sections) if records_at is None else records_at, board_end(ink))
-    sections.append(prefs_panel(state, prefs, ink))
-    toc.append('<li><a href="#prefs">보고 맞추기</a></li>')
+    sections.append(kept_panel(prefs, ink))
+    toc.append('<li><a href="#kept">빼고 미룬 것</a></li>')
 
 
-def filled(title: str, ink: Ink, toc: list[str], hero: list[str], sections: list[str]) -> str:
-    """틀(`assets/report.html`)에 창의 이름 · 왼쪽 목록 · 머리 · 절 · 스크립트와 그 CSP 해시를 채운 HTML."""
+def filled(title: str, ink: Ink, toc: list[str], menu: str, hero: list[str], sections: list[str]) -> str:
+    """틀(`assets/report.html`)에 창의 이름 · 왼쪽 목록 · 그 아래 메뉴 · 머리 · 절 · 스크립트와 그 CSP 해시를 채운 HTML."""
     template = string.Template(TEMPLATE.read_text(encoding="utf-8"))
     code, script_hash = page_script()
     return template.substitute(
         page_title=html.escape(plain(title), quote=True),
         side_title=ink.inline(title, links=False),
         toc="\n".join(toc),
+        menu=menu,
         hero="\n".join(hero),
         sections="\n".join(sections),
         script=code,
