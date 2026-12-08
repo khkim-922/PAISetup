@@ -7,16 +7,18 @@
 #   한다: 한 자리라도 쓰는 중이면 아무것도 안 옮기고 그렇다고 말한다 — 다음 설치(로그온 · 밤 자동 실행)가 다시 옮긴다.
 # 옛 자리에는 새 자리를 가리키는 이음(junction)을 남긴다 — 옛 절대 경로를 든 것(설치 전에 뜬 세션 · 앱의 환경, 걸린 작업의 명령줄, 열린
 #   보고 창, 파일 안에 적힌 경로)이 옮긴 뒤에도 같은 데이터에 닿는다. 데이터는 D 에 있어 C 는 더 안 준다.
-# 받는 것 — `$inside`(자리 갈래) · 뿌리의 이름과 자리(`$DataRootVar` · `$DataRootDrive` · `$DataRootLeaf` — `install/tables.ps1`, 걷어내기 표와
-#   함께 쓴다) · 홈 표(`$FreeSkillHomes` — `Get-SecretaryHome`) · `$ClockEntry` · `$Uninstalling` · `$Fails`. 부르는 자리는 「설정 저장소」 걸음 끝,
-#   메일 비서 작업 다시 겨누기 앞이다 — 다시 거는 시계와 옮긴 뒤 읽어 보는 명령은 이번 판이 홈에 놓은 사본이어야 한다.
+#   옛 데이터가 없던 자리에도 이음을 세운다 — 뿌리를 심기 전에 뜬 프로세스가 옛 자리에 새로 쓰면 기록이 둘로 갈린다.
+# 받는 것 — `$inside`(자리 갈래) · 뿌리의 이름과 자리 · 비서 작업 폴더와 시계 작업 이름(`$DataRootVar` · `$DataRootDrive` · `$DataRootLeaf` ·
+#   `$SecretaryTaskPath` · `$ClockTaskLeaf` — `install/tables.ps1`, 걷어내기 표와 함께 쓴다) · 홈 표(`$FreeSkillHomes` — `Get-SecretaryHome`) ·
+#   `$ClockEntry` · `$ScanEntry`(`mail-tasks.ps1`) · `$Uninstalling` · `$Fails`. 부르는 자리는 「설정 저장소」 걸음 끝, 메일 비서 작업 다시 겨누기
+#   앞이다 — 다시 거는 시계와 옮긴 뒤 읽어 보는 명령은 이번 판이 홈에 놓은 사본이어야 한다.
 
 # 옮기는 동안 옛 자리의 이름 — 같은 볼륨 안의 이름 바꾸기라 한 번에 서고, 그 안의 파일을 쥔 프로세스가 있으면 거절된다
 $DataMovingTail    = '.paisetup-moving'
-$SecretaryTaskPath = '\mail-secretary\'
-$ClockTaskLeaf     = 'daily-brief'
+# 옮기느라 끈 비서 작업의 기록 — 뿌리 아래 파일. 설치가 옮기다 꺼지면(로그오프 · 끄기) 다음 설치가 이 기록대로 다시 켠다 — 안 그러면 꺼진
+#   작업을 사람이 끈 것으로 읽어 아침 보고가 다시 안 돈다
+$DataTasksOffLeaf  = '.paisetup-tasks-off'
 $LedgerEntry       = 'bi-matrix-data\scripts\bim.py'
-$ScanEntry         = 'mailbox-scan\scripts\scan.py'
 # 데이터 자리를 쓰는 스킬 — 이 스킬의 스크립트를 명령줄에 든 프로세스가 돌면 옮기지 않는다
 $DataSkillDirs     = @('bi-matrix-data', 'mailbox-scan', 'mailbox-tidy', 'mailbox-work', 'daily-brief', 'company-work',
                        'ep-login', 'company-mail', 'company-regulation', 'company-board')
@@ -89,9 +91,15 @@ function Test-UnderPlace([string]$Path, [hashtable]$P) {
 
 # ── 바깥에 닿는 손 — 드라이브 · 프로세스 목록 · 작업 스케줄러 · 시계 다시 걸기 · 스킬의 읽기 ──
 
-# 그 자리가 이 PC 의 고정 드라이브로 서 있나(꽂은 USB · 망 드라이브 · 빈 광학 드라이브는 아니다).
+# 그 자리가 이 PC 의 고정 드라이브로 서 있나(망 드라이브 · 빈 광학 드라이브 · USB 로 꽂은 디스크는 아니다 — 외장 USB 디스크도 「고정」으로
+#   보여 디스크의 연결 꼴까지 묻는다). 못 물으면 아니라고 본다.
 function Test-FixedDrive([string]$Root) {
-  try { $d = New-Object IO.DriveInfo $Root; return ($d.DriveType -eq [IO.DriveType]::Fixed -and $d.IsReady) } catch { return $false }
+  try {
+    $d = New-Object IO.DriveInfo $Root
+    if ($d.DriveType -ne [IO.DriveType]::Fixed -or -not $d.IsReady) { return $false }
+    $bus = (Get-Partition -DriveLetter $d.Name[0] -ErrorAction Stop | Get-Disk -ErrorAction Stop).BusType
+    return ("$bus" -and "$bus" -ne 'USB')
+  } catch { return $false }
 }
 
 # 이 PC 의 프로세스 — 이름 · 번호 · 명령줄(남의 프로세스는 명령줄이 비어 온다). 못 읽으면 던진다.
@@ -167,12 +175,13 @@ function Find-ClockOnPlace($Tasks, [hashtable]$P) {
 }
 
 # 옛 사본 → 새 자리 — robocopy(긴 경로 · 시각을 지킨다). 새 자리에 더 새 파일이 있으면 두고(`/XO` — 이음을 지나 먼저 쓴 것), 사본 안의
-#   이음은 안 따라간다(`/XJ`). 복사 뒤 같은 명령을 목록 꼴(`/L`)로 다시 물어 옮길 것이 하나도 안 남았을 때만 $true.
+#   이음은 안 따라간다(`/XJ`). 복사 뒤 같은 명령을 목록 꼴(`/L`)로 다시 물어 옮길 것이 하나도 안 남았을 때만 $true — 새 자리에만 있는
+#   파일(`/XX` — 이음을 지나 스킬이 새로 쓴 것)은 목록에 안 세운다.
 function Copy-DataPlace([string]$From, [string]$To) {
   $common = @($From, $To, '/E', '/XO', '/XJ', '/R:2', '/W:1', '/NP', '/NJH', '/NJS', '/NDL')
   & robocopy @common '/COPY:DAT' '/DCOPY:T' | Out-Null
   if ($LASTEXITCODE -ge 8) { return $false }
-  $left = @(& robocopy @common '/L' '/NC' '/NS' '/FP' | Where-Object { "$_".Trim() })
+  $left = @(& robocopy @common '/L' '/XX' '/NC' '/NS' '/FP' | Where-Object { "$_".Trim() })
   return ($LASTEXITCODE -lt 8 -and -not $left.Count)
 }
 
@@ -264,8 +273,12 @@ function Move-DataRoot($Places, [string]$Root) {
   if ($clock -and ($py -ne 'yes' -or -not $clockHome)) { & $wait "일일 보고 시계를 새 자리로 다시 걸 입구(python · $ClockEntry)가 없음"; return $false }
   $clockOn = [bool]($clock -and $clock.Enabled)   # 끄기 전에 적는다 — 다시 건 시계는 켜진 채 서서, 사람이 꺼 둔 시계면 다시 끈다
   $off = New-Object System.Collections.Generic.List[object]
+  $offFile = [IO.Path]::Combine($Root, $DataTasksOffLeaf)
   try {
-    foreach ($t in @($tasks | Where-Object { $_.Enabled })) { Set-SecretaryTaskOn $t.Name $false; $off.Add($t) }
+    $toOff = @($tasks | Where-Object { $_.Enabled })
+    New-Item -ItemType Directory -Path $Root -Force -ErrorAction Stop | Out-Null
+    [IO.File]::WriteAllLines($offFile, [string[]]@($toOff | ForEach-Object { $_.Name }))
+    foreach ($t in $toOff) { Set-SecretaryTaskOn $t.Name $false; $off.Add($t) }
     $busy = if ($moving.Count) { Get-DataBusy $moving } else { '' }
     if ($busy) { & $wait $busy; return $false }
     $before = if ($py -eq 'yes') { Read-DataSkills } else { @{} }
@@ -298,22 +311,49 @@ function Move-DataRoot($Places, [string]$Root) {
     Write-Host "  ! 데이터 자리 — $(Say-Why $_)" -ForegroundColor Red
     $script:Fails.Add('데이터 자리'); return $false
   } finally {
-    foreach ($t in $off) {
-      try { Set-SecretaryTaskOn $t.Name $true }
-      catch { Write-Host "  ! 데이터 자리 — 예약 작업 $SecretaryTaskPath$($t.Name) 을 다시 켜지 못함: $(Say-Why $_)" -ForegroundColor Red; $script:Fails.Add("데이터 자리 ($($t.Name) 다시 켜기)") }
+    $names = foreach ($t in $off) { $t.Name }
+    if (Restore-TasksOff $names) { Remove-Item -LiteralPath $offFile -Force -ErrorAction SilentlyContinue }
+  }
+}
+
+# 끈 비서 작업을 다시 켠다 — 받는 것: 작업 이름들. 못 켠 작업은 빨간 줄과 `$Fails` 다. 내는 것: 다 켰나(그래야 부르는 쪽이 끈 기록을 지운다).
+function Restore-TasksOff([string[]]$Names) {
+  $all = $true
+  foreach ($n in @($Names | Where-Object { $_ })) {
+    try { Set-SecretaryTaskOn $n $true }
+    catch {
+      Write-Host "  ! 데이터 자리 — 예약 작업 $SecretaryTaskPath$n 을 다시 켜지 못함: $(Say-Why $_)" -ForegroundColor Red
+      $script:Fails.Add("데이터 자리 ($n 다시 켜기)"); $all = $false
     }
+  }
+  return $all
+}
+
+# 옛 데이터가 없던 자리(`none`)에 새 자리를 짓고 옛 자리에 그리로 가는 이음을 세운다 — 뿌리를 심기 전에 뜬 프로세스가 옛 자리에 새로
+#   써도 새 자리에 쌓인다. 못 세운 자리는 노란 줄이다(다음 설치가 다시 세운다).
+function Join-EmptyPlaces($Places) {
+  foreach ($p in @($Places | Where-Object { $_.State -eq 'none' })) {
+    try {
+      New-Item -ItemType Directory -Path $p.New -Force -ErrorAction Stop | Out-Null
+      New-Item -ItemType Junction -Path $p.Old -Target $p.New -ErrorAction Stop | Out-Null
+    } catch { Write-Host "  ! 데이터 자리 — $($p.Old) 에 새 자리로 가는 이음을 못 세움: $(Say-Why $_)" -ForegroundColor Yellow }
   }
 }
 
 # 걸음 — 데이터 뿌리를 정해 옮기고 심는다(이 파일 머리말). 사외 · 고정 D 가 없는 사내 · 사람이 다른 뿌리를 둔 PC 는 그대로 두고 한 줄 남긴다.
-#   옛 자리와 새 자리에 다 데이터가 있는 자리가 있으면 아무것도 안 옮기고 그 자리를 댄다. 옮길 것이 없으면 뿌리만 심는다.
-#   걷어내기에서는 안 돈다 — 옮긴 데이터와 이음은 사람의 것이라 남기고, 뿌리 값은 걷어내기의 마지막 정리가 걷는다.
+#   지난 설치가 옮기다 꺼져 끈 비서 작업이 남았으면 먼저 다시 켠다. 옛 자리와 새 자리에 다 데이터가 있는 자리가 있으면 아무것도 안 옮기고
+#   그 자리를 댄다. 옛 데이터가 없는 자리에는 이음만 세우고, 옮길 것이 없으면 뿌리만 심는다.
+#   걷어내기에서는 안 돈다 — 옮긴 데이터 · 이음 · 뿌리 값은 사람의 데이터와 그 자리라 남긴다.
 function Sync-DataRoot {
   if ($Uninstalling) { return }
   $have = [Environment]::GetEnvironmentVariable($DataRootVar, 'User')
   if (-not $inside) { Write-Host "  데이터 자리 — 사외 PC 라 지금 자리 그대로$(if ($have) { " ($DataRootVar = $have)" })"; return }
   if (-not (Test-FixedDrive $DataRootDrive)) { Write-Host "  데이터 자리 — 고정 D 드라이브가 없어 지금 자리(%LOCALAPPDATA% · 홈 폴더) 그대로"; return }
   $root = [IO.Path]::Combine($DataRootDrive, $DataRootLeaf)
+  $offFile = [IO.Path]::Combine($root, $DataTasksOffLeaf)
+  if (Test-Path -LiteralPath $offFile) {
+    if (Restore-TasksOff @(Get-Content -LiteralPath $offFile -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $offFile -Force -ErrorAction SilentlyContinue }
+  }
   if ($have -and -not (Test-SamePath $have $root)) { Write-Host "  데이터 자리 — 사람이 정한 $DataRootVar 그대로 ($have)"; return }
   $places = @(Get-DataPlaces $root)
   $clash = @($places | Where-Object { $_.State -eq 'clash' })
@@ -321,12 +361,13 @@ function Sync-DataRoot {
     Write-Host "  ! 데이터 자리 — 옮기지 않음: 옛 자리와 새 자리가 엇갈림($(@($clash | ForEach-Object { "$($_.Old) · $($_.New)" }) -join ' / ')) · 남길 쪽을 정해 다른 쪽을 치우면 다음 설치가 옮김" -ForegroundColor Yellow
     return
   }
+  Join-EmptyPlaces $places
   $todo = @($places | Where-Object { $_.State -in 'move', 'finish' })
   if ($todo.Count) { if (-not (Move-DataRoot $places $root)) { return } }
   elseif (-not $have) { Plant-Var $DataRootVar $root }
   else { Set-Item -Path "Env:$DataRootVar" -Value $have }
   $say = { param($s) @($places | Where-Object { $_.State -eq $s } | ForEach-Object { $_.Name }) -join ' · ' }
-  $parts = @(@{ S = 'move'; W = '옮김' }, @{ S = 'done'; W = '이미 옮김' }, @{ S = 'kept'; W = '사람이 정한 자리 그대로' }) |
+  $parts = @(@{ S = 'move'; W = '옮김' }, @{ S = 'done'; W = '이미 옮김' }, @{ S = 'none'; W = '빈 자리 이음' }, @{ S = 'kept'; W = '사람이 정한 자리 그대로' }) |
            ForEach-Object { $n = & $say $_.S; if ($n) { "$($_.W): $n" } }
   Write-Host "  데이터 자리 — $root$(if ($parts) { " ($($parts -join ' / '))" })" -ForegroundColor Green
 }

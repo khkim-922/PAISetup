@@ -61,7 +61,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 | Python · Git · Node.js | 다른 작업에도 쓰는 기본 도구입니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | VC++ 런타임 | 다른 프로그램도 사용합니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | PATH · PowerShell · winget 설정 | PATH 의 npm · pip 폴더, PowerShell 실행 정책, winget 설정은 다른 프로그램이 넣었을 수도 있어 그대로 둡니다 — 되돌리려면 UNINSTALL.md 를 보세요 | [사용자 PATH 의 두 줄](#사용자-path-의-두-줄) · [PowerShell 의 스크립트 실행](#powershell-의-스크립트-실행) · [winget 다운로드 방식](#winget-다운로드-방식) |
-| 회사 스킬이 D 드라이브에 둔 데이터 | SAP 원장 · 로그인 창 프로필 · 캐시는 내 데이터라 그대로 둡니다 — PC 를 넘길 때는 UNINSTALL.md 대로 지우세요 | [회사 스킬이 D 드라이브에 둔 데이터](#회사-스킬이-d-드라이브에-둔-데이터) |
+| 회사 스킬이 D 드라이브에 둔 데이터 | SAP 원장 · 로그인 창 프로필 · 캐시와 그 자리 값(PAISETUP_DATA_ROOT)은 내 데이터라 그대로 둡니다 — PC 를 넘길 때는 UNINSTALL.md 대로 지우세요 | [회사 스킬이 D 드라이브에 둔 데이터](#회사-스킬이-d-드라이브에-둔-데이터) |
 | Word 의 PDF 변환 설정 | 설치가 바꿨는지 알 수 없어 그대로 둡니다 — 되돌리려면 UNINSTALL.md 를 보세요 | [워드의 PDF 변환 안내](#워드의-pdf-변환-안내) |
 | ~/repos 의 저장소와 폴더 신뢰 설정 | 내 작업물입니다 | [남겨도 되는 것](#남겨도-되는-것) |
 
@@ -146,16 +146,17 @@ Unregister-ScheduledTask -TaskPath '\mail-secretary\' -TaskName daily-brief -Con
 환경변수 `PAISETUP_DATA_ROOT` 를 심는다 — SAP 원장(`bi-matrix`) · 메일 비서(`mail-secretary`) · 로그인 창의 Edge 프로필(`ep-login`) · 메일
 조직도 캐시(`company-mail`) · 사규 목록(`company-regulation`) · 게시판 나무(`company-board`). 옛 자리(`%LOCALAPPDATA%\bi-matrix` ·
 `%LOCALAPPDATA%\mail-secretary` · `%LOCALAPPDATA%\ep-login` · `~\.company-mail` · `~\.company-regulation` · `~\.company-board`)에는 새 자리를
-가리키는 이음(junction)이 남아, 설치 전에 뜬 프로그램도 같은 데이터를 쓴다.
+가리키는 이음(junction)이 서서(옛 데이터가 없던 자리에도), 설치 전에 뜬 프로그램도 같은 데이터를 쓴다.
 
-걷어내기는 `PAISETUP_DATA_ROOT` 만 걷는다 — 이음이 스킬을 그대로 D 로 잇는다. 데이터는 내 것이라 남긴다(메일 비서 기록만 위 칸을 고르면
-지운다). PC 를 넘길 때는 이음을 먼저 걷고 D 의 폴더를 지운다 — `rmdir` 은 이음만 걷고 가리키던 폴더는 안 지운다:
+걷어내기는 데이터 · 이음 · `PAISETUP_DATA_ROOT` 를 다 남긴다 — 내 데이터와 그 자리다(메일 비서 기록만 위 칸을 고르면 지운다). PC 를 넘길
+때는 이음을 먼저 걷고 D 의 폴더와 그 값을 지운다 — `rmdir` 은 이음만 걷고 가리키던 폴더는 안 지운다:
 
 ```powershell
 foreach ($p in "$env:LOCALAPPDATA\bi-matrix", "$env:LOCALAPPDATA\mail-secretary", "$env:LOCALAPPDATA\ep-login", "$env:USERPROFILE\.company-mail", "$env:USERPROFILE\.company-regulation", "$env:USERPROFILE\.company-board") {
   if ((Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue).LinkType -eq 'Junction') { cmd /c rmdir "$p" }
 }
 Remove-Item -LiteralPath 'D:\paisetup-data' -Recurse -Force
+[Environment]::SetEnvironmentVariable('PAISETUP_DATA_ROOT', $null, 'User')
 ```
 
 ### 사용자 환경변수
@@ -312,8 +313,8 @@ copilot mcp remove playwright
 
 ### paisetup 폴더와 고른 도구 값
 
-`~/.paisetup/` 폴더와 사용자 환경변수 `PAISETUP_PERSONAL` · `PAISETUP_PICK` · `PAISETUP_SITE` · `PAISETUP_WORK` · `PAISETUP_DATA_ROOT` 는 다른
-칸을 다 지운 뒤 지운다.
+`~/.paisetup/` 폴더와 사용자 환경변수 `PAISETUP_PERSONAL` · `PAISETUP_PICK` · `PAISETUP_SITE` · `PAISETUP_WORK` 는 다른 칸을 다 지운 뒤 지운다.
+`PAISETUP_DATA_ROOT` 는 [회사 스킬이 D 드라이브에 둔 데이터](#회사-스킬이-d-드라이브에-둔-데이터)와 함께 지운다.
 
 폴더에는 두 층 `~/.paisetup/standard/` · `~/.paisetup/personal/` 과 기록 `~/.paisetup/placed.tsv`, 덮거나 걷기 전에 떠 둔 백업
 `~/.paisetup/backups/` 가 든다 — 백업에 사람 것이 들었으면 되살린다.
