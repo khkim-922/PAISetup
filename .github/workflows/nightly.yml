@@ -18,6 +18,7 @@ name: 밤 판
 
 on:
   schedule:
+    # 받침 — 밤 판은 진본 저장소의 scripts/runner-nightly-kick.py 가 제작자 PC 에서 걸고, 이 예약은 그 PC 가 꺼진 날에 몇 시간 늦게라도 한 판을 돌린다
     - cron: "17 17 * * *" # 매일 17:17 UTC = 02:17 KST
   workflow_dispatch:
     inputs:
