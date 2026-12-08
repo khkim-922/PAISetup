@@ -1,6 +1,6 @@
 """보고 창을 그린다 — 읽은 보고 글(`brief_text.Report`)과 창이 보이는 지금 모습을 보고 창의 HTML(`build` · 틀 `assets/report.html` · 스크립트
-`assets/report.js`)로. 같은 글의 메일 한 장은 곁의 `render_mail.py` 가, 둘이 함께 쓰는 줄 안의 한 걸음(`inline_walk`)은 `render_base.py` 가 든다
-— 이 파일은 창의 겉(`WindowSkin`)만 끼운다.
+`assets/report.js`)로. 줄 안의 한 걸음(`inline_walk`)은 `render_base.py` 가 들고 이 파일은 창의 겉(`WindowSkin`)만 끼운다. 메일 한 장은
+곁의 `render_mail.py` 가 이 HTML 에서 끌어낸다 — 창의 짜임은 줄의 style 로 옮겨질 수 있게 가상 요소에 기대지 않는다.
 파일을 쓰거나 사용자 폴더를 읽지 않고 망에 닿지 않는다 — 짓는 글만 낸다. 무엇을 지키고 왜 그런가는 `references/DESIGN.md` 가 든다.
 """
 
@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 손가락들 — `-I` 로 돌아도 싣는다
 import clock as T  # noqa: E402
 import prefs_file as P  # noqa: E402
-from render_base import DATELINE, MAIL_HOLE, MAIL_HREF_ATTR, MAIL_URL, NO_TIME_SAID, inline_walk, mail_url  # noqa: E402
+from render_base import DATELINE, MAIL_HOLE, MAIL_HREF_ATTR, MAIL_URL, NO_TIME_SAID, TEMPLATE, inline_walk, mail_url  # noqa: E402
 import records as R  # noqa: E402
 from brief_const import (APPR_OPEN_S, MAIL_OPEN_S, MAIL_PREFIX, CUT_SCREENS, APPR_PREFIX, ASK_KEY, ASK_NO_VSCODE, ASK_OPEN_CEILING_S, ASK_TAKE_S, AWAY_KEY, CAL_PREFIX, DONE_PREFIX, ECM_KEY,  # noqa: E402
                          HAND_KEY, HAND_STALE_S, HHMM, RUN_PREFIX, RUN_TAKE_S, SEOUL_OFFSET, STATE_KEY, TASK_BAD,
@@ -35,7 +35,6 @@ from brief_tasks import (ROW_BAD, ROW_BAD_PUT, ROW_PUT, ROW_RUN, ROW_TALK, ROW_T
 from brief_text import BULLET, DASH, Block, Item, Report  # noqa: E402
 from task_kinds import TEAMS, VIA_TALK  # noqa: E402
 
-TEMPLATE = pathlib.Path(__file__).resolve().parent.parent / "assets" / "report.html"
 SCRIPT = TEMPLATE.with_name("report.js")      # 창의 하나뿐인 스크립트 — 누르신 표시 · 고르신 시각. CSP 는 지을 때마다 이 글의 해시만 연다
 
 
@@ -388,7 +387,7 @@ def render_clock(b: Block, ink: Ink) -> str:
             piece += f'<span class="d">{ink.inline(desc.strip())}</span>'
         if note.strip():
             piece += f'<span class="n">{ink.inline(note.strip())}</span>'
-        entries.append(f"<li>{piece}</li>")
+        entries.append(f'<li><span class="rail" aria-hidden="true"><span class="dot"></span><span class="line"></span></span>{piece}</li>')
     parts = ['<div class="clock-wrap">']
     if b.label:
         parts.append(f'<p class="clock-label">{ink.inline(" ".join(b.label))}</p>')

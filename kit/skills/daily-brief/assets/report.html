@@ -121,36 +121,26 @@
   .lede { font-size: 20px; line-height: 1.5; color: var(--text-2); margin: 0; }
   .dateline { font-size: 14px; color: var(--neutral); margin: 12px 0 0; }
 
-  /* 마감 시간줄 — 점 하나가 마감 하나 */
+  /* 마감 시간줄 — 점 하나가 마감 하나. 점과 선은 가상 요소가 아니라 칸마다의 진짜 요소(.rail)다 — 메일 한 장이 이 꾸밈을 줄마다 옮겨
+     실을 수 있어야 한다. 선은 칸 사이 틈까지 이어 그어 한 줄로 보인다 */
   .clock-wrap { margin-top: 32px; border-top: 1px solid var(--border); padding-top: 24px; }
   .clock-label { font-size: 14px; font-weight: 600; color: var(--text-2); margin: 0 0 16px; }
   .clock-scroll { overflow-x: auto; }
   .clock {
     --n: 3;
+    --clock-gap: 24px;
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
     grid-template-columns: repeat(var(--n), minmax(168px, 1fr));
-    min-width: calc(var(--n) * 168px + (var(--n) - 1) * 24px);
-    gap: 24px;
-    position: relative;
+    min-width: calc(var(--n) * 168px + (var(--n) - 1) * var(--clock-gap));
+    gap: var(--clock-gap);
   }
-  .clock::before {
-    content: "";
-    position: absolute;
-    left: 0; right: 0; top: 5px;
-    border-top: 1px solid var(--border);
-  }
-  .clock li { position: relative; padding-top: 24px; }
-  .clock li::before {
-    content: "";
-    position: absolute;
-    left: 0; top: 0;
-    width: 12px; height: 12px;
-    border-radius: 9999px;
-    background: var(--text);
-  }
+  .clock .rail { display: flex; align-items: flex-start; height: 12px; margin-bottom: 12px; }
+  .clock .dot { flex: none; width: 12px; height: 12px; border-radius: 9999px; background: var(--text); font-size: 0; line-height: 0; }
+  .clock .line { flex: 1; margin-top: 5px; border-top: 1px solid var(--border); font-size: 0; line-height: 0; }
+  .clock li:not(:last-child) .line { margin-right: calc(-1 * var(--clock-gap)); }
   .clock .t {
     font-family: var(--serif);
     font-weight: 600;

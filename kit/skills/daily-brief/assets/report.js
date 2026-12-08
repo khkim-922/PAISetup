@@ -594,7 +594,7 @@
     return a.on && a.address ? "$away_to_head" + a.address + "$away_to_tail" : "$away_off";
   }, "보고 메일로도 보내 줘 · 그만 보내");
   var Ecm = Switch("$ecm_key", "ecm", "ecm", function (a) {
-    return a.on === false ? "$ecm_off" : "$ecm_on";
+    return a.on ? "$ecm_on" : "$ecm_off";
   }, "문서함 첨부 읽어 · 읽지 마");
 
   // ── 비서에게 부탁하기 ──
