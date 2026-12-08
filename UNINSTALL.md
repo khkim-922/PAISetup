@@ -145,7 +145,7 @@ Unregister-ScheduledTask -TaskPath '\mail-secretary\' -TaskName daily-brief -Con
 고정 D 드라이브가 있는 사내 PC 에서는 설치가 회사 스킬의 데이터를 `D:\paisetup-data` 아래로 옮기고, 스킬이 그 자리를 읽도록 사용자
 환경변수 `PAISETUP_DATA_ROOT` 를 심는다 — SAP 원장(`bi-matrix`) · 메일 비서(`mail-secretary`) · 로그인 창의 Edge 프로필(`ep-login`) · 메일
 조직도 캐시(`company-mail`) · 사규 목록(`company-regulation`) · 게시판 나무(`company-board`). 옛 자리(`%LOCALAPPDATA%\bi-matrix` ·
-`%LOCALAPPDATA%\mail-secretary` · `%LOCALAPPDATA%\ep-login` · `~\.company-mail` · `~\.company-regulation` · `~\.company-board`)에는 새 자리를
+`%LOCALAPPDATA%\mail-secretary` · `%LOCALAPPDATA%\ep-login` · `%USERPROFILE%\.company-mail` · `%USERPROFILE%\.company-regulation` · `%USERPROFILE%\.company-board`)에는 새 자리를
 가리키는 이음(junction)이 서서(옛 데이터가 없던 자리에도), 설치 전에 뜬 프로그램도 같은 데이터를 쓴다.
 
 걷어내기는 데이터 · 이음 · `PAISETUP_DATA_ROOT` 를 다 남긴다 — 내 데이터와 그 자리다(메일 비서 기록만 위 칸을 고르면 지운다). PC 를 넘길
