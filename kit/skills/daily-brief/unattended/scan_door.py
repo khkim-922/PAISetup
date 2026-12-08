@@ -21,6 +21,7 @@ import clock as tm
 import proc_base as P
 import unattended_const as C
 from brief_kinds import SCAN_LATE, SCAN_STOPPED, SCAN_UNREACHED
+from cli import end_line
 
 SCAN = C.SKILLS_ROOT / C.SCAN_SKILL / pathlib.Path(*C.SCAN_SCRIPT)
 HAND = C.SKILLS_ROOT / C.HAND_SKILL / pathlib.Path(*C.HAND_SCRIPT)
@@ -38,9 +39,9 @@ def status() -> dict[str, Any] | None:
         done = P.run_python(SCAN, ["status", "--json", "--dry-run"], C.SCAN_STATUS_TIMEOUT_S)
     except (subprocess.TimeoutExpired, OSError):
         return None
-    lines = done.stdout.decode("utf-8", "replace").strip().splitlines()
+    line = end_line(done.stdout.decode("utf-8", "replace"))
     try:
-        got = json.loads(lines[-1]) if lines else None
+        got = json.loads(line) if line else None
     except ValueError:
         return None
     return got if isinstance(got, dict) and got.get("format") in C.SCAN_STATUS_FORMATS else None

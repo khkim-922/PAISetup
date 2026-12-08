@@ -25,7 +25,8 @@
 | 파일 | 무엇 · 어디서 |
 |---|---|
 | `assets/red-team.md` | LEAN 이 지은 「The Red Team Inquisitor」를 서브에이전트가 읽는 지시서로 다듬은 판. 원문은 `references/red-team-inquisitor.md` 에 바이트 그대로 둔다 |
-| `assets/steelman.md` | `red-team.md` 의 거울 — 뼈대 · 지킴 · 카테고리와 메모 표 · 돌려줄 꼴이 같고, 렌즈 다섯(이름 · 기능 문장)과 등급 · 응축(Keystone · Reinforcement Hint)을 받침 쪽으로 뒤집었다. 렌즈마다 R 과 S 가 맞서게 하려는 짝이다 |
+| `assets/shared.md` | 두 지시서가 함께 읽는 몫 — 렌즈 영역 규칙 · 진단 불가 처리 · 카테고리와 메모 표. 한 파일이라 두 검증자의 「1. 보고서가 하는 말」이 같은 칸으로 선다 |
+| `assets/steelman.md` | `red-team.md` 의 거울 — 뼈대 · 지킴 · 돌려줄 꼴이 같고, 렌즈 다섯(이름 · 기능 문장)과 등급 · 응축(Keystone · Reinforcement Hint)을 받침 쪽으로 뒤집었다. 렌즈마다 R 과 S 가 맞서게 하려는 짝이다 |
 
 원문에서 다듬은 자리 — 렌즈 이름 · 렌즈의 기능 문장 · 위로 금지 · 쓰는 자리의 맥락 · 인용이 앞서는 발견의 차례는 원문 글
 그대로 둔다. 바꾼 것은 아래뿐이다.

@@ -76,6 +76,7 @@ $WORD_FIND_MAX = 255                # 워드 찾기가 받는 글자 수 — 조
 $PUT_BACK_ECM_REFUSAL = ('문서함(ECM) 에이전트가 받은 파일이다 — 이 손이 직접 열어 고치면 잠금 · 올리기 · 등급 문을 비켜 간다. ' +
                          '다음: 스킬 company-ecm 의 edit · change 로 고쳐 올린다')
 $MSO_TRUE = -1
+$MSO_FALSE = 0
 $WD_FIND_STOP = 0
 $WD_COLLAPSE_END = 0
 $WD_NO_PROTECTION = -1
@@ -161,7 +162,11 @@ $PPT_NOT_TITLE = @(13, 15, 16)
 $MSO_GROUP = 6
 $MSO_PLACEHOLDER = 14
 $PPT_NOTES_TAG = '[노트]'
+# 표 칸을 읽다 진 자리 — 그 위 행까지만 글에 들고 표는 글 밖에 센다. {0} 행 · {1} 열 · {2} 앱의 까닭
+$PPT_CELL_NULL = '파워포인트가 표 · 칸 글을 빈 값으로 줬다'
+$PPT_TABLE_CUT ='(표를 끝까지 못 읽었다 — {0} 행 {1} 열에서 졌다: {2}. 그 위 행까지만 실었다 — 나머지는 capture_slides.ps1 로 그 장을 본다)'
 # 읽기 손이 던지는 말 — 고른 쪽 · 장이 범위 밖({0} 단위 낱말 · {1} 범위 밖 번호 · {2} 수) · 고른 시트가 없다({0} 없는 이름 · {1} 있는 이름)
+$PROTECTED_VIEWS_UNSEEN = '보호된 보기 창 — 못 셌다'   # 남은 사람 문서의 이름들에 다는 줄(Get-PersonDocumentNames)
 $PICK_OUTSIDE = '그런 {0}이 없다: {1} — {0}은 1 ~ {2}'
 $XL_NO_SUCH_SHEET = '그런 시트가 없다: {0} — 있는 시트: {1}'
 # 시트 안 범위 고름(-Range)의 말 — {0} 준 고름 하나 · {1} 그 시트의 자료 범위(목차의 범위)
@@ -170,6 +175,9 @@ $RANGE_BAD = '엑셀이 못 읽는 범위 주소다: {0} — A1 주소로 준다
 $RANGE_AREAS = '한 고름에 범위는 하나다: {0} — 여럿은 / 로 잇는다'
 $RANGE_OUTSIDE = '범위가 그 시트의 자료 밖이다: {0} — 그 시트의 자료는 {1} 이다(목차의 범위)'
 $RANGE_EMPTY = '그 시트는 비었다: {0}'
+$RANGE_UNREAD = '그 시트의 자료 범위를 엑셀에게서 못 셌다: {0} — 비었는지 모른다. 그 시트는 capture_pages.ps1 로 그림을 뜨거나 -NoKeep 으로 한 번 더 부른다'
+$PLAIN_SHEET_UNREAD = '자료 범위를 못 셌다 — 평문에 안 실었다'   # 벗기기 목차의 범위 칸(Get-PlainSheetRows)
+$XL_EXTENT_UNREAD = -1            # 자료 범위를 못 센 시트의 행 · 열 수 — 0(빈 시트)과 다르다. 글 짓기에는 창 계획의 unread 로 간다
 $RANGE_CHART = '차트 시트에는 칸이 없다: {0} — 그 시트는 capture_pages.ps1 로 그림을 뜬다'
 
 # ── 벗기기 — 감긴 문서를 공식 안내가 읽는 평문 파일로(strip.ps1 · plain_build.py · plain_text.py) ─────────────────────────────────────────

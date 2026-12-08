@@ -29,8 +29,8 @@ adopt — 시계를 이 홈으로 옮겨 받는다 — 옛 파일을 새 이름�
 
 lend · release — 보고 창의 단추(「일정에 넣기」 · 「결재 창 열기」)가 사내 세션을 쓰기 앞뒤에 창 곁의 손이 부른다 — 오늘 돌려준 로그인을 잠깐
     다시 빌리고, 다 쓰면 곧 돌려준다(`loan.py`).
-`--dir` 이 없으면 사용자 폴더를 곁의 스캔(`scan.py status --json`)에 묻는다(`tick` 은 늘 받는다). 명령마다 내는 글 · 종료 값의 원본은
-`references/DESIGN.md` 「사람 없는 실행의 문」 표다. 종료 값 — 0 됐다 · 1 멈췄다(끝 줄이 다음 걸음을 말한다) · 2 인자가 틀렸다.
+`--dir` 이 없으면 사용자 폴더를 곁의 스캔(`scan.py status --json`)에 묻는다(`tick` 은 늘 받는다). 누가 부르고 프로그램이 무엇을 읽나 · 명령마다
+다른 종료 값의 뜻은 `references/DESIGN.md` 「사람 없는 실행의 문」 표가 든다. 종료 값 — 0 됐다 · 1 멈췄다(끝 줄이 다음 걸음을 말한다) · 2 인자가 틀렸다.
 """
 
 from __future__ import annotations
@@ -80,16 +80,14 @@ def parser() -> argparse.ArgumentParser:
     a.add_argument("--dry-run", action="store_true", help="걸지 않고 띄울 명령 · 열린 명령 · 막은 명령만 보인다")
     o = sub.add_parser("off", help="보고 예약을 내린다")
     o.add_argument("--dry-run", action="store_true")
-    w = sub.add_parser("away", help="이메일 보고를 켜고 끈다 — 켜면 사람 없이 띄운 보고를 칸마다 한 통 본인 주소(켤 때 주소록의 「나」)로 보낸다")
-    w.add_argument("switch", choices=("on", "off"))
-    w.add_argument_group(cli.DOORS_TITLE, "창 곁의 손(presses.py)이 보고 창의 누름을 넘길 때 쓴다 — 끝 줄 하나(그 창에 적을 말)와 종료 값으로 답한다"
-                         ).add_argument("--chosen-at", metavar="때", help=CHOSEN_HELP)
-    w.add_argument("--dry-run", action="store_true")
-    e = sub.add_parser("ecm", help="문서함 읽기를 켜고 끈다 — 끄면 보고가 중요한 일의 문서함 첨부를 열지 않는다")
-    e.add_argument("switch", choices=("on", "off"))
-    e.add_argument_group(cli.DOORS_TITLE, "창 곁의 손(presses.py)이 보고 창의 누름을 넘길 때 쓴다 — 끝 줄 하나(그 창에 적을 말)와 종료 값으로 답한다"
-                         ).add_argument("--chosen-at", metavar="때", help=CHOSEN_HELP)
-    e.add_argument("--dry-run", action="store_true")
+    switches = [sub.add_parser(name, help=words) for name, words in (
+        ("away", "이메일 보고를 켜고 끈다 — 켜면 사람 없이 띄운 보고를 칸마다 한 통 본인 주소(켤 때 주소록의 「나」)로 보낸다"),
+        ("ecm", "문서함 읽기를 켜고 끈다 — 끄면 보고가 중요한 일의 문서함 첨부를 열지 않는다"))]
+    for w in switches:
+        w.add_argument("switch", choices=("on", "off"))
+        w.add_argument_group(cli.DOORS_TITLE, "창 곁의 손(presses.py)이 보고 창의 누름을 넘길 때 쓴다 — 끝 줄 하나(그 창에 적을 말)와 종료 값으로 답한다"
+                             ).add_argument("--chosen-at", metavar="때", help=CHOSEN_HELP)
+        w.add_argument("--dry-run", action="store_true")
     x = sub.add_parser("window-times", help="보고 창에서 고르신 보고 시각을 건다 — 창 곁의 손이 부른다")
     x.add_argument("times", nargs="+", metavar="HH:MM", help="고르신 보고 시각 전부")
     x.add_argument("--window-base", nargs="*", metavar="HH:MM", help="고르실 때 창이 보이던 시각(없으면 지금 걸린 것)")
@@ -107,7 +105,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--hold", action="store_true", help="사람이 그 세션의 창에서 누른다(결재 창) — 돌려주기를 그만큼 미룬다")
     r.add_argument("--futile", action="store_true", help="빌린 로그인 위에서도 세션 없음이었다 — 그 일에는 오늘 다시 안 빌려 준다")
     sub.add_parser("adopt", help="옛 파일을 옮겨 받고 시계를 이 홈으로 건다(다른 홈을 부르면 · 없는데 보고 시각표가 있으면) — 설치 · 대화가 부른다")
-    for one in (g, a, o, w, e, x, s, u, n, r, sub.choices["adopt"]):
+    for one in (g, a, o, *switches, x, s, u, n, r, sub.choices["adopt"]):
         one.add_argument("--dir", help=D.DIR_HELP)
     return ap
 

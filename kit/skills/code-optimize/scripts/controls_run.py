@@ -51,7 +51,7 @@ def verdict(c: Control, rows: list[list[str]], broke: bool) -> str:
     """대조 하나의 판정 — 도구 · 손가락이 넘어졌으면 ``FAIL``, 기대는 도구가 이 PC 에 없으면 ``못잼``, 아니면 대조의 답."""
     if broke:
         return "FAIL"
-    if c.needs and any(r[0] == "CELL" and r[3] == "못 잼" and c.needs in r[4] for r in rows):
+    if c.needs and any(r[0] == "CELL" and r[axis_run.WHO] == axis_run.NOT_MEASURED and c.needs in r[axis_run.WHAT] for r in rows):
         return "못잼"
     return "ok" if c.test(rows) else "FAIL"
 

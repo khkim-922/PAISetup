@@ -12,18 +12,18 @@
 from __future__ import annotations
 
 import http.client
-import importlib.util
 import json
 import os
 import shutil
 import socket
 import sys
 import tempfile
-import threading
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
+
+import proxy_rig
 
 ROOT = Path(__file__).resolve().parent
 # 러너 스킬의 자리 — 설정 저장소는 `.claude/skills/`, 배포본은 `kit/skills/` 에 둔다
@@ -31,26 +31,18 @@ SKILLS = next((place for place in (ROOT.parent.parent / ".claude" / "skills", RO
                if (place / "agent-envelope").is_dir()), ROOT.parent.parent / ".claude" / "skills")
 
 
-def load(name: str, path: Path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-proxy = load("proxy", ROOT / "opus5_proxy.py")
+proxy = proxy_rig.load_proxy()
 sys.path.insert(0, str(SKILLS / "agent-envelope" / "scripts"))
-common = load("runner_common", SKILLS / "agent-envelope" / "scripts" / "runner_common.py")
-claude_bg = load("claude_bg", SKILLS / "claude-background" / "scripts" / "claude_bg.py")
+common = proxy_rig.load_module("runner_common", SKILLS / "agent-envelope" / "scripts" / "runner_common.py")
+claude_bg = proxy_rig.load_module("claude_bg", SKILLS / "claude-background" / "scripts" / "claude_bg.py")
 
-SESSION = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
-LANE_ID_HEADER = "x-claude-code-agent-id"   # 클라이언트가 레인의 요청에 싣는 머리 — 실물에서 잰 값
+SESSION = proxy_rig.SESSION
+LANE_ID_HEADER = proxy_rig.LANE_ID_HEADER
 OUT_NAME = "runner-warm.answer.md"         # 러너의 답 파일 이름 — 부른 레인의 명령에 든다
 NOTICE_HOLD_MOST = 0.25                    # 알림이 러너를 붙잡는다고 볼 끝 — 알림 한 번의 끝(0.5초)의 반
 
 
-def event(kind, **fields):
-    return ("event: " + kind + "\ndata: " + json.dumps({"type": kind, **fields}) + "\n\n").encode()
+event = proxy_rig.sse_event
 
 
 def stream(stop: str, tool: str = "") -> bytes:
@@ -62,13 +54,10 @@ def stream(stop: str, tool: str = "") -> bytes:
             + event("message_stop"))
 
 
-class Gateway(BaseHTTPRequestHandler):
+class Gateway(proxy_rig.QuietHandler):
     """첫 메시지가 `tool:` 로 시작하는 스트림은 도구 호출(Bash)에서 멈추고, 나머지는 턴을 끝낸다. 데우기에는 캐시를 읽힌 답을 준다."""
 
     protocol_version = "HTTP/1.1"
-
-    def log_message(self, *args):
-        pass
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
@@ -85,11 +74,8 @@ class Gateway(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-class Refusing(BaseHTTPRequestHandler):
+class Refusing(proxy_rig.QuietHandler):
     """옛 프록시 — 모르는 길에 403 으로 답한다."""
-
-    def log_message(self, *args):
-        pass
 
     def do_POST(self):
         self.send_response(403)
@@ -114,25 +100,16 @@ def launch_line(command: str) -> str:
 class RunnerWaitTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.work = tempfile.TemporaryDirectory(prefix="pgpt-runner-")
-        proxy.LOG_PATH = Path(cls.work.name) / "proxy.log"
         proxy.CACHE_WARM_MIN_BYTES = 10
-        cls.gateway = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
-        proxy._UPSTREAM = proxy.UpstreamTarget(f"http://127.0.0.1:{cls.gateway.server_port}")
-        proxy._GATEWAY_MODELS = proxy.GatewayModelList(f"http://127.0.0.1:{cls.gateway.server_port}", ttl=0, retry=1, timeout=1)
-        cls.server = proxy.ProxyServer(("127.0.0.1", 0), proxy.ProxyHandler)
+        cls.stack = proxy_rig.Stack(proxy, Gateway, models={"ttl": 0, "retry": 1, "timeout": 1}, prefix="pgpt-runner-")
         cls.refusing = ThreadingHTTPServer(("127.0.0.1", 0), Refusing)
-        for server in (cls.gateway, cls.server, cls.refusing):
-            threading.Thread(target=server.serve_forever, daemon=True).start()
+        cls.stack.serve_also(cls.refusing)
         # 사내 꼴의 주소 — 끝에 게이트웨이 길이 붙는다. 러너의 알림은 그 원점의 로컬 문으로 간다
-        cls.base_url = f"http://127.0.0.1:{cls.server.server_port}/gpgpta01-gpt/"
+        cls.base_url = f"http://127.0.0.1:{cls.stack.port}/gpgpta01-gpt/"
 
     @classmethod
     def tearDownClass(cls):
-        for server in (cls.server, cls.gateway, cls.refusing):
-            server.shutdown()
-            server.server_close()
-        cls.work.cleanup()
+        cls.stack.stop()
 
     def setUp(self):
         proxy._WARMER = proxy.CacheWarmer(3, 240.0)
@@ -142,22 +119,18 @@ class RunnerWaitTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, common.long_path(self.home.name), True)
 
     def send(self, payload: dict, headers: dict | None = None) -> None:
-        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        conn = http.client.HTTPConnection("127.0.0.1", self.stack.port, timeout=5)
         try:
             conn.request("POST", "/gpgpta01-gpt/v1/messages?beta=true", json.dumps(payload).encode(),
                          {"Content-Type": "application/json", "Authorization": "Bearer k", **(headers or {})})
             conn.getresponse().read()
-            deadline = time.monotonic() + 2
-            while proxy.stats()["active_requests"] and time.monotonic() < deadline:
-                time.sleep(0.01)
+            proxy_rig.wait_idle(proxy)
         finally:
             conn.close()
 
     def ping_due(self) -> list[str]:
         """간격이 지난 것으로 치고 고른 대화를 그 자리에서 데운다 — 데운 대화의 첫 메시지들."""
-        picked = proxy._WARMER.due(time.monotonic() + 240.0)
-        for entry in picked:
-            proxy.cache_warm_ping(proxy._WARMER, entry)
+        picked = proxy_rig.ping_due(proxy)
         return sorted(json.loads(entry.body)["messages"][0]["content"][0]["text"] for entry in picked)
 
     def runner_env(self, session: str = SESSION, base_url: str | None = None) -> dict:
@@ -208,22 +181,22 @@ class RunnerWaitTests(unittest.TestCase):
         # 러너 셋은 한 판을 공유 부품의 `main` 으로 돈다 — 그 판이 도는 동안 알림이 나가고, 판의 종료 코드 · 답은 그대로다
         self.send(turn("main"))
         out = Path(self.home.name) / OUT_NAME
+        prompt = Path(self.home.name) / "prompt.md"
+        prompt.write_text("task\n", encoding="utf-8")
         seen = proxy.stats()["runner_waits"]
 
         def build_parser():
-            parser = common.Parser(add_help=False)
-            parser.add_argument("--out", required=True)
-            return parser
+            return common.base_parser("test runner", "work folder", cwd_is_dir=False)
 
         def run(args):
             deadline = time.monotonic() + 3
             while proxy.stats()["runner_waits"] == seen and time.monotonic() < deadline:
                 time.sleep(0.01)
-            common.write(args.out, "answer\n")
+            Path(args.out).write_text("answer\n", encoding="utf-8")
             return 0
 
         saved_argv, saved_env = sys.argv, {key: os.environ.get(key) for key in self.runner_env()}
-        sys.argv = ["runner.py", "--out", str(out)]
+        sys.argv = ["runner.py", "--prompt-file", str(prompt), "--out", str(out), "--cwd", self.home.name]
         os.environ.update(self.runner_env())
         try:
             code = common.main(build_parser, lambda: "", run, "[test-bg]", {"ok": 0, "usage": 4, "failed": 1})
@@ -231,7 +204,7 @@ class RunnerWaitTests(unittest.TestCase):
             sys.argv = saved_argv
             for key, value in saved_env.items():
                 os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
-        self.assertEqual((code, out.read_text(encoding=common.ANSWER_ENCODING)), (0, "answer\n"))
+        self.assertEqual((code, out.read_text(encoding="utf-8")), (0, "answer\n"))
         self.assertGreater(proxy.stats()["runner_waits"], seen)
 
     def test_the_caller_lane_is_found_only_by_a_command_that_names_the_answer_file(self):

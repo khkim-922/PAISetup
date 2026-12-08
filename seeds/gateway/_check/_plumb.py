@@ -52,6 +52,14 @@
   · `NO_HANDLE` — `{손잡이 이름: 까닭}`. 접두어를 뗀 이름이 칸 이름이고 값이 까닭이다
     (`PROVIDER` → `{접두어}_PROVIDER`). 비었으면 「손잡이가 있다」가 기본이다
 
+이 자는 검사들이 함께 쓰는 손도 든다 — 새 부품 파일은 받은 저장소가 못 받아 있는 부품에 얹었다:
+
+  · `first_lane(계약)` · `read_key(행, 키)` · `key_hint(행)` · `live_creds(갈래, 키)` — 살아 있는 부름의 갈래와 키.
+    못 쓰면 「못 쟀다」(2)로 나간다
+  · `run_child(코드, 환경)` — 배관 모듈 둘을 이름으로 올린 새 프로세스에서 코드를 돌린다(검사마다 부모 환경에서 걷는
+    손잡이가 달라 환경은 부르는 쪽이 짓는다)
+  · `blank_reasons(이름들)` · `cut_off(...)` — `[no_handle]` 의 빈 까닭을 가리고, 근거를 대고 뺀 자리를 판정 곁에 찍는다
+
 `[where]` 밖 이름은 배관 → 말하기 차례로 찾는다 — `module` 을 먼저 보고, 그 모듈에 그 이름이
 없으면 `providers` 를 본다. 그래서 말하기 모듈에 사는 이름(봉투 예산 따위)은 어느 저장소에서나
 선언 없이 닿는다 — 배관만 보면 저장소마다 같은 `[where]` 줄을 손으로 적는 손사본이 선다.
@@ -93,6 +101,7 @@
 import argparse
 import configparser
 import importlib
+import subprocess
 import sys
 from pathlib import Path
 
@@ -127,6 +136,8 @@ def _unreadable(path, exc):
         what = f"같은 절 이름 `[{exc.section}]` 이 두 번 섰다 — 한 벌로 합쳐라"
     elif isinstance(exc, configparser.DuplicateOptionError):
         what = f"`[{exc.section}]` 안에 `{exc.option}` 이 두 번 섰다 — 한 줄로 합쳐라"
+    elif isinstance(exc, UnicodeDecodeError):
+        what = "UTF-8 로 못 읽는다 — UTF-8(BOM 은 있어도 된다)로 다시 저장한다"
     else:
         what = "선언 꼴을 다시 봐라 — 절은 `[이름]`, 줄은 `이름 = 값` 이다"
     raise Unmeasured(f"[안 잼] 선언을 못 읽었다 — {path}\n"
@@ -156,8 +167,8 @@ def read(conf_dir=None):
     path = Path(conf_dir or HERE) / CONF
     if path.exists():
         try:
-            cp.read(path, encoding="utf-8")
-        except configparser.Error as exc:
+            cp.read(path, encoding="utf-8-sig")             # 윈도 파워셸 5.1 이 붙이는 BOM 도 읽는다
+        except (UnicodeDecodeError, configparser.Error) as exc:
             _unreadable(path, exc)
     return (dict(cp["plumb"]) if cp.has_section("plumb") else {},
             dict(cp["where"]) if cp.has_section("where") else {},
@@ -282,7 +293,6 @@ providers = _P.providers
 slot = _P.slot
 get = _P.get
 put = _P.put
-PLUMB = _P.label
 # 모듈 **이름** — 자식 프로세스로 배관을 넘길 때 쓴다. 자식은 이 폴더가 경로에 없어
 # `_plumb` 을 못 무므로, 이름을 인자로 받아 제 손으로 `import_module` 한다.
 MODULE = _P.module_name
@@ -290,6 +300,103 @@ PROVIDERS_MODULE = _P.providers_name
 # 이 앱이 **안 여는** 환경변수 손잡이 — `{접두어를 뗀 이름: 까닭}`. 비었으면 다 여는 것으로
 # 본다(그래서 선언을 안 채운 형제는 손잡이를 다 잰다).
 NO_HANDLE = _P.no_handle
+
+# ── 검사들이 함께 쓰는 손 — 살아 있는 부름 · 자식 프로세스 · 뺀 자리 ────────────
+# 이 자를 이미 모든 검사가 문다 — 같은 일을 검사마다 다시 치지 않게 여기 둔다. 새 부품 파일은 받은 저장소가
+# 못 받으므로 있는 부품에 얹는다.
+
+ROOT = _P.root
+
+
+def first_lane(contract):
+    """그 계약을 쓰는 첫 갈래(로컬 빼고)의 이름 — 표에 없으면 None."""
+    for pid, row in gateway._GATEWAY.items():
+        if row["contract"] == contract and not row.get("local"):
+            return pid
+    return None
+
+
+def key_hint(row):
+    """키를 어떻게 주나 — `--key` 와 그 갈래의 키 묶음이 읽는 환경변수 이름. 안 읽는 묶음이면 그렇다고 말한다."""
+    names = gateway._KEY_ENV.get(row["key_group"]) or ()
+    if names:
+        return f"`--key` 로 주거나 환경변수 {' · '.join(names)} 를 둔다"
+    return f"`--key` 로 준다. `{row['key_group']}` 묶음은 환경변수를 안 읽는다"
+
+
+def read_key(row, key):
+    """`(토큰, 못 읽은 까닭)` — `--key` 가 먼저, 없으면 그 갈래의 키 묶음 환경변수(`env_token` 손).
+
+    키를 읽는 손은 저장소마다 이름이 갈려 선언이 좌표를 든다 — 그 손이 없으면 토큰은 빈 글자이고 까닭이 선다.
+    `--key` 를 준 판은 그 손을 안 부르므로 손이 없는 저장소도 키를 손으로 주면 돈다. 토큰이 빈 것은 까닭이 아니다 —
+    부르는 쪽이 그 빈 글자에 `key_hint` 로 말한다.
+    """
+    try:
+        return key or get("env_token")(row["key_group"]), None
+    except Missing as why:
+        return "", f"키를 읽는 손을 못 찾았다 — {why}"
+
+
+def live_creds(provider, key, **kw):
+    """살아 있는 부름의 자격 — 모르는 갈래 · 로컬 갈래 · 키를 못 읽음 · 키 없음은 「못 쟀다」(2)로 그 자리에서 나간다."""
+    from _verdict import Unmeasured
+    row = gateway._GATEWAY.get(provider)
+    if row is None:
+        raise Unmeasured(f"[안 잼] 모르는 갈래다 — {provider} (있는 것: {', '.join(gateway._GATEWAY)})")
+    if row.get("local"):
+        raise Unmeasured(f"[안 잼] {provider} 는 로컬 CLI 갈래라 이 프로브 밖이다")
+    token, lost = read_key(row, key)
+    if lost:
+        raise Unmeasured(f"[안 잼] {lost}")
+    if not token:
+        raise Unmeasured(f"[안 잼] 키가 없다 — {key_hint(row)}")
+    return gateway.creds(provider=provider, token=token, **kw)
+
+
+# 자식이 배관 모듈 둘을 이름으로 올리는 머리 — 자식은 이 폴더가 경로에 없어 `_plumb` 을 못 무므로, 이름을 인자로 받아
+# 제 손으로 `import_module` 한다. 자식이 제 손으로 `app.gateway` 를 적으면 배관을 다르게 두는 저장소에서 남의 모듈을 잰다.
+_CHILD_HEAD = ("import importlib, json, sys\n"
+               "gateway = importlib.import_module(sys.argv[1])\n"
+               "providers = importlib.import_module(sys.argv[2])\n")
+
+
+def run_child(code, env):
+    """새 프로세스에서 배관 모듈 둘(`gateway` · `providers`)을 올린 뒤 `code` 를 돌린다 — `(종료 값, stdout, stderr)`.
+
+    받는 것 — 자식이 돌 코드와 **자식의 환경 전부**(부모 환경에서 무엇을 걷고 얹을지는 부르는 검사가 든다 — 검사마다 걷는
+    손잡이가 다르다). stdout 은 앞뒤 공백을 걷는다. 자식이 120초를 넘기면 `TimeoutExpired` 가 그대로 오른다.
+    """
+    r = subprocess.run([sys.executable, "-X", "utf8", "-c", _CHILD_HEAD + code, MODULE, PROVIDERS_MODULE],
+                       cwd=ROOT, env={**env, "PYTHONUTF8": "1"}, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=120)
+    return r.returncode, r.stdout.strip(), r.stderr
+
+
+def blank_reasons(names):
+    """`[no_handle]` 에 줄은 있는데 까닭이 빈 이름들 — 뺄 근거가 곧 그 까닭이라 빈 줄로는 못 뺀다.
+
+    빈 줄을 받으면 그 손잡이에 걸린 판정이 근거 없이 사라지고, 말없이 안 받으면 적은 사람은 왜 그대로 빨강인지 모른다 —
+    둘 다 조용하므로 부르는 검사가 이 이름들을 대고 「못 쟀다」(2)로 나간다.
+    """
+    return [n for n in names if n in NO_HANDLE and not NO_HANDLE[n].strip()]
+
+
+def cut_off(what, handle, prefix, cut):
+    """근거를 대고 뺀 자리 — 판정이 아니다. 이름과 까닭을 `edge` 줄로 찍고 `cut`(부르는 검사의 목록)에 이름만 얹는다.
+
+    받는 것 — 판정 이름 · `[no_handle]` 의 손잡이 이름 · 환경변수 접두어 · 뺀 이름을 모을 목록. 내는 것 — 없다 · 종료 값을
+    안 바꾼다.
+
+    ⚠ **`unmeasured()` 로 찍지 않는다** — 저것은 「재려다 못 쟀다」(종료 2)이고 이쪽은 「잴 것이 없다」(종료 0)다. 한
+      표찰에 둘을 담으면 손잡이가 없는 앱은 영원히 2 로 나가, 그 앱에서 초록이 도달 불가능한 상태가 된다 — 그러면 아무도 이
+      검사를 안 돌린다.
+    빈 목록이 통과의 조건이 아니다 — 뺀 자리는 숨기는 것이 아니라 이름과 까닭을 달고 서 있다가 줄어들기를 기다리는
+    목록이다(검사 씨앗 `README.md`).
+    """
+    from _verdict import edge
+    cut.append(what)
+    edge(f"뺀 자리 — {what}\n         까닭: 선언 `[no_handle] {handle}` 가 「{NO_HANDLE[handle]}」 — "
+         f"이 앱은 {prefix}_{handle} 를 안 읽는다")
 
 
 # ── `--self-check` · `--show` ────────────────────────────────────────────────
@@ -358,6 +465,11 @@ def _self_check():
         show("② 모듈을 갈면 그 모듈이 선다", p.module_name, "app.config")
         show("② 값도 그 모듈에서 나온다", p.get("LOGS_DIR"), "옮긴 자리")
         show("② 갈래별 말하기는 따로 선다", p.providers.stream_once()[0], "말했다")
+
+        # ②-b BOM 이 붙은 선언도 읽는다 — 윈도 파워셸 5.1 의 `Set-Content -Encoding utf8` 이 붙인다.
+        #     못 읽으면 첫 절 머리가 BOM 글자를 달고 서서 선언이 통째로 안 읽힌다
+        (conf_dir / CONF).write_bytes(b"\xef\xbb\xbf[plumb]\nmodule = app.config\n")
+        show("②-b BOM 이 붙은 선언의 절 머리가 읽힌다", read(conf_dir)[0], {"module": "app.config"})
 
         # ③ 한 자리만 옮긴다 — 나머지는 `module` 이 계속 든다
         (conf_dir / CONF).write_text(

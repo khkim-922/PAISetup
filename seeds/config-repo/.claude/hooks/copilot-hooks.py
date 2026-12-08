@@ -67,6 +67,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 SCRIPT_NAME = 'copilot-hooks.py'   # 우리 항목을 알아보는 표지 — 등록 인자에 선 이 이름
@@ -88,7 +89,7 @@ POST_TOOLS = (PATCH_TOOL,) + PATH_WRITE_TOOLS + (EDITOR_TOOL,)
 SHELL_SLIP_BODY = 'shell-slip.py'
 DRM_BODY = 'drm-guide.py'
 BOM_BODY = 'codex-safety-hooks.py'
-AGY_ADAPTER = 'agy-hooks.py'         # 셸 낱말 읽기 · 읽는 손 가르기(`drm_guide`) · `short_path` 의 진본
+AGY_ADAPTER = 'agy-hooks.py'         # 셸 낱말 읽기 · 읽는 손 가르기(`deny_reason`) · `short_path` 의 진본
 MERGER_FILE = 'codex-hook-install.py'   # 원본을 떠 두고 고쳐 쓰는 손(`replace_with_backup` · `write_atomic`)의 진본
 SHELL_DIALECT_TOOL = 'PowerShell'    # 셸 실수 문의 도구 이름 — 그 문법으로 가른다
 
@@ -261,19 +262,11 @@ def gate_bypass(command, cwd):
 
 
 def drm_read(name, args, cwd):
-    """감긴 파일을 열려는 셸 · 읽기 — agy 어댑터의 판정(`drm_guide`)에 agy 꼴로 넘기고 그 막기를 받는다."""
-    agy = load('agy_hooks', AGY_ADAPTER)
-    if name == SHELL_TOOL:
-        call = {'name': agy.SHELL_TOOLS[0], 'args': {agy.SHELL_TEXT_KEY: args.get(COMMAND_KEY), agy.SHELL_CWD_KEY: cwd}}
-    else:
-        call = {'name': agy.VIEW_TOOLS[0], 'args': {agy.VIEW_PATH_KEY: args.get(PATH_KEY)}}
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        agy.drm_guide({'toolCall': call, 'workspacePaths': [cwd]})
-    o = json.loads(out.getvalue()) if out.getvalue().strip() else {}
-    if not isinstance(o, dict) or o.get('decision') != 'deny':
-        return None, ''
-    return 'deny', str(o.get('reason') or '')
+    """감긴 파일을 열려는 셸 · 읽기 — agy 어댑터의 판정(`deny_reason`)을 바로 부르고 그 막기를 받는다."""
+    shell = name == SHELL_TOOL
+    text = str(args.get(COMMAND_KEY if shell else PATH_KEY) or '')
+    reason = load('agy_hooks', AGY_ADAPTER).deny_reason(text, cwd or os.getcwd(), shell, tempfile.gettempdir())
+    return ('deny', reason) if reason else (None, '')
 
 
 # ── 훅 셋 ────────────────────────────────────────────────────────────────────────

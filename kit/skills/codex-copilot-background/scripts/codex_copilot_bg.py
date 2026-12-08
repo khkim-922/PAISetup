@@ -131,7 +131,7 @@ FOOTER_FIELDS = (
     ('note', 'Copilot 이 쓰는 gh 로그인이 무효라 졌을 때만 — 그 말과 되살리는 명령(`gh auth login`)이 갈래 바로 뒤에 선다'),
     common.shared_field('rc', '받은 쪽 CLI 의 '),
     common.shared_field('elapsed'),
-    ('mode', '레인 — read(읽기만) · write(--write) · review(--review)'),
+    common.shared_field('mode'),
     ('agent', '답한(마지막에 띄운) 쪽 — codex · copilot'),
     ('model', 'Codex 에 넘긴 모델 이름. 안 넘겼거나 Copilot 이면 `-`'),
     ('caller', '부른 쪽이 Copilot 이면 `copilot` — 그 쪽은 차례에서 빠져 있다(Copilot 이 부른 일을 Copilot 으로 되돌리지 않는다)'),
@@ -162,22 +162,23 @@ READ_SAY = ('This host is Windows, where PowerShell garbles non-ASCII text: what
             'instead of quoting it.\n\n')
 
 
-def conversation_kept(agent, conv):
-    """그쪽 대화 `conv` 의 기록이 남았나 — (남았나, 본 자리). id 가 없으면 안 보고 (거짓, None)."""
-    if not conv:
-        return False, None
-    var, default, sub, name = STORE[agent]
-    home = os.environ.get(var) or os.path.join(os.path.expanduser('~'), default)
-    kept = bool(conversation_path(agent, conv))
-    return kept, os.path.join(home, sub[0])
+def conversation_home(agent):
+    """그쪽 CLI 의 홈 — 자리 변수가 서 있으면 그것, 아니면 사용자 홈 아래 기본 자리."""
+    var, default = STORE[agent][:2]
+    return os.environ.get(var) or os.path.join(os.path.expanduser('~'), default)
+
+
+def conversation_dir(agent):
+    """그쪽 CLI 가 대화 기록을 두는 맨 위 폴더."""
+    return os.path.join(conversation_home(agent), STORE[agent][2][0])
 
 
 def conversation_path(agent, conv):
     """그쪽 대화 `conv` 의 실제 기록 절대 경로 — 남지 않았으면 None."""
     if not conv:
         return None
-    var, default, sub, name = STORE[agent]
-    home = os.environ.get(var) or os.path.join(os.path.expanduser('~'), default)
+    home = conversation_home(agent)
+    sub, name = STORE[agent][2:]
     matches = glob.glob(os.path.join(glob.escape(home), *sub, name.format(id=glob.escape(conv))))
     return os.path.abspath(matches[0]) if matches else None
 
@@ -490,7 +491,7 @@ def help_epilog():
         '                   Copilot 도 편집 · 셸 도구 + 쓰기 · 셸 허락(`git push` 만 막고 임시 폴더를 뺀다)으로 뜨며 격리 작업 자리와 봉투의 소유권이 울타리다. 이어 물을 때도 다시 준다(안 주면 읽기 레인으로 이어진다).',
         '  --review [대상]  리뷰 — 받는 차례는 읽기 레인과 같다. 쪽마다 제 공식 리뷰를 프롬프트 머리로 부른다: Codex 는 사용자 권한으로',
         '                   리뷰를 실행하고 파일 편집 금지 지시도 싣는다. Copilot 은 내장 리뷰 에이전트(code-review)를 부른다:',
-        '                   리뷰 스킬을, Copilot 은 내장 리뷰 에이전트(code-review)를 — 읽기 레인 도구에 task · read_agent 만 더한다(셸 · 편집 도구 없음).',
+        '                   읽기 레인 도구에 task · read_agent 만 더한다(셸 · 편집 도구 없음).',
         '                   Copilot 에는 러너가 대상의 diff 를 작업 자리 밖 임시 파일로 뽑아 그 자리를 준다. diff 가 비면 안 띄우고',
         '                   답 파일에 그 말을 쓴다(ok · reviewer=none). 끝 줄 reviewer= 가 내장 에이전트가 정말 돌았나를 적는다.',
         f'                   대상은 {DEFAULT_REVIEW_TARGET}(기본) · base:<가지> · commit:<sha>. --write · --resume 과 같이 못 준다(`usage`).',
@@ -575,16 +576,17 @@ def agent_loop(order, a, resume):
 
 
 def footer_cells(a, ran, facts, tried, caller_copilot):
-    """끝 줄 칸의 글 — 인자 · 한 판(`agent_loop` 의 것) · 그 판에서 셈한 것(`facts` — elapsed · model · kept · where · said)과
+    """끝 줄 칸의 글 — 인자 · 한 판(`agent_loop` 의 것) · 그 판에서 셈한 것(`facts` — elapsed · model · said)과
     넘어온 자취에서 짓는다."""
     agent, status, rc, answer, conv, reason, tokens, searches, raw_path, reviewer = ran
-    elapsed, model, kept, where, said = (facts[k] for k in ('elapsed', 'model', 'kept', 'where', 'said'))
+    elapsed, model, said = (facts[k] for k in ('elapsed', 'model', 'said'))
+    log = conversation_path(agent, conv)
     # 띄우기 전에 진 갈래(리뷰 대상 뽑기)는 날 출력이 없다(None)
-    cells = {**common.shared_cells(rc, elapsed, tokens, raw_path if status != 'ok' else None,
-                                   conversation_path(agent, conv)),
-             'mode': f'mode={"write" if a.write else "review" if a.review else "read"}', 'agent': f'agent={agent}',
+    cells = {**common.shared_cells(rc, elapsed, tokens, raw_path if status != 'ok' else None, log),
+             'mode': common.mode_cell(a.write, a.review is not None), 'agent': f'agent={agent}',
              'model': f'model={model}', 'web': f'web={"-" if searches is None else searches}',
-             'resume': common.resume_cell('resume', conv and f'{agent}:{conv}', kept, where, RECEIVER)}
+             'resume': common.resume_cell('resume', conv and f'{agent}:{conv}', log,
+                                          conv and conversation_dir(agent), RECEIVER)}
     if reviewer:
         cells['reviewer'] = f'reviewer={reviewer}'
     if said:
@@ -605,10 +607,9 @@ def run(a):
     elapsed = int(time.monotonic() - started)
     if ran is None:
         raise Refused(f'띄울 쪽이 없다 — {common.trail(tried)}')
-    agent, status, answer, conv, reason = ran[0], ran[1], ran[3], ran[4], ran[5]
-    kept, where = conversation_kept(agent, conv)
-    facts = {'elapsed': elapsed, 'model': (codex_model(a.knobs, a.model) or '-') if agent == 'codex' else '-', 'kept': kept,
-             'where': where, 'said': gh_login_dead_say(agent, status, reason, os.environ)}
+    agent, status, answer, reason = ran[0], ran[1], ran[3], ran[5]
+    facts = {'elapsed': elapsed, 'model': (codex_model(a.knobs, a.model) or '-') if agent == 'codex' else '-',
+             'said': gh_login_dead_say(agent, status, reason, os.environ)}
     footer = common.footer_line(FOOTER, FOOTER_FIELDS, status, footer_cells(a, ran, facts, tried, caller_copilot))
     common.write_answer(a.out, status, answer, footer, reason)
     return EXIT[status]

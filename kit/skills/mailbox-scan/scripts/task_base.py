@@ -33,7 +33,7 @@ SCAN_LOGON_DELAY_MIN = 2
 ASK_TIMEOUT_S = 60     # 작업 스케줄러 · PowerShell 한 번의 끝 — 멈춘 schtasks 가 부른 쪽(잠금을 쥔 시계 판)을 영영 붙들지 않게
 
 
-# 작업 정의의 틀 — 비서의 작업이 다 이 꼴로 선다. 각 칸이 왜 그 값인가는 스킬 mailbox-scan 의 `references/DESIGN.md` 「작업 스케줄러의 작업」이 든다
+# 작업 정의의 틀 — 비서의 작업이 다 이 꼴로 선다. 각 칸이 왜 그 값인가는 스킬 mailbox-scan 의 `references/DESIGN.md` 「스캔 예약」이 든다
 DEFINITION = """<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>

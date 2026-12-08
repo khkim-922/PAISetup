@@ -9,22 +9,21 @@
 #             graph.sh --probe <판>                커밋된 나무를 묶은 판과 그 판으로 따로 지어 잃은 부름을 댄다(0 없음 · 1 있음 · 2 못 쟀다)
 # 내는 것:    graphify 의 출력 그대로, 그 뒤에 「다음: …」 한 줄. 종료 값은 graphify 의 것 — 0 답 · 3 이름이 여러 파일에 겹침 · 4 노드 없음,
 #             그리고 5 그래프를 못 채웠다 · 1 uv 가 없다. `--check` 는 0 새 판 없음 · 3 새 판 있음 · 2 못 물었다
-# update 는 graphify 가 그래프를 지은 바로 뒤에 곁의 graph_fill.py 로 파이썬 부름을 채운다 — 빠진 곁 모듈 부름을 더하고 지역 이름을
-#   남의 함수로 이은 간선을 걷는다. 무엇을 채우고 무엇을 안 채우나는 그 파일 머리말이 든다.
+# update 는 graphify 가 그래프를 지은 바로 뒤에 곁의 graph_fill.py 로 파이썬 · 파워셸 · 셸 부름을 채운다 — 빠진 부름을 더하고 지역
+#   이름이나 같은 이름의 남의 함수로 이은 간선을 걷는다. 무엇을 채우고 무엇을 안 채우나는 그 파일 머리말이 든다.
 #
 # GRAPHIFY_BACKEND=none — 묶음 이름 짓기가 `claude -p` 같은 LLM 을 부르지 않게 한다.
 # GRAPHIFY_QUERY_LOG_DISABLE=1 — 물음을 홈의 기록 파일에 남기지 않는다.
 # PYTHONUTF8=1 — 한국어 이름 · 주석을 윈도 콘솔 코드 페이지로 찍다 죽지 않게 한다.
-# 빌린 자리 — mail-secretary `.claude/skills/code-impact/scripts/graph.sh` @ 21e97039.
 set -u
-VERSION=0.9.127
+VERSION=0.9.128
 # 재 보고 안 쓰기로 한 판 — 까닭은 references/SOURCES.md 「판 고르기」. `--check` 는 PyPI 최신이 이 가운데 있으면 새 판으로 안 센다
 SKIPPED="0.9.124"
 
 case "${1:-}" in
   ''|-h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   --check)
-    # 판을 올리면 「잰 값」(references/SOURCES.md)과 affected 줄의 꼴(graph_fill.py 의 AFFECTED_LINE)을 새 판으로 다시 잰 뒤 바꾼다
+    # 판에 묶이는 값(affected 줄의 꼴 따위)이 있다 — 올리는 차례는 references/SOURCES.md 「판 고르기」
     python -X utf8 -I -c '
 import json, sys, urllib.request
 pinned, skipped = sys.argv[1], sys.argv[2].split()
@@ -94,10 +93,10 @@ fi
 
 if [ "$1:$code" = update:0 ]; then
   filled="$(python -X utf8 -I "$FILL" fill "$GRAPH")" || {
-    echo "그래프를 못 채웠다 — graph.json 은 채우지 않은 판이다(곁 모듈 부름이 빠지거나 앞 판에 채운 간선이 INFERRED 로 남았고, 지역 이름으로 지어낸 간선이 섞였다). 위 줄의 까닭을 풀고 update 를 다시 돌린다" >&2
+    echo "그래프를 못 채웠다 — graph.json 은 채우지 않은 판이다(곁 모듈 · 파워셸 · 셸 부름이 빠지거나 앞 판에 채운 간선이 INFERRED 로 남았고, 지역 이름으로 지어낸 간선이 섞였다). 위 줄의 까닭을 풀고 update 를 다시 돌린다" >&2
     exit 5
   }
-  echo "다음: explain 으로 고칠 노드를 고른다 — 채움 $filled. 채움은 파이썬 부름과 파일 싣기로 읽힌 파워셸 점 부름이고(자바스크립트 · 셸은 graphify 가 이은 그대로) 걷은 간선은 graphify-out/graph-fill.json 이 든다"
+  echo "다음: explain 으로 고칠 노드를 고른다 — 채움 $filled. 채움은 파이썬 · 파워셸 · 셸 부름이고(자바스크립트는 graphify 가 이은 그대로) 걷은 간선은 graphify-out/graph-fill.json 이 든다"
 fi
 
 case "$1:$code" in

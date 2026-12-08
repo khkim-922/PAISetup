@@ -45,6 +45,9 @@ from pathlib import Path
 # 곁의 바탕은 제 폴더에서 싣는다 — 해석기를 `-I` 로 띄우면 스크립트의 폴더가 찾는 길에 저절로 안 든다
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner_common as common   # noqa: E402 — git 에 줄 환경 · 하네스 트리 자리 · 표준 출력의 인코딩
+# 인계 표지는 곁에 깔린 러너 claude-lane 의 훅이 정한다 — 레인이 인계 글에 다는 그 낱말로 초안 파일을 알아본다
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'claude-lane' / 'scripts'))
+from lane_handoff import HANDOFF_MARK   # noqa: E402
 
 MARK_OPEN, MARK_MID, MARK_CLOSE = '<<<<<<< ', '=======', '>>>>>>> '
 TEXT_SCAN_MAX = 4 * 1024 * 1024   # 충돌 표식을 찾을 글 파일의 크기 한도 — 그보다 크면 안 본다고 말한다
@@ -140,6 +143,39 @@ def lane_commits(main, main_head, tree_head):
               '--format=%H %h %s', f'{main_head}...{tree_head}')
     rows = [line.split(' ', 1) for line in out.splitlines()]
     return [(row[0], row[1].rstrip()) for row in rows if len(row) == 2 and COMMIT_RE.fullmatch(row[0])]
+
+
+def drafts_of(main, commit):
+    """커밋이 고친 파일 가운데 레인의 인계 초안 → (초안들, 고친 파일 전부). 초안은 이름에 인계 표지(`HANDOFF_MARK`)를 들고 본 사본
+    HEAD 에 없는 파일이다 — 레인이 창이 차기 전에 트리에 남긴 앎이라 본 사본의 몫이 아니다. 본 사본이 이미 든 같은 이름은 초안이 아니다."""
+    names = git(main, 'diff-tree', '--no-commit-id', '--name-only', '-r', '--root', commit).splitlines()
+    drafts = [n for n in names if HANDOFF_MARK in Path(n).name.upper()
+              and git_run(main, 'cat-file', '-e', f'HEAD:{n}').returncode != 0]
+    return drafts, names
+
+
+def carry_without(main, commit, drafts, subject, tell):
+    """초안과 섞인 레인 커밋을 초안을 뺀 채 얹는다 — ('carried' | 'same' | 'stuck', 까닭). 얹기를 커밋 없이 연 뒤 초안 자리를 색인 ·
+    작업 사본에서 걷고(초안이 앞 커밋에 있어 본 사본에 없으면 그 자리의 충돌도 이것으로 풀린다) 남은 충돌이 없으면 같은 메시지로
+    커밋한다 — 본 사본의 커밋 훅이 돈다. 다른 충돌이 남으면 되물려 얹기 전 꼴로 둔다."""
+    p = git_run(main, 'cherry-pick', '--no-commit', commit)
+    why = (p.stderr or p.stdout).decode('utf-8', 'replace').strip().splitlines()
+    why = why[0] if why else 'git cherry-pick 이 졌다'
+    if p.returncode != 0 and not git(main, 'ls-files', '-u').strip():
+        return 'stuck', why   # 시작도 못 했다(본 사본의 커밋 안 한 변경과 겹침 따위) — 색인은 그대로다
+    for path in drafts:
+        git_run(main, 'rm', '-q', '-f', '--ignore-unmatch', '--', path)
+    if git(main, 'ls-files', '-u').strip():
+        aborted = git_run(main, 'cherry-pick', '--abort').returncode == 0 or git_run(main, 'reset', '-q', '--merge').returncode == 0
+        return 'stuck', why + ('' if aborted else ' · 되물리지 못했다')
+    git_run(main, 'cherry-pick', '--quit')
+    if git_run(main, 'diff', '--cached', '--quiet').returncode == 0:
+        return 'same', ''
+    tell(('draft-cut', subject, named(drafts)))
+    if git_run(main, 'commit', '-q', '-C', commit, capture=False).returncode == 0:
+        return 'carried', ''
+    git_run(main, 'reset', '-q', '--merge')
+    return 'stuck', 'git commit 이 졌다(본 사본의 커밋 훅이 막았나 — 위 출력)'
 
 
 def drawn_decl(main):
@@ -405,6 +441,8 @@ def moved_in_main(main, base, head):
 SAY = {
     'dry-carry': '{tag}커밋 얹음  {path}', 'carried': '커밋 얹음  {path}', 'same-commit': '같다  {path} (본 사본에 이미 든 고침이다)',
     'stuck': '✗ 커밋 못 얹음  {path} — {detail}',
+    'draft': '안 얹음  {path} (레인의 인계 초안만 든 커밋이다 — 인계는 러너가 레인 보고로 다음 대화에 싣는다)',
+    'draft-cut': '· 초안을 빼고 얹는다  {path} — 뺀 것: {detail}. 본 사본의 커밋 훅을 지나 얹는다',
     'settling': '· 충돌  {path} — 생성기가 짓는 자리뿐인지 두 쪽을 다시 그려 견준다(선언 [drawn] · 생성기를 세 번 돌린다)',
     'redrawing': '· 충돌이 생성기가 짓는 자리에만 있다  {path} — 본 사본 쪽을 두고 다시 그렸다({detail}). 본 사본의 커밋 훅을 지나 얹는다',
     'redrawn': '커밋 얹음  {path} (생성기가 짓는 자리의 충돌을 다시 그려 풀었다)',
@@ -477,7 +515,8 @@ def carry_commits(main, todo, dry, drawn, tell):
         if dry:
             tell(('dry-carry', subject, ''))
             continue
-        state, why = carry(main, commit, subject, drawn, tell)
+        cut, _ = drafts_of(main, commit)
+        state, why = carry_without(main, commit, cut, subject, tell) if cut else carry(main, commit, subject, drawn, tell)
         if state == 'stuck':
             tell(('stuck', subject, why))
             return todo[n:], carried
@@ -671,7 +710,11 @@ def run(a):
     lane = worktree_changes(tree)
     moved, moved_dirs = moved_in_main(main, seat['base'], seat['main_head'])
     todo = lane_commits(main, seat['main_head'], seat['tree_head'])
+    split = [(c, drafts_of(main, c[0])) for c in todo]
+    drafts = [c for c, (d, names) in split if d and len(d) == len(names)]
+    todo = [c for c in todo if c not in drafts]
     print(header_line(seat, todo))
+    show(say(seat, tag, ('draft', subject, '')) for _, subject in drafts)
 
     drawn, unused = drawn_decl(main) if todo and not a.dry_run else (None, '')
     if unused:

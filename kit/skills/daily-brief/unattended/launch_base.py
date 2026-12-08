@@ -10,10 +10,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import pathlib
 import shutil
 import sys
+from collections.abc import Iterator
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -30,15 +32,22 @@ def process_born(pid: Any) -> int | None:
     못 물었으면 None."""
     if sys.platform != "win32" or not isinstance(pid, int) or pid <= 0:
         return None
+    with opened(pid, QUERY_LIMITED) as (kernel, handle):
+        return _born(kernel, handle) if handle else None
+
+
+@contextlib.contextmanager
+def opened(pid: int, access: int) -> Iterator[tuple[Any, Any]]:
+    """윈도에서 그 번호의 프로세스를 `access` 권한으로 연 (kernel32, 손잡이 · 못 열었으면 0) — 나갈 때 연 손잡이를 닫는다. 못 연 까닭은
+    곧바로 `ctypes.get_last_error()` 가 든다."""
     import ctypes
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    handle = kernel.OpenProcess(QUERY_LIMITED, False, pid)
-    if not handle:
-        return None
+    handle = kernel.OpenProcess(access, False, pid)
     try:
-        return _born(kernel, handle)
+        yield kernel, handle
     finally:
-        kernel.CloseHandle(handle)
+        if handle:
+            kernel.CloseHandle(handle)
 
 
 def _born(kernel: Any, handle: Any) -> int | None:
@@ -56,17 +65,13 @@ def process_alive(pid: Any, born: Any = None) -> bool | None:
         return None
     if sys.platform == "win32":
         import ctypes
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        handle = kernel.OpenProcess(QUERY_LIMITED, False, pid)
-        if not handle:
-            return False if ctypes.get_last_error() == NO_SUCH_PROCESS else None
-        try:
+        with opened(pid, QUERY_LIMITED) as (kernel, handle):
+            if not handle:
+                return False if ctypes.get_last_error() == NO_SUCH_PROCESS else None
             if isinstance(born, int) and _born(kernel, handle) not in (None, born):
                 return False
             code = ctypes.c_ulong()
             return bool(kernel.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == STILL_ACTIVE
-        finally:
-            kernel.CloseHandle(handle)
     try:
         os.kill(pid, 0)                                          # POSIX 의 0 은 묻기만 한다
     except ProcessLookupError:
@@ -81,17 +86,9 @@ def wait_end(pid: Any, born: Any, limit_s: float) -> None:
     것이다. 윈도 밖이거나 그 프로세스를 못 열면 기다리지 않는다."""
     if sys.platform != "win32" or not isinstance(pid, int) or pid <= 0:
         return
-    import ctypes
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    handle = kernel.OpenProcess(SYNCHRONIZE | QUERY_LIMITED, False, pid)
-    if not handle:
-        return
-    try:
-        if isinstance(born, int) and _born(kernel, handle) not in (None, born):
-            return
-        kernel.WaitForSingleObject(handle, int(limit_s * 1000))
-    finally:
-        kernel.CloseHandle(handle)
+    with opened(pid, SYNCHRONIZE | QUERY_LIMITED) as (kernel, handle):
+        if handle and not (isinstance(born, int) and _born(kernel, handle) not in (None, born)):
+            kernel.WaitForSingleObject(handle, int(limit_s * 1000))
 
 
 def find_claude(explicit: str | None) -> pathlib.Path | None:

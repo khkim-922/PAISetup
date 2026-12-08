@@ -8,3 +8,6 @@ third parties, for a fee or other consideration, a product or service whose valu
 from its functionality. To ask for permission to Sell, open an issue on that repository.
 Unless required by applicable law or agreed to in writing, this skill is distributed under the License on an "AS IS"
 BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+Third-party works in this skill are not covered by this notice: they keep their own license and copyright. Each license
+file below covers the upstream files named next to it (in UPSTREAM or SOURCES.md):
+  office/pptx/LICENSE.txt

@@ -83,6 +83,22 @@ def js_tokens(src: str) -> tuple[list[str], list[str]]:
     return shape, named
 
 
+def py_constants(text: str, top: bool = False) -> list[tuple[str, str, str]]:
+    """파이썬 글의 상수 대입(``X = …`` · ``X: T = …`` — 첫 대상이 이름인 것)마다 (이름, 갈래, 글) — 값이 글자 그대로 읽히면 (``값``, 값의
+    ``repr``), 아니면 (``식``, 식의 글). ``top`` 이면 글 맨 위의 대입만, 아니면 안쪽까지 구문 나무의 차례대로. 구문 오류는 ``SyntaxError`` 로 올린다."""
+    syntax = ast.parse(text)
+    out = []
+    for node in syntax.body if top else ast.walk(syntax):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+            tgt = node.targets[0] if isinstance(node, ast.Assign) else node.target
+            if isinstance(tgt, ast.Name):
+                try:
+                    out.append((tgt.id, "값", repr(ast.literal_eval(node.value))))
+                except (ValueError, SyntaxError, TypeError, RecursionError):
+                    out.append((tgt.id, "식", ast.unparse(node.value)))
+    return out
+
+
 def _py_comment_lines(text: str) -> dict[int, str]:
     """파이썬의 ``#`` 주석과 머리 글 줄 — 줄 번호 → 글."""
     out: dict[int, str] = {}

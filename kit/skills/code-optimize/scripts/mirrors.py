@@ -19,10 +19,11 @@ from pathlib import Path
 
 from control import Control, no_rows, row_with
 from import_graph import pick_file
-from source_text import JS_FUNCTION, brace_end, comment_blocks, js_tokens, py_tokens
+from source_text import JS_FUNCTION, brace_end, comment_blocks, js_tokens, py_constants, py_tokens
 from sweep_base import Field
 
 READS = ("py", "js", "sh", "ps1")
+ASIDE = ("SUMMARY",)   # 셈 줄 — 축 머리는 ``MIRROR`` 만 센다
 
 MARK = re.compile(r"손사본|의 사본|(?<!본 )사본이다|사본을 든다|원본은|함께 고친다|함께 바꾼다|같은 몸|바이트째 베껴|옮겨 든|베껴 든|same as|copy of", re.I)
 FILE_NAME = re.compile(r"(?<![\w.-])([\w-]+\.(?:py|js|mjs|ps1|sh|json))\b")
@@ -73,29 +74,25 @@ def value_of(fld: Field, path: Path, name: str, kind: str):
         return None
     if path.suffix == ".py":
         try:
+            if kind == CONST:
+                return next(((k, v) for n, k, v in py_constants(text) if n == name), None)
             syntax = ast.parse(text)
         except SyntaxError:
             return None
-        for node in ast.walk(syntax):
-            if kind == FUNC and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
-                return tuple(py_tokens(ast.get_source_segment(text, node) or "")[1][3:])   # 「def 이름(」 은 빼고 견준다
-            if kind == CONST and isinstance(node, (ast.Assign, ast.AnnAssign)):
-                tgt = node.targets[0] if isinstance(node, ast.Assign) else node.target
-                if isinstance(tgt, ast.Name) and tgt.id == name and node.value is not None:
-                    try:
-                        return ("값", repr(ast.literal_eval(node.value)))
-                    except (ValueError, SyntaxError, TypeError):
-                        return ("식", ast.unparse(node.value))
-        return None
+        return next((tuple(py_tokens(ast.get_source_segment(text, node) or "")[1][3:])   # 「def 이름(」 은 빼고 견준다
+                     for node in ast.walk(syntax) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name), None)
     if kind == FUNC:
         m = next((x for x in JS_FUNCTION.finditer(text) if x.group(1) == name), None)
         if not m:
             return None
         return tuple(js_tokens(text[m.end():brace_end(text, m.end()) + 1])[1])
-    m = re.search(rf"(?m)^\s*(?:(?:const|let|var)\s+{re.escape(name)}|\$(?:script:)?{re.escape(name)}|{re.escape(name)})\s*=\s*(.+)$", text)
-    if not m:
-        return None
-    return ("값", _flat(re.split(r"\s(?://|#)\s", m.group(1))[0]))
+    return next((("값", v) for n, v in _assigns(text) if n == name), None)
+
+
+def _assigns(text: str):
+    """파이썬이 아닌 말의 글에서 대입마다 (이름, 값 글) — 줄 끝 주석(`` // `` · `` # ``)을 걷고 따옴표 · 빈칸 · 괄호 꼴을 걷은 글."""
+    for m in re.finditer(r"(?m)^\s*(?:(?:const|let|var)\s+|\$(?:script:)?)?([A-Za-z_]\w*)\s*=\s*(.+)$", text):
+        yield m.group(1), _flat(re.split(r"\s(?://|#)\s", m.group(2))[0])
 
 
 def _flat(value: str) -> str:
@@ -114,21 +111,10 @@ def same_value(fld: Field, path: Path, mine) -> str:
     text = fld.read(path)
     if path.suffix == ".py":
         try:
-            syntax = ast.parse(text)
+            return next((n for n, k, v in py_constants(text) if k == "값" and _flat(v) == want), "")
         except SyntaxError:
             return ""
-        for node in ast.walk(syntax):
-            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
-                try:
-                    if comparable(("값", repr(ast.literal_eval(node.value)))) == want:
-                        return node.targets[0].id
-                except (ValueError, SyntaxError, TypeError):
-                    continue
-        return ""
-    for m in re.finditer(r"(?m)^\s*(?:(?:const|let|var)\s+|\$(?:script:)?)?([A-Za-z_]\w*)\s*=\s*(.+)$", text):
-        if _flat(re.split(r"\s(?://|#)\s", m.group(2))[0]) == want:
-            return m.group(1)
-    return ""
+    return next((n for n, v in _assigns(text) if v == want), "")
 
 
 def verdict(fld: Field, f: Path, other: Path, name: str, kind: str) -> str:

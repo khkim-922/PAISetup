@@ -1,7 +1,7 @@
 ﻿<#
     drm-office-read 스크립트들이 함께 쓰는 오피스 세션 규칙 — 사람이 열어 둔 오피스와 문서는 건드리지 않는다. 떠 있는 앱에서 열린
     문서 하나를 전체 경로로 찾는 손도 여기 선다(입히는 손 · company-ecm 의 닫는 손이 쓴다).
-    점 소싱으로 싣는다:  . (Join-Path $PSScriptRoot 'office-session.ps1') — 값 자리(office-values.ps1)를 먼저 싣는다.
+    점 소싱으로 싣는다:  . (Join-Path $PSScriptRoot 'office-session.ps1') — 값 자리(office-values.ps1)는 함수를 부르기 전에 실려 있으면 된다.
     함수만 들고 실어도 아무것도 안 돈다 — 창을 훑는 C# 형은 찾기를 처음 부를 때 짓는다. 왜 이 규칙인가는 `references/DESIGN.md`
     「사람의 앱과 문서」가 든다.
 #>
@@ -146,19 +146,6 @@ function Assert-WordPdfQuiet($App) {
     }
 }
 
-function Assert-WordDocument($Document) {
-    <# 워드가 연 것이 문서인가 — 워드는 못 알아본 파일(감긴 봉투 · 변환 못 한 PDF)을 오류 없이 글자 파일로 주워 담는다. 워드가 제가 무엇으로
-       읽었나 적어 두는 SaveFormat 이 글자 파일 꼴($WD_TEXTISH_FORMATS)이면 「못 열었다」 표지($OPEN_FAILED_KEY)를 달아 던진다 — 성공으로
-       세면 봉투의 바이트가 글 · 평문 파일로 나간다. 못 읽으면 문서로 본다(던지지 않는다) #>
-    $format = $null
-    try { $format = [int]$Document.SaveFormat } catch { return }
-    if ($WD_TEXTISH_FORMATS -contains $format) {
-        $failure = [System.InvalidOperationException]::new("워드가 문서로 못 열고 글자 파일로 주워 담았다(SaveFormat $format) — 성공으로 세지 않는다")
-        $failure.Data[$OPEN_FAILED_KEY] = $true
-        throw $failure
-    }
-}
-
 function Test-RecoveryEntry {
     <# 복구 항목 하나(값 이름 · 값 바이트)가 $FileNames 의 파일 것인가 — 값 이름이나 값(UTF-16 글)에 그 파일 이름이 들었나로 가린다.
        글자 그대로 견준다 — 파일 이름의 「[ ]」 가 와일드카드로 읽히면 다른 파일의 항목이 걸린다 #>
@@ -209,13 +196,19 @@ function Clear-OwnedRecovery {
 #    문서가 다 닫혀도 앱이 영영 안 꺼진다. 그래서 엑셀은 창이 보이는 통합 문서만 센다(워드 · 파워포인트에는 그런 숨은 문서가 없어 모음의 수다)
 #  · 보호된 보기(인터넷에서 받은 파일 · 메일 첨부)로 열린 창은 문서 모음에 안 든다 — 세지 않으면 사람이 보던 창이 앱째 사라진다
 # 앱을 끄는 손(Exit-OfficeApp · 스킬 company-ecm 의 닫는 손)은 다 이 정의로 센다
+# ⚠ 속성 받기가 지면 PowerShell 은 던지지 않고 $null 을 준다(COM 도 같다 — 메서드만 던진다). $null 의 Count 는 0 이라 catch 로만 지키면 못 센
+#   모음이 「0 개」로 읽혀 사람의 문서가 남은 앱을 끈다 — 모음 · 창 상태는 받은 값이 $null 인가로 「못 셌다」를 가른다
 
 function Test-PersonDocument($Document, [ValidateSet('Word', 'Excel', 'PPT')][string]$Kind) {
-    <# 그 문서가 사람의 문서인가 — 엑셀은 창이 하나라도 보이는 통합 문서, 워드 · 파워포인트는 다. 창을 못 물으면 사람의 것으로 본다
-       (안전한 쪽). 조회(문서) #>
+    <# 그 문서가 사람의 문서인가 — 엑셀은 창이 하나라도 보이는 통합 문서, 워드 · 파워포인트는 다. 창을 못 물으면(창 모음 · 보임이 $null ·
+       던짐) 사람의 것으로 본다(안전한 쪽). 조회(문서) #>
     if ($Kind -ne 'Excel') { return $true }
     $shown = $false
-    try { foreach ($window in $Document.Windows) { if ($window.Visible) { $shown = $true }; Release-ComObject $window } } catch { return $true }
+    try {
+        $windows = $Document.Windows
+        if ($null -eq $windows) { return $true }
+        foreach ($window in $windows) { if ($window.Visible -ne $false) { $shown = $true }; Release-ComObject $window }
+    } catch { return $true }
     return $shown
 }
 
@@ -231,9 +224,10 @@ function Get-PersonDocumentNames {
             Release-ComObject $doc
         }
     } finally { Release-ComObject $documents }
-    # 보호된 보기 창의 이름은 창 제목이다 — 엑셀은 파일 이름, 워드는 「이름 (제한된 보기)」를 준다. 그 모음을 못 물으면 문서 이름만 낸다
-    $views = @()
-    try { $views = @($Application.ProtectedViewWindows) } catch { }
+    # 보호된 보기 창의 이름은 창 제목이다 — 엑셀은 파일 이름, 워드는 「이름 (제한된 보기)」를 준다. 그 모음을 못 물으면 못 셌다는 줄을 단다
+    $views = $null
+    try { $views = $Application.ProtectedViewWindows } catch { }
+    if ($null -eq $views) { $names += $PROTECTED_VIEWS_UNSEEN; $views = @() }
     foreach ($window in $views) {
         try { $names += [string]$window.Caption } catch { }
         Release-ComObject $window
@@ -247,6 +241,7 @@ function Measure-PersonDocuments {
     param($Application, [ValidateSet('Word', 'Excel', 'PPT')][string]$Kind)
     try {
         $documents = Get-OpenDocuments -Application $Application -Kind $Kind
+        if ($null -eq $documents) { return -1 }
         try {
             if ($Kind -ne 'Excel') { $count = [int]$documents.Count }
             else {
@@ -254,15 +249,16 @@ function Measure-PersonDocuments {
                 foreach ($doc in $documents) { if (Test-PersonDocument -Document $doc -Kind $Kind) { $count++ }; Release-ComObject $doc }
             }
         } finally { Release-ComObject $documents }
-        $views = 0             # 창마다 묻지 않고 모음의 수다 — 세기는 이름이 안 든다
-        try { $views = [int]$Application.ProtectedViewWindows.Count } catch { }
-        return ($count + $views)
+        # 창마다 묻지 않고 모음의 수다 — 세기는 이름이 안 든다. 모음을 못 받으면 -1 이다: 0 으로 두면 보호된 보기 창만 남은 앱을 끈다
+        $views = $Application.ProtectedViewWindows
+        if ($null -eq $views) { return -1 }
+        return ($count + [int]$views.Count)
     } catch { return -1 }
 }
 
 function Exit-OfficeApp {
     <# 남은 사람의 문서(Measure-PersonDocuments)가 없고 사람이 쓰던 파워포인트에 붙은 것이 아닐 때만 끈다. 끄지 않았으면 거짓을 돌려준다.
-       문서가 남아 살려 두는 워드 · 엑셀은 보이게 해 둔다 — 숨긴 채 띄운 앱이라 사람의 문서가 그 안에서 숨은 채 남는다 #>
+       문서가 남았거나 못 세어 살려 두는 워드 · 엑셀은 보이게 해 둔다 — 숨긴 채 띄운 앱이라 사람의 문서가 그 안에서 숨은 채 남는다 #>
     param($App, [ValidateSet('Word', 'Excel', 'PPT')][string]$Kind, [bool]$WasRunning = $false)
     if ($null -eq $App) { return $false }
     $open = Measure-PersonDocuments -Application $App -Kind $Kind
@@ -270,8 +266,9 @@ function Exit-OfficeApp {
     $quit = ($open -eq 0) -and -not ($Kind -eq 'PPT' -and $WasRunning)
     if ($quit) {
         try { $App.Quit() } catch { }
-    } elseif ($open -gt 0 -and $Kind -ne 'PPT') {
-        # 숨은 앱에 남은 문서는 사람이 보지도 닫지도 저장하지도 못한다. 파워포인트는 숨기기를 거부해 창이 이미 보인다
+    } elseif ($open -ne 0 -and $Kind -ne 'PPT') {
+        # 숨은 앱에 남은 문서는 사람이 보지도 닫지도 저장하지도 못한다 — 못 센 판(-1)도 문서가 남았을 수 있어 보이게 한다. 파워포인트는
+        # 숨기기를 거부해 창이 이미 보인다
         try { if (-not $App.Visible) { $App.Visible = $true } } catch { }
     }
     Release-ComObject $App

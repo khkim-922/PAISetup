@@ -5,7 +5,7 @@
 # 다음 프롬프트 곁에 싣고 지운다(UserPromptSubmit 훅). 붙이기만 한다 — 막지 않는다.
 #
 # **왜 있나.** 첫 바이트를 못 받은 요청은 모델 쪽에서 보면 한 글자도 안 쓴 판이라, 사람이 ESC 로 끊거나 프록시가 시한에
-# 끊어도 모델은 그 멈춤을 모른 채 다음 말을 받는다. 멈춤을 아는 것은 프록시뿐이라 프록시가 적고 이 훅이 나른다(claude-config #237).
+# 끊어도 모델은 그 멈춤을 모른 채 다음 말을 받는다. 멈춤을 아는 것은 프록시뿐이라 프록시가 적고 이 훅이 나른다.
 # 줄을 짓는 쪽 · 남기는 문턱 · 글은 프록시(`posco/pgpt-proxy/opus5_proxy.py` 의 `note_stall`)가 든다.
 #
 # 읽는 자리 — `%LOCALAPPDATA%\PGPT-Proxy\notes\<세션 번호>.txt`. 폴더 이름은 설치기가 프록시를 놓는 자리(PAISetup `install.ps1`
@@ -19,7 +19,7 @@
 #   글이고 하네스가 모델 곁 문맥으로 싣는다.
 #
 # 윗줄들이 홈 `~/.claude/settings.json` 등록의 진본이다 — 갈 곳 표의 손(`tool-homes.py`)이 이 줄들로 등록을 짓는다. 머리말의
-# 뜻과 심기는 명령 꼴은 표(`tool-homes.conf`)의 hook 꼴이 든다. ⚠ UserPromptSubmit 이라 matcher 줄을 안 둔다(#120).
+# 뜻과 심기는 명령 꼴은 표(`tool-homes.conf`)의 hook 꼴이 든다. ⚠ UserPromptSubmit 이라 matcher 줄을 안 둔다.
 # shellcheck shell=sh  # 점으로 읽혀 셔뱅이 없다 — 어느 셸이 읽어도 서게 POSIX 로 잰다
 [ -n "${LOCALAPPDATA:-}" ] || exit 0
 j=; while IFS= read -r _l || [ -n "$_l" ]; do j="$j$_l"; done

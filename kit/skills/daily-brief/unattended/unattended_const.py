@@ -90,7 +90,7 @@ WAKE_OFF_ENV = "DAILY_BRIEF_NO_WAKE"      # 검사가 이 PC 의 작업 스케�
 WATCH_OFF_ENV = "DAILY_BRIEF_NO_WATCH"    # 검사가 띄운 보고의 끝을 지키는 지킴이를 안 띄울 때만 준다(그 판이 검사의 판과 겹치지 않게)
 LOAN_FILE = "daily-brief-loan.json"       # 보고 창의 단추가 돌려준 뒤 잠깐 다시 세운 로그인 한 장(그날 · 빌린 때 · 쓰는 일들 · 돌려준 끝) — 쓰는 것은 `loan.py` 하나다
 LOAN_LOCK_FILE = "daily-brief-loan.lock"  # 빌리고 돌려주는 손 하나 — 시계 판 · 창 곁의 손 · 맡긴 일의 지킴이가 함께 불러도 입구를 한 번 부른다
-from brief_const import LEND_CALL_S as LEND_TIMEOUT_S  # noqa: E402 — 빌리기 · 놓기 한 번의 시한(원본은 바탕 — 창 곁의 손도 같은 값으로 부른다)
+from brief_const import LEND_CALL_S  # noqa: E402 — 빌리기 · 놓기 한 번의 시한(원본은 바탕 — 창 곁의 손도 같은 값으로 부른다)
 BRIEF_LOCK_STALE_S = 60 * 60             # 띄운 보고가 이보다 오래 안 끝났으면 멈춘 것으로 본다(회사에서 한 판의 값을 재기 전의 기본값)
 WINDOW_SCRIPT = SKILL_DIR / "scripts" / "window.py"   # 보고 창 손 — 메일 한 장(--sheet) · 띄운 보고가 창을 띄운다
 TICKS_SCRIPT = SKILL_DIR / "scripts" / "ticks.py"     # 거두는 손 — 띄운 보고가 업무 파악보다 먼저 부르고, 시계 판은 그 창에서 고르신 것 · 누름만
@@ -215,4 +215,4 @@ BRIEF_DENY = ("Bash(*mail.py* draft *)", "Bash(*mail.py*send-draft*)", "Bash(*ma
 # 보내기 · 로그인 · 창의 고름 · 청한 스캔 · 누름 거두기와 그 안의 쓴다고 적기 · 끝 뒤의 놓기 · 판 끝의 돌려주기)에 5분을 더한다
 CLOCK_TIME_LIMIT_MIN = -(-(AWAY_LATEST_S + AWAY_SHEET_TIMEOUT_S + AWAY_SEND_TIMEOUT_S + LOGIN_TIMEOUT_S + BRIEF_TIMES_TIMEOUT_S
                            + SCAN_STATUS_TIMEOUT_S * 2 + SCAN_CALL_TIMEOUT_S + BRIEF_PRESSES_TIMEOUT_S
-                           + LEND_TIMEOUT_S + GIVE_BACK_TIMEOUT_S * 2) // 60) + 5
+                           + LEND_CALL_S + GIVE_BACK_TIMEOUT_S * 2) // 60) + 5

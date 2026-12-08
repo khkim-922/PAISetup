@@ -343,8 +343,9 @@ function Close-SlideShow {
 }
 
 function Invoke-SlideShots {
-    <# 쇼를 띄워 찍을 장마다 쇼 창을 앞으로 올리고 지면을 집는 걸음을 엮는다 — 띄우고 열기 → 쇼 띄우기 → 쇼 창 기다리기 → 지면 자리 셈과
-       그 말 → 장마다(넘기기 → 앞으로 올리기 → 집기) → 끝 정리. 화면을 가져간다. 내는 것: @{ N = 장 번호; Png } 들 #>
+    <# 쇼를 띄워 찍을 장마다 쇼 창을 앞으로 올리고 지면을 집는 걸음을 엮는다 — 띄우고 열기 → 장 번호를 덱의 장 수에 대기(밖이면 쇼 없이
+       「그런 장이 없다」로 던진다) → 쇼 띄우기 → 쇼 창 기다리기 → 지면 자리 셈과 그 말 → 장마다(넘기기 → 앞으로 올리기 → 집기) → 끝 정리.
+       화면을 가져간다. 내는 것: @{ N = 장 번호; Png } 들 #>
     param([string]$Full, [int[]]$Shoot, [string]$OutRoot, [string]$EdgeTag, [int]$Wait, [hashtable]$SpawnedPids, [IntPtr]$Job)
     $ws = $null
     $ppt = $null
@@ -357,6 +358,8 @@ function Invoke-SlideShots {
         # 창과 함께 연다 — 사람이 연 덱이면 그 발표로 쇼만 띄우고 안 닫는다
         $session = Open-ReadOnlyDeck -App $ppt -LiteralPath $Full -WithWindow $true
         $pres = $session.Document
+        # 쇼를 띄우기 전에 장 번호를 덱에 댄다 — 범위 밖 번호는 쇼의 넘기기에서 날 COM 오류로 지고 앞서 찍은 장까지 버려진다
+        Assert-PickInRange -Picked $Shoot -Count ([int]$pres.Slides.Count) -Unit '장'
         Start-SlideShow -Pres $pres
         $show = Wait-SlideShowWindow -Pres $pres -Ppt $ppt
         $screen = Get-PrimaryScreen

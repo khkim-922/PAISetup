@@ -139,7 +139,7 @@ def _xti_sheet(ixti: int, sheets: list, xti: list) -> str | None:
 # ── 셀 값 ───────────────────────────────────────────────────────────────
 BRT_ROW_HDR, BRT_SST_ITEM = 0x00, 0x13
 CELL_TEXT_SST, CELL_NUM_RK, CELL_NUM_REAL, CELL_TEXT_INLINE = 0x07, 0x02, 0x05, 0x06   # BrtCellIsst · BrtCellRk · BrtCellReal · BrtCellSt
-FMLA_TEXT, FMLA_NUM, FMLA_BOOL, FMLA_ERROR = 0x08, 0x09, 0x0A, 0x0B                    # BrtFmlaString · Num · Bool · Error
+FMLA_TEXT, FMLA_NUM, FMLA_BOOL = 0x08, 0x09, 0x0A                    # BrtFmlaString · Num · Bool
 REL_ID = re.compile(r'Id="([^"]+)"[^>]*Target="([^"]+)"|Target="([^"]+)"[^>]*Id="([^"]+)"')
 
 

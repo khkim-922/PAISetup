@@ -57,7 +57,8 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from _verdict import EXIT_MISMATCH, EXIT_OK, Unmeasured, edge, fails, passes, report  # noqa: E402
+from _verdict import (EXIT_MISMATCH, EXIT_OK, EXIT_UNMEASURED, Unmeasured, edge, fails,  # noqa: E402
+                      passes, refusal, report)
 
 # **이 셋이 이 검사가 저장소에 매이는 전부다** — 지도 문서 · 부품 폴더 · 표가 사는 절 제목.
 # 씨앗은 비워서 낸다 — 받은 저장소는 이 파일을 안 고치고(사본은 진본과 글자가 같아야 한다) 곁
@@ -218,57 +219,31 @@ def _settings(argv):
 CONF = "part_map.conf"
 
 
-def _conf():
-    """곁 선언 `[part_map]` 의 doc · app · section — 없으면 상수 셋(씨앗은 빈 값). 경로는 나무뿌리 기준."""
-    conf = HERE / CONF
+def _conf(conf=None):
+    """곁 선언 `[part_map]` 의 doc · app · section — 없으면 상수 셋(씨앗은 빈 값). 경로는 나무뿌리 기준.
+
+    `conf` 는 읽을 파일(안 주면 이 폴더의 선언). BOM 이 붙은 선언도 읽고, 못 읽는 선언은 한 줄을 내고 「못 쟀다」(2)로 나간다.
+    """
+    conf = Path(conf) if conf else HERE / CONF
     if not conf.is_file():
         return DOC, APP, SECTION
     cp = configparser.ConfigParser(interpolation=None)
-    cp.read(conf, encoding="utf-8")
+    try:
+        cp.read(conf, encoding="utf-8-sig")
+    except (UnicodeDecodeError, configparser.Error) as e:
+        raise Unmeasured(f"[안 잼] 선언을 못 읽었다 — {conf}: {type(e).__name__}: "
+                         f"{str(e).splitlines()[0] if str(e) else ''}") from e
     sec = cp["part_map"] if cp.has_section("part_map") else {}
     root = HERE.parent
     doc, app = sec.get("doc", DOC), sec.get("app", APP)
     return (str(root / doc) if doc else DOC), (str(root / app) if app else APP), sec.get("section", SECTION)
 
 
-def main(argv):
-    doc_path, app_dir, section = _settings(argv)
+def teeth(rows, doc_text, section):
+    """자기 이빨 — 손댄 사본을 짓고 판정이 정말 무는지 보인다(㉮–㉳).
 
-    if not doc_path.is_file():
-        raise Unmeasured(f"[안 잼] 지도 문서가 없다 — {doc_path}. 어떻게 주나: 첫 인자가 그 자리다")
-    if not app_dir.is_dir():
-        raise Unmeasured(f"[안 잼] 부품 폴더가 없다 — {app_dir}. 어떻게 주나: 둘째 인자가 그 자리다")
-
-    doc_said = doc_path.name
-    doc_text = doc_path.read_text(encoding="utf-8")
-    files, skipped = scan_files(app_dir)
-    rows = scan_doc(doc_text, section)
-
-    # 한쪽이 빈손이면 판정이 원인을 잘못 짚는다 — 표 줄이 0 이면 실물 전부가 「표에 없는 부품」으로,
-    # 실물이 0 이면 줄 전부가 「실물 없는 줄」로 서는데 고칠 자리는 절 제목이나 폴더 자리다. 둘 다
-    # 비면 **아무것도 안 재고 초록이 난다.** 그 자리를 먼저 막는다.
-    if not files or not rows:
-        raise Unmeasured(
-            f"[안 잼] 실물 {len(files)}개 · 표 줄 {len(rows)}개. 한쪽만 비면 다른 쪽이 통째로 어긋남으로 "
-            f"뜨고 둘 다 비면 아무것도 안 잰 초록이라 판정이 안 선다 (표 줄이 0 이면 「{section}」 절 제목이 "
-            f"바뀐 자리부터 본다)")
-
-    print("--- ① 실물 대조")
-    unlisted, ghost = compare(files, rows)
-    report("표에 없는 부품이 없다 — 파일마다 제 줄이 있다", not unlisted,
-           [f"{n} — 파일은 사는데 {doc_said} 에 줄이 없다" for n in unlisted])
-    report("실물 없는 줄이 없다 — 줄마다 그 파일이 산다", not ghost,
-           [f"{n} — {doc_said} 에 줄은 있는데 파일이 없다" for n in ghost])
-
-    edge(f"쟀다: 실물 {len(files)}개 ↔ 표 줄 {len(rows)}개 "
-         f"({app_dir.name}/ 아래 전부 ↔ 「{section}」 절의 표 첫 칸 · 지도는 {doc_said})")
-    edge("근거 대고 뺐다 — " + (" · ".join(skipped) if skipped else "이 나무에는 없다"))
-    edge("안 쟀다 — 도해의 간선(누가 누구를 부르나). 집합이 아니라 배선 그래프라 파일 "
-         "목록에서 안 나온다")
-    edge("안 쟀다 — 표 밖 산문이 든 셈·이름(문단이 「파일 몇 개」라 적은 수 따위). "
-         "표 줄이 아니라 문장이라 집합으로 안 뜬다")
-    edge("안 쟀다 — 그 줄이 **무엇을 드나**. 이름 곁의 칸은 사람이 실물을 읽고 적은 판단이다")
-
+    받는 것 — 표의 부품 이름들 · 지도 글자 · 절 제목. 부작용 — 판정을 `report` 로 올리고 임시 나무를 짓고 지운다.
+    """
     print("\n--- ② 자기 이빨 — 손댄 사본이 정말 빨강을 내나")
     # ⚠ **사본의 파일 목록은 `rows` 로 세운다 — `files` 가 아니다.** 실물에서 뜨면 ①이
     #   빨간 날 사본도 같이 빨개져, 「손댄 탓」과 「원래 어긋나 있던 탓」이 안 갈린다.
@@ -330,9 +305,64 @@ def main(argv):
                got == ([], []) and bool(cut_off),
                [f"실측 판정 {got} · 뺀 자리 {cut_off} — "
                 f"기대 ([], []) 와 한 자리 이상 (실물 {len(kept)}개)"])
+
+        # ㉴ **BOM 이 붙은 선언도 읽고, 못 읽는 선언은 한 줄과 「못 쟀다」(2)다** — 윈도 파워셸 5.1 의 UTF-8 저장이 BOM 을
+        #    붙인다. 못 읽으면 첫 절 머리가 BOM 글자를 달고 서 역추적과 1 로 나가고, 훅은 그것을 어긋남으로 읽는다.
+        conf_dir = Path(tempfile.mkdtemp(prefix="part-conf-")); tmps.append(conf_dir)
+        body = "[part_map]\ndoc = D.md\napp = parts\nsection = 절\n"
+        (conf_dir / "bom.conf").write_bytes(b"\xef\xbb\xbf" + body.encode("utf-8"))
+        (conf_dir / "plain.conf").write_text(body, encoding="utf-8")
+        (conf_dir / "broken.conf").write_text("절 머리 없는 줄\n", encoding="utf-8")
+        got_bom, got_plain = _conf(conf_dir / "bom.conf"), _conf(conf_dir / "plain.conf")
+        report("㉴ BOM 이 붙은 선언도 BOM 없는 선언과 같은 값으로 읽힌다",
+               got_bom == got_plain and got_plain[2] == "절", [f"실측 {got_bom} ↔ {got_plain}"])
+        said = refusal(_conf, conf_dir / "broken.conf")
+        report("㉴ 못 읽는 선언은 한 줄과 「못 쟀다」(2)로 나간다",
+               said is not None and said.code == EXIT_UNMEASURED and "\n" not in str(said), [f"실측 {said!r}"])
     finally:
         for t in tmps:
             shutil.rmtree(t, ignore_errors=True)
+
+
+def main(argv):
+    doc_path, app_dir, section = _settings(argv)
+
+    if not doc_path.is_file():
+        raise Unmeasured(f"[안 잼] 지도 문서가 없다 — {doc_path}. 어떻게 주나: 첫 인자가 그 자리다")
+    if not app_dir.is_dir():
+        raise Unmeasured(f"[안 잼] 부품 폴더가 없다 — {app_dir}. 어떻게 주나: 둘째 인자가 그 자리다")
+
+    doc_said = doc_path.name
+    doc_text = doc_path.read_text(encoding="utf-8")
+    files, skipped = scan_files(app_dir)
+    rows = scan_doc(doc_text, section)
+
+    # 한쪽이 빈손이면 판정이 원인을 잘못 짚는다 — 표 줄이 0 이면 실물 전부가 「표에 없는 부품」으로,
+    # 실물이 0 이면 줄 전부가 「실물 없는 줄」로 서는데 고칠 자리는 절 제목이나 폴더 자리다. 둘 다
+    # 비면 **아무것도 안 재고 초록이 난다.** 그 자리를 먼저 막는다.
+    if not files or not rows:
+        raise Unmeasured(
+            f"[안 잼] 실물 {len(files)}개 · 표 줄 {len(rows)}개. 한쪽만 비면 다른 쪽이 통째로 어긋남으로 "
+            f"뜨고 둘 다 비면 아무것도 안 잰 초록이라 판정이 안 선다 (표 줄이 0 이면 「{section}」 절 제목이 "
+            f"바뀐 자리부터 본다)")
+
+    print("--- ① 실물 대조")
+    unlisted, ghost = compare(files, rows)
+    report("표에 없는 부품이 없다 — 파일마다 제 줄이 있다", not unlisted,
+           [f"{n} — 파일은 사는데 {doc_said} 에 줄이 없다" for n in unlisted])
+    report("실물 없는 줄이 없다 — 줄마다 그 파일이 산다", not ghost,
+           [f"{n} — {doc_said} 에 줄은 있는데 파일이 없다" for n in ghost])
+
+    edge(f"쟀다: 실물 {len(files)}개 ↔ 표 줄 {len(rows)}개 "
+         f"({app_dir.name}/ 아래 전부 ↔ 「{section}」 절의 표 첫 칸 · 지도는 {doc_said})")
+    edge("근거 대고 뺐다 — " + (" · ".join(skipped) if skipped else "이 나무에는 없다"))
+    edge("안 쟀다 — 도해의 간선(누가 누구를 부르나). 집합이 아니라 배선 그래프라 파일 "
+         "목록에서 안 나온다")
+    edge("안 쟀다 — 표 밖 산문이 든 셈·이름(문단이 「파일 몇 개」라 적은 수 따위). "
+         "표 줄이 아니라 문장이라 집합으로 안 뜬다")
+    edge("안 쟀다 — 그 줄이 **무엇을 드나**. 이름 곁의 칸은 사람이 실물을 읽고 적은 판단이다")
+
+    teeth(rows, doc_text, section)
 
     bad = fails()
     if bad:

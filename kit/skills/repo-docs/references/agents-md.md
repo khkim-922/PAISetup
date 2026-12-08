@@ -3,10 +3,7 @@
 *(➔ 규범 [Single Source · Point or Derive] — 코드가 답하는 것은 적지 않는다 · [Layer Triage] — 빠뜨린 것은 글보다 장치 ·
 문서 룰 [Diátaxis Axis] — 지시 파일은 참조가 아니다)*
 
-표준은 둘이고 같은 말을 한다 — AGENTS.md 관례(에이전트용 README · 사람용 README 를 보완한다 · 큰 저장소는 폴더마다
-제 AGENTS.md)와 Claude Code 의 CLAUDE.md 안내(팀이 공유하는 프로젝트 수준의 규칙 · 모호한 말 대신 구체 · 200줄 아래 ·
-일부에만 걸리는 지시는 경로 룰로 · 서로 어긋나는 두 줄은 아무 쪽이나 고른다). 모델은 둘을 안다. 여기는 우리 자리에서 갈리는
-것만 든다.
+표준은 AGENTS.md 관례와 Claude Code 의 CLAUDE.md 안내다 — 모델은 둘을 안다. 여기는 우리 자리에서 갈리는 것만 든다.
 
 ## 선택
 

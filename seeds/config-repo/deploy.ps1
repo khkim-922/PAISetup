@@ -814,7 +814,7 @@ function Invoke-FileWorker {
 #region 본 작업 폴더 손 — 형제 저장소가 서는 자리는 이 저장소 본 작업 폴더의 부모다
 # 받는 것: 폴더 · 내는 것: 그 저장소의 본 작업 폴더. 연결된 작업 트리(`.claude\worktrees\<이름>` — 데스크탑 앱이 세션마다
 #   만든다)에서 돌면 `$src` 의 부모는 형제 자리가 아니라서 쓴다. 본 작업 폴더는 git 이 댄다 — 공통 git 폴더
-#   (`--git-common-dir`)가 `<본 작업 폴더>\.git` 이다. 검사가 쓰는 `scripts/sibling_base.py` · 세션 훅 몸통의 `main_worktree` 와
+#   (`--git-common-dir`)가 `<본 작업 폴더>\.git` 이다. 검사가 쓰는 `scripts/sibling_base.py` · 세션 훅 몸통의 `main_worktree_v` 와
 #   같은 자리를 낸다(이 파일은 파이썬 · bash 없이 돌아 그것들을 못 부른다).
 # git 이 없거나 · git 나무가 아니거나 · 공통 git 폴더가 `.git` 이 아니면(맨 저장소 · 따로 둔 git 폴더 · 하위 모듈) `$Dir`
 #   자신이다. 본 작업 폴더에서는 받은 글자를 그대로 돌려준다.

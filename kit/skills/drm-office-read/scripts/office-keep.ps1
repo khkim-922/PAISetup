@@ -42,7 +42,7 @@ function Test-StaleText([string]$Text, [string]$Head) {
        글이 목차로 시작하지 않으면 참이다. 참이면 앱으로 다시 읽어 새 판으로 덮는다. 글을 들여다보아 옛 꼴을 가르지 않는다 — 옛 꼴의 글(격자 표 ·
        표 목록 없는 표)과 지금 꼴이 표를 못 가른 판의 글이 같아 보여, 들여다보면 그 판을 끝없이 다시 읽는다. 셈 #>
     $second = @($Head -split "`n")
-    if ($second.Count -lt 2 -or -not $second[1].TrimEnd().EndsWith(" · 꼴 $KEPT_TEXT_FORMAT")) { return $true }
+    if ($second.Count -lt 2 -or -not $second[1].TrimEnd().EndsWith($KEPT_FORMAT_TAIL)) { return $true }
     return (-not $Text.TrimStart([char]0xFEFF).StartsWith($OUTLINE_HEAD))
 }
 
@@ -50,7 +50,7 @@ function Write-KeptFile {
     <# 글자를 남긴 꼴(읽을 때의 한 줄 · 원본과 뽑은 때와 꼴의 판 · 가르는 줄 · 글자)로 쓴다 — BOM 없는 UTF-8. 못 쓰면 던진다. 파일 #>
     param([string]$Path, [string]$Line = '', [string]$Source = '', [string]$Text = '')
     $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm'
-    [System.IO.File]::WriteAllText($Path, "$Line`n원본 $Source · 뽑은 때 $stamp · 꼴 $KEPT_TEXT_FORMAT$KEPT_SPLIT$Text", (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText($Path, "$Line`n원본 $Source · 뽑은 때 $stamp$KEPT_FORMAT_TAIL$KEPT_SPLIT$Text", (New-Object System.Text.UTF8Encoding($false)))
 }
 
 function Find-KeptText {
@@ -67,12 +67,10 @@ function Find-KeptText {
 }
 
 function Save-KeptText {
-    # 뽑은 글자를 「이름.지문.md」로 남기고 그 경로를 낸다. 남길 자리를 못 짓거나 못 쓰면 던진다 — 부르는 쪽이 「못 남겼다」로 받고
+    # 뽑은 글자를 「이름.지문.md」로 남기고 그 경로를 낸다. 남길 자리(New-KeepDir 가 앞서 지었다)에 못 쓰면 던진다 — 부르는 쪽이 「못 남겼다」로 받고
     # 읽기는 잇는다(글자는 이미 뽑혔고, 못 남긴 것은 다음에 한 번 더 읽힐 뿐이다)
     param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][string]$Print,
           [string]$Line = '', [string]$Source = '', [string]$Text = '')
-    $dir = Get-KeptTextDir
-    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $path = Get-KeptTextPath -Name $Name -Print $Print
     Write-KeptFile -Path $path -Line $Line -Source $Source -Text $Text
     return $path
@@ -126,6 +124,12 @@ function Get-LaidName {
     return "$Stem$KEPT_TEXT_EXT"
 }
 
+function Get-LaidTextPath {
+    <# 문서 자리 글의 경로 — 그 문서의 자리 폴더 + 「<Stem>.md」. 셈 #>
+    param([string]$Name, [string]$Print, [string]$Stem)
+    return (Join-Path (Get-KeptShotDir -Name $Name -Print $Print) (Get-LaidName -Stem $Stem))
+}
+
 function Save-PlacedText {
     <# 재료의 글을 문서 자리의 「<Stem>.md」로 남긴 꼴(Write-KeptFile)로 쓰고 그 경로를 낸다 — 폴더가 없으면 짓는다. 못 쓰면 던진다.
        남긴 자리 #>
@@ -141,8 +145,7 @@ function Find-LaidText {
        없으면 $null · 던지지 않는다. 조회(남긴 자리) #>
     param([string]$Print, [string]$File, [string]$Stem)
     if (-not $Stem) { return (Find-KeptText -Print $Print -Name $File) }
-    $dir = Get-KeptShotDir -Name ([IO.Path]::GetFileName($File)) -Print $Print
-    return (Read-KeptFile -Path (Join-Path $dir (Get-LaidName -Stem $Stem)) -Name $File)
+    return (Read-KeptFile -Path (Get-LaidTextPath -Name ([IO.Path]::GetFileName($File)) -Print $Print -Stem $Stem) -Name $File)
 }
 
 function Find-LaidSides {

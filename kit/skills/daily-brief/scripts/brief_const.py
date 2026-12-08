@@ -8,10 +8,8 @@ import re
 
 FILE_NAME = "brief-{:%Y-%m-%d-%H%M}.html"
 LATEST_BRIEF, LATEST_MADE = "brief", "made"     # `window.py --latest` 가 내는 JSON 의 열쇠 — 형제 스킬(company-work 의 now.py)이 읽는 계약
-# 요일 이름 — ep-login 의 `ep_command.WEEKDAYS` 의 손사본이다(이 손은 홀로 서야 해서 못 싣는다). 하나를 고치면 다른 하나도 고친다
-WEEKDAYS = "월화수목금토일"
-# 카드의 시각은 서울 벽시계다 — 일정 손의 꼴(형제 스킬 ep-login `ep_command.SEOUL` 의 손사본 · 같은 까닭으로 못 싣는다). 일광 절약이 없다
-SEOUL = dt.timezone(dt.timedelta(hours=9))
+WEEKDAYS = "월화수목금토일"                    # 요일 이름 — 안 바뀌는 달력의 사실이라 이 손이 제자리에 든다(홀로 서야 해 형제 스킬을 안 싣는다)
+SEOUL = dt.timezone(dt.timedelta(hours=9))     # 카드의 시각은 서울 벽시계다(일정 손의 꼴) — 서울은 일광 절약이 없다
 SEOUL_OFFSET = dt.datetime(2000, 1, 1, tzinfo=SEOUL).isoformat()[-6:]   # 「+09:00」 — 창의 스크립트가 카드의 시각에 붙여 읽는다(지을 때 넣는다)
 EDGE_HOST = "127.0.0.1"                        # 사용자의 로그인 Edge 는 이 PC 의 디버깅 포트에만 있다 — 다른 호스트는 부르지 않는다
 EDGE_PORT_DEFAULT = "9222"                     # 스킬 ep-login 이 여는 포트(환경변수 EDGE_DEBUG_PORT 로 바뀐다 · 쉼표로 여럿이면 첫 것)
@@ -81,8 +79,8 @@ GIVE_BACK_TIMEOUT_S = 180  # 돌려주는 문 한 번의 시한 — 평소 Edge 
 CUT_SCREENS = "평소 Edge 에 띄워 두신 메일 · 일정 화면과 EP 포털"
 LEND_CALL_S = GIVE_BACK_TIMEOUT_S + LOGIN_TIMEOUT_S + 60   # 빌리기 · 놓기(`clock.py lend · release`) 한 번의 시한 — 잠금을 기다림(돌려주는 문 한 번) ·
                                                            # 입구 한 번(놓기는 돌려주는 문 한 번) · 프로세스가 뜨고 기록을 쓰는 틈
-# 사용자 폴더에서 창이 읽기만 하는 사람 없는 실행의 파일 — 보고 시각표와 그날 장부(그 안의 `clock_at` 이 시계의 마지막 판 때). 원본 이름은
-# `unattended_const` 의 SCHEDULE_FILE · DAY_FILE · CLOCK_AT 이고 그쪽이 이 값을 싣는다
+# 사용자 폴더에서 창이 읽기만 하는 사람 없는 실행의 파일 — 보고 시각표와 그날 장부(그 안의 `clock_at` 이 시계의 마지막 판 때). 원본은 여기다 —
+# 쓰는 쪽(`unattended_const`)이 이 값을 싣는다
 SCHEDULE_FILE, DAY_FILE, CLOCK_AT = "daily-brief-schedule.json", "daily-brief-day.json", "clock_at"
 # 손 명령(window.py · ticks.py · prefs.py)의 종료 값 — 틀린 인자는 argparse 가 2 로 나간다. 3 은 사람 없는 실행과 lane.md 가 「Edge 에 못 닿았다」로 읽는다
 EXIT_OK, EXIT_FAIL, EXIT_NO_EDGE = 0, 1, 3
@@ -90,5 +88,10 @@ EXIT_OK, EXIT_FAIL, EXIT_NO_EDGE = 0, 1, 3
 AT = re.compile(r"^\S{1,40}$")
 HHMM = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 SAID_MAX = 240
+# 보고 시각끼리의 틈이 모자란 거절의 말 — 시계(`unattended/brief_words.room_words`)가 이 틀을 채운다. 앞의 둘은 그 까닭의 구절이다(보고 창에서
+# 고르신 시각을 받은 말도 쓴다)
+GAP_CLOSE, GAP_END = "{other} 보고와 {gap}분밖에 안 떨어져 있습니다", "그날이 끝나기까지 {gap}분뿐입니다"
+ROOM_CLOSE = "{who} 보고는 " + GAP_CLOSE + " — 보고 시각끼리는 {room}분 넘게 띄어 주세요"
+ROOM_END = "{who} 보고는 " + GAP_END + " — 보고 시각은 {latest} 전에 두어 주세요"
 # 넣는 손(`ticks.py --presses`)이 거둔 수를 댄 끝 줄의 머리 — 시계 판(`unattended/window_link.py`)이 이 머리로 그 줄을 골라 판 끝에 싣는다
 ROUND_HEAD = "보고 창의 「일정에 넣기」 — "

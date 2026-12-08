@@ -194,114 +194,165 @@ def call(fake, layers=None, wait=WALL, on_usage=None, on_cut=None):
     return "돌아옴", (box["got"], env)
 
 
-print("[1] 자식이 로그를 먼저 흘려도 맞물려 서지 않는다")
-kind, (got, env1) = call("loud", wait=DEADLOCK_WAIT)
-show(f"큰 봉투(180KB) + stderr 300KB — {DEADLOCK_WAIT}초 안에", kind, "돌아옴")
-show("작은 봉투 — 파이프 버퍼를 안 넘는 대조군",
-     call("loud", layers=["안녕"], wait=DEADLOCK_WAIT)[0], "돌아옴")
+def section_deadlock():
+    """[1] 자식이 로그를 먼저 흘려도 맞물려 서지 않는다 — `(갈래, 값, 봉투)` 를 [2] 에 넘긴다."""
+    print("[1] 자식이 로그를 먼저 흘려도 맞물려 서지 않는다")
+    kind, (got, env1) = call("loud", wait=DEADLOCK_WAIT)
+    show(f"큰 봉투(180KB) + stderr 300KB — {DEADLOCK_WAIT}초 안에", kind, "돌아옴")
+    show("작은 봉투 — 파이프 버퍼를 안 넘는 대조군",
+         call("loud", layers=["안녕"], wait=DEADLOCK_WAIT)[0], "돌아옴")
+    return kind, got, env1
 
-print("\n[2] 봉투가 한 자도 안 빠지고 건너간다")
-if kind == "돌아옴":
-    # 보낸 것은 실물이 지은 stdin 한 줄이다 — 자식이 센 것과 견준다. 손으로 다시
-    # 접으면 접는 규율이 바뀌는 순간 이 줄만 낡는다.
-    sent = len((env1.payload + "\n").encode("utf-8"))
-    saw = int(got[0].split()[-1])
-    report("자식이 받은 바이트가 보낸 줄의 몸통과 맞는다", 0 < saw <= sent,
-           [f"자식이 센 것 {saw} · 보낸 줄 {sent}"])
-    show("접힌 봉투가 실제로 크다 — 파이프 버퍼를 넘겨야 ①이 뜻을 갖는다",
-         saw > 64 * 1024, True)
-    show("stop_reason 이 그대로 온다", got[1], "end_turn")
-else:
-    unmeasured("[2] 봉투 전달", f"앞([1])이 「{kind}」 갈래로 끝나 자식이 센 바이트가 없다")
 
-print("\n[2-b] 씀씀이가 HTTP 갈래와 **같은 어휘로** 온다")
-seen_usage = []
-call("loud", layers=["안녕"], on_usage=seen_usage.append)
-show("입력 토큰이 한 어휘로 넘어온다",
-     seen_usage[-1].get("total_input") if seen_usage else None, 11)
+def section_bytes(kind, got, env1):
+    """[2] 봉투가 한 자도 안 빠지고 건너간다 — [1] 이 낸 갈래 · 값 · 봉투로 잰다."""
+    print("\n[2] 봉투가 한 자도 안 빠지고 건너간다")
+    if kind == "돌아옴":
+        # 보낸 것은 실물이 지은 stdin 한 줄이다 — 자식이 센 것과 견준다. 손으로 다시
+        # 접으면 접는 규율이 바뀌는 순간 이 줄만 낡는다.
+        sent = len((env1.payload + "\n").encode("utf-8"))
+        saw = int(got[0].split()[-1])
+        report("자식이 받은 바이트가 보낸 줄의 몸통과 맞는다", 0 < saw <= sent,
+               [f"자식이 센 것 {saw} · 보낸 줄 {sent}"])
+        show("접힌 봉투가 실제로 크다 — 파이프 버퍼를 넘겨야 ①이 뜻을 갖는다",
+             saw > 64 * 1024, True)
+        show("stop_reason 이 그대로 온다", got[1], "end_turn")
+    else:
+        unmeasured("[2] 봉투 전달", f"앞([1])이 「{kind}」 갈래로 끝나 자식이 센 바이트가 없다")
 
-print(f"\n[3] 시계가 있다 — 입 다문 자식은 {gateway.TIMEOUT_S}초에 끊긴다")
-kind, (err, _) = call("mute")
-show("영영 안 끝나지 않는다", kind, "예외")
-show("사유가 사람 말이다 — `-9 로 끝났다` 가 아니다",
-     "초를 잠잠해" in str(err) if kind == "예외" else str(err), True)
 
-print("\n[4] 벽에 걸려도 받아 둔 몫은 살고, **사유가 올라온다**")
-cuts = []
-kind, (got, _) = call("half", on_cut=cuts.append)
-show("예외가 아니라 받은 글자를 돌려준다", kind, "돌아옴")
-show("받아 둔 글자가 살아 있다", got[0] if kind == "돌아옴" else None, "여기까지는 왔다")
-# 여기가 안 서면 「끊김」만 남고 무엇에 끊겼나가 증발한다 — HTTP 갈래는 같은 자리를
-# `on_cut` 으로 올린다. 같은 일을 하는 갈래를 반대로 두지 않는다.
-show("사유가 한 줄 올라온다 — 안 오면 무엇에 끊겼나가 사라진다", len(cuts), 1)
-show("  그 사유가 시간 벽을 이름 부른다",
-     "초를 잠잠해" in cuts[0] if cuts else None, True)
+def section_usage():
+    """[2-b] 씀씀이가 HTTP 갈래와 같은 어휘로 온다."""
+    print("\n[2-b] 씀씀이가 HTTP 갈래와 **같은 어휘로** 온다")
+    seen_usage = []
+    call("loud", layers=["안녕"], on_usage=seen_usage.append)
+    show("입력 토큰이 한 어휘로 넘어온다",
+         seen_usage[-1].get("total_input") if seen_usage else None, 11)
 
-print("\n[5] 자식이 성내며 죽으면 그 말이 사유에 실린다")
-kind, (err, _) = call("angry")
-show("예외로 끝난다", kind, "예외")
-show("자식이 흘린 말이 사유에 실린다",
-     "모델 이름을 못 찾겠다" in str(err) if kind == "예외" else str(err), True)
-show("  종료 코드도 함께 실린다", "3 로 끝났다" in str(err) if kind == "예외" else "", True)
 
-print("\n[6] 시계는 침묵을 잰다 — 생각 신호가 오는 동안은 안 끊긴다")
-kind, (got, _) = call("think", layers=["안녕"])
-show(f"생각 7초 > 시계 {gateway.TIMEOUT_S}초 — 그래도 돌아온다", kind, "돌아옴")
-show("생각 끝의 글자가 산다", got[0] if kind == "돌아옴" else got, "생각 끝에 나온 글")
+def section_clock():
+    """[3] 시계가 있다 — 입 다문 자식은 제한 시간에 끊긴다."""
+    print(f"\n[3] 시계가 있다 — 입 다문 자식은 {gateway.TIMEOUT_S}초에 끊긴다")
+    kind, (err, _) = call("mute")
+    show("영영 안 끝나지 않는다", kind, "예외")
+    show("사유가 사람 말이다 — `-9 로 끝났다` 가 아니다",
+         "초를 잠잠해" in str(err) if kind == "예외" else str(err), True)
 
-print("\n[7] 로그인 안 된 판은 일반 실패와 갈라 선다")
-kind, (err, _) = call("nologin", layers=["안녕"])
-show("예외로 끝난다", kind, "예외")
-report("갈라 세운 예외다 — 서버가 이것으로 「문 하나로 풀리는 막힘」을 안다",
-       isinstance(err, providers.CliLoginRequired),
-       [f"실제 {type(err).__name__}: {err}"])
-report("일반 실패와 **다른 종류**다 (음성 대조 — [5] 는 이 종류가 아니었다)",
-       not isinstance(call("angry")[1][0], providers.CliLoginRequired))
-show("사람 말이 실린다", "로그인" in str(err), True)
 
-print("\n[8] 자식이 스스로 이은 자리의 펜스를 벗긴다 — 우리 봉합이 못 보는 이음매")
-kind, (got, _) = call("seam", layers=["안녕"])
-show("돌아온다", kind, "돌아옴")
-joined = got[0] if kind == "돌아옴" else got
-show("둘째 메시지의 머리·꼬리 펜스가 벗겨지고 첫 메시지 안의 코드 블록은 그대로다",
-     joined, "첫머리\n```python\nx = 1\n```\n그리고 이어서 쓴다")
-show("stop 은 마지막 메시지 것이다 — 잘린 첫 메시지의 max_tokens 가 남지 않는다",
-     got[1] if kind == "돌아옴" else None, "end_turn")
-# 음성 대조 — 이음매가 없는 판은 조각을 바이트 그대로 잇는다(`_join_seams` 의 빈 갈래)
-show("이음매 없는 판은 조각을 바이트 그대로 잇는다 (음성 대조)", providers._join_seams(["a", "b"], []), "ab")
+def section_cut():
+    """[4] 벽에 걸려도 받아 둔 몫은 살고 사유가 올라온다."""
+    print("\n[4] 벽에 걸려도 받아 둔 몫은 살고, **사유가 올라온다**")
+    cuts = []
+    kind, (got, _) = call("half", on_cut=cuts.append)
+    show("예외가 아니라 받은 글자를 돌려준다", kind, "돌아옴")
+    show("받아 둔 글자가 살아 있다", got[0] if kind == "돌아옴" else None, "여기까지는 왔다")
+    # 여기가 안 서면 「끊김」만 남고 무엇에 끊겼나가 증발한다 — HTTP 갈래는 같은 자리를
+    # `on_cut` 으로 올린다. 같은 일을 하는 갈래를 반대로 두지 않는다.
+    show("사유가 한 줄 올라온다 — 안 오면 무엇에 끊겼나가 사라진다", len(cuts), 1)
+    show("  그 사유가 시간 벽을 이름 부른다",
+         "초를 잠잠해" in cuts[0] if cuts else None, True)
 
-print("\n[9] 자식이 마지막 줄로 오류를 말한 판은 직전 스트림이 파일로 남고 사유가 그 좌표를 든다")
-# 증거는 `result` 줄로 끝난 판에만 선다 — 성내며 죽는 판([5])은 그 줄 없이 죽어 이 자리를
-# 안 지난다(atelier 배관도 같다). 그래서 검체는 로그인 안 된 판([7]과 같은 가짜)이다.
-evidence = get("LOGS_DIR") / "_cli_error.log"
-if evidence.exists():
-    evidence.unlink()               # [7] 이 이미 남긴 것을 걷어야 이 판이 세운 것만 잰다
-kind, (err, _) = call("nologin", layers=["안녕"])
-show("사유가 증거 파일 좌표를 든다", "logs/_cli_error.log" in str(err), True)
-show("그 파일이 이 판에서 섰다", evidence.exists(), True)
-show("자식이 낸 마지막 줄이 그 안에 있다 — 「무슨 일이 오갔나」의 증거",
-     "Not logged in" in evidence.read_text(encoding="utf-8") if evidence.exists() else None, True)
 
-print("\n[10] 안 잰 것")
-edge("실물 `claude` CLI 가 정말 이 순서로 구나 — 진짜를 부르면 그날의 구독을 태운다. "
-     "여기는 **가짜로 배관만** 잰다")
-# 아래 줄은 윈도우에서 스스로 걷힌다 — 거기서는 이 판이 곧 그 측정이라, 늘 찍으면 이미 잰 것을
-# 「안 쟀다」로 말한다.
-if os.name != "nt":
-    edge("가짜를 세우는 **윈도우 길**(`.cmd` 겉옷)은 이 OS 에서 안 탄다 — 회사 PC 몫이다")
-edge("파이프 버퍼가 몇 바이트나 — OS·판마다 다르다. 여기는 「넘겨도 안 선다」만 잰다")
-edge("`deadline`(예산)이 침묵보다 먼저 오는 갈래 — 자 둘 중 먼저 오는 쪽이 눕는 것은 "
-     "코드로만 봤다. 여기 판정은 침묵 쪽 하나다")
-edge("**로그인 판정**(`gateway._cli_logged_in`)은 여기서 안 잰다 — 저쪽은 `claude auth "
-     "status` 를 따로 띄우는 자라 이 배관을 안 탄다")
+def section_angry():
+    """[5] 자식이 성내며 죽으면 그 말이 사유에 실린다."""
+    print("\n[5] 자식이 성내며 죽으면 그 말이 사유에 실린다")
+    kind, (err, _) = call("angry")
+    show("예외로 끝난다", kind, "예외")
+    show("자식이 흘린 말이 사유에 실린다",
+         "모델 이름을 못 찾겠다" in str(err) if kind == "예외" else str(err), True)
+    show("  종료 코드도 함께 실린다", "3 로 끝났다" in str(err) if kind == "예외" else "", True)
 
-shutil.rmtree(TMP, ignore_errors=True)
-print()
-bad = fails()
-if bad:
-    print(f"❌ {len(bad)}건 어긋남 — {', '.join(bad)}")
-    sys.exit(EXIT_MISMATCH)
-if unmeasureds():
-    print(f"판정 {len(passes())}건 초록 · 못 잰 자리 {len(unmeasureds())} — 초록이 아니다 ({', '.join(unmeasureds())})")
-    sys.exit(EXIT_UNMEASURED)
-print(f"✅ 전부 통과 (판정 {len(passes())}건 — 파이프 배관 계약, 항목은 머리말이 든다)")
+
+def section_think():
+    """[6] 시계는 침묵을 잰다 — 생각 신호가 오는 동안은 안 끊긴다."""
+    print("\n[6] 시계는 침묵을 잰다 — 생각 신호가 오는 동안은 안 끊긴다")
+    kind, (got, _) = call("think", layers=["안녕"])
+    show(f"생각 7초 > 시계 {gateway.TIMEOUT_S}초 — 그래도 돌아온다", kind, "돌아옴")
+    show("생각 끝의 글자가 산다", got[0] if kind == "돌아옴" else got, "생각 끝에 나온 글")
+
+
+def section_login():
+    """[7] 로그인 안 된 판은 일반 실패와 갈라 선다."""
+    print("\n[7] 로그인 안 된 판은 일반 실패와 갈라 선다")
+    kind, (err, _) = call("nologin", layers=["안녕"])
+    show("예외로 끝난다", kind, "예외")
+    report("갈라 세운 예외다 — 서버가 이것으로 「문 하나로 풀리는 막힘」을 안다",
+           isinstance(err, providers.CliLoginRequired),
+           [f"실제 {type(err).__name__}: {err}"])
+    report("일반 실패와 **다른 종류**다 (음성 대조 — [5] 는 이 종류가 아니었다)",
+           not isinstance(call("angry")[1][0], providers.CliLoginRequired))
+    show("사람 말이 실린다", "로그인" in str(err), True)
+
+
+def section_seam():
+    """[8] 자식이 스스로 이은 자리의 펜스를 벗긴다."""
+    print("\n[8] 자식이 스스로 이은 자리의 펜스를 벗긴다 — 우리 봉합이 못 보는 이음매")
+    kind, (got, _) = call("seam", layers=["안녕"])
+    show("돌아온다", kind, "돌아옴")
+    joined = got[0] if kind == "돌아옴" else got
+    show("둘째 메시지의 머리·꼬리 펜스가 벗겨지고 첫 메시지 안의 코드 블록은 그대로다",
+         joined, "첫머리\n```python\nx = 1\n```\n그리고 이어서 쓴다")
+    show("stop 은 마지막 메시지 것이다 — 잘린 첫 메시지의 max_tokens 가 남지 않는다",
+         got[1] if kind == "돌아옴" else None, "end_turn")
+    # 음성 대조 — 이음매가 없는 판은 조각을 바이트 그대로 잇는다(`_join_seams` 의 빈 갈래)
+    show("이음매 없는 판은 조각을 바이트 그대로 잇는다 (음성 대조)", providers._join_seams(["a", "b"], []), "ab")
+
+
+def section_evidence():
+    """[9] 자식이 마지막 줄로 오류를 말한 판은 직전 스트림이 파일로 남고 사유가 그 좌표를 든다."""
+    print("\n[9] 자식이 마지막 줄로 오류를 말한 판은 직전 스트림이 파일로 남고 사유가 그 좌표를 든다")
+    # 증거는 `result` 줄로 끝난 판에만 선다 — 성내며 죽는 판([5])은 그 줄 없이 죽어 이 자리를
+    # 안 지난다(atelier 배관도 같다). 그래서 검체는 로그인 안 된 판([7]과 같은 가짜)이다.
+    evidence = get("LOGS_DIR") / "_cli_error.log"
+    if evidence.exists():
+        evidence.unlink()               # [7] 이 이미 남긴 것을 걷어야 이 판이 세운 것만 잰다
+    kind, (err, _) = call("nologin", layers=["안녕"])
+    show("사유가 증거 파일 좌표를 든다", "logs/_cli_error.log" in str(err), True)
+    show("그 파일이 이 판에서 섰다", evidence.exists(), True)
+    show("자식이 낸 마지막 줄이 그 안에 있다 — 「무슨 일이 오갔나」의 증거",
+         "Not logged in" in evidence.read_text(encoding="utf-8") if evidence.exists() else None, True)
+
+
+def section_not_measured():
+    """[10] 안 잰 것 — 경계 줄."""
+    print("\n[10] 안 잰 것")
+    edge("실물 `claude` CLI 가 정말 이 순서로 구나 — 진짜를 부르면 그날의 구독을 태운다. "
+         "여기는 **가짜로 배관만** 잰다")
+    # 아래 줄은 윈도우에서 스스로 걷힌다 — 거기서는 이 판이 곧 그 측정이라, 늘 찍으면 이미 잰 것을
+    # 「안 쟀다」로 말한다.
+    if os.name != "nt":
+        edge("가짜를 세우는 **윈도우 길**(`.cmd` 겉옷)은 이 OS 에서 안 탄다 — 회사 PC 몫이다")
+    edge("파이프 버퍼가 몇 바이트나 — OS·판마다 다르다. 여기는 「넘겨도 안 선다」만 잰다")
+    edge("`deadline`(예산)이 침묵보다 먼저 오는 갈래 — 자 둘 중 먼저 오는 쪽이 눕는 것은 "
+         "코드로만 봤다. 여기 판정은 침묵 쪽 하나다")
+    edge("**로그인 판정**(`gateway._cli_logged_in`)은 여기서 안 잰다 — 저쪽은 `claude auth "
+         "status` 를 따로 띄우는 자라 이 배관을 안 탄다")
+
+
+def main():
+    kind, got, env1 = section_deadlock()
+    section_bytes(kind, got, env1)
+    section_usage()
+    section_clock()
+    section_cut()
+    section_angry()
+    section_think()
+    section_login()
+    section_seam()
+    section_evidence()
+    section_not_measured()
+
+    shutil.rmtree(TMP, ignore_errors=True)
+    print()
+    bad = fails()
+    if bad:
+        print(f"❌ {len(bad)}건 어긋남 — {', '.join(bad)}")
+        sys.exit(EXIT_MISMATCH)
+    if unmeasureds():
+        print(f"판정 {len(passes())}건 초록 · 못 잰 자리 {len(unmeasureds())} — 초록이 아니다 ({', '.join(unmeasureds())})")
+        sys.exit(EXIT_UNMEASURED)
+    print(f"✅ 전부 통과 (판정 {len(passes())}건 — 파이프 배관 계약, 항목은 머리말이 든다)")
+
+
+if __name__ == "__main__":
+    main()

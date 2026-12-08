@@ -2,7 +2,7 @@
 
 다른 스킬 · 훅은 이 폴더에서 여기 적힌 값만 읽는다 — 스크립트 소스를 읽어 그 안의 표나 상수를 긁어 쓰지 않는다. 열쇠를 더하거나
 빼거나 값의 꼴을 바꾸면 그 열쇠를 읽는 스킬 · 훅을 같은 판에 고친다. 명령(``read-drm.ps1`` · ``capture_pages.ps1`` ·
-``capture_slides.ps1`` · 입히는 손 ``change_doc.ps1``)은 값이 아니라 명령으로 내준다 — 그 꼴은 스크립트 머리의 인자 블록이 든다. 조각
+``capture_slides.ps1`` · 입히는 손 ``change_doc.ps1`` · 스킬 company-ecm 이 띄우는 ``plain_build.py tables``)은 값이 아니라 명령으로 내준다 — 그 꼴은 스크립트 머리가 든다. 조각
 둘은 점 소싱으로 내준다 — 스킬 company-ecm 의 닫는 손(``close_view.ps1``)이 ``office-values.ps1`` 을 싣고 ``office-session.ps1`` 의
 ``Find-OpenDocument`` · ``Get-RunningOfficeApps`` · ``Get-OpenDocuments`` · ``Test-Clean`` · ``Release-ComObject`` · ``Measure-PersonDocuments`` ·
 ``Get-PersonDocumentNames`` 를 부른다(파워셸 싣기는

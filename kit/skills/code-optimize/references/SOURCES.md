@@ -43,22 +43,7 @@ jscpd 는 1 MB 를 넘는 파일(`--max-size` 기본값)을, ShellCheck 는 `--i
 문이 드는 규칙 — ruff 는 파이썬 조각과 같은 설정을 골라 `ruff check --show-settings` 가 낸 켜진 규칙 목록을 읽는다. Biome 는 설정에
 수준을 `error` 로 적은 규칙만이다(JS 조각이 경고에 안 진다). ShellCheck 는 조각의 `-S` 와 규칙 수준(ShellCheck 위키의 규칙 쪽)을 견준다.
 
-언어마다 누가 재나 — 판정의 원본은 `scripts/rules.py` 의 축 표이고, 이 표는 고른 까닭을 곁에 둔 것이다.
-
-| 축 | py | js | sh | ps1 |
-|---|---|---|---|---|
-| 안 쓴 import · 변수 | ruff F401 · F841(문이 들면 문) | Biome noUnusedVariables(문이 들면 문) | ShellCheck SC2034(문이 들면 문) | PSSA PSUseDeclaredVarsMoreThanAssignments |
-| 죽은 정의 | vulture | 다른 축 — noUnusedVariables 가 모듈 안 함수까지 낸다 · 내보낸 이름이 쓰이나는 못 잼 | ShellCheck SC2329 | 못 잼 — PSSA 에 안 부른 함수 규칙이 없다 |
-| 같은 몸 | jscpd + same_bodies | jscpd + same_bodies | jscpd | jscpd |
-| 삼킨 오류 | ruff BLE001 · S110 · S112 · SIM105 | Biome noEmptyBlockStatements | 못 잼 — ShellCheck 에 오류를 버리는 꼴의 규칙이 없다 | PSSA PSAvoidUsingEmptyCatchBlock |
-| 긴 · 얽힌 조각 | ruff C901 · PLR0912 · PLR0915 | Biome noExcessiveCognitiveComplexity | 못 잼 | 못 잼 — PSSA 에 길이 · 복잡도 규칙이 없다 |
-| 맨 위 흐름 | top_flow | 못 잼 | 못 잼 | top_flow |
-| 모듈 고리 · 단위 건너 싣기 | 못 잼(고리) + loads | Biome noImportCycles + loads | loads | loads |
-| 입구 약속 · 이력 주석 · 자칭 사본 | 우리 손가락 — 가장 가까운 표준과 짝은 아래 손가락 표 | 같다 | 같다 | 같다 |
-| 내준 이름 | 우리 손가락 | 우리 손가락 | 칸 없음 — 단위의 내준 표가 파이썬 · JS 이름만 든다 | 같다 |
-| 파이썬 시작 지키기 | 우리 손가락 | 칸 없음 — 파이썬 입구만의 일이다 | 같다 | 같다 |
-
-안 쓴 변수 축의 sh · ps1 칸은 도구가 그 말을 읽으므로 「못 잼」 대신 그 도구의 규칙을 켰다.
+언어마다 누가 재나 — 원본은 `scripts/rules.py` 의 축 표(`AXES`)이고, 훑기의 `CELL` 줄이 판마다 같은 것을 찍는다.
 
 ### 걷은 우리 손가락
 
@@ -90,7 +75,7 @@ jscpd 는 1 MB 를 넘는 파일(`--max-size` 기본값)을, ShellCheck 는 `--i
 | `top_flow` | ruff C901 · PLR0915 · Biome 인지 복잡도 | 다 함수 안만 잰다 — 함수 밖 맨 위에서 도는 긴 흐름은 어느 규칙에도 안 걸린다 |
 | `loads` | Biome noImportCycles · pylint R0401 · import-linter | 모듈 싣기만 본다 — sh · PowerShell 의 점 소싱 · 띄우기 고리, 경로를 지어 남의 단위를 싣는 자리, 손이 손을 싣는 자리는 모듈 싣기가 아니다 |
 | `handout_names` | PEP 8 의 공개 이름 목록 · import-linter 의 계약 | 단위가 경로로 싣는 폴더라 패키지 경계가 없고, 내준 표가 이름만이 아니라 남이 가리킬 글(`GUIDES`)까지 든다 |
-| `entries` | GNU 코딩 표준의 `--help` · POSIX 유틸리티 인자 지침 · argparse | 글로 된 약속이라 린트 규칙이 없다 — `parse_known_args` 로 남은 것을 버리거나 손으로 인자를 읽는 미끄러짐은 아무도 안 잰다 |
+| `entries` | GNU 코딩 표준의 `--help` · POSIX 유틸리티 인자 지침 · argparse | 글로 된 약속이라 린트 규칙이 없다 — `parse_known_args` 로 남은 것을 버리거나 손으로 인자를 읽는 미끄러짐은 아무도 안 잰다. 무엇을 입구로 세고 어떤 꼴을 거절로 읽는지는 `entries.py` 머리말이 든다 |
 | `start_guards` | 파이썬 `-I` 문서 · PEP 540 · ruff PLW1514 | PLW1514 는 `open()` 의 인코딩만 본다 — 표준 출력을 UTF-8 로 안 세운 입구와 `-I` 로 뜰 때 곁 모듈을 못 싣는 입구는 안 본다 |
 | `history` | Clean Code 의 「Journal Comments」 · ruff FIX · TD · pylint W0511 | 셋은 할 일 표(TODO · FIXME)만 낸다 — 날짜 · 이슈 번호 · 결정 번호 · 「옛 판」 꼴의 경위 주석은 안 낸다 |
 | `mirrors` | jscpd | 같음은 내도 「함께 고친다」고 스스로 이름 댄 사본이 벌어진 것은 못 낸다. 그 값 밑의 사본 상수도 안 본다 |

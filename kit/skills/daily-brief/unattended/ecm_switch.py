@@ -8,14 +8,10 @@
 from __future__ import annotations
 
 import pathlib
-from datetime import datetime, timezone
+from datetime import datetime
 
-import unattended_store as st
-import clock as tm
 import state as V
-from away_mail import away_verdict
-from brief_kinds import AGAIN, STALE
-from brief_schedule import load, put
+from brief_schedule import apply_switch, load
 
 
 def ecm_now(on: bool) -> str:
@@ -30,25 +26,11 @@ def ecm_words(on: bool) -> str:
 
 
 def apply_ecm(folder: pathlib.Path, on: bool, chosen: datetime) -> tuple[str, bool]:
-    """문서함 읽기를 켜거나 끈다 — 걸린 보고를 읽고, 따르나를 가르고(`away_mail.away_verdict` — 나중의 말씀이 이긴다), 시각표 파일의 칸 하나로
-    적는다. 보고가 안 걸렸으면 안 적는다 — 칸이 없으면 켬이라, 걸지 않은 PC 의 대화 보고는 늘 연다. 내는 것 — (그 자리에 돌려 적을 말, 따르지
-    않았나)."""
+    """문서함 읽기를 켜거나 끈다 — 걸린 보고를 읽고 스위치 한 칸으로 적는다(`brief_schedule.apply_switch` — 나중의 말씀이 이긴다). 보고가 안
+    걸렸으면 안 적는다 — 칸이 없으면 켬이라, 걸지 않은 PC 의 대화 보고는 늘 연다. 내는 것 — (그 자리에 돌려 적을 말, 따르지 않았나)."""
     setting, problem = load(folder)
     if setting is None:
         return (f"바꾸지 않았습니다 — {problem}" if problem else
                 "바꾸지 않았습니다 — 사람 없는 보고가 걸려 있지 않습니다(걸려 있지 않으면 보고는 문서함 첨부를 엽니다)"), True
-    current = setting.get("ecm") if isinstance(setting.get("ecm"), dict) else {}
-    now_on = V.ecm_from(setting)["on"]
-    verdict = away_verdict(current, chosen)
-    if verdict == STALE:
-        return f"창에서 고르신 뒤에 대화에서 바꾸셔서 창에서 고르신 것은 따르지 않았습니다. {ecm_now(now_on)}", True
-    if verdict == AGAIN:
-        return ecm_words(now_on), False
-    new = {"on": on, "chosen": chosen.astimezone(timezone.utc).isoformat(timespec="milliseconds"), "set": tm.utc_stamp(tm.utc_now())}
-    try:
-        wrote = put(folder, "ecm", new)
-    except st.Unreadable as exc:          # 빈 것 위에 쓰면 시각표가 사라진다
-        return f"바꾸지 않았습니다 — 보고 시각표를 그 순간 못 읽었습니다({exc}). 다시 눌러 주세요. {ecm_now(now_on)}", True
-    if not wrote:
-        return "바꾸지 않았습니다 — 그 사이 사람 없는 보고가 내려졌습니다", True
-    return ecm_words(on), False
+    held_on = V.ecm_from(setting)["on"]
+    return apply_switch(folder, setting, "ecm", on, chosen, held_on=held_on, now=ecm_now(held_on), done=ecm_words, head="바꾸지")

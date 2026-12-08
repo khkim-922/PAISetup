@@ -86,15 +86,15 @@ def ask_due(row: dict | None, eager: bool = False) -> tuple[str, str, str] | Non
     return words.strip(), str(row.get("brief") or ""), str(row.get("session") or "")
 
 
-def appr_due(press: dict, eager: bool = False) -> dict | None:
-    """「결재 창 열기」 누름 하나가 거둘 때인가 — 그 누름 · 아니면 None. 안 맺은 누름이 `in_take` 일 때만. 시계 판은 안 거둔다 — `eager` 를 안 본다."""
+def open_due(press: dict, eager: bool = False) -> dict | None:
+    """창을 여는 누름(결재 창 열기 · 메일 열기) 하나가 거둘 때인가 — 그 누름 · 아니면 None. 안 맺은 누름이 `in_take` 일 때만. 시계 판은 안 거둔다 — `eager` 를 안 본다."""
     if not isinstance(press, dict) or press.get("done") or not in_take(press):
         return None
     return press
 
 
-def appr_back(press: dict, state: str, said: str) -> dict:
-    """그 창에 돌려 적을 「결재 창 열기」 칸 — 맺은 때 · 끝(opened · failed · session) · 말."""
+def open_back(press: dict, state: str, said: str) -> dict:
+    """그 창에 돌려 적을 여는 누름(결재 창 열기 · 메일 열기)의 칸 — 맺은 때 · 끝(opened · failed · session) · 말."""
     return {**press, "done": T.stamp(T.seoul_now()), "state": state, "said": " ".join(said.split())[:C.SAID_MAX]}
 
 
@@ -113,15 +113,12 @@ class Measure:
     back: Callable[..., dict]
 
 
-def mail_due(press: dict, eager: bool = False) -> dict | None:
-    """메일 링크 누름 하나가 거둘 때인가 — 그 누름 · 아니면 None. 결재 창 열기와 같은 자(`appr_due`) — 시계 판은 안 거둔다."""
-    return appr_due(press, eager)
-
-
 ASK = Measure("부탁", C.ASK_KEY, ask_due, ask_back)
 PUT = Measure("일정에 넣기", C.CAL_PREFIX, put_due, put_back)
 AWAY = Measure("이메일 보고", C.AWAY_KEY, switch_due, said_back)
 ECM = Measure("문서함 읽기", C.ECM_KEY, switch_due, said_back)
 TIMES = Measure("보고 시각", C.TIMES_KEY, times_due, said_back)
-APPR = Measure("결재 창 열기", C.APPR_PREFIX, appr_due, appr_back)
-MAIL = Measure("메일 열기", C.MAIL_PREFIX, mail_due, appr_back)
+APPR = Measure("결재 창 열기", C.APPR_PREFIX, open_due, open_back)
+MAIL = Measure("메일 열기", C.MAIL_PREFIX, open_due, open_back)    # 결재 창 열기와 같은 자
+# 거두는 손 · 넣는 손이 창에서 읽는 칸 — 표시 · 「다시 넣기」와 이 표의 누름 종류마다의 열쇠
+HAND_KEYS = [C.DONE_PREFIX, C.UNQUIET_PREFIX, *(m.key for m in (ASK, PUT, AWAY, ECM, TIMES, APPR, MAIL))]

@@ -10,14 +10,14 @@ import json
 from control import Control, row_with
 from rules import rules_of
 from sweep_base import Field
-from tool_base import SKIPPED, Finding, Mirror, call, find_exe, mirror, once
+from tool_base import SKIPPED, Finding, Mirror, call, find_exe, mirror
 
 NAME = "ruff"
-INSTALL = "python -m pip install --user ruff"  # 이 PC 에 없을 때 깔 명령 — 훑기가 INSTALL 줄로 대고, 깔지는 사람이 고른다
+INSTALL = "python -m pip install --user ruff"
 SYNTAX = "invalid-syntax"      # ruff 가 읽지 못한 파일에 다는 코드 — 규칙이 아니라 문법 오류다
 
 
-def _run(fld: Field) -> list[Finding]:
+def run(fld: Field) -> list[Finding]:
     """대상 파이썬이 든 임시 마당에 ruff 를 한 번 — 없으면 ``Absent``."""
     exe = find_exe("ruff")
     if not any(p.suffix == ".py" for p in fld.targets):
@@ -29,26 +29,20 @@ def _run(fld: Field) -> list[Finding]:
 
 
 def parse(stdout: str, m: Mirror) -> list[Finding]:
-    """ruff 의 JSON 보고 → 찾은 것 — 마당 밖 자리는 버리고, 문법 오류(규칙 없는 말 · ``invalid-syntax``)는 그 파일 하나에 ``ruff:skipped`` 한 줄."""
-    out, unread = [], set()
+    """ruff 의 JSON 보고 → 찾은 것 — 마당 밖 자리는 버리고, 문법 오류(규칙 없는 말 · ``invalid-syntax``)는 ``ruff:skipped`` 로 다 낸다(파일마다
+    한 줄로 거르는 것은 받는 쪽이다)."""
+    out = []
     for d in json.loads(stdout or "[]"):
         path = m.back(d.get("filename", ""))
         if path is None:
             continue
         code = d.get("code")
         if code in (None, "", SYNTAX):
-            if path not in unread:
-                unread.add(path)
-                out.append(Finding(path, d["location"]["row"], f"{NAME}:{SKIPPED}", d.get("message", "")))
+            out.append(Finding(path, d["location"]["row"], f"{NAME}:{SKIPPED}", d.get("message", "")))
             continue
         out.append(Finding(path, d["location"]["row"], f"{NAME}:{code}", d.get("message", ""),
                            (d.get("end_location") or {}).get("row", 0)))
     return out
-
-
-def findings(fld: Field) -> list[Finding]:
-    """ruff 가 찾은 것 — 한 판에 한 번 돈다."""
-    return once(fld, NAME, _run)
 
 
 CONTROLS = {

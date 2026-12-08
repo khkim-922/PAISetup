@@ -66,15 +66,8 @@ stop · 출력 토큰. **예외 없이 빈 채 끝나면 벽**이다(`stop=None`
 ⚠ 조각 수는 원형에서 센다(`Tee`) — 배관의 파서(`_anthropic_once`)는 `thinking_delta` 를 안 읽어,
   거기서 세면 생각 조각이 와도 늘 0 이다. 배관의 파서는 그대로 지나고 원형만 따로 갈라 둔다.
 
-이 게이트웨이에서 잰 값(사내 · atelier 판 프로브 · 좌표는 위 ENV-posco 문단 · 초과 토큰 수는
-`THINK_EXCESS_TOKENS` 곁말이 든다) — 두 모델 × 낱말 있이·없이 × 세 판:
-  · `claude-opus-4.7` 은 어떤 몸으로도 생각이 안 난다(켜도 꺼도 CLI 몸으로도 같다).
-    옛 꼴 `enabled+budget_tokens` 는 문서상 400 인데 200 이 온다 — 낱말이 모델에 닿기 전에 떨어진다
-  · `claude-opus-5` 는 어떤 몸으로도 생각이 난다 — 모델 기본값이 켠 것이다
-  · 생각 조각은 어느 판에도 없다 — 생각한 판에도 `thinking` 블록·`thinking_delta` 가 0.
-    **모델이 생각하는 동안 게이트웨이는 아무 조각도 안 흘린다.** 바깥 API 는 같은 몸에 신호를 준다
-  ➔ 그래서 판정 「③ 생각이 선을 탄다」는 이 게이트웨이에서 빨강이 실측이다. 초록이 나오면
-    게이트웨이가 바뀐 것이고, 그것이 이 자를 다시 돌리는 까닭이다.
+이 게이트웨이에서 잰 값은 씨앗 `README.md` 「안 잰 자리」 표(「생각 조각이 선을 타나 (Claude)」)가 든다 — 판정
+「③ 생각이 선을 탄다」는 거기서 빨강이 실측이고, 초록이 나오면 게이트웨이가 바뀐 것이며 그것이 이 자를 다시 돌리는 까닭이다.
 
 원형은 `_check/log/claude-thinking-probe-{판}.log`, 계열은 `claude-thinking-probe-runs.log` 에
 판마다 한 줄씩 쌓인다 — 침묵은 판마다 흔들려 **한 판으로는 아무것도 안 정해진다.**
@@ -94,8 +87,7 @@ from _verdict import (EXIT_MISMATCH, EXIT_UNMEASURED, Unmeasured, edge, fails, p
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from _plumb import gateway, providers  # noqa: E402 — 배관은 선언이 고른다
-from live_probe import _creds  # noqa: E402  — 키 묶음 환경변수 · --key · 「못 쟀다」 물러남을 한 자리에서
+from _plumb import gateway, live_creds, providers  # noqa: E402 — 배관은 선언이 고른다
 
 LOG = ROOT / "_check" / "log"
 LOG_PREFIX = "claude-thinking-probe"        # 원형 파일 이름의 앞머리 — 이 배관을 빌리는 프로브는 제 것으로 바꾼다
@@ -119,6 +111,7 @@ HARD = ("다음 셋을 풀고 풀이를 각각 두 문장으로 적어라 — 17
 
 
 def thinking_param(a):
+    """켜는 낱말의 꼴 — 기본은 `adaptive` 이고, `--budget-form` 이면 옛 꼴 `enabled+budget_tokens` 다."""
     return {"type": "enabled", "budget_tokens": a.budget} if a.budget_form else {"type": "adaptive"}
 
 
@@ -356,7 +349,8 @@ def call_cli(a, tag, ask):
     return got
 
 
-def main():
+def parse_args():
+    """인자 — 실호출 다섯의 갈래 · 모델 · 생각 꼴 · CLI 별칭 · 키."""
     p = argparse.ArgumentParser(description="Claude 갈래의 침묵은 생각인가 버퍼링인가 — 실호출 다섯")
     p.add_argument("--provider", default="anthropic", help="anthropic 계약의 갈래(기본: 회사 Claude)")
     p.add_argument("--model", default="claude-opus-4.7",
@@ -369,21 +363,14 @@ def main():
     p.add_argument("--cli-model", default="opus", help="④의 모델 별칭(기본 opus)")
     p.add_argument("--no-cli", action="store_true", help="④를 안 돈다")
     p.add_argument("--key", help="이 부름에 쓸 키. 없으면 키 묶음의 환경변수를 읽는다")
-    a = p.parse_args()
+    return p.parse_args()
 
-    LOG.mkdir(parents=True, exist_ok=True)
-    if not gateway.reachable(a.provider):
-        raise Unmeasured(f"[안 잼] {a.provider} 에 안 닿는다 — {gateway.why_unreachable(a.provider)}")
-    c = _creds(a.provider, a.key, model=a.model)
-    if c.contract != gateway.CONTRACT_ANTHROPIC:
-        raise Unmeasured(f"[안 잼] {a.provider} 는 anthropic 계약이 아니다 — `thinking` 낱말은 그 계약 것이다")
 
-    print("--- Claude 갈래의 침묵은 생각인가 버퍼링인가 (사내 전용 · 실호출 다섯)")
-    print(f"       HTTP 갈래 {c.provider} · 모델 {c.model} · 생각 {thinking_param(a)}")
-    cli_on = not a.no_cli
-    print(f"       CLI 갈래 {gateway.CLI_EXE} · 모델 {a.cli_model if cli_on else '(안 돈다)'} · "
-          f"ANTHROPIC_BASE_URL {os.environ.get('ANTHROPIC_BASE_URL', '없음 — 구독으로 나간다')}")
+def run_all(a, c):
+    """다섯 부름을 차례로 돌려 이름 → 기록으로 낸다 — ①②③⑤ 는 HTTP, ④ 는 `--no-cli` 가 아니면 CLI.
 
+    부작용 — 부름마다 제목과 한 줄 요약을 찍고 기록 파일을 쓴다.
+    """
     runs = {}
     for tag, ask, on, label in (("simple-off", SIMPLE, False, "① 간단한 물음 · 생각 끔 · HTTP (대조군)"),
                                 ("simple-on", SIMPLE, True, "② 간단한 물음 · 생각 켬 · HTTP (사고의 꼴)"),
@@ -392,11 +379,18 @@ def main():
         print(f"\n--- {label}")
         runs[tag] = r = call(a, c, tag, ask, on)
         print(f"       {line(r)}")
-    if cli_on:
+    if not a.no_cli:
         print("\n--- ④ 생각할 거리 · CLI (사고가 난 클라이언트의 몸으로 · 이 셸의 ANTHROPIC_BASE_URL 을 따른다)")
         runs["hard-cli"] = r = call_cli(a, "hard-cli", HARD)
         print(f"       {line(r)}")
+    return runs
 
+
+def judge_runs(runs):
+    """다섯 기록에 판정을 내린다 — 계약 · ③ 의 두 갈래 · ⑤ · ④ · ② 의 첫 조각 · 벽. 못 재는 자리는 `unmeasured` 로 센다.
+
+    받는 것 — `run_all` 이 낸 이름 → 기록. 부작용 — 판정과 경계 줄을 찍고 `_verdict` 계수에 올린다.
+    """
     off, on, hard, hard_off = runs["simple-off"], runs["simple-on"], runs["hard-on"], runs["hard-off"]
     cli = runs.get("hard-cli")
     print("\n--- 판정")
@@ -461,6 +455,26 @@ def main():
     edge("①②③⑤는 사고가 난 클라이언트의 요청과 같지 않다 — 도구·interleaved 베타 헤더는 여기 없다. "
          "그 몸으로 재는 것은 ④뿐이고, ④가 게이트웨이를 지나는지는 이 셸의 ANTHROPIC_BASE_URL 이 정한다. "
          "실제 몸을 중계로 잡는 자(atelier `_check/capture_proxy.py`)는 앱의 서버 자리가 필요해 여기 없다")
+
+
+def main():
+    a = parse_args()
+
+    LOG.mkdir(parents=True, exist_ok=True)
+    if not gateway.reachable(a.provider):
+        raise Unmeasured(f"[안 잼] {a.provider} 에 안 닿는다 — {gateway.why_unreachable(a.provider)}")
+    c = live_creds(a.provider, a.key, model=a.model)
+    if c.contract != gateway.CONTRACT_ANTHROPIC:
+        raise Unmeasured(f"[안 잼] {a.provider} 는 anthropic 계약이 아니다 — `thinking` 낱말은 그 계약 것이다")
+
+    print("--- Claude 갈래의 침묵은 생각인가 버퍼링인가 (사내 전용 · 실호출 다섯)")
+    print(f"       HTTP 갈래 {c.provider} · 모델 {c.model} · 생각 {thinking_param(a)}")
+    cli_on = not a.no_cli
+    print(f"       CLI 갈래 {gateway.CLI_EXE} · 모델 {a.cli_model if cli_on else '(안 돈다)'} · "
+          f"ANTHROPIC_BASE_URL {os.environ.get('ANTHROPIC_BASE_URL', '없음 — 구독으로 나간다')}")
+
+    runs = run_all(a, c)
+    judge_runs(runs)
 
     print()
     bad = fails()

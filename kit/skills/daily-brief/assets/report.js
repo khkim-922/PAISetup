@@ -62,12 +62,22 @@
   }
 
   function time(iso) {
-    var t = new Date(iso || "").getTime();
-    return isNaN(t) ? NaN : t;
+    return new Date(iso || "").getTime();
   }
 
   function two(n) {
     return (n < 10 ? "0" : "") + n;
+  }
+
+  function fmt(t, o) {                               // 말의 틀(이 파일의 것 · 파이썬이 넣은 것) — 「{이름}」 자리마다 그 값
+    return t.replace(/\{(\w+)\}/g, function (_, k) { return o[k] === undefined ? "" : String(o[k]); });
+  }
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
   }
 
   function stamp(iso) {
@@ -114,7 +124,7 @@
   function ownPress(key) {
     var v = parse(key);
     if (!v || v.brief !== pageName()) return null;
-    return v.done && !isNaN(made) && time(v.done) < made ? null : v;
+    return v.done && time(v.done) < made ? null : v;
   }
 
   // 그 누름을 기다릴 때가 지났나 — 안 맡았으면 누른 지 TAKE_MS(손도 그보다 늦은 누름은 안 맡는다), 맡았으면 맡은 지 openMs(손이 멈춘 것이다)
@@ -124,6 +134,16 @@
 
   var mailHref = prefsBox ? prefsBox.getAttribute("data-mail-href") || "" : "";
 
+  // 메일 번호의 링크 — 창이 지은 메일함 주소 틀(`mailHref`)의 자리에 32자리 번호만 넣는다. 지을 수 없으면 글자 그대로
+  function mailLink(label, unid) {
+    if (!mailHref || !UNID.test(unid || "")) return document.createTextNode(label || "");
+    var a = el("a", "", label || unid.toUpperCase());
+    a.href = mailHref.replace("$mail_hole", unid.toUpperCase());
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    return a;
+  }
+
   // ── 줄의 단추 ──
   var Marks = (function () {
     var groups = Array.prototype.slice.call(document.querySelectorAll(".marks[data-unid]"));
@@ -132,7 +152,7 @@
     // 거둔 「내일 다시」 · 「이런 건 빼기」이 그 뒤의 지금 모습에 없으면 대화에서 걷으신 것이다 — 그 표시도 안 쓴다
     function read(unid) {
       var v = parse(PREFIX + unid);
-      if (v && v.folded && !isNaN(made) && time(v.folded) < made) return null;
+      if (v && v.folded && time(v.folded) < made) return null;
       if (v && v.folded && (v.mark === "$mark_later" || v.mark === "$mark_quiet")) {
         var s = live();
         if (time(s.at) > time(v.folded) && !listed(v.mark === "$mark_later" ? s.later : s.quiet, unid)) return null;
@@ -245,53 +265,19 @@
       var c = parse(TIMES);
       if (!c) return null;
       if (!c.done && time(c.at) <= time(s.set)) return { stale: true };
-      if (c.done && (time(c.done) < time(s.set) || (!isNaN(made) && time(c.done) < made))) return null;
+      if (c.done && (time(c.done) < time(s.set) || (time(c.done) < made))) return null;
       return c;
-    }
-
-    function minutes(t) {
-      return parseInt(t.slice(0, 2), 10) * 60 + parseInt(t.slice(3), 10);
-    }
-
-    // 더하실 시각을 바로 잰다 — 시계가 거는 자(`unattended/brief_slots.first_tight`)와 같은 셈을 시각표에 함께 적힌 수(room · wait)로 한다. 수를 못 받은
-    // 창은 재지 않고 비서가 받을 때 잰다고 말한다
-    function crowded(times, t, s) {
-      if (!s.room || !s.wait) return "";
-      var list = times.slice().sort();
-      for (var i = 0; i < list.length; i++) {
-        var start = minutes(list[i]);
-        var next = i + 1 < list.length ? minutes(list[i + 1]) : null;
-        var end = Math.min(next === null ? 1440 : next, start + s.wait, 1440);
-        if (end - start >= s.room) continue;
-        if (list[i] !== t && list[i + 1] !== t) continue;      // 더하시는 시각이 붙은 자리만 — 다른 자리는 시계가 든다
-        var latest = two(Math.floor((1440 - s.room) / 60)) + ":" + two((1440 - s.room) % 60);
-        if (next !== null && end === next) {
-          return t + " 보고는 " + (list[i] === t ? list[i + 1] : list[i]) + " 보고와 " + (end - start) + "분밖에 안 떨어져 있습니다 — 보고 시각끼리는 " +
-                 s.room + "분 넘게 띄어 주세요";
-        }
-        return t + " 보고는 그날이 끝나기까지 " + (end - start) + "분뿐입니다 — 보고 시각은 " + latest + " 전에 두어 주세요";
-      }
-      return "";
     }
 
     function chips(s) {
       var add = timesBox.querySelector(".add-time");
       Array.prototype.slice.call(timesBox.querySelectorAll(".chip")).forEach(function (c) { c.parentNode.removeChild(c); });
       picked.forEach(function (t) {
-        var chip = document.createElement("span");
         var waiting = s.times.indexOf(t) < 0;
-        chip.className = "chip" + (waiting ? " is-new" : "");
-        chip.textContent = t;
-        if (waiting) {
-          var tag = document.createElement("span");
-          tag.className = "chip-new";
-          tag.textContent = "걸기 전";
-          chip.appendChild(tag);
-        }
-        var x = document.createElement("button");
+        var chip = el("span", "chip" + (waiting ? " is-new" : ""), t);
+        if (waiting) chip.appendChild(el("span", "chip-new", "걸기 전"));
+        var x = el("button", "chip-x", "$time_drop");
         x.type = "button";
-        x.className = "chip-x";
-        x.textContent = "$time_drop";
         x.setAttribute("aria-label", t + " $time_drop");
         x.addEventListener("click", function () { drop(t); });
         chip.appendChild(x);
@@ -365,18 +351,13 @@
           return;
         }
         if (picked.indexOf(t) >= 0) return;
-        var why = crowded(picked.concat([t]), t, s);
-        if (why) {
-          say(why + ". 더하지 않았습니다");
-          return;
-        }
         picked.push(t);
         picked.sort();
         input.value = "";
         dirty = true;
         chips(s);
         paintTimes();
-        if (!s.room) say("「이대로 바꾸기」를 누르시면 비서가 받을 때 시각끼리의 틈을 재고 겁니다");
+        say("「이대로 바꾸기」를 누르시면 비서가 받을 때 시각끼리의 틈을 재고 겁니다");
       });
       document.getElementById("times-save").addEventListener("click", function () {
         try {
@@ -400,17 +381,11 @@
     var UNQUIET = "$unquiet_prefix";
     var quietList = document.getElementById("quiet-list");
     var laterList = document.getElementById("later-list");
-    // 이 창에서 방금 「이런 건 빼기」을 누르신 일은 다음 창을 기다리지 않고 바로 서고, 그 줄의 「다시 넣기」는 줄의 단추를 푸는 것과 같다
 
     function linked(span, unid, label) {
       if (!mailHref || !UNID.test(unid || "")) return;
-      var a = document.createElement("a");
-      a.href = mailHref.replace("UNID", unid.toUpperCase());
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-      a.textContent = label;
       span.appendChild(document.createTextNode(" "));
-      span.appendChild(a);
+      span.appendChild(mailLink(label, unid));
     }
 
     function undoNote(li, v) {
@@ -418,19 +393,16 @@
       li.querySelector(".undo-note").textContent = !v ? "" : v.folded ? "다시 넣기로 했습니다 · " + stamp(v.folded) : "다음 보고부터 이런 메일도 다시 넣습니다";
     }
 
+    // 이 창에서 방금 「이런 건 빼기」을 누르신 일은 다음 창을 기다리지 않고 바로 서고, 그 줄의 「다시 넣기」는 줄의 단추를 푸는 것과 같다
     function rowOf(item, isFresh, g) {
-      var li = document.createElement("li");
+      var li = el("li", isFresh ? "is-fresh" : "");
       li.setAttribute("data-key", item.key);
-      if (isFresh) li.className = "is-fresh";
-      var words = document.createElement("span");
-      words.textContent = item.words;
+      var words = el("span", "", item.words);
       linked(words, item.unid, isFresh ? "근거 메일" : "보기 메일");
       li.appendChild(words);
-      var b = document.createElement("button");
+      var b = el("button", "undo");
       b.type = "button";
-      b.className = "undo";
-      var note = document.createElement("span");
-      note.className = "undo-note";
+      var note = el("span", "undo-note");
       li.appendChild(b);
       li.appendChild(note);
       if (g) {
@@ -439,7 +411,7 @@
       } else {
         var key = UNQUIET + item.key;
         var v = parse(key);
-        if (v && v.folded && !isNaN(made) && time(v.folded) < made) v = null;
+        if (v && v.folded && time(v.folded) < made) v = null;
         b.textContent = v && !v.folded ? "되돌리기 취소" : "$unquiet_go";
         b.hidden = !!(v && v.folded);
         undoNote(li, v);
@@ -479,9 +451,8 @@
       if (laterList) {
         laterList.textContent = "";
         s.later.forEach(function (item) {
-          var li = document.createElement("li");
-          var words = document.createElement("span");
-          words.textContent = item.words;
+          var li = el("li");
+          var words = el("span", "", item.words);
           linked(words, item.unid, "근거 메일");
           li.appendChild(words);
           laterList.appendChild(li);
@@ -515,7 +486,7 @@
     // 이 창을 짓기 전에 맺은 누름은 이 창의 카드가 아니다 — 같은 판을 다음 보고가 다시 세운 카드(지운 일정)는 처음부터 누를 수 있어야 한다
     function putRecord(b) {
       var v = parse(CAL + b.getAttribute("data-key"));
-      if (v && v.done && !isNaN(made) && time(v.done) < made) return null;
+      if (v && v.done && time(v.done) < made) return null;
       return v;
     }
 
@@ -564,7 +535,7 @@
       var c = parse(key);
       if (!c || typeof c.on !== "boolean") return null;
       if (time(c.at) < time((s[field] || {}).chosen)) return c.done ? null : { stale: true };   // 받은 뒤 대화에서 또 바꾸셨으면 그 말은 지났다
-      if (c.done && !isNaN(made) && time(c.done) < made) return null;
+      if (c.done && time(c.done) < made) return null;
       return c;
     }
 
@@ -666,9 +637,7 @@
       said.className = "ask-said" + (cls ? " " + cls : "");
       if (!text) return;
       var first = words.split("\n")[0];                // 카드의 근거까지 지은 말은 첫 줄(그 일)만 다시 보인다
-      var q = document.createElement("q");
-      q.textContent = first.length > ASK_ECHO ? first.slice(0, ASK_ECHO) + "…" : first;
-      said.appendChild(q);
+      said.appendChild(el("q", "", first.length > ASK_ECHO ? first.slice(0, ASK_ECHO) + "…" : first));
       said.appendChild(document.createTextNode(" — " + text));
     }
 
@@ -911,10 +880,6 @@
       askedWords: "{kind} — {line}\n이 일을 이어서 해 줘. 비서가 멈춘 까닭: {why}", unsureWords: "{kind} — {line}\n이 일을 하다 도중에 멈춰 됐는지 모릅니다 — 됐는지부터 확인해 줘."
     };
 
-    function fmt(t, o) {
-      return t.replace(/\{(\w+)\}/g, function (_, k) { return o[k] === undefined ? "" : String(o[k]); });
-    }
-
     function hm(iso) {
       var d = new Date(iso || "");
       return isNaN(d.getTime()) ? "" : two(d.getHours()) + ":" + two(d.getMinutes());
@@ -982,21 +947,6 @@
       return { st: s === "$card_doing" ? "$card_doing" : "wait", rec: rec, run: run };
     }
 
-    function el(tag, cls, text) {
-      var e = document.createElement(tag);
-      if (cls) e.className = cls;
-      if (text) e.textContent = text;
-      return e;
-    }
-
-    function mailLink(label, unid) {
-      if (!mailHref || !UNID.test(unid || "")) return document.createTextNode(label || "");
-      var a = el("a", "", label || unid.toUpperCase());
-      a.href = mailHref.replace("UNID", unid.toUpperCase());
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-      return a;
-    }
 
     // 결과의 몸 — said(문단 · 줄바꿈으로 가른다) · items([{label, unid, note}] — 메일 하나에 한 줄) · facts([[이름, 값]]) · more(회색 끝말)
     function resultBody(rec, cls) {
@@ -1109,8 +1059,7 @@
       var tickBox = row.querySelector(".todo-tick"), input = tickBox.querySelector("input");
       var go = row.querySelector("button.put"), chip = row.querySelector(".st");
       var note = row.nextElementSibling, box = note.nextElementSibling;
-      var canTick = i.pick || (i.open && st === "late");
-      tickBox.hidden = !canTick;
+      tickBox.hidden = !i.tick;
       input.disabled = st === "late";
       input.checked = i.pick && i.on;
       go.hidden = !x.cancel;                           // 카드의 단추는 기다리는 「일정 넣기」를 거두는 것뿐이다 — 맡기기는 막대 하나에서
@@ -1119,7 +1068,7 @@
         chip.textContent = PILL[st][0];
         chip.className = "st" + (PILL[st][1] ? " " + PILL[st][1] : "");
       }
-      row.classList.toggle("muted", st === "late" || (canTick && !input.checked));
+      row.classList.toggle("muted", st === "late" || (i.tick && !input.checked));
       var n = rowNote(x);
       note.textContent = n[0];
       note.className = "put-note" + (n[1] ? " " + n[1] : "");
@@ -1130,8 +1079,7 @@
       var st = x.st, id = row.getAttribute("data-t");
       var slot = li.querySelector(".b-tick"), stat = li.querySelector(".b-st");
       var input = slot.querySelector("input");
-      var canTick = i.pick || (i.open && st === "late");
-      if (canTick && !input) {
+      if (i.tick && !input) {
         input = el("input");
         input.type = "checkbox";
         input.setAttribute("data-t", id);
@@ -1139,7 +1087,7 @@
         slot.appendChild(input);
       }
       if (input) {
-        input.hidden = !canTick;
+        input.hidden = !i.tick;
         input.disabled = st === "late";
         input.checked = i.pick && i.on;
       }
@@ -1148,10 +1096,10 @@
         var at = x.cal ? x.at : x.rec && x.rec.at;
         stat.appendChild(el("span", "st" + (PILL[st][1] ? " " + PILL[st][1] : ""), PILL[st][0] + (st === "$card_done" && at ? " · " + hm(at) : "")));
       }
-      li.classList.toggle("muted", st === "late" || (canTick && !input.checked));
+      li.classList.toggle("muted", st === "late" || (i.tick && !input.checked));
     }
 
-    function counts(c, last) {
+    function counts(c) {
       var parts = [[c.done, "건은 했"], [c.unsure, "건은 됐는지 확인하지 못했"], [c.failed, "건은 하지 않았"]].filter(function (p) { return p[0]; });
       return parts.map(function (p, i) {
         var tail = i === parts.length - 1 ? "습니다" : "고";
@@ -1216,11 +1164,11 @@
         }
       }
       infos.forEach(function (i) {
-        i.open = open;
         i.pick = open && pickable(i.x.st, nohandOk);
+        i.tick = i.pick || (open && i.x.st === "late");   // 표시 칸이 서나 — 카드의 줄과 머리 막대의 줄이 같은 자로 선다
         i.on = inList(i.id, i.x.st, handed);
       });
-      var pool = infos.filter(function (i) { return i.pick || (open && i.x.st === "late"); });
+      var pool = infos.filter(function (i) { return i.tick; });
       var on = pool.filter(function (i) { return i.pick && i.on; }), off = pool.filter(function (i) { return i.pick && !i.on; });
       var cnt = {}, order = [];
       on.forEach(function (i) { var k = i.row.getAttribute("data-k"); if (!(k in cnt)) { cnt[k] = 0; order.push(k); } cnt[k]++; });

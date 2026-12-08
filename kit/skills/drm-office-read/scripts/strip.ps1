@@ -19,7 +19,7 @@ function Save-PlainFile {
         switch ($AppName) {
             'Word'  { $got = Save-PlainWord -App $App -LiteralPath $LiteralPath -Plain $plain -Mode $Mode -Pages $Picks.Pages -Tables @($Picks.Tables | Where-Object { $_ }) }
             'Excel' { $got = Save-PlainExcel -App $App -LiteralPath $LiteralPath -Plain $plain -Mode $Mode -Picks $Picks }
-            'PPT'   { $got = Save-PlainDeck -App $App -LiteralPath $LiteralPath -Plain $plain; $got.Files = @(@{ Path = $plain; Tag = '' }) }
+            'PPT'   { $got = Save-PlainDeck -App $App -LiteralPath $LiteralPath -Plain $plain }
         }
     } catch {
         # 진 판의 임시 자리는 놓인 것이 아니다 — 걷고 까닭은 그대로 올린다
@@ -55,7 +55,6 @@ function Invoke-PlainBuild {
        짓는다(-Pages — 낼 파일 차례대로 그 쪽 번호). 내는 것: 짓는 손이 표준 출력에 낸 한 줄 JSON(엑셀 글의 셈 — @{ sheets; partial; built }) ·
        없으면 $null #>
     param([ValidateSet('docx', 'xlsx')][string]$Kind, $Works, [string]$Text = '', [int[]]$Pages = @(), [int[]]$Tables = @(), [int[]]$TablePages = @())
-    if (-not (Get-Command python -ErrorAction SilentlyContinue)) { throw $PLAIN_NO_PYTHON }
     $argv = @($Kind) + @(Write-PlainWorks -Works $Works)
     if ($Text) { $argv += $PLAIN_TEXT_ARG, $Text }
     $argv += @(Get-NumberArgs -Pages $Pages -Tables $Tables -TablePages $TablePages)
@@ -78,7 +77,6 @@ function Read-LaidTables {
        앱으로 읽은 판의 표 목록이 워드가 센 쪽을 든다)에서 잇는다 — 없으면 「?」 다. 내는 것: @{ Text; Tables = 겉 표 수 }. 못 지으면 짓는
        손의 끝 줄로 던진다(없는 표 번호 따위). 파일 · 프로세스 #>
     param([string[]]$Files, [int[]]$Tables, [int[]]$Pages = @(), [string]$ListedFrom = '')
-    if (-not (Get-Command python -ErrorAction SilentlyContinue)) { throw $PLAIN_NO_PYTHON }
     $md = Join-Path ([IO.Path]::GetTempPath()) ('drm-tables-{0}{1}' -f [guid]::NewGuid().ToString('N'), $KEPT_TEXT_EXT)
     $argv = @($PLAIN_TABLES_KIND) + @($Files) + @($PLAIN_TEXT_ARG, $md) + @(Get-NumberArgs -Pages $Pages -Tables $Tables)
     if ($ListedFrom) { $argv += $PLAIN_PAGES_FROM_ARG, $ListedFrom }
@@ -100,8 +98,9 @@ function Write-PlainWorks {
 }
 
 function Invoke-PlainBuilder {
-    <# 짓는 손을 한 번 띄워 그 말을 받는다. 내는 것: @{ Code = 종료 값; Out = 표준 출력 줄들; Err = 오류 흐름 줄들 }. 프로세스 #>
+    <# 짓는 손을 한 번 띄워 그 말을 받는다 — 파이썬이 없으면 던진다. 내는 것: @{ Code = 종료 값; Out = 표준 출력 줄들; Err = 오류 흐름 줄들 }. 프로세스 #>
     param($Argv)
+    if (-not (Get-Command python -ErrorAction SilentlyContinue)) { throw $PLAIN_NO_PYTHON }
     # 파이썬의 오류 흐름 줄이 이 프로세스를 멈추지 않게 — 진 것은 종료 값으로 가른다. 배포본 검사가 같은 줄의 Continue 만 보므로 한 줄로 둔다
     $ErrorActionPreference = 'Continue'; $said = @(& python -X utf8 $PLAIN_BUILD @Argv 2>&1)
     return @{ Code = $LASTEXITCODE; Out = @($said | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
@@ -178,14 +177,6 @@ function Get-WordPageBounds {
     foreach ($page in $Pages) { Get-WordPageBound -Doc $Doc -Page $page -Pages $Count }
 }
 
-function Format-WordOutlineText {
-    <# 읽을 글 맨 위의 목차 — 쪽 수 · 머리말과 그 쪽(사람이 보는 워드 레이아웃의 쪽 — 벗긴 패키지는 쪽을 안 싣는다). 조회(문서) #>
-    param($Doc, [int]$Count, [int[]]$Pages = @(), [bool]$Converted)
-    $out = [System.Text.StringBuilder]::new()
-    Add-WordOutline -Out $out -Count $Count -Heads @(Get-WordOutline $Doc) -Pages $Pages -Converted $Converted
-    return $out.ToString()
-}
-
 function Get-WordBodyText {
     <# 받은 글 — 쪽 고름이면 그 쪽들의 글을 이은 것, 아니면 문서 전체의 글. 글이 비었나를 가르는 데만 쓴다. 조회(문서) #>
     param($Doc, $Bounds = @())
@@ -216,7 +207,7 @@ function Get-WordPackages {
 
 function Save-PlainDeck {
     <# 덱 하나를 벗기는 걸음을 엮는다 — 읽기 전용 · 창 없이 열기 → 클립보드 한 판(장째 복사 → 발표 패키지 받기) → 닫기 → 그 패키지가 이 덱의
-       것인가(Assert-SlidesPackage) → 평문 파일로 쓰기. 내는 것: @{ Slides = 장 수 } #>
+       것인가(Assert-SlidesPackage) → 평문 파일로 쓰기. 내는 것: @{ Slides = 장 수; Files = 지은 평문 파일 하나 } #>
     param($App, [string]$LiteralPath, [string]$Plain)
     $session = Open-ReadOnlyDeck -App $App -LiteralPath $LiteralPath
     try {
@@ -226,7 +217,7 @@ function Save-PlainDeck {
     } finally { Close-OwnedDocument $session }
     Assert-SlidesPackage -Bytes $bytes -Slides $count
     [IO.File]::WriteAllBytes($Plain, $bytes)
-    return @{ Slides = $count }
+    return @{ Slides = $count; Files = @(@{ Path = $Plain; Tag = '' }) }
 }
 
 function Wait-ClipboardBytes {
@@ -262,7 +253,7 @@ function Save-PlainExcel {
     <# 통합 문서 하나를 벗기는 걸음을 엮는다 — 읽기 전용 열기 → 시트 창(Get-SheetWindows — 갈래 · 고름 · 칸 한도) → 칸 JSON 받기
        (Get-PlainBook) → 닫기 → 짓는 손(xlsx · 벗기기만이 아니면 읽을 글도 — 그때는 칸 시트가 없어도 목차만으로 선다). 내는 것: Get-PlainBook
        의 것에서 Json 을 빼고 Files(지었으면) · Text ·
-       Partial(다 못 읽은 시트 · 범위 수) · Count(시트 수)를 더한 것 #>
+       Partial(다 못 읽은 시트 · 범위 수) · Unread(자료 범위를 못 세어 평문에 안 실은 고른 시트 수) · Count(시트 수)를 더한 것 #>
     param($App, [string]$LiteralPath, [string]$Plain, [string]$Mode, $Picks)
     $session = Open-ReadOnlyBook -App $App -LiteralPath $LiteralPath
     try {
@@ -276,6 +267,7 @@ function Save-PlainExcel {
     $got.Files = @(@{ Path = $Plain; Tag = '' } | Where-Object { Test-Path -LiteralPath $_.Path -PathType Leaf })
     $got.Text = if ($md) { Read-PlainText $md } else { '' }
     $got.Partial = if ($summary) { [int]$summary.partial } else { 0 }
+    $got.Unread = @($windows.Sheets | Where-Object { $_.Picked -and $_.Rows -eq $XL_EXTENT_UNREAD }).Count   # 평문에 안 실린 못 센 시트
     $got.Count = @($windows.Sheets).Count
     return $got
 }
@@ -289,7 +281,8 @@ function Get-PlainBook {
     if (-not $Windows) { $Windows = Get-SheetWindows -Book $Book -Mode 'Plain' }
     Initialize-DataShaper
     $picked = @($Windows.Sheets | Where-Object { $_.Picked })
-    $parts = @(foreach ($item in @($picked | Where-Object { $_.Grid })) {
+    # 자료 범위를 못 센 시트는 안 짓는다 — 빈 시트로 지으면 평문이 그 시트를 「비었다」로 이른다(목차의 줄이 못 셌다를 이른다)
+    $parts = @(foreach ($item in @($picked | Where-Object { $_.Grid -and $_.Rows -ne $XL_EXTENT_UNREAD })) {
         Get-PlainSheet -Item $item -Slices @($Windows.Slices | Where-Object { $_.Name -eq $item.Name })
     })
     return @{ Json = (Join-PlainBookJson -Book $Book -Parts $parts -Plan (ConvertTo-WindowPlan -Windows $Windows))
@@ -319,10 +312,12 @@ function Join-PlainBookJson {
 }
 
 function Get-PlainSheetRows {
-    <# 목차에 댈 고른 시트마다의 줄 — 이름 · 칸 시트인가 · 받은 범위(통째면 그 시트의 자료 범위 · 범위 고름만이면 그 조각들) · 숨김. 셈 #>
+    <# 목차에 댈 고른 시트마다의 줄 — 이름 · 칸 시트인가 · 받은 범위(통째면 그 시트의 자료 범위 · 범위 고름만이면 그 조각들 · 자료 범위를 못
+       셌으면 그 말) · 숨김. 셈 #>
     param($Picked, $Slices)
     foreach ($item in $Picked) {
-        $address = if ($item.Whole) { $item.Address } else { (@($Slices | Where-Object { $_.Name -eq $item.Name } | ForEach-Object { $_.Range }) -join ', ') }
+        $address = if ($item.Rows -eq $XL_EXTENT_UNREAD) { $PLAIN_SHEET_UNREAD }
+                   elseif ($item.Whole) { $item.Address } else { (@($Slices | Where-Object { $_.Name -eq $item.Name } | ForEach-Object { $_.Range }) -join ', ') }
         @{ Name = $item.Name; Grid = $item.Grid; Address = $address; Hidden = $item.Hidden }
     }
 }
@@ -460,9 +455,10 @@ function Get-SheetWindows {
        빈 글) } 이다. 창의 받는 자리는 Row0 · Col0 에서 Take 행 · Cols 열이다 #>
     param($Book, [string]$Mode, [string[]]$Sheets = @(), $Ranges = @(), [int]$MaxCells = $XL_READ_CELLS_MAX)
     $plan = @(Get-SheetItems -Book $Book)
-    Assert-SheetsExist -Plan $plan -Sheets @(Get-PickedSheetNames -Sheets $Sheets -Ranges $Ranges)
+    $pickedNames = @(Get-PickedSheetNames -Sheets $Sheets -Ranges $Ranges)
+    Assert-SheetsExist -Plan $plan -Sheets $pickedNames
     $slices = @(New-RangeSlices -Plan $plan -Ranges $Ranges)
-    foreach ($item in $plan) { $item.Picked = Test-SheetPicked -Name $item.Name -Sheets $Sheets -Ranges $Ranges }
+    foreach ($item in $plan) { $item.Picked = Test-Picked -Picked $pickedNames -Item $item.Name }
     foreach ($item in @(Select-WholeSheets -Plan $plan -Sheets $Sheets -Ranges $Ranges)) {
         $item.Whole = New-SheetWindow -Sheet $item.Sheet -Name $item.Name -Rows $item.Rows -Cols $item.Cols
     }
@@ -490,13 +486,13 @@ function Get-SheetItems {
 function Get-SheetExtent {
     <# 시트의 자료 범위 — A1 에서 값 · 수식이 든 마지막 행 · 열(Get-SheetLastCell)까지(앞쪽 빈 줄도 든다). 사용 영역(UsedRange)을 그대로 안
        쓰는 까닭 — 서식 · 지운 칸이 시트 끝까지 끌려 있으면 사용 영역이 자료의 수천 배가 되어, 그 값을 받는 데 몇 분이 든다. 조회(시트).
-       내는 것: @{ Rows; Cols; Address } — 빈 시트는 Rows · Cols 가 0 #>
+       내는 것: @{ Rows; Cols; Address } — 빈 시트는 Rows · Cols 가 0, 엑셀이 끝 칸을 못 준 시트는 $XL_EXTENT_UNREAD(못 셌다 — 목차가 「비었다」와
+       가른다) #>
     param($Sheet)
-    $lastRow = 0; $lastCol = 0
     try {
         $last = Get-SheetLastCell $Sheet
         $lastRow = [int]$last.Row; $lastCol = [int]$last.Col
-    } catch { }
+    } catch { return @{ Rows = $XL_EXTENT_UNREAD; Cols = $XL_EXTENT_UNREAD; Address = '' } }
     $address = ''
     if ($lastRow -gt 0 -and $lastCol -gt 0) { $address = $Sheet.Range($Sheet.Cells.Item(1, 1), $Sheet.Cells.Item($lastRow, $lastCol)).Address($false, $false) }
     return @{ Rows = $lastRow; Cols = $lastCol; Address = $address }
@@ -514,13 +510,6 @@ function Get-PickedSheetNames {
     @($Sheets) + @($Ranges | ForEach-Object { $_.Sheet }) | Where-Object { $_ }
 }
 
-function Test-SheetPicked {
-    <# 그 시트를 이 부름이 고른 것인가 — 고름이 없으면 다, -Sheets 가 있으면 그 이름, 범위 고름의 시트도 든다. 셈 #>
-    param([string]$Name, [string[]]$Sheets = @(), $Ranges = @())
-    if (-not $Sheets.Count -and -not @($Ranges).Count) { return $true }
-    return (@(Get-PickedSheetNames -Sheets $Sheets -Ranges $Ranges) -contains $Name)
-}
-
 function Select-WholeSheets {
     <# 통째로 받을 칸 시트 — 값이 든 칸 시트 가운데 -Sheets 로 고른 것. -Sheets 없이 범위만 골랐으면 없고, 아무것도 안 골랐으면 전부다. 셈 #>
     param($Plan, [string[]]$Sheets = @(), $Ranges = @())
@@ -535,6 +524,7 @@ function New-RangeSlices {
     foreach ($pick in @($Ranges)) {
         $sheet = $Plan | Where-Object { $_.Name -eq $pick.Sheet } | Select-Object -First 1
         if (-not $sheet.Grid) { throw ($RANGE_CHART -f $pick.Text) }
+        if ($sheet.Rows -eq $XL_EXTENT_UNREAD) { throw ($RANGE_UNREAD -f $pick.Text) }
         if (-not $sheet.Rows) { throw ($RANGE_EMPTY -f $pick.Text) }
         $cut = Get-RangeOverlap -Sheet $sheet.Sheet -Address $pick.Address -Extent $sheet.Address -Text $pick.Text
         New-SheetWindow -Sheet $sheet.Sheet -Name $sheet.Name -Rows $cut.Rows -Cols $cut.Cols -Row0 $cut.Row0 -Col0 $cut.Col0 -Range $cut.Address
@@ -575,12 +565,13 @@ function Set-PeekShares {
 }
 
 function ConvertTo-WindowPlan {
-    <# 창 계획을 글 짓기(plain_text.py)가 읽는 JSON 글로 — 갈래 · 칸 한도 · 구조 한 장의 앞 행 수, 시트마다 자료 범위와 통째 창, 범위 조각.
-       시트 상태(차트 시트 · 비었다 · 앞 행만 · 다 · 범위 · 안 고름)는 글 짓기가 이 꼴에서 가른다. 셈 #>
+    <# 창 계획을 글 짓기(plain_text.py)가 읽는 JSON 글로 — 갈래 · 칸 한도 · 구조 한 장의 앞 행 수, 시트마다 자료 범위(못 셌나 — unread)와 통째
+       창, 범위 조각. 시트 상태(차트 시트 · 못 셌다 · 비었다 · 앞 행만 · 다 · 범위 · 안 고름)는 글 짓기가 이 꼴에서 가른다. 셈 #>
     param($Windows)
     $shape = { param($w) [ordered]@{ row0 = $w.Row0; col0 = $w.Col0; rows = $w.Rows; cols = $w.Cols; take = $w.Take; range = $w.Range } }
     $sheets = @(foreach ($s in $Windows.Sheets) {
         [ordered]@{ name = $s.Name; grid = [bool]$s.Grid; rows = $s.Rows; cols = $s.Cols; address = [string]$s.Address; hidden = [bool]$s.Hidden
+                    unread = ($s.Rows -eq $XL_EXTENT_UNREAD)
                     whole = $(if ($s.Whole) { & $shape $s.Whole } else { $null }) }
     })
     $slices = @(foreach ($w in $Windows.Slices) { $one = & $shape $w; $one.sheet = $w.Name; $one })

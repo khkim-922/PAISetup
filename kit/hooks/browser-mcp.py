@@ -1,4 +1,4 @@
-"""브라우저 MCP 어댑터 — 곁의 실행기(`browser-mcp.mjs`)를 고른 도구의 MCP 서버 `playwright` 로 등록 · 걷기 · 확인한다 (결정 0149).
+"""브라우저 MCP 어댑터 — 곁의 실행기(`browser-mcp.mjs`)를 고른 도구의 MCP 서버 `playwright` 로 등록 · 걷기 · 확인한다.
 
     python -X utf8 browser-mcp.py install --host claude --host codex --host agy --host copilot
     python -X utf8 browser-mcp.py remove  --host codex
@@ -23,7 +23,7 @@
 Codex `<CODEX_HOME>/config.toml` 의 `mcp_servers` · agy `~/.gemini/config/mcp_config.json` 의 `mcpServers` ·
 Copilot `<COPILOT_HOME>/mcp-config.json` 의 `mcpServers` — 끈 값은 같은 자리 `settings.json` 의 `disabledMcpServers`).
 
-**우리 것은 꼴로 가린다 — 이름이 아니다**(#132). 이름 `playwright` 는 사람이 손으로 붙이는 흔한 이름이라, 이름만 보고 덮으면 남의
+**우리 것은 꼴로 가린다 — 이름이 아니다**. 이름 `playwright` 는 사람이 손으로 붙이는 흔한 이름이라, 이름만 보고 덮으면 남의
 서버를 지우고, 이름만 보고 건너뛰면 우리 옛 꼴이 안 옮겨 간다.
   · 우리 것 — 명령의 파일 이름이 `node` 이고 첫 인자의 파일 이름이 `browser-mcp.mjs` 다(어느 자리의 실행기든 — 옛 자리도 우리 것)
   · 맞는 꼴 — 첫 인자가 곁의 실행기다(Codex 는 위 시간 한도까지). 다르면 그 자리만 고친다 — Claude · agy · Copilot 은 걷고 다시 달고,

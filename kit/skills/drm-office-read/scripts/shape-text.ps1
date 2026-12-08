@@ -103,6 +103,7 @@ function Add-PptSlidesText {
                         $rowCells = @(foreach ($cell in $row) { $c = $cell; foreach ($b in $PPT_BREAKS) { $c = $c.Replace($b, $CELL_BREAK) }; $c })
                         [void]$Out.AppendLine('| ' + ($rowCells -join ' | ') + ' |')
                     }
+                    if ($item.Cut) { [void]$Out.AppendLine($item.Cut) }
                 }
                 'Chart' {
                     [void]$Out.AppendLine("$tag 차트$(Format-PptChartTitle $item.Data.Title)")

@@ -7,7 +7,7 @@
     line = window_presses(folder)                        # 「일정에 넣기」 누름을 거둔다 — 창 곁의 손이 없을 때의 뒷받침
     said = tell_window(folder)                           # 대화에서 시각표를 바꾼 뒤 열린 창에 알린다 — 대화 줄 끝에 붙일 「 · …」 구절
 
-창에서 고르신 것을 어떻게 받나는 `references/DESIGN.md` 「보고 창 이음」이 든다.
+창에서 고르신 것을 어떻게 받나는 `references/DESIGN.md` 「보고 창에서 고르신 것을 받는다」가 든다.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ import proc_base as P
 import state as V
 import unattended_const as C
 from brief_const import EDGE_HOST, ROUND_HEAD
+from cli import end_line
 
 
 SAID_CHARS = 240                                     # 보고 창에 돌려 적는 말의 글자 수
@@ -43,8 +44,8 @@ def sheet_of(folder: pathlib.Path, brief: pathlib.Path, date: str, slot: str) ->
     except (subprocess.TimeoutExpired, OSError) as exc:
         return b"", f"보고 창 손이 메일 한 장을 못 지었습니다({type(exc).__name__})"
     if done.returncode != 0:
-        lines = done.stdout.decode("utf-8", "replace").strip().splitlines()
-        return b"", f"보고 창 손이 메일 한 장을 못 지었습니다({lines[-1][:120] if lines else f'종료 {done.returncode}'})"
+        said = end_line(done.stdout.decode("utf-8", "replace"))
+        return b"", f"보고 창 손이 메일 한 장을 못 지었습니다({said[:120] if said else f'종료 {done.returncode}'})"
     return done.stdout, ""
 
 
@@ -56,9 +57,8 @@ def window_presses(folder: pathlib.Path) -> str:
     if not C.TICKS_SCRIPT.is_file() or not edge_listening():
         return ""
     # 넣는 손은 끝 안에서 빌려 다시 넣기까지만 시작한다 — 끝을 넘을 수 있는 것은 쓴다고 적기가 잠금을 기다림(돌려주는 문 한 번)과 끝 뒤의 놓기 한 번이다
-    lines = ask_window(folder, C.TICKS_SCRIPT, ["--presses", "--within", str(C.BRIEF_PRESSES_WITHIN_S)],
-                       C.BRIEF_PRESSES_TIMEOUT_S + C.LEND_TIMEOUT_S + C.GIVE_BACK_TIMEOUT_S).strip().splitlines()
-    said = lines[-1].strip() if lines else ""
+    said = end_line(ask_window(folder, C.TICKS_SCRIPT, ["--presses", "--within", str(C.BRIEF_PRESSES_WITHIN_S)],
+                               C.BRIEF_PRESSES_TIMEOUT_S + C.LEND_CALL_S + C.GIVE_BACK_TIMEOUT_S))
     return f"[보고 창 — {said}]" if said.startswith(ROUND_HEAD) else ""       # 거둔 수가 있는 끝 줄만
 
 

@@ -16,9 +16,9 @@ Codex · agy 레인은 다른 모델이다. 이 러너는 셸을 여는 대신 �
   (Claude Code 2.1.330).
 - **묻는 창은 아무도 안 받는다(`--permission-prompts none`)** — `-p` 에는 답할 사람이 없다. 묻게 될 호출은 레인을 멈춰 세우지 않고
   거절돼 결과의 `permission_denials` 에 남는다(끝 줄 `denied=`).
-- **push 막음(`--disallowedTools` 에 `Bash(git push:*)` · `Bash(git push)` · `Bash(git -C * push *)` · `Bash(git -C * push)`)** — 트리 밖으로
-  나가는 상태는 부모가 바꾼다. 봉투의 레인 규칙도 같은 말을 하지만 규칙은 부탁이고 이 깃발은 울타리다. 깃발 글자의 함정은 그 상수
-  (`PUSH_BAN`)의 주석이 든다. 다른 꼴(`git -c <값> push` ·
+- **push 막음(`--disallowedTools` — 막는 명령 꼴 넷은 상수 `PUSH_BAN`)** — 트리 밖으로
+  나가는 상태는 부모가 바꾼다. 봉투의 레인 규칙도 같은 말을 하지만 규칙은 부탁이고 이 깃발은 울타리다. 깃발 글자의 함정은 그 상수의
+  주석이 든다. 다른 꼴(`git -c <값> push` ·
   `git --git-dir=<자리> push`)은 이 깃발에 안 걸려 봉투의 규칙이 든다.
 - **피어 세션 이름(`--name lane-<이름>`)** — 같은 PC 의 Claude 세션 목록(ListAgents)에 그 이름 그대로 선다. 안 주면 하네스가 꼬리를
   붙인 이름을 지어 부모가 찾기 어렵다.
@@ -96,7 +96,7 @@ Codex · agy 레인은 다른 모델이다. 이 러너는 셸을 여는 대신 �
   이름만 적는다.
 - **보고는 결과 줄의 `result`(레인의 마지막 말)다** — `--out` 에 보고와 끝 줄, 곁의 `.result.json` 에 칸 전부, `.jsonl` 에 날 출력을
   남긴다. 날 출력은 성공에도 남긴다 — 짓는 레인의 걸음은 거둘 때 근거다.
-- **시간 한도는 7000 초** — Claude 부모의 배경 셸 한도(2 시간)보다 짧아, 셸이 끊기 전에 러너가 레인을 끊고(`runner_common.watch` 가
+- **시간 한도(`LANE_TIMEOUT_SEC`)** — Claude 부모의 배경 셸 한도(2 시간)보다 짧아, 셸이 끊기 전에 러너가 레인을 끊고(`runner_common.watch` 가
   프로세스 나무째) 끝 줄을 남긴다.
 
 ## 잰 것 (Claude Code 2.1.330 · Windows 11)

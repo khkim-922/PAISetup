@@ -5,6 +5,10 @@
 #    (`adopt_sibling`). 사람이 먼저 만들어 파일을 둔 폴더라 치우지 않는다.
 clone_sibling() {  # clone_sibling <이름> <뿌리> <주소 틀 — `<이름>` 자리에 이름이 선다>
   _cst0=$SECONDS
+  if [ -e "$2/$1/.git" ]; then   # 이미 저장소다 — 연결된 작업 트리(`.git` 이 파일)도 사람이 쥔 자리라 받지도 입양하지도 않는다
+    echo "$PROJECT_NAME: $1 — 이미 저장소다 — 안 받는다 ($2)"
+    return 0
+  fi
   _csu="$(printf '%s' "$3" | sed "s|<이름>|$1|g")"
   if [ -d "$2/$1" ] && [ -n "$(ls -A "$2/$1" 2>/dev/null)" ]; then
     echo "$PROJECT_NAME: $1 — 파일이 든 폴더라 그 자리에서 저장소로 세운다 ($2)"

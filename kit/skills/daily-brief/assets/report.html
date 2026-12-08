@@ -49,7 +49,10 @@
   }
   a { color: var(--primary); }
   a:hover { color: var(--primary-hover); }
-  a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 8px; }
+  /* 초점 테두리 — 누를 수 있는 것은 다 같은 테두리다(부탁 칸만 칸에 붙여 1px 띄운다) */
+  a:focus-visible, .fold > summary:focus-visible, .mark:focus-visible, .menu-item > summary:focus-visible, .menu-item > summary .switch.mini:focus-visible,
+  .btn:focus-visible, .chip-x:focus-visible, .undo:focus-visible, .put:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  a:focus-visible { border-radius: 8px; }
   strong { font-weight: 600; }
   code {
     font-family: var(--mono);
@@ -187,7 +190,6 @@
   .fold > summary > :is(h2, h3)::after { content: "펴기 ▾"; margin-left: auto; font-family: var(--sans); font-size: 13px; font-weight: 400;
                                          letter-spacing: 0; color: var(--neutral); }
   .fold[open] > summary > :is(h2, h3)::after { content: "접기 ▴"; }
-  .fold > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .para { margin: 16px 0 0; max-width: 68ch; }
 
   /* 카드 — 낱낱이 딸린 줄 */
@@ -240,7 +242,6 @@
     transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
   }
   .mark:hover { border-color: var(--primary); color: var(--text); }
-  .mark:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .mark[aria-pressed="true"] { border-color: var(--primary); background: var(--primary); color: var(--bg); font-weight: 600; }
   .mark-note { flex-basis: 100%; text-align: right; font-size: 12px; color: var(--neutral); }
   .mark-note:empty { display: none; }
@@ -272,7 +273,6 @@
   .menu-item > summary::after { content: "▾"; font-size: 11px; color: var(--neutral); }
   .menu-item[open] > summary { border-color: var(--primary); background: var(--bg); }
   .menu-item[open] > summary::after { content: "▴"; }
-  .menu-item > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .menu-name { color: var(--text-2); }
   .menu-val { margin-left: auto; font-weight: 600; color: var(--text); white-space: nowrap; }
   .menu-panel { padding: 12px 4px 8px; }
@@ -282,7 +282,7 @@
   .menu-item > summary .switch.mini .knob { width: 30px; height: 18px; }
   .menu-item > summary .switch.mini .knob::after { width: 14px; height: 14px; }
   .menu-item > summary .switch.mini[aria-checked="true"] .knob::after { left: 14px; }
-  .menu-item > summary .switch.mini:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 9999px; }
+  .menu-item > summary .switch.mini:focus-visible { border-radius: 9999px; }
   .menu-panel .note.now { font-size: 13px; color: var(--text-2); }
   .menu-panel .chip { font-size: 16px; }
   .menu-note { margin: 4px 0 0; font-size: 12px; color: var(--neutral); }
@@ -319,7 +319,6 @@
   .btn { font: inherit; font-size: 14px; padding: 5px 14px; border-radius: 9999px; border: 1px solid var(--primary); background: var(--primary);
          color: var(--bg); cursor: pointer; font-weight: 600; }
   .btn.ghost { background: var(--bg); color: var(--primary); }
-  .btn:focus-visible, .chip-x:focus-visible, .undo:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .pref-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
   .pref-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; padding: 10px 0;
                   border-bottom: 1px solid var(--border); font-size: 14px; }
@@ -477,14 +476,9 @@
 
   /* 일정에 없는 약속 — 카드 하나가 넣을 일정 하나. 「일정에 넣기」는 스크립트가 누름을 거둘 수 있는 창에서만 꺼낸다 */
   .appt { border-left: 4px solid var(--primary); }
-  .put-row { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center;
-             justify-content: space-between; gap: 8px 16px; }
-  .put-what { font-size: 15px; font-weight: 600; }
-  .put-what .vis { font-weight: 400; font-size: 13px; color: var(--text-2); }
   .put { font: inherit; font-size: 14px; font-weight: 600; padding: 6px 16px; border-radius: 9999px; border: 1px solid var(--primary);
          background: var(--bg); color: var(--primary); cursor: pointer; white-space: nowrap; }
   .put:hover { background: var(--primary); color: var(--bg); }
-  .put:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .put[aria-pressed="true"] { background: var(--primary); color: var(--bg); }
   .put[disabled] { cursor: default; opacity: 0.85; }
   .put[disabled]:not([aria-pressed="true"]) { border-color: var(--border); color: var(--text-2); background: transparent; }

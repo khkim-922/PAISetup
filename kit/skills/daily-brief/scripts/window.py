@@ -51,7 +51,6 @@ import store as S  # noqa: E402
 import window_words as W  # noqa: E402
 from hand_wanted import hand_wanted  # noqa: E402
 from render import Ink, build  # noqa: E402
-from render_base import mailbox_in  # noqa: E402
 from render_mail import mail_sheet  # noqa: E402
 from state import state_of  # noqa: E402
 from brief_const import EXIT_FAIL, EXIT_OK, FILE_NAME, LATEST_BRIEF, LATEST_MADE  # noqa: E402
@@ -139,17 +138,10 @@ def open_report(uri: str, hand_for: pathlib.Path | None = None) -> str:
     누르신 표시가 거둬지는 창에서만 단추가 선다. `hand_for`(사용자 폴더)를 주면 그 Edge 에 연 때만 창 곁에 누름을 바로 거두는 손을
     띄운다(곁의 `presses.start_hand`) — 기본 브라우저로 연 창은 거둘 수 없는 창이라 안 띄운다."""
     if E.open_tab(uri):
-        return W.edge_words(None if hand_for is None else presses.start_hand(hand_for), hand_for is not None)
+        return W.IN_EDGE if hand_for is None else W.IN_EDGE_WITH.format(said=W.HAND_SAID[presses.start_hand(hand_for)])
     if webbrowser.open(uri):
         return W.IN_BROWSER
     return W.NOWHERE
-
-
-def shown_where(no_open: bool, out: pathlib.Path, folder: pathlib.Path, wanted: bool) -> str:
-    """띄운 곳의 말 — `--no-open` 이면 안 띄우고, 아니면 띄운다(창 곁의 손은 그 손을 띄울 창일 때만 — `wanted`)."""
-    if no_open:
-        return W.NOT_OPENED
-    return open_report(out.resolve().as_uri(), folder if wanted else None)
 
 
 # ── 세 길 ─────────────────────────────────────────────────────────────────
@@ -171,12 +163,8 @@ def sheet_main(folder: pathlib.Path, name: str, slot: str, slot_day: dt.date | N
 
 def sheet_mailbox(folder: pathlib.Path, name: str) -> str | None:
     """그 보고 글과 같은 이름의 창 HTML 이 남긴 메일함 주소(꼴을 잰 것) — 창이 없거나 못 읽거나 주소 없이 지은 창이면 None(메일 한 장은 근거
-    메일을 글로만 세운다)."""
-    try:
-        raw = S.read_bytes(folder / pathlib.Path(name).with_suffix(WINDOW_SUFFIX))
-    except S.Unreadable:
-        return None
-    return mailbox_of(mailbox_in(decode(raw))) if raw else None
+    메일을 글로만 세운다). 주소를 되읽는 것은 창 곁의 손과 같은 자리(`presses.window_mailbox`)다."""
+    return mailbox_of(presses.window_mailbox(folder, pathlib.Path(name).with_suffix(WINDOW_SUFFIX).name))
 
 
 def sheet_made(name: str) -> dt.datetime:
@@ -226,7 +214,7 @@ def build_main(args: argparse.Namespace) -> int:
     ends = missing_ends(rep)
     cli.say(W.warn_lines(warned, rep.extra_titles, sections, ink.bad_refs, url_count(text), ends, ink.bad_puts, ink.bad_tasks, ink.tops,
                          ink.bad_people, ink.bad_approvals))
-    shown = shown_where(args.no_open, out, folder, hand_wanted(text, bool(state["times"]), ready))
+    shown = W.NOT_OPENED if args.no_open else open_report(out.resolve().as_uri(), folder if hand_wanted(text, bool(state["times"]), ready) else None)
     cli.say(W.end_lines(out, kept, sections, lines, ink.links, len(ink.tasks), shown, ends, ink.unlinked, bool(args.mailbox.strip())))
     return EXIT_OK
 

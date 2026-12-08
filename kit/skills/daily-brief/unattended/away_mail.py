@@ -14,7 +14,7 @@ import pathlib
 import subprocess
 import tempfile
 from collections.abc import Iterator
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 import clock_book as B
@@ -24,13 +24,13 @@ import unattended_store as st
 import clock as tm
 from brief_day import next_slot
 from brief_reports import launch_outcome, launches
-from brief_schedule import away_of, load, put
+from brief_schedule import apply_switch, away_of, load
 from brief_slots import noon_of, seoul_date, windows
 from brief_told import today
-from brief_kinds import (AGAIN, AWAY_CLEAR, AWAY_LATE, AWAY_LEFT, AWAY_MARK_FAILED, AWAY_MARK_UNREAD, AWAY_TRIED, GONE, MAIL_NONE, MAIL_RETRYING,
-                         NEW, NO_ADDRESS, STALE, UNREAD, UNSET)
+from brief_kinds import AWAY_CLEAR, AWAY_LATE, AWAY_LEFT, AWAY_MARK_FAILED, AWAY_MARK_UNREAD, AWAY_TRIED, MAIL_NONE, MAIL_RETRYING
 from brief_state import mail_status
 from brief_words import away_line
+from cli import end_line
 from window_link import sheet_of
 from secretary_base import skills_root
 
@@ -40,32 +40,12 @@ def away_now(away: dict[str, Any]) -> str:
     return "지금은 켜져 있어 사람 없이 지은 보고를 본인 메일로도 보냅니다" if away.get("on") else "지금은 꺼져 있어 메일로 보내지 않습니다"
 
 
-def away_verdict(away: dict[str, Any], chosen: datetime) -> str:
-    """이메일 보고의 고름을 따르나 — 나중의 말씀이 이긴다: 걸어 둔 고른 때보다 앞이면 STALE(그 사이 대화에서 바꾸셨다), 같으면 AGAIN(이미
-    받은 그 누름), 아니면 NEW."""
-    before = tm.parse(away.get("chosen"))
-    if before is not None and chosen < before:
-        return STALE
-    if before is not None and chosen == before:
-        return AGAIN
-    return NEW
-
-
-def away_refusal(why: str, on: bool, away: dict[str, Any], detail: str = "") -> str:
-    """이메일 보고를 안 바꾼 말 — 걸린 보고가 없다(UNSET · 못 읽은 까닭 `detail`) · 뒤에 대화에서 바꾸셨다(STALE) · 본인 주소를 못 받았다
-    (NO_ADDRESS) · 시각표를 못 읽었다(UNREAD) · 그 사이 보고가 내려졌다(GONE)."""
-    if why == UNSET:
-        if detail:
-            return f"{'켜지' if on else '끄지'} 않았습니다 — {detail}"
-        return ("켜지 않았습니다 — 사람 없는 보고가 걸려 있지 않습니다. 보고 시각을 먼저 거신 뒤 켜 주세요" if on
-                else "메일로 보내지 않습니다 — 사람 없는 보고가 걸려 있지 않습니다")
-    if why == STALE:
-        return f"창에서 고르신 뒤에 대화에서 바꾸셔서 창에서 고르신 것은 따르지 않았습니다. {away_now(away)}"
-    if why == NO_ADDRESS:
-        return f"켜지 않았습니다 — 본인 메일 주소를 주소록에서 받지 못했습니다({detail}). {away_now(away)}"
-    if why == UNREAD:
-        return f"{'켜지' if on else '끄지'} 않았습니다 — 보고 시각표를 그 순간 못 읽었습니다({detail}). 다시 눌러 주세요. {away_now(away)}"
-    return "바꾸지 않았습니다 — 그 사이 사람 없는 보고가 내려졌습니다"
+def unset_words(on: bool, detail: str) -> str:
+    """걸린 보고가 없어 이메일 보고를 안 바꾼 말 — 못 읽은 까닭(`detail`)이 있으면 그것을 댄다."""
+    if detail:
+        return f"{'켜지' if on else '끄지'} 않았습니다 — {detail}"
+    return ("켜지 않았습니다 — 사람 없는 보고가 걸려 있지 않습니다. 보고 시각을 먼저 거신 뒤 켜 주세요" if on
+            else "메일로 보내지 않습니다 — 사람 없는 보고가 걸려 있지 않습니다")
 
 
 def away_words(on: bool, next_t: str | None, first: str) -> str:
@@ -76,34 +56,25 @@ def away_words(on: bool, next_t: str | None, first: str) -> str:
 
 
 def apply_away(folder: pathlib.Path, on: bool, chosen: datetime, hand: pathlib.Path | None) -> tuple[str, bool]:
-    """「이메일 보고」를 켜거나 끈다 — 보고 창의 누름(창 곁의 손 · 시계 판)과 대화(`clock.py away`)가 함께 쓰는 한 자리. 걸린
-    보고를 읽고, 따르나를 가르고(`away_verdict`), 켤 때는 본인 주소를 주소록 손의 「나」에서 받아(못 받으면 안 켠다) 시각표 파일의 칸 하나로
-    적는다. 내는 것 — (그 자리에 돌려 적을 말, 따르지 않았나)."""
+    """「이메일 보고」를 켜거나 끈다 — 보고 창의 누름(창 곁의 손 · 시계 판)과 대화(`clock.py away`)가 함께 쓰는 한 자리. 걸린 보고를 읽고 스위치
+    한 칸으로 적는다(`brief_schedule.apply_switch` — 나중의 말씀이 이긴다). 켤 때는 본인 주소를 주소록 손의 「나」에서 받는다(못 받으면 안
+    켠다). 내는 것 — (그 자리에 돌려 적을 말, 따르지 않았나)."""
     setting, problem = load(folder)
     if setting is None:
-        return away_refusal(UNSET, on, {}, problem), bool(problem) or on
+        return unset_words(on, problem), bool(problem) or on
     away = away_of(setting)
-    verdict = away_verdict(away, chosen)
-    if verdict == STALE:
-        return away_refusal(STALE, on, away), True
-    if verdict == AGAIN:
-        on_now = bool(away.get("on"))
-        return away_words(on_now, next_slot(setting, B.load_or_none(folder), folder, tm.utc_now()) if on_now else None, setting["times"][0]), False
-    if on:
-        address, why = own_address(folder, hand)
-        if not address:
-            return away_refusal(NO_ADDRESS, on, away, why), True
-        new = {"on": True, "address": address}
-    else:
-        new = {"on": False}
-    new.update(chosen=chosen.astimezone(timezone.utc).isoformat(timespec="milliseconds"), set=tm.utc_stamp(tm.utc_now()))
-    try:
-        wrote = put(folder, "away", new)
-    except st.Unreadable as exc:          # 빈 것 위에 쓰면 시각표가 사라진다
-        return away_refusal(UNREAD, on, away, str(exc)), True
-    if not wrote:
-        return away_refusal(GONE, on, away), True
-    return away_words(on, next_slot(setting, B.load_or_none(folder), folder, tm.utc_now()) if on else None, setting["times"][0]), False
+
+    def address() -> tuple[dict[str, Any], str]:
+        if not on:
+            return {}, ""
+        got, why = own_address(folder, hand)
+        return ({"address": got}, "") if got else ({}, f"켜지 않았습니다 — 본인 메일 주소를 주소록에서 받지 못했습니다({why}). {away_now(away)}")
+
+    def done(now_on: bool) -> str:
+        return away_words(now_on, next_slot(setting, B.load_or_none(folder), folder, tm.utc_now()) if now_on else None, setting["times"][0])
+
+    return apply_switch(folder, setting, "away", on, chosen, held_on=bool(away.get("on")), now=away_now(away), done=done,
+                        head="켜지" if on else "끄지", extra=address)
 
 
 def own_address(folder: pathlib.Path, hand: pathlib.Path | None) -> tuple[str, str]:
@@ -145,8 +116,8 @@ def send_sheet(folder: pathlib.Path, hand: pathlib.Path, sheet: bytes) -> tuple[
         return C.AWAY_UNSURE, f"보내는 손이 {C.AWAY_SEND_TIMEOUT_S}초 안에 안 끝났습니다(중계가 받았는지 모른다)"
     except OSError as exc:
         return C.AWAY_RETRY, f"보내는 손을 못 띄웠습니다({type(exc).__name__})"
-    lines = done.stdout.decode("utf-8", "replace").strip().splitlines()
-    said = lines[-1].split(" — ", 1)[-1] if lines else f"보내는 손이 종료 {done.returncode} 로 끝났습니다"
+    line = end_line(done.stdout.decode("utf-8", "replace"))
+    said = line.split(" — ", 1)[-1] if line else f"보내는 손이 종료 {done.returncode} 로 끝났습니다"
     if done.returncode == C.SEND_EXIT_SENT:
         return C.AWAY_SENT, ""
     if done.returncode in (C.SEND_EXIT_BEFORE, 2):          # 2 — 인자가 틀려 아무것도 안 보냈다

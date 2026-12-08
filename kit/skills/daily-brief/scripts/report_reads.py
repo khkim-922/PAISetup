@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import pathlib
 import sys
+from collections.abc import Callable
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 손가락들 — `-I` 로 돌아도 싣는다
 import clock as T  # noqa: E402
@@ -35,7 +36,8 @@ def report_lines(folder: pathlib.Path, quiet: list[str], back: list[str], wait: 
     일. 없는 무리는 안 선다."""
     made = latest_made(folder)
     ecm = [] if V.ecm_from(V.read_json(folder, V.SCHEDULE))["on"] else [ECM_OFF]
-    return summary(quiet, back, wait) + ecm + week_first(made) + put_lines(folder, made) + run_lines(folder, made)
+    return (summary(quiet, back, wait) + ecm + week_first(made) + since_lines(folder, made, puts_since, put_words, PUT_UNREAD, R.LEDGER_FILE)
+            + since_lines(folder, made, runs_since, run_words, RUN_UNREAD, R.RUNS_FILE))
 
 
 def week_first(made: dt.datetime | None) -> list[str]:
@@ -62,17 +64,20 @@ def summary(quiet: list[str], back: list[str], wait: list[str]) -> list[str]:
     return out
 
 
-# ── 「일정에 넣기」 ─────────────────────────────────────────────────────────
-
-def put_lines(folder: pathlib.Path, made: dt.datetime | None) -> list[str]:
-    """지난 보고 뒤 창에서 누르신 「일정에 넣기」의 끝 — 보고 글이 없으면 빈 목록, 기록을 못 읽으면 그렇다는 한 줄."""
+def since_lines(folder: pathlib.Path, made: dt.datetime | None, since: Callable[..., list], words: Callable[[list], list[str]], unread: str,
+                file: str) -> list[str]:
+    """지난 보고(`made`) 뒤 창에서 누르신 것(「일정에 넣기」 · 맡긴 일)의 끝 — 그 기록 파일(`file`)에서 그 뒤의 것(`since`)을 읽어 말로(`words`).
+    보고 글이 없으면 빈 목록, 기록을 못 읽으면 그렇다는 한 줄(`unread`)."""
     if made is None:
         return []
     try:
-        rows = puts_since(folder, made)
+        rows = since(folder, made)
     except R.Unreadable as exc:
-        return [PUT_UNREAD.format(path=folder / R.LEDGER_FILE, exc=exc)]
-    return put_words(rows)
+        return [unread.format(path=folder / file, exc=exc)]
+    return words(rows)
+
+
+# ── 「일정에 넣기」 ─────────────────────────────────────────────────────────
 
 
 def puts_since(folder: pathlib.Path, made: dt.datetime) -> list[dict]:
@@ -90,17 +95,6 @@ def put_words(rows: list[dict]) -> list[str]:
 
 
 # ── 맡긴 일 ────────────────────────────────────────────────────────────────
-
-def run_lines(folder: pathlib.Path, made: dt.datetime | None) -> list[str]:
-    """지난 보고 뒤 창에서 맡기신 일마다 그 끝 — 보고 글이 없으면 빈 목록, 기록을 못 읽으면 그렇다는 한 줄."""
-    if made is None:
-        return []
-    try:
-        rows = runs_since(folder, made)
-    except R.Unreadable as exc:
-        return [RUN_UNREAD.format(path=folder / R.RUNS_FILE, exc=exc)]
-    return run_words(rows)
-
 
 def runs_since(folder: pathlib.Path, made: dt.datetime) -> list[tuple[str, str, str]]:
     """맡긴 일의 기록 가운데 `made` 뒤에 맡은 누름의 일마다 (이름, 끝의 상태, 결과 첫 줄) — 같은 일은 가장 늦은 누름의 끝 하나. 끝이 아직

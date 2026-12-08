@@ -9,32 +9,25 @@
 from __future__ import annotations
 
 import http.client
-import importlib.util
 import json
 import os
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+import proxy_rig
 
-ROOT = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location("proxy", ROOT / "opus5_proxy.py")
-proxy = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(proxy)
+proxy = proxy_rig.load_proxy()
 
-SESSION = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+SESSION = proxy_rig.SESSION
 SEEN: list[dict] = []        # 가짜 게이트웨이가 받은 요청 — 길 · 머리 · 몸
 ANSWER = {"status": 200, "cache_read": 5000}   # 비스트리밍(데우기) 요청에 줄 답
 HOLD = "hold:"               # 첫 메시지가 이 글로 시작하는 스트림은 RELEASE 가 설 때까지 답을 쥔다 — 도는 중인 레인
 RELEASE = threading.Event()
 
 
-def event(kind, **fields):
-    return ("event: " + kind + "\ndata: " + json.dumps({"type": kind, **fields}) + "\n\n").encode()
+event = proxy_rig.sse_event
 
 
 STREAM = (event("message_start", message={"id": "m", "usage": {"input_tokens": 0, "output_tokens": 0}})
@@ -43,13 +36,10 @@ STREAM = (event("message_start", message={"id": "m", "usage": {"input_tokens": 0
           + event("message_stop"))
 TOOL = "tool:"               # 첫 메시지가 이 글로 시작하는 스트림은 도구 호출에서 멈춘다 — 자식 레인을 기다리는 부모
 REPORT = "report:"           # 마지막 메시지가 이 글로 시작하는 스트림은 보고 도구만 부르고 멈춘다 — 일을 마친 레인
-# 클라이언트가 레인의 요청에 싣는 머리 이름 — 실물(Claude Code 의 요청)에서 잰 값이다. 프록시의 상수에서 읽어 오면 그 상수가
-# 틀려도 초록이다
-LANE_ID_HEADER, LANE_PARENT_HEADER = "x-claude-code-agent-id", "x-claude-code-parent-agent-id"
+LANE_ID_HEADER, LANE_PARENT_HEADER = proxy_rig.LANE_ID_HEADER, proxy_rig.LANE_PARENT_HEADER
 PARENT_OF: dict[str, str] = {}  # 첫 메시지 → 그 레인을 띄운 레인의 번호. 메인이 띄운 레인은 없다
 LANE_OF: dict[str, str] = {}  # 첫 메시지 → 레인 번호. ``lane`` 이 채우고 ``send`` 가 그 머리를 싣는다 — 메인의 첫 메시지는 없다
-# 맡기기 러너(claude-background)가 띄운 `claude -p` 의 요청에 그 러너가 싣는 머리 — 러너(`claude_bg.py`)와 맺은 약속이라 글자로 적는다
-RUNNER_HEADER = "x-agent-runner"
+RUNNER_HEADER = proxy_rig.RUNNER_HEADER
 RUNNER_OF: set[str] = set()   # 첫 메시지 — 러너가 띄운 대화. ``send`` 가 그 머리를 싣는다
 
 
@@ -67,13 +57,10 @@ STREAM_TOOL = stream_calling("Agent")
 STREAM_REPORT = stream_calling(proxy.LANE_REPORT_TOOL)
 
 
-class Gateway(BaseHTTPRequestHandler):
+class Gateway(proxy_rig.QuietHandler):
     """스트림 요청에는 끝 이벤트까지 든 SSE 를, 비스트리밍 요청에는 `ANSWER` 의 상태와 캐시 읽기 수를 준다."""
 
     protocol_version = "HTTP/1.1"
-
-    def log_message(self, *args):
-        pass
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
@@ -357,23 +344,12 @@ class HandlerTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.work = tempfile.TemporaryDirectory(prefix="pgpt-warm-")
-        proxy.LOG_PATH = Path(cls.work.name) / "proxy.log"
         proxy.CACHE_WARM_MIN_BYTES = 10
-        cls.gateway = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
-        proxy._UPSTREAM = proxy.UpstreamTarget(f"http://127.0.0.1:{cls.gateway.server_port}")
-        # 모델 목록 조회는 끈다 — 대시 이름이 진짜 게이트웨이 주소로 목록을 물으러 간다
-        proxy._GATEWAY_MODELS = proxy.GatewayModelList(f"http://127.0.0.1:{cls.gateway.server_port}", ttl=0, retry=1, timeout=1)
-        cls.server = proxy.ProxyServer(("127.0.0.1", 0), proxy.ProxyHandler)
-        for server in (cls.gateway, cls.server):
-            threading.Thread(target=server.serve_forever, daemon=True).start()
+        cls.stack = proxy_rig.Stack(proxy, Gateway, models={"ttl": 0, "retry": 1, "timeout": 1}, prefix="pgpt-warm-")
 
     @classmethod
     def tearDownClass(cls):
-        for server in (cls.server, cls.gateway):
-            server.shutdown()
-            server.server_close()
-        cls.work.cleanup()
+        cls.stack.stop()
 
     def setUp(self):
         SEEN.clear()
@@ -384,7 +360,7 @@ class HandlerTests(unittest.TestCase):
         proxy._WARMER = proxy.CacheWarmer(3, 240.0)
 
     def send(self, payload):
-        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        conn = http.client.HTTPConnection("127.0.0.1", self.stack.port, timeout=5)
         headers = {"Content-Type": "application/json", "Authorization": "Bearer test-key-xxxx"}
         if first_text(payload) in LANE_OF:
             headers[LANE_ID_HEADER] = LANE_OF[first_text(payload)]
@@ -396,19 +372,14 @@ class HandlerTests(unittest.TestCase):
             conn.request("POST", "/gpgpta01-gpt/v1/messages?beta=true", json.dumps(payload).encode(), headers)
             response = conn.getresponse()
             response.read()
-            deadline = time.monotonic() + 2
-            while proxy.stats()["active_requests"] and time.monotonic() < deadline:
-                time.sleep(0.01)
+            proxy_rig.wait_idle(proxy)
             return response.status
         finally:
             conn.close()
 
     def ping_due(self):
         """간격이 지난 것으로 치고 고른 대화를 그 자리에서 데운다 — 고른 수를 낸다."""
-        picked = proxy._WARMER.due(time.monotonic() + 240.0)
-        for entry in picked:
-            proxy.cache_warm_ping(proxy._WARMER, entry)
-        return len(picked)
+        return len(proxy_rig.ping_due(proxy))
 
     def test_a_finished_turn_is_warmed_with_the_upstream_body_and_one_token(self):
         self.assertEqual(self.send(turn(temperature=0.3)), 200)
@@ -447,7 +418,7 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(self.health()[1]["cache_warm_alive_until"], {})
 
     def health(self):
-        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        conn = http.client.HTTPConnection("127.0.0.1", self.stack.port, timeout=5)
         try:
             conn.request("GET", "/health")
             response = conn.getresponse()
@@ -651,7 +622,7 @@ class HandlerTests(unittest.TestCase):
     def notify(self, notice) -> int:
         """러너의 알림 하나를 프록시의 로컬 문(`/runner-wait`)에 보낸다 — 러너(`runner_common.py`)와 맺은 길과 몸 꼴이라 글자로
         적는다. 상태 코드를 낸다."""
-        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        conn = http.client.HTTPConnection("127.0.0.1", self.stack.port, timeout=5)
         try:
             body = notice if isinstance(notice, bytes) else json.dumps(notice).encode()
             conn.request("POST", "/runner-wait", body, {"Content-Type": "application/json"})

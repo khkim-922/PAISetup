@@ -16,7 +16,7 @@
   unmeasured(이름, 까닭)     판정이 아니다 — 아예 안 잰 자리. 초록에도 빨강에도 안 든다
 
 내는 것 — 계수(`fails()`·`passes()`·`unmeasureds()`) · 종료코드 상수 셋 · 그 자리에서 2 로 나가는 손
-(`Unmeasured`). 모듈은 스스로 안 나간다 — 요약 문구와 종료코드는 부르는 쪽이 계수로 세운다. 요약은 파일마다
+(`Unmeasured`) · 자검이 그 「못 쟀다」 길을 재는 손(`refusal`). 모듈은 스스로 안 나간다 — 요약 문구와 종료코드는 부르는 쪽이 계수로 세운다. 요약은 파일마다
 뜻이 달라 여기서 안 정하되, 초록 줄에는 「무엇을 쟀나」(건수·범위)를 함께 찍는다 — 「전부 통과」는
 *여기까지* 통과인데 범위를 안 적으면 전부로 읽힌다.
 
@@ -26,6 +26,8 @@
 
 부작용 — 무는 순간 `sys.stdout` 을 utf-8 로 다시 잡는다. 까닭은 그 줄의 곁주석이 든다.
 """
+import contextlib
+import io
 import sys
 
 # ⚠ **이 줄을 걷으면 리디렉션·파이프에서만 검사가 죽는다.** 한글 Windows 는 stdout 을 cp949·strict
@@ -98,6 +100,20 @@ def unmeasured(name, why):
     """
     UNMEASURED.append(name)
     print(f"[?  ] {name} — 못 쟀다: {why}")
+
+
+def refusal(call, *args):
+    """`call(*args)` 가 「못 쟀다」(`Unmeasured`)로 나가면 그 예외를, 그냥 돌아오면 None 을 낸다.
+
+    자검이 「못 읽으면 2 로 나간다」는 길을 재는 자리용이다 — 나가며 찍는 까닭 글은 삼켜 화면에 안 섞이고, 그 글은
+    `str(예외)` 가 든다. 계수는 건드리지 않는다.
+    """
+    with contextlib.redirect_stdout(io.StringIO()):
+        try:
+            call(*args)
+        except Unmeasured as exc:
+            return exc
+    return None
 
 
 def fails():

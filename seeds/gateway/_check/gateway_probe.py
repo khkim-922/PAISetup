@@ -50,7 +50,7 @@ from _verdict import EXIT_MISMATCH, EXIT_OK, Unmeasured, edge, fails, passes, re
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from _plumb import Missing, gateway, get, providers  # noqa: E402 — 배관은 선언이 고른다
+from _plumb import gateway, get, key_hint, providers, read_key  # noqa: E402 — 배관은 선언이 고른다
 
 # 재는 검체 — 짧다. 고정 층은 앱이 얹는 것이라 씨앗이 지어낼 재료가 없고, 여기서 캐시
 # 적중을 재려 들면 없는 재료를 짓는 것이 된다(그 자리는 `live_probe.py` ② 가 든다).
@@ -103,22 +103,16 @@ def pick(contract=None, provider=None):
 
 def live(slug, key):
     row = gateway._GATEWAY[slug]
-    # 키를 읽는 손은 저장소마다 이름이 갈려 선언이 좌표를 든다 — 그 자리가 없으면 못 쟀다(2)다.
-    #   `--key` 를 준 판은 그 손을 안 부르므로 손이 없는 저장소에서도 돈다.
-    try:
-        token = key or get("env_token")(row["key_group"])
-    except Missing as why:
-        raise Unmeasured(f"[안 잼] 키를 읽는 손을 못 찾았다 — {why}") from why
+    token, lost = read_key(row, key)
+    if lost:
+        raise Unmeasured(f"[안 잼] {lost}")
     c = gateway.creds(provider=slug, token=token)
     msgs = [{"role": "user", "content": ASK}]
     if c.dry_run:
         # **키가 없으면 배관이 안 보내고 명세를 돌려준다** — 여기서 다시 짓지 않는다.
         said, _ = providers.stream_once(SYSTEM, msgs, creds=c)
         print(said)
-        names = gateway._KEY_ENV.get(row["key_group"]) or ()
-        raise Unmeasured("\n[안 잼] 키가 없어 **안 보냈다** — 위는 지어만 본 봉투 명세다. " + (
-            f"`--key` 로 주거나 환경변수 {' · '.join(names)} 를 둔다" if names else
-            f"`--key` 로 준다. `{row['key_group']}` 묶음은 환경변수를 안 읽는다"))
+        raise Unmeasured("\n[안 잼] 키가 없어 **안 보냈다** — 위는 지어만 본 봉투 명세다. " + key_hint(row))
     print(f"[갈래] {slug} · {c.contract} · {c.model} · 상한 {c.max_tokens:,}")
     used, cuts = [], []
     t0 = time.monotonic()
@@ -229,10 +223,30 @@ class _Fake(BaseHTTPRequestHandler):
         scene, contract = segs[0], segs[1]
         _Fake.hits[(scene, contract)] = _Fake.hits.get((scene, contract), 0) + 1
         body, tail = _frames(contract, scene, _Fake.hits[(scene, contract)])
+        if scene == "reject" or (scene == "fold_reject" and _Fake.hits[(scene, contract)] > 1):
+            # **거절은 HTTP 오류로 온다** — 몸통에 게이트웨이의 말과 코드가 든다. `fold_reject` 는 첫 부름이
+            # 글자 없이 끝나 접고 다시 부른 **둘째 부름**이 이 거절을 받는 국면이다.
+            raw = json.dumps({"error": {"message": REJECT_WHY, "code": REJECT_CODE}},
+                             ensure_ascii=False).encode("utf-8")
+            self.send_response(500)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.send_header("transfer-encoding", "chunked")
         self.end_headers()
+        if scene in ("early_frame", "fold_reject"):
+            # **글자 없이 시작 이벤트 하나만 흘린다** — `early_frame` 은 곧바로 오류 프레임으로 끊고,
+            # `fold_reject` 는 끝 프레임 없이 규격대로 닫는다(접어 다시 부를 자리).
+            self._chunk(_sse(_prelude(contract)))
+            if scene == "early_frame":
+                self._chunk(_frame_cut(contract))
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
+            return
         self._chunk(body)
         if scene == "cut":
             # **크기를 부르고 덜 쓴 채 닫는다** — TCP 가 죽은 꼴. 예외로 온다.
@@ -275,6 +289,15 @@ def _frame_cut(contract):
     return "event: error\n" + _sse({"code": "C054", "message": FRAME_WHY})
 
 
+def _prelude(contract):
+    """글자가 아닌 시작 이벤트 하나 — 스트림은 열렸는데 아직 글자가 없는 자리다(계약마다 꼴이 갈린다)."""
+    if contract == gateway.CONTRACT_ANTHROPIC:
+        return {"type": "message_start", "message": {"usage": {"input_tokens": 0}}}
+    if contract == gateway.CONTRACT_OPENAI:
+        return {"type": "response.created"}
+    return {"usageMetadata": {"promptTokenCount": IN_TOTAL}}
+
+
 def _split_tail(tail):
     """봉투 한 줄을 두 `data:` 조각 `(앞, 뒤)` 로 가른다 — split 국면과 **그 이빨이 같은 자를 쓴다.**
 
@@ -299,6 +322,17 @@ def _reads_alone(halves):
     return False
 
 
+def _outcome(slug, port, scene, contract, msgs):
+    """그 국면을 한 번 부른 결과 — 예외로 끝났으면 그 예외, 돌아왔으면 `(글자, stop)`.
+
+    예외의 종류까지 판정이라(`Rejected` 인가 날것의 `HTTPError` 인가) 가리지 않고 받아 그대로 돌려준다.
+    """
+    try:
+        return providers.stream_once(SYSTEM, msgs, creds=_creds_at(slug, port, scene, contract))
+    except Exception as exc:  # noqa: BLE001 — 어떤 예외로 나왔나가 판정이다
+        return exc
+
+
 def _creds_at(slug, port, scene, contract):
     """그 갈래의 자격을 가짜 서버로 돌린다 — 주소 한 칸만 바꾸고 나머지는 실물 그대로."""
     return gateway.creds(provider=slug, token=FAKE_KEY)._replace(
@@ -309,6 +343,9 @@ def _creds_at(slug, port, scene, contract):
 CUT_SCENES = (("cut", "예외로 끊긴 판"), ("quiet", "조용히 끝난 판"), ("frame", "오류 프레임으로 끊긴 판"))
 # 오류 프레임에 싣는 사유 — 게이트웨이가 벽에서 남기는 문장 그대로(ENV-posco 「스트림 180초 컷」 행).
 # 검사가 재는 것은 「받은 글자가 남고 이 글자가 사유에 든다」이지 그 문장 자체가 아니다.
+# 거절 몸통의 사람 말과 코드 — 접어 다시 부른 부름이 받는 HTTP 500(180초 벽이 그 꼴로 온다)의 몸통.
+REJECT_WHY = "벽에 닿았다"
+REJECT_CODE = "C054"
 FRAME_WHY = ("내부 서버 오류: HTTP request execution did not complete before the specified "
              "timeout configuration: 180000 millis")
 
@@ -390,6 +427,21 @@ def self_check():
                                   on_cut=cuts.append)
             ok("프레임의 끝은 저쪽 문장을 사유로 든다", bool(cuts) and FRAME_WHY in cuts[0], str(cuts))
 
+            # ④-b 글자 전에 온 거절 — 시작 이벤트(글자가 아니다) 뒤의 오류 프레임은 컷이 아니라 예외로 올라온다.
+            #     글자를 받은 뒤의 프레임이 컷인 것은 위 「오류 프레임으로 끊긴 판」이 이미 안다.
+            raised = _outcome(slug, port, "early_frame", contract, msgs)
+            ok("글자 전의 오류 프레임은 시작 이벤트 뒤에도 예외로 오른다 — 빈 답으로 안 삼킨다",
+               isinstance(raised, RuntimeError) and FRAME_WHY in str(raised), repr(raised))
+            # ④-c 접어 다시 부른 부름의 거부 — 접는 갈래는 anthropic 계약 하나다(`providers._fold_wanted`).
+            if contract == gateway.CONTRACT_ANTHROPIC:
+                first = _outcome(slug, port, "reject", contract, msgs)
+                folded = _outcome(slug, port, "fold_reject", contract, msgs)
+                ok("첫 부름의 거부는 Rejected 로 온다 (대조)",
+                   isinstance(first, providers.Rejected) and REJECT_WHY in str(first), repr(first))
+                ok("접어 다시 부른 부름의 거부도 Rejected 로 온다 — 날것의 HTTPError 가 아니다",
+                   isinstance(folded, providers.Rejected), repr(folded))
+                ok("  그 말이 첫 부름 때와 같은 꼴이다", str(folded) == str(first), f"{folded!r} ↔ {first!r}")
+
             # ⑤ 두 줄로 갈라 온 봉투를 여민다 — 안 여미면 조용히 버려진다
             used, cuts = [], []
             text, stop = providers.stream_once(
@@ -410,7 +462,7 @@ def self_check():
         srv.shutdown()
 
     _exit(f"계약 {len(SELF_CONTRACTS)}갈래({' · '.join(SELF_CONTRACTS)})의 한 바퀴 — 성한 판 · "
-          "상한 이어받기 · 예외로 끊긴 판 · 조용히 끝난 판 · 오류 프레임으로 끊긴 판 · 갈라 온 봉투. "
+          "상한 이어받기 · 예외로 끊긴 판 · 조용히 끝난 판 · 오류 프레임으로 끊긴 판 · 갈라 온 봉투 · 접어 다시 부른 부름의 거부 · 글자 전의 오류 프레임. "
           "가짜 게이트웨이라 저쪽이 무엇을 주는지는 한 자도 안 잰다")
 
 

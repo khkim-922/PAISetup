@@ -5,7 +5,7 @@
   한 덩이 — 막을 것이 하나라도 들면 `deny`, 아니면 `ask`. 안 걸리면 아무것도 안 낸다.
 종료 값: 0 — 냈거나 낼 것이 없다. 입력을 못 읽거나 가르다 지면 예외로 끝나고, 껍데기가 낌새를 대며 묻는 답으로 갈음한다.
 
-거는 넷 — 무엇에 걸고 무엇을 두나. 커밋의 출력을 파이프로 넘기는 실수는 안 건다 — 두 달에 369 번 걸릴 물음은 소음이다(결정 0162).
+거는 넷 — 무엇에 걸고 무엇을 두나. 커밋의 출력을 파이프로 넘기는 실수는 안 건다 — 두 달에 369 번 걸릴 물음은 소음이다.
   이름 · 창 제목으로 끄기(묻는다) — 같은 이름 · 제목을 가진 남의 프로그램까지 함께 닫힌다.
     건다: pkill · killall · taskkill /IM · taskkill /FI 의 PID 아닌 거르개 · Stop-Process(spps · PowerShell 의 kill)가 -Name 이거나
     -Id 없이 Get-Process 가 고른 것을 받을 때 · 창 제목(MainWindowTitle)으로 고른 것을 끄기 · 이름으로 고른 것의 .Kill() ·
@@ -399,48 +399,63 @@ def ps_host_kind(p):
     return 'flag'
 
 
+def ps_inner(args):
+    """PowerShell 호스트의 인자 → 안쪽 명령 글 — [(글, 문법)]. 이름 있는 갈래(-Command · -File · -EncodedCommand)와 맨 인자를 읽는다."""
+    j = 0
+    while j < len(args):
+        a = args[j]
+        if a.startswith('-') and len(a) > 1:
+            kind = ps_host_kind(a[1:].lower().split(':')[0])
+            if kind == 'command':
+                rest = args[j + 1:]
+                return [] if not rest or rest == ['-'] else [(' '.join(rest), PS)]
+            if kind == 'file':
+                return [(' '.join(args[j + 1:]), PS)]
+            if kind == 'encoded':
+                try:
+                    return [(base64.b64decode(args[j + 1]).decode('utf-16-le'), PS)]
+                except (IndexError, ValueError):
+                    return []
+            j += 2 if kind == 'value' else 1
+            continue
+        return [(' '.join(args[j:]), PS)]
+    return []
+
+
+def sh_inner(args):
+    """sh · bash 호스트의 인자 → `-c` 뒤의 명령 글 — [(글, 문법)]."""
+    j = 0
+    while j < len(args):
+        a = args[j]
+        if a in SH_HOST_VALUE:
+            j += 2
+            continue
+        if a.startswith('-') and not a.startswith('--') and 'c' in a[1:]:
+            return [(args[j + 1], SH)] if j + 1 < len(args) else []
+        if a[:1] in ('-', '+'):
+            j += 1
+            continue
+        return []
+    return []
+
+
+def cmd_inner(args):
+    """cmd 호스트의 인자 → `/c` · `/k` 뒤의 명령 글 — [(글, 문법)]."""
+    for j, a in enumerate(args):
+        if a.lower() in ('/c', '/k', '//c', '//k'):
+            return [(' '.join(args[j + 1:]), CMD)]
+    return []
+
+
 def host_inner(seg, dialect):
-    """셸을 띄우는 단이 돌리는 안쪽 명령 글 — [(글, 문법)]."""
+    """셸을 띄우는 단이 돌리는 안쪽 명령 글 — [(글, 문법)]. 셸 사투리마다 읽는 손이 따로 있다."""
     name, args = head_of(seg, dialect)
     if name in PS_HOSTS:
-        j = 0
-        while j < len(args):
-            a = args[j]
-            if a.startswith('-') and len(a) > 1:
-                kind = ps_host_kind(a[1:].lower().split(':')[0])
-                if kind == 'command':
-                    rest = args[j + 1:]
-                    return [] if not rest or rest == ['-'] else [(' '.join(rest), PS)]
-                if kind == 'file':
-                    return [(' '.join(args[j + 1:]), PS)]
-                if kind == 'encoded':
-                    try:
-                        return [(base64.b64decode(args[j + 1]).decode('utf-16-le'), PS)]
-                    except (IndexError, ValueError):
-                        return []
-                j += 2 if kind == 'value' else 1
-                continue
-            return [(' '.join(args[j:]), PS)]
-        return []
+        return ps_inner(args)
     if name in SH_HOSTS:
-        j = 0
-        while j < len(args):
-            a = args[j]
-            if a in SH_HOST_VALUE:
-                j += 2
-                continue
-            if a.startswith('-') and not a.startswith('--') and 'c' in a[1:]:
-                return [(args[j + 1], SH)] if j + 1 < len(args) else []
-            if a[:1] in ('-', '+'):
-                j += 1
-                continue
-            return []
-        return []
+        return sh_inner(args)
     if name in CMD_HOSTS:
-        for j, a in enumerate(args):
-            if a.lower() in ('/c', '/k', '//c', '//k'):
-                return [(' '.join(args[j + 1:]), CMD)]
-        return []
+        return cmd_inner(args)
     return []
 
 
@@ -507,6 +522,33 @@ def arg_runs(seg, dialect, fn):
     return False
 
 
+def taskkill_kind(args):
+    """taskkill 의 인자가 이름(`/IM`) · 필터(`/FI`)로 끄는 꼴이면 그 이름 — 아니면 None."""
+    low = [a.lower() for a in args]
+    for j, a in enumerate(low):
+        flag = a.lstrip('/-')
+        if a[:1] in ('/', '-') and flag == 'im':
+            return 'taskkill /IM'
+        if a[:1] in ('/', '-') and flag == 'fi' and j + 1 < len(low) and not low[j + 1].lstrip().startswith('pid'):
+            return 'taskkill /FI'
+    return None
+
+
+def stop_process_kind(name, seg, args, upstream, dialect):
+    """Stop-Process(PowerShell 의 kill)가 이름 · 앞단이 고른 것으로 끄는 꼴이면 그 이름 — 아니면 None."""
+    ps_ = params(args)
+    least = 2 if name == 'kill' else 1
+    if any((len(p) >= least and 'name'.startswith(p)) or (len(p) >= 3 and 'processname'.startswith(p)) for p in ps_):
+        return 'Stop-Process -Name'
+    if arg_runs(seg, dialect, is_lister):       # -Id (Get-Process x).Id · -InputObject (Get-Process x)
+        return 'Get-Process 가 고른 것을 Stop-Process'
+    if 'id' in ps_:
+        return None
+    if any(find(s, dialect, is_lister) for s in upstream):
+        return 'Get-Process 가 고른 것을 Stop-Process'
+    return None
+
+
 def kill_by_name(pipe, i, dialect):
     """파이프의 i 째 단이 이름 · 창 제목으로 끄면 그 꼴 이름 — 아니면 None."""
     seg = pipe[i]
@@ -515,26 +557,9 @@ def kill_by_name(pipe, i, dialect):
     if name in ('pkill', 'killall'):
         return name
     if name == 'taskkill':
-        low = [a.lower() for a in args]
-        for j, a in enumerate(low):
-            flag = a.lstrip('/-')
-            if a[:1] in ('/', '-') and flag == 'im':
-                return 'taskkill /IM'
-            if a[:1] in ('/', '-') and flag == 'fi' and j + 1 < len(low) and not low[j + 1].lstrip().startswith('pid'):
-                return 'taskkill /FI'
-        return None
+        return taskkill_kind(args)
     if name in STOP_VERBS or (name == 'kill' and dialect == PS):
-        ps_ = params(args)
-        least = 2 if name == 'kill' else 1
-        if any((len(p) >= least and 'name'.startswith(p)) or (len(p) >= 3 and 'processname'.startswith(p)) for p in ps_):
-            return 'Stop-Process -Name'
-        if arg_runs(seg, dialect, is_lister):       # -Id (Get-Process x).Id · -InputObject (Get-Process x)
-            return 'Get-Process 가 고른 것을 Stop-Process'
-        if 'id' in ps_:
-            return None
-        if any(find(s, dialect, is_lister) for s in upstream):
-            return 'Get-Process 가 고른 것을 Stop-Process'
-        return None
+        return stop_process_kind(name, seg, args, upstream, dialect)
     if name in ('foreach-object', '%', 'foreach') and any(a.lower() == 'kill' for a in args):
         if any(find(s, dialect, is_lister) for s in upstream):
             return 'Get-Process 가 고른 것을 ForEach-Object Kill'
@@ -625,9 +650,8 @@ def ps_script_written(seg, dialect):
     return out
 
 
-def judge(command, tool_name, lane=False):
-    """(판단, 까닭) — 판단은 'deny' · 'ask' · None. lane — 부른 쪽이 레인이다(설치기를 읽기만 하는 판 밖에서 막는다)."""
-    dialect = TOOL_DIALECT.get(tool_name, SH)
+def collect(command, dialect, lane):
+    """명령 글을 훑어 걸린 것을 모은다 — `(이름으로 끄는 꼴들, 상태 스크립트 비우기들, 파워셸 스크립트 쓰기들, 레인이 도는 설치기들)`."""
     raw = command.lower()
     kills, scripts, ps_writes, installers = [], [], [], []
     segs = []
@@ -651,6 +675,11 @@ def judge(command, tool_name, lane=False):
         kills.append('창 제목(MainWindowTitle)으로 고른 것을 끈다')
     if '.kill(' in raw and (any(is_lister(s, d) for s, d in segs) or 'getprocessesbyname' in raw):
         kills.append('이름으로 고른 프로세스의 .Kill()')
+    return kills, scripts, ps_writes, installers
+
+
+def explain(kills, scripts, ps_writes, installers):
+    """모은 것 → `(판단, 까닭)` — 판단은 'deny' · 'ask' · None. 말 조각은 모은 것만 읽는다."""
     why = []
     if installers:
         why.append(WHY_LANE % ' · '.join(installers))
@@ -663,6 +692,11 @@ def judge(command, tool_name, lane=False):
     if not why:
         return None, ''
     return ('deny' if installers or scripts or ps_writes else 'ask'), ' '.join(why)
+
+
+def judge(command, tool_name, lane=False):
+    """(판단, 까닭) — 판단은 'deny' · 'ask' · None. lane — 부른 쪽이 레인이다(설치기를 읽기만 하는 판 밖에서 막는다)."""
+    return explain(*collect(command, TOOL_DIALECT.get(tool_name, SH), lane))
 
 
 def is_lane(hook_input, env):

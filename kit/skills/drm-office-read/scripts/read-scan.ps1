@@ -584,19 +584,21 @@ function Measure-FitZoom {
     <# 쪽이 문서 칸에 통째로 드는 가장 큰 확대율을 재는 걸음을 엮는다 — 그 쪽 · 재는 확대에 서기(Set-ViewState) → 멎은 그림 → 쪽 자르기 →
        확대율 셈. 재는 확대들($SCAN_PROBE_ZOOMS)을 차례로 써서 쪽이 통째로 든 첫 그림으로 셈한다 — 다 안 들면 던진다(잘린 쪽으로 셈한
        확대율은 엉뚱하다). 그 확대에 서는 것은 부르는 쪽이 쪽마다 한다 — 여기서 서면 새 화면은 첫 쪽에서 같은 상태로 한 번 더 선다. 창.
-       내는 것: @{ View(바뀔 수 있다); Zoom } #>
-    param($View, $Session, [string]$LiteralPath, [int]$Page)
+       받는 것: -Seat @{ View } — 보기를 새로 열어 갈아 끼우면 그 자리에 바로 적는다. 던져도 부르는 쪽이 지금 떠 있는 보기를 닫게(새 보기를
+       돌려줄 틈 없이 던지면 그 Acrobat 창이 남는다). 내는 것: 맞춤 확대율 #>
+    param([hashtable]$Seat, $Session, [string]$LiteralPath, [int]$Page)
     foreach ($probe in $SCAN_PROBE_ZOOMS) {
-        $View = Set-ViewState -View $View -Session $Session -LiteralPath $LiteralPath -Page $Page -Zoom $probe
-        Confirm-ViewPage -Frame $View.Frame -Page $Page
-        $shot = Wait-ScanSettled -Frame $View.Frame
-        try { $crop = Get-PageCrop -Frame $View.Frame -Bitmap $shot } finally { $shot.Dispose() }
+        $Seat.View = Set-ViewState -View $Seat.View -Session $Session -LiteralPath $LiteralPath -Page $Page -Zoom $probe
+        $frame = $Seat.View.Frame
+        Confirm-ViewPage -Frame $frame -Page $Page
+        $shot = Wait-ScanSettled -Frame $frame
+        try { $crop = Get-PageCrop -Frame $frame -Bitmap $shot } finally { $shot.Dispose() }
         try {
             if (-not $crop.Whole) { continue }
             $zoom = Get-FitZoom -PaneW $crop.PaneW -PaneH $crop.PaneH -PageW $crop.Bitmap.Width -PageH $crop.Bitmap.Height -ProbeZoom $probe `
-                                -Dpi ([DrmScan.Win]::Dpi($View.Frame))
+                                -Dpi ([DrmScan.Win]::Dpi($frame))
         } finally { $crop.Bitmap.Dispose() }
-        return @{ View = $View; Zoom = $zoom }
+        return $zoom
     }
     throw ($SCAN_FIT_FAILED -f ($SCAN_PROBE_ZOOMS -join ' · '))
 }
@@ -644,18 +646,18 @@ function Save-AcrobatPages {
     param($Session, [string]$LiteralPath, [int[]]$Pages = @(), [string]$Dir, [string]$NameFormat, [string]$Tag = '')
     [void](New-Item -ItemType Directory -Path $Dir -Force)
     $first = if ($Pages.Count) { $Pages[0] } else { 1 }
-    $view = Open-AcrobatView -Session $Session -LiteralPath $LiteralPath -Page $first -Zoom $SCAN_PROBE_ZOOMS[0]
+    # 떠 있는 보기는 한 자리(seat)에 둔다 — 갈아 끼우는 손이 거기 적어, 어느 걸음에서 던져도 닫는 것은 지금 떠 있는 보기다
+    $seat = @{ View = (Open-AcrobatView -Session $Session -LiteralPath $LiteralPath -Page $first -Zoom $SCAN_PROBE_ZOOMS[0]) }
     try {
-        Set-CaptureSeat -View $view
-        $fit = Measure-FitZoom -View $view -Session $Session -LiteralPath $LiteralPath -Page $first
-        $view = $fit.View
-        if ($Pages.Count -eq 0) { $Pages = @(1..(Get-ViewPageCount -View $view)) }
+        Set-CaptureSeat -View $seat.View
+        $zoom = Measure-FitZoom -Seat $seat -Session $Session -LiteralPath $LiteralPath -Page $first
+        if ($Pages.Count -eq 0) { $Pages = @(1..(Get-ViewPageCount -View $seat.View)) }
         foreach ($page in $Pages) {
-            $view = Set-ViewState -View $view -Session $Session -LiteralPath $LiteralPath -Page $page -Zoom $fit.Zoom
-            @{ Page = $page; Png = (Save-ScanPage -Frame $view.Frame -Page $page -Dir $Dir -Name ($NameFormat -f $page, $Tag)) }
+            $seat.View = Set-ViewState -View $seat.View -Session $Session -LiteralPath $LiteralPath -Page $page -Zoom $zoom
+            @{ Page = $page; Png = (Save-ScanPage -Frame $seat.View.Frame -Page $page -Dir $Dir -Name ($NameFormat -f $page, $Tag)) }
         }
     } finally {
-        Close-AcrobatView -View $view
+        Close-AcrobatView -View $seat.View
     }
 }
 

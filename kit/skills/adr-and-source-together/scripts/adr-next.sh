@@ -39,7 +39,7 @@ max=0
 for f in "$DIR"/[0-9][0-9][0-9][0-9]-*.md; do
     [ -e "$f" ] || continue
     b="${f##*/}"
-    n=$((1${b%%-*} - 10000))
+    d=1${b%%-*}; n=$((d - 10000))
     if [ "$n" -gt "$max" ]; then max="$n"; fi
 done
 # origin 기본 브랜치의 같은 폴더
@@ -47,7 +47,7 @@ if [ -n "$REF" ]; then
     while IFS= read -r b; do
         case "$b" in
             [0-9][0-9][0-9][0-9]-*.md)
-                n=$((1${b%%-*} - 10000))
+                d=1${b%%-*}; n=$((d - 10000))
                 if [ "$n" -gt "$max" ]; then max="$n"; fi
                 ;;
         esac

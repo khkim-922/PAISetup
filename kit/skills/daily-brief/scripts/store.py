@@ -49,7 +49,6 @@ def read_bytes(path: pathlib.Path) -> bytes | None:
             time.sleep(REPLACE_WAIT_S)
         except OSError as exc:
             raise Unreadable(f"{type(exc).__name__}: {exc}", type(exc).__name__) from exc
-    return None
 
 
 def read_json(path: pathlib.Path) -> dict | None:

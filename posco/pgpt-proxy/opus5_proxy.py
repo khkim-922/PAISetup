@@ -11,7 +11,6 @@
 부르는 꼴::
 
     python opus5_proxy.py              # 127.0.0.1:18901 에서 듣는다(PGPT_PROXY_PORT 로 바꾼다)
-    python opus5_proxy.py --self-test  # 보정 함수를 스스로 검사하고 끝난다
 
 내는 것 — 고친 요청의 응답 · GET /health 의 상태와 계수 · 제 파일 곁의 proxy.log(1 MB 를 넘으면
 proxy.log.1 로 넘긴다)와 opus5_proxy.pid.
@@ -24,7 +23,6 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import http.client
-import io
 import json
 import os
 import queue
@@ -38,7 +36,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
-from urllib.parse import quote, unquote_plus, urlsplit
+from urllib.parse import SplitResult, quote, unquote_plus, urlsplit
 
 LISTEN_HOST = "127.0.0.1"
 # 시험(Test-ProxyFaults.py · pair_check.py 등)만 다른 포트를 쓴다. 설치기는 늘 18901 을 쓴다.
@@ -46,7 +44,10 @@ LISTEN_PORT = int(os.environ.get("PGPT_PROXY_PORT", "18901"))
 # ⚠ 프로토콜은 http 다 — https 는 연결되지 않는다. 바꾸는 것은 개발 게이트웨이(taigpt) · 시험 스텁일 때뿐이다.
 UPSTREAM = os.environ.get("PGPT_PROXY_UPSTREAM", "http://aigpt.posco.net").rstrip("/")
 ALLOWED_PREFIX = "/gpgpta01-gpt/"
-# 앞 칸은 마지막으로 받은 상류 판(결정 0163 — 33 에 선다), 뒤 칸은 그 위에 우리가 얹은 덩어리 수다.
+# 프록시를 안 거치고 게이트웨이로 곧바로 가는 주소(Claude 길) — 회사 탐침의 직결 갈래가 쓴다. 사내 PC 의 `ANTHROPIC_BASE_URL` 은 이 프록시를
+# 가리켜 그 값으로는 직결이 안 된다
+GATEWAY_BASE = UPSTREAM + ALLOWED_PREFIX.rstrip("/")
+# 앞 칸은 마지막으로 받은 상류 판(33 에 선다), 뒤 칸은 그 위에 우리가 얹은 덩어리 수다.
 # ⚠ 설치기는 두 이름을 각각 정수로 읽어 견준다 — 점 찍힌 `VERSION` 을 문자열로 견주면 `"9" > "10"` 이 된다.
 VERSION_UPSTREAM = 33
 VERSION_OURS = 43
@@ -70,6 +71,11 @@ SHOULD_RETRY_HEADER = "x-should-retry"
 CLASSIFIER_TAIL_CHARS = 300
 
 
+def _env_flag(name: str) -> bool:
+    """켜고 끄는 손잡이 — 값이 `0` · `false` · `off` 가 아니면(정하지 않았어도) 켜진 것이다."""
+    return os.environ.get(name, "1").lower() not in {"0", "false", "off"}
+
+
 def _env_float(name: str, default: float) -> float:
     try:
         return float(os.environ.get(name, "") or default)
@@ -80,19 +86,19 @@ def _env_float(name: str, default: float) -> float:
 # 게이트웨이는 생각 구간의 조각을 안 흘린다 — 침묵 동안 주석이 없으면 Claude Code 의 바이트 유휴 워치독이 끊는다.
 KEEPALIVE_SEC = _env_float("PGPT_PROXY_KEEPALIVE_SEC", 15.0)
 _KEEPALIVE_LINE = b": keepalive\n\n"
-COMPACT_UNSTREAM = os.environ.get("PGPT_PROXY_COMPACT_UNSTREAM", "1").lower() not in {"0", "false", "off"}
+COMPACT_UNSTREAM = _env_flag("PGPT_PROXY_COMPACT_UNSTREAM")
 MAX_UNSTREAM_BYTES = 32 * 1024 * 1024
 # ── 웹서치 메움 — 왜 메우나는 README 「Claude 웹서치 메움」 칸 ─────────────────────────────────
-WEB_SEARCH = os.environ.get("PGPT_PROXY_WEB_SEARCH", "1").lower() not in {"0", "false", "off"}
-HOIST_TOOL_IMAGES = os.environ.get("PGPT_PROXY_HOIST_TOOL_IMAGES", "1").lower() not in {"0", "false", "off"}
-DOCUMENT_NOTE = os.environ.get("PGPT_PROXY_DOCUMENT_NOTE", "1").lower() not in {"0", "false", "off"}
+WEB_SEARCH = _env_flag("PGPT_PROXY_WEB_SEARCH")
+HOIST_TOOL_IMAGES = _env_flag("PGPT_PROXY_HOIST_TOOL_IMAGES")
+DOCUMENT_NOTE = _env_flag("PGPT_PROXY_DOCUMENT_NOTE")
 # 출력 상한에 잘린 도구 호출이 오류로 돌아올 때 그 오류에 상한의 사실을 덧붙인다 — README 「잘린 호출 알림」 칸
-TRUNCATION_NOTE = os.environ.get("PGPT_PROXY_TRUNCATION_NOTE", "1").lower() not in {"0", "false", "off"}
+TRUNCATION_NOTE = _env_flag("PGPT_PROXY_TRUNCATION_NOTE")
 # 게이트웨이에 없는 토큰 세기(`/v1/messages/count_tokens`)를 넘기지 않고 여기서 404 로 답한다 — README 「토큰 세기」 칸.
 # 끄면 그대로 넘긴다 — 게이트웨이가 그 길을 열었는지 이 문 너머로 잴 때
-COUNT_TOKENS_LOCAL = os.environ.get("PGPT_PROXY_COUNT_TOKENS_LOCAL", "1").lower() not in {"0", "false", "off"}
+COUNT_TOKENS_LOCAL = _env_flag("PGPT_PROXY_COUNT_TOKENS_LOCAL")
 # 수명별 캐시 쓰기 묶음 채움 — 왜 채우나는 README 「캐시 수명 묶음 채움」 칸
-FILL_CACHE_TTL =os.environ.get("PGPT_PROXY_FILL_CACHE_TTL", "1").lower() not in {"0", "false", "off"}
+FILL_CACHE_TTL = _env_flag("PGPT_PROXY_FILL_CACHE_TTL")
 # 쉬는 대화의 캐시 데우기 — 게이트웨이의 캐시는 5분 동안 안 읽히면 사라지고, 그 안에 읽히면 수명이 새로 선다. 큰 대화의 마지막
 # 실제 요청 뒤 간격마다 이 횟수만큼 그 요청을 max_tokens=1 로 다시 보내 캐시를 읽힌다. 0 이면 끈다.
 CACHE_WARM_CYCLES = int(min(max(_env_float("PGPT_PROXY_CACHE_WARM_CYCLES", 3.0), 0.0), 60.0))
@@ -143,18 +149,7 @@ NONSTREAM_LIMIT_SEC = 300.0  # 앞단 HAProxy 의 504 시한(잰 값 300.0~300.3
 # 상한 계산은 절단 판정 손잡이(EXECUTION_LIMIT_SEC)가 아니라 이 실측 시한을 쓴다 — 그 손잡이를 낮춰 절단을 흉내 내는
 # 시험이 상한까지 바닥으로 끌어내리지 않게 한다
 _CAP_MARGIN_SEC = 5.0
-_COMPACT_TASK = (
-    "Your task is to create a detailed summary of the conversation so far, "
-    "paying close attention to the user's explicit requests and your previous actions."
-)
-_COMPACT_PREAMBLE = (
-    "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\n"
-    "- Do NOT use Read, Bash, Grep, Glob, Edit, Write, or ANY other tool.\n"
-    "- You already have all the context you need in the conversation above.\n"
-    "- Tool calls will be REJECTED and will waste your only turn — you will fail the task.\n"
-    "- Your entire response must be plain text: an <analysis> block followed by a <summary> block.\n\n"
-)
-# 알아보는 기준 — 머리 줄과 과제 문장의 앞부분. 위 두 상수는 시험과 문서의 기준 문구로 남긴다.
+# 알아보는 기준 — 머리 줄과 과제 문장의 앞부분. 압축 프롬프트 전문 표본은 시험 바탕(proxy_rig.py)이 든다.
 _COMPACT_PREAMBLE_HEAD = "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools."
 _COMPACT_TASK_HEAD = "Your task is to create a detailed summary of "
 _COMPACT_TASK_WINDOW = 4000
@@ -165,7 +160,7 @@ EXECUTION_LIMIT_SEC = _env_float("PGPT_PROXY_EXECUTION_LIMIT_SEC", STREAM_LIMIT_
 # 시한 근방으로 볼 폭(초). 180.0 실측에 맞추되 측정 오차와 앞단 지연을 담는다.
 EXECUTION_LIMIT_MARGIN_SEC = _env_float("PGPT_PROXY_EXECUTION_LIMIT_MARGIN_SEC", 5.0)
 # 상류 스트림 요청이 응답 머리를 기다리는 한도 — 넘기면 프록시가 게이트웨이 절단과 같은 꼴(500)로 끊어 클라이언트가 다시 보내게 한다.
-# 시한에서 빌리지 않은 제 값이다: 머리가 늦게라도 온 판은 다 90초 안이었고, 그 뒤로 기다린 판은 끝내 안 왔다(결정 0297).
+# 시한에서 빌리지 않은 제 값이다 — 머리가 오는 판은 이 한도 안에 오고, 그 뒤로 더 기다려도 끝내 안 온다.
 # 이 손잡이나 시한을 0 이하로 끄면 한도도 꺼진다(머리를 UPSTREAM_TIMEOUT 까지 기다린다).
 _HEAD_WAIT_SEC = _env_float("PGPT_PROXY_HEAD_WAIT_LIMIT_SEC", 120.0)
 HEAD_WAIT_LIMIT_SEC = _HEAD_WAIT_SEC if (EXECUTION_LIMIT_SEC > 0 and _HEAD_WAIT_SEC > 0) else 0.0
@@ -187,8 +182,8 @@ CLAUDE_SONNET5_SUBSTITUTE = "claude-sonnet-5.5"
 CLASSIFIER_S1_MIN_TOKENS = int(_env_float("PGPT_PROXY_CLASSIFIER_MIN_TOKENS", 1024))
 # 분류기 요청(판 없는 claude-sonnet-5) 하나가 응답 머리를 기다리는 한도와, 그 안에 머리가 안 오면 다시 보내는 횟수. 분류기 판정은 늘
 #   2 ~ 5 초에 머리가 오는데, 게이트웨이가 가끔 요청 하나에 머리를 안 낸 채 서고 Claude Code 는 제 시한(70 ~ 120 초)까지 기다렸다가
-#   「판정 못 함」으로 거절한다. 분류기는 명령을 판정만 하는 글이라 두 번 가도 무엇도 바뀌지 않는다 — 생성 턴을 다시 보내지 않는 원칙(0202)
-#   의 밖이다. 한도 0 이면 끈다
+#   「판정 못 함」으로 거절한다. 분류기는 명령을 판정만 하는 글이라 두 번 가도 무엇도 바뀌지 않는다 — 생성 턴을 다시 보내지 않는 원칙의
+#   밖이다. 한도 0 이면 끈다
 CLASSIFIER_HEAD_WAIT_SEC = _env_float("PGPT_PROXY_CLASSIFIER_HEAD_WAIT_SEC", 20.0)
 CLASSIFIER_HEAD_RETRIES = int(_env_float("PGPT_PROXY_CLASSIFIER_HEAD_RETRIES", 1))
 # 분류기 답이 200 인데 판정 꼴(<severity>)이 하나도 없이 end_turn 으로 끝나면(빈 답 · 열다 만 태그) Claude Code 는 어차피 「판정 못 함」으로
@@ -217,28 +212,25 @@ HOP_BY_HOP = {
 class UpstreamTarget:
     """P-GPT 게이트웨이로 가는 연결을 요청마다 새로 열고 닫는다.
 
-    연결을 다시 쓰지 않는다 — 다시 써서 아끼는 것은 접속 한 번의 손잡기(회사 실측 p50 15 ms · #226 ⑧)뿐이고, 다시 쓰면
-    앞단이 쉬는 연결을 30.0초에 닫는 경합과 그 뒤의 다시 보내기를 진다(결정 0202). 연결은 사내 HTTP_PROXY 를 안 타고
+    연결을 다시 쓰지 않는다 — 다시 써서 아끼는 것은 접속 한 번의 손잡기뿐이고, 다시 쓰면
+    앞단이 쉬는 연결을 30.0초에 닫는 경합과 그 뒤의 다시 보내기를 진다. 연결은 사내 HTTP_PROXY 를 안 타고
     게이트웨이로 직결한다.
     """
 
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url: str, timeout: float | None = None) -> None:
+        """``timeout`` 은 소켓 시한(초) — 안 주면 ``UPSTREAM_TIMEOUT`` 을 연결을 열 때마다 읽는다."""
         parts = urlsplit(base_url if "://" in base_url else f"http://{base_url}")
         if parts.scheme not in {"http", "https"} or not parts.hostname:
             raise ValueError(f"invalid upstream URL: {base_url!r}")
         self._scheme = parts.scheme
         self._host = parts.hostname
         self._port = parts.port or (443 if parts.scheme == "https" else 80)
+        self._timeout = timeout
 
     def open(self) -> http.client.HTTPConnection:
-        if self._scheme == "https":
-            conn = http.client.HTTPSConnection(
-                self._host, self._port, timeout=UPSTREAM_TIMEOUT
-            )
-        else:
-            conn = http.client.HTTPConnection(
-                self._host, self._port, timeout=UPSTREAM_TIMEOUT
-            )
+        timeout = UPSTREAM_TIMEOUT if self._timeout is None else self._timeout
+        cls = http.client.HTTPSConnection if self._scheme == "https" else http.client.HTTPConnection
+        conn = cls(self._host, self._port, timeout=timeout)
         conn.connect()
         sock = conn.sock
         if sock is not None:
@@ -268,39 +260,60 @@ class UpstreamTarget:
 _UPSTREAM = UpstreamTarget(UPSTREAM)
 _LOG_LOCK = threading.Lock()
 _STATS_LOCK = threading.Lock()
-_PATCHED_TOTAL = 0
-_TRIMMED_PREFILLS = 0
-_HOISTED_TOOL_IMAGES = 0
-_DOCUMENTS_NOTED = 0
-_HOIST_CACHE_MARKS = 0
-_HOIST_CACHE_MARKS_SKIPPED = 0
-_SLOW_TOTAL = 0
-_TRUNCATION_NOTES = 0
-_COUNT_TOKENS_ANSWERED = 0
-_KEEPALIVE_TOTAL = 0
-_STREAM_ERROR_TOTAL = 0
-_STREAM_INCOMPLETE_TOTAL = 0
-_STREAM_UNVERIFIED_TOTAL = 0
-_COMPACT_MAX_TOKENS_HIT_TOTAL = 0
-_MAX_TOKENS_HIT_TOTAL = 0
-_EXECUTION_CUT_TOTAL = 0
-_EXECUTION_CUT_300_TOTAL = 0
-_HEAD_CUT_TOTAL = 0
-_CLASSIFIER_HEAD_RETRY_TOTAL = 0
-_CLASSIFIER_EMPTY_RETRY_TOTAL = 0
-_SPEND_LIMIT_TOTAL = 0
-_ORPHAN_RESULTS_TOTAL = 0
+# 계수 — 이름이 곧 /health 의 칸 이름이고 세는 자리는 `_count("이름")` 이다. 칸을 더하려면 이 표에 한 줄이 전부다.
+_COUNTS = dict.fromkeys((
+    "client_cancellations",
+    "patched_tools",
+    "trimmed_prefills",
+    "hoisted_tool_images",
+    "documents_noted",
+    # 알림을 붙인 횟수 — 같은 오류가 대화 이력으로 다시 실려 오는 요청마다 센다
+    "truncation_notes",
+    "hoist_cache_marks",
+    # 표식 한도(4)가 차 못 단 수 — 오르면 그림 많은 턴이 캐시를 놓친다
+    "hoist_cache_marks_skipped",
+    "web_search_filled",
+    "web_search_failed",
+    "web_search_empty",    # filled 에도 든다
+    # 묶음을 채운 Claude 응답 수 — 회사에서 안 오르면 확장의 캐시 타이머도 안 뜬다
+    "cache_ttl_filled",
+    # 캐시를 읽힌 데우기 요청 수 · 못 읽혔거나 진 수 — failed 만 오르면 게이트웨이가 그 꼴을 안 받는 것이다
+    "cache_warm_sent",
+    "cache_warm_failed",
+    # 러너가 「나를 기다리는 대화가 있다」고 알려 온 수 — 회사에서 러너를 띄웠는데 안 오르면 러너가 이 문을 못 찾는 것이다
+    "runner_waits",
+    "slow_requests",
+    "count_tokens_answered",
+    "keepalives",
+    "stream_errors",
+    "stream_incomplete",
+    "stream_unverified",
+    "max_tokens_hits",
+    "compact_max_tokens_hit",
+    "execution_cuts",
+    # 그중 300초 근방(앞단 504) — 180초 판과 따로 세야 압축 경로의 절단 빈도가 보인다
+    "execution_cuts_300",
+    # 프록시가 머리 기다림 한도에서 대신 끊은 판(스트림 · 분류기) — 게이트웨이의 시한 근방 절단(execution_cuts)과 따로 센다
+    "head_cuts",
+    # 분류기 요청이 머리 한도 안에 머리를 못 받아 다시 보낸 횟수 — 다시 보낸 판도 머리가 없으면 head_cuts 에 든다
+    "classifier_head_retries",
+    # 분류기가 200 으로 판정 꼴 없이 끝나 다시 보낸 횟수 — 다시 보낸 판도 비면 그 답이 그대로 클라이언트에 간다
+    "classifier_empty_retries",
+    # 월 비용 한도 429 에 다시 보내지 말라는 머리를 붙여 넘긴 횟수
+    "spend_limit_hits",
+    # 앞 assistant 턴이 없어 짝 없이 남은 tool_result 를 글로 바꾼 수
+    "orphan_tool_results",
+    "model_substitutions",
+), 0)
+# 오르내리는 값(도는 요청 수)과 큰 값만 쥐는 값(가장 큰 요청 본문)은 더하기만 하는 계수가 아니라 제 꼴로 둔다
 _MAX_REQUEST_BYTES = 0
-_MODEL_SUBSTITUTION_TOTAL = 0
-_CLIENT_CANCELLED_TOTAL = 0
 _ACTIVE_REQUESTS = 0
-_WEB_SEARCH_FILLED = 0
-_WEB_SEARCH_FAILED = 0
-_WEB_SEARCH_EMPTY = 0  # filled 에도 든다
-_CACHE_TTL_FILLED = 0
-_CACHE_WARM_SENT = 0
-_CACHE_WARM_FAILED = 0
-_RUNNER_WAITS = 0
+
+
+def _count(name: str, by: int = 1) -> None:
+    """계수 `name`(`_COUNTS` 의 이름)을 `by` 만큼 올린다."""
+    with _STATS_LOCK:
+        _COUNTS[name] += by
 
 
 class _ClientDisconnected(Exception):
@@ -364,7 +377,7 @@ def is_claude_compaction(payload: dict) -> bool:
 
 # Claude Code 2.1.283 의 출력 한도 복구 문구 — 압축 안의 이어 쓰기를 압축과 같은 비스트리밍 길로 보내려고 알아본다.
 # CLI 가 문구를 바꾸면 이어 쓰기가 스트리밍 길로 새어 180초 벽에 걸린다.
-_OUTPUT_LIMIT_RESUME_HEAD = "Output token limit hit. Resume directly"
+OUTPUT_LIMIT_RESUME_HEAD = "Output token limit hit. Resume directly"
 
 
 def is_compaction_continuation(payload: dict) -> bool:
@@ -376,7 +389,7 @@ def is_compaction_continuation(payload: dict) -> bool:
     messages = payload.get("messages")
     if not isinstance(messages, list) or len(messages) < 2:
         return False
-    if not any(isinstance(t, str) and t.startswith(_OUTPUT_LIMIT_RESUME_HEAD) for t in _user_texts(messages[-1])):
+    if not any(isinstance(t, str) and t.startswith(OUTPUT_LIMIT_RESUME_HEAD) for t in _user_texts(messages[-1])):
         return False
     return any(_is_compact_text(t) for message in messages[:-1] for t in _user_texts(message))
 
@@ -455,11 +468,8 @@ def _restore_think_text(text: str) -> str:
 
 def restore_classifier_think_tag(body: bytes) -> bytes:
     """분류기 답 글의 별칭 생각 태그를 원래 이름으로 되돌린다 — JSON 이 아니거나 바꿀 것이 없거나 다시 쓰지 못하면 그대로."""
-    try:
-        message = json.loads(body)
-    except (ValueError, UnicodeDecodeError):
-        return body
-    if not isinstance(message, dict) or not isinstance(message.get("content"), list):
+    message = _json_object(body)
+    if message is None or not isinstance(message.get("content"), list):
         return body
     changed = False
     for block in message["content"]:
@@ -528,18 +538,6 @@ def is_generation_request(path: str) -> bool:
     )
 
 
-def _count_client_cancelled() -> None:
-    global _CLIENT_CANCELLED_TOTAL
-    with _STATS_LOCK:
-        _CLIENT_CANCELLED_TOTAL += 1
-
-
-def _count_model_substitution() -> None:
-    global _MODEL_SUBSTITUTION_TOTAL
-    with _STATS_LOCK:
-        _MODEL_SUBSTITUTION_TOTAL += 1
-
-
 def _note_request_bytes(size: int) -> None:
     """가장 큰 요청 본문을 남긴다 — 입력 크기에 따른 출력 상한(output_cap)의 계수를 다듬을 자료다."""
     global _MAX_REQUEST_BYTES
@@ -548,95 +546,22 @@ def _note_request_bytes(size: int) -> None:
             _MAX_REQUEST_BYTES = size
 
 
-def _count_web_search(filled: bool, empty: bool = False) -> None:
-    global _WEB_SEARCH_FILLED, _WEB_SEARCH_FAILED, _WEB_SEARCH_EMPTY
-    with _STATS_LOCK:
-        if filled:
-            _WEB_SEARCH_FILLED += 1
-            if empty:
-                _WEB_SEARCH_EMPTY += 1
-        else:
-            _WEB_SEARCH_FAILED += 1
-
-
-def _count_patched(count: int) -> None:
-    global _PATCHED_TOTAL
-    with _STATS_LOCK:
-        _PATCHED_TOTAL += count
-
-
-def _count_trimmed() -> None:
-    global _TRIMMED_PREFILLS
-    with _STATS_LOCK:
-        _TRIMMED_PREFILLS += 1
-
-
-def _count_orphan_results(count: int) -> None:
-    global _ORPHAN_RESULTS_TOTAL
-    with _STATS_LOCK:
-        _ORPHAN_RESULTS_TOTAL += count
-
-
-def _count_hoisted(count: int) -> None:
-    global _HOISTED_TOOL_IMAGES
-    with _STATS_LOCK:
-        _HOISTED_TOOL_IMAGES += count
-
-
-def _count_documents_noted(count: int) -> None:
-    global _DOCUMENTS_NOTED
-    with _STATS_LOCK:
-        _DOCUMENTS_NOTED += count
-
-
-def _count_truncation_notes(count: int) -> None:
-    global _TRUNCATION_NOTES
-    with _STATS_LOCK:
-        _TRUNCATION_NOTES += count
-
-
-def _count_hoist_cache_mark(added: bool | None) -> None:
-    global _HOIST_CACHE_MARKS, _HOIST_CACHE_MARKS_SKIPPED
-    if added is None:
-        return
-    with _STATS_LOCK:
-        if added:
-            _HOIST_CACHE_MARKS += 1
-        else:
-            _HOIST_CACHE_MARKS_SKIPPED += 1
-
-
-def _count_slow() -> None:
-    global _SLOW_TOTAL
-    with _STATS_LOCK:
-        _SLOW_TOTAL += 1
-
-
 def is_count_tokens_request(method: str, path: str) -> bool:
     """Claude 의 토큰 세기 요청인가 — 생성 요청(`/v1/messages`)은 아니다."""
     return method == "POST" and path.rstrip("/").endswith("/v1/messages/count_tokens")
 
 
-def _count_count_tokens_answered() -> None:
-    global _COUNT_TOKENS_ANSWERED
-    with _STATS_LOCK:
-        _COUNT_TOKENS_ANSWERED += 1
-
-
-def _count_keepalive() -> None:
-    global _KEEPALIVE_TOTAL
-    with _STATS_LOCK:
-        _KEEPALIVE_TOTAL += 1
-
-
-def _count_stream_error() -> None:
-    global _STREAM_ERROR_TOTAL
-    with _STATS_LOCK:
-        _STREAM_ERROR_TOTAL += 1
-
-
-# 사용량 칸 — 캐시를 놓친 턴 · 1시간이 서나 · 곁 호출(자동 모드 분류기 등)의 값을 회사 로그에서 가리는 자다(결정 0175). 숫자만 남긴다.
+# 사용량 칸 — 캐시를 놓친 턴 · 1시간이 서나 · 곁 호출(자동 모드 분류기 등)의 값을 회사 로그에서 가리는 자다. 숫자만 남긴다.
 _USAGE_KEYS = (("input_tokens", "in"), ("cache_read_input_tokens", "cache_read"), ("cache_creation_input_tokens", "cache_write"))
+
+
+def _json_object(body: bytes | bytearray | None) -> dict | None:
+    """본문 바이트를 JSON 객체(dict)로 읽는다 — 비었거나 JSON 이 아니거나 객체가 아니면 None."""
+    try:
+        parsed = json.loads(body) if body else None
+    except ValueError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 def merge_usage(seen: dict, usage: object) -> None:
@@ -659,11 +584,8 @@ def usage_text(seen: dict) -> str:
 
 def _json_usage(body: bytes | bytearray | None) -> dict:
     seen: dict = {}
-    try:
-        message = json.loads(body) if body else None
-    except (ValueError, UnicodeDecodeError):
-        return seen
-    if isinstance(message, dict):
+    message = _json_object(body)
+    if message is not None:
         merge_usage(seen, message.get("usage"))
     return seen
 
@@ -731,23 +653,14 @@ def remember_session_input(session_id: str, usage: dict) -> None:
             del _SESSION_INPUT[next(iter(_SESSION_INPUT))]
 
 
-def _count_cache_ttl_filled() -> None:
-    global _CACHE_TTL_FILLED
-    with _STATS_LOCK:
-        _CACHE_TTL_FILLED += 1
-
-
 def classifier_answer_tail(body: bytes | bytearray | None) -> str:
     """분류기 답의 판정 꼴 수와 글 끝 ``CLASSIFIER_TAIL_CHARS`` 자 — 판정 꼴(``<severity>``)이 서 있나를 기록에서 가른다.
 
     Claude Code 는 답에서 그 꼴을 꼭 하나로 못 읽으면 「could not evaluate」로 거절하고 답 글은 어디에도 안 남긴다 — 그래서
     ``severity_tags=N`` 을 글 앞에 싣는다. 글 블록이 없으면 ``content`` 의 블록 꼴을 낸다(빈 답이면 ``[]``). JSON 이 아니면 빈 글자다.
     """
-    try:
-        message = json.loads(body) if body else None
-    except (ValueError, UnicodeDecodeError):
-        return ""
-    if not isinstance(message, dict):
+    message = _json_object(body)
+    if message is None:
         return ""
     blocks = message.get("content") or []
     text = "".join(b.get("text") or "" for b in blocks if isinstance(b, dict) and b.get("type") == "text")
@@ -762,11 +675,8 @@ def classifier_verdictless(body: bytes | bytearray | None) -> bool:
 
     잘림(``max_tokens``) · 오류 본문 · JSON 이 아닌 답은 아니다 — 그것들은 다시 보내도 같은 까닭이라 부르는 쪽이 그대로 중계한다.
     """
-    try:
-        message = json.loads(body) if body else None
-    except (ValueError, UnicodeDecodeError):
-        return False
-    if not isinstance(message, dict) or message.get("type") == "error" or message.get("stop_reason") != "end_turn":
+    message = _json_object(body)
+    if message is None or message.get("type") == "error" or message.get("stop_reason") != "end_turn":
         return False
     text = "".join(b.get("text") or "" for b in message.get("content") or []
                    if isinstance(b, dict) and b.get("type") == "text")
@@ -775,11 +685,8 @@ def classifier_verdictless(body: bytes | bytearray | None) -> bool:
 
 def _json_output_tokens(body: bytes | bytearray | None) -> object:
     """답 본문의 ``usage.output_tokens`` — 못 읽으면 ``unknown``. 짧은 답이 모델이 거기서 끝낸 것인지 중간에 잘린 것인지를 가른다."""
-    try:
-        message = json.loads(body) if body else None
-    except (ValueError, UnicodeDecodeError):
-        return "unknown"
-    usage = message.get("usage") if isinstance(message, dict) else None
+    message = _json_object(body)
+    usage = message.get("usage") if message is not None else None
     value = usage.get("output_tokens") if isinstance(usage, dict) else None
     return value if type(value) is int else "unknown"
 
@@ -828,77 +735,19 @@ class _BufferedResponse:
 
 
 def _json_stop_reason(body: bytes | bytearray | None) -> str:
-    try:
-        message = json.loads(body) if body else None
-    except (ValueError, UnicodeDecodeError):
-        return ""
-    return message.get("stop_reason") or "" if isinstance(message, dict) else ""
-
-
-def _count_max_tokens_hit(compact: bool) -> None:
-    global _MAX_TOKENS_HIT_TOTAL, _COMPACT_MAX_TOKENS_HIT_TOTAL
-    with _STATS_LOCK:
-        _MAX_TOKENS_HIT_TOTAL += 1
-        if compact:
-            _COMPACT_MAX_TOKENS_HIT_TOTAL += 1
-
-
-def _count_stream_incomplete() -> None:
-    global _STREAM_INCOMPLETE_TOTAL
-    with _STATS_LOCK:
-        _STREAM_INCOMPLETE_TOTAL += 1
-
-
-def _count_stream_unverified() -> None:
-    global _STREAM_UNVERIFIED_TOTAL
-    with _STATS_LOCK:
-        _STREAM_UNVERIFIED_TOTAL += 1
-
-
-def _count_classifier_empty_retry() -> None:
-    global _CLASSIFIER_EMPTY_RETRY_TOTAL
-    with _STATS_LOCK:
-        _CLASSIFIER_EMPTY_RETRY_TOTAL += 1
-
-
-def _count_spend_limit() -> None:
-    global _SPEND_LIMIT_TOTAL
-    with _STATS_LOCK:
-        _SPEND_LIMIT_TOTAL += 1
+    message = _json_object(body)
+    return message.get("stop_reason") or "" if message is not None else ""
 
 
 def is_spend_limit(raw: bytes) -> bool:
     """429 본문이 게이트웨이의 월 비용 한도인가 — ``error.message`` 에 ``SPEND_LIMIT_MARKERS`` 의 조각이 서면 그렇다."""
-    try:
-        body = json.loads(raw)
-    except (ValueError, UnicodeDecodeError):
-        return False
-    error = body.get("error") if isinstance(body, dict) else None
+    body = _json_object(raw)
+    error = body.get("error") if body is not None else None
     message = error.get("message") if isinstance(error, dict) else None
     if not isinstance(message, str):
         return False
     lowered = message.lower()
     return any(marker in lowered for marker in SPEND_LIMIT_MARKERS)
-
-
-def _count_classifier_head_retry() -> None:
-    global _CLASSIFIER_HEAD_RETRY_TOTAL
-    with _STATS_LOCK:
-        _CLASSIFIER_HEAD_RETRY_TOTAL += 1
-
-
-def _count_head_cut() -> None:
-    global _HEAD_CUT_TOTAL
-    with _STATS_LOCK:
-        _HEAD_CUT_TOTAL += 1
-
-
-def _count_execution_cut(nonstream: bool = False) -> None:
-    global _EXECUTION_CUT_TOTAL, _EXECUTION_CUT_300_TOTAL
-    with _STATS_LOCK:
-        _EXECUTION_CUT_TOTAL += 1
-        if nonstream:
-            _EXECUTION_CUT_300_TOTAL += 1
 
 
 def at_execution_limit(elapsed: float) -> bool:
@@ -909,65 +758,25 @@ def at_execution_limit(elapsed: float) -> bool:
 
 
 def stats() -> dict[str, object]:
+    """/health 의 상태와 계수 — 계수 칸은 `_COUNTS` 의 이름 그대로고, 지금 걸린 손잡이와 한도가 곁에 선다."""
     with _STATS_LOCK:
         base = {
             "active_requests": _ACTIVE_REQUESTS,
-            "client_cancellations": _CLIENT_CANCELLED_TOTAL,
-            "patched_tools": _PATCHED_TOTAL,
-            "trimmed_prefills": _TRIMMED_PREFILLS,
+            **_COUNTS,
             "hoist_tool_images": HOIST_TOOL_IMAGES,
-            "hoisted_tool_images": _HOISTED_TOOL_IMAGES,
             "document_note": DOCUMENT_NOTE,
-            "documents_noted": _DOCUMENTS_NOTED,
             "truncation_note": TRUNCATION_NOTE,
-            # 알림을 붙인 횟수 — 같은 오류가 대화 이력으로 다시 실려 오는 요청마다 센다
-            "truncation_notes": _TRUNCATION_NOTES,
-            "hoist_cache_marks": _HOIST_CACHE_MARKS,
-            # 표식 한도(4)가 차 못 단 수 — 오르면 그림 많은 턴이 캐시를 놓친다
-            "hoist_cache_marks_skipped": _HOIST_CACHE_MARKS_SKIPPED,
             "web_search": WEB_SEARCH,
             "web_search_model": WEB_SEARCH_MODEL,
-            "web_search_filled": _WEB_SEARCH_FILLED,
-            "web_search_failed": _WEB_SEARCH_FAILED,
-            "web_search_empty": _WEB_SEARCH_EMPTY,
             "fill_cache_ttl": FILL_CACHE_TTL,
-            # 묶음을 채운 Claude 응답 수 — 회사에서 안 오르면 확장의 캐시 타이머도 안 뜬다
-            "cache_ttl_filled": _CACHE_TTL_FILLED,
             "cache_warm_cycles": CACHE_WARM_CYCLES,
-            # 캐시를 읽힌 데우기 요청 수 · 못 읽혔거나 진 수 — failed 만 오르면 게이트웨이가 그 꼴을 안 받는 것이다
-            "cache_warm_sent": _CACHE_WARM_SENT,
-            "cache_warm_failed": _CACHE_WARM_FAILED,
-            # 러너가 「나를 기다리는 대화가 있다」고 알려 온 수 — 회사에서 러너를 띄웠는데 안 오르면 러너가 이 문을 못 찾는 것이다
-            "runner_waits": _RUNNER_WAITS,
-            "slow_requests": _SLOW_TOTAL,
             "count_tokens_local": COUNT_TOKENS_LOCAL,
-            "count_tokens_answered": _COUNT_TOKENS_ANSWERED,
-            "keepalives": _KEEPALIVE_TOTAL,
-            "stream_errors": _STREAM_ERROR_TOTAL,
-            "stream_incomplete": _STREAM_INCOMPLETE_TOTAL,
-            "stream_unverified": _STREAM_UNVERIFIED_TOTAL,
             "compact_unstream": COMPACT_UNSTREAM,
             "stream_max_tokens": output_cap(unstream=False),
             "nonstream_max_tokens": output_cap(unstream=True),
-            "max_tokens_hits": _MAX_TOKENS_HIT_TOTAL,
-            "compact_max_tokens_hit": _COMPACT_MAX_TOKENS_HIT_TOTAL,
-            "execution_cuts": _EXECUTION_CUT_TOTAL,
-            # 그중 300초 근방(앞단 504) — 180초 판과 따로 세야 압축 경로의 절단 빈도가 보인다
-            "execution_cuts_300": _EXECUTION_CUT_300_TOTAL,
-            # 프록시가 머리 기다림 한도에서 대신 끊은 판(스트림 · 분류기) — 게이트웨이의 시한 근방 절단(execution_cuts)과 따로 센다
-            "head_cuts": _HEAD_CUT_TOTAL,
             "head_wait_limit_sec": HEAD_WAIT_LIMIT_SEC,
-            # 분류기 요청이 머리 한도 안에 머리를 못 받아 다시 보낸 횟수 — 다시 보낸 판도 머리가 없으면 head_cuts 에 든다
-            "classifier_head_retries": _CLASSIFIER_HEAD_RETRY_TOTAL,
             "classifier_head_wait_sec": CLASSIFIER_HEAD_WAIT_SEC,
-            # 분류기가 200 으로 판정 꼴 없이 끝나 다시 보낸 횟수 — 다시 보낸 판도 비면 그 답이 그대로 클라이언트에 간다
-            "classifier_empty_retries": _CLASSIFIER_EMPTY_RETRY_TOTAL,
-            # 월 비용 한도 429 에 다시 보내지 말라는 머리를 붙여 넘긴 횟수
-            "spend_limit_hits": _SPEND_LIMIT_TOTAL,
-            # 앞 assistant 턴이 없어 짝 없이 남은 tool_result 를 글로 바꾼 수
-            "orphan_tool_results": _ORPHAN_RESULTS_TOTAL,
             "max_request_bytes": _MAX_REQUEST_BYTES,
-            "model_substitutions": _MODEL_SUBSTITUTION_TOTAL,
         }
     base["cache_warm_sessions"] = _WARMER.sessions()
     # 응답 id → 그 대화의 캐시가 이미 확보한 수명의 끝(유닉스 초 · 내림). 아직 안 나간 데우기는 셈에 안 든다
@@ -978,21 +787,26 @@ def stats() -> dict[str, object]:
     return base
 
 
+def _user_id_object(raw: object) -> dict:
+    """요청 몸의 `metadata.user_id`(JSON 글)를 dict 로 푼다 — 글이 아니거나 못 풀거나 객체가 아니면 빈 dict."""
+    try:
+        parsed = json.loads(raw or "null")
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
 def request_session_id(payload: dict) -> str:
     """Claude Code 요청 몸의 세션 번호 · 못 읽으면 빈 글.
 
-    `metadata.user_id` 는 JSON 문자열이고 그 `session_id` 가 훅 입력의 `session_id` 와 같다(Claude Code 2.1.318 실측 · #237).
+    `metadata.user_id` 는 JSON 문자열이고 그 `session_id` 가 훅 입력의 `session_id` 와 같다(Claude Code 의 요청 몸 꼴).
     옛 꼴(`user_…_session_<uuid>`)도 받는다. 파일 이름으로 쓰므로 uuid 꼴만 낸다.
     """
     meta = payload.get("metadata")
     raw = meta.get("user_id") if isinstance(meta, dict) else None
     if not isinstance(raw, str):
         return ""
-    try:
-        parsed = json.loads(raw)
-    except ValueError:
-        parsed = None
-    found = str(parsed.get("session_id") or "") if isinstance(parsed, dict) else ""
+    found = str(_user_id_object(raw).get("session_id") or "")
     if not found:
         hit = re.search(r"session_(" + _SESSION_ID.pattern + ")", raw)
         found = hit.group(1) if hit else ""
@@ -1044,11 +858,8 @@ def upstream_error_summary(content_type: str, raw: bytes, truncated: bool = Fals
     태그를 걷은 앞머리만 ``error_body=`` 로 남긴다. ``truncated`` 면 곁에 뜬 사본이 본문의 앞부분뿐이다.
     """
     fields = [f"error_content_type={_log_field(content_type.split(';')[0].strip() or 'none')}"]
-    try:
-        parsed = json.loads(raw) if raw else None
-    except ValueError:
-        parsed = None
-    error = parsed.get("error") if isinstance(parsed, dict) else None
+    parsed = _json_object(raw)
+    error = parsed.get("error") if parsed is not None else None
     if isinstance(error, dict):
         for key in ("code", "type", "message", "detail"):
             if error.get(key) not in (None, ""):
@@ -1104,6 +915,74 @@ class FailureRuns:
 
 
 _FAILURE_RUNS = FailureRuns()
+
+
+class _Request:
+    """요청 하나가 처리기를 지나며 쌓는 값 — `ProxyHandler._forward_request` 가 손가락들 사이에 넘긴다.
+
+    (dataclass 가 아니다 — 이 파일을 `sys.modules` 에 안 올리고 싣는 검사가 있어, 그 길에서 dataclass 가 서지 않는다.)
+    """
+
+    def __init__(self, started: float, parsed: SplitResult) -> None:
+        self.started = started                      # 받은 때(monotonic)
+        self.parsed = parsed
+        self.body: bytes | None = None              # 상류로 보낼 본문 — `_plan_body` 가 고친 것
+        self.model_name = ""                        # 클라이언트가 보낸 모델 이름
+        self.web_search: dict | None = None         # 웹서치 메움이면 그 요청의 값(`response` 가 "codex" 면 Codex 검색)
+        self.codex_fill = False
+        self.claude_unstream = False                # 압축의 스트림 요청을 상류에는 비스트리밍으로 보낸다
+        self.upstream_stream = False                # 상류로 가는 요청이 스트림인가
+        self.compact_request = False
+        self.warm_key = ""                          # 캐시 데우기 목록의 열쇠 — 비면 이 요청은 목록과 무관하다
+        self.lane_id = ""
+        self.warm_pid = 0
+        self.warm_candidate = False                 # 끝까지 잘 끝나면 데울 목록에 담을 꼴인가
+        self.headers: dict[str, str] = {}           # 상류로 보낼 머리
+        self.upstream_path = ""
+        self.provider = ""
+        self.generation = False                     # 생성 호출인가 — 요청 줄 · `complete` 줄을 남긴다
+        self.conn: http.client.HTTPConnection | None = None
+        self.response: http.client.HTTPResponse | None = None
+        self.spend_limit = False                    # 월 비용 한도 429 인가
+        self.upstream_status = 0
+        self.client_status = 0
+        self.outcome = "complete"
+        self.headers_sec = 0.0                      # 응답 머리까지 걸린 초
+
+
+class _Relay:
+    """본문 하나를 클라이언트로 옮기는 동안의 곁 상태 — `ProxyHandler._relay_stream` 이 손가락들 사이에 넘긴다."""
+
+    def __init__(self, *, sse: bool, keepalive_interval: float, protocol: str, compact: bool) -> None:
+        self.sse = sse
+        self.keepalive_interval = keepalive_interval
+        self.protocol = protocol
+        self.compact = compact
+        self.observer: SseObserver | None = None
+        self.compact_copy: bytearray | None = None   # Claude 비스트리밍 답의 한도 있는 사본
+        self.error_copy: bytearray | None = None     # 오류 응답의 앞부분
+        self.keepalives_before = 0
+        self.echo: tuple[str, str] | None = None     # (보낸 이름, 돌려줄 이름) — 한 번 바꾸면 None
+        self.filler: CacheTtlFiller | None = None
+
+    def echo_model(self, data: bytes) -> bytes:
+        """응답의 model 칸을 클라이언트가 보낸 꼴로 되돌린다 — 처음 맞은 한 번만(맞으면 ``self.echo`` 를 비운다)."""
+        if self.echo is None:
+            return data
+        data, echoed = echo_requested_model(data, *self.echo)
+        if echoed:
+            self.echo = None
+        return data
+
+
+def _grow_copy(copy: bytearray | None, chunk: bytes) -> bytearray | None:
+    """한도 있는 본문 사본에 한 조각을 잇는다 — 한도(`MAX_UNSTREAM_BYTES`)를 넘으면 사본을 버린다(None). 사본이 없으면 그대로 None."""
+    if copy is None:
+        return None
+    if len(copy) + len(chunk) > MAX_UNSTREAM_BYTES:
+        return None
+    copy.extend(chunk)
+    return copy
 
 
 class _BadRequestBody(Exception):
@@ -1349,13 +1228,6 @@ class CacheTtlFiller:
         return b"".join(parts)
 
 
-def sse_error_message(chunk: bytes) -> str | None:
-    """프레임 하나를 통째로 보는 도우미(부르는 쪽 · 시험용). 실제 스트림은 읽기를 가로질러 SseObserver 하나를 쓴다."""
-    observer = SseObserver()
-    observer.feed(chunk)
-    return observer.error
-
-
 def _json_bytes(payload: dict[str, object]) -> bytes:
     try:
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -1432,11 +1304,7 @@ def _shape_marks(headers: object, payload: dict) -> list[str]:
     pairs = sorted((str(name).lower(), value) for name, value in getattr(headers, "items", lambda: [])())
     output, thinking = payload.get("output_config"), payload.get("thinking")
     meta = payload.get("metadata")
-    try:
-        user = json.loads(meta.get("user_id") or "null") if isinstance(meta, dict) else None
-    except (TypeError, ValueError):
-        user = None
-    user = user if isinstance(user, dict) else {}
+    user = _user_id_object(meta.get("user_id") if isinstance(meta, dict) else None)
     tools = payload.get("tools")
     names = [str(tool.get("name")) for tool in tools if isinstance(tool, dict)] if isinstance(tools, list) else []
     built_in = sorted(name for name in names if not name.startswith("mcp__"))
@@ -1456,11 +1324,7 @@ def conversation_shape(headers: object, payload: dict) -> str:
     names = sorted(str(name).lower() for name, _ in getattr(headers, "items", lambda: [])())
     meta = payload.get("metadata")
     meta = meta if isinstance(meta, dict) else {}
-    try:
-        user = json.loads(meta.get("user_id") or "null")
-    except (TypeError, ValueError):
-        user = None
-    user = user if isinstance(user, dict) else {}
+    user = _user_id_object(meta.get("user_id"))
     system = payload.get("system")
     blocks = system if isinstance(system, list) else [system] if system else []
     heads = [_shape_text(block.get("text", "") if isinstance(block, dict) else block, SHAPE_HEAD_CHARS) for block in blocks[:2]]
@@ -1766,31 +1630,17 @@ def runner_waiting(body: bytes | None) -> tuple[int, dict[str, object]]:
     """러너의 알림 하나를 받는다 — (HTTP 상태, 답). 몸 {"session": <세션 번호>, "lane": <러너를 부른 레인 번호 · 메인이면 빈 글>}
     이 꼴에 맞으면 그 세션의 메인과 그 레인의 데우기 횟수를 처음부터 센다(``CacheWarmer.lane_active``). 꼴이 틀리면 400 이고
     아무것도 안 건드린다. 다른 세션 · 그 세션의 다른 레인은 안 건드린다."""
-    global _RUNNER_WAITS
-    try:
-        notice = json.loads(body) if body else None
-    except (ValueError, UnicodeDecodeError):
-        notice = None
-    session = notice.get("session") if isinstance(notice, dict) else None
-    lane = notice.get("lane", "") if isinstance(notice, dict) else None
+    notice = _json_object(body)
+    session = notice.get("session") if notice is not None else None
+    lane = notice.get("lane", "") if notice is not None else None
     if not (isinstance(session, str) and _SESSION_ID.fullmatch(session)
             and isinstance(lane, str) and _RUNNER_LANE.fullmatch(lane)):
         return 400, {"type": "error", "error": {"type": "invalid_request_error",
                                                 "message": 'expected {"session": "<uuid>", "lane": "<lane id or empty>"}'}}
     restarted = _WARMER.lane_active(session, lane)
-    with _STATS_LOCK:
-        _RUNNER_WAITS += 1
+    _count("runner_waits")
     log(f"runner wait session={session[:8]} lane={lane or '-'} restarted={restarted}")
     return 200, {"status": "ok", "restarted": restarted}
-
-
-def _count_cache_warm(kept: bool) -> None:
-    global _CACHE_WARM_SENT, _CACHE_WARM_FAILED
-    with _STATS_LOCK:
-        if kept:
-            _CACHE_WARM_SENT += 1
-        else:
-            _CACHE_WARM_FAILED += 1
 
 
 def _send_cache_warm(entry: _WarmEntry) -> tuple[int, dict]:
@@ -1825,7 +1675,7 @@ def cache_warm_ping(warmer: CacheWarmer, entry: _WarmEntry) -> None:
         detail = f"HTTP {status} cache_read={'unknown' if read is None else read}"
     except (OSError, http.client.HTTPException, ValueError) as error:
         detail = f"failed: {error!r}"
-    _count_cache_warm(kept)
+    _count("cache_warm_sent" if kept else "cache_warm_failed")
     log(f"cache warm session={entry.label} {detail} bytes={len(entry.body)} "
         f"total={time.monotonic() - started:.3f}s{'' if kept else ' (dropped)'}")
     warmer.finish(entry, kept, started)
@@ -1846,8 +1696,7 @@ def patch_tool_descriptions(payload: dict) -> int:
     """Claude Messages 본문의 최상위 ``tools`` 에서 빈/누락 description 을 채우고 채운 수를 돌려준다.
 
     게이트웨이는 Messages 를 Bedrock Converse 로 옮기고, Converse 의 ``ToolSpecification.description`` 은 길이가 1 이상이다.
-    Messages 의 도구는 다 ``name`` 을 단다. 부르는 쪽은 Claude Messages 갈래뿐이다 — Responses 는 빈 설명을 namespace 안쪽까지 그대로 받고(회사 실측
-    #226 ⑮ ⑰), 웹서치 · Codex 검색 메움이 지은 본문은 이 갈래를 안 탄다.
+    Messages 의 도구는 다 ``name`` 을 단다. 부르는 쪽은 Claude Messages 갈래뿐이다 — Responses 는 빈 설명을 namespace 안쪽까지 그대로 받고, 웹서치 · Codex 검색 메움이 지은 본문은 이 갈래를 안 탄다.
     ⚠ 본문 전체를 훑지 않는다 — 대화 이력(tool_use input 등)에 우연히 든 "tools" 까지 바뀐다.
     """
     tools = payload.get("tools")
@@ -1875,7 +1724,7 @@ _CLAUDE_DASH_VERSION = re.compile(
 
 # 대체할 이름이 목록에 없을 때 고를 계열. 대체는 Claude Code 가 곁 호출에 제 손으로 보내는 이름(하이쿠 ·
 # claude-sonnet-5*)에만 건다 — 사람이 고르는 이름(claude-fable-* · 판을 안 박은 -latest 등)을 구해 주면 400 이
-# 보여야 할 자리에 다른 모델이 200 으로 답한다(결정 0164).
+# 보여야 할 자리에 다른 모델이 200 으로 답한다.
 _CLAUDE_FALLBACK_FAMILIES = {"haiku": ("haiku", "sonnet")}
 
 
@@ -1895,9 +1744,14 @@ def parse_model_map(text: str) -> list[tuple[str, str]]:
 MODEL_MAP = parse_model_map(os.environ.get("PGPT_PROXY_MODEL_MAP", ""))
 
 
+def _strip_date_tail(model: str) -> str:
+    """모델 이름 끝의 `-YYYYMMDD` 꼬리를 뗀다 — 없으면 그대로."""
+    return re.sub(r"-\d{8}$", "", model)
+
+
 def claude_family_version(model: str) -> tuple[str, tuple[int, ...]] | None:
     """``claude-sonnet-4.6`` → ("sonnet", (4, 6)), ``claude-3-5-haiku-20241022`` → ("haiku", (3, 5)). 날짜 꼬리는 뺀다."""
-    lower = re.sub(r"-\d{8}$", "", model.strip().lower())
+    lower = _strip_date_tail(model.strip().lower())
     tokens = re.split(r"[-.]", lower)
     if len(tokens) < 2 or tokens[0] != "claude":
         return None
@@ -1925,14 +1779,14 @@ def is_substitution_target(model: str) -> bool:
 
 def is_bare_sonnet5(model: str) -> bool:
     """판을 안 박은 claude-sonnet-5(날짜 꼬리는 뗀다)인가 — /model 의 claude-sonnet-5-5 같은 판 박힌 이름은 아니다."""
-    return re.sub(r"-\d{8}$", "", model.strip().lower()) == "claude-sonnet-5"
+    return _strip_date_tail(model.strip().lower()) == "claude-sonnet-5"
 
 
 def needs_model_list(model: object) -> bool:
     """목록을 읽어야 이름이 서나 — 대체 대상이거나 철자를 고를 대시 이름일 때만 읽는다. 점 표기 · 판 없는 이름은 안 읽는다."""
     if not isinstance(model, str):
         return False
-    bare = re.sub(r"-\d{8}$", "", model.strip())
+    bare = _strip_date_tail(model.strip())
     return is_substitution_target(bare) or _dotted_claude_name(bare) != bare
 
 
@@ -1940,7 +1794,7 @@ def newest_listed_claude(family: str, listed: frozenset[str]) -> str | None:
     """목록에서 그 계열의 가장 높은 판. 날짜 붙은 이름은 고르지 않는다."""
     best: tuple[tuple[int, ...], str] | None = None
     for model_id in listed:
-        if re.search(r"-\d{8}$", model_id):
+        if _strip_date_tail(model_id) != model_id:
             continue
         parsed = claude_family_version(model_id)
         if not parsed or parsed[0] != family:
@@ -1959,7 +1813,7 @@ def resolve_claude_model(model: str, listed: frozenset[str] | None = None) -> tu
             return target, "config"
     if listed is not None and needs_model_list(name):
         listed_lower = {item.lower(): item for item in listed}
-        bare = re.sub(r"-\d{8}$", "", name)
+        bare = _strip_date_tail(name)
         # 받은 철자가 먼저다 — 점으로 고친 철자를 먼저 보면 대시가 제 철자인 claude-fable-5-1 이 400 으로 간다
         for spelled in (bare.lower(), _dotted_claude_name(bare).lower()):
             if spelled in listed_lower:
@@ -2000,13 +1854,9 @@ class GatewayModelList:
     """
 
     def __init__(self, base_url: str, *, ttl: float, retry: float, timeout: float) -> None:
-        parts = urlsplit(base_url if "://" in base_url else f"http://{base_url}")
-        self._scheme = parts.scheme
-        self._host = parts.hostname or ""
-        self._port = parts.port or (443 if parts.scheme == "https" else 80)
+        self._target = UpstreamTarget(base_url, timeout=timeout)
         self._ttl = ttl
         self._retry = retry
-        self._timeout = timeout
         self._lock = threading.Lock()
         self._key_locks: dict[str, threading.Lock] = {}
         self._cache: dict[str, tuple[frozenset[str] | None, float, float]] = {}  # ids, 읽은 때, 다음에 물을 때
@@ -2026,14 +1876,13 @@ class GatewayModelList:
             }
 
     def _fetch(self, token: str) -> frozenset[str]:
-        cls = http.client.HTTPSConnection if self._scheme == "https" else http.client.HTTPConnection
-        conn = cls(self._host, self._port, timeout=self._timeout)
+        conn = self._target.open()
         try:
             conn.request("GET", f"{ALLOWED_PREFIX}v1/models", headers={"Authorization": f"Bearer {token}"})
             response = conn.getresponse()
             body = response.read()
         finally:
-            conn.close()
+            UpstreamTarget.close(conn)
         if response.status != 200:
             raise OSError(f"HTTP {response.status}")
         data = json.loads(body).get("data")
@@ -2042,7 +1891,7 @@ class GatewayModelList:
         return frozenset(str(item["id"]) for item in data if isinstance(item, dict) and item.get("id"))
 
     def get(self, token: str | None) -> frozenset[str] | None:
-        if self._ttl <= 0 or not token or not self._host:
+        if self._ttl <= 0 or not token:
             return None
         key = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
         with self._lock:
@@ -2095,7 +1944,7 @@ def is_model_substitution(before: object, after: object) -> bool:
     """같은 모델의 점 표기만 고친 것이 아니라 다른 모델로 보냈으면 참."""
     if not isinstance(before, str) or not isinstance(after, str):
         return False
-    spelled = re.sub(r"-\d{8}$", "", before.strip().lower()).replace("-", ".")
+    spelled = _strip_date_tail(before.strip().lower()).replace("-", ".")
     return spelled != after.strip().lower().replace("-", ".")
 
 
@@ -2216,10 +2065,10 @@ def _hoist_tool_images(content: list) -> int:
     return len(moved) // 2
 
 
-# 그림만 옮긴다 — PDF(document)는 게이트웨이가 자리와 상관없이 삼킨다(회사 실측 #193 ③㉡ · 결정 0165). 옮기는 대신
+# 그림만 옮긴다 — PDF(document)는 게이트웨이가 자리와 상관없이 삼킨다(사내 실측). 옮기는 대신
 # _note_documents 가 안내 글로 바꾼다. ⚠ PDF 를 옮기면 tool_result 에는 「붙였다」는 표지만 남아 모델이 PDF 가 왔다고 믿는다.
 _HOISTED_BLOCKS = {"image"}
-# 모델이 읽는 글이라 영어로 둔다. Read 의 pages 는 페이지를 그림으로 그려 보내고, 그 그림은 게이트웨이를 지난다(#193 ③㉡ 뒤집기)
+# 모델이 읽는 글이라 영어로 둔다. Read 의 pages 는 페이지를 그림으로 그려 보내고, 그 그림은 게이트웨이를 지난다
 _DOCUMENT_NOTE_TEXT = (
     "[PDF/document attachment not delivered: the P-GPT gateway drops document blocks, so the model cannot see "
     "this file. Do not guess its contents. Read the PDF again with the Read tool's pages parameter (for example "
@@ -2268,7 +2117,7 @@ def _note_documents(content: list) -> int:
 
 # Claude Code 가 도구 인자를 못 받아들였을 때 그 도구의 결과로 돌려보내는 글의 머리와, 잘린 인자가 내는 두 꼴의 표지 —
 # JSON 이 안 읽혔다 · 읽히되 필수 칸이 빠졌다
-_TOOL_INPUT_ERROR_HEAD = "<tool_use_error>InputValidationError:"
+TOOL_INPUT_ERROR_HEAD = "<tool_use_error>InputValidationError:"
 _TOOL_INPUT_ERROR_MARKS = ("could not be parsed as JSON", "The required parameter")
 # 모델이 읽는 글이라 영어로 둔다. 잘렸다고 단정하지 않는다 — 같은 오류는 상한과 무관하게 깨진 인자에도 온다
 _TRUNCATION_NOTE_TEXT = (
@@ -2279,7 +2128,7 @@ _TRUNCATION_NOTE_TEXT = (
 
 
 def _is_tool_input_error(text: object) -> bool:
-    return (isinstance(text, str) and text.lstrip().startswith(_TOOL_INPUT_ERROR_HEAD)
+    return (isinstance(text, str) and text.lstrip().startswith(TOOL_INPUT_ERROR_HEAD)
             and any(mark in text for mark in _TOOL_INPUT_ERROR_MARKS))
 
 
@@ -2330,7 +2179,7 @@ def _mark_hoisted_run(payload: dict, messages: list, moved: int) -> bool | None:
     늘려 그 창을 넘긴다(README 「그림 끌어내기」). 묶음 앞(마지막 tool_result)의 표식은 이번 요청이 앞 저장 지점을 읽게 하고,
     묶음 끝의 표식은 다음 요청이 읽을 자리를 남긴다. 그 메시지에 표식이 없으면 클라이언트가 캐시를 안 쓰는 자리라 안 단다.
     ⚠ 묶음 끝 표식은 마지막 그림이 아니라 그 앞 이름표 글에 단다 — 게이트웨이는 표식을 Converse 의 `cachePoint` 블록으로 옮기는데
-    그림 바로 뒤의 `cachePoint` 는 문서에도 실측에도 없다. 글 뒤는 표준 자리다(결정 0175).
+    그림 바로 뒤의 `cachePoint` 는 문서에도 실측에도 없다. 글 뒤는 표준 자리다.
     돌려주는 것: 달았으면 True · 한도가 차 못 달았으면 False · 달 까닭이 없으면 None.
     """
     content = messages[-1]["content"]
@@ -2350,66 +2199,87 @@ def _mark_hoisted_run(payload: dict, messages: list, moved: int) -> bool | None:
     return True
 
 
+def _fold_turns(raw_messages: list) -> tuple[list[dict[str, object]], bool]:
+    """messages 를 user · assistant 로만 접고(system 은 user, 같은 역할 이웃은 한 턴) 앞의 assistant 와 끝의 assistant(prefill)를 뗀다.
+
+    (접은 턴들, 끝 assistant 를 뗐나) 를 낸다 — 첫 턴은 늘 user 고 끝 턴도 user 다.
+    """
+    cleaned: list[dict[str, object]] = []
+    for raw_message in raw_messages:
+        if not isinstance(raw_message, dict):
+            continue
+        role = raw_message.get("role")
+        if role == "system":
+            role = "user"
+        if role not in {"user", "assistant"}:
+            continue
+        blocks = _content_blocks(raw_message.get("content"))
+        if not blocks:
+            continue
+        if cleaned and cleaned[-1]["role"] == role:
+            previous = cleaned[-1]["content"]
+            if isinstance(previous, list):
+                previous.extend(blocks)
+        else:
+            cleaned.append({"role": role, "content": blocks})
+
+    while cleaned and cleaned[0]["role"] != "user":
+        cleaned.pop(0)
+    trimmed_prefill = False
+    while cleaned and cleaned[-1]["role"] != "user":
+        cleaned.pop()
+        trimmed_prefill = True
+    return cleaned, trimmed_prefill
+
+
 def sanitize_payload(payload: dict[str, object]) -> dict[str, object]:
-    """Anthropic /v1/messages 본문을 Bedrock 라우트가 받는 형태로 정리한다."""
+    """Anthropic /v1/messages 본문을 Bedrock 라우트가 받는 형태로 정리한다 — 턴을 접고(`_fold_turns`) 블록 손가락을 차례로 건다."""
     payload.pop("temperature", None)
     payload.pop("top_p", None)
 
     raw_messages = payload.get("messages")
     if isinstance(raw_messages, list):
-        cleaned: list[dict[str, object]] = []
-        for raw_message in raw_messages:
-            if not isinstance(raw_message, dict):
-                continue
-            role = raw_message.get("role")
-            if role == "system":
-                role = "user"
-            if role not in {"user", "assistant"}:
-                continue
-            blocks = _content_blocks(raw_message.get("content"))
-            if not blocks:
-                continue
-            if cleaned and cleaned[-1]["role"] == role:
-                previous = cleaned[-1]["content"]
-                if isinstance(previous, list):
-                    previous.extend(blocks)
-            else:
-                cleaned.append({"role": role, "content": blocks})
-
-        while cleaned and cleaned[0]["role"] != "user":
-            cleaned.pop(0)
-        trimmed_prefill = False
-        while cleaned and cleaned[-1]["role"] != "user":
-            cleaned.pop()
-            trimmed_prefill = True
+        cleaned, trimmed_prefill = _fold_turns(raw_messages)
         if trimmed_prefill:
-            _count_trimmed()
-        if DOCUMENT_NOTE:
-            noted = sum(_note_documents(m["content"]) for m in cleaned
-                        if m["role"] == "user" and isinstance(m["content"], list))
-            if noted:
-                _count_documents_noted(noted)
-        stream_cap = output_cap(unstream=False)
-        if TRUNCATION_NOTE and stream_cap:
-            warned = sum(_note_truncated_calls(m["content"], stream_cap) for m in cleaned
-                         if m["role"] == "user" and isinstance(m["content"], list))
-            if warned:
-                _count_truncation_notes(warned)
-        # 첫 user 턴 앞에는 assistant 턴이 없다(위에서 뗐다) — 그 턴의 tool_result 는 다 짝이 없다
-        if cleaned and isinstance(cleaned[0]["content"], list):
-            orphaned = _unpair_orphan_results(cleaned[0]["content"])
-            if orphaned:
-                _count_orphan_results(orphaned)
-        if HOIST_TOOL_IMAGES:
-            moved = [_hoist_tool_images(m["content"]) if m["role"] == "user" and isinstance(m["content"], list) else 0
-                     for m in cleaned]
-            if any(moved):
-                _count_hoisted(sum(moved))
-            if moved and moved[-1]:
-                _count_hoist_cache_mark(_mark_hoisted_run(payload, cleaned, moved[-1]))
+            _count("trimmed_prefills")
+        _fix_blocks(payload, cleaned)
         payload["messages"] = cleaned
 
     return payload
+
+
+def _fix_blocks(payload: dict[str, object], cleaned: list[dict[str, object]]) -> None:
+    """접은 턴의 블록을 게이트웨이가 받는 꼴로 차례로 고친다 — PDF 안내 글 · 잘린 호출 알림 · 짝 없는 tool_result · 그림 끌어내기."""
+    if DOCUMENT_NOTE:
+        _count("documents_noted", _over_user_turns(cleaned, _note_documents))
+    stream_cap = output_cap(unstream=False)
+    if TRUNCATION_NOTE and stream_cap:
+        _count("truncation_notes", _over_user_turns(cleaned, _note_truncated_calls, stream_cap))
+    _unpair_first_turn(cleaned)
+    if HOIST_TOOL_IMAGES:
+        _hoist_images(payload, cleaned)
+
+
+def _over_user_turns(cleaned: list[dict[str, object]], fix: Callable[..., int], *args: object) -> int:
+    """블록 고치기 `fix(블록 목록, *args)` 를 글 블록 목록을 든 user 턴마다 걸고 고친 수의 합을 낸다."""
+    return sum(fix(m["content"], *args) for m in cleaned if m["role"] == "user" and isinstance(m["content"], list))
+
+
+def _unpair_first_turn(cleaned: list[dict[str, object]]) -> None:
+    """첫 user 턴 앞에는 assistant 턴이 없다(`_fold_turns` 가 뗐다) — 그 턴의 tool_result 는 다 짝이 없어 글로 바꾼다."""
+    if cleaned and isinstance(cleaned[0]["content"], list):
+        _count("orphan_tool_results", _unpair_orphan_results(cleaned[0]["content"]))
+
+
+def _hoist_images(payload: dict[str, object], cleaned: list[dict[str, object]]) -> None:
+    """tool_result 안의 그림을 밖으로 옮기고, 마지막 user 메시지에서 옮겼으면 그 묶음에 캐시 표식을 단다."""
+    moved = [_hoist_tool_images(m["content"]) if m["role"] == "user" and isinstance(m["content"], list) else 0
+             for m in cleaned]
+    _count("hoisted_tool_images", sum(moved))
+    if moved and moved[-1]:
+        added = _mark_hoisted_run(payload, cleaned, moved[-1])
+        if added is not None:
+            _count("hoist_cache_marks" if added else "hoist_cache_marks_skipped")
 
 
 def normalize_anthropic_auth(headers: dict[str, str]) -> dict[str, str]:
@@ -2437,6 +2307,44 @@ def normalize_anthropic_auth(headers: dict[str, str]) -> dict[str, str]:
     return headers
 
 
+def _block_parts(block: object, *, allow_tools: bool) -> tuple[dict, list[tuple[str, str, str]]]:
+    """응답 블록 하나를 검증해 (시작 칸에 싣는 블록, 이어 싣는 조각들[(조각 종류, 칸, 글)]) 로 가른다 — 모르는 · 어긋난 블록은 ValueError."""
+    if not isinstance(block, dict):
+        raise ValueError("Invalid content block")
+    kind = block.get("type")
+    initial = dict(block)
+    deltas: list[tuple[str, str, str]] = []
+    if kind == "text":
+        if not isinstance(block.get("text"), str):
+            raise ValueError("Invalid text block")
+        initial["text"] = ""
+        deltas.append(("text_delta", "text", block["text"]))
+    elif kind in {"tool_use", "server_tool_use"}:
+        if not allow_tools:
+            raise ValueError("Compaction must not execute tools")
+        if not block.get("id") or not block.get("name") or not isinstance(block.get("input"), dict):
+            raise ValueError("Invalid tool input")
+        initial["input"] = {}
+        deltas.append(("input_json_delta", "partial_json", json.dumps(block["input"], ensure_ascii=False)))
+    elif kind == "thinking":
+        if not isinstance(block.get("thinking"), str) or not isinstance(block.get("signature"), str):
+            raise ValueError("Invalid thinking block")
+        initial.update(thinking="", signature="")
+        deltas.extend([("thinking_delta", "thinking", block["thinking"]),
+                       ("signature_delta", "signature", block["signature"])])
+    elif kind == "redacted_thinking":
+        if not isinstance(block.get("data"), str):
+            raise ValueError("Invalid redacted thinking block")
+    elif kind == "web_search_tool_result":
+        # 서버 검색 결과 — 실제 API 처럼 시작 칸에 통째로 싣는다(조각 없음).
+        #   목록이면 결과, 객체면 검색 오류다(CLI 가 둘을 가른다).
+        if not block.get("tool_use_id") or not isinstance(block.get("content"), (list, dict)):
+            raise ValueError("Invalid web search result block")
+    else:
+        raise ValueError("Unsupported Anthropic content block")
+    return initial, deltas
+
+
 def anthropic_message_events(message: object, *, allow_tools: bool = True) -> list[bytes]:
     """완결된 message 를 SSE 이벤트로 바꾼다 — 이벤트를 내보내기 전에 블록을 전부 검증한다.
 
@@ -2460,39 +2368,7 @@ def anthropic_message_events(message: object, *, allow_tools: bool = True) -> li
     start["usage"] = dict(message["usage"], output_tokens=0)
     emit("message_start", message=start)
     for index, block in enumerate(message["content"]):
-        if not isinstance(block, dict):
-            raise ValueError("Invalid content block")
-        kind = block.get("type")
-        initial = dict(block)
-        deltas: list[tuple[str, str, str]] = []
-        if kind == "text":
-            if not isinstance(block.get("text"), str):
-                raise ValueError("Invalid text block")
-            initial["text"] = ""
-            deltas.append(("text_delta", "text", block["text"]))
-        elif kind in {"tool_use", "server_tool_use"}:
-            if not allow_tools:
-                raise ValueError("Compaction must not execute tools")
-            if not block.get("id") or not block.get("name") or not isinstance(block.get("input"), dict):
-                raise ValueError("Invalid tool input")
-            initial["input"] = {}
-            deltas.append(("input_json_delta", "partial_json", json.dumps(block["input"], ensure_ascii=False)))
-        elif kind == "thinking":
-            if not isinstance(block.get("thinking"), str) or not isinstance(block.get("signature"), str):
-                raise ValueError("Invalid thinking block")
-            initial.update(thinking="", signature="")
-            deltas.extend([("thinking_delta", "thinking", block["thinking"]),
-                           ("signature_delta", "signature", block["signature"])])
-        elif kind == "redacted_thinking":
-            if not isinstance(block.get("data"), str):
-                raise ValueError("Invalid redacted thinking block")
-        elif kind == "web_search_tool_result":
-            # 서버 검색 결과 — 실제 API 처럼 시작 칸에 통째로 싣는다(조각 없음).
-            #   목록이면 결과, 객체면 검색 오류다(CLI 가 둘을 가른다).
-            if not block.get("tool_use_id") or not isinstance(block.get("content"), (list, dict)):
-                raise ValueError("Invalid web search result block")
-        else:
-            raise ValueError("Unsupported Anthropic content block")
+        initial, deltas = _block_parts(block, allow_tools=allow_tools)
         emit("content_block_start", index=index, content_block=initial)
         for delta_kind, field, value in deltas:
             for offset in range(0, len(value), 4096):
@@ -2766,9 +2642,9 @@ def web_search_error_message(query: str, model: str, code: str = "unavailable") 
 
 
 class ProxyHandler(BaseHTTPRequestHandler):
+    # 요청마다의 상태는 `_reset_request_state` 가 세운다 — 요청 줄을 못 읽어 `_forward_request` 에 못 간 판의 오류 답도 `end_headers` 를 지나므로
+    # 이 하나만 클래스 값을 둔다
     _model_substituted = ""
-    # (보낸 이름, 돌려줄 하이픈 이름) — 응답의 model 칸을 Claude Code 가 읽는 꼴로 바꿀 때 쓴다(echo_requested_model)
-    _model_echo: tuple[str, str] | None = None
 
     def end_headers(self) -> None:  # noqa: D102
         # 바꿔 보낸 요청의 200 을 「요청한 모델이 된다」로 읽지 않게 머리글로 밝힌다
@@ -2777,19 +2653,6 @@ class ProxyHandler(BaseHTTPRequestHandler):
         super().end_headers()
 
     protocol_version = "HTTP/1.1"
-    _chunked_out = False
-    _gw_request_id = ""
-    _started = 0.0
-    _upstream_started = 0.0
-    _request_context = ""
-    _keepalives_sent = 0
-    _stream_outcome = "complete"
-    _session_id = ""
-    _message_id = ""
-    _stop_reason = ""
-    _tool_names: tuple[str, ...] = ()
-    _error_copy: bytearray | None = None
-    _error_copy_truncated = False
 
     def _client_disconnected(self) -> bool:
         """요청 · 이어 온 바이트를 소비하지 않고, 소켓 시한도 안 바꾸고 들여다본다."""
@@ -2822,8 +2685,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
     def _read_body(self) -> bytes | None:
         """요청 본문을 ``Content-Length`` 만큼 읽는다.
 
-        이 문을 지나는 클라이언트 둘은 큰 본문도 ``Content-Length`` 로 올린다(회사 실측 #226 ⑨ — Codex, 사외 실측 — Claude Code
-        2.1.314). ``Transfer-Encoding`` 이 붙은 요청은 본문을 읽지 않고 411 로 돌린다(RFC 9110 §15.5.12) — 그대로 두면
+        이 문을 지나는 클라이언트 둘은 큰 본문도 ``Content-Length`` 로 올린다(Codex 와 Claude Code 가 그렇다). ``Transfer-Encoding`` 이 붙은 요청은 본문을 읽지 않고 411 로 돌린다(RFC 9110 §15.5.12) — 그대로 두면
         본문이 길이 0 으로 읽혀 빈 요청이 상류로 간다.
         """
         if self.headers.get("Transfer-Encoding") is not None:
@@ -2925,14 +2787,11 @@ class ProxyHandler(BaseHTTPRequestHandler):
         head_wait: float | None = None,
     ) -> tuple[http.client.HTTPResponse, http.client.HTTPConnection]:
         """새 연결로 게이트웨이에 POST · GET 한다. ``timeout`` 은 이 요청의 응답 시한(초) · ``head_wait`` 는 응답 머리를
-        기다리는 한도(초)다 — 준 연결은 부른 쪽이 다 읽은 뒤 닫는다(``_UPSTREAM.close``). 실패하면 닫고 다시 보내지
+        기다리는 한도(초)다 — ``headers`` 는 부르는 쪽(``_forward_request``)이 이미 거른 것이다(연결 머리 · host · content-length 가 없다).
+        준 연결은 부른 쪽이 다 읽은 뒤 닫는다(``_UPSTREAM.close``). 실패하면 닫고 다시 보내지
         않는다 — 게이트웨이가 이미 요청을 처리 중일 수 있어 다시 보내면 생성이 두 번 돈다(비용 두 배).
         """
-        upstream_headers = {
-            key: value
-            for key, value in headers.items()
-            if key.lower() not in HOP_BY_HOP and key.lower() not in {"host", "content-length"}
-        }
+        upstream_headers = dict(headers)
         if body is not None:
             upstream_headers["Content-Length"] = str(len(body))
         elif method.upper() in {"POST", "PUT", "PATCH"}:
@@ -2963,7 +2822,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     f"no response header in {CLASSIFIER_HEAD_WAIT_SEC:g}s (since start {waited:.1f}s) {self._request_context}")
                 if attempt == CLASSIFIER_HEAD_RETRIES:
                     raise
-                _count_classifier_head_retry()
+                _count("classifier_head_retries")
         raise _HeadTimeout()  # 닿지 않는다 — 횟수가 음수일 때만
 
     def _write_classifier_checked(self, path: str, body: bytes | None,
@@ -2994,7 +2853,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
             log(f"classifier answer without verdict {self._request_context} {classifier_answer_tail(raw)} "
                 f"output_tokens={_json_output_tokens(raw)} kept={kept} "
                 f"attempt={attempt + 1}/{CLASSIFIER_EMPTY_RETRIES + 1} gw={response.getheader(GATEWAY_REQUEST_ID_HEADER) or '-'}")
-            _count_classifier_empty_retry()
+            _count("classifier_empty_retries")
             _UPSTREAM.close(conn)
         raise _HeadTimeout()  # 닿지 않는다 — 횟수가 음수일 때만
 
@@ -3047,7 +2906,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                         raise ConnectionAbortedError("client disconnected during partial SSE event") from None
                     continue
                 self._emit(_KEEPALIVE_LINE)
-                _count_keepalive()
+                _count("keepalives")
                 self._keepalives_sent += 1
                 continue
             if item is None:
@@ -3056,6 +2915,71 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 raise _UpstreamReadError(item) from item
             yield item
 
+    def _note_stream_error(self, observer: SseObserver) -> None:
+        """게이트웨이의 `error` 프레임을 처음 본 자리에서 결말을 `stream_error` 로 하고 센다 — 180초 시한의 자국이다."""
+        if observer.error is None or self._stream_outcome == "stream_error":
+            return
+        self._stream_outcome = "stream_error"
+        _count("stream_errors")
+        elapsed = time.monotonic() - self._upstream_started if self._upstream_started else 0.0
+        log(f"stream error after {elapsed:.1f}s: {observer.error} {self._request_context}{self._gw()}")
+
+    def _copy_error_head(self, error_copy: bytearray, chunk: bytes) -> None:
+        """오류 응답의 앞 `ERROR_BODY_LOG_BYTES` 만 곁에 뜬다 — 넘으면 잘렸다고 적는다."""
+        room = ERROR_BODY_LOG_BYTES - len(error_copy)
+        error_copy.extend(chunk[:max(room, 0)])
+        self._error_copy_truncated = self._error_copy_truncated or len(chunk) > room
+
+    def _mark_incomplete(self, reason: str, sse: bool) -> bool:
+        """상류 본문이 끝까지 안 왔다고 적는다(결말 · 계수 · 기록 줄) — 늘 False(「끝까지 못 받았다」)를 낸다."""
+        self._stream_outcome = "stream_incomplete" if sse else "incomplete"
+        if sse:
+            _count("stream_incomplete")
+        log(f"upstream incomplete: {reason} {self._request_context}{self._gw()}")
+        return False
+
+    def _mark_unverified(self) -> None:
+        """끝 이벤트가 검사 한도를 넘어 확인만 못 한 판이라고 적는다(결말 · 계수 · 기록 줄)."""
+        self._stream_outcome = "stream_unverified"
+        _count("stream_unverified")
+        log(f"stream terminal unverified: event exceeded inspection limit {self._request_context}{self._gw()}")
+
+    def _check_stream_end(self, response: http.client.HTTPResponse, observer: SseObserver | None, protocol: str, sse: bool) -> bool:
+        """본문을 다 읽은 뒤 끝이 온전한가 — 모자라게 끝났거나 끝 이벤트가 없으면 `_mark_incomplete` 로 적고 False 를 낸다.
+
+        끝 이벤트가 검사 한도를 넘어 확인만 못 한 판은 `stream_unverified` 로 적고 True 를 낸다.
+        """
+        # 길이를 선언한 응답이 모자라게 끝나면 read1() 은 예외 없이 빈 바이트를 돌려준다 — 남은 길이로 가린다
+        remaining = getattr(response, "length", None)
+        if remaining:
+            return self._mark_incomplete(f"ended {remaining} bytes early", sse)
+        if observer is not None and protocol and not observer.terminal and observer.error is None:
+            if observer.limited:
+                self._mark_unverified()
+            else:
+                # 성공한 chunked 끝 표시를 내지 않고, 모델 이벤트도 지어내지 않는다.
+                return self._mark_incomplete(f"missing {protocol} terminal event", sse)
+        return True
+
+    def _note_max_tokens(self, compact: bool) -> None:
+        """출력 상한에 닿아 끝난 응답을 센다(압축 길은 따로도) — 그리고 한 줄 남긴다."""
+        _count("max_tokens_hits")
+        if compact:
+            _count("compact_max_tokens_hit")
+        log(f"reached max_tokens {self._request_context}{self._gw()}")
+
+    def _record_claude_answer(self, observer: SseObserver | None, compact_copy: bytearray | None, compact: bool) -> None:
+        """Claude 답이 끝난 자리의 기록 — 출력 상한에 닿았으면 세고, 그대로 중계한 비스트리밍 답(`observer` 없음)은 사용량을 요청 줄에 싣는다."""
+        stop_reason = observer.stop_reason if observer is not None else _json_stop_reason(compact_copy)
+        if stop_reason == "max_tokens":
+            self._note_max_tokens(compact)
+        if observer is None:
+            # 그대로 중계한 비스트리밍 응답(자동 모드 분류기 등)은 stream 줄이 없다 — 사용량은 그 요청의 complete 줄에 실린다
+            self._request_context += f" stop_reason={stop_reason or 'unknown'} {usage_text(_json_usage(compact_copy))}"
+            if self._classifier:
+                log(f"classifier answer {self._request_context} {classifier_answer_tail(compact_copy)} "
+                    f"output_tokens={_json_output_tokens(compact_copy)}{self._gw()}")
+
     def _relay_stream(
         self,
         response: http.client.HTTPResponse,
@@ -3063,123 +2987,127 @@ class ProxyHandler(BaseHTTPRequestHandler):
         sse: bool = False,
         keepalive_interval: float = 0.0,
         protocol: str = "",
+        compact: bool = False,
     ) -> bool:
         """상류 본문을 클라이언트로 옮긴다. 끝까지 받았으면 True.
 
         끝까지 받았을 때만 chunked 끝 표시를 쓴다. 업스트림이 도중에 끊기면 끝 표시 없이 연결을 닫아 클라이언트가 잘린 응답임을 알게
         한다 — Connection: close 로만 끝내면 정상 종료와 안 갈린다. ``sse``(Anthropic · OpenAI 스트림)면
         게이트웨이의 ``error`` 프레임을 세고 기록한다 — 180초 시한의 자국이다. Claude 스트림(``protocol="anthropic"``)은
-        사용량 이벤트에 수명별 캐시 쓰기 묶음을 채운다(``CacheTtlFiller``) — 그 밖의 바이트는 그대로다.
+        사용량 이벤트에 수명별 캐시 쓰기 묶음을 채운다(``CacheTtlFiller``) — 그 밖의 바이트는 그대로다. ``compact`` 는 압축 요청의 응답인가
+        (출력 상한 기록을 압축 몫으로도 센다). 결말은 ``self._stream_outcome`` 에 적는다(클라이언트가 가면 client_cancelled).
         """
-        observer = SseObserver(protocol) if sse else None
-        # 그대로 중계하는 Claude 비스트리밍 응답(클라이언트가 청한 판 — 「Retrying without streaming」)은 드물고 작다 —
-        # stop_reason 을 읽으려고 한도 있는 사본을 둔다.
-        claude_messages = getattr(self, "_claude_messages", False)
-        compact_copy = bytearray() if (claude_messages and not sse) else None
-        # 오류 응답은 바이트를 그대로 넘기며 앞부분만 곁에 뜬다 — 부르는 쪽이 ``_error_copy`` 로 오류 칸을 짓는다
-        error_copy = bytearray() if getattr(response, "status", 200) >= 400 else None
-        self._error_copy = error_copy
-        self._error_copy_truncated = False
-        keepalives_before = self._keepalives_sent
-        self._stream_outcome = "complete"
-        echo = self._model_echo
-        filler = (CacheTtlFiller(session_input_estimate(self._session_id))
-                  if (FILL_CACHE_TTL and protocol == "anthropic") else None)
-
-        def send(data: bytes) -> None:
-            nonlocal echo
-            if echo is not None:
-                data, echoed = echo_requested_model(data, *echo)
-                if echoed:
-                    echo = None
-            self._emit(data)
-
-        def release_held() -> None:
-            # 쥐고 있던 끝나지 않은 이벤트를 받은 그대로 내놓는다 — 잘린 응답도 받은 데까지는 클라이언트에 간다
-            if filler is not None:
-                send(filler.flush())
-                if filler.filled:
-                    _count_cache_ttl_filled()
-
-        def incomplete(reason: str) -> bool:
-            self._stream_outcome = "stream_incomplete" if sse else "incomplete"
-            if sse:
-                _count_stream_incomplete()
-            log(f"upstream incomplete: {reason} {self._request_context}{self._gw()}")
-            return False
-
+        relay = self._open_relay(response, sse=sse, keepalive_interval=keepalive_interval, protocol=protocol, compact=compact)
         try:
-            for chunk in self._read_chunks(response, keepalive_interval,
-                                           (lambda: observer.can_keepalive) if observer is not None else None):
-                if observer is not None:
-                    observer.feed(chunk)
-                    if observer.error is not None and self._stream_outcome != "stream_error":
-                        self._stream_outcome = "stream_error"
-                        _count_stream_error()
-                        elapsed = time.monotonic() - self._upstream_started if self._upstream_started else 0.0
-                        log(f"stream error after {elapsed:.1f}s: {observer.error} {self._request_context}{self._gw()}")
-                if error_copy is not None:
-                    room = ERROR_BODY_LOG_BYTES - len(error_copy)
-                    error_copy.extend(chunk[:max(room, 0)])
-                    self._error_copy_truncated = self._error_copy_truncated or len(chunk) > room
-                if compact_copy is not None:
-                    if len(compact_copy) + len(chunk) <= MAX_UNSTREAM_BYTES:
-                        compact_copy.extend(chunk)
-                    else:
-                        compact_copy = None
-                send(filler.feed(chunk) if filler is not None else chunk)
-            release_held()
-            if observer is not None and protocol == "anthropic":
-                remember_session_input(self._session_id, observer.usage)
-                self._message_id = observer.message_id
-                self._stop_reason = observer.stop_reason
-                self._tool_names = tuple(observer.tool_names)
-            # 길이를 선언한 응답이 모자라게 끝나면 read1() 은 예외 없이 빈 바이트를 돌려준다 — 남은 길이로 가린다
-            remaining = getattr(response, "length", None)
-            if remaining:
-                return incomplete(f"ended {remaining} bytes early")
-            if observer is not None and protocol and not observer.terminal and observer.error is None:
-                if observer.limited:
-                    self._stream_outcome = "stream_unverified"
-                    _count_stream_unverified()
-                    log(f"stream terminal unverified: event exceeded inspection limit {self._request_context}{self._gw()}")
-                else:
-                    # 성공한 chunked 끝 표시를 내지 않고, 모델 이벤트도 지어내지 않는다.
-                    return incomplete(f"missing {protocol} terminal event")
-            if self._chunked_out:
-                self.wfile.write(b"0\r\n\r\n")
-                self.wfile.flush()
-            if claude_messages:
-                stop_reason = observer.stop_reason if observer is not None else _json_stop_reason(compact_copy)
-                if stop_reason == "max_tokens":
-                    _count_max_tokens_hit(getattr(self, "_compact_request", False))
-                    log(f"reached max_tokens {self._request_context}{self._gw()}")
-                if observer is None:
-                    # 그대로 중계한 비스트리밍 응답(자동 모드 분류기 등)은 stream 줄이 없다 — 사용량은 그 요청의 complete 줄에 실린다
-                    self._request_context += f" stop_reason={stop_reason or 'unknown'} {usage_text(_json_usage(compact_copy))}"
-                    if getattr(self, "_classifier", False):
-                        log(f"classifier answer {self._request_context} {classifier_answer_tail(compact_copy)} "
-                            f"output_tokens={_json_output_tokens(compact_copy)}{self._gw()}")
-            sent = self._keepalives_sent - keepalives_before
-            if sent:
-                log(f"keepalive x{sent} (upstream silent > {keepalive_interval:g}s){self._gw()}")
-            return True
+            self._pump_body(response, relay)
+            return self._end_relay(response, relay)
         except _UpstreamReadError as error:
             try:
-                release_held()
+                self._release_held(relay)
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
-            return incomplete(f"read aborted: {error.__cause__!r}")
+            return self._mark_incomplete(f"read aborted: {error.__cause__!r}", sse)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             # 클라이언트가 갔다(취소 · 시간 초과)
             self._stream_outcome = "client_cancelled"
-            _count_client_cancelled()
+            _count("client_cancellations")
             return False
         finally:
-            if observer is not None and protocol:
-                log(f"stream {observer.diagnostics(self._upstream_started)} "
-                    f"keepalives={self._keepalives_sent - keepalives_before} "
-                    f"{self._request_context}{self._gw()}")
+            self._log_stream(relay)
+
+    def _open_relay(self, response: http.client.HTTPResponse, *, sse: bool, keepalive_interval: float,
+                    protocol: str, compact: bool) -> _Relay:
+        """본문 하나를 옮길 곁 상태를 세운다 — 오류 응답이면 앞부분 사본을 ``self._error_copy`` 에도 건다.
+
+        받는 것: ``self._claude_messages`` · ``self._keepalives_sent`` · ``self._model_echo`` · ``self._session_id`` · ``FILL_CACHE_TTL``."""
+        relay = _Relay(sse=sse, keepalive_interval=keepalive_interval, protocol=protocol, compact=compact)
+        relay.observer = SseObserver(protocol) if sse else None
+        # 그대로 중계하는 Claude 비스트리밍 응답(클라이언트가 청한 판 — 「Retrying without streaming」)은 드물고 작다 —
+        # stop_reason 을 읽으려고 한도 있는 사본을 둔다.
+        relay.compact_copy = bytearray() if (self._claude_messages and not sse) else None
+        # 오류 응답은 바이트를 그대로 넘기며 앞부분만 곁에 뜬다 — 부르는 쪽이 ``_error_copy`` 로 오류 칸을 짓는다
+        relay.error_copy = bytearray() if getattr(response, "status", 200) >= 400 else None
+        self._error_copy = relay.error_copy
+        relay.keepalives_before = self._keepalives_sent
+        relay.echo = self._model_echo
+        relay.filler = (CacheTtlFiller(session_input_estimate(self._session_id))
+                        if (FILL_CACHE_TTL and protocol == "anthropic") else None)
+        return relay
+
+    def _pump_body(self, response: http.client.HTTPResponse, relay: _Relay) -> None:
+        """상류 본문을 조각마다 클라이언트로 넘기고, 끝에 쥐고 있던 이벤트를 내놓는다. 상류 실패는 ``_UpstreamReadError``."""
+        observer = relay.observer
+        can_keepalive = (lambda: observer.can_keepalive) if observer is not None else None
+        for chunk in self._read_chunks(response, relay.keepalive_interval, can_keepalive):
+            self._pass_chunk(relay, chunk)
+        self._release_held(relay)
+
+    def _pass_chunk(self, relay: _Relay, chunk: bytes) -> None:
+        """조각 하나를 관찰 · 사본에 먹이고 클라이언트로 보낸다."""
+        if relay.observer is not None:
+            relay.observer.feed(chunk)
+            self._note_stream_error(relay.observer)
+        if relay.error_copy is not None:
+            self._copy_error_head(relay.error_copy, chunk)
+        relay.compact_copy = _grow_copy(relay.compact_copy, chunk)
+        self._send_relayed(relay, relay.filler.feed(chunk) if relay.filler is not None else chunk)
+
+    def _send_relayed(self, relay: _Relay, data: bytes) -> None:
+        """응답 바이트를 model 칸을 되돌려(`_Relay.echo_model`) 클라이언트로 보낸다."""
+        self._emit(relay.echo_model(data))
+
+    def _release_held(self, relay: _Relay) -> None:
+        """쥐고 있던 끝나지 않은 이벤트를 받은 그대로 내놓는다 — 잘린 응답도 받은 데까지는 클라이언트에 간다."""
+        if relay.filler is None:
+            return
+        self._send_relayed(relay, relay.filler.flush())
+        if relay.filler.filled:
+            _count("cache_ttl_filled")
+
+    def _end_relay(self, response: http.client.HTTPResponse, relay: _Relay) -> bool:
+        """본문을 다 넘긴 뒤 — 끝이 온전하면 chunked 끝 표시를 쓰고 답을 기록하고 True, 아니면 끝 표시 없이 False.
+
+        받는 것: ``self._claude_messages``(Claude Messages 요청인가)."""
+        observer = relay.observer
+        if observer is not None and relay.protocol == "anthropic":
+            self._remember_stream_answer(observer)
+        if not self._check_stream_end(response, observer, relay.protocol, relay.sse):
+            return False
+        self._write_chunked_end()
+        if self._claude_messages:
+            self._record_claude_answer(observer, relay.compact_copy, relay.compact)
+        self._log_keepalives(relay)
+        return True
+
+    def _write_chunked_end(self) -> None:
+        """chunked 로 싸 보낸 판이면 끝 표시를 쓴다 — 받는 것: ``self._chunked_out``."""
+        if self._chunked_out:
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
+
+    def _log_keepalives(self, relay: _Relay) -> None:
+        """이 본문을 옮기는 동안 keepalive 를 보냈으면 몇 번인지 한 줄 남긴다 — 받는 것: ``self._keepalives_sent``."""
+        sent = self._keepalives_sent - relay.keepalives_before
+        if sent:
+            log(f"keepalive x{sent} (upstream silent > {relay.keepalive_interval:g}s){self._gw()}")
+
+    def _remember_stream_answer(self, observer: SseObserver) -> None:
+        """Claude 스트림이 남긴 대화 입력 크기 · 메시지 번호 · 끝난 까닭 · 부른 도구를 처리기와 세션 표에 적는다.
+
+        받는 것: ``self._session_id`` — 그 세션의 입력 크기를 고친다."""
+        remember_session_input(self._session_id, observer.usage)
+        self._message_id = observer.message_id
+        self._stop_reason = observer.stop_reason
+        self._tool_names = tuple(observer.tool_names)
+
+    def _log_stream(self, relay: _Relay) -> None:
+        """끝 이벤트를 재는 스트림이면 그 판의 진단 줄을 남긴다 — 결말과 상관없이 늘.
+
+        받는 것: ``self._upstream_started`` · ``self._keepalives_sent`` · ``self._request_context``."""
+        if relay.observer is not None and relay.protocol:
+            log(f"stream {relay.observer.diagnostics(self._upstream_started)} "
+                f"keepalives={self._keepalives_sent - relay.keepalives_before} "
+                f"{self._request_context}{self._gw()}")
 
     def _forward(self) -> None:
         global _ACTIVE_REQUESTS
@@ -3194,14 +3122,13 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 with _STATS_LOCK:
                     _ACTIVE_REQUESTS -= 1
 
-    def _forward_request(self) -> None:
-        started = time.monotonic()
-        self._started = started
+    def _reset_request_state(self) -> None:
+        """한 요청의 처리기 상태를 처음 값으로 되돌린다 — 연결을 다시 쓰는 다음 요청에 앞 요청의 값이 안 남게."""
         self._upstream_started = 0.0
         self._request_context = f"id={time.monotonic_ns():x}"
         self._model_substituted = ""
-        self._model_echo = None
-        self._compact_request = False
+        # (보낸 이름, 돌려줄 하이픈 이름) — 응답의 model 칸을 Claude Code 가 읽는 꼴로 바꿀 때 쓴다(echo_requested_model)
+        self._model_echo: tuple[str, str] | None = None
         self._claude_messages = False
         self._classifier = False
         self._think_aliased = False
@@ -3212,27 +3139,48 @@ class ProxyHandler(BaseHTTPRequestHandler):
         self._keepalives_sent = 0
         self._stream_outcome = "complete"
         self._gw_request_id = ""
+        self._chunked_out = False
         self._error_copy = None
         self._error_copy_truncated = False
-        parsed = urlsplit(self.path)
+
+    def _forward_request(self) -> None:
+        """요청 하나 — 로컬로 답하는 길이면 거기서 끝내고, 아니면 본문을 고쳐(`_plan_body`) 상류로 보내(`_call_upstream`)
+        응답을 옮긴 뒤(`_answer_upstream`) 끝 정리(`_finish_request`)를 한다. 값은 `_Request` 하나에 쌓인다."""
+        started = time.monotonic()
+        self._reset_request_state()
+        req = _Request(started=started, parsed=urlsplit(self.path))
+        if self._answer_locally(req.parsed):
+            return
+        try:
+            req.body = self._read_body()
+        except _BadRequestBody as error:
+            self._refuse_body(req.parsed, error)
+            return
+        if self._answer_count_tokens(req.parsed):
+            return
+        self._plan_body(req)
+        self._plan_upstream(req)
+        self._log_request(req)
+        self._touch_cache_warm(req)
+        try:
+            if self._call_upstream(req):
+                self._answer_upstream(req)
+        except (_ClientDisconnected, BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # 클라이언트가 응답을 받기 전에 끊었다(취소 · 시간 초과) — 조용히 끝낸다.
+            req.outcome = "client_cancelled"
+            _count("client_cancellations")
+        finally:
+            self._finish_request(req)
+
+    # ── 로컬로 답하는 길 ─────────────────────────────────────────────────────────────
+    def _answer_locally(self, parsed: SplitResult) -> bool:
+        """상류로 안 가는 길(`/health` · `/runner-wait` · 허용 밖 경로)이면 답하고 True."""
         if parsed.path == "/health":
-            payload: dict[str, object] = {
-                "status": "ok",
-                "service": "pgpt-proxy",
-                "version": VERSION,
-                # 설치기가 방금 띄운 자기 프로세스인지 확인한다(한 PC 를 여럿이 쓰면 남의 프록시가 포트를 쥘 수 있다)
-                "pid": os.getpid(),
-            }
-            payload.update(stats())
-            self._send_json(200, payload)
-            return
+            self._send_health()
+            return True
         if parsed.path == RUNNER_WAIT_PATH and self.command == "POST":
-            try:
-                status, answer = runner_waiting(self._read_body())
-            except _BadRequestBody as error:
-                status, answer = error.status, {"type": "error", "error": {"type": "invalid_request_error", "message": str(error)}}
-            self._send_json(status, answer, keep_alive=status == 200)
-            return
+            self._answer_runner_wait()
+            return True
         # 접두어만 보면 /gpgpta01-gpt/../other 같은 경로가 게이트웨이의 다른 서비스로 간다 — 점 세그먼트도 막는다
         segments = unquote_plus(parsed.path).split("/")
         if not parsed.path.startswith(ALLOWED_PREFIX) or ".." in segments or "." in segments:
@@ -3242,141 +3190,196 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 {"type": "error", "error": {"message": "허용되지 않은 경로입니다."}},
                 keep_alive=False,
             )
-            return
+            return True
+        return False
 
+    def _send_health(self) -> None:
+        payload: dict[str, object] = {
+            "status": "ok",
+            "service": "pgpt-proxy",
+            "version": VERSION,
+            # 설치기가 방금 띄운 자기 프로세스인지 확인한다(한 PC 를 여럿이 쓰면 남의 프록시가 포트를 쥘 수 있다)
+            "pid": os.getpid(),
+        }
+        payload.update(stats())
+        self._send_json(200, payload)
+
+    def _answer_runner_wait(self) -> None:
         try:
-            body = self._read_body()
+            status, answer = runner_waiting(self._read_body())
         except _BadRequestBody as error:
-            log(f"bad request body {self.command} {parsed.path}: {error}")
-            self._send_json(error.status,
-                            {"type": "error", "error": {"type": "invalid_request_error", "message": str(error)}},
-                            keep_alive=False)
-            return
-        if COUNT_TOKENS_LOCAL and is_count_tokens_request(self.command, parsed.path):
-            # 본문을 다 읽은 뒤라 연결은 그대로 쓴다. 클라이언트는 이 호출이 지면 제 어림셈으로 넘어간다.
-            # 기록 줄은 안 남긴다 — 턴마다 오는 호출이라 남기면 기록이 그만큼 빨리 넘어간다. /health 가 센다
-            _count_count_tokens_answered()
-            self._send_json(404, {"type": "error", "error": {"type": "not_found_error", "message": (
-                "Proxy: the gateway does not offer count_tokens; the client estimates tokens locally.")}})
-            return
+            status, answer = error.status, {"type": "error", "error": {"type": "invalid_request_error", "message": str(error)}}
+        self._send_json(status, answer, keep_alive=status == 200)
+
+    def _refuse_body(self, parsed: SplitResult, error: _BadRequestBody) -> None:
+        log(f"bad request body {self.command} {parsed.path}: {error}")
+        self._send_json(error.status,
+                        {"type": "error", "error": {"type": "invalid_request_error", "message": str(error)}},
+                        keep_alive=False)
+
+    def _answer_count_tokens(self, parsed: SplitResult) -> bool:
+        """게이트웨이에 없는 토큰 세기 요청에 404 로 답한다 — 답했으면 True."""
+        if not (COUNT_TOKENS_LOCAL and is_count_tokens_request(self.command, parsed.path)):
+            return False
+        # 본문을 다 읽은 뒤라 연결은 그대로 쓴다. 클라이언트는 이 호출이 지면 제 어림셈으로 넘어간다.
+        # 기록 줄은 안 남긴다 — 턴마다 오는 호출이라 남기면 기록이 그만큼 빨리 넘어간다. /health 가 센다
+        _count("count_tokens_answered")
+        self._send_json(404, {"type": "error", "error": {"type": "not_found_error", "message": (
+            "Proxy: the gateway does not offer count_tokens; the client estimates tokens locally.")}})
+        return True
+
+    # ── 본문 고치기 계획 ──────────────────────────────────────────────────────────────
+    def _plan_body(self, req: _Request) -> None:
+        """본문을 읽어 웹서치 · Codex 검색 · Claude 메시지 중 어느 갈래인지 가르고 그 갈래의 고침을 `req` 에 싣는다.
+
+        고칠 것이 없는 요청(tools 가 없는 조회 따위)은 본문을 파싱하지 않는다 — 요청당 비용을 아낀다. 생성 경로는 짧은 호출도
+        읽는다(request 줄의 모델 · effort 를 남긴다).
+        """
+        body = req.body
         if body:
             _note_request_bytes(len(body))
-        model_name = ""
-        warm_key = ""
-        lane_id = ""
-        warm_pid = 0
-        warm_candidate = False
-        claude_unstream = False
-        upstream_stream = False
-        compact_request = False
-        web_search: dict[str, object] | None = None
-        if body:
-            stripped_path = parsed.path.rstrip("/")
-            is_messages = stripped_path.endswith("/v1/messages")
-            is_codex_search = stripped_path.endswith("/v1/alpha/search")
-            is_openai_generation = (
-                stripped_path.endswith("/v1/chat/completions")
-                or stripped_path.endswith("/v1/responses")
+        if not body:
+            return
+        stripped_path = req.parsed.path.rstrip("/")
+        is_messages = stripped_path.endswith("/v1/messages")
+        is_codex_search = stripped_path.endswith("/v1/alpha/search")
+        is_openai_generation = (
+            stripped_path.endswith("/v1/chat/completions")
+            or stripped_path.endswith("/v1/responses")
+        )
+        if not (is_messages or is_openai_generation or is_codex_search or b'"tools"' in body):
+            return
+        payload_obj = _json_object(body)
+        if payload_obj is None:
+            return
+        req.model_name = str(payload_obj.get("model") or "")
+        self._request_context += " " + request_settings(payload_obj)
+        # 웹서치 하위 요청은 Claude 갈래를 안 탄다 — 제미나이 grounding 요청으로 바꾼다.
+        codex_search = codex_web_search(payload_obj, req.parsed.path) if (is_codex_search and WEB_SEARCH) else None
+        web_tool = web_search_tool(payload_obj) if (is_messages and WEB_SEARCH) else None
+        web_query = web_search_query(payload_obj) if web_tool else None
+        if codex_search:
+            payload_obj = self._plan_codex_search(req, codex_search)
+        elif web_tool and web_query:
+            payload_obj = self._plan_web_search(req, payload_obj, web_tool, web_query)
+        elif is_messages:
+            payload_obj = self._plan_claude(req, payload_obj)
+        else:
+            return
+        req.body = _json_bytes(payload_obj)
+
+    def _plan_codex_search(self, req: _Request, codex_search: dict) -> dict:
+        """Codex 의 독립 검색 요청을 게이트웨이의 Responses 웹 검색 몸으로 바꾼다."""
+        req.web_search = codex_search
+        self._request_context += " kind=codex_web_search upstream=responses"
+        return codex_responses_web_search_payload(codex_search)
+
+    def _plan_web_search(self, req: _Request, payload_obj: dict, tool: dict, query: str) -> dict:
+        """Claude 웹서치 하위 요청을 제미나이 grounding 요청 몸으로 바꾼다."""
+        req.web_search = {"query": query, "model": req.model_name or "claude", "tool": tool,
+                          "stream": payload_obj.get("stream") is True}
+        self._request_context += f" kind=web_search search_model={WEB_SEARCH_MODEL}"
+        return web_search_gemini_payload(query, tool)
+
+    def _plan_claude(self, req: _Request, payload_obj: dict) -> dict:
+        """Claude 메시지 요청의 고침 — 모델 이름 · 본문 정리 · 압축 · 분류기 · 전송 길 · 도구 설명 · 캐시 데우기를 차례로 정한다."""
+        self._restore_model(req, payload_obj)
+        payload_obj = sanitize_payload(payload_obj)
+        self._claude_messages = True
+        self._classify_request(req, payload_obj)
+        self._session_id = request_session_id(payload_obj)
+        self._plan_transport(req, payload_obj)
+        self._fill_tool_descriptions(req, payload_obj)
+        self._plan_cache_warm(req, payload_obj)
+        return payload_obj
+
+    def _restore_model(self, req: _Request, payload_obj: dict) -> None:
+        """모델 이름을 게이트웨이가 받는 꼴로 — 대체한 이름은 응답의 머리와 기록에 남긴다."""
+        model_name, path = req.model_name, req.parsed.path
+        # 목록이 이름을 정하는 요청(대체 대상 · 대시 이름)만 게이트웨이 목록을 본다(키별 캐시) — 새 모델이 오르면 따라간다
+        listed = _GATEWAY_MODELS.get(bearer_token(self.headers)) if needs_model_list(model_name) else None
+        if not normalize_claude_model_id(payload_obj, path, listed):
+            return
+        restored = payload_obj.get("model")
+        # 응답 이름은 답한 모델의 하이픈 꼴로 돌려준다 — Claude Code(VS Code 확장)는 하이픈 꼴만 읽어
+        # claude-opus-5.5 를 「The previous model」로 띄운다. 대체한 응답도 답한 모델의 이름이라 숨기지 않는다
+        self._model_echo = (str(restored), _hyphen_claude_name(str(restored)))
+        if is_model_substitution(model_name, restored):
+            # 응답의 200 은 바뀐 모델의 것이다 — 표기만 고친 것(4-7 → 4.7)과 갈라 따로 센다
+            _count("model_substitutions")
+            self._model_substituted = f"{model_name} -> {restored}"
+            log(f"{path} Claude model SUBSTITUTED (gateway has no {model_name}): "
+                f"{model_name} -> {restored} "
+                f"by={resolve_claude_model(model_name, listed)[1]}")
+        else:
+            log(f"{path} Claude model restored: {model_name} -> {restored}")
+
+    def _classify_request(self, req: _Request, payload_obj: dict) -> None:
+        """압축 요청인가 · 자동 모드 분류기 요청인가를 가르고 분류기의 지시를 고친다."""
+        compact_request = is_claude_compaction(payload_obj)
+        if not compact_request and is_compaction_continuation(payload_obj):
+            compact_request = True
+            self._request_context += " kind=compact_continue"
+        elif compact_request:
+            self._request_context += " kind=compact"
+        req.compact_request = compact_request
+        self._classifier = is_bare_sonnet5(req.model_name)
+        if not self._classifier:
+            return
+        raised = raise_classifier_floor(payload_obj)
+        if raised:
+            self._request_context += " " + raised
+        # 답을 되돌리는 자리가 끝까지 읽어 두는 길(``_write_classifier_checked``)뿐이라 그 길을 탈 요청만 바꾼다
+        if payload_obj.get("stream") is not True and CLASSIFIER_HEAD_WAIT_SEC > 0:
+            aliased = alias_classifier_think_tag(payload_obj)
+            self._think_aliased = bool(aliased)
+            if aliased:
+                self._request_context += " " + aliased
+
+    def _plan_transport(self, req: _Request, payload_obj: dict) -> None:
+        """상류로 가는 전송(스트림 · 압축의 비스트리밍)과 출력 상한을 정한다."""
+        if COMPACT_UNSTREAM and req.compact_request and payload_obj.get("stream") is True:
+            payload_obj["stream"] = False
+            req.claude_unstream = True
+            self._request_context += " transport=unstream"
+        req.upstream_stream = payload_obj.get("stream") is True
+        ceiling = cap_claude_output(payload_obj, unstream=not req.upstream_stream,
+                                    body_bytes=len(req.body or b""))
+        if ceiling:
+            self._request_context += " " + ceiling
+
+    def _fill_tool_descriptions(self, req: _Request, payload_obj: dict) -> None:
+        """빈 도구 설명을 채운다(게이트웨이가 Converse 로 옮길 때 한 글자 이상이어야 한다) — 채운 수는 센다."""
+        filled = patch_tool_descriptions(payload_obj)
+        if filled:
+            _count("patched_tools", filled)
+            log(
+                f"{req.parsed.path} model={payload_obj.get('model')} "
+                f"tool_descriptions_filled={filled}"
             )
-            # tools 가 아예 없는 본문은 파싱 자체를 건너뛴다 (요청당 비용 절감).
-            # 단 생성 경로는 짧은 호출도 읽는다 — request 줄의 모델 · effort 를 남긴다.
-            if is_messages or is_openai_generation or is_codex_search or b'"tools"' in body:
-                try:
-                    payload_obj = json.loads(body)
-                except (UnicodeDecodeError, ValueError, TypeError):
-                    payload_obj = None
 
-                if isinstance(payload_obj, dict):
-                    changed = False
-                    model_name = str(payload_obj.get("model") or "")
-                    self._request_context += " " + request_settings(payload_obj)
-                    # 웹서치 하위 요청은 Claude 갈래를 안 탄다 — 제미나이 grounding 요청으로 바꾼다.
-                    codex_search = codex_web_search(payload_obj, parsed.path) if (is_codex_search and WEB_SEARCH) else None
-                    web_tool = web_search_tool(payload_obj) if (is_messages and WEB_SEARCH) else None
-                    web_query = web_search_query(payload_obj) if web_tool else None
-                    if codex_search:
-                        web_search = codex_search
-                        payload_obj = codex_responses_web_search_payload(web_search)
-                        changed = True
-                        self._request_context += " kind=codex_web_search upstream=responses"
-                    elif web_tool and web_query:
-                        web_search = {"query": web_query, "model": model_name or "claude", "tool": web_tool,
-                                      "stream": payload_obj.get("stream") is True}
-                        payload_obj = web_search_gemini_payload(web_query, web_tool)
-                        changed = True
-                        self._request_context += f" kind=web_search search_model={WEB_SEARCH_MODEL}"
-                    elif is_messages:
-                        # 목록이 이름을 정하는 요청(대체 대상 · 대시 이름)만 게이트웨이 목록을 본다(키별 캐시) — 새 모델이 오르면 따라간다
-                        listed = _GATEWAY_MODELS.get(bearer_token(self.headers)) if needs_model_list(model_name) else None
-                        if normalize_claude_model_id(payload_obj, parsed.path, listed):
-                            restored = payload_obj.get("model")
-                            # 응답 이름은 답한 모델의 하이픈 꼴로 돌려준다 — Claude Code(VS Code 확장)는 하이픈 꼴만 읽어
-                            # claude-opus-5.5 를 「The previous model」로 띄운다(#230). 대체한 응답도 답한 모델의 이름이라 숨기지 않는다
-                            self._model_echo = (str(restored), _hyphen_claude_name(str(restored)))
-                            if is_model_substitution(model_name, restored):
-                                # 응답의 200 은 바뀐 모델의 것이다 — 표기만 고친 것(4-7 → 4.7)과 갈라 따로 센다
-                                _count_model_substitution()
-                                self._model_substituted = f"{model_name} -> {restored}"
-                                log(f"{parsed.path} Claude model SUBSTITUTED (gateway has no {model_name}): "
-                                    f"{model_name} -> {restored} "
-                                    f"by={resolve_claude_model(model_name, listed)[1]}")
-                            else:
-                                log(f"{parsed.path} Claude model restored: {model_name} -> {restored}")
-                        payload_obj = sanitize_payload(payload_obj)
-                        compact_request = is_claude_compaction(payload_obj)
-                        if not compact_request and is_compaction_continuation(payload_obj):
-                            compact_request = True
-                            self._request_context += " kind=compact_continue"
-                        elif compact_request:
-                            self._request_context += " kind=compact"
-                        self._compact_request = compact_request
-                        self._claude_messages = True
-                        self._classifier = is_bare_sonnet5(model_name)
-                        if self._classifier:
-                            raised = raise_classifier_floor(payload_obj)
-                            if raised:
-                                self._request_context += " " + raised
-                            # 답을 되돌리는 자리가 끝까지 읽어 두는 길(``_write_classifier_checked``)뿐이라 그 길을 탈 요청만 바꾼다
-                            if payload_obj.get("stream") is not True and CLASSIFIER_HEAD_WAIT_SEC > 0:
-                                aliased = alias_classifier_think_tag(payload_obj)
-                                self._think_aliased = bool(aliased)
-                                if aliased:
-                                    self._request_context += " " + aliased
-                        self._session_id = request_session_id(payload_obj)
-                        changed = True
-                        if COMPACT_UNSTREAM and compact_request and payload_obj.get("stream") is True:
-                            payload_obj["stream"] = False
-                            claude_unstream = True
-                            self._request_context += " transport=unstream"
-                        upstream_stream = payload_obj.get("stream") is True
-                        ceiling = cap_claude_output(payload_obj, unstream=not upstream_stream,
-                                                    body_bytes=len(body))
-                        if ceiling:
-                            self._request_context += " " + ceiling
-                        filled = patch_tool_descriptions(payload_obj)
-                        if filled:
-                            _count_patched(filled)
-                            log(
-                                f"{parsed.path} model={payload_obj.get('model')} "
-                                f"tool_descriptions_filled={filled}"
-                            )
-                        if CACHE_WARM_CYCLES > 0 and self._session_id:
-                            lane_id = (self.headers.get(LANE_ID_HEADER) or "").strip()
-                            warm_key = cache_warm_key(self._session_id, payload_obj, lane_id)
-                            # 접속이 확실히 맺혀 있는 지금 찾는다 — 응답을 다 보낸 뒤면 클라이언트가 이미 닫았을 수 있다
-                            warm_pid = client_pid(self.server.server_port, self.client_address[1])
-                            if lane_id:
-                                _WARMER.lane_active(self._session_id, (self.headers.get(LANE_PARENT_HEADER) or "").strip())
-                            # 스트림으로 가는 턴만 담는다 — 비스트리밍 곁 호출(자동 모드 분류기)과 압축은 이어질 대화가 아니다
-                            warm_candidate = (upstream_stream and not compact_request
-                                              and cache_warm_candidate(self._session_id, payload_obj, len(body)))
-                            if warm_candidate and _WARMER.first_seen(warm_key, " ".join(_shape_marks(self.headers, payload_obj))):
-                                # 이 열쇠에서 처음 보는 갈래다 — 그 요청의 꼴을 한 줄 남긴다(요청이 져도 남는다)
-                                log(f"cache warm shape session={warm_label(self._session_id, warm_key)} bytes={len(body)} "
-                                    f"{conversation_shape(self.headers, payload_obj)}")
-                    if changed:
-                        body = _json_bytes(payload_obj)
+    def _plan_cache_warm(self, req: _Request, payload_obj: dict) -> None:
+        """이 요청이 쉬는 대화의 캐시 데우기에 담길 꼴인가를 정한다 — 열쇠 · 레인 · 클라이언트 PID · 담을 꼴인가."""
+        if not (CACHE_WARM_CYCLES > 0 and self._session_id):
+            return
+        req.lane_id = (self.headers.get(LANE_ID_HEADER) or "").strip()
+        req.warm_key = cache_warm_key(self._session_id, payload_obj, req.lane_id)
+        # 접속이 확실히 맺혀 있는 지금 찾는다 — 응답을 다 보낸 뒤면 클라이언트가 이미 닫았을 수 있다
+        req.warm_pid = client_pid(self.server.server_port, self.client_address[1])
+        if req.lane_id:
+            _WARMER.lane_active(self._session_id, (self.headers.get(LANE_PARENT_HEADER) or "").strip())
+        # 스트림으로 가는 턴만 담는다 — 비스트리밍 곁 호출(자동 모드 분류기)과 압축은 이어질 대화가 아니다
+        req.warm_candidate = (req.upstream_stream and not req.compact_request
+                              and cache_warm_candidate(self._session_id, payload_obj, len(req.body or b"")))
+        if req.warm_candidate and _WARMER.first_seen(req.warm_key, " ".join(_shape_marks(self.headers, payload_obj))):
+            # 이 열쇠에서 처음 보는 갈래다 — 그 요청의 꼴을 한 줄 남긴다(요청이 져도 남는다)
+            log(f"cache warm shape session={warm_label(self._session_id, req.warm_key)} bytes={len(req.body or b'')} "
+                f"{conversation_shape(self.headers, payload_obj)}")
 
+    # ── 상류 길 짓기와 부르기 ──────────────────────────────────────────────────────────
+    def _plan_upstream(self, req: _Request) -> None:
+        """상류로 보낼 머리와 경로를 짓는다 — 웹서치는 제미나이(또는 Responses) 경로로, 나머지는 받은 경로 그대로."""
+        parsed = req.parsed
         headers = {
             key: value
             for key, value in self.headers.items()
@@ -3386,10 +3389,11 @@ class ProxyHandler(BaseHTTPRequestHandler):
         }
         query = parsed.query
         headers = normalize_anthropic_auth(headers)
-        codex_fill = bool(web_search) and web_search.get("response") == "codex"
-        if web_search and not codex_fill:
+        web_search = req.web_search
+        req.codex_fill = bool(web_search) and web_search.get("response") == "codex"
+        if web_search and not req.codex_fill:
             headers = web_search_headers(headers)
-        if codex_fill:
+        if req.codex_fill:
             upstream_path = parsed.path.rstrip("/")[:-len("/alpha/search")] + "/responses"
             query = ""
         elif web_search:
@@ -3400,312 +3404,413 @@ class ProxyHandler(BaseHTTPRequestHandler):
             upstream_path = parsed.path
         if query:
             upstream_path += f"?{query}"
+        req.headers = headers
+        req.upstream_path = upstream_path
 
-        conn: http.client.HTTPConnection | None = None
-        response: http.client.HTTPResponse | None = None
-        upstream_status = 0
-        client_status = 0
-        outcome = "complete"
-        headers_sec = 0.0
-        provider = ("openai" if codex_fill else "gemini" if web_search
-                    else request_provider(parsed.path, model_name))
-        self._request_context += f" provider={provider} bytes={len(body or b'')}"
-        generation = is_generation_request(parsed.path)
-        if generation:
+    def _log_request(self, req: _Request) -> None:
+        """공급자 · 본문 크기를 요청 맥락에 싣고, 생성 호출이면 요청 줄을 남긴다."""
+        parsed = req.parsed
+        req.provider = ("openai" if req.codex_fill else "gemini" if req.web_search
+                        else request_provider(parsed.path, req.model_name))
+        self._request_context += f" provider={req.provider} bytes={len(req.body or b'')}"
+        req.generation = is_generation_request(parsed.path)
+        if req.generation:
             log(f"request {self.command} {parsed.path} {self._request_context}")
-        if warm_candidate:
-            _WARMER.touch(warm_key, started)
-        elif warm_key:
+
+    def _touch_cache_warm(self, req: _Request) -> None:
+        """캐시 데우기 목록을 이 요청에 맞춘다 — 담을 꼴이면 때를 새로 찍고, 꼴이 아니게 된 대화는 옛 몸을 버린다."""
+        if req.warm_candidate:
+            _WARMER.touch(req.warm_key, req.started)
+        elif req.warm_key:
             # 같은 대화가 데울 꼴이 아니게 됐다(압축 · 작은 몸 · 생각 예산 · 비스트리밍) — 옛 몸을 계속 보낼 까닭이 없다
-            _WARMER.forget(warm_key)
+            _WARMER.forget(req.warm_key)
+
+    def _call_upstream(self, req: _Request) -> bool:
+        """상류에 요청을 보내 응답 머리를 받는다 — 받았으면 True. 못 받아 이미 클라이언트에 답했으면 False.
+
+        클라이언트가 끊으면 `_ClientDisconnected` 가 그대로 오른다(부르는 쪽이 취소로 센다).
+        """
+        web_search = req.web_search
+        self._upstream_started = time.monotonic()
         try:
-            self._upstream_started = time.monotonic()
-            try:
-                response, conn = self._write_classifier_checked(upstream_path, body, headers) if (
-                    self._classifier and not upstream_stream and CLASSIFIER_HEAD_WAIT_SEC > 0) else self._write_upstream(
-                    self.command, upstream_path, body, headers,
-                    timeout=WEB_SEARCH_TIMEOUT if web_search else None,
-                    # 게이트웨이의 실행 시한은 스트림 경로에만 문다 — 압축의 비스트리밍 길(300초까지)은 머리를 그대로 기다린다
-                    head_wait=HEAD_WAIT_LIMIT_SEC if (upstream_stream and HEAD_WAIT_LIMIT_SEC > 0) else None,
-                )
-            except _ClientDisconnected:
-                raise
-            except _HeadTimeout:
-                # 머리 기다림 한도를 넘긴 요청이다(결정 0297) — 게이트웨이 절단과 같은 꼴(500 · api_error)로 내어 클라이언트가 다시 보내게 한다.
-                # 프록시는 다시 보내지 않는다(결정 0202). 게이트웨이의 시한 근방 절단과 섞이지 않게 head_cuts 로 센다
-                outcome = "head_cut"
-                client_status = 500
-                _count_head_cut()
-                waited = time.monotonic() - self._upstream_started
-                if self._classifier and not upstream_stream:
-                    limit = (f"classifier head limit {CLASSIFIER_HEAD_WAIT_SEC:g}s x {CLASSIFIER_HEAD_RETRIES + 1} tries")
-                    said = (f"Proxy: the gateway sent no response header to the auto mode classifier within "
-                            f"{CLASSIFIER_HEAD_WAIT_SEC:g}s on {CLASSIFIER_HEAD_RETRIES + 1} tries; the request was abandoned.")
-                else:
-                    limit = f"head wait limit {HEAD_WAIT_LIMIT_SEC:g}s"
-                    said = (f"Proxy: the gateway sent no response header within {HEAD_WAIT_LIMIT_SEC:g}s "
-                            f"(the proxy's head wait limit); the request was abandoned.")
-                log(f"execution cut {self.command} {parsed.path} upstream={waited:.1f}s "
-                    f"no response header ({limit} · proxy answered 500) {self._request_context}")
-                self._send_json(500, {"type": "error", "error": {"type": "api_error", "message": said}}, keep_alive=False)
-                return
-            except Exception as error:
-                outcome = "upstream_error"
-                log(f"{self.command} {parsed.path} -> upstream unreachable: {error} {self._request_context}")
-                if web_search:
-                    # 웹서치는 502 대신 검색 오류 칸으로 답한다 — 502 면 CLI 가 다시 보내며 시한만큼 또 묶인다
-                    outcome = "web_search_failed"
-                    client_status = 200
-                    _count_web_search(False)
-                    self._send_web_search(web_search, codex_web_search_error() if codex_fill else
-                                          web_search_error_message(str(web_search["query"]),
-                                                                   str(web_search["model"])))
-                    return
-                client_status = 502
-                # 이 요청 뒤에 연결을 닫으므로(close_connection) keep-alive 를 약속하지 않는다
-                self._send_json(
-                    502, {"type": "error", "error": {"message": str(error)}}, keep_alive=False
-                )
-                return
-
-            headers_sec = time.monotonic() - self._upstream_started
-            self._gw_request_id = response.getheader(GATEWAY_REQUEST_ID_HEADER) or ""
-            # 시한 판정은 경과를 아는 finally 에서 한다 — 여기서는 상태만 넘겨 둔다
-            upstream_status = response.status
-            client_status = upstream_status
-            if response.status >= 400:
-                log(f"{self.command} {parsed.path} -> HTTP {response.status} {self._request_context}{self._gw()}")
-            spend_limit = False
-            if (response.status == 429 and not web_search and response.length is not None
-                    and response.length <= ERROR_BODY_LOG_BYTES):
-                # 짧은 429 본문만 미리 읽어 문구를 본다 — 길이를 모르거나 긴 본문은 손대지 않고 그대로 중계한다
-                try:
-                    raw = response.read()
-                except (OSError, http.client.HTTPException) as error:
-                    outcome = "upstream_error"
-                    client_status = 502
-                    log(f"{self.command} {parsed.path} -> 429 body unreadable: {error!r} {self._request_context}{self._gw()}")
-                    self._send_json(502, {"type": "error", "error": {
-                        "type": "api_error", "message": "Proxy could not read the gateway's 429 response; please retry."}},
-                        keep_alive=False)
-                    return
-                spend_limit = is_spend_limit(raw)
-                if spend_limit:
-                    _count_spend_limit()
-                    self._request_context += " spend_limit"
-                response = _BufferedResponse(response, raw)
-
-            if web_search:
-                # 상류가 지거나 꼴이 어긋나도 4xx · 5xx 로 넘기지 않고 검색 오류 칸으로 답한다 — 그래야 대화가 안 깨진다.
-                message: dict | None = None
-                error_code = "unavailable"
-                try:
-                    raw = response.read()
-                    if response.status < 400 and codex_fill:
-                        message = responses_web_search_to_codex(raw)
-                    elif response.status < 400:
-                        message = gemini_grounding_to_anthropic(
-                            raw, str(web_search["query"]), str(web_search["model"]), dict(web_search["tool"]))
-                    else:
-                        error_code = web_search_error_code(response.status)
-                        log(f"web search fill: upstream HTTP {response.status} "
-                            f"body={raw[:400]!r} {self._request_context}{self._gw()}")
-                except (OSError, http.client.HTTPException, ValueError, TypeError, AttributeError,
-                        KeyError, IndexError) as error:
-                    log(f"web search fill: Gemini answer unreadable: {error!r} {self._request_context}{self._gw()}")
-                if message is None:
-                    _count_web_search(False)
-                    outcome = "web_search_failed"
-                    message = (codex_web_search_error(error_code) if codex_fill else
-                               web_search_error_message(str(web_search["query"]), str(web_search["model"]), error_code))
-                else:
-                    sources = (len(message.get("results") or []) if codex_fill
-                               else len(message["content"][1]["content"]))
-                    _count_web_search(True, empty=sources == 0)
-                    self._request_context += f" sources={sources}"
-                client_status = 200
-                self._send_web_search(web_search, message)
-                return
-
-            # ⚠ 3xx 는 따라가지 않고 그대로 중계한다 — 따라가면 Authorization 을 Location 의 호스트로 다시 보낸다.
-
-            content_type = (response.getheader("Content-Type") or "").lower()
-            if claude_unstream and 200 <= response.status < 300 and not content_type.startswith("text/event-stream"):
-                # 머리가 오기 전에는 SSE 200 을 미리 안 보낸다 — 진짜 HTTP 오류를 지키려고. 그동안은 설치기가 심는 클라이언트
-                # 유휴 시한(10분)이 든다. 실패는 SSE 오류로 내고, 성공한 도구 호출이나 message_stop 을 지어내지 않는다.
-                self.send_response(200)
-                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-                self.send_header("Transfer-Encoding", "chunked")
-                self.send_header("Connection", "close")
-                self.end_headers()
-                self._chunked_out = True
-                try:
-                    raw = bytearray()
-                    for chunk in self._read_chunks(response, KEEPALIVE_SEC):
-                        raw.extend(chunk)
-                        if len(raw) > MAX_UNSTREAM_BYTES:
-                            raise ValueError("Nonstream response exceeds buffer limit")
-                    if response.length not in (None, 0):
-                        raise ValueError("Truncated nonstream response")
-                    message = json.loads(raw)
-                    if self._model_echo is not None and message.get("model") == self._model_echo[0]:
-                        message["model"] = self._model_echo[1]
-                    if fill_cache_creation(message.get("usage")):
-                        _count_cache_ttl_filled()
-                    events = anthropic_message_events(message, allow_tools=False)
-                    for event in events:
-                        self._emit(event)
-                    seen: dict = {}
-                    merge_usage(seen, message.get("usage"))
-                    self._request_context += (f" output_tokens={message['usage'].get('output_tokens', 'unknown')}"
-                                              f" stop_reason={message['stop_reason']} {usage_text(seen)}")
-                    if message["stop_reason"] == "max_tokens":
-                        _count_max_tokens_hit(compact_request)
-                        log(f"reached max_tokens {self._request_context}{self._gw()}")
-                except (_UpstreamReadError, ValueError, TypeError):
-                    outcome = "stream_error"
-                    _count_stream_error()
-                    self._emit(b"event: error\ndata: " + _json_bytes({"type": "error", "error": {
-                        "type": "api_error", "message": "Proxy could not convert a complete Anthropic response; no tool calls were emitted."
-                    }}) + b"\n\n")
-                self.wfile.write(b"0\r\n\r\n")
-                self.wfile.flush()
-                return
-            # Gemini(`/v1beta`) 스트림은 바이트 그대로 옮긴다 — keepalive 주석 · 끝 이벤트 확인은 Anthropic · OpenAI 스트림의 것이고,
-            # Gemini 파서가 주석 줄을 받는지는 안 쟀다.
-            is_sse = content_type.startswith("text/event-stream") and not upstream_path.startswith(GEMINI_PREFIX)
-            protocol = ""
-            if is_sse and response.status < 400:
-                route = parsed.path.rstrip("/")
-                if route.endswith("/v1/messages"):
-                    protocol = "anthropic"
-                elif route.endswith("/v1/responses"):
-                    protocol = "responses"
-
-            self.send_response(response.status)
-            for key, value in response.headers.items():
-                # date/server 는 send_response 가 이미 보냈다 — 중복 방지
-                if key.lower() in HOP_BY_HOP or key.lower() in {
-                    "content-length",
-                    "date",
-                    "server",
-                } or (spend_limit and key.lower() == SHOULD_RETRY_HEADER):
-                    continue
-                self.send_header(key, value)
-            if spend_limit:
-                # 월 비용 한도는 그 달 안에 안 풀린다 — SDK 가 429 를 다시 보내며 사용자를 몇 분씩 묶지 않게 한다
-                self.send_header(SHOULD_RETRY_HEADER, "false")
-            # 본문 길이를 클라이언트가 알 수 있게 한다: 업스트림 길이를 그대로 쓰거나(본문을 바꾸지 않을 때),
-            # chunked 로 다시 싼다. 그래야 업스트림이 도중에 끊긴 응답을 클라이언트가 잘린 것으로 안다.
-            no_body = (
-                self.command == "HEAD"
-                or response.status in (204, 304)
-                or 100 <= response.status < 200
+            req.response, req.conn = self._write_classifier_checked(req.upstream_path, req.body, req.headers) if (
+                self._classifier and not req.upstream_stream and CLASSIFIER_HEAD_WAIT_SEC > 0) else self._write_upstream(
+                self.command, req.upstream_path, req.body, req.headers,
+                timeout=WEB_SEARCH_TIMEOUT if web_search else None,
+                # 게이트웨이의 실행 시한은 스트림 경로에만 문다 — 압축의 비스트리밍 길(300초까지)은 머리를 그대로 기다린다
+                head_wait=HEAD_WAIT_LIMIT_SEC if (req.upstream_stream and HEAD_WAIT_LIMIT_SEC > 0) else None,
             )
-            upstream_length = response.getheader("Content-Length")
-            self._chunked_out = False
-            if no_body:
-                pass
-            elif (upstream_length is not None and not is_sse and not getattr(response, "chunked", False)
-                  and self._model_echo is None and not isinstance(response, _BufferedResponse)):
-                # 읽어 둔 본문은 되돌린 태그로 길이가 바뀌었을 수 있다 — 그 판은 아래 chunked 로 싼다
-                # 응답 이름을 되돌리면 길이가 바뀔 수 있다(날짜 꼬리를 뗀 이름) — 그 판은 아래 chunked 로 싼다
-                # chunked 와 Content-Length 를 함께 보낸 업스트림은 http.client 가 chunked 로 읽는다 — 그 길이는 틀린 값이다
-                self.send_header("Content-Length", upstream_length)
-            else:
-                self.send_header("Transfer-Encoding", "chunked")
-                self._chunked_out = True
-            self.send_header("Connection", "close")
-            self.end_headers()
+        except _ClientDisconnected:
+            raise
+        except _HeadTimeout:
+            self._answer_head_cut(req)
+            return False
+        except Exception as error:
+            self._answer_unreachable(req, error)
+            return False
+        return True
 
-            if no_body:
-                fully_read = True
-                try:
-                    response.read()
-                except (OSError, http.client.HTTPException):
-                    fully_read = False
+    def _answer_unreachable(self, req: _Request, error: Exception) -> None:
+        """상류에 못 닿았다 — 웹서치는 검색 오류 칸(200)으로, 나머지는 502 로 답한다."""
+        req.outcome = "upstream_error"
+        log(f"{self.command} {req.parsed.path} -> upstream unreachable: {error} {self._request_context}")
+        web_search = req.web_search
+        if web_search:
+            # 웹서치는 502 대신 검색 오류 칸으로 답한다 — 502 면 CLI 가 다시 보내며 시한만큼 또 묶인다
+            req.outcome = "web_search_failed"
+            req.client_status = 200
+            _count("web_search_failed")
+            self._send_web_search(web_search, codex_web_search_error() if req.codex_fill else
+                                  web_search_error_message(str(web_search["query"]), str(web_search["model"])))
+            return
+        req.client_status = 502
+        # 이 요청 뒤에 연결을 닫으므로(close_connection) keep-alive 를 약속하지 않는다
+        self._send_json(
+            502, {"type": "error", "error": {"message": str(error)}}, keep_alive=False
+        )
+
+    def _answer_head_cut(self, req: _Request) -> None:
+        """머리 기다림 한도를 넘긴 요청이다 — 게이트웨이 절단과 같은 꼴(500 · api_error)로 내어 클라이언트가 다시 보내게 한다.
+
+        프록시는 다시 보내지 않는다. 게이트웨이의 시한 근방 절단과 섞이지 않게 head_cuts 로 센다.
+        """
+        req.outcome = "head_cut"
+        req.client_status = 500
+        _count("head_cuts")
+        waited = time.monotonic() - self._upstream_started
+        if self._classifier and not req.upstream_stream:
+            limit = (f"classifier head limit {CLASSIFIER_HEAD_WAIT_SEC:g}s x {CLASSIFIER_HEAD_RETRIES + 1} tries")
+            said = (f"Proxy: the gateway sent no response header to the auto mode classifier within "
+                    f"{CLASSIFIER_HEAD_WAIT_SEC:g}s on {CLASSIFIER_HEAD_RETRIES + 1} tries; the request was abandoned.")
+        else:
+            limit = f"head wait limit {HEAD_WAIT_LIMIT_SEC:g}s"
+            said = (f"Proxy: the gateway sent no response header within {HEAD_WAIT_LIMIT_SEC:g}s "
+                    f"(the proxy's head wait limit); the request was abandoned.")
+        log(f"execution cut {self.command} {req.parsed.path} upstream={waited:.1f}s "
+            f"no response header ({limit} · proxy answered 500) {self._request_context}")
+        self._send_json(500, {"type": "error", "error": {"type": "api_error", "message": said}}, keep_alive=False)
+
+    # ── 상류 응답을 클라이언트로 ───────────────────────────────────────────────────────
+    def _answer_upstream(self, req: _Request) -> None:
+        """받은 응답 머리에서 시작해 클라이언트에 답을 끝낸다 — 월 한도 429 · 웹서치 메움 · 압축의 비스트리밍 답 · 그대로 중계 중 하나."""
+        self._take_response_head(req)
+        if not self._screen_spend_limit(req):
+            return
+        if req.web_search:
+            self._answer_web_search(req)
+            return
+        # ⚠ 3xx 는 따라가지 않고 그대로 중계한다 — 따라가면 Authorization 을 Location 의 호스트로 다시 보낸다.
+        content_type = (req.response.getheader("Content-Type") or "").lower()
+        if req.claude_unstream and 200 <= req.response.status < 300 and not content_type.startswith("text/event-stream"):
+            self._answer_unstream_as_sse(req)
+            return
+        self._relay_response(req, content_type)
+
+    def _take_response_head(self, req: _Request) -> None:
+        """응답 머리에서 상태 · 머리까지 걸린 시간 · 게이트웨이 요청 번호를 받아 적는다."""
+        response = req.response
+        req.headers_sec = time.monotonic() - self._upstream_started
+        self._gw_request_id = response.getheader(GATEWAY_REQUEST_ID_HEADER) or ""
+        # 시한 판정은 경과를 아는 끝 정리에서 한다 — 여기서는 상태만 넘겨 둔다
+        req.upstream_status = response.status
+        req.client_status = req.upstream_status
+        if response.status >= 400:
+            log(f"{self.command} {req.parsed.path} -> HTTP {response.status} {self._request_context}{self._gw()}")
+
+    def _screen_spend_limit(self, req: _Request) -> bool:
+        """게이트웨이의 월 비용 한도 429 를 알아본다 — 알아보면 `req.spend_limit` 을 세운다. 본문을 못 읽어 이미 502 로 답했으면 False."""
+        response = req.response
+        if not (response.status == 429 and not req.web_search and response.length is not None
+                and response.length <= ERROR_BODY_LOG_BYTES):
+            return True
+        # 짧은 429 본문만 미리 읽어 문구를 본다 — 길이를 모르거나 긴 본문은 손대지 않고 그대로 중계한다
+        try:
+            raw = response.read()
+        except (OSError, http.client.HTTPException) as error:
+            req.outcome = "upstream_error"
+            req.client_status = 502
+            log(f"{self.command} {req.parsed.path} -> 429 body unreadable: {error!r} {self._request_context}{self._gw()}")
+            self._send_json(502, {"type": "error", "error": {
+                "type": "api_error", "message": "Proxy could not read the gateway's 429 response; please retry."}},
+                keep_alive=False)
+            return False
+        req.spend_limit = is_spend_limit(raw)
+        if req.spend_limit:
+            _count("spend_limit_hits")
+            self._request_context += " spend_limit"
+        req.response = _BufferedResponse(response, raw)
+        return True
+
+    def _answer_web_search(self, req: _Request) -> None:
+        """웹서치 메움의 답 — 상류가 지거나 꼴이 어긋나도 4xx · 5xx 로 넘기지 않고 검색 오류 칸으로 답한다(그래야 대화가 안 깨진다)."""
+        response, web_search, codex_fill = req.response, req.web_search, req.codex_fill
+        message: dict | None = None
+        error_code = "unavailable"
+        try:
+            raw = response.read()
+            if response.status < 400 and codex_fill:
+                message = responses_web_search_to_codex(raw)
+            elif response.status < 400:
+                message = gemini_grounding_to_anthropic(
+                    raw, str(web_search["query"]), str(web_search["model"]), dict(web_search["tool"]))
             else:
-                # Anthropic · OpenAI 스트림에만 주석을 흘린다(위 `is_sse`).
-                keepalive_interval = KEEPALIVE_SEC if (is_sse and response.status < 400 and KEEPALIVE_SEC > 0) else 0.0
-                fully_read = self._relay_stream(
-                    response,
-                    sse=is_sse,
-                    keepalive_interval=keepalive_interval,
-                    protocol=protocol,
-                )
-            if self._stream_outcome != "complete":
-                outcome = self._stream_outcome
-            elif not fully_read:
-                outcome = "incomplete"
-            elif upstream_status >= 400:
-                # 오류 본문을 끝까지 옮긴 것은 전송이 끝난 것일 뿐 모델이 답한 것이 아니다 — `complete` 로 세면 실패가 성공에 섞인다
-                outcome = "http_error"
-        except (_ClientDisconnected, BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-            # 클라이언트가 응답을 받기 전에 끊었다(취소 · 시간 초과) — 조용히 끝낸다.
-            outcome = "client_cancelled"
-            _count_client_cancelled()
-        finally:
-            _UPSTREAM.close(conn)
-            self.close_connection = True
-            if warm_candidate:
-                if outcome == "complete" and upstream_status == 200:
-                    runner = bool((self.headers.get(RUNNER_HEADER) or "").strip())
-                    hold = cache_warm_holds(lane_id, self._stop_reason, self._tool_names, runner)
-                    _WARMER.remember(warm_key, self._session_id, upstream_path, headers, body, started,
-                                     self._message_id, hold, lane_id, warm_pid)
-                    if not hold:
-                        log(f"cache warm skip session={warm_label(self._session_id, warm_key)} "
-                            f"{'lane' if lane_id else 'runner'} stopped "
-                            f"stop_reason={self._stop_reason or 'none'} id={self._message_id or '-'}")
-                elif outcome != "client_cancelled":
-                    # 진 요청의 몸은 게이트웨이가 못 받는 꼴일 수 있다 — 다음 성공이 다시 담는다. 사람이 끊은 판은 앞 몸을 둔다
-                    _WARMER.forget(warm_key)
-            elapsed = time.monotonic() - started
-            upstream_sec = time.monotonic() - self._upstream_started if self._upstream_started else 0.0
-            # 로컬 대기는 빼고, 시한을 넘긴 5xx 만 게이트웨이 시간 초과 후보로 센다.
-            # SSE error 프레임 판은 _relay_stream 이 이미 stream_errors 로 세므로 여기서 겹치지 않는다.
-            if (upstream_status >= 500 or outcome in ("stream_error", "stream_incomplete")) and at_execution_limit(upstream_sec):
-                cut_300 = upstream_sec >= NONSTREAM_LIMIT_SEC - EXECUTION_LIMIT_MARGIN_SEC
-                _count_execution_cut(nonstream=cut_300)
-                log(
-                    f"execution cut {self.command} {parsed.path} upstream={upstream_sec:.1f}s "
-                    f"HTTP {upstream_status} (possible gateway timeout; limit "
-                    f"~{NONSTREAM_LIMIT_SEC if cut_300 else EXECUTION_LIMIT_SEC:g}s) {self._request_context}{self._gw()}"
-                )
-            error_fields = ""
-            if self._error_copy is not None:
-                error_fields = " " + upstream_error_summary(
-                    (response.getheader("Content-Type") or "") if response is not None else "",
-                    bytes(self._error_copy), self._error_copy_truncated)
-            # 같은 모델의 생성 요청이 잇달아 지면 몇 번째인가를 싣고, 다음 성공에 그 판을 닫는다. 사람이 끊은 판 · 요청 탓의 4xx 는
-            # 게이트웨이가 섰나와 무관해 판을 안 건드린다 — 408 · 429 는 요청 탓이 아니라 시한 · 수용량이라 실패로 센다
-            run_key = f"{provider} {model_name or '?'}"
-            run_field = recovered = ""
-            request_side = 400 <= upstream_status < 500 and upstream_status not in (408, 429)
-            if generation and not web_search and outcome != "client_cancelled" and not request_side:
-                if (upstream_status >= 500 or upstream_status in (408, 429)
-                        or outcome in ("head_cut", "upstream_error", "stream_error", "stream_incomplete", "incomplete")):
-                    run_field = f" failures_in_row={_FAILURE_RUNS.failed(run_key, self._gw_request_id)}"
-                elif outcome in ("complete", "stream_unverified") and 200 <= upstream_status < 300:
-                    # 끝 이벤트가 검사 한도를 넘어 확인만 못 한 2xx 도 게이트웨이가 답한 판이다
-                    recovered = _FAILURE_RUNS.recovered(run_key)
-            if generation or outcome != "complete":
-                log(f"complete {self.command} {parsed.path} HTTP {client_status} result={outcome} "
-                    f"headers={headers_sec:.3f}s upstream={upstream_sec:.3f}s "
-                    f"total={elapsed:.3f}s{run_field}{error_fields} {self._request_context}{self._gw()}")
-            if recovered:
-                log(f"recovered {self.command} {parsed.path} model={model_name or '?'} provider={provider} "
-                    f"{recovered}{self._gw()}")
-            if (self._session_id and response is None and outcome in ("client_cancelled", "head_cut")
-                    and upstream_sec >= STALL_NOTE_MIN_SEC):
-                how = (f"프록시가 머리 기다림 한도({HEAD_WAIT_LIMIT_SEC:g}초)에서 500 으로 끊었고, Claude Code 는 그 요청을 다시 보낸다"
-                       if outcome == "head_cut" else "클라이언트 쪽에서 끊겼다(사람의 ESC 또는 CLI 의 시한) — 그 판의 답은 안 왔다")
-                note_stall(self._session_id, (
-                    f"프록시 기록 {time.strftime('%H:%M:%S')} — 이 세션의 요청 하나(모델 {model_name or '?'})가 게이트웨이에서 "
-                    f"{upstream_sec:.0f}초 동안 응답 머리(첫 바이트) 없이 섰다가 {how}."))
-            if elapsed >= SLOW_REQUEST_SEC and parsed.path != "/health":
-                _count_slow()
-                log(f"slow {self.command} {parsed.path} {elapsed:.1f}s{self._gw()}")
+                error_code = web_search_error_code(response.status)
+                log(f"web search fill: upstream HTTP {response.status} "
+                    f"body={raw[:400]!r} {self._request_context}{self._gw()}")
+        except (OSError, http.client.HTTPException, ValueError, TypeError, AttributeError,
+                KeyError, IndexError) as error:
+            log(f"web search fill: Gemini answer unreadable: {error!r} {self._request_context}{self._gw()}")
+        if message is None:
+            _count("web_search_failed")
+            req.outcome = "web_search_failed"
+            message = (codex_web_search_error(error_code) if codex_fill else
+                       web_search_error_message(str(web_search["query"]), str(web_search["model"]), error_code))
+        else:
+            sources = (len(message.get("results") or []) if codex_fill
+                       else len(message["content"][1]["content"]))
+            _count("web_search_filled")
+            if sources == 0:
+                _count("web_search_empty")
+            self._request_context += f" sources={sources}"
+        req.client_status = 200
+        self._send_web_search(web_search, message)
+
+    def _answer_unstream_as_sse(self, req: _Request) -> None:
+        """비스트리밍으로 받은 압축 답을 클라이언트가 읽는 SSE 로 지어 보낸다.
+
+        머리가 오기 전에는 SSE 200 을 미리 안 보낸다 — 진짜 HTTP 오류를 지키려고. 그동안은 설치기가 심는 클라이언트 유휴 시한(10분)이
+        든다. 실패는 SSE 오류로 내고, 성공한 도구 호출이나 message_stop 을 지어내지 않는다.
+        """
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self._chunked_out = True
+        try:
+            self._emit_unstream_answer(req)
+        except (_UpstreamReadError, ValueError, TypeError):
+            req.outcome = "stream_error"
+            _count("stream_errors")
+            self._emit(b"event: error\ndata: " + _json_bytes({"type": "error", "error": {
+                "type": "api_error", "message": "Proxy could not convert a complete Anthropic response; no tool calls were emitted."
+            }}) + b"\n\n")
+        self.wfile.write(b"0\r\n\r\n")
+        self.wfile.flush()
+
+    def _emit_unstream_answer(self, req: _Request) -> None:
+        """비스트리밍 본문을 다 읽어 그 메시지를 SSE 이벤트로 내보낸다 — 못 읽거나 꼴이 어긋나면 ValueError(부르는 쪽이 오류 이벤트로 답한다)."""
+        response = req.response
+        raw = bytearray()
+        for chunk in self._read_chunks(response, KEEPALIVE_SEC):
+            raw.extend(chunk)
+            if len(raw) > MAX_UNSTREAM_BYTES:
+                raise ValueError("Nonstream response exceeds buffer limit")
+        if response.length not in (None, 0):
+            raise ValueError("Truncated nonstream response")
+        message = json.loads(raw)
+        if self._model_echo is not None and message.get("model") == self._model_echo[0]:
+            message["model"] = self._model_echo[1]
+        if fill_cache_creation(message.get("usage")):
+            _count("cache_ttl_filled")
+        events = anthropic_message_events(message, allow_tools=False)
+        for event in events:
+            self._emit(event)
+        seen: dict = {}
+        merge_usage(seen, message.get("usage"))
+        self._request_context += (f" output_tokens={message['usage'].get('output_tokens', 'unknown')}"
+                                  f" stop_reason={message['stop_reason']} {usage_text(seen)}")
+        if message["stop_reason"] == "max_tokens":
+            self._note_max_tokens(req.compact_request)
+
+    def _relay_response(self, req: _Request, content_type: str) -> None:
+        """상류 응답을 머리 · 본문째 그대로 중계하고 결말(`req.outcome`)을 정한다.
+
+        받는 것: ``self.command``(HEAD 면 본문이 없다) · ``KEEPALIVE_SEC``."""
+        response = req.response
+        is_sse, protocol = self._stream_kind(req, content_type)
+        no_body = self.command == "HEAD" or response.status in (204, 304) or 100 <= response.status < 200
+        self._send_relayed_head(req, is_sse=is_sse, no_body=no_body)
+        if no_body:
+            fully_read = self._drain_no_body(response)
+        else:
+            # Anthropic · OpenAI 스트림에만 주석을 흘린다(위 `is_sse`).
+            keepalive_interval = KEEPALIVE_SEC if (is_sse and response.status < 400 and KEEPALIVE_SEC > 0) else 0.0
+            fully_read = self._relay_stream(
+                response,
+                sse=is_sse,
+                keepalive_interval=keepalive_interval,
+                protocol=protocol,
+                compact=req.compact_request,
+            )
+        req.outcome = self._relay_outcome(req, fully_read)
+
+    @staticmethod
+    def _drain_no_body(response: http.client.HTTPResponse) -> bool:
+        """본문이 없는 응답(HEAD · 1xx · 204 · 304)의 남은 바이트를 비운다 — 다 비웠으면 True."""
+        try:
+            response.read()
+        except (OSError, http.client.HTTPException):
+            return False
+        return True
+
+    def _relay_outcome(self, req: _Request, fully_read: bool) -> str:
+        """그대로 중계한 판의 결말 — 스트림이 적은 결말(``self._stream_outcome``)이 먼저고, 덜 읽었으면 incomplete,
+        오류 본문이면 http_error, 그 밖에는 ``req.outcome`` 그대로."""
+        if self._stream_outcome != "complete":
+            return self._stream_outcome
+        if not fully_read:
+            return "incomplete"
+        if req.upstream_status >= 400:
+            # 오류 본문을 끝까지 옮긴 것은 전송이 끝난 것일 뿐 모델이 답한 것이 아니다 — `complete` 로 세면 실패가 성공에 섞인다
+            return "http_error"
+        return req.outcome
+
+    @staticmethod
+    def _stream_kind(req: _Request, content_type: str) -> tuple[bool, str]:
+        """(SSE 로 옮기나, 끝 이벤트를 확인할 프로토콜). Gemini(`/v1beta`) 스트림은 바이트 그대로 옮긴다 — keepalive 주석 · 끝 이벤트 확인은
+        Anthropic · OpenAI 스트림의 것이고, Gemini 파서가 주석 줄을 받는지는 안 쟀다."""
+        is_sse = content_type.startswith("text/event-stream") and not req.upstream_path.startswith(GEMINI_PREFIX)
+        if not is_sse or req.response.status >= 400:
+            return is_sse, ""
+        path = req.parsed.path.rstrip("/")
+        if path.endswith("/v1/messages"):
+            return is_sse, "anthropic"
+        if path.endswith("/v1/responses"):
+            return is_sse, "responses"
+        return is_sse, ""
+
+    def _send_relayed_head(self, req: _Request, *, is_sse: bool, no_body: bool) -> None:
+        """상류의 상태와 머리를 클라이언트로 옮기고 본문 길이를 밝힌다."""
+        response = req.response
+        self.send_response(response.status)
+        for key, value in response.headers.items():
+            # date/server 는 send_response 가 이미 보냈다 — 중복 방지
+            if key.lower() in HOP_BY_HOP or key.lower() in {
+                "content-length",
+                "date",
+                "server",
+            } or (req.spend_limit and key.lower() == SHOULD_RETRY_HEADER):
+                continue
+            self.send_header(key, value)
+        if req.spend_limit:
+            # 월 비용 한도는 그 달 안에 안 풀린다 — SDK 가 429 를 다시 보내며 사용자를 몇 분씩 묶지 않게 한다
+            self.send_header(SHOULD_RETRY_HEADER, "false")
+        # 본문 길이를 클라이언트가 알 수 있게 한다: 업스트림 길이를 그대로 쓰거나(본문을 바꾸지 않을 때),
+        # chunked 로 다시 싼다. 그래야 업스트림이 도중에 끊긴 응답을 클라이언트가 잘린 것으로 안다.
+        upstream_length = response.getheader("Content-Length")
+        if no_body:
+            pass
+        elif (upstream_length is not None and not is_sse and not getattr(response, "chunked", False)
+              and self._model_echo is None and not isinstance(response, _BufferedResponse)):
+            # 읽어 둔 본문은 되돌린 태그로 길이가 바뀌었을 수 있다 — 그 판은 아래 chunked 로 싼다
+            # 응답 이름을 되돌리면 길이가 바뀔 수 있다(날짜 꼬리를 뗀 이름) — 그 판은 아래 chunked 로 싼다
+            # chunked 와 Content-Length 를 함께 보낸 업스트림은 http.client 가 chunked 로 읽는다 — 그 길이는 틀린 값이다
+            self.send_header("Content-Length", upstream_length)
+        else:
+            self.send_header("Transfer-Encoding", "chunked")
+            self._chunked_out = True
+        self.send_header("Connection", "close")
+        self.end_headers()
+
+    # ── 끝 정리 ──────────────────────────────────────────────────────────────────────
+    def _finish_request(self, req: _Request) -> None:
+        """답을 어떻게 끝냈든 도는 끝 정리 — 상류 연결 닫기 · 데우기 목록 · 시한 근방 절단 세기 · `complete` 줄 · 멈춤 알림 · `slow` 줄."""
+        _UPSTREAM.close(req.conn)
+        self.close_connection = True
+        self._settle_cache_warm(req)
+        elapsed = time.monotonic() - req.started
+        upstream_sec = time.monotonic() - self._upstream_started if self._upstream_started else 0.0
+        self._count_gateway_cut(req, upstream_sec)
+        self._log_completion(req, elapsed, upstream_sec)
+        self._note_head_stall(req, upstream_sec)
+        self._note_slow(req, elapsed)
+
+    def _note_slow(self, req: _Request, elapsed: float) -> None:
+        """`SLOW_REQUEST_SEC` 를 넘긴 요청은 세고 한 줄 남긴다."""
+        if elapsed >= SLOW_REQUEST_SEC and req.parsed.path != "/health":
+            _count("slow_requests")
+            log(f"slow {self.command} {req.parsed.path} {elapsed:.1f}s{self._gw()}")
+
+    def _settle_cache_warm(self, req: _Request) -> None:
+        """이 요청이 끝난 뒤 그 대화를 데울 목록에 담거나 뺀다."""
+        if not req.warm_candidate:
+            return
+        if req.outcome == "complete" and req.upstream_status == 200:
+            runner = bool((self.headers.get(RUNNER_HEADER) or "").strip())
+            hold = cache_warm_holds(req.lane_id, self._stop_reason, self._tool_names, runner)
+            _WARMER.remember(req.warm_key, self._session_id, req.upstream_path, req.headers, req.body, req.started,
+                             self._message_id, hold, req.lane_id, req.warm_pid)
+            if not hold:
+                log(f"cache warm skip session={warm_label(self._session_id, req.warm_key)} "
+                    f"{'lane' if req.lane_id else 'runner'} stopped "
+                    f"stop_reason={self._stop_reason or 'none'} id={self._message_id or '-'}")
+        elif req.outcome != "client_cancelled":
+            # 진 요청의 몸은 게이트웨이가 못 받는 꼴일 수 있다 — 다음 성공이 다시 담는다. 사람이 끊은 판은 앞 몸을 둔다
+            _WARMER.forget(req.warm_key)
+
+    def _count_gateway_cut(self, req: _Request, upstream_sec: float) -> None:
+        """시한을 넘긴 5xx(또는 끝 이벤트 없이 끊긴 스트림)를 게이트웨이 시간 초과 후보로 센다 — 로컬 대기는 뺀다.
+
+        SSE error 프레임 판은 `_relay_stream` 이 이미 stream_errors 로 세므로 여기서 겹치지 않는다.
+        """
+        if not ((req.upstream_status >= 500 or req.outcome in ("stream_error", "stream_incomplete"))
+                and at_execution_limit(upstream_sec)):
+            return
+        cut_300 = upstream_sec >= NONSTREAM_LIMIT_SEC - EXECUTION_LIMIT_MARGIN_SEC
+        _count("execution_cuts")
+        if cut_300:
+            _count("execution_cuts_300")
+        log(
+            f"execution cut {self.command} {req.parsed.path} upstream={upstream_sec:.1f}s "
+            f"HTTP {req.upstream_status} (possible gateway timeout; limit "
+            f"~{NONSTREAM_LIMIT_SEC if cut_300 else EXECUTION_LIMIT_SEC:g}s) {self._request_context}{self._gw()}"
+        )
+
+    def _log_completion(self, req: _Request, elapsed: float, upstream_sec: float) -> None:
+        """`complete` 줄 — 오류 칸 · 연속 실패 판 · 복구 줄까지."""
+        parsed, outcome = req.parsed, req.outcome
+        error_fields = ""
+        if self._error_copy is not None:
+            error_fields = " " + upstream_error_summary(
+                (req.response.getheader("Content-Type") or "") if req.response is not None else "",
+                bytes(self._error_copy), self._error_copy_truncated)
+        run_field, recovered = self._track_failure_run(req)
+        if req.generation or outcome != "complete":
+            log(f"complete {self.command} {parsed.path} HTTP {req.client_status} result={outcome} "
+                f"headers={req.headers_sec:.3f}s upstream={upstream_sec:.3f}s "
+                f"total={elapsed:.3f}s{run_field}{error_fields} {self._request_context}{self._gw()}")
+        if recovered:
+            log(f"recovered {self.command} {parsed.path} model={req.model_name or '?'} provider={req.provider} "
+                f"{recovered}{self._gw()}")
+
+    def _track_failure_run(self, req: _Request) -> tuple[str, str]:
+        """같은 모델의 생성 요청이 잇달아 졌으면 몇 번째인가(`failures_in_row=N`)를, 그 뒤 첫 성공이면 판을 닫는 글(`recovered`)을 낸다.
+
+        사람이 끊은 판 · 요청 탓의 4xx 는 게이트웨이가 섰나와 무관해 판을 안 건드린다 — 408 · 429 는 요청 탓이 아니라 시한 · 수용량이라 실패로 센다.
+        """
+        outcome, status = req.outcome, req.upstream_status
+        request_side = 400 <= status < 500 and status not in (408, 429)
+        if not req.generation or req.web_search or outcome == "client_cancelled" or request_side:
+            return "", ""
+        run_key = f"{req.provider} {req.model_name or '?'}"
+        if status >= 500 or status in (408, 429) or outcome in ("head_cut", "upstream_error", "stream_error", "stream_incomplete", "incomplete"):
+            return f" failures_in_row={_FAILURE_RUNS.failed(run_key, self._gw_request_id)}", ""
+        if outcome in ("complete", "stream_unverified") and 200 <= status < 300:
+            # 끝 이벤트가 검사 한도를 넘어 확인만 못 한 2xx 도 게이트웨이가 답한 판이다
+            return "", _FAILURE_RUNS.recovered(run_key)
+        return "", ""
+
+    def _note_head_stall(self, req: _Request, upstream_sec: float) -> None:
+        """응답 머리 없이 오래 서다 끊긴 요청은 그 세션의 다음 프롬프트에 훅이 싣도록 한 줄 남긴다."""
+        if not (self._session_id and req.response is None and req.outcome in ("client_cancelled", "head_cut")
+                and upstream_sec >= STALL_NOTE_MIN_SEC):
+            return
+        how = (f"프록시가 머리 기다림 한도({HEAD_WAIT_LIMIT_SEC:g}초)에서 500 으로 끊었고, Claude Code 는 그 요청을 다시 보낸다"
+               if req.outcome == "head_cut" else "클라이언트 쪽에서 끊겼다(사람의 ESC 또는 CLI 의 시한) — 그 판의 답은 안 왔다")
+        note_stall(self._session_id, (
+            f"프록시 기록 {time.strftime('%H:%M:%S')} — 이 세션의 요청 하나(모델 {req.model_name or '?'})가 게이트웨이에서 "
+            f"{upstream_sec:.0f}초 동안 응답 머리(첫 바이트) 없이 섰다가 {how}."))
 
     do_HEAD = _forward
     do_GET = _forward
@@ -3743,377 +3848,6 @@ class ProxyServer(ThreadingHTTPServer):
         return sock, addr
 
 
-def self_test() -> None:
-    # 분류기 생각 태그: 지시 블록만 바꾸고 대화 기록 블록은 그대로, 답은 원래 이름으로 되돌린다
-    order = "Use <thinking> first, then respond with <severity>N</severity>."
-    talk = "user said <thinking>x</thinking>"
-    asked = {"messages": [{"role": "user", "content": [{"type": "text", "text": talk}, {"type": "text", "text": order}]}]}
-    assert alias_classifier_think_tag(asked) == f"think_tag={CLASSIFIER_THINK_ALIAS}"
-    assert asked["messages"][0]["content"][0]["text"] == talk
-    assert asked["messages"][0]["content"][1]["text"] == order.replace("thinking", CLASSIFIER_THINK_ALIAS)
-    plain = {"messages": [{"role": "user", "content": "hello"}]}
-    assert alias_classifier_think_tag(plain) == "" and plain["messages"][0]["content"] == "hello"
-    answer = json.dumps({"content": [{"type": "text", "text": f"<{CLASSIFIER_THINK_ALIAS}>ok</{CLASSIFIER_THINK_ALIAS}>\n"
-                                                              "<severity>8</severity>"}], "stop_reason": "end_turn"}).encode()
-    restored = json.loads(restore_classifier_think_tag(answer))["content"][0]["text"]
-    assert restored == "<thinking>ok</thinking>\n<severity>8</severity>"
-    assert restore_classifier_think_tag(b"not json") == b"not json"
-    a, c = f"<{CLASSIFIER_THINK_ALIAS}>", f"</{CLASSIFIER_THINK_ALIAS}>"
-    quoted = json.dumps({"content": [{"type": "text", "text": f"{a}saw {a}x{c} in log{c}<severity>3</severity>"}]}).encode()
-    assert json.loads(restore_classifier_think_tag(quoted))["content"][0]["text"] == \
-        f"<thinking>saw {a}x{c} in log</thinking><severity>3</severity>"
-    broken = ('{"content":[{"type":"text","text":"' + a + '\\ud83d' + c + '<severity>1</severity>"}]}').encode()
-    assert restore_classifier_think_tag(broken) == broken
-    # 분류기 1단계 바닥: 작은 비스트리밍 상한만 올리고, 2단계 · 스트림 · 이미 큰 값은 그대로
-    s1 = {"max_tokens": 64}
-    assert raise_classifier_floor(s1) == f"max_tokens_floor={CLASSIFIER_S1_MIN_TOKENS}" and s1["max_tokens"] == CLASSIFIER_S1_MIN_TOKENS
-    for untouched in ({"max_tokens": 8192}, {"max_tokens": 64, "stream": True}, {}):
-        before = dict(untouched)
-        assert raise_classifier_floor(untouched) == "" and untouched == before
-    # 분류기 답의 끝: 글은 끝에서 자르고, 빈 답은 블록 꼴로, JSON 이 아니면 빈 글자로
-    long_answer = json.dumps({"content": [{"type": "text", "text": "x" * 500 + "<severity>2</severity>"}]}).encode()
-    got = classifier_answer_tail(long_answer)
-    assert got.startswith("severity_tags=1 chars=522 tail=")
-    assert json.loads(got.split("tail=", 1)[1]).endswith("<severity>2</severity>")
-    assert len(json.loads(got.split("tail=", 1)[1])) == CLASSIFIER_TAIL_CHARS
-    assert classifier_answer_tail(b'{"content": []}') == "tail=[]"
-    assert classifier_answer_tail(b'{"content": [{"type": "thinking", "thinking": "..."}]}') == 'tail=["thinking"]'
-    assert classifier_answer_tail(b"not json") == ""
-    # sanitize: 파라미터 제거·병합·prefill 제거. 도구 description 은 건드리지 않는다.
-    payload = {
-        "temperature": 0.2,
-        "top_p": 0.9,
-        "messages": [
-            {"role": "assistant", "content": "old"},
-            {"role": "user", "content": "question"},
-            {"role": "user", "content": "more"},
-            {"role": "assistant", "content": "prefill"},
-        ],
-        "tools": [{"name": "Read", "description": ""}],
-    }
-    result = sanitize_payload(payload)
-    assert "temperature" not in result and "top_p" not in result
-    assert len(result["messages"]) == 1
-    assert result["messages"][0]["role"] == "user"
-    assert len(result["messages"][0]["content"]) == 2
-    assert result["tools"][0]["description"] == ""  # sanitize 는 도구를 안 만진다
-
-    # 짝 없는 tool_result: 앞 assistant 턴(그 짝의 tool_use)을 떼면 첫 user 턴에 tool_result 가 남지 않는다 — 남으면
-    # Bedrock 이 400(Expected toolResult blocks at messages.0)으로 거절하고 그 대화는 못 선다.
-    # 층은 쓰는 사람의 계약이고, 프록시가 앞 assistant 턴을 떼지 않게 되거나 게이트웨이가 짝 없는 결과를 받으면 걷는다
-    payload = {"messages": [
-        {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_a", "name": "Read", "input": {}}]},
-        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_a", "content": "body"},
-                                     {"type": "text", "text": "next"}]},
-    ]}
-    first = sanitize_payload(payload)["messages"][0]["content"]
-    assert not any(block.get("type") == "tool_result" for block in first), first
-
-    # 그림 끌어내기: 그림만 이름표와 함께 나가고 PDF 는 tool_result 안에 바이트 그대로 남는다(결정 0165)
-    doc = {"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": "JVBERi0xLjQ="}}
-    img = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}
-    doc_sent = json.dumps(doc)
-    turn = [{"type": "tool_result", "tool_use_id": "toolu_h", "content": [doc, img]}]
-    assert _hoist_tool_images(turn) == 1
-    kept = turn[0]["content"]
-    assert len(kept) == 2 and json.dumps(kept[0]) == doc_sent
-    assert kept[1]["type"] == "text" and kept[1]["text"].startswith("[image ")
-    assert not any("document" in str(item.get("text", "")) for item in kept)
-    assert [b["type"] for b in turn] == ["tool_result", "text", "image"] and turn[2] == img
-    assert "toolu_h" in turn[1]["text"]
-
-    # PDF 안내 글: tool_result 안 · user 턴 바로 · 글 원본 셋을 글로 바꾸고 cache_control 은 제자리에 둔다. 그 뒤 그림만 옮긴다
-    turn = [{"type": "tool_result", "tool_use_id": "toolu_h", "content": [doc, img]},
-            {**doc, "cache_control": {"type": "ephemeral"}},
-            {"type": "document", "title": "memo", "source": {"type": "text", "media_type": "text/plain", "data": "본문"}}]
-    assert _note_documents(turn) == 3
-    assert turn[0]["content"][0] == {"type": "text", "text": _DOCUMENT_NOTE_TEXT}
-    assert "pages" in _DOCUMENT_NOTE_TEXT and "drm-office-read" in _DOCUMENT_NOTE_TEXT
-    assert turn[1] == {"type": "text", "text": _DOCUMENT_NOTE_TEXT, "cache_control": {"type": "ephemeral"}}
-    assert turn[2] == {"type": "text", "text": "[document: memo]\n본문"}
-    assert _hoist_tool_images(turn) == 1
-    assert [b["type"] for b in turn] == ["tool_result", "text", "image", "text", "text"] and turn[2] == img
-    assert _note_documents(turn) == 0
-    noted = sanitize_payload({"model": "claude-opus-5", "messages": [{"role": "user", "content": [doc]}]})
-    assert noted["messages"][0]["content"] == [{"type": "text", "text": _DOCUMENT_NOTE_TEXT}]
-
-    # 잘린 호출 알림: 인자 오류 두 꼴(글 · 칸 목록)에만 붙고, 다른 오류 · 오류가 아닌 결과 · 도구 결과가 아닌 글은 그대로다.
-    # 같은 입력에는 같은 글이 붙는다
-    bad_json = f"{_TOOL_INPUT_ERROR_HEAD} Edit was called with input that could not be parsed as JSON.</tool_use_error>"
-    no_field = f"{_TOOL_INPUT_ERROR_HEAD} Bash failed due to the following issue:\nThe required parameter `command` is missing</tool_use_error>"
-
-    def cut_turn() -> list:
-        return [{"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": bad_json, "cache_control": {"type": "ephemeral"}},
-                {"type": "tool_result", "tool_use_id": "t2", "is_error": True, "content": [{"type": "text", "text": no_field}]},
-                {"type": "tool_result", "tool_use_id": "t3", "is_error": True, "content": "Exit code 2\ncould not be parsed as JSON"},
-                {"type": "tool_result", "tool_use_id": "t4", "content": bad_json},
-                {"type": "text", "text": bad_json}]
-
-    turn, again = cut_turn(), cut_turn()
-    cap_note = _TRUNCATION_NOTE_TEXT.format(cap=12500)
-    assert _note_truncated_calls(turn, 12500) == 2 and _note_truncated_calls(again, 12500) == 2 and turn == again
-    assert turn[0]["content"] == f"{bad_json}\n{cap_note}" and turn[0]["cache_control"] == {"type": "ephemeral"}
-    assert turn[1]["content"] == [{"type": "text", "text": no_field}, {"type": "text", "text": cap_note}]
-    assert turn[2:] == cut_turn()[2:] and "12500" in cap_note
-
-    # 옮긴 묶음의 캐시 표식: 끝에 표식이 있으면 묶음 앞 tool_result 에 같은 표식을 단다 · 표식이 앞에 있으면 마지막 이름표에 ·
-    # 한도(4)가 찼거나 메시지에 표식이 없으면 안 단다 · 마지막이 아닌 user 메시지는 안 본다
-    mark = {"type": "ephemeral", "ttl": "1h"}
-    system = [{"type": "text", "text": "a"}, {"type": "text", "text": "b", "cache_control": mark},
-              {"type": "text", "text": "c", "cache_control": mark}]
-
-    def image_turn(tail_mark: bool, on_result: bool = False) -> dict:
-        result = {"type": "tool_result", "tool_use_id": "toolu_m", "content": [dict(img), dict(img)]}
-        if on_result:
-            result["cache_control"] = {"type": "ephemeral"}
-        tail = [{"type": "text", "text": "<system-reminder>", **({"cache_control": {"type": "ephemeral"}} if tail_mark else {})}]
-        return {"system": [dict(b) for b in system], "messages": [
-            {"role": "user", "content": [{"type": "text", "text": "go"}]},
-            {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_m", "name": "Read", "input": {}}]},
-            {"role": "user", "content": [result, *([] if on_result else tail)]}]}
-
-    marked = sanitize_payload(image_turn(tail_mark=True))["messages"][-1]["content"]
-    assert [b["type"] for b in marked] == ["tool_result", "text", "image", "text", "image", "text"]
-    assert marked[0]["cache_control"] == {"type": "ephemeral"} and marked[0]["cache_control"] is not marked[-1]["cache_control"]
-    assert sum("cache_control" in b for b in marked) == 2
-    marked = sanitize_payload(image_turn(tail_mark=False, on_result=True))["messages"][-1]["content"]
-    assert [i for i, b in enumerate(marked) if "cache_control" in b] == [0, 3] and marked[3]["type"] == "text"
-    assert "cache_control" not in sanitize_payload(image_turn(tail_mark=False))["messages"][-1]["content"][0]
-    full = image_turn(tail_mark=True)
-    full["tools"] = [{"name": "Read", "cache_control": mark}]
-    assert "cache_control" not in sanitize_payload(full)["messages"][-1]["content"][0]
-    older = image_turn(tail_mark=True)
-    older["messages"] += [{"role": "assistant", "content": [{"type": "text", "text": "ok"}]},
-                          {"role": "user", "content": [{"type": "text", "text": "next", "cache_control": mark}]}]
-    assert "cache_control" not in sanitize_payload(older)["messages"][2]["content"][0]
-
-    # 사용량 칸: 게이트웨이 꼴(message_start 0 · message_delta 실제 값)과 직결 꼴(message_start 실제 값)을 다 잡는다.
-    # 생성 글은 안 남긴다
-    gateway_like = SseObserver("anthropic")
-    gateway_like.feed(b'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":0,'
-                      b'"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":0}}}\n\n'
-                      b'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":'
-                      b'{"input_tokens":12,"cache_read_input_tokens":3400,"cache_creation_input_tokens":56,"output_tokens":7}}\n\n')
-    assert gateway_like.diagnostics(0.0).endswith("in=12 cache_read=3400 cache_write=56")
-    direct = SseObserver("anthropic")
-    direct.feed(b'data: {"type":"message_start","message":{"usage":{"input_tokens":9,"cache_read_input_tokens":800,'
-                b'"cache_creation_input_tokens":100,"output_tokens":1}}}\n\n')
-    assert direct.diagnostics(0.0).endswith("in=9 cache_read=800 cache_write=100")
-    assert usage_text(_json_usage(b'{"usage":{"input_tokens":5}}')) == "in=5 cache_read=unknown cache_write=unknown"
-    assert "in=" not in SseObserver("responses").diagnostics(0.0)
-    # Responses 진단: 글 첫 조각(문자열 delta)과 response.completed 의 출력 토큰을 집는다. 글은 안 남긴다
-    responses = SseObserver("responses")
-    responses.feed(b'event: response.created\ndata: {"type":"response.created","response":{"usage":null}}\n\n'
-                   b'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"QZXV"}\n\n'
-                   b'event: response.completed\ndata: {"type":"response.completed","response":{"usage":'
-                   b'{"input_tokens":20,"output_tokens":5}}}\n\n')
-    seen = responses.diagnostics(time.monotonic() - 1.0)
-    assert "first_text=none" not in seen and "output_tokens=5" in seen and "QZXV" not in seen, seen
-
-    # patch: Claude Messages 의 최상위 tools 보정 (sanitize 이후 단일 소유자)
-    assert patch_tool_descriptions(result) == 1
-    assert result["tools"][0]["description"] == "Read tool"
-
-    # 대화 데이터는 절대 변조하지 않는다 — tool_use input 안의 "tools" 리스트
-    conversation = {
-        "model": "claude-opus-5",
-        "messages": [{"role": "assistant", "content": [{
-            "type": "tool_use", "name": "write_config",
-            "input": {"tools": [{"name": "x"}]},
-        }]}],
-        "tools": [],
-    }
-    assert patch_tool_descriptions(conversation) == 0
-    assert "description" not in conversation["messages"][0]["content"][0]["input"]["tools"][0]
-
-    # 대시로 온 Claude 소수 판 ID 를 점 표기로 되살린다.
-    claude_alias = {"model": "claude-opus-4-6"}
-    assert normalize_claude_model_id(claude_alias, "/gpgpta01-gpt/v1/messages")
-    assert claude_alias["model"] == "claude-opus-4.6"
-    assert normalize_pgpt_claude_model("claude-sonnet-4-5") == "claude-sonnet-4.5"
-    assert normalize_pgpt_claude_model("claude-opus-4.6") == "claude-opus-4.6"
-    assert normalize_pgpt_claude_model("claude-opus-5") == "claude-opus-5"
-    assert normalize_pgpt_claude_model("claude-fable-5-1") == "claude-fable-5.1"
-    assert normalize_pgpt_claude_model("claude-fable-5.1") == "claude-fable-5.1"
-    assert normalize_pgpt_claude_model("claude-newfamily-7-2") == "claude-newfamily-7.2"
-    assert normalize_pgpt_claude_model("claude-3-5-sonnet-20241022") == "claude-3-5-sonnet-20241022"
-    assert normalize_pgpt_claude_model("gpt-5.6-sol") == "gpt-5.6-sol"
-    assert normalize_pgpt_claude_model("claude-sonnet-5") == CLAUDE_SONNET5_SUBSTITUTE
-    assert normalize_pgpt_claude_model("claude-sonnet-5-20260219") == CLAUDE_SONNET5_SUBSTITUTE
-    assert normalize_pgpt_claude_model("claude-sonnet-5-5") == CLAUDE_SONNET_SUBSTITUTE  # 판 박힌 /model 줄은 분류기 대체가 아니다
-    assert normalize_claude_model_id({"model": "claude-opus-5"}, "/gpgpta01-gpt/v1/messages") is False
-
-    # Hermes anthropic_messages: x-api-key → Bearer 보강 (원래 헤더 유지)
-    headers = normalize_anthropic_auth({"x-api-key": "pgpt-tok", "Content-Type": "application/json"})
-    assert headers["Authorization"] == "Bearer pgpt-tok"
-    assert headers["x-api-key"] == "pgpt-tok"
-    headers = normalize_anthropic_auth({"Authorization": "Bearer REAL", "x-api-key": "sk-ant-personal"})
-    assert headers["Authorization"] == "Bearer REAL"
-    assert "x-api-key" not in headers  # 개인 키가 게이트웨이로 새지 않는다
-    assert normalize_anthropic_auth({"Content-Type": "application/json"}) == {
-        "Content-Type": "application/json"
-    }
-
-    # 짝 없는 surrogate 는 UTF-8 로 못 쓴다 — \uXXXX 로 되돌려 보낸다(예외로 연결이 끊기지 않게)
-    lone = json.loads('{"t":"a\\ud83d b"}')
-    assert _json_bytes(lone) == b'{"t":"a\\ud83d b"}'
-    assert _json_bytes({"t": "한글"}) == '{"t":"한글"}'.encode("utf-8")
-
-    # 하이쿠 대체 — 게이트웨이에 없는 이름은 규칙으로 잡고, 나머지 대시→점 변환은 그대로다
-    for haiku in ("claude-haiku-4-5", "claude-haiku-4-5-20251001", "claude-3-5-haiku-latest", "Claude-Haiku-4.5"):
-        assert normalize_pgpt_claude_model(haiku) == CLAUDE_HAIKU_SUBSTITUTE, haiku
-    assert normalize_pgpt_claude_model("claude-opus-4-7") == "claude-opus-4.7"
-    assert normalize_pgpt_claude_model("claude-sonnet-4.6") == "claude-sonnet-4.6"
-    haiku_payload = {"model": "claude-haiku-4-5-20251001", "messages": []}
-    assert normalize_claude_model_id(haiku_payload, "/gpgpta01-gpt/v1/messages") is True
-    assert haiku_payload["model"] == CLAUDE_HAIKU_SUBSTITUTE
-
-    # SSE 오류 프레임 — 게이트웨이가 180초 시한에 끊을 때 남기는 마지막 조각을 읽는다
-    frame = (b'event: error\r\ndata: {"type":"error","error":{"type":"api_error","message":'
-             b'"HTTP request execution did not complete before the specified timeout configuration: 180000 millis"}}\r\n\r\n')
-    assert (sse_error_message(frame) or "").endswith("180000 millis")
-    assert sse_error_message(b'data: {"type":"content_block_delta","delta":{"text":"error"}}\n\n') is None
-
-    # 표기 고침과 다른 모델로 바꾼 것을 가른다
-    assert is_model_substitution("claude-opus-4-7", "claude-opus-4.7") is False
-    assert is_model_substitution("claude-sonnet-4-6-20250929", "claude-sonnet-4.6") is False
-    assert is_model_substitution("claude-sonnet-5.5", "claude-sonnet-4.6") is True
-    assert is_model_substitution("claude-haiku-4-5-20251001", "claude-sonnet-4.6") is True
-    # 입력 크기에 따른 상한은 기본 꺼짐 — 큰 본문에도 상한이 그대로다
-    assert output_cap(unstream=False, body_bytes=4_000_000) == output_cap(unstream=False)
-    # 실행 절단 판정 — 시한 근방(180초 · 300초)만 든다
-    assert at_execution_limit(180.0) is True
-    assert at_execution_limit(179.0) is True   # 측정 오차·앞단 지연을 담는 폭 안
-    assert at_execution_limit(300.0) is True   # 넘겨 도착한 판도 든다
-    assert at_execution_limit(170.0) is False  # 폭 밖의 느린 오류는 절단이 아니다
-    assert at_execution_limit(12.5) is False
-    assert "execution_cuts" in stats()
-
-    # keepalive — 상류가 interval 보다 오래 침묵하면 주석이 나가고, 조각은 순서대로 그대로 온다
-    class _Silent:
-        def __init__(self) -> None:
-            self.calls = 0
-
-        def read1(self, _size: int) -> bytes:
-            self.calls += 1
-            if self.calls == 1:
-                time.sleep(0.35)
-                return b"data: one\n\n"
-            if self.calls == 2:
-                return b"data: two\n\n"
-            return b""
-
-    handler = ProxyHandler.__new__(ProxyHandler)
-    handler.wfile = io.BytesIO()  # type: ignore[assignment]
-    handler._chunked_out = False
-    assert list(handler._read_chunks(_Silent(), 0.1)) == [b"data: one\n\n", b"data: two\n\n"]
-    assert handler.wfile.getvalue().count(_KEEPALIVE_LINE) >= 2
-    handler.wfile = io.BytesIO()  # type: ignore[assignment]
-    assert list(handler._read_chunks(_Silent(), 0.0)) == [b"data: one\n\n", b"data: two\n\n"]
-    assert handler.wfile.getvalue() == b""
-    assert stats()["keepalives"] >= 2
-
-    # 웹서치 메움 — 알아보기 · 바꾸기 · 짓기. HTTP 갈래는 Test-ProxyWebSearch.py 가 잰다.
-    ws_tool = {"type": "web_search_20250305", "name": "web_search", "max_uses": 8, "allowed_domains": ["python.org"]}
-    ws_payload = {"model": "claude-opus-5", "tools": [ws_tool],
-                  "messages": [{"role": "user", "content": _WEB_SEARCH_PROMPT_HEAD + "python 3.13 release notes"}]}
-    assert web_search_tool(ws_payload) is ws_tool
-    assert web_search_tool({"tools": [{"name": "WebSearch", "input_schema": {}}]}) is None  # 클라이언트 도구는 안 건다
-    assert web_search_query(ws_payload) == "python 3.13 release notes"
-    gem = web_search_gemini_payload("python 3.13 release notes", ws_tool)
-    assert gem["tools"] == [{"googleSearch": {}}] and "python.org" in gem["contents"][0]["parts"][0]["text"]
-    assert web_search_headers({"Authorization": "Bearer k1", "anthropic-version": "2023-06-01"}) == {
-        "Authorization": "Bearer k1", "Content-Type": "application/json; charset=utf-8", "x-goog-api-key": "k1"}
-    grounded = json.dumps({"candidates": [{"content": {"parts": [{"text": "plan", "thought": True}, {"text": "3.14.8"}]},
-                                           "groundingMetadata": {"webSearchQueries": ["a", "b"], "groundingChunks": [
-                                               {"web": {"uri": "https://r/1", "title": "python.org"}},
-                                               {"web": {"uri": "https://r/1", "title": "python.org"}},
-                                               {"web": {"uri": "https://r/2", "title": "docs.python.org"}},
-                                               {"web": {"uri": "https://r/3", "title": "herodevs.com"}}]}}]}).encode()
-    ws_msg = gemini_grounding_to_anthropic(grounded, "q", "claude-opus-5", ws_tool)
-    assert [b["type"] for b in ws_msg["content"]] == ["server_tool_use", "web_search_tool_result", "text"]
-    assert [r["url"] for r in ws_msg["content"][1]["content"]] == ["https://r/1", "https://r/2"]  # 겹침 · 남의 도메인 걷음
-    assert ws_msg["content"][2]["text"] == "3.14.8"  # 생각 조각은 안 싣는다
-    assert ws_msg["content"][1]["tool_use_id"] == ws_msg["content"][0]["id"]
-    ws_events = b"".join(anthropic_message_events(ws_msg))
-    assert b'"web_search_tool_result"' in ws_events and b'"https://r/2"' in ws_events
-    # 질의는 마지막 user 메시지의 CLI 머리 조각만 — 여러 턴 대화 · 머리 없는 요청은 안 메운다
-    assert web_search_query({"messages": [{"role": "user", "content": [
-        {"type": "text", "text": "<system-reminder>x</system-reminder>"},
-        {"type": "text", "text": _WEB_SEARCH_PROMPT_HEAD + "foo"}]}]}) == "foo"
-    assert web_search_query({"messages": [{"role": "user", "content": "Hello, what is new in python?"},
-                                          {"role": "assistant", "content": "..."},
-                                          {"role": "user", "content": "thanks, also search rust"}]}) is None
-    # 도메인 견주기는 scheme · 경로 · www 를 떼고, 출처는 구글 경유 주소 그대로 싣고 제미나이가 준 제목으로 거른다
-    norm_tool = {"allowed_domains": ["https://www.python.org/blog"], "blocked_domains": ["Bad.example"]}
-    assert _domain_list(norm_tool, "allowed_domains") == ["python.org"]
-    redirect = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/"
-    redirected = json.dumps({"candidates": [{"content": {"parts": [{"text": "t"}]}, "groundingMetadata": {"groundingChunks": [
-        {"web": {"uri": redirect + "A", "title": "python.org"}},
-        {"web": {"uri": redirect + "B", "title": "sub.bad.example"}},
-        {"web": {"uri": redirect + "C"}}]}}]}).encode()
-    msg = gemini_grounding_to_anthropic(redirected, "q", "m", {"allowed_domains": ["www.python.org"]})
-    assert [r["url"] for r in msg["content"][1]["content"]] == [redirect + "A"]  # 도메인 모르는 C 도 걷는다
-    msg = gemini_grounding_to_anthropic(redirected, "q", "m", {"blocked_domains": ["bad.example"]})
-    assert [r["url"] for r in msg["content"][1]["content"]] == [redirect + "A", redirect + "C"]  # 그 아래 도메인까지 막는다
-    assert web_search_error_code(429) == "too_many_requests" and web_search_error_code(400) == "invalid_input"
-    assert web_search_error_code(503) == "unavailable"
-    ws_err = web_search_error_message("q", "claude-opus-5")
-    assert ws_err["content"][1]["content"] == {"type": "web_search_tool_result_error", "error_code": "unavailable"}
-    assert anthropic_message_events(ws_err)
-    assert "web_search_filled" in stats()
-
-    # 대체는 게이트웨이 목록을 따른다 — 목록이 없으면 고정 규칙 그대로
-    today = frozenset({"claude-opus-5", "claude-opus-4.7", "claude-sonnet-4.6", "gpt-5.5"})
-    assert normalize_pgpt_claude_model("claude-haiku-4-5-20251001", today) == "claude-sonnet-4.6"
-    assert normalize_pgpt_claude_model("claude-sonnet-5", today) == "claude-sonnet-4.6"
-    assert normalize_pgpt_claude_model("claude-fable-5-1", today) == "claude-fable-5.1"  # 사람이 고르는 이름은 구하지 않는다(0164)
-    assert not needs_model_list("claude-fable-5.1") and needs_model_list("claude-haiku-4-5")
-    assert normalize_pgpt_claude_model("claude-fable-5-1") == "claude-fable-5.1"
-    assert normalize_pgpt_claude_model("claude-opus-latest", today) == "claude-opus-latest"  # 대상이 아니다 — 400 이 보인다
-    assert not needs_model_list("claude-opus-latest")
-    assert normalize_pgpt_claude_model("claude-opus-6", today) == "claude-opus-6"  # 대상 아닌 이름은 그대로
-    later = today | {"claude-sonnet-5", "claude-sonnet-5.5", "claude-haiku-4.5", "claude-fable-5.1"}
-    assert normalize_pgpt_claude_model("claude-sonnet-5", later) == "claude-sonnet-5"
-    assert normalize_pgpt_claude_model("claude-sonnet-5-5", later) == "claude-sonnet-5.5"
-    assert normalize_pgpt_claude_model("claude-sonnet-5-7", later) == "claude-sonnet-5.5"
-    assert normalize_pgpt_claude_model("claude-haiku-4-5-20251001", later) == "claude-haiku-4.5"
-    assert normalize_pgpt_claude_model("claude-haiku-5", later) == "claude-haiku-4.5"
-    # 철자는 모델마다 다르다 — 목록에 선 철자를 따르고, 대상 아닌 이름은 목록에 없어도 갈아 보내지 않는다(0164)
-    measured = frozenset({"claude-fable-5-1", "claude-haiku-5.5", "claude-opus-4.8", "claude-opus-5", "claude-opus-5.5",
-                          "claude-sonnet-4.6", "claude-sonnet-5.5"})  # 회사 실측 2026-11-02 의 일부(#228)
-    assert needs_model_list("claude-fable-5-1") and needs_model_list("claude-opus-5-5")
-    assert not needs_model_list("claude-opus-5") and not needs_model_list("claude-opus-5.5")
-    assert normalize_pgpt_claude_model("claude-fable-5-1", measured) == "claude-fable-5-1"
-    assert normalize_pgpt_claude_model("claude-opus-5-5", measured) == "claude-opus-5.5"
-    assert normalize_pgpt_claude_model("claude-haiku-5-5", measured) == "claude-haiku-5.5"
-    assert normalize_pgpt_claude_model("claude-haiku-4-5-20251001", measured) == "claude-haiku-5.5"
-    assert normalize_pgpt_claude_model("claude-sonnet-5", measured) == "claude-sonnet-5.5"  # 분류기 이름은 5.5 로
-    assert normalize_pgpt_claude_model("claude-sonnet-5-20260219", measured) == "claude-sonnet-5.5"
-    assert normalize_pgpt_claude_model("claude-sonnet-5-5", measured) == "claude-sonnet-5.5"
-    assert normalize_pgpt_claude_model("claude-sonnet-5", measured - {"claude-sonnet-5.5"}) == "claude-sonnet-4.6"  # 5.5 가 빠지면 가장 새 소넷
-    assert normalize_pgpt_claude_model("claude-opus-9-9", measured) == "claude-opus-9.9"
-    assert not is_model_substitution("claude-fable-5-1", "claude-fable-5-1")
-    # 응답 이름은 답한 모델의 하이픈 꼴로 돌려준다(#230) — 스트림 첫 이벤트 · 비스트리밍 본문 · 다른 이름이면 손 안 댐
-    assert _hyphen_claude_name("claude-opus-5.5") == "claude-opus-5-5"
-    assert _hyphen_claude_name("claude-opus-5") == "claude-opus-5" and _hyphen_claude_name("gpt-5.6-sol") == "gpt-5.6-sol"
-    sse = b'event: message_start\ndata: {"type":"message_start","message":{"id":"m","model":"claude-opus-5.5","usage":{}}}\n\n'
-    echoed, hit = echo_requested_model(sse, "claude-opus-5.5", "claude-opus-5-5")
-    assert hit and b'"model":"claude-opus-5-5"' in echoed and b"5.5" not in echoed
-    assert echo_requested_model(b'{"id":"m", "model": "claude-sonnet-5.5"}', "claude-sonnet-5.5", "claude-sonnet-5-5") \
-        == (b'{"id":"m", "model":"claude-sonnet-5-5"}', True)
-    assert echo_requested_model(b'{"model":"claude-opus-5"}', "claude-opus-5.5", "claude-opus-5-5") == (b'{"model":"claude-opus-5"}', False)
-    assert normalize_pgpt_claude_model("claude-fable-5-1", later) == "claude-fable-5.1"
-    assert claude_family_version("claude-3-5-haiku-20241022") == ("haiku", (3, 5))
-    assert parse_model_map(" claude-haiku*=claude-opus-5 ; bad ;x=") == [("claude-haiku*", "claude-opus-5")]
-    assert bearer_token({"Authorization": "Bearer k1", "x-api-key": "k2"}) == "k1"
-    assert bearer_token({"x-api-key": "k2"}) == "k2" and bearer_token({}) is None
-    assert GatewayModelList(UPSTREAM, ttl=0, retry=1, timeout=1).get("k") is None  # 끄면 묻지 않는다
-    assert "model_list_fetches" in stats()
-
-    print("Self-test: OK")
-
-
 def main() -> None:
     # 재설치 · 키 교체 직후에는 옛 프록시의 연결이 닫히는 중이라 bind 가 잠깐 진다 — 바로 죽으면 다음 로그인까지
     # 프록시가 없으니 15초 동안 다시 시도한다.
@@ -4145,7 +3879,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    if "--self-test" in sys.argv:
-        self_test()
-    else:
-        main()
+    main()

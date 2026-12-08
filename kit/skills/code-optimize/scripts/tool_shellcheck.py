@@ -11,14 +11,14 @@ import json
 from control import Control, row_with
 from rules import rules_of
 from sweep_base import Field
-from tool_base import Finding, Mirror, call, find_exe, mirror, once
+from tool_base import Finding, Mirror, call, find_exe, mirror
 
 NAME = "shellcheck"
-INSTALL = "winget install --id koalaman.shellcheck"  # 이 PC 에 없을 때 깔 명령 — 훑기가 INSTALL 줄로 대고, 깔지는 사람이 고른다
+INSTALL = "winget install --id koalaman.shellcheck"
 ARGV_CHARS = 20000       # 한 번에 넘기는 파일 이름 글자 수 — 윈도 명령 줄 한도(32767) 아래
 
 
-def _run(fld: Field) -> list[Finding]:
+def run(fld: Field) -> list[Finding]:
     """대상 셸 스크립트가 든 임시 마당에 shellcheck 를 — 없으면 ``Absent``."""
     exe = find_exe(NAME)
     m = mirror(fld, "targets")
@@ -47,11 +47,6 @@ def parse(stdout: str, m: Mirror) -> list[Finding]:
         if path is not None:
             out.append(Finding(path, d["line"], f"{NAME}:SC{d['code']}", d["message"], d.get("endLine", 0)))
     return out
-
-
-def findings(fld: Field) -> list[Finding]:
-    """shellcheck 가 찾은 것 — 한 판에 한 번 돈다."""
-    return once(fld, NAME, _run)
 
 
 CONTROLS = {

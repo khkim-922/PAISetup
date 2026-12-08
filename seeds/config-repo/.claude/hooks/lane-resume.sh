@@ -16,7 +16,7 @@
 #   · 식었다 — 그 기록의 마지막 쓰기가 서브에이전트 캐시 수명보다 오래다. 수명은 하네스의 차례 그대로 고른다(Claude Code 문서
 #     「prompt caching · Choose the TTL yourself」): `FORCE_PROMPT_CACHING_5M=1` → 환경변수 `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`
 #     → 설정 `subagentPromptCacheTtl` → `ENABLE_PROMPT_CACHING_1H=1` → 기본 5 분. 값은 `5m` · `1h` 만 받는다.
-#     설정 `env` 블록의 값은 훅 프로세스에 내려온다(잰 값 — 결정 0168) — 사외에서 설치기가 심는 환경변수가 그 길이다(사내는
+#     설정 `env` 블록의 값은 훅 프로세스에 내려온다 — 사외에서 설치기가 심는 환경변수가 그 길이다(사내는
 #     안 심어 기본 5 분이다 — 결정 0174).
 #     설정 파일은 키가 든 줄까지만 읽고, 값은 그 줄에서 찾는다 — Claude Code 가 쓰는 꼴(키와 값이 한 줄)이다.
 #     ⚠ 설정은 사용자 층 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json` 하나만 읽는다 — 관리 · 프로젝트 층의 같은 키와
@@ -42,7 +42,7 @@
 #   ⚠ **표지를 못 쓰면 막지 않는다** — 막고도 표지가 없으면 되보내도 또 막혀, 기억이 드는 이어 묻기가 영영 못 간다. 그때는
 #   같은 사실을 덧말로만 붙인다.
 #
-# ⚠ **셸 밖의 프로세스는 낌새 뒤에만, 걸음마다 하나씩 더한다** — 회사 PC 에서는 프로세스 하나가 약 0.3 초다(claude-config #197).
+# ⚠ **셸 밖의 프로세스는 낌새 뒤에만, 걸음마다 하나씩 더한다** — 회사 PC 에서는 프로세스 하나가 약 0.3 초다.
 #   SendMessage 아닌 호출 — 훅이 안 뜬다(matcher). 짚히는 기록이 없다 — `sh` 혼자(입력은 셸 `read`, 자리는 `[ -f ]`).
 #   기록이 작다 · 막은 뒤 되보냈다 — `stat` 하나(표지는 `[ -f ]` · `read`). 크지만 살았다 — `stat` · `date` 둘.
 #   식고 크다 — 셋째로 `tail` 이 끝 조각을 읽는다. 요청이 루프백 프록시를 지날 때만 넷째로 `curl` 이 그 `/health` 를 묻는다.
@@ -55,8 +55,7 @@
 # ⚠ **`stat -c` 는 GNU 꼴이다** — Git Bash 와 리눅스 원격이 든다. 못 읽으면 말이 없다.
 # ⚠ **사유는 사실로 쓴다** — 명령조의 바깥 글은 프롬프트 주입 방어에 걸릴 수 있다(Claude Code 훅 문서).
 #
-# 윗줄들이 홈 `~/.claude/settings.json` 등록의 진본이다 — 갈 곳 표의 손(`tool-homes.py`)이 짓고, 머리말의 뜻과 심기는 명령 꼴은
-# 표(`tool-homes.conf`)의 hook 꼴이 든다. 홈 등록은 이 파일을 점(`.`)으로 읽어 같은 셸 안에서 돌고, 끝의 `exit 0` 이 훅을 끝낸다.
+# 윗줄들이 홈 `~/.claude/settings.json` 등록의 진본이다(뜻과 심기는 `tool-homes.py` 머리말 · `tool-homes.conf` 의 hook 꼴). 홈 등록은 이 파일을 점(`.`)으로 읽어 같은 셸 안에서 돌고, 끝의 `exit 0` 이 훅을 끝낸다.
 #
 # 시험 — `python -X utf8 scripts/check-lane-resume.py` (홈 등록의 명령으로 막을 것 · 둘 것 · 되보냄 · 띄우는 프로세스 수를 문다) ·
 #   물림 `sh scripts/mutate-lane-resume.sh`.

@@ -1,6 +1,6 @@
 """요청 본문 받기의 회귀 검사 — `Transfer-Encoding` 이 붙은 요청은 411 이다.
 
-가짜 게이트웨이와 프록시를 이 프로세스 안에 띄워 잰다. 포트는 50000~60999 에서 고르고 끝나면 내린다. 망도 회사 키도 안 쓴다.
+가짜 게이트웨이와 프록시를 이 프로세스 안에 띄워 잰다. 포트는 빈 것을 받고 끝나면 내린다. 망도 회사 키도 안 쓴다.
 
     python -X utf8 posco/pgpt-proxy/Test-ProxyChunkedBody.py
 
@@ -9,50 +9,27 @@
 
 층 — 쓰는 사람의 계약(건넴 전 · 배포본 릴리스 전에 손으로 돌린다). 남긴 까닭 — 조용히 깨지고(chunked 본문이 길이 0 으로 읽혀
 빈 요청이 상류로 간다) 다른 시험이 안 잡는다. 걷는 조건 — 411 을 내는 코드(`_read_body`)가 사라지거나 다른 시험이 같은 동작을 잴 때.
-출처 — 우리 것이다(회사 실측 #226 ⑨).
 """
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
-import random
 import socket
 import sys
-import tempfile
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+import proxy_rig
 
-HERE = Path(__file__).resolve().parent
 # 모듈을 읽는 순간의 기본값이 회사 게이트웨이를 가리키지 않게 한다(아래에서 가짜 게이트웨이로 바꿔 끼운다)
 os.environ.setdefault("PGPT_PROXY_UPSTREAM", "http://127.0.0.1:9")
 os.environ.setdefault("PGPT_PROXY_MODEL_LIST_TTL_SEC", "0")
-spec = importlib.util.spec_from_file_location("proxy_chunked_body", HERE / "opus5_proxy.py")
-proxy = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(proxy)
+proxy = proxy_rig.load_proxy("proxy_chunked_body")
 
 STATE: dict[str, object] = {"seen": []}
 
 
-def bind_random(factory):
-    """50000~60999 에서 빈 포트를 골라 띄운다."""
-    for _ in range(300):
-        port = random.randint(50000, 60999)
-        try:
-            return factory(("127.0.0.1", port))
-        except OSError:
-            continue
-    raise RuntimeError("50000~60999 에서 빈 포트를 찾지 못했습니다")
-
-
-class Gateway(BaseHTTPRequestHandler):
+class Gateway(proxy_rig.QuietHandler):
     """무엇이 왔나만 적고 200 으로 답한다 — 이 시험에서는 아무것도 오면 안 된다."""
 
     protocol_version = "HTTP/1.1"
-
-    def log_message(self, *_args: object) -> None:
-        return
 
     def do_POST(self) -> None:  # noqa: N802
         raw = self.rfile.read(int(self.headers.get("Content-Length", "0") or "0"))
@@ -87,23 +64,10 @@ def raw_request(port: int, data: bytes, *, half_close: bool = True) -> bytes:
 
 
 def main() -> int:
-    work = tempfile.TemporaryDirectory()
-    proxy.LOG_PATH = Path(work.name) / "proxy.log"
-    gateway = bind_random(lambda addr: ThreadingHTTPServer(addr, Gateway))
-    gateway.daemon_threads = True
-    upstream = f"http://127.0.0.1:{gateway.server_port}"
-    proxy._UPSTREAM = proxy.UpstreamTarget(upstream)
-    proxy._GATEWAY_MODELS = proxy.GatewayModelList(upstream, ttl=0, retry=60, timeout=5)
-    server = bind_random(lambda addr: proxy.ProxyServer(addr, proxy.ProxyHandler))
-    for s in (gateway, server):
-        threading.Thread(target=s.serve_forever, daemon=True).start()
-    port = server.server_port
-    failures = 0
-
-    def check(name: str, ok: bool, detail: object = "") -> None:
-        nonlocal failures
-        failures += 0 if ok else 1
-        print(f"{'OK  ' if ok else 'FAIL'} {name}" + ("" if ok else f" — {detail}"))
+    stack = proxy_rig.Stack(proxy, Gateway, models={"ttl": 0, "retry": 60, "timeout": 5})
+    port = stack.port
+    verdict = proxy_rig.Verdict()
+    check = verdict.check
 
     def log_text() -> str:
         return proxy.LOG_PATH.read_text(encoding="utf-8") if proxy.LOG_PATH.exists() else ""
@@ -135,17 +99,10 @@ def main() -> int:
               refused)
 
     finally:
-        for s in (gateway, server):
-            s.shutdown()
-            s.server_close()
-        work.cleanup()
-    print("전체: 통과" if not failures else f"전체: 실패 {failures}건")
-    return 1 if failures else 0
+        stack.stop()
+    print("전체: 통과" if not verdict.failures else f"전체: 실패 {verdict.failures}건")
+    return 1 if verdict.failures else 0
 
 
 if __name__ == "__main__":
-    try:
-        sys.stdout.reconfigure(errors="replace")
-    except (AttributeError, OSError):
-        pass
     sys.exit(main())

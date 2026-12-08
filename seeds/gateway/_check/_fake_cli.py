@@ -8,7 +8,7 @@
     gateway.CLI_EXE = exe
     _fake_cli.guard(임시 자리)                           # 부르기 직전에 — 우리 자리 밖이면 2 로 나간다
 
-내는 것 — 종료 값은 둘에서만 난다: `guard` 가 가짜가 안 선 것을 보면 2(`REFUSED`) · 무는 순간 가짜의
+내는 것 — 종료 값은 둘에서만 난다: `guard` 가 가짜가 안 선 것을 보면 2(`EXIT_UNMEASURED`) · 무는 순간 가짜의
 환경변수 이름을 못 지으면 2(`Unmeasured`). 둘 다 판정이 아니라 아예 안 잰 판이다.
 
 ⚠ **담이 이 파일의 까닭이다** — 가짜가 안 서면 `providers._cli_once` 는 오류를 내는 대신
@@ -57,10 +57,6 @@ try:
 except Missing as why:
     raise Unmeasured(f"⛔ 가짜 CLI 의 환경변수 이름을 못 지었다 — {why}") from why
 
-# 「못 쟀다」로 나간다 — 어긋남(1)과 갈래가 다르다. 담에 걸린 판은 판정이 아니라
-# 아예 안 잰 판이다. 숫자의 진본은 종료코드 계약 하나다(`_verdict`).
-REFUSED = EXIT_UNMEASURED
-
 
 def plant(where, name, body):
     """가짜 자식 하나를 심고 부를 이름(경로)을 돌려준다.
@@ -86,7 +82,7 @@ def plant(where, name, body):
 
 
 def guard(where):
-    """부르기 전에 무엇이 불릴 것인가를 되읽는다 — 우리 자리 밖이면 까닭을 찍고 2(`REFUSED`)로 나간다.
+    """부르기 전에 무엇이 불릴 것인가를 되읽는다 — 우리 자리 밖이면 까닭을 찍고 2(`EXIT_UNMEASURED`)로 나간다.
 
     `_cli_once` 가 자식을 찾는 그 줄(`shutil.which(gateway.CLI_EXE)`)을 그대로 쓴다.
     내는 것: 우리 자리 안이면 찾은 경로.
@@ -98,5 +94,5 @@ def guard(where):
         print(f"   `{gateway.CLI_EXE}` 가 지금 가리키는 자리: {seen!r}")
         print(f"   가짜를 심은 자리: {str(mine)!r}")
         print("   이 검사는 실토큰을 쓰지 않는다 — 판정 없이 나간다.")
-        sys.exit(REFUSED)
+        sys.exit(EXIT_UNMEASURED)
     return seen

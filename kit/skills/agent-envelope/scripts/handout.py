@@ -12,11 +12,11 @@ HANDED_OUT = {
                          "DEFAULT_TIMEOUT_SEC", "ERR_EXT", "Halt", "HARNESS_TREES", "LOCAL_DETACH", "LOCAL_HOME", "LOCAL_IDLE_FLAG", "LOCAL_IDLE_SEC", "LOCAL_PROFILE_FILE", "LOCAL_SETTINGS", "LOCAL_TOKEN", "LOCAL_URL",
                          "NOT_LAUNCHED",
                          "Refused", "STDERR_TAIL_CHARS",
-                         "attached_text", "base_parser", "check_claude_model", "claude_conversation_path", "claude_env", "claude_failure", "claude_head", "claude_result",
+                         "attached_text", "base_parser", "caller_lane", "check_claude_model", "claude_conversation_path", "claude_env", "claude_failure", "claude_head", "claude_result",
                          "comfy_jobs", "config_dir", "counted", "ensure_local_server", "exit_table", "footer_help", "footer_line", "git_env",
-                         "local_lane_hold", "local_port_taken", "local_settings", "local_start_lock", "loopback_proxy", "main",
-                         "npm_head", "pid_alive", "prompt_help", "read_jsonl", "remove", "resume_cell", "shared_cells", "shared_field", "tokens_text",
-                         "trail", "watch", "wrap_up", "write_answer", "yield_local_server"),
+                         "local_lane_hold", "local_port_taken", "local_settings", "local_start_lock", "long_path", "loopback_proxy", "main", "mode_cell",
+                         "notify_waiting", "npm_head", "pid_alive", "prompt_help", "read_jsonl", "remove", "resume_cell", "shared_cells", "shared_field", "tokens_text",
+                         "trail", "waiting_notice", "watch", "wrap_up", "write_answer", "yield_local_server"),
 }
 
 GUIDES = (

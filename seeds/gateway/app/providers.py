@@ -229,9 +229,27 @@ def stream_once(system, messages, on_text=None, creds=None, on_usage=None,
         if on_usage:
             on_usage(row)
 
+    text, stop = _call_adapter(env, c, on_text, watch, deadline, why.append, on_think)
+    # **빈 채 끊겼으면 접고 한 번 다시 부른다** — 받은 것이 없어 잃을 것도
+    # 겹칠 것도 없는 그 자리에서만.
+    folded = ""
+    if _fold_wanted(c, text, stop, deadline):
+        folded = CUT_FOLDED
+        text, stop = _call_adapter(_plain_env(env), c, on_text, watch, deadline, why.append, on_think)
+    cut = _cut_reason(text, stop, seen, why, folded)
+    if cut is not None and on_cut:
+        on_cut(cut)
+    return text, stop
+
+
+def _call_adapter(env, c, on_text, on_usage, deadline, on_cut, on_think):
+    """계약의 어댑터를 한 번 부른다 — 거부(HTTP 4xx·5xx)는 `Rejected` 로 접어 올린다.
+
+    첫 부름과 접어 다시 부른 부름이 같은 길이다 — 접은 부름의 거부만 날것의 `HTTPError` 로 새면 `Rejected` 를
+    잡는 호출자가 게이트웨이의 말 대신 역추적을 낸다.
+    """
     try:
-        text, stop = _BY_CONTRACT[c.contract](env, c, on_text, watch,
-                                              deadline, why.append, on_think)
+        return _BY_CONTRACT[c.contract](env, c, on_text, on_usage, deadline, on_cut, on_think)
     except urllib.error.HTTPError as e:
         # 왜 거부했는지는 응답 몸통에 있다 — 봉투에서 꺼내 사람 말로 싣는다.
         # ⚠ **몸통을 여기서 안 자른다** — 사람 말 한 줄만 상한을 지고 전문은
@@ -241,13 +259,10 @@ def stream_once(system, messages, on_text=None, creds=None, on_usage=None,
         except Exception:
             body = "(응답 몸통 읽기 실패)"
         raise Rejected(_reject_text(e.code, body[:_REJECT_SAY_CAP]), e.code, body) from e
-    # **빈 채 끊겼으면 접고 한 번 다시 부른다** — 받은 것이 없어 잃을 것도
-    # 겹칠 것도 없는 그 자리에서만.
-    folded = ""
-    if _fold_wanted(c, text, stop, deadline):
-        folded = CUT_FOLDED
-        text, stop = _BY_CONTRACT[c.contract](_plain_env(env), c, on_text, watch,
-                                              deadline, why.append, on_think)
+
+
+def _cut_reason(text, stop, seen, why, folded):
+    """그 판이 끊겼으면 사유 한 줄, 아니면 `None` — `why` 는 예외로 온 컷이 이미 받은 사유다."""
     # **끝 신호가 안 섰으면 끊긴 것이다 — 어떻게 끝났든.** 예외로 온 컷은 위에서 이미
     # 사유를 받았고, 조용히 끝난 컷은 여기서 이름을 얻는다(`CUT_NO_SIGNAL` 곁말).
     if stop is None and not why:
@@ -264,10 +279,8 @@ def stream_once(system, messages, on_text=None, creds=None, on_usage=None,
     if folded:
         # 접은 사실이 **앞머리**에 서고 뒤엣것과 한 줄로 잇는다 — `_sse_events.bye` 가
         # 이미 쓰는 자다. 접었는데 또 빈손이면 그 두 사실이 한 줄에 같이 서야 한다.
-        why = [f"{folded} · {why[0]}" if why else folded]
-    if why and on_cut:
-        on_cut(why[0])
-    return text, stop
+        return f"{folded} · {why[0]}" if why else folded
+    return why[0] if why else None
 
 
 def stream_resumed(system, messages, continue_ask, on_text=None, creds=None,
@@ -427,8 +440,7 @@ def _fold_wanted(c, text, stop, deadline):
 
 
 # ---------- 이어쓰기 이음매의 코드 펜스 ----------
-# atelier app/providers.py `seam_unfence`·`_join_seams` 에서 가져왔다.
-# **손으로 따라간다** — 저쪽이 고치면 여기도 고친다(저쪽 그 절에도 적혀 있다).
+# `seam_unfence`·`_join_seams` 의 진본은 이 씨앗이다 — 여기서 고치고 아뜰리에 쪽 사본이 따라간다.
 #
 # 이음매는 **두 자리**에 선다 — 우리 봉합(`stream_resumed` · HTTP 계약 셋)과 **CLI 갈래 안**
 # (`_cli_once` · 앞 메시지가 출력 상한에서 잘리면 CLI 가 스스로 둘째 메시지로 잇는다).
@@ -565,6 +577,16 @@ def _reject_text(status, body):
     return f"게이트웨이 HTTP {status} — {_one_line(msg)}" + (f" ({code})" if code else "")
 
 
+def _has_text(ev):
+    """이벤트가 글자를 싣나 — 계약 셋의 모양이 안 겹쳐 한 손으로 가른다. 생각 조각 · 시작 · 씀씀이는 글자가 아니다."""
+    kind = ev.get("type")
+    if kind == "content_block_delta":                  # anthropic
+        return bool((ev.get("delta") or {}).get("text"))
+    if kind == "response.output_text.delta":           # openai
+        return bool(ev.get("delta"))
+    return bool(_gemini_take(ev, None)[0])             # gemini
+
+
 def _sse_events(resp, deadline=None, on_cut=None):
     """SSE 응답에서 JSON 이벤트를 하나씩 꺼내 준다 — 계약 셋이 같이 쓴다.
 
@@ -573,9 +595,9 @@ def _sse_events(resp, deadline=None, on_cut=None):
       TCP 를 닫는다. 받은 조각은 호출자 손에 남고 stop 이 빈 채로 돌아간다.
       사내의 180초 벽(`gateway.GATEWAY_WALL_S`)이 이 자리로 온다.
     ⚠ **하나도 못 받고 끊겼으면 안 삼킨다** — 이어붙일 것이 없는 진짜 오류라 예외로
-      올려야 화면에 보인다. **오류 프레임도 같은 자로 가른다** — 글자를 받아 둔 뒤 온
-      프레임은 컷이라 사유로 올리고 받은 것을 돌려주며, 한 자도 못 받은 채 온 프레임만
-      예외로 오른다. 회사 Claude 갈래의 180초 벽이 흐르던 스트림 끝에 그 프레임으로
+      올려야 화면에 보인다. **오류 프레임은 글자로 가른다** — 글자를 받아 둔 뒤 온
+      프레임은 컷이라 사유로 올리고 받은 것을 돌려주며, 한 자도 못 받은 채 온 프레임은
+      시작 이벤트가 먼저 왔어도 예외로 오른다(빈 답을 성공으로 받는 앱이 없게). 회사 Claude 갈래의 180초 벽이 흐르던 스트림 끝에 그 프레임으로
       온다(ENV-posco 「스트림 180초 컷」 행 · `CUT_FRAME` 곁말).
     ⚠ **삼키더라도 사유는 올린다**(`on_cut`) — 안 그러면 그 자리에서 사유가 증발한다.
     ⚠ **쪼개진 봉투를 여민다.** 이 게이트웨이는 긴 몸통을 여러 `data:` 줄로 갈라 보낼
@@ -584,7 +606,8 @@ def _sse_events(resp, deadline=None, on_cut=None):
       게이트웨이는 예고 없이 바뀌므로 여미는 손은 둔다. 줄마다 파싱하면 못 읽은 조각이
       **조용히** 버려진다 — 버리게 되면 그 사실과 크기를 사유로 올린다(`CUT_LOST`).
     """
-    got = False
+    got = False               # 이벤트를 하나라도 받았다 — 끊김을 삼킬 자리의 자
+    heard = False             # 글자를 받았다 — 오류 프레임을 컷으로 삼킬 자리의 자(`_has_text`)
     pend = ""                 # 쪼개진 봉투의 앞 조각 — 여며질 때까지 든다
     lost = 0                  # 못 읽고 버린 글자 수
     evname = ""               # 직전 `event:` 줄 — 사내 `event:error` 프레임용
@@ -628,7 +651,7 @@ def _sse_events(resp, deadline=None, on_cut=None):
                         continue
                     lost += len(pend)
                     pend = ""
-                    got = True
+                    got, heard = True, heard or _has_text(ev)
                     yield ev
                     continue
                 pend = buf
@@ -637,13 +660,14 @@ def _sse_events(resp, deadline=None, on_cut=None):
             if evname == "error":
                 # 사내 문서 「SSE error event」 — 스트림이 200 으로 이미 열려 있어
                 # 오류가 프레임으로 온다. 안 받으면 조용히 빈 응답으로만 보인다.
-                # 받아 둔 것이 있으면 컷이고(사유를 올리고 끝난다), 없으면 예외다.
-                if got:
+                # 글자를 받아 둔 것이 있으면 컷이고(사유를 올리고 끝난다), 없으면 예외다 —
+                # 시작 이벤트만 받았다면 아직 받아 둔 것이 없다.
+                if heard:
                     bye(_frame_why(ev))
                     return
                 raise RuntimeError(_frame_why(ev))
             evname = ""
-            got = True
+            got, heard = True, heard or _has_text(ev)
             yield ev
         bye()
     except _CUT as exc:
@@ -738,7 +762,7 @@ SYSTEM_MARKS_BUDGET = CACHE_MARK_CAP
 def _cache_ctl():
     """캐시 표시 한 덩이 — 수명이 기본(5분)이 아니면 그 값을 함께 싣는다."""
     ctl = {"type": "ephemeral"}
-    if gateway.CACHE_TTL and gateway.CACHE_TTL != "5m":
+    if gateway.CACHE_TTL_EXTENDED:
         ctl["ttl"] = gateway.CACHE_TTL
     return ctl
 
@@ -760,10 +784,8 @@ def _ant_system(layers, marks_budget=CACHE_MARK_CAP):
       기록에서만** 보인다.
     ⚠ **층이 하나면 그 하나에 붙인다.** 위 규칙대로면 경계가 0 이 되는데, 어차피 짧아 계약
       최소 길이에 못 미치는 판이라 붙든 안 붙든 값이 같고 **안 바꾸는 쪽**을 고른다.
-    ⚠ **실측 2026-09-09** — 층 셋(각 4,000자)에 표를 둘 달아 두 번 보냈더니 첫 판이 8,005토큰을
-      쓰고 둘째 판이 **8,005 을 그대로 읽었다**(`_check/live_probe.py cache-layers` · claude-opus-5).
-      표가 선 두 층이 다 캐시에 든다 — 표를 안 다는 쪽이 캐시 밖이지, 표를 달았는데 둘째 층만
-      빠지는 일은 없다.
+    ⚠ **표가 선 층은 다 캐시에 든다** — 표를 안 다는 쪽이 캐시 밖이지, 표를 달았는데 둘째 층만
+      빠지는 일은 없다. 잰 수치는 README 「안 잰 자리」 표가 든다.
 
     무엇을 층에 싣나는 여기 몫이 아니다 — 앱이 정한다.
     """
@@ -800,6 +822,29 @@ def _ant_envelope(layers, messages, c):
         cap_field="max_tokens")
 
 
+def _ant_event(ev, parts, on_text, on_usage, stop):
+    """Anthropic 스트림 이벤트 하나를 읽는다 — 글자는 `parts` 에 쌓고 새 `stop_reason` 을 돌려준다.
+
+    HTTP 갈래(`_anthropic_once`)와 CLI 갈래(`_cli_once` — 같은 이벤트를 한 겹 싸서 흘린다)가
+    함께 쓴다. 오류 프레임은 갈래마다 다르게 받으므로 여기서 안 다룬다.
+    """
+    kind = ev.get("type")
+    if kind == "message_start":
+        _report_usage(on_usage, (ev.get("message") or {}).get("usage"))
+    elif kind == "content_block_delta":
+        piece = (ev.get("delta") or {}).get("text", "")
+        if piece:
+            parts.append(piece)
+            if on_text:
+                on_text(piece)
+    elif kind == "message_delta":
+        stop = (ev.get("delta") or {}).get("stop_reason") or stop
+        # 여기서도 본다 — 사내 게이트웨이는 진짜 입력 토큰을 이 이벤트에
+        # 싣는다(`message_start` 는 0 이었다).
+        _report_usage(on_usage, ev.get("usage"))
+    return stop
+
+
 def _anthropic_once(env, c, on_text, on_usage, deadline, on_cut, on_think=None):
     with _open(env, c, deadline) as resp:
         if not _is_sse(resp):
@@ -813,21 +858,7 @@ def _anthropic_once(env, c, on_text, on_usage, deadline, on_cut, on_think=None):
 
         parts, stop = [], None
         for ev in _sse_events(resp, deadline, on_cut):
-            kind = ev.get("type")
-            if kind == "message_start":
-                _report_usage(on_usage, (ev.get("message") or {}).get("usage"))
-            elif kind == "content_block_delta":
-                piece = (ev.get("delta") or {}).get("text", "")
-                if piece:
-                    parts.append(piece)
-                    if on_text:
-                        on_text(piece)
-            elif kind == "message_delta":
-                stop = (ev.get("delta") or {}).get("stop_reason") or stop
-                # 여기서도 본다 — 사내 게이트웨이는 진짜 입력 토큰을 이 이벤트에
-                # 싣는다(`message_start` 는 0 이었다 · atelier 실측).
-                _report_usage(on_usage, ev.get("usage"))
-            elif kind == "error":
+            if ev.get("type") == "error":
                 # `event:` 줄 없이 `data:` 에만 실려 온 오류 프레임 — 회사 Claude 갈래의 180초
                 # 벽이 흐르던 스트림 끝에 이 꼴로 온다(`CUT_FRAME` 곁말). 받아 둔 글자가
                 # 있으면 컷이라 사유만 올리고 그 글자를 돌려준다 — 예외로 올리면 26KB 를
@@ -837,6 +868,7 @@ def _anthropic_once(env, c, on_text, on_usage, deadline, on_cut, on_think=None):
                         on_cut(_frame_why(ev))
                     break
                 raise RuntimeError(_frame_why(ev))
+            stop = _ant_event(ev, parts, on_text, on_usage, stop)
     return "".join(parts), stop
 
 
@@ -1058,7 +1090,7 @@ def _text_of(content):
 
 
 # ---------- 로컬 claude CLI 계약 — HTTP 가 아니다 ----------
-# atelier app/providers.py 의 `_cli_once` 한 벌에서 가져와 깎았다 (커밋 d93df1d)
+# 이 갈래의 진본도 이 씨앗이다 — 아뜰리에 쪽 `_cli_once` 가 이것을 따라간다.
 
 
 class CliLoginRequired(RuntimeError):
@@ -1172,8 +1204,8 @@ def _cli_evidence(tail):
     """오류 직전의 스트림 꼬리를 파일로 남기고 그 좌표를 돌려준다.
 
     「모델이 무슨 도구를 어떤 인자로 부르려 했나」 같은 사실은 이 꼬리에만 있다 — 안 남기면
-    도구 없는 판에서 「tool call could not be parsed」가 나도 진단이 추론에 머문다. atelier `providers._cli_evidence` 에서 가져왔고 손으로
-    따라간다. 남기다 실패하면 조용히 접는다 — 증거 기록이 본 오류를 가리면 안 된다.
+    도구 없는 판에서 「tool call could not be parsed」가 나도 진단이 추론에 머문다. 이 함수의 진본은 이 씨앗이고 아뜰리에 쪽이 따라간다.
+    남기다 실패하면 조용히 접는다 — 증거 기록이 본 오류를 가리면 안 된다.
 
     ⚠ **머리와 몸을 한 덩이로 붙인다.** 두 번 나눠 쓰면 겹친 손이 그 사이에 끼어 **남의
       꼬리에 내 머리가 달린 기록**이 남는다 — 증거가 증거를 망친다.
@@ -1227,28 +1259,8 @@ def _cli_why(walled, rc, err):
     return (f"{why}: {said}" if said else why)[:_CUT_WHY_CAP]
 
 
-def _cli_once(env, c, on_text, on_usage, deadline, on_cut, on_think=None):
-    """이 PC 에 깔린 claude CLI 를 파이프로 부른다 — 구독 인증을 그대로 빌린다.
-
-    HTTP 가 아니지만 돌려주는 것은 같다: `(이어붙인 글자, stop_reason)`. 출력이
-    **Anthropic SSE 와 같은 모양**이라(`{"type":"stream_event","event":{…}}`) 한 겹만
-    벗기면 저 갈래의 이벤트 처리를 그대로 쓴다.
-
-    ⚠ **시계는 손으로 지고, 재는 것은 침묵이다** — HTTP 갈래 셋은 `urlopen(timeout=…)` 이
-      지는데 그것은 소켓 자라 읽기마다 다시 센다. 여기는 파이프라 아무도 안 지므로
-      `gateway.TIMEOUT_S` 로 같은 자를 세우되 같은 어법으로 잰다: 무슨 줄이든 오는 동안은
-      산 것이고, 그만큼 잠잠하면 죽인다. 총 시간으로 재면 생각 구간이 긴 판을 「아무것도
-      안 냈다」로 죽인다.
-      ⚠ **침묵 하나로는 상한이 안 선다** — 조각이 계속 오면 영영 안 우는 자다. 부르는
-        쪽이 `deadline` 을 주면 그것과 **먼저 오는 쪽**으로 눕는다(`_sock_timeout` 과 같은
-        규율을 손으로 진 것이다).
-    ⚠ **생각(thinking)은 글자가 아니라 진행이다** — 이 CLI 는 생각을 스스로 켜고, 그동안
-      text_delta 는 한 조각도 안 온다. 그 신호를 **살아 있음으로 세지 않으면** 생각이 긴
-      판이 침묵으로 몰려 죽는다. 누적 추정치는 `on_think` 로 나가 화면의 정적을 메운다
-      — 계약 넷 중 그 줄을 내는 것은 이 갈래 하나다.
-    ⚠ **출력 상한을 지정할 길이 없다** — `c.max_tokens` 가 여기서는 안 걸린다. 모델이
-      스스로 멈추고, 이어받기는 stop_reason 이 그대로 든다.
-    """
+def _spawn(env, c):
+    """CLI 자식을 띄우고 stdin 을 먹이는 줄기와 stderr 를 퍼내는 줄기를 건다 — `(proc, drainer, err_parts)`."""
     exe = shutil.which(gateway.CLI_EXE)
     if not exe:
         raise RuntimeError(
@@ -1284,100 +1296,60 @@ def _cli_once(env, c, on_text, on_usage, deadline, on_cut, on_think=None):
     threading.Thread(target=_feed, daemon=True).start()
     drainer = threading.Thread(target=_drain, daemon=True)
     drainer.start()
+    return proc, drainer, err_parts
 
-    walled, alive, clock = [], [time.monotonic()], [None]
 
-    def _left():
+class _SilenceClock:
+    """자식의 침묵과 부르는 쪽 예산을 재서 넘으면 자식을 가지째 죽인다.
+
+    `touch()` 는 줄이 올 때마다 부르고, 깬 사유는 `walled` 에 `_WALL_BUDGET` 이나 `_WALL_SILENT` 로 남는다.
+    """
+
+    def __init__(self, proc, deadline):
+        self._proc = proc
+        self._deadline = deadline
+        self._alive = time.monotonic()
+        self._timer = None
+        self.walled = []
+
+    def _left(self):
         """다음에 깰 때까지 — 침묵 시계와 남은 예산 중 **먼저 오는 쪽**."""
-        left = gateway.TIMEOUT_S - (time.monotonic() - alive[0])
-        if deadline is not None:
-            left = min(left, deadline - time.monotonic())
+        left = gateway.TIMEOUT_S - (time.monotonic() - self._alive)
+        if self._deadline is not None:
+            left = min(left, self._deadline - time.monotonic())
         return left
 
-    def _wall():
-        left = _left()
+    def _arm(self, secs):
+        self._timer = threading.Timer(secs, self._wall)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _wall(self):
+        left = self._left()
         if left > 0:
-            # 줄이 올 때마다 `alive` 가 되감기므로, 방금 왔으면 남은 시간이 양수다 —
+            # 줄이 올 때마다 `touch` 가 되감으므로, 방금 왔으면 남은 시간이 양수다 —
             # 그만큼 뒤로 다시 눕는다. **헛죽임이 없다.**
-            clock[0] = threading.Timer(left, _wall)
-            clock[0].daemon = True
-            clock[0].start()
+            self._arm(left)
             return
-        # **무엇에 걸렸나를 여기서 이름 부른다** — 깨어난 자리에서만 갈리고, 아래 마무리가
+        # **무엇에 걸렸나를 여기서 이름 부른다** — 깨어난 자리에서만 갈리고, 마무리(`_cli_end`)가
         # 그 이름으로 오류를 세울지 조용히 내려놓을지 정한다.
-        walled.append(_WALL_BUDGET
-                      if deadline is not None and time.monotonic() >= deadline
-                      else _WALL_SILENT)
-        _kill_tree(proc)
+        self.walled.append(_WALL_BUDGET
+                           if self._deadline is not None and time.monotonic() >= self._deadline
+                           else _WALL_SILENT)
+        _kill_tree(self._proc)
 
-    clock[0] = threading.Timer(max(_left(), _WALL_FLOOR_S), _wall)
-    clock[0].daemon = True
-    clock[0].start()
+    def start(self):
+        self._arm(max(self._left(), _WALL_FLOOR_S))
 
-    out, stop = [], None
-    # 자식이 스스로 이어 쓴 자리 — `message_start` 가 둘째부터면 앞 메시지가 출력 상한에서
-    # 잘려 CLI 가 이은 것이다. 우리 봉합(`stream_resumed`)은 이 안을 못 보므로 여기서
-    # 이음매를 적어 두고(`seams` — `out` 의 자리) 끝에 `_join_seams` 가 벗긴다. CLI 가
-    # 이은 둘째 메시지도 펜스를 다시 열고 온다 — 안 벗기면 펜스가 산출물 한복판에 앉는다.
-    # ⚠ **안 든 것 하나** — 아뜰리에는 바퀴 줄에 「안에서 메시지 몇」을 씀씀이 칸(`messages`)
-    #   으로 싣는다. 기록층이 그 칸을 읽는 앱만 얹는다 — 씨앗은 안 든다(안 쓰는 칸이다).
-    seams, msgs = [], [0]
-    tail = []          # 마지막 몇 줄 — 오류가 나면 「무슨 일이 오갔나」의 유일한 증거다
-    try:
-        for line in proc.stdout:
-            alive[0] = time.monotonic()   # 로그든 생각이든, 말하는 자식은 산 자식이다
-            line = line.strip()
-            if not line:
-                continue
-            tail.append(line[:600])
-            if len(tail) > 8:
-                del tail[0]
-            try:
-                msg = json.loads(line)
-            except ValueError:
-                continue                  # 로그 줄 등 JSON 아닌 것은 흘린다
-            kind = msg.get("type")
-            if kind == "stream_event":
-                ev = msg.get("event") or {}
-                if ev.get("type") == "message_start":
-                    msgs[0] += 1
-                    if msgs[0] > 1:
-                        seams.append(len(out))
-                    _report_usage(on_usage, (ev.get("message") or {}).get("usage"))
-                elif ev.get("type") == "content_block_delta":
-                    piece = (ev.get("delta") or {}).get("text", "")
-                    if piece:
-                        out.append(piece)
-                        if on_text:
-                            on_text(piece)
-                elif ev.get("type") == "message_delta":
-                    stop = (ev.get("delta") or {}).get("stop_reason") or stop
-                    _report_usage(on_usage, ev.get("usage"))
-            elif kind == "system" and msg.get("subtype") == _CLI_THINK:
-                # **생각 진행** — 누적 추정치를 그대로 넘긴다.
-                # ⚠ **`stream_event` 쪽 `thinking_delta` 를 안 읽는 까닭** — 이 CLI 는 생각
-                #   본문을 비워 보내고(가림) 증분이 `null` 로도 와서, 그 줄로는 셈이 안
-                #   선다. 아뜰리에가 같은 CLI·같은 인자에서 실측한 자리를 그대로 든다
-                #   (저쪽 `providers._cli_once`) — **이 저장소는 아직 진짜
-                #   `claude` 를 한 번도 안 불렀다.**
-                n = msg.get("estimated_tokens")
-                if on_think and isinstance(n, int):
-                    on_think(n)
-            elif kind == "result":
-                # 마지막 한 줄이 판정을 든다 — 거부·한도 초과는 여기서만 보인다.
-                stop = msg.get("stop_reason") or stop
-                if msg.get("is_error"):
-                    said = msg.get("result") or "알 수 없는 오류"
-                    if _CLI_NOT_LOGGED_IN in said.lower():
-                        raise CliLoginRequired("이 PC 의 Claude 가 로그인돼 있지 않아요"
-                                               + _cli_evidence(tail))
-                    raise RuntimeError(f"claude CLI: {said}" + _cli_evidence(tail))
-    except BaseException:
-        _kill_tree(proc)        # 시계는 곧 꺼진다 — 여기서 안 죽이면 자식이 남는다
-        raise
-    finally:
-        clock[0].cancel()
+    def touch(self):
+        self._alive = time.monotonic()
 
+    def cancel(self):
+        self._timer.cancel()
+
+
+def _cli_end(drainer, err_parts, proc, out, walled, on_cut):
+    """자식이 끝난 뒤 이 판을 가른다 — 글자가 없으면 오류를 세우고, 있으면 사유만 `on_cut` 으로 올린다."""
     # 2초 — 이미 죽은 자식의 stderr 를 퍼내던 스레드를 거두는 자리다. 값이 아니라
     # **안 매달리는 것**이 요점이라 이름을 안 준다: 늦으면 그 꼬리를 포기하고 간다.
     drainer.join(timeout=2)
@@ -1403,6 +1375,90 @@ def _cli_once(env, c, on_text, on_usage, deadline, on_cut, on_think=None):
         why = _cli_why(walled, rc, err)
         if why:
             on_cut(why)
+
+
+def _cli_once(env, c, on_text, on_usage, deadline, on_cut, on_think=None):
+    """이 PC 에 깔린 claude CLI 를 파이프로 부른다 — 구독 인증을 그대로 빌린다.
+
+    HTTP 가 아니지만 돌려주는 것은 같다: `(이어붙인 글자, stop_reason)`. 출력이
+    **Anthropic SSE 와 같은 모양**이라(`{"type":"stream_event","event":{…}}`) 한 겹만
+    벗기면 저 갈래의 이벤트 처리(`_ant_event`)를 그대로 쓴다.
+
+    ⚠ **시계는 손으로 지고, 재는 것은 침묵이다** — HTTP 갈래 셋은 `urlopen(timeout=…)` 이
+      지는데 그것은 소켓 자라 읽기마다 다시 센다. 여기는 파이프라 아무도 안 지므로
+      `gateway.TIMEOUT_S` 로 같은 자를 세우되 같은 어법으로 잰다: 무슨 줄이든 오는 동안은
+      산 것이고, 그만큼 잠잠하면 죽인다. 총 시간으로 재면 생각 구간이 긴 판을 「아무것도
+      안 냈다」로 죽인다.
+      ⚠ **침묵 하나로는 상한이 안 선다** — 조각이 계속 오면 영영 안 우는 자다. 부르는
+        쪽이 `deadline` 을 주면 그것과 **먼저 오는 쪽**으로 눕는다(`_sock_timeout` 과 같은
+        규율을 손으로 진 것이다).
+    ⚠ **생각(thinking)은 글자가 아니라 진행이다** — 이 CLI 는 생각을 스스로 켜고, 그동안
+      text_delta 는 한 조각도 안 온다. 그 신호를 **살아 있음으로 세지 않으면** 생각이 긴
+      판이 침묵으로 몰려 죽는다. 누적 추정치는 `on_think` 로 나가 화면의 정적을 메운다
+      — 계약 넷 중 그 줄을 내는 것은 이 갈래 하나다.
+    ⚠ **출력 상한을 지정할 길이 없다** — `c.max_tokens` 가 여기서는 안 걸린다. 모델이
+      스스로 멈추고, 이어받기는 stop_reason 이 그대로 든다.
+    """
+    proc, drainer, err_parts = _spawn(env, c)
+    clock = _SilenceClock(proc, deadline)
+    clock.start()
+
+    out, stop = [], None
+    # 자식이 스스로 이어 쓴 자리 — `message_start` 가 둘째부터면 앞 메시지가 출력 상한에서
+    # 잘려 CLI 가 이은 것이다. 우리 봉합(`stream_resumed`)은 이 안을 못 보므로 여기서
+    # 이음매를 적어 두고(`seams` — `out` 의 자리) 끝에 `_join_seams` 가 벗긴다. CLI 가
+    # 이은 둘째 메시지도 펜스를 다시 열고 온다 — 안 벗기면 펜스가 산출물 한복판에 앉는다.
+    # ⚠ **안 든 것 하나** — 아뜰리에는 바퀴 줄에 「안에서 메시지 몇」을 씀씀이 칸(`messages`)
+    #   으로 싣는다. 기록층이 그 칸을 읽는 앱만 얹는다 — 씨앗은 안 든다(안 쓰는 칸이다).
+    seams, msgs = [], [0]
+    tail = []          # 마지막 몇 줄 — 오류가 나면 「무슨 일이 오갔나」의 유일한 증거다
+    try:
+        for line in proc.stdout:
+            clock.touch()                 # 로그든 생각이든, 말하는 자식은 산 자식이다
+            line = line.strip()
+            if not line:
+                continue
+            tail.append(line[:600])
+            if len(tail) > 8:
+                del tail[0]
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue                  # 로그 줄 등 JSON 아닌 것은 흘린다
+            kind = msg.get("type")
+            if kind == "stream_event":
+                ev = msg.get("event") or {}
+                if ev.get("type") == "message_start":
+                    msgs[0] += 1
+                    if msgs[0] > 1:
+                        seams.append(len(out))
+                stop = _ant_event(ev, out, on_text, on_usage, stop)
+            elif kind == "system" and msg.get("subtype") == _CLI_THINK:
+                # **생각 진행** — 누적 추정치를 그대로 넘긴다.
+                # ⚠ **`stream_event` 쪽 `thinking_delta` 를 안 읽는 까닭** — 이 CLI 는 생각
+                #   본문을 비워 보내고(가림) 증분이 `null` 로도 와서, 그 줄로는 셈이 안
+                #   선다. 아뜰리에가 같은 CLI·같은 인자에서 실측한 자리를 그대로 든다
+                #   (저쪽 `providers._cli_once`) — **이 저장소는 아직 진짜
+                #   `claude` 를 한 번도 안 불렀다.**
+                n = msg.get("estimated_tokens")
+                if on_think and isinstance(n, int):
+                    on_think(n)
+            elif kind == "result":
+                # 마지막 한 줄이 판정을 든다 — 거부·한도 초과는 여기서만 보인다.
+                stop = msg.get("stop_reason") or stop
+                if msg.get("is_error"):
+                    said = msg.get("result") or "알 수 없는 오류"
+                    if _CLI_NOT_LOGGED_IN in said.lower():
+                        raise CliLoginRequired("이 PC 의 Claude 가 로그인돼 있지 않아요"
+                                               + _cli_evidence(tail))
+                    raise RuntimeError(f"claude CLI: {said}" + _cli_evidence(tail))
+    except BaseException:
+        _kill_tree(proc)        # 시계는 곧 꺼진다 — 여기서 안 죽이면 자식이 남는다
+        raise
+    finally:
+        clock.cancel()
+
+    _cli_end(drainer, err_parts, proc, out, clock.walled, on_cut)
     return _join_seams(out, seams), stop
 
 

@@ -165,16 +165,18 @@ class Borrow:
         if self.held:
             return
         self.held = True
-        code, _ = run_unattended(self.folder, [C.CLOCK_ENTRY, "lend", "--why", self.why, "--ceiling", str(self.ceiling)], C.LEND_CALL_S)
-        self.lent = code == 0
+        self.lend()
 
     def take(self) -> bool:
         """세션이 없다는 끝을 받았다 — 이 판에서 처음이면 시계에 빌리기를 청한다. 내는 것 — 빌렸나(다시 해 볼까)."""
         if self.tried:
             return False
         self.tried = self.held = True
-        code, _ = run_unattended(self.folder, [C.CLOCK_ENTRY, "lend", "--why", self.why, "--ceiling", str(self.ceiling), "--lost"],
-                                 C.LEND_CALL_S)
+        return self.lend("--lost")
+
+    def lend(self, *more: str) -> bool:
+        """시계의 `lend` 한 번(`more` — 그 일이 방금 세션 없음을 냈다면 `--lost`) — 빌렸나 · 쓴다고 적었나를 `lent` 에 두고 낸다."""
+        code, _ = run_unattended(self.folder, [C.CLOCK_ENTRY, "lend", "--why", self.why, "--ceiling", str(self.ceiling), *more], C.LEND_CALL_S)
         self.lent = code == 0
         return self.lent
 
@@ -206,12 +208,12 @@ def settle(folder: pathlib.Path, ledger: dict, key: str, press: dict, still=lamb
     """누름 하나를 맺는다 — (끝, 말) · 일정 손을 부르기 직전에 누름이 사라졌으면(사람이 다시 눌러 취소했다) None. 잠금을 쥔 채 부른다.
     차례가 곧 지킴이다 — 넣다 죽은 기록 맺기 → 같은 누름이면 그 끝 → 앞서 넣었나 → 카드 없음 · 지난 약속 → `still` → 넣기(`enter` — 「넣는 중」을
     먼저 적는다) → 끝 적기(`record_end` — 넣은 기록은 더 나쁜 끝으로 안 덮는다). `still` 은 그 누름이 창에 그대로 있나를 묻는다."""
-    rec = ledger_rec(ledger, key)
+    rec = ledger.get(key) if isinstance(ledger.get(key), dict) else None
     if standing(rec, press) == DEAD:
         rec = close_dead(folder, ledger, key, rec)
     stand = standing(rec, press)
     if stand == REPLAY:
-        return replay_end(rec)
+        return str(rec.get("state")), str(rec.get("said") or "")
     entered = rec if stand == ENTERED else None
     found = card_for(folder, press, key)
     verdict = put_verdict(found)
@@ -220,11 +222,6 @@ def settle(folder: pathlib.Path, ledger: dict, key: str, press: dict, still=lamb
             return None
         verdict = enter(folder, ledger, key, press, found, entered)
     return record_end(folder, ledger, key, press, found, entered, verdict)
-
-
-def ledger_rec(ledger: dict, key: str) -> dict | None:
-    """그 열쇠의 기록 — 없거나 꼴이 아니면 None."""
-    return ledger.get(key) if isinstance(ledger.get(key), dict) else None
 
 
 def standing(rec: dict | None, press: dict) -> str:
@@ -248,11 +245,6 @@ def close_dead(folder: pathlib.Path, ledger: dict, key: str, rec: dict) -> dict:
     ledger[key] = rec
     write_ledger(folder, ledger)
     return rec
-
-
-def replay_end(rec: dict) -> tuple[str, str]:
-    """맺은 기록의 끝 — (끝, 말)."""
-    return str(rec.get("state")), str(rec.get("said") or "")
 
 
 def put_verdict(found: tuple[Put, str] | None) -> tuple[str, str] | None:
@@ -298,15 +290,10 @@ def record_end(folder: pathlib.Path, ledger: dict, key: str, press: dict, found:
     return state, said
 
 
-def press_row(tab: E.Tab, prefix: str, key: str) -> dict | None:
-    """창의 저장소에서 지금 그 누름(머리 `prefix` 의 열쇠 `key`) — 없으면 None."""
-    return dict(E.stored(tab.read(), prefix)).get(key)
-
-
 def put_presses(kind: "Kind", tab: E.Tab, folder: pathlib.Path, until: float | None = None, eager: bool = False) -> dict[str, int]:
     """창의 「일정에 넣기」 누름을 거둬 맺고 끝을 그 창에 돌려 적는다 — 끝마다의 수. 기록의 잠금을 못 쥐면(다른 손이 넣는 중) 아무것도 안
     한다 — {"busy": 1}. `until`(monotonic)을 주면 그 안에 일정 손의 시한이 다 들어가는 누름만 시작한다. `eager` 는 `due` 의 것."""
-    pending = [(k, v) for k, v in E.stored(tab.read(), kind.key) if PUT_KEY.match(k) and kind.due(v, eager) is not None]
+    pending = [(k, v) for k, v in E.stored(tab.read(M.HAND_KEYS), kind.key) if PUT_KEY.match(k) and kind.due(v, eager) is not None]
     if not pending:
         return {}
     lock = OsLock(folder / LEDGER_LOCK)
@@ -324,7 +311,7 @@ def put_presses(kind: "Kind", tab: E.Tab, folder: pathlib.Path, until: float | N
                 counts["later"] = counts.get("later", 0) + 1
                 continue
             try:
-                still = lambda k=key, v=press: press_row(tab, kind.key, k) == v   # noqa: E731
+                still = lambda k=key, v=press: dict(E.stored(tab.read(M.HAND_KEYS), kind.key)).get(k) == v   # noqa: E731 — 그 누름이 창에 그대로 있나
                 borrow.hold_on()
                 got = kind.job(folder, ledger, key, press, still)
                 if got is not None and got[0] == SESSION and (until is None or time.monotonic() + C.LEND_CALL_S + CALENDAR_TIMEOUT_S <= until) \
@@ -431,7 +418,7 @@ def collect_said(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand") -
     """창의 고름 하나(이메일 보고 · 문서함 읽기 · 보고 시각)를 거둔다 — 거둘 때면 시계의 명령으로 걸고 받았나 · 까닭을 그 창에 적는다. 못 부른 고름은
     「해 본 때」를 적어 `press_kinds.SESSION_RETRY_S` 뒤에 다시 해 보고, 그 사이 시계 판이 받는다(나중의 말씀이 이긴다 — 두 길이 같은 자로 잰다).
     내는 것 — 기록에 남길 한 구절(거둔 것이 없으면 "")."""
-    row = dict(E.stored(tab.read(), kind.key)).get("")
+    row = dict(E.stored(tab.read(M.HAND_KEYS), kind.key)).get("")
     got = kind.due(row)
     if got is None:
         return ""
@@ -457,7 +444,7 @@ def collect_ask(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand") ->
     """창 머리의 부탁을 거둔다 — 거둘 때면 맡고(창의 값이 그대로일 때만) VS Code 에 연 뒤 끝을 그 창에 적는다. 부탁이 세션을 들었으면(「대화로
     이어 가기」) 그 세션이 이 손이 넘긴 판의 것(`Runs.sessions`)일 때만 잇는다 — 아니면 말만 채워 연다.
     내는 것 — 기록에 남길 한 구절(거둔 것이 없으면 "")."""
-    raw = next((v for k, v in tab.read() if k == kind.key), None)
+    raw = next((v for k, v in tab.read(M.HAND_KEYS) if k == kind.key), None)
     row = dict(E.stored([[kind.key, raw]], kind.key)).get("") if isinstance(raw, str) else None
     got = kind.due(row)
     if got is None:
@@ -470,6 +457,47 @@ def collect_ask(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand") ->
     state, said = kind.job(folder, words, page, session if session in hand.runs.sessions() else "", ticker[0])
     tab.write([[kind.key, json.dumps(kind.back(taken, state, said), ensure_ascii=False)]])
     return f"{kind.name} — {state}"
+
+
+# ── 띄워 두고 거두는 누름(결재 창 열기 · 메일 열기) ─────────────────────────────
+
+def collect_spawned(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand", target: Callable[[str], str], done: Callable[..., Any],
+                    borrow: Callable[[], Borrow] | None = None, again: Callable[..., bool] | None = None) -> str:
+    """거둘 때인 누름마다 맡고(창의 값이 그대로일 때만 — 한 누름은 한 번 띄운다) 곁의 손을 띄워 둔 뒤(`kind.job(폴더, target(칸), 누름)`), 끝난
+    것(`done`)의 끝을 맡은 값 그대로일 때만 그 창에 적는다 — 기다리지 않아 여는 동안 다른 누름을 제때 맡는다. `borrow` 면 띄우는 동안 세션을
+    쓴다고 적고, 끝을 적기 전 `again(띄워 둔 것, 칸, 끝)` 이 참이면(다시 띄웠다) 아직 안 맺는다. 내는 것 — 기록에 남길 한 구절."""
+    held = hand.spawned.setdefault(kind.key, {})        # 칸 → (맡은 값, 끝 · 없으면 None, 프로세스, 띄운 때, 빌림 · 없으면 None)
+    for cell, (raw, press) in E.cells(tab.read(M.HAND_KEYS), kind.key).items():
+        if kind.due(press) is None or press.get("taken") or cell in held:
+            continue
+        taken = json.dumps({**press, "taken": T.stamp(T.seoul_now())}, ensure_ascii=False)
+        if not tab.swap(kind.key + cell, raw, taken):
+            continue
+        got = kind.job(folder, target(cell), press)
+        lent = borrow() if borrow else None
+        if lent and not isinstance(got, tuple):
+            lent.hold_on()                         # 띄우는 동안 시계 판이 그 세션을 돌려주지 않게
+        held[cell] = (taken, got if isinstance(got, tuple) else None, None if isinstance(got, tuple) else got, time.monotonic(), lent)
+    said = []
+    for cell, (taken, end, proc, started, _) in list(held.items()):
+        end = end or done(proc, started)
+        if end is None or (again and again(held, cell, end)):
+            continue
+        tab.swap(kind.key + cell, taken, json.dumps(kind.back(json.loads(taken), *end), ensure_ascii=False))
+        del held[cell]
+        said.append(end[0])
+    return f"{kind.name} — {' · '.join(said)}" if said else ""
+
+
+def spawn_answer(proc, started: float, limit: float, failed: Callable[[str], tuple[str, str]]) -> dict | tuple[str, str] | None:
+    """띄운 곁의 손이 끝났으면 그 JSON 답(`answer_of`), 아직이면 None. 시한(`limit` 초)을 넘기면 끊고 못 띄움의 끝(`failed(까닭)`)."""
+    if proc.poll() is None:
+        if time.monotonic() - started < limit:
+            return None
+        proc.kill()
+        proc.communicate()
+        return failed("시한 안에 끝나지 않았습니다")
+    return answer_of(proc.communicate()[0])
 
 
 # ── 결재 창 열기 ────────────────────────────────────────────────────────────
@@ -494,19 +522,14 @@ def start_approval(doc: str):
 
 def approval_done(proc, started: float) -> tuple[str, str] | None:
     """띄운 open 이 끝났으면 (끝, 말), 아직이면 None. `C.APPR_OPEN_S` 를 넘기면 끊고 못 띄움으로 맺는다."""
-    if proc.poll() is None:
-        if time.monotonic() - started < C.APPR_OPEN_S:
-            return None
-        proc.kill()
-        proc.communicate()
-        return APPR_FAILED, APPR_WORDS[APPR_FAILED].format(why="시한 안에 끝나지 않았습니다")
-    answer = answer_of(proc.communicate()[0])
+    answer = spawn_answer(proc, started, C.APPR_OPEN_S, lambda why: (APPR_FAILED, APPR_WORDS[APPR_FAILED].format(why=why)))
+    if not isinstance(answer, dict):
+        return answer
     if proc.returncode == 0 and answer.get("state") == "opened":
         return APPR_OPENED, APPR_WORDS[APPR_OPENED].format(where=answer.get("where") or "결재 손이 대지 않았다")
     if answer.get("error") == SESSION_ERROR:
         return APPR_SESSION, APPR_WORDS[APPR_SESSION]
-    why = str(answer.get("message") or "결재 손이 답하지 않았습니다").split(". 다음:")[0]
-    return APPR_FAILED, APPR_WORDS[APPR_FAILED].format(why=why)
+    return APPR_FAILED, APPR_WORDS[APPR_FAILED].format(why=str(answer.get("message") or "결재 손이 답하지 않았습니다").split(". 다음:")[0])
 
 
 def open_approval(folder: pathlib.Path, doc: str, press: dict):
@@ -519,37 +542,23 @@ def open_approval(folder: pathlib.Path, doc: str, press: dict):
     return (APPR_FAILED, APPR_WORDS[APPR_FAILED].format(why=why)) if proc is None else proc
 
 
+def retry_or_release(held: dict, doc: str, end: tuple[str, str]) -> bool:
+    """결재 창 열기의 끝을 적기 전 빌림의 갈림 — 세션 없음이면 돌려준 로그인을 잠깐 빌려 다시 띄우고 참(아직 안 맺는다), 아니면 빌린 세션을
+    놓고 거짓(띄운 결재 창은 사람이 그 세션에서 누르니 돌려주기를 그만큼 미룬다)."""
+    taken, _, _, _, borrow = held[doc]
+    if end[0] == APPR_SESSION and borrow.tried and borrow.lent:   # 빌린 로그인 위에서도 세션 없음 — `hold_on` 만 한 판의 `lent` 는 빌림이 아니다
+        borrow.futile = True
+    if end[0] == APPR_SESSION and borrow.take():
+        again, why = start_approval(doc)
+        held[doc] = (taken, None if again else (APPR_FAILED, APPR_WORDS[APPR_FAILED].format(why=why)), again, time.monotonic(), borrow)
+        return True
+    borrow.give(hold=end[0] == APPR_OPENED, futile=borrow.futile)
+    return False
+
+
 def collect_approvals(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand") -> str:
-    """「결재 창 열기」 누름을 거둔다 — 거둘 때인 누름마다 맡고(창의 값이 그대로일 때만 — 한 누름은 한 번 띄운다) 결재 손을 띄워 두고,
-    띄워 둔 것 가운데 끝난 것의 끝을 그 창에 적는다. 끝은 그 칸이 아직 맡은 값 그대로일 때만 적는다 — 그 사이 다시 누르신 새 누름을 덮지
-    않는다. 못 적으면 띄워 둔 기록을 남겨 다음 걸음에 다시 적는다. 내는 것 — 기록에 남길 한 구절(거둔 것이 없으면 "")."""
-    said = []
-    for doc, (raw, press) in E.cells(tab.read(), kind.key).items():
-        if kind.due(press) is None or press.get("taken") or doc in hand.opening:
-            continue
-        taken = json.dumps({**press, "taken": T.stamp(T.seoul_now())}, ensure_ascii=False)
-        if not tab.swap(kind.key + doc, raw, taken):
-            continue
-        got = kind.job(folder, doc, press)
-        borrow = Borrow(folder, "appr", C.APPR_OPEN_S + C.LEND_CALL_S)
-        if not isinstance(got, tuple):
-            borrow.hold_on()                       # 띄우는 동안 시계 판이 그 세션을 돌려주지 않게
-        hand.opening[doc] = (taken, got if isinstance(got, tuple) else None, got if not isinstance(got, tuple) else None, time.monotonic(), borrow)
-    for doc, (taken, end, proc, started, borrow) in list(hand.opening.items()):
-        end = end or approval_done(proc, started)
-        if end is None:
-            continue
-        if end[0] == APPR_SESSION and borrow.lent:
-            borrow.futile = True
-        if end[0] == APPR_SESSION and borrow.take():   # 돌려준 로그인을 잠깐 빌려 다시 띄운다 — 세션 없음은 창을 안 띄웠다
-            again, why = start_approval(doc)
-            hand.opening[doc] = (taken, None if again else (APPR_FAILED, APPR_WORDS[APPR_FAILED].format(why=why)), again, time.monotonic(), borrow)
-            continue
-        borrow.give(hold=end[0] == APPR_OPENED, futile=borrow.futile)         # 띄운 결재 창은 사람이 그 세션에서 누른다 — 돌려주기를 그만큼 미룬다
-        tab.swap(kind.key + doc, taken, json.dumps(kind.back(json.loads(taken), *end), ensure_ascii=False))
-        del hand.opening[doc]
-        said.append(end[0])
-    return f"{kind.name} — {' · '.join(said)}" if said else ""
+    """「결재 창 열기」 누름을 거둔다(`collect_spawned`) — 결재 손을 띄워 두고, 세션 없음이면 돌려준 로그인을 빌려 한 번 더 띄운다(`retry_or_release`)."""
+    return collect_spawned(kind, tab, folder, hand, str, approval_done, lambda: Borrow(folder, "appr", C.APPR_OPEN_S + C.LEND_CALL_S), retry_or_release)
 
 
 # ── 메일 열기 ──────────────────────────────────────────────────────────────
@@ -578,13 +587,9 @@ def open_mail(folder: pathlib.Path, unid: str, press: dict):
 
 def mail_done(proc, started: float) -> tuple[str, str] | None:
     """띄운 open 이 끝났으면 (끝, 말), 아직이면 None. `C.MAIL_OPEN_S` 를 넘기면 끊고 못 엶으로 맺는다(창이 쥔 탭을 링크로 보낸다)."""
-    if proc.poll() is None:
-        if time.monotonic() - started < C.MAIL_OPEN_S:
-            return None
-        proc.kill()
-        proc.communicate()
-        return MAIL_FAILED, MAIL_WORDS[MAIL_FAILED].format(why="시한 안에 끝나지 않았습니다")
-    answer = answer_of(proc.communicate()[0])
+    answer = spawn_answer(proc, started, C.MAIL_OPEN_S, lambda why: (MAIL_FAILED, MAIL_WORDS[MAIL_FAILED].format(why=why)))
+    if not isinstance(answer, dict):
+        return answer
     if proc.returncode == 0 and answer.get("where"):
         return MAIL_OPENED, MAIL_WORDS[MAIL_OPENED].format(where=str(answer.get("said") or "").strip().split(" — ")[0])
     return MAIL_FAILED, MAIL_WORDS[MAIL_FAILED].format(why=str(answer.get("said") or "메일 손이 답하지 않았습니다").strip().split(". 다음:")[0])
@@ -600,26 +605,8 @@ def window_mailbox(folder: pathlib.Path, name: str) -> str | None:
 
 
 def collect_mails(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand") -> str:
-    """메일 링크 누름을 거둔다 — 거둘 때인 누름마다 맡고(창의 값이 그대로일 때만 — 한 누름은 한 번 연다) 메일 손을 띄워 두고, 띄워 둔 것
-    가운데 끝난 것의 끝을 그 창에 적는다(맡은 값 그대로일 때만). 결재 창 열기와 같은 꼴이다 — 여는 동안 다른 누름을 제때 맡는다. 내는 것 —
-    기록에 남길 한 구절(거둔 것이 없으면 "")."""
-    for unid, (raw, press) in E.cells(tab.read(), kind.key).items():
-        if kind.due(press) is None or press.get("taken") or unid in hand.mailing:
-            continue
-        taken = json.dumps({**press, "taken": T.stamp(T.seoul_now())}, ensure_ascii=False)
-        if not tab.swap(kind.key + unid, raw, taken):
-            continue
-        got = kind.job(folder, unid.upper(), press)
-        hand.mailing[unid] = (taken, got if isinstance(got, tuple) else None, None if isinstance(got, tuple) else got, time.monotonic())
-    said = []
-    for unid, (taken, end, proc, started) in list(hand.mailing.items()):
-        end = end or mail_done(proc, started)
-        if end is None:
-            continue
-        tab.swap(kind.key + unid, taken, json.dumps(kind.back(json.loads(taken), *end), ensure_ascii=False))
-        del hand.mailing[unid]
-        said.append(end[0])
-    return f"{kind.name} — {' · '.join(said)}" if said else ""
+    """메일 링크 누름을 거둔다(`collect_spawned`) — 메일 손을 띄워 둔다(메일 번호는 큰 글자로 넘긴다)."""
+    return collect_spawned(kind, tab, folder, hand, str.upper, mail_done)
 
 
 # ── 누름 종류 표 ────────────────────────────────────────────────────────────
@@ -733,11 +720,6 @@ def start_hand(folder: pathlib.Path) -> bool | None:
     return True if failed is None else None
 
 
-def beat_row() -> list[str]:
-    """창 곁의 손이 살아 있다는 숨 표 한 줄 — 창은 `brief_const.HAND_STALE_S` 넘게 이것이 없으면 손이 없다고 본다."""
-    return [C.HAND_KEY, json.dumps({"beat": T.stamp(T.seoul_now()), "pid": os.getpid()})]
-
-
 def log(folder: pathlib.Path, line: str, fresh: bool = False) -> None:
     """창 곁의 손의 기록 파일에 때와 한 줄을 남긴다(`fresh` 면 새로 쓴다) — 못 쓰면 그냥 지나간다."""
     try:
@@ -747,6 +729,11 @@ def log(folder: pathlib.Path, line: str, fresh: bool = False) -> None:
         pass
 
 
+def beat_row() -> list[str]:
+    """창 곁의 손이 살아 있다는 숨 표 한 줄 — 창은 `brief_const.HAND_STALE_S` 넘게 이것이 없으면 손이 없다고 본다."""
+    return [C.HAND_KEY, json.dumps({"beat": T.stamp(T.seoul_now()), "pid": os.getpid()})]
+
+
 class Hand:
     """창 곁의 손의 한 판 — 붙은 창 · 숨 표를 적은 때 · 맡긴 일(`runs.Runs`)을 든다. `tend` 는 걸음마다, 그리고 오래 걸리는 부름(일정 손 · 사람 없는
     실행의 명령 · VS Code 를 기다리기)의 사이에도 불린다 — 숨 표를 적고, 새로 맡긴 누름을 맡고, 도는 판의 끝을 창에 적는다. 그 안에서 다시 불리면
@@ -754,8 +741,7 @@ class Hand:
 
     def __init__(self, folder: pathlib.Path):
         self.folder, self.tab, self.beat, self.inside, self.stepped = folder, None, 0.0, False, 0.0
-        self.opening: dict = {}                     # 띄워 둔 결재 창 열기 — 문서 id → (맡은 값, 끝 · 없으면 None, 프로세스, 띄운 때, 빌림)
-        self.mailing: dict = {}                     # 띄워 둔 메일 열기 — 메일 번호 → (맡은 값, 끝 · 없으면 None, 프로세스, 띄운 때)
+        self.spawned: dict = {}                     # 띄워 둔 결재 창 열기 · 메일 열기 — 종류의 열쇠 → 칸 → (`collect_spawned` 의 기록)
         self.runs = R.Runs(folder, functools.partial(run_unattended, folder))
 
     def tend(self) -> None:

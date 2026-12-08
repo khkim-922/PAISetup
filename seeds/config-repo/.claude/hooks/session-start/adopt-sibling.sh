@@ -20,22 +20,6 @@ adopt_sibling() {  # adopt_sibling <자리> <주소>
   return 0
 }
 
-gate_fresh_clone() {  # gate_fresh_clone <저장소>
-  [ "$(git -C "$1" symbolic-ref --short -q HEAD 2>/dev/null)" = main ] || return 0
-  _gfg="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
-  _gfr="$(git -C "$1" config --get branch.main.remote 2>/dev/null)" || return 0
-  _gfh="$(git -C "$1" rev-parse -q --verify HEAD 2>/dev/null)" || return 0
-  [ "$_gfh" = "$(git -C "$1" rev-parse -q --verify "$_gfr/main^{commit}" 2>/dev/null)" ] || return 0
-  _gft="$(_pull_target "$1" "$_gfr" "$_gfg")"
-  [ "$_gft" != "$_gfh" ] || return 0
-  if git -C "$1" reset -q --keep "$_gft" >/dev/null 2>&1; then
-    printf '%s: %s — 당김 문이 원격 끝 %.7s 앞 %.7s 에 세웠다\n' "$PROJECT_NAME" "$(basename "$1")" "$_gfh" "$_gft"
-  else
-    printf '%s: ⚠ %s — 당김 문의 답 %.7s 로 못 옮겨 원격 끝 %.7s 에 둔다\n' "$PROJECT_NAME" "$(basename "$1")" "$_gft" "$_gfh"
-  fi
-  return 0
-}
-
 # 빨리감기를 막는 파일이 다 DRM 이 감싼 사본이면 백업하고 커밋본으로 되돌린다 — 갈래 `--clear-drm` 이 부른다.
 #   회사 PC 의 Fasoo DRM 은 작업 트리의 오피스 · PDF 를 감싸 바이트를 바꾸고, git 은 그것을 손질로 읽어 그 파일을 바꾸거나
 #   지우는 당김을 「덮어쓰면 날아간다」로 멈춘다 — 설치 · 배포의 당김이 날마다 같은 자리에서 지고 그 PC 는 옛 판에 묶인다.
@@ -131,57 +115,6 @@ EOF
 $_cdw
 EOF
   return 0
-}
-
-# 원격을 당긴다 — main 체크아웃일 때만 · 빨리감기로만 · 배경에서. 늘 0.
-#   어디까지 — 원격 main 의 끝이다. 저장소가 손을 두면 그 손이 고른 그 위의 커밋이다(`_pull_target`). 빨리감기만이라 이미 그
-#   커밋을 지난 나무는 그 자리에 선다.
-#   타임아웃은 안 씌운다 — 왕복이 원래 느린 자리(당김 하나가 몇 초인 망)가 있어 느린 것과 막힌 것이 시간으로는 안 갈린다.
-#   자르면 되던 당김까지 실패로 찍혀, 진단을 세우려다 없던 고장을 만든다 — 가르는 것은 사유다.
-#   기다리지도 않는다 — 배경으로 띄우고 결과는 다음 세션이 본다. 세션 시작에 당김이 둘 서는데 확장은 초기화를 60초만
-#   기다린다. 당긴 것이 이 세션에 안 보이는 값을 치른다 — 규범 · 선언이 바뀐 커밋은 다음 세션부터 선다. 진 사유는
-#   `.git/claude-pull.log` 에 남고 다음 세션이 그것을 말한다 — 성공은 빈 파일이라 조용하다.
-# ⚠ stdout · stderr · stdin 을 다 뗀다 — 하나라도 훅의 파이프를 물고 있으면 Claude Code 가 그 자식이 끝날 때까지 훅을
-#   기다려 배경으로 뺀 뜻이 없어진다.
-# git 폴더와 지금 갈래는 한 번에 묻는다 — `rev-parse --absolute-git-dir --abbrev-ref=loose HEAD` 의 두 줄이다. `loose` 는
-#   `symbolic-ref --short` 와 같은 줄임 규칙(앞선 규칙의 이름만 피한다 — `core.warnAmbiguousRefs` 를 안 탄다)이다.
-#   갈래 줄이 `HEAD` 이거나 비면 `symbolic-ref` 에 다시 묻는다 — rev-parse 는 떨어진 HEAD 와 아직 커밋이 없는 갈래를 둘 다
-#   `HEAD` 로 답하는데, 뒤엣것은 main 일 수 있다(`symbolic-ref` 가 그 이름을 낸다). 떨어진 HEAD 는 `symbolic-ref` 가 져서
-#   빈 값이고 main 이 아니다. 그 두 꼴에서만 git 이 하나 더 뜬다.
-pull_ff() {  # pull_ff <저장소> — main 체크아웃일 때만, 빨리감기로만, 배경에서
-  [ -e "$1/.git" ] || return 0
-  _gdh="$(git -C "$1" rev-parse --absolute-git-dir --abbrev-ref=loose HEAD 2>/dev/null)"
-  _nl='
-'
-  _gd="${_gdh%%"$_nl"*}"; _hb=""
-  case "$_gdh" in *"$_nl"?*) _hb="${_gdh#*"$_nl"}" ;; esac
-  case "$_hb" in ''|HEAD) _hb="$(git -C "$1" symbolic-ref --short -q HEAD 2>/dev/null)" ;; esac
-  [ "$_hb" = main ] || return 0
-  [ -n "$_gd" ] || _gd="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
-  _lg="$_gd/claude-pull.log"
-  # 원문 보관과 경고는 `bg_fail_report` 한 자리다 — main 맞추기도 같은 것을 쓴다.
-  bg_fail_report "$1" "$_lg" "$_gd/claude-pull.last-fail" "지난 세션의 원격 당김이 졌다"
-  # 지난 당김이 저장소 손의 답을 물리쳤으면 한 줄 말한다 — 물리친 당김은 문이 꺼진 채 원격 끝까지 간 것이라, 판정 파일에만
-  #   두면 손이 틀린 줄을 아무도 모른다. 판정은 저장소에 한 장이라 어느 당김(세션 · `--pull-target`)이 적었든 여기서 읽힌다.
-  #   덧말(첫 ` · ` 뒤)이 답과 물리친 까닭이다.
-  _ptl=""; [ -f "$_gd/claude-pull-target.last" ] && IFS= read -r _ptl < "$_gd/claude-pull-target.last"
-  case "$_ptl" in
-    rejected\ *) echo "$(basename "$1"): ⚠ 지난 당김이 저장소 손(.claude/hooks/pull-target.sh)의 답을 물리치고 원격 끝까지 갔다 — ${_ptl#* · } · 판정 $_gd/claude-pull-target.last" ;;
-  esac
-  pull_due "$1" "$_gd" || return 0
-  : > "$_lg" 2>/dev/null || true
-  # ⚠ `pull` 이 아니라 `fetch` + `merge` 다. `pull` 은 제 fetch 뒤 `FETCH_HEAD` 를 읽어 무엇을 병합할지 정하는데, 그 파일은
-  #   저장소당 한 장이라 다른 git 이 같은 순간에 끼어들면 갈래가 두 줄 적히고 pull 이 그것을 병합 대상 둘로 읽어
-  #   `fatal: Cannot fast-forward to multiple branches.` 로 진다. `merge` 에 이름 있는 자리(추적 갈래)를 주면 남이 그
-  #   파일에 무엇을 쓰든 무관해진다.
-  # 원격 이름을 안 박는다 — 추적 설정에서 읽는다. 못 읽으면 당길 자리가 없다는 뜻이라 조용히 물러난다.
-  # fetch · 멈출 자리 고르기 · merge 를 `&&` 로 한 덩이에 둔다 — 어느 쪽이 져도 로그에 남아야 「로그가 비면 성공」이 선다.
-  #   고르기는 fetch 뒤라야 한다 — 손과 몸통이 이번에 받은 `<원격>/main` 을 같이 본다.
-  _rm="$(git -C "$1" config --get branch.main.remote 2>/dev/null)" || true
-  [ -n "$_rm" ] || return 0
-  ( { git -C "$1" fetch -q "$_rm" main &&
-      _to="$(_pull_target "$1" "$_rm" "$_gd")" &&
-      git -C "$1" merge --ff-only -q "$_to"; } >"$_lg" 2>&1 </dev/null & )
 }
 
 # 저장소가 제 세션 시작 일을 두는 자리(`.claude/hooks/repo-start.sh`) — 있으면 부르고 없으면 조용하다. 늘 0.

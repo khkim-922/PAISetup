@@ -304,11 +304,6 @@ def overall(presses: dict, key: str, depth: int = 0) -> tuple[bool, str, str]:
     return True, next((e for e in (C.PRESS_SESSION, C.PRESS_STOPPED, REFUSED) if e in ends), C.PRESS_DONE), latest([p[2] for p in parts])
 
 
-def want_rows(presses: dict, run_rows: dict, task_rows: dict) -> list[list[str]]:
-    """창에 적을 칸 — 기록이 든 누름마다 그 누름의 칸(`press_cells`)과 일마다의 칸(`task_cells`). 저장소의 값과 같은 칸은 안 적는다."""
-    return press_cells(presses, run_rows) + task_cells(presses, run_rows, task_rows)
-
-
 def press_cells(presses: dict, run_rows: dict) -> list[list[str]]:
     """누름마다의 칸 — 맡은 때 · 맺었으면 그 끝(`overall`). 창의 저장소에 맺음이 적혀 있어도 판이 아직 돌면 그 맺음을 걷는다. 창의 저장소에
     없는 누름은 그 창이 지웠거나 다른 Edge 다 — 새로 세우지 않는다."""
@@ -462,8 +457,9 @@ class Runs:
             self.save()
         said += self.close_orphans(tab, run_rows, presses)
         self.follow_due(presses)
-        if tab is not None:
-            tab_write(tab, want_rows(presses, run_rows, task_rows))
+        changed = press_cells(presses, run_rows) + task_cells(presses, run_rows, task_rows) if tab is not None else []   # 저장소와 다른 칸만
+        if changed:
+            tab.write(changed)
         return said
 
     def launch_pending(self, presses: dict) -> list[str]:
@@ -494,12 +490,6 @@ class Runs:
         self.followed = time.monotonic()
         if follow(self.folder, presses, self.scan, skip=set(self.pending)):
             self.save()
-
-
-def tab_write(tab, rows: list[list[str]]) -> None:
-    """창에 칸들을 적는다 — 없으면 안 부른다."""
-    if rows:
-        tab.write(rows)
 
 
 def refuse_rows(key: str, value: dict, said: str) -> list[list[str]]:

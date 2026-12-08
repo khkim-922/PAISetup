@@ -26,15 +26,17 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import opus5_proxy   # 곁 파일 — 클라이언트 글의 머리 둘을 그 이름으로 읽는다(이 파일을 곧바로 돌릴 때 곁 폴더가 경로에 선다)
+
 FIVE_MIN = 300
 ONE_HOUR = 3600
 REWRITE_SHARE = 0.5   # 읽기가 (읽기 + 쓰기)의 이만큼에 못 미치면 다시 쓴 것
 REWRITE_FLOOR = 10_000  # 이보다 작은 접두사의 다시 쓰기는 안 센다
-# Claude Code 가 출력 상한 뒤에 보내는 이어 쓰기 글의 머리 — 프록시 `_OUTPUT_LIMIT_RESUME_HEAD` 와 같은 글이다
-RESUME_HEAD = "Output token limit hit. Resume directly"
+# Claude Code 가 출력 상한 뒤에 보내는 이어 쓰기 글의 머리 — 프록시가 알아보는 글이 원본이다
+RESUME_HEAD = opus5_proxy.OUTPUT_LIMIT_RESUME_HEAD
 ANSWER_BLOCKS = {"text", "tool_use", "server_tool_use"}  # 이 가운데 하나라도 있으면 답을 낸 응답이다
 # Claude Code 가 도구 인자를 못 받아들였을 때 그 도구의 결과(`is_error`)로 돌려보내는 글의 머리 — 뒤 문구는 걸린 까닭마다 다르다
-TOOL_INPUT_ERROR_HEAD = "<tool_use_error>InputValidationError:"
+TOOL_INPUT_ERROR_HEAD = opus5_proxy.TOOL_INPUT_ERROR_HEAD
 
 
 def parse_time(text: str | None) -> datetime | None:
@@ -95,8 +97,8 @@ def _input_error_ids(entry: dict) -> list[str]:
             and any(text.lstrip().startswith(TOOL_INPUT_ERROR_HEAD) for text in _texts(block.get("content")))]
 
 
-def read_file(path: Path) -> tuple[list[dict], dict, list[datetime]]:
-    """한 기록 파일의 요청 목록(시작 순) · 마지막 cost-state 의 모델별 합 · 이어 쓰기 글의 시각을 낸다."""
+def _read_entries(path: Path) -> list[dict]:
+    """기록 파일의 줄을 JSON 으로 읽는다 — 못 읽는 줄은 건너뛴다."""
     entries: list[dict] = []
     with path.open(encoding="utf-8", errors="replace") as handle:
         for line in handle:
@@ -104,14 +106,24 @@ def read_file(path: Path) -> tuple[list[dict], dict, list[datetime]]:
                 entries.append(json.loads(line))
             except ValueError:
                 continue
-    by_uuid = {e["uuid"]: e for e in entries if isinstance(e, dict) and e.get("uuid")}
-    sent = {e["id"]: parse_time(e.get("timestamp")) for e in entries if e.get("type") == "api-request" and e.get("id")}
-    resumes = [t for t in (parse_time(e.get("timestamp")) for e in entries if _is_resume(e)) if t]
-    requests: dict[str, dict] = {}
-    model_usage: dict = {}
+    return entries
+
+
+def _last_model_usage(entries: list[dict]) -> dict:
+    """마지막 cost-state 줄(값이 있는 것)의 모델별 합 — 없으면 빈 칸."""
+    usage: dict = {}
     for entry in entries:
         if entry.get("type") == "cost-state":
-            model_usage = entry.get("modelUsage") or model_usage
+            usage = entry.get("modelUsage") or usage
+    return usage
+
+
+def _collect_requests(path: Path, entries: list[dict]) -> list[dict]:
+    """기록 줄을 요청 표로 모은다(시작 순) — 줄에서 읽은 값만 든다."""
+    by_uuid = {e["uuid"]: e for e in entries if isinstance(e, dict) and e.get("uuid")}
+    sent = {e["id"]: parse_time(e.get("timestamp")) for e in entries if e.get("type") == "api-request" and e.get("id")}
+    requests: dict[str, dict] = {}
+    for entry in entries:
         if entry.get("type") != "assistant" or not isinstance(entry.get("message"), dict):
             continue
         message = entry["message"]
@@ -143,7 +155,11 @@ def read_file(path: Path) -> tuple[list[dict], dict, list[datetime]]:
             "input_error": False,
             "lane": False,
         }
-    ordered = sorted(requests.values(), key=lambda r: r["start"])
+    return sorted(requests.values(), key=lambda r: r["start"])
+
+
+def _mark_requests(ordered: list[dict], entries: list[dict]) -> None:
+    """요청마다 나이 · 다시씀 · 생각만끊김 · 도구끊김(과 그 인자 오류)을 단다."""
     previous: dict[str, datetime] = {}
     for request in ordered:
         before = previous.get(request["chain"])
@@ -159,7 +175,15 @@ def read_file(path: Path) -> tuple[list[dict], dict, list[datetime]]:
         for call in _input_error_ids(entry):
             if call in cut_calls:
                 cut_calls[call]["input_error"] = True
-    return ordered, model_usage, resumes
+
+
+def read_file(path: Path) -> tuple[list[dict], dict, list[datetime]]:
+    """한 기록 파일의 요청 목록(시작 순) · 마지막 cost-state 의 모델별 합 · 이어 쓰기 글의 시각을 낸다."""
+    entries = _read_entries(path)
+    ordered = _collect_requests(path, entries)
+    _mark_requests(ordered, entries)
+    resumes = [t for t in (parse_time(e.get("timestamp")) for e in entries if _is_resume(e)) if t]
+    return ordered, _last_model_usage(entries), resumes
 
 
 def mark_lane_waits(requests: list[dict], sub_starts: list[datetime]) -> None:

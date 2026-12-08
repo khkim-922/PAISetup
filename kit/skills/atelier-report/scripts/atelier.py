@@ -1,6 +1,6 @@
 """아뜰리에 손의 명령 — 사람의 동작 하나에 명령 하나로, 곁의 손가락(문 · 파일 · 사람 말 가리기)을 엮어 사내 아뜰리에로 보고를 짓고 고친다.
 
-    python -X utf8 -I atelier.py <designs | docs | make | fix | fetch | open | discard> …   # 명령과 인자는 --help(`parser` 가 원본)
+    python -X utf8 -I atelier.py <command> …   # 명령과 인자는 --help(`parser` 가 원본)
 
 내는 것 — 사람이 읽을 글줄을 표준 출력에, 끝 줄은 늘 「다음: …」. 받은 판은 ``HTML:`` · ``화면:`` 줄. 종료 값은 ``stop.py`` 머리말.
 """

@@ -174,6 +174,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -253,41 +254,25 @@ NEEDS_ARG = {}
 CONF = "map_check.conf"
 
 
-def _conf_section(check_dir, section):
-    """곁 선언의 한 절 — `이름 = 까닭`. 없으면 빈 사전. 선언은 씨앗이 안 싣는다."""
-    conf = Path(check_dir) / CONF
-    if not conf.is_file():
-        return {}
-    cp = configparser.ConfigParser(interpolation=None)
-    cp.optionxform = str            # 파일 이름은 대소문자가 뜻이다
-    cp.read(conf, encoding="utf-8")
-    return dict(cp[section]) if cp.has_section(section) else {}
-
-
-def _push_skip(check_dir):
-    """곁 선언의 `[push_skip]` — 푸시 직전 판에서만 빼는 게이트(CI 는 그대로 돈다). 까닭은 값이 든다."""
-    return {n: f"푸시에서 뺀다 — {why}" for n, why in _conf_section(check_dir, "push_skip").items()}
+def _push_skip(decl):
+    """곁 선언 `decl`(`read_decl` 이 읽은 것)의 `[push_skip]` — 푸시 직전 판에서만 빼는 게이트(CI 는 그대로 돈다). 까닭은 값이 든다."""
+    return {n: f"푸시에서 뺀다 — {why}" for n, why in decl.get("push_skip", {}).items()}
 
 
 def gates_skip(decl):
     """CI 목록(`--gates`)에서 뺄 게이트 → 까닭 — `[needs_arg]`(씨앗의 `NEEDS_ARG` 포함)와 `[ci_skip]`. 머리말 「CI 목록」."""
-    return {**NEEDS_ARG, **decl.get("needs_arg", {}),
+    return {**_needs(decl),
             **{n: f"CI 에서 뺀다 — {why}" for n, why in decl.get("ci_skip", {}).items()}}
 
 
-def _push_when(check_dir):
-    """곁 선언의 `[push_when]` — 게이트 → 그 게이트가 지키는 경로 글롭들(공백으로 가른다)."""
-    return {n: v.split() for n, v in _conf_section(check_dir, "push_when").items()}
+def _push_when(decl):
+    """`decl` 의 `[push_when]` — 게이트 → 그 게이트가 지키는 경로 글롭들(공백으로 가른다)."""
+    return {n: v.split() for n, v in decl.get("push_when", {}).items()}
 
 
-def _push_fresh(check_dir):
-    """곁 선언의 `[push_fresh]` — 환경에 매여 도장을 안 믿는 게이트(푸시에서 늘 새로 돈다). 까닭은 값이 든다."""
-    return _conf_section(check_dir, "push_fresh")
-
-
-def _serial(check_dir):
-    """곁 선언의 `[serial]` — 묶음 이름 → 같이 돌면 안 되는 게이트들(공백으로 가른다)."""
-    return {n: v.split() for n, v in _conf_section(check_dir, "serial").items()}
+def _serial(decl):
+    """`decl` 의 `[serial]` — 묶음 이름 → 같이 돌면 안 되는 게이트들(공백으로 가른다)."""
+    return {n: v.split() for n, v in decl.get("serial", {}).items()}
 
 
 # ── ④ 푸시 선언 — 곁 선언이 게이트 명부 · 트리와 맞나
@@ -306,9 +291,9 @@ def read_decl(check_dir):
     cp = configparser.ConfigParser(interpolation=None)
     cp.optionxform = str            # 파일 이름은 대소문자가 뜻이다
     try:
-        cp.read_string(conf.read_text(encoding="utf-8"), source=str(conf))
+        cp.read_string(conf.read_text(encoding="utf-8-sig"), source=str(conf))     # BOM 이 붙은 선언도 읽는다
     except (OSError, UnicodeDecodeError, configparser.Error) as e:
-        return None, f"{CONF} 를 못 읽었다 — {e.__class__.__name__}: {e}"
+        return None, f"{CONF} 를 못 읽었다 — {e.__class__.__name__}: {str(e).splitlines()[0] if str(e) else ''}"
     return {s: dict(cp[s]) for s in cp.sections()}, None
 
 
@@ -358,7 +343,7 @@ def decl_gaps(rows, decl, files, checks=None, claimed=()):
     안 돌리기 때문이다.
     """
     gates = set(rows)
-    when = {n: v.split() for n, v in decl.get("push_when", {}).items()}
+    when = _push_when(decl)
     always = decl.get("push_always", {})
     needs = decl.get("needs_arg", {})
     dead = []
@@ -508,8 +493,11 @@ def stamp_home(root):
 
 
 @functools.lru_cache(maxsize=None)
-def _interpreter():
-    """게이트가 도는 파이썬의 판과 깔린 꾸러미의 해시 — 작업 나무마다 다른 venv 가 같은 판 글자를 내도 갈린다."""
+def interpreter_hash():
+    """게이트가 도는 파이썬의 판과 깔린 꾸러미의 해시 — 작업 나무마다 다른 venv 가 같은 판 글자를 내도 갈린다.
+
+    도장의 지문이 이것을 든다. 판정 도장을 읽는 곁 손(`StampBook` 을 같이 불러 쓰는 쪽)이 같은 값을 내려고 부르는 내준 이름이다.
+    """
     try:
         from importlib import metadata
         pkgs = sorted(f"{d.metadata.get('Name') or '?'}=={d.version}" for d in metadata.distributions())
@@ -578,7 +566,7 @@ class StampBook:
         def fp(name):
             globs = self.when.get(name)
             reach = [p for p in paths if any(fnmatch.fnmatchcase(p, g) for g in globs)] if globs else paths
-            h = hashlib.sha256(f"{STAMP_SCHEME}\n{name}\n{_interpreter()}\n".encode("utf-8"))
+            h = hashlib.sha256(f"{STAMP_SCHEME}\n{name}\n{interpreter_hash()}\n".encode("utf-8"))
             for p in sorted({f"{cd}/{name}", *own, *reach}):
                 h.update(f"{p}\0{digest(p)}\n".encode("utf-8"))
             return h.hexdigest()
@@ -777,29 +765,56 @@ def run_gates(check_dir, rows, needs, run=None, jobs=1, plan=None,
             print(f"⚠ 못 쟀다 — `--only` 의 이름이 게이트 명부에 없다: {' '.join(stray)}", file=sys.stderr)
             return EXIT_UNMEASURED, [], []
         rows = [n for n in rows if n in only]
-    bad, cant, ran, took, verdicts = [], [], 0, [], {}
-
-    def timed(name):
-        t0 = time.monotonic()
-        res = run(check_dir, name)
-        code, text = res if isinstance(res, tuple) else (res, "")
-        return code, text, time.monotonic() - t0
-
-    def batch(names):
-        return {n: timed(n) for n in names}     # 사슬 안은 하나씩 — 사전 짓기가 순서대로 돈다
-
     todo = [n for n in rows if n not in needs and n not in known and (Path(check_dir) / n).is_file()]
     before = book.snap() if book else None
     fp0 = {n: before(n) for n in todo} if before else {}
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=jobs) if jobs > 1 else None
-    futures, chains = {}, []
+    futures, chains, pool = _schedule(run, check_dir, todo, jobs, serial)
+    bad, cant, ran, took, verdicts = _collect(run, check_dir, rows, needs, known, futures, jobs > 1)
     if pool:
-        chains = serial_chains(serial or {}, todo)
-        chained = {n for c in chains for n in c}
-        tasks = chains + [[n] for n in todo if n not in chained]
-        for names in sorted(tasks, key=lambda c: todo.index(c[0])):
-            fut = pool.submit(batch, names)
-            futures.update({n: fut for n in names})
+        pool.shutdown()
+    stamped = _stamp_after(book, before, verdicts, fp0)
+    code = _tally(rows, needs, known, (bad, cant, ran), took, (plan, chains, stamped), jobs)
+    return code, bad, cant
+
+
+def _timed(run, check_dir, name):
+    """게이트 하나를 `run` 으로 돌린다 — (종료코드, 글, 걸린 초). `run` 은 종료코드나 (종료코드, 글)을 낸다."""
+    t0 = time.monotonic()
+    res = run(check_dir, name)
+    code, text = res if isinstance(res, tuple) else (res, "")
+    return code, text, time.monotonic() - t0
+
+
+def _batch(run, check_dir, names):
+    """사슬 하나를 한 일꾼에서 차례로 돌린다 — 이름 → `_timed` 의 셋. 사전 짓기가 순서대로 돈다."""
+    return {n: _timed(run, check_dir, n) for n in names}
+
+
+def _schedule(run, check_dir, todo, jobs, serial):
+    """동시 판의 풀에 돌릴 게이트를 목록 순서로 미리 건다 — (이름 → 그 사슬의 미래, 사슬들, 풀).
+
+    `todo` 는 돌 게이트들 · `serial` 은 `[serial]`(`serial_chains` 가 사슬로 잇는다) — 사슬은 한 일꾼이 차례로 · 나머지는
+    하나씩 따로 건다. 차례 판(`jobs` 1)은 걸 것이 없어 ({}, [], None). 부작용 — 일꾼 스레드가 게이트를 띄운다.
+    """
+    if jobs <= 1:
+        return {}, [], None
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=jobs)
+    chains = serial_chains(serial or {}, todo)
+    chained = {n for c in chains for n in c}
+    tasks = chains + [[n] for n in todo if n not in chained]
+    futures = {}
+    for names in sorted(tasks, key=lambda c: todo.index(c[0])):
+        fut = pool.submit(_batch, run, check_dir, names)
+        futures.update({n: fut for n in names})
+    return futures, chains, pool
+
+
+def _collect(run, check_dir, rows, needs, known, futures, pooled):
+    """목록 순서로 게이트마다 줄을 찍고 판정을 모은다 — (어긋남 이름들, 못 쟀다 이름들, 돈 수, (초, 이름)들, 이름 → (종료코드, 초)).
+
+    `futures` 가 있으면(`pooled`) 건 것의 결과를 기다려 받고 없으면 그 자리에서 돌린다. 부작용 — 게이트 줄 · 출력을 stdout 에 찍는다.
+    """
+    bad, cant, ran, took, verdicts = [], [], 0, [], {}
     for name in rows:
         if name in needs:
             print(f"— 뺐다: {name} · {needs[name]}", flush=True)
@@ -813,7 +828,7 @@ def run_gates(check_dir, rows, needs, run=None, jobs=1, plan=None,
             print(f"❌ {name} — 목록에 있는데 파일이 없다 (어긋남)", flush=True)
             continue
         ran += 1
-        code, text, secs = futures[name].result()[name] if pool else timed(name)
+        code, text, secs = futures[name].result()[name] if pooled else _timed(run, check_dir, name)
         if text:
             print(text.rstrip("\n"), flush=True)
         took.append((secs, name))
@@ -824,8 +839,35 @@ def run_gates(check_dir, rows, needs, run=None, jobs=1, plan=None,
         elif code != EXIT_OK:
             bad.append(name)
             print(f"❌ {name} — 어긋났다(종료코드 {code})", flush=True)
-    if pool:
-        pool.shutdown()
+    return bad, cant, ran, took, verdicts
+
+
+def _stamp_after(book, before, verdicts, fp0):
+    """돈 게이트의 도장을 남긴다 — 돈 뒤 지문이 도는 사이 안 바뀐 것만. 모음에 낼 한 줄을 준다(할 일이 없으면 None).
+
+    `before` 는 돌기 전의 `book.snap()` · `fp0` 는 그때의 게이트별 지문 · `verdicts` 는 이름 → (종료코드, 초).
+    부작용 — `book.put` 으로 도장 파일을 쓴다.
+    """
+    if not (before and verdicts):
+        return None
+    after = book.snap()
+    if after is None:
+        return f"         · 도장 — 돈 뒤 지문을 못 내(파일 목록) 안 남겼다 {len(verdicts)}개"
+    moved = [n for n in verdicts if after(n) != fp0[n]]
+    lost = [n for n in verdicts if n not in moved and not book.put(n, fp0[n], *verdicts[n])]
+    return (f"         · 도장 — 남겼다 {len(verdicts) - len(moved) - len(lost)}개"
+            + (f" · 도는 사이 입력이 바뀌어 안 남겼다 {len(moved)}개: {' '.join(moved)}" if moved else "")
+            + (f" · 못 썼다 {len(lost)}개: {' '.join(lost)}" if lost else ""))
+
+
+def _tally(rows, needs, known, counts, took, notes, jobs):
+    """판 전체의 모음 줄을 찍고 종료코드를 낸다 — 어긋남이 있으면 1 · 못 쟀다가 있거나 판정이 하나도 없으면 2 · 아니면 0.
+
+    `counts` 는 (어긋남 · 못 쟀다 이름들 · 돈 수) · `took` 은 (초, 이름)들 · `notes` 는 모음 곁에 설 (고른 판 줄 · 사슬들 ·
+    도장 줄). 부작용 — stdout 에 모음을, 하나도 안 돈 판의 경고를 stderr 에 찍는다.
+    """
+    bad, cant, ran = counts
+    plan, chains, stamped = notes
     print(f"\n게이트 {len(rows)}개 · 돌았다 {ran}개 · 어긋남 {len(bad)}개 — {' '.join(bad) or '없음'}")
     print(f"         · 못 쟀다 {len(cant)}개 — {' '.join(cant) or '없음'}")
     skipped = [n for n in rows if n in needs]
@@ -838,16 +880,8 @@ def run_gates(check_dir, rows, needs, run=None, jobs=1, plan=None,
         print(f"         · {plan}")
     if chains:
         print(f"         · 차례로 돈 묶음 — {' · '.join(' → '.join(c) for c in chains)}")
-    if before and verdicts:
-        after = book.snap()
-        if after is None:
-            print(f"         · 도장 — 돈 뒤 지문을 못 내(파일 목록) 안 남겼다 {len(verdicts)}개")
-        else:
-            moved = [n for n in verdicts if after(n) != fp0[n]]
-            lost = [n for n in verdicts if n not in moved and not book.put(n, fp0[n], *verdicts[n])]
-            print(f"         · 도장 — 남겼다 {len(verdicts) - len(moved) - len(lost)}개"
-                  + (f" · 도는 사이 입력이 바뀌어 안 남겼다 {len(moved)}개: {' '.join(moved)}" if moved else "")
-                  + (f" · 못 썼다 {len(lost)}개: {' '.join(lost)}" if lost else ""))
+    if stamped:
+        print(stamped)
     # 한 바퀴가 분 단위라 **어디서 시간이 드나**를 같이 낸다 — 켤지 말지를 가르는 값이 이것이다.
     if took:
         slow = " · ".join(f"{n} {s:.0f}초" for s, n in sorted(took, reverse=True)[:3])
@@ -858,8 +892,7 @@ def run_gates(check_dir, rows, needs, run=None, jobs=1, plan=None,
     #   앞서 쟀다(`seen`)는 판정이 있으므로 돈 것과 같이 센다.
     if not ran and not bad and not seen:
         print("⚠ 못 쟀다 — 게이트 명부의 이름이 전부 빠져 한 개도 안 돌았다", file=sys.stderr)
-    code = EXIT_MISMATCH if bad else EXIT_UNMEASURED if (cant or not (ran or seen)) else EXIT_OK
-    return code, bad, cant
+    return EXIT_MISMATCH if bad else EXIT_UNMEASURED if (cant or not (ran or seen)) else EXIT_OK
 
 
 def _row_head(line):
@@ -1379,7 +1412,29 @@ def judge_map(check_dir, map_text, files, rows, marks, decl, gates):
     return seated
 
 
-def main(argv):
+def _kept(tmps, root):
+    """임시 나무 `root` 를 치울 목록 `tmps` 에 얹고 그대로 돌려준다."""
+    tmps.append(root)
+    return root
+
+
+def _unmeasured_on(name):
+    """러너 모의 — `name` 은 2(못 쟀다)를 내고 나머지는 0 을 내는 `run` 갈아 끼움."""
+    return lambda _d, n: EXIT_UNMEASURED if n == name else EXIT_OK
+
+
+def _needs(decl):
+    """안 돌릴 게이트의 바탕 — 씨앗의 `NEEDS_ARG` 와 `decl` 의 `[needs_arg]`(이름 → 까닭)."""
+    return {**NEEDS_ARG, **decl.get("needs_arg", {})}
+
+
+def _args(argv):
+    """명령줄을 읽는다 — 이름 붙은 값(`types.SimpleNamespace`) 하나, 못 읽으면 까닭을 stderr 에 찍고 None.
+
+    받는 것 — `argv` 전체(0 번은 프로그램). 값 — `jobs` 동시 수 · `changed` 고친 경로 목록 파일(없으면 None) · `only` 이름들 ·
+    `write` `check` `gates` `decl` `run` `push` `teeth` 깃발 · `check_dir` 잴 폴더. 뜻이 안 서는 조합(`--only` 만 ·
+    `--check` 만 · `--teeth` 와 다른 판)도 여기서 거른다.
+    """
     jobs = 1
     if "--jobs" in argv[1:]:
         i = argv.index("--jobs")
@@ -1387,14 +1442,14 @@ def main(argv):
             jobs = max(1, int(argv[i + 1]))
         except (IndexError, ValueError):
             print("⚠ 못 쟀다 — `--jobs` 뒤에 수가 없다", file=sys.stderr)
-            return EXIT_UNMEASURED
+            return None
         argv = argv[:i] + argv[i + 2:]
     changed_path = None             # 푸시 판에서만 읽는다 — CI 판(`--push` 없이)은 경로로 안 가린다
     if "--changed" in argv[1:]:
         i = argv.index("--changed")
         if i + 1 >= len(argv):
             print("⚠ 못 쟀다 — `--changed` 뒤에 파일이 없다", file=sys.stderr)
-            return EXIT_UNMEASURED
+            return None
         changed_path = argv[i + 1]
         argv = argv[:i] + argv[i + 2:]
     only = []                       # `--run-gates` 에서만 읽는다 — 레인이 게이트 몇 개를 러너로 돌려 도장을 남기는 입구
@@ -1402,459 +1457,579 @@ def main(argv):
         i = argv.index("--only", 1)
         if i + 1 >= len(argv):
             print("⚠ 못 쟀다 — `--only` 뒤에 이름이 없다", file=sys.stderr)
-            return EXIT_UNMEASURED
+            return None
         only.append(argv[i + 1])
         argv = argv[:i] + argv[i + 2:]
     flags = ("--write", "--check", "--gates", "--decl", "--run-gates", "--push", "--teeth")
     args = [a for a in argv[1:] if a not in flags]
-    write = "--write" in argv[1:]
-    check = "--check" in argv[1:]   # `--write` 와만 — 안 쓰고 「다시 쓰면 바뀔 자리」를 빨강으로 판정만 낸다
-    gates = "--gates" in argv[1:]
-    run = "--run-gates" in argv[1:]
-    teeth = "--teeth" in argv[1:]   # 정기 판 — 물림 전부를 돌고 판정 ①–⑤ 는 안 낸다(머리말 「물림은 둘로 갈린다」)
-    if only and not run:
+    rest = argv[1:]
+    opts = types.SimpleNamespace(
+        jobs=jobs, changed=changed_path, only=only,
+        write="--write" in rest,
+        check="--check" in rest,    # `--write` 와만 — 안 쓰고 「다시 쓰면 바뀔 자리」를 빨강으로 판정만 낸다
+        gates="--gates" in rest, decl="--decl" in rest, run="--run-gates" in rest, push="--push" in rest,
+        teeth="--teeth" in rest,    # 정기 판 — 물림 전부를 돌고 판정 ①–⑤ 는 안 낸다(머리말 「물림은 둘로 갈린다」)
+        check_dir=Path(args[0]).resolve() if args else HERE)
+    if opts.only and not opts.run:
         print("⚠ 못 쟀다 — `--only` 는 `--run-gates` 와 함께만 뜻이 선다", file=sys.stderr)
-        return EXIT_UNMEASURED
-    if check and not write:
+        return None
+    if opts.check and not opts.write:
         print("⚠ 못 쟀다 — `--check` 는 `--write` 와 함께만 뜻이 선다(쓰지 않고 쓸 자리를 판정한다)", file=sys.stderr)
-        return EXIT_UNMEASURED
-    if teeth and (write or gates or run):
+        return None
+    if opts.teeth and (opts.write or opts.gates or opts.run):
         print("⚠ 못 쟀다 — `--teeth` 는 `--write` · `--gates` · `--run-gates` 없이 부를 때만 뜻이 선다", file=sys.stderr)
-        return EXIT_UNMEASURED
-    check_dir = Path(args[0]).resolve() if args else HERE
-    map_path = check_dir / MAP
+        return None
+    return opts
 
-    if "--decl" in argv[1:]:        # 곁 선언 한 덩이만 내고 나간다 — 지도가 없어도 선다(읽는 것은 선언뿐이다)
-        decl, why = read_decl(check_dir)
-        if decl is None:
-            print(f"⚠ 못 쟀다 — {why}", file=sys.stderr)
-            return EXIT_UNMEASURED
-        sys.stdout.reconfigure(newline="\n", encoding="utf-8")
-        print(json.dumps({s: {n: flat(v) for n, v in sect.items()} for s, sect in decl.items()}, ensure_ascii=False))
-        return EXIT_OK
 
-    if not map_path.is_file():
-        print(f"⚠ 지도가 없다 — {map_path}", file=sys.stderr)
+def _decl_mode(check_dir):
+    """`--decl` — 곁 선언 전부를 JSON 한 덩이로 stdout 에 낸다. 종료 값 0 · 못 읽으면 2(까닭은 stderr). 지도가 없어도 선다."""
+    decl, why = read_decl(check_dir)
+    if decl is None:
+        print(f"⚠ 못 쟀다 — {why}", file=sys.stderr)
         return EXIT_UNMEASURED
+    sys.stdout.reconfigure(newline="\n", encoding="utf-8")
+    print(json.dumps({s: {n: flat(v) for n, v in sect.items()} for s, sect in decl.items()}, ensure_ascii=False))
+    return EXIT_OK
 
-    map_text = map_path.read_text(encoding="utf-8")
-    decl, decl_why = read_decl(check_dir)
-    if (gates or run or teeth) and decl is None:
-        # 선언을 못 읽으면 명부가 선언인지 지도인지부터 모른다 — 지도로 흘리면 선언이 명부인 저장소에서 다른 목록이 돈다.
-        print(f"⚠ 못 쟀다 — {decl_why}. 게이트 명부를 어디서 읽을지 모른다", file=sys.stderr)
-        return EXIT_UNMEASURED
-    roster, source = gate_roster(decl or {}, map_text)
-    needs = {**NEEDS_ARG, **(decl or {}).get("needs_arg", {})}
-    if gates:                      # 태울 목록만 내고 나간다 — 판정은 안 낸다
-        # ⚠ **줄끝을 LF 로 못박는다** — 윈도 파이썬의 텍스트 표준출력은 `\n` 을 `\r\n` 으로
-        #   쓰고, 루프가 받은 이름 끝에 `\r` 이 붙어 게이트가 하나도 안 돈다(머리말 「태우는 자도 여기 있다」 ⓐ).
-        sys.stdout.reconfigure(newline="\n")
-        return print_gates(roster, source, gates_skip(decl or {}))
-    if run:
-        plan, known, when = None, {}, _push_when(check_dir)
-        book = StampBook.here(check_dir, when)
-        # `--only` 는 「이것을 돌려라」다 — 푸시 판의 거르기(`[push_skip]` · 경로 · 도장)를 안 탄다. 걸렀다가 빠지면
-        # 레인이 돌려 달라고 한 게이트가 말없이 안 돌고 도장도 안 선다.
-        if "--push" not in argv[1:] and not only:
-            needs = gates_skip(decl or {})     # CI 판 — `--gates` 와 같은 목록을 돈다(머리말 「CI 목록」)
-        if "--push" in argv[1:] and not only:
-            needs = {**needs, **_push_skip(check_dir)}
-            changed, why = read_changed(changed_path) if changed_path else (None, None)
+
+def _gates_mode(roster, source, decl):
+    """`--gates` — 태울 목록만 stdout 에 내고(뺀 것은 stderr) 판정은 안 낸다. 종료 값은 `print_gates` 의 것."""
+    # ⚠ **줄끝을 LF 로 못박는다** — 윈도 파이썬의 텍스트 표준출력은 `\n` 을 `\r\n` 으로
+    #   쓰고, 루프가 받은 이름 끝에 `\r` 이 붙어 게이트가 하나도 안 돈다(머리말 「태우는 자도 여기 있다」 ⓐ).
+    sys.stdout.reconfigure(newline="\n")
+    return print_gates(roster, source, gates_skip(decl))
+
+
+def _run_mode(check_dir, opts, roster, decl):
+    """`--run-gates` — 어느 게이트를 뺄지 · 고를지 · 앞서 쟀는지를 정해 러너(`run_gates`)에 맡긴다. 종료 값은 러너의 것.
+
+    판마다 빼는 것이 다르다 — `--only` 는 거르지 않고 · CI 판은 `[needs_arg]` · `[ci_skip]` 을 빼고 · 푸시 판은 거기에 더해
+    `[push_skip]` · 고친 경로 밖 · 같은 입력의 초록 도장을 뺀다. `decl` 은 못 읽은 것이 아니라야 한다(`main` 이 거른다).
+    """
+    needs = _needs(decl)
+    plan, known, when = None, {}, _push_when(decl)
+    book = StampBook.here(check_dir, when)
+    # `--only` 는 「이것을 돌려라」다 — 푸시 판의 거르기(`[push_skip]` · 경로 · 도장)를 안 탄다. 걸렀다가 빠지면
+    # 레인이 돌려 달라고 한 게이트가 말없이 안 돌고 도장도 안 선다.
+    if not opts.only:
+        if opts.push:
+            needs = {**needs, **_push_skip(decl)}
+            changed, why = read_changed(opts.changed) if opts.changed else (None, None)
             scoped, plan = push_scope(roster, when, changed, needs, why)
             needs = {**needs, **scoped}
             # 도장은 푸시 판에서만 믿는다 — CI 는 늘 전부 새로 돈다.
             if book:
-                known = book.trusted([n for n in roster if n not in needs], _push_fresh(check_dir))
-        return run_gates(check_dir, roster, needs, jobs=jobs, plan=plan, book=book, known=known,
-                         serial=_serial(check_dir), only=only)[0]
+                known = book.trusted([n for n in roster if n not in needs], decl.get("push_fresh", {}))   # `[push_fresh]` — 환경에 매여 도장을 안 믿는 게이트(까닭이 값)
+        else:
+            needs = gates_skip(decl)     # CI 판 — `--gates` 와 같은 목록을 돈다(머리말 「CI 목록」)
+    return run_gates(check_dir, roster, needs, jobs=opts.jobs, plan=plan, book=book, known=known,
+                     serial=_serial(decl), only=opts.only)[0]
 
-    if write and not check:
-        # 쓰기를 판정보다 먼저 끝낸다 — ⑤ 는 줄을 바꾸므로, 쓰기 전의 지도로 ①② 를 재면 낡은 판을 잰다.
-        if decl is not None:
-            built, _gaps, _cant = table_gap(check_dir, read_map(map_path)[0], decl,
-                                            roster if decl_is_roster(decl) else None)
-            print(f"⑤ 표를 갈아 앉혔다 — {write_tables(map_path, built)}개")
-        print(f"③ 칸을 갈아 앉혔다 — {write_cells(check_dir)}줄\n")
-        map_text = map_path.read_text(encoding="utf-8")
-        roster, source = gate_roster(decl or {}, map_text)
+
+def _write_mode(check_dir, map_path, decl, roster):
+    """`--write` 의 쓰기 — ⑤ 의 표와 ③ 의 칸을 다시 쓰고 (다시 읽은 지도 글, 그 글에서 다시 읽은 명부)를 낸다.
+
+    쓰기를 판정보다 먼저 끝낸다 — ⑤ 는 줄을 바꾸므로, 쓰기 전의 지도로 ①② 를 재면 낡은 판을 잰다.
+    부작용 — 지도 파일과 검사 파일 곁 표 · 칸을 고쳐 쓰고 stdout 에 몇 개를 고쳤나를 찍는다.
+    """
+    if decl is not None:
+        built, _gaps, _cant = table_gap(check_dir, read_map(map_path)[0], decl,
+                                        roster if decl_is_roster(decl) else None)
+        print(f"⑤ 표를 갈아 앉혔다 — {write_tables(map_path, built)}개")
+    print(f"③ 칸을 갈아 앉혔다 — {write_cells(check_dir)}줄\n")
+    map_text = map_path.read_text(encoding="utf-8")
+    return map_text, gate_roster(decl or {}, map_text)[0]
+
+
+def _write_verdict(check):
+    """`--write` 의 끝 줄 — 판정 건수를 찍고 종료 값을 낸다(어긋남 1 · 못 쟀다 2 · 아니면 0). `check` 면 안 쓰고 쟀다는 말이다."""
+    said = "다시 쓰면 바뀔 자리를 쟀다" if check else "갈아 앉혔다"
+    print(f"\n{'❌' if fails() else '⚠' if unmeasureds() else '✅'} {said} — 판정 {len(passes()) + len(fails())}건 "
+          f"(어긋남 {len(fails())} · 못 쟀다 {len(unmeasureds())} · 물림은 `--write` 에서 안 돈다)")
+    return EXIT_MISMATCH if fails() else EXIT_UNMEASURED if unmeasureds() else EXIT_OK
+
+
+def _premises(check_dir, map_text):
+    """판정이 서는 전제를 가린다 — (실물 검사 파일들, 표 줄 이름들, 표식 수), 안 서면 까닭을 stderr 에 찍고 None.
+
+    어긋남 0 이 초록이 되는 빈손을 먼저 막는다 — 실물과 표 줄 가운데 한쪽이라도 비면(양쪽이 비면 차집합도 비어
+    **아무것도 안 재고 초록이 난다**) · 표식이 이끄는 표가 없으면(③ 이 셀 것이 없어 조용히 초록이 된다) 판정이 안 선다.
+    """
     files, rows = scan_files(check_dir), scan_map(map_text)
     marks = sum(1 for line in map_text.split("\n") if _is_mark(line))
-
-    # 실물과 표 줄 가운데 한쪽이라도 빈손이면 판정이 안 선다 — 양쪽이 비면 차집합도 비어 **아무것도 안 재고
-    # 초록이 난다.** 그 자리를 먼저 막는다.
     if not files or not rows:
         print(f"⚠ 못 쟀다 — 실물 {len(files)}개 · 표 줄 {len(rows)}개. "
               f"한쪽만 비면 다른 쪽이 통째로 어긋남으로 뜨고 둘 다 비면 아무것도 안 잰 초록이라 판정이 안 선다.", file=sys.stderr)
-        return EXIT_UNMEASURED
-
-    # 표식이 없으면 ③ 은 **셀 것이 없어 조용히 초록**이 된다. 같은 자리를 막는다.
+        return None
     if not row_lines(map_text.split("\n")):
         print(f"⚠ 못 쟀다 — 표식이 이끄는 표가 한 자리도 없다 (표식 {marks}개). "
               f"칸을 어디서 낼지 모르므로 ③ 이 안 선다.", file=sys.stderr)
-        return EXIT_UNMEASURED
+        return None
+    return files, rows, marks
 
-    seated = [] if teeth else judge_map(check_dir, map_text, files, rows, marks, decl, roster)
 
-    if write:
-        said = "다시 쓰면 바뀔 자리를 쟀다" if check else "갈아 앉혔다"
-        print(f"\n{'❌' if fails() else '⚠' if unmeasureds() else '✅'} {said} — 판정 {len(passes()) + len(fails())}건 "
-              f"(어긋남 {len(fails())} · 못 쟀다 {len(unmeasureds())} · 물림은 `--write` 에서 안 돈다)")
-        return EXIT_MISMATCH if fails() else EXIT_UNMEASURED if unmeasureds() else EXIT_OK
+def _bite_survey(rows, map_text, tmps):
+    """㉮–㉱ 심은 표본 — ①② 가 표 줄과 실물의 어긋남을 두 갈래로 무나. `report` 를 찍고 임시 나무를 `tmps` 에 쌓는다.
 
-    print("\n--- 물림 — 심은 표본이 판정마다 정말 빨강을 내나")
-    # ⚠ **사본의 파일 목록은 `rows` 로 세운다 — `files` 가 아니다.** 실물에서 뜨면 ① 이
-    #   빨간 날 사본도 같이 빨개져, 「손댄 탓」과 「원래 어긋나 있던 탓」이 안 갈린다.
-    #   표에서 세우면 ㉮ 가 짜임으로 초록이라, ㉯㉰㉱ 의 빨강은 손댄 것만 가리킨다.
-    #   지도 글자는 실물 그대로 쓴다 — 표 읽개가 진짜 표 모양에 물리는지도 같이 재려는 것이다.
-    tmps = []
-    try:
-        # ㉮ 양성 대조 — 안 건드린 사본은 초록이라야 한다. 이게 없으면 아래 빨강이
-        #    「손댄 탓」인지 「사본이 애초에 깨진 탓」인지 안 갈린다.
-        base = _plant(rows, map_text); tmps.append(base)
-        report("㉮ 안 건드린 사본은 초록이다 (양성 대조)", _survey(base) == ([], []))
+    ⚠ **사본의 파일 목록은 `rows` 로 세운다 — `files` 가 아니다.** 실물에서 뜨면 ① 이
+      빨간 날 사본도 같이 빨개져, 「손댄 탓」과 「원래 어긋나 있던 탓」이 안 갈린다.
+      표에서 세우면 ㉮ 가 짜임으로 초록이라, ㉯㉰㉱ 의 빨강은 손댄 것만 가리킨다.
+      지도 글자는 실물 그대로 쓴다 — 표 읽개가 진짜 표 모양에 물리는지도 같이 재려는 것이다.
+    """
+    # ㉮ 양성 대조 — 안 건드린 사본은 초록이라야 한다. 이게 없으면 아래 빨강이
+    #    「손댄 탓」인지 「사본이 애초에 깨진 탓」인지 안 갈린다.
+    base = _kept(tmps, _plant(rows, map_text))
+    report("㉮ 안 건드린 사본은 초록이다 (양성 대조)", _survey(base) == ([], []))
 
-        # ㉯ 표 줄 하나를 지운다 → 그 검사가 「표에 없는 검사」로 서야 한다
-        dropped_text, dropped = _drop_row(map_text)
-        cut = _plant(rows, dropped_text); tmps.append(cut)
-        report(f"㉯ 표 줄을 하나 지우면 빨강이다 ({dropped})",
-               _survey(cut) == ([dropped], []) if dropped else False,
-               [f"실측 {_survey(cut)} — 기대 ([{dropped!r}], [])"])
+    # ㉯ 표 줄 하나를 지운다 → 그 검사가 「표에 없는 검사」로 서야 한다
+    dropped_text, dropped = _drop_row(map_text)
+    cut = _kept(tmps, _plant(rows, dropped_text))
+    report(f"㉯ 표 줄을 하나 지우면 빨강이다 ({dropped})",
+           _survey(cut) == ([dropped], []) if dropped else False,
+           [f"실측 {_survey(cut)} — 기대 ([{dropped!r}], [])"])
 
-        # ㉰ 가짜 검사 파일을 심는다 → 같은 갈래로 서야 한다
-        fake = "zzz_planted_check.py"
-        planted = _plant(rows | {fake}, map_text); tmps.append(planted)
-        report(f"㉰ 가짜 검사를 심으면 빨강이다 ({fake})",
-               _survey(planted) == ([fake], []),
-               [f"실측 {_survey(planted)} — 기대 ([{fake!r}], [])"])
+    # ㉰ 가짜 검사 파일을 심는다 → 같은 갈래로 서야 한다
+    fake = "zzz_planted_check.py"
+    planted = _kept(tmps, _plant(rows | {fake}, map_text))
+    report(f"㉰ 가짜 검사를 심으면 빨강이다 ({fake})",
+           _survey(planted) == ([fake], []),
+           [f"실측 {_survey(planted)} — 기대 ([{fake!r}], [])"])
 
-        # ㉱ 파일 하나를 지운다 → **다른 갈래**(실물 없는 줄)가 서야 한다.
-        #    ㉯㉰ 는 둘 다 같은 갈래를 무므로, 이것이 없으면 둘째 갈래는 이빨이 없다.
-        gone = sorted(rows)[0]
-        holed = _plant(rows - {gone}, map_text); tmps.append(holed)
-        report(f"㉱ 파일을 하나 지우면 다른 갈래로 빨강이다 ({gone})",
-               _survey(holed) == ([], [gone]),
-               [f"실측 {_survey(holed)} — 기대 ([], [{gone!r}])"])
+    # ㉱ 파일 하나를 지운다 → **다른 갈래**(실물 없는 줄)가 서야 한다.
+    #    ㉯㉰ 는 둘 다 같은 갈래를 무므로, 이것이 없으면 둘째 갈래는 이빨이 없다.
+    gone = sorted(rows)[0]
+    holed = _kept(tmps, _plant(rows - {gone}, map_text))
+    report(f"㉱ 파일을 하나 지우면 다른 갈래로 빨강이다 ({gone})",
+           _survey(holed) == ([], [gone]),
+           [f"실측 {_survey(holed)} — 기대 ([], [{gone!r}])"])
 
-        # ③ 의 심은 표본 — 칸이 머리 첫 줄과 다른 줄 하나만 서야 한다. ㉮–㉱ 는 **빈 파일**로 세운 나무라 머리 첫
-        #   줄이 없어 칸 축이 안 물리고, 실물 사본을 뜨는 ㉲㉳㉴ 는 정기 판이다 — 판정 판에서는 이것이 ③ 을 문다.
-        cells, same, bent_name = _plant_cells(); tmps.append(cells)
-        c_seated, c_gaps, c_flaw = cell_gap(cells)
-        report(f"③ 물림 — 칸을 머리 첫 줄과 다르게 심으면 그 줄만 빨강이다 ({bent_name})",
-               c_seated == [same, bent_name] and len(c_gaps) == 1 and c_gaps[0].startswith(f"{bent_name} — ")
-               and not c_flaw,
-               [f"실측 앉은 줄 {c_seated} · 어긋남 {c_gaps} · 흠 {c_flaw} — 기대 {bent_name} 한 줄만"])
 
-        # ④ 의 심은 표본 — 기대는 선언의 뜻에서 온다: 한 장에도 안 걸리는 글롭(`nowhere/*.txt`)만 죽은 글롭이고(㉠),
-        #   게이트 절에 없는 이름은 `[push_always]` · `[ci_skip]` 의 열쇠든 `[serial]` 의 값이든 모르는 이름이며(㉡), `[needs_arg]` 의
-        #   게이트는 빠지고 선언이 없는 `c_check.py` 만 선언 없는 게이트다(㉢). 다 맞은 선언은 셋 다 비고, 경로 고르기를
-        #   안 쓰면 ㉢ 이 안 서며, 못 읽는 선언은 「못 쟀다」로 간다. 선언은 임시 폴더에 심어 읽는 손까지 같은 자로 잰다.
-        bad_decl, _ = _read_planted_decl(DECL_BAD)
-        dead, unknown, undeclared, used = decl_gaps(DECL_ROWS, bad_decl or {}, DECL_FILES)
-        report("④ 물림 ㉠ — 죽은 글롭을 심으면 그 글롭만 빨강이다", dead == [("b_check.py", "nowhere/*.txt")],
-               [f"실측 {dead} — 기대 [('b_check.py', 'nowhere/*.txt')]"])
-        want_unknown = [("ci_skip", "xx_typo_check.py"), ("push_always", "zz_typo_check.py"),
-                        ("serial", "yy_typo_check.py")]
-        report("④ 물림 ㉡ — 모르는 이름을 심으면 그 이름만 빨강이다 (`[push_always]` · `[ci_skip]` · `[serial]`)",
-               unknown == want_unknown, [f"실측 {unknown} — 기대 {want_unknown}"])
-        report("④ 물림 ㉢ — 선언 없는 게이트를 심으면 그 게이트만 빨강이다 (`[needs_arg]` 는 빠진다)",
-               used and undeclared == ["c_check.py"], [f"실측 쓰나 {used} · {undeclared} — 기대 ['c_check.py']"])
-        good_decl, _ = _read_planted_decl(DECL_GOOD)
-        none_decl, _ = _read_planted_decl(DECL_NONE)
-        broken, broken_why = _read_planted_decl(DECL_BROKEN)
-        g_gaps = decl_gaps(DECL_ROWS, good_decl or {}, DECL_FILES)
-        n_gaps = decl_gaps(DECL_ROWS, none_decl or {}, DECL_FILES)
-        report("④ 음성 대조 — 다 맞은 선언은 셋 다 비고 · 경로 고르기를 안 쓰면 ㉢ 이 안 서고 · 못 읽는 선언은 못 쟀다다",
-               g_gaps == ([], [], [], True) and n_gaps == ([], [], [], False)
-               and broken is None and bool(broken_why),
-               [f"실측 다 맞음 {g_gaps} · 안 씀 {n_gaps} · 못 읽음 {broken!r} {broken_why!r} — "
-                "기대 ([], [], [], True) · ([], [], [], False) · None 과 까닭"])
-        # CI 목록 — 기대는 선언의 뜻에서 온다: `[needs_arg]` 의 d 와 `[ci_skip]` 의 b 가 빠지고 a · c 만 서며, 뺀 둘은
-        #   까닭과 함께 stderr 에 선다. 이것이 없으면 `[ci_skip]` 을 안 읽어도 ㉡ 은 초록이라 리눅스가 못 재는 게이트가
-        #   CI 판정 곁에 늘 「못 쟀다」로 남는다.
-        listed, said = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(listed), contextlib.redirect_stderr(said):
-            code = print_gates(DECL_ROWS, CONF, gates_skip(good_decl or {}))
-        report("④ 물림 — CI 목록(`--gates`)은 `[needs_arg]` · `[ci_skip]` 의 게이트를 까닭과 함께 뺀다",
-               code == EXIT_OK and listed.getvalue().split() == ["a_check.py", "c_check.py"]
-               and "b_check.py · CI 에서 뺀다" in said.getvalue() and "d_check.py" in said.getvalue(),
-               [f"실측 종료코드 {code} · 목록 {listed.getvalue().split()} · 뺀 줄 {said.getvalue()!r} — 기대 a · c, 뺀 줄에 b(CI) · d"])
+def _bite_cells(tmps):
+    """③ 의 심은 표본 — 칸이 머리 첫 줄과 다른 줄 하나만 서야 한다. `report` 를 찍고 임시 나무를 `tmps` 에 쌓는다.
 
-        # 명부 · ⑤ 의 심은 표본 — 기대는 선언의 뜻에서 온다(`TABLE_WANT` 머리 곁말). 같은 선언에서 게이트 명부는 선언의
-        #   열쇠이고(경로 고르기를 안 쓰면 지도의 게이트 절), 사람이 적은 표 그대로면 ⑤ 가 초록 · 칸 하나를 손대면 그 줄의
-        #   그 칸만 · 줄을 빼거나 더하면 그 이름만 · 없는 절을 가리키거나 선언이 명부가 아닌데 게이트 표면 못 지은 표다.
-        #   쓰는 손은 손댄 지도를 사람이 적은 표로 되돌린다. ㉢ 은 선언이 명부일 때 선언 밖에 남은 검사 파일을 문다.
-        troot, tdecl, tlines = _plant_tables(TABLE_WANT); tmps.append(troot)
-        t_gates, t_src = gate_roster(tdecl, TABLE_WANT)
-        built, t_gaps, t_cant = table_gap(troot, tlines, tdecl, t_gates)
-        legacy, l_src = gate_roster({"needs_arg": {"b_check.py": "인자가 든다"}}, TABLE_WANT)
-        report("⑤ 물림 — 선언이 명부면 게이트는 선언의 열쇠 · 아니면 지도의 게이트 절 · 사람이 적은 표 그대로면 초록 (양성 대조)",
-               t_gates == ["a_check.py", "b_check.py", "c_check.py"] and CONF in t_src and MAP in l_src
-               and legacy == ["a_check.py", "b_check.py", "c_check.py"] and len(built) == 2 and not t_gaps
-               and not t_cant,
-               [f"실측 명부 {t_gates} ({t_src}) · 지도 쪽 {legacy} ({l_src}) · 지은 표 {len(built)} · 어긋남 {t_gaps} · "
-                f"못 지음 {t_cant} — 기대 a · b · c 둘 다 · 표 2 · 어긋남과 못 지음 없음"])
-        bent_cell = TABLE_WANT.replace("| 둘째 · `two` |", "| 둘째 · `twoo` |")
-        dropped = TABLE_WANT.replace("| `s_one.mjs` | 화면 하나다 | 첫째 · `one` |\n", "")
-        extra = TABLE_WANT.replace("| `c_check.py` | 시 게이트다 | `src/*` |\n",
-                                   "| `c_check.py` | 시 게이트다 | `src/*` |\n| `zz_check.py` | 덧붙인 줄 | 손 |\n")
-        nowhere = TABLE_WANT.replace(table_mark("scr"), table_mark("nope"))
-        got = {k: table_gap(troot, v.split("\n"), tdecl, t_gates)[1:]
-               for k, v in (("bent", bent_cell), ("dropped", dropped), ("extra", extra), ("nowhere", nowhere))}
-        no_roster = table_gap(troot, tlines, tdecl, None)[2]
-        report("⑤ 물림 — 손댄 칸 · 빠진 줄 · 남는 줄은 그 이름만 빨강 · 없는 절과 명부 아닌 게이트 표는 못 지은 표다",
-               len(got["bent"][0]) == 1 and "`s_two.mjs`" in got["bent"][0][0] and "셋째" in got["bent"][0][0]
-               and len(got["dropped"][0]) == 1 and "`s_one.mjs` 줄이 없다" in got["dropped"][0][0]
-               and len(got["extra"][0]) == 1 and "`zz_check.py` 줄이 남는다" in got["extra"][0][0]
-               and not got["nowhere"][0] and len(got["nowhere"][1]) == 1 and "[nope]" in got["nowhere"][1][0]
-               and len(no_roster) == 1 and "게이트" in no_roster[0],
-               [f"실측 {got} · 명부 없이 {no_roster} — 기대 그 줄 하나씩 · 못 지음 하나씩"])
-        # 첫 표(게이트)는 머리줄을, 둘째 표(화면)는 칸 하나를 손댄 지도 — 쓰는 손은 두 표를 다 갈아 앉혀야 한다.
-        (troot / MAP).write_text(bent_cell.replace(TABLE_HEAD[0], "| 손 | 머리 | 줄 |", 1), encoding="utf-8")
-        wrote = write_tables(troot / MAP, table_gap(troot, read_map(troot / MAP)[0], tdecl, t_gates)[0])
-        undeclared = {k: decl_gaps(gate_roster(d, TABLE_WANT)[0], d, None, {*TABLE_FILES, "d_check.py"},
-                                   {"s_one.mjs", "s_two.mjs"})[2]
-                      for k, d in (("whole", tdecl),
-                                   ("cut", {**tdecl, "push_when": {"a_check.py": tdecl["push_when"]["a_check.py"]}}))}
-        report("⑤ 물림 — 쓰는 손이 손댄 표를 선언대로 되돌리고 · ㉢ 이 선언 밖의 검사 파일과 선언에서 뺀 게이트를 문다",
-               wrote == 2 and (troot / MAP).read_text(encoding="utf-8") == TABLE_WANT
-               and undeclared == {"whole": ["d_check.py"], "cut": ["c_check.py", "d_check.py"]},
-               [f"실측 바꾼 표 {wrote} · 같아졌나 {(troot / MAP).read_text(encoding='utf-8') == TABLE_WANT} · "
-                f"선언 없는 것 {undeclared} — 기대 2 · True · d 만 · c 와 d"])
+    ㉮–㉱ 는 **빈 파일**로 세운 나무라 머리 첫 줄이 없어 칸 축이 안 물리고, 실물 사본을 뜨는 ㉲㉳㉴ 는 정기 판이다 —
+    판정 판에서는 이것이 ③ 을 문다.
+    """
+    cells, same, bent_name = _plant_cells()
+    tmps.append(cells)
+    c_seated, c_gaps, c_flaw = cell_gap(cells)
+    report(f"③ 물림 — 칸을 머리 첫 줄과 다르게 심으면 그 줄만 빨강이다 ({bent_name})",
+           c_seated == [same, bent_name] and len(c_gaps) == 1 and c_gaps[0].startswith(f"{bent_name} — ")
+           and not c_flaw,
+           [f"실측 앉은 줄 {c_seated} · 어긋남 {c_gaps} · 흠 {c_flaw} — 기대 {bent_name} 한 줄만"])
 
-        if teeth:
-            print("\n--- 정기 물림 — 실물 사본과 러너 모의 (`--teeth`)")
-            # ㉲㉳㉴ — ③ 의 실물 사본. 위 심은 표본이 탐지기를 매번 보이고, 여기는 실물 지도 · 실물 머리 꼴에서도 두 방향
-            #   으로 무는지 본다. 검사 파일 전부를 세 벌 떠 읽어 무거우므로 정기 판에서만 돈다.
-            keep = _copy(check_dir); tmps.append(keep)
-            report("㉲ 안 건드린 사본은 칸도 초록이다 (양성 대조)", cell_gap(keep)[1:] == ([], []))
 
-            # ㉳ 진본 쪽을 손댄다 → 칸이 어긋나야 한다
-            bent = _copy(check_dir); tmps.append(bent)
-            hurt = _bend_head(bent)
-            report(f"㉳ 머리 첫 줄을 바꾸면 칸이 빨강이다 ({hurt})",
-                   bool(hurt) and any(str(hurt) in g for g in cell_gap(bent)[1]),
-                   [f"실측 {cell_gap(bent)[1] or '어긋남 없음'} — {hurt} 가 서야 한다"])
+def _bite_decl():
+    """④ 의 심은 표본 — 죽은 글롭 · 모르는 이름 · 선언 없는 게이트 · 음성 대조 · CI 목록. `report` 를 찍는다.
 
-            # ㉴ 문서 쪽을 손댄다 → **반대 방향**이다. ㉳ 만 있으면 「사람이 칸을 고친 자리」는
-            #    이빨이 없다 — 손사본을 끊자는 것이 이 축의 본론이라 그쪽이 더 값이 크다.
-            hand = _copy(check_dir); tmps.append(hand)
-            touched = _bend_cell(hand)
-            report(f"㉴ 칸을 손으로 고치면 빨강이다 ({touched})",
-                   bool(touched) and any(str(touched) in g for g in cell_gap(hand)[1]),
-                   [f"실측 {cell_gap(hand)[1] or '어긋남 없음'} — {touched} 가 서야 한다"])
+    기대는 선언의 뜻에서 온다: 한 장에도 안 걸리는 글롭(`nowhere/*.txt`)만 죽은 글롭이고(㉠),
+    게이트 절에 없는 이름은 `[push_always]` · `[ci_skip]` 의 열쇠든 `[serial]` 의 값이든 모르는 이름이며(㉡), `[needs_arg]` 의
+    게이트는 빠지고 선언이 없는 `c_check.py` 만 선언 없는 게이트다(㉢). 다 맞은 선언은 셋 다 비고, 경로 고르기를
+    안 쓰면 ㉢ 이 안 서며, 못 읽는 선언은 「못 쟀다」로 간다. 선언은 임시 폴더에 심어 읽는 손까지 같은 자로 잰다.
+    """
+    bad_decl, _ = _read_planted_decl(DECL_BAD)
+    dead, unknown, undeclared, used = decl_gaps(DECL_ROWS, bad_decl or {}, DECL_FILES)
+    report("④ 물림 ㉠ — 죽은 글롭을 심으면 그 글롭만 빨강이다", dead == [("b_check.py", "nowhere/*.txt")],
+           [f"실측 {dead} — 기대 [('b_check.py', 'nowhere/*.txt')]"])
+    want_unknown = [("ci_skip", "xx_typo_check.py"), ("push_always", "zz_typo_check.py"),
+                    ("serial", "yy_typo_check.py")]
+    report("④ 물림 ㉡ — 모르는 이름을 심으면 그 이름만 빨강이다 (`[push_always]` · `[ci_skip]` · `[serial]`)",
+           unknown == want_unknown, [f"실측 {unknown} — 기대 {want_unknown}"])
+    report("④ 물림 ㉢ — 선언 없는 게이트를 심으면 그 게이트만 빨강이다 (`[needs_arg]` 는 빠진다)",
+           used and undeclared == ["c_check.py"], [f"실측 쓰나 {used} · {undeclared} — 기대 ['c_check.py']"])
+    good_decl, _ = _read_planted_decl(DECL_GOOD)
+    none_decl, _ = _read_planted_decl(DECL_NONE)
+    broken, broken_why = _read_planted_decl(DECL_BROKEN)
+    bom_decl, _ = _read_planted_decl("\ufeff" + DECL_GOOD)
+    g_gaps = decl_gaps(DECL_ROWS, good_decl or {}, DECL_FILES)
+    n_gaps = decl_gaps(DECL_ROWS, none_decl or {}, DECL_FILES)
+    report("④ 음성 대조 — 다 맞은 선언은 셋 다 비고 · 경로 고르기를 안 쓰면 ㉢ 이 안 서고 · 못 읽는 선언은 못 쟀다다",
+           g_gaps == ([], [], [], True) and n_gaps == ([], [], [], False)
+           and broken is None and bool(broken_why),
+           [f"실측 다 맞음 {g_gaps} · 안 씀 {n_gaps} · 못 읽음 {broken!r} {broken_why!r} — "
+            "기대 ([], [], [], True) · ([], [], [], False) · None 과 까닭"])
+    report("④ 물림 — BOM 이 붙은 선언도 BOM 없는 선언과 같게 읽힌다(윈도 파워셸 5.1 의 UTF-8 저장)",
+           bom_decl is not None and bom_decl == good_decl, [f"실측 {bom_decl!r} — 기대 {good_decl!r}"])
+    # CI 목록 — 기대는 선언의 뜻에서 온다: `[needs_arg]` 의 d 와 `[ci_skip]` 의 b 가 빠지고 a · c 만 서며, 뺀 둘은
+    #   까닭과 함께 stderr 에 선다. 이것이 없으면 `[ci_skip]` 을 안 읽어도 ㉡ 은 초록이라 리눅스가 못 재는 게이트가
+    #   CI 판정 곁에 늘 「못 쟀다」로 남는다.
+    listed, said = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(listed), contextlib.redirect_stderr(said):
+        code = print_gates(DECL_ROWS, CONF, gates_skip(good_decl or {}))
+    report("④ 물림 — CI 목록(`--gates`)은 `[needs_arg]` · `[ci_skip]` 의 게이트를 까닭과 함께 뺀다",
+           code == EXIT_OK and listed.getvalue().split() == ["a_check.py", "c_check.py"]
+           and "b_check.py · CI 에서 뺀다" in said.getvalue() and "d_check.py" in said.getvalue(),
+           [f"실측 종료코드 {code} · 목록 {listed.getvalue().split()} · 뺀 줄 {said.getvalue()!r} — 기대 a · c, 뺀 줄에 b(CI) · d"])
 
-            # ㉵ 태울 목록의 줄끝 — 이 판의 파이썬이 실제로 낸 바이트를 잰다. 리눅스에서는 늘
-            #    초록이고, 이빨이 서는 자리는 윈도(머리말 「태우는 자도 여기 있다」 ⓐ)다.
-            listed = subprocess.run([sys.executable, "-X", "utf8", str(Path(__file__).resolve()),
-                                     str(check_dir), "--gates"], capture_output=True)
-            crs = listed.stdout.count(b"\r")
-            report("㉵ `--gates` 목록 줄끝에 CR 이 없다 — 셸 루프가 이름을 그대로 받는다",
-                   listed.returncode == EXIT_OK and bool(listed.stdout) and not crs,
-                   [f"실측 종료코드 {listed.returncode} · {len(listed.stdout)}바이트 · CR {crs}개"])
 
-            # ㉶ 태우는 자의 갈래 — 목록에 있는데 파일이 없는 게이트는 「못 쟀다」가 아니라
-            #    어긋남이고, 2 를 낸 게이트는 못 쟀다로 남으며, 전부 빠져 하나도 안 돌면 못 쟀다다.
-            #    프로세스는 안 띄운다(`run` 갈아 끼움).
-            grows = [n for n in roster if n not in needs]
-            if len(grows) >= 2:
-                gone_g, cant_g = grows[0], grows[1]
-                fake = lambda _d, n: EXIT_UNMEASURED if n == cant_g else EXIT_OK  # noqa: E731
-                whole = _plant(rows | set(grows), map_text); tmps.append(whole)
-                hole = _plant((rows | set(grows)) - {gone_g}, map_text); tmps.append(hole)
-                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                    got_whole = run_gates(whole, roster, needs, run=lambda _d, _n: EXIT_OK)
-                    got_hole = run_gates(hole, roster, needs, run=fake)
-                    got_none = run_gates(whole, roster, {n: "시험" for n in roster},
-                                         run=lambda _d, _n: EXIT_OK)
-                report("㉶ 태우기 — 다 있으면 초록 · 없는 파일은 어긋남 · 2 는 못 쟀다 · 하나도 안 돌면 못 쟀다 "
-                       f"({gone_g} · {cant_g})",
-                       got_whole == (EXIT_OK, [], []) and got_hole == (EXIT_MISMATCH, [gone_g], [cant_g])
-                       and got_none == (EXIT_UNMEASURED, [], []),
-                       [f"실측 {got_whole} · {got_hole} · {got_none} — 기대 (0, [], []) · "
-                        f"(1, [{gone_g!r}], [{cant_g!r}]) · (2, [], [])"])
+def _bite_tables(tmps):
+    """명부 · ⑤ 의 심은 표본 — 지은 표 · 손댄 칸 · 빠진 줄 · 쓰는 손. `report` 를 찍고 임시 나무를 `tmps` 에 쌓는다.
 
-                # ㉷ 푸시 판 — 동시 판(`jobs`)이 차례 판과 같은 판정을 내나, `[push_skip]` 에 적은 게이트가 정말
-                #    안 도나. 곁 선언은 사본 나무에 심는다 — 진짜 저장소 선언을 안 건드린다.
-                (whole / CONF).write_text(f"[push_skip]\n{gone_g} = 시험\n", encoding="utf-8")
-                seen = []
-                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                    got_par = run_gates(hole, roster, needs, run=fake, jobs=3)
-                    run_gates(whole, roster, {**needs, **_push_skip(whole)},
-                              run=lambda _d, n: seen.append(n) or EXIT_OK)
-                report(f"㉷ 푸시 판 — 동시 판이 차례 판과 같고 · `[push_skip]` 의 게이트는 안 돈다 ({gone_g})",
-                       got_par == got_hole and gone_g not in seen and len(seen) == len(grows) - 1,
-                       [f"실측 동시 {got_par} · 차례 {got_hole} · 돈 것 {len(seen)}/{len(grows)} "
-                        f"· 뺀 것이 돌았나 {gone_g in seen}"])
+    기대는 선언의 뜻에서 온다(`TABLE_WANT` 머리 곁말). 같은 선언에서 게이트 명부는 선언의
+    열쇠이고(경로 고르기를 안 쓰면 지도의 게이트 절), 사람이 적은 표 그대로면 ⑤ 가 초록 · 칸 하나를 손대면 그 줄의
+    그 칸만 · 줄을 빼거나 더하면 그 이름만 · 없는 절을 가리키거나 선언이 명부가 아닌데 게이트 표면 못 지은 표다.
+    쓰는 손은 손댄 지도를 사람이 적은 표로 되돌린다. ㉢ 은 선언이 명부일 때 선언 밖에 남은 검사 파일을 문다.
+    """
+    troot, tdecl, tlines = _plant_tables(TABLE_WANT)
+    tmps.append(troot)
+    t_gates, t_src = gate_roster(tdecl, TABLE_WANT)
+    built, t_gaps, t_cant = table_gap(troot, tlines, tdecl, t_gates)
+    legacy, l_src = gate_roster({"needs_arg": {"b_check.py": "인자가 든다"}}, TABLE_WANT)
+    report("⑤ 물림 — 선언이 명부면 게이트는 선언의 열쇠 · 아니면 지도의 게이트 절 · 사람이 적은 표 그대로면 초록 (양성 대조)",
+           t_gates == ["a_check.py", "b_check.py", "c_check.py"] and CONF in t_src and MAP in l_src
+           and legacy == ["a_check.py", "b_check.py", "c_check.py"] and len(built) == 2 and not t_gaps
+           and not t_cant,
+           [f"실측 명부 {t_gates} ({t_src}) · 지도 쪽 {legacy} ({l_src}) · 지은 표 {len(built)} · 어긋남 {t_gaps} · "
+            f"못 지음 {t_cant} — 기대 a · b · c 둘 다 · 표 2 · 어긋남과 못 지음 없음"])
+    bent_cell = TABLE_WANT.replace("| 둘째 · `two` |", "| 둘째 · `twoo` |")
+    dropped = TABLE_WANT.replace("| `s_one.mjs` | 화면 하나다 | 첫째 · `one` |\n", "")
+    extra = TABLE_WANT.replace("| `c_check.py` | 시 게이트다 | `src/*` |\n",
+                               "| `c_check.py` | 시 게이트다 | `src/*` |\n| `zz_check.py` | 덧붙인 줄 | 손 |\n")
+    nowhere = TABLE_WANT.replace(table_mark("scr"), table_mark("nope"))
+    got = {k: table_gap(troot, v.split("\n"), tdecl, t_gates)[1:]
+           for k, v in (("bent", bent_cell), ("dropped", dropped), ("extra", extra), ("nowhere", nowhere))}
+    no_roster = table_gap(troot, tlines, tdecl, None)[2]
+    report("⑤ 물림 — 손댄 칸 · 빠진 줄 · 남는 줄은 그 이름만 빨강 · 없는 절과 명부 아닌 게이트 표는 못 지은 표다",
+           len(got["bent"][0]) == 1 and "`s_two.mjs`" in got["bent"][0][0] and "셋째" in got["bent"][0][0]
+           and len(got["dropped"][0]) == 1 and "`s_one.mjs` 줄이 없다" in got["dropped"][0][0]
+           and len(got["extra"][0]) == 1 and "`zz_check.py` 줄이 남는다" in got["extra"][0][0]
+           and not got["nowhere"][0] and len(got["nowhere"][1]) == 1 and "[nope]" in got["nowhere"][1][0]
+           and len(no_roster) == 1 and "게이트" in no_roster[0],
+           [f"실측 {got} · 명부 없이 {no_roster} — 기대 그 줄 하나씩 · 못 지음 하나씩"])
+    # 첫 표(게이트)는 머리줄을, 둘째 표(화면)는 칸 하나를 손댄 지도 — 쓰는 손은 두 표를 다 갈아 앉혀야 한다.
+    (troot / MAP).write_text(bent_cell.replace(TABLE_HEAD[0], "| 손 | 머리 | 줄 |", 1), encoding="utf-8")
+    wrote = write_tables(troot / MAP, table_gap(troot, read_map(troot / MAP)[0], tdecl, t_gates)[0])
+    undeclared = {k: decl_gaps(gate_roster(d, TABLE_WANT)[0], d, None, {*TABLE_FILES, "d_check.py"},
+                               {"s_one.mjs", "s_two.mjs"})[2]
+                  for k, d in (("whole", tdecl),
+                               ("cut", {**tdecl, "push_when": {"a_check.py": tdecl["push_when"]["a_check.py"]}}))}
+    report("⑤ 물림 — 쓰는 손이 손댄 표를 선언대로 되돌리고 · ㉢ 이 선언 밖의 검사 파일과 선언에서 뺀 게이트를 문다",
+           wrote == 2 and (troot / MAP).read_text(encoding="utf-8") == TABLE_WANT
+           and undeclared == {"whole": ["d_check.py"], "cut": ["c_check.py", "d_check.py"]},
+           [f"실측 바꾼 표 {wrote} · 같아졌나 {(troot / MAP).read_text(encoding='utf-8') == TABLE_WANT} · "
+            f"선언 없는 것 {undeclared} — 기대 2 · True · d 만 · c 와 d"])
 
-                # ㉸ 경로로 가리기 — `[push_when]` 에 적은 게이트는 고친 경로가 글롭에 걸릴 때만 돈다. 기대값은
-                #    선언의 뜻에서 온다: 문서 글롭만 지키는 게이트는 코드 경로를 고친 푸시에서 빠지고(ⓐ), `*` 는
-                #    `/` 를 넘어 깊은 문서에도 걸리며(ⓑ), 선언 없는 게이트는 늘 돌고(ⓐ 의 둘째), `[push_skip]` 이
-                #    이기고(ⓒ), 빈 글롭은 선언 없음과 같고(ⓓ), 경로를 못 받거나 빈 목록이면 안 가린다(ⓔ).
-                #    안 돌린 이름은 모음 곁 「안 돌렸다」 줄에 서야 한다(ⓕ) — 조각이 그 줄을 화면에 올린다.
-                doc_g, free_g = grows[0], grows[1]
-                when = {doc_g: ["docs/*.md"], "zzz_not_a_gate.py": ["src/*"]}
-                rows_g = roster
-                a_out, a_plan = push_scope(rows_g, when, ["src/app.py"], needs)
-                b_out, _ = push_scope(rows_g, when, ["docs/deep/x.md", "src/app.py"], needs)
-                c_skip = {**needs, doc_g: "푸시에서 뺀다 — 시험"}
-                c_out, _ = push_scope(rows_g, when, ["src/app.py"], c_skip)
-                c_why = {**c_skip, **c_out}.get(doc_g, "")
-                d_out, _ = push_scope(rows_g, {doc_g: []}, ["src/app.py"], needs)
-                e_out, e_plan = push_scope(rows_g, when, None, needs, "시험 — 못 받았다")
-                e2_out, _ = push_scope(rows_g, when, [], needs, "고친 경로 목록이 비었다")
-                f_buf, seen = io.StringIO(), []
-                with contextlib.redirect_stdout(f_buf), contextlib.redirect_stderr(io.StringIO()):
-                    run_gates(whole, roster, {**needs, **a_out}, run=lambda _d, n: seen.append(n) or EXIT_OK,
-                              plan=a_plan)
-                f_lines = f_buf.getvalue().splitlines()
-                named = any(ln.startswith("         · 안 돌렸다 ") and doc_g in ln.split(" — ", 1)[-1].split()
-                            for ln in f_lines)
-                planned = any(ln.startswith("         · 고른 판 — ") and "zzz_not_a_gate.py" in ln for ln in f_lines)
-                chg = Path(tempfile.mkdtemp(prefix="map-check-chg-")); tmps.append(chg)
-                (chg / "list").write_text(".\\docs\\a.md\n\n./src/b.py\n", encoding="utf-8")
-                got_list = read_changed(chg / "list")
-                (chg / "empty").write_text("\n", encoding="utf-8")
-                empty_list = read_changed(chg / "empty")
-                ok = (set(a_out) == {doc_g} and b_out == {} and c_why.startswith("푸시에서 뺀다") and d_out == {}
-                      and e_out == {} and e2_out == {} and "시험 — 못 받았다" in e_plan
-                      and free_g in seen and doc_g not in seen and named and planned
-                      and got_list == (["docs/a.md", "src/b.py"], None)
-                      and empty_list[0] == [] and empty_list[1]
-                      and read_changed(chg / "nope")[0] is None)
-                report(f"㉸ 경로로 가리기 — 걸린 게이트만 · 선언 없으면 늘 · `[push_skip]` 이 이긴다 · 못 받으면 전부 "
-                       f"· 안 돌린 이름이 모음에 선다 ({doc_g} · {free_g})",
-                       ok,
-                       [f"실측 ⓐ {sorted(a_out)} · ⓑ {sorted(b_out)} · ⓒ {c_why!r} · ⓓ {sorted(d_out)} "
-                        f"· ⓔ {sorted(e_out)} {sorted(e2_out)} · 돈 것에 {free_g} {free_g in seen} · {doc_g} {doc_g in seen} "
-                        f"· 이름 줄 {named} · 고른 판 줄 {planned} · 목록 {got_list} · 빈 목록 {empty_list} — "
-                        f"기대 ⓐ [{doc_g!r}] · ⓒ 까닭은 [push_skip] 것 · 나머지 빈 · {free_g} 돌고 {doc_g} 안 돈다 · 두 줄 선다"])
 
-                # ㉹ 판정 도장 — 기대값은 도장의 뜻에서 온다: 돈 게이트는 도장을 남겨 같은 입력이면 믿히고(ⓐ),
-                #    `[push_fresh]` 는 안 믿고(ⓑ), 글롭 밖을 고치면 선언한 게이트만 믿히고 선언 없는 게이트(트리 전부)는
-                #    안 믿히고(ⓒ), 글롭 안을 고치면 안 믿히고(ⓓ), 같은 입력의 빨강이 앞의 초록을 덮고(ⓔ), 도는 사이
-                #    입력이 바뀐 게이트는 도장을 안 남기고 그렇다고 말하고(ⓕ), 게이트 파일을 고치면 안 믿히고(ⓖ),
-                #    전부 앞서 쟀으면 한 개도 안 돌고 초록이며 「앞서 쟀다」 줄이 선다(ⓗ). 도장 자리는 트리 밖 임시 폴더다.
-                sroot = Path(tempfile.mkdtemp(prefix="map-check-stamp-")); tmps.append(sroot)
-                shome = Path(tempfile.mkdtemp(prefix="map-check-home-")); tmps.append(shome)
-                sdir = sroot / "_check"
-                sdir.mkdir()
-                (sdir / MAP).write_text(map_text, encoding="utf-8")
-                for n in rows | set(grows):
-                    (sdir / n).write_text("", encoding="utf-8")
-                (sroot / "docs").mkdir()
-                (sroot / "docs" / "a.md").write_text("문서\n", encoding="utf-8")
-                (sroot / "src").mkdir()
+def _bite_planted(rows, map_text, tmps):
+    """심은 표본의 물림 — 판정마다 일부러 틀린 작은 나무를 심어 빨강을 보인다(싸서 판정 판에서 매번 돈다).
 
-                def walk(r):
-                    return sorted(p.relative_to(r).as_posix() for p in Path(r).rglob("*") if p.is_file())
+    받는 것 — `rows` 표 줄 이름들 · `map_text` 지도 글 · `tmps` 치울 임시 나무 목록. 부작용 — 물림마다 `report` 를 찍는다.
+    """
+    _bite_survey(rows, map_text, tmps)
+    _bite_cells(tmps)
+    _bite_decl()
+    _bite_tables(tmps)
 
-                book = StampBook(sdir, {doc_g: ["docs/*.md"]}, shome, lister=walk)
 
-                def quiet(**kw):
-                    buf = io.StringIO()
-                    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
-                        got = run_gates(sdir, roster, needs, book=book, **kw)
-                    return got, buf.getvalue()
+def _bite_copies(check_dir, tmps):
+    """㉲㉳㉴ — ③ 의 실물 사본을 두 방향으로 손대 본다. `report` 를 찍고 임시 나무를 `tmps` 에 쌓는다.
 
-                def trust(fresh=None):
-                    return set(book.trusted(grows, fresh or {}))
+    위 심은 표본이 탐지기를 매번 보이고, 여기는 실물 지도 · 실물 머리 꼴에서도 두 방향으로 무는지 본다.
+    검사 파일 전부를 세 벌 떠 읽어 무거우므로 정기 판에서만 돈다.
+    """
+    keep = _kept(tmps, _copy(check_dir))
+    report("㉲ 안 건드린 사본은 칸도 초록이다 (양성 대조)", cell_gap(keep)[1:] == ([], []))
 
-                quiet(run=lambda _d, _n: EXIT_OK)
-                s_a = trust() == set(grows)
-                s_b = free_g not in trust({free_g: "시험"}) and doc_g in trust({free_g: "시험"})
-                (sroot / "src" / "x.py").write_text("x\n", encoding="utf-8")
-                t_c = trust()
-                s_c = doc_g in t_c and free_g not in t_c
-                (sroot / "docs" / "a.md").write_text("문서를 고쳤다\n", encoding="utf-8")
-                s_d = doc_g not in trust()
-                # ⓔ 는 **같은 지문**에서 초록 → 빨강이어야 덮기를 잰다 — 새 지문의 빨강은 덮을 초록이 애초에 없다.
-                quiet(run=lambda _d, _n: EXIT_OK)
-                e_before = doc_g in trust()
-                quiet(run=lambda _d, n: EXIT_MISMATCH if n == doc_g else EXIT_OK)
-                t_e = trust()
-                s_e = e_before and doc_g not in t_e and free_g in t_e
-                (sroot / "src" / "z.py").write_text("z\n", encoding="utf-8")
-                fp_free = book.snap()(free_g)
+    # ㉳ 진본 쪽을 손댄다 → 칸이 어긋나야 한다
+    bent = _kept(tmps, _copy(check_dir))
+    hurt = _bend_head(bent)
+    report(f"㉳ 머리 첫 줄을 바꾸면 칸이 빨강이다 ({hurt})",
+           bool(hurt) and any(str(hurt) in g for g in cell_gap(bent)[1]),
+           [f"실측 {cell_gap(bent)[1] or '어긋남 없음'} — {hurt} 가 서야 한다"])
 
-                def touch(_d, n):
-                    if n == free_g:
-                        (sroot / "src" / "y.py").write_text("도는 사이에 썼다\n", encoding="utf-8")
-                    return EXIT_OK
-                _, f_out = quiet(run=touch)
-                s_f = (book.green(free_g, fp_free) is None and doc_g in trust()
-                       and any("안 남겼다" in ln and free_g in ln.split(":", 1)[-1].split() for ln in f_out.splitlines()))
-                (sdir / doc_g).write_text("# 게이트를 고쳤다\n", encoding="utf-8")
-                s_g = doc_g not in trust()
-                h_seen = []
-                h_got, h_out = quiet(run=lambda _d, n: h_seen.append(n) or EXIT_OK, known={n: "시험" for n in grows})
-                s_h = (h_got == (EXIT_OK, [], []) and not h_seen
-                       and any(ln.startswith(f"         · 앞서 쟀다 {len(grows)}개 ") for ln in h_out.splitlines()))
-                # ⓘ `_check/` 가 꼭대기에 없는 저장소 — 글롭은 꼭대기 기준이라 지문도 꼭대기에서 재야 문서 변경을 본다.
-                ndir = sroot / "sub" / "_check"
-                ndir.mkdir(parents=True)
-                (ndir / doc_g).write_text("", encoding="utf-8")
-                nbook = StampBook(ndir, {doc_g: ["docs/*.md"]}, Path(tempfile.mkdtemp(prefix="map-check-home-")),
-                                  root=sroot, lister=walk)
-                tmps.append(nbook.home)
-                n_fp = nbook.snap()(doc_g)
-                nbook.put(doc_g, n_fp, EXIT_OK, 0.0)
-                (sroot / "docs" / "a.md").write_text("꼭대기 문서를 또 고쳤다\n", encoding="utf-8")
-                s_i = nbook.green(doc_g, n_fp) is not None and not nbook.trusted([doc_g], {})
-                report(f"㉹ 판정 도장 — 같은 입력의 초록만 믿는다 · `[push_fresh]` 는 안 믿는다 · 글롭 밖/안 · 빨강이 덮는다 "
-                       f"· 도는 사이 바뀌면 안 남긴다 · 게이트 파일도 입력이다 · 전부 앞서 쟀으면 초록 · 꼭대기 기준 "
-                       f"({doc_g} · {free_g})",
-                       all((s_a, s_b, s_c, s_d, s_e, s_f, s_g, s_h, s_i)),
-                       [f"실측 ⓐ {s_a} · ⓑ {s_b} · ⓒ {s_c} · ⓓ {s_d} · ⓔ {s_e} · ⓕ {s_f} · ⓖ {s_g} · ⓗ {s_h} {h_got} "
-                        f"돈 것 {h_seen} · ⓘ {s_i} — 기대 전부 True"])
+    # ㉴ 문서 쪽을 손댄다 → **반대 방향**이다. ㉳ 만 있으면 「사람이 칸을 고친 자리」는
+    #    이빨이 없다 — 손사본을 끊자는 것이 이 축의 본론이라 그쪽이 더 값이 크다.
+    hand = _kept(tmps, _copy(check_dir))
+    touched = _bend_cell(hand)
+    report(f"㉴ 칸을 손으로 고치면 빨강이다 ({touched})",
+           bool(touched) and any(str(touched) in g for g in cell_gap(hand)[1]),
+           [f"실측 {cell_gap(hand)[1] or '어긋남 없음'} — {touched} 가 서야 한다"])
 
-                # ㉺ 차례 묶음 · `--only` — 이름은 시험 지도에서 짓는다(재는 것은 러너의 짜기이지 실물 지도가 아니다).
-                #    묶음 안(ⓐ)은 동시 판에서도 겹치지 않고, 묶음 밖 둘은 서로를 기다리는 장벽을 넘어야 하므로 동시에
-                #    돌아야만 초록이다(ⓑ — 전부를 차례로 돌리는 러너는 여기서 빨개진다). 두 묶음이 한 게이트를 나누면 한
-                #    사슬로 잇고(ⓒ), 동시 판의 판정은 초록이며 모음 곁에 「차례로 돈 묶음」 줄이 선다(ⓓ). `--only` 는 그
-                #    이름만 돌리고, 절에 없는 이름은 못 쟀다다(ⓔ).
-                names = ["sa_check.py", "sb_check.py", "sc_check.py", "sd_check.py"]
-                smap = ("## 게이트 — 시험\n\n| 검사 | 무엇을 재나 |\n|---|---|\n"
-                        + "".join(f"| `{n}` | 시험. |\n" for n in names))
-                stree = _plant(set(names), smap); tmps.append(stree)
-                lock, inside, overlap = threading.Lock(), [], []
-                wall = threading.Barrier(2, timeout=10)
 
-                def sched(_d, n):
-                    if n in names[:2]:
-                        with lock:
-                            inside.append(n)
-                            if len(inside) > 1:
-                                overlap.append(tuple(inside))
-                        time.sleep(0.2)
-                        with lock:
-                            inside.remove(n)
-                        return EXIT_OK
-                    try:
-                        wall.wait()
-                    except threading.BrokenBarrierError:
-                        return EXIT_MISMATCH
-                    return EXIT_OK
-                s_buf, o_seen = io.StringIO(), []
-                with contextlib.redirect_stdout(s_buf), contextlib.redirect_stderr(io.StringIO()):
-                    s_got = run_gates(stree, gate_rows(smap), {}, run=sched, jobs=4, serial={"clip": names[:2]})
-                    o_got = run_gates(stree, gate_rows(smap), {}, run=lambda _d, n: o_seen.append(n) or EXIT_OK, only=[names[2]])
-                    o_bad = run_gates(stree, gate_rows(smap), {}, run=lambda _d, _n: EXIT_OK, only=["zzz_not_a_gate.py"])
-                chained = serial_chains({"x": ["a", "b"], "y": ["b", "e"], "z": ["q"]}, ["a", "b", "c", "e", "q"])
-                s_line = any(ln.startswith("         · 차례로 돈 묶음 — ") and " → ".join(names[:2]) in ln
-                             for ln in s_buf.getvalue().splitlines())
-                report("㉺ 차례 묶음 — 묶음 안은 안 겹치고 밖은 동시에 돈다 · 겹친 묶음은 한 사슬 · `--only` 는 그 이름만",
-                       (not overlap and s_got == (EXIT_OK, [], []) and s_line and chained == [["a", "b", "e"]]
-                        and o_seen == [names[2]] and o_got == (EXIT_OK, [], []) and o_bad[0] == EXIT_UNMEASURED),
-                       [f"실측 겹침 {overlap} · 판정 {s_got} · 줄 {s_line} · 사슬 {chained} · only 돈 것 {o_seen} {o_got} "
-                        f"· 없는 이름 {o_bad} — 기대 겹침 없음 · (0, [], []) · 줄 선다 · [['a', 'b', 'e']] · "
-                        f"[{names[2]!r}] · 없는 이름은 2"])
-            else:
-                report("㉶ 태우기 — 게이트 명부에 이름이 둘 이상 있어야 이빨이 선다", False,
-                       [f"게이트 명부 이름 {len(grows)}개 — 못 쟀다"])
-    finally:
-        for t in tmps:
-            shutil.rmtree(t, ignore_errors=True)
+def _bite_gates_list(check_dir):
+    """㉵ 태울 목록의 줄끝 — 이 판의 파이썬이 실제로 낸 바이트를 잰다. `report` 를 찍는다.
 
+    리눅스에서는 늘 초록이고, 이빨이 서는 자리는 윈도(머리말 「태우는 자도 여기 있다」 ⓐ)다.
+    """
+    listed = subprocess.run([sys.executable, "-X", "utf8", str(Path(__file__).resolve()),
+                             str(check_dir), "--gates"], capture_output=True)
+    crs = listed.stdout.count(b"\r")
+    report("㉵ `--gates` 목록 줄끝에 CR 이 없다 — 셸 루프가 이름을 그대로 받는다",
+           listed.returncode == EXIT_OK and bool(listed.stdout) and not crs,
+           [f"실측 종료코드 {listed.returncode} · {len(listed.stdout)}바이트 · CR {crs}개"])
+
+
+def _bite_runner(roster, needs, whole, hole, grows):
+    """㉶ 태우는 자의 갈래 — 목록에 있는데 파일이 없는 게이트는 「못 쟀다」가 아니라 어긋남이고, 2 를 낸 게이트는
+    못 쟀다로 남으며, 전부 빠져 하나도 안 돌면 못 쟀다다. 프로세스는 안 띄운다(`run` 갈아 끼움). `report` 를 찍는다.
+
+    받는 것 — `whole` 게이트 파일이 다 선 나무 · `hole` 첫 게이트 파일이 빠진 나무 · `grows` 안 뺀 게이트들(둘 이상).
+    """
+    gone_g, cant_g = grows[0], grows[1]
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        got_whole = run_gates(whole, roster, needs, run=lambda _d, _n: EXIT_OK)
+        got_hole = run_gates(hole, roster, needs, run=_unmeasured_on(cant_g))
+        got_none = run_gates(whole, roster, {n: "시험" for n in roster}, run=lambda _d, _n: EXIT_OK)
+    report("㉶ 태우기 — 다 있으면 초록 · 없는 파일은 어긋남 · 2 는 못 쟀다 · 하나도 안 돌면 못 쟀다 "
+           f"({gone_g} · {cant_g})",
+           got_whole == (EXIT_OK, [], []) and got_hole == (EXIT_MISMATCH, [gone_g], [cant_g])
+           and got_none == (EXIT_UNMEASURED, [], []),
+           [f"실측 {got_whole} · {got_hole} · {got_none} — 기대 (0, [], []) · "
+            f"(1, [{gone_g!r}], [{cant_g!r}]) · (2, [], [])"])
+
+
+def _bite_push(roster, needs, whole, hole, grows):
+    """㉷ 푸시 판 — 동시 판(`jobs`)이 차례 판과 같은 판정을 내나, `[push_skip]` 에 적은 게이트가 정말 안 도나. `report` 를 찍는다.
+
+    곁 선언은 사본 나무(`whole`)에 심는다 — 진짜 저장소 선언을 안 건드린다.
+    """
+    gone_g, cant_g = grows[0], grows[1]
+    fake = _unmeasured_on(cant_g)
+    (whole / CONF).write_text(f"[push_skip]\n{gone_g} = 시험\n", encoding="utf-8")
+    seen = []
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        got_seq = run_gates(hole, roster, needs, run=fake)
+        got_par = run_gates(hole, roster, needs, run=fake, jobs=3)
+        run_gates(whole, roster, {**needs, **_push_skip(read_decl(whole)[0])},
+                  run=lambda _d, n: seen.append(n) or EXIT_OK)
+    report(f"㉷ 푸시 판 — 동시 판이 차례 판과 같고 · `[push_skip]` 의 게이트는 안 돈다 ({gone_g})",
+           got_par == got_seq and gone_g not in seen and len(seen) == len(grows) - 1,
+           [f"실측 동시 {got_par} · 차례 {got_seq} · 돈 것 {len(seen)}/{len(grows)} "
+            f"· 뺀 것이 돌았나 {gone_g in seen}"])
+
+
+def _bite_scope(roster, needs, whole, grows, tmps):
+    """㉸ 경로로 가리기 — `[push_when]` 에 적은 게이트는 고친 경로가 글롭에 걸릴 때만 돈다. `report` 를 찍는다.
+
+    기대값은 선언의 뜻에서 온다: 문서 글롭만 지키는 게이트는 코드 경로를 고친 푸시에서 빠지고(ⓐ), `*` 는
+    `/` 를 넘어 깊은 문서에도 걸리며(ⓑ), 선언 없는 게이트는 늘 돌고(ⓐ 의 둘째), `[push_skip]` 이
+    이기고(ⓒ), 빈 글롭은 선언 없음과 같고(ⓓ), 경로를 못 받거나 빈 목록이면 안 가린다(ⓔ).
+    안 돌린 이름은 모음 곁 「안 돌렸다」 줄에 서야 한다(ⓕ) — 조각이 그 줄을 화면에 올린다.
+    """
+    doc_g, free_g = grows[0], grows[1]
+    when = {doc_g: ["docs/*.md"], "zzz_not_a_gate.py": ["src/*"]}
+    a_out, a_plan = push_scope(roster, when, ["src/app.py"], needs)
+    b_out, _ = push_scope(roster, when, ["docs/deep/x.md", "src/app.py"], needs)
+    c_skip = {**needs, doc_g: "푸시에서 뺀다 — 시험"}
+    c_out, _ = push_scope(roster, when, ["src/app.py"], c_skip)
+    c_why = {**c_skip, **c_out}.get(doc_g, "")
+    d_out, _ = push_scope(roster, {doc_g: []}, ["src/app.py"], needs)
+    e_out, e_plan = push_scope(roster, when, None, needs, "시험 — 못 받았다")
+    e2_out, _ = push_scope(roster, when, [], needs, "고친 경로 목록이 비었다")
+    f_buf, seen = io.StringIO(), []
+    with contextlib.redirect_stdout(f_buf), contextlib.redirect_stderr(io.StringIO()):
+        run_gates(whole, roster, {**needs, **a_out}, run=lambda _d, n: seen.append(n) or EXIT_OK,
+                  plan=a_plan)
+    f_lines = f_buf.getvalue().splitlines()
+    named = any(ln.startswith("         · 안 돌렸다 ") and doc_g in ln.split(" — ", 1)[-1].split()
+                for ln in f_lines)
+    planned = any(ln.startswith("         · 고른 판 — ") and "zzz_not_a_gate.py" in ln for ln in f_lines)
+    chg = _kept(tmps, Path(tempfile.mkdtemp(prefix="map-check-chg-")))
+    (chg / "list").write_text(".\\docs\\a.md\n\n./src/b.py\n", encoding="utf-8")
+    got_list = read_changed(chg / "list")
+    (chg / "empty").write_text("\n", encoding="utf-8")
+    empty_list = read_changed(chg / "empty")
+    ok = (set(a_out) == {doc_g} and b_out == {} and c_why.startswith("푸시에서 뺀다") and d_out == {}
+          and e_out == {} and e2_out == {} and "시험 — 못 받았다" in e_plan
+          and free_g in seen and doc_g not in seen and named and planned
+          and got_list == (["docs/a.md", "src/b.py"], None)
+          and empty_list[0] == [] and empty_list[1]
+          and read_changed(chg / "nope")[0] is None)
+    report(f"㉸ 경로로 가리기 — 걸린 게이트만 · 선언 없으면 늘 · `[push_skip]` 이 이긴다 · 못 받으면 전부 "
+           f"· 안 돌린 이름이 모음에 선다 ({doc_g} · {free_g})",
+           ok,
+           [f"실측 ⓐ {sorted(a_out)} · ⓑ {sorted(b_out)} · ⓒ {c_why!r} · ⓓ {sorted(d_out)} "
+            f"· ⓔ {sorted(e_out)} {sorted(e2_out)} · 돈 것에 {free_g} {free_g in seen} · {doc_g} {doc_g in seen} "
+            f"· 이름 줄 {named} · 고른 판 줄 {planned} · 목록 {got_list} · 빈 목록 {empty_list} — "
+            f"기대 ⓐ [{doc_g!r}] · ⓒ 까닭은 [push_skip] 것 · 나머지 빈 · {free_g} 돌고 {doc_g} 안 돈다 · 두 줄 선다"])
+
+
+def _walk(root):
+    """`root` 아래 파일을 뿌리 기준 `/` 경로로 — 도장의 파일 목록 갈아 끼움(git 이 없는 임시 나무용)."""
+    return sorted(p.relative_to(root).as_posix() for p in Path(root).rglob("*") if p.is_file())
+
+
+def _stamp_tree(rows, map_text, grows, tmps):
+    """㉹ 의 임시 나무 — (뿌리, `_check/` 폴더, 도장 장부). 검사 파일은 빈 파일 · 문서와 소스 폴더를 세운다. 도장 자리는 트리 밖이다."""
+    sroot = _kept(tmps, Path(tempfile.mkdtemp(prefix="map-check-stamp-")))
+    shome = _kept(tmps, Path(tempfile.mkdtemp(prefix="map-check-home-")))
+    sdir = sroot / "_check"
+    sdir.mkdir()
+    (sdir / MAP).write_text(map_text, encoding="utf-8")
+    for n in rows | set(grows):
+        (sdir / n).write_text("", encoding="utf-8")
+    (sroot / "docs").mkdir()
+    (sroot / "docs" / "a.md").write_text("문서\n", encoding="utf-8")
+    (sroot / "src").mkdir()
+    return sroot, sdir, StampBook(sdir, {grows[0]: ["docs/*.md"]}, shome, lister=_walk)
+
+
+def _quiet_gates(sdir, roster, needs, book, **kw):
+    """`run_gates` 를 조용히 돌린다 — (판정, 찍힌 글). 장부 `book` 에 도장을 남긴다."""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+        got = run_gates(sdir, roster, needs, book=book, **kw)
+    return got, buf.getvalue()
+
+
+def _trusted(book, grows, fresh=None):
+    """장부가 지금 입력에서 믿는 게이트들(`grows` 가운데)."""
+    return set(book.trusted(grows, fresh or {}))
+
+
+def _toucher(sroot, name):
+    """돌리기 갈아 끼움 — `name` 이 도는 사이 트리에 파일을 하나 쓰고(입력이 바뀐다) 0 을 낸다."""
+    def touch(_d, n):
+        if n == name:
+            (sroot / "src" / "y.py").write_text("도는 사이에 썼다\n", encoding="utf-8")
+        return EXIT_OK
+    return touch
+
+
+def _stamp_top(sroot, doc_g, tmps):
+    """ⓘ `_check/` 가 꼭대기에 없는 저장소 — 글롭은 꼭대기 기준이라 지문도 꼭대기에서 재야 문서 변경을 본다. 맞으면 True."""
+    ndir = sroot / "sub" / "_check"
+    ndir.mkdir(parents=True)
+    (ndir / doc_g).write_text("", encoding="utf-8")
+    nbook = StampBook(ndir, {doc_g: ["docs/*.md"]}, Path(tempfile.mkdtemp(prefix="map-check-home-")),
+                      root=sroot, lister=_walk)
+    tmps.append(nbook.home)
+    n_fp = nbook.snap()(doc_g)
+    nbook.put(doc_g, n_fp, EXIT_OK, 0.0)
+    (sroot / "docs" / "a.md").write_text("꼭대기 문서를 또 고쳤다\n", encoding="utf-8")
+    return nbook.green(doc_g, n_fp) is not None and not nbook.trusted([doc_g], {})
+
+
+def _bite_stamps(roster, needs, grows, rows, map_text, tmps):
+    """㉹ 판정 도장 — 같은 입력의 초록만 믿고 입력이 바뀌면 안 믿나. `report` 를 찍고 임시 나무를 `tmps` 에 쌓는다.
+
+    기대값은 도장의 뜻에서 온다: 돈 게이트는 도장을 남겨 같은 입력이면 믿히고(ⓐ),
+    `[push_fresh]` 는 안 믿고(ⓑ), 글롭 밖을 고치면 선언한 게이트만 믿히고 선언 없는 게이트(트리 전부)는
+    안 믿히고(ⓒ), 글롭 안을 고치면 안 믿히고(ⓓ), 같은 입력의 빨강이 앞의 초록을 덮고(ⓔ), 도는 사이
+    입력이 바뀐 게이트는 도장을 안 남기고 그렇다고 말하고(ⓕ), 게이트 파일을 고치면 안 믿히고(ⓖ),
+    전부 앞서 쟀으면 한 개도 안 돌고 초록이며 「앞서 쟀다」 줄이 선다(ⓗ). 앞 단계가 세운 트리를 다음 단계가 이어 쓴다.
+    """
+    doc_g, free_g = grows[0], grows[1]
+    sroot, sdir, book = _stamp_tree(rows, map_text, grows, tmps)
+
+    quiet = functools.partial(_quiet_gates, sdir, roster, needs, book)
+    trust = functools.partial(_trusted, book, grows)
+
+    quiet(run=lambda _d, _n: EXIT_OK)
+    s_a = trust() == set(grows)
+    s_b = free_g not in trust({free_g: "시험"}) and doc_g in trust({free_g: "시험"})
+    (sroot / "src" / "x.py").write_text("x\n", encoding="utf-8")
+    t_c = trust()
+    s_c = doc_g in t_c and free_g not in t_c
+    (sroot / "docs" / "a.md").write_text("문서를 고쳤다\n", encoding="utf-8")
+    s_d = doc_g not in trust()
+    # ⓔ 는 **같은 지문**에서 초록 → 빨강이어야 덮기를 잰다 — 새 지문의 빨강은 덮을 초록이 애초에 없다.
+    quiet(run=lambda _d, _n: EXIT_OK)
+    e_before = doc_g in trust()
+    quiet(run=lambda _d, n: EXIT_MISMATCH if n == doc_g else EXIT_OK)
+    t_e = trust()
+    s_e = e_before and doc_g not in t_e and free_g in t_e
+    (sroot / "src" / "z.py").write_text("z\n", encoding="utf-8")
+    fp_free = book.snap()(free_g)
+    _, f_out = quiet(run=_toucher(sroot, free_g))
+    s_f = (book.green(free_g, fp_free) is None and doc_g in trust()
+           and any("안 남겼다" in ln and free_g in ln.split(":", 1)[-1].split() for ln in f_out.splitlines()))
+    (sdir / doc_g).write_text("# 게이트를 고쳤다\n", encoding="utf-8")
+    s_g = doc_g not in trust()
+    h_seen = []
+    h_got, h_out = quiet(run=lambda _d, n: h_seen.append(n) or EXIT_OK, known={n: "시험" for n in grows})
+    s_h = (h_got == (EXIT_OK, [], []) and not h_seen
+           and any(ln.startswith(f"         · 앞서 쟀다 {len(grows)}개 ") for ln in h_out.splitlines()))
+    s_i = _stamp_top(sroot, doc_g, tmps)
+    report(f"㉹ 판정 도장 — 같은 입력의 초록만 믿는다 · `[push_fresh]` 는 안 믿는다 · 글롭 밖/안 · 빨강이 덮는다 "
+           f"· 도는 사이 바뀌면 안 남긴다 · 게이트 파일도 입력이다 · 전부 앞서 쟀으면 초록 · 꼭대기 기준 "
+           f"({doc_g} · {free_g})",
+           all((s_a, s_b, s_c, s_d, s_e, s_f, s_g, s_h, s_i)),
+           [f"실측 ⓐ {s_a} · ⓑ {s_b} · ⓒ {s_c} · ⓓ {s_d} · ⓔ {s_e} · ⓕ {s_f} · ⓖ {s_g} · ⓗ {s_h} {h_got} "
+            f"돈 것 {h_seen} · ⓘ {s_i} — 기대 전부 True"])
+
+
+def _exclusion_probe(names):
+    """㉺ 의 시험 러너 — (`run` 갈아 끼움, 겹침 기록). 앞 둘(`names[:2]`)은 겹쳐 돌면 기록에 남고, 나머지는 서로를 기다리는
+    장벽을 넘어야만 0 을 낸다(동시에 안 돌면 장벽이 깨져 1)."""
+    lock, inside, overlap = threading.Lock(), [], []
+    wall = threading.Barrier(2, timeout=10)
+
+    def sched(_d, n):
+        if n in names[:2]:
+            with lock:
+                inside.append(n)
+                if len(inside) > 1:
+                    overlap.append(tuple(inside))
+            time.sleep(0.2)
+            with lock:
+                inside.remove(n)
+            return EXIT_OK
+        try:
+            wall.wait()
+        except threading.BrokenBarrierError:
+            return EXIT_MISMATCH
+        return EXIT_OK
+    return sched, overlap
+
+
+def _bite_serial(tmps):
+    """㉺ 차례 묶음 · `--only` — 러너의 짜기가 묶음 안을 차례로, 밖을 동시에 돌리나. `report` 를 찍고 임시 나무를 `tmps` 에 쌓는다.
+
+    이름은 시험 지도에서 짓는다(재는 것은 러너의 짜기이지 실물 지도가 아니다).
+    묶음 안(ⓐ)은 동시 판에서도 겹치지 않고, 묶음 밖 둘은 서로를 기다리는 장벽을 넘어야 하므로 동시에
+    돌아야만 초록이다(ⓑ — 전부를 차례로 돌리는 러너는 여기서 빨개진다). 두 묶음이 한 게이트를 나누면 한
+    사슬로 잇고(ⓒ), 동시 판의 판정은 초록이며 모음 곁에 「차례로 돈 묶음」 줄이 선다(ⓓ). `--only` 는 그
+    이름만 돌리고, 절에 없는 이름은 못 쟀다다(ⓔ).
+    """
+    names = ["sa_check.py", "sb_check.py", "sc_check.py", "sd_check.py"]
+    smap = ("## 게이트 — 시험\n\n| 검사 | 무엇을 재나 |\n|---|---|\n"
+            + "".join(f"| `{n}` | 시험. |\n" for n in names))
+    stree = _kept(tmps, _plant(set(names), smap))
+    sched, overlap = _exclusion_probe(names)
+    s_buf, o_seen = io.StringIO(), []
+    with contextlib.redirect_stdout(s_buf), contextlib.redirect_stderr(io.StringIO()):
+        s_got = run_gates(stree, gate_rows(smap), {}, run=sched, jobs=4, serial={"clip": names[:2]})
+        o_got = run_gates(stree, gate_rows(smap), {}, run=lambda _d, n: o_seen.append(n) or EXIT_OK, only=[names[2]])
+        o_bad = run_gates(stree, gate_rows(smap), {}, run=lambda _d, _n: EXIT_OK, only=["zzz_not_a_gate.py"])
+    chained = serial_chains({"x": ["a", "b"], "y": ["b", "e"], "z": ["q"]}, ["a", "b", "c", "e", "q"])
+    s_line = any(ln.startswith("         · 차례로 돈 묶음 — ") and " → ".join(names[:2]) in ln
+                 for ln in s_buf.getvalue().splitlines())
+    report("㉺ 차례 묶음 — 묶음 안은 안 겹치고 밖은 동시에 돈다 · 겹친 묶음은 한 사슬 · `--only` 는 그 이름만",
+           (not overlap and s_got == (EXIT_OK, [], []) and s_line and chained == [["a", "b", "e"]]
+            and o_seen == [names[2]] and o_got == (EXIT_OK, [], []) and o_bad[0] == EXIT_UNMEASURED),
+           [f"실측 겹침 {overlap} · 판정 {s_got} · 줄 {s_line} · 사슬 {chained} · only 돈 것 {o_seen} {o_got} "
+            f"· 없는 이름 {o_bad} — 기대 겹침 없음 · (0, [], []) · 줄 선다 · [['a', 'b', 'e']] · "
+            f"[{names[2]!r}] · 없는 이름은 2"])
+
+
+def _bite_periodic(check_dir, rows, map_text, decl, roster, tmps):
+    """정기 물림(`--teeth`) — 실물 사본 · 러너 모의(㉲–㉺). `report` 를 찍고 임시 나무를 `tmps` 에 쌓는다.
+
+    받는 것 — `decl` 곁 선언(못 읽은 것이 아니다) · `roster` 게이트 명부. ㉶–㉺ 는 안 뺀 게이트가 둘 이상이어야 서고, 모자라면
+    그것을 ㉶ 의 빨강으로 낸다.
+    """
+    print("\n--- 정기 물림 — 실물 사본과 러너 모의 (`--teeth`)")
+    _bite_copies(check_dir, tmps)
+    _bite_gates_list(check_dir)
+    needs = _needs(decl)
+    grows = [n for n in roster if n not in needs]
+    if len(grows) < 2:
+        report("㉶ 태우기 — 게이트 명부에 이름이 둘 이상 있어야 이빨이 선다", False,
+               [f"게이트 명부 이름 {len(grows)}개 — 못 쟀다"])
+        return
+    whole = _kept(tmps, _plant(rows | set(grows), map_text))
+    hole = _kept(tmps, _plant((rows | set(grows)) - {grows[0]}, map_text))
+    _bite_runner(roster, needs, whole, hole, grows)
+    _bite_push(roster, needs, whole, hole, grows)
+    _bite_scope(roster, needs, whole, grows, tmps)
+    _bite_stamps(roster, needs, grows, rows, map_text, tmps)
+    _bite_serial(tmps)
+
+
+def _close(teeth, files, rows, seated):
+    """끝 줄과 종료 값 — 실패가 있으면 1 · 못 쟀다가 남았으면 2 · 아니면 초록 줄을 찍고 0. 까닭은 stderr 에 선다."""
     bad = fails()
     if bad:
         print(f"\n❌ {len(bad)}건 실패 — {' · '.join(bad)}", file=sys.stderr)
@@ -1869,6 +2044,52 @@ def main(argv):
         print(f"\n✅ 지도와 선언이 실물과 맞는다 — 판정 {len(passes())}건 (실물 {len(files)} ↔ 표 줄 {len(rows)} · "
               f"파생 칸 {len(seated)} · 심은 표본의 물림 포함 · 실물 사본과 러너 모의는 `--teeth`)")
     return EXIT_OK
+
+
+def main(argv):
+    opts = _args(argv)
+    if opts is None:
+        return EXIT_UNMEASURED
+    check_dir = opts.check_dir
+    if opts.decl:                   # 곁 선언 한 덩이만 내고 나간다 — 지도가 없어도 선다(읽는 것은 선언뿐이다)
+        return _decl_mode(check_dir)
+
+    map_path = check_dir / MAP
+    if not map_path.is_file():
+        print(f"⚠ 지도가 없다 — {map_path}", file=sys.stderr)
+        return EXIT_UNMEASURED
+    map_text = map_path.read_text(encoding="utf-8")
+    decl, decl_why = read_decl(check_dir)
+    if (opts.gates or opts.run or opts.teeth) and decl is None:
+        # 선언을 못 읽으면 명부가 선언인지 지도인지부터 모른다 — 지도로 흘리면 선언이 명부인 저장소에서 다른 목록이 돈다.
+        print(f"⚠ 못 쟀다 — {decl_why}. 게이트 명부를 어디서 읽을지 모른다", file=sys.stderr)
+        return EXIT_UNMEASURED
+    roster, source = gate_roster(decl or {}, map_text)
+    if opts.gates:                  # 태울 목록만 내고 나간다 — 판정은 안 낸다
+        return _gates_mode(roster, source, decl)
+    if opts.run:
+        return _run_mode(check_dir, opts, roster, decl)
+    if opts.write and not opts.check:
+        map_text, roster = _write_mode(check_dir, map_path, decl, roster)
+
+    premises = _premises(check_dir, map_text)
+    if premises is None:
+        return EXIT_UNMEASURED
+    files, rows, marks = premises
+    seated = [] if opts.teeth else judge_map(check_dir, map_text, files, rows, marks, decl, roster)
+    if opts.write:
+        return _write_verdict(opts.check)
+
+    print("\n--- 물림 — 심은 표본이 판정마다 정말 빨강을 내나")
+    tmps = []
+    try:
+        _bite_planted(rows, map_text, tmps)
+        if opts.teeth:
+            _bite_periodic(check_dir, rows, map_text, decl, roster, tmps)
+    finally:
+        for t in tmps:
+            shutil.rmtree(t, ignore_errors=True)
+    return _close(opts.teeth, files, rows, seated)
 
 
 if __name__ == "__main__":

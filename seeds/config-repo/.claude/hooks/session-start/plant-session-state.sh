@@ -60,15 +60,20 @@ def save(path, cfg, like=None, head=""):
         return False
 
 
+def load_module(name, path):
+    """파일 경로의 모듈을 부른다 — 이름에 `-` 가 들어 import 문으로는 못 부른다. 못 불러오면 예외가 그대로 올라간다."""
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 @functools.lru_cache(maxsize=None)
 def load_hand():
     """갈 곳 표의 손 모듈 — 손이 없는 자리는 None. 못 불러오면 예외가 그대로 올라간다."""
     if not hand or not os.path.isfile(hand):
         return None
-    spec = importlib.util.spec_from_file_location("tool_homes_hand", hand)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("tool_homes_hand", hand)
 
 
 def hand_lock():
@@ -168,8 +173,8 @@ CLAUDE, CODEX, AGY = "claude", "codex", "agy"   # 고른 제품 값의 이름 �
 COPILOT = "copilot"   # 고른 제품 값의 이름 — 갈 곳 표의 도구 이름이다. 이 훅은 그 도구에 폴더 신뢰만 건다
 import glob as _glob
 # 우리 표지 — 원본은 설치기 `install.ps1` 의 `Test-OurMark` 다. 설치기는 파워셸 · 여기는 파이썬이라 가리킬 수 없어 같은
-#   정규식을 여기서 짓는다 — 어긋나면 설치기가 넘긴 훅과 신뢰를 거는 훅이 다른 답을 낸다. 같은 표본으로 두 자리를 무는 것은
-#   설정 저장소의 검사(`scripts/check-home-hook.sh`)가 든다. `-match` 처럼 대소문자를 안 가리고, 못 읽으면 우리 것이 아니다.
+#   정규식을 여기서 짓는다 — 어긋나면 설치기가 넘긴 훅과 신뢰를 거는 훅이 다른 답을 낸다. 같은 값이어야 한다는 약속은
+#   두 저장소에 걸쳐 사람이 맞춘다. `-match` 처럼 대소문자를 안 가리고, 못 읽으면 우리 것이 아니다.
 OUR_HOOK = (".claude", "hooks", "session-start.sh")
 # 작업 폴더 — 설치기가 작업 루트 아래 늘 짓는 자리(`install.ps1` 의 `$WorkDirName` · 두 이름이 같은가는 `scripts/check-home-hook.sh`
 #   가 잰다). 설정 저장소를 안 받은 사람도 처음 여는 자리에 신뢰 창이 안 뜨게, 우리 표지가 없어도 있으면 건다.
@@ -319,10 +324,7 @@ def codex_helper_module():
     """몸통 곁의 Codex 신뢰 도우미 — 없으면 None."""
     if not os.path.isfile(codex_helper):
         return None
-    spec = importlib.util.spec_from_file_location("codex_hook_trust", codex_helper)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("codex_hook_trust", codex_helper)
 
 
 # Codex — 몸통 곁의 Codex 신뢰 도우미가 `config.toml` 의 `projects` 에 Codex 제 철자로 적는다(도우미 머리말).
@@ -350,6 +352,27 @@ def plant_codex(mod):
         msgs.append("  신뢰(Codex) — 이미 다 걸려 있다 (%d 자리)" % len(states))
 
 
+def say_held(label, mod, prefix, states, held, words):
+    """심기 도우미의 결과 한 판을 말로 — 더한 수 · 안 풀리는 기록 · (설치에서만) 미룬 까닭 · 사람이 뺀 수 · 이미 다 든 수.
+    `prefix` 는 도우미의 상태 낱말 머리(`DP_` · `AP_` · `VT_`)이고, `words` 는 그 판의 말이다 — now · record · gone · all 은 한 줄 글,
+    held 는 미룬 까닭의 이름(`RUNNING` …) → 글."""
+    now = sum(1 for _, s in states if s == getattr(mod, prefix + "NOW"))
+    gone = sum(1 for _, s in states if s == getattr(mod, prefix + "GONE"))
+    if now:
+        msgs.append(label + words["now"] % now)
+    if held == getattr(mod, prefix + "RECORD"):   # 저절로 안 풀린다 — 말 수를 줄이는 판(MODE 가 install 이 아님)에서도 알린다
+        msgs.append("  ! " + label[2:] + words["record"])
+    if not install:
+        return
+    for why, text in words["held"].items():
+        if held == getattr(mod, prefix + why):
+            msgs.append(label + text)
+    if gone:
+        msgs.append(label + words["gone"] % gone)
+    if held is None and not (now or gone):
+        msgs.append(label + words["all"] % len(states))
+
+
 # Codex 데스크탑 — 저장소 뿌리를 데스크탑 프로젝트 목록(제 상태 파일)에 더한다(도우미 `plant_desktop_projects`). 신뢰는
 #   앞 칸이 이미 걸어, 더한 프로젝트는 열 때 안 묻는다. 데스크탑이 떠 있으면 안 쓰고 미룬다 — 이번 설치가 띄운 창은 설치기가
 #   이 걸음 앞에서 닫는다. 사람이 목록에서 뺀 저장소는 다시 안 넣는다.
@@ -361,27 +384,14 @@ def plant_codex_desktop(mod):
     except mod.Stop as s:
         msgs.append("  ! 프로젝트(Codex 데스크탑) — 못 더했다: %s" % s.line)
         return
-    now = sum(1 for _, s in states if s == mod.DP_NOW)
-    gone = sum(1 for _, s in states if s == mod.DP_GONE)
-    if now:
-        msgs.append(label + "%d 개 더했다 (다음에 데스크탑을 열면 보인다)" % now)
-    if held == mod.DP_RECORD:   # 저절로 안 풀린다 — 말 수를 줄이는 판(MODE 가 install 이 아님)에서도 알린다
-        msgs.append("  ! 프로젝트(Codex 데스크탑) — 우리 기록(%s)을 못 읽어 아무것도 안 더했다(사람이 뺀 것을 다시 넣지 않으려고)"
-                    % mod.DESKTOP_SEEN)
-    if not install:
-        return
-    if held == mod.DP_RUNNING:
-        msgs.append(label + "데스크탑이 떠 있어 미뤘다 — 닫힌 뒤의 다음 설치가 더한다")
-    elif held == mod.DP_UNKNOWN:
-        msgs.append(label + "데스크탑이 떠 있는지 못 가려 미뤘다 — 다음 설치가 다시 본다")
-    elif held == mod.DP_NEVER:
-        msgs.append(label + "데스크탑을 아직 한 번도 안 띄웠다 — 띄운 뒤의 다음 설치가 더한다")
-    elif held == mod.DP_OFF:
-        msgs.append(label + "윈도에서만 더한다 — 건너뛰었다")
-    if gone:
-        msgs.append(label + "사람이 목록에서 뺀 %d 개는 다시 안 넣었다" % gone)
-    if held is None and not (now or gone):
-        msgs.append(label + "이미 다 들어 있다 (%d 개)" % len(states))
+    say_held(label, mod, "DP_", states, held, {
+        "now": "%d 개 더했다 (다음에 데스크탑을 열면 보인다)",
+        "record": "우리 기록(%s)을 못 읽어 아무것도 안 더했다(사람이 뺀 것을 다시 넣지 않으려고)" % mod.DESKTOP_SEEN,
+        "held": {"RUNNING": "데스크탑이 떠 있어 미뤘다 — 닫힌 뒤의 다음 설치가 더한다",
+                 "UNKNOWN": "데스크탑이 떠 있는지 못 가려 미뤘다 — 다음 설치가 다시 본다",
+                 "NEVER": "데스크탑을 아직 한 번도 안 띄웠다 — 띄운 뒤의 다음 설치가 더한다",
+                 "OFF": "윈도에서만 더한다 — 건너뛰었다"},
+        "gone": "사람이 목록에서 뺀 %d 개는 다시 안 넣었다", "all": "이미 다 들어 있다 (%d 개)"})
 
 
 # Codex 데스크탑 권한 — 같은 상태 파일의 로컬 호스트 권한 모드를 「나 대신 승인」으로 쓴다(도우미 `plant_desktop_agent_mode`).
@@ -480,43 +490,31 @@ def plant_listed(label, path, shown, key, fold):
 #   파일 하나)에 더한다. agy 를 고를 때만이다. 앱이 떠 있으면 미루고, 사람이 목록에서 뺀 저장소는 다시 안 넣는다.
 # 못 더해도 진 것으로 안 돌린다 — Codex 데스크탑과 같은 까닭이다.
 AGY_DESKTOP_HELPER = "agy-desktop-projects.py"
+AGY_DESKTOP_BASE = "plant-base.py"   # 그 도우미가 곁에서 부르는 바탕 — 둘이 함께 실린다
 
 
 def plant_agy_desktop():
     label = "  프로젝트(agy 데스크탑) — "
     path = os.path.join(os.path.dirname(codex_helper), AGY_DESKTOP_HELPER)   # 도우미는 다 몸통 곁에 실린다
-    if not os.path.isfile(path):
-        msgs.append("  ! 프로젝트(agy 데스크탑) — 도우미가 몸통 곁에 없다(%s) — 못 더했다" % path)
-        return
-    spec = importlib.util.spec_from_file_location("agy_desktop_projects", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    base = os.path.join(os.path.dirname(path), AGY_DESKTOP_BASE)
+    for need in (path, base):
+        if not os.path.isfile(need):
+            msgs.append("  ! 프로젝트(agy 데스크탑) — 도우미가 몸통 곁에 없다(%s) — 못 더했다" % need)
+            return
+    mod = load_module("agy_desktop_projects", path)
     try:
         states, held = mod.plant_agy_projects(targets)
     except mod.Stop as s:
         msgs.append("  ! 프로젝트(agy 데스크탑) — 못 더했다: %s" % s.line)
         return
-    now = sum(1 for _, s in states if s == mod.AP_NOW)
-    gone = sum(1 for _, s in states if s == mod.AP_GONE)
-    if now:
-        msgs.append(label + "%d 개 더했다 (다음에 앱을 열면 보인다)" % now)
-    if held == mod.AP_RECORD:   # 저절로 안 풀린다 — 말 수를 줄이는 판(MODE 가 install 이 아님)에서도 알린다
-        msgs.append("  ! 프로젝트(agy 데스크탑) — 우리 기록(~/.gemini/config/%s)을 못 읽어 아무것도 안 더했다(사람이 뺀 것을 다시 넣지 않으려고)"
-                    % mod.SEEN_FILE)
-    if not install:
-        return
-    if held == mod.AP_RUNNING:
-        msgs.append(label + "앱이 떠 있어 미뤘다 — 닫힌 뒤의 다음 설치가 더한다")
-    elif held == mod.AP_UNKNOWN:
-        msgs.append(label + "앱이 떠 있는지 못 가려 미뤘다 — 다음 설치가 다시 본다")
-    elif held == mod.AP_ABSENT:
-        msgs.append(label + "agy 설정 폴더(~/.gemini/config)가 없어 건너뛰었다")
-    elif held == mod.AP_OFF:
-        msgs.append(label + "윈도에서만 더한다 — 건너뛰었다")
-    if gone:
-        msgs.append(label + "사람이 목록에서 뺀 %d 개는 다시 안 넣었다" % gone)
-    if held is None and not (now or gone):
-        msgs.append(label + "이미 다 들어 있다 (%d 개)" % len(states))
+    say_held(label, mod, "AP_", states, held, {
+        "now": "%d 개 더했다 (다음에 앱을 열면 보인다)",
+        "record": "우리 기록(~/.gemini/config/%s)을 못 읽어 아무것도 안 더했다(사람이 뺀 것을 다시 넣지 않으려고)" % mod.SEEN_FILE,
+        "held": {"RUNNING": "앱이 떠 있어 미뤘다 — 닫힌 뒤의 다음 설치가 더한다",
+                 "UNKNOWN": "앱이 떠 있는지 못 가려 미뤘다 — 다음 설치가 다시 본다",
+                 "ABSENT": "agy 설정 폴더(~/.gemini/config)가 없어 건너뛰었다",
+                 "OFF": "윈도에서만 더한다 — 건너뛰었다"},
+        "gone": "사람이 목록에서 뺀 %d 개는 다시 안 넣었다", "all": "이미 다 들어 있다 (%d 개)"})
 
 
 # VS Code — 몸통 곁의 VS Code 신뢰 도우미(`vscode-trust.py`)가 VS Code 의 신뢰 목록(공유 DB)에 저장소 뿌리마다 한 줄씩 더한다.
@@ -532,37 +530,21 @@ def plant_vscode():
     if not os.path.isfile(path):
         msgs.append("  ! 신뢰(VS Code) — 도우미가 몸통 곁에 없다(%s) — 못 걸었다" % path)
         return
-    spec = importlib.util.spec_from_file_location("vscode_trust", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = load_module("vscode_trust", path)
     try:
         states, held = mod.plant_trusted_folders(targets)
     except mod.Stop as s:
         msgs.append("  ! 신뢰(VS Code) — 못 걸었다: %s" % s.line)
         return
-    now = sum(1 for _, s in states if s == mod.VT_NOW)
-    gone = sum(1 for _, s in states if s == mod.VT_GONE)
-    if now:
-        msgs.append(label + "%d 자리에 걸었다 (다음 열기부터 안 묻는다)" % now)
-    if held == mod.VT_RECORD:   # 저절로 안 풀린다 — 말 수를 줄이는 판(MODE 가 install 이 아님)에서도 알린다
-        msgs.append("  ! 신뢰(VS Code) — 우리 기록(~/.vscode-shared/sharedStorage/%s)을 못 읽어 아무것도 안 걸었다(사람이 뺀 것을 다시 넣지 않으려고)"
-                    % mod.SEEN_FILE)
-    if not install:
-        return
-    if held == mod.VT_RUNNING:
-        msgs.append(label + "VS Code 가 떠 있어 미뤘다 — 다 닫은 뒤의 다음 설치(로그인 자동 실행 · --install)가 건다")
-    elif held == mod.VT_UNKNOWN:
-        msgs.append(label + "VS Code 가 떠 있는지 못 가려 미뤘다 — 다음 설치가 다시 본다")
-    elif held == mod.VT_UNMOVED:
-        msgs.append(label + "VS Code 가 앞서 믿은 폴더 목록을 아직 새 자리로 안 옮겨 미뤘다 — VS Code 를 한 번 연 뒤의 다음 설치가 건다")
-    elif held == mod.VT_ABSENT:
-        msgs.append(label + "VS Code 가 없어 건너뛰었다")
-    elif held == mod.VT_OFF:
-        msgs.append(label + "윈도에서만 건다 — 건너뛰었다")
-    if gone:
-        msgs.append(label + "사람이 신뢰를 뺀 %d 자리는 다시 안 넣었다" % gone)
-    if held is None and not (now or gone):
-        msgs.append(label + "이미 다 걸려 있다 (%d 자리)" % len(states))
+    say_held(label, mod, "VT_", states, held, {
+        "now": "%d 자리에 걸었다 (다음 열기부터 안 묻는다)",
+        "record": "우리 기록(~/.vscode-shared/sharedStorage/%s)을 못 읽어 아무것도 안 걸었다(사람이 뺀 것을 다시 넣지 않으려고)" % mod.SEEN_FILE,
+        "held": {"RUNNING": "VS Code 가 떠 있어 미뤘다 — 다 닫은 뒤의 다음 설치(로그인 자동 실행 · --install)가 건다",
+                 "UNKNOWN": "VS Code 가 떠 있는지 못 가려 미뤘다 — 다음 설치가 다시 본다",
+                 "UNMOVED": "VS Code 가 앞서 믿은 폴더 목록을 아직 새 자리로 안 옮겨 미뤘다 — VS Code 를 한 번 연 뒤의 다음 설치가 건다",
+                 "ABSENT": "VS Code 가 없어 건너뛰었다",
+                 "OFF": "윈도에서만 건다 — 건너뛰었다"},
+        "gone": "사람이 신뢰를 뺀 %d 자리는 다시 안 넣었다", "all": "이미 다 걸려 있다 (%d 자리)"})
 
 
 if tools is None or CLAUDE in tools:

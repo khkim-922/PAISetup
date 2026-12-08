@@ -1,122 +1,20 @@
-"""v23 streaming regressions against a local gateway, with no company credentials."""
+"""Streaming regressions against a local gateway, with no company credentials."""
 from __future__ import annotations
 
-import http.client
-import importlib.util
 import io
 import json
-import tempfile
-import threading
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-from urllib.parse import urlsplit
 
-ROOT = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location("proxy", ROOT / "opus5_proxy.py")
-proxy = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(proxy)
+import proxy_rig
+from proxy_rig import CASES, START, STOP
+
+proxy = proxy_rig.load_proxy()
+event = proxy_rig.sse_event
 
 
-def event(kind, **fields):
-    return ("event: " + kind + "\ndata: " + json.dumps({"type": kind, **fields}, ensure_ascii=False) + "\n\n").encode()
-
-
-START = event("message_start", message={"id": "synthetic"})
-STOP = event("message_stop")
-CASES = {}
-
-
-class Gateway(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-
-    def log_message(self, *args):
-        pass
-
-    def handle(self):
-        try:
-            super().handle()
-        except ConnectionError:
-            pass
-
-    def do_POST(self):
-        request_body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        case = CASES[urlsplit(self.path).query]
-        case["received"] = json.loads(request_body)
-        case["calls"] = case.get("calls", 0) + 1
-        # per_call — 호출마다 다른 본문(앞 호출이 빈 답이고 뒤 호출이 판정인 분류기 따위). 호출 수가 넘으면 마지막 본문을 되풀이한다
-        if case.get("per_call"):
-            case["chunks"] = [case["per_call"][min(case["calls"], len(case["per_call"])) - 1]]
-        body = b"".join(case["chunks"])
-        try:
-            delays = case.get("header_delays")
-            time.sleep(delays[min(case["calls"], len(delays)) - 1] if delays else case.get("header_delay", 0))
-            self.send_response(case.get("status", 200))
-            self.send_header("Content-Type", case.get("content_type", "text/event-stream"))
-            if case.get("fixed"):
-                self.send_header("Content-Length", str(len(body) + case.get("extra_length", 0)))
-            else:
-                self.send_header("Transfer-Encoding", "chunked")
-            self.send_header("x-pgpt-request-id", "test-" + urlsplit(self.path).query)
-            self.end_headers()
-            time.sleep(case.get("delay", 0))
-            for chunk in case["chunks"]:
-                if case.get("fixed"):
-                    self.wfile.write(chunk)
-                else:
-                    self.wfile.write(f"{len(chunk):X}\r\n".encode() + chunk + b"\r\n")
-                self.wfile.flush()
-                time.sleep(case.get("chunk_delay", 0))
-            if not case.get("fixed"):
-                self.wfile.write(b"0\r\n\r\n")
-                self.wfile.flush()
-            if case.get("extra_length"):
-                self.close_connection = True
-        except OSError:
-            pass
-
-
-class StreamingTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.work = tempfile.TemporaryDirectory(prefix="pgpt-streams-")
-        proxy.LOG_PATH = Path(cls.work.name) / "proxy.log"
-        proxy.KEEPALIVE_SEC = 0.05
-        proxy.EXECUTION_LIMIT_SEC = 0.3
-        proxy.EXECUTION_LIMIT_MARGIN_SEC = 0.02
-        cls.gateway = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
-        proxy._UPSTREAM = proxy.UpstreamTarget(f"http://127.0.0.1:{cls.gateway.server_port}")
-        cls.server = proxy.ProxyServer(("127.0.0.1", 0), proxy.ProxyHandler)
-        for server in (cls.gateway, cls.server):
-            threading.Thread(target=server.serve_forever, daemon=True).start()
-
-    @classmethod
-    def tearDownClass(cls):
-        for server in (cls.server, cls.gateway):
-            server.shutdown()
-            server.server_close()
-        cls.work.cleanup()
-
-    def run_case(self, name, chunks, path="/v1/messages", payload=None, **options):
-        CASES[name] = dict(chunks=chunks, **options)
-        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
-        try:
-            conn.request("POST", "/gpgpta01-gpt" + path + "?" + name, json.dumps(payload or {}).encode(),
-                         {"Content-Type": "application/json"})
-            response = conn.getresponse()
-            error = None
-            try:
-                data = response.read()
-            except http.client.IncompleteRead as exc:
-                data, error = exc.partial, "IncompleteRead"
-            # End-of-body can reach the client just before finally updates metrics/logs.
-            deadline = time.monotonic() + 2
-            while proxy.stats()["active_requests"] and time.monotonic() < deadline:
-                time.sleep(0.01)
-            return response.status, dict(response.headers), data, error
-        finally:
-            conn.close()
+class StreamingTests(proxy_rig.CaseBed, unittest.TestCase):
+    proxy = proxy
 
     def test_fixed_length_sse_keepalive_retains_terminal_event(self):
         status, headers, data, error = self.run_case("fixed", [START, STOP], fixed=True, delay=0.2)
@@ -168,14 +66,14 @@ class StreamingTests(unittest.TestCase):
         log = proxy.LOG_PATH.read_text(encoding="utf-8")
         lines = [line for line in log.splitlines() if "test-diagnostics" in line]
         self.assertTrue(any("first_text=" in line and "output_tokens=123 stop_reason=end_turn" in line for line in lines))
-        # 사용량 칸 — 캐시를 놓친 턴과 곁 호출의 값을 회사 로그에서 가린다(결정 0175)
+        # 사용량 칸 — 캐시를 놓친 턴과 곁 호출의 값을 회사 로그에서 가린다
         self.assertTrue(any("in=40 cache_read=9000 cache_write=300" in line for line in lines))
         self.assertNotIn("private-summary-text", log)
 
     def test_gateway_usage_gets_cache_ttl_bundle_and_nothing_else_changes(self):
         """층: 쓰는 사람의 계약 — 모든 Claude 턴이 이 중계를 지난다. 걷는 조건: 게이트웨이가 수명별 묶음을 싣게 되어
         채움(`PGPT_PROXY_FILL_CACHE_TTL`)을 걷을 때."""
-        zero = {"input_tokens": 0, "output_tokens": 0}  # 게이트웨이의 message_start 꼴 — 캐시 칸이 없다(회사 실측 2026-11-16)
+        zero = {"input_tokens": 0, "output_tokens": 0}  # 게이트웨이의 message_start 꼴 — 캐시 칸이 없다
         real = {"input_tokens": 12, "cache_read_input_tokens": 3400, "cache_creation_input_tokens": 56, "output_tokens": 7}
         start = event("message_start", message={"id": "m", "usage": zero})
         # 글 안의 같은 낱말은 사용량이 아니다 — 안 건드린다
@@ -268,7 +166,7 @@ class StreamingTests(unittest.TestCase):
     def test_compact_with_runtime_system_tail_is_tuned_on_messages_route(self):
         p = {"model": "claude-opus-5", "thinking": {"type": "adaptive"},
              "output_config": {"effort": "xhigh"}, "max_tokens": 64000,
-             "messages": [{"role": "user", "content": proxy._COMPACT_PREAMBLE + proxy._COMPACT_TASK},
+             "messages": [{"role": "user", "content": proxy_rig.COMPACT_PREAMBLE + proxy_rig.COMPACT_TASK},
                           {"role": "system", "content": "# Environment update"}]}
         original = proxy.NONSTREAM_MAX_TOKENS
         proxy.NONSTREAM_MAX_TOKENS = 18000  # pin: the host may set the documented opt-out
@@ -278,7 +176,7 @@ class StreamingTests(unittest.TestCase):
             proxy.NONSTREAM_MAX_TOKENS = original
         sent = CASES["compact_wire"]["received"]
         self.assertEqual(sent["output_config"]["effort"], "xhigh")
-        # v26: only the output ceiling changes; this request is not streaming, so the 300s cap applies.
+        # Only the output ceiling changes; this request is not streaming, so the 300s cap applies.
         self.assertEqual(sent["max_tokens"], 18000)
         self.assertEqual(sent["thinking"], {"type": "adaptive"})
         self.run_case("normal_route", [b'data: [DONE]\n\n'], path="/v1/chat/completions", payload=p)
@@ -333,7 +231,7 @@ class StreamingTests(unittest.TestCase):
 
     def test_classifier_without_header_is_sent_again_once_and_others_are_not(self):
         """층: 쓰는 사람의 계약 — 회사 자동 모드에서 게이트웨이가 분류기 요청 하나에 머리를 안 내면 Claude Code 가 70 ~ 120 초 뒤 명령을
-        거절했다(2026-11-26 · 오늘 셋). 걷는 조건: 게이트웨이가 머리 없이 서는 일이 사라지거나, 분류기가 판 없는 claude-sonnet-5 로 안 부를 때."""
+        거절했다. 걷는 조건: 게이트웨이가 머리 없이 서는 일이 사라지거나, 분류기가 판 없는 claude-sonnet-5 로 안 부를 때."""
         answer = json.dumps({"type": "message", "role": "assistant", "stop_reason": "end_turn",
                              "content": [{"type": "text", "text": "<severity>3</severity>"}],
                              "usage": {"input_tokens": 3, "output_tokens": 5}}).encode()
@@ -502,10 +400,11 @@ class StreamingTests(unittest.TestCase):
                 if self.sent:
                     return b""
                 self.sent = True
-                proxy._count_keepalive()  # Simulate a concurrent request's keepalive.
+                proxy._count("keepalives")  # Simulate a concurrent request's keepalive.
                 return START + STOP
         handler = proxy.ProxyHandler.__new__(proxy.ProxyHandler)
         handler.wfile = io.BytesIO()
+        handler._reset_request_state()
         handler._request_context = "keepalive-isolation"
         handler._gw_request_id = "keepalive-isolation"
         handler._chunked_out = True

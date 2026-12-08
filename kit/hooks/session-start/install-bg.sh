@@ -31,21 +31,3 @@ install_bg() {
     install_step ) >"$INSTALL_BG_LOG" 2>&1 </dev/null &
   echo "$PROJECT_NAME: 도구를 배경에서 맞춘다 ($(printf '%s' "${DO_GLOBAL:+전역형 도구 · }${DO_REPO:+이 저장소 도구 · }${UPGRADE:+새 판 견주기 · }" | sed 's/ · $//')) — 세션 시작은 안 기다린다. 이 세션에는 아직 안 선 도구가 있을 수 있고, 진 사유는 다음 세션이 말한다 · 기록 $INSTALL_BG_LOG"
 }
-
-gate() {  # gate <이름> <ok|ok-partial|held|off> <까닭> — 진단 줄 하나. off 는 꺼진 검사(`down`)로 센다
-  # ok-partial 은 ✅ 이되 그 초록이 다 재지는 않은 줄이다 — 안 닿는데 안 세거나(on-demand · 못 타는 설치법)
-  #   판을 못 쟀다. `down` 에는 안 들고, 저장소를 한 줄로 접을지(`gate_flush`)만 가른다.
-  # held 는 안 서는데 그 실패를 다른 자리가 센다는 줄이다(전역 걸음이 이 실행에서 ❌ 로 낸 전역형 도구 · 바깥 `--install` 이 deploy
-  #   뒤에 심는 홈 훅). 서지 않았으니 ✅ 가 아니라 ⚠ 로 찍고, `down` 에는 안 들며, 접지도 않는다.
-  case "$2" in
-    ok)         _gate_line="  ✅ $1 — $3" ;;
-    ok-partial) _gate_line="  ✅ $1 — $3"; GATE_PARTIAL=$((GATE_PARTIAL + 1)) ;;
-    held)       _gate_line="  ⚠ $1 — $3"; GATE_PARTIAL=$((GATE_PARTIAL + 1)) ;;
-    *)          _gate_line="  ❌ $1 — $3"; down=$((down + 1)) ;;
-  esac
-  GATE_N=$((GATE_N + 1))
-  # `--install` 만 모아 두고 끝에 낸다 — 접을지는 마지막 줄까지 봐야 갈린다. 다른 갈래는 바로 낸다.
-  if [ "$MODE" = install ]; then GATE_LINES="$GATE_LINES$_gate_line$_NL"
-  else printf '%s\n' "$_gate_line"; fi
-}
-

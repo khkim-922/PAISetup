@@ -1,7 +1,8 @@
 """맡기기 러너 넷(agy-background · codex-copilot-background · claude-background · claude-lane)이 함께 쓰는 바탕 — 러너마다 같은 사실을
 한 번 셈하는 자리다: 같이 받는 인자와 그 약속(프롬프트 파일 · 작업 자리 · 붙인 파일) · 부르는 법이 틀린 판의 끝 줄 · 띄울 머리
 찾기(npm 셔틀) · 띄워 기다리기 · 날 출력 풀기 · Claude CLI 의 결과 꼴 · 답 파일 쓰기 · 끝 줄과 함께 쓰는 칸 · 도움말의 함께 쓰는
-문단 · git 에 줄 환경 · stderr 곁 파일의 확장자 · agy 의 사용자 에이전트 자리. 띄우는 명령 · 그 러너만의 갈래 · 끝 줄의 칸 표 · 종료 코드 표는 러너가 든다. 러너가 여기서 싣는 이름은 곁의
+문단 · git 에 줄 환경 · stderr 곁 파일의 확장자 · agy 의 사용자 에이전트 자리 · 이 PC 의 로컬 추론 서버를 띄우고 그림 앱과 GPU 를 비켜 주는 일(셸 레인 · 조회 · 홈 훅이 쓰고
+러너 셋은 안 쓴다) · 프록시에 기다림 알리기. 띄우는 명령 · 그 러너만의 갈래 · 끝 줄의 칸 표 · 종료 코드 표는 러너가 든다. 러너가 여기서 싣는 이름은 곁의
 ``handout.py`` 한 자리에 적힌다.
 
 부르는 꼴 — 러너는 스킬 홈에 이 스킬과 나란히 깔린다::
@@ -25,6 +26,7 @@ import http.client
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -64,7 +66,8 @@ AGY_AGENTS = ('.gemini', 'config', 'agents')
 # `shared_cells` 가 짓는다
 SHARED_FIELDS = {'rc': '종료 코드', 'elapsed': '걸린 시간 — `<N>s` 꼴(초)', 'tokens': '`tokens in=<N> out=<N>` — 입력 · 출력 토큰',
                  'raw': '날 출력(jsonl) 파일 경로 — 답이 안 온 갈래에서만',
-                 'log': '받는 쪽의 대화 기록 절대 경로 — 기록이 남았을 때만'}
+                 'log': '받는 쪽의 대화 기록 절대 경로 — 기록이 남았을 때만',
+                 'mode': '레인 — read(읽기만) · write(--write) · review(--review)'}
 FIELD_COLUMN_MIN = 9            # `--help` 의 칸 표에서 이름 칸의 너비 — 가장 긴 이름 + 1 이 이보다 크면 그쪽
 PROMPT_VIA_STDIN = '표준 입력으로 넘긴다(길이 한도 없음)'   # 프롬프트가 받는 쪽에 가는 길 — `--help` 의 「프롬프트 파일」 문단이 읽는다
 # 이어 묻기 값을 못 싣는 까닭 — `{who}` 는 받는 쪽의 이름, `{where}` 는 그 대화가 남았어야 할 자리
@@ -134,6 +137,12 @@ LOCAL_IDLE_FLAG = '--sleep-idle-seconds'
 LOCAL_DETACH = 0x08000000 | 0x00000200 if os.name == 'nt' else 0
 LOCAL_PROPS_PATH = '/props'     # 서버 상태 — 잠들었나를 `LOCAL_SLEEP_KEY` 가 든다(llama-server)
 LOCAL_SLEEP_KEY = 'is_sleeping'
+LOCAL_SLOTS_PATH = '/slots'     # 슬롯마다 처리 중인가 — `LOCAL_BUSY_KEY` 가 든다(llama-server)
+LOCAL_BUSY_KEY = 'is_processing'
+# 표지 없는 사용을 알아보는 창 — 한 번 찍은 「처리 중 아님」은 레인이 도구를 부르는 사이의 틈일 수 있어, 이 창 안에서 여러 번 묻고 하나라도
+# 처리 중이면 쓰는 중으로 본다. 틈은 보통 몇 초라 6 초 · 5 번(1.5 초 간격)이면 틈 하나를 넘기고, 놀고 있는 서버를 띄울 때 드는 값도 6 초에 그친다
+LOCAL_BUSY_WINDOW_SEC = 6
+LOCAL_BUSY_SAMPLES = 5
 # ── 그림 앱 ── 같은 GPU 에 띄우는 ComfyUI. 둘을 함께 올리면 VRAM 이 넘쳐, 한쪽이 GPU 를 쓰기 전에 다른 쪽을 내린다(`yield_comfy` ·
 # `yield_local_server`). ⚠ 그림 앱이 알리는 빈 VRAM 은 로컬 서버가 Vulkan 으로 쥔 메모리를 못 본다 — 그 값으로 가르지 않는다
 COMFY_URL = 'http://127.0.0.1:8188'
@@ -445,11 +454,15 @@ def write_answer(path, status, answer, footer, reason='', failure=None):
         write(path, f'{failure}\n{footer}\n')
 
 
+def taskkill_tree(pid):
+    """윈도에서 프로세스 `pid` 와 그 밑 자식까지 끊는다."""
+    subprocess.run(['taskkill', '/T', '/F', '/PID', str(pid)], capture_output=True, creationflags=CREATE_NO_WINDOW)
+
+
 def kill_tree(proc):
     """띄운 프로세스와 그 밑 자식까지 같이 끊는다 — 머리만 끊으면 자식이 남는다."""
     if os.name == 'nt':
-        subprocess.run(['taskkill', '/T', '/F', '/PID', str(proc.pid)],
-                       capture_output=True, creationflags=CREATE_NO_WINDOW)
+        taskkill_tree(proc.pid)
     else:
         proc.kill()
     proc.wait()
@@ -510,12 +523,17 @@ def shared_cells(rc, elapsed, tokens=None, raw=None, log=None):
     return cells
 
 
-def resume_cell(name, value, kept, where, who):
-    """이어 묻기 칸 — 값이 있고 그 대화가 남았으면(`kept`) `<name>=<value>`, 값이 없으면 `<name>=-`, 값은 있는데 대화가 안 남았으면
-    `<name>=-` 뒤에 까닭(`NO_RESUME` — `where` 는 남았어야 할 자리 · `who` 는 받는 쪽의 이름)을 단다. 남았나는 부른 쪽이 본다."""
+def mode_cell(write, review):
+    """끝 줄 `mode` 칸의 글 — 쓰기 레인이면 `write`, 리뷰 레인이면 `review`, 아니면 `read`. 칸의 뜻은 `SHARED_FIELDS['mode']`."""
+    return f'mode={"write" if write else "review" if review else "read"}'
+
+
+def resume_cell(name, value, path, where, who):
+    """이어 묻기 칸 — 값이 있고 그 대화의 기록 경로(`path`)가 있으면 `<name>=<value>`, 값이 없으면 `<name>=-`, 값은 있는데 기록이
+    없으면 `<name>=-` 뒤에 까닭(`NO_RESUME` — `where` 는 남았어야 할 자리 · `who` 는 받는 쪽의 이름)을 단다."""
     if not value:
         return f'{name}=-'
-    return f'{name}={value}' if kept else f'{name}=- · ' + NO_RESUME.format(where=where, who=who)
+    return f'{name}={value}' if path else f'{name}=- · ' + NO_RESUME.format(where=where, who=who)
 
 
 def trail(tried):
@@ -664,7 +682,6 @@ def local_settings(home=LOCAL_HOME, name=None):
                     cells[key.strip()] = value.strip()
     if not cells.get('exe'):
         raise Refused(f'{path} 에 exe = <서버 실행 파일> 줄이 없다')
-    import shlex
     args = [a.strip('"') for a in shlex.split(cells.get('args', ''), posix=False)]
     env = {}
     for pair in cells.get('env', '').split():
@@ -705,7 +722,6 @@ def running_server(parts):
         return None
     if len(out) < 2 or not out[0].strip().isdigit():
         return None
-    import shlex
     return int(out[0]), [t.strip('"') for t in shlex.split(out[1], posix=False)]
 
 
@@ -776,6 +792,23 @@ def hold_since(path):
         return time.time()
 
 
+def local_busy(url=LOCAL_URL, fetch=None, sleep=time.sleep, window=LOCAL_BUSY_WINDOW_SEC, samples=LOCAL_BUSY_SAMPLES):
+    """로컬 서버가 지금 처리 중인가 — 서버의 상태에 `window` 초 안에서 `samples` 번 묻고(`fetch(url, path, kind)` 로 묻는다 · 시험이 갈아 끼운다)
+    하나라도 슬롯이 처리 중이면 True. 잠들었거나 안 떴거나 `/slots` 가 답하지 않으면 False — 그때는 표지만으로 가른다."""
+    fetch = fetch or _get_json
+    if fetch(url, LOCAL_PROPS_PATH, dict).get(LOCAL_SLEEP_KEY) is True:
+        return False
+    for i in range(samples):
+        if i:
+            sleep(window / max(1, samples - 1))
+        slots = fetch(url, LOCAL_SLOTS_PATH, list)
+        if any(isinstance(s, dict) and s.get(LOCAL_BUSY_KEY) is True for s in slots):
+            return True
+        if not slots:
+            return False
+    return False
+
+
 def local_holders(home):
     """이 러너 밖에서 로컬 서버를 쓰는 중인 러너들 — 죽은 pid 의 파일은 걷는다. 이름은 파일 안의 한 줄, 시작은 파일의 고친 때."""
     folder = os.path.join(home, LOCAL_USERS)
@@ -803,12 +836,16 @@ def holders_phrase(holders, now=None):
 
 
 @contextlib.contextmanager
-def local_lane_hold(home=LOCAL_HOME, lane=''):
+def local_lane_hold(home=LOCAL_HOME, lane='', url=LOCAL_URL, fetch=None):
     """이 러너가 로컬 서버를 쓰는 동안 집의 `LOCAL_USERS` 에 제 pid 이름의 파일(안은 레인 이름 `lane` 한 줄)을 둔다 — 다른 판을 띄우려는
     러너가 서버를 내리지 않게, 그리고 조회가 누가 쓰나를 찍게. 러너가 죽어 파일이 남아도 그 pid 가 죽어 있어 안 막는다. 다른 러너가 이미
-    쓰는 중이면 파일을 두기 전에 Refused — 서버는 한 번에 하나만 받는다."""
+    쓰는 중이면 파일을 두기 전에 Refused — 서버는 한 번에 하나만 받는다. 표지가 없어도 서버가 처리 중이면(`local_busy`) 표지 없이
+    쓰는 쪽이 있는 것이라 Refused. 러너 밖에서 로컬 서버를 쓰는 스크립트도 이 함수를 쥐고 돈다 — 도는 레인이 있으면 비켜 간다."""
     holders = local_holders(home)
     folder = os.path.join(home, LOCAL_USERS)
+    if not holders and local_busy(url, fetch):
+        raise Refused('로컬 서버가 표지 없이 쓰이는 중이다(처리 중인 슬롯이 있는데 쓰는 레인 표지가 없다 — 러너 밖의 앱이나 스크립트) — 그쪽이 끝나기를 '
+                      '기다리거나 이 심부름을 다른 줄로 보낸다')
     if holders:
         marks = ', '.join(os.path.abspath(os.path.join(folder, str(h.pid))) for h in holders)
         raise Refused(f'로컬 서버는 {holders_phrase(holders)}가 쓰는 중이다 — 한 번에 레인 하나다. 끝난 뒤 다시 띄우거나 이 심부름을 다른 줄로 보낸다 '
@@ -836,7 +873,7 @@ def stop_local_server(home, pid, parts, deadline):
 def end_process(pid, parts, deadline):
     """프로세스 나무 `pid` 를 끝내고 `parts`(urlsplit 한 주소)의 포트를 놓을 때까지 기다린다 — `deadline` 까지 못 놓으면 False."""
     if os.name == 'nt':
-        subprocess.run(['taskkill', '/T', '/F', '/PID', str(pid)], capture_output=True, creationflags=CREATE_NO_WINDOW)
+        taskkill_tree(pid)
     else:
         with contextlib.suppress(OSError):
             os.kill(pid, 9)
@@ -860,8 +897,8 @@ def comfy_jobs(url=COMFY_URL):
     return sum(len(data.get(k) or []) for k in ('queue_running', 'queue_pending'))
 
 
-def _get_json(url, path):
-    """`url` 의 `path` 에 GET 으로 물은 JSON 표 — 답이 없거나 200 이 아니거나 표가 아니면 빈 표."""
+def _get_json(url, path, kind=dict):
+    """`url` 의 `path` 에 GET 으로 물은 JSON(`kind` — 표 dict 나 목록 list) — 답이 없거나 200 이 아니거나 `kind` 가 아니면 빈 `kind`."""
     parts = urlsplit(url)
     conn = http.client.HTTPConnection(parts.hostname, parts.port, timeout=LOCAL_PROBE_SEC)
     try:
@@ -872,7 +909,7 @@ def _get_json(url, path):
         data = {}
     finally:
         conn.close()
-    return data if isinstance(data, dict) else {}
+    return data if isinstance(data, kind) else kind()
 
 
 def yield_comfy(deadline, url=COMFY_URL):

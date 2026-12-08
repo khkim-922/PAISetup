@@ -1,8 +1,11 @@
 """함수 밖 맨 위 문장의 코드 줄(맨 위 흐름)을 파일마다 센다 — 이름이 없어 코드 그래프가 줄로 못 잡는 자리다.
 
 줄(탭으로 가른 칸): ``TOP`` 자리 · 파일의 줄 수 · 맨 위 흐름 줄 수 · 비율 — 맨 위 흐름이 있는 파일만, 많은 차례로 / 언어마다 ``TOTAL`` 언어 ·
-파일 수 · 줄 수 · 맨 위 흐름 줄 수 / PowerShell 이 없으면 ``UNREAD`` ps1 · 까닭. 셈: 맨 위 문장 가운데 함수 · 클래스 정의가 아닌 것이 차지한 줄에서 그 안에 선 함수 · 클래스 정의의 줄(``try`` · ``if`` 안에 둔 조각)과
+파일 수 · 줄 수 · 맨 위 흐름 줄 수 / PowerShell 이 없으면 ``UNREAD`` ps1 · 까닭. 셈: 맨 위 문장 가운데 함수 · 클래스 정의도 선언도 아닌 것이 차지한 줄에서 그 안에 선 함수 · 클래스 정의의 줄(``try`` · ``if`` 안에 둔 조각)과
 빈 줄 · ``#`` 로 시작하는 줄을 뺀다.
+선언은 이름 붙은 상수 · 표 대입이다 — 받는 이름이 다 그 언어의 상수 꼴이면 값이 무엇이든 흐름이 아니다(그 이름으로 잡힌다). 상수 꼴은 파이썬이
+PEP 8 대로 대문자로 시작하는 이름(``UPPER_CASE`` 상수 · ``CapWords`` 형 별칭)과 ``__all__`` 같은 던더, PowerShell 이 모두 대문자인 변수(``$EXIT_DONE``)다 —
+PowerShell 은 보통 변수도 ``PascalCase`` 라 대문자 머리로는 못 가른다.
 파이썬은 표준 라이브러리의 구문 나무로 읽고 싣기(``import``)와 모듈 머리 글도 뺀다. PowerShell 은 PowerShell 의 파서로 읽어 스크립트 몸통(끝
 덩어리)의 문장을 센다 — ``param`` 덩어리는 문장이 아니다. PowerShell 을 한 번 띄워 파일을 다 읽는다.
 못 보는 것: sh · JS(이 PC 에 구문 나무를 읽는 표준 도구가 없다 — 그 칸은 「못 잼」), 함수 안의 긴 흐름(그것은 긴 · 얽힌 조각 축의 몫).
@@ -14,9 +17,10 @@ from pathlib import Path
 
 from control import Control, no_rows, row_with
 from sweep_base import Field
-from tool_base import Absent, call, encoded, powershell, scratch
+from tool_base import Absent, powershell, scratch
 
 READS = ("py", "ps1")
+ASIDE = ("TOTAL",)   # 셈 줄 — 축 머리는 ``TOP`` 만 센다
 DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom)
 PS_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
@@ -27,6 +31,12 @@ foreach ($f in [IO.File]::ReadAllLines('LIST', [Text.Encoding]::UTF8)) {
     $L = [IO.File]::ReadAllLines($f); $o = @{}
     foreach ($s in $a.EndBlock.Statements) {
         if ($s -is [Management.Automation.Language.FunctionDefinitionAst]) { continue }
+        if ($s -is [Management.Automation.Language.AssignmentStatementAst]) {
+            $left = $s.Left; if ($left -is [Management.Automation.Language.ConvertExpressionAst]) { $left = $left.Child }
+            $vars = if ($left -is [Management.Automation.Language.ArrayLiteralAst]) { @($left.Elements) } else { @($left) }
+            $caps = @($vars | Where-Object { $_ -is [Management.Automation.Language.VariableExpressionAst] -and ($_.VariablePath.UserPath -replace '^\w+:', '') -cmatch '^_*[A-Z][A-Z0-9_]*$' })
+            if ($caps.Count -eq $vars.Count) { continue }
+        }
         for ($i = $s.Extent.StartLineNumber; $i -le $s.Extent.EndLineNumber; $i++) {
             $x = $L[$i - 1].Trim(); if ($x -and -not $x.StartsWith('#')) { $o[$i] = 1 }
         }
@@ -37,6 +47,28 @@ foreach ($f in [IO.File]::ReadAllLines('LIST', [Text.Encoding]::UTF8)) {
     [Console]::Out.WriteLine(("{0}`t{1}`t{2}" -f $f, $L.Count, $o.Count))
 }
 """
+
+
+def constant_name(name: str) -> bool:
+    """파이썬 이름이 PEP 8 의 상수 · 형 별칭 꼴인가 — 앞 밑줄을 걷은 첫 글자가 대문자거나, 던더(``__all__``)다."""
+    if name.startswith("__") and name.endswith("__"):
+        return True
+    bare = name.lstrip("_")
+    return bool(bare) and bare[0].isupper()
+
+
+def declared(n: ast.stmt) -> bool:
+    """맨 위 문장이 선언인가 — 받는 쪽이 다 이름이고(묶음 풀기면 그 안도) 그 이름이 다 상수 꼴인 대입, 또는 ``type X = …``."""
+    if type(n).__name__ == "TypeAlias":
+        return True
+    if isinstance(n, ast.Assign):
+        targets = n.targets
+    elif isinstance(n, ast.AnnAssign):
+        targets = [n.target]
+    else:
+        return False
+    names = [t for g in targets for t in (g.elts if isinstance(g, (ast.Tuple, ast.List)) else [g])]
+    return all(isinstance(t, ast.Name) and constant_name(t.id) for t in names)
 
 
 def counted(lines: list[str], spans: list[tuple[int, int]], inner: list[tuple[int, int]] = ()) -> int:
@@ -54,7 +86,7 @@ def py_flow(text: str) -> int | None:
     if body and isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], "value", None), ast.Constant) \
             and isinstance(body[0].value.value, str):
         body = body[1:]
-    flow = [n for n in body if not isinstance(n, DEFS)]
+    flow = [n for n in body if not isinstance(n, DEFS) and not declared(n)]
     inner = [(d.lineno, d.end_lineno or d.lineno) for n in flow for d in ast.walk(n)
              if isinstance(d, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
     return counted(text.splitlines(), [(n.lineno, n.end_lineno or n.lineno) for n in flow], inner)
@@ -62,10 +94,9 @@ def py_flow(text: str) -> int | None:
 
 def ps_flows(fld: Field, files: list[Path]) -> dict[Path, tuple[int, int]]:
     """PowerShell 파일마다 (줄 수, 맨 위 흐름 줄 수) — PowerShell 이 없으면 ``Absent``."""
-    exe = powershell()
     listing = scratch(fld) / "top_flow.list"
     listing.write_text("\n".join(str(p) for p in files), encoding="utf-8")
-    r = call([exe, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded(PS_SCRIPT.replace("LIST", str(listing)))], cwd=scratch(fld))
+    r = powershell(PS_SCRIPT.replace("LIST", str(listing)), scratch(fld))
     return ps_parse(r.stdout, files)
 
 
@@ -120,4 +151,7 @@ CONTROLS = [
     Control("+ flow.py 는 함수 밖에서 돌며 찍는다", "top_flow/pos", row_with("TOP", "flow.py")),
     Control("+ flow.ps1 은 함수 밖에서 돌며 찍는다", "top_flow/pos", row_with("TOP", "flow.ps1"), "powershell"),
     Control("- 정의 · 싣기 · 머리 글만 든 파일은 맨 위 흐름이 없다", "top_flow/neg", no_rows("TOP")),
+    Control("- 이름 붙은 상수 · 표 대입(대문자 이름 · 형 별칭 · 묶음 풀기)은 선언이라 맨 위 흐름이 아니다", "top_flow/decl", no_rows("TOP")),
+    Control("+ state.py 의 소문자 이름 대입은 흐름이다", "top_flow/assign", row_with("TOP", "state.py")),
+    Control("+ state.ps1 의 PascalCase 변수 대입은 흐름이다", "top_flow/assign", row_with("TOP", "state.ps1"), "powershell"),
 ]

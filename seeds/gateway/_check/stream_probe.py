@@ -69,8 +69,8 @@ from _verdict import (EXIT_MISMATCH, EXIT_OK, EXIT_UNMEASURED, Unmeasured, edge,
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from _plumb import Missing, gateway, get, providers  # noqa: E402 — 배관은 선언이 고른다
-from live_probe import _creds  # noqa: E402  — 키 묶음 환경변수 · --key · 「못 쟀다」 물러남을 한 자리에서
+from _plumb import (Missing, gateway, get, key_hint, live_creds,  # noqa: E402 — 배관은 선언이 고른다
+                    providers, read_key)
 
 LOG = ROOT / "_check" / "log" / "stream-probe.log"
 
@@ -194,19 +194,12 @@ def flow(want, key):
         if not gateway.reachable(pid):
             unmeasured(pid, f"안 닿는다 — {gateway.why_unreachable(pid)}")
             continue
-        # 키는 부르기 전에 본다 — `_creds` 가 물러나며 찍는 줄과 여기 「못 쟀다」가 겹치지 않게.
-        # 키를 읽는 손은 이름이 갈리는 자리라 선언이 좌표를 든다(`_creds` 와 같은 손).
-        try:
-            has_key = bool(key or get("env_token")(row["key_group"]))
-        except Missing as why:
-            unmeasured(pid, f"키를 읽는 손을 못 찾았다 — {why}")
+        # 키는 부르기 전에 본다 — `live_creds` 가 물러나며 찍는 줄과 여기 「못 쟀다」가 겹치지 않게.
+        token, lost = read_key(row, key)
+        if lost or not token:
+            unmeasured(pid, lost or "키가 없다 — " + key_hint(row))
             continue
-        if not has_key:
-            names = gateway._KEY_ENV.get(row["key_group"]) or ()
-            unmeasured(pid, "키가 없다 — " + (f"`--key` 로 주거나 환경변수 {' · '.join(names)} 를 둔다"
-                                            if names else f"`--key` 로 준다. `{row['key_group']}` 묶음은 환경변수를 안 읽는다"))
-            continue
-        c = _creds(pid, key)
+        c = live_creds(pid, key)
         secs, marks, text, stop, cut, err = measure(c, ASK)
         if err:
             unmeasured(pid, err)
@@ -248,7 +241,7 @@ def wall(pid, key):
         raise Unmeasured(f"[안 잼] {pid} 는 로컬 갈래라 벽이 없다 — 벽은 사내 게이트웨이의 것이다")
     if not gateway.reachable(pid):
         raise Unmeasured(f"[안 잼] {pid} 에 안 닿는다 — {gateway.why_unreachable(pid)}")
-    c = _creds(pid, key)
+    c = live_creds(pid, key)
     # 배관의 난간(`WALL_MAX_TOKENS`)을 **이 부름 하나만** 넘긴다 — 벽을 재려면 벽 너머로 시켜야 한다.
     c = c._replace(max_tokens=WALL_ASK_TOKENS)
     print(f"       {pid} · {c.model} · 상한 {c.max_tokens:,} (평소 난간 {rail:,} 을 이 부름만 넘긴다)")

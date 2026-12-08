@@ -4,11 +4,7 @@
 
 - 세션 — ``bim_session.Bim`` 이 ep-login 의 세션 파일로 스스로 선다(``ep_command.guarded_session`` — 인자를 먼저 가리고, 낡은 파일이면 받는
   손을 한 번 띄운다). 끊겼으면 종료 3 과 ep-login 의 다음 걸음
-- 서버에 가는 명령 — ``reports``(보고서 찾기) · ``report``(보고서 하나의 데이터셋 · 조건) · ``fetch``(원장 채우기) · ``lines``(원장 숫자의
-  SAP 전표 줄 — 보고서 밖의 SELECT 를 ``bim_sap`` 이 짓는다) · ``sql``(모델이 지은 SELECT 하나를 연결 하나로 — 보고서 · 원장에 없는 건수 ·
-  합계)
-- 로컬만 보는 명령 — ``status``(받아 둔 달) · ``query``(원장에 SELECT) · ``catalog``(원장 목록 짓기) · ``load``(파일 원장에 CSV 를 넣기 —
-  계획 · 목표처럼 BI-Matrix 밖의 숫자). 서버에 안 닿아 세션이 없어도 돈다
+- 명령 — 서버에 가는 것은 ``SERVER`` 표 · 로컬만 보는 것은 ``LOCAL`` 표가 싣는다(로컬 명령은 세션이 없어도 돈다)
 - 원장 — ``%LOCALAPPDATA%\\bi-matrix\\ledger.sqlite``(``BIM_LEDGER`` 로 바꾼다)
 - 내는 것 — 표준 출력에 JSON 하나 · ``OUT_BYTES`` 를 안 넘는다. 표 전부는 ``--out`` 의 CSV 로
 """
@@ -214,8 +210,9 @@ def do_sql(args, bim) -> dict:
     try:
         table = bim.select(args.conn, f"SELECT * FROM ({sql})" + (f" WHERE ROWNUM <= {SQL_CAP + 1}" if capped else ""))
     except bim_session.AppError as exc:
+        voucher_tables = " · ".join(f"CSAP.{t}" for t in bim_sap.TABLES)
         raise Stop(EXIT_TOOL, "tool", f"{exc} 다음: 서버는 SQL 문법 오류도 · 읽기를 막은 테이블도 같은 말로 거절한다 — 막힌 테이블은 {SAP_REFUSED}"
-                                      f" 이고 전표 줄은 CSAP.BSIS · CSAP.BSAS 가 든다. 문법이면 고쳐 다시 부른다") from exc
+                                      f" 이고 전표 줄은 {voucher_tables} 가 든다. 문법이면 고쳐 다시 부른다") from exc
     columns, rows = table["columns"], table["rows"]
     out = {"connection": args.conn}
     if capped and len(rows) > SQL_CAP:
@@ -293,15 +290,16 @@ def do_query(args) -> dict:
         out["mixed"] = mixed
         _add_next(out, "mixed 의 값 열은 단위 · 통화가 다른 값이 한 열에 섞였는데 SQL 이 가를 열 없이 더했다 — 그 합은 섞인 숫자라 답에 쓰지 않는다."
                        " 가를 열 가운데 하나를 WHERE 로 거르거나 GROUP BY 로 묶어 다시 고른다")
-    missing = bim_ledger.holes(ledger_path(), args.sql)
+    covered = bim_ledger.coverage(ledger_path(), args.sql)
+    missing = {ledger: ms for ledger, (ms, _) in covered.items() if ms}
     if missing:
         out["missing"] = missing
         ways = " · ".join(f"load {name} --file <표.csv>" if bim_fetch.is_file((specs or {}).get(name, {})) else f"fetch {name}"
                           for name in missing)
         _add_next(out, "missing 의 달은 원장에 안 받아 합 · 줄에서 빠졌다 — 사용자에게 그 달이 빠진 답이라고 말하거나, 사용자에게 묻고"
                        f" 그 달을 넣은 뒤({ways}) 다시 고른다")
-    unclosed = specs is not None and {ledger: ms for ledger, months in bim_ledger.held(ledger_path(), args.sql).items()
-                if not bim_fetch.is_file(specs.get(ledger, {})) and (ms := [m for m in months if not bim_fetch.is_closed(m)])}
+    unclosed = specs is not None and {ledger: ms for ledger, (_, kept) in covered.items()
+                if not bim_fetch.is_file(specs.get(ledger, {})) and (ms := [m for m in kept if not bim_fetch.is_closed(m)])}
     if unclosed:
         out["unclosed"] = unclosed
         _add_next(out, _unclosed_note(sorted({m for ms in unclosed.values() for m in ms})))
@@ -386,7 +384,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--most", type=int, default=30, metavar="N", help="싣는 줄 수(기본 30) — 합 · 줄 수는 다 센 것이다")
     p.add_argument("--expect", type=float, metavar="원", help="원장에서 낸 같은 조건의 합 — 주면 맞나(gap)를 단다")
     p = sub.add_parser("sql", help="SELECT 하나를 서버에 바로 보낸다 — 보고서 · 원장에 없는 SAP 테이블(CSAP.…)의 건수 · 합계")
-    p.add_argument("sql", help="오라클 SELECT — SAP 테이블은 CSAP.<테이블>(MANDT='100' · 포스코퓨처엠은 BUKRS='1000'). 원화 금액은 ×100 이 원이다")
+    p.add_argument("sql", help=f"오라클 SELECT — SAP 테이블은 CSAP.<테이블>(MANDT='{bim_sap.CLIENT}' · 포스코퓨처엠은 BUKRS='{bim_sap.COMPANY}')."
+                               f" 원화 금액은 ×{bim_sap.WON_SHIFT} 이 원이다")
     p.add_argument("--conn", default=bim_sap.SAP_CONN, metavar="연결",
                    help="연결 코드 — 기본은 SAP 테이블이 읽히는 「MES분석시스템」 · 다른 연결은 report 의 datasets[].connection")
     p.add_argument("--out", metavar="파일.csv", help=f"결과 전부를 CSV 로(없으면 서버에서 {SQL_CAP} 줄까지)")

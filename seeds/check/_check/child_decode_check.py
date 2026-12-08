@@ -58,7 +58,8 @@ import tempfile
 import threading
 from pathlib import Path
 
-from _verdict import EXIT_MISMATCH, EXIT_OK, Unmeasured, edge, fails, passes, report, show
+from _verdict import (EXIT_MISMATCH, EXIT_OK, EXIT_UNMEASURED, Unmeasured, edge, fails, passes,
+                      refusal, report, show)
 
 HERE = Path(__file__).resolve().parent
 
@@ -240,6 +241,19 @@ def positive_control():
     got, _ = judge_child(GOOD_CHILD, "<제 꼴>")
     report("자식이 두 통로를 utf-8 로 세우면 어긋남 0 이다", not got, [f"{len(got)}건"])
 
+    # ── 곁 선언 읽기 — BOM 이 붙은 선언도 읽고, 못 읽는 선언은 한 줄과 「못 쟀다」(2)다(윈도 파워셸 5.1 의 UTF-8 저장) ──
+    with tempfile.TemporaryDirectory(prefix="child-conf-") as tmp:
+        body = "[skip]\nserver.py:run = 근거를 댄다\n"
+        (Path(tmp) / "bom.conf").write_bytes(b"\xef\xbb\xbf" + body.encode("utf-8"))
+        (Path(tmp) / "plain.conf").write_text(body, encoding="utf-8")
+        (Path(tmp) / "broken.conf").write_text("절 머리 없는 줄\n", encoding="utf-8")
+        got_bom, got_plain = _skips(Path(tmp) / "bom.conf"), _skips(Path(tmp) / "plain.conf")
+        said = refusal(_skips, Path(tmp) / "broken.conf")
+    report("BOM 이 붙은 곁 선언도 BOM 없는 선언과 같은 값으로 읽힌다",
+           got_bom == got_plain == {"server.py:run": "근거를 댄다"}, [f"실측 {got_bom} ↔ {got_plain}"])
+    report("못 읽는 곁 선언은 한 줄과 「못 쟀다」(2)로 나간다",
+           said is not None and said.code == EXIT_UNMEASURED and "\n" not in str(said), [f"실측 {said!r}"])
+
 
 # ── §3 기전 — 실물 자식으로 잰다 ──────────────────────────────────────────────
 
@@ -396,7 +410,7 @@ CONF = "child_decode.conf"
 OLD_KEY = re.compile(r":\d+$")
 
 
-def _skips():
+def _skips(conf=None):
     """곁 선언 `[skip]` — `파일이름:라벨` → 까닭의 사전. 근거 대고 빼는 자리다 — 씨앗은 선언을 안
     싣는다. 선언 파일이나 절이 없으면 빈 사전이다.
 
@@ -410,14 +424,18 @@ def _skips():
     답이 ASCII 인 호출(`git rev-parse` 따위)도 그물이 문다. 빼는 것은 되, 까닭이 판정 옆에 찍혀야
     한다 — 눈감은 자리와 갈리게.
     """
-    conf = HERE / CONF
+    conf = Path(conf) if conf else HERE / CONF
     if not conf.is_file():
         return {}
     # ⚠ 구분자를 `=` 하나로 — 기본값은 `:` 도 구분자라 `파일:라벨` 열쇠가 `파일` 에서 잘리고,
     #   그 뺌은 아무 말 없이 안 먹는다.
     cp = configparser.ConfigParser(interpolation=None, delimiters=("=",))
     cp.optionxform = str
-    cp.read(conf, encoding="utf-8")
+    try:
+        cp.read(conf, encoding="utf-8-sig")             # BOM 이 붙은 선언도 읽는다
+    except (UnicodeDecodeError, configparser.Error) as e:
+        raise Unmeasured(f"[안 잼] 선언을 못 읽었다 — {conf}: {type(e).__name__}: "
+                         f"{str(e).splitlines()[0] if str(e) else ''}") from e
     return dict(cp["skip"]) if cp.has_section("skip") else {}
 
 

@@ -63,7 +63,7 @@ from runner_common import DEFAULT_TIMEOUT_SEC
 FOOTER_FIELDS = (
     common.shared_field('rc', '받는 Claude 프로세스의 '),
     common.shared_field('elapsed'),
-    ('mode', '레인 — read(읽기만) · write(--write) · review(--review)'),
+    common.shared_field('mode'),
     ('norms', '시스템 프롬프트에 실은 홈 규범 — 홈 CLAUDE.md 와 거기서 `@경로` 로 푼 파일의 수. 홈 CLAUDE.md 가 없으면 `-`'),
     ('model', '받는 Claude 가 쓴 모델. 못 읽으면 `-`'),
     ('tools', '쓴 도구와 횟수 `<이름>:<수>`(쉼표로 여럿), 없으면 `-` — 읽기 · 검색이 없는 답은 기억으로 낸 것이다'),
@@ -79,16 +79,6 @@ def transcripts_dir():
     """대화 기록의 자리 — 설정 폴더(`config_dir`)의 `projects/<작업 자리 이름>/<id>.jsonl`(Claude Code 2.1.296). 작업 자리 이름을
     짓는 규칙은 빌리지 않는다 — `projects/*` 를 다 본다."""
     return os.path.join(common.config_dir(), 'projects')
-
-
-def conversation_kept(conv):
-    """대화 `conv` 의 기록 파일이 설정 폴더에 남았나 — (남았나, 본 자리). id 가 없으면 안 보고 거짓이다."""
-    return bool(conversation_path(conv)), transcripts_dir()
-
-
-def conversation_path(conv):
-    """대화 `conv` 의 실제 기록 절대 경로 — 남지 않았으면 None."""
-    return common.claude_conversation_path(conv)
 
 
 def head():
@@ -231,8 +221,8 @@ def child_env(env):
 
 def run_once(cmd_head, a):
     """받는 Claude 를 한 번 띄워 끝까지 지켜보고 가른다 → 판 사전: status(갈래) · rc · result(`claude_result`) · reason(까닭) ·
-    denied(거절 칸의 글) · tools(쓴 도구 이름들) · norms(실은 규범 파일 수) · raw(날 출력 경로) · kept · where(대화 기록이 남았나 ·
-    본 자리). 못 띄웠으면 Refused. 넘긴 설정 · 시스템 프롬프트 파일은 끝나면 지우고, 날 출력 · stderr 는 `ok` 가 아닐 때만 남긴다.
+    denied(거절 칸의 글) · tools(쓴 도구 이름들) · norms(실은 규범 파일 수) · raw(날 출력 경로) · log(대화 기록 경로 — 남지 않았으면
+    None). 못 띄웠으면 Refused. 넘긴 설정 · 시스템 프롬프트 파일은 끝나면 지우고, 날 출력 · stderr 는 `ok` 가 아닐 때만 남긴다.
     프롬프트는 바로 싣는다 — 받는 Claude 는 작업 자리 밖 경로도 스스로 열어, 붙인 파일(`a.attached`)은 안 싣는다."""
     raw_path, err_path = f'{a.out}.claude.jsonl', f'{a.out}.claude{common.ERR_EXT}'
     settings_path = f'{a.out}.claude.settings.json'
@@ -254,20 +244,17 @@ def run_once(cmd_head, a):
     judged, reason, denied = judge(result, rc, err_text, review)
     status = waited or judged
     reason = common.wrap_up(status, reason, err_text, raw_path, err_path)
-    kept, where = conversation_kept(result['session'])
     return {'status': status, 'rc': rc, 'result': result, 'reason': reason, 'denied': denied, 'tools': tools_used(events),
-            'norms': norms_n, 'raw': raw_path, 'kept': kept, 'where': where}
+            'norms': norms_n, 'raw': raw_path, 'log': common.claude_conversation_path(result['session'])}
 
 
 def footer_cells(a, ran, elapsed):
     """끝 줄 칸의 글 — 인자와 한 판의 사전(`run_once`)에서 짓는다."""
     result, ok = ran['result'], ran['status'] == 'ok'
-    lane = 'write' if a.write else 'review' if a.review is not None else 'read'
-    cells = {**common.shared_cells(ran['rc'], elapsed, common.tokens_text(result['usage']),
-                                   None if ok else ran['raw'], conversation_path(result['session'])),
-             'mode': f'mode={lane}', 'norms': f'norms={ran["norms"] or "-"}', 'model': f'model={result["model"]}',
+    cells = {**common.shared_cells(ran['rc'], elapsed, common.tokens_text(result['usage']), None if ok else ran['raw'], ran['log']),
+             'mode': common.mode_cell(a.write, a.review is not None), 'norms': f'norms={ran["norms"] or "-"}', 'model': f'model={result["model"]}',
              'tools': f'tools={common.counted(ran["tools"]) or "-"}',
-             'resume': common.resume_cell('resume', result['session'], ran['kept'], ran['where'], RECEIVER)}
+             'resume': common.resume_cell('resume', result['session'], ran['log'], transcripts_dir(), RECEIVER)}
     if ok and ran['denied']:
         cells['denied'] = f'denied={ran["denied"]}'   # 리뷰 모드의 거절 — `judge`
     return cells

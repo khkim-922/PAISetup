@@ -50,14 +50,13 @@ def profile(db: sqlite3.Connection, ledger: str) -> dict | None:
 
 
 def _period(spec: dict, months: list) -> str:
+    got = f"{months[0][:4]}-{months[0][4:]} ~ {months[-1][:4]}-{months[-1][4:]}" if months else None
     if is_file(spec):
-        got = f"{months[0][:4]}-{months[0][4:]} ~ {months[-1][:4]}-{months[-1][4:]}" if months else "안 넣음"
-        return f"파일에서 넣는다(load) · 이 PC 에 넣은 달 {got}"
+        return f"파일에서 넣는다(load) · 이 PC 에 넣은 달 {got or '안 넣음'}"
     if not spec.get("month"):
         return "기간 없음 — 한 칸"
     span = f" · {spec['span']} 달씩 한 번에" if int(spec.get("span", 1)) > 1 else ""
-    got = f"{months[0][:4]}-{months[0][4:]} ~ {months[-1][:4]}-{months[-1][4:]}" if months else "안 받음"
-    return f"달마다{span} · 이 PC 에 받은 달 {got}"
+    return f"달마다{span} · 이 PC 에 받은 달 {got or '안 받음'}"
 
 
 def _size(p: dict, timeless: bool) -> str:

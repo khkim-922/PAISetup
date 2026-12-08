@@ -11,6 +11,7 @@ python -X utf8 -I sweep.py <뿌리>                       # 모든 축
 python -X utf8 -I sweep.py <뿌리> --axis dead --axis copies
 python -X utf8 -I sweep.py <뿌리> --refs <저장소 뿌리>   # 닿음과 문을 읽을 나무를 따로 줄 때
 python -X utf8 -I sweep.py <뿌리> --allow <허용 목록.py> # vulture 의 헛줄을 그 도구의 허용 목록으로 걷을 때
+python -X utf8 -I sweep.py <뿌리> --specimens             # 심은 표본 폴더(fixtures · *_fixtures)도 훑는 자검 날
 python -X utf8 -I sweep.py --self-check                 # 심은 대조만
 ```
 

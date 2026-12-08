@@ -38,7 +38,7 @@ def door(folder: pathlib.Path, done_at: str, said: str, refused: bool, kind: M.M
     줄을 낸다. 종료 값 — 0 · 3 로그인 Edge 에 못 닿았다."""
     try:
         with E.window(None) as page:
-            got = dict(E.stored(page.read(), kind.key)).get("")
+            got = dict(E.stored(page.read(M.HAND_KEYS), kind.key)).get("")
             page.write([V.row(folder)])
             cli.say(write_back(page, got, done_at, said, refused, kind))
             return EXIT_OK
@@ -66,7 +66,7 @@ def read_choices(folder: pathlib.Path) -> Choices | None:
     Edge 에 못 닿았거나 주고받다 멈췄으면 None(아무것도 안 연다)."""
     try:
         with E.window(None) as page:
-            rows = page.read()
+            rows = page.read(M.HAND_KEYS)
             page.write([V.row(folder)])
             return choices_of(rows)
     except (E.EdgeGone, E.NoWindow):
