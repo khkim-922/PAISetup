@@ -177,8 +177,8 @@ def cmd_away(args, home: pathlib.Path) -> int:
 def cmd_ecm(args, home: pathlib.Path) -> int:
     """문서함 읽기를 켜고 끈다(`switch_command` · `ecm_switch.apply_ecm`)."""
     on = args.switch == "on"
-    return switch_command(args, home, "문서함 읽기", "켜면 보고가 중요한 일의 문서함 첨부를 열어 요지를 단다" if on else
-                          "끄면 보고가 문서함 첨부를 열지 않는다 — 사람 없는 보고에는 문서함 손의 read 를 아예 안 연다",
+    return switch_command(args, home, "문서함 읽기", "켜면 아침 보고가 중요한 일의 문서함 첨부를 열어 요지를 단다" if on else
+                          "끄면 아침 보고에는 문서함 손의 read 를 아예 안 연다 — 대화로 부른 보고는 그대로 연다",
                           lambda chosen: ES.apply_ecm(home, on, chosen))
 
 

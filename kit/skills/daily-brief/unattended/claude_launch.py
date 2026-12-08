@@ -74,7 +74,9 @@ PROMPT = """사람 없는 예약 실행이다 — 일일 보고의 시계가 보
    종료 값은 Bash 의 결과가 댄다(0 이 아니면 결과 머리에 「Exit code N」) — 명령 뒤에 `; echo $?` 같은 것을 덧붙이지 않는다. 한 부름에 이은 명령 가운데 하나라도 위 꼴이 아니면 그 부름 전체가 막힌다.
    「Permission to use Bash has been denied」는 그 부름의 명령 글이 위 꼴과 달랐다는 뜻이지 Bash 가 꺼진 것이 아니다 — 덧붙인 것을 걷고 위 꼴 그대로 다시 부른다.
 5. 사용자 폴더는 {home} 이다(지금 자리) — 업무 파일 {work_name} 와 지난 보고 글 brief-….md 가 여기 있다.
-{missed}"""
+{ecm_off}{missed}"""
+ECM_OFF = ("   문서함 읽기가 꺼져 있다 — 이 실행에서 문서함 손은 막혀 있어 부르지 않는다. 문서함 첨부는 그 카드에 「첨부는 대화에서 여실 것 — "
+           "문서함 읽기가 꺼져 있습니다」로 달고 「이 보고가 본 데」의 못 본 것에 센다. 메일에 바로 붙은 첨부는 그대로 연다.\n")
 MISSED = ("6. 건너뛴 보고 · 못 간 메일 — 아래는 보고 없이 지나간 시각과 본인 메일로 못 간 보고다. 「이 보고가 본 데」에 그대로 적는다(어느 "
           "시각을 왜 건너뛰었나 · 어느 보고가 왜 메일로 안 갔나):\n{lines}\n")
 
@@ -82,8 +84,9 @@ MISSED = ("6. 건너뛴 보고 · 못 간 메일 — 아래는 보고 없이 지
 def plan(setting: dict[str, Any], hand: pathlib.Path | None, folder: pathlib.Path, at: str | None = None,
          skipped: list[str] | None = None) -> tuple[list[str], dict[str, Any], str]:
     """(띄울 명령, `--settings` 로 줄 권한, 표준 입력으로 줄 부탁 글). `at` 은 띄우는 칸의 시각(없으면 첫 시각), `skipped` 는 그 앞에 건너뛴 시각.
-    문서함 읽기를 꺼 두셨으면(`state.ecm_from`) 문서함 손을 자리에서 빼고 그 손의 모든 부름을 막는다 — 열린 명령 · 더한 폴더 · 부탁 글의 스킬
-    목록에 안 서고, 모델이 꼴을 바꿔 불러도 막힌다."""
+    문서함 읽기가 꺼져 있으면(`state.ecm_from` — 기본은 끔) 문서함 손을 자리에서 빼고 그 손의 모든 부름을 막는다 — 열린 명령 · 더한 폴더 · 부탁
+    글의 스킬 목록에 안 서고, 모델이 꼴을 바꿔 불러도 막히며, 부탁 글이 꺼져 있다고 알린다. 스위치는 이 실행(아침에 저절로 띄우는 보고)에만
+    걸린다 — 대화로 부른 보고는 사람이 앞에 있어 늘 연다."""
     p = places(hand, folder)
     ecm_off = not V.ecm_from(setting)["on"]
     if ecm_off:
@@ -100,6 +103,7 @@ def plan(setting: dict[str, Any], hand: pathlib.Path | None, folder: pathlib.Pat
                            writer=pathlib.Path(*C.WORK_WRITER).name, work_name=C.WORK_FILE,
                            scan_skill=p["scan_skill"].as_posix(), home=p["home"].as_posix(),
                            commands="\n".join(f"   {c.replace(' *', ' …')}" for c in opened),
+                           ecm_off=ECM_OFF if ecm_off else "",
                            missed=MISSED.format(lines="\n".join(f"   {x}" for x in skipped)) if skipped else "")
     return cmd, settings, prompt
 
