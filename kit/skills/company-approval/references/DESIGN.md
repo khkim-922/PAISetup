@@ -6,8 +6,8 @@
 ## 층
 
 입구 `approval.py` 가 손가락 표로 인자를 세션 전에 거르고 세션을 받은 뒤 손 셋 가운데 하나에 넘긴다 — 읽기 `approval_read.py`(양식 ·
-결재함 · 문서) · 쓰기 `approval_write.py`(미리 보기 · 임시저장 · 지우기 — 이 PC 의 임시저장 기록은 그 손만 싣는 `approval_made.py`) · 창 `approval_open.py`. 손 셋은 서로 안 부르고 입구도 안 싣는다 —
-셋이 함께 쓰는 것은 아래 둘이 든다.
+결재함 · 문서) · 휴가 `approval_leave.py`(끝난 근태 결재를 휴가 칸으로 — 내 휴가 · 승인한 휴가) · 쓰기 `approval_write.py`(미리 보기 · 임시저장 · 지우기 — 이 PC 의 임시저장 기록은 그 손만 싣는 `approval_made.py`) · 창 `approval_open.py`. 손들은 서로 안 부르고 입구도 안 싣는다 —
+손들이 함께 쓰는 것은 아래 둘이 든다.
 
 - `approval_table.py` — 출발 · 바꿀 것 · 끝 · 읽기 명령 · 결재함 · 보안 · 보존 표. 입구의 도움말과 손이 같은 표를 읽는다. 손가락 지도는
   맨 위 `--help` 하나에 선다(쓰기 명령의 `--help` 는 인자 표만)
@@ -33,6 +33,7 @@
 |---|---|---|---|
 | `approval.py` · 입구 | 전자결재 스킬의 얇은 명령 — 곁의 손으로 결재함을 읽고, 결재 문서를 임시저장까지 짓고, 그 문서 창을 사람의 Edge 에 띄운다. | `approval_table` · `iams` | ep-login 의 `ep_command` |
 | `approval_write.py` | 전자결재 스킬의 쓰기 손 — preview · save · discard. 출발 하나(새 문서 · 지난 문서 다시 쓰기 · 임시저장)의 화면 씨앗을 읽고, 바꿀 것을 넣은 판을 지어 보이고(열쇠), 보인 판 그대로일 때만 임시저장한 뒤 임시저장 목록에서 다시 읽어 맺는다. | `approval_made` · `approval_table` · `iams` | ep-login 의 `ep_command` |
+| `approval_leave.py` | 전자결재 스킬의 휴가 읽기 손 — leaves. HR(노무) 근태 결재에서 휴가를 칸으로 낸다 — 내가 올린 것은 내 휴가, ``--passed`` 면 남이 올려 내가 거친 것(직책자가 승인한 휴가)이다. | `approval_table` · `iams` | ep-login 의 `ep_command` |
 | `approval_made.py` | 전자결재 스킬이 이 PC 에 남기는 임시저장 기록 — 확인 열쇠(save 의 ``--confirm``) 하나가 무엇을 했나. 같은 열쇠로 다시 불린 save 가 앱에 두 번 저장하지 않게 하고, discard 가 이 스킬이 세운 임시저장만 지우게 한다. | `iams` | ep-login 의 `ep_command` |
 | `approval_open.py` | 전자결재 스킬의 창 띄우기 손 — open. 문서 하나의 창 주소를 짓고 사내 세션이 사는 Edge 에 새 창으로 연다(없으면 평소 Edge). 누르지 않는다 — 결재 · 반려 · 상신 · 접수는 사람이 그 창에서 한다. | `approval_table` · `iams` | ep-login 의 `ep_command` |
 | `approval_read.py` | 전자결재 스킬의 읽기 손 — forms · form · box · read. 결재 앱에 묻기만 하고 아무것도 바꾸지 않는다. | `approval_table` · `iams` | ep-login 의 `ep_command` |

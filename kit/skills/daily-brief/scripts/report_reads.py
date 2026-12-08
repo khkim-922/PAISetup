@@ -1,20 +1,27 @@
-"""보고를 짓는 쪽이 거두는 손(`ticks.py`)의 끝 줄 앞에서 읽을 무리 — 맞춤(보고에서 빼는 것 · 돌아온 것 · 미룬 것), 꺼 두신 문서함 읽기, 그리고
-가장 늦은 보고 글 뒤에 창에서 누르신 「일정에 넣기」의 끝과 맡기신 일의 끝. 「지난 보고 뒤」는 가장 늦은 보고 글의 이름에서 한 번 읽고, 두 기록은 저마다 제 시계의
-꼴로 견준다. 사용자 폴더의 기록 둘을 읽기만 한다.
+"""보고를 짓는 쪽이 거두는 손(`ticks.py`)의 끝 줄 앞에서 읽을 무리 — 맞춤(보고에서 빼는 것 · 돌아온 것 · 미룬 것), 꺼 두신 문서함 읽기, 가장
+늦은 보고 글 뒤에 창에서 누르신 「일정에 넣기」의 끝과 맡기신 일의 끝, 그리고 메일로 끝난 것으로 볼 일의 후보. 후보는 메일 번호의 셈이다 — 지난
+보고에 선 번호 가운데 그 보고가 지어질 때 이후로 「끝난 일」에 새로 든 것에서 사용자가 끝났다고 하신 것을 뺀 것이고, 끝이 메일로 분명한지는
+모델이 번호마다 가린다. 「지난 보고 뒤」는 가장 늦은 보고 글의 이름에서 한 번 읽고, 두 기록은 저마다 제 시계의 꼴로 견준다. 사용자 폴더의 기록을
+읽기만 한다.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import pathlib
+import re
 import sys
 from collections.abc import Callable
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 손가락들 — `-I` 로 돌아도 싣는다
 import clock as T  # noqa: E402
+import finish as F  # noqa: E402
 import records as R  # noqa: E402
+import store as S  # noqa: E402
 from brief_const import CARD_ASKED, CARD_DOING, CARD_DONE, CARD_FAILED, CARD_UNSURE, SEOUL  # noqa: E402
 from brief_files import kept_briefs, made_of  # noqa: E402
+from brief_inline import mails_in  # noqa: E402
+from brief_sections import DONE_SECTION, section_keys  # noqa: E402
 
 PUT_WORDS = {R.ADDED: "넣음", R.ALREADY: "같은 일정이 이미 있어 안 넣음", R.MOVED: "그 사이 일정이 바뀌어 안 넣음", R.UNSURE: "넣었는지 확인 못 함",
              R.PAST: "지난 약속이라 안 넣음", R.SESSION: "사내 로그인이 끊겨 아직 못 넣음", R.FAILED: "못 넣음", R.ENTERING: "넣는 중"}
@@ -26,14 +33,49 @@ RUN_UNREAD = "맡긴 일 — 기록({path})을 못 읽었다({exc}). 지난 보�
 WEEK_FIRST = "사규 · 지침 — 이번 주 첫 보고다. lane.md 「사규 · 지침」대로 지난 7일 시행된 것을 본다"
 RUN_DOING, RUN_WAITING = "하는 중", "기다림"     # 일의 끝이 아직 없을 때 — 판이 돈다 · 판이 맺었는데 그 일의 칸이 없다
 FIRST_MAX = 80                                 # 일마다 댈 결과 첫 줄의 길이
+CAND_HEAD = ("메일로 끝난 것으로 볼 일의 후보 — 업무 파악이 지난 보고 뒤로 「끝난 일」에 옮긴 일이다. 번호마다 끝이 메일로 분명한지 가린다 — "
+             "lane.md 「업무 파악이 닫은 일」:")
+CAND_NO_BASE = ("메일로 끝난 것으로 볼 일의 후보 — 지난 보고({name}) 지을 때의 「끝난 일」 기준이 기록에 없다. lane.md 「업무 파악이 닫은 일」대로 "
+                "업무 파일 「끝난 일」에서 직접 가린다")
+CAND_UNREAD = ("메일로 끝난 것으로 볼 일의 후보 — 지난 보고 글({name})을 못 읽었다({exc}). 후보를 짓지 못했다 — lane.md 「업무 파악이 닫은 일」대로 "
+               "업무 파일에서 직접 가린다")
+BULLET = re.compile(r"^\s*[-*+]\s+")            # 업무 파일 「끝난 일」 줄의 낱머리 — 후보 줄에 대고 나면 한 번 더 선다
 
 
 def report_lines(folder: pathlib.Path, quiet: list[str], back: list[str], wait: list[str]) -> list[str]:
-    """보고가 읽을 무리 — 맞춤, 그 주 첫 보고면 사규 · 지침을 볼 차례, 지난 보고 뒤의 「일정에 넣기」, 지난 보고 뒤의 맡긴
-    일. 없는 무리는 안 선다."""
+    """보고가 읽을 무리 — 맞춤, 그 주 첫 보고면 사규 · 지침을 볼 차례, 메일로 끝난 것으로 볼 일의 후보, 지난 보고 뒤의 「일정에 넣기」, 지난
+    보고 뒤의 맡긴 일. 없는 무리는 안 선다."""
     made = latest_made(folder)
-    return (summary(quiet, back, wait) + week_first(made) + since_lines(folder, made, puts_since, put_words, PUT_UNREAD, R.LEDGER_FILE)
+    return (summary(quiet, back, wait) + week_first(made) + closed_candidates(folder)
+            + since_lines(folder, made, puts_since, put_words, PUT_UNREAD, R.LEDGER_FILE)
             + since_lines(folder, made, runs_since, run_words, RUN_UNREAD, R.RUNS_FILE))
+
+
+def closed_candidates(folder: pathlib.Path) -> list[str]:
+    """메일로 끝난 것으로 볼 일의 후보 — 지난 보고 글에 링크로 선 메일 번호 가운데, 그 보고가 지어질 때 이미 「끝난 일」에 든 번호를 빼고
+    사용자가 끝났다고 하지 않은 번호(업무 파악이 지난 보고 뒤로 옮긴 것). 후보마다 메일 번호와 업무 파일 「끝난 일」의 줄을 댄다. 기준이
+    기록에 없거나 지난 보고 글을 못 읽으면 그 한 줄만 선다 — 모델이 업무 파일에서 직접 가린다. 없는 무리는 안 선다."""
+    briefs = kept_briefs(folder) if folder.is_dir() else []
+    if not briefs:
+        return []
+    latest = briefs[-1]
+    try:
+        base = R.read_closed(folder).get(latest.name)
+    except R.Unreadable:
+        return [CAND_NO_BASE.format(name=latest.name)]
+    if base is None:
+        return [CAND_NO_BASE.format(name=latest.name)]
+    try:
+        text = (S.read_bytes(latest) or b"").decode("utf-8", errors="replace")
+    except S.Unreadable as exc:
+        return [CAND_UNREAD.format(name=latest.name, exc=exc)]
+    rows = F.closed_rows(folder)
+    linked, done = set(mails_in(text)), section_keys(text, DONE_SECTION)
+    fresh = set(rows) - set(base)
+    cands = [u for u in rows if u in linked and u in fresh and u not in done]
+    if not cands:
+        return []
+    return [CAND_HEAD] + [f"- 메일 번호 {u} — {BULLET.sub('', rows[u], count=1)}" for u in cands]
 
 
 def week_first(made: dt.datetime | None) -> list[str]:

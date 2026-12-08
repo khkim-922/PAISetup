@@ -5,7 +5,7 @@
 - 세션 — ``bim_session.Bim`` 이 ep-login 의 세션 파일로 스스로 선다(``ep_command.guarded_session`` — 인자를 먼저 가리고, 낡은 파일이면 받는
   손을 한 번 띄운다). 끊겼으면 종료 3 과 ep-login 의 다음 걸음
 - 명령 — 서버에 가는 것은 ``SERVER`` 표 · 로컬만 보는 것은 ``LOCAL`` 표가 싣는다(로컬 명령은 세션이 없어도 돈다)
-- 원장 — ``%LOCALAPPDATA%\\bi-matrix\\ledger.sqlite``(``BIM_LEDGER`` 로 바꾼다)
+- 원장 — ``BIM_LEDGER``, 없으면 ``PAISETUP_DATA_ROOT`` 뿌리의 ``bi-matrix``, 그것도 없으면 ``%LOCALAPPDATA%\\bi-matrix`` 아래 ``ledger.sqlite``
 - 내는 것 — 표준 출력에 JSON 하나 · ``OUT_BYTES`` 를 안 넘는다. 표 전부는 ``--out`` 의 CSV 로
 """
 

@@ -65,7 +65,7 @@ from render_base import mailbox_in  # noqa: E402
 HERE = pathlib.Path(__file__).resolve().parent
 TICKS = HERE / "ticks.py"
 CALENDAR = skills_root(pathlib.Path(__file__).resolve()) / "company-calendar" / "scripts" / "company_calendar.py"   # 형제 스킬
-APPROVAL = skills_root(pathlib.Path(__file__).resolve()) / "company-approval" / "scripts" / "approval.py"          # 형제 스킬 — 결재 창을 띄우는 손(open)
+APPROVAL = skills_root(pathlib.Path(__file__).resolve()) / "company-approval" / "scripts" / "approval.py"          # 형제 스킬 — 결재 창을 띄우는 손(open) · 승인한 휴가(leaves --passed)
 MAIL = skills_root(pathlib.Path(__file__).resolve()) / "company-mail" / "scripts" / "mail.py"                      # 형제 스킬 — 메일을 사람의 Edge 에 띄우는 손(open)
 UNATTENDED = HERE.parent / C.UNATTENDED_DIR   # 같은 스킬의 사람 없는 실행 — 보고 시각 · 「이메일 보고」 · 맡긴 일의 명령(clock.py · handed.py)의 자리
 WAIT_STEP_S = 0.5                              # 다른 프로그램의 끝을 기다리는 동안 숨 표 · 맡긴 일을 돌보는 사이
@@ -73,6 +73,7 @@ HAND_LOCK = "daily-brief-hand.lock"            # 창 곁의 손 하나 — 쥔 �
 HAND_LOG = "daily-brief-hand.log"              # 그 손이 언제 떴고 왜 끝났나 — 마지막 판만(뜰 때마다 새로 쓴다)
 CALENDAR_TIMEOUT_S = 180                       # 일정 손 한 번의 시한 — 넣기는 세션 받기 · 등록 · 다시 읽기까지 한다. 넘기면 들었는지 모른다
 PREVIEW_TIMEOUT_S = 90                         # 미리 보기 한 번의 시한 — 세션 받기 · 그날 일정 읽기. 넘기면 그 줄에 넣기 단추를 안 단다(보고는 선다)
+LEAVES_TIMEOUT_S = 120                         # 승인한 휴가 읽기 한 번의 시한 — 세션 받기 · 결재 완료함 · 근태 결재마다 세부 거래. 넘기면 표 대신 못 읽었다는 말이 선다
 STEP_S = 1.0                                   # 창 곁의 손이 누름을 보는 사이 — 이 PC 의 디버깅 포트만 부른다
 ERRORS_MOST = 5                                # 창 곁의 손이 Edge 와 연달아 이만큼 못 주고받으면 끝난다(Edge 가 닫혔다)
 NO_TAB_GRACE_S = 10                            # 열린 보고 창이 이만큼 내리 안 보여야 창 곁의 손이 끝난다 — 막 연 탭은 잠깐 file: 주소가 아니다
@@ -94,6 +95,21 @@ MOVED_ELSE = "보여 드린 뒤 일정이 달라져 넣지 않았습니다. " + 
 SESSION_ERROR, ARGS_ERROR, URL_ERROR = "session", "args", "url"
 UNCHANGED = {ARGS_ERROR: "카드의 값을 일정 손이 받지 않았습니다", URL_ERROR: "일정 앱 주소를 찾지 못했습니다"}
 ARGPARSE_EXIT = 2
+
+
+# ── 결재 손 — 승인한 휴가 ─────────────────────────────────────────────────────
+
+def run_leaves(since: str, until: str, start: int = 0) -> tuple[int | None, dict]:
+    """결재 손 `leaves --passed` 한 번 — 내가 거쳐 결재가 끝난 팀원 휴가 가운데 `since` ~ `until` 에 걸린 것(`start` 째 줄부터). (종료 값 · 답) —
+    결재 스킬이 곁에 없으면 (None, {}), 손을 못 띄웠으면 (None, {message}), 시한을 넘겼으면 (`unattended_link.TIMED_OUT`, {})."""
+    if not APPROVAL.is_file():
+        return None, {}
+    cmd = P.python_argv(APPROVAL, "leaves", "--passed", "--since", since, "--until", until, *(["--from", str(start)] if start else []))
+    try:
+        code, out = run_waited(lambda: subprocess.Popen(cmd, **piped()), LEAVES_TIMEOUT_S)
+    except OSError as exc:
+        return None, {"message": f"결재 손을 못 띄웠습니다({type(exc).__name__})"}
+    return code, answer_of(out)
 
 
 # ── 일정 손 ─────────────────────────────────────────────────────────────────

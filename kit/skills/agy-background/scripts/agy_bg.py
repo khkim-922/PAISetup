@@ -70,7 +70,7 @@ FOOTER_FIELDS = (
     ('model', '마지막에 띄운 모델. `api:` 로 시작하면 API 키 방식, `agy 기본` 은 모델을 안 골라 띄운 것'),
     ('failover', '한도나 과부하로 다음 모델로 넘어온 자취 `<모델>: <갈래>`(`;` 로 여럿) — 넘어왔을 때만'),
     common.shared_field('tokens', after='. `-` 는 못 받은 것'),
-    ('conversation', '이어 묻기 id — 그 홈에 대화가 실제로 남았을 때만. 아니면 `-` 와 까닭'),
+    ('conversation', '이어 묻기 id — 그 홈에 대화가 실제로 남았을 때만, api: 후보로 돌았으면 `함께 --model …` 이 뒤에. 아니면 `-` 와 까닭'),
     common.shared_field('log'),
     ('agylog', 'agy 진단 로그 파일 경로 — 답이 안 온 갈래에서만'),
 )
@@ -366,8 +366,8 @@ def help_epilog():
         '',
         *common.footer_help(FOOTER, FOOTER_FIELDS),
         '',
-        '이어 묻기: 끝 줄 `conversation=<id>` 의 값을 그대로 --conversation 으로 준다. 끝 줄 model= 이 `api:` 로 시작하면',
-        '  그 이름도 --model 로 준다(같은 방식으로 잇는다). `conversation=-` 는 대화가 안 남았다는 뜻이다 — 새로 맡긴다.',
+        '이어 묻기: 끝 줄 `conversation=<id>` 의 값을 그대로 --conversation 으로 주고, 칸 뒤의 `함께 --model …` 도 다시 준다(api: 후보로',
+        '  돈 대화를 같은 방식으로 잇는다). `conversation=-` 는 대화가 안 남았다는 뜻이다 — 새로 맡긴다.',
         '',
         *common.prompt_help('agy 의 명령줄에 싣는다', more=[
             f'  프롬프트는 명령줄로 가므로 {MAX_PROMPT_CHARS}자를 넘으면 `usage` 다 — 큰 자료는 경로를 주고 agy 가 읽게 한다.']),
@@ -392,7 +392,8 @@ def footer_cells(status, rc, elapsed, res, model, home, tried, log):
     conv_log = conversation_path(home, conv)
     cells = {**common.shared_cells(rc, elapsed, common.tokens_text(res.get('usage')), log=conv_log),
              'model': f'model={model or "agy 기본"}',
-             'conversation': common.resume_cell('conversation', conv, conv_log, conv and os.path.join(home, *CONVERSATIONS), RECEIVER)}
+             'conversation': common.resume_cell('conversation', conv, conv_log, conv and os.path.join(home, *CONVERSATIONS), RECEIVER,
+                                                ['--model', model] if model and model.startswith(API_PREFIX) else ())}
     if tried:
         cells['failover'] = f'failover={common.trail(tried)}'
     if status != 'ok':

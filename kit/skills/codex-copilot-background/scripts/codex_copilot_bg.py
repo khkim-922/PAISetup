@@ -45,11 +45,8 @@ RECEIVER = '받는 쪽이'   # 이어 묻기 값을 못 싣는 까닭에 설 받
 
 # 자리 값의 이름과 받는 값 — 받는 값은 Codex 설정의 낱말 그대로다(`web_search`).
 KNOB_AGENTS = 'CC_BG_AGENTS'
-KNOB_WEB_SEARCH = 'CC_BG_CODEX_WEB_SEARCH'
 KNOB_MODEL = 'CC_BG_CODEX_MODEL'
 KNOB_MODEL_DELEGATE = 'CC_BG_CODEX_MODEL_DELEGATE'
-WEB_SEARCH_MODES = ('disabled', 'cached', 'indexed', 'live')
-DEFAULT_WEB_SEARCH = 'live'                       # 값이 없으면 실시간 검색
 MODEL_NAME_RE = re.compile(r'[A-Za-z0-9._:/-]+')  # TOML 따옴표 안에 그대로 들어간다 — 따옴표 · 공백을 막는다
 
 # 이 러너를 Copilot 세션이 불렀다는 표 — Copilot 의 셸 도구가 세션 안에서 도는 명령에만 심는 환경변수다. 같은 때 심기는 CLI
@@ -125,6 +122,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent-envelope' / 
 import runner_common as common
 from runner_common import CREATE_NO_WINDOW, DEFAULT_TIMEOUT_SEC, STDERR_TAIL_CHARS, Refused
 
+# 웹 검색의 자리 값 — 이름과 끄는 값은 바탕이 든다(조회가 같은 값을 읽어 고르는 자리에 찍는다)
+KNOB_WEB_SEARCH = common.CODEX_WEB_SEARCH_ENV
+WEB_SEARCH_MODES = (common.CODEX_WEB_OFF, 'cached', 'indexed', 'live')
+DEFAULT_WEB_SEARCH = 'live'                       # 값이 없으면 실시간 검색
+
 
 # 끝 줄의 칸 — (이름, 뜻). 끝 줄을 짓는 `footer_line` 과 `--help` 가 같이 읽고, 차례가 끝 줄의 차례다
 FOOTER_FIELDS = (
@@ -138,7 +140,7 @@ FOOTER_FIELDS = (
     ('failover', 'Codex 한도로 다음 쪽에 넘어온 자취 `<쪽>: <갈래>`(`;` 로 여럿) — 있을 때만'),
     common.shared_field('tokens', after='. Copilot 은 `in=- out=-`'),
     ('web', 'Codex 가 실제로 마친 웹 검색 수 — 0 이면 기억으로 낸 답이다. Copilot 은 `-`'),
-    ('resume', '이어 묻기 값 `<쪽>:<id>` — 그쪽 대화 기록이 실제로 남았을 때만. 아니면 `-` 와 까닭'),
+    ('resume', '이어 묻기 값 `<쪽>:<id>` — 그쪽 대화 기록이 실제로 남았을 때만, 이을 때 함께 다시 줄 깃발이 있으면 `함께 …` 로 뒤에. 아니면 `-` 와 까닭'),
     common.shared_field('log'),
     ('reviewer', 'Copilot 리뷰에서만 — 내장 리뷰 에이전트(code-review)가 끝까지 돌았으면 `code-review`, 아니면 `-`(본 세션이 스스로 '
                  '답했다 — 도구 · 에이전트 이름이 바뀐 판일 수 있다). 리뷰할 변경이 없어 띄우지 않았으면 `none`'),
@@ -509,8 +511,8 @@ def help_epilog():
         '',
         *common.footer_help(FOOTER, FOOTER_FIELDS),
         '',
-        '이어 묻기: 끝 줄 `resume=<쪽>:<id>` 의 값을 그대로 --resume 으로 준다 — 그 대화가 있는 쪽에서 잇는다. 끝 줄 model= 이 `-` 가 아니면',
-        '  그 이름도 --model 로 준다(안 주면 맡기기 모델로 잇는다). 고치기 레인이면 --write 도 다시 준다.',
+        '이어 묻기: 끝 줄 `resume=<쪽>:<id>` 의 값을 그대로 --resume 으로 준다 — 그 대화가 있는 쪽에서 잇는다. 칸 뒤의 `함께 …` 깃발',
+        '  (--model · --write)도 그대로 다시 준다 — 빠뜨리면 맡기기 모델 · 읽기 레인으로 잇는다.',
         '  `resume=-` 는 대화 기록이 안 남았다는 뜻이다 — 새로 맡긴다.',
         '',
         *common.prompt_help(),
@@ -575,6 +577,11 @@ def agent_loop(order, a, resume):
     return ran, tried
 
 
+def again_flags(write, model):
+    """이어 물을 때 함께 다시 줄 깃발 — 이을 때 안 주면 맡기기 모델 · 읽기 레인으로 잇는다. 끝 줄 `model=` 이 `-` 면 모델은 안 준다."""
+    return [*(['--model', model] if model and model != '-' else []), *(['--write'] if write else [])]
+
+
 def footer_cells(a, ran, facts, tried, caller_copilot):
     """끝 줄 칸의 글 — 인자 · 한 판(`agent_loop` 의 것) · 그 판에서 셈한 것(`facts` — elapsed · model · said)과
     넘어온 자취에서 짓는다."""
@@ -585,8 +592,8 @@ def footer_cells(a, ran, facts, tried, caller_copilot):
     cells = {**common.shared_cells(rc, elapsed, tokens, raw_path if status != 'ok' else None, log),
              'mode': common.mode_cell(a.write, a.review is not None), 'agent': f'agent={agent}',
              'model': f'model={model}', 'web': f'web={"-" if searches is None else searches}',
-             'resume': common.resume_cell('resume', conv and f'{agent}:{conv}', log,
-                                          conv and conversation_dir(agent), RECEIVER)}
+             'resume': common.resume_cell('resume', conv and f'{agent}:{conv}', log, conv and conversation_dir(agent), RECEIVER,
+                                          again_flags(a.write, model))}
     if reviewer:
         cells['reviewer'] = f'reviewer={reviewer}'
     if said:

@@ -61,7 +61,7 @@ def _read(path: pathlib.Path) -> dict:
 
 
 def local_path() -> pathlib.Path:
-    """사람이 더한 원장 정의의 자리 — 원장 파일 곁. 원장 파일의 자리를 정하는 환경값(``BIM_LEDGER``)을 따른다."""
+    """사람이 더한 원장 정의의 자리 — 원장 파일 곁. 원장 파일의 자리(``bim_ledger.ledger_path``)를 따른다."""
     return bim_ledger.ledger_path().with_name(LOCAL_NAME)
 
 

@@ -43,6 +43,8 @@ DEFAULT_FIELDS = FIELDS[:4]       # 칸을 안 주면 — 제목 · 내용 · �
 LIST_COUNT = 20                   # list · search 한 쪽의 줄 수
 TREE_DAYS = 7                     # 받아 둔 게시판 나무를 다시 안 받고 쓰는 날 — 게시판은 드물게 생기고, 받으려면 묶음마다 한 번씩 물어야 한다
 TREE_DIR = ".company-board"       # 받아 둔 나무의 자리 — 홈 아래(임시 폴더는 정리 도구가 지운다)
+DATA_ROOT_ENV = "PAISETUP_DATA_ROOT"   # 설치기가 심는 사용자 데이터 뿌리 — 있으면 받아 둔 나무가 그 아래로 간다
+DATA_ROOT_DIR = "company-board"        # 데이터 뿌리 아래 받아 둔 나무의 자리 이름
 TREE_FILE = "boards.json"
 TREE_FORMAT = 1                   # 받아 둔 파일의 꼴 번호 — 나무 줄의 칸이 바뀌면 올린다
 ROW_FLAGS = ("notice", "files")   # 목록 줄에서 참일 때만 싣는 칸
@@ -264,7 +266,10 @@ def board_names(boards: list) -> dict:
 
 # ── 받아 둔 나무 ─────────────────────────────────────────────────────────
 def tree_path() -> pathlib.Path:
-    """받아 둔 게시판 나무 파일의 자리 — 홈 아래 ``TREE_DIR`` 의 ``TREE_FILE``."""
+    """받아 둔 게시판 나무 파일의 자리 — ``PAISETUP_DATA_ROOT`` 뿌리의 ``company-board``, 그것도 없으면 홈 아래 ``TREE_DIR`` 의 ``TREE_FILE``."""
+    data_root = os.environ.get(DATA_ROOT_ENV, "").strip()
+    if data_root:
+        return pathlib.Path(data_root) / DATA_ROOT_DIR / TREE_FILE
     return pathlib.Path.home() / TREE_DIR / TREE_FILE
 
 

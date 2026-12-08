@@ -10,10 +10,10 @@ import json
 from control import Control, row_with
 from rules import rules_of
 from sweep_base import Field
-from tool_base import SKIPPED, Finding, Mirror, call, find_exe, mirror
+from tool_base import SKIPPED, Finding, Mirror, call, find_exe, install_cmd, mirror
 
 NAME = "ruff"
-INSTALL = "python -m pip install --user ruff"
+INSTALL = install_cmd("ruff")
 SYNTAX = "invalid-syntax"      # ruff 가 읽지 못한 파일에 다는 코드 — 규칙이 아니라 문법 오류다
 
 

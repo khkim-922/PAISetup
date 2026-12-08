@@ -8,8 +8,8 @@
 """
 
 HANDED_OUT = {
-    "runner_common.py": ("AGY_AGENTS", "ATTACH_LEAD", "BASE_URL_ENV", "CLAUDE_MISSING", "CLAUDE_STREAM_ARGS", "COMFY_URL", "CREATE_NO_WINDOW",
-                         "DEFAULT_TIMEOUT_SEC", "ERR_EXT", "Halt", "HARNESS_TREES", "LOCAL_DETACH", "LOCAL_HOME", "LOCAL_IDLE_FLAG", "LOCAL_IDLE_SEC", "LOCAL_PROFILE_FILE", "LOCAL_SETTINGS", "LOCAL_TOKEN", "LOCAL_URL",
+    "runner_common.py": ("AGY_AGENTS", "ATTACH_LEAD", "BASE_URL_ENV", "CLAUDE_MISSING", "CLAUDE_STREAM_ARGS", "CODEX_WEB_OFF", "CODEX_WEB_SEARCH_ENV", "COMFY_URL", "CREATE_NO_WINDOW",
+                         "DEFAULT_TIMEOUT_SEC", "ERR_EXT", "HANDOFF_MARK", "Halt", "HARNESS_TREES", "LOCAL_DETACH", "LOCAL_HOME", "LOCAL_IDLE_FLAG", "LOCAL_IDLE_SEC", "LOCAL_PROFILE_FILE", "LOCAL_SETTINGS", "LOCAL_SETTINGS_SHAPE", "LOCAL_TOKEN", "LOCAL_URL",
                          "NOT_LAUNCHED",
                          "Refused", "STDERR_TAIL_CHARS",
                          "attached_text", "base_parser", "caller_lane", "check_claude_model", "claude_conversation_path", "claude_env", "claude_failure", "claude_head", "claude_result",

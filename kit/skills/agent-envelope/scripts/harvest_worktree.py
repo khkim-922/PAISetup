@@ -45,9 +45,6 @@ from pathlib import Path
 # 곁의 바탕은 제 폴더에서 싣는다 — 해석기를 `-I` 로 띄우면 스크립트의 폴더가 찾는 길에 저절로 안 든다
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner_common as common   # noqa: E402 — git 에 줄 환경 · 하네스 트리 자리 · 표준 출력의 인코딩
-# 인계 표지는 곁에 깔린 러너 claude-lane 의 훅이 정한다 — 레인이 인계 글에 다는 그 낱말로 초안 파일을 알아본다
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'claude-lane' / 'scripts'))
-from lane_handoff import HANDOFF_MARK   # noqa: E402
 
 MARK_OPEN, MARK_MID, MARK_CLOSE = '<<<<<<< ', '=======', '>>>>>>> '
 TEXT_SCAN_MAX = 4 * 1024 * 1024   # 충돌 표식을 찾을 글 파일의 크기 한도 — 그보다 크면 안 본다고 말한다
@@ -146,10 +143,10 @@ def lane_commits(main, main_head, tree_head):
 
 
 def drafts_of(main, commit):
-    """커밋이 고친 파일 가운데 레인의 인계 초안 → (초안들, 고친 파일 전부). 초안은 이름에 인계 표지(`HANDOFF_MARK`)를 들고 본 사본
+    """커밋이 고친 파일 가운데 레인의 인계 초안 → (초안들, 고친 파일 전부). 초안은 이름에 인계 표지(`common.HANDOFF_MARK`)를 들고 본 사본
     HEAD 에 없는 파일이다 — 레인이 창이 차기 전에 트리에 남긴 앎이라 본 사본의 몫이 아니다. 본 사본이 이미 든 같은 이름은 초안이 아니다."""
     names = git(main, 'diff-tree', '--no-commit-id', '--name-only', '-r', '--root', commit).splitlines()
-    drafts = [n for n in names if HANDOFF_MARK in Path(n).name.upper()
+    drafts = [n for n in names if common.HANDOFF_MARK in Path(n).name.upper()
               and git_run(main, 'cat-file', '-e', f'HEAD:{n}').returncode != 0]
     return drafts, names
 

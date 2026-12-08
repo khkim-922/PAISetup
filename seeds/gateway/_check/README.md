@@ -16,12 +16,14 @@ python -X utf8 check/_check/borrowed_check.py gateway/_check --seeds .
 python -X utf8 _check/borrowed_check.py
 ```
 
-여기서만 드는 부품은 둘이다.
+여기서만 드는 부품은 셋이다.
 
 - `_fake_cli.py` — 가짜 CLI 를 심는 코드와 **담**(부르기 직전에 무엇이 불릴지 되읽어, 우리가 심은
   가짜가 아니면 거기서 멈추는 울타리). 가짜가 안 서면 이 PC 에 깔린 진짜 CLI 가 불려 검사가 그날의
   구독 사용량을 태우므로, 이 폴더에서 어긋났을 때 값이 제일 큰 파일이다.
 - `_plumb.py` + `gateway.conf` — 검사가 앱의 배관을 무는 자리. 아래 §배관 선언.
+- `_fake_gateway.py` — 사내 게이트웨이가 실제로 이렇게 굴더라는 무늬와 그 실물 바이트의 **진본**. 이 폴더의
+  프로브와 사내 프록시 시험이 불러 쓰고, 아뜰리에는 빌린 사본으로 받는다. 회사에서 새 꼴을 겪으면 여기 더한다.
 
 ## 배관 선언 — `gateway.conf`
 

@@ -4,9 +4,7 @@ description: "agy(Antigravity CLI · 제미나이)에게 일을 맡기고 거둘
 disable-model-invocation: true
 ---
 
-# agy 에게 맡긴다 — 막는 울타리가 없다
-
-봉투의 금지는 부탁이다 — 작업 자리를 고르는 법은 `--help` 의 「모드」 가 든다.
+# agy 에게 맡긴다
 
 ## 부르는 꼴
 
@@ -23,5 +21,3 @@ disable-model-invocation: true
 ## 거둘 때
 
 - **교차 검증으로 맡겼으면 끝 줄 `model=` 이 Claude 와 다른 계열인지 본다** — 넘김 차례는 자리 값이 정해 어느 계열이든 들 수 있다
-- 심부름(훑기 · 찾기 · 요약)은 `--model "$AGY_DEFAULT_MODEL"` 로 띄운다 — 자리마다 어느 무게에 어느 모델인가는
-  [`models.conf`](../agent-envelope/models.conf) 가 든다

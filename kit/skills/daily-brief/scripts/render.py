@@ -29,7 +29,9 @@ from brief_const import (APPR_OPEN_S, MAIL_OPEN_S, MAIL_PREFIX, CUT_SCREENS, APP
 from brief_cards import WAIT_ME, WAIT_THEM, card_head, item_key, item_title  # noqa: E402
 from brief_inline import OVER, UNID_HEX, approvals_in, plain  # noqa: E402
 from brief_people import people_in  # noqa: E402
-from brief_sections import DONE_SECTION, RECORD_SECTIONS, is_empty_done, is_meetings, names_section, report_items  # noqa: E402
+from brief_sections import (DONE_SECTION, LEAVES, NOTICE_HEAD, RECORD_SECTIONS, is_asks, is_empty_done, is_meetings, names_section,  # noqa: E402
+                            report_items, section_kind)
+from brief_leaves import CELL_SEP, DAYS_HEAD, OFF  # noqa: E402
 from brief_tasks import (ROW_BAD, ROW_BAD_PUT, ROW_PUT, ROW_RUN, ROW_TALK, ROW_TALK_TOP, ROW_UNKEYED, TOP_MARK, Task,  # noqa: E402
                          asks_time, card_shaped, dated_card, row_shape, take_card)
 from brief_text import BULLET, DASH, Block, Item, Report  # noqa: E402
@@ -56,6 +58,9 @@ LIST_OPEN, LIST_CLOSE = "목록 펴기", "목록 접기"
 ASK_SUGGEST_HINT = ("「{title}」 카드의 일입니다. 그대로 누르시면 이 말로, 치시면 치신 말로 VS Code 에 대화를 열어 입력 칸에 채워 둡니다 — "
                     "확인하시고 Enter 를 누르시면 비서가 시작합니다.")
 TICK_NONE, TICK_TODO, TICK_DONE = "", "todo", "done"   # 줄의 단추 — 없음 · 할 일의 줄(셋 · 바탕은 안 눌림) · 「끝났다고 하신 것」의 줄(끝났음 하나 · 바탕은 눌림)
+TICK_ASK = "ask"                                       # 여쭐 것의 물음 — 단추 대신 고르는 칸(처음엔 골라 둠)
+ANSWER_GO = "답하기"                                  # 여쭐 것의 절 끝 단추 — 고르신 물음을 채운 대화를 부탁 칸의 길로 연다
+ANSWER_HINT = "고르신 물음이 VS Code 새 대화의 입력 칸에 채워집니다 — 물음마다 답을 이어 쓰시고 Enter 를 누르시면 비서가 업무 파일에 적어 둡니다."
 MARK_DONE_SAID, MARK_LATER_SAID = "다음 보고부터 올리지 않습니다", "내일 첫 보고에 다시 올립니다"   # 누르신 뒤 창이 다는 말
 # 할 일의 줄에 서는 단추 — (표시의 값, 단추 글, 단추에 올리면 보이는 말). 「끝났다고 하신 것」의 줄에는 첫 것만 선다
 MARKS = ((MARK_DONE, "끝났음", f"끝난 일 — {MARK_DONE_SAID}"),
@@ -245,10 +250,13 @@ ROW_WORDS = {ROW_BAD_PUT: bad_row, ROW_BAD: bad_row, ROW_TALK: talk_row, ROW_TAL
 def tick_box(it: Item, ink: Ink, tick: str) -> str:
     """누름 단추 무리 — 줄의 일 열쇠(`item_key` — 「일:」 칸의 메일, 없으면 첫 메일 번호)가 열쇠다(업무 파일은 일을 그 일을 연 메일로 잇는다).
     메일 번호가 없거나 결재 문서 링크가 든 줄이면 빈 글. 앞의 줄이 이미 그 열쇠로 단추를 달았어도 빈 글이다 — 창은 표시를 열쇠마다 하나
-    두어, 두 벌을 달면 한쪽을 누를 때 다른 쪽도 함께 눌린다(같은 일을 카드와 「여쭐 것」에 함께 올린 보고).
+    두어, 두 벌을 달면 한쪽을 누를 때 다른 쪽도 함께 눌린다(같은 일을 카드와 다른 절에 함께 올린 보고). 여쭐 것의 줄(`TICK_ASK`)은
+    단추 대신 물음을 고르는 칸이다(`ask_pick`).
     할 일의 줄에는 「끝났음 · 내일 다시 · 이런 건 빼기」 셋이 서고, `tick` 이 `TICK_DONE` 이면 「끝났다고 하신 것」의 줄이라 「끝났음」 하나가
     눌린 채 선다(`data-done`) — 풀면 끝나지 않았다고 되돌리신 것이다. 처음엔 숨어 있다 — 창의 스크립트가 표시를 거둘 수 있는 창에서만 꺼낸다.
     스크립트가 막혀도 누를 수 없는 단추는 안 선다."""
+    if tick == TICK_ASK:
+        return ask_pick(it)
     unid = item_key(it)
     if unid is None or unid in ink.keyed or approvals_in(" ".join([it.text, *it.subs])):
         return ""                                   # 결재 줄에는 안 단다 — 결재하시면 결재함에서 저절로 빠진다
@@ -261,6 +269,22 @@ def tick_box(it: Item, ink: Ink, tick: str) -> str:
                       f'title="{html.escape(hint, quote=True)}">{word}</button>' for k, word, hint in marks)
     return (f'<div class="marks" role="group" aria-label="이 일을" hidden data-unid="{unid}"{base} data-title="{html.escape(title, quote=True)}">'
             f'{buttons}<span class="mark-note" aria-live="polite"></span></div>')
+
+
+def ask_pick(it: Item) -> str:
+    """여쭐 것의 물음 하나를 고르는 칸 — 처음엔 골라 둔 채 숨고, 창의 스크립트가 부탁 칸이 선 창에서만 꺼낸다. 물음 글(꼴 표시를 걷은 그
+    줄)을 들어 「답하기」가 대화에 채운다."""
+    words = plain(it.text).strip()
+    return (f'<label class="ask-pick" hidden><input type="checkbox" checked data-q="{html.escape(words, quote=True)}">'
+            '<span>답할 것</span></label>')
+
+
+def answer_bar(ink: Ink) -> str:
+    """여쭐 것의 절 끝 — 「답하기」 하나와 한 줄 설명. 부탁 칸이 서는 창(이 PC 에 VS Code 의 Claude Code 가 있다)에서만, 처음엔 숨는다."""
+    if not ink.ready:
+        return ""
+    return (f'<div class="answer-bar" hidden><button type="button" class="btn answer-go">{ANSWER_GO}</button>'
+            f'<p class="answer-note" aria-live="polite">{html.escape(ANSWER_HINT)}</p></div>')
 
 
 def note_waits(it: Item, ink: Ink, facts: list[tuple[str, str]]) -> tuple[str, set[int]]:
@@ -410,6 +434,8 @@ def render_blocks(blocks: list[Block], ink: Ink, sid: str, toc: list[str], head:
             summary.clear()
 
     for b in blocks:
+        if tick == TICK_ASK and b.kind in ("para", "sub") and plain(" ".join(b.lines)).strip().startswith(NOTICE_HEAD):
+            tick = TICK_NONE                       # 여쭐 것 안의 「알려 드립니다」 뒤는 물음이 아니라 알림이다
         if b.kind == "para":
             words = ink.inline(" ".join(b.lines))
             if head:
@@ -445,6 +471,8 @@ def section_tick(title: str | None) -> str:
     """절의 줄에 다는 상자 — 「끝났다고 하신 것」은 눌린 것이 바탕인 상자, 다른 기록의 절은 없음, 나머지는 할 일의 상자."""
     if names_section(title, DONE_SECTION):
         return TICK_DONE
+    if is_asks(title):
+        return TICK_ASK
     return TICK_NONE if names_section(title, RECORD_SECTIONS) or is_meetings(title) else TICK_TODO
 
 
@@ -672,7 +700,7 @@ def build(rep: Report, ink: Ink, now: dt.datetime, state: dict, prefs: P.Prefs, 
     top = sort_tasks(rep, ink)
     toc: list[str] = []
     hero, head_lines = head_part(rep, ink, now, toc)
-    sections, records_at, body_lines = section_parts(rep, ink, toc)
+    sections, records_at, body_lines = section_parts(rep, ink, toc, now.date())
     people = people_panel(ink)
     hero += head_panels(ink, top, people)
     side_list(toc, ink, people)
@@ -707,9 +735,9 @@ def head_part(rep: Report, ink: Ink, now: dt.datetime, toc: list[str]) -> tuple[
     return hero, sum(len(b.lines) for b in head_blocks if b.kind == "list")
 
 
-def section_parts(rep: Report, ink: Ink, toc: list[str]) -> tuple[list[str], int | None, int]:
+def section_parts(rep: Report, ink: Ink, toc: list[str], today: dt.date) -> tuple[list[str], int | None, int]:
     """절마다의 HTML(빈 「끝났다고 하신 것」은 안 세운다) · 끝의 기록 절이 시작하는 자리(맨 아래의 누름은 마지막 카드 뒤, 그 앞에 선다) · 줄 수.
-    왼쪽 목록에 절과 그 작은 절을 더한다."""
+    왼쪽 목록에 절과 그 작은 절을 더한다. 승인한 휴가의 절은 사람 × 날의 표로 서고 `today` 의 칸을 짚는다."""
     sections, lines, records_at = [], 0, None
     for n, sec in enumerate(rep.sections[1:], 1):
         if is_empty_done(sec):
@@ -719,7 +747,10 @@ def section_parts(rep: Report, ink: Ink, toc: list[str]) -> tuple[list[str], int
         sid = f"s{n}"
         toc.append(f'<li><a href="#{sid}">{ink.inline(sec.title or "", links=False)}</a></li>')
         sub_toc: list[str] = []
-        body = render_blocks(sec.blocks, ink, sid, sub_toc, head=False, tick=section_tick(sec.title))
+        body = (render_leaves(sec.blocks, ink, today) if section_kind(sec.title) == LEAVES else
+                render_blocks(sec.blocks, ink, sid, sub_toc, head=False, tick=section_tick(sec.title)))
+        if is_asks(sec.title) and 'class="ask-pick"' in body:
+            body += answer_bar(ink)
         toc += sub_toc
         lines += sum(len(b.lines) for b in sec.blocks if b.kind == "list")
         head = f'<h2 id="h-{sid}">{ink.inline(sec.title or "")}</h2>'
@@ -727,6 +758,32 @@ def section_parts(rep: Report, ink: Ink, toc: list[str]) -> tuple[list[str], int
             head, body = f'<details class="fold"><summary>{head}</summary>', f"{body}</details>"
         sections.append(f'<section id="{sid}" aria-labelledby="h-{sid}">{head}{body}</section>')
     return sections, records_at, lines
+
+
+def render_leaves(blocks: list[Block], ink: Ink, today: dt.date) -> str:
+    """승인한 휴가의 절 — 첫 줄(`DAYS_HEAD`)의 날이 칸, 그 아래 줄이 사람마다의 칸인 표(`brief_leaves` 가 지은 꼴). 둘째 주의 첫 칸에 금을
+    긋고 `today` 의 칸을 짚는다. 표 밖의 문단(못 읽음 · 못 푼 결재)은 그 아래 글로 선다. 꼴이 아니면 다른 절처럼 그린다."""
+    rows = [[c.strip() for c in it.text.split(CELL_SEP.strip())] for b in blocks if b.kind == "list" for it in b.lines]
+    notes = "".join(f'<p class="para">{ink.inline(" ".join(b.lines))}</p>' for b in blocks if b.kind == "para")
+    try:
+        days = [dt.date.fromisoformat(d) for d in rows[0][1:]] if rows and rows[0][0] == DAYS_HEAD else []
+    except ValueError:
+        days = []
+    if not days:
+        return notes or render_blocks(blocks, ink, "leaves", [], head=False, tick=TICK_NONE)
+
+    def mark(i: int, d: dt.date) -> str:
+        cls = [c for c, on in (("week", i and d.weekday() == 0), ("today", d == today)) if on]
+        return f' class="{" ".join(cls)}"' if cls else ""
+
+    head = "".join(f"<th{mark(i, d)}>{d.month}/{d.day}<br>{WEEKDAYS[d.weekday()]}</th>" for i, d in enumerate(days))
+    body = "".join(
+        "<tr><th scope=\"row\">" + html.escape(r[0]) + "</th>"
+        + "".join(f"<td{mark(i, d)}>" + (f'<span class="leave">{html.escape(c)}</span>' if c and c != OFF else "") + "</td>"
+                  for i, (d, c) in enumerate(zip(days, r[1:] + [""] * (len(days) - len(r) + 1))))
+        + "</tr>" for r in rows[1:])
+    return (f'<div class="leaves-wrap"><table class="leaves"><thead><tr><th></th>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+            + notes)
 
 
 def head_panels(ink: Ink, top: Task | None, people: str) -> list[str]:

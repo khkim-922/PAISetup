@@ -102,7 +102,8 @@ python -X utf8 _check/_plumb_names.py . _check/*.py   # 아직 앱을 직접 무
 `stream_probe.py` · `claude_thinking_probe.py`)도, 혼자 안 도는 부품 `_fake_cli.py` 도.
 이 길 밖에 남는 것은 **배관을 아예 안 무는 자들**이다: 종료코드 계약을 재는 둘
 (`_verdict.py` · `exit_code_check.py`) · 선언을 읽는 자와 무는 이름을 세는 자
-(`_plumb.py` · `_plumb_names.py`) · 앱 나무를 인자로 받아 원문만 견주는 `drift_check.py`.
+(`_plumb.py` · `_plumb_names.py`) · 앱 나무를 인자로 받아 원문만 견주는 `drift_check.py` ·
+상류의 얼굴(실물 바이트)만 드는 가짜 게이트웨이 `_fake_gateway.py`.
 
 ⚠ **이 길이 여는 것은 이름까지다.** 저쪽 배관에 그 자리가 **아예 없으면** 좌표로 이을 데가
 없어, `get`·`slot`·`put` 이 「없다」를 던지고 부르는 검사가 그것을 `2`(못 쟀다)로 옮긴다.

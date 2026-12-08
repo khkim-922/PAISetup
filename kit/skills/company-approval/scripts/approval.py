@@ -41,7 +41,7 @@ except ImportError:                             # 형제 스킬 ep-login 이 곁
 
 HAND = "iams"                               # 결재 앱 손의 모듈 이름 — 이 파일 곁
 # 명령 → 그 일을 하는 손의 모듈. 손 셋은 서로 · 입구를 안 부르고 바탕 iams 와 표 approval_table 만 읽는다
-HANDS = {"forms": "approval_read", "form": "approval_read", "box": "approval_read", "read": "approval_read",
+HANDS = {"forms": "approval_read", "form": "approval_read", "box": "approval_read", "read": "approval_read", "leaves": "approval_leave",
          "open": "approval_open", "preview": "approval_write", "save": "approval_write", "discard": "approval_write"}
 MUTATING = ("save", "discard")
 EXITS = ep_command.exit_legend((EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION, EXIT_STALE),
@@ -117,6 +117,11 @@ def parser() -> argparse.ArgumentParser:
     r = sub.add_parser("read", help=READS["read"])
     r.add_argument("doc", metavar="문서", help="box 줄의 id")
     r.add_argument("--from", dest="start", type=int, default=0, metavar="N", help="본문을 N 째 글자부터(답의 more 가 댄다)")
+    lv = sub.add_parser("leaves", help=READS["leaves"])
+    lv.add_argument("--since", metavar="YYYY-MM-DD", help="이날 뒤로 걸린 휴가만 — 안 주면 오늘")
+    lv.add_argument("--until", metavar="YYYY-MM-DD", help="이날 앞으로 걸린 휴가만 — 안 주면 끝 없이")
+    lv.add_argument("--from", dest="start", type=int, default=0, metavar="N", help="N 째 줄부터(답의 more 가 댄다)")
+    lv.add_argument("--passed", action="store_true", help="남이 올려 내가 거친 휴가 결재(직책자가 승인한 휴가) — 결재완료 함. 안 주면 내가 올린 내 휴가")
     o = sub.add_parser("open", help=READS["open"])
     o.add_argument("doc", metavar="문서", help="box 줄의 id")
     o.add_argument("--box", choices=list(BOXES), metavar="함",

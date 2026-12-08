@@ -52,6 +52,17 @@ LOCAL_TOOL_SEARCH_ENV = 'ENABLE_TOOL_SEARCH'
 #   창 끝 앞에서 레인을 인계로 끊고, 부른 쪽이 `--handoff` 로 새 대화를 띄운다
 LOCAL_COMPACT_OFF_ENV = 'DISABLE_AUTO_COMPACT'
 HANDOFF_HOOK = Path(__file__).with_name('lane_handoff.py')
+# local 레인의 프롬프트 끝에 붙이는 커밋 약속 — 압축 없이 창 끝에서 끊기는 레인이라 다음 판 · 부모가 잇는 것은 트리의 커밋뿐이다. 짓기
+#   레인의 약속(끝에 한 번 커밋)대로 두면 끊긴 판이 고침을 다 커밋 안 한 채 남기고, 정리 단에서는 셸이 닫혀 게이트가 요구하는 다시
+#   짓기(사본 · 생성물)를 못 해 커밋도 못 낸다. 그래서 셸이 열린 동안 조각마다 커밋하게 한다
+LOCAL_COMMIT_RULE = (
+    '## This lane runs on the local model\n\n'
+    'Commit each finished piece as soon as it passes the judgments it touches — do not hold edits for one final commit. This '
+    'lane has no context compaction: when the window fills, a hook stops reading and every shell command except git, and '
+    'whoever continues (the next lane or the parent) starts from what is committed in this tree. A piece is the smallest '
+    'change that passes the commit gate on its own — when the gate asks you to regenerate copies or generated files, run '
+    "that while the shell is open and commit them with the piece. Run the touched skills' full checks once, at the last "
+    'commit.\n')
 # local 레인에 싣는 기본 도구 — 도구 찾기를 꺼 실린 도구는 설명이 다 창에 들어가고, 다른 도구 · MCP 를 다 실으면 대화를 시작하기도
 #   전에 창이 크게 빈다. 그래서 파일 읽고 쓰기 · 셸 · 스킬만 싣고 MCP 는 안 붙인다(`--strict-mcp-config`). PowerShell 은 셸이 부를 수 있고,
 #   서브에이전트(Agent)는 서버가 요청을 하나씩만 받아 레인 안에서 띄울 자리가 없다
@@ -96,7 +107,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent-envelope' / 
 import runner_common as common
 from runner_common import Refused
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lane_handoff import EVENT as HOOK_EVENT, HANDOFF_MARK, OUTPUT_ENV  # noqa: E402
+from lane_handoff import BYTES_PER_TOKEN, EVENT as HOOK_EVENT, OUTPUT_ENV, big_read_at, ceiling, save_at  # noqa: E402
 
 # 끝 줄의 칸 — (이름, 뜻). 끝 줄을 짓는 `footer_line` 과 `--help` 가 같이 읽고, 차례가 끝 줄의 차례다
 FOOTER_FIELDS = (
@@ -271,9 +282,9 @@ def lane_argv(name, model, effort, budget, session, extra=()):
     return out
 
 
-def judge(result, rc, err_text, billing):
+def judge(result, rc, err_text, billing, name):
     """(갈래, 까닭). `result` 는 바탕 `claude_result` 의 것이다. 결제 약속(api 면 키가 셌다)과 지출 상한을 먼저 보고, 실패 · 한도는
-    바탕이 가른다."""
+    바탕이 가른다. 인계면 까닭이 레인 이름 `name` 으로 잇는 명령을 든다 — 답 파일에서 인계 바로 뒤에 서는 다음 걸음이다."""
     if billing == 'api' and result['auth'] != '-' and result['auth'] != KEY_VAR:
         return 'billing', f'api 결제를 골랐는데 레인이 {result["auth"]} 로 붙었다 — 키가 안 셌다'
     if result['subtype'] == BUDGET_SUBTYPE:
@@ -282,7 +293,9 @@ def judge(result, rc, err_text, billing):
     if status:
         return status, reason
     if is_handoff(result['text']):
-        return 'handoff', '레인이 문맥 창이 차기 전에 인계를 냈다 — 새 대화로 이으려면 --handoff <이름>'
+        return 'handoff', (f'레인이 문맥 창이 차기 전에 인계를 냈다 — 위 인계에 남은 일이 있으면 같은 트리에서 새 대화로 잇는다: '
+                           f'--handoff {name} --prompt-file <덧말> --out <새 보고 파일> --cwd <저장소>. 사실상 끝났으면 잇지 않고 거둔다. '
+                           '대화째 잇는 --resume 은 찬 창을 물려받아 여기 안 쓴다')
     return ('ok', '') if result['text'].strip() else ('empty', '')
 
 
@@ -291,7 +304,7 @@ def is_handoff(text):
     인계를 ok 로 읽으면 부른 쪽이 덜 끝난 일을 끝난 것으로 받는다."""
     first = next((line for line in text.splitlines() if line.strip()), '')
     words = re.split(r'[\s:—\-]+', first.strip().strip('`*#> ').strip(), maxsplit=1)
-    return words[0].strip('`*') == HANDOFF_MARK
+    return words[0].strip('`*') == common.HANDOFF_MARK
 
 
 def lane_name(a):
@@ -408,6 +421,8 @@ def prepare(a, stack):
     안 막는다. 어느 걸음이든 틀리면 Refused."""
     main, tree, record = settle(a)
     prompt = handoff_prompt(record, a.prompt, tree_facts(tree, record['base_sha'])) if a.handoff else a.prompt
+    if record['billing'] == 'local':
+        prompt = prompt.rstrip('\n') + '\n\n' + LOCAL_COMMIT_RULE
     window = None
     effort = record.get('effort')
     if record['billing'] == 'local':
@@ -451,10 +466,27 @@ def launch(cmd, tree, env, prompt, out, timeout):
     return waited, rc, err_text
 
 
-def started_line(tree, record, out):
-    """띄우자마자 표준 출력에 찍을 시작 줄 — 트리 · 가지 · 출발점 · 결제 · 피어 세션 이름 · 끝 줄이 설 자리."""
-    return (f'{FOOTER} 떴다 · 트리 {tree} · 가지 {record["branch"]} · 출발 {record["base_sha"][:8]} · 결제 {record["billing"]} · '
+def started_line(tree, record, out, env=None):
+    """띄우자마자 표준 출력에 찍을 시작 줄 — 트리 · 가지 · 출발점 · 결제 · 피어 세션 이름 · 끝 줄이 설 자리. local 레인이면 창과
+    일할 몫(`local_reading`)을 덧붙인다 — 인계로 다시 띄울 때도 같은 줄이 서서, 봉투를 고친 쪽이 그 크기를 이 자리에서 본다."""
+    line = (f'{FOOTER} 떴다 · 트리 {tree} · 가지 {record["branch"]} · 출발 {record["base_sha"][:8]} · 결제 {record["billing"]} · '
             f'피어 세션 {TREE_PREFIX}{record["name"]} · 끝 줄은 {out}')
+    reading = local_reading(env or {}) if record['billing'] == 'local' else ''
+    return line + (f' · {reading}' if reading else '')
+
+
+def local_reading(env):
+    """local 레인의 일할 몫 한 구 — 창(`LOCAL_WINDOW_ENV`)과 정리 단이 서는 토큰(인계 훅의 `save_at`), 인계 훅이 통째 읽기를 막는
+    크기를 댄다. 정리 단까지의 몫은 레인의 시작 몫 · 생각 · 읽기 · 고침이 함께 쓴다 — 창 전체를 읽을 바이트로 바꾼 어림은 생각과 고침을
+    빼먹어 봉투를 몇 배 크게 짓게 했다. 창을 못 받았으면 빈 글자."""
+    raw = env.get(LOCAL_WINDOW_ENV, '')
+    if not raw.isdigit():
+        return ''
+    window = int(raw)
+    kb = lambda tokens: int(tokens * BYTES_PER_TOKEN) // 1024  # noqa: E731
+    top = ceiling(window, env)
+    return (f'창 {window:,} 토큰 · 정리 단까지 일할 몫 ≈ {save_at(top) // 1000:,}k 토큰(시작 몫 · 생각 · 읽기 · 고침이 함께 쓴다) · '
+            f'줄 범위 없이 {kb(big_read_at(top)):,}KB 를 넘는 파일을 여는 Read 는 레인 훅이 막는다 — 봉투는 claude-lane 「local 레인의 봉투」')
 
 
 def footer_cells(facts, name, denied_names, out):
@@ -479,7 +511,7 @@ def run(a):
     out = os.path.abspath(a.out)
     with contextlib.ExitStack() as stack:
         tree, record, env, head, prompt, effort = prepare(a, stack)
-        print(started_line(tree, record, out), flush=True)
+        print(started_line(tree, record, out, env), flush=True)
         started = time.monotonic()
         cmd = head + lane_argv(record['name'], record['model'], effort, record['budget'],
                                record.get('session') if a.resume else None,
@@ -487,7 +519,7 @@ def run(a):
         waited, rc, err_text = launch(cmd, tree, env, prompt, out, a.timeout)
         elapsed = int(time.monotonic() - started)
         result = common.claude_result(common.read_jsonl(out + RAW_SUFFIX))
-        judged, reason = judge(result, rc, err_text, record['billing'])
+        judged, reason = judge(result, rc, err_text, record['billing'], record['name'])
         status = waited or judged
         session = result['session'] or result['started_session']   # 결과 없이 끊긴 판도 시작 줄의 id 로 잇는다
         close_record(tree, record, session, out, result['text'])
@@ -521,7 +553,7 @@ def build_parser():
                     help='local 결제의 서버 판 — 로컬 모델 집의 server.<NAME>.conf. 안 주면 기본 판(server.conf). 판과 쓰는 때는 carriers.py 가 찍는다')
     ap.add_argument('--key-env', metavar='VAR', help='api 결제의 키가 든 환경변수 이름 — 값은 레인 프로세스에만 실린다')
     ap.add_argument('--max-budget-usd', metavar='USD', help='이 판의 지출 상한 — api 결제면 꼭 준다. 이어 묻기는 앞 판 값을 물려받는다')
-    ap.add_argument('--model', metavar='NAME', help='레인의 모델 — 무게마다의 이름은 agent-envelope 의 models.conf')
+    ap.add_argument('--model', metavar='NAME', help='레인의 모델 — 무게마다의 이름은 carriers.py 가 찍는다')
     ap.add_argument('--effort', choices=EFFORTS, metavar='LEVEL',
                     help=f'레인의 추론 깊이 — {" · ".join(EFFORTS)}. 안 주면 안 넘겨 Claude CLI 가 사용자 설정을 따른다')
     ap.add_argument('--timeout', type=int, default=LANE_TIMEOUT_SEC, metavar='SEC', help=f'시간 한도(초). 기본 {LANE_TIMEOUT_SEC}')
@@ -548,11 +580,11 @@ def help_epilog():
         f'                      서버가 안 떴으면 {os.path.join(common.LOCAL_HOME, common.LOCAL_SETTINGS)} 로 띄우고 설 때까지 기다린다 — 설정이',
         '                      없거나 못 서면 트리를 세우기 전에 usage 로 끝난다. 띄운 서버는 레인 뒤에도 살고, 요청 없이',
         f'                      {common.LOCAL_IDLE_SEC // 60}분이 지나면 잠들어 GPU 메모리를 놓는다 — 다음 요청이 몇 초 만에 모델을 다시 올린다.',
-        '                      설정의 꼴: `exe = <서버 실행 파일>` · `args = <서버 인자>` 두 줄(경로는 그 폴더 기준 · 주소는 러너가 붙인다).',
+        f'                      설정의 꼴: {common.LOCAL_SETTINGS_SHAPE}.',
         '                      서버 런타임이 환경으로 받는 값은 `env = 이름=값 …` 한 줄에 둔다 — 서버 프로세스에만 실린다.',
         f'                      잠드는 시간은 args 에 {common.LOCAL_IDLE_FLAG} <초> 를 적으면 그 값이 이긴다(-1 은 안 잠든다).',
         '                      그 폴더는 AppData 밖이어야 한다. --model 을 안 주면 서버가 띄운 모델 이름으로 뜬다.',
-        '                      서버 하나에 레인 하나다 — 다른 local 레인이 쓰는 중이면 트리를 세우기 전에 usage 로 끝난다(누가 얼마나 썼나는 carriers.py 가 찍는다).',
+        '                      서버 하나에 레인 하나다 — 다른 local 레인이 쓰는 중이면 트리를 세우기 전에 usage 로 끝난다.',
         f'                      서버 판: 같은 꼴의 {common.LOCAL_PROFILE_FILE.format("<이름>")} 을 --server <이름> 으로 고른다. 서버가 다른 판으로 떠',
         '                      있으면 다른 local 레인이 안 쓸 때 내리고 그 판으로 다시 띄운다(쓰는 중이면 usage). 판의 use 줄은 쓰는 때,',
         '                      effort 줄은 노력을 안 받은 레인의 기본이다. 이어 묻기 · 인계로 잇기는 앞 판의 서버 판을 물려받는다.',

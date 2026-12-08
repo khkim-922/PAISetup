@@ -8,17 +8,19 @@ import), 닿지 않는 줄은 ``unreachable``, 늘 참이거나 거짓인 조건
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 from control import Control, none_with, row_with
 from sweep_base import Field
-from tool_base import Absent, Finding, Mirror, call, mirror
+from tool_base import Absent, Finding, Mirror, call, find_exe, install_cmd, mirror
 
 NAME = "vulture"
-INSTALL = "python -m pip install --user vulture"
+INSTALL = install_cmd("vulture")
 LINE = re.compile(r"^(?P<path>.+?):(?P<line>\d+): (?P<what>.+?) \((?P<conf>\d+)% confidence")
-EXIT_FOUND = 3            # vulture 의 종료 값 — 0 없음 · 1 못 읽은 파일 · 3 찾았다
+EXIT_FOUND = 3
+OK_EXIT = (0, 1, EXIT_FOUND)   # vulture 의 종료 값 — 0 없음 · 1 못 읽은 파일 · 3 찾았다
 
 
 def kind(what: str) -> str:
@@ -28,14 +30,23 @@ def kind(what: str) -> str:
     return "unreachable" if what.startswith("unreachable") else "condition"
 
 
+def _no_module(r: subprocess.CompletedProcess) -> bool:
+    """vulture 가 이 해석기에 모듈이 없다고 말했나 — 종료 값 1 에 ``No module named``."""
+    return r.returncode == 1 and "No module named" in r.stderr
+
+
 def run(fld: Field) -> list[Finding]:
-    """참조 나무의 파이썬이 든 임시 마당에 vulture 를 한 번 — 이 해석기에 vulture 가 없으면 ``Absent``."""
+    """참조 나무의 파이썬이 든 임시 마당에 vulture 를 한 번 — 이 해석기 · PATH · ``tool_homes`` 어디에도 없으면 ``Absent``."""
     if not any(p.suffix == ".py" for p in fld.targets):
         return []
     m = mirror(fld, "refs-py")
-    r = call([sys.executable, "-m", NAME, ".", *map(str, fld.allow)], cwd=m.root, ok=(0, 1, EXIT_FOUND))
-    if r.returncode == 1 and "No module named" in r.stderr:
-        raise Absent(f"{NAME} 없음")
+    args = [".", *map(str, fld.allow)]
+    r = call([sys.executable, "-m", NAME, *args], cwd=m.root, ok=OK_EXIT)
+    if _no_module(r):
+        # 이 해석기에 모듈이 없으면 PATH · ``tool_homes`` 의 실행 파일로 — vulture 는 코드를 정적으로만 읽어 해석기 판이 달라도 셈은 같다
+        r = call([find_exe(NAME), *args], cwd=m.root, ok=OK_EXIT)
+        if _no_module(r):
+            raise Absent(f"{NAME} 없음")
     return parse(r.stdout, m, set(fld.targets))
 
 

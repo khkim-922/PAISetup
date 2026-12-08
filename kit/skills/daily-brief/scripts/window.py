@@ -16,7 +16,7 @@
 
 내는 것 — `<--dir>/brief-YYYY-MM-DD-HHMM.html`(이 PC 의 시각)과 같은 이름의 `.md`(받은 보고 글을 마무리한 글 · 다음 보고가 읽는 기록). 짓기
 전에 곁의 `finish.py` 가 받은 글을 마무리한다 — 지난 보고 글의 기록 절을 잇고, 「일정 넣기」 줄마다 곁의 일정 손 미리 보기(일정을 안 바꾼다)를
-불러 열쇠를 단다. 표준 출력의 끝 줄이 두 파일 · 절 · 줄 · 메일 링크의 수 · 띄웠나를 말하고, 경고 줄이 앞에, 「다음: …」이 뒤에 선다. 메일함
+불러 열쇠를 단고, 「끝난 일」 기준을 기록에 남긴다. 표준 출력의 끝 줄이 두 파일 · 절 · 줄 · 메일 링크의 수 · 띄웠나를 말하고, 경고 줄이 앞에, 「다음: …」이 뒤에 선다. 메일함
 주소는 부르지 않는다.
 사이드바 하단에는 「보고 맞추기」(보고 시각 · 이메일 보고 · 문서함 읽기)가, 창의 끝에는 「빼고 미룬 것」이 선다 — 같은 폴더의 보고 시각표(사람 없는
 실행 `unattended/` 의 설정)와 보고 맞춤 파일(곁의 `prefs.py`)을 읽기만 해 보인다.
@@ -108,11 +108,11 @@ def folder_of(raw: str) -> pathlib.Path:
     return folder
 
 
-def finished(text: str, folder: pathlib.Path) -> tuple[str, list[str]]:
-    """받은 글을 마무리한다(`finish.finish` — 지난 보고의 기록 절 · 「일정 넣기」의 열쇠) — (마무리한 글, 경고). 지난 보고 글을 못 읽으면
-    `cli.Stop` — 그 글의 기록 절을 잇지 못한 새 글이 그 자리를 덮으면 사용자가 정하신 것이 사라진다."""
+def finished(text: str, folder: pathlib.Path, made: dt.datetime) -> tuple[str, list[str]]:
+    """받은 글을 마무리한다(`finish.finish` — 지난 보고의 기록 절 · 「일정 넣기」의 열쇠 · 「끝난 일」 기준) — (마무리한 글, 경고). 지난 보고
+    글을 못 읽으면 `cli.Stop` — 그 글의 기록 절을 잇지 못한 새 글이 그 자리를 덮으면 사용자가 정하신 것이 사라진다."""
     try:
-        return F.finish(text, folder)
+        return F.finish(text, folder, made)
     except F.Unread as exc:
         raise cli.Stop(W.PREV_UNREAD.format(exc=exc)) from exc
 
@@ -203,8 +203,9 @@ def build_main(args: argparse.Namespace) -> int:
         text = received(args.src)
         titled(text, W.NO_TITLE)
         folder = folder_of(args.dir)
-        text, warned = finished(text, folder)
-        rep, ink, now = parse(text), Ink(mailbox_of(args.mailbox)), T.wall_now()
+        now = T.wall_now()   # ⚠ 마무리가 남기는 「끝난 일」 기준의 열쇠와 파일 이름이 한 시각에서 나온다 — 어긋나면 다음 보고가 기준을 못 찾는다
+        text, warned = finished(text, folder, now)
+        rep, ink = parse(text), Ink(mailbox_of(args.mailbox))
         state, prefs, ready = state_of(folder), P.read(folder), asks.ready()
         page, sections, lines = build(rep, ink, now, state, prefs, ready)
         out, kept = write_pair(folder, now, page, text)
