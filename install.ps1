@@ -355,6 +355,8 @@ function Measure-Site([string]$Probe) {
 
 . "$PSScriptRoot/install/lib/mail-tasks.ps1"
 
+. "$PSScriptRoot/install/lib/data-root.ps1"
+
 . "$PSScriptRoot/install/lib/tool-homes.ps1"
 
 . "$PSScriptRoot/install/lib/claude.ps1"

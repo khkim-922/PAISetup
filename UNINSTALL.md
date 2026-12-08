@@ -50,7 +50,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 | VS Code 확장 | 클로드 확장 · Codex 확장 · 안티그래비티 확장 | 설치 전부터 쓰던 것일 수 있습니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | VS Code | VS Code | 다른 작업에도 쓰는 편집기입니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | GitHub CLI | GitHub CLI | 다른 작업에도 쓸 수 있습니다 | [남겨도 되는 것](#남겨도-되는-것) |
-| 메일 비서의 예약 작업과 기록 | 예약 작업 \mail-secretary\mailbox-scan · 예약 작업 \mail-secretary\daily-brief · ~\AppData\Local\mail-secretary | PC 를 넘길 때는 지우세요 | [메일 비서가 건 작업과 그 기록](#메일-비서가-건-작업과-그-기록) |
+| 메일 비서의 예약 작업과 기록 | 예약 작업 \mail-secretary\mailbox-scan · 예약 작업 \mail-secretary\daily-brief · ~\AppData\Local\mail-secretary · D:\paisetup-data\mail-secretary | PC 를 넘길 때는 지우세요 | [메일 비서가 건 작업과 그 기록](#메일-비서가-건-작업과-그-기록) |
 | 문서에서 뽑은 글과 이미지 문의 기록 | ~\.drm-read-text · ~\.company-ecm-text · ~\.image-gate | PC 를 넘길 때는 지우세요 | [그림 문의 기록](#그림-문의-기록) · [읽어 둔 글자](#읽어-둔-글자) |
 | 암호화해 둔 회사 API 키 | ~\AppData\Local\Claude Code Setup\company-key.dpapi | PC 를 넘길 때는 지우세요 | [사외에서 다시 누르면](#사외에서-다시-누르면) |
 
@@ -61,6 +61,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 | Python · Git · Node.js | 다른 작업에도 쓰는 기본 도구입니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | VC++ 런타임 | 다른 프로그램도 사용합니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | PATH · PowerShell · winget 설정 | PATH 의 npm · pip 폴더, PowerShell 실행 정책, winget 설정은 다른 프로그램이 넣었을 수도 있어 그대로 둡니다 — 되돌리려면 UNINSTALL.md 를 보세요 | [사용자 PATH 의 두 줄](#사용자-path-의-두-줄) · [PowerShell 의 스크립트 실행](#powershell-의-스크립트-실행) · [winget 다운로드 방식](#winget-다운로드-방식) |
+| 회사 스킬이 D 드라이브에 둔 데이터 | SAP 원장 · 로그인 창 프로필 · 캐시는 내 데이터라 그대로 둡니다 — PC 를 넘길 때는 UNINSTALL.md 대로 지우세요 | [회사 스킬이 D 드라이브에 둔 데이터](#회사-스킬이-d-드라이브에-둔-데이터) |
 | Word 의 PDF 변환 설정 | 설치가 바꿨는지 알 수 없어 그대로 둡니다 — 되돌리려면 UNINSTALL.md 를 보세요 | [워드의 PDF 변환 안내](#워드의-pdf-변환-안내) |
 | ~/repos 의 저장소와 폴더 신뢰 설정 | 내 작업물입니다 | [남겨도 되는 것](#남겨도-되는-것) |
 
@@ -134,8 +135,28 @@ Unregister-ScheduledTask -TaskPath '\mail-secretary\' -TaskName mailbox-scan -Co
 Unregister-ScheduledTask -TaskPath '\mail-secretary\' -TaskName daily-brief -Confirm:$false -ErrorAction SilentlyContinue
 ```
 
-비서가 쌓은 기록(스캔 · 업무 파일 · 보고 글 · 맡긴 일의 기록)은 `%LOCALAPPDATA%\mail-secretary` 에, 보고 창에서 맡긴 일이 쓴 파일은
-작업 폴더(`~/repos/work`)의 `handed` 아래에 남는다. 메일의 제목 · 보낸 분 · 요약이 들었으니 PC 를 반납할 때는 둘 다 지운다.
+비서가 쌓은 기록(스캔 · 업무 파일 · 보고 글 · 맡긴 일의 기록)은 `%LOCALAPPDATA%\mail-secretary` 에(D 드라이브로 옮긴 사내 PC 는
+`D:\paisetup-data\mail-secretary` 에 — 옛 자리는 거기를 가리키는 이음이다 · [회사 스킬이 D 드라이브에 둔 데이터](#회사-스킬이-d-드라이브에-둔-데이터)),
+보고 창에서 맡긴 일이 쓴 파일은 작업 폴더(`~/repos/work`)의 `handed` 아래에 남는다. 메일의 제목 · 보낸 분 · 요약이 들었으니 PC 를 반납할
+때는 둘 다 지운다 — 걷어내기에서 이 칸을 고르면 이음과 D 의 비서 폴더를 함께 지운다.
+
+### 회사 스킬이 D 드라이브에 둔 데이터
+
+고정 D 드라이브가 있는 사내 PC 에서는 설치가 회사 스킬의 데이터를 `D:\paisetup-data` 아래로 옮기고, 스킬이 그 자리를 읽도록 사용자
+환경변수 `PAISETUP_DATA_ROOT` 를 심는다 — SAP 원장(`bi-matrix`) · 메일 비서(`mail-secretary`) · 로그인 창의 Edge 프로필(`ep-login`) · 메일
+조직도 캐시(`company-mail`) · 사규 목록(`company-regulation`) · 게시판 나무(`company-board`). 옛 자리(`%LOCALAPPDATA%\bi-matrix` ·
+`%LOCALAPPDATA%\mail-secretary` · `%LOCALAPPDATA%\ep-login` · `~\.company-mail` · `~\.company-regulation` · `~\.company-board`)에는 새 자리를
+가리키는 이음(junction)이 남아, 설치 전에 뜬 프로그램도 같은 데이터를 쓴다.
+
+걷어내기는 `PAISETUP_DATA_ROOT` 만 걷는다 — 이음이 스킬을 그대로 D 로 잇는다. 데이터는 내 것이라 남긴다(메일 비서 기록만 위 칸을 고르면
+지운다). PC 를 넘길 때는 이음을 먼저 걷고 D 의 폴더를 지운다 — `rmdir` 은 이음만 걷고 가리키던 폴더는 안 지운다:
+
+```powershell
+foreach ($p in "$env:LOCALAPPDATA\bi-matrix", "$env:LOCALAPPDATA\mail-secretary", "$env:LOCALAPPDATA\ep-login", "$env:USERPROFILE\.company-mail", "$env:USERPROFILE\.company-regulation", "$env:USERPROFILE\.company-board") {
+  if ((Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue).LinkType -eq 'Junction') { cmd /c rmdir "$p" }
+}
+Remove-Item -LiteralPath 'D:\paisetup-data' -Recurse -Force
+```
 
 ### 사용자 환경변수
 
@@ -291,7 +312,8 @@ copilot mcp remove playwright
 
 ### paisetup 폴더와 고른 도구 값
 
-`~/.paisetup/` 폴더와 사용자 환경변수 `PAISETUP_PERSONAL` · `PAISETUP_PICK` · `PAISETUP_SITE` · `PAISETUP_WORK` 는 다른 칸을 다 지운 뒤 지운다.
+`~/.paisetup/` 폴더와 사용자 환경변수 `PAISETUP_PERSONAL` · `PAISETUP_PICK` · `PAISETUP_SITE` · `PAISETUP_WORK` · `PAISETUP_DATA_ROOT` 는 다른
+칸을 다 지운 뒤 지운다.
 
 폴더에는 두 층 `~/.paisetup/standard/` · `~/.paisetup/personal/` 과 기록 `~/.paisetup/placed.tsv`, 덮거나 걷기 전에 떠 둔 백업
 `~/.paisetup/backups/` 가 든다 — 백업에 사람 것이 들었으면 되살린다.

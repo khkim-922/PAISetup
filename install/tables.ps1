@@ -463,6 +463,12 @@ $UninstallAlways = @(
   @{ Label = '바로 가기'; Doc = @('바로가기'); What = '바탕화면과 시작 메뉴에 만든 설치기 바로 가기' }
   @{ Label = '설치 파일과 기록'; Doc = @('paisetup 폴더와 고른 도구 값', '펴 둔 설치 묶음'); What = '~/.paisetup · %LOCALAPPDATA%\Claude Code Setup 의 설치 파일과 기록, PAISETUP_* 환경변수 — 백업과 설치 로그(logs)는 남기고, 지금 실행 중인 설치 파일은 창을 닫은 뒤 지웁니다' }
 )
+# 회사 스킬 데이터의 뿌리 — 사용자 환경 변수 이름과 사내 PC 에 두는 자리. 옮기고 심는 손은 `install/lib/data-root.ps1` 이고, 걷어내기는 아래
+#   메일 비서 줄이 그 아래 비서 자리를 옛 자리(옮긴 뒤에는 이음)와 함께 걷는다 — 이음만 걷으면 기록이 D 에 남는다.
+# ⚠ D 아래 경로는 `[IO.Path]::Combine` 으로 잇는다 — `Join-Path` 는 없는 드라이브에서 던져, D 가 없는 PC 에서 설치기가 표를 읽다 멎는다.
+$DataRootVar   = 'PAISETUP_DATA_ROOT'
+$DataRootDrive = 'D:\'
+$DataRootLeaf  = 'paisetup-data'
 $UninstallProductKeys = @($Products | ForEach-Object { $_.Key })
 $UninstallAsk = @(
   @{ Key = 'cli'; Label = '도구 CLI'; Doc = @('남겨도 되는 것'); Why = '설치 전부터 쓰던 것일 수 있습니다'
@@ -478,7 +484,8 @@ $UninstallAsk = @(
   @{ Key = 'gh'; Label = 'GitHub CLI'; Doc = @('남겨도 되는 것'); Why = '다른 작업에도 쓸 수 있습니다'; Winget = @($Apps | Where-Object { $_.Cmd -eq 'gh' } | ForEach-Object { @{ Label = $_.Name; Id = $_.Id } }) }
   # 아래 셋의 자리는 스킬 · 훅이 쓰는 자리다(설치기가 심지 않는다) — 걷어내기가 찾아 걷을 수 있게 여기 둔다.
   @{ Key = 'mail'; Label = '메일 비서의 예약 작업과 기록'; Doc = @('메일 비서가 건 작업과 그 기록'); Why = 'PC 를 넘길 때는 지우세요'
-     Tasks = @(@{ Path = '\mail-secretary\'; Name = 'mailbox-scan' }, @{ Path = '\mail-secretary\'; Name = 'daily-brief' }); Dirs = @((Join-Path $env:LOCALAPPDATA 'mail-secretary')) }
+     Tasks = @(@{ Path = '\mail-secretary\'; Name = 'mailbox-scan' }, @{ Path = '\mail-secretary\'; Name = 'daily-brief' })
+     Dirs = @((Join-Path $env:LOCALAPPDATA 'mail-secretary'), [IO.Path]::Combine($DataRootDrive, $DataRootLeaf, 'mail-secretary')) }
   @{ Key = 'texts'; Label = '문서에서 뽑은 글과 이미지 문의 기록'; Doc = @('그림 문의 기록', '읽어 둔 글자'); Why = 'PC 를 넘길 때는 지우세요'
      Dirs = @((Join-Path $env:USERPROFILE '.drm-read-text'), (Join-Path $env:USERPROFILE '.company-ecm-text'), (Join-Path $env:USERPROFILE '.image-gate')) }
   @{ Key = 'key-blob'; Label = '암호화해 둔 회사 API 키'; Doc = @('사외에서 다시 누르면'); Why = 'PC 를 넘길 때는 지우세요'; Files = @($CompanyKeyBlob) }
@@ -487,6 +494,7 @@ $UninstallKeep = @(
   @{ Label = 'Python · Git · Node.js'; Doc = @('남겨도 되는 것'); Why = '다른 작업에도 쓰는 기본 도구입니다' }
   @{ Label = 'VC++ 런타임'; Doc = @('남겨도 되는 것'); Why = '다른 프로그램도 사용합니다' }
   @{ Label = 'PATH · PowerShell · winget 설정'; Doc = @('사용자 PATH 의 두 줄', 'PowerShell 의 스크립트 실행', 'winget 다운로드 방식'); Why = 'PATH 의 npm · pip 폴더, PowerShell 실행 정책, winget 설정은 다른 프로그램이 넣었을 수도 있어 그대로 둡니다 — 되돌리려면 UNINSTALL.md 를 보세요' }
+  @{ Label = '회사 스킬이 D 드라이브에 둔 데이터'; Doc = @('회사 스킬이 D 드라이브에 둔 데이터'); Why = 'SAP 원장 · 로그인 창 프로필 · 캐시는 내 데이터라 그대로 둡니다 — PC 를 넘길 때는 UNINSTALL.md 대로 지우세요' }
   @{ Label = 'Word 의 PDF 변환 설정'; Doc = @('워드의 PDF 변환 안내'); Why = '설치가 바꿨는지 알 수 없어 그대로 둡니다 — 되돌리려면 UNINSTALL.md 를 보세요' }
   @{ Label = '~/repos 의 저장소와 폴더 신뢰 설정'; Doc = @('남겨도 되는 것'); Why = '내 작업물입니다' }
 )

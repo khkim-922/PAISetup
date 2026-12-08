@@ -11,10 +11,13 @@
 # ⚠ **홈에 깔린 사본을 부른다 — 짐의 사본이 아니다.** `adopt` 는 제 곁의 입구 · 손을 「이 홈」으로 본다 — 짐의 사본을 부르면 작업을 짐
 #   자리로 겨눈다. 부르는 자리는 「설정 저장소」 걸음 끝이다 — 개인 층이 홈에 마지막으로 놓은 뒤라야 이번 판의 사본이다.
 
-# 다시 겨눌 홈 하나 — 홈 표(`$FreeSkillHomes`)의 차례에서 이번 판이 건드린(`Hold` 아님) 홈 가운데 시계 입구가 깔린 첫째. 내는 것은
-#   `Skills`(그 홈의 스킬 자리) · `Who`(그 자리를 쓰는 홈들의 화면 이름) — 깔린 데가 없으면 $null.
-function Get-SecretaryHome {
-  $entry = 'daily-brief\unattended\clock.py'
+# 시계의 입구 — 스킬 자리 아래 상대 경로. 데이터 자리 옮기기(`data-root.ps1`)도 이 입구로 시계를 다시 건다.
+$ClockEntry = 'daily-brief\unattended\clock.py'
+
+# 부를 홈 하나 — 홈 표(`$FreeSkillHomes`)의 차례에서 이번 판이 건드린(`Hold` 아님) 홈 가운데 그 입구(스킬 자리 아래 상대 경로 · 없으면
+#   시계 입구)가 깔린 첫째. 내는 것은 `Skills`(그 홈의 스킬 자리) · `Who`(그 자리를 쓰는 홈들의 화면 이름) — 깔린 데가 없으면 $null.
+function Get-SecretaryHome([string]$Entry = $ClockEntry) {
+  $entry = $Entry
   $pick  = $null
   foreach ($t in $FreeSkillHomes.Keys) {
     $h = $FreeSkillHomes[$t]
