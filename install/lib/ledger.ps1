@@ -90,7 +90,7 @@ function Save-PlantLedger($Ledger) {
   }
   $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes(((@($Ledger.Head) + @($lines)) -join "`n") + "`n")
   $w = Write-FileSafely $Ledger.Path $bytes $Ledger.Bytes
-  if ($w.Did -ceq 'written' -or $w.Did -ceq 'same') { $Ledger.Bytes = $bytes; return $true }
+  if ($w.Did -ceq 'written' -or $w.Did -ceq 'unlinked' -or $w.Did -ceq 'same') { $Ledger.Bytes = $bytes; return $true }
   if ($w.Did -ceq 'overrun') { try { $Ledger.Bytes = [IO.File]::ReadAllBytes($Ledger.Path) } catch { } }
   Write-Host "  ! 설치 기록을 저장하지 못함 — $($w.Why) · 다음 설치에서 이번 설정을 사용자 값으로 보고 정리하지 않을 수 있음 ($($Ledger.Path))" -ForegroundColor Yellow
   $script:LedgerSaveWhy = $w.Why

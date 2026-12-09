@@ -217,7 +217,7 @@ if ($useGateway -and ($wantCodex -or $wantAgy)) {
       $Fails.Add('Codex 설정 (템플릿 없음)')
     } elseif (-not (Test-Path -LiteralPath $dst)) {
       $w = Write-FileSafely $dst ($noBom.GetBytes([string](Get-Content -LiteralPath $src -Raw -Encoding UTF8))) $null
-      if ($w.Did -ceq 'written') { Write-Host '  Codex config.toml — 템플릿으로 저장함 (키는 파일이 아니라 OPENAI_API_KEY 에서 읽음)' -ForegroundColor Green }
+      if ($w.Did -ceq 'written' -or $w.Did -ceq 'unlinked') { Write-Host '  Codex config.toml — 템플릿으로 저장함 (키는 파일이 아니라 OPENAI_API_KEY 에서 읽음)' -ForegroundColor Green }
       elseif ($w.Did -ceq 'raced' -or $w.Did -ceq 'overrun' -or $w.Did -ceq 'linked') { Write-Host "  ! Codex config.toml — $($w.Why) · 현재 내용 유지 (다음 설치에서 템플릿 항목을 맞춤)" -ForegroundColor Yellow }
       else { Write-Host "  ! Codex config.toml — 템플릿으로 저장하지 못함 ($($w.Why))" -ForegroundColor Red; $Fails.Add('Codex 설정 (템플릿 저장 실패)') }
     } elseif (-not (Test-Path -LiteralPath $CodexCfgMerge)) {
@@ -276,7 +276,7 @@ if ($useGateway -and ($wantCodex -or $wantAgy)) {
         if ($mp) { $mp.Value = $AgyProvider } else { $a | Add-Member -NotePropertyName 'modelProvider' -NotePropertyValue $AgyProvider }
         $after = $a | ConvertTo-Json -Depth 10
         $w = Write-FileSafely $dst ($noBom.GetBytes($after)) $agyOld
-        if ($w.Did -ceq 'written') { Write-Host '  안티그래비티 settings.json — 저장함 (modelProvider · 키와 주소는 환경 변수에서 읽음)' -ForegroundColor Green }
+        if ($w.Did -ceq 'written' -or $w.Did -ceq 'unlinked') { Write-Host '  안티그래비티 settings.json — 저장함 (modelProvider · 키와 주소는 환경 변수에서 읽음)' -ForegroundColor Green }
         elseif ($w.Did -ceq 'raced' -or $w.Did -ceq 'overrun' -or $w.Did -ceq 'linked') { Write-Host "  ! 안티그래비티 settings.json — $($w.Why) · 현재 내용 유지 (다음 설치에서 맞춤)" -ForegroundColor Yellow }
         else { Write-Host "  ! 안티그래비티 settings.json 을 저장하지 못함 — $($w.Why)" -ForegroundColor Red; $Fails.Add('안티그래비티 설정 (저장 실패)') }
       }
@@ -361,7 +361,7 @@ if (-not ($wantNeed['codex'] -and $wantNeed['gemini'])) {   # 둘 가운데 하�
     if (Test-AgyCompanyLink $a) {
       $a.PSObject.Properties.Remove('modelProvider')
       $w = Write-FileSafely $AgyCfg ((New-Object Text.UTF8Encoding($false)).GetBytes(($a | ConvertTo-Json -Depth 10))) $agyOld
-      if ($w.Did -ceq 'written') { Write-Host '  안티그래비티 settings.json — 회사 연결(modelProvider)을 제거함 · 처음 실행할 때 Google 로그인으로 사용합니다' -ForegroundColor Green }
+      if ($w.Did -ceq 'written' -or $w.Did -ceq 'unlinked') { Write-Host '  안티그래비티 settings.json — 회사 연결(modelProvider)을 제거함 · 처음 실행할 때 Google 로그인으로 사용합니다' -ForegroundColor Green }
       elseif ($w.Did -ceq 'raced' -or $w.Did -ceq 'overrun' -or $w.Did -ceq 'linked') { Write-Host "  ! 안티그래비티 settings.json — $($w.Why) · 현재 내용 유지 (다음 설치에서 제거)" -ForegroundColor Yellow }
       else { Write-Host "  ! 안티그래비티 settings.json — 회사 연결을 제거하지 못함 ($($w.Why))" -ForegroundColor Red; $Fails.Add('안티그래비티 설정 (회사 연결 제거 실패)') }
     } elseif ($mp -and $mp.Value -is [string] -and $mp.Value -ceq $AgyProvider) {

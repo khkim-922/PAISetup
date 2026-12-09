@@ -412,7 +412,7 @@ if ($cfg) {
     $json = $cfg | ConvertTo-Json -Depth 10
     $homeWrote = Write-FileSafely $homeCfg ((New-Object Text.UTF8Encoding($false)).GetBytes($json)) $homeOld
     switch ($homeWrote.Did) {
-      'written' { Write-Host '  settings.json 저장함' -ForegroundColor Green }
+      { $_ -ceq 'written' -or $_ -ceq 'unlinked' } { Write-Host '  settings.json 저장함' -ForegroundColor Green }
       'raced'   { Write-Host "  ! settings.json — $($homeWrote.Why) · 이번에는 저장하지 않음 (다음 설치에서 맞춤 · $homeCfg)" -ForegroundColor Yellow }
       'linked'  { Write-Host "  ! settings.json — $($homeWrote.Why) · 이 위치는 직접 맞춰 주세요 ($homeCfg)" -ForegroundColor Yellow }
       'overrun' { Write-Host "  ! settings.json — $($homeWrote.Why) · 현재 내용 유지 ($homeCfg)" -ForegroundColor Yellow }
@@ -428,5 +428,5 @@ if ($cfg) {
   . Write-HomeSettings
 
   # 장부 — 설정을 쓴 뒤에만 이 걸음의 줄을 쓴다(못 썼으면 디스크의 장부 그대로다 — 장부가 설정보다 앞서지 않게).
-  if (-not $homeWrote -or $homeWrote.Did -ceq 'written' -or $homeWrote.Did -ceq 'same') { $null = Save-PlantLedger $Ledger }
+  if (-not $homeWrote -or $homeWrote.Did -ceq 'written' -or $homeWrote.Did -ceq 'unlinked' -or $homeWrote.Did -ceq 'same') { $null = Save-PlantLedger $Ledger }
 }

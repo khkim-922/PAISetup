@@ -365,7 +365,7 @@ foreach ($r in @($ToolAutoRun | Where-Object { $_.Want })) {
               -Adopt $(if ($Ledger.Migrating -and -not $guardSet.Count) { @($vals.Keys) } else { @() }) -Get $ToolDocGet -Set $ToolDocSet -Remove $ToolDocRemove `
               -Where "자동 승인 · $($r.Label)" -Speak
     $sv = Save-ToolDoc $ToolDoc
-    if ($sv.Did -cne 'same' -and $sv.Did -cne 'written') {
+    if ($sv.Did -cne 'same' -and $sv.Did -cne 'written' -and $sv.Did -cne 'unlinked') {
       Set-LedgerSlice $Ledger @('tool') $at $snap
       Write-Host "  ! 자동 승인 · $($r.Label) — 이전 설치 값을 새 값으로 바꾸지 못함 ($($sv.Why)) · 변경하지 않음 ($($r.Path))" -ForegroundColor Yellow
     }
@@ -418,7 +418,7 @@ foreach ($at in $autoAts) {
     Write-Host "  ! 자동 승인 — 이전 설치가 설정한 값($(@($res.Unread) + @($res.Failed) -join ' · '))을 제거하지 못함$(if ($ToolDoc.Why) { " ($($ToolDoc.Why))" }) · 다음 설치에서 다시 확인 ($($where.Path))" -ForegroundColor Yellow
   }
   $sv = Save-ToolDoc $ToolDoc
-  if ($sv.Did -cne 'same' -and $sv.Did -cne 'written') {
+  if ($sv.Did -cne 'same' -and $sv.Did -cne 'written' -and $sv.Did -cne 'unlinked') {
     Set-LedgerSlice $Ledger @('tool') $at $snap
     Write-Host "  ! 자동 승인 — 이전 설치가 설정한 값을 제거하지 못함 ($($sv.Why)) · 변경하지 않음 ($($where.Path))" -ForegroundColor Yellow
   }
@@ -512,7 +512,7 @@ if ($sbxOn -or $sbxRows) {
            -Get $ToolDocGet -Set $ToolDocSet -Remove $ToolDocRemove -Label @{ sandbox = 'Codex 데스크탑 · 샌드박스 키' } -Where "$CodexCfg 의 [windows]" -Speak
   if ($res.Failed.Count) { Write-Host "  ! Codex 데스크탑 · 샌드박스 키 — 이전 설치 값을 고치지 못함 (그 줄의 형식이 설치기가 쓴 형식과 다름) · 변경하지 않음 ($CodexCfg)" -ForegroundColor Yellow }
   $sv = Save-ToolDoc $ToolDoc
-  if ($sv.Did -cne 'same' -and $sv.Did -cne 'written') {
+  if ($sv.Did -cne 'same' -and $sv.Did -cne 'written' -and $sv.Did -cne 'unlinked') {
     Set-LedgerSlice $Ledger @('tool') $sbxAt $snap
     Write-Host "  ! Codex 데스크탑 · 샌드박스 키 — 저장하지 못함 ($($sv.Why)) · 변경하지 않음 ($CodexCfg)" -ForegroundColor Yellow
   }

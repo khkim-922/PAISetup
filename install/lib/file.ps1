@@ -137,9 +137,10 @@ function Read-TextOf([byte[]]$Bytes) {
 # 설정 · 장부 · 기록 파일을 갈아 끼워 쓴다 — 설치기가 사람과 같이 쓰는 파일을 쓰는 손은 이것 하나다.
 # 받는 것 — 자리 · 새 바이트 · 원래 바이트(부르는 쪽이 읽어 둔 것 · 그때 파일이 없었으면 $null) · 끼우기 전에 곁 파일을 재는 손(`$Check` —
 #   곁 파일 자리를 받아 참이면 끼운다 · 안 주면 안 잰다).
-# 내는 것 — @{ Did; Why }. Did — same(원래와 같아 안 썼다) · written · raced(재는 사이 다른 프로그램이 고쳤거나 지었다 — 안 썼다) ·
+# 내는 것 — @{ Did; Why }. Did — same(원래와 같아 안 썼다) · written · unlinked(썼다 — 그 파일이 다른 사용자 프로필에만 남은 이름과 하드 링크라 링크를 풀었다 ·
+#   Why 가 그 이름들을 댄다 · 노란 줄은 여기서 낸다 · 부르는 쪽은 written 으로 다룬다) · raced(재는 사이 다른 프로그램이 고쳤거나 지었다 — 안 썼다) ·
 #   overrun(썼는데 되읽으니 다른 글이다 — 그 사이 다른 프로그램이 썼다 · 그 글을 둔다) · refused(`$Check` 가 거절했다 — 안 썼다) ·
-#   linked(그 자리가 링크다 — 안 썼다) · left(못 썼다 — Why 가 까닭과 원래 파일을 되돌렸나를 든다). 화면 줄은 부르는 쪽이 든다 — 못 지운
+#   linked(그 자리가 링크다 — 안 썼다) · left(못 썼다 — Why 가 까닭과 원래 파일을 되돌렸나를 든다). 화면 줄은 부르는 쪽이 든다 — unlinked 와 못 지운
 #   임시 사본 줄만 여기서 낸다. linked 는 노란 줄이다 — 사람이 둔 꼴이라 실패가 아니고, 그 자리는 그 사람이 손으로 맞춘다.
 # · 곁 파일(`<자리>.paisetup-<무작위>.new`)에 다 쓴 뒤 `File.Replace` 로 끼우고 원래 파일은 곁 사본(`….old`)으로 받는다 — 쓰다 멎어도
 #   반쪽 파일이 제자리에 안 남는다. 원래 파일이 없던 판은 그 자리가 아직 비었을 때만 옮겨 놓는다
@@ -150,6 +151,8 @@ function Read-TextOf([byte[]]$Bytes) {
 # · 링크는 안 건드린다(linked) — 재분석 지점(심볼릭 링크 · 정션)은 갈아 끼우면 링크가 끊기고, 하드 링크는 갈아 끼우면 다른 이름이 기존 글을 든 채
 #   갈라진다(어느 쪽이든 말없이). `Set-CodexSandboxKey` 와 같은 자다 — 링크 자리는 그 사람이 손으로 맞춘다. 하드 링크는 파워셸이 그 파일에
 #   붙이는 `LinkType`(이름이 둘 이상이면 HardLink)으로 가린다
+# · 하드 링크의 다른 이름이 전부 이 사용자의 프로필(`$env:USERPROFILE`) 밖이면 프로필을 옮기고 남은 흔적이라, 말하고 갈라 쓴다(unlinked) — 그 이름들은
+#   옛 글을 그대로 들고 이 자리만 새 파일이 된다. 하나라도 프로필 안이거나 이름을 못 읽으면 사람이 둔 링크라 linked 다
 # ⚠ **곁 사본 자리를 꼭 준다** — 안 주면 끼우기가 중간에 질 때(ERROR_UNABLE_TO_MOVE_REPLACEMENT) 원래 파일이 사라진다.
 # ⚠ **원래 바이트는 메서드의 반환을 바로 받아 넘긴다** — `$x = if (…) { [IO.File]::ReadAllBytes(…) }` 처럼 파이프를 지나면 바이트 목록이
 #   풀려 빈 파일은 $null(「없던 파일」)이 되고 나머지는 글자 목록이 된다.
@@ -159,11 +162,26 @@ function Write-FileSafely([string]$Path, [byte[]]$New, $Old, [scriptblock]$Check
   if ($null -ne $oldB64 -and $oldB64 -ceq $newB64) { return @{ Did = 'same' } }
   $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
   if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return @{ Did = 'linked'; Why = '그 위치가 링크(재분석 지점)라 저장하지 않음 — 덮어쓰면 링크가 끊어짐' } }
-  if ($item -and -not $item.PSIsContainer -and [string]$item.LinkType -ceq 'HardLink') { return @{ Did = 'linked'; Why = '그 파일이 하드 링크라 저장하지 않음 — 덮어쓰면 다른 이름의 파일과 분리됨' } }
+  $splitFrom = @()
+  if ($item -and -not $item.PSIsContainer -and [string]$item.LinkType -ceq 'HardLink') {
+    # 다른 이름이 전부 이 사용자의 프로필 밖이면(프로필을 옮기고 남은 흔적) 갈라 쓴다 — 그 이름들은 옛 글을 그대로 든다. 하나라도 프로필 안이거나
+    #   이름을 못 읽으면 사람이 둔 링크로 보고 안 쓴다. `fsutil` 은 드라이브 글자 없이 같은 볼륨의 경로를 낸다
+    $fullPath = [IO.Path]::GetFullPath($Path)
+    $hereName = Split-Path $fullPath -NoQualifier
+    $profName = (Split-Path ([IO.Path]::GetFullPath($env:USERPROFILE)) -NoQualifier).TrimEnd('\') + '\'
+    $listed = $null
+    try { $listed = @(& fsutil hardlink list $fullPath 2>$null | ForEach-Object { "$_".Trim() } | Where-Object { $_ }); if ($LASTEXITCODE -ne 0) { $listed = $null } } catch { $listed = $null }
+    if ($null -ne $listed -and -not @($listed | Where-Object { $_ -match '[?\uFFFD]' -or -not $_.StartsWith('\') }).Count) {
+      $others = @($listed | Where-Object { $_ -ine $hereName })
+      if ($others.Count -and -not @($others | Where-Object { ($_.TrimEnd('\') + '\').StartsWith($profName, [StringComparison]::OrdinalIgnoreCase) }).Count) { $splitFrom = $others }
+    }
+    if (-not $splitFrom.Count) { return @{ Did = 'linked'; Why = '그 파일이 하드 링크라 저장하지 않음 — 덮어쓰면 다른 이름의 파일과 분리됨' } }
+  }
   if ($item -and $item.PSIsContainer) { return @{ Did = 'left'; Why = '그 위치가 폴더임' } }
   $tag = "$Path.paisetup-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
   $side = "$tag.new"; $bak = "$tag.old"
   $out = @{ Did = 'written' }
+  if ($splitFrom.Count) { $out = @{ Did = 'unlinked'; Why = "하드 링크를 풀고 저장함 — 다른 이름($($splitFrom -join ' · '))은 옛 내용 그대로" } }
   try {
     New-Item -ItemType Directory -Path (Split-Path $Path -Parent) -Force | Out-Null
     [IO.File]::WriteAllBytes($side, $New)
@@ -205,6 +223,7 @@ function Write-FileSafely([string]$Path, [byte[]]$New, $Old, [scriptblock]$Check
       if (Test-Path -LiteralPath $f) { Write-Host "  ! 임시 사본이 남아 있음 — 원본 내용이 그대로 들어 있으니 직접 지우세요: $f" -ForegroundColor Yellow }
     }
   }
+  if ($out.Did -ceq 'unlinked') { Write-Host "  ! $Path — $($out.Why)" -ForegroundColor Yellow }
   return $out
 }
 

@@ -233,7 +233,7 @@ if ($useGateway -and $DistEnvFile -ne $EnvFile -and $distKey -and $plantedKey -a
     $distNew = [regex]::Replace($distText, '(?m)^(\s*ANTHROPIC_AUTH_TOKEN\s*=)[^\r\n]*', { param($m) $m.Groups[1].Value + $plantedKey })
     $distBytes = [byte[]](@($(if ($hasBom) { (New-Object Text.UTF8Encoding($true)).GetPreamble() })) + @((New-Object Text.UTF8Encoding($false)).GetBytes($distNew)))
     $distWrote = Write-FileSafely $DistEnvFile $distBytes $distOld
-    if ($distWrote.Did -ceq 'written') {
+    if ($distWrote.Did -ceq 'written' -or $distWrote.Did -ceq 'unlinked') {
       Write-Host '  ANTHROPIC_AUTH_TOKEN — 설치 폴더의 install.env 키도 새 키로 바꿈 (자동 실행이 이전 키를 다시 설정하지 않게)' -ForegroundColor Cyan
     } elseif ($distWrote.Did -cne 'same') {
       throw $distWrote.Why

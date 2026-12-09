@@ -47,7 +47,7 @@ function Set-CodexSandboxKey([string]$Path) {
   }
   if (-not (Test-Path -LiteralPath $Path)) {
     $w = Write-FileSafely $Path ($utf8.GetBytes($block)) $null
-    if ($w.Did -ceq 'written') { return @{ Did = 'made' } }
+    if ($w.Did -ceq 'written' -or $w.Did -ceq 'unlinked') { return @{ Did = 'made' } }
     if ($w.Did -ceq 'overrun') { return @{ Did = 'left'; Why = '지은 파일을 되읽으니 그 두 줄이 아니다' } }
     return @{ Did = 'left'; Why = $w.Why }
   }
@@ -86,7 +86,7 @@ function Set-CodexSandboxKey([string]$Path) {
   }
   # 재는 사이 다른 프로그램(Codex CLI · 확장)이 고쳤으면 안 끼우고(left), 끼운 뒤 되읽은 글이 다르면 그 글을 둔다(raced)
   $w = Write-FileSafely $Path $new $old
-  if ($w.Did -ceq 'written') { return @{ Did = 'added' } }
+  if ($w.Did -ceq 'written' -or $w.Did -ceq 'unlinked') { return @{ Did = 'added' } }
   if ($w.Did -ceq 'overrun') { return @{ Did = 'raced'; Why = $w.Why } }
   return @{ Did = 'left'; Why = $w.Why }
 }
