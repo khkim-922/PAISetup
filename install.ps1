@@ -1992,7 +1992,9 @@ if ($null -ne $wantAutoRun) {
     try {
       $gateText = Read-AutoRunTemplate 'gate.ps1'
       $autoGate = Join-Path $setupRoot $AutoRunGate
-      [IO.File]::WriteAllText($autoGate, $gateText.Replace('@@MARKER@@', $AutoRunNightMarker).Replace('@@TASK@@', $AutoRunNightTaskName),
+      [IO.File]::WriteAllText($autoGate, $gateText.Replace('@@MARKER@@', $AutoRunNightMarker).Replace('@@TASK@@', $AutoRunNightTaskName).
+                                Replace('@@PENDING@@', $DataMovePendingLeaf).Replace('@@HELD@@', $DataTasksOffLeaf).
+                                Replace('@@TASKPATH@@', $SecretaryTaskPath).Replace('@@CLOCK@@', $ClockTaskLeaf),
                               [System.Text.Encoding]::UTF8)
       $gateOk = $true
     } catch {
