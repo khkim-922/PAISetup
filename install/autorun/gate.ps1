@@ -25,7 +25,11 @@ if (-not $Night) {
   $env:PAISETUP_AUTORUN_VIEWER = '1'
   & $psExe -NoProfile -ExecutionPolicy Bypass -File $body
   $rc = $LASTEXITCODE
-  $left = @(Read-Held)
+  # 다른 설치가 돌고 있으면(부팅 뒤 놓친 밤 회차가 몇 초 먼저 섰다 — 몸통은 그래서 물러났다) 기록을 그 설치에 남긴다 — 그 설치의 데이터 자리
+  #   걸음이 옮긴 뒤 켠다. 여기서 켜면 옮기는 도중에 보고가 떠 옛 자리를 쓴다.
+  $others = @(Get-CimInstance Win32_Process -Property ProcessId, CommandLine -ErrorAction SilentlyContinue |
+              Where-Object { $_.ProcessId -ne $PID -and "$($_.CommandLine)" -match '(?i)\\(install|autorun|deploy)\.ps1' })
+  $left = if ($others.Count) { @() } else { @(Read-Held) }
   if ($left.Count) {
     $all = $true
     foreach ($n in $left) { if (-not (Enable-ScheduledTask -TaskPath $tasks -TaskName $n -ErrorAction SilentlyContinue)) { $all = $false } }

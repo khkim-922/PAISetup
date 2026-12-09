@@ -126,14 +126,27 @@ function Set-SecretaryTaskOn([string]$Name, [bool]$On) {
 # 작업 하나를 지금 한 판 돌린다 — 못 하면 던진다.
 function Start-SecretaryTask([string]$Name) { Start-ScheduledTask -TaskPath $SecretaryTaskPath -TaskName $Name -ErrorAction Stop }
 
-# 붙잡은 작업의 기록 — 이름들(없으면 빈 목록).
-function Read-HeldTasks { @(Get-Content -LiteralPath (Join-Path $RecordRoot $DataTasksOffLeaf) -ErrorAction SilentlyContinue | Where-Object { "$_".Trim() }) }
+# 붙잡은 작업의 기록 — 이름들(없으면 빈 목록). 뿌리 아래에 남은 기록(그 자리에 기록을 두던 판이 옮기다 꺼졌다)은 이 기록에 합치고 걷는다 —
+#   안 읽으면 그 작업이 꺼진 채 남아 아침 보고가 멎는다.
+function Read-HeldTasks {
+  $here = Join-Path $RecordRoot $DataTasksOffLeaf
+  $atRoot = [IO.Path]::Combine($DataRootDrive, $DataRootLeaf, $DataTasksOffLeaf)
+  if (Test-Path -LiteralPath $atRoot) {
+    try {
+      Add-HeldTasks @(Get-Content -LiteralPath $atRoot -ErrorAction Stop)
+      Remove-Item -LiteralPath $atRoot -Force -ErrorAction Stop
+    } catch { }
+  }
+  @(Get-Content -LiteralPath $here -ErrorAction SilentlyContinue | Where-Object { "$_".Trim() })
+}
 
 # 붙잡은 작업의 기록에 이름을 더한다 — 있던 이름과 합쳐 쓴다. 못 쓰면 던진다.
 function Add-HeldTasks([string[]]$Names) {
-  $all = @(@(Read-HeldTasks) + @($Names) | Where-Object { $_ } | Select-Object -Unique)
+  $here = Join-Path $RecordRoot $DataTasksOffLeaf
+  $had = @(Get-Content -LiteralPath $here -ErrorAction SilentlyContinue)
+  $all = @(@($had) + @($Names) | Where-Object { "$_".Trim() } | Select-Object -Unique)
   New-Item -ItemType Directory -Path $RecordRoot -Force -ErrorAction Stop | Out-Null
-  [IO.File]::WriteAllLines((Join-Path $RecordRoot $DataTasksOffLeaf), [string[]]$all)
+  [IO.File]::WriteAllLines($here, [string[]]$all)
 }
 
 # 시계를 새 자리로 다시 건다 — 그 홈의 `clock.py register --dir <새 자리>`. 보고 시각표는 사용자 폴더에 있어 `--at` 없이 부르면 그대로다.
@@ -282,8 +295,12 @@ function Compare-DataReads($Before, $After, $Places) {
 #   받는 것: 자리 표(`Get-DataPlaces`) · 뿌리. 내는 것: 뿌리를 심었나. 물러난 판은 노란 줄, 진 판은 빨간 줄과 `$Fails` 다.
 function Move-DataRoot($Places, [string]$Root) {
   $wait = { param($why) Write-Host "  데이터 자리 — 이번에는 옮기지 않음: $why · 지금 자리 그대로이고 다음 설치(로그온 · 밤 자동 실행)가 다시 옮김" -ForegroundColor Yellow }
-  # 쓰는 중이라 물러난 판 — 표지를 남겨 다음 로그온 문지기가 일일 보고가 뜨기 전에 비서 작업을 붙잡게 한다
-  $busyWait = { param($why) Set-Content -LiteralPath (Join-Path $RecordRoot $DataMovePendingLeaf) -Value $why -Encoding UTF8 -ErrorAction SilentlyContinue; & $wait "$why · 다음 로그온에 일일 보고보다 먼저 옮김" }
+  # 쓰는 중이라 물러난 판 — 표지를 남겨 다음 로그온 문지기가 일일 보고가 뜨기 전에 비서 작업을 붙잡게 한다. 문지기는 자동 실행을 켠 PC 에만
+  #   있다(로그온 작업) — 없으면 쓰는 것을 닫고 설치를 다시 누르라고 말한다.
+  $busyWait = { param($why)
+    Set-Content -LiteralPath (Join-Path $RecordRoot $DataMovePendingLeaf) -Value $why -Encoding UTF8 -ErrorAction SilentlyContinue
+    $gate = Get-ScheduledTask -TaskName $AutoRunTaskName -ErrorAction SilentlyContinue
+    & $wait "$why · $(if ($gate) { '다음 로그온에 일일 보고보다 먼저 옮김' } else { '그 프로그램을 닫고 설치를 다시 누르면 옮김' })" }
   $moving = @($Places | Where-Object { $_.State -eq 'move' })
   $py = Measure-Runs 'python' '--version'
   if ($py -eq 'unmeasured') { & $wait "python 이 도는지 확인하지 못함 — 옮긴 뒤 스킬로 읽어 볼 수 없음"; return $false }
@@ -372,7 +389,8 @@ function Join-EmptyPlaces($Places) {
 #   옛 자리와 새 자리에 다 데이터가 있는 자리가 있으면 아무것도 안 옮기고 그 자리를 댄다. 옛 데이터가 없는 자리에는 이음만 세우고, 옮길 것이
 #   없으면 뿌리만 심는다. 어느 갈래로 끝나든 붙잡은 비서 작업(옮기느라 끈 것 · 로그온 문지기가 붙잡은 것 · 옮기다 꺼진 지난 판이 남긴 것)을
 #   끝에 다시 켜고 일일 보고를 한 판 돌린다(`Resume-HeldTasks`). 물러난 표지는 판마다 걷고, 쓰는 중이라 물러난 판만 다시 쓴다.
-#   받는 것 — `$RecordRoot`(설치기 기록 폴더 — 붙잡은 작업의 기록 · 물러난 표지가 산다) · 위 `Move-DataRoot` 가 받는 것.
+#   받는 것 — `$RecordRoot`(설치기 기록 폴더 — 붙잡은 작업의 기록 · 물러난 표지가 산다) · `$AutoRunTaskName`(물러난 판의 말을 가른다) · 위
+#   `Move-DataRoot` 가 받는 것.
 #   걷어내기에서는 안 돈다 — 옮긴 데이터 · 이음 · 뿌리 값은 사람의 데이터와 그 자리라 남긴다.
 function Sync-DataRoot {
   if ($Uninstalling) { return }
