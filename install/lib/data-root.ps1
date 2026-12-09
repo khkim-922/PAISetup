@@ -26,7 +26,7 @@ $DataMovePendingLeaf = '.paisetup-data-pending'
 $LedgerEntry       = 'bi-matrix-data\scripts\bim.py'
 # 데이터 자리를 쓰는 스킬 — 이 스킬의 스크립트를 명령줄에 든 프로세스가 돌면 옮기지 않는다
 $DataSkillDirs     = @('bi-matrix-data', 'mailbox-scan', 'mailbox-tidy', 'mailbox-work', 'daily-brief', 'company-work',
-                       'ep-login', 'company-mail', 'company-regulation', 'company-board')
+                       'ep-login', 'company-mail', 'company-regulation', 'company-board', 'company-ecm', 'drm-office-read')
 
 # 옮길 자리 — 이름(뿌리 아래 폴더 — 스킬이 읽는 이름) · 옛 자리 · 그 스킬의 자리를 사람이 따로 정하는 환경 변수(서 있으면 그 자리는 안
 #   옮긴다). 지난 판이 이름만 바꾸고 멎었으면(옛 자리가 없고 옛 사본만 있다) 먼저 옛 이름으로 되돌린다. 내는 것: 자리마다 `New` ·
@@ -38,7 +38,9 @@ function Get-DataPlaces([string]$Root) {
                    @{ Name = 'ep-login';           Old = (Join-Path $lad 'ep-login');           Own = '' },
                    @{ Name = 'company-mail';       Old = (Join-Path $up '.company-mail');       Own = 'MAIL_ORG_CACHE_DIR' },
                    @{ Name = 'company-regulation'; Old = (Join-Path $up '.company-regulation'); Own = 'REGULATION_INDEX_DIR' },
-                   @{ Name = 'company-board';      Old = (Join-Path $up '.company-board');      Own = '' })) {
+                   @{ Name = 'company-board';      Old = (Join-Path $up '.company-board');      Own = '' },
+                   @{ Name = 'company-ecm';        Old = (Join-Path $up '.company-ecm-text');   Own = 'ECM_TEXT_DIR' },
+                   @{ Name = 'drm-office-read';    Old = (Join-Path $up '.drm-read-text');      Own = 'DRM_READ_TEXT_DIR' })) {
     $p.New = [IO.Path]::Combine($Root, $p.Name)
     $p.Moving = $p.Old + $DataMovingTail
     if (-not (Test-Path -LiteralPath $p.Old) -and (Test-Path -LiteralPath $p.Moving)) {
