@@ -50,7 +50,7 @@ def main(argv: list[str]) -> int:
     finger = ecm.FINGERS[args.command]
     if not finger.session:
         return ecm.run(args)
-    ep = ecm.ep_session
+    ep = importlib.import_module("ep_session")   # ecm 이 sys.path 에 세운 형제 ep-login 의 그 모듈이다
     if ecm.uses_agent(finger, args):
         missing, word = ordinary_said(ep)
         if word:

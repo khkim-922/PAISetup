@@ -3,8 +3,8 @@
     멈추며, 남은 탭이 없을 때만 앱을 끈다.
 
     부르는 꼴:
-        powershell -NoProfile -ExecutionPolicy Bypass -File close_acrobat.ps1 -Peek [-ProcessNames AcroRd32,Acrobat]
-        powershell -NoProfile -ExecutionPolicy Bypass -File close_acrobat.ps1 -Path <받은 파일> -Names "<탭>|<탭>…"
+        powershell -NoProfile -File close_acrobat.ps1 -Peek [-ProcessNames AcroRd32,Acrobat]
+        powershell -NoProfile -File close_acrobat.ps1 -Path <받은 파일> -Names "<탭>|<탭>…"
             -Instance <PID>:<시작 시각> [-Before "<PID>:<시작 시각>|<탭 자리들>|<앞 제목>"] [-WaitSeconds 30] [-ProcessNames AcroRd32,Acrobat]
 
     탭 하나는 「제목<TAB>탭 자리」로 가리킨다 — 제목은 창 제목의 앞 탭 자리(Reader 는 pdf 에 문서 제목이 있으면 파일 이름 대신 그것을

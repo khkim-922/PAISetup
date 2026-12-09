@@ -3,7 +3,7 @@
     (편집의 고침은 change_doc.ps1 이 앞서 저장한다).
 
     부르는 꼴:
-        powershell -NoProfile -ExecutionPolicy Bypass -File close_view.ps1 -Path <받은 파일> -App Word|Excel|PPT [-WaitSeconds 30]
+        powershell -NoProfile -File close_view.ps1 -Path <받은 파일> -App Word|Excel|PPT [-WaitSeconds 30]
             [-RequireClean]
 
     내는 것: 표준 출력에 JSON 한 줄({"found":…,"closed":…,"quit":…,"left":…,"others":[…]}). ``left`` 는 닫은 뒤 그 앱에 남은 사람의

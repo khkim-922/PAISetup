@@ -14,6 +14,7 @@ python -X utf8 -I "<이 스킬>/scripts/directory.py" find …     # 출처 · �
 
 # 흔한 걸음 — 이대로 친다(<…> 만 채운다)
 python -X utf8 -I "<이 스킬>/scripts/directory.py" find --name "<이름>" --out "<임시 폴더>"   # 한 사람 · 여럿(「김철수 · 이영희」 그대로)
+python -X utf8 -I "<이 스킬>/scripts/directory.py" find --me --out "<임시 폴더>"   # 나(「나에게 보내 줘」) — 내 부서 사람들은 --my-dept
 python -X utf8 -I "<이 스킬>/scripts/directory.py" find --dept "<부서>" --grade "<직급>" --out "<임시 폴더>"   # 부서에서 거른 사람들(산하 전체는 --sub)
 python -X utf8 -I "<이 스킬>/scripts/directory.py" find --boss-of "<이름>" --out "<임시 폴더>"   # 그 사람의 윗사람
 python -X utf8 -I "<이 스킬>/scripts/directory.py" find --last <메일 unid> --out "<임시 폴더>"   # 지난 메일의 받는 사람(「지난번과 같이」 · 「이 메일 받은 사람들로」)

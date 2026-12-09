@@ -15,6 +15,8 @@ description: "사내 전자결재(IAMS)에서 결재할 문서 · 올린 결재 
 
 ```bash
 python -X utf8 -I "<이 스킬>/scripts/approval.py" <forms | form | box | read | leaves | open | preview | save | discard> …   # 인자 · 지도는 --help
+python -X utf8 -I "<이 스킬>/scripts/approval.py" box todo                     # 결재할 것
+python -X utf8 -I "<이 스킬>/scripts/approval.py" box sent                     # 내가 올린 결재 — 진행 중 · 끝난 것 sent-done · 반려 · 취소 sent-stopped
 ```
 
 ## 읽는다

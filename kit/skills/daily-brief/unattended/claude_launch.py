@@ -9,6 +9,7 @@ claude 찾기 · 환경 손질 · 떼어 띄우는 인자는 claude 띄우기 �
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import subprocess
@@ -51,13 +52,23 @@ def places(hand: pathlib.Path | None, folder: pathlib.Path) -> dict[str, pathlib
     return got
 
 
+def shown_head(skill: pathlib.Path) -> str:
+    """감긴 문서를 읽는 스킬이 내준 부르는 머리(`DRM_VALUES` 의 `call`) — 모델이 그 스킬 글대로 칠 꼴이라 열린 명령도 그 꼴이다. 못 읽으면 빈 글자(그 명령을 안 연다)."""
+    try:
+        head = json.loads((skill / pathlib.Path(*C.DRM_VALUES)).read_text(encoding="utf-8-sig")).get("call")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return " ".join(head) if isinstance(head, list) and all(isinstance(w, str) for w in head) else ""
+
+
 def commands(p: dict[str, pathlib.Path]) -> list[str]:
     """열린 명령 — 권한 규칙의 꼴(끝의 「 *」는 뒤에 인자가 온다). 경로는 「C:/…」 꼴로 따옴표에 싼다 — Git Bash 와 파이썬이 함께 읽는다."""
     def run(script: pathlib.Path) -> str:
         """그 스크립트를 부르는 열린 명령의 머리."""
         return f'python -X utf8 -I "{script.as_posix()}"'
     got = [f"{run(p[name])} {r}" for name, reads in READS if name in p for r in reads]
-    got += [f'{C.POWERSHELL_FILE} "{p["drm"].as_posix()}" *'] if "drm" in p else []
+    head = shown_head(p["drm_skill"]) if "drm" in p else ""
+    got += [f'{head} "{p["drm"].as_posix()}" *'] if head else []
     got += [f"{run(p['reader'])} *", f'{run(p["window"])} --dir "{p["home"].as_posix()}" *', f"{run(p['work_writer'])} *",
             f'{run(p["ticks"])} --dir "{p["home"].as_posix()}"']
     return got

@@ -1,6 +1,6 @@
 ﻿# DRM 감긴 문서에서 글자를 뽑는다 — Fasoo 에이전트가 도는 PC 의 오피스를 태워서.
 #
-#     powershell -NoProfile -ExecutionPolicy Bypass -File read-drm.ps1 -Path <파일 · 폴더>… [-OutDir <폴더>] [-Preview N] [-NoKeep] [-EcmGated]
+#     powershell -NoProfile -File read-drm.ps1 -Path <파일 · 폴더>… [-OutDir <폴더>] [-Preview N] [-NoKeep] [-EcmGated]
 #         [-Sheets "<시트>/<시트>"] [-Range "<시트>!<A1 주소>/…"] [-Slides "<장>,<장>"] [-Pages "<쪽>,<쪽>"] [-Tables "<표>,<표>"] [-MaxCells N] [-Outline]
 #         [-Ocr] [-Plain]
 #     read-drm.ps1 --help   — 이 머리를 내고 아무것도 안 연다(종료 0). 경로 자리의 모르는 깃발(--x · -x 꼴의 없는 경로)은 아무것도 안 읽고 1

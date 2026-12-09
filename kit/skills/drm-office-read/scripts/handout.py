@@ -9,7 +9,7 @@
 아래 표를 재는 훑기가 못 읽어 표 밖에 적는다). DRM 길잡이 훅은 ``SKILL.md`` ·
 ``read-drm.ps1`` · ``office-read.ps1`` 이 다 있는가로 이 스킬이 깔렸나를 가려 그 세 이름도 약속이다. 함수마다의 계약은 그 함수 머리가 든다.
 
-``handler.json`` 의 ``handler`` 는 확장자(소문자 · 점 붙임) → 그 확장자를 여는 앱(``Word`` · ``Excel`` · ``PPT``)이다. 읽는 부품이 이
+``handler.json`` 의 ``call`` 은 모델 · 사람이 칠 이 스킬 명령의 머리(낱말 목록 — 뒤에 스크립트 경로가 온다)다. 실행 정책을 넘는 깃발은 자동 모드 분류기가 보안 약화로 막아 안 싣는다. ``handler`` 는 확장자(소문자 · 점 붙임) → 그 확장자를 여는 앱(``Word`` · ``Excel`` · ``PPT``)이다. 읽는 부품이 이
 값을 실어 제 표로 쓰고, 다른 쪽은 열쇠(읽는 손이 받는 확장자)를 읽는다 — 문서함 손은 앱이 ``PPT`` 인가로 그림 뜨기 명령(장 찍기 · 쪽
 그림)을 고른다. ``places.json`` 의 ``ecm_docs_root`` 는 문서함 에이전트가 받은
 파일을 두는 자리다(환경변수 ``ECM_DOCS_ROOT`` 가 없을 때) — 읽는 쪽은 모두 같은 차례로 읽고, 환경변수가 없는데 이 파일을 못 읽으면
@@ -25,7 +25,7 @@
 """
 
 HANDED_OUT = {
-    "handler.json": ("handler",),
+    "handler.json": ("handler", "call"),
     "places.json": ("ecm_docs_root",),
     "answer.json": ("unreadable_head", "plain_ext", "scan_shot_name", "outline_head", "text_format", "text_ext", "kept_split",
                     "plain_page_tag"),

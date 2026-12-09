@@ -21,7 +21,7 @@ HANDED_OUT = {
                       "people_mails", "people_of", "pick_start", "print_answer", "refuse_end", "refuse_foreign", "refuse_missing", "refuse_not_yet", "size",
                       "split_addresses", "stamp", "stamp_of", "text_file", "text_lines", "today_word", "utf8_out", "weekday_help", "when_help",
                       "word_answer", "Person.label"),
-    "ep_session.py": ("AppError", "AppSession", "DOMINO_SERVER", "ECM_HANDOFF", "ECM_MAIN_PAGE", "ECM_URL", "NoNode",
+    "ep_session.py": ("AppError", "AppSession", "DOMINO_SERVER", "ECM_MAIN_PAGE", "ECM_URL", "NoNode",
                       "NoSession", "NotOpened", "OPENED_IN_ORDINARY", "OPENED_IN_SESSION", "ORDINARY_MISSING", "ORDINARY_STOOD", "OUT_BYTES", "PLAIN_UA", "Redirected", "Refusals", "SSO_FIELDS", "SSO_HANDOVER", "SSO_PAGES", "SessionExpired",
                       "SessionMissing", "TimedOut", "URI_COMPONENT_SAFE", "app_answer", "charset_of", "known_file", "load_jar", "open_for_person", "opener", "ordinary_login", "run_hand", "session_first", "session_path", "body_text", "squash", "sso_fields"),
     "data_root.py": ("data_home",),

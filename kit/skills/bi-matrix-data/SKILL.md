@@ -28,11 +28,14 @@ B="<이 스킬>/scripts/bim.py"
    python -X utf8 -I "$B" fetch pl_center --from 2021-01 --to 2026-11
    ```
 
+   여러 해 · 몇십 달을 받는 판은 처음부터 배경으로 띄우고 `--long` 을 붙인다 — 안 붙이면 손이 어림만 내고 멈춰 같은 부름을 한 번 더 한다.
+
 3. **고른다** — `query` 로 원장에서 고른다. 표 이름은 원장 이름, 달은 `_month`(`YYYYMM`)다. 목록에 「기간 없음」인 원장은 받은 때와
    상관없이 `_month='000000'` 한 칸이다. 달 차례가 필요하면 `ORDER BY _month` 를 단다
 
    ```bash
    python -X utf8 -I "$B" query "SELECT 손익센터, SUM(값필드값) FROM pl_center WHERE _month='202605' GROUP BY 1"
+   python -X utf8 -I "$B" query "SELECT * FROM pl_center WHERE _month >= '202501'" --out "<파일>.csv"   # 표를 파일로 — 메일 첨부 · 엑셀
    ```
 
 사용자가 감사 · 수정으로 지난 달의 값이 바뀌었다고 하면 그 기간을 `fetch … --check` 로 다시 부른다 — 손은 확정된 달을 스스로 다시 묻지 않는다.

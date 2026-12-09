@@ -121,7 +121,7 @@ ECM_SKILL = "company-ecm"                # 문서함 손 — 같은 스킬 뿌�
 ECM_SCRIPT = ("scripts", "company_ecm.py")
 DRM_SKILL = "drm-office-read"            # 감긴 문서를 읽는 손 — 같은 스킬 뿌리에 선다. 메일에 바로 붙은 감긴 첨부를 읽는다
 DRM_SCRIPT = ("scripts", "read-drm.ps1")
-POWERSHELL_FILE = "powershell -NoProfile -ExecutionPolicy Bypass -File"   # 그 손을 부르는 머리 — 그 스킬 SKILL.md 의 꼴 그대로
+DRM_VALUES = ("scripts", "handler.json")   # 그 스킬이 내준 값 파일 — 열쇠 `call` 이 그 손을 부르는 머리(모델이 스킬 글대로 칠 꼴)다
 CLAUDE_NAMES = ("claude.exe", "claude")  # PATH 에서 찾는 차례 — 네이티브 판이 먼저, 없으면 npm 판의 claude.cmd(PATHEXT 가 붙인다)
 CLAUDE_TOOLS = "Bash,Read,Glob,Grep"     # 사람 없는 실행에 남기는 기본 도구 — 쓰기 · 고치기 · 웹 · 스킬 · 하위 에이전트 · PowerShell 은 아예 없다.
                                          # 업무 파일은 아래 쓰는 손(열린 명령)으로만 쓴다 — 파일 도구를 주면 그 손의 절 지킴을 건너뛴다
@@ -198,7 +198,7 @@ BRIEF_DENY = ("Bash(*mail.py* draft *)", "Bash(*mail.py*send-draft*)", "Bash(*ma
               "Bash(gh *)", "Bash(git *)", "Bash(curl *)", "Bash(wget *)", "Bash(node *)", "Bash(npx *)",
               "Bash(powershell*-c *)", "Bash(powershell*-Command*)", "Bash(powershell*-EncodedCommand*)", "Bash(powershell*-enc *)",
               "Bash(powershell*-ec *)", "Bash(pwsh*)", "Bash(cmd*)", "Bash(claude*)", "Bash(schtasks*)", "mcp__*")
-# ⚠ PowerShell 은 통째로 막지 않는다 — 막는 줄은 여는 줄보다 앞서, 통째로 막으면 열린 감긴 문서 읽기(POWERSHELL_FILE … read-drm.ps1)까지
+# ⚠ PowerShell 은 통째로 막지 않는다 — 막는 줄은 여는 줄보다 앞서, 통째로 막으면 열린 감긴 문서 읽기(그 스킬이 내준 머리 … read-drm.ps1)까지
 #   막힌다. 아무 글이나 돌리는 꼴(-Command 와 그 줄임)만 막는다
 
 # 작업 스케줄러가 시계 판 하나를 끊는 시한(분) — 판이 그 안에서 제 일을 다 맺게 판의 가장 긴 길(이메일 보고의 메일을 시작해도 되는 끝 · 메일 한 장 ·

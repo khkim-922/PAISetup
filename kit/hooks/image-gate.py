@@ -406,7 +406,7 @@ def whole_screen_note(path, size, vdir):
     see = os.path.join(vdir, '_see_window.ps1')
     return ('그림 문 — %s 는 이 PC 화면 전체와 같은 크기(%d×%d)다. 화면 합성본이라 **다른 창에 가려진 창은 안 '
             '찍히고**, 캡처를 막는 창(VDI 등)은 대체 그림으로 찍힌다 — 빈 자리는 「없다」가 아니라 「안 보였다」다. '
-            '특정 창을 보려면 창 손잡이로 찍는다(가려져도 찍힌다): powershell -NoProfile -ExecutionPolicy Bypass '
+            '특정 창을 보려면 창 손잡이로 찍는다(가려져도 찍힌다): powershell -NoProfile '
             '-File "%s" -Title "<창 제목 일부>"  (제목 목록은 -List)'
             % (os.path.basename(path), size[0], size[1], see))
 

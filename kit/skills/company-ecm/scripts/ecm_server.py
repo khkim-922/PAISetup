@@ -424,7 +424,7 @@ class Ecm:
             raise EcmError(f"판 이력의 답이 목록이 아니다: {str(rows)[:200]}")
         return [Version(str(r.get("MS_OBJECT_ID", "")), str(r.get("MS_VERSION_LABEL", "")), r.get("MS_IS_CURRENT") == "CURRENT",
                         str(r.get("MS_CREATOR_NAME", "")), str(r.get("MS_CREATOR_DEPT_NAME", "")),
-                        str(r.get("MS_CREATION_DATE", "")), str(r.get("MS_VERSION_DESC") or "").strip(),
+                        str(r.get("MS_CREATION_DATE", "")), urllib.parse.unquote(str(r.get("MS_VERSION_DESC") or "")).strip(),
                         str(r.get("MS_CONTENT_SIZE", ""))) for r in rows if isinstance(r, dict)]
 
     def security_log(self, object_id: str, doc_key: str = "") -> list[tuple[str, str, str, str]]:

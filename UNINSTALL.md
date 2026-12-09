@@ -185,7 +185,7 @@ Remove-Item -LiteralPath 'D:\paisetup-data' -Recurse -Force
 
 | `hooks` 의 이벤트 | 지울 줄 |
 |---|---|
-| `PreToolUse` | `image-gate` · `bash-backslash-deny` · `shell-slip` · `lane-resume` · 옛 판이 심은 `drm-guide` |
+| `PreToolUse` | `image-gate` · `shell-slip` · `lane-resume` · 옛 판이 심은 `drm-guide` |
 | `PostToolUse` | `utf8-bom` · `web-retry` |
 | `PostToolUseFailure` | `web-retry` · `drm-guide` |
 | `UserPromptSubmit` | `drm-guide` · `context-alert` · `stall-note` |

@@ -193,6 +193,7 @@ LOCK_WAIT = 15.0                       # 초 — 한 판은 1 초 안쪽이다. 
 #   물려주고, 이 값을 모르는 옛 손은 그냥 지나친다(모르는 인자는 옛 손의 argparse 를 죽인다)
 LOCK_WAIT_VAR = 'TOOL_HOMES_LOCK_WAIT'
 LOCK_POLL = 0.2
+RENAME_WAITS = (0.2, 0.5, 1.0, 2.0, 4.0)  # 초 — 방금 지은 폴더를 백신 · 색인이 잠깐 쥐어 이름 바꾸기가 WinError 5 로 지면 이만큼 쉬며 다시 한다
 STAGE = '.tool-homes-'                 # 바꿔 끼우기 전에 곁에 짓는 자리의 이름 머리 — 남은 것은 다음 sync 가 걷는다
 SKIP_DIRS = frozenset(['__pycache__'])
 RELAYED = 'TOOL_HOMES_RELAYED'         # 넘김의 표지(환경 변수 · 값은 넘긴 손의 자리) — 있으면 다시 고르지 않고 제가 놓는다
@@ -901,6 +902,18 @@ def sweep_stage(root, table):
                     pass
 
 
+def rename(src, dst):
+    """이름을 바꾼다 — 윈도에서 남이 잠깐 쥐어 PermissionError 로 지면 RENAME_WAITS 만큼 쉬며 다시 하고, 끝내 지면 그 오류를 낸다."""
+    for wait in RENAME_WAITS + (None,):
+        try:
+            os.rename(str(src), str(dst))
+            return
+        except PermissionError:
+            if wait is None:
+                raise
+            time.sleep(wait)
+
+
 def swap_in(dest, folder, files):
     """항목을 곁에 다 지은 뒤 바꿔 끼운다. 옛 것을 비키지 못하면 OSError — 옛 항목은 그대로다."""
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -919,13 +932,13 @@ def swap_in(dest, folder, files):
             shutil.copyfile(str(src), str(t))
         moved = False
         if os.path.lexists(str(dest)):
-            os.rename(str(dest), str(old))   # 윈도에서 안의 파일을 누가 열어 두었으면 여기서 막힌다
+            rename(dest, old)   # 윈도에서 안의 파일을 누가 열어 두었으면 여기서 막힌다
             moved = True
         try:
-            os.rename(str(new), str(dest))
+            rename(new, dest)
         except OSError:
             if moved:
-                os.rename(str(old), str(dest))
+                rename(old, dest)
             raise
     except BaseException:
         if new.exists():
@@ -939,7 +952,7 @@ def take_out(dest):
     """층의 항목을 걷는다 — 폴더는 먼저 이름을 비켜, 막히면 하나도 안 지운 채 OSError 를 낸다."""
     if dest.is_dir() and not is_link(dest):
         old = dest.parent / ('%s%s.%d.old' % (STAGE, dest.name, os.getpid()))
-        os.rename(str(dest), str(old))
+        rename(dest, old)
         shutil.rmtree(str(old), ignore_errors=True)
     else:
         dest.unlink()

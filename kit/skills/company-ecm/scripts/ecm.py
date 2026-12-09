@@ -95,7 +95,7 @@ from ecm_base import (ACCESS_OF_WORD, ACCESS_ROLES, ACROBAT, ACROBAT_CLOSE_SCRIP
     ASK_BEFORE_AI, AUDIENCE, AgentDown, AgentError, AlreadyIn, ArgsError, BOXES, CANCEL_FIND_WAIT, CANCEL_NEXT, CANCEL_WAIT, CHANGE_DONE, CHANGE_NOT_FOUND,
     CHANGE_REFUSED, CHANGE_SCRIPT, CHANGE_STOPPED, CHANGE_TIMEOUT, CHECK_ONLY_FLAG, CHECK_TIMEOUT, CHECKIN_ATTACH_TRIES, CHECKIN_REATTACH_WAIT, CHECKIN_SCRIPT, CHECKIN_WAIT,
     CLOSE_EXIT, CLOSE_SCRIPT, Cabinet, Classified, DATE_TEXT, DEFAULT_PERIOD, DEFAULT_PER_PAGE, DEFAULT_READER, Doc,
-    CAPTURE_PAGES, CAPTURE_SLIDES, NO_KEEP_FLAG, POWERSHELL_FILE, READER_APPS, EXITS, EXIT_ARGS, EXIT_CLASSIFIED, EXIT_DEFAULT_APP, EXIT_FAIL, EXIT_OK, EXIT_SESSION, EXIT_STALE, EcmError, FILE_TYPES,
+    CAPTURE_PAGES, CAPTURE_SLIDES, NO_KEEP_FLAG, POWERSHELL_SHOWN, READER_APPS, EXITS, EXIT_ARGS, EXIT_CLASSIFIED, EXIT_DEFAULT_APP, EXIT_FAIL, EXIT_OK, EXIT_SESSION, EXIT_STALE, EcmError, FILE_TYPES,
     FIND_ONLY_DESC, FOLDER_SEP, GATE_EDIT, GATE_RECEIVE, Grant, HISTORY_PER_PAGE, KEPT_SOURCE_WORD, KEPT_WHEN_WORD,
     NOT_HERE, OBJECT_ID, OFFICE_BY_EXT, OFFICE_OF_PROGID, Opened, Organ, PERIODS, POLL, Person, PUT_BACK_WINDOW,
     PropChange, PropertyPage, READER_GATE_FLAG, RebuildStopped, READER_SUFFIXES, READ_TIMEOUT, ReadError, ReadResult, Registered, SCREEN_NO_DUE, SEARCH_COMPANY,
@@ -1329,6 +1329,13 @@ def extract_text(path: pathlib.Path, *, reader: pathlib.Path | None = None, pick
         shutil.rmtree(out_dir, ignore_errors=True)
 
 
+# 받은 파일을 앱이 「권한 없음」으로 못 연 답의 낱말 — 파수 열람 권한은 이 로그온의 평소 Edge EP 로그인이 세우고, 그 로그인은 문서함 웹
+# 세션과 따로 풀린다. 한 번 선 로그인은 그 로그온에서 다시 안 묻는 문(company_ecm 의 ordinary_said)을 지나도 여기서 진다
+AGENT_DENIED = ("액세스 권한이 없습니다", "access denied", "Access is denied")
+AGENT_DENIED_NEXT = ("다음: 평소 EP 로그인이 풀렸을 수 있다 — 사람에게 알리고 평소 Edge 에서 EP 에 다시 로그인한 뒤 같은 명령을 한 번 더 돌린다. "
+                     "그래도 같은 말이면 그 문서의 열람 권한을 올린 이에게 묻게 한다")
+
+
 def reader_text_file(answer: HandAnswer, path: pathlib.Path, out_dir: pathlib.Path) -> tuple[pathlib.Path, str]:
     """읽는 손 한 판의 끝을 가려 (``out_dir`` 에 놓인 읽을 글 파일, 그 손의 한 줄)을 낸다 — 받는 꼴이 아니라는 줄이거나 글을 못 냈으면
     ``ReadError``."""
@@ -1339,6 +1346,8 @@ def reader_text_file(answer: HandAnswer, path: pathlib.Path, out_dir: pathlib.Pa
         raise ReadError(f"이 꼴({path.suffix})은 읽는 손이 글자로 뽑지 않는다 — 화면에서 보려면 open 으로 연다", stepped=True)
     if answer.code != 0 or not texts:
         why = summary or (lines[-1] if lines else answer.err[-300:])
+        if any(word in why for word in AGENT_DENIED):
+            raise ReadError(f"읽는 손이 글자를 못 냈다 — {why.rstrip('. ')}. {AGENT_DENIED_NEXT}", stepped=True)
         raise ReadError(f"읽는 손이 글자를 못 냈다 — {why or '까닭 없음'}")
     return texts[0], summary
 
@@ -1592,7 +1601,7 @@ def capture_command(path: pathlib.Path) -> str:
     깃발과 남기지 않기를 붙인다(읽는 손에 주는 까닭과 같다 — 그 스킬의 남긴 자리에 등급 문을 안 지나는 사본이 안 생기게). 덱은 찍을 장만
     비워 둔다 — 어느 장을 볼지는 부르는 쪽이 안다."""
     deck = READER_APPS.get(path.suffix.lower()) == "PPT"
-    return " ".join([*POWERSHELL_FILE, shlex.quote(str(CAPTURE_SLIDES if deck else CAPTURE_PAGES)), "-Path", shlex.quote(str(path)),
+    return " ".join([*POWERSHELL_SHOWN, shlex.quote(str(CAPTURE_SLIDES if deck else CAPTURE_PAGES)), "-Path", shlex.quote(str(path)),
                      *(("-Slides", '"<장>"') if deck else ()), NO_KEEP_FLAG, READER_GATE_FLAG])
 
 
@@ -1877,18 +1886,21 @@ def search_widen(query: SearchQuery) -> str:
     """0 건일 때 넓힐 다음 걸음 — 이 칸 · 이 범위로 못 찾았다는 뜻이지 그런 문서가 없다는 뜻이 아니다. 아직 안 쓴 넓히기만 든다."""
     steps = []
     words = query.title.split()
+    if query.title and query.scope == SEARCH_MINE:
+        # 기본 범위는 지금 부서 · 프로젝트 문서함(s_deptCabinets)뿐이다 — 내가 옛 부서 문서함에 올린 문서는 제목이 그대로여도 안 걸리고,
+        # 내 문서 목록(list)과 전사 범위에는 걸린다(#426 ③). 그래서 두 길이 첫 길이다
+        steps.append(f'내가 올린 문서는 어느 문서함이든 — list --search "{" ".join(words)}" --period ALL')
+        steps.append(f"볼 수 있는 전사 문서로 — 같은 부름에 --scope {SEARCH_COMPANY}")
     if len(words) > 1:
         # 여럿 낱말 제목은 AND 로 묻는다 — 낱말 하나가 어긋나도 0 건이고, 밑줄 · 숫자에 붙은 낱말은 한 낱말로 색인돼 낱말째 찾기에는 안 걸린다
         without = [" ".join(w for i, w in enumerate(words) if i != skip) for skip in range(len(words))]
         steps.append("제목 낱말을 하나씩 뺀 찾기 — " + " · ".join(f'search "{w}"' for w in without))
-        all_words = " ".join(words)
-        steps.append(f'같은 낱말로 목록 찾기 — list --search "{all_words}" --period ALL')
         steps.append("밑줄이나 숫자에 붙은 낱말은 붙은 꼴 그대로 준다(예: 260100_내화물) — 한 낱말로 색인돼 낱말째 찾기에는 안 걸린다")
     if len(words) > 1 and not query.any_word:
         steps.append("제목 낱말 가운데 하나만 맞아도 — 같은 부름에 --any-word")
     if query.title and not query.text:
         steps.append(f"문서 안의 글로 — 제목 낱말 대신 --text \"{query.title}\"")
-    if query.scope == SEARCH_MINE:
+    if query.scope == SEARCH_MINE and not query.title:
         steps.append(f"볼 수 있는 전사 문서로 — 같은 부름에 --scope {SEARCH_COMPANY}")
     head = "이 칸 · 이 범위로 못 찾았다는 뜻이지 그런 문서가 없다는 뜻이 아니다 — 사람에게도 그렇게 말한다"
     return head + (". 넓히는 길: " + " · ".join(steps) if steps else "")
