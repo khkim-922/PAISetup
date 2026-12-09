@@ -10,7 +10,7 @@
 ``ecm.FINGERS`` 의 ``session`` · ``mutating``). 문서함 에이전트를 부르는 명령은 그 앞에 이 로그온의 평소 EP 로그인을 묻는다.
 
 내는 것: 종료 값과 표준 오류의 말은 ``ecm.py`` 의 것 그대로다(범례는 ``ecm.py --help``). 받는 손이 세션을 못 세우면 바탕
-``ep_command.no_session`` 의 말과 값으로 내고, ECM 넘김만 이 손의 말이다.
+``ep_command.no_session`` 의 말과 값으로 낸다.
 
 환경변수 — ``ecm.py`` 가 읽는 것(``ECM_URL`` · ``ECM_AGENT_URL`` …)은 그 머리말이, 받는 손의 대역(``EP_SESSION_HAND``)은 ``ep_session.py`` 가 든다
 """
@@ -31,7 +31,6 @@ class SessionGone(Exception):
     """ecm.py 가 EXIT_SESSION 으로 끝났다 — session_first 의 expired 로 옮기는 신호. 메시지는 그 판의 ecm.py 가 표준 오류에 내려던 말이다."""
 
 
-ECM_HANDOFF_WORD = "EP 로그인은 섰는데 받는 손이 ECM 넘김을 화면 없이 못 따라갔다 — 다시 로그인할 일은 아니다(스킬 ep-login 이 탭 하나를 잠깐 연다)"
 NO_ORDINARY_WORD = ("이 로그온에 평소 Edge 의 EP 로그인이 없다 — 이 PC 의 문서함 에이전트는 그 로그인이 있어야 문서를 연다. 다음: 스킬 ep-login 의 "
                     "입구를 ecm 으로 부른 뒤(login.sh ecm — 사용자의 평소 Edge 에서 EP 로그인이 선다) 같은 명령을 다시 돌린다")
 ORDINARY_UNSURE_WORD = "이 로그온의 평소 EP 로그인이 섰는지는 모른다 — 문서가 안 열리면 사용자가 평소 Edge 에서 EP 에 로그인한 뒤 같은 명령을 다시 돌린다"
@@ -52,17 +51,32 @@ def main(argv: list[str]) -> int:
     if not finger.session:
         return ecm.run(args)
     ep = ecm.ep_session
-    if ecm.uses_agent(finger, args) and not ordinary_ready(ep):
-        print(NO_ORDINARY_WORD, file=sys.stderr)
-        return ecm.EXIT_SESSION
+    if ecm.uses_agent(finger, args):
+        missing, word = ordinary_said(ep)
+        if word:
+            print(word, file=sys.stderr)
+        if missing:
+            return ecm.EXIT_SESSION
     try:
         return ep.session_first(lambda file: run_held(ecm, args, file), ("ecm",), expired=(SessionGone,),
                                 file_first=not finger.mutating)
     except ep.NoSession as exc:
-        return tell_no_session(ecm, exc.got)
+        stop = ecm.ep_command.no_session(exc.got)
+        print(stop, file=sys.stderr)
+        return stop.code
     except SessionGone as exc:
         print(exc, file=sys.stderr)
         return ecm.EXIT_SESSION
+
+
+def ordinary_said(ep) -> tuple[bool, str]:
+    """이 로그온의 평소 EP 로그인(형제 스킬 ep-login 의 읽기만 하는 답 ``ep_session.ordinary_login``) → (멈추나, 사람에게 할 한 줄).
+    없다 → 멈추고 입구를 부르라는 말. 섰다 → 가고 말이 없다. 해 봤다 · 가릴 수 없다 · 못 가렸다 → 가되 사람이 할 일을 한 줄 — 끝없이
+    「입구부터」를 안 내게. 이 명령은 입구를 대신 부르지 않는다(하위 에이전트 안에서도 창을 안 띄운다)."""
+    state = ep.ordinary_login()
+    if state == ep.ORDINARY_MISSING:
+        return True, NO_ORDINARY_WORD
+    return False, "" if state == ep.ORDINARY_STOOD else ORDINARY_UNSURE_WORD
 
 
 def run_held(ecm, args: argparse.Namespace, file) -> int:
@@ -80,29 +94,6 @@ def run_held(ecm, args: argparse.Namespace, file) -> int:
         raise SessionGone(said.getvalue().strip() or f"{SESSION_REFUSED_WORD}. {ecm.ep_command.NEXT_EP_LOGIN}")
     sys.stderr.write(said.getvalue())
     return result
-
-
-def ordinary_ready(ep) -> bool:
-    """이 로그온에 평소 EP 로그인이 있다고 볼 수 있나 — 형제 스킬 ep-login 의 읽기만 하는 답(``ep_session.ordinary_login``)을 받는다.
-    섰다 → 참. 없다 → 거짓(문서함 에이전트를 부르기 전에 멈춘다). 해 봤다 · 가릴 수 없다(못 읽고 로그온 열쇠도 없다) · 못 가렸다 → 참이되 사람이 할 일을 한 줄 말한다 — 끝없이
-    「입구부터」를 안 내게. 이 명령은 입구를 대신 부르지 않는다(하위 에이전트 안에서도 창을 안 띄운다)."""
-    state = ep.ordinary_login()
-    if state == ep.ORDINARY_MISSING:
-        return False
-    if state != ep.ORDINARY_STOOD:
-        print(ORDINARY_UNSURE_WORD, file=sys.stderr)
-    return True
-
-
-def tell_no_session(ecm, got) -> int:
-    """받는 손이 세션을 못 세운 갈래(``got.code``)를 사람에게 할 말과 종료 값으로 옮긴다 — ECM 넘김은 이 손의 말과 ``EXIT_SESSION``,
-    나머지(로그인 끊김 · Edge 없음 · 받는 손의 고장)는 바탕 ``ep_command.no_session`` 의 말과 값이다."""
-    if got.code == ecm.ep_session.ECM_HANDOFF:
-        print(f"{ECM_HANDOFF_WORD}. {ecm.ep_command.NEXT_EP_LOGIN}", file=sys.stderr)
-        return ecm.EXIT_SESSION
-    stop = ecm.ep_command.no_session(got)
-    print(stop, file=sys.stderr)
-    return stop.code
 
 
 if __name__ == "__main__":

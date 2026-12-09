@@ -160,8 +160,12 @@ class Graph:
         for node in ast.walk(syntax):
             if isinstance(node, ast.Assign) and id(node.value) in by_call and isinstance(node.targets[0], ast.Name):
                 alias[node.targets[0].id] = by_call[id(node.value)]
+        shadowed = _shadowed_uses(syntax, {id(n.targets[0]) for n in ast.walk(syntax)
+                                           if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
+                                           and (n.targets[0].id in alias or id(n.value) in by_call)})
         for node in ast.walk(syntax):
-            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in alias:
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in alias \
+                    and id(node.value) not in shadowed:
                 alias[node.value.id].names.add(node.attr)
             elif isinstance(node, ast.Attribute) and id(node.value) in by_call:
                 by_call[id(node.value)].names.add(node.attr)
@@ -259,6 +263,21 @@ class Graph:
                 return None
             dst = hits[0]
         return dst if dst != path else None
+
+
+def _shadowed_uses(syntax: ast.AST, loads: set[int]) -> set[int]:
+    """함수 안에서 모듈 이름과 같은 이름이 값으로 묶였을 때 그 이름의 읽기 자리(``Name`` 의 id) — 그 ``.x`` 는 모듈의 이름이 아니라 지역
+    값의 속성이다. 값으로 묶임은 대입과 타입을 단 인자(``work: Work``)다 — 타입 없는 인자는 모듈을 넘겨 받는 자리일 수 있어 뺀다.
+    ``loads`` 는 모듈을 받는 대입(싣기 줄)의 대상 자리로, 묶임에서 뺀다."""
+    out: set[int] = set()
+    for f in ast.walk(syntax):
+        if not isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        a = f.args
+        bound = {x.arg for x in [*a.posonlyargs, *a.args, *a.kwonlyargs, *filter(None, [a.vararg, a.kwarg])] if x.annotation}
+        bound |= {n.id for n in ast.walk(f) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and id(n) not in loads}
+        out |= {id(n) for n in ast.walk(f) if isinstance(n, ast.Name) and n.id in bound}
+    return out
 
 
 def _eval_path(node: ast.AST, env: dict[str, object], here: Path) -> object:

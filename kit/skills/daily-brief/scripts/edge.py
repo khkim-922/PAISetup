@@ -186,9 +186,12 @@ class Cdp:
 
 
 def port() -> int:
-    """로그인 Edge 의 디버깅 포트 — `EDGE_DEBUG_PORT` 의 첫 것, 꼴이 아니면 기본. 창을 여는 손과 거두는 손이 같은 포트를 본다."""
+    """로그인 Edge 의 디버깅 포트 — `EDGE_DEBUG_PORT` 의 첫 것, 꼴이 아니면 스킬 ep-login 의 입구가 여는 포트(``brief_const.EP_PLACES`` 의
+    ``edge_port``). 창을 여는 손과 거두는 손이 같은 포트를 본다."""
     got = (os.environ.get("EDGE_DEBUG_PORT", "").split(",")[0]).strip()
-    return int(got) if got.isdigit() and 0 < int(got) < 65536 else int(C.EDGE_PORT_DEFAULT)
+    if got.isdigit() and 0 < int(got) < 65536:
+        return int(got)
+    return int(json.loads(C.EP_PLACES.read_text(encoding="utf-8"))[C.EDGE_PORT_KEY])
 
 
 def open_tab(uri: str) -> bool:

@@ -307,7 +307,8 @@
 - **사내 메일은 릴레이 `antispam.posco.net:25` 에 바로 넣으면 나간다 — 인증이 없다.** STARTTLS 는 광고되지만 핸드셰이크에서
   서버가 연결을 끊어, 평문으로 다시 붙어야 보낸다 — 본문이 사내망을 평문으로 지난다. 회사 메일 가이드(씨앗
   `vibecoding/docs/guides/futurem-smtp.md`)는 서버 값을 안 주고 587 · STARTTLS · 인증서 검증을 기본으로 적어, 그대로 짜면 이
-  릴레이에서 진다. 회사 PC 실측 · intelligence `8abc68c`(사내 PC 발행기 · 2026-11-02) — 그대로 쓰는 보내는 손은 스킬 company-mail 의 `scripts/`
+  릴레이에서 진다. 회사 PC 실측 · intelligence `8abc68c`(사내 PC 발행기 · 2026-11-02) — 앱은 이 값으로
+  짓는다(스킬 company-mail 의 보내는 손 `mailer.py` 는 일일 보고 전용이라 앱에 내주지 않는다)
 - **사내 메일함은 Lotus Notes(HCL Domino) 웹메일이고, 받는 길은 웹뿐이다.** 메일함 서버(`pcfma0b.posco.net` 을 비롯한 클러스터 — 메일 파일은 사람마다 그 가운데 한 서버에만 산다 · 웹메일
   주소창의 `…/이름.nsf`)는 80 · 443 만 열려 있고 IMAP · POP3 · Notes(1352)는 닫혀 있다. 앞에 사내 SSO(`swpsso.posco.net`
   → ADFS `adfs.m365.posco.net`)가 서고, 끊긴 세션에는 오류 대신 200 에 SSO 로 보내는 HTML 을 준다. **회사 데스크톱은 새

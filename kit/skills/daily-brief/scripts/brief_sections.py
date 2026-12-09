@@ -23,22 +23,19 @@ NONE_LINE = re.compile(r"^(?:[-*+]\s*)?(?:없음|없습니다|없다)\s*\.?$")  
 NONE_ROW = "- 없음"                                                  # 줄이 없는 절에 손이 세우는 한 줄(`NONE_LINE` 이 읽는다)
 # 절의 종류 — 머리가 링크 하나인 절: 「## [사람이 읽는 절 이름](section:<종류>)」. 이름은 모델이 그날 맞게 쓰고, 창은 종류만 읽는다
 SECTION_HEAD = re.compile(rf"^\[(?P<name>{LABEL}+)\]\(section:(?P<kind>{SECTION_KIND})\)$")
-# 회의 한 장의 절 — 회의는 일이 아니라 이 절의 카드에는 누름 단추를 안 단다(그 안의 답 안 한 요청은 제 카드에서 누른다). 이름 글자로 읽는
-# `MEETING_SECTION` 은 종류 표지 없이 쓴 글(표지 전의 보고 글)을 위한 것이다
+# 회의 한 장의 절 — 회의는 일이 아니라 이 절의 카드에는 누름 단추를 안 단다(그 안의 답 안 한 요청은 제 카드에서 누른다)
 MEETINGS = "meetings"
-MEETING_SECTION = "오늘 · 내일 회의"
 # 승인한 휴가의 절 — 모델이 안 쓰고 보고를 맺는 손(`brief_leaves`)이 채운다. 창은 이 절을 사람 × 날의 표로 그린다
 LEAVES = "leaves"
-# 여쭐 것의 절 — 사용자께 답을 청하는 물음들. 창은 물음마다 고르는 칸(처음엔 다 골라 둠)과 절 끝 「답하기」 하나를 세운다. 이름 글자로 읽는
-# `ASKS_SECTION` 은 종류 표지 없이 쓴 글을 위한 것이다. 그 절 안 `NOTICE_HEAD` 머리 뒤의 줄은 물음이 아니라 알림이라 고르는 칸이 없다
-ASKS = "asks"
+# 여쭐 것의 절 — 사용자께 답을 청하는 물음들. 창은 물음마다 고르는 칸(처음엔 다 골라 둠)과 절 끝 「답하기」 하나를 세운다. 절은 이름
+# 글자로 가린다(`lane.md` 「보고 글의 꼴」의 `## 여쭐 것`). 그 절 안 `NOTICE_HEAD` 머리 뒤의 줄은 물음이 아니라 알림이라 고르는 칸이 없다
 ASKS_SECTION = "여쭐 것"
 NOTICE_HEAD = "알려 드립니다"
 
 
 def starts_named(words: str, names: str | tuple[str, ...]) -> bool:
     """머리의 글(꼴 표시를 걷었든 안 걷었든 받은 그대로)이 절 이름 `names` 가운데 하나로 시작하나 — 앞뒤 빈칸은 안 본다. 「(2건)」 같은 덧말은
-    괜찮다. 절을 이름으로 가리는 자리가 다 이 한 자로 잰다 — 꼴 표시를 걷는 읽기는 `names_section`, 옛 보고 글을 적힌 그대로 읽는 `old_forms` 는 이것."""
+    괜찮다. 절을 이름으로 가리는 자리가 다 이 한 자로 잰다(꼴 표시를 걷는 읽기는 `names_section`)."""
     return words.strip().startswith(names)
 
 
@@ -54,13 +51,13 @@ def section_kind(title: str | None) -> str:
 
 
 def is_meetings(title: str | None) -> bool:
-    """회의 한 장의 절인가 — 종류 표지(`MEETINGS`)가 든 머리, 표지 없이 쓴 글이면 이름이 `MEETING_SECTION` 으로 시작하는 머리."""
-    return section_kind(title) == MEETINGS or names_section(title, MEETING_SECTION)
+    """회의 한 장의 절인가 — 종류 표지(`MEETINGS`)가 든 머리."""
+    return section_kind(title) == MEETINGS
 
 
 def is_asks(title: str | None) -> bool:
-    """여쭐 것의 절인가 — 종류 표지(`ASKS`)가 든 머리, 표지 없이 쓴 글이면 이름이 `ASKS_SECTION` 으로 시작하는 머리."""
-    return section_kind(title) == ASKS or names_section(title, ASKS_SECTION)
+    """여쭐 것의 절인가 — 이름이 `ASKS_SECTION` 으로 시작하는 머리."""
+    return names_section(title, ASKS_SECTION)
 
 
 def is_empty_done(sec: Section) -> bool:

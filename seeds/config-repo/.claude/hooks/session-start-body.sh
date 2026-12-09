@@ -1818,7 +1818,8 @@ if [ "$down" -gt 0 ]; then
 fi
 # ── 메모리 목차 한도 — 넘으면 세션이 뒷줄을 말없이 버린다 ─────────────────────────
 #    세션은 목차(MEMORY.md)를 앞 200줄 · 25KB 까지만 싣는다. 넘었다는 신호가 없으면 잘린 채 돈다.
-#    막지 않는다 — 무엇을 남길지는 의미 판단이라 consolidate-memory 스킬이 든다. 여기는 재고 부르기만 한다.
+#    막지 않는다 — 무엇을 남길지는 의미 판단이라 memory-stocktake 스킬이 든다(일반 훑기는 그 스킬이 번들 consolidate-memory 를
+#    부르고 자리 · 층 · 꼴을 얹는다). 여기는 재고 부르기만 한다.
 #    `wc` 는 한 번만 띄운다 — 파일마다 띄우면 세션마다 프로젝트 수만큼 곱해진다. `LC_ALL=C` 는 합계 줄
 #    이름(`total`)이 로케일 따라 옮겨져 파일로 읽히지 않게 한다.
 diag_memory_index() {
@@ -1830,7 +1831,7 @@ if [ -f "$1" ]; then
     [ "$_mi" = total ] && continue
     if [ "$_ml" -gt "$MEMORY_INDEX_MAX_LINES" ] || [ "$_mb" -gt "$MEMORY_INDEX_MAX_BYTES" ]; then
       echo "  ⚠ 메모리 목차가 한도(${MEMORY_INDEX_MAX_LINES}줄 · $((MEMORY_INDEX_MAX_BYTES / 1024))KB)를 넘었다 — ${_ml}줄 · ${_mb}바이트: $_mi"
-      echo "     뒷줄은 세션에 안 실린다. consolidate-memory 스킬로 정리한다(배포되는 메모리면 진본에서)."
+      echo "     뒷줄은 세션에 안 실린다. memory-stocktake 스킬로 정리한다(배포되는 메모리면 진본에서)."
     fi
   done
 fi

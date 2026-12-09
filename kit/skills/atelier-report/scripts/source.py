@@ -131,7 +131,6 @@ def outside() -> bool:
     return os.environ.get(SITE_ENV, "").strip() == OUTSIDE
 
 
-def mail_hand() -> pathlib.Path | None:
-    """메일 손 스크립트가 이 스킬 곁에 깔렸으면 그 경로, 아니면 None — 불러 오지 않고 가리키기만 한다."""
-    script = pathlib.Path(__file__).resolve().parents[2].joinpath(*MAIL_HAND)
-    return script if script.is_file() else None
+def mail_hand() -> pathlib.Path:
+    """곁의 메일 손 스크립트 자리 — 이 스킬과 함께 깔린다. 불러 오지 않고 가리키기만 한다."""
+    return pathlib.Path(__file__).resolve().parents[2].joinpath(*MAIL_HAND)

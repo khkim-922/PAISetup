@@ -12,13 +12,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import unattended_const as C
-import unattended_store as st
 import clock as tm
 from brief_files import BRIEF_PREFIX, TEXT_SUFFIX, made_of
 from brief_kinds import EMPTY, LEFT, WRITING
 from brief_slots import on_day, seoul_date, windows
 from cli import end_line
 from launch_base import process_alive
+from store_base import held_since
 
 LOG_TAIL_CHARS = 200                                 # status 가 띄운 보고의 출력에서 옮겨 보이는 끝 줄의 글자 수
 
@@ -62,9 +62,9 @@ def launched_span(day: dict[str, Any], t: str, now: datetime) -> tuple[datetime,
 
 def lock_held(folder: pathlib.Path, at: datetime) -> dict[str, Any] | None:
     """시계가 띄운 보고가 도는 중이면 그 기록 — 기록에 적은 띄운 때 · 프로세스 번호와 출력(`LAUNCH_LOG_FILE`)으로 `run_end` 가 「안 끝났다」를
-    내면. 못 읽은 잠금은 그 파일의 고친 때를 띄운 때로 잰다(`st.held_since`) — 프로세스를 모르니 출력이 빈 동안은 돈다고 본다(못 읽었다고
+    내면. 못 읽은 잠금은 그 파일의 고친 때를 띄운 때로 잰다(`store_base.held_since`) — 프로세스를 모르니 출력이 빈 동안은 돈다고 본다(못 읽었다고
     안 도는 것으로 읽으면 보고를 하나 더 띄운다). 어느 쪽이든 띄운 때에서 `BRIEF_LOCK_STALE_S` 를 넘지 않는다."""
-    held = st.held_since(folder / C.LAUNCH_FILE)
+    held = held_since(folder / C.LAUNCH_FILE, tm.utc_now, tm.utc_stamp)
     since = tm.parse(held.get("started")) if held else None
     if since is None:
         return None

@@ -1,16 +1,6 @@
-# 바탕 스킬의 손가락
+# company-work 의 손가락 — 돌려 보기
 
-**회사 일을 맡은 대화가 첫 회사 일 앞에 「지금」을 한 번에 받는 자리다.**
-
-- **`now.py`** — 사내 세션 · 메일함 주소 · 사용자 폴더 · 오늘 보고 · 업무 파일을 한 번에 낸다. 메일함 · 일정 · 비서의 파일은 안 바꾼다. 형제 스킬 company-mail ·
-  mailbox-work · daily-brief 의 명령을 부르고 mailbox-work 가 남긴 업무 파일을 그 스킬이 내준 절 가르기로 읽는다 — 그 스킬들과 ep-login 이 스킬
-  홈에 나란히 깔려 있어야 칸이 다 선다
-- **`handout.py`** — 다른 스킬의 본문이 가리키는 이 스킬의 글(맡기는 법 `app-lanes.md`)의 표 — 코드는 없다
-
-대화에서 쓰는 법은 스킬 `company-work` 가, 칸마다 무엇을 어디서 받나는 `now.py` 머리말이, 설계의 까닭은 `../references/DESIGN.md` 가
-든다 — 여기 옮겨 적지 않는다.
-
-## 돌려 보기
+손마다의 일과 꼴은 그 파일의 머리말이, 대화에서 쓰는 법은 스킬 `company-work` 가, 설계의 까닭은 `../references/DESIGN.md` 가 든다.
 
 ```bash
 python -X utf8 -I _check/skills/company-work/check_now.py      # 형제의 손으로 오늘 보고와 업무 파일을 지어 손가락이 싣나를 본다

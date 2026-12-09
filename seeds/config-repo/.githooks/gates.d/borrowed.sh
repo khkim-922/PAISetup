@@ -26,9 +26,10 @@ case "$nl$staged$nl" in
     *"${nl}_check/"*|*"${nl}seeds/"*) has_target=1 ;;
 esac
 
-# 곁말 든 사본의 폴더 — `_check/` 밖에도 빌린 사본이 선다(앱 모듈 따위). 곁말은 머리말(`HEAD_LINES` 40줄)에 산다.
+# 곁말 든 사본의 폴더 — 형제 저장소에서는 `_check/` 밖에도 빌린 사본이 선다(앱 모듈 따위). 곁말은 머리말(`HEAD_LINES` 40줄)에 산다.
+# 씨앗 진본을 든 제 나무는 정한 폴더 하나만 재니 머리를 안 읽는다 — 읽으면 선언([when]) 밖의 경로에도 일을 한다.
 marked=""
-while IFS= read -r _f; do
+[ -f "seeds/check/_check/borrowed_check.py" ] || while IFS= read -r _f; do
     [ -f "$_f" ] || continue
     head -n 40 "$_f" 2>/dev/null | grep -qF '**빌려 온 자다**' || continue
     _d="$(dirname "$_f")"

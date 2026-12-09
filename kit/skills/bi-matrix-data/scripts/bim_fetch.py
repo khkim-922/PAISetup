@@ -154,15 +154,12 @@ def settled(month: str, fetched_at: float) -> bool:
     """그 달을 받은 때가 바뀔 수 있는 때(그 달 뒤 ``OPEN_MONTHS`` 달의 끝)를 지났나. 기간 없는 원장의 칸(``TIMELESS``)은 늘 바뀔 수 있다."""
     if month == TIMELESS:
         return False
-    y, m = int(month[:4]), int(month[4:]) + OPEN_MONTHS + 1
-    y, m = y + (m - 1) // 12, (m - 1) % 12 + 1
-    return datetime.fromtimestamp(fetched_at) >= datetime(y, m, 1)
+    return datetime.fromtimestamp(fetched_at).date() >= bim_ledger.first_day(bim_ledger.shift(month, OPEN_MONTHS + 1))
 
 
 def closes_on(month: str) -> date:
     """그 달이 마감하는 날 — 이듬달의 ``CLOSE_DAYS`` 째 영업일(주말 · 양력 공휴일을 뺀 날)."""
-    y, m = int(month[:4]), int(month[4:])
-    day = date(y + 1, 1, 1) if m == 12 else date(y, m + 1, 1)
+    day = bim_ledger.first_day(bim_ledger.shift(month, 1))
     count = 0
     while True:
         if day.weekday() < 5 and (day.month, day.day) not in SOLAR_HOLIDAYS:
@@ -170,6 +167,17 @@ def closes_on(month: str) -> date:
             if count == CLOSE_DAYS:
                 return day
         day += timedelta(days=1)
+
+
+def estimate(paced: tuple[int, float] | None, new: int, timeless: bool) -> float | None:
+    """새로 받을 칸 ``new`` 개를 받는 어림(초) — 잰 판(``paced`` = (달 수, 초))이 없으면 None. 기간 없는 원장은 한 번의 초, 달마다인 원장은
+    달마다의 초에 ``PACE_MONTHS`` 달 이상을 곱한다 — 적게 받아도 보고서를 열고 열을 묻는 몫이 한 판만큼 든다."""
+    if not new:
+        return 0.0
+    if paced is None:
+        return None
+    months, seconds = paced
+    return seconds if timeless else seconds / months * max(new, bim_ledger.PACE_MONTHS)
 
 
 def is_closed(month: str, today: date | None = None) -> bool:

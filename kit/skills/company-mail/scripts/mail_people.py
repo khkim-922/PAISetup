@@ -16,18 +16,12 @@
 
 from __future__ import annotations
 
-import pathlib
-import sys
 from concurrent.futures import ThreadPoolExecutor
 
-HERE = pathlib.Path(__file__).resolve().parent
-EP_LOGIN_SCRIPTS = HERE.parents[1] / "ep-login" / "scripts"   # 형제 스킬 — 스킬 홈에 나란히 깔린다
-for _where in (HERE, EP_LOGIN_SCRIPTS):
-    if str(_where) not in sys.path:
-        sys.path.insert(0, str(_where))             # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
-import inbox  # noqa: E402 — 자리를 넣은 뒤에 싣는다
-import mail_kept  # noqa: E402
-from ep_command import PEOPLE_FIELDS  # noqa: E402
+import inbox
+import mail_kept
+import ep_session
+from ep_command import PEOPLE_FIELDS
 
 SHOWN = 40                    # 명단에서 이름을 보이는 수 — 넘으면 수만 댄다(명단은 --list · 파일). 받는 사람 한 칸 · 함께 받은 사람도 같은 수다
 # 받는 사람 칸 → 사람 말 — 칸 값과 그 차례는 사람 파일의 꼴을 든 한 자리(형제 스킬 ep-login 의 PEOPLE_FIELDS)가 든다
@@ -109,9 +103,9 @@ def one_group(lists: dict, kinds: tuple, name: str, *, missing_next: str) -> tup
 
 def group_hits(lists: dict, kinds: tuple, name: str) -> list[tuple[str, str, str]]:
     """갈래들(``kinds``)의 목록에서 이름이 같은 배포그룹들 — [(갈래, 열쇠, 이름)]. 이름이 꼭 같은 것이 먼저고, 없으면 빈칸 · 괄호를
-    안 보고(``inbox.squash``) 견준다. 갈래마다 같은 열쇠로 온 줄은 한 그룹이다."""
+    안 보고(``ep_session.squash``) 견준다. 갈래마다 같은 열쇠로 온 줄은 한 그룹이다."""
     hits = ([(k, key, n) for k in kinds for key, n in lists[k] if n.strip() == name]
-            or [(k, key, n) for k in kinds for key, n in lists[k] if inbox.squash(n) == inbox.squash(name)])
+            or [(k, key, n) for k in kinds for key, n in lists[k] if ep_session.squash(n) == ep_session.squash(name)])
     return list({key: (k, key, n) for k, key, n in hits}.values())   # 그룹은 열쇠가 하나다
 
 

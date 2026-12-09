@@ -1,7 +1,6 @@
 """주석이 스스로 사본이라 부르는 자리를 그 주석이 대는 짝과 맞대어 지금 같은지 가린다 — 주석이 색인이다.
 
-줄(탭으로 가른 칸): ``MIRROR`` 주석 자리 · 닻(주석 바로 아래 · 같은 줄의 이름, 또는 머리 글이 그 주석을 든 함수) · 맞대는 자리마다의 판정 ·
-주석 글, 끝에 ``SUMMARY`` (판정마다 수 · 주석 수). 판정:
+줄 — 갈래마다의 뜻과 칸은 ``COLS`` 가 든다(훑기가 ``COLS`` 줄로 찍는다). 판정:
 ``같음`` · ``다름`` · ``식으로 짓는다`` (한쪽이 값을 식으로 지어 견줄 수 없다 — 원본에서 지어 내면 사본이 아니다) · ``같은 값(이름 X)`` (이름은
 달라도 값이 같은 상수가 있다) · ``짝 없음`` (그 파일에 같은 이름도 같은 값도 없다) · ``못 견줌`` (그 말의 값 · 몸을 읽을 줄 모른다) · ``닻 없음`` · ``파일 없음``.
 색인 낱말(``MARK``): 손사본 · 의 사본 · 사본이다(「본 사본」 은 빼고) · 원본은 · 함께 고친다 · 함께 바꾼다 · 같은 몸 · 바이트째 베껴 · 옮겨
@@ -21,6 +20,11 @@ from control import Control, no_rows, row_with
 from import_graph import pick_file
 from source_text import JS_FUNCTION, brace_end, comment_blocks, js_tokens, py_constants, py_tokens
 from sweep_base import Field
+
+COLS = {   # 이 손가락이 내는 줄의 갈래 → 뜻과 칸 — 훑기가 COLS 줄로 찍는다
+    "MIRROR": "주석 자리 · 닻(주석 바로 아래 · 같은 줄의 이름, 또는 머리 글이 그 주석을 든 함수) · 맞대는 자리마다의 판정 · 주석 글",
+    "SUMMARY": "판정마다 수 · 주석 수",
+}
 
 READS = ("py", "js", "sh", "ps1")
 ASIDE = ("SUMMARY",)   # 셈 줄 — 축 머리는 ``MIRROR`` 만 센다

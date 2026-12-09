@@ -10,18 +10,20 @@
 # 내는 것:    graphify 의 출력 그대로, 그 뒤에 「다음: …」 한 줄. 종료 값은 graphify 의 것 — 0 답 · 3 이름이 여러 파일에 겹침 · 4 노드 없음,
 #             그리고 5 그래프를 못 채웠다 · 1 uv 가 없다. `--check` 는 0 새 판 없음 · 3 새 판 있음 · 2 못 물었다
 # update 는 graphify 가 그래프를 지은 바로 뒤에 곁의 graph_fill.py 로 파이썬 · 파워셸 · 셸 부름을 채운다 — 빠진 부름을 더하고 지역
-#   이름이나 같은 이름의 남의 함수로 이은 간선을 걷는다. 무엇을 채우고 무엇을 안 채우나는 그 파일 머리말이 든다.
+#   이름이나 같은 이름의 남의 함수로 이은 간선을 걷는다. 채움도 못 잇는 부름은 explain · affected 의 다음 줄이 댄다.
+# update 는 graphify 를 띄우기 전에 나무의 상태를 잡아 채운 뒤 맞춘 상태로 세우고, explain · affected 는 답 앞에 그래프가 지금 나무보다
+#   낡았나를 곁의 graph_age.py 로 재어 낡았으면 그 한 줄을 먼저 낸다.
 #
 # GRAPHIFY_BACKEND=none — 묶음 이름 짓기가 `claude -p` 같은 LLM 을 부르지 않게 한다.
 # GRAPHIFY_QUERY_LOG_DISABLE=1 — 물음을 홈의 기록 파일에 남기지 않는다.
 # PYTHONUTF8=1 — 한국어 이름 · 주석을 윈도 콘솔 코드 페이지로 찍다 죽지 않게 한다.
 set -u
-VERSION=0.9.128
+VERSION=0.9.129
 # 재 보고 안 쓰기로 한 판 — 까닭은 references/SOURCES.md 「판 고르기」. `--check` 는 PyPI 최신이 이 가운데 있으면 새 판으로 안 센다
 SKIPPED="0.9.124"
 
 case "${1:-}" in
-  ''|-h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  ''|-h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   --check)
     # 판에 묶이는 값(affected 줄의 꼴 따위)이 있다 — 올리는 차례는 references/SOURCES.md 「판 고르기」
     python -X utf8 -I -c '
@@ -65,10 +67,15 @@ command -v uv >/dev/null 2>&1 || {
   echo "uv 가 없다 — 코드 그래프는 uv 로 정해 둔 판의 graphify 를 받아 돈다. 다음: 설치(PAI Setup)를 한 번 더 돌리거나 uv 를 깐 뒤 같은 명령을 다시 부른다" >&2
   exit 1
 }
-FILL="$(cd "$(dirname "$0")" && pwd)/graph_fill.py"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+FILL="$HERE/graph_fill.py"
+AGE="$HERE/graph_age.py"
 cd "$(git rev-parse --show-toplevel)" || exit 1
 export GRAPHIFY_BACKEND=none GRAPHIFY_QUERY_LOG_DISABLE=1 PYTHONUTF8=1
 GRAPH=graphify-out/graph.json
+# 그래프 밖 — 노드가 아니거나 그것을 읽는 코드로 가는 간선이 없는 것. 찾는 법은 숨은 폴더(.claude/ 따위)까지 보는 rg 다
+OUTSIDE="모듈 수준 값(상수 · 설정 열쇠 · 환경변수 이름) · 표 · 선언 · 설정 파일의 줄 · 문자열로 읽는 것(프롬프트 · 데이터 파일 · 객체의 필드) · 다른 프로세스가 쪼개 읽는 출력 줄의 꼴 · 결정 기록 인용"
+RG="rg --hidden -w <이름>(--hidden 을 빼면 .claude/ 같은 숨은 폴더를 건너뛴다)"
 
 # 그래프를 지은 판이 묶은 판과 다르면 처음부터 짓는다 — graphify 의 갱신은 바뀐 파일만 새 판으로 다시 읽어, 옛 판이 읽은 파일의
 #   간선이 섞인 채 남는다. 판은 graphify 가 남기는 짓기 상태의 `epoch`(`v<판>-…`)가 든다.
@@ -79,6 +86,11 @@ if [ "$1" = update ] && [ -f graphify-out/.graphify_build_state.json ]; then
     rm -rf graphify-out
   fi
 fi
+
+case "$1" in
+  explain|affected) python -X utf8 -I "$AGE" "$GRAPH" ;;
+  update) python -X utf8 -I "$AGE" --begin "$GRAPH" ;;
+esac
 
 if [ "$1" = affected ]; then
   # affected 는 간선의 표시를 안 찍고 한 쌍에 첫 부름 줄만 낸다 — 채우기 손이 채운 간선의 줄 끝에 표시를 붙이고, 바로 부르는 파일마다
@@ -96,15 +108,18 @@ if [ "$1:$code" = update:0 ]; then
     echo "그래프를 못 채웠다 — graph.json 은 채우지 않은 판이다(곁 모듈 · 파워셸 · 셸 부름이 빠지거나 앞 판에 채운 간선이 INFERRED 로 남았고, 지역 이름으로 지어낸 간선이 섞였다). 위 줄의 까닭을 풀고 update 를 다시 돌린다" >&2
     exit 5
   }
+  python -X utf8 -I "$AGE" --stamp "$GRAPH"
   echo "다음: explain 으로 고칠 노드를 고른다 — 채움 $filled. 채움은 파이썬 · 파워셸 · 셸 부름이고(자바스크립트는 graphify 가 이은 그대로) 걷은 간선은 graphify-out/graph-fill.json 이 든다"
+  git check-ignore -q "$GRAPH" ||
+    echo "graphify-out/ 이 이 저장소의 git 무시 목록에 없다 — 다음: 사람에게 한 줄로 알리고 .gitignore 에 graphify-out/ 을 더한다(지은 그래프는 수십 MB 이고 지금 나무에서 언제든 다시 짓는다)"
 fi
 
 case "$1:$code" in
   explain:0|affected:0)
-    echo "다음: 나온 자리를 연다 — INFERRED 간선은 이름으로 이은 짐작이고 FILLED 는 소스의 구문 나무로 채운 부름이다. 이름 붙은 값 · 문자열 열쇠 · 표의 줄은 그래프 밖이니 rg -w 로 메운다" ;;
+    echo "다음: 나온 자리를 줄 번호로 연다 — FILLED 는 소스의 구문 나무로 채운 부름이다. INFERRED 간선과 결정 문서에서 코드로 이은 간선은 이름이 같아 잘못 이었을 수 있고, 파워셸은 함수 밖 몸통의 부름을 엉뚱한 함수의 부름으로 붙일 때가 있어 함수 이름이 아니라 줄로 연다. 채움도 못 잇는 부름($(python -X utf8 -I "$FILL" gaps))으로 불리는 자리와 그래프 밖($OUTSIDE)은 $RG 로 메운다" ;;
   *:3)
     echo "다음: 위 후보 가운데 고칠 그 파일을 골라 '<경로>::<이름>()' 이나 id 로 다시 묻는다" ;;
   *:4)
-    echo "다음: 그래프가 모르는 이름이다 — 모듈 수준 값 · 문자열 열쇠 · 표의 줄 · 프롬프트 파일이면 rg -w <이름> 으로 찾고, 함수 · 클래스면 update 를 먼저 돌린다" ;;
+    echo "다음: 그래프가 모르는 이름이다 — 그래프 밖($OUTSIDE)이면 $RG 로 찾고, 함수 · 클래스면 update 를 먼저 돌린다" ;;
 esac
 exit "$code"

@@ -37,7 +37,7 @@ def row_in(app, box_name: str, key: dict) -> tuple[dict | None, str]:
     span = iams.period(one, None, None, date.today())
     want = iams.key_of(key)
     seen = f"{box_name}({span[0]} ~ {span[1]})" if span else box_name
-    for row in app.tx(one["path"], {"paramMap": iams.box_query(one, span, None)}).get("DS_RESULT") or []:
+    for row in iams.box_rows(app, one, span):
         if iams.key_of(row) == want:
             return row, seen
     return None, seen

@@ -1,6 +1,6 @@
 ---
 name: repo-docs
-description: "저장소를 받치는 글 — README · AI 에이전트 지시 파일(AGENTS.md · CLAUDE.md · .claude/rules/) · 설계도(아키텍처 문서) — 을 쓰거나 고칠 때, 새 저장소를 열어 무엇부터 쓸지 정할 때, 에이전트가 빠뜨린 것을 지시 파일에 한 줄 적으려는 순간 부른다. 「README 써줘」 · 「CLAUDE.md 가 너무 길다」 · 「AGENTS.md 에 적어 둬」 · 「설계도 정리하자」 · 「새 레포 팠어」. 문서가 낡았나 재는 일은 doc-audit, 규범 · 룰 · 스킬 · 메모리의 줄은 norm-design 이 든다."
+description: "저장소를 받치는 글 — README · AI 에이전트 지시 파일(AGENTS.md · CLAUDE.md · .claude/rules/) · 설계도(아키텍처 문서) — 을 쓰거나 고칠 때, 새 저장소를 열어 무엇부터 쓸지 정할 때, 에이전트가 빠뜨린 것을 지시 파일에 한 줄 적으려는 순간 부른다. 「README 써줘」 · 「CLAUDE.md 가 너무 길다」 · 「AGENTS.md 에 적어 둬」 · 「설계도 정리하자」 · 「새 레포 팠어」. 문서가 낡았나 재는 일은 doc-audit, 규범 · 전역 룰 · 스킬 · 메모리의 줄은 norm-design 이 든다."
 ---
 
 # 저장소를 받치는 글

@@ -16,14 +16,12 @@
 
 from __future__ import annotations
 
-import pathlib
-import tempfile
 import time
 
 import ep_command
 import iams
 
-RECORD = pathlib.Path(tempfile.gettempdir()) / iams.WORK_DIR / "made.json"
+RECORD = iams.work_dir() / "made.json"
 FORMAT = 1
 DAYS = 7                           # 한 일을 맡긴 대화가 이어지는 동안 — 그보다 오래된 save 는 다시 불린 것이 아니다
 

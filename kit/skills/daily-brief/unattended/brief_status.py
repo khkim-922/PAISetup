@@ -16,6 +16,13 @@ from brief_state import day_logins, skip_cause, slot_login, slot_mail, slot_stat
 from brief_told import today
 from loan import status_lines as give_back_lines
 from brief_words import day_lines, head_lines, room_words, slot_line, slot_status_line, unset_lines
+import prefs_file as PF
+
+
+def declined(folder: pathlib.Path) -> bool:
+    """사용자가 처음 보고 때 아침 보고를 마다하셨나 — 보고 맞춤 파일(`prefs_file`)의 「걸지 않기로 하신 것」. 파일을 못 읽으면 거짓이다 —
+    보이기만 하는 읽기라 빈 것으로 읽고, 여쭙는 쪽이 사람에게 되묻는 길이라 덜 해롭다."""
+    return bool(PF.read(folder).declined)
 
 
 def describe(state: dict[str, Any] | None, folder: pathlib.Path, at: datetime, task: bool | None = None) -> list[str]:
@@ -23,7 +30,7 @@ def describe(state: dict[str, Any] | None, folder: pathlib.Path, at: datetime, t
     (None 은 안 물었다)."""
     setting, problem = load(folder)
     if setting is None:
-        return unset_lines(problem)
+        return unset_lines(problem, declined(folder))
     times = setting["times"]
     lines = head_lines(setting, away_of(setting), windows(times, tm.utc_now()), task, claude_present(setting), room_words(first_tight(times)))
     day = today(folder, state or {}, at, setting, keep=False)

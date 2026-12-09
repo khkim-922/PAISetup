@@ -2,13 +2,6 @@
 
 **회사 PC 의 스크립트 · 스킬이 사내 주소록 · 조직도에서 사람을 찾고, 찾은 사람을 다른 손에 넘길 파일로 쓰는 자리다.**
 
-- **얇은 명령** `directory.py` — 대화 · 스크립트에서 부르는 명령(다른 손은 이 파일을 싣지 않고 명령과 그 답인 사람 파일을 받는다). 출처 ×
-  거르기로 사람을 찾고 `--out` 폴더에 사람 파일(`people.json` · `people.txt`)과 칸마다 주소 파일을 쓴다. 주소록 · 조직도는 형제 스킬
-  company-mail 의 손이, 전화는 company-regulation 의 손이 묻는다 — 싣는 이름의 한 자리는 그 스킬의 `handout.py` 이고 무엇을 왜 싣나는
-  `../references/DESIGN.md` 「손과 이 명령의 자리」 다. 셋 다 스킬 홈에 나란히 깔려 있어야 선다
-- **사람찾기 손** `findpeople.py` — 그룹사 사람찾기 앱에 사내 세션으로 들어가 찾기 · 한 사람의 상세를 읽는다(읽기만). `directory.py` 의
-  출처 `--finder` 와 `--detail` 만 이 손을 부른다. 세션 파일은 형제 스킬 ep-login 의 `ep_session` 으로 읽는다
-
 대화에서 쓰는 절차는 스킬 `company-directory` 가 든다. 부르는 꼴 · 내는 것 · 사람 파일의 꼴은 `directory.py` 머리말이, 회사에서 잰 꼴은
 `../references/SOURCES.md` 가, 설계의 까닭은 `../references/DESIGN.md` 가 든다 — 여기 옮겨 적지 않는다.
 

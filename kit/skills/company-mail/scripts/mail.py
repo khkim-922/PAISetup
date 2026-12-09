@@ -20,7 +20,7 @@
     사람이 읽을 글줄을 표준 출력에 낸다. 다른 코드는 하위 명령마다 ``--json`` 을 붙여 JSON 한 덩이(UTF-8 · LF · 끝에 줄바꿈 하나)를
     받는다 — ``{"code": 종료 값, "why": 멈춘 까닭의 이름(``Stop.why`` · 없으면 빈 글자), "said": --json 없이 냈을 글 그대로, …명령의
     칸}``. 종료 값은 ``--json`` 없이 부른 것과 같고, 명령의 칸은 그 명령 손이 돌려준 사전이다(``_run`` 이 싣는다). 본문은 글자로 풀 때
-    줄바꿈을 고르고 찌꺼기 문자를 걷는다(``readable``). 종료 값마다의 뜻은 사내 앱 명령의 한 표(``ep_command.exit_legend`` — 맨 위
+    줄바꿈을 고르고 찌꺼기 문자를 걷는다(``visible.invisible``). 종료 값마다의 뜻은 사내 앱 명령의 한 표(``ep_command.exit_legend`` — 맨 위
     ``--help`` 가 낸다)가 들고, 0 이 아닌 끝은 늘 「다음: …」 을 든다(``Stop.said``). 안 하는 것은 ``NOT_DONE`` 이 든다.
 """
 
@@ -41,7 +41,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import urllib.parse
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
@@ -53,12 +52,8 @@ EP_LOGIN_SCRIPTS = HERE.parents[1] / "ep-login" / "scripts"   # 형제 스킬 �
 
 if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(EP_LOGIN_SCRIPTS))   # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
-try:
-    import ep_command as EP_COMMAND                # 사내 앱 명령의 한 바닥 — 종료 값 · 서울 시각 · 글 파일 읽기
-    from ep_command import EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_STALE, EXIT_TOOL
-except ImportError:                             # 형제 스킬 ep-login 이 곁에 없다 — 곁의 메일 손도 못 서니 어느 명령도 못 돈다
-    print(f"스킬 ep-login 이 이 스킬 곁에 없다: {EP_LOGIN_SCRIPTS} — 설치를 다시 돌린다")
-    sys.exit(1)
+import ep_command as EP_COMMAND                # 사내 앱 명령의 한 바닥 — 종료 값 · 서울 시각 · 글 파일 읽기
+from ep_command import EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_STALE, EXIT_TOOL, Change
 EXIT_FAIL, EXIT_CONFIG = EXIT_TOOL, EXIT_ARGS   # 이 명령이 쓰는 이름 — 값은 사내 앱 명령의 종료 값 한 표(ep_command)가 든다
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))               # 곁의 조각 — ``-I`` 로 돌면 이 폴더도 ``sys.path`` 에 없다
@@ -80,10 +75,10 @@ SINCE_PAGE = 200              # list --since 가 보기마다 한 번에 받는 
 SINCE_FORMS = ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S")   # --since 가 받는 꼴(서울 시각 · 보기의 xdate 와 같은 시계) — 분까지 주면 그 분의 0초부터다
 LIST_COUNT = 30               # list 가 한 번에 보이는 줄의 기본 — --since 는 답의 크기(OUT_BYTES)에 드는 데까지 보인다
 UNFILLED_SENDER = "(보낸 분 못 채움)"   # 폴더 줄인데 보낸 분을 하나도 못 읽었다 — 폴더 보기에 주소가 없고 모든편지함에서도 못 채웠다
-SUMMARY_TOP = 30              # summary 가 보이는 묶음의 수 — 나머지는 한 줄로 접는다
-HEAD_MIN = 2                  # summary 가 제목 말머리를 묶음으로 치는 가장 적은 통 수
-# 제목 머리의 대괄호 말머리 — 앞의 답장 · 전달 머리(RE: · FW: · 회신: · 전달:)는 건너뛴다
-SUBJECT_HEAD = re.compile(r"\s*(?:(?:RE|FW|FWD|회신|전달)\s*:\s*)*(\[[^\[\]]{1,30}\])", re.IGNORECASE)
+# summary 의 자 · 답의 자리 낱말 · 바꾸기 짝의 이름과 깃발 — 명령으로 부르는 비서가 같은 값을 써서 곁의 `mail_facts` 가 든다
+from mail_facts import (APPLY_COMMAND, CONFIRM_FLAG, DELETE_FLAG, FOLDER_CREATE_FLAG, FOLDER_PARENT_FLAG, HEAD_MIN,  # noqa: E402
+                        JSON_FLAG, MOVE_INBOX_FLAG, MOVE_TO_FLAG, PAIR_FOLDER, PAIR_MOVE, PAIR_RESTORE, PAIR_RULE, PAIR_TRASH,
+                        PLACE_DRAFTS, PLACE_FOLDER, PLACE_INBOX, PLACE_SENT, PREVIEW_COMMAND, SUBJECT_HEAD, SUMMARY_TOP)
 DEFAULT_MAX_CHARS = 20000     # 읽기 · 편집 화면의 판이 내는 본문 글자 상한
 DIRECTORY_FIND = "스킬 company-directory 의 find"   # 사람 · 부서 · 명단을 찾는 명령 — 이 손은 주소록을 싣지 않고 그 명령을 가리킨다
 LAST_FIND = DIRECTORY_FIND + " --last {unid}"        # 지난 메일의 받는 사람 모두를 명단으로 받는 그 명령의 꼴
@@ -96,16 +91,6 @@ class Start:
     screen: str      # 그 화면이 무엇을 채우나 — --help 의 지도
     takes: str       # 받는 unid 의 말 — 빈 글자면 unid 를 안 받는다
     unmeasured: str = ""     # 이 출발에서 회사 화면으로 아직 안 돌려 본 몫 — --help 가 「회사에서 안 쟀다」 로 낸다
-
-
-@dataclasses.dataclass(frozen=True)
-class Change:
-    """임시메일 짓기의 바꿀 것 하나 — 손가락 하나다."""
-    flags: tuple     # 그 손가락의 인자(argparse dest)
-    starts: tuple    # 받는 출발
-    word: str        # 사람 말 — 「 — 」 앞이 이름이다
-    elsewhere: str = ""   # 받지 않는 출발에서 그 일을 어디서 하나 — 명령이 멈추며 댄다
-    unmeasured: tuple = ()   # 받는 출발 가운데 회사 화면으로 아직 안 돌려 본 것 — --help 와 그 손가락을 쓴 판이 「회사에서 안 쟀다」 로 낸다
 
 
 # 임시메일 짓기의 손가락 — 출발 하나 × 바꿀 것 아무 조합 → 임시저장. 손가락을 더하거나 빼는 일은 이 두 표의 줄과 그 일을 하는 손 하나다
@@ -126,36 +111,43 @@ STARTS_IN_HAND = re.compile(r"^const STARTS = \{\n(.*?)^\};", re.MULTILINE | re.
 START_KEY_IN_HAND = re.compile(r"^  (\w+):", re.MULTILINE)
 SCREEN_HAND_STARTS = frozenset(START_KEY_IN_HAND.findall(STARTS_IN_HAND.search(DRAFT_HAND_SOURCE).group(1)))
 ON_SCREEN = tuple(k for k in DRAFT_STARTS if k in SCREEN_HAND_STARTS)
+
+
+def _flags(*dests: str) -> tuple:
+    """바꿀 것의 인자 줄 — ``ep_command.Change.flags`` 의 꼴((깃발, 덧값), …)로. 인자의 꼴(여러 번 · 짝)은 이 명령의 parser 가 들어 덧값은 비운다."""
+    return tuple(("--" + d.replace("_", "-"), {}) for d in dests)
+
+
 DRAFT_CHANGES = {
-    "subject": Change(("subject",), tuple(DRAFT_STARTS), "제목 — 이 글로 간다. 답장 셋은 화면이 붙인 Re: · Fwd: 까지 갈린다"),
-    "body": Change(("body_file", "html_file"), tuple(DRAFT_STARTS),
+    "subject": Change(_flags("subject"), tuple(DRAFT_STARTS), "제목 — 이 글로 간다. 답장 셋은 화면이 붙인 Re: · Fwd: 까지 갈린다"),
+    "body": Change(_flags("body_file", "html_file"), tuple(DRAFT_STARTS),
                    "글 — 새 메일은 본문, 답장 셋은 서명 · 인용 위에, 재사용은 옮긴 본문 맨 앞에 넣고, 임시메일은 넣은 글의 자리를 통째로 간다"),
-    "swap": Change(("swap", "swap_file"), ON_SCREEN,
+    "swap": Change(_flags("swap", "swap_file"), ON_SCREEN,
                    "글 일부 — 본문 글자에 꼭 한 번 나오는 조각만 바꾼다. 서명 · 인용 · 서식 · 그림은 그대로다",
                    "새 메일은 글 전체를 --body-file · --html-file 로 준다"),
-    "insert": Change(("insert_after",), ON_SCREEN,
+    "insert": Change(_flags("insert_after"), ON_SCREEN,
                      "끼우기 — 본문 글자에 꼭 한 번 나오는 조각(몇째를 주면 그 번째)이 든 문단 바로 뒤에 HTML 조각 파일을 넣는다. 같은 자리에 "
                      "다시 끼우면 앞서 끼운 덩이를 간다. 사람이 쓴 본문 · 서명 · 인용 · 그림 · 첨부는 그대로다",
                      "새 메일은 글 전체를 --body-file · --html-file 로 준다", unmeasured=("reply", "all", "forward", "reuse")),
-    "cut": Change(("cut",), ON_SCREEN,
+    "cut": Change(_flags("cut"), ON_SCREEN,
                   "빼기 — 시작 조각(몇째를 주면 그 번째)이 든 문단부터 그 뒤 처음 나오는 끝 조각이 든 문단까지 뺀다. 나머지는 그대로다",
                   "새 메일은 글 전체를 --body-file · --html-file 로 준다", unmeasured=("reply", "all", "forward", "reuse")),
-    "people": Change(("to", "to_file", "cc", "cc_file", "bcc", "bcc_file"), tuple(DRAFT_STARTS),
+    "people": Change(_flags("to", "to_file", "cc", "cc_file", "bcc", "bcc_file"), tuple(DRAFT_STARTS),
                      "받는 사람 — 받는 사람 · 참조 · 숨은참조 칸에 더한다. 사내 주소록의 사람과 조직도의 부서 주소만 든다"),
-    "replace": Change(("replace",), ON_SCREEN, "칸 갈기 — 그 칸을 먼저 비우고 준 사람들로. 사람을 안 주면 비우기만 한다",
+    "replace": Change(_flags("replace"), ON_SCREEN, "칸 갈기 — 그 칸을 먼저 비우고 준 사람들로. 사람을 안 주면 비우기만 한다",
                       "새 메일의 칸은 처음부터 비어 있다 — 사람만 준다"),
-    "attach": Change(("attach",), tuple(DRAFT_STARTS), "첨부 — 파일을 붙인다. 대용량(20MB 넘음)은 웹메일 임시저장이 안 든다",
+    "attach": Change(_flags("attach"), tuple(DRAFT_STARTS), "첨부 — 파일을 붙인다. 대용량(20MB 넘음)은 웹메일 임시저장이 안 든다",
                      unmeasured=("all", "forward", "reuse")),
-    "attach_ecm": Change(("attach_ecm",), tuple(DRAFT_STARTS),
+    "attach_ecm": Change(_flags("attach_ecm"), tuple(DRAFT_STARTS),
                          "문서함 첨부 — 문서함 문서의 지금 판을 가리키는 쪽지(「이름(확장자_NKB).html」)를 붙인다. 웹메일 [추가]의 「컨텐츠 "
                          "첨부」 창에서 고른 것과 같다. 쪽지는 스킬 company-ecm 의 mail-attach 가 짓는다",
                          unmeasured=("reply", "all", "forward", "reuse", "draft")),
-    "detach": Change(("detach",), ON_SCREEN, "첨부 빼기 — 저장된 첨부를 이름으로 뺀다(그 이름이 꼭 하나일 때만)",
+    "detach": Change(_flags("detach"), ON_SCREEN, "첨부 빼기 — 저장된 첨부를 이름으로 뺀다(그 이름이 꼭 하나일 때만)",
                      "새 메일에는 뺄 첨부가 없다 — 붙일 것만 --attach 로 준다", unmeasured=("reply", "all", "forward", "reuse")),
-    "group": Change(("to_group", "cc_group", "bcc_group"), tuple(DRAFT_STARTS),
+    "group": Change(_flags("to_group", "cc_group", "bcc_group"), tuple(DRAFT_STARTS),
                     "배포그룹 — 배포그룹(직책 · 직급 · 지역) 하나를 그룹째 그 칸에 넣는다(웹메일 고름 창의 [배포그룹] 탭과 같다 · 보내는 순간의 "
                     "구성원에게 간다). 갈래가 겹치면 「직책:팀장」 꼴 · 구성원을 사람으로 풀어 거르려면 " + DIRECTORY_FIND + " --group"),
-    "options": Change(("urgent", "no_forward", "one_by_one", "send_at"), tuple(DRAFT_STARTS),
+    "options": Change(_flags("urgent", "no_forward", "one_by_one", "send_at"), tuple(DRAFT_STARTS),
                       "메일속성 — 쓰기 화면의 체크 칸. --urgent 긴급메일 · --no-forward 전달불가 · --one-by-one 한명씩 발송 · "
                       "--send-at 「YYYY-MM-DD HH:MM」 예약발송(분은 화면의 분 눈금에 맞춘다 · off 면 예약을 푼다). 끄려면 --no-urgent · "
                       "--forward-ok · --all-at-once. 안 준 칸은 화면 그대로다"),
@@ -190,8 +182,13 @@ NEW_SAVED_NEXT = ("사람이 「보내」라고 했으면 preview-send {unid} �
                   "draft draft {unid} … 로 같은 임시메일을 고친다. 사람이 띄운 창에서 직접 [보내기]를 눌러도 된다.")
 SIGNATURE_TAIL = 400         # 저장한 판에서 보일 서명 몫의 글자 수 — 서명 한 덩이(이름 · 부서 · 연락처)가 든다
 
-# 보내는 손(draft_send.js)의 종료 값 → 이 명령의 종료 값 — 2 못 찾음 · 3 Edge 없음 · 4 판이 바뀜. 표에 없는 값(1 · 5 다른 물음)은 오류(1)다
-HAND_EXITS = {2: EXIT_CONFIG, 3: EXIT_SESSION, 4: EXIT_STALE}
+# 보내는 손(draft_send.js)의 종료 값 — 그 손이 든 줄(``const EXIT``)에서 이름 → 값으로 읽는다(옮겨 적으면 한쪽만 바뀐 날 말없이 어긋난다)
+EXIT_IN_HAND = re.compile(r"^const EXIT = \{([^}]*)\};", re.MULTILINE)
+HAND_EXIT = {k: int(v) for k, v in re.findall(r"(\w+):\s*(\d+)", EXIT_IN_HAND.search(DRAFT_HAND_SOURCE).group(1))}
+# 그 값 → 이 명령의 종료 값 — 못 찾음 · Edge 없음 · 판이 바뀜. 표에 없는 값(도구 · 다른 물음)은 오류(1)다
+HAND_EXITS = {HAND_EXIT["MISSING"]: EXIT_CONFIG, HAND_EXIT["NO_EDGE"]: EXIT_SESSION, HAND_EXIT["STALE"]: EXIT_STALE}
+# 문서함 손(company-ecm 의 mail-attach)의 종료 값 가운데 이 명령이 그대로 내는 것 — 둘 다 사내 앱 명령의 한 표(ep_command)를 쓴다. 그 밖은 오류(1)다
+ECM_HAND_PASSED = (EXIT_CONFIG, EXIT_SESSION, EXIT_STALE)
 # 보내는 손(웹메일 편집 화면)이 멈춘 뒤의 걸음 — 이 명령의 종료 값마다. 화면에서 멈춘 일은 손을 다시 불러도 같은 자리에서 멈춘다
 HAND_NEXT = {
     EXIT_CONFIG: "다음: 그 메일이 지금 어디 있나를 search · list 로 다시 보고 그 줄 끝의 번호로 다시 부른다",
@@ -200,9 +197,9 @@ HAND_NEXT = {
     EXIT_FAIL: "다음: 이 말을 그대로 사람에게 알리고, 그 일은 사람이 웹메일 화면에서 한다(답장 · 전달이면 그 메일을 열어 [답장] · [전달]을 "
                "누른다). 섰는지는 list --drafts 로 본다 — 같은 명령을 되풀이하지 않는다",
 }
-# 보내는 손이 [보내기]를 누르기 전에만 내는 종료 값(draft_send.js 머리말의 표) — 2 못 찾음 · 3 Edge 없음 · 4 판이 바뀜 · 5 앞선 물음에
-# 「아니오」. 이 값으로 멈춘 send 는 안 나갔다. 표에 없는 값(1 도구 · 화면 오류 · 시한 넘김)은 누른 뒤일 수 있다. 손의 EXIT 곁에 이 표를 가리키는 줄이 있다
-HAND_UNPRESSED = frozenset({2, 3, 4, 5})
+# 보내는 손이 [보내기]를 누르기 전에만 내는 종료 값(draft_send.js 머리말의 표) — 못 찾음 · Edge 없음 · 판이 바뀜 · 앞선 물음에
+# 「아니오」. 이 값으로 멈춘 send 는 안 나갔다. 그 밖의 값(도구 · 화면 오류 · 시한 넘김)은 누른 뒤일 수 있다
+HAND_UNPRESSED = frozenset(HAND_EXIT[k] for k in ("MISSING", "NO_EDGE", "STALE", "ASKED"))
 # 보내기가 나갔을 수 있는 멈춤의 말 — 걸음은 늘 「다시 보내지 않는다」 다. 손 · 화면에 다시 맡기는 걸음(HAND_NEXT)을 붙이면 두 번 나간다
 SENT_ANYWAY = "손은 멈췄다고 했지만 메일은 보낸편지함에 섰다 — 나갔다. 다시 보내지 않는다. 손의 말: {said}"
 SENT_ANYWAY_NEXT = ("다음: 이 말을 그대로 사람에게 알린다 — 그 메일은 나갔으니 send-draft 도 웹메일 [보내기]도 다시 하지 않는다. "
@@ -216,25 +213,21 @@ SEND_UNSURE_NEXT = ("다음: 다시 보내지 않는다 — 나갔을 수 있다
 
 log = logging.getLogger("company-mail")
 
-try:                                              # 곁의 조각과 형제 스킬 ep-login 의 세션 손 — 이름마다 한 번 싣는다
-    import attachments as ATTACHMENTS             # 첨부 이름 가름 · 남기기
-    import body_images as BODY_IMAGES             # 본문 그림 받기
-    import ep_session as EP_SESSION               # 세션 차례 · node 손 띄우기 · 답 하나의 크기
-    import inbox as INBOX                         # 메일함 손 — 그 손이 정한 이름 · 상한 · 고름 값은 옮겨 적지 않고 여기서 읽는다
-    import visible as VISIBLE                     # 보이는 글
-    import mail_kept                              # 받아 둔 것의 자리 · 회사 값 · 받아 둔 조직도
-    import mail_people                            # 주소를 주소록의 한 사람으로 잇는 자 · 배포그룹 고르기
-    from mail_find import (DEEP_PAGE, DEFAULT_SCAN, DRAFTS, NO_FOLDER, SENT, STAMP_CHARS, SYSTEM_BOXES, TRASH_WORD, AllMail,
-                           fill_found, find_mail, find_mails, folder_of, folder_row, searched_word, swept, unid_shape,
-                           user_folder)   # 메일을 번호 · 폴더 경로로 찾는 자리
-    import mail_open                              # 세션으로 메일함을 여는 자리 · 메일함 오류의 멈춤
-    from mail_open import MAILFILE_NUMBER         # 메일함 파일 번호(사번)의 꼴
-    from mail_recipients import EMPTY, BCC_UNKNOWN, field_of, person_word, received_together, together_why   # 받는 사람 명단
-    from mail_token import token                  # 확인 열쇠
-    from inbox import is_unid                     # 메일 번호의 꼴
-except ImportError as missing:                    # 곁의 조각이나 형제 스킬 ep-login 이 덜 깔렸다 — 어느 명령도 못 선다
-    print(f"메일 손의 곁 조각을 못 실었다({missing}) — 설치를 다시 돌린다")
-    sys.exit(1)
+import attachments as ATTACHMENTS             # 첨부 이름 가름 · 남기기
+import body_images as BODY_IMAGES             # 본문 그림 받기
+import ep_session as EP_SESSION               # 세션 차례 · node 손 띄우기 · 답 하나의 크기
+import inbox as INBOX                         # 메일함 손 — 그 손이 정한 이름 · 상한 · 고름 값은 옮겨 적지 않고 여기서 읽는다
+import visible as VISIBLE                     # 보이는 글
+import mail_kept                              # 받아 둔 것의 자리 · 회사 값 · 받아 둔 조직도
+import mail_people                            # 주소를 주소록의 한 사람으로 잇는 자 · 배포그룹 고르기
+from mail_find import (DEEP_PAGE, DEFAULT_SCAN, DRAFTS, NO_FOLDER, SENT, STAMP_CHARS, SYSTEM_BOXES, TRASH_WORD, AllMail,
+                       fill_found, find_mail, find_mails, folder_of, folder_row, searched_word, swept, unid_shape,
+                       user_folder)   # 메일을 번호 · 폴더 경로로 찾는 자리
+import mail_open                              # 세션으로 메일함을 여는 자리 · 메일함 오류의 멈춤
+from mail_open import MAILFILE_NUMBER         # 메일함 파일 번호(사번)의 꼴
+from mail_recipients import EMPTY, BCC_UNKNOWN, field_of, person_word, received_together, together_why   # 받는 사람 명단
+from mail_token import token                  # 확인 열쇠
+from inbox import is_unid                     # 메일 번호의 꼴
 FIELD_WORDS_PEOPLE = mail_people.FIELD_WORDS      # 받는 사람 칸 → 사람 말 — 이 명령의 낱말 칸 표(FIELD_WORDS)와 다른 표다
 DEPT_WORD = mail_people.DEPT_WORD                 # 받는 사람이 조직 하나일 때 이름 뒤에 붙이는 표지
 # 받는 꼴 열(xrtype) → 쓰는 사람이 그 메일을 받은 칸 — 칸의 사람 말은 받는 사람 칸 표의 것이다
@@ -242,8 +235,7 @@ ROLE_WORDS = {"T": FIELD_WORDS_PEOPLE["to"], "C": FIELD_WORDS_PEOPLE["cc"], "G":
 PEOPLE_SHOWN = mail_people.SHOWN                  # 받는 사람 한 칸 · 함께 받은 사람에서 이름을 보이는 수
 DEPT_MAIL = re.compile(r"^dept_[^@\s]+@", re.IGNORECASE)   # 조직도의 부서 주소 꼴(dept_<회사>_<부서 코드>@) — 이 꼴만 부서로 잇는다
 OUT_BYTES = EP_SESSION.OUT_BYTES                  # 답 하나의 크기 — 형제 스킬 ep-login 의 한 자리(까닭은 그 자리의 주석)
-# --json 이 메일이 선 자리를 대는 낱말 — 시스템 편지함의 줄 폴더 값 → 낱말. 받은편지함은 inbox, 쓰는 사람의 폴더는 folder 다(정리 기록과 같은 낱말)
-PLACE_INBOX, PLACE_FOLDER, PLACE_SENT, PLACE_DRAFTS = "inbox", "folder", "sent", "drafts"
+# --json 이 메일이 선 자리를 대는 낱말 — 시스템 편지함의 줄 폴더 값 → 낱말. 받은편지함은 inbox, 쓰는 사람의 폴더는 folder 다(`mail_facts`)
 PLACES = {DRAFTS: PLACE_DRAFTS, SENT: PLACE_SENT, INBOX.TRASH_FOLDER: "trash"}
 JSON_HELP = ('코드가 읽을 꼴 — JSON 한 덩이 {"code": 종료 값, "why": 멈춘 까닭의 이름, "said": --json 없이 냈을 글, …명령의 칸}'
              "(종료 값은 같다)")
@@ -318,25 +310,14 @@ def who_sent(e) -> str:
 
 # ── 본문을 글자로 ─────────────────────────────────────────────────────────
 
-def readable(text: str | None) -> str:
-    """본문을 읽을 글자로 다듬는 한 자리 — 줄바꿈을 ``\\n`` 으로 고르고 찌꺼기 문자(폭 없는 문자 · BOM · soft hyphen 같은 서식 문자와
-    줄바꿈 · 탭 밖의 제어 문자)를 걷는다. 본문이 글자로 풀리는 자리(``body_view`` · 평문 조각)만 지난다."""
-    return VISIBLE.invisible(text or "")[0]
-
-
 def body_view(markup: str):
-    """메일 HTML → ``visible.Visible`` 통째 — 글(``readable`` 을 지난 것) · 숨긴 덩이 수 · 그림 주소. 그려지는 그림은 글에
+    """메일 HTML → ``visible.Visible`` 통째 — 글(``visible.invisible`` 을 지난 것) · 숨긴 덩이 수 · 그림 주소. 그려지는 그림은 글에
     「[그림 N]」 으로 선다. 받는 사람 눈에 안 보이는 글(숨긴 요소 · 바탕색 글 · 스크립트 · 주석)은 곁의 ``visible`` 이 걷는다."""
     v = VISIBLE.parse(markup or "")
-    return dataclasses.replace(v, text=readable(v.text))
+    return dataclasses.replace(v, text=VISIBLE.invisible(v.text or "")[0])
 
 
 # ── 읽는 명령 ─────────────────────────────────────────────────────────────
-
-def mark_word(entry) -> str:
-    """메일 한 통의 읽음 칸 — 목록 · 찾기 · 미리 보기 줄이 함께 쓴다."""
-    return read_word(not entry.unread)
-
 
 def read_word(read: bool, gap: str = "") -> str:
     """읽음 · 안읽음의 말 — 읽음 칸의 낱말은 이 한 자리다(``gap`` 을 「안」 뒤에 끼운다 — 「이미 안 읽음이다」)."""
@@ -827,7 +808,7 @@ def entry_line(e, *, where: bool = False) -> str:
     """받은편지함 · 폴더 목록의 한 줄 — ``where`` 면 날짜 뒤에 든 자리(받은편지함 · 「폴더 <경로>」)를 단다."""
     files = f" · 첨부 {len(e.attachments)}" if e.attachments else ""
     place = f"{where_word(e)} · " if where else ""
-    return f"[{mark_word(e)}] {e.date} · {place}{who_sent(e)} · {e.subject}{files} · {e.unid}"
+    return f"[{read_word(not e.unread)}] {e.date} · {place}{who_sent(e)} · {e.subject}{files} · {e.unid}"
 
 
 def where_word(e) -> str:
@@ -880,7 +861,7 @@ def show_read_head(box, inbox, e) -> None:
         if e.folder != DRAFTS:
             print(f"받으신 칸: {role_word(e)}")
             show_received_people(*together_of(box, inbox, e.unid))
-    print(f"날짜: {e.date} · {mark_word(e)} · {where_word(e)}")
+    print(f"날짜: {e.date} · {read_word(not e.unread)} · {where_word(e)}")
     print_attachments(e)
 
 
@@ -918,7 +899,7 @@ def mail_text(box, e) -> tuple[str | None, int, tuple]:
     markup = box.body(e)
     if markup is None:
         plain = box.body(e, "text")
-        return (None if plain is None else readable(plain)), 0, ()
+        return (None if plain is None else VISIBLE.invisible(plain)[0]), 0, ()
     view = body_view(markup)
     return view.text, view.hidden, view.images
 
@@ -1102,7 +1083,7 @@ def peek_head(e) -> str:
         return f"[보냄] {e.date} · {SYSTEM_BOXES[SENT]} · 받는 분 {who(e.sender)} · {e.subject} · {e.unid}"
     if e.folder == DRAFTS:
         return f"[임시] {e.date} · {SYSTEM_BOXES[DRAFTS]} · {e.subject} · {e.unid}"
-    return f"[{mark_word(e)}] {e.date} · {where_word(e)} · {who_sent(e)} · {e.subject} · {e.unid}"
+    return f"[{read_word(not e.unread)}] {e.date} · {where_word(e)} · {who_sent(e)} · {e.subject} · {e.unid}"
 
 
 def peek_marks(e, hidden: int) -> str:
@@ -1496,7 +1477,7 @@ def search_line(scope: str, r, paths: dict, match) -> str:
         path = paths.get(r.folder)
         where, hint = (path or r.folder or "받은편지함"), (f' --folder "{path}"' if path else "")
     files = " · 첨부" if r.attached else ""
-    mark = mark_word(r)
+    mark = read_word(not r.unread)
     person = f"{r.sender} ({r.sender_eng})" if match and r.sender_eng and r.sender_eng != r.sender else r.sender
     return f"[{mark}] {seoul_stamp(r.date)[:8] or r.date[:8]} · {person} · {r.subject}{files} · {where} · {r.unid}{hint}"
 
@@ -1539,7 +1520,7 @@ def recent_line(e) -> str:
     hint = f' --folder "{e.folder}"' if e.folder else ""
     files = " · 첨부" if e.attachments else ""
     person = f"받는 분 {who(e.sender)}" if e.folder == SENT else who_sent(e)
-    return f"[{mark_word(e)}] {e.date_sort[:8]} · {person} · {html_lib.unescape(e.subject)}{files} · {where_word(e)} · {e.unid}{hint}"
+    return f"[{read_word(not e.unread)}] {e.date_sort[:8]} · {person} · {html_lib.unescape(e.subject)}{files} · {where_word(e)} · {e.unid}{hint}"
 
 
 def show_search_end(args, fields: tuple, found: bool, match, lo: str, hi: str) -> None:
@@ -2083,16 +2064,11 @@ def sent_box_has(box, unid: str) -> bool:
 
 
 def draft_unids(box) -> set[str]:
-    """임시보관함 새것 ``DEEP_PAGE`` 통의 unid 를 대문자로 모은다."""
-    return {e.unid.upper() for e in (box.list_drafts(count=DEEP_PAGE) or [])}
+    """임시보관함 새것 ``DEEP_PAGE`` 통의 unid 를 대문자로 모은다 — 보기가 없으면 ``drafts_box`` 의 Stop(1)."""
+    return {e.unid.upper() for e in drafts_box(box, DEEP_PAGE, 1)}
 
 
 # ── 임시메일 짓기 — 출발 하나 × 바꿀 것 아무 조합 → 임시저장(DRAFT_STARTS · DRAFT_CHANGES) ──────────────
-
-def flag_of(dest: str) -> str:
-    """인자 이름(``dest``)을 명령줄 깃발 꼴(``--a-b``)로."""
-    return "--" + dest.replace("_", "-")
-
 
 def draft_map() -> str:
     """--help 의 지도 — 두 표에서 짓는다. 출발마다 받는 unid, 바꿀 것마다 인자와 받는 출발."""
@@ -2101,7 +2077,7 @@ def draft_map() -> str:
                                          for k, s in DRAFT_STARTS.items()),
              "", "바꿀 것 — 한 번의 부름에 아무 조합이나 준다. 괄호는 받는 출발", ]
     for c in DRAFT_CHANGES.values():
-        lines.append(f"  {' · '.join(flag_of(f) for f in c.flags)}")
+        lines.append(f"  {' · '.join(f for f, _ in c.flags)}")
         lines.append(f"      {c.word} ({' · '.join(c.starts)})")
         if c.unmeasured:
             lines.append(f"      {UNMEASURED_WORD}: {' · '.join(c.unmeasured)}")
@@ -2113,7 +2089,7 @@ def draft_map() -> str:
 
 def given_changes(args) -> list[str]:
     """준 손가락 — 그 인자에 값이 하나라도 든 바꿀 것."""
-    return [k for k, c in DRAFT_CHANGES.items() if any(getattr(args, f, None) not in (None, []) for f in c.flags)]
+    return [k for k, c in DRAFT_CHANGES.items() if any(getattr(args, EP_COMMAND.flag_dest(f), None) not in (None, []) for f, _ in c.flags)]
 
 
 def check_unid_args(args) -> None:
@@ -2542,19 +2518,13 @@ def ecm_notes(args, box) -> list[str]:
     made = ecm_mail_attach(keys)
     shell = made["unid"].upper()
     try:
-        names = [n["name"] for n in made["notes"]]
-        if len(set(names)) != len(names):
-            # 빈 임시메일의 첨부는 이름으로만 받아진다 — 같은 이름 둘은 하나가 다른 하나를 가린다
-            raise Stop(EXIT_CONFIG, f"이름이 같은 문서함 문서 둘은 한 메일에 함께 못 붙인다: {', '.join(sorted({n for n in names if names.count(n) > 1}))}")
+        refuse_twin_notes([n["name"] for n in made["notes"]])
         paths = []
         for note in made["notes"]:
-            data, _ = box._get(f"/0/{shell}/$FILE/{urllib.parse.quote(note['name'])}")
-            if not INBOX.ecm_note_key(data.decode("utf-8", "replace")):
+            data, key = box.ecm_note(shell, note["name"])
+            if not key:
                 raise Stop(EXIT_FAIL, f"문서함이 지은 첨부가 쪽지 꼴이 아니다: {note['name']} — 붙이지 않았다")
-            where = pathlib.Path(tempfile.gettempdir()) / SAVE_ROOT / ECM_NOTES_DIR / note["object_id"].lower()
-            where.mkdir(parents=True, exist_ok=True)
-            (where / note["name"]).write_bytes(data)
-            paths.append(str(where / note["name"]))
+            paths.append(keep_ecm_note(note, data))
             print(f"문서함 첨부: {note['name']} · 판 열쇠 {note['object_id']}")
     finally:
         try:
@@ -2562,6 +2532,20 @@ def ecm_notes(args, box) -> list[str]:
         except INBOX.MailboxError as exc:   # 쪽지는 받았다 — 빈 임시메일 하나가 남을 뿐이라 저장을 막지 않는다
             print(f"⚠ 문서함이 지은 빈 임시메일 {shell} 를 휴지통에 못 보냈다({exc}) — 임시보관함에서 지운다")
     return paths
+
+
+def refuse_twin_notes(names: list[str]) -> None:
+    """같은 이름의 쪽지가 둘이면 Stop(2) — 빈 임시메일의 첨부는 이름으로만 받아져, 같은 이름 둘은 하나가 다른 하나를 가린다."""
+    if len(set(names)) != len(names):
+        raise Stop(EXIT_CONFIG, f"이름이 같은 문서함 문서 둘은 한 메일에 함께 못 붙인다: {', '.join(sorted({n for n in names if names.count(n) > 1}))}")
+
+
+def keep_ecm_note(note: dict, data: bytes) -> str:
+    """받은 쪽지 하나를 임시 폴더(``SAVE_ROOT`` / ``ECM_NOTES_DIR`` / 판 열쇠) 아래 그 이름으로 남기고 그 경로를 낸다."""
+    where = pathlib.Path(tempfile.gettempdir()) / SAVE_ROOT / ECM_NOTES_DIR / note["object_id"].lower()
+    where.mkdir(parents=True, exist_ok=True)
+    (where / note["name"]).write_bytes(data)
+    return str(where / note["name"])
 
 
 def ecm_mail_attach(keys: list[str]) -> dict:
@@ -2578,7 +2562,8 @@ def ecm_mail_attach(keys: list[str]) -> dict:
     lines = [line for line in done.stdout.splitlines() if line.strip()]
     if done.returncode != EXIT_OK or not lines:
         said = (done.stderr or done.stdout).strip()
-        raise Stop(HAND_EXITS.get(done.returncode, EXIT_FAIL), f"문서함이 쪽지를 짓지 못했다 — {said}")
+        code = done.returncode if done.returncode in ECM_HAND_PASSED else EXIT_FAIL
+        raise Stop(code, f"문서함이 쪽지를 짓지 못했다 — {said}")
     try:
         made = json.loads(lines[-1])
         made["unid"], made["notes"]
@@ -2777,7 +2762,7 @@ def show_lines(lines) -> None:
 def pair_row(e, where: bool = True) -> str:
     """미리 보기 · 되살린 자리 줄의 메일 한 통 — 읽음 · 제목 · 보낸 분(· 자리) · 번호."""
     place = f" · {where_word(e)}" if where else ""
-    return f"  {mark_word(e)} · {e.subject} · {who_sent(e)}{place} · {e.unid.upper()}"
+    return f"  {read_word(not e.unread)} · {e.subject} · {who_sent(e)}{place} · {e.unid.upper()}"
 
 
 # 읽음 표시 — 한 통
@@ -2815,7 +2800,7 @@ def mark_shown(plan: MarkPlan, settled: bool) -> list[str]:
     lines = [f"메일: {e.subject} · {who_sent(e)} · {e.date} · {where_word(e)}"]
     if settled:
         return lines
-    lines.append(f"바꿀 것: {mark_word(e)} → {read_word(plan.to_read)} — 아직 안 바꿨다")
+    lines.append(f"바꿀 것: {read_word(not e.unread)} → {read_word(plan.to_read)} — 아직 안 바꿨다")
     if e.folder:
         lines.append("⚠ 폴더에만 있는 메일에 이 손이 먹는지는 회사에서 안 쟀다 — 바꾼 뒤 다시 읽어 맞았나를 알린다")
     return lines
@@ -2828,7 +2813,7 @@ def mark_change(box, inbox, args, plan: MarkPlan):
     again = find_mail(box, inbox, e.unid, e.folder or None, args.scan)
     if again.unread == (not plan.to_read):
         return again
-    raise Stop(EXIT_FAIL, MAIL_UNSEEN.format(mark=mark_word(again)))
+    raise Stop(EXIT_FAIL, MAIL_UNSEEN.format(mark=read_word(not again.unread)))
 
 
 def mark_done(plan: MarkPlan, again, key: str) -> list[str]:
@@ -3512,6 +3497,81 @@ class JoinWords(argparse.Action):
         setattr(namespace, self.dest, " ".join(values))
 
 
+def mark_args(q: argparse.ArgumentParser) -> None:
+    """읽음 짝의 인자 — 읽음 · 안 읽음 하나."""
+    way = q.add_mutually_exclusive_group(required=True)
+    way.add_argument("--read", action="store_true")
+    way.add_argument("--unread", action="store_true")
+
+
+def folder_args(q: argparse.ArgumentParser) -> None:
+    """폴더 짝의 인자 — 만들 이름(과 부모) · 지울 경로 하나."""
+    way = q.add_mutually_exclusive_group(required=True)
+    way.add_argument(FOLDER_CREATE_FLAG, help="만들 폴더 이름")
+    way.add_argument(DELETE_FLAG, help="지울 폴더 경로 — 비어 있고 하위 폴더가 없어야 한다")
+    q.add_argument(FOLDER_PARENT_FLAG, default="", help="--create 의 부모 폴더 경로 — 없으면 맨 위")
+
+
+def move_args(q: argparse.ArgumentParser) -> None:
+    """옮기기 짝의 인자 — 메일들 · 받을 폴더나 받은편지함."""
+    q.add_argument("unids", nargs="+", help="옮길 메일의 unid")
+    q.set_defaults(check=check_unid_args)
+    way = q.add_mutually_exclusive_group(required=True)
+    way.add_argument(MOVE_TO_FLAG, help="받을 폴더 경로")
+    way.add_argument(MOVE_INBOX_FLAG, action="store_true", help="받은편지함으로")
+    q.add_argument("--scan", type=int, default=DEFAULT_SCAN, help=SCAN_HELP)
+
+
+def trash_args(q: argparse.ArgumentParser) -> None:
+    """휴지통 짝의 인자 — 메일들."""
+    q.add_argument("unids", nargs="+", help="휴지통으로 보낼 메일의 unid")
+    q.set_defaults(check=check_unid_args)
+    q.add_argument("--scan", type=int, default=DEFAULT_SCAN, help=SCAN_HELP)
+
+
+def restore_args(q: argparse.ArgumentParser) -> None:
+    """되살리기 짝의 인자 — 휴지통의 메일들."""
+    q.add_argument("unids", nargs="+", help="휴지통에서 되살릴 메일의 unid")
+    q.set_defaults(check=check_unid_args)
+
+
+def rule_args(q: argparse.ArgumentParser) -> None:
+    """규칙 짝의 인자 — 고칠 · 지울 규칙과 넣기 · 고치기의 칸."""
+    q.add_argument("--unid", default="", help="고칠 규칙 — 없으면 새 규칙. 고치기는 준 칸만 바꾼다")
+    q.add_argument(DELETE_FLAG, default="", help="지울 규칙의 unid — 주면 다른 칸은 안 본다")
+    q.set_defaults(check=check_rule_args)
+    q.add_argument("--box", choices=INBOX.RULE_BOXES, help="받은 메일 · 보낸 메일 — 넣기의 기본은 inbox")
+    q.add_argument("--action", choices=INBOX.RULE_ACTIONS, help="넣기의 기본은 move_folder")
+    q.add_argument("--folder", help="move_folder 의 폴더 경로")
+    for k, word in RULE_FIELD_WORDS.items():
+        q.add_argument(f"--{k}", dest=f"cond_{k}", help=f"조건 — {word}(여럿은 쉼표 · 고치기에서 빈 값이면 그 조건을 지운다)")
+    for k, word in (("from", "보낸 사람"), ("to", "받는 사람")):
+        match = q.add_mutually_exclusive_group()
+        match.add_argument(f"--exact-{k}", dest=f"exact_{k}", action="store_const", const=True,
+                           help=f"{word}이 「일치」 — 넣기의 기본은 「포함」")
+        match.add_argument(f"--contains-{k}", dest=f"exact_{k}", action="store_const", const=False,
+                           help=f"{word}이 「포함」(고치기에서 「일치」를 되돌린다)")
+
+
+def recall_args(q: argparse.ArgumentParser) -> None:
+    """회수 짝의 인자 — 보낸 메일 · 고른 받는 분."""
+    q.add_argument("unid", help="보낸 메일의 unid(list --sent)")
+    q.add_argument("--who", nargs="+", default=None, help="받는 분 이름 · 부서 · Notes 이름의 일부 — 없으면 받는 분 모두")
+
+
+def resend_args(q: argparse.ArgumentParser) -> None:
+    """재발송 짝의 인자 — 회수와 같은 둘에 다시 보내는 메일의 말머리 · 긴급."""
+    recall_args(q)
+    q.add_argument("--prefix", default="", help="다시 보내는 메일의 제목 앞 말머리")
+    q.add_argument("--urgent", action="store_true", help="긴급메일로")
+
+
+def pair_commands(pair: str) -> tuple[tuple[str, functools.partial], tuple[str, functools.partial]]:
+    """짝 하나의 미리 보기 · 실행 명령 — (이름, 손) 둘. 이름은 `mail_facts` 의 틀에서 짓는다."""
+    return ((PREVIEW_COMMAND.format(pair=pair), functools.partial(preview_pair, pair)),
+            (APPLY_COMMAND.format(pair=pair), functools.partial(apply_pair, pair)))
+
+
 def parser() -> argparse.ArgumentParser:
     """명령마다의 인자 정의를 지은 명령줄 해석기 — 도움말 끝에 명령 지도를 단다."""
     p = argparse.ArgumentParser(prog="mail.py", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=top_map(),
@@ -3523,13 +3583,21 @@ def parser() -> argparse.ArgumentParser:
     def one(name, fn, *, mail=True):
         q = sub.add_parser(name, description=COMMAND_HELP[name])
         q.set_defaults(fn=fn)
-        q.add_argument("--json", action="store_true", help=JSON_HELP)
+        q.add_argument(JSON_FLAG, action="store_true", help=JSON_HELP)
         if mail:
             q.add_argument("unid")
             q.add_argument("--folder", default=None, help="그 메일이 든 폴더 경로 · (Drafts) · (Sent) · 화면 이름(보낸편지함 따위) — 없으면 받은편지함 · 폴더 · 임시보관함 · 보낸편지함을 차례로 찾는다")
             q.add_argument("--scan", type=int, default=DEFAULT_SCAN, help=SCAN_HELP)
             q.set_defaults(check=check_unid_args)
         return q
+
+    def paired(pair: str, add_args, *, mail: bool = False) -> None:
+        """짝 하나의 미리 보기 · 실행 명령 — 둘이 같은 인자(``add_args``)를 받고 실행만 미리 보기가 낸 확인 열쇠를 더 받는다."""
+        for name, fn in pair_commands(pair):
+            q = one(name, fn, mail=mail)
+            add_args(q)
+            if fn.func is apply_pair:
+                q.add_argument(CONFIRM_FLAG, required=True, help=f"{PREVIEW_COMMAND.format(pair=pair)} 가 낸 확인 열쇠")
 
     one("session", cmd_session, mail=False)
     one("open", cmd_open, mail=False).add_argument("unid", help="띄울 메일의 unid")
@@ -3590,7 +3658,7 @@ def parser() -> argparse.ArgumentParser:
     q = sub.add_parser("draft", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=draft_map(),
                        description="임시메일을 짓는다 — 출발 하나에 바꿀 것 아무 조합을 한 번에 얹어 임시보관함에 저장한다(안 나간다)")
     q.set_defaults(fn=cmd_draft, check=check_draft_args)
-    q.add_argument("--json", action="store_true", help=JSON_HELP)
+    q.add_argument(JSON_FLAG, action="store_true", help=JSON_HELP)
     q.add_argument("start", choices=tuple(DRAFT_STARTS), help="출발 — 아래 지도")
     q.add_argument("unid", nargs="?", default="", help="원래 메일(reply · all · forward · reuse) · 임시메일(draft)의 unid — new 는 안 받는다")
     q.add_argument("--subject", default=None, help="제목")
@@ -3630,76 +3698,18 @@ def parser() -> argparse.ArgumentParser:
         q.add_argument("unid", help="임시보관함 메일의 unid")
         q.set_defaults(check=check_unid_args)
         if name == "send-draft":
-            q.add_argument("--confirm", required=True, help="preview-send · draft 가 낸 확인 열쇠 — 그 뒤 화면에서 바뀌면 안 나간다")
-    for name, fn in (("preview-mark", functools.partial(preview_pair, "mark")), ("apply-mark", functools.partial(apply_pair, "mark"))):
-        q = one(name, fn)
-        way = q.add_mutually_exclusive_group(required=True)
-        way.add_argument("--read", action="store_true")
-        way.add_argument("--unread", action="store_true")
-        if name == "apply-mark":
-            q.add_argument("--confirm", required=True, help="preview-mark 가 낸 확인 열쇠")
+            q.add_argument(CONFIRM_FLAG, required=True, help="preview-send · draft 가 낸 확인 열쇠 — 그 뒤 화면에서 바뀌면 안 나간다")
+    paired("mark", mark_args, mail=True)
     one("rules", cmd_rules, mail=False)
-    for name, fn in (("preview-folder", functools.partial(preview_pair, "folder")), ("apply-folder", functools.partial(apply_pair, "folder"))):
-        q = one(name, fn, mail=False)
-        way = q.add_mutually_exclusive_group(required=True)
-        way.add_argument("--create", help="만들 폴더 이름")
-        way.add_argument("--delete", help="지울 폴더 경로 — 비어 있고 하위 폴더가 없어야 한다")
-        q.add_argument("--parent", default="", help="--create 의 부모 폴더 경로 — 없으면 맨 위")
-        if name == "apply-folder":
-            q.add_argument("--confirm", required=True, help="preview-folder 가 낸 확인 열쇠")
-    for name, fn in (("preview-move", functools.partial(preview_pair, "move")), ("apply-move", functools.partial(apply_pair, "move"))):
-        q = one(name, fn, mail=False)
-        q.add_argument("unids", nargs="+", help="옮길 메일의 unid")
-        q.set_defaults(check=check_unid_args)
-        way = q.add_mutually_exclusive_group(required=True)
-        way.add_argument("--to", help="받을 폴더 경로")
-        way.add_argument("--inbox", action="store_true", help="받은편지함으로")
-        q.add_argument("--scan", type=int, default=DEFAULT_SCAN, help=SCAN_HELP)
-        if name == "apply-move":
-            q.add_argument("--confirm", required=True, help="preview-move 가 낸 확인 열쇠")
-    for name, fn in (("preview-trash", functools.partial(preview_pair, "trash")), ("apply-trash", functools.partial(apply_pair, "trash"))):
-        q = one(name, fn, mail=False)
-        q.add_argument("unids", nargs="+", help="휴지통으로 보낼 메일의 unid")
-        q.set_defaults(check=check_unid_args)
-        q.add_argument("--scan", type=int, default=DEFAULT_SCAN, help=SCAN_HELP)
-        if name == "apply-trash":
-            q.add_argument("--confirm", required=True, help="preview-trash 가 낸 확인 열쇠")
-    for name, fn in (("preview-restore", functools.partial(preview_pair, "restore")), ("apply-restore", functools.partial(apply_pair, "restore"))):
-        q = one(name, fn, mail=False)
-        q.add_argument("unids", nargs="+", help="휴지통에서 되살릴 메일의 unid")
-        q.set_defaults(check=check_unid_args)
-        if name == "apply-restore":
-            q.add_argument("--confirm", required=True, help="preview-restore 가 낸 확인 열쇠")
-    for name, fn in (("preview-rule", functools.partial(preview_pair, "rule")), ("apply-rule", functools.partial(apply_pair, "rule"))):
-        q = one(name, fn, mail=False)
-        q.add_argument("--unid", default="", help="고칠 규칙 — 없으면 새 규칙. 고치기는 준 칸만 바꾼다")
-        q.add_argument("--delete", default="", help="지울 규칙의 unid — 주면 다른 칸은 안 본다")
-        q.set_defaults(check=check_rule_args)
-        q.add_argument("--box", choices=INBOX.RULE_BOXES, help="받은 메일 · 보낸 메일 — 넣기의 기본은 inbox")
-        q.add_argument("--action", choices=INBOX.RULE_ACTIONS, help="넣기의 기본은 move_folder")
-        q.add_argument("--folder", help="move_folder 의 폴더 경로")
-        for k, word in RULE_FIELD_WORDS.items():
-            q.add_argument(f"--{k}", dest=f"cond_{k}", help=f"조건 — {word}(여럿은 쉼표 · 고치기에서 빈 값이면 그 조건을 지운다)")
-        for k, word in (("from", "보낸 사람"), ("to", "받는 사람")):
-            match = q.add_mutually_exclusive_group()
-            match.add_argument(f"--exact-{k}", dest=f"exact_{k}", action="store_const", const=True,
-                               help=f"{word}이 「일치」 — 넣기의 기본은 「포함」")
-            match.add_argument(f"--contains-{k}", dest=f"exact_{k}", action="store_const", const=False,
-                               help=f"{word}이 「포함」(고치기에서 「일치」를 되돌린다)")
-        if name == "apply-rule":
-            q.add_argument("--confirm", required=True, help="preview-rule 가 낸 확인 열쇠")
+    paired(PAIR_FOLDER, folder_args)
+    paired(PAIR_MOVE, move_args)
+    paired(PAIR_TRASH, trash_args)
+    paired(PAIR_RESTORE, restore_args)
+    paired(PAIR_RULE, rule_args)
     q = one("receipts", cmd_receipts, mail=False)
     q.add_argument("unid", help="보낸 메일의 unid(list --sent)")
-    for verb in ("recall", "resend"):
-        for name, fn in ((f"preview-{verb}", functools.partial(preview_pair, verb)), (f"apply-{verb}", functools.partial(apply_pair, verb))):
-            q = one(name, fn, mail=False)
-            q.add_argument("unid", help="보낸 메일의 unid(list --sent)")
-            q.add_argument("--who", nargs="+", default=None, help="받는 분 이름 · 부서 · Notes 이름의 일부 — 없으면 받는 분 모두")
-            if verb == "resend":
-                q.add_argument("--prefix", default="", help="다시 보내는 메일의 제목 앞 말머리")
-                q.add_argument("--urgent", action="store_true", help="긴급메일로")
-            if name.startswith("apply-"):
-                q.add_argument("--confirm", required=True, help=f"preview-{verb} 가 낸 확인 열쇠")
+    paired("recall", recall_args)
+    paired("resend", resend_args)
     return p
 
 

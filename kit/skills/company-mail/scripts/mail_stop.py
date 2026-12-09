@@ -11,20 +11,14 @@
 
 from __future__ import annotations
 
-import pathlib
-import sys
-
-EP_LOGIN_SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "ep-login" / "scripts"   # 형제 스킬 — 스킬 홈에 나란히 깔린다
-if str(EP_LOGIN_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(EP_LOGIN_SCRIPTS))   # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
-import ep_command  # noqa: E402 — 형제 스킬의 자리를 넣은 뒤에 싣는다
+import ep_command
 
 SESSION_CUT_FACT = "메일함 세션이 끊겼다"                  # 메일함이 세션을 거절한 판의 사실 — 걸음(ep-login)은 종료 값 3 의 걸음이 붙인다
 SESSION_CUT = SESSION_CUT_FACT + "."
 SESSION_CUT_WHY = SESSION_CUT_FACT + "({why})."            # 같은 사실에 메일함 손이 댄 까닭을 붙인 꼴
 # 제 걸음을 안 댄 멈춤에 붙는 걸음 — 종료 값마다 하나. 멈추는 자리가 제 걸음을 대면(``stepped``) 그 말이 앞선다(``Stop.said``)
 NEXT_WORDS = {
-    ep_command.EXIT_TOOL: "다음: 이 말을 그대로 사람에게 알린다 — 같은 명령을 되풀이하지 않는다. 웹메일 화면에서 할 일이면 사람이 웹메일에서 한다",
+    ep_command.EXIT_TOOL: f"{ep_command.NEXT_TOOL}. 웹메일 화면에서 할 일이면 사람이 웹메일에서 한다",
     ep_command.EXIT_ARGS: "다음: 위 말이 짚은 값을 고쳐 다시 부른다 — 같은 인자로 되풀이하지 않는다(인자의 꼴은 <명령> --help)",
     ep_command.EXIT_SESSION: ep_command.NEXT_EP_LOGIN,
     ep_command.EXIT_STALE: "다음: 미리 보기(preview-…)를 다시 불러 지금 판을 사람에게 보이고 확인받는다",

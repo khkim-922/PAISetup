@@ -46,16 +46,18 @@ def wanted(state: dict[str, Any]) -> list[str]:
     return out
 
 
-def call(script: pathlib.Path, args: list[str], addrs: list[str], timeout: float) -> tuple[dict | None, str]:
-    """신원 명령 한 번 — (답, 못 받은 까닭). 답이 꼴이 아니면 (None, 까닭)."""
+def run_identity(script: pathlib.Path, args: list[str], addrs: list[str], timeout: float) -> tuple[subprocess.CompletedProcess | None, str]:
+    """신원 명령 한 번을 띄운다 — 주소는 한 줄에 하나씩 표준 입력으로. (끝난 프로세스, 못 띄운 까닭) — 시한을 넘었거나 못 띄웠으면 (None, 까닭)."""
     try:
-        done = P.run_python(script, args, timeout, "\n".join(addrs).encode("utf-8"))
+        return P.run_python(script, args, timeout, "\n".join(addrs).encode("utf-8")), ""
     except subprocess.TimeoutExpired:
         return None, f"신원 명령이 {timeout:.0f}초 안에 안 끝났다"
     except OSError as exc:
         return None, f"신원 명령을 못 띄웠다({exc})"
-    if args[0] != "lookup":
-        return {"code": done.returncode}, ""
+
+
+def lookup_answer(done: subprocess.CompletedProcess) -> tuple[dict | None, str]:
+    """`lookup` 의 답을 푼다 — (답, 못 읽은 까닭). JSON 이 아니거나 아는 꼴(`IDENTITY_FORMAT`)이 아니면 (None, 까닭)."""
     try:
         got = json.loads(done.stdout.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
@@ -74,22 +76,41 @@ def attach(state: dict[str, Any], hand: pathlib.Path, at: datetime, full: bool) 
         return {"note": "신원 명령(company-directory 의 scripts/identity.py)을 못 찾아 보낸 분 신원을 안 붙였다"} if addrs else {}
     info: dict[str, Any] = {}
     if addrs:
-        got, why = call(script, ["lookup"], addrs, C.IDENTITY_TIMEOUT_S)
-        if got is None:
-            return {"note": why}
-        senders = state.setdefault("senders", {})
-        stamp = tm.stamp(at)
-        filled = 0
-        for addr, who in got["people"].items():
-            if isinstance(who, dict) and who.get("state") not in (None, C.UNKNOWN_IDENTITY):
-                fresh = {k: v for k, v in who.items() if k not in ("at", "addr")}
-                if {k: v for k, v in (senders.get(addr) or {}).items() if k != "at"} != fresh:
-                    senders[addr] = fresh | {"at": stamp}
-                    filled += 1
-        info = {"asked": len(addrs), "filled": filled, **({"note": "사내 세션이 없어 신원을 다 못 물었다"} if not got.get("session") else {})}
-    if full:
-        done, why = call(script, ["pull", "--unattended"], [], C.IDENTITY_PULL_TIMEOUT_S)
-        why = why or (f"조직도 미리 받기가 종료 값 {done['code']} 로 끝났다" if done and done.get("code") else "")
-        if why:
-            info["note"] = " · ".join(x for x in (info.get("note"), why) if x)
+        info = lookup_senders(state, script, addrs, at)
+        if "asked" not in info:          # 답을 못 받았다 — 이번 판은 미리 받기도 안 한다
+            return info
+    why = pull_org(script) if full else ""
+    if why:
+        info["note"] = " · ".join(x for x in (info.get("note"), why) if x)
     return info
+
+
+def lookup_senders(state: dict[str, Any], script: pathlib.Path, addrs: list[str], at: datetime) -> dict[str, Any]:
+    """주소들의 신원을 `lookup` 으로 받아 지금 모습의 `senders` 에 적는다(`merge_senders`). 내는 것 — {asked · filled · note}, 답을 못
+    받았으면 {note} 만."""
+    done, why = run_identity(script, ["lookup"], addrs, C.IDENTITY_TIMEOUT_S)
+    got, why = lookup_answer(done) if done is not None else (None, why)
+    if got is None:
+        return {"note": why}
+    filled = merge_senders(state.setdefault("senders", {}), got["people"], tm.stamp(at))
+    return {"asked": len(addrs), "filled": filled, **({"note": "사내 세션이 없어 신원을 다 못 물었다"} if not got.get("session") else {})}
+
+
+def merge_senders(senders: dict[str, Any], people: dict[str, Any], stamp: str) -> int:
+    """받은 신원(`people` — 주소 → 신원)을 `senders` 에 적는다 — 「모름」 은 안 적고, 바뀐 신원만 그 때(`stamp`)와 함께 고쳐 적는다. 고쳐 적은 수."""
+    filled = 0
+    for addr, who in people.items():
+        if isinstance(who, dict) and who.get("state") not in (None, C.UNKNOWN_IDENTITY):
+            fresh = {k: v for k, v in who.items() if k not in ("at", "addr")}
+            if {k: v for k, v in (senders.get(addr) or {}).items() if k != "at"} != fresh:
+                senders[addr] = fresh | {"at": stamp}
+                filled += 1
+    return filled
+
+
+def pull_org(script: pathlib.Path) -> str:
+    """미리 받는 조직도 가운데 낡은 것 하나를 받게 한다(`pull --unattended`) — 못 받은 까닭, 됐으면 빈 글자."""
+    done, why = run_identity(script, ["pull", "--unattended"], [], C.IDENTITY_PULL_TIMEOUT_S)
+    if done is not None and done.returncode:
+        return f"조직도 미리 받기가 종료 값 {done.returncode} 로 끝났다"
+    return why

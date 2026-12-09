@@ -34,6 +34,7 @@ from brief_schedule import load
 from brief_slots import seoul_date, windows
 from brief_state import slot_login
 from detach import start_detached
+from launch_base import process_alive
 from oslock import OsLock
 import scan_door as D
 from session_login import LOST, give_back, look, sign_in
@@ -184,7 +185,7 @@ def give_back_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Pa
     쓰는 일이 더 없는 것)이 있고, 그 세션을 지금 쓰는 일이 없으면(`in_use`) 돌려주는 문을 한 번 부르고 그 끝을 빌림 파일과 그날 장부의 그 로그인
     기록(`GIVEN`)에 적는다 — 적힌 로그인은 다시 안 돌려준다. 잠금을 다른 손이 쥐었거나 빌림
     파일을 그 순간 못 읽으면 다음 판에 다시 본다. 내는 것 — 판 끝의 줄(할 말이 없으면 "")."""
-    day = state.get("brief") if isinstance(state.get("brief"), dict) else {}
+    day = state.get(C.DAY_KEY) if isinstance(state.get(C.DAY_KEY), dict) else {}
     setting, _ = load(folder)
     lock = locked(folder, 0)
     if lock is None:
@@ -295,8 +296,10 @@ def release(folder: pathlib.Path, hand: pathlib.Path | None, at: datetime, why: 
     try:
         rec = loan_of(folder, at)
         users = users_of(rec, at)
+        # 그 손이 적은 것 — 없으면 같은 일의 붙들지 않은 쓰임 가운데 적은 프로세스가 끝난 것(띄우개가 부를 때마다 다른 부모 번호를 주는 PC).
+        # 도는 남의 쓰임은 안 걷는다 — 걷으면 그 판이 쓰는 로그인을 돌려준다
         mine = next((u for u in users if u.get("why") == why and u.get("pid") == (owner or os.getpid())), None) or \
-            next((u for u in users if u.get("why") == why and "hold" not in u), None)   # 그 손이 적은 것 — 없으면 같은 일의 붙들지 않은 것
+            next((u for u in users if u.get("why") == why and "hold" not in u and process_alive(u.get("pid")) is False), None)
         if mine is not None:
             users.remove(mine)
         if hold:                                   # 빌리지 않고 산 세션에서 띄운 결재 창도 — 시계 판이 그 세션을 그 틈 안에 돌려주지 않게
@@ -346,7 +349,7 @@ def status_lines(state: dict[str, Any] | None, folder: pathlib.Path, at: datetim
     lines = [f"  오늘({when}): {given_words(g)}" + (f"({g['of']} 보고 앞 로그인)" if g.get("of") not in (None, BUTTON) else
                                                     "(보고 창의 단추가 잠깐 다시 한 로그인)" if g.get("of") == BUTTON else "")
              for g in rec["given"]]
-    day = (state or {}).get("brief") if isinstance((state or {}).get("brief"), dict) else {}
+    day = (state or {}).get(C.DAY_KEY) if isinstance((state or {}).get(C.DAY_KEY), dict) else {}
     if day.get("date") == seoul_date(at):
         for t, login, end in loans_of(day, times, at):
             due = due_at(day, t, login, end, at)

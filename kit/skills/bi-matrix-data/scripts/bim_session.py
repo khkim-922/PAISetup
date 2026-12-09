@@ -18,9 +18,7 @@ import os
 import pathlib
 import re
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 EP_LOGIN_SCRIPTS = HERE.parents[1] / "ep-login" / "scripts"   # 형제 스킬 — 스킬 홈에 나란히 깔린다
@@ -69,7 +67,7 @@ class Bim(ep_session.AppSession):
 
     def _hand_in(self, form: dict) -> None:
         """SSO 넘김 칸을 BI-Matrix SSO 입구에 낸다 — 쿠키가 이 통에 선다. 입구가 토큰을 거절하면 ``SessionExpired``."""
-        landed = self._open(BROWSER_UA, SSO_ENTRY, urllib.parse.urlencode(form).encode(), TIMEOUT, "BI-Matrix SSO 입구")
+        landed = self.request(BROWSER_UA, self.jar, SSO_ENTRY, urllib.parse.urlencode(form).encode(), timeout=TIMEOUT, where="BI-Matrix SSO 입구")
         if SSO_REFUSED.encode() in landed:
             raise SessionExpired("BI-Matrix SSO 입구가 EP 토큰을 거절했다 — 사내 세션이 끊겼다")
 
@@ -79,26 +77,13 @@ class Bim(ep_session.AppSession):
 
     def _viewer_user(self) -> str:
         """이 통의 쿠키로 뷰어 화면을 받아 박힌 사용자 번호를 낸다 — 세션이 안 섰으면 빈 글자, 못 받으면 ``AppError``."""
-        page = self._open(BROWSER_UA, VIEWER, None, TIMEOUT, "BI-Matrix 뷰어 화면").decode("utf-8", "replace")
+        page = self.request(BROWSER_UA, self.jar, VIEWER, timeout=TIMEOUT, where="BI-Matrix 뷰어 화면").decode("utf-8", "replace")
         user = USER_CODE.search(page)
         return user.group(1) if user else ""
 
-    def _open(self, agent: str, url: str, body: bytes | None, timeout: float, where: str) -> bytes:
-        """이 통의 쿠키로 요청 하나를 ``agent`` 로 보내고(본문이 있으면 폼으로) 답 바이트를 낸다 — 앱의 거절 글도 답으로 낸다. 서버가 HTTP
-        오류로 답했거나 못 닿았으면 ``where`` 를 단 ``AppError``."""
-        req = urllib.request.Request(url, body)
-        if body is not None:
-            req.add_header("Content-Type", "application/x-www-form-urlencoded")
-        try:
-            return self.agent_opener(agent, self.jar).open(req, timeout=timeout).read()
-        except urllib.error.HTTPError as exc:
-            raise AppError(f"{where}에서 HTTP {exc.code} {exc.reason} 오류가 왔다") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"{where}에 못 닿았다: {exc}") from exc
-
     def download(self, report_code: str) -> bytes:
         """보고서 파일 — 서버가 거절하면 ``AppError``."""
-        raw = self.again(lambda: self._open(CLIENT_UA, DOWNLOAD_URL + urllib.parse.quote(report_code), None, TIMEOUT, "BI-Matrix"), answered)
+        raw = self.again(lambda: self.request(CLIENT_UA, self.jar, DOWNLOAD_URL + urllib.parse.quote(report_code), timeout=TIMEOUT, where="BI-Matrix"), answered)
         why = bim_wire.refusal(raw)
         if why is not None:
             raise AppError(f"보고서 {report_code} 를 못 받았다 — {why[:200]}")
@@ -106,7 +91,8 @@ class Bim(ep_session.AppSession):
 
     def select(self, conn: str, sql: str) -> dict:
         """SELECT 하나 — ``bim_wire.parse_table`` 꼴. 서버가 SQL 을 거절하면 ``AppError``(그 말을 붙여)."""
-        raw = self.again(lambda: self._open(CLIENT_UA, QUERY_URL, bim_wire.query_body(conn, sql, self.user), QUERY_TIMEOUT, "BI-Matrix"), answered)
+        raw = self.again(lambda: self.request(CLIENT_UA, self.jar, QUERY_URL, bim_wire.query_body(conn, sql, self.user), timeout=QUERY_TIMEOUT,
+                                             where="BI-Matrix"), answered)
         try:
             return bim_wire.parse_table(raw)
         except bim_wire.Refused as exc:

@@ -24,7 +24,6 @@ import os
 import pathlib
 import re
 import sys
-import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -55,6 +54,8 @@ SORT = ("gw_ndx", "desc")                     # 화면 목록의 차례 — 결�
 FILELOAD = re.compile(r"\d+-\d-\d{10}")       # 첨부 열쇠의 잰 꼴 — <BILL_NDX>-<DOC_NAME>-<전표번호>
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
 TIMEOUT = 120                                 # 묻기 하나의 시한 — 넓은 목록은 서버에서 수십 초 돈다
+# 전자전표가 요청을 못 받은 꼴마다의 말 — 거절 · 못 닿음은 앱 오류다(``ep_session.app_answer``). 넘김은 들어가기(``login``)가 가린다
+REFUSALS = ep_session.Refusals(http="전자전표가 {code} 로 거절했다: {path}", unreachable="전자전표에 못 닿았다: {exc}")
 
 
 class Refused(AppError):
@@ -77,19 +78,14 @@ class App:
         with self._open(urllib.request.Request(url, body), timeout=self._timeout) as r:
             return r.read()
 
-    def _get(self, path: str, query: dict | None = None, form: dict | None = None) -> bytes:
-        """``_fetch`` 의 바이트 — HTTP 거절 · 못 닿음은 AppError."""
-        try:
-            return self._fetch(path, query, form)
-        except urllib.error.HTTPError as exc:
-            raise AppError(f"전자전표가 {exc.code} 로 거절했다: {path}") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"전자전표에 못 닿았다: {exc}") from exc
+    def _answer(self, path: str, query: dict | None = None, form: dict | None = None) -> bytes:
+        """주소 하나(``form`` 을 주면 폼 POST · 아니면 GET)의 답 바이트 — HTTP 거절 · 못 닿음은 AppError."""
+        return ep_session.app_answer(lambda: self._fetch(path, query, form), REFUSALS, SessionExpired, AppError, path=path)
 
     def login(self) -> None:
         """앱에 들어간다 — SSO 넘김 화면(``_fetch`` — 그 거절은 ``sso_fields`` 가 끊긴 세션으로 가른다)의 토큰 칸을 입구에 POST 해 첫 화면이 오면 선다. 못 들어가면 SessionExpired."""
         form = ep_session.sso_fields(lambda: self._fetch(SSO_PAGE).decode("utf-8", "replace"), SessionExpired, AppError)
-        if LANDED not in self._get(ENTRY, form=form).decode("utf-8", "replace"):
+        if LANDED not in self._answer(ENTRY, form=form).decode("utf-8", "replace"):
             raise SessionExpired("전자전표 입구가 들이지 않았다 — 사내 세션이 끊겼다")
         self._in = True
 
@@ -97,7 +93,7 @@ class App:
         """들어간 세션으로 읽는 주소 하나 — 앱이 세션을 잃었다고 하면 SessionExpired."""
         if not self._in:
             self.login()
-        raw = self._get(path, query)
+        raw = self._answer(path, query)
         if LOST.encode() in raw[:400]:
             raise SessionExpired("전자전표가 로그인 정보를 잃었다고 했다")
         return raw

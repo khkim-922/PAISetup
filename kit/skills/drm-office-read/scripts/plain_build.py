@@ -513,8 +513,8 @@ def take_numbers(rest: list, name: str) -> tuple[list[int], list]:
 
 
 def parse_args(argv):
-    """부르는 꼴을 푼다 → (갈래, [(들 것, 낼 것)] — ``tables`` 는 [(놓인 것, 놓인 것)], 글 파일 | None, {쪽 · 표 · 표 쪽 번호들}). 틀리면
-    ``ValueError``."""
+    """부르는 꼴을 푼다 → (갈래, [(들 것, 낼 것)] — ``tables`` 는 [(놓인 것, 놓인 것)], 글 파일 | None, {쪽 · 표 · 표 쪽 번호들},
+    표 목록을 든 글 ``--pages-from`` | None). 파일은 안 읽는다. 틀리면 ``ValueError``."""
     kind, rest, md, listed = (argv[0] if argv else ""), list(argv[1:]), None, None
     if "--text" in rest:
         at = rest.index("--text")
@@ -534,14 +534,20 @@ def parse_args(argv):
         bad = not pairs or len(rest) % 2 or (kind == "xlsx" and (len(pairs) != 1 or any(numbers.values())))
     if kind not in KINDS or bad or (pages and len(pages) != len(pairs)) or (listed and kind != "tables"):
         raise ValueError(kind)
-    if listed is not None and not numbers["--table-pages"] and listed.is_file():
-        numbers["--table-pages"] = plain_text.listed_pages(listed.read_text(encoding="utf-8-sig")) or []
-    return kind, pairs, md, numbers
+    return kind, pairs, md, numbers, listed
+
+
+def listed_table_pages(listed: Path | None) -> list[int]:
+    """표 쪽 번호(``--table-pages``)를 안 준 ``tables`` 판이 표 목록을 든 글(``--pages-from``)에서 잇는 표마다의 쪽 — 글이 없으면 빈 것."""
+    if listed is None or not listed.is_file():
+        return []
+    return plain_text.listed_pages(listed.read_text(encoding="utf-8-sig")) or []
 
 
 def main(argv) -> int:
     try:
-        kind, pairs, md, numbers = parse_args(argv)
+        kind, pairs, md, numbers, listed = parse_args(argv)
+        numbers["--table-pages"] = numbers["--table-pages"] or listed_table_pages(listed)
     except (ValueError, IndexError):
         print(USAGE, file=sys.stderr)
         return 2

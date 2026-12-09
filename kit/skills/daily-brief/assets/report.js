@@ -65,6 +65,12 @@
     return new Date(iso || "").getTime();
   }
 
+  // 이 창을 짓기 전에 맺은 기록은 이 창의 것이 아니다 — 기록 `v` 의 맺은 때 칸(`field` — done · folded)이 창을 지은 때보다 앞이면 없는 것으로
+  // 읽는다. 읽기와 누름이 이 한 자로 가른다(같은 열쇠에 옛 기록이 남아도 새 누름은 처음부터 선다)
+  function mine(v, field) {
+    return v && v[field] && time(v[field]) < made ? null : v;
+  }
+
   function two(n) {
     return (n < 10 ? "0" : "") + n;
   }
@@ -120,11 +126,22 @@
     return !!h && Date.now() - time(h.beat) < HAND_STALE_MS;
   }
 
+  // 지금 남긴 고름 · 누름을 누가 받나 — "hand" 창 곁의 손이 곧 · "clock" 비서의 다음 확인(시계 판이 `FRESH_CHECK_MS` 안에 돌았다) · "" 아무도.
+  // 말은 기능마다 제 표가 든다
+  function taker(s) {
+    return handAlive() ? "hand" : Date.now() - time(s.seen) < FRESH_CHECK_MS ? "clock" : "";
+  }
+
+  // 창에서 고른 것(기능마다의 `chosen` 이 낸 것)의 지금 — "" 고른 것 없음 · "stale" 그 뒤 대화에서 바꾸셨다 · "done" 받았다 · "pending" 아직 안 받았다
+  function choiceState(c) {
+    return !c ? "" : c.stale ? "stale" : c.done ? "done" : "pending";
+  }
+
   // 창 곁의 손만 거두는 누름(부탁 · 결재 창 열기) — 이 창에서 누른 것만. 다른 창에서 누른 것 · 이 창을 짓기 전에 맺은 것은 이 창에서 안 쓴다
   function ownPress(key) {
     var v = parse(key);
     if (!v || v.brief !== pageName()) return null;
-    return v.done && time(v.done) < made ? null : v;
+    return mine(v, "done");
   }
 
   // 그 누름을 기다릴 때가 지났나 — 안 맡았으면 누른 지 TAKE_MS(손도 그보다 늦은 누름은 안 맡는다), 맡았으면 맡은 지 openMs(손이 멈춘 것이다)
@@ -147,12 +164,11 @@
   // ── 줄의 단추 ──
   var Marks = (function () {
     var groups = Array.prototype.slice.call(document.querySelectorAll(".marks[data-unid]"));
-    // 표시 — { title, at, mark($mark_done · $mark_later · $mark_quiet · $mark_open · $mark_clear), folded(거둔 때) }. 옛 표시는 done(참 · 거짓)만 든다. 이 창을 짓기 전에
+    // 표시 — { title, at, mark($mark_done · $mark_later · $mark_quiet · $mark_open · $mark_clear), folded(거둔 때) }. 이 창을 짓기 전에
     // 거둔 표시는 이 창의 글에 이미 들었다 — 다시 열린 일이 이 창에 할 일로 섰으면 그 일은 지금 열려 있으니, 옛 표시로 단추를 누르지 않는다.
     // 거둔 「내일 다시」 · 「이런 건 빼기」이 그 뒤의 지금 모습에 없으면 대화에서 걷으신 것이다 — 그 표시도 안 쓴다
     function read(unid) {
-      var v = parse(PREFIX + unid);
-      if (v && v.folded && time(v.folded) < made) return null;
+      var v = mine(parse(PREFIX + unid), "folded");
       if (v && v.folded && (v.mark === "$mark_later" || v.mark === "$mark_quiet")) {
         var s = live();
         if (time(s.at) > time(v.folded) && !listed(v.mark === "$mark_later" ? s.later : s.quiet, unid)) return null;
@@ -161,9 +177,7 @@
     }
 
     function markOf(v) {
-      if (!v) return null;
-      if (v.mark) return v.mark;
-      return v.done === false ? "$mark_open" : "$mark_done";
+      return v && v.mark ? v.mark : null;
     }
 
     // 바탕 — 「끝났다고 하신 것」의 줄은 눌린 것, 할 일의 줄은 아무것도 안 눌린 것
@@ -265,8 +279,8 @@
       var c = parse(TIMES);
       if (!c) return null;
       if (!c.done && time(c.at) <= time(s.set)) return { stale: true };
-      if (c.done && (time(c.done) < time(s.set) || (time(c.done) < made))) return null;
-      return c;
+      if (c.done && time(c.done) < time(s.set)) return null;
+      return mine(c, "done");
     }
 
     function chips(s) {
@@ -298,9 +312,9 @@
 
     function paintTimes() {
       var s = live();
-      var c = chosen(s);
+      var c = chosen(s), ch = choiceState(c);
       if (!dirty) {
-        var base = c && !c.stale && !c.done && c.base ? c.base : null;
+        var base = ch === "pending" && c.base ? c.base : null;
         picked = s.times.slice();
         if (base) {                                    // 고르신 것을 지금 걸린 것 위에 그대로 다시 얹어 보인다(시계가 하는 셈과 같다)
           c.times.forEach(function (t) { if (CLOCK.test(t) && picked.indexOf(t) < 0 && base.indexOf(t) < 0) picked.push(t); });
@@ -318,14 +332,14 @@
         return;
       }
       var now = "지금 걸린 시각은 " + s.times.join(" · ") + " 입니다";
-      var alive = Date.now() - time(s.seen) < FRESH_CHECK_MS;
+      var who = taker(s);
       if (dirty) say("「이대로 바꾸기」를 누르시면 " + (diffWords(s.times, picked) || "그대로") + " 비서가 받아 겁니다. " + now);
-      else if (c && c.stale) say("창에서 고르신 뒤에 대화에서 시각을 바꾸셨습니다 — 창에서 고르신 것은 안 걸립니다. " + now);
-      else if (c && c.done) say((c.said || "") + " · " + stamp(c.done));
-      else if (c && handAlive()) say("고르신 대로 " + (diffWords(c.base || s.times, c.times) || "그대로") + " 곧 겁니다");
-      else if (c && alive) say("고르신 대로 " + (diffWords(c.base || s.times, c.times) || "그대로") + " 비서가 다음 확인($clock_every_min분 안팎)에 받아 겁니다. " +
+      else if (ch === "stale") say("창에서 고르신 뒤에 대화에서 시각을 바꾸셨습니다 — 창에서 고르신 것은 안 걸립니다. " + now);
+      else if (ch === "done") say((c.said || "") + " · " + stamp(c.done));
+      else if (ch && who === "hand") say("고르신 대로 " + (diffWords(c.base || s.times, c.times) || "그대로") + " 곧 겁니다");
+      else if (ch && who === "clock") say("고르신 대로 " + (diffWords(c.base || s.times, c.times) || "그대로") + " 비서가 다음 확인($clock_every_min분 안팎)에 받아 겁니다. " +
                                "그때까지는 " + s.times.join(" · ") + " 이 걸려 있습니다");
-      else if (c) say("고르신 것은 비서의 확인이 한동안 돌지 않아 아직 안 걸렸습니다 — 확인이 다시 돌 때까지 안 걸리니 대화에서 「보고 예약 걸려 있어?」 " +
+      else if (ch) say("고르신 것은 비서의 확인이 한동안 돌지 않아 아직 안 걸렸습니다 — 확인이 다시 돌 때까지 안 걸리니 대화에서 「보고 예약 걸려 있어?」 " +
                       "하고 물어 주세요. " + now);
       else say("");
     }
@@ -373,7 +387,7 @@
 
     return { on: !!timesBox,
              paint: function () { if (timesBox) paintTimes(); },
-             tick: function () { if (timesBox && !dirty && (function (c) { return c && !c.stale && !c.done; })(chosen(live()))) paintTimes(); } };
+             tick: function () { if (timesBox && !dirty && choiceState(chosen(live())) === "pending") paintTimes(); } };
   })();
 
   // ── 보고에서 빼는 것 · 내일 다시 볼 것 — 지금 모습에서 세운다 ──
@@ -410,14 +424,13 @@
         b.addEventListener("click", function () { Marks.press(g, "$mark_quiet"); paintAll(); });
       } else {
         var key = UNQUIET + item.key;
-        var v = parse(key);
-        if (v && v.folded && time(v.folded) < made) v = null;
+        var v = mine(parse(key), "folded");
         b.textContent = v && !v.folded ? "되돌리기 취소" : "$unquiet_go";
         b.hidden = !!(v && v.folded);
         undoNote(li, v);
         b.addEventListener("click", function () {
           try {
-            if (parse(key)) store.removeItem(key);
+            if (mine(parse(key), "folded")) store.removeItem(key);
             else store.setItem(key, JSON.stringify({ at: new Date().toISOString() }));
           } catch (e) {
             note.textContent = "표시를 못 남겼습니다 — 대화에서 말씀해 주세요";
@@ -485,9 +498,7 @@
 
     // 이 창을 짓기 전에 맺은 누름은 이 창의 카드가 아니다 — 같은 판을 다음 보고가 다시 세운 카드(지운 일정)는 처음부터 누를 수 있어야 한다
     function putRecord(b) {
-      var v = parse(CAL + b.getAttribute("data-key"));
-      if (v && v.done && time(v.done) < made) return null;
-      return v;
+      return mine(parse(CAL + b.getAttribute("data-key")), "done");
     }
 
     // 그 한 건의 누름을 남긴다. 잠긴 끝 · 아직 안 거둔 누름 · 시작이 지난 약속은 안 남긴다 — 거두는 손도 지난 약속은 안 넣는다
@@ -514,9 +525,9 @@
         return { st: v.state === "$put_unsure" ? "$card_unsure" : LOCKED[v.state] ? "stopped" : "$card_failed", note: v.said || "", cls: "no" };
       }
       if (v) {
-        var note = SAID.soon, cancel = true;
+        var note = SAID.soon, cancel = true, who = taker(live());
         if (v.state === "$put_session") note = v.said || "";
-        else if (!handAlive() && Date.now() - time(v.at) >= HAND_STALE_MS) note = Date.now() - time(live().seen) < FRESH_CHECK_MS ? SAID.noHand : SAID.nobody;
+        else if (who !== "hand" && Date.now() - time(v.at) >= HAND_STALE_MS) note = who === "clock" ? SAID.noHand : SAID.nobody;
         else cancel = false;                           // 손이 살아 있으면 누름은 1초 안에 들어 취소할 틈이 없다
         return { st: "wait", note: note, cls: "", cancel: cancel };
       }
@@ -535,18 +546,16 @@
       var c = parse(key);
       if (!c || typeof c.on !== "boolean") return null;
       if (time(c.at) < time((s[field] || {}).chosen)) return c.done ? null : { stale: true };   // 받은 뒤 대화에서 또 바꾸셨으면 그 말은 지났다
-      if (c.done && time(c.done) < made) return null;
-      return c;
+      return mine(c, "done");
     }
 
     function pending() {
-      var c = chosen(live());
-      return !!(c && !c.stale && !c.done);
+      return choiceState(chosen(live())) === "pending";
     }
 
     function paint() {
-      var s = live(), a = s[field] || {}, c = chosen(s);
-      var waiting = !!(c && !c.stale && !c.done);
+      var s = live(), a = s[field] || {}, c = chosen(s), ch = choiceState(c), who = taker(s);
+      var waiting = ch === "pending";
       var on = waiting ? c.on : !!a.on;
       btn.hidden = !s.times.length;                    // 이 창을 지은 뒤 대화에서 보고를 내렸으면 고를 것이 없다
       btn.setAttribute("aria-checked", on ? "true" : "false");
@@ -556,11 +565,11 @@
       if (to) to.textContent = nowLine(a);
       var said = "", word = on ? "켭니다" : "끕니다";
       if (!s.times.length) said = "지금은 $times_off";
-      else if (waiting && handAlive()) said = "곧 " + word;
-      else if (waiting && Date.now() - time(s.seen) < FRESH_CHECK_MS) said = "비서의 다음 확인($clock_every_min분 안팎)에 " + word + " · 다시 누르시면 취소";
+      else if (waiting && who === "hand") said = "곧 " + word;
+      else if (waiting && who === "clock") said = "비서의 다음 확인($clock_every_min분 안팎)에 " + word + " · 다시 누르시면 취소";
       else if (waiting) said = "비서의 확인이 한동안 돌지 않아 아직 안 바뀌었습니다 — 대화에서 「" + talk + "」 하시면 바로 바뀝니다";
-      else if (c && c.stale) said = "창에서 고르신 뒤에 대화에서 바꾸셨습니다 — 창에서 고르신 것은 안 따릅니다";
-      else if (c && c.done) said = (c.said || "") + " · " + stamp(c.done);
+      else if (ch === "stale") said = "창에서 고르신 뒤에 대화에서 바꾸셨습니다 — 창에서 고르신 것은 안 따릅니다";
+      else if (ch === "done") said = (c.said || "") + " · " + stamp(c.done);
       var note = document.getElementById(name + "-said");
       if (note) note.textContent = said;
     }
@@ -571,7 +580,7 @@
         ev.preventDefault();                           // 메뉴 줄 안의 스위치 — 누르면 고르기만 하고 그 칸을 펴거나 접지 않는다
         ev.stopPropagation();
         var s = live(), a = s[field] || {}, c = chosen(s);
-        var waiting = !!(c && !c.stale && !c.done);
+        var waiting = choiceState(c) === "pending";
         var next = !(waiting ? c.on : !!a.on);
         try {
           if (waiting && next === !!a.on) store.removeItem(key);

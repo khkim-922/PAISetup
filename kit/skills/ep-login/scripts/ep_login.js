@@ -16,13 +16,10 @@
 //   --dry-run — --give-back 과만. 아무것도 안 열고 안 닫고 닫을 수를 낸다(아래 「프로그램이 부르는 문」의 끝 줄).
 //   --trace — 로그인 탭이 이 PC 의 프로그램(파수 · ECM 에이전트)에 무엇을 보내고 무엇이 막히나를 「trace …」 줄로 남긴다. 세션이
 //     살아 있어도 로그인 탭을 열어 로그인 화면과 넘어간 화면을 지켜본다. 주소는 호스트 · 경로와 칸 이름까지만 남긴다(값은 없다).
-//   환경변수 EDGE_DEBUG_PORT 포트 · SESSION_LOGIN_HOSTS 로그인 화면 호스트 · SESSION_LOGIN_WAIT_SECONDS 로그인 시한 — 뜻과 기본값은
-//   회사 자리 값(ep_places.js 의 settings) 한 자리에서 읽는다. 로그인 화면과 받을 확인 창도 거기의 onLoginScreen · epConfirm 이 가린다 — 받는 손과
-//   같은 자다. EP_LOGIN_URL · COMPANY_LOGIN_URL 은 로그인 탭의 주소를 바꾼다 — 가짜 SSO 로 재는 검사(설정 저장소 _check/skills/ep-login/check_session.js)를 위해 있다.
-//
-//   EP_PORTAL_URL 은 평소 Edge 에 여는 EP 포털 주소를, EP_ORDINARY_PROFILE 은 평소 Edge 대신 볼 프로필 폴더를 바꾼다 — 같은 검사가 가짜
-//   포털과 사람의 Edge 대신 버리는 프로필을 보게 한다. EP_LOGON_KEY 는 이 윈도 로그온의 열쇠(logonKey)를 그 값으로 둔다 — 같은 검사가
-//   로그온마다의 차례를 탐색기가 없는 자리(CI 러너)에서도 같은 열쇠로 잰다.
+//   환경변수 — 포트 · 주소 · 로그인 화면 호스트 · 시한은 회사 자리 값(ep_places.js 의 settings) 한 자리가 이름 · 기본값 · 뜻을 든다. 로그인 화면과
+//   받을 확인 창도 거기의 onLoginScreen · epConfirm 이 가린다 — 받는 손과 같은 자다. EP_ORDINARY_PROFILE 은 평소 Edge 대신 볼 프로필 폴더를,
+//   EP_LOGON_KEY 는 이 윈도 로그온의 열쇠(logonKey)를 그 값으로 둔다(ordinary_logon.js) — 가짜 SSO 로 재는 검사(설정 저장소
+//   _check/skills/ep-login/check_session.js)가 사람의 Edge 대신 버리는 프로필을 보고, 로그온마다의 차례를 탐색기가 없는 자리(CI 러너)에서도 같은 열쇠로 잰다.
 //
 // 프로그램이 부르는 문 — 대화의 모델은 안 부른다:
 //     node ep_login.js domino --unattended
@@ -48,6 +45,7 @@
 // 내는 것 — 종료 값은 닫힌 셋이다. 표준 출력은 종료 0 일 때 세션 파일의 절대 경로 한 줄뿐이고(돌려주는 문은 위의 끝 줄), 경과와 「다음: …」 은 표준 오류다.
 // 표준 오류의 끝은 종료 4 · 1 이면 그 까닭이다:
 //   0 세션이 섰다
+//   이 판의 로그인 창이 EP 로그인을 세운 사람 있는 판(0 · ECM 만 못 받은 4)은 표준 오류에 마칠 때 돌려주기를 묻는 「다음」 한 줄을 더 낸다
 //   4 로그인 시한 안에 세션이 안 섰다 · ECM 을 탭으로도 못 받았다 · 사람 없는 부름이 사람이 쳐야 하는 자리에 닿았다(돌려주는 문도) · 평소 로그인을
 //     사용자에게 물어야 한다(SSO 가 안 서는 로그온의 평소 Edge 를 열어 둔 뒤도) — 「다음」 대로 간다
 //   1 그 밖 — Edge 를 못 찾음 · 인자 · 띄웠는데 포트가 안 열림 · 받는 손의 1
@@ -57,7 +55,6 @@
 //   멈추고 EP 가 빈 화면에 선다.
 
 'use strict';
-const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 
@@ -79,17 +76,18 @@ const DRY_RUN = '--dry-run';          // 돌려주는 문과만 — 아무것도
 const NOTE_MS = 5000;                 // 평소 Edge 에 주소를 연 뒤 그 탭이 탭 줄에 서기를 보는 시한 — 연 탭의 열쇠를 남긴다(noteOpened)
 const BLANK = 'about:blank';          // 로그인 탭이 붙기 전에 서는 자리 — 로그인 주소는 붙은 뒤에 연다(blankTab)
 const NEW_TAB = 'edge://newtab/';     // 띄운 Edge 가 제 시작 쪽으로 함께 여는 새 탭 — 로그인 뒤 남은 빈 탭으로 닫는다(closeOwnBlanks)
+const ENTRY_EXIT = { OK: 0, TOOL: 1, ASK: 4 };   // 입구의 종료 값 — 닫힌 셋(뜻은 머리말 「내는 것」). 받는 손의 값(RECEIVED)과 따로다
 
 // 회사 주소 · 포트 · 로그인 화면 호스트 · 시한 · 로그인 화면과 받을 창의 가림 · Edge 찾기 · 받는 손의 종료 값(RECEIVED)은 받는 손과 함께
 // 쓰는 바탕이다 — 두 손이 같은 자로 가린다. 평소 Edge 의 물음 창도 같은 자(epConfirm)로 가린다
-const { env, settings, onLoginScreen, epConfirm } = require('./ep_places.js');
+const { settings, onLoginScreen, epConfirm } = require('./ep_places.js');
 const { VERSION_MS, findEdge, version, openPort, scanPorts, debugPorts, tabList, newTab, closeTarget } = require('./edge_process.js');
 const { sleep, edgeLine } = require('./edge_cdp.js');
 const { Exit, EXIT: RECEIVED, needNode } = require('./ep_exit.js');
 // 세션 파일의 자리와 받는 손이 적어 둔 메일 파일의 서버 — 돌려줄 때 그 사람의 메일 화면을 알아본다
 const { sessionPath, recordedHome } = require('./session_file.js');
 // 평소 Edge 의 로그인을 읽는 바탕 — 로그온 열쇠 · 두 기록 · 눈과 그 가름. 문서함 손이 빌리는 답(ordinary_status.js)도 같은 바탕을 쓴다
-const { EP_HOME, SAVED, LOOK, EYE, EYE_GAP_MS, STEADY, TITLES, logonKey, readMark, writeMark, readStood, writeStood, readNoSso, writeNoSso, readOpened, writeOpened, readTitles,
+const { EP_HOME, SAVED, LOOK, EYE, EYE_GAP_MS, STEADY, logonKey, readMark, writeMark, readStood, writeStood, readNoSso, writeNoSso, readOpened, writeOpened, writeTitle,
   ordinaryProfile, openOrdinary, hostOf, edgeEye, eyeSelect, lookOnce, lookForPortal, committedState } = require('./ordinary_logon.js');
 // 띄우는 창의 프로필 — 사람의 평소 Edge 와 따로 산다. 로그인 쿠키가 여기 남아, 창을 닫았다 다시 띄워도 세션이 살아 있으면 로그인 없이 받는다
 const PROFILE_DIR = path.join(EP_HOME, 'edge-profile');
@@ -425,17 +423,6 @@ function cleanTitle(title) {
   return !clean || /^[a-z]+:\/\//i.test(clean) || clean.includes('/') ? '' : clean;
 }
 
-// 제목 하나를 제목 파일에 남긴다 — 이미 그 제목이면 안 쓴다. 내는 것: { state: SAVED.*, why: 못 남긴 까닭 }
-function storeTitle(which, clean) {
-  const known = readTitles();
-  if (known[which] === clean) return { state: SAVED.SAME };
-  try {
-    fs.mkdirSync(path.dirname(TITLES), { recursive: true });
-    fs.writeFileSync(TITLES, JSON.stringify({ ...known, [which]: clean }));
-    return { state: SAVED.WRITTEN };
-  } catch (e) { return { state: SAVED.FAILED, why: e.code || e.message }; }
-}
-
 // 제목을 남긴 끝을 알린다 — 이미 배운 제목이면 말이 없다
 function sayTitle(which, saved) {
   if (saved.state === SAVED.WRITTEN) say(`EP ${which === TITLE_OF.PORTAL ? '포털' : '로그인 화면'}의 탭 제목을 배웠다 — 다음 부름부터 평소 Edge 의 뒤쪽 탭도 그 제목으로 알아본다`);
@@ -445,7 +432,7 @@ function sayTitle(which, saved) {
 // 탭 제목 하나를 배운다 — 고르고 · 남기고 · 알린다
 function learnTitle(which, title) {
   const clean = cleanTitle(title);
-  if (clean) sayTitle(which, storeTitle(which, clean));
+  if (clean) sayTitle(which, writeTitle(which, clean));
 }
 
 // 포트 창의 탭 가운데 EP 포털 주소의 탭에서 포털의 제목을 배운다 — 평소 Edge 의 포털 탭도 같은 화면이라 같은 제목이다. 다른 탭은 안 본다
@@ -606,7 +593,7 @@ function portalEnd(plan, step) {
 }
 
 // 평소 Edge 에 포털을 연다 — 첫 줄을 알리고 연 앞의 탭 열쇠를 읽은 뒤, 걸음(plan.step — 확인 창 · 포털을 보며 기다린다)이나 포털만 열기. 연 탭의
-// 열쇠는 기다림 앞에 남기고(noteOpened), afterOpen 은 연 곧 뒤에 한 번 부른다. Edge 가 없으면 Exit(1). 내는 것: 걸음의 답 · 포털만 열었으면 null
+// 열쇠는 기다림 앞에 남기고(noteOpened), afterOpen 은 연 곧 뒤에 한 번 부른다. Edge 가 없으면 Exit(TOOL). 내는 것: 걸음의 답 · 포털만 열었으면 null
 async function openPortal(eye, plan, key, afterOpen) {
   const exe = needEdge();
   sayPortalOpen(plan);
@@ -633,14 +620,14 @@ async function untilPortal(eye, plan, key, opts, afterOpen = async () => {}) {
   }
   if (endMarks(end) && key) sayMark(writeMark(key));
   if (end === PORTAL_END.STOOD && key) sayStood(writeStood(key));
-  if (end === PORTAL_END.TYPED_LATE) throw new Exit(4, TYPED_NOT_YET(plan.ms));
-  if (end === PORTAL_END.TYPED_OPENED) throw new Exit(4, TYPED_ORDINARY);
+  if (end === PORTAL_END.TYPED_LATE) throw new Exit(ENTRY_EXIT.ASK, TYPED_NOT_YET(plan.ms));
+  if (end === PORTAL_END.TYPED_OPENED) throw new Exit(ENTRY_EXIT.ASK, TYPED_ORDINARY);
   return true;
 }
 
 // 평소 Edge 의 걸음 — 사용자의 평소 Edge 를 보고 고른다(references/DESIGN.md 「평소 Edge 를 먼저」). 이 로그온의 표(ORDINARY_MARK)는 평소 Edge 를 못 읽는 자리에서 이 로그온의
 // 평소 로그인이 정해졌다는 기록이다 — 정한 틈의 걸음을 했거나 사용자가 답했다. 내는 것: 평소 Edge 를 열었나(열었으면 부른 쪽이 세션을 다시
-// 받는다 — 평소 로그인이 포트 창의 메일을 끊는다). 사람에게 물어야 하거나 사람이 칠 판에서 사람의 로그인을 못 기다렸으면 Exit(4)
+// 받는다 — 평소 로그인이 포트 창의 메일을 끊는다). 사람에게 물어야 하거나 사람이 칠 판에서 사람의 로그인을 못 기다렸으면 Exit(ASK)
 async function ordinaryFirst(opts, got) {
   const before = ordinaryState({ opts, got });
   if (before === ORD.UNNEEDED) {
@@ -667,7 +654,7 @@ async function ordinaryFirst(opts, got) {
     const state = ordinaryState({ opts, got, key, typed, stood, seen, mark: key ? readMark() : '' });
     sayOrdinary(state, seen);
     if (state === ORD.PORTAL && key) sayStood(writeStood(key));
-    if (state === ORD.ASK) throw new Exit(4, ASK_PERSON);
+    if (state === ORD.ASK) throw new Exit(ENTRY_EXIT.ASK, ASK_PERSON);
     const plan = portalPlan(state, typed);
     if (!plan) return false;
     return await untilPortal(eye, plan, key, opts);                   // await — 안 기다리면 finally 가 눈을 먼저 닫는다
@@ -854,20 +841,20 @@ const sayPortOpen = (port, browser) => say(`포트가 열렸다 — 127.0.0.1:${
 const PORT_NOT_OPEN = (dir, port) => `띄웠는데 포트가 안 열린다 — 그 프로필(${dir})의 Edge 가 이미 포트 없이 떠 있거나, 포트 ${port} 를 다른 프로그램이 ` +
   '쓰거나, 회사 정책이 막는다. 다음: 멈추고 이 말을 사람에게 그대로 전한다';
 
-// ep-login 프로필의 Edge 창 하나를 띄우고 포트가 열리기를 본다 — 내는 것: 열린 포트 · 못 열었으면 Exit(1)
+// ep-login 프로필의 Edge 창 하나를 띄우고 포트가 열리기를 본다 — 내는 것: 열린 포트 · 못 열었으면 Exit(TOOL)
 async function launch(exe, profile) {
   const dir = path.resolve(profile);
   sayLaunched(startEdge(exe, dir), dir);
   const browser = await waitPort(cfg.port);
-  if (!browser) throw new Exit(1, PORT_NOT_OPEN(dir, cfg.port));
+  if (!browser) throw new Exit(ENTRY_EXIT.TOOL, PORT_NOT_OPEN(dir, cfg.port));
   sayPortOpen(cfg.port, browser);
   return cfg.port;
 }
 
-// 깔린 Edge 의 경로 — 못 찾으면 Exit(1)
+// 깔린 Edge 의 경로 — 못 찾으면 Exit(TOOL)
 function needEdge() {
   const exe = findEdge();
-  if (!exe) throw new Exit(1, NO_EDGE);
+  if (!exe) throw new Exit(ENTRY_EXIT.TOOL, NO_EDGE);
   return exe;
 }
 
@@ -899,7 +886,7 @@ async function giveBack(opts) {
     else await untilPortal(eye, plan, key, opts, shut);
     say(SAID_GIVEN_BACK);
     console.log(`given-back closed=${port.closed + ordinary.closed} port-closed=${port.closed} port-left=${port.left} ordinary-closed=${ordinary.closed} ordinary-kept=${ordinary.kept}`);
-    return 0;
+    return ENTRY_EXIT.OK;
   } finally {
     eye.close();
   }
@@ -1042,7 +1029,7 @@ async function dryRun(eye, old) {
   say(`미리 보기 — 아무것도 안 열고 안 닫았다. 포트 창: 탭 ${port.pages} 개 가운데 EP 탭 ${port.ep.length} 개를 닫는다. 평소 Edge: 입구가 연 기록 ${old.length} 개 가운데 ` +
     `${closable} 개를 닫는다(${kept} 개는 남긴다 · 나머지는 이미 없다) — 지금 EP 로 보이는 탭 ${now ? (now.portal || 0) + (now.titled || 0) : '?'} 개(앞 탭 포털 + 제목 맞음 · 겹칠 수 있다)`);
   console.log(`dry-run port-closable=${port.ep.length} port-left=${port.pages - port.ep.length} ordinary-closable=${closable} ordinary-recorded=${old.length}`);
-  return 0;
+  return ENTRY_EXIT.OK;
 }
 
 const SAID_GIVEN_BACK = '사람의 평소 Edge 에 EP 로그인을 열었다 — 그 로그인이 서면 평소 Edge 의 EP 포털에서 앱(ERP · MES 따위)을 다시 띄울 수 ' +
@@ -1053,7 +1040,7 @@ const SAID_GIVEN_BACK = '사람의 평소 Edge 에 EP 로그인을 열었다 —
 async function loginPlace(got, opts) {
   const lost = got.code === RECEIVED.NOT_LOGGED_IN;
   const open = lost || opts.trace ? await openPort(cfg) : null;
-  if (lost && !open) throw new Exit(1, NO_OPEN_PORT);
+  if (lost && !open) throw new Exit(ENTRY_EXIT.TOOL, NO_OPEN_PORT);
   if (open) {
     sayLoginTab(open, lost ? TAB_WHY.LOST : TAB_WHY.TRACE);
     return { port: open, tab: await blankTab(open, false), launched: false };
@@ -1104,19 +1091,19 @@ async function tidyUp(place) {
 function parseArgs(argv) {
   const opts = { pass: [], profile: PROFILE_DIR };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--profile') { opts.profile = argv[++i] || ''; if (!opts.profile) throw new Exit(1, '--profile 뒤에 폴더를 준다'); }
+    if (argv[i] === '--profile') { opts.profile = argv[++i] || ''; if (!opts.profile) throw new Exit(ENTRY_EXIT.TOOL, '--profile 뒤에 폴더를 준다'); }
     else if (argv[i] === UNATTENDED) opts.unattended = true;
     else if (argv[i] === '--trace') opts.trace = true;
     else if (argv[i] === GIVE_BACK) opts.giveBack = true;
     else if (argv[i] === DRY_RUN) opts.dryRun = true;
     else if (argv[i] === ORDINARY_DONE || argv[i] === ORDINARY_NOT_YET) {
-      if (opts.ordinary && opts.ordinary !== argv[i]) throw new Exit(1, `${ORDINARY_DONE} 와 ${ORDINARY_NOT_YET} 는 하나만 준다`);
+      if (opts.ordinary && opts.ordinary !== argv[i]) throw new Exit(ENTRY_EXIT.TOOL, `${ORDINARY_DONE} 와 ${ORDINARY_NOT_YET} 는 하나만 준다`);
       opts.ordinary = argv[i];
     }
-    else if (argv[i].startsWith('--')) throw new Exit(1, `모르는 선택: ${argv[i]}`);
+    else if (argv[i].startsWith('--')) throw new Exit(ENTRY_EXIT.TOOL, `모르는 선택: ${argv[i]}`);
     else opts.pass.push(argv[i]);                    // 세션 파일 · domino · ecm — 받는 손이 가린다
   }
-  if (opts.dryRun && !opts.giveBack) throw new Exit(1, `${DRY_RUN} 는 ${GIVE_BACK} 와만 받는다`);
+  if (opts.dryRun && !opts.giveBack) throw new Exit(ENTRY_EXIT.TOOL, `${DRY_RUN} 는 ${GIVE_BACK} 와만 받는다`);
   return opts;
 }
 
@@ -1131,13 +1118,15 @@ async function main(argv) {
   // 받는 손이 스스로 멈춘 부름(인자 따위)은 열 일이 아니다. 걸음 뒤에는 다시 받는다 — 평소 로그인이 포트 창의 메일을 끊는다
   if (!handStopped(got) && await ordinaryFirst(opts, got)) got = await receiveAll(opts.pass);
   if (settled(got, opts)) return finish(got, opts);
-  if (aloneTyped(ssoDown(), opts)) throw new Exit(4, UNATTENDED_TYPED);
+  if (aloneTyped(ssoDown(), opts)) throw new Exit(ENTRY_EXIT.ASK, UNATTENDED_TYPED);
+  const aliveBefore = got.code === RECEIVED.OK;     // 기록하는 부름만 산 세션으로 여기 온다 — 그 판은 끊김을 새로 안 낸다
   const deadline = loginDeadline(opts);
   const place = await loginPlace(got, opts);
   const watched = await watchPlace(place, deadline, opts);
   got = await receiveUntil(opts.pass, receiveDeadline(opts, watched, deadline));
   await tidyUp(place);
   if (got.code === RECEIVED.OK) await shutDeadOrdinary().catch(error => say(`끊긴 평소 Edge 의 EP 탭을 못 닫았다(${error.message}) — 세션은 받았다`));
+  if (cutOrdinary(got, opts, aliveBefore)) say(SAID_GIVE_BACK_LATER);
   return finish(got, opts);
 }
 
@@ -1152,7 +1141,7 @@ function fixPorts() {
   process.env.EDGE_DEBUG_PORT = cfg.ports.join(',');
 }
 
-function done(got) { console.log(got.file); return 0; }
+function done(got) { console.log(got.file); return ENTRY_EXIT.OK; }
 
 // 로그인 걸음 없이 이 명령의 끝이 섰나 — 섰다 · 받는 손이 멈췄다 · ECM 만 못 받았다. 로그인이 안 됐다 · Edge 가 없다는 다음 걸음이 있다.
 // 기록하는 부름은 세션이 살아 있어도 로그인 탭을 연다 — 볼 것은 로그인 화면과 넘어간 화면이 이 PC 에 무엇을 보내나다
@@ -1161,6 +1150,16 @@ const settled = (got, opts) => (got.code === RECEIVED.OK || handStopped(got) || 
 // 받는 손이 스스로 멈췄나(인자 · 설정 · 도구) — 열 일이 아니다
 const handStopped = got => got.code === RECEIVED.TOOL;
 
+// 이 판의 창이 로그인해 사람의 평소 EP 를 끊었나 — 로그인 걸음 뒤에 EP 로그인이 섰고(ECM 만 못 받은 4 도 EP 는 섰다) 앞서는 안 섰던 사람 있는 판
+const cutOrdinary = (got, opts, aliveBefore) =>
+  !opts.unattended && !aliveBefore && (got.code === RECEIVED.OK || got.code === RECEIVED.ECM_HANDOFF);
+
+// 이 창의 로그인이 사람의 평소 EP 를 끊은 판의 끝 — 끊김은 로그인 창을 띄운 판에만 생기니, 마칠 때 물을 일은 그 판의 이 말 한 자리가 든다.
+// 사람 없는 부름은 시계가 돌려준다
+const SAID_GIVE_BACK_LATER = '다음: 이 창의 로그인이 사람의 평소 Edge 에 띄운 사내 메일 · 일정 화면과 EP 포털을 끊었다(EP 포털에서 ERP · MES 같은 ' +
+  '앱을 새로 못 띄운다) — 대화가 세운 이 로그인은 아무도 저절로 돌려주지 않는다. 대화에서 맡은 회사 일을 다 마치면 사람에게 한 번 알리고(「EP 돌려줘」 ' +
+  `하시거나 평소 Edge 에서 EP 에 다시 로그인하시면 된다) 지금 돌려 드릴지 묻는다. 「네」일 때만 bash "${path.join(__dirname, 'login.sh').replace(/\\/g, '/')}" ` +
+  '--give-back 을 부른다 — 돌려주면 모델이 쓰는 메일 · 일정 세션이 끊겨 다음 회사 일 때 다시 로그인한다';
 const UNATTENDED_TYPED = '이 로그온은 SSO 가 안 서 사람이 아이디를 쳐야 한다 — 사람 없는 부름은 로그인 창을 띄우지 않는다. 다음: 사람이 대화에서 EP 로그인을 한다';
 const UNATTENDED_NOT_STOOD = '통합 인증으로 세션이 안 섰다 — 사람이 없어 더 기다리지 않았다. 다음: 사람이 그 Edge 창이나 대화에서 EP 로그인을 한다';
 const NOT_STOOD = got => `로그인 시한(${Math.round(cfg.loginMs / 1000)}초) 안에 세션이 안 섰다${got.said ? ` — ${got.said}` : ''}. ` +
@@ -1169,9 +1168,9 @@ const NOT_STOOD = got => `로그인 시한(${Math.round(cfg.loginMs / 1000)}초)
 // 끝난 받기를 이 명령의 종료로 바꾼다 — 0 · ECM 만 못 받았으면 4 · 로그인이 끝내 안 섰으면 4 · 그 밖은 1
 function finish(got, opts) {
   if (got.code === RECEIVED.OK) return done(got);
-  if (got.code === RECEIVED.ECM_HANDOFF) throw new Exit(4, ECM_FAILED(got));
-  if (got.code === RECEIVED.NOT_LOGGED_IN) throw new Exit(4, opts.unattended ? UNATTENDED_NOT_STOOD : NOT_STOOD(got));
-  throw new Exit(1, HAND_STOPPED(got));
+  if (got.code === RECEIVED.ECM_HANDOFF) throw new Exit(ENTRY_EXIT.ASK, ECM_FAILED(got));
+  if (got.code === RECEIVED.NOT_LOGGED_IN) throw new Exit(ENTRY_EXIT.ASK, opts.unattended ? UNATTENDED_NOT_STOOD : NOT_STOOD(got));
+  throw new Exit(ENTRY_EXIT.TOOL, HAND_STOPPED(got));
 }
 
 // 받는 손이 스스로 멈춘 까닭 — 그 손의 말이 없으면 종료 값으로
@@ -1184,7 +1183,7 @@ const ECM_FAILED = got => `EP 로그인은 섰는데 ECM 세션을 탭으로도 
 function run(argv) {
   main(argv).then(code => process.exit(code), error => {
     console.error(error.message);
-    process.exit(error instanceof Exit ? error.code : 1);
+    process.exit(error instanceof Exit ? error.code : ENTRY_EXIT.TOOL);
   });
 }
 

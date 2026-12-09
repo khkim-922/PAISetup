@@ -195,15 +195,12 @@ def say_landed(door: doors.Door, doc: str, version: int, path: pathlib.Path, los
 
 
 def mail_next(path: pathlib.Path) -> str:
-    """받은 HTML 을 건네는 말 — 회사 밖이면 그 경로를 사람에게, 메일 손이 곁에 있으면 임시저장 명령 셋(새 메일 본문 · 첨부 · 선
+    """받은 HTML 을 건네는 말 — 회사 밖이면 그 경로를 사람에게, 아니면 곁의 메일 손의 임시저장 명령 셋(새 메일 본문 · 첨부 · 선
     임시메일의 본문 갈기)."""
     html_file = path.resolve().as_posix()
     if source.outside():
         return f"회사 메일이 없는 자리다 — 이 HTML 경로와 화면 주소를 사람에게 건넨다: {html_file}"
-    script = source.mail_hand()
-    if script is None:
-        return f"이 파일을 company-mail 의 draft new --html-file(본문) 이나 --attach(첨부)로 넘긴다: {html_file}"
-    call = f'python -X utf8 -I "{script.as_posix()}" draft'
+    call = f'python -X utf8 -I "{source.mail_hand().as_posix()}" draft'
     head = f'{call} new --subject "<제목>" --to-file "<임시 폴더>/to.txt"'
     return (f'새 메일 본문으로 {head} --html-file "{html_file}" · 첨부로 {head} --body-file "<글 파일>" --attach "{html_file}" · '
             f'임시메일이 이미 섰으면 본문만 갈아 {call} draft <unid> --html-file "{html_file}"')

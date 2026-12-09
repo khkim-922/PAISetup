@@ -40,12 +40,10 @@ import pathlib
 import re
 import secrets
 import sys
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 EP_LOGIN_SCRIPTS = pathlib.Path(__file__).resolve().parent.parent.parent / "ep-login" / "scripts"   # 형제 스킬 — 세션 파일을 읽는 자리
@@ -80,7 +78,7 @@ SEARCH_PAGE_MOST = 100
 MAILFILE_IN_ROOT = re.compile(r'var\s+mailfile\s*=\s*"([^"]+\.nsf)"', re.IGNORECASE)
 MAILSERVER_IN_ROOT = re.compile(r'var\s+mailserver\s*=\s*"([\w.:-]+)"', re.IGNORECASE)
 SYSTEM_FOLDER_MARK = "("          # 시스템 폴더의 제목은 이 글자로 시작한다
-FOLDER_SEPARATOR = "\\"           # 폴더 제목의 부모 · 자식 가름
+from mail_facts import FOLDER_SEPARATOR  # noqa: E402 — 폴더 제목의 부모 · 자식 가름(명령으로 부르는 비서도 쓰는 사실)
 
 # 받은편지함 목록 열
 COLUMN_SUBJECT, COLUMN_FROM, COLUMN_DATE, COLUMN_DATE_SORT = "xsubject", "xname", "xdate", "$91"
@@ -95,8 +93,7 @@ PEOPLE_ITEM, PEOPLE_SEP = "-=-ITEM-=-", "-=-SEP-=-"
 # 그 칸의 받는 사람 갈래(type) · 칸(field) — 숨은참조 칸의 항목은 field 가 비어 온다
 PERSON_TYPE, DEPT_TYPE, GROUP_TYPE, EMAIL_TYPE = "user", "dept", "group", "email"
 PEOPLE_FIELD_OF = {"send_to": "to", "copy_to": "cc", "bcopy_to": "bcc"}
-# 받는 사람 목록 보기의 열 — 날짜 · 수/발신 · 수신인 · 발신인
-VIEW_COLUMN_DATE, VIEW_COLUMN_DIRECTION, VIEW_COLUMN_TO, VIEW_COLUMN_FROM = "$101", "$91", "$102", "$103"
+VIEW_COLUMN_TO = "$102"            # 받는 사람 목록 보기의 수신인 열
 
 UNREAD_MARK = "ico-nomail"
 # 폴더 보기 읽음 열의 HTML 조각 — class 둘뿐이다(안 읽음 · 읽음)
@@ -187,10 +184,10 @@ RULE_ACTIONS = ("move_folder", "move_trash", "delete")  # 폴더로 이동 · �
 RULE_FIELDS = ("from", "to", "cc", "subject", "attach")  # 보낸 사람 · 받는 사람 · 참조 · 제목 · 첨부 이름 — 폼 칸은 rule_<이것>
 # 임시저장(웹메일 쓰기 화면의 [임시저장] 단추가 보내는 것 — fmmail_new.js saveDoc · xam_handler.js uploadFile)
 MEMO_FORM = "Memo"                                  # 쓰기 화면 폼 — ``/<db>/Memo?openform`` 이 빈 폼, 같은 폼의 POST 가 저장
+FORM_HEAD = {"__Click": "0", "%%PostCharset": "UTF-8"}   # Domino 폼 요청의 머리 칸 — 바꾸는 폼(임시저장 · 회수 · 재발송 · 규칙)이 다 앞에 싣는다
 SAVE_AGENT_DRAFT = "wSave"                          # 저장 칸 SaveAgent 의 값 — 임시저장. ⚠ ``wSend`` 면 그 자리에서 발송된다
 UPLOAD_DB = "upload/fileupload{digit}.nsf"          # 첨부 업로드 DB — 쓰는 사람 사번 끝자리로 나뉜다
 UPLOAD_AGENT = "xam_upload?open"
-DRAFT_COMPANY_CODE = "02"                           # 첨부 열쇠 가운데 회사 코드 — 쓰기 화면의 add_code
 DRAFT_ATTACH_MOST = 20                              # 쓰기 화면의 첨부 개수 상한(attach_limit_count)
 DRAFT_ATTACH_BIG = 20 * 1024 * 1024                 # 이보다 크면 웹메일이 대용량 전환한다(BigFileUserTransSize) — 임시저장은 대용량을 안 든다
 DRAFT_UPLOAD_TIMEOUT = 180.0                        # 첨부 하나를 올리는 시한 — 대용량 상한(DRAFT_ATTACH_BIG) 안쪽 파일을 넉넉히 덮는다
@@ -456,7 +453,7 @@ def refuse_off_step(page: str, send_at: str) -> None:
 
 def draft_form(subject: str, html_body: str, files: list, options) -> dict:
     """임시저장 폼의 글 · 저장 칸 — 제목 · 본문(MIME) · 메일속성 · 첨부 이름과 크기. 저장 칸 SaveAgent 는 늘 ``SAVE_AGENT_DRAFT`` 다."""
-    return {"__Click": "0", "%%PostCharset": "UTF-8", "SAResponse": "json", "SaveAgent": SAVE_AGENT_DRAFT,
+    return {**FORM_HEAD, "SAResponse": "json", "SaveAgent": SAVE_AGENT_DRAFT,
             "SendOptions": "2", "docMode": "", "nh_Type": "", "ECMCheck": "", **options.form(),
             "Subject": subject, "Body": "", "MIMEBody": _mime_html(html_body),
             "TransBigFile": "0", "BigFileOnlyECM": "0", "FileKey": "", "BigFileNameList": "",
@@ -560,7 +557,7 @@ def discover_mailbox(server: str, cookies_file, *, timeout: float = DEFAULT_TIME
     if not re.match(r"^https?://[^/]+$", root, re.IGNORECASE):
         raise MailboxConfigError(f"메일 서버 주소(http://<호스트>)가 아니다: {server!r}")
     raw, kind = open_url(ep_session.opener(ep_session.load_jar(cookies_file, missing=SessionMissing)), root + "/", timeout)
-    text = raw.decode(_charset(kind), errors="replace")
+    text = ep_session.body_text(raw, kind)
     found = MAILFILE_IN_ROOT.search(text)
     if not found:
         raise SessionExpired("메일 서버 첫 화면에 메일 파일 경로가 없다 — 세션이 끊겼다(다시 로그인한다)")
@@ -590,8 +587,9 @@ def open_url(opener, url: str | urllib.request.Request, timeout: float) -> tuple
         raise MailboxError(f"메일 서버에 못 닿았다: {exc}") from exc
 
 
-class Mailbox:
-    """메일함 하나. 읽기 길의 손은 다 읽기 전용이다 — 메일함을 바꾸는 손은 머리말 「무엇을 하나」 의 이름 붙은 함수들뿐이다."""
+class MailSession:
+    """메일함 하나의 바탕 — 세션 · 시한, 읽기 길의 울타리(``_get`` · ``_fetch_read_only``), 바꾸는 요청의 한 자리(``_write``), 보기 한 장
+    (``_view``)과 보기 목록 · 세션 확인. 손(곁의 ``inbox_*`` 모듈)은 이 위에서 묻고, 부르는 쪽은 둘을 섞은 ``Mailbox`` 를 쓴다."""
 
     def __init__(self, url: str, cookies_file, *, view: str = INBOX_VIEW, timeout: float = DEFAULT_TIMEOUT):
         """``url`` 은 ``…/<이름>.nsf`` 까지 든 메일함 주소(그 뒤는 버린다), ``view`` 는 ``list`` 가 읽는 받은편지함 보기다.
@@ -613,15 +611,11 @@ class Mailbox:
     # ── 묻기 ────────────────────────────────────────────────────────────
 
     def _get(self, path: str) -> tuple[bytes, str]:
-        """읽기 길의 GET — 메일함 안의 ``path``(``/`` 로 시작한다). 서버 뿌리 아래(주소록 · 세션 확인)는 ``_get_server``.
+        """읽기 길의 GET — 메일함 안의 ``path``(``/`` 로 시작한다). 서버 뿌리 아래(주소록 · 세션 확인)는 ``_fetch_read_only`` 에 바로 묻는다.
 
         내는 것 — (본문, content-type). 읽기 전용으로 잰 꼴이 아니면 묻지 않고 ``ChangeRefused``.
         """
         return self._fetch_read_only(self.db_path + path)
-
-    def _get_server(self, path: str) -> tuple[bytes, str]:
-        """읽기 길의 GET — 메일함 밖, 같은 서버의 ``path``(주소록 · 세션 확인)."""
-        return self._fetch_read_only(path)
 
     def _fetch_read_only(self, path: str) -> tuple[bytes, str]:
         """서버 뿌리 아래 ``path`` 를 읽기 전용으로 잰 꼴일 때만 묻는다 — 읽음 · 메일함을 바꾸는 주소이거나 잰 꼴 밖이면 묻지 않고 ``ChangeRefused``.
@@ -646,7 +640,7 @@ class Mailbox:
         ``SessionExpired``(``LOGIN_ON_CHANGE`` — ``undone`` 은 바뀌지 않은 것). ``opener`` 는 묻는 자리(기본 ``_open`` · 긴 시한은
         ``_open_long``)다."""
         data, kind = (opener or self._open)(request)
-        text = data.decode(_charset(kind), errors="replace")
+        text = ep_session.body_text(data, kind)
         refuse_login(text, LOGIN_ON_CHANGE.format(what=what, undone=undone))
         return text
 
@@ -661,118 +655,16 @@ class Mailbox:
         except ET.ParseError as exc:
             raise MailboxError(f"목록 XML 을 못 읽었다: {exc}") from exc
 
-    def list(self, count: int = 30, start: int = 1) -> list[Entry]:
-        """받은편지함을 새것부터 ``count`` 통. ``start`` 는 1 부터 센 자리. 하위 폴더로 옮긴 메일은 안 든다(``list_folder``)."""
-        root = self._view(self.view, count, start)
-        entries = [_entry(e) for e in root.iter("viewentry")]
-        log.info("받은편지함 목록: %d통 · 안 읽음 %d", len(entries), sum(e.unread for e in entries))
-        return entries
-
-    def list_sent(self, count: int = 30, start: int = 1) -> list[SentEntry]:
-        """보낸편지함을 ``count`` 통. 받는 사람은 그 목록의 수신인 열을 푼다."""
-        root = self._view(SENT_VIEW, count, start)
-        entries = [SentEntry(unid=e.get("unid", ""), subject=_column(e, COLUMN_SUBJECT),
-                             recipients=parse_people(_column(e, SENT_COLUMN_TO)), date=_column(e, COLUMN_DATE),
-                             status=sent_status(_column(e, SENT_COLUMN_STATUS)))
-                   for e in root.iter("viewentry")]
-        log.info("보낸편지함 목록: %d통", len(entries))
-        return entries
-
-    def sent_people(self, unid: str) -> tuple[Recipient, ...]:
-        """보낸 메일 한 통의 받는 사람 · 참조 · 숨은참조 모두 — 웹메일이 넣은 차례대로, 조직은 조직 하나로(``kind`` 가 ``dept``).
-
-        그 메일의 받는 사람 칸(``SENT_PEOPLE_FIELDS``)을 푼다. 숨은참조 칸은 보내면 웹메일이 걷어 404 · 501 로 오니, 숨은참조가 든
-        것은 그 칸이 남은 메일뿐이고 빈 숨은참조는 「없었다」가 아니라 「모른다」다. 받는 사람 · 참조 칸이 없으면(404 · 501) 이 꼴로
-        저장되지 않은 메일이라 ``MailboxError`` — 빈 명단으로 내면 「지난번과 같이」가 아무도 없이 선다.
-        """
-        out: list[Recipient] = []
-        for name in SENT_PEOPLE_FIELDS:
-            try:
-                body, kind = self._get(f"/0/{_unid(unid)}/{name}?OpenField")
-            except (_Missing, _NotServed) as exc:
-                if name == SENT_PEOPLE_FIELDS[0]:
-                    raise MailboxError(f"그 메일에 받는 사람 칸({name})이 없다 — 웹메일 편집 화면으로 쓴 메일이 아니다: {unid}") from exc
-                continue
-            text = body.decode(_charset(kind), errors="replace")
-            refuse_login(text, LOGIN_INSTEAD.format(what="받는 사람 칸"))
-            out += parse_sent_people(text, default_field="bcc" if name == SENT_PEOPLE_FIELDS[1] else "")
-        log.info("보낸 메일의 받는 사람: %d", len(out))
-        return tuple(out)
-
-    def receipts(self, unid: str) -> list[Receipt]:
-        """보낸 메일 한 통의 받는 사람마다 수신상태 — 웹메일 「수신상태」 창의 목록(``RECEIPT_VIEW`` 를 그 메일로 거른 보기)이다.
-        읽음 표시 · 메일함을 안 바꾼다. 받는 사람이 ``RECEIPT_PAGE`` 를 넘으면 그만큼씩 이어 받는다."""
-        key = urllib.parse.quote(_unid(unid))
-        out: list[Receipt] = []
-        start = 1
-        while True:
-            body, kind = self._get(f"/{RECEIPT_VIEW}?ReadViewEntries&RestrictToCategory={key}&start={start}&count={RECEIPT_PAGE}")
-            if "xml" not in kind.lower():
-                raise SessionExpired(f"수신상태 목록 대신 {kind or '알 수 없는 꼴'} 가 왔다 — 세션이 끊긴 것이다")
-            rows = list(ET.fromstring(body).iter("viewentry"))
-            for e in rows:
-                when = _column(e, "$91")
-                out.append(Receipt(key=_column(e, "docid").upper(), name=_column(e, "RECEIVE").partition(ENG_MARK)[0].strip(),
-                                   dept=_column(e, "ReceiveDepartment").partition(ENG_MARK)[0].strip(),
-                                   status=sent_status(_column(e, "ReceiveStatus")), state=_column(e, "$96"),
-                                   read_at=when if re.match(r"^\d{4}-\d\d-\d\d", when) else "", notes=_column(e, "TRECEIVER")))
-            if len(rows) < RECEIPT_PAGE:
-                return out
-            start += len(rows)
-
-    def reads_recallable(self) -> bool:
-        """이 회사 설정이 읽은 메일도 회수하나 — 화면이 회수 칸을 켜는 자(``READ_RECALL_AGENT``)다. 읽기만 한다."""
-        code = self.db_path.strip("/").split("/")[0]
-        body, kind = self._get_server(f"/common/lib_f.nsf/{READ_RECALL_AGENT}?OpenAgent&addCode={urllib.parse.quote(code)}")
-        return body.decode(_charset(kind), errors="replace").strip().upper() == "Y"
-
-    def recall(self, unid: str, keys: list[str] | None, read_too: bool) -> str:
-        """⚠ 받는 분의 메일함에 닿는다 — 보낸 메일을 회수한다. ``keys`` 가 None 이면 전체 회수(그 메일의 받는 분 모두), 아니면 그
-        받는 사람 줄(``Receipt.key``)만이다. ``read_too`` 는 회사 설정(``reads_recallable``)이다. 답의 낱말(전체 회수만 · 빈 글자는 됐다
-        · ``ExMail`` · ``ExMail-2`` · ``noReturn`` 은 못 했다)을 낸다 — 됐나는 부르는 쪽이 수신상태로 다시 본다."""
-        opt = "Y" if read_too else "N"
-        if keys is None:
-            path = (f"{self.db_path}/{RECALL_AGENT}?openagent&type=all&ReturnOpt={opt}&imapuser=&owner=&docid={_unid(unid)}")
-            text = self._send_receipt(path, None)
-            try:
-                return str((json.loads(text) or {}).get("result") or "")
-            except (ValueError, AttributeError):
-                return ""
-        form = {"__Click": "0", "%%PostCharset": "UTF-8", "Action": "mailreturn", "UNIDs": ";".join(_unid(k) for k in keys),
-                "Options": "", "imapuser": "", "owner": "", "ReturnOpt": opt, "UseLang": "kor"}
-        self._send_receipt(f"{self.db_path}/{LIST_ACTION_FORM}?Openform", form)
-        return ""
-
-    def resend(self, unid: str, notes: list[str], *, every: bool, prefix: str = "", urgent: bool = False) -> str:
-        """⚠ 받는 분께 메일이 나간다 — 보낸 메일을 안 읽은 사내 받는 분(``notes`` · Notes 이름)께 다시 보낸다. ``every`` 는 화면의 [전체
-        재발송](안 읽은 분 모두) · 아니면 [선택 재발송]이다. ``prefix`` 는 제목 앞 말머리, ``urgent`` 는 긴급메일이다. 답의 낱말을 낸다."""
-        form = {"__Click": "0", "%%PostCharset": "UTF-8", "action": "all" if every else "select", "docid": _unid(unid),
-                "imapuser": "", "sendtolist": ";".join(notes), "importance": "1" if urgent else "2", "nsubject": prefix, "owner": ""}
-        text = self._send_receipt(f"{self.db_path}/{RESEND_FORM}?openform", form)
-        try:
-            return str((json.loads(text) or {}).get("responseString") or "")
-        except (ValueError, AttributeError):
-            return ""
-
-    def _send_receipt(self, path: str, form: dict | None) -> str:
-        """회수 · 재발송 주소를 부른다 — 위 세 손의 꼴만 받는다. 답 글자를 낸다. 끊긴 세션의 로그인 페이지는 ``SessionExpired``."""
-        db = re.escape(self.db_path)
-        if not ((form is None and re.fullmatch(rf"{db}/{RECALL_AGENT}\?openagent&type=all&ReturnOpt=[YN]&imapuser=&owner=&docid={_HEX32}", path))
-                or (form is not None and path in (f"{self.db_path}/{LIST_ACTION_FORM}?Openform", f"{self.db_path}/{RESEND_FORM}?openform"))):
-            raise ChangeRefused(f"회수 · 재발송 손의 꼴이 아니다: {path}")
-        body = urllib.parse.urlencode(form).encode() if form is not None else None
-        request = urllib.request.Request(self.server + path, data=body, method="POST" if form is not None else "GET")
-        if body is not None:
-            request.add_header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-        text = self._write(request, "회수 · 재발송 요청")
-        log.info("회수 · 재발송을 보냈다: %s", path.rsplit("/", 1)[-1].split("?")[0])
-        return text.strip()
+    @property
+    def company_code(self) -> str:
+        """이 메일함의 회사 코드 — 메일함 경로의 첫 마디(``/<회사 코드>/…/<번호>.nsf``)다. 회수 설정 · 첨부 열쇠가 싣는다."""
+        return self.db_path.strip("/").split("/")[0]
 
     def _view_list(self) -> list[dict]:
         """보기 목록(``/api/data/collections``) — 이 메일함 손이 사는 동안 한 번만 받는다."""
         if self._collections is None:
             body, kind = self._get("/api/data/collections")
-            text = body.decode(_charset(kind), errors="replace")
+            text = ep_session.body_text(body, kind)
             views = json_answer(text, "보기 목록", "보기 목록 JSON 을 못 읽었다")
             if not isinstance(views, list):
                 raise MailboxError("보기 목록이 배열이 아니다")
@@ -788,744 +680,20 @@ class Mailbox:
                      if v.get("@title", "") == title and not _is_folder(v)), "")
         return unid if is_unid(unid) else None
 
-    def folders(self) -> list[Folder]:
-        """쓰는 사람이 지은 폴더 — 보기 목록의 폴더 가운데 시스템 폴더(제목이 ``(`` 로 시작)를 뺀 것, 경로 차례로."""
-        found: dict[str, Folder] = {}
-        for v in self._view_list():
-            title, unid = str(v.get("@title") or ""), str(v.get("@unid") or "")
-            if _is_folder(v) and title.strip() and not title.startswith(SYSTEM_FOLDER_MARK) and is_unid(unid):
-                found.setdefault(unid, Folder(unid=unid, path=title))
-        folders = sorted(found.values(), key=lambda f: folder_order(f.path))
-        log.info("폴더: %d개", len(folders))
-        return folders
-
-    def list_folder(self, folder: Folder, count: int = 30, start: int = 1) -> list[Entry]:
-        """그 폴더를 새것부터 ``count`` 통 — 줄마다 ``folder`` 에 그 폴더의 경로를 싣는다. 받는 꼴 · 중요도 · 보낸 분 주소 · 회신함 ·
-        전달함 표시는 빈다(``list_all``) · 안 읽음은 읽음 열의 class 로 선다."""
-        if not is_unid(folder.unid or ""):
-            raise MailboxConfigError("폴더 보기는 unid 로만 연다 — 제목으로 열면 0줄이 온다")
-        root = self._view(folder.unid, count, start)
-        entries = [_entry(e, folder=folder.path) for e in root.iter("viewentry")]
-        log.info("폴더 목록: %d통 · 안 읽음 %d", len(entries), sum(e.unread for e in entries))
-        return entries
-
-    def list_sent_mail(self, count: int = 30, start: int = 1) -> list[Entry]:
-        """보낸편지함을 받은편지함과 같은 ``Entry`` 꼴로 — 줄의 ``folder`` 는 ``SENT_FOLDER``, ``sender`` 는 그 보기의 수신인 열
-        (받는 사람)이다. 메일 한 통을 unid 로 찾아 읽는 쪽이 쓴다 — 받는 사람을 갈라 보려면 ``list_sent``."""
-        root = self._view(SENT_VIEW, count, start)
-        return [_entry(e, folder=SENT_FOLDER) for e in root.iter("viewentry")]
-
-    def list_trash(self, count: int = 30, start: int = 1) -> list[Entry]:
-        """휴지통(``XML_Trash``)을 ``count`` 통 — 줄의 ``folder`` 는 ``TRASH_FOLDER`` 다. 열은 받은편지함과 같은 꼴이다(제목 · 보낸 분)."""
-        root = self._view(TRASH_VIEW, count, start)
-        entries = [_entry(e, folder=TRASH_FOLDER) for e in root.iter("viewentry")]
-        log.info("휴지통 목록: %d통", len(entries))
-        return entries
-
-    def list_drafts(self, count: int = 30, start: int = 1) -> list[Entry] | None:
-        """임시보관함을 새것부터 ``count`` 통 — 줄의 ``folder`` 는 ``(Drafts)`` 다. 보기가 이 메일함에 없으면 None.
-
-        보낸 사람 열은 쓰는 사람 자신이다(받은편지함과 같은 꼴). 받는 꼴 · 첨부 열은 그 보기가 안 든다.
-        """
-        unid = self.view_unid(DRAFT_VIEW_TITLE)
-        if unid is None:
-            log.warning("임시보관함 보기가 이 메일함에 없다")
-            return None
-        root = self._view(unid, count, start)
-        entries = [_entry(e, folder=DRAFTS_FOLDER) for e in root.iter("viewentry")]
-        log.info("임시보관함 목록: %d통", len(entries))
-        return entries
-
-    def search(self, words: str, *, scope: str = "all", field: str = "subject",
-               count: int = 30, page: int = 1) -> tuple[int, list[Found]]:
-        """웹메일 검색 창과 같은 검색 — ``field``(제목 · 본문 · 첨부 이름) 한 칸에 ``words`` 가 든 메일. 내는 것 — (서버가 센
-        모두 건수, 이 쪽의 줄). 읽음 표시를 안 바꾼다.
-
-        한 번에 한 칸이다 — 검색 손은 칸을 여럿 주면 그 칸을 다 든 메일만 낸다. 여러 칸 · 여러 범위를 합치는 일은
-        부르는 쪽이 unid 로 한다. ``scope`` 는 ``SEARCH_SCOPES`` 의 하나 — ``all`` 은 임시보관함을 안 든다. 줄은 새것부터다.
-        """
-        if scope not in SEARCH_SCOPES:
-            raise MailboxConfigError(f"검색 범위가 아니다: {scope!r} — {', '.join(SEARCH_SCOPES)}")
-        if field not in SEARCH_FIELDS:
-            raise MailboxConfigError(f"검색 칸이 아니다: {field!r} — {', '.join(SEARCH_FIELDS)}")
-        if not words.strip():
-            raise MailboxConfigError("검색어가 비었다")
-        count = max(1, min(int(count), SEARCH_PAGE_MOST))
-        query = {"page": str(max(1, int(page))), "count": str(count), "mbox": scope, "stype": "chatbot",
-                 SEARCH_SLOTS[field]: words.strip()}
-        body, kind = self._get(f"/{SEARCH_AGENT}?open&" + urllib.parse.urlencode(query, quote_via=urllib.parse.quote))
-        text = body.decode(_charset(kind) if "charset" in kind.lower() else "utf-8", errors="replace")
-        if not text.strip():
-            return 0, []    # 검색 손은 받은 칸이 없거나 맞는 꼴이 아니면 빈 답을 준다
-        answer = json_answer(text, "검색", "검색 답 JSON 을 못 읽었다")
-        rows = answer.get("data") if isinstance(answer, dict) else None
-        if not isinstance(rows, list):
-            raise MailboxError("검색 답에 목록이 없다")
-        found = [_found(r) for r in rows if isinstance(r, dict) and is_unid(str(r.get("unid") or ""))]
-        total = int(answer.get("total") or 0) if str(answer.get("total") or "0").isdigit() else len(found)
-        log.info("검색: 범위 %s · 모두 %d건 · 이 쪽 %d줄", scope, total, len(found))
-        return total, found
-
-    def list_all(self, count: int = 30, start: int = 1) -> list[Marks] | None:
-        """모든편지함을 정렬 없이 ``count`` 줄 — 그 꼴이 날짜 내림차순이다. 받는 꼴 · 중요도 · 보낸 분 · 읽음 열을 낸다. 보기가 이
-        메일함에 없으면 None."""
-        unid = self.view_unid(ALL_VIEW_TITLE)
-        if unid is None:
-            log.warning("모든편지함 보기가 이 메일함에 없다 — 폴더 메일의 받는 꼴 · 중요도 · 보낸 분 주소 없이 돈다")
-            return None
-        root = self._view(unid, count, start)
-        marks = [Marks(unid=e.get("unid", ""), date=_column(e, COLUMN_DATE), date_sort=_column(e, COLUMN_DATE_SORT),
-                       role=_column(e, COLUMN_ROLE).upper(), importance=_column(e, COLUMN_IMPORTANCE),
-                       sender=parse_sender(_column(e, COLUMN_FROM)), read_mark=_column(e, COLUMN_READ))
-                 for e in root.iter("viewentry")]
-        log.info("모든편지함: %d줄", len(marks))
-        return marks
-
-    def recipient_lists(self, count: int) -> dict[str, tuple[Recipient, ...]] | None:
-        """받는 사람 목록 보기를 날짜 내림차순으로 한 장(``count`` 줄) 받아 unid → 받는 사람 목록을 낸다.
-
-        보기가 이 메일함에 없으면 None — 부르는 쪽은 목록 없이 돈다. 받은 것 · 보낸 것이 섞여 오고 둘 다 낸다.
-        """
-        unid = self.view_unid(RECIPIENT_VIEW_TITLE)
-        if unid is None:
-            log.warning("받는 사람 목록 보기가 이 메일함에 없다 — 목록 없이 돈다")
-            return None
-        root = self._view(unid, count, 1, descending=True)
-        lists = {e.get("unid", ""): parse_people(_column(e, VIEW_COLUMN_TO)) for e in root.iter("viewentry")}
-        log.info("받는 사람 목록: %d줄", len(lists))
-        return lists
-
-    def body(self, mail: Entry | str, kind: str = "html") -> str | None:
-        """본문 — ``kind`` 는 "html"(기본 · 조각 꼴과 상관없는 한 길) · "text"(평문 조각). 그 꼴의 본문이 없거나 서버가 그 주소를
-        안 주면(501) None.
-
-        끊긴 세션의 로그인 화면이 오면 어느 꼴이든 ``SessionExpired`` 다 — 「본문 없음」으로 낮추지 않는다.
-        """
-        if kind not in BODY_KINDS:
-            raise MailboxConfigError(f"본문 꼴은 {' · '.join(BODY_KINDS)} 가운데 하나다: {kind!r}")
-        unid = _unid(mail)
-        path = f"/0/{unid}/Body?OpenField" if kind == "html" else f"/0/{unid}/Body/{BODY_TEXT_PART}?OpenElement"
-        try:
-            data, content_type = self._get(path)
-        except _Missing:
-            return None
-        except _NotServed:
-            log.warning("본문 주소에 서버가 501 을 냈다 — 그 메일은 본문 없이 둔다")
-            return None
-        text = data.decode(_charset(content_type), errors="replace")
-        refuse_login(text, LOGIN_INSTEAD.format(what="본문"))
-        if kind == "text" and "text/plain" not in content_type.lower():
-            return None   # 평문 조각 자리에 다른 꼴이 왔다 — multipart/related 처럼 평문 조각이 없는 메일
-        return text
-
-    def attachment(self, mail: Entry | str, name: AttachmentName | str) -> bytes:
-        """메일에 바로 붙은 첨부 하나를 바이트 그대로 받는다. ``name`` 은 ``AttachmentName`` 이나 목록이 준 이름 그대로다.
-
-        ECM 첨부(``AttachmentName.ecm``)는 문서가 아니라 문서함을 가리키는 쪽지라 바이트로 내지 않는다 — ``MailboxConfigError``.
-        그 문서는 ``ecm_key`` 가 꺼낸 열쇠로 연다.
-        """
-        listed = name.listed if isinstance(name, AttachmentName) else name
-        if ECM_ATTACHMENT.match(listed):
-            raise MailboxConfigError("ECM 첨부는 문서함을 가리키는 쪽지다 — ecm_key 로 문서 열쇠를 꺼내 문서함에서 연다")
-        data, content_type = self._get(f"/0/{_unid(mail)}/$FILE/{urllib.parse.quote(listed)}")
-        if "text/html" in content_type.lower():
-            refuse_login(data.decode("utf-8", "replace"), LOGIN_INSTEAD.format(what="첨부"))
-        log.info("첨부: %d bytes", len(data))
-        return data
-
-    def body_image(self, src: str) -> bytes:
-        """본문 ``<img src>`` 하나를 받는다 — 이 메일 서버의 읽기 전용으로 잰 주소(본문 조각 ``Body/M…?OpenElement`` 등)만 묻는다.
-        다른 호스트 · 잰 꼴 밖의 주소면 묻지 않고 ``ChangeRefused``. 로그인 화면이 오면 ``SessionExpired``."""
-        url = urllib.parse.urljoin(self.server + self.db_path + "/", src.strip())
-        parts = urllib.parse.urlsplit(url)
-        if f"{parts.scheme}://{parts.netloc}".lower() != self.server.lower():
-            raise ChangeRefused(f"메일 서버 밖의 그림이라 묻지 않는다: {parts.hostname}")
-        if any(seg in (".", "..") for seg in urllib.parse.unquote(parts.path).split("/")):
-            # 잰 꼴의 머리만 맞추고 「..」 로 다른 문서 · 다른 DB 로 올라가는 주소 — 서버가 풀면 울타리 밖을 묻게 된다
-            raise ChangeRefused("경로에 「..」 이 든 그림 주소라 묻지 않는다")
-        data, content_type = self._fetch_read_only(parts.path + (f"?{parts.query}" if parts.query else ""))
-        if "text/html" in content_type.lower():
-            refuse_login(data.decode("utf-8", "replace"), LOGIN_INSTEAD.format(what="그림"))
-        return data
-
-    def ecm_key(self, mail: Entry | str, name: AttachmentName | str) -> str:
-        """ECM 첨부 하나가 가리키는 문서함 문서의 열쇠(16 hex 글자)를 낸다(``ecm_note_key``). ECM 첨부가 아니면
-        ``MailboxConfigError``, 쪽지에 머리나 열쇠가 없으면 ``MailboxError`` — 꼴이 바뀌었거나 다른 쪽지다.
-        """
-        listed = name.listed if isinstance(name, AttachmentName) else name
-        if not ECM_ATTACHMENT.match(listed):
-            raise MailboxConfigError(f"ECM 첨부가 아니다 — attachment 로 받는다: {listed!r}")
-        # 머리를 먼저 본다 — 쪽지는 다른 주소로 넘기는 스크립트 페이지라, 로그인 화면 판정은 머리가 없을 때만 한다
-        data, _ = self._get(f"/0/{_unid(mail)}/$FILE/{urllib.parse.quote(listed)}")
-        text = data.decode("utf-8", "replace")
-        key = ecm_note_key(text)
-        if not key:
-            refuse_login(text, LOGIN_INSTEAD.format(what="ECM 첨부"))
-            raise MailboxError("ECM 첨부의 머리에 문서 열쇠(objectId)가 없다 — 쪽지 꼴이 잰 것과 다르다")
-        log.info("ECM 첨부: 열쇠를 꺼냈다")
-        return key
-
     def session_alive(self) -> bool:
         """메일을 안 건드리고 세션이 살아 있나 묻는다 — 웹메일이 수십 초마다 부르는 주소다. 살아 있으면 참.
 
         서버에 못 닿으면 ``MailboxError`` — 「끊겼다」와 「못 물었다」를 가른다.
         """
         try:
-            data, kind = self._get_server("/common/lib_f.nsf/checksessionstatus?Openpage")
+            data, kind = self._fetch_read_only("/common/lib_f.nsf/checksessionstatus?Openpage")
         except (SessionExpired, _Missing):
             return False
         try:
-            answer = json.loads(data.decode(_charset(kind), errors="replace"))
+            answer = json.loads(ep_session.body_text(data, kind))
         except json.JSONDecodeError:
             return False
         return isinstance(answer, dict) and answer.get("status") == "login"
-
-    def directory_answer(self, search_key: str, company: str, *, category: str = "", tree: str = ORG_TREE_TYPE) -> dict:
-        """사내 주소록의 답을 그대로 낸다(``{dept, user, total}``) — 주소록에 묻는 한 길이고, 안 잰 꼴을 회사에서 재는 자리다.
-
-        ``company`` 는 조직도 고름 상자의 값(``<회사>(<코드>)``)이고 메일함마다 다르다 — 부르는 쪽이 설정에서 넘긴다. ``category`` 는
-        웹메일이 빈 값으로 보내는 칸이다. ``tree`` 는 고름 상자의 type(``org`` · ``org_family`` · ``partner`` · ``etc``) — 그 사람의 갈래로
-        물어야 걸린다. 답이 dict 가 아니면 ``MailboxError``.
-        """
-        if not search_key.strip() or not company.strip():
-            raise MailboxConfigError("주소록 찾기에는 찾을 말과 회사 값이 다 있어야 한다")
-        query = urllib.parse.urlencode({
-            "type": tree, "dbpath": self.db_path.lstrip("/"), "company": company, "category": category,
-            "search_key": search_key, "date": str(int(time.time() * 1000))}, safe="()")
-        data, kind = self._get_server(f"{DIRECTORY_PATH}&{query}")
-        text = data.decode(_charset(kind), errors="replace")
-        answer = json_answer(text, "주소록", "주소록 JSON 을 못 읽었다")
-        if not isinstance(answer, dict):
-            raise MailboxError(f"주소록 답이 {{dept, user, total}} 꼴이 아니다: {type(answer).__name__}")
-        return answer
-
-    def find_people(self, search_key: str, company: str, *, category: str = "", tree: str = ORG_TREE_TYPE) -> list[DirectoryPerson]:
-        """사내 주소록에서 이름 · 메일 · 사번으로 찾는다. 밖의 주소는 빈 목록이다 — 「사내 사람인가」로도 쓴다. 답의 사람 칸
-        (``DIRECTORY_PEOPLE_SLOTS``)을 다 읽는다 — 협력사 · 기타공급사의 답은 ``addr`` 에 온다."""
-        answer = self.directory_answer(search_key, company, category=category, tree=tree)
-        return [_person(u) for slot in DIRECTORY_PEOPLE_SLOTS for u in answer.get(slot) or [] if isinstance(u, dict)]
-
-    def find_exact(self, handle: str, company: str) -> list[DirectoryPerson]:
-        """받는 사람 목록 · 보낸 사람의 한 꼴로 그 사람만 찾는다 — 주소면 메일이, Notes 이름이면 ``key`` 의 견줄 꼴이, ID
-        (``<영문ID>(<약칭>)``)면 ``user_id`` 가 같은 사람만 낸다. 하나면 그 사람이고, 둘 넘게면 잇지 않는다(부르는 쪽이 가른다).
-        이름 · 사번은 그 글자가 같은 사람이다 — 같은 이름이 여럿이면 다 낸다. 찾을 말을 못 짓는 꼴이면 빈 목록이다.
-
-        ``org`` 로 한 사람도 못 찾으면 같은 말로 그룹사 주소록(``org_family``)에 한 번 더 묻는다.
-
-        이름 찾기의 답에는 이름이 같은 다른 사람과 이름에 그 글자가 든 사람이 섞여 온다 — 이 걸러내기 없이 첫 줄을 쓰면 다른
-        사람에게 간다.
-        """
-        query = directory_query(handle)
-        if query is None:
-            return []
-        word, same = query
-        found = [p for p in self.find_people(word, company) if same(p)]
-        if found:
-            return found
-        # 그룹사 사람은 고름 type ``org_family`` 로 물어야만 나온다 — ``org`` 는 0 건이다(SOURCES.md 실측)
-        return [p for p in self.find_people(word, company, tree="org_family") if same(p)]
-
-    # ── 조직도 — 웹메일 고름 창의 나무 · 구성원 · 배포그룹 ───────────────────────────────
-
-    def _org_json(self, path: str, **query: str):
-        """조직도 손 하나에 묻고 JSON 을 낸다. 로그인 화면이면 ``SessionExpired``, JSON 이 아니면 ``MailboxError``."""
-        query["date"] = str(int(time.time() * 1000))
-        data, kind = self._get_server(f"{path}&{urllib.parse.urlencode(query, safe='()')}")
-        text = data.decode(_charset(kind), errors="replace")
-        return json_answer(text, "조직도", f"조직도 JSON 을 못 읽었다({path})")
-
-    def org_children(self, dept: str, company: str, tree: str = ORG_TREE_TYPE) -> list[Dept]:
-        """그 부서 바로 아래 부서들 — ``dept`` 에 회사 값을 주면 맨 위 부서들이다. 부서의 코드는 아래를 여는 열쇠(``dept_code``)다 —
-        그룹사 · 협력사 · 기타공급사 나무의 ``key`` 는 이름 꼴이라 그것으로 열면 0 개다. 답의 꼴이 다르면 ``MailboxError``."""
-        answer = self._org_json(ORG_DEPT_PATH, company=company, root=company, dept=dept, type=tree)
-        rows = answer.get("result") if isinstance(answer, dict) else None
-        if not isinstance(rows, list):
-            raise MailboxError(f"조직도 나무 답이 {{result: [...]}} 꼴이 아니다: {str(answer)[:200]}")
-        return [Dept(code=r.get("dept_code") or r.get("key") or "", name=r.get("dept_name") or "", depth=int(r.get("depth") or 0),
-                     parent=dept, has_child=str(r.get("has_child") or "").upper() in DIRECTORY_YES,
-                     email=r.get("email") or "")
-                for r in rows if isinstance(r, dict) and r.get("type") == "dept"]
-
-    def org_members(self, dept: str, tree: str = ORG_TREE_TYPE) -> list[DirectoryPerson]:
-        """그 부서에 바로 든 사람(하위 부서 사람은 안 든다) — 조직도에서 부서를 누를 때의 명단이다. 사람의 ``dept_code`` 는
-        이 부서 코드다. 구성원이 없는 부서는 빈 목록이다(답은 ``type`` 이 「nothing」 인 한 줄)."""
-        answer = self._org_json(ORG_USER_PATH, dept=dept, type=tree)
-        rows = answer.get("result") if isinstance(answer, dict) else None
-        if not isinstance(rows, list):
-            raise MailboxError(f"조직도 구성원 답이 {{result: [...]}} 꼴이 아니다: {str(answer)[:200]}")
-        return [_person({**r, "dept_code": dept}) for r in rows if isinstance(r, dict) and r.get("type") in ORG_PERSON_ROWS]
-
-    def org_snapshot(self, company: str, tree: str = ORG_TREE_TYPE, *, people: bool = True) -> OrgChart:
-        """회사 조직 전체 — 나무를 층마다 펼치고 부서마다 구성원을 받는다(``ORG_WORKERS`` 만큼 함께). ``tree`` 는 고름 상자의 type,
-        ``company`` 는 그 나무의 회사 값(그룹사면 맨 위 부서의 코드 — ``poscoinc(77)`` 꼴)이다. ``people`` 이 거짓이면 부서 나무만 받는다
-        (구성원은 빈 판). 부서가 하나도 안 오면 ``DirectoryGap`` — 회사 값이 틀린 쪽이다."""
-        depts: dict[str, Dept] = {}
-        frontier = [company]
-        with ThreadPoolExecutor(ORG_WORKERS) as pool:
-            while frontier:
-                found = [d for kids in pool.map(lambda c: self.org_children(c, company, tree), frontier) for d in kids
-                         if d.code and d.code not in depts]
-                depts.update((d.code, d) for d in found)
-                frontier = [d.code for d in found if d.has_child]
-            if not depts:
-                raise DirectoryGap(f"조직도가 회사 「{company}」 의 부서를 하나도 안 줬다 — 회사 값을 확인한다")
-            members = dict(zip(depts, pool.map(lambda c: self.org_members(c, tree), depts))) if people else {}
-        return OrgChart(company=company, depts=depts, members=members)
-
-    def org_groups(self, company: str, kind: str) -> list[tuple[str, str]]:
-        """배포그룹 목록 — ``kind`` 는 ``GROUP_KINDS`` 가운데 하나. (그룹 열쇠, 이름) 을 낸다."""
-        if kind not in GROUP_KINDS:
-            raise MailboxConfigError(f"배포그룹 갈래는 {GROUP_KINDS} 가운데 하나다: {kind!r}")
-        answer = self._org_json(DIRECTORY_PATH, type="group", company=company, group_type=kind, group_text=kind)
-        rows = answer.get("group") if isinstance(answer, dict) else None
-        if not isinstance(rows, list):
-            raise MailboxError(f"배포그룹 답이 {{group: [...]}} 꼴이 아니다: {str(answer)[:200]}")
-        return [(r.get("key") or "", r.get("group_name") or "") for r in rows if isinstance(r, dict)]
-
-    def group_members(self, group_key: str) -> list[tuple[str, str, str, str]]:
-        """배포그룹 하나의 구성원 — (이름, 직급, 부서, 메일). 답이 ``ok`` 가 아니면 ``MailboxError``."""
-        answer = self._org_json(DISTRIBUTE_PATH, groupname=group_key)
-        if not isinstance(answer, dict) or answer.get("result") != "ok":
-            raise MailboxError(f"배포그룹 「{group_key}」 구성원을 못 받았다: {str(answer)[:200]}")
-        return [(m.get("name") or "", m.get("grade") or "", m.get("deptname") or "", m.get("email") or "")
-                for m in answer.get("memberlist") or [] if isinstance(m, dict)]
-
-    # ── 메일함을 바꾸는 손 — 사람이 그 메일 하나를 분명히 고른 뒤에만 부른다 ──────────────
-
-    def mark_read(self, mail: Entry | str) -> None:
-        """⚠ 메일함을 바꾼다 — 그 메일 하나를 읽음으로. 읽기 길은 이 손을 부르지 않는다.
-
-        폴더에만 있는 메일에 먹는지는 안 쟀다. 끊긴 세션이면 ``SessionExpired``(반영되지 않았다).
-        """
-        self._send_change(f"{self.db_path}/{INBOX_VIEW}/{_unid(mail)}?OpenDocument")
-
-    def mark_unread(self, mail: Entry | str) -> None:
-        """⚠ 메일함을 바꾼다 — 그 메일 하나를 안 읽음으로(읽음의 되돌리기). 부르는 자리는 ``mark_read`` 와 같다."""
-        self._send_change(f"{self.db_path}/ag_read_cancel?OpenAgent&docid={_unid(mail)}&imapuser=0")
-
-    def _send_change(self, path: str) -> None:
-        """메일함을 바꾸는 주소를 부른다 — 위 두 손의 꼴만 받는다. 끊긴 세션의 로그인 페이지는 ``SessionExpired``."""
-        db = re.escape(self.db_path)
-        if not (re.fullmatch(rf"{db}/{INBOX_VIEW}/{_HEX32}\?OpenDocument", path)
-                or re.fullmatch(rf"{db}/ag_read_cancel\?OpenAgent&docid={_HEX32}&imapuser=0", path)):
-            raise ChangeRefused(f"메일함을 바꾸는 손 둘의 꼴이 아니다: {path}")
-        self._write(self.server + path, "메일함을 바꾸는 요청")
-        log.info("메일함을 바꿨다: %s", "읽음으로" if path.endswith("?OpenDocument") else "안 읽음으로")
-
-    # ── 폴더 — 나무 읽기는 읽기 길, 만들기 · 옮기기 · 지우기는 바꾸는 손이다 ──────────────
-
-    def folder_tree(self) -> list[FolderNode]:
-        """폴더 나무 — 쓰는 사람이 지은 폴더마다 열쇠 · 경로 · 부모. 바꾸는 손이 이 열쇠를 쓴다. 읽음 표시를 안 바꾼다.
-
-        같은 보기가 이전메일함 쪽 짝도 들어, 지운 폴더가 짝이 남은 동안 여기 남을 수 있다 — 지금 있는 폴더는 ``folders`` 가 든다.
-        """
-        body, kind = self._get(f"/{FOLDER_TREE_VIEW}?ReadViewEntries&outputformat=json&count=-1")
-        text = body.decode(_charset(kind), errors="replace")
-        answer = json_answer(text, "폴더 나무", "폴더 나무 JSON 을 못 읽었다")
-        nodes = []
-        for row in (answer.get("viewentry") or []) if isinstance(answer, dict) else []:
-            cols = {c.get("@name"): _json_cell(c) for c in row.get("entrydata") or [] if isinstance(c, dict)}
-            node = cols.get(TREE_COLUMN_NODE, "")
-            if FOLDER_NODE.match(node) and cols.get(TREE_COLUMN_PATH):
-                nodes.append(FolderNode(node=node, path=cols[TREE_COLUMN_PATH], parent=cols.get(TREE_COLUMN_PARENT, "")))
-        log.info("폴더 나무: %d마디", len(nodes))
-        return nodes
-
-    def folder_node(self, path: str, *, node: str = "") -> FolderNode | None:
-        """경로가 같은 폴더의 마디 — 지금 있는 폴더(``folders``)만. 없으면 None.
-
-        나무는 지운 폴더의 이전메일함 짝을 같은 경로로 들 수 있어, 그 경로의 줄이 둘 넘으면 고르지 않고 ``MailboxError`` 다 —
-        짝을 고르면 서버는 OK 를 내고 아무것도 안 한다. ``node`` 를 주면(방금 지은 열쇠) 그 줄만 본다.
-        """
-        if path not in {f.path for f in self._fresh_folders()}:
-            return None
-        rows = [n for n in self.folder_tree() if n.path == path and (not node or n.node == node)]
-        if len(rows) > 1:
-            raise MailboxError(f"폴더 나무에 같은 경로가 {len(rows)} 줄이다(지운 폴더의 짝일 수 있다) — 웹메일에서 고른다: {path!r}")
-        return rows[0] if rows else None
-
-    def create_folder(self, name: str, parent: str = "") -> FolderNode:
-        """⚠ 메일함을 바꾼다 — 폴더 하나를 만든다. ``parent`` 는 부모 폴더의 경로(비면 맨 위)다. 만든 폴더의 마디를 낸다.
-
-        이름은 웹메일 화면과 같은 글자를 막고, 같은 자리에 같은 이름이 있으면 만들지 않는다(``MailboxConfigError``). 서버의 ``OK`` 를
-        믿지 않고 보기로 다시 봐서 안 섰으면 ``MailboxError``.
-        """
-        name = name.strip()
-        _check_folder_name(name)
-        path = f"{parent}{FOLDER_SEPARATOR}{name}" if parent else name
-        if any(f.path.casefold() == path.casefold() for f in self._fresh_folders()):
-            raise MailboxConfigError(f"같은 폴더가 이미 있다: {path!r}")
-        if parent:
-            up = self.folder_node(parent)
-            if up is None:
-                raise MailboxConfigError(f"부모 폴더가 없다: {parent!r}")
-            parent_node = up.node
-        else:
-            parent_node = TOP_PARENT
-        node = f"newNode{secrets.randbelow(10 ** 8)}"
-        query = urllib.parse.urlencode({"ulan": "kor", "act": "create", "fid": "", "fname": name, "fcode": "",
-                                        "pfname": "", "pfcode": parent_node, "nodeid": node}, quote_via=urllib.parse.quote)
-        self._send_folder(f"{self.db_path}/{FOLDER_SAVE_AGENT}?OpenAgent&{query}", "폴더를 만들었다")
-        made = self.folder_node(path, node=node)
-        if made is None:
-            raise MailboxError(f"폴더 만들기 요청은 OK 였는데 다시 보니 안 섰다: {path!r}")
-        return made
-
-    def move_mails(self, unids, to: str) -> None:
-        """⚠ 메일함을 바꾼다 — 메일들을 폴더 ``to``(경로)로, ``to`` 가 빈 글자면 받은편지함으로 옮긴다. 읽음 표시는 그대로다.
-
-        서버는 못 옮겨도 ``OK`` 를 내서 옮긴 뒤 받는 자리의 보기로 다시 본다 — 안 든 메일이 있으면 ``MailboxError``.
-        """
-        ids = [_unid(u) for u in unids]
-        if not ids:
-            raise MailboxConfigError("옮길 메일이 없다")
-        if to:
-            node = self.folder_node(to)
-            if node is None:
-                raise MailboxConfigError(f"그런 폴더가 없다: {to!r}")
-            target = node.node
-        else:
-            target = INBOX_NODE
-        form = {"__Click": "0", "Action": "mailmove_action", "nodeUNID": target, "folderName": "",
-                "UNIDs": ",".join(ids), "ParaView": "", "imapuser": "", "owner": ""}
-        self._send_folder(f"{self.db_path}/{MOVE_FORM}?OpenForm", "메일을 옮겼다", form=form)
-        landed = self._landed(to, ids)
-        missing = [u for u in ids if u.upper() not in landed]
-        if missing:
-            raise MailboxError(f"옮기기 요청은 OK 였는데 {len(missing)}/{len(ids)} 통이 {to or '받은편지함'}에 없다")
-
-    def delete_folder(self, path: str) -> None:
-        """⚠ 메일함을 바꾼다 — 빈 폴더 하나를 지운다. 메일이나 하위 폴더가 든 폴더는 지우지 않는다(``MailboxConfigError``) —
-        메일이 든 채 지우면 그 메일이 휴지통으로 간다. 지워도 되나를 먼저 보고(``_deletable``) 이전메일함 쪽 짝까지 두 번 보내
-        (``_send_delete``) 나무에서도 지운 뒤 다시 본다(``_refuse_left``)."""
-        node = self._deletable(path)
-        self._send_delete(node)
-        self._refuse_left(path)
-
-    def _deletable(self, path: str) -> FolderNode:
-        """지울 폴더의 나무 마디 — 없거나 하위 폴더 · 메일이 들었거나 규칙이 그 폴더로 옮기면 ``MailboxConfigError``(아무것도 안 보냈다)."""
-        node = self.folder_node(path)
-        if node is None:
-            raise MailboxConfigError(f"그런 폴더가 없다: {path!r}")
-        current = self.folders()   # folder_node 가 방금 새로 받은 목록이다 — 다시 받지 않는다
-        if any(f.path.startswith(path + FOLDER_SEPARATOR) for f in current):
-            raise MailboxConfigError(f"하위 폴더가 든 폴더라 지우지 않는다: {path!r}")
-        folder = next(f for f in current if f.path == path)
-        if self._view(folder.unid, 1, 1).find("viewentry") is not None:
-            raise MailboxConfigError(f"메일이 든 폴더라 지우지 않는다 — 먼저 옮긴다(든 채 지우면 휴지통으로 간다): {path!r}")
-        pointing = [r for r in self.rules() if r.action == "move_folder" and r.folder == path]
-        if pointing:
-            raise MailboxConfigError(f"규칙 {len(pointing)}개가 이 폴더로 메일을 옮긴다 — 그 규칙을 먼저 고치거나 지운다"
-                                     f"(없는 폴더를 가리킨 규칙이 새 메일을 어떻게 하나는 안 쟀다): {path!r}")
-        return node
-
-    def _send_delete(self, node: FolderNode) -> None:
-        """⚠ 메일함을 바꾼다 — 폴더 지우기를 메일함 쪽 · 이전메일함 쪽 짝에 차례로 보낸다(웹메일 화면의 [삭제]와 같은 두 요청)."""
-        for side, both in (("mail", ""), ("archive", "Y")):
-            query = urllib.parse.urlencode({"ulan": "kor", "act": "delete_action", "nodeid": node.node, "imapuser": "",
-                                            "power": "", "afdelete": both, "nodefrom": side})
-            self._send_folder(f"{self.db_path}/{FOLDER_SAVE_AGENT}?OpenAgent&{query}", "폴더를 지웠다")
-
-    def _refuse_left(self, path: str) -> None:
-        """지운 폴더가 새로 받은 목록에 아직 있으면 ``MailboxError`` — 서버의 OK 만으로는 지웠다고 안 한다."""
-        if any(f.path == path for f in self._fresh_folders()):
-            raise MailboxError(f"폴더 지우기 요청은 OK 였는데 다시 보니 남았다: {path!r}")
-
-    def trash_mails(self, unids) -> None:
-        """⚠ 메일함을 바꾼다 — 메일들을 휴지통으로 보낸다(웹메일 목록의 [삭제]). 받은편지함 · 폴더 · 보낸편지함 · 임시보관함 어디의
-        메일이든 같고 읽음 표시는 그대로다. 영구삭제는 하지 않는다 — 되살리기는 ``restore_mails``.
-
-        서버의 답이 비어 증거가 못 되므로 보낸 뒤 휴지통 보기로 다시 본다 — 안 든 메일이 있으면 ``MailboxError``.
-        """
-        ids = [_unid(u) for u in unids]
-        if not ids:
-            raise MailboxConfigError("휴지통으로 보낼 메일이 없다")
-        self._send_folder(f"{self.db_path}/{TRASH_SEND_AGENT}?OpenAgent&docid={','.join(ids)}"
-                          "&folderkey=&type=&paraview=&imapuser=&owner=", "메일을 휴지통으로 보냈다", ok=None)
-        landed = self._in_trash(ids)
-        missing = [u for u in ids if u.upper() not in landed]
-        if missing:
-            raise MailboxError(f"휴지통으로 보내는 요청은 받았는데 {len(missing)}/{len(ids)} 통이 휴지통에 없다")
-
-    def _in_trash(self, ids: list[str]) -> set[str]:
-        """휴지통 보기에 든 ``ids`` — 다 찾거나 보기가 끝날 때까지 ``VIEW_PAGE_MOST`` 줄씩(``Pages``)."""
-        want, found = {u.upper() for u in ids}, set()
-        def unids(count: int, start: int) -> list[str]:
-            return [e.get("unid", "").upper() for e in self._view(TRASH_VIEW, count, start).iter("viewentry")]
-        for rows in Pages(unids, 1, lambda seen: VIEW_PAGE_MOST if want - found else 0, first=lambda unid: unid):
-            found.update(want & set(rows))
-        return found
-
-    def restore_from_trash(self, mail: Entry | Found | str) -> None:
-        """⚠ 메일함을 바꾼다 — 휴지통의 메일 하나를 되살린다(받은 메일은 받은편지함으로). 답이 ``result`` 참이 아니면 ``MailboxError``."""
-        unid = _unid(mail.unid if isinstance(mail, Found) else mail)
-        data = self._send_folder(f"{self.db_path}/{TRASH_AGENT}?OpenAgent&docid={unid}&imapuser=&owner=&type=recovery",
-                                 "휴지통에서 되살렸다", ok=None)
-        try:
-            answer = json.loads(data)
-        except json.JSONDecodeError as exc:
-            raise MailboxError(f"되살리기 답이 JSON 이 아니다: {data[:80]!r}") from exc
-        if not (isinstance(answer, dict) and answer.get("result") is True):
-            raise MailboxError(f"되살리기가 서지 않았다: {data[:80]!r}")
-
-    def restore_mails(self, unids) -> list[str]:
-        """⚠ 메일함을 바꾼다 — 휴지통의 메일들을 한 통씩 ``restore_from_trash`` 로 되살린다. 받은 메일은 받은편지함으로 읽음 표시
-        그대로 돌아온다.
-
-        되살린 뒤 휴지통 보기로 다시 봐서 남은 메일이 있으면 ``MailboxError``, 도중에 지면 몇 통을 되살린 뒤 멎었나를 같은 갈래의
-        오류로 낸다. 내는 것 — 휴지통에서는 빠졌는데 받은편지함에 안 든 unid(되살린 자리를 모르는 메일).
-        """
-        ids = [_unid(u) for u in unids]
-        if not ids:
-            raise MailboxConfigError("되살릴 메일이 없다")
-        for done, u in enumerate(ids):
-            try:
-                self.restore_from_trash(u)
-            except MailboxError as exc:
-                raise type(exc)(f"{done}/{len(ids)} 통을 되살린 뒤 멎었다 — {exc}") from exc
-        left = self._in_trash(ids)
-        if left:
-            raise MailboxError(f"되살리기 요청은 받았는데 {len(left)}/{len(ids)} 통이 아직 휴지통에 있다")
-        home = self._landed("", ids)
-        return [u for u in ids if u.upper() not in home]
-
-    # ── 메일 규칙 — 목록 · 읽기는 읽기 길, 넣기 · 고치기 · 지우기는 바꾸는 손이다 ──────────────
-
-    def rules(self) -> list[Rule]:
-        """메일 규칙 전부 — 목록 보기의 unid 마다 그 규칙 문서를 연다(규칙 문서라 메일의 읽음과 무관하다). 읽기만 한다."""
-        unids = self.rule_unids()
-        with ThreadPoolExecutor(max_workers=ORG_WORKERS) as pool:
-            got = list(pool.map(self._rule_by_unid, unids))
-        log.info("메일 규칙: %d개", len(got))
-        return got
-
-    def rule(self, unid: str) -> Rule:
-        """규칙 하나 — 규칙 목록에 없는 unid 면 ``MailboxConfigError``(메일 문서를 규칙으로 열지 않게)."""
-        unid = _unid(unid).upper()
-        if unid not in self.rule_unids():
-            raise MailboxConfigError(f"그런 규칙이 없다: {unid}")
-        return self._rule_by_unid(unid)
-
-    def save_rule(self, rule: Rule) -> str:
-        """⚠ 메일함을 바꾼다 — 규칙을 넣거나(``unid`` 가 빈 글자) 고친다. 규칙 unid 를 낸다. 서버가 그 규칙을 바로 쓴다.
-
-        자동전달 칸은 늘 비워 보낸다 — 남에게 메일이 나가는 규칙은 이 손이 짓지도 고치지도 않는다.
-        """
-        form = self._rule_form(rule)
-        if rule.unid:
-            if self.rule(rule.unid).forwards:
-                raise MailboxConfigError("자동전달 규칙은 이 손이 고치지 않는다 — 웹메일에서 고친다")
-            path = f"{self.db_path}/0/{_unid(rule.unid).lower()}?EditDocument&Seq=1"
-        else:
-            path = f"{self.db_path}/{RULE_FORM}?OpenForm&Seq=1&viewname=(%24webrule)"
-        answer = self._send_rule(path, form, "규칙을 " + ("고쳤다" if rule.unid else "넣었다"))
-        unid = str(answer.get("unid") or "").upper()
-        if unid not in self.rule_unids():
-            raise MailboxError("규칙 저장 답은 참이었는데 목록에 그 규칙이 없다")
-        return unid
-
-    def delete_rule(self, unid: str) -> None:
-        """⚠ 메일함을 바꾼다 — 규칙 하나를 지운다. 자동전달 규칙도 지울 수는 있다(남에게 나가는 길을 닫는 쪽이다)."""
-        unid = self.rule(unid).unid
-        self._send_rule(f"{self.db_path}/{RULE_FORM}?OpenForm&Seq=1",
-                        {"__Click": "0", "%%PostCharset": "UTF-8", "SubmitAction": "delete", "SAResponse": "json",
-                         "ProcessUNID": unid}, "규칙을 지웠다")
-        if unid in self.rule_unids():
-            raise MailboxError("규칙 지우기 답은 참이었는데 목록에 남았다")
-
-    def _rule_form(self, rule: Rule) -> dict:
-        """규칙 → 저장 폼의 칸(fmmailrule.js save). 조건 없는 규칙 · 모르는 칸 · 없는 폴더는 묻기 전에 막는다."""
-        if rule.box not in RULE_BOXES or rule.action not in RULE_ACTIONS:
-            raise MailboxConfigError(f"규칙 갈래가 아니다: {rule.box!r} · {rule.action!r}")
-        unknown = set(rule.conditions) - set(RULE_FIELDS)
-        if unknown:
-            raise MailboxConfigError(f"모르는 조건 칸: {sorted(unknown)}")
-        cond = {k: str(rule.conditions.get(k) or "").strip() for k in RULE_FIELDS}
-        if not any(cond.values()):
-            raise MailboxConfigError("조건이 하나도 없다 — 모든 메일에 걸리는 규칙은 짓지 않는다")
-        node = None
-        if rule.action == "move_folder":
-            node = self.folder_node(rule.folder) if rule.folder else None
-            if node is None:
-                raise MailboxConfigError(f"옮길 폴더가 없다: {rule.folder!r}")
-        form = {"__Click": "0", "%%PostCharset": "UTF-8", "SubmitAction": "save", "SAResponse": "json",
-                "%%Surrogate_expRule": "1", "expRule": rule.box, "%%Surrogate_rules": "1", "rules": rule.action,
-                "%%Surrogate_select_folder": "1", "select_folder": node.node if node else "", "new_folder": "",
-                "folder_id": node.node if node else "",
-                "folder_name": node.path.rsplit(FOLDER_SEPARATOR, 1)[-1] if node else "",
-                "%%Surrogate_rule_fromType2": "1", "rule_fromType2": "1" if rule.exact_from else "0",
-                "%%Surrogate_rule_toType2": "1", "rule_toType2": "1" if rule.exact_to else "0",
-                # 자동전달 칸 — 늘 비우고 끈다(남에게 나가는 길)
-                "forward_list": "", "AllFwdOpt": "0", "MydeptFwdOpt": "0",
-                "%%Surrogate_rule_fromType1": "1", "rule_fromType1": "0"}
-        form |= {f"rule_{k}": v for k, v in cond.items()} | {f"rule_{k}_1": "" for k in RULE_FIELDS}
-        return form
-
-    def _send_rule(self, path: str, form: dict, done: str) -> dict:
-        """규칙을 바꾸는 POST — 위 손들의 꼴만 받고, 자동전달 칸이 찬 폼은 보내지 않는다. 답(JSON)의 ``result`` 가 참이어야 한다."""
-        db = re.escape(self.db_path)
-        if not (re.fullmatch(rf"{db}/{RULE_FORM}\?OpenForm&Seq=1(&viewname=\(%24webrule\))?", path)
-                or re.fullmatch(rf"{db}/0/{_HEX32}\?EditDocument&Seq=1", path)):
-            raise ChangeRefused(f"규칙을 바꾸는 손의 꼴이 아니다: {path}")
-        if form.get("forward_list") or form.get("AllFwdOpt", "0") != "0" or form.get("MydeptFwdOpt", "0") != "0":
-            raise ChangeRefused("자동전달 칸이 찬 규칙은 보내지 않는다")
-        request = urllib.request.Request(self.server + path, data=urllib.parse.urlencode(form).encode(), method="POST")
-        request.add_header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-        text = self._write(request, "규칙을 바꾸는 요청")
-        try:
-            answer = json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise MailboxError(f"규칙 답이 JSON 이 아니다: {text.strip()[:80]!r}") from exc
-        if not (isinstance(answer, dict) and answer.get("result") is True):
-            raise MailboxError(f"메일함이 규칙을 안 받았다: {text.strip()[:80]!r}")
-        log.info("메일함을 바꿨다: %s", done)
-        return answer
-
-    def rule_unids(self) -> list[str]:
-        """메일 규칙 보기에서 규칙 문서의 unid 를 대문자로 모은다."""
-        root = self._view(RULE_VIEW, VIEW_PAGE_MOST, 1)
-        return [e.get("unid", "").upper() for e in root.iter("viewentry") if is_unid(e.get("unid", ""))]
-
-    def _rule_by_unid(self, unid: str) -> Rule:
-        """규칙 문서의 편집 화면을 받아 푼다 — ``EditDocument`` 는 읽기 길 목록 밖이라, 규칙 목록이 낸 unid 로 이 자리에서만 연다."""
-        data, kind = self._open(f"{self.server}{self.db_path}/0/{_unid(unid).lower()}?EditDocument")
-        page = data.decode(_charset(kind), errors="replace")
-        refuse_login(page, LOGIN_INSTEAD.format(what="규칙"))
-        return parse_rule_page(unid, page)
-
-    # ── 임시저장 — 웹메일 쓰기 화면의 [임시저장] 단추와 같은 요청 ────────────────────
-
-    def save_draft(self, subject: str, to: list[DraftPerson], *, cc: list[DraftPerson] = (), bcc: list[DraftPerson] = (),
-                   html_body: str, files: list[DraftFile] = (), empno: str, options: DraftOptions = DraftOptions()) -> str:
-        """⚠ 메일함을 바꾼다 — 새 임시메일 하나를 임시보관함에 저장하고 그 unid 를 낸다. **보내지 않는다.**
-
-        ``empno`` 는 쓰는 사람 사번(메일함 파일 번호) — 첨부 업로드 DB 와 첨부 열쇠가 그것으로 선다. 첨부가 있으면 먼저 업로드 DB 에
-        올리고 저장 폼에 그 열쇠를 싣는다. 대용량(``DRAFT_ATTACH_BIG`` 넘음)은 웹메일 임시저장이 안 들어 묻기 전에 막는다.
-        ``options`` 는 메일속성(긴급 · 전달불가 · 한명씩 · 예약)이다 — 예약해도 저장만 한다(나가는 것은 [보내기] 뒤 그 시각이다).
-        저장 칸 SaveAgent 는 늘 ``wSave`` 다 — 다른 값이면 서버가 그 자리에서 발송한다. 저장 뒤 임시보관함 보기에 그 unid 가 서야 낸다.
-        """
-        refuse_draft(to, files)
-        form, action, unid, page = self._blank_memo()
-        refuse_off_step(page, options.send_at)
-        html_body = with_signature(html_body, self._signature(page))
-        form |= self._upload_draft_files(unid, empno, files) if files else NO_ATTACH_FORM
-        form |= draft_form(subject, html_body, files, options) | people_form(to, cc, bcc)
-        return self._landed_draft(self._post_memo(action, form), len(to) + len(cc) + len(bcc), len(files))
-
-    def _landed_draft(self, answer: dict, people: int, files: int) -> str:
-        """저장 답의 unid(대문자) — 답에 unid 가 없거나 임시보관함 보기에 그 메일이 안 섰으면 ``MailboxError``. 저장 답이 참이어도
-        보기에 서야 저장한 것이다."""
-        saved = str(answer.get("unid") or "").upper()
-        if not is_unid(saved):
-            raise MailboxError(f"임시저장 답에 unid 가 없다: {answer!r:.80}")
-        if saved not in {e.unid.upper() for e in (self.list_drafts(count=50) or [])}:
-            raise MailboxError("임시저장 답은 참이었는데 임시보관함에 그 메일이 없다")
-        log.info("메일함을 바꿨다: 임시메일을 저장했다 · 받는 사람 %d · 첨부 %d", people, files)
-        return saved
-
-    def _blank_memo(self) -> tuple[dict, str, str, str]:
-        """빈 쓰기 화면을 받아 (폼 칸, 저장 주소, 이 쓰기의 unid, 화면 HTML) — 화면이 숨은 칸에 든 기본값을 그대로 물려받는다."""
-        data, kind = self._open(f"{self.base}/{MEMO_FORM}?openform&opentype=popup")
-        page = data.decode(_charset(kind), errors="replace")
-        refuse_login(page, LOGIN_INSTEAD.format(what="쓰기 화면"))
-        return (*parse_memo_form(page, self.db_path), page)
-
-    def _signature(self, page: str) -> Signature | None:
-        """쓰는 사람의 서명 — 쓰기 화면의 설정이 서명을 켰으면 서명 문서의 본문을 받아 낸다. 꺼졌거나 못 받으면 ``None``(경고만 낸다).
-
-        빈 쓰기 화면은 서명을 안 들고 화면 스크립트가 뜬 뒤에 따로 넣는다 — 이 손은 그 스크립트를 안 돌리니 같은 일을 여기서 한다."""
-        found = parse_signature_settings(page)
-        if not found:
-            return None
-        sig_unid, add_line = found
-        try:
-            data, kind = self._get(f"/0/{sig_unid}/Body?OpenField")
-        except MailboxError as exc:
-            log.warning("서명을 못 받아 서명 없이 저장한다: %s", exc)
-            return None
-        body = signature_fragment(data.decode(_charset(kind), errors="replace"))
-        if not body:
-            log.warning("서명 문서의 본문이 비어 서명 없이 저장한다")
-            return None
-        return Signature(html=body, add_line=add_line)
-
-    def _upload_draft_files(self, unid: str, empno: str, files: list[DraftFile]) -> dict:
-        """첨부를 업로드 DB 에 올리고 저장 폼에 실을 칸을 낸다. 업로드 답에 그 파일이 다 서야 낸다."""
-        digit = empno[-1:] if empno[-1:].isdigit() else "0"
-        upload_db = UPLOAD_DB.format(digit=digit)
-        unique = secrets.token_hex(8)
-        key = f"{unid}_{unique}_{DRAFT_COMPANY_CODE}_{empno}"
-        for f in files:
-            fields = {"__Click": "0", "Body": "", "unique": unique, "unid": unid, "attachKey": key, "idx": "0",
-                      "lastModified": "", "total_size": str(len(f.data))}
-            body, boundary = _multipart(fields, "%%File", f)
-            request = urllib.request.Request(f"{self.server}/{upload_db}/{UPLOAD_AGENT}", data=body, method="POST")
-            request.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
-            data, kind = self._open_long(request)
-            text = data.decode(_charset(kind), errors="replace")
-            refuse_login(text, LOGIN_ON_CHANGE.format(what="첨부 업로드", undone="저장하지 않았다"))
-            try:
-                got = [g.get("name") for g in json.loads(text).get("files", [])]
-            except (json.JSONDecodeError, AttributeError) as exc:
-                raise MailboxError(f"첨부 업로드 답이 JSON 이 아니다: {text.strip()[:80]!r}") from exc
-            if f.name not in got:
-                raise MailboxError(f"업로드 DB 가 첨부를 안 받았다: {f.name}")
-        return {"NoAttach": "F", "am_attachment": "-spl-".join(f.name for f in files),
-                "$attachpath": upload_db, "$attachkey": key}
-
-    def _open_long(self, request: urllib.request.Request) -> tuple[bytes, str]:
-        """첨부처럼 오래 걸리는 요청 — 시한만 길고 ``_open`` 과 같다."""
-        kept, self.timeout = self.timeout, max(self.timeout, DRAFT_UPLOAD_TIMEOUT)
-        try:
-            return self._open(request)
-        finally:
-            self.timeout = kept
-
-    def _post_memo(self, action: str, form: dict) -> dict:
-        """쓰기 폼의 저장 POST — 쓰기 화면의 저장 주소 꼴만 받는다. 답(JSON 비슷한 글)의 ``result`` 가 참이어야 한다."""
-        db = re.escape(self.db_path)
-        if not re.fullmatch(rf"{db}/{MEMO_FORM}\?OpenForm&Seq=1&opentype=popup", action):
-            raise ChangeRefused(f"임시저장 손의 꼴이 아니다: {action}")
-        request = urllib.request.Request(self.server + action, data=urllib.parse.urlencode(form).encode(), method="POST")
-        request.add_header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-        return parse_save_answer(self._write(request, "임시저장 요청", "저장되지 않았다", self._open_long))
-
-    def _fresh_folders(self) -> list[Folder]:
-        """보기 목록을 새로 받아 지금의 폴더 — 바꾸는 손 앞뒤에는 받아 둔 목록이 낡는다."""
-        self._collections = None
-        return self.folders()
-
-    def _landed(self, to: str, ids: list[str]) -> set[str]:
-        """옮긴 자리(폴더 경로 · 빈 글자는 받은편지함)에 든 ``ids`` — 옛 메일은 새것 창 밖에 서므로 다 찾거나 보기가 끝날 때까지
-        ``VIEW_PAGE_MOST`` 줄씩 받는다. 서버가 start 를 안 따라 같은 쪽을 다시 주면 거기서 멈춘다."""
-        folder = next((f for f in self._fresh_folders() if f.path == to), None) if to else None
-        if to and folder is None:
-            return set()
-        want, found = {u.upper() for u in ids}, set()
-        def fetch(count: int, start: int) -> list:
-            return self.list(count=count, start=start) if not to else self.list_folder(folder, count=count, start=start)
-        for rows in Pages(fetch, 1, lambda seen: VIEW_PAGE_MOST if want - found else 0):
-            found.update(want & {e.unid.upper() for e in rows})
-        return found
-
-    def _send_folder(self, path: str, done: str, *, form: dict | None = None, ok: str | None = "ok") -> str:
-        """폴더 · 휴지통의 바꾸는 주소를 부른다 — 위 손들의 꼴만 받는다. 답 글자를 낸다. ``ok`` 가 있으면 답이 그 낱말이어야 한다."""
-        db = re.escape(self.db_path)
-        if not (re.fullmatch(rf"{db}/{FOLDER_SAVE_AGENT}\?OpenAgent&ulan=kor&act=(create|delete_action)&[\w%.=&-]+", path)
-                or (form is not None and path == f"{self.db_path}/{MOVE_FORM}?OpenForm")
-                or re.fullmatch(rf"{db}/{TRASH_AGENT}\?OpenAgent&docid={_HEX32}&imapuser=&owner=&type=recovery", path)
-                or re.fullmatch(rf"{db}/{TRASH_SEND_AGENT}\?OpenAgent&docid={_HEX32}(,{_HEX32})*"
-                                "&folderkey=&type=&paraview=&imapuser=&owner=", path)):
-            raise ChangeRefused(f"폴더를 바꾸는 손의 꼴이 아니다: {path}")
-        body = urllib.parse.urlencode(form).encode() if form is not None else None
-        request = urllib.request.Request(self.server + path, data=body, method="POST" if form is not None else "GET")
-        if body is not None:
-            request.add_header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-        text = self._write(request, "메일함을 바꾸는 요청")
-        if ok is not None and text.strip().lower() != ok:
-            raise MailboxError(f"메일함이 바꾸기를 안 받았다: {text.strip()[:80]!r}")
-        log.info("메일함을 바꿨다: %s", done)
-        return text.strip()
 
 
 # ── 쪽 넘기기 ─────────────────────────────────────────────────────────────
@@ -2062,12 +1230,6 @@ def _unid(mail: Entry | str) -> str:
     return unid
 
 
-def _charset(content_type: str) -> str:
-    """content-type 의 charset — 없으면 utf-8."""
-    match = re.search(r"charset=([\w-]+)", content_type, re.IGNORECASE)
-    return match.group(1) if match else "utf-8"
-
-
 def refuse_login(text: str, said: str) -> None:
     """받은 글이 끊긴 세션의 로그인 화면이면(``_looks_like_login``) ``SessionExpired(said)`` — 메일함 손의 묻기가 이 한 자리로 가른다."""
     if _looks_like_login(text):
@@ -2091,3 +1253,22 @@ def _looks_like_login(text: str) -> bool:
 
 
 _LOGIN_JUMP = re.compile(r"location(?:\.href)?\s*=\s*[\"'][^\"']*swpsso[^\"']*login", re.IGNORECASE)
+
+
+# ── 메일함 — 바탕 위에 손 여덟을 섞는다 ─────────────────────────────────────────
+# 손은 곁의 모듈마다 하나이고 이 파일의 이름(예외 · 상수 · 꼴 · 풀기)을 싣는다 — 그 이름이 다 선 여기서 싣는다(손 모듈을 먼저 싣지 않는다)
+from inbox_changes import Changes  # noqa: E402
+from inbox_content import Content  # noqa: E402
+from inbox_drafts import Drafts  # noqa: E402
+from inbox_org import Org  # noqa: E402
+from inbox_recall import Recall  # noqa: E402
+from inbox_rules import Rules  # noqa: E402
+from inbox_search import Search  # noqa: E402
+from inbox_views import Views  # noqa: E402
+
+
+class Mailbox(Views, Search, Content, Org, Changes, Rules, Recall, Drafts, MailSession):
+    """메일함 하나. 읽기 길의 손은 다 읽기 전용이다 — 메일함을 바꾸는 손은 머리말 「무엇을 하나」 의 이름 붙은 함수들뿐이다. 손마다의 몸은
+    곁의 모듈(목록 ``inbox_views`` · 검색 ``inbox_search`` · 한 통 ``inbox_content`` · 주소록 · 조직도 ``inbox_org`` · 읽음 · 폴더 · 휴지통
+    ``inbox_changes`` · 규칙 ``inbox_rules`` · 회수 · 재발송 ``inbox_recall`` · 임시저장 ``inbox_drafts``)에, 세션 · 묻기 · 울타리는 바탕
+    ``MailSession`` 에 산다."""

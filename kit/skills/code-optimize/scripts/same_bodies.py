@@ -1,7 +1,7 @@
 """단위를 건너 같은 이름으로 선 같은 몸을 센다 — 복사 탐지기(jscpd)의 문턱 아래 짧은 몸이 몫이다.
 
-줄(탭으로 가른 칸): ``GROUP`` 자리 수 · 가장 낮은 닮음 · 자리들(``파일:줄 이름``) — 서로 다른 단위의 함수 · 메서드 · 클래스가 같은 이름에 같은
-몸이다. jscpd 가 복사 구간으로 이미 낸 줄에 다 든 묶음은 안 낸다 — 같은 겹침을 두 번 세지 않는다(jscpd 가 없으면 걷지 못하고 다 낸다).
+줄 — 갈래마다의 뜻과 칸은 ``COLS`` 가 든다(훑기가 ``COLS`` 줄로 찍는다).
+jscpd 가 복사 구간으로 이미 낸 줄에 다 든 묶음은 안 낸다 — 같은 겹침을 두 번 세지 않는다(jscpd 가 없으면 걷지 못하고 다 낸다).
 견주는 법: 파이썬 · JS 의 함수 · 메서드 · 클래스를 낱말 줄기(꼴 줄기 · 이름 줄기)로 견준다. 꼴 닮음 ``SHAPE_MIN`` 이상이고 이름 닮음
 ``NAME_MIN`` 이상인 짝을 잇는다. 작은 조각(꼴 줄기 ``MIN_TOKENS`` 낱말 밑 · ``MIN_LINES`` 줄 밑)은 짧은 꼴이 우연히 닮아 안 센다.
 못 보는 것: 이름이 다른 같은 몸 · 한 단위 안의 같은 몸 · 덩어리 복사(jscpd 의 몫), sh · PowerShell 의 짧은 몸, 상수 값의 사본.
@@ -17,6 +17,10 @@ from control import Control, no_rows, none_with, row_with
 from source_text import JS_FUNCTION, brace_end, js_tokens, py_tokens
 from sweep_base import Field
 from tool_jscpd import covered
+
+COLS = {   # 이 손가락이 내는 줄의 갈래 → 뜻과 칸 — 훑기가 COLS 줄로 찍는다
+    "GROUP": "자리 수 · 가장 낮은 닮음 · 자리들(파일:줄 이름) — 서로 다른 단위의 함수 · 메서드 · 클래스가 같은 이름에 같은 몸이다",
+}
 
 READS = ("py", "js")
 MIN_TOKENS = 40

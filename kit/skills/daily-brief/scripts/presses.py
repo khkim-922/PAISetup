@@ -1,9 +1,6 @@
 """보고 창에서 누르신 것을 누름 종류 표(`KINDS` — 열쇠 · 거둘 때인가 · 할 일 · 돌려 적을 칸)대로 거둬 그 할 일을 부르고 끝을 그 창에 돌려
 적는다 — 일일 보고 스킬의 창 곁의 손. 「일정에 넣기」는 사람이 누른 카드의 값과 열쇠로만 일정 손(형제 스킬 company-calendar 의 `add`)을
-부른다. 모델은 이 길에 없다.
-
-    python -X utf8 -I ticks.py --dir <사용자 폴더> --watch                 창 곁에 남아 누름을 바로 거둔다(창을 여는 손이 띄운다)
-    python -X utf8 -I ticks.py --dir <사용자 폴더> --presses [--within 초]  열린 보고 창의 누름을 한 번 거둔다(시계 판의 뒷받침)
+부른다. 모델은 이 길에 없다. 부르는 꼴은 거두는 손 `ticks.py` 의 `--watch` · `--presses` 문이다(그 손의 `--help`).
 
 누름은 창(file://)의 localStorage `brief-cal:<열쇠>` 에 있다(`assets/report.js`) — 누른 때와 누른 창의 이름만 든다. 넣을 값은 그 창의 보고
 글(같은 이름의 .md)에서 그 열쇠의 카드를 찾아 읽는다 — 창이 사람에게 보인 글과 같은 글이다. 일정 손은 미리 보기의 판을 다시 지어 열쇠가
@@ -35,7 +32,7 @@ import pathlib
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 손 · 손가락들 — `-I` 로 돌아도 싣는다
@@ -479,10 +476,18 @@ def collect_ask(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand") ->
 
 def collect_spawned(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand", target: Callable[[str], str], done: Callable[..., Any],
                     borrow: Callable[[], Borrow] | None = None, again: Callable[..., bool] | None = None) -> str:
-    """거둘 때인 누름마다 맡고(창의 값이 그대로일 때만 — 한 누름은 한 번 띄운다) 곁의 손을 띄워 둔 뒤(`kind.job(폴더, target(칸), 누름)`), 끝난
-    것(`done`)의 끝을 맡은 값 그대로일 때만 그 창에 적는다 — 기다리지 않아 여는 동안 다른 누름을 제때 맡는다. `borrow` 면 띄우는 동안 세션을
-    쓴다고 적고, 끝을 적기 전 `again(띄워 둔 것, 칸, 끝)` 이 참이면(다시 띄웠다) 아직 안 맺는다. 내는 것 — 기록에 남길 한 구절."""
+    """띄워 두고 거두는 누름 한 종류의 걸음 — 거둘 때인 누름을 맡아 곁의 손을 띄워 두고(`spawn_due`), 끝난 것의 끝을 창에 적는다(`reap`).
+    기다리지 않아 여는 동안 다른 누름을 제때 맡는다. 내는 것 — 기록에 남길 한 구절."""
     held = hand.spawned.setdefault(kind.key, {})        # 칸 → (맡은 값, 끝 · 없으면 None, 프로세스, 띄운 때, 빌림 · 없으면 None)
+    spawn_due(kind, tab, folder, held, target, borrow)
+    said = reap(kind, tab, held, done, again)
+    return f"{kind.name} — {' · '.join(said)}" if said else ""
+
+
+def spawn_due(kind: "Kind", tab: E.Tab, folder: pathlib.Path, held: dict, target: Callable[[str], str],
+              borrow: Callable[[], Borrow] | None) -> None:
+    """거둘 때인 누름마다 맡고(창의 값이 그대로일 때만 — 한 누름은 한 번 띄운다) 곁의 손을 띄워 `held` 에 둔다(`kind.job(폴더, target(칸),
+    누름)` — 프로세스, 또는 바로 맺을 (끝, 말)). `borrow` 면 띄우는 동안 세션을 쓴다고 적는다."""
     for cell, (raw, press) in E.cells(tab.read(M.HAND_KEYS), kind.key).items():
         if kind.due(press) is None or press.get("taken") or cell in held:
             continue
@@ -494,6 +499,11 @@ def collect_spawned(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand"
         if lent and not isinstance(got, tuple):
             lent.hold_on()                         # 띄우는 동안 시계 판이 그 세션을 돌려주지 않게
         held[cell] = (taken, got if isinstance(got, tuple) else None, None if isinstance(got, tuple) else got, time.monotonic(), lent)
+
+
+def reap(kind: "Kind", tab: E.Tab, held: dict, done: Callable[..., Any], again: Callable[..., bool] | None) -> list[str]:
+    """띄워 둔 것 가운데 끝난 것(`done(프로세스, 띄운 때)`)의 끝을 맡은 값 그대로일 때만 그 창에 적고 `held` 에서 뺀다 — 끝을 적기 전
+    `again(held, 칸, 끝)` 이 참이면(다시 띄웠다) 아직 안 맺는다. 내는 것 — 맺은 끝의 낱말들."""
     said = []
     for cell, (taken, end, proc, started, _) in list(held.items()):
         end = end or done(proc, started)
@@ -502,7 +512,7 @@ def collect_spawned(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand"
         tab.swap(kind.key + cell, taken, json.dumps(kind.back(json.loads(taken), *end), ensure_ascii=False))
         del held[cell]
         said.append(end[0])
-    return f"{kind.name} — {' · '.join(said)}" if said else ""
+    return said
 
 
 def spawn_answer(proc, started: float, limit: float, failed: Callable[[str], tuple[str, str]]) -> dict | tuple[str, str] | None:
@@ -545,7 +555,7 @@ def approval_done(proc, started: float) -> tuple[str, str] | None:
         return APPR_OPENED, APPR_WORDS[APPR_OPENED].format(where=answer.get("where") or "결재 손이 대지 않았다")
     if answer.get("error") == SESSION_ERROR:
         return APPR_SESSION, APPR_WORDS[APPR_SESSION]
-    return APPR_FAILED, APPR_WORDS[APPR_FAILED].format(why=str(answer.get("message") or "결재 손이 답하지 않았습니다").split(". 다음:")[0])
+    return APPR_FAILED, APPR_WORDS[APPR_FAILED].format(why=cli.person_said(str(answer.get("message") or "결재 손이 답하지 않았습니다")))
 
 
 def open_approval(folder: pathlib.Path, doc: str, press: dict):
@@ -608,7 +618,7 @@ def mail_done(proc, started: float) -> tuple[str, str] | None:
         return answer
     if proc.returncode == 0 and answer.get("where"):
         return MAIL_OPENED, MAIL_WORDS[MAIL_OPENED].format(where=str(answer.get("said") or "").strip().split(" — ")[0])
-    return MAIL_FAILED, MAIL_WORDS[MAIL_FAILED].format(why=str(answer.get("said") or "메일 손이 답하지 않았습니다").strip().split(". 다음:")[0])
+    return MAIL_FAILED, MAIL_WORDS[MAIL_FAILED].format(why=cli.person_said(str(answer.get("said") or "메일 손이 답하지 않았습니다")))
 
 
 def window_mailbox(folder: pathlib.Path, name: str) -> str | None:
@@ -786,53 +796,66 @@ class Hand:
             self.runs.presses, self.runs.pending = None, {}
 
 
+@dataclass
+class WatchState:
+    """창 곁의 손이 걸음(`step`) 사이에 이어 드는 것 — `cdp` 로그인 Edge 와의 이음(None 이면 다음 걸음이 다시 붙는다) · `errors` 연달아 못
+    주고받은 수 · `seen` 열린 보고 창을 마지막으로 본 때."""
+    cdp: E.Cdp | None = None
+    errors: int = 0
+    seen: float = field(default_factory=time.monotonic)
+
+
 def watch(folder: pathlib.Path) -> int:
-    """창 곁의 손 — 열린 보고 창이 있는 동안 `STEP_S` 마다 누름을 거두고 `C.HAND_BEAT_S` 마다 숨 표를 적는다. 열린 보고 창이 없어지면 끝나고,
-    Edge 와 연달아 `ERRORS_MOST` 번 못 주고받으면 끝난다 — 맡긴 판이 도는 동안은 둘 다 기다린다(그 판의 끝을 기록에 받아 두고, 창이 다시
-    열리면 바로 적는다). 둘째 손은 잠금을 못 쥐고 바로 끝난다."""
+    """창 곁의 손 — `STEP_S` 마다 한 걸음(`step`)을 걷고, 걸음이 끝을 내면 그 까닭을 기록에 남기고 끝난다. 둘째 손은 잠금을 못 쥐고 바로 끝난다."""
     hand = OsLock(folder / HAND_LOCK)
     if not hand.take():
         return C.EXIT_OK
     log(folder, f"떴다 — pid {os.getpid()}", fresh=True)
-    me = Hand(folder)
+    me, link = Hand(folder), WatchState()
     ticker[0] = me.tend
-    errors, cdp, seen = 0, None, time.monotonic()
     try:
-        while True:
-            try:
-                if cdp is None:
-                    cdp, me.tab = E.Cdp(E.port()), None
-                tabs = E.brief_tabs(cdp)
-                if not tabs:
-                    me.tab = None
-                    me.tend()                       # 창이 없어도 도는 판은 따른다
-                    if time.monotonic() - seen >= NO_TAB_GRACE_S and not me.runs.busy():
-                        log(folder, "끝났다 — 열린 보고 창이 없다")
-                        return C.EXIT_OK
-                    time.sleep(STEP_S)
-                    continue
-                seen = time.monotonic()
-                if me.tab is None or me.tab.target not in {t for t, _ in tabs}:
-                    me.tab = E.Tab(cdp, tabs[0][0])
-                if me.tab.filed():
-                    me.tend()                       # 맨 앞 — 숨 표 · 맡긴 일(누른 지 몇 초 안에 맡아야 한다)
-                    for kind in KINDS:              # 그다음 — 누름 종류 표의 차례대로
-                        said = kind.collect(kind, me.tab, folder, me)
-                        if said:
-                            log(folder, said)
-                errors = 0
-            except E.EdgeGone as exc:
-                errors += 1
-                if cdp is not None:
-                    cdp.close()
-                cdp, me.tab = None, None
-                me.tend()
-                if errors >= ERRORS_MOST and not me.runs.busy():
-                    log(folder, f"끝났다 — 로그인 Edge 와 {errors}번 못 주고받았다({exc})")
-                    return C.EXIT_NO_EDGE
+        while (end := step(me, link)) is None:
             time.sleep(STEP_S)
+        log(folder, end[1])
+        return end[0]
     finally:
         ticker[0] = lambda: None
-        if cdp is not None:
-            cdp.close()
+        if link.cdp is not None:
+            link.cdp.close()
         hand.release()
+
+
+def step(me: Hand, link: WatchState) -> tuple[int, str] | None:
+    """창 곁의 손의 걸음 하나 — 로그인 Edge 에 (다시) 붙어 열린 보고 창에 붙고, 다 선 창이면 돌봄(숨 표 · 맡긴 일) 뒤 누름 종류 표의 차례대로
+    거둔다. 창이 없어도 · Edge 와 못 주고받아도 도는 판은 따른다. 내는 것 — 계속이면 None, 끝이면 (종료 값, 기록에 남길 까닭): 열린 보고 창이
+    `NO_TAB_GRACE_S` 내리 안 보였다(0) · Edge 와 연달아 `ERRORS_MOST` 번 못 주고받았다(3). 맡긴 판이 도는 동안은 둘 다 기다린다(그 판의 끝을
+    기록에 받아 두고, 창이 다시 열리면 바로 적는다)."""
+    try:
+        if link.cdp is None:
+            link.cdp, me.tab = E.Cdp(E.port()), None
+        tabs = E.brief_tabs(link.cdp)
+        if not tabs:
+            me.tab = None
+            me.tend()                               # 창이 없어도 도는 판은 따른다
+            if time.monotonic() - link.seen >= NO_TAB_GRACE_S and not me.runs.busy():
+                return C.EXIT_OK, "끝났다 — 열린 보고 창이 없다"
+            return None
+        link.seen = time.monotonic()
+        if me.tab is None or me.tab.target not in {t for t, _ in tabs}:
+            me.tab = E.Tab(link.cdp, tabs[0][0])
+        if me.tab.filed():
+            me.tend()                               # 맨 앞 — 숨 표 · 맡긴 일(누른 지 몇 초 안에 맡아야 한다)
+            for kind in KINDS:                      # 그다음 — 누름 종류 표의 차례대로
+                said = kind.collect(kind, me.tab, me.folder, me)
+                if said:
+                    log(me.folder, said)
+        link.errors = 0
+    except E.EdgeGone as exc:
+        link.errors += 1
+        if link.cdp is not None:
+            link.cdp.close()
+        link.cdp, me.tab = None, None
+        me.tend()
+        if link.errors >= ERRORS_MOST and not me.runs.busy():
+            return C.EXIT_NO_EDGE, f"끝났다 — 로그인 Edge 와 {link.errors}번 못 주고받았다({exc})"
+    return None

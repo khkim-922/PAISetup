@@ -12,7 +12,7 @@ from agenda_shapes import (ADDED, ALL_DAY_RULE, AMP_TOKEN, Added, Book, CALLBACK
                            FORM_VALUE, FormChanged, GONE, GUEST_FIELDS, KEEP_ALL_DAY, KEEP_GUESTS, KEEP_NO_DOC, KST, LANG, MOVE_PATH,
                            PRIVATE, Removed, SAVE_PATH, SAVE_PREV_PATH, STAMP_FORM, Seen, SessionExpired, UNSURE, VISIBILITY, Want,
                            clean_title, event_ident, event_key, event_mark, event_ref, kst_day, same_event)
-from agenda_shapes import _aware, log
+from agenda_shapes import _aware, ep_session, log
 from agenda_rows import _Form, _jsonp
 from agenda_reader import Reader
 
@@ -52,7 +52,7 @@ def open_form(r: Reader) -> dict[str, str]:
     """등록 화면의 첫 폼의 칸 — 폼이 없으면 ``SessionExpired``, 잰 칸이 없거나 고정 값이 다르면 ``FormChanged``(둘 다 안 넣는다)."""
     page, kind = r._open(r.url + FORM_PATH)
     form = _Form()
-    form.feed(r._text(page, kind))
+    form.feed(ep_session.body_text(page, kind))
     if form.forms == 0:
         raise SessionExpired(FORM_LOST)
     lacking = [n for n in FORM_NEEDS if n not in form.fields]
@@ -115,10 +115,9 @@ def register(r: Reader, want: Want, before: list[Event]) -> Added:
 
 
 # ── 고치기 — 일정을 바꾸는 손 하나 ──────────────────────────────────────────────────────────────────
-def locate(r: Reader, book: Book, seen: Seen) -> tuple[str, Event | None]:
-    """보인 줄을 지금 읽어 — (끝 낱말, 지금 그 줄). 끝 낱말은 ""(그대로) · ``CHANGED``(옮겨졌거나 제목 · 시작 · 끝이 다르다) ·
-    ``GONE``(그날에 없다). 지우기와 명령의 고칠 판이 이것 하나로 본다."""
-    now = r.events(seen.day, seen.day + timedelta(days=1), book)
+def locate(now: list[Event], seen: Seen) -> tuple[str, Event | None]:
+    """보인 줄을 그날 기본 일정함의 지금 줄(``now`` — ``Reader.between(seen.day, seen.day)``)에서 찾아 — (끝 낱말, 지금 그 줄). 끝 낱말은
+    ""(그대로) · ``CHANGED``(옮겨졌거나 제목 · 시작 · 끝이 다르다) · ``GONE``(그날에 없다). 지우기와 명령의 고칠 판이 이것 하나로 본다."""
     hit = next((e for e in now if event_ref(e) == seen.ref), None)
     if hit is None:
         moved = next((e for e in now if event_ident(e) == seen.ident and e.day == seen.day), None)
@@ -174,7 +173,7 @@ def _agent(r: Reader, path: str, params: list[tuple[str, str]]) -> dict:
     """바꾸는 에이전트 한 번 — GET 에 JSONP 로 답한다. 답을 못 읽으면 빈 dict(끝은 다시 읽어 정한다)."""
     data, kind = r._open(f"{r.url}{path}&{urllib.parse.urlencode([('callback', CALLBACK), *params])}")
     try:
-        return _jsonp(r._text(data, kind))
+        return _jsonp(ep_session.body_text(data, kind))
     except CalendarError:
         return {}
 
@@ -264,7 +263,7 @@ def delete(r: Reader, seen: Seen) -> Removed:
     지우기를 안 부른다). 쓰는 사람이 손수 든 단건이 아니거나 응답 칸이 찬 내 일정에 참석자가 들면 묻기 전에 ``ChangeRefused``(``reason``
     에 까닭). 끝은 다시 읽은 줄이 정한다."""
     book = r.book()
-    state, hit = locate(r, book, seen)
+    state, hit = locate(r.between(seen.day, seen.day, book), seen)
     if state:
         return Removed(state, hit)
     why = hit.keep_reason or (KEEP_GUESTS if hit.response and has_guests(r, hit) else "")

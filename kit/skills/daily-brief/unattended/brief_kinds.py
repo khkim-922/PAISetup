@@ -44,7 +44,7 @@ AWAY_MARK_UNREAD, AWAY_CLEAR, AWAY_LEFT, AWAY_LATE, AWAY_MARK_FAILED, AWAY_TRIED
     "mark-unread", "clear", "left", "late", "mark-failed", "tried")
 
 # 건너뛴 까닭 — 스캔 판이 안 돌았다 · 손이 세션을 못 살펴봤다 · 사내 세션이 없고 그 칸의 스스로 로그인도 안 섰다 · 사내 세션이 없었다
-NO_RUN, HAND_ERROR, LOGIN_UNSET, NO_SESSION = "no-run", "hand-error", "login-unset", "no-session"
+NO_RUN, SCAN_MISSED, HAND_ERROR, LOGIN_UNSET, NO_SESSION = "no-run", "scan-missed", "hand-error", "login-unset", "no-session"
 # 스스로 로그인의 입구를 부를 판 — 그날 첫 시각의 한 번(세션이 살았어도 · 끝은 그날 장부의 `login`) · 뒤 시각의 칸에서 세션이 없을 때 한 번(끝은 그 칸의 `login`)
 LOGIN_DAILY, LOGIN_SLOT = "daily", "slot"
 

@@ -32,20 +32,18 @@ from task_base import shown
 import launch_base as LB
 import scan_door as D
 import session_login as SL
-import take_over as TO
 import unattended_const as C
+from unattended_const import EXIT_OK, EXIT_STOPPED
 import unattended_store as st
 import window_link as W
 
-EXIT_OK, EXIT_STOPPED, EXIT_ARGS = 0, 1, 2
 NO_CLAUDE = ("Claude Code 명령줄(claude)을 못 찾았다{where}. 정한 시각의 보고는 claude -p 로 띄운다 — VS Code 확장만 깐 PC 면 확장 폴더의 "
              "resources/native-binary/claude.exe 를 --claude 로 준다")
 CLOCK_MISSING = "  ⚠ 시계가 안 걸려 있어 이 보고는 안 뜬다. 다음: clock.py register"
-LEGACY_HINT = "[시계 — 걸려 있지 않다 · 옛 보고 시각표가 있다 — 다음: clock.py adopt]"
 ADOPT_SKIPPED = {"unchosen": "[시계 — 걸 것이 없다: 시계가 안 걸려 있고 보고 시각표도 없다]",
                  "present": "[시계 — 이미 걸려 있다]",
                  "foreign": "[시계 — 건드리지 않았다: 걸린 시계의 명령줄이 거는 꼴이 아니다(손으로 고친 작업이다)]"}
-ADOPTED, ADOPTED_FRESH = "[시계 — 걸었다 · 옛 보고 시각표를 옮겨 받았다]", "[시계 — 걸었다]"
+ADOPTED = "[시계 — 걸었다]"
 REAIMED = "[시계 — 이 홈으로 다시 걸었다{off}]"     # 다른 홈의 입구 · 손을 부르던 시계 — 보고 시각표는 사용자 폴더에 그대로다
 REFRESHED = "[시계 — 지금 판의 정의로 다시 걸었다(로그온하면 곧 보고 시각을 본다){off}]"   # 이 홈을 부르던 옛 판의 정의
 REAIMED_OFF = " · 꺼 둔 채로"                       # 사람이 작업 스케줄러에서 꺼 둔 시계 — 다시 걸어도 끈 채다
@@ -252,22 +250,15 @@ def validate_task(path: pathlib.Path) -> int:
 
 
 def cmd_status(args, home: pathlib.Path) -> int:
-    """시계 작업 · 보고 예약을 보인다 — 작업 스케줄러에 묻고(`--dry-run` 이면 안 묻는다) 시계 작업 줄, 시계가 없고 옛 시각표만 있으면 옮겨 받으라는
-    줄, 그 뒤 보고 예약 줄(`brief_status.describe`)을 찍는다."""
+    """시계 작업 · 보고 예약을 보인다 — 작업 스케줄러에 묻고(`--dry-run` 이면 안 묻는다) 시계 작업 줄, 그 뒤 보고 예약 줄(`brief_status.describe`)을
+    찍는다."""
     done = None if args.dry_run else TB.ask(TB.query_command(T.TASK_NAME))
     task = None if done is None else done.code == 0
     for line in task_lines(done, TB.read_definition(done.out.strip()) if task else None):
         print(line)
-    if task is False and legacy_only(home):
-        print(LEGACY_HINT)
     for line in BST.describe(B.load_or_none(home), home, tm.utc_now(), task):
         print(line)
     return EXIT_OK
-
-
-def legacy_only(home: pathlib.Path) -> bool:
-    """옛 보고 시각표는 있는데 새 시각표가 없나 — 옮겨 받기를 아직 안 한 PC."""
-    return (home / pathlib.Path(*C.LEGACY_SCHEDULE)).is_file() and not (home / C.SCHEDULE_FILE).exists()
 
 
 def task_lines(done: TB.Answer | None, d: dict[str, str] | None) -> list[str]:
@@ -296,13 +287,12 @@ def cmd_unregister(args, home: pathlib.Path) -> int:
 
 
 def cmd_adopt(args, home: pathlib.Path) -> int:
-    """시계를 이 홈으로 옮겨 받는다(설치가 업데이트 때 한 홈에서 · 대화가 부른다) — 옛 파일을 옮겨 받고(`take_over`) 걸린 시계만 본다: 이 홈의
+    """시계를 이 홈으로 옮겨 받는다(설치가 업데이트 때 한 홈에서 · 대화가 부른다) — 걸린 시계만 본다: 이 홈의
     입구 · 회사 메일 손을 부르면 그대로, 손으로 고친 꼴이면 안 건드리고, 다른 홈의 입구나 다른 손을 부르면 켜짐을 지켜 시계의 주기(`CLOCK_EVERY_MIN`)로
     다시 건다 — 걸린 주기는 옛 스캔의 `--every` 를 베낀 값일 수 있고, 보고 뒤의 돌려주기 · 칸의 틈 규칙이 시계의 주기에 기댄다. 시계가
-    없으면 보고 시각표(옮겨 받은 것도)가 있을 때만 새로 건다 — 사람이 보고를 고른 PC 다. 손은 이 홈의 형제 스킬 것, 시각 · claude 는 사용자
+    없으면 보고 시각표가 있을 때만 새로 건다 — 사람이 보고를 고른 PC 다. 손은 이 홈의 형제 스킬 것, 시각 · claude 는 사용자
     폴더의 시각표(다시 걸어도 그대로다). 메일함 스캔의 작업에는 기대지 않는다. 여러 번 불러도 같다. 끝 줄 하나. 종료 값 — 0(건너뛴 갈래 전부 ·
     걸었다) · 1 손이 없다 · 작업 스케줄러가 거절했다."""
-    moved = TO.take_over(home)
     held = held_clock()
     kept = clock_skip(held) or ("unchosen" if held is None and not (home / C.SCHEDULE_FILE).exists() else "")
     if kept:
@@ -317,7 +307,7 @@ def cmd_adopt(args, home: pathlib.Path) -> int:
     TB.write_xml(path, T.task_xml(every=C.CLOCK_EVERY_MIN, home=home, hand=hand, enabled=enabled))
     if not put_task(path):
         return EXIT_STOPPED
-    print(adopted_line(held, enabled, moved))
+    print(adopted_line(held, enabled))
     return EXIT_OK
 
 
@@ -346,11 +336,11 @@ def points_here(held: dict[str, Any]) -> bool:
     return same_path(parts["clock_py"], C.HERE / C.CLOCK_ENTRY) and same_path(parts["hand"], D.HAND.resolve())
 
 
-def adopted_line(held: dict[str, Any] | None, enabled: bool, moved: list[str]) -> str:
-    """건 뒤의 끝 줄 — 다른 홈의 시계를 다시 걸었으면 그 말(끈 채면 그것도), 새로 걸었으면 옛 시각표를 이번에 옮겨 받았나."""
+def adopted_line(held: dict[str, Any] | None, enabled: bool) -> str:
+    """건 뒤의 끝 줄 — 다른 홈의 시계를 다시 걸었으면 그 말(끈 채면 그것도), 새로 걸었으면 그 말."""
     if held is not None:
         return (REFRESHED if points_here(held) else REAIMED).format(off="" if enabled else REAIMED_OFF)
-    return ADOPTED if C.SCHEDULE_FILE in moved else ADOPTED_FRESH
+    return ADOPTED
 
 
 def same_path(a: str | pathlib.Path, b: str | pathlib.Path) -> bool:

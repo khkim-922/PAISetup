@@ -27,7 +27,6 @@ import os
 import pathlib
 import re
 import sys
-import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -46,7 +45,9 @@ SSO_PAGE = (os.environ.get("FINDPEOPLE_SSO_PAGE", ep_session.SSO_HANDOVER)
 FIRST, SEARCH, DETAIL = APP + "s35050f020.do", APP + "s35050f030.do", APP + "s35050f050.do"
 TIMEOUT = 60                  # 묻기 하나의 시한 — 수천 줄 답도 받는 몫(잰 값은 ``SOURCES.md``)
 MOST_BYTES = 1_500_000        # 찾기 답을 이만큼까지만 읽는다 — 쪽 나누기가 없어 흔한 말은 수천 줄이 한 몸으로 온다
-UA = "Mozilla/5.0"
+# 사람찾기 앱이 요청을 못 받은 꼴마다의 말 — 넘김은 끊긴 세션, 거절 · 못 닿음은 앱 오류(``ep_session.app_answer``)
+REFUSALS = ep_session.Refusals(moved="사람찾기 앱이 다른 곳으로 보냈다({location}) — 사내 세션이 끊겼다", http="사람찾기 앱이 {code} 로 거절했다",
+                               unreachable="사람찾기 앱에 못 닿았다: {exc}")
 GROUP = "A"                   # 회사 고름의 「국내그룹사」 묶음 — 내 회사와 홀딩스는 안 든다(``SOURCES.md``)
 # 회사 값 → 화면의 탭 값 — 화면 JS 의 goOrgList 가 고르는 대로(홀딩스 H · 포스코 P · 나머지 그룹사 B)
 TABS = {"poscoinc": "H", "posco": "P"}
@@ -221,19 +222,12 @@ class App:
         """주소 하나를 (``data`` 를 주면 폼 POST 로) 열어 받은 바이트(``most`` 를 주면 그보다 한 바이트 더까지) — 넘김 · urllib 의 예외는
         그대로 올린다."""
         body = None if data is None else urllib.parse.urlencode(data).encode()
-        with self._open(urllib.request.Request(url, data=body, headers={"User-Agent": UA}), timeout=self._timeout) as r:
+        with self._open(urllib.request.Request(url, data=body, headers={"User-Agent": ep_session.PLAIN_UA}), timeout=self._timeout) as r:
             return r.read(most + 1) if most else r.read()
 
     def _post(self, url: str, data: dict | None, most: int | None = None) -> tuple[str, bool]:
         """``_fetch`` 의 글자와 ``most`` 에서 잘랐나 — 넘김 · 거절 · 못 닿음을 손의 예외로."""
-        try:
-            raw = self._fetch(url, data, most)
-        except ep_session.Redirected as exc:
-            raise SessionExpired(f"사람찾기 앱이 다른 곳으로 보냈다({exc.location}) — 사내 세션이 끊겼다") from exc
-        except urllib.error.HTTPError as exc:
-            raise AppError(f"사람찾기 앱이 {exc.code} 로 거절했다") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"사람찾기 앱에 못 닿았다: {exc}") from exc
+        raw = ep_session.app_answer(lambda: self._fetch(url, data, most), REFUSALS, SessionExpired, AppError)
         cut = bool(most) and len(raw) > most
         return (raw[:most] if cut else raw).decode("utf-8", "replace"), cut
 

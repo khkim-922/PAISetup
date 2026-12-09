@@ -22,9 +22,10 @@ import sys
 from typing import Callable
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 손가락들 — `-I` 로 돌아도 싣는다
-from brief_sections import END_SECTIONS, LEAVES, is_meetings, section_kind  # noqa: E402
+from brief_sections import END_SECTIONS, LEAVES, is_meetings, names_section, section_kind  # noqa: E402
 from brief_text import HEADING  # noqa: E402
 import unattended_link as L  # noqa: E402
+from cli import person_said  # noqa: E402
 
 TITLE = f"## [승인한 휴가 — 이번 주 · 다음 주](section:{LEAVES})"
 DAYS_HEAD = "날"                 # 첫 줄의 머리 칸 — 그 줄의 나머지 칸이 날이다
@@ -54,7 +55,7 @@ def read(days: list[dt.date], run: Run) -> tuple[list[dict] | None, str, int]:
             return None, "", 0
         if code != 0:
             why = ("시한을 넘겼습니다" if code == L.TIMED_OUT else
-                   str(answer.get("message") or answer.get("why") or f"결재 손이 종료 {code} 로 멈췄습니다"))
+                   person_said(str(answer.get("message") or answer.get("why") or f"결재 손이 종료 {code} 로 멈췄습니다")))
             return [], why, 0
         got = answer.get("leaves") or []
         rows += got
@@ -138,4 +139,4 @@ def place(rows: list[str]) -> int:
     for n, (_, m) in enumerate(heads):
         if is_meetings(m.group(2)):
             return heads[n + 1][0] if n + 1 < len(heads) else len(rows)
-    return next((i for i, m in heads if m.group(2).strip().startswith(END_SECTIONS[0])), len(rows))
+    return next((i for i, m in heads if names_section(m.group(2), END_SECTIONS[0])), len(rows))

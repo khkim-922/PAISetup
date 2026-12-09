@@ -225,3 +225,44 @@ function Read-PptOutline {
         Close-OwnedDocument $session
     }
 }
+
+function Get-PptLeafShapes {
+    <# 도형 모음을 묶음(msoGroup 6 · 묶음이 든 개체 틀 14) 안까지 편 낱 도형의 열 — 안 펴면 묶음 안 글과 그림이 빠진다. 깊이 상한을
+       넘는 묶음은 도형 하나로 센다. 빌린 규격 — sejuone-cloud/pgpt-one-click-connect `office-com-read/scripts/read-office.ps1` 의
+       `Write-PPTShape`(2ef0ddb3f65c). 손으로 따라간다 #>
+    param($Shapes, [int]$Depth = 0)
+    foreach ($shape in $Shapes) {
+        $isGroup = $false
+        try {
+            $isGroup = ($shape.Type -eq $MSO_GROUP)
+            if (-not $isGroup -and $shape.Type -eq $MSO_PLACEHOLDER) { $isGroup = ([int]$shape.PlaceholderFormat.ContainedType -eq $MSO_GROUP) }
+        } catch { }
+        if ($isGroup -and $Depth -lt $PPT_GROUP_DEPTH_MAX) {
+            $items = $null
+            try { $items = $shape.GroupItems } catch { }
+            if ($items) { Get-PptLeafShapes -Shapes $items -Depth ($Depth + 1); continue }
+        }
+        $shape
+    }
+}
+
+function Measure-PptVisual {
+    <# 장마다 글 없는 낱 도형을 센다 — 글이 든 도형과 표는 글자 추출이 이미 담았다. 그림과 도형을 안 가르고 images 하나에 센다.
+       $ChartsLeft 는 읽은 장에서 값을 못 꺼낸 차트 수다 — 차트는 읽으며 값을 꺼냈으니(Read-WithPPT) 여기서 다시 묻지 않는다.
+       -Slides(고른 장 번호)를 주면 그 장들의 것만 센다 #>
+    param($Pres, [int]$ChartsLeft = 0, [int[]]$Slides = @())
+    $c = @{}
+    if ($ChartsLeft) { $c['charts'] = $ChartsLeft }
+    foreach ($slide in $Pres.Slides) {
+        if (-not (Test-Picked -Picked $Slides -Item ([int]$slide.SlideIndex))) { continue }
+        foreach ($shape in (Get-PptLeafShapes -Shapes $slide.Shapes)) {
+            try {
+                if ($shape.HasTable -ne 0) { continue }
+                if ($shape.HasTextFrame -and $shape.TextFrame.HasText) { continue }
+                if ($shape.HasChart -ne 0) { continue }   # 차트의 셈은 $ChartsLeft 가 든다
+            } catch { }
+            $c['images'] = [int]$c['images'] + 1
+        }
+    }
+    return $c
+}

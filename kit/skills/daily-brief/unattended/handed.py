@@ -11,7 +11,7 @@ start — 맡긴 일을 받아 기록을 곧 쓰고 지킴이를 떼어 띄운 �
     빌린 로그인은 쓰는 일이 더 없으면 곧 돌려준다).
     실행이 결과 글만 쓰고 맺어 손대지 않은 일이 남으면 같은 세션을 한 번 이어 남은 일을 하게 한다(`untouched` · `RESUME_MOST`).
 show — 그 판의 지금 기록(JSON 하나). list — 아직 도는 판의 기록(줄마다 JSON 하나). 판의 폴더는 사용자 폴더의 `daily-brief-handed/` 에
-    서고, 옛 자리 `mailbox-scan/handed/` 의 판도 읽는다. `--dir` 이 없으면 사용자 폴더를 곁의 스캔(`scan.py status --json`)에 묻는다.
+    선다. `--dir` 이 없으면 사용자 폴더를 곁의 스캔(`scan.py status --json`)에 묻는다.
 
 이 손은 일의 글을 읽어 무엇을 가르지 않는다 — 받은 것을 그대로 넘기고, 돌아온 것을 그대로 적는다. 일마다의 끝은 claude 가 결과 글의 첫 줄에
 다는 표지(`MARK`)에서 읽는다 — 흐름에는 일을 가르는 다른 표가 없다. 입력 · 기록의 칸과 상태 낱말은 `references/DESIGN.md` 「맡긴 일의 파일과 기록」 표가
@@ -89,6 +89,7 @@ MARK = re.compile(r"^[ \t>*_#`]*\[\s*(?:일\s*(\d{1,3})\s*[·:|-]\s*(" + "|".joi
 RESULT_FENCE = re.compile(r"^```(?:json)?[ \t]*\n(.*)\n```$", re.S)
 RESULT_KEYS, ITEM_KEYS = {"said", "facts", "items", "more"}, {"label", "unid", "note"}
 EXIT_OK, EXIT_ARGS, EXIT_CANNOT = 0, 2, 5
+STREAMED = "_streamed"                       # `run_state` 가 죽은 판의 흐름을 읽었으면 그 (맡긴 일, 흐름) 을 드는 칸 — 기록 파일 · 내보이는 기록에는 안 선다
 RUN_ID = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{6}$")   # 맡긴 때(서울) · 겹치지 않게 붙인 여섯 글자
 
 
@@ -202,15 +203,15 @@ def work_folder(given: str | None) -> pathlib.Path:
 
 # ── 기록 — 판마다 폴더 하나 ─────────────────────────────────────────────────────────
 
-def run_roots(home: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
-    """판 폴더가 서는 자리 둘 — (새 판이 서는 자리, 옛 자리). 도는 판의 폴더는 지킴이가 흐름 파일을 쥐어 못 옮겨, 옛 자리의 판도 읽는다."""
-    return home / C.HANDED_DIR, home / pathlib.Path(*C.LEGACY_HANDED)
+def run_dirs(home: pathlib.Path) -> list[pathlib.Path]:
+    """판 폴더 전부 — 판 이름 꼴(`RUN_ID`)인 것만. 자리가 아직 없으면 빈 것."""
+    root = home / C.HANDED_DIR
+    return [d for d in root.iterdir() if d.is_dir() and RUN_ID.match(d.name)] if root.is_dir() else []
 
 
 def run_dir(home: pathlib.Path, run_id: str) -> pathlib.Path:
-    """그 판의 폴더 — 새 자리에 없고 옛 자리에 있으면 옛 자리, 아니면 새 자리."""
-    new, old = run_roots(home)
-    return old / run_id if not (new / run_id).is_dir() and (old / run_id).is_dir() else new / run_id
+    """그 판의 폴더."""
+    return home / C.HANDED_DIR / run_id
 
 
 def read_run(home: pathlib.Path, run_id: str) -> dict[str, Any] | None:
@@ -256,9 +257,9 @@ def stamp() -> str:
 def prune(home: pathlib.Path) -> None:
     """끝난 지 `KEEP_DAYS` 가 지난 판을 걷는다 — 기록 폴더와 그 판이 작업 폴더에 쓴 파일 자리. 도는 판은 안 건드린다."""
     edge = tm.utc_now() - timedelta(days=KEEP_DAYS)
-    for d in (x for root in run_roots(home) if root.is_dir() for x in root.iterdir() if x.is_dir() and RUN_ID.match(x.name)):
+    for d in run_dirs(home):
         try:
-            rec = record(home, d.name)
+            rec = run_state(home, d.name)
         except st.Unreadable:
             continue                                # 있는데 못 읽는 판 — 끝났는지 모르니 안 걷는다
         if rec is None:                             # 못 읽는 판 — 막 짓는 중일 수 있어 폴더의 때로만 잰다
@@ -362,60 +363,78 @@ def kill_tree(pid: int) -> None:
 
 
 def watch(home: pathlib.Path, run_id: str) -> int:
-    """지킴이 한 판 — 작업 묶음에 저를 넣고, 사내 세션을 보고, claude 를 띄워 출력을 받아 적고, 끝의 까닭을 적는다. 어디서 지든 끝을 적고
-    claude 를 거둔다."""
+    """지킴이 한 판 — 작업 묶음에 저를 넣고, 사내 세션을 보고, 맡긴 일을 claude 로 하게 한 뒤(`converse`) 끝의 까닭을 적는다. 어디서 지든 끝을
+    적는다(띄운 claude 는 `run_claude` 가 거둔다)."""
     rec = read_run(home, run_id)
     if rec is None or rec.get("end"):
         return EXIT_ARGS
     job = Job()
     rec = update_run(home, run_id, {"pid": os.getpid(), "job": job.armed})
-    proc: subprocess.Popen | None = None
     borrowed = False
     try:
         hand = pathlib.Path(rec["hand"])
         lost = SL.look(hand) == SL.LOST
-        if not LN.lend(home, hand, tm.utc_now(), LN.RUN, CEILING_S + C.LEND_CALL_S, lost) and lost:   # 오늘 돌려준 로그인이면 잠깐 빌린다
+        # 쓴다고 적었나(산 세션 · 오늘 돌려준 로그인을 잠깐 빌림) — 못 적었으면(잠금 · 빌림 파일을 그 순간 못 다룸) 끝에 놓지도 않는다
+        borrowed = LN.lend(home, hand, tm.utc_now(), LN.RUN, CEILING_S + C.LEND_CALL_S, lost)
+        if not borrowed and lost:
             update_run(home, run_id, {"end": LOGIN, "ended": stamp(), "said": "띄우기 전에 보니 사내 세션이 없어 claude 를 띄우지 않았다"})
             return EXIT_OK
-        borrowed = True
-        here = run_dir(home, run_id)
-        files = pathlib.Path(rec["files"])
-        files.mkdir(parents=True, exist_ok=True)
-        handed = read_tasks_of(here)
-        (here / PROMPT_FILE).write_text(prompt_of(handed, files), encoding="utf-8")
-        args, began, resumed, given_path = list(CLAUDE_ARGS), datetime.now(), 0, here / PROMPT_FILE
-        while True:
-            with given_path.open("rb") as given, (here / ERR_FILE).open("ab") as err:
-                proc = subprocess.Popen([rec["claude"], *args], cwd=rec["work"], stdin=given, stdout=subprocess.PIPE, stderr=err,
-                                        env=child_env(dict(os.environ)), close_fds=True, **P.quiet())
-            update_run(home, run_id, {"claude_pid": proc.pid, "resumed": resumed})
-            reader = threading.Thread(target=pump, args=(proc, here / STREAM_FILE), daemon=True)
-            reader.start()
-            try:
-                code, end = proc.wait(timeout=max(1.0, CEILING_S - (datetime.now() - began).total_seconds())), None
-            except subprocess.TimeoutExpired:
-                kill_tree(proc.pid)
-                code, end = proc.wait(), CUT
-            reader.join(timeout=30)
-            seen = parse_stream(here / STREAM_FILE, len(handed["tasks"]))
-            left, session = untouched(handed["tasks"], seen), seen["session"]
-            if end or code != 0 or not left or not session or resumed >= RESUME_MOST or SL.look(hand) == SL.LOST:
-                break
-            # 표지만 쓰고 차례를 마쳐 실행이 끝났다 — 하다 만 일이 없을 때만 같은 세션을 이어 남은 일을 하게 한다(두 번 들지 않게)
-            resumed += 1
-            args, given_path = [*CLAUDE_ARGS, "--resume", session], here / RESUME_FILE
-            given_path.write_text(RESUME_TEXT.format(left=" · ".join(f"일 {n}" for n in left)), encoding="utf-8")
-        update_run(home, run_id, settle(home, run_id, hand, code, end))
+        code, end, handed, seen = converse(home, run_id, rec, hand)
+        update_run(home, run_id, settle(run_dir(home, run_id), hand, code, end, handed, seen))
         return EXIT_OK
-    except BaseException as exc:   # noqa: BLE001 — 어디서 지든 claude 를 거두고 끝을 적는다
-        if proc is not None and proc.poll() is None:
-            kill_tree(proc.pid)
+    except BaseException as exc:   # noqa: BLE001 — 어디서 지든 끝을 적는다
         update_run(home, run_id, {"end": DIED, "ended": stamp(), "said": f"지킴이가 멈췄다 — {type(exc).__name__}: {exc}"[:TAIL_CHARS]})
         return EXIT_OK
     finally:
         if borrowed:
             LN.release(home, pathlib.Path(rec["hand"]), tm.utc_now(), LN.RUN)   # 세션을 놓는다 — 빌린 로그인을 쓰는 일이 더 없으면 곧 돌려준다
         job.disarm()
+
+
+def converse(home: pathlib.Path, run_id: str, rec: dict[str, Any], hand: pathlib.Path) -> tuple[int, str | None, dict[str, Any], dict[str, Any]]:
+    """맡긴 일을 claude 로 한다 — 실행이 받는 글을 쓰고 claude 를 띄운다(`run_claude`). 표지만 쓰고 차례를 마쳐 끝난 실행은 하다 만 일이 없고
+    사내 세션이 살았을 때만 같은 세션을 `RESUME_MOST` 번까지 잇는다(두 번 들지 않게). 내는 것 — 마지막 실행의 (종료 값, 끝 · 끊었으면 `CUT`,
+    맡긴 일, 그 뒤 흐름을 읽은 것 — `settle` 이 다시 안 읽는다)."""
+    here = run_dir(home, run_id)
+    files = pathlib.Path(rec["files"])
+    files.mkdir(parents=True, exist_ok=True)
+    handed = read_tasks_of(here)
+    (here / PROMPT_FILE).write_text(prompt_of(handed, files), encoding="utf-8")
+    args, began, resumed, given_path = list(CLAUDE_ARGS), datetime.now(), 0, here / PROMPT_FILE
+    while True:
+        code, end = run_claude(home, run_id, rec, args, given_path, CEILING_S - (datetime.now() - began).total_seconds(), resumed)
+        seen = parse_stream(here / STREAM_FILE, len(handed["tasks"]))
+        left, session = untouched(handed["tasks"], seen), seen["session"]
+        if end or code != 0 or not left or not session or resumed >= RESUME_MOST or SL.look(hand) == SL.LOST:
+            return code, end, handed, seen
+        resumed += 1
+        args, given_path = [*CLAUDE_ARGS, "--resume", session], here / RESUME_FILE
+        given_path.write_text(RESUME_TEXT.format(left=" · ".join(f"일 {n}" for n in left)), encoding="utf-8")
+
+
+def run_claude(home: pathlib.Path, run_id: str, rec: dict[str, Any], args: list[str], given_path: pathlib.Path, left_s: float,
+               resumed: int) -> tuple[int, str | None]:
+    """claude 한 번 — 받는 글(`given_path`)을 주어 작업 폴더에서 띄우고, 출력을 흐름 파일에 받아 적으며 남은 시한(`left_s` 초 · 적어도 1 초)까지
+    기다린다. 내는 것 — (종료 값, 끝): 시한을 넘기면 끊고 끝은 `CUT`, 아니면 None. 어디서 지든 띄운 claude 를 거두고 다시 던진다."""
+    here = run_dir(home, run_id)
+    with given_path.open("rb") as given, (here / ERR_FILE).open("ab") as err:
+        proc = subprocess.Popen([rec["claude"], *args], cwd=rec["work"], stdin=given, stdout=subprocess.PIPE, stderr=err,
+                                env=child_env(dict(os.environ)), close_fds=True, **P.quiet())
+    try:
+        update_run(home, run_id, {"claude_pid": proc.pid, "resumed": resumed})
+        reader = threading.Thread(target=pump, args=(proc, here / STREAM_FILE), daemon=True)
+        reader.start()
+        try:
+            code, end = proc.wait(timeout=max(1.0, left_s)), None
+        except subprocess.TimeoutExpired:
+            kill_tree(proc.pid)
+            code, end = proc.wait(), CUT
+        reader.join(timeout=30)
+        return code, end
+    except BaseException:
+        if proc.poll() is None:
+            kill_tree(proc.pid)
+        raise
 
 
 def pump(proc: subprocess.Popen, path: pathlib.Path) -> None:
@@ -426,29 +445,27 @@ def pump(proc: subprocess.Popen, path: pathlib.Path) -> None:
             out.flush()
 
 
-def settle(home: pathlib.Path, run_id: str, hand: pathlib.Path, code: int, end: str | None) -> dict[str, Any]:
-    """끝난 claude → 기록에 얹을 끝. 맺음 사건이 성공이고 종료 0 이면 다 했다, 아니면 죽었다(끊었으면 끊겼다). 못 끝낸 일이 있으면 사내 세션을
-    한 번 보고, 없으면 로그인이 끊긴 끝이다 — 손이 종료 3 을 낸 뒤의 일들은 그래서 못 했다."""
-    here = run_dir(home, run_id)
-    handed = read_tasks_of(here)
-    seen = parse_stream(here / STREAM_FILE, len(handed["tasks"]))
+def settle(here: pathlib.Path, hand: pathlib.Path, code: int, end: str | None, handed: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
+    """끝난 claude(판 폴더 `here` · 맡긴 일 · 마지막 실행 뒤 흐름을 읽은 것) → 기록에 얹을 끝. 맺음 사건이 성공이고 종료 0 이면 다 했다, 아니면
+    죽었다(끊었으면 끊겼다). 못 끝낸 일이 있으면 사내 세션을 한 번 보고, 없으면 로그인이 끊긴 끝이다 — 손이 종료 3 을 낸 뒤의 일들은 그래서
+    못 했다."""
     result = seen["result"] or {}
     if end is None:
         end = FINISHED if code == 0 and result.get("subtype") == "success" and not result.get("is_error") else DIED
     open_left = len(seen["marks"]) < len(handed["tasks"])   # 표지 없이 남은 일 — 실행이 제 까닭으로 「못 함」을 단 일은 안 센다
     if end != CUT and open_left and SL.look(hand) == SL.LOST:
         end = LOGIN
-    said = "" if end == FINISHED else tail(here)
+    said = "" if end == FINISHED else tail(here, seen)
     return {"end": end, "ended": stamp(), "said": said, "exit": code}
 
 
-def tail(here: pathlib.Path) -> str:
-    """죽은 판이 남긴 말 — claude 의 오류 출력, 없으면 맺음 글의 끝."""
+def tail(here: pathlib.Path, seen: dict[str, Any]) -> str:
+    """죽은 판이 남긴 말 — claude 의 오류 출력, 없으면 맺음 글(`seen` — 그 판의 흐름을 읽은 것)의 끝."""
     try:
         err = (here / ERR_FILE).read_bytes().decode("utf-8", "replace").strip()
     except OSError:
         err = ""
-    return (err or str((parse_stream(here / STREAM_FILE, 0)["result"] or {}).get("result") or "").strip())[-TAIL_CHARS:]
+    return (err or str((seen["result"] or {}).get("result") or "").strip())[-TAIL_CHARS:]
 
 
 # ── 읽기 — 흐름에서 일마다의 끝 ──────────────────────────────────────────────────────
@@ -581,47 +598,64 @@ def watcher_alive(rec: dict[str, Any]) -> bool:
     return LB.process_alive(rec["pid"]) is not False
 
 
-def record(home: pathlib.Path, run_id: str) -> dict[str, Any] | None:
-    """그 판의 지금 기록 — 아무것도 안 쓴다. 끝이 안 적혔는데 지킴이가 없으면 죽은 판으로 낸다(작업 묶음이 claude 도 함께 끝냈다)."""
+def run_state(home: pathlib.Path, run_id: str) -> dict[str, Any] | None:
+    """그 판의 기록과 살았나(`alive`) — 아무것도 안 쓴다. 끝이 안 적혔는데 지킴이가 없으면 죽은 판으로 낸다(작업 묶음이 claude 도 함께
+    끝냈다). 흐름 파일은 그 죽은 판에만 연다(끝의 때 · 남긴 말) — 걷기 · 도는 판 목록이 판마다 흐름을 접지 않게. 연 판은 읽은 것을
+    `STREAMED` 칸에 들려 보낸다(`described` 가 다시 안 읽는다)."""
     rec = read_run(home, run_id)
     if rec is None:
         return None
-    here = run_dir(home, run_id)
+    if rec.get("end") is None and not watcher_alive(rec):
+        rec = read_run(home, run_id) or rec              # 지킴이가 끝을 적고 막 나갔을 수 있다 — 다시 읽는다
+        if rec.get("end") is None:
+            here = run_dir(home, run_id)
+            handed, seen = streamed(here)
+            left = tail(here, seen)
+            rec = {**rec, "end": DIED, "ended": seen["last"] or rec.get("started"),
+                   "said": "지킴이가 끝을 적지 못하고 멈췄다" + (f" — {left}" if left else ""), STREAMED: (handed, seen)}
+    return {**rec, "alive": rec.get("end") is None}
+
+
+def record(home: pathlib.Path, run_id: str) -> dict[str, Any] | None:
+    """그 판의 지금 기록 — 기록과 살았나(`run_state`)에 일마다의 끝을 얹는다(`described`). 아무것도 안 쓴다."""
+    rec = run_state(home, run_id)
+    return None if rec is None else described(home, rec)
+
+
+def described(home: pathlib.Path, rec: dict[str, Any]) -> dict[str, Any]:
+    """판의 기록과 살았나(`run_state` 가 낸 것) → 내보일 기록 — 흐름 파일에서 세션 · 모델 · 값 · 일마다의 끝을 읽어 얹는다(`run_state` 가 이미
+    읽었으면 그것을)."""
+    handed, seen = rec.get(STREAMED) or streamed(run_dir(home, rec["id"]))
+    result = seen["result"] or {}
+    return {"format": FORMAT, "id": rec["id"], "brief": rec.get("brief") or "", "started": rec.get("started"), "ended": rec.get("ended"),
+            "alive": rec["alive"], "end": rec.get("end"), "said": rec.get("said") or "", "session": seen["session"], "work": rec.get("work"),
+            "files": rec.get("files"), "model": seen["model"], "cost": seen["cost"], "turns": seen["turns"], "resumed": rec.get("resumed") or 0,
+            "end_text": result.get("result") if isinstance(result.get("result"), str) else "",
+            "tasks": task_states(handed["tasks"], seen, not rec["alive"], rec.get("ended"))}
+
+
+def streamed(here: pathlib.Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """판 폴더 → (맡긴 일, 흐름을 읽은 것). 맡긴 일의 글이 깨졌으면 일 없이 낸다 — 보이기만 하는 자리다(판을 걷는 잣대는 기록이다)."""
     try:
         handed = read_tasks_of(here)
     except st.Unreadable as exc:
         if not exc.broken:
             raise
-        handed = {"tasks": []}                     # 글이 깨진 맡긴 일 — 보이기만 하는 자리라 일 없이 낸다(판을 걷는 잣대는 기록이다)
-    seen = parse_stream(here / STREAM_FILE, len(handed["tasks"]))
-    if rec.get("end") is None and not watcher_alive(rec):
-        rec = read_run(home, run_id) or rec              # 지킴이가 끝을 적고 막 나갔을 수 있다 — 다시 읽는다
-        if rec.get("end") is None:
-            left = tail(here)
-            rec = {**rec, "end": DIED, "ended": seen["last"] or rec.get("started"),
-                   "said": "지킴이가 끝을 적지 못하고 멈췄다" + (f" — {left}" if left else "")}
-        seen = parse_stream(here / STREAM_FILE, len(handed["tasks"]))
-    ended = rec.get("end") is not None
-    result = seen["result"] or {}
-    return {"format": FORMAT, "id": rec["id"], "brief": rec.get("brief") or "", "started": rec.get("started"), "ended": rec.get("ended"),
-            "alive": not ended, "end": rec.get("end"), "said": rec.get("said") or "", "session": seen["session"], "work": rec.get("work"),
-            "files": rec.get("files"), "model": seen["model"], "cost": seen["cost"], "turns": seen["turns"], "resumed": rec.get("resumed") or 0,
-            "end_text": result.get("result") if isinstance(result.get("result"), str) else "",
-            "tasks": task_states(handed["tasks"], seen, ended, rec.get("ended"))}
+        handed = {"tasks": []}
+    return handed, parse_stream(here / STREAM_FILE, len(handed["tasks"]))
 
 
 def alive_runs(home: pathlib.Path) -> list[dict[str, Any]]:
-    """사용자 폴더의 판 가운데 아직 도는 것의 기록 — 새 판부터, 그 순간 못 읽은 판은 뺀다."""
-    names = sorted({d.name for root in run_roots(home) if root.is_dir() for d in root.iterdir() if d.is_dir() and RUN_ID.match(d.name)},
-                   reverse=True)
+    """사용자 폴더의 판 가운데 아직 도는 것의 기록 — 새 판부터, 그 순간 못 읽은 판은 뺀다. 흐름은 도는 판의 것만 읽는다(`run_state`)."""
+    names = sorted((d.name for d in run_dirs(home)), reverse=True)
     out = []
     for n in names:
         try:
-            r = record(home, n)
+            rec = run_state(home, n)
+            if rec is not None and rec["alive"]:
+                out.append(described(home, rec))
         except st.Unreadable:
             continue                                # 그 순간 못 읽은 판은 이번 목록에서만 빠진다 — 다음에 물으면 읽는다
-        if r and r["alive"]:
-            out.append(r)
     return out
 
 

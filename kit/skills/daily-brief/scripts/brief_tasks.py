@@ -1,7 +1,7 @@
 """카드에 적힌 맡길 일을 읽는다 — 칸 하나 → `Task`(`task_of` — 종류마다의 셈은 `task_kinds` 의 줄이 든다) · 칸이 든 넣을 일정(`put_in`) ·
 카드 하나 → 맡길 일과 남은 몫(`take_card`) · 카드로 서나 · 약속의 카드인가 · 시각을 여쭙나(`card_shaped` · `dated_card` · `asks_time`) ·
-보고 글 → 맡길 일(`tasks_of`) · 일정 넣기를 든 카드(`cards_of`), 맡길 일 하나 → 누를 수 있는 넣을 일정(`pressable_put`) · 창의 할 일 줄의
-꼴(`row_shape`). 파일 · 망에 닿지 않는다.
+보고 글의 줄마다 그 가름(`report_rows`) · 보고 글 → 맡길 일(`tasks_of`) · 일정 넣기를 든 카드(`cards_of`), 맡길 일 하나 → 누를 수 있는 넣을
+일정(`pressable_put`) · 창의 할 일 줄의 꼴(`row_shape`). 파일 · 망에 닿지 않는다.
 칸의 꼴은 스킬 폴더의 `lane.md` 「보고 글의 꼴」 · 「맡길 일」이, 종류마다의 값의 차례는 `task_kinds`(`window.py --help`)가 든다.
 """
 
@@ -17,17 +17,17 @@ from brief_cards import FACT, card_head, card_name, split_facts  # noqa: E402
 from brief_inline import plain, with_numbers  # noqa: E402
 from brief_put import PUT_SPLIT, Put, no_time_of, put_of  # noqa: E402
 from brief_sections import report_items  # noqa: E402
-from brief_text import Item, parse  # noqa: E402
-from task_kinds import BAD, DO_FIELD, FIELD_KINDS, NAMED, PUT_FIELD, VIA_NONE, VIA_PUT, VIA_TALK, Cells, Kind, shown_of  # noqa: E402
+from brief_text import Item, Report, parse  # noqa: E402
+from task_kinds import BAD, DO_FIELD, FIELD_KINDS, NAMED, VIA_NONE, VIA_PUT, VIA_TALK, Cells, Kind, shown_of  # noqa: E402
 
 # 맡길 일 — 카드의 낱낱 가운데 종류 표가 대는 칸(`task_kinds.DO_FIELD` · `FIELD_KINDS`). 무엇을 · 어느 갈래로 맡길지는 보고를 짓는 모델이
 # 적고, 창은 적힌 것을 보이고 누름을 남길 뿐이다 — 종류를 짐작하거나 꼴이 틀린 줄을 고쳐 읽지 않는다
 TASK_FIELDS = (DO_FIELD, *FIELD_KINDS)
 TOP_MARK = "추천"                               # 받는 종류(`Kind.topped`)의 칸 끝에 붙여 창 머리의 칸에 미리 세운다 — 보고 하나에 하나까지
 TASK_ID_LEN = 12                               # 일의 번호 — 카드 머리 · 칸의 차례 · 칸의 글에서 낸 해시의 앞
-# 창의 할 일 줄 하나의 꼴(`row_shape`) — 꼴이 틀린 옛 「넣을 일정」 칸 · 꼴이 틀린 다른 칸 · 「대화로 할 일」 · 그 가운데 창 머리의 추천 · 열쇠를
+# 창의 할 일 줄 하나의 꼴(`row_shape`) — 꼴이 틀린 칸 · 「대화로 할 일」 · 그 가운데 창 머리의 추천 · 열쇠를
 # 못 받은 일정 넣기 · 누를 수 있는 일정 넣기 · 누를 수 있는 다른 일. 줄을 짓는 쪽과 세는 쪽은 이 이름으로만 가른다
-ROW_BAD_PUT, ROW_BAD, ROW_TALK, ROW_TALK_TOP, ROW_UNKEYED, ROW_PUT, ROW_RUN = ("bad-put", "bad", "talk", "talk-top", "unkeyed", "put", "run")
+ROW_BAD, ROW_TALK, ROW_TALK_TOP, ROW_UNKEYED, ROW_PUT, ROW_RUN = ("bad", "talk", "talk-top", "unkeyed", "put", "run")
 
 
 @dataclass(frozen=True)
@@ -36,7 +36,7 @@ class Task:
     넘길 값(`task_of` 가 한 번 셈한다). 창이 사람에게 보이는 줄과 창 곁의 손이 넘겨받는 일이 다 이것에서 나온다(`tasks_of`).
     꼴이 틀린 칸은 종류가 `task_kinds.BAD` 다 — 그 줄은 적힌 글(`written`) 그대로 서고 맡길 수 없다."""
     id: str
-    field: str                      # 칸 이름 — `task_kinds` 의 DO_FIELD · TALK_FIELD · PUT_FIELD(옛 꼴)
+    field: str                      # 칸 이름 — `task_kinds` 의 DO_FIELD · TALK_FIELD
     row: Kind                       # 종류의 줄 — 넘기는 길 · 창의 말 · 결과 이름표는 여기서 읽는다
     written: str                    # 칸의 값 그대로
     card: str                       # 카드 제목(맨글자)
@@ -78,12 +78,8 @@ def named_kind(written: str) -> tuple[Kind | None, str | None]:
 
 
 def put_in(field_name: str, value: str) -> Put | None:
-    """칸 하나가 든 넣을 일정 — 넘기는 길이 일정 넣기(`VIA_PUT`)인 종류의 값: 칸 이름이 그 종류를 정하면(옛 「넣을 일정」) 칸 전체,
-    「바로 할 일」이면 이름 뒤의 값. 그런 칸이 아니거나 꼴이 틀렸으면 None. 창을 짓기 전의 마무리(`finish.put_row`)와 맡길 일 읽기(`task_of`)가
-    이 한 자리로 가른다."""
-    fixed = FIELD_KINDS.get(field_name)
-    if fixed is not None:
-        return put_of(value) if fixed.via == VIA_PUT else None
+    """칸 하나가 든 넣을 일정 — 「바로 할 일」 칸의 이름이 일정 넣기(`VIA_PUT`)인 종류면 이름 뒤의 값. 그런 칸이 아니거나 꼴이 틀렸으면 None.
+    창을 짓기 전의 마무리(`finish.put_row`)와 맡길 일 읽기(`task_of`)가 이 한 자리로 가른다."""
     if field_name != DO_FIELD:
         return None
     row, rest = named_kind(cell_text(value))
@@ -91,7 +87,7 @@ def put_in(field_name: str, value: str) -> Put | None:
 
 
 def cell_row(field_name: str, written: str, put: Put | None) -> tuple[Kind, Cells, bool]:
-    """칸 하나 → (종류의 줄, 이름 붙은 값, 추천 표). 칸 이름이 종류를 정하면(`FIELD_KINDS` — 「대화로 할 일」 · 옛 「넣을 일정」) 칸 전체가 그
+    """칸 하나 → (종류의 줄, 이름 붙은 값, 추천 표). 칸 이름이 종류를 정하면(`FIELD_KINDS` — 「대화로 할 일」) 칸 전체가 그
     종류의 값 하나이고 끝의 「| 추천」은 그 종류가 받으면(`Kind.topped`) 떼어 표로, 「바로 할 일」이면 첫 값이 이름인 종류(`named_kind`)의 값들이다.
     값을 한 번 이름 붙여 읽는다(`Kind.read`). 모르는 이름이거나 · 그 종류의 차례로 못 읽거나 · 꼴(`Kind.fits`)이 안 맞으면 `BAD`(값은 빈 것)."""
     row, top = FIELD_KINDS.get(field_name), False
@@ -174,9 +170,9 @@ def card_shaped(points: list[str], tasks: list[Task], no_time: bool) -> bool:
 
 
 def dated_card(tasks: list[Task], no_time: bool) -> bool:
-    """카드가 약속의 카드인가 — 맡길 일 가운데 때가 든 종류(`Kind.dated`)로 읽혔거나 칸 이름이 때가 든 종류를 정한 칸(옛 「넣을 일정」 —
-    꼴이 틀렸어도)이 있거나, 시각 없는 모임이다. 창과 메일 한 장이 이 한 자로 그린다."""
-    return no_time or any(t.row.dated or FIELD_KINDS.get(t.field, BAD).dated for t in tasks)
+    """카드가 약속의 카드인가 — 맡길 일 가운데 때가 든 종류(`Kind.dated`)로 읽힌 것이 있거나, 시각 없는 모임이다. 창과 메일 한 장이 이 한 자로
+    그린다."""
+    return no_time or any(t.row.dated for t in tasks)
 
 
 def asks_time(tasks: list[Task], no_time: bool) -> bool:
@@ -186,23 +182,28 @@ def asks_time(tasks: list[Task], no_time: bool) -> bool:
 
 # ── 보고 글 → 맡길 일 ─────────────────────────────────────────────────────
 
+Row = tuple[Item, list[Task], list[str], list[tuple[str, str]], bool]
+
+
+def report_rows(rep: Report) -> list[Row]:
+    """보고 글의 줄마다 (줄, 맡길 일, 앞의 점, 끝의 칸, 시각 없는 모임인가) — 창이 세우는 차례로(`report_items`). 일의 번호는 글 하나에 걸쳐
+    센다(`task_id` 의 `seen`) — 창이 그리는 일과 창 곁의 손이 누름에 대는 일이 이 한 고리에서 나와 번호가 같다."""
+    seen: dict[str, int] = {}
+    return [(it, *take_card(it, seen)) for it in report_items(rep)]
+
+
 def tasks_of(text: str) -> dict[str, Task]:
     """보고 글의 맡길 일 — {일의 번호: Task}. 창 곁의 손이 누름의 번호를 이 글의 카드에 대어 그 값과 근거로 한다 — 창이 사람에게 보인
     글과 같은 글이다. 꼴이 틀린 칸도 든다(종류가 빈 글 — 맡기지 않는다)."""
-    seen: dict[str, int] = {}
-    out: dict[str, Task] = {}
-    for it in report_items(parse(text)):
-        for t in take_card(it, seen)[0]:
-            out[t.id] = t
-    return out
+    return {t.id: t for _, tasks, *_ in report_rows(parse(text)) for t in tasks}
 
 
 def cards_of(text: str) -> dict[str, tuple[Put, str]]:
     """보고 글에서 누를 수 있는 「일정 넣기」(`pressable_put`)를 든 카드 — {열쇠: (Put, 카드의 맨글자)}. 거두는 손이 누름을 이 글의 카드에 대어
     그 값으로 넣는다 — 창이 사람에게 보인 글과 같은 글이다. 옛 「넣을 일정」 칸도 같은 일로 읽는다."""
     out: dict[str, tuple[Put, str]] = {}
-    for it in report_items(parse(text)):
-        for t in take_card(it)[0]:
+    for it, tasks, *_ in report_rows(parse(text)):
+        for t in tasks:
             put = pressable_put(t)
             if put is not None and put.key not in out:
                 out[put.key] = (put, plain(" ".join([it.text, *it.subs])))
@@ -218,10 +219,10 @@ def pressable_put(t: Task) -> Put | None:
 
 
 def row_shape(t: Task, top_id: str | None) -> str:
-    """창의 할 일 줄 하나의 꼴(`ROW_…`) — 꼴이 틀린 칸은 옛 「넣을 일정」 칸인가로, 대화로 할 일은 창 머리의 추천(`top_id`)인가로, 넣을 일정이
-    든 일은 누를 수 있나(`pressable_put`)로 가른다."""
+    """창의 할 일 줄 하나의 꼴(`ROW_…`) — 대화로 할 일은 창 머리의 추천(`top_id`)인가로, 넣을 일정이 든 일은 누를 수 있나(`pressable_put`)로
+    가른다."""
     if t.row.via == VIA_NONE:
-        return ROW_BAD_PUT if t.field == PUT_FIELD else ROW_BAD
+        return ROW_BAD
     if t.row.via == VIA_TALK:
         return ROW_TALK_TOP if t.id == top_id else ROW_TALK
     if t.put is not None:

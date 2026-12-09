@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 
 from ecm_base import (AGENT_ACTION_EDIT, AGENT_ACTION_VIEW, AGENT_CANCEL, AGENT_FIELD_SEPARATOR, AGENT_OK, AGENT_SYSTEM, AGENT_TIMEOUT,
-    AGENT_UPLOAD, AgentDown, AgentError, AgentTimeout, CHECKOUT_FOLDER, OFFICE_BY_EXT, DEFAULT_AGENT, DEFAULT_DOCS_ROOT, FILE_TIMEOUT, LOCK_PREFIX, POLL, RECEIVE_QUIET, REGISTER_ROW, Ticket,
+    AGENT_UPLOAD, AgentDown, AgentError, AgentTimeout, ArgsError, CHECKOUT_FOLDER, EcmError, OFFICE_BY_EXT, DEFAULT_AGENT, DEFAULT_DOCS_ROOT, FILE_TIMEOUT, LOCK_PREFIX, POLL, RECEIVE_QUIET, REGISTER_ROW, Ticket,
     VIEW_FOLDER, WS_GUID, _object_id, agent_docs_root)
 
 
@@ -58,63 +58,78 @@ class _Reader:
 def ws_exchange(url: str, text: str, *, timeout: float = AGENT_TIMEOUT, keep_waiting=None) -> str:
     """웹소켓 하나를 열어 글 한 줄을 보내고 첫 글 답을 낸다(RFC 6455 의 쓰는 몫만). 답이 ``timeout`` 안에 안 오면 ``keep_waiting()``
     에 묻고, 참이면 ``timeout`` 을 한 번 더 기다린다 — 거짓이면(또는 없으면) ``AgentTimeout``."""
-    parts = urllib.parse.urlsplit(url)
-    if parts.scheme != "ws" or not parts.hostname:
-        raise AgentError(f"에이전트 주소(ws://…)가 아니다: {url}")
-    port = parts.port or 80
-    key = base64.b64encode(os.urandom(16)).decode("ascii")
-    request = (f"GET {parts.path or '/'} HTTP/1.1\r\nHost: {parts.hostname}:{port}\r\nUpgrade: websocket\r\n"
-               f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n")
-    try:
-        sock = socket.create_connection((parts.hostname, port), timeout=timeout)
-    except OSError as exc:
-        raise AgentDown(f"ECM 에이전트에 못 닿았다({url}) — 그 포트를 듣는 것이 없다: {exc}") from exc
+    sock, parts = agent_socket(url, timeout)
     with sock:
         try:
-            sock.sendall(request.encode("ascii"))
-            head = b""
-            while b"\r\n\r\n" not in head:
-                chunk = sock.recv(4096)
-                if not chunk:
-                    raise AgentError("ECM 에이전트가 웹소켓 머리 없이 닫았다")
-                head += chunk
-            head, rest = head.split(b"\r\n\r\n", 1)
-            lines = head.decode("latin-1").split("\r\n")
-            if " 101 " not in lines[0] + " ":
-                raise AgentError(f"ECM 에이전트가 웹소켓을 안 받았다: {lines[0]}")
-            accept = base64.b64encode(hashlib.sha1((key + WS_GUID).encode("ascii")).digest()).decode("ascii")
-            headers = {k.strip().lower(): v.strip() for k, v in (l.split(":", 1) for l in lines[1:] if ":" in l)}
-            if headers.get("sec-websocket-accept") != accept:
-                raise AgentError("ECM 에이전트의 웹소켓 답 열쇠가 틀렸다")
+            rest = ws_upgrade(sock, parts)
             sock.sendall(_ws_frame(text.encode("utf-8"), 0x1))
-            reader = _Reader(sock, rest, keep_waiting)
-            while True:
-                b0, b1 = reader.take(2)
-                size = b1 & 0x7F
-                if size == 126:
-                    size = int.from_bytes(reader.take(2), "big")
-                elif size == 127:
-                    size = int.from_bytes(reader.take(8), "big")
-                mask = reader.take(4) if b1 & 0x80 else b""
-                payload = reader.take(size)
-                if mask:
-                    payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
-                opcode = b0 & 0x0F
-                if opcode == 0x9:
-                    sock.sendall(_ws_frame(payload, 0xA))
-                elif opcode == 0x8:
-                    raise AgentError("ECM 에이전트가 답 없이 웹소켓을 닫았다")
-                elif opcode in (0x1, 0x2):
-                    try:
-                        sock.sendall(_ws_frame(b"", 0x8))
-                    except OSError:
-                        pass
-                    return payload.decode("utf-8", "replace")
+            return ws_first_text(sock, _Reader(sock, rest, keep_waiting))
         except socket.timeout as exc:
             raise AgentTimeout(f"ECM 에이전트가 {timeout:.0f} 초 안에 답하지 않았다"
                                + (" — 그동안 받는 자리의 파일이 안 커졌다" if keep_waiting is not None else "")) from exc
         except OSError as exc:
             raise AgentError(f"ECM 에이전트와 주고받다 끊겼다: {exc}") from exc
+
+
+def agent_socket(url: str, timeout: float) -> tuple[socket.socket, urllib.parse.SplitResult]:
+    """에이전트 주소(ws://…)의 포트에 TCP 연결을 연다 — (소켓, 푼 주소). 주소 꼴이 아니면 ``AgentError``, 그 포트를 듣는 것이 없으면
+    ``AgentDown``."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "ws" or not parts.hostname:
+        raise AgentError(f"에이전트 주소(ws://…)가 아니다: {url}")
+    try:
+        return socket.create_connection((parts.hostname, parts.port or 80), timeout=timeout), parts
+    except OSError as exc:
+        raise AgentDown(f"ECM 에이전트에 못 닿았다({url}) — 그 포트를 듣는 것이 없다: {exc}") from exc
+
+
+def ws_upgrade(sock: socket.socket, parts: urllib.parse.SplitResult) -> bytes:
+    """연 연결을 웹소켓으로 올린다(RFC 6455 의 여는 몫) — 머리 뒤에 이미 받은 바이트를 낸다. 에이전트가 안 받거나 답 열쇠가 틀리면
+    ``AgentError``."""
+    key = base64.b64encode(os.urandom(16)).decode("ascii")
+    sock.sendall((f"GET {parts.path or '/'} HTTP/1.1\r\nHost: {parts.hostname}:{parts.port or 80}\r\nUpgrade: websocket\r\n"
+                  f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode("ascii"))
+    head = b""
+    while b"\r\n\r\n" not in head:
+        chunk = sock.recv(4096)
+        if not chunk:
+            raise AgentError("ECM 에이전트가 웹소켓 머리 없이 닫았다")
+        head += chunk
+    head, rest = head.split(b"\r\n\r\n", 1)
+    lines = head.decode("latin-1").split("\r\n")
+    if " 101 " not in lines[0] + " ":
+        raise AgentError(f"ECM 에이전트가 웹소켓을 안 받았다: {lines[0]}")
+    accept = base64.b64encode(hashlib.sha1((key + WS_GUID).encode("ascii")).digest()).decode("ascii")
+    headers = {k.strip().lower(): v.strip() for k, v in (l.split(":", 1) for l in lines[1:] if ":" in l)}
+    if headers.get("sec-websocket-accept") != accept:
+        raise AgentError("ECM 에이전트의 웹소켓 답 열쇠가 틀렸다")
+    return rest
+
+
+def ws_first_text(sock: socket.socket, reader: "_Reader") -> str:
+    """틀을 읽어 첫 글 · 바이너리 틀의 몸을 낸다 — 핑에는 퐁으로 답하고, 닫는 틀이 먼저 오면 ``AgentError``. 받으면 닫는 틀을 보낸다."""
+    while True:
+        b0, b1 = reader.take(2)
+        size = b1 & 0x7F
+        if size == 126:
+            size = int.from_bytes(reader.take(2), "big")
+        elif size == 127:
+            size = int.from_bytes(reader.take(8), "big")
+        mask = reader.take(4) if b1 & 0x80 else b""
+        payload = reader.take(size)
+        if mask:
+            payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        opcode = b0 & 0x0F
+        if opcode == 0x9:
+            sock.sendall(_ws_frame(payload, 0xA))
+        elif opcode == 0x8:
+            raise AgentError("ECM 에이전트가 답 없이 웹소켓을 닫았다")
+        elif opcode in (0x1, 0x2):
+            try:
+                sock.sendall(_ws_frame(b"", 0x8))
+            except OSError:
+                pass
+            return payload.decode("utf-8", "replace")
 
 
 def download_line(ticket: Ticket, action: str) -> str:
@@ -123,6 +138,11 @@ def download_line(ticket: Ticket, action: str) -> str:
     if any(ch < " " for f in fields for ch in f):
         raise AgentError("열기 답의 값에 제어 글자가 들어 있어 에이전트에 보내지 않는다")
     return AGENT_FIELD_SEPARATOR.join(("Download", ticket.doc_id, ticket.object_id, action, ticket.file_name, AGENT_SYSTEM))
+
+
+def bare(answer: str) -> str:
+    """에이전트 답 한 줄의 낱말 — 앞뒤 빈칸과 감싼 따옴표를 뗀다(답이 따옴표째 올 수 있다)."""
+    return answer.strip().strip('"')
 
 
 def no_answer_word(exc: AgentError, action: str) -> str:
@@ -135,6 +155,23 @@ def no_answer_word(exc: AgentError, action: str) -> str:
         again += (". 그래도 같으면 사람이 그 첨부를 눌러 화면에서 본다 — 그렇게 내려온 파일은 등급 문을 안 지나 스킬 "
                   "drm-office-read 로 열지 않는다")
     return f"{exc} — 메일 첨부에서 온 열쇠면 {again}"
+
+
+def checkout_file(path: pathlib.Path, object_id: str, docs_root=None) -> pathlib.Path:
+    """에이전트가 그 문서를 편집으로 받은 파일인가 — 받는 자리의 층(``Agent.received`` 가 훑는 <계정>\\<폴더>\\<시각 번호>\\<파일>)에서
+    폴더가 ``CHECKOUT_FOLDER`` 이고 이름에 그 문서 열쇠가 든 파일. 아니면 ``ArgsError``, 오피스 꼴이 아니면 ``EcmError``. 편집 패스는
+    여러 부름을 건너므로 모델이 이 경로를 들고 다닌다 — 손이 부를 때마다 다시 잰다."""
+    path = pathlib.Path(path)
+    root = pathlib.Path(docs_root) if docs_root else agent_docs_root()
+    try:
+        inside = path.resolve().relative_to(root.resolve()).parts
+    except ValueError:
+        inside = ()
+    if len(inside) != 4 or inside[1].lower() != CHECKOUT_FOLDER.lower() or object_id.lower() not in path.name.lower():
+        raise ArgsError(f"그 문서({object_id})를 편집으로 받은 파일(…\\{CHECKOUT_FOLDER}\\…)이 아니다: {path} — edit 가 낸 경로를 그대로 준다")
+    if path.suffix.lower() not in OFFICE_BY_EXT:
+        raise EcmError(f"이 꼴({path.suffix})은 오피스로 고쳐 올리지 못한다 — ECM 화면에서 편집완료를 누른다", stepped=True)
+    return path
 
 
 class Agent:
@@ -152,11 +189,7 @@ class Agent:
     def ensure_listening(self) -> None:
         """에이전트 포트를 듣는 것이 있나만 본다(연결을 열었다 바로 닫는다) — 없으면 ``AgentDown``. 서버에서 잠그기 전에 불러, 받지 못할
         판에 사람이 모르는 잠금을 남기지 않는다."""
-        parts = urllib.parse.urlsplit(self.url)
-        try:
-            socket.create_connection((parts.hostname, parts.port or 80), timeout=AGENT_TIMEOUT).close()
-        except OSError as exc:
-            raise AgentDown(f"ECM 에이전트에 못 닿았다({self.url}) — 그 포트를 듣는 것이 없다: {exc}") from exc
+        agent_socket(self.url, AGENT_TIMEOUT)[0].close()
 
     def received(self, folder: str) -> set[pathlib.Path]:
         """``<받는 자리>\\<계정>\\<folder>\\<시각 번호>\\`` 아래 받은 파일들(잠금 파일 ``~$`` 은 뺀다)."""
@@ -192,10 +225,10 @@ class Agent:
         except AgentTimeout as exc:
             landed = sorted(self.received(folder) - before)
             if not landed:
-                raise AgentError(no_answer_word(exc, action)) from exc
+                raise AgentError(no_answer_word(exc, action), stepped=True) from exc
             raise AgentError(f"{exc} — 받는 자리에 {landed[0].name} 이 섰지만 에이전트가 받기를 끝냈다고 하지 않아 다 받은 파일인지 모른다"
-                             " — 읽지 않는다. 다시 부른다") from exc
-        if answer.strip().strip('"') != AGENT_OK:
+                             " — 읽지 않는다. 다시 부른다", stepped=True) from exc
+        if bare(answer) != AGENT_OK:
             raise AgentError(f"ECM 에이전트가 OK 대신 이렇게 답했다: {answer[:200]}")
         return self._wait_received(folder, before, ticket, file_timeout)
 
@@ -245,7 +278,7 @@ class Agent:
     def cancel(self, object_id: str) -> str:
         """편집취소의 에이전트 한 줄 — 잠금을 풀고 편집으로 받은 자리를 정리한다. 답(OK · 「현재 파일을 사용 중입니다.」 ·
         java.lang.Exception: CancelCheckOut)을 그대로 낸다 — 판정은 부르는 쪽이 다시 읽은 잠금으로 한다."""
-        return ws_exchange(self.url, AGENT_FIELD_SEPARATOR.join((AGENT_CANCEL, _object_id(object_id)))).strip().strip('"')
+        return bare(ws_exchange(self.url, AGENT_FIELD_SEPARATOR.join((AGENT_CANCEL, _object_id(object_id)))))
 
     def upload_new(self, path: pathlib.Path) -> tuple[str, str]:
         """새 문서로 올릴 파일을 서버 임시 자리에 올린다 — 화면의 등록 저장이 먼저 부르는 줄. (서버 자리, 서버 파일 이름)을 낸다.

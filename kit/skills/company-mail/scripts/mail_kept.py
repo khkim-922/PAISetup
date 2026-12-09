@@ -24,23 +24,17 @@ import dataclasses
 import logging
 import os
 import pathlib
-import sys
 import time
 
-HERE = pathlib.Path(__file__).resolve().parent
-EP_LOGIN_SCRIPTS = HERE.parents[1] / "ep-login" / "scripts"   # 형제 스킬 — 스킬 홈에 나란히 깔린다
-for _where in (HERE, EP_LOGIN_SCRIPTS):
-    if str(_where) not in sys.path:
-        sys.path.insert(0, str(_where))             # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
-import attachments  # noqa: E402 — 자리를 넣은 뒤에 싣는다
-import ep_command  # noqa: E402
-import inbox  # noqa: E402
+import attachments
+import ep_command
+from data_root import data_home
+import inbox
 
 DEFAULT_COMPANY = "poscochem(02)"   # 주소록의 회사 값 — 조직도 고름 상자의 값(메일함마다 다르다)
 ORG_CACHE_DAYS = 30           # 받아 둔 조직도를 다시 받지 않고 쓰는 날 — 전사를 받는 데 오래 걸리고 인사는 드물게 바뀐다. 그 사이는 --fresh
 ORG_CACHE_DIR = ".company-mail"   # 받아 둔 조직도 · 메일함 주소의 자리 — 홈 아래(임시 폴더는 정리 도구가 지운다)
-DATA_ROOT_ENV = "PAISETUP_DATA_ROOT"   # 설치기가 심는 사용자 데이터 뿌리 — 있으면 받아 둔 것이 그 아래로 간다
-DATA_ROOT_DIR = "company-mail"         # 데이터 뿌리 아래 받아 둔 자리 이름 — 홈 아래 ``ORG_CACHE_DIR`` 의 점 없는 이름
+DATA_ROOT_DIR = "company-mail"         # 데이터 뿌리(설치기가 심는다 — ep-login 의 data_root) 아래 받아 둔 자리 이름 — 홈 아래 ``ORG_CACHE_DIR`` 의 점 없는 이름
 ORG_CACHE_FORMAT = 4          # 캐시 파일의 꼴 번호 — DirectoryPerson · Dept 칸이나 받아 두는 칸이 바뀌면 올린다
 ORG_CACHE_BLANK = ("user_id", "name_eng")   # 받아 둘 때 비우는 칸 — 받아 둔 판을 읽는 손이 안 쓰는 ID · 영문 이름(사번은 사람 파일 · 전화가 쓴다)
 FRESH_WORD = "방금"           # 이 판에 새로 받은 조직도의 「받은 시각」 — 받아 둔 판은 파일을 쓴 시각이다
@@ -56,10 +50,7 @@ def cache_dir() -> pathlib.Path:
     root = os.environ.get("MAIL_ORG_CACHE_DIR", "").strip()
     if root:
         return pathlib.Path(root)
-    data_root = os.environ.get(DATA_ROOT_ENV, "").strip()
-    if data_root:
-        return pathlib.Path(data_root) / DATA_ROOT_DIR
-    return pathlib.Path.home() / ORG_CACHE_DIR
+    return data_home(DATA_ROOT_DIR, pathlib.Path.home() / ORG_CACHE_DIR)
 
 
 def company_of(given: str) -> str:

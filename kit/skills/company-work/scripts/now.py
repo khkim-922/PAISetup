@@ -1,4 +1,4 @@
-"""회사 일의 「지금」을 한 번에 낸다 — 바탕 스킬 company-work 의 손가락. 메일함 · 일정 · 비서의 파일은 안 바꾼다(세션이 낡았으면
+"""회사 일의 「지금」을 한 번에 낸다 — company-work 의 손가락. 메일함 · 일정 · 비서의 파일은 안 바꾼다(세션이 낡았으면
 회사 메일 손의 `session` 이 여느 부름처럼 세션 파일을 새로 받는다).
 
     python -X utf8 -I now.py
@@ -9,11 +9,11 @@
     사용자 폴더  형제 스킬 mailbox-work 의 `work.py where --json` 의 `folder`
     오늘 보고    사용자 폴더의 가장 늦은 보고 글(형제 스킬 daily-brief 의 `window.py --latest` 가 대는 자리와 지은 때)이 오늘 것이면 지은
                 때와 글 전부, 아니면 가장 늦은 것의 때와 자리
-    업무 파일    자리(`work.py where --json` 의 `work_file`) · 마지막으로 쓴 때와 `READ_SECTIONS` 의 절 글 — 나머지 절은 이름만(절
-                가르기는 mailbox-work 가 내준 `sections` · `name_of`)
+    업무 파일    자리(`work.py where --json` 의 `work_file`) · 마지막으로 쓴 때와 `sections_to_show` 의 절 글 — 나머지 절은 이름만(절
+                이름 · 가르기는 mailbox-work 가 내준 `work_facts` · `sections` · `name_of`)
 
 형제 스킬은 이 스킬 곁(같은 스킬 뿌리)에서 찾고 명령으로 묻는다 — 사람에게 하는 말이 아니라 `--json` 이 내는 한 줄을 읽는다. 코드는
-그 스킬이 내준 이름(`handout.py`)만 싣는다 — 업무 파일의 절 가르기(mailbox-work)와 종료 값 · 입구의 글 층 · 모듈 싣기(ep-login 의
+그 스킬이 내준 이름(`handout.py`)만 싣는다 — 업무 파일의 절 이름 · 절 가르기(mailbox-work)와 종료 값 · 입구의 글 층 · 모듈 싣기(ep-login 의
 `ep_command`). 한 칸을 못 물으면 그 칸이 까닭을 말하고 나머지 칸은 그대로 낸다.
 
 종료 값 — 0 냈다 · 2 인자가 틀렸다 · 3 사내 세션이 없다(나머지 칸은 그대로 낸다 — 다음 걸음은 스킬 ep-login).
@@ -46,7 +46,6 @@ MAILBOX_KEY, SAID_KEY = "mailbox", "said"    # mail.py session --json — 세션
 FOLDER_KEY, WORK_FILE_KEY = "folder", "work_file"   # work.py where --json
 LATEST_FLAG = "--latest"
 BRIEF_KEY, MADE_KEY = "brief", "made"         # window.py --latest — 없으면 빈 객체
-READ_SECTIONS = ("본 날 · 본 범위", "사용자", "일", "열린 것")         # 「무엇이 굴러가고 누구 차례인가」와 그것이 언제까지의 파악인가
 WEEKDAYS = "월화수목금토일"                            # date.weekday() 의 0 ~ 6 — 안 바뀌는 상수라 바탕(ep_command)의 같은 값을 싣지 않고 제자리에 둔다
 NO_ANSWER = "(답이 비었다)"
 STAMP = "{day}({weekday}) {time}"
@@ -54,7 +53,6 @@ DAY_FORM, TIME_FORM = "%Y-%m-%d", "%H:%M"
 ABOUT = ("회사 일의 「지금」 — 사내 세션 · 메일함 주소 · 사용자 폴더 · 오늘 보고 · 업무 파일을 한 번에 낸다. "
          "메일함 · 일정 · 비서의 파일은 안 바꾼다.")          # 도움말의 첫 문단
 # 형제 명령을 못 물은 까닭
-NO_SIBLING = "{skill} 스킬이 이 스킬 곁에 없다({script})"
 NO_REPLY = "{script} {argv} 이 {ceiling}초 안에 답하지 않았다"
 NO_LAUNCH = "{script} 을 못 띄웠다({exc})"
 
@@ -119,10 +117,8 @@ class Work(NamedTuple):
 # ── 바탕 — 형제 명령 · 끝 줄 · 파일 · 내는 줄 ─────────────────────────────────────
 
 def ask(script: pathlib.Path, *argv: str) -> tuple[int | None, str, str]:
-    """형제 명령 하나 — (종료 값, 표준 출력, 표준 출력과 오류를 이은 글). 없거나 · 못 띄웠거나 · 천장을 넘으면 종료 값이 None 이고
-    셋째 글이 까닭이다."""
-    if not script.is_file():
-        return None, "", NO_SIBLING.format(skill=script.parents[1].name, script=script)
+    """형제 명령 하나 — (종료 값, 표준 출력, 표준 출력과 오류를 이은 글). 못 띄웠거나 천장을 넘으면 종료 값이 None 이고 셋째 글이
+    까닭이다."""
     try:
         done = subprocess.run([sys.executable, "-X", "utf8", "-I", str(script), *argv], capture_output=True, timeout=HAND_CEILING_S)
     except subprocess.TimeoutExpired:
@@ -162,16 +158,6 @@ def read_text(path: pathlib.Path) -> str:
 def written_at(path: pathlib.Path) -> dt.datetime:
     """파일을 마지막으로 쓴 때 — 못 보면 `OSError`."""
     return dt.datetime.fromtimestamp(path.stat().st_mtime)
-
-
-def clock() -> dt.datetime:
-    """이 PC 의 지금 때."""
-    return dt.datetime.now()
-
-
-def say(lines: list[str]) -> None:
-    """칸의 줄들을 이어 표준 출력에 낸다."""
-    print("\n".join(lines))
 
 
 # ── 셈 — 칸마다의 상태 ─────────────────────────────────────────────────────────
@@ -255,12 +241,19 @@ def read_work(path: pathlib.Path | None) -> Work:
     return Work(WORK_IS_READ, written, *pick_sections(text))
 
 
+def sections_to_show(facts) -> tuple[str, ...]:
+    """실을 절의 이름 — 「무엇이 굴러가고 누구 차례인가」와 그것이 언제까지의 파악인가. 이름은 업무 파일을 쓰는 mailbox-work 가 내준
+    `work_facts` 의 것이다."""
+    return facts.SEEN, facts.USER, facts.TASKS, facts.OPEN
+
+
 def pick_sections(text: str) -> tuple[list[list[str]], list[str]]:
-    """업무 파일의 절 → (실을 절의 줄들 — `READ_SECTIONS` 의 것, 이름만 댈 나머지 절). 절 가르기는 업무 파일을 쓰는 mailbox-work 가 내준
+    """업무 파일의 절 → (실을 절의 줄들 — `sections_to_show` 의 것, 이름만 댈 나머지 절). 절 가르기는 업무 파일을 쓰는 mailbox-work 가 내준
     `sections`(절 머리 → 머리 줄부터의 글) · `name_of`(덧말을 뗀 절 이름)다."""
     work = ep_command.load("work", WORK_HAND.parent)
+    read = sections_to_show(ep_command.load("work_facts", WORK_HAND.parent))
     parts = work.sections(text)
-    shown = {head: work.name_of(head) in READ_SECTIONS for head in parts}
+    shown = {head: work.name_of(head) in read for head in parts}
     return [parts[h].splitlines() for h, on in shown.items() if on], [h for h, on in shown.items() if not on]
 
 
@@ -344,12 +337,12 @@ def main(argv: list[str] | None = None) -> int:
     """「지금」을 한 번에 — 지금 → 세션 칸 → 폴더 칸 → 보고 칸 → 업무 칸을 이 차례로 엮어 내고, 세션이 없으면 3 으로 끝낸다."""
     ep_command.utf8_out()                     # --help · 인자 오류 · 칸의 한글이 -X utf8 없이도 산다
     parser().parse_args(argv)
-    now = clock()
+    now = dt.datetime.now()
     session, value = session_state()
     home = folder_state()
     brief = with_text(latest_brief(home.path, now))
-    say([title_line(now), *session_lines(session, value), *folder_lines(home), "", *brief_lines(brief),
-         "", *work_lines(home.work_file, read_work(home.work_file))])
+    print("\n".join([title_line(now), *session_lines(session, value), *folder_lines(home), "", *brief_lines(brief),
+                     "", *work_lines(home.work_file, read_work(home.work_file))]))
     return exit_for(session)
 
 

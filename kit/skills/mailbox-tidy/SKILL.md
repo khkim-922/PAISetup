@@ -14,7 +14,8 @@ description: "사내 메일함을 통째로 보고 폴더 · 메일 규칙 · �
 
 ## 맡긴다
 
-맡기는 법과 차례는 곁의 [`company-work/app-lanes.md`](../company-work/app-lanes.md) 「비서 셋」이 든다. 정리는 사용자 확인을
+맡기는 법은 곁의 [`company-work/app-lanes.md`](../company-work/app-lanes.md)가, 업무 파악 · 일일 보고와 함께 청하셨을 때의 차례는
+스킬 mailbox-work 의 [「비서 셋」](../mailbox-work/SKILL.md#비서-셋--업무-파악--일일-보고--메일함-정리)이 든다. 정리는 사용자 확인을
 사이에 두고 같은 에이전트에 두 번 보낸다.
 
 ```text

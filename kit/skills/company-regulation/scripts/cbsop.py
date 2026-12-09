@@ -44,8 +44,6 @@ LANDING = "/main/main.do"          # 들어가기가 선 302 의 자리
 TIMEOUT = 60                       # 묻기 하나의 시한 — 큰 범주의 전체 목록이 수십 초 걸린다(잰 값은 ``references/SOURCES.md``)
 SEARCH_TIMEOUT = 180               # 본문 검색의 시한 — 흔한 낱말이면 수십 초 걸려 목록보다 넉넉히 둔다
 EP_KEY = re.compile(r"encodeURIComponent\('([^']+)'\)")
-URI_COMPONENT_SAFE = "!*'()"       # 화면의 encodeURIComponent 가 안 싸는 글자 — 그 밖(「/」 도)은 다 싼다
-UA = "Mozilla/5.0"
 SCREEN_DOC = "/main/goProcessInfoPop.do"   # 사람이 문서를 여는 화면 창 — 등급 문서를 읽기 전에 그 창이 여나를 본다(``screen_allows``)
 SCREEN_DENIED = "권한이 없습니다"            # 그 창이 막을 때 내는 스크립트의 말
 MY_SCREEN = "/myProcessList/oftenUseProcess.do"   # 내 목록 화면 — 앱이 쓰는 사람의 사번을 박아 둔다
@@ -79,7 +77,7 @@ class App:
         """주소 하나를 (``data`` 를 주면 폼 POST 로) 열어 받은 글자(``raw`` 면 바이트) — 넘김 · 거절 · 못 닿음은 그대로 올린다(SSO 넘김
         화면은 ``ep_session.sso_fields`` 가, 앱의 자리는 ``_reach`` 가 손의 예외로 옮긴다)."""
         body = None if data is None else urllib.parse.urlencode(data).encode()
-        req = urllib.request.Request(url, data=body, headers={"User-Agent": UA})
+        req = urllib.request.Request(url, data=body, headers={"User-Agent": ep_session.PLAIN_UA})
         with self._open(req, timeout=timeout or self._timeout) as r:
             got = r.read()
         return got if raw else got.decode("utf-8", "replace")
@@ -142,7 +140,7 @@ class App:
         """앱의 통합 검색 — fields 는 subject · content · file_name · user_name · team_name 을 쉼표로. 화면처럼 검색어를 한 번
         싸서 searchText · searchText2 둘에 다 준다 — searchText2 가 비면 본문 검색이 늘 0 건이다. menu_id 는 맨 위 범주의 menuIdx(빈 글자면
         모든 범주)."""
-        word = urllib.parse.quote(text, safe=URI_COMPONENT_SAFE)
+        word = urllib.parse.quote(text, safe=ep_session.URI_COMPONENT_SAFE)
         return self.call("/main/ajax/searchListCnt.do",
                          {"searchText": word, "searchText2": word, "menuId": menu_id, "searchConditionPram": fields},
                          timeout=SEARCH_TIMEOUT)

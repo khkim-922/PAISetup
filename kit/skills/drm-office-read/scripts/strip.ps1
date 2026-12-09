@@ -484,18 +484,13 @@ function Get-SheetItems {
 }
 
 function Get-SheetExtent {
-    <# 시트의 자료 범위 — A1 에서 값 · 수식이 든 마지막 행 · 열(Get-SheetLastCell)까지(앞쪽 빈 줄도 든다). 사용 영역(UsedRange)을 그대로 안
-       쓰는 까닭 — 서식 · 지운 칸이 시트 끝까지 끌려 있으면 사용 영역이 자료의 수천 배가 되어, 그 값을 받는 데 몇 분이 든다. 조회(시트).
+    <# 시트의 자료 범위(Get-SheetDataRange — A1 에서 값 · 수식이 든 마지막 칸까지 · 앞쪽 빈 줄도 든다)의 행 · 열 수와 주소. 조회(시트).
        내는 것: @{ Rows; Cols; Address } — 빈 시트는 Rows · Cols 가 0, 엑셀이 끝 칸을 못 준 시트는 $XL_EXTENT_UNREAD(못 셌다 — 목차가 「비었다」와
        가른다) #>
     param($Sheet)
-    try {
-        $last = Get-SheetLastCell $Sheet
-        $lastRow = [int]$last.Row; $lastCol = [int]$last.Col
-    } catch { return @{ Rows = $XL_EXTENT_UNREAD; Cols = $XL_EXTENT_UNREAD; Address = '' } }
-    $address = ''
-    if ($lastRow -gt 0 -and $lastCol -gt 0) { $address = $Sheet.Range($Sheet.Cells.Item(1, 1), $Sheet.Cells.Item($lastRow, $lastCol)).Address($false, $false) }
-    return @{ Rows = $lastRow; Cols = $lastCol; Address = $address }
+    try { $range = Get-SheetDataRange $Sheet } catch { return @{ Rows = $XL_EXTENT_UNREAD; Cols = $XL_EXTENT_UNREAD; Address = '' } }
+    if ($null -eq $range) { return @{ Rows = 0; Cols = 0; Address = '' } }
+    return @{ Rows = [int]$range.Rows.Count; Cols = [int]$range.Columns.Count; Address = [string]$range.Address($false, $false) }
 }
 
 function New-SheetWindow {
@@ -577,4 +572,150 @@ function ConvertTo-WindowPlan {
     $slices = @(foreach ($w in $Windows.Slices) { $one = & $shape $w; $one.sheet = $w.Name; $one })
     return ([ordered]@{ mode = $Windows.Mode; max_cells = $Windows.MaxCells; outline_rows = $XL_OUTLINE_ROWS; sheets = $sheets; slices = $slices } |
             ConvertTo-Json -Depth 6 -Compress)
+}
+
+function Measure-WordVisual {
+    <# 워드 문서의 글 밖 — 벗긴 패키지의 글(pandoc)에 못 담기는 그림 · 도형(차트는 글 안 그림 · 떠 있는 도형으로 세인다 — 그 글에서 표지 없이
+       빠진다). 표 · 수식 · 필드는 그 글에 든다. -Bounds(고른 쪽들의 자리 @{ Start; End })를 주면 그 쪽들의 것만 센다 #>
+    param($Doc, $Bounds = @())
+    $c = @{}
+    # ⚠ 빈 열을 if 식으로 넘기면 $null 이 오고 @($null) 은 한 칸이다 — 빈 칸을 걸러야 「안 골랐다」가 선다
+    $Bounds = @($Bounds | Where-Object { $_ })
+    if (-not $Bounds.Count) {
+        Add-Count $c 'images' { $Doc.InlineShapes.Count }
+        Add-Count $c 'shapes' { $Doc.Shapes.Count }
+        return $c
+    }
+    foreach ($bound in $Bounds) {
+        $range = $Doc.Range($bound.Start, $bound.End)
+        Add-Count $c 'images' { $range.InlineShapes.Count }
+        Add-Count $c 'shapes' { $range.ShapeRange.Count }
+    }
+    return $c
+}
+
+function Assert-SheetsExist {
+    <# 고른 시트 이름이 시트 목록(-Plan — 이름이 Name 인 칸들)에 다 있는지 보고, 없으면 있는 이름을 대며 던진다 — 고름이 비면 볼 것이 없다. 셈 #>
+    param($Plan, [string[]]$Sheets = @())
+    if (-not $Sheets.Count) { return }
+    $names = @($Plan | ForEach-Object { $_.Name })
+    $missing = @($Sheets | Where-Object { $names -notcontains $_ })
+    if ($missing.Count) { throw ($XL_NO_SUCH_SHEET -f ($missing -join ', '), ($names -join ', ')) }
+}
+
+function Measure-ExcelVisual {
+    <# 엑셀 통합문서의 글 밖 — -Sheets(고른 시트 이름)를 주면 그 시트들의 것만 센다(범위 고름이면 그 범위의 시트) #>
+    param($Book, [string[]]$Sheets = @())
+    $c = @{}
+    foreach ($sheet in $Book.Sheets) {
+        if (-not (Test-Picked -Picked $Sheets -Item ([string]$sheet.Name))) { continue }
+        $charts = 0; $pictures = 0; $shapes = 0
+        try { $charts = [int]$sheet.ChartObjects().Count } catch { }
+        try { $pictures = [int]$sheet.Pictures().Count } catch { }
+        try { $shapes = [int]$sheet.Shapes.Count } catch { }
+        # Shapes 는 차트 · 그림까지 든다 — 빼지 않으면 한 차트가 「차트」와 「도형」으로 두 번 선다
+        Add-Count $c 'shapes' { $shapes - $charts - $pictures }
+        Add-Count $c 'charts' { $charts }
+        Add-Count $c 'images' { $pictures }
+    }
+    Add-Count $c 'charts' { @($Book.Charts | Where-Object { Test-Picked -Picked $Sheets -Item ([string]$_.Name) }).Count }   # 시트째 차트 — 위 고리가 안 센다
+    return $c
+}
+
+function Invoke-ClipboardPass {
+    <# 클립보드 한 판 — 비우기 → 복사(-Copy) → 받기(-Take 의 답을 낸다) → 비우기. 못 비우면 복사 전에 던진다(남의 것을 제 것으로 받는다).
+       끝의 비우기는 늘 한다 — 복사한 문서 조각이 사람의 붙여넣기로 새지 않게. ⚠ 받은 것을 쉼표로 감싸 낸다 — 바이트 열을 그대로 내면
+       PowerShell 이 바이트마다 풀어 낸다. 클립보드 #>
+    param([scriptblock]$Copy, [scriptblock]$Take)
+    Initialize-Clipboard
+    if (-not [DrmClipboard]::Clear()) { throw $CLIP_CLEAR_FAILED }
+    try {
+        [void](& $Copy)
+        $taken = & $Take
+        if ($null -eq $taken) { return $null }
+        return , $taken
+    } finally { [void][DrmClipboard]::Clear() }
+}
+
+# ── 값 격자 → JSON 고리 — 벗기는 손의 칸 격자 · 이름 · 메모를 짓는 손에 넘긴다 ─────────────────
+# 칸 고리는 인라인 C# 이 돈다 — 파워셸 고리 · ConvertTo-Json 은 칸 수에 비례해 큰 시트에서 수십 초가 들고 C# 은 그 수십 분의 일이다. 형은
+# 처음 부를 때 한 번 짓는다(실을 때 짓지 않는다 — 안 부르는 판이 짓는 값을 안 치른다). 격자는 Formula · Value2 라 날짜 · 통화 꼴이 안
+# 온다(Value2 는 날짜 · 통화를 수로 준다)
+
+function Initialize-DataShaper {
+    <# 칸 격자의 고리를 도는 C# 형(DrmRead.DataShaper)을 짓는다 — 이미 있으면 안 짓는다(한 프로세스에서 여러 번 부르는 쪽이 있다).
+       형이 하는 일: 글 하나를 JSON 글로(Text) · 받은 값 2 차원 열을 행마다 한 줄인 JSON 열로(Rows) — 수는 수, 참거짓은 true/false, 정수는
+       오류 번호 표에 있으면 오류 이름, 빈 값은 null, 그 밖은 글. 형 짓기(이 프로세스 안) #>
+    if ('DrmRead.DataShaper' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.Globalization;
+using System.Text;
+namespace DrmRead {
+public static class DataShaper {
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    public static string Text(string s) {
+        var sb = new StringBuilder(s.Length + 2);
+        AppendText(sb, s);
+        return sb.ToString();
+    }
+
+    static void AppendText(StringBuilder sb, string s) {
+        sb.Append('"');
+        foreach (char c in s) {
+            switch (c) {
+                case '"': sb.Append("\\\""); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default:
+                    if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4", Inv));
+                    else sb.Append(c);
+                    break;
+            }
+        }
+        sb.Append('"');
+    }
+
+    static void AppendCell(StringBuilder sb, object x, int[] codes, string[] names) {
+        if (x == null) { sb.Append("null"); return; }
+        if (x is double) { sb.Append(((double)x).ToString("R", Inv)); return; }
+        if (x is bool) { sb.Append((bool)x ? "true" : "false"); return; }
+        if (x is int) {
+            int at = Array.IndexOf(codes, (int)x);
+            if (at >= 0) AppendText(sb, names[at]);
+            else sb.Append(((int)x).ToString(Inv));
+            return;
+        }
+        AppendText(sb, Convert.ToString(x, Inv));
+    }
+
+    public static string Rows(object[,] v, int[] codes, string[] names) {
+        int lo1 = v.GetLowerBound(0), lo2 = v.GetLowerBound(1), rows = v.GetLength(0), cols = v.GetLength(1);
+        var sb = new StringBuilder("[\n");
+        for (int r = 0; r < rows; r++) {
+            if (r > 0) sb.Append(",\n");
+            sb.Append('[');
+            for (int k = 0; k < cols; k++) {
+                if (k > 0) sb.Append(',');
+                AppendCell(sb, v[r + lo1, k + lo2], codes, names);
+            }
+            sb.Append(']');
+        }
+        return sb.Append("\n]").ToString();
+    }
+}
+}
+'@
+}
+
+function ConvertTo-JsonRows {
+    <# 받은 값 2 차원 열을 행마다 한 줄인 JSON 열 글로(DrmRead.DataShaper.Rows) — 오류 번호는 $XL_ERROR_TEXT 의 이름으로. 셈 #>
+    param($Grid)
+    Initialize-DataShaper
+    $codes = [int[]]@($XL_ERROR_TEXT.Keys)
+    $names = [string[]]@(foreach ($code in $codes) { $XL_ERROR_TEXT[$code] })
+    return [DrmRead.DataShaper]::Rows($Grid, $codes, $names)
 }

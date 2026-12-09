@@ -142,7 +142,9 @@ check — place --dry-run 이 바꿀 것이 없으면 0, 있으면 그 줄과 �
 출력 계약 — 한 줄에 하나: `CHANGE=<동사> <자리> <까닭>`(세 칸은 탭으로 가른다) · `WARN=<까닭>` · `ERROR=<까닭>` · 끝에
   `CHANGED=0|1`. 동사는 fill(층을 원본으로 채운다) · drop(원본에 없는 층 항목을 걷는다) · write · remove · backup ·
   record(기록 `placed.tsv` 만 고친다)이고, 자리는 `~/` 로 연 홈 기준 자리다(`/` 로 가르고, 폴더는 `/` 로 끝난다) — 배포
-  계획 화면이 그대로 싣는다. --dry-run · check 는 바꿀 줄을 같은 꼴로 낸다. CHANGED=1 은 CHANGE 줄이 하나라도 있을 때뿐이고,
+  계획 화면이 그대로 싣는다. 층의 항목을 채우거나 걷는 줄과 대상 자리에 놓는 줄은 까닭 끝에 ` · 항목 <이름> → 저장소 <자리>`
+  (그 대상의 항목마다 · `·` 로 잇는다)를 붙인다 — 홈 · 층에서 고친 줄을 어느 항목의 어느 저장소 자리로 옮길지가 표를 안 열고
+  선다. --dry-run · check 는 바꿀 줄을 같은 꼴로 낸다. CHANGED=1 은 CHANGE 줄이 하나라도 있을 때뿐이고,
   --dry-run 의 CHANGED 는 「바꿀 것이 있다」를 뜻한다. check 는 place --dry-run 과 같은 줄을 내고 종료 코드만 다르다.
 종료 — 0 됐다 · 1 ERROR 가 있었다(다른 대상은 계속 갔다). check 는 위의 0 · 1 · 2. 입력 핸들이 없는 자리(세션 훅이 부른
   배포)에서 불러도 sync · place · check 가 입력이 성한 자리와 같은 판정(종료 값 · CHANGE 줄)을 낸다 — 손이 띄우는 자식(git ·
@@ -972,6 +974,12 @@ def in_layer(layer, rest):
     return '%s%s/%s/%s' % (TILDE, HUB, layer, rest)
 
 
+def whose(items):
+    """항목들과 그 설정 저장소 자리를 사람에게 보이는 글로 — `항목 <이름> → 저장소 <자리>`. CHANGE 줄 까닭 끝에 붙어, 홈 · 층에서
+    고친 줄을 어느 항목의 어느 저장소 자리로 옮길지를 표를 안 열고 읽게 한다."""
+    return '항목 ' + ' · '.join('%s → 저장소 %s' % (i.name, ' + '.join(i.repos)) for i in items)
+
+
 def drop_strays(root, layer, table, out, dry):
     """층 뿌리에서 표에 없는 자리를 걷는다."""
     own = (TABLE, HAND) + ((SOURCE,) if layer == PERSONAL else ())
@@ -999,11 +1007,11 @@ def fill_items(root, layer, table, fills, out, dry):
                     continue
                 if not dry:
                     take_out(dest)
-                out.change('drop', shown, '원본에 이 항목이 없다')
+                out.change('drop', shown, '원본에 이 항목이 없다 · ' + whose([item]))
             elif cur is None or not same_files(cur, new):
                 if not dry:
                     swap_in(dest, item.path.endswith('/'), new)
-                out.change('fill', shown, '층에 없다' if cur is None else '원본과 다르다')
+                out.change('fill', shown, ('층에 없다' if cur is None else '원본과 다르다') + ' · ' + whose([item]))
         except Exception as e:  # noqa: BLE001 — 한 항목이 막혀도 나머지는 간다
             out.error('%s — 바꿔 끼우지 못했다 · 옛 항목을 그대로 둔다 (%s: %s)' % (shown, type(e).__name__, e))
 
@@ -1143,6 +1151,10 @@ class Run:
         self.gone = set()       # 이번 판에 지웠거나 옮긴 자리(홈 기준) — --dry-run 도 세어, 뒤 판정이 바뀐 뒤의 홈을 본다
         self.keeps = []         # keep 자리(홈 기준 · 끝 / 없이 · fold 로)
         self.retire = None      # 원본이 사라진 개인 층 — (층 뿌리, 기록의 자리). layer_views 가 세우고 place 가 끝에 옮긴다
+        self.whose = ''         # 지금 놓는 대상 자리의 항목과 저장소 자리(whose) — place 가 대상마다 세우고, CHANGE 줄 까닭 끝에 붙는다
+
+    def change(self, verb, where, why):
+        self.out.change(verb, where, '%s · %s' % (why, self.whose) if self.whose else why)
 
     def gone_at(self, rel):
         parts = rel.rstrip('/').split('/')
@@ -1213,7 +1225,7 @@ class Run:
                 shutil.copy2(str(p), str(dest))
         if moved:
             self.gone.add(self.rel(p))
-        self.out.change('backup', shown, why)
+        self.change('backup', shown, why)
 
     def drop_empty_backup(self, p):
         """p 를 옮기려다 막힌 뒤 — 그 백업 자리에 지은 빈 폴더를 위로 걷는다. 이번 판의 백업 자리와 백업 폴더도 비면 걷는다."""
@@ -1233,13 +1245,13 @@ class Run:
     def write(self, p, data, why):
         if not self.dry:
             write_atomic(p, data)
-        self.out.change('write', TILDE + self.rel(p), why)
+        self.change('write', TILDE + self.rel(p), why)
 
     def remove(self, p, why):
         if not self.dry:
             p.unlink()
         self.gone.add(self.rel(p))
-        self.out.change('remove', TILDE + self.rel(p), why)
+        self.change('remove', TILDE + self.rel(p), why)
 
     def remove_dir(self, p, why):
         """빈 폴더(__pycache__ 만 남은 것도)를 걷는다 — 다른 것이 남았으면 os.rmdir 이 막는다."""
@@ -1251,7 +1263,7 @@ class Run:
                     shutil.rmtree(str(q))
             os.rmdir(str(p))
         self.gone.add(self.rel(p))
-        self.out.change('remove', TILDE + self.rel(p) + '/', why)
+        self.change('remove', TILDE + self.rel(p) + '/', why)
 
     def record(self, key, digest, why):
         if digest is None:
@@ -1259,7 +1271,7 @@ class Run:
         else:
             self.ledger[key] = digest
         if why:
-            self.out.change('record', TILDE + key, why)
+            self.change('record', TILDE + key, why)
 
     def save(self):
         if self.dry or self.ledger == self.ledger_was:
@@ -1611,7 +1623,7 @@ def rewrite_settings(run, path, shown, want, shells, bodies):
     if not run.dry:
         write_atomic(path, data)
     for verb, shell, ev in collections.OrderedDict.fromkeys(notes):
-        run.out.change('write', shown, '훅 등록을 %s — %s · %s' % (verb, shell, ev))
+        run.change('write', shown, '훅 등록을 %s — %s · %s' % (verb, shell, ev))
 
 
 def place_hooks(run, path, item, got, layers):
@@ -2099,10 +2111,13 @@ def place(run, table, views, conds, offsite=False):
             ledgers[x] = read_names(run.at(x))
     desired, whole, link_dirs, fresh_dirs, placing = set(), set(), {}, set(), {}
     for target, routes in table.groups.items():
+        run.whose = whose([table.items[n] for n in dict.fromkeys(r.item for r in routes)])
         try:
             place_target(run, table, views, routes, (lit, chosen, each_won, offsite), (desired, whole, link_dirs, fresh_dirs, placing))
         except Exception as e:  # noqa: BLE001 — 한 자리가 막혀도 나머지는 간다
             run.out.error('%s — %s: %s' % (target, type(e).__name__, e))
+        finally:
+            run.whose = ''
     tops = sorted(set(run.rel(run.at(r.target)) + '/' for r in table.routes if r.form in FOLDER_FORMS))
     sweep_ledger(run, desired, whole, link_dirs, fresh_dirs, tops)
     on = set(r.target for r in table.routes if lit(r))

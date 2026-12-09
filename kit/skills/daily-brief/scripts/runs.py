@@ -30,8 +30,7 @@ import store as S  # noqa: E402
 from brief_files import is_window  # noqa: E402
 from brief_tasks import Task, tasks_of  # noqa: E402
 from task_kinds import VIA_RUN, read_only  # noqa: E402
-# RUNS_FILE 은 여기서 안 쓰지만 이 모듈의 이름으로도 선다 — 검사가 `runs.RUNS_FILE` 으로 기록 파일을 짚는다
-from records import (ENDED, RUNNING, RUNS_FILE, RUNS_KEEP_DAYS, STARTING, Unreadable, live, read_runs, task_outcome,  # noqa: E402,F401
+from records import (ENDED, RUNNING, RUNS_KEEP_DAYS, STARTING, Unreadable, live, read_runs, task_outcome,  # noqa: E402
                      write_runs)
 
 TASKS_NAME = ".daily-brief-handed-{ms}.json"   # 실행에 줄 맡긴 일 파일 — 사용자 폴더에 잠깐 두고 맡긴 뒤 지운다(실행이 제 자리에 베낀다)

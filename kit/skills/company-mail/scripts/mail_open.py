@@ -19,21 +19,14 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import pathlib
 import re
-import sys
 from typing import NamedTuple
 
-HERE = pathlib.Path(__file__).resolve().parent
-EP_LOGIN_SCRIPTS = HERE.parents[1] / "ep-login" / "scripts"   # 형제 스킬 — 스킬 홈에 나란히 깔린다
-for _where in (HERE, EP_LOGIN_SCRIPTS):
-    if str(_where) not in sys.path:
-        sys.path.insert(0, str(_where))             # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
-import ep_command  # noqa: E402 — 자리를 넣은 뒤에 싣는다
-import ep_session  # noqa: E402
-import mail_kept  # noqa: E402
-from mail_stop import SESSION_CUT_WHY, Stop, from_ep  # noqa: E402
-from mail_token import token  # noqa: E402
+import ep_command
+import ep_session
+import mail_kept
+from mail_stop import SESSION_CUT_WHY, Stop, from_ep
+from mail_token import token
 
 SESSION_UNREAD = "세션 파일을 못 읽었다({session}: {why})."   # 세션 파일이 없거나 꼴이 틀린 판의 사실 — 걸음(ep-login)은 종료 값 3 의 걸음이 붙인다
 URL_UNKNOWN = "메일함 주소를 세션으로 못 받았다({why}) — --url 이나 MAILBOX_URL 로 준다"   # 서버 첫 화면이 메일함을 안 댄 판의 말
@@ -97,21 +90,18 @@ def mailbox_hand(url: str, session, inbox):
 
 @contextlib.contextmanager
 def stops_from_mail(inbox, *, failed: str = MAILBOX_FAILED):
-    """그 안에서 난 세션 손 · 메일함 손의 예외를 멈춤으로 옮긴다 — 세션 손이 못 섰으면(``ep_session.NoSession``) ``no_session``, 메일함
+    """그 안에서 난 세션 손 · 메일함 손의 예외를 멈춤으로 옮긴다 — 세션 손이 못 섰으면(``ep_session.NoSession``) ``ep_command.no_session`` 의 멈춤, 메일함
     손의 오류면 ``mailbox_stop``. ``failed`` 는 메일함이 답을 안 준 판의 말 꼴(``{why}`` 자리)이다. 이 스킬의 명령 한 판과 형제 스킬
     company-directory 의 찾기 한 판이 이 한 자리로 옮긴다 — 같은 사실은 두 스킬에서 같은 말이다."""
     try:
         yield
     except ep_session.NoSession as exc:
-        raise no_session(exc.got) from exc
+        raise from_ep(ep_command.no_session(exc.got)) from exc
     except inbox.MailboxError as exc:
         raise mailbox_stop(exc, inbox, failed=failed) from exc
 
 
-def no_session(got) -> Stop:
-    """세션 손이 못 선 까닭(``ep_session.NoSession`` 의 ``got``)을 이 명령의 멈춤으로 — 종료 값과 말은 사내 앱 명령의 한 자리(형제 스킬
-    ep-login 의 ``ep_command.no_session``)가 든다."""
-    return from_ep(ep_command.no_session(got))
+
 
 
 def mailbox_stop(exc, inbox, session="", *, failed: str = MAILBOX_FAILED) -> Stop:

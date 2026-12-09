@@ -30,10 +30,10 @@ from brief_cards import WAIT_ME, WAIT_THEM, card_head, item_key, item_title  # n
 from brief_inline import OVER, UNID_HEX, approvals_in, plain  # noqa: E402
 from brief_people import people_in  # noqa: E402
 from brief_sections import (DONE_SECTION, LEAVES, NOTICE_HEAD, RECORD_SECTIONS, is_asks, is_empty_done, is_meetings, names_section,  # noqa: E402
-                            report_items, section_kind)
+                            section_kind)
 from brief_leaves import CELL_SEP, DAYS_HEAD, OFF  # noqa: E402
-from brief_tasks import (ROW_BAD, ROW_BAD_PUT, ROW_PUT, ROW_RUN, ROW_TALK, ROW_TALK_TOP, ROW_UNKEYED, TOP_MARK, Task,  # noqa: E402
-                         asks_time, card_shaped, dated_card, row_shape, take_card)
+from brief_tasks import (ROW_BAD, ROW_PUT, ROW_RUN, ROW_TALK, ROW_TALK_TOP, ROW_UNKEYED, TOP_MARK, Task,  # noqa: E402
+                         asks_time, card_shaped, dated_card, report_rows, row_shape, take_card)
 from brief_text import BULLET, DASH, Block, Item, Report  # noqa: E402
 from task_kinds import TEAMS, VIA_TALK  # noqa: E402
 
@@ -43,7 +43,6 @@ SCRIPT = TEMPLATE.with_name("report.js")      # 창의 하나뿐인 스크립트
 ASK_MAX = 1000                                 # 칸이 받는 글자 수 — 두 번 인코딩한 주소가 Windows 명령 줄 한도의 절반 남짓에 든다
 ASK_OFF = "이 창은 메일 비서의 Edge 밖에서 열려 여기서는 부탁하실 수 없습니다 — 대화에서 말씀해 주세요."
 ASK_HINT = "누르시면 VS Code 에 새 대화가 열리고 이 말이 입력 칸에 채워집니다 — 아직 보내지 않은 상태라, 확인하시고 Enter 를 누르시면 비서가 시작합니다."
-PUT_BAD = "넣을 값의 꼴이 틀려 이 창에서는 넣을 수 없습니다 — 대화에서 「그 약속 넣어 줘」 하시면 넣습니다"
 PUT_NOKEY = "이 창에서는 넣지 않습니다 — 까닭은 위 카드에 적었습니다"
 
 TOP_TAG = "· 창 맨 위에 추천으로 올린 일"
@@ -91,10 +90,9 @@ class Ink:
     bad_approvals: int = 0          # 결재 문서 id 의 꼴이 아닌 approval: 표시
     boxes: int = 0
     keyed: set = field(default_factory=set)         # 단추를 단 일 열쇠 — 창의 표시는 열쇠마다 하나라 한 열쇠에 단추는 한 벌이다
-    bad_puts: int = 0               # 「넣을 일정」 칸의 꼴이 틀려 단추를 못 단 카드
     bad_tasks: list = field(default_factory=list)   # 꼴이 틀린 맡길 일의 칸 — 그 글 그대로(끝 줄 앞에서 경고한다)
     tasks: list = field(default_factory=list)       # 선 「바로 할 일」 — (Task, 카드의 닻)
-    item_tasks: dict = field(default_factory=dict)  # 줄마다 미리 가른 맡길 일 — {id(줄): [Task]}(`take_card`)
+    rows: dict = field(default_factory=dict)        # 줄마다 미리 가른 것 — {id(줄): (맡길 일, 앞의 점, 끝의 칸, 시각 없는 모임인가)}(`report_rows`)
     top_id: str | None = None                       # 창 머리의 칸에 미리 세울 「대화로 할 일」의 번호
     ready: bool = False                             # 이 PC 에 VS Code 의 Claude Code 가 있나 — 없으면 「대화로 열기」를 안 세운다
     tops: int = 0                                   # 추천 표가 붙은 「대화로 할 일」의 수 — 둘 넘으면 아무것도 안 올리고 경고한다
@@ -187,11 +185,9 @@ def todo_block(tasks: list[Task], ink: Ink, anchor: str, top_id: str | None, rea
 
 
 def note_row(ink: Ink, t: Task, shape: str, anchor: str) -> None:
-    """할 일 줄 하나를 그 꼴대로 센다 — 꼴이 틀린 「넣을 일정」은 수로, 꼴이 틀린 다른 칸은 그 글 그대로(끝 줄 앞에서 경고한다), 누를 수 있는 일은
-    창 곁의 손이 받을 일로(그 줄의 닻과 함께)."""
-    if shape == ROW_BAD_PUT:
-        ink.bad_puts += 1
-    elif shape == ROW_BAD:
+    """할 일 줄 하나를 그 꼴대로 센다 — 꼴이 틀린 칸은 그 글 그대로(끝 줄 앞에서 경고한다), 누를 수 있는 일은 창 곁의 손이 받을 일로(그 줄의
+    닻과 함께)."""
+    if shape == ROW_BAD:
         ink.bad_tasks.append(f"{t.field}: {t.written}")
     elif shape in (ROW_PUT, ROW_RUN):
         ink.tasks.append((t, anchor))
@@ -204,8 +200,8 @@ def inert_row(label: str, text: str, said: str) -> str:
 
 
 def bad_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
-    """꼴이 틀린 칸의 줄 — 칸 이름 · 적힌 글 그대로 · 맡길 수 없다는 말(옛 「넣을 일정」 칸이면 그 칸의 말)."""
-    return inert_row(t.field, t.written, PUT_BAD if shape == ROW_BAD_PUT else TASK_BAD)
+    """꼴이 틀린 칸의 줄 — 칸 이름 · 적힌 글 그대로 · 맡길 수 없다는 말."""
+    return inert_row(t.field, t.written, TASK_BAD)
 
 
 def talk_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
@@ -240,7 +236,7 @@ def task_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
 
 
 # 할 일 줄의 꼴마다 그 줄을 짓는 조각 — 꼴은 `brief_tasks.row_shape` 가 가른다
-ROW_WORDS = {ROW_BAD_PUT: bad_row, ROW_BAD: bad_row, ROW_TALK: talk_row, ROW_TALK_TOP: talk_row, ROW_UNKEYED: unkeyed_row,
+ROW_WORDS = {ROW_BAD: bad_row, ROW_TALK: talk_row, ROW_TALK_TOP: talk_row, ROW_UNKEYED: unkeyed_row,
              ROW_PUT: task_row, ROW_RUN: task_row}
 
 
@@ -315,9 +311,8 @@ def fact_value(ink: Ink, value: str, bad: bool) -> str:
 
 def render_item(it: Item, ink: Ink, tick: str = TICK_NONE) -> tuple[str, str]:
     """줄 하나 — (무리, HTML). 무리는 card(점이 딸린 줄 · 맡길 일이 든 줄) · row. `tick` 이 있으면 메일 번호가 든 줄에 「끝났음」 상자를 단다.
-    맡길 일은 미리 가른 것(`Ink.item_tasks`)을 쓴다 — 창 곁의 손이 같은 글에서 내는 번호와 같다."""
-    _, points, facts, no_time = take_card(it)
-    tasks = ink.item_tasks.get(id(it), [])
+    줄의 가름은 미리 가른 것(`Ink.rows`)을 쓴다 — 맡길 일의 번호가 창 곁의 손이 같은 글에서 내는 번호와 같다."""
+    tasks, points, facts, no_time = ink.rows.get(id(it)) or ([], *take_card(it)[1:])
     box = tick_box(it, ink, tick) if tick else ""
     anchor, bad = note_waits(it, ink, facts) if tick == TICK_TODO else ("", set())
     if tasks and not anchor:
@@ -434,7 +429,7 @@ def render_blocks(blocks: list[Block], ink: Ink, sid: str, toc: list[str], head:
             summary.clear()
 
     for b in blocks:
-        if tick == TICK_ASK and b.kind in ("para", "sub") and plain(" ".join(b.lines)).strip().startswith(NOTICE_HEAD):
+        if tick == TICK_ASK and b.kind in ("para", "sub") and names_section(" ".join(b.lines), NOTICE_HEAD):
             tick = TICK_NONE                       # 여쭐 것 안의 「알려 드립니다」 뒤는 물음이 아니라 알림이다
         if b.kind == "para":
             words = ink.inline(" ".join(b.lines))
@@ -589,7 +584,7 @@ def times_part(times: list[str] | None) -> str:
     """메뉴의 「보고 시각」 칸 — 걸린 시각 칩(빼기) · 더할 시각 · 「이대로 바꾸기」와 한 줄 설명. 고르는 칸은 처음엔 숨는다. 안 걸렸으면 그렇다는 한 줄."""
     if times is None:
         return menu_item("times", "보고 시각", TIMES_NONE_VAL, f'<p class="pref-none" id="times-none">{TIMES_OFF}.</p>')
-    chips = "".join(f'<span class="chip" data-time="{t}">{t}<button type="button" class="chip-x" data-drop="{t}" hidden '
+    chips = "".join(f'<span class="chip">{t}<button type="button" class="chip-x" hidden '
                     f'aria-label="{t} {TIME_DROP}">{TIME_DROP}</button></span>' for t in times)
     return menu_item("times", "보고 시각", " · ".join(times),
                      f'<div class="chips" id="times" data-times="{" ".join(times)}">{chips}'
@@ -697,7 +692,8 @@ def build(rep: Report, ink: Ink, now: dt.datetime, state: dict, prefs: P.Prefs, 
     「보고 맞추기」와 틀 채우기. `state` 는 창이 보이는 지금 모습(`state.state_of` — 메뉴가 보인다), `prefs` 는 보고 맞춤, `ready` 는 이 PC 에 VS Code 의 Claude Code 가 있나(`asks.ready`)
     — 그리기는 사용자 폴더 · 이 PC 를 읽지 않는다."""
     ink.ready = ready
-    top = sort_tasks(rep, ink)
+    ink.rows = {id(it): rest for it, *rest in report_rows(rep)}   # 창 곁의 손이 같은 글에서 내는 일 번호와 같게 — 한 고리
+    top = pick_top(ink)
     toc: list[str] = []
     hero, head_lines = head_part(rep, ink, now, toc)
     sections, records_at, body_lines = section_parts(rep, ink, toc, now.date())
@@ -708,15 +704,10 @@ def build(rep: Report, ink: Ink, now: dt.datetime, state: dict, prefs: P.Prefs, 
     return filled(rep.title or "", ink, toc, menu_panel(state, ink), hero, sections), len(sections) - 2, head_lines + body_lines
 
 
-def sort_tasks(rep: Report, ink: Ink) -> Task | None:
-    """맡길 일을 줄마다 미리 가르고(창 곁의 손이 같은 글에서 내는 번호와 같게 — `tasks_of`) 창 머리에 올릴 추천을 고른다 — `ink` 에 적고 그
-    추천을 낸다. 추천은 보고 하나에 하나 — 둘 넘게 적혔으면 아무것도 안 올리고(끝 줄 앞에서 경고한다) None."""
-    seen: dict[str, int] = {}
-    for it in report_items(rep):
-        got = take_card(it, seen)[0]
-        if got:
-            ink.item_tasks[id(it)] = got
-    tops = [t for ts in ink.item_tasks.values() for t in ts if t.row.via == VIA_TALK and t.top]
+def pick_top(ink: Ink) -> Task | None:
+    """미리 가른 줄(`Ink.rows`)에서 창 머리에 올릴 추천을 고른다 — `ink` 에 적고 그 추천을 낸다. 추천은 보고 하나에 하나 — 둘 넘게 적혔으면
+    아무것도 안 올리고(끝 줄 앞에서 경고한다) None."""
+    tops = [t for tasks, *_ in ink.rows.values() for t in tasks if t.row.via == VIA_TALK and t.top]
     top = tops[0] if len(tops) == 1 else None
     ink.top_id, ink.tops = (top.id if top else None), len(tops)
     return top

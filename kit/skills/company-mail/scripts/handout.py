@@ -4,7 +4,8 @@
 빼거나 꼴(받는 것 · 내는 것)을 바꾸면 그 이름을 싣는 스킬을 같은 판에 고친다. 명령(``mail.py`` 의 하위 명령과 그 답)은 이름이 아니라
 명령으로 내준다 — 그 꼴은 ``mail.py --help`` 가 든다. 스킬이 아닌 앱이 이 폴더를 싣는 꼴은 ``README.md`` 「앱에서 쓰기」 가 든다.
 
-``Mailbox.<메서드>`` 는 열린 메일함 손(``mail_open.open_mailbox`` 가 낸 ``Opened`` 의 ``box``)에서 부르는 메서드다. ``Opened`` 의 칸
+``Mailbox.<메서드>`` 는 열린 메일함 손(``mail_open.open_mailbox`` 가 낸 ``Opened`` 의 ``box``)에서 부르는 메서드다 — 메서드의 몸은 곁의
+손 모듈(``inbox_*.py``)에 살아도 ``inbox.Mailbox`` 가 섞어 내므로 그 모듈을 바로 싣지 않는다. ``Opened`` 의 칸
 (``url`` · ``box``)도 약속이다. 내준 함수는 인자 묶음이 아니라 값을 받는다 — 칸 이름으로 맺은 약속은 기본값 탓에 어긋나도 조용하다. ``OrgChart`` · ``Dept`` ·
 ``DirectoryPerson`` 은 내준 함수(``load_org`` · ``cached_org`` · ``address_people`` · ``Mailbox.find_people`` …)가 내는 답의 꼴이라 그 칸과
 메서드가 약속이다 — ``find_mail`` 이 내는 목록 줄(``inbox.Entry``)과 ``Mailbox.sent_people`` · ``received_together`` 가 내는 받는 사람
@@ -21,12 +22,12 @@ HANDED_OUT = {
                        "group_lists", "one_group", "person_line", "split_kind"),
     "inbox.py": ("DEPT_TYPE", "Dept", "DirectoryPerson", "ECM_ATTACHMENT", "EMAIL_TYPE", "MailboxConfigError",
                  "MailboxError", "ORG_TREE_TYPE", "ORG_WORKERS", "OrgChart", "SessionExpired", "directory_query", "ecm_note_key", "is_notes_name",
-                 "level_at_least", "squash",
+                 "level_at_least",
                  "Mailbox.find_exact", "Mailbox.find_people", "Mailbox.group_members", "Mailbox.list", "Mailbox.list_sent",
                  "Mailbox.org_children", "Mailbox.sent_people"),
     "visible.py": ("TABLE_SEP", "body", "invisible"),
     "attachments.py": ("UNSAFE_NAME", "file_names", "keep"),
-    "body_images.py": ("MAX_IMAGES", "Refused", "refusing", "save"),
+    "body_images.py": ("MAX_IMAGES", "refusing", "save"),
     "mailer.py": ("MailConfigError", "MailError", "MailRefused", "send"),
     "draft_send.js": ("rebody",),
 }

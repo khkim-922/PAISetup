@@ -5,8 +5,7 @@ description: "표 · 숫자를 놓고 SQL 을 짜거나, 처음 보는 표의 �
 
 # 데이터 분석은 공식 data 안내를 따르고, 데이터는 회사 손에서 받는다
 
-`upstream/` 은 Anthropic 공식 data 플러그인의 스킬과 finance 플러그인의 variance-analysis 를 상류 한 판 그대로 든다(`SKILL.md` 만
-`GUIDE.md` 로 이름을 바꿨다). 순간에 맞는
+`upstream/` 은 Anthropic 공식 data 플러그인의 스킬과 finance 플러그인의 variance-analysis 를 상류 한 판 그대로 든다. 순간에 맞는
 안내를 열어 그대로 따른다 — 안내의 상대 경로는 그 안내가 든 폴더에서 읽는다.
 
 | 지금 하려는 것 | 열 안내(`upstream/skills/…`) |
@@ -23,11 +22,11 @@ description: "표 · 숫자를 놓고 SQL 을 짜거나, 처음 보는 표의 �
 
 ## 데이터는 회사 손에서 받는다
 
-안내가 「연결된 data warehouse」에 묻는 자리는 아래 손이 맡는다. 그 손의 스킬이 든 차례(원장 고르기 · 받기 전 어림 · 세션)를 먼저 따른다.
+안내가 「연결된 data warehouse」에 묻는 자리는 아래 손이 맡는다. 그 손의 스킬이 든 차례를 먼저 따른다.
 
 - SAP 의 손익 · 원가 · 구매 · 재고 · 판매 숫자 — 스킬 bi-matrix-data(계획 · 목표처럼 문서에 든 숫자를 원장에 넣어 견주는 것도 그 스킬)
 - 내화물 MES 의 실적 · 재고 — 스킬 refractory-mes-data
-- 문서함(ECM)의 엑셀 · 문서 — 스킬 company-ecm 의 `read <열쇠>` — 엑셀 · 워드는 글 곁에 남기는 평문 파일(`.xlsx` · `.docx`)을 읽는다
+- 문서함(ECM)의 엑셀 · 문서 — 스킬 company-ecm 의 `read <열쇠>`
 - 그 밖에 이 PC 에 있는 CSV · 엑셀 — pandas 로 읽는다
 
 ## 우리 자리에서 다르게 하는 것

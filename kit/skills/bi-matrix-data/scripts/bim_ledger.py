@@ -26,11 +26,18 @@ import os
 import pathlib
 import re
 import sqlite3
+import sys
 import time
+from datetime import date
+
+EP_LOGIN_SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "ep-login" / "scripts"   # 형제 스킬 — 데이터 뿌리의 규칙을 내준다
+if str(EP_LOGIN_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(EP_LOGIN_SCRIPTS))
+from data_root import data_home  # noqa: E402
 
 LEDGER_ENV = "BIM_LEDGER"   # 원장 파일의 자리를 바꾸는 환경값 — 검사가 임시 자리를 세운다
-DATA_ROOT_ENV = "PAISETUP_DATA_ROOT"   # 설치기가 심는 사용자 데이터 뿌리 — 있으면 원장과 곁 자리 넷이 그 아래로 모인다
-LEDGER_DIR = "bi-matrix"               # 데이터 뿌리 아래 원장 폴더 이름(%LOCALAPPDATA% 아래 폴더와 같은 이름)
+LEDGER_DIR = "bi-matrix"    # 원장 폴더 이름 — 데이터 뿌리 아래 · %LOCALAPPDATA% 아래가 같다. 데이터 뿌리가 있으면 원장과 곁 자리 넷이 그 아래로 모인다
+LEDGER_FILE = "ledger.sqlite"
 MONTHS = "_months"
 PACES = "_paces"
 PACE_MONTHS = 6           # 받는 시간을 적는 판의 달 수 끝 — 이보다 적게 받은 판은 보고서를 열고 열을 묻는 몫이 커 달 수로 못 늘려 잰다
@@ -54,10 +61,8 @@ def ledger_path() -> pathlib.Path:
     ``%LOCALAPPDATA%\\bi-matrix\\ledger.sqlite``. 사람이 더한 원장 정의도 이 곁에 산다."""
     if os.environ.get(LEDGER_ENV):
         return pathlib.Path(os.environ[LEDGER_ENV])
-    root = os.environ.get(DATA_ROOT_ENV, "").strip()
-    if root:
-        return pathlib.Path(root) / LEDGER_DIR / "ledger.sqlite"
-    return pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home()) / LEDGER_DIR / "ledger.sqlite"
+    local = pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home()) / LEDGER_DIR
+    return data_home(LEDGER_DIR, local) / LEDGER_FILE
 
 
 class BadLedger(Exception):
@@ -165,6 +170,11 @@ def text_columns(conn: sqlite3.Connection) -> set[str]:
     return {r[1] for n in names for r in conn.execute(f"PRAGMA table_info({quoted(n)})") if r[1] != "_month" and r[2] == "TEXT"}
 
 
+def pace(conn: sqlite3.Connection, ledger: str) -> tuple[int, float] | None:
+    """그 원장을 가장 나중에 여러 달 한 번에 받은 판의 (달 수, 초) — 잰 판이 없으면 None."""
+    return conn.execute(f"SELECT months, seconds FROM {PACES} WHERE ledger = ?", (ledger,)).fetchone()
+
+
 def months(conn: sqlite3.Connection, ledger: str | None = None) -> list[dict]:
     """받아 둔 달 — 원장 · 달 차례로. 원장을 안 주면 전부."""
     sql = f"SELECT ledger, month, rows, fetched_at FROM {MONTHS}" + (" WHERE ledger = ?" if ledger else "") + " ORDER BY ledger, month"
@@ -223,6 +233,16 @@ def shift(month: str, by: int) -> str:
     """``YYYYMM`` 에서 ``by`` 달 옮긴 ``YYYYMM``."""
     n = int(month[:4]) * 12 + int(month[4:]) - 1 + by
     return f"{n // 12:04d}{n % 12 + 1:02d}"
+
+
+def first_day(month: str) -> date:
+    """``YYYYMM`` 의 첫날."""
+    return date(int(month[:4]), int(month[4:]), 1)
+
+
+def dashed(month: str) -> str:
+    """``YYYYMM`` → 사람이 읽는 ``YYYY-MM``."""
+    return f"{month[:4]}-{month[4:]}"
 
 
 def _spans(path: pathlib.Path, sql: str) -> dict[str, tuple[list[str], set]]:

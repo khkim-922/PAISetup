@@ -4,6 +4,8 @@
   "ecm": "http://swpecm.posco.net:7091/ECM",
   "ecm_main_page": "/jsp/main/ecmMain.jsp",
   "sso_pages": "http://swpsso.posco.net/idms/U61/jsp",
+  "adfs_host": "adfs.m365.posco.net",
+  "domain": "posco.net",
   "edge_port": 9222,
   "eye_start_s": 90,
   "eye_look_s": 15

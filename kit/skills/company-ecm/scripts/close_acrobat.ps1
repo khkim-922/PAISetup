@@ -16,7 +16,7 @@
     받기 전에 없던 탭 하나가 앞에 서거나 Reader 가 새로 떠 탭이 서는 순간을 이번 파일의 탭으로 받는다 — 앞 탭이 바뀐 것만 보면 사람이 그
     사이 누른 제 탭을 이번 파일로 받는다. ``-Before`` 가 없으면 앞 제목이 파일 이름이 될 때만 받는다.
 
-    ``-Names`` 는 모델이 연 탭들(장부 — 「|」로 잇는다)이고, ``-Instance`` 는 그 장부가 묶인 Reader 인스턴스(PID 와 시작 시각의
+    ``-Names`` 는 모델이 연 탭들(장부 — close.json 의 ``name_sep`` 로 잇는다)이고, ``-Instance`` 는 그 장부가 묶인 Reader 인스턴스(PID 와 시작 시각의
     FILETIME)다. 떠 있는 Reader 가 그 인스턴스가 아니면 장부는 버리고 이번 탭만 모델 것으로 센다 — 장부는 부르는 쪽(ecm.py)이 들고, 이
     손은 받고 낼 뿐이다. ``-ProcessNames`` 는 찾을 프로세스 이름(쉼표로 잇는다) — 검사가 가짜 Reader 이름을 줄 때만 바꾼다.
 
@@ -24,9 +24,9 @@
     Reader 를 못 찾았으면 -1)에 ``title``(이번 탭으로 받은 제목 — 못 받았으면 빈 글자) · ``closed_names``(이번에 닫은 탭) ·
     ``left_names``(못 닫아 장부에 남길 탭) · ``counted``(닫은 탭마다 탭 수를 세어 닫혔나를 봤나 — 거짓이면 탭 수를 못 세 키 하나로 닫은 것으로 쳤다) ·
     ``responding``(끝에 Reader 가 메시지에 답했나 — 꺼졌거나 못 찾았으면 참) · ``pid`` · ``started``(지금 Reader 인스턴스 — 없으면 0) · ``instance``(그 둘의 열쇠
-    「PID:시작 시각」 — 장부가 그대로 받아 다음 ``-Instance`` 로 준다)를 더한다. 종료 값 0 이번 탭을 닫았다 · 2 시한 안에 Reader 나 그
-    탭이 안 떴다 · 3 사람의 탭이 앞이라 이번 탭을 못 닫았다 · 1 닫다가 실패했다(앞의 말 한 줄 뒤에 그때까지의 JSON 을 낸다 — Reader 가
-    응답하지 않았으면 그 말에 「응답하지 않」이 든다).
+    「PID:시작 시각」 — 장부가 그대로 받아 다음 ``-Instance`` 로 준다)를 더한다. 종료 값은 곁의 close.json 의 ``exit`` 가 든다 — closed
+    이번 탭을 닫았다 · not-found 시한 안에 Reader 나 그 탭이 안 떴다 · not-front 사람의 탭이 앞이라 이번 탭을 못 닫았다. 1 은 닫다가
+    실패했다(앞의 말 한 줄 뒤에 그때까지의 JSON 을 낸다 — Reader 가 응답하지 않았으면 그 말에 「응답하지 않」이 든다).
 
     Reader 는 문서 목록 COM · 받아 주는 DDE · 탭의 UI Automation 이 없어 앞 탭만 다룬다 — 창 제목 「<앞 탭 제목> - Adobe …」로 앞 탭을
     읽고, 창을 앞에 세워 Ctrl+W 로 그 탭 하나씩 닫는다(받은 파일은 읽기 전용이라 저장을 안 묻는다). 닫혔나는 탭 수(``AVPageView`` 의
@@ -53,7 +53,11 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $TITLE_TAIL = ' - Adobe '                      # 창 제목 「<문서 이름> - Adobe Acrobat …」의 이음매
-$NAME_SEP = '|'                                # -Names · -Before 를 가르는 글자 — 위 머리말의 부르는 꼴이 원본이고 부르는 쪽이 따른다
+# 종료 값(창의 상태 → 값)과 -Names · -Before 를 가르는 글자는 곁의 값 파일 close.json 이 든다 — 부르는 쪽(ecm.py)이 같은 파일에서 읽는다.
+# 못 읽으면 던진다(깨진 설치)
+$CLOSE = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'close.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+$CLOSE_EXIT, $NAME_SEP = $CLOSE.exit, $CLOSE.name_sep
+Remove-Variable CLOSE
 $VIEW_SEP = "`t"                               # 탭 하나 안에서 제목과 탭 자리를 가르는 글자 — 창 제목에 안 든다
 $NO_READER = '0:0'                             # Reader 가 없을 때 내는 인스턴스 열쇠 — 실제 인스턴스 열쇠와 안 겹친다
 $POLL_MS = 500
@@ -333,7 +337,7 @@ $title = if ($front) { $front.Title } else { '' }
 $this = if ($front) { Get-TabId $front } else { $name }   # 탭을 못 받았으면 파일 이름을 장부에 남긴다 — 그 이름이 앞에 서면 다음 닫기가 닫는다
 $owned = Select-OwnedTabs $key ($Names -split [regex]::Escape($NAME_SEP)) $Instance $this $name
 $closed = New-Object 'System.Collections.Generic.List[string]'
-if (-not $reader) { Write-Result $false $false $false -1 $title $closed $owned $key $null; exit 2 }
+if (-not $reader) { Write-Result $false $false $false -1 $title $closed $owned $key $null; exit $CLOSE_EXIT.'not-found' }
 try {
     Close-OwnedTabs $reader $owned $closed
 } catch {
@@ -344,6 +348,6 @@ try {
 $left = Get-LeftTabs $reader
 $quit = Stop-EmptyReader $reader ($closed -contains $this)
 Write-Result $true ($closed -contains $this) $quit $left $title $closed $owned $key $reader
-if ($closed -contains $this) { exit 0 }
-if ($left) { exit 3 }
-exit 2
+if ($closed -contains $this) { exit $CLOSE_EXIT.closed }
+if ($left) { exit $CLOSE_EXIT.'not-front' }
+exit $CLOSE_EXIT.'not-found'

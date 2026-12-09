@@ -18,9 +18,6 @@ import clock as tm
 import unattended_const as C
 import unattended_store as st
 
-DAY = C.LEGACY_DAY_KEY                        # 판의 상태 안의 그날 장부 칸 — 옮겨 온 셈이 이 이름으로 읽는다
-
-
 def path_of(folder: pathlib.Path) -> pathlib.Path:
     """그날 장부 파일의 자리."""
     return folder / C.DAY_FILE
@@ -38,7 +35,7 @@ def load(folder: pathlib.Path) -> dict[str, Any]:
     if not data:
         return {}
     day = {k: v for k, v in data.items() if k != C.CLOCK_AT}
-    return {DAY: day} if day else {}
+    return {C.DAY_KEY: day} if day else {}
 
 
 def load_or_none(folder: pathlib.Path) -> dict[str, Any] | None:
@@ -51,7 +48,7 @@ def load_or_none(folder: pathlib.Path) -> dict[str, Any] | None:
 
 def save(folder: pathlib.Path, book: dict[str, Any], at: datetime) -> None:
     """판의 상태의 그날 장부와 이 판의 때를 한 장으로 바꿔 끼워 쓴다. 못 쓰면 OSError."""
-    st.write_json(path_of(folder), {**(book.get(DAY) or {}), C.CLOCK_AT: tm.utc_stamp(at)})
+    st.write_json(path_of(folder), {**(book.get(C.DAY_KEY) or {}), C.CLOCK_AT: tm.utc_stamp(at)})
 
 
 def clock_at(folder: pathlib.Path) -> str:

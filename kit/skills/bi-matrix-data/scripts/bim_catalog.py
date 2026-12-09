@@ -6,7 +6,8 @@
     text = render(path, ledgers())     # 원장 파일 · 원장 정의 → 마크다운 한 장(``references/LEDGERS.md`` 의 몸)
 
 원장 정의(``ledgers.toml``)가 원장 이름 · 메뉴 이름 · 기간 꼴의 원본이고, 열 · 크기는 받아 둔 원장의 가장 나중 칸에서 잰다. 받는 시간은
-``fetch`` 가 여러 달을 한 번에 받은 판의 달 수 · 초(``_paces``)를 ``PACE_MONTHS`` 달 몫으로 고쳐 싣는다. 이 글은 어느
+``fetch`` 가 여러 달을 한 번에 받은 판의 달 수 · 초(``_paces``)를 ``PACE_MONTHS`` 달 몫으로 고쳐 싣고, 그 PC 에서 잰 판이 없는 ``fetch`` 가
+그 줄을 거꾸로 읽어(``shipped_pace``) 받기를 어림한다. 이 글은 어느
 원장을 받을지 고르는 데 쓴다 — 열마다 이름 · 값 수만 싣고, 값 보기는 갈래가 적은 분류 열(``FEW`` 까지)에만 단다. 고객 · 프로젝트 ·
 코드처럼 낱낱의 이름을 드는 열(``NAME_COLUMN``)은 값이 적어도 보기를 안 단다 — 고르는 데 안 쓰는 회사 자료다. 그 칸에서 값이 하나뿐인 열
 (년월 · 분기 따위)은 가르는 데 못 써 뺀다.
@@ -19,7 +20,7 @@ import re
 import sqlite3
 
 from bim_fetch import is_file
-from bim_ledger import MONTHS, PACE_MONTHS, PACES, quoted, read_only
+from bim_ledger import MONTHS, PACE_MONTHS, dashed, pace, quoted, read_only
 
 SAMPLES = 3            # 분류 열마다 싣는 값 보기 수
 FEW = 15               # 값 보기를 다는 분류 열의 값 수 끝 — 넘으면 이름 열이라 값 수만 싣는다
@@ -32,7 +33,7 @@ def profile(db: sqlite3.Connection, ledger: str) -> dict | None:
     months = [m for (m,) in db.execute(f"SELECT month FROM {MONTHS} WHERE ledger = ? ORDER BY month", (ledger,))]
     if not months:
         return None
-    paced = db.execute(f"SELECT months, seconds FROM {PACES} WHERE ledger = ?", (ledger,)).fetchone()
+    paced = pace(db, ledger)
     last = months[-1]
     rows = db.execute(f"SELECT COUNT(*) FROM {quoted(ledger)} WHERE _month = ?", (last,)).fetchone()[0]
     cols = []
@@ -50,7 +51,7 @@ def profile(db: sqlite3.Connection, ledger: str) -> dict | None:
 
 
 def _period(spec: dict, months: list) -> str:
-    got = f"{months[0][:4]}-{months[0][4:]} ~ {months[-1][:4]}-{months[-1][4:]}" if months else None
+    got = f"{dashed(months[0])} ~ {dashed(months[-1])}" if months else None
     if is_file(spec):
         return f"파일에서 넣는다(load) · 이 PC 에 넣은 달 {got or '안 넣음'}"
     if not spec.get("month"):
@@ -59,15 +60,55 @@ def _period(spec: dict, months: list) -> str:
     return f"달마다{span} · 이 PC 에 받은 달 {got or '안 받음'}"
 
 
+# 메뉴 지도의 원장 줄과 그 안의 크기 · 받는 시간의 틀 — 쓰는 손(_map · _size · spoken_seconds)이 채우고, 읽는 꼴(PACE_LINE)이 같은 틀에서
+# 뽑힌다(_reading). 말을 바꾸면 이 틀만 고친다 — 쓰기와 읽기가 따로 어긋나지 않는다
+MAP_LINE = "  - `{name}` {menu} — {when} · 한 칸 {size}"
+SIZE = "{rows} 줄 · {took}"
+NO_PACE = "시간 안 잼"
+PACE_ONCE, PACE_SPAN = "한 번", "{months} 달"   # 기간 없는 원장의 한 번 · 달마다인 원장의 PACE_MONTHS 달
+ABOUT = "약 {value} {unit}"
+UNIT_SECONDS = {"초": 1, "분": 60}
+MINUTES_FROM = 120                               # 이만큼 초부터 분으로 말한다
+
+
 def _size(p: dict, timeless: bool) -> str:
     """한 칸 줄 수와 받는 시간 — 「9,678 줄 · 6 달 약 21 초」 · 기간 없는 원장은 「한 번 약 6 초」. 잰 판이 없으면 그렇게 말한다."""
     if p["pace"] is None:
-        took = "시간 안 잼"
+        took = NO_PACE
     else:
         n, s = p["pace"]
         s = s if timeless else s / n * PACE_MONTHS
-        took = ("한 번" if timeless else f"{PACE_MONTHS} 달") + (f" 약 {s:.0f} 초" if s < 120 else f" 약 {s / 60:.0f} 분")
-    return f"{p['rows']:,} 줄 · {took}"
+        took = f"{PACE_ONCE if timeless else PACE_SPAN.format(months=PACE_MONTHS)} {spoken_seconds(s)}"
+    return SIZE.format(rows=f"{p['rows']:,}", took=took)
+
+
+def spoken_seconds(seconds: float) -> str:
+    """받는 시간을 사람의 말로 — 「약 21 초」 · ``MINUTES_FROM`` 초부터는 「약 3 분」. 원장 목록의 줄(``_size``)과 받기 어림의 말이 쓴다."""
+    unit = "초" if seconds < MINUTES_FROM else "분"
+    return ABOUT.format(value=f"{seconds / UNIT_SECONDS[unit]:.0f}", unit=unit)
+
+
+def _reading(template: str, fields: dict) -> str:
+    """틀 글 → 그 꼴을 읽는 정규식 — 글자는 그대로, ``{칸}`` 은 ``fields[칸]``."""
+    parts = re.split(r"\{(\w+)\}", template)
+    return "".join(re.escape(part) if i % 2 == 0 else fields[part] for i, part in enumerate(parts))
+
+
+# 메뉴 지도의 원장 줄에서 받는 시간을 읽는 꼴 — 위 틀에서 뽑는다
+PACE_LINE = re.compile("^" + _reading(MAP_LINE, {
+    "name": "(?P<name>[^`]+)", "menu": ".*", "when": ".*",
+    "size": _reading(SIZE, {"rows": r"[\d,]+", "took": "(?:" + _reading(PACE_SPAN, {"months": r"(?P<months>\d+)"}) + "|" + re.escape(PACE_ONCE) + ") "
+                            + _reading(ABOUT, {"value": r"(?P<value>\d+)", "unit": "(?P<unit>" + "|".join(map(re.escape, UNIT_SECONDS)) + ")"})}),
+}) + r"\s*$", re.M)
+
+
+def shipped_pace(text: str, ledger: str) -> tuple[int, float] | None:
+    """원장 목록 글(``render`` 가 지은 것)의 메뉴 지도가 그 원장에 적은 받는 시간 — (달 수, 초). 기간 없는 원장은 (1, 초). 「시간 안 잼」이거나
+    줄이 없으면 None. 이 PC 의 원장이 잰 판이 없을 때 받기 어림이 쓴다."""
+    for m in PACE_LINE.finditer(text):
+        if m.group("name") == ledger:
+            return int(m.group("months") or 1), float(m.group("value")) * UNIT_SECONDS[m.group("unit")]
+    return None
 
 
 def _column(name: str, role: str, n, seen: list) -> str:
@@ -101,7 +142,7 @@ def _map(specs: dict, profiles: dict) -> list:
             p, spec = profiles[name], specs[name]
             size = _size(p, not spec.get("month")) if p else "안 받음"
             when = "파일에서 넣음" if is_file(spec) else "기간 없음" if not spec.get("month") else "달마다"
-            out.append(f"  - `{name}` {_menu(spec)[1]} — {when} · 한 칸 {size}")
+            out.append(MAP_LINE.format(name=name, menu=_menu(spec)[1], when=when, size=size))
     return out + [""]
 
 

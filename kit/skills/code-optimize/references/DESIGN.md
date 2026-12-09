@@ -26,7 +26,8 @@ jscpd 가 낸 구간을 받으러 내려가 부르는 것은 아래로 부르는
 (아무것도 안 싣는다), `source_text` · `control` 도 아무것도 안 싣고, `rules` · `tool_base` · `import_graph` 는 `sweep_base` · `source_text` 가운데서만 싣는다.
 
 - **`fixtures/<축>/`** — 축마다 도구 규칙 · 문 읽기 · 손가락이 말마다 걸려야 할 표본과 우리 가름의 음성 표본 — 각각 작은 코드 뿌리 하나다
-- **`tree.py` · 따로 선 입구** — 코드 그래프에서 단위 폴더 하나의 손 · 손가락 뼈대를 그린다. 바깥: `<뿌리>/graphify-out/graph.json`
+- **`tree.py` · 따로 선 입구** — 코드 그래프에서 단위 폴더 하나의 손 · 손가락 뼈대를 그린다. 바깥: `<뿌리>/graphify-out/graph.json`(낡았나는
+  code-impact 의 판정이 git 에 묻는다)
 
 나눈 까닭 — 단위 가르기 · 파일 고르기 · 글 읽기 · 싣기 그래프 · 도구 부르기 · 대조의 꼴은 여러 축이 함께 쓰는 일이라 바탕에 한 벌만 둔다.
 같은 일을 축마다 베끼면 한 축을 고칠 때 다른 축이 조용히 낡는다. 싣기 그래프와 도구 하나의 실행은 한 판에 한 번이고 그 판의 축이 함께
@@ -46,10 +47,11 @@ jscpd 가 낸 구간을 받으러 내려가 부르는 것은 아래로 부르는
 
 ## 뼈대 그리기의 계약
 
-`tree.py` 는 graphify 코드 그래프 하나만 읽는다 — 자리는 `<뿌리>/graphify-out/graph.json` 이고, 그래프를 짓고 채우는 일은 그래프를
-쓰는 스킬(code-impact)의 손이 든다. 그 손의 코드에서는 code-impact 가 내준 이름(`scripts/handout.py` 의 `HANDED_OUT` — 자리 꼴을 읽는
-`line_no` · 부름 관계 `CALL_RELATIONS` · 채운 간선의 표 `CONFIDENCE`)만 싣는다. 간선의 `confidence` 가 그 표면 소스의 구문 나무로 채운 간선으로
-읽는다. 그래프 곁의 다른 파일은 안 읽는다.
+`tree.py` 는 graphify 코드 그래프 하나를 읽는다 — 자리는 `<뿌리>/graphify-out/graph.json` 이고, 그래프를 짓고 채우는 일과 그래프가 지금
+나무보다 낡았나의 판정은 그래프를 쓰는 스킬(code-impact)의 손이 든다. 그 손의 코드에서는 code-impact 가 내준 이름(`scripts/handout.py` 의
+`HANDED_OUT` — 자리 꼴을 읽는 `line_no` · 맨 위 노드를 가리는 `top_kind` · 부름 관계 `CALL_RELATIONS` · 채운 간선의 표 `CONFIDENCE` · 낡음 한 줄
+`stale_line` · 다시 짓는 명령 `UPDATE`)만 싣는다. 간선의 `confidence` 가 그 표면 소스의 구문 나무로 채운 간선으로 읽는다. 그래프 곁의 다른
+파일은 낡음 판정이 읽는 것 말고는 안 읽는다.
 
 ## 조각의 지도
 
@@ -59,7 +61,7 @@ jscpd 가 낸 구간을 받으러 내려가 부르는 것은 아래로 부르는
 | 조각 | 맡은 일 | 싣는 곁 조각 | 다른 스킬에서 싣는 것 |
 |---|---|---|---|
 | `sweep.py` · 입구 | 훑기 한 판 — 뿌리를 받아 고른 축마다 언어별로 누가 재나를 대고 그 셈의 줄을 내고, 그 축에 심은 대조를 돌려 CONTROL 줄을 낸다. | `axis_run` · `controls_run` · `entries` · `handout_names` · `history` · `loads` · `mirrors` · `rules` · `same_bodies` · `start_guards` · `sweep_base` · `top_flow` | — |
-| `tree.py` · 입구 | 코드 그래프에서 단위 폴더 하나의 손 · 손가락 뼈대를 그린다 — 읽기만 한다. | `source_text` · `sweep_base` | code-impact 의 `graph_shape` |
+| `tree.py` · 입구 | 코드 그래프에서 단위 폴더 하나의 손 · 손가락 뼈대를 그린다 — 읽기만 한다. | `source_text` · `sweep_base` | code-impact 의 `graph_age` · `graph_shape` |
 | `controls_run.py` | 축 하나에 심은 대조를 그 표본의 임시 사본에 돌린 ``CONTROL`` 줄 — 판정은 ``ok`` · ``FAIL`` · ``못잼``. | `axis_run` · `control` · `gates` · `sweep_base` | — |
 | `axis_run.py` | 축 하나를 마당에 돌린 줄 — 언어마다 누가 재나(``CELL``)를 가르고, 표준 도구가 찾은 것과 우리 더하기 손가락의 줄을 낸다. | `gates` · `rules` · `sweep_base` · `tool_base` · `tool_biome` · `tool_jscpd` · `tool_pssa` · `tool_ruff` · `tool_shellcheck` · `tool_vulture` | — |
 | `same_bodies.py` | 단위를 건너 같은 이름으로 선 같은 몸을 센다 — 복사 탐지기(jscpd)의 문턱 아래 짧은 몸이 몫이다. | `control` · `source_text` · `sweep_base` · `tool_jscpd` | — |

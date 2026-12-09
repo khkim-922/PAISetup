@@ -51,7 +51,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 | VS Code | VS Code | 다른 작업에도 쓰는 편집기입니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | GitHub CLI | GitHub CLI | 다른 작업에도 쓸 수 있습니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | 메일 비서의 예약 작업과 기록 | 예약 작업 \mail-secretary\mailbox-scan · 예약 작업 \mail-secretary\daily-brief · ~\AppData\Local\mail-secretary · D:\paisetup-data\mail-secretary | PC 를 넘길 때는 지우세요 | [메일 비서가 건 작업과 그 기록](#메일-비서가-건-작업과-그-기록) |
-| 문서에서 뽑은 글과 이미지 문의 기록 | ~\.drm-read-text · ~\.company-ecm-text · ~\.image-gate | PC 를 넘길 때는 지우세요 | [그림 문의 기록](#그림-문의-기록) · [읽어 둔 글자](#읽어-둔-글자) |
+| 문서에서 뽑은 글과 이미지 문의 기록 | ~\.drm-read-text · ~\.company-ecm-text · ~\.image-gate · D:\paisetup-data\drm-office-read · D:\paisetup-data\company-ecm | PC 를 넘길 때는 지우세요 | [그림 문의 기록](#그림-문의-기록) · [읽어 둔 글자](#읽어-둔-글자) |
 | 암호화해 둔 회사 API 키 | ~\AppData\Local\Claude Code Setup\company-key.dpapi | PC 를 넘길 때는 지우세요 | [사외에서 다시 누르면](#사외에서-다시-누르면) |
 
 **남기는 것**
@@ -245,8 +245,9 @@ Unregister-ScheduledTask -TaskName PGPTProxy-Watchdog -Confirm:$false
 
 스킬 `drm-office-read` · `company-ecm` 이 감긴 문서에서 뽑아 남긴 글자와 뜬 그림이다 — 회사 문서의 평문이니 PC 를 넘기거나 더 안 쓰면 지운다.
 
-- `~/.drm-read-text` — 오피스로 읽은 문서의 글자, 그리고 문서마다 폴더에 든 뜬 그림
-- `~/.company-ecm-text` — 문서함(ECM)에서 읽은 문서의 글자
+- `~/.drm-read-text` — 오피스로 읽은 문서의 글자, 그리고 문서마다 폴더에 든 뜬 그림(사내 PC 에서 데이터 뿌리로 옮긴 뒤에는
+  `D:\paisetup-data\drm-office-read` — 옛 자리는 그리로 가는 이음이다)
+- `~/.company-ecm-text` — 문서함(ECM)에서 읽은 문서의 글자(옮긴 뒤에는 `D:\paisetup-data\company-ecm`)
 
 ### 안티그래비티의 훅
 

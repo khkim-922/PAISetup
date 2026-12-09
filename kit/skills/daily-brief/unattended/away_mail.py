@@ -120,7 +120,7 @@ def send_sheet(folder: pathlib.Path, hand: pathlib.Path, sheet: bytes) -> tuple[
     said = line.split(" — ", 1)[-1] if line else f"보내는 손이 종료 {done.returncode} 로 끝났습니다"
     if done.returncode == C.SEND_EXIT_SENT:
         return C.AWAY_SENT, ""
-    if done.returncode in (C.SEND_EXIT_BEFORE, 2):          # 2 — 인자가 틀려 아무것도 안 보냈다
+    if done.returncode in (C.SEND_EXIT_BEFORE, C.SEND_EXIT_ARGS):
         return C.AWAY_RETRY, said
     return C.AWAY_UNSURE, said
 
@@ -141,7 +141,7 @@ def left_sending(state: dict[str, Any], folder: pathlib.Path, at: datetime) -> t
     if mark is None:
         return AWAY_CLEAR, None
     settled = None
-    day = state.get("brief") if isinstance(state.get("brief"), dict) else {}
+    day = state.get(C.DAY_KEY) if isinstance(state.get(C.DAY_KEY), dict) else {}
     slot = (day.get("slots") or {}).get(mark.get("slot")) if isinstance(mark, dict) and day.get("date") == mark.get("date") else None
     if isinstance(slot, dict):
         mail = slot.get("mail") or {}
@@ -173,7 +173,7 @@ def mail_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path | 
         return away_line((AWAY_MARK_UNREAD, detail))
     if left == AWAY_LEFT:
         done.append((AWAY_LEFT, detail, LEFT_SENDING))
-    old = state.get("brief")
+    old = state.get(C.DAY_KEY)
     if isinstance(old, dict) and isinstance(old.get("slots"), dict) and old.get("date") and old.get("date") != seoul_date(at):
         noon = noon_of(old["date"])
         if noon is not None:

@@ -19,7 +19,7 @@ from typing import Any
 import unattended_const as C
 import clock as tm
 from brief_kinds import (AHEAD, DUE, EMPTY, FAILED, HAND_ERROR, LEFT, LOGIN_DAILY, LOGIN_SLOT, LOGIN_UNSET, MADE, MAIL_FAILED, MAIL_NONE,
-                         MAIL_RETRYING, MAIL_SENT, MAIL_UNSURE, MADE_EARLY, MADE_IN, MADE_SCAN, NO_RUN, NO_SESSION, PAST_SET, RUNNING, SETTLED,
+                         MAIL_RETRYING, MAIL_SENT, MAIL_UNSURE, MADE_EARLY, MADE_IN, MADE_SCAN, NO_RUN, NO_SESSION, SCAN_MISSED, PAST_SET, RUNNING, SETTLED,
                          SKIPPED, UNSCHEDULED, WAITING, WRITING, Slot, Told)
 from brief_reports import last_line, launch_outcome, lock_held, reports
 from brief_slots import minute, on_day, windows
@@ -84,8 +84,13 @@ def slot_mail(v: Slot, at: datetime) -> tuple[str, dict[str, Any]] | None:
 
 
 def skip_cause(slot: dict[str, Any]) -> str:
-    """끝난 칸을 왜 건너뛰었나 — 판이 안 돌았다 · 손이 세션을 못 살펴봤다 · 세션이 없고 그 칸의 스스로 로그인도 안 섰다 · 세션이 없었다."""
+    """끝난 칸을 왜 건너뛰었나 — 판은 돌았는데 마지막 살펴보기 뒤에 청한 메일함 스캔 판을 못 받았다(`missed`) · 판이 안 돌았다 · 손이
+    세션을 못 살펴봤다 · 세션이 없고 그 칸의 스스로 로그인도 안 섰다 · 세션이 없었다."""
     tries = slot.get("tries") or []
+    missed = tm.parse((slot.get("missed") or {}).get("at"))
+    last = tm.parse(tries[-1].get("at")) if tries else None
+    if missed is not None and (last is None or missed > last):
+        return SCAN_MISSED
     if not tries:
         return NO_RUN
     if all(x.get("session") == C.SESSION_ERROR for x in tries):

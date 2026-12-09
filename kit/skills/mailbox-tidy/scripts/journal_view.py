@@ -13,7 +13,6 @@ import journal_const as c
 from hand_line import hand_args, held_args, preview_command, undo_line
 from journal_const import (DONE, DRAFTS, FIRST_PIECE, FOLDER, FOLDER_CREATE, FOLDER_DELETE, FOLDER_KINDS, HELD_KEY, MAIL_KINDS, MOVE, RESTORE,
                            RULE_ADD, RULE_DELETE, RULE_EDIT, SENT, TRASH, Refused)
-from journal_words import when_word
 
 
 # ── 안 적기 ──────────────────────────────────────────────────────────────────
@@ -95,9 +94,15 @@ def shown_rows(pieces: dict[str, dict[str, Any]]) -> list[tuple[str, dict[str, A
 
 
 def at_span(ats: Sequence[Any]) -> tuple[Any, Any]:
-    """적은 때들 가운데 처음과 마지막 — 사람에게 보일 때 낱말(`when_word` — 분까지, 없으면 「때 모름」)의 차례로 고른다. 보이는 두 낱말이
-    보이는 차례의 처음과 끝이게."""
-    return min(ats, key=when_word), max(ats, key=when_word)
+    """적은 때들 가운데 처음과 마지막 — 사람에게 보이는 자리(분까지)의 차례로 고르고, 때가 없는 것은 맨 뒤다. 보이는 두 때가 보이는 차례의
+    처음과 끝이게."""
+    return min(ats, key=minute_order), max(ats, key=minute_order)
+
+
+def minute_order(at: Any) -> tuple[bool, str]:
+    """적은 때의 차례 열쇠 — 분까지의 ISO 글자, 때가 없으면 맨 뒤."""
+    minute = str(at or "")[:c.STAMP_MINUTE]
+    return not minute, minute
 
 
 def shown_span(pieces: dict[str, dict[str, Any]]) -> tuple[Any, Any]:

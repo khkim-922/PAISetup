@@ -1,7 +1,7 @@
 {
   "exit": {
     "done": 0,
-    "stopped": 1,
+    "stopped": 4,
     "not_found": 2,
     "refused": 3
   },

@@ -4,8 +4,8 @@
 부르는 꼴 — 입구(approval.py)가 ``run(app, args, start)`` 하나를 부른다: app 은 세션을 쥔 ``iams.App``, args 는 입구의 argparse 값,
 start 는 표에 대 본 출발(``STARTS`` 의 열쇠). 답은 dict(JSON 하나로 찍힌다). 멈출 때는 ``ep_command.Stop``.
 
-짜임 — ``run`` 이 손이다: 출발 열기(``opened``) → 미리 보기와 열쇠(``plan`` — 씨앗 읽기 ``iams.doc_row`` · 결재선 다시 짓기 ``new_line`` ·
-사람 받기 ``people_rows`` · 관련 문서 ``link_rows`` · 막는 규칙 ``line_blocks``) → 임시저장(``saved``) → 맺기(``settled``) → 창 띄우기
+짜임 — ``run`` 이 손이다: 출발 열기(``opened``) → 미리 보기와 열쇠(``plan`` — 씨앗 읽기 ``page_seed`` · 줄들 다시 짓기 ``rebuilt_parts``(결재선 ``new_line`` · 사람 받기
+``people_rows`` · 관련 문서 ``link_rows``) · 보낼 문서 ``doc_row_of`` · 막는 규칙 ``add_blocks``(``line_blocks``) · 짐 ``payload_of`` · 보일 판 ``view_of``) → 임시저장(``saved``) → 맺기(``settled``) → 창 띄우기
 (``shown_window``) · 지우기(``discarded``). 앱에 묻는 것은 다 ``iams`` 의 ``tx`` · ``page`` · ``save`` 이고, 앱 안의 주소 · 문서 열쇠의 꼴 ·
 문서 창의 주소 · 창을 띄우는 길도 ``iams`` 가 든다. 위로는 표 ``approval_table``(``CHANGES`` · ``STARTS`` · ``GRADES`` · ``BOXES``)만
 읽는다 — 입구는 안 싣는다.
@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import re
 import urllib.parse
+from dataclasses import dataclass
 
 import ep_command
 import iams
@@ -44,7 +45,6 @@ TYPE_NAMES = {"REQUEST": "요청", "APPROVAL": "결재", "CONFIRM": "검토", "C
 PLAIN_RSP = ("외주직", "PCP", "일반/파견운전직", "Senior PCP", "계약직", "Cheif PCP", "외주")   # 화면이 직책 「일반」 으로 읽는 직책
 BODY_SHOWN = 300                   # 미리 보기에 싣는 본문 글자 수 — 열쇠는 본문 전체로 짓는다
 TAG = re.compile(r"<[^>]+>")
-UNMEASURED = "회사에서 안 쟀다"
 STATE_WORDS = {
     "ready": "이 판으로 임시저장한다 — 사람에게 보이고 「네」 를 받은 뒤 save 에 같은 값과 --confirm <key> 로 부른다",
     "blocked": "이대로는 임시저장하지 않는다(앱의 화면도 막는다) — 답의 blocks 를 그대로 전하고 고칠 값을 받는다",
@@ -67,8 +67,7 @@ def opt(args, name: str):
 # ── 출발 열기 — 출발마다 화면 하나 ─────────────────────────────────────────────────────────
 def draft_rows(app) -> list:
     """임시저장 목록의 줄들 — 앱의 답 그대로."""
-    got = app.tx(DRAFT_BOX["path"], {"paramMap": iams.box_query(DRAFT_BOX, None, None)})
-    return next((v for v in got.values() if isinstance(v, list)), [])
+    return iams.box_rows(app, DRAFT_BOX, None)
 
 
 def draft_row(app, key: str) -> dict | None:
@@ -256,7 +255,7 @@ RETIRED_LINE = "결재선 · 참조에 퇴직자가 있다: {who} — --approver
 NO_SUBJECT = "제목이 비었다 — --subject 로 준다"
 ALONE = "결재자가 없다 — 이대로 임시저장은 되지만 상신하려면 문서 창에서 결재자를 더하거나 --approvers 로 준다"
 REUSE_BLOCKED = "이 양식({form})은 앱이 [재사용]을 막는다(보안부서 검토 양식) — 정보보호업무플랫폼에서 새로 쓴다"
-SAVE_UNMEASURED = "「{word}」의 임시저장은 " + UNMEASURED + " — 저장한 뒤 read 로 그대로 섰는지 본다"
+SAVE_UNMEASURED = "「{word}」의 임시저장은 " + table.UNMEASURED + " — 저장한 뒤 read 로 그대로 섰는지 본다"
 SYSTEM_DOC = "시스템 연계문서는 재사용할 수 없다 — 그 업무 시스템에서 다시 올린다"
 
 
@@ -346,7 +345,7 @@ def reuse_blocks(seed: dict) -> list:
 
 def unmeasured_notes(args, start: str) -> list:
     """받되 회사에서 안 잰 손가락을 받았으면 그렇다고 알린다 — 표(``approval_table.CHANGES``)의 △ 그대로."""
-    return [f"「{c.name}」 바꾸기는 {UNMEASURED} — 임시저장한 뒤 read 로 그대로 섰는지 보고, 아니면 문서 창에서 사람이 고친다"
+    return [f"「{c.name}」 바꾸기는 {table.UNMEASURED} — 임시저장한 뒤 read 로 그대로 섰는지 보고, 아니면 문서 창에서 사람이 고친다"
             for c in table.CHANGES.values() if start in c.unmeasured and ep_command.given(args, c)]
 
 
@@ -363,14 +362,29 @@ def who(r: dict) -> str:
                                        r.get("JOB_POSITION_NM_KR"), None if plain(rsp) else rsp) if x)
 
 
-def plan(app, args, start: str, page: str | None) -> dict:
-    """출발의 화면(``opened`` 가 연 것)에 바꿀 것을 넣은 문서 한 건의 꼴 · 막는 까닭 · 알릴 것 · 열쇠, 그리고 앱에 보낼 짐(``payload``).
-    바꾸지 않는다."""
+@dataclass
+class Parts:
+    """판을 이루는 줄들 — 다시 지은 결재선 · 참조 · 관련 문서 · 배포처와 그때까지 쌓인 막는 까닭 · 알릴 것(지은 차례 그대로)."""
+    line: list
+    refs: list
+    links: list
+    wdtb: list
+    blocks: list
+    notes: list
+
+
+def page_seed(app, page: str | None) -> tuple[dict, dict, str] | None:
+    """출발의 화면 → (문서 줄 · 그 문서의 세부 · 나의 사번). 화면에 문서 줄이 없으면 None."""
     seed = iams.doc_row(page)
     if seed is None:
-        return {"state": "gone"}
-    det = iams.details(app, seed)
+        return None
     me = str((seed.get("SESSION_USER") or {}).get("USER_ID") or seed.get("REQUEST_USER_ID") or "")   # 지난 문서는 남이 쓴 것일 수 있다
+    return seed, iams.details(app, seed), me
+
+
+def rebuilt_parts(app, args, start: str, seed: dict, det: dict, me: str) -> Parts:
+    """세부의 결재선 · 참조 · 관련 문서 · 배포처에 받은 바꿀 것(결재선 · 합의 · 참조 · 관련 문서 · 지난 문서의 배포처 거르기)을 넣은 줄들과 그
+    사이에 난 막는 까닭 · 알릴 것."""
     blocks, notes = (reuse_blocks(seed) if start == "reuse" else []), unmeasured_notes(args, start)
     line = [dict(r) for r in det.get("apprLineList") or []]
     if line and (opt(args, "approvers") or opt(args, "agree") or start == "reuse"):
@@ -384,47 +398,86 @@ def plan(app, args, start: str, page: str | None) -> dict:
     if opt(args, "link"):
         links, more_blocks = link_rows(app, opt(args, "link"), seed)
         blocks += more_blocks
-    wdtb, attach = det.get("wdtbList") or [], det.get("attachList") or []
+    wdtb = det.get("wdtbList") or []
     if start == "reuse" and any(r.get("WDTB_TY") == "DEPARTMENT" for r in wdtb):
         wdtb, gone_depts = live_dist(app, wdtb)
         if gone_depts:
             notes.append(f"배포처에서 지금 없는 부서 {len(gone_depts)} 곳은 뺀다(다시 쓰기 창이 빼는 그대로): " + " · ".join(gone_depts))
+    return Parts(line, refs, links, wdtb, blocks, notes)
+
+
+def doc_row_of(args, seed: dict, det: dict, parts: Parts) -> tuple[dict, str]:
+    """보낼 문서 줄과 본문 — 씨앗에 제목 · 본문 · 보안 · 공개 · 보존 · 배포처 · 관련 문서 이름을 얹는다."""
     subject = opt(args, "subject") if opt(args, "subject") is not None else ("" if seed.get("RESULT_STATUS") == "NONE" else seed.get("SUBJECT") or "")
     body = body_of(args, det)
     doc = {**seed, "SUBJECT": subject.strip(), "CONTENTS": body, "OPEN_GRADE": opt(args, "grade") or seed.get("OPEN_GRADE"),
            "READNG_LIMIT_AT": opt(args, "private") or seed.get("READNG_LIMIT_AT"), "PRSRV_PERIOD": opt(args, "keep") or seed.get("PRSRV_PERIOD"),
-           "TMP_WDTB_DISP_NAME": joined(wdtb, "DISP_NAME"), "TMP_SUBJECT_NAME": joined(links, "SUBJECT"), "ROW_TYPE": "4", "ROW_ID": 1}
+           "TMP_WDTB_DISP_NAME": joined(parts.wdtb, "DISP_NAME"), "TMP_SUBJECT_NAME": joined(parts.links, "SUBJECT"), "ROW_TYPE": "4", "ROW_ID": 1}
+    return doc, body
+
+
+def add_blocks(app, start: str, page: str | None, seed: dict, doc: dict, parts: Parts) -> None:
+    """보낼 문서가 화면의 규칙에 걸리면 막는 까닭에 더한다 — 제목이 빈 문서 · 결재선(``line_blocks`` · 결재선이 빈 것). 결재선 규칙이 낸 알릴 것도 더한다."""
     if not doc["SUBJECT"]:
-        blocks.append(NO_SUBJECT)
-    if line:
-        more_blocks, more_notes = line_blocks(line, refs, cascade_for(app, seed, start, page), str(seed.get("LEGACY_JOB_NAME_KR") or seed.get("LEGACY_JOB_ID")))
-        blocks, notes = blocks + more_blocks, notes + more_notes
+        parts.blocks.append(NO_SUBJECT)
+    if parts.line:
+        more_blocks, more_notes = line_blocks(parts.line, parts.refs, cascade_for(app, seed, start, page),
+                                              str(seed.get("LEGACY_JOB_NAME_KR") or seed.get("LEGACY_JOB_ID")))
+        parts.blocks += more_blocks
+        parts.notes += more_notes
     else:
-        blocks.append("결재선이 비었다 — 앱이 요청자 줄을 안 줬다. 문서 창에서 쓴다")
+        parts.blocks.append("결재선이 비었다 — 앱이 요청자 줄을 안 줬다. 문서 창에서 쓴다")
+
+
+def add_start_notes(start: str, parts: Parts) -> None:
+    """이 출발이 저장에서 달라지는 것을 알릴 것에 더한다 — 안 잰 출발 · 다시 쓰기의 [재사용] 창."""
     if start != "new":
-        notes.append(SAVE_UNMEASURED.format(word=table.STARTS[start].word))
+        parts.notes.append(SAVE_UNMEASURED.format(word=table.STARTS[start].word))
     if start == "reuse":
-        notes.append("save 는 지난 문서의 [재사용] 창을 연다 — 그 순간 서버에 임시저장이 하나 서고, 저장이 못 서면 그것을 지운다")
+        parts.notes.append("save 는 지난 문서의 [재사용] 창을 연다 — 그 순간 서버에 임시저장이 하나 서고, 저장이 못 서면 그것을 지운다")
+
+
+def payload_of(doc: dict, parts: Parts, seed: dict) -> dict:
+    """앱에 보낼 짐 — 문서 줄과 결재선 · 참조 · 배포처 · 관련 문서. 줄이 없는 데이터셋은 안 싣는다(화면도 그렇다)."""
     payload = {"apprDocVO": doc}
-    if line:
-        payload["apprLineVO"] = with_doc([requester_line(line)] + line[1:], seed)
-    for name, rows in (("refrnVO", with_doc(refs, seed)), ("wdtbVO", wdtb), ("refDocumentVO", with_doc(links, seed))):
-        if rows:                        # 화면도 줄이 없는 데이터셋은 안 싣는다
+    if parts.line:
+        payload["apprLineVO"] = with_doc([requester_line(parts.line)] + parts.line[1:], seed)
+    for name, rows in (("refrnVO", with_doc(parts.refs, seed)), ("wdtbVO", parts.wdtb), ("refDocumentVO", with_doc(parts.links, seed))):
+        if rows:
             payload[name] = rows
-    view = {"state": "blocked" if blocks else "ready", "from": start, "source": source_of(args, start),
+    return payload
+
+
+def view_of(args, start: str, seed: dict, det: dict, doc: dict, body: str, parts: Parts) -> dict:
+    """사람에게 보일 판과 열쇠. 열쇠는 보낼 문서의 값으로만 짓는다 — 알림(notes)은 그 판을 어떻게 지었나의 말이라 미리 보기와 저장에서
+    달라도 된다(다시 쓰기의 배포처 거르기는 미리 보기만 알린다 — [재사용] 창이 이미 걸러 저장 쪽에는 뺄 것이 없다)."""
+    view = {"state": "blocked" if parts.blocks else "ready", "from": start, "source": source_of(args, start),
             "form": f"{seed.get('FORM_ID')} {seed.get('LEGACY_JOB_NAME_KR') or ''}".strip(), "subject": doc["SUBJECT"],
-            "body": {"chars": len(body), "start": body_text(body)}, "line": [who(r) for r in line], "refs": [who(r) for r in refs],
-            "distribution": [r.get("DISP_NAME") for r in wdtb], "attachments": [iams.attach_name(r) for r in attach],
-            "links": [r.get("SUBJECT") for r in links],
+            "body": {"chars": len(body), "start": body_text(body)}, "line": [who(r) for r in parts.line], "refs": [who(r) for r in parts.refs],
+            "distribution": [r.get("DISP_NAME") for r in parts.wdtb], "attachments": [iams.attach_name(r) for r in det.get("attachList") or []],
+            "links": [r.get("SUBJECT") for r in parts.links],
             "grade": f"{doc['OPEN_GRADE']} {table.GRADES.get(doc['OPEN_GRADE'], '')}".strip(),
-            "private": "비공개" if doc["READNG_LIMIT_AT"] == "Y" else "공개", "keep": doc["PRSRV_PERIOD"], "blocks": blocks, "notes": notes}
-    # 열쇠는 보낼 문서의 값으로만 짓는다 — 알림(notes)은 그 판을 어떻게 지었나의 말이라 미리 보기와 저장에서 달라도 된다(다시 쓰기의
-    # 배포처 거르기는 미리 보기만 알린다 — [재사용] 창이 이미 걸러 저장 쪽에는 뺄 것이 없다)
+            "private": "비공개" if doc["READNG_LIMIT_AT"] == "Y" else "공개", "keep": doc["PRSRV_PERIOD"], "blocks": parts.blocks,
+            "notes": parts.notes}
     view["key"] = ep_command.fingerprint([{k: v for k, v in view.items() if k != "notes"}, hashlib.sha256(body.encode("utf-8")).hexdigest(),
-                                          [[r.get("APPR_USER_ID") or r.get("REFRN_USER_ID"), r.get("APPR_TYPE")] for r in line + refs],
-                                          [r.get("REF_APPR_DOC_ID") for r in links]])
+                                          [[r.get("APPR_USER_ID") or r.get("REFRN_USER_ID"), r.get("APPR_TYPE")] for r in parts.line + parts.refs],
+                                          [r.get("REF_APPR_DOC_ID") for r in parts.links]])
     view["state_word"] = STATE_WORDS[view["state"]]
-    return {**view, "payload": payload}
+    return view
+
+
+def plan(app, args, start: str, page: str | None) -> dict:
+    """출발의 화면(``opened`` 가 연 것)에 바꿀 것을 넣은 문서 한 건의 꼴 · 막는 까닭 · 알릴 것 · 열쇠, 그리고 앱에 보낼 짐(``payload``).
+    바꾸지 않는다. 손가락을 차례로 엮을 뿐이다 — 씨앗 읽기 → 줄들 다시 짓기 → 보낼 문서 → 막는 까닭 · 알릴 것 더하기 → 짐 → 보일 판."""
+    got = page_seed(app, page)
+    if got is None:
+        return {"state": "gone"}
+    seed, det, me = got
+    parts = rebuilt_parts(app, args, start, seed, det, me)
+    doc, body = doc_row_of(args, seed, det, parts)
+    add_blocks(app, start, page, seed, doc, parts)
+    add_start_notes(start, parts)
+    return {**view_of(args, start, seed, det, doc, body, parts), "payload": payload_of(doc, parts, seed)}
 
 
 def source_of(args, start: str) -> str:
@@ -595,7 +648,7 @@ def left_behind(exc: BaseException, undone: dict) -> Stop:
         return Stop(exc.code, exc.kind, f"{exc} — {undone['cleanup']}.", stepped=exc.stepped)
     ended = isinstance(exc, (iams.SessionExpired, iams.SessionMissing))
     code, kind = (EXIT_SESSION, "session") if ended else (EXIT_TOOL, "tool")
-    tail = NEXT_EP_LOGIN if ended else "다음: 그 임시저장을 box drafts 로 읽어 보인다"
+    tail = NEXT_EP_LOGIN if ended else "다음: 같은 부름을 다시 하지 않는다 — box drafts 로 그 임시저장을 읽어 사람에게 보인다"
     return Stop(code, kind, f"{exc} — {undone['cleanup']}. {tail}", stepped=True)
 
 

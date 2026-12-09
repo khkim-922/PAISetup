@@ -4,16 +4,6 @@
 부르는 꼴::
 
     python -X utf8 -I meeting_room.py --help     # 지도 — 출발 × 바꿀 것 × 끝 · 읽기. 아래 표(STARTS · CHANGES · ENDS · READS)에서 짓는다
-    python -X utf8 -I meeting_room.py rooms [말 …]
-    python -X utf8 -I meeting_room.py free  --start S --end E [--minutes N] [--where 말 …] [--people N]
-    python -X utf8 -I meeting_room.py day   [말 …] [--date 오늘|내일|YYYY-MM-DD]
-    python -X utf8 -I meeting_room.py mine  [오늘|YYYY-MM-DD] [끝 날]
-    python -X utf8 -I meeting_room.py preview [--id 예약 | --copy 예약] [--room R] [--title T] [--start S] [--end E] [--note N]
-                                              [--to 메일 …] [--to-file 파일 …] [--people-file people.json …]
-                                              [--add-to 메일 …] [--add-to-file 파일 …] [--drop-to 메일 …]
-    python -X utf8 -I meeting_room.py book    [--copy 예약] …preview 와 같은 값… --confirm <preview 의 key>   # ⚠ 넣는다
-    python -X utf8 -I meeting_room.py change  --id 예약 …preview 와 같은 값… --confirm <preview 의 key>       # ⚠ 고친다
-    python -X utf8 -I meeting_room.py cancel  --id 예약 --confirm <mine 이 낸 그 줄의 key>                    # ⚠ 취소한다
 
     시각은 다 서울 벽시계 ``YYYY-MM-DD HH:MM`` 이고, 답의 ``start`` · ``end`` 도 그 꼴이라 그대로 다음 명령(이 스킬 · 회사 일정)에 준다.
     참석자는 메일 주소로 준다 — 사람은 스킬 company-directory 의 find 로 정하고, 그 --out 이 쓴 주소 파일(한 줄에 하나 · ``#`` 뒤는 버린다)을
@@ -37,7 +27,6 @@ from __future__ import annotations
 
 import argparse
 import functools
-import json
 import pathlib
 import sys
 from dataclasses import dataclass, field
@@ -47,13 +36,9 @@ HERE = pathlib.Path(__file__).resolve().parent
 EP_LOGIN_SCRIPTS = HERE.parents[1] / "ep-login" / "scripts"   # 형제 스킬 — 스킬 홈에 나란히 깔린다
 if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(EP_LOGIN_SCRIPTS))   # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
-try:
-    import ep_command
-    from ep_command import (DAY_HELP, EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_STALE, EXIT_TOOL, OUT_BYTES, SEOUL as KST, STAMP_HELP, WEEKDAYS, Change, NotYet,
-                            STALE, Start, Stop, day_of, gaps_of, given, size, stamp, stamp_of)
-except ImportError:                             # 형제 스킬 ep-login 이 곁에 없다 — 답의 꼴(JSON 하나 · 종료 1)은 지킨다
-    print(json.dumps({"error": "tool", "message": f"스킬 ep-login 이 이 스킬 곁에 없다: {EP_LOGIN_SCRIPTS} — 설치를 다시 돌린다"}, ensure_ascii=False))
-    sys.exit(1)
+import ep_command
+from ep_command import (DAY_HELP, EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_STALE, EXIT_TOOL, OUT_BYTES, SEOUL as KST, STAMP_HELP, WEEKDAYS, Change, NotYet,
+                        STALE, Start, Stop, day_of, gaps_of, given, stamp, stamp_of)
 
 MINE_DAYS = 14                            # mine 의 기본 구간 — 오늘부터 두 주
 MOST_ROOMS = 60                           # rooms 답에 싣는 회의실 수 — count 는 다 센 수다
@@ -158,10 +143,13 @@ EXITS = ep_command.exit_legend((EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION, EXI
                                             "그 판을 다시 보인다"})
 
 # 바꾸는 명령의 끝 — 낱말 하나가 뜻 하나다
+HOLD_BOOKING = "다음: 이 줄의 id · key 를 들고 있다가 「방금 것 취소 · 시간 바꿔 줘」에 쓴다"   # 넣은 예약이 선 답의 다음 걸음
 STATE_WORDS = {
+    "already": "이미 넣은 예약입니다 — 앞 부름이 넣었습니다(내 예약에서 같은 회의실 · 시각 · 제목을 읽었습니다). 다시 넣지 않았습니다. "
+               + HOLD_BOOKING,
     "booked": "예약했습니다(내 예약에서 다시 읽어 확인했습니다). 참석자께는 회의 안내가 회사 메일로 갑니다 — 조금 걸릴 수 있습니다. "
               "회사 일정의 Teams 일정함에도 「[회의실 예약] 제목」 줄이 저절로 든다 — 일정 손으로 따로 넣거나 확인하지 않는다. "
-              "다음: 이 줄의 id · key 를 들고 있다가 「방금 것 취소 · 시간 바꿔 줘」에 쓴다",
+              + HOLD_BOOKING,
     "pending": "넣었지만 이 회의실은 승인이 필요해 「승인 대기」입니다 — 승인되면 확정됩니다",
     "updated": "고쳤습니다(다시 읽어 확인했습니다). 참석자께는 바뀐 안내가 갑니다",
     "cancelled": "취소했습니다(내 예약에서 사라진 것을 확인했습니다). 참석자께는 취소 안내가 갑니다. 회사 일정의 Teams 일정함의 "
@@ -196,7 +184,7 @@ def common_steps() -> str:
         "  옮기기        mine 의 id → preview --id <id> --start \"<날> HH:MM\"  →  change …같은 값… --confirm <key>",
         "  더하고 빼기   preview --id <id> --add-to <메일> --drop-to <메일>  →  change …같은 값… --confirm <key>",
         "  취소          cancel --id <id> --confirm <mine 의 그 줄 key>",
-        f"  날은 {DAY_HELP} · 시각은 \"<날> HH:MM\"(「내일 15:00」) — 답의 when 으로 사람이 바로잡게 보인다",
+        ep_command.when_help("when 으로"),
         f"  {ep_command.weekday_help()}",
         "  넣은 · 취소한 예약은 회사 일정의 Teams 일정함에 저절로 서고 사라진다 — 일정 손으로 따로 넣거나 확인하지 않는다"])
 
@@ -204,16 +192,16 @@ def common_steps() -> str:
 def finger_map() -> str:
     """--help 의 지도 — 표 넷에서 짓는다."""
     names = list(STARTS)
-    lines = ["지도 — 출발 하나 × 바꿀 것 아무 조합 × 끝 하나. 한 번 부름이 예약 한 건을 한 번 다룬다", "", "출발"]
+    lines = [ep_command.map_head("예약"), "", "출발"]
     lines += [f"  {k:<8} {s.takes + ' <id>' if s.takes else '(인자 없음)':<12} {s.word} — {s.screen}" for k, s in STARTS.items()]
-    lines += ["", f"바꿀 것 (● 꼭 든다 · ○ 받는다 · △ 받되 {UNMEASURED} · — 없다)"]
+    lines += ["", ep_command.changes_head(UNMEASURED)]
     lines += ep_command.change_lines(CHANGES, names, 28, f"그 판은 {UNMEASURED} — preview 의 notes 로 사람에게 알리고, 고친 뒤 "
                                                          "다시 읽어 그대로 섰는지 본다")
     lines += ["", "끝 (⚠ 참석자에게 회사 메일로 안내가 가고 되돌릴 수 없다 — 사람이 그 한 건을 보고 「네」 한 뒤에만)"]
     lines += [f"  {k:<7} 출발 {' · '.join(e.starts):<12} {e.word} — 열쇠: {e.key}" + ("" if e.changes else " · 바꿀 것은 안 받는다")
               for k, e in ENDS.items()]
     lines += ["", "읽기"] + [f"  {k:<6} {w}" for k, w in READS.items()]
-    lines += ["", "아직 없는 손가락 (인자를 주면 세션 전에 사람이 어디서 하나를 대며 종료 2 로 멈춘다)"]
+    lines += ["", ep_command.NOT_YET_HEAD]
     lines += ep_command.not_yet_lines(NOT_YET, CHANGES, 14)
     return "\n".join(lines)
 
@@ -369,7 +357,7 @@ def mine_to_change(r: dict, me_id: str) -> bool:
 def is_series(r: dict) -> bool:
     """반복 예약의 회차인가 — 회차는 ``recurring_id`` 하나로 묶인다. 회차 줄의 ``is_recurring`` · ``recurring_end_date`` 는 비어
     온다(넣을 때만 보내는 칸)."""
-    return bool(r.get(SERIES_ID)) or bool(r.get("is_recurring")) or bool(r.get("recurring_end_date"))
+    return bool(r.get(SERIES_ID))
 
 
 def refusal(r: dict, me_id: str, start: str = "booking") -> str:
@@ -411,10 +399,9 @@ def workdays(first: date, last: date) -> list:
     return out
 
 
-def series_took(app, rid: str, body: dict) -> bool:
+def series_took(mine: list, rid: str, body: dict) -> bool:
     """반복 전체 고치기가 회차마다 섰나 — 살아 있는 회차 모두의 제목 · 설명 · 참석자가 보낸 몸통과 같다. 앱이 센 수가 아니라 다시
-    읽은 줄로 가린다."""
-    mine = app.mine()
+    읽은 내 예약 목록(``mine``)의 줄로 가린다."""
     base = mine_row(mine, rid)
     if base is None:
         return False
@@ -483,17 +470,15 @@ def addresses(values, files) -> list[str]:
     return ep_command.split_addresses([*(values or ()), *address_lines(files)])
 
 
-ADDRESS_FILE_MISSING = "주소 파일이 없다: {path}. 다음: 스킬 company-directory 의 find --out 이 끝 줄에 댄 파일 경로를 그대로 준다"
+ADDRESS_FILE_NEXT = "다음: 스킬 company-directory 의 find --out 이 끝 줄에 댄 파일 경로를 그대로 준다"   # 주소 파일이 없을 때 그 말 뒤의 걸음
 
 
 def address_lines(files) -> list[str]:
-    """주소 파일들의 줄 — 파일 차례대로, 글 파일의 줄 꼴(``ep_command.text_lines``)로. 없는 파일은 Stop(인자)."""
+    """주소 파일들의 줄 — 파일 차례대로, 글 파일의 줄 꼴(``ep_command.text_lines``)로. 없는 파일 · UTF-8 이 아닌 파일 · 못 읽는 파일은
+    Stop(인자) — 읽기는 바탕의 글 파일 읽기(``ep_command.text_file``)다."""
     lines = []
     for f in files or ():
-        path = pathlib.Path(f).expanduser()
-        if not path.is_file():
-            raise Stop(EXIT_ARGS, "args", ADDRESS_FILE_MISSING.format(path=path))
-        lines += ep_command.text_lines(path.read_text(encoding="utf-8-sig"))
+        lines += ep_command.text_lines(ep_command.text_file(f, "주소 파일", missing_next=ADDRESS_FILE_NEXT))
     return lines
 
 
@@ -555,14 +540,14 @@ COPY_ORGANIZER = "원래 주관자({who})는 참석자에 안 든다 — 함께 
 ME_DROPPED = "사람 파일에 든 나(주관자)는 참석자로 안 넣었다 — 주관자는 참석자로 안 넣어도 회의에 든다"
 
 
-def attendees_plan(app, args, start: str, base: dict | None, me: dict) -> tuple[list, list, list]:
+def attendees_plan(app, args, start: str, base: dict | None, me: dict, file_people: list) -> tuple[list, list, list]:
     """참석자 — (새 참석자, 막는 까닭, 알릴 것). 있던 예약 · 본뜨기의 참석자에서 출발해 --to 로 갈고, --add-to · 그룹으로 더하고,
     --drop-to 로 뺀 뒤, 앱의 사람 목록에 없는 주소를 막는다."""
     book = Directory(app)
     current, notes = start_attendees(start, base, me)
     no_mail, replace_lost = [], []
     if given(args, CHANGES["to"]):
-        current, no_mail, me_notes, replace_lost = replaced_attendees(args, me, book)
+        current, no_mail, me_notes, replace_lost = replaced_attendees(args, me, book, file_people)
         notes += me_notes
     current, add_lost = with_added(current, added_addresses(app, args, me), book)
     current, absent = without_dropped(current, dropped_addresses(args))
@@ -585,19 +570,22 @@ def start_attendees(start: str, base: dict | None, me: dict) -> tuple[list, list
     return current, notes
 
 
-def replaced_attendees(args, me: dict, book: Directory) -> tuple[list, list, list, list]:
-    """--to · --to-file · 사람 파일로 통째로 갈 참석자 — (참석자, 메일 주소가 없는 사람 파일의 사람, 알릴 것, 앱에 없는 주소).
-    주소 파일은 한 번 읽는다. 주소는 --to · 사람 파일 · --to-file 의 차례다(그 차례가 보낼 몸통과 열쇠에 든다)."""
-    from_people, no_mail = ep_command.people_mails(getattr(args, "people_file", None))
-    lines = address_lines(args.to_file)
-    current, lost = book.resolve(to_addresses(args.to, from_people, lines))
-    current, notes = without_me(current, me, to_addresses(args.to, [], lines))
+def replaced_attendees(args, me: dict, book: Directory, file_people: list) -> tuple[list, list, list, list]:
+    """--to · --to-file · 사람 파일로 통째로 갈 참석자 — (참석자, 메일 주소가 없는 사람 파일의 사람, 알릴 것, 앱에 없는 주소)."""
+    wanted, no_mail, typed = to_line_addresses(args, file_people)
+    current, lost = book.resolve(wanted)
+    current, notes = without_me(current, me, typed)
     return current, no_mail, notes, lost
 
 
-def to_addresses(to, from_people: list[str], lines: list[str]) -> list[str]:
-    """--to 줄(``--to`` · 사람 파일 · ``--to-file``)이 가리키는 주소 — 그 차례로 나눠 같은 주소는 한 번. 참석자 갈기와 그룹 짓기가 함께 쓴다."""
-    return ep_command.split_addresses([*(to or ()), *from_people, *lines])
+def to_line_addresses(args, file_people: list) -> tuple[list[str], list[str], list[str]]:
+    """--to 줄(``--to`` · 사람 파일 · ``--to-file``)의 사람 — (그 차례로 나눠 같은 주소는 한 번인 주소, 메일 주소가 없는 사람 파일의 사람,
+    주소로 직접 준 것 ``--to`` · ``--to-file``). 사람 파일의 사람(``file_people``)은 세션 앞 거름이 읽은 것이고, 주소 파일은 한 번 읽는다. 주소의 차례가 보낼 몸통과 열쇠에 든다. 참석자 갈기와 그룹 짓기가
+    함께 쓰고, 막을지 · 알릴지는 부르는 쪽이 가른다."""
+    from_people, no_mail = ep_command.people_mails(people=file_people)
+    lines = address_lines(args.to_file)
+    typed = ep_command.split_addresses([*(args.to or ()), *lines])
+    return ep_command.split_addresses([*(args.to or ()), *from_people, *lines]), no_mail, typed
 
 
 def without_me(current: list, me: dict, typed: list[str]) -> tuple[list, list]:
@@ -646,10 +634,9 @@ def without_dropped(current: list, drops: dict) -> tuple[list, list]:
     return [a for a in current if a["email"].casefold() not in drops], absent
 
 
-def times(args, base: dict | None) -> tuple[datetime, datetime]:
-    """시작 · 끝 — 있던 예약 · 본뜨기에 시작만 주면 길이를 그대로 두고, 끝만 주면 시작을 그대로 둔다."""
-    s = stamp_of(args.start) if args.start else None
-    e = stamp_of(args.end) if args.end else None
+def times(asked: "Asked", base: dict | None) -> tuple[datetime, datetime]:
+    """시작 · 끝 — 준 시각(``asked``)에서, 있던 예약 · 본뜨기에 시작만 주면 길이를 그대로 두고, 끝만 주면 시작을 그대로 둔다."""
+    s, e = asked.start_at, asked.end_at
     if base is not None:
         bs, be = parse_app(base["start_time"]), parse_app(base["end_time"])
         if s is None and e is None:
@@ -689,21 +676,23 @@ ROOM_APPROVAL = "{name}: 승인이 필요한 회의실 — 넣으면 「승인 �
 ROOM_FULL = "{name}: 정원 {capacity} 명인데 참석자가 주관자 포함 {n} 명이다"
 ROOM_TEAMS = "{name}: 이 회의실 정책으로 Teams 회의 링크가 저절로 붙는다"
 CLASH = "그 시각에 이미 예약이 있다 — {when} 「{title}」({who})"
+CLASH_MINE = " — 내가 주관한 예약이다. 시한 뒤 같은 넣기를 다시 부른 판이면 앞 부름이 이미 넣었다 — 다시 넣지 말고 mine 으로 읽어 보인다"
 APPROVAL_ANY = "승인이 필요한 회의실이 들었다 — 넣으면 「승인 대기」로 들어간다"
 NO_ATTENDEES = "참석자가 없다 — 회의실만 잡히고 누구에게도 안내가 안 간다"
 UNMEASURED_CHANGE = "{what} 바꾸기는 " + UNMEASURED + " — 고친 뒤 다시 읽어 그대로 섰는지 보고, 아니면 「확인 못 했다」로 낸다"
 
 
-def plan(app, args, me: dict, now: datetime, start: str) -> dict:
-    """출발 하나에 바꿀 것을 넣은 한 건의 꼴과 막는 까닭 · 알릴 것 · 열쇠. 바꾸지 않는다."""
+def plan(app, args, me: dict, now: datetime, asked: "Asked") -> dict:
+    """출발 하나에 바꿀 것을 넣은 한 건의 꼴과 막는 까닭 · 알릴 것 · 열쇠. 바꾸지 않는다. 시각 · 반복 끝 날은 세션 앞 거름의 답(``asked``)이다."""
+    start = asked.start
     rooms, places = room_book(app)
     base, rows, stop = plan_start(app, args, me, start)
     if stop:
         return stop
-    room_ids, s, e, title, note = plan_values(args, base, rooms, places)
-    attendees, blocks, notes = attendees_plan(app, args, start, base, me)
+    room_ids, s, e, title, note = plan_values(args, asked, base, rooms, places)
+    attendees, blocks, notes = attendees_plan(app, args, start, base, me, asked.file_people)
     blocks += value_blocks(title, s, e, now, start, rows)
-    days, more_blocks, more_notes = series_days(args, s)
+    days, more_blocks, more_notes = series_days(asked.until, s)
     blocks += more_blocks
     notes += more_notes
     if start in IN_PLACE and nothing_changed(base, title, note, s, e, room_ids, attendees):
@@ -714,9 +703,11 @@ def plan(app, args, me: dict, now: datetime, start: str) -> dict:
     notes += more_notes
     editing = start_id(args, start, ("booking",))   # 고치는 그 한 건 — 겹침과 앱의 미리 검사가 저 자신을 뺀다
     clash = []
+    already = []
     if e > s and start != "series":   # 반복 전체는 시각 · 회의실을 안 바꿔 새 겹침이 없다
         clash = clashes(app, room_ids, s, e, days, editing, {x["id"] for x in rows})
-        blocks += clash_blocks(clash)
+        already = already_booked(clash, me["id"], title, spans_of(s, e, days), room_ids) if start not in IN_PLACE else []
+        blocks += clash_blocks(clash, me["id"])
         if not blocks:
             more_blocks, more_notes = app_check(app, room_ids, s, e, editing, approval_noted)
             blocks += more_blocks
@@ -724,6 +715,7 @@ def plan(app, args, me: dict, now: datetime, start: str) -> dict:
     notes += late_notes(args, start, attendees)
     body = plan_body(me, start, base, rows, days, room_ids, title, note, s, e, attendees)
     view = plan_view(me, start, base, rows, days, places, by_id, room_ids, title, note, s, e, attendees, blocks, notes, body)
+    view["already"] = already
     view["key"] = ep_command.fingerprint([start, body, sorted(x["id"] + x.get("updated_at", "") for x in clash),
                                           (base or {}).get("updated_at"), [x["id"] + x.get("updated_at", "") for x in rows]])
     return view
@@ -752,11 +744,11 @@ def plan_start(app, args, me: dict, start: str) -> tuple[dict | None, list, dict
     return (rows[0] if rows else base), rows, None
 
 
-def plan_values(args, base: dict | None, rooms: list, places: Places) -> tuple[list, datetime, datetime, str, str]:
+def plan_values(args, asked: "Asked", base: dict | None, rooms: list, places: Places) -> tuple[list, datetime, datetime, str, str]:
     """넣을 회의실 · 시각 · 제목 · 설명 — 안 준 것은 출발 예약의 값이다."""
     room = one_room(rooms, places, args.room) if args.room else None
     room_ids = [room["id"]] if room else list(base.get("room_ids") or [])
-    s, e = times(args, base)
+    s, e = times(asked, base)
     title = (args.title if args.title is not None else (base or {}).get("title", "")).strip()
     note = args.note if args.note is not None else (base or {}).get("user_description", "")
     return room_ids, s, e, title, note
@@ -781,11 +773,10 @@ def value_blocks(title: str, s: datetime, e: datetime, now: datetime, start: str
     return blocks
 
 
-def series_days(args, s: datetime) -> tuple[list, list, list]:
-    """반복으로 넣을 회차의 날 — (날들, 막는 까닭, 알릴 것). ``--until`` 이 없으면 한 건이라 날이 빈다."""
-    if not getattr(args, "until", None):
+def series_days(last: date | None, s: datetime) -> tuple[list, list, list]:
+    """반복으로 넣을 회차의 날 — (날들, 막는 까닭, 알릴 것). 끝 날(``--until``)이 없으면 한 건이라 날이 빈다."""
+    if last is None:
         return [], [], []
-    last = day_of(args.until, datetime.now(KST).date(), UNTIL_LEAD)
     days = workdays(s.date(), last)
     blocks, notes = [], []
     if s.date().weekday() in ep_command.WEEKEND:
@@ -829,17 +820,33 @@ def room_policy(room_ids: list, by_id: dict, places: Places, me: dict, guests: i
     return blocks, notes, approval
 
 
+def spans_of(s: datetime, e: datetime, days: list) -> list:
+    """넣을 때의 (시작, 끝)들 — 반복이면 회차 날마다 같은 시각, 아니면 한 건."""
+    return [(datetime.combine(d, s.timetz()), datetime.combine(d, s.timetz()) + (e - s)) for d in days] or [(s, e)]
+
+
 def clashes(app, room_ids: list, s: datetime, e: datetime, days: list, editing: str | None, own: set) -> list:
     """그 회의실 · 시각(반복이면 회차마다)에 이미 선 살아 있는 예약 — 고치는 그 예약과 반복 전체의 제 회차는 겹침이 아니다."""
-    spans = [(datetime.combine(d, s.timetz()), datetime.combine(d, s.timetz()) + (e - s)) for d in days] or [(s, e)]
+    spans = spans_of(s, e, days)
     return [x for x in app.between(utc(spans[0][0]), utc(spans[-1][1])) if live(x) and x["id"] != editing and x["id"] not in own
             and set(x.get("room_ids", [])) & set(room_ids) and any(overlaps(x, a, b) for a, b in spans)]
 
 
-def clash_blocks(clash: list) -> list:
-    """겹친 예약마다 막는 까닭 한 줄 — 그 예약의 때 · 제목 · 주관자."""
+def already_booked(clash: list, me_id: str, title: str, spans: list, room_ids: list) -> list:
+    """넣을 것이 이미 섰나 — 회차(``spans``)마다 내가 주관한 겹친 예약이 같은 회의실 · 시작 · 끝 · 제목으로 있으면 그 예약 줄들
+    (``booking_row`` · 회차 차례), 하나라도 없으면 빈 목록. 시한에 걸린 넣기를 같은 확인으로 다시 부른 판이다 — 앞 부름이 넣은 예약이 겹침에 들어 판(열쇠)이 달라진다."""
+    def same(x, a, b) -> bool:
+        return (mine_to_change(x, me_id) and (x.get("title") or "").strip() == title and sorted(x.get("room_ids") or []) == sorted(room_ids)
+                and parse_app(x["start_time"]) == a and parse_app(x["end_time"]) == b)
+    got = [next((x for x in clash if same(x, a, b)), None) for a, b in spans]
+    return [booking_row(x, me_id) for x in got] if all(got) else []
+
+
+def clash_blocks(clash: list, me_id: str) -> list:
+    """겹친 예약마다 막는 까닭 한 줄 — 그 예약의 때 · 제목 · 주관자, 내가 주관한 것이면 그 말(``CLASH_MINE`` — 시한 뒤 다시 부른 넣기가
+    제가 넣은 예약을 남의 것처럼 보이지 않게)."""
     return [CLASH.format(when=when(parse_app(x["start_time"]), parse_app(x["end_time"])), title=x.get("title", ""),
-                         who=person(x.get("organizer_id"))) for x in clash]
+                         who=person(x.get("organizer_id"))) + (CLASH_MINE if mine_to_change(x, me_id) else "") for x in clash]
 
 
 def app_check(app, room_ids: list, s: datetime, e: datetime, editing: str | None, approval_noted: bool) -> tuple[list, list]:
@@ -903,14 +910,8 @@ def shown(p: dict) -> dict:
 def fit(out: dict, key: str, group: str, more: str, **said) -> dict:
     """답이 OUT_BYTES 를 넘으면 ``out[key]`` 의 뒤 무리부터 덜어 낸다 — 줄의 ``group`` 칸이 같은 것이 한 무리이고 무리를 가운데서 안
     끊는다. 덜었으면 ``more``(이어 볼 길의 말 — ``{cut}`` 에 덜어 낸 첫 무리, 나머지 칸은 ``said``)를 단다. 무리 하나만으로 넘치면 그
-    무리는 그대로 낸다. 그 답을 낸다."""
-    groups = list(dict.fromkeys(x[group] for x in out[key]))
-    while len(groups) > 1 and size(out, INDENT) > OUT_BYTES:
-        cut = groups.pop()
-        out[key] = [x for x in out[key] if x[group] != cut]
-        out["cut"] = True
-        out["more"] = more.format(cut=cut, **said)
-    return out
+    무리는 그대로 낸다. 그 답을 낸다 — 셈은 바탕의 무리째 덜기(``ep_command.fit_groups``)다."""
+    return ep_command.fit_groups(out, (key,), group, lambda cut: more.format(cut=cut, **said), OUT_BYTES, INDENT, cut=True)
 
 
 def free_span(args) -> tuple[datetime, datetime]:
@@ -979,6 +980,16 @@ def refused_answer(why: str) -> dict:
     return {"state": "refused", "reason": why, "state_word": REFUSE_WORDS[why]}
 
 
+def already_answer(rows: list) -> dict:
+    """넣을 것이 이미 선 답(``already_booked`` 의 줄들) — 그 예약 줄, 반복이면 회차 수."""
+    return word_answer("already", booking=rows[0], **({"series": {"count": len(rows)}} if len(rows) > 1 else {}))
+
+
+def stopped_answer(stop: dict) -> dict:
+    """출발 예약에서 멈춘 판(``plan_start`` 의 멈출 답)의 답 — 내 예약에 없으면 gone, 고치거나 취소하지 않는 까닭이 있으면 그 까닭."""
+    return word_answer("gone") if stop["state"] == "gone" else refused_answer(stop["reason"])
+
+
 # ── 내 설정 바꾸기 ────────────────────────────────────────────────────────
 PREF_ONE = f"pref 는 하나씩 한다. 다음: {' · '.join(f for f, _ in PREF_ACTIONS.values())} 가운데 하나만 주어 부르고, 다음 것은 따로 부른다"
 FAVORITE_ALREADY = "{name} 은 이미 즐겨찾기에 {where}"
@@ -997,12 +1008,12 @@ class PrefPlan:
     blocks: list = field(default_factory=list)
 
 
-def pref(app, mrs, args) -> dict:
+def pref(app, mrs, args, file_people: list) -> dict:
     """내 설정 하나를 미리 보이거나(``--confirm`` 없음) 그 열쇠로 바꾼다. 보인 뒤 설정이 바뀌었으면 ``moved`` 로 안 바꾼다. 바꾼 뒤는
-    앱이 낸 설정 전체에서 섰나를 가린다."""
+    앱이 낸 설정 전체에서 섰나를 가린다. ``file_people`` 은 세션 앞 거름이 읽은 사람 파일의 사람이다."""
     action, value = pref_action(args)
     prefs = app.prefs()
-    p = PREF_PLANS[action](app, args, prefs, Directory(app), action, value)
+    p = PREF_PLANS[action](app, args, prefs, Directory(app), action, value, file_people)
     if p.blocks:
         return word_answer("blocked", blocks=p.blocks)
     key = pref_key(action, p, prefs)
@@ -1042,7 +1053,7 @@ def pref_action(args) -> tuple[str, str]:
     return picked[0], getattr(args, picked[0])
 
 
-def favorite_plan(app, args, prefs: dict, book: Directory, action: str, value: str) -> PrefPlan:
+def favorite_plan(app, args, prefs: dict, book: Directory, action: str, value: str, file_people: list) -> PrefPlan:
     """즐겨찾기 넣기 · 빼기의 판 — 이미 그렇게 서 있으면 막는 까닭만 든 판."""
     rooms, places = room_book(app)
     room = one_room(rooms, places, value)
@@ -1058,9 +1069,9 @@ def favorite_took(back: dict, *, room_id: str, on: bool) -> bool:
     return (room_id in (back.get("favorite_rooms") or [])) == on
 
 
-def group_save_plan(app, args, prefs: dict, book: Directory, action: str, value: str) -> PrefPlan:
+def group_save_plan(app, args, prefs: dict, book: Directory, action: str, value: str, file_people: list) -> PrefPlan:
     """참석자 그룹 짓기 · 갈기의 판 — 사람은 --to · --to-file · 사람 파일. 주소 없는 사람 · 앱에 없는 주소 · 빈 그룹은 Stop(인자)."""
-    got = group_members(args, book)
+    got = group_members(args, book, file_people)
     old = next((g for g in prefs.get("attendee_groups") or [] if g.get("name") == value), None)
     body = {"name": value, "members": [{"employee_id": a["employee_id"], "email": a["email"]} for a in got]}
     view = {"do": "참석자 그룹 고치기" if old else "참석자 그룹 짓기",
@@ -1071,13 +1082,13 @@ def group_save_plan(app, args, prefs: dict, book: Directory, action: str, value:
                     functools.partial(group_save_took, name=value, want=sorted(a["email"].casefold() for a in got)))
 
 
-def group_members(args, book: Directory) -> list:
+def group_members(args, book: Directory, file_people: list) -> list:
     """그룹에 넣을 사람 — --to · --to-file · 사람 파일의 주소를 앱의 사람에 잇는다. 주소 없는 사람 · 앱에 없는 주소 · 빈 그룹은
     Stop(인자)."""
-    from_people, no_mail = ep_command.people_mails(args.people_file)
+    wanted, no_mail, _ = to_line_addresses(args, file_people)
     if no_mail:
         raise Stop(EXIT_ARGS, "args", GROUP_NO_MAIL.format(who=", ".join(no_mail)))
-    got, lost = book.resolve(to_addresses(args.to, from_people, address_lines(args.to_file)))
+    got, lost = book.resolve(wanted)
     if lost:
         raise Stop(EXIT_ARGS, "args", GROUP_UNKNOWN.format(who=", ".join(lost)))
     if not got:
@@ -1096,7 +1107,7 @@ def group_save_took(back: dict, *, name: str, want: list) -> bool:
                for g in back.get("attendee_groups") or [])
 
 
-def group_drop_plan(app, args, prefs: dict, book: Directory, action: str, value: str) -> PrefPlan:
+def group_drop_plan(app, args, prefs: dict, book: Directory, action: str, value: str, file_people: list) -> PrefPlan:
     """참석자 그룹 지우기의 판."""
     g = find_group(prefs, value)
     return PrefPlan({"do": "참석자 그룹 지우기", "group": group_row(g, member_names([g], book))}, g.get("id"),
@@ -1146,10 +1157,11 @@ def rooms_of(app, args, now: datetime) -> dict:
     return out
 
 
-def free_rooms(app, args, now: datetime) -> dict:
-    """free 의 답 — 후보 회의실 → 그 시각의 예약 → 빈 방(구간 내내) 또는 방의 비는 때(--minutes) → 덧말 → 답 크기."""
+def free_rooms(app, args, now: datetime, span: tuple[datetime, datetime]) -> dict:
+    """free 의 답 — 후보 회의실 → 그 시각의 예약 → 빈 방(구간 내내) 또는 방의 비는 때(--minutes) → 덧말 → 답 크기. 구간(``span``)은 세션 앞
+    거름 ``free_span`` 이 가렸다."""
     me = app.me()
-    start, end = free_span(args)
+    start, end = span
     rooms, places = room_book(app)
     picked, note = favorites_only(app, args, find_rooms(rooms, places, args.where))
     cand = candidate_rooms(picked, places, me, args.people)
@@ -1201,10 +1213,9 @@ def free_none_word(minutes: int | None) -> str:
             "그 시각 내내 빈 회의실이 없다. 다음: --minutes <분> 을 더해 그 구간 안에서 비는 때를 보거나 --where 를 넓혀 다시 본다")
 
 
-def day_grid(app, args, now: datetime) -> dict:
-    """day 의 답 — 낱말에 걸린 회의실들 → 그날의 예약 → 회의실마다 한 묶음 → 답 크기."""
+def day_grid(app, args, now: datetime, d: date) -> dict:
+    """day 의 답 — 낱말에 걸린 회의실들 → 그날(``d`` — 세션 앞 거름이 가린 날)의 예약 → 회의실마다 한 묶음 → 답 크기."""
     me = app.me()
-    d = day_of(args.date, now.date())
     rooms, places = room_book(app)
     hit = day_rooms(rooms, places, args.words)
     return fit(day_answer(d, hit, day_bookings(app, d), places, me), "rooms", "id", DAY_ROOMS_CUT)
@@ -1236,10 +1247,10 @@ def day_cell(x: dict, r: dict, me: dict) -> dict:
     return booking_row(x, me["id"], {r["id"]: r["name"]}, people=own, keyed=own)
 
 
-def mine_of(app, args, now: datetime) -> dict:
-    """mine 의 답 — 구간 → 그 구간의 내 예약 → 답(내가 주관한 줄에 취소 key) → 답 크기."""
+def mine_of(app, args, now: datetime, days: tuple[date, date]) -> dict:
+    """mine 의 답 — 구간(``days`` — 세션 앞 거름 ``mine_days`` 가 가린 첫날 · 끝날) → 그 구간의 내 예약 → 답(내가 주관한 줄에 취소 key) → 답 크기."""
     me = app.me()
-    first, last = mine_days(args, now.date())
+    first, last = days
     out = mine_answer(now.date(), first, last, mine_within(app, first, last), me)
     return fit(out, "bookings", "day", MINE_CUT, last=last.isoformat())
 
@@ -1264,17 +1275,14 @@ FAILED = object()                         # 바꾼 뒤 다시 읽기가 진 것 
 
 
 def cancel(app, mrs, args, me: dict, start: str) -> dict:
-    """한 건 취소 — 다시 읽고 거절 까닭을 보고, 반복 전체면 넘기고, 보인 판과 같을 때만 지우고, 다시 읽어 맺는다."""
+    """한 건 취소 — 출발 예약을 다시 읽어(``plan_start`` — 없음 · 거절이면 그 답), 반복 전체면 넘기고, 보인 판과 같을 때만 지우고, 다시
+    읽어 맺는다."""
+    base, rows, stop = plan_start(app, args, me, start)
+    if stop:
+        return stopped_answer(stop)
     rid = start_id(args, start)
-    mine = app.mine()
-    base = mine_row(mine, rid)
-    if base is None:
-        return word_answer("gone")
-    why = refusal(base, me["id"], start)
-    if why:
-        return refused_answer(why)
     if start == "series":
-        return cancel_series(app, mrs, args, me, base, series_rows(mine, base))
+        return cancel_series(app, mrs, args, me, rid, rows)
     if shown_changed(row_key(base), args.confirm):
         return word_answer(STALE, booking=booking_row(base, me["id"]))
     sent(mrs, lambda: app.delete(rid))   # 답 전에 끊겨도 다시 보내지 않는다 — 아래 다시 읽기가 맺는다
@@ -1282,25 +1290,32 @@ def cancel(app, mrs, args, me: dict, start: str) -> dict:
     return word_answer("cancelled" if back is None else "unsure", booking=booking_row(base, me["id"], keyed=False))
 
 
-def cancel_series(app, mrs, args, me: dict, base: dict, rows: list) -> dict:
-    """반복 전체 취소 — 보인 판(회차 ``rows`` 모두의 열쇠)과 같을 때만 지우고, 그 반복의 회차가 내 예약에서 다 사라졌나 다시 읽어 가린다."""
+def cancel_series(app, mrs, args, me: dict, rid: str, rows: list) -> dict:
+    """반복 전체 취소 — 보인 판(회차 ``rows`` 모두의 열쇠)과 같을 때만 고른 회차 ``rid`` 의 반복을 지우고, 그 반복의 회차가 내 예약에서
+    다 사라졌나 다시 읽어 가린다."""
     head = booking_row(rows[0], me["id"], keyed=False)
     now_key = series_key(rows)
     if shown_changed(now_key, args.confirm):
         return word_answer(STALE, booking={**head, "key": now_key}, series={"count": len(rows)})
     if has_past(rows, datetime.now(KST)):
         return word_answer("blocked", blocks=[PAST_SERIES_CANCEL])
-    got = sent(mrs, lambda: app.delete_series(base["id"]))
+    got = sent(mrs, lambda: app.delete_series(rid))
     got = {} if got is CUT else got or {}   # 답 전에 끊겼으면 지운 수를 모른다 — 아래 다시 읽기가 맺는다
-    left = after_write(lambda: series_rows(app.mine(), base), None)
+    left = after_write(lambda: series_rows(app.mine(), rows[0]), None)
     return word_answer("cancelled" if left == [] else "unsure", booking=head,
                        series={"count": len(rows), "deleted": got.get("deletedCount"), "left": None if left is None else len(left)})
 
 
-def settle(app, start: str, me: dict, rid: str | None, rooms: list | None = None) -> dict:
-    """바꾼 뒤의 끝 — 다시 읽어 끝 낱말 하나(모름 · 고침 · 승인 대기 · 넣음)를 낸다. 다시 읽기가 무엇으로 지든 「모른다」다(``after_write``).
+def reread(app, rid: str | None) -> list | None:
+    """바꾼 뒤 다시 읽은 내 예약 목록 — 무엇을 바꿨는지 모르면(``rid`` 없음) 안 읽는다. 안 읽었거나 읽기가 무엇으로 지든 None 이다
+    (``after_write``)."""
+    return after_write(app.mine, None) if rid else None
+
+
+def settle(mine: list | None, start: str, me: dict, rid: str | None, rooms: list | None = None) -> dict:
+    """바꾼 뒤의 끝 — 다시 읽은 내 예약 목록(``reread`` — 못 읽었으면 None)에서 끝 낱말 하나(모름 · 고침 · 승인 대기 · 넣음)를 낸다.
     고치기는 보낸 회의실(``rooms``)이 다시 읽은 줄에 섰는지도 본다 — 고치기에서 회의실을 바꾸는 판은 회사에서 안 쟀다."""
-    back = after_write(lambda: mine_row(app.mine(), rid), None) if rid else None
+    back = mine_row(mine, rid) if mine is not None else None
     if back is None:
         return word_answer("unsure")
     if start == "booking" and rooms is not None and sorted(back.get("room_ids") or []) != sorted(rooms):
@@ -1309,30 +1324,32 @@ def settle(app, start: str, me: dict, rid: str | None, rooms: list | None = None
     return word_answer(state, booking=booking_row(back, me["id"]))
 
 
-def run(args, session: pathlib.Path, mrs) -> dict:
-    """명령 하나의 판 — 앱 손을 세우고 그 명령의 손에 넘긴다. 세션과 앱 손 모듈은 부른 쪽이 쥐어 준다."""
+def run(args, session: pathlib.Path, mrs, *held) -> dict:
+    """명령 하나의 판 — 앱 손을 세우고 그 명령의 손에 넘긴다. 세션과 앱 손 모듈은 부른 쪽이 쥐어 준다. ``held`` 는 그 명령의 세션 앞
+    거름(``GUARDS``)이 지은 답 하나다(거름이 없는 명령은 비었다) — 손은 인자를 다시 풀지 않고 이것을 쓴다."""
     app = mrs.App(session)
     now = datetime.now(KST)
     if args.command in READS:
-        return READ_HANDS[args.command](app, args, now)
+        return READ_HANDS[args.command](app, args, now, *held)
     if args.command == "pref":
-        return pref(app, mrs, args)
-    start = fingers(args)
+        return pref(app, mrs, args, *held)
+    asked, = held
     me = app.me()
     if args.command == "cancel":
-        return cancel(app, mrs, args, me, start)
-    return write(app, mrs, args, me, now, start)
+        return cancel(app, mrs, args, me, asked.start)
+    return write(app, mrs, args, me, now, asked)
 
 
-def write(app, mrs, args, me: dict, now: datetime, start: str) -> dict:
+def write(app, mrs, args, me: dict, now: datetime, asked: "Asked") -> dict:
     """넣기 · 고치기 · 반복 고치기와 그 미리 보기 — 판을 짓고, 없음 · 거절 · 미리 보기 · 바뀜 · 막힘을 가르고, 보내고, 맺는다."""
-    p = plan(app, args, me, now, start)
-    if p["state"] == "gone":
-        return word_answer("gone")
-    if p["state"] == "refused":
-        return refused_answer(p["reason"])
+    start = asked.start
+    p = plan(app, args, me, now, asked)
+    if p["state"] in ("gone", "refused"):
+        return stopped_answer(p)
     if args.command == "preview":
         return shown(p)
+    if p["already"]:                     # 열쇠보다 먼저 — 앞 부름이 넣은 그 예약이 겹침에 들어 판이 달라졌어도 이미 든 그 예약이다
+        return already_answer(p["already"])
     if shown_changed(p["key"], args.confirm):
         return word_answer(STALE, preview=shown(p))
     if not p["ok"]:
@@ -1340,7 +1357,7 @@ def write(app, mrs, args, me: dict, now: datetime, start: str) -> dict:
     held = start_id(args, start, IN_PLACE)
     got = sent(mrs, lambda: send(app, start, held, p["body"]))
     if got is CUT:
-        return settle(app, start, me, held, p["body"]["room_ids"])
+        return settle(reread(app, held), start, me, held, p["body"]["room_ids"])
     return sent_answer(app, start, me, held, p, got)
 
 
@@ -1354,13 +1371,15 @@ def send(app, start: str, held: str | None, body: dict):
 def sent_answer(app, start: str, me: dict, held: str | None, p: dict, got) -> dict:
     """보낸 뒤의 답 — 다시 읽어 맺고(``settle``), 반복 넣기면 청한 · 선 회차 수, 반복 고치기면 고친 수와 회차마다 섰나를 단다."""
     got, first, made = unwrapped(got)
-    out = settle(app, start, me, first.get("id") or held, p["body"]["room_ids"])
+    rid = first.get("id") or held
+    mine = reread(app, rid)
+    out = settle(mine, start, me, rid, p["body"]["room_ids"])
     if made is not None:
         out["series"] = {"asked": len(p.get("occurrences") or []), "made": len(made)}
     if start == "series":
         out["series"] = {"count": p["series"]["count"], "updated": got.get("updatedCount")}
         if out["state"] == "updated":
-            out = series_checked(app, held, p["body"], out)
+            out = series_checked(mine, held, p["body"], out)
     return out
 
 
@@ -1372,9 +1391,10 @@ def unwrapped(got) -> tuple[dict, dict, list | None]:
     return got, first, made
 
 
-def series_checked(app, held: str, body: dict, out: dict) -> dict:
-    """반복 고치기가 회차마다 섰나 — 다시 읽어(``after_write``) 다 섰으면 그 답 그대로, 아니면 「확인 못 했다」."""
-    took = after_write(lambda: series_took(app, held, body), False)
+def series_checked(mine: list, held: str, body: dict, out: dict) -> dict:
+    """반복 고치기가 회차마다 섰나 — 다시 읽은 내 예약 목록에서 가려(``after_write`` — 꼴이 어긋나 지면 섰다고 안 본다) 다 섰으면 그 답
+    그대로, 아니면 「확인 못 했다」."""
+    took = after_write(lambda: series_took(mine, held, body), False)
     if took:
         return out
     return {**out, **word_answer("unsure")}
@@ -1419,16 +1439,23 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
-def guard_change(args, today: date) -> None:
+@dataclass(frozen=True)
+class Asked:
+    """세션 앞 거름이 인자에서 지은 한 건의 바꿈 — 출발과 준 시각 · 반복 끝 날(안 줬으면 None) · 사람 파일의 사람. 판은 인자를 다시 풀지 않고 이것을 쓴다."""
+    start: str
+    start_at: datetime | None = None
+    end_at: datetime | None = None
+    until: date | None = None
+    file_people: list = field(default_factory=list)   # 사람 파일의 사람 — 거름이 한 번 읽고 판은 파일을 다시 안 읽는다
+
+
+def guard_change(args, today: date) -> Asked:
     """미리 보기 · 넣기 · 고치기 · 취소의 세션 앞 거름 — 표에 없는 손가락 · 빠진 값(``fingers``), 시각의 꼴(차례는 있던 예약의 시각을 읽어야
-    가려 판의 blocks 가 든다), 반복 끝 날, 사람 파일. 틀리면 Stop(인자)."""
-    fingers(args)
-    for given_at in (getattr(args, "start", None), getattr(args, "end", None)):
-        if given_at:
-            stamp_of(given_at)
-    if getattr(args, "until", None):
-        day_of(args.until, today, UNTIL_LEAD)
-    ep_command.people_of(getattr(args, "people_file", None))
+    가려 판의 blocks 가 든다), 반복 끝 날, 사람 파일. 틀리면 Stop(인자). 고른 출발과 지은 값을 ``Asked`` 로 낸다."""
+    start = fingers(args)
+    at = (stamp_of(t) if t else None for t in (getattr(args, "start", None), getattr(args, "end", None)))
+    until = day_of(args.until, today, UNTIL_LEAD) if getattr(args, "until", None) else None
+    return Asked(start, *at, until, ep_command.people_of(getattr(args, "people_file", None)))
 
 
 GUARDS = {   # 명령 → 세션 앞 거름. 날 · 시각의 꼴과 사람 파일이 틀렸으면 세션을 받기 전에 Stop(인자) — 로그인을 청할 일이 아니다
@@ -1445,9 +1472,13 @@ def main() -> int:
     (``ep_command.finish`` — 답의 끝 낱말 moved 는 종료 4)."""
     ep_command.utf8_out()
     args = parser().parse_args()
-    return ep_command.finish(lambda mrs: ep_command.guarded_session(args, GUARDS, lambda a, f: run(a, f, mrs), (mrs.SessionExpired, mrs.SessionMissing),
-                                                                    MUTATING, datetime.now(KST).date()),
-                             "mrs", HERE, indent=INDENT, stale=STALE)
+    return ep_command.finish(lambda mrs: work(args, mrs), "mrs", HERE, indent=INDENT, stale=STALE)
+
+
+def work(args, mrs) -> dict:
+    """명령 하나 — 세션 앞 거름 뒤 그 답을 받는 세션 한 판(``ep_command.guarded_session``). 앱 손 모듈은 부른 쪽이 쥐어 준다."""
+    return ep_command.guarded_session(args, GUARDS, lambda a, f, *held: run(a, f, mrs, *held), (mrs.SessionExpired, mrs.SessionMissing),
+                                      MUTATING, datetime.now(KST).date())
 
 
 if __name__ == "__main__":

@@ -7,8 +7,9 @@
             [-RequireClean]
 
     내는 것: 표준 출력에 JSON 한 줄({"found":…,"closed":…,"quit":…,"left":…,"others":[…]}). ``left`` 는 닫은 뒤 그 앱에 남은 사람의
-    문서 수(보호된 보기 창 포함 · 못 셌으면 -1), ``others`` 는 앱을 안 끈 판에 그 문서 · 창의 이름이다. 종료 값 0 닫았다 · 2 시한 안에 그
-    문서가 안 떴다(또는 이미 닫혔다) · 4 ``-RequireClean`` 인데 저장 안 된 고침이 있어 안 닫았다 · 1 닫다가 실패했다.
+    문서 수(보호된 보기 창 포함 · 못 셌으면 -1), ``others`` 는 앱을 안 끈 판에 그 문서 · 창의 이름이다. 종료 값은 곁의 close.json 의
+    ``exit`` 가 든다 — closed 닫았다 · not-found 시한 안에 그 문서가 안 떴다(또는 이미 닫혔다) · dirty ``-RequireClean`` 인데 저장 안 된
+    고침이 있어 안 닫았다. 1 은 닫다가 실패했다.
 
     ``-RequireClean`` 은 올리기 앞에서 쓴다 — 미리 본 뒤 창에서 고친 것이 있으면 닫지 않고 멈춘다(없으면 닫아도 잃는 것이 없다).
     그 밖에는 저장 안 된 고침을 버리고 닫는다(보기로 받은 읽기 전용 문서다).
@@ -44,17 +45,20 @@ function Stop-EmptyApplication($Application) {
     [GC]::Collect(); [GC]::WaitForPendingFinalizers()
 }
 
+# 종료 값(창의 상태 → 값)은 곁의 값 파일 close.json 이 든다 — 부르는 쪽(ecm.py)이 같은 파일에서 읽어 답을 가른다. 못 읽으면 던진다(깨진 설치)
+$CLOSE_EXIT = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'close.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json).exit
+
 function Write-Result([bool]$Found, [bool]$Closed, [bool]$Quit, [int]$Left, $Others = @()) {
     Write-Output (@{ found = $Found; closed = $Closed; quit = $Quit; left = $Left; others = @($Others) } | ConvertTo-Json -Compress)
 }
 
 $found = Find-OpenDocument -Kind $App -Path $Path -WaitSeconds $WaitSeconds
-if ($null -eq $found) { Write-Result $false $false $false -1; exit 2 }
+if ($null -eq $found) { Write-Result $false $false $false -1; exit $CLOSE_EXIT.'not-found' }
 $application, $match = $found.Application, $found.Document
 if ($RequireClean -and -not (Test-Clean $match)) {
     Release-ComObject $match; Release-ComObject $application
     Write-Result $true $false $false -1
-    exit 4
+    exit $CLOSE_EXIT.dirty
 }
 try {
     try { $match.Saved = $true } catch { }   # 고침은 앞서 저장됐거나 버릴 것이다 — 닫기는 늘 묻지 않고
@@ -69,7 +73,7 @@ try {
     if (-not $quit -and $left -gt 0) { try { $others = Get-PersonDocumentNames -Application $application -Kind $App } catch { } }
     if ($quit) { Stop-EmptyApplication $application } else { Release-ComObject $application }
     Write-Result $true $true $quit $left $others
-    exit 0
+    exit $CLOSE_EXIT.closed
 } catch {
     Release-ComObject $application
     Write-Output ('닫다가 실패했다: ' + $_.Exception.Message)

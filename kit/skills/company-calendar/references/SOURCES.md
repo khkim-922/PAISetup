@@ -19,7 +19,7 @@
 
 ## 사내 일정 앱에서 잰 것 — 어기면 조용히 망가진다
 
-꼴이 바뀌면 이 절과 `scripts/agenda.py` 를 함께 고친다.
+꼴이 바뀌면 이 절과 `scripts/agenda_shapes.py`(잰 꼴의 상수)를 함께 고친다.
 
 - 일정은 메일함 밖의 따로 선 앱이다 — `http://pcfca0N.posco.net/02/cal/calperson<NN>.nsf`. 서버 · 번호가 사람마다 다르다 — 손은 잰
   기본(`DEFAULT_APP_URL`)으로 일정함 목록을 물어 내 줄의 서버 · DB 로 옮긴다(아래 줄). 목록이 안 읽히는 사람은 Edge 에서 메일 →

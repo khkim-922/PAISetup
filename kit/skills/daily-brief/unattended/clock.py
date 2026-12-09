@@ -25,7 +25,7 @@ away — 이메일 보고 — 켠 PC 에서만 시계 판의 코드가 사람 �
 ecm — 문서함 읽기 — 켜면 아침에 저절로 띄우는 보고가 중요한 일의 문서함 첨부를 열고, 꺼져 있으면 문서함 손을 아예 안 연다. 칸이
     없으면 끔이다. 대화로 부른 보고는 이 값과 상관없이 연다.
 window-times — 보고 창에서 고르신 시각(창 곁의 손이 준다) — 시계 판이 창에서 받을 때와 같은 자로 재고 건다.
-adopt — 시계를 이 홈으로 옮겨 받는다 — 옛 파일을 새 이름으로 옮기고, 걸린 시계가 다른 홈의 입구 · 손을 부르면 이 홈의 것으로 다시 걸며, 시계가
+adopt — 시계를 이 홈으로 옮겨 받는다 — 걸린 시계가 다른 홈의 입구 · 손을 부르면 이 홈의 것으로 다시 걸며, 시계가
     없으면 보고 시각표가 있는 PC 에만 건다. 메일함 스캔의 작업에는 기대지 않는다(설치는 업데이트 때 한 홈에서 부른다). 여러 번 불러도 같다.
 
 lend · release — 보고 창의 단추(「일정에 넣기」 · 「결재 창 열기」)가 사내 세션을 쓰기 앞뒤에 창 곁의 손이 부른다 — 오늘 돌려준 로그인을 잠깐
@@ -105,7 +105,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--why", required=True, choices=LN.WHYS)
     r.add_argument("--hold", action="store_true", help="사람이 그 세션의 창에서 누른다(결재 창) — 돌려주기를 그만큼 미룬다")
     r.add_argument("--futile", action="store_true", help="빌린 로그인 위에서도 세션 없음이었다 — 그 일에는 오늘 다시 안 빌려 준다")
-    sub.add_parser("adopt", help="옛 파일을 옮겨 받고 시계를 이 홈으로 건다(다른 홈을 부르면 · 없는데 보고 시각표가 있으면) — 설치 · 대화가 부른다")
+    sub.add_parser("adopt", help="시계를 이 홈으로 건다(다른 홈을 부르면 · 없는데 보고 시각표가 있으면) — 설치 · 대화가 부른다")
     for one in (g, a, o, *switches, x, s, u, n, r, sub.choices["adopt"]):
         one.add_argument("--dir", help=D.DIR_HELP)
     return ap

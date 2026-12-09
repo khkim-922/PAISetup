@@ -6,9 +6,9 @@
 //   logonKey() · readMark() · writeMark(key) · readStood() · writeStood(key) · readNoSso() · writeNoSso(key) — 로그온 열쇠와 세 기록(평소 걸음을
 //     해 봤다 · 평소 로그인이 섰다 · 이 로그온에는 SSO 가 안 선다 — SAVED.* 로 끝을 낸다)
 //   readOpened(key, pids) · writeOpened(key, tabs, pids) — 입구가 이 로그온에 평소 Edge 에 연 EP 탭의 열쇠와 그 Edge 의 브라우저 프로세스(돌려주는 문이 닫는다)
-//   edgeEye(select) · eyeSelect() · lookOnce(eye) · lookForPortal(eye) · tabsState(tabs) · committedState(tabs) — 눈과 그 가름(LOOK.*)
+//   edgeEye(select) · eyeSelect() · lookOnce(eye) · lookForPortal(eye) · committedState(tabs) — 눈과 그 가름(LOOK.*)
 //   ordinaryLogin() — ORDINARY.STOOD(섰다) · TRIED(해 봤는데 섰는지 모른다) · MISSING(없다) — 기록을 먼저 읽고, 기록이 없을 때만 눈으로 본다
-//   EP_HOME(이 스킬이 이 PC 에 남기는 것의 폴더) · readTitles() · TITLES · ordinaryProfile() · openOrdinary(exe, profile, url) · hostOf(url) · EYE · EYE_GAP_MS · STEADY · SAVED
+//   EP_HOME(이 스킬이 이 PC 에 남기는 것의 폴더) · readTitles() · writeTitle(which, title) · ordinaryProfile() · openOrdinary(exe, profile, url) · hostOf(url) · EYE · EYE_GAP_MS · STEADY · SAVED
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -18,7 +18,8 @@ const { sleep } = require('./edge_cdp.js');
 
 const cfg = settings();
 // 이 스킬이 이 PC 에 남기는 것의 폴더 — 아래 기록들과 입구가 띄우는 창의 프로필. 데이터 뿌리(PAISETUP_DATA_ROOT)가 있으면 그 아래,
-// 없으면 LOCALAPPDATA 아래라 비영속 VDI 는 로그오프 때 함께 사라지고, 사람에게는 이 폴더 하나를 지우라고 이른다
+// 없으면 LOCALAPPDATA 아래라 비영속 VDI 는 로그오프 때 함께 사라지고, 사람에게는 이 폴더 하나를 지우라고 이른다.
+// 뿌리의 규칙은 곁의 data_root.py 가 원본이고 이 줄은 그 거울이다 — node 는 그 파일을 못 실어, 규칙을 바꾸면 둘을 함께 고친다
 const EP_HOME = path.join((process.env.PAISETUP_DATA_ROOT || '').trim() || process.env.LOCALAPPDATA || '', 'ep-login');
 
 // 이 윈도 로그온에 평소 Edge 의 걸음을 했다는 표 — 로그온 열쇠(logonKey) 한 줄
@@ -118,6 +119,22 @@ const readTitles = () => { try { const t = JSON.parse(fs.readFileSync(TITLES, 'u
 
 // 제목을 남긴 끝 — 닫힌 셋
 const SAVED = { SAME: 'same', WRITTEN: 'written', FAILED: 'failed' };
+
+// 파일 하나를 통째로 바꿔 쓴다 — 곁의 임시 파일에 다 쓴 뒤 바꿔 끼워, 도중에 죽어도 반쯤 쓴 파일이 안 남는다. 못 쓰면 던진다
+function replaceFile(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, text);
+  fs.renameSync(temp, file);
+}
+
+// 배운 제목 하나(which — portal · login)를 제목 파일에 남긴다 — 이미 그 제목이면 안 쓴다. 내는 것: { state: SAVED.*, why: 못 남긴 까닭 }
+function writeTitle(which, title) {
+  const known = readTitles();
+  if (known[which] === title) return { state: SAVED.SAME };
+  try { replaceFile(TITLES, JSON.stringify({ ...known, [which]: title })); return { state: SAVED.WRITTEN }; }
+  catch (e) { return { state: SAVED.FAILED, why: e.code || e.message }; }
+}
 
 // 평소 Edge 를 한 번 본다 — 눈이 탭 줄 · 주소창을 읽어 EP 에 맞는 수만 낸다(사람의 다른 탭은 눈 밖으로 안 나온다).
 // 내는 것: { state: LOOK.PORTAL | ABSENT | UNREAD, tabs } — tabs 는 눈이 낸 수(못 읽었으면 null)
@@ -242,15 +259,12 @@ function writeOpened(key, tabs, pids) {
   try {
     if (pids) lastPids = pids;
     else { try { lastPids = JSON.parse(fs.readFileSync(OPENED_TABS, 'utf8')).pids || null; } catch { lastPids = null; } }
-    fs.mkdirSync(path.dirname(OPENED_TABS), { recursive: true });
-    const temp = `${OPENED_TABS}.${process.pid}.tmp`;   // 다 쓴 뒤 바꿔 끼운다 — 도중에 죽어도 반쯤 쓴 기록이 안 남는다
-    fs.writeFileSync(temp, JSON.stringify({ key, pids: lastPids, tabs: [...new Set(tabs.map(String))] }));
-    fs.renameSync(temp, OPENED_TABS);
+    replaceFile(OPENED_TABS, JSON.stringify({ key, pids: lastPids, tabs: [...new Set(tabs.map(String))] }));
     return { state: SAVED.WRITTEN };
   } catch (e) { return { state: SAVED.FAILED, why: e.code || e.message }; }
 }
 
-// 이 로그온의 평소 EP 로그인 — 닫힌 셋
+// 이 로그온의 평소 EP 로그인 — 닫힌 셋. 파이썬 거울은 ep_session.py 의 ORDINARY_* 다(함께 고친다)
 const ORDINARY = {
   STOOD: 'stood',          // 섰다 — 기록이 있거나, 기록이 없는데 평소 Edge 에 EP 포털 탭이 선 것을 지금 봤다
   TRIED: 'tried',          // 이 로그온에 평소 걸음을 해 봤는데 섰는지는 모른다 — 그대로 잇는다(문서가 안 열리면 사람이 평소 Edge 에서 로그인한다)
@@ -275,7 +289,7 @@ async function ordinaryLogin() {
 }
 
 module.exports = {
-  EP_HOME, ORDINARY, SAVED, LOOK, EYE, EYE_GAP_MS, STEADY, TITLES,
-  logonKey, readMark, writeMark, readStood, writeStood, readNoSso, writeNoSso, readOpened, writeOpened, readTitles, ordinaryProfile, openOrdinary, hostOf,
-  edgeEye, eyeSelect, lookOnce, lookForPortal, tabsState, committedState, ordinaryLogin,
+  EP_HOME, SAVED, LOOK, EYE, EYE_GAP_MS, STEADY,
+  logonKey, readMark, writeMark, readStood, writeStood, readNoSso, writeNoSso, readOpened, writeOpened, readTitles, writeTitle, ordinaryProfile, openOrdinary, hostOf,
+  edgeEye, eyeSelect, lookOnce, lookForPortal, committedState, ordinaryLogin,
 };

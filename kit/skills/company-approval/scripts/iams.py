@@ -30,10 +30,12 @@ import os
 import pathlib
 import re
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta
 
 EP_LOGIN_SCRIPTS = pathlib.Path(__file__).resolve().parent.parent.parent / "ep-login" / "scripts"   # 형제 스킬 — 세션 파일을 읽는 자리
@@ -47,9 +49,7 @@ APP_ROOT = os.environ.get("IAMS_ROOT", "http://appv.poscofuturem.com:8083").rstr
 SSO_PAGE = os.environ.get("IAMS_SSO_PAGE", ep_session.SSO_HANDOVER)   # ``?redir_url=<부를 주소>`` 를 붙여 연다
 SAVE_PATH = "/iams/save.ex"        # [임시저장] 의 자리 — 상신(``submit.ex``)과 다른 주소다
 TIMEOUT = 120                      # 묻기 하나의 시한 — 큰 함의 목록이 수십 초 걸린다
-UA = "Mozilla/5.0"
 AJAX_HEADERS = {"ex-http-ajax": "true", "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"}   # 거래를 화면 대신 JSON 으로 받는 머리
-URI_COMPONENT_SAFE = "!*'()"       # 화면의 encodeURIComponent 가 안 싸는 글자(quote 가 늘 두는 「-_.~」 밖)
 ENDED = ("errors.filter.fail", "errors.invalid.session")   # 앱이 끊긴 세션을 넘기는 오류 화면의 말 — 토큰이 없거나 낡았다
 # 이 손이 부르지 않는 자리 — 사람이 누르는 결재 단추 · 앱 설정 · 받는 사람에게 가는 메일. 이름 일부가 걸리면 묻지 않는다
 FORBIDDEN = ("submit", "approve", "reject", "recall", "resend", "receipt", "/disuse.ex", "updateRefrnComment",
@@ -59,6 +59,7 @@ SAVED_FLAG = re.compile(r'id="_FLAG_"\s+value="([^"]*)"')      # 답 화면의 �
 SAVE_ERROR = re.compile(r"_ERROR_MESSAGE_START_(.*?)_ERROR_MESSAGE_END_|id=\"_E_MSG_\"[^>]*>([^<]+)<", re.S)   # 답 화면이 든 앱의 거절 말
 SAVED = "S"
 WORK_DIR = "company-approval"      # 이 스킬이 이 PC 에 남기는 파일(양식 틀 · 세운 임시저장의 기록)의 자리 — 임시 폴더 아래
+XML_DECL = re.compile(r"^\s*<\?xml[^>]*\?>")   # XML 선언 — 글자로 읽을 때 뗀다(선언의 인코딩(EUC-KR 따위)은 바이트일 때만 뜻이 있다)
 
 # ── 앱 안의 자리 — 손 셋(읽기 · 쓰기 · 창)이 함께 읽는 한 자리. 문서를 받는 주소는 열쇠 칸 넷({APPR_DOC_ID} · {OVN} · {AVN} · {APVN})을 받는다 ──
 DETAILS = "/iams/comx/documentService/selectApprDetails.ex"            # 문서 한 건의 결재선 · 의견 · 참조 · 배포 · 첨부 · 관련 문서 · 본문
@@ -176,6 +177,11 @@ def period(box: dict, since: str | None, until: str | None, today: date) -> tupl
     return lo, hi
 
 
+def box_rows(app, box: dict, span, words: str | None = None) -> list[dict]:
+    """함 하나의 목록 줄 — 그 함의 거래 하나(``box_query`` 의 조회 칸)를 부르고 답의 ``DS_RESULT``. 비면 빈 목록."""
+    return app.tx(box["path"], {"paramMap": box_query(box, span, words)}).get("DS_RESULT") or []
+
+
 def box_query(box: dict, span, words: str | None) -> dict:
     """함 하나의 조회 칸(``paramMap``) — 화면의 ``onSearch`` 가 싣는 꼴 그대로(PROG_KIND · NO_WAIT · LEGACY_ID · 준 기간 · 제목)."""
     query = {field: box[key] for field, key in (("PROG_KIND", "kind"), ("NO_WAIT", "no_wait"), ("LEGACY_ID", "legacy")) if box.get(key)}
@@ -246,7 +252,7 @@ class Refused(AppError):
 def uri_component(value) -> str:
     """화면의 ``encodeURIComponent`` 와 같은 글자 — dict · list 는 JSON 으로 옮긴 뒤 싼다."""
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-    return urllib.parse.quote(text, safe=URI_COMPONENT_SAFE)
+    return urllib.parse.quote(text, safe=ep_session.URI_COMPONENT_SAFE)
 
 
 def dataset(page: str, name: str) -> list:
@@ -261,6 +267,19 @@ def doc_row(page: str | None) -> dict | None:
     """문서 화면(보기 · 새 문서 · 임시저장 · 재사용 · 저장 답)이 심은 문서 한 줄(``apprDocDS``) — 없으면 None."""
     rows = dataset(page or "", "apprDocDS")
     return rows[0] if rows and isinstance(rows[0], dict) else None
+
+
+def work_dir() -> pathlib.Path:
+    """이 스킬이 이 PC 에 파일을 남기는 폴더 — 임시 폴더 아래 ``WORK_DIR``. 만들지는 않는다."""
+    return pathlib.Path(tempfile.gettempdir()) / WORK_DIR
+
+
+def xml_root(xml: str | None) -> ET.Element | None:
+    """연계 문서의 XML 자료 글자 → 뿌리 칸. 깨졌으면 None — 선언(``XML_DECL``)은 떼고 읽는다."""
+    try:
+        return ET.fromstring(XML_DECL.sub("", xml or "", count=1))
+    except (ET.ParseError, ValueError):
+        return None
 
 
 def decoded(raw: bytes) -> str:
@@ -283,7 +302,7 @@ class App:
     def _token(self, path: str) -> dict:
         """``path`` 로 넘기는 SSO 토큰 칸(``ep_session.SSO_FIELDS``) — 토큰이 없으면 SessionExpired. 있다고 세션이 산 것은 아니다(``_answer`` 가 가린다)."""
         def page() -> str:
-            with self._open(urllib.request.Request(browser(path), headers={"User-Agent": UA}), timeout=self._timeout) as r:
+            with self._open(urllib.request.Request(browser(path), headers={"User-Agent": ep_session.PLAIN_UA}), timeout=self._timeout) as r:
                 return decoded(r.read())
         form = ep_session.sso_fields(page, SessionExpired, AppError)
         return {k: form[k] for k in ep_session.SSO_FIELDS if k in form}
@@ -312,7 +331,7 @@ class App:
             raise Refused(f"결재 앱의 {path} 는 이 손이 부르지 않는다 — 사람이 문서 창에서 누른다")
         body = urllib.parse.urlencode(self._token(path))
         body += "".join(f"&{k}={uri_component(v)}" for k, v in fields.items())
-        req = urllib.request.Request(APP_ROOT + path, data=body.encode(), headers={"User-Agent": UA, **headers})
+        req = urllib.request.Request(APP_ROOT + path, data=body.encode(), headers={"User-Agent": ep_session.PLAIN_UA, **headers})
         return self._answer(path, req)
 
     def tx(self, path: str, fields: dict | None = None) -> dict:
@@ -344,7 +363,7 @@ class App:
             raise
         url = f"{APP_ROOT}{SAVE_PATH}?{urllib.parse.urlencode(token)}"
         req = urllib.request.Request(url, data=b"".join(parts),
-                                     headers={"User-Agent": UA, "Content-Type": f"multipart/form-data; boundary={bound}"})
+                                     headers={"User-Agent": ep_session.PLAIN_UA, "Content-Type": f"multipart/form-data; boundary={bound}"})
         page = decoded(self._answer(SAVE_PATH, req))
         flag = SAVED_FLAG.search(page)
         if not flag:

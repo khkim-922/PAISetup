@@ -66,7 +66,7 @@ whether its receiver gets their text ahead of the prompt or reads the path.>
 - Skills to name (the lane gets its rulers only through this envelope): <norm-design when the lane edits norms, rules,
   skills or memory · check-design when it edits code or checks · the review-fix ruler (norm-review-fix — the skill the
   report's last line names) when it reviews its own commits · borrow-spec-as-pair when it carries another repository's spec
-  here — or "none">
+  here · adr-and-source-together when it leans a verdict on a decision record — or "none">
 
 ## Acceptance (Kind acceptance only — in place of Task to Materials)
 <Parent: this lane sits in the owner's seat. It gets the finished form and the running product, nothing else. Do not paste

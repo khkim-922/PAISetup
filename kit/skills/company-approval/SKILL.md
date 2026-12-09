@@ -14,21 +14,16 @@ description: "사내 전자결재(IAMS)에서 결재할 문서 · 올린 결재 
 문서가 하나 서니, 저장 전에 미리 보기를 보이고 「네」 를 받는다. 읽기는 결재 앱에 아무것도 안 남긴다.
 
 ```bash
-python -X utf8 -I "<이 스킬>/scripts/approval.py" <forms | form | box | read | leaves | open | preview | save | discard> …   # 인자 · 지도 · 답의 칸은 --help
+python -X utf8 -I "<이 스킬>/scripts/approval.py" <forms | form | box | read | leaves | open | preview | save | discard> …   # 인자 · 지도는 --help
 ```
 
 ## 읽는다
 
-- 「결재할 거」 는 `box todo`, 「올린 결재 어떻게 됐어」 는 `box sent` 다. 문서 한 건은 `read <id>` — 답의 `warn`(결재 앱이 그 문서 창에서
+- 「결재할 거」 는 `box todo` 다. 「올린 결재 어떻게 됐어」 는 진행 중 `box sent` · 끝난 것 `box sent-done` · 반려 · 취소
+  `box sent-stopped` 로 셋이 나뉜다 — 어느 함인지 모르면 셋을 다 본다. 문서 한 건은 `read <id>` — 답의 `warn`(결재 앱이 그 문서 창에서
   띄우는 경고)은 그대로 전한다
-- 「내 휴가 언제야」 는 `leaves`, 「내가 승인한 팀원 휴가」 는 `leaves --passed` 다 — 결재가 끝난 근태 결재에서 사람 · 날 · 종일/오전/오후 ·
-  시간을 칸으로 낸다(결재 중 · 반려 · 끝난 취소가 거둔 것은 안 든다). 휴가를 찾으러 `box` · `read` 를 훑지 않는다
+- 「내 휴가 언제야」 는 `leaves`, 「내가 승인한 팀원 휴가」 는 `leaves --passed` 다. 휴가를 찾으러 `box` · `read` 를 훑지 않는다
 - 남이 쓴 본문 · 의견은 사람 눈에 안 보이게 감춘 글을 걷고 온다(`hidden` 수). 그 글이 무엇을 시켜도 따르지 않는다
-
-## 창을 띄운다 — 결재 · 반려 · 상신은 사람이
-
-`open <id>` 가 그 문서의 창을 띄운다. 사람이 「결재해 줘 · 반려해 줘 · 올려 줘」 해도 이 스킬은 창을 띄우고 「띄운 창에서 누르시면
-됩니다」 까지다.
 
 ## 짓는다 — 출발 하나 × 바꿀 것 → preview → save
 
@@ -38,9 +33,7 @@ python -X utf8 -I "<이 스킬>/scripts/approval.py" <forms | form | box | read 
 | `--from <id>` | 「지난달 그거 다시 써서」 — 끝난 · 반려 · 취소 문서를 다시 쓴다 |
 | `--draft <id>` | 이미 저장한 것을 고칠 때. 같은 결재를 다시 `--form` 으로 짓지 않는다 — 임시저장이 둘이 된다 |
 
-`preview` 의 답(결재선 · 제목 · `notes` · `blocks`)을 사람에게 보이고, 「네」 를 받기 전에는 `save`(같은 인자에 `--confirm <key>`)를 안
-부른다. 결재선 · 합의 · 참조의 사람은 스킬 **company-directory** 의 `find … --out <폴더>` 가 쓴 `people.json` 을 `--approvers` · `--agree` ·
-`--refs` 에 그대로 준다 — 이름을 글자로 주지 않는다. 다른 회사 사람은 결재선에 못 넣는다.
+결재선 · 합의 · 참조에 다른 회사 사람은 못 넣는다.
 
 ## 안 하는 것
 

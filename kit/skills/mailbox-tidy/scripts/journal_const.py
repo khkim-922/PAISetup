@@ -1,13 +1,11 @@
-"""기록 손의 이름 붙은 값 — 기록 파일 이름 · 종류 · 자리 · 결과 · 종료 값 · 회사 메일 손의 깃발과 종료 값 · 셈과 말이 주고받는 상태의 이름 · 멈춘 까닭의 이름과 그것을 드는 예외 둘. 아무것도 안 싣는다."""
+"""기록 손의 이름 붙은 값 — 기록 파일 이름 · 종류 · 자리 · 결과 · 종료 값 · 회사 메일 손의 종료 값 · 셈과 말이 주고받는 상태의 이름 · 멈춘 까닭의 이름과 그것을 드는 예외 둘. 곁의 사실 파일(`secretary_base` · `hand_facts` · `mail_facts`)만 싣는다."""
 
 from __future__ import annotations
 
-# 기록 파일 넷 — 이름과 칸은 메일함 스캔이 「비서가 한 일」을 가르려고 읽는다(그 스킬 `scan_const.py` 의 TIDY_*)
-LOG_FILE = "mailbox-tidy-log.jsonl"
-HELD_FILE = "mailbox-tidy-held.json"
+# 기록 파일 넷 — 기록 · 잡아 둔 바꿈의 이름은 메일함 스캔도 「비서가 한 일」을 가르려고 읽어 곁의 `secretary_base`(원본)가 든다
+from secretary_base import TIDY_HELD_FILE as HELD_FILE, TIDY_LOG_FILE as LOG_FILE  # noqa: E402,F401
 SHOWN_FILE = "mailbox-tidy-shown.json"
 PLANS_FILE = "mailbox-tidy-plans.jsonl"
-ATOMIC_SUFFIX = ".tmp"                   # 바꿔 끼우는 쓰기의 임시 파일 — 같은 자리에 이 꼬리를 붙인다
 STAMP_MINUTE = 16                        # 적은 때(초까지의 ISO)의 앞 열여섯 자 — 사람에게 분까지 보인다
 STAMP_T, STAMP_SPACE = "T", " "          # ISO 의 날 · 시각 가름 — 보일 때는 빈칸으로
 FIRST_PIECE = 1                          # 이 번호의 조각을 적으면 새 안이다 — 앞서 적은 조각을 걷는다
@@ -23,24 +21,23 @@ CMD_SHOW, CMD_SHOWN, CMD_PLANS, CMD_HOLD, CMD_DONE = "show", "shown", "plans", "
 CMD_DROP, CMD_LOG, CMD_MAILS, CMD_UNDO = "drop", "log", "mails", "undo"
 UNDOES_FLAG = "--undoes"
 
-# 종류 · 결과 — 사본이 메일함 스캔 `scan_diff.py` 에 있다
-MOVE, TRASH, RESTORE = "move", "trash", "restore"
-FOLDER_CREATE, FOLDER_DELETE = "folder-create", "folder-delete"
-RULE_ADD, RULE_EDIT, RULE_DELETE = "rule-add", "rule-edit", "rule-delete"
+# 종류 · 결과 — 메일함 스캔도 「비서가 한 일」을 가르려고 읽어 곁의 `secretary_base`(원본)가 든다
+from secretary_base import (TIDY_DONE as DONE, TIDY_FOLDER_CREATE as FOLDER_CREATE, TIDY_FOLDER_DELETE as FOLDER_DELETE,  # noqa: E402,F401
+                            TIDY_MOVE as MOVE, TIDY_RESTORE as RESTORE, TIDY_RULE_ADD as RULE_ADD, TIDY_RULE_DELETE as RULE_DELETE,
+                            TIDY_RULE_EDIT as RULE_EDIT, TIDY_TRASH as TRASH)
 KINDS = (MOVE, TRASH, RESTORE, FOLDER_CREATE, FOLDER_DELETE, RULE_ADD, RULE_EDIT, RULE_DELETE)
 MAIL_KINDS = (MOVE, TRASH, RESTORE)
 FOLDER_KINDS = (FOLDER_CREATE, FOLDER_DELETE)
-DONE, UNKNOWN = "done", "unknown"
+UNKNOWN = "unknown"
 HELD_KEY = "held"                        # 기록 보기에 덧붙인 잡아 둔 바꿈의 표지 — 파일에는 안 적힌다
 
-# 자리 — 메일이 선 곳(회사 메일 손의 답이 대는 낱말과 같다)과 사람에게 그 자리를 말하는 낱말
-INBOX, SENT, DRAFTS, FOLDER = "inbox", "sent", "drafts", "folder"
+# 자리 — 메일이 선 곳(회사 메일 손의 답이 대는 낱말 — 곁의 `mail_facts` 가 든다)과 사람에게 그 자리를 말하는 낱말
+from mail_facts import PLACE_DRAFTS as DRAFTS, PLACE_FOLDER as FOLDER, PLACE_INBOX as INBOX, PLACE_SENT as SENT  # noqa: E402,F401
 PLACE_NAMES = {INBOX: "받은편지함", SENT: "보낸편지함", DRAFTS: "임시보관함"}
-FOLDER_SEP = "\\"                        # 폴더 경로의 부모 · 자식 가름(그 스킬 `inbox.py` 의 FOLDER_SEPARATOR) — 폴더 만들기의 --parent 를 가른다
 
-# 회사 메일 손 — 자리 · 명령마다 붙여 답 한 덩이를 받는 깃발 · 실행의 답이 대는 종료 값(됐다 · 판이 바뀌어 안 바꿨다). 메일함 스캔 · 일일 보고와
+# 회사 메일 손 — 자리 · 실행의 답이 대는 종료 값(됐다 · 판이 바뀌어 안 바꿨다). 메일함 스캔 · 일일 보고와
 # 같은 사실이라 곁의 `hand_facts`(원본)가 든다
-from hand_facts import HAND_EXIT_OK, HAND_EXIT_STALE, HAND_JSON, HAND_SCRIPT, HAND_SKILL  # noqa: E402,F401
+from hand_facts import HAND_EXIT_OK, HAND_EXIT_STALE, HAND_SCRIPT, HAND_SKILL  # noqa: E402,F401
 
 
 # ── 거절 · 어긋남의 까닭 — 읽는 쪽(`hand_answer.py` · `journal_view.py`)이 이름과 값으로 올리고 말(`journal_words.py`)이 그 이름의 문장을 고른다 ──

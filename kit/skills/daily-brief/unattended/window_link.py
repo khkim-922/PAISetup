@@ -1,8 +1,8 @@
-"""보고 창 이음 — 같은 스킬의 보고 창 손(`window.py --sheet` · `ticks.py --times-done` · `--away-done` · `--presses`)을 사람 없는 실행에서
+"""보고 창 이음 — 같은 스킬의 보고 창 손(`window.py --sheet` · `ticks.py --times-done` · `--away-done` · `--ecm-done` · `--presses`)을 사람 없는 실행에서
 프로세스로 부르고, 대화에서 시각표를 바꾼 뒤 열린 창에 알리는(`state.sync`) 유일한 자리. 고르신 것을 읽는 쪽은 창의 문이 함수로 낸다
 (`window_door.read_choices`).
 
-    if edge_listening(): ask_window(folder, ticks, ["--times-done", at, "--said", said])   # 로그인 Edge 의 디버깅 포트가 받을 때만 — 못 돌았으면 빈 글
+    if edge_listening(): write_back(folder, "--away-done", at, said, refused)   # 고르신 것의 끝을 그 창에 — 로그인 Edge 의 디버깅 포트가 받을 때만
     sheet, why = sheet_of(folder, brief, date, slot)     # 보고 글 한 장 → 메일 한 장(JSON 바이트)
     line = window_presses(folder)                        # 「일정에 넣기」 누름을 거둔다 — 창 곁의 손이 없을 때의 뒷받침
     said = tell_window(folder)                           # 대화에서 시각표를 바꾼 뒤 열린 창에 알린다 — 대화 줄 끝에 붙일 「 · …」 구절
@@ -20,11 +20,8 @@ import edge as E
 import proc_base as P
 import state as V
 import unattended_const as C
-from brief_const import EDGE_HOST, ROUND_HEAD
+from brief_const import EDGE_HOST, ROUND_HEAD, SAID_MAX
 from cli import end_line
-
-
-SAID_CHARS = 240                                     # 보고 창에 돌려 적는 말의 글자 수
 
 
 def edge_listening() -> bool:
@@ -57,7 +54,7 @@ def window_presses(folder: pathlib.Path) -> str:
     if not C.TICKS_SCRIPT.is_file() or not edge_listening():
         return ""
     # 넣는 손은 끝 안에서 빌려 다시 넣기까지만 시작한다 — 끝을 넘을 수 있는 것은 쓴다고 적기가 잠금을 기다림(돌려주는 문 한 번)과 끝 뒤의 놓기 한 번이다
-    said = end_line(ask_window(folder, C.TICKS_SCRIPT, ["--presses", "--within", str(C.BRIEF_PRESSES_WITHIN_S)],
+    said = end_line(ask_window(folder, ["--presses", "--within", str(C.BRIEF_PRESSES_WITHIN_S)],
                                C.BRIEF_PRESSES_TIMEOUT_S + C.LEND_CALL_S + C.GIVE_BACK_TIMEOUT_S))
     return f"[보고 창 — {said}]" if said.startswith(ROUND_HEAD) else ""       # 거둔 수가 있는 끝 줄만
 
@@ -71,10 +68,16 @@ def tell_window(folder: pathlib.Path) -> str:
     return f" · {said}" if said else ""
 
 
-def ask_window(folder: pathlib.Path, ticks: pathlib.Path, args: list[str], timeout: int = C.BRIEF_TIMES_TIMEOUT_S) -> str:
-    """보고 창 손 한 번(사용자 폴더 `folder`) — 표준 출력. 못 돌았으면 빈 글."""
+def write_back(folder: pathlib.Path, flag: str, chosen_at: str, said: str, refused: bool) -> None:
+    """창에서 고르신 것(보고 시각 · 두 스위치)의 끝을 그 창에 돌려 적는다 — 보고 창 손의 문(`flag` — `--times-done` · `--away-done` ·
+    `--ecm-done`)에 고른 때 · 끝 줄(받는 쪽과 같은 `SAID_MAX` 에서 자른다) · 안 따랐나를 싣는다."""
+    ask_window(folder, [flag, chosen_at, "--said", said[:SAID_MAX], *(["--refused"] if refused else [])])
+
+
+def ask_window(folder: pathlib.Path, args: list[str], timeout: int = C.BRIEF_TIMES_TIMEOUT_S) -> str:
+    """보고 창 손(`ticks.py`) 한 번(사용자 폴더 `folder`) — 표준 출력. 못 돌았으면 빈 글."""
     try:
-        done = P.run_python(ticks, ["--dir", str(folder), *args], timeout)
+        done = P.run_python(C.TICKS_SCRIPT, ["--dir", str(folder), *args], timeout)
     except (subprocess.TimeoutExpired, OSError):
         return ""
     return done.stdout.decode("utf-8", "replace").replace("\r\n", "\n")

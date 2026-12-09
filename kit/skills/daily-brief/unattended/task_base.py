@@ -27,9 +27,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from xml.sax.saxutils import escape
 
+from proc_base import quiet   # 창 없이 띄우는 인자 — 프로세스 바탕(이 파일을 베껴 든 스킬도 함께 베껴 싣는 자리에 둔다)
+
 SCHTASKS = "schtasks.exe"
-# 로그온한 뒤 첫 판까지(분)의 바탕 — 로그온 직후 세션 손이 서기를 조금 기다린다. 일일 보고의 시계 작업은 여기에 주기의 절반을 더해 깬다
+# 로그온한 뒤 첫 판까지(분)의 바탕 — 로그온 직후 세션 손이 서기를 조금 기다린다. 일일 보고의 시계 작업도 이 값 그대로 깬다
 SCAN_LOGON_DELAY_MIN = 2
+# 스캔 한 판이 손을 부르는 시간의 상한(초) — 넘으면 다 본 상자까지 적고 다음 판이 잇는다. 일일 보고의 시계가 청한 판이 앞 판의 잠금을 이만큼
+# 기다린다 — 앞 판은 이 안에서 손을 놓는다
+SCAN_RUN_BUDGET_S = 15 * 60
 ASK_TIMEOUT_S = 60     # 작업 스케줄러 · PowerShell 한 번의 끝 — 멈춘 schtasks 가 부른 쪽(잠금을 쥔 시계 판)을 영영 붙들지 않게
 # 가짜 회사 시험장이 세운 환경의 표지 — 이것이 선 프로세스는 시험 중이다. 시험장의 실행기(run.py)가 이 모듈의 `ask` 를 PC 대역으로
 #   갈아 끼워 부르니, 갈아 끼우지 않은 이 몸에 schtasks 가 닿았다면 손을 직접 부른 것이다 — 그대로 띄우면 이 PC 의 진짜 작업
@@ -181,8 +186,7 @@ def ask(command: list[str], env: dict[str, str] | None = None) -> Answer:
     if os.environ.get(FAKE_WORLD_ENV) and command and pathlib.Path(command[0]).name.lower() == SCHTASKS.lower():
         return Answer(-1, b"", FAKE_WORLD_REFUSAL.encode("utf-8"))
     try:
-        done = subprocess.run(command, capture_output=True, env=env, timeout=ASK_TIMEOUT_S,
-                              creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
+        done = subprocess.run(command, capture_output=True, env=env, timeout=ASK_TIMEOUT_S, **quiet())
     except (OSError, subprocess.TimeoutExpired) as exc:
         return Answer(-1, b"", f"{type(exc).__name__}: {exc}".encode("utf-8"))
     return Answer(done.returncode, done.stdout, done.stderr)

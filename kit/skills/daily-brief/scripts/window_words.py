@@ -9,7 +9,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 brief_tasks.py · task_kinds.py — `-I` 로 돌아도 싣는다
 from brief_tasks import TOP_MARK  # noqa: E402
-from task_kinds import CAL, DO_FIELD, PUT_FIELD, TALK_FIELD  # noqa: E402
+from task_kinds import TALK_FIELD  # noqa: E402
 
 # ── 멈춘 까닭 ────────────────────────────────────────────────────────────
 SHEET_NOT_BRIEF = "메일 한 장을 짓지 않았다 — 보고 글의 이름이 아니다: {name}"
@@ -31,12 +31,12 @@ IN_EDGE = "띄웠다(로그인된 Edge 의 새 탭)"
 IN_EDGE_WITH = "띄웠다(로그인된 Edge 의 새 탭 · {said})"
 HAND_SAID = {True: "곁에 누름을 바로 거두는 손을 띄웠다", False: "누름을 바로 거두는 손이 이미 돈다",
              None: "누름을 바로 거두는 손을 못 띄웠다 — 누르신 것은 메일함 스캔이 받는다"}
-IN_BROWSER = "띄웠다(기본 브라우저 — 메일 링크가 로그인을 물을 수 있다)"
+IN_BROWSER = "띄웠다(기본 브라우저 — 메일 링크가 로그인을 물을 수 있고, 이 창에서 누르신 것은 비서에게 안 돌아온다 — 사용자께 그렇다고 알린다)"
 NOWHERE = "못 띄웠다 — 이 파일을 사용자께 알려 드린다"
 
 
 # ── 경고 · 끝 줄 ─────────────────────────────────────────────────────────
-def warn_lines(finished: list[str], extra_titles: int, sections: int, bad_refs: int, urls: int, ends: list[str], bad_puts: int,
+def warn_lines(finished: list[str], extra_titles: int, sections: int, bad_refs: int, urls: int, ends: list[str],
                bad_tasks: list[str], tops: int, bad_people: list[str], bad_approvals: int = 0) -> list[str]:
     """끝 줄 앞에 설 경고 · 알림 — 마무리가 낸 경고, 그리고 그린 글의 수마다 한 줄(0 이면 안 선다)."""
     out = list(finished)
@@ -51,9 +51,6 @@ def warn_lines(finished: list[str], extra_titles: int, sections: int, bad_refs: 
     if urls:
         out.append(f"알림: 글에 쓴 주소 {urls}개는 링크로 짓지 않고 글자로 두었다 — 링크는 메일 번호에서만 선다")
     out += [f"경고: 끝에 「{end}」 절이 없다 — 다음 보고는 남은 이 글만 읽고 잇는다" for end in ends]
-    if bad_puts:
-        out.append(f"경고: 「{PUT_FIELD}」 칸 {bad_puts}곳의 꼴이 틀려 「일정에 넣기」를 안 달았다 — 「{DO_FIELD}: {CAL.name} | …」 줄에 일정 손 preview 답의 "
-                   "start · end · title · (곳) · visibility 를 「 | 」로 그대로 잇는다 — 열쇠는 적지 않는다(lane.md 「보고 글의 꼴」)")
     if bad_tasks:
         out.append(f"경고: 맡길 일의 칸 {len(bad_tasks)}곳의 꼴이 틀려 단추를 안 달았다(lane.md 「보고 글의 꼴」) — " + " / ".join(bad_tasks))
     if tops > 1:

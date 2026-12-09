@@ -21,12 +21,10 @@ from __future__ import annotations
 import json
 import pathlib
 import re
-import sys
+
+import visible
 
 HERE = pathlib.Path(__file__).resolve().parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))                  # 파일 경로로 실려도 곁의 visible 을 찾는다
-import visible  # noqa: E402 — 이 폴더를 넣은 뒤에 싣는다
 
 # PLAIN_HEAD_EXTS 의 확장자인데 이 머리로 시작하지 않으면 DRM 에 감긴 것이다
 PLAIN_HEADS = (b"%PDF", b"PK\x03\x04", b"\xd0\xcf\x11\xe0", b"{\\rtf")

@@ -28,8 +28,12 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$Path,
+    # 뜰 번호 — 워드 · PDF 는 쪽, 엑셀은 뜰 것(시트째 차트 · 사용 영역 · 도형, -Pictures 면 차트 · 그림)의 차례 번호. 쉼표나 공백으로
+    # 여럿(「2,5」), 비우면 전부. 범위 밖 번호가 있으면 멈춘다
     [string]$Pages,
+    # 뜬 그림을 한 벌 더 놓을 폴더 — -NoKeep 이면 여기에만 뜬다(안 주면 임시 폴더 아래 drm-pages)
     [string]$OutDir,
+    # 그리는 폭(픽셀) — 워드의 쪽 · 표와 엑셀 그림. PDF 는 화면에 쪽이 통째로 드는 크기라 이 값을 안 쓴다
     [ValidateRange(400, 4000)][int]$Width = 1600,
     # 줄인 뒤 긴 변 픽셀 — 안 주면 줄이는 손의 기본 눈금이다. 그림의 값은 치수가 정하므로 작은 글자를 더 크게 봐야 할 때만 올린다
     [ValidateRange(0, 4000)][int]$MaxEdge = 0,
@@ -115,18 +119,12 @@ function Release-Com($Object) {
 }
 
 function ConvertTo-PageNumbers([string]$Value, [int]$Count, [string]$Unit = '쪽') {
-    # 뜰 번호를 고름에서 푼다 — 비면 전부, 범위 밖은 경고하고 건너뛰며 남는 것이 없으면 멈춘다
+    # 뜰 번호를 고름에서 푼다 — 비면 전부. 범위 밖 번호가 하나라도 있으면 그 번호를 대며 던진다(읽는 부품의 Assert-PickInRange — 장 찍기 ·
+    # 읽기와 같은 정책: 틀린 번호가 조용히 지나가면 부른 쪽은 고른 것을 다 뜬 줄 안다)
     if ([string]::IsNullOrWhiteSpace($Value)) { return @(1..$Count) }
-    $Numbers = @()
     # 고름을 번호로 푸는 것은 읽는 부품이 든다 — 번호가 아닌 낱말이면 거기서 그 낱말을 대며 던지고, 겹친 번호는 한 번만 온다
-    foreach ($Number in @(ConvertTo-NumberList -Value $Value -Name 'Pages')) {
-        if ($Number -lt 1 -or $Number -gt $Count) {
-            Write-Warning "$Unit $Number 는 범위 밖이라 건너뜁니다(전체 $Count $Unit)."
-            continue
-        }
-        $Numbers += $Number
-    }
-    if ($Numbers.Count -eq 0) { throw "선택한 ${Unit}이 문서 범위 안에 없습니다(전체 $Count $Unit)." }
+    $Numbers = @(ConvertTo-NumberList -Value $Value -Name 'Pages')
+    Assert-PickInRange -Picked $Numbers -Count $Count -Unit $Unit
     return $Numbers
 }
 
@@ -455,27 +453,18 @@ function Open-ShotRecord {
     <# 남긴 그림 자리를 짓고 이 부름의 기록 자리와 그림 꼬리를 낸다 — 못 지으면 경고하고 남기지 않는 판(New-NoShotRecord)을 낸다(기록이 없는 판이라
        그 경고는 안 담긴다). 남긴 자리 #>
     param([IO.FileInfo]$File, [string]$Pages, [bool]$Pictures, [int]$Width, [int]$MaxEdge)
-    try {
-        $KeepDir = Get-DocKeepDir -LiteralPath $File.FullName
-        $Named = Get-ShotRecordName -Pages $Pages -Pictures $Pictures -Width $Width -MaxEdge $MaxEdge
-        [void](New-Item -ItemType Directory -Path $KeepDir -Force)
-        return @{ KeepDir = $KeepDir; Record = (Join-Path $KeepDir $Named.Name); Tag = $Named.Tag }
-    } catch {
-        Write-Warning ($KEEP_DIR_FAILED -f $_.Exception.Message)
-        return (New-NoShotRecord)
-    }
+    $KeepDir = Open-DocKeepDir -LiteralPath $File.FullName -Failed $KEEP_DIR_FAILED
+    if (-not $KeepDir) { return (New-NoShotRecord) }
+    $Named = Get-ShotRecordName -Pages $Pages -Pictures $Pictures -Width $Width -MaxEdge $MaxEdge
+    return @{ KeepDir = $KeepDir; Record = (Join-Path $KeepDir $Named.Name); Tag = $Named.Tag }
 }
 
 function Remove-ShotRecord {
     <# 다시 뜨는 판(-NoKeep) — 이 부름의 기록을 걷는다. 안 걷으면 잘못 떠서 남은 그림이 다음 부름에 다시 답으로 나온다. 못 걷으면 경고한다(이 부름은 기록이
        없어 그 경고는 안 담긴다). 남긴 자리 #>
     param([IO.FileInfo]$File, [string]$Pages, [bool]$Pictures, [int]$Width, [int]$MaxEdge)
-    try {
-        $Record = Join-Path (Get-DocKeepDir -LiteralPath $File.FullName) (Get-ShotRecordName -Pages $Pages -Pictures $Pictures -Width $Width -MaxEdge $MaxEdge).Name
-        if (Test-Path -LiteralPath $Record) { Remove-Item -LiteralPath $Record -Force }
-    } catch {
-        Write-Warning ($RECORD_DROP_FAILED -f $_.Exception.Message)
-    }
+    $Name = (Get-ShotRecordName -Pages $Pages -Pictures $Pictures -Width $Width -MaxEdge $MaxEdge).Name
+    Remove-KeptShots -LiteralPath $File.FullName -Match ('^' + [regex]::Escape($Name) + '$') -Failed $RECORD_DROP_FAILED
 }
 
 function Read-ShotRecord {
@@ -547,14 +536,6 @@ function Write-Shots {
     Format-ShotLines -Summary $Summary -Shots $Shots -Where $Where
 }
 
-function Open-ShotOut {
-    <# 그림을 놓을 폴더 — 남기는 판은 남긴 자리, 아니면 -OutDir(없으면 임시 자리 drm-pages\<이름>-<시각>)를 지어 그 온전한 경로. 파일 #>
-    param([string]$KeepDir, [string]$OutDir, [string]$Stem)
-    if ($KeepDir) { return $KeepDir }
-    if (-not $OutDir) { $OutDir = Get-TempShotDir -Sub 'drm-pages' -Stem $Stem }
-    return (New-Item -ItemType Directory -Path $OutDir -Force).FullName
-}
-
 function ConvertTo-ShotNames {
     <# 뜬 것마다 나갈 파일 이름(줄였으면 WebP)과 딱지. 셈 #>
     param($Visuals, [hashtable]$Converted)
@@ -609,7 +590,7 @@ if (Test-ShotsKept -Kept $Kept -KeepDir $Keep.KeepDir) {
     Write-Shots -Summary $Kept.Summary -Shots $Kept.Shots -From $Keep.KeepDir -KeepDir $Keep.KeepDir -OutDir $OutDir
     return
 }
-$Out = Open-ShotOut -KeepDir $Keep.KeepDir -OutDir $OutDir -Stem $File.BaseName
+$Out = Open-ShotOutDir -KeepDir $Keep.KeepDir -OutDir $OutDir -Sub $SHOT_TEMP_PAGES -Stem $File.BaseName
 
 # 띄우기와 끝내기는 읽는 부품이 든다(New-OfficeApp · Close-OfficeApps)
 $spawnedPids = @{}                     # 이 판이 띄운 PID → 앱 이름

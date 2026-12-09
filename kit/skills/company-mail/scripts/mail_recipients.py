@@ -16,15 +16,10 @@ company-directory 의 「지난 메일」 출처가 같은 명단을 읽는다.
 
 from __future__ import annotations
 
-import pathlib
-import sys
 from typing import NamedTuple
 
-HERE = pathlib.Path(__file__).resolve().parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))                   # ``-I`` 로 돌면 이 폴더도 ``sys.path`` 에 없다
-import inbox  # noqa: E402 — 자리를 넣은 뒤에 싣는다
-from mail_people import DEPT_WORD, FIELD_WORDS  # noqa: E402
+import inbox
+from mail_people import DEPT_WORD, FIELD_WORDS
 
 RECIPIENT_SCAN = inbox.VIEW_PAGE_MOST   # 받은 메일의 함께 받은 사람을 찾는 받는 사람 목록 보기의 새것 줄 수 — 그 보기는 한 장만 받는다
 BCC_UNKNOWN = "숨은참조 — 보낸 메일에는 웹메일이 숨은참조를 안 남겨 있었는지 모른다. 있었으면 사람이 다시 넣는다"

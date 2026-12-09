@@ -28,24 +28,14 @@ AWAY_TEMP_PREFIX = "daily-brief-away-me-"                   # 주소록 손이 �
 HANDED_DIR = "daily-brief-handed"             # 맡긴 판의 폴더 — 판마다 하나(기록 · 맡긴 일 · 부탁 글 · 흐름)
 CLOCK_LOCK_FILE = "daily-brief-clock.lock"    # 시계 판 하나 — OS 잠금(`oslock.py`) · 손이 죽으면 OS 가 푼다
 CLOCK_XML_FILE = "daily-brief-clock.xml"      # 작업 스케줄러에 건 시계 정의의 사본 — 등록할 때 쓴다
-# 옛 자리 — 메일함 스캔이 보고를 들던 판의 파일. 새 파일이 없을 때만 읽어 옮겨 받는다(`adopt` · 시계의 첫 판). 옛 것은 안 지운다
-LEGACY_DIR = "mailbox-scan"
-LEGACY_SCHEDULE = (LEGACY_DIR, "brief.json")
-LEGACY_STATE = (LEGACY_DIR, "state.json")    # 그 안의 `brief` 칸이 옛 그날 장부다 — 스캔은 그 칸을 다시 안 쓰고 안 지운다
-LEGACY_LAUNCH = (LEGACY_DIR, "brief.lock")
-LEGACY_LAUNCH_LOG = (LEGACY_DIR, "brief-run.log")
-LEGACY_AWAY_SENDING = (LEGACY_DIR, "away-sending.json")
-LEGACY_HANDED = (LEGACY_DIR, "handed")
-LEGACY_DAY_KEY = "brief"
-LEGACY_FILES = ((LEGACY_SCHEDULE, SCHEDULE_FILE), (LEGACY_LAUNCH, LAUNCH_FILE), (LEGACY_LAUNCH_LOG, LAUNCH_LOG_FILE),
-                       (LEGACY_AWAY_SENDING, AWAY_SENDING_FILE))   # 옮겨 받는 파일 짝 — (옛 자리, 새 이름). 그날 장부는 옛 지금 모습의 칸이라 따로 옮긴다
+DAY_KEY = "brief"                             # 판의 상태(`clock_book.load`) 안의 그날 장부 칸 — 시계 판의 셈이 이 이름으로 장부를 주고받는다
 
 # ── 형제 스킬 — 명령으로만 부른다(코드를 싣지 않는다 — 그 스킬이 바뀌어도 이 손이 안 깨지게) ──────────────────────────────────
 SCAN_SKILL = "mailbox-scan"
 SCAN_SCRIPT = ("scripts", "scan.py")          # 스캔의 입구 — `run --now --wait` · `status --json` 두 문만 부른다
 SCAN_READER = ("scripts", "reader.py")        # 쌓인 것을 읽는 명령 — 띄운 claude 에 연다
 SCAN_STATUS_FORMATS = (1,)                    # 읽을 줄 아는 `status --json` 의 꼴 번호(원본은 그 스킬 `scan_const.STATUS_FORMAT`)
-SCAN_WAIT_S = 900                             # 청한 판이 앞 판의 잠금을 기다리는 시한 — 스캔의 한 판이 손을 부르는 시간의 한계(그 스킬의 RUN_BUDGET_S) 안
+from task_base import SCAN_RUN_BUDGET_S as SCAN_WAIT_S  # noqa: E402,F401 — 청한 판이 앞 판의 잠금을 기다리는 시한 — 스캔 한 판의 상한(원본은 그 스킬의 작업 바탕)
 SCAN_CALL_TIMEOUT_S = 2400                    # 청한 부름의 시한 — 기다림 + 가장 긴 한 판(그 스킬의 잠금이 낡는 때 `LOCK_STALE_S` — 판의 상한 · 손 · 신원 명령의 시한을 든다)보다 길게
 SCAN_STATUS_TIMEOUT_S = 60                    # `status --json` 한 번의 시한 — 파일 하나를 읽는다(`--dry-run` 이면 작업 스케줄러에 안 묻는다)
 # 회사 메일 손의 자리 · 종료 값 · 시한 · 로그인이 사는 스킬 · 세션 답 낱말 · 다음 걸음 — 스캔과 같은 사실이라 곁의 `hand_facts` 사본이 든다.
@@ -54,8 +44,7 @@ from hand_facts import (HAND_EXIT_OK, HAND_EXIT_SESSION, HAND_SCRIPT, HAND_SKILL
                         SESSION_LOST, SESSION_SKILL)
 SESSION_ERROR = "error"                       # 사내 세션을 살펴본 손이 답을 못 냈다 — 이 스킬의 살펴보기만 내는 답
 # ── 정한 시각의 보고 — 시계 판이 보고 시각표의 시각마다 일일 보고를 사람 없이 한 번씩 띄운다 ──────────────
-BRIEF_FORMAT = 2                         # 시각표 파일의 꼴 번호 — 2 는 시각표(`times`). 1(시각 하나 `at`)도 읽는다 — 그 꼴로 걸어 둔 PC 가 다시 안 걸어도 돈다
-BRIEF_FORMATS_READ = (1, 2)
+BRIEF_FORMAT = 2                         # 시각표 파일의 꼴 번호 — 2 는 시각표(`times`)
 BRIEF_AT_DEFAULT = "07:30"               # 보고 시각표의 기본(서울) — 시각 하나. 사용자가 `clock.py at` 으로 바꾸고 더한다
 BRIEF_WAIT_MIN = 270                     # 시각 하나가 사내 세션을 기다리는 가장 긴 틈(분) — 그 시각부터 다음 시각까지, 다음 시각이 더 멀면 이만큼까지
                                          # 띄우고 그 뒤 그 시각은 건너뛴다. 기본 07:30 이 12:00 까지 기다리던 것과 같은 값이다 — 아침 보고가 오후에
@@ -117,7 +106,8 @@ AWAY_LATEST_S = 7 * 60
 #   일(창의 고름 · 로그인 · 청한 스캔 · 누름 거두기)까지 다 든 판의 끝이 시계 작업의 시한(`CLOCK_TIME_LIMIT_MIN`)이다
 
 AWAY_SENT, AWAY_RETRY, AWAY_UNSURE = "sent", "retry", "unsure"   # 칸의 메일 기록(`slots.<시각>.mail.state`)
-SEND_EXIT_SENT, SEND_EXIT_BEFORE, SEND_EXIT_UNSURE = 0, 4, 5   # 보내는 손의 종료 값 — 보냈다 · 넘기기 전에 졌다 · 넘기는 도중이나 뒤에 졌다
+SEND_EXIT_SENT, SEND_EXIT_ARGS, SEND_EXIT_BEFORE, SEND_EXIT_UNSURE = 0, 2, 4, 5   # 보내는 손의 종료 값 — 보냈다 · 인자가 틀려 아무것도 안 보냈다 · 넘기기 전에 졌다 · 넘기는 도중이나 뒤에 졌다
+EXIT_OK, EXIT_STOPPED = 0, 1                  # 시계 명령(`clock.py` 의 tick · 거는 명령)의 종료 값 — 됐다 · 못 했다(까닭은 끝 줄)
 CALENDAR_SKILL = "company-calendar"      # 회사 메일 손과 같은 스킬 뿌리에 나란히 선다
 CALENDAR_SCRIPT = ("scripts", "company_calendar.py")
 IDENTITY_SCRIPT = ("scripts", "identity.py")   # 주소록 손의 보낸 분 신원 — 스캔이 못 본 메일의 보낸 분만 묻는다(lookup 은 로그인 손을 안 띄운다)
@@ -137,7 +127,6 @@ CLAUDE_TOOLS = "Bash,Read,Glob,Grep"     # 사람 없는 실행에 남기는 기
                                          # 업무 파일은 아래 쓰는 손(열린 명령)으로만 쓴다 — 파일 도구를 주면 그 손의 절 지킴을 건너뛴다
 WORK_SKILL = "mailbox-work"              # 업무 파악 스킬 — 이 스킬과 같은 스킬 뿌리에 나란히 선다. 사람 없는 보고가 짓기 전에 그 업무 파악을 한다
 WORK_WRITER = ("scripts", "work.py")     # 그 스킬의 쓰는 손 — 업무 파일 하나만 바꿔 쓰고 앞 판의 절이 빠진 글 · 빈 글은 안 쓴다(사람 없는 실행에 연다)
-from brief_const import WORK_FILE  # noqa: E402,F401 — 업무 파일 — 사용자 폴더에 산다(값의 자리는 바탕)
 LANE_FILE = "lane.md"                    # 업무 파악 · 일일 보고 스킬의 걸음을 든 글 — 사람 없는 보고는 맡길 곳이 없어 그 글대로 한다(SKILL.md 는
                                          # 맡기는 쪽의 글이다)
 NESTED_ENV = ("CLAUDECODE",)             # 대화 안에서 부른 판(run --now)이 띄울 때 걷는 변수 — 있으면 claude 가 겹친 세션이라며 안 뜬다
@@ -172,10 +161,11 @@ CALENDAR_READS = ("show *", "calendars *", "event *", "preview *")
 ECM_READS = ("read *",)
 # 문서함 손의 read — 문서를 받아 글자를 뽑고 그 창을 닫는다(보안등급 문을 지난다 — 기밀 · 핵심기술은 --ai-ok 없이 안 받는다). 그 손의 창은
 # 사용자 화면에 잠깐 떴다 닫힌다. 평소 EP 로그인이 없으면 종료 3 으로 멈춘다 — 이 실행은 로그인하지 않는다(일일 보고 lane.md 「첨부」)
-ECM_MUTATING = ("open", "edit", "change", "preview-checkin", "checkin", "cancel-edit", "preview-register", "register",
-                "preview-access", "apply-access", "preview-props", "apply-props")
-# ↑ 문서함 손에서 막는 명령 — 끝이 「읽기만」이 아닌 패스(보기 · 편집 · 등록 · 권한 · 속성)의 손가락 가운데 연 read 밖의 것. 원본은 그 손
-#   ecm.py 의 FINGERS · PASSES 이고, 일일 보고의 검사(check_clock.py 「띄운 것」)가 거기서 뽑은 명령이 다 막히나로 견준다
+ECM_BLOCKED = ("mail-attach", "open", "edit", "change", "preview-checkin", "checkin", "cancel-edit", "preview-register", "register",
+               "preview-access", "apply-access", "preview-props", "apply-props")
+# ↑ 문서함 손에서 막는 명령 — 끝이 「읽기만」이 아닌 패스(보기 · 편집 · 등록 · 권한 · 속성)의 손가락(띄우기만 하는 open · 서버를 안 바꾸는
+#   미리 보기도 든다)과 「읽기만」 패스여도 손이 바꾼다고 든 손가락(`mutating` — 메일로 첨부하기는 내 메일함에 임시메일을 짓는다) 가운데 연
+#   read 밖의 것. 원본은 그 손 ecm.py 의 FINGERS · PASSES 이고, 일일 보고의 검사(check_clock.py 「띄운 것」)가 거기서 뽑은 명령이 다 막히나로 견준다
 REGULATION_READS = ("recent *",)
 # 사규 손의 recent — 받아 둔 목록(그 손의 홈)에서 시행일이 최근인 것. 낡았으면 목록을 새로 받는다 — 앱에 아무것도 안 남기고 창을 안 띄운다(그 손
 # SKILL.md). find · read · search 는 사람이 묻는 대화의 몫이라 안 연다
@@ -200,7 +190,7 @@ BRIEF_DENY = ("Bash(*mail.py* draft *)", "Bash(*mail.py*send-draft*)", "Bash(*ma
               "Bash(*meeting_room.py*preview*)", "Bash(*meeting_room.py*pref*)",
               *(f"Bash(*approval.py{q} {c}*)" for c in ("open", "save", "discard", "preview", "form", "forms") for q in ('"', "")),
               *(f"Bash(*identity.py{q} {c}*)" for c in ("show", "pull") for q in ('"', "")),
-              *(f"Bash(*company_ecm.py{q} {c}*)" for c in ECM_MUTATING for q in ('"', "")),
+              *(f"Bash(*company_ecm.py{q} {c}*)" for c in ECM_BLOCKED for q in ('"', "")),
               "Bash(*company_ecm.py*--ai-ok*)", "Bash(*company_ecm.py*--allow-picker*)",
               "Bash(*company-ecm/scripts/ecm*)", "Bash(*company-ecm/scripts/*.ps1*)", "Bash(*company-ecm/scripts/default_app*)",
               "Bash(*read-drm.ps1*-OutDir*)", "Bash(*read-drm.ps1*-Plain*)", "Bash(*drm-office-read/scripts/change_doc.ps1*)",

@@ -79,13 +79,20 @@ $ErrorActionPreference = 'Stop'
 # 조각을 싣기 전에 가린다 — 쓰는 꼴은 이 파일 머리의 # 줄을 그대로 낸다(꼴의 원본은 그 머리 하나다) ───────────────────────────
 $HELP_FLAGS = @('--help', '-help', '-h', '/?')
 $UNKNOWN_FLAG = '모르는 깃발이다: {0} — 아무것도 안 읽었다. 쓰는 꼴은 --help, 깃발마다의 뜻은 이 스크립트 맨 위 인자 블록의 주석이 든다'
-$flagLike = @($Path | Where-Object { ($_ -match '^--?[A-Za-z]' -or $_ -eq '/?') -and -not (Test-Path -LiteralPath $_) })
-if (@($flagLike | Where-Object { $HELP_FLAGS -contains $_ }).Count) {
-    Get-Content -LiteralPath $PSCommandPath -Encoding UTF8 | ForEach-Object -Begin { $head = $true } -Process {
-        if ($head -and $_ -match '^#') { $_ -replace '^# ?', '' } else { $head = $false }   # UTF8 로 읽으면 머리의 BOM 은 걷혀 온다
-    }
-    exit 0
+function Get-FlagPaths([string[]]$Paths) {
+    <# 경로 가운데 깃발 꼴 — 있는 파일이 아닌 「-x」 · 「--x」 · 「/?」 #>
+    return @($Paths | Where-Object { ($_ -match '^--?[A-Za-z]' -or $_ -eq '/?') -and -not (Test-Path -LiteralPath $_) })
 }
+
+function Write-Usage {
+    <# 쓰는 꼴 — 이 파일 머리의 # 줄을 그대로 낸다(UTF8 로 읽으면 머리의 BOM 은 걷혀 온다) #>
+    Get-Content -LiteralPath $PSCommandPath -Encoding UTF8 | ForEach-Object -Begin { $head = $true } -Process {
+        if ($head -and $_ -match '^#') { $_ -replace '^# ?', '' } else { $head = $false }
+    }
+}
+
+$flagLike = @(Get-FlagPaths $Path)
+if (@($flagLike | Where-Object { $HELP_FLAGS -contains $_ }).Count) { Write-Usage; exit 0 }
 if ($flagLike.Count) { Write-Error ($UNKNOWN_FLAG -f ($flagLike -join ', ')); exit 1 }
 
 . (Join-Path $PSScriptRoot 'office-session.ps1')
@@ -878,7 +885,7 @@ function Read-OneFile {
           [string]$OutDir, [int]$Preview, $Tally, $Laid, [hashtable]$CallText, [int]$AppPid = 0, [IntPtr]$Job = [IntPtr]::Zero)
     $name = [System.IO.Path]::GetFileName($File)
     $head = Get-FileHead -LiteralPath $File
-    # 크기도 읽기 전에 잰다 — 문서함 받는 자리의 파일은 앱이 놓은 순간 에이전트의 정리가 옮길 수 있다(references/SOURCES.md 「문서함」)
+    # 크기도 읽기 전에 잰다 — 문서함 받는 자리의 파일은 앱이 놓은 순간 에이전트의 정리가 옮길 수 있다
     $bytes = Get-FileBytes -LiteralPath $File
     $plain = Test-PlainFormat -LiteralPath $File
     $mark = Format-WrapMark -Plain $plain
@@ -904,6 +911,43 @@ function Read-OneFile {
     }
 }
 
+function Resolve-KeepPlan {
+    <# 이 부름의 남기기 계획(Get-KeepPlan)을 낸다 — 남기는 판이면 남길 자리(-KeepDir)를 세우고, 못 세우면 그 까닭 줄을 내고 남기지 않는 판으로
+       내린다(읽기는 선다). 파일 #>
+    param([bool]$NoKeep, [bool]$Picked, [string]$Mode, [string]$KeepDir)
+    $keep = Get-KeepPlan -NoKeep $NoKeep -Picked $Picked -Mode $Mode
+    if (Test-Keeping $keep) {
+        $keepError = New-KeepDir -Path $KeepDir
+        if ($keepError) { Format-KeepDirFailedLine $keepError; $keep = Get-KeepPlan -NoKeep $true -Picked $Picked -Mode $Mode }
+    }
+    return $keep
+}
+
+function Read-AppGroup {
+    <# 한 앱으로 읽을 파일들(-Files)을 차례로 읽는다(Read-OneFile) — 앱은 처음 파일에서 띄우고(Start-ReadApp), 멈춤 지킴이 끊었거나 스스로 끝난
+       앱(부름마다 RPC 오류)은 다음 파일에서 새로 띄운다. 못 띄운 앱의 남은 파일은 다시 띄워 보지 않고 실패 줄로 센다 #>
+    param([string]$AppName, $Files, [hashtable]$Apps, [hashtable]$SpawnedPids, [IntPtr]$Job, $Picks, [string]$Mode, $Shape, [string]$Stem,
+          [string]$SideStem, $Keep, [hashtable]$KeptPrint, [string]$OutDir, [int]$Preview, $Tally, $Laid, [hashtable]$CallText)
+    $app = $null
+    $down = $false                  # 이 앱을 못 띄웠다 — 남은 파일은 다시 띄워 보지 않고 실패로 센다
+    foreach ($file in $Files) {
+        if ($null -ne $app -and $AppName -ne $SCAN_APP -and -not (Test-AppAnswers $app)) { $app = $null; Clear-GoneSpawnedPids -SpawnedPids $SpawnedPids }
+        if ($null -eq $app -and -not $down) {
+            $app = Start-ReadApp -AppName $AppName -Apps $Apps -SpawnedPids $SpawnedPids -Job $Job
+            $down = ($null -eq $app)
+        }
+        if ($null -eq $app) {
+            Format-ReadFailedLine -Mark (Format-WrapMark -Plain (Test-PlainFormat -LiteralPath $file)) -Name ([IO.Path]::GetFileName($file)) -AppName $AppName `
+                                   -Message ($APP_DOWN -f $AppName)
+            $Tally.Failed++
+            continue
+        }
+        Read-OneFile -App $app -AppName $AppName -File $file -Picks $Picks -Mode $Mode -Shape $Shape -Stem $Stem -SideStem $SideStem -Keep $Keep `
+                     -KeptPrint $KeptPrint -OutDir $OutDir -Preview $Preview -Tally $Tally -Laid $Laid -CallText $CallText `
+                     -AppPid (Get-SpawnedPid -SpawnedPids $SpawnedPids -AppName $AppName) -Job $Job
+    }
+}
+
 # ── 입구 — 대상 고르기 → 남긴 글자 → 앱별로 읽기 → 끝 정리 → 끝 셈 ────────────────────────
 # 차례가 곧 화면 줄의 차례다 — 문서함 문은 꼴 가르기 · 앱 띄우기보다 앞이다
 $picks = Get-ReadPicks -Sheets $Sheets -Range $Range -Slides $Slides -Pages $Pages -MaxCells $MaxCells -Ocr $Ocr -Tables $Tables
@@ -925,11 +969,7 @@ Add-FittingTargets -From $readableAll -Into $readable -Picks $picks -Mode $mode 
 New-OutDir -OutDir $OutDir
 
 $keepDir = Get-KeptTextDir
-$keep = Get-KeepPlan -NoKeep $NoKeep -Picked $picks.Picked -Mode $mode
-if (Test-Keeping $keep) {
-    $keepError = New-KeepDir -Path $keepDir
-    if ($keepError) { Format-KeepDirFailedLine $keepError; $keep = Get-KeepPlan -NoKeep $true -Picked $picks.Picked -Mode $mode }
-}
+$keep = Resolve-KeepPlan -NoKeep $NoKeep -Picked $picks.Picked -Mode $mode -KeepDir $keepDir
 $stem = Get-LaidStem -Place $keep.Place -Mode $mode -Canon $picks.Canon
 $sideStem = Get-SideStem -Canon $picks.SideCanon
 $keptPrint = @{}
@@ -952,25 +992,9 @@ $spawnedPids = @{}                     # 이 판이 띄운 PID → 앱 이름
 $officeJob = New-OfficeJob
 try {
     foreach ($group in (Group-ReadTargets -Targets $toRead -Mode $mode)) {
-        $app = $null
-        $down = $false                  # 이 앱을 못 띄웠다 — 남은 파일은 다시 띄워 보지 않고 실패로 센다
-        foreach ($file in $group.Group) {
-            # 멈춤 지킴이 끊었거나 스스로 끝난 앱은 부름마다 RPC 오류를 낸다 — 다음 파일은 앱을 새로 띄워 읽는다
-            if ($null -ne $app -and $group.Name -ne $SCAN_APP -and -not (Test-AppAnswers $app)) { $app = $null; Clear-GoneSpawnedPids -SpawnedPids $spawnedPids }
-            if ($null -eq $app -and -not $down) {
-                $app = Start-ReadApp -AppName $group.Name -Apps $apps -SpawnedPids $spawnedPids -Job $officeJob
-                $down = ($null -eq $app)
-            }
-            if ($null -eq $app) {
-                Format-ReadFailedLine -Mark (Format-WrapMark -Plain (Test-PlainFormat -LiteralPath $file)) -Name ([IO.Path]::GetFileName($file)) -AppName $group.Name `
-                                       -Message ($APP_DOWN -f $group.Name)
-                $tally.Failed++
-                continue
-            }
-            Read-OneFile -App $app -AppName $group.Name -File $file -Picks $picks -Mode $mode -Shape $shape -Stem $stem -SideStem $sideStem -Keep $keep `
-                         -KeptPrint $keptPrint -OutDir $OutDir -Preview $preview -Tally $tally -Laid $laid -CallText $callText `
-                         -AppPid (Get-SpawnedPid -SpawnedPids $spawnedPids -AppName $group.Name) -Job $officeJob
-        }
+        Read-AppGroup -AppName $group.Name -Files $group.Group -Apps $apps -SpawnedPids $spawnedPids -Job $officeJob -Picks $picks -Mode $mode `
+                      -Shape $shape -Stem $stem -SideStem $sideStem -Keep $keep -KeptPrint $keptPrint -OutDir $OutDir -Preview $preview -Tally $tally `
+                      -Laid $laid -CallText $callText
     }
 } finally {
     # ⚠ 여기를 건너뛰면 보이지 않는 오피스 프로세스가 쌓여 다음 실행이 느려지거나 멈춘다(끄는 판정은 Close-OfficeApps 가 든다)

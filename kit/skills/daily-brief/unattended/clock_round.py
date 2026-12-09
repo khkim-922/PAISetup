@@ -16,9 +16,10 @@
 
 from __future__ import annotations
 
+import functools
 import pathlib
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
 
 import clock as tm
 import scan_door as D
@@ -37,7 +38,7 @@ from ecm_switch import apply_ecm
 from loan import give_back_step, wake_after
 from session_login import ERROR, LIVE, look, LOST, sign_in
 from window_door import Choices, read_choices
-from window_link import ask_window, edge_listening, SAID_CHARS, window_presses
+from window_link import edge_listening, window_presses, write_back
 
 MISS_WORDS = {LOST: "사내 세션이 없어", ERROR: "손이 사내 세션을 못 살펴봐"}   # 판 끝 한 줄 — 손 오류를 「세션 없음」으로 말하지 않는다
 
@@ -63,54 +64,45 @@ def window_choices(folder: pathlib.Path, hand: pathlib.Path | None, at: datetime
     안 한다. 창에서 받는 것은 이 셋뿐이다 — 스스로 로그인 · 띄울 claude 는 걸어 둔 그대로다. 띄우기보다 앞서 돌아, 이 판이 띄우는 보고가
     고르신 문서함 읽기를 따른다. 내는 것 — 판 끝에 찍을 줄(할 말이 없으면 "")."""
     setting, _ = load(folder)
-    ticks = C.TICKS_SCRIPT
-    if setting is None or not ticks.is_file() or not edge_listening():
+    if setting is None or not C.TICKS_SCRIPT.is_file() or not edge_listening():
         return ""
     got = read_choices(folder) or Choices(None, None)
-    times = window_times(folder, setting, ticks, got.times)
-    away = window_away(folder, ticks, got.away, hand, at)
-    ecm = window_ecm(folder, ticks, got.ecm)
+    times = window_times(folder, setting, got.times)
+    away = window_away(folder, got.away, hand, at)
+    ecm = window_switch(folder, got.ecm, "--ecm-done", "문서함 읽기", functools.partial(apply_ecm, folder))
     return "\n".join(x for x in (times, away, ecm) if x)
 
 
-def window_times(folder: pathlib.Path, setting: dict[str, Any], ticks: pathlib.Path, picked: tuple[list[str], list[str], str] | None) -> str:
+def window_times(folder: pathlib.Path, setting: dict[str, Any], picked: tuple[list[str], list[str], str] | None) -> str:
     """보고 창에서 고르신 보고 시각(`picked` — 고르신 시각들 · 보던 시각들 · 고른 때)을 걸고(`take_window_times`), 받았나와 까닭을 그 창에 돌려 적는다 — 창 곁의 손이
     없을 때의 뒷받침이다(그 손은 같은 일을 `clock.py window-times` 로 바로 한다). 내는 것 — 판 끝에 찍을 한 줄(고르신 시각이 없으면 "")."""
     if picked is None:
         return ""
     said, refused = take_window_times(folder, setting, *picked)
-    ask_window(folder, ticks, ["--times-done", picked[2], "--said", said[:SAID_CHARS], *(["--refused"] if refused else [])])
+    write_back(folder, "--times-done", picked[2], said, refused)
     return f"[보고 예약 — 보고 창에서 고르신 시각: {said}]"
 
 
-def window_away(folder: pathlib.Path, ticks: pathlib.Path, picked: tuple[bool, str] | None, hand: pathlib.Path | None, at: datetime) -> str:
-    """보고 창에서 고르신 「이메일 보고」(`picked` — 켬인가 · 고른 때)를 건다(`apply_away`) — 창 곁의 손이 없을 때의 뒷받침이다(그 손은
-    같은 일을 `clock.py away` 로 바로 한다). 받았나와 까닭을 그 창에 돌려 적는다. 내는 것 — 판 끝에 찍을 한 줄(고르신 것이 없으면 "")."""
-    if picked is None:
-        return ""
-    if late(at):
+def window_away(folder: pathlib.Path, picked: tuple[bool, str] | None, hand: pathlib.Path | None, at: datetime) -> str:
+    """보고 창에서 고르신 「이메일 보고」를 건다(`window_switch` · `apply_away`) — 그날 시각표를 다시 쓰니 판의 끝이 가까우면(`late`) 다음 판에
+    받는다. 내는 것 — 판 끝에 찍을 한 줄(고르신 것이 없으면 "")."""
+    if picked is not None and late(at):
         return "[이메일 보고 — 보고 창에서 고르신 것은 이번 판에 시간이 모자라 다음 판에 받는다]"
-    on, at_text = picked
-    chosen = tm.parse_chosen(at_text)
-    if chosen is None:
-        said, refused = CHOSEN_UNREAD, True
-    else:
-        said, refused = apply_away(folder, on, chosen, hand)
-    ask_window(folder, ticks, ["--away-done", at_text, "--said", said[:SAID_CHARS], *(["--refused"] if refused else [])])
-    return f"[이메일 보고 — 보고 창에서 고르신 것: {said}]"
+    return window_switch(folder, picked, "--away-done", "이메일 보고", lambda on, chosen: apply_away(folder, on, chosen, hand))
 
 
-def window_ecm(folder: pathlib.Path, ticks: pathlib.Path, picked: tuple[bool, str] | None) -> str:
-    """보고 창에서 고르신 「문서함 읽기」(`picked` — 켬인가 · 고른 때)를 건다(`apply_ecm`) — 창 곁의 손이 없을 때의 뒷받침이다(그 손은 같은
-    일을 `clock.py ecm` 으로 바로 한다). 받았나와 까닭을 그 창에 돌려 적는다. 시각표 칸 하나만 쓰니 시간이 모자랄 일이 없다. 내는 것 — 판 끝에
-    찍을 한 줄(고르신 것이 없으면 "")."""
+def window_switch(folder: pathlib.Path, picked: tuple[bool, str] | None, flag: str, title: str,
+                  apply: Callable[[bool, datetime], tuple[str, bool]]) -> str:
+    """보고 창에서 고르신 스위치 하나(`picked` — 켬인가 · 고른 때)를 건다(`apply(켬인가, 고른 때)` → (끝 줄, 안 따랐나)) — 창 곁의 손이 없을 때의
+    뒷받침이다(그 손은 같은 일을 `clock.py away|ecm` 으로 바로 한다). 고른 때를 못 읽으면 안 따른다. 받았나와 까닭을 그 창에 돌려 적는다(`flag`
+    — 보고 창 손의 문). 내는 것 — 판 끝에 찍을 한 줄 「[`title` — …]」(고르신 것이 없으면 "")."""
     if picked is None:
         return ""
     on, at_text = picked
     chosen = tm.parse_chosen(at_text)
-    said, refused = (CHOSEN_UNREAD, True) if chosen is None else apply_ecm(folder, on, chosen)
-    ask_window(folder, ticks, ["--ecm-done", at_text, "--said", said[:SAID_CHARS], *(["--refused"] if refused else [])])
-    return f"[문서함 읽기 — 보고 창에서 고르신 것: {said}]"
+    said, refused = (CHOSEN_UNREAD, True) if chosen is None else apply(on, chosen)
+    write_back(folder, flag, at_text, said, refused)
+    return f"[{title} — 보고 창에서 고르신 것: {said}]"
 
 
 # ── 띄우기 ──────────────────────────────────────────────────────────────────────
@@ -136,6 +128,7 @@ def brief_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path, 
     if evidence == LIVE:
         answer, missed = D.ask_round(hand, tm.utc_now())
         if missed:
+            note_missed(slot, missed)
             return missed_line(t, end, at, missed)
         evidence = answer if answer in (LIVE, LOST) else ERROR
     slot["tries"].append({"at": tm.utc_stamp(tm.utc_now()), "session": evidence})
@@ -144,6 +137,12 @@ def brief_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path, 
     slot["launched"] = launch(setting, hand, folder, at, t, told_lines(folder, day, setting["times"], at, setting))
     wake_after(folder, hand, day, setting["times"], slot["launched"], at)
     return launched_line(t, slot["launched"], was, signed)
+
+
+def note_missed(slot: dict[str, Any], why: str) -> None:
+    """청한 스캔 판을 못 받은 판을 그 칸에 적는다(`missed` — 때 · 까닭). 살펴보기는 안 적는다 — 다음 판이 다시 청한다. 칸이 끝날 때까지 한 번도
+    못 받았으면 건너뛴 까닭(`brief_state.skip_cause`)이 된다."""
+    slot["missed"] = {"at": tm.utc_stamp(tm.utc_now()), "why": why}
 
 
 def slot_now(folder: pathlib.Path, state: dict[str, Any], setting: dict[str, Any],
