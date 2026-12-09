@@ -16,8 +16,8 @@
          redraw = <뽑은 자리를 다시 그리는 명령>
          check = <그 생성기의 검사 — 0 이 맞다>
      명령은 셸 없이 낱말로 갈라 저장소 뿌리에서 띄우고(따옴표는 셸처럼 · `#` 부터는 주석), 첫 낱말이 `python` 이면 이 손을 띄운 해석기로 띄운다
-  3. 레인이 커밋 안 한 파일 — 본 사본과 이미 같으면 「같다」로 두고, 겹치지 않으면 바이트 그대로 복사하고(레인이 지운 것은 지운다)
-     해시로 같음을 본다. 겹친 파일은 손대지 않고 양쪽을 볼 명령을 댄다 — 어떻게 얹나는 사람의 판단이다.
+  3. 레인이 커밋 안 한 파일 — 레인의 인계 초안(이름에 인계 표지 · 본 사본에 없는 파일)은 안 옮기고 그렇다고 댄다. 본 사본과 이미
+     같으면 「같다」로 두고, 겹치지 않으면 바이트 그대로 복사하고(레인이 지운 것은 지운다) 해시로 같음을 본다. 겹친 파일은 손대지 않고 양쪽을 볼 명령을 댄다 — 어떻게 얹나는 사람의 판단이다.
      `--merge` 면 겹친 파일 가운데 양쪽이 고치기만 한 것을 파일마다 3-way 로 얹는다(`git merge-file` — 출발점 판이 바탕). 충돌이
      난 파일은 표식을 남긴 채 손에 남긴다. 본 사본에 커밋 안 한 변경이 있는 파일과 더하기 · 지우기가 엇갈린 파일은 안 얹는다
   4. 복사한 글 파일에서 충돌 표식(`<<<<<<<` 로 열리고 `=======` · `>>>>>>>` 가 따르는 것)을 찾는다
@@ -142,13 +142,16 @@ def lane_commits(main, main_head, tree_head):
     return [(row[0], row[1].rstrip()) for row in rows if len(row) == 2 and COMMIT_RE.fullmatch(row[0])]
 
 
+def is_draft(main, path):
+    """레인의 인계 초안인가 — 이름에 인계 표지(`common.HANDOFF_MARK`)를 들고 본 사본 HEAD 에 없는 파일이다. 레인이 창이 차기 전에 트리에
+    남긴 앎이라 본 사본의 몫이 아니다. 본 사본이 이미 든 같은 이름은 초안이 아니다."""
+    return common.HANDOFF_MARK in Path(path).name.upper() and git_run(main, 'cat-file', '-e', f'HEAD:{path}').returncode != 0
+
+
 def drafts_of(main, commit):
-    """커밋이 고친 파일 가운데 레인의 인계 초안 → (초안들, 고친 파일 전부). 초안은 이름에 인계 표지(`common.HANDOFF_MARK`)를 들고 본 사본
-    HEAD 에 없는 파일이다 — 레인이 창이 차기 전에 트리에 남긴 앎이라 본 사본의 몫이 아니다. 본 사본이 이미 든 같은 이름은 초안이 아니다."""
+    """커밋이 고친 파일 가운데 레인의 인계 초안(`is_draft`) → (초안들, 고친 파일 전부)."""
     names = git(main, 'diff-tree', '--no-commit-id', '--name-only', '-r', '--root', commit).splitlines()
-    drafts = [n for n in names if common.HANDOFF_MARK in Path(n).name.upper()
-              and git_run(main, 'cat-file', '-e', f'HEAD:{n}').returncode != 0]
-    return drafts, names
+    return [n for n in names if is_draft(main, n)], names
 
 
 def carry_without(main, commit, drafts, subject, tell):
@@ -439,6 +442,7 @@ SAY = {
     'dry-carry': '{tag}커밋 얹음  {path}', 'carried': '커밋 얹음  {path}', 'same-commit': '같다  {path} (본 사본에 이미 든 고침이다)',
     'stuck': '✗ 커밋 못 얹음  {path} — {detail}',
     'draft': '안 얹음  {path} (레인의 인계 초안만 든 커밋이다 — 인계는 러너가 레인 보고로 다음 대화에 싣는다)',
+    'draft-file': '안 옮김  {path} (레인의 인계 초안이다 — 인계는 러너가 레인 보고로 다음 대화에 싣는다)',
     'draft-cut': '· 초안을 빼고 얹는다  {path} — 뺀 것: {detail}. 본 사본의 커밋 훅을 지나 얹는다',
     'settling': '· 충돌  {path} — 생성기가 짓는 자리뿐인지 두 쪽을 다시 그려 견준다(선언 [drawn] · 생성기를 세 번 돌린다)',
     'redrawing': '· 충돌이 생성기가 짓는 자리에만 있다  {path} — 본 사본 쪽을 두고 다시 그렸다({detail}). 본 사본의 커밋 훅을 지나 얹는다',
@@ -705,6 +709,8 @@ def run(a):
         return 2
     tree, main, tag = seat['tree'], seat['main'], DRY_TAG if a.dry_run else ''
     lane = worktree_changes(tree)
+    loose = sorted(path for path, kind in lane.items() if kind != 'D' and is_draft(main, path))
+    lane = {path: kind for path, kind in lane.items() if path not in loose}
     moved, moved_dirs = moved_in_main(main, seat['base'], seat['main_head'])
     todo = lane_commits(main, seat['main_head'], seat['tree_head'])
     split = [(c, drafts_of(main, c[0])) for c in todo]
@@ -712,6 +718,7 @@ def run(a):
     todo = [c for c in todo if c not in drafts]
     print(header_line(seat, todo))
     show(say(seat, tag, ('draft', subject, '')) for _, subject in drafts)
+    show(say(seat, tag, ('draft-file', path, '')) for path in loose)
 
     drawn, unused = drawn_decl(main) if todo and not a.dry_run else (None, '')
     if unused:

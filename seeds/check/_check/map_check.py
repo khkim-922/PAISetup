@@ -478,9 +478,14 @@ def tree_files(root):
 
     ⚠ `root` 는 저장소 꼭대기여야 한다 — 하위 폴더에서 부르면 그 폴더 안만, 그 폴더 기준 경로로 나와
       뿌리 기준인 `[push_when]` 글롭이 한 파일에도 안 걸린다(지문이 입력을 못 보고 틀린 초록을 믿는다).
+    ⚠ 파이썬 바이트코드(`__pycache__/` · `.pyc`)는 뺀다 — 원본 `.py` 에서 나오는 것이라 입력이 아니다. 무시 목록이 없는
+      저장소에서는 러너 자신의 import 가 그것을 써서, 도는 사이 지문이 바뀌어 도장이 안 서거나 판마다 어긋난다.
     """
     out = _git(root, "ls-files", "-z", "-co", "--exclude-standard")
-    return None if out is None else sorted({p for p in out.decode("utf-8", "replace").split("\0") if p})
+    if out is None:
+        return None
+    return sorted({p for p in out.decode("utf-8", "replace").split("\0")
+                   if p and "__pycache__/" not in p and not p.endswith(".pyc")})
 
 
 def stamp_home(root):

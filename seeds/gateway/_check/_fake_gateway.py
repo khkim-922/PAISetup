@@ -58,7 +58,7 @@ START = 'data: {"type":"message_start","message":{"usage":{}}}'
 DELTA = 'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"조각"}}'
 STOPPED = 'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{}}'
 # 스트림이 200 으로 열린 뒤에 오는 오류 이벤트 둘 — 같은 자리에서 오지만 뜻이 반대다.
-# ⚠ **글자는 회사 로그에 찍힌 그 줄 그대로다** (#377 · #351 Sol 5.6 표) — `providers.GATEWAY_TIMEOUT_*`
+# ⚠ **글자는 회사 로그에 찍힌 그 줄 그대로다** (#377 · #351 Sol 5.6 표) — `upstream.GATEWAY_TIMEOUT_*`
 #   은 거기서 나온 값이라, 검체를 그 상수로 지으면 재는 자와 재이는 것이 같아져 판정이 늘 초록이 된다.
 ERR_TIMEOUT = "data: " + json.dumps(
     {"type": "error", "error": {"message": "upstream timeout",
@@ -72,7 +72,7 @@ FRONT_504 = (b"<html><body><h1>504 Gateway Time-out</h1>\n"
              b"The server didn't respond in time.\n</body></html>\n")
 
 # 벽이 오류 프레임으로 온 판 — ⚠ **글자는 ENV-posco 에 적힌 실물 바이트 그대로다.**
-#   `providers.GATEWAY_WALL_MARK` 로 짓지 않는다(위 `ERR_TIMEOUT` 과 같은 까닭).
+#   `upstream.GATEWAY_WALL_MARK` 로 짓지 않는다(위 `ERR_TIMEOUT` 과 같은 까닭).
 # 벽이 남기는 문장 — 실물은 claude-config `posco/ENV-posco.md` 「스트림 180초 컷」 행(회사 직결 2026-09-17).
 WALL_SENTENCE = ("내부 서버 오류: HTTP request execution did not complete before the "
                  "specified timeout configuration: 180000 millis")
@@ -84,7 +84,7 @@ WALL_500 = json.dumps(
     ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 # 응답 머리 **대신** 오는 HTTP 오류 몸통 둘 — 머리가 안 온 판(결정 0309)의 게이트웨이 얼굴이다.
-# ⚠ **글자는 실물 바이트 그대로다** — `providers.GATEWAY_WALL_MARK` 로 짓지 않는다(위 `ERR_TIMEOUT` 과 같은 까닭).
+# ⚠ **글자는 실물 바이트 그대로다** — `upstream.GATEWAY_WALL_MARK` 로 짓지 않는다(위 `ERR_TIMEOUT` 과 같은 까닭).
 #   시간 초과 쪽 원문은 `output/_gateway_reject.log` 의 HTTP 500 칸(머리 없이 290초를 선 계획 부름)이다.
 PRE500_WALL = json.dumps(
     {"type": "error", "error": {

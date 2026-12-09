@@ -190,7 +190,7 @@ def _lanes():
                       #   이 배관은 프록시를 안 지나 철자를 고쳐 줄 자가 없다.
                       # ⚠ **5.x 판(Opus 5 포함)은 「태그 안에서 먼저 생각하고 답하라」는 지시에 빈 답을
                       #   낸다**(`content: []` · `output_tokens=0` · `end_turn` — 같은 항목 · 직결도 같다).
-                      #   배관은 그 판을 여문 빈손으로 이름 부르지만(`providers.EMPTY_HANDS`) 막지는
+                      #   배관은 그 판을 여문 빈손으로 이름 부르지만(`upstream.EMPTY_HANDS`) 막지는
                       #   않는다 — 그런 지시문을 쓰는 앱은 Sonnet 4.6 으로 보낸다.
                       "models": ("claude-opus-5",
                                  "claude-opus-4.7",
@@ -782,7 +782,7 @@ def why_unreachable(provider, owner=False):
 # 사내 게이트웨이는 **요청부터의 절대 벽**에서 신호 없이 끊는다. 스트림이 열려도, 한 토큰도
 # 안 나와도 같은 자리다 — 생성량과 무관하다(ENV-posco 「스트림 180초 컷」 실측 · 문서에 없다).
 # 오는 꼴은 셋이다 — 흐르던 스트림 끝의 오류 프레임(`… timeout configuration: 180000 millis` ·
-# `providers.CUT_FRAME`) · `message_start` 뒤 신호 없는 EOF(`providers.CUT_NO_SIGNAL`) · 머리조차
+# `upstream.CUT_FRAME`) · `message_start` 뒤 신호 없는 EOF(`providers.CUT_NO_SIGNAL`) · 머리조차
 # 안 온 채 같은 문장을 실은 HTTP 500(`providers.Rejected`). 스트림 길에서만 걸리고 같은 앱의
 # 비스트리밍은 앞단 300초까지 산다(같은 문서의 층 표).
 # ⚠ 앞단 HAProxy(300초 · gateway-front-haproxy.md)와 **다른 겹**이다. 값이 안 맞는다.

@@ -19,10 +19,8 @@
 ⚠ **짓기와 보내기를 가른다.** 봉투는 순수 함수(`envelope`)가 짓고 보내는 함수는 그것을
   쓴다 — 키가 없으면 짓기까지만 하고 명세를 돌려준다(드라이런).
 """
-import http.client
 import json
 import os
-import re
 import shutil
 import subprocess
 import threading
@@ -32,12 +30,17 @@ import urllib.request
 from typing import NamedTuple
 
 from . import gateway
+from .upstream import (
+    CUT_BUDGET, CUT_GATEWAY_TIMEOUT, STOP_DRY_RUN,
+    CliLoginRequired, GatewayTimeout, HeadTimeout, Rejected, seam_unfence,
+    _CUT_WHY_CAP, _WALL_FLOOR_S,
+    _empty_why, _gemini_take, _gm_usage, _head_timeout_of,
+    _is_timeout, _join_seams, _kill_tree, _oa_stop, _oa_usage, _rearm, _reject_text,
+    _report_usage, _sock_timeout, _sse_events,
+)
 
 # 이어받기 바퀴 상한은 배관의 손잡이다(`gateway.MAX_CONTINUE`) — 손잡이는 전부 그쪽 한 자리가 읽어,
 # 불러올 때 굳지 않고 `gateway.configure` 뒤에도 따라온다. 여기 읽어 두면 그 한 자리가 둘이 된다.
-# 키 없이 돌아온 판의 종료 사유 — 계약 어휘가 아니라 **우리 낱말**이라 갈리게 둔다.
-# 이어받기 목록에 없으므로 드라이런은 바퀴를 안 돈다.
-STOP_DRY_RUN = "dry_run"
 # 드라이런 명세에 찍을 본문 길이 — 고정 층이 실리면 봉투가 수만 자다.
 SPEC_BODY_CAP = 2000
 
@@ -263,6 +266,17 @@ def stream_once(system, messages, on_text=None, creds=None, on_usage=None,
     return text, stop
 
 
+def _inside(c):
+    """이 갈래가 회사 게이트웨이를 지나나 — 머리 대신 온 시간 초과를 가를 자리다. 표에 없는 갈래는 지나지 않는 것으로 본다."""
+    return (gateway._GATEWAY.get(c.provider) or {}).get("site") == gateway.SITE_POSCO
+
+
+def _lane_label(c):
+    """직결 갈래면 그 이름표, 회사 게이트웨이를 지나는 갈래 · 표에 없는 갈래면 `None` — 거절 말의 머리가 이것으로 갈린다."""
+    row = gateway._GATEWAY.get(c.provider)
+    return None if row is None or row.get("site") == gateway.SITE_POSCO else row.get("label")
+
+
 def _call_adapter(env, c, on_text, on_usage, deadline, on_cut, on_think):
     """계약의 어댑터를 한 번 부른다 — 거부(HTTP 4xx·5xx)는 `Rejected` 로 접어 올린다.
 
@@ -279,9 +293,9 @@ def _call_adapter(env, c, on_text, on_usage, deadline, on_cut, on_think):
             body = e.read().decode("utf-8", "replace")
         except Exception:
             body = "(응답 몸통 읽기 실패)"
-        said = _reject_text(e.code, body[:_REJECT_SAY_CAP])
+        said = _reject_text(e.code, body, _lane_label(c))
         # 머리 대신 온 게이트웨이의 시간 초과는 거절이 아니라 「머리가 안 왔다」와 같은 판이다.
-        say = _head_timeout_of(e.code, body, c)
+        say = _head_timeout_of(e.code, body, _inside(c))
         if say is not None:
             raise HeadTimeout(said, e.code, body, why=CUT_GATEWAY_TIMEOUT.format(say=say)) from e
         raise Rejected(said, e.code, body) from e
@@ -370,15 +384,6 @@ def stream_resumed(system, messages, continue_ask, on_text=None, creds=None,
 
 # ---------- 끊김과 거절 ----------
 
-# 스트림이 도중에 끊기면 셋 중 하나로 온다 — FIN(`IncompleteRead`) · RST
-# (`ConnectionError`) · 소켓 시한(`TimeoutError`).
-_CUT = (http.client.HTTPException, ConnectionError, TimeoutError)
-_CUT_WHY_CAP = 200          # 사유가 봉투째 오면 그 한 줄이 도로 기록을 덮는다
-# 우리 예산으로 내려놓은 자리 — **저쪽이 끊은 것이 아니다.** 받는 쪽이 이 낱말로 안다.
-CUT_BUDGET = "예산이 다했다"
-# 못 읽고 버린 조각 — 잃었다는 **사실**이라 예외 사유와 갈리는 낱말로 온다.
-# 몸통은 안 싣는다: 조각은 본문일 수 있고 이 통로는 기록 한 줄이다.
-CUT_LOST = "안 여민 봉투 조각 {n}자를 버렸다"
 # **예외 없이 조용히 끝난 컷** — 저쪽이 스트림을 규격대로 닫아 놓고 끝 프레임을 안 준
 # 판이다. ENV-posco 「스트림 180초 컷」 행의 그 사태(`message_start` 하나만 받고 180초 뒤 끊김)가 이
 # 꼴로 온다. 예외가 안 나므로 사건으로 재면 **영영 안 걸린다** — 그래서 판정을
@@ -387,56 +392,17 @@ CUT_LOST = "안 여민 봉투 조각 {n}자를 버렸다"
 #   스트림도 `readline()` 이 조용히 끝난다 — 예외로 오는 것은 **잘린 청크**뿐이다.
 # ⚠ **같은 벽이 오류 프레임으로도 온다** — 글자가 흐르던 스트림의 마지막 바이트에
 #   `{"type":"error","error":{"type":"api_error","message":"… timeout configuration: 180000 millis"}}`
-#   가 실린다(같은 행 · 회사 직결 실측). 그 판은 `_frame_why` 가 사유를 뽑아 `on_cut` 으로
-#   올리고 받은 글자는 손에 남는다 — 아래 `CUT_FRAME` 꼴. 머리조차 안 온 채 벽에 닿으면 같은
+#   가 실린다(같은 행 · 회사 직결 실측). 그 판은 `upstream._frame_why` 가 사유를 뽑아 `on_cut` 으로
+#   올리고 받은 글자는 손에 남는다 — `upstream.CUT_FRAME` 꼴. 머리조차 안 온 채 벽에 닿으면 같은
 #   문장이 HTTP 500 몸통으로 와 `HeadTimeout` 이 들고, `stream_once` 가 한 번 되보낸다.
 CUT_NO_SIGNAL = "종료 신호 없이 스트림이 끝났다"
-# 저쪽이 **오류 프레임으로 끊은** 컷 — 글자를 받아 둔 뒤 왔으면 예외가 아니라 사유다. 한 자도
-# 못 받은 채 왔으면 그대로 예외로 오른다(`_sse_events` 의 「하나도 못 받고 끊겼으면 안 삼킨다」와 같은 자).
-CUT_FRAME = "게이트웨이 스트림 오류 — {why}"
-_WALL_FLOOR_S = 1.0         # 예산이 바닥나도 **한 번은** 다녀올 기회를 준다
 
-# **여문 빈손** — 저쪽이 「다 말했다」고 신호를 세워 놓고 글자를 한 자도 안 준 판이다.
-# 끊긴 것이 아니라 여문 것이라 이름이 따로 서야 한다: 위 `CUT_NO_SIGNAL` 은 **신호가
-# 없는** 자리를 잡고, 이쪽은 **신호가 선** 자리를 잡는다. 이름이 하나면 뒤엣것이 영영
-# 안 걸린다 — 로그에 `stop=end_turn out=0` 만 서고 사유 칸은 빈다.
-EMPTY_HANDS = "여문 빈손 — 종료 신호가 섰는데 글자가 0 이다"
 # 접은 길 — 빈 채 끊긴 스트림을 **스트리밍만 접고** 한 번 다시 부른 판.
 CUT_FOLDED = "빈 채 끊겨 접고 한 번 다시 불렀다"
 # 머리 없이 진 판 — 같은 봉투를 **그대로** 한 번 다시 보낸 판(`HeadTimeout` · `GatewayTimeout`).
 CUT_RESENT = "글자 없이 져 같은 봉투를 한 번 다시 보냈다 — {why}"
 # 응답 머리가 우리 한도 안에 안 와 우리가 끊은 판 — 저쪽이 아무 말도 안 한 채 서 있던 것이다.
 CUT_NO_HEAD = "응답 머리가 {secs:g}초 안에 안 왔다 — 우리가 끊었다"
-# 게이트웨이가 제 입으로 시간 초과를 말한 판 — 위 낱말과 갈라 둔다. 뭉치면 물을 말이 다른 두 사건이 한 줄이 된다.
-CUT_GATEWAY_TIMEOUT = "게이트웨이가 시간 초과를 냈다 — {say}"
-# 안 온 씀씀이 칸의 표. **0 과 갈려야 한다** — 「저쪽이 0 을 실었다」와 「아예 안 실었다」는
-# 다른 진단이고, 빈손을 캘 때 갈리는 것이 바로 그 둘이다. `log.MISSING` 이 표 칸에서 드는
-# 같은 규율이고 여기 것은 **문장에 실리는 말**이라 글자가 다르다.
-_NO_CELL = "칸 없음"
-# 빈손 사유에 싣는 씀씀이 — 「생각으로 예산을 다 썼나」를 그 자리에서 묻는 칸들이다.
-# ⚠ **`output_reported` 가 곁에 선다** — 「0 을 실었다」와 「칸을 아예 안 실었다」가
-#   빈손 진단에서 갈리는 두 사실이고, 앞엣것만 보면 게이트웨이가 안 센 판이 모델이 한
-#   자도 안 뱉은 판으로 읽힌다.
-# ⚠ **`thinking_tokens` 는 든 계약에만 있다** — 없으면 `_NO_CELL` 로 서고, 그것이 곧
-#   「이 갈래는 그 칸을 안 준다」는 참말이다.
-_EMPTY_CELLS = ("output_tokens", "output_reported", "thinking_tokens", "total_input")
-
-
-def _empty_why(text, stop, usage):
-    """여문 빈손인가 — 맞으면 **사유 한 줄**, 아니면 빈 글자.
-
-    ⚠ **판정은 상태 위에 선다** — 이 부름이 돌려준 것 셋(글자 · 종료 신호 · 씀씀이)이
-      전부다. 「어느 계약이냐」를 안 묻는 까닭은 0자가 계약을 안 가리는 상태라서다:
-      갈래마다 넷을 고치면 새 계약을 다는 사람이 그중 하나를 빠뜨린다.
-    ⚠ **드라이런은 빈손이 아니다** — 안 보낸 호출이라 저쪽이 준 것이 애초에 없다.
-    ⚠ **「없음」을 0 으로 안 접는다**(위 `_NO_CELL`).
-    """
-    if (text or "").strip() or stop is None or stop == STOP_DRY_RUN:
-        return ""
-    seat = usage or {}
-    said = " · ".join(f"{k}={seat[k] if k in seat else _NO_CELL}"
-                      for k in _EMPTY_CELLS)
-    return f"{EMPTY_HANDS} · stop={stop} · {said}"
 
 
 def _plain_env(env):
@@ -471,386 +437,12 @@ def _fold_wanted(c, text, stop, deadline):
             and (deadline is None or time.monotonic() < deadline))
 
 
-# ---------- 이어쓰기 이음매의 코드 펜스 ----------
-# `seam_unfence`·`_join_seams` 의 진본은 이 씨앗이다 — 여기서 고치고 아뜰리에 쪽 사본이 따라간다.
-#
-# 이음매는 **두 자리**에 선다 — 우리 봉합(`stream_resumed` · HTTP 계약 셋)과 **CLI 갈래 안**
-# (`_cli_once` · 앞 메시지가 출력 상한에서 잘리면 CLI 가 스스로 둘째 메시지로 잇는다).
-# 벗기는 자는 한 벌이고 둘이 같이 쓴다 — 한 자리만 벗기면 다른 자리의 펜스가 산출물
-# 한복판에 앉는다. 문서에서는 흠이고 코드에서는 치명이다: 이음매가 스크립트 한가운데면
-# 그 한 줄이 문법 오류라 앱이 통째로 죽는다.
-#
-# ⚠ **머리가 증거고 꼬리는 그 짝이다.** 머리 펜스 없이 온 꼬리 펜스는 안 건드린다 —
-#   한쪽만 보고 벗기면 본문 안의 코드 블록 한 장을 반쪽 낸다.
-# ⚠ **앱이 최종본에 거는 벗기기와 다른 자다.** 저쪽은 `\A…\Z` 앵커라 **최종본의 앞뒤 한 겹**만
-#   벗긴다 — 이음매는 글 한복판이라 그 자에 안 걸린다.
-_SEAM_FENCE_HEAD = re.compile(r"\A[ \t]*```[a-zA-Z]*[ \t]*\r?\n")
-_SEAM_FENCE_TAIL = re.compile(r"\r?\n[ \t]*```[ \t]*\s*\Z")
-
-
-def seam_unfence(more):
-    """이어쓰기 조각에서 이음매 펜스를 벗긴다 — `(조각, 벗긴 것 | "")`."""
-    head = _SEAM_FENCE_HEAD.match(more or "")
-    if not head:
-        return more, ""
-    more = more[head.end():]
-    tail = _SEAM_FENCE_TAIL.search(more)
-    if tail:
-        return more[:tail.start()], "머리+꼬리"
-    return more, "머리"
-
-
-def _join_seams(out, seams):
-    """CLI 자식이 낸 메시지 여러 개를 한 글로 — 둘째부터는 이음매 펜스를 벗긴다.
-
-    `seams` 는 둘째 메시지부터가 `out` 의 어디서 시작하나다(`_cli_once` 가 `message_start`
-    마다 적는다). 비면 `out` 을 이어붙인 그대로다 — 벗기는 자리가 없다.
-    ⚠ 저쪽은 벗긴 자리를 콘솔에 찍는데 여기는 안 찍는다 — 이 층은 콘솔에 아무것도 안 찍는
-      규율이라(기록은 `log` 가 든다) 벗김은 조용하다. 몇 번 벗겼나를 남길 자리가 필요해지면
-      `on_cut` 처럼 부르는 쪽이 받는 자를 세운다.
-    """
-    if not seams:
-        return "".join(out)
-    text, prev = "", 0
-    for at in seams + [len(out)]:
-        seg = "".join(out[prev:at])
-        if prev:
-            seg, _why = seam_unfence(seg)
-        text += seg
-        prev = at
-    return text
-
-
-def _why(exc):
-    """예외 하나를 한 줄 사유로 — 이름과 뜻을 붙여 자른다."""
-    return f"{type(exc).__name__}: {exc}".splitlines()[0][:_CUT_WHY_CAP]
-
-
-def _frame_why(ev):
-    """오류 프레임 하나를 한 줄 사유로 — 꼴이 둘이라 한 자리에서 편다.
-
-    사내 SSE `error` 이벤트는 평평한 `{"code","message"}` 로(errors-Posco.setting.md 「SSE error
-    event」), 회사 Claude 갈래의 180초 벽은 Anthropic 꼴 `{"type":"error","error":{"message"}}`
-    로 온다(ENV-posco 「스트림 180초 컷」 행). 코드는 실려 오면 붙인다 — 카탈로그를 찾는 열쇠다.
-    """
-    seat = _frame_seat(ev)
-    msg = seat.get("message") or "사유 없음"
-    code = seat.get("code") or seat.get("type")
-    return CUT_FRAME.format(why=msg + (f" ({code})" if code else ""))[:_CUT_WHY_CAP]
-
-
-def _frame_seat(ev):
-    """오류 봉투에서 말과 코드가 앉은 칸 — 감싼 꼴(`{"error":{…}}`)이면 그 안, 평평한 꼴이면 그 자체."""
-    return ev.get("error") if isinstance(ev.get("error"), dict) else ev
-
-
-def _frame_exc(ev, say):
-    """글자 전에 온 오류 이벤트 하나 → 올릴 예외. 시간 초과(`GATEWAY_TIMEOUT_*`)만 `GatewayTimeout` 이다.
-
-    가르는 자리는 여기 하나다 — 계약마다 손으로 가르면 한 갈래만 고쳐진다.
-    """
-    seat = _frame_seat(ev)
-    if (str(seat.get("code") or "") == GATEWAY_TIMEOUT_CODE
-            and str(seat.get("type") or "") == GATEWAY_TIMEOUT_TYPE):
-        return GatewayTimeout(say)
-    return RuntimeError(say)
-
-
-def _is_timeout(exc):
-    """소켓 시한이 운 예외인가 — `urlopen` 은 접속 중 시한을 `URLError` 로 싸고, 머리를 기다리던 시한은
-    `TimeoutError` 그대로 올린다. 둘 다 머리 전이다."""
-    return isinstance(exc, TimeoutError) or (
-        isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, TimeoutError))
-
-
-def _rearm(resp, secs):
-    """머리를 받은 응답의 소켓 자를 `secs` 로 되건다 — 소켓이 안 보이는 응답(검사의 가짜)이면 아무것도 안 한다.
-
-    ⚠ **이 걸음이 빠지면 머리 한도가 몸통에도 남는다** — 열리고 침묵하는 판(생각 구간 · 벽 판)이 침묵 시계
-      (`gateway.TIMEOUT_S`)가 아니라 머리 한도에 끊긴다.
-    """
-    sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
-    if sock is not None:
-        sock.settimeout(secs)
-
-
-def _sock_timeout(deadline):
-    """소켓에 걸 자 — 침묵 시계와 남은 예산 중 **먼저 오는 쪽.**
-
-    `gateway.TIMEOUT_S` 는 총 시간이 아니라 **침묵**을 재므로 조각이 흐르는 동안 영영
-    안 운다. 예산을 받으면 그보다 길게 눕지 않게 깎는다.
-    """
-    if deadline is None:
-        return gateway.TIMEOUT_S
-    return max(_WALL_FLOOR_S, min(gateway.TIMEOUT_S, deadline - time.monotonic()))
-
-
-def _one_line(text):
-    """여러 줄·태그로 온 몸통을 한 줄 말로 접는다 — 낱말은 안 버린다.
-
-    앞단이 HTML 로 거부를 보내면(504) 마크업이 통째로 오류 글에 실린다. 태그는 `<` 로
-    시작하는 몸통에서만 걷는다 — 아무 데나 걸면 산문 속 부등호가 낱말째 사라진다.
-    """
-    t = (text or "").strip()
-    if t.startswith("<"):
-        t = re.sub(r"<[^>]{0,200}>", " ", t)
-    return " ".join(t.split())
-
-
-class Rejected(RuntimeError):
-    """게이트웨이가 HTTP 로 거절했다 — **몸통을 자른 데 없이 지고 온다.**
-
-    사람 말 한 줄은 예외 글자가 들고(그 글자가 화면과 기록에 같이 선다), **전문은 칸으로**
-    따로 든다. 두 자리의 상한이 다르기 때문이다 — 화면 줄도 기록 줄도 한 줄 계약이라 자르는데,
-    게이트웨이가 봉투째 실어 보낸 거절 본문은 그 길이를 예사로 넘는다. 자른 뒤에는 「그 404 가
-    어디서 왔나」를 되물을 재료가 아무 데도 안 남는다. 형제 하나는 2,000자에서 잘라 문자열에
-    섞는데 그쪽에 기록층이 없어서였지 판단이 아니다 — 구조로 지니는 것이 상위다.
-
-    ⚠ **전문을 예외 글자에 안 싣는다** — 실으면 화면과 기록이 그 한 줄에 덮인다. 굳히는
-      자는 앱의 흐름 층이고 앉는 자리는 그 판 곁이다.
-    """
-
-    def __init__(self, said, status, body):
-        super().__init__(said)
-        self.status = status    # HTTP 상태 줄
-        self.body = body        # 응답 몸통 **전문** — 자른 데가 없다
-
-
-# 거절 한 줄에 실을 몸통의 상한 — **전문은 위 `Rejected.body` 가 든다.**
-_REJECT_SAY_CAP = 2000
-
-
-class HeadTimeout(Rejected):
-    """응답 머리가 안 왔다 — 우리 한도(`gateway.HEAD_WAIT_S`)에 끊었거나 머리 대신 게이트웨이의 시간 초과가 왔다.
-
-    `stream_once` 가 이 이름 하나로 「같은 봉투를 한 번 더 보낸다」를 가른다. `Rejected` 를 물려받아 둘째도 진
-    판이 부르는 쪽에 거절과 같은 꼴로 간다. 칸 — `status`·`body` 는 게이트웨이가 낸 판에만 서고(우리가 끊은
-    판은 `None` · `""`), `why` 는 사유 한 줄이다(`CUT_NO_HEAD` · `CUT_GATEWAY_TIMEOUT`).
-    """
-
-    def __init__(self, said, status=None, body="", why=""):
-        super().__init__(said, status, body)
-        self.why = why or said.splitlines()[0][:_CUT_WHY_CAP]
-
-
-class GatewayTimeout(RuntimeError):
-    """스트림이 열린 뒤 글자 전에 게이트웨이가 시간 초과라고 말한 오류 이벤트 — 진짜 오류와 갈리는 이름이다.
-
-    `RuntimeError` 를 물려받아 그 이름으로 잡는 자리는 그대로 돌고, `stream_once` 만 이 이름으로 되보냄을 가른다.
-    """
-
-
-# 게이트웨이가 시간 초과로 낸 오류 이벤트의 두 칸 — 실물 표본(openai 갈래 · 122초):
-#     {"type":"error","error":{"message":"upstream timeout","code":"C054","type":"server_error"}}
-# ⚠ **일부러 좁다 — 두 칸이 그대로 맞는 봉투만 시간 초과다.** 넓히면 진짜 거절을 되보내 같은 실패에
-#   값을 두 번 치른다. 다른 꼴의 시간 초과는 실물에서 본 뒤에 더한다.
-GATEWAY_TIMEOUT_CODE = "C054"
-GATEWAY_TIMEOUT_TYPE = "server_error"
-# 게이트웨이 시한 문구 — 머리 전에 닿으면 HTTP 500 몸통으로 온다(`CUT_NO_SIGNAL` 곁말의 벽 문장).
-# 초 숫자는 안 본다 — 같은 문구가 시도 시한과 호출 전체 시한을 다 문다.
-GATEWAY_WALL_MARK = "did not complete before the specified timeout configuration"
-# 앞단 HAProxy 가 시한에 내는 504 의 기본 몸통 머리 — 표본은 claude-config `posco/gateway-front-haproxy.md`
-# 「오류 본문 대조표」. 게이트웨이(P-GPT)가 낸 504 는 코드(`C055`)를 싣고 이 머리가 없다.
-FRONT_TIMEOUT_MARK = "504 Gateway Time-out"
-
-
-def _head_timeout_of(status, body, c):
-    """머리 대신 온 HTTP 응답(`status` · 몸통 전문 `body`)이 게이트웨이의 시간 초과면 그 사람 말 한 줄, 아니면 `None`.
-
-    시간 초과로 보는 것은 둘뿐이다 — 시한 문구(`GATEWAY_WALL_MARK`)를 적은 500, 앞단 기본 몸통의 504.
-    문구 없는 500 · 502 · 503 · 4xx 와 회사 담장 밖 갈래는 거절 그대로다.
-    ⚠ **몸통은 전문으로 본다** — 사람 말로 접은 뒤(`_REJECT_SAY_CAP`)에 보면 문구가 잘려 나갈 수 있다.
-    """
-    if (gateway._GATEWAY.get(c.provider) or {}).get("site") != gateway.SITE_POSCO:
-        return None
-    if status == 504 and FRONT_TIMEOUT_MARK in (body or ""):
-        return f"HTTP 504 — {FRONT_TIMEOUT_MARK} (앞단)"
-    if status == 500:
-        try:
-            data = json.loads(body)
-        except ValueError:
-            return None
-        msg = str(_frame_seat(data).get("message") or "") if isinstance(data, dict) else ""
-        if GATEWAY_WALL_MARK in msg:
-            return f"HTTP 500 — {_one_line(msg)}"
-    return None
-
-
 def _head_why(exc):
     """되보냄의 까닭 한 줄 — `HeadTimeout` 은 제 사유 칸을, 오류 이벤트는 그 말을 든다."""
     return getattr(exc, "why", "") or str(exc).splitlines()[0][:_CUT_WHY_CAP]
 
 
-def _reject_text(status, body):
-    """HTTP 거부 몸통 → 사람이 읽는 한 줄.
-
-    봉투 꼴은 넷이고 진본은 `claude-config/posco/errors-Posco.setting.md` 다 — 「포맷
-    wrap, 코드 패스스루」. 여기서는 두 꼴만 편다: `{"error":{...}}`(Native·Messages)와
-    평평한 `{"code","message"}`(Legacy).
-    ⚠ **코드 표를 옮겨 적지 않는다** — 뜻은 저 문서가 든다. 메시지는 게이트웨이의
-      한국어 그대로 싣고 코드는 실려 오면 붙인다(카탈로그를 찾는 열쇠라서).
-    ⚠ **Messages API 응답에는 P-GPT 코드가 안 실린다**(같은 문서 「응답 포맷」 절의 Anthropic Messages) —
-      코드 칸이 비는 것이 결함이 아니다.
-    """
-    try:
-        data = json.loads(body)
-    except ValueError:
-        data = None
-    seat = data if isinstance(data, dict) else {}
-    if isinstance(seat.get("error"), dict):
-        seat = seat["error"]
-    msg, code = seat.get("message"), seat.get("code")
-    if not isinstance(msg, str) or not msg.strip():
-        return f"게이트웨이 HTTP {status}: {_one_line(body)}"
-    return f"게이트웨이 HTTP {status} — {_one_line(msg)}" + (f" ({code})" if code else "")
-
-
-def _has_text(ev):
-    """이벤트가 글자를 싣나 — 계약 셋의 모양이 안 겹쳐 한 손으로 가른다. 생각 조각 · 시작 · 씀씀이는 글자가 아니다."""
-    kind = ev.get("type")
-    if kind == "content_block_delta":                  # anthropic
-        return bool((ev.get("delta") or {}).get("text"))
-    if kind == "response.output_text.delta":           # openai
-        return bool(ev.get("delta"))
-    return bool(_gemini_take(ev, None)[0])             # gemini
-
-
-def _sse_events(resp, deadline=None, on_cut=None):
-    """SSE 응답에서 JSON 이벤트를 하나씩 꺼내 준다 — 계약 셋이 같이 쓴다.
-
-    ⚠ **끊김을 여기서 삼킨다.** 스트림이 시작된 뒤의 시간 초과는 깨끗한 HTTP 오류로
-      올 수가 없다 — 머리가 이미 200 으로 나갔으니 상태를 되돌릴 방법이 없어 저쪽은
-      TCP 를 닫는다. 받은 조각은 호출자 손에 남고 stop 이 빈 채로 돌아간다.
-      사내의 180초 벽(`gateway.GATEWAY_WALL_S`)이 이 자리로 온다.
-    ⚠ **하나도 못 받고 끊겼으면 안 삼킨다** — 이어붙일 것이 없는 진짜 오류라 예외로
-      올려야 화면에 보인다. **오류 프레임은 글자로 가른다** — 글자를 받아 둔 뒤 온
-      프레임은 컷이라 사유로 올리고 받은 것을 돌려주며, 한 자도 못 받은 채 온 프레임은
-      시작 이벤트가 먼저 왔어도 예외로 오른다(빈 답을 성공으로 받는 앱이 없게). 회사 Claude 갈래의 180초 벽이 흐르던 스트림 끝에 그 프레임으로
-      온다(ENV-posco 「스트림 180초 컷」 행 · `CUT_FRAME` 곁말).
-    ⚠ **삼키더라도 사유는 올린다**(`on_cut`) — 안 그러면 그 자리에서 사유가 증발한다.
-    ⚠ **쪼개진 봉투를 여민다.** 이 게이트웨이는 긴 몸통을 여러 `data:` 줄로 갈라 보낼
-      수 있다(회사 실측). Gemini 길은 지금 안 쪼개는 것이 실측이지만
-      (`pgpt-proxy/README.md` 「`/v1beta` 그대로 넘기기」 칸 — 13,124바이트 JSON 도 한 줄로),
-      게이트웨이는 예고 없이 바뀌므로 여미는 손은 둔다. 줄마다 파싱하면 못 읽은 조각이
-      **조용히** 버려진다 — 버리게 되면 그 사실과 크기를 사유로 올린다(`CUT_LOST`).
-    """
-    got = False               # 이벤트를 하나라도 받았다 — 끊김을 삼킬 자리의 자
-    heard = False             # 글자를 받았다 — 오류 프레임을 컷으로 삼킬 자리의 자(`_has_text`)
-    pend = ""                 # 쪼개진 봉투의 앞 조각 — 여며질 때까지 든다
-    lost = 0                  # 못 읽고 버린 글자 수
-    evname = ""               # 직전 `event:` 줄 — 사내 `event:error` 프레임용
-
-    def bye(why=""):
-        n = lost + len(pend)
-        if n:
-            why = (why + " · " if why else "") + CUT_LOST.format(n=n)
-        if why and on_cut:
-            on_cut(why)
-
-    try:
-        for raw in resp:
-            if deadline is not None and time.monotonic() >= deadline:
-                # 예산이 다했다 — 컷과 똑같이 내려놓는다. 새 갈래를 안 만드는 것이 요점.
-                bye(CUT_BUDGET)
-                return
-            line = raw.decode("utf-8", "replace").rstrip("\r\n")
-            if line.lstrip().startswith("event:"):
-                evname = line.lstrip()[6:].strip()
-                continue
-            if not line.lstrip().startswith("data:"):
-                continue
-            payload = line.lstrip()[5:]
-            if payload.startswith(" "):
-                payload = payload[1:]
-            if payload.strip() == "[DONE]":
-                bye()          # 저쪽이 끝을 말했어도 꼬리가 남으면 잃은 것이다
-                return
-            buf = pend + payload
-            try:
-                ev = json.loads(buf)
-            except ValueError:
-                # 깨진 꼬리가 뒤 봉투까지 삼키지 않게, 홀로 서는 새 봉투가 오면
-                # 꼬리를 버리고 그것부터 잇는다 — 버린 몫은 세어 둔다.
-                if pend and payload.lstrip().startswith("{"):
-                    try:
-                        ev = json.loads(payload)
-                    except ValueError:
-                        pend = buf
-                        continue
-                    lost += len(pend)
-                    pend = ""
-                    got, heard = True, heard or _has_text(ev)
-                    yield ev
-                    continue
-                pend = buf
-                continue
-            pend = ""
-            if evname == "error":
-                # 사내 문서 「SSE error event」 — 스트림이 200 으로 이미 열려 있어
-                # 오류가 프레임으로 온다. 안 받으면 조용히 빈 응답으로만 보인다.
-                # 글자를 받아 둔 것이 있으면 컷이고(사유를 올리고 끝난다), 없으면 예외다 —
-                # 시작 이벤트만 받았다면 아직 받아 둔 것이 없다.
-                if heard:
-                    bye(_frame_why(ev))
-                    return
-                raise RuntimeError(_frame_why(ev))
-            evname = ""
-            got, heard = True, heard or _has_text(ev)
-            yield ev
-        bye()
-    except _CUT as exc:
-        if not got:
-            raise
-        bye(_why(exc))
-
-
 # ---------- 씀씀이 — 계약마다 다른 이름을 한 어휘로 ----------
-
-def _report_usage(on_usage, usage, prompt_key="input_tokens",
-                  read_key="cache_read_input_tokens",
-                  write_key="cache_creation_input_tokens",
-                  out_key="output_tokens", cache_is_extra=True,
-                  think_key=""):
-    """턴마다 토큰 씀씀이를 **Anthropic 어휘로 통일해** 넘긴다.
-
-    ⚠ **총 입력은 계약마다 다르게 센다** — `cache_is_extra` 가 그 갈림이다. Anthropic 은
-      `input_tokens` 에서 캐시분을 **빼고** 보고해서 셋을 더해야 봉투 크기가 된다
-      (atelier 실측: `in=2 · read=5,003 · write=45,310`). OpenAI·Gemini 는
-      프롬프트 총량 하나로 보고하고 캐시 항목은 그 **부분집합**이라 더하면 두 번 센다.
-    ⚠ **0 판정은 `input_tokens` 이 아니라 합으로 한다.** 캐시가 통째로 걸리면
-      `input_tokens` 가 0 이 되는데 그것으로 거르면 **가장 잘 걸린 판이 기록에서
-      빠진다.** 거르려는 것은 게이트웨이가 아직 안 세고 보낸 **빈 보고**다 —
-      그 판은 캐시 칸도 0 이라 합이 0 이고, 그래서 합으로 재면 둘이 갈린다.
-    """
-    if not usage or not on_usage:
-        return
-    n = int(usage.get(prompt_key) or 0)
-    read, write = int(usage.get(read_key) or 0), int(usage.get(write_key) or 0)
-    out = int(usage.get(out_key) or 0)
-    total = n + read + write if cache_is_extra else n
-    # 생각에 쓴 몫 — **든 계약만 싣는다**(`think_key`). 없는 계약은 칸이 아예 안 선다.
-    think = usage.get(think_key) if think_key else None
-    if not total:
-        return
-    seat = {"input_tokens": n, "cache_read": read, "cache_write": write,
-            # 봉투가 실제로 몇 토큰이었나 — **읽는 쪽은 이것만 보면 된다.**
-            "total_input": total,
-            # 이 바퀴가 뱉은 몫 — 이어받기가 걸리면 다음 바퀴 입력에 되실린다.
-            "output_tokens": out,
-            # ⚠ **「0 이었다」와 「칸이 안 왔다」는 다른 일이다.** 위
-            #   `or 0` 이 둘을 같은 숫자로 접는데, 빈손을 진단할 때 갈리는 것이 바로 그
-            #   둘이다 — **모델이 정말 한 자도 안 뱉었나**와 **게이트웨이가 안 세고
-            #   보냈나**. 숫자 옆에 「보내긴 했나」를 세워 갈라 둔다.
-            # ⚠ 없을 때만 서는 칸이 아니라 **늘 서는 참거짓**이다: 씀씀이는 바퀴마다
-            #   덮어써 합쳐지므로, 없을 때만 세우면 먼저 온 벌의 「안 왔다」가 뒤엣것에
-            #   안 지워진 채 남는다.
-            "output_reported": out_key in usage}
-    if isinstance(think, int):
-        # 생각 토큰이 바퀴 기록까지 내려온다 — 안 내려오면 「생각으로 예산을 다 썼나」를
-        # 긍정도 부정도 못 한다. `on_think` 는 화면 진행 신호라 흘러가
-        # 사라지고, **기록에 남는 자리는 여기 하나**다.
-        seat["thinking_tokens"] = think
-    on_usage(seat)
 
 
 # ---------- 보내는 자리 ----------
@@ -868,7 +460,7 @@ def _open(env, c, deadline):
     req = urllib.request.Request(
         env.url, data=json.dumps(env.body).encode("utf-8"), method="POST",
         headers=_sealed(env, c.token))
-    rest = _sock_timeout(deadline)
+    rest = _sock_timeout(deadline, gateway.TIMEOUT_S)
     # 머리 단계의 자는 머리 한도와 남은 자 가운데 짧은 쪽이다. 머리 한도가 짧은 쪽으로 걸렸을 때 운 시한만
     # `HeadTimeout` 이다 — 남은 예산이 먼저 운 판은 원래 예외 그대로 오른다. 0 이하는 한도를 끈다는 뜻이다.
     # ⚠ **스트리밍 봉투에만 건다** — 통짜 응답(접은 부름 · `_plain_env`)은 생성이 다 끝나야 머리가 와, 머리 한도에
@@ -883,7 +475,7 @@ def _open(env, c, deadline):
             raise HeadTimeout(f"게이트웨이가 응답을 시작하지 않았다 — 응답 머리를 {secs:g}초 기다리고 끊었다",
                               why=CUT_NO_HEAD.format(secs=secs)) from exc
         raise
-    _rearm(resp, _sock_timeout(deadline))
+    _rearm(resp, _sock_timeout(deadline, gateway.TIMEOUT_S))
     return resp
 
 
@@ -1002,16 +594,6 @@ def _anthropic_once(env, c, on_text, on_usage, deadline, on_cut, on_think=None):
 
         parts, stop = [], None
         for ev in _sse_events(resp, deadline, on_cut):
-            if ev.get("type") == "error":
-                # `event:` 줄 없이 `data:` 에만 실려 온 오류 프레임 — 회사 Claude 갈래의 180초
-                # 벽이 흐르던 스트림 끝에 이 꼴로 온다(`CUT_FRAME` 곁말). 받아 둔 글자가
-                # 있으면 컷이라 사유만 올리고 그 글자를 돌려준다 — 예외로 올리면 26KB 를
-                # 받아 놓고도 손이 빈다. 한 자도 못 받았으면 예외다.
-                if parts:
-                    if on_cut:
-                        on_cut(_frame_why(ev))
-                    break
-                raise _frame_exc(ev, _frame_why(ev))
             stop = _ant_event(ev, parts, on_text, on_usage, stop)
     return "".join(parts), stop
 
@@ -1071,47 +653,7 @@ def _openai_once(env, c, on_text, on_usage, deadline, on_cut, on_think=None):
             elif kind == "response.failed":
                 raise RuntimeError(((ev.get("response") or {}).get("error") or {})
                                    .get("message", "게이트웨이 오류"))
-            elif kind == "error":
-                raise _frame_exc(ev, _frame_seat(ev).get("message") or "게이트웨이 오류")
     return "".join(parts), _oa_stop(final)
-
-
-def _oa_stop(final):
-    """Responses 종료 → Anthropic 어휘.
-
-    옛 문의 `finish_reason` 낱말이 여기서는 **응답 상태**다. 완성본이 아예 안 왔으면
-    (컷) None — 그 빈 자리는 `on_cut` 이 사유로 말한다. 잘림은 `incomplete` +
-    `incomplete_details.reason` 으로 온다. 모르는 까닭은 **그대로 올린다** — 거절에
-    이어받기를 걸면 같은 거절을 바퀴 수만큼 다시 받는다.
-    """
-    if not final:
-        return None
-    status = final.get("status")
-    if status == "completed":
-        return "end_turn"
-    if status == "incomplete":
-        why = (final.get("incomplete_details") or {}).get("reason")
-        return "max_tokens" if why == "max_output_tokens" else why
-    return status
-
-
-def _oa_usage(on_usage, usage):
-    """Responses 씀씀이 — 이름만 갈아 끼워 공용 자리로.
-
-    걸린 캐시가 한 겹 안에 실려 와서(`input_tokens_details.cached_tokens`) **읽을 때
-    한 번 편다** — 안 펴면 「캐시가 걸렸나」를 영영 못 본다. 쓰기 칸은 표준에 없는데
-    이 게이트웨이가 곁에 얹어 준다(atelier 실측 · 비표준) — 안 오는 판은 0 이다.
-    `input_tokens` 가 **이미 총량**이라 더할 것이 없다.
-    """
-    if not usage:
-        return
-    flat = dict(usage)
-    inner = flat.get("input_tokens_details") or {}
-    flat["cached_tokens"] = inner.get("cached_tokens") or 0
-    flat["cache_write_tokens"] = inner.get("cache_write_tokens") or 0
-    _report_usage(on_usage, flat, prompt_key="input_tokens",
-                  read_key="cached_tokens", write_key="cache_write_tokens",
-                  out_key="output_tokens", cache_is_extra=False)
 
 
 # ---------- Gemini 계약 — 구글 네이티브 ----------
@@ -1162,8 +704,6 @@ def _gemini_once(env, c, on_text, on_usage, deadline, on_cut, on_think=None):
 
         parts, stop = [], None
         for ev in _sse_events(resp, deadline, on_cut):
-            if ev.get("error"):
-                raise _frame_exc(ev, _frame_seat(ev).get("message") or "게이트웨이 오류")
             # **이 계약만 씀씀이를 조각마다 싣는다** — 캐시 칸은 마지막 덩이에만 온다.
             _gm_usage(on_usage, ev.get("usageMetadata"), on_think)
             piece, stop = _gemini_take(ev, stop)
@@ -1172,57 +712,6 @@ def _gemini_once(env, c, on_text, on_usage, deadline, on_cut, on_think=None):
                 if on_text:
                     on_text(piece)
     return "".join(parts), stop
-
-
-def _gemini_take(ev, stop):
-    """한 덩이에서 (글자, stop_reason) 을 꺼낸다 — 스트림·통짜 공용.
-
-    ⚠ **생각 part 는 본문이 아니다.** 생각을 요청하면(`gateway.GEMINI_THOUGHTS`) 같은
-      `parts` 배열에 `thought: true` 를 달고 **섞여** 온다 — 따로 오지 않는다. 안 거르면
-      모델의 속말이 산출물 한복판에 앉는다.
-      켜고 끄는 것과 무관하게 늘 거른다: 꺼져 있으면 올 것이 없어 무해하다.
-      **난간은 손잡이보다 먼저 서 있어야 한다.**
-    """
-    cand = (ev.get("candidates") or [{}])[0]
-    text = "".join(p.get("text", "")
-                   for p in ((cand.get("content") or {}).get("parts") or [])
-                   if not p.get("thought"))
-    return text, _map_gemini_finish(cand.get("finishReason")) or stop
-
-
-def _map_gemini_finish(fin):
-    """`finishReason` 을 Anthropic 어휘로 — 이어받기가 그대로 걸리게."""
-    if fin == "MAX_TOKENS":
-        return "max_tokens"
-    if fin == "STOP":
-        return "end_turn"
-    return fin
-
-
-def _gm_usage(on_usage, meta, on_think=None):
-    """Gemini 씀씀이 — 이름만 갈아 끼워 공용 자리로.
-
-    `promptTokenCount` 가 **이미 총량**이고 캐시분(`cachedContentTokenCount`)은 그 안에
-    든 부분집합이라 더하지 않는다. 쓰기 칸은 이 계약에 없다 — 캐시가 자동이라 우리가
-    실을 표도, 저쪽이 「썼다」고 셀 칸도 없다.
-
-    ⚠ **생각 몫도 씀씀이 칸으로 내려보낸다** — 아래 `on_think` 는 화면
-      진행 신호라 흘러가 사라지고, 뒤에 「생각으로 예산을 다 썼나」를 물으면 답할 재료가
-      아무 데도 안 남는다. 이름 갈아 끼우는 자리가 여기 하나다.
-    ⚠ **사내 문서의 `usageMetadata` 목록에 이 칸이 없다** — 그래도 온다(ENV-posco 「Gemini 길
-      (`/v1beta`)의 답은 Gemini API 꼴」 항목 · `thoughtsTokenCount` · `serviceTier`). 목록 밖인데
-      오는 칸이 또 있으므로(`cachedContentTokenCount`) **있으면 쓰고 없으면 조용하다** — 지어내지 않는다.
-    """
-    _report_usage(on_usage, meta, prompt_key="promptTokenCount",
-                  read_key="cachedContentTokenCount", write_key="_없는칸",
-                  out_key="candidatesTokenCount", cache_is_extra=False,
-                  think_key="thoughtsTokenCount")
-    # 생각 진행 — 이 계약의 누적 추정치가 그 칸이다. **새 어휘를 안 만든다**: 머리말이
-    # 세운 `on_think` 계약(누적 추정 토큰)에 그대로 든다. 그 자리는 CLI 갈래가 먼저 섰고
-    # 「나머지 셋은 낼 신호가 없다」였는데, 이제 요청하므로 이 계약이 그 자리에 든다.
-    n = (meta or {}).get("thoughtsTokenCount")
-    if on_think and isinstance(n, int):
-        on_think(n)
 
 
 def _text_of(content):
@@ -1235,18 +724,6 @@ def _text_of(content):
 
 # ---------- 로컬 claude CLI 계약 — HTTP 가 아니다 ----------
 # 이 갈래의 진본도 이 씨앗이다 — 아뜰리에 쪽 `_cli_once` 가 이것을 따라간다.
-
-
-class CliLoginRequired(RuntimeError):
-    """이 PC 의 claude CLI 가 로그인 안 돼 있다 — 사람이 창에서 해야 풀린다.
-
-    ⚠ **일반 실패와 가르는 까닭은 화면이 할 일이 다르기 때문이다.** 다른 오류는 읽고 마는
-      자리지만 이것은 **문 하나로 풀린다** — 서버가 그 문을 세울 수 있게 종류를 남긴다
-      (서버 문의 로그인 안내).
-    ⚠ **알아보는 자리가 여기인 까닭** — 이 문구는 CLI 가 쥔 남의 계약이다. 화면에서 글자를
-      맞추면 계약이 바뀔 때 고칠 자리를 화면에서 찾게 된다. CLI 를 감싸는 이 어댑터가 그
-      계약을 아는 유일한 자리다.
-    """
 
 
 # CLI 가 로그인 안 됐을 때 result 에 싣는 말. **부분 일치·소문자 비교** — 뒤에 붙는
@@ -1363,21 +840,6 @@ def _cli_evidence(tail):
         return f" (직전 스트림 {len(tail)}줄: logs/{p.name})"
     except OSError:
         return ""
-
-
-def _kill_tree(proc):
-    """자식을 **가지째** 죽인다 — Windows 의 `claude` 는 `.CMD` 겉옷이라 우리가 쥔 것은
-    cmd.exe 고 진짜 일꾼(node)은 그 아래다. cmd.exe 만 죽이면 일꾼이 산 채로 stdout 쓰기
-    손잡이를 쥐고 있어 읽기 반복문이 영영 안 풀린다 — 시계가 죽였는데 화면에는 「도는 중」
-    그대로다(아뜰리에 `cli_pipe_check` ③④가 Windows 에서 잡았다). POSIX 는 겉옷이 없어
-    kill 하나면 된다.
-    """
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       check=False)
-    else:
-        proc.kill()
 
 
 def _cli_why(walled, rc, err):

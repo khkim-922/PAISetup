@@ -31,6 +31,12 @@ SCHTASKS = "schtasks.exe"
 # 로그온한 뒤 첫 판까지(분)의 바탕 — 로그온 직후 세션 손이 서기를 조금 기다린다. 일일 보고의 시계 작업은 여기에 주기의 절반을 더해 깬다
 SCAN_LOGON_DELAY_MIN = 2
 ASK_TIMEOUT_S = 60     # 작업 스케줄러 · PowerShell 한 번의 끝 — 멈춘 schtasks 가 부른 쪽(잠금을 쥔 시계 판)을 영영 붙들지 않게
+# 가짜 회사 시험장이 세운 환경의 표지 — 이것이 선 프로세스는 시험 중이다. 시험장의 실행기(run.py)가 이 모듈의 `ask` 를 PC 대역으로
+#   갈아 끼워 부르니, 갈아 끼우지 않은 이 몸에 schtasks 가 닿았다면 손을 직접 부른 것이다 — 그대로 띄우면 이 PC 의 진짜 작업
+#   스케줄러에 시험의 작업이 걸려, 시험이 끝난 뒤에도 사람의 로그온 · 정한 시각마다 돈다
+FAKE_WORLD_ENV = "FAKE_COMPANY_CTL"
+FAKE_WORLD_REFUSAL = ("가짜 회사 시험장 안이라 이 PC 의 작업 스케줄러를 부르지 않았다 — 작업을 걸고 · 묻고 · 지우는 손은 "
+                      "시험장의 실행기(run.py)로 부르면 PC 대역이 받는다")
 
 
 # 작업 정의의 틀 — 비서의 작업이 다 이 꼴로 선다. 각 칸이 왜 그 값인가는 스킬 mailbox-scan 의 `references/DESIGN.md` 「스캔 예약」이 든다
@@ -170,7 +176,10 @@ class Answer:
 
 def ask(command: list[str], env: dict[str, str] | None = None) -> Answer:
     """작업 스케줄러(schtasks) · PowerShell 을 한 번 띄워 답을 받는다 — 출력은 물을 때 `decode` 로 푼다. 창 없이 띄운다 — 창 없는 파이썬(작업
-    스케줄러의 판)에서 부르면 콘솔 아이가 사람 앞에 창을 띄운다. `ASK_TIMEOUT_S` 를 넘기거나 못 띄우면 종료 값 -1 과 그 까닭."""
+    스케줄러의 판)에서 부르면 콘솔 아이가 사람 앞에 창을 띄운다. `ASK_TIMEOUT_S` 를 넘기거나 못 띄우면 종료 값 -1 과 그 까닭.
+    가짜 회사 시험장 안(`FAKE_WORLD_ENV`)의 schtasks 는 띄우지 않고 종료 값 -1 과 `FAKE_WORLD_REFUSAL` 이다."""
+    if os.environ.get(FAKE_WORLD_ENV) and command and pathlib.Path(command[0]).name.lower() == SCHTASKS.lower():
+        return Answer(-1, b"", FAKE_WORLD_REFUSAL.encode("utf-8"))
     try:
         done = subprocess.run(command, capture_output=True, env=env, timeout=ASK_TIMEOUT_S,
                               creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
