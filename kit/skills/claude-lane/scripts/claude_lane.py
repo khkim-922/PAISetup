@@ -52,17 +52,17 @@ LOCAL_TOOL_SEARCH_ENV = 'ENABLE_TOOL_SEARCH'
 #   창 끝 앞에서 레인을 인계로 끊고, 부른 쪽이 `--handoff` 로 새 대화를 띄운다
 LOCAL_COMPACT_OFF_ENV = 'DISABLE_AUTO_COMPACT'
 HANDOFF_HOOK = Path(__file__).with_name('lane_handoff.py')
-# local 레인의 프롬프트 끝에 붙이는 커밋 약속 — 압축 없이 창 끝에서 끊기는 레인이라 다음 판 · 부모가 잇는 것은 트리의 커밋뿐이다. 짓기
-#   레인의 약속(끝에 한 번 커밋)대로 두면 끊긴 판이 고침을 다 커밋 안 한 채 남기고, 정리 단에서는 셸이 닫혀 게이트가 요구하는 다시
-#   짓기(사본 · 생성물)를 못 해 커밋도 못 낸다. 그래서 셸이 열린 동안 조각마다 커밋하게 한다
-LOCAL_COMMIT_RULE = (
+# local 레인의 프롬프트 끝에 붙이는 약속 — local 레인은 커밋하지 않는다. 커밋은 커밋 게이트를 부르고, 작은 창의 레인은 막힌 까닭을
+#   캐러 게이트 · 훅을 읽거나 기계로 고칠 린트를 판단거리로 들고 멈춘다. 고친 파일은 커밋 없이도 이어진다 — 인계로 잇는 판은 같은 트리에서
+#   커밋 안 한 파일 목록(`tree_facts`)을 받고, 거두기는 커밋 안 한 파일을 바이트 그대로 옮긴다. 그래서 커밋 · 게이트는 거두는 부모가
+#   본 사본에서 하고, 레인에서는 `LOCAL_COMMIT_BAN` 이 막는다
+LOCAL_LANE_RULE = (
     '## This lane runs on the local model\n\n'
-    'Commit each finished piece as soon as it passes the judgments it touches — do not hold edits for one final commit. This '
-    'lane has no context compaction: when the window fills, a hook stops reading and every shell command except git, and '
-    'whoever continues (the next lane or the parent) starts from what is committed in this tree. A piece is the smallest '
-    'change that passes the commit gate on its own — when the gate asks you to regenerate copies or generated files, run '
-    "that while the shell is open and commit them with the piece. Run the touched skills' full checks once, at the last "
-    'commit.\n')
+    'Do not commit in this lane, even if the task above asks for a commit — `git commit` is blocked here. Leave your edits in '
+    'the working tree: the parent harvests uncommitted files, runs the commit gate in its own checkout and commits there. '
+    "Run the touched skills' checks once your edits are done, and end with a report that lists the files you changed. This "
+    'lane has no context compaction: when the window fills, a hook stops reading tools and shell commands, and whoever '
+    'continues (the next lane or the parent) starts from the files in this tree.\n')
 # local 레인에 싣는 기본 도구 — 도구 찾기를 꺼 실린 도구는 설명이 다 창에 들어가고, 다른 도구 · MCP 를 다 실으면 대화를 시작하기도
 #   전에 창이 크게 빈다. 그래서 파일 읽고 쓰기 · 셸 · 스킬만 싣고 MCP 는 안 붙인다(`--strict-mcp-config`). PowerShell 은 셸이 부를 수 있고,
 #   서브에이전트(Agent)는 서버가 요청을 하나씩만 받아 레인 안에서 띄울 자리가 없다
@@ -72,7 +72,7 @@ LOCAL_TOOLS = ('Read', 'Edit', 'Write', 'Bash', 'Glob', 'Grep', 'Skill')
 #   옮기기 · 스크립트 실행 · `find`(`-delete` · `-exec`) · `xargs` · `awk` · `git remote`(설정을 바꾸는 하위 명령이 같은 앞머리) 는
 #   분류기에 둔다. push 막음(`PUSH_BAN`)은 그대로 이긴다. 작업 트리 안으로의 `cd` 와 출력 돌리기는 CLI 가 스스로 허락한다
 LOCAL_SAFE_SHELL = ('ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'rg', 'grep', 'sed -n', 'sort', 'uniq', 'cut', 'diff', 'echo')
-LOCAL_SAFE_GIT = ('status', 'log', 'diff', 'show', 'ls-files', 'rev-parse', 'branch', 'blame', 'check-ignore', 'add', 'commit')
+LOCAL_SAFE_GIT = ('status', 'log', 'diff', 'show', 'ls-files', 'rev-parse', 'branch', 'blame', 'check-ignore')
 # gh 는 읽기 하위 명령만 — gh 는 사용자의 GitHub 로그인으로 돌아 쓰기 하위 명령(코멘트 · 닫기 · 병합 · 지우기)이 사용자 이름으로 바깥 상태를
 #   바꾸고, 트리 밖 상태는 부모가 바꾼다. `gh api` 는 `-f` 하나로 쓰기가 되어 분류기에 둔다
 LOCAL_SAFE_GH = ('issue view', 'issue list', 'pr view', 'pr list', 'pr diff', 'pr checks', 'repo view', 'run view', 'run list',
@@ -89,9 +89,17 @@ KEY_ENV_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 # 요청이 Anthropic 으로 바로 가는 주소의 호스트 끝 — 이 길(또는 주소가 없을 때)에 선 `KEY_VAR` 는 Console 키다. 게이트웨이 자리의
 #   `KEY_VAR` 는 그 게이트웨이의 키라 구독 결제에서도 둔다
 DIRECT_HOST_SUFFIX = 'anthropic.com'
-# push 막음 — 트리 밖으로 나가는 상태는 부모가 바꾼다. `git -C <자리> push` 꼴도 막는다. `git * push*` 처럼 넓히면 메시지에 push 가 든
-#   커밋까지 막혀 쓰지 않는다. 가운데 `*` 뒤에는 `:*` 가 안 먹어(`git -C . push <원격>` 이 섰다) 빈칸 `*` 로 잇는다
-PUSH_BAN = ['--disallowedTools', 'Bash(git push:*)', 'Bash(git push)', 'Bash(git -C * push *)', 'Bash(git -C * push)']
+def git_rules(sub):
+    """git 하위 명령 `sub` 의 허락 · 막음 규칙 네 꼴 — 맨 꼴과 `git -C <자리>` 꼴. 가운데 `*` 뒤에는 `:*` 가 안 먹어(`git -C . push <원격>` 이
+    섰다) 빈칸 `*` 로 잇는다. `git * push*` 처럼 넓히면 메시지에 그 낱말이 든 커밋까지 걸려 쓰지 않는다."""
+    return [f'Bash(git {sub}:*)', f'Bash(git {sub})', f'Bash(git -C * {sub} *)', f'Bash(git -C * {sub})']
+
+
+# push 막음 — 트리 밖으로 나가는 상태는 부모가 바꾼다
+PUSH_BAN = ['--disallowedTools', *git_rules('push')]
+# local 레인의 커밋 막음(`LOCAL_LANE_RULE`) — 글로만 두면 봉투가 커밋을 말할 때 레인이 그쪽을 따른다. `PUSH_BAN` 의 깃발 하나에
+#   이어 싣는다(`lane_argv`) — 같은 깃발을 두 번 주면 CLI 가 앞 것을 버리는지 잰 적이 없어, push 막음이 풀릴 수 있다
+LOCAL_COMMIT_BAN = git_rules('commit')
 # 시간 한도 — Claude 부모의 배경 셸 한도(2 시간)보다 짧게 둬, 셸이 끊기 전에 러너가 레인을 끊고 끝 줄을 남긴다
 LANE_TIMEOUT_SEC = 7000
 BUDGET_RE = re.compile(r'[0-9]+(\.[0-9]+)?')
@@ -253,24 +261,24 @@ def handoff_settings():
 
 
 def local_argv():
-    """local 레인에만 붙일 인자 — 인계 훅 설정 · 기본 도구(`LOCAL_TOOLS`) · MCP 안 붙이기 · 미리 허락하는 셸 명령(`local_allowed`)."""
+    """local 레인에만 붙일 인자 — 인계 훅 설정 · 기본 도구(`LOCAL_TOOLS`) · MCP 안 붙이기 · 미리 허락하는 셸 명령(`local_allowed`).
+    커밋 막음(`LOCAL_COMMIT_BAN`)은 `lane_argv` 가 push 막음과 한 깃발로 싣는다."""
     return ['--settings', handoff_settings(), '--tools', ','.join(LOCAL_TOOLS), '--strict-mcp-config',
             '--allowedTools', *local_allowed()]
 
 
 def local_allowed():
-    """local 레인의 허락 규칙 — `LOCAL_SAFE_SHELL` · `LOCAL_SAFE_GIT`(맨 꼴과 `git -C <자리>` 꼴) · `LOCAL_SAFE_GH`. 가운데 `*` 뒤에는 `:*` 가 안 먹어
-    빈칸 `*` 로 잇는다(`PUSH_BAN` 과 같은 까닭)."""
+    """local 레인의 허락 규칙 — `LOCAL_SAFE_SHELL` · `LOCAL_SAFE_GIT`(`git_rules` 의 네 꼴) · `LOCAL_SAFE_GH`."""
     out = [f'Bash({c}:*)' for c in LOCAL_SAFE_SHELL]
     for g in LOCAL_SAFE_GIT:
-        out += [f'Bash(git {g}:*)', f'Bash(git -C * {g} *)', f'Bash(git -C * {g})']
+        out += git_rules(g)
     return out + [f'Bash(gh {g}:*)' for g in LOCAL_SAFE_GH]
 
 
-def lane_argv(name, model, effort, budget, session, extra=()):
+def lane_argv(name, model, effort, budget, session, extra=(), bans=()):
     """머리 뒤에 붙일 인자 — 프롬프트는 안 싣는다(표준 입력). 피어 세션 이름은 트리 폴더 이름과 같다. 빈 값은 그 깃발을 안 싣는다.
-    `extra` 는 결제마다 더 붙일 인자(local 의 `local_argv`)다."""
-    out = [*CLAUDE_ARGS, *PUSH_BAN, '--name', TREE_PREFIX + name, *extra]
+    `extra` 는 결제마다 더 붙일 인자(local 의 `local_argv`), `bans` 는 push 막음과 한 깃발에 더 이을 막음 규칙(local 의 `LOCAL_COMMIT_BAN`)이다."""
+    out = [*CLAUDE_ARGS, *PUSH_BAN, *bans, '--name', TREE_PREFIX + name, *extra]
     if model:
         out += ['--model', model]
     if effort:
@@ -422,7 +430,7 @@ def prepare(a, stack):
     main, tree, record = settle(a)
     prompt = handoff_prompt(record, a.prompt, tree_facts(tree, record['base_sha'])) if a.handoff else a.prompt
     if record['billing'] == 'local':
-        prompt = prompt.rstrip('\n') + '\n\n' + LOCAL_COMMIT_RULE
+        prompt = prompt.rstrip('\n') + '\n\n' + LOCAL_LANE_RULE
     window = None
     effort = record.get('effort')
     if record['billing'] == 'local':
@@ -515,7 +523,7 @@ def run(a):
         started = time.monotonic()
         cmd = head + lane_argv(record['name'], record['model'], effort, record['budget'],
                                record.get('session') if a.resume else None,
-                               local_argv() if record['billing'] == 'local' else ())
+                               *((local_argv(), LOCAL_COMMIT_BAN) if record['billing'] == 'local' else ()))
         waited, rc, err_text = launch(cmd, tree, env, prompt, out, a.timeout)
         elapsed = int(time.monotonic() - started)
         result = common.claude_result(common.read_jsonl(out + RAW_SUFFIX))
@@ -590,7 +598,8 @@ def help_epilog():
         '                      effort 줄은 노력을 안 받은 레인의 기본이다. 이어 묻기 · 인계로 잇기는 앞 판의 서버 판을 물려받는다.',
         f'                      CLI 의 자동 압축을 끄고({LOCAL_COMPACT_OFF_ENV}), 도구를 부르기 전마다 인계 훅({HANDOFF_HOOK.name})이 서버에',
         '                      문맥이 얼마나 찼나를 묻는다. 창 끝이 가까워지면 두 단으로 막는다 — 정리 단은 읽는 도구만 막아 아는 것을 산출물',
-        '                      초안과 커밋으로 남기게 하고, 인계 단은 다 막아 레인이 첫 줄 HANDOFF 의 인계를 보고로 내고 handoff 로 끝난다.',
+        '                      초안으로 남기게 하고, 인계 단은 다 막아 레인이 첫 줄 HANDOFF 의 인계를 보고로 내고 handoff 로 끝난다.',
+        '                      레인은 커밋하지 않는다(git commit 을 막는다) — 고친 파일은 트리에 남고, 커밋 · 게이트는 거두는 쪽이 본 사본에서 한다.',
         f'                      도구는 {" · ".join(LOCAL_TOOLS)} 만 싣고 MCP 는 안 붙인다 — 실린 도구의 설명이 다 창에 든다.',
         f'                      읽기만 하는 셸 명령({" · ".join(LOCAL_SAFE_SHELL)}) · git {" · ".join(LOCAL_SAFE_GIT)} ·',
         f'                      gh {" · ".join(LOCAL_SAFE_GH)} 은 미리 허락해',

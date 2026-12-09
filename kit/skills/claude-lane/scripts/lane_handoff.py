@@ -18,10 +18,10 @@
 
 **두 단** — 인계 단(`final_at`)은 천장에서 `EDGE_RESERVE` 를 뺀 자리, 정리 단(`save_at`)은 거기서 `SAVE_RESERVE` 를 더 뺀 자리다.
 천장이 작으면 인계 단은 천장의 4분의 3 보다 앞당겨지지 않고, 정리 몫은 천장에 비례해 준다.
-- 정리 단 — 읽는 도구(Read · Grep · Glob · Skill)와 `git` 밖의 셸은 막고, 쓰기(Write · Edit)와 남기는 `git` 명령은 연다. 다음 대화가 받는
-  것은 트리와 마지막 말뿐이라, 대화 맥락에만 든 앎은 다음 대화가 원본을 다시 읽어야 되찾는다. 앎이 산출물의 초안과 커밋으로 트리에 서
-  있으면 다음 대화는 그것을 잇는다. 읽기는 결과가 커서 이 단에서 멈추고, 쓰기 · 커밋은 결과가 작아 천장 바로 앞까지 연다 — 아는 것을
-  쓰는 응답 하나가 긴 생각과 쓸 글을 함께 내 몇 만 토큰을 쓰기도 하니, 쓰기를 일찍 막으면 남기려던 그 응답이 막힌다
+- 정리 단 — 읽는 도구(Read · Grep · Glob · Skill)와 `git` 밖의 셸은 막고, 쓰기(Write · Edit)와 상태를 보는 `git` 명령은 연다. 다음 대화가
+  받는 것은 트리와 마지막 말뿐이라, 대화 맥락에만 든 앎은 다음 대화가 원본을 다시 읽어야 되찾는다. 앎이 산출물의 초안으로 트리에 서
+  있으면 다음 대화는 그것을 잇는다(레인은 커밋하지 않는다 — 러너가 막는다). 읽기는 결과가 커서 이 단에서 멈추고, 쓰기는 결과가 작아
+  천장 바로 앞까지 연다 — 아는 것을 쓰는 응답 하나가 긴 생각과 쓸 글을 함께 내 몇 만 토큰을 쓰기도 하니, 쓰기를 일찍 막으면 남기려던 그 응답이 막힌다
 - 인계 단 — 모든 도구를 막는다. 남은 걸음은 마지막 말 하나다 — 그 말을 쓸 몫은 CLI 가 출력 몫으로 떼어 두었다
 - 단 밖에서도 큰 파일을 줄 범위 없이 통째로 여는 Read 는 막는다 — 창이 넓어도 통째 읽기 몇 번이 정리 단을 앞당긴다. 막는 말이 크기와
   찬 양을 사실로 대고, 같은 파일도 줄 범위를 준 부름은 연다
@@ -57,25 +57,25 @@ TRANSCRIPT_TRIES = 20        # 기록 끝에서부터 부름 id 가 든 줄을 �
 #   레인을 끝낸다(보고 없이). 그래서 두 단은 창이 아니라 그 천장에서 센다. 러너가 local 레인에 이 이름으로 값을 싣고, 훅은 CLI 와 같은
 #   환경에서 뜨니 CLI 가 쓰는 값을 그대로 읽는다
 OUTPUT_ENV = 'CLAUDE_CODE_MAX_OUTPUT_TOKENS'
-# 인계 단의 여유(토큰) — 쓰기 · 커밋은 그 결과의 어림까지 더해 천장에서 이 여유 안에 들면 막는다. 요청마다 CLI 가 덧붙이는 짧은 알림의
+# 인계 단의 여유(토큰) — 쓰기는 그 결과의 어림까지 더해 천장에서 이 여유 안에 들면 막는다. 요청마다 CLI 가 덧붙이는 짧은 알림의
 #   몫이다. 마지막 말을 쓸 몫은 CLI 가 출력 몫으로 따로 떼어 두니 여기 안 든다 — 이 여유를 크게 잡으면 아는 것을 쓰는 응답(긴 생각 +
-#   쓸 글) 하나나 그 뒤의 커밋이 천장 한참 앞에서 막힌다
+#   쓸 글) 하나가 천장 한참 앞에서 막힌다
 EDGE_RESERVE = 3000
-# 정리 단의 몫(토큰) — 읽기를 멈춘 뒤 아는 것을 산출물 초안으로 쓰고 커밋하는 몫(잰 값은 `references/DESIGN.md` 「잰 것」).
+# 정리 단의 몫(토큰) — 읽기를 멈춘 뒤 아는 것을 산출물 초안으로 쓰는 몫(잰 값은 `references/DESIGN.md` 「잰 것」).
 #   쓸 몫은 읽은 만큼이라 작은 천장에서는 천장의 `SAVE_SHARE` 분의 1 로 준다 — 고정 몫이면 작은 창에서 읽을 자리가 안 남아, 잇는 판이
 #   제 초안을 읽고 나면 원본 하나도 못 읽고 멈추기를 되풀이한다
 SAVE_RESERVE = 50000
 SAVE_SHARE = 4
 SAVE_TOOLS = ('Write', 'Edit')         # 정리 단에 여는 도구 — 셸은 `git` 명령만 따로 연다(`git_only`)
 SHELL_TOOL = 'Bash'
-# 셸 명령의 첫 줄을 따옴표 밖의 이 기호에서 마디로 갈라 마디마다 본다 — 둘째 줄부터는 here-doc 의 커밋 메시지일 수 있어 안 본다
+# 셸 명령의 첫 줄을 따옴표 밖의 이 기호에서 마디로 갈라 마디마다 본다 — 둘째 줄부터는 here-doc 본문일 수 있어 안 본다
 SHELL_OPS = ';&|'
 # 출력 돌리기(`2>&1` · `&>` · `&>>`)는 마디를 가르기 전에 걷는다 — 그 안의 `&` 는 이음표가 아닌데 이음표로 잘려, 정리 단의
-#   `git commit … 2>&1` 이 막힌다
+#   `git status … 2>&1` 이 막힌다
 REDIRECT_RE = re.compile(r'\d*>&\d+|&>>?')
-# 정리 단에 여는 git 명령 — 남기는 명령과 상태 보기. `show` 와 내용을 내는 `diff` · `log` 는 파일 내용을 통째로 끌어올 수 있어 안 연다 —
+# 정리 단에 여는 git 명령 — 상태 보기와 파일 옮기기 · 지우기. `show` 와 내용을 내는 `diff` · `log` 는 파일 내용을 통째로 끌어올 수 있어 안 연다 —
 #   `log` 는 한 줄 꼴(`SAVE_LOG_FLAG`)에 내용 깃발이 없을 때만, `diff` 는 이름 · 통계만 내는 깃발(`SAVE_DIFF_FLAGS`)이 있을 때만 연다
-SAVE_GIT = ('add', 'commit', 'status', 'rm', 'mv')
+SAVE_GIT = ('status', 'rm', 'mv')
 SAVE_LOG_FLAG = '--oneline'
 CONTENT_FLAGS = ('-p', '-u', '--patch')
 SAVE_DIFF_FLAGS = ('--stat', '--shortstat', '--name-only', '--name-status')
@@ -83,7 +83,7 @@ HANDOFF_MARK = 'HANDOFF'   # 인계 보고의 첫 줄 표지(`runner_common.HAND
 SAVE, FINAL = 'save', 'final'
 # 마지막 말의 꼴 — 정리 단 · 인계 단이 함께 알린다. 남은 일을 둔 채 표지 없이 보고하면 러너가 끝난 일(`ok`)로 읽는다
 HANDOFF_SPEC = (f'맡은 일이 다 끝났으면 보통 보고, 남은 일이 있으면 인계다. 인계의 첫 줄은 `{HANDOFF_MARK}` 한 낱말이고, 그 아래에 한 것 · '
-                '남은 것 · 커밋 안 한 파일 · 다음 첫 걸음 · 다시 읽지 않아도 되는 결론(읽은 파일과 거기서 얻은 것)을 든다. '
+                '남은 것 · 고친 파일 · 다음 첫 걸음 · 다시 읽지 않아도 되는 결론(읽은 파일과 거기서 얻은 것)을 든다. '
                 '다음 판이 옮겨 적을 원본 조각(문장 · 경계 · 명령)은 요약하지 않고 글자 그대로 싣는다 — 요약만 받은 판은 원본을 다시 연다.')
 # 한 응답이 도구 여럿을 함께 부르면 훅은 결과가 붙기 전의 같은 문맥 값으로 하나씩 본다 — 하나씩은 문턱 아래여도 결과가 함께 붙어
 #   천장을 넘는다. 그래서 같은 문맥 값에서 먼저 연 부름의 어림을 쌓아(`PENDING_DIR` · 대화마다 파일 하나) 단을 그 합으로 가른다
@@ -92,7 +92,6 @@ BYTES_PER_TOKEN = 2.5        # 읽은 결과(줄 번호 포함)의 바이트 대
 READ_MAX_TOKENS = 25000      # CLI 의 Read 가 한 번에 내는 상한 — 넘는 파일은 내용 대신 짧은 오류를 낸다
 BIG_READ_SHARE = 16          # 줄 범위 없이 여는 Read 가 천장의 이 분의 1 을 넘으면 막는다 — 큰 파일 몇 장을 통째로 읽은 판이 인계로 끊겼다
 OTHER_TOKENS = 2000          # 크기를 미리 모르는 부름(셸 · 찾기)의 어림
-COMMIT_TOKENS = 10000        # `git commit` 의 어림 — 커밋 게이트가 판정마다 줄을 찍고, 지면 원인 줄까지 길게 낸다
 PENDING_DIR = 'claude-lane-handoff'   # 시스템 임시 자리 밑
 LOCK_WAIT_SEC = 1.0          # 함께 뜬 훅끼리 쌓인 어림 파일을 차례로 쓰는 잠금의 기다림 — 못 쥐면 어림 없이 가른다
 
@@ -171,8 +170,6 @@ def estimate(tool, tool_input):
     """그 부름의 결과가 문맥에 더할 토큰의 어림 — Read 는 파일 크기(읽을 줄만큼)로, 쓰기는 0, 그 밖은 `OTHER_TOKENS`."""
     if tool in SAVE_TOOLS:
         return 0
-    if tool == SHELL_TOOL and commits((tool_input or {}).get('command')):
-        return COMMIT_TOKENS
     if tool != READ_TOOL:
         return OTHER_TOKENS
     try:
@@ -279,11 +276,6 @@ def git_only(command):
     return bool(steps) and all(save_step(w) for w in steps) and any(w[0] == 'git' for w in steps)
 
 
-def commits(command):
-    """셸 명령에 `git commit` 마디가 있나."""
-    return any(w[0] == 'git' and 'commit' in w[1:4] for w in command_steps(command) or [])
-
-
 def save_allows(tool, tool_input):
     """정리 단에 그 도구 부름을 여나 — 쓰기 도구와 `git` 만 하는 셸."""
     if tool in SAVE_TOOLS:
@@ -298,19 +290,18 @@ def fill_words(used, window, top):
 
 def save_message(used, window, top):
     return (f'레인 정리 단 — {fill_words(used, window, top)}. 이 부름(과 같은 응답에서 먼저 연 부름)의 결과까지 더하면 정리 단에 든다. '
-            f'이 단에도 열린 것: 쓰기(Write · Edit)와 남기는 git 명령({" · ".join(SAVE_GIT)} · log --oneline · diff --stat) — git add · '
-            'git commit 은 지금 부를 수 있다. 막힌 것: 새 재료를 읽는 도구, git 밖의 셸, 내용을 내는 git 명령(grep · show · 내용을 내는 '
+            f'이 단에도 열린 것: 쓰기(Write · Edit)와 git {" · ".join(SAVE_GIT)} · log --oneline · diff --stat. 막힌 것: 새 재료를 읽는 도구, git 밖의 셸, 내용을 내는 git 명령(grep · show · 내용을 내는 '
             'diff · log). '
             f'문맥이 {final_at(top) // 1000}k 에 닿으면 모든 도구가 막힌다. 다음 대화의 레인이 받는 것은 이 작업 트리와 이 레인의 마지막 '
-            '말뿐이라, 대화 맥락에만 든 앎은 다음 레인이 원본을 다시 읽어야 되찾는다. 그래서 이 단에서 할 것은 셋이다: 끝낸 고침을 커밋한다 · '
+            '말뿐이라, 대화 맥락에만 든 앎은 다음 레인이 원본을 다시 읽어야 되찾는다. 그래서 이 단에서 할 것은 하나다: '
             '지금까지 알게 된 것을 산출물 자체에 초안으로 쓴다(산출물을 묘사하는 글이 아니다 · 한 응답의 출력에는 상한이 있어 큰 글은 '
-            '여러 번의 Write · Edit 로 나눠 쓴다) · 그 초안도 커밋한다. 그 뒤의 걸음은 마지막 말 '
+            '여러 번의 Write · Edit 로 나눠 쓴다). 쓴 파일은 커밋 없이 트리에 남아 다음 레인과 부모가 잇는다. 그 뒤의 걸음은 마지막 말 '
             f'하나다: {HANDOFF_SPEC}')
 
 
 def final_message(used, window, top):
     return (f'레인 인계 막음 — {fill_words(used, window, top)}. 끝에 닿아 이 레인에서는 도구를 더 쓰지 못한다. 자동 압축이 꺼져 있어 '
-            '천장을 넘기면 보고 없이 멈추기 때문이다. 남은 일은 새 대화의 레인이 이 작업 트리에서 잇는다 — 커밋 안 한 고침도 트리에 그대로 '
+            '천장을 넘기면 보고 없이 멈추기 때문이다. 남은 일은 새 대화의 레인이 이 작업 트리에서 잇는다 — 고친 파일은 트리에 그대로 '
             f'남는다. 이 레인에 남은 걸음은 마지막 말 하나다: {HANDOFF_SPEC}')
 
 

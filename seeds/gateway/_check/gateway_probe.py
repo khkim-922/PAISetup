@@ -293,7 +293,7 @@ class _Fake(BaseHTTPRequestHandler):
             return
         if scene == "frame":
             # **글자를 흘린 뒤 오류 프레임으로 끊는다** — 회사 Claude 갈래의 180초 벽이 이 꼴로
-            # 온다(claude-config `posco/ENV-posco.md` 「스트림 180초 컷」 행 · `providers.CUT_FRAME`
+            # 온다(claude-config `posco/ENV-posco.md` 「스트림 180초 컷」 행 · `upstream.CUT_FRAME`
             # 곁말). Anthropic 계약은 `data:` 에만 실린 `{"type":"error"}` 꼴, 나머지 둘은 사내
             # `event:error` 프레임 꼴(errors-Posco.setting.md 「SSE error event」)로 보낸다.
             self._chunk(_frame_cut(contract))
