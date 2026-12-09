@@ -57,7 +57,7 @@ function Set-ToolAutoRun($Row) {
     } finally { Remove-Item -LiteralPath $probe -ErrorAction SilentlyContinue }
     if ($w.Did -ceq 'linked') { return @{ Did = 'linked'; Why = $w.Why } }
     if ($w.Did -ceq 'raced' -or $w.Did -ceq 'overrun') { return @{ Did = 'raced'; Why = $w.Why } }
-    if ($w.Did -cne 'written') { return @{ Did = 'broken'; Why = $w.Why } }
+    if ($w.Did -cne 'written' -and $w.Did -cne 'unlinked') { return @{ Did = 'broken'; Why = $w.Why } }
     return @{ Did = 'set' }
   }
   $obj = $null
@@ -92,7 +92,7 @@ function Set-ToolAutoRun($Row) {
   $w = Write-FileSafely $Row.Path ((New-Object Text.UTF8Encoding($false)).GetBytes(($obj | ConvertTo-Json -Depth 32))) $oldBytes
   if ($w.Did -ceq 'linked') { return @{ Did = 'linked'; Why = $w.Why } }
   if ($w.Did -ceq 'raced' -or $w.Did -ceq 'overrun') { return @{ Did = 'raced'; Why = $w.Why } }
-  if ($w.Did -cne 'written') { return @{ Did = 'broken'; Why = $w.Why } }
+  if ($w.Did -cne 'written' -and $w.Did -cne 'unlinked') { return @{ Did = 'broken'; Why = $w.Why } }
   if ($ours) { return @{ Did = 'set'; Have = $have } }
   return @{ Did = 'set' }
 }

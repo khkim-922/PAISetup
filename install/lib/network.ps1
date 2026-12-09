@@ -142,7 +142,7 @@ function Wire-NodeTrust {
   try { if (Test-Path -LiteralPath $target -PathType Leaf) { $pemOld = [IO.File]::ReadAllBytes($target) } } catch { }
   $pemWrote = Write-FileSafely $target ((New-Object Text.UTF8Encoding($false)).GetBytes($sb.ToString())) $pemOld
   if ($pemWrote.Did -ceq 'linked') { Write-Host "  ! CA 묶음 — $($pemWrote.Why) · 설정하지 않음 ($target)" -ForegroundColor Yellow; return }
-  if ($pemWrote.Did -cne 'written' -and $pemWrote.Did -cne 'same') {
+  if ($pemWrote.Did -cne 'written' -and $pemWrote.Did -cne 'unlinked' -and $pemWrote.Did -cne 'same') {
     Write-Host "  ! CA 묶음을 저장하지 못함 — $($pemWrote.Why)" -ForegroundColor Red
     $script:Fails.Add('Node 신뢰 배선 (파일 쓰기)')
     return

@@ -188,7 +188,7 @@ function Add-VsCodeUriConsent([string]$Path, [string[]]$Ids) {
   $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($ins.Text)
   if ($cur.Bom) { $bytes = [byte[]](@(0xEF, 0xBB, 0xBF) + $bytes) }
   $w = Write-FileSafely $Path $bytes $vcOld -Check $check
-  $did = if ($w.Did -eq 'written') { if ($null -eq $vcOld) { 'made' } else { 'added' } } else { $w.Did }
+  $did = if ($w.Did -eq 'written' -or $w.Did -eq 'unlinked') { if ($null -eq $vcOld) { 'made' } else { 'added' } } else { $w.Did }
   return @{ Did = $did; Why = $w.Why; Path = $Path }
 }
 
@@ -252,7 +252,7 @@ function Add-VsCodeSettings([string]$Path, $Values) {
   $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($t)
   if ($cur.Bom) { $bytes = [byte[]](@(0xEF, 0xBB, 0xBF) + $bytes) }
   $w = Write-FileSafely $Path $bytes $old -Check $check
-  $did = if ($w.Did -eq 'written') { if ($null -eq $old) { 'made' } else { 'added' } } else { $w.Did }
+  $did = if ($w.Did -eq 'written' -or $w.Did -eq 'unlinked') { if ($null -eq $old) { 'made' } else { 'added' } } else { $w.Did }
   return @{ Did = $did; Why = $w.Why; Path = $Path; Added = $miss }
 }
 
@@ -274,7 +274,10 @@ function Get-VsCodeSettingsCheck([string]$Path, [string]$Label, $Values) {
     $v = $r.Doc.Top.Items[$i]
     if ($v.Kind -notin 's', 'v' -or $v.Text -cne $want) { $other += $k }
   }
-  if ($miss.Count) { return @{ Name = "$label — $Path 에 $($miss -join ', ') 없음"; Ok = $false } }
+  if ($miss.Count) {
+    $lines = @($miss | ForEach-Object { (ConvertTo-PlainJson $_) + ': ' + (ConvertTo-PlainJson $Values[$_]) }) -join ', '
+    return @{ Name = "$label — $Path 에 $($miss -join ', ') 없음 · 그 파일 맨 위 { } 안에 $lines 를 직접 넣으세요"; Ok = $false }
+  }
   if ($other.Count) { return @{ Name = "$label — $($other -join ', ') 는 사람이 둔 다른 값 그대로"; Ok = $true } }
   return @{ Name = $label; Ok = $true }
 }
