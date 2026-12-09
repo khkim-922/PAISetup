@@ -491,7 +491,8 @@ $UninstallAsk = @(
      Tasks = @(@{ Path = $SecretaryTaskPath; Name = $ScanTaskLeaf }, @{ Path = $SecretaryTaskPath; Name = $ClockTaskLeaf })
      Dirs = @((Join-Path $env:LOCALAPPDATA 'mail-secretary'), [IO.Path]::Combine($DataRootDrive, $DataRootLeaf, 'mail-secretary')) }
   @{ Key = 'texts'; Label = '문서에서 뽑은 글과 이미지 문의 기록'; Doc = @('그림 문의 기록', '읽어 둔 글자'); Why = 'PC 를 넘길 때는 지우세요'
-     Dirs = @((Join-Path $env:USERPROFILE '.drm-read-text'), (Join-Path $env:USERPROFILE '.company-ecm-text'), (Join-Path $env:USERPROFILE '.image-gate')) }
+     Dirs = @((Join-Path $env:USERPROFILE '.drm-read-text'), (Join-Path $env:USERPROFILE '.company-ecm-text'), (Join-Path $env:USERPROFILE '.image-gate'),
+              [IO.Path]::Combine($DataRootDrive, $DataRootLeaf, 'drm-office-read'), [IO.Path]::Combine($DataRootDrive, $DataRootLeaf, 'company-ecm')) }
   @{ Key = 'key-blob'; Label = '암호화해 둔 회사 API 키'; Doc = @('사외에서 다시 누르면'); Why = 'PC 를 넘길 때는 지우세요'; Files = @($CompanyKeyBlob) }
 )
 $UninstallKeep = @(
