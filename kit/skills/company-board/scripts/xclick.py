@@ -27,7 +27,6 @@ import os
 import pathlib
 import re
 import sys
-import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -52,7 +51,9 @@ TOP_BBS, TOP_TREE = "BBS85", "BBS_ALL_00001"   # 게시판 나무의 뿌리 — 
 SCRAMBLE_KEY = "xclick6"           # 화면의 뒤섞기 열쇠(urlsecure.js 의 URL_SECURE_ENCKEY)
 SCRAMBLE_DELTA, SCRAMBLE_ROUNDS = 123, 3   # 같은 파일의 delta · 돌림 수 — 화면이 고쳐 박은 값이다
 TIMEOUT = 60
-UA = "Mozilla/5.0"
+# 게시판이 요청을 못 받은 꼴마다의 말 — 넘김은 끊긴 세션, 그 밖의 답 · 못 닿음은 앱 오류(``ep_session.app_answer``)
+REFUSALS = ep_session.Refusals(moved="게시판이 다른 곳으로 넘겼다({location}) — 사내 세션이 끊겼다", http="게시판이 {code} 로 답했다: {page}",
+                               unreachable="게시판에 못 닿았다: {exc}")
 LOGGED_OUT = "openMiniLoginPop"    # 끊긴 세션이 내는 한 줄의 낱말
 CONDITION = "//condition-searchCondition-"   # 찾기 칸의 이름 머리 — 뒤에 title · contents · writer · filename
 CONDITION_SEP = "\x0c"             # 여러 칸을 잇는 글자(화면의 "\14")
@@ -161,7 +162,7 @@ def row_title(key: dict, block: str) -> str:
 def article_link(bbs_id: str, article_id: str) -> str:
     """글 화면 「URL복사」 와 같은 바로가기 — ssoURL + encodeURIComponent(articleURL + menu · bbsid · articleid)."""
     target = f"{LINK_ARTICLE}menu=BBS_ALL&bbsid={bbs_id}&articleid={article_id}"
-    return SSO_BASE + urllib.parse.quote(target, safe="-_.!~*'()")
+    return SSO_BASE + urllib.parse.quote(target, safe=ep_session.URI_COMPONENT_SAFE)
 
 
 def hand_env() -> dict:
@@ -170,16 +171,14 @@ def hand_env() -> dict:
 
 
 def parse_comments(page: str) -> dict:
-    """글 화면의 의견 칸 → {total, rows}. 줄마다 who(이름과 직함 · 부서 — 화면 글자 그대로) · at · text · kind(기타 · 질문 …) ·
-    reply(남의 의견에 단 답글). 화면이 한 번에 다 싣는다 — 쪽이 없다."""
+    """글 화면의 의견 칸 → {total, rows}. 줄마다 who(이름과 직함 · 부서 — 화면 글자 그대로) · at · html(의견 칸의 HTML 그대로 — 남이 쓴
+    글이라 부르는 쪽이 ``visible`` 로 푼다) · kind(기타 · 질문 …) · reply(남의 의견에 단 답글). 화면이 한 번에 다 싣는다 — 쪽이 없다."""
     total = COMMENT_TOTAL.search(page)
     rows = []
     for block in COMMENT_LINE.findall(page):
         who, at, body = COMMENT_WHO.search(block), COMMENT_AT.search(block), COMMENT_TEXT.search(block)
         kind = COMMENT_TAG.search(block)
-        text = body.group(1).replace("<br>", "\n") if body else ""
-        rows.append({"who": text_of(who.group(1)) if who else "", "at": at.group(1) if at else "",
-                     "text": "\n".join(text_of(x) for x in text.split("\n")).strip(),
+        rows.append({"who": text_of(who.group(1)) if who else "", "at": at.group(1) if at else "", "html": body.group(1) if body else "",
                      **({"kind": kind.group(1)} if kind else {}), **({"reply": True} if "icon_reply" in block else {})})
     return {"total": int(total.group(1)) if total else len(rows), "rows": rows}
 
@@ -294,20 +293,13 @@ class App:
     def _fetch(self, url: str, data: dict | list | None = None) -> bytes:
         """주소 하나를 (``data`` 를 주면 폼 POST 로) 열어 받은 바이트 — 넘김 · urllib 의 예외는 그대로 올린다."""
         body = None if data is None else urllib.parse.urlencode(data).encode()
-        req = urllib.request.Request(url, data=body, headers={"User-Agent": UA})
+        req = urllib.request.Request(url, data=body, headers={"User-Agent": ep_session.PLAIN_UA})
         with self._open(req, timeout=self._timeout) as r:
             return r.read()
 
     def _raw(self, url: str, data: dict | list | None = None) -> bytes:
         """``_fetch`` 의 바이트 — 넘김은 SessionExpired, 그 밖의 거절 · 닿지 못함은 AppError."""
-        try:
-            return self._fetch(url, data)
-        except ep_session.Redirected as exc:
-            raise SessionExpired(f"게시판이 다른 곳으로 넘겼다({exc.location}) — 사내 세션이 끊겼다") from exc
-        except urllib.error.HTTPError as exc:
-            raise AppError(f"게시판이 {exc.code} 로 답했다: {url.split('?')[0]}") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"게시판에 못 닿았다: {exc}") from exc
+        return ep_session.app_answer(lambda: self._fetch(url, data), REFUSALS, SessionExpired, AppError, page=url.split("?")[0])
 
     def _ask(self, url: str, data: dict | list | None = None) -> bytes:
         """게시판에 묻는 바이트 — 아직 안 들어갔으면 먼저 들어간다(``login``). 들어가기 밖의 모든 물음이 이 한 자리를 지난다."""

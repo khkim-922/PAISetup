@@ -8,9 +8,12 @@
 # 규칙은 여기 한 자리다 — 자리 · 꼴의 값은 값 자리와 그 값 파일(answer.json)이 든다
 
 function Get-KeptTextDir {
-    <# 남길 자리 — 환경값 $KEPT_TEXT_DIR_ENV, 없으면 ~/.drm-read-text. 조회(환경값) #>
+    <# 남길 자리 — 환경값 $KEPT_TEXT_DIR_ENV, 없으면 데이터 뿌리 $DATA_ROOT_ENV 아래 $KEPT_TEXT_DATA_ROOT_DIR, 그것도 없으면
+       ~/.drm-read-text. 뿌리의 규칙은 data_root.py 를 손으로 든 거울이다. 조회(환경값) #>
     $fromEnv = [Environment]::GetEnvironmentVariable($KEPT_TEXT_DIR_ENV)
     if ($fromEnv) { return $fromEnv }
+    $root = [Environment]::GetEnvironmentVariable($DATA_ROOT_ENV)
+    if ($root -and $root.Trim()) { return [IO.Path]::Combine($root.Trim(), $KEPT_TEXT_DATA_ROOT_DIR) }   # Join-Path 는 이 PC 에 없는 드라이브면 던진다
     return (Join-Path $HOME '.drm-read-text')
 }
 
@@ -211,6 +214,34 @@ function Test-KeptShotName([string]$Name) {
     return ($Name -like "*$KEPT_SHOT_EXT")
 }
 
+function Open-DocKeepDir {
+    <# 문서 하나의 남긴 그림 자리를 짓고 그 경로를 낸다 — 못 지으면 경고하고(말 $Failed 는 부르는 손의 것 · {0} 에 까닭) $null 을 낸다
+       (이번에는 남기지 않고 뜬다). 남긴 자리 #>
+    param([string]$LiteralPath, [string]$Failed)
+    try {
+        $dir = Get-DocKeepDir -LiteralPath $LiteralPath
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        return $dir
+    } catch {
+        Write-Warning ($Failed -f $_.Exception.Message)
+        return $null
+    }
+}
+
+function Remove-KeptShots {
+    <# 다시 뜨는 판(-NoKeep) — 문서 하나의 남긴 그림 자리에서 이름이 무늬(정규식) $Match 에 맞는 파일을 걷는다. 안 걷으면 잘못 떠서
+       남은 그림이 다음 부름에 다시 답으로 나온다. 못 걷으면 경고한다(말 $Failed 는 부르는 손의 것). 남긴 자리 #>
+    param([string]$LiteralPath, [string]$Match, [string]$Failed)
+    try {
+        $dir = Get-DocKeepDir -LiteralPath $LiteralPath
+        if (Test-Path -LiteralPath $dir -PathType Container) {
+            Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Name -match $Match } | Remove-Item -Force
+        }
+    } catch {
+        Write-Warning ($Failed -f $_.Exception.Message)
+    }
+}
+
 # ── 남기지 않는 판의 그림 자리 · -OutDir 로 베끼기 — 그림을 뜨는 손 둘이 같은 꼴로 쓴다 ──────────────────
 
 function Get-TempShotDir {
@@ -218,6 +249,15 @@ function Get-TempShotDir {
        현재 폴더로 떨구면 그 폴더가 저장소이거나 표본 폴더일 때 산출물이 섞인다. 셈(시계) #>
     param([string]$Sub, [string]$Stem)
     return (Join-Path ([IO.Path]::GetTempPath()) ("{0}\{1}-{2}" -f $Sub, $Stem, (Get-Date -Format 'yyyyMMdd-HHmmss')))
+}
+
+function Open-ShotOutDir {
+    <# 뜬 그림을 놓을 폴더 — 남기는 판은 남긴 자리 $KeepDir, 아니면 -OutDir(없으면 임시 자리 $Sub\<$Stem>-<시각>)를 지어 그 온전한
+       경로. 파일 #>
+    param([string]$KeepDir, [string]$OutDir, [string]$Sub, [string]$Stem)
+    if ($KeepDir) { return $KeepDir }
+    if (-not $OutDir) { $OutDir = Get-TempShotDir -Sub $Sub -Stem $Stem }
+    return (New-Item -ItemType Directory -Path $OutDir -Force).FullName
 }
 
 function Resolve-ShotCopyDir {

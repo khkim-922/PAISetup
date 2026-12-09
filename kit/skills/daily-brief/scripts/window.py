@@ -180,7 +180,7 @@ def sheet_text(folder: pathlib.Path, name: str) -> str:
     try:
         raw, why = S.read_bytes(folder / name), "FileNotFoundError"
     except S.Unreadable as exc:
-        raw, why = None, str(exc).split(":", 1)[0]
+        raw, why = None, exc.why
     if raw is None:
         raise cli.Stop(W.SHEET_UNREAD.format(name=name, why=why))
     return decode(raw)
@@ -213,7 +213,7 @@ def build_main(args: argparse.Namespace) -> int:
         cli.say([stop.line])
         return EXIT_FAIL
     ends = missing_ends(rep)
-    cli.say(W.warn_lines(warned, rep.extra_titles, sections, ink.bad_refs, url_count(text), ends, ink.bad_puts, ink.bad_tasks, ink.tops,
+    cli.say(W.warn_lines(warned, rep.extra_titles, sections, ink.bad_refs, url_count(text), ends, ink.bad_tasks, ink.tops,
                          ink.bad_people, ink.bad_approvals))
     shown = W.NOT_OPENED if args.no_open else open_report(out.resolve().as_uri(), folder if hand_wanted(text, bool(state["times"]), ready) else None)
     cli.say(W.end_lines(out, kept, sections, lines, ink.links, len(ink.tasks), shown, ends, ink.unlinked, bool(args.mailbox.strip())))

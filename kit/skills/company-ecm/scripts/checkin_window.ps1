@@ -85,58 +85,90 @@ function Find-Window {
     return $null
 }
 
-$deadline = (Get-Date).AddSeconds($WaitSeconds)
-$window = $null
-while ((Get-Date) -lt $deadline -and $null -eq $window) {
-    try { $window = Find-Window } catch { }
-    if ($null -eq $window) { Start-Sleep -Milliseconds $POLL_MS }
+function Wait-Window([datetime]$Until) {
+    <# 그 문서의 편집완료 창(Find-Window)이 뜰 때까지 기다려 그 문서 개체를 낸다 — 시한까지 안 뜨면 $null #>
+    $window = $null
+    while ((Get-Date) -lt $Until -and $null -eq $window) {
+        try { $window = Find-Window } catch { }
+        if ($null -eq $window) { Start-Sleep -Milliseconds $POLL_MS }
+    }
+    return $window
 }
-if ($null -eq $window) { Write-Result $false @() '' $false $false; exit 2 }
-if ($FindOnly) { Write-Result $true @() '' $false $false; exit 0 }
 
-# ⚠ 창이 다 실리기 전에 문서 개체를 만진 프로세스는 다 실린 뒤에도 칸을 못 읽는다(0x800A01B6) — 오래 기다리지 않고 종료 1 로
-# 나가면 부르는 쪽이 새 프로세스로 다시 붙는다
-$fieldsBy = (Get-Date).AddSeconds($FIELD_SECONDS)
-if ($fieldsBy -gt $deadline) { $fieldsBy = $deadline }
-$radios = @()
-$descBox = $null
-while ((Get-Date) -lt $fieldsBy) {
-    try {
-        # IE 의 칸 모음은 PowerShell 이 펼치지 못한다(@() 가 빈다) — length · item(i) 로 꺼낸다
-        $found = $window.getElementsByName($CHOICE_NAME)
-        $radios = @(for ($i = 0; $i -lt $found.length; $i++) { $found.item($i) })
-        $descBox = $window.getElementById($DESC_ID)
-    } catch { }
-    if ($radios.Count -ge 2 -and $null -ne $descBox) { break }
-    Start-Sleep -Milliseconds $POLL_MS
+function Wait-Fields($Window, [datetime]$Deadline) {
+    <# 창의 판 라디오들과 수정 내용 칸이 읽힐 때까지 기다려 @{ Radios; DescBox } 를 낸다 — 시한($FIELD_SECONDS 뒤 · 창 시한 -Deadline 을
+       안 넘는다)까지 못 읽으면 읽은 만큼(라디오가 둘 아래 · 칸이 $null).
+       ⚠ 창이 다 실리기 전에 문서 개체를 만진 프로세스는 다 실린 뒤에도 칸을 못 읽는다(0x800A01B6) — 오래 기다리지 않고 종료 1 로
+       나가면 부르는 쪽이 새 프로세스로 다시 붙는다 #>
+    $until = (Get-Date).AddSeconds($FIELD_SECONDS)
+    if ($until -gt $Deadline) { $until = $Deadline }
+    $radios = @()
+    $descBox = $null
+    while ((Get-Date) -lt $until) {
+        try {
+            # IE 의 칸 모음은 PowerShell 이 펼치지 못한다(@() 가 빈다) — length · item(i) 로 꺼낸다
+            $found = $Window.getElementsByName($CHOICE_NAME)
+            $radios = @(for ($i = 0; $i -lt $found.length; $i++) { $found.item($i) })
+            $descBox = $Window.getElementById($DESC_ID)
+        } catch { }
+        if ($radios.Count -ge 2 -and $null -ne $descBox) { break }
+        Start-Sleep -Milliseconds $POLL_MS
+    }
+    return @{ Radios = $radios; DescBox = $descBox }
 }
-$choices = @($radios | ForEach-Object { [string]$_.value })
-if ($radios.Count -lt 2 -or $null -eq $descBox) { Write-Result $true $choices '' $false $false; exit 1 }
 
-# 다음 판 — 지금 판보다 큰 값이 꼭 하나인 라디오. 판은 「큰 수.작은 수」라 수 둘로 견준다(0.10 > 0.9)
 function Split-Version([string]$Text) {
     if ($Text -match '^\s*(\d+)\.(\d+)\s*$') { return @([int]$Matches[1], [int]$Matches[2]) }
     return $null
 }
-$now = Split-Version $Current
-$larger = @($radios | Where-Object {
-    $v = Split-Version ([string]$_.value)
-    $null -ne $now -and $null -ne $v -and ($v[0] -gt $now[0] -or ($v[0] -eq $now[0] -and $v[1] -gt $now[1]))
-})
-if ($larger.Count -ne 1) { Write-Result $true $choices '' $false $false; exit 1 }
-$next = $larger[0]
-$next.click()
-if (-not $next.checked) { Write-Result $true $choices ([string]$next.value) $false $false; exit 1 }
-$descBox.value = $Desc
-$window.parentWindow.execScript($SAVE_CALL, 'JavaScript')
 
-$closeBy = (Get-Date).AddSeconds($CLOSE_SECONDS)
-$closed = $false
-while ((Get-Date) -lt $closeBy) {
-    Start-Sleep -Milliseconds $POLL_MS
-    $still = $null
-    try { $still = Find-Window } catch { }
-    if ($null -eq $still) { $closed = $true; break }
+function Select-NextVersion($Radios, [string]$Version) {
+    <# 다음 판 — 지금 판($Version)보다 큰 값이 꼭 하나인 라디오. 판은 「큰 수.작은 수」라 수 둘로 견준다(0.10 > 0.9). 꼭 하나가 아니면 $null #>
+    $now = Split-Version $Version
+    $larger = @($Radios | Where-Object {
+        $v = Split-Version ([string]$_.value)
+        $null -ne $now -and $null -ne $v -and ($v[0] -gt $now[0] -or ($v[0] -eq $now[0] -and $v[1] -gt $now[1]))
+    })
+    if ($larger.Count -ne 1) { return $null }
+    return $larger[0]
 }
+
+function Send-Checkin($Window, $Next, $DescBox) {
+    <# 고른 다음 판($Next)을 누르고 수정 내용($Desc)을 적어 화면의 저장 함수를 부른다 — 눌렀는데 그 라디오가 안 골라졌으면 아무것도 안
+       보내고 거짓, 보냈으면 참 #>
+    $Next.click()
+    if (-not $Next.checked) { return $false }
+    $DescBox.value = $Desc
+    $Window.parentWindow.execScript($SAVE_CALL, 'JavaScript')
+    return $true
+}
+
+function Wait-Closed {
+    <# 저장 함수를 부른 뒤 창이 닫히기(올리기가 끝나기)를 시한($CLOSE_SECONDS)까지 기다린다 — 닫혔으면 참 #>
+    $closeBy = (Get-Date).AddSeconds($CLOSE_SECONDS)
+    while ((Get-Date) -lt $closeBy) {
+        Start-Sleep -Milliseconds $POLL_MS
+        $still = $null
+        try { $still = Find-Window } catch { }
+        if ($null -eq $still) { return $true }
+    }
+    return $false
+}
+
+# ── 몸 — 창 기다리기 → 칸 기다리기 → 다음 판 고르기 → 채우고 저장 → 닫히기 기다리기 ──────────────────────────────────
+$deadline = (Get-Date).AddSeconds($WaitSeconds)
+$window = Wait-Window $deadline
+if ($null -eq $window) { Write-Result $false @() '' $false $false; exit 2 }
+if ($FindOnly) { Write-Result $true @() '' $false $false; exit 0 }
+
+$fields = Wait-Fields $window $deadline
+$choices = @($fields.Radios | ForEach-Object { [string]$_.value })
+if ($fields.Radios.Count -lt 2 -or $null -eq $fields.DescBox) { Write-Result $true $choices '' $false $false; exit 1 }
+
+$next = Select-NextVersion $fields.Radios $Current
+if ($null -eq $next) { Write-Result $true $choices '' $false $false; exit 1 }
+if (-not (Send-Checkin $window $next $fields.DescBox)) { Write-Result $true $choices ([string]$next.value) $false $false; exit 1 }
+
+$closed = Wait-Closed
 Write-Result $true $choices ([string]$next.value) $true $closed
 if ($closed) { exit 0 } else { exit 1 }

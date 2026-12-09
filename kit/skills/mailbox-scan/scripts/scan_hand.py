@@ -3,7 +3,7 @@
 명령마다 `--json` 을 붙여 손의 답(JSON 한 덩이)을 받는다. 출력을 UTF-8 로 못 풀거나 0 으로 끝난 답이 JSON 이 아니면 `ShapeError` 로 멈춘다.
 답의 칸을 메일 머리로 옮기는 것은 `hand_answer` 가 든다.
 
-    hand = find_hand(explicit)               # --hand · MAILBOX_SCAN_HAND · SECRETARY_SKILLS · 도구 홈 차례 — 없으면 HandMissing
+    hand = find_hand(explicit)               # --hand · MAILBOX_SCAN_HAND · SECRETARY_SKILLS · 곁 폴더 차례 — 없으면 HandMissing
     served = Served(hand); got = served.ask(["folders"]) … served.close()   # Called — 손 하나를 띄워 두고 잇달아 묻는다(`serve`)
 
 꼴의 원본 — 손 `mail.py` 의 `serve` 답 꼴(`SERVE_HELP`)과 `--json` 답 꼴(머리말 「무엇을 내나」).
@@ -21,7 +21,9 @@ from dataclasses import dataclass
 
 import proc_base as P
 from hand_answer import ShapeError
-from scan_const import HAND_ENV, HAND_JSON, HAND_SCRIPT, HAND_SKILL, HAND_TIMEOUT_S, SKILL_HOMES, SKILLS_ENV
+from mail_facts import JSON_FLAG
+from scan_const import HAND_ENV, HAND_SCRIPT, HAND_SKILL, HAND_TIMEOUT_S, SKILLS_ENV
+from secretary_base import skills_root
 
 
 class HandMissing(Exception):
@@ -41,29 +43,24 @@ class Called:
 
 # ── 손 찾기 · 부르기 ────────────────────────────────────────────────────────────
 
-def skill_roots() -> list[pathlib.Path]:
-    """볼 스킬 뿌리 — `SECRETARY_SKILLS` 가 있으면 그것 하나, 없으면 도구 홈 셋."""
+def skill_root() -> pathlib.Path:
+    """볼 스킬 뿌리 — `SECRETARY_SKILLS` 가 있으면 그것, 없으면 이 스킬이 깔린 뿌리(설치가 스킬을 나란히 깐다)."""
     given = os.environ.get(SKILLS_ENV, "").strip()
-    if given:
-        return [pathlib.Path(given).expanduser()]
-    return [pathlib.Path.home().joinpath(*parts) for parts in SKILL_HOMES]
+    return pathlib.Path(given).expanduser() if given else skills_root(pathlib.Path(__file__).resolve())
 
 
 def find_hand(explicit: str | None = None) -> pathlib.Path:
-    """손 `mail.py` 의 자리 — `--hand` → `MAILBOX_SCAN_HAND` → 스킬 뿌리들 차례. 어디에도 없으면 `HandMissing`."""
+    """손 `mail.py` 의 자리 — `--hand` → `MAILBOX_SCAN_HAND` → 스킬 뿌리 차례. 어디에도 없으면 `HandMissing`."""
     for given, word in ((explicit, "--hand"), (os.environ.get(HAND_ENV, ""), HAND_ENV)):
         if given and given.strip():
             path = pathlib.Path(given.strip()).expanduser()
             if not path.is_file():
                 raise HandMissing(f"{word} 가 가리키는 회사 메일 손이 없다: {path}")
             return path.resolve()
-    tried = []
-    for root in skill_roots():
-        path = root / HAND_SKILL / pathlib.Path(*HAND_SCRIPT)
-        tried.append(str(path))
-        if path.is_file():
-            return path.resolve()
-    raise HandMissing("회사 메일 손(company-mail 의 scripts/mail.py)을 못 찾았다 — 본 자리: " + " · ".join(tried))
+    path = skill_root() / HAND_SKILL / pathlib.Path(*HAND_SCRIPT)
+    if path.is_file():
+        return path.resolve()
+    raise HandMissing(f"회사 메일 손(company-mail 의 scripts/mail.py)을 못 찾았다 — 본 자리: {path}")
 
 
 def _called(code: int, out: bytes, command: str) -> Called:
@@ -127,7 +124,7 @@ class Served:
         """띄워 둔 손에 명령 하나를 묻는다 — `Called`. 손의 출력을 UTF-8 로 못 풀거나 답의 차례가 어긋나면 `ShapeError`."""
         command = " ".join(a for a in args[:1])
         self.asked += 1
-        request = json.dumps({"id": self.asked, "argv": [*args, HAND_JSON]}).encode("ascii") + b"\n"
+        request = json.dumps({"id": self.asked, "argv": [*args, JSON_FLAG]}).encode("ascii") + b"\n"
         for last in (False, True):
             if self.proc is None or self.proc.poll() is not None:
                 self._drop()

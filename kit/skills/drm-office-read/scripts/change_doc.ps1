@@ -22,7 +22,7 @@
         모두, 엑셀은 시트마다 값 칸을 센다 — 엑셀의 수식 칸에 걸리면 안 고친다. 조각끼리 겹치면 받지 않는다. 새 글 안에 든 옛 조각
         (「총액 120 억」 → 「총액 120 억 (확정)」)은 이미 바뀐 자리라 안 센다
       - 다시 부름 — 시간 초과 뒤 같은 부름을 다시 받아도 문서에는 한 번만 든다. 옛 조각이 새 글 안에만 남은 조각, 내용(장의 도형 수와 글 ·
-        시트의 이름과 수식 글 · 문단 경계에 선 본문 글)이 앞 부름이 넣었을 자리(after 뒤 · 문서 끝)에 그대로 있는 넣을 파일은 이미 든
+        시트의 이름과 수식 글 — 같은 파일의 시트를 가리키는 자리는 앱이 겹친 이름을 「이름 (2)」 로 세워도 같은 것으로 본다 · 문단 경계에 선 본문 글)이 앞 부름이 넣었을 자리(after 뒤 · 문서 끝)에 그대로 있는 넣을 파일은 이미 든
         것이다 — 하나라도 있으면 아무것도 안 고치고 「이미 들었다」로 거절한다(반만 든 판도 — 아직 안 든 것을 댄다). 새 글이 옛 조각을
         안 품는 짝은 이미 바꿨나를 글로 못 가려 「없다」에 새 글의 자리를 붙인다
       - insert — 평문 파일을 열린 문서로 옮긴다. 파워포인트는 그 덱의 장 모두를 ``after`` 장 뒤에(없으면 끝에, 옮긴 장은 받는 덱의
@@ -89,7 +89,7 @@ if ($null -eq $EXIT_REFUSED -or -not $WINDOW_REBUILT -or -not $PUT_BACK_APP.Coun
 # 앱마다 갈아 끼우는 손. ⚠ PowerShell 변수 이름은 대소문자를 안 가린다 — 손 안의 지역 이름과 겹치지 않게 짓는다
 $REBUILD_HAND = @{ 'Excel' = 'Set-WorkbookFrom'; 'PPT' = 'Set-DeckFrom'; 'Word' = 'Set-BodyFrom' }
 $PptWasRunning = $false   # 띄우기(New-OfficeApp)가 이 범위에 쓴다 — 끝내기가 사람이 쓰던 파워포인트를 안 끄게
-$UnseenSpots = 0          # 글을 못 읽은 자리의 수 — 자리를 훑는 손(Add-ShapeSpots · Get-Text)이 이 범위에 더한다
+$UnseenSpots = 0          # 글을 못 읽은 자리의 수 — 자리를 훑는 손(Add-ShapeSpots · Get-Spots · Get-Text)이 이 범위에 더한다
 
 function Write-Result([bool]$Found, $Applied, [bool]$Saved, [string]$Why, $Rebuild = $null, [bool]$Opened = $false, $Already = @()) {
     $result = @{ found = $Found; opened = $Opened; applied = @($Applied); saved = $Saved; why = $Why }
@@ -152,16 +152,16 @@ function Get-Spots($Document) {
         }
         'Excel' {
             foreach ($sheet in $Document.Worksheets) {
-                $used = $sheet.UsedRange
-                $formulas = Get-CellGrid $used 'Formula'
-                $rows, $cols, $top, $left = $used.Rows.Count, $used.Columns.Count, $used.Row, $used.Column
-                for ($r = 1; $r -le $rows; $r++) {
-                    for ($c = 1; $c -le $cols; $c++) {
+                # 끝 칸을 못 센 시트는 못 본 자리로 센다 — 조각이 「없다」는 말에 그 수가 붙는다(Find-Pieces)
+                try { $range = Get-SheetDataRange $sheet } catch { $script:UnseenSpots++; continue }
+                if ($null -eq $range) { continue }
+                $formulas = Get-CellGrid $range 'Formula'
+                for ($r = 1; $r -le $formulas.GetLength(0); $r++) {
+                    for ($c = 1; $c -le $formulas.GetLength(1); $c++) {
                         $value = $formulas[$r, $c]
                         if ($value -is [string] -and $value) {
-                            [void]$out.Add(@{ Where = $sheet.Name + '!' + $sheet.Cells.Item($top + $r - 1, $left + $c - 1).Address($false, $false);
-                                              Sheet = $sheet; Row = $top + $r - 1; Col = $left + $c - 1; Text = $value;
-                                              Formula = $value.StartsWith('=') })
+                            [void]$out.Add(@{ Where = $sheet.Name + '!' + $sheet.Cells.Item($r, $c).Address($false, $false);
+                                              Sheet = $sheet; Row = $r; Col = $c; Text = $value; Formula = $value.StartsWith('=') })
                         }
                     }
                 }
@@ -210,50 +210,82 @@ function Set-Piece($Spot, [System.Text.RegularExpressions.Match]$Hit, [string]$N
 }
 
 function Find-Pieces($Spots, $Replace) {
-    <# 바꿀 조각마다 꼭 한 자리 — @{ Spot; Hit; New; Old; Already } 들. 새 글 안에 든 옛 조각(새 글이 옛 조각을 품는 짝)은 이미 바뀐
-       자리라 안 센다. 셀 자리가 0 번이고 옛 조각이 새 글 안에만 있으면 이미 든 조각이다(Already 참 · Where 는 그 자리) — 같은 부름을 다시
-       받은 판이다. 새 글이 옛 조각을 안 품는 짝은 옛 조각이 없고 새 글이 있어도 앞 부름이 바꾼 것인지 옛 조각을 잘못 준 것인지 글로 못
-       가려, 「없다」에 새 글의 자리를 붙여 거절한다. 하나라도 0 번 · 여러 번 · 수식 칸이면 그 까닭(글자)을 낸다. 자리마다 글은 한 번만
-       읽는다(조각마다 다시 읽으면 앱을 그만큼 더 오가고, 못 읽은 자리의 수가 부풀어 센다) #>
+    <# 바꿀 조각마다 꼭 한 자리 — @{ Spot; Hit; New; Old; Already } 들. 조각마다 맞는 자리를 찾고(Find-PieceSpots) 옛 조각이 새 글 안에만
+       있으면 이미 든 조각이다(Already 참 · Where 는 그 자리) — 같은 부름을 다시 받은 판이다. 그 밖에 꼭 한 자리가 아니거나 수식 칸이면 그
+       까닭(글자 — Get-PieceRefusal)을 낸다. 자리마다 글은 한 번만 읽는다(조각마다 다시 읽으면 앱을 그만큼 더 오가고, 못 읽은 자리의 수가
+       부풀어 센다) — 그래서 엑셀 칸 · 파워포인트 글 상자 하나에 든 조각 둘은 입히는 손이 거절한다(Get-SharedSpotRefusal). 워드는 조각마다
+       그 이야기 안에서 맞은 글을 다시 찾아 간다(Set-Piece) #>
     $plan = @()
     $texts = @(foreach ($spot in $Spots) { Get-Text $spot })
     foreach ($pair in $Replace) {
         $old, $new = [string]$pair.old, [string]$pair.new
-        $pattern = Get-Pattern $old
-        $written = if ($new.Trim()) { Get-Pattern (ConvertTo-WrittenText $new) } else { '' }   # 지우는 조각은 이미 들었나를 글로 못 가린다
-        $hits = @()
-        $inNew = @()
-        $newAt = @()
-        for ($i = 0; $i -lt $texts.Count; $i++) {
-            $spot = $Spots[$i]
-            $covers = if ($written) { @([regex]::Matches($texts[$i], $written)) } else { @() }
-            if ($covers.Count) { $newAt += $spot.Where }
-            foreach ($m in [regex]::Matches($texts[$i], $pattern)) {
-                if (@($covers | Where-Object { $_.Index -le $m.Index -and $_.Index + $_.Length -ge $m.Index + $m.Length }).Count) { $inNew += $spot.Where; continue }
-                $hits += @{ Spot = $spot; Hit = $m }
-            }
-        }
-        if ($hits.Count -eq 0 -and $inNew.Count) {
-            $plan += @{ Old = $old; New = $new; Already = $true; Where = (@($inNew | Select-Object -Unique) -join ' · ') }
+        $found = Find-PieceSpots -Spots $Spots -Texts $texts -Old $old -New $new
+        if ($found.Hits.Count -eq 0 -and $found.InNew.Count) {
+            $plan += @{ Old = $old; New = $new; Already = $true; Where = (@($found.InNew | Select-Object -Unique) -join ' · ') }
             continue
         }
-        if ($hits.Count -eq 0) {
-            $unseen = if ($script:UnseenSpots) { " — 글을 못 읽은 자리 $($script:UnseenSpots) 곳은 못 봤다" } else { '' }
-            $gone = if (-not $written) { ' — 지우는 조각이면 앞 부름이 이미 지웠을 수 있다' }
-                    elseif ($newAt.Count) { " — 새 글 「$new」 은 $(@($newAt | Select-Object -Unique) -join ' · ') 에 있다: 앞 부름이 바꿨으면 문서는 이미 그 판이다" }
-                    else { '' }
-            return "「$old」 이 문서 글자에 없다$unseen$gone — 화면에 보이는 글자 그대로, 한 문단 · 한 칸 안의 조각을 준다"
-        }
-        if ($hits.Count -gt 1) {
-            $where = (@($hits | ForEach-Object { $_.Spot.Where }) | Select-Object -Unique) -join ' · '
-            return "「$old」 이 문서에 $($hits.Count) 번 나온다($where) — 앞뒤 글을 더 붙여 한 번만 나오는 조각을 준다"
-        }
-        if ($App -eq 'Excel' -and $hits[0].Spot.Formula) {
-            return "「$old」 이 수식 칸($($hits[0].Spot.Where))에 있다 — 수식은 안 고친다. 사람이 그 칸을 화면에서 고친다"
-        }
-        $plan += @{ Spot = $hits[0].Spot; Hit = $hits[0].Hit; New = $new; Old = $old; Already = $false }
+        $why = Get-PieceRefusal -Old $old -New $new -Found $found
+        if ($why) { return $why }
+        $plan += @{ Spot = $found.Hits[0].Spot; Hit = $found.Hits[0].Hit; New = $new; Old = $old; Already = $false }
     }
     return , $plan
+}
+
+function Find-PieceSpots($Spots, $Texts, [string]$Old, [string]$New) {
+    <# 조각 하나가 자리마다(-Texts 는 -Spots 의 한 번 읽은 글) 어디 맞나 — @{ Hits(@{ Spot; Hit } 들); InNew(새 글 안에만 든 자리);
+       NewAt(새 글이 있는 자리); Written(새 글의 무늬 — 지우는 조각이면 빈 글) }. 새 글 안에 든 옛 조각(새 글이 옛 조각을 품는 짝)은 이미
+       바뀐 자리라 Hits 에 안 센다 #>
+    $pattern = Get-Pattern $Old
+    $written = if ($New.Trim()) { Get-Pattern (ConvertTo-WrittenText $New) } else { '' }   # 지우는 조각은 이미 들었나를 글로 못 가린다
+    $hits = @()
+    $inNew = @()
+    $newAt = @()
+    for ($i = 0; $i -lt $Texts.Count; $i++) {
+        $spot = $Spots[$i]
+        $covers = if ($written) { @([regex]::Matches($Texts[$i], $written)) } else { @() }
+        if ($covers.Count) { $newAt += $spot.Where }
+        foreach ($m in [regex]::Matches($Texts[$i], $pattern)) {
+            if (@($covers | Where-Object { $_.Index -le $m.Index -and $_.Index + $_.Length -ge $m.Index + $m.Length }).Count) { $inNew += $spot.Where; continue }
+            $hits += @{ Spot = $spot; Hit = $m }
+        }
+    }
+    return @{ Hits = $hits; InNew = $inNew; NewAt = $newAt; Written = $written }
+}
+
+function Get-PieceRefusal([string]$Old, [string]$New, $Found) {
+    <# 조각 하나의 찾은 자리(Find-PieceSpots)가 꼭 한 자리가 아니거나 수식 칸이면 그 까닭(글자), 아니면 $null. 0 번이면서 새 글이 옛 조각을
+       안 품는 짝은 옛 조각이 없고 새 글이 있어도 앞 부름이 바꾼 것인지 옛 조각을 잘못 준 것인지 글로 못 가려, 「없다」에 새 글의 자리를 붙인다 #>
+    $hits = @($Found.Hits)
+    if ($hits.Count -eq 0) {
+        $unseen = if ($script:UnseenSpots) { " — 글을 못 읽은 자리 $($script:UnseenSpots) 곳은 못 봤다" } else { '' }
+        $gone = if (-not $Found.Written) { ' — 지우는 조각이면 앞 부름이 이미 지웠을 수 있다' }
+                elseif ($Found.NewAt.Count) { " — 새 글 「$New」 은 $(@($Found.NewAt | Select-Object -Unique) -join ' · ') 에 있다: 앞 부름이 바꿨으면 문서는 이미 그 판이다" }
+                else { '' }
+        return "「$Old」 이 문서 글자에 없다$unseen$gone — 화면에 보이는 글자 그대로, 한 문단 · 한 칸 안의 조각을 준다"
+    }
+    if ($hits.Count -gt 1) {
+        $where = (@($hits | ForEach-Object { $_.Spot.Where }) | Select-Object -Unique) -join ' · '
+        return "「$Old」 이 문서에 $($hits.Count) 번 나온다($where) — 앞뒤 글을 더 붙여 한 번만 나오는 조각을 준다"
+    }
+    if ($App -eq 'Excel' -and $hits[0].Spot.Formula) {
+        return "「$Old」 이 수식 칸($($hits[0].Spot.Where))에 있다 — 수식은 안 고친다. 사람이 그 칸을 화면에서 고친다"
+    }
+    return $null
+}
+
+function Get-SharedSpotRefusal($Plan) {
+    <# 엑셀 칸 · 파워포인트 글 상자 하나에 입힐 조각이 둘 이상이면 그 까닭(글자), 아니면 $null — 그 둘은 처음 읽은 글로 칸을 다시 짓거나(엑셀)
+       처음 글의 자리 번호로 고쳐(파워포인트), 둘째 조각이 첫 조각의 고침을 지운다(Find-Pieces 머리). 워드는 조각마다 다시 찾아 가 안 본다 #>
+    if ($App -eq 'Word') { return $null }
+    $placed = @($Plan | Where-Object { -not $_.Already })
+    for ($i = 0; $i -lt $placed.Count; $i++) {
+        for ($j = $i + 1; $j -lt $placed.Count; $j++) {
+            if ([object]::ReferenceEquals($placed[$i].Spot, $placed[$j].Spot)) {
+                return ($PIECES_SHARE_SPOT -f $placed[$i].Old, $placed[$j].Old, $placed[$i].Spot.Where)
+            }
+        }
+    }
+    return $null
 }
 
 function Get-InsertPlace($Document, $After) {
@@ -269,7 +301,9 @@ function Get-InsertPlace($Document, $After) {
     return $null
 }
 
-function Add-FromFile($Application, $Document, [string]$File, [ref]$After) {
+function Add-FromFile($Application, $Document, [string]$File, $Read, [ref]$After) {
+    <# 넣을 파일 하나를 ``After`` 뒤(없으면 끝)에 들이고 자리 글을 낸다 — ``After`` 를 들인 끝으로 옮긴다. 엑셀은 앞서 읽은 판(``Read`` —
+       Open-InsertSource)의 서식 파일 판으로 들인다(못 읽었으면 다시 열어 같은 까닭으로 멈춘다) #>
     switch ($App) {
         'PPT' {
             $at = if ($null -eq $After.Value) { $Document.Slides.Count } else { [int]$After.Value }
@@ -279,7 +313,7 @@ function Add-FromFile($Application, $Document, [string]$File, [ref]$After) {
         }
         'Excel' {
             $at = if ($null -eq $After.Value) { $Document.Sheets.Count } else { [int]$After.Value }
-            $count = Import-SourceSheets $Application $Document $File $at
+            $count = Import-SourceSheets $Application $Document $File $at $(if ($Read) { $Read.Template })
             $After.Value = $at + $count
             return "시트 $($at + 1) 부터 $count 개"
         }
@@ -316,14 +350,14 @@ function Get-SlideMark($Slide) {
 }
 
 function Get-SheetMark($Sheet) {
-    <# 시트 하나의 표 — 칸 시트는 A1 부터 값 · 수식이 든 끝 칸(Get-SheetLastCell)까지의 칸마다 수식 글, 빈 시트 · 시트째 차트는 그 갈래만.
-       끝 칸을 못 세면 어느 것과도 안 맞는 표다. 쓰인 범위를 통째로 안 읽는다 — 서식 흔적이 시트 끝까지 끌려 있으면 몇 분이 든다 #>
+    <# 시트 하나의 표 — 칸 시트는 자료 범위(Get-SheetDataRange)의 칸마다 수식 글, 빈 시트 · 시트째 차트는 그 갈래만. 끝 칸을 못 세면 어느
+       것과도 안 맞는 표다 #>
     if (-not (Test-ExcelGridSheet $Sheet)) { return 'chart' }
-    try { $last = Get-SheetLastCell $Sheet } catch { return [guid]::NewGuid().ToString() }
-    if (-not $last.Row) { return 'empty' }
-    $grid = Get-CellGrid $Sheet.Range($Sheet.Cells.Item(1, 1), $Sheet.Cells.Item($last.Row, $last.Col)) 'Formula'
+    try { $range = Get-SheetDataRange $Sheet } catch { return [guid]::NewGuid().ToString() }
+    if ($null -eq $range) { return 'empty' }
+    $grid = Get-CellGrid $range 'Formula'
     # 변수에 담아 흘려야 칸마다 풀린다 — 부름째 흘리면 격자 하나가 한 덩이로 온다
-    return "$($last.Row),$($last.Col)`f" + (@($grid | ForEach-Object { [string]$_ }) -join "`f")
+    return "$($grid.GetLength(0)),$($grid.GetLength(1))`f" + (@($grid | ForEach-Object { [string]$_ }) -join "`f")
 }
 
 function Get-BodyText($Document) {
@@ -333,48 +367,106 @@ function Get-BodyText($Document) {
 
 function Get-InsertUnits($Source) {
     <# 넣을 파일(``Source`` — Open-SourceCopy 로 연 것)이 문서에 들이는 낱 — 파워포인트는 장마다 표(Get-SlideMark), 엑셀은 시트마다
-       @{ Name; Mark }(Get-SheetMark), 워드는 본문 글 하나(비면 없다). 낱의 목록(ArrayList)을 낸다 #>
+       @{ Name; Mark }(Get-SheetMark 를 그 파일의 시트 이름으로 무리 꼴(ConvertTo-GroupMark)로 고친 것), 워드는 본문 글 하나(비면 없다). 낱의
+       목록(ArrayList)을 낸다 #>
     $units = New-Object System.Collections.ArrayList
     switch ($App) {
         'PPT'   { foreach ($slide in @($Source.Book.Slides)) { [void]$units.Add((Get-SlideMark $slide)) } }
-        'Excel' { foreach ($sheet in @($Source.Book.Sheets)) { [void]$units.Add(@{ Name = [string]$sheet.Name; Mark = (Get-SheetMark $sheet) }) } }
+        'Excel' {
+            $sheets = @($Source.Book.Sheets)
+            $own = @{}
+            foreach ($sheet in $sheets) { $own[[string]$sheet.Name] = [string]$sheet.Name }
+            foreach ($sheet in $sheets) { [void]$units.Add(@{ Name = [string]$sheet.Name; Mark = (ConvertTo-GroupMark (Get-SheetMark $sheet) $own) }) }
+        }
         'Word'  { $text = Get-BodyText $Source.Book; if ($text) { [void]$units.Add($text) } }
     }
     return , $units
 }
 
-function Find-UnitBlock($Document, $DeckMarks, [int]$Start, $Units) {
+function ConvertTo-GroupMark([string]$Mark, $Names) {
+    <# 시트 표(Get-SheetMark)의 수식 칸 글에서 한 무리(넣을 파일 하나 · 받는 쪽의 그 덩이)의 시트를 가리키는 자리를 그 시트의 낱 이름
+       표지(「§낱 이름§!」)로 고쳐 쓴다 — ``Names`` 는 실제 시트 이름 → 낱 이름. 앱은 들이는 시트의 이름이 받는 쪽과 겹치면 「이름 (2)」 로
+       세우고 그 시트를 가리키는 들인 수식도 따라 고쳐(「데이터!」 → 「'데이터 (2)'!」), 같은 내용이 받는 쪽에서 다른 글이 된다 — 두 쪽을 이
+       꼴로 맞춰 견준다. 수식 칸(「=」 로 서는 글)의 가리킴만 고친다 — 글 따옴표 안(「INDIRECT("데이터!B1")」)과 다른 통합 문서의
+       가리킴(「[보고.xlsx]데이터!」)은 앱이 안 고치니 두 쪽 모두 그대로 둔다. 셈 #>
+    $order = @($Names.Keys | Sort-Object { $_.Length } -Descending)   # 긴 이름부터 — 「데이터」가 「데이터 (2)」 안을 먼저 고치지 않게
+    $parts = $Mark -split "`f"
+    for ($i = 0; $i -lt $parts.Count; $i++) {
+        if (-not $parts[$i].StartsWith('=')) { continue }
+        # 「"」 로 가르면 짝수 자리가 따옴표 밖이다 — 글 안의 「""」 는 빈 조각 하나라 짝이 안 어긋난다
+        $pieces = $parts[$i] -split '"'
+        for ($k = 0; $k -lt $pieces.Count; $k += 2) {
+            foreach ($actual in $order) {
+                $token = "§$($Names[$actual])§!"
+                $pieces[$k] = $pieces[$k].Replace("'" + ($actual -replace "'", "''") + "'!", $token)
+                $pieces[$k] = [regex]::Replace($pieces[$k], "(?<![\p{L}\p{N}_.'§\]])" + [regex]::Escape($actual) + '!', $token.Replace('$', '$$'))
+            }
+        }
+        $parts[$i] = $pieces -join '"'
+    }
+    return ($parts -join "`f")
+}
+
+function Get-BlockUnitNames($Block, $Units) {
+    <# 받는 쪽 덩이(``Block`` — @{ Index; Name } 들)의 시트마다 그것으로 들었을 낱의 이름 — 실제 이름 → 낱 이름. 같은 이름이 먼저고, 앱이
+       겹쳐 세운 「낱 이름 (N)」 이 다음이다. 어느 낱과도 안 맞는 시트는 안 든다. 셈 #>
+    $map = @{}
+    foreach ($b in $Block) {
+        $unit = @($Units | Where-Object { $_.Name -eq $b.Name }) + @($Units | Where-Object { $b.Name -match ('^' + [regex]::Escape($_.Name) + ' \(\d+\)$') }) |
+            Select-Object -First 1
+        if ($null -ne $unit) { $map[$b.Name] = $unit.Name }
+    }
+    return $map
+}
+
+function New-DocMarks($Document) {
+    <# 받는 문서의 표 판 — @{ Deck(파워포인트 — 장 표들, 처음에 한 번 센다); Sheets(엑셀 — 시트 번호 → 표, 처음 견줄 때 한 번 센다) }.
+       덩이를 맞춰 볼 때마다 같은 시트를 다시 세지 않게 한 판에 하나를 짓는다 #>
+    $deck = if ($App -eq 'PPT') { @(foreach ($slide in @($Document.Slides)) { Get-SlideMark $slide }) } else { @() }
+    return @{ Deck = $deck; Sheets = @{} }
+}
+
+function Get-DocSheetMark($Document, $Marks, [int]$Index) {
+    <# 받는 문서의 ``Index`` 번 시트 표(Get-SheetMark) — 표 판(``Marks`` — New-DocMarks)에 없을 때만 센다 #>
+    if (-not $Marks.Sheets.ContainsKey($Index)) { $Marks.Sheets[$Index] = Get-SheetMark $Document.Sheets.Item($Index) }
+    return $Marks.Sheets[$Index]
+}
+
+function Find-UnitBlock($Document, $Marks, [int]$Start, $Units) {
     <# 문서의 ``Start`` 번째(0 부터) 장 · 시트부터 ``Units`` 만큼이 그 낱과 같은가 — 같으면 자리 글, 아니면 빈 글자. 파워포인트는 장 표가
-       차례대로 같아야 하고(``DeckMarks`` — 문서의 장 표들), 엑셀은 그 덩이 안에 낱마다 같은 이름(앱이 「이름 (2)」 로 세운 것도) · 같은
-       표의 시트가 따로 있어야 한다 #>
+       차례대로 같아야 하고, 엑셀은 그 덩이 안에 낱마다 같은 이름(앱이 「이름 (2)」 로 세운 것도) · 같은 표의 시트가 따로 있어야 한다.
+       표는 표 판(``Marks`` — New-DocMarks)에서 읽고, 엑셀은 덩이의 시트를 낱 이름으로 가리킨 무리 꼴(ConvertTo-GroupMark)로 견준다 #>
     if (-not $Units.Count -or $Start -lt 0) { return '' }
     if ($App -eq 'PPT') {
-        if ($Start + $Units.Count -gt $DeckMarks.Count) { return '' }
-        for ($k = 0; $k -lt $Units.Count; $k++) { if ($DeckMarks[$Start + $k] -cne $Units[$k]) { return '' } }
+        if ($Start + $Units.Count -gt $Marks.Deck.Count) { return '' }
+        for ($k = 0; $k -lt $Units.Count; $k++) { if ($Marks.Deck[$Start + $k] -cne $Units[$k]) { return '' } }
         return "장 $($Start + 1) 부터 $($Units.Count) 장"
     }
     if ($Start + $Units.Count -gt $Document.Sheets.Count) { return '' }
-    $block = @(for ($i = $Start + 1; $i -le $Start + $Units.Count; $i++) { $Document.Sheets.Item($i) })
+    $block = @(for ($i = $Start + 1; $i -le $Start + $Units.Count; $i++) { @{ Index = $i; Name = [string]$Document.Sheets.Item($i).Name } })
+    $group = Get-BlockUnitNames $block $Units
+    $groupMarks = @{}   # 덩이 시트 번호 → 무리 꼴 표 — 이 덩이 안에서 시트마다 한 번 고쳐 쓴다
     $names = New-Object System.Collections.ArrayList
     foreach ($unit in $Units) {
         $hit = $block | Where-Object {
-            $n = [string]$_.Name
-            -not $names.Contains($n) -and ($n -eq $unit.Name -or $n -match ('^' + [regex]::Escape($unit.Name) + ' \(\d+\)$')) -and
-                (Get-SheetMark $_) -ceq $unit.Mark
+            $n = $_.Name
+            if ($names.Contains($n) -or -not ($n -eq $unit.Name -or $n -match ('^' + [regex]::Escape($unit.Name) + ' \(\d+\)$'))) { return $false }
+            if (-not $groupMarks.ContainsKey($_.Index)) { $groupMarks[$_.Index] = ConvertTo-GroupMark (Get-DocSheetMark $Document $Marks $_.Index) $group }
+            $groupMarks[$_.Index] -ceq $unit.Mark
         } | Select-Object -First 1
         if ($null -eq $hit) { return '' }
-        [void]$names.Add([string]$hit.Name)
+        [void]$names.Add($hit.Name)
     }
     return "시트 $($names -join ' · ')"
 }
 
-function Find-TailBlocks($Document, $DeckMarks, [int]$Total, $UnitLists) {
+function Find-TailBlocks($Document, $Marks, [int]$Total, $UnitLists) {
     <# 낱 덩이들(``UnitLists`` — 파일 차례)이 문서 끝에 차례대로 붙어 있나 — 붙었으면 @{ Where = 덩이마다 자리 글 }, 아니면 $null #>
     $start = $Total
     foreach ($list in $UnitLists) { $start -= $list.Count }
     $where = New-Object System.Collections.ArrayList
     foreach ($list in $UnitLists) {
-        $at = Find-UnitBlock $Document $DeckMarks $start $list
+        $at = Find-UnitBlock $Document $Marks $start $list
         if (-not $at) { return $null }
         [void]$where.Add($at)
         $start += $list.Count
@@ -399,37 +491,67 @@ function Find-BodyTail([string]$Body, $UnitLists) {
     return @{ Where = $where }
 }
 
-function Find-InsertedFiles($Application, $Document, $Files, $After) {
+function Open-InsertSource($Application, [string]$File) {
+    <# 넣을 파일을 임시 사본으로 한 번 열어 이 판이 그 파일에서 쓰는 것을 함께 낸다 — @{ Units(Get-InsertUnits); Names(엑셀 — 통합 문서
+       이름의 뜻 · Get-NameMeanings); Template(엑셀 — 들일 서식 파일 판 · Save-ShownTemplate) }. 못 열면 $null 이다(들이는 걸음이 다시 열어
+       같은 까닭으로 멈춘다). 차례가 뜻이다 — 낱을 받고 서식 파일 판을 저장한 뒤에야 이름의 뜻을 묻는다(묻기가 사본의 시트 이름을 바꾼다).
+       서식 파일 판의 임시 파일은 부르는 쪽이 걷는다(Close-InsertSources) #>
+    $source = $null
+    try { $source = Open-SourceCopy $Application $File } catch { return $null }
+    try {
+        $read = @{ Units = (Get-InsertUnits $source); Names = @(); Template = $null }
+        if ($App -eq 'Excel') {
+            $read.Template = Save-ShownTemplate $source.Book $File
+            $read.Names = @(Get-NameMeanings $source.Book $true)
+        }
+        return $read
+    } finally { Close-SourceCopy $source }
+}
+
+function Open-InsertSources($Application, $Files) {
+    <# 넣을 파일마다 Open-InsertSource — 파일 경로 → 읽은 판(못 열었으면 $null)의 차례 있는 사전 #>
+    $reads = [ordered]@{}
+    foreach ($file in $Files) { $reads[$file] = Open-InsertSource $Application $file }
+    return $reads
+}
+
+function Close-InsertSources($Reads) {
+    <# 읽은 판들(``Reads`` — Open-InsertSources)이 지은 서식 파일 판의 임시 파일을 걷는다 — 이미 걷혔으면 할 일이 없다 #>
+    foreach ($read in @($Reads.Values)) {
+        if ($read -and $read.Template -and $read.Template.Temp) { Remove-Item -LiteralPath $read.Template.Temp -ErrorAction SilentlyContinue }
+    }
+}
+
+function Find-InsertedFiles($Document, $Files, $Reads, $After) {
     <# 넣을 파일마다 앞 부름이 이미 넣은 자리 — 파일 경로 → 자리(글자 · 안 들었으면 빈 글자)의 차례 있는 사전. ``After`` 를 줬으면 그 뒤부터
        파일 차례대로 덩이마다 맞춰 보고 처음 안 맞는 파일에서 멈춘다. 안 줬으면(끝에 넣기 · 워드) 앞에서부터 가장 많은 파일이 차례대로 문서
-       끝에 붙은 꼴을 찾는다 — 반만 든 판(앞 파일만 들었다)도 가린다. 넣을 파일은 임시 사본으로 열어 낱만 받고 닫는다. 못 여는 파일 · 빈
-       파일은 안 든 것으로 둔다(들이는 걸음이 같은 까닭으로 멈춘다). 문서를 안 건드린다 #>
+       끝에 붙은 꼴을 찾는다 — 반만 든 판(앞 파일만 들었다)도 가린다. 넣을 파일의 낱은 읽은 판(``Reads`` — Open-InsertSources)에서 받는다.
+       못 연 파일 · 빈 파일은 안 든 것으로 둔다(들이는 걸음이 같은 까닭으로 멈춘다). 문서를 안 건드린다 #>
     $out = [ordered]@{}
     $units = @{}
     foreach ($file in $Files) {
         $out[$file] = ''
+        # ⚠ if 식으로 담지 않는다 — 식의 출력은 목록을 풀어, 낱 하나인 목록이 그 낱(해시)이 된다
         $units[$file] = New-Object System.Collections.ArrayList
-        $source = $null
-        try { $source = Open-SourceCopy $Application $file } catch { continue }
-        try { $units[$file] = Get-InsertUnits $source } finally { Close-SourceCopy $source }
+        if ($Reads[$file]) { $units[$file] = $Reads[$file].Units }
     }
-    $deck = if ($App -eq 'PPT') { @(foreach ($slide in @($Document.Slides)) { Get-SlideMark $slide }) } else { @() }
+    $marks = New-DocMarks $Document
     if ($App -ne 'Word' -and $null -ne $After) {
         $cursor = [int]$After
         foreach ($file in $Files) {
-            $where = Find-UnitBlock $Document $deck $cursor $units[$file]
+            $where = Find-UnitBlock $Document $marks $cursor $units[$file]
             if (-not $where) { break }
             $out[$file] = $where
             $cursor += $units[$file].Count
         }
         return $out
     }
-    $total = if ($App -eq 'PPT') { $deck.Count } elseif ($App -eq 'Excel') { [int]$Document.Sheets.Count } else { 0 }
+    $total = if ($App -eq 'PPT') { $marks.Deck.Count } elseif ($App -eq 'Excel') { [int]$Document.Sheets.Count } else { 0 }
     $body = if ($App -eq 'Word') { Get-BodyText $Document } else { '' }
     for ($i = $Files.Count; $i -ge 1; $i--) {
         $lists = New-Object System.Collections.ArrayList
         for ($k = 0; $k -lt $i; $k++) { [void]$lists.Add($units[$Files[$k]]) }
-        $found = if ($App -eq 'Word') { Find-BodyTail $body $lists } else { Find-TailBlocks $Document $deck $total $lists }
+        $found = if ($App -eq 'Word') { Find-BodyTail $body $lists } else { Find-TailBlocks $Document $marks $total $lists }
         if ($null -eq $found) { continue }
         for ($k = 0; $k -lt $i; $k++) { $out[$Files[$k]] = $found.Where[$k] }
         break
@@ -476,14 +598,24 @@ function Get-PivotRefusal($Document) {
 }
 
 function Get-AllPivots($Document) {
-    <# 통합 문서의 피벗마다 @{ Table; Sheet(놓인 시트 이름); Source(원본 글 · 못 읽으면 빈 글자); Cache(캐시 번호) } #>
+    <# 통합 문서의 피벗마다 @{ Table; Sheet(놓인 시트 이름); Cache(캐시 번호) } #>
     foreach ($ws in @($Document.Worksheets)) {
-        foreach ($pt in @($ws.PivotTables())) {
-            $source = ''
-            try { $source = [string]$pt.SourceData } catch { }   # OLAP · 데이터 모델 원본은 글로 못 읽는다 — 시트를 안 가리킨다
-            @{ Table = $pt; Sheet = [string]$ws.Name; Source = $source; Cache = [int]$pt.CacheIndex }
-        }
+        foreach ($pt in @($ws.PivotTables())) { @{ Table = $pt; Sheet = [string]$ws.Name; Cache = [int]$pt.CacheIndex } }
     }
+}
+
+function Get-PivotSourceText($Table, [string]$Sheet) {
+    <# 피벗 원본의 글 — 캐시가 워크시트 범위 원본($XL_DATABASE)이면 그 글(범위 · 이름 · 표)이고, 바깥 · 데이터 모델 원본은 글로 못 읽어 빈
+       글자다(시트를 안 가리킨다). 원본 꼴이나 범위 원본의 글을 엑셀이 안 주면 던진다 — 원본을 모르는 피벗은 다시 걸지도 그 둘레를 지키지도
+       못한다. 속성 받기가 지면 던지지 않고 빈 값이 오므로 그 값으로도 가른다 #>
+    $kind = $null
+    try { $kind = $Table.PivotCache().SourceType } catch { }
+    if ($null -eq $kind) { throw "피벗 「$($Table.Name)」($Sheet)의 원본 꼴을 엑셀이 안 줬다 — 원본을 모르면 다시 걸지도 둘레를 지키지도 못한다" }
+    if ([int]$kind -ne $XL_DATABASE) { return '' }
+    $source = $null
+    try { $source = [string]$Table.SourceData } catch { }
+    if (-not $source) { throw "피벗 「$($Table.Name)」($Sheet)의 원본 범위를 엑셀이 안 줬다 — 원본을 모르면 다시 걸지도 둘레를 지키지도 못한다" }
+    return $source
 }
 
 function Get-BookNames($Document) {
@@ -529,18 +661,14 @@ function Find-NameClash($Have, $Come, [string]$From) {
     return ''
 }
 
-function Get-InsertNameRefusal($Application, $Document, $Files) {
-    <# 엑셀 끼워 넣기 — 넣을 파일들(``Files``)의 통합 문서 이름이 이 문서나 앞서 넣을 파일에 다른 뜻으로 있으면 까닭(글자), 없으면
-       빈 글자. 시트 범위 이름은 제 시트와 함께 와 그 시트 안에서만 풀려 안 부딪친다. 시트를 안 가리키는 이름(상수 · 바깥 참조)은 글이
-       같으면 같은 뜻이다. 문서를 안 건드린다 — 넣을 파일은 임시 사본으로 연다 #>
+function Get-InsertNameRefusal($Document, $Files, $Reads) {
+    <# 엑셀 끼워 넣기 — 넣을 파일들(``Files`` — 읽은 판은 ``Reads`` · Open-InsertSources)의 통합 문서 이름이 이 문서나 앞서 넣을 파일에 다른 뜻으로 있으면
+       까닭(글자), 없으면 빈 글자. 시트 범위 이름은 제 시트와 함께 와 그 시트 안에서만 풀려 안 부딪친다. 시트를 안 가리키는 이름(상수 · 바깥
+       참조)은 글이 같으면 같은 뜻이다. 못 연 파일은 건너뛴다 — 들이는 걸음이 같은 까닭으로 멈춘다. 문서를 안 건드린다 #>
     $have = New-NameTable $Document
-    for ($i = 0; $i -lt $Files.Count; $i++) {
-        $file = $Files[$i]
-        if (-not $have.Count -and $i -eq $Files.Count - 1) { break }   # 견줄 이름이 없고 뒤에 들어올 파일도 없다 — 열 까닭이 없다
-        $source = $null
-        try { $source = Open-SourceCopy $Application $file } catch { continue }   # 못 여는 파일은 들이는 걸음이 같은 까닭으로 멈춘다
-        try { $come = Get-NameMeanings $source.Book $true } finally { Close-SourceCopy $source }
-        $clash = Find-NameClash $have $come (Get-FileLabel 'insert' $file)
+    foreach ($file in $Files) {
+        if (-not $Reads[$file]) { continue }
+        $clash = Find-NameClash $have $Reads[$file].Names (Get-FileLabel 'insert' $file)
         if ($clash) { return $clash }
     }
     return ''
@@ -654,19 +782,21 @@ function Close-SourceCopy($Source) {
 }
 
 function New-ShownTemplate($Application, [string]$File) {
-    <# 서식 파일로 들일 판 — @{ File(들일 파일); States(새 파일의 시트마다 보임 값 · 차례대로); Temp(지은 임시 파일 · 없으면 $null) }.
-       숨긴 시트가 없으면 그 파일 그대로, 있으면 사본에서 시트를 다 보이게 해 임시 파일로 저장한 것이다. ⚠ 앱은 숨긴 시트가 든 파일을
-       서식 파일로 안 받는다(Sheets.Add 가 던진다) — 들인 뒤 보임 값을 되돌린다(Set-SheetStates) #>
+    <# 그 파일을 임시 사본으로 열어 서식 파일 판(Save-ShownTemplate)을 짓고 사본을 닫는다 #>
     $source = Open-SourceCopy $Application $File
-    try {
-        $book = $source.Book
-        $states = @(foreach ($s in @($book.Sheets)) { [int]$s.Visible })
-        if (-not @($states | Where-Object { $_ -ne $XL_SHEET_VISIBLE }).Count) { return @{ File = $File; States = $states; Temp = $null } }
-        foreach ($s in @($book.Sheets)) { if ([int]$s.Visible -ne $XL_SHEET_VISIBLE) { $s.Visible = $XL_SHEET_VISIBLE } }
-        $temp = Join-Path ([IO.Path]::GetTempPath()) ($SOURCE_COPY_PREFIX + [guid]::NewGuid().ToString('N') + [IO.Path]::GetExtension($File))
-        $book.SaveAs($temp, $book.FileFormat)
-        return @{ File = $temp; States = $states; Temp = $temp }
-    } finally { Close-SourceCopy $source }
+    try { return (Save-ShownTemplate $source.Book $File) } finally { Close-SourceCopy $source }
+}
+
+function Save-ShownTemplate($Book, [string]$File) {
+    <# 서식 파일로 들일 판 — @{ File(들일 파일); States(새 파일의 시트마다 보임 값 · 차례대로); Temp(지은 임시 파일 · 없으면 $null) }.
+       숨긴 시트가 없으면 그 파일(``File``) 그대로, 있으면 연 사본(``Book``)의 시트를 다 보이게 해 임시 파일로 저장한 것이다. ⚠ 앱은 숨긴
+       시트가 든 파일을 서식 파일로 안 받는다(Sheets.Add 가 던진다) — 들인 뒤 보임 값을 되돌린다(Set-SheetStates) #>
+    $states = @(foreach ($s in @($Book.Sheets)) { [int]$s.Visible })
+    if (-not @($states | Where-Object { $_ -ne $XL_SHEET_VISIBLE }).Count) { return @{ File = $File; States = $states; Temp = $null } }
+    foreach ($s in @($Book.Sheets)) { if ([int]$s.Visible -ne $XL_SHEET_VISIBLE) { $s.Visible = $XL_SHEET_VISIBLE } }
+    $temp = Join-Path ([IO.Path]::GetTempPath()) ($SOURCE_COPY_PREFIX + [guid]::NewGuid().ToString('N') + [IO.Path]::GetExtension($File))
+    $Book.SaveAs($temp, $Book.FileFormat)
+    return @{ File = $temp; States = $states; Temp = $temp }
 }
 
 function Set-SheetStates($Sheets, $States) {
@@ -685,14 +815,14 @@ function Get-AddedSheets($Document, [scriptblock]$Add) {
     @(@($Document.Sheets) | Where-Object { -not $before.ContainsKey([string]$_.Name) })
 }
 
-function Import-SourceSheets($Application, $Document, [string]$File, [int]$After = 0) {
+function Import-SourceSheets($Application, $Document, [string]$File, [int]$After = 0, $Shown = $null) {
     <# 새 통합 문서(``File``)의 시트를 서식 파일로 삼아 ``After`` 번 시트 뒤에(0 이면 맨 앞) 한 번에 들이고 들인 수를 낸다 — 시트 · 통합
        문서 이름 · 차트 계열이 처음부터 이 통합 문서 안을 가리키고, 숨긴 시트는 숨긴 채 선다. 이름이 같은 시트가 이미 있으면 앱이 들인
        시트를 「이름 (2)」 로 세우고 들인 수식 · 차트도 그 시트를 따라간다. 같은 통합 문서 이름은 받는 쪽의 뜻이 남는다 — 끼워 넣기는
        그런 이름을 들이기 전에 가린다(Get-InsertNameRefusal). ⚠ 새 파일을 통합
        문서로 열어 시트를 복사하면 차트가 그 파일로 가는 연결 표를 남기고, 그 표는 아무것도 안 가리켜도 BreakLink 로 안 걷혀 저장된 파일에
-       바깥 연결이 선다 #>
-    $template = New-ShownTemplate $Application $File
+       바깥 연결이 선다. 서식 파일 판(``Shown`` — Save-ShownTemplate)을 앞서 지었으면 그것으로 들이고(그 임시 파일은 지은 쪽이 걷는다), 아니면 여기서 짓고 들인 뒤 걷는다 #>
+    $template = if ($Shown) { $Shown } else { New-ShownTemplate $Application $File }
     try {
         $added = @(Get-AddedSheets $Document {
             if ($After -eq 0) { $Document.Sheets.Add($Document.Sheets.Item(1), [Type]::Missing, [Type]::Missing, $template.File) }
@@ -701,7 +831,7 @@ function Import-SourceSheets($Application, $Document, [string]$File, [int]$After
         Set-SheetStates $added $template.States
         return $added.Count
     } finally {
-        if ($template.Temp) { Remove-Item -LiteralPath $template.Temp -ErrorAction SilentlyContinue }
+        if (-not $Shown -and $template.Temp) { Remove-Item -LiteralPath $template.Temp -ErrorAction SilentlyContinue }
     }
 }
 
@@ -853,10 +983,12 @@ function Get-PivotGroups($Document, $Targets) {
        끝과 떨어져 있었으면(아래 합계 줄을 뺀 원본) 그 간격을 새 끝에서도 지킨다. 문서를 안 건드린다 #>
     $groups = @{}
     foreach ($p in @(Get-AllPivots $Document)) {
-        $old = Get-PivotSourceSheet $p.Source
+        # 원본을 모르는 피벗은 갈아 끼울 시트를 가리키는지도 모른다 — 손대기 전이라 거절로 낸다
+        try { $source = Get-PivotSourceText $p.Table $p.Sheet } catch { return "$($_.Exception.Message) — 손대지 않았다" }
+        $old = Get-PivotSourceSheet $source
         if ($null -eq $old) {
-            if ($Targets.Contains((Get-NamedSourceSheet $Document $p.Source))) {
-                return "피벗 「$($p.Table.Name)」($($p.Sheet))의 원본이 이름 「$($p.Source)」 이다 — 이 손은 범위로 건 원본만 다시 건다. " +
+            if ($Targets.Contains((Get-NamedSourceSheet $Document $source))) {
+                return "피벗 「$($p.Table.Name)」($($p.Sheet))의 원본이 이름 「$source」 이다 — 이 손은 범위로 건 원본만 다시 건다. " +
                        '사람이 원본을 범위로 바꾸거나 창에서 고친다'
             }
             continue
@@ -878,10 +1010,19 @@ function Get-PivotGroups($Document, $Targets) {
 }
 
 function Get-ErrorCells($Sheet) {
-    <# 시트의 수식 칸 가운데 오류 값인 칸의 자리(「행,열」)들 — 없으면 빈 모음 #>
-    $cells = $null
-    try { $cells = $Sheet.UsedRange.SpecialCells($XL_CELL_FORMULAS, $XL_ERRORS) } catch { return @() }   # 하나도 없으면 앱이 던진다
-    return @(foreach ($c in @($cells.Cells)) { "$($c.Row),$($c.Column)" })
+    <# 시트의 수식 칸 가운데 오류 값인 칸의 자리(「행,열」)들 — 없으면 빈 모음. 자료 범위(Get-SheetDataRange)의 값과 수식 글을 한 번씩 받아,
+       값이 오류(앱은 오류 값을 Int32 로 준다 — 수는 Double 이다)이고 수식 글이 「=」 로 서는 칸을 고른다 — 피벗 칸 · 상수 칸은 수식이 아니라,
+       새로 고친 피벗이 제 안에 낸 오류(계산 필드의 #DIV/0! 따위)는 안 센다. 끝 칸을 못 세거나 값을 못 받으면 던진다 — 「없다」로 읽으면 피벗이
+       새로 낸 오류를 되돌리는 가드가 눈을 감는다. 자료 범위는 끝 칸이 차 있어 빈 값은 앱이 안 준 것이다(Get-CellGrid -Required) #>
+    $range = Get-SheetDataRange $Sheet
+    if ($null -eq $range) { return @() }
+    $values = Get-CellGrid $range 'Value2' -Required
+    $formulas = Get-CellGrid $range 'Formula' -Required
+    return @(for ($r = 1; $r -le $values.GetLength(0); $r++) {
+        for ($c = 1; $c -le $values.GetLength(1); $c++) {
+            if ($values[$r, $c] -is [int] -and ([string]$formulas[$r, $c]).StartsWith('=')) { "$r,$c" }
+        }
+    })
 }
 
 function Get-Neighbours($Sheet) {
@@ -892,18 +1033,16 @@ function Get-Neighbours($Sheet) {
         $r = $pt.TableRange2
         @{ T = $r.Row; L = $r.Column; B = $r.Row + $r.Rows.Count - 1; R = $r.Column + $r.Columns.Count - 1 }
     })
-    $used = $Sheet.UsedRange
-    $formulas = Get-CellGrid $used 'Formula'
-    $rows, $cols, $top, $left = $used.Rows.Count, $used.Columns.Count, $used.Row, $used.Column
+    $range = Get-SheetDataRange $Sheet   # 끝 칸을 못 세면 던진다 — 떠 두지 못한 둘레는 되돌리기 가드가 못 본다(Get-PivotShots 가 거절로 낸다)
+    $formulas = if ($null -eq $range) { $null } else { Get-CellGrid $range 'Formula' }
+    $rows, $cols = $(if ($null -eq $formulas) { 0, 0 } else { $formulas.GetLength(0), $formulas.GetLength(1) })
     $cells = @{}
     $formats = @{}
     $edge = @{ Top = [int]::MaxValue; Left = [int]::MaxValue; Bottom = 0; Right = 0 }
-    for ($i = 1; $i -le $rows; $i++) {
-        for ($j = 1; $j -le $cols; $j++) {
-            $value = $formulas[$i, $j]
+    for ($row = 1; $row -le $rows; $row++) {
+        for ($col = 1; $col -le $cols; $col++) {
+            $value = $formulas[$row, $col]
             if ($null -eq $value -or [string]$value -eq '') { continue }
-            $row = $top + $i - 1
-            $col = $left + $j - 1
             $inside = $false
             foreach ($b in $boxes) { if ($row -ge $b.T -and $row -le $b.B -and $col -ge $b.L -and $col -le $b.R) { $inside = $true; break } }
             if ($inside) { continue }
@@ -1012,16 +1151,22 @@ function Undo-SheetsFrom($Document, $Done, $Groups, $Shots, [string]$SourceFullN
     } catch { return $false }
 }
 
-function Set-SheetsFromPlan($Document, $Targets, $Groups, $Progress) {
-    <# 계획(시트 대상 ``Targets`` · 피벗 묶음 ``Groups``)의 시트마다 내용을 갈아 끼우고 피벗 원본을 다시 걸어 새로 고친다. 피벗이 이웃
-       칸을 덮었거나 오류 칸을 새로 냈으면 옛 판으로 되돌리고 던진다. 무엇을 바꿨나 한 줄을 낸다 #>
-    $aside = New-AsidePrefix
-    $done = New-Object System.Collections.ArrayList
+function Get-PivotShots($Groups) {
+    <# 피벗 묶음(``Groups``)의 피벗이 놓인 시트마다 둘레를 떠 둔다(Get-Neighbours) — 떠 둔 판들, 못 뜨면 그 까닭(글자 — 손대기 전이라 거절로
+       낸다. 둘레를 모르면 피벗을 새로 고친 판을 가리지 못한다). 문서를 안 건드린다 #>
     $hosts = @{}
     foreach ($g in $Groups) { foreach ($pt in $g.Tables) { $hosts[[string]$pt.Parent.Name] = $pt.Parent } }
+    try { return , @(foreach ($h in $hosts.Values) { Get-Neighbours $h }) }
+    catch { return "피벗 둘레를 못 떠 뒀다 — $($_.Exception.Message) · 손대지 않았다" }
+}
+
+function Set-SheetsFromPlan($Document, $Targets, $Groups, $Shots, $Progress) {
+    <# 계획(시트 대상 ``Targets`` · 피벗 묶음 ``Groups`` · 떠 둔 피벗 둘레 ``Shots``)의 시트마다 내용을 갈아 끼우고 피벗 원본을 다시 걸어 새로
+       고친다. 피벗이 이웃 칸을 덮었거나 오류 칸을 새로 냈으면 옛 판으로 되돌리고 던진다. 무엇을 바꿨나 한 줄을 낸다 #>
+    $aside = New-AsidePrefix
+    $done = New-Object System.Collections.ArrayList
     $pivots = @($Groups | ForEach-Object { $_.Tables }).Count
     $source = [string]@($Targets.Values)[0].From.Parent.FullName   # 옮긴 수식이 이 파일을 가리키면 바깥 연결이 선다
-    $shots = @(foreach ($h in $hosts.Values) { Get-Neighbours $h })
     try {
         foreach ($t in $Targets.Values) {
             $Progress.window = $WINDOW_TOUCHED
@@ -1037,10 +1182,10 @@ function Set-SheetsFromPlan($Document, $Targets, $Groups, $Progress) {
         }
         $Progress.reached = "시트 $($done.Count) 개를 갈아 끼우고 피벗 $pivots 개의 원본을 다시 거는 중"
         Set-PivotSources $Document $Groups $false
-        $hit = Find-Collision $shots
+        $hit = Find-Collision $Shots
         if ($hit) { throw "$hit — 사람이 피벗 둘레를 비우거나 창에서 고친다" }
     } catch {
-        if ($Progress.window -eq $WINDOW_TOUCHED -and (Undo-SheetsFrom $Document $done $Groups $shots $source)) {
+        if ($Progress.window -eq $WINDOW_TOUCHED -and (Undo-SheetsFrom $Document $done $Groups $Shots $source)) {
             $Progress.window = $WINDOW_RESTORED
         }
         throw
@@ -1057,7 +1202,7 @@ function Set-SheetsFromPlan($Document, $Targets, $Groups, $Progress) {
 
 function Set-SheetsFromFile($Application, $Document, [string]$File, $Progress) {
     <# 새 통합 문서(``File``)의 시트마다 이름이 같은 시트의 내용을 갈아 끼운다 — 새 파일을 임시 사본으로 열어(Open-SourceCopy) 시트
-       대상 · 피벗 묶음을 짓고, 못 할 까닭이 없으면 갈아 끼운 뒤 사본을 닫는다. @{ Why(못 할 까닭 — 문서를 안 건드렸다); Where(무엇을
+       대상 · 피벗 묶음을 짓고 피벗 둘레를 떠 둔 뒤(Get-PivotShots), 못 할 까닭이 없으면 갈아 끼운 뒤 사본을 닫는다. @{ Why(못 할 까닭 — 문서를 안 건드렸다); Where(무엇을
        바꿨나 한 줄) } 가운데 하나를 낸다. 갈아 끼우다 멈추면 던진다(Set-SheetsFromPlan) #>
     $source = $null
     try {
@@ -1069,7 +1214,9 @@ function Set-SheetsFromFile($Application, $Document, [string]$File, $Progress) {
         # 시트가 그대로 서니 새 파일의 이름은 같은 이름의 시트를 가리킨다 — 글이 같으면 뜻도 같다(Own 거짓)
         $clash = Find-NameClash (New-NameTable $Document) @(Get-NameMeanings $source.Book $false) (Get-FileLabel 'sheets' $File)
         if ($clash) { return @{ Why = $clash } }
-        return @{ Where = (Set-SheetsFromPlan $Document $targets $groups $Progress) }
+        $shots = Get-PivotShots $groups
+        if ($shots -is [string]) { return @{ Why = $shots } }
+        return @{ Where = (Set-SheetsFromPlan $Document $targets $groups $shots $Progress) }
     } finally {
         Close-SourceCopy $source
     }
@@ -1148,8 +1295,23 @@ function Get-OpenRefusal([string]$Path, [string]$Kind) {
     $of = $PUT_BACK_APP[$ext]
     if (-not $of) { return "이 꼴($ext)은 입히지 못한다 — $(@($PUT_BACK_APP.Keys | Sort-Object) -join ' · ') 만" }
     if ($of -ne $Kind) { return "이 파일($ext)은 $of 문서다 — -App $of 로 준다" }
-    if (Test-EcmAgentFile -LiteralPath $Path -Root (Get-EcmDocsRoot)) { return $PUT_BACK_ECM_REFUSAL }
+    try { $ecmRoot = Get-EcmDocsRoot } catch { return $_.Exception.Message }   # 받는 자리를 모르면 문을 닫는다
+    if (Test-EcmAgentFile -LiteralPath $Path -Root $ecmRoot) { return $PUT_BACK_ECM_REFUSAL }
     return $null
+}
+
+function Open-WritableDocument {
+    <# 문서를 쓰기로 연다 — 입히는 손이 고쳐 저장할 문서다(워드는 최근 문서에 안 올린다 · 엑셀은 바깥 연결을 새로 고치지 않는다 · 파워포인트는
+       창 없이). 새로 연 것인가를 든 세션을 낸다(Open-OwnedDocument). 다른 쪽이 쥔 파일은 앱이 읽기 전용으로 여니 부르는 쪽이 ReadOnly 를
+       본다. 읽기 입구의 열기 실패 표지는 안 단다 #>
+    param($App, [ValidateSet('Word', 'Excel', 'PPT')][string]$Kind, [string]$LiteralPath)
+    $documents = Get-OpenDocuments -Application $App -Kind $Kind
+    $open = switch ($Kind) {
+        'Word'  { { $documents.Open($LiteralPath, $false, $false, $false) } }
+        'Excel' { { $documents.Open($LiteralPath, $XL_NO_LINK_UPDATE, $false) } }
+        'PPT'   { { $documents.Open($LiteralPath, $false, $false, $false) } }
+    }
+    return (Open-OwnedDocument -Kind $Kind -Collection $documents -Open $open)
 }
 
 function Select-PutBackTarget([string]$Path, [string]$Kind, [bool]$Open, [int]$WaitSeconds) {
@@ -1222,23 +1384,31 @@ function Invoke-PutBack($Application, $Document, $Ops, $Applied, $Already, $Prog
     if ($Ops.Replace.Count) {
         $plan = Find-Pieces (Get-Spots $Document) $Ops.Replace
         if ($plan -is [string]) { return $plan }
+        $why = Get-SharedSpotRefusal $plan
+        if ($why) { return $why }
     }
-    # 이미 든 것은 다른 거절보다 앞에 가린다 — 앞 부름이 들인 시트의 이름은 아래 이름 판정에 「다른 뜻」으로 걸린다
-    $inserted = if ($Ops.Insert.Count) { Find-InsertedFiles $Application $Document $Ops.Insert $Ops.After } else { [ordered]@{} }
-    $repeat = Get-AlreadyRefusal $plan $inserted
-    if ($repeat) { $Already.AddRange(@($repeat.Already)); return $repeat.Why }
-    if ($Ops.Insert.Count) { $why = Get-InsertPlace $Document $Ops.After; if ($why) { return $why } }
-    if ($Ops.Insert.Count -and $App -eq 'Excel') { $why = Get-InsertNameRefusal $Application $Document $Ops.Insert; if ($why) { return $why } }
-    foreach ($step in $plan) {
-        Set-Piece $step.Spot $step.Hit $step.New
-        [void]$Applied.Add(@{ op = 'replace'; where = $step.Spot.Where; old = $step.Old; new = $step.New })
+    # 넣을 파일은 한 판에 한 번 연다 — 이미 들었나 · 이름의 뜻 · 들일 서식 파일 판을 그 한 번에서 받는다
+    $reads = if ($Ops.Insert.Count) { Open-InsertSources $Application $Ops.Insert } else { [ordered]@{} }
+    try {
+        # 이미 든 것은 다른 거절보다 앞에 가린다 — 앞 부름이 들인 시트의 이름은 아래 이름 판정에 「다른 뜻」으로 걸린다
+        $inserted = if ($Ops.Insert.Count) { Find-InsertedFiles $Document $Ops.Insert $reads $Ops.After } else { [ordered]@{} }
+        $repeat = Get-AlreadyRefusal $plan $inserted
+        if ($repeat) { $Already.AddRange(@($repeat.Already)); return $repeat.Why }
+        if ($Ops.Insert.Count) { $why = Get-InsertPlace $Document $Ops.After; if ($why) { return $why } }
+        if ($Ops.Insert.Count -and $App -eq 'Excel') { $why = Get-InsertNameRefusal $Document $Ops.Insert $reads; if ($why) { return $why } }
+        foreach ($step in $plan) {
+            Set-Piece $step.Spot $step.Hit $step.New
+            [void]$Applied.Add(@{ op = 'replace'; where = $step.Spot.Where; old = $step.Old; new = $step.New })
+        }
+        $place = $Ops.After
+        foreach ($file in $Ops.Insert) {
+            $where = Add-FromFile $Application $Document $file $reads[$file] ([ref]$place)
+            [void]$Applied.Add(@{ op = 'insert'; where = $where; file = $file })
+        }
+        return ''
+    } finally {
+        Close-InsertSources $reads
     }
-    $place = $Ops.After
-    foreach ($file in $Ops.Insert) {
-        $where = Add-FromFile $Application $Document $file ([ref]$place)
-        [void]$Applied.Add(@{ op = 'insert'; where = $where; file = $file })
-    }
-    return ''
 }
 
 function Exit-Refused([string]$Why) {

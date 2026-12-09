@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import pathlib
 import sys
 
@@ -29,15 +28,10 @@ if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(EP_LOGIN_SCRIPTS))   # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
-try:
-    import ep_command
-    from ep_command import EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_STALE, EXIT_TOOL, Stop
-    import iams                                 # 바탕 — 문서 열쇠의 꼴(세션 앞 거름이 쓴다)
-    from approval_table import BOXES, CHANGES, ENDS, INDENT, NOT_YET, READS, STARTS
-except ImportError:                             # 형제 스킬 ep-login 이 곁에 없다 — 답의 꼴(JSON 하나 · 종료 1)은 지킨다
-    print(json.dumps({"error": "tool", "message": f"스킬 ep-login 이 이 스킬 곁에 없다: {EP_LOGIN_SCRIPTS} — 설치를 다시 돌린다"},
-                     ensure_ascii=False))
-    sys.exit(1)
+import ep_command
+from ep_command import EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_STALE, EXIT_TOOL, Stop
+import iams                                 # 바탕 — 문서 열쇠의 꼴(세션 앞 거름이 쓴다)
+from approval_table import BOXES, CHANGES, ENDS, INDENT, NOT_YET, READS, STARTS, UNMEASURED
 
 HAND = "iams"                               # 결재 앱 손의 모듈 이름 — 이 파일 곁
 # 명령 → 그 일을 하는 손의 모듈. 손 셋은 서로 · 입구를 안 부르고 바탕 iams 와 표 approval_table 만 읽는다
@@ -52,14 +46,14 @@ EXITS = ep_command.exit_legend((EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION, EXI
 def finger_map() -> str:
     """--help 의 지도 — 표 다섯에서 짓는다."""
     names = list(STARTS)
-    lines = ["지도 — 출발 하나 × 바꿀 것 아무 조합 × 끝 하나. 한 번 부름이 문서 한 건을 한 번 다룬다", "", "출발"]
+    lines = [ep_command.map_head("문서"), "", "출발"]
     lines += [f"  {k:<6} {s.takes + ' <문서>' if s.takes else '(인자 없음)':<14} {s.word} — {s.screen}" for k, s in STARTS.items()]
-    lines += ["", "바꿀 것 (● 꼭 든다 · ○ 받는다 · △ 받되 회사에서 안 쟀다 · — 없다)"]
-    lines += ep_command.change_lines(CHANGES, names, 16, "회사에서 안 쟀다 — 저장한 뒤 read 로 그대로 섰는지 본다")
+    lines += ["", ep_command.changes_head(UNMEASURED)]
+    lines += ep_command.change_lines(CHANGES, names, 16, f"{UNMEASURED} — 저장한 뒤 read 로 그대로 섰는지 본다")
     lines += ["", "끝 (상신 · 승인 · 반려는 없다 — 사람이 그 문서 창에서 누른다)"]
-    lines += [f"  {k:<8} 출발 {' · '.join(starts):<18} {word}" for k, (starts, word, _) in ENDS.items()]
+    lines += [f"  {k:<8} 출발 {' · '.join(e.starts):<18} {e.line}" for k, e in ENDS.items()]
     lines += ["", "읽기"] + [f"  {k:<6} {w}" for k, w in READS.items()]
-    lines += ["", "아직 없는 손가락 (인자를 주면 세션 전에 사람이 어디서 하나를 대며 종료 2 로 멈춘다)"]
+    lines += ["", ep_command.NOT_YET_HEAD]
     lines += ep_command.not_yet_lines(NOT_YET, CHANGES, 14)
     return "\n".join(lines)
 
@@ -75,14 +69,11 @@ def fingers(args) -> str:
     ep_command.refuse_not_yet(args, NOT_YET, CHANGES)
     start = ep_command.pick_start(args, STARTS)
     end = end_of(args)
-    starts, word, takes_changes = ENDS[end]
-    if start not in starts:
-        raise Stop(EXIT_ARGS, "args", f"「{STARTS[start].word}」에서는 {end}({word.split(' — ')[0]})를 못 한다. 다음: "
-                                      f"{' · '.join(STARTS[s].takes or s for s in starts)} 로 다시 부른다", stepped=True)
-    if not takes_changes and any(ep_command.given(args, c) for c in CHANGES.values()):
+    ep_command.refuse_end(STARTS, ENDS, start, end)
+    if not ENDS[end].changes and any(ep_command.given(args, c) for c in CHANGES.values()):
         raise Stop(EXIT_ARGS, "args", f"{end} 는 바꿀 것을 안 받는다. 다음: 고치려면 save --draft 로 부른다", stepped=True)
     ep_command.refuse_foreign(args, CHANGES, start, STARTS[start].word)
-    if end != "discard":
+    if ENDS[end].changes:
         ep_command.refuse_missing(args, CHANGES, start, STARTS[start].word)
     for c in ("approvers", "agree", "refs"):
         ep_command.people_of(getattr(args, c, None))    # 사람 파일의 꼴 — 틀렸으면 세션 전에 Stop(인자)
@@ -127,17 +118,22 @@ def parser() -> argparse.ArgumentParser:
     o.add_argument("--box", choices=list(BOXES), metavar="함",
                    help="그 줄이 온 함 — 창의 단추(결재 · 참조 의견 · 배포 · 임시저장 고치기)가 함에서 갈린다. 안 주면 결재하기 함에 있으면 결재 창 · 임시저장이면 고치는 창 · 그 밖은 보기 창")
     for name in ("preview", *ENDS):
-        a = sub.add_parser(name, help="지을 꼴 미리 보기 · key(저장하지 않는다)" if name == "preview" else f"⚠ {ENDS[name][1]}")
-        changing = name == "preview" or ENDS[name][2]
+        a = sub.add_parser(name, help="지을 꼴 미리 보기 · key(저장하지 않는다)" if name == "preview" else f"⚠ {ENDS[name].line}")
+        changing = name == "preview" or ENDS[name].changes
         ep_command.add_table_args(a, STARTS, CHANGES if changing else None, NOT_YET if changing else None, metavar="문서")
         if name != "preview":
-            a.add_argument("--confirm", required=True, metavar="key", help=ENDS[name][1].split("열쇠: ")[-1])
+            a.add_argument("--confirm", required=True, metavar="key", help=ENDS[name].key)
     return p
 
 
+def start_of(args) -> str | None:
+    """세션 앞 거름 — 쓰기 명령(preview · 끝)은 ``fingers`` 를 지나 그 출발을 내고, 읽기 명령은 None."""
+    return fingers(args) if args.command in ("preview", *ENDS) else None
+
+
 def work(args, app) -> dict:
-    """명령 하나 — 세션 앞 거름(쓰기 명령은 ``fingers``)을 지난 뒤 세션을 쥐고 그 명령의 손을 돈다. 바꾸는 명령은 늘 받는 손부터 한 번."""
-    start = fingers(args) if args.command in ("preview", *ENDS) else None
+    """명령 하나 — 세션 앞 거름(``start_of``)을 지난 뒤 세션을 쥐고 그 명령의 손을 돈다. 바꾸는 명령은 늘 받는 손부터 한 번."""
+    start = start_of(args)
     hand = ep_command.load(HANDS[args.command], HERE)
     return ep_command.guarded_session(args, {}, lambda a, f: hand.run(app.App(f), a, start), (app.SessionExpired, app.SessionMissing), MUTATING)
 

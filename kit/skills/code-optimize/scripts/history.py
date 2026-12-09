@@ -1,8 +1,7 @@
 """주석과 단위 글에 선 이력 줄(날짜 · 이슈 번호 · 결정 번호 · 커밋 해시 · 「옛」 꼴)을 센다.
 
 자는 「주석 · 다시 쓰는 글은 지금 상태만 든다 — 경위는 커밋 · 결정 기록이 든다」 이다.
-줄(탭으로 가른 칸): ``HIST`` 자리 · 갈래(``주석`` · ``글`` · ``출처``) · 걸린 꼴들 · 줄 글 / ``FILE`` 파일 · 갈래 · 줄 수
-(많은 차례) / 끝에 ``SUMMARY`` (꼴마다 수 · 줄 수와 갈래마다의 수 · 파일 수).
+줄 — 갈래마다의 뜻과 칸은 ``COLS`` 가 든다(훑기가 ``COLS`` 줄로 찍는다).
 대상: 주석은 대상 코드 파일의 주석 · 머리 글. 글은 코드가 든 단위의 글(스킬 묶음이면 ``SKILL.md`` · ``references/*.md``, 아니면 단위 안의
 ``*.md``) — 펜스 코드 블록 안은 안 본다. 빌린 판을 대는 글(``SOURCES.md``)의 줄은 갈래를 ``출처`` 로 단다 — 빌린 판을 커밋 해시로 대는
 것은 시키는 꼴이라 이력과 갈라 읽는다.
@@ -16,6 +15,12 @@ from collections import Counter
 from control import Control, no_rows, row_with
 from source_text import comment_lines
 from sweep_base import Field
+
+COLS = {   # 이 손가락이 내는 줄의 갈래 → 뜻과 칸 — 훑기가 COLS 줄로 찍는다
+    "HIST": "자리 · 갈래(주석 · 글 · 출처) · 걸린 꼴들 · 줄 글",
+    "FILE": "파일 · 갈래 · 줄 수 — 많은 차례로",
+    "SUMMARY": "꼴마다 수 · 줄 수와 갈래마다의 수 · 파일 수",
+}
 
 READS = ("py", "js", "sh", "ps1")
 ASIDE = ("FILE", "SUMMARY")   # 셈 줄 — 축 머리는 ``HIST`` 만 센다

@@ -4,9 +4,7 @@
 
     import mrs
     app = mrs.App(<세션 파일>)          # 스킬 ep-login 의 받는 손이 남긴 사내 세션(쿠키) 파일
-    app.me() · app.rooms() · app.hierarchy() · app.between(first, last) · app.mine() · app.directory()
-    app.validate(room_ids, start, end, reservation_id=None)
-    app.create(body) · app.update(rid, body) · app.delete(rid)      # ⚠ 바꾼다 — 부르는 쪽이 사람의 확인을 받은 뒤에만
+    app.<앱 자리>(…)                    # 앱 자리 하나에 메서드 하나 — 바꾸는 것(⚠)은 부르는 쪽이 사람의 확인을 받은 뒤에만
 
 내는 것 — 앱의 JSON 그대로(dict · list). 시각은 앱이 UTC ISO(``…Z``)로 내고, 받을 때는 오프셋이 붙은 ISO 를 받는다.
 예외 — ``SessionExpired``(사내 세션이 끊겼다 · 출입증을 못 받았다 — 받는 손을 다시 부를 자리) · ``SessionMissing``(세션 파일이

@@ -16,8 +16,8 @@
     연다(고르신 것을 읽는 쪽은 그 판이 `window_door.read_choices` 로 함수로 부른다)
     --presses · --watch — 곁의 `presses.py` 가 든다(그 머리말). 열린 보고 창이 없으면 아무것도 안 연다
 
-표시는 창(file://)의 localStorage 에 있다(`assets/report.js`). 로그인 Edge(스킬 ep-login 이 연 디버깅 포트 — `EDGE_DEBUG_PORT`
-기본 9222)의 file: 탭 하나에서 읽고, 열린 file: 탭이 없으면 가장 늦은 보고 창을 뒤 탭으로 잠깐 열어 읽고 닫는다. 옮긴 표시에는 남긴 때를
+표시는 창(file://)의 localStorage 에 있다(`assets/report.js`). 로그인 Edge(스킬 ep-login 이 연 디버깅 포트 — `EDGE_DEBUG_PORT`,
+없으면 그 스킬의 `places.json` 의 `edge_port`)의 file: 탭 하나에서 읽고, 열린 file: 탭이 없으면 가장 늦은 보고 창을 뒤 탭으로 잠깐 열어 읽고 닫는다. 옮긴 표시에는 남긴 때를
 적어 두어 다시 옮기지 않고, 그 절에 이미 든 메일 번호도 더하지 않는다. 부르는 곳은 이 PC 의 디버깅 포트뿐이다 — 메일함에 닿지 않는다.
 
 내는 것 — 표준 출력의 끝 줄이 더한 수 · 이미 든 수 · 고친 보고 글을 말하고, 거둘 수 없었으면 「다음: …」이 뒤에 선다. 그 앞 줄들이
@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 손가락들 — `-I` 로 돌아도 싣는다
 import brief_const as C  # noqa: E402
 import cli  # noqa: E402
-from brief_files import kept_briefs, made_of  # noqa: E402
+from brief_files import WINDOW_SUFFIX, kept_briefs, made_of  # noqa: E402
 from brief_inline import UNID  # noqa: E402
 from brief_sections import DONE_SECTION, REOPEN_SECTION, fold, section_keys  # noqa: E402
 import clock as T  # noqa: E402
@@ -55,7 +55,7 @@ from report_reads import report_lines  # noqa: E402
 
 LINE = "- {title} — {when}보고 창에서 끝났다고 표시하셨습니다 [근거 메일](mail:{unid})"
 REOPEN_LINE = "- {title} — {when}보고 창에서 끝나지 않았다고 표시하셨습니다 [근거 메일](mail:{unid})"
-MARKS = (C.MARK_DONE, C.MARK_OPEN, C.MARK_LATER, C.MARK_QUIET, C.MARK_CLEAR)    # 표시의 값 — 창이 적는 것. 옛 표시는 done(참 · 거짓)만 든다
+MARKS = (C.MARK_DONE, C.MARK_OPEN, C.MARK_LATER, C.MARK_QUIET, C.MARK_CLEAR)    # 표시의 값 — 창이 적는 것
 
 NO_BRIEF = "거둘 자리가 없다 — {folder} 에 보고 글(brief-….md)이 없다. 창이 선 적이 없으니 표시도 없다"
 NOTHING_NEW = "거둘 표시가 없다 — 창에서 새로 누르신 것이 없다(남긴 표시 {n}건) · 보고 글 {latest}"
@@ -64,18 +64,18 @@ BRIEF_UNWRITTEN = "표시를 못 남겼다 — 보고 글을 못 썼다({latest}
 PREFS_UNWRITTEN = ("표시를 못 남겼다 — 보고 맞춤 파일을 못 썼다({path}: {exc}). 표시는 창에 그대로 있다. 다음: 그 폴더에 "
                    "쓸 수 있는지 보고 다시 부른다")
 UNSTAMPED = "경고: 보고 글 · 맞춤 파일에는 남겼지만 창에 「남겼다」를 못 적었다({exc}) — 다음 판이 보고 글에 든 번호를 보고 다시 더하지 않는다"
-EDGE_LOST = ("표시를 못 거뒀다 — 로그인 Edge 와 주고받다 멈췄다({exc}). 누르신 표시는 그 Edge 에 남아 다음에 거둔다. "
-             "다음: 대화에서 끝났다고 하신 일만 보고 글에 더하고 이어 간다")
+# Edge 에 못 닿은 끝의 다음 걸음 — 부르는 쪽이 둘이라(보고를 짓는 실행 · 「끝났어」를 받은 대화) 둘 다 댄다. 보고 글 자리는 거두려던 그 글이다
+NO_EDGE_NEXT = ("다음: 보고를 짓는 중이면 이 줄을 「이 보고가 본 데」의 못 본 것에 적고 잇는다(「끝났음」 표시가 이 보고에 안 닿았다) · "
+                "대화면 말씀하신 일만 보고 글 {latest} 에 더하고 잇는다")
+EDGE_LOST = "표시를 못 거뒀다 — 로그인 Edge 와 주고받다 멈췄다({exc}). 누르신 표시는 그 Edge 에 남아 다음에 거둔다. " + NO_EDGE_NEXT
 PREFS_UNREAD = "표시를 못 거뒀다 — 보고 맞춤 파일을 못 읽었다({path}: {exc}). 표시는 창에 그대로 있다. 다음: 그 파일을 확인하고 다시 부른다"
 BACK_UNWRITTEN = "경고: 돌아온 것을 보고 맞춤 파일에 못 적었다({exc}) — 다음 보고도 돌아온 것으로 다시 댄다"
 
 # ── 표시 → 보고 글의 줄 ──────────────────────────────────────────────────────
 
 def mark_of(value: dict) -> str:
-    """표시가 무엇을 누르신 것인가 — `mark`, 옛 표시는 done 이 거짓이면 open · 그 밖은 done. 꼴이 아니면 ""."""
+    """표시가 무엇을 누르신 것인가 — `mark`. 꼴이 아니면 ""."""
     mark = value.get("mark")
-    if mark is None:
-        return C.MARK_OPEN if value.get("done") is False else C.MARK_DONE
     return mark if mark in MARKS else ""
 
 
@@ -190,15 +190,15 @@ def latest_brief(folder: pathlib.Path) -> pathlib.Path:
     return briefs[-1]
 
 
-def no_edge(port: int, exc: Exception) -> tuple[int, str]:
-    """로그인 Edge 에 못 닿은 끝 — 종료 3 과 그 말."""
+def no_edge(port: int, exc: Exception, latest: pathlib.Path) -> tuple[int, str]:
+    """로그인 Edge 에 못 닿은 끝 — 종료 3 과 그 말(`latest` 는 거두려던 보고 글)."""
     return EXIT_NO_EDGE, (f"표시를 못 거뒀다 — 로그인 Edge({C.EDGE_HOST}:{port})에 못 닿았다({exc}). 누르신 표시는 그 Edge 에 남아 다음에 "
-                          "거둔다. 다음: 대화에서 끝났다고 하신 일만 보고 글에 더하고 이어 간다")
+                          "거둔다. " + NO_EDGE_NEXT.format(latest=latest))
 
 
 def window_of(latest: pathlib.Path) -> pathlib.Path:
     """표시를 읽을 창 — 보고 글 곁의 창 파일, 없으면 보고 글(열린 file: 탭이 없을 때 뒤 탭으로 열 자리)."""
-    page_file = latest.with_suffix(".html")
+    page_file = latest.with_suffix(WINDOW_SUFFIX)
     return page_file if page_file.is_file() else latest
 
 
@@ -269,9 +269,9 @@ def collect(folder: pathlib.Path, prefs: P.Prefs) -> tuple[int, str]:
     except cli.Stop as stop:
         return stop.code, stop.line
     except E.NoEdge as exc:
-        return no_edge(E.port(), exc)
+        return no_edge(E.port(), exc, latest)
     except E.EdgeGone as exc:
-        return EXIT_NO_EDGE, EDGE_LOST.format(exc=exc)
+        return EXIT_NO_EDGE, EDGE_LOST.format(exc=exc, latest=latest)
 
 
 def due_back(folder: pathlib.Path, prefs: P.Prefs) -> tuple[list[str], list[str], list[str]]:

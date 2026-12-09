@@ -19,8 +19,6 @@ start 는 None. 답은 dict(JSON 하나로 찍힌다). 멈출 때는 ``ep_comman
 
 from __future__ import annotations
 
-import re
-import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 
 import ep_command
@@ -38,22 +36,19 @@ CANCEL = "CANCEL"                  # DS_HEADER 의 REQUEST_TYPE — 앞서 낸 �
 CANCEL_JOB = "NH64"                # 취소 업무(JOBS 의 「연차휴가 취소」) — 머리 칸이 빠져도 취소로 가린다
 PART = {"시작": "오전", "종료": "오후"}   # 시간 휴가가 하루의 앞(출근부터) · 뒤(퇴근까지) 가운데 어디인가
 DAY_HOURS = 8                      # 하루 근무 시간 — 근태 자료의 WORKDAY_COUNT2(쉬는 시간) 가 이보다 짧은 하루짜리는 종일이 아니다
-XML_DECL = re.compile(r"^\s*<\?xml[^>]*\?>")   # XML 선언 — 글자로 읽을 때 뗀다(선언의 인코딩은 바이트일 때만 뜻이 있다)
 LOOK_MONTHS = iams.BOX_MONTHS      # 올린 때로 거슬러 보는 기간 — 앱이 한 번에 묻는 가장 긴 기간
 
 
 def asked(app, name: str, lo: date, hi: date) -> list[dict]:
     """함 하나의 HR(노무) 근태 결재 줄 — 앱이 시스템으로 거르고, 업무로 한 번 더 거른다(앱이 안 걸러도 같은 답)."""
     one = {**table.BOXES[name], "legacy": HR}
-    rows = app.tx(one["path"], {"paramMap": iams.box_query(one, (lo, hi), None)}).get("DS_RESULT") or []
-    return [r for r in rows if r.get("LEGACY_JOB_ID") in JOBS and iams.key_of(r)]
+    return [r for r in iams.box_rows(app, one, (lo, hi)) if r.get("LEGACY_JOB_ID") in JOBS and iams.key_of(r)]
 
 
 def sets(contents: str) -> dict[str, list[dict]]:
     """XML 자료 → {묶음 이름: [줄마다 {칸: 값}]}. 깨졌으면 빈 사전."""
-    try:
-        root = ET.fromstring(XML_DECL.sub("", contents or "", count=1))
-    except (ET.ParseError, ValueError):
+    root = iams.xml_root(contents)
+    if root is None:
         return {}
     return {group.tag: [{cell.tag: (cell.text or "").strip() for cell in row} for row in group] for group in root}
 

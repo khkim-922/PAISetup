@@ -1,6 +1,6 @@
 """전자전표 스킬의 얇은 명령 — 곁의 손(``eacc.py``)으로 전자전표 모니터링에서 전표를 찾고, 한 건의 결재 흐름 · 첨부를 보고, 첨부를 받는다.
 
-부르는 꼴 · 인자 · 종료 값은 ``--help`` 가 낸다. 짜임 — ``main`` 이 세션 바퀴(``ep_session.session_first``) 안에서 명령의 손(``HANDS``)에
+부르는 꼴 · 인자 · 종료 값은 ``--help`` 가 낸다. 짜임 — ``main`` 이 세션 전 거름(``GUARDS``)의 값을 세션 한 판(``ep_command.guarded_session``) 안에서 명령의 손(``HANDS``)에
 넘긴다. ``find`` 는 목록 한 쪽을 줄로 고르고(``row_of``), ``show`` 는 전표번호 하나의 줄 · 결재 라인(``approvals``) · 첨부를 모으고, ``save``
 는 첨부를 받아 폴더에 쓴다(``save_files``). 앱에 아무것도 쓰지 않는다 — PC 에 남는 것은 ``save`` 가 받은 파일뿐이다.
 """
@@ -14,9 +14,9 @@ import re
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
+MAIL_SCRIPTS = HERE.parents[1] / "company-mail" / "scripts"   # 형제 스킬 — 첨부를 파일로 남기는 손(``attachments``)이 산다
 sys.path.insert(0, str(HERE.parents[1] / "ep-login" / "scripts"))   # 형제 스킬 — ``-I`` 로 돌면 어느 폴더도 sys.path 에 없다
 import ep_command  # noqa: E402
-import ep_session  # noqa: E402
 from ep_command import EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_TOOL, Stop  # noqa: E402
 
 BILL = re.compile(r"\d{10}")                  # 전표번호의 꼴 — SAP 전표번호(BKPF.BELNR) 열 자리
@@ -52,7 +52,6 @@ APPROVAL_ROW = re.compile(r"<tr>\s*<td[^>]*>([^<]*결재라인[^<]*)</td>(.*?)</
 CELL = re.compile(r"<td[^>]*>(.*?)</td>", re.S)
 APPROVAL_KEYS = ("line", "state", "name", "dept", "role", "at", "empno")   # 결재 라인 한 줄의 칸 — 화면의 열 차례
 NEXT_FIND = "다음: 한 건의 결재 흐름 · 첨부는 show <전표번호> · 더 보려면 --page {}"
-UNNAMED = "첨부"                               # 경로 글자를 걷고 나니 빈 첨부 이름의 자리
 NEXT_SHOW = "다음: 첨부를 읽으려면 save <전표번호> --out <폴더> 로 받아 그 파일을 연다"
 
 
@@ -153,9 +152,9 @@ def conditions_of(args, eacc) -> dict:
     return out
 
 
-def do_find(args, app) -> dict:
-    """목록 한 쪽 — 화면 상세 검색의 칸을 아무 조합으로."""
-    got = app.monitoring(args.conditions, args.page, MOST)
+def do_find(args, app, conditions: dict) -> dict:
+    """목록 한 쪽 — 화면 상세 검색의 칸(``conditions`` — 거름 ``conditions_of`` 가 지었다)을 아무 조합으로."""
+    got = app.monitoring(conditions, args.page, MOST)
     out = {"count": got.get("records"), "page": got.get("page"), "pages": got.get("total"),
            "rows": [row_of(r) for r in got.get("rows") or []]}
     if (got.get("total") or 0) > args.page:
@@ -163,47 +162,39 @@ def do_find(args, app) -> dict:
     return out
 
 
-def do_show(args, app) -> dict:
-    """전표 한 건 — 목록 줄 · 결재 라인 · 첨부 이름."""
-    raw = one(app, args.bill)
-    return {"bill": row_of(raw), "approvals": approvals(app.detail(raw["APPNO"])), "files": [f["name"] for f in files_of(app, args.bill)],
+def do_show(args, app, bill: str) -> dict:
+    """전표 한 건(``bill`` — 거름 ``bill_of`` 가 가린 번호) — 목록 줄 · 결재 라인 · 첨부 이름."""
+    raw = one(app, bill)
+    return {"bill": row_of(raw), "approvals": approvals(app.detail(raw["APPNO"])), "files": [f["name"] for f in files_of(app, bill)],
             "next": NEXT_SHOW}
 
 
-def file_path(folder: pathlib.Path, name: str, taken: set) -> pathlib.Path:
-    """첨부 하나를 쓸 자리 — 이름의 경로 글자는 걷고, 빈 이름은 ``UNNAMED``, 이 판에 이미 쓴 이름 · 폴더에 있던 파일과 겹치면 「(2)」 를
-    붙인다 — 안 그러면 같은 이름의 첨부가 둘일 때 뒤가 앞을 덮어 하나를 잃는다."""
-    clean = re.sub(r'[\\/:*?"<>|]', "_", name).strip().strip(".") or UNNAMED
-    stem, dot, ext = clean.rpartition(".") if "." in clean else (clean, "", "")
-    path, n = folder / clean, 1
-    while path.name.lower() in taken or path.exists():
-        n += 1
-        path = folder / (f"{stem} ({n}){dot}{ext}")
-    taken.add(path.name.lower())
-    return path
-
-
 def save_files(app, files: list, folder: pathlib.Path) -> list:
-    """첨부를 받아 폴더에 쓴다 — 쓴 파일의 절대 경로들(``file_path`` 가 겹치지 않는 자리를 고른다)."""
+    """첨부를 받아 폴더에 쓴다 — 한 건마다 ``{"path": 절대 경로}``, DRM 으로 감긴 파일이면 ``note`` 가 읽는 길을 이른다(company-mail 의
+    ``attachments.keep``). 저장 이름은 같은 곳의 ``attachments.file_names`` 가 가른다: 같은 이름이 둘이거나 그 폴더에 있던 파일과 겹치면 번호를
+    앞에 붙여 하나도 안 덮는다."""
+    attachments = ep_command.load("attachments", MAIL_SCRIPTS)
     folder.mkdir(parents=True, exist_ok=True)
-    written, taken = [], set()
-    for f in files:
-        path = file_path(folder, f["name"], taken)
-        path.write_bytes(app.file(f["key"], f["name"]))
-        written.append(str(path.resolve()))
-    return written
+    names = attachments.file_names({no: f["name"] for no, f in enumerate(files, 1)}, reserved=tuple(p.name for p in folder.iterdir()))
+    rows = []
+    for no, f in enumerate(files, 1):
+        path, note = attachments.keep(folder, names[no], f["name"], app.file(f["key"], f["name"]))
+        rows.append({"path": str(path.resolve()), **({"note": note} if note else {})})
+    return rows
 
 
-def do_save(args, app) -> dict:
-    """전표 한 건의 첨부를 다 받는다 — 전자전표에 없는 전표는 ``one`` 이 멈춘다."""
-    one(app, args.bill)
-    files = files_of(app, args.bill)
+def do_save(args, app, bill: str) -> dict:
+    """전표 한 건(``bill`` — 거름 ``bill_of`` 가 가린 번호)의 첨부를 다 받는다 — 전자전표에 없는 전표는 ``one`` 이 멈춘다."""
+    one(app, bill)
+    files = files_of(app, bill)
     if not files:
-        return {"bill": args.bill, "saved": [], "note": "이 전표에는 첨부가 없다"}
-    return {"bill": args.bill, "saved": save_files(app, files, pathlib.Path(args.out).expanduser())}
+        return {"bill": bill, "saved": [], "note": "이 전표에는 첨부가 없다"}
+    return {"bill": bill, "saved": save_files(app, files, pathlib.Path(args.out).expanduser())}
 
 
 HANDS = {"find": do_find, "show": do_show, "save": do_save}
+# 세션 전 거름 — 손이 받을 값(찾을 칸 · 전표번호)을 인자에서 짓는다. 틀린 인자가 「로그인하라」 로 답하지 않게 세션보다 먼저다
+GUARDS = {"find": conditions_of, "show": lambda args, eacc: bill_of(args.bill), "save": lambda args, eacc: bill_of(args.bill)}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -234,14 +225,8 @@ def main() -> int:
     ep_command.utf8_out()
     args = parser().parse_args()
 
-    def work(eacc) -> dict:
-        if args.command == "find":
-            args.conditions = conditions_of(args, eacc)
-        else:
-            args.bill = bill_of(args.bill)
-        return ep_session.session_first(lambda f: HANDS[args.command](args, eacc.App(f)), expired=(eacc.SessionExpired, eacc.SessionMissing))
-
-    return ep_command.finish(work, "eacc", HERE)
+    return ep_command.finish(lambda eacc: ep_command.guarded_session(
+        args, GUARDS, lambda a, f, held: HANDS[a.command](a, eacc.App(f), held), (eacc.SessionExpired, eacc.SessionMissing), (), eacc), "eacc", HERE)
 
 
 if __name__ == "__main__":

@@ -6,10 +6,12 @@
 # ── 남긴 글자의 자리 · 꼴 — 남기고 찾는 규칙은 office-keep.ps1 이 든다 ──────────────────────
 # .md 다 — Fasoo 는 .txt · .csv 는 감싸고 .md · .json 은 평문으로 둔다
 $KEPT_TEXT_DIR_ENV = 'DRM_READ_TEXT_DIR'
-$KEPT_SPLIT = "`n---`n"                # 남긴 파일에서 머리와 글자를 가르는 줄
-$KEPT_TEXT_EXT = '.md'
+# 설치기가 심는 사용자 데이터 뿌리와 그 아래 이 스킬의 폴더 — 규칙의 원본은 스킬 ep-login 의 scripts/data_root.py 다
+$DATA_ROOT_ENV = 'PAISETUP_DATA_ROOT'
+$KEPT_TEXT_DATA_ROOT_DIR = 'drm-office-read'
 $KEPT_PRINT_CHARS = 12                 # 지문 — SHA-256 의 앞 몇 자
-# 남긴 글의 꼴의 판($KEPT_TEXT_FORMAT)은 바탕(office-base.ps1)이 answer.json 의 text_format 에서 싣는다 — 문서함 손과 함께 쓴다
+# 남긴 글의 꼴의 판($KEPT_TEXT_FORMAT) · 글 파일의 확장자($KEPT_TEXT_EXT) · 머리와 글자를 가르는 줄($KEPT_SPLIT)은 바탕(office-base.ps1)이
+# answer.json 에서 싣는다 — 문서함 손과 함께 쓴다
 
 # ── 문서 자리 — 남긴 글자 곁의 폴더 「파일 이름.지문」에 구조 한 장 · 고른 글 · 평문 파일 · 그림을 둔다 ──────────────────
 # 재료 이름의 머리 — 구조 한 장 「outline.md」 · 고른 글 「read.<고름>.md」. 온 판 글은 폴더 곁의 「파일 이름.지문.md」 그대로다. 무엇이
@@ -17,9 +19,9 @@ $KEPT_PRINT_CHARS = 12                 # 지문 — SHA-256 의 앞 몇 자
 $PLACE_OUTLINE = 'outline'
 $PLACE_READ = 'read'
 # 평문 파일 「plain.<고름>.<평문 확장자>」 — 같은 고름의 벗긴 파일이라 읽을 글의 부름 · 벗기기(-Plain)가 같은 이름에 놓는다. 벗기기는 그
-# 부름의 목차 글 「plain.<고름>.md」 도 곁에 둔다. 쪽 고름이면 쪽마다 「.p<쪽>」 꼬리가 확장자 앞에 붙는다
+# 부름의 목차 글 「plain.<고름>.md」 도 곁에 둔다. 쪽 고름이면 쪽마다 「.p<쪽>」 꼬리($PLAIN_PAGE_TAG — 바탕이 answer.json 에서 싣는다)가
+# 확장자 앞에 붙는다
 $PLACE_PLAIN = 'plain'
-$PLAIN_PAGE_TAG = '.p{0}'
 # 고름 열쇠 — 고름이 없는 부름의 낱말 · 파일 이름에 싣는 고름 글의 한도 · 뒤에 붙이는 고름 글 지문(SHA-256)의 앞 몇 자. 지문이 고름
 # 글 그대로를 재므로, 파일 이름에 못 드는 글자를 바꿔 적거나 잘라도 다른 고름이 같은 이름으로 서지 않는다
 $PICK_KEY_ALL = 'all'
@@ -48,6 +50,8 @@ $SHRINK_LOST = '그림 {0} 장의 줄이기가 졌다 — 원본 치수 그대�
 $ECM_DOCS_ROOT_ENV = 'ECM_DOCS_ROOT'
 $ECM_PLACES = Join-Path $PSScriptRoot 'places.json'
 $ECM_PLACES_KEY = 'ecm_docs_root'
+$ECM_PLACES_BROKEN = ('문서함(ECM) 받는 자리를 못 읽었다 — 이 스킬의 값 파일 {0} 이 깨졌다({1}). 받은 파일인지 모르니 열지 않는다. ' +
+                      '다음: 설치를 다시 돌린다')
 $ECM_REFUSAL = ('문서함(ECM) 에이전트가 받은 파일이다 — 이 스킬은 문서의 보안등급을 몰라 열지 않는다. 다음: 스킬 company-ecm 의 ' +
                 'read <문서 열쇠> 로 받는다(기밀 · 핵심기술이면 그 손이 사람에게 묻게 멈추고, 표 · 그림을 뜰 길은 그 손의 답이 든다)')
 
@@ -72,6 +76,8 @@ $PUT_BACK_FILE_WORD = [ordered]@{ 'insert' = @('넣을', '넣는다'); 'rebuild'
 $PIECE_SPACE = '[ \t 　]+'         # 조각 안의 빈칸 한 무리 — 화면에 보이는 빈칸의 수 · 꼴이 달라도 맞춘다(줄은 안 건넌다)
 $PIECE_LINE_BREAK = '[\r\n\v]'      # 조각은 한 문단 · 한 칸 안이다 — 줄바꿈이 든 조각은 받지 않는다
 $WORD_FIND_MAX = 255                # 워드 찾기가 받는 글자 수 — 조각이 길면 워드가 못 찾는다
+# 엑셀 칸 · 파워포인트 글 상자 하나에 조각 둘 — {0} · {1} 조각, {2} 자리
+$PIECES_SHARE_SPOT = '조각 「{0}」 와 「{1}」 가 한 자리({2})에 든다 — 한 칸 · 한 글 상자에는 한 부름에 조각 하나씩 준다(앞 조각을 입힌 뒤 다시 부른다)'
 # 문서함(ECM) 에이전트가 받은 파일을 -Open 으로 주면 — 그 파일은 잠금 · 올리기를 company-ecm 이 든다
 $PUT_BACK_ECM_REFUSAL = ('문서함(ECM) 에이전트가 받은 파일이다 — 이 손이 직접 열어 고치면 잠금 · 올리기 · 등급 문을 비켜 간다. ' +
                          '다음: 스킬 company-ecm 의 edit · change 로 고쳐 올린다')
@@ -87,8 +93,6 @@ $XL_PART = 2                       # 엑셀 찾기 — 칸 글의 일부
 $XL_LINK_EXCEL = 1                 # 엑셀 연결 갈래 — 통합 문서
 $XL_NO_LINK_UPDATE = 0             # 엑셀 열기 — 바깥 연결을 새로 고치지 않는다
 $XL_DATABASE = 1                   # 피벗 캐시 갈래 — 워크시트 범위
-$XL_CELL_FORMULAS = -4123          # SpecialCells — 수식 칸
-$XL_ERRORS = 16                    # SpecialCells — 그 가운데 오류 값
 $XL_SHEET_HIDDEN = 0               # 비켜 둔 옛 시트는 창에 안 보이게
 $OLD_SHEET = '~put-old-'           # 걷을 옛 시트가 비켜 서는 이름 — 새 파일의 시트 이름과 안 부딪친다
 $RUN_MARK_LENGTH = 6               # 비킨 이름에 붙이는 판 표의 길이 — 시트 이름 한도(31 자) 안에 든다
@@ -165,8 +169,8 @@ $PPT_NOTES_TAG = '[노트]'
 # 표 칸을 읽다 진 자리 — 그 위 행까지만 글에 들고 표는 글 밖에 센다. {0} 행 · {1} 열 · {2} 앱의 까닭
 $PPT_CELL_NULL = '파워포인트가 표 · 칸 글을 빈 값으로 줬다'
 $PPT_TABLE_CUT ='(표를 끝까지 못 읽었다 — {0} 행 {1} 열에서 졌다: {2}. 그 위 행까지만 실었다 — 나머지는 capture_slides.ps1 로 그 장을 본다)'
-# 읽기 손이 던지는 말 — 고른 쪽 · 장이 범위 밖({0} 단위 낱말 · {1} 범위 밖 번호 · {2} 수) · 고른 시트가 없다({0} 없는 이름 · {1} 있는 이름)
 $PROTECTED_VIEWS_UNSEEN = '보호된 보기 창 — 못 셌다'   # 남은 사람 문서의 이름들에 다는 줄(Get-PersonDocumentNames)
+# 읽기 손이 던지는 말 — 고른 쪽 · 장이 범위 밖({0} 단위 낱말 · {1} 범위 밖 번호 · {2} 수) · 고른 시트가 없다({0} 없는 이름 · {1} 있는 이름)
 $PICK_OUTSIDE = '그런 {0}이 없다: {1} — {0}은 1 ~ {2}'
 $XL_NO_SUCH_SHEET = '그런 시트가 없다: {0} — 있는 시트: {1}'
 # 시트 안 범위 고름(-Range)의 말 — {0} 준 고름 하나 · {1} 그 시트의 자료 범위(목차의 범위)
@@ -250,6 +254,9 @@ $JOB_CREATE_FAILED = 'Job 을 못 만들었다 — 끊기면 띄운 오피스가
 $JOB_KILL_FAILED = 'Job 에 끝내기 규칙을 못 걸었다 — 끊기면 띄운 오피스가 남을 수 있다'
 # 남긴 그림의 꼴 — 줄인 WebP 만 남긴 것으로 친다(PNG 로 남은 그림은 줄이기가 졌다 — 다시 떠서 한 번 더 줄여 본다)
 $KEPT_SHOT_EXT = '.webp'
+# 남기지 않는 판에 그림을 놓을 임시 자리의 하위 폴더 — 쪽 · 표 · 엑셀 그림(capture_pages) · 덱의 장(capture_slides)
+$SHOT_TEMP_PAGES = 'drm-pages'
+$SHOT_TEMP_SLIDES = 'drm-slides'
 # 띄우기 앞뒤의 새 프로세스가 여럿인데 앱의 창 손잡이를 못 물어 어느 것이 이 판의 것인지 못 가렸을 때의 경고 — {0} 은 앱 이름
 $OFFICE_SPAWN_UNSURE = '{0} 를 띄우는 사이 같은 앱이 더 떴다 — 어느 것이 이 판의 것인지 못 가려 Job 에 안 넣는다(끊기면 띄운 앱이 남을 수 있다)'
 
@@ -277,13 +284,14 @@ $ACROBAT_BUSY_SEC = 120
 $ACROBAT_SETTLE_SEC = 30
 $ACROBAT_EXIT_SEC = 60
 $ACROBAT_RESEND_SEC = 5
-# 응답을 묻는 한 번의 한도 · 다시 보는 틈(ms) · 그림이 멎었다고 보는 두 그림의 차(64x64 밝기 평균 차 · 0~255)
+# 응답을 묻는 한 번의 한도 · 다시 보는 틈(ms)
 $ACROBAT_PING_MS = 1000
 $ACROBAT_POLL_MS = 400
 # 쪽 칸에 넣은 값이 그대로 남아 있으면 받은 것으로 치기까지의 틈(ms) — 쪽 칸은 넣은 글과 받은 꼴이 같아, 이 틈 동안 Acrobat 이 칸을 새로
 # 지으면(받았다) 그 새 칸으로 가른다
 $ACROBAT_EDIT_GRACE_MS = 1500
-$ACROBAT_STILL_DIFF = 0.3
+# 그림이 멎었다고 보는 두 그림의 차(64x64 밝기 평균 차 · 0~255) — 스캔본 쪽(read-scan)과 슬라이드쇼 장(capture_slides)이 함께 쓴다
+$SHOT_STILL_DIFF = 0.3
 # PrintWindow — 창이 앞에 없어도 DWM 이 그린 그대로 받는 깃발 · 한 번의 한도(ms)
 $PW_RENDERFULLCONTENT = 2
 $ACROBAT_CAPTURE_MS = 120000

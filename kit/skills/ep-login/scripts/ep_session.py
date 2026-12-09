@@ -1,7 +1,7 @@
 """받는 손(``edge_session.js``)을 파이썬에서 부르고 그 손이 남긴 세션 파일을 읽는 한 자리 — 사내 앱 스킬의 얇은 명령과 앱
 손이 이 폴더를 ``sys.path`` 에 넣고 싣는다. 손 돌리기(``attach`` · ``session_first``) · 세션 파일 → 쿠키 통(``load_jar``) · 프록시
-없이 리다이렉트를 안 따르는 ``opener`` · 앱 손의 예외 셋(``AppError`` · ``SessionMissing`` · ``SessionExpired``) · SSO 넘김 화면의 숨은 칸(``sso_form`` · 받기와 끊긴 세션 가름까지 ``sso_fields``) · 제 앱 쿠키를 홈에 받아 두는 앱 손의 바탕(``AppSession``) · 이름 견주기 꼴(``squash``) · node 손 돌리기
-(``run_hand``) · 이 로그온에 평소 EP 로그인이 섰나(``ordinary_login`` — 아무것도 안 연다) · 사람에게 주소 하나 띄우기(``open_for_person`` — 세션이 사는 포트 Edge, 없으면 평소 Edge) · 회사 자리 값(``places.json`` → ``DEFAULT_FILE`` · ``DOMINO_SERVER`` · ``ECM_URL`` · ``ECM_MAIN_PAGE`` · ``SSO_PAGES`` · ``SSO_HANDOVER``) · 대화에 내는
+없이 리다이렉트를 안 따르는 ``opener`` · 앱 손의 예외 셋(``AppError`` · ``SessionMissing`` · ``SessionExpired``) · 앱 요청 하나가 못 선 까닭(넘김 · 거절 · HTTP 오류 · 못 닿음)을 그 앱의 예외와 말로 옮기기(``app_answer`` · 말의 표 ``Refusals``) · SSO 넘김 화면의 숨은 칸(``sso_form`` · 받기와 끊긴 세션 가름까지 ``sso_fields``) · 제 앱 쿠키를 홈에 받아 두는 앱 손의 바탕(``AppSession``) · 이름 견주기 꼴(``squash``) · node 손 돌리기
+(``run_hand``) · 이 로그온에 평소 EP 로그인이 섰나(``ordinary_login`` — 아무것도 안 연다) · 사람에게 주소 하나 띄우기(``open_for_person`` — 세션이 사는 포트 Edge, 없으면 평소 Edge) · 회사 자리 값(``places.json`` → ``DOMINO_SERVER`` · ``ECM_URL`` · ``ECM_MAIN_PAGE`` · ``SSO_PAGES`` · ``SSO_HANDOVER``) · 대화에 내는
 답 하나의 크기(``OUT_BYTES``)를 든다. 얇은 명령의 뼈대는 곁의 ``ep_command.py`` 가 든다. 파일부터 도는 바퀴 · 리다이렉트를 안
 따르는 까닭 · 쿠키 통이 무엇을 싣나는 ``references/DESIGN.md`` 가 든다.
 
@@ -27,6 +27,8 @@
         raise SessionExpired(...) from exc
     form = ep_session.sso_fields(lambda: app.get(SSO_PAGE), SessionExpired, AppError)   # 받기까지 — 끊긴 세션 · 못 닿음은 그 앱의 예외로
     class App(ep_session.AppSession): ...                         # 클래스 값과 enter(form) · alive() 만 짓고 — got = App(file).again(send, accepted)
+    raw = app.request(UA, app.jar, url, body, timeout=60, where="그 앱 화면")   # 앱 쿠키 앱의 요청 하나 — HTTP 오류 · 못 닿음은 where 를 단 AppError
+    raw = ep_session.app_answer(lambda: op.open(req).read(), REFUSALS, SessionExpired, AppError)   # 그 밖의 앱 — 못 선 까닭을 그 앱의 말(Refusals)로
 
     ep_session.squash("안전 · 환경(포항)")                         # → "안전환경포항" — 이름 · 낱말을 견줄 때 양쪽에 댄다
     try:
@@ -67,7 +69,6 @@ HAND_ENV = "EP_SESSION_HAND"
 # 회사 자리 값 — 받는 손(edge_session.js)과 같은 파일을 읽는다. 형제 스킬의 파이썬 손은 아래 이름으로 받는다
 PLACES_FILE = "places.json"
 PLACES = json.loads(pathlib.Path(__file__).resolve().with_name(PLACES_FILE).read_text(encoding="utf-8"))
-DEFAULT_FILE = PLACES["session_file"]              # 세션 파일의 기본 자리(``~`` 로 연다)
 DOMINO_SERVER = PLACES["domino_server"]            # 메일(Domino) 서버 — 묻는 한 곳. 사람마다의 메일 파일 서버는 그 첫 화면이 댄다
 ECM_URL = PLACES["ecm"]                            # ECM 주소 — 맥락(``…/ECM``)까지
 ECM_MAIN_PAGE = PLACES["ecm_main_page"]            # ECM 메인 화면 — ``ECM_URL`` 뒤에 붙는 자리
@@ -76,7 +77,7 @@ SSO_HANDOVER = f"{SSO_PAGES}/redirectSMSP.jsp"     # 앱 손이 토큰 칸을 �
 HANDOVER_TIMEOUT_SECONDS = 60                      # ``AppSession`` 이 SSO 넘김 화면 하나를 기다리는 시한
 APP_SESSION_FILE = "session.json"                  # ``AppSession`` 이 홈 아래 앱 폴더에 받아 두는 {cookies, user, at}
 PROXIES = {}                                       # opener 들이 쓰는 프록시 — 없다. 사내 앱은 PC 의 프록시 설정을 안 거친다
-OK, TOOL, NO_EDGE, NOT_LOGGED_IN, ECM_HANDOFF = 0, 1, 2, 3, 4   # edge_session.js 의 종료 값 — 닫힌 다섯
+OK, TOOL, NO_EDGE, NOT_LOGGED_IN, ECM_HANDOFF = 0, 1, 2, 3, 4   # 받는 손의 종료 값 — 원본 ep_exit.js 의 EXIT 를 손으로 든 거울(node 를 못 싣는다 · 함께 고친다)
 TIMEOUT_SECONDS = 180                              # ECM 넘김(열두 걸음 · 걸음마다 5 초)까지 든다
 # 사내 앱 스킬의 얇은 명령이 대화에 내는 답 하나의 크기(바이트) — 대화 도구가 긴 출력을 잘라 싣는 한도 아래에 둔다. 넘친 답은
 # 종료 0 이라 아무도 모른다(한도와 까닭은 references/DESIGN.md 「답 하나의 크기」)
@@ -86,6 +87,8 @@ INPUT_TAG = re.compile(r"<input[^>]*>", re.IGNORECASE)
 INPUT_NAME = re.compile(r'name\s*=\s*["\']([^"\']+)', re.IGNORECASE)
 INPUT_VALUE = re.compile(r'value\s*=\s*["\']([^"\']*)', re.IGNORECASE)
 SSO_FIELDS = ("ssoToken", "websealType", "domainName", "serverName", "LANG", "TIMEZONE")   # 넘김 화면이 내는 칸 — 앱의 SSO 필터가 읽는다
+PLAIN_UA = "Mozilla/5.0"                          # 앱 손이 사내 앱(결재 · 게시판 · 사규 · 사람찾기)에 내는 가장 짧은 브라우저 UA
+URI_COMPONENT_SAFE = "!*'()"                       # 화면의 encodeURIComponent 가 안 싸는 글자(quote 가 늘 두는 「-_.~」 밖) — quote(값, safe=이것)
 SAID_TAIL = 300                                    # 손이 답 없이 졌을 때 표준 오류에서 읽는 끝 글자 수 — 사람에게 전할 한두 줄
 
 
@@ -108,7 +111,8 @@ def hand_path() -> pathlib.Path:
 
 
 def session_path() -> pathlib.Path | None:
-    """받는 손이 쓰는 세션 파일의 자리 — 손과 같은 차례(``MAILBOX_COOKIES`` → 손 곁 ``places.json`` 의 기본 자리). 파일이 있는지는
+    """받는 손이 쓰는 세션 파일의 자리 — 원본 ``session_file.js`` 의 ``sessionPath`` 와 같은 차례(``MAILBOX_COOKIES`` → 손 곁 ``places.json`` 의
+    기본 자리)를 손으로 든 거울이다(node 를 못 싣는다 · 함께 고친다). 파일이 있는지는
     안 본다. 손 곁에 그 값이 없으면(검사의 대역 손) None."""
     raw = os.environ.get("MAILBOX_COOKIES", "").strip()
     if not raw:
@@ -225,6 +229,40 @@ def opener(jar: http.cookiejar.CookieJar | None = None) -> urllib.request.Opener
     return urllib.request.build_opener(urllib.request.ProxyHandler(PROXIES), *handlers, NoRedirect())
 
 
+@dataclasses.dataclass(frozen=True)
+class Refusals:
+    """앱이 요청 하나를 못 받은 꼴마다 그 앱이 사람에게 할 말 — ``app_answer`` 가 칸을 채운다. 넘김(``moved`` — ``{location}``)과 401 ·
+    403(``denied`` — ``{code}``)은 끊긴 세션이고, 비우면 넘김은 그대로 올라가고 401 · 403 은 다른 HTTP 오류와 같다. 그 밖의 HTTP 오류
+    (``http`` — ``{code}`` · ``{reason}`` · ``{url}``)는 서버가 답한 것이고 못 닿음(``unreachable`` — ``{exc}`` · ``{kind}``)은 답이 없는
+    것이라 둘은 앱 오류의 다른 말이다. 부르는 쪽이 준 칸(``where`` 따위)도 함께 채운다."""
+    http: str
+    unreachable: str
+    moved: str = ""
+    denied: str = ""
+
+
+def app_answer(send, said: Refusals, expired: type[Exception], failed: type[Exception], **more):
+    """``send()`` 의 답 — 앱 요청 하나가 못 선 까닭을 그 앱의 예외와 말(``said`` · ``more`` 의 칸)로 옮긴다: 넘김 · 401 · 403 은
+    ``expired``, 그 밖의 HTTP 오류와 못 닿음은 ``failed``. 앱의 거절 글(200 답)은 그대로 낸다 — 읽는 것은 부르는 쪽이다."""
+    try:
+        return send()
+    except Redirected as exc:
+        if not said.moved:
+            raise
+        raise expired(said.moved.format(location=exc.location, **more)) from exc
+    except urllib.error.HTTPError as exc:
+        if said.denied and exc.code in (401, 403):
+            raise expired(said.denied.format(code=exc.code, **more)) from exc
+        raise failed(said.http.format(code=exc.code, reason=exc.reason, url=exc.url, **more)) from exc
+    except (urllib.error.URLError, OSError) as exc:
+        raise failed(said.unreachable.format(exc=exc, kind=type(exc).__name__, **more)) from exc
+
+
+FORM_TYPE = "application/x-www-form-urlencoded"   # ``AppSession.request`` 가 본문에 다는 기본 꼴 — 화면의 폼 보내기
+# ``AppSession.request`` 의 말 — 넘김은 따라가고(``agent_opener``) 앱 쿠키 앱은 401 · 403 을 따로 안 낸다. 끊긴 세션은 앱 손의 ``alive`` 가 가린다
+APP_REFUSALS = Refusals(http="{where}에서 HTTP {code} {reason} 오류가 왔다", unreachable="{where}에 못 닿았다: {exc}")
+
+
 def sso_form(page: str) -> dict:
     """SSO 넘김 화면의 ``<input>`` 칸 → ``{name: value}`` — name · value 의 차례와 따옴표 꼴(겹 · 홑)을 안 가리고, 값의 HTML
     엔티티는 푼다(브라우저가 폼을 낼 때와 같은 글자). value 없는 칸은 빈 글자, name 없는 칸은 버린다. 세션이 끊겨도 토큰
@@ -253,6 +291,23 @@ def sso_fields(fetch, expired: type[Exception], failed: type[Exception]) -> dict
     if not form.get("ssoToken"):
         raise expired("SSO 넘김 화면에 토큰이 없다 — 사내 세션이 끊겼다")
     return form
+
+
+CHARSET = re.compile(r"charset=([\w-]+)", re.IGNORECASE)   # 답 머리 Content-Type 의 문자셋
+
+
+def charset_of(content_type: str | None) -> str:
+    """답의 ``Content-Type`` 이 든 문자셋 — 없으면 utf-8."""
+    m = CHARSET.search(content_type or "")
+    return m.group(1) if m else "utf-8"
+
+
+def body_text(data: bytes, content_type: str | None) -> str:
+    """답의 바이트를 글로 — 답이 댄 문자셋(``charset_of``)으로, 모르는 문자셋이면 UTF-8. 못 읽는 바이트는 바꿔 읽는다."""
+    try:
+        return data.decode(charset_of(content_type), errors="replace")
+    except LookupError:
+        return data.decode("utf-8", errors="replace")
 
 
 def squash(text: str | None) -> str:
@@ -302,6 +357,17 @@ class AppSession:
         op = urllib.request.build_opener(urllib.request.ProxyHandler(PROXIES), urllib.request.HTTPCookieProcessor(jar))
         op.addheaders = [("User-Agent", agent)]
         return op
+
+    @classmethod
+    def request(cls, agent: str, jar: http.cookiejar.CookieJar, url: str, body: bytes | None = None, *, timeout: float, where: str,
+                kind: str = FORM_TYPE) -> bytes:
+        """``jar`` 의 쿠키로 요청 하나를 ``agent`` 로 보내고(본문이 있으면 ``kind`` 꼴로) 답 바이트를 낸다 — 앱의 거절 글도 답이다. 서버가
+        HTTP 오류로 답했으면 그 코드를, 못 닿았으면 그렇다고 ``where`` 를 단 ``AppError`` 로 올린다(``app_answer``)."""
+        req = urllib.request.Request(url, body)
+        if body is not None:
+            req.add_header("Content-Type", kind)
+        return app_answer(lambda: cls.agent_opener(agent, jar).open(req, timeout=timeout).read(), APP_REFUSALS, SessionExpired, AppError,
+                          where=where)
 
     @property
     def standing(self) -> bool:
@@ -424,13 +490,18 @@ def _node(script, args, env: dict | None, timeout: float) -> subprocess.Complete
         raise TimedOut(f"{timeout:.0f} 초") from exc
 
 
+def _out_lines(done: subprocess.CompletedProcess) -> list[str]:
+    """node 손 표준 출력의 줄 — 빈 줄을 빼고 앞뒤 빈칸을 뗐다. 손은 끝 줄에 답을 내고, 그 줄을 무슨 꼴로 읽나는 부르는 쪽마다 다르다."""
+    return [line.strip() for line in (done.stdout or "").splitlines() if line.strip()]
+
+
 def run_hand(script, args=(), *, env: dict | None = None, timeout: float) -> Ran:
     """화면을 다루는 node 손(임시저장 · 보내기 · 창 띄우기) 한 판 — 손은 표준 출력의 끝 줄(빈 줄 아닌)에 답을 JSON 객체 하나로
     낸다. ``answer`` 는 그 답이다 — 줄이 없으면 ``{}``, 끝 줄이 JSON 객체가 아니면 ``{"error": 그 줄}``. ``said`` 는 손이 댄 까닭 —
     답의 ``error``, 없으면 표준 오류의 끝 SAID_TAIL 자다. 손의 자리 · 시한 · 종료 값을 무엇으로 옮기나 · 까닭 없이 진 판에 할 말은
     부르는 쪽이 든다(손마다 다르다). ``NoNode`` · ``TimedOut`` 은 ``_node`` 그대로 올라간다."""
     done = _node(script, args, env, timeout)
-    lines = [line for line in (done.stdout or "").splitlines() if line.strip()]
+    lines = _out_lines(done)
     try:
         answer = json.loads(lines[-1]) if lines else {}
     except ValueError:
@@ -453,7 +524,7 @@ def attach(apps: tuple[str, ...] = (), *, env: dict | None = None, timeout: floa
         return Attached(TOOL, None, f"받는 손이 {timeout:.0f} 초 안에 안 끝났다")
     except OSError as exc:
         return Attached(TOOL, None, f"받는 손을 못 띄웠다: {exc}")
-    lines = [line.strip() for line in (done.stdout or "").splitlines() if line.strip()]
+    lines = _out_lines(done)
     last = pathlib.Path(lines[-1]) if lines else None
     file = last if last is not None and last.is_absolute() and last.is_file() else None
     said = (done.stderr or "").strip() or "\n".join(lines)
@@ -463,7 +534,7 @@ def attach(apps: tuple[str, ...] = (), *, env: dict | None = None, timeout: floa
 # ── 평소 EP 로그인 — 빌려 주는 답 ────────────────────────────────────────────
 STATUS = pathlib.Path(__file__).resolve().with_name("ordinary_status.js")
 STATUS_ENV = "EP_ORDINARY_STATUS"                  # 그 답의 문을 바꾼다 — 검사가 대역을 둔다
-ORDINARY_STOOD, ORDINARY_TRIED, ORDINARY_MISSING = "stood", "tried", "missing"   # ordinary_status.js 가 내는 낱말 — 닫힌 셋
+ORDINARY_STOOD, ORDINARY_TRIED, ORDINARY_MISSING = "stood", "tried", "missing"   # ordinary_status.js 가 내는 낱말 — 원본 ordinary_logon.js 의 ORDINARY 의 거울(함께 고친다)
 ORDINARY_UNSURE = "unsure"                         # 평소 Edge 를 못 읽고 로그온 열쇠도 없다 — 가릴 수 없다. 부르는 쪽은 「해 봤다」처럼 잇는다
 ORDINARY_UNKNOWN = "unknown"                       # 그 문이 답을 못 냈다(node 없음 · 시한 · 낯선 낱말) — 부르는 쪽은 「해 봤다」처럼 잇는다
 EYE_START_S, EYE_LOOK_S = PLACES["eye_start_s"], PLACES["eye_look_s"]   # 평소 Edge 를 보는 눈의 두 시한(ordinary_logon.js 가 같은 값을 쓴다) — 뜨기 · 보기 하나
@@ -496,7 +567,7 @@ def open_for_person(url: str, *, ordinary: bool = False, env: dict | None = None
         raise NotOpened(f"Edge 를 띄우는 손이 {timeout:.0f} 초 안에 안 끝났다") from exc
     except OSError as exc:
         raise NotOpened(f"Edge 를 띄우는 손을 못 돌렸다: {exc}") from exc
-    last = (done.stdout or "").strip().splitlines()[-1:]
+    last = _out_lines(done)[-1:]
     where = last[0].split()[-1] if last and last[0].startswith("opened ") else ""
     if done.returncode != 0 or where not in (OPENED_IN_SESSION, OPENED_IN_ORDINARY):
         raise NotOpened((done.stderr or "").strip()[-SAID_TAIL:] or f"Edge 를 띄우는 손이 종료 {done.returncode} 로 졌다")
@@ -512,6 +583,6 @@ def ordinary_login(*, env: dict | None = None, timeout: float = STATUS_TIMEOUT_S
         done = _node(script, (), env, timeout)
     except (NoNode, TimedOut, OSError):
         return ORDINARY_UNKNOWN
-    word = (done.stdout or "").strip().splitlines()[-1:] or [""]
+    word = _out_lines(done)[-1:] or [""]
     return word[0] if done.returncode == 0 and word[0] in (ORDINARY_STOOD, ORDINARY_TRIED, ORDINARY_MISSING, ORDINARY_UNSURE) else ORDINARY_UNKNOWN
 

@@ -5,14 +5,14 @@
 쓴다. 차례와 막는 까닭은 ``references/DESIGN.md``, 서버의 주소와 꼴은 ``references/SOURCES.md`` 「사내 ECM 에서 잰 것」이 든다.
 
 ⚠ 에이전트는 받은 파일을 기본 앱으로 **화면에 띄우고**, 편집 열기는 동료도 쓰는 문서를 서버에서 잠근다 — 사람이 보는 대화에서만
-쓰고(읽기 `read` 하나만 일일 보고의 사람 없는 실행이 쓴다 — 받은 그 문서만 닫는다), 편집은 사람이 그 문서를 확인한 뒤에만 부른다. 바꾸는 요청은 편집 열기 · 편집취소 · 등록 · 속성(권한 · 이름 · 태그 · 완료일) 저장만 짓고 그 밖은 서버에 닿기 전에
+쓰고(읽기 `read` 하나만 일일 보고의 사람 없는 실행이 쓴다 — 받은 그 문서만 닫는다), 편집은 사람이 그 문서를 확인한 뒤에만 부른다. 바꾸는 요청은 편집 열기 · 편집취소 · 등록 · 속성(권한 · 이름 · 태그 · 완료일) 저장 · 메일로 첨부하기(쪽지 · 임시메일)만 짓고 그 밖은 서버에 닿기 전에
 ``Refused`` 로 막는다. 되돌리기 어려운 끝(등록 · 판 올리기 · 권한 · 속성 저장)은 미리 보기가 낸 확인 열쇠로만 간다.
 
 어떻게 부르나::
 
         import ecm
 
-        box = ecm.Ecm.from_env()                         # 세션 파일에 ECM 쿠키가 없으면 SessionMissing
+        box = ecm.Ecm(ecm.url_from_env())                # 세션 파일은 ep-login 의 자리 — ECM 쿠키가 없으면 SessionMissing
         docs = box.list(search="보고서")                  # 내 문서함 — Doc 목록
         dept = box.cabinets()[0]                          # 제 부서 문서함이 맨 앞
         docs = box.list(search="계획", cabinet=dept.key)  # 부서 문서함
@@ -34,8 +34,8 @@
                                revoke=["김철수"])               # 서버를 안 바꾼다 — plan.added · removed · moved 를 사람에게 보인다
         got = ecm.apply_access(box, plan, plan.token)       # 사람이 확인한 열쇠로만 · 다시 읽은 명단을 낸다
 
-    명령줄은 ``python -X utf8 ecm.py [--session <세션 파일>] <명령>`` 이다. 명령은 손가락의 표(``FINGERS``)가 든다 — 인자 · 세션이
-    드나 · 바꾸는가 · ``--help`` 의 지도가 다 그 표에서 선다(``python -X utf8 ecm.py --help``).
+    명령줄은 곁의 ``company_ecm.py <명령>`` 이다 — 세션을 맞춘 뒤 이 모듈의 ``run`` 을 부른다(이 파일을 바로 부르면 세션 넘김을
+    건너뛴다). 명령은 손가락의 표(``FINGERS``)가 든다 — 인자 · 세션이 드나 · 바꾸는가 · ``--help`` 의 지도가 다 그 표에서 선다.
 
 무엇을 내나
     목록은 ``Doc``, 문서함은 ``Cabinet``, 문서 하나의 속성 화면은 ``DocState``(판 · 잠금 · 등급 · 이름), 열기 · 편집 열기는
@@ -49,7 +49,8 @@
     낸다.
 
     갈래 예외는 ``EcmError`` 아래에 선다 — ``SessionMissing`` · ``SessionExpired`` · ``Refused`` · ``AgentError`` · ``ReadError`` ·
-    ``Classified`` · ``SecurityUnread`` · ``ArgsError`` · ``Stale``. ``default_app.DefaultAppNeeded`` · ``ValueError``(확장자 꼴) ·
+    ``Classified`` · ``SecurityUnread`` · ``ArgsError`` · ``Stale`` · ``AlreadyIn`` · ``RebuildStopped``. 메시지가 제 다음 걸음까지 드는 예외는
+    ``stepped=True`` 로 올린다 — 명령줄은 그 표지도 「다음:」 도 없는 종료 1 에만 도구 고장의 걸음을 붙인다. ``default_app.DefaultAppNeeded`` · ``ValueError``(확장자 꼴) ·
     ``OSError`` · ``subprocess.TimeoutExpired`` 는 그 아래가 아니다 — 명령줄은 따로 잡아 ``EXIT_DEFAULT_APP`` · ``EXIT_FAIL`` 로 내고,
     손으로 부르는 쪽도 따로 잡아야 한다.
 
@@ -66,7 +67,7 @@
                                                                              ``scripts/places.json`` 의 ``ecm_docs_root``)
     ``ECM_DRM_READER``    글자를 뽑는 손                                     기본 ``DEFAULT_READER``(곁의 스킬 drm-office-read 의
                                                                              ``scripts/read-drm.ps1``)
-    ``ECM_TEXT_DIR``      read 가 뽑은 글자를 남기는 자리                    기본 ``~/.company-ecm-text``
+    ``ECM_TEXT_DIR``      read 가 뽑은 글자를 남기는 자리                    기본 데이터 뿌리의 ``company-ecm`` · 뿌리가 없으면 ``~/.company-ecm-text``
     문서함 열쇠 · 계정은 환경변수로 받지 않는다 — 그 사람의 ECM 메인 화면과 에이전트의 폴더에서 읽는다.
 """
 
@@ -91,26 +92,27 @@ from dataclasses import dataclass
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import default_app  # noqa: E402 — 곁의 파일이다
 from ecm_base import (ACCESS_OF_WORD, ACCESS_ROLES, ACROBAT, ACROBAT_CLOSE_SCRIPT, AGENT_FILE_SUFFIX, AI_OK_FLAG,
-    ASK_BEFORE_AI, AUDIENCE, AgentDown, AgentError, ArgsError, BOXES, CANCEL_FIND_WAIT, CANCEL_NEXT, CANCEL_WAIT, CHANGE_DONE, CHANGE_NOT_FOUND,
-    CHANGE_REFUSED, CHANGE_SCRIPT, CHANGE_TIMEOUT, CHECK_ONLY_FLAG, CHECK_TIMEOUT, CHECKIN_ATTACH_TRIES, CHECKIN_REATTACH_WAIT, CHECKIN_SCRIPT, CHECKIN_WAIT,
-    CHECKOUT_FOLDER, CLOSE_EXIT, CLOSE_SCRIPT, Cabinet, Classified, DATE_TEXT, DEFAULT_PERIOD, DEFAULT_PER_PAGE, DEFAULT_READER, Doc,
+    ASK_BEFORE_AI, AUDIENCE, AgentDown, AgentError, AlreadyIn, ArgsError, BOXES, CANCEL_FIND_WAIT, CANCEL_NEXT, CANCEL_WAIT, CHANGE_DONE, CHANGE_NOT_FOUND,
+    CHANGE_REFUSED, CHANGE_SCRIPT, CHANGE_STOPPED, CHANGE_TIMEOUT, CHECK_ONLY_FLAG, CHECK_TIMEOUT, CHECKIN_ATTACH_TRIES, CHECKIN_REATTACH_WAIT, CHECKIN_SCRIPT, CHECKIN_WAIT,
+    CLOSE_EXIT, CLOSE_SCRIPT, Cabinet, Classified, DATE_TEXT, DEFAULT_PERIOD, DEFAULT_PER_PAGE, DEFAULT_READER, Doc,
     CAPTURE_PAGES, CAPTURE_SLIDES, NO_KEEP_FLAG, POWERSHELL_FILE, READER_APPS, EXITS, EXIT_ARGS, EXIT_CLASSIFIED, EXIT_DEFAULT_APP, EXIT_FAIL, EXIT_OK, EXIT_SESSION, EXIT_STALE, EcmError, FILE_TYPES,
     FIND_ONLY_DESC, FOLDER_SEP, GATE_EDIT, GATE_RECEIVE, Grant, HISTORY_PER_PAGE, KEPT_SOURCE_WORD, KEPT_WHEN_WORD,
     NOT_HERE, OBJECT_ID, OFFICE_BY_EXT, OFFICE_OF_PROGID, Opened, Organ, PERIODS, POLL, Person, PUT_BACK_WINDOW,
     PropChange, PropertyPage, READER_GATE_FLAG, RebuildStopped, READER_SUFFIXES, READ_TIMEOUT, ReadError, ReadResult, Registered, SCREEN_NO_DUE, SEARCH_COMPANY,
     SEARCH_DATE_FIELDS, SEARCH_MINE, SEARCH_NO_PRIVATE, SECURITY_PAIRS, SIX_DIGIT_SAID, SORTS, SearchQuery, Security, SecurityUnread, SessionExpired, SessionMissing, Stale,
-    TAG_MAX, TAG_WORD, READER_UNREADABLE, PLAIN_EXT, SCAN_SHOT_GLOB, OUTLINE_HEAD, TEXT_FORMAT, KEPT_FORMAT_WORD, TABLES_BUILDER, TEXT_DIR, TEXT_DIR_ENV, TEXT_EXT, TEXT_SPLIT, UNCHANGED_WAIT, VERSION_POLL, VERSION_WAIT, WINDOW_WAIT,
-    _object_id, agent_docs_root, cabinet_key, check_person_spec, check_search, check_search_page, check_title, folder_key,
+    HandAnswer, TAG_MAX, TAG_WORD, READER_UNREADABLE, PLAIN_EXT, PLAIN_PAGE_TAG, SCAN_SHOT_GLOB, OUTLINE_HEAD, TEXT_FORMAT, KEPT_FORMAT_WORD, TABLES_BUILDER, TEXT_DIR, TEXT_DIR_ENV, DATA_ROOT_DIR, TEXT_EXT, TEXT_SPLIT, UNCHANGED_WAIT, VERSION_POLL, VERSION_WAIT, WINDOW_WAIT,
+    _object_id, cabinet_key, powershell, run_hand, check_person_spec, check_search, check_search_page, check_title, folder_key,
     FOLDER_NAME_SHORT, grants_key, level_name, ORGAN_NAME_SHORT, outside_roles, path_word, refuse_box_with_place, PERSON_NAME_SHORT,
-    search_name, session_path, spec_kind, token, url_from_env, SPEC_CODE, SPEC_ORGAN,
+    search_name, spec_kind, token, url_from_env, SPEC_CODE, SPEC_ORGAN,
     SPEC_PERSON, DocState, Folder, Hit, Ticket, Version, NO_INSTANCE, READER_LEDGER, READER_NAME_SEP, VIEW_FOLDER)
 # 검사(check_ecm)가 이 모듈 이름으로 읽는 값
 from ecm_base import (AJAX as AJAX, CONTEXT_QUERY as CONTEXT_QUERY, FOLDER_FIND_QUERY as FOLDER_FIND_QUERY, JSON_READ as JSON_READ,
-    Refused as Refused, SEARCH_QUERY as SEARCH_QUERY)
+    Refused as Refused, SEARCH_QUERY as SEARCH_QUERY, session_path as session_path)
 from ecm_server import Ecm, page_tags
-from ecm_agent import Agent
+from ecm_agent import Agent, checkout_file
 import ep_command  # noqa: E402
 import ep_session  # noqa: E402
+from data_root import data_home  # noqa: E402
 
 
 # ── 열기 · 닫기 · 읽기 ────────────────────────────────────────────────────
@@ -160,36 +162,20 @@ def open_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool 
     return Opened(path, ticket, launched_app(ticket.ext, chosen), written)
 
 
-def _powershell(script: pathlib.Path, *args: str, timeout: float) -> subprocess.CompletedProcess:
-    """PowerShell 손 하나를 띄워 끝까지 기다린다 — 프로필 없이, 실행 정책은 그 프로세스에서만 푼다. 표준 출력 · 오류는 바이트로 잡아
-    돌려주고(푸는 것은 부르는 쪽), 시한을 넘기면 ``subprocess.TimeoutExpired`` 가 그대로 올라간다."""
-    return subprocess.run([*POWERSHELL_FILE, str(script), *args],
-                          capture_output=True, timeout=timeout)
-
-
-def _last_json(out: str) -> dict:
-    """손이 표준 출력 끝 줄에 낸 JSON — 출력이 비었거나 끝 줄이 JSON 이 아니면 빈 dict."""
-    try:
-        return json.loads(out.splitlines()[-1]) if out else {}
-    except json.JSONDecodeError:
-        return {}
-
-
 def _close(path: pathlib.Path, app: str, wait: float, require_clean: bool, before: str = "") -> tuple[str, dict]:
     """그 문서만 닫는다 — 저장하지 않는다. ``require_clean`` 이면 저장 안 된 고침이 있을 때 안 닫고 "dirty" 를 낸다. ``before`` 는
     받기 전에 본 Reader 의 앞 탭(``reader_peek``)이다."""
     if app == ACROBAT:     # 보기 전용 — 저장할 것이 없다
         return _close_reader_tabs(path, wait, before)
     args = ["-Path", str(path), "-App", app, "-WaitSeconds", str(int(wait)), *(["-RequireClean"] if require_clean else [])]
-    return _close_state(_powershell(CLOSE_SCRIPT, *args, timeout=wait + 60))
+    return _close_state(powershell(CLOSE_SCRIPT, *args, timeout=wait + 60))
 
 
-def _close_state(proc: subprocess.CompletedProcess) -> tuple[str, dict]:
+def _close_state(answer: HandAnswer) -> tuple[str, dict]:
     """닫는 손의 끝 → (창의 상태, 손이 낸 JSON). 표(``CLOSE_EXIT``) 밖의 종료 값이면 ``EcmError``."""
-    out = proc.stdout.decode("utf-8", "replace").strip()
-    if proc.returncode in CLOSE_EXIT:
-        return CLOSE_EXIT[proc.returncode], _last_json(out)
-    raise EcmError(f"창 닫는 손이 실패했다(종료 {proc.returncode}): {out or proc.stderr.decode('utf-8', 'replace').strip()}")
+    if answer.code in CLOSE_EXIT:
+        return CLOSE_EXIT[answer.code], answer.said
+    raise EcmError(f"창 닫는 손이 실패했다(종료 {answer.code}): {answer.words}")
 
 
 def reader_peek() -> str:
@@ -197,11 +183,11 @@ def reader_peek() -> str:
     ``-Before`` 로 넘기면 손이 받기 전에 없던 탭 하나가 앞에 선 것을 이번 pdf 로 받는다(Reader 는 pdf 의 문서 제목을 파일 이름 대신
     띄운다). 손이 실패하면 빈 글자다 — 그때 닫는 손은 파일 이름으로만 받는다."""
     try:
-        proc = _powershell(ACROBAT_CLOSE_SCRIPT, "-Peek", timeout=60)
+        answer = powershell(ACROBAT_CLOSE_SCRIPT, "-Peek", timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return ""
-    out = proc.stdout.decode("utf-8", "replace").strip().splitlines()
-    return out[-1] if proc.returncode == 0 and out and READER_NAME_SEP in out[-1] else ""
+    out = answer.out.splitlines()
+    return out[-1] if answer.code == 0 and out and READER_NAME_SEP in out[-1] else ""
 
 
 def _close_reader_tabs(path: pathlib.Path, wait: float, before: str = "") -> tuple[str, dict]:
@@ -212,15 +198,21 @@ def _close_reader_tabs(path: pathlib.Path, wait: float, before: str = "") -> tup
     instance, owned = reader_ledger()
     owned = list(dict.fromkeys([*owned, path.name]))
     write_reader_ledger(instance, owned)
-    proc = _powershell(ACROBAT_CLOSE_SCRIPT, "-Path", str(path), "-WaitSeconds", str(int(wait)), "-Names", READER_NAME_SEP.join(owned),
-                       "-Instance", instance, *(["-Before", before] if before else []), timeout=wait + 60)
-    said = _last_json(proc.stdout.decode("utf-8", "replace").strip())
-    if "left_names" in said:
-        # 손이 도는 동안 다른 부름이 장부에 더한 이름은 이 손이 모르는 것이라 남긴다 · 손이 제목으로 받은 이번 pdf 의 파일 이름은 걷는다
-        known = {*owned, *([path.name] if said.get("title") else [])}
-        added = [name for name in reader_ledger()[1] if name not in known]
-        write_reader_ledger(str(said.get("instance", NO_INSTANCE)), list(dict.fromkeys([*map(str, said["left_names"]), *added])))
-    return _close_state(proc)
+    answer = powershell(ACROBAT_CLOSE_SCRIPT, "-Path", str(path), "-WaitSeconds", str(int(wait)), "-Names", READER_NAME_SEP.join(owned),
+                        "-Instance", instance, *(["-Before", before] if before else []), timeout=wait + 60)
+    settle_reader_ledger(owned, path, answer.said)
+    return _close_state(answer)
+
+
+def settle_reader_ledger(owned: list[str], path: pathlib.Path, said: dict) -> None:
+    """닫는 손이 낸 남은 탭 · 인스턴스(``said`` 의 ``left_names`` · ``instance``)로 장부를 다시 쓴다 — 손에 넘긴 이름(``owned``) 밖에서
+    손이 도는 동안 다른 부름이 장부에 더한 이름은 이 손이 모르는 것이라 남기고, 손이 제목으로 받은 이번 pdf 의 파일 이름은 걷는다. 손이
+    남은 탭을 안 냈으면(실패) 장부를 안 건드린다."""
+    if "left_names" not in said:
+        return
+    known = {*owned, *([path.name] if said.get("title") else [])}
+    added = [name for name in reader_ledger()[1] if name not in known]
+    write_reader_ledger(str(said.get("instance", NO_INSTANCE)), list(dict.fromkeys([*map(str, said["left_names"]), *added])))
 
 
 def reader_ledger() -> tuple[str, list[str]]:
@@ -276,6 +268,14 @@ class Changes:
         """갈아 끼우는 판이면 그 깃발(``--rebuild-from`` · ``--sheets-from``), 아니면 빈 글자 — 멈춘 판의 말 · 다시 부르는 길이 이것으로 갈린다."""
         return "--rebuild-from" if self.rebuild is not None else "--sheets-from" if self.sheets is not None else ""
 
+    def all_in(self, already) -> bool:
+        """입히는 손이 이미 들었다고 댄 것(``AlreadyIn.already``)이 이 바꿀 것의 조각 · 넣을 파일을 다 덮나 — 갈아 끼우기는 안 덮는다."""
+        ops = self.ops()
+        pieces = {(a.get("old"), a.get("new")) for a in already if a.get("op") == "replace"}
+        files = {a.get("file") for a in already if a.get("op") == "insert"}
+        return (self.rebuild is None and self.sheets is None and all((r["old"], r["new"]) in pieces for r in ops["replace"])
+                and all(f in files for f in ops["insert"]))
+
     def ops(self) -> dict:
         """입히는 손(drm-office-read 의 ``change_doc.ps1``)이 받는 ops — 파일은 전체 경로로."""
         def full(file):
@@ -291,14 +291,14 @@ class Changed:
     saved: bool                  # 이 판에 저장했나(고친 것이 없고 창의 판이 이미 저장돼 있으면 거짓)
 
 
-def _put_back(changes: Changes, *args: str, timeout: float) -> subprocess.CompletedProcess:
+def _put_back(changes: Changes, *args: str, timeout: float) -> HandAnswer:
     """입히는 손 한 판 — 바꿀 것을 ops 파일로 임시 폴더에 써서 넘기고(끝나면 지운다), 나머지 인자를 그대로 붙인다. 시한을 넘기면
     ``subprocess.TimeoutExpired`` 가 그대로 올라간다."""
     work = pathlib.Path(tempfile.mkdtemp(prefix="ecm-change-"))
     try:
         ops = work / "ops.json"
         ops.write_text(json.dumps(changes.ops(), ensure_ascii=False), encoding="utf-8")
-        return _powershell(CHANGE_SCRIPT, "-Ops", str(ops), *args, timeout=timeout)
+        return powershell(CHANGE_SCRIPT, "-Ops", str(ops), *args, timeout=timeout)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -308,14 +308,13 @@ def check_changes(changes: Changes, app: str) -> None:
     (``-CheckOnly``). 못 할 까닭이 있으면 ``ArgsError``, 손이 못 가렸으면 ``EcmError``. 문서 안에서 조각이 몇 번 나오나는 열린 창에서만
     셀 수 있어 고치는 판이 다시 가린다."""
     try:
-        proc = _put_back(changes, CHECK_ONLY_FLAG, "-App", app, timeout=CHECK_TIMEOUT)
+        answer = _put_back(changes, CHECK_ONLY_FLAG, "-App", app, timeout=CHECK_TIMEOUT)
     except subprocess.TimeoutExpired:
-        raise EcmError(f"입히는 손이 {CHECK_TIMEOUT:.0f} 초 안에 바꿀 것을 못 가렸다 — 잠그지 않았다. PowerShell 이 늦게 뜨는 판이면 다시 부른다") from None
-    out = proc.stdout.decode("utf-8", "replace").strip()
-    if proc.returncode == CHANGE_REFUSED:
-        raise ArgsError(_last_json(out).get("why") or "못 할 바꿀 것이다")
-    if proc.returncode != CHANGE_DONE:
-        raise EcmError(f"입히는 손이 바꿀 것을 못 가렸다(종료 {proc.returncode}): {out or proc.stderr.decode('utf-8', 'replace').strip()}")
+        raise EcmError(f"입히는 손이 {CHECK_TIMEOUT:.0f} 초 안에 바꿀 것을 못 가렸다 — 잠그지 않았다. PowerShell 이 늦게 뜨는 판이면 다시 부른다", stepped=True) from None
+    if answer.code == CHANGE_REFUSED:
+        raise ArgsError(answer.said.get("why") or "못 할 바꿀 것이다")
+    if answer.code != CHANGE_DONE:
+        raise EcmError(f"입히는 손이 바꿀 것을 못 가렸다(종료 {answer.code}): {answer.words}")
 
 
 def change_document(path: pathlib.Path, app: str, changes: Changes, *, wait: float = WINDOW_WAIT) -> Changed:
@@ -327,29 +326,39 @@ def change_document(path: pathlib.Path, app: str, changes: Changes, *, wait: flo
     ``EcmError`` — 그 판은 저장하지 않아 창에만 남는다. 갈아 끼우다 멈추면 어디까지 갔나와 창의 문서를 옛 판으로 되돌렸나를 댄다
     (``rebuild_stopped_word``)."""
     try:
-        proc = _put_back(changes, "-Path", str(path), "-App", app, "-WaitSeconds", str(int(wait)), timeout=wait + CHANGE_TIMEOUT)
+        answer = _put_back(changes, "-Path", str(path), "-App", app, "-WaitSeconds", str(int(wait)), timeout=wait + CHANGE_TIMEOUT)
     except subprocess.TimeoutExpired:
-        if not changes.swap_flag():
-            raise
+        cut = f"고치는 손이 {wait + CHANGE_TIMEOUT:.0f} 초 안에 안 끝나 끊었다"
+        if not changes.swap_flag():   # 조각 · 끼워 넣기는 다시 부르면 이미 든 것을 손이 가린다(「이미 들었다」)
+            raise EcmError(f"{cut} — 어디까지 고쳤는지 모른다. 저장하지 않았다 — 같은 바꿀 것으로 다시 부르면 이미 든 것은 손이 「이미 "
+                           "들었다」로 가리고 남은 것을 이른다", stepped=True) from None
         # 시한에 끊긴 손은 결과 줄을 못 낸다 — 옛 것을 걷다 끊겼을 수 있으니 섞인 판으로 본다
         raise RebuildStopped(rebuild_stopped_word(
-            {"why": f"고치는 손이 {wait + CHANGE_TIMEOUT:.0f} 초 안에 안 끝나 끊었다",
-             "rebuild": {"reached": "어디까지 갔는지 모른다", "window": PUT_BACK_WINDOW["touched"]}}, "")) from None
-    out = proc.stdout.decode("utf-8", "replace").strip()
-    got = _last_json(out)
+            {"why": cut, "rebuild": {"reached": "어디까지 갔는지 모른다", "window": PUT_BACK_WINDOW["touched"]}}, "")) from None
+    return changed_of(answer, changes, wait)
+
+
+def changed_of(answer: HandAnswer, changes: Changes, wait: float) -> Changed:
+    """입히는 손의 끝 → ``Changed`` — 종료 값 · 결과 줄(``putback.json`` 의 표)로 갈래를 가르고, 못 고친 갈래는 그 말로 올린다(뜻은
+    ``change_document`` 머리)."""
+    got = answer.said
     applied = tuple(got.get("applied") or ())
-    if proc.returncode == CHANGE_DONE:
+    if answer.code == CHANGE_DONE:
         return Changed(applied, bool(got.get("saved")))
-    if proc.returncode == CHANGE_NOT_FOUND:
-        raise EcmError(f"{wait:.0f} 초 안에 열린 그 문서를 못 찾았다 — 아무것도 안 고쳤다. 문서가 닫혔으면 edit 로 다시 연다")
-    if proc.returncode == CHANGE_REFUSED:
+    if answer.code == CHANGE_NOT_FOUND:
+        raise EcmError(f"{wait:.0f} 초 안에 열린 그 문서를 못 찾았다 — 아무것도 안 고쳤다. 문서가 닫혔으면 edit 로 다시 연다", stepped=True)
+    if answer.code == CHANGE_REFUSED:
+        if got.get("already"):   # 앞 부름(시한에 끊긴 판 따위)이 이미 고친 창이다 — 손의 까닭이 「아무것도 안 고쳤다」를 든다 · 부르는 쪽이 다음 걸음을 붙인다
+            raise AlreadyIn(got.get("why") or "이미 들었다 — 아무것도 안 고쳤다", already=tuple(got["already"]))
         refused = EcmError if got.get("found") else ArgsError   # 문서를 찾기 전에 가린 까닭은 바꿀 것의 꼴이다
         raise refused(f"{got.get('why') or '못 고칠 까닭이 있다'} — 아무것도 안 고쳤다")
     if changes.swap_flag():
-        raise RebuildStopped(rebuild_stopped_word(got, out or proc.stderr.decode("utf-8", "replace").strip()))
+        raise RebuildStopped(rebuild_stopped_word(got, answer.words))
+    if answer.code != CHANGE_STOPPED:   # 결과 줄 없이 죽었다(잡히지 않은 오류) — 어디까지 갔나를 손이 안 댔다
+        raise EcmError(f"입히는 손이 결과 줄 없이 끝났다(종료 {answer.code}) — 창의 문서를 고쳤는지 모른다: {answer.words or '출력 없음'}")
     done = "; ".join(f"{a.get('where')} {a.get('op')}" for a in applied) or "없음"
-    raise EcmError(f"{got.get('why') or out or proc.stderr.decode('utf-8', 'replace').strip()} — 고친 것: {done}. 저장하지 않았다 — "
-                   "창에 그 판이 떠 있으니 사람이 보고 되돌리거나(Ctrl+Z) 그대로 둔다")
+    raise EcmError(f"{got.get('why') or answer.words} — 고친 것: {done}. 저장하지 않았다 — "
+                   "창에 그 판이 떠 있으니 사람이 보고 되돌리거나(Ctrl+Z) 그대로 둔다", stepped=True)
 
 
 # 갈아 끼우다 멈춘 창의 상태 → 사람 말. 낱말은 입히는 손이 결과 줄의 rebuild.window 에 싣는 것(PUT_BACK_WINDOW — 그 스킬의 값 파일)이다
@@ -376,22 +385,6 @@ def save_window(path: pathlib.Path) -> bool:
     """편집으로 열린 그 문서 창의 저장 안 된 고침만 저장한다 — 저장했으면 참. 고치는 손을 바꿀 것 없이 한 판 돌린다(그 손은 바꿀 것이
     비면 저장만 한다). 문서가 안 떴으면 ``EcmError``."""
     return change_document(path, OFFICE_BY_EXT[path.suffix.lower()], Changes()).saved
-
-
-def checkout_file(path: pathlib.Path, object_id: str, docs_root=None) -> pathlib.Path:
-    """에이전트가 그 문서를 편집으로 받은 파일인가 — <받는 자리>\\<계정>\\CHECKOUT\\<시각 번호>\\<이름에 그 문서 열쇠>. 아니면
-    ``EcmError``. 편집 패스는 여러 부름을 건너므로 모델이 이 경로를 들고 다닌다 — 손이 부를 때마다 다시 잰다."""
-    path = pathlib.Path(path)
-    root = pathlib.Path(docs_root) if docs_root else agent_docs_root()
-    try:
-        inside = path.resolve().relative_to(root.resolve()).parts
-    except ValueError:
-        inside = ()
-    if len(inside) != 4 or inside[1].lower() != CHECKOUT_FOLDER.lower() or object_id.lower() not in path.name.lower():
-        raise ArgsError(f"그 문서({object_id})를 편집으로 받은 파일(…\\{CHECKOUT_FOLDER}\\…)이 아니다: {path} — edit 가 낸 경로를 그대로 준다")
-    if path.suffix.lower() not in OFFICE_BY_EXT:
-        raise EcmError(f"이 꼴({path.suffix})은 오피스로 고쳐 올리지 못한다 — ECM 화면에서 편집완료를 누른다")
-    return path
 
 
 @dataclass(frozen=True)
@@ -440,9 +433,8 @@ def checkin_token(object_id: str, version: str, desc: str, path: pathlib.Path, s
 
 def checkin_pending(object_id: str) -> bool:
     """그 문서의 편집완료 창이 이미 떠 있나 — 사람이 오피스를 먼저 끈 판. 창을 찾기만 하고 누르지 않는다."""
-    proc = _powershell(CHECKIN_SCRIPT, "-ObjectId", object_id, "-Desc", FIND_ONLY_DESC, "-Current", "0", "-WaitSeconds", "2",
-                       "-FindOnly", timeout=60)
-    return proc.returncode == 0
+    return powershell(CHECKIN_SCRIPT, "-ObjectId", object_id, "-Desc", FIND_ONLY_DESC, "-Current", "0", "-WaitSeconds", "2",
+                      "-FindOnly", timeout=60).code == 0
 
 
 def edit_document(ecm: Ecm, agent: Agent, object_id: str, *, ai_ok: bool = False, changes: Changes | None = None) -> Opened:
@@ -468,7 +460,7 @@ def edit_document(ecm: Ecm, agent: Agent, object_id: str, *, ai_ok: bool = False
     try:
         path = agent.download_edit(locked)
     except AgentError as exc:
-        raise type(exc)(locked_but_not_received_word(exc, object_id)) from exc   # 못 닿음은 종료 3 의 갈래 그대로 올린다
+        raise type(exc)(locked_but_not_received_word(exc, object_id), stepped=True) from exc   # 못 닿음은 종료 3 의 갈래 그대로 올린다
     return Opened(path, locked, launched_app(ticket.ext, ensured.progid), ensured.written)
 
 
@@ -476,7 +468,7 @@ def refuse_uneditable(ticket: Ticket) -> None:
     """보기 첫 걸음의 표가 편집으로 열어 올릴 수 있는 꼴(오피스 셋)인가 — 아니면 잠그기 전에 ``EcmError``."""
     if ticket.ext not in OFFICE_BY_EXT:
         raise EcmError(f"이 꼴({ticket.ext or '확장자 없음'})은 편집으로 열어 올리지 못한다 — checkin 은 워드 · 엑셀 · 파워포인트만 "
-                       "올린다. 잠그지 않았다 — 고치려면 사람이 ECM 화면에서 편집한다")
+                       "올린다. 잠그지 않았다 — 고치려면 사람이 ECM 화면에서 편집한다", stepped=True)
 
 
 def refused_checkout(ecm: Ecm, object_id: str, exc: EcmError) -> EcmError:
@@ -486,7 +478,7 @@ def refused_checkout(ecm: Ecm, object_id: str, exc: EcmError) -> EcmError:
         mine = ecm.checked_out_by_me(object_id)
     except EcmError:
         return exc
-    return EcmError(already_editing_word(exc, object_id)) if mine else exc
+    return EcmError(already_editing_word(exc, object_id), stepped=True) if mine else exc
 
 
 def already_editing_word(exc: Exception, object_id: str) -> str:
@@ -534,7 +526,7 @@ def refuse_unpreviewable(state: DocState) -> None:
     if not state.version:
         raise EcmError("문서 정보에서 지금 판을 못 읽었다 — 다음 판을 가릴 수 없어 올리기를 미리 보지 않는다")
     if state.locked is False:
-        raise EcmError("문서가 편집으로 잠겨 있지 않다 — 편집이 취소됐거나 이미 올라갔다. 고치려면 edit 로 다시 연다")
+        raise EcmError("문서가 편집으로 잠겨 있지 않다 — 편집이 취소됐거나 이미 올라갔다. 고치려면 edit 로 다시 연다", stepped=True)
 
 
 def save_or_already_closed(path: pathlib.Path, object_id: str) -> tuple[bool, bool]:
@@ -586,7 +578,7 @@ def checkin_document(ecm: Ecm, path: pathlib.Path, object_id: str, desc: str, *,
     if state == CHECKIN_UNCHANGED:
         return CheckedIn(before, before, "")
     if state != CHECKIN_PRESSED:
-        raise EcmError(checkin_stop_word(state, left, shown_names(said.get("others") or []), detail))
+        raise EcmError(checkin_stop_word(state, left, shown_names(said.get("others") or []), detail), stepped=True)
     after = wait_new_version(ecm, object_id, before)
     new_key, key_why = superseded(ecm, object_id)
     return CheckedIn(before, after, str(got.get("picked", "")), new_key, key_why)
@@ -628,14 +620,13 @@ def press_checkin(object_id: str, desc: str, before: str) -> tuple[int, dict, st
     # 새 프로세스로 다시 붙는다. 창이 뜨기를 기다리는 시한은 첫 판에만 쓴다
     wait = CHECKIN_WAIT
     for _ in range(CHECKIN_ATTACH_TRIES):
-        proc = _powershell(CHECKIN_SCRIPT, "-ObjectId", object_id, "-Desc", desc, "-Current", before, "-WaitSeconds", str(int(wait)),
-                           timeout=wait + 90)
-        out = proc.stdout.decode("utf-8", "replace").strip()
-        got = _last_json(out)
-        if not (proc.returncode == 1 and got.get("found") and not got.get("choices") and not got.get("saved")):
+        answer = powershell(CHECKIN_SCRIPT, "-ObjectId", object_id, "-Desc", desc, "-Current", before, "-WaitSeconds", str(int(wait)),
+                            timeout=wait + 90)
+        got = answer.said
+        if not (answer.code == 1 and got.get("found") and not got.get("choices") and not got.get("saved")):
             break
         wait = CHECKIN_REATTACH_WAIT
-    return proc.returncode, got, out or proc.stderr.decode("utf-8", "replace").strip()
+    return answer.code, got, answer.words
 
 
 def checkin_state_after_press(ecm: Ecm, object_id: str, before: str, rc: int, got: dict, window: str, left: int) -> str:
@@ -683,7 +674,7 @@ def wait_new_version(ecm: Ecm, object_id: str, before: str) -> str:
         time.sleep(VERSION_POLL)
         after = ecm.version(object_id)
     if after == before:
-        raise EcmError(f"편집완료는 눌렀는데 {VERSION_WAIT:.0f} 초 안에 최종 버전이 {before} 그대로다 — ECM 화면에서 판을 본다")
+        raise EcmError(f"편집완료는 눌렀는데 {VERSION_WAIT:.0f} 초 안에 최종 버전이 {before} 그대로다 — ECM 화면에서 판을 본다", stepped=True)
     return after
 
 
@@ -733,13 +724,25 @@ def plan_register(ecm: Ecm, path: pathlib.Path, *, cabinet: str, folder: str = "
                   open_flag: str, title: str = "") -> RegisterPlan:
     """새 문서로 올리기 전에 못 할 까닭을 다 가리고 ``RegisterPlan`` 을 낸다 — 파일 · 문서함 · 보안 짝 · 폴더가 그 문서함의 것인가
     (폴더 열쇠면 나무에서 찾고, 경로면 꼭 맞는 이름으로 따라간다) · 이름 · 그 폴더의 같은 이름. 서버를 안 바꾼다."""
+    plan, clash = register_plan_and_clash(ecm, path, cabinet=cabinet, folder=folder, folder_path=folder_path, security=security,
+                                          open_flag=open_flag, title=title)
+    if clash:
+        raise EcmError(f"그 폴더에 같은 이름의 문서가 있다({', '.join(clash)}) — 고쳐 올리려면 edit · checkin 으로 다음 판을 올리고, "
+                       "새 문서면 --title 로 이름을 바꾼다", stepped=True)
+    return plan
+
+
+def register_plan_and_clash(ecm: Ecm, path: pathlib.Path, *, cabinet: str, folder: str, folder_path: str, security: str,
+                            open_flag: str, title: str) -> tuple[RegisterPlan, list[str]]:
+    """새 문서 등록의 셈 — (미리 보기, 그 폴더에 같은 이름 · 확장자로 이미 선 문서들). 같은 이름을 어떻게 말하나는 부르는 쪽이 가른다
+    (미리 보기 · 등록의 다시 부름). 못 할 다른 까닭은 ``ArgsError``."""
     path, ext, name = register_inputs(path, folder=folder, folder_path=folder_path, security=security, open_flag=open_flag,
                                       title=title)
     cabinet_key(cabinet)                      # 올린 뒤에 지면 올라간 문서를 「실패」로 알리게 된다 — 서버에 닿기 전에 본다
     folder, where = register_folder(ecm, cabinet, folder, folder_path)
-    refuse_duplicate(ecm, folder, name, ext)
-    return RegisterPlan(path, name, ext, path.stat().st_size, cabinet, ecm.cabinet_name(cabinet), folder, where, security, open_flag,
-                        file_digest(path))
+    clash = ecm.duplicates(folder, name, ext)
+    return (RegisterPlan(path, name, ext, path.stat().st_size, cabinet, ecm.cabinet_name(cabinet), folder, where, security, open_flag,
+                         file_digest(path)), clash)
 
 
 def register_folder(ecm: Ecm, cabinet: str, folder: str, folder_path: str) -> tuple[str, tuple[str, ...]]:
@@ -756,14 +759,6 @@ def register_folder(ecm: Ecm, cabinet: str, folder: str, folder_path: str) -> tu
         return folder, where
 
 
-def refuse_duplicate(ecm: Ecm, folder: str, name: str, ext: str) -> None:
-    """그 폴더에 같은 이름 · 확장자의 문서가 있으면 올리지 않고 ``EcmError`` — 다음 판은 편집 패스의 몫이다."""
-    clash = ecm.duplicates(folder, name, ext)
-    if clash:
-        raise EcmError(f"그 폴더에 같은 이름의 문서가 있다({', '.join(clash)}) — 고쳐 올리려면 edit · checkin 으로 다음 판을 올리고, "
-                       "새 문서면 --title 로 이름을 바꾼다")
-
-
 def file_digest(path: pathlib.Path) -> str:
     """올릴 파일 바이트의 지문 — 미리 본 뒤 파일이 바뀌면 확인 열쇠가 달라진다."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -777,12 +772,18 @@ def register_document(ecm: Ecm, agent: Agent, path: pathlib.Path, *, cabinet: st
                       security: str, open_flag: str, title: str = "", confirm: str) -> Registered:
     """미리 본 그대로 새 문서로 올리고 ``Registered`` 를 낸다 — 화면의 「컨텐츠 등록」과 같은 차례다.
 
-    올리기 전에 미리 보기의 가림을 다시 다 돌린다(그 사이 같은 이름이 섰거나 파일이 바뀌었으면 열쇠가 달라진다). 열쇠가 다르면
-    에이전트에도 서버 등록에도 안 가고 ``EcmError``. 보안등급 · 공개는 사람이 미리 보기에서 확인한 짝이다 — 잘못 고르면 동료 전체에 보인다."""
-    plan = plan_register(ecm, path, cabinet=cabinet, folder=folder, folder_path=folder_path, security=security,
-                         open_flag=open_flag, title=title)
+    올리기 전에 미리 보기의 가림을 다시 다 돌린다(파일이 바뀌었으면 열쇠가 달라진다). 열쇠가 다르면 에이전트에도 서버 등록에도 안 가고
+    ``Stale``. 열쇠가 맞는데 그 폴더에 같은 이름이 섰으면 이 열쇠로 앞서 부른 등록이 올렸을 수 있어(답만 잃은 판) 다시 올리지도 이름을
+    바꾸라고도 하지 않고 ``EcmError`` 로 그 문서를 보게 한다. 보안등급 · 공개는 사람이 미리 보기에서 확인한 짝이다 — 잘못 고르면 동료
+    전체에 보인다."""
+    plan, clash = register_plan_and_clash(ecm, path, cabinet=cabinet, folder=folder, folder_path=folder_path, security=security,
+                                          open_flag=open_flag, title=title)
     if confirm != plan.token:
         raise Stale(REGISTER_KEY_STALE)
+    if clash:
+        raise EcmError(f"그 폴더에 같은 이름의 문서가 이미 있다({', '.join(clash)}) — 이 확인 열쇠로 앞서 부른 등록이 이미 올렸을 수 있다"
+                       "(답만 잃은 판). 다시 올리지 말고 이름을 바꿔 또 올리지도 않는다 — list 로 그 폴더를 보고 그 문서가 이 파일인가를 "
+                       "사람에게 확인한다", stepped=True)
     server_path, server_file = agent.upload_new(plan.path)
     object_id = ecm.register(folder=plan.folder, title=plan.title, ext=plan.ext, size=plan.size, server_path=server_path,
                              server_file=server_file, security=security, open_flag=open_flag)
@@ -795,10 +796,10 @@ def check_registered(ecm: Ecm, plan: RegisterPlan, object_id: str) -> Registered
     listed = [d for d in ecm.list(search=plan.title, cabinet=plan.cabinet) if d.object_id == object_id]
     if not listed:
         raise EcmError(f"등록은 됐는데(문서 {object_id}) 그 문서함 목록에서 못 찾았다 — 폴더가 그 문서함 것이 아닐 수 있다. "
-                       "다시 올리지 말고 ECM 화면에서 그 폴더를 본다")
+                       "다시 올리지 말고 ECM 화면에서 그 폴더를 본다", stepped=True)
     if listed[0].folder_id != plan.folder or listed[0].security != plan.security:
         raise EcmError(f"올린 문서({object_id})의 폴더 · 보안등급이 고른 값과 다르다(폴더 {listed[0].folder_id} · 보안 "
-                       f"{listed[0].security}) — ECM 화면에서 그 문서의 속성을 본다")
+                       f"{listed[0].security}) — ECM 화면에서 그 문서의 속성을 본다", stepped=True)
     return Registered(object_id, plan.title, listed[0].version)
 
 
@@ -904,11 +905,11 @@ def refuse_unhandled_grants(before: list[Grant]) -> None:
     if other:
         raise EcmError("권한 셋(편집 · 복사 · 읽기)의 사람 밖의 역할이 걸린 문서다(" +
                        ", ".join(f"{g.role}/{g.cls} {g.name or g.id}" for g in other) +
-                       ") — 화면이 그 역할을 다른 칸으로 옮겨 그리므로 손으로 안 바꾼다. 사람이 화면의 「컨텐츠 속성」에서 한다")
+                       ") — 화면이 그 역할을 다른 칸으로 옮겨 그리므로 손으로 안 바꾼다. 사람이 화면의 「컨텐츠 속성」에서 한다", stepped=True)
     twice = sorted({g.id for g in before if [h.id for h in before].count(g.id) > 1})
     if twice:
         raise EcmError(f"한 사람에게 역할이 둘 넘게 걸린 문서다({', '.join(twice)}) — 한 줄로 합치면 하나가 말없이 사라지므로 손으로 안 바꾼다. "
-                       "사람이 화면의 「컨텐츠 속성」에서 한다")
+                       "사람이 화면의 「컨텐츠 속성」에서 한다", stepped=True)
 
 
 def kept_ids(page: PropertyPage) -> set[str]:
@@ -1026,12 +1027,13 @@ def try_spec(problems: list[str], origins: dict[str, str] | None, spec: str, run
         problems.append(f"{where}: {exc}" if where else str(exc))
 
 
-def stop_on_problems(problems: list[str]) -> None:
-    """못 푼 말이 있으면 일부만 짓지 않고 그 말들을 다 대며 ``ArgsError`` 로 멈춘다."""
+def stop_on_problems(problems: list[str], many: str = "못 푼 말이 {n} 개라 아무것도 짓지 않았다") -> None:
+    """못 푼 말이 있으면 일부만 짓지 않고 그 말들을 다 대며 ``ArgsError`` 로 멈춘다 — 하나면 그 말, 여럿이면 ``many``(그 수 ``n``) 뒤에
+    목록."""
     if len(problems) == 1:
         raise ArgsError(problems[0])
     if problems:
-        raise ArgsError(f"못 푼 말이 {len(problems)} 개라 아무것도 짓지 않았다 — 다 고쳐 다시 부른다:\n" + "\n".join(f"- {p}" for p in problems))
+        raise ArgsError(f"{many.format(n=len(problems))} — 다 고쳐 다시 부른다:\n" + "\n".join(f"- {p}" for p in problems))
 
 
 def plan_access(ecm: Ecm, object_id: str, *, grant: list[tuple[str, str]] = (), revoke: list[str] = (),
@@ -1088,7 +1090,7 @@ def props_read_back_word(got: PropChange) -> str:
 def stop_on_drift(drift: list[str], head: str) -> None:
     """보낸 뒤 흔들린 칸이 있으면 ``head`` 로 시작하는 말로 멈춘다 — 사람이 화면에서 바로 되돌린다."""
     if drift:
-        raise EcmError(f"{head}({', '.join(drift)})이 바뀌었다 — ECM 화면의 「컨텐츠 속성」에서 바로 되돌린다")
+        raise EcmError(f"{head}({', '.join(drift)})이 바뀌었다 — ECM 화면의 「컨텐츠 속성」에서 바로 되돌린다", stepped=True)
 
 
 def watch(page: PropertyPage, fields) -> dict[str, str]:
@@ -1107,7 +1109,7 @@ def document_gate(ecm: Ecm, object_id: str, what: str) -> tuple[PropertyPage, li
     page = ecm.property_page(object_id)
     why = page.unmeasured()
     if why:
-        raise EcmError(f"이 문서의 {what}은 손으로 안 바꾼다 — {why}")
+        raise EcmError(f"이 문서의 {what}은 손으로 안 바꾼다 — {why}", stepped=True)
     return page, ecm.roles(object_id, page.value("MS_DOC_ID"))
 
 
@@ -1124,7 +1126,7 @@ def apply_access(ecm: Ecm, plan: AccessPlan, token: str) -> list[Grant]:
     ecm.save_access(page, ecm.favorites(plan.object_id, doc_key), list(plan.after), ecm.company())
     got = ecm.roles(plan.object_id, doc_key)
     if grants_key(got) != grants_key(plan.after):
-        raise EcmError(ACCESS_READ_BACK)
+        raise EcmError(ACCESS_READ_BACK, stepped=True)
     stop_on_drift(drifted(ecm.property_page(plan.object_id), kept), "권한은 섰는데 다른 속성")
     return got
 
@@ -1192,7 +1194,7 @@ def _props_gate(ecm: Ecm, object_id: str) -> tuple[PropertyPage, list[Grant]]:
     page, grants = document_gate(ecm, object_id, "속성")
     if outside_roles(grants):
         raise EcmError("권한 셋(편집 · 복사 · 읽기)의 사람 밖의 역할이 걸린 문서다 — 저장 몸이 그 명단을 다시 싣는 꼴은 안 쟀다. "
-                       "사람이 화면의 「컨텐츠 속성」에서 한다")
+                       "사람이 화면의 「컨텐츠 속성」에서 한다", stepped=True)
     return page, grants
 
 
@@ -1227,7 +1229,7 @@ def apply_props(ecm: Ecm, plan: PropsPlan, token: str) -> PropChange:
     again = ecm.property_page(plan.object_id)
     got = _props_now(again)
     if got != plan.after:
-        raise EcmError(props_read_back_word(got))
+        raise EcmError(props_read_back_word(got), stepped=True)
     drift = drifted(again, kept) + (["권한 명단"] if grants_key(ecm.roles(plan.object_id, doc_key)) != plan.grants else [])
     stop_on_drift(drift, "속성은 섰는데 다른 칸")
     return got
@@ -1266,7 +1268,7 @@ def refuse_unless_mine(ecm: Ecm, object_id: str) -> None:
         raise EcmError(f"이 문서는 편집으로 잠겨 있지 않다(잠금 {'못 읽었다' if state.locked is None else '없음'}) — 풀 것이 없다")
     if not ecm.checked_out_by_me(object_id):
         raise EcmError(f"이 문서는 다른 사람({state.lock_owner or '누군가'})이 편집 중이다 — 편집취소하면 그 사람이 고친 것이 사라져 이 "
-                       "손은 안 푼다. 그 사람에게 편집완료 · 편집취소를 청한다")
+                       "손은 안 푼다. 그 사람에게 편집완료 · 편집취소를 청한다", stepped=True)
 
 
 def close_edit_window(agent: "Agent", object_id: str, discard: bool) -> str:
@@ -1278,7 +1280,7 @@ def close_edit_window(agent: "Agent", object_id: str, discard: bool) -> str:
     got, _ = _close(path, OFFICE_BY_EXT[path.suffix.lower()], CANCEL_FIND_WAIT, require_clean=not discard)
     if got == "dirty":
         raise EcmError("편집 창에 저장 안 된 고침이 있다 — 아무것도 안 보냈다. 버려도 되는지 사람에게 물은 뒤 --discard 로 다시 "
-                       "부르고, 남기려면 preview-checkin 으로 올린다")
+                       "부르고, 남기려면 preview-checkin 으로 올린다", stepped=True)
     return got
 
 
@@ -1287,7 +1289,7 @@ def wait_unlocked(ecm: Ecm, object_id: str, answer: str, wait: float) -> None:
     deadline = time.monotonic() + wait
     while ecm.doc_state(object_id).locked is not False:
         if time.monotonic() >= deadline:
-            raise EcmError(f"편집취소를 보냈는데(에이전트 답 {answer!r}) 문서가 아직 잠겨 있다 — 사람이 ECM 화면에서 「편집취소」를 누른다")
+            raise EcmError(f"편집취소를 보냈는데(에이전트 답 {answer!r}) 문서가 아직 잠겨 있다 — 사람이 ECM 화면에서 「편집취소」를 누른다", stepped=True)
         time.sleep(POLL)
 
 
@@ -1299,43 +1301,66 @@ def reader_path() -> pathlib.Path:
 SHOTS_DIR_SUFFIX = ".pages"      # 판독한 쪽 그림을 고른 글자 장 곁에 둘 폴더의 꼬리 — 「<장 이름>.pages」
 
 
-def extract_text(path: pathlib.Path, *, reader: pathlib.Path | None = None, picks: tuple[str, ...] = (),
-                 plain: dict | None = None, shots: dict | None = None) -> tuple[str, str]:
-    """받은 파일을 drm-office-read 의 읽는 손에 넘겨 (글자, 그 손의 한 줄)을 낸다. 평문은 임시 폴더째 바로 지운다.
+@dataclass(frozen=True)
+class Extracted:
+    """읽는 손 한 판이 낸 것 — 글자 · 그 손의 한 줄 · 글 곁의 평문 파일(꼬리 → 바이트) · 판독한 쪽 그림(이름 → 바이트)."""
+    text: str
+    summary: str
+    plain: dict
+    shots: dict
+
+
+def extract_text(path: pathlib.Path, *, reader: pathlib.Path | None = None, picks: tuple[str, ...] = (), shots: bool = False) -> Extracted:
+    """받은 파일을 drm-office-read 의 읽는 손에 넘겨 그 한 판이 낸 것(``Extracted``)을 낸다. 손이 놓은 파일은 임시 폴더째 바로 지운다 — 그
+    전에 글자 · 평문 파일(``read_reader_plain`` — 워드 · 엑셀)을, ``shots`` 면(판독을 부른 고름) 쪽 그림(``reader_shots``)까지 담는다.
 
     ``-NoKeep`` 을 준다 — 읽는 손이 제 자리에 한 벌 더 남기면 등급 문을 안 지나는 사본이 생긴다. ``picks`` 는 읽는 손의 고름 인자
-    (``pick_args`` 가 짓는다) 그대로다. ``plain`` 을 주면 읽는 손이 글 곁에 놓은 평문 파일(워드 · 엑셀 — ``read_reader_plain``)을 꼬리 →
-    바이트로 담는다 — 임시 폴더가 지워지기 전에. ``shots`` 를 주면(판독을 부른 고름) 읽는 손이 낸 쪽 그림을 이름 → 바이트로 담는다 — 판독
-    글의 「(쪽 그림 이름)」 이 그 이름이다."""
+    (``pick_args`` 가 짓는다) 그대로다."""
     reader = reader or reader_path()
     if not reader.exists():
-        raise ReadError(f"글자를 뽑는 손이 없다: {reader} — 스킬 drm-office-read 가 깔렸는지 본다")
+        raise ReadError(f"글자를 뽑는 손이 없다: {reader} — 스킬 drm-office-read 가 깔렸는지 본다", stepped=True)
     out_dir = pathlib.Path(tempfile.mkdtemp(prefix="ecm-read-"))
     try:
-        proc = _powershell(reader, str(path), "-OutDir", str(out_dir), NO_KEEP_FLAG, READER_GATE_FLAG, *picks, timeout=READ_TIMEOUT)
-        lines = [l for l in proc.stdout.decode("utf-8", "replace").splitlines() if l.strip()]
-        summary = next((l for l in lines if l.startswith("[")), "")
-        texts = sorted(out_dir.glob(f"*{TEXT_EXT}"))
-        if summary.startswith(READER_UNREADABLE):
-            raise ReadError(f"이 꼴({path.suffix})은 읽는 손이 글자로 뽑지 않는다 — 화면에서 보려면 open 으로 연다")
-        if proc.returncode != 0 or not texts:
-            why = summary or (lines[-1] if lines else proc.stderr.decode("utf-8", "replace").strip()[-300:])
-            raise ReadError(f"읽는 손이 글자를 못 냈다 — {why or '까닭 없음'}")
-        if plain is not None:
-            plain.update(read_reader_plain(out_dir, path.name))
-        if shots is not None:
-            shots.update({p.name: p.read_bytes() for p in sorted(out_dir.glob(SCAN_SHOT_GLOB)) if p.is_file()})
-        return texts[0].read_text(encoding="utf-8-sig"), summary
+        answer = powershell(reader, str(path), "-OutDir", str(out_dir), NO_KEEP_FLAG, READER_GATE_FLAG, *picks, timeout=READ_TIMEOUT)
+        text_file, summary = reader_text_file(answer, path, out_dir)
+        return Extracted(text_file.read_text(encoding="utf-8-sig"), summary, read_reader_plain(out_dir, path.name),
+                         reader_shots(out_dir) if shots else {})
     finally:
         shutil.rmtree(out_dir, ignore_errors=True)
 
 
+def reader_text_file(answer: HandAnswer, path: pathlib.Path, out_dir: pathlib.Path) -> tuple[pathlib.Path, str]:
+    """읽는 손 한 판의 끝을 가려 (``out_dir`` 에 놓인 읽을 글 파일, 그 손의 한 줄)을 낸다 — 받는 꼴이 아니라는 줄이거나 글을 못 냈으면
+    ``ReadError``."""
+    lines = [l for l in answer.text.splitlines() if l.strip()]
+    summary = next((l for l in lines if l.startswith("[")), "")
+    texts = sorted(out_dir.glob(f"*{TEXT_EXT}"))
+    if summary.startswith(READER_UNREADABLE):
+        raise ReadError(f"이 꼴({path.suffix})은 읽는 손이 글자로 뽑지 않는다 — 화면에서 보려면 open 으로 연다", stepped=True)
+    if answer.code != 0 or not texts:
+        why = summary or (lines[-1] if lines else answer.err[-300:])
+        raise ReadError(f"읽는 손이 글자를 못 냈다 — {why or '까닭 없음'}")
+    return texts[0], summary
+
+
+def reader_shots(out_dir: pathlib.Path) -> dict:
+    """읽는 손이 ``out_dir`` 에 낸 판독한 쪽 그림 — 이름 → 바이트. 판독 글의 「(쪽 그림 이름)」 이 그 이름이다."""
+    return {p.name: p.read_bytes() for p in sorted(out_dir.glob(SCAN_SHOT_GLOB)) if p.is_file()}
+
+
+def plain_sides(folder: pathlib.Path, stem: str) -> list[pathlib.Path]:
+    """폴더에서 「<stem><꼬리>」 꼴의 평문 곁 파일 — 꼬리는 평문 확장자(``PLAIN_EXT``), 워드 쪽 고름이면 그 앞에 쪽 꼬리(``PLAIN_PAGE_TAG``).
+    이름이 꼭 그 꼴인 것만 — 온 판 장의 이름은 고른 장(「<장 이름>.picked…」)의 앞머리라 넓게 고르면 고른 장의 평문까지 걸린다."""
+    kinds = "|".join(re.escape(ext.lower()) for ext in PLAIN_EXT.values())
+    page = r"\d+".join(re.escape(part) for part in PLAIN_PAGE_TAG.split("{0}", 1))
+    exact = re.compile(re.escape(stem) + rf"(?:{page})?(?:{kinds})", re.IGNORECASE)
+    return sorted(p for p in folder.iterdir() if exact.fullmatch(p.name) and p.is_file())
+
+
 def read_reader_plain(out_dir: pathlib.Path, name: str) -> dict:
-    """읽는 손이 ``-OutDir`` 의 글 곁에 둔 평문 파일 — 「<받은 파일 이름><꼬리>」(꼬리는 「.xlsx」 · 쪽 고름이면 「.p2.docx」 꼴)마다 꼬리 →
-    바이트. 없으면 빈 것이다(덱 · 구조 한 장 · 칸 한도에 잘린 엑셀은 안 놓는다)."""
-    kinds = {ext.lower() for ext in PLAIN_EXT.values()}
-    return {p.name[len(name):]: p.read_bytes() for p in sorted(out_dir.iterdir())
-            if p.is_file() and p.name.startswith(name) and p.suffix.lower() in kinds}
+    """읽는 손이 ``-OutDir`` 의 글 곁에 둔 평문 파일(``plain_sides``) — 받은 파일 이름 뒤의 꼬리(「.xlsx」 · 쪽 고름이면 「.p2.docx」 꼴)마다
+    꼬리 → 바이트. 없으면 빈 것이다(덱 · 구조 한 장 · 칸 한도에 잘린 엑셀은 안 놓는다)."""
+    return {p.name[len(name):]: p.read_bytes() for p in plain_sides(out_dir, name)}
 
 
 def pick_args(sheets: str = "", slides: str = "", max_cells: int | None = None, pages: str = "", *, range_: str = "",
@@ -1364,40 +1389,43 @@ def pick_args(sheets: str = "", slides: str = "", max_cells: int | None = None, 
     return out
 
 
-def picks_of(args) -> tuple[str, ...]:
-    """read 명령의 인자에서 고름 — ``pick_args`` 의 한 자리."""
-    return pick_args(args.sheets, args.slides, args.max_cells, args.pages, range_=args.range, outline=args.outline, ocr=args.ocr,
-                     tables=args.tables)
-
-
 def text_dir() -> pathlib.Path:
-    """read 가 뽑은 글자를 남기는 자리 — 환경변수 ``ECM_TEXT_DIR``, 비었으면 ``TEXT_DIR``."""
-    return pathlib.Path(os.environ.get(TEXT_DIR_ENV, "").strip() or TEXT_DIR).expanduser()
+    """read 가 뽑은 글자를 남기는 자리 — 환경변수 ``ECM_TEXT_DIR`` 이 이기고, 없으면 데이터 뿌리의 ``DATA_ROOT_DIR``, 뿌리도 없으면 ``TEXT_DIR``."""
+    own = os.environ.get(TEXT_DIR_ENV, "").strip()
+    return pathlib.Path(own).expanduser() if own else data_home(DATA_ROOT_DIR, pathlib.Path(TEXT_DIR).expanduser())
 
 
 PICKED_WORD = ".picked"   # 고른 읽기(--sheets · --slides)가 남기는 장의 꼬리 — 문서마다 한 장을 덮어쓴다
 
 
-def kept_text(object_id: str) -> pathlib.Path | None:
-    """그 문서 열쇠로 남겨 둔 글자 파일 — 없으면 None. 판이 오르면 열쇠가 바뀌므로 열쇠가 같으면 같은 판의 글자다. 읽는 손이
-    받는 꼴(``READER_SUFFIXES``)의 글인데 목차(``OUTLINE_HEAD``)가 없으면 목차 앞의 손이 남긴 것이라 없는 셈이다 — 다시 받아 새 판으로
-    덮는다."""
+@dataclass(frozen=True)
+class Kept:
+    """남긴 글자 장 하나를 한 번 읽어 푼 것 — 쓰는 쪽은 ``keep_text``, 푸는 쪽은 ``read_kept_file``."""
+    path: pathlib.Path
+    head: str
+    text: str
+    received: pathlib.Path | None   # 머리가 가리키는 받은 파일의 자리 — 머리에 없으면 None
+
+
+def kept_text(object_id: str) -> Kept | None:
+    """그 문서 열쇠로 남겨 둔 온 판 글자 — 한 번 찾아 한 번 읽는다. 없으면 None. 판이 오르면 열쇠가 바뀌므로 열쇠가 같으면 같은 판의
+    글자다. 읽는 손이 받는 꼴(``READER_SUFFIXES``)의 글이 지금 읽는 손의 꼴이 아니면(``stale_reader_text``) 없는 셈이다 — 다시 받아 새
+    판으로 덮는다."""
     if not OBJECT_ID.match(object_id):
         return None
     found = sorted(text_dir().glob(f"*-{object_id.lower()}{TEXT_EXT}"))
     if not found:
         return None
-    _, text, received = read_kept_file(found[0])
-    if received is not None and received.suffix.lower() in READER_SUFFIXES and stale_reader_text(found[0], text):
+    kept = read_kept_file(found[0])
+    if kept.received is not None and kept.received.suffix.lower() in READER_SUFFIXES and stale_reader_text(kept):
         return None
-    return found[0]
+    return kept
 
 
-def stale_reader_text(path: pathlib.Path, text: str) -> bool:
+def stale_reader_text(kept: Kept) -> bool:
     """받는 꼴의 남긴 글이 지금 읽는 손의 꼴이 아닌가 — 목차(``OUTLINE_HEAD``)가 없거나 머리 끝이 꼴의 판(``KEPT_FORMAT_WORD`` ·
-    ``TEXT_FORMAT``)이 아니면 낡았다. 판이 없으면 워드 · PDF 의 표가 격자 표로 든 옛 글이라 표 목록도 없다."""
-    head = path.read_text(encoding="utf-8").partition(TEXT_SPLIT)[0]
-    return not text.lstrip("\ufeff").startswith(OUTLINE_HEAD) or not head.rstrip().endswith(KEPT_FORMAT_WORD.format(TEXT_FORMAT))
+    ``TEXT_FORMAT``)이 아니면 낡았다 — 다른 꼴의 손이 남긴 글이라 목차 · 표 목록을 믿지 못한다."""
+    return not kept.text.lstrip("\ufeff").startswith(OUTLINE_HEAD) or not kept.head.rstrip().endswith(KEPT_FORMAT_WORD.format(TEXT_FORMAT))
 
 
 def keep_text(text: str, summary: str, source: pathlib.Path, object_id: str, *, suffix: str = "") -> pathlib.Path:
@@ -1415,25 +1443,14 @@ def keep_text(text: str, summary: str, source: pathlib.Path, object_id: str, *, 
     return path
 
 
-def read_kept_file(path: pathlib.Path) -> tuple[str, str, pathlib.Path | None]:
-    """남긴 글자 파일을 (머리, 글자, 받은 파일의 자리 · 머리에 없으면 None)으로 푼다 — 쓰는 쪽(``keep_text``)과 같은 낱말
-    (``TEXT_SPLIT`` · ``KEPT_SOURCE_WORD`` · ``KEPT_WHEN_WORD``)로 읽는다. 가르는 줄이 없는 파일은 통째로 글자다."""
+def read_kept_file(path: pathlib.Path) -> Kept:
+    """남긴 글자 파일 하나를 한 번 읽어 ``Kept`` 로 푼다 — 쓰는 쪽(``keep_text``)과 같은 낱말(``TEXT_SPLIT`` · ``KEPT_SOURCE_WORD`` ·
+    ``KEPT_WHEN_WORD``)로 읽는다. 가르는 줄이 없는 파일은 통째로 글자다."""
     head, split, text = path.read_text(encoding="utf-8").partition(TEXT_SPLIT)
     if not split:
         head, text = "[읽음]", head
     _, _, rest = head.partition(KEPT_SOURCE_WORD)
-    return head, text, (pathlib.Path(rest.partition(KEPT_WHEN_WORD)[0]) if rest else None)
-
-
-def read_kept(ecm: Ecm, object_id: str, *, ai_ok: bool = False) -> pathlib.Path | None:
-    """남겨 둔 글자가 있으면 등급 문(``check_readable``)을 지난 뒤 그 파일을 낸다 — 없으면 None. 문서는 받지 않는다.
-
-    등급 문이 여기서도 서는 까닭 — 남긴 뒤 기밀 · 핵심기술이 된 문서를 막는다."""
-    path = kept_text(object_id)
-    if path is None:
-        return None
-    check_readable(ecm, object_id, ai_ok=ai_ok)
-    return path
+    return Kept(path, head, text, pathlib.Path(rest.partition(KEPT_WHEN_WORD)[0]) if rest else None)
 
 
 def _tell_text(head: str, text: str, path: pathlib.Path, *, as_file: bool) -> None:
@@ -1449,12 +1466,19 @@ def _tell_text(head: str, text: str, path: pathlib.Path, *, as_file: bool) -> No
     print(whole, end="")
 
 
-def tell_read(got: ReadResult, object_id: str, *, as_file: bool = False, plain: dict | None = None) -> None:
-    """읽은 결과로 답한다 — 글자를 늘 파일로 남기고(``keep_text``) 읽는 손이 곁에 놓은 평문 파일(``plain``)도 그 곁에 남긴 뒤
+def tell_read(got: ReadResult, object_id: str, *, as_file: bool = False) -> None:
+    """읽은 결과로 답한다 — 글자를 늘 파일로 남기고(``keep_text``) 읽는 손이 곁에 놓은 평문 파일(``got.plain``)도 그 곁에 남긴 뒤
     (``keep_plain``) 그 파일들과 머리(``read_head``)를 ``_tell_text`` 의 갈래로 낸다."""
     summary = got.summary or "[읽음]"
     path = keep_text(got.text, summary, pathlib.Path(got.opened.path), object_id)
-    _tell_text(read_head(got, summary) + plain_kept_words(keep_plain(plain or {}, path)), got.text, path, as_file=as_file)
+    received = pathlib.Path(got.opened.path)
+    _tell_text(read_head(got, summary) + plain_kept_words(keep_plain(got.plain, path), received, object_id), got.text, path, as_file=as_file)
+
+
+def reread_head(summary: str, received: pathlib.Path) -> str:
+    """남은 받은 파일에서 다시 읽은 답의 머리 — 읽는 손의 한 줄과 다시 받지 않았다는 것 · 그 파일 · 뜨는 명령."""
+    return "\n".join([summary or "[읽음]", f"받은 파일에서 다시 읽었다(문서를 다시 받지 않았다 · 창도 안 떴다): {received} — "
+                                         f"{received_gated(received)}"])
 
 
 def read_head(got: ReadResult, summary: str) -> str:
@@ -1462,10 +1486,11 @@ def read_head(got: ReadResult, summary: str) -> str:
     return "\n".join([summary, *_describe_open(got.opened, gated=True), f"창: {WINDOW_WORD[got.window]}"])
 
 
-def tell_kept(path: pathlib.Path, *, as_file: bool = False) -> None:
-    """남겨 둔 글자로 답한다 — 남긴 파일을 풀고(``read_kept_file``) 받은 파일이 아직 있나 본 뒤(``still_received``) 말한다(``kept_words``)."""
-    head, text, received = read_kept_file(path)
-    kept_words(head + plain_kept_words(kept_plain(path)), text, path, still_received(received), as_file=as_file)
+def tell_kept(kept: Kept, *, as_file: bool = False, object_id: str = "") -> None:
+    """남겨 둔 글자로 답한다 — 받은 파일이 아직 있나 본 뒤(``still_received``) 말한다(``kept_words``). ``object_id`` 를 주면 평문을 안 남긴
+    엑셀에 다시 읽는 명령을 그 열쇠로 댄다(``plain_kept_words``)."""
+    sides = plain_sides(kept.path.parent, kept.path.stem)
+    kept_words(kept.head + plain_kept_words(sides, kept.received, object_id), kept.text, kept.path, still_received(kept.received), as_file=as_file)
 
 
 def still_received(received: pathlib.Path | None) -> pathlib.Path | None:
@@ -1512,10 +1537,9 @@ def check_readable(ecm: Ecm, object_id: str, *, ai_ok: bool = False, stopped: st
 
 
 def read_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool = False,
-                  reader: pathlib.Path | None = None, ai_ok: bool = False, picks: tuple[str, ...] = (),
-                  plain: dict | None = None, shots: dict | None = None) -> ReadResult:
+                  reader: pathlib.Path | None = None, ai_ok: bool = False, picks: tuple[str, ...] = (), shots: bool = False) -> ReadResult:
     """보안등급을 보고(``check_readable``) → 열고 → 에이전트가 띄운 창을 닫고 → 받은 파일에서 글자를 뽑아 ``ReadResult`` 를 낸다.
-    ``plain`` · ``shots`` 는 ``extract_text`` 에 그대로 넘긴다(곁의 평문 파일 · 판독한 쪽 그림을 담을 자리).
+    ``picks`` · ``shots`` 는 ``extract_text`` 에 그대로 넘긴다(고름 · 판독한 쪽 그림도 담나).
 
     닫는 것이 먼저다 — 오피스가 그 파일을 쥐고 있으면 읽는 손이 파일 머리를 못 읽는다. 받은 파일은 그 자리에 남는다. 받기가
     실패해도 받는 자리에 새 파일이 섰으면 그 창을 닫고 같은 예외를 낸다(``close_landed`` — ``front`` 는 받기 전에 본 Reader 의 앞 탭).
@@ -1535,13 +1559,13 @@ def read_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool 
         closed = close_landed(agent, before, front)
         if not closed:
             raise
-        raise type(exc)(f"{exc} — {closed}") from exc
+        raise type(exc)(f"{exc} — {closed}", stepped=exc.stepped) from exc
     window = close_window(opened.path, viewer_of(opened.progid), before=front)
     try:
-        text, summary = extract_text(opened.path, reader=reader, picks=picks, plain=plain, shots=shots)
+        got = extract_text(opened.path, reader=reader, picks=picks, shots=shots)
     except ReadError as exc:
-        raise ReadError(f"{exc} — 받은 파일: {opened.path}") from exc
-    return ReadResult(text, summary, opened, window)
+        raise ReadError(f"{exc} — 받은 파일: {opened.path}", stepped=getattr(exc, "stepped", False)) from exc
+    return ReadResult(got.text, got.summary, opened, window, got.plain, got.shots)
 
 
 def close_landed(agent: Agent, before: set[pathlib.Path], front: str = "") -> str:
@@ -1975,17 +1999,8 @@ def latest_words(now: str, version: str) -> None:
     else:
         print(f"준 열쇠는 지난 판이다 — 지금 판의 열쇠는 {now} (판 {version})")
 
-LINK_PAGE = "/swp_interface.jsp"   # 화면의 「URL 복사」 가 내는 보기 링크의 자리 — 잰 꼴(SOURCES 「URL 복사」)
-LINK_SYSTEM = "ECM"
 LINK_RIGHTS = ("링크는 그 문서를 볼 권한이 있는 사람에게만 열린다(화면의 말 「타시스템 첨부 시 역할자에 추가하시기 바랍니다」) — 받을 분이 "
                "권한 명단에 없으면 preview-access 로 읽기를 먼저 준다")
-
-
-def doc_link(ecm: Ecm, object_id: str, doc_key: str) -> str:
-    """문서의 보기 링크 — 화면의 「URL 복사」 가 내는 꼴(문서 열쇠 · doc 열쇠 · 시스템 이름을 글자째 16진으로)을 열쇠만으로 짓는다.
-    서버에 묻지 않는다 — 그 화면 동작은 부를 때마다 서버에 임시 파일을 짓는다."""
-    query = "&".join(f"{k}={v.encode('ascii').hex()}" for k, v in (("OBJECTID", object_id), ("DOCID", doc_key), ("SYSID", LINK_SYSTEM)))
-    return f"{ecm.server}{ecm.context}{LINK_PAGE}?ACTID=viewlink&{query}"
 
 
 def older_key(given: str, now: str) -> bool:
@@ -2005,9 +2020,15 @@ def superseded(ecm: Ecm, object_id: str) -> tuple[str, str]:
 
 
 def superseded_version(ecm: Ecm, object_id: str) -> tuple[str, str, str]:
-    """준 열쇠가 지난 판이면 (지금 판의 열쇠, 그 판 · 못 읽으면 ?, 빈 글자), 못 가렸으면 (빈 글자, 빈 글자, 까닭), 지금 판이면 빈 글자 셋."""
+    """준 열쇠가 지난 판이면 (지금 판의 열쇠, 그 판 · 못 읽으면 ?, 빈 글자), 못 가렸으면 (빈 글자, 빈 글자, 까닭), 지금 판이면 빈 글자 셋.
+    ``superseded`` 와 같이 읽기 · 올리기가 끝난 뒤의 물음이라 판을 못 읽어도 올리지 않는다 — 올리면 이미 받은 글자가 안 찍힌다."""
     now, why = superseded(ecm, object_id)
-    return now, ((ecm.version(now) or "?") if now else ""), why
+    if not now:
+        return "", "", why
+    try:
+        return now, ecm.version(now) or "?", why
+    except EcmError:
+        return now, "?", why
 
 
 def tell_superseded(object_id: str, now: str, version: str, why: str) -> None:
@@ -2024,29 +2045,37 @@ def cmd_link(args, ecm: Ecm) -> int:
     now = ecm.current_key(args.object_id)
     if older_key(args.object_id, now):   # 머리를 말한 뒤 doc 열쇠를 묻는다 — 뒤에서 멈춰도 지난 판이라는 말은 남는다
         older_link_words(now)
-    link_words(doc_link(ecm, now, ecm.doc_key(now)))
+    link_words(ecm.view_link(now, ecm.doc_key(now)))
     return EXIT_OK
 
 
 def cmd_mail_attach(args, ecm: Ecm) -> int:
     """⚠ 메일함을 바꾼다 — 화면의 「메일로 첨부하기」 와 같이 문서들의 지금 판을 가리키는 쪽지를 붙인 새 임시메일을 쓰는 사람의
     메일함에 짓는다(안 나간다). 그 임시메일의 번호를 내어 메일 손이 받는 사람 · 글을 얹게 한다. 준 열쇠가 지난 판이면 지금 판으로 간다."""
-    current: dict[str, None] = {}   # 지금 판 열쇠 — 한 문서의 여러 판 열쇠를 줘도 쪽지는 하나다
-    for given in dict.fromkeys(args.object_ids):
-        now = ecm.current_key(given)
-        if older_key(given, now):
-            print(f"{given} 는 지난 판이다 — 지금 판({now} · 판 {ecm.version(now) or '?'})을 붙인다")
+    notes = [ecm.mail_note(now) for now in current_keys(ecm, args.object_ids)]
+    mail_attached_words(notes, ecm.mail_draft(notes), as_json=args.json)
+    return EXIT_OK
+
+
+def current_keys(ecm: Ecm, given: list[str]) -> list[str]:
+    """준 열쇠들의 지금 판 열쇠 — 한 문서의 여러 판 열쇠를 줘도 하나다. 준 열쇠가 지난 판이면 그렇다고 한 줄 이른다."""
+    current: dict[str, None] = {}
+    for key in dict.fromkeys(given):
+        now = ecm.current_key(key)
+        if older_key(key, now):
+            print(f"{key} 는 지난 판이다 — 지금 판({now} · 판 {ecm.version(now) or '?'})을 붙인다")
         current[now.lower()] = None
-    notes = [ecm.mail_note(now) for now in current]
-    url = ecm.mail_draft(notes)
-    unid = re.search(r"/0/([0-9A-Fa-f]{32})\?", url).group(1).upper()
+    return list(current)
+
+
+def mail_attached_words(notes: list, unid: str, *, as_json: bool) -> None:
+    """메일로 첨부하기의 말 — 쪽지마다 한 줄 · 지은 임시메일 · 다음 걸음, ``as_json`` 이면 끝 줄 JSON."""
     for note in notes:
         print(f"쪽지: {note.name} · 판 열쇠 {note.object_id}")
     print(f"임시메일: {unid} — 쪽지 {len(notes)} 개를 붙인 빈 임시메일을 임시보관함에 지었다(받는 사람 · 제목 · 글 없음 · 안 나갔다)")
     print(f"다음: 스킬 company-mail 의 draft draft {unid} … 로 받는 사람 · 제목 · 글을 얹는다")
-    if args.json:
+    if as_json:
         print(json.dumps({"unid": unid, "notes": [{"name": n.name, "object_id": n.object_id} for n in notes]}, ensure_ascii=False))
-    return EXIT_OK
 
 
 def older_link_words(now: str) -> None:
@@ -2242,68 +2271,93 @@ def opened_words(opened: Opened, object_id: str) -> None:
     print("\n".join(_describe_open(opened, gated=False, object_id=object_id)))
 
 
+@dataclass(frozen=True)
+class ReadRoute:
+    """read 한 판이 어느 길로 답하나 — 인자와 남긴 글자에서 한 번 셈한다(``read_route``). 명령 틀(에이전트가 드나 — 손가락 표의 ``agent``)과
+    명령 몸(어느 손인가 — ``cmd_read``)이 이 하나를 함께 쓴다. 그 사이 에이전트가 받은 파일을 비우면 읽는 손이 파일이 없다고 진다 — 다시
+    받는 길로 몰래 넘어가지 않는다."""
+    picks: tuple[str, ...]          # 읽는 손의 고름 인자(``pick_args``) — 비면 온 판
+    kept: Kept | None               # 남긴 온 판 글자 — ``--fresh`` 거나 없으면 None
+    laid: pathlib.Path | None       # 표만 고른 읽기가 받을 남긴 평문 .docx(``laid_plain``)
+    received: pathlib.Path | None   # 고른 읽기가 다시 받지 않고 읽을 받은 파일 — 남긴 글자가 가리키는 것이 아직 있으면
+
+    @property
+    def needs_agent(self) -> bool:
+        """이 길이 문서를 새로 받나 — 받으면 문서함 에이전트가 든다. 남긴 글자로 답하거나 남은 받은 파일 · 남긴 평문에서 고른 것만 읽으면 안 든다."""
+        if not self.picks:
+            return self.kept is None
+        return self.laid is None and self.received is None
+
+
+def read_route(args) -> ReadRoute:
+    """read 의 인자와 남긴 글자로 길을 셈한다 — 남긴 글자는 한 번 찾아 한 번 읽는다(``kept_text``). 고름(``pick_args`` 의 깃발 — 구조만 ·
+    판독도)은 읽는 손의 인자로 옮긴다."""
+    picks = pick_args(args.sheets, args.slides, args.max_cells, args.pages, range_=args.range, outline=args.outline, ocr=args.ocr,
+                      tables=args.tables)
+    kept = None if args.fresh else kept_text(args.object_id)
+    laid = laid_plain(args, picks, kept)
+    received = still_received(kept.received) if picks and laid is None and kept is not None else None
+    return ReadRoute(picks, kept, laid, received)
+
+
+def laid_plain(args, picks: tuple[str, ...], kept: Kept | None) -> pathlib.Path | None:
+    """표만 고른 읽기(``--tables`` 하나)가 다시 받지 않고 답할 남긴 평문 ``.docx`` — 남긴 온 판 글자(``kept``) 곁에 앞 읽기의 ``keep_plain`` 이
+    둔 것이 있으면 그 자리, 다른 고름이 섞였거나 없으면 None(읽는 손에 ``-Tables`` 로 넘긴다). 쪽까지 고르면 그 쪽의 평문이 따로라 여기서
+    안 받는다."""
+    if kept is None or not args.tables.strip() or picks != pick_args(tables=args.tables):
+        return None
+    plain = kept.path.with_name(kept.path.stem + PLAIN_EXT["Word"])
+    return plain if plain.is_file() else None
+
+
 def cmd_read(args, ecm: Ecm) -> int:
-    """문서의 글자를 말한다 — ``--fresh`` 가 아니고 남긴 글자가 있으면 그것을, 아니면 새로 받아 뽑은 것을 내고, 준 열쇠가 지난 판이면 그렇다고 이른다.
-    고름(``pick_args`` 의 깃발 — 구조만 · 판독도)을 주면 ``read_picked`` 로 간다."""
-    picks = picks_of(args)
-    if picks and (laid := tables_source(args)) is not None:
-        return read_laid_tables(ecm, args, *laid)
-    if picks:
-        # 명령 틀이 먼저 read_needs_agent 를 불러 받은 파일을 정해 두었다 — 그 판정 하나로 읽는다(안 불린 자리에서는 여기서 정한다)
-        return read_picked(ecm, args, picks, args.picked_source if hasattr(args, "picked_source") else picked_source(args))
-    if not args.fresh:
-        kept = read_kept(ecm, args.object_id, ai_ok=args.ai_ok)
-        if kept is not None:
-            tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))   # 등급 문을 지난 뒤 — 지난 판의 남긴 글자를 지금 판으로 읽지 않게
-            tell_kept(kept, as_file=args.as_file)
-            return EXIT_OK
-    plain: dict = {}
-    got = read_document(ecm, Agent.from_env(), args.object_id, allow_picker=args.allow_picker, ai_ok=args.ai_ok, plain=plain)
+    """문서의 글자를 말한다 — 길(``read_route``)마다의 손으로: 표만 고른 읽기는 남긴 평문에서(``read_laid_tables``), 고름은
+    ``read_picked``, 남긴 글자가 있으면 그것으로(``read_from_kept``), 아니면 새로 받아(``read_fresh``). 준 열쇠가 지난 판이면 그렇다고 이른다."""
+    route = prechecked(args, read_route)
+    if route.laid is not None:
+        return read_laid_tables(ecm, args, route.kept, route.laid)
+    if route.picks:
+        return read_picked(ecm, args, route.picks, route.received)
+    if route.kept is not None:
+        return read_from_kept(ecm, args, route.kept)
+    return read_fresh(ecm, args)
+
+
+def read_from_kept(ecm: Ecm, args, kept: Kept) -> int:
+    """남긴 글자로 답한다 — 문서는 받지 않는다. 등급 문(``check_readable``)을 먼저 지난다 — 남긴 뒤 기밀 · 핵심기술이 된 문서를 막는다. 그
+    뒤에 준 열쇠가 지난 판인가를 이른다 — 지난 판의 남긴 글자를 지금 판으로 읽지 않게."""
+    check_readable(ecm, args.object_id, ai_ok=args.ai_ok)
     tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))
-    tell_read(got, args.object_id, as_file=args.as_file, plain=plain)
+    tell_kept(kept, as_file=args.as_file, object_id=args.object_id)
     return EXIT_OK
 
 
-def picked_source(args) -> pathlib.Path | None:
-    """고른 읽기가 다시 받지 않고 읽을 받은 파일 — 남긴 글자가 가리키는 받은 파일이 아직 있으면 그 자리, ``--fresh`` 이거나 없으면 None.
-    에이전트가 드나(``read_needs_agent``)와 어디서 읽나(``read_picked``)가 이 한 판정을 함께 쓴다."""
-    if args.fresh or (kept := kept_text(args.object_id)) is None:
-        return None
-    return still_received(read_kept_file(kept)[2])
-
-
-def read_needs_agent(args) -> bool:
-    """read 가 문서를 새로 받나 — 받으면 문서함 에이전트가 든다. 남긴 글자로 답하거나(고름 없음) 남은 받은 파일에서 고른 것만 읽으면 안 든다.
-    고른 읽기는 이 판정의 받은 파일을 ``args.picked_source`` 에 두어 ``cmd_read`` 가 같은 파일을 읽는다(그 사이 에이전트가 비우면 읽는 손이
-    파일이 없다고 진다 — 다시 받는 길로 몰래 넘어가지 않는다)."""
-    if not picks_of(args):
-        return args.fresh or kept_text(args.object_id) is None
-    if tables_source(args) is not None:
-        return False
-    args.picked_source = picked_source(args)
-    return args.picked_source is None
+def read_fresh(ecm: Ecm, args) -> int:
+    """문서를 새로 받아 글자를 뽑아 말한다(``read_document`` → ``tell_read``)."""
+    got = read_document(ecm, Agent.from_env(), args.object_id, allow_picker=args.allow_picker, ai_ok=args.ai_ok)
+    tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))
+    tell_read(got, args.object_id, as_file=args.as_file)
+    return EXIT_OK
 
 
 def read_picked(ecm: Ecm, args, picks: tuple[str, ...], received: pathlib.Path | None) -> int:
-    """고른 시트 · 장만 읽어 말한다. ``received`` (``picked_source``)가 있으면 등급 문을 지난 뒤 그 파일에서 읽고(다시 받지 않는다 · 창이 안
-    뜬다), 없으면 새로 받아 읽는다. 고른 글자는 온 판의 남긴 글자를 덮지 않고 곁의 한 장(``PICKED_WORD``)에 덮어 남긴다. 읽는 손이 글 곁에
-    평문 파일을 놓았으면 그 장 곁에 같은 이름으로 남기고(``keep_plain``) 그 자리를 이른다. 판독(``--ocr``)이면 읽는 손이 낸 쪽
+    """고른 시트 · 장만 읽어 말한다. ``received`` (``ReadRoute.received``)가 있으면 등급 문을 지난 뒤 그 파일에서 읽고(다시 받지 않는다 · 창이
+    안 뜬다), 없으면 새로 받아 읽는다. 고른 글자는 온 판의 남긴 글자를 덮지 않고 곁의 한 장(``PICKED_WORD``)에 덮어 남긴다. 읽는 손이 글
+    곁에 평문 파일을 놓았으면 그 장 곁에 같은 이름으로 남기고(``keep_plain``) 그 자리를 이른다. 판독(``--ocr``)이면 읽는 손이 낸 쪽
     그림을 그 장 곁의 폴더에 남기고(``keep_shots``) 그 자리를 이른다 — 판독 글의 수치 · 고유명사를 대조할 그림이다."""
-    plain: dict = {}
-    shots = {} if args.ocr else None
     if received is not None:
         check_readable(ecm, args.object_id, ai_ok=args.ai_ok)
-        text, summary = extract_text(received, picks=picks, plain=plain, shots=shots)
-        head = "\n".join([summary or "[읽음]", f"받은 파일에서 다시 읽었다(문서를 다시 받지 않았다 · 창도 안 떴다): {received} — "
-                                                 f"{received_gated(received)}"])
+        got = extract_text(received, picks=picks, shots=args.ocr)
+        text, summary, plain, shots = got.text, got.summary, got.plain, got.shots
+        head = reread_head(summary, received)
     else:
-        got = read_document(ecm, Agent.from_env(), args.object_id, allow_picker=args.allow_picker, ai_ok=args.ai_ok, picks=picks, plain=plain,
-                            shots=shots)
-        text, summary, received = got.text, got.summary or "[읽음]", pathlib.Path(got.opened.path)
-        head = read_head(got, summary)
+        fetched = read_document(ecm, Agent.from_env(), args.object_id, allow_picker=args.allow_picker, ai_ok=args.ai_ok, picks=picks,
+                                shots=args.ocr)
+        text, summary, received, plain, shots = fetched.text, fetched.summary or "[읽음]", pathlib.Path(fetched.opened.path), fetched.plain, fetched.shots
+        head = read_head(fetched, summary)
     tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))
     path = keep_text(text, summary, received, args.object_id, suffix=PICKED_WORD)
-    head += plain_kept_words(keep_plain(plain, path))
+    head += plain_kept_words(keep_plain(plain, path), None if args.outline else received, args.object_id)   # 구조 한 장은 평문을 안 놓는 판이다
     if shots:
         head += "\n" + SHOTS_KEPT_WORD.format(path=keep_shots(shots, path))
     _tell_text(f"{head}\n고른 것만 읽었다({' '.join(picks)}) — 온 판의 남긴 글자는 그대로다", text, path, as_file=args.as_file)
@@ -2314,26 +2368,14 @@ TABLES_PICK = re.compile(r"\s*\d+\s*(?:,\s*\d+\s*)*")
 LAID_TABLES_WORD = "남긴 평문에서 표를 받았다(문서를 다시 받지 않았다 · 앱도 안 떴다): {plain}"
 
 
-def tables_source(args) -> tuple[pathlib.Path, pathlib.Path] | None:
-    """표만 고른 읽기(``--tables`` 하나)가 다시 받지 않고 답할 재료 — 남긴 온 판 글자와 그 곁의 평문 ``.docx``(앞 읽기의 ``keep_plain``)가
-    다 있으면 (글자 파일, 평문 파일), ``--fresh`` 이거나 다른 고름이 섞였거나 없으면 None(읽는 손에 ``-Tables`` 로 넘긴다). 쪽까지 고르면
-    그 쪽의 평문이 따로라 여기서 안 받는다."""
-    if args.fresh or not args.tables.strip() or picks_of(args) != pick_args(tables=args.tables):
-        return None
-    if (kept := kept_text(args.object_id)) is None:
-        return None
-    plain = kept.with_name(kept.stem + PLAIN_EXT["Word"])
-    return (kept, plain) if plain.is_file() else None
-
-
-def read_laid_tables(ecm: Ecm, args, kept: pathlib.Path, plain: pathlib.Path) -> int:
+def read_laid_tables(ecm: Ecm, args, kept: Kept, plain: pathlib.Path) -> int:
     """고른 표를 남긴 평문에서 받아 말한다 — 등급 문을 지난 뒤 drm-office-read 의 짓는 손(``TABLES_BUILDER`` 의 ``tables`` 갈래)에 맡긴다.
     표의 쪽은 남긴 글자의 표 목록에서 잇는다. 고른 글자는 온 판의 남긴 글자를 덮지 않고 곁의 한 장(``PICKED_WORD``)에 덮어 남긴다."""
     if not TABLES_PICK.fullmatch(args.tables):
         raise EcmError(f"--tables 는 표 번호를 쉼표로 잇는다(읽을 글 「표 목록」의 번호) — 받은 것: {args.tables!r}")
     check_readable(ecm, args.object_id, ai_ok=args.ai_ok)
-    text = laid_tables_text(kept, plain, args.tables)
-    received = read_kept_file(kept)[2] or plain
+    text = laid_tables_text(kept.path, plain, args.tables)
+    received = kept.received or plain
     head = "\n".join([f"[표] {received.name} — 고른 표 {args.tables.strip()}", LAID_TABLES_WORD.format(plain=plain)])
     tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))
     path = keep_text(text, head.splitlines()[0], received, args.object_id, suffix=PICKED_WORD)
@@ -2345,18 +2387,21 @@ def laid_tables_text(kept: pathlib.Path, plain: pathlib.Path, tables: str) -> st
     """짓는 손을 한 번 띄워 남긴 평문에서 고른 표의 글을 받는다 — 진 판은 그 손의 끝 줄을 실어 ``ReadError``."""
     out = pathlib.Path(tempfile.mkdtemp(prefix="ecm-tables-")) / f"tables{TEXT_EXT}"
     try:
-        proc = subprocess.run([sys.executable, "-X", "utf8", str(TABLES_BUILDER), "tables", str(plain), "--text", str(out),
-                               "--tables", tables.replace(" ", ""), "--pages-from", str(kept)],
-                              capture_output=True, timeout=READ_TIMEOUT)
-        if proc.returncode != 0 or not out.is_file():
-            why = proc.stderr.decode("utf-8", "replace").strip().splitlines()
-            raise ReadError(f"남긴 평문에서 표를 못 받았다 — {why[-1] if why else f'종료 {proc.returncode}'}")
+        answer = run_hand([sys.executable, "-X", "utf8", str(TABLES_BUILDER), "tables", str(plain), "--text", str(out),
+                           "--tables", tables.replace(" ", ""), "--pages-from", str(kept)], timeout=READ_TIMEOUT)
+        if answer.code != 0 or not out.is_file():
+            why = answer.err.splitlines()
+            raise ReadError(f"남긴 평문에서 표를 못 받았다 — {why[-1] if why else f'종료 {answer.code}'}")
         return out.read_text(encoding="utf-8-sig")
     finally:
         shutil.rmtree(out.parent, ignore_errors=True)
 
 
-PLAIN_KEPT_WORD = "평문 파일을 남겼다: {path} — 셈 · 수식 · 메모 · 숨김은 report-plan 의 형식 안내(office/<꼴>/GUIDE.md)로 이 파일을 읽는다"
+PLAIN_KEPT_WORD = "평문 파일을 남겼다: {path} — 셈 · 수식 · 메모 · 숨김은 스킬 report-plan 0 절이 꼴마다 고르는 형식 안내로 이 파일을 읽는다"
+# 엑셀을 읽었는데 곁 평문이 안 온 판(칸 한도에 잘린 시트)의 다음 걸음 — 머리 줄은 읽는 손의 깃발(-Range · -Plain)로 말하니 이 손의 깃발로 댄다
+PLAIN_MISSING_WORD = ("평문 .xlsx 는 안 남았다 — 칸 한도에 잘린 시트(머리 줄의 「다 못 읽은 시트」)가 있으면 셈할 시트를 read {object_id} "
+                      "--sheets \"<시트>\" --max-cells 0 으로 다시 읽어 곁에 평문을 남긴다. 시트 안 한 자리는 --range 다. 머리 줄의 -Range · -Plain 은 "
+                      "읽는 손의 깃발이라 이 손은 안 받는다")
 SHOTS_KEPT_WORD = "판독한 쪽 그림을 남겼다: {path} — 아래 판독 글의 「(쪽 그림 이름)」 이 이 폴더의 파일이다. 수치 · 고유명사 · 표는 그림과 대조한다"
 
 
@@ -2381,37 +2426,47 @@ def keep_plain(plain: dict, text_path: pathlib.Path) -> list[pathlib.Path]:
     return paths
 
 
-def kept_plain(text_path: pathlib.Path) -> list[pathlib.Path]:
-    """남긴 글자 장 곁에 남긴 평문 파일 — 「<장 이름><꼬리>」(꼬리는 평문 확장자 · 쪽 고름이면 「.p<쪽>」 이 그 앞에). 이름이 꼭 그 꼴인
-    것만 — 온 판 장의 이름은 고른 장(「<장 이름>.picked…」)의 앞머리라 넓게 고르면 고른 장의 평문까지 걸린다."""
-    kinds = "|".join(re.escape(ext.lower()) for ext in PLAIN_EXT.values())
-    exact = re.compile(re.escape(text_path.stem) + rf"(?:\.p\d+)?(?:{kinds})", re.IGNORECASE)
-    return sorted(p for p in text_path.parent.iterdir() if exact.fullmatch(p.name) and p.is_file())
-
-
-def plain_kept_words(paths: list[pathlib.Path]) -> str:
-    """남긴 평문 파일을 이르는 줄(머리 뒤에 붙인다) — 없으면 빈 글."""
-    return "".join("\n" + PLAIN_KEPT_WORD.format(path=p) for p in paths)
+def plain_kept_words(paths: list[pathlib.Path], received: pathlib.Path | None = None, object_id: str = "") -> str:
+    """남긴 평문 파일을 이르는 줄(머리 뒤에 붙인다). 하나도 없는데 받은 파일(``received``)이 엑셀이고 열쇠가 있으면 다시 읽는 줄
+    (``PLAIN_MISSING_WORD``) — 읽는 손은 엑셀의 읽을 글 곁에 평문을 놓고 칸 한도에 잘린 판만 안 놓는다. 그 밖은 빈 글."""
+    if paths:
+        return "".join("\n" + PLAIN_KEPT_WORD.format(path=p) for p in paths)
+    if received is not None and object_id and READER_APPS.get(received.suffix.lower()) == "Excel":
+        return "\n" + PLAIN_MISSING_WORD.format(object_id=object_id)
+    return ""
 
 
 def _change_and_maybe_plan(ecm: Ecm, args, path: pathlib.Path, changes: Changes, *, opened_now: bool) -> int:
-    """열린 그 문서를 고치고(바꿀 것이 있으면), ``--desc`` 가 있으면 올리기 미리 보기와 열쇠까지 낸다."""
+    """열린 그 문서를 고치고(바꿀 것이 있으면), ``--desc`` 가 있으면 올리기 미리 보기와 열쇠까지 낸다. 바꿀 것이 앞 부름으로 창에 다
+    들어 있으면(``AlreadyIn`` 이 다 덮는다) ``--desc`` 가 있을 때 그 말을 이르고 미리 보기로 이어 가고, 없거나 반만 들었으면 다음 걸음을
+    대며 멈춘다."""
     if not changes.empty():
         try:
             _print_changed(change_document(path, OFFICE_BY_EXT[path.suffix.lower()], changes))
         except RebuildStopped as exc:
-            raise RebuildStopped(rebuild_failed_word(exc, args.object_id, changes.swap_flag())) from exc
+            raise RebuildStopped(rebuild_failed_word(exc, args.object_id, changes.swap_flag()), stepped=True) from exc
+        except AlreadyIn as exc:
+            if not (args.desc and changes.all_in(exc.already)):
+                raise EcmError(already_in_word(exc, args.object_id, path)) from exc
+            print(f"{exc} — 앞 부름의 고침이 편집 창에 다 들어 있어 이어서 올리기를 미리 본다")
         except EcmError as exc:
             if opened_now:   # 방금 잠근 문서 — 잠금과 다시 부르는 길을 그 바꿀 것의 말로 붙인다
                 if changes.swap_flag():
-                    raise EcmError(rebuild_failed_word(exc, args.object_id, changes.swap_flag())) from exc
-                raise EcmError(change_failed_word(exc, args.object_id)) from exc
+                    raise EcmError(rebuild_failed_word(exc, args.object_id, changes.swap_flag()), stepped=True) from exc
+                raise EcmError(change_failed_word(exc, args.object_id), stepped=True) from exc
             raise
     if args.desc:
         _print_checkin_plan(prepare_checkin(ecm, path, args.object_id, args.desc, ai_ok=args.ai_ok))
     else:
         next_change_words(args.object_id)
     return EXIT_OK
+
+
+def already_in_word(exc: Exception, object_id: str, path: pathlib.Path) -> str:
+    """같은 바꿀 것을 다시 불렀는데 앞 부름이 이미 고친 창일 때의 말 — 고침은 창에 들었고(저장 안 됐을 수 있다) 문서는 잠긴 채라,
+    올리기 미리 보기가 그 판을 저장해 보이는 길을 댄다. 아직 안 든 것이 있으면 손의 말이 그것만 다시 부르라고 앞에 선다."""
+    return (f"{exc} — 앞 부름의 고침은 편집 창에 들어 있고 문서는 잠긴 채다. 다 들었으면 다음: preview-checkin {object_id} {path} "
+            f"--desc <수정 내용> 이 창의 판을 저장해 올리기를 미리 본다. {CANCEL_NEXT.format(object_id=object_id)}")
 
 
 def change_failed_word(exc: Exception, object_id: str) -> str:
@@ -2435,7 +2490,7 @@ def next_change_words(object_id: str) -> None:
 
 def cmd_edit(args, ecm: Ecm) -> int:
     """문서를 잠가 편집으로 열고, 바꿀 것이 있으면 고친 뒤 ``--desc`` 가 있으면 올리기 미리 보기까지 낸다."""
-    changes = changes_of(args)
+    changes = prechecked(args, changes_of)
     opened = edit_document(ecm, Agent.from_env(), args.object_id, ai_ok=args.ai_ok, changes=changes)
     edit_opened_words(opened)
     return _change_and_maybe_plan(ecm, args, opened.path, changes, opened_now=True)
@@ -2448,7 +2503,7 @@ def edit_opened_words(opened: Opened) -> None:
 
 def cmd_change(args, ecm: Ecm) -> int:
     """이미 편집으로 받은 파일을 등급 문에 대어 본 뒤 고치고, ``--desc`` 가 있으면 올리기 미리 보기까지 낸다."""
-    changes, path = _pre_change(args)
+    changes, path = prechecked(args, _pre_change)
     check_readable(ecm, args.object_id, ai_ok=args.ai_ok, stopped=GATE_EDIT)   # 사람이 화면에서 편집으로 연 파일은 edit 의 문을 안 지났다
     return _change_and_maybe_plan(ecm, args, path, changes, opened_now=False)
 
@@ -2493,7 +2548,7 @@ def cmd_register(args, ecm: Ecm) -> int:
     """미리 본 그대로 새 문서로 올리고 새 문서의 열쇠 · 링크를 말한다."""
     done = register_document(ecm, Agent.from_env(), pathlib.Path(args.path), **_register_args(args, ecm), confirm=args.confirm)
     # 첫 판의 doc 열쇠는 「doc」 + 문서 열쇠다(SOURCES 「문서 열쇠와 doc 열쇠」) — 묻지 않고 링크를 짓는다
-    registered_words(done, SECURITY_PAIRS[(args.security, args.open_flag)], doc_link(ecm, done.object_id, "doc" + done.object_id))
+    registered_words(done, SECURITY_PAIRS[(args.security, args.open_flag)], ecm.view_link(done.object_id, "doc" + done.object_id))
     return EXIT_OK
 
 
@@ -2583,16 +2638,12 @@ def check_access_specs(specs: AccessSpecs, revoke) -> None:
             check_person_spec(spec)
         except ArgsError as exc:
             problems.append(f"{specs.origins[spec]}: {exc}" if spec in specs.origins else str(exc))
-    problems = list(dict.fromkeys(problems))
-    if len(problems) == 1:
-        raise ArgsError(problems[0])
-    if problems:
-        raise ArgsError(f"못 쓸 말이 {len(problems)} 개라 아무것도 묻지 않았다 — 다 고쳐 다시 부른다:\n" + "\n".join(f"- {p}" for p in problems))
+    stop_on_problems(list(dict.fromkeys(problems)), "못 쓸 말이 {n} 개라 아무것도 묻지 않았다")
 
 
 def _access_plan(args, ecm: Ecm) -> "AccessPlan":
     """명령줄 · 사람 파일의 권한 말로 권한 한 판을 짓는다 — 사람 파일마다의 한 줄을 덧붙인 말 앞에 단다."""
-    specs = access_specs(args)
+    specs = prechecked(args, access_specs)
     plan = plan_access(ecm, args.object_id, grant=list(specs.grant), revoke=args.revoke, clear=args.clear, with_subs=args.with_subs,
                        origins=specs.origins)
     return dataclasses.replace(plan, notes=specs.files + plan.notes) if specs.files else plan
@@ -2710,15 +2761,22 @@ def _dest(key: str) -> str:
 
 
 def precheck(args) -> None:
-    """서버 없이 가릴 수 있는 값을 세션보다 먼저 가린다 — 칸 하나는 ``ARG_CHECKS``, 칸 여럿은 그 손가락의 ``check``. 못 쓸 값이면
-    ``ArgsError``(조각 파일이 없거나 UTF-8 이 아닐 때도 · 받은 파일이 오피스 꼴이 아니면 ``EcmError``). 아무것도 안 건드린다."""
+    """서버 없이 가릴 수 있는 값을 세션보다 먼저 가리고 셈한다 — 칸 하나는 ``ARG_CHECKS``, 칸 여럿은 그 손가락의 ``check``. 못 쓸 값이면
+    ``ArgsError``(조각 파일이 없거나 UTF-8 이 아닐 때도 · 받은 파일이 오피스 꼴이 아니면 ``EcmError``). ``check`` 가 낸 값(가린 바꿀 것 ·
+    권한 말 · read 의 길)은 ``args.prechecked`` 에 두어 명령 몸이 다시 안 가린다(``prechecked``). 그 밖에는 아무것도 안 건드린다."""
     finger = FINGERS[args.command]
     for key in finger.args:
         value = getattr(args, _dest(key), None)
         if key in ARG_CHECKS and isinstance(value, str) and value.strip():
             ARG_CHECKS[key](value)
     if finger.check:
-        finger.check(args)
+        args.prechecked = finger.check(args)
+
+
+def prechecked(args, check: Callable):
+    """그 손가락의 가림(``check``)이 낸 값 — 명령줄 판은 ``precheck`` 가 한 번 가려 ``args.prechecked`` 에 둔 값을 쓰고(바꿀 것 · 사람 파일 ·
+    남긴 글자를 두 번 읽지 않는다), 손으로 부른 판은 여기서 가린다."""
+    return args.prechecked if hasattr(args, "prechecked") else check(args)
 
 
 # ── 손가락의 표 — 명령 하나가 한 줄이다 ───────────────────────────────────
@@ -2744,7 +2802,8 @@ class Finger:
     mutating: bool = False   # 문서함을 바꾸나(잠금 · 판 · 새 문서 · 권한)
     agent: object = False    # 이 PC 의 문서함 에이전트를 부르나 — 참 · 거짓, 또는 (명령줄 인자) → 참 · 거짓. 그 에이전트는 이 로그온에 평소 EP
                              # 로그인이 있어야 문서를 연다(명령 틀이 먼저 묻는다 — uses_agent)
-    check: object = None     # (명령줄 인자) → 없음 — 칸 여럿에 걸친 값을 서버 없이 가린다(precheck). 칸 하나는 ARG_CHECKS 가 든다
+    check: object = None     # (명령줄 인자) → 가리거나 셈한 값 — 칸 여럿에 걸친 값을 서버 없이 가리고(바꿀 것 · 권한 말) 셈한다(read 의 길).
+                             # precheck 가 세션 앞에서 한 번 돌고 명령 몸은 prechecked 로 받는다. 칸 하나는 ARG_CHECKS 가 든다
 
 
 def uses_agent(finger: "Finger", args) -> bool:
@@ -2966,7 +3025,8 @@ FINGERS = {
                    ("object_id", "allow_picker"), cmd_open, agent=True),
     "read": Finger("보기", "문서를 받아 글자를 뽑고 창을 닫는다 — 글자는 문서 열쇠로 남고, 같은 열쇠는 남긴 글자로 답한다",
                    ("object_id", "allow_picker", "ai_ok", "as_file", "fresh", "sheets", "slides", "pages", "tables", "max_cells", "range", "outline",
-                    "ocr"), cmd_read, agent=read_needs_agent),
+                    "ocr"), cmd_read, agent=lambda a: prechecked(a, read_route).needs_agent,
+                   check=read_route),
     "edit": Finger("편집", "잠그고 읽기 쓰기로 연다 — 바꿀 것을 주면 열린 창에서 고쳐 저장하고, --desc 면 올리기 미리 보기까지",
                    ("object_id", "ai_ok", *EDIT_CHANGE_ARGS, "desc_opt"), cmd_edit, mutating=True, check=changes_of, agent=True),
     "change": Finger("편집", "편집으로 열린 그 문서를 창 안에서 고쳐 저장한다(창은 남긴다) — --desc 면 올리기 미리 보기까지",
@@ -3031,22 +3091,30 @@ def parser() -> argparse.ArgumentParser:
 
 
 REPORTED = (EcmError, default_app.DefaultAppNeeded, ValueError, OSError, subprocess.TimeoutExpired)   # report 가 종료 값으로 옮기는 것
+STEP_MARK = "다음:"   # 멈춘 말이 제 다음 걸음을 든다는 낱말 — 바탕의 걸음 줄(``ep_command.NEXT_TOOL`` · ``NEXT_EP_LOGIN``)이 이 낱말로 시작한다
+
+
+def exit_of(exc: BaseException) -> tuple[int, str]:
+    """명령이 멈춘 까닭 → (종료 값, 표준 오류에 낼 말) — 뜻은 머리말 「무엇을 내나」. 세션이 없거나 끊긴 갈래의 다음 걸음은 바탕의 한 줄
+    (``NEXT_EP_LOGIN``)을, 종료 1 가운데 제 걸음을 안 든 멈춤(``stepped`` 가 아니고 「다음:」 도 없다)에는 도구 고장의 걸음
+    (``NEXT_TOOL``)을 붙인다."""
+    if isinstance(exc, default_app.DefaultAppNeeded):
+        return EXIT_DEFAULT_APP, f"{exc}\n{DEFAULT_APP_NEXT}"
+    if isinstance(exc, (SessionMissing, SessionExpired, AgentDown)):
+        return EXIT_SESSION, f"{exc}. {ep_command.NEXT_EP_LOGIN}"
+    code = next((code for kinds, code in (((Classified, SecurityUnread), EXIT_CLASSIFIED), ((Stale,), EXIT_STALE), ((ArgsError,), EXIT_ARGS))
+                 if isinstance(exc, kinds)), EXIT_FAIL)
+    said = str(exc)
+    if code == EXIT_FAIL and not getattr(exc, "stepped", False) and STEP_MARK not in said:
+        said = f"{said}. {ep_command.NEXT_TOOL}"   # 제 걸음을 안 든 멈춤(파이썬 · 앱 · 에이전트 고장)에만 — 걸음이 둘 서지 않게
+    return code, said
 
 
 def report(exc: BaseException) -> int:
-    """명령이 멈춘 까닭을 표준 오류에 내고 종료 값을 낸다 — 뜻은 머리말 「무엇을 내나」. 부르는 쪽(company_ecm.py)도 같은 표로 낸다.
-    세션이 없거나 끊긴 갈래의 다음 걸음은 바탕의 한 줄(``NEXT_EP_LOGIN``)을 여기서 붙인다."""
-    if isinstance(exc, default_app.DefaultAppNeeded):
-        print(f"{exc}\n{DEFAULT_APP_NEXT}", file=sys.stderr)
-        return EXIT_DEFAULT_APP
-    if isinstance(exc, (SessionMissing, SessionExpired, AgentDown)):
-        print(f"{exc}. {ep_command.NEXT_EP_LOGIN}", file=sys.stderr)
-        return EXIT_SESSION
-    print(exc, file=sys.stderr)
-    for kinds, code in (((Classified, SecurityUnread), EXIT_CLASSIFIED), ((Stale,), EXIT_STALE), ((ArgsError,), EXIT_ARGS)):
-        if isinstance(exc, kinds):
-            return code
-    return EXIT_FAIL
+    """명령이 멈춘 까닭(``exit_of``)의 말을 표준 오류에 내고 그 종료 값을 낸다. 부르는 쪽(company_ecm.py)도 같은 표로 낸다."""
+    code, said = exit_of(exc)
+    print(said, file=sys.stderr)
+    return code
 
 
 def checked_args(argv: list[str] | None) -> argparse.Namespace:
@@ -3061,7 +3129,7 @@ def run(args: argparse.Namespace) -> int:
     """가린 인자로 그 줄의 손을 부르고 멈춘 까닭을 종료 값으로 옮긴다 — 세션이 드는 줄이면 서버 하나를 세운다."""
     finger = FINGERS[args.command]
     try:
-        ecm = Ecm(url_from_env(), args.session or session_path()) if finger.session else None
+        ecm = Ecm(url_from_env(), args.session) if finger.session else None   # 세션 파일을 안 줬으면 Ecm 이 ep-login 의 자리를 읽는다
         return finger.run(args, ecm)
     except REPORTED as exc:
         return report(exc)

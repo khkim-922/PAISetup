@@ -10,7 +10,7 @@
     python -X utf8 -I prefs.py --dir <사용자 폴더> decline                    처음 보고 때 여쭌 메일함 스캔 · 아침 보고를 마다하신 것을 적는다 —
                                                                              show 가 「걸지 않기로 하신 것」으로 대면 다시 여쭙지 않는다
 
-파일은 사용자 폴더의 `daily-brief-prefs.md` 하나다(업무 파일 곁 · 쓰는 손은 이것 · 보고 창 표시를 거두는 `ticks.py` · 옛 꼴을 옮기는 `finish.py`). 보고를 짓는 쪽은
+파일은 사용자 폴더의 `daily-brief-prefs.md` 하나다(업무 파일 곁 · 쓰는 손은 이것 · 보고 창 표시를 거두는 `ticks.py`). 보고를 짓는 쪽은
 `ticks.py` 의 끝 줄들로 받는다 — 무엇을 올리지 않고, 무엇이 오늘 돌아왔고, 무엇을 아직 미루나.
 
 내는 것 — 표준 출력의 끝 줄이 한 일을 말한다. 종료 값 — 0 됐다(걷을 열쇠의 줄이 이미 없는 것도) · 1 못 했다(못 읽었다 · 못 썼다) · 2 인자가 틀렸다(열쇠의 꼴이 아니다).
@@ -52,8 +52,7 @@ UNID32 = re.compile(UNID_HEX)
 # ── 동사 — 동사마다 맞춤을 고치고 한 일의 말을 낸다(못 하면 `cli.Stop`) ─────────────────────
 
 def show_lines(prefs: Prefs, path: pathlib.Path) -> list[str]:
-    """`show` — 두 절을 줄마다의 열쇠(`forget` 이 받는 것)와 함께, 다시 올린 것 · 걸지 않기로 하신 것은 있을 때만, 그리고 끝 줄. 그 절이 없는 옛 파일이면 걸지 않기로 하신
-    것은 읽는 손이 지난 보고 글의 옛 꼴 한 줄에서 읽어 들인 것이다."""
+    """`show` — 두 절을 줄마다의 열쇠(`forget` 이 받는 것)와 함께, 다시 올린 것 · 걸지 않기로 하신 것은 있을 때만, 그리고 끝 줄."""
     out = [f"## {QUIET}", "\n".join(f"{i}. {x[2:]} · 열쇠 {key(x)}" for i, x in enumerate(prefs.quiet, 1)) or "없음",
            f"## {LATER}", "\n".join(f"{i}. {x[2:]} · 열쇠 {key(x)}" for i, x in enumerate(prefs.later, 1)) or "없음"]
     if prefs.back:                         # 돌아와 보고에 댄 일 — 다음 보고가 지어지면 걷힌다(번호로 걷는 줄이 아니다)

@@ -5,9 +5,12 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from ep_command import PEOPLE_HELP, Change, NotYet, Start
 
 ON_SCREEN = "그 문서 창에서 사람이 한다 — open <문서> 로 띄운다"
+UNMEASURED = "회사에서 안 쟀다"          # 회사에서 안 잰 채 지은 손가락 · 출발 — --help 의 △ 와 미리 보기의 말이 함께 쓴다
 GRADES = {"S": "기밀", "A": "사외비A", "B": "사외비B", "C": "일반"}          # 화면 「보안 등급」(searchOpenGrade) — 앱 기본은 A
 KEEPS = ("6M", "1Y", "3Y", "5Y", "10Y", "UNLIMITED")                      # 화면 「보존 기한」(PERIOD 코드) — 앱 기본은 5Y
 PEOPLE_META = "people.json"
@@ -46,10 +49,25 @@ NOT_YET = {
     "dist": NotYet("배포처 지정", "임시저장 뒤 그 문서 창의 [배포처]에서 사람이 고른다 — open <문서>", (("--dist", {"nargs": "+"}),)),
     "submit": NotYet("상신 · 승인 · 반려 · 회수", ON_SCREEN, (("--submit", {"action": "store_true", "default": None}),)),
 }
+@dataclass(frozen=True)
+class End:
+    """끝 하나 — 사람의 확인 열쇠가 지키는 쓰기 명령. 칸의 이름(``word`` · ``starts``)은 ``ep_command.refuse_end`` 가 읽는다."""
+    word: str                # 사람 말 — 끝의 이름
+    starts: tuple            # 받는 출발
+    what: str                # 무슨 일을 하나
+    key: str                 # 확인 열쇠 인자의 꼴
+    changes: bool = True     # 바꿀 것을 받나 — 안 받는 끝에 주면 멈춘다
+
+    @property
+    def line(self) -> str:
+        """--help 에 서는 한 줄 — 이름 · 일 · 열쇠."""
+        return f"{self.word} — {self.what}. 열쇠: {self.key}"
+
+
 # 끝 — save 는 임시저장까지이고 창을 띄운다. 상신은 끝에 없다(사람이 그 창에서 누른다)
 ENDS = {
-    "save": (ALL, "임시저장 — 그 문서 창을 사람의 Edge 에 띄운다. 열쇠: --confirm <preview 의 key>", True),
-    "discard": (("draft",), "임시저장 지우기 — 이 스킬이 세운 임시저장을 거둘 때만. 열쇠: --confirm <preview --draft 의 key>", False),
+    "save": End("임시저장", ALL, "그 문서 창을 사람의 Edge 에 띄운다", "--confirm <preview 의 key>"),
+    "discard": End("임시저장 지우기", ("draft",), "이 스킬이 세운 임시저장을 거둘 때만", "--confirm <preview --draft 의 key>", changes=False),
 }
 # 읽기 — 이름 → 사람 말. 인자는 parser 가 단다
 READS = {

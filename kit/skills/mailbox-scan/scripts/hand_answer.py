@@ -16,7 +16,7 @@ from typing import Any
 
 from scan_const import MAIL_DATE, MAIL_DATE_MINUTE
 
-SENT = "sent"                            # 답의 자리 낱말 — 스캔이 쌓는 상자 낱말과 같다
+from mail_facts import PLACE_SENT as SENT   # 답의 자리 낱말 — 스캔이 쌓는 상자 낱말과 같다
 MOVE_FOLDER = "move_folder"              # 규칙의 동작 낱말 — 폴더로 옮기는 규칙만 받을 폴더를 든다
 
 

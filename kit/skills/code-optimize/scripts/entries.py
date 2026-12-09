@@ -1,7 +1,6 @@
 """입구마다 ``--help`` · 모르는 플래그 · 인자 오류의 출력 약속 · 플래그 자리를 소스로 가린다.
 
-줄(탭으로 가른 칸): ``ENTRY`` 자리 · 말 · 파서 · ``--help`` · 모르는 플래그 · 인자 오류의 출력 · 플래그 자리 · 걸린 칸 수. ``!`` 로 시작하는
-칸이 결함 후보다. 어느 입구도 띄우지 않는다 — 소스만 읽는다.
+줄 — 갈래마다의 뜻과 칸은 ``COLS`` 가 든다(훑기가 ``COLS`` 줄로 찍는다). 어느 입구도 띄우지 않는다 — 소스만 읽는다.
 
 입구로 보는 것: 파이썬 ``if __name__ == "__main__"`` 이 선 파일, JS 는 ``require.main === module`` 이나 맨 위의 ``process.argv``, sh 는
 맨 위에서 일을 하는 파일(함수 정의만 든 조각은 점으로 실려 쓰이는 몸이라 입구가 아니다),
@@ -28,6 +27,10 @@ from control import Control, none_with, row_with
 from import_graph import graph_of
 from source_text import code_lines, is_hand
 from sweep_base import Field
+
+COLS = {   # 이 손가락이 내는 줄의 갈래 → 뜻과 칸 — 훑기가 COLS 줄로 찍는다
+    "ENTRY": "자리 · 말 · 파서 · --help · 모르는 플래그 · 인자 오류의 출력 · 플래그 자리 · 걸린 칸 수 — ! 로 시작하는 칸이 결함 후보다",
+}
 
 READS = ("py", "js", "sh", "ps1")
 

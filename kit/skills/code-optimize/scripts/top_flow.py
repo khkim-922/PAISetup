@@ -1,7 +1,7 @@
 """함수 밖 맨 위 문장의 코드 줄(맨 위 흐름)을 파일마다 센다 — 이름이 없어 코드 그래프가 줄로 못 잡는 자리다.
 
-줄(탭으로 가른 칸): ``TOP`` 자리 · 파일의 줄 수 · 맨 위 흐름 줄 수 · 비율 — 맨 위 흐름이 있는 파일만, 많은 차례로 / 언어마다 ``TOTAL`` 언어 ·
-파일 수 · 줄 수 · 맨 위 흐름 줄 수 / PowerShell 이 없으면 ``UNREAD`` ps1 · 까닭. 셈: 맨 위 문장 가운데 함수 · 클래스 정의도 선언도 아닌 것이 차지한 줄에서 그 안에 선 함수 · 클래스 정의의 줄(``try`` · ``if`` 안에 둔 조각)과
+줄 — 갈래마다의 뜻과 칸은 ``COLS`` 가 든다(훑기가 ``COLS`` 줄로 찍는다). PowerShell 이 없으면 ``UNREAD`` ps1 · 까닭.
+셈: 맨 위 문장 가운데 함수 · 클래스 정의도 선언도 아닌 것이 차지한 줄에서 그 안에 선 함수 · 클래스 정의의 줄(``try`` · ``if`` 안에 둔 조각)과
 빈 줄 · ``#`` 로 시작하는 줄을 뺀다.
 선언은 이름 붙은 상수 · 표 대입이다 — 받는 이름이 다 그 언어의 상수 꼴이면 값이 무엇이든 흐름이 아니다(그 이름으로 잡힌다). 상수 꼴은 파이썬이
 PEP 8 대로 대문자로 시작하는 이름(``UPPER_CASE`` 상수 · ``CapWords`` 형 별칭)과 ``__all__`` 같은 던더, PowerShell 이 모두 대문자인 변수(``$EXIT_DONE``)다 —
@@ -18,6 +18,11 @@ from pathlib import Path
 from control import Control, no_rows, row_with
 from sweep_base import Field
 from tool_base import Absent, powershell, scratch
+
+COLS = {   # 이 손가락이 내는 줄의 갈래 → 뜻과 칸 — 훑기가 COLS 줄로 찍는다
+    "TOP": "자리 · 파일의 줄 수 · 맨 위 흐름 줄 수 · 비율 — 맨 위 흐름이 있는 파일만, 많은 차례로",
+    "TOTAL": "언어 · 파일 수 · 줄 수 · 맨 위 흐름 줄 수",
+}
 
 READS = ("py", "ps1")
 ASIDE = ("TOTAL",)   # 셈 줄 — 축 머리는 ``TOP`` 만 센다

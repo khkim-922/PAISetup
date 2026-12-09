@@ -2,8 +2,7 @@
 손의 명령에는 늘 `--json` 을 붙인다 — 기록은 손의 답을 읽는다.
 
 스킬은 한 부모 폴더에 나란히 깔린다(Git Bash 에서 그대로 칠 꼴). 곁에 손이 없으면 자리 대신 표지를 낸다 — 모델이 그 스킬의 자리로 채운다.
-명령 이름과 인자(--to · --inbox · --create · --parent · --delete · --confirm)의 원본은 그 스킬 `mail.py` 의 `parser` 다 — 거기서 바뀌면
-여기의 `VERBS` 와 `hand_args` 를 함께 바꾼다.
+명령 이름의 틀 · 짝 이름 · 깃발 · 폴더 가름 글자는 곁의 `mail_facts`(그 손의 원본을 베낀 사본 — 손의 `parser` 가 같은 이름으로 짓는다)가 든다.
 """
 
 from __future__ import annotations
@@ -14,17 +13,18 @@ from collections.abc import Sequence
 from typing import Any
 
 from secretary_base import skills_root
-from journal_const import (CMD_DONE, CMD_HOLD, FOLDER_CREATE, FOLDER_DELETE, FOLDER_SEP, HAND_JSON, HAND_SCRIPT, HAND_SKILL, JOURNAL_SCRIPT, MOVE,
-                           RESTORE, RULE_ADD, RULE_DELETE, RULE_EDIT, TRASH, UNDOES_FLAG)
+from journal_const import (CMD_DONE, CMD_HOLD, FOLDER_CREATE, FOLDER_DELETE, HAND_SCRIPT, HAND_SKILL, JOURNAL_SCRIPT, MOVE, RESTORE, RULE_ADD,
+                           RULE_DELETE, RULE_EDIT, TRASH, UNDOES_FLAG)
+from mail_facts import (APPLY_COMMAND, CONFIRM_FLAG, DELETE_FLAG, FOLDER_CREATE_FLAG, FOLDER_PARENT_FLAG, FOLDER_SEPARATOR, JSON_FLAG,
+                        MOVE_INBOX_FLAG, MOVE_TO_FLAG, PAIR_FOLDER, PAIR_MOVE, PAIR_RESTORE, PAIR_RULE, PAIR_TRASH, PREVIEW_COMMAND)
 
 SELF = pathlib.Path(__file__).resolve().with_name(JOURNAL_SCRIPT)   # 줄 끝에서 미리 보기 · 실행의 글을 받는 이 스킬의 명령
 SIBLING_HAND = skills_root(SELF) / HAND_SKILL / pathlib.Path(*HAND_SCRIPT)
 HAND = SIBLING_HAND if SIBLING_HAND.is_file() else pathlib.PurePosixPath("<회사 메일 스킬>", *HAND_SCRIPT)
 RUN = ("python", "-X", "utf8", "-I")
-# 종류 → 손의 preview-<말> · apply-<말>
-VERBS = {MOVE: "move", TRASH: "trash", RESTORE: "restore", FOLDER_CREATE: "folder", FOLDER_DELETE: "folder", RULE_ADD: "rule",
-         RULE_EDIT: "rule", RULE_DELETE: "rule"}
-PREVIEW_VERB, APPLY_VERB, CONFIRM = "preview-{verb}", "apply-{verb}", "--confirm"
+# 기록의 종류 → 손의 짝(preview-<짝> · apply-<짝>)
+PAIR_OF = {MOVE: PAIR_MOVE, TRASH: PAIR_TRASH, RESTORE: PAIR_RESTORE, FOLDER_CREATE: PAIR_FOLDER, FOLDER_DELETE: PAIR_FOLDER, RULE_ADD: PAIR_RULE,
+           RULE_EDIT: PAIR_RULE, RULE_DELETE: PAIR_RULE}
 PIPE = " | "
 
 
@@ -37,22 +37,22 @@ def hand_args(kind: str, *, to: str = "", unids: Sequence[str] = (), path: str =
     """그 바꿈을 회사 메일 스킬에 줄 인자 — 미리 보기와 실행이 같다(실행은 `--confirm` 을 더한다). 값을 다 모르면 None — 규칙 넣기 ·
     고치기의 칸은 기록에 사람 말(규칙 한 줄)로만 있다."""
     if kind == MOVE:
-        return [*(["--to", to] if to else ["--inbox"]), *unids]
+        return [*([MOVE_TO_FLAG, to] if to else [MOVE_INBOX_FLAG]), *unids]
     if kind in (TRASH, RESTORE):
         return list(unids)
     if kind == FOLDER_CREATE:
-        parent, _, name = path.rpartition(FOLDER_SEP)
-        return ["--create", name, *(["--parent", parent] if parent else [])]
+        parent, _, name = path.rpartition(FOLDER_SEPARATOR)
+        return [FOLDER_CREATE_FLAG, name, *([FOLDER_PARENT_FLAG, parent] if parent else [])]
     if kind == FOLDER_DELETE:
-        return ["--delete", path]
+        return [DELETE_FLAG, path]
     if kind == RULE_DELETE and rule_unid:
-        return ["--delete", rule_unid]
+        return [DELETE_FLAG, rule_unid]
     return None
 
 
 def preview_command(kind: str, args: Sequence[str]) -> str:
     """손의 미리 보기 명령 하나."""
-    return command(HAND, PREVIEW_VERB.format(verb=VERBS[kind]), *args, HAND_JSON)
+    return command(HAND, PREVIEW_COMMAND.format(pair=PAIR_OF[kind]), *args, JSON_FLAG)
 
 
 def preview_line(kind: str, args: Sequence[str], *then: str) -> str:
@@ -67,7 +67,7 @@ def undo_line(kind: str, args: Sequence[str], entry_id: str) -> str:
 
 def apply_line(kind: str, args: Sequence[str], key: str) -> str:
     """잡아 둔 미리 보기의 실행을 `done` 에 흘리는 줄 — 미리 보기와 같은 인자에 그 열쇠."""
-    return command(HAND, APPLY_VERB.format(verb=VERBS[kind]), *args, CONFIRM, key, HAND_JSON) + PIPE + command(SELF, CMD_DONE)
+    return command(HAND, APPLY_COMMAND.format(pair=PAIR_OF[kind]), *args, CONFIRM_FLAG, key, JSON_FLAG) + PIPE + command(SELF, CMD_DONE)
 
 
 def held_apply_line(hold: dict[str, Any], rule_unid: str = "") -> str | None:

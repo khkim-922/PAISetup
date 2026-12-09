@@ -29,7 +29,7 @@ def read_brief(folder: pathlib.Path) -> dict[str, Any] | None:
 
 
 def load(folder: pathlib.Path) -> tuple[dict[str, Any] | None, str]:
-    """(설정, 못 읽은 까닭). 안 걸었으면 (None, ""). 시각 하나(꼴 1)로 걸어 둔 설정도 읽어 `times` 를 채운다. 읽기만 하는 쪽의 답이다 — 쓰는
+    """(설정, 못 읽은 까닭). 안 걸었으면 (None, ""). 읽기만 하는 쪽의 답이다 — 쓰는
     쪽은 `read_brief` 의 `st.Unreadable` 로 「못 읽었다」를 가른다."""
     try:
         data = read_brief(folder)
@@ -42,9 +42,9 @@ def setting_of(data: dict[str, Any] | None) -> tuple[dict[str, Any] | None, str]
     """시각표 파일 그대로(`read_brief`) → (설정, 꼴이 아닌 까닭). 없으면 (None, "")."""
     if data is None:
         return None, ""
-    if data.get("format") not in C.BRIEF_FORMATS_READ or not data.get("claude"):
+    if data.get("format") != C.BRIEF_FORMAT or not data.get("claude"):
         return None, f"{C.SCHEDULE_FILE} 의 꼴이 이 스크립트와 다르다"
-    raw = data.get("times") if data.get("format") != 1 else [data.get("at")]
+    raw = data.get("times")
     times, bad = times_given([str(x) for x in raw]) if isinstance(raw, list) and all(isinstance(x, str) for x in raw) else ([], "꼴")
     if bad:
         return None, f"{C.SCHEDULE_FILE} 의 보고 시각이 꼴이 아니다"
@@ -57,8 +57,7 @@ KEPT = ("away", "ecm")                           # 시각표를 다시 걸어도
 
 def save(folder: pathlib.Path, times: list[str], claude: pathlib.Path) -> None:
     """시각표를 건다 — 걸려 있던 두 스위치(이메일 보고 `away` · 문서함 읽기 `ecm`)는 그대로 실어 둔다(시각을 바꿔도 켜고 끄기는 안
-    바뀐다). 스스로 로그인을 켜는 칸은 없다 — 시각이 걸린 것이 곧 그 시각의 로그인이라, 옛 파일의
-    `login` 칸은 옮기지 않아 다시 걸면 걷힌다. 걸려 있던 파일을 못 읽으면 `st.Unreadable` 이고 안 쓴다 — 빈 것으로 읽어 쓰면 켜 둔 자리
+    바뀐다). 스스로 로그인을 켜는 칸은 없다 — 시각이 걸린 것이 곧 그 시각의 로그인이다. 걸려 있던 파일을 못 읽으면 `st.Unreadable` 이고 안 쓴다 — 빈 것으로 읽어 쓰면 켜 둔 자리
     밖에서 보기가 꺼진다. 글이 깨진 파일은 새 시각표로 고친다(옮길 칸이 없다)."""
     try:
         held = read_brief(folder) or {}

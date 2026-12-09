@@ -9,15 +9,7 @@
 //   --ecm-tab — 조용한 ECM 받기가 안 설 때만 쓰는 갈래. 사람의 Edge 에 뒤쪽 탭 하나를 열어 SSO 넘김을 거치고 닫는다 — 사람이
 //     아는 자리(입구 ep_login.js)에서만 준다.
 //
-// 환경변수 — 다 없어도 된다. MAILBOX_URL 메일함 주소(…/<번호>.nsf 까지 · 주면 domino 를 그 목록으로 가린다) ·
-//   MAILBOX_VIEW 받은편지함 보기(기본 XML_Inbox) · DOMINO_URL Domino 서버 · ECM_URL ECM 주소(…/ECM 까지 — 스킬 company-ecm 과
-//   같은 뜻) · EDGE_DEBUG_PORT 디버깅 포트(쉼표로 여럿 · 주면 그 포트만 본다) · SSO_REDIRECT_URL SSO 넘김 주소 ·
-//   SESSION_DOMAIN 회사 도메인 · SESSION_LOGIN_HOSTS 로그인 화면 호스트(쉼표) · SESSION_REQUEST_SECONDS 묻기 하나의 시한 ·
-//   SESSION_PASS_SECONDS --ecm-tab 의 시한 · SESSION_LOGIN_WAIT_SECONDS 입구가 로그인 탭을 지켜보는 시한 ·
-//   SESSION_ORDINARY_SECONDS 입구가 평소 Edge 에 EP 포털을 열어 두는 틈 · SESSION_FALLBACK_SECONDS 입구가 입력 칸 있는 로그인 화면에
-//   머물러 통합 인증이 안 선 것으로 보기까지 · SESSION_SSO_SECONDS 입구가 회사 SSO 주소에서 못 넘는 로그인 탭을 SSO 가 안 선 것으로 보기까지.
-//   기본값은 places.json 과
-//   ep_places.js 의 settings() 가 든다. 서버 · 도메인 · 호스트의 바꿈은 가짜 서버로 재는 검사(설정 저장소 _check/skills/ep-login/check_session.js)를 위해 있다.
+// 환경변수 — 다 없어도 된다. 이름 · 기본값 · 뜻은 회사 자리 값(ep_places.js 의 settings) 한 자리가 든다.
 //
 // 내는 것 — 세션 파일(Playwright 저장 상태 꼴 {"cookies": [...], "origins": []} · 회사 도메인의 쿠키만 — 그 쿠키를 받은 Edge 의 포트를
 //   "edgePort" 칸에, 메일 서버 첫 화면이 댄 그 사람의 메일 파일 서버를 "mailHome" 칸에 함께 적는다. 꼴은 session_file.js 가 든다). 종료 0 이면 표준 출력의
@@ -46,7 +38,7 @@ const https = require('https');
 // 회사 자리 값 · 볼 포트 · CDP 한 줄 · 종료 값은 입구와 함께 쓰는 바탕이다
 const { settings, onLoginScreen } = require('./ep_places.js');
 const { version, portsToSee } = require('./edge_process.js');
-const { edgeLine } = require('./edge_cdp.js');
+const { sleep, edgeLine } = require('./edge_cdp.js');
 const { EXIT, Exit, needNode } = require('./ep_exit.js');
 // 세션 파일의 자리와 꼴(받은 Edge 의 포트 칸까지)은 Edge 줄(edge_cdp.js)과 함께 보는 바탕이다
 const { sessionPath, sessionState, HOME_FORM } = require('./session_file.js');
@@ -515,7 +507,7 @@ async function ecmTab(cfg, browser, jar) {
   try {
     const deadline = Date.now() + cfg.passMs;
     while (Date.now() < deadline) {
-      await new Promise(r => setTimeout(r, POLL_MS));
+      await sleep(POLL_MS);
       const fresh = await edgeCookies(browser);
       if (await ecmStands(cfg, fresh, [])) { jar.splice(0, jar.length, ...fresh); return true; }
     }
@@ -544,7 +536,7 @@ async function closeTab(browser, targetId, url) {
     const deadline = Date.now() + CLOSE_MS;
     while (Date.now() < deadline) {
       if (await alive() === false) return '';
-      await new Promise(r => setTimeout(r, CLOSE_POLL_MS));
+      await sleep(CLOSE_POLL_MS);
     }
   }
   return await alive() === false ? '' : last;

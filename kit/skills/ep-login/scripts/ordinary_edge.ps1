@@ -212,61 +212,72 @@ function Until([scriptblock]$state, [datetime]$by) {
 
 function Key($tab) { $tab.GetRuntimeId() -join '.' }
 
-# 열쇠로 짚은 탭이 지금도 EP 탭인가를 보고, $press 면 그 탭의 닫기 단추를 누른다
-function Shut([string]$key, [bool]$press) {
+# 탭 줄($tabs)에서 그 열쇠의 탭 — 없으면 $null
+function TabOf($tabs, [string]$key) {
+    foreach ($t in $tabs) { if ((Key $t) -eq $key) { return $t } }
+    $null
+}
+
+# 열쇠로 짚은 탭을 이 창($top)에서 찾고 지금도 EP 탭인가를 가린다 — @{ tabs(탭 줄); tab; ep; front(Front 의 답) } · 이 창에 그 탭이 없으면 $null
+function FindEp($top, [string]$key) {
+    $strip = Strip $top
+    $tab = TabOf $strip.tabs $key
+    if (-not $tab) { return $null }
+    $name = $MemoryTail.Replace($tab.Current.Name.Trim(), '').Trim()
+    $front = Front $strip.tabs
+    $named = ($PortalTitle -and $name -ceq $PortalTitle) -or ($LoginTitle -and $name -ceq $LoginTitle)
+    $shown = $strip.host -and $front -and $front.id -eq $key
+    @{ tabs = $strip.tabs; tab = $tab; ep = ($named -or $shown); front = $front }
+}
+
+# 탭의 닫기 단추를 눌러 그 탭이 탭 줄에서 사라지기를 $by 까지 본다 — 답 하나를 낸다. 닫기 단추는 그 꼴(EdgeTabCloseButton)로 찾는다 — 소리가
+# 나는 탭은 음소거 단추가 앞에 설 수 있다. 탭이 많아 좁아진 창은 뒤쪽 탭의 닫기 단추를 안 그린다(references/SOURCES.md 「잰 것」) — 그때만
+# 그 탭을 잠깐 앞에 세워 단추를 그리게 한다($front 가 있을 때 — 사람의 앞 탭은 부르는 쪽이 RestoreFront 로 도로 세운다)
+function PressClose($top, $tab, $front, [string]$key, [datetime]$by) {
+    $drawn = { $tab.FindFirst($Scope::Descendants, (Cond $AE::ClassNameProperty 'EdgeTabCloseButton')) }
+    $button = & $drawn
+    if (-not $button -and $front) {
+        $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        $button = Until $drawn $by
+    }
+    if (-not $button) { return @{ key = $key; state = 'failed'; why = '탭 닫기 단추가 없다' } }
+    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    # 닫혔나를 본다 — 그 열쇠가 탭 줄에서 사라져야 닫은 것이다(남았으면 다른 단추를 누른 것이다). 창의 하나뿐인 탭이었으면 창째 사라져
+    # 탭 줄을 못 읽는다 — 그것도 닫은 것이다(숨은 탭이 있는 창은 단추가 그 탭만 닫아 창이 남는다)
+    $gone = Until {
+        try { $left = (Strip $top).tabs } catch { return $true }
+        foreach ($t in $left) { if ((Key $t) -eq $key) { return $null } }
+        $true
+    } $by
+    if ($gone) { @{ key = $key; state = 'closed' } } else { @{ key = $key; state = 'failed'; why = '단추를 눌렀는데 탭이 남았다' } }
+}
+
+# 사람의 앞 탭을 도로 세운다 — 그 탭이 앞 탭이 될 때까지 $by 까지 본다. 이미 앞 탭이면 곧 끝난다
+function RestoreFront($front, [datetime]$by) {
+    [void](Until {
+        try {
+            $item = $front.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+            if ($item.Current.IsSelected) { return $true }
+            $item.Select()
+        } catch { }
+        $null
+    } $by)
+}
+
+# 열쇠로 짚은 탭이 지금도 EP 탭인가를 보고(FindEp), $press 면 그 탭의 닫기 단추를 누른다(PressClose) — 사람의 앞 탭은 무엇으로 끝나든 도로
+# 세운다(RestoreFront). $ids 는 볼 Edge 의 브라우저 프로세스다
+function Shut([string]$key, [bool]$press, $ids) {
     $began = [datetime]::UtcNow
-    $shutBy = $began.AddSeconds($LookLimitS * $ShutShare)
-    $restoreBy = $began.AddSeconds($LookLimitS * $RestoreShare)
     foreach ($top in (Windows $ids)) {
         try {
-            $strip = Strip $top
-            $tab = $null
-            foreach ($t in $strip.tabs) { if ((Key $t) -eq $key) { $tab = $t; break } }
-            if (-not $tab) { continue }
-            $name = $MemoryTail.Replace($tab.Current.Name.Trim(), '').Trim()
-            $front = Front $strip.tabs
-            $named = ($PortalTitle -and $name -ceq $PortalTitle) -or ($LoginTitle -and $name -ceq $LoginTitle)
-            $shown = $strip.host -and $front -and $front.id -eq $key
-            if (-not ($named -or $shown)) { return @{ key = $key; state = 'not-ep' } }
+            $found = FindEp $top $key
+            if (-not $found) { continue }
+            if (-not $found.ep) { return @{ key = $key; state = 'not-ep' } }
             if (-not $press) { return @{ key = $key; state = 'closable' } }
-            # 닫기 단추는 그 꼴(EdgeTabCloseButton)로 찾는다 — 소리가 나는 탭은 음소거 단추가 앞에 설 수 있다. 탭이 많아 좁아진 창은 뒤쪽 탭의 닫기
-            # 단추를 안 그린다(references/SOURCES.md 「잰 것」) — 그때만 그 탭을 잠깐 앞에 세워 단추를 그리게 하고, 닫은 뒤 사람의 앞 탭을 도로 세운다
-            $drawn = { $tab.FindFirst($Scope::Descendants, (Cond $AE::ClassNameProperty 'EdgeTabCloseButton')) }
-            $button = & $drawn
-            $restore = $null
-            if (-not $button -and $front -and $front.id -ne $key) {
-                foreach ($t in $strip.tabs) { if ((Key $t) -eq $front.id) { $restore = $t; break } }
-                $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-                $button = Until $drawn $shutBy
-            }
-            $answer = $null
-            try {
-                if (-not $button) { $answer = @{ key = $key; state = 'failed'; why = '탭 닫기 단추가 없다' } }
-                else {
-                    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                    # 닫혔나를 본다 — 그 열쇠가 탭 줄에서 사라져야 닫은 것이다(남았으면 다른 단추를 누른 것이다). 창의 하나뿐인 탭이었으면 창째 사라져
-                    # 탭 줄을 못 읽는다 — 그것도 닫은 것이다(숨은 탭이 있는 창은 단추가 그 탭만 닫아 창이 남는다)
-                    $gone = Until {
-                        try { $left = (Strip $top).tabs } catch { return $true }
-                        foreach ($t in $left) { if ((Key $t) -eq $key) { return $null } }
-                        $true
-                    } $shutBy
-                    $answer = if ($gone) { @{ key = $key; state = 'closed' } } else { @{ key = $key; state = 'failed'; why = '단추를 눌렀는데 탭이 남았다' } }
-                }
-            } finally {
-                # 사람의 앞 탭은 무엇으로 끝나든 도로 세운다 — 그 탭이 앞 탭이 될 때까지 본다
-                if ($restore) {
-                    [void](Until {
-                        try {
-                            $item = $restore.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
-                            if ($item.Current.IsSelected) { return $true }
-                            $item.Select()
-                        } catch { }
-                        $null
-                    } $restoreBy)
-                }
-            }
-            return $answer
+            $behind = $null       # 그 탭이 뒤쪽 탭이면 사람의 앞 탭 — 단추를 그리려 그 탭을 앞에 세운 뒤 도로 세운다
+            if ($found.front -and $found.front.id -ne $key) { $behind = TabOf $found.tabs $found.front.id }
+            try { return (PressClose -top $top -tab $found.tab -front $behind -key $key -by $began.AddSeconds($LookLimitS * $ShutShare)) }
+            finally { if ($behind) { RestoreFront $behind $began.AddSeconds($LookLimitS * $RestoreShare) } }
         } catch { return @{ key = $key; state = 'failed'; why = $_.Exception.Message } }
     }
     @{ key = $key; state = 'gone' }
@@ -319,7 +330,7 @@ while ($true) {
     $looks++
     if ($line -eq 'tabs') { Answer (Tabs $ids); continue }
     if ($line -eq 'ids') { $ids = @(Browsers); Answer (Ids $ids) 3; continue }
-    if ($line -like 'peek *') { Answer (Shut $line.Substring(5).Trim() $false); continue }
-    if ($line -like 'close *') { Answer (Shut $line.Substring(6).Trim() $true); continue }
+    if ($line -like 'peek *') { Answer (Shut -key $line.Substring(5).Trim() -press $false -ids $ids); continue }
+    if ($line -like 'close *') { Answer (Shut -key $line.Substring(6).Trim() -press $true -ids $ids); continue }
     Answer (Look $ids) 4
 }

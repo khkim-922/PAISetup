@@ -8,12 +8,11 @@ import html
 import json
 import pathlib
 import re
-import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
-from ecm_base import (AGENT_SYSTEM, AJAX, ArgsError, BOXES, CABINET_ID, CABINET_KIND, CABINET_OPTION, CANCEL_FLAG,
+from ecm_base import (AGENT_SYSTEM, AJAX, LINK_PAGE, ArgsError, BOXES, CABINET_ID, CABINET_KIND, CABINET_OPTION, CANCEL_FLAG,
     CANCEL_NEXT, COMPANY_ID, COMPANY_VAR, CONTEXT_QUERY, Cabinet, DEFAULT_PERIOD, DEFAULT_PER_PAGE, DEFAULT_URL, DEPT_CABINETS, DEPT_CODE,
     DEPT_DOCS, DOC_STATUS_DRAFT, DOC_TYPE_GENERAL, DUP_QUERY, Doc, DocState, EDIT_FLAG, EDIT_SERVICE, EcmError, FAVORITE_QUERY, FILE_TYPES,
     FOLDER_DOCS, FOLDER_FIND_QUERY, FOLDER_ID, FOLDER_KEY, FOLDER_ROOT_TYPES, FOLDER_SEP, FOLDER_SERVICE, FOLDER_TYPE, FOLDER_WALK_MAX,
@@ -26,10 +25,13 @@ from ecm_base import (AGENT_SYSTEM, AJAX, ArgsError, BOXES, CABINET_ID, CABINET_
     SEARCH_MINE, SEARCH_QUERY, SECURITY_FIELD, SECURITY_LOG_QUERY, SECURITY_PAIRS, SERVER_NAME, SORTS, SearchQuery, Security,
     SecurityUnread, SessionExpired, SessionMissing, Ticket, USE_QUERY, USE_WORDS, VIEW_DENIED, Version, _dept_code, _loose, _object_id,
     cabinet_key, check_search, check_search_page, folder_key, FOLDER_NAME_SHORT, log, ORGAN_NAME_SHORT, refuse_box_with_place, outside_roles, path_word,
-    PERSON_NAME_SHORT, property_value, search_name, session_path,
-    url_from_env)
+    PERSON_NAME_SHORT, property_value, search_name, session_path)
 import ep_command  # noqa: E402 — 바탕(ecm_base)이 형제 스킬 ep-login 의 자리를 sys.path 에 넣은 뒤에 싣는다
 import ep_session  # noqa: E402
+
+# ECM 이 요청을 못 받은 꼴마다의 말 — 넘김 · 401 · 403 은 끊긴 세션, 그 밖은 문서함 손의 고장(``ep_session.app_answer``)
+REFUSALS = ep_session.Refusals(moved="ECM 이 세션을 안 받았다(→ {location})", denied="ECM 이 거절했다(HTTP {code})",
+                               http="ECM 이 HTTP {code} 를 냈다: {page}", unreachable="ECM 에 못 닿았다: {exc}")
 
 
 def cookie_header(session_file: pathlib.Path, url: str) -> str:
@@ -56,11 +58,6 @@ class Ecm:
             raise SessionMissing(f"세션 파일에 {urllib.parse.urlsplit(self.server).hostname} 의 쿠키가 없다")
         self._opener = ep_session.opener()   # 쿠키는 머리로 싣고 · 리다이렉트는 안 따라간다
         self._main: str | None = None        # 메인 화면 — 한 판(명령 한 번) 안에서는 한 번만 받는다(문서함 · 회사 열쇠가 든다)
-
-    @classmethod
-    def from_env(cls) -> "Ecm":
-        """환경변수의 ECM 주소(``url_from_env``)와 세션 파일 자리(``session_path``)로 서버 하나를 짓는다."""
-        return cls(url_from_env(), session_path())
 
     # 막기 — 이 판이 지은 주소를 다시 풀어 닫힌 목록에 댄다
     def guard(self, method: str, url: str) -> None:
@@ -94,22 +91,19 @@ class Ecm:
             self._guard_edit(url, edit)
         else:
             self.guard("GET", url)
-        return self._send(urllib.request.Request(url, headers={"Cookie": self._cookie, "X-Requested-With": "XMLHttpRequest"}))
+        return self._send(urllib.request.Request(url, headers=self._headers()))
+
+    def _headers(self, **more: str) -> dict:
+        """화면의 ajax 요청이 싣는 머리 — 세션 쿠키 · ``X-Requested-With`` 에 ``more`` 를 더한다."""
+        return {"Cookie": self._cookie, "X-Requested-With": "XMLHttpRequest", **more}
 
     def _send(self, request: urllib.request.Request) -> tuple[bytes, str]:
         """막는 문을 지난 요청 하나를 보내 (답의 바이트, ``Content-Type``)을 낸다 — 리다이렉트 · 401 · 403 은 ``SessionExpired``, 그 밖의
         HTTP 오류 · 못 닿음은 ``EcmError`` 로 옮긴다. 쿠키는 머리로 싣고 리다이렉트는 안 따라간다(``ep_session.opener``)."""
-        try:
+        def read() -> tuple[bytes, str]:
             with self._opener.open(request, timeout=self.timeout) as response:
                 return response.read(), response.headers.get("Content-Type", "")
-        except ep_session.Redirected as exc:
-            raise SessionExpired(f"ECM 이 세션을 안 받았다(→ {exc.location})") from exc
-        except urllib.error.HTTPError as exc:
-            if exc.code in (401, 403):
-                raise SessionExpired(f"ECM 이 거절했다(HTTP {exc.code})") from exc
-            raise EcmError(f"ECM 이 HTTP {exc.code} 를 냈다: {request.full_url}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise EcmError(f"ECM 에 못 닿았다: {exc}") from exc
+        return ep_session.app_answer(read, REFUSALS, SessionExpired, EcmError, page=request.full_url)
 
     # 편집 열기 · 편집취소 둘만 여는 문 — 서비스 · 갈래 · 칸 하나(MS_OBJECT_ID)가 정확히 그 꼴일 때만 보낸다
     def _guard_edit(self, url: str, flag: str) -> None:
@@ -129,9 +123,8 @@ class Ecm:
         if not any(path == at and query == want and shape(fields) for at, want, shape in POST_SHAPES):
             raise Refused(f"잰 POST 의 꼴이 아니라 보내지 않는다: {path} {query}")
         url = f"{self.server}{self.context}{path}?{urllib.parse.urlencode(query)}"
-        return self._send(urllib.request.Request(url, data=body, method="POST", headers={
-            "Cookie": self._cookie, "X-Requested-With": "XMLHttpRequest",
-            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"}))
+        return self._send(urllib.request.Request(url, data=body, method="POST", headers=self._headers(
+            **{"Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"})))
 
     def _ajax(self, service: str, flag: str, params: dict, *, edit: bool = False) -> dict:
         """``edit`` 이면 ``flag`` 갈래 하나만 여는 바꾸는 문(``_guard_edit``)으로 보낸다."""
@@ -170,7 +163,7 @@ class Ecm:
                 if f.has_sub:
                     if asked >= FOLDER_WALK_MAX:
                         raise EcmError(f"문서함 {cabinet} 의 폴더가 많아 {FOLDER_WALK_MAX} 번 넘게 물어야 한다 — 다 훑지 않았다. "
-                                       f"폴더 경로(이름 {FOLDER_SEP} 이름)로 준다")
+                                       f"폴더 경로(이름 {FOLDER_SEP} 이름)로 준다", stepped=True)
                     asked += 1
                     below.extend((path + (s.name,), s) for s in self.folders(cabinet, f.id))
             layer = below
@@ -229,7 +222,7 @@ class Ecm:
         data = _answer(*self._post(REGISTER_QUERY, body))
         object_id = str(data.get("MS_OBJECT_ID", ""))
         if not OBJECT_ID.match(object_id):
-            raise EcmError(f"등록 답에 문서 열쇠가 없다 — ECM 화면에서 그 폴더를 본다: {data.get('MS_MSG_DESC', '')}")
+            raise EcmError(f"등록 답에 문서 열쇠가 없다 — ECM 화면에서 그 폴더를 본다: {data.get('MS_MSG_DESC', '')}", stepped=True)
         return object_id
 
 
@@ -251,30 +244,10 @@ class Ecm:
     @staticmethod
     def _list_params(search: str, period: str, folder: str, cabinet: str = "", *, box: str = "", sort: str = "",
                      direction: str = "desc", file_type: str = "") -> dict:
-        """목록 · 건수 질의의 칸을 화면의 값에 대어 가려 짓는다 — 내 문서함 · 문서함 · 그 안 폴더 · 왼쪽 메뉴 목록 가운데 하나의 꼴이고, 못 쓸 값이면 ``ArgsError``."""
-        if period not in PERIODS:
-            raise ArgsError(f"기간(--period)은 화면의 값만 받는다: {' · '.join(PERIODS)} — 받은 값 {period!r}")
-        if sort and sort not in SORTS:
-            raise ArgsError(f"정렬(--sort)은 화면의 머리 글만 받는다: {' · '.join(SORTS)} — 받은 값 {sort!r}")
-        if direction not in ("asc", "desc"):
-            raise ArgsError(f"정렬 방향은 asc · desc 다 — 받은 값 {direction!r}")
-        if file_type and file_type not in FILE_TYPES:   # 모르는 값은 서버가 거절 없이 0 건을 낸다 — 「없다」로 읽게 된다
-            raise ArgsError(f"꼴(--type)은 화면의 모아보기만 받는다: {' · '.join(FILE_TYPES)} — 받은 값 {file_type!r}")
-        shape = {"orderBy": SORTS.get(sort, ""), "sortDirection": direction, "fileType": FILE_TYPES.get(file_type, "ALL_FORMAT")}
-        if box:
-            if box not in BOXES:
-                raise ArgsError(f"목록(--box)은 왼쪽 메뉴의 것만 받는다: {' · '.join(BOXES)} — 받은 값 {box!r}")
-            refuse_box_with_place(box, cabinet, folder)
-            return {**LIST_DEFAULTS, **shape, "formId": BOXES[box][0], "listKey": "", "searchValue": search, "searchPeriod": period}
-        if cabinet:
-            cabinet_key(cabinet)
-            if folder:   # 문서함 안 폴더 — 왼쪽 나무에서 폴더를 누른 꼴(F_LIST_FOLDER · <문서함>_<폴더>). 그 폴더에 바로 든 문서만 온다
-                folder_key(folder)
-                return {**LIST_DEFAULTS, **shape, "formId": FOLDER_DOCS, "listKey": f"{cabinet}_{folder}", "searchValue": search,
-                        "searchPeriod": period}
-            return {**LIST_DEFAULTS, **shape, "formId": DEPT_DOCS, "listKey": f"{cabinet}_{cabinet}", "searchValue": search,
-                    "searchPeriod": period}
-        return {**LIST_DEFAULTS, **shape, "listKey": folder, "searchValue": search, "searchPeriod": period}
+        """목록 · 건수 질의의 칸을 화면의 값에 대어 가려 짓는다 — 거름 칸(``list_filters``)과 자리 칸(``list_place`` — 내 문서함 · 문서함 ·
+        그 안 폴더 · 왼쪽 메뉴 목록 가운데 하나의 꼴)에 찾는 말 · 기간을 더한다. 못 쓸 값이면 ``ArgsError``."""
+        filters = list_filters(period, sort, direction, file_type)
+        return {**LIST_DEFAULTS, **filters, **list_place(box, cabinet, folder), "searchValue": search, "searchPeriod": period}
 
     def cabinets(self) -> list["Cabinet"]:
         """그 사람이 볼 수 있는 부서 · 프로젝트 문서함 — 메인 화면이 든 목록 그대로. 제 부서가 맨 앞이다."""
@@ -343,7 +316,7 @@ class Ecm:
         name = urllib.parse.unquote(str(data.get("MS_FILE_NAME", "") or data.get("MS_CLIENT_FILE_NAME", "")))
         ticket = Ticket(str(data.get("MS_DOC_ID", "")), str(data.get("MS_OBJECT_ID", "")), name)
         if not (ticket.doc_id and ticket.object_id and ticket.file_name):
-            raise EcmError(f"편집 열기 답에 MS_DOC_ID · MS_OBJECT_ID · 파일 이름이 다 없다 — {CANCEL_NEXT.format(object_id=object_id)}")
+            raise EcmError(f"편집 열기 답에 MS_DOC_ID · MS_OBJECT_ID · 파일 이름이 다 없다 — {CANCEL_NEXT.format(object_id=object_id)}", stepped=True)
         return ticket
 
     def cancel_checkout(self, object_id: str) -> None:
@@ -363,21 +336,29 @@ class Ecm:
         return note
 
     def mail_draft(self, notes: list["MailNote"]) -> str:
-        """⚠ 메일함을 바꾼다 — 둘째 걸음. 쪽지들을 붙인 새 임시메일을 서버가 쓰는 사람의 메일함에 짓고, 그 편집 화면 주소를 낸다."""
+        """⚠ 메일함을 바꾼다 — 둘째 걸음. 쪽지들을 붙인 새 임시메일을 서버가 쓰는 사람의 메일함에 짓고, 답의 편집 화면 주소에 든 그
+        임시메일의 번호(unid · 대문자)를 낸다."""
         if not notes:
             raise ArgsError("붙일 쪽지가 없다")
         query = {"ServiceName": MAIL_ATTACH_SERVICE, MAIL_DRAFT_FLAG: "true", "ServerFullPath": "|".join(n.server_path for n in notes)}
         url = str(_mail_answer(*self._mail_fetch(query), "임시메일 짓기").get("url", ""))
-        if not re.match(r"^https?://[^/]+/.+\.nsf/0/[0-9A-Fa-f]{32}\?editdocument", url, re.IGNORECASE):
+        draft = re.match(r"^https?://[^/]+/.+\.nsf/0/([0-9A-Fa-f]{32})\?editdocument", url, re.IGNORECASE)
+        if not draft:
             raise EcmError(f"임시메일 짓기 답에 편집 화면 주소가 없다: {url!r}")
-        return url
+        return draft.group(1).upper()
+
+    def view_link(self, object_id: str, doc_key: str) -> str:
+        """문서의 보기 링크 — 화면의 「URL 복사」 가 내는 꼴(문서 열쇠 · doc 열쇠 · 시스템 이름을 글자째 16진으로)을 열쇠만으로 짓는다.
+        서버에 묻지 않는다 — 그 화면 동작은 부를 때마다 서버에 임시 파일을 짓는다."""
+        query = "&".join(f"{k}={v.encode('ascii').hex()}" for k, v in (("OBJECTID", object_id), ("DOCID", doc_key), ("SYSID", AGENT_SYSTEM)))
+        return f"{self.server}{self.context}{LINK_PAGE}?ACTID=viewlink&{query}"
 
     def _mail_fetch(self, query: dict) -> tuple[bytes, str]:
         """메일로 첨부하기의 GET 하나 — 잰 두 꼴(``mail_attach_shape``)일 때만 보낸다. 읽기 길(``guard``)은 이 서비스를 막는다."""
         if not mail_attach_shape(query):
             raise Refused(f"메일로 첨부하기의 잰 꼴이 아니라 보내지 않는다: {query}")
         url = f"{self.server}{self.context}{AJAX}?{urllib.parse.urlencode(query)}"
-        return self._send(urllib.request.Request(url, headers={"Cookie": self._cookie, "X-Requested-With": "XMLHttpRequest"}))
+        return self._send(urllib.request.Request(url, headers=self._headers()))
 
     def list(self, *, search: str = "", page: int = 1, per_page: int = DEFAULT_PER_PAGE, period: str = DEFAULT_PERIOD,
              folder: str = "", cabinet: str = "", box: str = "", sort: str = "", direction: str = "desc", file_type: str = "") -> list[Doc]:
@@ -615,12 +596,38 @@ class Ecm:
         """속성 저장 POST 하나를 보내고 답의 문서 열쇠가 그 화면의 것인가 본다 — 다르면 ``what``(권한 · 속성)을 화면에서 보라고 진다."""
         data = _answer(*self._post(PROPERTY_SAVE_QUERY, body))
         if str(data.get("MS_OBJECT_ID", "")) != page.value("MS_OBJECT_ID"):
-            raise EcmError(f"저장 답의 문서 열쇠가 다르다 — ECM 화면에서 그 문서의 {what}을 본다: {data.get('MS_MSG_DESC', '')}")
+            raise EcmError(f"저장 답의 문서 열쇠가 다르다 — ECM 화면에서 그 문서의 {what}을 본다: {data.get('MS_MSG_DESC', '')}", stepped=True)
 
 
-def charset_of(kind: str) -> str:
-    """답의 ``Content-Type`` 이 든 문자셋 — 없으면 utf-8."""
-    return (re.search(r"charset=([\w-]+)", kind, re.IGNORECASE) or [None, "utf-8"])[1]
+def list_filters(period: str, sort: str, direction: str, file_type: str) -> dict:
+    """목록 질의의 거름(기간 · 정렬 · 꼴)을 화면의 값에 대어 가리고 정렬 · 방향 · 꼴 칸을 낸다 — 기간 칸은 부르는 쪽이 찾는 말과 함께
+    싣는다. 못 쓸 값이면 ``ArgsError``."""
+    if period not in PERIODS:
+        raise ArgsError(f"기간(--period)은 화면의 값만 받는다: {' · '.join(PERIODS)} — 받은 값 {period!r}")
+    if sort and sort not in SORTS:
+        raise ArgsError(f"정렬(--sort)은 화면의 머리 글만 받는다: {' · '.join(SORTS)} — 받은 값 {sort!r}")
+    if direction not in ("asc", "desc"):
+        raise ArgsError(f"정렬 방향은 asc · desc 다 — 받은 값 {direction!r}")
+    if file_type and file_type not in FILE_TYPES:   # 모르는 값은 서버가 거절 없이 0 건을 낸다 — 「없다」로 읽게 된다
+        raise ArgsError(f"꼴(--type)은 화면의 모아보기만 받는다: {' · '.join(FILE_TYPES)} — 받은 값 {file_type!r}")
+    return {"orderBy": SORTS.get(sort, ""), "sortDirection": direction, "fileType": FILE_TYPES.get(file_type, "ALL_FORMAT")}
+
+
+def list_place(box: str, cabinet: str, folder: str) -> dict:
+    """목록 질의가 어느 자리를 보나의 칸(``formId`` · ``listKey``) — 왼쪽 메뉴 목록 · 문서함 안 폴더 · 문서함 · 내 문서함(그 폴더) 가운데
+    하나. 못 쓸 값이면 ``ArgsError``."""
+    if box:
+        if box not in BOXES:
+            raise ArgsError(f"목록(--box)은 왼쪽 메뉴의 것만 받는다: {' · '.join(BOXES)} — 받은 값 {box!r}")
+        refuse_box_with_place(box, cabinet, folder)
+        return {"formId": BOXES[box][0], "listKey": ""}
+    if cabinet:
+        cabinet_key(cabinet)
+        if folder:   # 문서함 안 폴더 — 왼쪽 나무에서 폴더를 누른 꼴(F_LIST_FOLDER · <문서함>_<폴더>). 그 폴더에 바로 든 문서만 온다
+            folder_key(folder)
+            return {"formId": FOLDER_DOCS, "listKey": f"{cabinet}_{folder}"}
+        return {"formId": DEPT_DOCS, "listKey": f"{cabinet}_{cabinet}"}
+    return {"listKey": folder}
 
 
 def match_cabinets(text: str, every: list[Cabinet]) -> list[Cabinet]:
@@ -639,9 +646,10 @@ def cabinet_miss_word(text: str, hit: list[Cabinet], every: list[Cabinet]) -> st
 def json_answer(raw: bytes, kind: str, what: str, *, blank=..., errors: str = "replace"):
     """ECM 의 답 바이트를 JSON 값으로 푼다 — ``Content-Type`` 의 문자셋으로(``errors`` — 못 푸는 바이트를 바꾸나 지나) 앞뒤 빈 줄을 떼고
     읽는다. 빈 답은 ``blank`` 를 주면 그 값이고, 안 주면 못 푼 답이다. 못 풀면 그 답(``what``)이 JSON 이 아니라고, 세션이 끊겼을 수 있다고
-    ``EcmError`` 로 진다 — 끊긴 세션의 다음 걸음은 바탕의 한 줄(``NEXT_EP_LOGIN``)이다."""
+    ``EcmError`` 로 진다 — 끊긴 세션의 다음 걸음은 바탕의 한 줄(``NEXT_EP_LOGIN``)이다. 문자셋 읽기는 바탕의 ``ep_session.charset_of`` 다 —
+    모르는 문자셋을 UTF-8 로 넘기는 ``body_text`` 는 안 쓴다(여기서는 못 푼 답이다)."""
     try:
-        text = raw.decode(charset_of(kind), errors).strip()
+        text = raw.decode(ep_session.charset_of(kind), errors).strip()
         return blank if not text and blank is not ... else json.loads(text)
     except (UnicodeDecodeError, LookupError, json.JSONDecodeError) as exc:
         raise EcmError(f"{what}이 JSON 이 아니다 — 세션이 끊겼을 수 있다. {ep_command.NEXT_EP_LOGIN}") from exc
@@ -662,7 +670,7 @@ def _answer(body: bytes, kind: str) -> dict:
     if data.get("MB_RTN_VALUE") not in (True, "true"):
         code, desc = str(data.get("MS_MSG_CODE", "")), str(data.get("MS_MSG_DESC", ""))
         if code == VIEW_DENIED:
-            raise EcmError(f"이 문서를 볼 권한이 없는 것 같다(ECM: {code} {desc}) — 문서함 화면에도 안 보이면 올린 사람에게 공유를 청한다")
+            raise EcmError(f"이 문서를 볼 권한이 없는 것 같다(ECM: {code} {desc}) — 문서함 화면에도 안 보이면 올린 사람에게 공유를 청한다", stepped=True)
         raise EcmError(f"ECM 이 거절했다: {code} {desc}".strip())
     return data
 
@@ -693,8 +701,19 @@ def _is_json_read(q: dict) -> bool:
             or same({**organ, **ORGAN_USERS}, {"companyId", "deptId"}, {"companyId": company, "deptId": dept}))
 
 
-ROLE_ROW = re.compile(r"<row><cell></cell><cell>([RSV])</cell><cell></cell><cell></cell><cell></cell><cell>(usr[0-9A-Fa-f]+)</cell>"
-                      r"<cell>U</cell><cell>(com[0-9A-Fa-f]+)</cell></row>")
+ROWS_HEAD, ROWS_TAIL = "<?xml version='1.0'?><rows>", "</rows>"   # 화면이 명단 · 파일 칸에 싣는 XML 의 머리 · 꼬리
+# 권한 명단의 사람 줄 하나 — 짓는 틀이 원본이고, 저장 문의 무늬(ROLE_ROW)는 이 틀에서 뽑는다
+ROLE_ROW_SHAPE = ("<row><cell></cell><cell>{role}</cell><cell></cell><cell></cell><cell></cell><cell>{id}</cell>"
+                  "<cell>U</cell><cell>{company}</cell></row>")
+
+
+def shape_pattern(shape: str, **parts: str) -> re.Pattern:
+    """짓는 틀(``{이름}`` 칸)을 그 틀만 받는 무늬로 — 칸 밖 글자는 그대로, 칸마다 준 무늬를 차례대로 묶음으로 둔다."""
+    pieces = re.split(r"\{(\w+)\}", shape)
+    return re.compile("".join(f"({parts[p]})" if i % 2 else re.escape(p) for i, p in enumerate(pieces)))
+
+
+ROLE_ROW = shape_pattern(ROLE_ROW_SHAPE, role="[RSV]", id="usr[0-9A-Fa-f]+", company="com[0-9A-Fa-f]+")
 
 
 def _is_property_save(fields: dict) -> bool:
@@ -707,52 +726,70 @@ def _is_property_save(fields: dict) -> bool:
     if set(fields) != want or fields.get("isChangeRoleInfo") not in ("TRUE", "F") or fields.get("sViewStatus") != "EDIT":
         return False
     roles = fields.get("roleList", "")
-    head, tail = "<?xml version='1.0'?><rows>", "</rows>"
-    if not (roles.startswith(head) and roles.endswith(tail)):
+    if not (roles.startswith(ROWS_HEAD) and roles.endswith(ROWS_TAIL)):
         return False
-    middle = roles[len(head):len(roles) - len(tail)]
+    middle = roles[len(ROWS_HEAD):len(roles) - len(ROWS_TAIL)]
     return ROLE_ROW.sub("", middle) == "" and OBJECT_ID.match(fields.get("MS_OBJECT_ID", "")) is not None
 
 
 def property_save_body(page: PropertyPage, favorites: str, company: str, grants: list[Grant], *, roles_changed: bool,
                        props: "PropChange | None" = None) -> bytes:
-    """속성 화면의 getDocInfoData 가 짓는 몸 — 속성 칸은 그 화면의 값, 권한 명단은 ``grants`` 전체다. 화면은 권한 탭을 안 건드린
-    저장에도 그 탭의 지금 명단을 싣고 ``isChangeRoleInfo`` 만 ``F`` 로 둔다 — ``roles_changed`` 가 그 칸이다. ``props`` 가 이름 · 태그 ·
-    완료일을 바꾼다. 화면처럼 칸을 인코딩 없이 이어 붙이고 이름 둘만 encodeURIComponent 한다. 이어 붙이는 값에 칸을 가르는 글자(& · % · +)가
-    들면 보내지 않는다."""
-    if not COMPANY_ID.match(company):
-        raise Refused(f"회사 열쇠 꼴이 아니다: {company!r}")
-    outside = outside_roles(grants)
-    bad = [g for g in grants if g in outside or not PERSON_ID.match(g.id)]
-    if bad:
-        raise Refused(f"권한 셋의 사람 줄만 싣는다 — 그 밖: {', '.join(f'{g.role}:{g.id}:{g.cls}' for g in bad)}")
-    rows = "".join(f"<row><cell></cell><cell>{g.role}</cell><cell></cell><cell></cell><cell></cell><cell>{g.id}</cell>"
-                   f"<cell>U</cell><cell>{company}</cell></row>"
-                   for g in sorted(grants, key=lambda g: ROLE_ORDER.index(g.role)))
-    title = props.title if props and props.title is not None else page.value("MS_DOC_TITLE")
-    tags = props.tags if props and props.tags is not None else page_tags(page)
-    # 완료일 — 바꾸면 그 값. 권한만 바꾸는 저장은 화면처럼 고르는 칸(ecm_EndDate · 늘 0001/01/01)을 싣고, 속성 저장은 지금 값(MS_DUE_DATE)을
-    # 그대로 싣는다. 0001/01/01 을 실은 저장은 서버가 완료일을 안 바꾼다
-    due = (props.due if props.due is not None else (page.inputs.get("MS_DUE_DATE", "").strip() or SCREEN_NO_DUE)) if props \
-        else page.value("ecm_EndDate")
+    """속성 화면의 getDocInfoData 가 짓는 몸 — 속성 칸은 그 화면의 값, 권한 명단은 ``grants`` 전체다(``role_list``). 화면은 권한 탭을 안
+    건드린 저장에도 그 탭의 지금 명단을 싣고 ``isChangeRoleInfo`` 만 ``F`` 로 둔다 — ``roles_changed`` 가 그 칸이다. ``props`` 가 이름 ·
+    태그 · 완료일을 바꾼다(``saved_props``). 화면처럼 칸을 인코딩 없이 이어 붙이고 이름 둘만 encodeURIComponent 한다. 회사 열쇠 · 명단이
+    잰 꼴 밖이거나(``refuse_unsaveable_roles``) 이어 붙이는 값에 칸을 가르는 글자가 들면(``refuse_raw_fields``) 보내지 않는다."""
+    refuse_unsaveable_roles(company, grants)
+    title, tags, due = saved_props(page, props)
     changed = {"MS_DOC_TITLE": title}
     if props and props.tags is not None:   # 화면은 태그를 tagList 로 싣고 숨은 칸 MS_TAG_LIST 는 그 화면의 옛 값이다 — 둘이 다르게 가지 않게 맞춘다
         changed["MS_TAG_LIST"] = ",".join(tags)
     pairs = [("SYSID", AGENT_SYSTEM)]
     for sent, field in SAVE_FROM_PAGE:
         value = changed.get(sent, page.value(field))
-        pairs.append((sent, urllib.parse.quote(value, safe="-_.!~*'()") if sent in SAVE_ENCODED else value))   # 값은 파서가 이미 풀었다
+        pairs.append((sent, urllib.parse.quote(value, safe=ep_session.URI_COMPONENT_SAFE) if sent in SAVE_ENCODED else value))   # 값은 파서가 이미 풀었다
     pairs.append(("isChangeRoleInfo", "TRUE" if roles_changed else "F"))
     pairs += [(sent, due if sent == "MS_DUE_DATE" else page.value(field)) for sent, field in SAVE_TAIL_FROM_PAGE]
-    pairs.append(("roleList", f"<?xml version='1.0'?><rows>{rows}</rows>"))
+    pairs.append(("roleList", role_list(grants, company)))
     pairs += [(sent, page.value(field)) for sent, field in SAVE_WORKFLOW_FROM_PAGE]
     pairs += [("ecm_security_approve", page.value("ecm_security_approve")), ("ecm_workflow_type", page.value("ecm_workflow_type")),
               ("tagList", ",".join(tags)), ("favFolderList", favorites), ("ecm_auto_grant_flag", "F"), ("ecm_ai_search_flag", "F"),
               ("ecm_ori_ai_search_flag", "F")]
+    refuse_raw_fields(pairs)
+    return "&".join(f"{k}={v}" for k, v in pairs).encode("utf-8")
+
+
+def refuse_unsaveable_roles(company: str, grants: list[Grant]) -> None:
+    """속성 저장에 실을 회사 열쇠 · 명단을 가린다 — 회사 열쇠 꼴이 아니거나 권한 셋의 사람 줄 밖이 들면 ``Refused``."""
+    if not COMPANY_ID.match(company):
+        raise Refused(f"회사 열쇠 꼴이 아니다: {company!r}")
+    outside = outside_roles(grants)
+    bad = [g for g in grants if g in outside or not PERSON_ID.match(g.id)]
+    if bad:
+        raise Refused(f"권한 셋의 사람 줄만 싣는다 — 그 밖: {', '.join(f'{g.role}:{g.id}:{g.cls}' for g in bad)}")
+
+
+def role_list(grants: list[Grant], company: str) -> str:
+    """권한 명단 칸(``roleList``)의 XML — 사람 줄(``ROLE_ROW_SHAPE``)을 역할 차례(``ROLE_ORDER``)로 잇는다."""
+    rows = "".join(ROLE_ROW_SHAPE.format(role=g.role, id=g.id, company=company) for g in sorted(grants, key=lambda g: ROLE_ORDER.index(g.role)))
+    return f"{ROWS_HEAD}{rows}{ROWS_TAIL}"
+
+
+def saved_props(page: PropertyPage, props: "PropChange | None") -> tuple[str, tuple[str, ...], str]:
+    """저장에 실을 (이름, 태그, 완료일) — ``props`` 가 바꾼 칸은 그 값, 나머지는 화면의 지금 값이다."""
+    title = props.title if props and props.title is not None else page.value("MS_DOC_TITLE")
+    tags = props.tags if props and props.tags is not None else page_tags(page)
+    # 완료일 — 바꾸면 그 값. 권한만 바꾸는 저장은 화면처럼 고르는 칸(ecm_EndDate · 늘 0001/01/01)을 싣고, 속성 저장은 지금 값(MS_DUE_DATE)을
+    # 그대로 싣는다. 0001/01/01 을 실은 저장은 서버가 완료일을 안 바꾼다
+    due = (props.due if props.due is not None else (page.inputs.get("MS_DUE_DATE", "").strip() or SCREEN_NO_DUE)) if props \
+        else page.value("ecm_EndDate")
+    return title, tags, due
+
+
+def refuse_raw_fields(pairs: list[tuple[str, str]]) -> None:
+    """인코딩 없이 이어 붙일 칸(``SAVE_ENCODED`` 밖)에 칸을 가르는 글자(& · % · +)가 들면 ``Refused`` — 서버가 칸을 다르게 가른다."""
     raw = [k for k, v in pairs if k not in SAVE_ENCODED and RAW_BAD.search(v)]
     if raw:
-        raise Refused(f"이어 붙일 칸({', '.join(raw)})에 칸을 가르는 글자(& · % · +)가 들어 보내지 않는다 — 사람이 화면에서 한다")
-    return "&".join(f"{k}={v}" for k, v in pairs).encode("utf-8")
+        raise Refused(f"이어 붙일 칸({', '.join(raw)})에 칸을 가르는 글자(& · % · +)가 들어 보내지 않는다 — 사람이 화면에서 한다", stepped=True)
 
 
 def page_tags(page: PropertyPage) -> tuple[str, ...]:
@@ -857,7 +894,7 @@ def _answer_search(body: bytes, kind: str) -> dict:
         raise EcmError("검색 답이 JSON 객체가 아니다")
     error = str(data.get("gsa_error_key") or "")
     if error == "NO_AUTH":
-        raise EcmError("검색 시스템 사용 권한이 없다고 ECM 이 답했다 — 사람이 ECM 화면의 검색에서 찾는다")
+        raise EcmError("검색 시스템 사용 권한이 없다고 ECM 이 답했다 — 사람이 ECM 화면의 검색에서 찾는다", stepped=True)
     if error:
         raise EcmError(f"검색 시스템이 거절했다: {error}")
     return data
@@ -948,10 +985,10 @@ def _size_label(size: int) -> str:
 def register_body(*, folder: str, title: str, ext: str, size: int, server_path: str, server_file: str, security: str,
                   open_flag: str) -> bytes:
     """화면의 「컨텐츠 등록」 저장 몸을 짓는다 — 값이 잰 꼴(폴더 열쇠 · 보안 짝 · 확장자 · 서버 임시 자리) 밖이면 ``Refused``."""
-    name = urllib.parse.quote(title.replace("&", "&amp;"), safe="-_.!~*'()")   # 화면의 encodeURIComponent
-    row = (f"<?xml version='1.0'?><rows><row><cell>1</cell><cell>{name}</cell><cell>{ext}</cell>"
+    name = urllib.parse.quote(title.replace("&", "&amp;"), safe=ep_session.URI_COMPONENT_SAFE)   # 화면의 encodeURIComponent
+    row = (f"{ROWS_HEAD}<row><cell>1</cell><cell>{name}</cell><cell>{ext}</cell>"
            f"<cell>{_size_label(size)}</cell><cell>{REGISTER_ROW}</cell><cell>{REGISTER_ROW}</cell>"
-           f"<cell>{server_path}</cell><cell>{server_file}</cell></row></rows>")
+           f"<cell>{server_path}</cell><cell>{server_file}</cell></row>{ROWS_TAIL}")
     fields = [("register", "register"), ("fileList", row), ("roleList", ""), ("ServiceName", REGISTER_SERVICE),
               ("SYSID", ""), ("ACTID", ""), ("ecm_doc_type", DOC_TYPE_GENERAL), ("ecm_folder_id", folder),
               ("ecm_folder_name", ""), ("ecm_security_level", security), ("ecm_open_flag", open_flag),

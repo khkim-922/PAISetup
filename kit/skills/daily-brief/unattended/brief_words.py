@@ -15,7 +15,7 @@ from typing import Any
 import unattended_const as C
 import clock as tm
 from brief_kinds import (AHEAD, AWAY_LATE, AWAY_LEFT, AWAY_MARK_FAILED, AWAY_MARK_UNREAD, EMPTY, FAILED, HAND_ERROR, LEFT, LOGIN_UNSET, MADE,
-                         MADE_EARLY, MADE_SCAN, MAIL_FAILED, MAIL_RETRYING, MAIL_SENT, NO_RUN, UNSCHEDULED, NO_SESSION, PAST_SET, RUNNING, SKIPPED,
+                         MADE_EARLY, MADE_SCAN, MAIL_FAILED, MAIL_RETRYING, MAIL_SENT, NO_RUN, SCAN_MISSED, UNSCHEDULED, NO_SESSION, PAST_SET, RUNNING, SKIPPED,
                          STALE, UNREAD, WAITING, WRITING, Slot, Told, SCAN_LATE, SCAN_STOPPED, SCAN_UNREACHED)
 from brief_const import GAP_CLOSE, GAP_END, ROOM_CLOSE, ROOM_END
 from brief_slots import latest_start
@@ -23,7 +23,8 @@ from brief_slots import latest_start
 SCAN_MISSED_WORDS = {SCAN_LATE: "앞 판이 시한 안에 안 끝났다", SCAN_STOPPED: "스캔이 멈췄다", SCAN_UNREACHED: "스캔을 못 불렀다"}   # 청한 판이 안 돈 까닭
 CHOSEN_UNREAD = "고르신 때를 못 읽어 따르지 않았습니다 — 대화에서 말씀해 주세요"   # 보고 창이 낸 고른 때를 못 읽었을 때 그 창에 돌려 적는 말
 TRY_WORDS = {C.SESSION_LOST: "세션 없음", C.SESSION_ERROR: "손이 답을 못 냄"}
-SKIP_WORDS = {NO_RUN: "그 사이 스캔 판이 안 돌아(PC 꺼짐 · 로그온 전 · 작업이 꺼짐)", HAND_ERROR: "회사 메일 손이 사내 세션을 못 살펴봐",
+SKIP_WORDS = {NO_RUN: "그 사이 스캔 판이 안 돌아(PC 꺼짐 · 로그온 전 · 작업이 꺼짐)",
+              SCAN_MISSED: "시계 판은 돌았는데 청한 메일함 스캔 한 판을 못 받아", HAND_ERROR: "회사 메일 손이 사내 세션을 못 살펴봐",
               LOGIN_UNSET: "사내 세션이 없고 스스로 로그인도 안 서", NO_SESSION: "사내 세션이 없어"}
 
 
@@ -181,6 +182,10 @@ def slot_line(v: Slot, state: str, cause: str, login: dict[str, Any]) -> str:
         return f"아직 안 됐다 — 그 뒤 {until} 까지 사내 세션이 서는 첫 판에 띄운다"
     if state == PAST_SET:
         return "오늘은 걸기 전에 이미 지난 시각이라 내일부터 뜬다"
+    if state == SKIPPED and cause == SCAN_MISSED:
+        why = SCAN_MISSED_WORDS.get((v.slot.get("missed") or {}).get("why"))
+        return (f"{until} 까지 {SKIP_WORDS[cause]} 보고를 건너뛰었다" + (f" — {why}" if why else "") + "(이 시각은 오늘 다시 안 띄운다). "
+                "다음: 대화에서 「보고해 줘」 하신다")
     if state == SKIPPED:
         seen = f" — {looked(tries)}" if cause != NO_RUN else ""
         return (f"{until} 까지 {SKIP_WORDS[cause]} 보고를 건너뛰었다{seen}(이 시각은 오늘 다시 안 띄운다). 다음: {C.NEXT_LOGIN} 하신 뒤 "
@@ -196,11 +201,16 @@ def slot_line(v: Slot, state: str, cause: str, login: dict[str, Any]) -> str:
     return f"{t} 이 지났다 — 다음 판에 사내 세션을 살펴보고 띄운다({until} 까지)"
 
 
-def unset_lines(problem: str) -> list[str]:
-    """보고 예약이 안 걸렸을 때 status 의 줄 — 시각표를 못 읽은 까닭(`problem`)이 있으면 그것과 다시 거는 길."""
+def unset_lines(problem: str, declined: bool = False) -> list[str]:
+    """보고 예약이 안 걸렸을 때 status 의 줄 — 시각표를 못 읽은 까닭(`problem`)이 있으면 그것과 다시 거는 길, 없으면 여쭐지를 댄다:
+    마다하신 기록(`declined` — 보고 맞춤 파일 「걸지 않기로 하신 것」)이 있으면 다시 안 여쭙고, 없으면 처음 차례(`first-setup.md`)로 여쭙는다."""
     if problem:
         return [f"  보고 예약: ⚠ {problem} — 다음: clock.py at HH:MM 으로 다시 건다"]
-    return [f"  보고 예약: 안 걸었다 — 걸려면 clock.py register --at HH:MM [HH:MM …](기본 {C.BRIEF_AT_DEFAULT})"]
+    if declined:
+        return ["  보고 예약: 안 걸었다 — 마다하셨다(보고 맞춤 파일 「걸지 않기로 하신 것」). 다시 여쭙지 않는다 — 아침 보고를 다시 말씀하실 때만 "
+                "first-setup.md 차례로 간다"]
+    return [f"  보고 예약: 안 걸었다 — 다음: first-setup.md 차례로 한 번 여쭙고, 하자고 하시면 clock.py register --at HH:MM [HH:MM …]"
+            f"(기본 {C.BRIEF_AT_DEFAULT})"]
 
 
 def head_lines(setting: dict[str, Any], away: dict[str, Any], wins: list[tuple[str, datetime, datetime, datetime]], task: bool | None, claude_ok: bool,

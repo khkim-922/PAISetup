@@ -17,13 +17,11 @@ to test against the code, not a result.
 - Read a script's argument handling before you pass it `--help`: a script that does not handle the flag may take it as "go".
   Never run a command that writes, sends, logs in, or opens a window.
 - Start from the machine sweep rows for your units — they are the denominator. A sweep row is a lead, not a finding, until you
-  have held it against the code. Each sweep axis opens with `CELL` rows saying, per language, who measured it: `문` (a commit
-  or push gate already refuses it — nothing to read), `표준` (a standard tool's rule), `더하기` (one of the skill's own fingers),
-  `다른 축` (another axis's rule covers it). A `못 잼` cell is not zero: no tool read that language here, so you read it by
-  hand on the axes it touches (dead code → B, swallowed errors → K, length and tangles → C) and say so in your report.
+  have held it against the code. The sweep's own `LEGEND` and `COLS` rows say what each cell word and column means, and each
+  `AXIS` row names the letters below it feeds. A `못 잼` cell is not zero: read that language by hand on those letters and say
+  so in your report.
 - Callers and importers come from the code graph (skill code-impact: `graph.sh explain` · `affected`); what the graph cannot
-  see — values, string keys, table rows, text another process parses — comes from `rg --hidden -w` over the whole repository
-  (a plain `rg` from the root skips hidden folders such as `.claude/` and reports "absent").
+  see, and how to search for it, the answer's next-step line names.
 - No experiment that launches a model. What only another machine or site can show is listed as "not measured here", with
   what it would take.
 - A finding needs its proof: the `file:line`s and either a run (a short repro outside the repository, quoted) or — for
@@ -70,7 +68,8 @@ its `--help`, the answer it prints, its next-step line, its error text, its bran
 piece cannot know: when to call it, judgment, what only a person does, a measured fact, how to choose between fingers, and
 what the first call needs before any output exists (which command, the first flag). A repeat is a finding only when the same
 reader gets the lower text on the same path — a subagent that never loads a sibling's text has not "already read" it. Give
-the lines and the bytes that can go.
+the lines and the bytes that can go. When the unit is a skill, the layers are skill-from-standard 「손 스킬」's layer table
+(`SKILL.md` · script · record).
 
 **F. Design and source texts.** Every file, function, module, flag, section and command they name exists; every statement
 about structure (layers, who calls whom, "the only place that …", "change only this table") matches the code — test strong
@@ -114,7 +113,7 @@ Findings: the same rule or paragraph in two texts (count the copies and name the
 that reaches its reader after the moment it was needed · help or a table written by hand next to the code table that holds
 the same values (flags, exit values, column names) instead of drawn from it · a line that tells the model "always" or "never"
 where a finger could simply do it or a hook could refuse it. Rulers: norm-design (which layer) and repo-docs
-(instruction files — its `references/agents-md.md`).
+(instruction files — its `references/agents-md.md`); for a skill, skill-from-standard 「손 스킬」's layer table.
 
 ## What a call costs and what it leaves
 

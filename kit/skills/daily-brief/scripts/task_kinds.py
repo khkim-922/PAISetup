@@ -19,9 +19,8 @@ from brief_people import Person, people_in  # noqa: E402
 from brief_put import OPTIONAL, PUT_SHAPE, PUT_SPLIT, PUT_STAMP, SPAN_SHAPES, VIS_WORDS, Put, span_words  # noqa: E402
 
 # 맡길 일의 칸 — 카드의 낱낱 가운데 이 이름의 칸(`lane.md` 「보고 글의 꼴」). 「바로 할 일」은 첫 값이 종류의 이름이고, 다른 칸은 칸 이름이
-# 종류를 정해 칸 전체가 그 종류의 값이다(`FIELD_KINDS`). 옛 「넣을 일정」 칸은 「일정 넣기」 한 줄로 읽는다
+# 종류를 정해 칸 전체가 그 종류의 값이다(`FIELD_KINDS`)
 DO_FIELD, TALK_FIELD = "바로 할 일", "대화로 할 일"
-PUT_FIELD = "넣을 일정"
 # 넘기는 길 — 뒤의 실행(같은 스킬 `unattended/handed.py`) · 제 누름(창 곁의 손이 일정 손으로) · VS Code 대화 · 맡길 수 없다(꼴이 틀린 칸)
 VIA_RUN, VIA_PUT, VIA_TALK, VIA_NONE = "run", "put", "talk", ""
 ATTEND_MARK, NOTE_MARK, MAIL_MARK = "참석 ", "안내 ", "메일 "
@@ -338,8 +337,7 @@ BAD = Kind("", VIA_NONE, never_fits, no_values, written_line, no_start)   # 꼴�
 KINDS = (FIND, REPLY, MAIL, ROOM, TEAMS, CAL, TALK)
 ROWS = {k.name: k for k in KINDS}
 NAMED = {k.name: k for k in KINDS if k.field == DO_FIELD}   # 「바로 할 일」의 첫 값으로 적는 종류
-OLD_PUT = CAL                                   # 옛 「넣을 일정」 칸은 이 종류 한 줄로 읽는다
-FIELD_KINDS = {**{k.field: k for k in KINDS if k.field != DO_FIELD}, PUT_FIELD: OLD_PUT}   # 칸 이름이 정한 종류 — 칸 전체가 그 종류의 값
+FIELD_KINDS = {k.field: k for k in KINDS if k.field != DO_FIELD}   # 칸 이름이 정한 종류 — 칸 전체가 그 종류의 값
 
 
 def read_only(name: object) -> bool:

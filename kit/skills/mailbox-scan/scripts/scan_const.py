@@ -18,7 +18,7 @@ EVENTS_FILE = "events.jsonl"             # 새 메일 · 바뀜 — 덧붙이기
 RUNS_FILE = "runs.jsonl"                 # 판마다의 값(때 · 손 부르기 · 줄 · 초 · 끝 · 전체를 다 본 판의 받은편지함 셈) — 덧붙이기만
 PENDING_FILE = "pending.json"            # 다 못 본 지금 모습 판의 다 본 상자들 — 다음 판이 잇는다
 LOCK_FILE = "scan.lock"                  # 도는 판 하나 — 그 판의 열쇠와 시작 시각
-TASK_XML_FILE = "mailbox-scan-task.xml"  # 작업 스케줄러에 건 정의의 사본 — 켤 때 쓰고, 옛 판의 예약을 거둘 때 함께 걷는다
+TASK_XML_FILE = "mailbox-scan-task.xml"  # 작업 스케줄러에 건 정의의 사본 — 켤 때 쓴다
 FORMAT = 1                               # 스캔 파일의 꼴 번호 — 칸을 바꾸면 올린다(읽는 쪽이 모르는 판을 안 읽는다)
 STATUS_FORMAT = 1                        # `status --json` 의 꼴 번호 — 칸의 이름이나 뜻을 바꾸면 올린다(읽는 프로그램이 모르는 꼴을 안 믿게)
 
@@ -30,18 +30,16 @@ RUN_HAND_MISSING, RUN_HAND_ERROR, RUN_SHAPE, RUN_SWAP = "hand-missing", "hand-er
 NEXT_HAND_MISSING = "--hand 로 company-mail 의 scripts/mail.py 를 준다"
 RUN_UNREAD = "unreadable"                # 판이 기대는 파일(지금 모습 · 정리 스킬의 잡아 둔 바꿈)이 있는데 못 읽어 아무것도 안 쓰고 멈췄다
 
-# 메일함 정리 스킬의 기록 — 비서가 바꾼 것을 「비서가 한 일」로 가르려고 읽기만 한다. 꼴의 원본은 스킬 `mailbox-tidy` 의 `scripts/journal_const.py`(이름)와 `scripts/journal_store.py`(쓰는 손)
-TIDY_LOG_FILE = "mailbox-tidy-log.jsonl"
-TIDY_HELD_FILE = "mailbox-tidy-held.json"
+# 메일함 정리 스킬의 기록 — 비서가 바꾼 것을 「비서가 한 일」로 가르려고 읽기만 한다. 이름은 곁의 `secretary_base`(정리의 원본을 베낀 사본)가,
+# 줄의 꼴은 스킬 `mailbox-tidy` 의 `scripts/journal_store.py`(쓰는 손)가 든다
+from secretary_base import TIDY_HELD_FILE, TIDY_LOG_FILE  # noqa: E402,F401
 
 # ── 회사 메일 손 — 명령으로 부른다(손의 코드를 싣지 않는다 — 손이 바뀌어도 이 스킬이 안 깨지게) ──────────────────────────────────────────
-# 스킬 뿌리를 찾는 차례 — 환경변수가 있으면 그 뿌리 하나, 없으면 설치가 스킬을 놓는 도구 홈을 차례로
-SKILLS_ENV = "SECRETARY_SKILLS"
-SKILL_HOMES = ((".claude", "skills"), (".agents", "skills"), (".gemini", "config", "skills"))
-# 회사 메일 손의 자리 · 깃발 · 종료 값 · 멈춘 까닭의 이름 · 시한 · 로그인이 사는 스킬 · 세션 답 낱말 · 다음 걸음 — 메일함 정리 · 일일 보고의
+SKILLS_ENV = "SECRETARY_SKILLS"         # 스킬 뿌리를 굳히는 환경변수 — 없으면 이 스킬이 깔린 뿌리(곁 폴더)
+# 회사 메일 손의 자리 · 종료 값 · 멈춘 까닭의 이름 · 시한 · 로그인이 사는 스킬 · 세션 답 낱말 · 다음 걸음 — 메일함 정리 · 일일 보고의
 # 시계와 같은 사실이라 곁의 `hand_facts`(메일함 정리의 원본을 베낀 사본)가 든다
-from hand_facts import (HAND_EXIT_CONFIG, HAND_EXIT_FAIL, HAND_EXIT_OK, HAND_EXIT_SESSION, HAND_JSON, HAND_SCRIPT,  # noqa: E402,F401
-                        HAND_SKILL, HAND_TIMEOUT_S, HAND_WHY_NO_FOLDER, NEXT_LOGIN, SESSION_LIVE, SESSION_LOST, SESSION_SKILL)
+from hand_facts import (HAND_EXIT_OK, HAND_EXIT_SESSION, HAND_SCRIPT, HAND_SKILL,  # noqa: E402,F401
+                        HAND_TIMEOUT_S, HAND_WHY_NO_FOLDER, NEXT_LOGIN, SESSION_LIVE, SESSION_LOST, SESSION_SKILL)
 HAND_ENV = "MAILBOX_SCAN_HAND"           # 손의 자리를 굳히는 환경변수 — 예약 실행은 명령줄의 --hand 로 준다
 # 보낸 분의 신원 — 주소록 스킬(company-directory)의 신원 명령을 명령으로 부른다(그 코드를 싣지 않는다). 찾는 차례는 `IDENTITY_ENV` → 회사 메일
 # 손과 같은 스킬 뿌리. 다시 묻는 날 · 한 부름이 서버에 묻는 주소의 위는 그 명령이 든다 — 스캔은 판마다 주소를 다 주고 그 답을 받아 적는다
@@ -73,7 +71,7 @@ SINCE_PAGES_MOST = 60    # 「이 시각 뒤」 목록을 --start 로 잇는 쪽
 EVERY_MIN = 15           # 사용자가 켠 스캔 예약의 기본 주기(분) — 켜실 때 바꾼다(회사에서 한 판의 값을 재기 전의 기본값)
 FULL_EVERY_MIN = 120     # 메일함 전체를 다시 보는 주기(분) — 상자마다 손을 두 번 넘게 불러 무겁다. 아래 PENDING_MAX_MIN 보다 짧아야 다 못 본 판을
                          # 다음 전체 판이 잇는다(회사에서 한 판의 값을 재기 전의 기본값)
-RUN_BUDGET_S = 15 * 60   # 한 판이 손을 부르는 시간의 상한 — 넘으면 다 본 상자까지 적고 다음 판이 잇는다
+from task_base import SCAN_RUN_BUDGET_S as RUN_BUDGET_S  # noqa: E402 — 한 판이 손을 부르는 시간의 상한(값의 자리는 작업 바탕 — 일일 보고의 시계도 그 값을 읽는다)
 LOCK_STALE_S = RUN_BUDGET_S + HAND_TIMEOUT_S + IDENTITY_TIMEOUT_S + IDENTITY_PULL_TIMEOUT_S + 60   # 이보다 오래된 잠금은 잠 · 꺼짐 · 멈춘 판이
                          # 남긴 것이다 — 풀고 돈다. 판은 손의 상한 뒤에 신원 명령 둘을 잠금을 쥔 채 부른다
 TASK_TIME_LIMIT_MIN = LOCK_STALE_S // 60 + 1   # 작업 스케줄러가 켠 예약의 한 판을 끊는 시한 — 잠금의 낡음보다 길어야 스캔이 제 상한으로
@@ -90,8 +88,6 @@ RETAIN_DAYS = 14         # 새 메일 · 바뀜 · 판의 기록을 두는 날 �
 SIGNAL_SPANS_H = (24, 7 * 24)   # 하루쯤 전 · 이레쯤 전 — 판 기록(RETAIN_DAYS)이 가장 긴 것보다 넉넉해야 닿는다
 GONE_KEEP_DAYS = 30      # 사라진 메일을 기억하는 날 — 그 안에 다시 나타나면 「새 메일」이 아니라 「다시 나타남」이다
 COMPACT_EVERY_H = 24     # 오래된 기록을 접는 주기
-REPLACE_TRIES = 25       # 지금 모습을 바꿔 끼울 때 읽는 쪽이 파일을 쥐고 있으면(윈도) 다시 해 보는 수
-REPLACE_WAIT_S = 0.2
 
 SEOUL_OFFSET_H = 9       # 메일함의 시각(`xdate`)은 서울 시각이다(손 mail.py 도 그렇게 읽는다) — 서울은 일광 절약이 없다
 MAIL_DATE = "%Y-%m-%d %H:%M:%S"   # 손이 받은편지함 · 보낸편지함 줄에 찍는 메일의 때 꼴(초까지) — 쌓을 때의 꼴도 이것이다

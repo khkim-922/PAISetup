@@ -443,14 +443,14 @@ function Get-ScanShot {
 }
 
 function Wait-ScanSettled {
-    <# 다시 그리기가 끝난 그림 — 틈을 두고 받은 두 그림의 차가 $ACROBAT_STILL_DIFF 아래가 될 때까지 받는다. 한도($ACROBAT_SETTLE_SEC)에
+    <# 다시 그리기가 끝난 그림 — 틈을 두고 받은 두 그림의 차가 $SHOT_STILL_DIFF 아래가 될 때까지 받는다. 한도($ACROBAT_SETTLE_SEC)에
        닿으면 마지막 그림을 낸다. 창. 내는 것: Bitmap #>
     param([IntPtr]$Frame)
     $watch = [Diagnostics.Stopwatch]::StartNew(); $prev = $null
     while ($true) {
         $bmp = Get-ScanShot -Frame $Frame
         if ($prev) {
-            $still = $prev.Width -eq $bmp.Width -and $prev.Height -eq $bmp.Height -and [DrmScan.Img]::Diff($prev, $bmp) -lt $ACROBAT_STILL_DIFF
+            $still = $prev.Width -eq $bmp.Width -and $prev.Height -eq $bmp.Height -and [DrmScan.Img]::Diff($prev, $bmp) -lt $SHOT_STILL_DIFF
             $prev.Dispose()
             if ($still -or $watch.Elapsed.TotalSeconds -ge $ACROBAT_SETTLE_SEC) { return $bmp }
         }

@@ -6,7 +6,8 @@
   ``ep_command.guarded_session`` — 인자를 먼저 가리고, 낡은 파일이면 받는 손을 한 번 띄운다), EP 에 따로 로그인하지 않는다. 그 쿠키로 SSO 토큰을 받아 MES 사용자
   확인(``cm000000000-service&sso=1``)을 지나면 선 MES 쿠키를 홈(``STATE_DIR``)에 남겨 다음 부름이 그대로 쓴다. 읽기가 거절되면 세션이
   죽었을 때만(``alive``) 한 번 다시 서고 같은 요청을 한 번 더 보낸다. 쓰기는 다시 보내지 않는다 — 두 번 들어갈 수 있다
-- 읽기 · 쓰기 — 화면 파일의 호출(``calls_of``)로 가른다(쓰기의 가름은 ``_is_write`` 가 든다). 쓰기는 보낼 본문을 먼저 보이고 그 판의 열쇠(``ep_command.fingerprint``)를 받아야 보낸다
+- 읽기 · 쓰기 — 화면 파일의 호출(``calls_of``)로 가른다(쓰기의 가름은 ``_is_write`` 가 든다). 쓰기는 보낼 본문을 먼저 보이고 그 판의 열쇠(``ep_command.fingerprint``)를 받아야 보낸다. 보낸 열쇠는
+  ``sent_path`` 에 남아 같은 열쇠의 다시 부름은 안 보내고 already · unsure 를 답한다(``sent_before``)
 - 이력 — 쓰기가 서면 화면이 하듯 이력 저장(``HISTORY_SERVICE``)을 한 번 보낸다(``history``)
 - 녹화 — ``flows`` 가 pktmon 녹화본(pcapng)에서 MES 요청을 뽑아 ``call --from`` 이 받는 꼴로 남긴다. 세션 값은 안 남긴다
 - 내는 것 — 표준 출력에 JSON 하나 · ``OUT_BYTES`` 를 안 넘는다. 표 전부는 ``--out`` 폴더의 CSV 로
@@ -17,7 +18,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import gzip
 import html
 import http.cookiejar
@@ -29,7 +29,6 @@ import sys
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 import zlib
 from xml.sax.saxutils import escape, quoteattr
 
@@ -39,6 +38,7 @@ if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(EP_LOGIN_SCRIPTS))
 import ep_command  # noqa: E402
 import ep_session  # noqa: E402
+from data_root import data_home  # noqa: E402
 from ep_command import EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_STALE, EXIT_TOOL, Stop  # noqa: E402
 from ep_session import AppError, SessionExpired, SessionMissing  # noqa: E402,F401 — finish 와 자동화 코드가 mes 에서 찾는 이름
 
@@ -55,6 +55,7 @@ SESSION_PARAMS = ("MEPN", "JSESSIONID", "__smVisitorID", "HttpOnly")   # 실행�
 LAUNCHER_UA = "XPLATFORM/9.2 Runtmie (compatible; Mozilla/4.0; MSIE7.0; System=Win64)"   # 실행기의 것 그대로(철자도)
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Trident/7.0; rv:11.0) like Gecko"
 TIMEOUT = 60
+XML_TYPE = "text/xml; charset=UTF-8"   # 서비스 요청 본문의 꼴 — 실행기가 보내는 그대로
 STATE_DIR = ".refractory-mes"                       # 홈 아래 — MES 쿠키 · 사용자 · 메뉴를 남긴다
 MENU_FILE = "menu.json"
 ROW_TYPES = ("insert", "update", "delete")          # 보내는 표의 줄 상태 — 실행기가 짓는 낱말 그대로
@@ -168,11 +169,8 @@ class Mes(ep_session.AppSession):
     def _token(cls, form: dict) -> str:
         """SSO 넘김 칸을 실행 페이지에 내고 그 페이지가 박은 SSO 토큰을 낸다 — 빈 통으로 보내고 받은 쿠키는 버린다(세션 파일의 EP 쿠키는 회사
         도메인 것이라 이 주소에 안 실리고, 실행 페이지의 쿠키는 MES 쿠키가 아니다). 토큰이 없으면 ``SessionExpired``."""
-        req = urllib.request.Request(MES, urllib.parse.urlencode(form).encode(), {"Content-Type": "application/x-www-form-urlencoded"})
-        try:
-            page = decoded(cls.agent_opener(BROWSER_UA, http.cookiejar.CookieJar()).open(req, timeout=TIMEOUT).read())
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"MES 실행 페이지에 못 닿았다: {exc}") from exc
+        page = decoded(cls.request(BROWSER_UA, http.cookiejar.CookieJar(), MES, urllib.parse.urlencode(form).encode(), timeout=TIMEOUT,
+                                   where="MES 실행 페이지"))
         token = re.search(r'G_SWP_SSO:g=([^,"]*)', page)
         if not token or not token.group(1):
             raise SessionExpired("MES 실행 페이지에 SSO 토큰이 없다 — 사내 세션이 끊겼다")
@@ -180,10 +178,7 @@ class Mes(ep_session.AppSession):
 
     def _app_cookie(self) -> None:
         """실행기가 맨 먼저 받는 앱 정의를 받는다 — 거기서 MES 쿠키가 이 통에 선다."""
-        try:
-            self.agent_opener(LAUNCHER_UA, self.jar).open(MES + APP_PATH + APP_FILE, timeout=TIMEOUT).read()
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"MES 앱 정의를 못 받았다: {exc}") from exc
+        self.request(LAUNCHER_UA, self.jar, MES + APP_PATH + APP_FILE, timeout=TIMEOUT, where="MES 앱 정의")
 
     def _user(self, token: str) -> dict:
         """MES 사용자 확인 — 선 사용자 한 줄을 낸다. 거절되면 ``SessionExpired``."""
@@ -195,13 +190,9 @@ class Mes(ep_session.AppSession):
         return rows[0]
 
     def _post(self, service: str, params: dict, tables: dict | None = None) -> dict:
-        """요청 하나를 보내고 푼 답을 낸다 — 거절이어도 답으로 낸다."""
-        req = urllib.request.Request(SERVICE_URL + service, request_xml(params, tables).encode("utf-8"))
-        req.add_header("Content-Type", "text/xml; charset=UTF-8")
-        try:
-            return parse_answer(self.agent_opener(LAUNCHER_UA, self.jar).open(req, timeout=TIMEOUT).read())
-        except (urllib.error.URLError, OSError) as exc:
-            raise AppError(f"MES 에 못 닿았다({service}): {exc}") from exc
+        """요청 하나를 보내고 푼 답을 낸다 — 거절이어도 답으로 낸다. 서버가 HTTP 오류로 답했거나 못 닿았으면 ``AppError``(``request``)."""
+        return parse_answer(self.request(LAUNCHER_UA, self.jar, SERVICE_URL + service, request_xml(params, tables).encode("utf-8"),
+                                         timeout=TIMEOUT, where=f"MES({service})", kind=XML_TYPE))
 
     def _menu(self) -> dict:
         """메뉴 표 읽기 한 번 — 조건(이 사용자 · 이 앱)은 부르는 그때의 사용자로 짓는다."""
@@ -220,9 +211,13 @@ class Mes(ep_session.AppSession):
         return self.again(lambda: self._post(service, params or {}), ok)
 
     def write(self, service: str, params: dict | None = None, tables: dict | None = None) -> dict:
-        """쓰기 — 한 번만 보낸다(다시 보내면 두 번 들어갈 수 있다). 보내기 전에 세션부터 세운다(``ensure``). 보낸 뒤 답이 안 오면
-        들어갔는지 모르니 그 까닭을 붙여 올린다."""
+        """쓰기 — 한 번만 보낸다(다시 보내면 두 번 들어갈 수 있다). 보내기 전에 세션부터 세운다(``ensure``). 보내는 일은 ``post_write``."""
         self.ensure()
+        return self.post_write(service, params, tables)
+
+    def post_write(self, service: str, params: dict | None = None, tables: dict | None = None) -> dict:
+        """선 세션으로 쓰기 하나를 보낸다 — 세션은 부르는 쪽이 앞서 세웠다(``ensure``). 보낸 뒤 답이 안 오면 들어갔는지 모르니 그 까닭을 붙여
+        올린다. 이 앞에서 난 예외는 안 보낸 것이고, 이 안에서 난 ``AppError`` 는 들어갔을 수 있는 것이다."""
         try:
             return self._post(service, params or {}, tables)
         except AppError as exc:
@@ -520,6 +515,18 @@ def _recorded(service: str, body: bytes, answer: bytes) -> dict:
 MOST_ROWS = 50         # 답에 싣는 표마다의 줄 수 — 넘거나 답이 OUT_BYTES 를 넘으면 줄이고, 전부는 --out 의 CSV 로
 PREVIEW = "preview"    # 쓰기를 미리 보인 답의 state
 SENT = "sent"
+SENDING = "sending"    # 보내기 직전에 남기는 열쇠의 끝 — 답을 받으면 SENT 로 바꾼다. 이대로 남은 열쇠는 들어갔는지 모르는 쓰기다
+ALREADY, UNSURE = "already", "unsure"   # 남긴 열쇠의 다시 부름 — 보낸 쓰기 · 보냈는데 답을 못 받은 쓰기. 둘 다 다시 안 보낸다
+STATE_WORDS = {   # 남긴 열쇠의 다시 부름에 하는 말 — 낱말 하나가 뜻 하나다
+    ALREADY: "이 열쇠의 쓰기는 이미 보냈다 — 다시 보내지 않았다(같은 쓰기가 두 번 들어가지 않게). 사람에게 이미 들어갔다고 전한다. 같은 쓰기를"
+             " 일부러 한 번 더 넣을 일이면 사람에게 묻고 미리 보기(--key 없이)부터 다시 한다 — 새 열쇠가 나온다",
+    UNSURE: "이 열쇠의 쓰기는 보냈는데 답을 못 받아 들어갔는지 모른다 — 다시 보내지 않았다. 다음: 조회로 들어갔는지 보고 사람에게 알린다."
+            " 안 들어갔고 사람이 다시 보내라 하면 미리 보기(--key 없이)부터 다시 한다 — 새 열쇠가 나온다",
+}
+DATA_DIR = "refractory-mes"   # 데이터 뿌리 아래 이 스킬의 폴더 — 뿌리가 없으면 홈의 STATE_DIR
+SENT_FILE = "sent.json"       # 보낸 쓰기의 열쇠 — {format, marks: [{key, base, round, state, at, service}]}
+SENT_FORMAT = 1
+SENT_KEEP = 200               # 남기는 열쇠 수 — 나중 것부터. 사람이 보고 보내는 쓰기라 다시 부름은 몇 분 안에 온다
 MORE_OUT, MORE_FILES = "표 전부는 같은 부름에 --out <폴더> 를 더해 CSV 로 받는다", "표 전부는 files 의 CSV 에 있다"   # 표가 잘린 읽기 답의 more
 
 
@@ -558,17 +565,12 @@ def _fit(out: dict, sets: dict, more: str = "") -> dict:
 
 
 def _write_csv(folder: str, sets: dict) -> list:
-    """표마다 CSV 한 장(UTF-8 BOM — 엑셀이 한글을 그대로 연다)을 남기고 경로를 낸다."""
-    root = pathlib.Path(folder)
-    root.mkdir(parents=True, exist_ok=True)
+    """표마다 엑셀이 여는 CSV 한 장(``ep_command.excel_csv``)을 남기고 경로를 낸다 — 열은 표의 열, 없으면 줄에 나온 이름의 차례다."""
+    pathlib.Path(folder).mkdir(parents=True, exist_ok=True)
     paths = []
     for name, d in sets.items():
-        path = root / f"{name}.csv"
-        with path.open("w", encoding="utf-8-sig", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=d["columns"] or sorted({k for r in d["rows"] for k in r}), extrasaction="ignore")
-            w.writeheader()
-            w.writerows(d["rows"])
-        paths.append(str(path))
+        columns = d["columns"] or sorted({k for r in d["rows"] for k in r})
+        paths.append(ep_command.excel_csv(pathlib.Path(folder) / f"{name}.csv", columns, [[r.get(c, "") for c in columns] for r in d["rows"]]))
     return paths
 
 
@@ -633,6 +635,57 @@ def _read(args, mes: Mes, service: str, params: dict) -> dict:
     return _fit(out, got["datasets"], MORE_FILES if args.out else MORE_OUT)
 
 
+def sent_path() -> pathlib.Path:
+    """보낸 쓰기의 열쇠를 남기는 파일 — 데이터 뿌리가 있으면 그 아래 ``DATA_DIR``, 없으면 홈의 ``STATE_DIR``."""
+    return data_home(DATA_DIR, pathlib.Path.home() / STATE_DIR) / SENT_FILE
+
+
+class SentKeys:
+    """보낸 쓰기의 열쇠 파일(``sent_path``) 한 벌 — 읽어 들고, 열쇠 하나의 끝을 남기거나 걷는다. 못 읽으면 빈 벌이다."""
+
+    def __init__(self):
+        try:
+            raw = json.loads(sent_path().read_text(encoding="utf-8"))
+            self.marks = list(raw["marks"]) if raw.get("format") == SENT_FORMAT else []
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            self.marks = []
+
+    def find(self, key: str) -> dict | None:
+        """그 열쇠의 줄 — 없으면 None."""
+        return next((m for m in self.marks if m.get("key") == key), None)
+
+    def ticket(self, base: str) -> dict:
+        """이 판의 열쇠 — {key, base, round}. 요청의 해시(``base``)를 처음 보이면 그대로, 앞서 보낸(보내다 끊긴) 판이 남았으면 그 가운데 가장 큰
+        차례 다음 차례를 더한 새 열쇠다. 쓴 열쇠는 다시 안 서 같은 쓰기를 일부러 한 번 더 넣으려면 미리 보기부터 다시 한다. 차례를 수가 아닌
+        가장 큰 값에서 셈 — 오래된 줄이 걷혀도 남은 열쇠를 다시 내지 않는다."""
+        rounds = [int(m.get("round") or 0) for m in self.marks if m.get("base") == base]
+        n = max(rounds) + 1 if rounds else 0
+        return {"key": ep_command.fingerprint({"base": base, "round": n}) if n else base, "base": base, "round": n}
+
+    def mark(self, ticket: dict, state: str, service: str) -> str:
+        """그 열쇠의 끝(``state``)을 남긴다 — 같은 열쇠의 줄은 갈아 끼우고 나중 ``SENT_KEEP`` 줄만 둔다. 못 남긴 까닭을 낸다(남겼으면 빈 글자)."""
+        self.marks = ([m for m in self.marks if m.get("key") != ticket["key"]]
+                      + [{**ticket, "state": state, "at": time.time(), "service": service}])[-SENT_KEEP:]
+        return ep_command.keep(sent_path(), {"format": SENT_FORMAT, "marks": self.marks})
+
+    def unmark(self, key: str) -> None:
+        """그 열쇠의 줄을 걷는다 — 못 걷으면 「보내는 중」이 남아 다시 부름이 unsure 로 멈춘다(두 번 안 보낸다)."""
+        self.marks = [m for m in self.marks if m.get("key") != key]
+        ep_command.keep(sent_path(), {"format": SENT_FORMAT, "marks": self.marks})
+
+
+def sent_before(args, *held) -> dict | None:
+    """세션 전에 묻는다(``guarded_session`` 의 ``local``) — ``call --key`` 의 열쇠가 남긴 열쇠면 다시 안 보내고 already(보냈다) · unsure(보냈는데
+    답을 못 받았다)를 답한다. 아니면 None 이라 명령이 돈다."""
+    if args.command != "call" or not args.key:
+        return None
+    mark = SentKeys().find(args.key)
+    if mark is None:
+        return None
+    return ep_command.word_answer(STATE_WORDS, ALREADY if mark.get("state") == SENT else UNSURE, key=args.key, service=mark.get("service"),
+                                  sent_at=time.strftime("%Y-%m-%d %H:%M", time.localtime(mark.get("at") or 0)))
+
+
 def _preview(key: str, given: str | None, service: str, params: dict, tables: dict, call, menu) -> dict:
     """쓰기를 안 보내고 보일 판 — 열쇠가 없으면 미리 보기, 다른 열쇠면 낡았다는 답."""
     if given:
@@ -643,24 +696,40 @@ def _preview(key: str, given: str | None, service: str, params: dict, tables: di
             "next": f"운영 MES 에 바로 들어간다. 사람이 이 판을 보고 「보내」 하면 같은 인자에 --key {key} 를 더해 다시 부른다"}
 
 
-def do_call(args, mes: Mes) -> dict:
-    """요청 하나 — 읽기는 바로 보내고, 쓰기는 미리 보인 판의 열쇠(--key)를 받아야 보낸다(``_send``)."""
-    service, params, tables = _request(args)
+def do_call(args, mes: Mes, request: tuple) -> dict:
+    """요청 하나(``request`` — 세션 앞 거름 ``_request`` 가 지은 (서비스, 조건, 표)) — 읽기는 바로 보내고, 쓰기는 미리 보인 판의 열쇠(--key)를
+    받아야 보낸다(``_send``)."""
+    service, params, tables = request
     kind, call, menu = _classify(mes, service)
     if kind == "read" and not tables:
         return _read(args, mes, service, params)
-    key = ep_command.fingerprint({"service": service, "params": params, "tables": tables, "user": mes.user.get("USER_ID", "")})
+    base = ep_command.fingerprint({"service": service, "params": params, "tables": tables, "user": mes.user.get("USER_ID", "")})
+    keys = SentKeys()
+    ticket = keys.ticket(base)
+    key = ticket["key"]
     if args.key != key:
         return _preview(key, args.key, service, params, tables, call, menu)
-    return _send(mes, service, params, tables, call, menu)
+    return _send(mes, request, call, menu, keys, ticket)
 
 
-def _send(mes: Mes, service: str, params: dict, tables: dict, call, menu) -> dict:
-    """사람이 본 판의 쓰기를 한 번 보내고, 섰으면 이력 한 줄을 남긴다."""
-    got = mes.write(service, params, tables)
+def _send(mes: Mes, request: tuple, call, menu, keys: "SentKeys", ticket: dict) -> dict:
+    """사람이 본 판의 쓰기를 한 번 보내고, 섰으면 이력 한 줄을 남긴다. 보내기 전에 열쇠를 「보내는 중」으로 남기고 답을 받으면 「보냈다」로
+    바꾼다 — 같은 열쇠의 다시 부름은 보내지 않는다(``sent_before``). MES 가 거절했으면 안 들어간 것이라 열쇠를 걷는다. 열쇠를 못 남기면
+    안 보낸다 — 남지 않은 쓰기는 다시 부름이 또 보낸다."""
+    service, params, tables = request
+    mes.ensure()                     # 안 보낸 채 나는 끊김 · 못 닿음은 열쇠를 남기기 전에 — 남긴 뒤의 예외는 들어갔을 수 있는 것뿐이다
+    why = keys.mark(ticket, SENDING, service)
+    if why:
+        raise Stop(EXIT_TOOL, "tool", f"보낸 쓰기의 열쇠를 {sent_path()} 에 못 남겨 안 보냈다({why}) — 남기지 못한 쓰기는 다시 부름이 또 보낸다."
+                                      " 다음: 그 자리에 쓸 수 있게 된 뒤 같은 명령을 다시 부른다", stepped=True)
+    got = mes.post_write(service, params, tables)
     if not ok(got):
+        keys.unmark(ticket["key"])
         raise AppError(f"MES 가 거절했다({got['message'] or got['code']}) — 다시 보내기 전에 조회로 들어갔는지부터 본다")
     out = {"state": SENT, "service": service, "message": got["message"]}
+    why = keys.mark(ticket, SENT, service)
+    if why:   # 쓰기는 들어갔다 — 「보내는 중」이 남아 다시 부름은 unsure 로 멈춘다
+        out["key_error"] = why
     if menu:
         # 쓰기는 이미 들어갔다 — 이력이 못 서도 「보냈다」를 잃으면 부르는 쪽이 다시 보내 두 번 들어간다
         try:
@@ -702,7 +771,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--param", action="append", metavar="이름=값", help="조건 — 여러 번")
     p.add_argument("--dataset", action="append", metavar="이름=파일", help="보내는 표 — {columns, rows} JSON. 줄의 _type 이 insert · update · delete, 고친 줄의 _org 가 고치기 전 값")
     p.add_argument("--from", dest="from_file", metavar="파일", help="flows --out 이 남긴 요청 하나를 틀로 — --param · --dataset 이 그 위에 선다")
-    p.add_argument("--key", help="쓰기 — 미리 본 판의 열쇠")
+    p.add_argument("--key", help="쓰기 — 미리 본 판의 열쇠. 이미 보낸 열쇠면 다시 안 보내고 already(답을 못 받은 쓰기는 unsure)")
     p.add_argument("--out", metavar="폴더", help="읽기의 표 전부를 표마다 CSV 로")
     p = sub.add_parser("flows", help="pktmon 녹화본(pcapng)의 MES 요청 — 저장 한 번을 녹화해 call --from 의 틀로")
     p.add_argument("pcap")
@@ -725,8 +794,8 @@ def main(argv=None) -> int:
     args = parser().parse_args(argv)
     if args.command == "flows":
         return ep_command.finish(lambda app: do_flows(args), "mes", HERE)
-    return ep_command.finish(lambda app: ep_command.guarded_session(args, GUARDS, lambda a, f: HANDS[a.command](a, app.Mes(f)),
-                                                                    (app.SessionExpired, app.SessionMissing), ()),
+    return ep_command.finish(lambda app: ep_command.guarded_session(args, GUARDS, lambda a, f, *held: HANDS[a.command](a, app.Mes(f), *held),
+                                                                    (app.SessionExpired, app.SessionMissing), (), local=app.sent_before),
                              "mes", HERE, stale=ep_command.STALE)
 
 

@@ -19,18 +19,11 @@
 from __future__ import annotations
 
 import dataclasses
-import pathlib
-import sys
 from concurrent.futures import ThreadPoolExecutor
 
-HERE = pathlib.Path(__file__).resolve().parent
-EP_LOGIN_SCRIPTS = HERE.parents[1] / "ep-login" / "scripts"   # 형제 스킬 — 스킬 홈에 나란히 깔린다
-for _where in (HERE, EP_LOGIN_SCRIPTS):
-    if str(_where) not in sys.path:
-        sys.path.insert(0, str(_where))             # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
-import inbox  # noqa: E402 — 자리를 넣은 뒤에 싣는다
-from ep_command import EXIT_ARGS  # noqa: E402
-from mail_stop import Stop  # noqa: E402
+import inbox
+from ep_command import EXIT_ARGS
+from mail_stop import Stop
 
 DEFAULT_SCAN = 300           # 메일 하나를 unid 로 찾을 때 첫 판에 보기마다 훑는 새것의 줄 수 — 없으면 그 보기들을 끝까지 훑는다
 FILL_SCAN = 5000              # 폴더 줄을 채우거나 list --since 가 상자 밖 메일을 세려고 모든편지함을 새것부터 훑는 줄의 상한 — 흔한 메일함을

@@ -229,7 +229,7 @@ def tops_of(book: Book, tree: str) -> dict:
     got = ep_command.kept(path, IDENTITY_FORMAT, TABLE_DAYS, by_mtime=True)
     if got:
         return got[0]["tops"]
-    tops = {d.code.rsplit("(", 1)[-1].rstrip(")"): d.code for d in book.box.org_children("/", book.own, tree) if "(" in d.code}
+    tops = {code_of(d.code): d.code for d in book.box.org_children("/", book.own, tree) if "(" in d.code}
     ep_command.keep(path, {"format": IDENTITY_FORMAT, "tops": tops})
     return tops
 
@@ -292,7 +292,8 @@ def with_duty(book: Book, got: dict, paid: bool) -> dict:
     """메일 쪽이 담당업무를 비운 사람만 사람찾기에서 채운다 — 메일 주소로 그 회사에서 찾아 같은 주소의 한 사람일 때만. 사람찾기의 회사
     값은 메일 나무의 회사 값 괄호 앞과 같다(나의 회사는 앱이 댄 값). 이 부름의 묻기 몫(``most``)이 다 찼으면 안 묻고 ``duty_pending`` 을
     달아 둔다 — 표가 그 신원을 다음 부름에 다시 짓는다. 주소록 찾기로 몫을 이미 쥔 주소(``paid``)는 그 몫으로 함께 묻는다. 앱이 못 답하면
-    비운 그대로다(메일 쪽 신원은 섰다)."""
+    (끊김 · 거절 · 못 닿음) 메일 쪽 신원은 선 채 ``duty_pending`` 을 달고 이 부름에서는 앱에 더 안 묻는다 — 비운 담당업무가 표에 한 주 남지
+    않게 다음 부름이 다시 묻는다."""
     if got["state"] != FOUND or got["duty"] or got["branch"] not in (OWN, GROUP):
         return got
     if book.finder_down or not (paid or book.take()):
@@ -302,11 +303,9 @@ def with_duty(book: Book, got: dict, paid: bool) -> dict:
                    else book.top_of(BRANCHES[1], got["company_code"]).split("(")[0])
         rows = [r for r in book.finder.search(findpeople.KINDS["메일"], got["addr"], company).rows
                 if r.email.strip().casefold() == got["addr"] and r.duty.strip()] if company else []
-    except findpeople.SessionExpired:
+    except (findpeople.AppError, OSError):   # 끊긴 세션(SessionExpired)도 — 사람찾기만 못 답했다
         book.finder_down = True
-        return {**got, "duty_pending": True}    # 사람찾기만 못 들어갔다 — 메일 쪽 신원은 섰고, 담당업무는 다음 부름이 다시 묻는다
-    except (findpeople.AppError, OSError):
-        return got
+        return {**got, "duty_pending": True}
     return {**got, "duty": rows[0].duty.strip(), "duty_from": DUTY_FINDER} if len(rows) == 1 else got
 
 

@@ -1,4 +1,4 @@
-"""시계 한 판의 겉 — 작업 스케줄러가 주기마다 부르는 `clock.py tick` 의 손. OS 잠금을 쥐고, 옛 파일을 옮겨 받고, 그날 장부를 읽어 이 판의
+"""시계 한 판의 겉 — 작업 스케줄러가 주기마다 부르는 `clock.py tick` 의 손. OS 잠금을 쥐고, 그날 장부를 읽어 이 판의
 때를 먼저 적은 뒤 판 한 번(`clock_round.round_lines`)을 하고 장부를 다시 쓴다.
 
     code = tick(home, hand)          # 종료 값 — 0 됐다(잠금을 못 쥐어 건너뛴 판도) · 1 손 · 스캔을 못 찾았다 · 그날 장부를 그 순간 못 읽었다
@@ -14,19 +14,18 @@ import clock as tm
 import clock_book as B
 import clock_round as R
 import scan_door as D
-import take_over as TO
 import unattended_const as C
+from unattended_const import EXIT_OK, EXIT_STOPPED
 import unattended_store as st
 from oslock import OsLock
 
-EXIT_OK, EXIT_STOPPED = 0, 1
 NO_HAND = "[시계 — {missing}]"
 NO_SCAN = "[시계 — 메일함 스캔 스킬(mailbox-scan)을 못 찾았다: {path} — 보고 시각에 메일함을 못 읽는다]"
 DAY_UNREAD = "[보고 예약 — 그날 장부를 그 순간 못 읽었다({why}) — 이 판은 쉬고 다음 확인에 다시 본다]"
 
 
 def tick(home: pathlib.Path, hand: pathlib.Path) -> int:
-    """시계 한 판 — 잠금을 못 쥐면 아무것도 안 내고 0. 쥐면 옛 파일을 옮겨 받고(`take_over`) 그날 장부를 읽어 이 판의 때를 먼저 적고(창의 `seen`),
+    """시계 한 판 — 잠금을 못 쥐면 아무것도 안 내고 0. 쥐면 그날 장부를 읽어 이 판의 때를 먼저 적고(창의 `seen`),
     판을 한 뒤 장부를 다시 쓰고 판 끝의 줄을 찍는다. 앞 판의 때는 이 판의 때로 덮기 전에 읽어 판에 준다 — 앞 판 뒤에 선 스캔의 답만 새 답이다."""
     home.mkdir(parents=True, exist_ok=True)
     lock = OsLock(home / C.CLOCK_LOCK_FILE)
@@ -34,7 +33,6 @@ def tick(home: pathlib.Path, hand: pathlib.Path) -> int:
         return EXIT_OK
     try:
         at = tm.utc_now()
-        TO.take_over(home)
         try:
             book = B.load(home)
         except st.Unreadable as exc:

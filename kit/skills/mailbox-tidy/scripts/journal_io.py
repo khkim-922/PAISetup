@@ -1,20 +1,9 @@
-"""기록 손의 콘솔과 시계 — 받는 글(`--in` 의 파일이나 표준 입력)을 글로 풀고(`secretary_base.decode`), 사람에게 할 줄을 표준 출력에 내고,
-지금 때를 댄다."""
+"""기록 손의 콘솔과 시계 — 사람에게 할 줄을 표준 출력에 내고, 지금 때를 댄다. 받는 글은 곁의 `secretary_base.read_given` 이 푼다."""
 
 from __future__ import annotations
 
-import pathlib
-import sys
 from collections.abc import Iterable
 from datetime import datetime
-
-from secretary_base import decode
-
-
-def read_input(path: str | None) -> str:
-    """`--in` 의 파일이나 표준 입력 — 바이트로 받아 `decode` 한다."""
-    raw = pathlib.Path(path).read_bytes() if path else sys.stdin.buffer.read()
-    return decode(raw)
 
 
 def say(lines: Iterable[str]) -> None:

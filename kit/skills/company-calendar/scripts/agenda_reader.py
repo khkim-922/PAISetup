@@ -6,7 +6,6 @@ import dataclasses
 import json
 import pathlib
 import re
-import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta
@@ -50,6 +49,9 @@ def read_each(books: list[Book], read) -> tuple[list[Event], list[tuple[Book, Ca
 
 
 DAY_SHAPE = r"\d{4}-\d{2}-\d{2}"       # 주소에 싣는 날의 꼴
+# 일정 서버가 요청을 못 받은 꼴마다의 말 — 넘김 · 401 · 403 은 끊긴 세션, 그 밖은 일정 손의 고장(``ep_session.app_answer``)
+REFUSALS = ep_session.Refusals(moved="세션이 끊겼다 — 일정 서버가 다른 곳으로 보냈다", denied="일정 서버가 거절했다(HTTP {code})",
+                               http="일정 서버가 HTTP {code} 를 냈다", unreachable="일정 서버에 못 닿았다: {kind}")
 # 공유받은 일정함의 일정 — 그 일정함의 DB 아래 이 꼴 하나만 묻는다(서버는 ``Reader._shared_server`` 가 가린다)
 READ_SHARED = re.compile(rf"^/[\w./-]+\.nsf{re.escape(SHARED_EVENTS_PATH)}&callback={CALLBACK}"
                          rf"&calendarId=[\w%.-]+&username=[\w%.+-]+&start={DAY_SHAPE}&end={DAY_SHAPE}"
@@ -143,27 +145,12 @@ class Reader:
         """막기 없는 요청 — 읽기는 ``_get`` · ``_get_shared`` 를 거쳐서만, 바꾸기는 바꾸는 손 셋(``agenda_changes``)만 이것을 바로 부른다."""
         req = urllib.request.Request(url, data=data, method="POST" if data is not None else "GET")
         if data is not None:
-            req.add_header("Content-Type", "application/x-www-form-urlencoded")
-        try:
+            req.add_header("Content-Type", ep_session.FORM_TYPE)
+
+        def read() -> tuple[bytes, str]:
             with self._opener.open(req, timeout=self.timeout) as response:
                 return response.read(), response.headers.get("Content-Type", "")
-        except ep_session.Redirected as exc:
-            raise SessionExpired("세션이 끊겼다 — 일정 서버가 다른 곳으로 보냈다") from exc
-        except urllib.error.HTTPError as exc:
-            if exc.code in (401, 403):
-                raise SessionExpired(f"일정 서버가 거절했다(HTTP {exc.code})") from exc
-            raise CalendarError(f"일정 서버가 HTTP {exc.code} 를 냈다") from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise CalendarError(f"일정 서버에 못 닿았다: {type(exc).__name__}") from exc
-
-    @staticmethod
-    def _text(data: bytes, kind: str) -> str:
-        """답의 바이트를 글로 — 답이 댄 문자셋으로, 모르는 문자셋이면 UTF-8."""
-        m = re.search(r"charset=([\w-]+)", kind or "", re.IGNORECASE)
-        try:
-            return data.decode(m.group(1) if m else "utf-8", errors="replace")
-        except LookupError:
-            return data.decode("utf-8", errors="replace")
+        return ep_session.app_answer(read, REFUSALS, SessionExpired, CalendarError)
 
     def calendars(self) -> list[dict]:
         """일정함 목록 — JSON 배열(``text/html`` 로 온다). 내 것 · 공유받은 것이 다 든다. JSON 이 아니면 끊긴 세션이다. 한 손은 목록을
@@ -172,7 +159,7 @@ class Reader:
             return list(self._calendars)
         data, kind = self._get(LIST_PATH)
         try:
-            rows = json.loads(self._text(data, kind))
+            rows = json.loads(ep_session.body_text(data, kind))
         except ValueError:
             raise SessionExpired("일정함 목록 대신 JSON 이 아닌 답이 왔다 — 세션이 끊긴 것으로 읽는다") from None
         if not isinstance(rows, list):
@@ -230,11 +217,11 @@ class Reader:
                 out.append(Book(calendar_id=cid, owner=main.owner, name=str(r.get("subject") or r.get("calendartype") or "").strip() or cid))
         return out
 
-    def mine_between(self, first: date, last: date) -> tuple[list[Event], list[tuple[str, str]]]:
+    def mine_between(self, first: date, last: date, own: list[Event] | None = None) -> tuple[list[Event], list[tuple[str, str]]]:
         """내 일정함 전부의 서울 날짜 ``first`` ~ ``last`` 일정 — 기본 일정함의 줄과, 기본 밖 일정함의 줄(``calendar`` 에 그 이름 ·
         지우는 손잡이는 없다)을 시작 차례로 한 목록에 낸다. 기본 밖 일정함이 안 읽히면(세션 끊김이 아닌 한) 나머지는 낸다 —
-        두 번째에 (이름, 까닭)을 단다."""
-        got = self.between(first, last)
+        두 번째에 (이름, 까닭)을 단다. ``own`` 은 부른 쪽이 같은 날들로 이미 읽은 기본 일정함의 줄(``between``)이다 — 주면 다시 안 묻는다."""
+        got = list(self.between(first, last) if own is None else own)
         side, lost = read_each(self.side_books(), lambda b: self.between(first, last, b))
         got += side
         got.sort(key=lambda e: (e.start, e.end, e.title))
@@ -262,7 +249,7 @@ class Reader:
         """``start`` 부터 ``end`` 까지(앱이 받는 그대로)의 일정 — 반복(``data``) · 단건(``data2``) 두 배열을 다 받는다. 시작 차례.
         ``book`` 이 없으면 내 일정함이다. 공유받은 일정함이면 그 일정함의 자리에서 묻고 줄마다 ``calendar`` 에 그 이름을 단다."""
         book = book or self.book()
-        body = _jsonp(self._text(*self._events_page(book, start, end)))
+        body = _jsonp(ep_session.body_text(*self._events_page(book, start, end)))
         rows, skipped = parse_rows([*(body.get("data") or ()), *(body.get("data2") or ())], book.owner)
         events = sorted(distinct_events(labelled(rows, book)), key=lambda e: (e.start, e.end, e.title))
         self._note_unread(book.name or (_person(book.owner) if book.shared else ""), skipped)
@@ -289,7 +276,7 @@ class Reader:
         if not re.fullmatch(r"[0-9A-F]{32}", unid):
             raise CalendarConfigError("일정 문서 열쇠의 꼴이 아니다 — show 가 낸 줄의 handle 을 그대로 준다")
         data, kind = self._get(DETAIL_PATH.format(unid=unid))
-        return parse_detail(self._text(data, kind), unid)
+        return parse_detail(ep_session.body_text(data, kind), unid)
 
     def search(self, *, title: str = "", place: str = "", note: str = "", attendee: str = "", first: date, last: date,
                book: Book | None = None) -> list[Event]:
@@ -310,7 +297,7 @@ class Reader:
 
     def _found(self, got: tuple[bytes, str], book: Book) -> list[Event]:
         """찾기의 답을 일정 줄로 푼다 — 못 읽은 줄 수를 적고 시작 차례로 세운다."""
-        body = _jsonp(self._text(*got))
+        body = _jsonp(ep_session.body_text(*got))
         out, skipped = parse_rows(body.get("data") or (), book.owner)
         self._note_unread("", skipped)
         out.sort(key=lambda e: (e.start, e.title))
@@ -319,7 +306,7 @@ class Reader:
     def holidays(self, first: date, last: date) -> dict[date, str]:
         """공휴일 — 서울 날짜 ``first`` ~ ``last``(둘 다 든다)의 {날: 이름}. 일정 앱의 공용 일정 DB(``vwHolidays``)가 든다."""
         data, kind = self._get_public(f"[startDate]>={first.isoformat()} AND [startDate]<={last.isoformat()}")
-        m = HOLIDAY_RESULT.search(self._text(data, kind))
+        m = HOLIDAY_RESULT.search(ep_session.body_text(data, kind))
         if not m:
             raise CalendarError("공휴일 대신 <RESULT> 가 없는 답이 왔다")
         try:

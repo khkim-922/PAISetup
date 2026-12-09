@@ -3,17 +3,28 @@
 #
 #     bash measure.sh <결과 폴더> <물음 tsv> <스킬 폴더>...
 #
-# 물음 tsv — 한 줄에 「열쇠 <탭> 걸려야 할 스킬 이름 <탭> 물음」. 결과 폴더에 runs/<열쇠>.<with|without>.jsonl 과 곁의 extract.py 가 뽑은
-# .txt(연 스킬 · 읽은 파일 · 끝 글)가 남고 끝에 한 줄 요약을 찍는다. 판정은 사람이 미리 적어 둔 기준에 .txt 를 대 보는 것이다.
+# 물음 tsv — 한 줄에 「열쇠 <탭> 걸려야 할 스킬 이름 <탭> 물음」. 결과 폴더에 그 사본(questions.tsv) · runs/<열쇠>.<with|without>.jsonl 과
+# 곁의 extract.py 가 뽑은 .txt(연 스킬 · 읽은 파일 · 끝 글)가 남고 끝에 판마다 한 줄 요약을 찍는다(걸렸나 · 옛 사본을 읽었나 표지).
+# 판정은 사람이 미리 적어 둔 기준에 .txt 를 대 보는 것이다.
 # 두 팔은 따로 세운 설정 폴더(CLAUDE_CONFIG_DIR — 홈의 스킬이 안 섞이게)로 돌고, 명령을 실행하는 도구는 막는다 — 계획과 할 말을 잰다.
 # claude.ai 로그인이 얹는 Artifact 도구도 막는다 — 게이트웨이 API 키로 도는 자리에는 없어, 두면 대시보드 · 페이지 물음을 그쪽이 가져간다.
 # 손잡이 — MEASURE_MODEL(기본 sonnet — 배포본의 가장 약한 독자 쪽) · MEASURE_JOBS(기본 4) · MEASURE_PROJ(작업 폴더 · 기본은 빈 proj) ·
 # MEASURE_LOGIN_MARGIN(분 · 기본 30) · MEASURE_ARMS(기본 「with without」 — 문 스킬 안에서 어느 갈래 안내를 여나만 잴 때는 with).
-# 종료 4 — 이 자리에서는 못 잰다(로그인 파일 없음 · 곧 만료 · 작업 폴더에 .claude 설정).
+# 종료 2 — 부르는 법이나 물음 tsv 의 꼴이 틀렸다(-h 는 이 머리말을 찍는다) · 4 — 이 자리에서는 못 잰다(로그인 파일 없음 · 곧 만료 ·
+# 작업 폴더에 .claude 설정).
 # ⚠ 홈의 전역 CLAUDE.md 는 두 팔에 다 실린다 — 그 글이 가리키는 자리에 스킬의 옛 사본이 있으면 「없을 때」 팔은 「옛 판 대 새 판」으로 읽는다.
 set -eu
+# 이 머리말이 쓰는 법이다 — 첫 줄 뒤의 주석 덩어리를 찍는다
+usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
+case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+[ $# -ge 3 ] || { usage >&2; exit 2; }
+[ -f "$2" ] || { echo "물음 tsv 가 없다: $2" >&2; exit 2; }
+# 세 칸이 아닌 줄은 돌리는 awk 가 말없이 건너뛰어, 물음 하나가 빠진 채 끝난다 — 돌기 전에 꼴로 거절한다
+BAD="$(awk -F'\t' 'NF && NF < 3 { print NR; exit }' "$2")"
+[ -z "$BAD" ] || { echo "물음 tsv $BAD 째 줄이 「열쇠 <탭> 걸려야 할 스킬 이름 <탭> 물음」 세 칸이 아니다: $2" >&2; exit 2; }
 OUT="$(cd "$(mkdir -p "$1" && echo "$1")" && pwd)"; TSV="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"; shift 2
 HERE="$(cd "$(dirname "$0")" && pwd)"
+[ "$TSV" = "$OUT/questions.tsv" ] || cp "$TSV" "$OUT/questions.tsv"   # extract.py 가 결과 폴더 하나로 걸렸나를 잰다
 HOME_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 PROJ="${MEASURE_PROJ:-$OUT/proj}"; mkdir -p "$OUT/home-with/skills" "$OUT/home-without" "$PROJ" "$OUT/runs"
 if [ -e "$PROJ/.claude/skills" ] || [ -e "$PROJ/.claude/settings.json" ]; then

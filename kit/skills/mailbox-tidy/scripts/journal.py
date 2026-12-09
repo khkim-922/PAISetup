@@ -43,13 +43,13 @@ from hand_line import held_apply_line  # noqa: E402
 from hand_answer import answer_of, read_applied, read_preview, read_shown  # noqa: E402
 from journal_const import (CMD_DONE, CMD_DROP, CMD_HOLD, CMD_LOG, CMD_MAILS, CMD_PLANS, CMD_SHOW, CMD_SHOWN, CMD_UNDO, EXIT_FAILED, EXIT_OK,  # noqa: E402
                            FIRST_PIECE, KINDS, LOG_MOST, PLANS_MOST, PRIOR_TWIN, PRIOR_UNKNOWN, UNDOES_FLAG, UNKNOWN, Mismatch, Refused)
-from journal_io import echo_input, now, read_input, say  # noqa: E402
-from journal_store import (append_plan_row, close_held, entries, held, hold_change, log_path, next_id, pieces_of, plan_rows,  # noqa: E402
-                           release_held, shown_pieces, shown_plan, undone_entry, with_held, write_shown)
+from journal_io import echo_input, now, say  # noqa: E402
+from journal_store import (append_plan_row, close_held, entries, entries_with_held, held, hold_change, log_path, next_id, pieces_of,  # noqa: E402
+                           plan_rows, release_held, shown_pieces, shown_plan, undone_entry, write_shown)
 from journal_view import (check_piece_order, is_first_piece, shown_piece, chain_of, closed_entry, counted, differences, ending, find_entry, kept_pieces, log_slice, mail_count,  # noqa: E402
                           mail_view, new_plan_number, opens_plan, pick_entries, plan_row, plans_left, prior_hold, shown_rows, shown_span, stamped,
                           undo_plan, undo_tries, undone_rule_unid, with_piece)
-from secretary_base import home, utf8_out  # noqa: E402
+from secretary_base import home, read_given, utf8_out  # noqa: E402
 from journal_words import (HELD_SAME, NO_HELD, NO_HELD_DROP, SHOWN_EMPTY, STALE_DONE, UNDO_FOOT,  # noqa: E402
                            UNDO_HEAD, bad_lines, chain_word, difference_lines, dropped, held_lines, mail_lines, mails_head, mismatch,
                            no_entry, none_logged, not_held, not_shown, piece_from, plans_lines, row_line, shown_lines, shown_list_lines, shown_none,
@@ -60,7 +60,7 @@ from journal_words import (HELD_SAME, NO_HELD, NO_HELD_DROP, SHOWN_EMPTY, STALE_
 
 def cmd_show(args: Any, folder: pathlib.Path) -> int:
     """안 적기 — 미리 보기를 지금 안의 조각 n 으로 안들 · 보인 안에 적고 보일 줄을 낸다. 꼴이 다르면 손이 사람에게 보인 글을 다시 내고 1."""
-    answer, said = answer_of(read_input(args.infile))
+    answer, said = answer_of(read_given(args.infile))
     shown = shown_plan(folder)
     pieces, plan = pieces_of(shown), shown.get("plan")
     first = is_first_piece(args.piece)
@@ -102,7 +102,7 @@ def cmd_plans(args: Any, folder: pathlib.Path) -> int:
 def cmd_hold(args: Any, folder: pathlib.Path) -> int:
     """잡기 — 실행 직전 미리 보기를 (보인 조각에 대어) 잡아 두고 실행 줄을 낸다. 앞의 잡아 둔 바꿈은 같은 것이면 바꾸고 아니면 「결과 모름」으로
     옮긴다. 꼴이 다르거나 보인 조각과 다르면 1."""
-    answer, said = answer_of(read_input(args.infile))
+    answer, said = answer_of(read_given(args.infile))
     # 미리 보기는 파이프가 받아 갔다 — 사람에게 보일 글을 여기서 다시 낸다
     echo_input(said)
     try:
@@ -136,7 +136,7 @@ def cmd_hold(args: Any, folder: pathlib.Path) -> int:
 def cmd_done(args: Any, folder: pathlib.Path) -> int:
     """맺기 — 실행의 답을 잡아 둔 바꿈에 대어 맞으면 기록 한 줄로 맺고 놓는다. 잡은 것이 없거나 · 다르거나 · 안 바뀌었으면 1."""
     hold = held(folder)
-    answer, said = answer_of(read_input(args.infile))
+    answer, said = answer_of(read_given(args.infile))
     # 실행의 글도 파이프가 받아 갔다 — 사람에게 알릴 결과를 여기서 다시 낸다
     echo_input(said)
     if hold is None:
@@ -170,8 +170,7 @@ def cmd_drop(args: Any, folder: pathlib.Path) -> int:
 
 def cmd_log(args: Any, folder: pathlib.Path) -> int:
     """기록 — 바꾼 것의 기록을 새것부터(잡아 둔 채인 바꿈과 되돌림의 사슬도) 낸다."""
-    rows, bad = entries(folder)
-    rows = with_held(folder, rows)
+    rows, bad = entries_with_held(folder)
     say(bad_lines(bad))
     say(none_logged(rows))
     say(row_line(e, ending(e), counted(e), chain_word(*chain_of(rows, e["id"]))) for e in log_slice(rows, args.most))
@@ -180,8 +179,7 @@ def cmd_log(args: Any, folder: pathlib.Path) -> int:
 
 def cmd_mails(args: Any, folder: pathlib.Path) -> int:
     """바꾼 메일 — 기록마다 메일 번호 · 원래 자리 → 간 자리를 낸다. 없는 기록 번호가 있으면 1."""
-    rows, bad = entries(folder)
-    rows = with_held(folder, rows)
+    rows, bad = entries_with_held(folder)
     picked, missing = pick_entries(rows, args.ids)
     lines = [mails_head(log_path(folder)), *bad_lines(bad), *none_logged(rows)]
     for e in picked:
@@ -192,8 +190,7 @@ def cmd_mails(args: Any, folder: pathlib.Path) -> int:
 
 def cmd_undo(args: Any, folder: pathlib.Path) -> int:
     """되돌리는 차례 — 기록 하나의 되돌림 형편과 차례마다 칠 명령 줄을 낸다. 그런 기록이 없으면 1."""
-    rows, _ = entries(folder)
-    rows = with_held(folder, rows)
+    rows, _ = entries_with_held(folder)
     e = find_entry(rows, args.id)
     if e is None:
         say([no_entry(args.id)])

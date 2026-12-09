@@ -8,12 +8,14 @@
 내는 것(표준 출력):
   links   — 뿌리 아래 ``*.md`` 의 상대 링크 가운데 없는 것을 ``MISS <파일>:<줄> -> <대상>`` 으로. 바깥 URL · mailto · 빈 대상은
             건너뛰고 ``#조각`` 은 떼며, 코드 울타리 · 줄 안 코드 스팬 안의 ``](`` 는 링크가 아니라 건너뛴다. 뿌리 아래에서
-            ``.git`` 이 든 폴더(곁 체크아웃 — 남의 나무의 문서)와 ``node_modules`` 는 들어가지 않는다
+            ``.git`` 이 든 폴더(곁 체크아웃 — 남의 나무의 문서)와 ``node_modules`` 는 들어가지 않는다. 끝 줄에 MISS 수와
+            건너뛴 바깥 URL 수 · 안 잰 것(목차 앵커 · 마크다운 구조)을 낸다
   spans   — 경로 모양 코드 스팬(``/`` 가 들거나 ``/`` 로 끝나거나 2~4 글자 확장자로 끝난다) 가운데 현재 폴더 기준으로 없는 것을
             ``MISS <파일>:<줄> -> <경로>`` 로. 끝 줄에 경로 모양이 아닌 식별자 모양 스팬의 건수(서로 다른 것)와 견본을 내
             안 잰 것을 드러낸다(없으면 ``식별자 모양은 없다``)
   numbers — 박힌 수치(``12개``)와 날짜(``2026-12``)가 든 줄을 ``<파일>:<줄>: <줄 글>`` 로
   refs    — 번호 참조(``3번`` · ``§2`` · ``항목 4`` 따위)가 든 줄을 ``<파일>:<줄>: <줄 글>`` 로
+  links · spans 는 MISS 가 하나라도 있으면 마지막 줄 ``다음: …`` 이 MISS 를 가르는 법을 댄다
 종료 — 0 훑었다(찾은 것은 오류가 아니다) · 2 부분 명령이나 인자가 틀렸다 · 없는 뿌리나 못 읽는 문서가 있다
 (표준 오류에 ``<준 인자>: …`` 한 줄, 표준 출력은 비운다).
 """
@@ -47,6 +49,10 @@ SAMPLE_COUNT = 3
 LONG_PATH_PREFIX = "\\\\?\\"
 SKIPPED_LINK_PREFIXES = ("http", "mailto:")
 NO_IDENTS = "식별자 모양은 없다"
+MISS_NEXT = (
+    "다음: MISS 마다 가른다 — 옮겼다 → 새 경로로 고친다 · 지웠다 → 가리키던 문장을 걷는다 · "
+    "애초에 없었다 → 좌표가 아니라 미결로 표시한다"
+)
 
 
 class UnreadableArgument(Exception):
@@ -104,7 +110,7 @@ def markdown_files(root: str) -> list[str]:
 
 
 def link_targets(path: str) -> list[tuple[int, str]]:
-    """울타리 밖 줄에서 줄 안 코드 스팬 밖에 선 링크의 대상을 (줄 번호, 조각 뗀 대상)으로 낸다."""
+    """울타리 밖 줄에서 줄 안 코드 스팬 밖에 선 링크의 대상을 (줄 번호, 조각 뗀 대상)으로 낸다 — 바깥 URL 도 들고, 빈 대상은 뺀다."""
     targets, in_fence = [], False
     for number, line in enumerate(read_lines(path), 1):
         if FENCE.match(line):
@@ -117,7 +123,7 @@ def link_targets(path: str) -> list[tuple[int, str]]:
             if any(start <= match.start() < end for start, end in spans):
                 continue
             target = match.group(1).split("#", 1)[0]
-            if target and not target.startswith(SKIPPED_LINK_PREFIXES):
+            if target:
                 targets.append((number, target))
     return targets
 
@@ -125,20 +131,32 @@ def link_targets(path: str) -> list[tuple[int, str]]:
 def cmd_links(args: argparse.Namespace) -> None:
     if not os.path.isdir(fs_path(args.root)):
         raise UnreadableArgument(args.root, "그런 폴더가 없다")
+    missing = external = 0
     for path in markdown_files(args.root):
         folder = os.path.dirname(path)
         for number, target in link_targets(path):
-            if not path_exists(os.path.join(folder, target)):
+            if target.startswith(SKIPPED_LINK_PREFIXES):
+                external += 1
+            elif not path_exists(os.path.join(folder, target)):
+                missing += 1
                 print(f"MISS {path}:{number} -> {target}")
+    print(
+        f"상대 링크 MISS {missing} 건 · 바깥 URL {external} 건 · 목차 앵커 · 마크다운 구조는 "
+        "안 쟀다 — 판정 옆에 「안 쟀다」로 적는다"
+    )
+    if missing:
+        print(MISS_NEXT)
 
 
 def cmd_spans(args: argparse.Namespace) -> None:
     idents: list[str] = []
+    missing = 0
     for path, lines in read_docs(args.docs):
         for number, line in enumerate(lines, 1):
             for span in SPAN.findall(line):
                 if is_path_shaped(span):
                     if not path_exists(span):
+                        missing += 1
                         print(f"MISS {path}:{number} -> {span}")
                 elif is_ident_shaped(span) and span not in idents:
                     idents.append(span)
@@ -146,6 +164,8 @@ def cmd_spans(args: argparse.Namespace) -> None:
         print(f"식별자 모양 {len(idents)} 건은 안 쟀다 — 견본: {', '.join(idents[:SAMPLE_COUNT])}")
     else:
         print(NO_IDENTS)
+    if missing:
+        print(MISS_NEXT)
 
 
 def print_matching_lines(docs: list[str], patterns: tuple[re.Pattern, ...]) -> None:
@@ -164,7 +184,9 @@ def cmd_refs(args: argparse.Namespace) -> None:
 
 
 def parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="coords.py")
+    parser = argparse.ArgumentParser(
+        prog="coords.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = parser.add_subparsers(dest="command", required=True)
     links = sub.add_parser("links")
     links.add_argument("root", nargs="?", default=".")

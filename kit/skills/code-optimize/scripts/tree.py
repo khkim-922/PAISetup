@@ -3,7 +3,8 @@
     python -X utf8 -I tree.py <단위 폴더> [--root <저장소 뿌리>]
 
 읽는 것은 ``<저장소 뿌리>/graphify-out/graph.json`` 하나다(저장소 뿌리는 안 주면 ``.git`` 이 선 가장 가까운 윗 폴더). 그래프를 짓고 채우는
-일은 그래프를 쓰는 스킬(code-impact)의 손이 든다 — 간선의 ``confidence`` 가 ``FILLED`` 면 소스의 구문 나무로 채운 간선(``+ast``)으로 읽는다.
+일과 그래프가 지금 나무보다 낡았나의 판정은 그래프를 쓰는 스킬(code-impact)의 손이 든다 — 간선의 ``confidence`` 가 ``FILLED`` 면 소스의
+구문 나무로 채운 간선(``+ast``)으로 읽고, 낡았으면 머리에 그 손이 낸 한 줄(``# ⚠``)을 싣는다.
 내는 것(표준 출력, 단위 폴더 안의 코드만 — 훑기가 빼는 폴더(심은 표본 · 남의 도구 · 생성물)는 뺀다):
   1. 입구 — 맨 위 문장이 폴더 안의 것을 부르는 파일(``__main__`` 갈래가 있으면 명령), 그 파일 노드가 부름을 안 실은 명령 파일의
      ``main()``, 그리고 폴더 밖에서 확실한 간선(EXTRACTED · FILLED)으로 불리는 함수
@@ -14,7 +15,8 @@
   4. 그래프 밖 — 파일마다 모듈 수준 대문자 이름 · 짓는 패턴 · 글로 적은 파일 이름. 조각 사이 · 단위 사이 약속이 숨는 자리라 grep 으로 잇는다
   5. 들어오는 가리킴 — 폴더 밖 파일 가운데 노드가 폴더 안 노드를 가리키는 것(한 조각을 옮기면 함께 움직일 자리)
 끝 줄은 ``.py`` 만 파이썬 구문 나무로 대고 다른 파일은 첫 줄만 낸다.
-종료 — 0 그렸다 · 2 인자가 틀렸다(그래프를 못 읽었다 · 폴더에 코드 노드가 없다 — 폴더에 코드 파일이 없으면 그렇다고, 있으면 그래프가 낡았다고 댄다).
+종료 — 0 그렸다 · 2 인자가 틀렸다(그래프가 없다 · 못 읽었다 · 폴더에 코드 노드가 없다 — 폴더에 코드 파일이 없으면 그렇다고, 있으면 그래프를
+다시 짓는 명령을 댄다).
 """
 from __future__ import annotations
 
@@ -31,6 +33,7 @@ from collections import defaultdict  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'code-impact' / 'scripts'))   # 그래프 꼴의 임자 — 내준 이름만 싣는다
 
+from graph_age import UPDATE, stale_line  # noqa: E402
 from graph_shape import CALL_RELATIONS, CONFIDENCE, line_no, top_kind  # noqa: E402
 from source_text import MAIN_GUARD  # noqa: E402
 from sweep_base import LANG, repo_of, skipped  # noqa: E402
@@ -246,17 +249,20 @@ def main(argv: list[str] | None = None) -> int:
         g = load_graph(graph_path)
         prefix = folder.relative_to(root).as_posix().rstrip("/") + "/"
     except ValueError as exc:
-        print(f"못 읽었다: {exc}", file=sys.stderr)
+        print(stale_line(graph_path) if not graph_path.is_file() else f"못 읽었다: {exc}", file=sys.stderr)
         return EXIT_ARGS
     sk = Skeleton(g, root, prefix)
     if not sk.inside:
         print(f"{folder} 에는 코드 파일이 없다 — 그릴 뼈대가 없다" if not holds_code(folder) else
-              f"{graph_path} 에 {prefix} 아래 코드 노드가 없다 — 그래프를 지금 트리에 맞춰 다시 짓는다(code-impact 의 graph.sh update .)", file=sys.stderr)
+              f"{graph_path} 에 {prefix} 아래 코드 노드가 없다 — 다음: 저장소 뿌리에서 {UPDATE} 로 그래프를 지금 나무에 맞춘다", file=sys.stderr)
         return EXIT_ARGS
     starts = sk.starts()
     added = sum(1 for v in sk.callees.values() for e in v if e.get("confidence") == CONFIDENCE)
     print(f"# {prefix} 의 뼈대 — 그래프 {graph_path} (지은 판 {str(g.get('built_at_commit') or '?')[:8]})")
     print(f"# 코드 노드 {len(sk.inside)} · 안쪽 부름 간선 {sum(len(v) for v in sk.callees.values())}(그 가운데 구문 나무로 채운 간선 {added}, +ast 로 표시)")
+    stale = stale_line(graph_path)
+    if stale:
+        print(f"# ⚠ {stale}")
     print("\n## 1. 입구")
     for i, why in starts:
         print(f"- {sk.nodes[i]['label']}  {sk.where(i)}  ({why})")

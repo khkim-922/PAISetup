@@ -1,4 +1,4 @@
-"""스캔 파일의 자리와 쓰는 법 — 사용자 폴더 · 시각 · 한 번에 바꾸는 쓰기 · 덧붙이는 기록 · 한 판만 도는 잠금.
+"""스캔 파일의 자리와 한 판만 도는 잠금 · 지금 모습 읽기 — 파일을 쓰고 읽는 몸(`store_base`)을 스캔 쪽 `st.` 로 다시 낸다.
 
 부르는 꼴::
 
@@ -11,7 +11,7 @@
     lock = st.Lock.take(folder, now)          # 도는 판이 있으면 None — 오래된 잠금은 풀고 쥔다
     lock, held, at, waited = st.Lock.wait(folder, seconds)   # 도는 판이 있으면 그 잠금이 풀리기를 seconds 초 안에서 기다렸다 쥔다
 
-시각은 `scan_time` 이 든다.
+시각은 `scan_time` 이, 쓰기 · 읽기의 몸은 `store_base` 가 든다.
 """
 
 from __future__ import annotations
@@ -21,14 +21,14 @@ import os
 import pathlib
 import secrets
 import time
-from collections.abc import Iterable
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
-from scan_const import (FORMAT, LOCK_FILE, LOCK_STALE_S, LOCK_WAIT_POLL_S, REPLACE_TRIES, REPLACE_WAIT_S, SCAN_DIR,
-                        STATE_FILE)
+from scan_const import FORMAT, LOCK_FILE, LOCK_STALE_S, LOCK_WAIT_POLL_S, SCAN_DIR, STATE_FILE
 from scan_time import now, parse, stamp
 from secretary_base import home
+# 바꿔 끼우는 쓰기 · 덧붙이기 · 세 답 읽기는 `store_base`(비서 넷이 함께 든다)가 든다 — 스캔 쪽이 `st.` 로 부르게 이름만 다시 낸다.
+from store_base import Unreadable, append, held_since, read_json, read_jsonl, rewrite_jsonl, write_json  # noqa: F401
 
 # ── 자리 ─────────────────────────────────────────────────────────────────────
 
@@ -40,130 +40,7 @@ def scan_dir(make: bool = False) -> pathlib.Path:
     return folder
 
 
-# ── 쓰기 ─────────────────────────────────────────────────────────────────────
-
-class SwapFailed(OSError):
-    """새 판을 다 썼는데 바꿔 끼우지 못했다 — 읽는 쪽이 오래 쥐고 있다. 옛 판은 그대로다."""
-
-
-class Unreadable(OSError):
-    """파일은 있는데 못 읽었다 — 「없다」가 아니다. 이것을 빈 것으로 읽어 그 위에 쓰면 그 파일의 다른 칸이 사라진다.
-    `broken` 이 참이면 글이 JSON 한 장(객체)이 아니다(기다려도 안 바뀐다), 거짓이면 다른 손이 쥐었거나 막혀 기다려 다시 읽어도 안 됐다."""
-
-    def __init__(self, path: pathlib.Path, why: str, broken: bool):
-        super().__init__(f"{path.name} 를 못 읽었다({why})")
-        self.path, self.broken = path, broken
-
-
-def _swap(temp: pathlib.Path, path: pathlib.Path) -> None:
-    """다 쓴 새 파일을 제자리에 바꿔 끼운다. 윈도에서 읽는 쪽이 그 파일을 쥐고 있으면 잠깐 기다려 다시 한다 — 끝내 못 하면 새 파일을 걷고
-    `SwapFailed`(옛 판이 그대로다)."""
-    for attempt in range(REPLACE_TRIES):
-        try:
-            os.replace(temp, path)
-            return
-        except PermissionError:
-            if attempt == REPLACE_TRIES - 1:
-                temp.unlink(missing_ok=True)
-                raise SwapFailed(f"{path.name} 를 바꿔 끼우지 못했다 — 다른 손이 쥐고 있다") from None
-            time.sleep(REPLACE_WAIT_S)
-
-
-def _temp_of(path: pathlib.Path) -> pathlib.Path:
-    """쓰는 쪽마다 따로인 새 파일 — 두 프로세스가 같은 파일을 함께 쓰면 한 이름의 새 파일을 서로 비우고 옮겨, 반쯤 써진
-    판이 제자리에 서거나 한쪽이 FileNotFoundError 로 진다."""
-    return path.with_name(f"{path.name}.{os.getpid()}-{secrets.token_hex(4)}.new")
-
-
-def write_json(path: pathlib.Path, data: Any) -> None:
-    """새 파일에 다 쓰고 디스크에 내린 뒤 한 번에 바꿔 끼운다(`_swap`) — 반쯤 써진 판은 어디에도 안 선다."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = _temp_of(path)
-    with temp.open("w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False)
-        f.flush()
-        os.fsync(f.fileno())
-    _swap(temp, path)
-
-
-def _read_bytes(path: pathlib.Path) -> bytes:
-    """파일 그대로 — 없으면 FileNotFoundError, 있는데 못 읽으면 `Unreadable`. ⚠ 윈도에서는 다른 프로세스가 그 파일을 새 판으로 바꿔 끼우는
-    그 순간 읽기가 PermissionError 로 진다 — 쓰는 쪽(`_swap`)이 기다리는 것과 같은 수만큼 기다려 다시 읽는다."""
-    for attempt in range(REPLACE_TRIES):
-        try:
-            return path.read_bytes()
-        except FileNotFoundError:
-            raise
-        except PermissionError as exc:
-            if attempt == REPLACE_TRIES - 1:
-                raise Unreadable(path, type(exc).__name__, broken=False) from None
-            time.sleep(REPLACE_WAIT_S)
-        except OSError as exc:
-            raise Unreadable(path, type(exc).__name__, broken=False) from None
-    raise AssertionError("닿지 않는다")
-
-
-def read_json(path: pathlib.Path) -> dict[str, Any] | None:
-    """스캔 자리의 JSON 파일 한 장 — 답은 셋이다: 없으면 None · 읽었으면 그 dict · 있는데 못 읽었으면 `Unreadable`. 꼴 번호는 부르는 쪽이
-    본다. 한 칸만 바꿔 쓰는 쪽은 이것으로 읽고, `Unreadable` 이면 쓰지 않는다."""
-    try:
-        raw = _read_bytes(path)
-    except FileNotFoundError:
-        return None
-    try:
-        data = json.loads(raw.decode("utf-8"))
-    except ValueError as exc:                 # UnicodeDecodeError 도 ValueError 다
-        raise Unreadable(path, type(exc).__name__, broken=True) from None
-    if not isinstance(data, dict):
-        raise Unreadable(path, "JSON 객체가 아니다", broken=True)
-    return data
-
-
-def append(path: pathlib.Path, rows: Iterable[dict[str, Any]]) -> int:
-    """줄을 덧붙인다 — 있는 줄은 안 고친다. 한 번에 써 내리고 디스크에 내린다. 덧붙인 수를 낸다."""
-    text = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
-    if not text:
-        return 0
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    return text.count("\n")
-
-
-def read_jsonl(path: pathlib.Path) -> tuple[list[dict[str, Any]], int]:
-    """덧붙인 기록 전부(옛것부터)와 못 읽은 줄의 수 — 반쯤 써진 끝 줄 · 깨진 줄은 건너뛴다. 파일이 없으면 빈 것, 있는데 못 읽으면 `Unreadable`."""
-    try:
-        raw = _read_bytes(path).decode("utf-8", errors="replace")
-    except FileNotFoundError:
-        return [], 0
-    rows, bad = [], 0
-    for line in raw.splitlines():
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except ValueError:
-            bad += 1
-            continue
-        if isinstance(row, dict):
-            rows.append(row)
-        else:
-            bad += 1
-    return rows, bad
-
-
-def rewrite_jsonl(path: pathlib.Path, rows: Iterable[dict[str, Any]]) -> None:
-    """기록을 새로 쓴다(오래된 줄을 접을 때) — 새 파일에 다 쓴 뒤 바꿔 끼운다."""
-    temp = _temp_of(path)
-    with temp.open("w", encoding="utf-8") as f:
-        for r in rows:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
-        f.flush()
-        os.fsync(f.fileno())
-    _swap(temp, path)
-
+# ── 읽기 ─────────────────────────────────────────────────────────────────────
 
 def load_state(folder: pathlib.Path) -> tuple[dict[str, Any] | None, str]:
     """지금 모습 한 장 — (판, 깨진 까닭). 파일이 없으면 (None, ""), 글이 깨졌거나 꼴 번호가 다르면 (None, 까닭) — 메일함에서 다시 지어도 되는 판.
@@ -185,21 +62,6 @@ def load_state(folder: pathlib.Path) -> tuple[dict[str, Any] | None, str]:
 
 # ── 한 판만 돈다 ────────────────────────────────────────────────────────────────
 
-def held_since(path: pathlib.Path) -> dict[str, Any] | None:
-    """잠금 파일 하나(`{started, …}`) — 없으면 None. 있는데 못 읽으면 `{"started": 그 파일의 고친 때}` 로 낸다(그 때로 낡음을 잰다). 고친 때도
-    못 보면 지금으로 낸다 — 그 잠금을 도는 판의 것으로 둔다."""
-    try:
-        return read_json(path)
-    except Unreadable:
-        try:
-            at = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
-        except FileNotFoundError:
-            return None
-        except OSError:
-            at = now()
-        return {"started": stamp(at), "unread": True}
-
-
 class Lock:
     """도는 판 하나의 잠금(O_EXCL) — `LOCK_STALE_S` 보다 오래된 잠금은 푼다. 풀린 판은 쓰기 전에 `owns` 로 제 열쇠를 다시 보고 물러난다.
     그 시한이 왜 맞나는 `references/DESIGN.md` 「잠금」."""
@@ -218,7 +80,7 @@ class Lock:
             try:
                 fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
-                held = held_since(folder / LOCK_FILE)
+                held = held_since(folder / LOCK_FILE, now, stamp)
                 since = parse((held or {}).get("started"))
                 if since is not None and (at - since).total_seconds() < LOCK_STALE_S:
                     return None, held
@@ -233,7 +95,7 @@ class Lock:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump({"token": token, "started": stamp(at), "pid": os.getpid()}, f)
             return cls(path, token, at), cleared
-        return None, held_since(folder / LOCK_FILE)
+        return None, held_since(folder / LOCK_FILE, now, stamp)
 
     @classmethod
     def wait(cls, folder: pathlib.Path, seconds: float) -> tuple[Lock | None, dict[str, Any] | None, datetime, float]:
@@ -251,7 +113,7 @@ class Lock:
 
     def owns(self) -> bool:
         """이 판이 아직 잠금을 쥐었나 — 잠금 파일의 열쇠가 제 열쇠인가."""
-        held = held_since(self.path)
+        held = held_since(self.path, now, stamp)
         return bool(held) and held.get("token") == self.token
 
     def release(self) -> None:

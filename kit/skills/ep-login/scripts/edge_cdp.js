@@ -66,7 +66,7 @@ function edgeLine({fail, noEdge, seconds = REPLY_SECONDS}) {
     const at = await portOf();
     try {
       return await (await fetch(`http://127.0.0.1:${at}${path}`)).json();
-    } catch (e) {
+    } catch {
       throw stop(noEdge, `Edge 에 못 붙었다 — 127.0.0.1:${at} 에 디버깅 포트가 없다. 스킬 ep-login 으로 Edge 를 띄운다`);
     }
   }

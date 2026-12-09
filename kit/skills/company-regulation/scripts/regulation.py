@@ -9,7 +9,7 @@
 - 보기 칸의 짝 — 어느 칸이 무엇과 함께 서나는 ``VIEW_FLAGS`` · ``VIEW_PAIRS`` 한 자리가 든다. 거름(``view_refusal``)과 ``read --help`` 의
   짝 표(``pairs_help``)가 다 거기서 나온다
 
-- 세션 — 형제 스킬 ep-login 의 ``ep_session.session_first`` 가 쥔다(있는 파일부터 · 거절되면 받는 손으로 한 번 더). 함께 못 서는 인자
+- 세션 — 형제 스킬 ep-login 의 ``ep_command.guarded_session`` 이 쥔다(거름 뒤 · 있는 파일부터 · 거절되면 받는 손으로 한 번 더). 함께 못 서는 인자
   (명령마다의 거름 ``REFUSALS``) · 없는 등급(``grade_of``)은 세션 · 목록 받기 전에 종료 2 로 멈춘다
 - 받아 둔 목록 — ``find`` · ``tree`` · ``recent`` 는 홈의 목록(``index_path``)으로 답하고 앱을 안 부른다. ``INDEX_DAYS`` 가 지나거나, 최근
   시행을 묻는 판(``wants_fresh``)에 ``RECENT_FRESH_DAYS`` 가 지나면 먼저 새로 받는다
@@ -24,7 +24,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import pathlib
 import sys
@@ -37,9 +36,9 @@ EP_LOGIN_SCRIPTS = HERE.parents[1] / "ep-login" / "scripts"   # 형제 스킬 �
 MAIL_SCRIPTS = HERE.parents[1] / "company-mail" / "scripts"    # 형제 스킬 — 본문을 푸는 손(``visible``) · 본문 그림을 받는 손(``body_images``)이 사는 자리
 IMAGES_ROOT = "company-regulation"   # read --images 가 그림을 받는 자리 — 임시 폴더 아래 <processIdx>
 INDEX_DAYS = 30                # 받아 둔 목록을 다시 안 받고 쓰는 날 — 사규는 드물게 바뀌고 다시 받기는 오래 걸린다. 그 사이는 refresh
+APP_HAND = "cbsop"                # 앱 손 모듈의 이름 — 이 파일 곁(``app_hand`` · 입구의 ``finish`` 가 이 이름으로 싣는다)
 INDEX_DIR = ".company-regulation"   # 받아 둔 목록의 자리 — 홈 아래(임시 폴더는 정리 도구가 지운다)
-DATA_ROOT_ENV = "PAISETUP_DATA_ROOT"      # 설치기가 심는 사용자 데이터 뿌리 — 있으면 받아 둔 목록이 그 아래로 간다
-DATA_ROOT_DIR = "company-regulation"      # 데이터 뿌리 아래 받아 둔 목록의 자리 이름
+DATA_ROOT_DIR = "company-regulation"      # 데이터 뿌리(설치기가 심는다 — ep-login 의 data_root) 아래 받아 둔 목록의 자리 이름
 INDEX_FILE = "index.json"
 INDEX_FORMAT = 3               # 받아 둔 파일의 꼴 번호 — 줄의 칸이 바뀌면 올린다(옛 꼴의 파일은 kept 가 걸러 새로 받는다)
 PATH_SEP = " > "               # 받아 둔 줄의 경로 칸을 잇는 자리 — 사람이 tree 에 주는 경로도 「>」 로 가른다
@@ -65,7 +64,8 @@ FRESH_ONLY = ("recent",)       # 늘 RECENT_FRESH_DAYS 안의 목록을 쓰는 �
 NO_CHANGE_HIT = "다음: 낱말을 짧게 바꿔 다시 찾거나, --changes 만으로 바뀐 자리를 다 본다"   # 낱말로 거른 바뀐 자리가 0 건일 때
 CHANGES_LEFT = "바뀐 자리 {} 건은 못 실었다 — 사규 화면에서 본다"                       # 답의 크기에 못 실은 바뀐 자리
 GREP_MORE = "다음: --grep {} --from {} 로 남은 대목을 본다"                       # 답의 크기에 못 실은 대목이 있을 때
-GREP_NONE = "다음: 낱말을 짧게 바꿔 다시 찾거나, --from 0 부터 more 를 따라 본문을 읽는다"   # 낱말이 든 줄이 없을 때
+GREP_NONE = ("다음: 「규정에 없다」로 답하기 전에 — 규정은 다른 낱말로 적었을 수 있다. 낱말을 짧게 · 다른 말로 바꿔 다시 찾고"
+             "(「숙박비」 → 「숙박」 · 「여비」), 그래도 없으면 --from 0 부터 more 를 따라 본문을 다 읽은 뒤에 말한다")   # 낱말이 든 줄이 없을 때
 GONE_HINT = " · 같은 조건에 폐지된 문서 {} 건이 걸린다 — --abolished 로 본다"   # 공개된 문서에 0 건인 find 의 next 뒤에
 UNKEPT = "받은 목록을 PC 에 못 남겼다({}) — 다음 판도 목록을 새로 받는다(1 분 남짓)"
 TREE_NONE = "「{}」에 걸리는 칸이 없다 — 다음: 경로 없이 tree 로 범주 이름을 본다"
@@ -110,14 +110,10 @@ USED_DAYS = 30                 # search --used 의 기본 기간 — 화면 「�
 
 if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(EP_LOGIN_SCRIPTS))   # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
-try:
-    import ep_command
-    import ep_session
-    from ep_command import DAY_SECONDS, EXIT_ARGS, Stop, load, size
-except ImportError:                             # 형제 스킬 ep-login 이 곁에 없다 — 답의 꼴(JSON 하나 · 종료 1)은 지킨다
-    print(json.dumps({"error": "tool", "message": f"스킬 ep-login 이 이 스킬 곁에 없다: {EP_LOGIN_SCRIPTS} — 설치를 다시 돌린다"}, ensure_ascii=False))
-    sys.exit(1)
+import ep_command
+from ep_command import DAY_SECONDS, EXIT_ARGS, Stop, load, size
 from ep_session import squash  # noqa: E402 — 견주기 꼴: 빈칸 · 가운뎃점 · 괄호 · 대소문자를 안 본다
+from data_root import data_home  # noqa: E402
 
 OUT_BYTES = ep_command.OUT_BYTES   # 답 하나(JSON)의 크기 — 수가 사는 자리와 까닭은 형제 스킬 ep-login 의 ep_session
 
@@ -129,10 +125,7 @@ def index_path() -> pathlib.Path:
     root = os.environ.get("REGULATION_INDEX_DIR", "").strip()
     if root:
         return pathlib.Path(root) / INDEX_FILE
-    data_root = os.environ.get(DATA_ROOT_ENV, "").strip()
-    if data_root:
-        return pathlib.Path(data_root) / DATA_ROOT_DIR / INDEX_FILE
-    return pathlib.Path.home() / INDEX_DIR / INDEX_FILE
+    return data_home(DATA_ROOT_DIR, pathlib.Path.home() / INDEX_DIR) / INDEX_FILE
 
 
 def path_of(row: dict) -> list:
@@ -245,10 +238,15 @@ def plain(fragment: str | None, numbered: bool = True) -> str:
     return reader().body(fragment, numbered=numbered).text
 
 
+def app_hand():
+    """사규 앱의 손(``APP_HAND``) — 앱에 묻는 모듈 하나. 이 파일의 코드가 그 모듈을 찾는 길은 이 한 자리다."""
+    return load(APP_HAND, HERE)
+
+
 def save_images(app, idx: int, srcs: list[str]) -> list[dict]:
     """본문 그림을 형제 스킬 company-mail 의 ``body_images`` 로 받는다 — 묻는 것은 앱 손(``cbsop.App.image``)이 가린다."""
     images = load("body_images", MAIL_SCRIPTS)
-    cbsop = sys.modules["cbsop"]
+    cbsop = app_hand()
     fetch = images.refusing(app.image, through=(cbsop.SessionExpired, cbsop.SessionMissing), refuse=(cbsop.AppError,))
     return images.save(srcs, fetch, pathlib.Path(tempfile.gettempdir()) / IMAGES_ROOT / str(idx))
 
@@ -576,9 +574,9 @@ def opened(app, idx: int) -> tuple[dict, dict]:
     if not info:
         raise Stop(EXIT_ARGS, "args", f"문서 {idx} 가 없다 — 다음: find · search 로 processIdx 를 찾는다")
     grade = info.get("securityGradeName")
-    if grade != ep_command.load("cbsop", HERE).OPEN_GRADE and not app.screen_allows(idx):
+    if grade != app_hand().OPEN_GRADE and not app.screen_allows(idx):
         raise Stop(EXIT_ARGS, "denied", f"「{info.get('processName')}」({grade or '등급 모름'})은 쓰는 사람의 사규 화면에서 권한이 없어 열리지 "
-                                        "않는다 — 본문 · 바뀐 자리 · 지난 판 · 첨부를 안 낸다. 다음: 사람에게 그렇다고 말하고, 사규 화면에서 그 문서를 "
+                                        "않는다 — 본문 · 바뀐 자리 · 지난 판 · 첨부를 안 낸다. 다음: 다른 길(문서함 · 메일 첨부 · 검색)로 본문을 찾지 않는다 — 사람에게 그렇다고 말하고, 사규 화면에서 그 문서를 "
                                         "열어 [권한신청]을 하시도록 권한다(이름 · 경로는 find 의 줄로 대 준다)")
     return got, info
 
@@ -919,7 +917,7 @@ REFUSALS = {"find": find_refusal, "read": view_refusal, "search": search_refusal
 def run(args, session: pathlib.Path | None, index: dict | None = None) -> dict:
     """명령 하나를 그 명령의 손에 넘긴다 — 앱 손과, 목록 명령이면 목록(``index`` — main 이 고른 받아 둔 목록 · 없으면 앱에서 받는다)과 답
     머리를 앞에 한 번 세운다. session 이 None 이면 받아 둔 목록만으로 답하는 판이다(main 이 가린다)."""
-    app = None if session is None else load("cbsop", HERE).App(session)
+    app = None if session is None else app_hand().App(session)
     if args.command in INDEX_HANDS:
         index, fresh, unkept = need_index(app, index)
         return INDEX_HANDS[args.command](index_head(index, fresh, unkept, args), index, args)
@@ -942,7 +940,7 @@ def image_most() -> int:
 
 def grade_names() -> list:
     """--access 가 받는 등급 이름 — 앱 손의 등급 표(``cbsop.GRADES``) 그대로. 이름으로 바로 싣는다 — 손을 대역으로 바꾼 판에도 도움말은 선다."""
-    return list(ep_command.load("cbsop", HERE).GRADES)
+    return list(app_hand().GRADES)
 
 
 def reads(images: int) -> dict:
@@ -998,7 +996,7 @@ def reads(images: int) -> dict:
 def top_map(table: dict) -> str:
     """맨 위 --help 의 지도 — reads · NOT_HERE · EXITS 에서 짓는다."""
     out = [f"받아 둔 목록 — find · tree · recent 는 홈에 받아 둔 문서 목록으로 답하고 앱을 안 부른다. 받은 지 {INDEX_DAYS} 일이 지났거나 "
-           f"recent · --days 를 준 find 에 {RECENT_FRESH_DAYS} 일이 지났으면 먼저 새로 받는다 — 그 판은 1 분 넘게 걸리니 시한을 3 분으로 준다",
+           f"recent · --days 를 준 find 에 {RECENT_FRESH_DAYS} 일이 지났으면 먼저 새로 받는다 — 그 판은 1 분 넘게 걸린다",
            "찾기"]
     out += [f"  {name:8} {table[name][0]}" for name in ("find", "tree", "recent", "search")]
     out.append("읽기")
@@ -1014,16 +1012,13 @@ def top_map(table: dict) -> str:
 
 def parser() -> argparse.ArgumentParser:
     """명령줄의 꼴 — 명령 여섯과 인자를 세우고, 명령마다의 설명 · 맨 위 지도를 도움말 표(``reads`` · ``top_map``)에서 붙인다."""
-    raw = argparse.RawDescriptionHelpFormatter
     table = reads(image_most())
     p = argparse.ArgumentParser(prog="regulation.py", description="사내 사규관리 앱 — 사규 · 표준 · 지침 · 작업표준 · 검사기준 · 인증서를 찾고 읽는다(읽기만)",
-                                epilog=top_map(table), formatter_class=raw)
+                                epilog=top_map(table), formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True, metavar="<명령>")
 
     def command(name: str) -> argparse.ArgumentParser:
-        line, more = table[name]
-        # help 를 안 준다 — 명령마다의 한 줄은 맨 위 지도(epilog)가 묶음째 내고, 여기서도 주면 같은 줄이 두 번 찍힌다
-        return sub.add_parser(name, description=f"{line}\n\n{more}", formatter_class=raw)
+        return ep_command.add_command(sub, name, *table[name])
 
     def paged(cmd: argparse.ArgumentParser, most: int) -> None:
         cmd.add_argument("--most", type=int, default=most, metavar="N", help=f"한 답에 싣는 줄 수(기본 {most}) — count 는 다 센 수다")
@@ -1088,14 +1083,15 @@ def main() -> int:
     ep_command.utf8_out()
     args = parser().parse_args()
 
-    def work(cbsop) -> dict:
-        gate(args, cbsop)
-        index = usable_index(args) if args.command in INDEX_ONLY else None   # 큰 목록 파일을 한 판에 한 번만 읽고 푼다
-        if index is not None:
-            return run(args, None, index)                # 받아 둔 목록으로 선다 — 세션 파일이 없어도 답한다
-        return ep_session.session_first(lambda f: run(args, f), expired=(cbsop.SessionExpired, cbsop.SessionMissing))
+    return ep_command.finish(lambda cbsop: ep_command.guarded_session(
+        args, {args.command: gate}, lambda a, f, _gated: run(a, f), (cbsop.SessionExpired, cbsop.SessionMissing), (), cbsop,
+        local=from_index), APP_HAND, HERE)   # 거름은 명령마다 같은 한 손(gate)이다
 
-    return ep_command.finish(work, "cbsop", HERE)
+
+def from_index(args, _gated) -> dict | None:
+    """받아 둔 목록으로 서는 명령이면 세션 없이 그 답 — 세션 파일이 없어도 답한다. 목록이 없거나 낡았으면 None(세션 판으로 간다)."""
+    index = usable_index(args) if args.command in INDEX_ONLY else None   # 큰 목록 파일을 한 판에 한 번만 읽고 푼다
+    return None if index is None else run(args, None, index)
 
 
 if __name__ == "__main__":

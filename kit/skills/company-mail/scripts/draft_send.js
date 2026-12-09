@@ -64,8 +64,8 @@ const BODY_SECONDS = 10;           // 편집기가 넣은 글을 그리기를 �
 const LOOKUP_MS = 20000;           // 주소록 한 번의 시한 — 답이 없어도 이 손이 제 창을 닫고 끝나게
 // 주소록에 묻는 식 하나의 답을 기다리는 시한 — 화면의 주소록 시한(LOOKUP_MS)보다 길어야 「주소록이 답하지 않았다」가 제 까닭으로 온다
 const LOOKUP_SECONDS = LOOKUP_MS / 1000 + 10;
-// ⚠ 값이나 뜻을 바꾸면 mail.py 의 HAND_EXITS(이 명령의 종료 값으로 옮기기)와 HAND_UNPRESSED([보내기]를 누르기 전에만 내는 값 —
-// 그 밖의 값으로 멈춘 send 는 나갔을 수 있다고 본다)도 함께 고친다
+// 종료 값 — mail.py 가 이 줄을 글로 읽어 제 종료 값으로 옮긴다(이름으로 읽으니 한 줄 한 꼴 「이름: 값」을 지킨다). 이름의 뜻을 바꾸면
+// mail.py 의 HAND_EXITS · HAND_UNPRESSED([보내기]를 누르기 전에만 내는 값)가 고른 이름도 함께 본다
 const EXIT = {OK: 0, FAIL: 1, MISSING: 2, NO_EDGE: 3, STALE: 4, ASKED: 5};
 
 const fail = (code, message, extra = {}) => { const e = new Error(message); e.code = code; e.extra = extra; return e; };

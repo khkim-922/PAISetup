@@ -82,6 +82,8 @@ import tempfile
 NAME = 'DRM 길잡이'
 SKILL = 'drm-office-read'
 READER = os.path.join('scripts', 'read-drm.ps1')     # 글자를 뽑는 손 — 길잡이가 대는 명령
+# 감긴 파일의 경로를 받는 스킬의 손 — 읽기 · 입히기 · 장 찍기 둘. 막는 어댑터(agy · Copilot)는 설치된 사본의 이 파일들만 지나게 한다
+HANDS = (READER,) + tuple(os.path.join('scripts', n) for n in ('change_doc.ps1', 'capture_slides.ps1', 'capture_pages.ps1'))
 LIBRARY = os.path.join('scripts', 'office-read.ps1')  # 읽는 부품 — 글자를 뽑는 손이 싣는다
 HANDLER_VALUE = os.path.join('scripts', 'handler.json')   # 스킬이 내주는 확장자 표 — 확장자 → 여는 앱(그 스킬의 `scripts/handout.py`)
 HANDLER_KEY = 'handler'
@@ -160,7 +162,8 @@ def handled_exts(sdir):
 
 def ecm_root(sdir):
     """문서함 에이전트가 받은 파일의 자리 — 읽는 부품 · company-ecm 손과 같은 차례: 환경변수, 없으면 스킬의 값 파일
-    (`scripts/places.json` 의 `ecm_docs_root`). 그 파일을 못 읽으면 None(거르지 않는다 — 스킬과 함께 깔리므로 깨진 설치에서만)."""
+    (`scripts/places.json` 의 `ecm_docs_root`). 그 파일을 못 읽거나 열쇠가 비면 None — 부르는 쪽은 문을 닫는다(받은 파일인지 모르니
+    읽는 명령을 안 댄다)."""
     env = (os.environ.get(ECM_ROOT_ENV) or '').strip()
     if env:
         return env
@@ -455,6 +458,9 @@ def message(event, paths, attached, sdir, out_dir):
     if not sdir:
         return head + (' 글자를 뽑는 스킬 %s 가 이 PC 에 없다(%s 에 없음) — 이 자리에서는 읽을 길이 없다.'
                        % (SKILL, ' · '.join('~/%s/skills' % d for d in SKILL_HOME_DIRS)))
+    if paths and ecm_root(sdir) is None:
+        return head + (' 그런데 스킬 %s 의 값 파일(%s)을 못 읽어 문서함(ECM) 받는 자리를 모른다 — 받은 파일인지 모르니 읽는 명령을 대지'
+                       ' 않는다(스킬의 스크립트도 열지 않는다). 다음: 설치를 다시 돌린다.' % (SKILL, slash(os.path.join(sdir, ECM_PLACES))))
     held, paths = ecm_split(paths, sdir)
     if held:
         head += (' 그 가운데 %s 는 문서함(ECM) 에이전트가 받은 파일이다 — 스킬 %s 는 보안등급을 몰라 그 폴더의 파일을 안 연다(스크립트가'
@@ -473,8 +479,10 @@ def message(event, paths, attached, sdir, out_dir):
     return head + (' 글자는 스킬 %s 가 오피스를 태워 뽑는다 — Fasoo 에이전트가 도는 PC(회사 PC)에서만 풀린다'
                    '(%s — 차례와 주의는 그 2 · 3절). 이 파일들이면: %s'
                    ' — 뽑은 글자는 -OutDir 에 「<파일 이름>.md」로 남는다. 워드 · 엑셀은 평문 파일도 그 곁에 남는다 — 셈 · 수식 · 메모는'
-                   ' 그 파일을 공식 안내의 길로 읽는다.'
-                   % (SKILL, slash(os.path.join(sdir, 'SKILL.md')), cmd))
+                   ' 그 파일을 스킬 report-plan 0 절이 꼴마다 고르는 형식 안내로 읽는다.'
+                   % (SKILL, slash(os.path.join(sdir, 'SKILL.md')), cmd)
+                   + (' 감긴 채 고치거나 장을 찍는 일도 그 스킬의 손(%s)을 부르면 막지 않는다 — 허용 목록 같은 설정은 없다.'
+                      % ' · '.join(os.path.basename(h) for h in HANDS[1:]) if event == 'PreToolUse' else ''))
 
 
 def emit(event, context):

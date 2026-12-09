@@ -1,9 +1,6 @@
 """제 시작을 안 지키는 파이썬 입구(표준 출력 인코딩 · ``python -I`` 의 곁 모듈 싣기)를 센다.
 
-줄(탭으로 가른 칸, 첫 칸이 갈래):
-- ``ENCODING``  아스키 밖 글을 찍는데 그 입구와 그것이 싣는 모듈 어디에도 표준 출력을 UTF-8 로 세우는 줄이 없거나 그 함수를 안 부른다 —
-  자리 · 찍는 글의 보기 · 부르는 줄(해석기와 그 파일 이름이 함께 선 줄 가운데 UTF-8 을 주는 줄 · 안 주는 줄의 수)
-- ``ISOLATED``  맨 위에서 곁의 모듈을 처음 싣는 줄보다 앞서 ``sys.path`` 에 그 폴더를 안 넣어 ``python -I`` 로 띄우면 죽는다 — 자리 · 실은 모듈
+줄 — 갈래마다의 뜻과 칸은 ``COLS`` 가 든다(훑기가 ``COLS`` 줄로 찍는다).
 가리는 법: 아스키 밖 글자를 든 문자열이 있고 ``print`` · ``.write`` 를 부르면 「찍는다」로 본다. ``-I`` 는 스크립트 폴더를 ``sys.path`` 에 안
 넣는다. 부르는 줄의 셈은 설명 글도 센다.
 못 보는 것: 부르는 쪽이 정말 ``-X utf8`` · ``PYTHONIOENCODING`` 을 주는지, 찍는 글이 정말 아스키 밖인지(오류 글에만 든 문자열도 센다),
@@ -19,6 +16,12 @@ from control import Control, no_rows, row_with
 from import_graph import Graph, front_dirs, graph_of
 from source_text import is_hand
 from sweep_base import Field
+
+COLS = {   # 이 손가락이 내는 줄의 갈래 → 뜻과 칸 — 훑기가 COLS 줄로 찍는다
+    "ENCODING": ("아스키 밖 글을 찍는데 그 입구와 그것이 싣는 모듈 어디에도 표준 출력을 UTF-8 로 세우는 줄이 없거나 그 함수를 안 부른다 — "
+                 "자리 · 찍는 글의 보기 · 부르는 줄(해석기와 그 파일 이름이 함께 선 줄 가운데 UTF-8 을 주는 줄 · 안 주는 줄의 수)"),
+    "ISOLATED": "맨 위에서 곁의 모듈을 처음 싣는 줄보다 앞서 sys.path 에 그 폴더를 안 넣어 python -I 로 띄우면 죽는다 — 자리 · 실은 모듈",
+}
 
 READS = ("py",)
 

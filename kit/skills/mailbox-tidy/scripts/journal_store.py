@@ -6,20 +6,12 @@
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 from collections.abc import Sequence
 from typing import Any
 
-from journal_const import ATOMIC_SUFFIX, HELD_FILE, HELD_KEY, LOG_FILE, PLANS_FILE, SHOWN_FILE, UNKNOWN
-
-
-def _write_atomic(path: pathlib.Path, text: str) -> None:
-    """글을 임시 파일에 쓴 뒤 그 자리에 바꿔 끼운다 — 쓰다 끊겨도 앞 판이 남는다."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(path.name + ATOMIC_SUFFIX)
-    temp.write_text(text, encoding="utf-8")
-    os.replace(temp, path)
+import store_base
+from journal_const import HELD_FILE, HELD_KEY, LOG_FILE, PLANS_FILE, SHOWN_FILE, UNKNOWN
 
 
 def _lines(path: pathlib.Path, key: str) -> tuple[list[dict[str, Any]], list[int]]:
@@ -40,15 +32,6 @@ def _lines(path: pathlib.Path, key: str) -> tuple[list[dict[str, Any]], list[int
     return rows, bad
 
 
-def _append_line(path: pathlib.Path, row: dict[str, Any]) -> None:
-    """한 줄을 덧붙인다 — 있는 줄은 고치지 않는다."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
-        f.flush()
-        os.fsync(f.fileno())
-
-
 def log_path(folder: pathlib.Path) -> pathlib.Path:
     """바꾼 것의 기록 파일의 자리."""
     return folder / LOG_FILE
@@ -57,6 +40,12 @@ def log_path(folder: pathlib.Path) -> pathlib.Path:
 def entries(folder: pathlib.Path) -> tuple[list[dict[str, Any]], list[int]]:
     """기록 전부(옛것부터)와 못 읽은 줄의 번호."""
     return _lines(log_path(folder), "id")
+
+
+def entries_with_held(folder: pathlib.Path) -> tuple[list[dict[str, Any]], list[int]]:
+    """기록 전부에 잡아 둔 바꿈을 덧붙인 것(`with_held`)과 못 읽은 줄의 번호 — 기록을 보이는 명령이 여는 꼴."""
+    rows, bad = entries(folder)
+    return with_held(folder, rows), bad
 
 
 def undone_entry(folder: pathlib.Path, undoes: int | None) -> dict[str, Any]:
@@ -75,7 +64,7 @@ def append(folder: pathlib.Path, entry: dict[str, Any]) -> int:
     """기록 한 줄을 다음 번호로 덧붙이고 그 번호를 낸다 — 있는 줄은 고치지 않는다."""
     rows, _ = entries(folder)
     entry = {"id": next_id(rows), **entry}
-    _append_line(log_path(folder), entry)
+    store_base.append(log_path(folder), [entry])
     return entry["id"]
 
 
@@ -93,7 +82,7 @@ def held(folder: pathlib.Path) -> dict[str, Any] | None:
 
 def hold_change(folder: pathlib.Path, hold: dict[str, Any]) -> None:
     """바꿈 하나를 잡아 둔다 — 앞의 잡아 둔 바꿈 자리에 바꿔 끼운다."""
-    _write_atomic(folder / HELD_FILE, json.dumps(hold, ensure_ascii=False))
+    store_base.write_json(folder / HELD_FILE, hold)
 
 
 def release_held(folder: pathlib.Path) -> None:
@@ -138,7 +127,7 @@ def shown_pieces(folder: pathlib.Path) -> dict[str, dict[str, Any]]:
 
 def write_shown(folder: pathlib.Path, plan: int, pieces: dict[str, dict[str, Any]]) -> None:
     """보여 드린 안을 바꿔 끼운다."""
-    _write_atomic(folder / SHOWN_FILE, json.dumps({"plan": plan, "pieces": pieces}, ensure_ascii=False))
+    store_base.write_json(folder / SHOWN_FILE, {"plan": plan, "pieces": pieces})
 
 
 def plan_rows(folder: pathlib.Path) -> list[dict[str, Any]]:
@@ -148,4 +137,4 @@ def plan_rows(folder: pathlib.Path) -> list[dict[str, Any]]:
 
 def append_plan_row(folder: pathlib.Path, row: dict[str, Any]) -> None:
     """적어 둔 안들에 조각 한 줄을 덧붙인다."""
-    _append_line(folder / PLANS_FILE, row)
+    store_base.append(folder / PLANS_FILE, [row])

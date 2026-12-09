@@ -1,0 +1,9 @@
+{
+  "exit": {
+    "closed": 0,
+    "not-found": 2,
+    "not-front": 3,
+    "dirty": 4
+  },
+  "name_sep": "|"
+}

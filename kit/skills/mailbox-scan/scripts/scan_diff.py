@@ -17,15 +17,14 @@ from typing import Any
 
 import scan_store as st
 import scan_time as tm
+from mail_facts import PLACE_FOLDER as FOLDER, PLACE_INBOX as INBOX, PLACE_SENT as SENT
 from scan_const import TIDY_HELD_FILE, TIDY_LOG_FILE
+# 정리 스킬 기록의 종류 · 결과 — 곁의 `secretary_base`(정리의 원본을 베낀 사본)가 든다
+from secretary_base import (TIDY_DONE as DONE, TIDY_FOLDER_CREATE as FOLDER_CREATE, TIDY_FOLDER_DELETE as FOLDER_DELETE, TIDY_MOVE as MOVE,
+                            TIDY_RESTORE as RESTORE, TIDY_RULE_ADD as RULE_ADD, TIDY_RULE_DELETE as RULE_DELETE, TIDY_RULE_EDIT as RULE_EDIT,
+                            TIDY_TRASH as TRASH)
 
 USER, SECRETARY, UNKNOWN = "user", "secretary", "unknown"
-INBOX, SENT, FOLDER = "inbox", "sent", "folder"
-# 정리 스킬 기록의 종류 · 결과(그 스킬 journal_const.py 의 KINDS · DONE · UNKNOWN)
-MOVE, TRASH, RESTORE = "move", "trash", "restore"
-FOLDER_CREATE, FOLDER_DELETE = "folder-create", "folder-delete"
-RULE_ADD, RULE_EDIT, RULE_DELETE = "rule-add", "rule-edit", "rule-delete"
-DONE = "done"
 
 # 바뀜의 종류 — 읽는 명령이 사람 말로 옮긴다
 NEW, OPENED, READ, UNREAD, MOVED, GONE, BACK = "new", "opened", "read", "unread", "moved", "gone", "back"

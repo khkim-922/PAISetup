@@ -22,8 +22,6 @@ from __future__ import annotations
 import json
 import pathlib
 import re
-import tempfile
-import xml.etree.ElementTree as ET
 from datetime import date
 
 import ep_command  # 입구가 ep-login 의 자리를 sys.path 에 넣었다
@@ -41,7 +39,6 @@ READ_FIRST = 6000                  # read 가 한 번에 싣는 본문 글자 �
 HIDDEN_XML = ("_IP",)              # AI 자료에서 안 내는 칸 이름의 끝 — 사람 PC 의 주소
 AI_TYPE = "AI"                     # 시스템 연계 문서의 양식 꼴 — contents 가 XML 자료
 HTML_VALUE = re.compile(r"<[a-zA-Z][^>]*>")   # 남이 쓴 값이 HTML 조각인가
-XML_DECL = re.compile(r"^\s*<\?xml[^>]*\?>")   # XML 선언 — 글자로 읽을 때 뗀다
 CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.S)
 # 줄에 상태 말(RESULT_STATUS_NM)이 없는 함(결재완료함 · 기안 함)의 상태 코드 → 말 — 말을 싣는 함의 답이 든 짝 그대로. 표에 없는 코드는 그대로 낸다
 STATE_WORD = {"APPROVED": "결재승인", "CANCELED": "결재취소", "RETURNED": "결재반려", "REMOVED": "폐기", "SAVED": "저장완료",
@@ -69,7 +66,7 @@ def box(app, args) -> dict:
     """box — 함 하나의 줄. 표에서 함을 고르고 → 기간 · 조회 칸 → 거래 하나 → 줄 꼴 → 답 크기에 맞춘다."""
     one = table.BOXES[args.box]
     span = iams.period(one, args.since, args.until, date.today())
-    rows = [box_line(one, r) for r in app.tx(one["path"], {"paramMap": iams.box_query(one, span, args.words)}).get("DS_RESULT") or []]
+    rows = [box_line(one, r) for r in iams.box_rows(app, one, span, args.words)]
     out = {"box": args.box, "word": one["word"], "count": len(rows)}
     for word, day in zip(("since", "until"), span or ()):
         if day:
@@ -143,7 +140,7 @@ def defaults_of(seed: dict) -> dict:
 
 def template_path(form_id: str) -> pathlib.Path:
     """양식 틀을 남기는 파일 — 임시 폴더 아래 ``iams.WORK_DIR/form_<FORM_ID>.html``."""
-    return pathlib.Path(tempfile.gettempdir()) / iams.WORK_DIR / f"form_{form_id}.html"
+    return iams.work_dir() / f"form_{form_id}.html"
 
 
 def save_template(form_id: str, html: str) -> str:
@@ -205,9 +202,8 @@ def ai_text(xml: str) -> tuple[str, int]:
     """시스템 연계 문서의 XML 자료 → (「이름: 값」 줄, 숨긴 덩이 수). 값을 든 잎 칸마다 한 줄이고, 그 위 묶음(DS_…)이 바뀌면 머리 줄 하나 ·
     같은 묶음의 줄(row)마다 빈 줄로 가른다(깊이는 안 가린다). PC 주소 칸은 안 낸다. 값은 ``plain_value`` 가 푼다. XML 이 깨졌으면 CDATA 를
     벗긴 글을 통째로 ``visible`` 이 푼다 — HTML 풀이는 CDATA 안의 글을 버린다."""
-    try:
-        root = ET.fromstring(XML_DECL.sub("", xml, count=1))      # 글자로 읽는다 — 선언의 인코딩(EUC-KR 따위)은 바이트일 때만 뜻이 있다
-    except (ET.ParseError, ValueError):
+    root = iams.xml_root(xml)
+    if root is None:
         got = reader().body(CDATA.sub(lambda m: m.group(1), xml))
         return got.text, got.hidden
     lines, hidden, last_row, last_group = [], 0, None, None
@@ -296,7 +292,7 @@ def read(app, args) -> dict:
     if hidden:
         out["hidden"] = hidden
     out["length"] = len(text)
-    out["next"] = f"다음: 결재 · 반려 · 상신은 open {out['id']} 로 그 문서 창을 띄워 사람이 누른다"
+    out["next"] = f"다음: 결재 · 반려 · 상신은 open {iams.key_of(key)} 로 그 문서 창을 띄워 사람이 누른다"
     start = max(0, args.start or 0)
     ep_command.fit_text(out, "body", text, start, READ_FIRST, lambda end: f"다음: read {args.doc} --from {end} 로 본문을 이어 읽는다",
                         OUT_BYTES, indent=table.INDENT)

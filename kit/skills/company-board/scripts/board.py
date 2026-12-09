@@ -3,7 +3,7 @@
 부르는 꼴 · 명령마다의 인자 · 답의 칸 · 종료 값은 ``--help`` 가 낸다 — 그 글은 이 파일의 표(``READS`` · ``WRITE_STARTS`` ·
 ``WRITE_CHANGES`` · ``NOT_HERE`` · ``EXITS``)와 argparse 에서 서고, 이 머리말은 고치는 사람이 읽는 계약만 든다.
 
-- 세션 — 형제 스킬 ep-login 의 ``ep_session.session_first`` 가 쥔다. ``save`` 의 인자 · 파일 · 표에 없는 조합(``write_plan``), ``list`` · ``search`` 의
+- 세션 — 형제 스킬 ep-login 의 ``ep_command.guarded_session`` 이 쥔다(가림의 값을 몸에 넘긴다). ``save`` 의 인자 · 파일 · 표에 없는 조합(``write_plan``), ``list`` · ``search`` 의
   기간 · 제외할 말(``list_scope``)은 세션 전에 다 가린다
 - 읽기 — 게시판에 아무것도 안 남긴다(조회수를 안 올리는 길은 ``xclick.py`` 머리말). 게시판 나무는 홈에 받아 두고(``TREE_DAYS``) ``boards`` 는
   늘 새로 받는다
@@ -43,8 +43,7 @@ DEFAULT_FIELDS = FIELDS[:4]       # 칸을 안 주면 — 제목 · 내용 · �
 LIST_COUNT = 20                   # list · search 한 쪽의 줄 수
 TREE_DAYS = 7                     # 받아 둔 게시판 나무를 다시 안 받고 쓰는 날 — 게시판은 드물게 생기고, 받으려면 묶음마다 한 번씩 물어야 한다
 TREE_DIR = ".company-board"       # 받아 둔 나무의 자리 — 홈 아래(임시 폴더는 정리 도구가 지운다)
-DATA_ROOT_ENV = "PAISETUP_DATA_ROOT"   # 설치기가 심는 사용자 데이터 뿌리 — 있으면 받아 둔 나무가 그 아래로 간다
-DATA_ROOT_DIR = "company-board"        # 데이터 뿌리 아래 받아 둔 나무의 자리 이름
+DATA_ROOT_DIR = "company-board"        # 데이터 뿌리(설치기가 심는다 — ep-login 의 data_root) 아래 받아 둔 나무의 자리 이름
 TREE_FILE = "boards.json"
 TREE_FORMAT = 1                   # 받아 둔 파일의 꼴 번호 — 나무 줄의 칸이 바뀌면 올린다
 ROW_FLAGS = ("notice", "files")   # 목록 줄에서 참일 때만 싣는 칸
@@ -68,6 +67,7 @@ COPY_FORM_NOTE = "재활용은 원글의 첨부를 안 가져온다 — 저장�
 FORM_MORE = "본문 글자 전부는 html_file 을 연다"                                   # form 본문이 답 한도에 걸렸을 때의 more
 SAVE_NEXT = "받으려면 --save <번호> 나 --save all"                                # attachment 목록 답의 next
 ECM_NEXT = "스킬 company-ecm 의 read {} 로 연다"                                  # 문서함 쪽지 줄의 next — 문서 열쇠
+SAVE_UNSURE = "다음: 다시 부르지 않는다 — drafts 로 임시보관함을 보고, 섰으면 show 로 띄워 사람에게 보인다"   # 저장이 섰나 모르는 멈춤의 다음 — 다시 부르면 임시글이 둘 선다
 SAVED_WORD = "임시보관함에 저장했다(아직 게시 안 됨)"                            # save 답의 saved
 SAVE_NEXT_STEP = "사람이 띄운 편집 창에서 보고 [등록]을 누르면 게시된다 — 더 고칠 것은 save --start draft --id {} 로"   # save 답의 next — 글 id
 COPY_NO_FILES = "원글의 첨부는 안 따라온다 — 필요하면 attachment 로 받아 save --start draft --file 로 붙인다"   # 재활용 save 의 note
@@ -85,11 +85,6 @@ class Flag:
     meta: str            # --help 의 자리 말
     many: bool = False   # 여러 번 준다
     pair: bool = False   # 둘씩 받아 여러 번 준다(옛 조각 · 새 조각)
-
-    @property
-    def dest(self) -> str:
-        """argparse 가 값을 싣는 이름 — 인자에서 앞의 「-」 를 떼고 「-」 를 「_」 로 바꾼 것."""
-        return self.option.lstrip("-").replace("-", "_")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -197,7 +192,7 @@ WRITE_CHANGES = dict([
     finger("body", (Flag("--html-file", "파일"), Flag("--text-file", "파일"), Flag("--image", "그림", many=True)),
            "통째로. HTML 조각이나 평문 파일 하나 · --image 의 그림은 그 글 끝에 차례로 붙는다. 임시글은 있던 글 · 그림이 다 이 글로 간다"),
     finger("files", (Flag("--file", "첨부", many=True),), "파일을 더한다. 있던 첨부는 그대로다"),
-    finger("drop", (Flag("--drop", "첨부 이름", many=True),), "있던 첨부를 이름으로(read 의 attachments 이름 그대로)"),
+    finger("drop", (Flag("--drop", "첨부 이름", many=True),), "있던 첨부를 이름으로(read 의 attachments 이름 그대로) — 되돌릴 수 없다. 뺄 파일은 먼저 attachment --save 로 받아 둔다"),
     finger("end", (Flag("--end", "YYYY-MM-DD"),), "게시종료일. 그 게시판이 기한을 바꾸게 할 때만(안 되면 명령이 화면 전에 멈춘다)"),
     finger("swap", (Flag("--swap", "옛조각 새조각", pair=True), Flag("--swap-file", "옛파일 새파일", pair=True)),
            "지금 본문의 보이는 글자에서 꼭 한 번 나오는 조각만 바꾼다. 서식 · 그림 · 표는 그대로"),
@@ -211,18 +206,16 @@ NOT_HERE = ("[등록](게시) · 게시된 글 고치기 · 지우기 · 의견(
 
 if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(EP_LOGIN_SCRIPTS))   # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
-try:
-    import ep_command
-    import ep_session
-    from ep_command import EXIT_ARGS, EXIT_SESSION, EXIT_TOOL, NEXT_EP_LOGIN, OUT_BYTES, Stop, load, size
-except ImportError:                             # 형제 스킬 ep-login 이 곁에 없다 — 답의 꼴(JSON 하나 · 종료 1)은 지킨다
-    print(json.dumps({"error": "tool", "message": f"스킬 ep-login 이 이 스킬 곁에 없다: {EP_LOGIN_SCRIPTS} — 설치를 다시 돌린다"}, ensure_ascii=False))
-    sys.exit(1)
+import ep_command
+import ep_session
+from ep_command import EXIT_ARGS, EXIT_SESSION, EXIT_TOOL, NEXT_EP_LOGIN, OUT_BYTES, Stop, load, size
 from ep_session import squash  # noqa: E402 — 이름을 견주기 꼴로 누른다
+from data_root import data_home  # noqa: E402
 
 # 이 명령이 내는 종료 값 — 뜻은 ep_command 의 한 표, 여기는 이 손이 덧붙일 말만
 EXITS = ep_command.exit_legend((ep_command.EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION),
-                               {EXIT_TOOL: "임시글의 저장이 섰는지 못 가렸을 때도 1 이다(편집 창은 띄워 둔다)",
+                               {EXIT_TOOL: "글의 저장이 섰는지 못 가렸거나 쓰는 사람의 편집 창에 저장 안 된 고침이 남았을 때도 1 이다 — 이때는 고쳐 다시 부르지 않고 "
+                                           "그 말의 「다음」대로 먼저 본다",
                                 EXIT_ARGS: "게시판 이름이 여럿에 걸리면 후보를 든다 · 글 id 와 게시판 id 가 안 맞음 · 그 출발이 안 받는 바꿀 것 · "
                                            "게시판이 저장을 막았다"})
 
@@ -256,7 +249,7 @@ def resolve(boards: list, word: str | None, *, leaf: bool = False) -> dict | Non
     if not pick:
         raise NoSuchBoard(EXIT_ARGS, "args", f"「{word}」 에 걸리는 게시판이 없다 — boards 로 이름을 본다")
     names = " · ".join(f"{PATH_SEP.join(b['path'])}({b['id']})" for b in pick[:12])
-    raise Stop(EXIT_ARGS, "args", f"「{word}」 가 게시판 여럿에 걸린다 — {names}. 다음: 하나를 id 로 다시 준다")
+    raise Stop(EXIT_ARGS, "args", f"「{word}」 가 게시판 여럿에 걸린다 — {names}. 다음: 물음에 맞는 하나를 id 로 다시 준다 — 못 고르면 사람에게 후보를 보인다")
 
 
 def board_names(boards: list) -> dict:
@@ -267,10 +260,7 @@ def board_names(boards: list) -> dict:
 # ── 받아 둔 나무 ─────────────────────────────────────────────────────────
 def tree_path() -> pathlib.Path:
     """받아 둔 게시판 나무 파일의 자리 — ``PAISETUP_DATA_ROOT`` 뿌리의 ``company-board``, 그것도 없으면 홈 아래 ``TREE_DIR`` 의 ``TREE_FILE``."""
-    data_root = os.environ.get(DATA_ROOT_ENV, "").strip()
-    if data_root:
-        return pathlib.Path(data_root) / DATA_ROOT_DIR / TREE_FILE
-    return pathlib.Path.home() / TREE_DIR / TREE_FILE
+    return data_home(DATA_ROOT_DIR, pathlib.Path.home() / TREE_DIR) / TREE_FILE
 
 
 def kept_tree() -> list | None:
@@ -372,10 +362,9 @@ def row_out(r: dict, names: dict, shared: str | None) -> dict:
 
 def page_rows(head: dict, rows: list, names: dict, next_page: int | None) -> dict:
     """목록 · 찾기 답의 한 쪽 — 머리에 줄을 싣고, 답 한도(``OUT_BYTES``)를 넘으면 뒤 줄부터 덜고 more 를, 다음 쪽이 있으면 next 를 단다."""
-    out = dict(head, rows=[row_out(r, names, head.get("board_id")) for r in rows])
-    while out["rows"] and size(out) > OUT_BYTES:
-        out["rows"].pop()
-        out["more"] = f"줄이 답 한도에 걸려 {len(out['rows'])} 줄만 실었다 — 남은 줄은 같은 쪽에 있으니 낱말 · 기간으로 좁혀 다시 찾는다"
+    shown = [row_out(r, names, head.get("board_id")) for r in rows]
+    out = ep_command.fit_rows(dict(head), "rows", shown, 0, len(shown),
+                              lambda end: f"줄이 답 한도에 걸려 {end} 줄만 실었다 — 남은 줄은 같은 쪽에 있으니 낱말 · 기간으로 좁혀 다시 찾는다", OUT_BYTES)
     if next_page:
         out["next"] = f"--page {next_page}"
     return out
@@ -518,25 +507,28 @@ def cmd_read(app, args) -> dict:
 COMMENT_MAX = 200                 # comments 가 한 번에 싣는 의견 수 — 넘으면 답 한도가 먼저 끊는다
 
 
+def comment_row(row: dict) -> dict:
+    """의견 한 줄 — 남이 쓴 글(``html``)을 company-mail 의 ``visible`` 이 푼 ``text`` 로 바꾼다. 걷은 숨긴 덩이가 있으면 그 수를 ``hidden`` 에 싣는다."""
+    got = load("visible", MAIL_SCRIPTS).body(row["html"])
+    return {"who": row["who"], "at": row["at"], "text": got.text.strip(), **({"hidden": got.hidden} if got.hidden else {}),
+            **{k: v for k, v in row.items() if k not in ("who", "at", "html")}}
+
+
 def cmd_comments(app, args) -> dict:
     """글의 의견 — 글 화면(viewArticle · 조회수를 안 올린다)에 함께 오는 칸을 푼다. 새 요청이 없다."""
     said = app.article(args.board, args.id)["comments"]
-    out = {"id": args.id, "board": args.board, "total": said["total"], "rows": said["rows"][args.skip:args.skip + COMMENT_MAX]}
-    while out["rows"] and size(out) > OUT_BYTES:
-        out["rows"].pop()
-    shown = args.skip + len(out["rows"])
-    if shown < len(said["rows"]):
-        out["more"] = f"--skip {shown}"
-    return out
+    out = {"id": args.id, "board": args.board, "total": said["total"]}
+    return ep_command.fit_rows(out, "rows", [comment_row(r) for r in said["rows"]], args.skip, COMMENT_MAX, lambda end: f"--skip {end}", OUT_BYTES)
 
 
 def cmd_readers(app, args) -> dict:
     """글의 열람내역(화면의 조회수 링크) — 읽은 시각 · 이름 · 부서 · 직함. 사번은 안 싣는다."""
     got = app.readers(args.board, args.id, page=args.page, count=READER_COUNT)
-    out = {"id": args.id, "board": args.board, "total": got["total"], "page": args.page, "rows": got["rows"]}
-    while out["rows"] and size(out) > OUT_BYTES:
-        out["rows"].pop()
-        out["more_on_page"] = "줄이 답 한도에 걸려 덜었다 — 부서 · 사람을 물으면 그 말로 좁혀 답한다"
+    out = {"id": args.id, "board": args.board, "total": got["total"], "page": args.page}
+    ep_command.fit_rows(out, "rows", got["rows"], 0, len(got["rows"]),
+                        lambda end: "줄이 답 한도에 걸려 덜었다 — 부서 · 사람을 물으면 그 말로 좁혀 답한다", OUT_BYTES)
+    if "more" in out:
+        out["more_on_page"] = out.pop("more")    # 이 답의 more 는 이 쪽 안의 줄 덜기를 뜻한다 — 다음 쪽은 next
     if got["total"] > args.page * READER_COUNT:
         out["next"] = f"--page {args.page + 1}"
     return out
@@ -630,10 +622,10 @@ def hand(verb: str, *extra: str) -> dict:
     except ep_session.NoNode as exc:
         raise Stop(EXIT_TOOL, "tool", "node 가 없다 — 짓는 손은 node 로 돈다. 설치를 다시 돌린다") from exc
     except ep_session.TimedOut as exc:
-        raise Stop(EXIT_TOOL, "tool", f"짓는 손이 {DRAFT_HAND_SECONDS} 초 안에 안 끝났다 — drafts 로 섰는지 본다") from exc
+        raise Stop(EXIT_TOOL, "tool", f"짓는 손이 {DRAFT_HAND_SECONDS} 초 안에 안 끝났다" + (f" — 저장이 섰는지 모른다. {SAVE_UNSURE}" if verb == "save" else "")) from exc
     if ran.code == 0:
         return ran.answer
-    word = ran.said or "짓는 손이 까닭 없이 멈췄다"
+    word = ran.said or "짓는 손이 까닭 없이 멈췄다" + (f" — 저장이 섰는지 모른다. {SAVE_UNSURE}" if verb == "save" else "")
     if ran.code == EXIT_SESSION:
         raise Stop(EXIT_SESSION, "session", f"{word}. {NEXT_EP_LOGIN}")
     raise Stop(EXIT_ARGS if ran.code == EXIT_ARGS else EXIT_TOOL, "args" if ran.code == EXIT_ARGS else "tool", word)
@@ -643,7 +635,7 @@ def write_fingers(args) -> list[str]:
     """이 부름이 받은 바꿀 것의 이름 — 출발이 안 받는 것 · 꼭 받을 것이 빠진 것 · --id 의 있고 없음이 출발과 안 맞는 것은 게시판도 화면도
     부르기 전에 Stop(인자)."""
     start = WRITE_STARTS[args.start]
-    got = [name for name, ch in WRITE_CHANGES.items() if any(getattr(args, f.dest) not in (None, []) for f in ch.flags)]
+    got = [name for name, ch in WRITE_CHANGES.items() if any(getattr(args, ep_command.flag_dest(f.option)) not in (None, []) for f in ch.flags)]
     for name in got:
         ch = WRITE_CHANGES[name]
         if args.start not in ch.starts:
@@ -823,7 +815,8 @@ READS = {
                "공지라 찾은 것이 아니다 — 낱말이 든 고정 공지는 rows 에 안 드니 그 id 로 read 한다"),
     "read": ("글 한 건 — 본문 글자 · 첨부 목록(조회수를 안 올린다). --images 면 본문 그림 파일",
              f"답: title · writer · posted · period · attachments(no · name, 문서함 쪽지면 ecm) · body(한 번에 {READ_MAX} 자까지 · 줄 끝에서 "
-             "끊는다) · more(다음 --from) · text_file(본문 글자 전부 — 긴 글은 이 파일을 나눠 읽어도 된다) · chars. 사람 눈에 안 보이게 감춘 글은 "
+             "끊는다) · more(다음 --from) · link(화면 「URL복사」 와 같은 바로가기 — 메일 · 대화에 그대로 붙인다) · "
+             "text_file(본문 글자 전부 — 긴 글은 이 파일을 나눠 읽어도 된다) · chars. 사람 눈에 안 보이게 감춘 글은 "
              "걷히고 그 덩이 수가 hidden 이다. 그림 자리는 「[그림 N]」 이고, 그림이 있으면 note 가 그 수를 든다. --images 면 images — 줄마다 no(「[그림 "
              "N]」 의 N) · path(큰 그림은 줄여 받는다 · note 가 서면 못 줄인 것), 안 받은 그림은 skipped 에 까닭(게시판 밖 · 아이콘 · 못 읽는 꼴), "
              "같은 그림은 same_as"),
@@ -831,7 +824,7 @@ READS = {
                    f"답: --save 없이는 attachments(no · name · bytes · ecm). --save 면 saved — 파일은 path · bytes(DRM 이면 note 가 다음 손을 "
                    f"말한다), 문서함 쪽지는 ecm_key(스킬 company-ecm 의 read 로 연다). --out 을 안 주면 임시 폴더 아래 {SAVE_ROOT}/<글 id> 에 받는다"),
     "comments": ("글의 의견(댓글) — 글 화면에 함께 오는 칸(조회수를 안 올린다)",
-                 f"답: total · rows(줄마다 who(이름 · 직함 / 부서 — 화면 글자) · at · text, 남의 의견에 단 답글이면 reply, 말머리가 있으면 kind) · "
+                 f"답: total · rows(줄마다 who(이름 · 직함 / 부서 — 화면 글자) · at · text, 숨긴 글을 걷었으면 hidden(걷은 덩이 수), 남의 의견에 단 답글이면 reply, 말머리가 있으면 kind) · "
                  f"more(다음 --skip). 한 번에 {COMMENT_MAX} 건까지"),
     "readers": ("글의 열람내역 — 누가 언제 읽었나(화면의 조회수 링크). 여는 것으로 내 읽음 · 조회수는 안 바뀐다",
                 f"답: total · page · rows(한 쪽 {READER_COUNT} 줄 — at · name · dept · title) · next(다음 --page). 사번은 안 싣는다"),
@@ -857,12 +850,12 @@ def top_map() -> str:
     for name, st in WRITE_STARTS.items():
         takes = f" · --id <{st.takes}>" if st.takes else ""
         out.append(f"  {name:6} {st.word}{takes} — {st.screen}" + (f" · {UNMEASURED}" if st.unmeasured else ""))
-    out.append(f"바꿀 것 (● 꼭 든다 · ○ 받는다 · △ 받되 {UNMEASURED} · — 없다)")
+    out.append(ep_command.changes_head(UNMEASURED))
     for key, ch in WRITE_CHANGES.items():
-        marks = " ".join(f"{name}{'●' if key in st.needs else ('—' if name not in ch.starts else ('△' if st.unmeasured or ch.unmeasured else '○'))}"
+        marks = " ".join(f"{name}{ep_command.MARK_NEED if key in st.needs else (ep_command.MARK_NONE if name not in ch.starts else (ep_command.MARK_UNMEASURED if st.unmeasured or ch.unmeasured else ep_command.MARK_TAKES))}"
                          for name, st in WRITE_STARTS.items())
         out.append(f"  {' · '.join(f.option for f in ch.flags):38} {marks:12} {ch.word}")
-    out += [f"  — 의 자리({ch.name}): {ch.elsewhere}" for ch in WRITE_CHANGES.values() if ch.elsewhere]
+    out += [f"  {ep_command.MARK_NONE} 의 자리({ch.name}): {ch.elsewhere}" for ch in WRITE_CHANGES.values() if ch.elsewhere]
     out.append(f"아직 없는 손가락 — {WRITE_NOT_YET}")
     out.append("\n창 띄우기 — 저장한 임시글을 사람이 보고 [등록]하게")
     out.append(f"  {'show':11} {READS['show'][0]}")
@@ -886,19 +879,17 @@ COMMANDS = {"boards": Command(cmd_boards), "list": Command(cmd_list, list_scope)
             "read": Command(cmd_read), "comments": Command(cmd_comments), "readers": Command(cmd_readers), "attachment": Command(cmd_attachment),
             "drafts": Command(lambda app, args: app.drafts()), "form": Command(cmd_form), "save": Command(cmd_save, write_plan),
             "show": Command(lambda app, args: hand("show", args.id, "--board", args.board), app=False)}
+GUARDS = {name: c.guard for name, c in COMMANDS.items() if c.guard}   # 세션 전 가림 — ep_command.guarded_session 이 돌려 그 값을 몸에 넘긴다
 
 
 def parser() -> argparse.ArgumentParser:
     """board.py 의 인자 해석기 — 명령마다 하위 해석기와 인자를 달고, 맨 위 지도와 글 짓기 지도를 --help 에 붙인다."""
-    raw = argparse.RawDescriptionHelpFormatter
     p = argparse.ArgumentParser(prog="board.py", description="사내 게시판 — 찾기 · 읽기 · 첨부 받기 · 글 임시저장(등록은 사람이)",
-                                epilog=top_map(), formatter_class=raw)
+                                epilog=top_map(), formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True, metavar="<명령>")
 
     def command(name: str, **extra) -> argparse.ArgumentParser:
-        line, answer = READS[name]
-        # help 를 안 준다 — 명령마다의 한 줄은 맨 위 지도(epilog)가 묶음째 내고, 여기서도 주면 같은 줄이 두 번 찍힌다
-        return sub.add_parser(name, description=f"{line}\n\n{answer}", formatter_class=raw, **extra)
+        return ep_command.add_command(sub, name, *READS[name], **extra)
 
     b = command("boards")
     b.add_argument("--write", action="store_true", help="글을 쓸 수 있는 게시판만")
@@ -949,7 +940,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--from-board", metavar="게시판", help="copy: 원글의 게시판 — 목록 줄의 board(id 나 이름의 일부)")
     for change in WRITE_CHANGES.values():
         for flag in change.flags:
-            s.add_argument(flag.option, dest=flag.dest, metavar=tuple(flag.meta.split()) if flag.pair else flag.meta,
+            s.add_argument(flag.option, dest=ep_command.flag_dest(flag.option), metavar=tuple(flag.meta.split()) if flag.pair else flag.meta,
                            nargs=2 if flag.pair else None, action="append" if flag.many or flag.pair else "store",
                            help=change.name + (" — 여러 번 준다" if flag.many or flag.pair else "")
                            + (f" · {UNMEASURED}" if change.unmeasured else ""))
@@ -960,18 +951,15 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
-    """명령 하나 — 인자를 풀고, 앱 손을 실은 뒤(``ep_command.finish``) 세션 전 가림 → 세션 바퀴(``ep_session.session_first``) 안의 몸."""
+    """명령 하나 — 인자를 풀고, 앱 손을 실은 뒤(``ep_command.finish``) 세션 전 가림 → 그 값을 받는 세션 한 판(``ep_command.guarded_session``).
+    앱 손이 안 드는 명령은 가림 뒤 세션 없이 몸을 돈다."""
     ep_command.utf8_out()
     args = parser().parse_args()
     command = COMMANDS[args.command]
-
-    def work(xclick) -> dict:
-        given = (command.guard(args),) if command.guard else ()     # 세션 전에 가린 값 — 틀렸으면 세션도 안 받고 멈춘다
-        if not command.app:
-            return command.run(None, args, *given)
-        return ep_session.session_first(lambda f: command.run(xclick.App(f), args, *given), expired=(xclick.SessionExpired, xclick.SessionMissing))
-
-    return ep_command.finish(work, "xclick", HERE, args_errors=("NotFound",))   # 글 id 와 게시판 id 가 안 맞는 것은 인자가 틀린 것이다
+    off_app = None if command.app else (lambda a, *held: command.run(None, a, *held))
+    return ep_command.finish(lambda xclick: ep_command.guarded_session(
+        args, GUARDS, lambda a, f, *held: command.run(xclick.App(f), a, *held), (xclick.SessionExpired, xclick.SessionMissing), (), local=off_app),
+        "xclick", HERE, args_errors=("NotFound",))   # 글 id 와 게시판 id 가 안 맞는 것은 인자가 틀린 것이다
 
 
 if __name__ == "__main__":

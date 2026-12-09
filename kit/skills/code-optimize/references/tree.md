@@ -8,9 +8,8 @@ one sentence per piece, its purpose first.
 ## 1. Order of work
 
 1. **Draw the skeleton** with the skill's `scripts/tree.py` (its `--help` gives the call) from the code graph at
-   `<repo root>/graphify-out/graph.json`. If the graph is missing or stale, rebuild it with skill code-impact
-   (`graph.sh update .`) and say so. Entries, call chains, pieces nothing calls, and what lies outside the graph come from it —
-   do not redraw calls by hand.
+   `<repo root>/graphify-out/graph.json`. When it says the graph is missing or stale, run the update command it prints and say
+   so. Entries, call chains, pieces nothing calls, and what lies outside the graph come from it — do not redraw calls by hand.
 2. **Read every function body.** A head comment and a function list are enough to invent a sentence; the body shows which
    lines do which job.
 3. **Write each piece** in the form of §2.
@@ -87,7 +86,8 @@ and what stays (part 7); a middle run adds the texts (part 4) and what subtracts
 2. **Tree as it stands** — §2 pieces with verdicts, from entries down. Spend words where the verdict is not "one job": a subtree
    whose pieces all stand as one job is one line with its count; detail goes to pieces that do several jobs, only pass things
    on, sit in the wrong place, or hold a fact that lives in two places.
-3. **Goal tree** — §4 marks, one sentence per changed piece, each with its evidence (sweep row, search, or the two places).
+3. **Goal tree** — §4 marks, one sentence per changed piece, each with its evidence (sweep row, search, or the two places). A
+   finding you could not hold against the code goes under "unverified" in part 8, not on the tree.
 4. **Texts** — the instruction text and each reference text the caller is told to open, in groups of lines with bytes: **keep**
    (what the code cannot know: when to call · judgment · what only a person does · measured facts · how to choose) · **drop — a
    lower layer already says it** (name the help text, answer or next-step line, and that the same reader gets it on the same

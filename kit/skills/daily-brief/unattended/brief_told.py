@@ -19,7 +19,7 @@ from brief_words import dated_lines, told_words
 def today(folder: pathlib.Path, state: dict[str, Any], at: datetime, setting: dict[str, Any], keep: bool = True) -> dict[str, Any]:
     """그날 장부를 연다 — 날이 바뀌었으면 새 장부에 지난날 건너뛴 칸의 줄(`before`)을 남긴다. `keep` 이면 판의 상태에 넣는다(판 안에서만). `folder` 는 보고 글이 선 사용자 폴더."""
     times = setting["times"]
-    day, old = roll_day(state, at, times, keep)
+    day, old = roll_day(state, at, keep)
     if old is not None:
         before = yesterday_lines(folder, old, times, setting)
         if before:

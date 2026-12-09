@@ -110,11 +110,13 @@ function Test-Clean($Document) {
 
 function Open-OwnedDocument {
     <# $Open 으로 문서를 열고, 열기 전후 $Collection 의 수로 새로 연 것인지 가린다. 새로 열었으면 Owned 가 참 —
-       사람이 이미 연 문서를 돌려받았으면 거짓이고, 그 문서에는 Saved 를 안 찍는다 #>
+       사람이 이미 연 문서를 돌려받았으면 거짓이고, 그 문서에는 Saved 를 안 찍는다. 수를 하나라도 못 받았으면($null — 아래 「사람의 문서」
+       머리의 ⚠) 새로 열었다고 못 하니 거짓이다(안전한 쪽 — 남은 숨은 문서는 정리할 수 있지만 닫힌 사람의 고침은 못 되돌린다) #>
     param([ValidateSet('Word', 'Excel', 'PPT')][string]$Kind, $Collection, [scriptblock]$Open)
-    $before = [int]$Collection.Count
+    $before = $Collection.Count
     $doc = & $Open
-    $owned = ([int]$Collection.Count -gt $before)
+    $after = $Collection.Count
+    $owned = ($null -ne $before -and $null -ne $after -and [int]$after -gt [int]$before)
     if ($owned) { try { $doc.Saved = $true } catch { } }
     return [pscustomobject]@{ Kind = $Kind; Document = $doc; Owned = $owned }
 }
@@ -243,7 +245,10 @@ function Measure-PersonDocuments {
         $documents = Get-OpenDocuments -Application $Application -Kind $Kind
         if ($null -eq $documents) { return -1 }
         try {
-            if ($Kind -ne 'Excel') { $count = [int]$documents.Count }
+            if ($Kind -ne 'Excel') {
+                $count = $documents.Count
+                if ($null -eq $count) { return -1 }   # 수를 못 받았다 — 0 으로 읽으면 사람의 문서가 남은 앱을 끈다
+            }
             else {
                 $count = 0
                 foreach ($doc in $documents) { if (Test-PersonDocument -Document $doc -Kind $Kind) { $count++ }; Release-ComObject $doc }
@@ -251,8 +256,8 @@ function Measure-PersonDocuments {
         } finally { Release-ComObject $documents }
         # 창마다 묻지 않고 모음의 수다 — 세기는 이름이 안 든다. 모음을 못 받으면 -1 이다: 0 으로 두면 보호된 보기 창만 남은 앱을 끈다
         $views = $Application.ProtectedViewWindows
-        if ($null -eq $views) { return -1 }
-        return ($count + [int]$views.Count)
+        if ($null -eq $views -or $null -eq $views.Count) { return -1 }
+        return ([int]$count + [int]$views.Count)
     } catch { return -1 }
 }
 

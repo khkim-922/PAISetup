@@ -11,7 +11,7 @@
   모델의 판단이 스스로 부르면 사람이 새 메일을 못 알아본다. 이 파일은 그 확인을 대신하지 않고, 언제 부르나는 부르는 쪽이 정한다
 - 규칙은 서버가 그 뒤의 새 메일에 스스로 쓴다 — 사람이 없는 자리에서 메일함을 계속 바꾸는 손이라 넣기 · 고치기 전의 확인이 더 무겁다
 - 규칙의 자동전달 칸(남에게 메일이 나가는 길)은 늘 비워 보내고, 자동전달 규칙은 고치지 않는다. 지우기는 된다 — 나가는 길을 닫는 쪽이다
-- 손마다 제 주소 꼴만 보내고(`_send_change` · `_send_folder` · `_send_rule` · `_send_receipt` · `_post_memo`), 서버의 `OK` 를 믿지 않고
+- 손마다 제 주소 꼴만 보내고(`_send_change` · `_send_folder_or_trash` · `_send_rule` · `_send_recall_or_resend` · `_post_memo`), 서버의 `OK` 를 믿지 않고
   보기로 다시 봐서 안 섰으면 `MailboxError` 를 낸다 — 옮기기 · 휴지통 손은 서버가 못 해도 `OK` 나 빈 답을 낸다
 - 바꾸는 요청의 답이 끊긴 세션의 로그인 화면이면 `_write` 가 「반영되지 않았다」와 `SessionExpired` 를 낸다. 첨부 업로드는
   업로드 DB 에 올리는 저장 앞의 걸음이라 이 자리를 안 지난다
@@ -60,7 +60,9 @@
 ### mail.py · 임시메일 짓기 — 손가락과 세분의 선
 
 임시메일 짓기는 출발 하나(`DRAFT_STARTS`) × 바꿀 것 아무 조합(`DRAFT_CHANGES`) → 임시저장이다. 인자 · 「그 출발에는 그 손가락이 없다」의
-거름 · `--help` 의 지도가 이 두 표에서 선다 — 손가락을 더하거나 빼는 일은 표의 한 줄과 그 일을 하는 손 하나다. 편집 화면에서 짓는
+거름 · `--help` 의 지도가 이 두 표에서 선다 — 손가락을 더하거나 빼는 일은 표의 한 줄과 그 일을 하는 손 하나다. 바꿀 것의 줄은
+일정 · 회의실과 한 꼴(형제 스킬 ep-login 의 `ep_command.Change`)이다. 출발의 줄(`Start`)은 이 손의 것이다 — 받는 칸이 출발을 고르는
+인자가 아니라 그 출발이 받는 메일(unid)의 말이다. 편집 화면에서 짓는
 출발(`ON_SCREEN`)은 화면 손(`draft_send.js` 의 `STARTS`)의 열쇠를 그 손의 글에서 읽어 표의 차례로 세운다 — 화면 손에 없는 출발은
 쓰기 화면의 요청으로 짓고, unid 를 받는 출발이 화면 손에 없으면 세션 앞에서 멈춘다. 받지 않는 출발에서 부르면 명령이
 그 일을 어디서 하나를 대고 멈춘다. 회사 화면으로 아직 안 돌려 본 몫(재사용의 서식 지키기 · 답장 셋과 재사용의 첨부 붙이기 · 첨부
@@ -223,7 +225,7 @@
   메일에 있어, 세면 모든 메일이 숨긴 글을 든 것으로 읽힌다
 - 표 꼴은 표의 한 행이 한 줄이 되게 한다 — 칸 안의 문단 · 줄바꿈은 빈칸이 되고, 숨긴 칸 · 행은 글자만 빠지고 자리는 지켜 열이 안 밀린다.
   글자가 하나도 안 남은 행은 줄을 안 낸다. 표 밖은 블록마다 앞뒤로 줄을 갈라 문단 사이가 빈 줄이고, 마크업 안의 줄바꿈은 그대로 줄바꿈이다
-- `invisible` 은 서식 문자 · 제어 문자를 걷는 한 자리다 — 메일 명령은 본문을 읽을 글자로 다듬을 때(`mail.py` 의 `readable`), 첨부 가름은
+- `invisible` 은 서식 문자 · 제어 문자를 걷는 한 자리다 — 메일 명령은 본문을 읽을 글자로 다듬을 때(`mail.py` 의 `body_view`), 첨부 가름은
   파일 이름을 고를 때(윈도 파일 이름에 제어 문자는 못 든다) 부른다. 명령이 내는 모든 줄을 지나는 문은 두지 않는다 — 제목 · 이름 같은
   한 줄 칸은 메일함이 준 글자 그대로다
 
@@ -238,16 +240,25 @@
 <!-- drawn:piece-map · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 | 조각 | 맡은 일 | 싣는 곁 조각 | 다른 스킬에서 싣는 것 |
 |---|---|---|---|
-| `mail.py` · 입구 | 사내 메일함을 대화에서 다루는 얇은 명령 — 곁의 메일 손(``inbox.py`` · ``draft_send.js``)을 그 자리에서 부른다. | `attachments` · `body_images` · `inbox` · `mail_find` · `mail_kept` · `mail_open` · `mail_people` · `mail_recipients` · `mail_stop` · `mail_token` · `visible` | ep-login 의 `ep_command` · `ep_session` |
-| `inbox.py` | 사내 메일함(Lotus Notes · HCL Domino 웹메일)을 읽는 손과, 메일함을 바꾸는 이름 붙은 손들. 표준 라이브러리와 형제 스킬 ep-login 의 ``ep_session``(세션 파일 → 쿠키 통) · ``ep_command``(Notes 이름의 견줄 꼴 ``notes_key``)만 쓴다. | `mail` | ep-login 의 `ep_command` · `ep_session` |
+| `mail.py` · 입구 | 사내 메일함을 대화에서 다루는 얇은 명령 — 곁의 메일 손(``inbox.py`` · ``draft_send.js``)을 그 자리에서 부른다. | `attachments` · `body_images` · `inbox` · `mail_facts` · `mail_find` · `mail_kept` · `mail_open` · `mail_people` · `mail_recipients` · `mail_stop` · `mail_token` · `visible` | ep-login 의 `ep_command` · `ep_session` |
 | `mail_recipients.py` | 메일 한 통의 받는 사람 명단 — 받은 메일의 「함께 받은 사람」을 받는 사람 목록 보기에서 꺼내고, 명단 줄의 칸과 한 줄의 말을 정한다. | `inbox` · `mail_people` | — |
 | `mail_open.py` | 세션으로 메일함을 연다 — 메일함 주소를 고르고(준 주소 · 같은 로그인에 받아 둔 주소 · 메일 서버 첫 화면) 메일함 손을 세운다. | `inbox` · `mail_kept` · `mail_stop` · `mail_token` | ep-login 의 `ep_command` · `ep_session` |
-| `mail_people.py` | 받는 사람 잇기 — 주소를 주소록의 꼭 한 사람으로 잇는 자 · 배포그룹 하나 고르기 · 사람 한 줄의 꼴과 받는 사람 칸의 이름. | `inbox` · `mail_kept` | ep-login 의 `ep_command` |
+| `mail_people.py` | 받는 사람 잇기 — 주소를 주소록의 꼭 한 사람으로 잇는 자 · 배포그룹 하나 고르기 · 사람 한 줄의 꼴과 받는 사람 칸의 이름. | `inbox` · `mail_kept` | ep-login 의 `ep_command` · `ep_session` |
+| `mail_find.py` | 메일을 번호(unid)로 찾는 자리 — 받은편지함 · 폴더 · 임시보관함 · 보낸편지함의 보기를 훑어 목록 줄을 내고, 폴더 줄의 빈 칸은 모든편지함에서 채운다. | `inbox` · `mail_stop` | ep-login 의 `ep_command` |
 | `mail_kept.py` | 받아 두는 것 — 받아 둔 것의 자리 · 주소록의 회사 값 · 회사 값마다 받아 둔 조직도(읽기 · 새로 받기 · 남기기). | `attachments` · `inbox` | ep-login 의 `ep_command` |
 | `attachments.py` | 첨부 가름 — 받은 첨부 하나를 어떤 이름으로 남기고 무엇으로 읽으라고 이르나를 가른다. | `visible` | — |
-| `mail_find.py` | 메일을 번호(unid)로 찾는 자리 — 받은편지함 · 폴더 · 임시보관함 · 보낸편지함의 보기를 훑어 목록 줄을 내고, 폴더 줄의 빈 칸은 모든편지함에서 채운다. | `inbox` · `mail_stop` | ep-login 의 `ep_command` |
+| `inbox.py` | 사내 메일함(Lotus Notes · HCL Domino 웹메일)을 읽는 손과, 메일함을 바꾸는 이름 붙은 손들. 표준 라이브러리와 형제 스킬 ep-login 의 ``ep_session``(세션 파일 → 쿠키 통) · ``ep_command``(Notes 이름의 견줄 꼴 ``notes_key``)만 쓴다. | `inbox_changes` · `inbox_content` · `inbox_drafts` · `inbox_org` · `inbox_recall` · `inbox_rules` · `inbox_search` · `inbox_views` · `mail_facts` | ep-login 의 `ep_command` · `ep_session` |
 | `body_images.py` | 본문 그림 — 사내 앱 본문(메일 · 게시글 · 사규)의 그림을 파일로 받아 둔다. | — | — |
 | `handout.py` | 메일 손이 다른 스킬에 내주는 이름의 한 자리 — 이 폴더의 파일 → 다른 스킬이 그 파일에서 실어 쓰는 이름. | — | — |
+| `inbox_changes.py` | ⚠ 메일함을 바꾸는 손 — 읽음 둘 · 폴더(만들기 · 옮기기 · 지우기) · 휴지통(보내기 · 되살리기)과 그 앞뒤에 다시 보는 읽기. 사람이 그 메일 · 폴더를 분명히 고른 뒤에만 부른다. | `inbox` | ep-login 의 `ep_session` |
+| `inbox_content.py` | 메일 한 통의 몸 — 본문 · 첨부 · 본문 그림 · 문서함(ECM) 쪽지와 그 열쇠. 읽기 길이다. | `inbox` | ep-login 의 `ep_session` |
+| `inbox_drafts.py` | ⚠ 임시저장 — 웹메일 쓰기 화면의 [임시저장] 단추와 같은 요청으로 새 임시메일을 임시보관함에 저장한다(첨부 업로드 · 서명 포함). 보내지 않는다 — 저장 칸 SaveAgent 는 늘 ``wSave`` 다. | `inbox` | ep-login 의 `ep_session` |
+| `inbox_org.py` | 사내 주소록 · 조직도 · 배포그룹 — 메일함이 아니라 같은 서버의 ``profile.nsf`` · ``lib_f.nsf`` 에 묻는 읽기 길이다(쓰는 쪽의 반이 형제 스킬 company-directory 다). | `inbox` | ep-login 의 `ep_session` |
+| `inbox_recall.py` | ⚠ 보낸 메일의 회수 · 재발송 — 받는 분의 메일함에 닿는다. | `inbox` | ep-login 의 `ep_session` |
+| `inbox_rules.py` | 메일 규칙 — 목록 · 읽기는 읽기 길, ⚠ 넣기 · 고치기 · 지우기는 메일함을 바꾸는 손이다. | `inbox` | ep-login 의 `ep_session` |
+| `inbox_search.py` | 메일함 검색 — 웹메일 검색 창이 부르는 손(목록 JSON)에 한 칸 · 한 범위로 묻는다. | `inbox` | ep-login 의 `ep_session` |
+| `inbox_views.py` | 메일함의 목록 보기 — 받은편지함 · 보낸편지함 · 폴더 · 휴지통 · 임시보관함 · 모든편지함의 줄, 받는 사람 목록 · 보낸 메일의 받는 사람 칸 · 수신상태. 다 읽기 길이다 — 읽음 표시를 안 바꾼다. | `inbox` | ep-login 의 `ep_session` |
+| `mail_facts.py` | 회사 메일 손이 명령으로 부르는 쪽(메일 비서)에 내주는 사실 — 답이 대는 자리 낱말 · 폴더 경로의 가름 글자 · 요약의 자 · 비서가 짓는 바꾸기 명령의 이름과 깃발. 이 손(`mail.py` · `inbox.py`)이 여기서 읽는다. | — | — |
 | `mail_stop.py` | 명령을 멈추는 꼴 — 종료 값과 사람에게 낼 말이고, 0 이 아닌 끝은 늘 다음 걸음을 든다. | — | ep-login 의 `ep_command` |
 | `mail_token.py` | 지문 — 부분들을 한 꼴(키를 고른 JSON)로 이은 글의 sha256 앞 ``TOKEN_LENGTH`` 자. | — | — |
 | `mailer.py` | 사내 메일 중계로 메일을 보낸다 — 표준 라이브러리만 쓰는 파일 하나. 일일 보고의 자리 밖 보내기(``away_sender``)가 싣는 손이고, 스킬의 명령은 안 쓴다(그 명령은 웹메일 화면으로만 보낸다 — draft_send.js). | — | — |

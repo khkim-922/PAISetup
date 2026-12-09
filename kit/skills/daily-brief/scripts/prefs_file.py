@@ -1,6 +1,6 @@
 """보고 맞춤 파일 — 사용자가 보고 창이나 대화에서 「이런 건 빼기」 · 「내일 다시」 하신 것을 사람이 읽는 글로 든다. 그 파일의 꼴 ·
 읽기 · 쓰기 · 줄 고치기. 파일은 사용자 폴더의 `daily-brief-prefs.md` 하나다(업무 파일 곁 · 쓰는 손은 대화의 명령 `prefs.py` · 보고 창 표시를
-거두는 `ticks.py` · 옛 꼴을 옮기는 `finish.py`). 무엇을 지키고 왜 그런가는 `references/DESIGN.md` 「보고 맞춤」이 든다.
+거두는 `ticks.py`). 무엇을 지키고 왜 그런가는 `references/DESIGN.md` 「보고 맞춤」이 든다.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 stor
 import store  # noqa: E402
 from brief_inline import UNID_HEX  # noqa: E402
 from brief_sections import NONE_ROW  # noqa: E402
-from old_forms import declined_old  # noqa: E402
 
 FILE_NAME = "daily-brief-prefs.md"
 TITLE = "# 일일 보고 — 사용자께 맞춘 것"
@@ -39,7 +38,6 @@ QUIET_FROM_WINDOW = "- 「{title}」 같은 메일 — {when} 보고 창에서 �
 QUIET_FROM_TALK = "- {words} — {when} 대화에서 말씀하셨습니다"
 LATER_LINE = "- {title} — `{due}` 첫 보고에 다시 올립니다 · {when} {where} 「내일 다시」 하셨습니다 [근거 메일](mail:{unid})"
 DECLINED_LINE = "- 메일함 스캔 · 아침 보고 — `{day}` {where} 걸지 않기로 하셨습니다"
-LEGACY_WHERE = "지난 보고 글에 남은 말씀대로"   # 옛 꼴의 말씀(`old_forms.declined_old`)을 읽어 들인 줄이 대는 자리
 
 
 @dataclass
@@ -50,7 +48,6 @@ class Prefs:
     back: list[str] = field(default_factory=list)       # 다시 올린 줄 — 「내일 다시」 줄 끝에 다시 올린 때(`BACK_MARK`)가 붙는다
     declined: list[str] = field(default_factory=list)   # 걸지 않기로 하신 것 — 한 줄(`DECLINED_LINE`)
     unread: bool = False            # 있는데 못 읽었다 — 보이는 쪽이 「없습니다」 대신 그렇다고 말한다(쓰는 쪽은 strict 로 읽어 멈춘다)
-    legacy: bool = False            # 걸지 않기로 하신 것을 지난 보고 글의 옛 꼴에서 읽어 들였다 — 아직 이 파일에 안 적혔다
 
 
 def path_of(folder: pathlib.Path) -> pathlib.Path:
@@ -75,9 +72,9 @@ Unreadable = store.Unreadable                  # 맞춤 파일이 있는데 못 
 
 def read(folder: pathlib.Path, strict: bool = False) -> Prefs:
     """맞춤 파일 — 없으면 빈 것. 있는데 못 읽으면 `strict`(읽은 뒤 쓰는 자리)는 `Unreadable`, 보이기만 하는 자리는 빈 것에 못 읽었다는 표
-    (`unread`)를 단다 — 보이는 쪽이 「없습니다」 대신 못 읽었다고 말한다. 그 절이 없는 옛 파일이면 옛 꼴의 말씀을 읽어 들인다(`with_legacy`)."""
+    (`unread`)를 단다 — 보이는 쪽이 「없습니다」 대신 못 읽었다고 말한다."""
     text = file_text(folder, strict)
-    return Prefs(unread=True) if text is None else with_legacy(prefs_of(text), text, folder)
+    return Prefs(unread=True) if text is None else prefs_of(text)
 
 
 def file_text(folder: pathlib.Path, strict: bool) -> str | None:
@@ -96,17 +93,9 @@ def prefs_of(text: str) -> Prefs:
     return Prefs(lines_of(text, QUIET) or lines_of(text, QUIET_OLD), lines_of(text, LATER), lines_of(text, BACK), lines_of(text, DECLINED))
 
 
-def with_legacy(prefs: Prefs, text: str, folder: pathlib.Path) -> Prefs:
-    """그 절(「걸지 않기로 하신 것」)을 쓰기 전의 파일이고 가장 늦은 보고 글이 옛 꼴로 그 말씀을 들었으면 한 줄로 읽어 들이고 아직 안 적혔다는
-    표(`legacy`)를 단다 — 창을 짓는 손의 마무리가 맞춤 파일에 옮긴다."""
-    if f"## {DECLINED}" not in text and declined_old(folder):
-        prefs.declined, prefs.legacy = [DECLINED_LINE.format(day=dt.date.today().isoformat(), where=LEGACY_WHERE)], True
-    return prefs
-
-
 def write(folder: pathlib.Path, prefs: Prefs) -> None:
     """맞춤 파일을 곁의 임시 파일에 다 쓴 뒤 바꿔 끼운다 — 다시 올린 것은 줄이 있을 때만 선다. 「걸지 않기로 하신 것」은 늘 선다(줄이 없으면
-    「없음」) — 그 절이 있는 파일은 옛 꼴의 말씀을 다시 읽어 들이지 않는다(사용자가 줄을 지우시면 그대로 따른다). 쓰지 못하면 OSError."""
+    「없음」). 쓰지 못하면 OSError."""
     body = [TITLE, "", INTRO, "", f"## {QUIET}", *(prefs.quiet or [EMPTY]), "", f"## {LATER}", *(prefs.later or [EMPTY]), ""]
     body += [f"## {BACK}", *prefs.back, ""] if prefs.back else []
     body += [f"## {DECLINED}", *(prefs.declined or [EMPTY]), ""]

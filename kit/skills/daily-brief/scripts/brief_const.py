@@ -4,6 +4,7 @@
 """
 
 import datetime as dt
+import pathlib
 import re
 
 FILE_NAME = "brief-{:%Y-%m-%d-%H%M}.html"
@@ -12,14 +13,12 @@ WEEKDAYS = "월화수목금토일"                    # 요일 이름 — 안 �
 SEOUL = dt.timezone(dt.timedelta(hours=9))     # 카드의 시각은 서울 벽시계다(일정 손의 꼴) — 서울은 일광 절약이 없다
 SEOUL_OFFSET = dt.datetime(2000, 1, 1, tzinfo=SEOUL).isoformat()[-6:]   # 「+09:00」 — 창의 스크립트가 카드의 시각에 붙여 읽는다(지을 때 넣는다)
 EDGE_HOST = "127.0.0.1"                        # 사용자의 로그인 Edge 는 이 PC 의 디버깅 포트에만 있다 — 다른 호스트는 부르지 않는다
-EDGE_PORT_DEFAULT = "9222"                     # 스킬 ep-login 이 여는 포트(환경변수 EDGE_DEBUG_PORT 로 바뀐다 · 쉼표로 여럿이면 첫 것)
+EP_PLACES = pathlib.Path(__file__).resolve().parents[2] / "ep-login" / "scripts" / "places.json"   # 형제 스킬 ep-login 이 내준 값 파일 — 읽기만 한다
+EDGE_PORT_KEY = "edge_port"                    # 스킬 ep-login 이 여는 포트 — 그 값 파일(EP_PLACES)의 열쇠(환경변수 EDGE_DEBUG_PORT 가 이긴다 · 쉼표로 여럿이면 첫 것)
 # 누르신 표시 — 창은 메일 번호마다 localStorage 의 이 열쇠에 남기고(값의 `mark` 가 무엇을 누르셨나다), 곁의 ticks.py 가 같은 이름으로 거둔다
 DONE_PREFIX = "brief-done:"
 # 표시의 값(`mark`) — 줄의 단추 셋(끝났음 · 내일 다시 · 이런 건 빼기)과, 거둔 뒤 되돌리신 것(다시 엶 · 되돌림). 창이 적고 ticks.py 가 읽는다
 MARK_DONE, MARK_LATER, MARK_QUIET, MARK_OPEN, MARK_CLEAR = "done", "later", "quiet", "open", "clear"
-# 업무 파일과 그 「끝난 일」 절 — 「끝났다고 하신 것」의 줄은 그 일이 이 절로 옮겨졌으면 다음 보고 글에 잇지 않는다(주인은 스킬 mailbox-work ·
-# 원본 이름은 그 쓰는 손 `work.py` 의 WORK_FILE · 그 스킬 lane.md 「업무 파일」)
-WORK_FILE, WORK_DONE = "work.md", "끝난 일"
 TIMES_KEY = "brief-times"                      # 「보고 맞추기」에서 고르신 보고 시각 — 창 곁의 손이(없으면 시계 판이 창의 문 window_door 로) 받아 건다
 STATE_KEY = "brief-state"                      # 창이 보이는 지금 모습(`state_of` — 시각표 · 규칙의 수 · 보고에서 빼는 것 · 내일 다시 볼 것) — 그것을 바꾸는
                                                # 명령(대화의 clock.py · prefs.py)과 시계 판 · 거두는 손이 열린 창에 바로 적는다

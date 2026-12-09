@@ -11,7 +11,8 @@
       `--min-kb` KiB 보다 큰 것이 몇 개인지, 그중 `skills/<스킬>/SKILL.md` 를 담은 것이 몇 개인지 — `<열린 수> / <전체 수>`.
   always [--root 폴더]
       늘 실리는 몫의 무게 — `<루트>/.claude/CLAUDE.global.md` · `<루트>/memory/global/MEMORY.md`(없는 것은 0 이고 줄에 이름을
-      대고) · `<루트>/.claude/skills/*/SKILL.md` 의 description 값 바이트 · 합계 · 합계를 2.1 B/tok 로 나눈 어림 토큰.
+      대고) · `<루트>/.claude/skills/*/SKILL.md` 의 description 값 바이트 · 합계 · 합계를 2.1 B/tok 로 나눈 어림 토큰. 프로젝트
+      메모리 목차는 안 센다고 줄 끝에 댄다. 루트 아래에 SKILL.md 가 하나도 없으면 설정 저장소 뿌리가 아니라 재지 않는다(2).
 
 종료 — 0 재었다 · 2 부르는 법이 틀렸다(사용법은 stderr) 또는 잰 자리에 파일이 없다.
 """
@@ -28,6 +29,7 @@ ALWAYS_FILES = ('.claude/CLAUDE.global.md', 'memory/global/MEMORY.md')
 DESC = re.compile(r'^description:\s*(.*)$', re.M)
 DAY_SECONDS = 86400
 TOK_BYTES = 2.1          # 한국어 글의 어림 — 토큰 하나당 바이트
+SKILL_GLOB = '.claude/skills/*/SKILL.md'
 EXIT_OK, EXIT_ARGS = 0, 2
 
 
@@ -89,15 +91,22 @@ def always(root):
                 size = 0
                 parts.append(f'{rel} 0 B(없음)')
             base += size
+        skills = sorted(root.glob(SKILL_GLOB))
+        if not skills:
+            # 뿌리를 잘못 짚으면 0 B 가 「줄었다」로 읽힌다 — 재지 않고 멈춘다
+            print(f'✗ {root.resolve()} 아래에 {SKILL_GLOB} 가 없다 — 설정 저장소 뿌리에서 부르거나 --root 로 뿌리를 준다',
+                  file=sys.stderr)
+            return EXIT_ARGS
         desc = 0
-        for path in sorted(root.glob('.claude/skills/*/SKILL.md')):
+        for path in skills:
             match = DESC.search(path.read_text(encoding='utf-8'))
             desc += len((match.group(1) if match else '').encode())
     except OSError as e:
         print(f'✗ 파일을 못 읽었다 — {e}', file=sys.stderr)
         return EXIT_ARGS
     both = base + desc
-    print(f'always-on {" + ".join(parts)} = {base} B + skill descriptions {desc} B = {both} B ≈ {both / TOK_BYTES:.0f} tok')
+    print(f'always-on {" + ".join(parts)} = {base} B + skill descriptions {desc} B = {both} B ≈ {both / TOK_BYTES:.0f} tok'
+          ' · 프로젝트 메모리 목차는 안 셌다 — 그 저장소에서 더한다')
     return EXIT_OK
 
 

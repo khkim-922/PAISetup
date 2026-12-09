@@ -1,8 +1,8 @@
 """문서함 손의 바탕 — 서버 · 에이전트 · 패스 · 명령이 함께 기대는 이름 붙은 값 · 예외 · 기록의 꼴과 서버 없이 값을 가리는 손가락을 든다.
 
 값은 회사 ECM 화면에서 잰 꼴 그대로다(``references/SOURCES.md`` 「사내 ECM 에서 잰 것」). 형제 스킬 ep-login 의 ``ep_command`` ·
-``ep_session``(종료 값 표 · ECM 주소) 과 drm-office-read 가 내준 값 파일(받는 자리 · 확장자 표 · 읽는 손의 답의 꼴)을 여기서 싣는다 —
-못 읽으면 실리지 않는다.
+``ep_session``(종료 값 표 · ECM 주소) 과 drm-office-read 가 내준 값 파일(받는 자리 · 확장자 표 · 읽는 손의 답의 꼴), 곁의 닫는 손과
+함께 읽는 값 파일(``close.json``)을 여기서 싣는다 — 못 읽으면 실리지 않는다.
 """
 
 from __future__ import annotations
@@ -14,11 +14,12 @@ import logging
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dc_field
 
 SKILLS_HOME = pathlib.Path(__file__).resolve().parents[2]   # 스킬 홈 — 형제 스킬이 나란히 깔린다(도구 홈마다 · 설정 저장소에서도)
 EP_LOGIN_SCRIPTS = SKILLS_HOME / "ep-login" / "scripts"     # 형제 스킬 — 세션 파일을 읽는 자리
@@ -32,21 +33,21 @@ DEFAULT_AGENT = "ws://localhost:8383/"
 DRM_READ_SCRIPTS = SKILLS_HOME / "drm-office-read" / "scripts"   # 형제 스킬 — 글자를 뽑는 손과 그 스킬이 내준 값 파일
 
 
-def _drm_values(name: str, *keys: str) -> tuple:
-    """형제 스킬 drm-office-read 가 내준 값 파일(그 폴더의 ``handout.py`` 가 든 표) 하나의 열쇠들 — 못 읽으면 ``ImportError``(설치가 깨졌다)."""
-    path = DRM_READ_SCRIPTS / name
+def _values(path: pathlib.Path, *keys: str) -> tuple:
+    """스킬이 든 값 파일(JSON) 하나의 열쇠들 — 형제 drm-office-read 의 것은 그 폴더의 ``handout.py`` 가 든 표다. 못 읽으면 ``ImportError``
+    (설치가 깨졌다)."""
     try:
         table = json.loads(path.read_text(encoding="utf-8"))
         return tuple(table[key] for key in keys)
     except (OSError, ValueError, KeyError) as exc:
-        raise ImportError(f"스킬 drm-office-read 의 값을 못 읽었다: {path} ({exc!r}) — 그 스킬이 이 스킬 곁에 깔렸는지 본다"
+        raise ImportError(f"스킬 {path.parents[1].name} 의 값을 못 읽었다: {path} ({exc!r}) — 그 스킬이 이 스킬 곁에 깔렸는지 본다"
                           "(설치를 다시 돌린다)") from exc
 
 
 # 에이전트가 받은 파일을 두는 자리의 원본 — 등급 문을 세우는 읽는 손 · 뜨는 손 · DRM 길잡이 훅이 함께 읽는 값 파일 하나다. 그 스킬이
 # 어느 도구 홈에나 깔려 이 스킬이 없는 홈에서도 문이 같은 자리에 선다
 DRM_PLACES_FILE = DRM_READ_SCRIPTS / "places.json"
-DEFAULT_DOCS_ROOT, = _drm_values(DRM_PLACES_FILE.name, "ecm_docs_root")
+DEFAULT_DOCS_ROOT, = _values(DRM_PLACES_FILE, "ecm_docs_root")
 DOCS_ROOT_ENV = "ECM_DOCS_ROOT"
 DEFAULT_READER = DRM_READ_SCRIPTS / "read-drm.ps1"
 CAPTURE_PAGES = DRM_READ_SCRIPTS / "capture_pages.ps1"     # 그 스킬의 그림 뜨기 — 쪽 · 표 · 엑셀 그림
@@ -55,23 +56,30 @@ CAPTURE_SLIDES = DRM_READ_SCRIPTS / "capture_slides.ps1"   # 그 스킬의 장 �
 POWERSHELL_FILE = ("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File")
 NO_KEEP_FLAG = "-NoKeep"   # 읽는 손 · 뜨는 손이 그 스킬의 남긴 자리에 한 벌 더 두지 않게 하는 깃발
 # 읽는 손이 받는 확장자 → 여는 앱(Word · Excel · PPT) — 받는 꼴마다 글 맨 위에 목차를 둔다. 덱(PPT)인가가 그림 뜨기 명령을 고른다
-READER_APPS, = _drm_values("handler.json", "handler")
+READER_APPS, = _values(DRM_READ_SCRIPTS / "handler.json", "handler")
 READER_SUFFIXES = frozenset(READER_APPS)
 # 읽는 손의 답의 꼴 — 받는 확장자가 아닌 파일의 실패 줄 머리 · 앱마다 벗긴 평문 파일의 확장자(-OutDir 의 글 곁에 놓인다) · 판독한 쪽 그림
 # 이름(첫 자리 칸 앞까지가 고르는 무늬다) · 글 맨 위 목차의 머리
-READER_UNREADABLE, PLAIN_EXT, _SCAN_SHOT_NAME, OUTLINE_HEAD, TEXT_FORMAT = _drm_values(
-    "answer.json", "unreadable_head", "plain_ext", "scan_shot_name", "outline_head", "text_format")
+# · 읽을 글 파일의 확장자(-OutDir 의 글 · 이 손이 남기는 글도) · 남긴 파일의 머리와 글자를 가르는 줄(이 손이 남기는 글도 같은 꼴) · 워드 쪽
+# 고름의 평문 꼬리(「{0}」 에 쪽 번호)
+READER_UNREADABLE, PLAIN_EXT, _SCAN_SHOT_NAME, OUTLINE_HEAD, TEXT_FORMAT, TEXT_EXT, TEXT_SPLIT, PLAIN_PAGE_TAG = _values(
+    DRM_READ_SCRIPTS / "answer.json", "unreadable_head", "plain_ext", "scan_shot_name", "outline_head", "text_format", "text_ext",
+    "kept_split", "plain_page_tag")
 SCAN_SHOT_GLOB = _SCAN_SHOT_NAME.split("{", 1)[0] + "*"
 # 읽는 손 · 뜨는 손이 받는 자리 밑의 파일을 여는 깃발 — 그 손은 이 깃발 없이는 문서함 받은 파일을 안 연다. 이 손은 등급 문을 지난 뒤에만 준다
 READER_GATE_FLAG = "-EcmGated"
 CLOSE_SCRIPT = pathlib.Path(__file__).resolve().parent / "close_view.ps1"
 ACROBAT_CLOSE_SCRIPT = pathlib.Path(__file__).resolve().parent / "close_acrobat.ps1"
+# 닫는 손 둘(close_view.ps1 · close_acrobat.ps1)과 이 손이 함께 읽는 값 파일 — 종료 값(창의 상태 → 값)과 Reader 탭 이름들을 잇는 글자(파일
+# 이름에 못 드는 글자 — -Names · -Before 를 가른다)
+_CLOSE_EXIT_OF, READER_NAME_SEP = _values(pathlib.Path(__file__).resolve().parent / "close.json", "exit", "name_sep")
+CLOSE_EXIT = {code: state for state, code in _CLOSE_EXIT_OF.items()}   # 닫는 손의 종료 값 → 창의 상태. 그 밖의 값은 실패다
 CHECKIN_SCRIPT = pathlib.Path(__file__).resolve().parent / "checkin_window.ps1"
 CHANGE_SCRIPT = DRM_READ_SCRIPTS / "change_doc.ps1"   # 그 스킬의 입히는 손
 CHECK_ONLY_FLAG = "-CheckOnly"   # 입히는 손이 문서 없이 바꿀 것만 가리고 끝나는 깃발
 # 입히는 손의 값 — 종료 값 · 창 상태 낱말 · 입힐 꼴(확장자 → 앱). 그 스킬의 값 파일 하나를 손과 이 손이 함께 읽는다. 입힐 꼴은 편집으로
 # 열어 올릴 수 있는 꼴이고, 닫는 손이 붙을 앱이다
-_PUT_BACK_EXIT, PUT_BACK_WINDOW, OFFICE_BY_EXT = _drm_values("putback.json", "exit", "window", "app_of_ext")
+_PUT_BACK_EXIT, PUT_BACK_WINDOW, OFFICE_BY_EXT = _values(DRM_READ_SCRIPTS / "putback.json", "exit", "window", "app_of_ext")
 
 HTTP_TIMEOUT = 30.0
 AGENT_TIMEOUT = 60.0      # 에이전트가 OK 를 낼 때까지(받기 밖의 줄)
@@ -175,7 +183,7 @@ EDIT_SERVICE, EDIT_FLAG = "CheckOutCheckIn-service", "checkout"
 CANCEL_FLAG = "cancelcheckout"          # 편집취소의 서버 걸음 — 같은 문(_guard_edit)이 갈래 둘만 연다
 AGENT_CANCEL = "cancelcheckout"         # 편집취소의 에이전트 한 줄 — cancelcheckout␈<문서 열쇠>. 잠금을 푸는 것은 이 줄이다(SOURCES.md)
 # 메일로 첨부하기 — 화면의 우클릭 메뉴와 같은 두 걸음. 쪽지 짓기(문서 열쇠 하나) → 쪽지를 붙인 새 임시메일 짓기(쪽지의 서버 자리).
-# 둘째 걸음은 쓰는 사람의 메일함에 임시메일 하나를 짓는다 — 같은 문(_guard_mail_attach)이 이 두 꼴만 연다
+# 둘째 걸음은 쓰는 사람의 메일함에 임시메일 하나를 짓는다 — 같은 문(ecm_server 의 Ecm._mail_fetch)이 이 두 꼴만 연다
 MAIL_ATTACH_SERVICE = "InterfaceContentAttachFile-service"
 MAIL_NOTE_FLAG, MAIL_DRAFT_FLAG = "mailAttachHtml", "mailAttach"
 MAIL_NOTE_FIXED = {"ACTID": "attach"}   # + MS_OBJECT_ID · SYSID
@@ -285,26 +293,24 @@ NOT_HERE = {
     "version_restore": "지난 판으로 되돌리기 · 판 지우기 — 사람이 화면의 「컨텐츠 속성 → 변경이력」에서 한다(지난 판을 읽는 것은 versions · read)",
     "requests": "권한 요청 · 승인 · 반려 · 검토 요청 — 남에게 알림이 가는 결재 흐름이라 사람이 화면에서 한다(목록은 list --box asked-me · i-asked)",
     "favorite": "즐겨찾기 · 공유하기(추천) · 편집 예약 — 사람이 우클릭 메뉴에서 한다",
-    "mail_link": "문서함 문서를 메일 첨부(문서함 쪽지)로 보내기 — 그 화면은 서버에 임시 파일을 짓는다(안 쟀다). 사람이 ECM · 웹메일 화면에서 "
-                 "붙인다. 메일 본문에 넣을 링크는 link 가 낸다",
     "save_pc": "PC 에 저장(작업방 내리기) · 목록 엑셀로 · 퀵뷰 — 사람이 화면에서 한다. 읽기는 read 가 한다",
 }
 CANCEL_NEXT = ("사람이 그만두자고 하면 cancel-edit {object_id} 로 잠금을 푼다(편집 창의 고침은 버린다 — 저장 안 된 고침이 있으면 "
                "사람에게 확인한 뒤 --discard)")
 TEXT_DIR = "~/.company-ecm-text"       # read 가 뽑은 글자를 남기는 자리 — 홈 아래(저장소 밖 · 임시 폴더 정리에 안 걸린다)
 TEXT_DIR_ENV = "ECM_TEXT_DIR"
+DATA_ROOT_DIR = "company-ecm"   # 데이터 뿌리(설치기가 심는다 — ep-login 의 data_root) 아래 남긴 글자의 자리 이름
 KEPT_SOURCE_WORD = " · 받은 파일 "      # 남긴 글자의 머리 둘째 줄에서 받은 파일의 자리를 여는 말 — keep_text 가 쓰고 read_kept_file 이 읽는다
 KEPT_WHEN_WORD = " · 뽑은 때 "         # 같은 줄에서 그 자리를 닫는 말
 KEPT_FORMAT_WORD = " · 꼴 {0}"        # 같은 줄 끝 — 읽는 손의 글의 꼴의 판(TEXT_FORMAT). 받는 꼴의 글이 이 판이 아니면 낡은 것이라 다시 받는다
 TABLES_BUILDER = DRM_READ_SCRIPTS / "plain_build.py"   # 그 스킬의 짓는 손 — 남긴 평문 .docx 에서 고른 표의 글만 짓는다(앱이 안 든다)
-TEXT_EXT = ".md"                     # 글자 파일의 꼴 — 읽는 손(-OutDir)이 내는 것도 여기 남기는 것도
-TEXT_SPLIT = "\n---\n"                 # 남긴 파일에서 머리(읽는 손의 한 줄 · 열쇠와 뽑은 때)와 글자를 가르는 줄
 OBJECT_ID = re.compile(r"^[0-9A-Fa-f]{16}$")
 AGENT_FIELD_SEPARATOR = "\x08"
 AGENT_ACTION_VIEW = "VIEW"
 AGENT_ACTION_EDIT = "EDIT_NOCHECKIN"   # 편집 열기 — 편집완료는 에이전트의 창이 맡는다
 CHECKOUT_FOLDER = "CHECKOUT"
-AGENT_SYSTEM = "ECM"
+AGENT_SYSTEM = "ECM"     # 에이전트 줄 · 보기 링크가 싣는 시스템 이름
+LINK_PAGE = "/swp_interface.jsp"   # 화면의 「URL 복사」 가 내는 보기 링크의 자리 — 잰 꼴(SOURCES 「URL 복사」)
 AGENT_OK = "OK"
 VIEW_FOLDER = "VIEW"
 LOCK_PREFIX = "~$"
@@ -317,12 +323,11 @@ ACROBAT = "Acrobat"
 # 모델이 Reader 에 띄운 pdf 의 장부 — 그 Reader 인스턴스(PID · 시작 시각)와 아직 못 닫은 파일 이름들. 홈 아래 한 장(저장소 밖 · 임시
 # 폴더 정리에 안 걸린다)이고 ecm.py 의 닫기만 읽고 쓴다
 READER_LEDGER = "~/.company-ecm-reader.json"
-READER_NAME_SEP = "|"      # 닫는 손에 이름들을 넘기는 이음 — 원본은 close_acrobat.ps1 머리말의 -Names 꼴이다(파일 이름에 못 드는 글자)
 NO_INSTANCE = "none"       # 장부가 묶인 Reader 가 없다 — 닫는 손이 내는 어느 인스턴스 열쇠(「PID:시작 시각」)와도 안 같다
-# 닫는 손(close_view.ps1 · close_acrobat.ps1)의 종료 값 → 창의 상태. 그 밖의 값은 실패다
-CLOSE_EXIT = {0: "closed", 2: "not-found", 3: "not-front", 4: "dirty"}
-# 입히는 손의 종료 값 — 고치고 저장했다 · 그 문서가 안 떴다 · 아무것도 안 고쳤다(까닭). 그 밖은 고치다 멈췄다
-CHANGE_DONE, CHANGE_NOT_FOUND, CHANGE_REFUSED = _PUT_BACK_EXIT["done"], _PUT_BACK_EXIT["not_found"], _PUT_BACK_EXIT["refused"]
+# 입히는 손의 종료 값 — 고치고 저장했다 · 그 문서가 안 떴다 · 아무것도 안 고쳤다(까닭) · 고치다 멈췄다. 그 밖은 손이 결과 줄 없이 끝났다
+# (PowerShell 이 잡히지 않은 오류로 죽으면 1 이다 — 멈춘 값은 그와 겹치지 않는다)
+CHANGE_DONE, CHANGE_NOT_FOUND, CHANGE_REFUSED, CHANGE_STOPPED = (_PUT_BACK_EXIT["done"], _PUT_BACK_EXIT["not_found"],
+                                                                 _PUT_BACK_EXIT["refused"], _PUT_BACK_EXIT["stopped"])
 # 보기를 거절한 코드 — 사람에게 서버 글 대신 할 일을 낸다. 볼 권한이 없는 문서(문서함 화면에도 안 보인다)에 ECM 이 내는 코드다
 VIEW_DENIED = "MSG_E_0035"
 
@@ -330,7 +335,12 @@ log = logging.getLogger("ecm")   # 기록 이름은 명령 이름 그대로
 
 
 class EcmError(Exception):
-    """ECM 일을 못 했다. 메시지가 사유다."""
+    """ECM 일을 못 했다. 메시지가 사유다. ``stepped`` 는 그 메시지가 제 다음 걸음까지 든다는 표지다 — 없으면 종료 1 의 답에
+    도구 고장의 걸음(``ep_command.NEXT_TOOL``)이 붙는다(ecm.py ``report``)."""
+
+    def __init__(self, *args, stepped: bool = False):
+        super().__init__(*args)
+        self.stepped = stepped
 
 
 class SessionMissing(EcmError):
@@ -360,6 +370,15 @@ class AgentDown(AgentError):
 
 class RebuildStopped(EcmError):
     """열린 문서의 내용을 갈아 끼우다 멈췄다 — 저장하지 않았다. 메시지가 어디까지 갔나와 창의 문서가 어떤 판인가를 든다."""
+
+
+class AlreadyIn(EcmError):
+    """바꿀 것이 열린 문서에 이미 들어 입히는 손이 아무것도 안 고치고 거절했다 — 앞 부름이 고친 창이다. 메시지는 그 손의 까닭이고,
+    ``already`` 는 손이 이미 들었다고 댄 것들(결과 줄의 ``already`` — ``{"op", "where", "old", "new" | "file"}``)이다."""
+
+    def __init__(self, *args, already: tuple = (), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.already = already
 
 
 class ReadError(EcmError):
@@ -594,7 +613,7 @@ class PropertyPage:
             return self.inputs[field]
         if field in SAVE_OPTIONAL:
             return ABSENT_FIELD
-        raise EcmError(f"속성 화면에 {field} 칸이 없다 — ECM 화면이 바뀌었을 수 있어 권한을 안 보낸다. 사람이 화면의 「컨텐츠 속성」에서 한다")
+        raise EcmError(f"속성 화면에 {field} 칸이 없다 — ECM 화면이 바뀌었을 수 있어 권한을 안 보낸다. 사람이 화면의 「컨텐츠 속성」에서 한다", stepped=True)
 
     def security(self) -> "Security | None":
         """화면의 숨은 등급 칸 둘과 핵심기술 표시로 짓는 보안등급 — 등급 칸이 없거나 모르는 값이면 None."""
@@ -673,11 +692,51 @@ class Opened:
 
 @dataclass(frozen=True)
 class ReadResult:
-    """읽기 한 판의 결과 — 뽑은 글자 · 읽는 손의 한 줄 · 연 결과 · 그 창을 닫은 형편."""
+    """읽기 한 판의 결과 — 뽑은 글자 · 읽는 손의 한 줄 · 연 결과 · 그 창을 닫은 형편 · 읽는 손이 글 곁에 놓은 것."""
     text: str
     summary: str           # 읽는 손이 낸 한 줄 — 글자 수 · 「글 밖」 셈
     opened: Opened
     window: str            # closed · not-found · not-front · not-office
+    plain: dict = dc_field(default_factory=dict)   # 글 곁의 평문 파일 — 받은 파일 이름 뒤 꼬리 → 바이트(워드 · 엑셀)
+    shots: dict = dc_field(default_factory=dict)   # 판독한 쪽 그림 — 이름 → 바이트(판독을 부른 고름만)
+
+
+@dataclass(frozen=True)
+class HandAnswer:
+    """곁의 손(PowerShell · 파이썬 프로세스) 한 판의 끝 — 종료 값 · 표준 출력 · 표준 오류를 UTF-8 로 한 번 푼 글."""
+    code: int
+    text: str     # 표준 출력 그대로
+    err: str      # 표준 오류 — 앞뒤 빈칸을 뗐다
+
+    @property
+    def out(self) -> str:
+        """표준 출력 — 앞뒤 빈칸을 뗐다."""
+        return self.text.strip()
+
+    @property
+    def said(self) -> dict:
+        """손이 표준 출력 끝 줄에 낸 JSON — 출력이 비었거나 끝 줄이 JSON 이 아니면 빈 dict."""
+        try:
+            return json.loads(self.out.splitlines()[-1]) if self.out else {}
+        except json.JSONDecodeError:
+            return {}
+
+    @property
+    def words(self) -> str:
+        """사람에게 댈 손의 글 — 표준 출력, 비었으면 표준 오류."""
+        return self.out or self.err
+
+
+def run_hand(argv: list[str], *, timeout: float) -> HandAnswer:
+    """곁의 손 하나를 띄워 끝까지 기다리고 그 끝(``HandAnswer``)을 낸다. 시한을 넘기면 ``subprocess.TimeoutExpired``, 못 띄우면
+    ``OSError`` 가 그대로 올라간다."""
+    proc = subprocess.run(argv, capture_output=True, timeout=timeout)
+    return HandAnswer(proc.returncode, proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace").strip())
+
+
+def powershell(script: pathlib.Path, *args: str, timeout: float) -> HandAnswer:
+    """PowerShell 손 하나를 ``POWERSHELL_FILE`` 머리로 띄운다 — ``run_hand`` 와 같은 끝 · 같은 예외."""
+    return run_hand([*POWERSHELL_FILE, str(script), *args], timeout=timeout)
 
 
 def url_from_env() -> str:

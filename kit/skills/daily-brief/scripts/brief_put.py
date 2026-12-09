@@ -14,7 +14,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 brie
 from brief_const import SEOUL, WEEKDAYS  # noqa: E402
 from brief_inline import plain  # noqa: E402
 
-# 일정에 없는 약속 — 「일정 넣기」 · 옛 「넣을 일정」의 값은 일정 손 preview 답의 값을 손대지 않고 옮긴 것이고(꼴은 `PUT_SHAPE` — 곳은 없으면
+# 일정에 없는 약속 — 「일정 넣기」의 값은 일정 손 preview 답의 값을 손대지 않고 옮긴 것이고(꼴은 `PUT_SHAPE` — 곳은 없으면
 # 뺀다), 열쇠(「 | 열쇠 <key>」)는 창을 지을 때 스크립트가 그 값의 미리 보기에서 받아 붙인다(`finish.py`).
 # 「 | 」는 맡길 일 한 칸의 값을 가르는 자이기도 하다(`brief_tasks.task_of`)
 NO_TIME_FIELD, NO_TIME_VALUE = "시각", "메일에 없음"   # 날은 있고 시각이 없는 모임 — 단추 대신 대화로 가는 말을 단다

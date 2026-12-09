@@ -402,7 +402,7 @@ const CHANGES = [
 function swapRefusal(a) {
   if (a.swapFile === undefined) return '';
   if (!exists(a.swapFile)) return `--swap-file 이 없다: ${a.swapFile}`;
-  try { a.swaps = JSON.parse(fs.readFileSync(a.swapFile, 'utf8')); } catch (e) { return '--swap-file 이 JSON 이 아니다'; }
+  try { a.swaps = JSON.parse(fs.readFileSync(a.swapFile, 'utf8')); } catch { return '--swap-file 이 JSON 이 아니다'; }
   if (!Array.isArray(a.swaps) || !a.swaps.length || a.swaps.some(x => !Array.isArray(x) || x.length !== 2))
     return '--swap-file 은 [[옛 조각, 새 조각], …] 이다';
   return '';
@@ -417,8 +417,8 @@ const PILES = 'files';   // 다시 부르면 겹으로 붙는 바꿀 것 — 남
 
 // 쓰는 사람이 연 창에 저장 안 된 고침이 남았을 때 멈춘 말 뒤에 붙는 말 — 남은 고침의 사람 말 이름들(names)과, 다시 부르면 첨부가 겹으로
 // 붙나(piles · 아니면 그 고침이 함께 저장된다)
-const leftWord = (names, piles) => ` — 쓰는 사람이 연 편집 창에 저장 안 된 고침(${names.join(' · ')})이 남았다. 다시 부르지 않는다(`
-  + `${piles ? '첨부가 겹으로 붙는다' : '그 창의 저장 안 된 고침이 함께 저장된다'}): 그 창에서 사람이 보고 되돌리거나 [임시저장]하도록 이른다`;
+const leftWord = (names, piles) => ` — 쓰는 사람이 연 편집 창에 저장 안 된 고침(${names.join(' · ')})이 남았다. 다음: 다시 부르지 않는다(`
+  + `${piles ? '첨부가 겹으로 붙는다' : '그 창의 저장 안 된 고침이 함께 저장된다'}) — 그 창에서 사람이 보고 되돌리거나 [임시저장]하도록 이른다`;
 
 // 멈춘 판의 뒤치레 — 이 손이 연 창은 반쯤 든 판이라 닫고(저장 전이면 아무것도 안 남는다), 쓰는 사람이 연 창은 그대로 두되 넣은 것이 남았으면
 // 그 말을 멈춘 까닭(e)에 붙인다. 남은 고침(win.touched)은 바꿀 것의 열쇠라 사람 말 이름은 여기서 표 파일로 댄다
@@ -520,10 +520,10 @@ const saidWord = box => (box.said.length ? `게시판이 띄운 글: ${box.said.
 // 저장 물음 상자로 게시판이 막은 말
 const blockedWord = box => `게시판이 저장을 막았다: ${box.asked.join(' / ')}`;
 // 저장을 못 가린 새 글 · 재활용의 말 — 편집 창을 띄우지 않았다
-const unsureNewWord = box => `${saidWord(box)}저장이 섰는지 못 가렸다 — 다시 부르기 전에 drafts 로 임시보관함을 본다(섰으면 show 로 띄운다)`;
+const unsureNewWord = box => `${saidWord(box)}저장이 섰는지 못 가렸다. 다음: 다시 부르지 않는다 — drafts 로 임시보관함을 보고, 섰으면 show 로 띄워 사람에게 보인다`;
 // 저장을 못 가린 임시글의 말 — 저장 물음이 떴나 · 모습은 바뀌었으나 요청이 안 보였나(why) · 띄운 창(where)
 const unsureDraftWord = (box, why, where) => `${saidWord(box)}[임시저장]을 눌렀는데${box.confirmed ? '(「저장 하시겠습니까?」에 예 했다)' : '(저장 물음이 안 떴다)'} 임시보관함의 그 글`
-  + `${why ? `이 바뀌었으나 요청한 것이 안 보여(${why})` : '과 글 모습이 안 바뀌어'} 섰는지 못 가렸다. 다시 부르지 않는다: 띄운 편집 창(${where})에서`
+  + `${why ? `이 바뀌었으나 요청한 것이 안 보여(${why})` : '과 글 모습이 안 바뀌어'} 섰는지 못 가렸다. 다음: 다시 부르지 않는다 — 띄운 편집 창(${where})에서`
   + ' 제목 · 본문 · 첨부를 보고 사람에게 확인받는다';
 
 // 채우고 누르고 가리는 손 — 창 확인 → 앞 모습 → 바꿀 것 넣기 → [임시저장] → 섰나 → (막혔으면 · 못 가린 새 글이면 멈춘다) → 편집 창 띄우기 →

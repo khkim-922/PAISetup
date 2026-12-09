@@ -25,8 +25,8 @@ Claude 의 Bash · PowerShell 도구 입력(`tool_input.command`)만 읽어 agy 
     않는다 — 글에서 경로 꼴의 낱말을 뽑아(몸통의 `candidates` 에 따옴표 안 · 맨 낱말을 더한다 — `shell_words`) 그 가운데
     **실제로 있는 감긴 파일**이 있으면 막는다. 명령이 그 파일로 무엇을 하든 같다. 명령어 이름 목록으로 가르지 않는다 — 목록은
     열려 있어 늘 빠진다. 상대 낱말은 그 호출의 일하는 자리(`Cwd`)에서 푼다.
-  ⚠ **읽는 손은 지난다** — 그 명령도 감긴 파일의 경로를 적는다. 낱말 가운데 하나가 설치된 스킬 사본 어느 것의
-    `read-drm.ps1` **과 같은 파일**이면 둔다(`calls_reader`). 이름이 아니라 파일로 가른다 — 같은 이름의 다른 파일은 못 지난다.
+  ⚠ **스킬의 손은 지난다** — 읽는 · 입히는 · 장 찍는 손도 감긴 파일의 경로를 적는다. 낱말 가운데 하나가 설치된 스킬 사본 어느
+    것의 손(몸통의 `HANDS`) **과 같은 파일**이면 둔다(`calls_hand`). 이름이 아니라 파일로 가른다 — 같은 이름의 다른 파일은 못 지난다.
   ⚠ 글에 경로가 안 적힌 읽기는 못 본다 — 와일드카드(`*.docx`) · 변수로 이은 경로 · 먼저 써 둔 스크립트 속 경로 · 명령 안
     `cd` 뒤의 상대 낱말.
   ⚠ 러너가 주는 `--dangerously-skip-permissions` 아래에서도 막는다 — 그 플래그는 권한 묻기만 건너뛰고 PreToolUse 훅의
@@ -136,15 +136,15 @@ def shell_words(text):
     return [w for rx in QUOTED_SPANS for w in rx.findall(text)] + BARE_WORD.findall(text)
 
 
-def calls_reader(drm, words, cwd):
-    """명령이 읽는 손을 부르나 — 낱말 가운데 설치된 스킬 사본 어느 것의 `read-drm.ps1` 과 **같은 파일**이 있나. 길잡이는
+def calls_hand(drm, words, cwd):
+    """명령이 스킬의 손을 부르나 — 낱말 가운데 설치된 스킬 사본 어느 것의 손(몸통의 `HANDS`)과 **같은 파일**이 있나. 길잡이는
     첫째 사본의 손을 내주지만, 모델은 제 홈의 스킬 본문을 읽고 그 사본의 손을 부른다(agy 홈 `~/.gemini/config/skills`)."""
-    readers = [os.path.join(d, drm.READER) for d in drm.skill_dirs()]
+    hands = [os.path.join(d, h) for d in drm.skill_dirs() for h in drm.HANDS]
     for w in words:
         p = drm.resolve(w, cwd)
-        for reader in readers:
+        for hand in hands:
             try:
-                if os.path.isfile(p) and os.path.samefile(p, reader):
+                if os.path.isfile(p) and os.path.samefile(p, hand):
                     return True
             except OSError:
                 continue
@@ -162,7 +162,7 @@ def deny_reason(text, cwd, shell, scratch):
     alt, ext_re = drm.ext_pattern(drm.handled_exts(sdir) if sdir else set())
     if shell:
         words = shell_words(text)
-        if calls_reader(drm, words, cwd):
+        if calls_hand(drm, words, cwd):
             return None
         toks = drm.candidates(text, alt) + words
     else:

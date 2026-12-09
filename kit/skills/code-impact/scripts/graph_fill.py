@@ -3,6 +3,7 @@
 
     python -X utf8 -I graph_fill.py fill <graphify-out/graph.json>
     python -X utf8 -I graph_fill.py mark <graphify-out/graph.json>  < graphify affected 의 출력
+    python -X utf8 -I graph_fill.py gaps                             채움도 잇지 않는 부름(NOT_FILLED)을 한 줄로 — explain · affected 의 다음 줄이 싣는다
 
 fill — graphify 의 그래프를 되살린 위에서 처음부터 판정한다: 앞 판에 우리가 더한 노드 · 간선은 빼고, 앞 판에 걷은 간선은 부르는
   파일이 그대로면 돌려놓는다(파일이 바뀌었으면 graphify 가 새로 낸 간선이 답이다). 몇 번을 돌려도 같은 그래프가 되고, 증명이 더
@@ -28,8 +29,7 @@ fill — graphify 의 그래프를 되살린 위에서 처음부터 판정한다
     나가는 안쪽 def(돌려주거나 넘기거나 꾸민 def)를 가리키고 그 def 가 같은 파일이나 부르는 파일이 싣는 모듈에 있다 — 넘겨받거나
     돌려받아 같은 이름에 담겨 올 수 있어 간선이 맞을 수 있다 · 매개변수인데 어딘가가 그 함수에 같은 이름의 값을 넘긴다(`handle(log)`) ·
     파워셸 · 셸에서 이름을 한 정의로 정하지 못했다
-  안 하는 것 — 객체의 메서드 부름(`run.hand()`) · 곁 폴더 밖의 모듈(실행 중에 sys.path 를 고쳐 싣는 것) · 표(사전)로 골라 부르는
-    함수 · 자바스크립트
+  안 하는 것 — ``NOT_FILLED`` 가 든다
 mark — affected 의 줄 가운데 우리가 더한 간선으로 닿은 줄 끝에 표시(MARK)를 붙이고, 물은 노드를 바로 부르는 파일마다 그 파일의
   다른 부름 줄을 한 줄(ALSO)로 단다 — graphify 는 (부르는 쪽, 불리는 쪽) 한 쌍에 첫 줄 하나만 남긴다. 그 노드가 정의된 파일의
   부름 줄은 간선이 없어도 「(간선 없음)」 줄로 댄다 — 채움도 못 이은 부름(이름을 한 정의로 못 정했다)이 거기 남는다.
@@ -58,6 +58,8 @@ from graph_shape import CALL_RELATIONS, CONFIDENCE, line_no, top_kind  # noqa: E
 
 ORIGIN = "code-impact-fill"          # 우리가 더한 간선의 `_origin` — 다음 판이 이 값으로 제 것을 걷는다
 RECORD_NAME = "graph-fill.json"      # 걷은 간선 · 더한 간선의 기록. graph.json 곁에 산다
+NOT_FILLED = ("객체의 메서드 부름(`run.hand()`) · 실행 중에 sys.path 를 고쳐 싣는 다른 폴더의 모듈 · 표(사전)로 골라 부르는 함수 · "
+              "자바스크립트 · 파워셸 · 셸에서 한 정의로 못 정한 이름(같은 이름이 함께 실린 파일 여럿에 있다 · 변수 경로로 실었다)")
 MARK = "  [FILLED — 소스의 구문 나무로 채운 부름]"
 STALE = "(그래프가 채운 판이 아니다 — 곁 모듈 · 파워셸 · 셸 부름이 빠졌을 수 있다. update 를 다시 돌린다)"
 LINKED_RELATIONS = CALL_RELATIONS + ("references",)   # 이 관계로 이미 이어진 짝에는 더하지 않는다
@@ -780,12 +782,15 @@ def mark(graph_path: pathlib.Path, lines: list) -> list:
 
 
 def main(argv: list) -> int:
-    if len(argv) != 2 or argv[0] not in ("fill", "mark"):
-        print(__doc__.split("\n\n")[1], file=sys.stderr)
-        return 2
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
+    if argv == ["gaps"]:
+        print(NOT_FILLED)
+        return 0
+    if len(argv) != 2 or argv[0] not in ("fill", "mark"):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
     graph_path = pathlib.Path(argv[1])
     try:
         if argv[0] == "fill":
