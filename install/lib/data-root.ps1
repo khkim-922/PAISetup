@@ -15,9 +15,14 @@
 
 # 옮기는 동안 옛 자리의 이름 — 같은 볼륨 안의 이름 바꾸기라 한 번에 서고, 그 안의 파일을 쥔 프로세스가 있으면 거절된다
 $DataMovingTail    = '.paisetup-moving'
-# 옮기느라 끈 비서 작업의 기록 — 뿌리 아래 파일. 설치가 옮기다 꺼지면(로그오프 · 끄기) 다음 설치가 이 기록대로 다시 켠다 — 안 그러면 꺼진
-#   작업을 사람이 끈 것으로 읽어 아침 보고가 다시 안 돈다
+# 붙잡은 비서 작업의 기록 — 설치기 기록 폴더(`$RecordRoot`) 아래 파일. 옮기느라 끈 작업과 로그온 문지기가 붙잡은 작업의 이름이 들고,
+#   데이터 자리 걸음이 끝에 이 기록대로 다시 켠다(설치가 옮기다 꺼졌으면 다음 설치가) — 안 그러면 꺼진 작업을 사람이 끈 것으로 읽어 아침
+#   보고가 다시 안 돈다. D 의 뿌리에 두지 않는다 — 물러난 판에 빈 뿌리가 남는다.
 $DataTasksOffLeaf  = '.paisetup-tasks-off'
+# 옮길 것이 쓰는 중이라 물러난 표지 — 설치기 기록 폴더 아래 파일. 로그온 문지기가 이 표지를 보고 일일 보고가 뜨기 전에 비서 작업을
+#   붙잡는다 — 로그온 뒤 보고가 띄운 로그인 창 Edge · 보고 창이 다음 설치의 옮기기를 또 막는다. 데이터 자리 걸음이 판마다 걷고, 쓰는 중이라
+#   물러난 판만 다시 쓴다.
+$DataMovePendingLeaf = '.paisetup-data-pending'
 $LedgerEntry       = 'bi-matrix-data\scripts\bim.py'
 # 데이터 자리를 쓰는 스킬 — 이 스킬의 스크립트를 명령줄에 든 프로세스가 돌면 옮기지 않는다
 $DataSkillDirs     = @('bi-matrix-data', 'mailbox-scan', 'mailbox-tidy', 'mailbox-work', 'daily-brief', 'company-work',
@@ -116,6 +121,19 @@ function Get-SecretaryTasks {
 function Set-SecretaryTaskOn([string]$Name, [bool]$On) {
   if ($On) { Enable-ScheduledTask -TaskPath $SecretaryTaskPath -TaskName $Name -ErrorAction Stop | Out-Null }
   else { Disable-ScheduledTask -TaskPath $SecretaryTaskPath -TaskName $Name -ErrorAction Stop | Out-Null }
+}
+
+# 작업 하나를 지금 한 판 돌린다 — 못 하면 던진다.
+function Start-SecretaryTask([string]$Name) { Start-ScheduledTask -TaskPath $SecretaryTaskPath -TaskName $Name -ErrorAction Stop }
+
+# 붙잡은 작업의 기록 — 이름들(없으면 빈 목록).
+function Read-HeldTasks { @(Get-Content -LiteralPath (Join-Path $RecordRoot $DataTasksOffLeaf) -ErrorAction SilentlyContinue | Where-Object { "$_".Trim() }) }
+
+# 붙잡은 작업의 기록에 이름을 더한다 — 있던 이름과 합쳐 쓴다. 못 쓰면 던진다.
+function Add-HeldTasks([string[]]$Names) {
+  $all = @(@(Read-HeldTasks) + @($Names) | Where-Object { $_ } | Select-Object -Unique)
+  New-Item -ItemType Directory -Path $RecordRoot -Force -ErrorAction Stop | Out-Null
+  [IO.File]::WriteAllLines((Join-Path $RecordRoot $DataTasksOffLeaf), [string[]]$all)
 }
 
 # 시계를 새 자리로 다시 건다 — 그 홈의 `clock.py register --dir <새 자리>`. 보고 시각표는 사용자 폴더에 있어 `--at` 없이 부르면 그대로다.
@@ -259,10 +277,13 @@ function Compare-DataReads($Before, $After, $Places) {
 # ── 손 ──
 
 # 옮기고 뿌리를 심는다 — 비서 작업을 끄고 · 쓰는 중이면 물러나고 · 읽어 두고 · 옮기고 · 시계를 새 자리로 다시 걸고 · 뿌리를 심고 · 다시
-#   읽어 견주고 · 맞으면 옛 사본을 지운다. 끈 작업은 어느 갈래로 끝나든 켜 둔다(사람이 끈 시계는 다시 건 뒤에도 끈 채다).
+#   읽어 견주고 · 맞으면 옛 사본을 지운다. 끈 작업은 붙잡은 작업의 기록에 더해 두고 켜지 않는다 — 부르는 `Sync-DataRoot` 가 끝에 기록대로
+#   켠다(사람이 끈 시계는 기록에 안 들어 다시 건 뒤에도 끈 채다). 쓰는 중이라 물러나면 물러난 표지를 쓴다. 뿌리 폴더는 옮기기로 정한 뒤에 짓는다.
 #   받는 것: 자리 표(`Get-DataPlaces`) · 뿌리. 내는 것: 뿌리를 심었나. 물러난 판은 노란 줄, 진 판은 빨간 줄과 `$Fails` 다.
 function Move-DataRoot($Places, [string]$Root) {
   $wait = { param($why) Write-Host "  데이터 자리 — 이번에는 옮기지 않음: $why · 지금 자리 그대로이고 다음 설치(로그온 · 밤 자동 실행)가 다시 옮김" -ForegroundColor Yellow }
+  # 쓰는 중이라 물러난 판 — 표지를 남겨 다음 로그온 문지기가 일일 보고가 뜨기 전에 비서 작업을 붙잡게 한다
+  $busyWait = { param($why) Set-Content -LiteralPath (Join-Path $RecordRoot $DataMovePendingLeaf) -Value $why -Encoding UTF8 -ErrorAction SilentlyContinue; & $wait "$why · 다음 로그온에 일일 보고보다 먼저 옮김" }
   $moving = @($Places | Where-Object { $_.State -eq 'move' })
   $py = Measure-Runs 'python' '--version'
   if ($py -eq 'unmeasured') { & $wait "python 이 도는지 확인하지 못함 — 옮긴 뒤 스킬로 읽어 볼 수 없음"; return $false }
@@ -272,18 +293,15 @@ function Move-DataRoot($Places, [string]$Root) {
   $clockHome = Get-SecretaryHome
   if ($clock -and ($py -ne 'yes' -or -not $clockHome)) { & $wait "일일 보고 시계를 새 자리로 다시 걸 입구(python · $ClockEntry)가 없음"; return $false }
   $clockOn = [bool]($clock -and $clock.Enabled)   # 끄기 전에 적는다 — 다시 건 시계는 켜진 채 서서, 사람이 꺼 둔 시계면 다시 끈다
-  $off = New-Object System.Collections.Generic.List[object]
-  $offFile = [IO.Path]::Combine($Root, $DataTasksOffLeaf)
   try {
     $toOff = @($tasks | Where-Object { $_.Enabled })
-    New-Item -ItemType Directory -Path $Root -Force -ErrorAction Stop | Out-Null
-    [IO.File]::WriteAllLines($offFile, [string[]]@($toOff | ForEach-Object { $_.Name }))
-    foreach ($t in $toOff) { Set-SecretaryTaskOn $t.Name $false; $off.Add($t) }
+    Add-HeldTasks @($toOff | ForEach-Object { $_.Name })
+    foreach ($t in $toOff) { Set-SecretaryTaskOn $t.Name $false }
     $busy = if ($moving.Count) { Get-DataBusy $moving } else { '' }
-    if ($busy) { & $wait $busy; return $false }
+    if ($busy) { & $busyWait $busy; return $false }
     $before = if ($py -eq 'yes') { Read-DataSkills } else { @{} }
     $m = Move-DataPlaces $Places
-    if ($m.Busy) { & $wait "다른 프로그램이 $($m.Busy) 안의 파일을 쥐고 있음"; return $false }
+    if ($m.Busy) { & $busyWait "다른 프로그램이 $($m.Busy) 안의 파일을 쥐고 있음"; return $false }
     if ($m.Why) {
       Write-Host "  ! 데이터 자리 — 옮기다 멈추고 지금 자리로 되돌림: $($m.Why)" -ForegroundColor Red
       $script:Fails.Add('데이터 자리 (옮기기)'); return $false
@@ -310,9 +328,6 @@ function Move-DataRoot($Places, [string]$Root) {
   } catch {
     Write-Host "  ! 데이터 자리 — $(Say-Why $_)" -ForegroundColor Red
     $script:Fails.Add('데이터 자리'); return $false
-  } finally {
-    $names = foreach ($t in $off) { $t.Name }
-    if (Restore-TasksOff $names) { Remove-Item -LiteralPath $offFile -Force -ErrorAction SilentlyContinue }
   }
 }
 
@@ -329,6 +344,19 @@ function Restore-TasksOff([string[]]$Names) {
   return $all
 }
 
+# 붙잡은 비서 작업을 기록대로 다시 켜고, 일일 보고 시계가 그 안에 있었으면 지금 한 판 돌린다 — 붙잡는 동안 놓친 보고가 기다리지 않고
+#   선다(판은 띄울 때인지 스스로 가린다). 다 켰으면 기록을 지운다. 못 켠 작업은 빨간 줄과 `$Fails` 다(`Restore-TasksOff`).
+function Resume-HeldTasks {
+  $held = @(Read-HeldTasks)
+  if (-not $held.Count) { return }
+  if (-not (Restore-TasksOff $held)) { return }
+  Remove-Item -LiteralPath (Join-Path $RecordRoot $DataTasksOffLeaf) -Force -ErrorAction SilentlyContinue
+  if ($held -contains $ClockTaskLeaf) {
+    try { Start-SecretaryTask $ClockTaskLeaf }
+    catch { Write-Host "  ! 데이터 자리 — 일일 보고를 바로 한 판 돌리지 못함: $(Say-Why $_) · 다음 주기에 돈다" -ForegroundColor Yellow }
+  }
+}
+
 # 옛 데이터가 없던 자리(`none`)에 새 자리를 짓고 옛 자리에 그리로 가는 이음을 세운다 — 뿌리를 심기 전에 뜬 프로세스가 옛 자리에 새로
 #   써도 새 자리에 쌓인다. 못 세운 자리는 노란 줄이다(다음 설치가 다시 세운다).
 function Join-EmptyPlaces($Places) {
@@ -341,19 +369,23 @@ function Join-EmptyPlaces($Places) {
 }
 
 # 걸음 — 데이터 뿌리를 정해 옮기고 심는다(이 파일 머리말). 사외 · 고정 D 가 없는 사내 · 사람이 다른 뿌리를 둔 PC 는 그대로 두고 한 줄 남긴다.
-#   지난 설치가 옮기다 꺼져 끈 비서 작업이 남았으면 먼저 다시 켠다. 옛 자리와 새 자리에 다 데이터가 있는 자리가 있으면 아무것도 안 옮기고
-#   그 자리를 댄다. 옛 데이터가 없는 자리에는 이음만 세우고, 옮길 것이 없으면 뿌리만 심는다.
+#   옛 자리와 새 자리에 다 데이터가 있는 자리가 있으면 아무것도 안 옮기고 그 자리를 댄다. 옛 데이터가 없는 자리에는 이음만 세우고, 옮길 것이
+#   없으면 뿌리만 심는다. 어느 갈래로 끝나든 붙잡은 비서 작업(옮기느라 끈 것 · 로그온 문지기가 붙잡은 것 · 옮기다 꺼진 지난 판이 남긴 것)을
+#   끝에 다시 켜고 일일 보고를 한 판 돌린다(`Resume-HeldTasks`). 물러난 표지는 판마다 걷고, 쓰는 중이라 물러난 판만 다시 쓴다.
+#   받는 것 — `$RecordRoot`(설치기 기록 폴더 — 붙잡은 작업의 기록 · 물러난 표지가 산다) · 위 `Move-DataRoot` 가 받는 것.
 #   걷어내기에서는 안 돈다 — 옮긴 데이터 · 이음 · 뿌리 값은 사람의 데이터와 그 자리라 남긴다.
 function Sync-DataRoot {
   if ($Uninstalling) { return }
+  Remove-Item -LiteralPath (Join-Path $RecordRoot $DataMovePendingLeaf) -Force -ErrorAction SilentlyContinue
+  try { Sync-DataPlaces } finally { Resume-HeldTasks }
+}
+
+# 걸음의 몸 — 뿌리를 정해 자리를 재고 옮기거나 심는다. 붙잡은 작업은 안 푼다(부르는 `Sync-DataRoot` 가 끝에 푼다).
+function Sync-DataPlaces {
   $have = [Environment]::GetEnvironmentVariable($DataRootVar, 'User')
   if (-not $inside) { Write-Host "  데이터 자리 — 사외 PC 라 지금 자리 그대로$(if ($have) { " ($DataRootVar = $have)" })"; return }
   if (-not (Test-FixedDrive $DataRootDrive)) { Write-Host "  데이터 자리 — 고정 D 드라이브가 없어 지금 자리(%LOCALAPPDATA% · 홈 폴더) 그대로"; return }
   $root = [IO.Path]::Combine($DataRootDrive, $DataRootLeaf)
-  $offFile = [IO.Path]::Combine($root, $DataTasksOffLeaf)
-  if (Test-Path -LiteralPath $offFile) {
-    if (Restore-TasksOff @(Get-Content -LiteralPath $offFile -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $offFile -Force -ErrorAction SilentlyContinue }
-  }
   if ($have -and -not (Test-SamePath $have $root)) { Write-Host "  데이터 자리 — 사람이 정한 $DataRootVar 그대로 ($have)"; return }
   $places = @(Get-DataPlaces $root)
   $clash = @($places | Where-Object { $_.State -eq 'clash' })
