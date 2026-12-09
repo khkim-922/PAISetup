@@ -321,7 +321,7 @@ Set-WorkDirVar $script:WorkDir
 $plant = Invoke-Plant $bash $configRepoRoot
 if (-not $plant.Ran) { Write-Host "  ! 설정 적용 — $($plant.Why) · 홈 훅 · 신뢰 · 데스크탑 상태를 설정하지 못함" -ForegroundColor Yellow }
 elseif (-not $plant.Ok) { $Fails.Add("설정 적용 --plant ($($plant.Why))") }
-# ── 메일 비서 작업 다시 겨누기 — 등록된 메일함 스캔 예약을 거두고 걸린 일일 보고 시계를 이번 판이 깐 한 홈으로 다시 겨눈다(`Invoke-SecretaryAdopt`) ──────────
+# ── 메일 비서 작업 다시 겨누기 — 걸린 일일 보고 시계를 이번 판이 깐 한 홈으로 다시 겨눈다(`Invoke-SecretaryAdopt`) ──────────
 # ⚠ **스킬이 마지막으로 놓인 뒤에 돈다** — 설정 저장소가 있는 PC 는 위 `--install` 의 배포가 개인 층을 이번 판으로 채우고 홈에 다시
 #   놓는다. 「도구별 홈」 걸음 안에서 부르면 아직 기존 설치본인 개인 층 사본을 불러, 그 판에 없는 문은 실패하고 있는 문은 기존 코드로 돈다.
 #   「도구별 홈」이 이번 실행에 안 들면(바꾸기 묶음) 홈에 놓인 것이 없어 안 부른다.

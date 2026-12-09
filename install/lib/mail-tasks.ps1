@@ -1,12 +1,10 @@
-﻿#region 메일 비서 작업 다시 겨누기 — 등록된 메일함 스캔 예약을 거두고, 걸린 일일 보고 시계가 업데이트 뒤에도 지금 판 스킬을 부르게 한다
+﻿#region 메일 비서 작업 다시 겨누기 — 걸린 일일 보고 시계가 업데이트 뒤에도 지금 판 스킬을 부르게 한다
 
-# 메일 비서는 몇 분마다 메일함을 읽는 예약을 걸지 않는다 — 메일함은 보고 시각과 대화에서만 읽는다. 기존 설치본이 건 스캔 예약
-#   (`\mail-secretary\mailbox-scan`)은 업데이트 순간 그 PC 에서 도는 것이 설치뿐이라 설치가 거둔다. 일일 보고 시계(`\mail-secretary\daily-brief`)는
+# 설치는 메일함 스캔 예약을 걸지도 거두지도 않는다 — 사람이 대화에서 켜고 끈다(스킬 mailbox-scan). 일일 보고 시계(`\mail-secretary\daily-brief`)는
 #   걸 때 한 홈의 입구와 회사 메일 손의 절대 경로를 명령줄에 굳혀, 그 홈이 이번 판을 못 받았거나 걷혔으면 기존 코드를 부르거나 아무것도 못 부른
-#   채 조용히 돈다 — 그래서 설치가 다시 겨눈다. 이번 판이 깐 홈 하나를 골라 그 홈에서만 스킬 mailbox-scan 의 `scan.py adopt`(기존 예약 거두기)를,
-#   그 뒤 daily-brief 의 `unattended/clock.py adopt`(시계 다시 겨누기)를 부른다. 무엇을 거두고 다시 걸지는 두 `adopt` 가 혼자 정한다 — 이
-#   설치기는 부르고 끝 줄을 옮길 뿐이다. 두 `adopt` 는 여러 번 불러도 같고 건너뛴 갈래는 다 0 이며 서로의 차례에 안 기댄다. 계약(인자 · 끝 줄 ·
-#   종료 값)은 두 스킬의 `references/DESIGN.md`(스캔 「기존 예약 거두기 — adopt」 · 일일 보고 「사람 없는 실행의 문」)가 든다.
+#   채 조용히 돈다 — 그래서 설치가 다시 겨눈다. 이번 판이 깐 홈 하나를 골라 그 홈에서만 daily-brief 의 `unattended/clock.py adopt` 를 부른다.
+#   무엇을 다시 걸지는 `adopt` 가 혼자 정한다 — 이 설치기는 부르고 끝 줄을 옮길 뿐이다. `adopt` 는 여러 번 불러도 같고 건너뛴 갈래는 0 이다.
+#   계약(인자 · 끝 줄 · 종료 값)은 daily-brief 의 `references/DESIGN.md` 「사람 없는 실행의 문」이 든다.
 # ⚠ **한 홈에서만 부른다** — 홈마다 부르면 홈끼리 서로 제 쪽으로 시계를 다시 겨눈다.
 # ⚠ **홈에 깔린 사본을 부른다 — 짐의 사본이 아니다.** `adopt` 는 제 곁의 입구 · 손을 「이 홈」으로 본다 — 짐의 사본을 부르면 작업을 짐
 #   자리로 겨눈다. 부르는 자리는 「설정 저장소」 걸음 끝이다 — 개인 층이 홈에 마지막으로 놓은 뒤라야 이번 판의 사본이다.
@@ -55,24 +53,23 @@ function Invoke-SecretaryDoor([string]$Name, [string]$Entry, [string]$Head, [str
   finally { Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue }
 }
 
-# 고른 홈에서 스캔의 문 → 시계의 문 차례로 부른다. 깔린 시계가 없으면 아무것도 안 한다(python 도 안 잰다). python 을 못 쟀으면 부르지도
+# 고른 홈에서 시계의 문을 부른다. 깔린 시계가 없으면 아무것도 안 한다(python 도 안 잰다). python 을 못 쟀으면 부르지도
 #   건너뛰지도 않고 「안 한 걸음」으로 남긴다.
-# 짝 — 설정 저장소의 스킬 mailbox-scan `scripts/scan.py` 와 daily-brief `unattended/clock.py` 의 `adopt`.
+# 짝 — 설정 저장소의 스킬 daily-brief `unattended/clock.py` 의 `adopt`.
 function Invoke-SecretaryAdopt {
   $home_ = Get-SecretaryHome
   if (-not $home_) { return }
   $py = Measure-Runs 'python' '--version'
   if ($py -eq 'unmeasured') {
-    Add-UnmeasuredStep '메일 비서 작업' 'python --version' '옛 메일함 스캔 예약을 거두지도, 걸린 일일 보고 시계를 이번 판으로 다시 겨누지도 않음'
+    Add-UnmeasuredStep '메일 비서 작업' 'python --version' '걸린 일일 보고 시계를 이번 판으로 다시 겨누지 않음'
     return
   }
   if ($py -ne 'yes') {
-    Write-Host '  ! 메일 비서 작업 — python 이 실행되지 않아 옛 스캔 예약을 거두고 시계를 이번 판으로 다시 겨누는지 확인하지 못함' -ForegroundColor Red
+    Write-Host '  ! 메일 비서 작업 — python 이 실행되지 않아 시계를 이번 판으로 다시 겨누는지 확인하지 못함' -ForegroundColor Red
     $Fails.Add('메일 비서 작업 (python 없음)')
     return
   }
   $who = $home_.Who -join ' · '
-  Invoke-SecretaryDoor '옛 메일함 스캔 예약' (Join-Path $home_.Skills $ScanEntry) '예약' $who '옛 예약을 거두지 못함'
   Invoke-SecretaryDoor '일일 보고 시계' (Join-Path $home_.Skills $ClockEntry) '시계' $who '이번 판 스킬로 다시 겨누지 못함'
 }
 
