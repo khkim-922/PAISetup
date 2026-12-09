@@ -17,7 +17,8 @@ description: "사내 일정(내 일정함)을 보고 · 찾고, 일정 한 건�
 ```bash
 C="<이 스킬>/scripts/company_calendar.py"
 python -X utf8 -I "$C" show <첫날> <끝날>                                         # 며칠 치 내 일정(둘 다 든다) — 하루면 끝날을 뺀다
-python -X utf8 -I "$C" show <날> --who <이름> --who <이름> --free 60 --hours 13:00-18:00   # 나와 그분들이 다 비는 때 — 주소록의 사람이면 --people-file <people.json>
+python -X utf8 -I "$C" show <날> --who <이름> --who <이름> --free 60 --hours 13:00-18:00   # 나와 그분들이 다 비는 때 — 일정함을 공유받은 분만
+python -X utf8 -I "$C" show <첫날> <끝날> --people-file <people.json> --free 60   # 주소록이 찾은 사람들로 — 공유받지 않은 분이 끼면 이 꼴(--who 는 종료 2)
 python -X utf8 -I "$C" preview --title "<제목>" --start "<날> 15:00" --end "<날> 16:00"   # 넣을 판 · key — 「네」 뒤 add …같은 값… --confirm <key>
 python -X utf8 -I "$C" preview --title "<제목>" --due "<날>"                      # 기한 알림 — 자리를 손이 찾는다 · add 는 답의 start · end 로
 python -X utf8 -I "$C" preview --handle <show 의 handle> --start "내일 10:00"       # 한 건 옮기기 — 「네」 뒤 edit …같은 값… --confirm <key>

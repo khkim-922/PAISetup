@@ -16,7 +16,7 @@ python -X utf8 -I "<이 스킬>/scripts/mail.py" <명령> …     # 명령 · �
 python -X utf8 -I "<이 스킬>/scripts/mail.py" search "<낱말>" --from "<이름>" --since <YYYY-MM-DD>   # 낱말(제목 · 본문) × 보낸 분 × 날짜 — 아무 조합 · 낱말 없이도
 python -X utf8 -I "<이 스킬>/scripts/mail.py" list --since "<YYYY-MM-DD> 00:00"   # 메일함을 훑을 때 — 그때부터 온 메일을 모든 상자에 걸쳐 한 목록으로
 python -X utf8 -I "<이 스킬>/scripts/mail.py" read-many <unid> <unid> …   # 여러 통의 앞부분(머리 · 본문 앞)을 한 부름에
-python -X utf8 -I "<스킬 company-directory>/scripts/directory.py" find --name "<이름>" --out "<임시 폴더>"   # 사람 · 부서 찾기는 주소록이다 → 끝 줄 「draft 에 그대로:」 의 인자를 아래에 그대로
+python -X utf8 -I "<스킬 company-directory>/scripts/directory.py" find --name "<이름>" --out "<임시 폴더>"   # 사람 · 부서 찾기는 주소록이다(나에게는 --me) → 끝 줄 「draft 에 그대로:」 의 인자를 아래에 그대로
 python -X utf8 -I "<이 스킬>/scripts/mail.py" draft new --subject "<제목>" --body-file "<글 파일>" --to-file "<임시 폴더>/to.txt"
 python -X utf8 -I "<이 스킬>/scripts/mail.py" draft reply <unid> --body-file "<글 파일>"   # 답장 · 전체답장(all) · 전달(forward --to …)도 같은 꼴
 ```

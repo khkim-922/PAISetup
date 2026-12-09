@@ -186,14 +186,14 @@ Fasoo 없는 PC · 진짜 오피스 · 평문 표본으로 쟀다. 스크립트�
   열기). 띄움 하나가 2.6 ~ 3 초, 옛 판을 닫은 뒤 새 판이 응답하기까지 8 ~ 12 초 — 판마다 13 초쯤이다. 판독은 워드를 안 연다
 - 같은 PDF 를 `-Outline`(문서함 `read --outline`)으로 보니 워드 변환이 4 분 17 초였고, 그림 141 · 깨진 머리말 19 줄 · 워드 변환 44 쪽을 냈다
   — 스캔본인지 모르는 첫 읽기가 「글이 비었다」를 보려고 치르는 값이다
-- 잰 명령: 받은 파일 `F` 에 `time powershell -NoProfile -ExecutionPolicy Bypass -File read-drm.ps1 "$F" -Pages "2" -Ocr -EcmGated`
+- 잰 명령: 받은 파일 `F` 에 `time powershell -NoProfile -File read-drm.ps1 "$F" -Pages "2" -Ocr -EcmGated`
   (그동안 Acrobat 프로세스 수를 2 초마다 세면 1 → 3 → 5 로 오르내렸다) · `time python -X utf8 -I company_ecm.py read <id> --outline`
 
 ## 회사에서 잴 것 — 스캔본 판독
 
 - 칸 없는 Reader 에서 판독 한 쪽 · 다섯 쪽의 시간과 띄움 수 — 위 잰 명령 그대로, `-Pages "2"` 와 `-Pages "1,2,3,4,5"` 로. 띄움은 쪽 수 + 1
   번(Acrobat 프로세스 수가 쪽 수 + 1 번 오르내린다) · 한 쪽은 띄움 둘(30 초 남짓)이어야 한다
-- 칸 없는 Reader 가 문서 칸에 보낸(post) 키로 쪽을 넘기나 · 넘긴 쪽의 위가 맞나 — 받은 파일에 `powershell -NoProfile -ExecutionPolicy Bypass
+- 칸 없는 Reader 가 문서 칸에 보낸(post) 키로 쪽을 넘기나 · 넘긴 쪽의 위가 맞나 — 받은 파일에 `powershell -NoProfile
   -File docs/drafts/skill-quality/repro/scan/probe_postkey.ps1 -Tree <claude-config> -Pdf "$F" -Out <폴더>` 를 돌린다. 「넘긴다 · 위가 맞다」인
   키가 있으면(칸 있는 Reader 에서는 오른쪽 화살표였다) 여러 쪽이 띄움 둘로 줄 길이 서고, 없으면 쪽마다 다시 열기가 남는다
 

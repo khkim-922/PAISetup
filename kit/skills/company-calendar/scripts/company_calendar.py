@@ -1232,7 +1232,7 @@ def show_of(args, agenda, reader, today: date, shown: tuple) -> dict:
     free = free_of(agenda, mine + shared, first, last, args.free, hours, datetime.now(agenda.KST), counted, failed,
                    reader.unread, holidays, holidays_failed, unseen) if hours else None
     out = show_answer(agenda, today, first, last, mine, shared if shared_asked(args, picked) else None,
-                      people_answer(seen, unseen) if args.people_file else None, failed, reader.unread, holidays, holidays_failed, free)
+                      people_answer(seen, unseen, told=bool(free)) if args.people_file else None, failed, reader.unread, holidays, holidays_failed, free)
     fit_days(out, show_more(last, args))
     return out
 
@@ -1249,9 +1249,10 @@ def shared_asked(args, picked: list) -> bool:
     return bool(picked or args.shared or args.who)
 
 
-def people_answer(seen: list, unseen: list) -> dict:
-    """답의 ``people`` — 그 일정함으로 본 분 · 못 본 분 · 사람에게 할 말."""
-    return {"seen": seen, "unseen": unseen, "word": people_word(unseen)}
+def people_answer(seen: list, unseen: list, *, told: bool) -> dict:
+    """답의 ``people`` — 그 일정함으로 본 분 · 못 본 분 · 사람에게 할 말. ``told`` 면 못 본 분의 말은 비는 때의 말(``free.word``)이 이미 했다 —
+    한 답에 같은 문장이 두 번 서면 받는 쪽이 사람에게 두 번 전한다."""
+    return {"seen": seen, "unseen": unseen, "word": people_word([] if told else unseen)}
 
 
 def unread_rows(unread: list) -> list:

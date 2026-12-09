@@ -52,11 +52,12 @@ DOCS_ROOT_ENV = "ECM_DOCS_ROOT"
 DEFAULT_READER = DRM_READ_SCRIPTS / "read-drm.ps1"
 CAPTURE_PAGES = DRM_READ_SCRIPTS / "capture_pages.ps1"     # 그 스킬의 그림 뜨기 — 쪽 · 표 · 엑셀 그림
 CAPTURE_SLIDES = DRM_READ_SCRIPTS / "capture_slides.ps1"   # 그 스킬의 장 찍기 — 덱
-# PowerShell 손을 띄우는 머리 — 프로필 없이, 실행 정책은 그 프로세스에서만 푼다. 이 손이 띄우는 것도 답에 내는 명령도 이 머리다
-POWERSHELL_FILE = ("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File")
+# PowerShell 머리 둘 — 이 손이 안에서 띄우는 것은 실행 정책을 그 프로세스에서만 풀고, 답에 내 모델 · 사람이 칠 명령은 형제 스킬이 내준 머리다
+POWERSHELL_FILE = ("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File")   # 손이 안에서 띄우는 머리 — 사람 · 모델 눈에 안 선다
 NO_KEEP_FLAG = "-NoKeep"   # 읽는 손 · 뜨는 손이 그 스킬의 남긴 자리에 한 벌 더 두지 않게 하는 깃발
 # 읽는 손이 받는 확장자 → 여는 앱(Word · Excel · PPT) — 받는 꼴마다 글 맨 위에 목차를 둔다. 덱(PPT)인가가 그림 뜨기 명령을 고른다
-READER_APPS, = _values(DRM_READ_SCRIPTS / "handler.json", "handler")
+READER_APPS, _SHOWN = _values(DRM_READ_SCRIPTS / "handler.json", "handler", "call")
+POWERSHELL_SHOWN = tuple(_SHOWN)   # 모델 · 사람이 칠 명령의 머리 — 그 스킬이 내준 꼴(실행 정책을 넘는 깃발이 없다)
 READER_SUFFIXES = frozenset(READER_APPS)
 # 읽는 손의 답의 꼴 — 받는 확장자가 아닌 파일의 실패 줄 머리 · 앱마다 벗긴 평문 파일의 확장자(-OutDir 의 글 곁에 놓인다) · 판독한 쪽 그림
 # 이름(첫 자리 칸 앞까지가 고르는 무늬다) · 글 맨 위 목차의 머리

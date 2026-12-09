@@ -35,7 +35,7 @@
     보안등급을 모른다. 스킬 company-ecm 의 손이 등급 문을 지난 답에서 이를 때만 준다(바탕 office-base.ps1 의 Assert-EcmGateOpen).
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File capture_slides.ps1 -Path out.pptx -Slides "3,8"
+    powershell -File capture_slides.ps1 -Path out.pptx -Slides "3,8"
 #>
 [CmdletBinding()]
 param(

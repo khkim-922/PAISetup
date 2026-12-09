@@ -58,8 +58,7 @@
    보는 길은 스킬 company-ecm 의 `read` 다. 그 폴더는 그 손 · 읽는 부품과 같은 차례(환경변수 · 스킬의 값 파일 `places.json`)로 읽고,
    감긴 파일이 걸린 턴에만 읽는다.
 ⚠ **덧말은 사실로 쓴다** — 명령조의 바깥 글은 프롬프트 주입 방어에 걸릴 수 있다(웹 다시 찾기와 같은 까닭).
-⚠ **명령의 경로는 슬래시로 적는다** — 모델이 Bash 로 칠 때 겹따옴표 안의 역슬래시는 셸이 접고, 겹역슬래시는 홈 훅
-   (`bash-backslash-deny.sh`)이 두 배로 고쳐 넘긴다. PowerShell 은 슬래시 경로를 그대로 받는다.
+⚠ **명령의 경로는 슬래시로 적는다** — 모델이 Bash 로 칠 때 겹따옴표 안의 역슬래시는 셸이 접는다. PowerShell 은 슬래시 경로를 그대로 받는다.
 ⚠ **재다 져도 막지 않는다** — 뜻밖의 예외는 그 이름만 대는 한 줄로 바꾸고 0 으로 끝낸다. 길잡이가 죽은 사실은 남기되
    사람이 보낸 글은 그대로 간다.
 
@@ -87,6 +86,8 @@ HANDS = (READER,) + tuple(os.path.join('scripts', n) for n in ('change_doc.ps1',
 LIBRARY = os.path.join('scripts', 'office-read.ps1')  # 읽는 부품 — 글자를 뽑는 손이 싣는다
 HANDLER_VALUE = os.path.join('scripts', 'handler.json')   # 스킬이 내주는 확장자 표 — 확장자 → 여는 앱(그 스킬의 `scripts/handout.py`)
 HANDLER_KEY = 'handler'
+CALL_KEY = 'call'          # 같은 값 파일의 열쇠 — 모델이 칠 그 스킬 명령의 머리(낱말 목록)
+CALL_FALLBACK = 'powershell -NoProfile -File'   # 그 열쇠를 못 읽은 옛 설치에 대는 머리 — 그 스킬 SKILL.md 의 꼴
 FASOO_MARK = b'DRMONE'    # Fasoo 가 감싼 파일의 머리 표지
 HEAD_BYTES = 16           # 표지를 찾는 머리 길이 — 표본은 셋째 바이트에서 시작한다
 B64_HEAD = 24             # 머리 16 바이트를 푸는 데 드는 base64 글자 수 — 4 · ⌈16 / 3⌉
@@ -158,6 +159,18 @@ def handled_exts(sdir):
     if not isinstance(table, dict):
         return set()
     return {e.lower() for e in table if isinstance(e, str) and e.startswith('.')}
+
+
+def call_head(sdir):
+    """모델이 칠 그 스킬 명령의 머리 — 스킬이 내준 값 파일(`scripts/handler.json` 의 `call`). 못 읽으면 `CALL_FALLBACK`."""
+    try:
+        with open(os.path.join(sdir, HANDLER_VALUE), encoding='utf-8-sig') as f:
+            head = json.load(f).get(CALL_KEY)
+    except (OSError, ValueError, AttributeError):
+        head = None
+    if isinstance(head, list) and head and all(isinstance(w, str) for w in head):
+        return ' '.join(head)
+    return CALL_FALLBACK
 
 
 def ecm_root(sdir):
@@ -429,11 +442,6 @@ def slash(p):
     return p.replace('\\', '/')
 
 
-def ps_quote(s):
-    """PowerShell 홑따옴표 글자 — 안의 홑따옴표는 겹친다."""
-    return "'" + s.replace("'", "''") + "'"
-
-
 def ecm_split(paths, sdir):
     """`(문서함(ECM) 에이전트가 받은 파일들, 나머지)` — 그 폴더의 파일은 스킬 스크립트가 거절해 문서함 손으로 가야 한다."""
     root = ecm_root(sdir) if paths else None
@@ -472,10 +480,9 @@ def message(event, paths, attached, sdir, out_dir):
                  % ' · '.join('%s → %s' % (t, slash(p)) for t, p in attached if p))
     if not paths and not written:
         return head
-    cmd ='powershell -NoProfile -ExecutionPolicy Bypass -Command "& %s -Path %s -OutDir %s"' % (
-        ps_quote(slash(os.path.join(sdir, READER))),
-        ','.join(ps_quote(slash(p)) for p in list(paths) + written),
-        ps_quote(slash(out_dir)))
+    cmd = '%s "%s" %s -OutDir "%s"' % (
+        call_head(sdir), slash(os.path.join(sdir, READER)),
+        ' '.join('"%s"' % slash(p) for p in list(paths) + written), slash(out_dir))
     return head + (' 글자는 스킬 %s 가 오피스를 태워 뽑는다 — Fasoo 에이전트가 도는 PC(회사 PC)에서만 풀린다'
                    '(%s — 차례와 주의는 그 2 · 3절). 이 파일들이면: %s'
                    ' — 뽑은 글자는 -OutDir 에 「<파일 이름>.md」로 남는다. 워드 · 엑셀은 평문 파일도 그 곁에 남는다 — 셈 · 수식 · 메모는'

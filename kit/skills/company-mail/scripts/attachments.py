@@ -38,7 +38,7 @@ READER_SKILL = "drm-office-read"
 READER_TABLE = HERE.parents[1] / READER_SKILL / "scripts" / "handler.json"     # 형제 스킬이 내주는 값 — 스킬 홈에 나란히 깔린다
 READER_TABLE_KEY = "handler"                                                     # 그 값 파일의 열쇠 — 점 붙은 확장자 → 여는 앱
 READER_HAND = READER_TABLE.parent / "read-drm.ps1"                                # 감긴 문서를 통째로 읽는 그 스킬의 명령
-READER_CALL = 'powershell -NoProfile -ExecutionPolicy Bypass -File "{hand}" "{path}"'   # 그 명령의 부르는 꼴(그 스킬 SKILL.md 그대로)
+READER_CALL_KEY = "call"                                                         # 같은 값 파일의 열쇠 — 그 스킬 명령을 부르는 머리(낱말 목록)
 PLAIN = "평문이다 — 보통 파서로 읽는다"
 WRAPPED = "DRM 에 감겼다"
 
@@ -87,6 +87,16 @@ def reader_exts() -> frozenset[str] | None:
     return frozenset(ext[1:].lower() for ext in table if isinstance(ext, str) and ext.startswith(".")) or None
 
 
+def reader_call(path: pathlib.Path) -> str:
+    """감긴 문서 ``path`` 를 통째로 읽는 명령 — 그 스킬이 내준 머리에 그 손과 파일을 붙인다. 머리를 못 읽으면 손 경로만 댄다."""
+    try:
+        head = json.loads(READER_TABLE.read_text(encoding="utf-8-sig")).get(READER_CALL_KEY)
+    except (OSError, ValueError, AttributeError):
+        head = None
+    head = " ".join(head) if isinstance(head, list) and all(isinstance(w, str) for w in head) else ""
+    return f'{head} "{READER_HAND}" "{path}"'.lstrip()
+
+
 def note(name: str, data: bytes, path: pathlib.Path | None = None) -> str:
     """받은 첨부 하나를 무엇으로 읽나 이르는 말 — 머리말의 여섯 가운데 하나. ``path``(남긴 파일)를 주면 읽는 손이 받는 꼴의 말에 채운
     명령을 단다."""
@@ -97,7 +107,7 @@ def note(name: str, data: bytes, path: pathlib.Path | None = None) -> str:
         return PLAIN
     ext, takes = ext_of(name), reader_exts()
     if takes and ext in takes:
-        return f"{WRAPPED} — 스킬 {READER_SKILL} 로 읽는다" + (f": {READER_CALL.format(hand=READER_HAND, path=path)}" if path else "")
+        return f"{WRAPPED} — 스킬 {READER_SKILL} 로 읽는다" + (f": {reader_call(path)}" if path else "")
     if ext in HWP_EXTS:
         return f"{WRAPPED} — 감긴 한글(.{ext})은 풀어 읽을 손이 없어 이 PC 에서 글자를 못 뽑는다"
     if takes is None:

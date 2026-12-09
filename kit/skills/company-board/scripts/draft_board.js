@@ -76,14 +76,22 @@ async function attachPage(cdp, targetId) {
 
 const pages = async () => (await devtools('/json/list')).filter(t => t.type === 'page');
 
-// 게시판 화면 탭 — 있으면 그것, 없으면 입구를 새 탭으로 열어 선 뒤의 것
+// 화면 스크립트가 쓰는 AJAX 문(메시지 한 줄)이 JSON 으로 답하나 — 글 화면(XClickController)은 서도 이 문의 세션만 끊긴 탭이 있다. 그
+// 탭에서 [임시저장]을 누르면 화면의 저장 물음 · 게시판 설정 확인이 로그인 창 글을 받아 깨진다(articleSave → messagePop 의 indexOf)
+const AJAX_LIVE = `(()=>{ try { const x = new XMLHttpRequest();
+  x.open('GET', _webapp + '/AjaxController?facade=CommonFacade&command=viewMsg&ajax_result_type=JSON&msgId=BBS-000136&locale=ko', false);
+  x.send(); return /^\\s*\\{/.test(x.responseText); } catch (e) { return false; } })()`;
+
+// 게시판 화면 탭 — AJAX 세션이 산 탭이 있으면 그것, 없으면 입구를 새 탭으로 열어 선 뒤의 것. 입구로 새로 들어가면 같은 Edge 의 게시판
+// 세션이 다시 서서 그 뒤에 여는 창도 산다. 세션이 끊긴 탭은 그대로 둔다(사람이 보던 화면일 수 있다)
 async function boardTab(cdp) {
   const seen = async () => {
     for (const t of (await pages()).filter(t => BOARD_TAB.test(t.url))) {
       const page = await attachPage(cdp, t.id).catch(() => null);   // 멈춘 탭은 건너뛰고 다음 탭 · 새 탭으로 간다
       if (!page) continue;
       const ok = await waitFor(5, () => page.ev('_tabIfr0', "typeof writeArticle === 'function'").catch(() => false));
-      if (ok) return {page, targetId: t.id};
+      if (ok && await page.ev('_tabIfr0', AJAX_LIVE).catch(() => false)) return {page, targetId: t.id};
+      trace(ok ? '게시판 탭의 AJAX 세션이 끊겼다 — 입구로 새로 연다' : '게시판 탭이 안 섰다');
       await page.detach();
     }
     return null;
@@ -446,10 +454,14 @@ async function save(cdp, a) {
   }
 }
 
-// 연 창이 다 서고 그 출발의 글인가 — 아니면 그 출발의 말로 멈춘다(종료 2)
+// 연 창이 다 서고 그 출발의 글인가 — 아니면 그 출발의 말로 멈춘다(종료 2). 창의 AJAX 세션이 끊겼으면 아무 칸도 안 바꾼 채 멈춘다(종료 1 —
+// 다시 부르면 서는 자리라 EP 로그인을 이르는 종료 3 이 아니다)
 async function checkWindow(win, a, start) {
   await ready(win);
   if (!(await start.verify(win, a))) throw fail(EXIT.ARGS, start.notOpened(a));
+  if (!(await formFrameEval(win, AJAX_LIVE).catch(() => false)))
+    throw fail(EXIT.FAIL, '편집 창의 게시판 세션이 끊겨 [임시저장]이 깨진다 — 아무 칸도 안 바꿨다. 다음: 그 창을 닫고 같은 부름을 한 번 더 한다'
+      + '(손이 게시판을 새로 열어 세션을 세운다). 또 이 말이면 스킬 ep-login');
 }
 
 // 저장 앞의 모습 — {title: 저장 뒤 임시보관함에서 찾을 제목(준 제목 — 명령이 앞뒤 빈칸을 걷어 준다 — 없으면 앞뒤 빈칸을 걷은 창의 제목. 게시판이

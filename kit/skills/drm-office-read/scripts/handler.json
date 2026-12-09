@@ -1,4 +1,5 @@
 {
+  "call": ["powershell", "-NoProfile", "-File"],
   "handler": {
     ".doc": "Word",
     ".docx": "Word",

@@ -3,9 +3,9 @@
     안에서 고쳐 저장하면 감긴 채 남는다.
 
     부르는 꼴:
-        powershell -NoProfile -ExecutionPolicy Bypass -File change_doc.ps1 -Path <파일> -App Word|Excel|PPT -Ops <JSON 파일>
+        powershell -NoProfile -File change_doc.ps1 -Path <파일> -App Word|Excel|PPT -Ops <JSON 파일>
             [-WaitSeconds 30 | -Open]
-        powershell -NoProfile -ExecutionPolicy Bypass -File change_doc.ps1 -CheckOnly -App Word|Excel|PPT -Ops <JSON 파일>
+        powershell -NoProfile -File change_doc.ps1 -CheckOnly -App Word|Excel|PPT -Ops <JSON 파일>
 
     대상 — 부르는 쪽이 아는 사실을 인자로 받는다.
       - 기다림(기본 · 문서함) — 다른 손이 그 파일을 창에 띄우는 중이다. 떠 있는 앱에서 전체 경로가 같은 문서를 ``WaitSeconds`` 안에
@@ -1205,8 +1205,9 @@ function Set-SheetsFromFile($Application, $Document, [string]$File, $Progress) {
        대상 · 피벗 묶음을 짓고 피벗 둘레를 떠 둔 뒤(Get-PivotShots), 못 할 까닭이 없으면 갈아 끼운 뒤 사본을 닫는다. @{ Why(못 할 까닭 — 문서를 안 건드렸다); Where(무엇을
        바꿨나 한 줄) } 가운데 하나를 낸다. 갈아 끼우다 멈추면 던진다(Set-SheetsFromPlan) #>
     $source = $null
+    # 새 파일을 못 여는 것은 문서를 건드리기 전이라 거절이다 — 던지면 몸이 「고치다 멈췄다」로 올려 부르는 쪽이 창의 판을 의심한다
+    try { $source = Open-SourceCopy $Application $File } catch { return @{ Why = ('그 파일을 오피스가 못 열었다: ' + $_.Exception.Message) } }
     try {
-        $source = Open-SourceCopy $Application $File
         $targets = Get-SheetTargets $Document $source.Book
         if ($targets -is [string]) { return @{ Why = $targets } }
         $groups = Get-PivotGroups $Document $targets

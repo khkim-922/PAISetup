@@ -21,9 +21,9 @@
     답에서만 이른다.
 
 .EXAMPLE
-    powershell -NoProfile -ExecutionPolicy Bypass -File capture_pages.ps1 -Path report.pdf
-    powershell -NoProfile -ExecutionPolicy Bypass -File capture_pages.ps1 -Path report.docx -Pages "1,3"
-    powershell -NoProfile -ExecutionPolicy Bypass -File capture_pages.ps1 -Path sales.xlsx -Pages "2"
+    powershell -NoProfile -File capture_pages.ps1 -Path report.pdf
+    powershell -NoProfile -File capture_pages.ps1 -Path report.docx -Pages "1,3"
+    powershell -NoProfile -File capture_pages.ps1 -Path sales.xlsx -Pages "2"
 #>
 [CmdletBinding()]
 param(

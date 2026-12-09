@@ -26,8 +26,9 @@ Fasoo DRM 은 파일을 **통째로 자기 컨테이너로 감싼다.** 확장�
 | 그림 뜨기 | `capture_pages.ps1` · `capture_slides.ps1` | 쪽 · 표 · 엑셀 그림 · 장의 그림(3 절 · 4 절) |
 | 입히기 | `change_doc.ps1 -Path <파일> -App Word\|Excel\|PPT -Ops <JSON 파일> -Open` | 평문 파일을 감긴 원본에 입혀 감긴 채 저장한다 — 조각 바꾸기 · 장 · 시트 끼워 넣기 · 통째 갈아 끼우기 · 시트 갈아 끼우기. 결과는 JSON 한 줄(아래 「입히기」) |
 
-명령은 다 `powershell -NoProfile -ExecutionPolicy Bypass -File "<이 스킬>/scripts/<명령>" …` 로 부른다 — `Get-Help` 는 깃발의 꼴만 내고,
-깃발마다의 뜻은 스크립트 맨 위 인자 블록의 주석이 든다.
+명령은 다 `powershell -NoProfile -File "<이 스킬>/scripts/<명령>" …` 로 부른다 — `Get-Help` 는 깃발의 꼴만 내고,
+깃발마다의 뜻은 스크립트 맨 위 인자 블록의 주석이 든다. 그 부름이 실행 정책으로 지면(「스크립트를 실행할 수 없으므로」 ·
+「디지털 서명되지 않았습니다」) 정책을 넘는 깃발을 붙여 다시 치지 않는다 — 그 말을 사람에게 그대로 이르고, 문서함 문서면 스킬 company-ecm 의 `read` 로 간다(그 손은 안에서 띄워 정책에 안 걸린다).
 앱 띄우기는 건당 수 초라 **파일은 한 번에 몰아 넘긴다**(폴더째도 된다). 큰 문서 · 여러 파일 · 입히기는 몇 분이 들 수 있다 — 셸 도구의
 기본 시한(2 분)보다 길게 주거나 배경으로 띄우고 끝 알림을 기다린다.
 
@@ -147,7 +148,7 @@ XML · JPEG 은 안 감긴다. 다른 PC 에서도 이을 재료는 감기지 �
 버퍼를 읽는다.
 
 ```bash
-powershell -NoProfile -ExecutionPolicy Bypass -File "<이 스킬>/scripts/capture_slides.ps1" -Path deck.pptx -Slides "1,8"
+powershell -NoProfile -File "<이 스킬>/scripts/capture_slides.ps1" -Path deck.pptx -Slides "1,8"
 ```
 
 찍은 그림에서는 재서는 안 보이는 것(색 대비 · 활자 인상 · 여백 균형)을 본다. 남는 자리와 `-OutDir` · `-NoKeep` 은 3 절과 같다.

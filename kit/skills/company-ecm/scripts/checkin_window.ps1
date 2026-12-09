@@ -2,7 +2,7 @@
     ECM 에이전트의 「편집완료」 창에서 다음 판을 고르고 수정 내용을 적어 올린다 — 편집으로 연 문서를 저장하고 오피스를 끝낸 뒤에 부른다.
 
     부르는 꼴:
-        powershell -NoProfile -ExecutionPolicy Bypass -File checkin_window.ps1 -ObjectId <16 hex> -Desc <수정 내용> -Current <지금 판>
+        powershell -NoProfile -File checkin_window.ps1 -ObjectId <16 hex> -Desc <수정 내용> -Current <지금 판>
             [-WaitSeconds 60] [-FindOnly]
 
     내는 것: 표준 출력에 JSON 한 줄({"found":…,"choices":[…],"picked":…,"saved":…,"closed":…}). 종료 값 0 올렸다(창이 닫혔다 ·

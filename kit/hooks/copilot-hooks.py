@@ -15,8 +15,7 @@
 
 **싣는 것** — 셸 실수 문(`shell-slip.py` — Copilot 의 셸은 PowerShell 이라 그 문법으로 가른다) · 게이트 건너뛰기 물음(세션
 저장소의 `.claude/hooks/gate-bypass-ask.sh` 를 그대로 부른다) · DRM 길잡이(`drm-guide.py` · 셸 낱말 읽기는 `agy-hooks.py`) ·
-BOM 보정(`codex-safety-hooks.py` 의 패치 경로 읽기와 BOM 찍기). 겹역슬래시 훅은 안 싣는다 — Copilot 은 PowerShell 로 돌아
-역슬래시를 안 접어, 두 배로 고치면 명령이 틀어진다. 그림 문 · 컨텍스트 알림 · 멈춤 메모 · 웹 다시 찾기 · Claude 전용 알림들은
+BOM 보정(`codex-safety-hooks.py` 의 패치 경로 읽기와 BOM 찍기). 그림 문 · 컨텍스트 알림 · 멈춤 메모 · 웹 다시 찾기 · Claude 전용 알림들은
 Copilot 에 그 사고나 그 입력(`transcript_path`)이 없다.
 
 **모델에게 닿는 자리.** preToolUse 는 막는 출력(`permissionDecision` · `permissionDecisionReason`)의 까닭만 모델에 닿고 결정 없는
