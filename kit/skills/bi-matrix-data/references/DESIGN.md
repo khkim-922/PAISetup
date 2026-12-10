@@ -60,8 +60,8 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
 <!-- drawn:piece-map · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 | 조각 | 맡은 일 | 싣는 곁 조각 | 다른 스킬에서 싣는 것 |
 |---|---|---|---|
-| `bim.py` · 입구 | BI-Matrix 보고서 데이터를 받아 이 PC 의 원장에 쌓고 골라 보고, 보고서에 없는 SAP 테이블은 SELECT 하나로 서버에 바로 묻는다. | `bim_book` · `bim_catalog` · `bim_fetch` · `bim_ledger` · `bim_load` · `bim_sap` · `bim_session` · `bim_sql` | ep-login 의 `ep_command` |
-| `bim_catalog.py` | 원장 목록 — 원장 파일에 받아 둔 원장마다 무엇으로 가르고(차원) 무엇을 더하나(값) · 한 달 크기를 뽑아 모델이 받기 전에 읽는 글 한 장을 짓는다. | `bim_fetch` · `bim_ledger` | — |
+| `bim.py` · 입구 | BI-Matrix 보고서 데이터를 받아 이 PC 의 원장에 쌓고 골라 보고, 보고서에 없는 SAP 테이블은 SELECT 하나로 서버에 바로 묻는다. | `bim_book` · `bim_catalog` · `bim_fetch` · `bim_ledger` · `bim_load` · `bim_sap` · `bim_session` · `bim_sql` | ep-login 의 `ep_command` · `ledger_core` |
+| `bim_catalog.py` | 원장 목록 — 원장 파일에 받아 둔 원장마다 무엇으로 가르고(차원) 무엇을 더하나(값) · 한 달 크기를 뽑아 모델이 받기 전에 읽는 글 한 장을 짓는다. | `bim_fetch` · `bim_ledger` | ep-login 의 `ledger_core` |
 | `bim_fetch.py` | 원장 하나를 채운다 — 원장 정의(스킬의 ``ledgers.toml`` 위에 이 PC 에서 더한 ``local_path``)와 서버의 보고서 정의로 달마다 조건을 짓고, 원장에 없거나 바뀌었을 수 있는 달만 바뀌었나 묻고, 바뀐 달만 받아 바꿔 끼운다. | `bim_book` · `bim_ledger` · `bim_sql` | — |
 | `bim_sap.py` | 원장 숫자에서 전표로 내려간다 — 계정 · 코스트센터 · 달로 SAP 계정별 전표 줄(BSIS · BSAS)을 골라, 금액 큰 차례의 줄과 다 더한 합을 낸다. | `bim_sql` | — |
 | `bim_session.py` | BI-Matrix 세션 — ep-login 의 세션 파일로 SSO 를 지나 BI-Matrix 쿠키 · 사용자 번호를 받고, 보고서 파일 · SELECT 를 보낸다. | `bim_wire` | ep-login 의 `ep_session` |

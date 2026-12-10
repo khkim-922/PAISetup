@@ -6,7 +6,7 @@
     book.query(sql, out=None, start=0, most=50, today="20261210")   # SELECT 하나 + missing · filling
     book.status(ledger=None)                                         # 받아 둔 원장 · 날 · 줄 수
     book.catalog(out, catalog_file, title, here)                     # 원장 목록 한 장
-    write_out("x.md", columns, rows, title)                          # 표 전부를 .json · .md 로
+    ep_command.table_file("x.md", columns, rows, title)              # 표 전부를 .json · .md 로(ep-login 이 내준다)
 
 원장 하나는 표 하나이고 첫 열이 ``_day`` 다. 날 원장의 받기(어느 날을 받나)는 손마다 다르고(품질관리는 기간의 날 · MES 는 받은 날의 모습),
 고르기 · 보기는 같다 — 그 같은 몫이 여기 있다.
@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import pathlib
 import re
 
@@ -24,7 +23,6 @@ import ledger_catalog
 from ep_command import EXIT_ARGS, Stop
 import ep_command
 
-OUT_KINDS = (".json", ".md")
 MOST_ROWS = 50                                              # --most 의 기본 — 답에 싣는 줄 수
 
 
@@ -66,7 +64,7 @@ class Book:
             add_next(answer, "filling 의 날은 받은 뒤에 붙은 줄을 아직 안 받아 줄이 늘 수 있다 — 그 날을 낀 합 · 비율 · 추세는 덜 찬 숫자라고 사람에게"
                              f" 함께 말하고, 끝난 기간과 견줄 때는 그 날을 빼거나 같은 길이로 맞춘다. 다시 받으면 채워진다({' · '.join(f'fetch {k}' for k in filling)})")
         if out:
-            answer["file"] = write_out(out, columns, rows, sql)
+            answer["file"] = ep_command.table_file(out, columns, rows, sql)
         return rows_out(answer, [dict(zip(columns, r)) for r in rows], start, most)
 
     def status(self, ledger: str | None) -> dict:
@@ -129,23 +127,6 @@ def spans(days: list[str]) -> list[str]:
 def rows_out(out: dict, rows: list, start: int, most: int) -> dict:
     return ep_command.fit_rows(out, "rows", rows, start, most,
                                lambda n: f"--start {n} 로 이어 본다 · 전부는 --out <파일.json|파일.md>", ep_command.OUT_BYTES)
-
-
-def write_out(target: str, columns: list, rows: list, title: str) -> str:
-    """표 전부를 ``.json``(줄마다 {열: 값}) 이나 ``.md``(표 하나)로 쓰고 그 자리를 낸다 — ``.csv`` · ``.txt`` 는 DRM 이 감싸 다른 프로그램이 못 읽는다."""
-    path = pathlib.Path(target)
-    if path.suffix.lower() not in OUT_KINDS:
-        raise Stop(EXIT_ARGS, "args", f"--out 은 {' · '.join(OUT_KINDS)} 다 — .csv · .txt 는 DRM 이 감싸 다른 프로그램이 못 읽는다")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.suffix.lower() == ".json":
-        body = json.dumps([dict(zip(columns, r)) for r in rows], ensure_ascii=False, indent=1)
-    else:
-        cell = lambda v: "" if v is None else str(v).replace("|", "\\|").replace("\n", " ")   # noqa: E731
-        lines = [f"<!-- {title} -->", "| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
-        lines += ["| " + " | ".join(cell(v) for v in r) + " |" for r in rows]
-        body = "\n".join(lines) + "\n"
-    path.write_text(body, encoding="utf-8", newline="\n")
-    return str(path)
 
 
 def add_reading(sub, hand: str) -> None:

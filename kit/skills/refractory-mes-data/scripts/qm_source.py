@@ -20,7 +20,8 @@ import urllib.error
 import urllib.request
 
 import xplatform
-from day_ledger import day_of
+from day_ledger import day_of  # day_ledger 가 형제 스킬 ep-login 의 자리를 sys.path 에 넣는다
+import ep_session  # noqa: E402
 
 QM = "http://qm.poscochemtech.com"
 SERVICE_URL = QM + "/xplatform.do?ServiceName="
@@ -28,9 +29,13 @@ APP_PATH = "/IspApp/"                               # 앱 정의 · 화면 파�
 LAUNCHER_UA = "XPLATFORM/9.2 Runtmie (compatible; Mozilla/4.0; MSIE7.0; System=Win64)"   # 실행기의 것 그대로(철자도)
 XML_TYPE = "text/xml; charset=UTF-8"
 TIMEOUT = 180                                       # 제품 검사실적은 9 일에 10 초 남짓 — 석 달이면 분 단위로 간다
+GAP_SECONDS = 2.0                                   # 서비스 요청 사이의 간격 — 운영 서버를 여럿이 함께 쓴다(``PACE``)
 MODULE = "MEQM"                                     # 앱 이름 — 메뉴 · 권한 조회가 받는다
 COMMON = "m000000000-service"                       # 공통 서비스 — 사용자 · 권한 · 메뉴
 DAY_FORMATS = {"yyyymmdd": "%Y%m%d", "yyyy-mm-dd": "%Y-%m-%d"}   # 화면이 날짜 칸에 넣는 꼴 — 원장 정의의 dates.format
+
+
+PACE = ep_session.Pace(GAP_SECONDS)
 
 
 class QmError(Exception):
@@ -41,11 +46,11 @@ class ScreenSource:
     """화면 서비스로 받는 쪽 — 세션이 없다(서버가 쿠키를 안 본다)."""
 
     def post(self, service: str, params: dict, tables: dict | None = None) -> dict:
-        """요청 하나 → ``xplatform.parse_answer`` 꼴. 못 닿았거나 HTTP 오류면 ``QmError``."""
+        """요청 하나 → ``xplatform.parse_answer`` 꼴 — 앞 요청의 답 뒤 ``GAP_SECONDS`` 가 지나야 보낸다(``PACE``). 못 닿았거나 HTTP 오류면 ``QmError``."""
         body = xplatform.request_xml(params, tables).encode("utf-8")
         req = urllib.request.Request(SERVICE_URL + service, body, {"User-Agent": LAUNCHER_UA, "Content-Type": XML_TYPE})
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            with PACE, urllib.request.urlopen(req, timeout=TIMEOUT) as r:
                 return xplatform.parse_answer(r.read())
         except urllib.error.HTTPError as exc:
             raise QmError(f"품질관리가 HTTP {exc.code} 로 답했다({service})") from exc

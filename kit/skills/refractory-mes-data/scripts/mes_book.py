@@ -18,8 +18,11 @@ import pathlib
 import time
 
 import day_ledger
+import ep_command
+import ep_session
+import ledger_core
 from day_ledger import Ledger
-from ep_command import EXIT_ARGS, Stop
+from ep_command import EXIT_ARGS, EXIT_TOOL, Stop
 from ep_session import AppError
 import ledger_cli
 import mes_ledger
@@ -34,6 +37,10 @@ TREE = HERE.parent / "references" / "MES_MENU.md"
 LEDGER_FILE, LEDGER_ENV = "mes.sqlite", "MES_LEDGER"
 NO_CODE = "답에 ErrorCode 가 없다 — 서버가 답을 다 짓지 못했다(무거운 조회가 겹친 때 난다 · 조금 뒤 다시 받는다)"
 FORMS_DIR = "forms"          # 데이터 뿌리 아래 이 스킬 폴더의 화면 파일 곁간
+MAX_READS = 30               # 받기 한 판이 --long 없이 보내는 읽기 수의 끝 — 운영 MES 를 여럿이 함께 쓴다
+MAX_DAYS = 31                # 받기 한 판이 --long 없이 받는 날 수의 끝
+SLOW_STOP = "MES 가 시한 안에 답하지 않아 받기를 멈췄다 — 서버가 바쁘다. 다음: 다시 보내지 않는다. 사람에게 서버가 느려 멈췄다고 알리고, 사람이 받자고 할 때 같은 명령을 부른다"
+SLOW_RESUME = " — 앞서 받은 묶음은 원장에 남아 남은 날부터 잇는다"   # 날마다 쌓는 원장의 받기만 이어 받는다
 
 
 def ledger_path() -> pathlib.Path:
@@ -64,10 +71,24 @@ def _day_arg(text: str | None, flag: str) -> str | None:
         raise Stop(EXIT_ARGS, "args", f"{flag} 는 YYYYMMDD 나 YYYY-MM-DD 다: {text!r}") from exc
 
 
-def _reader(mes):
-    """읽기 하나 — ``Mes.read`` 가 세션이 죽었을 때만 다시 선다. MES 가 거절하면 ``ep_session.AppError``(종료 1 — 까닭을 사람에게 전한다)."""
+def _reader(mes, args, spec: dict):
+    """읽기 하나 — ``Mes.read`` 가 세션이 죽었을 때만 다시 선다. MES 가 거절하면 ``ep_session.AppError``(종료 1 — 까닭을 사람에게 전한다).
+    시한을 넘기면 다시 보내지 않고 받기를 멈춘다(``SLOW_STOP`` — 바쁜 서버에 같은 읽기를 더 얹지 않는다). 한 명령이 보낸 읽기가 ``--long`` 없이
+    ``MAX_READS`` 에 이르면 다음 읽기를 보내지 않고 멈춘다 — 열쇠마다 읽는 원장은 보내기 전에 셀 수 없어 보내면서 센다."""
+    sent = [0]
+    resume = SLOW_RESUME if spec["kind"] == "dated" and getattr(args, "command", "") == "fetch" else ""
+
     def read(service: str, params: dict) -> dict:
-        got = mes.read(service, params)
+        if not args.long and sent[0] >= MAX_READS:
+            raise Stop(EXIT_TOOL, "tool", f"읽기 {sent[0]} 번을 보내 한 판의 끝(읽기 {MAX_READS} 번)에 이르러 멈췄다{resume}. 다음: 사용자에게"
+                                          f" 그것을 말하고 묻는다. 받자고 하면 {ledger_core.LONG_AGAIN}", stepped=True)
+        sent[0] += 1
+        try:
+            got = mes.read(service, params)
+        except AppError as exc:
+            if ep_session.slow(exc):
+                raise Stop(EXIT_TOOL, "tool", f"{exc}. {SLOW_STOP}{resume}", stepped=True) from exc
+            raise
         if not xplatform.ok(got):
             raise AppError(f"MES 가 읽기를 거절했다({service}): {got['message'] or got['code'] or NO_CODE}")
         return got
@@ -95,10 +116,14 @@ def do_fetch(args, mes) -> dict:
         raise Stop(EXIT_ARGS, "args", f"원장 {args.ledger} 은 받은 날의 모습을 쌓는다 — 지난 날은 못 받는다. --from 없이 부른다")
     if first and first > last:
         raise Stop(EXIT_ARGS, "args", f"--from {first} 가 --to {last} 뒤다")
-    path, read = ledger_path(), _reader(mes)
+    path, read = ledger_path(), _reader(mes, args, spec)
     with Ledger(path, args.ledger) as db:
         have = {r["day"] for r in day_ledger.days(db.db, args.ledger)}
-        plan = day_ledger.runs(mes_ledger.to_fetch(spec, first or today, last or today, today, have), spec.get("chunk", 1))
+        days = mes_ledger.to_fetch(spec, first or today, last or today, today, have)
+        plan = day_ledger.runs(days, spec.get("chunk", 1))
+        held = _held_back(args, spec, len(plan), len(days))
+        if held:
+            return held
         done = [fill(db, args.ledger, spec, read, a, b) for a, b in plan]
     out = {"ledger": args.ledger, "menu": spec["menu"], "kind": spec["kind"], "file": str(path), "fetched": len(done),
            "rows": sum(r["rows"] for r in done), "seconds": round(sum(r["seconds"] for r in done), 1), "runs": done}
@@ -110,14 +135,31 @@ def do_fetch(args, mes) -> dict:
     return out
 
 
+def _held_back(args, spec: dict, runs: int, days: int) -> dict | None:
+    """받기 앞 멈춤 — 보낼 읽기(``mes_ledger.reads``)가 ``MAX_READS`` 를 넘거나 받을 날이 ``MAX_DAYS`` 를 넘으면 보내지 않고 그 수와 다음 걸음을
+    답한다(``--long`` 이면 안 본다 · 말은 원장 바탕 ``ledger_core.held_back``). 아니면 None."""
+    n = mes_ledger.reads(spec, runs)
+    if args.long or (n <= MAX_READS and days <= MAX_DAYS):
+        return None
+    amount = f"읽기 {n} 번" + (f" · {days} 날" if spec["kind"] == "dated" else "") + (" 넘게(열쇠마다 더 읽는다)" if spec.get("keys") else "")
+    return {"ledger": args.ledger, "reads": n, "days": days, "held": True,
+            "next": ledger_core.held_back(f"받을 것이 {amount}로 한 판의 끝(읽기 {MAX_READS} 번 · {MAX_DAYS} 날)을 넘는다",
+                                          narrow=spec["kind"] == "dated" and args.command == "fetch")}
+
+
 def do_now(args, mes) -> dict:
     """지금 읽기 — snapshot 원장 하나의 지금 모습을 원장에 안 남기고 낸다(``--keep`` 이면 오늘의 날로 원장에도 바꿔 끼운다). ``--where 열=값``
     은 받은 줄을 이 PC 에서 거른다(서버 조건이 아니다 — 받는 양은 같다)."""
     spec, today = spec_of(args.ledger), _today(args)
     if spec["kind"] != "snapshot":
         raise Stop(EXIT_ARGS, "args", f"원장 {args.ledger} 은 날마다 쌓는 원장이라 지금 읽기가 없다 — fetch {args.ledger} --from … 로 받는다")
+    if args.out:
+        ep_command.refuse_table_kind(args.out)   # 읽기를 다 보낸 뒤에 거절하지 않게 — 보내기 전에 가린다
+    held = _held_back(args, spec, 1, 1)
+    if held:
+        return held
     start = time.time()
-    got = mes_ledger.pull(_reader(mes), spec, today, today)
+    got = mes_ledger.pull(_reader(mes, args, spec), spec, today, today)
     if args.keep:
         with Ledger(ledger_path(), args.ledger) as db:
             db.put(args.ledger, today, got["columns"], got["types"], got["rows"])
@@ -130,7 +172,7 @@ def do_now(args, mes) -> dict:
     out = {"ledger": args.ledger, "menu": spec["menu"], "at": time.strftime("%Y-%m-%d %H:%M"), "seconds": round(time.time() - start, 1),
            "count": len(rows), "columns": got["columns"], **({"kept": str(ledger_path())} if args.keep else {})}
     if args.out:
-        out["file"] = ledger_cli.write_out(args.out, got["columns"], [[r.get(c) for c in got["columns"]] for r in rows], f"now {args.ledger}")
+        out["file"] = ep_command.table_file(args.out, got["columns"], [[r.get(c) for c in got["columns"]] for r in rows], f"now {args.ledger}")
     return ledger_cli.rows_out(out, rows, args.start, args.most)
 
 

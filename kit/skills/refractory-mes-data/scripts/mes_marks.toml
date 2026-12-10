@@ -12,8 +12,8 @@
 #
 # SAP 쪽은 bi-matrix-data 의 sql 로 P100 의 줄 수를 재 가렸다 — MARC(자재 · 공장) · MAST(BOM) · PLPO(라우팅) · MKAL(생산버전) · MARD(창고 재고) ·
 # AFKO/AFPO(생산오더) · AFRU(오더 확정) · VBAK/VBAP(판매오더) · LIPS(출하) · KNA1/KNVP(고객)에 줄이 있다. MARC 의 자체 생산 일수(DZEIT)는 4 줄 ·
-# Lot 크기(BSTFE · BSTMI)는 25 줄뿐이라 MES 의 공기 · Lot 기준은 SAP 에 없다. 설비(EQUI) · 품질 통지(QMEL) · 가격 조건(A004)은 서버가 읽기를
-# 막아 재지 못했다.
+# Lot 크기(BSTFE · BSTMI)는 25 줄뿐이라 MES 의 공기 · Lot 기준은 SAP 에 없다. 가격 조건은 KONH · KONP 로 읽힌다(접근 테이블 A004 는 막혔다).
+# 설비(EQUI) · 품질 통지(QMEL)는 서버가 읽기를 막아 재지 못했다.
 
 # ── 공통 ──
 [screen.Comm_DashBoard]
@@ -27,8 +27,9 @@ why = "ERP 고객사를 MES 가 비춘 것"
 sap = "KNA1 · KNVV"
 
 [screen.c110100070]
-mark = "unverified"
-why = "판매가격은 SAP 가격 조건(A004 · KONP)이 원본일 텐데 그 테이블은 읽기가 막혀 못 쟀다"
+mark = "in-sap"
+why = "판매가격 — MES 의 지금 유효한 판가 72,805 줄이 SAP 가격 조건 305 의 72,897 줄과 맞는다"
+sap = "KONH · KONP"
 
 [screen.b110200090]
 mark = "mes-only"
@@ -43,8 +44,8 @@ mark = "mes-only"
 why = "거래처 · 납품처 설비마다 쓰는 내화물(재질 · 부호 · 사용처) — SAP 에 없는 고객 설비 정보"
 
 [screen.b110100050]
-mark = "unverified"
-why = "전로 Profile(수요예측의 전로 설비 꼴) — 조건 값을 못 세워 줄을 못 봤다"
+mark = "mes-only"
+why = "고객사 전로마다 쓰는 내화물 자재 · 매수 · 무게의 꼴(Profile) — 영업처마다 받아 12-11 에 13,925 줄 · 원장 converter_profile"
 
 [screen.b110100070]
 mark = "not-relevant"
@@ -55,8 +56,8 @@ mark = "not-relevant"
 why = "전로화지일정은 기록하지 않는다(사용자 확인)"
 
 [screen.b110100125]
-mark = "unverified"
-why = "일일공급품 출하계획(월 편성) — 지난달까지만 줄이 있고(202611 은 701 줄 · 202612 는 0 줄) SAP 출하 계획과 견주지 않았다"
+mark = "mes-only"
+why = "일일공급품 출하계획(월 편성) — 편성 달마다 받아 12-11 에 1,402 줄 · 원장 supply_ship_plan"
 
 [screen.b110100090]
 mark = "live"
@@ -89,7 +90,7 @@ sap = "MKAL"
 
 [screen.c110100040]
 mark = "unverified"
-why = "원가 취합처(원가 수집 오더) — SAP 원가 쪽과 견주지 않았다"
+why = "원가 취합처(원가 수집 오더) — MES 는 화면의 기본 조건으로 0 줄(열: 자재 · 생산버전 · 오더 유형). SAP AUFK(P100 545 만 줄)는 읽히나 원가 수집 오더만 가르지 않았다. 남은 것: 줄이 오는 MES 조건을 화면 파일에서 찾고, AUFK 를 오더 유형(AUTYP)으로 갈라 맞춘다"
 
 [screen.b110200010]
 mark = "mes-only"
@@ -118,7 +119,7 @@ sap = "LFA1"
 
 [screen.b110300020]
 mark = "unverified"
-why = "소싱품 발주 기준 — SAP 구매 정보 레코드(EINA · EINE)와 견주지 않았다"
+why = "소싱품 발주 기준 — SAP 구매 정보 레코드는 읽힌다(EINA 82,260 · EINE 83,150 · 공장 P100 인 EINE 는 2,860 뿐이고 대부분 공장 없이 구매조직으로 선다). MES 쪽 줄은 안 쟀다. 남은 것: MES 줄을 받아 자재 · 공급처로 EINA · EINE 와 맞춘다"
 
 [screen.b110300030]
 mark = "not-relevant"
@@ -144,8 +145,8 @@ mark = "mes-only"
 why = "설비마다 근무 형태(2조 2교대 주5일 따위) 기준"
 
 [screen.c110100020]
-mark = "unverified"
-why = "가동 형태 기준 — 조회 조건을 세우지 않았다"
+mark = "mes-only"
+why = "근무 형태 기준(요일마다 근무 · 하루 시간) — 12-11 에 15 줄 · 원장 shift_type"
 
 [screen.b110200030pop]
 mark = "mes-only"
@@ -156,8 +157,8 @@ mark = "mes-only"
 why = "자재마다 규격 그룹(프레스 금형 · 단중 묶음)"
 
 [screen.p110100040]
-mark = "unverified"
-why = "설비 가동 계획(앞 열흘 · 근무 형태) — 공장 · 공정 어떤 값으로도 0 줄이다. 조건 꼴을 아직 못 찾았다"
+mark = "mes-only"
+why = "설비마다 근무 형태와 앞 45 일의 날마다 가동 시간 — 줄이 오는 공장 · 공정 짝 23 개로 12-11 에 122 줄 · 원장 equip_run_plan"
 
 [screen.p110100050]
 mark = "mes-only"
@@ -172,8 +173,8 @@ mark = "live"
 why = "성형 주간계획(설비 × 자재 × 주간계획 로트의 편성 · 실적 · 남은 매수) — SAP 계획오더(PLAF)에는 주간계획 로트 · 설비 배정이 없다. 화면은 편성 · 확정도 하지만 원장은 읽기(init2 · wklyPlan)만 보낸다"
 
 [screen.p110100121]
-mark = "unverified"
-why = "부정형 주간계획 — 성형(p110100091)과 같은 꼴로 보이나 줄을 재지 않았다"
+mark = "mes-only"
+why = "부정형 월 편성계획 — 편성 번호를 먼저 받아 번호마다 읽어 12-11 에 220 줄 · 원장 unshaped_plan"
 
 [screen.p110100100]
 mark = "not-relevant"
@@ -193,27 +194,27 @@ why = "수정 작업지시"
 
 [screen.c110300040]
 mark = "unverified"
-why = "상세 주문 이력 — 주문 번호 하나씩만 조회된다. 이력이 SAP 변경 문서(CDHDR)에 있는지 재지 않았다"
+why = "상세 주문 이력 — 주문 번호 하나씩만 조회된다. 이력이 SAP 변경 문서에 있나는 CDHDR · CDPOS 가 읽기가 막혀 못 잰다(주문 자체는 VBAK · VBAP). 남은 것: 변경 문서를 못 읽으니 한 건 조회 화면으로 원장 없이 가름만 정한다"
 
 [screen.m310100600]
-mark = "unverified"
-why = "포장 팔레트 출하 이력 · 품질 추적 — 팔레트 하나씩 조회되는 화면이다"
+mark = "not-relevant"
+why = "팔레트 엑셀 목록 — 사람마다 올린 제 목록을 비추는 화면이다"
 
 [screen.m310100610]
-mark = "unverified"
-why = "저장 창고별 재고 품질 추적 — 동작 이름이 변수라 조회를 세우지 않았다"
+mark = "live"
+why = "저장 창고별 재고 팔레트의 품질 추적(제품 · 반제품, 자체 · 소싱품) — 12-11 에 제품 53,622 줄 · 반제품 26,041 줄 · 원장 quality_stock_p · quality_stock_s"
 
 [screen.m510100340]
 mark = "unverified"
-why = "저장 창고별 재고 품질 추적(출하) — 동작 이름이 변수라 조회를 세우지 않았다"
+why = "저장 창고별 재고 품질 추적(출하) — m310100610 과 같은 조회(findP · findS)에 자재 코드 조건(P_ERP_MTRL_CD0 ~ 29)만 더한 꼴이다. 남은 것: 자재 조건을 비운 답이 quality_stock_p · quality_stock_s 와 같은 줄이면 그 원장을 가리켜 live"
 
 [screen.m310200020]
-mark = "unverified"
-why = "팔레트 이력 — 팔레트 하나씩 조회된다"
+mark = "mes-only"
+why = "팔레트 이력 사건 — 12-09 하루에 1,009 줄 · 원장 pallet_events"
 
 [screen.p110300010]
-mark = "unverified"
-why = "주문번호별 공정 진행 수량 — 화면의 기본 조건(납기 -3 ~ +6 달 · 진행 · 행번 1)으로도 0 줄이다. 조건 꼴을 아직 못 찾았다(공정 진행은 order_progress 가 자재 단위로 든다)"
+mark = "not-relevant"
+why = "주문번호별 공정 진행 수량 — 데이터가 2021 년에 멎었다(공정 진행은 order_progress 가 자재 단위로 든다)"
 
 [screen.c110300050]
 mark = "live"
@@ -221,16 +222,16 @@ why = "자재(팔레트)마다 지금 공정 · 진도 · 걸린 주문 — SAP 
 
 # ── 조업관리 ──
 [screen.b110200220]
-mark = "unverified"
-why = "저장 창고 기준 — SAP 저장위치(T001L)와 견주지 않았다"
+mark = "mes-only"
+why = "공장 · 공정마다 저장 창고 · 보관 자리 · 탱크 짝 — SAP 저장위치(T001L)에 없는 보관 자리 · 탱크까지 든다 · 12-11 에 671 줄 · 원장 wrhs_map"
 
 [screen.m310100390]
-mark = "unverified"
-why = "분쇄 탱크마다 자재 코드 — 조회 줄을 재지 않았다"
+mark = "mes-only"
+why = "분쇄 탱크(보관 자리)마다 든 자재 코드 — 공장마다 받아 12-11 에 483 줄 · 원장 crush_tank_mtrl"
 
 [screen.m310100070]
-mark = "unverified"
-why = "혼련 공정 Pattern 기준 — 조회 줄을 재지 않았다"
+mark = "mes-only"
+why = "혼련 Pattern 마다 투입 원료와 배합 값 — 12-11 에 22,924 줄 · 원장 mix_pattern"
 
 [screen.m310100420]
 mark = "not-relevant"
@@ -250,8 +251,8 @@ mark = "write-only"
 why = "분쇄 실적 등록"
 
 [screen.m310100060]
-mark = "unverified"
-why = "혼련 설비가 보낸 자동 수집 값 — 조회 줄을 재지 않았다(혼련 검사값은 품질관리 원장이 든다)"
+mark = "mes-only"
+why = "혼련 설비가 보낸 투입 원료 계량의 자동 수집 값 — 12-09 하루에 1,286 줄 · 원장 mix_auto_collect"
 
 [screen.m310100080]
 mark = "write-only"
@@ -263,7 +264,7 @@ why = "혼련 실적 등록(수동)"
 
 [screen.m310100090]
 mark = "unverified"
-why = "혼련 실적 결과 목록 — SAP 확정(AFRU)과 줄 단위로 견주지 않았다"
+why = "혼련 실적 결과 목록 — SAP AFRU(P100)는 읽히고 12-10 까지 날마다 쌓인다(달마다 2.4 ~ 2.8 만 줄 · AFKO · AFPO · AUFK 도 읽힘). 남은 것: MES 줄을 오더 · 공정 단위로 AFRU 와 수량을 맞추고, 혼련 조건처럼 AFRU 에 없는 열이 있으면 mes-only"
 
 [screen.m310100350]
 mark = "write-only"
@@ -295,8 +296,8 @@ why = "오더 생산품 생산실적 — 줄이 SAP 오더 확정 한 건씩과 
 sap = "AFRU · AFKO"
 
 [screen.m310100050]
-mark = "unverified"
-why = "회사 입출고 계량 정보 — 계량대 값이 SAP 에 가는지 재지 않았다"
+mark = "mes-only"
+why = "입출고 계량대의 계량 정보 — 12-09 하루에 31 줄 · 원장 weighing"
 
 [screen.m310100235]
 mark = "in-sap"
@@ -304,12 +305,12 @@ why = "반복 생산품 생산실적 — SAP 오더 확정이 원본이다(오�
 sap = "AFRU"
 
 [screen.m310100020]
-mark = "unverified"
-why = "재고관리 자재 현황 — 조회 줄을 재지 않았다"
+mark = "mes-only"
+why = "공정마다 관리 대상 자재와 저장 창고 — 12-11 에 29 줄 · 원장 mgt_dly_mtrl"
 
 [screen.m310100110]
 mark = "unverified"
-why = "내화물 조업실적(공정별 실적) — SAP 확정과 공정 단위로 견주지 않았다"
+why = "내화물 조업실적(공정별 실적) — SAP AFRU(P100)는 읽힌다(m310100090 과 같은 표 · AUFK P100 545 만 줄, 오더 유형 10 이 거의 전부). 남은 것: MES 공정별 실적 수량을 AFRU 의 공정별 확정 수량과 맞춰 같으면 in-sap"
 
 [screen.m310100120]
 mark = "mes-only"
@@ -320,32 +321,32 @@ mark = "live"
 why = "지금 로 안에 든 대차 · 자재 · 수량 — SAP 재고에는 로 안이 따로 없다"
 
 [screen.m310100150]
-mark = "unverified"
-why = "선별 실적 물류 추적 — 로트 하나씩 조회되는 화면이다"
+mark = "mes-only"
+why = "선별 실적의 물류 추적(소성품 · 불소성품) — 12-09 하루에 소성 50 줄 · 불소성 86 줄 · 원장 sort_fired · sort_unfired"
 
 [screen.m310100140]
-mark = "unverified"
-why = "소성 온도 실적 — MES 에만 있을 것이나 조회 조건(로 · 대차)을 세우지 않았다"
+mark = "mes-only"
+why = "소성로 배출 대차마다 적재 · 입출 시각 · 체류 시간(온도 칸은 비어 있다) — 12-09 하루에 69 줄 · 원장 sinter_temp"
 
 [screen.m310100330]
-mark = "unverified"
-why = "소성 배출 실적 — 조회 줄을 재지 않았다"
+mark = "mes-only"
+why = "소성 배출 실적 — 12-09 하루에 69 줄 · 원장 sinter_emit"
 
 [screen.m310100260]
 mark = "unverified"
-why = "혼련물 입도 품질 — 품질관리 원장(혼련 검사실적)과 겹치는지 재지 않았다"
+why = "혼련물 입도 품질 — MES find 411 줄(공장 · 설비 · 자재 · 작업일 · 근무조 · 품질 의뢰번호 QM_RQST_NO · 팔레트). 남은 것: QM_RQST_NO 로 품질관리 혼련 검사 원장과 이어 같은 검사면 그 원장을 가리켜 not-relevant, 아니면 mes-only"
 
 [screen.m310100510]
-mark = "unverified"
-why = "혼련물 LOT NO 관리 — 조회 줄을 재지 않았다"
+mark = "mes-only"
+why = "혼련 배치(혼련물 팔레트)마다 한 줄 — 공장 · 믹서 짝 18 개로 12-09 하루에 51 줄 · 원장 mix_lot"
 
 [screen.m310300020]
 mark = "mes-only"
 why = "설비마다 비가동 시각 · 사유 — SAP 설비(EQUI)는 읽기가 막혔고 생산오더에는 비가동이 없다"
 
 [screen.m310100100]
-mark = "unverified"
-why = "성형 실적 자동 수집 결과 — 날짜 꼴 둘(YYYYMMDD · YYYY-MM-DD)로 다 0 줄이다. 조건 꼴을 아직 못 찾았다"
+mark = "mes-only"
+why = "프레스 한 번 가압마다의 타격 압력 곡선 — 자동수집이 있는 프레스 넷으로 12-09 하루에 1,505 줄 · 원장 press_hits"
 
 [screen.m310300010]
 mark = "mes-only"
@@ -360,29 +361,29 @@ mark = "not-relevant"
 why = "성형 일품 실적 모니터링 화면"
 
 [screen.m310100650]
-mark = "unverified"
-why = "공정별 Scrap 처리 현황 — SAP 폐기 이동(MSEG)과 견주지 않았다"
+mark = "mes-only"
+why = "공장 · 공정 · 설비 · 자재마다 생산 매수와 스크랩 매수 · 무게 — 스크랩을 공정 · 설비로 가르는 것은 MES 에만 있다 · 12-09 하루에 28 줄 · 원장 scrap_process"
 
 # ── 원재료관리 ──
 [screen.p110100140]
 mark = "unverified"
-why = "원료 안전 재고 기준 — SAP 안전재고(MARC.EISBE)와 견주지 않았다"
+why = "원료 안전 재고 기준 — MES 1,334 줄(원료마다 안전재고 수량 · 일수). SAP MARC.EISBE 는 읽히고 0 보다 큰 줄이 2,273(RAW 224 · RAWT 35 · GSM 727 · PRO 916 · SEMI 286). 남은 것: MES 원료 코드의 안전재고 수량을 MARC.EISBE(P100)와 값으로 맞춰 같으면 in-sap"
 
 [screen.m510100150]
-mark = "unverified"
-why = "신내화 원료명 기준 — 조회 줄을 재지 않았다"
+mark = "mes-only"
+why = "신내화 원료 품목명 기준 — 12-11 에 18 줄 · 원장 new_mtrl_name"
 
 [screen.b110200130]
-mark = "unverified"
-why = "월 원료 사용계획 — SAP 계획과 견주지 않았다"
+mark = "mes-only"
+why = "월 원료 사용계획(자재마다 재고 · 소요) — 계획 달마다 받아 12-11 에 491 줄 · 원장 month_material_plan"
 
 [screen.b110200170]
 mark = "write-only"
 why = "월 원료 사용계획량 산출"
 
 [screen.p110100130]
-mark = "unverified"
-why = "일 원료 사용계획 — 조회 줄을 재지 않았다"
+mark = "not-relevant"
+why = "일 원료 계획 — 2022 년 계획 하나뿐이다"
 
 [screen.m110100070]
 mark = "write-only"
@@ -430,15 +431,15 @@ why = "팔레트마다 지금 공정 · 진도 · 저장 창고 — SAP 창고 �
 
 [screen.m110100010]
 mark = "unverified"
-why = "보관 위치별 재고 지도 — 같은 재고를 자재 상세 재고가 드는지 재지 않았다"
+why = "보관 위치별 재고 지도 — 화면 파일이 204 바이트뿐이라 서버 조회가 없다. 남은 것: 화면을 한 번 열어 조회가 없는 빈 화면인지 보고, 그러면 not-relevant"
 
 [screen.m110100090]
 mark = "unverified"
-why = "공장 · 공정별 재고 현황(35 줄) — 공정별 상세재고(wip_stock)의 합과 같은지 견주지 않았다"
+why = "공장 · 공정별 재고 현황 — MES 35 줄(공장마다 공정 단계별 재고 수량과 합). 남은 것: 같은 날 wip_stock 을 공장 · 공정으로 합한 값과 맞춰 같으면 wip_stock 을 가리켜 live"
 
 [screen.m110100080]
 mark = "unverified"
-why = "자재 상세 재고 — 자재 하나씩 조회되는 화면이다"
+why = "자재 상세 재고 — 자재 하나씩 조회되는 화면이다. 남은 것: 자재 조건을 비우면 줄이 오는지 보고, 안 오면 한 건 조회 화면으로 원장 없이 가름만 정한다(재고 줄은 wip_stock · quality_stock 이 든다)"
 
 [screen.m110100050]
 mark = "in-sap"
@@ -451,8 +452,8 @@ why = "자재별 입출고 — SAP 자재 이동이 원본이다(줄 단위로 �
 sap = "MSEG · MKPF"
 
 [screen.m110100180]
-mark = "unverified"
-why = "자재 상세 입출고 이력 — 팔레트 · 보관 위치 단위라 SAP 이동과 같은지 재지 않았다"
+mark = "mes-only"
+why = "팔레트 입출고 한 건마다의 상세 이력 — 12-09 하루에 2,698 줄 · 원장 material_moves"
 
 [screen.m110100140]
 mark = "live"
@@ -493,8 +494,8 @@ mark = "write-only"
 why = "출하 운송 실적 수정"
 
 [screen.m510100330]
-mark = "unverified"
-why = "기간별 출하된 팔레트 — SAP 납품은 팔레트를 안 든다고 보이나 재지 않았다"
+mark = "mes-only"
+why = "기간에 출하된 팔레트 — 12-09 하루에 531 줄 · 원장 shipped_pallets"
 
 [screen.m510100100]
 mark = "write-only"
@@ -590,4 +591,4 @@ why = "ERP 연계 모니터링"
 
 [screen.m510100300]
 mark = "unverified"
-why = "출하 진행 정보 — 출하의 지금 진도일 수 있으나 조회 줄을 재지 않았다"
+why = "출하 진행 정보 — 조회는 find(기간 P_FMDT ~ P_TODT · 상태 P_STATUS)이고 줄은 안 쟀다. 남은 것: 하루 기간으로 한 번 받아 줄과 열을 보고, 출하의 지금 진도면 live · SAP 출하(LIPS)와 같으면 in-sap"

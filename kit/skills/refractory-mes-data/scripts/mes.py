@@ -9,10 +9,9 @@
 - 읽기 · 쓰기 — 화면 파일의 호출(``calls_of``)로 가른다(쓰기의 가름은 ``_is_write`` 가 든다). 쓰기는 보낼 본문을 먼저 보이고 그 판의 열쇠(``ep_command.fingerprint``)를 받아야 보낸다. 보낸 열쇠는
   ``sent_path`` 에 남아 같은 열쇠의 다시 부름은 안 보내고 already · unsure 를 답한다(``sent_before``)
 - 이력 — 쓰기가 서면 화면이 하듯 이력 저장(``HISTORY_SERVICE``)을 한 번 보낸다(``history``)
-- 녹화 — ``flows`` 가 pktmon 녹화본(pcapng)에서 MES 요청을 뽑아 ``call --from`` 이 받는 꼴로 남긴다. 세션 값은 안 남긴다
 - 원장 · 메뉴 나무 — ``tree`` · ``ledgers`` · ``fetch`` · ``now`` · ``query`` · ``status`` · ``catalog`` 의 몸은 ``mes_book`` 이 든다(원장
   정의 ``mes_ledgers.toml`` 의 읽기만 ``Mes.read`` 로 보낸다)
-- 내는 것 — 표준 출력에 JSON 하나 · ``OUT_BYTES`` 를 안 넘는다. 표 전부는 ``--out`` 폴더의 CSV 로
+- 내는 것 — 표준 출력에 JSON 하나 · ``OUT_BYTES`` 를 안 넘는다. 표 전부는 ``--out`` 폴더에 표마다 ``.json`` 으로
 
 자동화 코드는 이 파일을 실어 ``Mes`` 를 바로 쓴다 — 쓰기의 열쇠 단계는 명령에만 있다.
 """
@@ -20,17 +19,14 @@
 from __future__ import annotations
 
 import argparse
-import gzip
 import http.cookiejar
 import json
 import pathlib
 import re
-import struct
 import sys
 import time
 import urllib.error
 import urllib.parse
-import zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
 EP_LOGIN_SCRIPTS = HERE.parents[1] / "ep-login" / "scripts"   # 형제 스킬 — 스킬 홈에 나란히 깔린다
@@ -47,7 +43,7 @@ import mes_book  # noqa: E402
 from day_ledger import BadLedger, Busy  # noqa: E402,F401 — finish 가 mes 에서 찾는 이름
 from mes_tree import BadMarks  # noqa: E402,F401
 import xplatform  # noqa: E402
-from xplatform import BadTable, calls_of, decoded, find_call, ok, parameters, parse_answer, request_tables  # noqa: E402,F401 — 검사 · 자동화 코드가 mes 에서 찾는 이름
+from xplatform import BadTable, calls_of, decoded, find_call, ok, parse_answer, request_tables  # noqa: E402,F401 — 검사 · 자동화 코드가 mes 에서 찾는 이름
 
 MES = "http://pn.poscochemical.com"
 SSO_DOMAIN = urllib.parse.urlsplit(ep_session.SSO_PAGES).hostname   # 토큰을 낸 SSO 의 호스트 — MES 사용자 확인이 받는다
@@ -59,10 +55,10 @@ LOGIN_SERVICE = "cm000000000-service&sso=1"
 MENU_SERVICE = "cm000000000-service&userMenu=1"
 HISTORY_SERVICE = "m61history-service&saveConn=1"
 SESSION_COOKIES = ("MEPN", "JSESSIONID")                 # 실행기가 본문 앞에 비워 싣는 세션 칸
-SESSION_PARAMS = (*SESSION_COOKIES, "__smVisitorID", "HttpOnly")   # 실행기가 본문 앞에 싣는 쿠키 칸 — 녹화본에서 안 남긴다
 LAUNCHER_UA = "XPLATFORM/9.2 Runtmie (compatible; Mozilla/4.0; MSIE7.0; System=Win64)"   # 실행기의 것 그대로(철자도)
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Trident/7.0; rv:11.0) like Gecko"
 TIMEOUT = 60
+GAP_SECONDS = 2.0      # 서비스 요청 사이의 간격 — 운영 MES 를 여럿이 함께 쓴다. 한 프로세스의 모든 Mes 가 한 간격(PACE)을 지난다
 XML_TYPE = "text/xml; charset=UTF-8"   # 서비스 요청 본문의 꼴 — 실행기가 보내는 그대로
 STATE_DIR = ".refractory-mes"                       # 홈 아래 — MES 쿠키 · 사용자 · 메뉴를 남긴다
 MENU_FILE = "menu.json"
@@ -72,6 +68,9 @@ EXITS = {EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION, EXIT_STALE}
 def request_xml(params: dict, tables: dict | None = None) -> str:
     """MES 요청 본문 — 실행기처럼 세션 칸(``SESSION_COOKIES``)을 비워 앞에 싣는다. 꼴은 ``xplatform.request_xml`` 이 든다."""
     return xplatform.request_xml(params, tables, SESSION_COOKIES)
+
+
+PACE = ep_session.Pace(GAP_SECONDS)
 
 
 # ── 세션 ────────────────────────────────────────────────────────────────
@@ -112,9 +111,12 @@ class Mes(ep_session.AppSession):
         return rows[0]
 
     def _post(self, service: str, params: dict, tables: dict | None = None) -> dict:
-        """요청 하나를 보내고 푼 답을 낸다 — 거절이어도 답으로 낸다. 서버가 HTTP 오류로 답했거나 못 닿았으면 ``AppError``(``request``)."""
-        return parse_answer(self.request(LAUNCHER_UA, self.jar, SERVICE_URL + service, request_xml(params, tables).encode("utf-8"),
-                                         timeout=TIMEOUT, where=f"MES({service})", kind=XML_TYPE))
+        """요청 하나를 보내고 푼 답을 낸다 — 거절이어도 답으로 낸다. 앞 요청의 답 뒤 ``GAP_SECONDS`` 가 지나야 보낸다(``PACE``). 서버가 HTTP 오류로
+        답했거나 못 닿았으면 ``AppError``(``request``)."""
+        with PACE:
+            raw = self.request(LAUNCHER_UA, self.jar, SERVICE_URL + service, request_xml(params, tables).encode("utf-8"),
+                               timeout=TIMEOUT, where=f"MES({service})", kind=XML_TYPE)
+        return parse_answer(raw)
 
     def _menu(self) -> dict:
         """메뉴 표 읽기 한 번 — 조건(이 사용자 · 이 앱)은 부르는 그때의 사용자로 짓는다."""
@@ -177,7 +179,9 @@ def fetch_screen(path: str) -> str:
     except urllib.error.HTTPError as exc:
         raise Stop(EXIT_ARGS, "args", f"화면 파일이 없다({path} · {exc.code}) — menu 의 file 칸을 본다", stepped=True) from exc
     except (urllib.error.URLError, OSError) as exc:
-        raise AppError(f"MES 에 못 닿았다: {exc}") from exc
+        err = AppError(f"MES 에 못 닿았다: {exc}")
+        err.slow = ep_session.timed_out(exc)
+        raise err from exc
 
 
 # ── 메뉴 ────────────────────────────────────────────────────────────────
@@ -207,123 +211,8 @@ def folders_of(rows: list) -> dict:
     return {r["screen"]: r["file"].split("/", 1)[0] for r in rows if r["screen"] and "/" in r["file"]}
 
 
-# ── 녹화본 ──────────────────────────────────────────────────────────────
-def _packets(path: pathlib.Path):
-    """pcapng 의 패킷 — (시각, 프레임). pktmon 이 쓰는 EPB 블록만 본다."""
-    buf, i = path.read_bytes(), 0
-    while i + 12 <= len(buf):
-        kind, ln = struct.unpack_from("<II", buf, i)
-        if ln < 12:
-            break
-        if kind == 6:
-            _, hi, lo, cap, _ = struct.unpack_from("<IIIII", buf, i + 8)
-            yield hi << 32 | lo, buf[i + 28:i + 28 + cap]
-        i += ln
-
-
-def _segment(frame: bytes):
-    """이더넷 · IPv4 · TCP 프레임 → ((보낸 곳, 포트, 받는 곳, 포트), seq, 실은 것). 아니면 None."""
-    if len(frame) < 34:
-        return None
-    off = 14
-    kind = struct.unpack_from("!H", frame, 12)[0]
-    if kind == 0x8100:
-        kind, off = struct.unpack_from("!H", frame, 16)[0], 18
-    ip = frame[off:]
-    if kind != 0x0800 or ip[9] != 6:
-        return None
-    ihl, total = (ip[0] & 15) * 4, struct.unpack_from("!H", ip, 2)[0]
-    tcp = ip[ihl:total if total >= ihl + 20 else len(ip)]   # 보내는 쪽에서 잡은 큰 패킷(LSO)은 전체 길이 칸이 0 이다
-    if len(tcp) < 20:
-        return None
-    sp, dp, seq = struct.unpack_from("!HHI", tcp, 0)
-    return (".".join(map(str, ip[12:16])), sp, ".".join(map(str, ip[16:20])), dp), seq, tcp[(tcp[12] >> 4) * 4:]
-
-
-def _streams(path: pathlib.Path) -> dict:
-    """흐름마다 seq 로 다시 이은 바이트 — pktmon 은 같은 패킷을 여러 번 적어 (흐름, seq) 로 겹침을 거른다."""
-    flows = {}
-    for at, frame in _packets(path):
-        got = _segment(frame)
-        if got and got[2]:
-            key, seq, data = got
-            flows.setdefault(key, {"at": at, "segs": {}})["segs"].setdefault(seq, data)
-    out = {}
-    for key, f in flows.items():
-        data, nxt = bytearray(), None
-        for seq, d in sorted(f["segs"].items()):
-            nxt = seq if nxt is None else nxt
-            if seq + len(d) > nxt:
-                data += d[max(0, nxt - seq):]
-                nxt = seq + len(d)
-        out[key] = (f["at"], bytes(data))
-    return out
-
-
-def _message(data: bytes, at: int = 0) -> tuple[str, bytes, int]:
-    """``at`` 에서 시작하는 HTTP 메시지 하나 — (머리, 푼 본문, 다음 메시지 자리). 길이 · 조각 전송 · gzip · deflate 를 푼다.
-    없으면 머리가 빈 글자다. 길이를 모르는 본문은 흐름 끝까지다."""
-    cut = data.find(b"\r\n\r\n", at)
-    if cut < 0:
-        return "", b"", len(data)
-    head, body, nxt = data[at:cut].decode("latin1"), data[cut + 4:], len(data)
-    size = re.search(r"(?im)^content-length:\s*(\d+)", head)
-    if size:
-        body, nxt = body[:int(size.group(1))], cut + 4 + int(size.group(1))
-    elif re.search(r"(?im)^transfer-encoding:\s*chunked", head):
-        out, i = bytearray(), 0
-        while True:
-            end = body.find(b"\r\n", i)
-            n = int(body[i:end].split(b";")[0] or b"0", 16) if end > i else 0
-            if n == 0:
-                break
-            out += body[end + 2:end + 2 + n]
-            i = end + 4 + n
-        tail = body.find(b"\r\n\r\n", i)
-        nxt = cut + 4 + (tail + 4 if tail >= 0 else len(body))
-        body = bytes(out)
-    coding = re.search(r"(?im)^content-encoding:\s*(\w+)", head)
-    if coding and coding.group(1).lower() in ("gzip", "deflate"):
-        try:
-            body = gzip.decompress(body) if coding.group(1).lower() == "gzip" else zlib.decompress(body)
-        except (OSError, zlib.error):
-            pass
-    return head, body, nxt
-
-
-def _messages(data: bytes) -> list:
-    """흐름의 HTTP 메시지 전부 — [(머리, 푼 본문)]. 한 연결에 요청 여럿이 이어 오므로(keep-alive) 길이대로 끊어 다음으로 간다."""
-    out, at = [], 0
-    while at < len(data):
-        head, body, at = _message(data, at)
-        if not head:
-            break
-        out.append((head, body))
-    return out
-
-
-def recorded_calls(path: pathlib.Path) -> list:
-    """녹화본의 MES 요청 · 응답 짝 — 시각 차례로. 한 연결의 N 째 요청은 맞은편 흐름의 N 째 응답과 짝이다."""
-    streams = _streams(path)
-    calls = []
-    for (src, sp, dst, dp), (at, data) in sorted(streams.items(), key=lambda kv: kv[1][0]):
-        answers = _messages(streams.get((dst, dp, src, sp), (0, b""))[1])
-        for n, (head, body) in enumerate(_messages(data)):
-            m = re.match(r"POST /xplatform\.mvc\?ServiceName=(\S+) HTTP", head.split("\r\n", 1)[0])
-            if m:
-                calls.append(_recorded(m.group(1), body, answers[n][1] if n < len(answers) else b""))
-    return calls
-
-
-def _recorded(service: str, body: bytes, answer: bytes) -> dict:
-    """녹화한 요청 하나 → ``call --from`` 꼴과 답의 요약. 세션 값은 버린다."""
-    text = decoded(body)
-    params = {k: v for k, v in parameters(text).items() if k not in SESSION_PARAMS}
-    got = parse_answer(answer) if answer else {"code": None, "message": None, "datasets": {}}
-    return {"service": service, "params": params, "tables": request_tables(text),
-            "answer": {"code": got["code"], "message": got["message"], "datasets": {n: len(d["rows"]) for n, d in got["datasets"].items()}}}
 # ── 명령 ────────────────────────────────────────────────────────────────
-MOST_ROWS = 50         # 답에 싣는 표마다의 줄 수 — 넘거나 답이 OUT_BYTES 를 넘으면 줄이고, 전부는 --out 의 CSV 로
+MOST_ROWS = 50         # 답에 싣는 표마다의 줄 수 — 넘거나 답이 OUT_BYTES 를 넘으면 줄이고, 전부는 --out 의 .json 으로
 PREVIEW = "preview"    # 쓰기를 미리 보인 답의 state
 SENT = "sent"
 SENDING = "sending"    # 보내기 직전에 남기는 열쇠의 끝 — 답을 받으면 SENT 로 바꾼다. 이대로 남은 열쇠는 들어갔는지 모르는 쓰기다
@@ -338,7 +227,7 @@ DATA_DIR = "refractory-mes"   # 데이터 뿌리 아래 이 스킬의 폴더 —
 SENT_FILE = "sent.json"       # 보낸 쓰기의 열쇠 — {format, marks: [{key, base, round, state, at, service}]}
 SENT_FORMAT = 1
 SENT_KEEP = 200               # 남기는 열쇠 수 — 나중 것부터. 사람이 보고 보내는 쓰기라 다시 부름은 몇 분 안에 온다
-MORE_OUT, MORE_FILES = "표 전부는 같은 부름에 --out <폴더> 를 더해 CSV 로 받는다", "표 전부는 files 의 CSV 에 있다"   # 표가 잘린 읽기 답의 more
+MORE_OUT, MORE_FILES = "표 전부는 같은 부름에 --out <폴더> 를 더해 표마다 .json 으로 받는다", "표 전부는 files 의 .json 에 있다"   # 표가 잘린 읽기 답의 more
 
 
 def _json_file(path: str):
@@ -364,13 +253,14 @@ def _fit(out: dict, sets: dict, more: str = "") -> dict:
         most = max(1, most * 7 // 8 - 1)
 
 
-def _write_csv(folder: str, sets: dict) -> list:
-    """표마다 엑셀이 여는 CSV 한 장(``ep_command.excel_csv``)을 남기고 경로를 낸다 — 열은 표의 열, 없으면 줄에 나온 이름의 차례다."""
+def _write_tables(folder: str, sets: dict) -> list:
+    """표마다 ``.json`` 한 장(``ep_command.table_file`` — 회사 PC 의 DRM 이 .csv 를 감싼다)을 남기고 경로를 낸다 — 열은 표의 열, 없으면 줄에
+    나온 이름의 차례다."""
     pathlib.Path(folder).mkdir(parents=True, exist_ok=True)
     paths = []
     for name, d in sets.items():
         columns = d["columns"] or sorted({k for r in d["rows"] for k in r})
-        paths.append(ep_command.excel_csv(pathlib.Path(folder) / f"{name}.csv", columns, [[r.get(c, "") for c in columns] for r in d["rows"]]))
+        paths.append(ep_command.table_file(pathlib.Path(folder) / f"{name}.json", columns, [[r.get(c, "") for c in columns] for r in d["rows"]]))
     return paths
 
 
@@ -411,13 +301,8 @@ def _classify(mes: Mes, service: str) -> tuple:
 
 
 def _request(args) -> tuple:
-    """인자 → (서비스, 조건, 보내는 표) — ``--from`` 의 틀 위에 ``--param`` · ``--dataset`` 이 선다."""
+    """인자 → (서비스, 조건, 보내는 표)."""
     service, params, tables = args.service, {}, {}
-    if args.from_file:
-        got = _json_file(args.from_file)
-        service = got["service"] if service == "-" else service
-        params.update(got.get("params") or {})
-        tables.update(got.get("tables") or {})
     params.update(ledger_cli.pairs(args.param, "--param"))
     for name, path in ledger_cli.pairs(args.dataset, "--dataset").items():
         tables[name] = _json_file(path)
@@ -426,13 +311,13 @@ def _request(args) -> tuple:
 
 
 def _read(args, mes: Mes, service: str, params: dict) -> dict:
-    """읽기 하나를 보내고 표를 답에 싣는다 — ``--out`` 이면 표 전부를 CSV 로도."""
+    """읽기 하나를 보내고 표를 답에 싣는다 — ``--out`` 이면 표 전부를 .json 으로도."""
     got = mes.read(service, params)
     if not ok(got):
         raise AppError(f"MES 가 거절했다({got['message'] or got['code']})")
     out = {"state": "ok", "service": service}
     if args.out:
-        out["files"] = _write_csv(args.out, got["datasets"])
+        out["files"] = _write_tables(args.out, got["datasets"])
     return _fit(out, got["datasets"], MORE_FILES if args.out else MORE_OUT)
 
 
@@ -540,20 +425,6 @@ def _send(mes: Mes, request: tuple, call, menu, keys: "SentKeys", ticket: dict) 
     return _fit(out, got["datasets"])
 
 
-def do_flows(args) -> dict:
-    """녹화본의 MES 요청 — 서비스 이름에 낱말이 든 것만. --out 이면 하나씩 call --from 꼴의 JSON 으로 남긴다."""
-    calls = [c for c in recorded_calls(pathlib.Path(args.pcap))
-             if HISTORY_SERVICE not in c["service"] and "getNoticeInfo" not in c["service"] and (not args.find or args.find in c["service"])]
-    if args.out:
-        root = pathlib.Path(args.out)
-        root.mkdir(parents=True, exist_ok=True)
-        for i, c in enumerate(calls):
-            path = root / f"{i:03d}_{re.sub(r'[^A-Za-z0-9_-]+', '_', c['service'])}.json"
-            ep_command.keep(path, {"service": c["service"], "params": c["params"], "tables": c["tables"]})
-            c["file"] = str(path)
-    return ep_command.fit_rows({"count": len(calls)}, "calls", calls, args.start, args.most, lambda n: f"--start {n} 로 이어 본다", ep_command.OUT_BYTES)
-
-
 def parser() -> argparse.ArgumentParser:
     """명령마다의 인자 — --help 가 이것에서 선다."""
     ap = argparse.ArgumentParser(prog="mes.py", formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -568,19 +439,13 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("screen", help="화면 번호(m310100120) · WK/m310100120 · 메뉴의 file 칸")
     p.add_argument("--all", action="store_true", help="콤보 채우기(Init · SearchRel) 호출까지")
     p = sub.add_parser("call", help="요청 하나 — 읽기는 바로, 쓰기는 미리 보기 → --key")
-    p.add_argument("service", help="<화면번호>-service&<동작>=1 (screen 의 service · actions). --from 이면 - 로 그 파일의 것")
+    p.add_argument("service", help="<화면번호>-service&<동작>=1 (screen 의 service · actions)")
     p.add_argument("--param", action="append", metavar="이름=값", help="조건 — 여러 번")
     p.add_argument("--dataset", action="append", metavar="이름=파일", help="보내는 표 — {columns, rows} JSON. 줄의 _type 이 insert · update · delete, 고친 줄의 _org 가 고치기 전 값")
-    p.add_argument("--from", dest="from_file", metavar="파일", help="flows --out 이 남긴 요청 하나를 틀로 — --param · --dataset 이 그 위에 선다")
     p.add_argument("--key", help="쓰기 — 미리 본 판의 열쇠. 이미 보낸 열쇠면 다시 안 보내고 already(답을 못 받은 쓰기는 unsure)")
-    p.add_argument("--out", metavar="폴더", help="읽기의 표 전부를 표마다 CSV 로")
-    p = sub.add_parser("flows", help="pktmon 녹화본(pcapng)의 MES 요청 — 저장 한 번을 녹화해 call --from 의 틀로")
-    p.add_argument("pcap")
-    p.add_argument("--find", help="서비스 이름의 낱말")
-    p.add_argument("--out", metavar="폴더", help="요청마다 call --from 꼴의 JSON 을 남긴다")
-    for name in ("menu", "flows"):
-        sub.choices[name].add_argument("--start", type=int, default=0, help="몇째 줄부터")
-        sub.choices[name].add_argument("--most", type=int, default=60, help="몇 줄까지")
+    p.add_argument("--out", metavar="폴더", help="읽기의 표 전부를 표마다 .json 으로")
+    sub.choices["menu"].add_argument("--start", type=int, default=0, help="몇째 줄부터")
+    sub.choices["menu"].add_argument("--most", type=int, default=60, help="몇 줄까지")
     p = sub.add_parser("tree", help="메뉴 나무(references/MES_MENU.md) — 화면마다 서버 호출의 읽기 · 쓰기와 가름 · 손가락. 화면 파일은 곁간에서")
     p.add_argument("--refresh", action="store_true", help="곁간의 화면 파일과 받아 둔 메뉴 표를 버리고 다시 받는다(화면 140 장 · 1 분 남짓)")
     p.add_argument("--out", metavar="파일.md", help="스킬의 메뉴 나무 대신 이 파일에")
@@ -589,11 +454,13 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("ledger")
     p.add_argument("--from", dest="start", metavar="YYYYMMDD")
     p.add_argument("--to", dest="end", metavar="YYYYMMDD", help="없으면 --from 하루")
+    p.add_argument("--long", action="store_true", help=f"읽기가 {mes_book.MAX_READS} 번 · 날이 {mes_book.MAX_DAYS} 날을 넘어도 받는다 — 사람이 받자고 했을 때")
     p.add_argument("--today", metavar="YYYYMMDD", help=argparse.SUPPRESS)   # 검사가 「오늘」을 세운다
     p = sub.add_parser("now", help="지금 읽기 — snapshot 원장 하나의 지금 모습을 원장에 안 남기고 낸다")
     p.add_argument("ledger")
     p.add_argument("--where", action="append", metavar="열=값", help="받은 줄을 이 PC 에서 거른다 — 여러 번")
     p.add_argument("--keep", action="store_true", help="오늘의 모습으로 원장에도 남긴다(fetch 와 같다)")
+    p.add_argument("--long", action="store_true", help=f"읽기가 {mes_book.MAX_READS} 번을 넘어도 받는다 — 사람이 받자고 했을 때")
     p.add_argument("--out", metavar="파일.json|파일.md", help="줄 전부를 파일로")
     p.add_argument("--start", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--most", type=int, default=ledger_cli.MOST_ROWS, help="답에 싣는 줄 수")
@@ -613,8 +480,6 @@ def main(argv=None) -> int:
     """명령 하나 — JSON 답 하나와 종료 값."""
     ep_command.utf8_out()
     args = parser().parse_args(argv)
-    if args.command == "flows":
-        return ep_command.finish(lambda app: do_flows(args), "mes", HERE)
     if args.command in OFFLINE:
         return ep_command.finish(lambda app: OFFLINE[args.command](args), "mes", HERE, args_errors=("BadLedger", "Busy", "BadMarks"))
     return ep_command.finish(lambda app: ep_command.guarded_session(args, GUARDS, lambda a, f, *held: HANDS[a.command](a, app.Mes(f), *held),
