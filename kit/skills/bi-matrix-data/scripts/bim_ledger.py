@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import pathlib
 import re
@@ -109,6 +110,13 @@ class Ledger:
         """한 번에 받은 달 수와 걸린 초 — 그 원장의 앞 기록을 갈아 끼운다(서버 · 보고서가 바뀌면 가장 나중 판이 맞다)."""
         with self.db:
             self.db.execute(f"INSERT OR REPLACE INTO {PACES} VALUES (?, ?, ?, ?)", (ledger, months, seconds, time.time()))
+
+    def rows_key(self, ledger: str, month: str) -> str:
+        """그 달에 든 줄들의 열쇠 — 줄의 차례와 상관없이 같은 줄들이면 같은 글이다. 서버에 견줄 묻기 값이 없는 달도 다시 받은 줄과 견준다."""
+        if not columns(self.db, ledger):
+            return ""
+        lines = sorted(repr(r) for r in self.db.execute(f"SELECT * FROM {quoted(ledger)} WHERE _month = ?", (month,)))
+        return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
     def month(self, ledger: str, month: str) -> dict | None:
         r = self.db.execute(f"SELECT rows, probe_n, probe_h, fetched_at FROM {MONTHS} WHERE ledger = ? AND month = ?", (ledger, month)).fetchone()

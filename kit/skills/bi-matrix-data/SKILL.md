@@ -35,10 +35,12 @@ B="<이 스킬>/scripts/bim.py"
 
    ```bash
    python -X utf8 -I "$B" query "SELECT 손익센터, SUM(값필드값) FROM pl_center WHERE _month='202605' GROUP BY 1"
-   python -X utf8 -I "$B" query "SELECT * FROM pl_center WHERE _month >= '202501'" --out "<파일>.csv"   # 표를 파일로 — 메일 첨부 · 엑셀
+   python -X utf8 -I "$B" query "SELECT * FROM pl_center WHERE _month >= '202501'" --out "<파일>.json"   # 표 전부를 파일로 — .json(셈) · .md(사람)
    ```
 
-사용자가 감사 · 수정으로 지난 달의 값이 바뀌었다고 하면 그 기간을 `fetch … --check` 로 다시 부른다 — 손은 확정된 달을 스스로 다시 묻지 않는다.
+사용자가 감사 · 수정으로 지난 달의 값이 바뀌었다고 하거나 원장 숫자가 화면 · 서버와 어긋나 보이면 그 원장 · 그 기간만 `fetch … --check` 로
+다시 부른다 — 달마다 `same`(그대로) · `changed`(바뀌어 다시 받음 · 앞 줄 수 `rows_before`)로 원장과 서버가 갈렸나가 나온다. 손은 확정된
+달을 스스로 다시 묻지 않는다.
 
 고른 숫자로 하는 다음 일 — 분석 · 검증 · 차트 · 대시보드 — 은 스킬 data-analysis 를 따른다.
 
@@ -62,7 +64,7 @@ python -X utf8 -I "$B" lines --account "52216105 : 판관비_…" --center "AA02
 python -X utf8 -I "$B" sql "SELECT BUKRS, COUNT(*) N FROM CSAP.BKPF WHERE MANDT='100' AND BUDAT BETWEEN '20261101' AND '20261130' GROUP BY ROLLUP(BUKRS)"
 ```
 
-읽히는 테이블 · 막힌 테이블과 금액의 단위는 `sql --help` 가 낸다. 보고서가 센 숫자(손익 · 원가)를 이 길로 다시 세지 않는다 —
+읽히는 테이블 · 분석계에 없는 테이블과 금액의 단위는 `sql --help` 가 낸다. 보고서가 센 숫자(손익 · 원가)를 이 길로 다시 세지 않는다 —
 배부 · 묶음은 보고서에만 있으니 원장에서 고른다.
 
 ## 계획 · 목표처럼 SAP 밖의 숫자와 견줄 때

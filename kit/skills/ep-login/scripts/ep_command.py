@@ -42,7 +42,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
 import json
 import pathlib
@@ -67,10 +66,13 @@ EXIT_URL = 8            # 그 앱의 주소가 틀렸거나 잰 기본 주소로
 TOOL_STEP = ("까닭이 이 PC 쪽(경로 · 빠진 도구)이면 고쳐 다시 부르고, 아니면 답의 까닭을 그대로 사람에게 전한다 — 같은 부름을 그대로 "
              "되풀이하거나 손을 거치지 않고 돌아가지 않는다")
 NEXT_TOOL = f"다음: {TOOL_STEP}"
+# 앱이 시한 안에 답하지 않은 실패의 걸음(``ep_session.slow``) — 세션은 살았을 수 있다. 다시 로그인하면 사람의 사내 화면만 끊기고 느린 서버는 그대로다
+NEXT_SLOW = ("다음: 세션 문제가 아니다 — 앱 서버가 시한 안에 답하지 않았다. 다시 로그인하지 않는다. 읽기면 같은 명령을 한 번 더 보내고, "
+             "바꾸는 명령이면 들어갔을 수 있으니 조회로 들어갔는지부터 본다. 또 넘기면 서버가 느리다고 사람에게 알리고 멈춘다")
 # 종료 값의 뜻 — 한 값은 어느 명령에서나 한 뜻이다. 손마다의 맨 위 --help 가 이 표에서 그 손이 내는 값의 범례를 짓는다(exit_legend)
 EXIT_MEANINGS = {
     EXIT_OK: "됐다",
-    EXIT_TOOL: f"도구 · 앱 고장 — {TOOL_STEP}",
+    EXIT_TOOL: f"도구 · 앱 고장 — {TOOL_STEP}. 앱이 시한 안에 답하지 않았다는 말이면 그 말의 「다음: …」 을 따른다",
     EXIT_ARGS: "인자가 틀렸거나 그 값으로는 안 된다 — 아무것도 안 바꿨다. 말의 「다음: …」 을 따른다",
     EXIT_SESSION: "사내 세션이 없다 · 끊겼다 — 스킬 ep-login 을 부른 뒤 같은 명령을 다시",
     EXIT_STALE: "확인 열쇠가 지금과 다르다 — 미리 본 뒤 바뀌어 아무것도 안 바꿨다. 미리 보기를 다시 사람에게 보인다",
@@ -182,7 +184,7 @@ def _failed(app, exc: Exception, app_error: str, args_errors: tuple) -> tuple[di
     if one_of(*args_errors):
         return {"error": "args", "message": str(exc)}, EXIT_ARGS
     if one_of(app_error):
-        return {"error": "tool", "message": f"{exc}. {NEXT_TOOL}"}, EXIT_TOOL
+        return {"error": "tool", "message": f"{exc}. {NEXT_SLOW if ep_session.slow(exc) else NEXT_TOOL}"}, EXIT_TOOL
     return {"error": "tool", "message": f"{type(exc).__name__}: {exc}. {NEXT_TOOL}"}, EXIT_TOOL
 
 
@@ -332,15 +334,30 @@ keep = ep_session.keep   # 받아 둔 JSON 을 남기는 손은 세션 층이 �
 
 
 # ── 엑셀이 여는 표 파일 ───────────────────────────────────────────────────
-def excel_csv(path, columns: list, rows) -> str:
-    """표 하나를 CSV 한 장으로 쓰고 그 경로 글자를 낸다 — UTF-8 BOM 이라 엑셀이 한글을 그대로 연다. 줄은 ``columns`` 차례의 값 목록이고
-    None 은 빈 칸이다. 폴더가 없으면 짓는다."""
+# ── 다른 프로그램이 읽는 표 파일 ──────────────────────────────────────────
+TABLE_KINDS = (".json", ".md")   # 회사 PC 의 DRM 은 .csv · .txt 를 쓰는 순간 감싸 파이썬 · 모델이 못 읽고, .json · .md 는 평문으로 둔다
+
+
+def refuse_table_kind(path) -> None:
+    """표 파일의 자리가 ``TABLE_KINDS`` 가 아니면 Stop(인자) — 받기 전에 불러, 긴 조회를 다 하고 쓰는 자리에서 거절하지 않게 한다."""
+    if pathlib.Path(path).suffix.lower() not in TABLE_KINDS:
+        raise Stop(EXIT_ARGS, "args", f"--out 은 {' · '.join(TABLE_KINDS)} 다 — .csv · .txt 는 회사 PC 의 DRM 이 감싸 다른 프로그램이 못 읽는다."
+                                      " 엑셀로 볼 표는 스킬 drm-office-read 로 짓는다")
+
+
+def table_file(path, columns: list, rows, title: str = "") -> str:
+    """표 하나를 ``.json``(줄마다 {열: 값}) 이나 ``.md``(표 하나 · ``title`` 은 머리 주석)로 쓰고 그 경로 글자를 낸다. 줄은 ``columns`` 차례의
+    값 목록이고 None 은 빈 칸이다. 폴더가 없으면 짓는다. 다른 확장자면 ``refuse_table_kind`` 의 Stop(인자) — 엑셀로 볼 표는 스킬 drm-office-read 가 짓는다."""
+    refuse_table_kind(path)
     p = pathlib.Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    with p.open("w", encoding="utf-8-sig", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(columns)
-        w.writerows(rows)
+    if p.suffix.lower() == ".json":
+        body = json.dumps([dict(zip(columns, r)) for r in rows], ensure_ascii=False, indent=1)
+    else:
+        cell = lambda v: "" if v is None else str(v).replace("|", "\\|").replace("\n", " ")   # noqa: E731
+        lines = ([f"<!-- {title} -->"] if title else []) + ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
+        body = "\n".join(lines + ["| " + " | ".join(cell(v) for v in r) + " |" for r in rows]) + "\n"
+    p.write_text(body, encoding="utf-8", newline="\n")
     return str(p)
 
 

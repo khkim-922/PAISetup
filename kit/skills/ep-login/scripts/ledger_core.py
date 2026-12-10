@@ -1,5 +1,5 @@
 """원장 바탕 — 받은 표를 이 PC 의 SQLite 한 파일에 기간 칸(달 · 날) 단위로 쌓는 손들이 함께 쓰는 조각: 원장 이름의 꼴 · 원장마다의 잠금 ·
-읽기 전용 연결 · SELECT 하나 · 받아 둔 열 · SQL 이 짚은 기간과 그 기간의 안 받은 칸. 망에 닿지 않는다.
+읽기 전용 연결 · SELECT 하나 · 받아 둔 열 · SQL 이 짚은 기간과 그 기간의 안 받은 칸 · 큰 받기를 보내기 전에 멈추는 말. 망에 닿지 않는다.
 
 부르는 꼴::
 
@@ -10,6 +10,7 @@
     cols, rows = query(path, "SELECT … FROM pl_center WHERE _month >= '202601'")
     asked_period("SELECT … WHERE _month >= '202601'", MONTH)    # ('202601', None) — SQL 이 기간 열을 견줘 막은 (처음, 끝)
     coverage(path, sql, MONTH, until="202612")         # {"pl_center": (["202603"], ["202601", "202602"])} — 짚은 원장마다 (안 받은 칸, 받아 둔 칸)
+    too_long("12 칸", 420.0, False)                    # 「받지 않았다 — … 사용자에게 묻고 …」 · 멈출 일이 아니면 None — held_back 이 그 말을 짓는다
 
 원장 하나는 표 하나이고 첫 열이 기간 칸 열(``Period.column``)이다. 칸마다 받은 기록은 ``Period.record`` 표의 (ledger, ``Period.key``) 줄이 든다.
 쓰기(바꿔 끼우기 · 기록의 꼴)는 기간 칸마다 드는 것이 달라 부르는 쪽의 ``Ledger`` 가 든다.
@@ -160,3 +161,42 @@ def coverage(path: pathlib.Path, sql: str, period: Period, skip: frozenset = fro
             span = period.span(low or min(have), end)
             out[ledger] = ([c for c in span if c not in have], [c for c in span if c in have])
     return out
+
+
+# ── 받기 앞 멈춤 ─────────────────────────────────────────────────────────
+# 운영 서버는 여럿이 함께 쓴다 — 큰 받기는 보내기 전에 멈추고, 사람이 받자고 하면 같은 명령에 --long 을 붙여 배경으로 띄운다
+LONG_SECONDS = 60          # 받기 어림이 이만큼을 넘으면 받기 전에 어림과 다음 걸음을 답한다 — 셸 기본 시한(2 분)에 잘리기 전에
+ASK_SECONDS = 300          # 받기 어림이 이만큼을 넘으면 받기 전에 사용자에게 묻는다
+LONG_AGAIN = ("같은 명령에 --long 을 붙여 배경으로 띄우고(셸 시한을 그만큼 길게 줘도 된다) 끝 알림을 기다린다 — 도중에 멎어도 받은 칸은 원장에"
+              " 남아 같은 명령이 남은 칸부터 잇는다")
+NARROW = "기간을 줄이자고 하면 --from · --to 를 좁혀 다시 부른다"
+ABOUT = "약 {value} {unit}"
+UNIT_SECONDS = {"초": 1, "분": 60}
+MINUTES_FROM = 120         # 이만큼 초부터 분으로 말한다
+
+
+def spoken_seconds(seconds: float) -> str:
+    """걸리는 시간을 사람의 말로 — 「약 21 초」 · ``MINUTES_FROM`` 초부터는 「약 3 분」."""
+    unit = "초" if seconds < MINUTES_FROM else "분"
+    return ABOUT.format(value=f"{seconds / UNIT_SECONDS[unit]:.0f}", unit=unit)
+
+
+def held_back(why: str, ask: bool = True, narrow: bool = True) -> str:
+    """받지 않은 받기의 「다음」 — ``why`` 는 무엇이 커서 멈췄나(어림 · 읽기 수 · 날 수). ``ask`` 면 받기 전에 사용자에게 묻고, 아니면 말만 하고
+    ``--long`` 으로 띄운다(셸 시한에만 걸린 받기). ``narrow`` 는 그 명령에 좁힐 기간(--from · --to)이 있나다."""
+    if not ask:
+        return f"받지 않았다 — {why}. 사용자에게 그것을 말하고 {LONG_AGAIN}"
+    return f"받지 않았다 — {why}. 받기 전에 사용자에게 그것을 말하고 묻는다. 받자고 하면 {LONG_AGAIN}" + (f". {NARROW}" if narrow else "")
+
+
+def too_long(amount: str, seconds: float | None, unpaced_over: bool) -> str | None:
+    """받기 어림(``seconds`` — 잰 판이 없으면 None)으로 가른 받기 앞 멈춤의 「다음」 — ``ASK_SECONDS`` 를 넘으면 묻고, ``LONG_SECONDS`` 를 넘으면
+    셸 시한을 알린다. 잰 판이 없으면 부르는 쪽이 센 양이 한도를 넘었을 때(``unpaced_over``)만 묻는다. 멈출 일이 아니면 None. ``amount`` 는
+    받을 양의 말(「12 칸」)이다."""
+    if seconds is None:
+        return held_back(f"이 원장은 받는 시간을 잰 판이 없는데 받을 양이 {amount}에 이른다") if unpaced_over else None
+    if seconds > ASK_SECONDS:
+        return held_back(f"받을 {amount}의 어림이 {spoken_seconds(seconds)} 걸린다")
+    if seconds > LONG_SECONDS:
+        return held_back(f"받을 {amount}의 어림이 {spoken_seconds(seconds)} 걸려 셸 기본 시한에 잘린다", ask=False)
+    return None

@@ -243,7 +243,7 @@ class Refusals:
 
 def app_answer(send, said: Refusals, expired: type[Exception], failed: type[Exception], **more):
     """``send()`` 의 답 — 앱 요청 하나가 못 선 까닭을 그 앱의 예외와 말(``said`` · ``more`` 의 칸)로 옮긴다: 넘김 · 401 · 403 은
-    ``expired``, 그 밖의 HTTP 오류와 못 닿음은 ``failed``. 앱의 거절 글(200 답)은 그대로 낸다 — 읽는 것은 부르는 쪽이다."""
+    ``expired``, 그 밖의 HTTP 오류와 못 닿음은 ``failed``. 시한 넘김의 ``failed`` 에는 표지(``slow``)를 단다. 앱의 거절 글(200 답)은 그대로 낸다 — 읽는 것은 부르는 쪽이다."""
     try:
         return send()
     except Redirected as exc:
@@ -255,7 +255,38 @@ def app_answer(send, said: Refusals, expired: type[Exception], failed: type[Exce
             raise expired(said.denied.format(code=exc.code, **more)) from exc
         raise failed(said.http.format(code=exc.code, reason=exc.reason, url=exc.url, **more)) from exc
     except (urllib.error.URLError, OSError) as exc:
-        raise failed(said.unreachable.format(exc=exc, kind=type(exc).__name__, **more)) from exc
+        err = failed(said.unreachable.format(exc=exc, kind=type(exc).__name__, **more))
+        err.slow = timed_out(exc)
+        raise err from exc
+
+
+def timed_out(exc: BaseException) -> bool:
+    """못 닿음이 시한 넘김인가 — ``urlopen`` 은 시한 넘김을 그대로도, ``URLError`` 의 까닭으로도 올린다. 제 opener 로 앱에 묻는 손(화면 파일
+    받기 따위)도 이것으로 ``slow`` 표지를 단다."""
+    return isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError)
+
+
+def slow(exc: BaseException) -> bool:
+    """앱이 시한 안에 답하지 않아 난 실패인가(``app_answer`` 가 단 표지) — 세션은 살았을 수 있고 서버가 느린 것이라, 다시 로그인할 일이
+    아니다. 읽기는 다시 보내도 되고 쓰기는 들어갔을 수 있다."""
+    return bool(getattr(exc, "slow", False))
+
+
+class Pace:
+    """한 서버에 보내는 요청 사이의 간격 — 앞 요청의 답이 온 뒤 ``gap`` 초가 지나야 다음을 보낸다(``with pace:`` 로 요청을 감싼다). 여럿이 함께
+    쓰는 운영 서버에 한 명령이 읽기를 잇달아 쏟지 않게 한다. 간격은 답에서 잰다 — 보낸 때에서 재면 서버가 느려 답이 늦을수록 간격이 사라진다.
+    한 프로세스 안의 간격이다 — 같은 PC 에서 여러 명령을 함께 띄우면 그 수만큼 겹친다."""
+
+    def __init__(self, gap: float):
+        self.gap, self.last = gap, None
+
+    def __enter__(self):
+        if self.last is not None:
+            time.sleep(max(0.0, self.last + self.gap - time.monotonic()))
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.last = time.monotonic()
 
 
 FORM_TYPE = "application/x-www-form-urlencoded"   # ``AppSession.request`` 가 본문에 다는 기본 꼴 — 화면의 폼 보내기

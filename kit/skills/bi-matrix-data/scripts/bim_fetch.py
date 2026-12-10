@@ -5,7 +5,7 @@
 
     plan = Plan.of("pl_center", app, months[0])          # 원장 정의 + 서버의 보고서(SQL · 조건 셀 값) + 보고서가 내는 열
     for step in fetch(plan, app, db, months, check=False):
-        ...      # 달마다 한 줄 {"month", "did", "rows"} — did: got · same · kept. 마감 전 달은 "closes" 에 마감 날 · "prev_rows" 에 직전 달 줄 수도
+        ...      # 달마다 한 줄 {"month", "did", "rows"} — did: got · same · changed · kept. 마감 전 달은 "closes" 에 마감 날 · "prev_rows" 에 직전 달 줄 수도
 
 마감 — M 월은 ``CLOSE_RULE`` 이 지나야 마감이다. 마감 전 달도 받고, 그 달의 숫자가 아직 들어오는 중이라는 표시(``"closes"``)로만 선다.
 
@@ -215,7 +215,7 @@ def batches(steps: list[tuple[str, str]], span: int) -> list[tuple[str, list[str
 
 def fetch(plan: Plan, app, db, months: list[str], check: bool = False):
     """원장 하나를 그 달들만큼 채운다 — 달마다 할 일을 가르고(``decide``) 묶은 뒤(``batches``) 차례로 한다. 달마다 한 줄
-    ``{"month", "did", "rows"}`` 을 낸다(did: got · same · kept — 마감 전 달은 ``"closes"`` 에 마감 날과,
+    ``{"month", "did", "rows"}`` 을 낸다(did: got 새로 받음 · same 그대로 · changed 바뀌어 다시 받음(``rows_before``) · kept 확정이라 안 물음 — 마감 전 달은 ``"closes"`` 에 마감 날과,
     원장에 직전 달이 있으면 ``"prev_rows"`` 에 그 줄 수도 — 덜 들어왔나를 모델이 견줄 거리다). 달 조건이 없는 원장은 기간과
     상관없이 ``TIMELESS`` 한 칸만 다룬다. 원장의 열이 보고서가 내는 열과 다르면 한 달도 안 건드리고 ``bim_ledger.BadLedger``."""
     db.same_columns(plan.name, plan.columns)
@@ -252,10 +252,17 @@ def _steps(plan: Plan, app, db, months: list[str], have: dict, check: bool):
 
 
 def _get(plan: Plan, app, db, month: str, sql: str, probe: tuple) -> dict:
-    """그 달 하나를 받아 바꿔 끼운다 — 묻기 값 ``probe`` 를 함께 적는다."""
+    """그 달 하나를 받아 바꿔 끼운다 — 묻기 값 ``probe`` 를 함께 적는다. 받아 둔 달이었으면 바꿔 끼우기 앞뒤의 줄을 견줘 did 를
+    ``same``(같은 줄) · ``changed``(``rows_before`` 에 앞의 줄 수)로 낸다 — 묻기 값이 없는 달(``NO_PROBE``)은 서버와 같아도 묻기가 어긋나 여기 온다. 그렇게 받아 본 ``same`` 에는 ``pulled`` 를 단다(받는 시간을 재는 몫)."""
+    had = db.month(plan.name, month)
+    before = had and db.rows_key(plan.name, month)
     table = app.select(plan.connection, sql)
     db.put(plan.name, month, table["columns"], table["types"], table["rows"], probe)
-    return {"month": month, "did": "got", "rows": len(table["rows"])}
+    if not had:
+        return {"month": month, "did": "got", "rows": len(table["rows"])}
+    if db.rows_key(plan.name, month) == before:
+        return {"month": month, "did": "same", "rows": len(table["rows"]), "pulled": True}
+    return {"month": month, "did": "changed", "rows": len(table["rows"]), "rows_before": had["rows"]}
 
 
 def _take(plan: Plan, app, db, months: list[str]):

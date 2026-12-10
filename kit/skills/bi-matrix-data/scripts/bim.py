@@ -6,7 +6,7 @@
   손을 한 번 띄운다). 끊겼으면 종료 3 과 ep-login 의 다음 걸음
 - 명령 — 서버에 가는 것은 ``SERVER`` 표 · 로컬만 보는 것은 ``LOCAL`` 표가 싣는다(로컬 명령은 세션이 없어도 돈다)
 - 원장 — ``BIM_LEDGER``, 없으면 ``PAISETUP_DATA_ROOT`` 뿌리의 ``bi-matrix``, 그것도 없으면 ``%LOCALAPPDATA%\\bi-matrix`` 아래 ``ledger.sqlite``
-- 내는 것 — 표준 출력에 JSON 하나 · ``OUT_BYTES`` 를 안 넘는다. 표 전부는 ``--out`` 의 CSV 로
+- 내는 것 — 표준 출력에 JSON 하나 · ``OUT_BYTES`` 를 안 넘는다. 표 전부는 ``--out`` 의 ``.json`` · ``.md`` 로(``ep_command.table_file`` — ``.csv`` 는 DRM 이 감싸 거절한다)
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import bim_session  # noqa: E402 — 형제 스킬 ep-login 의 자리를 sys.path 에 넣는 한 곳이다
+import ledger_core  # noqa: E402
 import ep_command  # noqa: E402
 from ep_command import EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_TOOL, Stop  # noqa: E402
 import bim_book  # noqa: E402
@@ -35,13 +36,10 @@ from bim_ledger import ledger_path  # noqa: E402
 EXITS = {EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION}
 CATALOG_CONN = "MTXRPTY"                      # BI-Matrix 저장소(보고서 목록)의 연결 코드
 MOST_ROWS = 60
-SAP_REFUSED = "CSAP.BSEG · BSIK · BSAK · BSET · ACDOCA"   # 「MES분석시스템」 연결이 읽기를 막은 SAP 테이블 — references/SOURCES.md 에 잰 것
+SAP_ABSENT = "BSEG · BSIK · BSAK · BSET · ACDOCA"   # 분석계(「MES분석시스템」)에 옮겨 오지 않은 SAP 테이블 — references/SOURCES.md 에 잰 것
+GL_LINES = "CSAP.FAGLFLEXA"                    # 총계정원장 줄 — 손익센터 · 사업영역 · 세그먼트가 서고 코스트센터는 비었다
 VOUCHER_TABLES = " · ".join(f"CSAP.{t}" for t in bim_sap.TABLES)   # 전표 줄이 드는 테이블 — sql 의 help · 거절 말이 함께 싣는다
-LONG_SECONDS = 60                             # 받기 어림이 이만큼을 넘으면 받기 전에 어림과 다음 걸음을 답한다 — 셸 기본 시한(2 분)에 잘리기 전에
-ASK_SECONDS = 300                             # 받기 어림이 이만큼을 넘으면 받기 전에 사용자에게 묻는다
 UNPACED_MONTHS = 12                           # 받는 시간을 잰 판이 없는 원장은 이만큼 달을 넘게 받기 전에 사용자에게 묻는다
-LONG_AGAIN = ("같은 명령에 --long 을 붙여 배경으로 띄우고(셸 시한을 그만큼 길게 줘도 된다) 끝 알림을 기다린다 — 도중에 멎어도 받은 달은 원장에"
-              " 남아 같은 명령이 남은 달부터 잇는다")   # 어림이 길어 받기 전에 멈춘 답의 「다음」 끝
 SQL_CAP = 1000                                # sql 이 --out 없이 서버에서 받는 줄의 끝 — 넘으면 더 있다고만 알린다
 TOOL_AGAIN = ("이 손의 종료 1 가운데 둘은 말의 「다음」을 따른다 — sql 의 거절은 SQL 을 고쳐 다시, 다른 받기 · 넣기가 쥔 원장은 그것이 끝난 뒤"
               " 같은 명령을 다시 부른다(되풀이가 아니라 기다린 뒤의 이어 받기다)")   # 종료 1 가운데 다시 부르는 갈래 — --help 범례
@@ -100,13 +98,13 @@ def _rows_out(out: dict, columns: list, rows: list, start: int, most: int) -> di
     """줄을 답 크기에 맞춰 싣는다 — 줄은 열 이름 → 값."""
     out["columns"] = columns
     return ep_command.fit_rows(out, "rows", [dict(zip(columns, r)) for r in rows], start, most,
-                               lambda n: f"--start {n} 로 이어 본다 · 전부는 --out <파일.csv>", ep_command.OUT_BYTES)
+                               lambda n: f"--start {n} 로 이어 본다 · 전부는 --out <파일.json|파일.md>", ep_command.OUT_BYTES)
 
 
 def _table_file(out: dict, path: str, columns: list, rows: list) -> None:
-    """``--out`` 의 CSV 를 쓰고 답에 그 자리와 넘기는 다음 걸음을 싣는다 — 메일로 갈 표는 이 파일 그대로 붙는다."""
-    out["file"] = ep_command.excel_csv(path, columns, rows)
-    _add_next(out, f"메일에 실을 표면 이 파일을 스킬 company-mail 의 draft --attach \"{out['file']}\" 로 붙인다 — 표를 옮겨 적지 않는다")
+    """``--out`` 의 표 파일(``.json`` · ``.md``)을 쓰고 답에 그 자리와 넘기는 다음 걸음을 싣는다."""
+    out["file"] = ep_command.table_file(path, columns, rows)
+    _add_next(out, "메일 · 엑셀로 건넬 표면 이 파일로 스킬 drm-office-read 가 엑셀 파일을 짓는다 — 표를 옮겨 적지 않는다")
 
 
 def _write_sqls(folder: str, datasets: list) -> list:
@@ -169,7 +167,7 @@ def do_fetch(args, bim, span: tuple[str, str, bool]) -> dict:
         for step in bim_fetch.fetch(plan, bim, db, bim_ledger.month_range(first, last), args.check):
             steps.append(step)
         did = _tally(steps)
-        _keep_pace(db, plan, did["got"], time.time() - began)
+        _keep_pace(db, plan, did["got"] + did["changed"] + sum(1 for s in steps if s.get("pulled")), time.time() - began)
     except bim_ledger.BadLedger as exc:
         raise Stop(EXIT_ARGS, "args", f"{exc}. 다음: {bim_fetch.local_path()} 에 그 원장을 새 이름으로 더해 처음부터 받는다 — 옛 원장은 그대로 남는다") from exc
     finally:
@@ -179,8 +177,8 @@ def do_fetch(args, bim, span: tuple[str, str, bool]) -> dict:
 
 
 def _tally(steps: list) -> dict:
-    """달마다 한 일(``steps`` 의 did) → 낱말(got · same · kept)마다 달 수."""
-    return {k: sum(1 for s in steps if s["did"] == k) for k in ("got", "same", "kept")}
+    """달마다 한 일(``steps`` 의 did) → 낱말(got · same · changed · kept)마다 달 수."""
+    return {k: sum(1 for s in steps if s["did"] == k) for k in ("got", "same", "changed", "kept")}
 
 
 def _keep_pace(db, plan, got: int, seconds: float) -> None:
@@ -208,19 +206,13 @@ def _before_session(args, *held) -> dict | None:
 
 
 def _too_long(args, span: tuple[str, str, bool]) -> dict | None:
-    """받기 전의 어림(``_fetch_size``)이 ``LONG_SECONDS`` 를 넘을 판이면 받지 않고 어림(estimate · 초)과 다음 걸음을 답한다(``--long`` 이면 안
-    본다). 잰 판이 없으면 ``UNPACED_MONTHS`` 달을 넘게 받을 때만 멈춘다. 아니면 None."""
+    """받기 전의 어림(``_fetch_size``)이 길 판이면 받지 않고 어림(estimate · 초)과 다음 걸음을 답한다(``--long`` 이면 안 본다 · 가름과 말은
+    원장 바탕 ``ledger_core.too_long``). 잰 판이 없으면 ``UNPACED_MONTHS`` 달을 넘게 받을 때만 멈춘다. 아니면 None."""
     if args.long:
         return None
     new, seconds = _fetch_size(args, span)
-    if seconds is None and new > UNPACED_MONTHS:
-        nxt = f"받지 않았다 — 이 원장은 받는 시간을 잰 판이 없는데 {new} 달을 받을 수 있다. 받기 전에 사용자에게 묻고, 받자고 하면 {LONG_AGAIN}"
-    elif seconds is not None and seconds > ASK_SECONDS:
-        nxt = (f"받지 않았다 — 받을 수 있는 {new} 칸의 어림이 {bim_catalog.spoken_seconds(seconds)} 걸린다. 받기 전에 사용자에게 어림과 함께 묻고, 받자고 하면 {LONG_AGAIN}."
-               " 기간을 줄이자고 하면 --from · --to 를 좁혀 다시 부른다")
-    elif seconds is not None and seconds > LONG_SECONDS:
-        nxt = f"받지 않았다 — 받을 수 있는 {new} 칸의 어림이 {bim_catalog.spoken_seconds(seconds)} 걸려 셸 기본 시한에 잘린다. 사용자에게 어림을 말하고 {LONG_AGAIN}"
-    else:
+    nxt = ledger_core.too_long(f"{new} 칸", seconds, new > UNPACED_MONTHS)
+    if nxt is None:
         return None
     return {"ledger": args.ledger, "to_fetch": new, "estimate": None if seconds is None else round(seconds), "next": nxt}
 
@@ -262,20 +254,22 @@ def do_lines(args, bim, want: bim_sap.Want) -> dict:
 
 def do_sql(args, bim) -> dict:
     """SELECT 하나를 연결 하나(기본은 SAP 테이블이 읽히는 「MES분석시스템」)로 서버에 보낸다 — 보고서 · 원장에 없는 테이블의 건수 · 합계를
-    묻는 자리다. ``--out`` 이 없으면 ``SQL_CAP`` 줄까지만 받아 답 크기에 맞춰 싣고, 있으면 전부 받아 CSV 로 쓴다. 늘 ``SELECT * FROM (…)`` 로 감싸
+    묻는 자리다. ``--out`` 이 없으면 ``SQL_CAP`` 줄까지만 받아 답 크기에 맞춰 싣고, 있으면 전부 받아 표 파일로 쓴다. 늘 ``SELECT * FROM (…)`` 로 감싸
     보내 SELECT 가 아닌 글은 서버가 문법으로 거절한다. 서버가 거절하면 그 말이 도구 오류로 온다."""
+    if args.out:
+        ep_command.refuse_table_kind(args.out)        # 서버에 묻기 전에 — 전부 받은 뒤 쓰는 자리에서 거절하면 그 조회가 헛걸음이다
     sql = args.sql.strip().rstrip(";")
     capped = not args.out
     try:
         table = bim.select(args.conn, f"SELECT * FROM ({sql})" + (f" WHERE ROWNUM <= {SQL_CAP + 1}" if capped else ""))
     except bim_session.AppError as exc:
-        raise Stop(EXIT_TOOL, "tool", f"{exc} 다음: 서버는 SQL 문법 오류도 · 읽기를 막은 테이블도 같은 말로 거절한다 — 막힌 테이블은 {SAP_REFUSED}"
-                                      f" 이고 전표 줄은 {VOUCHER_TABLES} 가 든다. 문법이면 고쳐 다시 부른다") from exc
+        raise Stop(EXIT_TOOL, "tool", f"{exc} 다음: 서버는 SQL 문법 오류도 · 없는 테이블도 같은 말로 거절한다 — {SAP_ABSENT} 는 분석계에 없고"
+                                      f" 전표 줄은 {VOUCHER_TABLES} · {GL_LINES} 가 든다. 있는 테이블은 ALL_TABLES 로 본다. 문법이면 고쳐 다시 부른다") from exc
     columns, rows = table["columns"], table["rows"]
     out = {"connection": args.conn}
     if capped and len(rows) > SQL_CAP:
         rows = rows[:SQL_CAP]
-        out["truncated"] = f"서버에서 {SQL_CAP} 줄까지만 받았다 — 더 있다. 건수 · 합계는 SQL 의 COUNT · SUM · GROUP BY 로 서버에서 세고, 줄 전부는 --out <파일.csv>"
+        out["truncated"] = f"서버에서 {SQL_CAP} 줄까지만 받았다 — 더 있다. 건수 · 합계는 SQL 의 COUNT · SUM · GROUP BY 로 서버에서 세고, 줄 전부는 --out <파일.json>"
     out["count"] = len(rows)
     if args.out:
         _table_file(out, args.out, columns, rows)
@@ -429,8 +423,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("ledger", help="원장 이름(status 의 defined · local)")
     p.add_argument("--from", dest="since", required=True, metavar="YYYY-MM")
     p.add_argument("--to", dest="until", required=True, metavar="YYYY-MM")
-    p.add_argument("--check", action="store_true", help="확정된 달도 바뀌었나 묻는다(감사로 뒤집힌 달을 찾을 때)")
-    p.add_argument("--long", action="store_true", help=f"받는 어림이 {LONG_SECONDS} 초를 넘어도 받는다 — 배경으로 띄웠거나 셸 시한을 그만큼 길게 줬을 때")
+    p.add_argument("--check", action="store_true", help="확정된 달도 서버와 견준다 — 달마다 same(그대로) · changed(바뀌어 다시 받음 · rows_before) · got(새로 받음). 원장 숫자가 이상할 때 그 원장 · 그 달만 부른다")
+    p.add_argument("--long", action="store_true", help=f"받는 어림이 {ledger_core.LONG_SECONDS} 초를 넘어도 받는다 — 배경으로 띄웠거나 셸 시한을 그만큼 길게 줬을 때")
     p = sub.add_parser("lines", help="원장 숫자에서 SAP 전표 줄로 내려간다 — 계정 · 코스트센터 · 달로 고른 줄(금액 큰 차례)과 다 더한 합")
     p.add_argument("--account", action="append", metavar="계정", help="계정 코드 — 원장 열의 값(「52216105 : …」)을 그대로 줘도 된다 · 여러 번")
     p.add_argument("--center", action="append", metavar="코스트센터", help="코스트센터 코드(「AA0200 : …」도) · 여러 번")
@@ -442,10 +436,11 @@ def parser() -> argparse.ArgumentParser:
     p = sub.add_parser("sql", help="SELECT 하나를 서버에 바로 보낸다 — 보고서 · 원장에 없는 SAP 테이블(CSAP.…)의 건수 · 합계")
     p.add_argument("sql", help=f"오라클 SELECT — SAP 테이블은 CSAP.<테이블>(MANDT='{bim_sap.CLIENT}' · 포스코퓨처엠은 BUKRS='{bim_sap.COMPANY}')."
                                f" 원화 금액은 ×{bim_sap.WON_SHIFT} 이 원이다. 전표 머리는 CSAP.BKPF · 전표 줄은 {VOUCHER_TABLES} 가 읽히고,"
-                               f" {SAP_REFUSED} 는 서버가 읽기를 막는다")
+                               f" 손익센터 · 사업영역별 총계정원장 줄은 {GL_LINES}. {SAP_ABSENT} 는 분석계에 없다 — 읽히는 테이블은"
+                               f" ALL_TABLES(OWNER='CSAP' 말고도 CMEIS 따위)로 본다")
     p.add_argument("--conn", default=bim_sap.SAP_CONN, metavar="연결",
                    help="연결 코드 — 기본은 SAP 테이블이 읽히는 「MES분석시스템」 · 다른 연결은 report 의 datasets[].connection")
-    p.add_argument("--out", metavar="파일.csv", help=f"결과 전부를 CSV 로(없으면 서버에서 {SQL_CAP} 줄까지)")
+    p.add_argument("--out", metavar="파일.json|파일.md", help=f"결과 전부를 파일로(없으면 서버에서 {SQL_CAP} 줄까지) — .csv 는 DRM 이 감싸 안 받는다")
     p = sub.add_parser("status", help="받아 둔 원장 · 달 — 서버에 안 간다")
     p.add_argument("ledger", nargs="?", help="원장 이름 — 없으면 전부")
     p = sub.add_parser("catalog", help="받아 둔 원장에서 원장 목록(references/LEDGERS.md)을 짓는다 — 서버에 안 간다")
@@ -456,7 +451,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--month", metavar="YYYY-MM", help="CSV 에 _month 열이 없을 때 줄 전부의 달")
     p = sub.add_parser("query", help="원장에 SELECT 하나 — 서버에 안 간다")
     p.add_argument("sql", help="SQLite SELECT — 표 이름은 원장 이름, 달은 _month(YYYYMM)")
-    p.add_argument("--out", metavar="파일.csv", help="결과 전부를 CSV 로")
+    p.add_argument("--out", metavar="파일.json|파일.md", help="결과 전부를 파일로 — .csv 는 DRM 이 감싸 안 받는다")
     for name in ("reports", "query", "sql"):
         sub.choices[name].add_argument("--start", type=int, default=0, help="몇째 줄부터")
         sub.choices[name].add_argument("--most", type=int, default=MOST_ROWS, help="몇 줄까지")

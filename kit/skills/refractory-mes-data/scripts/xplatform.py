@@ -89,7 +89,7 @@ def parameters(text: str) -> dict:
 
 
 def request_tables(text: str) -> dict:
-    """본문의 표 → ``call --from`` 이 받는 꼴 ``{이름: {"columns": [{id, type, size}], "rows"}}`` — 줄 상태는 ``_type``, 고치기 전 값은
+    """본문의 표 → ``call --dataset`` 이 받는 꼴 ``{이름: {"columns": [{id, type, size}], "rows"}}`` — 줄 상태는 ``_type``, 고치기 전 값은
     ``_org``. 요청이든 응답이든 이 하나로 푼다."""
     out = {}
     for name, inner in re.findall(r'<Dataset id="([^"]+)"[^>]*>(.*?)</Dataset>', text, re.S):
