@@ -25,7 +25,11 @@
 #   까닭 앞에 `#` 를 한 번 더 둔다 — `disable=SC2086 — 까닭` 꼴은 shellcheck 가 지시문 오류(SC1125)로 받는다.
 #   ⚠ 거꾸로 **주석 줄이 그 도구 이름으로 시작하면** 지시문으로 읽혀 오류(SC1073)가 난다 — 문장을
 #   다른 낱말로 시작한다.
+# 깨우는 경로 — *.sh
+# 검체 — scripts/build-dist.sh · 담긴 .sh 의 문법과 정적 결함을 잰다
 set -u
+# shellcheck source=.githooks/gates-run.sh
+. "$(dirname "$0")/../gates-run.sh"   # gate_keep_mine — 고르는 무늬는 머리말의 깨우는 경로 한 벌이다(제 무늬를 따로 안 둔다)
 # 이름에 `*` 가 들어도 파일 이름 확장으로 부풀지 않게 — 셔뱅을 낱말로 가를 때도 같다.
 set -f
 
@@ -55,15 +59,17 @@ pick_sh_files() {
 if [ "${GATES_STAGE:-}" = pre-push ]; then
   FROM=pushed
   if [ -n "${GATES_CHANGED:-}" ] && [ -f "$GATES_CHANGED" ]; then
-    STAGED="$(cat "$GATES_CHANGED")"
+    STAGED="$(gate_keep_mine < "$GATES_CHANGED")"
   else
     printf '· shellcheck — 러너가 바뀐 경로를 안 줘 추적하는 .sh 를 다 잰다.\n' >&2
-    STAGED="$(git -c core.quotePath=false ls-files -- '*.sh')"
+    STAGED="$(git -c core.quotePath=false ls-files | gate_keep_mine)"
   fi
 else
   FROM=index
-  STAGED="$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR)"
+  STAGED="$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR | gate_keep_mine)"
 fi
+# 확장자 거름은 문을 좁히기만 한다(덮음은 문이 선언보다 넓은가만 묻는다) — 손 줄로 넓힌 선언 · 선언 없이 손으로 부른 판에서도 .sh 만 잰다
+STAGED="$(printf '%s\n' "$STAGED" | grep '\.sh$' || true)"
 [ -n "$STAGED" ] || exit 0
 }
 pick_sh_files
@@ -78,11 +84,6 @@ IFS='
 '
 for f in $STAGED; do
   IFS=$oldifs
-  case "$f" in
-    *.sh) ;;
-    *) IFS='
-'; continue ;;
-  esac
 
   # ⚠ **커밋 판은 작업 트리가 아니라 담긴 판을 잰다.** 커밋되는 것은 인덱스다 — 깨진 판을 담아 두고 작업
   #   트리에서만 고치면(`git add -p` · 담고 나서 고친 자리) 초록이 나고 **깨진 판이 커밋된다.**

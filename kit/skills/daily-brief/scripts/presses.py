@@ -588,7 +588,7 @@ def collect_approvals(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Han
 
 
 # ── 메일 열기 ──────────────────────────────────────────────────────────────
-# 보고 창은 비서 쪽 Edge 에 뜨고, 보고가 끝나면 로그인이 사람의 평소 Edge 로 돌아가 그 Edge 의 메일 세션이 끊긴다. 그래서 손이 있으면 창은 링크를
+# 보고 창은 비서 쪽 Edge 에 뜨고, 그 창이 로그인한 판은 보고가 끝나면 로그인이 사람의 평소 Edge 로 돌아가 비서 쪽 메일 세션이 끊긴다. 그래서 손이 있으면 창은 링크를
 # 바로 열지 않고 누름을 남기고, 손이 메일 손의 open 으로 세션이 사는 Edge 에 연다. 손이 없거나 늦으면 창이 누를 때 쥔 탭을 링크로 보낸다(report.js)
 MAIL_OPENED, MAIL_FAILED = C.OPENED, "failed"
 MAIL_WORDS = {MAIL_OPENED: "메일을 열었습니다 — {where}", MAIL_FAILED: "메일을 못 열었습니다 — {why}"}

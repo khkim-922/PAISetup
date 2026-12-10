@@ -16,7 +16,7 @@ import edge as E  # noqa: E402
 from records import SESSION  # noqa: E402
 
 SESSION_RETRY_S = 300                          # 사내 로그인이 끊겨 못 넣은 누름을 창 곁의 손이 다시 해 보는 사이 — 매 걸음 세션 손을 두드리지 않게.
-                                               # 시계 판은 이 사이를 안 기다린다 — 판이 드물어(`brief_const.CLOCK_EVERY_MIN` 분마다) 살아난 세션을 곧 받는다
+                                               # 시계 판은 이 사이를 안 기다린다 — 판이 드물어(보고 시각 · 로그온마다) 살아난 세션을 곧 받는다
 
 
 def due(press: dict, eager: bool = False) -> bool:

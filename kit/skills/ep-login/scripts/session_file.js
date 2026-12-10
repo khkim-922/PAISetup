@@ -3,7 +3,8 @@
 //
 // 내는 것
 //   sessionPath(arg) — 세션 파일의 절대 경로: 준 자리 → 환경변수 MAILBOX_COOKIES → places.json 의 기본 자리(앞의 ~ 는 홈). 파일이 있는지는 안 본다
-//   sessionState(cookies, port, home) — 파일에 쓸 꼴 {cookies, origins, edgePort, mailHome}. Playwright 저장 상태 꼴에 받은 Edge 의 포트와, 메일 서버
+//   sessionState(cookies, port, home) — 파일에 쓸 꼴 {cookies, origins, edgePort, mailHome}. Playwright 저장 상태 꼴에 받은 Edge 의 포트(평소 Edge 쿠키로
+//     받았으면 포트가 없어 칸이 없다)와, 메일 서버
 //     첫 화면이 댄 그 사람의 메일 파일이 사는 서버(호스트 · 못 받았으면 칸이 없다)를 더한다 — 쿠키를 읽는 쪽(ep_session.load_jar · Playwright)은 모르는 칸을 안 본다
 //   recordedPort(file) — 그 파일이 적어 둔 Edge 의 포트(숫자 글자) · 파일이 없거나 못 읽거나 칸이 없으면 null
 //   recordedHome(file) — 그 파일이 적어 둔 메일 파일의 서버(호스트) · 파일이 없거나 못 읽거나 칸이 없으면 null
@@ -25,7 +26,7 @@ function sessionPath(arg) {
 }
 
 // 세션 파일에 쓸 꼴 — 쿠키 · 빈 사이트 저장소 · 그 쿠키를 받은 Edge 의 포트 · 메일 파일의 서버(받았을 때만)
-const sessionState = (cookies, port, home) => ({ cookies, origins: [], [PORT_KEY]: String(port), ...(home ? { [HOME_KEY]: home } : {}) });
+const sessionState = (cookies, port, home) => ({ cookies, origins: [], ...(port ? { [PORT_KEY]: String(port) } : {}), ...(home ? { [HOME_KEY]: home } : {}) });
 
 // 세션 파일이 적어 둔 칸 하나 — 없거나 못 읽거나 꼴이 아니면 null
 function recorded(file, key, form) {

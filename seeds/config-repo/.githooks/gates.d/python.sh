@@ -13,7 +13,11 @@
 #   그것이 곧 추적 안 된 쓰레기고, 무시 목록에 올리면 저장소마다 손사본이다.
 #
 # ⚠ **재는 것은 작업 트리 판이다.** 반쯤 스테이징하면 어긋난다 — 도구가 인덱스를 안 읽는다.
+# 깨우는 경로 — *.py
+# 검체 — scripts/sibling_base.py · 담긴 .py 를 잰다
 set -u
+# shellcheck source=.githooks/gates-run.sh
+. "$(dirname "$0")/../gates-run.sh"   # gate_keep_mine — 고르는 무늬는 머리말의 깨우는 경로 한 벌이다(제 무늬를 따로 안 둔다)
 
 command -v ruff >/dev/null 2>&1 || {
     printf '· ruff 가 없어 파이썬 검사를 건너뛴다.\n' >&2
@@ -22,8 +26,8 @@ command -v ruff >/dev/null 2>&1 || {
 
 # ⚠ **`core.quotePath=false` 가 있어야 비ASCII 이름이 온다** — 형제 조각 `encoding.sh` 와 같은 자리다.
 # 지운 파일은 거르고 옮긴 파일은 새 자리로 잰다 — 까닭은 형제 조각 `encoding.sh` 의 같은 문.
-staged_py="$(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=ACM |
-             grep -E '\.py$' || true)"
+staged_py="$(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=ACM | gate_keep_mine |
+             grep -E '\.py$' || true)"   # 확장자 거름은 문을 좁히기만 한다 — 손 줄로 넓힌 선언에서도 ruff 에 .py 만 넘긴다
 [ -n "$staged_py" ] || exit 0
 
 oldifs=$IFS

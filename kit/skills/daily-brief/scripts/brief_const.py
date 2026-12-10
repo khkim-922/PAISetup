@@ -14,6 +14,7 @@ SEOUL = dt.timezone(dt.timedelta(hours=9))     # 카드의 시각은 서울 벽�
 SEOUL_OFFSET = dt.datetime(2000, 1, 1, tzinfo=SEOUL).isoformat()[-6:]   # 「+09:00」 — 창의 스크립트가 카드의 시각에 붙여 읽는다(지을 때 넣는다)
 EDGE_HOST = "127.0.0.1"                        # 사용자의 로그인 Edge 는 이 PC 의 디버깅 포트에만 있다 — 다른 호스트는 부르지 않는다
 EP_PLACES = pathlib.Path(__file__).resolve().parents[2] / "ep-login" / "scripts" / "places.json"   # 형제 스킬 ep-login 이 내준 값 파일 — 읽기만 한다
+EP_PORT_WINDOW = EP_PLACES.with_name("port_window.js")   # 형제 스킬 ep-login 의 손 — 로그인 Edge 에 사람의 평소 Edge 로그인을 빌려 준다(edge.lend)
 EDGE_PORT_KEY = "edge_port"                    # 스킬 ep-login 이 여는 포트 — 그 값 파일(EP_PLACES)의 열쇠(환경변수 EDGE_DEBUG_PORT 가 이긴다 · 쉼표로 여럿이면 첫 것)
 # 누르신 표시 — 창은 메일 번호마다 localStorage 의 이 열쇠에 남기고(값의 `mark` 가 무엇을 누르셨나다), 곁의 ticks.py 가 같은 이름으로 거둔다
 DONE_PREFIX = "brief-done:"
@@ -63,10 +64,6 @@ VIA_EDGE = "via=edge"                          # 로그인 Edge 로 연 창의 �
 # 사람 없는 실행 — 같은 스킬의 `unattended/` 폴더와 그 입구 둘(시계 · 맡긴 일). 창 곁의 손은 이 이름으로 부르고(`unattended_link`), 그 폴더는 이
 # 이름을 여기서 싣는다(`unattended_const`) — 입구의 이름은 작업 스케줄러의 작업 · 설치가 기대는 약속이다
 UNATTENDED_DIR, CLOCK_ENTRY, HANDED_ENTRY = "unattended", "clock.py", "handed.py"
-# 시계 작업이 깨는 주기(분) — 거는 명령과 옮겨 받기가 늘 이 값으로 건다(옛 스캔의 주기를 베낀 시계도 이 값으로 다시 선다). 판은 보고 시각의 칸
-# 안에서만 메일함을 읽어(스캔에 한 판을 청한다) 주기는 메일 서버의 부담이 아니라 보고가 얼마나 늦게 서나 · 보고 창의 누름을 얼마나 늦게 거두나다.
-# 보고 창의 말(「다음 확인(N분 안팎)」)도 이 값을 읽는다
-CLOCK_EVERY_MIN = 15
 # 사람의 로그인 돌려주기 — 보고 창의 말 · 창 곁의 손 · 시계의 셈이 함께 읽는 값의 자리(뜻 · 언제 부르나는 `unattended_const` 의 돌려주기 묶음 ·
 # `references/DESIGN.md` 「사람의 로그인을 돌려준다」)
 APPR_HOLD_MIN = 10         # 보고 창이 띄운 결재 창이 그 세션을 더 쥐는 때(분) — 결재 창은 그 세션이 사는 Edge 에 떠 사람이 거기서 누른다

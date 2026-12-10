@@ -10,7 +10,8 @@
 #
 # 무엇을 막나 — 켠 조각([pre-commit] · [commit-msg] · [pre-push] 에 적힌 이름)마다
 #   · [layer] 에 층 하나 — 아래 LAYERS 의 셋 가운데 하나다. 판정마다 층이 갈리는 조각은 「늦어도」가 가장 이른 층을 댄다
-#   · [when] 의 글롭이나 [always] 의 까닭 가운데 **하나만** — 둘 다 대면 [always] 가 거짓이다(러너는 [when] 으로 고른다)
+#   · [when] 의 글롭이나 [always] 의 까닭 가운데 **하나만** — 둘 다 대면 [always] 가 거짓이다(러너는 [when] 으로 고른다). [when] 은 러너가
+#     읽는 그대로다 — 조각 머리말의 「# 깨우는 경로 —」에서 끌어낸 줄과 손 줄의 합(러너의 `_gates_conf`)
 #   · 검사의 검사는 막는 문 어디에도 못 선다 — 그 층은 정기적으로 돌고 막지 않고 알린다(3 절). 게이트의 문은 셋 다 막는다
 #   · 네 절([layer] · [when] · [always] · [alone])에 적힌 이름은 다 켠 조각이다 — 오타면 선언한 사람만 속는다
 #   · [when] 의 글롭과 [always] 의 까닭은 비지 않는다 — 러너는 빈 [when] 을 「늘 돈다」로 읽는다
@@ -20,7 +21,7 @@
 #
 # ⚠ **못 재는 것** — 층 이름이 맞나(조각이 정말 그 층인가)와 무게(잰 시간)다. 층만으로는 무거운 조각이 커밋 문에 서는 것을
 #   못 가린다 — 러너 꼬리의 조각별 시간이 그 증거고, 문을 고르는 판단은 스킬 4 절이 든다. [when] 이 조각의 문보다 넓은가는
-#   조각을 실제로 띄워 보는 `scripts/check-gate-gatekeeper.sh` 가 잰다.
+#   조각을 실제로 띄워 보는 `scripts/gate-cover.sh` 가 잰다(푸시 문 조각 `gate-cover` 가 고친 조각을, 밤 판의 게이트지기가 다).
 # ⚠ **선언은 러너의 파서로 읽는다**(`_gates_conf`) — 파서를 두 벌 두면 이 조각과 러너가 다른 선언을 읽는다. 러너는 이 조각
 #   곁(`../gates-run.sh`)에 서고, [layer] · [always] 는 모르는 절로 건너뛴다. 곁에 러너가 없으면 「못 쟀다」다.
 #
@@ -50,7 +51,8 @@ command -v _gates_conf >/dev/null 2>&1 ||
 # 선언 한 장을 읽어 줄마다 어긋남(층 · [when] · [always] · [fresh] · 켠 조각이 아닌 이름 …)을 모아 found 에 둔다. 선언을 못 읽으면 2 로 끝낸다.
 decl_findings() {
 # 줄마다 「절 이름 + 빈칸 + 본문」 — 선언 절은 본문이 「이름 = 값」으로 다듬어져 온다.
-found="$(_gates_conf "$conf" "pre-commit commit-msg pre-push layer when always alone fresh" 1 |
+# 조각 폴더는 러너가 고를 때와 같은 차례다 — 저장소 곁 → 이 조각 곁(형제에서는 홈). 머리말의 깨우는 경로를 같은 조각에서 읽는다.
+found="$(_gates_conf "$conf" "pre-commit commit-msg pre-push layer when always alone fresh" 1 "$root/.githooks/gates.d" "$(dirname "$0")" |
     awk -v layers="$LAYERS" -v noblock="$NO_BLOCK" '
         BEGIN { n = split(layers, L, "|"); for (i = 1; i <= n; i++) known[L[i]] = 1 }
         {
@@ -63,7 +65,11 @@ found="$(_gates_conf "$conf" "pre-commit commit-msg pre-push layer when always a
             p = index(rest, " = ")
             if (p) { name = substr(rest, 1, p - 1); val = substr(rest, p + 3) } else { name = rest; val = "" }
             sub(/ +$/, "", name); sub(/ +$/, "", val)
-            if ((sec, name) in val_of) { dup = add(dup, "[" sec "] " name); next }
+            if ((sec, name) in val_of) {
+                # [when] 은 같은 이름의 줄이 여럿이면 합이다(러너의 gates_when_of) — 조각 머리말에서 끌어낸 줄과 손 줄이 함께 와도 어긋남이 아니다
+                if (sec == "when") { val_of[sec, name] = (val_of[sec, name] == "" || val == "") ? "" : val_of[sec, name] " " val; next }
+                dup = add(dup, "[" sec "] " name); next
+            }
             val_of[sec, name] = val; decl[++m] = sec SUBSEP name
         }
         function add(s, x) { return s " " x }

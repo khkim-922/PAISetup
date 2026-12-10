@@ -89,6 +89,9 @@ window.py ─ decode ─▶ finish.finish ─▶ brief_text.parse ─▶ render.
 - **창은 로그인 Edge 의 새 탭이 먼저다** — 스킬 ep-login 이 여는 디버깅 포트(`EDGE_DEBUG_PORT` · 쉼표로 여럿이면 첫 것)의 Edge 에 열려야
   누름을 거둘 수 있다. 새 Chromium 은 `/json/new?<주소>` 를 PUT 으로만 받는다. 포트는 이 PC(127.0.0.1)만 부르고 짧게 기다리며, 어떤 실패든
   기본 브라우저로 간다. 그 Edge 로 연 창만 주소에 꼬리 `?via=edge` 를 단다 — 누르신 것은 그 Edge 의 저장소에서만 거둬진다
+- **창을 열기 전에 평소 Edge 의 로그인을 빌려 준다** — 그 Edge(포트 창)가 제 로그인을 하면 사람의 평소 로그인이 끊긴다. 그래서 탭을 열기
+  전에 형제 스킬 ep-login 의 빌려 주는 손(`port_window.js`)을 같은 포트로 한 번 부른다(`edge.lend`) — 포트 창의 세션이 살았으면 그대로, 아니면
+  평소 Edge 의 쿠키를 넣고, 포트 창이 없으면 로그인 없이 띄운다. 못 빌렸으면(평소 쿠키가 안 선다 · node 가 없다) 빌리기 전의 길대로 간다
 - **메일 링크는 세션이 사는 Edge 에 열린다** — 보고가 끝나면 로그인이 평소 Edge 로 돌아가(「사람의 로그인을 돌려준다」) 창이 뜬 Edge 의 메일
   세션이 끊긴다. 그 Edge 에서 링크를 그대로 열면 웹메일 로그인 창에 떨어진다. 그래서 창 곁의 손이 살아 있으면 창은 누른 링크를 열지 않고 메일
   번호마다 누름(`MAIL_PREFIX`)을 남기고, 손이 형제 스킬 company-mail 의 `open` 으로 연다 — 비서 쪽 세션이 살았으면 그 Edge, 끊겼으면 평소 Edge.
@@ -412,16 +415,19 @@ report.js ─▶ brief-appr:<문서 id> {at, brief} ─▶ presses.collect_appro
 
 ## 정한 시각의 보고 — 시계 한 판
 
-정한 시각에 사람 없이 보고를 띄우는 일은 `unattended/` 의 시계가 든다. 작업 스케줄러가 시계의 주기(`CLOCK_EVERY_MIN`)마다 시계 작업을 부르고,
+정한 시각에 사람 없이 보고를 띄우는 일은 `unattended/` 의 시계가 든다. 작업 스케줄러가 보고 시각마다 날마다 한 번과 로그온할 때 시계 작업을 부르고,
 작업이 `clock.py tick` 한 판을 돈다. 메일함 스캔은 사용자가 켤 때만 제 예약을 건다 — 스캔은 메일함만 읽고 정한 시각을 모르며, 시계가 보고
-시각에 스캔에 한 판을 청한다(예약을 켠 PC 도 같다). 시계 판은 보고 시각의 칸 밖에서는 메일함에 안 닿아, 주기는 메일 서버의 부담이 아니라
-보고가 얼마나 늦게 서나 · 보고 창의 누름을 얼마나 늦게 거두나다. 판은 앞 판이 도는 동안 온 주기를 건너뛰고(`IgnoreNew`) 판 안에서 OS
-잠금(`oslock.py`)을 한 번 더 쥔다. 시작 때는 주기의 절반 뒤로 건다 — 스캔 예약이 걸린 PC 에서 두 작업이 같은 분에 깨지 않게다. 로그온 뒤
-첫 판은 바탕(`SCAN_LOGON_DELAY_MIN`) 그대로다 — 보고 시각이 지나 PC 를 켜셨으면 그 판이 곧 보고한다. 청한 판이 대화의 판과 겹치는 날은 청하는 쪽이 늘 `--wait` 를 주어 앞 판이 끝나기를
-시한 안에서 기다린 뒤 돌게 한다.
+시각에 스캔에 한 판을 청한다(예약을 켠 PC 도 같다). 되풀이해 깨지 않는다 — 깬 판 하나가 로그인 · 메일함 읽기 · 띄우기를 하고, 띄운 보고의
+끝은 지킴이(`loan.wake_after`)가 판 한 번으로 받아 그 판이 이메일 보고 · 로그인 돌려주기 · 누름 거두기를 한다. 그 판이 사내 로그인 · 메일함
+읽기에 진 날은 그날 다시 해 보지 않는다 — 다음 로그온 · 이튿날 아침이 다시 보고, 그 사이는 대화의 「보고해 줘」가 띄운다(사용자가 정했다).
+깨우는 시각은 시각표에서 온다 — 시각을 걸고 바꾸면(`clock.py at` · `off` · 보고 창) 그 자리에서 이 사용자 폴더를 부르는 걸린 시계를 그 시각으로
+다시 건다(`clock_task.follow` — 손 · 켜짐은 그대로, 손으로 고친 시계는 안 건드린다). 놓친 시각(꺼져 있던 PC)은 켤 때 곧 돈다(`StartWhenAvailable`).
+판이 겹치면 뒤엣것을 안 띄우고(`IgnoreNew`) 판 안에서 OS 잠금(`oslock.py`)을 한 번 더 쥔다. 로그온 뒤 첫 판은 바탕(`SCAN_LOGON_DELAY_MIN`)
+그대로다 — 보고 시각이 지나 PC 를 켜셨으면 그 판이 곧 보고한다. 청한 판이 대화의 판과 겹치는 날은 청하는 쪽이 늘 `--wait` 를 주어 앞 판이
+끝나기를 시한 안에서 기다린 뒤 돌게 한다.
 
-보고 시각이 없어도 대화에서 건 시계는 판마다 돈다 — 창에서 누른 「일정에 넣기」를 창 곁의 손이 못 받았을 때 거두는 뒷받침이 보고 시각과
-상관없이 판마다 돌기 때문이다. 보고 시각이 없는 판은 창의 고름 · 누름만 보고 끝난다 — Edge 의 포트가 안 받으면 프로세스 하나 띄우고 바로 끝난다.
+보고 시각 밖에서는 시계가 깨지 않는다 — 보고 창 곁의 손이 없을 때 창에서 고르신 것 · 「일정에 넣기」 누름은 다음 깸(로그온 · 다음 보고 시각)의
+판이 거둔다. 누른 사람은 창에서 「아직 안 들었다」를 본다.
 
 한 판은 이 차례로 엮는다 — 이메일 보고의 메일을 먼저 보내 그 끝이 이 판에 띄우는 보고의 부탁 글에 실리게 하고, 창에서 고르신 것을 받고,
 띄울 때면 띄우고, 「일정에 넣기」 누름은 몇 분이 들 수 있어 맨 뒤에 거둔다. 시계는 스캔의 속을 모르고 스캔은 보고를 모른다 — 둘 사이는
@@ -438,7 +444,7 @@ tick ─▶ OS 잠금 ─▶ away_mail.mail_step ─▶ window_choices(창 이�
 **시각표와 칸** — 사용자가 정한 보고 시각(하나 이상 · `daily-brief-schedule.json` 의 `times`)마다 그 시각부터 끝까지가 그 시각의 칸이다. 끝은 다음
 시각 · 그 시각에서 기다림의 상한(`BRIEF_WAIT_MIN`) 분 뒤 · 그날 자정 가운데 이른 것이다 — 사용자에게 시각마다 마감을 따로 묻지 않고 시각표에서
 끌어낸다. 상한을 두는 까닭은 아침 보고가 오후에 서지 않고 사내 인증을 하루 내내 두드리지 않게다. 칸의 길이가 `BRIEF_ROOM_MIN` 분이 안 되는
-시각이 있으면 거는 명령이 거절한다 — 시계는 제 주기마다 깨는데 그 틈이 모자란 칸에는 판이 안 돌아 날마다 조용히 안 뜬다.
+시각이 있으면 거는 명령이 거절한다 — 그 시각의 판이 로그인하고 메일함을 읽는 사이에 다음 칸이 열려 그 시각의 보고가 날마다 조용히 안 선다.
 
 **언제 띄우나** — 판 안에서 다 서면 한 번 살펴본다: 보고를 걸었다 · 서울 시각이 어느 칸 안이다 · 그 칸의 보고 글이 아직 없다(덮는 첫때 — 앞
 칸의 끝, 첫 칸은 0시 — 부터 그 칸의 끝 전에 `brief_const.FILE_NAME` 꼴의 이름에 때가 든 글 · 대화에서 지었어도 있다. 칸이 띄운 보고가 남긴 글은
@@ -492,9 +498,9 @@ Edge 에 로그인을 다시 열고 포트 창과 평소 Edge 의 끊긴 EP 탭�
 번이다.
 
 - **보고가 끝나면 곧 한 번** — 돌려줄 로그인은 그날 장부의 보고 앞 로그인 가운데 시계가 끊긴 세션 위에서 세운 것이다(`loan.loans_of`). 때는 그
-  칸이 띄운 보고가 끝난 때(`brief_reports.launched_end`)이고 틈을 두지 않는다 — 사용자가 정했다. 시계는 주기마다만 깨어 보고의 끝을 그만큼 늦게
-  아니, 돌려줄 로그인이 있는 판은 보고를 띄운 곧 뒤 지킴이(`loan.wake_after` — `clock.py tick --after <pid>`)를 떼어 띄운다. 지킴이는 정한 시간이
-  아니라 그 보고의 프로세스가 끝나기를 기다렸다가(`launch_base.wait_end`) 시계 판 한 번을 돈다. 그 판을 놓쳐도 시계의 다음 판이 한다. 그 세션을
+  칸이 띄운 보고가 끝난 때(`brief_reports.launched_end`)이고 틈을 두지 않는다 — 사용자가 정했다. 시계는 보고 시각과 로그온에만 깨어 보고의 끝을
+  모르니, 돌려줄 로그인이 있는 판은 보고를 띄운 곧 뒤 지킴이(`loan.wake_after` — `clock.py tick --after <pid>`)를 떼어 띄운다. 지킴이는 정한 시간이
+  아니라 그 보고의 프로세스가 끝나기를 기다렸다가(`launch_base.wait_end`) 시계 판 한 번을 돈다. 그 판을 놓치면 다음 깸(로그온 · 다음 보고 시각)의 판이 한다. 그 세션을
   쓰는 일(결재 창의 틈 따위)이 남아 기다리는 판은 그 끝(`WAKE_SLACK_S` 뒤)에 시계 판 한 번을 부르는 한 번만의 작업(`clock_task.GIVE_BACK_TASK_NAME`
   — 돌고 나면 작업 스케줄러가 지운다)을 걸거나 그 때로 고친다(`loan.wake`). 판의 맨 끝(누름 거두기 뒤)에서 한다 — 남은 누름이 그 세션에서 먼저
   든다
@@ -536,7 +542,7 @@ Edge 에 로그인을 다시 열고 포트 창과 평소 Edge 의 끊긴 EP 탭�
   않는다 · 그 답은 그 명령 글 하나가 꼴과 달랐다는 뜻이니 덧붙인 것을 걷고 다시 부른다. 열린 꼴을 늘려 덧붙임을 받지 않는다 — 열린 명령은
   하는 일로 정하고, 같은 일을 다르게 쓴 글을 따라 늘리지 않는다
 - **띄우고 기다리지 않는다** — 창 없는 콘솔 · 새 프로세스 무리로 띄우고 판은 바로 끝난다. 작업 스케줄러의 실행은 job 안이라 그 job 을
-  벗어나는 띄우기는 거절된다 — 그대로 띄워도 작업의 판이 끝난 뒤 살고, 작업은 그 판이 끝나면 「준비」로 돌아가 다음 주기를 막지 않는다.
+  벗어나는 띄우기는 거절된다 — 그대로 띄워도 작업의 판이 끝난 뒤 살고, 작업은 그 판이 끝나면 「준비」로 돌아가 다음 깸을 막지 않는다.
   출력은 사용자 폴더에만 남는다
 - **띄우는 꼴** — `--settings`(권한 파일) · `--permission-mode dontAsk` · `--tools` · `--strict-mcp-config` · `--no-session-persistence` · 스킬
   폴더마다 `--add-dir`. 작업 자리는 사용자 폴더이고, 부탁 글은 표준 입력으로 준다. 환경은 겹친 세션의 표지(`NESTED_ENV`)를 걷고, 루프백
@@ -569,7 +575,7 @@ Edge 에 로그인을 다시 열고 포트 창과 평소 Edge 의 끊긴 EP 탭�
   띄울 때 열린 명령 · 더한 폴더 · 부탁 글에서 문서함 손을 빼고 그 손의 모든 부름을 막는 줄을 더하며 부탁 글이 꺼져 있다고 알린다
   (`claude_launch.plan` · `ECM_DENY_ALL` · `ECM_OFF`). 대화로 부른 보고는 이 값을 안 본다
 - **보고 창의 「일정에 넣기」는 시계 판이 뒷받침한다** — 누름은 창 곁의 손이 바로 거둔다. 그 손이 없는 날(PC 를 다시 켰다 · 손이 죽었다)에도
-  누름이 버려지지 않게 판마다 — 보고를 걸었든 안 걸었든 — 넣는 손을 `ticks.py --presses` 로 불러 열린 보고 창의 누름을 같은 코드로 맺고 끝을 그
+  누름이 버려지지 않게 시계 판(보고 시각 · 로그온 · 지킴이)마다 — 보고를 띄우든 안 띄우든 — 넣는 손을 `ticks.py --presses` 로 불러 열린 보고 창의 누름을 같은 코드로 맺고 끝을 그
   창에 적는다(`window_presses`). 판단이 없는 일이라 모델을 띄우지 않는다. 한 누름은 한 번만이고(「일정에 넣기」), 사내 로그인이 끊겨 남은 누름은
   판마다 다시 해 본다 — 세션이 살아난 뒤의 첫 판이 넣는다. 그 손에 주는 시간은 `BRIEF_PRESSES_WITHIN_S` 이고 그 안에 못 끝낼 넣기는 다음 판에
   둔다 — 넣기 도중에 끊으면 들었는지 모르는 끝이 남는다. 손을 띄울 창이 열려 있는데 창 곁의 손이 없으면 그 넣는 손이 다시 띄운다
@@ -608,9 +614,10 @@ Edge 에 로그인을 다시 열고 포트 창과 평소 Edge 의 끊긴 EP 탭�
 ### 시계를 이 홈으로 겨누기 — `adopt`
 
 `adopt` 는 시계만 보고 이 홈으로 겨눈다 — 메일함 스캔의 예약에는 기대지 않는다(스캔은 사용자가 켤 때만 예약을 걸고, 설치가 옛 판의
-스캔 예약을 거두고 켠 예약은 둔다). 걸린 시계의 인자를 거는 틀(`TICK_ARGUMENTS`)로 되읽어 견준다 — 이 홈의 입구 · 손을 부르면 그대로, 그 꼴이
-아니면(손으로 고쳤다) 안 건드리고, 다른 홈의 입구나 다른 손을 부르면 켜짐을 지켜 시계의 주기로 이 홈의 입구 · 회사 메일 손으로 다시 건다 —
-걸린 주기는 옛 스캔의 `--every` 를 베낀 값일 수 있고, 보고 뒤의 돌려주기가 그 주기에 기댄다. 시계가 없으면 보고 시각표가
+스캔 예약을 거두고 켠 예약은 둔다). 먼저 시각 하나의 옛 꼴(꼴 1 · `at`) 시각표를 지금 꼴(`times`)로 한 번 옮겨 쓴다(`brief_schedule.upgrade`) —
+시각표는 사람이 다시 걸 때까지 옛 꼴로 남고, 읽는 자리는 지금 꼴만 안다. 걸린 시계의 인자는 거는 틀(`TICK_ARGUMENTS`)로 되읽어 견준다 — 이
+홈의 입구 · 손을 부르고 깨우는 때가 지금 판의 것(시각표의 시각마다 · 되풀이 없음 · 로그온 뒤 바탕)이면 그대로, 그 꼴이 아니면(손으로 고쳤다)
+안 건드리고, 그 밖(다른 홈 · 다른 손 · 옛 판의 되풀이 · 다른 시각)이면 켜짐을 지켜 지금 판의 정의로 다시 건다. 시계가 없으면 보고 시각표가
 있을 때만 새로 건다 — 사람이 보고를 고른 PC 다. 설치는 업데이트 때 깐 홈 가운데 정해진 차례의 첫째 한 홈에서만 부른다 — 홈마다 부르면 홈끼리
 서로 다시 겨눈다
 
@@ -757,7 +764,7 @@ JSON 객체 하나(`said` 한 문장 · `facts` [이름표, 값] 짝 · `items` 
 
 | 명령 | 부르는 쪽 | 프로그램이 읽는 꼴 · 종료 값의 뜻 |
 |---|---|---|
-| `tick` | 작업 스케줄러가 주기마다 · 지킴이(`--after <pid>` — `loan.wake_after`) | 작업의 명령줄이 `tick --dir D --hand H` 를 굳힌다 — 사람 PC 의 작업 정의에 굳은 꼴이라 안 바꾼다. OS 잠금을 못 쥐면 아무것도 안 내고 0. 1 — 시계가 스캔 · 손을 못 찾았다 · 그날 장부를 못 읽었다 |
+| `tick` | 작업 스케줄러가 보고 시각마다 · 로그온할 때 · 지킴이(`--after <pid>` — `loan.wake_after`) | 작업의 명령줄이 `tick --dir D --hand H` 를 굳힌다 — 사람 PC 의 작업 정의에 굳은 꼴이라 안 바꾼다. OS 잠금을 못 쥐면 아무것도 안 내고 0. 1 — 시계가 스캔 · 손을 못 찾았다 · 그날 장부를 못 읽었다 |
 | `register` | 대화(`first-setup.md`) | 1 — 손이 없거나 작업 스케줄러가 거절했다 · 함께 준 `--at` 의 시각을 못 걸었다 |
 | `at` · `off` | 대화 | `at` 의 1 — 거절했다(틈이 모자란 시각 따위) |
 | `away` · `ecm` | 대화 · 창 곁의 손(`--chosen-at`) | `--chosen-at` 이 있으면 그 창에 적을 말 한 줄만 내고, 손이 그 줄을 그대로 창에 적는다. 0 따랐다 · 1 안 따랐다 |
@@ -859,7 +866,7 @@ JSON 객체 하나(`said` 한 문장 · `facts` [이름표, 값] 짝 · `items` 
 | `window.py` · 입구 | 보고 글(md)을 보고 창의 틀에 채워 그날의 HTML 로 남기고, 그 글을 곁에 남기고, 브라우저로 띄운다 — 일일 보고 스킬의 내는 손. | `asks` · `brief_const` · `brief_files` · `brief_inline` · `brief_put` · `brief_sections` · `brief_text` · `cli` · `clock` · `edge` · `finish` · `hand_wanted` · `prefs_file` · `presses` · `render` · `render_mail` · `secretary_base` · `state` · `store` · `task_kinds` · `window_words` | — |
 | `prefs.py` · 입구 | 보고 맞춤의 대화 명령 — 사용자가 대화에서 「이런 건 빼기」 · 「내일 다시」 하신 것을 보고 맞춤 파일에 보이고 더하고 걷고, 열린 보고 창에 바로 알린다. | `brief_const` · `brief_inline` · `cli` · `clock` · `prefs_file` · `secretary_base` · `state` | — |
 | `unattended/away_sender.py` · 입구 | 이메일 보고의 보내는 손 — 시계 판이 사람 없이 띄운 보고가 지은 보고 한 장을 메일 한 장으로 지어 표준 입력으로 주면, 사용자가 켤 때 적어 둔 본인 주소 하나를 받는 사람과 보내는 사람으로 삼아 회사 메일 손의 사내 중계(`mailer.py` 의 `send`)로 한 통 보낸다. | `secretary_base` · `unattended/brief_schedule` · `unattended/unattended_const` · `unattended/unattended_store` | company-mail 의 `mailer` |
-| `unattended/clock_tick.py` | 시계 한 판의 겉 — 작업 스케줄러가 주기마다 부르는 `clock.py tick` 의 손. OS 잠금을 쥐고, 그날 장부를 읽어 이 판의 때를 먼저 적은 뒤 판 한 번(`clock_round.round_lines`)을 하고 장부를 다시 쓴다. | `clock` · `oslock` · `unattended/clock_book` · `unattended/clock_round` · `unattended/scan_door` · `unattended/unattended_const` · `unattended/unattended_store` | — |
+| `unattended/clock_tick.py` | 시계 한 판의 겉 — 작업 스케줄러가 보고 시각마다 · 로그온할 때 부르는 `clock.py tick` 의 손. OS 잠금을 쥐고, 그날 장부를 읽어 이 판의 때를 먼저 적은 뒤 판 한 번(`clock_round.round_lines`)을 하고 장부를 다시 쓴다. | `clock` · `oslock` · `unattended/clock_book` · `unattended/clock_round` · `unattended/scan_door` · `unattended/unattended_const` · `unattended/unattended_store` | — |
 | `unattended/clock_round.py` | 정한 시각의 시계 한 판 — 이메일 보고의 메일 → 보고 창에서 고르신 것 → 지금 칸의 띄우기 → 「일정에 넣기」 누름 거두기를 이 차례로 엮고 맨 끝에 사람의 로그인을 돌려준다. | `clock` · `unattended/away_mail` · `unattended/brief_day` · `unattended/brief_kinds` · `unattended/brief_schedule` · `unattended/brief_slots` · `unattended/brief_state` · `unattended/brief_told` · `unattended/brief_window` · `unattended/brief_words` · `unattended/claude_launch` · `unattended/ecm_switch` · `unattended/loan` · `unattended/scan_door` · `unattended/session_login` · `unattended/unattended_const` · `unattended/window_link` · `window_door` | — |
 | `unattended/clock_setup.py` | 시계 걸기 · 보고 시각표 · 보기 · 끄기 · 옮겨 받기 — `clock.py register · at · off · away · window-times · status · unregister · adopt` 의 손. 작업 스케줄러의 시계 작업 하나(`clock_task`)와 보고 시각표(`brief_schedule`)를 걸고 · 보이고 · 내린다. | `clock` · `unattended/away_mail` · `unattended/brief_schedule` · `unattended/brief_slots` · `unattended/brief_status` · `unattended/brief_window` · `unattended/brief_words` · `unattended/claude_launch` · `unattended/clock_book` · `unattended/clock_task` · `unattended/ecm_switch` · `unattended/launch_base` · `unattended/scan_door` · `unattended/session_login` · `unattended/task_base` · `unattended/unattended_const` · `unattended/unattended_store` · `unattended/window_link` | — |
 | `unattended/away_mail.py` | 이메일 보고 — 켠 PC 에서 사람 없이 띄운 보고가 남긴 보고 글 한 장을 칸마다 한 통 본인 메일로 보내고, 켜고 끄기를 건다. | `cli` · `clock` · `proc_base` · `secretary_base` · `unattended/brief_day` · `unattended/brief_kinds` · `unattended/brief_reports` · `unattended/brief_schedule` · `unattended/brief_slots` · `unattended/brief_state` · `unattended/brief_told` · `unattended/brief_words` · `unattended/clock_book` · `unattended/unattended_const` · `unattended/unattended_store` · `unattended/window_link` | — |
@@ -872,7 +879,7 @@ JSON 객체 하나(`said` 한 문장 · `facts` [이름표, 값] 짝 · `items` 
 | `presses.py` | 보고 창에서 누르신 것을 누름 종류 표(`KINDS` — 열쇠 · 거둘 때인가 · 할 일 · 돌려 적을 칸)대로 거둬 그 할 일을 부르고 끝을 그 창에 돌려 적는다 — 일일 보고 스킬의 창 곁의 손. 「일정에 넣기」는 사람이 누른 카드의 값과 열쇠로만 일정 손(형제 스킬 company-calendar 의 `add`)을 부른다. | `asks` · `brief_const` · `brief_inline` · `brief_put` · `brief_tasks` · `cli` · `clock` · `detach` · `edge` · `hand_wanted` · `oslock` · `press_kinds` · `proc_base` · `records` · `render_base` · `runs` · `secretary_base` · `state` · `store` · `task_kinds` · `unattended_link` | — |
 | `render_mail.py` | 메일 한 장(이메일 보고)을 보고 창에서 끌어낸다(`mail_sheet`) — 같은 보고 글로 창을 그대로 짓고(`render.build`), 그 HTML 을 나무로 읽어 메일에만 서는 몇 줄을 끼우고, 창의 `<style>` 을 요소마다 매겨(`css_cascade`) 창이 안 보이는 것과 브라우저에서만 되는 것(단추 · 칸 · 스크립트 · 왼쪽 목록 · 메뉴)을 깎고, 칸을 나란히 세우는 짜임을 표로 낮추고(`mail_layout`), 평문 짝을 읽고(`mail_plain`), 꾸밈을 줄마다의 style 로 박아 조금 줄인(`mail_inline`) 글을 바깥 면 · 840 카드 뼈대에 담는다. | `brief_const` · `brief_inline` · `brief_text` · `css_cascade` · `html_tree` · `mail_inline` · `mail_layout` · `mail_plain` · `prefs_file` · `render` · `render_base` · `state` | — |
 | `unattended/brief_state.py` | 칸의 상태 — 그날 칸 하나가 지금 어느 상태인가를 한 번 셈한다. | `clock` · `unattended/brief_kinds` · `unattended/brief_reports` · `unattended/brief_slots` · `unattended/unattended_const` | — |
-| `unattended/brief_window.py` | 보고 창의 고름 걸기 — 보고 창에서 고르신 보고 시각을, 창이 보이던 시각에서 더하고 빼신 것만 걸린 시각표 위에 얹는다. | `clock` · `unattended/brief_kinds` · `unattended/brief_schedule` · `unattended/brief_slots` · `unattended/brief_words` · `unattended/unattended_store` | — |
+| `unattended/brief_window.py` | 보고 창의 고름 걸기 — 보고 창에서 고르신 보고 시각을, 창이 보이던 시각에서 더하고 빼신 것만 걸린 시각표 위에 얹는다. | `clock` · `unattended/brief_kinds` · `unattended/brief_schedule` · `unattended/brief_slots` · `unattended/brief_words` · `unattended/clock_task` · `unattended/unattended_store` | — |
 | `unattended/claude_launch.py` | 보고 띄우기 — 사람 없는 보고에 띄울 claude 의 명령 · 열린 명령(권한) · 부탁 글을 짓고, 환경을 손질해 떼어 띄운 뒤 기다리지 않는다. | `clock` · `detach` · `secretary_base` · `state` · `unattended/launch_base` · `unattended/unattended_const` · `unattended/unattended_store` | — |
 | `unattended/ecm_switch.py` | 문서함 읽기 — 보고가 중요한 일의 문서함 첨부를 열어도 되나를 켜고 끈다. | `state` · `unattended/brief_schedule` | — |
 | `unattended/window_link.py` | 보고 창 이음 — 같은 스킬의 보고 창 손(`window.py --sheet` · `ticks.py --times-done` · `--away-done` · `--ecm-done` · `--presses`)을 사람 없는 실행에서 프로세스로 부르고, 대화에서 시각표를 바꾼 뒤 열린 창에 알리는(`state.sync`) 유일한 자리. 고르신 것을 읽는 쪽은 창의 문이 함수로 낸다 (`window_door.read_choices`). | `brief_const` · `cli` · `edge` · `proc_base` · `state` · `unattended/unattended_const` | — |
@@ -892,12 +899,12 @@ JSON 객체 하나(`said` 한 문장 · `facts` [이름표, 값] 짝 · `items` 
 | `records.py` | 사용자 폴더의 기록 셋 — 넣은 누름의 기록(열쇠마다 끝) · 맡긴 일의 기록(누름마다 넘긴 판 · 일마다의 끝) · 보고 글이 지어질 때의 「끝난 일」 기준(보고 글 이름마다)을 읽고 쓰는 한 자리, 그리고 맡긴 일의 기록에서 일 하나의 끝을 짚는 길. 없음과 못 읽음은 다른 답이다 — 못 읽은 기록 위에 쓰면 「넣는 중」 · 「넣음」 · 맡긴 판을 잃어 같은 일정을 또 넣고 같은 일을 다시 넘긴다. | `clock` · `store` | — |
 | `unattended/brief_slots.py` | 보고 시각표의 칸 셈 — 시각표에서 그날의 칸(시각마다 덮는 첫때 · 시작 · 끝)과 틈을 셈한다. | `clock` · `unattended/unattended_const` | — |
 | `unattended/clock_book.py` | 그날 장부 파일 — 사용자 폴더의 `daily-brief-day.json` 을 읽고 쓰는 유일한 자리. 그 파일은 그날 장부(날 · 칸들 · 그날의 스스로 로그인)에 시계의 마지막 판 때(`clock_at`)를 얹은 한 장이다. | `clock` · `unattended/unattended_const` · `unattended/unattended_store` | — |
-| `unattended/clock_task.py` | 시계의 작업 스케줄러 손 — 작업 하나(`TASK_NAME`)가 몇 분마다 `clock.py tick` 을 창 없이(pythonw) 부르게 정의를 짓는다. | `unattended/task_base` · `unattended/unattended_const` | — |
+| `unattended/clock_task.py` | 시계의 작업 스케줄러 손 — 작업 하나(`TASK_NAME`)가 보고 시각마다 하루 한 번과 로그온할 때 `clock.py tick` 을 창 없이(pythonw) 부르게 정의를 짓고, 보고 시각표가 바뀌면 걸린 시계의 시각을 따라 고친다. | `unattended/task_base` · `unattended/unattended_const` | — |
 | `unattended/launch_base.py` | 뒤에 사는 claude 를 띄우는 바탕 — 띄울 claude 를 찾고 · 그 환경을 손질하고 · 그 프로세스가 아직 도나 본다. | `unattended/unattended_const` | — |
 | `unattended/scan_door.py` | 스캔 이음 — 형제 스킬 mailbox-scan 의 두 문(`scan.py status --json` · `scan.py run --now --wait`)을 부르고 그 답을 읽는 이 폴더의 유일한 자리. 사용자 폴더와 회사 메일 손의 자리도 여기서 정한다 — 사용자 폴더는 스캔이 내준 답에서, 손은 형제 폴더에서. 스캔의 코드는 싣지 않는다(명령으로만 부른다). 문의 칸과 뜻은 그 스킬의 설계 「status --json · run --wait」이 든다. | `cli` · `clock` · `proc_base` · `unattended/brief_kinds` · `unattended/unattended_const` | — |
 | `unattended/session_login.py` | 사내 세션 — 회사 메일 손의 `session` 한 번으로 사내 세션이 살았나를 보고, 보고 시각을 건 PC 에서는 그 시각에 형제 스킬 ep-login 의 입구를 사람 없는 꼴로 부르고, 그 로그인을 다 쓰면 같은 입구의 돌려주는 문으로 사람에게 돌려준다. | `cli` · `clock` · `proc_base` · `secretary_base` · `unattended/unattended_const` | — |
 | `brief_leaves.py` | 승인한 휴가의 절을 짓는다 — 보고를 맺는 손(`finish.py`)이 부른다. | `brief_sections` · `brief_text` · `cli` · `unattended_link` | — |
-| `edge.py` | 로그인 Edge 의 열린 보고 창과 주고받는다 — 일일 보고 손들이 Edge 에 닿는 한 자리. 디버깅 포트(`port`)에 새 탭을 열고(`open_tab`), CDP 웹소켓 하나(`Cdp`)로 열린 보고 창(file: 탭 — `page` · `brief_tabs`)에 붙어 그 창의 저장소(localStorage)를 읽고 쓰고(`Tab`), 읽은 칸을 값으로 푼다(`cells` · `stored` · `pressed_at`). 부르는 곳은 늘 이 PC 의 디버깅 포트(`brief_const.EDGE_HOST`)다 — 메일함에 닿지 않는다. | `brief_const` · `brief_files` · `clock` | — |
+| `edge.py` | 로그인 Edge 의 열린 보고 창과 주고받는다 — 일일 보고 손들이 Edge 에 닿는 한 자리. 디버깅 포트(`port`)에 새 탭을 열고(`open_tab`), CDP 웹소켓 하나(`Cdp`)로 열린 보고 창(file: 탭 — `page` · `brief_tabs`)에 붙어 그 창의 저장소(localStorage)를 읽고 쓰고(`Tab`), 읽은 칸을 값으로 푼다(`cells` · `stored` · `pressed_at`). 부르는 곳은 늘 이 PC 의 디버깅 포트(`brief_const.EDGE_HOST`)다 — 메일함에 닿지 않는다. | `brief_const` · `brief_files` · `clock` · `proc_base` | — |
 | `mail_inline.py` | 매긴 꾸밈(`css_cascade.Style`)을 요소마다의 style 속성으로 박는다 — 메일 프로그램은 `<style>` 을 거르고 줄의 style 과 HTML 속성은 남긴다. | `css_cascade` · `html_tree` | — |
 | `mail_layout.py` | 칸을 나란히 세우는 꾸밈(grid · flex)을 표로 낮춘다 — 메일 프로그램(Gmail · 아웃룩)은 grid 를 못 그리고 flex 를 반쯤만 그린다. | `css_cascade` · `html_tree` | — |
 | `mail_plain.py` | 메일 한 장의 평문 짝 — 깎고 표로 낮춘 나무(`html_tree`)와 매긴 꾸밈(`css_cascade.Style`)에서 줄을 읽는다. | `css_cascade` · `html_tree` | — |

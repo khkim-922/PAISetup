@@ -130,15 +130,6 @@ def defer_reason(cfg, running):
     return AP_RUNNING if up else None
 
 
-def unique_roots(paths):
-    """받은 뿌리 → {견줄 꼴: 실제 경로} — 같은 폴더는 한 번만 센다."""
-    roots = {}
-    for p in paths:
-        d = os.path.realpath(p)
-        roots.setdefault(os.path.normcase(d), d)
-    return roots
-
-
 def classify(roots, listed, seen):
     """뿌리마다 `(견줄 꼴, 뿌리, 상태)` — AP_HAVE(목록에 섰다) · AP_GONE(섰다가 사람이 뺐다) · AP_NOW(새로 더할 것)."""
     return [(key, root, AP_HAVE if key in listed else AP_GONE if key in seen else AP_NOW) for key, root in roots.items()]
@@ -180,7 +171,7 @@ def plant_agy_projects(paths, cfg=None, running=agy_running):
         listed = listed_keys(pdir)
     except OSError as exc:
         raise error('agy-projects', f'{pdir}: {exc}') from exc
-    roots = unique_roots(paths)
+    roots = BASE.disk_roots(paths)
     judged = classify(roots, listed, seen)
     write_new(cfg, pdir, judged)
     remember(cfg, seen_path, seen, seen | {k for k in roots if k in listed} | {k for k, _, st in judged if st == AP_NOW}, running)

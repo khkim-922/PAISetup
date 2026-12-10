@@ -12,6 +12,7 @@ from typing import Any
 import unattended_store as st
 import clock as tm
 from brief_schedule import load, put, save
+from clock_task import follow
 from brief_slots import squeezed, times_given
 from brief_kinds import AGAIN, APPLY, BAD, STALE, UNREAD
 from brief_words import in_force, window_refusal, window_reply
@@ -85,6 +86,7 @@ def apply_window(folder: pathlib.Path, setting: dict[str, Any], added: list[str]
     new, dropped = fit_window(old, added, removed)
     if new != old:
         save(folder, new, pathlib.Path(setting["claude"]))
+        follow(folder, new)
     now, _ = load(folder)
     times = (now or {}).get("times", [])
     taken, gone = [t for t in added if t in times], [t for t in removed if t not in times]

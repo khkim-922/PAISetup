@@ -178,8 +178,9 @@ def session_back(state: dict[str, Any], hand: pathlib.Path | None, at: datetime,
         return True, None, None
     lost_at, next_try = tm.parse(lost.get("lost_at")), tm.parse(lost.get("next_try"))
     path = SL.session_file(hand) if hand else None
+    # 수정 시각은 끊긴 때의 정밀도(초 — tm.stamp)로 내려 견준다. 소수까지 견주면 끊긴 같은 초에 쓰인 옛 세션 파일이 「뒤에 새로 쓰였다」로 읽혀 끊긴 세션을 또 두드린다
     try:
-        relogged = path is not None and lost_at is not None and path.stat().st_mtime > lost_at.timestamp()
+        relogged = path is not None and lost_at is not None and int(path.stat().st_mtime) > lost_at.timestamp()
     except OSError:
         relogged = False
     if now_flag or relogged or next_try is None or at >= next_try:

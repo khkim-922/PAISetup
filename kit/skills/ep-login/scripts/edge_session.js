@@ -1,5 +1,7 @@
 // 쓰는 사람의 Edge 에서 사내 세션(메일 · 일정 · 다른 Domino 앱 · ECM)의 쿠키를 받아 세션 파일로 남긴다 — 사내 앱 스킬의 손이
 // 그 파일을 읽는다. 새로 로그인하지 않고 창 · 탭을 열지 않는다(`--ecm-tab` 만 탭 하나를 잠깐 연다). 몇 번을 불러도 같다.
+// 첫 출처는 사람의 평소 Edge 가 디스크에 남긴 쿠키다(ordinary_jar.js — 포트 없이 · 그 Edge 에 아무것도 안 되쓴다). 그것으로 꼭 서야 하는
+// 앱이 다 서지 않을 때만 디버깅 포트를 연 Edge 에 붙어 받는다 — 떨어진 까닭은 표준 오류의 「평소 Edge 쿠키로 못 섰다 — …」 한 줄이다.
 //
 // 부르는 꼴:
 //     node edge_session.js [세션 파일] [domino] [ecm] [--ecm-tab]
@@ -12,7 +14,7 @@
 // 환경변수 — 다 없어도 된다. 이름 · 기본값 · 뜻은 회사 자리 값(ep_places.js 의 settings) 한 자리가 든다.
 //
 // 내는 것 — 세션 파일(Playwright 저장 상태 꼴 {"cookies": [...], "origins": []} · 회사 도메인의 쿠키만 — 그 쿠키를 받은 Edge 의 포트를
-//   "edgePort" 칸에, 메일 서버 첫 화면이 댄 그 사람의 메일 파일 서버를 "mailHome" 칸에 함께 적는다. 꼴은 session_file.js 가 든다). 종료 0 이면 표준 출력의
+//   "edgePort" 칸에(평소 Edge 쿠키로 받았으면 그 칸이 없다), 메일 서버 첫 화면이 댄 그 사람의 메일 파일 서버를 "mailHome" 칸에 함께 적는다. 꼴은 session_file.js 가 든다). 종료 0 이면 표준 출력의
 //   끝 줄이 그 파일의 절대 경로 하나다(앞 줄들은 사람이 읽는 경과). 종료 값은 닫힌 다섯이다(ep_exit.js 의 EXIT):
 //   0 파일이 지금 산 세션을 든다 — 새로 썼거나, Edge 에 못 붙었는데 남은 파일이 아직 산다(그때는 파일을 안 고친다)
 //   2 Edge 에 못 붙었고 남은 파일로도 안 섰다. 남은 파일이 있으면 그 절대 경로를 끝 줄로 낸다 — 부르는 쪽이 한 번 써 보고 서버가
@@ -42,6 +44,8 @@ const { sleep, edgeLine } = require('./edge_cdp.js');
 const { EXIT, Exit, needNode } = require('./ep_exit.js');
 // 세션 파일의 자리와 꼴(받은 Edge 의 포트 칸까지)은 Edge 줄(edge_cdp.js)과 함께 보는 바탕이다
 const { sessionPath, sessionState, HOME_FORM } = require('./session_file.js');
+// 평소 Edge 의 쿠키 통 — 세션의 첫 출처
+const { ordinaryJar, JarError } = require('./ordinary_jar.js');
 const SESSION_CHECK = '/common/lib_f.nsf/checksessionstatus?Openpage';             // Domino 의 세션 확인 주소 — 웹메일이 수십 초마다 부른다
 // 메일 서버 첫 화면(/)의 두 값 — 산 세션이면 그 사람의 메일 파일 경로와 그 파일이 사는 서버를 든다(끊긴 세션은 그 줄이 없는 화면이다).
 // 메일 파일은 클러스터의 한 서버에만 살아, 그 사람의 웹메일 화면은 설정한 메일 서버가 아니라 이 서버에 선다
@@ -365,12 +369,61 @@ function parseArgs(argv) {
 const say = line => console.log(line);
 const label = { domino: 'Domino(메일 · 일정)', ecm: 'ECM' };
 
-// 받기 — 볼 포트의 Edge 에 차례로 붙어 거두고, 붙을 Edge 가 없으면 남은 파일로 선다. 내는 것: EXIT.OK · 안 서면 Exit
+// 받기 — 평소 Edge 의 쿠키로 먼저 서 보고, 안 서면 볼 포트의 Edge 에 차례로 붙어 거두고, 붙을 Edge 가 없으면 남은 파일로 선다. 내는 것: EXIT.OK · 안 서면 Exit
 async function attach(cfg, opts, file, needed) {
+  if (await fromOrdinary(cfg, file, needed)) return EXIT.OK;
   const ports = portsToSee(cfg);
   const got = await harvestEach(cfg, opts, file, needed, ports);
   if (got !== null) return got;
   return leftoverEnd(await leftover(cfg, file, needed), file, ports);
+}
+
+// 평소 Edge 의 쿠키로 선다 — 사람이 평소 Edge 에서 한 로그인을 그대로 쓴다(새로 로그인하지 않아 사람의 화면을 안 끊는다). 꼭 서야 하는 앱이 다
+// 서면 파일을 쓰고 true. 못 읽었거나 · 회사 쿠키가 없거나 · 앱이 안 섰으면 그 까닭을 표준 오류 한 줄(ORDINARY_FELL)로 알리고 false — 부른 쪽이 포트 Edge 로 잇는다.
+// 평소 Edge 에는 아무것도 되쓰지 않고, 파일에 포트를 안 적는다 — 그 세션이 사는 포트 Edge 가 없다
+async function fromOrdinary(cfg, file, needed) {
+  const got = await ordinaryStanding(cfg, needed);
+  if (!got.jar) { fell(got.why); return false; }
+  const { jar } = got;
+  const home = await mailHome(cfg, jar, []);
+  say(`평소 Edge 의 로그인으로 섰다 — ${needed.map(a => label[a]).join(' · ')}`);
+  sayKept(write(file, jar, cfg, null, home));
+  say(file);
+  return true;
+}
+
+// 평소 Edge 의 쿠키 통이 꼭 서야 하는 앱을 다 세우나 — 내는 것: { jar } (선 통 · 문서함의 남은 세션 쿠키를 뺐고 넘김이 세운 쿠키가 들었다)
+// · { why } (못 읽었다 · 회사 쿠키가 없다 · 앱이 안 선다 — 사람이 읽는 한 줄). 평소 Edge 에는 아무것도 되쓰지 않는다. 받는 손과 포트 창에 쿠키를
+// 빌려 주는 손(port_window.js)이 같은 자로 가린다
+async function ordinaryStanding(cfg, needed) {
+  let jar;
+  try { jar = ordinaryJar(cfg); } catch (error) {
+    if (!(error instanceof JarError)) throw error;
+    return { why: `못 읽었다(${error.why}) — ${error.message}` };
+  }
+  if (!jar.length) return { why: '회사 쿠키가 없다 — 평소 Edge 에서 EP 에 로그인하지 않았다' };
+  const stood = {};
+  for (const app of APPS.filter(a => needed.includes(a))) {
+    if (app === 'ecm' && !await ecmStands(cfg, jar, [])) dropStaleEcm(cfg, jar);
+    [stood[app]] = await standUp(cfg, app, jar, []);
+  }
+  const missing = missingApps(needed, stood);
+  if (missing.length) return { why: `${missing.map(a => label[a]).join(' · ')} 이(가) 안 선다 — 평소 Edge 의 로그인이 끊겼다` };
+  return { jar };
+}
+
+// 평소 Edge 쿠키로 못 선 까닭 한 줄 — 표준 오류에 낸다(표준 출력의 끝 줄은 세션 파일 경로만 든다). 입구가 포트 Edge 로 떨어진 까닭을 이 줄에서 읽는다
+const ORDINARY_FELL = '평소 Edge 쿠키로 못 섰다 —';
+const fell = why => console.error(`${ORDINARY_FELL} ${why}`);
+
+// ECM 이 안 받는 남은 세션 쿠키를 뺀다 — 평소 Edge 에는 지난번 문서함 화면의 세션 쿠키가 남아, 그것을 실은 채로는 SSO 넘김이 새 세션을 안 세운다.
+// ECM 호스트에만 실리는 그 이름의 쿠키만 뺀다 — 같은 호스트에 사는 다른 앱의 쿠키 · 도메인 쿠키(SSO 의 것)는 둔다
+const ECM_SESSION_COOKIE = 'JSESSIONID';
+function dropStaleEcm(cfg, jar) {
+  const url = new URL(cfg.ecm);
+  for (let i = jar.length - 1; i >= 0; i--) {
+    if (jar[i].name === ECM_SESSION_COOKIE && !jar[i].domain.startsWith('.') && sentTo(jar[i], url)) jar.splice(i, 1);
+  }
 }
 
 // 볼 포트마다 붙어 거둔다 — 꼭 서야 하는 앱이 다 선 첫 Edge 의 답(EXIT.OK)을 낸다. 붙은 Edge 가 다 안 섰으면 처음 붙은 Edge 의 멈춤을
@@ -564,5 +617,5 @@ if (require.main === module) {
   });
 }
 
-// 남길 쿠키의 자 — 검사(check_session.js)가 표로 잰다
-module.exports = { keep };
+// 남길 쿠키의 자 — 검사(check_session.js)가 표로 잰다 · 평소 Edge 쿠키 통의 자와 쿠키 꼴 옮기기 — 포트 창에 빌려 주는 손이 쓴다
+module.exports = { keep, ordinaryStanding, jarStands, dropStaleEcm, fromCdp, toCdp };

@@ -504,7 +504,7 @@ def app_server(cmd, home):
 def project_key(path):
     """Codex 본체가 그 자리의 신뢰를 찾는 열쇠 — 윈도면 디스크의 긴 철자(짧은 이름 `RUNNER~1` 따위를 편다)를 소문자 · 역슬래시로,
     그 밖은 경로 그대로. Codex 는 받은 경로를 펴서 찾는다 — 편 철자로 안 적으면 짧은 이름으로 온 저장소의 신뢰를 못 찾는다."""
-    return os.path.normcase(os.path.realpath(path)) if os.name == 'nt' else os.path.abspath(path)
+    return BASE.disk_key(path) if os.name == 'nt' else os.path.abspath(path)
 
 
 def desktop_key(path):
@@ -704,10 +704,7 @@ def plant_desktop_projects(paths, home, running=desktop_running):
         raise error('desktop-state', f'{path}: {exc}') from exc
     listed = {os.path.normcase(r) for p in projects.values() if isinstance(p, dict)
               for r in (p.get(ROOT_PATHS) or []) if isinstance(r, str)}
-    roots = {}
-    for p in paths:
-        d = os.path.realpath(p)
-        roots.setdefault(os.path.normcase(d), d)
+    roots = BASE.disk_roots(paths)
     now_ms = int(time.time() * 1000)
     states, added = [], []
     for key, root in roots.items():

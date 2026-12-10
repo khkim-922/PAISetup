@@ -1,6 +1,6 @@
 // 사람에게 주소 하나를 띄우는 문 — 사내 세션이 사는 포트 Edge 가 떠 있으면 그 Edge 의 새 창에, 없으면 평소 Edge 에 연다. 다른 스킬의 손(결재 문서
 // 창 띄우기)이 ep_session.open_for_person 을 거쳐 부른다.
-// 포트 Edge 가 떠 있나는 Edge 줄(edge_cdp.js 의 devtools)이 가린다 — 이 문은 그 답(noEdge)을 받아 주소 하나만 띄우는 손의 몫대로 평소 Edge 로
+// 세션 파일이 평소 Edge 의 로그인으로 섰으면(포트 칸이 없다) 포트 Edge 를 안 보고 평소 Edge 에 연다. 포트 Edge 가 떠 있나는 Edge 줄(edge_cdp.js 의 devtools)이 가린다 — 이 문은 그 답(noEdge)을 받아 주소 하나만 띄우는 손의 몫대로 평소 Edge 로
 // 물러난다(포트 Edge 가 먼저인 까닭과 두 몫은 그 함수의 머리말). 평소 Edge 는 바탕 ordinary_logon.js 의 openOrdinary 로 연다(입구가 EP 포털을 여는
 // 길과 같다 · 떠 있는 평소 Edge 의 새 탭 · 없으면 평소 프로필로 뜬다). 아무것도 안 누르고 탭 · 쿠키를 안 읽는다.
 //
@@ -13,9 +13,11 @@
 // http(s) 가 아니다 · 띄우기가 졌다) 종료 1 과 표준 오류의 까닭.
 // 환경변수 — 입구와 같다(EDGE_DEBUG_PORT · EP_ORDINARY_PROFILE — 검사가 버리는 프로필 · 닫힌 포트를 준다).
 'use strict';
+const fs = require('fs');
 const { findEdge } = require('./edge_process.js');
 const { ordinaryProfile, openOrdinary } = require('./ordinary_logon.js');
 const { edgeLine } = require('./edge_cdp.js');
+const { sessionPath, recordedPort } = require('./session_file.js');
 
 const NO_PORT = 'no_port';   // 포트 Edge 가 없다는 표지 — 평소 Edge 로 물러날 까닭이고 오류가 아니다
 
@@ -46,11 +48,20 @@ function openOrdinaryEdge(url) {
 
 const ORDINARY = '--ordinary';
 
+// 세션 파일이 평소 Edge 의 로그인으로 섰나 — 파일이 있고 포트 칸이 없다(받는 손이 포트 Edge 에서 받은 판에만 그 칸을 적는다). 파일이 없으면 모른다(거짓)
+function ordinaryStood() {
+  const file = sessionPath();
+  if (!fs.existsSync(file)) return false;
+  return recordedPort(file) === null;
+}
+
 async function main(argv) {
   const ordinary = argv[0] === ORDINARY;
   const url = ordinary ? argv[1] : argv[0];
   if (!/^https?:\/\//i.test(url || '')) { console.error(`http(s) 주소가 아니다: ${url || '(없음)'}`); return 1; }
   if (ordinary) return openOrdinaryEdge(url);
+  // 세션 파일이 평소 Edge 의 로그인으로 섰다(포트 칸이 없다) — 그 세션은 평소 Edge 에 산다. 떠 있는 포트 창의 세션은 끊겼을 수 있다
+  if (ordinaryStood()) return openOrdinaryEdge(url);
   try {
     if (await openInSession(url)) { console.log('opened session'); return 0; }
   } catch (e) { console.error(`세션이 사는 Edge 에 창을 못 열었다(${e.message})`); return 1; }

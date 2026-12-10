@@ -74,7 +74,7 @@ const fail = (code, message, extra = {}) => { const e = new Error(message); e.co
 
 // Edge 의 답 하나의 시한은 줄의 것(edge_cdp.js)을 쓴다. 화면의 긴 일이 끝나야 답하는 부름 — 화면 열기(Page.navigate) · 주소록 묻기 ·
 // [보내기] · [임시저장]을 누르는 식 — 만 이 손이 그 일에 둔 시한(READY_SECONDS · LOOKUP_SECONDS · SEND_SECONDS · SAVE_SECONDS)을 준다
-const { devtools, connect } = edgeLine({fail: EXIT.FAIL, noEdge: EXIT.NO_EDGE});
+const { devtools, connect } = edgeLine({fail: EXIT.FAIL, noEdge: EXIT.NO_EDGE, lend: true});
 
 // 이 메일의 편집 화면 주소인가 — 쓰는 사람 탭의 안쪽 프레임이든 새 창이든 /0/<unid>?EditDocument 꼴이다
 const isEditor = (url, unid) => url.toUpperCase().includes(`/0/${unid}`) && /\?editdocument/i.test(url);
