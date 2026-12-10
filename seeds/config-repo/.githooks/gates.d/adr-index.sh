@@ -13,9 +13,13 @@
 #
 # 아래쪽은 git 만 쓴다 — 생성기는 설정 저장소의 스킬이라 안 붙은 자리가 있고, 거기서
 # 검사가 통째로 꺼지면 열화가 기본값이 된다.
+# 깨우는 경로 — docs/decisions/[0-9][0-9][0-9][0-9]-*.md
+# 검체 — docs/decisions/0064-commit-gates-go-through-a-gatekeeper-and-a-missing-piece-is-reported-not-blocked.md · 결정 파일이 담기면 색인을 잰다
 set -u
 
 DEC="docs/decisions"
+# shellcheck source=.githooks/gates-run.sh
+. "$(dirname "$0")/../gates-run.sh"   # gate_keep_mine — 고르는 무늬는 머리말의 깨우는 경로 한 벌이다(제 무늬를 따로 안 둔다)
 [ -d "$DEC" ] || exit 0
 
 # 생성기가 어디 있나는 여기서 안 정한다 — 세션 진단과 같은 자리를 봐야 한다.
@@ -30,8 +34,8 @@ ADR_GEN=""
 #   그 이름이 드물지 않다 — 실측 2026-09-11: 한 형제 저장소에 그런 이름의 `.md` 가 322개였고,
 #   같은 위반을 ASCII 이름이면 막고 한글 이름이면 통과했다.
 # 지운 결정 파일도 든다 — 결정을 지워도 색인이 낡는다(옮김은 떠난 자리와 새 자리로 갈라 든다).
-staged_adr="$(git -c core.quotePath=false diff --cached --name-only --no-renames |
-              grep -E "^$DEC/[0-9]{4}-.*\.md$" || true)"
+staged_adr="$(git -c core.quotePath=false diff --cached --name-only --no-renames | gate_keep_mine |
+              grep -E "^$DEC/[0-9]{4}-.*\.md$" || true)"   # 이름 거름은 문을 좁히기만 한다 — 손 줄로 넓혀도 결정 파일만 센다
 [ -n "$staged_adr" ] || exit 0
 
 # 머리말 — 여는 `---` 다음 첫 닫는 `---` 까지. 경계 판정을 생성기의 awk 와 같은 모양으로

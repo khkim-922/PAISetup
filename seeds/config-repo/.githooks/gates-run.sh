@@ -13,7 +13,9 @@
 # **이 파일은 저장소 이름도 검사 이름도 모른다.** 무엇을 켜고 어떻게 띄우나의 진본은 선언 하나다:
 #   .githooks/gates.conf   이 저장소가 어느 조각을 켜나 — 저장소가 커밋한다
 #     [pre-commit] · [commit-msg] · [pre-push]   단계마다 켤 조각 이름
-#     [when]    `이름 = 글롭 …` — 그 조각이 지키는 경로. 이 판에서 바뀐 경로가 하나도 안 걸리면 안 띄운다
+#     [when]    그 조각이 지키는 경로. 이 판에서 바뀐 경로가 하나도 안 걸리면 안 띄운다. **진본은 조각 머리말의
+#               `# 깨우는 경로 — <글롭 …>` 줄이다** — 러너가 켠 조각마다 끌어내 이 절에 붙인다. 저장소가
+#               `이름 = 글롭 …` 을 손으로 더 적으면 합으로 읽는다(좁히지 못한다) — 제 조각을 안 든 형제가 넓힐 자리다
 #     [alone]   이름 — 다른 조각과 같이 돌면 안 되는 조각. 혼자 돈다
 #     [fresh]   `이름 = 까닭` — 도장을 안 믿고 늘 새로 도는 조각. 절이 서야(비어 있어도) 그 저장소에서 도장을 쓴다(아래 「도장」)
 # 검사가 늘면 조각을 더하고 선언에 한 줄을 적는다. 이 파일을 고치는 것은 새 계약이
@@ -32,6 +34,7 @@
 #              훅이 내보낸 저장소 변수(GIT_DIR · GIT_INDEX_FILE …)는 **없다** — 아래 「git 자리」
 #   나오는 것    0 통과 · 1 어긋남 · **2 못 쟀다**(도구가 없어 이 검사를 못 돌렸다)
 #   쓰는 손      조각이 `. "$(dirname "$0")/../gates-run.sh"` 로 싣고 부른다 — gate_mine · gate_gone(내 몫이 담겼나 · 싣는 파일을 지웠나) ·
+#              gate_keep_mine(경로 목록에서 내 몫만) ·
 #              gate_stage_paths(이 문의 바뀐 경로) · gates_changed · gates_stamp_seen · gates_ps_loads · gate_head_tree · gate_nogit.
 #              뜻은 각 함수 앞 주석이 든다
 #
@@ -80,9 +83,11 @@
 #     한 줄 실수가 조각을 끈다
 #   ⚠ **바뀐 경로를 못 물으면 안 고른다** — 다 띄우고 까닭을 말한다. git 이 싸서 낸 이름(따옴표 · 제어 문자가
 #     든 이름 — 첫 글자가 `"` 다)이 하나라도 있어도 같다: 싼 글자에는 글롭이 안 걸린다
-#   ⚠ **`gate_mine` · `gate_gone`(아래)을 부르는 조각은 이 선언을 읽는다 — 사본이 없다.** 제 손으로 「내 몫이 담겼나」를 짠 조각의 문은
-#     선언의 사본이라, 선언보다 넓은 경로에 깨면 이 판이 그 조각을 조용히 뺀다. 선언이 넓은 쪽이어야 하고, 그것을
-#     `scripts/check-gate-gatekeeper.sh` 가 조각을 실제로 돌려 잰다(선언 밖의 경로를 다 담아 띄워도 조각이 아무것도 안 하나)
+#   ⚠ **조각의 문은 이 선언을 읽는다 — 사본이 없다.** `gate_mine` · `gate_gone` 은 선언으로 묻고, 제 손으로 바뀐 경로를 묻는 조각은 그
+#     목록을 `gate_keep_mine` 에 거쳐 선언 안의 경로만 쓴다. 문이 내용을 읽어 더 좁히는 조각(싣는 파일 따라가기 · 표)은 제 문을 들고,
+#     그 문이 선언 밖에 닿지 않아야 한다. 선언보다 넓은 경로에 깨는 조각이면
+#     이 판이 그 조각을 조용히 뺀다 — 그 꼴이 안 섰나를 `scripts/gate-cover.sh` 가 조각을 실제로 돌려 잰다(선언 밖의 경로를
+#     다 담아 띄워도 조각이 아무것도 안 하나). 푸시 문의 조각 `gate-cover` 가 바뀐 조각만 골라 미는 판에서 부르고, 밤 판의 게이트지기가 다 잰다
 #   안 띄운 조각은 판정 곁 「안 돌렸다」 줄에 이름으로 선다 — 초록은 돈 데까지다
 #
 # ── 동시 ─────────────────────────────────────────────────────────────────────
@@ -114,17 +119,31 @@
 # 프로세스 띄우는 값이 먼저 찬다.
 _GATES_JOBS_DEFAULT=4
 
-# _gates_conf <선언파일> <절 이름들(빈칸으로 가른다)> <꼬리표 0|1> — 그 절들의 줄을 한 줄에 하나씩.
+# _gates_conf <선언파일> <절 이름들(빈칸으로 가른다)> <꼬리표 0|1> [<조각 폴더> …] — 그 절들의 줄을 한 줄에 하나씩.
 #   '#' 주석 · 빈 줄 · CRLF · BOM 을 걷는다. 꼬리표 1 이면 줄 앞에 「절 이름 + 빈칸」을 붙이고 줄 안의 빈칸을
 #   하나로 모으며 `=` 둘레를 ` = ` 로 맞춘다([when] 줄을 셸이 가르게).
+#   꼬리표 1 로 [when] 을 읽으면 끌어낸 줄을 끝에 붙인다 — 손으로 적은 줄이 있으면 gates_when_of 가 합으로 읽는다:
+#     · **켠 조각마다 그 조각 머리말의 `# 깨우는 경로 — <글롭 …>` 줄**(여러 줄이면 합). 조각은 <조각 폴더> 차례로 찾는다 —
+#       안 주면 선언 곁(`<선언 폴더>/gates.d`) → `$GATES_DIR/gates.d`(서 있을 때만)이다. 러너는 저장소 → 홈 차례로 넘겨 띄울 그
+#       조각의 머리말을 읽는다. 조각 안에서는 GATES_DIR 가 안 서니(몸통이 안 내보낸다) 조각은 폴더를 넘긴다 — 형제에서는 조각이
+#       홈에 산다. 조각의 문(`gate_mine` · `gate_keep_mine` · `gate_stage_paths`)도 같은 줄을 읽어 사본이 없다
+#     · 조각 regen 의 줄 — [regen] 절의 생성기마다 `;` 뒤에 적은 글롭의 합이다. [regen] 절이 없거나 글롭이 비면 아무것도 안 붙인다
 #
 # ⚠ **절 머리도 이름 줄과 똑같이 다듬고 나서 판정한다.** 머리를 줄 맨 앞의 `[` 로만 물으면 한 칸
 #   들여쓰거나 꼬리 주석을 단 절을 통째로 못 알아봐 그 단계의 게이트가 다 꺼진다 — 이 저장소들의
 #   문체에서 자연스러운 꼴이다(선언에 주석이 빼곡하고, 파워셸의 `>` 는 BOM 을 붙인다).
+# ⚠ **머리말은 첫 줄(`#!`) 뒤 `#` 줄과 빈 줄의 덩이다** — 그 밖의 첫 줄에서 읽기를 멈춘다. 몸통 안의 주석에 같은 꼴을 적어도 안 읽힌다.
 _gates_conf() {
     [ -f "$1" ] || return 0
-    awk -v secs=" $2 " -v tag="$3" '
-        BEGIN { bom = "\357\273\277" }
+    _gc_conf=$1; _gc_secs=$2; _gc_tag=$3; shift 3
+    if [ "$#" -eq 0 ]; then
+        set -- "$(dirname "$_gc_conf")/gates.d"
+        [ -z "${GATES_DIR:-}" ] || set -- "$@" "$GATES_DIR/gates.d"
+    fi
+    # 폴더 목록은 줄 하나에 하나 — 경로에 빈칸이 들어도 awk 가 가른다. 환경으로 넘긴다(`-v` 는 역슬래시를 풀어 버린다)
+    _gc_dirs=$(printf '%s\n' "$@")
+    _GC_DIRS="$_gc_dirs" awk -v secs=" $_gc_secs " -v tag="$_gc_tag" '
+        BEGIN { bom = "\357\273\277"; mark = "깨우는 경로 —"; nd = split(ENVIRON["_GC_DIRS"], D, "\n") }
         {
             if (NR == 1 && index($0, bom) == 1) $0 = substr($0, length(bom) + 1)
             sub(/\r$/, "", $0)
@@ -136,15 +155,51 @@ _gates_conf() {
             s = line; gsub(/[][]/, "", s)
             insec = (index(secs, " " s " ") > 0); next
         }
+        s == "regen" && line != "" && index(line, ";") {
+            g = substr(line, index(line, ";") + 1)
+            gsub(/[[:space:]]+/, " ", g); gsub(/^ | $/, "", g)
+            if (g != "") rg = rg (rg == "" ? "" : " ") g
+        }
+        (s == "pre-commit" || s == "commit-msg" || s == "pre-push") && line != "" && !(line in on) { on[line] = 1; order[++k] = line }
         !insec { next }
         line == "" { next }
         tag == 1 {
             gsub(/[[:space:]]+/, " ", line)
             sub(/ ?= ?/, " = ", line)
-            print s " " line; next
+            print s " " line
+            next
         }
         { print line }
-    ' "$1"
+        # heads(<조각 파일>) — 머리말의 깨우는 경로 줄을 모은 글롭(없으면 빈 값). 파일을 못 열면 "-" 다.
+        function heads(f,    l, n, p, g, out, r) {
+            out = ""; n = 0
+            while ((r = (getline l < f)) > 0) {
+                n++; sub(/\r$/, "", l)
+                if (n == 1 && l ~ /^#!/) continue
+                if (l != "" && l !~ /^#/) break
+                p = index(l, mark)
+                if (p && substr(l, 1, p - 1) ~ /^#[[:space:]]*$/) {
+                    g = substr(l, p + length(mark)); gsub(/[[:space:]]+/, " ", g); gsub(/^ | $/, "", g)
+                    if (g != "") out = out (out == "" ? "" : " ") g
+                }
+            }
+            close(f)
+            return (r < 0 && n == 0) ? "-" : out
+        }
+        END {
+            if (tag != 1 || !index(secs, " when ")) exit
+            for (i = 1; i <= k; i++) {
+                for (j = 1; j <= nd; j++) {
+                    if (D[j] == "") continue
+                    h = heads(D[j] "/" order[i] ".sh")
+                    if (h == "-") continue
+                    if (h != "") print "when " order[i] " = " h
+                    break
+                }
+            }
+            if (rg != "") print "when regen = " rg
+        }
+    ' "$_gc_conf"
 }
 
 # gate_list <절> <선언파일> — 절 안의 이름을 한 줄에 하나씩. 세션 진단도 이것을 부른다(파서를 두 벌 안 둔다).
@@ -177,15 +232,28 @@ gates_changed() {
 }
 
 # gates_when_of <이름> — 그 조각의 [when] 글롭을 _gw_globs 에 둔다(없으면 빈 값). 읽는 것: _gates_when.
+#   같은 이름의 줄이 여럿이면(조각 머리말에서 끌어낸 줄 + 저장소 선언에 손으로 적은 줄) **합**이다 — 어느 줄도 다른 줄을
+#   좁히지 못한다. 한 줄이라도 글롭이 비면 빈 값이다(늘 돈다 — 「모르면 돈다」).
 gates_when_of() {
-    _gw_globs=''
+    _gw_globs=''; _gw_any=''
     while IFS= read -r _gw_l; do
         [ "${_gw_l%% = *}" = "$1" ] || continue
-        case "$_gw_l" in *" = "*) _gw_globs=${_gw_l#* = } ;; esac
-        break
+        _gw_v=''
+        case "$_gw_l" in *" = "*) _gw_v=${_gw_l#* = } ;; esac
+        case "$_gw_v" in *[!\ ]*) ;; *) _gw_globs=''; _gw_any=empty; break ;; esac
+        _gw_globs="${_gw_globs:+$_gw_globs }$_gw_v"; _gw_any=1
     done <<EOF
 $_gates_when
 EOF
+}
+
+# _gates_hit <경로> — 그 경로가 _gw_globs 의 글롭 하나에 걸리나. 0 = 걸린다. 부른 쪽이 `set -f` 를 세운다(글롭이 파일 이름으로 안 부풀게).
+_gates_hit() {
+    for _gw_g in $_gw_globs; do
+        # shellcheck disable=SC2254 # 글롭은 무늬로 대려고 인용하지 않는다
+        case "$1" in $_gw_g) return 0 ;; esac
+    done
+    return 1
 }
 
 # gates_wakes <이름> <바뀐 경로 파일> — 그 조각을 띄우나. 0 = 띄운다 · 1 = 안 띄운다(선언이 있고 한 경로도 안 걸렸다).
@@ -196,19 +264,35 @@ gates_wakes() {
     case $- in *f*) _gw_f=1 ;; *) _gw_f=''; set -f ;; esac
     _gw_rc=1
     while IFS= read -r _gw_p || [ -n "$_gw_p" ]; do
-        for _gw_g in $_gw_globs; do
-            # shellcheck disable=SC2254 # 글롭은 무늬로 대려고 인용하지 않는다
-            case "$_gw_p" in $_gw_g) _gw_rc=0; break 2 ;; esac
-        done
+        _gates_hit "$_gw_p" && { _gw_rc=0; break; }
     done <"$2"
     [ -n "$_gw_f" ] || set +f
     return "$_gw_rc"
 }
 
+# gates_pick <이름> <in|out> — 표준입력의 경로(한 줄에 하나) 가운데 그 조각을 깨우는 것(in) · 안 깨우는 것(out)을 낸다.
+#   고르는 셈은 gates_wakes 와 같은 _gates_hit 다. 선언이 없거나 글롭이 빈 조각은 모든 경로가 깨운다(늘 돈다). 빈 줄은 버린다.
+gates_pick() {
+    gates_when_of "$1"
+    case $- in *f*) _gw_f=1 ;; *) _gw_f=''; set -f ;; esac
+    while IFS= read -r _gw_p || [ -n "$_gw_p" ]; do
+        [ -n "$_gw_p" ] || continue
+        case "$_gw_globs" in
+            *[!\ ]*) if _gates_hit "$_gw_p"; then _gw_in=1; else _gw_in=''; fi ;;
+            *) _gw_in=1 ;;
+        esac
+        case "$2" in
+            in) [ -z "$_gw_in" ] || printf '%s\n' "$_gw_p" ;;
+            *) [ -n "$_gw_in" ] || printf '%s\n' "$_gw_p" ;;
+        esac
+    done
+    [ -n "$_gw_f" ] || set +f
+}
+
 # gate_stage_paths — 이 문에서 바뀐 경로를 한 줄에 하나 _gsp_list 에, 그 판의 git 블롭 앞머리(`:` 담긴 판 · `HEAD:` 미는 판)를 _gsp_at 에 둔다.
 #   푸시 판은 러너가 준 목록(GATES_CHANGED)을 읽는다 — 푸시 때 담긴 것은 비어 있어 `diff --cached` 로 물으면 늘 초록이다. 러너가 목록을 못 줬으면
 #   _gsp_list 는 비고 _gsp_all=1 이다 — 못 줬을 때 물러나는 꼴(다 돈다 · 손이 든 것으로 친다)은 조각마다 다르니 조각이 고른다.
-#   상태는 안 본다 — 지움 · 옮겨 떠난 자리도 바뀐 것이다.
+#   상태는 안 본다 — 지움 · 옮겨 떠난 자리도 바뀐 것이다. 거르지 않은 목록이다 — 내 몫만 쓰는 조각은 gate_keep_mine 에 거친다.
 gate_stage_paths() {
     _gsp_all=''
     if [ "${GATES_STAGE:-}" = pre-push ]; then
@@ -260,9 +344,22 @@ gate_head_tree() {
 }
 
 # _gate_decl — 조각이 제 이름(파일 이름에서 `.sh` 를 뗀 것)을 _gd_name 에, 선언의 [when] 을 _gates_when 에 둔다. 조각이 부르는 쪽이다.
+#   머리말은 띄워진 조각 파일 자신(`$0`)의 것을 읽는다 — 러너가 고를 때 읽은 그 파일이다. 한 조각 안에서 한 번만 읽는다.
 _gate_decl() {
+    [ -z "${_gd_done:-}" ] || return 0
     _gd_name=${0##*/}; _gd_name=${_gd_name%.sh}
-    _gates_when="$(_gates_conf "${PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}/.githooks/gates.conf" when 1 | sed 's/^when //')"
+    _gates_when="$(_gates_conf "${PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}/.githooks/gates.conf" when 1 "$(dirname "$0")" | sed 's/^when //')"
+    _gd_done=1
+}
+
+# gate_keep_mine — 표준입력의 경로(한 줄에 하나) 가운데 내 몫(이 조각의 [when] — 머리말의 깨우는 경로)에 걸리는 것만 낸다.
+#   문이 곧 선언인 조각(확장자 · 경로 목록으로 고르는 조각)은 제 무늬를 두지 않고 바뀐 경로를 여기 거쳐 쓴다 — 무늬가 한 벌이라 선언과
+#   문이 어긋날 길이 없다. 거친 뒤 도구에 맞는 확장자로 더 좁히는 것은 둔다 — 문이 선언보다 좁을 뿐이라 덮음이 안 갈리고,
+#   손 줄로 넓힌 선언에서도 도구에 맞지 않는 파일이 안 간다. 내용을 읽어 더 좁히는 문(싣는 파일 따라가기 · 표)은 여기 거치지 않는다 — 거르면 그 문이 선언 밖을 바랄 때
+#   조용히 잘려, 그 어긋남을 재는 덮음 판정(`scripts/gate-cover.sh`)이 못 본다. 선언이 없거나 글롭이 빈 조각은 다 낸다(러너의 「모르면 돈다」).
+gate_keep_mine() {
+    _gate_decl
+    gates_pick "$_gd_name" in
 }
 
 # gate_mine [<있음만 묻는 무늬>] — 이 판에 담긴 경로 가운데 내 몫이 있나. 0 = 있다 · 1 = 없다(조각은 `gate_mine || exit 0`).
@@ -561,7 +658,7 @@ _gates_read_stage() {
             "alone "*) _alone="$_alone${_l#* } " ;;
         esac
     done <<EOF
-$(_gates_conf "$_conf" "$_stage when alone" 1)
+$(_gates_conf "$_conf" "$_stage when alone" 1 "$PROJECT_DIR/.githooks/gates.d" "$_home/gates.d")
 EOF
 }
 

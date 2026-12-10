@@ -9,8 +9,10 @@
 //
 // 내는 것
 //   sleep(ms) · waitFor(seconds, probe) · framesOf(frameTree)
-//   edgeLine({fail, noEdge, seconds}) — 손 하나의 줄 {devtools, connect}. ``fail`` · ``noEdge`` 는 그 손의 종료 값이다(손마다 표가
-//     달라 손이 준다). 여기서 던지는 오류는 Error 에 ``code`` 로 그 값을 단다 — 손의 끝이 그 값으로 끝난다
+//   edgeLine({fail, noEdge, seconds, lend}) — 손 하나의 줄 {devtools, connect}. ``fail`` · ``noEdge`` 는 그 손의 종료 값이다(손마다 표가
+//     달라 손이 준다). 여기서 던지는 오류는 Error 에 ``code`` 로 그 값을 단다 — 손의 끝이 그 값으로 끝난다.
+//     ``lend`` 를 참으로 준 줄은 처음 묻기 전에 포트 창에 사람의 평소 Edge 로그인을 빌려 준다(port_window.js 의 lend — 포트 창이 없으면 띄운다).
+//     연 창에 붙어 일하는 손(메일 편집 창 · 게시판 글쓰기 창)이 준다 — 못 빌렸으면 그 까닭을 표준 오류 한 줄로 내고 빌리기 전의 길대로 묻는다
 //   - devtools(path) — 사내 세션이 사는 Edge 의 디버깅 포트(127.0.0.1)에 물은 /json/… 답(JSON). 못 받으면 noEdge — 사람에게 사내 창을
 //     띄우는 손이 그 Edge 를 받는 한 자리다. noEdge 를 받은 손이 무엇을 하나는 그 함수의 머리말이 든다
 //   - connect(wsUrl, openSeconds) — CDP 한 줄 {send, on, off, close}. 못 열거나 openSeconds(주면) 안에 안 열리면 noEdge. 진 답을
@@ -51,10 +53,17 @@ function framesOf(frameTree) {
   return out;
 }
 
-function edgeLine({fail, noEdge, seconds = REPLY_SECONDS}) {
+function edgeLine({fail, noEdge, seconds = REPLY_SECONDS, lend = false}) {
   const stop = (code, message) => { const e = new Error(message); e.code = code; return e; };
   let port = null;                   // 이 줄이 묻는 포트(약속) — 처음 묻는 때 한 번 가리고 그 줄의 부름이 다 같이 쓴다
-  const portOf = () => port || (port = sessionPort(settings(), recordedPort(sessionPath())));
+  const portOf = () => port || (port = lentFirst().then(() => sessionPort(settings(), recordedPort(sessionPath()))));
+  // 빌려 주기는 줄 하나에 한 번이다 — 빌려 준 창의 포트를 그 뒤에 가린다(창을 띄웠으면 그 포트가 연다). 도구 고장은 그 손의 fail 이다
+  async function lentFirst() {
+    if (!lend) return;
+    let got;
+    try { got = await require('./port_window.js').lend(); } catch (error) { throw stop(fail, `평소 Edge 의 로그인을 포트 창에 못 넣었다 — ${error.message}`); }
+    if (got.why) console.error(got.why);
+  }
 
   // 사내 세션이 사는 Edge 에 /json/… 을 묻는 한 자리 — 그 Edge 의 포트(portOf)에 물어 답을 내고, 답이 없으면 noEdge 로 멈춘다.
   // 회사 SSO 는 로그인 하나만 살려, 세션 파일로 도는 손의 로그인은 받는 손이 세션을 거둔 그 Edge 에만 있다 — 사람에게 사내 창을 띄우는 손은

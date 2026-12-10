@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import os
 import pathlib
 from collections.abc import Callable
 from datetime import datetime
@@ -45,7 +44,8 @@ ADOPT_SKIPPED = {"unchosen": "[시계 — 걸 것이 없다: 시계가 안 걸�
                  "foreign": "[시계 — 건드리지 않았다: 걸린 시계의 명령줄이 거는 꼴이 아니다(손으로 고친 작업이다)]"}
 ADOPTED = "[시계 — 걸었다]"
 REAIMED = "[시계 — 이 홈으로 다시 걸었다{off}]"     # 다른 홈의 입구 · 손을 부르던 시계 — 보고 시각표는 사용자 폴더에 그대로다
-REFRESHED = "[시계 — 지금 판의 정의로 다시 걸었다(로그온하면 곧 보고 시각을 본다){off}]"   # 이 홈을 부르던 옛 판의 정의
+REFRESHED = "[시계 — 지금 판의 정의로 다시 걸었다(보고 시각마다와 로그온할 때만 깬다){off}]"   # 이 홈을 부르던 옛 판의 정의
+UPGRADED = "[보고 예약 — 시각 하나의 옛 꼴 시각표를 지금 꼴로 옮겨 썼다(시각 · 이메일 보고는 그대로)]"
 REAIMED_OFF = " · 꺼 둔 채로"                       # 사람이 작업 스케줄러에서 꺼 둔 시계 — 다시 걸어도 끈 채다
 
 
@@ -91,7 +91,7 @@ def save_and_tell(home: pathlib.Path, times: list[str], claude: pathlib.Path, ha
     except st.Unreadable as exc:
         print(f"[보고 예약 — 걸지 않았다: 걸려 있던 보고 시각표를 그 순간 못 읽었다({exc}). 다음: {retry}]")
         return False
-    print(f"{set_line(times, claude)}{W.tell_window(home)}")
+    print(f"{set_line(times, claude)}{T.follow(home, times)}{W.tell_window(home)}")
     if SL.login_command(hand) is None:
         print(f"  {BW.LOGIN_MISSING}")
     return True
@@ -136,7 +136,7 @@ def cmd_off(args, home: pathlib.Path) -> int:
     if args.dry_run:
         print("[보고 예약 — 내리지 않고 보이기만 한다]")
         return EXIT_OK
-    print(f"[보고 예약 — 내렸다]{W.tell_window(home)}" if S.clear(home) else "[보고 예약 — 걸려 있지 않았다]")
+    print(f"[보고 예약 — 내렸다]{T.follow(home, [])}{W.tell_window(home)}" if S.clear(home) else "[보고 예약 — 걸려 있지 않았다]")
     return EXIT_OK
 
 
@@ -199,7 +199,7 @@ def cmd_window_times(args, home: pathlib.Path) -> int:
 
 def cmd_register(args, home: pathlib.Path) -> int:
     """시계를 작업 스케줄러에 건다 — 손을 정하고, 보고 시각표 요청을 재고, 정의를 지어(보이기만 · 받나만 묻기도) 건 뒤 `--at` 이 있으면 시각표를
-    건다. 주기는 시계의 주기(`CLOCK_EVERY_MIN`)다 — 보고 시각의 틈 규칙이 그 주기에 기댄다."""
+    건다. 깨우는 시각은 건 시각표(`--at` 이 없으면 걸려 있던 시각표)의 시각이다."""
     hand, missing = D.mail_hand(args.hand)
     if hand is None:
         print(f"[예약 — 걸지 않았다: {missing}]")
@@ -208,13 +208,13 @@ def cmd_register(args, home: pathlib.Path) -> int:
     if refused:
         print(f"[예약 — 걸지 않았다: {refused}]")
         return EXIT_STOPPED
-    every = C.CLOCK_EVERY_MIN
-    xml = T.task_xml(every=every, home=home, hand=hand)
+    wake = times or (S.load(home)[0] or {}).get("times") or []
+    xml = T.task_xml(times=wake, home=home, hand=hand)
     path = home / C.CLOCK_XML_FILE
     if TB.windowless_python().name.lower() != "pythonw.exe":
         print("[예약 — ⚠ 창 없는 파이썬(pythonw.exe)을 못 찾아 판마다 창이 뜬다]")
     if args.dry_run:
-        print(f"[예약 — 걸지 않고 보이기만 한다. 걸면 시계 판이 {every}분마다 돈다(앞 판이 돌면 그 주기는 건너뛴다): {shown(TB.register_command(T.TASK_NAME, path))}]")
+        print(f"[예약 — 걸지 않고 보이기만 한다. 걸면 시계 판이 {wake_words(wake)} 돈다: {shown(TB.register_command(T.TASK_NAME, path))}]")
         if times:
             show_brief_plan(home, times, claude, hand)
         print(xml)
@@ -224,10 +224,15 @@ def cmd_register(args, home: pathlib.Path) -> int:
         return validate_task(path)
     if not put_task(path):
         return EXIT_STOPPED
-    print(f"[예약 — {T.TASK_LEAF} 시계를 걸었다: {every}분마다 · 앞 판이 돌면 그 주기는 건너뛴다]")
+    print(f"[예약 — {T.TASK_LEAF} 시계를 걸었다: {wake_words(wake)} 돈다]")
     if times:
         return EXIT_OK if save_and_tell(home, times, claude, hand, "clock.py at 으로 다시 건다") else EXIT_STOPPED
     return EXIT_OK
+
+
+def wake_words(times: list[str]) -> str:
+    """시계가 깨는 때의 말 — 보고 시각마다 · 로그온할 때."""
+    return f"날마다 {' · '.join(times)} 과 로그온할 때" if times else "로그온할 때만(보고 시각이 걸리면 그 시각에도)"
 
 
 def put_task(path: pathlib.Path) -> bool:
@@ -262,12 +267,12 @@ def cmd_status(args, home: pathlib.Path) -> int:
 
 
 def task_lines(done: TB.Answer | None, d: dict[str, str] | None) -> list[str]:
-    """시계 작업의 줄 — 안 물었으면(`done` 이 None) 물을 명령, 없거나 못 읽었으면 그 답, 걸렸으면 정의(`d`)의 간격 · 켜짐 · 부르는 것."""
+    """시계 작업의 줄 — 안 물었으면(`done` 이 None) 물을 명령, 없거나 못 읽었으면 그 답, 걸렸으면 정의(`d`)의 깨는 때 · 켜짐 · 부르는 것."""
     if done is None:
         return [f"[예약 — 묻지 않고 보이기만 한다. 물으면: {shown(TB.query_command(T.TASK_NAME))}]"]
     if d is None:
         return [f"[예약 — 걸린 작업이 없다(또는 못 읽었다): {(done.out + done.err).strip()[-300:]}]"]
-    return [f"[예약 — {T.TASK_LEAF} · 간격 {d['interval']} · 켜짐 {d['enabled']} · 한 번에 하나 {d['instances']}]",
+    return [f"[예약 — {T.TASK_LEAF} · 깨는 때 {wake_words(T.times_of(done.out.strip()))} · 켜짐 {d['enabled']} · 한 번에 하나 {d['instances']}]",
             f"  부르는 것: {d['command']} {d['arguments']}"]
 
 
@@ -287,13 +292,16 @@ def cmd_unregister(args, home: pathlib.Path) -> int:
 
 
 def cmd_adopt(args, home: pathlib.Path) -> int:
-    """시계를 이 홈으로 옮겨 받는다(설치가 업데이트 때 한 홈에서 · 대화가 부른다) — 걸린 시계만 본다: 이 홈의
-    입구 · 회사 메일 손을 부르면 그대로, 손으로 고친 꼴이면 안 건드리고, 다른 홈의 입구나 다른 손을 부르면 켜짐을 지켜 시계의 주기(`CLOCK_EVERY_MIN`)로
-    다시 건다 — 걸린 주기는 옛 스캔의 `--every` 를 베낀 값일 수 있고, 보고 뒤의 돌려주기 · 칸의 틈 규칙이 시계의 주기에 기댄다. 시계가
-    없으면 보고 시각표가 있을 때만 새로 건다 — 사람이 보고를 고른 PC 다. 손은 이 홈의 형제 스킬 것, 시각 · claude 는 사용자
-    폴더의 시각표(다시 걸어도 그대로다). 메일함 스캔의 작업에는 기대지 않는다. 여러 번 불러도 같다. 끝 줄 하나. 종료 값 — 0(건너뛴 갈래 전부 ·
+    """시계를 이 홈으로 옮겨 받는다(설치가 업데이트 때 한 홈에서 · 대화가 부른다) — 먼저 옛 꼴의 시각표를 지금 꼴로 옮겨 쓰고(`S.upgrade`),
+    걸린 시계를 본다: 이 홈의 입구 · 회사 메일 손을 부르고 지금 판의 깨우는 때(시각표의 시각마다 · 로그온 뒤 바탕 · 되풀이 없음)면 그대로,
+    손으로 고친 꼴이면 안 건드리고, 그 밖(다른 홈 · 다른 손 · 옛 판의 되풀이 · 다른 시각)이면 켜짐을 지켜 지금 판의 정의로 다시 건다. 시계가
+    없으면 보고 시각표가 있을 때만 새로 건다 — 사람이 보고를 고른 PC 다. 손은 이 홈의 형제 스킬 것, 시각 · claude 는 사용자 폴더의 시각표.
+    메일함 스캔의 작업에는 기대지 않는다. 여러 번 불러도 같다. 끝 줄 하나(옮겨 썼으면 그 줄이 앞에 선다). 종료 값 — 0(건너뛴 갈래 전부 ·
     걸었다) · 1 손이 없다 · 작업 스케줄러가 거절했다."""
-    held = held_clock()
+    if S.upgrade(home):
+        print(UPGRADED)
+    times = (S.load(home)[0] or {}).get("times") or []
+    held = held_clock(times)
     kept = clock_skip(held) or ("unchosen" if held is None and not (home / C.SCHEDULE_FILE).exists() else "")
     if kept:
         print(ADOPT_SKIPPED[kept])
@@ -304,36 +312,39 @@ def cmd_adopt(args, home: pathlib.Path) -> int:
         return EXIT_STOPPED
     path = home / C.CLOCK_XML_FILE
     enabled = held is None or held["enabled"]
-    TB.write_xml(path, T.task_xml(every=C.CLOCK_EVERY_MIN, home=home, hand=hand, enabled=enabled))
+    TB.write_xml(path, T.task_xml(times=times, home=home, hand=hand, enabled=enabled))
     if not put_task(path):
         return EXIT_STOPPED
     print(adopted_line(held, enabled))
     return EXIT_OK
 
 
-def held_clock() -> dict[str, Any] | None:
-    """걸린 시계 — 안 걸렸으면 None, 걸렸으면 켜짐과 인자를 거는 꼴의 칸(`parts` — 손으로 고친 꼴이면 None)으로."""
+def held_clock(times: list[str]) -> dict[str, Any] | None:
+    """걸린 시계 — 안 걸렸으면 None, 걸렸으면 켜짐 · 인자를 거는 꼴의 칸(`parts` — 손으로 고친 꼴이면 None) · 깨우는 때가 지금 판의 것인가
+    (`current` — 되풀이 없이 `times` 마다 · 로그온 뒤 바탕)로."""
     done = TB.ask(TB.query_command(T.TASK_NAME))
     if done.code != 0:
         return None
-    d = TB.read_definition(done.out.strip())
-    return {"enabled": TB.is_enabled(d), "parts": T.arguments_parts(d["arguments"]), "logon_delay": d["logon_delay"]}
+    xml = done.out.strip()
+    d = TB.read_definition(xml)
+    current = not d["interval"] and d["logon_delay"] == f"PT{T.LOGON_DELAY_MIN}M" and T.times_of(xml) == sorted(times)
+    return {"enabled": TB.is_enabled(d), "parts": T.arguments_parts(d["arguments"]), "current": current}
 
 
 def clock_skip(held: dict[str, Any] | None) -> str:
-    """걸린 시계를 건드리지 않을 까닭 — "foreign" 손으로 고친 꼴이다 · "present" 이미 이 홈의 입구와 손을 부르고 로그온 뒤 첫 판도 지금
-    판의 것이다 · "" 건다(없거나 · 다른 홈이거나 · 로그온 뒤 첫 판이 옛 판의 늦은 것이다)."""
+    """걸린 시계를 건드리지 않을 까닭 — "foreign" 손으로 고친 꼴이다 · "present" 이미 이 홈의 입구와 손을 부르고 깨우는 때도 지금 판의
+    것이다 · "" 건다(없거나 · 다른 홈이거나 · 깨우는 때가 옛 판의 것이거나 시각표와 다르다)."""
     if held is None:
         return ""
     if held["parts"] is None:
         return "foreign"
-    return "present" if points_here(held) and held.get("logon_delay") == f"PT{T.LOGON_DELAY_MIN}M" else ""
+    return "present" if points_here(held) and held.get("current") else ""
 
 
 def points_here(held: dict[str, Any]) -> bool:
     """걸린 시계(거는 꼴)가 이 홈의 입구와 회사 메일 손을 부르나."""
     parts = held["parts"]
-    return same_path(parts["clock_py"], C.HERE / C.CLOCK_ENTRY) and same_path(parts["hand"], D.HAND.resolve())
+    return T.same_path(parts["clock_py"], C.HERE / C.CLOCK_ENTRY) and T.same_path(parts["hand"], D.HAND.resolve())
 
 
 def adopted_line(held: dict[str, Any] | None, enabled: bool) -> str:
@@ -341,9 +352,3 @@ def adopted_line(held: dict[str, Any] | None, enabled: bool) -> str:
     if held is not None:
         return (REFRESHED if points_here(held) else REAIMED).format(off="" if enabled else REAIMED_OFF)
     return ADOPTED
-
-
-def same_path(a: str | pathlib.Path, b: str | pathlib.Path) -> bool:
-    """두 경로가 같은 자리인가 — 디스크의 철자로 편 뒤(짧은 이름 `RUNNER~1` 따위 · `..`) 윈도의 대소문자 · 사이 글자(`/` · `\\`)를
-    고르고 견준다. 한쪽만 편 철자로 오면(`resolve()`) 같은 자리를 다른 홈으로 읽는다."""
-    return os.path.normcase(os.path.realpath(str(a))) == os.path.normcase(os.path.realpath(str(b)))

@@ -257,10 +257,7 @@ def plant_trusted_folders(paths, shared=None, app_db=None, running=vscode_runnin
     seen = read_seen(shared)
     if seen is None:
         return [], VT_RECORD
-    roots = {}
-    for p in paths:
-        d = os.path.realpath(p)
-        roots.setdefault(os.path.normcase(d), d)
+    roots = BASE.disk_roots(paths)
     judged = {}
 
     def add(raw):

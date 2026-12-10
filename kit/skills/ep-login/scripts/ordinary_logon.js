@@ -21,6 +21,8 @@ const cfg = settings();
 // 없으면 LOCALAPPDATA 아래라 비영속 VDI 는 로그오프 때 함께 사라지고, 사람에게는 이 폴더 하나를 지우라고 이른다.
 // 뿌리의 규칙은 곁의 data_root.py 가 원본이고 이 줄은 그 거울이다 — node 는 그 파일을 못 실어, 규칙을 바꾸면 둘을 함께 고친다
 const EP_HOME = path.join((process.env.PAISETUP_DATA_ROOT || '').trim() || process.env.LOCALAPPDATA || '', 'ep-login');
+// 포트 창(ep-login 이 띄우는 Edge)의 프로필 — 사람의 평소 Edge 와 따로 산다. 로그인 쿠키가 여기 남아, 창을 닫았다 다시 띄워도 세션이 살아 있으면 로그인 없이 받는다
+const PORT_PROFILE = path.join(EP_HOME, 'edge-profile');
 
 // 이 윈도 로그온에 평소 Edge 의 걸음을 했다는 표 — 로그온 열쇠(logonKey) 한 줄
 const ORDINARY_MARK = path.join(EP_HOME, 'ordinary-logon');
@@ -289,7 +291,7 @@ async function ordinaryLogin() {
 }
 
 module.exports = {
-  EP_HOME, SAVED, LOOK, EYE, EYE_GAP_MS, STEADY,
+  EP_HOME, PORT_PROFILE, SAVED, LOOK, EYE, EYE_GAP_MS, STEADY,
   logonKey, readMark, writeMark, readStood, writeStood, readNoSso, writeNoSso, readOpened, writeOpened, readTitles, writeTitle, ordinaryProfile, openOrdinary, hostOf,
   edgeEye, eyeSelect, lookOnce, lookForPortal, committedState, ordinaryLogin,
 };

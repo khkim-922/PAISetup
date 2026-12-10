@@ -1,6 +1,7 @@
 """보고 시각표 파일 — 사용자 폴더의 `daily-brief-schedule.json` 을 읽고, 시각표를 걸고 내리고, 칸 하나(`away` · `ecm` · `picked`)를 바꿔 쓰는 유일한 자리.
 
     setting, problem = load(folder)              # 안 걸었으면 (None, ""), 못 읽으면 (None, 까닭). 시각표는 setting["times"]
+    moved = upgrade(folder)                      # 시각 하나의 옛 꼴(꼴 1)을 지금 꼴로 한 번 옮겨 쓴다(설치의 adopt 가 부른다) — 옮겼으면 True
     save(folder, times=["07:30", "13:00"], claude=path) · clear(folder)
     put(folder, "away", {...})                   # 칸 하나만 바꿔 쓴다 — 못 읽으면 `st.Unreadable` · 안 걸려 있으면 False
     away = away_of(setting)                      # 걸어 둔 이메일 보고 — 안 켰으면 빈 것
@@ -50,6 +51,23 @@ def setting_of(data: dict[str, Any] | None) -> tuple[dict[str, Any] | None, str]
         return None, f"{C.SCHEDULE_FILE} 의 보고 시각이 꼴이 아니다"
     data["times"] = times
     return data, ""
+
+
+OLD_FORMAT, OLD_AT = 1, "at"                     # 시각 하나의 옛 꼴 — 시각이 `at` 한 칸이다. 시각을 다시 걸기 전까지 사용자 폴더에 그대로 남는다
+
+
+def upgrade(folder: pathlib.Path) -> bool:
+    """옛 꼴(꼴 1 · 시각 `at` 하나)의 시각표를 지금 꼴(`times`)로 한 번 옮겨 쓴다 — 다른 칸은 그대로 옮긴다. 읽는 쪽은 지금 꼴만 안다 — 옮기는
+    자리는 설치의 adopt 한 곳이다. 옛 꼴이 아니거나 · 없거나 · 못 읽으면 안 쓰고 False."""
+    try:
+        data = read_brief(folder)
+    except st.Unreadable:
+        return False
+    if not data or data.get("format") != OLD_FORMAT or not isinstance(data.get(OLD_AT), str):
+        return False
+    rest = {k: v for k, v in data.items() if k not in ("format", OLD_AT)}
+    st.write_json(folder / C.SCHEDULE_FILE, {"format": C.BRIEF_FORMAT, "times": [data[OLD_AT]], **rest})
+    return True
 
 
 KEPT = ("away", "ecm")                           # 시각표를 다시 걸어도 그대로 실어 두는 칸 — 메뉴의 두 스위치(이메일 보고 · 문서함 읽기)

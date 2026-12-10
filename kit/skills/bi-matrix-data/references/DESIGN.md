@@ -66,7 +66,7 @@ BI-Matrix 보고서의 데이터를 받아 이 PC 의 원장에 쌓고 거기서
 | `bim_sap.py` | 원장 숫자에서 전표로 내려간다 — 계정 · 코스트센터 · 달로 SAP 계정별 전표 줄(BSIS · BSAS)을 골라, 금액 큰 차례의 줄과 다 더한 합을 낸다. | `bim_sql` | — |
 | `bim_session.py` | BI-Matrix 세션 — ep-login 의 세션 파일로 SSO 를 지나 BI-Matrix 쿠키 · 사용자 번호를 받고, 보고서 파일 · SELECT 를 보낸다. | `bim_wire` | ep-login 의 `ep_session` |
 | `bim_book.py` | 보고서 파일(.mtzb — 엑셀 바이너리 통합 문서) 하나를 읽는다 — 데이터셋의 SQL · 연결, 조건 이름이 가리키는 셀, 그 셀에 저장된 값. 망에 닿지 않는다. | — | — |
-| `bim_ledger.py` | 원장 — 받은 보고서 표를 이 PC 의 SQLite 한 파일에 달 단위로 쌓는다. | — | — |
+| `bim_ledger.py` | 원장 — 받은 보고서 표를 이 PC 의 SQLite 한 파일에 달 단위로 쌓는다. | — | ep-login 의 `ledger_core` |
 | `bim_load.py` | 파일 원장의 표 하나를 읽는다 — BI-Matrix 를 거치지 않은 숫자(계획 · 목표처럼 문서에 든 것)를 CSV 한 장에서 달마다 가른 줄로 낸다. | — | — |
 | `bim_sql.py` | 보고서 SQL 을 클라이언트가 하듯 채운다 — 주석 걷기 · 조건 이름 찾기 · 값 채우기 · 바뀌었나를 묻는 감싸기. 서버에 닿지 않는다. | — | — |
 | `bim_wire.py` | BI-Matrix 클라이언트가 서버와 주고받는 꼴 — 보낼 본문을 짓고 받은 답을 표로 푼다. | — | — |

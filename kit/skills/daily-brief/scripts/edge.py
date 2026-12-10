@@ -8,6 +8,7 @@ CDP 웹소켓 하나(`Cdp`)로 열린 보고 창(file: 탭 — `page` · `brief_
 from __future__ import annotations
 
 import base64
+import collections
 import contextlib
 import datetime as dt
 import hashlib
@@ -17,7 +18,9 @@ import os
 import pathlib
 import re
 import socket
+import shutil
 import struct
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -25,9 +28,12 @@ import urllib.parse
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 brief_const.py · brief_files.py — `-I` 로 돌아도 싣는다
 import brief_const as C  # noqa: E402
 import clock as T  # noqa: E402
+import proc_base as P  # noqa: E402
 from brief_files import is_window  # noqa: E402
 
-TIMEOUT_S = 5
+TIMEOUT_S = 5                                    # 명령 하나의 답을 기다리는 끝 — 페이지가 바쁘면(문서를 싣는 동안) 식은 이보다 오래 막힌다
+EVENTS_KEPT = 256                                # 명령의 답을 기다리는 사이 온 사건을 들고 있는 수 — 영역을 안 켜도 Target 사건은 오니 오래된 것부터 버린다
+LEND_TIMEOUT_S = 60                              # 빌려 주기 한 판의 시한 — 쿠키 떠내기 · 메일 확인 · 창 띄우기가 몇 초에서 열몇 초다
 EDGE_TIMEOUT_S = 2                               # 새 탭을 청하는 한 번의 시한 — 못 받으면 기본 브라우저로 간다
 LOAD_WAIT_S = 3                                  # 뒤 탭으로 연 보고 창이 file: 문서가 되기를 기다리는 끝
 LOAD_STEP_S = 0.1
@@ -59,6 +65,10 @@ class NoEdge(EdgeGone):
     """처음부터 로그인 Edge 에 못 닿았다(주고받다 멈춘 것과 다른 끝) — 표시는 그 Edge 에 남는다."""
 
 
+class PageThrew(EdgeGone):
+    """창에서 보낸 식이 넘어졌다 — Edge 와의 이음은 멀쩡하고 그 페이지의 코드가 던졌다. 글은 페이지가 낸 예외의 설명이다."""
+
+
 class NoWindow(Exception):
     """열린 보고 창(file: 탭)이 없다 — 새로 열지 않는 부름(창의 문 `window_door` 의 고름 읽기 · 돌려 적기)이 받는다."""
 
@@ -71,6 +81,7 @@ class Cdp:
     def __init__(self, port: int):
         self.next_id = 0
         self.rest = b""
+        self.events: collections.deque = collections.deque(maxlen=EVENTS_KEPT)   # 답을 기다리는 사이 온 사건 — `wait_event` 가 먼저 본다
         try:
             conn = http.client.HTTPConnection(C.EDGE_HOST, port, timeout=TIMEOUT_S)
             try:
@@ -152,7 +163,7 @@ class Cdp:
                     return b"".join(parts).decode("utf-8")
 
     def call(self, method: str, params: dict | None = None, session: str | None = None) -> dict:
-        """명령 하나를 보내고 같은 번호의 답을 기다린다 — 사이에 오는 사건은 버린다. CDP 가 오류로 답하면 EdgeGone."""
+        """명령 하나를 보내고 같은 번호의 답을 기다린다 — 사이에 오는 사건은 `events` 에 둔다. CDP 가 오류로 답하면 EdgeGone."""
         self.next_id += 1
         msg: dict = {"id": self.next_id, "method": method, "params": params or {}}
         if session:
@@ -163,17 +174,47 @@ class Cdp:
                 got = json.loads(self._message())
                 if got.get("id") == self.next_id:
                     break
+                if "method" in got:
+                    self.events.append(got)
         except (OSError, ValueError) as exc:
             raise EdgeGone(f"{method}: {exc}") from exc
         if "error" in got:
             raise EdgeGone(f"{method}: {got['error']}")
         return got.get("result") or {}
 
+    def wait_event(self, method: str, session: str | None, seconds: float, match=lambda params: True) -> dict:
+        """사건 하나(`method` · 그 탭 · `match(params)` 가 참)를 `seconds` 안에 기다려 그 params 를 낸다 — 명령의 답을 기다리는 사이 온 것부터
+        본다. 문서를 싣는 동안 페이지에 식을 보내면 그 식은 싣기가 끝날 때까지 막힌다 — 상태를 식으로 묻지 않고 브라우저가 내는 사건을
+        받는다. 못 받으면 EdgeGone."""
+        end = time.monotonic() + seconds
+        while True:
+            for ev in list(self.events):
+                if ev.get("method") == method and ev.get("sessionId") == session and match(ev.get("params") or {}):
+                    self.events.remove(ev)
+                    return ev.get("params") or {}
+            left = end - time.monotonic()
+            if left <= 0:
+                raise EdgeGone(f"{method}: {seconds}초 안에 안 왔다")
+            try:
+                self.sock.settimeout(left)   # 기다리는 끝은 부른 쪽의 것이다 — 한 명령의 끝(TIMEOUT_S)으로 자르면 사건 사이의 틈에서 끊긴다
+                got = json.loads(self._message())
+            except TimeoutError as exc:
+                raise EdgeGone(f"{method}: {seconds}초 안에 안 왔다") from exc
+            except (OSError, ValueError) as exc:
+                raise EdgeGone(f"{method}: {exc}") from exc
+            finally:
+                with contextlib.suppress(OSError):
+                    self.sock.settimeout(TIMEOUT_S)
+            if "method" in got:
+                self.events.append(got)
+
     def evaluate(self, session: str, expr: str):
         """탭(`session`)에서 식 하나를 돌려 그 값을 낸다 — 식이 넘어지면 EdgeGone."""
         res = self.call("Runtime.evaluate", {"expression": expr, "returnByValue": True}, session)
         if "exceptionDetails" in res:
-            raise EdgeGone("창에서 식이 넘어졌다")
+            d = res["exceptionDetails"]
+            said = str((d.get("exception") or {}).get("description") or d.get("text") or "").strip().splitlines()
+            raise PageThrew("창에서 식이 넘어졌다: " + (said[0][:200] if said else ""))
         return (res.get("result") or {}).get("value")
 
     def close(self) -> None:
@@ -194,9 +235,22 @@ def port() -> int:
     return int(json.loads(C.EP_PLACES.read_text(encoding="utf-8"))[C.EDGE_PORT_KEY])
 
 
+def lend() -> None:
+    """로그인 Edge(포트 창)에 사람의 평소 Edge 로그인을 빌려 준다 — 스킬 ep-login 의 `port_window.js` 한 판(이 손과 같은 포트를 준다).
+    포트 창이 없으면 그 손이 로그인 없이 띄운다 — 보고 창이 누름을 거둘 수 있는 창에 서고, 메일 링크가 사람의 세션으로 열린다. 못 빌렸으면
+    (평소 쿠키가 안 선다 · node 가 없다 · 시한) 아무것도 안 하고 돌아간다 — 그때는 빌리기 전의 길(떠 있는 포트 창 · 없으면 기본 브라우저)이다."""
+    node = shutil.which("node")
+    if not node:
+        return
+    with contextlib.suppress(OSError, ValueError, KeyError, subprocess.SubprocessError):   # 포트를 못 읽어도(값 파일 없음 · 꼴) 빌리기 전의 길로 간다
+        env = dict(os.environ, EDGE_DEBUG_PORT=str(port()))
+        subprocess.run([node, str(C.EP_PORT_WINDOW)], env=env, capture_output=True, timeout=LEND_TIMEOUT_S, check=False, **P.quiet())
+
+
 def open_tab(uri: str) -> bool:
-    """보고 창을 로그인 Edge 의 새 탭에 연다 — 열었나. 주소 꼬리(`VIA_EDGE`)를 달아, 누르신 표시가 거둬지는 창에서만 단추가 선다. 포트가
-    닫혔거나 답이 오류면 False — 부르는 쪽이 기본 브라우저로 간다."""
+    """보고 창을 로그인 Edge 의 새 탭에 연다 — 열었나. 먼저 평소 Edge 의 로그인을 그 Edge 에 빌려 준다(`lend`). 주소 꼬리(`VIA_EDGE`)를
+    달아, 누르신 표시가 거둬지는 창에서만 단추가 선다. 포트가 닫혔거나 답이 오류면 False — 부르는 쪽이 기본 브라우저로 간다."""
+    lend()
     try:
         conn = http.client.HTTPConnection(C.EDGE_HOST, port(), timeout=EDGE_TIMEOUT_S)
         try:

@@ -3,7 +3,8 @@
 
     got = look(hand)                    # LIVE · LOST · ERROR — 살았다 · 없다 · 손이 답을 못 냈다
     cmd = login_command(hand)           # 스스로 로그인이 부를 명령 — 입구나 node 가 없으면 None(거는 명령이 이것으로 거절한다)
-    signed = sign_in(hand, at)          # 입구 한 번 — {at, ok: True} 나 {at, ok: False, said}
+    signed = sign_in(hand, at)          # 입구 한 번 — {at, ok: True, ordinary?} 나 {at, ok: False, said}
+                                        # ordinary 는 그 세션이 사람의 평소 Edge 로그인으로 섰다는 뜻 — 이 PC 가 로그인하지 않아 돌려줄 것이 없다
     given = give_back(hand, at)         # 돌려주는 문 한 번 — {at, ok, line} · 못 했으면 {at, ok: False, said}
                                         # 두 부름 모두 입구의 말 전부를 사용자 폴더의 `LOGIN_LOG_FILE` 에 잇는다(`keep_said`)
 
@@ -12,6 +13,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import shutil
@@ -110,8 +112,22 @@ def keep_said(at: datetime, args: tuple[str, ...], code: int | None, said: bytes
 
 
 def sign_in(hand: pathlib.Path | None, at: datetime) -> dict[str, Any]:
-    """스스로 로그인 한 번 — 내는 것 — {at, ok: True} 나 {at, ok: False, said}."""
-    return call(hand, at, C.LOGIN_ARGS, C.LOGIN_TIMEOUT_S)[0]
+    """스스로 로그인 한 번 — 내는 것 — {at, ok: True} 나 {at, ok: False, said}. 입구가 사람의 평소 Edge 로그인으로 섰으면(`borrowed`) `ordinary`
+    를 참으로 단다 — 포트 창이 로그인하지 않아 돌려줄 것이 없다."""
+    got, code, out = call(hand, at, C.LOGIN_ARGS, C.LOGIN_TIMEOUT_S)
+    if code == 0 and borrowed(out):
+        got["ordinary"] = True
+    return got
+
+
+def borrowed(out: str) -> bool:
+    """입구가 낸 세션 파일(`out` — 표준 출력의 끝 줄)이 사람의 평소 Edge 쿠키로 선 것인가 — 그 파일에 포트 칸(`SESSION_PORT_KEY`)이 없다(ep-login 의
+    `session_file.js` 가 포트 Edge 에서 받은 세션에만 그 칸을 적는다). 파일을 못 읽으면 False — 돌려줄 로그인으로 둔다(전처럼)."""
+    try:
+        data = json.loads(pathlib.Path(out).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and C.SESSION_PORT_KEY not in data
 
 
 def give_back(hand: pathlib.Path | None, at: datetime) -> dict[str, Any]:

@@ -13,7 +13,11 @@
 #   커밋된 것이 달라진다. 무엇을 어떻게 고칠지 대고 물러난다.
 #   (파일을 **만드는 순간** 찍는 것은 다른 층이 든다 — `.claude/hooks/utf8-bom.sh` 가
 #   Write·Edit 마다 돌아 찍는다. 여기는 그것이 안 걸린 길을 막는 마지막 자리다.)
+# 깨우는 경로 — *.ps1 *.psm1 *.psd1 *.cmd *.bat
+# 검체 — scripts/build-setup-icon.ps1 · 담긴 .ps1 의 BOM 을 잰다
 set -u
+# shellcheck source=.githooks/gates-run.sh
+. "$(dirname "$0")/../gates-run.sh"   # gate_keep_mine — 고르는 무늬는 머리말의 깨우는 경로 한 벌이다(제 무늬를 따로 안 둔다)
 
 BOM="$(printf '\357\273\277')"
 FAIL=0
@@ -38,7 +42,7 @@ head3_of() {
 #   같은 위반을 ASCII 이름이면 막고 한글 이름이면 통과했다.
 # 재는 것은 담긴 파일 그 자체라 지운 파일은 잴 몸이 없어 거른다. 옮긴 파일은 새 자리로 잰다(`--no-renames` — 옮김으로 접히면 거름에
 #   안 걸려 옮기며 고친 내용이 안 재인다). 형제 조각 javascript · python · markdownlint 가 같은 문을 쓴다.
-STAGED="$(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=ACM)"
+STAGED="$(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=ACM | gate_keep_mine)"
 [ -n "$STAGED" ] || exit 0
 
 # ⚠ **줄바꿈으로만 가른다.** 기본 `IFS` 로 돌리면 `my script.ps1` 이 두 조각이 되어 둘 다

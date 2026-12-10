@@ -25,6 +25,7 @@ HANDED_OUT = {
                       "NoSession", "NotOpened", "OPENED_IN_ORDINARY", "OPENED_IN_SESSION", "ORDINARY_MISSING", "ORDINARY_STOOD", "OUT_BYTES", "PLAIN_UA", "Redirected", "Refusals", "SSO_FIELDS", "SSO_HANDOVER", "SSO_PAGES", "SessionExpired",
                       "SessionMissing", "TimedOut", "URI_COMPONENT_SAFE", "app_answer", "charset_of", "known_file", "load_jar", "open_for_person", "opener", "ordinary_login", "run_hand", "session_first", "session_path", "body_text", "squash", "sso_fields"),
     "data_root.py": ("data_home",),
+    "ledger_core.py": ("BadLedger", "Busy", "NAME", "Period", "asked_period", "columns", "coverage", "hold", "named", "query", "quoted", "read_only"),
     "edge_cdp.js": ("edgeLine", "framesOf", "sleep", "waitFor"),
     "places.json": ("edge_port", "session_file"),
 }

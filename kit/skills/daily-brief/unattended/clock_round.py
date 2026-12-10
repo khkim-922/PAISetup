@@ -110,7 +110,7 @@ def window_switch(folder: pathlib.Path, picked: tuple[bool, str] | None, flag: s
 def brief_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path, at: datetime, since: datetime | None) -> str:
     """판의 띄우기 — 지금 칸을 고르고, 그 칸에서 살펴볼 때면 사내 세션의 답을 잡고(`session_now`), 부를 판이면 입구를 한 번 부르고
     (`self_login`), 세션이 살았으면 스캔에 한 판을 청해(`scan_door.ask_round`) 그 판의 세션 답으로 띄우거나 기다린다. 청한 판이 안 돌았으면
-    살펴보기를 안 적고 다음 판이 다시 청한다(로그인은 그 칸에서 다시 안 한다). `state` 의 그날 칸을 고치고 그 파일 쓰기는 부르는 쪽 몫이다.
+    살펴보기를 안 적고 그 칸 안의 다음 깸이 다시 청한다(로그인은 그 칸에서 다시 안 한다). `state` 의 그날 칸을 고치고 그 파일 쓰기는 부르는 쪽 몫이다.
     내는 것 — 판 끝에 찍을 줄(할 말이 없으면 "")."""
     setting, _ = load(folder)
     if setting is None:
@@ -140,7 +140,7 @@ def brief_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path, 
 
 
 def note_missed(slot: dict[str, Any], why: str) -> None:
-    """청한 스캔 판을 못 받은 판을 그 칸에 적는다(`missed` — 때 · 까닭). 살펴보기는 안 적는다 — 다음 판이 다시 청한다. 칸이 끝날 때까지 한 번도
+    """청한 스캔 판을 못 받은 판을 그 칸에 적는다(`missed` — 때 · 까닭). 살펴보기는 안 적는다 — 그 칸 안의 다음 깸(로그온)이 다시 청한다. 칸이 끝날 때까지 한 번도
     못 받았으면 건너뛴 까닭(`brief_state.skip_cause`)이 된다."""
     slot["missed"] = {"at": tm.utc_stamp(tm.utc_now()), "why": why}
 
@@ -190,9 +190,9 @@ def session_after(signed: dict[str, Any], was: str, hand: pathlib.Path | None) -
 
 
 def missed_line(t: str, end: datetime, at: datetime, missed: str) -> str:
-    """청한 스캔 판이 안 돈 판 끝의 한 줄 — 왜(`SCAN_MISSED_WORDS`) · 언제까지 다음 판에 다시 청하나."""
-    return (f"[보고 예약 — {t} 보고: 메일함 스캔 한 판을 못 받아 못 띄웠다({SCAN_MISSED_WORDS[missed]}) · {end_words(end, at)} 까지 다음 확인에 "
-            "다시 청한다]")
+    """청한 스캔 판이 안 돈 판 끝의 한 줄 — 왜(`SCAN_MISSED_WORDS`) · 언제까지 다시 청하나(그 칸 안의 로그온 · 대화의 「보고해 줘」)."""
+    return (f"[보고 예약 — {t} 보고: 메일함 스캔 한 판을 못 받아 못 띄웠다({SCAN_MISSED_WORDS[missed]}) · {end_words(end, at)} 안에 로그온하면 "
+            "다시 청한다 · 지금 보시려면 대화에서 「보고해 줘」]")
 
 
 def launched_line(t: str, got: dict[str, Any], was: str, signed: dict[str, Any] | None) -> str:
@@ -207,5 +207,5 @@ def waiting_line(t: str, end: datetime, at: datetime, evidence: str, signed: dic
     """못 띄운 판 끝의 한 줄 — 왜(세션 없음 · 손 오류 · 이 판의 스스로 로그인이 안 섰다 · 섰는데 그 뒤 메일함 읽기가 졌다) · 언제까지 기다리나."""
     tried = ("" if signed is None else f" · 스스로 로그인이 안 섰다({signed['said']})" if not signed["ok"] else
              " · 스스로 로그인은 섰는데 그 뒤 메일함 읽기가 졌다 — 이 시각에는 다시 로그인하지 않는다")
-    return (f"[보고 예약 — {t} 보고: {MISS_WORDS[evidence]} 못 띄웠다{tried} · {end_words(end, at)} 까지 사내 세션이 서는 "
-            "첫 판에 띄운다]")
+    return (f"[보고 예약 — {t} 보고: {MISS_WORDS[evidence]} 못 띄웠다{tried} · {end_words(end, at)} 안에 로그온하면 그 판이 "
+            "다시 본다 · 지금 보시려면 대화에서 「보고해 줘」]")

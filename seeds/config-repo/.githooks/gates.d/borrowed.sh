@@ -27,7 +27,8 @@ case "$nl$staged$nl" in
 esac
 
 # 곁말 든 사본의 폴더 — 형제 저장소에서는 `_check/` 밖에도 빌린 사본이 선다(앱 모듈 따위). 곁말은 머리말(`HEAD_LINES` 40줄)에 산다.
-# 씨앗 진본을 든 제 나무는 정한 폴더 하나만 재니 머리를 안 읽는다 — 읽으면 선언([when]) 밖의 경로에도 일을 한다.
+#   이 문은 글롭으로 못 적어 선언은 [always] 다(깨우는 경로가 없다 — 러너가 늘 띄운다).
+# 씨앗 진본을 든 제 나무는 정한 폴더 하나(게이트웨이 가족)만 재니 머리를 안 읽는다 — 읽은 폴더를 쓰는 갈래가 없다.
 marked=""
 [ -f "seeds/check/_check/borrowed_check.py" ] || while IFS= read -r _f; do
     [ -f "$_f" ] || continue

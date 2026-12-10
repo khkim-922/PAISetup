@@ -10,6 +10,8 @@
   ``sent_path`` 에 남아 같은 열쇠의 다시 부름은 안 보내고 already · unsure 를 답한다(``sent_before``)
 - 이력 — 쓰기가 서면 화면이 하듯 이력 저장(``HISTORY_SERVICE``)을 한 번 보낸다(``history``)
 - 녹화 — ``flows`` 가 pktmon 녹화본(pcapng)에서 MES 요청을 뽑아 ``call --from`` 이 받는 꼴로 남긴다. 세션 값은 안 남긴다
+- 원장 · 메뉴 나무 — ``tree`` · ``ledgers`` · ``fetch`` · ``now`` · ``query`` · ``status`` · ``catalog`` 의 몸은 ``mes_book`` 이 든다(원장
+  정의 ``mes_ledgers.toml`` 의 읽기만 ``Mes.read`` 로 보낸다)
 - 내는 것 — 표준 출력에 JSON 하나 · ``OUT_BYTES`` 를 안 넘는다. 표 전부는 ``--out`` 폴더의 CSV 로
 
 자동화 코드는 이 파일을 실어 ``Mes`` 를 바로 쓴다 — 쓰기의 열쇠 단계는 명령에만 있다.
@@ -19,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import gzip
-import html
 import http.cookiejar
 import json
 import pathlib
@@ -30,17 +31,23 @@ import time
 import urllib.error
 import urllib.parse
 import zlib
-from xml.sax.saxutils import escape, quoteattr
 
 HERE = pathlib.Path(__file__).resolve().parent
 EP_LOGIN_SCRIPTS = HERE.parents[1] / "ep-login" / "scripts"   # 형제 스킬 — 스킬 홈에 나란히 깔린다
-if str(EP_LOGIN_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(EP_LOGIN_SCRIPTS))
+for _where in (HERE, EP_LOGIN_SCRIPTS):   # -I 로 돌면 제 폴더도 sys.path 에 없다 — 곁 조각(xplatform)과 형제를 싣는 자리
+    if str(_where) not in sys.path:
+        sys.path.insert(0, str(_where))
 import ep_command  # noqa: E402
 import ep_session  # noqa: E402
 from data_root import data_home  # noqa: E402
 from ep_command import EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_STALE, EXIT_TOOL, Stop  # noqa: E402
 from ep_session import AppError, SessionExpired, SessionMissing  # noqa: E402,F401 — finish 와 자동화 코드가 mes 에서 찾는 이름
+import ledger_cli  # noqa: E402
+import mes_book  # noqa: E402
+from day_ledger import BadLedger, Busy  # noqa: E402,F401 — finish 가 mes 에서 찾는 이름
+from mes_tree import BadMarks  # noqa: E402,F401
+import xplatform  # noqa: E402
+from xplatform import BadTable, calls_of, decoded, find_call, ok, parameters, parse_answer, request_tables  # noqa: E402,F401 — 검사 · 자동화 코드가 mes 에서 찾는 이름
 
 MES = "http://pn.poscochemical.com"
 SSO_DOMAIN = urllib.parse.urlsplit(ep_session.SSO_PAGES).hostname   # 토큰을 낸 SSO 의 호스트 — MES 사용자 확인이 받는다
@@ -51,107 +58,22 @@ SERVICE_URL = MES + "/xplatform.mvc?ServiceName="
 LOGIN_SERVICE = "cm000000000-service&sso=1"
 MENU_SERVICE = "cm000000000-service&userMenu=1"
 HISTORY_SERVICE = "m61history-service&saveConn=1"
-SESSION_PARAMS = ("MEPN", "JSESSIONID", "__smVisitorID", "HttpOnly")   # 실행기가 본문 앞에 싣는 쿠키 칸 — 녹화본에서 안 남긴다
+SESSION_COOKIES = ("MEPN", "JSESSIONID")                 # 실행기가 본문 앞에 비워 싣는 세션 칸
+SESSION_PARAMS = (*SESSION_COOKIES, "__smVisitorID", "HttpOnly")   # 실행기가 본문 앞에 싣는 쿠키 칸 — 녹화본에서 안 남긴다
 LAUNCHER_UA = "XPLATFORM/9.2 Runtmie (compatible; Mozilla/4.0; MSIE7.0; System=Win64)"   # 실행기의 것 그대로(철자도)
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Trident/7.0; rv:11.0) like Gecko"
 TIMEOUT = 60
 XML_TYPE = "text/xml; charset=UTF-8"   # 서비스 요청 본문의 꼴 — 실행기가 보내는 그대로
 STATE_DIR = ".refractory-mes"                       # 홈 아래 — MES 쿠키 · 사용자 · 메뉴를 남긴다
 MENU_FILE = "menu.json"
-ROW_TYPES = ("insert", "update", "delete")          # 보내는 표의 줄 상태 — 실행기가 짓는 낱말 그대로
 EXITS = {EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION, EXIT_STALE}
 
 
-# ── 요청 · 응답의 꼴 ─────────────────────────────────────────────────────
-def columns_of(table: dict) -> list:
-    """보내는 표의 열 ``[{id, type, size}]`` — ``columns`` 를 주면 그 차례(이름만 준 열은 STRING · 256), 아니면 줄에 나온 차례(``_type`` ·
-    ``_org`` 는 뺀다)."""
-    given = table.get("columns") or []
-    if not given:
-        for row in table.get("rows", []):
-            given += [k for k in row if not k.startswith("_") and k not in given]
-    return [{"type": "STRING", "size": 256, **(c if isinstance(c, dict) else {"id": c})} for c in given]
-
-
-def dataset_xml(name: str, table: dict) -> str:
-    """보내는 표 하나 → ``<Dataset>`` — 줄의 ``_type`` 이 줄 상태, 고친 줄의 ``_org`` 가 고치기 전 값(``<OrgRow>``)이다."""
-    columns = columns_of(table)
-    head = "".join(f'<Column id={quoteattr(c["id"])} type={quoteattr(c["type"])} size={quoteattr(str(c["size"]))}/>' for c in columns)
-    cols = [c["id"] for c in columns]
-    rows = []
-    for row in table.get("rows", []):
-        kind = row.get("_type", "")
-        if kind and kind not in ROW_TYPES:
-            raise Stop(EXIT_ARGS, "args", f"{name} 의 줄 상태 {kind!r} — {' · '.join(ROW_TYPES)} 가운데 하나다")
-        cells = "".join(f"<Col id={quoteattr(c)}>{escape(str(row[c]))}</Col>" for c in cols if c in row and row[c] is not None)
-        org = row.get("_org")
-        if org:
-            cells += "<OrgRow>" + "".join(f"<Col id={quoteattr(c)}>{escape(str(org[c]))}</Col>" for c in cols if c in org) + "</OrgRow>"
-        rows.append(f"<Row{' type=' + quoteattr(kind) if kind else ''}>{cells}</Row>")
-    return f"<Dataset id={quoteattr(name)}><ColumnInfo>{head}</ColumnInfo><Rows>{''.join(rows)}</Rows></Dataset>"
-
-
 def request_xml(params: dict, tables: dict | None = None) -> str:
-    """요청 본문 — 실행기처럼 세션 칸(비운 MEPN · JSESSIONID)을 앞에 두고 조건을 잇고, 보내는 표를 그 뒤에."""
-    p = {"MEPN": "", "JSESSIONID": ""}
-    p.update(params)
-    body = "".join(f'<Parameter id={quoteattr(k)} type="STRING">{escape(str(v))}</Parameter>' for k, v in p.items())
-    sets = "".join(dataset_xml(n, t) for n, t in (tables or {}).items())
-    return f'<?xml version="1.0" encoding="utf-8"?>\n<Root><Parameters>{body}</Parameters>{sets}</Root>\n'
+    """MES 요청 본문 — 실행기처럼 세션 칸(``SESSION_COOKIES``)을 비워 앞에 싣는다. 꼴은 ``xplatform.request_xml`` 이 든다."""
+    return xplatform.request_xml(params, tables, SESSION_COOKIES)
 
 
-def decoded(raw: bytes) -> str:
-    """응답 글 — UTF-8 로 풀고, 깨진 글자가 나오면 cp949 로 한 번 더."""
-    text = raw.decode("utf-8", "replace")
-    return raw.decode("cp949", "replace") if "�" in text else text
-
-
-def ok(got: dict) -> bool:
-    """서버가 받아들였나 — XPlatform 의 ``ErrorCode`` 는 0 이상이 받아들임 · 음수가 거절이다. 칸이 없거나 수가 아니면 거절로 본다."""
-    try:
-        return int(got["code"]) >= 0
-    except (TypeError, ValueError):
-        return False
-
-
-def _cells(xml: str) -> dict:
-    """``<Col id=…>값</Col>`` 들 → {열: 값} — 값의 엔티티는 푼다."""
-    return {k: html.unescape(v) for k, v in re.findall(r'<Col id="([^"]+)">([^<]*)</Col>', xml)}
-
-
-def parameters(text: str) -> dict:
-    """본문의 ``<Parameter>`` 들 → {이름: 값} — 요청이든 응답이든."""
-    return {k: html.unescape(v) for k, v in re.findall(r'<Parameter id="([^"]+)"[^>]*>([^<]*)</Parameter>', text)}
-
-
-def request_tables(text: str) -> dict:
-    """본문의 표 → ``call --from`` 이 받는 꼴 ``{이름: {"columns": [{id, type, size}], "rows"}}`` — 줄 상태는 ``_type``, 고치기 전 값은
-    ``_org``. 요청이든 응답이든 이 하나로 푼다."""
-    out = {}
-    for name, inner in re.findall(r'<Dataset id="([^"]+)"[^>]*>(.*?)</Dataset>', text, re.S):
-        cols = [dict(re.findall(r'(\w+)="([^"]*)"', c)) for c in re.findall(r"<Column\s+([^>]*)/?>", inner)]
-        rows = []
-        for attrs, r in re.findall(r"<Row(?=[\s>])([^>]*)>(.*?)</Row>", inner, re.S):
-            org = re.search(r"<OrgRow>(.*?)</OrgRow>", r, re.S)
-            row = _cells(re.sub(r"<OrgRow>.*?</OrgRow>", "", r, flags=re.S))
-            kind = re.search(r'type="(\w+)"', attrs)
-            if kind:
-                row["_type"] = kind.group(1)
-            if org:
-                row["_org"] = _cells(org.group(1))
-            rows.append(row)
-        out[name] = {"columns": [{"id": c.get("id"), "type": c.get("type", "STRING"), "size": c.get("size", "256")} for c in cols], "rows": rows}
-    return out
-
-
-def parse_answer(raw: bytes) -> dict:
-    """응답 XML → ``{"code", "message", "params", "datasets": {이름: {"columns": [열 이름], "rows"}}}`` — 줄은 값만 든다."""
-    text = decoded(raw)
-    params = parameters(text)
-    sets = {name: {"columns": [c["id"] for c in t["columns"]],
-                   "rows": [{k: v for k, v in r.items() if not k.startswith("_")} for r in t["rows"]]}
-            for name, t in request_tables(text).items()}
-    return {"code": params.pop("ErrorCode", None), "message": params.pop("ErrorMsg", None), "params": params, "datasets": sets}
 # ── 세션 ────────────────────────────────────────────────────────────────
 class Mes(ep_session.AppSession):
     """MES 세션 하나 — ``read`` · ``write`` 가 요청을 보내고 ``parse_answer`` 꼴로 낸다. 쿠키 통과 다시 서기는 물려받은 ``AppSession`` 이
@@ -237,15 +159,6 @@ class Mes(ep_session.AppSession):
                "RMRK": f"{MODULE} / {menu} / {title}({screen}) / {call_id}", "SERVER_IP": self.user.get("SERVER_IP", "")}
         return self._post(HISTORY_SERVICE, {}, {"GDS_MENU_HISTORY": {"columns": ["EMP_CD", "CONN_TP", "RMRK", "USER_IP", "SERVER_IP"], "rows": [row]}})
 # ── 화면 파일 ────────────────────────────────────────────────────────────
-CALL_START = re.compile(r"gfn_Transaction\s*\(")
-FUNCTION = re.compile(r"function\s+(\w+)\s*\(")
-SERVICE_IN = re.compile(r"ServiceName=([\w-]+?)-service(?:&(\w+)=1)?")
-ASSIGNED_ACTION = re.compile(r"&(\w+)=1")
-ASKS = re.compile(r"gfn_Confirm\w*\s*\(|\bconfirm\s*\(")
-READ_ID = re.compile(r"Isp\w*(Init|Search|Find|Lov|Rel|Now|Qty|Chk)\w*$", re.I)   # 조회 꼴의 호출 이름
-WRITE_ACTION = re.compile(r"save|ins|upd|del|cncl|cancel|cncle|proc|send|cnfm|reg|appl|clos|make|add|repeat", re.I)   # 쓰기 낱말
-
-
 def screen_path(screen: str, folders: dict | None = None) -> str:
     """화면 번호(``m310100120``) · 「WK::m310100120.xfdl」 · 「WK/m310100120」 → 앱 자리 아래 경로. 폴더를 모르면 메뉴 표에서 찾는다."""
     s = screen.replace("::", "/").removesuffix(".xfdl")
@@ -267,108 +180,6 @@ def fetch_screen(path: str) -> str:
         raise AppError(f"MES 에 못 닿았다: {exc}") from exc
 
 
-def _args_of(text: str, start: int) -> tuple[list, int]:
-    """``gfn_Transaction(`` 뒤의 인자 — 괄호 · 따옴표를 따라 가장 바깥 쉼표로 가른다. (인자 글 목록, 닫는 괄호 자리)."""
-    depth, quote, cur, out, i = 0, "", [], [], start
-    while i < len(text):
-        ch = text[i]
-        if quote:
-            cur.append(ch)
-            if ch == "\\":
-                cur.append(text[i + 1]); i += 1
-            elif ch == quote:
-                quote = ""
-        elif ch in "\"'":
-            quote = ch; cur.append(ch)
-        elif ch in "([{":
-            depth += 1; cur.append(ch)
-        elif ch in ")]}":
-            if depth == 0:
-                out.append("".join(cur).strip()); return out, i
-            depth -= 1; cur.append(ch)
-        elif ch == "," and depth == 0:
-            out.append("".join(cur).strip()); cur = []
-        else:
-            cur.append(ch)
-        i += 1
-    return out, i
-
-
-def _strings(expr: str) -> str:
-    """인자 식의 글자 조각만 이어 붙인다 — 변수는 「{이름}」 으로 남긴다."""
-    parts = re.findall(r'"((?:[^"\\]|\\.)*)"|\'((?:[^\'\\]|\\.)*)\'|([A-Za-z_][\w.]*(?:\([^()]*\))?)', expr)
-    return "".join(a or b or ("{" + c + "}" if c and c != "gfn_Trim" else "") for a, b, c in parts)
-
-
-def _pairs(expr: str, sep: str = "=") -> list:
-    """「a=b:U c=d」 꼴 → [(a, b, 꼬리)] — 표 이름 짝."""
-    out = []
-    for item in _strings(expr).split():
-        if sep in item:
-            left, right = item.split(sep, 1)
-            name, _, tail = right.partition(":")
-            out.append((left, name, tail))
-    return out
-
-
-def _conditions(expr: str) -> list:
-    """조건 식 → [{"name", "value"}] — 값은 글자면 그대로, 변수면 「{식}」."""
-    flat = re.sub(r"\s+", " ", expr)
-    out = []
-    for m in re.finditer(r'"\s*([A-Za-z_]\w*)\s*=\s*"\s*\+\s*([^+]+?)(?=\s*\+\s*"|\s*$)|"\s*([A-Za-z_]\w*)=([^" ]*)"?', flat):
-        if m.group(1):
-            out.append({"name": m.group(1), "value": "{" + m.group(2).strip() + "}"})
-        elif m.group(3):
-            out.append({"name": m.group(3), "value": m.group(4)})
-    return out
-
-
-def _is_write(call_id: str, actions: list, sent: list, sent_arg: str, asks: bool) -> bool:
-    """쓰기냐 — 읽기로 보이는 것만 읽기다. 표를 싣거나(변수로 지은 것도) · 확인을 묻거나 · 호출 이름이 조회 꼴이 아니거나 · 동작
-    이름에 쓰기 낱말이 들면 쓰기다. 쓰기를 읽기로 가르면 미리 보기 없이 운영 MES 에 들어가니, 모르면 쓰기 쪽으로 기운다."""
-    if sent or asks or sent_arg.strip() not in ("", '""', "''"):
-        return True
-    return not READ_ID.match(call_id) or any(WRITE_ACTION.search(a) for a in actions)
-
-
-def calls_of(text: str) -> list:
-    """화면 파일의 서버 호출 전부 — 함수 · 호출 이름 · 서비스 · 동작 · 보내는 표 · 받는 표 · 조건 · 읽기냐 쓰기냐(``_is_write``).
-    주석 줄은 뺀다. 서비스 주소를 변수로 지은 호출은 그 함수 안의 「&동작=1」 들을 다 댄다."""
-    calls = []
-    for m in CALL_START.finditer(text):
-        line = text[text.rfind("\n", 0, m.start()) + 1:m.start()]
-        if line.strip().startswith("//"):
-            continue
-        args, _ = _args_of(text, m.end())
-        if len(args) < 5:
-            continue
-        heads = list(FUNCTION.finditer(text, 0, m.start()))
-        fn = heads[-1] if heads else None
-        body = text[fn.start():m.start()] if fn else ""
-        url = _strings(args[1])
-        found = SERVICE_IN.search(url) or SERVICE_IN.search(body)
-        service = found.group(1) if found else ""
-        actions = [found.group(2)] if found and found.group(2) else sorted(set(ASSIGNED_ACTION.findall(body)))
-        sent = _pairs(args[2])
-        call_id = _strings(args[0])
-        calls.append({
-            "function": fn.group(1) if fn else "", "id": call_id, "service": service, "actions": actions,
-            "sends": [{"server": a, "screen": b, "rows": t or "all"} for a, b, t in sent],
-            "gets": [{"screen": a, "server": b} for a, b, _ in _pairs(args[3])],
-            "params": _conditions(args[4]),
-            "kind": "write" if _is_write(call_id, actions, sent, args[2], bool(ASKS.search(body))) else "read",
-        })
-    return calls
-
-
-def find_call(text: str, service: str) -> dict | None:
-    """「서비스&동작」 에 맞는 화면 호출 — 없으면 None."""
-    svc, _, act = service.partition("&")
-    svc, act = svc.removesuffix("-service"), act.removesuffix("=1")
-    for c in calls_of(text):
-        if c["service"] == svc and (not act or act in c["actions"]):
-            return c
-    return None
 # ── 메뉴 ────────────────────────────────────────────────────────────────
 MENU_DAYS = 7          # 받아 둔 메뉴 표를 다시 안 받고 쓰는 날 — 메뉴는 드물게 바뀐다
 MENU_FORMAT = 1
@@ -530,17 +341,6 @@ SENT_KEEP = 200               # 남기는 열쇠 수 — 나중 것부터. 사�
 MORE_OUT, MORE_FILES = "표 전부는 같은 부름에 --out <폴더> 를 더해 CSV 로 받는다", "표 전부는 files 의 CSV 에 있다"   # 표가 잘린 읽기 답의 more
 
 
-def _pairs_arg(items, what: str) -> dict:
-    """「이름=값」 인자들 → dict."""
-    out = {}
-    for item in items or []:
-        name, eq, value = item.partition("=")
-        if not eq or not name:
-            raise Stop(EXIT_ARGS, "args", f"{what} 는 이름=값 꼴이다: {item!r}")
-        out[name] = value
-    return out
-
-
 def _json_file(path: str):
     """JSON 파일 하나 — 못 읽으면 Stop(인자)."""
     try:
@@ -618,9 +418,10 @@ def _request(args) -> tuple:
         service = got["service"] if service == "-" else service
         params.update(got.get("params") or {})
         tables.update(got.get("tables") or {})
-    params.update(_pairs_arg(args.param, "--param"))
-    for name, path in _pairs_arg(args.dataset, "--dataset").items():
+    params.update(ledger_cli.pairs(args.param, "--param"))
+    for name, path in ledger_cli.pairs(args.dataset, "--dataset").items():
         tables[name] = _json_file(path)
+    request_xml(params, tables)      # 표의 꼴(줄 상태)을 세션 · 열쇠 전에 가린다 — 보내는 중에 틀리면 그 열쇠가 「보내는 중」으로 남는다
     return (service if service.endswith("=1") else service + "=1"), params, tables
 
 
@@ -780,11 +581,31 @@ def parser() -> argparse.ArgumentParser:
     for name in ("menu", "flows"):
         sub.choices[name].add_argument("--start", type=int, default=0, help="몇째 줄부터")
         sub.choices[name].add_argument("--most", type=int, default=60, help="몇 줄까지")
+    p = sub.add_parser("tree", help="메뉴 나무(references/MES_MENU.md) — 화면마다 서버 호출의 읽기 · 쓰기와 가름 · 손가락. 화면 파일은 곁간에서")
+    p.add_argument("--refresh", action="store_true", help="곁간의 화면 파일과 받아 둔 메뉴 표를 버리고 다시 받는다(화면 140 장 · 1 분 남짓)")
+    p.add_argument("--out", metavar="파일.md", help="스킬의 메뉴 나무 대신 이 파일에")
+    sub.add_parser("ledgers", help="MES 원장 정의 — 원장 이름 · 화면 · 갈래(snapshot · dated) · 동작")
+    p = sub.add_parser("fetch", help="원장 하나를 채운다 — snapshot 은 오늘의 모습 한 벌, dated 는 --from ~ --to 의 안 받은 날")
+    p.add_argument("ledger")
+    p.add_argument("--from", dest="start", metavar="YYYYMMDD")
+    p.add_argument("--to", dest="end", metavar="YYYYMMDD", help="없으면 --from 하루")
+    p.add_argument("--today", metavar="YYYYMMDD", help=argparse.SUPPRESS)   # 검사가 「오늘」을 세운다
+    p = sub.add_parser("now", help="지금 읽기 — snapshot 원장 하나의 지금 모습을 원장에 안 남기고 낸다")
+    p.add_argument("ledger")
+    p.add_argument("--where", action="append", metavar="열=값", help="받은 줄을 이 PC 에서 거른다 — 여러 번")
+    p.add_argument("--keep", action="store_true", help="오늘의 모습으로 원장에도 남긴다(fetch 와 같다)")
+    p.add_argument("--out", metavar="파일.json|파일.md", help="줄 전부를 파일로")
+    p.add_argument("--start", type=int, default=0, help=argparse.SUPPRESS)
+    p.add_argument("--most", type=int, default=ledger_cli.MOST_ROWS, help="답에 싣는 줄 수")
+    p.add_argument("--today", metavar="YYYYMMDD", help=argparse.SUPPRESS)
+    ledger_cli.add_reading(sub, "mes.py")
     return ap
 
 
-HANDS = {"login": do_login, "menu": do_menu, "screen": do_screen, "call": do_call}
-GUARDS = {"call": _request}   # 세션을 받기 전에 가리는 인자 — 세션이 없어도 인자 오류가 먼저 나온다
+HANDS = {"login": do_login, "menu": do_menu, "screen": do_screen, "call": do_call, "fetch": mes_book.do_fetch, "now": mes_book.do_now,
+         "tree": lambda args, mes: mes_book.do_tree(args, menu_rows(mes, args.refresh), fetch_screen)}
+OFFLINE = {"ledgers": mes_book.do_ledgers, "query": mes_book.do_query, "status": mes_book.do_status, "catalog": mes_book.do_catalog}   # 세션 없이 서는 명령
+GUARDS = {"call": _request}   # 세션을 받기 전에 가리는 인자 — 세션이 없어도 인자 오류(틀린 표 포함)가 먼저 나온다
 # 쓰기도 남은 세션 파일부터 돈다 — 쓰기의 끊김은 보내기 전(``ensure``)에만 올라 다시 돌아도 두 번 안 보낸다. 읽기냐 쓰기냐는 세션을 쥔 뒤에야 안다
 
 
@@ -794,9 +615,11 @@ def main(argv=None) -> int:
     args = parser().parse_args(argv)
     if args.command == "flows":
         return ep_command.finish(lambda app: do_flows(args), "mes", HERE)
+    if args.command in OFFLINE:
+        return ep_command.finish(lambda app: OFFLINE[args.command](args), "mes", HERE, args_errors=("BadLedger", "Busy", "BadMarks"))
     return ep_command.finish(lambda app: ep_command.guarded_session(args, GUARDS, lambda a, f, *held: HANDS[a.command](a, app.Mes(f), *held),
                                                                     (app.SessionExpired, app.SessionMissing), (), local=app.sent_before),
-                             "mes", HERE, stale=ep_command.STALE)
+                             "mes", HERE, stale=ep_command.STALE, args_errors=("BadTable", "BadLedger", "Busy", "BadMarks"))
 
 
 if __name__ == "__main__":

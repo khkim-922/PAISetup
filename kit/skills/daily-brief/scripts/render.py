@@ -23,7 +23,7 @@ from render_base import DATELINE, MAIL_HOLE, MAIL_HREF_ATTR, MAIL_URL, NO_TIME_S
 import records as R  # noqa: E402
 from brief_const import (APPR_OPEN_S, MAIL_OPEN_S, MAIL_PREFIX, CUT_SCREENS, APPR_PREFIX, ASK_KEY, ASK_NO_VSCODE, ASK_OPEN_CEILING_S, ASK_TAKE_S, AWAY_KEY, CAL_PREFIX, DONE_PREFIX, ECM_KEY,  # noqa: E402
                          HAND_KEY, HAND_STALE_S, HHMM, RUN_PREFIX, RUN_TAKE_S, SEOUL_OFFSET, STATE_KEY, TASK_BAD,
-                         TASK_PREFIX, TIMES_KEY, UNQUIET_PREFIX, VIA_EDGE, WEEKDAYS, CLOCK_EVERY_MIN, OPENED,
+                         TASK_PREFIX, TIMES_KEY, UNQUIET_PREFIX, VIA_EDGE, WEEKDAYS, OPENED,
                          MARK_DONE, MARK_LATER, MARK_QUIET, MARK_OPEN, MARK_CLEAR, CARD_DOING, CARD_DONE, CARD_ASKED, CARD_FAILED, CARD_UNSURE,
                          PRESS_DONE, PRESS_SESSION, PRESS_STOPPED, PRESS_NOHAND, PRESS_NOANSWER, PRESS_REFUSED)
 from brief_cards import WAIT_ME, WAIT_THEM, card_head, item_key, item_title  # noqa: E402
@@ -71,7 +71,8 @@ TICK_ASK_OFF = "이 창은 메일 비서의 Edge 밖에서 열려 누르신 것�
 PEOPLE_BAD = "적힌 꼴이 틀려 사람별에 세우지 않았습니다"
 TIMES_OFF = "사람 없는 보고가 걸려 있지 않습니다 — 대화에서 「보고 시각 걸어 줘」 하시면 겁니다"   # 보고 시각이 안 걸린 때 — 창의 스크립트는 「지금은 」을 앞에 붙인다
 # 보고 맞추기의 시각 곁 한 줄 — 보고 시각을 건 것이 곧 그 시각의 스스로 로그인이라 고를 거리가 아니라 사실과 그 값으로 말한다
-TIMES_LOGIN = (" 첫 시각은 그 보고 앞에 한 번, 뒤 시각은 비서 쪽 사내 세션이 끊겨 있을 때만 비서가 스스로 로그인합니다 — 그러면 "
+TIMES_LOGIN = (" 첫 시각은 그 보고 앞에 한 번, 뒤 시각은 비서 쪽 사내 세션이 끊겨 있을 때만 비서가 스스로 로그인합니다 — 평소 Edge 에 "
+               "EP 로그인이 살아 있으면 그 로그인을 빌려 아무것도 안 끊깁니다. 없거나 못 읽는 PC 면 비서의 창이 로그인해 "
                f"{CUT_SCREENS}이 끊겨 거기서는 앱을 새로 못 띄웁니다 — 그 보고가 끝나면 곧 비서가 로그인을 평소 Edge 로 "
                "돌려드립니다.")
 
@@ -482,7 +483,7 @@ def page_values() -> dict[str, object]:
                 ask_key=ASK_KEY, ecm_key=ECM_KEY, run_prefix=RUN_PREFIX, task_prefix=TASK_PREFIX, appr_prefix=APPR_PREFIX, mail_prefix=MAIL_PREFIX,
                 mail_open_ms=(MAIL_OPEN_S + ASK_TAKE_S) * 1000,
                 hand_stale_ms=HAND_STALE_S * 1000, ask_take_ms=ASK_TAKE_S * 1000, run_take_ms=RUN_TAKE_S * 1000,
-                ask_open_ms=(ASK_OPEN_CEILING_S + ASK_TAKE_S) * 1000, appr_open_ms=(APPR_OPEN_S + ASK_TAKE_S) * 1000, clock_every_min=CLOCK_EVERY_MIN,
+                ask_open_ms=(ASK_OPEN_CEILING_S + ASK_TAKE_S) * 1000, appr_open_ms=(APPR_OPEN_S + ASK_TAKE_S) * 1000,
                 mark_done=MARK_DONE, mark_later=MARK_LATER, mark_quiet=MARK_QUIET, mark_open=MARK_OPEN, mark_clear=MARK_CLEAR,
                 put_added=R.ADDED, put_already=R.ALREADY, put_moved=R.MOVED, put_past=R.PAST, put_unsure=R.UNSURE, put_session=R.SESSION,
                 card_doing=CARD_DOING, card_done=CARD_DONE, card_asked=CARD_ASKED, card_failed=CARD_FAILED, card_unsure=CARD_UNSURE,

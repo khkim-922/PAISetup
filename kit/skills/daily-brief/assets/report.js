@@ -12,7 +12,7 @@
   var PREFIX = "$done_prefix", STATE = "$state_key", HAND = "$hand_key", HAND_STALE_MS = Number("$hand_stale_ms"), TAKE_MS = Number("$ask_take_ms");
   var CLOCK = /$hhmm/;                               // 고르신 보고 시각의 꼴 — 거두는 손이 같은 꼴로 다시 거른다
   var UNID = /^$unid_hex$$/;
-  var FRESH_CHECK_MS = 40 * 60 * 1000;               // 비서의 확인(시계 판)이 이만큼 안에 돌았으면 「다음 확인에 받는다」고 말한다(시계 판은 $clock_every_min분마다 돈다)
+  var FRESH_CHECK_MS = 26 * 60 * 60 * 1000;          // 비서의 확인(시계 판)이 이만큼 안에 돌았으면 「다음 확인에 받는다」고 말한다(시계 판은 보고 시각마다 · 로그온할 때 돈다)
   var prefsBox = document.getElementById("prefs");
   // 사이드바 하단 메뉴 — 한 번에 한 칸만 펴고, 편 칸이 사이드바 안에서 보이게 둔다(누름을 안 받는 창에서도 지금 값은 읽는다)
   Array.prototype.forEach.call(document.querySelectorAll(".menu-item"), function (d) {
@@ -337,7 +337,7 @@
       else if (ch === "stale") say("창에서 고르신 뒤에 대화에서 시각을 바꾸셨습니다 — 창에서 고르신 것은 안 걸립니다. " + now);
       else if (ch === "done") say((c.said || "") + " · " + stamp(c.done));
       else if (ch && who === "hand") say("고르신 대로 " + (diffWords(c.base || s.times, c.times) || "그대로") + " 곧 겁니다");
-      else if (ch && who === "clock") say("고르신 대로 " + (diffWords(c.base || s.times, c.times) || "그대로") + " 비서가 다음 확인($clock_every_min분 안팎)에 받아 겁니다. " +
+      else if (ch && who === "clock") say("고르신 대로 " + (diffWords(c.base || s.times, c.times) || "그대로") + " 비서가 다음 확인(다음 보고 시각이나 로그온)에 받아 겁니다. " +
                                "그때까지는 " + s.times.join(" · ") + " 이 걸려 있습니다");
       else if (ch) say("고르신 것은 비서의 확인이 한동안 돌지 않아 아직 안 걸렸습니다 — 확인이 다시 돌 때까지 안 걸리니 대화에서 「보고 예약 걸려 있어?」 " +
                       "하고 물어 주세요. " + now);
@@ -492,7 +492,7 @@
     var LOCKED = { $put_added: true, $put_already: true, $put_past: true, $put_unsure: true, $put_moved: true };
     var SAID = {
       soon: "곧 넣습니다",
-      noHand: "바로 넣는 손이 이 창 곁에 없어 비서의 다음 확인($clock_every_min분 안팎)에 넣습니다 — 그 사이 일정이 바뀌면 넣지 않습니다",
+      noHand: "바로 넣는 손이 이 창 곁에 없어 비서의 다음 확인(다음 보고 시각이나 로그온)에 넣습니다 — 그 사이 일정이 바뀌면 넣지 않습니다",
       nobody: "바로 넣는 손도 비서의 확인도 돌지 않아 아직 못 넣었습니다 — 대화에서 「그 약속 넣어 줘」 하시면 넣습니다"
     };
 
@@ -566,7 +566,7 @@
       var said = "", word = on ? "켭니다" : "끕니다";
       if (!s.times.length) said = "지금은 $times_off";
       else if (waiting && who === "hand") said = "곧 " + word;
-      else if (waiting && who === "clock") said = "비서의 다음 확인($clock_every_min분 안팎)에 " + word + " · 다시 누르시면 취소";
+      else if (waiting && who === "clock") said = "비서의 다음 확인(다음 보고 시각이나 로그온)에 " + word + " · 다시 누르시면 취소";
       else if (waiting) said = "비서의 확인이 한동안 돌지 않아 아직 안 바뀌었습니다 — 대화에서 「" + talk + "」 하시면 바로 바뀝니다";
       else if (ch === "stale") said = "창에서 고르신 뒤에 대화에서 바꾸셨습니다 — 창에서 고르신 것은 안 따릅니다";
       else if (ch === "done") said = (c.said || "") + " · " + stamp(c.done);

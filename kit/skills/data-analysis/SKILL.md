@@ -25,12 +25,13 @@ description: "표 · 숫자를 놓고 SQL 을 짜거나, 처음 보는 표의 �
 안내가 「연결된 data warehouse」에 묻는 자리는 아래 손이 맡는다. 그 손의 스킬이 든 차례를 먼저 따른다.
 
 - SAP 의 손익 · 원가 · 구매 · 재고 · 판매 숫자 — 스킬 bi-matrix-data(계획 · 목표처럼 문서에 든 숫자를 원장에 넣어 견주는 것도 그 스킬)
-- 내화물 MES 의 실적 · 재고 — 스킬 refractory-mes-data
+- 내화물 MES 의 실적 · 재고와 품질관리 검사실적 — 스킬 refractory-mes-data
 - 문서함(ECM)의 엑셀 · 문서 — 스킬 company-ecm 의 `read <열쇠>`
 - 그 밖에 이 PC 에 있는 CSV · 엑셀 — pandas 로 읽는다
 
 ## 우리 자리에서 다르게 하는 것
 
+- **데이터 손이 내는 표지** — 회사 손의 답이 단 표지(안 받은 기간 `missing` · 마감 전 달 · 검사가 아직 붙는 날 `filling` · 섞인 합 `mixed`)는 `validate-data/GUIDE.md` 의 완결성 · 덜 찬 기간 점검을 손이 먼저 잰 것이다. 숫자를 낼 때 그 표지를 답에 함께 싣는다
 - **차이 문턱** — `variance-analysis/GUIDE.md` 의 문턱 표(계획 대비 10% 따위)는 미국 실무의 예시 값이다. 사용자가 댄 문턱이나 사규(스킬
   company-regulation)의 기준이 있으면 그 값을 대고, 없으면 그 표를 쓰되 예시 값이라고 말한다
 - **차트 글꼴** — 한글이 든 matplotlib · seaborn 차트는 글꼴을 한글 글꼴로 정한다(Windows 는 `Malgun Gothic`). 정하지 않으면 한글이

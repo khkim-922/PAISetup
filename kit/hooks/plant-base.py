@@ -6,7 +6,11 @@
 
 도우미는 이 파일을 제 곁에서 경로로 싣는다(이름에 `-` 가 들어 import 문으로는 못 부른다) — 그래서 이 파일은 도우미 곁에 함께 실린다.
 
-내주는 이름: `Stop` · `error` · `any_process_image` · `read_seen_list` · `replace_into`.
+신뢰 열쇠를 심는 도우미 셋은 경로를 디스크의 철자로 견준다(`disk_key` · `disk_roots`) — 윈도는 같은 폴더를 8.3 짧은 이름(`RUNNER~1`)으로도
+긴 이름으로도 부르고, `abspath` · `normpath` 는 짧은 이름을 펴지 않는다. 앱이 제 규칙(글자 그대로)으로 견주는 자리를 흉내 내는 곳은
+일부러 안 쓴다. 검사는 이것을 안 불러 쓰고 제 자를 따로 든다 — 검사가 원본을 불러 쓰면 원본이 틀려도 초록이다.
+
+내주는 이름: `Stop` · `error` · `any_process_image` · `read_seen_list` · `replace_into` · `disk_key` · `disk_roots`.
 """
 
 import contextlib
@@ -16,6 +20,20 @@ import tempfile
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 PID_SLOTS, IMAGE_CHARS = 8192, 32768
+
+
+def disk_key(path):
+    """견주기 · 열쇠용 철자 — 링크와 짧은 이름을 편 절대 경로를 윈도면 소문자 · 역슬래시로."""
+    return os.path.normcase(os.path.realpath(os.fspath(path)))
+
+
+def disk_roots(paths):
+    """같은 자리를 한 번만 — {disk_key: 편 경로}. 받은 차례를 잇는다."""
+    out = {}
+    for p in paths:
+        real = os.path.realpath(os.fspath(p))
+        out.setdefault(disk_key(real), real)
+    return out
 
 
 class Stop(Exception):

@@ -46,7 +46,7 @@ const PROBE_MS = 5000;             // 열린 창 하나가 어느 글인가를 �
 
 const trace = word => { if (process.env.DRAFT_BOARD_TRACE) process.stderr.write(`${new Date().toISOString().slice(11, 19)} ${word}\n`); };
 const fail = (code, message) => { const e = new Error(message); e.code = code; return e; };
-const { devtools, connect } = edgeLine({fail: EXIT.FAIL, noEdge: EXIT.NO_EDGE});
+const { devtools, connect } = edgeLine({fail: EXIT.FAIL, noEdge: EXIT.NO_EDGE, lend: true});
 
 // 탭 하나에 붙어 그 탭의 프레임마다 식을 돌리는 손 — {ev(frameUrlPattern|frameName, expr), frames(), sessionId}
 async function attachPage(cdp, targetId) {
