@@ -253,11 +253,11 @@ def do_lines(args, bim, want: bim_sap.Want) -> dict:
 def _sql_args(args) -> None:
     """sql 의 세션 앞 거름 — 기간 없이 짚은 큰 전표 테이블은 Stop(인자), 표 파일 꼴이 틀리면 Stop, 큰 전표 테이블의 ``--out`` 전부 받기는
     사용자의 확인 창에서 「예」가 아니면 Stop(도구). 다 지나면 None — 세션 · 로그인 전에 돌아 거절할 조회로 사람의 로그인을 흔들지 않는다."""
-    unbounded = bim_sap.unbounded(args.sql)
+    unbounded = bim_sap.unbounded(args.sql, capped=not args.out)
     if unbounded:
-        raise Stop(EXIT_ARGS, "args", f"{' · '.join(unbounded)} 는 해마다 수백만 줄이 쌓이는 전표 테이블인데 SQL 의 WHERE 가 기간 열({' · '.join(bim_sap.PERIOD_COLUMNS)})을"
-                                      " 값과 견주지 않아 보내지 않았다 — 분석계도 여럿이 함께 쓴다. 다음: 사용자에게 무엇을 보려는지와 그 목적에 드는"
-                                      " 기간을 묻고 그 기간으로 WHERE 를 좁혀 다시 부른다")
+        raise Stop(EXIT_ARGS, "args", f"{' · '.join(unbounded)} 는 해마다 수백만 줄이 쌓이는 전표 테이블인데 이 SQL 은 그 테이블을 통째로 훑는다 —"
+                                      " 분석계도 여럿이 함께 쓴다. 다음: 기간 열(BUDAT · GJAHR · RYEAR 따위)이나 전표번호(BELNR = · IN)로 WHERE 를 좁혀"
+                                      " 다시 부른다. 무엇을 보려는지 물음에 범위가 없으면 사용자에게 묻는다")
     if args.out:
         ep_command.refuse_table_kind(args.out)        # 서버에 묻기 전에 — 전부 받은 뒤 쓰는 자리에서 거절하면 그 조회가 헛걸음이다
         big = bim_sap.big_tables(args.sql)

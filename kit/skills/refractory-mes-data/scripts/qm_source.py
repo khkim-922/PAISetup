@@ -35,7 +35,7 @@ COMMON = "m000000000-service"                       # 공통 서비스 — 사�
 DAY_FORMATS = {"yyyymmdd": "%Y%m%d", "yyyy-mm-dd": "%Y-%m-%d"}   # 화면이 날짜 칸에 넣는 꼴 — 원장 정의의 dates.format
 
 
-PACE = ep_session.Pace(GAP_SECONDS, "refractory-qm")   # 이 PC 의 모든 명령이 한 줄 — 서비스 요청 · 화면 파일이 함께 지난다
+PACE = ep_session.Pace(GAP_SECONDS, "refractory-qm")   # 이 PC 의 모든 명령이 품질관리 한 줄 — 서비스 요청 · 화면 파일이 함께 지난다(MES 와는 다른 줄)
 
 
 class QmError(Exception):

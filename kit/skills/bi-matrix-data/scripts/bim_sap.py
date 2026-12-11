@@ -36,6 +36,9 @@ SQL_WORD = re.compile(r"[A-Z_][A-Z0-9_]*")
 SQL_NOISE = re.compile(r"'(?:[^']|'')*'|--[^\n]*|/\*.*?\*/", re.S)    # 글자 값 · 주석 — 테이블 · 열 이름이 아니다
 SQL_TABLE = re.compile(r"\b(?:FROM|JOIN)\s+(?:[A-Z_][A-Z0-9_]*\.)?([A-Z_][A-Z0-9_]*)")       # FROM · JOIN 뒤의 테이블 이름
 SQL_BOUND = re.compile(r"\b(?:[A-Z_][A-Z0-9_]*\.)?(" + "|".join(PERIOD_COLUMNS) + r")\s*(?:[<>]=?|=|\bBETWEEN\b|\bIN\b|\bLIKE\b)")   # 값과 견준 기간 열
+SQL_PICKED = re.compile(r"\b(?:[A-Z_][A-Z0-9_]*\.)?BELNR\s*(?:=|\bIN\b)")      # 전표번호를 짚었다 — 그 전표의 줄만 읽는다
+SQL_CAP = re.compile(r"\bROWNUM\s*(?:<=?|=)|\bFETCH\s+(?:FIRST|NEXT)\b")             # 줄 수 끝을 SQL 이 둔다
+SQL_WHOLE = re.compile(r"\b(?:COUNT|SUM|AVG|MIN|MAX)\s*\(|\bGROUP\s+BY\b|\bORDER\s+BY\b|\bDISTINCT\b")   # 끝까지 다 읽어야 답이 서는 꼴
 COLUMNS = ("BELNR", "GJAHR", "BUZEI", "BUDAT", "BLART", "HKONT", "KOSTL", "SHKZG", "DMBTR", "SGTXT", "ZUONR", "MWSKZ")
 ORDER = "ABS(AMOUNT) DESC, BELNR, GJAHR, BUZEI"     # 금액 큰 차례 — 같은 금액은 전표 · 해 · 줄 차례라 판마다 안 흔들린다
 ROW = (   # 답의 칸 — (답의 이름, SELECT 의 칸)
@@ -127,8 +130,18 @@ def big_tables(sql: str) -> list[str]:
     return [t for t in BIG_TABLES if t in read]
 
 
-def unbounded(sql: str) -> list[str]:
-    """기간 조건 없이 읽는 큰 전표 테이블 — 기간 열(``PERIOD_COLUMNS``)을 값과 견준(=, 부등호, BETWEEN, IN, LIKE) 자리가 하나도 없을 때만
-    낸다. 기간 열이 SELECT · GROUP BY 에만 서거나 ``IS NOT NULL`` 이면 기간 조건이 아니다. 견준 자리가 WHERE 밖(ON)이어도 지나간다 —
-    그 틈은 서버의 줄 · 시한이 받친다."""
-    return [] if SQL_BOUND.search(_code(sql)) else big_tables(sql)
+def unbounded(sql: str, capped: bool = False) -> list[str]:
+    """좁히지 않고 통째로 훑는 큰 전표 테이블 — 아래 셋이 다 없을 때만 낸다(통째로 훑는 SELECT 만 막고, 짚은 조회는 기간이 없어도 보낸다).
+
+    - 기간 열(``PERIOD_COLUMNS``)을 값과 견줬다(=, 부등호, BETWEEN, IN, LIKE) — GROUP BY 에만 서거나 ``IS NOT NULL`` 은 아니다
+    - 전표번호(BELNR)를 = · IN 으로 짚었다
+    - 줄 수 끝이 있고(SQL 의 ROWNUM · FETCH FIRST, 또는 손이 붙이는 끝 — ``capped``) 끝까지 다 읽어야 서는 꼴(집계 · GROUP BY · ORDER BY ·
+      DISTINCT)이 아니다 — 서버가 그 줄 수를 채우면 멈춘다. 건수 · 합계는 끝이 있어도 다 읽는다
+
+    견준 자리가 WHERE 밖(ON)이어도 지나간다 — 그 틈은 서버의 줄 · 시한이 받친다."""
+    code = _code(sql)
+    if SQL_BOUND.search(code) or SQL_PICKED.search(code):
+        return []
+    if (capped or SQL_CAP.search(code)) and not SQL_WHOLE.search(code):
+        return []
+    return big_tables(sql)
