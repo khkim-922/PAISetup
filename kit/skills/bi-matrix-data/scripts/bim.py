@@ -206,12 +206,10 @@ def _before_session(args, *held) -> dict | None:
 
 
 def _too_long(args, span: tuple[str, str, bool]) -> dict | None:
-    """받기 전의 어림(``_fetch_size``)이 길 판이면 받지 않고 어림(estimate · 초)과 다음 걸음을 답한다(``--long`` 이면 안 본다 · 가름과 말은
-    원장 바탕 ``ledger_core.too_long``). 잰 판이 없으면 ``UNPACED_MONTHS`` 달을 넘게 받을 때만 멈춘다. 아니면 None."""
-    if args.long:
-        return None
+    """받기 전의 어림(``_fetch_size``)이 길 판이면 받지 않고 어림(estimate · 초)과 다음 걸음을 답한다(``--long`` 이면 사용자의 확인 창을 지난다 ·
+    가름과 말은 원장 바탕 ``ledger_core.too_long``). 잰 판이 없으면 ``UNPACED_MONTHS`` 달을 넘게 받을 때만 멈춘다. 아니면 None."""
     new, seconds = _fetch_size(args, span)
-    nxt = ledger_core.too_long(f"{new} 칸", seconds, new > UNPACED_MONTHS)
+    nxt = ledger_core.too_long(f"{new} 칸", seconds, new > UNPACED_MONTHS, args.long)
     if nxt is None:
         return None
     return {"ledger": args.ledger, "to_fetch": new, "estimate": None if seconds is None else round(seconds), "next": nxt}
@@ -252,12 +250,25 @@ def do_lines(args, bim, want: bim_sap.Want) -> dict:
                                lambda n: f"금액 큰 차례 {n} 줄까지 실었다 — 나머지는 --center · --text 로 좁히거나 달을 나눠 부른다", ep_command.OUT_BYTES)
 
 
-def do_sql(args, bim) -> dict:
+def _sql_args(args) -> None:
+    """sql 의 세션 앞 거름 — 기간 없이 짚은 큰 전표 테이블은 Stop(인자), 표 파일 꼴이 틀리면 Stop, 큰 전표 테이블의 ``--out`` 전부 받기는
+    사용자의 확인 창에서 「예」가 아니면 Stop(도구). 다 지나면 None — 세션 · 로그인 전에 돌아 거절할 조회로 사람의 로그인을 흔들지 않는다."""
+    unbounded = bim_sap.unbounded(args.sql)
+    if unbounded:
+        raise Stop(EXIT_ARGS, "args", f"{' · '.join(unbounded)} 는 해마다 수백만 줄이 쌓이는 전표 테이블인데 SQL 의 WHERE 가 기간 열({' · '.join(bim_sap.PERIOD_COLUMNS)})을"
+                                      " 값과 견주지 않아 보내지 않았다 — 분석계도 여럿이 함께 쓴다. 다음: 사용자에게 무엇을 보려는지와 그 목적에 드는"
+                                      " 기간을 묻고 그 기간으로 WHERE 를 좁혀 다시 부른다")
+    if args.out:
+        ep_command.refuse_table_kind(args.out)        # 서버에 묻기 전에 — 전부 받은 뒤 쓰는 자리에서 거절하면 그 조회가 헛걸음이다
+        big = bim_sap.big_tables(args.sql)
+        if big and ledger_core.big_fetch(f"분석계 {' · '.join(big)} 의 SELECT 결과 전부를 파일로 — 줄 수 끝({SQL_CAP} 줄) 없이 받는다", True) is not None:
+            raise Stop(EXIT_TOOL, "tool", ledger_core.REFUSED)
+
+
+def do_sql(args, bim, _checked=None) -> dict:
     """SELECT 하나를 연결 하나(기본은 SAP 테이블이 읽히는 「MES분석시스템」)로 서버에 보낸다 — 보고서 · 원장에 없는 테이블의 건수 · 합계를
     묻는 자리다. ``--out`` 이 없으면 ``SQL_CAP`` 줄까지만 받아 답 크기에 맞춰 싣고, 있으면 전부 받아 표 파일로 쓴다. 늘 ``SELECT * FROM (…)`` 로 감싸
     보내 SELECT 가 아닌 글은 서버가 문법으로 거절한다. 서버가 거절하면 그 말이 도구 오류로 온다."""
-    if args.out:
-        ep_command.refuse_table_kind(args.out)        # 서버에 묻기 전에 — 전부 받은 뒤 쓰는 자리에서 거절하면 그 조회가 헛걸음이다
     sql = args.sql.strip().rstrip(";")
     capped = not args.out
     try:
@@ -424,7 +435,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="since", required=True, metavar="YYYY-MM")
     p.add_argument("--to", dest="until", required=True, metavar="YYYY-MM")
     p.add_argument("--check", action="store_true", help="확정된 달도 서버와 견준다 — 달마다 same(그대로) · changed(바뀌어 다시 받음 · rows_before) · got(새로 받음). 원장 숫자가 이상할 때 그 원장 · 그 달만 부른다")
-    p.add_argument("--long", action="store_true", help=f"받는 어림이 {ledger_core.LONG_SECONDS} 초를 넘어도 받는다 — 배경으로 띄웠거나 셸 시한을 그만큼 길게 줬을 때")
+    p.add_argument("--long", action="store_true", help=f"받는 어림이 {ledger_core.LONG_SECONDS} 초를 넘어도 받는다 — 배경으로 띄웠거나 셸 시한을 그만큼 길게 줬을 때. 큰 받기는 사용자의 확인 창을 지난다")
     p = sub.add_parser("lines", help="원장 숫자에서 SAP 전표 줄로 내려간다 — 계정 · 코스트센터 · 달로 고른 줄(금액 큰 차례)과 다 더한 합")
     p.add_argument("--account", action="append", metavar="계정", help="계정 코드 — 원장 열의 값(「52216105 : …」)을 그대로 줘도 된다 · 여러 번")
     p.add_argument("--center", action="append", metavar="코스트센터", help="코스트센터 코드(「AA0200 : …」도) · 여러 번")
@@ -440,7 +451,7 @@ def parser() -> argparse.ArgumentParser:
                                f" ALL_TABLES(OWNER='CSAP' 말고도 CMEIS 따위)로 본다")
     p.add_argument("--conn", default=bim_sap.SAP_CONN, metavar="연결",
                    help="연결 코드 — 기본은 SAP 테이블이 읽히는 「MES분석시스템」 · 다른 연결은 report 의 datasets[].connection")
-    p.add_argument("--out", metavar="파일.json|파일.md", help=f"결과 전부를 파일로(없으면 서버에서 {SQL_CAP} 줄까지) — .csv 는 DRM 이 감싸 안 받는다")
+    p.add_argument("--out", metavar="파일.json|파일.md", help=f"결과 전부를 파일로(없으면 서버에서 {SQL_CAP} 줄까지) — .csv 는 DRM 이 감싸 안 받는다. 전표 테이블이면 사용자의 화면에 확인 창이 뜬다")
     p = sub.add_parser("status", help="받아 둔 원장 · 달 — 서버에 안 간다")
     p.add_argument("ledger", nargs="?", help="원장 이름 — 없으면 전부")
     p = sub.add_parser("catalog", help="받아 둔 원장에서 원장 목록(references/LEDGERS.md)을 짓는다 — 서버에 안 간다")
@@ -459,7 +470,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 SERVER = {"reports": do_reports, "report": do_report, "fetch": do_fetch, "lines": do_lines, "sql": do_sql}
-GUARDS = {"fetch": _fetch_args, "lines": _want}                   # 세션을 받기 전에 가리는 인자 — 세션이 없어도 인자 오류가 먼저 나온다 · 그 답을 손이 받는다
+GUARDS = {"fetch": _fetch_args, "lines": _want, "sql": _sql_args}                   # 세션을 받기 전에 가리는 인자 — 세션이 없어도 인자 오류가 먼저 나온다 · 그 답을 손이 받는다
 LOCAL = {"status": do_status, "query": do_query, "catalog": do_catalog, "load": do_load}
 
 

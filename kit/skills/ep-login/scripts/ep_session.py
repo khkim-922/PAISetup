@@ -51,6 +51,7 @@ import contextlib
 import dataclasses
 import html
 import http.cookiejar
+import importlib.util
 import io
 import json
 import os
@@ -272,21 +273,105 @@ def slow(exc: BaseException) -> bool:
     return bool(getattr(exc, "slow", False))
 
 
-class Pace:
-    """한 서버에 보내는 요청 사이의 간격 — 앞 요청의 답이 온 뒤 ``gap`` 초가 지나야 다음을 보낸다(``with pace:`` 로 요청을 감싼다). 여럿이 함께
-    쓰는 운영 서버에 한 명령이 읽기를 잇달아 쏟지 않게 한다. 간격은 답에서 잰다 — 보낸 때에서 재면 서버가 느려 답이 늦을수록 간격이 사라진다.
-    한 프로세스 안의 간격이다 — 같은 PC 에서 여러 명령을 함께 띄우면 그 수만큼 겹친다."""
+def _data_home():
+    """곁의 ``data_root.data_home`` — 이 파일을 경로로 실은 쪽(검사)은 이 폴더가 ``sys.path`` 에 없어 곁에서 바로 싣는다."""
+    spec = importlib.util.spec_from_file_location("data_root", pathlib.Path(__file__).resolve().with_name("data_root.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.data_home
 
-    def __init__(self, gap: float):
-        self.gap, self.last = gap, None
+
+PACE_WAIT_SECONDS = 300    # 다른 명령의 요청 하나가 이만큼 끝나지 않으면 기다리지 않고 ``ServerBusy`` — 답이 분 단위로 도는 요청도 있다
+PACE_POLL_SECONDS = 0.2     # 줄이 비었나 다시 보는 사이
+PACE_REST = 0.5             # 앞 답에 걸린 초의 이 배만큼 쉰다 — 서버가 느려질수록 물러선다
+PACE_REST_MOST = 30.0       # 그 쉼의 끝 — 시한에 걸린 요청 하나가 그 PC 의 줄 전부를 멈추지 않게
+
+
+class ServerBusy(AppError):
+    """같은 PC 의 다른 명령(다른 에이전트 · 배경 받기)이 그 서버에 요청 하나를 오래 보내는 중이다 — 서버에 아무것도 안 보냈다. 말에 다음 걸음이
+    든다(``ep_command`` 가 도구 고장의 걸음을 덧붙이지 않는다)."""
+
+
+class Pace:
+    """한 서버에 보내는 요청의 줄 — 이 PC 의 모든 명령 · 에이전트가 서버 이름(``name``)마다 한 줄을 지난다(``with pace:`` 로 요청을 감싼다).
+    여럿이 함께 쓰는 운영 서버에 에이전트 여럿이 동시에 요청을 쏟아 서버를 멈출 뻔한 일이 났다 — 프로세스 안의 간격은 띄운 명령 수만큼 겹친다.
+
+    - 한 번에 하나 — 줄은 OS 파일 잠금이라 요청 하나가 답을 받기까지 같은 서버에 다른 요청이 안 나간다. 명령이 죽으면 OS 가 푼다
+    - 쉬는 사이 — 앞 요청의 답이 온 뒤 ``gap`` 초와 앞 답에 걸린 초의 ``rest`` 배(``PACE_REST_MOST`` 까지) 가운데 긴 쪽이 지나야 다음을 보낸다.
+      서버가 느려질수록 스스로 물러선다. 간격은 답에서 잰다 — 보낸 때에서 재면 답이 늦을수록 간격이 사라진다. 쉼은 줄을 놓은 채 쉰다 — 쥔 채
+      쉬면 쉰 명령이 곧장 다시 쥐어, 기다리던 다른 명령이 끝날 때까지 못 들어간다
+    - 기다림의 끝 — 다른 명령의 요청 하나가 ``PACE_WAIT_SECONDS`` 넘게 줄을 쥐면 보내지 않고 ``ServerBusy`` — 줄을 번갈아 쥐는 동안은 기다린다
+
+    줄의 기록(앞 답이 온 때 · 걸린 초)은 잠금 파일이 든다 — 자리는 데이터 뿌리 아래 ``server-pace``(``folder`` 로 바꾼다 — 검사의 자리)."""
+
+    def __init__(self, gap: float, name: str, rest: float = PACE_REST, folder: pathlib.Path | None = None, wait: float = PACE_WAIT_SECONDS):
+        self.gap, self.name, self.rest, self.folder, self.wait = gap, name, rest, folder, wait
+        self.file, self.began = None, 0.0
+
+    def path(self) -> pathlib.Path:
+        """이 서버 줄의 잠금 파일."""
+        folder = self.folder or _data_home()("server-pace", pathlib.Path.home() / ".server-pace")
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder / f"{self.name}.lock"
+
+    def _take(self):
+        """잠금 파일의 첫 바이트를 쥔다 — 쥐면 그 파일, 다른 명령이 쥐었으면 None."""
+        f = open(self.path(), "a+b")
+        try:
+            f.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            f.close()
+            return None
+        return f
+
+    def _record(self) -> tuple[float, float]:
+        """앞 요청의 (답이 온 때 · 걸린 초) — 첫 바이트(잠금 자리) 뒤에 든다. 없거나 못 읽으면 (0, 0)."""
+        self.file.seek(1)
+        try:
+            ended, took = self.file.read().decode("ascii").split()
+            return float(ended), float(took)
+        except (ValueError, UnicodeDecodeError):
+            return 0.0, 0.0
 
     def __enter__(self):
-        if self.last is not None:
-            time.sleep(max(0.0, self.last + self.gap - time.monotonic()))
+        held_since = None                                # 남이 줄을 쥔 채 이어진 때 — 줄이 한 번이라도 비면 다시 잰다
+        while True:
+            f = self._take()
+            if f is None:
+                held_since = held_since or time.monotonic()
+                if time.monotonic() - held_since > self.wait:
+                    raise ServerBusy(f"이 PC 의 다른 명령이 {self.name} 서버에 요청 하나를 {self.wait:.0f} 초 넘게 보내는 중이라 보내지 않았다. 다음:"
+                                     " 그 받기가 끝난 뒤 같은 명령을 한 번 다시 부른다 — 에이전트 여럿이 같은 서버를 함께 받지 않는다")
+                time.sleep(PACE_POLL_SECONDS)
+                continue
+            held_since = None
+            self.file = f
+            ended, took = self._record()
+            due = ended + max(self.gap, min(took * self.rest, PACE_REST_MOST))   # 벽시계 — 프로세스끼리 견준다
+            if time.time() >= due:
+                break
+            self.file = None
+            f.close()                                    # 줄을 놓고 쉰다 — 쉬는 동안 다른 명령도 제 차례를 노린다
+            time.sleep(max(0.0, min(due - time.time(), PACE_POLL_SECONDS)))
+        self.began = time.time()
         return self
 
     def __exit__(self, *exc) -> None:
-        self.last = time.monotonic()
+        now = time.time()
+        try:
+            self.file.seek(1)
+            self.file.truncate()
+            self.file.write(f"{now:.3f} {now - self.began:.3f}".encode("ascii"))
+            self.file.flush()
+        finally:
+            self.file.close()                            # 닫으면 잠금이 풀린다
+            self.file = None
 
 
 FORM_TYPE = "application/x-www-form-urlencoded"   # ``AppSession.request`` 가 본문에 다는 기본 꼴 — 화면의 폼 보내기

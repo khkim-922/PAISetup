@@ -41,6 +41,8 @@ CLIENT_UA = "MatrixCore3.0 WinHTTP"                   # 클라이언트(DataSour
 TIMEOUT = 60
 QUERY_TIMEOUT = 900                                   # 보고서 SELECT 는 서버에서 분 단위로 돌 수 있다
 STATE_DIR = ".bi-matrix"                              # 홈 아래 — 쿠키 · 사용자 번호
+GAP_SECONDS = 2.0                                     # 요청 사이의 가장 짧은 간격 — 분석계도 여럿이 함께 쓴다
+PACE = ep_session.Pace(GAP_SECONDS, "bi-matrix")      # 이 PC 의 모든 명령이 한 줄 — 보고서 받기 · SELECT 가 함께 지난다
 
 
 def answered(raw: bytes) -> bool:
@@ -81,9 +83,14 @@ class Bim(ep_session.AppSession):
         user = USER_CODE.search(page)
         return user.group(1) if user else ""
 
+    def _paced(self, url: str, body: bytes | None, timeout: float) -> bytes:
+        """클라이언트 UA 의 요청 하나 — 서버의 줄(``PACE``)을 지난다. HTTP 오류 · 못 닿음은 ``AppError``."""
+        with PACE:
+            return self.request(CLIENT_UA, self.jar, url, body, timeout=timeout, where="BI-Matrix")
+
     def download(self, report_code: str) -> bytes:
         """보고서 파일 — 서버가 거절하면 ``AppError``."""
-        raw = self.again(lambda: self.request(CLIENT_UA, self.jar, DOWNLOAD_URL + urllib.parse.quote(report_code), timeout=TIMEOUT, where="BI-Matrix"), answered)
+        raw = self.again(lambda: self._paced(DOWNLOAD_URL + urllib.parse.quote(report_code), None, TIMEOUT), answered)
         why = bim_wire.refusal(raw)
         if why is not None:
             raise AppError(f"보고서 {report_code} 를 못 받았다 — {why[:200]}")
@@ -91,8 +98,7 @@ class Bim(ep_session.AppSession):
 
     def select(self, conn: str, sql: str) -> dict:
         """SELECT 하나 — ``bim_wire.parse_table`` 꼴. 서버가 SQL 을 거절하면 ``AppError``(그 말을 붙여)."""
-        raw = self.again(lambda: self.request(CLIENT_UA, self.jar, QUERY_URL, bim_wire.query_body(conn, sql, self.user), timeout=QUERY_TIMEOUT,
-                                             where="BI-Matrix"), answered)
+        raw = self.again(lambda: self._paced(QUERY_URL, bim_wire.query_body(conn, sql, self.user), QUERY_TIMEOUT), answered)
         try:
             return bim_wire.parse_table(raw)
         except bim_wire.Refused as exc:

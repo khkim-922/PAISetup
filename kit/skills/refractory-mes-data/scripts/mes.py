@@ -58,7 +58,7 @@ SESSION_COOKIES = ("MEPN", "JSESSIONID")                 # 실행기가 본문 �
 LAUNCHER_UA = "XPLATFORM/9.2 Runtmie (compatible; Mozilla/4.0; MSIE7.0; System=Win64)"   # 실행기의 것 그대로(철자도)
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Trident/7.0; rv:11.0) like Gecko"
 TIMEOUT = 60
-GAP_SECONDS = 2.0      # 서비스 요청 사이의 간격 — 운영 MES 를 여럿이 함께 쓴다. 한 프로세스의 모든 Mes 가 한 간격(PACE)을 지난다
+GAP_SECONDS = 2.0      # 요청 사이의 가장 짧은 간격 — 운영 MES 를 여럿이 함께 쓴다. 이 PC 의 모든 명령이 한 줄(PACE)을 지난다
 XML_TYPE = "text/xml; charset=UTF-8"   # 서비스 요청 본문의 꼴 — 실행기가 보내는 그대로
 STATE_DIR = ".refractory-mes"                       # 홈 아래 — MES 쿠키 · 사용자 · 메뉴를 남긴다
 MENU_FILE = "menu.json"
@@ -70,7 +70,7 @@ def request_xml(params: dict, tables: dict | None = None) -> str:
     return xplatform.request_xml(params, tables, SESSION_COOKIES)
 
 
-PACE = ep_session.Pace(GAP_SECONDS)
+PACE = ep_session.Pace(GAP_SECONDS, "refractory-mes")   # 서비스 요청 · 화면 파일이 함께 지난다
 
 
 # ── 세션 ────────────────────────────────────────────────────────────────
@@ -173,9 +173,10 @@ def screen_path(screen: str, folders: dict | None = None) -> str:
 
 
 def fetch_screen(path: str) -> str:
-    """화면 파일 한 장 — 로그인 없이 받는다."""
+    """화면 파일 한 장 — 로그인 없이 받되 서비스 요청과 같은 줄(``PACE``)을 지난다."""
     try:
-        return decoded(Mes.agent_opener(LAUNCHER_UA, http.cookiejar.CookieJar()).open(MES + APP_PATH + path, timeout=TIMEOUT).read())
+        with PACE:
+            return decoded(Mes.agent_opener(LAUNCHER_UA, http.cookiejar.CookieJar()).open(MES + APP_PATH + path, timeout=TIMEOUT).read())
     except urllib.error.HTTPError as exc:
         raise Stop(EXIT_ARGS, "args", f"화면 파일이 없다({path} · {exc.code}) — menu 의 file 칸을 본다", stepped=True) from exc
     except (urllib.error.URLError, OSError) as exc:
@@ -454,13 +455,13 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("ledger")
     p.add_argument("--from", dest="start", metavar="YYYYMMDD")
     p.add_argument("--to", dest="end", metavar="YYYYMMDD", help="없으면 --from 하루")
-    p.add_argument("--long", action="store_true", help=f"읽기가 {mes_book.MAX_READS} 번 · 날이 {mes_book.MAX_DAYS} 날을 넘어도 받는다 — 사람이 받자고 했을 때")
+    p.add_argument("--long", action="store_true", help=f"읽기가 {mes_book.MAX_READS} 번 · 날이 {mes_book.MAX_DAYS} 날을 넘는 받기를 보낼지 사용자의 화면에 확인 창을 띄워 묻는다 — 사람이 받자고 했을 때")
     p.add_argument("--today", metavar="YYYYMMDD", help=argparse.SUPPRESS)   # 검사가 「오늘」을 세운다
     p = sub.add_parser("now", help="지금 읽기 — snapshot 원장 하나의 지금 모습을 원장에 안 남기고 낸다")
     p.add_argument("ledger")
     p.add_argument("--where", action="append", metavar="열=값", help="받은 줄을 이 PC 에서 거른다 — 여러 번")
     p.add_argument("--keep", action="store_true", help="오늘의 모습으로 원장에도 남긴다(fetch 와 같다)")
-    p.add_argument("--long", action="store_true", help=f"읽기가 {mes_book.MAX_READS} 번을 넘어도 받는다 — 사람이 받자고 했을 때")
+    p.add_argument("--long", action="store_true", help=f"읽기가 {mes_book.MAX_READS} 번을 넘는 받기를 보낼지 사용자의 화면에 확인 창을 띄워 묻는다 — 사람이 받자고 했을 때")
     p.add_argument("--out", metavar="파일.json|파일.md", help="줄 전부를 파일로")
     p.add_argument("--start", type=int, default=0, help=argparse.SUPPRESS)
     p.add_argument("--most", type=int, default=ledger_cli.MOST_ROWS, help="답에 싣는 줄 수")

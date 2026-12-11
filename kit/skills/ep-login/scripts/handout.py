@@ -23,9 +23,9 @@ HANDED_OUT = {
                       "word_answer", "Person.label"),
     "ep_session.py": ("AppError", "AppSession", "Pace", "DOMINO_SERVER", "ECM_MAIN_PAGE", "ECM_URL", "NoNode",
                       "NoSession", "NotOpened", "OPENED_IN_ORDINARY", "OPENED_IN_SESSION", "ORDINARY_MISSING", "ORDINARY_STOOD", "OUT_BYTES", "PLAIN_UA", "Redirected", "Refusals", "SSO_FIELDS", "SSO_HANDOVER", "SSO_PAGES", "SessionExpired",
-                      "SessionMissing", "TimedOut", "URI_COMPONENT_SAFE", "app_answer", "charset_of", "known_file", "load_jar", "open_for_person", "opener", "ordinary_login", "run_hand", "session_first", "session_path", "body_text", "squash", "sso_fields", "timed_out"),
+                      "ServerBusy", "SessionMissing", "TimedOut", "URI_COMPONENT_SAFE", "app_answer", "charset_of", "known_file", "load_jar", "open_for_person", "opener", "ordinary_login", "run_hand", "session_first", "session_path", "body_text", "squash", "sso_fields", "timed_out"),
     "data_root.py": ("data_home",),
-    "ledger_core.py": ("ABOUT", "BadLedger", "Busy", "LONG_SECONDS", "NAME", "Period", "asked_period", "columns", "coverage", "held_back", "hold", "named", "query", "quoted", "read_only", "spoken_seconds", "too_long", "UNIT_SECONDS"),
+    "ledger_core.py": ("ABOUT", "BadLedger", "Busy", "LONG_SECONDS", "NAME", "Period", "asked_period", "big_fetch", "columns", "coverage", "held_back", "hold", "named", "query", "quoted", "read_only", "spoken_seconds", "too_long", "UNIT_SECONDS"),
     "edge_cdp.js": ("edgeLine", "framesOf", "sleep", "waitFor"),
     "places.json": ("edge_port", "session_file"),
 }
