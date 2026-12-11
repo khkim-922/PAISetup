@@ -33,12 +33,12 @@ def cmd_register(args) -> int:
         print(f"[예약 — 걸지 않았다: {exc}. 다음: {C.NEXT_HAND_MISSING}]")
         return EXIT_STOPPED
     path = st.scan_dir(make=True) / C.TASK_XML_FILE
-    TB.write_xml(path, T.task_xml(every=args.every, full_every=args.full_every, hand=hand, scan_py=C.SCAN_PY))
+    TB.write_xml(path, T.task_xml(every=args.every, hand=hand, scan_py=C.SCAN_PY))
     done = TB.ask(TB.register_command(T.TASK_NAME, path))
     if done.code != 0:
         print(f"[예약 — 작업 스케줄러가 거절했다: {(done.out + done.err).strip()[-400:]}]")
         return EXIT_STOPPED
-    print(f"[예약 — {T.TASK_NAME} 을 걸었다: {args.every}분마다 새 메일 · 메일함 전체는 {args.full_every}분마다. {STOPS_ON_LOST}]")
+    print(f"[예약 — {T.TASK_NAME} 을 걸었다: {args.every}분마다 메일함의 바뀐 상자와 최근 메일. {STOPS_ON_LOST}]")
     return EXIT_OK
 
 

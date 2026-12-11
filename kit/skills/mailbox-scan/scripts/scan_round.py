@@ -4,8 +4,8 @@
 
 판 하나만 돈다 — 잠금을 못 쥐면 그 판은 건너뛴다. `--wait 초` 를 주면 앞 판의 잠금이 풀리기를 그 초 안에서 기다렸다 돌고, 시한이 지나면 건너뛴다.
 
-판 하기는 지금 모습이 없거나 전체 주기(`--full-every` · 없으면 앞 판이 받아 적어 둔 것)가 지났으면 메일함 전체(상자마다 메일 머리 · 폴더 목록 · 규칙)를 다시 보고 지난 모습과 견주고,
-그 사이에는 「이 시각 뒤」 새 메일만 더한다. 손의 읽는 명령만 부른다 — 메일함 · 본문 · 모델에 안 닿는다. 왜 이 꼴인가는
+판 하기는 상자마다 머리(통 수 · 맨 위 메일)를 받고, 머리가 지난 모습과 같은 상자는 최근 메일(`RECENT_DAYS`)만 다시 읽어 옛 메일은 지난 모습에서
+싣고, 머리가 다른 상자 · 지난 모습이 없는 상자 · `--full` 은 끝까지 읽어, 메일함 한 모습을 지난 모습과 견준다. 손의 읽는 명령만 부른다 — 메일함 · 본문 · 모델에 안 닿는다. 왜 이 꼴인가는
 `references/DESIGN.md` 가 든다.
 """
 
@@ -30,7 +30,7 @@ import scan_words as SW
 import session_login as SL
 
 EXIT_OK, EXIT_STOPPED = 0, 1
-FULL, NEW = C.MODE_FULL, C.MODE_NEW
+FULL = C.MODE_FULL
 DONE, PARTIAL, SESSION, BUSY = C.RUN_DONE, C.RUN_PARTIAL, C.RUN_SESSION, C.RUN_BUSY
 HAND_MISSING, HAND_ERROR, SHAPE, SWAP = C.RUN_HAND_MISSING, C.RUN_HAND_ERROR, C.RUN_SHAPE, C.RUN_SWAP
 UNREAD = C.RUN_UNREAD
@@ -111,7 +111,6 @@ def cmd_run(args) -> int:
 def play(args, folder: pathlib.Path, at: datetime, lock: st.Lock, cleared: dict[str, Any] | None, waited_s: int) -> int:
     """판 하나를 엮는다 — 지금 모습 · 손을 갖추고, 세션을 기다리는 주기면 판 없이 맺고, 아니면 판을 하고 맺는다. 종료 값을 낸다."""
     state, notes = ready_state(folder, cleared, waited_s)
-    note_full_every(state, args)
     try:
         hand = H.find_hand(args.hand)
     except H.HandMissing as exc:
@@ -190,33 +189,12 @@ def session_back(state: dict[str, Any], hand: pathlib.Path | None, at: datetime,
 
 # ── 판 하기 ─────────────────────────────────────────────────────────────────────
 
-def note_full_every(state: dict[str, Any], args) -> None:
-    """준 전체 주기(`--full-every`)를 지금 모습에 적는다 — 주기를 안 준 판(정한 시각의 시계가 청한 판 · 대화의 판)이 사람이 한 번 준 주기를
-    읽는다(`full_every_of`). 안 줬으면 아무것도 안 한다."""
-    if args.full_every is not None:
-        state["full_every"] = args.full_every
-
-
-def full_every_of(state: dict[str, Any], args) -> int:
-    """이 판의 전체 주기(분) — 준 것(`--full-every`), 없으면 앞 판이 마지막으로 받아 적은 것(`note_full_every`), 그것도 없으면 기본."""
-    noted = state.get("full_every")
-    return args.full_every or (noted if isinstance(noted, int) and 0 < noted < C.PENDING_MAX_MIN else C.FULL_EVERY_MIN)
-
-
-def wants_full(state: dict[str, Any], at: datetime, args) -> bool:
-    """이 판이 메일함 전체를 봐야 하나 — `--full` · 지금 모습이 없다 · 전체 판을 해 본 적이 없다 · 전체 주기(`full_every_of`)가 지났다(`--new` 가
-    아니면)."""
-    last_full_try = tm.parse(state.get("last_full_try"))
-    return (args.full or state.get("picture") is None or last_full_try is None
-            or (not args.new and at - last_full_try >= timedelta(minutes=full_every_of(state, args))))
-
-
 def sweep(run: Run, state: dict[str, Any], folder: pathlib.Path, at: datetime, args) -> Ended:
-    """판을 골라(전체 · 새 메일) 돌리고 손을 거둔 뒤, 손이 멈춘 까닭을 끝 낱말로 바꾼다. 다 봤으면 세션 기다림을 걷고 본 때를 적는다."""
-    mode = FULL if wants_full(state, at, args) else NEW
+    """판을 돌리고 손을 거둔 뒤, 손이 멈춘 까닭을 끝 낱말로 바꾼다. 다 봤으면 세션 기다림을 걷고 본 때를 적는다."""
+    mode = FULL
     try:
         try:
-            outcome, events, info = run_full(run, state, folder, at) if mode == FULL else run_new(run, state, at)
+            outcome, events, info = run_full(run, state, folder, at, args.full)
         finally:
             run.close()                  # 판을 맺기 전에 손을 거둔다
     except SessionLost as exc:
@@ -227,12 +205,12 @@ def sweep(run: Run, state: dict[str, Any], folder: pathlib.Path, at: datetime, a
     except HA.ShapeError as exc:
         return Ended(mode, SHAPE, info={"note": str(exc)})
     settle(state, outcome, at)
-    return Ended(mode, outcome, events, {**info, **identity_info(state, run.hand_path, at, mode == FULL)})
+    return Ended(mode, outcome, events, {**info, **identity_info(state, run.hand_path, at)})
 
 
-def identity_info(state: dict[str, Any], hand: pathlib.Path, at: datetime, full: bool) -> dict[str, Any]:
+def identity_info(state: dict[str, Any], hand: pathlib.Path, at: datetime) -> dict[str, Any]:
     """손이 답한 판의 끝에 보낸 분 신원을 붙인다(`scan_identity.attach`) — 판 값의 이름을 판 기록의 칸으로 옮긴다. 신원이 못 서도 판은 그대로다."""
-    got = SI.attach(state, hand, at, full)
+    got = SI.attach(state, hand, at)
     return {"senders_asked": got.get("asked", 0), "senders_filled": got.get("filled", 0),
             **({"identity_note": got["note"]} if got.get("note") else {})}
 
@@ -264,104 +242,30 @@ def add_new(state: dict[str, Any], mails: Iterable[dict[str, Any]], at: datetime
     return events
 
 
-# ── 새 메일 판 ───────────────────────────────────────────────────────────────────
-
-@dataclass
-class SincePages:
-    """「이 시각 뒤」 목록을 끝까지 이어 받은 것 — 메일(번호마다 처음 것) · 쪽마다 댄 총수 · 다 봤나 · 못 내려간 상자 (자리, 폴더) · 가장 늦은 메일."""
-    mails: dict[str, dict[str, Any]] = field(default_factory=dict)
-    totals: set[int] = field(default_factory=set)
-    reached: bool = True
-    stuck: list[tuple[str, str]] = field(default_factory=list)
-    lonely: int = 0
-    unfilled: int = 0
-    latest: tuple[str, str] | None = None
-
-
-def not_ahead(date: str, at: datetime) -> str:
-    """메일의 때 글자를 지금보다 뒤가 아니게 — 앞날의 때를 단 메일 하나가 이음점을 앞질러 보내 그 사이 메일을 놓치지 않게."""
-    return min(date, tm.seoul(at, C.MAIL_DATE))
-
-
-def cursor_date(state: dict[str, Any], at: datetime) -> str:
-    """「이 시각 뒤」의 시각 — 이음점(가장 늦은 메일의 때)이고, 지금보다 뒤면 지금이다(앞날의 때를 단 메일 하나가 이음점을 앞질러 보내지 않게)."""
-    picked = (state.get("cursor") or {}).get("date") or tm.seoul(tm.parse(state["picture"]["started"]), C.MAIL_DATE)
-    return not_ahead(picked, at)
-
-
-def since_pages(run: Run, since: str) -> SincePages:
-    """「이 시각 뒤」 목록을 끝까지(--start 로 이어) 받는다 — 쪽 수의 안전 상한에 닿으면 다 못 본 것이다."""
-    pages = SincePages()
-    start = 1
-    for _ in range(C.SINCE_PAGES_MOST):
-        got = run.hand(["list", "--since", since, "--start", str(start)])
-        if got.code != C.HAND_EXIT_OK:
-            raise HandFailed(got.said)
-        page = HA.since_of(got.answer, got.command)
-        pages.totals.add(page.total)
-        pages.reached = pages.reached and not page.stuck
-        pages.stuck += page.stuck
-        pages.lonely, pages.unfilled = max(pages.lonely, page.lonely), max(pages.unfilled, page.unfilled)
-        pages.latest = pages.latest or page.latest
-        for m in page.mails:
-            pages.mails.setdefault(m["unid"], m)
-        if page.next_start is None:
-            break
-        start = page.next_start
-    else:
-        pages.reached = False
-    return pages
-
-
-def since_short(pages: SincePages, reached: bool) -> list[dict[str, str]]:
-    """새 메일 판이 덜 본 자리 — 손이 훑는 상한에 닿은 상자마다, 그런 상자 없이 덜 봤으면 받은편지함 하나(목록이 바뀌었나 · 안전 상한)."""
-    short = [{"box": D.box_key(*b), "why": "cap"} for b in dict.fromkeys(pages.stuck)]
-    if not short and not reached:
-        short = [{"box": D.INBOX, "why": "changed" if len(pages.totals) > 1 else "guard"}]
-    return short
-
-
-def saw_all(pages: SincePages) -> bool:
-    """「이 시각 뒤」 목록을 다 봤나 — 손이 다 봤다고 했고, 못 내려간 자리가 없고, 쪽마다 댄 총수가 하나다(받는 사이 목록이 안 바뀌었다)."""
-    return pages.reached and not pages.stuck and len(pages.totals) <= 1
-
-
-def run_new(run: Run, state: dict[str, Any], at: datetime) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
-    """새 메일 판 — 「이 시각 뒤」 쪽을 다 받고, 다 봤나를 가르고, 처음 보는 메일을 더하고, 다 봤으면 이음점을 옮긴다. 내는 것 — (결과, 바뀜,
-    판 값)."""
-    since = cursor_date(state, at)
-    pages = since_pages(run, since)
-    reached = saw_all(pages)
-    events = add_new(state, pages.mails.values(), at, D.Journal.load(st.home()))
-    if reached:
-        if pages.latest and tm.mail_time(pages.latest[0]):
-            state["cursor"] = {"date": not_ahead(pages.latest[0], at), "unid": pages.latest[1]}
-        state["last_new_done"] = tm.stamp(at)
-    info = {"since": since, "listed": len(pages.mails), "lonely": pages.lonely, "unfilled": pages.unfilled, "short": since_short(pages, reached)}
-    return (DONE if reached else PARTIAL), events, info
-
-
 # ── 메일함 전체 판 ────────────────────────────────────────────────────────────────
 
 @dataclass
 class Frame:
-    """전체 판의 틀 — 폴더 목록 · 규칙 · 규칙을 이번에 읽었나 · 볼 상자들."""
+    """판의 틀 — 폴더 목록 · 규칙 · 규칙을 이번에 읽었나 · 볼 상자들 · 상자마다의 머리(열쇠 → {total, top})."""
     folders: list[str]
     rules: list[dict[str, str]]
     rules_read: bool
     boxes: list[tuple[str, str]]
+    heads: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
-def sweep_box(run: Run, box: str, folder: str) -> dict[str, Any]:
-    """상자 하나를 끝까지 읽는다 — 끝을 가르는 법은 `references/DESIGN.md` 「상자 하나를 끝까지」.
+def sweep_box(run: Run, box: str, folder: str, until: str | None = None) -> dict[str, Any]:
+    """상자 하나를 끝까지 — `until`(메일의 때 글자)을 주면 그보다 옛 줄이 선 쪽까지만 — 읽는다. 보기는 새것부터라 옛 줄이 서면 그 앞은 다
+    받았다. 끝을 가르는 법은 `references/DESIGN.md` 「상자 하나를 끝까지」.
     내는 것 — {mails, complete, why, said, unfilled, read_at, paged — 한 번에 다 못 받은 상자인가(쪽이 찼거나 둘째 쪽에 줄이 왔다)}."""
     read_at = tm.stamp(tm.now())
     where = ["--folder", folder] if box == D.FOLDER else ["--sent"] if box == D.SENT else []
+    size = C.RECENT_PAGE if until else C.PAGE
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
     start, unfilled, paged = 1, 0, False
     for _ in range(C.PAGES_MOST):
-        got = run.hand(["list", *where, "--count", str(C.PAGE), "--start", str(start)])
+        got = run.hand(["list", *where, "--count", str(size), "--start", str(start)])
         if got.why == C.HAND_WHY_NO_FOLDER:
             return {"mails": rows, "complete": False, "why": "folder-gone", "said": got.said, "read_at": read_at}
         if got.code != C.HAND_EXIT_OK:
@@ -374,24 +278,46 @@ def sweep_box(run: Run, box: str, folder: str) -> dict[str, Any]:
             return {"mails": rows, "complete": done, "why": "" if done else "repeated", "unfilled": unfilled, "read_at": read_at,
                     "paged": paged}
         seen.update(m["unid"] for m in fresh)
-        paged = paged or bool(rows) or len(page) >= C.PAGE
+        paged = paged or bool(rows) or len(page) >= size
         rows += fresh
         start += len(page)
+        if until and any(m["date"] and m["date"] < until for m in page):
+            return {"mails": rows, "complete": True, "why": "", "unfilled": unfilled, "read_at": read_at, "paged": paged}
         if run.over_budget():
             return {"mails": rows, "complete": False, "why": "budget", "read_at": read_at}
     return {"mails": rows, "complete": False, "why": "guard", "read_at": read_at}
 
 
 def mailbox_frame(run: Run, state: dict[str, Any]) -> Frame:
-    """폴더 목록과 규칙을 손에서 받는다 — 규칙을 못 받으면 지난 모습의 규칙을 그대로 쓴다. 볼 상자는 받은편지함 · 폴더마다 · 보낸편지함."""
-    got = run.hand(["folders"])
+    """폴더 목록 · 상자마다의 머리(`heads` — 상자마다 한 줄만 청한다)와 규칙을 손에서 받는다 — 규칙을 못 받으면 지난 모습의 규칙을 그대로
+    쓴다. 볼 상자는 받은편지함 · 폴더마다 · 보낸편지함."""
+    got = run.hand(["heads"])
     if got.code != C.HAND_EXIT_OK:
         raise HandFailed(got.said)
-    folders = HA.folders_of(got.answer)
+    folders, heads = HA.heads_of(got.answer)
     got = run.hand(["rules"])
     rules_read = got.code == C.HAND_EXIT_OK
     rules = HA.rules_of(got.answer) if rules_read else (state.get("picture") or {}).get("rules") or []
-    return Frame(folders, rules, rules_read, [(D.INBOX, "")] + [(D.FOLDER, p) for p in folders] + [(D.SENT, "")])
+    return Frame(folders, rules, rules_read, [(D.INBOX, "")] + [(D.FOLDER, p) for p in folders] + [(D.SENT, "")],
+                 {D.box_key(h["place"], h["folder"]): h for h in heads})
+
+
+def recent_edge(at: datetime) -> str:
+    """판마다 다시 읽는 최근 메일의 끝 — 이보다 늦은 때의 메일은 머리가 같은 상자에서도 다시 읽어 읽음 · 회수를 잡는다(`RECENT_DAYS`)."""
+    return tm.seoul(at - timedelta(days=C.RECENT_DAYS), C.MAIL_DATE)
+
+
+def unchanged(picture: dict[str, Any] | None, key: str, head: dict[str, Any] | None) -> bool:
+    """그 상자의 머리(통 수 · 맨 위 메일)가 지난 모습에 적은 것과 같나 — 지난 모습에 머리가 없거나 이번 머리가 없으면 거짓(통째로 읽는다)."""
+    old = ((picture or {}).get("boxes") or {}).get(key) or {}
+    return head is not None and "total" in old and old.get("total") == head["total"] and old.get("top") == head["top"]
+
+
+def carried(state: dict[str, Any], box: str, path: str, fresh: set[str], edge: str) -> list[dict[str, Any]]:
+    """머리가 같은 상자에서 이번에 안 읽은 옛 메일 — 지난 모습의 그 상자 메일 가운데 이번에 읽은 것(`fresh`) 밖이고 때가 `edge` 보다 옛것(때가
+    없는 것도). 확인 중인 메일이 든 상자는 머리가 같아도 끝까지 읽어(`walk_boxes`) 여기 오지 않는다."""
+    return [m for u, m in (state.get("mails") or {}).items()
+            if D.place(m) == (box, path) and u not in fresh and not m.get("missing_since") and (not m.get("date") or m["date"] < edge)]
 
 
 def load_pending(folder: pathlib.Path, at: datetime) -> dict[str, Any] | None:
@@ -418,22 +344,67 @@ def drop_pending(folder: pathlib.Path) -> None:
     (folder / C.PENDING_FILE).unlink(missing_ok=True)
 
 
-def walk_boxes(run: Run, boxes: list[tuple[str, str]], done: dict[str, Any]) -> list[dict[str, str]]:
-    """다 본 상자(`done`)를 건너 상자마다 끝까지 읽어 `done` 에 더한다 — 판의 시간 상한을 넘으면 남은 상자는 덜 본 자리다. 내는 것 — 덜 본 자리."""
+def recent_mails(run: Run, edge: str) -> dict[str, dict[str, Any]] | None:
+    """`edge` 뒤의 메일을 상자를 가로질러 한 목록(`list --since`)으로 받는다 — 상자마다 따로 읽으면 폴더마다 보낸 분 채우기가 따로 돌아 몇
+    배가 든다. 내는 것 — 상자 열쇠 → {mails}. 손이 훑는 상한에 닿았거나 · 쪽마다 댄 총수가 달라졌거나(받는 사이 목록이 바뀌어 `--start` 가
+    밀렸다) · 판의 시간 상한 · 쪽의 안전 상한(`SINCE_PAGES_MOST`)을 넘으면 None(상자마다 읽는다)."""
+    got: dict[str, dict[str, Any]] = {}
+    totals: set[int] = set()
+    start: int | None = 1
+    for _ in range(C.SINCE_PAGES_MOST):
+        if run.over_budget():
+            return None
+        answer = run.hand(["list", "--since", edge, "--start", str(start)])
+        if answer.code != C.HAND_EXIT_OK:
+            return None
+        mails, start, stuck, total = HA.since_of(answer.answer, answer.command)
+        totals.add(total)
+        if stuck or len(totals) > 1:
+            return None
+        for m in mails:
+            got.setdefault(D.box_key(*D.place(m)), {}).setdefault(m["unid"], m)
+        if start is None:
+            return {k: {"mails": list(v.values())} for k, v in got.items()}
+    return None
+
+
+def walk_boxes(run: Run, frame: Frame, state: dict[str, Any], done: dict[str, Any], edge: str, whole: bool) -> list[dict[str, str]]:
+    """다 본 상자(`done`)를 건너 상자마다 읽어 `done` 에 더한다 — 머리가 지난 모습과 같은 상자는 `edge` 뒤의 최근 메일(한 목록 `recent_mails` —
+    못 받으면 상자마다 최근 쪽)만 읽고 옛 메일은 지난 모습에서 싣고(`carried`), 다른 상자와 `whole` 이면 끝까지 읽는다. 판의 시간 상한을
+    넘으면 남은 상자는 덜 본 자리다. 내는 것 — 덜 본 자리. 부작용 — `done` 의 상자마다 머리(total · top)와 다시 읽은 폭(`reread` — recent ·
+    whole)을 적는다."""
     short: list[dict[str, str]] = []
-    for box, path in boxes:
+    picture = state.get("picture")
+    unsure = {D.box_key(*D.place(m)) for m in (state.get("mails") or {}).values() if m.get("missing_since")}   # 확인 중인 메일은 끝까지 읽어야 가른다
+    steady = {D.box_key(b, p) for b, p in frame.boxes
+              if not whole and D.box_key(b, p) not in unsure and unchanged(picture, D.box_key(b, p), frame.heads.get(D.box_key(b, p)))}
+    read_at = tm.stamp(tm.now())
+    shared = recent_mails(run, edge) if steady - set(done) else None
+    for box, path in frame.boxes:
         key = D.box_key(box, path)
         if key in done:
             continue
         if run.over_budget():
             short.append({"box": key, "why": "budget"})
             continue
-        swept = sweep_box(run, box, path)
-        if swept["complete"]:
-            done[key] = {"read_at": swept["read_at"], "unfilled": swept.get("unfilled", 0), "mails": swept["mails"],
-                         "paged": bool(swept.get("paged"))}
+        head = frame.heads.get(key)
+        recent = key in steady
+        if recent and shared is not None:
+            mails = (shared.get(key) or {}).get("mails") or []
+            swept = {"mails": mails, "complete": True, "unfilled": sum(1 for m in mails if box == D.FOLDER and not m.get("addr")),
+                     "read_at": read_at, "paged": False}
         else:
+            swept = sweep_box(run, box, path, edge if recent else None)
+        if not swept["complete"]:
             short.append({"box": key, "why": swept["why"], **({"said": swept["said"]} if swept.get("said") else {})})
+            continue
+        mails, unfilled = swept["mails"], swept.get("unfilled", 0)
+        if recent:
+            kept = carried(state, box, path, {m["unid"] for m in mails}, edge)
+            mails = mails + kept
+            unfilled += sum(1 for m in kept if box == D.FOLDER and not m.get("addr"))
+        done[key] = {"read_at": swept["read_at"], "unfilled": unfilled, "mails": mails, "paged": bool(swept.get("paged")),
+                     "reread": "recent" if recent else "whole", **({"total": head["total"], "top": head["top"]} if head else {})}
     return short
 
 
@@ -479,39 +450,37 @@ def compare_picture(state: dict[str, Any], picture: dict[str, Any] | None, frame
     return DONE, events + made
 
 
-def latest_cursor(mails: dict[str, dict[str, Any]], at: datetime) -> dict[str, str] | None:
-    """다 본 메일함에서 다시 잡은 이음점 — 자리를 확인 중이 아닌 메일 가운데 가장 늦은 때(지금보다 뒤면 지금). 때 있는 메일이 없으면 None."""
-    dated = [(m["date"], u) for u, m in mails.items() if m.get("date") and not m.get("missing_since")]
-    if not dated:
-        return None
-    date, unid = max(dated)
-    return {"date": not_ahead(date, at), "unid": unid}
-
-
 def new_picture(state: dict[str, Any], frame: Frame, read_at: dict[str, str], done: dict[str, Any], at: datetime) -> None:
-    """다 본 판의 새 지금 모습 — 메일함의 그림(때 · 폴더 · 규칙 · 상자마다 읽은 때) · 이음점 · 다 본 때를 적는다."""
+    """다 본 판의 새 지금 모습 — 메일함의 그림(때 · 폴더 · 규칙 · 상자마다 읽은 때와 머리) · 다 본 때를 적는다."""
     state["picture"] = {"started": min(read_at.values()), "ended": tm.stamp(tm.now()), "folders": frame.folders, "rules": frame.rules,
-                        "rules_read": frame.rules_read, "boxes": {k: {"read_at": done[k]["read_at"], "unfilled": done[k].get("unfilled", 0)}
-                                                                  for k in read_at}}
-    state["cursor"] = latest_cursor(state["mails"], at) or state.get("cursor")
+                        "rules_read": frame.rules_read,
+                        "boxes": {k: {"read_at": done[k]["read_at"], "unfilled": done[k].get("unfilled", 0),
+                                      **{f: done[k][f] for f in ("total", "top") if f in done[k]}} for k in read_at}}
+    state.pop("cursor", None)
     state["last_full_done"] = tm.stamp(at)
     state["last_new_done"] = tm.stamp(at)
 
 
-def run_full(run: Run, state: dict[str, Any], folder: pathlib.Path, at: datetime) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
-    """메일함 전체 판 — 폴더 · 규칙을 받고, 이어 볼 상자를 잇고, 상자를 돌고, 덜 봤으면 다 본 상자를 남기고(그 새 메일은 적는다), 다 봤으면 한
-    모습으로 합쳐 지난 모습과 견주고 새 지금 모습을 짓는다. 내는 것 — (결과, 바뀜, 판 값)."""
+def run_full(run: Run, state: dict[str, Any], folder: pathlib.Path, at: datetime, whole: bool) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
+    """한 판 — 폴더 · 상자 머리 · 규칙을 받고, 이어 볼 상자를 잇고, 상자를 돌고(`walk_boxes` — `whole` 이면 상자마다 끝까지), 덜 봤으면 다 본
+    상자를 남기고(그 새 메일은 적는다), 다 봤으면 한 모습으로 합쳐 지난 모습과 견주고 새 지금 모습을 짓는다. 내는 것 — (결과, 바뀜, 판 값 —
+    머리를 받은 초 · 상자를 돈 초 · 최근만 · 통째로 다시 읽은 상자 수도)."""
+    began = time.monotonic()
     frame = mailbox_frame(run, state)
+    heads_s = round(time.monotonic() - began, 1)
     picture = state.get("picture")
     done, note = resume(folder, at, frame.folders)
+    began = time.monotonic()
     try:
-        short = walk_boxes(run, frame.boxes, done)
+        short = walk_boxes(run, frame, state, done, recent_edge(at), whole)
     except SessionLost:
         state["last_full_try"] = tm.stamp(at)
         save_pending(folder, frame.folders, done)   # 다 본 상자는 다음 판이 잇는다
         raise
     journal = D.Journal.load(st.home())
-    info: dict[str, Any] = {"boxes": len(frame.boxes), "short": short, "note": note, "unfilled": sum(v.get("unfilled", 0) for v in done.values())}
+    info: dict[str, Any] = {"boxes": len(frame.boxes), "short": short, "note": note, "unfilled": sum(v.get("unfilled", 0) for v in done.values()),
+                            "heads_s": heads_s, "boxes_s": round(time.monotonic() - began, 1),
+                            "reread": {w: sum(1 for v in done.values() if v.get("reread") == w) for w in ("recent", "whole")}}
     state["last_full_try"] = tm.stamp(at)
     if short:
         save_pending(folder, frame.folders, done)

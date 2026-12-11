@@ -170,7 +170,7 @@ menu = "출하제품 검사실적조회"
 service = "q110207200-service"
 actions = ["findAll"]
 dataset = "findShipList"
-chunk = 1
+chunk = 31
 [ledger.shipping.dates]
 from = "p_strFromDt"
 to = "p_strToDt"

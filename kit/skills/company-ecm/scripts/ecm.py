@@ -1404,7 +1404,8 @@ def text_dir() -> pathlib.Path:
     return pathlib.Path(own).expanduser() if own else data_home(DATA_ROOT_DIR, pathlib.Path(TEXT_DIR).expanduser())
 
 
-PICKED_WORD = ".picked"   # 고른 읽기(--sheets · --slides)가 남기는 장의 꼬리 — 문서마다 한 장을 덮어쓴다
+PICKED_WORD = ".picked"   # 고른 읽기(--sheets · --slides)가 남기는 장의 꼬리 — 뒤에 고름 지문(``picked_suffix``)이 붙어 고름마다 한 장이다
+PICK_PRINT_CHARS = 8      # 고름 지문 — 읽는 손에 넘길 고름 인자(SHA-256)의 앞 몇 자
 
 
 @dataclass(frozen=True)
@@ -1429,6 +1430,24 @@ def kept_text(object_id: str) -> Kept | None:
     if kept.received is not None and kept.received.suffix.lower() in READER_SUFFIXES and stale_reader_text(kept):
         return None
     return kept
+
+
+def picked_suffix(picks: tuple[str, ...]) -> str:
+    """고른 읽기가 남기는 장의 꼬리 — ``PICKED_WORD`` 와 고름 인자의 지문. 같은 고름은 같은 장이라 다음 부름이 그 장으로 답하고, 다른 고름은
+    서로 안 덮는다. 열쇠에 고름 인자를 빠짐없이 넣는다 — 빠진 고름은 다른 시트의 글을 조용히 낸다."""
+    print_ = hashlib.sha256("\x1f".join(picks).encode("utf-8")).hexdigest()[:PICK_PRINT_CHARS]
+    return f"{PICKED_WORD}.{print_}"
+
+
+def kept_picked(object_id: str, picks: tuple[str, ...]) -> Kept | None:
+    """그 문서 열쇠 · 고름으로 남겨 둔 고른 글자 — 없거나 지금 꼴의 판이 아니면 None. 판이 오르면 열쇠가 바뀌므로 열쇠와 고름이 같으면 같은 글이다."""
+    if not OBJECT_ID.match(object_id) or not picks:
+        return None
+    found = sorted(text_dir().glob(f"*-{object_id.lower()}{picked_suffix(picks)}{TEXT_EXT}"))
+    if not found:
+        return None
+    kept = read_kept_file(found[0])
+    return None if not kept.head.rstrip().endswith(KEPT_FORMAT_WORD.format(TEXT_FORMAT)) else kept   # 다른 꼴의 손이 남긴 장은 다시 받는다
 
 
 def stale_reader_text(kept: Kept) -> bool:
@@ -2291,6 +2310,7 @@ class ReadRoute:
     picks: tuple[str, ...]          # 읽는 손의 고름 인자(``pick_args``) — 비면 온 판
     kept: Kept | None               # 남긴 온 판 글자 — ``--fresh`` 거나 없으면 None
     laid: pathlib.Path | None       # 표만 고른 읽기가 받을 남긴 평문 .docx(``laid_plain``)
+    picked: Kept | None             # 같은 고름으로 남긴 고른 글자(``kept_picked``) — ``--fresh`` 거나 없으면 None
     received: pathlib.Path | None   # 고른 읽기가 다시 받지 않고 읽을 받은 파일 — 남긴 글자가 가리키는 것이 아직 있으면
 
     @property
@@ -2298,7 +2318,7 @@ class ReadRoute:
         """이 길이 문서를 새로 받나 — 받으면 문서함 에이전트가 든다. 남긴 글자로 답하거나 남은 받은 파일 · 남긴 평문에서 고른 것만 읽으면 안 든다."""
         if not self.picks:
             return self.kept is None
-        return self.laid is None and self.received is None
+        return self.laid is None and self.picked is None and self.received is None
 
 
 def read_route(args) -> ReadRoute:
@@ -2308,8 +2328,9 @@ def read_route(args) -> ReadRoute:
                       tables=args.tables)
     kept = None if args.fresh else kept_text(args.object_id)
     laid = laid_plain(args, picks, kept)
-    received = still_received(kept.received) if picks and laid is None and kept is not None else None
-    return ReadRoute(picks, kept, laid, received)
+    picked = None if args.fresh or laid is not None else kept_picked(args.object_id, picks)
+    received = still_received(kept.received) if picks and laid is None and picked is None and kept is not None else None
+    return ReadRoute(picks, kept, laid, picked, received)
 
 
 def laid_plain(args, picks: tuple[str, ...], kept: Kept | None) -> pathlib.Path | None:
@@ -2324,10 +2345,12 @@ def laid_plain(args, picks: tuple[str, ...], kept: Kept | None) -> pathlib.Path 
 
 def cmd_read(args, ecm: Ecm) -> int:
     """문서의 글자를 말한다 — 길(``read_route``)마다의 손으로: 표만 고른 읽기는 남긴 평문에서(``read_laid_tables``), 고름은
-    ``read_picked``, 남긴 글자가 있으면 그것으로(``read_from_kept``), 아니면 새로 받아(``read_fresh``). 준 열쇠가 지난 판이면 그렇다고 이른다."""
+    같은 고름으로 남긴 장이 있으면 그것으로, 아니면 ``read_picked``, 남긴 글자가 있으면 그것으로(``read_from_kept``), 아니면 새로 받아(``read_fresh``). 준 열쇠가 지난 판이면 그렇다고 이른다."""
     route = prechecked(args, read_route)
     if route.laid is not None:
         return read_laid_tables(ecm, args, route.kept, route.laid)
+    if route.picked is not None:
+        return read_from_kept(ecm, args, route.picked)
     if route.picks:
         return read_picked(ecm, args, route.picks, route.received)
     if route.kept is not None:
@@ -2354,7 +2377,7 @@ def read_fresh(ecm: Ecm, args) -> int:
 
 def read_picked(ecm: Ecm, args, picks: tuple[str, ...], received: pathlib.Path | None) -> int:
     """고른 시트 · 장만 읽어 말한다. ``received`` (``ReadRoute.received``)가 있으면 등급 문을 지난 뒤 그 파일에서 읽고(다시 받지 않는다 · 창이
-    안 뜬다), 없으면 새로 받아 읽는다. 고른 글자는 온 판의 남긴 글자를 덮지 않고 곁의 한 장(``PICKED_WORD``)에 덮어 남긴다. 읽는 손이 글
+    안 뜬다), 없으면 새로 받아 읽는다. 고른 글자는 온 판의 남긴 글자를 덮지 않고 곁의 고름마다 한 장(``picked_suffix``)에 남긴다. 읽는 손이 글
     곁에 평문 파일을 놓았으면 그 장 곁에 같은 이름으로 남기고(``keep_plain``) 그 자리를 이른다. 판독(``--ocr``)이면 읽는 손이 낸 쪽
     그림을 그 장 곁의 폴더에 남기고(``keep_shots``) 그 자리를 이른다 — 판독 글의 수치 · 고유명사를 대조할 그림이다."""
     if received is not None:
@@ -2368,7 +2391,7 @@ def read_picked(ecm: Ecm, args, picks: tuple[str, ...], received: pathlib.Path |
         text, summary, received, plain, shots = fetched.text, fetched.summary or "[읽음]", pathlib.Path(fetched.opened.path), fetched.plain, fetched.shots
         head = read_head(fetched, summary)
     tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))
-    path = keep_text(text, summary, received, args.object_id, suffix=PICKED_WORD)
+    path = keep_text(text, summary, received, args.object_id, suffix=picked_suffix(picks))
     head += plain_kept_words(keep_plain(plain, path), None if args.outline else received, args.object_id)   # 구조 한 장은 평문을 안 놓는 판이다
     if shots:
         head += "\n" + SHOTS_KEPT_WORD.format(path=keep_shots(shots, path))
@@ -2382,7 +2405,7 @@ LAID_TABLES_WORD = "남긴 평문에서 표를 받았다(문서를 다시 받지
 
 def read_laid_tables(ecm: Ecm, args, kept: Kept, plain: pathlib.Path) -> int:
     """고른 표를 남긴 평문에서 받아 말한다 — 등급 문을 지난 뒤 drm-office-read 의 짓는 손(``TABLES_BUILDER`` 의 ``tables`` 갈래)에 맡긴다.
-    표의 쪽은 남긴 글자의 표 목록에서 잇는다. 고른 글자는 온 판의 남긴 글자를 덮지 않고 곁의 한 장(``PICKED_WORD``)에 덮어 남긴다."""
+    표의 쪽은 남긴 글자의 표 목록에서 잇는다. 고른 글자는 온 판의 남긴 글자를 덮지 않고 곁의 고름마다 한 장(``picked_suffix``)에 남긴다."""
     if not TABLES_PICK.fullmatch(args.tables):
         raise EcmError(f"--tables 는 표 번호를 쉼표로 잇는다(읽을 글 「표 목록」의 번호) — 받은 것: {args.tables!r}")
     check_readable(ecm, args.object_id, ai_ok=args.ai_ok)
@@ -2390,7 +2413,7 @@ def read_laid_tables(ecm: Ecm, args, kept: Kept, plain: pathlib.Path) -> int:
     received = kept.received or plain
     head = "\n".join([f"[표] {received.name} — 고른 표 {args.tables.strip()}", LAID_TABLES_WORD.format(plain=plain)])
     tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))
-    path = keep_text(text, head.splitlines()[0], received, args.object_id, suffix=PICKED_WORD)
+    path = keep_text(text, head.splitlines()[0], received, args.object_id, suffix=picked_suffix(pick_args(tables=args.tables)))
     _tell_text(f"{head}\n고른 것만 읽었다(-Tables {args.tables.strip()}) — 온 판의 남긴 글자는 그대로다", text, path, as_file=args.as_file)
     return EXIT_OK
 
@@ -2919,7 +2942,7 @@ ARGS = {
     "ocr": (("--ocr",), dict(action="store_true", help="스캔본 PDF 의 고른 쪽(--pages 와 함께)을 판독한다 — 글이 빈 PDF 를 사람이 스캔본이라고 "
                                                          "했을 때만. 판독 글과 그 쪽 그림을 함께 남긴다(수치 · 고유명사는 그림과 대조한다)")),
     "fresh": (("--fresh",), dict(action="store_true",
-                                 help="남겨 둔 글자가 있어도 문서를 다시 받는다 — 표 · 그림을 뜨려고 받은 파일이 있어야 하거나 남긴 글자가 이상할 때")),
+                                 help="남겨 둔 글자(같은 고름으로 남긴 고른 글자도)가 있어도 문서를 다시 받는다 — 표 · 그림을 뜨려고 받은 파일이 있어야 하거나 남긴 글자가 이상할 때")),
     "path": (("path",), dict(help="edit 가 낸 받은 파일")),
     "replace": (("--replace",), dict(nargs=2, action="append", default=[], metavar=("옛조각", "새조각"),
                                      help="문서 글자에 꼭 한 번 나오는 조각을 바꾼다(여러 번)")),

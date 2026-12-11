@@ -792,7 +792,7 @@ JSON 객체 하나(`said` 한 문장 · `facts` [이름표, 값] 짝 · `items` 
 
 | 문 | 시계가 쓰는 것 | 꼴의 원본 |
 |---|---|---|
-| `scan.py run --now --wait <초> --hand H` | 보고 시각의 칸에서만, 그 칸에 한 번 청한다. 판의 갈래(`--full` · `--new`)와 `--full-every` 는 주지 않는다 — 스캔이 제 전체 주기로 갈래를 고르게 해, 메일함 전체를 볼 때가 찬 보고 시각에 청한 판이 그것을 다음 정한 판으로 미루지 않는다(미루면 띄운 보고가 낡은 「메일함 전체를 마지막으로 다 본 때」를 읽는다). `--wait` 는 늘 준다 — 값 `SCAN_WAIT_S` 는 스캔의 한 판이 손을 부르는 시간의 한계 안이고, 부름의 시한 `SCAN_CALL_TIMEOUT_S` 는 기다림에 가장 긴 한 판을 더한 것이다. 낸 글은 안 읽는다 — 돈 판은 아래 `status --json` 으로 읽는다 | 스킬 mailbox-scan 설계 「status --json · run --wait — 프로그램이 기대는 꼴(원본)」 |
+| `scan.py run --now --wait <초> --hand H` | 보고 시각의 칸에서만, 그 칸에 한 번 청한다. `--full` 은 주지 않는다 — 판마다 바뀐 상자와 최근 메일을 스캔이 제 머리 견주기로 골라 읽어, 청한 판이 늘 지금의 메일함을 낸다. `--wait` 는 늘 준다 — 값 `SCAN_WAIT_S` 는 스캔의 한 판이 손을 부르는 시간의 한계 안이고, 부름의 시한 `SCAN_CALL_TIMEOUT_S` 는 기다림에 가장 긴 한 판을 더한 것이다. 낸 글은 안 읽는다 — 돈 판은 아래 `status --json` 으로 읽는다 | 스킬 mailbox-scan 설계 「status --json · run --wait — 프로그램이 기대는 꼴(원본)」 |
 | `scan.py status --json [--dry-run]` | `home` · `last_run.started` · `last_run.session` 만 읽는다(`task` 칸은 안 읽는다 — 시계는 스캔 작업에 안 기댄다) — 청한 뒤 시작한 판이고 세션 답이 `live` 일 때만 띄운다 | 같은 곳(칸은 거기서 읽는다 · 여기 옮기지 않는다) |
 
 #### 새 파일 이름 — 사용자 폴더 바로 밑, `daily-brief-` 머리

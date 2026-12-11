@@ -3,7 +3,7 @@ schtasks · PowerShell 을 띄우고 그 출력을 푸는 몸은 곁의 `task_ba
 
 예약은 사용자가 켤 때만 선다(`scan.py register`). 작업 정의의 각 칸이 왜 그 값인가는 `references/DESIGN.md` 「스캔 예약」이 든다.
 
-    xml = task_xml(every=분, full_every=분, hand=경로, scan_py=경로)               # 등록할 정의(UTF-16 으로 쓴다 — schtasks /XML 이 그 꼴을 받는다)
+    xml = task_xml(every=분, hand=경로, scan_py=경로)                            # 등록할 정의(UTF-16 으로 쓴다 — schtasks /XML 이 그 꼴을 받는다)
 """
 
 from __future__ import annotations
@@ -23,11 +23,11 @@ DESCRIPTION = "메일함 스캔 — 사용자가 켠 예약: {every}분마다 �
 
 # 작업이 부르는 명령의 인자 — 손의 자리를 명령줄에 굳힌다(작업은 대화의 환경변수를 안 물려받는다). 사용자 PC 의 작업 정의에 굳는 글이라
 # 바꾸면 이미 건 PC 의 작업은 옛 꼴로 남는다
-RUN_ARGUMENTS = '-X utf8 -I "{scan_py}" run --hand "{hand}" --full-every {full_every}'
+RUN_ARGUMENTS = '-X utf8 -I "{scan_py}" run --hand "{hand}"'
 
 
-def task_xml(*, every: int, full_every: int, hand: pathlib.Path, scan_py: pathlib.Path) -> str:
+def task_xml(*, every: int, hand: pathlib.Path, scan_py: pathlib.Path) -> str:
     """등록할 작업 정의(XML) — 바탕의 틀(`task_base.definition`)에 켠 예약의 설명 · 주기 · 손 · 입구를 채운다."""
     return definition(description=DESCRIPTION.format(every=every), every=every, start=datetime.now() + timedelta(minutes=FIRST_DELAY_MIN),
                       logon_delay=SCAN_LOGON_DELAY_MIN, limit=TASK_TIME_LIMIT_MIN,
-                      arguments=RUN_ARGUMENTS.format(scan_py=scan_py, hand=hand, full_every=full_every), workdir=scan_py.parent)
+                      arguments=RUN_ARGUMENTS.format(scan_py=scan_py, hand=hand), workdir=scan_py.parent)

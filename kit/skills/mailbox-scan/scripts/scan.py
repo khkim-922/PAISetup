@@ -1,13 +1,14 @@
 """메일함 스캔 — 회사 메일 손을 명령으로 불러 메일함의 지금을 사용자 폴더에 쌓는다. 판은 일일 보고의 시계가 보고 시각에 청하거나 대화가
 돌리고, 사용자가 켜면 작업 스케줄러의 예약이 몇 분마다 부른다(기본으로는 안 건다).
 
-    python -X utf8 -I scan.py run [--full | --new] [--now] [--hand <mail.py>] [--full-every 분] [--wait 초]
-    python -X utf8 -I scan.py register [--every 분] [--full-every 분] [--hand <mail.py>]
+    python -X utf8 -I scan.py run [--full] [--now] [--hand <mail.py>] [--wait 초]
+    python -X utf8 -I scan.py register [--every 분] [--hand <mail.py>]
     python -X utf8 -I scan.py status [--dry-run] [--json]
     python -X utf8 -I scan.py unregister [--dry-run]
 
-run — 한 판. 지금 모습이 없거나 `--full-every` 분이 지났으면 메일함 전체(상자마다 메일 머리 · 폴더 목록 · 규칙)를 다시 보고 지난 모습과
-    견준 바뀜을 적고, 그 사이에는 「이 시각 뒤」 새 메일만 더한다. 손의 읽는 명령만 부른다 — 메일함 · 본문 · 모델에 안 닿는다.
+run — 한 판. 상자마다 머리(통 수 · 맨 위 메일)를 받아, 머리가 지난 모습과 같은 상자는 최근 메일(`RECENT_DAYS`)만, 다른 상자는 끝까지
+    다시 읽고 지난 모습과 견준 바뀜(새 메일 · 읽음 · 옮김 · 지움 · 회수)을 적는다. `--full` 이면 상자마다 끝까지 읽는다. 손의 읽는 명령만
+    부른다 — 메일함 · 본문 · 모델에 안 닿는다.
     앞 판이 돌면 그 판은 건너뛴다 — `--wait` 를 주면 앞 판의 잠금이 풀리기를 그 초 안에서 기다렸다 돌고, 시한이 지나면 건너뛴다
 register — 사용자가 켜는 스캔 예약(`scan_task.TASK_NAME`)을 건다 — 몇 분마다 판을 부르고, 스스로 로그인하지 않아 사내 세션이 끊기면 멈춘다.
     다시 부르면 그 설정으로 바꿔 건다
@@ -35,9 +36,6 @@ import scan_setup as U  # noqa: E402
 from secretary_base import utf8_out  # noqa: E402
 
 
-RUN_FULL_EVERY_HELP = (f"메일함 전체를 다시 보는 주기(분 · 없으면 앞 판이 받아 적어 둔 주기, 그것도 없으면 {C.FULL_EVERY_MIN} · 다 못 본 판을 잇는 "
-                       f"기한 {C.PENDING_MAX_MIN}분보다 짧게)")
-FULL_EVERY_HELP = f"메일함 전체를 다시 보는 주기(분 · 기본 {C.FULL_EVERY_MIN} · 다 못 본 판을 잇는 기한 {C.PENDING_MAX_MIN}분보다 짧게)"
 PROGRAM_DOORS = "프로그램이 부르는 문"   # 사람 · 모델이 아니라 다른 프로그램(정한 시각에 보고를 띄우는 시계)이 부르는 인자의 절
 CLOCK_DOOR = "정한 시각에 보고를 띄우는 프로그램이 스캔에 한 판을 청하고 그 판을 읽을 때 쓴다 — 칸과 뜻은 references/DESIGN.md"
 
@@ -46,18 +44,16 @@ def parser() -> argparse.ArgumentParser:
     """명령줄의 꼴 — 하위 명령 · 인자 · 도움말."""
     ap = argparse.ArgumentParser(description="메일함 스캔 — 회사 메일 손으로 메일함의 지금을 사용자 폴더에 쌓는다(메일함은 안 바꾼다)")
     sub = ap.add_subparsers(dest="command", required=True)
-    r = sub.add_parser("run", help="한 판 — 때가 됐으면 메일함 전체, 아니면 새 메일만")
-    way = r.add_mutually_exclusive_group()
-    way.add_argument("--full", action="store_true", help="메일함 전체를 다시 본다")
-    way.add_argument("--new", action="store_true", help="새 메일만 본다(지금 모습이 없으면 전체)")
+    r = sub.add_parser("run", help="한 판 — 바뀐 상자는 끝까지, 머리가 같은 상자는 최근 메일만 다시 읽는다")
+    r.add_argument("--full", action="store_true", help="상자마다 끝까지 다시 읽는다(머리가 같아도)")
+    # 사용자가 켠 예약의 정의는 그 PC 에 굳어 옛 인자를 그대로 넘긴다 — 받고 버린다(판이 바뀐 상자를 제가 가려 읽는다)
+    r.add_argument("--full-every", type=int, help=argparse.SUPPRESS)
     r.add_argument("--now", action="store_true", help="세션이 끊긴 뒤의 기다림을 건너뛰고 지금 돈다 — 대화에서 EP 로그인을 한 뒤")
     r.add_argument("--hand", help="회사 메일 손 mail.py 의 자리 — 없으면 MAILBOX_SCAN_HAND · SECRETARY_SKILLS · 이 스킬 곁의 company-mail")
-    r.add_argument("--full-every", type=int, help=RUN_FULL_EVERY_HELP)
     r.add_argument_group(PROGRAM_DOORS, CLOCK_DOOR).add_argument(
         "--wait", type=int, metavar="초", help="앞 판이 돌면 그 잠금이 풀리기를 이 초 안에서 기다렸다 돈다(시한이 지나면 건너뛴다 · 1 이상) — 일일 보고의 시계가 부른다")
     g = sub.add_parser("register", help="몇 분마다 판을 부르는 스캔 예약을 켠다(스스로 로그인하지 않는다 — 세션이 끊기면 멈춘다)")
     g.add_argument("--every", type=int, default=C.EVERY_MIN, help=f"새 메일을 보는 주기(분 · 기본 {C.EVERY_MIN})")
-    g.add_argument("--full-every", type=int, default=C.FULL_EVERY_MIN, help=FULL_EVERY_HELP)
     g.add_argument("--hand", help="회사 메일 손 mail.py 의 자리 — 예약의 명령줄에 굳힌다")
     s = sub.add_parser("status", help="걸린 스캔 예약 · 마지막 판")
     s.add_argument("--dry-run", action="store_true", help="작업 스케줄러에 묻지 않는다(사용자 폴더의 것만 보인다)")
@@ -69,17 +65,13 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """명령 입구 — 받은 하위 명령을 그 손에 나눈다. 주기 인자의 범위를 잰다 — 틀리면 종료 2."""
+    """명령 입구 — 받은 하위 명령을 그 손에 나눈다. 주기 · 기다림 인자의 범위를 잰다 — 틀리면 종료 2."""
     utf8_out()
     args = parser().parse_args(argv)
-    for name in ("every", "full_every"):
-        if getattr(args, name, None) is not None and getattr(args, name) < 1:
-            parser().error(f"--{name.replace('_', '-')} 는 1 분 이상이다")
+    if getattr(args, "every", None) is not None and args.every < 1:
+        parser().error("--every 는 1 분 이상이다")
     if getattr(args, "wait", None) is not None and args.wait < 1:
         parser().error("--wait 는 1 초 이상이다")
-    if (getattr(args, "full_every", None) or 0) >= C.PENDING_MAX_MIN:
-        parser().error(f"--full-every 는 {C.PENDING_MAX_MIN}분보다 짧아야 한다 — 다 못 본 판을 잇는 기한이라, 같거나 길면 큰 메일함은 "
-                       "덜 본 상자가 늘 버려져 끝내 다 못 본다")
     return {"run": R.cmd_run, "register": U.cmd_register, "status": U.cmd_status, "unregister": U.cmd_unregister}[args.command](args)
 
 

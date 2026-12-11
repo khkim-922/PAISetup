@@ -23,7 +23,7 @@ FORMAT = 1                               # 스캔 파일의 꼴 번호 — 칸�
 STATUS_FORMAT = 1                        # `status --json` 의 꼴 번호 — 칸의 이름이나 뜻을 바꾸면 올린다(읽는 프로그램이 모르는 꼴을 안 믿게)
 
 # 판의 갈래와 끝 — 판 기록(`runs.jsonl`)과 지금 모습의 `last_run` 에 적힌다. 쓰는 쪽(scan.py)과 읽는 쪽(reader.py)이 이 이름으로 가른다
-MODE_FULL, MODE_NEW = "full", "new"
+MODE_FULL, MODE_NEW = "full", "new"      # 판은 늘 full 이다 — new 는 옛 판 기록을 읽는 쪽(판 끝의 말)만 든다
 RUN_DONE, RUN_FIRST, RUN_PARTIAL, RUN_SESSION, RUN_BUSY = "done", "first", "partial", "session", "busy"
 RUN_HAND_MISSING, RUN_HAND_ERROR, RUN_SHAPE, RUN_SWAP = "hand-missing", "hand-error", "shape", "swap-failed"
 # 멈춘 판의 다음 걸음 — 판 끝 한 줄(scan_words) · 읽는 명령의 상태 줄(reader) · 거는 명령(scan_setup)이 저마다의 말 틀에 끼운다
@@ -48,8 +48,8 @@ IDENTITY_SCRIPT = ("scripts", "identity.py")
 IDENTITY_ENV = "MAILBOX_SCAN_IDENTITY"
 IDENTITY_FORMAT = 1      # 신원 명령 답의 꼴 번호 — 그 명령의 `IDENTITY_FORMAT` 과 같아야 읽는다(다르면 신원을 안 붙이고 판 기록에 적는다). 답의
                          # 상태 낱말(섰다 · 여럿 · 없음 · 모름)은 그 꼴의 일부다 — 원본은 그 스킬 references/DESIGN.md 「신원 한 줄의 꼴」
+IDENTITY_PULL_TIMEOUT_S = 150   # 미리 받기(`pull --unattended` — 한 번에 한 회사, 가장 큰 회사가 1 분 안쪽)의 시한 — 조직도 판(다시 받기 신호)이 바뀐 뒤의 판만 받는다
 IDENTITY_TIMEOUT_S = 120 # 신원 명령 한 번의 시한 — 넘으면 이번 판은 신원을 안 고치고 판은 그대로 맺는다
-IDENTITY_PULL_TIMEOUT_S = 150   # 미리 받기(`pull --unattended` — 한 번에 한 회사, 가장 큰 회사가 1 분 안쪽)의 시한 — 메일함 전체 판에서만 부른다
 UNKNOWN_IDENTITY = "모름"   # 신원 명령이 아직 못 지은 신원의 상태 — 다음 판이 다시 묻는다
 
 # 세션 파일의 자리 — 받는 손과 같은 차례(`MAILBOX_COOKIES` → 형제 스킬 ep-login 의 받는 손 곁 `places.json` 의 기본 자리). 그 파일이
@@ -65,12 +65,13 @@ SESSION_PLACES_KEY = "session_file"
 RUN_SESSION_ANSWER = {RUN_DONE: SESSION_LIVE, RUN_FIRST: SESSION_LIVE, RUN_PARTIAL: SESSION_LIVE, RUN_SESSION: SESSION_LOST}
 PAGE = 1000              # 목록 한 번에 청하는 줄 — 서버가 보기의 count 를 이 수에서 자른다(손 mail.py 의 `DEEP_PAGE` 와 같은 값)
 PAGES_MOST = 200         # 상자 하나에서 청하는 쪽의 안전 상한 — 서버가 끝없이 새 줄을 주는 고장에서 멈춘다
-SINCE_PAGES_MOST = 60    # 「이 시각 뒤」 목록을 --start 로 잇는 쪽의 안전 상한 — 같은 고장에서 멈춘다(한 쪽이 답의 크기만큼 담아 쪽 수가 적다)
+SINCE_PAGES_MOST = 60    # 「이 시각 뒤」 목록을 --start 로 잇는 쪽의 안전 상한 — 서버가 끝없이 새 줄을 주는 고장에서 멈춘다
+RECENT_PAGE = 200        # 머리가 같은 상자를 상자마다 최근 쪽만 읽을 때(한 목록으로 못 받은 판) 한 번에 청하는 줄 — 최근 폭의 메일은 한 쪽으로 선다
+RECENT_DAYS = 3          # 판마다 머리가 같은 상자에서도 다시 읽는 최근 메일의 폭(날) — 이 안의 메일은 읽음 · 안 읽음 · 회수의 바뀜을 판마다
+                         # 잡는다. 이보다 옛 메일의 바뀜은 그 상자의 머리(통 수 · 맨 위)가 바뀐 판에서 상자를 통째로 다시 읽을 때 잡힌다
 
 # ── 주기 · 상한 — 회사에서 한 판의 값을 재면 고친다 ───────────────────────────────────────────
 EVERY_MIN = 15           # 사용자가 켠 스캔 예약의 기본 주기(분) — 켜실 때 바꾼다(회사에서 한 판의 값을 재기 전의 기본값)
-FULL_EVERY_MIN = 120     # 메일함 전체를 다시 보는 주기(분) — 상자마다 손을 두 번 넘게 불러 무겁다. 아래 PENDING_MAX_MIN 보다 짧아야 다 못 본 판을
-                         # 다음 전체 판이 잇는다(회사에서 한 판의 값을 재기 전의 기본값)
 from task_base import SCAN_RUN_BUDGET_S as RUN_BUDGET_S  # noqa: E402 — 한 판이 손을 부르는 시간의 상한(값의 자리는 작업 바탕 — 일일 보고의 시계도 그 값을 읽는다)
 LOCK_STALE_S = RUN_BUDGET_S + HAND_TIMEOUT_S + IDENTITY_TIMEOUT_S + IDENTITY_PULL_TIMEOUT_S + 60   # 이보다 오래된 잠금은 잠 · 꺼짐 · 멈춘 판이
                          # 남긴 것이다 — 풀고 돈다. 판은 손의 상한 뒤에 신원 명령 둘을 잠금을 쥔 채 부른다
@@ -78,8 +79,7 @@ TASK_TIME_LIMIT_MIN = LOCK_STALE_S // 60 + 1   # 작업 스케줄러가 켠 예�
                          # 먼저 멈추고, 끊긴 판의 잠금은 다음 판이 낡음으로 푼다
 LOCK_WAIT_POLL_S = 2     # `run --wait` 가 도는 판의 잠금을 다시 쥐어 보는 사이(초) — 판은 몇 분이 들어 이 사이는 조금 늦음으로만 보인다. 사이마다
                          # 잠들어 기다려 CPU 를 안 쓴다
-PENDING_MAX_MIN = 180    # 다 못 본 지금 모습 판을 잇는 기한 — 넘은 상자 그림은 너무 낡아 버리고 처음부터 본다. 전체 주기(`--full-every`)는
-                         # 이보다 짧아야 한다 — 같거나 길면 덜 본 판의 상자가 늘 버려져 큰 메일함은 끝내 다 못 본다(scan.py 가 거절한다)
+PENDING_MAX_MIN = 180    # 다 못 본 지금 모습 판을 잇는 기한 — 넘은 상자 그림은 너무 낡아 버리고 처음부터 본다
 BACKOFF_FIRST_MIN = 15   # 세션이 끊긴 뒤 첫 다시 두드림까지 — 그 뒤로 두 배씩
 BACKOFF_MAX_MIN = 240    # 다시 두드리는 간격의 상한 — 밤새 SSO 를 몇 분마다 두드리지 않게
 RETAIN_DAYS = 14         # 새 메일 · 바뀜 · 판의 기록을 두는 날 — 일일 보고(하루 · 주말)와 업무 파악 갱신(한 주)이 읽는 폭보다 넉넉히

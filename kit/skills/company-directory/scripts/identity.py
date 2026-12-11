@@ -4,7 +4,7 @@
 
     python -X utf8 -I identity.py lookup [--most N] < 주소들(한 줄에 하나)   # 신원 JSON 한 장을 표준 출력에 — 사람 없이 도는 쪽(스캔)이 부른다
     python -X utf8 -I identity.py show <주소> …                                          # 사람이 읽을 한 줄씩
-    python -X utf8 -I identity.py pull [--unattended]                        # 미리 받을 조직도 가운데 낡은 것을 받는다(사람 없이는 한 번에 한 회사)
+    python -X utf8 -I identity.py pull [--unattended]                        # 미리 받을 조직도 가운데 지금 조직도 판으로 안 받은 것을 받는다(사람 없이는 한 번에 한 회사)
 
 무엇을 하나
     신원 표의 주인은 이 스킬이다 — 메일함 스캔 · 다른 스킬은 이 명령이 낸 신원만 싣는다. 찾는 차례 · 표 · 미리 받기는 ``references/DESIGN.md``
@@ -38,7 +38,7 @@ for _where in (SKILLS / "ep-login" / "scripts", SKILLS / "company-mail" / "scrip
 import ep_command  # noqa: E402
 import ep_session  # noqa: E402
 import inbox  # noqa: E402
-from mail_kept import cache_dir, cached_org, company_of, load_org, tree_newer  # noqa: E402
+from mail_kept import NO_EXPIRY, ORG_EDITION, cache_dir, cached_org, company_of, load_org, tree_newer  # noqa: E402
 from mail_open import open_mailbox  # noqa: E402
 from mail_stop import Stop  # noqa: E402
 import findpeople  # noqa: E402
@@ -48,7 +48,6 @@ IDENTITY_FORMAT = 1            # 신원 JSON(``lookup`` 의 답)과 표 파일�
 TABLE_FILE = "identity.json"   # 이 표의 자리 — 받아 둔 조직도와 같은 사용자 자리(``mail_kept.cache_dir``)
 PULL_TRIED_FILE = "identity-pull.json"   # 미리 받다 진 회사와 그 때 — 다음 받기가 그 회사를 뒤로 민다
 TOPS_FILE = "org-tops-{tree}.json"   # 고름 하나의 맨 위 회사들(회사 코드 → 나무의 회사 값) — 그룹사 사람의 나무를 고르는 표
-TABLE_DAYS = 7                 # 표의 신원 · 미리 받은 조직도를 다시 묻지 않고 쓰는 날 — 부서는 개편 때나 바뀌고, 사람의 자리는 한 주면 다시 본다
 LOOKUP_MOST = 20               # 한 부름이 서버에 묻는 주소의 위 — 주소 하나에 고름 넷까지 · 담당업무 채우기 한 번. 스캔 한 판이 몇 초 안에 끝나게
                                # 하고, 처음 쌓을 때 몰린 주소는 다음 판들이 나눠 묻는다
 LOOKUP_WORKERS = 4             # 주소를 함께 묻는 수 — 사람이 웹메일을 여는 정도의 부담을 넘지 않게 조직도 손(``inbox.ORG_WORKERS``)보다 적게
@@ -84,31 +83,27 @@ def table_path() -> pathlib.Path:
 
 
 def read_table() -> tuple[dict, dict]:
-    """(주소(소문자) → 앞서 지은 신원(지은 시각 ``at`` 을 든다), 나무 밖으로 확인한 부서 → 확인한 시각). ``TABLE_DAYS`` 를 넘은 부서는
-    걷는다. 없거나 꼴이 다르거나 깨졌으면 빈 표 — 서버에서 다시 지으면 된다."""
+    """(주소(소문자) → 앞서 지은 신원(지은 시각 ``at`` 을 든다), 나무 밖으로 확인한 부서 → 확인한 시각). 없거나 꼴이 다르거나 깨졌거나
+    다른 조직도 판(``ORG_EDITION``)으로 지은 표면 빈 표 — 서버에서 다시 지으면 된다."""
     try:
         raw = json.loads(table_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}, {}
-    if not isinstance(raw, dict) or raw.get("format") != IDENTITY_FORMAT:
+    if not isinstance(raw, dict) or raw.get("format") != IDENTITY_FORMAT or raw.get("edition") != ORG_EDITION:
         return {}, {}
     people, outside = raw.get("people"), raw.get("outside")
-    edge = time.time() - TABLE_DAYS * ep_command.DAY_SECONDS
-    return (people if isinstance(people, dict) else {},
-            {k: v for k, v in outside.items() if isinstance(v, (int, float)) and v > edge} if isinstance(outside, dict) else {})
+    return people if isinstance(people, dict) else {}, outside if isinstance(outside, dict) else {}
 
 
-def fresh_in(table: dict, addr: str, now: float) -> dict | None:
-    """표의 그 주소 신원이 ``TABLE_DAYS`` 안에 지은 것이면 그것, 아니면 None."""
+def fresh_in(table: dict, addr: str) -> dict | None:
+    """표의 그 주소 신원이 다 지은 것이면 그것, 담당업무를 못 채웠거나 없으면 None — 표는 조직도 판이 같은 동안만 선다(``read_table``)."""
     got = table.get(addr)
-    if not isinstance(got, dict) or got.get("duty_pending"):
-        return None
-    return got if now - float(got.get("at") or 0) < TABLE_DAYS * ep_command.DAY_SECONDS else None
+    return got if isinstance(got, dict) and not got.get("duty_pending") else None
 
 
 def save_table(table: dict, outside: dict) -> str:
     """표를 남긴다 — 못 남긴 까닭(남겼으면 빈 글자). 못 남겨도 이 부름의 답은 그대로다(다음 부름이 다시 짓는다)."""
-    return ep_command.keep(table_path(), {"format": IDENTITY_FORMAT, "people": table, "outside": outside})
+    return ep_command.keep(table_path(), {"format": IDENTITY_FORMAT, "edition": ORG_EDITION, "people": table, "outside": outside})
 
 
 # ── 신원 짓기 — 사람 줄 + 부서 나무 → 신원 한 줄(바깥 없음) ─────────────────────────────
@@ -199,7 +194,7 @@ class Book:
             return self.tops[branch.tree].get(company_code, "")
 
     def chart(self, tree: str, company: str, *, fresh: bool = False):
-        """그 회사의 나무(OrgChart) — 받아 둔 판(사람까지든 나무만이든)이 ``TABLE_DAYS`` 안이면 그것, 아니면 부서 나무만 새로 받는다
+        """그 회사의 나무(OrgChart) — 지금 조직도 판으로 받아 둔 판(사람까지든 나무만이든)이 있으면 그것, 아니면 부서 나무만 새로 받는다
         (사람까지 받기는 오래 걸려 찾는 부름에서 안 한다). 나무만 받은 판은 사람까지의 판을 덮지 않는다
         (``mail_kept`` 의 곁 파일).
         ``fresh`` 면 이 부름에 한 번만 새로 받는다(찾은 사람의 부서가 나무에 없었다 — 나무가 낡았다)."""
@@ -211,7 +206,7 @@ class Book:
             else:
                 fresh = False
             if key not in self.charts:
-                self.charts[key] = load_org(company, fresh, lambda: self.box, tree=tree, days=TABLE_DAYS, people=False)[0]
+                self.charts[key] = load_org(company, fresh, lambda: self.box, tree=tree, people=False)[0]
             return self.charts[key]
 
     def take(self) -> bool:
@@ -224,13 +219,13 @@ class Book:
 
 
 def tops_of(book: Book, tree: str) -> dict:
-    """고름 하나의 맨 위 회사들 — 회사 코드(괄호 안) → 나무의 회사 값. ``TABLE_DAYS`` 동안 받아 둔 표를 쓴다."""
+    """고름 하나의 맨 위 회사들 — 회사 코드(괄호 안) → 나무의 회사 값. 지금 조직도 판으로 받아 둔 표를 쓴다."""
     path = cache_dir() / TOPS_FILE.format(tree=tree)
-    got = ep_command.kept(path, IDENTITY_FORMAT, TABLE_DAYS, by_mtime=True)
-    if got:
+    got = ep_command.kept(path, IDENTITY_FORMAT, NO_EXPIRY, by_mtime=True)
+    if got and got[0].get("edition") == ORG_EDITION:
         return got[0]["tops"]
     tops = {code_of(d.code): d.code for d in book.box.org_children("/", book.own, tree) if "(" in d.code}
-    ep_command.keep(path, {"format": IDENTITY_FORMAT, "tops": tops})
+    ep_command.keep(path, {"format": IDENTITY_FORMAT, "edition": ORG_EDITION, "tops": tops})
     return tops
 
 
@@ -238,7 +233,7 @@ def kept_index(book: Book) -> dict:
     """사람까지 받아 둔 조직도(나의 회사 · ``GROUP_FULL``)의 주소 → (고름, 사람들, 그 나무). 받아 둔 판만 본다 — 서버에 안 묻는다."""
     index: dict = {}
     for branch, company in ((BRANCHES[0], book.own), *((BRANCHES[1], c) for c in GROUP_FULL)):
-        got = cached_org(company, tree=branch.tree, days=TABLE_DAYS)
+        got = cached_org(company, tree=branch.tree)
         if not got:
             continue
         for p in got[0].people():
@@ -277,7 +272,7 @@ def chart_for(book: Book, branch: Branch, p, kept_chart=None):
 
 def with_tree(book: Book, branch: Branch, p, outside: dict, kept_chart=None) -> dict:
     """사람 줄 하나 → 신원 — 나무에서 경로를 짓고, 부서가 그 나무에 없으면 그 회사 나무만 한 번 다시 받아 짓는다(나무가 낡았다). 다시
-    받은 나무에도 없는 부서는 나무 밖의 부서(파견 · 임시조직)다 — ``outside`` 에 적어 그 부서로는 ``TABLE_DAYS`` 동안 다시 안 받는다."""
+    받은 나무에도 없는 부서는 나무 밖의 부서(파견 · 임시조직)다 — ``outside`` 에 적어 그 부서로는 이 조직도 판 동안 다시 안 받는다."""
     chart, tree = chart_for(book, branch, p, kept_chart)
     if chart is not None and p.dept_code and not tree_code(p, chart) and kept_chart is None:
         mark = f"{tree}|{chart.company}|{p.dept_code}"
@@ -292,7 +287,7 @@ def with_duty(book: Book, got: dict, paid: bool) -> dict:
     """메일 쪽이 담당업무를 비운 사람만 사람찾기에서 채운다 — 메일 주소로 그 회사에서 찾아 같은 주소의 한 사람일 때만. 사람찾기의 회사
     값은 메일 나무의 회사 값 괄호 앞과 같다(나의 회사는 앱이 댄 값). 이 부름의 묻기 몫(``most``)이 다 찼으면 안 묻고 ``duty_pending`` 을
     달아 둔다 — 표가 그 신원을 다음 부름에 다시 짓는다. 주소록 찾기로 몫을 이미 쥔 주소(``paid``)는 그 몫으로 함께 묻는다. 앱이 못 답하면
-    (끊김 · 거절 · 못 닿음) 메일 쪽 신원은 선 채 ``duty_pending`` 을 달고 이 부름에서는 앱에 더 안 묻는다 — 비운 담당업무가 표에 한 주 남지
+    (끊김 · 거절 · 못 닿음) 메일 쪽 신원은 선 채 ``duty_pending`` 을 달고 이 부름에서는 앱에 더 안 묻는다 — 비운 담당업무가 표에 그 조직도 판 내내 남지
     않게 다음 부름이 다시 묻는다."""
     if got["state"] != FOUND or got["duty"] or got["branch"] not in (OWN, GROUP):
         return got
@@ -329,8 +324,8 @@ def identities(book: Book, addrs: list[str]) -> dict:
     「모름」. 세션이 끊기면 그 뒤는 다 「모름」 이고, 주소 하나가 못 받은 것은 그 주소만 「모름」 이다. 「모름」 은 표에 안 남긴다."""
     now, (table, outside) = time.time(), read_table()
     wanted = list(dict.fromkeys(a.strip().casefold() for a in addrs if "@" in a))
-    index = kept_index(book) if any(fresh_in(table, a, now) is None for a in wanted) else {}
-    out = {a: fresh_in(table, a, now) for a in wanted}
+    index = kept_index(book) if any(fresh_in(table, a) is None for a in wanted) else {}
+    out = {a: fresh_in(table, a) for a in wanted}
     todo = [a for a in wanted if out[a] is None and book.live and (a in index or book.take())]   # 찾기에 물을 주소만 몫을 쥔다
 
     def one(addr: str):
@@ -362,10 +357,10 @@ def ahead_list(book: Book) -> list[tuple[str, str]]:
 
 
 def stale_ahead(book: Book, failed: dict) -> list[tuple[str, str]]:
-    """사람까지 미리 받는 판 가운데 ``TABLE_DAYS`` 를 넘었거나 없거나, 그 뒤에 부서 나무를 새로 받은 것(``tree_newer`` — 찾은 사람의 부서가
+    """사람까지 미리 받는 판 가운데 지금 조직도 판(``ORG_EDITION``)으로 받은 것이 없거나, 그 뒤에 부서 나무를 새로 받은 것(``tree_newer`` — 찾은 사람의 부서가
     나무에 없었다) — 서버에 안 묻는다. 앞서 받다 진 회사(``failed`` — ``PULL_TRIED_FILE`` 의 「고름|회사」 → 진 때)는 뒤로 민다 — 한 회사가
     늘 지면 뒤 회사가 영영 안 받힌다."""
-    stale = [(t, c) for t, c in ahead_list(book) if not cached_org(c, tree=t, days=TABLE_DAYS) or tree_newer(c, t)]
+    stale = [(t, c) for t, c in ahead_list(book) if not cached_org(c, tree=t) or tree_newer(c, t)]
     return sorted(stale, key=lambda tc: failed.get(f"{tc[0]}|{tc[1]}", 0))
 
 
@@ -374,8 +369,8 @@ def pull(book: Book, most: int | None = None) -> tuple[list, list]:
     하나가 지면(세션 밖의 메일 손 오류) 그 회사를 진 때와 함께 적고 다음 회사로 간다. 내는 것 — (받은 (고름, 회사 값), 진 (고름, 회사 값, 까닭))."""
     done, failed = [], []
     path = cache_dir() / PULL_TRIED_FILE
-    tried = ep_command.kept(path, IDENTITY_FORMAT, TABLE_DAYS, by_mtime=True)
-    marks = dict((tried[0].get("failed") or {}) if tried else {})
+    tried = ep_command.kept(path, IDENTITY_FORMAT, NO_EXPIRY, by_mtime=True)
+    marks = dict((tried[0].get("failed") or {}) if tried and tried[0].get("edition") == ORG_EDITION else {})
     for tree, company in stale_ahead(book, dict(marks))[:most]:
         try:
             load_org(company, True, lambda: book.box, tree=tree)
@@ -387,7 +382,7 @@ def pull(book: Book, most: int | None = None) -> tuple[list, list]:
             continue
         marks.pop(f"{tree}|{company}", None)
         done.append((tree, company))
-    ep_command.keep(path, {"format": IDENTITY_FORMAT, "failed": marks})
+    ep_command.keep(path, {"format": IDENTITY_FORMAT, "edition": ORG_EDITION, "failed": marks})
     return done, failed
 
 
@@ -439,6 +434,9 @@ def cmd_pull(args) -> int:
         print("받았다: " + (" · ".join(f"{c}({t})" for t, c in done) if done else "없음"))
         for tree, company, why in failed:
             print(f"못 받았다: {company}({tree}) — {why}")
+    if args.unattended and not stale_ahead(Book(None, 0), {}):
+        print("받았다: 없음 — 미리 받는 조직도가 다 지금 조직도 판이다")   # 서버 · 세션에 안 닿는다 — 사람 없는 판이 판마다 불러도 공짜다
+        return EXIT_OK
     if args.unattended:
         file = ep_session.known_file()
         if file is None:
@@ -461,7 +459,7 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("addr", nargs="+")
     q.add_argument("--most", type=int, default=LOOKUP_MOST)
     q.set_defaults(fn=cmd_show)
-    q = sub.add_parser("pull", help="사람까지 미리 받는 조직도(나의 회사 · 포스코홀딩스 · 포스코) 가운데 한 주가 넘은 것을 받는다")
+    q = sub.add_parser("pull", help="사람까지 미리 받는 조직도(나의 회사 · 포스코홀딩스 · 포스코) 가운데 지금 조직도 판으로 안 받은 것을 받는다")
     q.add_argument("--unattended", action="store_true", help="사람 없이 도는 쪽이 부를 때 — 로그인 손을 안 띄우고, 세션이 없으면 3")
     q.set_defaults(fn=cmd_pull)
     return p
