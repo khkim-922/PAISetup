@@ -20,7 +20,7 @@ OUTCOME_WORDS = {C.RUN_DONE: "됐다", C.RUN_FIRST: "첫 판 — 메일함의 �
                  C.RUN_SHAPE: "회사 메일 손의 답 꼴이 이 스킬이 아는 꼴과 달라 멈췄다 — 다음: 손이 바뀐 것이다. 이 스킬의 hand_answer.py 를 손의 새 꼴에 맞춘다",
                  C.RUN_SWAP: "지금 모습을 바꿔 끼우지 못했다 — 옛 판이 그대로다. 다음 판이 다시 쓴다",
                  C.RUN_UNREAD: "판이 기대는 파일을 못 읽어 아무것도 안 쓰고 멈췄다 — 지금 모습은 그대로다. 다음 판이 다시 읽는다"}
-MODE_WORDS = {C.MODE_FULL: "메일함 전체", C.MODE_NEW: "새 메일만", "-": "—"}
+MODE_WORDS = {C.MODE_FULL: "메일함", C.MODE_NEW: "새 메일만", "-": "—"}
 
 
 def summary(record: dict[str, Any]) -> str:

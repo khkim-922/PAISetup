@@ -3,14 +3,13 @@
 칸이 없거나 꼴이 다르면 `ShapeError` 로 멈춘다 — 잘못 옮기면 폴더 경로가 앞 판과 어긋나 거짓 옮김이 사람이 한 일로 선다. 손을 찾고
 부르는 것은 `scan_hand` 가 든다.
 
-    folders_of(answer) · rules_of(answer) · listed_of(answer, command) · since_of(answer, command)
+    folders_of(answer) · heads_of(answer) · rules_of(answer) · listed_of(answer, command) · since_of(answer, command)
 
-칸의 원본 — 손 `mail.py` 의 `cmd_folders` · `cmd_rules` · `mail_row` · `since_fields`(머리말 「무엇을 내나」).
+칸의 원본 — 손 `mail.py` 의 `cmd_folders` · `cmd_heads` · `cmd_rules` · `mail_row` · `since_fields`(머리말 「무엇을 내나」).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -22,19 +21,6 @@ MOVE_FOLDER = "move_folder"              # 규칙의 동작 낱말 — 폴더로
 
 class ShapeError(Exception):
     """손의 답이 이 파일이 아는 꼴이 아니다 — 메일의 글은 싣지 않고 어느 명령의 어느 칸인지만 댄다."""
-
-
-@dataclass
-class Since:
-    """「이 시각 뒤」 목록 한 쪽 — 메일 머리 · 총수 · 가장 늦은 메일 (때, 번호) · 못 내려간 상자 (자리, 폴더) · 모든편지함에만 선 수 · 보낸
-    분을 못 채운 폴더 메일 수 · 이어 볼 --start."""
-    mails: list[dict[str, Any]] = field(default_factory=list)
-    total: int = 0
-    latest: tuple[str, str] | None = None
-    stuck: list[tuple[str, str]] = field(default_factory=list)
-    lonely: int = 0
-    unfilled: int = 0
-    next_start: int | None = None
 
 
 def _date(text: str, command: str) -> str | None:
@@ -83,6 +69,18 @@ def folders_of(answer: dict[str, Any]) -> list[str]:
     return folders
 
 
+def heads_of(answer: dict[str, Any]) -> tuple[list[str], list[dict[str, Any]]]:
+    """상자 머리의 답 → (폴더 경로들, 머리를 받은 상자마다 {place, folder, total, top}) — `top` 은 대문자 번호(빈 상자는 빈 글자). 머리를 못
+    받은 상자(`total` 이 None)는 빠진다 — 그 상자는 머리 없이 끝까지 읽힌다."""
+    folders = folders_of(answer)
+    try:
+        heads = [{"place": h["place"], "folder": h["folder"], "total": int(h["total"]), "top": str(h["top"]).upper()}
+                 for h in answer["heads"] if h["total"] is not None]
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise ShapeError(f"heads — 답의 머리 칸이 아는 꼴이 아니다({type(exc).__name__})") from exc
+    return folders, heads
+
+
 def rules_of(answer: dict[str, Any]) -> list[dict[str, Any]]:
     """메일 규칙의 답 → [{unid, text, folder}] — `folder` 는 폴더로 옮기는 규칙의 받을 폴더, 아니면 None."""
     try:
@@ -92,13 +90,11 @@ def rules_of(answer: dict[str, Any]) -> list[dict[str, Any]]:
         raise ShapeError(f"rules — 답의 규칙 칸이 아는 꼴이 아니다({type(exc).__name__})") from exc
 
 
-def since_of(answer: dict[str, Any], command: str) -> Since:
-    """「이 시각 뒤」 목록의 답 한 쪽 → `Since`."""
+def since_of(answer: dict[str, Any], command: str) -> tuple[list[dict[str, Any]], int | None, list[tuple[str, str]], int]:
+    """「이 시각 뒤」 목록의 답 한 쪽 → (메일 머리들, 이어 볼 --start · 끝이면 None, 손이 훑는 상한에 닿아 못 내려간 상자 (자리, 폴더),
+    그 시각부터의 총수 — 쪽마다 같아야 받는 사이 목록이 안 바뀐 것이다)."""
     try:
-        newest, lonely = answer["newest"], answer["lonely"]
-        return Since(mails=mails_of(answer, command), total=answer["total"],
-                     latest=(newest["date"], newest["unid"].upper()) if newest else None,
-                     stuck=[(s["place"], s["folder"]) for s in answer["stuck"]],
-                     lonely=lonely["count"] if lonely else 0, unfilled=answer["unfilled"], next_start=answer["next_start"])
-    except (KeyError, TypeError, AttributeError) as exc:
+        return (mails_of(answer, command), answer["next_start"], [(x["place"], x["folder"]) for x in answer["stuck"]],
+                int(answer["total"]))
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise ShapeError(f"{command} — 답의 칸이 아는 꼴이 아니다({type(exc).__name__})") from exc

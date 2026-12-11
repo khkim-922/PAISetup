@@ -104,6 +104,7 @@ BARE_WORD = re.compile(r'[^\s"\'`|&;<>(){}\[\],=]+')
 # ── 꼴 바꾸기 ────────────────────────────────────────────────────────────────────
 def load(name, filename):
     """곁의 몸통을 모듈로 부른다 — 이름에 `-` 가 들어 import 문으로는 못 부른다."""
+    sys.dont_write_bytecode = True   # 씨앗 자리는 거울로 깔린다 — 캐시를 흘리지 않는다
     spec = importlib.util.spec_from_file_location(name, HERE / filename)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

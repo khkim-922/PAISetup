@@ -49,7 +49,7 @@ READ_ACTION = xplatform.READ_ACTION
 REFUSED_SERVICES = ("pkrqm050", "pkrqm055")                 # ERP 로 검사 결과를 보내는 서비스 — 이름이 읽기 꼴이어도 안 보낸다
 MAX_CHUNK = 92                                              # 한 요청의 날 수 끝 — 운영 서버라 석 달을 넘겨 보내지 않는다
 MAX_DAYS = MAX_CHUNK                                        # 받기 한 판이 확인 없이 받는 날 수의 끝 — 요청 하나가 덮는 만큼
-MAX_READS = 31                                              # 받기 한 판이 확인 없이 보내는 읽기 수의 끝 — 하루씩 받는 원장의 한 달
+MAX_READS = 31                                              # 받기 한 판이 --long 없이 보내는 읽기 수의 끝 — 하루씩 받는 원장의 한 달
 TRACE_VIEW = "lot_trace"                                    # 공정 추적 뷰 — 주간계획 로트 하나의 공정별 검사 줄
 TRACE_COLUMNS = ("lot", "step", "step_order", "_day", "rqst_no", "inspt_seq", "material", "verdict", "pallet", "ledger", "row_id")
 TRACE_DEFAULT = {"rqst": "RQST_NO", "seq": "INSPT_SEQ", "material": "MTRL_CD", "verdict": "VLTN_CD", "pallet": ""}
@@ -131,15 +131,13 @@ def do_fetch(args, source=None) -> dict:
         days = day_ledger.to_fetch(first, last, today, {r["day"] for r in day_ledger.days(db.db, args.ledger)}, spec.get("again", 0))
         return days, day_ledger.runs(days, spec.get("chunk", 1))
 
-    with Ledger(path, args.ledger) as db:               # 받을 날만 세고 놓는다 — 확인 창이 원장 잠금을 쥔 채 사람을 기다리지 않게
-        days, plan = planned(db)
-    if len(plan) > MAX_READS or len(days) > MAX_DAYS:
-        nxt = ledger_core.big_fetch(f"품질관리 원장 {spec['menu']} — 읽기 {len(plan)} 번 · {len(days)} 날로 한 판의 끝(읽기 {MAX_READS} 번 ·"
-                                    f" {MAX_DAYS} 날)을 넘는다", args.long)
-        if nxt is not None:
-            return {"ledger": args.ledger, "reads": len(plan), "days": len(days), "held": True, "next": nxt}
     with Ledger(path, args.ledger) as db:
-        days, plan = planned(db)                         # 묻는 사이 다른 받기가 채운 날은 다시 안 받는다
+        days, plan = planned(db)
+        if len(plan) > MAX_READS or len(days) > MAX_DAYS:
+            nxt = ledger_core.big_fetch(f"품질관리 원장 {spec['menu']} — 읽기 {len(plan)} 번 · {len(days)} 날로 한 판의 끝(읽기 {MAX_READS} 번 ·"
+                                        f" {MAX_DAYS} 날)을 넘는다", args.long)
+            if nxt is not None:
+                return {"ledger": args.ledger, "reads": len(plan), "days": len(days), "held": True, "next": nxt}
         done = [fill(db, args.ledger, spec, source, a, b) for a, b in plan]
         if args.ledger in traces():
             db.view(TRACE_VIEW, {k: trace_select(k, t) for k, t in traces().items()})
@@ -245,7 +243,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("ledger")
     p.add_argument("--from", dest="start", required=True, metavar="YYYYMMDD")
     p.add_argument("--to", dest="end", metavar="YYYYMMDD", help="없으면 --from 하루")
-    p.add_argument("--long", action="store_true", help=f"읽기가 {MAX_READS} 번 · 날이 {MAX_DAYS} 날을 넘는 받기를 보낼지 사용자의 화면에 확인 창을 띄워 묻는다 — 사람이 받자고 했을 때")
+    p.add_argument("--long", action="store_true", help=f"읽기가 {MAX_READS} 번 · 날이 {MAX_DAYS} 날을 넘는 받기도 보낸다 — 사람이 그 범위를 받자고 했을 때")
     p.add_argument("--today", metavar="YYYYMMDD", help=argparse.SUPPRESS)   # 검사가 「오늘」을 세운다
     ledger_cli.add_reading(sub, "qm.py")
     p = sub.add_parser("screen", help="화면 파일의 서버 호출 — 새 원장 정의를 쓰기 전에 본다")

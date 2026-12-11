@@ -100,6 +100,17 @@ class Views:
         log.info("폴더 목록: %d통 · 안 읽음 %d", len(entries), sum(e.unread for e in entries))
         return entries
 
+    def view_head(self, name_or_unid: str) -> tuple[int, str]:
+        """보기 · 폴더 하나의 머리 — (전체 줄 수, 맨 위 줄의 unid · 비었으면 빈 글자). 한 줄만 청해 답 머리의 ``toplevelentries`` 를 읽는다 —
+        상자의 메일을 다 받지 않고 그 상자가 바뀌었나를 가르는 쪽이 쓴다. 그 칸이 없거나 수가 아니면 ``MailboxError``."""
+        root = self._view(name_or_unid, 1, 1)
+        try:
+            total = int(root.get("toplevelentries", ""))
+        except ValueError as exc:
+            raise MailboxError(f"목록 머리에 전체 줄 수(toplevelentries)가 없다: {name_or_unid}") from exc
+        first = root.find("viewentry")
+        return total, (first.get("unid", "").upper() if first is not None else "")
+
     def list_sent_mail(self, count: int = 30, start: int = 1) -> list[Entry]:
         """보낸편지함을 받은편지함과 같은 ``Entry`` 꼴로 — 줄의 ``folder`` 는 ``SENT_FOLDER``, ``sender`` 는 그 보기의 수신인 열
         (받는 사람)이다. 메일 한 통을 unid 로 찾아 읽는 쪽이 쓴다 — 받는 사람을 갈라 보려면 ``list_sent``."""

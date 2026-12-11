@@ -1,9 +1,10 @@
 """보낸 분에 신원 붙이기 — 스캔이 쌓은 받은 메일의 보낸 분 주소마다 주소록 스킬의 신원 명령이 지은 신원을 지금 모습에 적는다.
 
-    got = attach(state, hand, at, full)      # 판 값(판 기록에 싣는다) — 묻지 못했으면 그 까닭. 판을 멈추지 않는다
+    got = attach(state, hand, at)            # 판 값(판 기록에 싣는다) — 묻지 못했으면 그 까닭. 판을 멈추지 않는다
 
 신원은 주소마다 한 줄로 지금 모습의 `senders`(주소 소문자 → 신원)에 산다 — 메일마다 베껴 두지 않는다(같은 사람의 메일 수백 통이 한 줄을
-가리킨다). 읽는 명령이 메일을 보일 때 그 주소의 신원을 붙인다. 신원의 칸과 뜻은 그 명령(스킬 company-directory 의 `scripts/identity.py`)
+가리킨다). 읽는 명령이 메일을 보일 때 그 주소의 신원을 붙인다. 판마다 그 명령의 미리 받기(`pull --unattended`)도 부른다 — 받을 것은
+그 명령이 관리자가 바꾸는 다시 받기 신호(조직도 판)로 가르고(판이 같으면 서버에 안 닿는다), 판이 바뀐 뒤에는 한 번에 한 회사씩 받는다. 신원의 칸과 뜻은 그 명령(스킬 company-directory 의 `scripts/identity.py`)
 머리말이 든다 — 이 조각은 상태 · 지은 때만 보고 칸을 안 푼다.
 
 신원 명령은 프로세스로 부른다(코드를 싣지 않는다). 그 명령이 없거나 · 시한을 넘기거나 · 꼴이 다르면 이번 판은 신원을 안 고치고 그 까닭을 판
@@ -67,19 +68,17 @@ def lookup_answer(done: subprocess.CompletedProcess) -> tuple[dict | None, str]:
     return got, ""
 
 
-def attach(state: dict[str, Any], hand: pathlib.Path, at: datetime, full: bool) -> dict[str, Any]:
-    """물을 주소(`wanted`)의 신원을 신원 명령으로 받아 지금 모습의 `senders` 에 적는다 — 「모름」 은 안 적는다. 메일함 전체 판이면 미리 받는
-    조직도 가운데 낡은 것 하나를 받게 한다(`pull --unattended`). 내는 것 — 판 값 {asked · filled · note}."""
+def attach(state: dict[str, Any], hand: pathlib.Path, at: datetime) -> dict[str, Any]:
+    """물을 주소(`wanted`)의 신원을 신원 명령으로 받아 지금 모습의 `senders` 에 적고 — 「모름」 은 안 적는다 — 미리 받는 조직도 가운데 지금
+    조직도 판이 아닌 것 하나를 받게 한다(`pull_org`). 내는 것 — 판 값 {asked · filled · note}."""
     addrs = wanted(state)
-    script = find_identity(hand) if addrs or full else None
+    script = find_identity(hand)
     if script is None:
         return {"note": "신원 명령(company-directory 의 scripts/identity.py)을 못 찾아 보낸 분 신원을 안 붙였다"} if addrs else {}
-    info: dict[str, Any] = {}
-    if addrs:
-        info = lookup_senders(state, script, addrs, at)
-        if "asked" not in info:          # 답을 못 받았다 — 이번 판은 미리 받기도 안 한다
-            return info
-    why = pull_org(script) if full else ""
+    info: dict[str, Any] = lookup_senders(state, script, addrs, at) if addrs else {}
+    if addrs and "asked" not in info:   # 답을 못 받았다 — 이번 판은 미리 받기도 안 한다
+        return info
+    why = pull_org(script)
     if why:
         info["note"] = " · ".join(x for x in (info.get("note"), why) if x)
     return info
@@ -109,7 +108,7 @@ def merge_senders(senders: dict[str, Any], people: dict[str, Any], stamp: str) -
 
 
 def pull_org(script: pathlib.Path) -> str:
-    """미리 받는 조직도 가운데 낡은 것 하나를 받게 한다(`pull --unattended`) — 못 받은 까닭, 됐으면 빈 글자."""
+    """미리 받는 조직도 가운데 지금 조직도 판이 아닌 것 하나를 받게 한다(`pull --unattended`) — 못 받은 까닭, 됐으면 빈 글자."""
     done, why = run_identity(script, ["pull", "--unattended"], [], C.IDENTITY_PULL_TIMEOUT_S)
     if done is not None and done.returncode:
         return f"조직도 미리 받기가 종료 값 {done.returncode} 로 끝났다"

@@ -2591,6 +2591,28 @@ def rule_line(r) -> str:
     return f"{RULE_BOX_WORDS.get(r.box, r.box)} · {cond or '조건 없음'} · {RULE_ACTION_WORDS.get(r.action, r.action)}{where}{fwd}"
 
 
+def cmd_heads(args, inbox) -> dict:
+    """상자마다의 머리 — 받은편지함 · 폴더마다 · 보낸편지함의 전체 통 수와 맨 위 메일(번호). 상자마다 한 줄만 청한다(메일을 다 받지 않는다).
+    상자 하나의 보기가 지면 그 상자만 ``total`` · ``top`` 이 None 이고 ``why`` 에 까닭을 단다 — 끊긴 세션은 그대로 올라간다."""
+    box = open_mailbox(args, inbox)
+    folders = box.folders()
+    boxes = [(PLACE_INBOX, "", box.view), *((PLACE_FOLDER, f.path, f.unid) for f in folders), (PLACE_SENT, "", INBOX.SENT_VIEW)]
+    out = []
+    for place, folder, view in boxes:
+        try:
+            total, top = box.view_head(view)
+        except INBOX.SessionExpired:
+            raise
+        except INBOX.MailboxError as exc:
+            out.append({"place": place, "folder": folder, "total": None, "top": None, "why": str(exc)})
+            print(f"{folder or place} · 머리를 못 받았다 — {exc}")
+            continue
+        out.append({"place": place, "folder": folder, "total": total, "top": top})
+        print(f"{folder or place} · {total}통 · 맨 위 {top or '없음'}")
+    print(f"— 상자 {len(out)}개")
+    return {"folders": [f.path for f in folders], "heads": out}
+
+
 def cmd_rules(args, inbox) -> dict:
     """메일 규칙을 한 줄씩 unid 와 함께 찍고 그 수를 붙인다."""
     box = open_mailbox(args, inbox)
@@ -3422,6 +3444,7 @@ COMMAND_HELP = {
     "open": "메일 한 통을 사람의 Edge 에 띄운다 — 비서 쪽 세션이 살았으면 그 Edge, 끊겼으면 평소 Edge(세션을 새로 받지 않는다). 띄운 화면이 그 메일을 읽음으로 바꾼다",
     "draft": "임시메일 짓기 — 출발 하나 × 바꿀 것 아무 조합 → 임시저장(안 나간다)",
     "rules": "메일 분류 규칙 — 줄 끝의 unid 로 고치고 지운다",
+    "heads": "상자마다 전체 통 수 · 맨 위 메일 — 상자가 바뀌었나를 메일을 다 받지 않고 가른다",
     "receipts": "보낸 메일 한 통의 받는 분마다 수신상태 · 읽은 때(웹메일의 「수신상태」 창)",
     **{f"preview-{k}": f"{w} · 미리 보기 — 바뀔 판과 확인 열쇠를 낸다(안 바꾼다)" for k, w in PAIRED_HELP.items()},
     **{("send-draft" if k == "send" else f"apply-{k}"): f"{w} · 실행 — 미리 보기의 확인 열쇠(--confirm)가 지금 판과 맞을 때만"
@@ -3430,7 +3453,7 @@ COMMAND_HELP = {
 # 맨 위 --help 의 지도 — (묶음 머리, 지키는 선, 줄들). 줄은 명령 이름이거나 짝(PAIRED_HELP 의 열쇠)이고, 한 줄의 말은 COMMAND_HELP ·
 # PAIRED_HELP 에서 온다. 명령을 더하면 그 표 한 줄과 여기 한 자리다
 COMMAND_MAP = (
-    ("찾기 · 읽기 — 끝: 읽기만", "읽음 표시도 그대로다", ("search", "list", "summary", "read", "read-many", "attachment", "folders", "rules", "receipts", "session")),
+    ("찾기 · 읽기 — 끝: 읽기만", "읽음 표시도 그대로다", ("search", "list", "summary", "read", "read-many", "attachment", "folders", "heads", "rules", "receipts", "session")),
     ("사람에게 띄우기 — 끝: 사람의 Edge 에 그 메일 화면", "띄운 화면이 그 메일을 읽음으로 바꾼다 — 사람이 열라고 한 메일만 띄운다", ("open",)),
     ("짓기 → 보내기 — 끝: 임시저장, 그 뒤 따로 [보내기]", "저장은 안 나간다 · 보내기는 미리 본 판의 열쇠로만(편집 화면에서 지은 것은 "
      "draft 가 열쇠를 낸다)", ("draft", "send")),
@@ -3701,6 +3724,7 @@ def parser() -> argparse.ArgumentParser:
             q.add_argument(CONFIRM_FLAG, required=True, help="preview-send · draft 가 낸 확인 열쇠 — 그 뒤 화면에서 바뀌면 안 나간다")
     paired("mark", mark_args, mail=True)
     one("rules", cmd_rules, mail=False)
+    one("heads", cmd_heads, mail=False)
     paired(PAIR_FOLDER, folder_args)
     paired(PAIR_MOVE, move_args)
     paired(PAIR_TRASH, trash_args)

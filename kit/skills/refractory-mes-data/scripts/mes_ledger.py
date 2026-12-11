@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime
 import itertools
 import pathlib
+import re
 import tomllib
 
 import day_ledger
@@ -25,6 +26,7 @@ from day_ledger import BadLedger, day_of
 KINDS = ("snapshot", "dated")
 DAY_FORMATS = {"yyyymmdd": "%Y%m%d", "yyyy-mm-dd": "%Y-%m-%d"}   # 화면이 날짜 칸에 넣는 꼴 — 원장 정의의 dates.format
 MAX_CHUNK = 31                                                   # 한 요청의 날 수 끝 — 운영 서버라 한 달을 넘겨 보내지 않는다
+HOUR_OF = re.compile(r"[ T](\d{2}):")                            # 날 열 값의 시각 — 「2026/12/08 23:19:35」
 EMPTY_KEYS = ("", "None")                                        # 열쇠 읽기가 「없다」 대신 내는 값
 KEY_FIELDS = ("service", "action", "dataset", "column", "param")  # [keys] 에 꼭 드는 칸
 # 원장이 보내도 되는 「서비스&동작」 — 화면 파일에서 그 화면의 조회로 쓰인 것을 재어 하나씩 더한다. 동작 이름만으로는 못 가린다 — 같은 find ·
@@ -93,6 +95,9 @@ def load(path: pathlib.Path) -> dict:
             dates = spec.get("dates", {})
             if not dates.get("from") or not dates.get("to"):
                 raise BadLedger(f"원장 {name} 은 dated 인데 dates.from · to 가 없다")
+            rollover = dates.get("rollover_hour")
+            if rollover is not None and (not dates.get("column") or type(rollover) is not int or not 0 <= rollover <= 23):
+                raise BadLedger(f"원장 {name} 의 dates.rollover_hour 는 날 열(dates.column)이 있고 0 ~ 23 의 정수여야 한다")
             if not dates.get("column") and spec.get("chunk", 1) != 1:
                 raise BadLedger(f"원장 {name} 은 날 열이 없어 chunk = 1 이어야 한다")
             if not 1 <= spec.get("chunk", 1) <= MAX_CHUNK:
@@ -137,6 +142,16 @@ def reads(spec: dict, runs: int) -> int:
     return len(combos(each_of(spec, "20000101"), spec.get("pairs"))) * runs
 
 
+def work_day_of(value: str, rollover: int | None) -> str:
+    """날 열의 값 → 근무일 ``YYYYMMDD`` — ``rollover``(그 시 이후는 다음 근무일인 시)가 있으면 그 시 이후의 시각은 다음 날이다. 밤 근무가 전날 그 시에
+    시작해 근무일이 하루 앞서는 화면의 열이다. 날로 안 읽히면 빈 글자."""
+    day = day_of(value)
+    hour = HOUR_OF.search(value or "")
+    if day and rollover is not None and hour and int(hour.group(1)) >= rollover:
+        return (day_ledger.parse_day(day) + datetime.timedelta(days=1)).strftime(day_ledger.DAY_FORMAT)
+    return day
+
+
 def _day_as(day: str, spec: dict) -> str:
     """``YYYYMMDD`` → 화면이 날짜 칸에 넣는 꼴."""
     return datetime.datetime.strptime(day, "%Y%m%d").strftime(DAY_FORMATS[spec.get("dates", {}).get("format", "yyyymmdd")])
@@ -170,7 +185,7 @@ def pull(read, spec: dict, first: str, last: str) -> dict:
     없는 열이면 그 값을 열로 더해 든다. 날은 snapshot 이 ``first``(받은 날), dated 는 날 열의 값 — 기간 밖 · 날로 안 읽히는 줄은 ``stray`` 다.
     묶음끼리 열이 다르면 ``BadLedger``."""
     dated = spec["kind"] == "dated"
-    column = spec.get("dates", {}).get("column")
+    column, rollover = (spec.get("dates", {}).get(k) for k in ("column", "rollover_hour"))
     if dated and not column and first != last:
         raise BadLedger(f"날 열이 없는 원장은 하루씩 받는다({spec['service']} · {first}~{last})")
     window = {spec["dates"]["from"]: _day_as(first, spec), spec["dates"]["to"]: _day_as(last, spec)} if dated else {}
@@ -187,7 +202,7 @@ def pull(read, spec: dict, first: str, last: str) -> dict:
             raise BadLedger(f"원장 {spec['service']} 의 묶음 {combo} 이 다른 열을 냈다 — 원장 정의의 each 를 다시 잰다")
         for row in table["rows"]:
             row = {**row, **{c: combo[c] for c in extra}}
-            day = (day_of(row.get(column, "")) if column else first) if dated else first
+            day = (work_day_of(row.get(column, ""), rollover) if column else first) if dated else first
             if day and first <= day <= last:
                 rows.append({**row, "_day": day})
             else:

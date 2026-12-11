@@ -523,6 +523,7 @@ def copilot_write(fn, *args):
 
 
 def load_module(name, filename):
+    sys.dont_write_bytecode = True   # 씨앗 자리는 거울로 깔린다 — 캐시를 흘리지 않는다
     spec = importlib.util.spec_from_file_location(name, HERE / filename)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

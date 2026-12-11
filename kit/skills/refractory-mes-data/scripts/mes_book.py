@@ -37,7 +37,7 @@ TREE = HERE.parent / "references" / "MES_MENU.md"
 LEDGER_FILE, LEDGER_ENV = "mes.sqlite", "MES_LEDGER"
 NO_CODE = "답에 ErrorCode 가 없다 — 서버가 답을 다 짓지 못했다(무거운 조회가 겹친 때 난다 · 조금 뒤 다시 받는다)"
 FORMS_DIR = "forms"          # 데이터 뿌리 아래 이 스킬 폴더의 화면 파일 곁간
-MAX_READS = 31               # 받기 한 판이 확인 없이 보내는 읽기 수의 끝 — 하루씩 받는 원장의 한 달. 운영 MES 를 여럿이 함께 쓴다
+MAX_READS = 31               # 받기 한 판이 --long 없이 보내는 읽기 수의 끝 — 하루씩 받는 원장의 한 달. 운영 MES 를 여럿이 함께 쓴다
 MAX_DAYS = 31                # 받기 한 판이 --long 없이 받는 날 수의 끝
 SLOW_STOP = "MES 가 시한 안에 답하지 않아 받기를 멈췄다 — 서버가 바쁘다. 다음: 다시 보내지 않는다. 사람에게 서버가 느려 멈췄다고 알리고, 사람이 받자고 할 때 같은 명령을 부른다"
 SLOW_RESUME = " — 앞서 받은 묶음은 원장에 남아 남은 날부터 잇는다"   # 날마다 쌓는 원장의 받기만 이어 받는다
@@ -73,19 +73,16 @@ def _day_arg(text: str | None, flag: str) -> str | None:
 
 def _reader(mes, args, spec: dict):
     """읽기 하나 — ``Mes.read`` 가 세션이 죽었을 때만 다시 선다. MES 가 거절하면 ``ep_session.AppError``(종료 1 — 까닭을 사람에게 전한다).
-    시한을 넘기면 다시 보내지 않고 받기를 멈춘다(``SLOW_STOP`` — 바쁜 서버에 같은 읽기를 더 얹지 않는다). 한 명령이 보낸 읽기가 사용자의 확인
-    (``args.confirmed`` — 받기 앞 멈춤이나 여기서 띄운 확인 창의 「예」) 없이 ``MAX_READS`` 에 이르면 큰 받기의 문(``ledger_core.big_fetch``)을
-    지난다 — 열쇠마다 읽는 원장은 보내기 전에 셀 수 없어 보내면서 센다."""
+    시한을 넘기면 다시 보내지 않고 받기를 멈춘다(``SLOW_STOP`` — 바쁜 서버에 같은 읽기를 더 얹지 않는다). 한 명령이 보낸 읽기가 ``--long``
+    없이 ``MAX_READS`` 에 이르면 큰 받기의 문(``ledger_core.big_fetch``)에서 멈춘다 — 열쇠마다 읽는 원장은 보내기 전에 셀 수 없어 보내면서 센다."""
     sent = [0]
     resume = SLOW_RESUME if spec["kind"] == "dated" and getattr(args, "command", "") == "fetch" else ""
 
     def read(service: str, params: dict) -> dict:
-        if sent[0] >= MAX_READS and not getattr(args, "confirmed", False):
+        if sent[0] >= MAX_READS and not args.long:
             why = f"운영 MES 원장 {spec['menu']} — 읽기 {sent[0]} 번을 보내 한 판의 끝(읽기 {MAX_READS} 번)에 이르렀다"
-            if ledger_core.big_fetch(why, args.long) is not None:
-                raise Stop(EXIT_TOOL, "tool", f"{why} — 멈췄다{resume}. 다음: " + (ledger_core.REFUSED if args.long else
-                           f"{ledger_core.ASK_PURPOSE}. 남은 것을 다 받자고 하면 {ledger_core.LONG_AGAIN}"), stepped=True)
-            args.confirmed = True
+            raise Stop(EXIT_TOOL, "tool", f"{why} — 멈췄다{resume}. 다음: {ledger_core.ASK_PURPOSE}. 남은 것을 다 받자고 하면 {ledger_core.BACKGROUND}",
+                       stepped=True)
         sent[0] += 1
         try:
             got = mes.read(service, params)
@@ -126,13 +123,11 @@ def do_fetch(args, mes) -> dict:
         days = mes_ledger.to_fetch(spec, first or today, last or today, today, {r["day"] for r in day_ledger.days(db.db, args.ledger)})
         return days, day_ledger.runs(days, spec.get("chunk", 1))
 
-    with Ledger(path, args.ledger) as db:               # 받을 날만 세고 놓는다 — 확인 창이 원장 잠금을 쥔 채 사람을 기다리지 않게
-        days, plan = planned(db)
-    held = _held_back(args, spec, len(plan), len(days))
-    if held:
-        return held
     with Ledger(path, args.ledger) as db:
-        days, plan = planned(db)                         # 묻는 사이 다른 받기가 채운 날은 다시 안 받는다
+        days, plan = planned(db)
+        held = _held_back(args, spec, len(plan), len(days))
+        if held:
+            return held
         done = [fill(db, args.ledger, spec, read, a, b) for a, b in plan]
     out = {"ledger": args.ledger, "menu": spec["menu"], "kind": spec["kind"], "file": str(path), "fetched": len(done),
            "rows": sum(r["rows"] for r in done), "seconds": round(sum(r["seconds"] for r in done), 1), "runs": done}
@@ -146,7 +141,7 @@ def do_fetch(args, mes) -> dict:
 
 def _held_back(args, spec: dict, runs: int, days: int) -> dict | None:
     """받기 앞 멈춤 — 보낼 읽기(``mes_ledger.reads``)가 ``MAX_READS`` 를 넘거나 받을 날이 ``MAX_DAYS`` 를 넘으면 보내지 않고 그 수와 다음 걸음을
-    답한다(``--long`` 이면 사용자의 확인 창 — 원장 바탕 ``ledger_core.big_fetch``). 보낼 일이면 None. 확인 창의 「예」는 그 판의 읽기 끝도 푼다."""
+    답한다(``--long`` 이면 보낸다 — 원장 바탕 ``ledger_core.big_fetch``). 보낼 일이면 None."""
     n = mes_ledger.reads(spec, runs)
     if n <= MAX_READS and days <= MAX_DAYS:
         return None
@@ -154,7 +149,6 @@ def _held_back(args, spec: dict, runs: int, days: int) -> dict | None:
     nxt = ledger_core.big_fetch(f"운영 MES 원장 {args.ledger} — {amount}로 한 판의 끝(읽기 {MAX_READS} 번 · {MAX_DAYS} 날)을 넘는다", args.long,
                                 narrow=spec["kind"] == "dated" and args.command == "fetch")
     if nxt is None:
-        args.confirmed = True
         return None
     return {"ledger": args.ledger, "reads": n, "days": days, "held": True, "next": nxt}
 

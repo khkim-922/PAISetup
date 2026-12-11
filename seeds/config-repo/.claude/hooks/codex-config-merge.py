@@ -79,6 +79,7 @@ def load_merger():
     path = pathlib.Path(__file__).resolve().with_name(MERGER_FILE)
     if not path.is_file():
         raise Fail('config', f'곁에 {MERGER_FILE} 이 없다')
+    sys.dont_write_bytecode = True   # 씨앗 자리는 거울로 깔린다 — 캐시를 흘리지 않는다
     spec = importlib.util.spec_from_file_location('codex_hook_install', path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

@@ -10,8 +10,8 @@
     cols, rows = query(path, "SELECT … FROM pl_center WHERE _month >= '202601'")
     asked_period("SELECT … WHERE _month >= '202601'", MONTH)    # ('202601', None) — SQL 이 기간 열을 견줘 막은 (처음, 끝)
     coverage(path, sql, MONTH, until="202612")         # {"pl_center": (["202603"], ["202601", "202602"])} — 짚은 원장마다 (안 받은 칸, 받아 둔 칸)
-    too_long("12 칸", 420.0, False, long)              # 「받지 않았다 — … 사용자에게 묻고 …」 · 보낼 일이면 None — --long 이면 확인 창(big_fetch)
-    big_fetch("읽기 40 번 · 60 날", long)               # 큰 받기의 문 — --long 이 없으면 물을 말, 있으면 확인 창에서 「예」일 때만 None
+    too_long("12 칸", 420.0, False, long)              # 「받지 않았다 — … 사용자에게 묻고 …」 · 보낼 일이면 None — --long 이면 보낸다(big_fetch)
+    big_fetch("읽기 40 번 · 60 날", long)               # 큰 받기의 문 — --long 이 없으면 물을 말, 있으면 None(보낸다)
 
 원장 하나는 표 하나이고 첫 열이 기간 칸 열(``Period.column``)이다. 칸마다 받은 기록은 ``Period.record`` 표의 (ledger, ``Period.key``) 줄이 든다.
 쓰기(바꿔 끼우기 · 기록의 꼴)는 기간 칸마다 드는 것이 달라 부르는 쪽의 ``Ledger`` 가 든다.
@@ -165,14 +165,14 @@ def coverage(path: pathlib.Path, sql: str, period: Period, skip: frozenset = fro
 
 
 # ── 받기 앞 멈춤 ─────────────────────────────────────────────────────────
-# 운영 서버는 여럿이 함께 쓴다 — 큰 받기는 보내기 전에 멈추고, 사람이 받자고 하면 같은 명령에 --long 을 붙여 배경으로 띄운다. --long 은 멈춤을
-# 풀지 않는다 — 사용자의 화면에 확인 창을 띄우고, 사람이 「예」를 눌러야 보낸다(big_fetch)
+# 운영 서버는 여럿이 함께 쓴다 — 큰 받기는 보내기 전에 멈추고, 사람이 받자고 하면(그 범위를 물음에 댔으면) 같은 명령에 --long 을 붙여 배경으로
+# 띄운다. 서버를 지키는 것은 요청 간격 · 서버의 줄 · 시한 멈춤(ep_session)이라 사람이 자리에 없어도 --long 받기는 돈다
 LONG_SECONDS = 60          # 받기 어림이 이만큼을 넘으면 받기 전에 어림과 다음 걸음을 답한다 — 셸 기본 시한(2 분)에 잘리기 전에
 ASK_SECONDS = 300          # 받기 어림이 이만큼을 넘으면 받기 전에 사용자에게 묻는다
 BACKGROUND = ("같은 명령에 --long 을 붙여 배경으로 띄우고(셸 시한을 그만큼 길게 줘도 된다) 끝 알림을 기다린다 — 도중에 멎어도 받은 칸은 원장에"
               " 남아 같은 명령이 남은 칸부터 잇는다")
-LONG_AGAIN = BACKGROUND + ". 큰 받기라 사용자의 화면에 확인 창이 뜨고 사용자가 「예」를 눌러야 보낸다"
-ASK_PURPOSE = "받기 전에 사용자에게 그것을 말하고, 무엇을 보려는지와 그 목적에 드는 기간을 묻는다"
+ASK_PURPOSE = ("사용자가 이 범위를 물음에 이미 댔으면(「5 년치 받아 줘」) 묻지 않고 바로 다시 띄운다. 아니면 받기 전에 사용자에게 그것을 말하고,"
+               " 무엇을 보려는지와 그 목적에 드는 기간을 묻는다")
 NARROW = "기간을 줄이자고 하면 --from · --to 를 좁혀 다시 부른다"
 ABOUT = "약 {value} {unit}"
 UNIT_SECONDS = {"초": 1, "분": 60}
@@ -190,36 +190,13 @@ def held_back(why: str, ask: bool = True, narrow: bool = True) -> str:
     ``--long`` 으로 띄운다(셸 시한에만 걸린 받기). ``narrow`` 는 그 명령에 좁힐 기간(--from · --to)이 있나다."""
     if not ask:
         return f"받지 않았다 — {why}. 사용자에게 그것을 말하고 {BACKGROUND}"
-    return f"받지 않았다 — {why}. {ASK_PURPOSE}. 그 기간을 다 받자고 하면 {LONG_AGAIN}" + (f". {NARROW}" if narrow else "")
+    return f"받지 않았다 — {why}. {ASK_PURPOSE}. 그 기간을 다 받자고 하면 {BACKGROUND}" + (f". {NARROW}" if narrow else "")
 
 
 def big_fetch(why: str, long: bool, narrow: bool = True) -> str | None:
-    """큰 받기의 문 — ``--long`` 이 없으면 보내지 않고 사용자에게 물을 말(``held_back``), 있으면 사용자의 화면에 확인 창을 띄워 「예」면 None(보낸다),
-    아니면 ``REFUSED``. ``why`` 는 무엇이 커서 멈췄나다 — 확인 창에도 그대로 실린다."""
-    if not long:
-        return held_back(why, narrow=narrow)
-    return None if confirm(f"받을 것: {why}.") else REFUSED
+    """큰 받기의 문 — ``--long`` 이 없으면 보내지 않고 사용자에게 물을 말(``held_back``), 있으면 None(보낸다). ``why`` 는 무엇이 커서 멈췄나다."""
+    return None if long else held_back(why, narrow=narrow)
 
-
-CONFIRM_TITLE = "사내 서버 받기 확인"
-CONFIRM_YES = 6            # 창이 「예」에 내는 값(MessageBoxW 와 같다)
-CONFIRM_SECONDS = 600      # 확인 창이 사람의 답을 기다리는 끝 — 지나면 「아니오」다. 받기가 원장 잠금을 쥔 채 묻는다
-CONFIRM_FLAGS = 0x4 | 0x20 | 0x40000 | 0x10000   # 예 · 아니오 | 물음표 | 맨 위 | 앞에 띄운다
-REFUSED = ("받지 않았다 — 사용자가 확인 창에서 「아니오」를 눌렀거나, 창이 답 없이 닫혔거나, 창을 띄울 수 없었다(사람이 없는 실행). 다음: 다시 부르지 않는다. 사용자에게 무엇을"
-           " 보려는지와 그 목적에 드는 기간을 묻고, 기간을 좁혀 부르거나 받아 둔 원장으로 답한다")
-
-
-def confirm(what: str) -> bool:
-    """사용자의 화면에 예 · 아니오 창을 띄워 큰 받기를 보낼지 묻는다 — 「예」면 참. 창을 못 띄우면(Windows 밖 · 사람이 없는 세션)이나
-    ``CONFIRM_SECONDS`` 안에 답이 없으면 거짓. 창은 모델이 누를 수 없다 — 이 받기를 보낼지는 사람이 정한다."""
-    try:
-        import ctypes
-        box = ctypes.windll.user32.MessageBoxTimeoutW     # 문서에 없지만 user32 가 오래 내준 이름 — 시한이 지나면 32000 을 낸다
-    except (ImportError, AttributeError, OSError):
-        return False
-    text = (f"{what}\n\n운영 서버는 회사 사람들이 함께 씁니다. 이 받기가 정말 필요하고 기간이 목적에 맞을 때만 「예」를 누르세요."
-            "\n「아니오」를 누르면 아무것도 보내지 않습니다.")
-    return box(None, text, CONFIRM_TITLE, CONFIRM_FLAGS, 0, CONFIRM_SECONDS * 1000) == CONFIRM_YES
 
 
 def too_long(amount: str, seconds: float | None, unpaced_over: bool, long: bool = False) -> str | None:
