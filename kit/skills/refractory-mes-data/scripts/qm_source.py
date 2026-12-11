@@ -29,13 +29,13 @@ APP_PATH = "/IspApp/"                               # 앱 정의 · 화면 파�
 LAUNCHER_UA = "XPLATFORM/9.2 Runtmie (compatible; Mozilla/4.0; MSIE7.0; System=Win64)"   # 실행기의 것 그대로(철자도)
 XML_TYPE = "text/xml; charset=UTF-8"
 TIMEOUT = 180                                       # 제품 검사실적은 9 일에 10 초 남짓 — 석 달이면 분 단위로 간다
-GAP_SECONDS = 2.0                                   # 서비스 요청 사이의 간격 — 운영 서버를 여럿이 함께 쓴다(``PACE``)
+GAP_SECONDS = 2.0                                   # 요청 사이의 가장 짧은 간격 — 운영 서버를 여럿이 함께 쓴다(``PACE``)
 MODULE = "MEQM"                                     # 앱 이름 — 메뉴 · 권한 조회가 받는다
 COMMON = "m000000000-service"                       # 공통 서비스 — 사용자 · 권한 · 메뉴
 DAY_FORMATS = {"yyyymmdd": "%Y%m%d", "yyyy-mm-dd": "%Y-%m-%d"}   # 화면이 날짜 칸에 넣는 꼴 — 원장 정의의 dates.format
 
 
-PACE = ep_session.Pace(GAP_SECONDS)
+PACE = ep_session.Pace(GAP_SECONDS, "refractory-qm")   # 이 PC 의 모든 명령이 한 줄 — 서비스 요청 · 화면 파일이 함께 지난다
 
 
 class QmError(Exception):
@@ -62,7 +62,7 @@ class ScreenSource:
         url = f"{QM}{APP_PATH}{MODULE}/{screen}.xfdl"
         req = urllib.request.Request(url, headers={"User-Agent": LAUNCHER_UA})
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            with PACE, urllib.request.urlopen(req, timeout=TIMEOUT) as r:
                 return xplatform.decoded(r.read())
         except urllib.error.HTTPError as exc:
             raise QmError(f"화면 파일이 없다({screen} · HTTP {exc.code}) — 화면 번호는 메뉴의 MN_ID 다") from exc

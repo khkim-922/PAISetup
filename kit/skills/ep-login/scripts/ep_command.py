@@ -179,6 +179,8 @@ def _failed(app, exc: Exception, app_error: str, args_errors: tuple) -> tuple[di
     def one_of(*names) -> bool:
         return bool(app) and isinstance(exc, tuple(getattr(app, n) for n in names))
 
+    if isinstance(exc, ep_session.ServerBusy):          # 앱 손마다 예외 이름이 달라도 한 말 — 서버에 아무것도 안 갔다
+        return {"error": "tool", "message": str(exc)}, EXIT_TOOL
     if one_of("SessionExpired", "SessionMissing"):
         return {"error": "session", "message": f"{exc}. {NEXT_EP_LOGIN}"}, EXIT_SESSION
     if one_of(*args_errors):

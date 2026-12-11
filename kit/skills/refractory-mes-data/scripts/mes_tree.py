@@ -8,7 +8,7 @@
     text, took = forms.get("OR/b110100090.xfdl", fetch)  # fetch(path) → 글 · 새로 받았으면 took 이 그 초
     doc = render(menu_rows, calls, marks, fingers)       # 마크다운 한 장 — calls 는 화면 번호 → calls_by_kind(글)
 
-화면 파일은 로그인 없이 받지만 운영 서버라 곁간에 두고 받는 사이를 띄운다(``PAUSE``). 곁간은 데이터 뿌리 아래 이 스킬 폴더의 ``forms`` 다 —
+화면 파일은 로그인 없이 받지만 운영 서버라 곁간에 두고, 받는 사이는 ``fetch`` 가 지나는 서버의 줄이 띄운다. 곁간은 데이터 뿌리 아래 이 스킬 폴더의 ``forms`` 다 —
 화면이 바뀌면 ``--refresh`` 로 다시 받는다.
 """
 
@@ -21,7 +21,6 @@ from collections import Counter
 
 import xplatform
 
-PAUSE = 0.3            # 화면 파일 사이에 쉬는 초 — 운영 서버라 한 줄로 몰아 받지 않는다
 MARK_WORDS = {         # 화면의 가름 — 낱말 하나가 뜻 하나다
     "mes-only": "MES 에만 있다",
     "live": "지금 상태를 읽는다",
@@ -44,7 +43,7 @@ class FormCache:
         self.root, self.refresh = pathlib.Path(root), refresh
 
     def get(self, path: str, fetch) -> tuple[str, float]:
-        """화면 파일의 글과 새로 받은 데 든 초 — 곁간에 있고 ``refresh`` 가 아니면 0 초다. 받으면 곁간에 남기고 ``PAUSE`` 만큼 쉰다."""
+        """화면 파일의 글과 새로 받은 데 든 초 — 곁간에 있고 ``refresh`` 가 아니면 0 초다. 받으면 곁간에 남긴다."""
         kept = self.root / path
         if kept.is_file() and not self.refresh:
             return kept.read_text(encoding="utf-8"), 0.0
@@ -53,7 +52,6 @@ class FormCache:
         kept.parent.mkdir(parents=True, exist_ok=True)
         kept.write_text(text, encoding="utf-8", newline="\n")
         took = time.time() - start
-        time.sleep(PAUSE)
         return text, took
 
 
