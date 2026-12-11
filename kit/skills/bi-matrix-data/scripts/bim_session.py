@@ -42,7 +42,7 @@ TIMEOUT = 60
 QUERY_TIMEOUT = 900                                   # 보고서 SELECT 는 서버에서 분 단위로 돌 수 있다
 STATE_DIR = ".bi-matrix"                              # 홈 아래 — 쿠키 · 사용자 번호
 GAP_SECONDS = 2.0                                     # 요청 사이의 가장 짧은 간격 — 분석계도 여럿이 함께 쓴다
-PACE = ep_session.Pace(GAP_SECONDS, "bi-matrix")      # 이 PC 의 모든 명령이 한 줄 — 보고서 받기 · SELECT 가 함께 지난다
+PACE = ep_session.Pace(GAP_SECONDS, "bi-matrix")      # 이 PC 의 모든 명령이 BI-Matrix 한 줄 — 보고서 받기 · SELECT 가 함께 지난다(MES · 품질관리와는 다른 줄)
 
 
 def answered(raw: bytes) -> bool:

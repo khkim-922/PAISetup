@@ -58,7 +58,7 @@ SESSION_COOKIES = ("MEPN", "JSESSIONID")                 # 실행기가 본문 �
 LAUNCHER_UA = "XPLATFORM/9.2 Runtmie (compatible; Mozilla/4.0; MSIE7.0; System=Win64)"   # 실행기의 것 그대로(철자도)
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Trident/7.0; rv:11.0) like Gecko"
 TIMEOUT = 60
-GAP_SECONDS = 2.0      # 요청 사이의 가장 짧은 간격 — 운영 MES 를 여럿이 함께 쓴다. 이 PC 의 모든 명령이 한 줄(PACE)을 지난다
+GAP_SECONDS = 2.0      # 요청 사이의 가장 짧은 간격 — 운영 MES 를 여럿이 함께 쓴다. 이 PC 의 모든 명령이 MES 한 줄(PACE)을 지난다 — 품질관리 · BI-Matrix 는 제 줄이라 함께 간다
 XML_TYPE = "text/xml; charset=UTF-8"   # 서비스 요청 본문의 꼴 — 실행기가 보내는 그대로
 STATE_DIR = ".refractory-mes"                       # 홈 아래 — MES 쿠키 · 사용자 · 메뉴를 남긴다
 MENU_FILE = "menu.json"
