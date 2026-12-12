@@ -88,7 +88,6 @@ Remove-Variable putBack, pair -ErrorAction SilentlyContinue
 if ($null -eq $EXIT_REFUSED -or -not $WINDOW_REBUILT -or -not $PUT_BACK_APP.Count) { throw "입히기 값이 다 안 섰다: $PUTBACK_FILE — 스킬 drm-office-read 를 다시 깐다" }
 # 앱마다 갈아 끼우는 손. ⚠ PowerShell 변수 이름은 대소문자를 안 가린다 — 손 안의 지역 이름과 겹치지 않게 짓는다
 $REBUILD_HAND = @{ 'Excel' = 'Set-WorkbookFrom'; 'PPT' = 'Set-DeckFrom'; 'Word' = 'Set-BodyFrom' }
-$PptWasRunning = $false   # 띄우기(New-OfficeApp)가 이 범위에 쓴다 — 끝내기가 사람이 쓰던 파워포인트를 안 끄게
 $UnseenSpots = 0          # 글을 못 읽은 자리의 수 — 자리를 훑는 손(Add-ShapeSpots · Get-Spots · Get-Text)이 이 범위에 더한다
 
 function Write-Result([bool]$Found, $Applied, [bool]$Saved, [string]$Why, $Rebuild = $null, [bool]$Opened = $false, $Already = @()) {
@@ -1327,7 +1326,7 @@ function Select-PutBackTarget([string]$Path, [string]$Kind, [bool]$Open, [int]$W
     $application = New-OfficeApp -AppName $Kind -SpawnedPids ([ref]$spawned) -Job $job
     try { $session = Open-WritableDocument -App $application -Kind $Kind -LiteralPath $Path }
     catch {
-        Close-OfficeRun -AppByName @{ $Kind = $application } -SpawnedPids $spawned -Job $job -PptWasRunning $PptWasRunning -Paths @($Path)
+        Close-OfficeRun -AppByName @{ $Kind = $application } -SpawnedPids $spawned -Job $job -Paths @($Path)
         throw
     }
     return @{ Kind = $Kind; Application = $application; Document = $session.Document; Run = @{ Session = $session; Spawned = $spawned; Job = $job } }
@@ -1358,8 +1357,7 @@ function Close-PutBackTarget($Target) {
     # 복구 항목 · 잠금 파일은 제가 연 문서의 것만 걷는다 — 돌려받은 사람의 문서면 그 흔적은 사람의 것이다
     $paths = if ($Target.Run.Session.Owned) { @([string]$Target.Document.FullName) } else { @() }
     Close-OwnedDocument $Target.Run.Session
-    Close-OfficeRun -AppByName @{ $Target.Kind = $Target.Application } -SpawnedPids $Target.Run.Spawned -Job $Target.Run.Job `
-                    -PptWasRunning $PptWasRunning -Paths $paths
+    Close-OfficeRun -AppByName @{ $Target.Kind = $Target.Application } -SpawnedPids $Target.Run.Spawned -Job $Target.Run.Job -Paths $paths
 }
 
 # ── 입히기 — 바꿀 것마다의 손을 고른다 ─────────────────────────────────────────────────────────

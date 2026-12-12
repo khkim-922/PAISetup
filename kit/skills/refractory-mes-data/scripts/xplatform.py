@@ -19,6 +19,9 @@ import re
 from xml.sax.saxutils import escape, quoteattr
 
 ROW_TYPES = ("insert", "update", "delete")          # 보내는 표의 줄 상태 — 실행기가 짓는 낱말 그대로
+LAUNCHER_UA = "XPLATFORM/9.2 Runtmie (compatible; Mozilla/4.0; MSIE7.0; System=Win64)"   # 실행기의 것 그대로(철자도) — 두 앱에 같다
+XML_TYPE = "text/xml; charset=UTF-8"                # 서비스 요청 본문의 꼴 — 실행기가 보내는 그대로
+NO_CODE = "답에 ErrorCode 가 없다 — 서버가 답을 다 짓지 못했다(무거운 조회가 겹친 때 난다)"   # 답의 사실만 — 다음 걸음은 부르는 손이 단다
 
 
 class BadTable(ValueError):
@@ -65,9 +68,11 @@ def request_xml(params: dict, tables: dict | None = None, session: tuple = ()) -
 
 
 def decoded(raw: bytes) -> str:
-    """응답 글 — UTF-8 로 풀고, 깨진 글자가 나오면 cp949 로 한 번 더."""
-    text = raw.decode("utf-8", "replace")
-    return raw.decode("cp949", "replace") if "�" in text else text
+    """응답 글 — UTF-8 로 풀고, UTF-8 이 아니면 cp949 로 한 번 더(옛 화면 몇). 바른 UTF-8 안의 「�」(U+FFFD) 글자는 그대로 둔다."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("cp949", "replace")
 
 
 def ok(got: dict) -> bool:
@@ -76,6 +81,16 @@ def ok(got: dict) -> bool:
         return int(got["code"]) >= 0
     except (TypeError, ValueError):
         return False
+
+
+def no_code(got: dict) -> bool:
+    """답에 ``ErrorCode`` 가 없거나 비었나 — 거절이 아니라 서버가 답을 다 못 지은 판(``NO_CODE``). 읽기는 다시 받고 쓰기는 들어갔는지 모른다."""
+    return not got["code"]
+
+
+def refusal(got: dict) -> str:
+    """거절(``ok`` 가 거짓)의 까닭 — 서버의 글, 없으면 ``ErrorCode``, 그것도 없으면 답을 다 못 지은 판(``NO_CODE``)."""
+    return got["message"] or got["code"] or NO_CODE
 
 
 def _cells(xml: str) -> dict:
@@ -89,21 +104,12 @@ def parameters(text: str) -> dict:
 
 
 def request_tables(text: str) -> dict:
-    """본문의 표 → ``call --dataset`` 이 받는 꼴 ``{이름: {"columns": [{id, type, size}], "rows"}}`` — 줄 상태는 ``_type``, 고치기 전 값은
-    ``_org``. 요청이든 응답이든 이 하나로 푼다."""
+    """본문의 표 → ``{이름: {"columns": [{id, type, size}], "rows"}}`` — 줄은 값만 든다. 고친 줄의 고치기 전 값(``<OrgRow>``)은 뺀다 — 섞이면
+    지금 값이 고치기 전 값으로 엎인다."""
     out = {}
     for name, inner in re.findall(r'<Dataset id="([^"]+)"[^>]*>(.*?)</Dataset>', text, re.S):
         cols = [dict(re.findall(r'(\w+)="([^"]*)"', c)) for c in re.findall(r"<Column\s+([^>]*)/?>", inner)]
-        rows = []
-        for attrs, r in re.findall(r"<Row(?=[\s>])([^>]*)>(.*?)</Row>", inner, re.S):
-            org = re.search(r"<OrgRow>(.*?)</OrgRow>", r, re.S)
-            row = _cells(re.sub(r"<OrgRow>.*?</OrgRow>", "", r, flags=re.S))
-            kind = re.search(r'type="(\w+)"', attrs)
-            if kind:
-                row["_type"] = kind.group(1)
-            if org:
-                row["_org"] = _cells(org.group(1))
-            rows.append(row)
+        rows = [_cells(re.sub(r"<OrgRow>.*?</OrgRow>", "", r, flags=re.S)) for r in re.findall(r"<Row(?=[\s>])[^>]*>(.*?)</Row>", inner, re.S)]
         out[name] = {"columns": [{"id": c.get("id"), "type": c.get("type", "STRING"), "size": c.get("size", "256")} for c in cols], "rows": rows}
     return out
 
@@ -114,7 +120,7 @@ def parse_answer(raw: bytes) -> dict:
     text = decoded(raw)
     params = parameters(text)
     sets = {name: {"columns": [c["id"] for c in t["columns"]], "types": [c["type"] for c in t["columns"]],
-                   "rows": [{k: v for k, v in r.items() if not k.startswith("_")} for r in t["rows"]]}
+                   "rows": t["rows"]}
             for name, t in request_tables(text).items()}
     return {"code": params.pop("ErrorCode", None), "message": params.pop("ErrorMsg", None), "params": params, "datasets": sets}
 
@@ -123,43 +129,32 @@ def parse_answer(raw: bytes) -> dict:
 CALL_START = re.compile(r"(?<![\w.])(?:gfn_Transaction|transaction)\s*\(")   # MES 는 공통 함수, 품질관리는 실행기 함수를 바로 부른다 — 「this.transaction」 · 「fn_transaction」 같은 다른 이름은 안 센다
 FUNCTION = re.compile(r"function\s+(\w+)\s*\(")
 SERVICE_IN = re.compile(r"ServiceName=([\w-]+?)-service(?:&(\w+)=1)?")
-ASSIGNED_ACTION = re.compile(r"&(\w+)=1")
+ASSIGNED_ACTION = re.compile(r"[&'\"](\w+)=1\b")   # 동작을 변수로 지은 호출의 「&동작=1」 · 「"동작=1"」(품질관리는 & 없이 변수에 담는다)
 ASKS = re.compile(r"gfn_Confirm\w*\s*\(|\bconfirm\s*\(")
 READ_ID = re.compile(r"(?:Isp\w*|[A-Za-z0-9]+_)(Init|Search|Find|Lov|Rel|Now|Qty|Chk)\w*$", re.I)   # 조회 꼴의 호출 이름 — MES 는 「Isp…」, 품질관리는 「<화면>_」 바로 뒤에 조회 낱말(「fn_UpdateQty」는 쓰기다)
-READ_ACTION = re.compile(r"^(init|find|search)\w*$", re.I)   # 조회 동작 낱말 — 저장 · 삭제 · 전송은 이 꼴이 아니다. 이 꼴이 아닌 읽기는 화면 파일의 가름(calls_of)으로만 선다
 WRITE_ACTION = re.compile(r"save|ins|upd|del|cncl|cancel|cncle|proc|send|cnfm|reg|appl|clos|make|add|repeat", re.I)   # 쓰기 낱말
+
+
+ARG_TOKEN = re.compile(r'//[^\n]*|"(?:\\.|[^"\\])*"?|\'(?:\\.|[^\'\\])*\'?|.', re.S)   # 줄 주석 · 글자(닫히지 않아도) · 한 글자
 
 
 def _args_of(text: str, start: int) -> tuple[list, int]:
     """호출(``CALL_START``) 뒤의 인자 — 괄호 · 따옴표를 따라 가장 바깥 쉼표로 가르고, 줄 주석은 건너뛴다. (인자 글 목록, 닫는 괄호 자리)."""
-    depth, quote, cur, out, i = 0, "", [], [], start
-    while i < len(text):
-        ch = text[i]
-        if quote:
-            cur.append(ch)
-            if ch == "\\":
-                cur.append(text[i + 1]); i += 1
-            elif ch == quote:
-                quote = ""
-        elif ch == "/" and text.startswith("//", i):   # 인자 곁의 줄 주석 — 안의 따옴표가 글자를 열어 뒤를 다 삼킨다
-            i = text.find("\n", i)
-            if i < 0:
-                break
+    depth, cur, out = 0, [], []
+    for m in ARG_TOKEN.finditer(text, start):
+        t = m.group()
+        if t.startswith("//"):   # 인자 곁의 줄 주석 — 안의 따옴표가 글자를 열어 뒤를 다 삼킨다
+            if m.end() == len(text):
+                return out, -1
             continue
-        elif ch in "\"'":
-            quote = ch; cur.append(ch)
-        elif ch in "([{":
-            depth += 1; cur.append(ch)
-        elif ch in ")]}":
-            if depth == 0:
-                out.append("".join(cur).strip()); return out, i
-            depth -= 1; cur.append(ch)
-        elif ch == "," and depth == 0:
+        if t == "," and depth == 0:
             out.append("".join(cur).strip()); cur = []
-        else:
-            cur.append(ch)
-        i += 1
-    return out, i
+            continue
+        if t in ")]}" and depth == 0:
+            out.append("".join(cur).strip()); return out, m.start()
+        depth += (t in "([{") - (t in ")]}")
+        cur.append(t)
+    return out, len(text)
 
 
 def _strings(expr: str) -> str:

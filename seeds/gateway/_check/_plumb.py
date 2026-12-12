@@ -8,12 +8,12 @@
 순간 어긋남으로 뜬다. 그래서 **갈리는 것을 검사 밖으로 뺀다** — 좌표는 `gateway.conf` 가
 들고 검사는 이 자를 통해 문다 — 앱은 저장소마다 갈려도 되고, 사본인 검사는 갈리면 안 된다.
 
-검사가 코드로 무는 배관 이름 가운데 형제 사이에서 이름이 갈리는 것은 넷뿐이고, 나머지는 세
+검사가 코드로 무는 배관 이름 가운데 형제 사이에서 이름이 갈리는 것은 다섯뿐이고, 나머지는 세
 저장소가 같은 이름으로 든다. 그래서 이 자의 몸통은 매핑표가 아니라 모듈 이름 둘이고,
 `[where]`·`[values]` 는 예외를 적는 자리로 남는다. 예외가 열을 넘어가기 시작하면 그때는 이
 길이 아니라 배관을 맞추는 길이다.
 
-    ENV_PREFIX · LOGS_DIR · env_token · SYSTEM_MARKS_BUDGET    ← 형제 사이에서 갈린 넷
+    ENV_PREFIX · LOGS_DIR · env_token · SYSTEM_MARKS_BUDGET · why_unreachable    ← 형제 사이에서 갈린 다섯
 
 수와 무는 자를 손으로 안 든다. 무는 이름을 다시 세려면 `app` 을 아직 직접 무는 형제에
 `_plumb_names.py` 를 건다 — 선언으로 바꾼 트리는 0 이 정상이다. 누가 무는지는 한 줄로 나온다:
@@ -40,7 +40,7 @@
 절 이름을 대고 나간다 — 역추적을 지운 자리에 남는 것이 그 한 줄뿐이다.
 
     from _plumb import gateway, providers      # 안 갈리는 이름은 모듈에서 그대로
-    from _plumb import get, put, slot          # 갈릴 수 있는 넷은 이 손으로
+    from _plumb import get, put, slot          # 갈릴 수 있는 다섯은 이 손으로
     from _plumb import NO_HANDLE               # 그 앱이 안 여는 환경변수 손잡이
 
   · `slot(이름)` — `(모듈, 속성이름)`. 값을 읽고 쓰는 자리가 아니라 좌표가 필요할 때
@@ -56,6 +56,8 @@
 
   · `first_lane(계약)` · `read_key(행, 키)` · `key_hint(행)` · `live_creds(갈래, 키)` — 살아 있는 부름의 갈래와 키.
     못 쓰면 「못 쟀다」(2)로 나간다
+  · `why(갈래)` — 안 닿는 까닭 글. 배관의 `why_unreachable` 을 선언으로 찾고, 못 찾거나 넘어져도 안 던지고 그 사정을
+    글로 낸다 — 부르는 프로브는 이미 「못 쟀다」(2)로 가는 길이라, 까닭을 짓다 죽으면 2 가 역추적과 1 로 샌다
   · `run_child(코드, 환경)` — 배관 모듈 둘을 이름으로 올린 새 프로세스에서 코드를 돌린다(검사마다 부모 환경에서 걷는
     손잡이가 달라 환경은 부르는 쪽이 짓는다)
   · `blank_reasons(이름들)` · `cut_off(...)` — `[no_handle]` 의 빈 까닭을 가리고, 근거를 대고 뺀 자리를 판정 곁에 찍는다
@@ -278,6 +280,22 @@ class Plumbing:
         mod, attr = self.slot(name)
         setattr(mod, attr, value)
 
+    def why(self, provider):
+        """안 닿는 까닭 — 배관의 `why_unreachable` 을 **선언으로** 찾아 부른다. 늘 글자를 돌려주고 안 던진다.
+
+        ⚠ **배관에서 곧장 물지 않는다** — 형제 하나는 이 손을 밑줄 이름(`_why_unreachable`)으로 둬, 곧장 물면 그 저장소는
+          안 닿는 갈래에서 까닭을 짓다 `AttributeError` 로 죽는다. 받는 쪽은 `[where] why_unreachable = 모듈:이름` 을 적는다.
+        못 찾았거나(`Missing`) 그 손이 넘어졌으면 그 사정이 곧 까닭 글이다 — 부르는 자리는 이미 「못 쟀다」(2)로 가는 길이라
+        여기서 던지면 2 가 역추적으로 샌다. 빈 글자가 오면 비었다고 말한다 — 빈 까닭 줄은 고장처럼 안 보인다.
+        """
+        try:
+            say = self.get("why_unreachable")(provider)
+        except Missing as lost:
+            return f"까닭을 못 읽었다 — {lost}"
+        except Exception as exc:                               # noqa: BLE001
+            return f"까닭을 못 읽었다 — 배관의 `why_unreachable` 이 넘어졌다: {type(exc).__name__}: {exc}"
+        return str(say) if say else "까닭을 못 읽었다 — 배관이 빈 까닭을 냈다"
+
     @property
     def label(self):
         return (self.module_name if self.module_name == self.providers_name
@@ -293,6 +311,7 @@ providers = _P.providers
 slot = _P.slot
 get = _P.get
 put = _P.put
+why = _P.why
 # 모듈 **이름** — 자식 프로세스로 배관을 넘길 때 쓴다. 자식은 이 폴더가 경로에 없어
 # `_plumb` 을 못 무므로, 이름을 인자로 받아 제 손으로 `import_module` 한다.
 MODULE = _P.module_name
@@ -413,6 +432,8 @@ _FAKE_SIDE = '''
 LOGS_DIR = "옮긴 자리"
 def _env_token(group):
     return "밑줄 붙은 이름"
+def _why_unreachable(provider, owner=False):
+    return provider + " 에 안 닿는다"
 '''
 # `BUDGET` — 배관에는 없고 **말하기 모듈에만** 사는 이름. 찾는 차례를 재는 검체다(⑨).
 # `SHARED` — 두 모듈이 같은 이름을 다른 값으로 든 자리. 겹침 판정의 검체다(⑩).
@@ -563,6 +584,21 @@ def _self_check():
         except Missing:
             got = "Missing"
         show("⑪ 두 모듈에 다 없는 이름은 못 쟀다로 간다 (음성 대조)", got, "Missing")
+
+        # ⑪-b 안 닿는 까닭은 `why` 가 선언으로 찾고 **안 던진다** — 프로브가 이미 2 로 가는 자리에서 까닭을 짓다
+        #      죽으면 2 가 역추적과 1 로 샌다. 배관이 그 손을 밑줄 이름으로 둔 형제가 그 자리다.
+        try:
+            got = p.why("갈래")
+        except Exception as exc:                               # noqa: BLE001
+            got = f"던졌다 — {type(exc).__name__}"
+        show("⑪-b 배관에 까닭 손이 없으면 던지지 않고 까닭 글을 낸다",
+             got.startswith("까닭을 못 읽었다 — ") and "[where] why_unreachable" in got, True)
+        (conf_dir / CONF).write_text(
+            "[plumb]\nmodule = app.gateway\n[where]\nwhy_unreachable = app.config:_why_unreachable\n",
+            encoding="utf-8")
+        p = fresh(conf_dir)
+        # 양성 대조 — 늘 「못 읽었다」만 내는 `why` 도 위 판정은 넘는다. 선언이 가리킨 손이 정말 답해야 갈린다.
+        show("⑪-b 선언이 가리킨 까닭 손이 답한다 (양성 대조)", p.why("갈래"), "갈래 에 안 닿는다")
     finally:
         for name in [m for m in sys.modules if m == "app" or m.startswith("app.")]:
             sys.modules.pop(name, None)
@@ -592,7 +628,7 @@ def _self_check():
         return EXIT_MISMATCH
     print(f"\n✅ 선언이 좌표를 옮긴다 — 판정 {len(passes())}건 (기본값 · 모듈 갈이 · "
           f"한 자리 옮김 · 이름 갈림 · 갈아 끼우기 · 없는 자리 · 엉뚱한 자리 · 없는 손잡이 · "
-          f"찾는 차례 · 겹침 · 실물 겹침)")
+          f"찾는 차례 · 겹침 · 안 닿는 까닭 · 실물 겹침)")
     return EXIT_OK
 
 

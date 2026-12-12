@@ -18,9 +18,8 @@
 파일과 pandoc 뿐이다. 파이썬을 한 판에 한 번 띄우려고 글도 이 프로세스에서 짓는다. ``-I`` 없이 부른다 — 설치기가 사용자 자리(``--user``)에
 깐 openpyxl 을 ``-I`` 는 버린다.
 
-``docx`` — 빌린 규격이다: 아뜰리에 ``app/office_com.py`` 의 ``flat_opc_to_docx`` · ``_zip_opc`` · ``_pkg_children`` · ``_ext_of`` · ``_write``
-(커밋 ``676fb7caa9665d0c8e375378f0f5973797a9a8df``). 손으로 따라간다 — 그쪽이 고치면 ``references/SOURCES.md`` 「빌린 자리」의 해시와 함께
-옮긴다.
+``docx`` — 되감기는 곁의 ``flat_opc.py`` 가 한다(씨앗 ``seeds/office/flat_opc.py`` 의 빌린 사본 — 고침은 씨앗에서 받는다). 이 손은 그
+실패(``FlatOpcFailed``)를 ``BuildFailed`` 로 싸기만 한다.
 
 ``xlsx`` — 칸 JSON 의 꼴(``strip.ps1`` 의 ``Get-PlainSheet`` 가 짓는다)::
 
@@ -36,7 +35,6 @@
 이름(``Standard`` 따위)은 곁의 값 파일 ``xl_formats.json`` 의 표로 코드로 바꾼다. openpyxl 은 수식과 값을 함께 못 쓰므로, 지은 시트 XML 의
 수식 칸 ``<v>`` 에 엑셀이 셈한 값을 끼운다.
 """
-import base64
 import io
 import json
 import os
@@ -45,8 +43,8 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from xml.dom import minidom
 
+import flat_opc                                   # 곁의 워드 Flat OPC 되감기 — 씨앗의 빌린 사본(같은 폴더라 이름으로 싣는다)
 import plain_text                                 # 곁의 글 짓는 손 — 스크립트 폴더가 sys.path 첫 자리다(-I 없이 부른다)
 
 HERE = Path(__file__).resolve().parent
@@ -66,102 +64,14 @@ def write_atomic(out: Path, data: bytes) -> None:
     os.replace(part, out)
 
 
-# ── docx — 워드 Flat OPC 되감기(빌린 규격) ──────────────────────────────────────────────────────────
-
-# Flat OPC — 워드가 ``Document.WordOpenXML`` 로 내는 한 장짜리 XML 패키지. 파트마다 이름과 콘텐츠 형식이 붙어 있고 본문은 XML 이면
-# ``pkg:xmlData``, 이진이면 ``pkg:binaryData``(base64) 에 든다. zip 으로 되감는 데 필요한 것이 그 셋뿐이다
-PKG_NS = "http://schemas.microsoft.com/office/2006/xmlPackage"
-# OPC 의 ``[Content_Types].xml`` 이름공간 — Flat OPC 에는 그 파일이 없어 파트마다 붙은 형식으로 세운다
-CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
-XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'
-# 되감은 패키지가 워드 문서인가를 가르는 자리 — 규격이 정한 본문 파트 이름
-MAIN_PART = "word/document.xml"
-# zip 항목에 박는 고정 시각 — 같은 입력이 늘 같은 바이트를 낸다(Flat OPC 는 파트 시각을 안 싣는다)
-ZIP_EPOCH = (2026, 1, 1, 0, 0, 0)
-
-
-def _pkg_children(node, local):
-    """``pkg:`` 이름공간의 바로 아래 자식만 — 깊이 훑으면 본문 속 같은 이름을 주울 수 있다."""
-    return [n for n in node.childNodes
-            if n.nodeType == n.ELEMENT_NODE and n.namespaceURI == PKG_NS and n.localName == local]
-
-
-def _ext_of(name):
-    """파트 이름의 확장자(소문자) — 없으면 빈 글자. ``[Content_Types].xml`` 의 Default 가 이걸로 선다."""
-    tail = name.rsplit("/", 1)[-1]
-    return tail.rsplit(".", 1)[-1].lower() if "." in tail else ""
-
-
-def _write(z, name, data):
-    """zip 항목 하나 — 시각은 ``ZIP_EPOCH`` 고정이라 산출이 입력에만 달린다."""
-    info = zipfile.ZipInfo(name, date_time=ZIP_EPOCH)
-    info.compress_type = zipfile.ZIP_DEFLATED
-    z.writestr(info, data)
-
-
-def _zip_opc(parts):
-    """(이름, 콘텐츠 형식, 바이트) 목록 → OPC zip 바이트 — 확장자마다 ``Default`` 하나(가장 많은 형식 · 같은 수면 먼저 나온 것), 그와
-    다른 파트만 ``Override``. ``[Content_Types].xml`` 을 첫 항목으로 둔다."""
-    counts = {}
-    for name, ctype, _data in parts:
-        ext = _ext_of(name)
-        if ext:
-            counts.setdefault(ext, {})
-            counts[ext][ctype] = counts[ext].get(ctype, 0) + 1
-    default = {ext: sorted(by.items(), key=lambda kv: -kv[1])[0][0] for ext, by in counts.items()}
-    types = [XML_DECL, f'<Types xmlns="{CT_NS}">']
-    types += [f'<Default Extension="{ext}" ContentType="{ct}"/>' for ext, ct in default.items()]
-    types += [f'<Override PartName="/{name}" ContentType="{ctype}"/>'
-              for name, ctype, _data in parts if default.get(_ext_of(name)) != ctype]
-    types.append("</Types>")
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        _write(z, "[Content_Types].xml", "".join(types).encode("utf-8"))
-        for name, _ctype, data in parts:
-            _write(z, name, data)
-    return buf.getvalue()
-
+# ── docx — 워드 Flat OPC 되감기(씨앗의 사본 ``flat_opc.py``) ──────────────────────────────────────────
 
 def flat_opc_to_docx(xml):
-    """Flat OPC 글자 → ``.docx``(zip) 바이트. 꼴이 아니거나 본문 파트가 없으면 ``BuildFailed``.
-
-    ⚠ ``minidom`` 이라야 한다 — 접두사를 글자 그대로 지킨다. ``ElementTree`` 는 접두사를 버리고 ``ns0:`` 로 다시 짓는데, OOXML 은 속성 값
-    안에 접두사를 글자로 적는다(``mc:Ignorable="w14 wp14"``). 다시 지은 접두사 아래서 그 값들은 없는 이름공간을 가리킨다.
-    """
-    text = (xml or "").lstrip("\N{ZERO WIDTH NO-BREAK SPACE} \t\r\n")
-    if not text.startswith("<"):
-        raise BuildFailed("Flat OPC 가 아니다 — `<` 로 안 연다")
+    """Flat OPC 글자 → ``.docx``(zip) 바이트 — 곁의 ``flat_opc`` 가 되감고, 진 까닭은 ``BuildFailed`` 로 싸 그대로 넘긴다."""
     try:
-        dom = minidom.parseString(text.encode("utf-8"))
-    except Exception as exc:
-        raise BuildFailed(f"Flat OPC 를 못 읽었다: {exc}") from None
-    pkg = dom.documentElement
-    if pkg.namespaceURI != PKG_NS or pkg.localName != "package":
-        raise BuildFailed(f"Flat OPC 가 아니다 — 뿌리가 {pkg.tagName!r} 이다")
-    # 뿌리에만 적힌 이름공간 선언은 파트 뿌리로 옮겨 붙인다 — 없는 것만(안 쓰는 선언은 무해하다)
-    inherited = [(a.name, a.value) for a in pkg.attributes.values() if a.name == "xmlns" or a.name.startswith("xmlns:")]
-    parts = []
-    for part in _pkg_children(pkg, "part"):
-        name = part.getAttributeNS(PKG_NS, "name").lstrip("/")
-        ctype = part.getAttributeNS(PKG_NS, "contentType")
-        if not name:
-            continue
-        data = None
-        for node in _pkg_children(part, "xmlData"):
-            roots = [n for n in node.childNodes if n.nodeType == n.ELEMENT_NODE]
-            if not roots:
-                continue
-            for qname, value in inherited:
-                if not roots[0].hasAttribute(qname):
-                    roots[0].setAttribute(qname, value)
-            data = (XML_DECL + roots[0].toxml()).encode("utf-8")
-        for node in _pkg_children(part, "binaryData"):
-            data = base64.b64decode("".join(n.data for n in node.childNodes if n.nodeType in (n.TEXT_NODE, n.CDATA_SECTION_NODE)))
-        if data is not None:
-            parts.append((name, ctype, data))
-    if not any(name == MAIN_PART for name, _c, _d in parts):
-        raise BuildFailed(f"되감은 패키지에 `{MAIN_PART}` 이 없다 — 파트 {len(parts)}개")
-    return _zip_opc(parts)
+        return flat_opc.flat_opc_to_docx(xml)
+    except flat_opc.FlatOpcFailed as exc:
+        raise BuildFailed(str(exc)) from None
 
 
 def build_docx(src: Path, out: Path) -> None:

@@ -17,12 +17,12 @@
 「③ 생각이 선을 탄다」가 빨강인 것이 실측이라 1 로 끝난다(아래 「이 게이트웨이에서 잰 값」).
 
 유래 — atelier `_check/claude_thinking_probe.py`(`d704d469`)를 이 씨앗의 배관 위에 다시 세웠다.
-저쪽은 그 앱의 `config` 에 묶여 떼어 오면 안 돈다. 게이트웨이 거동을 재는 몫은 여기가 진본이고,
-아뜰리에 판은 제 앱 사정(도구 · 베타 · 중계 잡기)이 더 있어 일부러 갈렸다. 잰 값의 좌표는 아래
-곁말과 claude-config `posco/ENV-posco.md` 「우리가 잰 것」 절의 「Claude 쪽에서 생각을 하느냐는
-모델이 정한다」 문단이 든다.
-⚠ **두 판을 견주는 검사가 없다** — 아뜰리에 판은 `borrowed_check` 가 견주는 사본이 아니라, 여기
-  고친 게이트웨이 쪽 거동은 저쪽에 저절로 안 가고 두 판이 조용히 어긋난다.
+저쪽은 그 앱의 `config` 에 묶여 떼어 오면 안 돈다. 게이트웨이 거동을 재는 몫은 여기가 진본이다.
+저쪽 판에만 있던 것 가운데 코드에 선 것은 요청 번호(`x-pgpt-request-id` · atelier `78e9488b`) 하나였고
+여기 들였다 — 도구 · 베타는 저쪽 판도 안 싣는다. 그래서 아뜰리에가 이 판을 사본으로 받아도 요청 번호를
+잃지 않는다(받는 일은 저쪽 몫이고, 배관 좌표는 받는 쪽 `gateway.conf` 가 든다 — `_plumb.py` 머리말). 잰 값의
+좌표는 아래 곁말과 claude-config `posco/ENV-posco.md` 「우리가 잰 것」 절의 「Claude 쪽에서 생각을
+하느냐는 모델이 정한다」 문단이 든다.
 
 사고(claude-config `posco/ENV-posco.md` 「스트림 180초 컷」) — Claude Code 클라이언트가 이
 게이트웨이에서 `message_start` 하나만 받고 **180초를 조용히 있다가** 빈 채 끊겨 비스트리밍으로
@@ -87,7 +87,7 @@ from _verdict import (EXIT_MISMATCH, EXIT_UNMEASURED, Unmeasured, edge, fails, p
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from _plumb import gateway, live_creds, providers  # noqa: E402 — 배관은 선언이 고른다
+from _plumb import gateway, live_creds, providers, why  # noqa: E402 — 배관은 선언이 고른다
 
 LOG = ROOT / "_check" / "log"
 LOG_PREFIX = "claude-thinking-probe"        # 원형 파일 이름의 앞머리 — 이 배관을 빌리는 프로브는 제 것으로 바꾼다
@@ -134,7 +134,11 @@ def with_thinking(req, a, on):
 def fresh():
     return {"head": None, "first": None, "first_think": None, "first_text": None,
             "n_think": 0, "n_think_blocks": 0, "n_text": 0, "out_tokens": None, "think_est": None,
-            "text": "", "stop": None, "error": None, "secs": 0}
+            "text": "", "stop": None, "error": None, "secs": 0,
+            # 게이트웨이가 응답 머리에 준 요청 번호(#67). 없으면 "" — 우리가 짓지 않는다.
+            # 벽 판을 게이트웨이 장부와 잇는 유일한 열쇠다: 우리 로그에만 남는 수로는
+            # 저쪽에 「이 요청」을 못 댄다.
+            "gw_id": ""}
 
 
 def _at(v):
@@ -211,6 +215,7 @@ def line(r):
             + (f" · 생각 추정 {r['think_est']}" if r["think_est"] is not None else "")
             + (f" · 초과 {excess(r)}" if excess(r) is not None else "")
             + f" · 총 {r['secs']}초 · stop={r['stop']!r} · 글자 {len(r['text'])}"
+            + (f" · gw {r['gw_id']}" if r.get("gw_id") else "")
             + (f" · 예외 {r['error']}" if r["error"] else ""))
 
 
@@ -273,6 +278,9 @@ def call(a, c, tag, ask, on):
     def opened(req, timeout=None):
         resp = real(with_thinking(req, a, on), timeout=timeout)
         got["head"] = at()
+        # (#67) 게이트웨이 요청 번호 — 있을 때만 줄에 붙는다(공식 API 에는 아예 없다). **cli 갈래는 이 손을 안
+        # 지난다** — 파이프라 머리가 없고, 그쪽은 `call_cli` 에서 `head` 를 첫 조각으로 대신 적는 자리다.
+        got["gw_id"] = resp.headers.get("x-pgpt-request-id") or ""
         return Tee(resp)
 
     providers.urllib.request.urlopen = opened
@@ -462,7 +470,7 @@ def main():
 
     LOG.mkdir(parents=True, exist_ok=True)
     if not gateway.reachable(a.provider):
-        raise Unmeasured(f"[안 잼] {a.provider} 에 안 닿는다 — {gateway.why_unreachable(a.provider)}")
+        raise Unmeasured(f"[안 잼] {a.provider} 에 안 닿는다 — {why(a.provider)}")
     c = live_creds(a.provider, a.key, model=a.model)
     if c.contract != gateway.CONTRACT_ANTHROPIC:
         raise Unmeasured(f"[안 잼] {a.provider} 는 anthropic 계약이 아니다 — `thinking` 낱말은 그 계약 것이다")

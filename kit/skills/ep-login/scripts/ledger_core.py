@@ -1,12 +1,14 @@
 """원장 바탕 — 받은 표를 이 PC 의 SQLite 한 파일에 기간 칸(달 · 날) 단위로 쌓는 손들이 함께 쓰는 조각: 원장 이름의 꼴 · 원장마다의 잠금 ·
-읽기 전용 연결 · SELECT 하나 · 받아 둔 열 · SQL 이 짚은 기간과 그 기간의 안 받은 칸 · 큰 받기를 보내기 전에 멈추는 말. 망에 닿지 않는다.
+쓰기 연결 · 읽기 전용 연결 · SELECT 하나 · 받아 둔 열 · 받은 기록 · SQL 이 짚은 기간과 그 기간의 안 받은 칸 · 큰 받기를 보내기 전에 멈추는 말. 망에 닿지 않는다.
 
 부르는 꼴::
 
     MONTH = Period("_month", re.compile(r"'(\\d{6})'"), valid, shift, span, "_months", "month", prefix)   # 기간 칸의 꼴은 부르는 쪽이 든다
-    held = hold(path.with_name(f"{path.name}.{named('pl_center')}.lock"), "pl_center")   # 다른 손이 쥐었으면 Busy
+    held = hold(path, "pl_center")                     # 원장 파일 곁 <파일>.pl_center.lock 을 쥔다 — 다른 손이 쥐었으면 Busy
+    class Ledger(Writer): DDL = ("CREATE TABLE IF NOT EXISTS _months (…)",)   # 쓰기 연결 · 잠금 · 기록표 — 부르는 쪽의 원장이 물려받는다
     with read_only(path) as ro:
         columns(ro, "pl_center")                       # 받아 둔 열(기간 칸 열 빼고)
+        records(ro, MONTH, "pl_center")                # [{"ledger", "month", "rows", "fetched_at"}, …] — 받아 둔 칸의 기록
     cols, rows = query(path, "SELECT … FROM pl_center WHERE _month >= '202601'")
     asked_period("SELECT … WHERE _month >= '202601'", MONTH)    # ('202601', None) — SQL 이 기간 열을 견줘 막은 (처음, 끝)
     coverage(path, sql, MONTH, until="202612")         # {"pl_center": (["202603"], ["202601", "202602"])} — 짚은 원장마다 (안 받은 칸, 받아 둔 칸)
@@ -14,7 +16,7 @@
     big_fetch("읽기 40 번 · 60 날", long)               # 큰 받기의 문 — --long 이 없으면 물을 말, 있으면 None(보낸다)
 
 원장 하나는 표 하나이고 첫 열이 기간 칸 열(``Period.column``)이다. 칸마다 받은 기록은 ``Period.record`` 표의 (ledger, ``Period.key``) 줄이 든다.
-쓰기(바꿔 끼우기 · 기록의 꼴)는 기간 칸마다 드는 것이 달라 부르는 쪽의 ``Ledger`` 가 든다.
+쓰기(바꿔 끼우기 · 기록의 꼴)는 기간 칸마다 드는 것이 달라 부르는 쪽의 ``Ledger``(``Writer`` 를 물려받는다)가 든다.
 """
 
 from __future__ import annotations
@@ -31,6 +33,8 @@ NAME = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
 QUOTED = re.compile(r"'(?:[^']|'')*'")
 OPERATOR = r"(?:[<>]=?|==?)"
 COMPARE = re.compile(OPERATOR)   # 기간 견줌 하나 안의 견줌 — 없으면 BETWEEN · IN 이다
+LOCK_SUFFIX = ".lock"     # 원장 파일 곁의 원장마다의 잠금 — ``<파일>.<원장>.lock``
+BUSY_WAIT = 600           # 쓰기 연결이 다른 원장의 받기가 한 칸을 바꿔 끼우는 동안 기다리는 초 — 큰 칸 하나를 넣는 거래보다 넉넉히
 
 
 class BadLedger(Exception):
@@ -67,9 +71,9 @@ def named(ledger: str) -> str:
 
 
 def hold(path: pathlib.Path, ledger: str):
-    """잠금 파일의 첫 바이트를 OS 잠금으로 쥔다 — 쥔 파일을 내고(닫으면 풀린다), 다른 손이 쥐었으면 ``Busy``. 손이 죽으면 OS 가 풀어
-    「받는 중」이 안 남는다."""
-    f = open(path, "a+b")
+    """원장 파일(``path``) 곁 그 원장의 잠금 파일(``<파일>.<원장>.lock``)의 첫 바이트를 OS 잠금으로 쥔다 — 쥔 파일을 내고(닫으면 풀린다),
+    다른 손이 쥐었으면 ``Busy`` · 원장 이름이 꼴이 아니면 ``BadLedger``. 손이 죽으면 OS 가 풀어 「받는 중」이 안 남는다."""
+    f = open(path.with_name(f"{path.name}.{named(ledger)}{LOCK_SUFFIX}"), "a+b")
     try:
         f.seek(0)
         if os.name == "nt":
@@ -82,6 +86,33 @@ def hold(path: pathlib.Path, ledger: str):
         f.close()
         raise Busy(f"다른 받기가 원장 {ledger} 을 받고 있다") from exc
     return f
+
+
+class Writer:
+    """원장 파일 하나를 받는 쪽의 바탕 — 쓰기 연결 하나(``db``)와, ``ledger`` 를 주면 그 원장의 잠금(``hold``)을 든다. 폴더 · 파일이 없으면
+    짓고 물려받는 쪽의 기록표 문(``DDL``)을 돌린다. 읽기만 하는 쪽은 이것을 열지 않고 ``read_only`` 로 연다."""
+    DDL: tuple[str, ...] = ()
+
+    def __init__(self, path: pathlib.Path, ledger: str | None = None):
+        self.path = pathlib.Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.held = hold(self.path, ledger) if ledger is not None else None
+        self.db = sqlite3.connect(self.path, timeout=BUSY_WAIT)
+        for statement in self.DDL:
+            self.db.execute(statement)
+        self.db.commit()
+
+    def close(self) -> None:
+        self.db.close()
+        if self.held:
+            self.held.close()      # 닫으면 OS 가 잠금을 푼다
+            self.held = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
 
 @contextlib.contextmanager
@@ -104,6 +135,15 @@ def query(path: pathlib.Path, sql: str) -> tuple[list[str], list]:
 def columns(conn: sqlite3.Connection, ledger: str) -> list[str]:
     """받아 둔 표의 열(첫 열인 기간 칸 열 빼고) — 표가 없으면 빈 목록. 쓰기 · 읽기 전용 어느 연결로든 읽는다."""
     return [r[1] for r in conn.execute(f"PRAGMA table_info({quoted(ledger)})")][1:]
+
+
+def records(conn: sqlite3.Connection, period: Period, ledger: str | None = None) -> list[dict]:
+    """받아 둔 칸의 기록 — {ledger, ``period.key``, rows, fetched_at} 를 원장 · 칸 차례로. 원장을 안 주면 전부. 원장 파일에 기록표
+    (``period.record``)가 아직 없으면 빈 목록."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (period.record,)).fetchone():
+        return []
+    sql = f"SELECT ledger, {period.key}, rows, fetched_at FROM {period.record}" + (" WHERE ledger = ?" if ledger else "") + f" ORDER BY ledger, {period.key}"
+    return [{"ledger": a, period.key: b, "rows": c, "fetched_at": d} for a, b, c, d in conn.execute(sql, (ledger,) if ledger else ())]
 
 
 def _terms(period: Period) -> re.Pattern:
@@ -151,9 +191,8 @@ def coverage(path: pathlib.Path, sql: str, period: Period, skip: frozenset = fro
     low, high = asked_period(sql, period)
     got: dict[str, set] = {}
     with read_only(path) as ro:
-        if ro.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (period.record,)).fetchone():
-            for ledger, kept in ro.execute(f"SELECT ledger, {period.key} FROM {period.record}"):
-                got.setdefault(ledger, set()).add(kept)
+        for r in records(ro, period):
+            got.setdefault(r["ledger"], set()).add(r[period.key])
     out = {}
     for ledger in dict.fromkeys(NAME.findall(QUOTED.sub("''", sql))):   # 따옴표 안의 글(「ledger = 'product'」)은 원장을 짚지 않는다
         have = got.get(ledger, set()) - skip

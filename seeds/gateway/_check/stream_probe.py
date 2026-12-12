@@ -70,7 +70,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from _plumb import (Missing, gateway, get, key_hint, live_creds,  # noqa: E402 — 배관은 선언이 고른다
-                    providers, read_key)
+                    providers, read_key, why)
 
 LOG = ROOT / "_check" / "log" / "stream-probe.log"
 
@@ -192,7 +192,7 @@ def flow(want, key):
             unmeasured(pid, "로컬 갈래는 스트리밍 시각 측정 대상이 아니다")
             continue
         if not gateway.reachable(pid):
-            unmeasured(pid, f"안 닿는다 — {gateway.why_unreachable(pid)}")
+            unmeasured(pid, f"안 닿는다 — {why(pid)}")
             continue
         # 키는 부르기 전에 본다 — `live_creds` 가 물러나며 찍는 줄과 여기 「못 쟀다」가 겹치지 않게.
         token, lost = read_key(row, key)
@@ -231,8 +231,8 @@ def wall(pid, key):
     try:
         w = get("GATEWAY_WALL_S")
         rail = get("WALL_MAX_TOKENS")
-    except Missing as why:
-        raise Unmeasured(f"[안 잼] 벽을 견줄 자를 못 찾았다 — {why}") from why
+    except Missing as lost:
+        raise Unmeasured(f"[안 잼] 벽을 견줄 자를 못 찾았다 — {lost}") from lost
     print(f"--- 벽은 어디 있나 (실호출 · 긴 출력 하나 · 배관이 아는 벽 {w}초)")
     if pid not in gateway._GATEWAY:
         raise Unmeasured(f"[안 잼] 게이트웨이 표에 없다 — {pid} (있는 것: {', '.join(gateway._GATEWAY)})")
@@ -240,7 +240,7 @@ def wall(pid, key):
     if row.get("local"):
         raise Unmeasured(f"[안 잼] {pid} 는 로컬 갈래라 벽이 없다 — 벽은 사내 게이트웨이의 것이다")
     if not gateway.reachable(pid):
-        raise Unmeasured(f"[안 잼] {pid} 에 안 닿는다 — {gateway.why_unreachable(pid)}")
+        raise Unmeasured(f"[안 잼] {pid} 에 안 닿는다 — {why(pid)}")
     c = live_creds(pid, key)
     # 배관의 난간(`WALL_MAX_TOKENS`)을 **이 부름 하나만** 넘긴다 — 벽을 재려면 벽 너머로 시켜야 한다.
     c = c._replace(max_tokens=WALL_ASK_TOKENS)

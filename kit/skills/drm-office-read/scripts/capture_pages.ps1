@@ -593,7 +593,7 @@ if (Test-ShotsKept -Kept $Kept -KeepDir $Keep.KeepDir) {
 $Out = Open-ShotOutDir -KeepDir $Keep.KeepDir -OutDir $OutDir -Sub $SHOT_TEMP_PAGES -Stem $File.BaseName
 
 # 띄우기와 끝내기는 읽는 부품이 든다(New-OfficeApp · Close-OfficeApps)
-$spawnedPids = @{}                     # 이 판이 띄운 PID → 앱 이름
+$spawnedPids = @{}                     # 띄움 기록 — 이 판이 띄운 PID → @{ App; Start } · 앱 이름 → 붙었나 · 되돌릴 값
 $officeJob = New-OfficeJob
 $Finish = @{ Out = $Out; MaxEdge = $MaxEdge; Record = $Keep.Record; Warned = $Warned; KeepDir = $Keep.KeepDir; OutDir = $OutDir }
 

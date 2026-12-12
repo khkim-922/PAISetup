@@ -1,7 +1,7 @@
 """받는 손(``edge_session.js``)을 파이썬에서 부르고 그 손이 남긴 세션 파일을 읽는 한 자리 — 사내 앱 스킬의 얇은 명령과 앱
 손이 이 폴더를 ``sys.path`` 에 넣고 싣는다. 손 돌리기(``attach`` · ``session_first``) · 세션 파일 → 쿠키 통(``load_jar``) · 프록시
 없이 리다이렉트를 안 따르는 ``opener`` · 앱 손의 예외 셋(``AppError`` · ``SessionMissing`` · ``SessionExpired``) · 앱 요청 하나가 못 선 까닭(넘김 · 거절 · HTTP 오류 · 못 닿음)을 그 앱의 예외와 말로 옮기기(``app_answer`` · 말의 표 ``Refusals``) · SSO 넘김 화면의 숨은 칸(``sso_form`` · 받기와 끊긴 세션 가름까지 ``sso_fields``) · 제 앱 쿠키를 홈에 받아 두는 앱 손의 바탕(``AppSession``) · 이름 견주기 꼴(``squash``) · node 손 돌리기
-(``run_hand``) · 이 로그온에 평소 EP 로그인이 섰나(``ordinary_login`` — 아무것도 안 연다) · 사람에게 주소 하나 띄우기(``open_for_person`` — 세션이 사는 포트 Edge, 없으면 평소 Edge) · 회사 자리 값(``places.json`` → ``DOMINO_SERVER`` · ``ECM_URL`` · ``ECM_MAIN_PAGE`` · ``SSO_PAGES`` · ``SSO_HANDOVER``) · 대화에 내는
+(``run_hand``) · 이 로그온에 평소 EP 로그인이 섰나(``ordinary_login`` — 아무것도 안 연다) · 사람에게 주소 하나 띄우기(``open_for_person`` — 세션이 사는 포트 Edge, 없으면 평소 Edge) · 회사 자리 값(``places.json`` → ``DOMINO_SERVER`` · ``ECM_URL`` · ``ECM_MAIN_PAGE`` · ``SSO_PAGES`` · ``SSO_HANDOVER``) · 서버마다 요청의 줄(``Pace`` — 자리 수 · 기다림 · 간격은 곁의 ``server_pace.toml``) · 대화에 내는
 답 하나의 크기(``OUT_BYTES``)를 든다. 얇은 명령의 뼈대는 곁의 ``ep_command.py`` 가 든다. 파일부터 도는 바퀴 · 리다이렉트를 안
 따르는 까닭 · 쿠키 통이 무엇을 싣나는 ``references/DESIGN.md`` 가 든다.
 
@@ -281,42 +281,76 @@ def _data_home():
     return module.data_home
 
 
-PACE_WAIT_SECONDS = 300    # 다른 명령의 요청 하나가 이만큼 끝나지 않으면 기다리지 않고 ``ServerBusy`` — 답이 분 단위로 도는 요청도 있다
+PACE_FILE = "server_pace.toml"   # 서버마다의 줄 — 자리 수 · 기다림 · 간격. 이 파일 곁에 산다. 이름이 없으면 그 파일의 ``[default]``
+PACE_KEYS = {"slots": int, "wait_s": (int, float), "gap_s": (int, float)}   # 그 파일의 열쇠와 꼴
 PACE_POLL_SECONDS = 0.2     # 줄이 비었나 다시 보는 사이
 PACE_REST = 0.5             # 앞 답에 걸린 초의 이 배만큼 쉰다 — 서버가 느려질수록 물러선다
 PACE_REST_MOST = 30.0       # 그 쉼의 끝 — 시한에 걸린 요청 하나가 그 PC 의 줄 전부를 멈추지 않게
 
 
+def pace_of(name: str) -> dict:
+    """서버 이름 하나의 줄(``slots`` · ``wait_s`` · ``gap_s``) — ``PACE_FILE`` 의 ``[default]`` 위에 그 이름의 칸을 얹는다. 모르는 열쇠 · 꼴이
+    틀린 값 · 1 보다 작은 자리 수는 ``ValueError`` — 줄을 짐작으로 넓히지 않는다."""
+    import tomllib
+    table = tomllib.loads(pathlib.Path(__file__).resolve().with_name(PACE_FILE).read_text(encoding="utf-8"))
+    got = {}
+    for part in (table.get("default", {}), table.get(name, {})):
+        if not isinstance(part, dict):
+            raise ValueError(f"{PACE_FILE} 의 {name!r} 줄이 표가 아니다: {part!r} — [이름] 아래에 열쇠를 적는다")
+        for key, value in part.items():
+            if key not in PACE_KEYS or isinstance(value, bool) or not isinstance(value, PACE_KEYS[key]):
+                raise ValueError(f"{PACE_FILE} 의 {name!r} 줄에 모르는 열쇠나 꼴이 틀린 값이 있다: {key} = {value!r}")
+            got[key] = value
+    missing = set(PACE_KEYS) - set(got)
+    if missing or got["slots"] < 1 or got["wait_s"] <= 0 or got["gap_s"] < 0:
+        raise ValueError(f"{PACE_FILE} 의 {name!r} 줄이 안 선다 — 빠진 열쇠 {sorted(missing)} · 자리 수는 1 이상 · 기다림은 0 초 넘게 · 간격은 0 이상: {got}")
+    return got
+
+
 class ServerBusy(AppError):
-    """같은 PC 의 다른 명령(다른 에이전트 · 배경 받기)이 그 서버에 요청 하나를 오래 보내는 중이다 — 서버에 아무것도 안 보냈다. 말에 다음 걸음이
+    """같은 PC 의 다른 명령(다른 에이전트 · 배경 받기)이 그 서버에 요청을 오래 보내는 중이다 — 서버에 아무것도 안 보냈다. 말에 다음 걸음이
     든다(``ep_command`` 가 도구 고장의 걸음을 덧붙이지 않는다)."""
 
 
 class Pace:
     """한 서버에 보내는 요청의 줄 — 이 PC 의 모든 명령 · 에이전트가 서버 이름(``name``)마다 한 줄을 지난다(``with pace:`` 로 요청을 감싼다).
     여럿이 함께 쓰는 운영 서버에 에이전트 여럿이 동시에 요청을 쏟아 서버를 멈출 뻔한 일이 났다 — 프로세스 안의 간격은 띄운 명령 수만큼 겹친다.
+    줄의 값(자리 수 · 기다림 · 간격)은 서버마다 ``PACE_FILE`` 이 든다(``pace_of``) — 운영 MES · 품질관리는 한 번에 하나, 분석계는 자리가 더 있다.
 
-    - 한 번에 하나 — 줄은 OS 파일 잠금이라 요청 하나가 답을 받기까지 같은 서버에 다른 요청이 안 나간다. 명령이 죽으면 OS 가 푼다
-    - 쉬는 사이 — 앞 요청의 답이 온 뒤 ``gap`` 초와 앞 답에 걸린 초의 ``rest`` 배(``PACE_REST_MOST`` 까지) 가운데 긴 쪽이 지나야 다음을 보낸다.
-      서버가 느려질수록 스스로 물러선다. 간격은 답에서 잰다 — 보낸 때에서 재면 답이 늦을수록 간격이 사라진다. 쉼은 줄을 놓은 채 쉰다 — 쥔 채
-      쉬면 쉰 명령이 곧장 다시 쥐어, 기다리던 다른 명령이 끝날 때까지 못 들어간다
-    - 기다림의 끝 — 다른 명령의 요청 하나가 ``PACE_WAIT_SECONDS`` 넘게 줄을 쥐면 보내지 않고 ``ServerBusy`` — 줄을 번갈아 쥐는 동안은 기다린다
+    - 자리 수만큼 — 자리마다 OS 파일 잠금 하나라, 요청이 답을 받기까지 그 자리에 다른 요청이 안 든다. 자리가 다 찼으면 같은 서버에 더 안
+      나간다. 명령이 죽으면 OS 가 푼다. 자리가 하나면 잠금 파일도 하나(``<이름>.lock``)다 — 둘째 자리부터 ``<이름>.<번호>.lock``
+    - 쉬는 사이 — 자리마다 앞 요청의 답이 온 뒤 ``gap`` 초와 앞 답에 걸린 초의 ``rest`` 배(``PACE_REST_MOST`` 까지) 가운데 긴 쪽이 지나야 다음을
+      보낸다. 자리가 여럿이면 이 명령의 앞 답에서도 같은 사이를 지킨다 — 자리 기록만 보면 한 명령의 잇단 요청이 자리를 번갈아 쥐어 쉼을
+      건너뛴다. 서버가 느려질수록 스스로 물러선다. 간격은 답에서 잰다 — 보낸 때에서 재면 답이 늦을수록 간격이 사라진다. 쉼은 자리를 놓은 채
+      쉰다 — 쥔 채 쉬면 쉰 명령이 곧장 다시 쥐어, 기다리던 다른 명령이 끝날 때까지 못 들어간다
+    - 기다림의 끝 — 다른 명령들이 자리를 다 쥔 채 ``wait`` 초가 넘으면 보내지 않고 ``ServerBusy`` — 자리가 한 번이라도 비면 다시 잰다
 
-    줄의 기록(앞 답이 온 때 · 걸린 초)은 잠금 파일이 든다 — 자리는 데이터 뿌리 아래 ``server-pace``(``folder`` 로 바꾼다 — 검사의 자리)."""
+    줄의 기록(앞 답이 온 때 · 걸린 초)은 자리의 잠금 파일이 든다 — 자리는 데이터 뿌리 아래 ``server-pace``(``folder`` 로 바꾼다 — 검사의
+    자리). ``slots`` · ``wait`` · ``gap`` 을 주면 정의 대신 그 값이다(검사의 자리 — 앱 손은 이름만 준다)."""
 
-    def __init__(self, gap: float, name: str, rest: float = PACE_REST, folder: pathlib.Path | None = None, wait: float = PACE_WAIT_SECONDS):
-        self.gap, self.name, self.rest, self.folder, self.wait = gap, name, rest, folder, wait
+    def __init__(self, name: str, folder: pathlib.Path | None = None, *, slots: int | None = None, wait: float | None = None,
+                 gap: float | None = None, rest: float = PACE_REST):
+        line = pace_of(name)
+        self.name, self.folder, self.rest = name, folder, rest
+        self.slots = line["slots"] if slots is None else slots
+        self.wait = float(line["wait_s"] if wait is None else wait)
+        self.gap = float(line["gap_s"] if gap is None else gap)
         self.file, self.began = None, 0.0
+        self.mine = (0.0, 0.0)                           # 이 명령의 앞 요청의 (답이 온 때 · 걸린 초) — 자리가 여럿일 때만 본다
 
-    def path(self) -> pathlib.Path:
-        """이 서버 줄의 잠금 파일."""
+    def _due(self, ended: float, took: float) -> float:
+        """앞 답(답이 온 때 · 걸린 초) 뒤 다음 요청을 보내도 되는 때 — 벽시계라 프로세스끼리 견준다."""
+        return ended + max(self.gap, min(took * self.rest, PACE_REST_MOST))
+
+    def path(self, slot: int = 0) -> pathlib.Path:
+        """이 서버 줄의 자리 하나의 잠금 파일 — 첫 자리는 ``<이름>.lock``."""
         folder = self.folder or _data_home()("server-pace", pathlib.Path.home() / ".server-pace")
         folder.mkdir(parents=True, exist_ok=True)
-        return folder / f"{self.name}.lock"
+        return folder / (f"{self.name}.lock" if slot == 0 else f"{self.name}.{slot}.lock")
 
-    def _take(self):
-        """잠금 파일의 첫 바이트를 쥔다 — 쥐면 그 파일, 다른 명령이 쥐었으면 None."""
-        f = open(self.path(), "a+b")
+    def _take(self, slot: int):
+        """자리 하나의 잠금 파일의 첫 바이트를 쥔다 — 쥐면 그 파일, 다른 명령이 쥐었으면 None."""
+        f = open(self.path(slot), "a+b")
         try:
             f.seek(0)
             if os.name == "nt":
@@ -330,35 +364,46 @@ class Pace:
             return None
         return f
 
-    def _record(self) -> tuple[float, float]:
-        """앞 요청의 (답이 온 때 · 걸린 초) — 첫 바이트(잠금 자리) 뒤에 든다. 없거나 못 읽으면 (0, 0)."""
-        self.file.seek(1)
+    @staticmethod
+    def _record(f) -> tuple[float, float]:
+        """그 자리의 앞 요청의 (답이 온 때 · 걸린 초) — 첫 바이트(잠금 자리) 뒤에 든다. 없거나 못 읽으면 (0, 0)."""
+        f.seek(1)
         try:
-            ended, took = self.file.read().decode("ascii").split()
+            ended, took = f.read().decode("ascii").split()
             return float(ended), float(took)
         except (ValueError, UnicodeDecodeError):
             return 0.0, 0.0
 
     def __enter__(self):
-        held_since = None                                # 남이 줄을 쥔 채 이어진 때 — 줄이 한 번이라도 비면 다시 잰다
+        held_since = None                                # 남이 자리를 다 쥔 채 이어진 때 — 자리가 한 번이라도 비면 다시 잰다
+        if self.slots > 1:                               # 이 명령의 앞 답 뒤 쉼 — 자리를 안 쥔 채 쉰다(한 자리 줄은 자리 기록이 곧 이것이다)
+            time.sleep(max(0.0, self._due(*self.mine) - time.time()))
         while True:
-            f = self._take()
-            if f is None:
-                held_since = held_since or time.monotonic()
-                if time.monotonic() - held_since > self.wait:
-                    raise ServerBusy(f"이 PC 의 다른 명령이 {self.name} 서버에 요청 하나를 {self.wait:.0f} 초 넘게 보내는 중이라 보내지 않았다. 다음:"
-                                     " 그 받기가 끝난 뒤 같은 명령을 한 번 다시 부른다 — 에이전트 여럿이 같은 서버를 함께 받지 않는다")
-                time.sleep(PACE_POLL_SECONDS)
-                continue
-            held_since = None
-            self.file = f
-            ended, took = self._record()
-            due = ended + max(self.gap, min(took * self.rest, PACE_REST_MOST))   # 벽시계 — 프로세스끼리 견준다
-            if time.time() >= due:
+            soonest, free = None, False
+            for slot in range(self.slots):
+                f = self._take(slot)
+                if f is None:
+                    continue
+                free = True
+                ended, took = self._record(f)
+                due = self._due(ended, took)
+                if time.time() >= due:
+                    self.file = f
+                    break
+                f.close()                                # 자리를 놓고 쉰다 — 쉬는 동안 다른 명령도 제 차례를 노린다
+                soonest = due if soonest is None else min(soonest, due)
+            if self.file is not None:
                 break
-            self.file = None
-            f.close()                                    # 줄을 놓고 쉰다 — 쉬는 동안 다른 명령도 제 차례를 노린다
-            time.sleep(max(0.0, min(due - time.time(), PACE_POLL_SECONDS)))
+            if free:
+                held_since = None
+                time.sleep(max(0.0, min(soonest - time.time(), PACE_POLL_SECONDS)))
+                continue
+            held_since = held_since or time.monotonic()
+            if time.monotonic() - held_since > self.wait:
+                many = "요청 하나를" if self.slots == 1 else f"요청 {self.slots} 개를 한꺼번에"
+                raise ServerBusy(f"이 PC 의 다른 명령이 {self.name} 서버에 {many} {self.wait:.0f} 초 넘게 보내는 중이라 보내지 않았다. 다음:"
+                                 " 그 받기가 끝난 뒤 같은 명령을 한 번 다시 부른다 — 에이전트 여럿이 같은 서버를 함께 받지 않는다")
+            time.sleep(PACE_POLL_SECONDS)
         self.began = time.time()
         return self
 
@@ -367,6 +412,7 @@ class Pace:
         try:
             self.file.seek(1)
             self.file.truncate()
+            self.mine = (now, now - self.began)
             self.file.write(f"{now:.3f} {now - self.began:.3f}".encode("ascii"))
             self.file.flush()
         finally:
@@ -476,14 +522,33 @@ class AppSession:
 
     @classmethod
     def request(cls, agent: str, jar: http.cookiejar.CookieJar, url: str, body: bytes | None = None, *, timeout: float, where: str,
-                kind: str = FORM_TYPE) -> bytes:
+                kind: str = FORM_TYPE, wait: float | None = None) -> bytes:
         """``jar`` 의 쿠키로 요청 하나를 ``agent`` 로 보내고(본문이 있으면 ``kind`` 꼴로) 답 바이트를 낸다 — 앱의 거절 글도 답이다. 서버가
-        HTTP 오류로 답했으면 그 코드를, 못 닿았으면 그렇다고 ``where`` 를 단 ``AppError`` 로 올린다(``app_answer``)."""
+        HTTP 오류로 답했으면 그 코드를, 못 닿았으면 그렇다고 ``where`` 를 단 ``AppError`` 로 올린다(``app_answer``).
+
+        시한은 둘이다 — ``wait`` (없으면 ``timeout``)는 답 머리가 오기까지, ``timeout`` 은 머리 뒤 바이트 사이의 멈춤이다. 서버가 조회를 다
+        짓고서야 머리를 내는 앱은 무거운 조회에 ``wait`` 를 길게 준다 — 끊어도 서버는 끝까지 지으니, 일찍 끊고 다시 보내면 짐이 곱이 된다.
+        받는 중에는 바이트가 오는 한 끊지 않는다."""
         req = urllib.request.Request(url, body)
         if body is not None:
             req.add_header("Content-Type", kind)
-        return app_answer(lambda: cls.agent_opener(agent, jar).open(req, timeout=timeout).read(), APP_REFUSALS, SessionExpired, AppError,
-                          where=where)
+        stage = ["head"]
+
+        def send():
+            got = cls.agent_opener(agent, jar).open(req, timeout=wait or timeout)
+            stage[0] = "body"
+            sock = getattr(getattr(getattr(got, "fp", None), "raw", None), "_sock", None)
+            if sock is not None:
+                sock.settimeout(timeout)
+            return got.read()
+        try:
+            return app_answer(send, APP_REFUSALS, SessionExpired, AppError, where=where)
+        except AppError as exc:
+            if slow(exc):
+                exc.args = (f"{exc} — " + (f"답 머리가 {wait or timeout:.0f} 초 안에 안 왔다(서버가 아직 짓는 중)" if stage[0] == "head"
+                                          else f"받는 중에 {timeout:.0f} 초 동안 바이트가 안 왔다(오는 길에서 멈췄다)"),)
+                exc.stage = stage[0]
+            raise
 
     @property
     def standing(self) -> bool:

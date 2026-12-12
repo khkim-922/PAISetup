@@ -97,8 +97,6 @@ if ($flagLike.Count) { Write-Error ($UNKNOWN_FLAG -f ($flagLike -join ', ')); ex
 
 . (Join-Path $PSScriptRoot 'office-session.ps1')
 . (Join-Path $PSScriptRoot 'office-read.ps1')
-# 파워포인트는 하나만 뜬다 — 띄우기 전에 사람이 쓰고 있었는지 New-OfficeApp 이 여기 적어, 끝에서 그 앱을 안 끈다
-$PptWasRunning = $false
 
 # ── 말 — 화면 줄의 글 ─────────────────────────────────────────────────────
 # 부품이 센 「글 밖」의 영어 열쇠 → 화면의 한국어. 파워포인트는 그림과 도형을 안 갈라 하나로 센다
@@ -878,8 +876,8 @@ function Invoke-AppRead {
 function Read-OneFile {
     <# 파일 하나를 읽는 걸음을 엮는다 — 머리 바이트 · 감겼나 → (판독이면 쪽 그림 자리) → 갈래와 꼴에 맞는 읽기 손 → 머리 줄 → (판독이면 쪽
        그림 자리 줄) → 내려놓기 → 글 내기(놓인 파일을 댄다).
-       못 읽으면 실패 줄 하나(실패의 갈래 — Get-OpenFailure — 에 맞는 다음 걸음을 붙인다). 워드 갈래는 멈춤 지킴(Invoke-WithStallGuard —
-       -AppPid 는 이 판이 띄운 워드)이 감싼다: 워드는 못 여는 파일에서 오류 없이 몇 분을 서 있다. 셈은 -Tally 에, 내려놓은 파일은 -Laid 에,
+       못 읽으면 실패 줄 하나(실패의 갈래 — Get-OpenFailure — 에 맞는 다음 걸음을 붙인다). 세 앱 모두 멈춤 지킴(Invoke-WithStallGuard —
+       -AppPid 는 이 판이 띄운 그 앱 · 0 이면 안 지킨다)이 감싼다: 앱은 못 여는 파일에서 오류 없이 몇 분을 서 있다. 셈은 -Tally 에, 내려놓은 파일은 -Laid 에,
        이 부름의 글 파일은 -CallText 에 둔다. 머리 바이트 · 감겼나는 실패 줄의 딱지로도 쓰여 읽기의 try 밖이다 #>
     param($App, [string]$AppName, [string]$File, $Picks, [string]$Mode, $Shape, [string]$Stem, [string]$SideStem, $Keep, [hashtable]$KeptPrint,
           [string]$OutDir, [int]$Preview, $Tally, $Laid, [hashtable]$CallText, [int]$AppPid = 0, [IntPtr]$Job = [IntPtr]::Zero)
@@ -893,7 +891,7 @@ function Read-OneFile {
         $shotDir = ''
         if ($Mode -eq 'Scan') { $shotDir = Get-ScanShotDir -Name $name -Print $KeptPrint[$File] -Keep $Keep -OutDir $OutDir }
         $body = { Invoke-AppRead -App $App -AppName $AppName -File $File -Picks $Picks -Mode $Mode -ShotDir $shotDir }
-        $read = if ($AppName -eq 'Word') { Invoke-WithStallGuard -AppPid $AppPid -Job $Job -Body $body } else { & $body }
+        $read = Invoke-WithStallGuard -AppPid $AppPid -Job $Job -Body $body
         $text = [string]$read.Text
         $line = Format-HeadLine -Mark $mark -Name $name -AppName $AppName -Bytes $bytes -Text $text -Read $read -Head $head `
                                 -Picked $Picks.Picked
@@ -988,7 +986,7 @@ if ($toRead.Count -eq 0) {
 }
 
 $apps = @{}
-$spawnedPids = @{}                     # 이 판이 띄운 PID → 앱 이름
+$spawnedPids = @{}                     # 띄움 기록 — 이 판이 띄운 PID → @{ App; Start } · 앱 이름 → 붙었나 · 되돌릴 값
 $officeJob = New-OfficeJob
 try {
     foreach ($group in (Group-ReadTargets -Targets $toRead -Mode $mode)) {
@@ -998,7 +996,7 @@ try {
     }
 } finally {
     # ⚠ 여기를 건너뛰면 보이지 않는 오피스 프로세스가 쌓여 다음 실행이 느려지거나 멈춘다(끄는 판정은 Close-OfficeApps 가 든다)
-    Close-OfficeRun -AppByName $apps -SpawnedPids $spawnedPids -Job $officeJob -PptWasRunning $PptWasRunning -Paths $toRead
+    Close-OfficeRun -AppByName $apps -SpawnedPids $spawnedPids -Job $officeJob -Paths $toRead
 }
 
 Write-ReadEnding -Tally $tally -Ending 'Reuse' -KeepDir $keepDir -Keep $keep -OutDir $OutDir -Laid $laid -KeptPrint $keptPrint -CallText $callText

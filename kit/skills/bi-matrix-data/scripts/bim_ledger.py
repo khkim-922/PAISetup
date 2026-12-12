@@ -42,9 +42,8 @@ LEDGER_DIR = "bi-matrix"    # 원장 폴더 이름 — 데이터 뿌리 아래 �
 LEDGER_FILE = "ledger.sqlite"
 MONTHS = "_months"
 PACES = "_paces"
+TABLES = "_tables"        # 원본 테이블 원장이 읽는 SAP 테이블의 구조 — 받을 때마다 서버에 다시 묻지 않는다
 PACE_MONTHS = 6           # 받는 시간을 적는 판의 달 수 끝 — 이보다 적게 받은 판은 보고서를 열고 열을 묻는 몫이 커 달 수로 못 늘려 잰다
-LOCK_SUFFIX = ".lock"     # 원장 파일 곁의 원장마다의 잠금(``ledger.sqlite.<원장>.lock`` — ``ledger_core.hold``)
-BUSY_WAIT = 600           # 다른 원장의 받기가 한 달을 바꿔 끼우는 동안 기다리는 초 — 큰 달 하나를 넣는 거래보다 넉넉히
 TIMELESS = "000000"       # 기간 조건이 없는 원장(기준정보 · 원가기준)의 한 칸 — 받을 때마다 같은 표라 달마다 쌓지 않고 이 칸 하나를 바꿔 끼운다
 MONTH_LITERAL = re.compile(r"'(\d{6})'")   # SQL 안의 달 값 — 「'202605'」
 NAME = ledger_core.NAME
@@ -60,24 +59,14 @@ def ledger_path() -> pathlib.Path:
     return data_home(LEDGER_DIR, local) / LEDGER_FILE
 
 
-class Ledger:
-    """원장 파일 하나를 받는 쪽 — 쓰기 연결 하나를 든다. 읽기만 하는 쪽은 이것을 열지 않고 ``read_only`` 로 연다."""
-
-    def __init__(self, path: pathlib.Path, ledger: str | None = None):
-        self.path = pathlib.Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.held = ledger_core.hold(self.path.with_name(f"{self.path.name}.{ledger_core.named(ledger)}{LOCK_SUFFIX}"), ledger) if ledger is not None else None
-        self.db = sqlite3.connect(self.path, timeout=BUSY_WAIT)
-        self.db.execute(f"CREATE TABLE IF NOT EXISTS {MONTHS} (ledger TEXT, month TEXT, rows INTEGER, probe_n INTEGER, probe_h TEXT,"
-                        " fetched_at REAL, PRIMARY KEY (ledger, month))")
-        self.db.execute(f"CREATE TABLE IF NOT EXISTS {PACES} (ledger TEXT PRIMARY KEY, months INTEGER, seconds REAL, at REAL)")
-        self.db.commit()
-
-    def close(self) -> None:
-        self.db.close()
-        if self.held:
-            self.held.close()      # 닫으면 OS 가 잠금을 푼다
-            self.held = None
+class Ledger(ledger_core.Writer):
+    """원장 파일 하나를 받는 쪽 — 쓰기 연결 하나를 든다(``ledger`` 를 주면 그 원장의 잠금도 — ``ledger_core.Writer``). 읽기만 하는 쪽은 이것을
+    열지 않고 ``read_only`` 로 연다."""
+    DDL = (f"CREATE TABLE IF NOT EXISTS {MONTHS} (ledger TEXT, month TEXT, rows INTEGER, probe_n INTEGER, probe_h TEXT,"
+           " fetched_at REAL, PRIMARY KEY (ledger, month))",
+           f"CREATE TABLE IF NOT EXISTS {PACES} (ledger TEXT PRIMARY KEY, months INTEGER, seconds REAL, at REAL)",
+           f"CREATE TABLE IF NOT EXISTS {TABLES} (table_name TEXT, position INTEGER, name TEXT, kind TEXT, key INTEGER, sap TEXT,"
+           " about TEXT, PRIMARY KEY (table_name, position))")
 
     def same_columns(self, ledger: str, wanted: list[str]) -> list[str]:
         """받아 둔 열이 보고서가 내는 ``wanted`` 와 같나 — 받아 둔 열을 내고(표가 없으면 빈 목록), 있는데 다르면 ``BadLedger``(보고서가
@@ -87,9 +76,10 @@ class Ledger:
             raise BadLedger(f"원장 {ledger} 의 열이 보고서가 내는 열과 다르다 — 보고서가 바뀌었다")
         return have
 
-    def put(self, ledger: str, month: str, columns: list[str], types: list[str], rows: list, probe: tuple) -> None:
+    def put(self, ledger: str, month: str, columns: list[str], types: list[str], rows: list, probe: tuple,
+            fetched_at: float | None = None) -> None:
         """그 달을 통째로 바꿔 끼운다 — 지우고 넣고 달 기록을 고치는 일이 한 거래다. 표가 없으면 열에 맞춰 짓고, 있는데 열이 다르면
-        ``same_columns`` 의 ``BadLedger``."""
+        ``same_columns`` 의 ``BadLedger``. 받은 때는 지금이고, 파일에서 되돌린 달은 ``fetched_at`` 이 서버에서 받은 때를 든다."""
         if not self.same_columns(ledger_core.named(ledger), columns):
             cols = ", ".join(f"{quoted(c)} {'REAL' if t == 'num' else 'TEXT'}" for c, t in zip(columns, types))
             self.db.execute(f"CREATE TABLE {quoted(ledger)} (_month TEXT, {cols})")
@@ -99,7 +89,7 @@ class Ledger:
             self.db.execute(f"DELETE FROM {quoted(ledger)} WHERE _month = ?", (month,))
             self.db.executemany(f"INSERT INTO {quoted(ledger)} VALUES ({marks})", ([month, *r] for r in rows))
             self.db.execute(f"INSERT OR REPLACE INTO {MONTHS} VALUES (?, ?, ?, ?, ?, ?)",
-                            (ledger, month, len(rows), probe[0], str(probe[1]), time.time()))
+                            (ledger, month, len(rows), probe[0], str(probe[1]), time.time() if fetched_at is None else fetched_at))
 
     def touch(self, ledger: str, month: str) -> None:
         """바뀌지 않았다고 확인한 달 — 받은 때만 지금으로 고친다(확정 판정은 받은 때로 한다)."""
@@ -110,6 +100,16 @@ class Ledger:
         """한 번에 받은 달 수와 걸린 초 — 그 원장의 앞 기록을 갈아 끼운다(서버 · 보고서가 바뀌면 가장 나중 판이 맞다)."""
         with self.db:
             self.db.execute(f"INSERT OR REPLACE INTO {PACES} VALUES (?, ?, ?, ?)", (ledger, months, seconds, time.time()))
+
+    def keep_table(self, table: str, rows: list[tuple]) -> None:
+        """SAP 테이블 하나의 구조를 갈아 끼운다 — 칸마다 (이름, 형, 열쇠, SAP 형, 설명)를 차례대로."""
+        with self.db:
+            self.db.execute(f"DELETE FROM {TABLES} WHERE table_name = ?", (table,))
+            self.db.executemany(f"INSERT INTO {TABLES} VALUES (?, ?, ?, ?, ?, ?, ?)", ((table, i, *r) for i, r in enumerate(rows)))
+
+    def table(self, table: str) -> list[tuple]:
+        """둔 구조(``keep_table`` 의 꼴) — 없으면 빈 목록."""
+        return table_rows(self.db, table)
 
     def rows_key(self, ledger: str, month: str) -> str:
         """그 달에 든 줄들의 열쇠 — 줄의 차례와 상관없이 같은 줄들이면 같은 글이다. 서버에 견줄 묻기 값이 없는 달도 다시 받은 줄과 견준다."""
@@ -126,8 +126,15 @@ class Ledger:
 
 def text_columns(conn: sqlite3.Connection) -> set[str]:
     """원장 파일의 어느 원장에서든 글(TEXT)인 열의 이름 — 다른 원장과 잇는 코드 열은 수처럼 보여도 글로 넣어야 값 꼴이 맞는다."""
-    names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'") if r[0] not in (MONTHS, PACES)]
+    names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'") if r[0] not in (MONTHS, PACES, TABLES)]
     return {r[1] for n in names for r in conn.execute(f"PRAGMA table_info({quoted(n)})") if r[1] != "_month" and r[2] == "TEXT"}
+
+
+def table_rows(conn: sqlite3.Connection, table: str) -> list[tuple]:
+    """원장 파일에 둔 SAP 테이블 구조 — 칸마다 (이름, 형, 열쇠, SAP 형, 설명). 둔 것이 없거나 기록표가 없는 옛 파일이면 빈 목록."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (TABLES,)).fetchone():
+        return []
+    return list(conn.execute(f"SELECT name, kind, key, sap, about FROM {TABLES} WHERE table_name = ? ORDER BY position", (table,)))
 
 
 def pace(conn: sqlite3.Connection, ledger: str) -> tuple[int, float] | None:
@@ -136,9 +143,8 @@ def pace(conn: sqlite3.Connection, ledger: str) -> tuple[int, float] | None:
 
 
 def months(conn: sqlite3.Connection, ledger: str | None = None) -> list[dict]:
-    """받아 둔 달 — 원장 · 달 차례로. 원장을 안 주면 전부."""
-    sql = f"SELECT ledger, month, rows, fetched_at FROM {MONTHS}" + (" WHERE ledger = ?" if ledger else "") + " ORDER BY ledger, month"
-    return [{"ledger": a, "month": b, "rows": c, "fetched_at": d} for a, b, c, d in conn.execute(sql, (ledger,) if ledger else ())]
+    """받아 둔 달 — {ledger, month, rows, fetched_at} 를 원장 · 달 차례로. 원장을 안 주면 전부(``ledger_core.records``)."""
+    return ledger_core.records(conn, MONTH, ledger)
 
 
 def month_range(first: str, last: str) -> list[str]:

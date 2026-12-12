@@ -2,7 +2,13 @@
 
 어느 원장을 받을지 · 받은 원장을 무엇으로 잇고 가를지 고를 때 앞에서부터 읽는다 — 메뉴 지도에서 후보 원장을 좁히고, 가르거나 이을
 열이 정해졌으면 「열 → 원장」에서 그 열이 실제로 이어지는 원장을 찾고, 고른 원장만 「원장 자세히」에서 값 · 열을 본다. 받는 시간은
-이 원장을 받은 PC 에서 6 달을 한 번에 받은 판의 시간이고(기간 없는 원장은 한 번 받는 시간), 줄 수는 원장 파일 크기의 어림이다. 이 글은 `bim.py catalog` 가 받아 둔 원장에서 짓는다 — 손으로 고치지 않는다.
+이 원장을 받은 PC 에서 6 달을 한 번에 받은 판의 시간이고(기간 없는 원장은 한 번 받는 시간), 줄 수는 원장 파일 크기의 어림이다. 받은 달 ·
+줄 수 · 값 보기는 이 글을 지은 PC 가 받은 것이다 — 이 PC 의 것은 `status` 가 낸다. 이 글은 `bim.py catalog` 가 받아 둔 원장에서 짓는다 — 손으로 고치지 않는다.
+
+**보고서 원장부터 고른다.** 《원본》 원장은 SAP 테이블 하나를 줄 그대로 받는 원장이라 보고서에 없는 칸(재고 유형 · 발주 잔량 · 약속 납기 ·
+검사 결정)의 자리다. 같은 물음을 보고서 원장이 들면 그쪽을 쓴다.
+보고서가 센 숫자(손익 · 원가 배부 · 매출 묶음)를 이 원장으로 다시 세지 않는다 — 배부 · 묶음은 보고서에만 있다. 원가 센터 실적은 《원가》 원장(`cost_mfg` · `cost_proc` · `prod_cost_center`)이 든다. 원본 테이블을 새로 받을 때는 `sql` 로 SELECT 를 짓지 않고
+원장 정의에 `source = "table"` 한 벌을 더해 `fetch` 로 받는다.
 
 ## 메뉴 지도
 
@@ -75,6 +81,9 @@
   - `fin_bs` 별도 재무제표 세부 (BS) · FAGLFLEXT — 달마다 · 한 칸 921 줄 · 6 달 약 9 초
   - `fin_pl` 별도 재무제표 세부 (PL) — 달마다 · 한 칸 3,193 줄 · 시간 안 잼
   - `fin_pl_business` 사업별 손익계정 세부 — 달마다 · 한 칸 3,193 줄 · 6 달 약 8 초
+- **원본**
+  - `mseg_p100` 재고 이동 전표 줄 (MSEG · P100) — 달마다 · 한 칸 93,604 줄 · 시간 안 잼
+  - `qals_p100` 검사 로트 (QALS · P100) — 달마다 · 한 칸 231 줄 · 6 달 약 3 초
 
 ## 열 → 원장
 
@@ -543,3 +552,23 @@
 - 달마다 · 6 달씩 한 번에 · 이 PC 에 받은 달 2026-05 ~ 2026-10 · 한 칸 3,193 줄 · 6 달 약 8 초
 - 더하는 값: `금액`
 - 가르는 열: `계정` 432 · `사업영역` 14((B100) 내화물 · (B200) 포항노재 · (B300) 광양노재 …) · `사업구분` 8(공통 · 내화물 · 노재정비 …) · `세그1` 8(2194. 매출 · 2344. 매출원가 · 3645. 일반관리비 …) · `세그2` 23 · `세그3` 92 · `세그4` 267 · `세그5` 319 · `세그6` 432 · `세그항목1` 8(3100000 · 3200000 · 3300000 …) · `세그항목2` 23 · `세그항목3` 53 · `세그항목4` 26 · `세그항목5` 32 · `분류` 4(A. 매출총이익 · C. 판매관리비 · D. 영업외손익 …)
+
+### `mseg_p100` — 《원본》 재고 이동 전표 줄 (MSEG · P100)
+
+- 달마다 · 이 PC 에 받은 달 2026-05 ~ 2026-05 · 한 칸 93,604 줄 · 시간 안 잼
+- 원본: `CSAP.MSEG` · 거른 조건 `WERKS = 'P100'` · 기간 칸 `BUDAT_MKPF`
+- 클라이언트 칸 `MANDT` · 열쇠 `MANDT` · `MBLNR` · `MJAHR` · `ZEILE`
+- 날짜 칸: `VFDAT` · `DABRBZ` · `DABRZ` · `HSDAT` · `/BEV2/ED_AEDAT` · `BUDAT_MKPF` · `CPUDT_MKPF` · 칸 195 개 전부는 `bim.py table MSEG`
+- 선: 보고서가 센 숫자(손익 · 원가 배부 · 매출 묶음)를 이 원장으로 다시 세지 않는다 — 배부 · 묶음은 보고서에만 있다. 원가 센터 실적은 《원가》 원장(`cost_mfg` · `cost_proc` · `prod_cost_center`)이 든다
+- 더하는 값: `MENGE` · `DMBTR`
+- 가르는 열: `MBLNR` 55,628 · `ZEILE` 490 · `BUDAT_MKPF` 31 · `CPUDT_MKPF` 33 · `MATNR` 4,108 · `LGORT` 104 · `BWART` 42 · `SHKZG` 2(H · S) · `MEINS` 17 · `SOBKZ` 3(  · Q · W) · `GRUND` 2(0000 · 0001) · `CHARG` 3(  · T · Z) · `EBELN` 871 · `EBELP` 60 · `VBELN_IM` 1,373 · `VBELP_IM` 88 · `LIFNR` 206 · `KUNNR` 45 · `AUFNR` 24,817 · `UMMAT` 1,552 · `UMLGO` 65 · `UMWRK` 3(  · P100 · P700) · `SMBLN` 1,267 · `XAUTO` 2(  · X)
+
+### `qals_p100` — 《원본》 검사 로트 (QALS · P100)
+
+- 달마다 · 12 달씩 한 번에 · 이 PC 에 받은 달 2023-11 ~ 2026-10 · 한 칸 231 줄 · 6 달 약 3 초
+- 원본: `CSAP.QALS` · 거른 조건 `WERK = 'P100'` · 기간 칸 `ENSTEHDAT`
+- 클라이언트 칸 `MANDANT` · 열쇠 `MANDANT` [MANDANT][클라이언트] · `PRUEFLOS` [PRUEFLOS][검사 로트 번호]
+- 날짜 칸: `ENSTEHDAT` [ENSTEHDAT][로트 생성일] · `ERSTELDAT` [ERSTELDAT][데이타레코드 생성일] · `AENDERDAT` [AENDERDAT][데이타레코드 변경일] · `PASTRTERM` [PASTRTERM][검사시작일] · `PAENDTERM` [PAENDTERM][검사종료일] · `GUELTIGAB` [GUELTIGAB][직무리스트변경 또는 레코드선택에 대한 주요일자] · `ZEUGNISBIS` [ZEUGNISBIS][Batch 증명서 효력만료일] · `VFDAT` [VFDAT][저장 수명 만기일 또는 유효 기한] · `BUDAT` [BUDAT][전표의 전기일] · `DABRZ` [DABRZ][정산 참조일] · 칸 238 개 전부는 `bim.py table QALS`
+- 선: 보고서가 센 숫자(손익 · 원가 배부 · 매출 묶음)를 이 원장으로 다시 세지 않는다 — 배부 · 묶음은 보고서에만 있다. 원가 센터 실적은 《원가》 원장(`cost_mfg` · `cost_proc` · `prod_cost_center`)이 든다
+- 더하는 값: `ANZSN` · `ZUSMKZAEHL` · `OFFENNLZMK` · `OFFEN_LZMK` · `LOSMENGE` · `ANZGEB` · `LVS_STIMG` · `GESSTICHPR` · `LMENGE01` · `LMENGE02` · `LMENGE03` · `LMENGE04` · `LMENGE05` · `LMENGE06` · `LMENGE07` · `LMENGE08` · `LMENGE09` · `LMENGEZUB` · `LMENGELZ` · `LMENGEPR` · `LMENGEZER` · `LMENGEIST` · `LMENGESCH` · `ANTEIL` · `QPMATLOS` · `ABNUM` · `GESSTICHPR_EXT` · `PRIO_PUNKTE`
+- 가르는 열: `PRUEFLOS` 231 · `OBJNR` 231 · `STAT14` 2(  · X) · `STAT34` 2(  · X) · `STAT35` 2(  · X) · `STAFO` 2(  · 000022) · `ENSTEHDAT` 25 · `ENTSTEZEIT` 178 · `ERSTELDAT` 24 · `ERSTELZEIT` 223 · `PASTRTERM` 25 · `PAENDTERM` 25 · `PLNNR` 56 · `PLNAL` 13(01 · 02 · 03 …) · `ZAEHL` 12(00000001 · 00000002 · 00000003 …) · `ZKRIZ` 12(0000001 · 0000002 · 0000003 …) · `ZAEHL1` 12(00000001 · 00000002 · 00000003 …) · `SELMATNR` 56 · `SELLIFNR` 35 · `GUELTIGAB` 25 · `AUFPL` 231 · `LIFNR` 35 · `MATNR` 56 · `EBELN` 152 · `EBELP` 4(00010 · 00020 · 00030 …) · `MBLNR` 231 · `BUDAT` 25 · `KTEXTMAT` 56 · `LTEXTKZBB` 2(  · X)

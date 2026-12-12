@@ -15,27 +15,26 @@ DB 직접 연결로 바꿀 때는 같은 ``fetch`` 를 내는 다른 받는 쪽�
 
 from __future__ import annotations
 
+import http.cookiejar
 import re
-import urllib.error
 import urllib.request
 
 import xplatform
-from day_ledger import day_of  # day_ledger 가 형제 스킬 ep-login 의 자리를 sys.path 에 넣는다
-import ep_session  # noqa: E402
+from day_ledger import NUMERIC, BadLedger, day_as, day_of, seat  # day_ledger 가 형제 스킬 ep-login 의 자리를 sys.path 에 넣는다
+import ep_session
 
 QM = "http://qm.poscochemtech.com"
 SERVICE_URL = QM + "/xplatform.do?ServiceName="
 APP_PATH = "/IspApp/"                               # 앱 정의 · 화면 파일의 자리 — 로그인 없이 받는다
-LAUNCHER_UA = "XPLATFORM/9.2 Runtmie (compatible; Mozilla/4.0; MSIE7.0; System=Win64)"   # 실행기의 것 그대로(철자도)
-XML_TYPE = "text/xml; charset=UTF-8"
 TIMEOUT = 180                                       # 제품 검사실적은 9 일에 10 초 남짓 — 석 달이면 분 단위로 간다
-GAP_SECONDS = 2.0                                   # 요청 사이의 가장 짧은 간격 — 운영 서버를 여럿이 함께 쓴다(``PACE``)
 MODULE = "MEQM"                                     # 앱 이름 — 메뉴 · 권한 조회가 받는다
-COMMON = "m000000000-service"                       # 공통 서비스 — 사용자 · 권한 · 메뉴
-DAY_FORMATS = {"yyyymmdd": "%Y%m%d", "yyyy-mm-dd": "%Y-%m-%d"}   # 화면이 날짜 칸에 넣는 꼴 — 원장 정의의 dates.format
 
 
-PACE = ep_session.Pace(GAP_SECONDS, "refractory-qm")   # 이 PC 의 모든 명령이 품질관리 한 줄 — 서비스 요청 · 화면 파일이 함께 지난다(MES 와는 다른 줄)
+PACE = ep_session.Pace("refractory-qm")   # 이 PC 의 모든 명령이 품질관리 한 줄 — 서비스 요청 · 화면 파일이 함께 지난다(MES 와는 다른 줄 · 한 번에 하나 · 2 초 — ep-login 의 server_pace.toml)
+# 요청 하나가 못 선 까닭의 말(``ep_session.app_answer`` 가 칸을 채운다) — 시한 넘김이면 그 표지(slow)로 명령의 끝이 「다음」을 바꾼다
+REFUSALS = ep_session.Refusals(http="품질관리가 HTTP {code} 로 답했다({where})",
+                           unreachable="품질관리에 못 닿았다({where}): {exc} — 시한 넘김이 아니면 사내망 PC 인가부터 본다")
+SCREEN_REFUSALS = ep_session.Refusals(http="화면 파일이 없다({screen} · HTTP {code}) — 화면 번호는 메뉴의 MN_ID 다", unreachable=REFUSALS.unreachable)
 
 
 class QmError(Exception):
@@ -46,41 +45,25 @@ class ScreenSource:
     """화면 서비스로 받는 쪽 — 세션이 없다(서버가 쿠키를 안 본다)."""
 
     def post(self, service: str, params: dict, tables: dict | None = None) -> dict:
-        """요청 하나 → ``xplatform.parse_answer`` 꼴 — 앞 요청의 답 뒤 ``GAP_SECONDS`` 가 지나야 보낸다(``PACE``). 못 닿았거나 HTTP 오류면 ``QmError``."""
-        body = xplatform.request_xml(params, tables).encode("utf-8")
-        req = urllib.request.Request(SERVICE_URL + service, body, {"User-Agent": LAUNCHER_UA, "Content-Type": XML_TYPE})
-        try:
-            with PACE, urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-                return xplatform.parse_answer(r.read())
-        except urllib.error.HTTPError as exc:
-            raise QmError(f"품질관리가 HTTP {exc.code} 로 답했다({service})") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise QmError(f"품질관리에 못 닿았다({service}): {exc} — 사내망 PC 인가부터 본다") from exc
+        """요청 하나 → ``xplatform.parse_answer`` 꼴(``answer``). 못 닿았거나 HTTP 오류면 ``QmError``."""
+        return xplatform.parse_answer(answer(SERVICE_URL + service, xplatform.request_xml(params, tables).encode("utf-8"), REFUSALS, where=service))
 
     def screen(self, screen: str) -> str:
-        """화면 파일(``.xfdl``)의 글 — 화면 번호(``q110205120``)를 앱 폴더에서 받는다. 없으면 ``QmError``."""
+        """화면 파일(``.xfdl``)의 글 — 화면 번호(``q110205120``)를 앱 폴더에서 받는다(``answer``). 없으면 ``QmError``."""
         url = f"{QM}{APP_PATH}{MODULE}/{screen}.xfdl"
-        req = urllib.request.Request(url, headers={"User-Agent": LAUNCHER_UA})
-        try:
-            with PACE, urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-                return xplatform.decoded(r.read())
-        except urllib.error.HTTPError as exc:
-            raise QmError(f"화면 파일이 없다({screen} · HTTP {exc.code}) — 화면 번호는 메뉴의 MN_ID 다") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise QmError(f"품질관리에 못 닿았다({url}): {exc} — 사내망 PC 인가부터 본다") from exc
+        return xplatform.decoded(answer(url, None, SCREEN_REFUSALS, where=url, screen=screen))
 
     def call(self, service: str, params: dict) -> dict:
         """화면 서비스 하나 — 거절이면 ``QmError``."""
         got = self.post(service, params)
         if not xplatform.ok(got):
-            raise QmError(f"품질관리가 거절했다({service}): {got['message'] or got['code']}")
+            raise QmError(f"품질관리가 거절했다({service}): {xplatform.refusal(got)}")
         return got
 
     def fetch(self, spec: dict, first: str, last: str) -> dict:
         """원장 하나의 ``first`` ~ ``last``(``YYYYMMDD``) — 받을 표의 ``{"columns", "types", "rows", "stray"}`` 이고 rows 의 줄마다 ``_day`` 가
         든다. 동작이 여럿이면 동작마다 받아 ``key`` 로 합친다(``merged``). ``melt`` 가 있으면 항목 열을 줄로 펼친다(``melted``). ``keep`` 에 안 맞는 줄은 버린다. 날은 ``dates.column`` 의 값이고,
-        그 칸이 없는 원장은 요청한 날 하나다(``first == last`` 여야 한다). 날 열의 값이 기간 밖이거나 날로 안 읽히는 줄은 ``stray`` 에 따로
-        낸다(원장에 안 넣는다 — 다음 판에 같은 날이 지워지지 않는다)."""
+        그 칸이 없는 원장은 요청한 날 하나다(``first == last`` 여야 한다). 기간 밖 · 날로 안 읽히는 줄은 ``stray`` 다(``day_ledger.seat``)."""
         column = spec["dates"].get("column")
         if not column and first != last:
             raise QmError(f"날 열이 없는 원장은 하루씩 받는다({spec['service']} · {first}~{last})")
@@ -91,29 +74,30 @@ class ScreenSource:
         if spec.get("melt"):
             table = melted(table, spec["melt"])
         keep = spec.get("keep", {})
-        rows, stray = [], []
-        for row in table["rows"]:
-            if any(row.get(c) != v for c, v in keep.items()):
-                continue
-            day = day_of(row.get(column, "")) if column else first
-            if day and first <= day <= last:
-                rows.append({**row, "_day": day})
-            else:
-                stray.append(row)
+        kept = (row for row in table["rows"] if all(row.get(c) == v for c, v in keep.items()))
+        rows, stray = seat(kept, lambda row: day_of(row.get(column, "")) if column else first, first, last)
         return {"columns": table["columns"], "types": table["types"], "rows": rows, "stray": stray}
 
     def _table(self, spec: dict, action: str, first: str, last: str) -> dict:
-        """동작 하나로 받은 표 ``{"columns", "types", "rows"}`` — 답에 그 표가 없으면 ``QmError``."""
-        fmt = DAY_FORMATS[spec["dates"].get("format", "yyyymmdd")]
-        params = {**spec.get("fixed", {}),
-                  spec["dates"]["from"]: _day_as(first, fmt), spec["dates"]["to"]: _day_as(last, fmt)}
+        """동작 하나로 받은 표 ``{"columns", "types", "rows"}`` — 답에 그 표가 없으면 ``BadLedger``(원장 정의의 표 이름이 틀렸거나 화면 서비스가 바뀌었다 — MES 와 같은 인자 쪽)."""
+        params = {**spec.get("fixed", {}), spec["dates"]["from"]: day_as(first, spec), spec["dates"]["to"]: day_as(last, spec)}
         service = f"{spec['service']}&{action}=1"
         got = self.call(service, params)
         table = got["datasets"].get(spec["dataset"])
         if table is None:
-            raise QmError(f"답에 표 {spec['dataset']} 가 없다({service}) — 온 표: {', '.join(got['datasets']) or '없음'}")
+            raise BadLedger(f"답에 표 {spec['dataset']} 가 없다({service}) — 온 표: {', '.join(got['datasets']) or '없음'}")
         return {"columns": table["columns"], "types": table["types"], "rows": table["rows"],
                 "names": got["datasets"].get(spec.get("melt", {}).get("names", ""), {}).get("rows", [])}
+
+
+def answer(url: str, body: bytes | None, said: ep_session.Refusals, **more) -> bytes:
+    """요청 하나의 답 바이트 — 형제 앱 손과 같은 길(ep-login 의 ``AppSession.agent_opener`` — 프록시 없이 · 실행기 UA · 넘김은 따른다)로, 앞
+    요청의 답 뒤 줄의 간격이 지나야 보낸다(``PACE``). 쿠키는 안 남긴다(서버가 안 본다). HTTP 오류 · 못 닿음은 ``said`` 의 말을 단
+    ``QmError`` 이고, 시한 넘김이면 ``slow`` 표지가 붙는다(``ep_session.app_answer``)."""
+    req = urllib.request.Request(url, body, {"Content-Type": xplatform.XML_TYPE} if body is not None else {})
+    with PACE:
+        return ep_session.app_answer(lambda: ep_session.AppSession.agent_opener(xplatform.LAUNCHER_UA, http.cookiejar.CookieJar())
+                                     .open(req, timeout=TIMEOUT).read(), said, QmError, QmError, **more)
 
 
 ITEM_COLUMN = re.compile(r"^([A-Z0-9]{8})_(\w+)$")   # 넓은 꼴 화면의 항목 열 「<항목 코드 8 자>_<값 종류>」 — G6P4N080_CERT_VAL
@@ -140,7 +124,7 @@ def melted(table: dict, melt: dict) -> dict:
             items.setdefault(m.group(1), {})[m.group(2)] = value
         base = {c: row.get(c) for c in plain}
         rows += [{**base, ITEM_CD: code, ITEM_NM: names.get(code), **vals} for code, vals in sorted(items.items())]
-    numeric = {m.group(2) for c, t in kinds.items() if (m := ITEM_COLUMN.match(c)) and t.lower() in ("int", "float", "bigdecimal", "decimal")}
+    numeric = {m.group(2) for c, t in kinds.items() if (m := ITEM_COLUMN.match(c)) and t.lower() in NUMERIC}
     field_types = ["float" if f in numeric else "string" for f in fields]   # 한 항목이라도 수 꼴이면 그 값 종류 열은 수다
     return {"columns": [*plain, ITEM_CD, ITEM_NM, *fields], "types": [kinds[c] for c in plain] + ["string", "string", *field_types], "rows": rows}
 
@@ -165,8 +149,3 @@ def merged(table: dict, more: dict, key: list, action: str) -> dict:
                 raise QmError(f"동작 {action} 이 {k} 의 {c} 를 앞 동작과 다르게 낸다({mine[c]!r} · {v!r}) — 원장 정의의 actions 를 다시 잰다")
             mine[c] = v
     return {"columns": cols, "types": types, "rows": list(by_key.values())}
-
-
-def _day_as(day: str, fmt: str) -> str:
-    """``YYYYMMDD`` → 화면이 넣는 꼴."""
-    return f"{day[:4]}-{day[4:6]}-{day[6:]}" if fmt == "%Y-%m-%d" else day
