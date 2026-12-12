@@ -1,5 +1,5 @@
 """사내 앱 스킬의 얇은 명령이 함께 쓰는 뼈대 — 명령을 멈추는 꼴 · 종료 값 · 답을 JSON 하나로 내는 끝 · 세션 앞 거름 뒤 세션 한 판 · 답 크기에 본문 · 줄 목록 · 줄 무리 맞추기 ·
-받아 둔 파일 · 엑셀이 여는 CSV · 날 말(오늘 · 내일 · 모레) · 요일 말에 돌려주는 날짜 표 · 서울 시각과 날짜의 꼴(「<날 말> HH:MM」 도) · 모델이 쓴 글 파일 · 사람 파일(한 손이 찾은 사람을 다음 손이 받는 people.json) ·
+받아 둔 파일 · 엑셀이 여는 CSV · 날 말(오늘 · 내일 · 모레) · 요일 말에 돌려주는 날짜 표 · 서울 시각과 날짜의 꼴(「<날 말> HH:MM」 도) · 모델이 쓴 글 파일 · 스킬의 글 한 장(설치된 사본이면 --out 으로만) · 사람 파일(한 손이 찾은 사람을 다음 손이 받는 people.json) ·
 주소 · 사람 글 파일의 줄과 주소 칸 나누기 · 종료 값의 뜻 · 빈 틈 셈(바쁜 구간 사이의 비는 때) · 손가락의 표(한 건을 다루는 손 — 일정 · 회의실 — 의 출발 · 바꿀 것 · 아직 없는 손가락 칸과 그 인자 · 거름 · 지도 줄 · 확인 열쇠 · 끝 낱말의 답) · 입구의 글 층(UTF-8). 사내 앱 스킬의 얇은 명령이
 이 폴더를 ``sys.path`` 에 넣고 싣는다 — 내주는 이름은 곁의 ``handout.py`` 가, 누가 무엇을 싣나는 싣는 스킬마다의 ``references/DESIGN.md`` 지도가 든다. 앱 손(서버를 묻는 쪽)이 쓰는 것 — 세션 파일 · opener · SSO 넘김 칸 · 이름 누르기 · node 손
 돌리기 — 은 곁의 ``ep_session.py`` 가 든다. 새 사내 앱 스킬은 제 서버를 묻는 앱 손과 제 명령만 짓고 나머지는 여기서 부른다.
@@ -27,6 +27,8 @@
     at = ep_command.stamp_of("2026-11-20 15:00")                # 서울 벽시계 → 서울 시각(꼴이 아니면 Stop(인자)) · stamp(at) 가 거꾸로
     day = ep_command.date_of("2026-11-20", "--since 는")         # 있는 날의 YYYY-MM-DD 만 — 아니면 Stop(인자)
     piece = ep_command.text_file(path, "--swap-file 의 파일")     # 모델이 쓴 글 파일 — BOM · 끝 줄바꿈을 걷는다 · 없으면 Stop(인자)
+    target = ep_command.doc_target(HERE, args.out, CATALOG, "원장 목록", "catalog")   # 스킬의 글 자리 — 설치된 사본에 --out 이 없으면 Stop(인자)
+    ep_command.write_doc(target, text)                          # 그 자리에 utf-8 · \\n 으로
     ep_command.add_people_file(sub_parser)                      # 사람을 받는 손의 한 인자 --people-file(여러 번) — args.people_file
     people = ep_command.distinct(ep_command.people_of(args.people_file))   # 사람 파일 → Person 들 · 꼴이 아니면 Stop(인자)
     got = ep_command.kept(path, FORMAT, DAYS)                   # (받아 둔 dict, 받은 시각) 이나 None
@@ -67,8 +69,9 @@ TOOL_STEP = ("까닭이 이 PC 쪽(경로 · 빠진 도구)이면 고쳐 다시 
              "되풀이하거나 손을 거치지 않고 돌아가지 않는다")
 NEXT_TOOL = f"다음: {TOOL_STEP}"
 # 앱이 시한 안에 답하지 않은 실패의 걸음(``ep_session.slow``) — 세션은 살았을 수 있다. 다시 로그인하면 사람의 사내 화면만 끊기고 느린 서버는 그대로다
-NEXT_SLOW = ("다음: 세션 문제가 아니다 — 앱 서버가 시한 안에 답하지 않았다. 다시 로그인하지 않는다. 읽기면 같은 명령을 한 번 더 보내고, "
-             "바꾸는 명령이면 들어갔을 수 있으니 조회로 들어갔는지부터 본다. 또 넘기면 서버가 느리다고 사람에게 알리고 멈춘다")
+NEXT_SLOW = ("다음: 세션 문제가 아니다 — 앱 서버가 시한 안에 답하지 않았다. 다시 로그인하지 않는다. 같은 명령을 다시 보내지 "
+             "않는다(끊어도 서버는 그 조회를 끝까지 지어, 다시 보내면 짐이 곱이 된다). 바꾸는 명령이면 들어갔을 수 있으니 조회로 들어갔는지부터 "
+             "본다. 서버가 느리다고 사람에게 알리고 멈춘다")
 # 종료 값의 뜻 — 한 값은 어느 명령에서나 한 뜻이다. 손마다의 맨 위 --help 가 이 표에서 그 손이 내는 값의 범례를 짓는다(exit_legend)
 EXIT_MEANINGS = {
     EXIT_OK: "됐다",
@@ -176,8 +179,8 @@ def _failed(app, exc: Exception, app_error: str, args_errors: tuple) -> tuple[di
     """앱 손의 예외 → (답, 종료 값). 끊긴 · 없는 세션은 3, ``args_errors`` 는 2, 앱 손의 나머지 예외는 1, 모르는 예외는 꼴 이름과
     함께 1. 1 의 말에는 도구 고장의 걸음(``NEXT_TOOL``)을 붙인다 — 앱 손의 예외는 제 걸음을 안 든다. 제 걸음이 드는 멈춤은 앱 손이
     예외 대신 ``Stop`` 으로 올린다."""
-    def one_of(*names) -> bool:
-        return bool(app) and isinstance(exc, tuple(getattr(app, n) for n in names))
+    def one_of(*names) -> bool:   # 앱 손에 없는 이름은 건너뛴다 — 세션 없는 손(qm)은 SessionExpired 를 안 든다
+        return bool(app) and isinstance(exc, tuple(c for n in names if (c := getattr(app, n, None)) is not None))
 
     if isinstance(exc, ep_session.ServerBusy):          # 앱 손마다 예외 이름이 달라도 한 말 — 서버에 아무것도 안 갔다
         return {"error": "tool", "message": str(exc)}, EXIT_TOOL
@@ -379,6 +382,38 @@ def text_file(name: str, lead: str = "글 파일", missing_next: str = "") -> st
                                       "-Encoding utf8)", stepped=True) from exc
     except OSError as exc:
         raise Stop(EXIT_ARGS, "args", f"{lead}을 못 읽었다: {path} ({exc})") from exc
+
+
+# ── 스킬의 글 한 장 ───────────────────────────────────────────────────────
+# 받아 둔 것에서 짓는 스킬의 references 글(원장 목록 · 메뉴 나무) — 설정 저장소의 스킬에서 지어 커밋하고, 설치된 사본은 --out 의 파일에만 쓴다
+def doc_target(here: pathlib.Path, out: str | None, default: pathlib.Path, what: str, command: str) -> pathlib.Path:
+    """글을 쓸 자리 — ``out``, 없으면 스킬의 references 한 장(``default``). 스킬의 글은 설정 저장소 안의 스킬에서만 고친다 — 설치된 사본에서
+    고치면 커밋할 곳이 없고 다음 설치가 덮는다. ``here`` 는 스킬의 scripts 폴더다. 설정 저장소는 뿌리에 git 과 그 스킬의 검사 폴더
+    (``_check/skills/<스킬>``)가 함께 선 자리다 — 홈 · 배포본 클론이 git 저장소여도 설치된 사본 곁에는 검사 폴더가 없다. 글을 짓기 전에
+    부른다(쓰기는 ``write_doc``)."""
+    root = here.parents[3]
+    if not out and not ((root / ".git").exists() and (root / "_check" / "skills" / here.parent.name).is_dir()):
+        raise Stop(EXIT_ARGS, "args", f"이 스킬은 설치된 사본이라 스킬의 {what}을 고쳐도 다음 설치가 덮는다. 다음: --out <파일.md> 로 이 PC 의"
+                                      f" {what}을 짓거나, 설정 저장소의 스킬에서 {command} 를 돌려 커밋한다")
+    return pathlib.Path(out or default)
+
+
+def refuse_shrinking(target: pathlib.Path, out: str | None, measured: list, unfetched: list, command: str, sample: str) -> None:
+    """공용 목록(스킬의 references — ``out`` 이 없을 때)을 다시 지으면 지금 그 글이 잰 원장(``measured``) 가운데 이 PC 에 안 받은
+    원장(``unfetched``)의 마디가 「안 받음」으로 줄어든다 — 그런 원장이 있으면 Stop(인자). 그 글은 한 PC 가 재어 다른 PC 에 뿌리는
+    것이라 잰 것을 지우지 않는다. 이 PC 의 목록(``--out``)과 처음 재는 원장은 막지 않는다. ``sample`` 은 그 원장을 표본만큼 받는 명령이다."""
+    lost = [n for n in unfetched if n in set(measured)]
+    if out or not lost:
+        return
+    names = " · ".join(lost[:5]) + (f" 외 {len(lost) - 5}" if len(lost) > 5 else "")
+    raise Stop(EXIT_ARGS, "args", f"공용 목록({target.name})이 잰 원장 {len(lost)} 개를 이 PC 에 안 받아({names}) 다시 지으면 그 마디가 지워진다."
+                                  f" 다음: {sample} 로 그 원장의 표본을 받은 뒤 다시 짓거나, 이 PC 의 목록은 {command} --out <파일.md> 로 짓는다")
+
+
+def write_doc(target: pathlib.Path, text: str) -> None:
+    """글 한 장을 utf-8 · ``\\n`` 으로 쓴다 — 폴더가 없으면 짓는다."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8", newline="\n")
 
 
 # ── 사람 파일 ─────────────────────────────────────────────────────────────

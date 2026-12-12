@@ -20,8 +20,9 @@ import re
 import sqlite3
 from datetime import date
 
-from bim_fetch import is_file
-from bim_ledger import MONTHS, PACE_MONTHS, dashed, pace, quoted, read_only
+from bim_fetch import is_file, is_table, timeless
+from bim_ledger import MONTHS, PACE_MONTHS, dashed, pace, quoted, read_only, table_rows
+from bim_table import OWNER, SAP_CLIENT, SAP_DATE
 from ledger_core import ABOUT, UNIT_SECONDS, spoken_seconds  # noqa: F401 — 받기 어림의 말과 그 말을 읽는 꼴(PACE_LINE)이 한 틀을 쓴다
 
 SAMPLES = 3            # 분류 열마다 싣는 값 보기 수
@@ -57,7 +58,7 @@ def _period(spec: dict, months: list, fetched: float | None = None) -> str:
     got = f"{dashed(months[0])} ~ {dashed(months[-1])}" if months else None
     if is_file(spec):
         return f"파일에서 넣는다(load) · 이 PC 에 넣은 달 {got or '안 넣음'}"
-    if not spec.get("month"):
+    if timeless(spec):
         # 기간 없는 원장도 서버에서 바뀐다(기준정보 · 묶음) — 줄 수 · 값이 어느 날의 것인지 대야 낡았나를 가린다
         return "기간 없음 — 한 칸" + (f" · 이 PC 에 받은 날 {date.fromtimestamp(fetched).isoformat()}" if fetched else "")
     span = f" · {spec['span']} 달씩 한 번에" if int(spec.get("span", 1)) > 1 else ""
@@ -135,12 +136,13 @@ def _map(specs: dict, profiles: dict) -> list:
         out.append(f"- **{group}**")
         for name in names:
             p, spec = profiles[name], specs[name]
-            size = _size(p, not spec.get("month")) if p else "안 받음"
-            when = "파일에서 넣음" if is_file(spec) else "기간 없음" if not spec.get("month") else "달마다"
+            size = _size(p, timeless(spec)) if p else "안 받음"
+            when = "파일에서 넣음" if is_file(spec) else "기간 없음" if timeless(spec) else "달마다"
             out.append(MAP_LINE.format(name=name, menu=_menu(spec)[1], when=when, size=size))
     return out + [""]
 
 
+UNFETCHED = "열은 받은 뒤에 안다"   # 안 받은 원장의 마디 끝말 — measured 가 이 말로 잰 마디와 가른다
 CODE_HEAD = re.compile(r"^\(([^)\s]+)\)\s")         # 「(B100) 내화물」 · 「(KPJ10) 포스코-포항」 — 괄호 안이 코드
 CODE_MARK = re.compile(r"^(?:▶\s*)?\[[^\]]+\]\s*")    # 「▶ [투입] 1002959」 · 「[KR] 주식회사 포스코」 — 앞의 표지를 걷는다
 CODE_TAIL = re.compile(r"\s*[:(]|\s")                  # 「AA0001 : 임원-CEO」 · 「110101 (마그네시아소결)」 — 첫 빈칸 · 쌍점 · 괄호 앞까지가 코드
@@ -217,16 +219,44 @@ def _index(joined: list) -> list:
     return out + [""]
 
 
-def _detail(specs: dict, profiles: dict) -> list:
-    """원장 자세히 — 원장마다 절 하나: 기간 · 받은 달 · 한 칸 줄 수 · 시간 · 더하는 값 · 가르는 열(값 수 · 분류 열은 보기) · 갈라 더할 값 열."""
+RAW_RULE = ("보고서가 센 숫자(손익 · 원가 배부 · 매출 묶음)를 이 원장으로 다시 세지 않는다 — 배부 · 묶음은 보고서에만 있다."
+            " 원가 센터 실적은 《원가》 원장(`cost_mfg` · `cost_proc` · `prod_cost_center`)이 든다")
+KNOWN_LATER = "구조는 처음 받을 때 서버에서 읽는다(`bim.py table <테이블>`)"
+
+
+def _about(columns: list, names: list) -> str:
+    """칸 이름들의 「`이름` 설명」 — 설명이 없으면 이름만."""
+    said = {c[0]: c[4] for c in columns}
+    return " · ".join(f"`{n}` {said[n]}".rstrip() for n in names if n in said)
+
+
+def table_lines(spec: dict, columns: list) -> list:
+    """원본 테이블 원장의 줄 — 원본 · 거른 조건 · 기간 칸, 받은 구조(``columns`` — 칸마다 (이름, 형, 열쇠, SAP 형, 설명))가 있으면
+    클라이언트 칸 · 열쇠 · 날짜 칸과 그 설명, 그리고 보고서 숫자를 다시 세지 않는다는 선."""
+    head = f"- 원본: `{OWNER}.{spec['table'].upper()}`" + (f" · 거른 조건 `{spec['where']}`" if spec.get("where") else "") + \
+        (f" · 기간 칸 `{spec['period'].upper()}`" if spec.get("period") else " · 기간 없음")
+    if not columns:
+        return [head, f"- {KNOWN_LATER}", f"- 선: {RAW_RULE}"]
+    client = next((c[0] for c in columns if c[3] == SAP_CLIENT), "")
+    keys = [c[0] for c in columns if c[2]]
+    dates = [c[0] for c in columns if c[3] == SAP_DATE]
+    return [head, f"- 클라이언트 칸 `{client or '없음'}` · 열쇠 {_about(columns, keys) or '없음'}",
+            f"- 날짜 칸: {_about(columns, dates) or '없음'} · 칸 {len(columns)} 개 전부는 `bim.py table {spec['table'].upper()}`", f"- 선: {RAW_RULE}"]
+
+
+def _detail(specs: dict, profiles: dict, structures: dict) -> list:
+    """원장 자세히 — 원장마다 절 하나: 기간 · 받은 달 · 한 칸 줄 수 · 시간 · 더하는 값 · 가르는 열(값 수 · 분류 열은 보기) · 갈라 더할 값 열.
+    원본 테이블 원장은 원본 테이블의 줄(``table_lines`` — ``structures`` 는 원장 → 받아 둔 구조)을 더한다."""
     out = ["## 원장 자세히", ""]
     for name, spec in specs.items():
         p = profiles[name]
         out += [f"### `{name}` — {spec.get('title', '')}", ""]
+        raw = table_lines(spec, structures.get(name, [])) if is_table(spec) else []
         if p is None:
-            out += [f"- {_period(spec, [])} · 열은 받은 뒤에 안다", ""]
+            out += [f"- {_period(spec, [])} · {UNFETCHED}", *raw, ""]
             continue
-        out.append(f"- {_period(spec, p['months'], p['fetched'])} · 한 칸 {_size(p, not spec.get('month'))}")
+        out.append(f"- {_period(spec, p['months'], p['fetched'])} · 한 칸 {_size(p, timeless(spec))}")
+        out += raw
         if spec.get("scope"):
             out.append(f"- 범위: {spec['scope']}")
         out.append("- 더하는 값: " + (" · ".join(_column(*c) for c in p["columns"] if c[1] == "값") or "없음"))
@@ -246,8 +276,26 @@ HEAD = f"""# 원장 목록
 
 어느 원장을 받을지 · 받은 원장을 무엇으로 잇고 가를지 고를 때 앞에서부터 읽는다 — 메뉴 지도에서 후보 원장을 좁히고, 가르거나 이을
 열이 정해졌으면 「열 → 원장」에서 그 열이 실제로 이어지는 원장을 찾고, 고른 원장만 「원장 자세히」에서 값 · 열을 본다. 받는 시간은
-이 원장을 받은 PC 에서 {PACE_MONTHS} 달을 한 번에 받은 판의 시간이고(기간 없는 원장은 한 번 받는 시간), 줄 수는 원장 파일 크기의 어림이다. 이 글은 `bim.py catalog` 가 받아 둔 원장에서 짓는다 — 손으로 고치지 않는다.
+이 원장을 받은 PC 에서 {PACE_MONTHS} 달을 한 번에 받은 판의 시간이고(기간 없는 원장은 한 번 받는 시간), 줄 수는 원장 파일 크기의 어림이다. 받은 달 ·
+줄 수 · 값 보기는 이 글을 지은 PC 가 받은 것이다 — 이 PC 의 것은 `status` 가 낸다. 이 글은 `bim.py catalog` 가 받아 둔 원장에서 짓는다 — 손으로 고치지 않는다.
+
+**보고서 원장부터 고른다.** 《원본》 원장은 SAP 테이블 하나를 줄 그대로 받는 원장이라 보고서에 없는 칸(재고 유형 · 발주 잔량 · 약속 납기 ·
+검사 결정)의 자리다. 같은 물음을 보고서 원장이 들면 그쪽을 쓴다.
+{RAW_RULE}. 원본 테이블을 새로 받을 때는 `sql` 로 SELECT 를 짓지 않고
+원장 정의에 `source = "table"` 한 벌을 더해 `fetch` 로 받는다.
 """
+
+
+def measured(text: str) -> list:
+    """원장 목록 글이 잰 원장 — 「원장 자세히」의 마디 가운데 열을 든 것(안 받은 원장은 「열은 받은 뒤에 안다」 한 줄이다)."""
+    return [n for n, body in re.findall(r"^### `(\w+)`[^\n]*\n(.*?)(?=^### |\Z)", text, re.S | re.M) if UNFETCHED not in body]
+
+
+def unfetched(path: pathlib.Path, names: list) -> list:
+    """원장 파일에 한 달도 안 받은 원장 — 그 이름들 가운데."""
+    with read_only(path) as db:
+        got = {m for (m,) in db.execute(f"SELECT DISTINCT ledger FROM {MONTHS}")}
+    return [n for n in names if n not in got]
 
 
 def render(path: pathlib.Path, specs: dict) -> str:
@@ -255,4 +303,5 @@ def render(path: pathlib.Path, specs: dict) -> str:
     with read_only(path) as db:
         profiles = {name: profile(db, name) for name in specs}
         joined = joins(db, profiles)
-    return HEAD + "\n" + "\n".join(_map(specs, profiles) + _index(joined) + _detail(specs, profiles)).rstrip() + "\n"
+        structures = {name: table_rows(db, spec["table"].upper()) for name, spec in specs.items() if is_table(spec)}
+    return HEAD + "\n" + "\n".join(_map(specs, profiles) + _index(joined) + _detail(specs, profiles, structures)).rstrip() + "\n"

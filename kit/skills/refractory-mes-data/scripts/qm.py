@@ -7,7 +7,8 @@ JSON · MD 로 꺼낸다. 로그인이 없다 — 품질관리는 세션 없이 
   ``day_ledger`` 다 — DB 직접 연결로 바꿀 때는 같은 ``fetch`` 답을 내는 받는 쪽만 갈아 끼운다
 - 받기 — ``fetch`` 는 기간 안의 안 받은 날과 정의의 ``again`` 안의 날을 ``chunk`` 날씩 묶어 받고, 받은 줄을 날마다 바꿔 끼운다(줄 없는
   날도 「받았다」로 남는다). 오늘 뒤의 날은 안 받는다. 원장 하나를 받는 손은 한 번에 하나다(``day_ledger.Busy``)
-- 읽기만 — ``call`` 은 처음 보는 화면을 재는 자리이고 읽기 동작(``READ_ACTION``)만 보낸다. 그 밖의 동작과 ERP 로 보내는 서비스는 거절한다
+- 읽기만 — ``call`` 은 처음 보는 화면을 재는 자리이고 읽기 동작(``READ_ACTION``)만 보낸다. 그 밖의 동작과 ERP 로 보내는 서비스는 거절한다.
+  ``fetch`` 도 같은 문(``reads_only``)이라, 원장 정의가 그런 동작 · 서비스를 들면 원장 정의를 거절한다
 - 공정 추적 — 추적 갈래(``qm_ledgers.toml`` 의 ``[trace.*]``)에 든 원장을 받으면 뷰 ``lot_trace`` 를 받아 둔 원장만으로 다시 짓는다 —
   로트 · 공정 · 날 · 의뢰번호 · 차수 · 자재 · 판정 · 팔레트 · 원장 · 원장 줄 번호 한 줄씩. 검사값은 ``ledger`` 원장에 ``row_id``(rowid)로 다시 붙어 읽는다
 - 원장 목록 — ``catalog`` 는 받아 둔 원장에서 원장마다 한 줄의 키(잰 것) · 열 · 빈 칸 · 잇는 열을 ``references/LEDGERS.md`` 에 짓는다(``ledger_catalog``)
@@ -18,11 +19,10 @@ JSON · MD 로 꺼낸다. 로그인이 없다 — 품질관리는 세션 없이 
 from __future__ import annotations
 
 import argparse
-import datetime
 import json
 import pathlib
+import re
 import sys
-import tomllib
 
 HERE = pathlib.Path(__file__).resolve().parent
 EP_LOGIN_SCRIPTS = HERE.parents[1] / "ep-login" / "scripts"
@@ -34,9 +34,10 @@ import ep_command  # noqa: E402
 from ep_command import EXIT_ARGS, EXIT_OK, EXIT_TOOL, Stop  # noqa: E402
 import day_ledger  # noqa: E402
 import ledger_core  # noqa: E402
-from day_ledger import BadLedger, Busy, Ledger  # noqa: E402,F401 — finish 가 qm 에서 찾는 이름
+from day_ledger import MAX_READS, BadLedger, Busy, Ledger  # noqa: E402,F401 — BadLedger · Busy 는 finish 가 qm 에서 찾는 이름
 import ledger_catalog  # noqa: E402,F401 — 검사가 qm 에서 찾는 이름
 import ledger_cli  # noqa: E402
+import mes_tree  # noqa: E402
 import qm_source  # noqa: E402
 from qm_source import QmError, ScreenSource  # noqa: E402,F401
 import xplatform  # noqa: E402
@@ -44,13 +45,18 @@ import xplatform  # noqa: E402
 LEDGERS_FILE = HERE / "qm_ledgers.toml"
 LEDGER_FILE, LEDGER_ENV = "qm.sqlite", "QM_LEDGER"   # 원장 파일 · 그 자리를 바꾸는 환경값(검사가 임시 자리를 세운다)
 CATALOG = HERE.parent / "references" / "LEDGERS.md"         # 원장 목록 — SQL 을 짜기 전에 모델이 읽는다
+FORMS_DIR = "qm-forms"                                    # 데이터 뿌리 아래 품질관리 화면 파일 곁간 — MES 의 forms 와 가른다
 EXITS = {EXIT_OK, EXIT_TOOL, EXIT_ARGS}
-READ_ACTION = xplatform.READ_ACTION
+READ_ACTION = re.compile(r"^(init|find|search)\w*$", re.I)   # call 이 보내는 조회 동작 낱말 — 저장 · 삭제 · 전송은 이 꼴이 아니다. 이 꼴이 아닌 읽기는 화면 파일의 가름(xplatform.calls_of)으로만 선다
+READ_WORDS = "init · find · search…"                        # READ_ACTION 의 낱말 — 거절 말이 사람에게 댄다
 REFUSED_SERVICES = ("pkrqm050", "pkrqm055")                 # ERP 로 검사 결과를 보내는 서비스 — 이름이 읽기 꼴이어도 안 보낸다
+REQUIRED = ("menu", "service", "actions", "dataset", "dates")   # 원장 정의에 꼭 드는 칸 — actions 는 목록, dates 는 from · to 를 든 표
 MAX_CHUNK = 92                                              # 한 요청의 날 수 끝 — 운영 서버라 석 달을 넘겨 보내지 않는다
 MAX_DAYS = MAX_CHUNK                                        # 받기 한 판이 확인 없이 받는 날 수의 끝 — 요청 하나가 덮는 만큼
-MAX_READS = 31                                              # 받기 한 판이 --long 없이 보내는 읽기 수의 끝 — 하루씩 받는 원장의 한 달
+SHOWS = "원장 이름과 메뉴"                                   # ledgers 가 내는 것 — 없는 원장 이름의 다음 말(spec_of · status)
 TRACE_VIEW = "lot_trace"                                    # 공정 추적 뷰 — 주간계획 로트 하나의 공정별 검사 줄
+TRACE_ROW = ("한 줄 = 주간계획 로트(`lot`) 하나의 공정 검사 줄 하나(날 · 의뢰번호 · 차수 · 자재 · 판정 · 팔레트). 검사값은 그 줄의 `ledger` 원장에"
+             " `rowid = row_id` 로 다시 붙어 읽는다 — 의뢰번호로 붙으면 차수 · 항목만큼 줄이 분다")   # 추적 뷰의 한 줄 — trace_select 의 꼴. 원장 목록이 싣는다
 TRACE_COLUMNS = ("lot", "step", "step_order", "_day", "rqst_no", "inspt_seq", "material", "verdict", "pallet", "ledger", "row_id")
 TRACE_DEFAULT = {"rqst": "RQST_NO", "seq": "INSPT_SEQ", "material": "MTRL_CD", "verdict": "VLTN_CD", "pallet": ""}
 
@@ -61,53 +67,67 @@ def ledger_path():
 
 
 # ── 원장 정의 ────────────────────────────────────────────────────────────
-def _definitions(part: str) -> dict:
-    """``qm_ledgers.toml`` 의 한 갈래(``ledger`` · ``trace``) — 못 읽으면 ``BadLedger``."""
-    try:
-        with LEDGERS_FILE.open("rb") as f:
-            return tomllib.load(f).get(part, {})
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise BadLedger(f"원장 정의 {LEDGERS_FILE.name} 를 못 읽었다: {exc}") from exc
-
-
 def specs() -> dict:
     """``qm_ledgers.toml`` 의 원장 정의 — 이름 → 정의. 꼴이 틀리면 ``BadLedger``."""
-    got = _definitions("ledger")
+    got = day_ledger.read_definitions(LEDGERS_FILE, "ledger")
     for name, spec in got.items():
         day_ledger.named(name)
+        dates = spec.get("dates")
+        if not all(spec.get(f) for f in REQUIRED) or not isinstance(spec["actions"], list) or not isinstance(dates, dict) \
+                or not (dates.get("from") and dates.get("to")):
+            raise BadLedger(f"원장 {name} 에 {' · '.join(REQUIRED)} 가 다 있어야 한다 — actions 는 동작 목록, dates 는 from · to 를 든 표다")
         if len(spec.get("actions", ())) > 1 and not spec.get("key"):
             raise BadLedger(f"원장 {name} 은 동작이 여럿인데 key 가 없다 — 줄을 맞출 열을 적는다")
-        if not spec.get("dates", {}).get("column") and spec.get("chunk", 1) != 1:
-            raise BadLedger(f"원장 {name} 은 날 열이 없어 chunk = 1 이어야 한다")
-        if not 1 <= spec.get("chunk", 1) <= MAX_CHUNK:
-            raise BadLedger(f"원장 {name} 의 chunk 는 1 ~ {MAX_CHUNK} 날이다")
+        day_ledger.check_chunk(name, spec, MAX_CHUNK)
+        joins = spec.get("join", {})
+        if not isinstance(joins, dict) or not all(isinstance(to, str) and to.partition(".")[0] in got and to.partition(".")[2] for to in joins.values()):
+            raise BadLedger(f"원장 {name} 의 join 은 {{열 = \"원장.열\"}} 표다 — 원장은 이 파일의 원장 이름이다")
+        if not reads_only(spec.get("service", ""), spec.get("actions", ())):
+            raise BadLedger(f"원장 {name} 의 동작이 읽기({READ_WORDS})가 아니거나 ERP 로 보내는 서비스다 — fetch 는 읽기만 보낸다")
     return got
 
 
+def reads_only(service: str, actions=()) -> bool:
+    """보내도 되는 읽기인가 — 서비스 글에 붙은 동작(``…-service&<동작>=1``)과 ``actions`` 가 다 조회 낱말(``READ_ACTION``)이고 ERP 로 보내는
+    서비스(``REFUSED_SERVICES``)가 아니다. call · fetch 의 한 문."""
+    name, *tail = service.split("&")
+    every = [*actions, *(t.split("=")[0] for t in tail)]
+    return all(READ_ACTION.match(a) for a in every) and not any(name.startswith(s) for s in REFUSED_SERVICES)
+
+
 def traces() -> dict:
-    """``qm_ledgers.toml`` 의 공정 추적 갈래 — 원장 → {step, order, rqst, seq, material, verdict, pallet}."""
-    got = _definitions("trace")
+    """``qm_ledgers.toml`` 의 공정 추적 갈래 — 원장 → {step, order, rqst, seq, material, verdict, pallet, view, row}(view 는 갈래가 드는 뷰 이름,
+    row 는 그 뷰의 한 줄 — 원장 목록이 싣는다)."""
+    got = day_ledger.read_definitions(LEDGERS_FILE, "trace")
     for name, t in got.items():
         if not isinstance(t.get("order"), int) or not t.get("step"):
             raise BadLedger(f"공정 추적 갈래 {name} 에 step · order(정수)가 없다")
-    return {name: {**TRACE_DEFAULT, **t} for name, t in sorted(got.items(), key=lambda kv: kv[1]["order"])}
+    return {name: {**TRACE_DEFAULT, **t, "view": TRACE_VIEW, "row": TRACE_ROW} for name, t in sorted(got.items(), key=lambda kv: kv[1]["order"])}
 
 
-def trace_select(ledger: str, t: dict) -> str:
-    """원장 하나를 추적 뷰의 열(``TRACE_COLUMNS``)로 읽는 SELECT — 원장에 없는 열(빈 글자)은 NULL 이고, ``row_id`` 는 그 원장 줄의 rowid 다.
-    검사값은 ``row_id`` 로 그 원장에 다시 붙는다 — 의뢰번호는 원장마다 한 줄이 아니라(차수 · 검사항목) 그것으로 붙으면 줄이 곱으로 분다."""
-    col = lambda name: day_ledger.quoted(name) if name else "NULL"   # noqa: E731
-    picks = [f"{day_ledger.quoted('WKLY_PLAN_LOT_NO')}", f"'{t['step']}'", str(t["order"]), "_day",
+def trace_select(ledger: str, t: dict, have: list) -> str:
+    """원장 하나를 추적 뷰의 열(``TRACE_COLUMNS``)로 읽는 SELECT — 원장에 없는 열(빈 글자이거나 받아 둔 열 ``have`` 밖)은 NULL 이고(SQLite 는
+    없는 열 이름을 겹따옴표 글로 읽어 그 이름을 값으로 낸다), ``row_id`` 는 그 원장 줄의 rowid 다. 검사값은 ``row_id`` 로 그 원장에 다시
+    붙는다 — 의뢰번호는 원장마다 한 줄이 아니라(차수 · 검사항목) 그것으로 붙으면 줄이 곱으로 분다."""
+    col = lambda name: day_ledger.quoted(name) if name in have else "NULL"   # noqa: E731
+    picks = [col("WKLY_PLAN_LOT_NO"), f"'{t['step']}'", str(t["order"]), "_day",
              col(t["rqst"]), col(t["seq"]), col(t["material"]), col(t["verdict"]), col(t["pallet"]), f"'{ledger}'", "rowid"]
     return (f"SELECT {', '.join(f'{p} AS {c}' for p, c in zip(picks, TRACE_COLUMNS))} FROM {day_ledger.quoted(ledger)}"
-            f" WHERE {day_ledger.quoted('WKLY_PLAN_LOT_NO')} IS NOT NULL")
+            f" WHERE {picks[0]} IS NOT NULL")
+
+
+def trace_selects(conn) -> dict[str, str]:
+    """추적 갈래의 원장마다 지금 받아 둔 열로 읽는 SELECT — 뷰를 지을 때와 파일의 뷰가 낡았나 볼 때 같은 글이다."""
+    return {k: trace_select(k, t, day_ledger.columns(conn, k)) for k, t in traces().items()}
+
+
+def rebuild_trace(db: Ledger) -> None:
+    """공정 추적 뷰(``TRACE_VIEW``)를 받아 둔 원장으로 다시 짓는다 — 추적 갈래에 든 원장을 받은 뒤와, 앞 판이 지은 낡은 뷰를 고르기 전에."""
+    db.view(TRACE_VIEW, trace_selects(db.db))
 
 
 def spec_of(name: str) -> dict:
-    got = specs()
-    if name not in got:
-        raise Stop(EXIT_ARGS, "args", f"원장 {name} 이 없다 — ledgers 가 원장 이름과 메뉴를 낸다")
-    return got[name]
+    return ledger_cli.spec_of(specs(), name, SHOWS)
 
 
 # ── 받기 ─────────────────────────────────────────────────────────────────
@@ -121,10 +141,10 @@ def fill(db: Ledger, name: str, spec: dict, source, first: str, last: str) -> di
 def do_fetch(args, source=None) -> dict:
     """원장 하나를 기간만큼 채운다 — 묶음마다 받아 바로 쌓아, 도중에 멈춰도 받은 묶음은 남는다."""
     spec = spec_of(args.ledger)
-    first, last = _day_arg(args.start, "--from"), _day_arg(args.end or args.start, "--to")
+    first, last = ledger_cli.day_arg(args.start, "--from"), ledger_cli.day_arg(args.end or args.start, "--to")
     if first > last:
         raise Stop(EXIT_ARGS, "args", f"--from {first} 가 --to {last} 뒤다")
-    today = args.today or datetime.date.today().strftime(day_ledger.DAY_FORMAT)
+    today = ledger_cli.today(args)
     source = source or ScreenSource()
     path = ledger_path()
     def planned(db) -> tuple[list, list]:
@@ -140,87 +160,68 @@ def do_fetch(args, source=None) -> dict:
                 return {"ledger": args.ledger, "reads": len(plan), "days": len(days), "held": True, "next": nxt}
         done = [fill(db, args.ledger, spec, source, a, b) for a, b in plan]
         if args.ledger in traces():
-            db.view(TRACE_VIEW, {k: trace_select(k, t) for k, t in traces().items()})
+            rebuild_trace(db)
     out = {"ledger": args.ledger, "menu": spec["menu"], "file": str(path), "asked": [first, last],
            "fetched": len(done), "rows": sum(r["rows"] for r in done), "runs": done}
-    if not plan:
-        out["next"] = "그 기간은 다 받아 두었다 — query 로 고른다"
-    else:
-        out["next"] = f"query \"SELECT … FROM {args.ledger} WHERE _day BETWEEN '{first}' AND '{last}'\" 로 고른다 · 열은 status {args.ledger}"
-    if any(r["stray"] for r in done):
-        out["next"] += " · stray 는 날 열이 기간 밖이거나 비어 원장에 안 넣은 줄이다"
+    out["next"] = ledger_cli.fetched_next(args.ledger, plan, done, first, last, f" · 열은 status {args.ledger}")
     return out
 
 
-def _day_arg(text: str, flag: str) -> str:
-    try:
-        return day_ledger.parse_day(text).strftime(day_ledger.DAY_FORMAT)
-    except ValueError as exc:
-        raise Stop(EXIT_ARGS, "args", f"{flag} 는 YYYYMMDD 나 YYYY-MM-DD 다: {text!r}") from exc
+def do_sample(args, source=None) -> dict:
+    """원장 하나의 표본 — ``ledger_cli.sample`` 이 넓힐 판을 정하고 받기는 ``do_fetch`` 다(같은 멈춤 · 같은 쌓기)."""
+    def fetch(first, last):
+        return do_fetch(argparse.Namespace(**{**vars(args), "start": first, "end": last, "long": False}), source)
+    return ledger_cli.sample(fetch, args.ledger, "dated", ledger_cli.today(args))
 
 
 # ── 고르기 · 보기 ────────────────────────────────────────────────────────
 def book() -> ledger_cli.Book:
     """품질관리 원장의 고르기 · 보기 몸 — 원장 파일 · 원장 정의와 공정 추적 뷰(``lot_trace``)."""
-    view = (TRACE_VIEW, lambda db: db.view(TRACE_VIEW, {k: trace_select(k, t) for k, t in traces().items()}), _stale_view, list(traces()))
-    return ledger_cli.Book(ledger_path(), specs(), "qm.py", view)
-
-
-def do_query(args) -> dict:
-    """원장에 SELECT 하나 — 몸은 ``ledger_cli.Book.query``(missing · filling 까지)."""
-    today = args.today or datetime.date.today().strftime(day_ledger.DAY_FORMAT)
-    return book().query(args.sql, args.out, args.start, args.most, today)
+    return ledger_cli.Book(ledger_path(), specs(), "qm.py", SHOWS, (TRACE_VIEW, rebuild_trace, _stale_view, list(traces())))
 
 
 def _stale_view(path: pathlib.Path) -> bool:
-    """원장 파일의 추적 뷰가 지금 뷰의 열(``TRACE_COLUMNS``)과 다른가 — 뷰가 없으면 다르지 않다(고를 것이 없다)."""
+    """원장 파일의 추적 뷰가 지금 받아 둔 원장으로 지을 뷰와 다른가 — 열이 다른 앞 판의 뷰도, 없는 열의 이름을 값으로 쓰던 앞 판의
+    뷰도 낡았다. 뷰가 없으면 다르지 않다(고를 것이 없다)."""
     with day_ledger.read_only(path) as ro:
-        have = [r[1] for r in ro.execute(f"PRAGMA table_info({TRACE_VIEW})")]
-    return bool(have) and have != list(TRACE_COLUMNS)
-
-
-def _rows_out(out: dict, rows: list, start: int, most: int) -> dict:
-    return ledger_cli.rows_out(out, rows, start, most)
-
-
-def do_status(args) -> dict:
-    """받아 둔 원장 — 몸은 ``ledger_cli.Book.status``. 서버에 안 간다."""
-    return book().status(args.ledger)
+        built = ro.execute("SELECT sql FROM sqlite_master WHERE type = 'view' AND name = ?", (TRACE_VIEW,)).fetchone()
+        return bool(built) and built[0] != day_ledger.view_sql(ro, TRACE_VIEW, trace_selects(ro))
 
 
 def do_ledgers(args) -> dict:
-    """원장 정의 — 이름 · 메뉴 · 화면 서비스 · 다시 받는 날 수. 서버에 안 간다."""
+    """원장 정의 — 이름 · 메뉴 · 화면 서비스 · 다시 받는 날 수와 원장에 안 든 메뉴(``[not_ledger]`` — 화면 번호 → 메뉴 · 까닭). 서버에 안 간다."""
     return {"ledgers": {k: {"menu": s["menu"], "service": s["service"], "actions": s["actions"], "again": s.get("again", 0)}
                         for k, s in specs().items()},
+            "not_ledgers": day_ledger.read_definitions(LEDGERS_FILE, "not_ledger"),
             "next": "fetch <원장> --from YYYYMMDD --to YYYYMMDD 로 받는다"}
-
-
-def do_catalog(args) -> dict:
-    """원장 목록 한 장 — 몸은 ``ledger_cli.Book.catalog``. 서버에 안 간다."""
-    return book().catalog(args.out, CATALOG, "품질관리 원장 목록", HERE, traces())
 
 
 # ── 처음 보는 화면 ───────────────────────────────────────────────────────
 def do_screen(args) -> dict:
-    """화면 파일의 서버 호출 — 서비스 · 동작 · 조건 · 읽기냐 쓰기냐. 원장 정의를 새로 쓸 때 본다."""
-    calls = xplatform.calls_of(qm_source.ScreenSource().screen(args.screen))
-    return {"screen": args.screen, "count": len(calls), "calls": calls,
-            "next": "call \"<화면>-service&<동작>=1\" --param 이름=값 … 로 읽어 보고, 쓸 만하면 qm_ledgers.toml 에 원장 한 벌을 더한다"}
+    """화면 파일의 서버 호출 — 서비스 · 동작 · 조건 · 읽기냐 쓰기냐. 원장 정의를 새로 쓸 때 본다. 화면 파일은 곁간(``FORMS_DIR``)에서
+    읽고(없거나 ``--refresh`` 면 받아 남긴다) 그 자리를 ``local`` 에 — 조회 함수를 그 파일에서 읽는다. 호출마다 ``request`` 는 ``call`` 이
+    받는 「서비스&동작=1」 글이다(동작마다 하나)."""
+    forms = mes_tree.FormCache(day_ledger.home() / FORMS_DIR, args.refresh)
+    path = f"{args.screen}.xfdl"
+    calls = xplatform.calls_of(forms.get(path, lambda _: qm_source.ScreenSource().screen(args.screen))[0])
+    for c in calls:
+        c["request"] = [f"{c['service']}-service&{a}=1" for a in c["actions"]] if c["service"] else []
+    return {"screen": args.screen, "local": str(forms.root / path), "count": len(calls), "calls": calls,
+            "next": "call <request> --param 이름=값 … 로 읽어 보고, 쓸 만하면 qm_ledgers.toml 에 원장 한 벌을 더한다 — 조건의 {식} 자리는 화면에서 사람이 넣는 값이다. 화면 파일이 바뀌었으면 --refresh"}
 
 
 def do_call(args) -> dict:
     """읽기 요청 하나 — 답의 표마다 열 · 줄 수와 앞 줄 몇 개. 쓰기 동작과 ERP 전송 서비스는 거절한다."""
-    service, *tail = args.service.split("&")
-    actions = [t.split("=")[0] for t in tail]
-    if len(actions) != 1 or not READ_ACTION.match(actions[0]) or any(service.startswith(s) for s in REFUSED_SERVICES):
-        raise Stop(EXIT_ARGS, "args", f"{args.service} 는 읽기 동작(init · find · search…) 하나가 아니거나 ERP 로 보내는 서비스다 — 이 손은 읽기 하나만 보낸다")
+    if args.service.count("&") != 1 or not reads_only(args.service):
+        raise Stop(EXIT_ARGS, "args", f"{args.service} 는 읽기 동작({READ_WORDS}) 하나가 아니거나 ERP 로 보내는 서비스다 — 이 손은 읽기 하나만 보낸다")
     params = ledger_cli.pairs(args.param, "--param")
     got = qm_source.ScreenSource().call(args.service, params)
     out = {"service": args.service, "tables": {k: {"columns": t["columns"], "rows": len(t["rows"])} for k, t in got["datasets"].items()}}
     if args.out:
         out["file"] = write_json(args.out, got)
     first = next(iter(got["datasets"].values()), {"rows": []})["rows"]
-    return _rows_out(out, first, 0, args.most)
+    more = "표 전부는 file 에 있다" if args.out else "표 전부는 같은 부름에 --out <파일.json> 을 더해 받는다(서버를 다시 읽는다)"
+    return ep_command.fit_rows(out, "rows", first, 0, args.most, lambda n: more, ep_command.OUT_BYTES)
 
 
 def write_json(target: str, got: dict) -> str:
@@ -244,10 +245,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="start", required=True, metavar="YYYYMMDD")
     p.add_argument("--to", dest="end", metavar="YYYYMMDD", help="없으면 --from 하루")
     p.add_argument("--long", action="store_true", help=f"읽기가 {MAX_READS} 번 · 날이 {MAX_DAYS} 날을 넘는 받기도 보낸다 — 사람이 그 범위를 받자고 했을 때")
-    p.add_argument("--today", metavar="YYYYMMDD", help=argparse.SUPPRESS)   # 검사가 「오늘」을 세운다
     ledger_cli.add_reading(sub, "qm.py")
     p = sub.add_parser("screen", help="화면 파일의 서버 호출 — 새 원장 정의를 쓰기 전에 본다")
     p.add_argument("screen", help="화면 번호(q110205120)")
+    p.add_argument("--refresh", action="store_true", help="곁간의 화면 파일을 다시 받는다")
     p = sub.add_parser("call", help="읽기 요청 하나 — 처음 보는 화면을 잰다")
     p.add_argument("service", help="<화면>-service&<동작>=1")
     p.add_argument("--param", action="append", default=[], metavar="이름=값")
@@ -256,7 +257,7 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-HANDS = {"catalog": do_catalog, "ledgers": do_ledgers, "fetch": do_fetch, "query": do_query, "status": do_status, "screen": do_screen, "call": do_call}
+HANDS = {"ledgers": do_ledgers, "fetch": do_fetch, "sample": do_sample, "screen": do_screen, "call": do_call, **ledger_cli.Book.hands(book, CATALOG, "품질관리 원장 목록", HERE, traces)}
 
 
 def main(argv=None) -> int:

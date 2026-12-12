@@ -14,6 +14,14 @@
 #   [ledger.<이름>.fixed]   달과 상관없이 늘 같은 조건 — 넓게 받고 로컬에서 고른다(공장 전부 · 단위 원)
 #   [ledger.<이름>.split]   값 열 = [가를 열, …] — 한 값 열에 단위 · 통화가 다른 값이 섞인 원장에만 단다. 그 값을 더할 때 가를 열 가운데
 #                           하나로 거르거나 묶어야 하는 열이다. query 가 안 가르고 더한 SQL 을 짚고, catalog 가 원장 목록에 싣는다
+#   원본 테이블 원장(source = "table") — 보고서가 아니라 SAP 테이블(CSAP.<테이블>) 하나를 줄 그대로 받는다. 보고서에 없는 칸(재고 유형 ·
+#   발주 잔량 · 약속 납기 · 검사 결정)의 자리다 — 보고서가 센 숫자(손익 · 원가 배부)를 이것으로 다시 세지 않는다. 칸:
+#     table    테이블 이름 — `bim.py table <테이블>` 이 클라이언트 칸 · 열쇠 · 날짜 칸을 낸다
+#     columns  받을 칸 목록이나 "*"(전부 · 칸 차례는 서버의 차례)
+#     where    고정 조건 — 오라클 조건 그대로(「WERKS = 'P100'」). 클라이언트 칸은 안 적는다 — 손이 구조(SAP 형 CLNT)에서 골라 '100' 을 단다
+#     period   달을 가르는 날짜(DATS) 칸 — 없으면 기간 없는 원장(한 칸). 해 칸(GJAHR)뿐인 테이블은 period 없이 where 로 해를 좁힌다
+#     span     위와 같다 — 줄은 period 칸의 달로 가른다
+#   칸 · where 의 이름이 테이블에 없으면 fetch 가 서버에 보내기 전에 멈춘다. report · dataset · month · fixed 는 안 단다
 #   보고서의 조건 셀이 든 값(고객 묶음 같은 코드 목록)은 적지 않는다 — 손이 보고서 파일에서 그대로 읽는다. 여기 적은 값이 그 위에 선다.
 #   SQL 은 여기 옮기지 않는다 — 부를 때마다 서버의 보고서 정의에서 읽는다.
 
@@ -610,3 +618,26 @@ span = 6
 "VS_MAXYEAR" = "{yyyy}"
 "VS_MINMONTH" = "0{mm}"
 "VS_MAXMONTH" = "0{mm}"
+
+# ── 원본 테이블 원장 ─────────────────────────────────────────────────────
+# 재고 이동 전표 줄 — 재고 유형(INSMK) · 특별 재고(SOBKZ) · 저장 위치 · 사유 · 구매오더 · 판매오더 · 납품 · 생산오더 칸으로 그때그때 다른
+# 물음을 원장에서 셈한다. 한 달 약 10 만 줄 · 서버에서 약 100 초라 달마다 받는다
+[ledger.mseg_p100]
+source = "table"
+table = "MSEG"
+title = "《원본》 재고 이동 전표 줄 (MSEG · P100)"
+columns = ["MBLNR", "MJAHR", "ZEILE", "BUDAT_MKPF", "CPUDT_MKPF", "MATNR", "LGORT", "BWART", "SHKZG", "MENGE", "MEINS", "INSMK", "SOBKZ",
+           "GRUND", "CHARG", "EBELN", "EBELP", "KDAUF", "KDPOS", "VBELN_IM", "VBELP_IM", "LIFNR", "KUNNR", "AUFNR", "UMMAT", "UMLGO",
+           "UMWRK", "SMBLN", "XAUTO", "DMBTR"]
+where = "WERKS = 'P100'"
+period = "BUDAT_MKPF"
+
+# 검사 로트 — 입고 검사(ART 01) · 생산 검사 따위 로트마다 판정. 3 년 6 천여 줄이라 해마다 한 번에 받는다
+[ledger.qals_p100]
+source = "table"
+table = "QALS"
+title = "《원본》 검사 로트 (QALS · P100)"
+columns = "*"
+where = "WERK = 'P100'"
+period = "ENSTEHDAT"
+span = 12

@@ -6,7 +6,7 @@
 
 | 어디 | 어떻게 따라가나 | 무엇이 같은가 |
 |---|---|---|
-| atelier `app/ps/xlsx_text.ps1` · `app/ps/pptx_text.ps1` · `app/ps/word_pkg.ps1` | **일부러 갈랐다** — 평문 길과 같은 글자를 내야 하는 제 계약 · 골든이 있어 이 스킬을 안 부른다. 결함의 종류는 같으니 고친 결함을 저쪽에서도 찾아본다 | 앱 띄우기 · 시한 · 덱은 객체 모델에서 뽑기 · 워드 `WordOpenXML` 되감기 · 엑셀 칸 서식을 XML 스프레드시트 한 번으로 받기(아래 절). 다른 것 — 이쪽의 워드 · 엑셀 글은 벗긴 평문 파일에서 짓는다(워드는 그 패키지의 pandoc 글 · 엑셀은 openpyxl 위의 서식 되살리기) |
+| atelier `app/ps/xlsx_text.ps1` · `app/ps/pptx_text.ps1` · `app/ps/word_pkg.ps1` | **띄우기 · 지키기 · 끝내기는 한 벌 · 글자 뽑기만 갈랐다** — 앱을 띄우고 · 멈춤을 지키고 · 끝내는 조각과 Flat OPC 되감기 · 엑셀 마지막 칸은 진본이 claude-config `seeds/office/` 이고 양쪽이 곁말 든 사본으로 받는다(`borrowed_check` 가 낡음을 잰다 · 아뜰리에는 받는 날까지 제 손 사본을 든다). 글자 뽑기는 평문 길과 같은 글자를 내야 하는 제 계약 · 골든이 있어 이 스킬을 안 부른다. 결함의 종류는 같으니 고친 결함을 저쪽에서도 찾아본다 | 앱 띄우기 · 시한 · 덱은 객체 모델에서 뽑기 · 워드 `WordOpenXML` 되감기 · 엑셀 칸 서식을 XML 스프레드시트 한 번으로 받기(아래 절). 다른 것 — 이쪽의 워드 · 엑셀 글은 벗긴 평문 파일에서 짓는다(워드는 그 패키지의 pandoc 글 · 엑셀은 openpyxl 위의 서식 되살리기) |
 | 동료 `sejuone-cloud/pgpt-one-click-connect` `app/optional-skills/office-com-read` | **일부러 갈랐다** — 이 스킬에서 갈라져 나가 각자 넓어진다. 빌릴 때는 규격만(아래 절) | 읽기 · 그림 꺼내기 · 세션 규칙 |
 
 ## 빌린 자리 — 엑셀 값 한 번에 받기 · 묶음 재귀 · 오류 칸 이름
@@ -99,7 +99,7 @@
 - **복사 재시도(3번 · 300ms)** — 안 가져왔다. 우리 엑셀 길은 재시도 없이 평문 · Fasoo 에서 섰고, 실패해도 그 장만 경고하고 이어 간다
 - **파워포인트 슬라이드를 클립보드로 복사하기(`Slide.Copy`)** — 일부러 갈랐다. 덱 검수는 슬라이드쇼 화면 버퍼(`capture_slides.ps1`)가 든다
 - **시간 제한 감시(`-TimeoutSec` · 감시 스레드가 소유한 숨은 오피스를 끈다)** — 시한이 아니라 멈춤을 본다. 숨은 오피스가 보이지 않는 창에
-  멈추면(PDF 변환 안내창 같은 것) 멈춤 지킴(`office-base.ps1` 의 `Invoke-WithStallGuard`)이 CPU 가 안 느는 앱을 끊는다
+  멈추면(PDF 변환 안내창 같은 것) 멈춤 지킴(`office-stall.ps1` 의 `Invoke-WithStallGuard`)이 CPU 가 안 느는 앱을 끊는다
 - **`-What` 갈래 가운데 Slides · All** — 안 가져왔다. 이 스킬은 「글 밖」을 보완하려고 뜨므로 기본은 갈래 없이 다 뜬다. Pictures 는 `-Pictures` 로 가져왔다
 
 ## 여기서 잰 것 — 스크립트가 도는 사이 사람이 연 문서 (2026-11-16)
@@ -230,14 +230,18 @@ Fasoo 없는 PC · 진짜 오피스 · 평문 표본으로 쟀다. 스크립트�
 
 ## 빌린 자리 — 워드 Flat OPC 되감기(벗기기)
 
-- **어디서** — atelier `app/office_com.py` 의 `flat_opc_to_docx` · `_zip_opc` · `_pkg_children` · `_ext_of` · `_write`
-  (676fb7caa9665d0c8e375378f0f5973797a9a8df)과 `app/ps/word_pkg.ps1` 의 `TEXTISH` 난간(ac20616b7b982c03e7a67260a13f1d271f06ca36)
-- **어떻게 따라가나** — 손으로 따라간다. 되감기는 `plain_build.py` 의 `docx` 갈래(그 머리말에 해시), 난간은 `Assert-WordDocument`
-  (`office-session.ps1`)와 그 목록 `$WD_TEXTISH_FORMATS`(`office-values.ps1`)다. 저쪽이 고치면 해시와 함께 옮긴다
+- **진본은 씨앗이다** — 되감기의 진본은 claude-config `seeds/office/flat_opc.py` 이고, 이 스킬은 곁말 든 사본 `scripts/flat_opc.py` 를
+  든다(같은 저장소 · 같은 판). 짓는 손 `plain_build.py` 의 `docx` 갈래가 그 사본을 싣는다. 고침은 씨앗에서 하고 사본은
+  `borrowed_check --receive` 로 받는다 — 사본이 진본과 갈리면 `borrowed_check` 가 문다
+- **어디서 왔나** — 씨앗은 atelier `app/office_com.py` 의 `flat_opc_to_docx` · `_zip_opc` · `_pkg_children` · `_ext_of` · `_write`
+  (279d986b)에서 지었다 — 이 스킬이 그 전 판(676fb7caa9665d0c8e375378f0f5973797a9a8df)에서 손으로 옮겨 들던 몸과는 예외 형 · 주석 ·
+  줄 바꿈만 달랐다. 아뜰리에가 받는 날 그쪽도 사본이 된다(#437)
+- **난간은 아직 손으로 따라간다** — `app/ps/word_pkg.ps1` 의 `TEXTISH` 난간(ac20616b7b982c03e7a67260a13f1d271f06ca36)은
+  `Assert-WordDocument`(`office-session.ps1`)와 그 목록 `$WD_TEXTISH_FORMATS`(`office-values.ps1`)다. 저쪽이 고치면 해시와 함께 옮긴다
 
 | 짝 | 무엇 | 여기서 |
 |---|---|---|
-| 손잡이 | `Document.WordOpenXML`(저장이 아니라 속성) → 파트마다 `xmlData` · `binaryData`(base64) → zip · `[Content_Types].xml` 은 확장자마다 `Default` 하나와 다른 것만 `Override` · 항목 시각 고정 | 가져왔다 — 저쪽의 예외 꼴(`ComFailed`)은 짓는 손의 실패(`BuildFailed`)로 |
+| 손잡이 | `Document.WordOpenXML`(저장이 아니라 속성) → 파트마다 `xmlData` · `binaryData`(base64) → zip · `[Content_Types].xml` 은 확장자마다 `Default` 하나와 다른 것만 `Override` · 항목 시각 고정 | 씨앗째 받는다 — 씨앗은 제 예외(`FlatOpcFailed`) 하나만 던지고 짓는 손이 제 실패(`BuildFailed`)로 싼다(저쪽은 `ComFailed`) |
 | 난간 | `minidom` 이라야 접두사가 글자 그대로 남는다 · 뿌리에만 적힌 이름공간 선언을 파트 뿌리로 옮겨 붙인다 · 본문 파트가 없으면 진다 · 워드가 못 알아본 파일을 글자 파일로 주워 담는 판(`SaveFormat` 2 · 3 · 4 · 5 · 7)을 막는다 | 가져왔다. 글자 파일 난간은 벗기기만이 아니라 워드를 읽기로 여는 모든 길(`Open-ReadOnlyWord`)에 걸었다 — 감긴 PDF 를 글자 파일로 연 판이 읽을 글 · 구조 한 장에서도 「읽음」이 됐다 |
 | 실측 | 저쪽: 회사 VDI 에서 감긴 문서의 `WordOpenXML` 이 섰다 | 회사에서 다시 쟀다(아래 「회사에서 잰 것 — 벗기기」) · 여기서 워드가 실제로 낸 Flat OPC 셋을 되감았다(아래 「여기서 잰 것 — 벗기기」) |
 | 곁말 | 「워드가 실제로 내는 Flat OPC 는 아무 검사도 안 본다」 | 여기는 그것을 검사 입력으로 담았다 |

@@ -1,0 +1,21 @@
+# 서버마다의 줄 — ep_session.Pace 가 읽는 한 자리. [default] 가 기본값 하나이고, 서버 칸(Pace 의 이름)은 기본값과 다른 값만 적는다.
+# 여기 없는 이름은 기본값을 쓴다.
+#   slots  — 이 PC 에서 그 서버에 한꺼번에 보내는 요청의 수(줄의 자리 수). 1 이면 한 번에 하나
+#   wait_s — 자리가 다 찬 채 이만큼 이어지면 보내지 않고 ServerBusy 를 낸다(자리가 한 번이라도 비면 다시 잰다)
+#   gap_s  — 한 자리에서 앞 답이 온 뒤 다음 요청까지의 가장 짧은 사이(앞 답이 오래 걸렸으면 그 반만큼 더 쉰다 — ep_session.PACE_REST)
+
+[default]
+slots = 1
+wait_s = 300
+gap_s = 2.0
+
+# 운영 MES · 품질관리 — 공장 사람들이 함께 쓰는 운영 서버라 기본값 그대로다(한 번에 하나 · 2 초). 검사(check_ep_session.py)가 이 값을 지킨다
+[refractory-mes]
+
+[refractory-qm]
+
+# BI-Matrix 분석계 — 운영이 아닌 읽기 사본이라(사용자) 자리가 둘이다. 긴 받기 하나가 한 자리를 쥐어도 다른 조회가 남은 자리로 곧 간다.
+# 기다림은 SELECT 하나의 시한(bim_session.QUERY_TIMEOUT)만큼 — 두 자리가 다 긴 받기여도 하나가 끝날 때까지 기다린다
+[bi-matrix]
+slots = 2
+wait_s = 900

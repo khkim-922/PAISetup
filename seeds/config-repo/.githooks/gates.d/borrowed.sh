@@ -7,10 +7,10 @@
 # 씨앗에서 빌려 온 사본(머리말에 「빌려 온 자다」가 있는 파일)이 진본과 어긋나지 않았나를
 # `borrowed_check.py` 로 잰다.
 #
-# 이 저장소(claude-config)에서는 게이트웨이 가족 둘을 물고, 형제 저장소에서는 `_check/` 사본과 그 밖 폴더의
+# 이 저장소(claude-config)에서는 게이트웨이 가족 둘 · 스킬 drm-office-read 의 `scripts/` 를 물고, 형제 저장소에서는 `_check/` 사본과 그 밖 폴더의
 # 사본을 문다 — 담긴 파일 가운데 머리말에 곁말이 든 것의 폴더마다 한 번씩 잰다(`borrowed_check.py` 는 한 폴더를 잰다).
 #
-# ⚠ 담긴 것에 `_check/` · `seeds/` 나 곁말 든 사본이 있을 때만 돈다 (repo-copies.sh · dist.sh 와 같은 자).
+# ⚠ 담긴 것에 `_check/` · `seeds/` · 스킬 drm-office-read 의 `scripts/` 나 곁말 든 사본이 있을 때만 돈다 (repo-copies.sh · dist.sh 와 같은 자).
 # ⚠ 형제가 없는 기계에서는 2 (안 잰 자리)로 말하고 넘어간다.
 set -u
 
@@ -23,12 +23,12 @@ nl='
 '
 has_target=0
 case "$nl$staged$nl" in
-    *"${nl}_check/"*|*"${nl}seeds/"*) has_target=1 ;;
+    *"${nl}_check/"*|*"${nl}seeds/"*|*"${nl}.claude/skills/drm-office-read/scripts/"*) has_target=1 ;;
 esac
 
 # 곁말 든 사본의 폴더 — 형제 저장소에서는 `_check/` 밖에도 빌린 사본이 선다(앱 모듈 따위). 곁말은 머리말(`HEAD_LINES` 40줄)에 산다.
 #   이 문은 글롭으로 못 적어 선언은 [always] 다(깨우는 경로가 없다 — 러너가 늘 띄운다).
-# 씨앗 진본을 든 제 나무는 정한 폴더 하나(게이트웨이 가족)만 재니 머리를 안 읽는다 — 읽은 폴더를 쓰는 갈래가 없다.
+# 씨앗 진본을 든 제 나무는 정한 폴더 둘(게이트웨이 가족 · 스킬 drm-office-read 의 `scripts/`)만 재니 머리를 안 읽는다 — 읽은 폴더를 쓰는 갈래가 없다.
 marked=""
 [ -f "seeds/check/_check/borrowed_check.py" ] || while IFS= read -r _f; do
     [ -f "$_f" ] || continue
@@ -60,9 +60,16 @@ _py="$PY"
 
 # ── 실행할 자리 결정 ─────────────────────────────────────────────────────────
 if [ -f "seeds/check/_check/borrowed_check.py" ] && [ -d "seeds/gateway/_check" ]; then
-    # claude-config 저장소 제 나무
-    out="$("$_py" -X utf8 seeds/check/_check/borrowed_check.py seeds/gateway/_check --seeds seeds 2>&1)"
-    rc=$?
+    # claude-config 저장소 제 나무 — 게이트웨이 가족과 스킬 drm-office-read 의 씨앗 사본 폴더. 가장 나쁜 판정이 선다(1 이 2 를 이긴다)
+    out="" rc=0
+    for _d in seeds/gateway/_check .claude/skills/drm-office-read/scripts; do
+        _o="$("$_py" -X utf8 seeds/check/_check/borrowed_check.py "$_d" --seeds seeds 2>&1)"
+        _r=$?
+        out="$out== $_d
+$_o
+"
+        if [ "$_r" -eq 1 ] || { [ "$_r" -eq 2 ] && [ "$rc" -eq 0 ]; }; then rc=$_r; fi
+    done
 elif [ -f "_check/borrowed_check.py" ]; then
     # 형제 저장소 (배포본이 도는 자리) — `_check/` 와 곁말 든 사본의 폴더마다. 가장 나쁜 판정이 선다(1 이 2 를 이긴다)
     out="" rc=0

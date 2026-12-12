@@ -365,10 +365,10 @@ function Get-SlidePngPath([string]$OutRoot, [int]$N, [string]$EdgeTag) {
 
 function Close-SlideShow {
     <# 장 찍기의 끝 정리를 엮는다 — 쇼를 닫고 · 이 판이 연 덱을 닫고 · 앱을 끝낸다(찍는 사이 사람이 연 덱이 남았으면 앱을 살려 둔다) #>
-    param($Show, $Session, $Ppt, [hashtable]$SpawnedPids, [IntPtr]$Job, [bool]$PptWasRunning)
+    param($Show, $Session, $Ppt, [hashtable]$SpawnedPids, [IntPtr]$Job)
     if ($null -ne $Show) { try { $Show.View.Exit() } catch { } }
     Close-OwnedDocument $Session
-    Close-OfficeApps -AppByName @{ PPT = $Ppt } -SpawnedPids $SpawnedPids -Job $Job -PptWasRunning $PptWasRunning
+    Close-OfficeApps -AppByName @{ PPT = $Ppt } -SpawnedPids $SpawnedPids -Job $Job
 }
 
 function Invoke-SlideShots {
@@ -414,8 +414,8 @@ function Invoke-SlideShots {
         }
     } finally {
         if ($last) { $last.Dispose() }
-        # 끄고 끝내는 판정은 읽는 부품이 든다 — 붙은 파워포인트가 사람의 것이었나는 New-OfficeApp 이 이 스크립트 범위에 적는다
-        Close-SlideShow -Show $show -Session $session -Ppt $ppt -SpawnedPids $SpawnedPids -Job $Job -PptWasRunning $script:PptWasRunning
+        # 끄고 끝내는 판정은 읽는 부품이 든다 — 붙은 파워포인트가 사람의 것이었나는 New-OfficeApp 이 띄움 기록(-SpawnedPids)에 적는다
+        Close-SlideShow -Show $show -Session $session -Ppt $ppt -SpawnedPids $SpawnedPids -Job $Job
     }
     return $made
 }
@@ -446,9 +446,9 @@ if ($toShoot.Count -eq 0) {
 Clear-OwnedRecovery -Paths @($full)
 $outRoot = Open-ShotOutDir -KeepDir $keepDir -OutDir $OutDir -Sub $SHOT_TEMP_SLIDES -Stem ([IO.Path]::GetFileNameWithoutExtension($full))
 
-# 파워포인트는 하나만 뜬다 — 붙은 자리가 사람이 쓰던 앱인지 New-OfficeApp 이 여기 적어, 끝에서 그 앱을 안 끈다
-$PptWasRunning = $false
-$spawnedPids = @{}                     # 이 판이 띄운 PID → 앱 이름
+# 띄움 기록 — 이 판이 띄운 PID → @{ App; Start } · 앱 이름 → 붙었나 · 되돌릴 값. 파워포인트는 하나만 떠, 붙은 자리가 사람이 쓰던 앱이면
+# New-OfficeApp 이 여기 적어 끝에서 그 앱을 안 끈다
+$spawnedPids = @{}
 $officeJob = New-OfficeJob
 $made = @(Invoke-SlideShots -Full $full -Shoot $toShoot -OutRoot $outRoot -EdgeTag $edgeTag -Wait $Wait -SpawnedPids $spawnedPids -Job $officeJob)
 

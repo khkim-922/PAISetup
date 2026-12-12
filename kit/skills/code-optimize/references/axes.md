@@ -139,10 +139,12 @@ an office application, a viewer): is it ended on every way the run can end, by a
 have an end, and does the answer on that end say so · fixed sleeps where a condition could be waited for · process chains per
 call (count the processes one command starts).
 
-**N. What is baked in, and what outlived its reason.** A host, path, account, folder or machine-specific value written in code
-rather than taken from the environment or a table · reliance on how the script happens to be started (the current folder,
-`sys.path` without `-I`, a console code page, a shell newer than the oldest one it must run on) · names, flags, shapes and
-comments kept only for a caller that no longer exists — list what is kept for it and who still reaches it.
+**N. What is baked in, and what outlived its reason.** Ruler: code rules [Paths from Place] · [Fetch Apart]. A host, path,
+account, folder or machine-specific value written in code rather than taken from the environment or a table · a computing step
+that reaches outside (a database, a service, the network) for data instead of reading what a fetch step saved · reliance on
+how the script happens to be started (the current folder, `sys.path` without `-I`, a console code page, a shell newer than the
+oldest one it must run on) · names, flags, shapes and comments kept only for a caller that no longer exists — list what is
+kept for it and who still reaches it.
 
 **O. The caller's path.** For the two to four things callers most often ask of the bundle: the calls made and the texts read
 today, counted, not guessed — and which seam forces a call (a value the caller copies by hand, something looked up again that

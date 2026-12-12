@@ -43,6 +43,8 @@ SPAN_MONTH = re.compile(r"^(\d{4})\D+(\d{1,2})\D*$")
 KEPT, TAKE, ASK = "kept", "take", "ask"   # 달마다 할 일(``decide``)
 NO_PROBE = (-1, "")    # 묻지 않고 받은 달의 묻기 값 — 서버가 내는 줄 수는 0 이상이라 어느 묻기와도 안 같아, --check 가 그 달을 다시 받는다
 FILE_SOURCE = "file"   # 원장 정의의 source — 이 값이면 BI-Matrix 가 아니라 load 가 CSV 에서 넣는 원장이다
+TABLE_SOURCE = "table" # 원장 정의의 source — 이 값이면 보고서가 아니라 SAP 원본 테이블 하나를 받는 원장이다(``bim_table``)
+SOURCES = (FILE_SOURCE, TABLE_SOURCE)
 
 
 class BadPlan(Exception):
@@ -84,9 +86,32 @@ def ledgers() -> dict:
     every = {**shared, **{name: {**spec, "local": True} for name, spec in mine.items()}}
     for name, spec in every.items():
         _check_split(name, spec.get("split", {}))
-        if spec.get("source", FILE_SOURCE) != FILE_SOURCE:
-            raise BadPlan(f"원장 {name} 의 source 는 {FILE_SOURCE!r} 만 쓴다 — BI-Matrix 보고서 원장은 source 를 안 단다")
+        if spec.get("source", FILE_SOURCE) not in SOURCES:
+            raise BadPlan(f"원장 {name} 의 source 는 {' · '.join(map(repr, SOURCES))} 만 쓴다 — BI-Matrix 보고서 원장은 source 를 안 단다")
+        if is_table(spec):
+            _check_table(name, spec)
     return every
+
+
+def _check_table(name: str, spec: dict) -> None:
+    """원본 테이블 원장 정의의 꼴 — ``table`` 이 있고, ``columns`` 는 ``"*"`` 나 칸 이름 목록, 보고서 원장의 칸(report · dataset · month ·
+    fixed)은 없다. 아니면 BadPlan."""
+    cols = spec.get("columns", "*")
+    if not isinstance(spec.get("table"), str) or not (cols == "*" or isinstance(cols, list) and cols and all(isinstance(c, str) for c in cols)):
+        raise BadPlan(f"원장 {name} 은 source = \"table\" 이라 table = \"<테이블>\" 과 columns = \"*\" 나 [칸, …] 을 든다")
+    odd = [k for k in ("report", "dataset", "month", "fixed") if k in spec]
+    if odd:
+        raise BadPlan(f"원장 {name} 은 원본 테이블 원장이라 보고서 원장의 칸 {', '.join(odd)} 을 안 든다 — 기간은 period, 고정 조건은 where")
+
+
+def is_table(spec: dict) -> bool:
+    """원본 테이블 원장인가 — 보고서가 아니라 SAP 테이블 하나를 구조에 맞춰 받는다(``bim_table.Plan``)."""
+    return spec.get("source") == TABLE_SOURCE
+
+
+def timeless(spec: dict) -> bool:
+    """기간 없는 원장인가 — 보고서 원장은 달 조건(``month``), 원본 테이블 원장은 기간 칸(``period``)이 없으면 한 칸만 받는다."""
+    return not (spec.get("period") if is_table(spec) else spec.get("month"))
 
 
 def is_file(spec: dict) -> bool:
@@ -111,6 +136,13 @@ class Plan:
     month_rule: dict     # 조건 이름 → 달에서 짓는 틀
     columns: list        # 보고서가 내는 열 — 묻기 SQL 과 원장의 열을 견주는 자
     span: int = 1        # 묻지 않고 받는 확정 달을 한 번에 몇 달까지 받나 — 1 이면 달마다
+    split_column = SPAN_COLUMN   # 여러 달을 한 번에 받은 줄을 달마다 가르는 열
+
+    @staticmethod
+    def month_of(value) -> str | None:
+        """가르는 열의 값(「2026년 05월」) → 「YYYYMM」 — 꼴이 아니면 None."""
+        m = SPAN_MONTH.match(str(value or ""))
+        return m and f"{m.group(1)}{int(m.group(2)):02d}"
 
     @classmethod
     def of(cls, name: str, app, sample_month: str) -> "Plan":
@@ -266,16 +298,15 @@ def _get(plan: Plan, app, db, month: str, sql: str, probe: tuple) -> dict:
 
 
 def _take(plan: Plan, app, db, months: list[str]):
-    """잇단 확정 달 묶음을 한 번에 받아 ``SPAN_COLUMN`` 으로 달마다 갈라 바꿔 끼운다 — 달마다 한 줄을 낸다. 받은 줄이 그 범위 밖의 달을
+    """잇단 확정 달 묶음을 한 번에 받아 판의 가르는 열(``split_column`` · ``month_of``)로 달마다 갈라 바꿔 끼운다 — 달마다 한 줄을 낸다. 받은 줄이 그 범위 밖의 달을
     들면 한 달도 안 넣고 ``BadPlan`` — 가르는 열을 잘못 읽으면 줄이 다른 달에 조용히 앉는다."""
     table = app.select(plan.connection, plan.sql_for(months[0], months[-1]))
-    at = table["columns"].index(SPAN_COLUMN)
+    at = table["columns"].index(plan.split_column)
     by: dict[str, list] = {m: [] for m in months}
     for row in table["rows"]:
-        m = SPAN_MONTH.match(str(row[at] or ""))
-        key = m and f"{m.group(1)}{int(m.group(2)):02d}"
+        key = plan.month_of(row[at])
         if key not in by:
-            raise BadPlan(f"원장 {plan.name} 을 {months[0]}~{months[-1]} 로 받았는데 {SPAN_COLUMN} 이 {row[at]!r} 인 줄이 왔다. {fix_at(plan.name, 'span 을 걷는다')}")
+            raise BadPlan(f"원장 {plan.name} 을 {months[0]}~{months[-1]} 로 받았는데 {plan.split_column} 이 {row[at]!r} 인 줄이 왔다. {fix_at(plan.name, 'span 을 걷는다')}")
         by[key].append(row)
     for month in months:
         db.put(plan.name, month, table["columns"], table["types"], by[month], NO_PROBE)

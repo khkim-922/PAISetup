@@ -2,7 +2,8 @@
 
 이 계정(내화물 MES · `pn.poscochemical.com`)이 닿는 메뉴 전부다 — 화면마다 화면 번호 · 화면 파일과, 화면 파일이 부르는 서버 호출을 읽기 ·
 쓰기로 가른 것(`calls_of` — 표를 싣거나 · 확인을 묻거나 · 이름이 조회 꼴이 아니면 쓰기)이 든다. 동작 이름을 변수로 지은 조회는 쓰기로
-기운다(모르면 쓰기 쪽이다) — 그런 화면의 조회를 원장으로 받을 때는 `mes_ledgers.toml` 의 정의가 그 동작을 읽기로 댄다. 가름과 그 까닭은 사람이
+기운다(모르면 쓰기 쪽이다) — 그런 화면의 조회를 원장으로 받으려면 화면 파일에서 조회로 쓰인 것을 재어 그 「서비스&동작」을
+`scripts/mes_ledger.py` 의 `READ_CALLS` 에 더하고 `mes_ledgers.toml` 에 정의를 적는다(그 짝이 없으면 정의를 거절한다). 가름과 그 까닭은 사람이
 `scripts/mes_marks.toml` 에 적고, 이 글은 `mes.py tree` 가 메뉴 표 · 화면 파일 · 그 가름 · 원장 정의에서 짓는다 — 손으로 고치지 않는다.
 
 ## 메뉴마다
@@ -40,7 +41,7 @@
 | 수요예측 › 전로용 MgO-C › 전로Profile관리 | `b110100050` `OR/b110100050.xfdl` | find init init1 init2 init3 init4 init5 | copy save save1 | mes-only | 고객사 전로마다 쓰는 내화물 자재 · 매수 · 무게의 꼴(Profile) — 영업처마다 받아 12-11 에 13,925 줄 · 원장 converter_profile | `converter_profile` |
 | 수요예측 › 전로용 MgO-C › 전로가동계획및실적 | `b110100070` `OR/b110100070.xfdl` |  |  | not-relevant | 서버 호출이 없다(화면 안에서 띄우는 다른 화면) |  |
 | 수요예측 › 전로용 MgO-C › 전로화지일정표현황 | `b110100080` `OR/b110100080.xfdl` | find find2 init init2 |  | not-relevant | 전로화지일정은 기록하지 않는다(사용자 확인) |  |
-| 수요예측 › 일일공급품 › 일일공급품 출하계획 | `b110100125` `OR/b110100125.xfdl` | find init init2 init3 init4 init5 init6 initGrid | ? ordGrnt saveExcel | mes-only | 일일공급품 출하계획(월 편성) — 편성 달마다 받아 12-11 에 1,402 줄 · 원장 supply_ship_plan | `supply_ship_plan` |
+| 수요예측 › 일일공급품 › 일일공급품 출하계획 | `b110100125` `OR/b110100125.xfdl` | find init init2 init3 init4 init5 init6 initGrid | ? ordGrnt saveExcel | mes-only | 일일공급품 출하계획(월 편성) — 편성 달마다 받아 12-11 에 1,402 줄 · 서버에 무거워 원장으로 안 받는다 | `supply_ship_plan` |
 | 주문 등록 및 확정 › 주문 등록 및 조회 | `b110100090` `OR/b110100090.xfdl` | chlov1 excel01 find find2 init | find3 save save2 update | live | 주문 머리의 MES 진도(주문확정대기 · 생산계획수립대기 …)는 SAP 판매오더에 없는 지금 상태다 — 주문 번호도 SAP VBELN 과 다르다(CSTO3261101 꼴) | `orders` |
 | 주문 등록 및 확정 › 주문 확정 및 취소 | `b110100095` `OR/b110100095.xfdl` | ?&? b110100090&chlov1 b110100090&find2 b110100090&init | ?&? b110100090&cancel b110100090&charge b110100090&confirm b110100090&find3 b110100090&save b110100090&save2 | write-only | 주문 확정 · 취소 — 같은 주문은 b110100090 이 읽는다 |  |
 
@@ -73,11 +74,11 @@
 | 기준관리 › 가동형태기준 | `c110100020` `PL/c110100020.xfdl` | find init | save | mes-only | 근무 형태 기준(요일마다 근무 · 하루 시간) — 12-11 에 15 줄 · 원장 shift_type | `shift_type` |
 | 기준관리 › 설비/규격 처리능력 | `b110200030pop` `PL/b110200030pop.xfdl` | find init | init save | mes-only | 설비 유형 × 규격(단중 구간)의 처리 능력 | `equip_spec` |
 | 기준관리 › 자재별 규격그룹 기준 | `b110200030` `PL/b110200030.xfdl` | find init init01 init02 | save | mes-only | 자재마다 규격 그룹(프레스 금형 · 단중 묶음) | `spec_group` |
-| 기준관리 › 설비가동계획 | `p110100040` `PL/p110100040.xfdl` | find find2 init init2 init3 | save | mes-only | 설비마다 근무 형태와 앞 45 일의 날마다 가동 시간 — 줄이 오는 공장 · 공정 짝 23 개로 12-11 에 122 줄 · 원장 equip_run_plan | `equip_run_plan` |
+| 기준관리 › 설비가동계획 | `p110100040` `PL/p110100040.xfdl` | find find2 init init2 init3 | save | mes-only | 설비마다 근무 형태와 앞 45 일의 날마다 가동 시간 — 줄이 오는 공장 · 공정 짝 23 개로 12-11 에 122 줄 · 서버에 무거워 원장으로 안 받는다 | `equip_run_plan` |
 | 기준관리 › 작업지시기준(B7,소성) | `p110100050` `PL/p110100050.xfdl` | find init init2 | ?&? save | mes-only | 자재마다 작업지시 기준(일정 프로필 · 팔레트 적재 매수 · 포장 꼴 · 프레스 한 번의 매수) | `work_std` |
 | 기준관리 › 주간계획 Lot Group 기준 | `p110100060` `PL/p110100060.xfdl` | find init init2 | save | mes-only | 주간계획 Lot Group 기준 — 설비 유형 · 재질 · 부호마다 한 Lot 으로 묶는 기준 | `lot_group` |
 | 주간계획 › 성형 주간계획 편성 | `p110100091` `PL/p110100091.xfdl` | chkErpMtrlCd init init2 init3 init4 init5 mmPrdnPlan wklyPlan | addLotNo addLotNo2 chkErpMtrlCd cnfm cnfmCncl crtnWklyPlanNo dltLotNo dltWklyPlanNo save sche wklyPlanSum | live | 성형 주간계획(설비 × 자재 × 주간계획 로트의 편성 · 실적 · 남은 매수) — SAP 계획오더(PLAF)에는 주간계획 로트 · 설비 배정이 없다. 화면은 편성 · 확정도 하지만 원장은 읽기(init2 · wklyPlan)만 보낸다 | `weekly_plan` |
-| 주간계획 › 부정형 주간계획 편성 | `p110100121` `PL/p110100121.xfdl` | chkErpMtrlCd init init2 init3 init4 init5 init6 | p110100120&sche addLotNo cnfm cnfmCncl crtnWklyPlanNo dltLotNo dltWklyPlanNo mmPrdnPlan modify wklyPlan | mes-only | 부정형 월 편성계획 — 편성 번호를 먼저 받아 번호마다 읽어 12-11 에 220 줄 · 원장 unshaped_plan | `unshaped_plan` |
+| 주간계획 › 부정형 주간계획 편성 | `p110100121` `PL/p110100121.xfdl` | chkErpMtrlCd init init2 init3 init4 init5 init6 | p110100120&sche addLotNo cnfm cnfmCncl crtnWklyPlanNo dltLotNo dltWklyPlanNo mmPrdnPlan modify wklyPlan | mes-only | 부정형 월 편성계획 — 편성 번호를 먼저 받아 번호마다 읽어 12-11 에 220 줄 · 서버에 무거워 원장으로 안 받는다 | `unshaped_plan` |
 | 작업지시 › 성형 작업지시 편성 | `p110100100` `PL/p110100100.xfdl` |  |  | not-relevant | 서버 호출이 없다 — 작업지시 편성은 p110100110 의 조회로 읽는다 |  |
 | 작업지시 › 기능성내화물 작업지시 편성 | `p110100101` `PL/p110100101.xfdl` | findDly findMM | ? addIndt bscIndt chkDlyWkIndtNo cnclIndt cnfm cnfmCncl delNo newNo save | write-only | 기능성 내화물 작업지시 편성 |  |
 | 작업지시 › 성형 작업지시 조회 | `p110100110` `PL/p110100110.xfdl` | p110100100&findExcel find init init2 | wkindtno | live | 성형 작업지시(제조공장 × 날 × 근무조의 번호마다 설비 × 자재 × 로트의 지시 · 실적 매수) — SAP 생산오더에 근무조 · 설비 순서가 없다 | `work_orders` |
@@ -87,7 +88,7 @@
 | 주문진행관리 › 저장창고별 재고 품질 추적 | `m310100610` `PL/m310100610.xfdl` | ? |  | live | 저장 창고별 재고 팔레트의 품질 추적(제품 · 반제품, 자체 · 소싱품) — 12-11 에 제품 53,622 줄 · 반제품 26,041 줄 · 원장 quality_stock_p · quality_stock_s | `quality_stock_p` · `quality_stock_s` |
 | 주문진행관리 › 저장창고별 재고 품질 추적(출하) | `m510100340` `SH/m510100340.xfdl` | ? |  | unverified | 저장 창고별 재고 품질 추적(출하) — m310100610 과 같은 조회(findP · findS)에 자재 코드 조건(P_ERP_MTRL_CD0 ~ 29)만 더한 꼴이다. 남은 것: 자재 조건을 비운 답이 quality_stock_p · quality_stock_s 와 같은 줄이면 그 원장을 가리켜 live |  |
 | 주문진행관리 › Pallet 이력현황 | `m310200020` `WK/m310200020.xfdl` | find | ? | mes-only | 팔레트 이력 사건 — 12-09 하루에 1,009 줄 · 원장 pallet_events | `pallet_events` |
-| 주문진행관리 › 주문번호별 진행현황 조회 | `p110300010` `PL/p110300010.xfdl` | findQty findWgt init |  | not-relevant | 주문번호별 공정 진행 수량 — 데이터가 2021 년에 멎었다(공정 진행은 order_progress 가 자재 단위로 든다) |  |
+| 주문진행관리 › 주문번호별 진행현황 조회 | `p110300010` `PL/p110300010.xfdl` | findQty findWgt init |  | not-relevant | 주문번호별 공정 진행 수량 — 데이터가 2021 년에 멎었다(자재 단위 공정 진행은 재료별 진행현황 화면에 든다) |  |
 | 주문진행관리 › 재료별 진행현황 조회 | `c110300050` `PL/c110300050.xfdl` | find init |  | live | 자재(팔레트)마다 지금 공정 · 진도 · 걸린 주문 — SAP 에는 공정 사이 진도가 없다 | `order_progress` |
 
 ### 조업관리
@@ -170,7 +171,7 @@
 | 출하처리 › 제품상차실적 등록 | `m510100060` `SH/m510100060.xfdl` | init init2 | cancel cancel2 find outpro save savezc | write-only | 제품 상차 실적 등록 |  |
 | 출하처리 › 사내운송입고처리 | `m510100160` `SH/m510100160.xfdl` | find init init02 listsub vltn_cnt | decide getMtrlNo | write-only | 사내 운송 입고 처리 |  |
 | 출하처리 › 출하운송실적 수정 | `m510100240` `SH/m510100240.xfdl` | find init | save | write-only | 출하 운송 실적 수정 |  |
-| 출하처리 › 기간별 출하된 Pallet 조회 | `m510100330` `SH/m510100330.xfdl` | ? init |  | mes-only | 기간에 출하된 팔레트 — 12-09 하루에 531 줄 · 원장 shipped_pallets | `shipped_pallets` |
+| 출하처리 › 기간별 출하된 Pallet 조회 | `m510100330` `SH/m510100330.xfdl` | find findMtrl init |  | mes-only | 기간에 출하된 팔레트 — 12-09 하루에 531 줄 · 원장 shipped_pallets | `shipped_pallets` |
 | 출하처리 › 제품상차실적 등록(엑셀업로드) | `m510100100` `SH/m510100100.xfdl` |  | find save upload | write-only | 제품 상차 실적 엑셀 올리기 |  |
 | 소싱품 입고 › 소싱품 통관 및 입고 | `m510400020` `SH/m510400020.xfdl` | find init init2 | cancel excelsave excelsave_dmstc | write-only | 소싱품 통관 및 입고 |  |
 | 소싱품 입고 › 소싱품 자사입고 조회 및 처리 | `m510400180` `SH/m510400180.xfdl` | find init init01 init02 vltn_cnt | cancel decide del ingcancel l2send print test m510400180dmstc&cancel m510400180dmstc&decide | write-only | 소싱품 자사 입고 처리 |  |
@@ -188,9 +189,9 @@
 | 자동화창고 › 출고 이전전기 | `m510600100` `SH/m510600100.xfdl` |  | cancel confirm save search | not-relevant | 자동화 창고 출고 이전 전기 |  |
 | 자동화창고 › 출고요청조회 및 출고처리 | `m510600031` `SH/m510600031.xfdl` |  | m510600030&search m510600041ifpop&TempToRcp | not-relevant | 자동화 창고 출고 처리 |  |
 | 자동화창고 › RCP 에러처리 | `m510600051` `SH/m510600051.xfdl` |  | m510600050if&? m510600050if&search | not-relevant | 자동화 창고 RCP 오류 처리 |  |
-| 자동화창고 › 재고조회 | `m510600060` `SH/m510600060.xfdl` | ? init |  | not-relevant | 자동화 창고 기계의 재고 |  |
+| 자동화창고 › 재고조회 | `m510600060` `SH/m510600060.xfdl` | find findNoUsed init |  | not-relevant | 자동화 창고 기계의 재고 |  |
 | 자동화창고 › 작업진행 모니터링 | `m510600071` `SH/m510600071.xfdl` | m510600070if&init | m510600070&updateReasonReq m510600070if&search2 m510600070if&searchT999 | not-relevant | 자동화 창고 작업 진행 모니터링 |  |
-| 자동화창고 › 이력조회 | `m510600080` `SH/m510600080.xfdl` | init | ? | not-relevant | 자동화 창고 이력 |  |
+| 자동화창고 › 이력조회 | `m510600080` `SH/m510600080.xfdl` | init | search search2 | not-relevant | 자동화 창고 이력 |  |
 | 자동화창고 › 에러History | `m510600091` `SH/m510600091.xfdl` | m510600090&init | m510600090&search m510600090&search3 | not-relevant | 자동화 창고 오류 이력 |  |
 | 자동화창고 › 반입수량 처리 | `m510600110` `SH/m510600110.xfdl` | init | find save | not-relevant | 자동화 창고 반입 수량 처리 |  |
 | 모니터링 › ERP I/F 모니터링 | `m510100350` `SH/m510100350.xfdl` | searchInit | search searchDetail searchFormat | not-relevant | ERP 연계 모니터링 |  |

@@ -3,6 +3,9 @@
     확장자 표는 바탕(office-base.ps1)이 여기 적힌 값 파일 이름으로 싣는다. 싣개 office-read.ps1 이 맨 먼저 싣는다.
 #>
 
+# 오피스를 띄우고 · 지키고 · 끝내는 조각이 함께 쓰는 값(앱 이름 · COM 이름 · 무인 값 · 멈춤 지킴 · 끝내기 한도)은 씨앗의 빌린 사본이 든다
+. (Join-Path $PSScriptRoot 'office-com-values.ps1')
+
 # ── 남긴 글자의 자리 · 꼴 — 남기고 찾는 규칙은 office-keep.ps1 이 든다 ──────────────────────
 # .md 다 — Fasoo 는 .txt · .csv 는 감싸고 .md · .json 은 평문으로 둔다
 $KEPT_TEXT_DIR_ENV = 'DRM_READ_TEXT_DIR'
@@ -63,7 +66,6 @@ $HANDLER_KEY = 'handler'
 # 답의 꼴 — 곁의 값 파일 answer.json 이 든다: 받는 확장자가 아닌 파일의 실패 줄 머리 · 앱마다 벗긴 평문 파일의 확장자 · 판독 쪽 그림 이름 ·
 # 글 맨 위 목차 표의 머리. 다른 스킬(company-ecm)이 같은 파일에서 읽어 이 손의 답을 가르므로 그 파일 한 자리다. 싣는 것은 바탕(office-base.ps1)이다
 $ANSWER_FILE = Join-Path $PSScriptRoot 'answer.json'
-$PROCESS_OF = @{ 'Word' = 'WINWORD'; 'Excel' = 'EXCEL'; 'PPT' = 'POWERPNT' }
 # ── 입히기 — 평문 파일을 열린 문서에 입히는 손(change_doc.ps1) ─────────────────────────────────────────
 # 종료 값 · 창 상태 낱말 · 입힐 꼴(확장자 → 앱)은 곁의 값 파일 putback.json 이 든다 — 스킬 company-ecm 이 같은 파일에서 읽어 손의 답을
 # 가르므로 그 파일 한 자리다(내주는 것은 scripts/handout.py). 싣는 것은 입히는 손이다
@@ -91,7 +93,6 @@ $STORY_WORD = @{ 1 = '본문'; 2 = '각주'; 3 = '미주'; 4 = '메모'; 5 = '�
 $XL_FORMULAS = -4123               # 엑셀 찾기 — 수식 글에서
 $XL_PART = 2                       # 엑셀 찾기 — 칸 글의 일부
 $XL_LINK_EXCEL = 1                 # 엑셀 연결 갈래 — 통합 문서
-$XL_NO_LINK_UPDATE = 0             # 엑셀 열기 — 바깥 연결을 새로 고치지 않는다
 $XL_DATABASE = 1                   # 피벗 캐시 갈래 — 워크시트 범위
 $XL_SHEET_HIDDEN = 0               # 비켜 둔 옛 시트는 창에 안 보이게
 $OLD_SHEET = '~put-old-'           # 걷을 옛 시트가 비켜 서는 이름 — 새 파일의 시트 이름과 안 부딪친다
@@ -100,17 +101,10 @@ $SOURCE_COPY_PREFIX = 'put-source-'    # 새 통합 문서를 여는 임시 사�
 # 피벗 원본 글(R1C1) — 「시트!R1C1:R9C2」 · 「'시트 이름'!R1C1:R9C2」, 열 통째면 「시트!C1:C3」. 이름 · 표 · 바깥 자료는 안 맞는다
 $PIVOT_SOURCE = "^(?:'((?:[^']|'')+)'|([^'!\[\]]+))!(?:R(\d+)C(\d+):R(\d+)C(\d+)|C(\d+):C(\d+))$"
 
-# 앱마다의 COM 이름 — 띄우기(Start-OfficeComApp)와 떠 있는 앱 찾기(Get-RunningOfficeApps)가 함께 쓴다
-$OFFICE_COM_NAME = @{ 'Word' = 'Word.Application'; 'Excel' = 'Excel.Application'; 'PPT' = 'PowerPoint.Application' }
 # 앱의 맨 위 창 class → 그 안의 문서 칸 창 class. 문서 칸에서 받는 개체가 그 앱의 창 개체다(.Application 이 앱)
 $OFFICE_WINDOW_CLASS = @{ 'Word' = @('OpusApp', '_WwG'); 'Excel' = @('XLMAIN', 'EXCEL7'); 'PPT' = @('PPTFrameClass', 'mdiClass') }
 # 열린 문서를 시한 안에 다시 찾는 틈(ms) — 받은 파일을 띄우는 앱이 아직 문서 목록을 못 세운 동안
 $OFFICE_FIND_POLL_MS = 500
-# 앱이 파일을 못 열었다는 예외의 표지(Exception.Data 열쇠) — 읽기 전용 열기가 달고 글자 입구가 실패 줄의 다음 걸음을 고른다
-$OPEN_FAILED_KEY = 'DrmRead.OpenFailed'
-# 띄운 워드 · 엑셀에 거는 값 — msoAutomationSecurityForceDisable. 자동화로 띄운 앱은 매크로를 다 켜는 것이 기본이라, 안 걸면 여는
-# 순간 도는 매크로(AutoOpen · Workbook_Open)가 사람 확인 없이 돈다
-$MSO_AUTOMATION_FORCE_DISABLE = 3
 $INV = [Globalization.CultureInfo]::InvariantCulture
 # 엑셀의 Value2 는 오류 칸(#N/A 등)을 음수 정수로 준다 — 그대로 적으면 -2146826246 이 진짜 값처럼 보인다
 $XL_ERROR_TEXT = @{ -2146826288 = '#NULL!'; -2146826281 = '#DIV/0!'; -2146826273 = '#VALUE!'; -2146826265 = '#REF!'
@@ -169,7 +163,6 @@ $PPT_NOTES_TAG = '[노트]'
 # 표 칸을 읽다 진 자리 — 그 위 행까지만 글에 들고 표는 글 밖에 센다. {0} 행 · {1} 열 · {2} 앱의 까닭
 $PPT_CELL_NULL = '파워포인트가 표 · 칸 글을 빈 값으로 줬다'
 $PPT_TABLE_CUT ='(표를 끝까지 못 읽었다 — {0} 행 {1} 열에서 졌다: {2}. 그 위 행까지만 실었다 — 나머지는 capture_slides.ps1 로 그 장을 본다)'
-$PROTECTED_VIEWS_UNSEEN = '보호된 보기 창 — 못 셌다'   # 남은 사람 문서의 이름들에 다는 줄(Get-PersonDocumentNames)
 # 읽기 손이 던지는 말 — 고른 쪽 · 장이 범위 밖({0} 단위 낱말 · {1} 범위 밖 번호 · {2} 수) · 고른 시트가 없다({0} 없는 이름 · {1} 있는 이름)
 $PICK_OUTSIDE = '그런 {0}이 없다: {1} — {0}은 1 ~ {2}'
 $XL_NO_SUCH_SHEET = '그런 시트가 없다: {0} — 있는 시트: {1}'
@@ -213,10 +206,6 @@ $ZIP_HEAD = 'PK'
 # 발표 패키지 안의 장 파트 이름 꼴 — 장 수를 덱의 장 수와 맞춰, 그 사이 다른 복사가 끼어든 판을 거른다. 클립보드 패키지의 본 폴더는
 # ppt/ 가 아니라 clipboard/ 다(파트 자리는 패키지 관계가 정한다) — 폴더 이름에 기대지 않는다
 $PPT_SLIDE_PART = '(^|/)slides/slide\d+\.xml$'
-# 워드가 문서를 못 알아보고 글자 파일로 주워 담았을 때의 SaveFormat(wdFormatText · TextLineBreaks · DOSText · DOSTextLineBreaks · EncodedText)
-# — 오류 없이 바이트를 글자로 편다(감긴 봉투 · 변환 못 한 PDF). 막는 쪽을 글자 꼴 목록으로 둔다 — 문서 꼴을 허용 목록으로 두면 못 잰
-# 꼴(PDF 변환본 따위)이 통째로 막힌다
-$WD_TEXTISH_FORMATS = @(2, 3, 4, 5, 7)
 # Sheet.Visible → 평문 파일의 시트 숨김(xlSheetVisible · xlSheetHidden · xlSheetVeryHidden)
 $XL_SHEET_STATE = @{ -1 = 'visible'; 0 = 'hidden'; 2 = 'veryHidden' }
 # 벗기기의 말 — 부른 줄 · 목차 글 · 실패 줄({0} 짓는 손이 낸 끝 줄 · 까닭)
@@ -227,38 +216,11 @@ $PLAIN_NO_PYTHON = '평문 파일을 못 지었다 — python 을 못 찾았다(
 $PLAIN_CLIP_EMPTY = '클립보드에 발표 패키지({0})가 안 올라왔다 — 덱을 장째 복사하지 못했다'
 $PLAIN_CLIP_MIXED = '클립보드의 발표 패키지가 이 덱이 아니다(장 {0} · 덱 {1}) — 그 사이 다른 복사가 끼어들었다. 다시 부른다'
 
-# ── 멈춤 지킴 — 워드가 파일에서 멈추면 끊는다(Invoke-WithStallGuard) ─────────────────────────────────────────
-# 정해 둔 시한이 아니라 「나아가나」로 끊는다 — 큰 스캔본의 정상 변환은 몇 분이 들고, 멈춘 변환은 CPU 가 서 있다. 이 판이 띄운 앱 ·
-# 그 판에 새로 뜬 PDF 변환 엔진 · 부르는 스레드의 CPU 시간을 합해, $OFFICE_STALL_SEC 동안 $OFFICE_STALL_MIN_CPU_MS 도 안 늘면 끊는다.
-# 감긴 파일을 Fasoo 가 푸는 동안 앱이 쉬는 틈보다 넉넉히 길다(references/SOURCES.md 「회사에서 잰 것 — 벗기기 · 걷기」)
-$OFFICE_STALL_SEC = 60
-$OFFICE_STALL_MIN_CPU_MS = 1000
-$OFFICE_STALL_POLL_MS = 1000
-# 워드의 PDF 변환 엔진 — COM 이 따로 띄워 이 판의 Job 에 저절로 안 든다. 끊긴 워드 뒤에 남아 그 PDF 를 쥔다
-$PDF_ENGINE_PROCESS = 'PDFREFLOW'
-# 멈춰 끊었다는 예외의 표지(Exception.Data 열쇠) · 그 말({0} 초)
-$STALL_KEY = 'DrmRead.Stalled'
-$STALL_CUT = '앱이 {0} 초 동안 나아가지 않아(CPU 시간이 안 늘었다) 끊었다'
-# 감시가 오류로 끝나 멈춤 지킴이 빠진 채 읽었다는 줄({0} 감시의 오류) — 읽기는 그대로 돌려주고 오류 줄로만 알린다
-$STALL_WATCH_FAILED = '멈춤 지킴이 빠졌다 — 감시가 오류로 끝나 이 읽기는 멈춰도 안 끊겼다: {0}'
-# 앱이 끝나 COM 이 끊긴 꼴(RPC_S_SERVER_UNAVAILABLE · RPC_S_CALL_FAILED · RPC_E_DISCONNECTED) — 표지 없이 이것이면 「앱이 끝났다」다
-$RPC_GONE_HRESULTS = @(-2147023174, -2147023170, -2147417848)
-# 오피스가 죽으며 남기는 복구 기록의 열쇠(앱마다 Resiliency 아래) — 문서 복구와, 다음 열기를 「그래도 여시겠습니까」 창에 묶는 시작 항목
-$OFFICE_RECOVERY_KEYS = @('DocumentRecovery', 'StartupItems')
-
-# Quit 한 앱이 스스로 끝나기를 기다리는 한도와 그 사이 다시 보는 틈(ms) — 한도를 넘겨 남은 프로세스만 강제로 끝낸다
-$OFFICE_EXIT_WAIT_MS = 800
-$OFFICE_EXIT_POLL_MS = 100
-# Job 을 못 지었거나 끝내기 규칙을 못 걸었을 때의 경고 — 그때는 PID 로만 쫓는다
-$JOB_CREATE_FAILED = 'Job 을 못 만들었다 — 끊기면 띄운 오피스가 남을 수 있다'
-$JOB_KILL_FAILED = 'Job 에 끝내기 규칙을 못 걸었다 — 끊기면 띄운 오피스가 남을 수 있다'
 # 남긴 그림의 꼴 — 줄인 WebP 만 남긴 것으로 친다(PNG 로 남은 그림은 줄이기가 졌다 — 다시 떠서 한 번 더 줄여 본다)
 $KEPT_SHOT_EXT = '.webp'
 # 남기지 않는 판에 그림을 놓을 임시 자리의 하위 폴더 — 쪽 · 표 · 엑셀 그림(capture_pages) · 덱의 장(capture_slides)
 $SHOT_TEMP_PAGES = 'drm-pages'
 $SHOT_TEMP_SLIDES = 'drm-slides'
-# 띄우기 앞뒤의 새 프로세스가 여럿인데 앱의 창 손잡이를 못 물어 어느 것이 이 판의 것인지 못 가렸을 때의 경고 — {0} 은 앱 이름
-$OFFICE_SPAWN_UNSURE = '{0} 를 띄우는 사이 같은 앱이 더 떴다 — 어느 것이 이 판의 것인지 못 가려 Job 에 안 넣는다(끊기면 띄운 앱이 남을 수 있다)'
 
 # ── 스캔본 쪽 판독 — Acrobat(Reader) 창에 그린 쪽을 받아 Windows 내장 판독기로 글을 받는다(read-scan.ps1 · ocr-image.ps1) ──────────
 # 손의 이름 — 읽는 입구가 갈래를 가르고 머리 줄에 대는 앱 이름이다

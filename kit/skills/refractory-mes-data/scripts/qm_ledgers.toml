@@ -9,15 +9,18 @@
 #   key        한 날 안에서 줄을 가르는 열 — 동작을 합칠 때만 쓴다(원장은 날을 통째로 바꿔 끼워 키를 안 세운다)
 #   keep       {열 = 값} 인 줄만 담는다 — 한 답에 두 꼴의 줄이 섞인 화면
 #   chunk      한 요청에 보내는 날 수 — 1 이면 하루씩. 기간 하나가 그 날들의 합과 같은 줄을 낸다고 잰 원장만 1 보다 크다
-#   note       재서 안 이 원장의 문제 — 원장 목록이 「알려진 문제」로 그대로 싣는다
+#   note       SQL 을 짜는 이가 알아야 할 것(재서 안 이 원장의 문제 따위) — 원장 목록이 「SQL 전에」로 그대로 싣는다
 #   again      오늘부터 거슬러 이 날 수 안의 날은 받아 두었어도 다시 받는다 — 검사가 뒤늦게 붙어 받아 둔 날에 줄이 느는 화면
 #   [ledger.<이름>.dates]  from · to = 날짜 칸 이름 · column = 서버가 날 거름을 거는 열(없으면 요청한 날이 그 줄의 날 — chunk 가 1 이어야 한다)
 #   [ledger.<이름>.fixed]  늘 같은 조건 — 화면의 나머지 조건은 빈 글자(전부)로 간다
+#   [ledger.<이름>.join]   {열 = "원장.열"} — 이름이 다른 잇는 열(원장 목록의 「잇는 열」 · status <원장> 의 catalog 가 싣는다). 이름이 같은 열은 적지 않는다
 #   [ledger.<이름>.melt]   항목마다 열을 늘어놓은 넓은 표(「<항목 코드>_<값 종류>」)를 「줄 × 항목」 한 줄씩으로 펼친다 — fields = 값 종류 열 ·
 #                          names = 같은 답의 항목 이름 표(INSPT_ITEM_CD → INSPT_ITEM_NM)
 #
-# 원장에 안 든 메뉴 — MHP가공실적(q110207180): 서버의 조회 SQL 이 틀려(ORA-00904) 줄이 안 온다 · 품질경향(q110s00020): 제품 검사실적
-# 줄의 부분 집합이라 그 원장을 쓴다
+# 원장에 안 든 메뉴 — 화면 번호 = "메뉴 — 까닭". qm.py ledgers 가 not_ledgers 로 낸다
+[not_ledger]
+q110207180 = "MHP가공실적 — 서버의 조회 SQL 이 틀려(ORA-00904) 줄이 안 온다"
+q110s00020 = "품질경향 — 제품 검사실적 줄의 부분 집합이라 product 원장을 고른다"
 
 [ledger.raw_receipt]
 menu = "원부재료 입고검사실적 조회"
@@ -137,6 +140,8 @@ to = "P_TO_WK_DAY"
 column = "WK_DT"
 [ledger.sorting.fixed]
 P_MKG_OP = "Q"
+[ledger.sorting.join]
+MAX_RQST_NO = "forming.RQST_NO"
 
 [ledger.product]
 menu = "제품 검사실적조회"
@@ -175,9 +180,12 @@ chunk = 31
 from = "p_strFromDt"
 to = "p_strToDt"
 column = "SHP_DAY"
+[ledger.shipping.join]
+LOT_NO = "sourcing.RQST_NO"
 
 [ledger.sourcing]
 menu = "소싱품 검사실적 조회"
+note = "「의뢰 × 검사항목」 한 줄씩이다 — 항목은 ITEM_CD · ITEM_NM, 값은 CERT_VAL(성적서) · RST_VAL1_1 따위(시료) · LOW_SPEC · UPR_SPEC 열이다"
 service = "q110208130-service"
 actions = ["find"]
 dataset = "findResult"

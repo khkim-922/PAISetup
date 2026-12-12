@@ -6,11 +6,11 @@
 
 | 무엇 | 어디서 | 어디에 섰나 |
 |---|---|---|
-| 앱 정의 · 화면 파일 | `http://pn.poscochemical.com/xplatform/IspApp/` 아래 `IspMEPN.xadl` · `Frame/*.xfdl` · `WK/*.xfdl` · `MU/*.xfdl` (로그인 없이 평문) | `mes.py` 의 `fetch_screen` · `calls_of` |
+| 앱 정의 · 화면 파일 | `http://pn.poscochemical.com/xplatform/IspApp/` 아래 `IspMEPN.xadl` · `Frame/*.xfdl` · `WK/*.xfdl` · `MU/*.xfdl` (로그인 없이 평문) | `mes.py` 의 `fetch_screen` · `xplatform.py` 의 `calls_of` |
 | 공통 호출 함수 | 같은 자리의 `Xjs_xpApp.xjs` — `gfn_Transaction` · `gfn_SaveTransactionHistory` · `gfn_TransactionCallback` | `calls_of` 가 읽는 호출 꼴 |
 | 이력 저장 | `Frame/CommonFrame.xfdl` 의 `fn_SaveHistory`(`m61history-service&saveConn=1`) | `Mes.history` |
 | 생산실적 등록 · 확정 · 취소 | `WK/m310100230.xfdl` 의 `savejys` · `canceljys` 호출과 저장 버튼 함수 | SKILL.md 「쓰기」 |
-| 줄 상태의 꼴(`type="insert"` · `"update"` · `"delete"` · `OrgRow`) | 설치된 실행기 `C:\Program Files (x86)\TOBESOFT\XPLATFORM\9.2\XClassLib92.dll` 의 문자열 | `dataset_xml` · `request_tables` |
+| 줄 상태의 꼴(`type="insert"` · `"update"` · `"delete"` · `OrgRow`) | 설치된 실행기 `C:\Program Files (x86)\TOBESOFT\XPLATFORM\9.2\XClassLib92.dll` 의 문자열 | `dataset_xml` |
 | 로그인 차례 · 요청 · 응답의 실물 | pktmon 녹화(로그인 · 화면 열기 · 조회, 응답 80 건 모두 `ErrorCode 0`)와 `scripts/mes.py` 의 login · menu(화면 140) · screen · 읽기 call(로내 적재실적 34 줄) | `scripts/mes.py` |
 
 ## 품질관리(qm.poscochemtech.com)에서 잰 것
@@ -31,7 +31,8 @@
   온다. 반대로 `%%` 를 넣으면 0 줄이고 빈 칸이면 줄이 오는 화면(설비 가동 시간 · 비가동 · 오더 생산품 실적)이 있다 — 「전체」는 화면마다다
 - 보관기간별 재고(`m110100140`)는 생산공장을 비우면 60 초 안에 답하지 않고, 공장 하나면 10 초 안에 답한다
 - 재료별 진행현황(`c110300050`)과 재고현황(`m310100580`)은 한 번에 20 ~ 30 초가 걸린다 — 60 초 시한을 넘긴 판이 한 번 있었다
-- 원장마다 실물 받기가 0 줄이 아닌 것을 쟀다(이 PC · 원장 목록 `MES_LEDGERS.md` 의 줄 수)
+- 원장마다 실물 받기가 0 줄이 아닌 것을 회사 PC 에서 쟀다 — 줄 수가 남은 자리는 원장 목록 `MES_LEDGERS.md`(지을 때 그 PC 에 받아 둔
+  원장만)와 화면 가름 `mes_marks.toml` 의 `why`(일부 화면)다
 - 날 열 없는 원장 셋의 날 범위를 하루씩과 줄 단위(모든 열)로 견줬다(12-01 · 02 하루씩 + 그 범위) — 원장 정의의 `chunk = 1` 이 기댄다.
   가동시간(`run_hours`)은 범위가 설비마다 두 날을 더한 한 줄이다(190 + 190 줄 → 190 줄 · 시간은 합 · 가동률은 다시 셈). 소성품 선별(`sort_fired`)은
   83 + 64 줄 → 146 줄로, 두 날에 걸쳐 선별한 한 줄의 39 · 11 매가 50 매로 더해진다. 불소성품 선별(`sort_unfired`)은 23 + 42 = 65 줄이 같았으나
@@ -39,9 +40,12 @@
 - 가동시간의 받아 둔 날(12-01 · 02 · 09)을 하루 뒤 다시 받아 190 줄의 모든 칸이 같았다 — `again = 7`(비가동 실적 `downtime` 의 `again` 도 7 이다)이 더 짧아도 되는지는 그 하루 밖을 안 쟀다
 - SAP 쪽은 bi-matrix-data 의 `sql` 로 P100 의 줄을 셌다 — 자체 생산 일수(`MARC.DZEIT`)가 든 자재 4 · Lot 크기(`BSTFE` · `BSTMI`)가 든 자재 25 ·
   능력(`KAKO`) 466 줄이라 MES 의 공기 · Lot · 설비 유형별 능력 기준은 SAP 에 없다. 설비(`EQUI`) · 품질 통지(`QMEL`) · 가격 조건(`A004`)은
-  서버가 읽기를 막는다. MES 주문 번호(`CSTO…`)는 SAP 판매오더 번호(`VBELN`) · 고객 주문 번호(`BSTNK`)와 맞지 않는다
-- 줄이 안 온 화면 — 주문번호별 공정 진행 수량(`p110300010`) · 설비 가동 계획(`p110100040`) · 성형 실적 자동 수집(`m310100100`)은 화면의 기본
-  조건으로도 0 줄이다. 조건 꼴을 못 찾았다
+  분석계에 없다 — `ALL_TABLES` 에 어느 OWNER 로도 없고 `ALL_TAB_COLUMNS`(OWNER='CSAP')에 칸이 0 이며, 제 열쇠 칸 하나의 SELECT
+  (`EQUNR` · `QMNUM` · `KNUMH`, `ROWNUM<=1`)는 거절됐다(2026-12-13). 같은 판에 조건 품목 `KONP` 는 목록에 있고 `KNUMH` 한 줄이 왔다.
+  서버는 없는 테이블도 막힌 테이블도 같은 말로 거절하니, 거절은 목록과 칸을 본 뒤에야 읽는다. MES 주문 번호(`CSTO…`)는 SAP 판매오더 번호(`VBELN`) · 고객 주문 번호(`BSTNK`)와 맞지 않는다
+- 주문번호별 공정 진행 수량(`p110300010`)은 데이터가 2021 년에 멎어 원장을 안 세웠다. 설비 가동 계획(`p110100040`) · 성형 실적 자동
+  수집(`m310100100`)은 화면의 기본 조건으로는 0 줄이었고, 줄이 오는 공장 · 공정 짝(`pairs`)과 설비마다(`each`) 받는 꼴을 찾아 원장
+  `equip_run_plan` · `press_hits` 가 섰다(줄 수는 `mes_marks.toml` 의 `why`)
 
 ## 회사에서 잴 것
 
@@ -51,3 +55,4 @@
 - 받아 둔 MES 쿠키(`MEPN`)는 EP 열쇠보다 오래 살아 돌려주기(`ep-login --give-back`)를 견딘다 — 포트 창 로그인으로 받고 → 돌려주고 → 그 쿠키로 조회가 선 판을 한 번 쟀다(종료 0 · 다시 로그인 없음). 세 가지는 아직 안 쟀다: ① 사람이 평소 Edge 에서 MES 를 띄우면 그 `MEPN` 이 `[SYS_LOGIN_DUPLICATE]` 로 끊기나 ② `MEPN` 의 유휴 시한이 얼마나 되나 ③ SAP 같은 다른 사내 앱도 제 앱 쿠키로 돌려주기를 견디나(견디면 그 앱도 이 손처럼 제 쿠키를 받아 두는 손을 둘 수 있다).
 - 품질관리 원장의 한 번 받은 줄이 뒤에 고쳐지는지(다시 받지 않는 날의 값이 서버에서 바뀌나)는 안 쟀다 — `again` 밖의 날을 다시 받아 견주면 안다.
 - 원부재료 `find`(평균)와 `findRaw`(회차값)의 값이 20176 칸 가운데 326 칸 어긋난다 — 어느 쪽이 화면에 보이는 값인가는 안 쟀다.
+- 품질관리 전송은 MES 처럼 시스템 프록시를 안 따른다(`ep_session.AppSession.agent_opener`) — 회사 PC 에서 `qm.py screen q110205120` 이 종료 0 으로 서는지 아직 안 쟀다. 안 서고 그 PC 가 프록시로만 닿으면 그 고침(a06ecb86)을 되돌린다.

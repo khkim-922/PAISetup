@@ -8,16 +8,16 @@
     db.put("firing", "20261203", columns, types, rows) # 그 날을 통째로 바꿔 끼운다(줄이 없는 날도 「받았다」로 남는다)
     db.put_span("firing", "20261201", "20261203", columns, types, rows)   # 묶음의 줄을 _day 로 갈라 날마다 put
     plan = runs(to_fetch(first, last, today, have, again=7), chunk=31)   # 받을 날(안 받은 날 · 다시 받을 날)을 묶음으로
-    db.day("firing", "20261203")                       # {"rows", "fetched_at"} 이나 None
+    rows, stray = seat(rows, day, first, last)        # 날 열의 규칙(day_as · check_chunk · seat) — 두 손이 같은 규칙으로 줄을 날에 앉힌다
     db.view("lot_trace", {"firing": "SELECT … FROM firing", …})   # 받아 둔 원장의 갈래만 이은 뷰
     with read_only(path) as ro:
         days(ro, "firing"); columns(ro, "firing")      # 받아 둔 날 목록 · 받아 둔 열
-    cols, rows = query(path, "SELECT … FROM firing WHERE _day BETWEEN '20261201' AND '20261209'")
+    cols, rows = query(path, "SELECT … FROM firing WHERE _day BETWEEN '20261201' AND '20261209'")   # 표가 아직 없는 원장(unseen)은 빈 표로
     missing, filling = marks(path, sql, {"firing": 7}, "20261210")   # 짚은 기간의 안 받은 날 · 받았지만 그 뒤 붙은 검사를 아직 안 받은 날
 
 원장 하나는 표 하나다(이름은 원장 정의의 이름). 표의 열은 서버가 낸 열 그대로에 ``_day``(``YYYYMMDD``)를 앞에 더한다. 날마다 받은 때와
 줄 수는 ``_days`` 표가 든다. 한 날을 바꿔 끼우는 일은 한 거래다 — 도중에 죽어도 반쯤 바뀐 날이 안 남는다. 한 원장을 받는 손은 한 번에
-하나다 — 같은 날을 둘이 바꿔 끼우면 뒤엣것이 앞엣것을 지운다. 잠금 · 읽기 전용 연결 · 기간 판정은 원장 바탕(ep-login 의 ``ledger_core``)이 든다.
+하나다 — 같은 날을 둘이 바꿔 끼우면 뒤엣것이 앞엣것을 지운다. 잠금 · 쓰기 · 읽기 전용 연결 · 기간 판정은 원장 바탕(ep-login 의 ``ledger_core``)이 든다.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ import re
 import sqlite3
 import sys
 import time
+import tomllib
 from datetime import date, timedelta
 
 EP_LOGIN_SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "ep-login" / "scripts"   # 형제 스킬 — 데이터 뿌리의 규칙을 내준다
@@ -35,21 +36,30 @@ if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(EP_LOGIN_SCRIPTS))
 from data_root import data_home  # noqa: E402
 import ledger_core  # noqa: E402
-from ledger_core import BadLedger, Busy, columns, named, query, quoted, read_only  # noqa: E402,F401 — 부르는 쪽이 day_ledger 에서 찾는 이름
+from ledger_core import BadLedger, Busy, columns, named, quoted, read_only  # noqa: E402,F401 — 부르는 쪽이 day_ledger 에서 찾는 이름
 
-DATA_DIR = "refractory-mes"       # 데이터 뿌리 아래 이 스킬의 폴더 — 품질관리 · MES 원장과 MES 손이 남기는 것이 한 폴더다
+DATA_DIR = "refractory-mes"       # 데이터 뿌리 아래 이 스킬의 폴더 — 원장(``home``)과 MES 손의 보낸 쓰기 열쇠(``mes.sent_path``)가 쓴다. 뿌리가 없을 때의 자리는 둘이 다르다
 
 DAYS = "_days"
-LOCK_SUFFIX = ".lock"     # 원장 파일 곁의 원장마다의 잠금(``ledger_core.hold``)
-BUSY_WAIT = 600           # 다른 원장의 받기가 한 날을 바꿔 끼우는 동안 기다리는 초
+MAX_READS = 31            # 받기 한 판이 --long 없이 보내는 읽기 수의 끝 — 하루씩 받는 원장의 한 달. 운영 서버(MES · 품질관리)를 여럿이 함께 쓴다
 DAY_LITERAL = re.compile(r"'((?:19|20)\d{6})'")   # SQL 의 날 값 — 해를 19 · 20 으로 열어 의뢰번호 같은 8 자리 수를 날로 안 읽는다
 DAY_FORMAT = "%Y%m%d"
+NUMERIC = ("int", "float", "bigdecimal", "decimal")   # XPlatform 열 꼴 가운데 수 — 원장 표의 REAL 열 · 품질관리의 값 열. 나머지(string · date · datetime · blob)는 글로 넣는다
 
 
 def home() -> pathlib.Path:
     """이 스킬의 PC 자리 — 데이터 뿌리(``PAISETUP_DATA_ROOT`` — 사내 PC 는 D 드라이브)의 ``refractory-mes``, 뿌리가 없으면
     ``%LOCALAPPDATA%\\refractory-mes``."""
     return data_home(DATA_DIR, pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home()) / DATA_DIR)
+
+
+def read_definitions(path: pathlib.Path, part: str) -> dict:
+    """원장 정의 파일(TOML)의 한 갈래 — 못 읽으면 ``BadLedger``."""
+    try:
+        with pathlib.Path(path).open("rb") as f:
+            return tomllib.load(f).get(part, {})
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:   # UTF-8 아닌 저장(메모장의 ANSI)도 정의가 틀린 것이다
+        raise BadLedger(f"원장 정의 {pathlib.Path(path).name} 를 못 읽었다: {exc}") from exc
 
 
 def ledger_path(file: str, env: str) -> pathlib.Path:
@@ -92,6 +102,7 @@ def runs(days: list[str], chunk: int) -> list[tuple[str, str]]:
     return [(r[0], r[-1]) for r in out]
 
 
+# ── 날 열의 규칙 — MES · 품질관리가 같은 규칙으로 날을 보내고 줄을 날에 앉힌다 ──
 DAY_VALUE = re.compile(r"^\s*(?:((?:19|20)\d{2})[-./]?(\d{2})[-./]?(\d{2})|(\d{2})[-./]?(\d{2})[-./]?(\d{2})(?!\d))")
 # 「2026-12-03 09:46」 · 「20261203」 · 「20261201165735000」(datetime 열 — 시각이 바로 붙는다) · 「26-12-01」(선별) · 「2026.12.03」.
 # 네 자리 해는 19 · 20 으로 열고, 두 자리 해는 뒤에 숫자가 이으면 날이 아니다(「261201077」은 의뢰번호)
@@ -107,28 +118,41 @@ def day_of(value: str) -> str:
     return "20" + m.group(4) + m.group(5) + m.group(6)
 
 
-class Ledger:
-    """원장 파일 하나를 받는 쪽 — 쓰기 연결 하나와 그 원장의 잠금을 든다. 읽기만 하는 쪽은 이것을 열지 않고 ``read_only`` 로 연다."""
+DAY_FORMATS = {"yyyymmdd": "%Y%m%d", "yyyy-mm-dd": "%Y-%m-%d"}   # 화면이 날짜 칸에 넣는 꼴 — 원장 정의의 dates.format
 
-    def __init__(self, path: pathlib.Path, ledger: str):
-        self.path = pathlib.Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.held = ledger_core.hold(self.path.with_name(f"{self.path.name}.{named(ledger)}{LOCK_SUFFIX}"), ledger)
-        self.db = sqlite3.connect(self.path, timeout=BUSY_WAIT)
-        self.db.execute(f"CREATE TABLE IF NOT EXISTS {DAYS} (ledger TEXT, day TEXT, rows INTEGER, fetched_at REAL, PRIMARY KEY (ledger, day))")
-        self.db.commit()
 
-    def close(self) -> None:
-        self.db.close()
-        if self.held:
-            self.held.close()      # 닫으면 OS 가 잠금을 푼다
-            self.held = None
+def day_as(day: str, spec: dict) -> str:
+    """``YYYYMMDD`` → 화면이 날짜 칸에 넣는 꼴(원장 정의의 ``dates.format`` — 없으면 ``yyyymmdd``)."""
+    return parse_day(day).strftime(DAY_FORMATS[spec.get("dates", {}).get("format", "yyyymmdd")])
 
-    def __enter__(self):
-        return self
 
-    def __exit__(self, *exc):
-        self.close()
+def check_chunk(name: str, spec: dict, most: int) -> None:
+    """원장 정의의 ``chunk``(한 요청의 날 수)는 1 ~ ``most`` 날이고, 날 열(``dates.column``)이 없으면 줄을 날로 못 갈라 하루씩(1)이다 —
+    틀리면 ``BadLedger``."""
+    if not spec.get("dates", {}).get("column") and spec.get("chunk", 1) != 1:
+        raise BadLedger(f"원장 {name} 은 날 열이 없어 chunk = 1 이어야 한다")
+    if type(chunk := spec.get("chunk", 1)) is not int or not 1 <= chunk <= most:
+        raise BadLedger(f"원장 {name} 의 chunk 는 1 ~ {most} 날이다")
+
+
+def seat(rows, day, first: str, last: str) -> tuple[list[dict], list[dict]]:
+    """줄을 날에 앉힌다 — ``day(줄)``(날 열의 값 · 근무일 · 요청한 날)이 ``first`` ~ ``last`` 안이면 ``_day`` 를 달아 앉히고, 기간 밖이거나
+    날로 안 읽힌(빈 글자) 줄은 stray 로 따로 낸다 — 원장에 안 넣는다(다음 판에 같은 날이 지워지지 않는다). (앉힌 줄, stray)."""
+    seated, stray = [], []
+    for row in rows:
+        d = day(row)
+        if d and first <= d <= last:
+            seated.append({**row, "_day": d})
+        else:
+            stray.append(row)
+    return seated, stray
+
+
+# ── 원장 파일 — 날을 통째로 바꿔 끼우고, 받은 날을 읽고, 고른 기간의 빈 날 · 덜 찬 날을 센다 ──
+class Ledger(ledger_core.Writer):
+    """원장 파일 하나를 받는 쪽 — 쓰기 연결 하나와 그 원장의 잠금을 든다(``Ledger(path, 원장)`` — ``ledger_core.Writer``). 읽기만 하는 쪽은
+    이것을 열지 않고 ``read_only`` 로 연다."""
+    DDL = (f"CREATE TABLE IF NOT EXISTS {DAYS} (ledger TEXT, day TEXT, rows INTEGER, fetched_at REAL, PRIMARY KEY (ledger, day))",)
 
     def put(self, ledger: str, day: str, cols: list[str], types: list[str], rows: list[dict]) -> None:
         """그 날을 통째로 바꿔 끼운다 — 지우고 넣고 날 기록을 고치는 일이 한 거래다. 표가 없으면 열에 맞춰 짓고(수 꼴 열은 REAL), 받아 둔 열과
@@ -159,30 +183,43 @@ class Ledger:
         for day, got in by_day.items():
             self.put(ledger, day, cols, types, got)
 
-    def view(self, name: str, selects: dict[str, str]) -> list[str]:
-        """뷰 ``name`` 을 받아 둔 원장의 ``selects``(원장 → 그 원장 하나를 읽는 SELECT) 를 UNION ALL 로 이어 다시 짓는다 — 표가 없는 원장의
-        갈래는 뺀다(없는 표를 짚은 뷰는 고를 때 깨진다). 든 원장 목록을 낸다 · 하나도 없으면 뷰를 지우기만 한다."""
-        have = [ledger for ledger in selects if columns(self.db, ledger)]
+    def view(self, name: str, selects: dict[str, str]) -> None:
+        """뷰 ``name`` 을 ``view_sql`` 로 다시 짓는다 — 받아 둔 원장이 하나도 없으면 뷰를 지우기만 한다."""
+        sql = view_sql(self.db, name, selects)
         with self.db:
             self.db.execute(f"DROP VIEW IF EXISTS {quoted(named(name))}")
-            if have:
-                self.db.execute(f"CREATE VIEW {quoted(name)} AS " + "\nUNION ALL ".join(selects[ledger] for ledger in have))
-        return have
-
-    def day(self, ledger: str, day: str) -> dict | None:
-        r = self.db.execute(f"SELECT rows, fetched_at FROM {DAYS} WHERE ledger = ? AND day = ?", (ledger, day)).fetchone()
-        return r and {"rows": r[0], "fetched_at": r[1]}
+            if sql:
+                self.db.execute(sql)
 
 
-NUMERIC = ("int", "float", "bigdecimal", "decimal")   # XPlatform 열 꼴 가운데 수 — 나머지(string · date · datetime · blob)는 글로 넣는다
+def view_sql(conn: sqlite3.Connection, name: str, selects: dict[str, str]) -> str:
+    """뷰 ``name`` 을 짓는 글 — 받아 둔 원장의 ``selects``(원장 → 그 원장 하나를 읽는 SELECT)를 UNION ALL 로 잇는다. 표가 없는 원장의
+    갈래는 뺀다(없는 표를 짚은 뷰는 고를 때 깨진다) · 하나도 없으면 빈 글. 파일에 선 뷰가 이 글과 다르면 낡았다(``sqlite_master`` 가 든 글)."""
+    have = [ledger for ledger in selects if columns(conn, ledger)]
+    return f"CREATE VIEW {quoted(name)} AS " + "\nUNION ALL ".join(selects[ledger] for ledger in have) if have else ""
+
+
+def query(path: pathlib.Path, sql: str) -> tuple[list[str], list]:
+    """원장 파일에 읽기 전용 연결로 SELECT 하나 — (열 이름, 줄 목록). 표가 아직 없는 원장(``unseen``)은 ``_day`` 하나만 든 빈 표로 본다 —
+    그 원장을 고르면 「표가 없다」 대신 0 줄이다."""
+    with read_only(path) as ro:
+        for ledger in unseen(ro):
+            ro.execute(f"CREATE TEMP TABLE {quoted(ledger)} (_day TEXT)")   # 이 연결에만 서는 빈 표 — 원장 파일은 안 바뀐다
+        cur = ro.execute(sql)
+        return [d[0] for d in cur.description or []], cur.fetchall()
+
+
+def unseen(conn: sqlite3.Connection, sql: str | None = None) -> list[str]:
+    """받은 날은 있는데 표가 아직 없는 원장 — 받은 날이 다 0 줄이다(``put`` 이 열도 줄도 없는 날은 「받았다 · 0 줄」로만 남긴다). ``sql`` 을
+    주면 그 SQL 이 짚은 원장만이다(따옴표 안의 글은 안 짚는다 — ``ledger_core.coverage`` 와 같은 규칙)."""
+    tables = {name for (name,) in conn.execute("SELECT name FROM sqlite_master")}
+    picked = set(ledger_core.NAME.findall(ledger_core.QUOTED.sub("''", sql))) if sql is not None else None
+    return [ledger for ledger in dict.fromkeys(r["ledger"] for r in days(conn)) if ledger not in tables and (picked is None or ledger in picked)]
 
 
 def days(conn: sqlite3.Connection, ledger: str | None = None) -> list[dict]:
-    """받아 둔 날 — 원장 · 날 차례로. 원장을 안 주면 전부. 원장 파일에 날 기록표가 아직 없으면 빈 목록."""
-    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (DAYS,)).fetchone():
-        return []
-    sql = f"SELECT ledger, day, rows, fetched_at FROM {DAYS}" + (" WHERE ledger = ?" if ledger else "") + " ORDER BY ledger, day"
-    return [{"ledger": a, "day": b, "rows": c, "fetched_at": d} for a, b, c, d in conn.execute(sql, (ledger,) if ledger else ())]
+    """받아 둔 날 — {ledger, day, rows, fetched_at} 를 원장 · 날 차례로. 원장을 안 주면 전부(``ledger_core.records``)."""
+    return ledger_core.records(conn, DAY, ledger)
 
 
 def _is_day(text: str) -> bool:

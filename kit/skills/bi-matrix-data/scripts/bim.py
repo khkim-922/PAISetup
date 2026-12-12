@@ -25,12 +25,14 @@ import ledger_core  # noqa: E402
 import ep_command  # noqa: E402
 from ep_command import EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_TOOL, Stop  # noqa: E402
 import bim_book  # noqa: E402
+import bim_carry  # noqa: E402
 import bim_catalog  # noqa: E402
 import bim_fetch  # noqa: E402
 import bim_ledger  # noqa: E402
 import bim_load  # noqa: E402
 import bim_sap  # noqa: E402
 import bim_sql  # noqa: E402
+import bim_table  # noqa: E402
 from bim_ledger import ledger_path  # noqa: E402
 
 EXITS = {EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION}
@@ -80,7 +82,7 @@ def _fetch_args(args) -> tuple[str, str, bool]:
                                       f" — 있는 것: {', '.join(specs) or '없음'}")
     if bim_fetch.is_file(specs[args.ledger]):
         raise Stop(EXIT_ARGS, "args", f"원장 {args.ledger} 은 파일 원장이라 BI-Matrix 에서 안 받는다. 다음: load {args.ledger} --file <표.csv> 로 넣는다")
-    return (*_period(args), not specs[args.ledger].get("month"))
+    return (*_period(args), bim_fetch.timeless(specs[args.ledger]))
 
 
 def _want(args) -> bim_sap.Want:
@@ -159,7 +161,8 @@ def do_fetch(args, bim, span: tuple[str, str, bool]) -> dict:
     steps, began = [], time.time()
     try:
         try:
-            plan = bim_fetch.Plan.of(args.ledger, bim, first)
+            plan = (bim_table.Plan.of(args.ledger, bim, db) if bim_fetch.is_table(_specs()[args.ledger])
+                    else bim_fetch.Plan.of(args.ledger, bim, first))
         except bim_fetch.BadPlan as exc:
             raise Stop(EXIT_ARGS, "args", str(exc)) from exc
         except bim_sql.Unbound as exc:
@@ -270,8 +273,7 @@ def do_sql(args, bim, _checked=None) -> dict:
     try:
         table = bim.select(args.conn, f"SELECT * FROM ({sql})" + (f" WHERE ROWNUM <= {SQL_CAP + 1}" if capped else ""))
     except bim_session.AppError as exc:
-        raise Stop(EXIT_TOOL, "tool", f"{exc} 다음: 서버는 SQL 문법 오류도 · 없는 테이블도 같은 말로 거절한다 — {SAP_ABSENT} 는 분석계에 없고"
-                                      f" 전표 줄은 {VOUCHER_TABLES} · {GL_LINES} 가 든다. 있는 테이블은 ALL_TABLES 로 본다. 문법이면 고쳐 다시 부른다") from exc
+        raise Stop(EXIT_TOOL, "tool", f"{exc} {_refused(bim, args.conn, sql)}") from exc
     columns, rows = table["columns"], table["rows"]
     out = {"connection": args.conn}
     if capped and len(rows) > SQL_CAP:
@@ -281,6 +283,37 @@ def do_sql(args, bim, _checked=None) -> dict:
     if args.out:
         _table_file(out, args.out, columns, rows)
     return _rows_out(out, columns, rows, args.start, args.most)
+
+
+def _refused(bim, conn: str, sql: str) -> str:
+    """거절된 SELECT 의 「다음」 — 서버는 문법 오류도 · 없는 테이블도 · 없는 칸도 같은 말로 거절해, 분석계 연결이면 읽는 CSAP 테이블의 구조와
+    견줘(``bim_table.diagnose``) 무엇이 틀렸나를 댄다. 견줄 것이 없거나 견주기도 못 하면 가르는 법을 댄다."""
+    found, whole = [], False
+    if conn == bim_sap.SAP_CONN:
+        try:
+            found, whole = bim_table.diagnose(bim, sql)
+        except bim_session.AppError:
+            found, whole = [], False
+    if found:
+        return f"구조와 견줬다: {' · '.join(found)}. 다음: 그 이름을 구조(bim.py table <테이블>)에 맞춰 고쳐 다시 부른다"
+    if whole:
+        return "구조와 견줬다 — 읽는 CSAP 테이블 · 칸은 구조에 있다. 다음: 문법을 고쳐 다시 부른다"
+    return (f"다음: 서버는 문법 오류도 · 없는 테이블도 · 없는 칸도 같은 말로 거절하는데 이 SQL 은 구조와 다 견주지 못했다 — 칸은 table <테이블> 로,"
+            f" 있는 테이블은 ALL_TABLES 로 본다. {SAP_ABSENT} 는 분석계에 없고 전표 줄은 {VOUCHER_TABLES} · {GL_LINES} 가 든다."
+            " 문법이면 고쳐 다시 부른다")
+
+
+def do_table(args, bim) -> dict:
+    """SAP 테이블 하나의 구조 — 클라이언트 칸 · 열쇠 · 날짜 칸과 칸마다 형 · 설명(``ALL_TAB_COLUMNS`` ⋈ SAP 사전 ``DD03L``). 이 서버에 없으면
+    그렇게 말한다."""
+    table = bim_table.structures(bim, [args.table])[args.table.upper()]
+    if not table.columns:
+        raise Stop(EXIT_TOOL, "tool", f"{bim_table.OWNER}.{table.name} 이 이 서버에 없다 — ALL_TAB_COLUMNS 에 줄이 없다(읽기가 막힌 것이 아니다)."
+                                      " 다음: 있는 테이블은 ALL_TABLES 로 본다")
+    out = {"table": f"{bim_table.OWNER}.{table.name}", "client": table.client or None, "keys": table.keys, "dates": table.dates,
+           "next": f"원장으로 받으려면 원장 정의에 source = \"table\" · table = \"{table.name}\" 한 벌 — 칸은 스킬의 ledgers.toml 머리가 든다"}
+    cols = ["name", "kind", "key", "sap", "about"]
+    return _rows_out(out, cols, [[c.name, c.kind, c.key, c.sap, c.about] for c in table.columns], args.start, args.most)
 
 
 # ── 로컬만 보는 명령 ─────────────────────────────────────────────────────
@@ -316,15 +349,17 @@ def do_status(args) -> dict:
 
 
 def do_catalog(args) -> dict:
-    """원장 목록 한 장 — 받아 둔 원장에서 메뉴 지도 · 열 → 원장 · 원장 자세히를 지어 ``--out`` 에 쓴다(없으면 스킬의 원장 목록 — 이 PC 에서
-    더한 원장은 ``--out`` 의 목록에만 싣는다)."""
+    """원장 목록 한 장 — 받아 둔 원장에서 메뉴 지도 · 열 → 원장 · 원장 자세히를 지어 ``--out`` 에 쓴다(없으면 스킬의 원장 목록 — 설치된 사본이면
+    Stop(인자) · ``ep_command.doc_target``. 이 PC 에서 더한 원장은 ``--out`` 의 목록에만 싣는다)."""
     if not ledger_path().is_file():
         raise Stop(EXIT_ARGS, "args", "원장이 아직 없다 — 원장 목록은 받아 둔 원장에서 짓는다. 다음: fetch 로 원장을 먼저 받는다")
-    out = pathlib.Path(args.out or CATALOG)
+    out = ep_command.doc_target(HERE, args.out, CATALOG, "원장 목록", "catalog")
+    shared = [k for k, v in _specs().items() if not v.get("local")]   # 스킬의 목록은 한 PC 가 재어 동료 PC 에 뿌리는 글이다
+    ep_command.refuse_shrinking(out, args.out, bim_catalog.measured(out.read_text(encoding="utf-8")) if out.is_file() else [],
+                                bim_catalog.unfetched(ledger_path(), shared), "bim.py catalog", "bim.py fetch <원장> --from <한 달> --to <같은 달>")
     # 스킬의 목록은 동료가 읽어 이 PC 에서 더한 원장을 안 싣고, --out 의 목록은 이 PC 의 것이라 싣는다 — 계획 원장이 실적 원장과 잇나를 본다
     text = bim_catalog.render(ledger_path(), {k: v for k, v in _specs().items() if args.out or not v.get("local")})
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(text, encoding="utf-8", newline="\n")
+    ep_command.write_doc(out, text)
     if args.out:
         return {"file": str(out), "bytes": len(text.encode("utf-8")), "next": "「열 → 원장」에서 이을 열이 원장끼리 얼마나 맞나를 본다"}
     return {"file": str(out), "bytes": len(text.encode("utf-8")), "next": "고친 원장 목록을 커밋한다 — 동료 PC 의 모델이 받기 전에 읽는다"}
@@ -338,6 +373,9 @@ def do_query(args) -> dict:
     try:
         columns, rows = bim_ledger.query(ledger_path(), args.sql)
     except bim_ledger.sqlite3.Error as exc:
+        if getattr(exc, "sqlite_errorname", "") in ("SQLITE_BUSY", "SQLITE_LOCKED"):   # 남이 원장을 쓰는 중 — SQL 은 맞을 수 있다
+            raise Stop(EXIT_TOOL, "tool", f"원장을 다른 손(받기 · 넣기)이 쓰는 중이라 못 읽었다 — {exc}. 다음: 그 일이 끝난 뒤 같은 SQL 을 "
+                                          "그대로 다시 보낸다 — SQL 을 고치지 않는다") from exc
         raise Stop(EXIT_ARGS, "args", f"원장이 SQL 을 거절했다 — {exc}. status 로 원장 · 열 이름을 본다") from exc
     out = {"count": len(rows)}
     try:      # 정의의 꼴이 틀려도 원장은 읽는다 — 그 원장을 안 짚는 SELECT 까지 막지 않는다
@@ -402,6 +440,50 @@ def do_load(args) -> dict:
                      " 실적 원장의 값 꼴대로 고쳐 다시 넣는다")}
 
 
+def do_export(args) -> dict:
+    """원장 하나를 폴더에 내보낸다(``bim_carry.export``) — 비영속 PC 는 이 폴더를 프로젝트 저장소에 커밋해 원장의 사본으로 둔다."""
+    if args.ledger not in _specs():
+        raise Stop(EXIT_ARGS, "args", f"원장 {args.ledger!r} 이 원장 정의에 없다 — 있는 것: {', '.join(_specs())}")
+    if not ledger_path().is_file():
+        raise Stop(EXIT_ARGS, "args", "원장이 아직 없다. 다음: fetch 로 먼저 받는다")
+    try:
+        months = bim_carry.export(ledger_path(), args.ledger, pathlib.Path(args.folder))
+    except bim_carry.BadCarry as exc:
+        raise Stop(EXIT_ARGS, "args", f"{exc}. 다음: 그 원장만의 폴더를 --to 로 준다") from exc
+    if not months:
+        raise Stop(EXIT_ARGS, "args", f"원장 {args.ledger} 에 받은 달이 없다. 다음: fetch {args.ledger} 로 먼저 받는다")
+    return {"ledger": args.ledger, "folder": args.folder, "months": months,
+            "next": f"이 폴더를 프로젝트 저장소에 커밋한다 — 원장이 없는 PC 는 import {args.ledger} --from {args.folder} 로 되돌린다"}
+
+
+def do_import(args) -> dict:
+    """``export`` 가 낸 파일(이나 같은 꼴의 파일)을 원장에 되돌린다(``bim_carry.restore``) — 든 달마다 바꿔 끼운다."""
+    specs = _specs()
+    if args.ledger not in specs or bim_fetch.is_file(specs[args.ledger]):
+        raise Stop(EXIT_ARGS, "args", f"원장 {args.ledger!r} 이 보고서 · 원본 테이블 원장으로 정의되지 않았다 — 파일 원장은 load 로 넣는다")
+    at = None
+    if args.fetched:
+        try:
+            at = time.mktime(time.strptime(args.fetched, "%Y-%m-%d"))
+        except ValueError as exc:
+            raise Stop(EXIT_ARGS, "args", f"--fetched 는 YYYY-MM-DD 꼴이다(받은 값 {args.fetched!r})") from exc
+    try:
+        months = bim_carry.restore(ledger_path(), args.ledger, specs[args.ledger], pathlib.Path(args.source), at)
+    except (bim_carry.BadCarry, OSError, ValueError) as exc:
+        raise Stop(EXIT_ARGS, "args", f"파일을 못 되돌렸다 — {exc}") from exc
+    except bim_ledger.Busy as exc:
+        raise Stop(EXIT_TOOL, "tool", f"{exc}. 다음: 그 받기가 끝난 뒤 다시 부른다") from exc
+    except bim_ledger.BadLedger as exc:
+        raise Stop(EXIT_ARGS, "args", f"{exc} — 파일의 칸이 원장과 다르다. 다음: 원장 정의의 columns 를 파일의 칸 차례와 맞추거나 새 이름의 원장으로 되돌린다") from exc
+    out = {"ledger": args.ledger, "file": str(ledger_path()), "months": months,
+           "next": f"query 로 골라 본다 — fetch {args.ledger} 는 확정 전 달만 서버에 다시 묻는다"}
+    src = pathlib.Path(args.source)
+    if at is None and not ((src if src.is_dir() else src.parent) / bim_carry.META.format(ledger=args.ledger)).is_file():
+        _add_next(out, "곁 파일(받은 때)이 없고 --fetched 도 안 줘서 다음 fetch 가 이 달들을 다 서버에 다시 묻는다 — 파일을 받은 날을 알면"
+                       " --fetched YYYY-MM-DD 로 다시 되돌린다")
+    return out
+
+
 def _add_next(out: dict, note: str) -> None:
     """「다음」에 할 말 하나를 잇는다 — 앞선 말 뒤에 붙인다."""
     out["next"] = f"{out['next']} {note}" if "next" in out else note
@@ -441,13 +523,16 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--most", type=int, default=30, metavar="N", help="싣는 줄 수(기본 30) — 합 · 줄 수는 다 센 것이다")
     p.add_argument("--expect", type=float, metavar="원", help="원장에서 낸 같은 조건의 합 — 주면 맞나(gap)를 단다")
     p = sub.add_parser("sql", help="SELECT 하나를 서버에 바로 보낸다 — 보고서 · 원장에 없는 SAP 테이블(CSAP.…)의 건수 · 합계")
-    p.add_argument("sql", help=f"오라클 SELECT — SAP 테이블은 CSAP.<테이블>(MANDT='{bim_sap.CLIENT}' · 포스코퓨처엠은 BUKRS='{bim_sap.COMPANY}')."
+    p.add_argument("sql", help=f"오라클 SELECT — SAP 테이블은 CSAP.<테이블>. 클라이언트 칸('{bim_sap.CLIENT}')은 테이블마다 이름이 다르다(MANDT ·"
+                               f" 품질 테이블은 MANDANT) — 짓기 전에 table <테이블> 로 클라이언트 칸 · 열쇠 · 날짜 칸을 본다. 포스코퓨처엠은 BUKRS='{bim_sap.COMPANY}'."
                                f" 원화 금액은 ×{bim_sap.WON_SHIFT} 이 원이다. 전표 머리는 CSAP.BKPF · 전표 줄은 {VOUCHER_TABLES} 가 읽히고,"
                                f" 손익센터 · 사업영역별 총계정원장 줄은 {GL_LINES}. {SAP_ABSENT} 는 분석계에 없다 — 읽히는 테이블은"
                                f" ALL_TABLES(OWNER='CSAP' 말고도 CMEIS 따위)로 본다")
     p.add_argument("--conn", default=bim_sap.SAP_CONN, metavar="연결",
                    help="연결 코드 — 기본은 SAP 테이블이 읽히는 「MES분석시스템」 · 다른 연결은 report 의 datasets[].connection")
     p.add_argument("--out", metavar="파일.json|파일.md", help=f"결과 전부를 파일로(없으면 서버에서 {SQL_CAP} 줄까지) — .csv 는 DRM 이 감싸 안 받는다")
+    p = sub.add_parser("table", help="SAP 테이블 하나의 구조 — 클라이언트 칸 · 열쇠 · 날짜 칸 · 칸마다 형과 설명")
+    p.add_argument("table", help="테이블 이름(CSAP 아래 — 「QALS」)")
     p = sub.add_parser("status", help="받아 둔 원장 · 달 — 서버에 안 간다")
     p.add_argument("ledger", nargs="?", help="원장 이름 — 없으면 전부")
     p = sub.add_parser("catalog", help="받아 둔 원장에서 원장 목록(references/LEDGERS.md)을 짓는다 — 서버에 안 간다")
@@ -456,18 +541,26 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("ledger", help="파일 원장 이름(원장 정의에 source = \"file\")")
     p.add_argument("--file", required=True, metavar="표.csv", help="UTF-8 CSV — 첫 줄이 열 이름, 달은 _month 열(YYYYMM)이나 --month")
     p.add_argument("--month", metavar="YYYY-MM", help="CSV 에 _month 열이 없을 때 줄 전부의 달")
+    p = sub.add_parser("export", help="원장 하나를 폴더에 내보낸다 — 달마다 <YYYYMM>.json.gz(기간 없는 원장은 <원장>.json.gz) · 서버에 안 간다")
+    p.add_argument("ledger", help="원장 이름")
+    p.add_argument("--to", dest="folder", required=True, metavar="폴더", help="낼 폴더 — 비영속 PC 는 프로젝트 저장소 안")
+    p = sub.add_parser("import", help="export 가 낸 파일을 원장에 되돌린다 — 든 달마다 바꿔 끼운다 · 서버에 안 간다")
+    p.add_argument("ledger", help="원장 이름")
+    p.add_argument("--from", dest="source", required=True, metavar="폴더|파일",
+                   help="export 의 폴더, 또는 줄 객체 배열 .json.gz 한 장(기간 칸이 있는 원본 테이블 원장은 그 칸으로 달을 가른다)")
+    p.add_argument("--fetched", metavar="YYYY-MM-DD", help="곁 파일(<원장>.months.json)이 없을 때 그 파일을 서버에서 받은 날 — 확정 달을 다시 안 묻는다")
     p = sub.add_parser("query", help="원장에 SELECT 하나 — 서버에 안 간다")
     p.add_argument("sql", help="SQLite SELECT — 표 이름은 원장 이름, 달은 _month(YYYYMM)")
     p.add_argument("--out", metavar="파일.json|파일.md", help="결과 전부를 파일로 — .csv 는 DRM 이 감싸 안 받는다")
-    for name in ("reports", "query", "sql"):
+    for name in ("reports", "query", "sql", "table"):
         sub.choices[name].add_argument("--start", type=int, default=0, help="몇째 줄부터")
         sub.choices[name].add_argument("--most", type=int, default=MOST_ROWS, help="몇 줄까지")
     return ap
 
 
-SERVER = {"reports": do_reports, "report": do_report, "fetch": do_fetch, "lines": do_lines, "sql": do_sql}
+SERVER = {"reports": do_reports, "report": do_report, "fetch": do_fetch, "lines": do_lines, "sql": do_sql, "table": do_table}
 GUARDS = {"fetch": _fetch_args, "lines": _want, "sql": _sql_args}                   # 세션을 받기 전에 가리는 인자 — 세션이 없어도 인자 오류가 먼저 나온다 · 그 답을 손이 받는다
-LOCAL = {"status": do_status, "query": do_query, "catalog": do_catalog, "load": do_load}
+LOCAL = {"status": do_status, "query": do_query, "catalog": do_catalog, "load": do_load, "export": do_export, "import": do_import}
 
 
 def main(argv=None) -> int:

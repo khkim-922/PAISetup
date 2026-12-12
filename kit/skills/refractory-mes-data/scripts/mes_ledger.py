@@ -18,13 +18,11 @@ import datetime
 import itertools
 import pathlib
 import re
-import tomllib
 
 import day_ledger
 from day_ledger import BadLedger, day_of
 
 KINDS = ("snapshot", "dated")
-DAY_FORMATS = {"yyyymmdd": "%Y%m%d", "yyyy-mm-dd": "%Y-%m-%d"}   # 화면이 날짜 칸에 넣는 꼴 — 원장 정의의 dates.format
 MAX_CHUNK = 31                                                   # 한 요청의 날 수 끝 — 운영 서버라 한 달을 넘겨 보내지 않는다
 HOUR_OF = re.compile(r"[ T](\d{2}):")                            # 날 열 값의 시각 — 「2026/12/08 23:19:35」
 EMPTY_KEYS = ("", "None")                                        # 열쇠 읽기가 「없다」 대신 내는 값
@@ -51,60 +49,86 @@ READ_CALLS = frozenset({
     "p110100121-service&mmPrdnPlan",
 })
 REQUIRED = ("menu", "screen", "service", "action", "dataset")    # 원장 정의에 꼭 드는 칸
+TABLES = ("each", "months", "params", "dates", "keys")             # 원장 정의 · 그 keys 에서 표({…})여야 하는 칸
 
 
 def load(path: pathlib.Path) -> dict:
     """원장 정의 — 이름 → 정의. 이름 · 갈래 · 칸 · 날짜 칸 · chunk 의 꼴이 틀리면 ``BadLedger``. 「서비스&동작」이 읽기로 잰 짝(``READ_CALLS``)이
     아니면 거절한다 — 이 손은 읽기만 보낸다."""
-    try:
-        with pathlib.Path(path).open("rb") as f:
-            got = tomllib.load(f).get("ledger", {})
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise BadLedger(f"원장 정의 {pathlib.Path(path).name} 를 못 읽었다: {exc}") from exc
+    got = day_ledger.read_definitions(path, "ledger")
     for name, spec in got.items():
         day_ledger.named(name)
-        if spec.get("kind") not in KINDS:
-            raise BadLedger(f"원장 {name} 의 kind 는 {' · '.join(KINDS)} 가운데 하나다")
-        if not all(spec.get(f) for f in REQUIRED):
-            raise BadLedger(f"원장 {name} 에 {' · '.join(REQUIRED)} 가 다 있어야 한다")
-        keys = spec.get("keys")
-        if keys is not None and not all(keys.get(f) for f in KEY_FIELDS):
-            raise BadLedger(f"원장 {name} 의 keys 에 {' · '.join(KEY_FIELDS)} 가 다 있어야 한다")
-        for part in (spec, *([keys] if keys else [])):
-            call = f"{part['service']}&{part['action']}"
-            if call not in READ_CALLS:
-                raise BadLedger(f"원장 {name} 의 {call} 은 읽기로 잰 호출이 아니다 — 원장은 읽기만 보낸다. 그 화면 파일에서 조회로 쓰인 것을 "
-                                f"재고 mes_ledger.READ_CALLS 에 더한다")
-        months = spec.get("months", {})
-        if months and (spec["kind"] != "snapshot" or any(not isinstance(v, list) or not v or not all(type(o) is int for o in v)
-                                                         for v in months.values())):
-            raise BadLedger(f"원장 {name} 의 months 는 snapshot 원장에만 들고, 값은 받는 날의 달에서 옮길 달 수 목록([0, 1, …])이다")
-        if set(months) & (set(spec.get("each", {})) | {k for p in spec.get("pairs") or [] for k in p}):
-            raise BadLedger(f"원장 {name} 의 조건이 months 와 each · pairs 에 함께 들었다 — 한쪽에만 둔다")
-        for each in (spec.get("each", {}), (keys or {}).get("each", {})):
-            if any(not isinstance(v, list) for v in each.values()):
-                raise BadLedger(f"원장 {name} 의 each 값은 값 목록([…])이다")
-        pairs = spec.get("pairs")
-        if pairs is not None and (not isinstance(pairs, list) or not pairs or not all(isinstance(p, dict) and p for p in pairs)):
-            raise BadLedger(f"원장 {name} 의 pairs 는 조건 묶음({{이름 = 값, …}})의 목록이다")
-        if pairs and len({frozenset(p) for p in pairs}) > 1:
-            raise BadLedger(f"원장 {name} 의 pairs 묶음마다 조건 이름이 같아야 한다 — 다르면 묶음마다 열이 달라 받다가 멈춘다")
-        if pairs and set(spec.get("each", {})) & {k for p in pairs for k in p}:
-            raise BadLedger(f"원장 {name} 의 조건이 each 와 pairs 에 함께 들었다 — 한쪽에만 둔다")
+        _check_tables(name, spec)
+        _check_fields(name, spec)
+        _check_reads(name, spec)
+        _check_conditions(name, spec)
         if spec["kind"] == "dated":
-            dates = spec.get("dates", {})
-            if not dates.get("from") or not dates.get("to"):
-                raise BadLedger(f"원장 {name} 은 dated 인데 dates.from · to 가 없다")
-            rollover = dates.get("rollover_hour")
-            if rollover is not None and (not dates.get("column") or type(rollover) is not int or not 0 <= rollover <= 23):
-                raise BadLedger(f"원장 {name} 의 dates.rollover_hour 는 날 열(dates.column)이 있고 0 ~ 23 의 정수여야 한다")
-            if not dates.get("column") and spec.get("chunk", 1) != 1:
-                raise BadLedger(f"원장 {name} 은 날 열이 없어 chunk = 1 이어야 한다")
-            if not 1 <= spec.get("chunk", 1) <= MAX_CHUNK:
-                raise BadLedger(f"원장 {name} 의 chunk 는 1 ~ {MAX_CHUNK} 날이다")
-            if keys and keys.get("day") and spec.get("chunk", 1) != 1:
-                raise BadLedger(f"원장 {name} 은 열쇠를 날마다 읽어(keys.day) chunk = 1 이어야 한다")
+            _check_dates(name, spec)
     return got
+
+
+def _check_tables(name: str, spec: dict) -> None:
+    """표여야 하는 칸(``TABLES``)이 낱값 · 목록이면 거절한다 — 아래 판정이 ``.get`` · ``.values`` 를 부르다 죽지 않게."""
+    for where, part in (("", spec), ("keys.", spec.get("keys") or {})):
+        if bad := [f for f in TABLES if not isinstance(part.get(f, {}), dict)]:
+            raise BadLedger(f"원장 {name} 의 {where}{bad[0]} 는 표({{이름 = 값, …}})다")
+
+
+def _check_fields(name: str, spec: dict) -> None:
+    """갈래 하나 · 꼭 드는 칸 · 열쇠 읽기(``[keys]``)의 칸."""
+    if spec.get("kind") not in KINDS:
+        raise BadLedger(f"원장 {name} 의 kind 는 {' · '.join(KINDS)} 가운데 하나다")
+    if not all(spec.get(f) for f in REQUIRED):
+        raise BadLedger(f"원장 {name} 에 {' · '.join(REQUIRED)} 가 다 있어야 한다")
+    if "wait" in spec and not (isinstance(spec["wait"], (int, float)) and not isinstance(spec["wait"], bool) and spec["wait"] > 0):
+        raise BadLedger(f"원장 {name} 의 wait 는 답 머리를 기다리는 초(양수)다")
+    keys = spec.get("keys")
+    if keys is not None and not all(keys.get(f) for f in KEY_FIELDS):
+        raise BadLedger(f"원장 {name} 의 keys 에 {' · '.join(KEY_FIELDS)} 가 다 있어야 한다")
+
+
+def _check_reads(name: str, spec: dict) -> None:
+    """본 읽기 · 열쇠 읽기의 「서비스&동작」이 읽기로 잰 짝(``READ_CALLS``)인가."""
+    keys = spec.get("keys")
+    for part in (spec, *([keys] if keys else [])):
+        call = f"{part['service']}&{part['action']}"
+        if call not in READ_CALLS:
+            raise BadLedger(f"원장 {name} 의 {call} 은 읽기로 잰 호출이 아니다 — 원장은 읽기만 보낸다. 그 화면 파일에서 조회로 쓰인 것을 "
+                            f"재고 mes_ledger.READ_CALLS 에 더한다")
+
+
+def _check_conditions(name: str, spec: dict) -> None:
+    """조건 묶음 — ``months`` · ``each`` · ``pairs`` 의 꼴과, 한 조건은 그 셋 가운데 한쪽에만."""
+    months = spec.get("months", {})
+    if months and (spec["kind"] != "snapshot" or any(not isinstance(v, list) or not v or not all(type(o) is int for o in v)
+                                                     for v in months.values())):
+        raise BadLedger(f"원장 {name} 의 months 는 snapshot 원장에만 들고, 값은 받는 날의 달에서 옮길 달 수 목록([0, 1, …])이다")
+    pairs = spec.get("pairs")
+    if pairs is not None and (not isinstance(pairs, list) or not pairs or not all(isinstance(p, dict) and p for p in pairs)):
+        raise BadLedger(f"원장 {name} 의 pairs 는 조건 묶음({{이름 = 값, …}})의 목록이다")
+    if set(months) & (set(spec.get("each", {})) | {k for p in pairs or [] for k in p}):
+        raise BadLedger(f"원장 {name} 의 조건이 months 와 each · pairs 에 함께 들었다 — 한쪽에만 둔다")
+    for each in (spec.get("each", {}), (spec.get("keys") or {}).get("each", {})):
+        if any(not isinstance(v, list) for v in each.values()):
+            raise BadLedger(f"원장 {name} 의 each 값은 값 목록([…])이다")
+    if pairs and len({frozenset(p) for p in pairs}) > 1:
+        raise BadLedger(f"원장 {name} 의 pairs 묶음마다 조건 이름이 같아야 한다 — 다르면 묶음마다 열이 달라 받다가 멈춘다")
+    if pairs and set(spec.get("each", {})) & {k for p in pairs for k in p}:
+        raise BadLedger(f"원장 {name} 의 조건이 each 와 pairs 에 함께 들었다 — 한쪽에만 둔다")
+
+
+def _check_dates(name: str, spec: dict) -> None:
+    """dated 원장의 날짜 칸 · 근무일 경계 시각 · chunk."""
+    dates = spec.get("dates", {})
+    if not dates.get("from") or not dates.get("to"):
+        raise BadLedger(f"원장 {name} 은 dated 인데 dates.from · to 가 없다")
+    rollover = dates.get("rollover_hour")
+    if rollover is not None and (not dates.get("column") or type(rollover) is not int or not 0 <= rollover <= 23):
+        raise BadLedger(f"원장 {name} 의 dates.rollover_hour 는 날 열(dates.column)이 있고 0 ~ 23 의 정수여야 한다")
+    day_ledger.check_chunk(name, spec, MAX_CHUNK)
+    keys = spec.get("keys")
+    if keys and keys.get("day") and spec.get("chunk", 1) != 1:
+        raise BadLedger(f"원장 {name} 은 열쇠를 날마다 읽어(keys.day) chunk = 1 이어야 한다")
 
 
 def to_fetch(spec: dict, first: str, last: str, today: str, have: set) -> list[str]:
@@ -152,11 +176,6 @@ def work_day_of(value: str, rollover: int | None) -> str:
     return day
 
 
-def _day_as(day: str, spec: dict) -> str:
-    """``YYYYMMDD`` → 화면이 날짜 칸에 넣는 꼴."""
-    return datetime.datetime.strptime(day, "%Y%m%d").strftime(DAY_FORMATS[spec.get("dates", {}).get("format", "yyyymmdd")])
-
-
 def _table(read, service: str, action: str, params: dict, dataset: str) -> dict:
     """읽기 하나의 표 — 답에 그 표가 없으면 ``BadLedger``(화면 서비스가 바뀌었다)."""
     got = read(f"{service}&{action}=1", params)
@@ -167,28 +186,27 @@ def _table(read, service: str, action: str, params: dict, dataset: str) -> dict:
 
 
 def keys_of(read, spec: dict, day: str | None) -> list[str]:
-    """열쇠 읽기(``[keys]``)가 낸 열쇠 — ``keys.each`` 의 묶음마다 보내 모은다(차례대로 · 겹침 없이). 그 날을 넣는 칸(``keys.day``)이 있으면 ``day``."""
+    """열쇠 읽기(``[keys]``)가 낸 열쇠 — ``keys.each`` 의 묶음마다 보내 모은다(차례대로 · 겹침 없이). 그 날을 넣는 칸(``keys.day``)이 있으면 ``day``.
+    ``keys.first`` 면 첫 열쇠 하나만(화면이 목록의 첫 값만 고르는 곳)."""
     k = spec["keys"]
     out: dict[str, None] = {}
     for combo in combos(k.get("each", {})):
-        params = {**k.get("params", {}), **combo, **({k["day"]: _day_as(day, spec)} if k.get("day") and day else {})}
+        params = {**k.get("params", {}), **combo, **({k["day"]: day_ledger.day_as(day, spec)} if k.get("day") and day else {})}
         for row in _table(read, k["service"], k["action"], params, k["dataset"])["rows"]:
             key = str(row.get(k["column"]) or "").strip()
             if key not in EMPTY_KEYS:
                 out[key] = None
-    return list(out)
+    return list(out)[:1] if k.get("first") else list(out)
 
 
 def pull(read, spec: dict, first: str, last: str) -> dict:
     """원장 하나의 ``first`` ~ ``last`` — ``{"columns", "types", "rows", "stray", "calls"}`` 이고 rows 의 줄마다 ``_day`` 가 든다. ``read(서비스,
     조건)`` 은 ``parse_answer`` 꼴을 내는 읽기다. 조건은 정의의 ``params`` 위에 ``each`` · ``months``(``each_of``)의 묶음 · 열쇠 · 날짜 칸이 선다. 그 조건이 줄에
-    없는 열이면 그 값을 열로 더해 든다. 날은 snapshot 이 ``first``(받은 날), dated 는 날 열의 값 — 기간 밖 · 날로 안 읽히는 줄은 ``stray`` 다.
-    묶음끼리 열이 다르면 ``BadLedger``."""
+    없는 열이면 그 값을 열로 더해 든다. 날은 snapshot 이 ``first``(받은 날), dated 는 날 열의 값(날 열이 없으면 요청한 날 — ``load`` 가 chunk = 1
+    로 묶어 하루씩 온다) — 기간 밖 · 날로 안 읽히는 줄은 ``stray`` 다. 묶음끼리 열이 다르면 ``BadLedger``."""
     dated = spec["kind"] == "dated"
     column, rollover = (spec.get("dates", {}).get(k) for k in ("column", "rollover_hour"))
-    if dated and not column and first != last:
-        raise BadLedger(f"날 열이 없는 원장은 하루씩 받는다({spec['service']} · {first}~{last})")
-    window = {spec["dates"]["from"]: _day_as(first, spec), spec["dates"]["to"]: _day_as(last, spec)} if dated else {}
+    window = {spec["dates"]["from"]: day_ledger.day_as(first, spec), spec["dates"]["to"]: day_ledger.day_as(last, spec)} if dated else {}
     keys = keys_of(read, spec, first if dated else None) if spec.get("keys") else [None]
     cols, types, rows, stray, calls = None, None, [], [], 0
     for key, combo in itertools.product(keys, combos(each_of(spec, first), spec.get("pairs"))):
@@ -200,11 +218,8 @@ def pull(read, spec: dict, first: str, last: str) -> dict:
             cols, types = table["columns"] + extra, table["types"] + ["string"] * len(extra)
         elif table["columns"] + extra != cols:
             raise BadLedger(f"원장 {spec['service']} 의 묶음 {combo} 이 다른 열을 냈다 — 원장 정의의 each 를 다시 잰다")
-        for row in table["rows"]:
-            row = {**row, **{c: combo[c] for c in extra}}
-            day = (work_day_of(row.get(column, ""), rollover) if column else first) if dated else first
-            if day and first <= day <= last:
-                rows.append({**row, "_day": day})
-            else:
-                stray.append(row)
+        seated, off = day_ledger.seat(({**row, **{c: combo[c] for c in extra}} for row in table["rows"]),
+                                      lambda row: work_day_of(row.get(column, ""), rollover) if dated and column else first, first, last)
+        rows.extend(seated)
+        stray.extend(off)
     return {"columns": cols or [], "types": types or [], "rows": rows, "stray": stray, "calls": calls}
