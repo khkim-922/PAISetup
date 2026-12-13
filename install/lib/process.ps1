@@ -29,6 +29,65 @@ $ProxyRunName  = 'PGPTProxy'          # HKCU\...\Run 의 등록 이름 (남은 �
 $ProxyTaskName = 'PGPTProxy-Watchdog' # 작업 스케줄러의 프록시 감시 작업 이름
 $ProxyDirName  = 'PGPT-Proxy'         # %LOCALAPPDATA% 아래 실행 폴더 이름
 
+# ── 엔진의 Job — 설치 몸통이 띄운 자손 전부를 한 이름으로 묶는다 ─────────────────────────────
+# 부모 PID 를 따라가는 나무는 중간 고리가 먼저 죽으면 그 아래를 놓친다 — Git Bash 의 훅이 띄운 git · bash 가 부모를 잃은 채 끈 설치의
+#   출력 통로를 쥐고 남으면, 그 설치를 부른 자동 실행이 끝을 못 낸다. Windows 는 Job 에 든 프로세스가 띄운 자식을 같은
+#   Job 에 넣으므로, 몸통이 처음에 제 자신을 이름 있는 Job(`Get-EngineJobName`)에 넣어 두면 끄는 쪽이 그 이름으로 자손 전부를 센다.
+# 둘 다 지면 빈 값이다 — 정책이 `Add-Type` 을 막거나 Job 을 못 지은 PC 는 예전처럼 부모 PID 의 나무만 끈다.
+# 엔진 하나의 Job 이름 — 넣는 쪽과 세는 쪽이 이 한 자리를 쓴다
+function Get-EngineJobName([int]$EnginePid) { "Local\PAISetup-Engine-Job-$EnginePid" }
+function Import-EngineJobType {
+  if ('PAISetup.EngineJob' -as [type]) { return $true }
+  try {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace PAISetup {
+  public static class EngineJob {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr attr, string name);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr OpenJobObject(uint access, bool inherit, string name);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr proc);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool QueryInformationJobObject(IntPtr job, int cls, IntPtr info, int len, IntPtr ret);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    // 제 프로세스를 새 이름 있는 Job 에 넣고 그 손잡이를 낸다(쥔 동안 이름이 산다). 못 하면 0
+    public static IntPtr Enter(string name) {
+      IntPtr j = CreateJobObject(IntPtr.Zero, name);
+      if (j == IntPtr.Zero) return IntPtr.Zero;
+      if (!AssignProcessToJobObject(j, GetCurrentProcess())) { CloseHandle(j); return IntPtr.Zero; }
+      return j;
+    }
+    // 그 이름의 Job 에 든 PID 들 — Job 이 없으면 null (JOB_OBJECT_QUERY = 4 · JobObjectBasicProcessIdList = 3)
+    public static int[] Members(string name) {
+      IntPtr j = OpenJobObject(4, false, name);
+      if (j == IntPtr.Zero) return null;
+      int cap = 4096; IntPtr buf = Marshal.AllocHGlobal(8 + cap * IntPtr.Size);
+      try {
+        Marshal.WriteInt32(buf, 0, cap);
+        if (!QueryInformationJobObject(j, 3, buf, 8 + cap * IntPtr.Size, IntPtr.Zero)) return null;
+        int n = Marshal.ReadInt32(buf, 4); int[] r = new int[n];
+        for (int i = 0; i < n; i++) r[i] = (int)Marshal.ReadIntPtr(buf, 8 + i * IntPtr.Size);
+        return r;
+      } finally { Marshal.FreeHGlobal(buf); CloseHandle(j); }
+    }
+  }
+}
+'@ -ErrorAction Stop
+    return $true
+  } catch { return $false }
+}
+# 설치 몸통이 빗장을 잡은 뒤 한 번 부른다 — 손잡이를 `$script:EngineJob` 에 쥐어 몸통이 끝날 때까지 이름을 살린다.
+function Enter-EngineJob {
+  if (-not (Import-EngineJobType)) { return }
+  try { $script:EngineJob = [PAISetup.EngineJob]::Enter((Get-EngineJobName $PID)) } catch { }
+}
+# 그 엔진의 Job 에 든 PID — Job 이 없거나(옛 판 · 배포 · Job 을 못 지은 PC) 못 읽으면 빈 목록
+function Get-EngineJobMembers([int]$EnginePid) {
+  if (-not (Import-EngineJobType)) { return @() }
+  try { $m = [PAISetup.EngineJob]::Members((Get-EngineJobName $EnginePid)); if ($m) { return @($m) } } catch { }
+  return @()
+}
+
 # 겹친 엔진 하나를 나무째 끈다 — 사람이 겹침 물음에 「끝내고 새로 시작」을 골랐을 때만 부른다. 받는 것: Win32_Process 하나.
 # 내는 것: @{ Ended = 끝난 것들의 한 줄; Left = 못 끝낸 것들의 한 줄 } — 둘 다 끄는 명령의 답이 아니라 **다시 잰** 답이다. 뿌리만 끄면
 #   그 손자(배포)가 살아남아 파일을 쥔 채 다음 설치를 깬다.
@@ -58,19 +117,49 @@ function Stop-HolderTree($Holder) {
       if (-not $kids.ContainsKey($pp)) { $kids[$pp] = New-Object System.Collections.ArrayList }
       [void]$kids[$pp].Add($x)
     }
+    # 사람의 것 — 로컬 프록시는 설치가 띄웠어도 그 PC 의 Claude 세션이 기대어 돈다(같이 끄면 세션이 다 끊긴다 · 새 판이 낡은 것만 갈아
+    #   띄운다). 창을 든 것은 설치가 띄운 브라우저(gh 로그인) · VS Code · 데스크탑 앱이다. 둘 다 넣지도 그 밑으로 내려가지도 않는다
+    $spare = {
+      param($c)
+      if ($ProxyDirName -and [string]$c.CommandLine -like "*\$ProxyDirName\*") { return $true }
+      $win = $null
+      try { $win = Get-Process -Id ([int]$c.ProcessId) -ErrorAction Stop; return ($win.MainWindowHandle -ne [IntPtr]::Zero) }
+      catch { return $false } finally { if ($win) { $win.Dispose() } }
+    }
+    $spared = New-Object System.Collections.ArrayList
     for ($i = 0; $i -lt $nodes.Count; $i++) {
       $n = $nodes[$i]
       if (-not $kids.ContainsKey([int]$n.ProcessId)) { continue }
       foreach ($c in $kids[[int]$n.ProcessId]) {
         $seen = @($nodes | Where-Object { [int]$_.ProcessId -eq [int]$c.ProcessId }).Count
         if ([int]$c.ProcessId -eq [int]$n.ProcessId -or $c.CreationDate -lt $n.CreationDate -or $seen) { continue }
-        # 로컬 프록시는 설치가 띄웠어도 그 PC 의 Claude 세션이 기대어 돈다 — 같이 끄면 세션이 다 끊긴다. 새 판이 낡은 것만 갈아 띄운다
-        if ($ProxyDirName -and [string]$c.CommandLine -like "*\$ProxyDirName\*") { continue }
-        # 창을 든 자손은 사람의 것이다 — 설치가 띄운 브라우저(gh 로그인) · VS Code · 데스크탑 앱을 같이 닫지 않게, 넣지도 그 밑으로 내려가지도 않는다
-        $win = $null
-        try { $win = Get-Process -Id ([int]$c.ProcessId) -ErrorAction Stop; if ($win.MainWindowHandle -ne [IntPtr]::Zero) { continue } }
-        catch { } finally { if ($win) { $win.Dispose() } }
+        if (& $spare $c) { [void]$spared.Add($c); continue }
         [void]$nodes.Add($c)
+      }
+    }
+    # 부모를 잃은 자손 — 그 엔진의 Job 에 든 것 가운데 위 나무에 안 걸린 것을 더한다(`Enter-EngineJob`). 사람의 것과 그 밑(부모 PID 로
+    #   이어지는 늦게 선 자손)은 Job 에 들었어도 뺀다 — VS Code 의 도우미 프로세스는 창이 없다. 사람의 것의 뿌리는 나무에서 만난 것과
+    #   Job 에서 만난 것 둘 다다 — 띄운 손(`code.cmd`)이 끝나 부모를 잃은 VS Code 는 Job 에서만 만난다.
+    $members = @(Get-EngineJobMembers $rootId)
+    if ($members.Count) {
+      $byId = @{}; foreach ($x in $all) { $byId[[int]$x.ProcessId] = $x }
+      $have = @{}; foreach ($n in $nodes) { $have[[int]$n.ProcessId] = $true }
+      $orphans = @(foreach ($m in $members) {
+        $c = $byId[[int]$m]
+        if ($c -and -not $have.ContainsKey([int]$m) -and $c.CreationDate -ge $Holder.CreationDate) { $c }
+      })
+      foreach ($c in $orphans) { if (-not $spared.Contains($c) -and (& $spare $c)) { [void]$spared.Add($c) } }
+      for ($i = 0; $i -lt $spared.Count; $i++) {
+        $s = $spared[$i]
+        if (-not $kids.ContainsKey([int]$s.ProcessId)) { continue }
+        foreach ($c in $kids[[int]$s.ProcessId]) {
+          if ($c.CreationDate -ge $s.CreationDate -and -not $spared.Contains($c)) { [void]$spared.Add($c) }
+        }
+      }
+      $keep = @{}; foreach ($s in $spared) { $keep[[int]$s.ProcessId] = $true }
+      foreach ($c in $orphans) {
+        if ($keep.ContainsKey([int]$c.ProcessId) -or $have.ContainsKey([int]$c.ProcessId)) { continue }
+        [void]$nodes.Add($c); $have[[int]$c.ProcessId] = $true
       }
     }
   }
