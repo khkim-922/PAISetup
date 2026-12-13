@@ -120,10 +120,22 @@ jobs:
         run: tzutil /s "Korea Standard Time"
 
       # ⚠ **사람이 친 값을 본문에 끼워 넣지 않는다** — 환경변수로 건넨다(까닭은 `release.yml` 의 같은 곁말).
+      # 증거 자리 — 빨갛거나 못 잰 걸음의 출력 전부와 검사가 남긴 제 증거가 든다. 러너가 끝나면 사라지니 아래 걸음이 산출물로 올린다
       - name: 밤 판
         env:
           ONLY: ${{ inputs.only }}
+          NIGHTLY_EVIDENCE: ${{ runner.temp }}/nightly-evidence
         run: |
           set -- "$PWD/$DIST_DIR/install.ps1"
           [ -z "$ONLY" ] || set -- --only "$ONLY" "$@"
           sh "$SRC_DIR/scripts/nightly-checks.sh" "$@"
+
+      # 판을 다시 안 돌리고 원인을 보게 한다 — 증거가 없는 판(다 맞다)은 올릴 것이 없다
+      - name: 증거를 올린다
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-evidence
+          path: ${{ runner.temp }}/nightly-evidence
+          if-no-files-found: ignore
+          retention-days: 7
