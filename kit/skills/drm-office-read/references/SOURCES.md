@@ -6,15 +6,14 @@
 
 | 어디 | 어떻게 따라가나 | 무엇이 같은가 |
 |---|---|---|
-| atelier `app/ps/xlsx_text.ps1` · `app/ps/pptx_text.ps1` · `app/ps/word_pkg.ps1` | **띄우기 · 지키기 · 끝내기는 한 벌 · 글자 뽑기만 갈랐다** — 앱을 띄우고 · 멈춤을 지키고 · 끝내는 조각과 Flat OPC 되감기 · 엑셀 마지막 칸은 진본이 claude-config `seeds/office/` 이고 양쪽이 곁말 든 사본으로 받는다(`borrowed_check` 가 낡음을 잰다 · 아뜰리에는 받는 날까지 제 손 사본을 든다). 글자 뽑기는 평문 길과 같은 글자를 내야 하는 제 계약 · 골든이 있어 이 스킬을 안 부른다. 결함의 종류는 같으니 고친 결함을 저쪽에서도 찾아본다 | 앱 띄우기 · 시한 · 덱은 객체 모델에서 뽑기 · 워드 `WordOpenXML` 되감기 · 엑셀 칸 서식을 XML 스프레드시트 한 번으로 받기(아래 절). 다른 것 — 이쪽의 워드 · 엑셀 글은 벗긴 평문 파일에서 짓는다(워드는 그 패키지의 pandoc 글 · 엑셀은 openpyxl 위의 서식 되살리기) |
+| atelier `app/ps/xlsx_text.ps1` · `app/ps/pptx_text.ps1` · `app/ps/word_pkg.ps1` · `app/xlsx_com.py` · `app/doctext.py` | **두 쪽이 같은 결과를 내야 하는 손은 한 벌 · 글의 꼴만 갈랐다** — 진본은 claude-config `seeds/office/` 이고 양쪽이 곁말 든 사본으로 받는다(`borrowed_check` 가 낡음을 잰다). 무엇이 씨앗이고 무엇이 각자의 몫인가는 결정 0357 의 기준이 가른다 — 띄우기 · 지키기 · 끝내기 · 클립보드 · 칸 격자 · 덱 표 칸 · 엑셀 서식 풀기와 서식 엔진은 씨앗, 글의 꼴(합친 칸 표지 · 자료 범위의 시작점 · 워드 글의 엔진)은 각자다. 씨앗에 아직 안 오른 손은 두 벌이라, 고친 결함을 저쪽에서도 찾아본다 | 앱 띄우기 · 시한 · 덱은 객체 모델에서 뽑기 · 워드 `WordOpenXML` 되감기 · 엑셀 칸 서식을 XML 스프레드시트 한 번으로 받기(아래 절). 다른 것 — 이쪽의 워드 · 엑셀 글은 벗긴 평문 파일에서 짓는다(워드는 그 패키지의 pandoc 글 · 엑셀은 openpyxl 위의 서식 되살리기) |
 | 동료 `sejuone-cloud/pgpt-one-click-connect` `app/optional-skills/office-com-read` | **일부러 갈랐다** — 이 스킬에서 갈라져 나가 각자 넓어진다. 빌릴 때는 규격만(아래 절) | 읽기 · 그림 꺼내기 · 세션 규칙 |
 
 ## 빌린 자리 — 엑셀 값 한 번에 받기 · 묶음 재귀 · 오류 칸 이름
 
 - **어디서** — mail-secretary `secretary/office_read.ps1` 의 `Format-Cell`(9f9cf9b) · 동료 `office-com-read/scripts/read-office.ps1` 의
   `Write-PPTShape` 와 오류 칸 표(2ef0ddb3f65c)
-- **어떻게 따라가나** — 손으로 따라간다. 좌표는 그 몫을 받은 함수 머리에 있다 — 칸 서식 갈래 `format_kind` 와 칸 글 `cell_text`
-  (`plain_text.py`) · 오류 칸 표 `$XL_ERROR_TEXT` 를 쓰는 값 격자의 JSON 고리 `ConvertTo-JsonRows` · 묶음 펴기 `Get-PptLeafShapes`(`read-ppt.ps1`)
+- **어떻게 따라가나** — 손으로 따라간다. 좌표는 그 몫을 받은 함수 머리에 있다 — 칸 글은 이제 씨앗 서식 엔진(`xl_shown.py`)이 짓는다 · 오류 칸 표 `$XL_ERROR_TEXT` 를 쓰는 값 격자의 JSON 고리 `ConvertTo-JsonRows` · 묶음 펴기 `Get-PptLeafShapes`(`read-ppt.ps1`)
 
 | 짝 | 무엇 | 여기서 |
 |---|---|---|
@@ -29,9 +28,8 @@
 - **어디서** — atelier `app/ps/xlsx_text.ps1` 머리말(「값은 한 번에, 서식도 한 번에」 · 「서식은 어디서」 · 「엑셀 COM 함정」)과
   `app/xlsx_com.py` 의 `_XMLSS_NAMED` · `_fmt_of` · `_formats`(0326d29e). 읽은 범위는 그 셋까지다 — 그 앱의 날짜 판정 · 화면 글자 역산
   (`doctext._shown`)은 안 읽었다
-- **어떻게 따라가나** — 규격만 빌리고 코드는 안 부른다(**일부러 갈랐다** — 저쪽은 평문 길과 같은 글자를 내야 하고 이쪽은 판단의 재료다).
-  손잡이는 벗기기의 `Get-PlainBlock`(`strip.ps1` — 창마다 덩이 한 번)과 짓는 손의 `read_sheet_xml`(`plain_build.py`), 이름 표는 곁의 값 파일
-  `xl_formats.json`(짓는 손이 읽는다)
+- **어떻게 따라가나** — 풀기와 이름 표는 이제 씨앗 `seeds/office/xl_xmlss.py` 한 벌이다(풀기는 이쪽 판 · 이름 표는 저쪽 판을 합쳤다 — 결정 0357).
+  손잡이는 벗기기의 `Get-PlainBlock`(`strip.ps1` — 창마다 덩이 한 번)과 그 씨앗의 곁말 든 사본(`scripts/xl_xmlss.py`)이다
 
 | 짝 | 무엇 | 여기서 |
 |---|---|---|

@@ -131,7 +131,7 @@ def cmd_make(args, door: doors.Door) -> None:
     src = make_source(args, door)
     files = source.attachments(args.attach)
     door.heads()   # 갈래를 먼저 잰다 — 아래 줄이 고른 모델을 찍는다
-    design, sub, page = pick_design(args.design, src, door)
+    design, page = pick_design(args.design, src, door)
     mode, how = resolve.page_mode(args.mode, page, advised=not args.design)
     dial = resolve.dial_word(args.dial, door.dial_words()) if args.dial else ""
     extra = args.extra.strip()
@@ -139,7 +139,7 @@ def cmd_make(args, door: doors.Door) -> None:
           + (f" · 다이얼 {dial}" if dial else "") + (" · 이모지 끔" if args.no_emoji else "")
           + (f" · 그림 {len(src.images)} 장({', '.join(src.images)})" if src.images else "")
           + (f" · 첨부 {len(files)} 개" if files else "") + (f" · 요청 「{extra}」" if extra else ""), flush=True)
-    landed = door.render(src.text, design, mode, sub=sub, extra=extra, emoji=not args.no_emoji,
+    landed = door.render(src.text, design, mode, extra=extra, emoji=not args.no_emoji,
                          redress=src.redress, dial=dial, files=files)
     doc, version = landed.doc, landed.version
     print("3/3 자체 점검", flush=True)
@@ -163,17 +163,17 @@ def make_source(args, door: doors.Door) -> source.Source:
     return source.html_source(door.page(args.from_doc, version).decode("utf-8"))
 
 
-def pick_design(word: str, src: source.Source, door: doors.Door) -> tuple[str, str, str]:
-    """(디자인, 서브, 지면) — 짚은 slug 는 목록에 대어 세우고(서브 · 지면 없음), 안 짚었으면 추천을 받아 고른다."""
+def pick_design(word: str, src: source.Source, door: doors.Door) -> tuple[str, str]:
+    """(디자인, 지면) — 짚은 slug 는 목록에 대어 세우고(지면 없음), 안 짚었으면 추천을 받아 고른다."""
     designs = door.designs()
     if word:
         design = resolve.design_slug(word, designs)
         print(f"1/3 디자인 — {design}(짚었다) · {door.base} · {door.provider} · {door.model}", flush=True)
-        return design, "", ""
+        return design, ""
     print(f"1/3 추천 — {door.base} · {door.provider} · {door.model}", flush=True)
-    design, sub, page = resolve.advice_pick(door.advise(src.advise_on), designs)
-    print(f"   디자인 {design}" + (f" · 서브 {sub}" if sub else ""), flush=True)
-    return design, sub, page
+    design, page = resolve.advice_pick(door.advise(src.advise_on), designs)
+    print(f"   디자인 {design}", flush=True)
+    return design, page
 
 
 def keep_version(door: doors.Door, doc: str, version: int) -> tuple[pathlib.Path, bytes]:

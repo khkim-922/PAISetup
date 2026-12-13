@@ -55,7 +55,7 @@ $ErrorActionPreference = 'Stop'
 $Warned = New-Object System.Collections.Generic.List[string]
 function Write-Warning([string]$Message) { $Warned.Add($Message); Microsoft.PowerShell.Utility\Write-Warning $Message }
 Add-Type -AssemblyName System.Drawing
-Initialize-Clipboard      # 클립보드 형은 바탕(office-base.ps1)이 든다
+Initialize-ClipboardType  # 클립보드 형은 바탕(office-base.ps1)이 싣는 씨앗 사본(office-clipboard.ps1)이 든다
 
 $PICTURE_KINDS = @('Chart', 'Picture')   # 엑셀에서 「그림만」이 뜨는 갈래
 # 엑셀 뜰 것의 갈래 → 딱지의 낱말

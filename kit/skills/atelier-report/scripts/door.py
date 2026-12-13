@@ -185,13 +185,13 @@ class Door:
                        "심긴 키가 살아 있는지 · 서버의 ATELIER_SITES 에 그 갈래의 담장이 열렸는지 본다")
         return advice.get("reply") or ""
 
-    def render(self, source: str, design: str, mode: str, *, sub: str = "", extra: str = "", emoji: bool = True,
+    def render(self, source: str, design: str, mode: str, *, extra: str = "", emoji: bool = True,
                redress: bool = False, dial: str = "", files: list | None = None) -> Landed:
         """`POST /api/render` — 새 문서의 첫 판을 짓고 그 착지를 낸다.
 
         문서 대신 말이 오면(되물음 · 끊김) 그 말을 든 `Stop`(서버), 드라이런으로 서면 `Stop`(설정). ``dial`` 이 빈 글자면 칸을
         안 실어 서버가 모드 기본값을 세운다."""
-        body = {"source": source, "design": design, "mode": mode, "sub_design": sub, "extra": extra,
+        body = {"source": source, "design": design, "mode": mode, "extra": extra,
                 "files": files or [], "emoji": emoji, "redress": redress}
         if dial:
             body["transform_dial"] = dial

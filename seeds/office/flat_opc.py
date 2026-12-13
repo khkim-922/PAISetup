@@ -2,8 +2,8 @@
 판단이 없는 규격 변환이라 산출이 입력에만 달린다. 앱 설정을 안 읽는다.
 
 ⚠ **진본은 claude-config `seeds/office/flat_opc.py` 한 자리다** — 되감기의 규격과 난간은 거기서 자란다. 받는 쪽은 둘이다: 스킬
-  drm-office-read `scripts/flat_opc.py`(같은 저장소의 빌린 사본 — 짓는 손 `plain_build.py` 가 싣는다) · 아뜰리에 `app/office_com.py`(난 자리 —
-  받기 전에는 제 손 사본을 든다). 둘 다 `borrowed_check` 가 낡음을 잰다. 실패는 이 파일의 예외 하나(`FlatOpcFailed`)로만 나가고,
+  drm-office-read `scripts/flat_opc.py`(같은 저장소의 빌린 사본 — 짓는 손 `plain_build.py` 가 싣는다) · 아뜰리에 `app/flat_opc.py`(곁말 든 사본 —
+  `app/office_com.py` 가 싣는다). 둘 다 `borrowed_check` 가 낡음을 잰다. 실패는 이 파일의 예외 하나(`FlatOpcFailed`)로만 나가고,
   받는 쪽이 제 낱말로 싼다(`BuildFailed` · `ComFailed`) — 여기서 앱 모듈을 import 하면 한 벌이 두 자리에서 못 선다.
 
 무는 검사 — claude-config `_check/skills/drm-office-read/check_strip.py` 「워드 되감기」(스킬 사본을 싣는다 · 워드가 실제로

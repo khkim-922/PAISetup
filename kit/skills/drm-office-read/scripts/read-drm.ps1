@@ -877,7 +877,7 @@ function Read-OneFile {
     <# 파일 하나를 읽는 걸음을 엮는다 — 머리 바이트 · 감겼나 → (판독이면 쪽 그림 자리) → 갈래와 꼴에 맞는 읽기 손 → 머리 줄 → (판독이면 쪽
        그림 자리 줄) → 내려놓기 → 글 내기(놓인 파일을 댄다).
        못 읽으면 실패 줄 하나(실패의 갈래 — Get-OpenFailure — 에 맞는 다음 걸음을 붙인다). 세 앱 모두 멈춤 지킴(Invoke-WithStallGuard —
-       -AppPid 는 이 판이 띄운 그 앱 · 0 이면 안 지킨다)이 감싼다: 앱은 못 여는 파일에서 오류 없이 몇 분을 서 있다. 셈은 -Tally 에, 내려놓은 파일은 -Laid 에,
+       -AppPid 는 이 판이 띄운 그 앱 · 0 이면 그 판에 새로 뜬 PDF 엔진만 지킨다)이 감싼다: 앱은 못 여는 파일에서 오류 없이 몇 분을 서 있다. 셈은 -Tally 에, 내려놓은 파일은 -Laid 에,
        이 부름의 글 파일은 -CallText 에 둔다. 머리 바이트 · 감겼나는 실패 줄의 딱지로도 쓰여 읽기의 try 밖이다 #>
     param($App, [string]$AppName, [string]$File, $Picks, [string]$Mode, $Shape, [string]$Stem, [string]$SideStem, $Keep, [hashtable]$KeptPrint,
           [string]$OutDir, [int]$Preview, $Tally, $Laid, [hashtable]$CallText, [int]$AppPid = 0, [IntPtr]$Job = [IntPtr]::Zero)

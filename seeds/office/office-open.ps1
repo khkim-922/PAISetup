@@ -50,15 +50,60 @@ function Assert-WordDocument($Document) {
 }
 
 function Open-ReadOnlyWord {
-    <# 워드 문서(PDF 포함)를 읽기 전용으로 연다 — 경로 · ConfirmConversions=$false · ReadOnly=$true, -OffRecent 면 AddToRecentFiles=$false
-       까지. 워드가 문서로 못 열고 글자 파일로 주워 담았으면(Assert-WordDocument) 제가 연 그것을 닫고 「못 열었다」 표지로 던진다 —
-       워드를 읽기로 여는 길(읽을 글 · 구조 한 장 · 벗기기 · 쪽 그림)이 다 여기를 지난다. 워드 문서 #>
-    param($App, [string]$LiteralPath, [bool]$OffRecent = $false)
-    $open = if ($OffRecent) { { $App.Documents.Open($LiteralPath, $false, $true, $false) } } else { { $App.Documents.Open($LiteralPath, $false, $true) } }
+    <# 워드 문서(PDF 포함)를 읽기 전용으로 연다 — 경로 · ConfirmConversions=$false · ReadOnly=$true · 빈 암호 넷(문서 · 서식 · 쓰기 둘) ·
+       Revert=$false, -OffRecent 면 AddToRecentFiles=$false, -Hidden 이면 Visible=$false 까지. 워드가 문서로 못 열고 글자 파일로 주워
+       담았으면(Assert-WordDocument) 제가 연 그것을 닫고 「못 열었다」 표지로 던진다 — 워드를 읽기로 여는 길이 다 여기를 지난다. 워드 문서.
+       ⚠ 빈 암호를 준다 — 암호 걸린 문서가 숨은 워드에 암호 창을 띄우지 않고 곧 지게 한다(안 주면 그 창이 입력을 기다려 멈춤 지킴이 끊을
+         때까지 매달린다)
+       ⚠ -Hidden 은 창이 안 드는 읽기만 준다 — 문서 창 없이 열려, 창 · 쪽 모양을 쓰는 손(쪽 그림)은 못 쓴다. 사람의 워드에 붙은 판에서 연
+         문서가 사람 눈앞에 안 선다
+       안 주는 자리 인자(AddToRecentFiles · Format · Encoding)는 [Type]::Missing 으로 비워 워드의 기본값을 탄다 #>
+    param($App, [string]$LiteralPath, [bool]$OffRecent = $false, [bool]$Hidden = $false)
+    $recent = if ($OffRecent) { $false } else { [Type]::Missing }
+    $open = { $App.Documents.Open($LiteralPath, $false, $true, $recent, '', '', $false, '', '', [Type]::Missing, [Type]::Missing, (-not $Hidden)) }
     $session = Open-ReadDocument -Kind 'Word' -Collection $App.Documents -Open $open
     try { Assert-WordDocument $session.Document }
     catch { Close-OwnedDocument $session; throw }
     return $session
+}
+
+# ── PDF 변환 안내창 — 워드가 PDF 를 처음 변환할 때 띄우는 안내창을 끄는 사용자 값($WORD_PDF_QUIET_NAME). 숨은 워드가 그 창에 갇히면 입력을
+# 기다리며 멈춘다. 값은 사람의 워드 동작도 바꾸므로 심을지는 부르는 쪽이 고른다 — 물어서 없으면 던지기(Assert-WordPdfQuiet) · 없을 때만
+# 심기(Initialize-WordPdfQuiet). 워드는 이 값을 시작할 때 읽어, 심기는 워드를 띄우기 전에 불러야 그 판에 듣는다 ─────
+
+function Get-WordOptionsKeys {
+    <# $OFFICE_USER_ROOT 아래 워드 사용자 옵션 키($WORD_OPTIONS_KEY)가 있는 판마다 그 키. 판 번호를 박지 않는 까닭 — 오피스가 판을 올리면
+       박은 자리는 조용히 아무 일도 안 한다. 조회(레지스트리) #>
+    foreach ($installed in @(Get-ChildItem -LiteralPath $OFFICE_USER_ROOT -ErrorAction SilentlyContinue)) {
+        $key = $WORD_OPTIONS_KEY -f $installed.PSChildName
+        if (Test-Path -LiteralPath $key) { $key }
+    }
+}
+
+function Assert-WordPdfQuiet {
+    <# 워드로 PDF 를 열기 전에 부른다 — 그 워드(-App)의 판에서 안내창 값이 1 이 아니면 $WORD_PDF_LOUD 로 던진다. 심지 않는다. 판을 못 물으면
+       $WORD_VERSION_FALLBACK 의 키를 본다. -Remedy 는 받는 쪽이 아는 고치는 길(그 값을 심는 설치 따위) 한 마디로, 말의 손 고침 앞에 선다.
+       조회(앱 · 레지스트리) #>
+    param($App, [string]$Remedy = '')
+    $version = $WORD_VERSION_FALLBACK
+    try { $version = [string]$App.Version } catch { }
+    $key = $WORD_OPTIONS_KEY -f $version
+    $value = $null
+    try { $value = (Get-ItemProperty -LiteralPath $key -Name $WORD_PDF_QUIET_NAME -ErrorAction Stop).$WORD_PDF_QUIET_NAME } catch { }
+    if ($value -ne 1) { throw ($WORD_PDF_LOUD -f $key, $Remedy) }
+}
+
+function Initialize-WordPdfQuiet {
+    <# 안내창 값이 없는 워드 판마다 1 을 심는다 — 이미 있는 값(사람이 0 으로 둔 것 포함)은 안 건드린다. 워드를 띄우기 전에 부른다. 내는
+       것: 심은 키들. 못 심은 판은 넘긴다 — 정책이 쓰기를 막는 PC 에서 던지면 PDF 아닌 읽기까지 진다(못 심으면 안내창에 갇혀 멈춤 지킴이
+       끊는다). 레지스트리를 고친다 #>
+    foreach ($key in @(Get-WordOptionsKeys)) {
+        if ($null -ne (Get-ItemProperty -LiteralPath $key -Name $WORD_PDF_QUIET_NAME -ErrorAction SilentlyContinue)) { continue }
+        try {
+            [void](New-ItemProperty -LiteralPath $key -Name $WORD_PDF_QUIET_NAME -Value 1 -PropertyType DWord -ErrorAction Stop)
+            $key
+        } catch { }
+    }
 }
 
 function Open-ReadOnlyBook {

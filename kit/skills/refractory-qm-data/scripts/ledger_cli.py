@@ -1,4 +1,5 @@
-"""날 원장의 고르기 · 보기 명령 — 품질관리(``qm.py``)와 MES(``mes.py``)가 같은 원장 꼴(``day_ledger``)을 같은 명령으로 고른다. 망에 닿지 않는다.
+"""날 원장 손 둘이 함께 쓰는 명령 몫 — 품질관리(``qm.py``)와 MES(형제 스킬 refractory-mes-data 의 ``mes.py``)가 같은 원장 꼴(``day_ledger``)을
+같은 명령으로 고르고 보며, 받기 명령의 같은 몫(표본 · 받은 뒤의 다음 말 · 날 인자)과 「이름=값」 인자 풀기도 같은 손으로 한다. 망에 닿지 않는다.
 
 부르는 꼴::
 
@@ -7,9 +8,11 @@
     book.status(ledger=None, traces=None)                            # 받아 둔 원장 · 날 · 줄 수(원장을 주면 열 · 원장 목록의 그 조각까지)
     book.catalog(out, catalog_file, title, here, traces)             # 원장 목록 한 장(traces — 원장 → 공정 추적 갈래)
     ep_command.table_file("x.md", columns, rows, title)              # 표 전부를 .json · .md 로(ep-login 이 내준다)
+    sample(fetch, name, kind, today) · fetched_next(…) · day_arg(…)  # 받기 명령의 같은 몫 — 받는 일 자체(fetch)는 손이 넘긴다
+    pairs(args.param, "--param")                                     # 「이름=값」 인자 → dict
 
 원장 하나는 표 하나이고 첫 열이 ``_day`` 다. 날 원장의 받기(어느 날을 받나)는 손마다 다르고(품질관리는 기간의 날 · MES 는 받은 날의 모습),
-고르기 · 보기는 같다 — 그 같은 몫이 여기 있다.
+고르기 · 보기는 같다 — 그 같은 몫과 받기의 같은 몫이 여기 있다.
 """
 
 from __future__ import annotations
@@ -206,7 +209,7 @@ def spans(days: list[str]) -> list[str]:
 
 
 def add_reading(sub, hand: str) -> None:
-    """고르기 · 보기 명령 셋(query · status · catalog)을 해석기에 단다 — 두 손이 같은 인자를 쓴다."""
+    """고르기 · 보기 명령 셋(query · status · catalog)과 표본 받기(sample)를 해석기에 단다 — 두 손이 같은 인자를 쓴다. sample 의 몸은 손마다 다르다."""
     p = sub.add_parser("query", help="원장에 SELECT 하나 — 서버에 안 간다. 표는 원장 이름이고 _day(YYYYMMDD) 열이 날이다")
     p.add_argument("sql")
     p.add_argument("--out", metavar="파일.json|파일.md", help="결과 전부를 파일로")

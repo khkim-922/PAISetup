@@ -1,4 +1,4 @@
-"""날 원장 — 화면 서비스로 받은 표를 이 PC 의 SQLite 한 파일에 날 단위로 쌓는다. 품질관리(``qm.sqlite``)와 MES(``mes.sqlite``)가 같은
+"""날 원장 — 화면 서비스로 받은 표를 이 PC 의 SQLite 한 파일에 날 단위로 쌓는다. 품질관리(``qm.sqlite``)와 MES(``mes.sqlite`` — 형제 스킬 refractory-mes-data)가 같은
 꼴로 쓴다. 망에 닿지 않는다.
 
 부르는 꼴::
@@ -38,7 +38,7 @@ from data_root import data_home  # noqa: E402
 import ledger_core  # noqa: E402
 from ledger_core import BadLedger, Busy, columns, named, quoted, read_only  # noqa: E402,F401 — 부르는 쪽이 day_ledger 에서 찾는 이름
 
-DATA_DIR = "refractory-mes"       # 데이터 뿌리 아래 이 스킬의 폴더 — 원장(``home``)과 MES 손의 보낸 쓰기 열쇠(``mes.sent_path``)가 쓴다. 뿌리가 없을 때의 자리는 둘이 다르다
+DATA_DIR = "refractory-mes"       # 데이터 뿌리 아래 두 손(품질관리 · MES)의 폴더 — 원장(``home``)과 MES 손의 보낸 쓰기 열쇠(``mes.sent_path``)가 쓴다. 이미 깔린 원장이 사는 이름이라 품질관리도 이 이름이다. 뿌리가 없을 때의 자리는 둘이 다르다
 
 DAYS = "_days"
 MAX_READS = 31            # 받기 한 판이 --long 없이 보내는 읽기 수의 끝 — 하루씩 받는 원장의 한 달. 운영 서버(MES · 품질관리)를 여럿이 함께 쓴다
@@ -48,7 +48,7 @@ NUMERIC = ("int", "float", "bigdecimal", "decimal")   # XPlatform 열 꼴 가운
 
 
 def home() -> pathlib.Path:
-    """이 스킬의 PC 자리 — 데이터 뿌리(``PAISETUP_DATA_ROOT`` — 사내 PC 는 D 드라이브)의 ``refractory-mes``, 뿌리가 없으면
+    """원장의 PC 자리(품질관리 · MES 가 함께 쓴다) — 데이터 뿌리(``PAISETUP_DATA_ROOT`` — 사내 PC 는 D 드라이브)의 ``refractory-mes``, 뿌리가 없으면
     ``%LOCALAPPDATA%\\refractory-mes``."""
     return data_home(DATA_DIR, pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home()) / DATA_DIR)
 

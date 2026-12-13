@@ -84,7 +84,8 @@ function Format-PptChartRows {
 
 function Add-PptSlidesText {
     <# 받은 장들(Get-PptSlideContent)을 글로 짓는다 — 자리 꼬리표 설명 한 줄 뒤 장마다 「### 장 N」, 항목마다 [위 · 왼] 꼬리표를 앞세운
-       글 줄 · 표 줄 · 차트 줄, 끝에 노트 줄. 값을 못 꺼낸 차트(ChartNoValues)는 줄을 안 세운다(글 밖에 센다). 말 #>
+       글 줄 · 표 줄(칸이 다 빈 행은 버린다 · 끝까지 못 읽은 표는 진 자리 한 줄) · 차트 줄, 끝에 노트 줄. 값을 못 꺼낸 차트(ChartNoValues)는
+       줄을 안 세운다(글 밖에 센다). 말 #>
     param([System.Text.StringBuilder]$Out, $Slides)
     [void]$Out.AppendLine($PPT_SEAT_LEGEND)
     foreach ($slide in $Slides) {
@@ -100,10 +101,11 @@ function Add-PptSlidesText {
                 'Table' {
                     [void]$Out.AppendLine("$tag 표")
                     foreach ($row in $item.Rows) {
+                        if (-not @($row | Where-Object { ([string]$_).Trim() }).Count) { continue }   # 칸이 다 빈 행은 글자가 없는 자리라 안 싣는다
                         $rowCells = @(foreach ($cell in $row) { $c = $cell; foreach ($b in $PPT_BREAKS) { $c = $c.Replace($b, $CELL_BREAK) }; $c })
                         [void]$Out.AppendLine('| ' + ($rowCells -join ' | ') + ' |')
                     }
-                    if ($item.Cut) { [void]$Out.AppendLine($item.Cut) }
+                    if ($item.Cut) { [void]$Out.AppendLine(($PPT_TABLE_CUT -f $item.Cut.Row, $item.Cut.Col, $item.Cut.Reason)) }
                 }
                 'Chart' {
                     [void]$Out.AppendLine("$tag 차트$(Format-PptChartTitle $item.Data.Title)")

@@ -36,8 +36,8 @@ import day_ledger  # noqa: E402
 import ledger_core  # noqa: E402
 from day_ledger import MAX_READS, BadLedger, Busy, Ledger  # noqa: E402,F401 — BadLedger · Busy 는 finish 가 qm 에서 찾는 이름
 import ledger_catalog  # noqa: E402,F401 — 검사가 qm 에서 찾는 이름
+import form_cache  # noqa: E402
 import ledger_cli  # noqa: E402
-import mes_tree  # noqa: E402
 import qm_source  # noqa: E402
 from qm_source import QmError, ScreenSource  # noqa: E402,F401
 import xplatform  # noqa: E402
@@ -45,7 +45,7 @@ import xplatform  # noqa: E402
 LEDGERS_FILE = HERE / "qm_ledgers.toml"
 LEDGER_FILE, LEDGER_ENV = "qm.sqlite", "QM_LEDGER"   # 원장 파일 · 그 자리를 바꾸는 환경값(검사가 임시 자리를 세운다)
 CATALOG = HERE.parent / "references" / "LEDGERS.md"         # 원장 목록 — SQL 을 짜기 전에 모델이 읽는다
-FORMS_DIR = "qm-forms"                                    # 데이터 뿌리 아래 품질관리 화면 파일 곁간 — MES 의 forms 와 가른다
+FORMS_DIR = "qm-forms"                                    # 원장 폴더(day_ledger.home) 아래 품질관리 화면 파일 곁간 — MES 의 곁간(forms)과 가른다
 EXITS = {EXIT_OK, EXIT_TOOL, EXIT_ARGS}
 READ_ACTION = re.compile(r"^(init|find|search)\w*$", re.I)   # call 이 보내는 조회 동작 낱말 — 저장 · 삭제 · 전송은 이 꼴이 아니다. 이 꼴이 아닌 읽기는 화면 파일의 가름(xplatform.calls_of)으로만 선다
 READ_WORDS = "init · find · search…"                        # READ_ACTION 의 낱말 — 거절 말이 사람에게 댄다
@@ -201,7 +201,7 @@ def do_screen(args) -> dict:
     """화면 파일의 서버 호출 — 서비스 · 동작 · 조건 · 읽기냐 쓰기냐. 원장 정의를 새로 쓸 때 본다. 화면 파일은 곁간(``FORMS_DIR``)에서
     읽고(없거나 ``--refresh`` 면 받아 남긴다) 그 자리를 ``local`` 에 — 조회 함수를 그 파일에서 읽는다. 호출마다 ``request`` 는 ``call`` 이
     받는 「서비스&동작=1」 글이다(동작마다 하나)."""
-    forms = mes_tree.FormCache(day_ledger.home() / FORMS_DIR, args.refresh)
+    forms = form_cache.FormCache(day_ledger.home() / FORMS_DIR, args.refresh)
     path = f"{args.screen}.xfdl"
     calls = xplatform.calls_of(forms.get(path, lambda _: qm_source.ScreenSource().screen(args.screen))[0])
     for c in calls:

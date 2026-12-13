@@ -25,10 +25,9 @@ ADVICE_PAGE = {"웹": "web", "메일": "mail"}   # 추천 줄의 지면 칸 → 
 AUTO_FALLBACK = "web"              # 추천이 지면을 안 짚었을 때 — auto 는 브라우저로 여는 판에 쓰니 웹페이지다
 NEAR_MAX = 5                       # 목록에 없는 이름에 보일 가까운 후보 수
 NEAR_CUTOFF = 0.4                  # 가까운 후보로 칠 닮음(difflib 비율)의 바닥
-# 추천 줄 · 서브 줄 — atelier `app/static/app.js` 의 `adviceRows` · `adviceSubs` 의 손사본(SOURCES.md 「빌린 것」).
+# 추천 줄 — atelier `app/static/app.js` 의 `adviceRows` 의 손사본(SOURCES.md 「빌린 것」).
 # 저쪽 지시문 · 정규식이 바뀌면 여기도 고친다
 ADVICE_ROW = re.compile(r"^\s*추천\s*[:：]\s*([^|｜]+?)\s*[|｜]\s*(?:(웹|메일)\s*[|｜]\s*)?(.+?)\s*$")
-ADVICE_SUB = re.compile(r"^\s*서브\s*[:：]\s*([^|｜]+?)\s*[|｜]\s*(.+?)\s*$")
 SEATED_FIGURE = re.compile(rb'\bdata-atelier-fig="(\d+)"')   # 지면에 앉은 그림의 표식 — atelier `assemble.fig_tag`
 FIGURE_SPEC = re.compile(r"^\s*(\d+)\s*:\s*(.+?)\s*$", re.S)
 SIZE_WORD = re.compile(r"^(width|height)\s*=\s*(\d+)\s*(%?)$")
@@ -48,8 +47,8 @@ def slugs_of(designs: list[dict]) -> list[str]:
     return [str(d.get("slug")) for d in designs if d.get("slug")]
 
 
-def advice_pick(reply: str, designs: list[dict]) -> tuple[str, str, str]:
-    """추천 답에서 (디자인, 서브, 지면) 을 고른다 — 목록에 있는 첫 줄. 서브 · 지면(「웹」 · 「메일」)은 없으면 빈 글자.
+def advice_pick(reply: str, designs: list[dict]) -> tuple[str, str]:
+    """추천 답에서 (디자인, 지면) 을 고른다 — 목록에 있는 첫 줄. 지면(「웹」 · 「메일」)은 없으면 빈 글자.
 
     목록에 있는 디자인 줄이 하나도 없으면 온 답을 든 `Stop`(서버)."""
     slugs = set(slugs_of(designs))
@@ -58,9 +57,7 @@ def advice_pick(reply: str, designs: list[dict]) -> tuple[str, str, str]:
         raise Stop(EXIT_FAIL, f"추천을 디자인 하나로 못 읽었다 — 온 답:\n{reply}",
                    "designs 로 목록을 보고 --design 으로 짚어 다시 짓거나, 원문을 다듬어 다시 돌린다")
     design, page = row.group(1).strip(), row.group(2) or ""
-    sub = next((m.group(1).strip() for m in map(ADVICE_SUB.match, reply.splitlines())
-                if m and m.group(1).strip() in slugs and m.group(1).strip() != design), "")
-    return design, sub, page
+    return design, page
 
 
 def near(word: str, names: list[str]) -> list[str]:

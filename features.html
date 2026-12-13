@@ -488,7 +488,7 @@
     </article>
     <article class="tile wide">
       <div class="top"><span class="ico"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></span><h4>회사 앱 다루기 <span class="s in">사내</span></h4></div>
-      <p class="desc">회사 PC 에서 메일 · 주소록 · 일정 · 문서함 · 회의실 · 사규 · 게시판 · 전자결재 · 전자전표 · SAP 데이터 · 내화물 MES 를 대화로 다룹니다. 앱마다 스킬이 따로 있고, 하고 싶은 일을 말하면 맞는 스킬이 불립니다. 이 스킬들이 쌓는 데이터(SAP 원장 · 메일 비서의 기록 따위)는 D 드라이브가 있는 PC 에서 <code>D:\paisetup-data</code> 한 자리에 모이고, 설치가 옛 자리의 데이터를 한 번 옮겨 둡니다.</p>
+      <p class="desc">회사 PC 에서 메일 · 주소록 · 일정 · 문서함 · 회의실 · 사규 · 게시판 · 전자결재 · 전자전표 · SAP 데이터 · 내화물 품질 검사실적을 대화로 다룹니다. 앱마다 스킬이 따로 있고, 하고 싶은 일을 말하면 맞는 스킬이 불립니다. 이 스킬들이 쌓는 데이터(SAP 원장 · 메일 비서의 기록 따위)는 D 드라이브가 있는 PC 에서 <code>D:\paisetup-data</code> 한 자리에 모이고, 설치가 옛 자리의 데이터를 한 번 옮겨 둡니다.</p>
       <div class="apps">
         <div class="app">
           <h5>메일</h5>
@@ -552,10 +552,10 @@
           <span class="tag"><code class="nm">data-analysis</code><span class="k skill">Skill</span><span class="t all">전체 도구</span><span class="src anth">Anthropic 안내 포함</span></span>
         </div>
         <div class="app">
-          <h5>내화물 MES</h5>
-          <p>MES 화면이 서버에 보내는 요청을 그대로 보내, 조업실적 · 재고 같은 데이터를 화면 없이 읽고 쓰는 자동화 코드를 짜도록 돕습니다. 메뉴 이름으로 화면을 찾아 그 화면이 보내는 조회 · 저장 요청을 보여 주고, 저장 같은 쓰기는 보낼 내용을 먼저 보여 드리고 확인을 받은 뒤에 보냅니다. 이 계정이 닿는 MES 화면이 각각 무엇을 드는지 한 장의 목차로 보고, MES 에만 있는 기준 · 지금 상태(로내 적재 따위)는 날마다 받아 쌓아 둡니다. 품질관리의 내화물 검사실적(원부재료부터 출하까지)도 날짜별로 받아 조건으로 고르고, 로트 하나를 성형부터 선별까지 공정 차례로 따라가 보고, 「지금 로내 재고 얼마야」처럼 지금 값 한 번도 바로 읽어 드립니다. 운영 서버는 공장 사람들이 함께 쓰는 서버라, 요청은 한 PC 에서 하나씩 띄워 보내고, 서버가 느려지면 받기를 멈춥니다.</p>
-          <div class="say"><span>이렇게 말해 보세요</span><q>MES 조업실적을 10 분마다 받아 와</q><q>로내 재고가 기준을 넘으면 알려 줘</q><q>지난달 소성 검사실적 뽑아 줘</q><q>이 로트 성형부터 선별까지 검사값 보여 줘</q><q>지금 로내 재고 얼마야</q></div>
-          <span class="tag"><code class="nm">refractory-mes-data</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
+          <h5>내화물 품질관리</h5>
+          <p>품질관리의 내화물 검사실적(원부재료 · 분쇄 · 혼련 · 성형 · 소성 · 선별 · 제품 · 출하)을 날짜별로 받아 조건으로 고르고, 로트 하나를 성형부터 선별까지 공정 차례로 따라가 보여 드립니다. 운영 서버는 공장 사람들이 함께 쓰는 서버라, 요청은 한 PC 에서 하나씩 띄워 보내고, 서버가 느려지면 받기를 멈춥니다.</p>
+          <div class="say"><span>이렇게 말해 보세요</span><q>지난달 소성 검사실적 뽑아 줘</q><q>이 로트 성형부터 선별까지 검사값 보여 줘</q></div>
+          <span class="tag"><code class="nm">refractory-qm-data</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
         </div>
       </div>
       <div class="parts">
