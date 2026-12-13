@@ -164,8 +164,8 @@ function Test-UpgradeRow([string]$Text, [hashtable]$App) {
 #   다른 것은 재는 손과 하는 손뿐이다.
 #   받는 것 — `$Installed` 깔렸나(`yes` · `no` · `unmeasured`) · `$Current` 깔린 판 · `$Latest` 최신 판(빈 글자는 「모른다」) ·
 #     `$Listed` 맨 앞에서 한 번에 받은 「올릴 것」 목록의 답(`$true` 목록에 있다 · `$false` 목록을 받았는데 없다 · `$null` 못 받았거나
-#     그 목록에 안 묻는 갈래) · `$CanAsk` 판을 모를 때 그 도구에 올리기를 물어도 되나(winget `upgrade` 와 `code --update-extensions`
-#     는 판을 안 내린다 · npm 은 묻는 것이 곧 다시 받기다) · `$NoUpgrade` 올리기를 안 하는 판(`-NoUpgrade` · 올릴 도구가 없다 · 그 행이
+#     그 목록에 안 묻는 갈래) · `$CanAsk` 판을 모를 때 그 도구에 올리기를 물어도 되나(winget `upgrade` 는
+#     판을 안 내린다 · npm 은 묻는 것이 곧 다시 받기다) · `$NoUpgrade` 올리기를 안 하는 판(`-NoUpgrade` · 올릴 도구가 없다 · 그 행이
 #     안 올린다)
 #   내는 것 — `hold` 손대지 않는다(「안 한 걸음」) · `install` 깐다 · `present` 있음 · `latest` 최신 · `upgrade` 올린다 ·
 #     `upcheck` 올릴 것이 있는지 모르는 채 묻는다 · `keep` 깔린 것을 두고 노란 줄로 말한다
@@ -1295,8 +1295,8 @@ function Get-ExtVersions {
 #   띄우기 앞에 한 줄을 찍는다 — 무엇을 백그라운드로 깔고 결과가 어디서 서는지를 댄다. 안 찍으면 이 걸음이 「완료」로 끝난 뒤 확장이
 #   어디로 갔는지 화면이 말하지 않는다.
 # `$Rows` 는 고른 확장의 행(`Id` · `Label`), `$Acts` 는 「VS Code 확장」 걸음이 행마다 `Get-InstallAction` 에서 받은 할 일이다
-#   (`Id` → 할 일) — 올리기(`upcheck`)는 그 걸음이 깔린 확장을 한 번에 묻고(`--update-extensions`) 여기는 앞뒤 판(`$Before` · `$After`)으로
-#   결과만 찍는다. `$Probe` · `$Why` 는 못 쟀을 때 댈 물음과 그 까닭이다(`Add-UnmeasuredStep` 의 꼴).
+#   (`Id` → 할 일) — 깔린 확장은 `present` 라 판(`$Before`)만 찍는다(올리기는 VS Code 의 자동 갱신 몫). `$Probe` · `$Why` 는 못 쟀을 때
+#   댈 물음과 그 까닭이다(`Add-UnmeasuredStep` 의 꼴).
 # `code` 가 확장을 깔고 올리며 뱉는 줄 가운데 「받기 시작」만 진행 줄로 옮긴다 — 묶음 한 번이 끝나야 결과 줄이 서므로 그동안 무엇을
 #   받는지 한 줄씩 댄다. 판정은 안 한다 — 깔았나는 뒤의 목록이 잰다. 이름은 확장 표(`$Extensions`)의 `Label` 로 옮기고, 표에 없는
 #   것(딸려 오는 확장)은 안 낸다. 「받았다」 줄 · 모르는 줄(node 경고 · 머리 줄)도 안 낸다 — 확장마다 뒤의 결과 줄이 같은 말을 한다.
@@ -1305,13 +1305,10 @@ function Show-ExtProgress([string]$Line) {
   if ($Line -match "^Installing extension '([^']+)'") {
     $n = & $name $Matches[1]
     if ($n) { Write-Host "    · $n — 다운로드 중" -ForegroundColor DarkGray }
-  } elseif ($Line -match '^Updating extensions: (.+)$') {
-    $n = @(@($Matches[1] -split ',\s*') | ForEach-Object { & $name $_ } | Where-Object { $_ })
-    if ($n.Count) { Write-Host "    · $($n -join ' · ') — 새 버전 다운로드 중" -ForegroundColor DarkGray }
   }
 }
 
-function Install-Extension($Rows, [hashtable]$Acts, [hashtable]$Before, [hashtable]$After, [string]$Probe, [string]$Why) {
+function Install-Extension($Rows, [hashtable]$Acts, [hashtable]$Before, [string]$Probe, [string]$Why) {
   $todo = @()
   foreach ($x in @($Rows)) {
     $Id = $x.Id; $Label = $x.Label; $Act = $Acts[$Id]
@@ -1320,10 +1317,7 @@ function Install-Extension($Rows, [hashtable]$Acts, [hashtable]$Before, [hashtab
       continue
     }
     if ($Act -ne 'install') {
-      $b = $Before[$Id]; $a = if ($After) { $After[$Id] } else { '' }
-      if ($Act -eq 'present')     { Write-Host "  $Label — 설치되어 있음 $(Format-VerPart $b)" }
-      elseif ($a -and $a -ne $b)  { Write-Host "  $Label — 업데이트 완료 ($b → $a)" -ForegroundColor Green }
-      else                        { Write-Host "  $Label — 최신 버전 $(Format-VerPart $b)" }
+      Write-Host "  $Label — 설치되어 있음 $(Format-VerPart $Before[$Id])"
       continue
     }
     $todo += ,$x
