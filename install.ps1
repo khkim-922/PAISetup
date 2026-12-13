@@ -586,6 +586,8 @@ if (-not $script:HasEngineMutex -or $holders.Count -gt 0) {
     exit 1
   }
 }
+# 빗장을 쥔 판만 제 자신을 엔진의 Job 에 넣는다 — 다음 판이 이 판을 끌 때 부모를 잃은 자손까지 센다(`Stop-HolderTree`)
+Enter-EngineJob
 
 # ── 남은 임시 값 파일을 치운다 — 빗장을 쥔 첫 자리 ─────────────────────────────
 # 설치 창이 몸통에 값을 건네는 `%TEMP%\claude-setup-<창 PID>.env` 에는 평문 키가 든다. 창과 몸통(「마무리」)이 다 지우지만 둘 다 멎은
