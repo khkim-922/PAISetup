@@ -10,6 +10,8 @@
 
 내는 것 — 없다. 쥐는 동안 이 프로세스와 그 아래 프로세스가 자리를 쓴다. 남이 쥐었으면 놓기를 기다리며 쥔 쪽(번호 · 명령 줄 · 쥔 때)을
 찍고, ``WAIT_S`` 안에 못 받으면 ``busy(까닭)`` 을 올린다 — 받는 쪽이 「못 쟀다」로 맺게 그 저장소의 못 쟀다 예외를 준다(기본 ``Busy``).
+한 프로세스가 한도를 한 번 넘기면 그 뒤 부름은 기다리지 않고 같은 까닭으로 바로 올린다 — 판정마다 쥐는 검사가 판정 수만큼 한도를
+되풀이하지 않는다.
 윈도가 아니면 아무것도 안 한다 — 오피스가 없어 나눌 자리도 없다.
 
 왜 한 자리인가 — 파워포인트는 한 PC(로그온 세션)에 인스턴스가 하나라 실행 파일에 준 문서가 다른 판의 숨은 앱으로 넘어가고, 그 앱을 쥔
@@ -52,6 +54,7 @@ _WAIT_OBJECT_0, _WAIT_ABANDONED, _WAIT_TIMEOUT = 0x0, 0x80, 0x102
 _SYNCHRONIZE = 0x00100000
 
 _depth = 0     # 이 프로세스가 쥔 겹 — 0 이면 안 쥐었다
+_gave_up = ""  # 이 프로세스가 한도를 넘겨 못 받은 까닭 — 서면 뒤 부름은 다시 기다리지 않는다
 
 
 class Busy(RuntimeError):
@@ -135,7 +138,8 @@ def _span(seconds: float) -> str:
 
 
 def _acquire(k, last_error, handle, busy, wait_s: float, say) -> None:
-    """뮤텍스를 받을 때까지 기다린다 — 남이 쥐었으면 쥔 쪽을 찍고, ``wait_s`` 를 넘기면 ``busy`` 를 올린다."""
+    """뮤텍스를 받을 때까지 기다린다 — 남이 쥐었으면 쥔 쪽을 찍고, ``wait_s`` 를 넘기면 그 까닭을 ``_gave_up`` 에 두고 ``busy`` 를 올린다."""
+    global _gave_up
     started = time.monotonic()
     said = None
     while True:
@@ -152,7 +156,8 @@ def _acquire(k, last_error, handle, busy, wait_s: float, say) -> None:
             raise busy(f"오피스 검사 잠금을 못 기다렸다(WaitForSingleObject {got:#x} · WinError {last_error()})")
         info = holder()
         if left <= 0:
-            raise busy(f"오피스 검사 잠금을 {_span(wait_s)} 안에 못 받았다 — 쥔 쪽: {holder_words(info)}")
+            _gave_up = f"오피스 검사 잠금을 {_span(wait_s)} 안에 못 받았다 — 쥔 쪽: {holder_words(info)}"
+            raise busy(_gave_up)
         now = holder_words(info)
         if now != said:
             say(f"· 오피스 검사 잠금 — 다른 판이 쥐어 놓기를 기다린다(한도 {_span(wait_s)}) · 쥔 쪽: {now}")
@@ -182,6 +187,8 @@ def hold(label: str | None = None, busy=Busy, wait_s: float = WAIT_S, say=None):
         finally:
             _depth -= 1
         return
+    if _gave_up:
+        raise busy(f"{_gave_up} — 이 판이 이미 한도만큼 기다려 다시 안 기다린다")
     handle = k.CreateMutexW(None, False, MUTEX)
     if not handle:
         raise busy(f"오피스 검사 잠금을 못 열었다(WinError {last_error()})")
