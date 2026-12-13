@@ -1,16 +1,11 @@
 ﻿# 걸음 「VS Code 확장」의 몸 — 설치기(`install.ps1`)가 이 걸음의 문 · 경계 안에서 점으로 싣는다. 층 · 하는 일 · 앞에서 받는 것 ·
 #   안 하는 것은 설치기의 걸음 머리가 든다. 설치기와 한 범위에서 돌아 설치기의 값 · 손을 그대로 쓰고, 지은 값을 뒤 걸음에 남긴다.
 
-# 확장 갱신 한 호출에 두르는 울타리 — 초. **갱신은 곁일이라 포기할 수 있다**(까닭은 아래 호출 자리).
-# 평소 1~14초지만 밀린 회차는 수백 초를 써 정상이 꽤 느릴 수 있는 자리다 — 넉넉히 두되 부르는 쪽 울타리(10분)를 혼자 다 먹지
-#   못하게 그 절반 아래로 둔다.
-$ExtUpdateCap  = 240
-# 이보다 오래 걸렸으면 걸린 시간을 적는다 — 평소치를 넘은 회차만 기록에 남게.
-$ExtUpdateSlow = 30
 # 고른 제품의 확장만 든다 — 목록이 진본이고 고르는 축은 `$Products` 다. 행의 `When='offsite'` 는 사외에서만이다(제품 표와 같은 자).
 $ExtPicks = @($Extensions | Where-Object { $PickKeys -contains $_.Key -and (Test-ProductHere $_ (-not $inside)) })
-# 할 일은 확장마다 `Get-InstallAction` 이 가른다 — 깔렸나는 `code --list-extensions` 가 재고, 최신 판은 묻지 않는다(마켓플레이스 판을
-#   따로 물을 손이 없다). 그래서 깔린 확장은 `upcheck` 이고, 그 묻기는 아래 한 호출(`--update-extensions`)이 한꺼번에 한다.
+# 할 일은 확장마다 `Get-InstallAction` 이 가른다 — 깔렸나는 `code --list-extensions` 가 잰다. **깔린 확장은 올리지 않는다**(`present`) —
+#   올리기는 VS Code 의 자동 갱신이 든다 — `code --update-extensions` 는 우리 것만 고를 수 없고, 1GB 넘는 확장을 앞에서 받으면 걸음이
+#   몇 분씩 선다. 설치기는 빠진 확장만 깐다.
 # ⚠ **`code` 를 못 쟀으면 확장도 못 잰 것이다** — 「안 선다」로 읽어 빨갛게 끝내지 않고 확장마다 안 한 걸음으로 남긴다.
 $extCodeRuns = if ($NoVsCode) { '' } else { Measure-Runs 'code' '--version' }
 if ($NoVsCode) {
@@ -25,31 +20,10 @@ if ($NoVsCode) {
   foreach ($x in $ExtPicks) {
     $xHas = if ($null -eq $extBefore) { 'unmeasured' } elseif ($extBefore.ContainsKey($x.Id)) { 'yes' } else { 'no' }
     $xVer = if ($xHas -eq 'yes') { $extBefore[$x.Id] } else { '' }
-    $extActs[$x.Id] = Get-InstallAction $xHas $xVer '' $null $true ([bool]$NoUpgrade)
-  }
-  $extAfter  = $extBefore
-  $extHave   = @($ExtPicks | Where-Object { $extActs[$_.Id] -eq 'upcheck' })
-  if ($extHave.Count -gt 0) {
-    Say-Busy "설치된 확장 $($extHave.Count)개" 'upcheck' @('code')
-    $xl = [IO.Path]::GetTempFileName()
-    $t0 = Get-Date
-    $rc = Invoke-LoggedCapped 'code' @('--update-extensions') $xl $ExtUpdateCap ${function:Show-ExtProgress}
-    $took = [int]((Get-Date) - $t0).TotalSeconds
-    Remove-Item $xl, "$xl.err" -ErrorAction SilentlyContinue
-    # 넘긴 것은 실패가 아니다 — 확장은 이미 깔려 있어 본일(세우기)이 안 깨지고, 못 올린 판은 VS Code 가 제 자동 갱신으로 올린다.
-    #   그래서 `$Fails` 에 안 넣고 말만 하고 간다.
-    if ($rc -eq -2) {
-      Write-Host "  ! 확장 업데이트가 ${ExtUpdateCap}초를 넘겨 중지함 — 설치된 버전 그대로 진행 (VS Code 가 직접 업데이트합니다)" -ForegroundColor Yellow
-    }
-    # 걸린 시간을 적는다 — 이 호출은 확장별 소요를 안 뱉어, 느렸을 때 뒤에 남는 자리가 이것뿐이다. 걸음 전체를 재는
-    #   `Write-Elapsed` 로는 이 호출 몫이 안 갈린다.
-    elseif ($took -ge $ExtUpdateSlow) {
-      Write-Host "  (확장 업데이트에 ${took}초 걸림 — 밀린 업데이트가 많았음)" -ForegroundColor DarkGray
-    }
-    $extAfter = (Get-ExtVersions).Vers
+    $extActs[$x.Id] = Get-InstallAction $xHas $xVer '' $null $false $true
   }
   if (-not $ExtPicks) { Write-Host '  선택한 제품이 없어 확장을 설치하지 않음' }
-  Install-Extension $ExtPicks $extActs $extBefore $extAfter $extProbe $extRead.Why
+  Install-Extension $ExtPicks $extActs $extBefore $extProbe $extRead.Why
 } else {
   Write-Host '  ! code 가 이 창의 PATH 에 없어 건너뜀 — VS Code 설치를 먼저 확인하세요' -ForegroundColor Red
   $Fails.Add('VS Code 확장 (code 를 찾을 수 없음)')
