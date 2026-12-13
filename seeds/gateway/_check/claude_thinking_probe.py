@@ -461,8 +461,7 @@ def judge_runs(runs):
     edge("첫 조각 시각은 판마다 흔들린다 — 한 판으로 정하지 않는다. 계열은 "
          f"{RUNS.relative_to(ROOT)} 에 쌓인다")
     edge("①②③⑤는 사고가 난 클라이언트의 요청과 같지 않다 — 도구·interleaved 베타 헤더는 여기 없다. "
-         "그 몸으로 재는 것은 ④뿐이고, ④가 게이트웨이를 지나는지는 이 셸의 ANTHROPIC_BASE_URL 이 정한다. "
-         "실제 몸을 중계로 잡는 자(atelier `_check/capture_proxy.py`)는 앱의 서버 자리가 필요해 여기 없다")
+         "그 몸으로 재는 것은 ④뿐이고, ④가 게이트웨이를 지나는지는 이 셸의 ANTHROPIC_BASE_URL 이 정한다")
 
 
 def main():
