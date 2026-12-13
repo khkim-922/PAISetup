@@ -1,23 +1,11 @@
 ﻿<#
     drm-office-read 의 파워포인트 읽기 — 구조 묻기(장 수 · 장 제목) · 고른 장의 도형 받기와, 그것을 짓기와 엮는 읽기 손(읽을 글 · 구조 한
     장)을 든다.
-    바깥은 열린 덱 하나다. 실어도 아무것도 안 돈다. 싣개 office-read.ps1 이 싣는다.
+    바깥은 열린 덱 하나다. 실어도 아무것도 안 돈다. 싣개 office-read.ps1 이 싣는다. 표 칸 받기(Get-PptTableCells)는 씨앗의 빌린 사본
+    office-ppt-table.ps1 이고 여기서 싣는다.
 #>
 
-function Get-PptCellBox {
-    <# 표 칸 도형의 자리 상자 @(왼, 위, 너비, 높이)(pt). 못 읽으면 $null — 그 칸은 합친 칸으로 안 가른다 #>
-    param($CellShape)
-    try { return , @([double]$CellShape.Left, [double]$CellShape.Top, [double]$CellShape.Width, [double]$CellShape.Height) }
-    catch { return $null }
-}
-
-function Test-PptSameBox {
-    <# 두 상자가 $PPT_CELL_SAME_PT 안으로 같나 — 파워포인트 개체 모형에는 합침 여부 속성이 없어, 같은 상자가 곧 같은 합친 칸이다 #>
-    param($A, $B)
-    if ($null -eq $A -or $null -eq $B) { return $false }
-    for ($i = 0; $i -lt 4; $i++) { if ([Math]::Abs($A[$i] - $B[$i]) -gt $PPT_CELL_SAME_PT) { return $false } }
-    return $true
-}
+. (Join-Path $PSScriptRoot 'office-ppt-table.ps1')
 
 function Get-PptSlideTitle($Slide) {
     <# 장 제목 — 제목 자리표시자의 글, 없으면(빈 레이아웃에 글상자로 제목을 지은 덱) 장에서 가장 위에 놓인 글 든 도형의 첫 줄. 위가 같으면
@@ -61,39 +49,6 @@ function Get-PptSeatedShapes {
         [pscustomobject]@{ Shape = $leaf; Top = $top; Left = $left; Z = $z }
     }
     return @($seated | Sort-Object Top, Left, Z)
-}
-
-function Get-PptTableCells {
-    <# 표 도형의 칸 글을 행마다 받는다 — 합친 칸의 덮인 자리는 빈 글(첫 칸과 같은 글 · 같은 상자를 돌려주어, 비워 두어야 값이 칸 수만큼
-       안 더해진다). 칸을 읽다 지면 그때까지 다 받은 행과 진 자리를 낸다 — 표지 없이 앞 행만 내면 표 전부로 읽힌다. 조회(덱).
-       내는 것: @{ Rows = 행마다 칸 글 열을 든 List; Cut = 진 자리와 까닭(글) · 다 읽었으면 빈 글 } #>
-    param($Shape)
-    $rows = New-Object System.Collections.Generic.List[object]
-    $cut = ''
-    $r = 1; $c = 1
-    try {
-        # 속성 받기가 지면 던지지 않고 $null 이 온다 — 빈 표 · 빈 칸으로 읽히지 않게 그 값을 진 자리로 돌린다
-        $tbl = $Shape.Table
-        if ($null -eq $tbl -or $null -eq $tbl.Rows -or $null -eq $tbl.Columns) { throw $PPT_CELL_NULL }
-        $boxes = @{}
-        for ($r = 1; $r -le $tbl.Rows.Count; $r++) {
-            $rowCells = @()
-            for ($c = 1; $c -le $tbl.Columns.Count; $c++) {
-                $cellShape = $tbl.Cell($r, $c).Shape
-                $box = Get-PptCellBox $cellShape
-                $boxes["$r,$c"] = $box
-                if ((Test-PptSameBox $box $boxes["$r,$($c - 1)"]) -or (Test-PptSameBox $box $boxes["$($r - 1),$c"])) {
-                    $rowCells += ''
-                    continue
-                }
-                $range = $cellShape.TextFrame.TextRange
-                if ($null -eq $range) { throw $PPT_CELL_NULL }
-                $rowCells += [string]$range.Text
-            }
-            $rows.Add($rowCells)
-        }
-    } catch { $cut = $PPT_TABLE_CUT -f $r, $c, $_.Exception.Message }
-    return @{ Rows = $rows; Cut = $cut }
 }
 
 function Get-PptChartTitleText {

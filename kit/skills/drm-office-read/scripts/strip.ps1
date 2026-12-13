@@ -140,7 +140,7 @@ function Save-PlainWord {
        Tables = 겉 표 수(읽을 글일 때) } #>
     param($App, [string]$LiteralPath, [string]$Plain, [string]$Mode, [int[]]$Pages = @(), [int[]]$Tables = @())
     $isPdf = Test-PdfPath -LiteralPath $LiteralPath
-    if ($isPdf) { Assert-WordPdfQuiet $App }
+    if ($isPdf) { Assert-WordPdfQuiet -App $App -Remedy $WORD_PDF_REMEDY }
     $reading = $Mode -eq 'Text'
     $picking = $reading -and $Tables.Count
     $count = 0; $bounds = @(); $outline = ''; $visual = @{}; $tablePages = @()
@@ -213,24 +213,12 @@ function Save-PlainDeck {
     try {
         $deck = $session.Document
         $count = [int]$deck.Slides.Count
-        $bytes = Invoke-ClipboardPass -Copy { $deck.Slides.Range().Copy() } -Take { Wait-ClipboardBytes -Format $PPT_SLIDES_FORMAT }
+        $bytes = Invoke-ClipboardPass -Copy { $deck.Slides.Range().Copy() } -Take {
+            Wait-ClipboardBytes -Format $PPT_SLIDES_FORMAT -TimeoutMs $PPT_CLIP_WAIT_MS -PollMs $PPT_CLIP_POLL_MS }
     } finally { Close-OwnedDocument $session }
     Assert-SlidesPackage -Bytes $bytes -Slides $count
     [IO.File]::WriteAllBytes($Plain, $bytes)
     return @{ Slides = $count; Files = @(@{ Path = $Plain; Tag = '' }) }
-}
-
-function Wait-ClipboardBytes {
-    <# 클립보드에 등록 형식 $Format 의 바이트가 오르기를 $PPT_CLIP_WAIT_MS 안에서 기다려 낸다 — 앱이 복사한 것을 늦게 올릴 때가 있다. 안
-       오르면 $null. 클립보드 #>
-    param([string]$Format)
-    $watch = [Diagnostics.Stopwatch]::StartNew()
-    while ($true) {
-        $bytes = [DrmClipboard]::Bytes($Format)
-        if ($bytes) { return , $bytes }
-        if ($watch.ElapsedMilliseconds -ge $PPT_CLIP_WAIT_MS) { return $null }
-        Start-Sleep -Milliseconds $PPT_CLIP_POLL_MS
-    }
 }
 
 function Assert-SlidesPackage {
@@ -620,21 +608,6 @@ function Measure-ExcelVisual {
     }
     Add-Count $c 'charts' { @($Book.Charts | Where-Object { Test-Picked -Picked $Sheets -Item ([string]$_.Name) }).Count }   # 시트째 차트 — 위 고리가 안 센다
     return $c
-}
-
-function Invoke-ClipboardPass {
-    <# 클립보드 한 판 — 비우기 → 복사(-Copy) → 받기(-Take 의 답을 낸다) → 비우기. 못 비우면 복사 전에 던진다(남의 것을 제 것으로 받는다).
-       끝의 비우기는 늘 한다 — 복사한 문서 조각이 사람의 붙여넣기로 새지 않게. ⚠ 받은 것을 쉼표로 감싸 낸다 — 바이트 열을 그대로 내면
-       PowerShell 이 바이트마다 풀어 낸다. 클립보드 #>
-    param([scriptblock]$Copy, [scriptblock]$Take)
-    Initialize-Clipboard
-    if (-not [DrmClipboard]::Clear()) { throw $CLIP_CLEAR_FAILED }
-    try {
-        [void](& $Copy)
-        $taken = & $Take
-        if ($null -eq $taken) { return $null }
-        return , $taken
-    } finally { [void][DrmClipboard]::Clear() }
 }
 
 # ── 값 격자 → JSON 고리 — 벗기는 손의 칸 격자 · 이름 · 메모를 짓는 손에 넘긴다 ─────────────────

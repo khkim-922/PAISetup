@@ -72,7 +72,7 @@ function Read-WordOutline {
        받는 것: -App -LiteralPath. 내는 것: @{ Text = 목차; Pages; Empty; Converted } #>
     param($App, [string]$LiteralPath)
     $isPdf = Test-PdfPath -LiteralPath $LiteralPath
-    if ($isPdf) { Assert-WordPdfQuiet $App }
+    if ($isPdf) { Assert-WordPdfQuiet -App $App -Remedy $WORD_PDF_REMEDY }
     $session = Open-ReadOnlyWord -App $App -LiteralPath $LiteralPath
     $doc = $session.Document
     try {

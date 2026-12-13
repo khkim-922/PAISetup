@@ -20,18 +20,25 @@ function Test-RecoveryEntry {
     return $false
 }
 
+function Get-RecoveryValueBytes {
+    <# 레지스트리 키의 값 하나를 Test-RecoveryEntry 가 재는 바이트로 — 바이트 값은 그대로, 글 값(REG_SZ 따위)은 UTF-16 바이트로. 못 읽으면 $null.
+       복구 항목은 바이트로도 글로도 남아, 한쪽만 읽으면 다른 꼴의 항목이 안 걷힌다 #>
+    param($Key, [string]$ValueName)
+    try {
+        $value = $Key.GetValue($ValueName)
+        if ($value -is [byte[]]) { return , $value }
+        if ($null -ne $value) { return , [System.Text.Encoding]::Unicode.GetBytes([string]$value) }
+    } catch { }
+    return $null
+}
+
 function Test-RecoverySubKey {
     <# 복구 기록 아래 키 하나가 $FileNames 의 파일 것인가 — 키 이름이나 그 키의 값 가운데 하나(Test-RecoveryEntry)에 그 파일 이름이 들었나.
-       글 값은 UTF-16 바이트로 바꿔 같은 자로 잰다. 못 읽은 값은 건너뛴다 #>
+       못 읽은 값은 건너뛴다 #>
     param($SubKey, [string[]]$FileNames)
     if (Test-RecoveryEntry -EntryName $SubKey.PSChildName -EntryBytes $null -FileNames $FileNames) { return $true }
     foreach ($valueName in @($SubKey.GetValueNames())) {
-        $valueBytes = $null
-        try {
-            $value = $SubKey.GetValue($valueName)
-            if ($value -is [byte[]]) { $valueBytes = $value }
-            elseif ($null -ne $value) { $valueBytes = [System.Text.Encoding]::Unicode.GetBytes([string]$value) }
-        } catch { }
+        $valueBytes = Get-RecoveryValueBytes -Key $SubKey -ValueName $valueName
         if (Test-RecoveryEntry -EntryName $valueName -EntryBytes $valueBytes -FileNames $FileNames) { return $true }
     }
     return $false
@@ -45,19 +52,18 @@ function Clear-OwnedRecovery {
     param([string[]]$Paths = @())
     $ownedNames = @($Paths | Where-Object { $_ } | ForEach-Object { Split-Path -Path $_ -Leaf })
     if ($ownedNames.Count -eq 0) { return }
-    $officeVersions = @(Get-ChildItem -Path 'HKCU:\Software\Microsoft\Office' -ErrorAction SilentlyContinue |
+    $officeVersions = @(Get-ChildItem -LiteralPath $OFFICE_USER_ROOT -ErrorAction SilentlyContinue |
                         Where-Object { $_.PSChildName -match '^\d+\.\d+$' })
     foreach ($officeVersion in $officeVersions) {
         foreach ($appKey in @('PowerPoint', 'Word', 'Excel')) {
             foreach ($recoveryName in $OFFICE_RECOVERY_KEYS) {
-                $recoveryKey = "HKCU:\Software\Microsoft\Office\$($officeVersion.PSChildName)\$appKey\Resiliency\$recoveryName"
+                $recoveryKey = "$OFFICE_USER_ROOT\$($officeVersion.PSChildName)\$appKey\Resiliency\$recoveryName"
                 if (-not (Test-Path -LiteralPath $recoveryKey)) { continue }
                 try {
                     $recoveryItem = Get-Item -LiteralPath $recoveryKey -ErrorAction SilentlyContinue
                     if (-not $recoveryItem) { continue }
                     foreach ($valueName in $recoveryItem.GetValueNames()) {
-                        $valueBytes = $null
-                        try { $valueBytes = [byte[]]$recoveryItem.GetValue($valueName) } catch { }
+                        $valueBytes = Get-RecoveryValueBytes -Key $recoveryItem -ValueName $valueName
                         if (Test-RecoveryEntry -EntryName $valueName -EntryBytes $valueBytes -FileNames $ownedNames) {
                             Remove-ItemProperty -LiteralPath $recoveryKey -Name $valueName -Force -ErrorAction SilentlyContinue
                         }

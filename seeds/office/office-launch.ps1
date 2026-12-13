@@ -125,7 +125,7 @@ function New-OfficeApp {
     $spawned = Select-SpawnedPids -Before $beforePids -After $afterPids -AppPid $appPid
     if ($spawned.Unsure) { Write-Warning ($OFFICE_SPAWN_UNSURE -f $AppName) }
     foreach ($id in $spawned.Pids) { Add-SpawnedPid -SpawnedPids $SpawnedPids.Value -Id $id -AppName $AppName }
-    if ($spawned.Pids.Count -gt 0) { Join-OfficeJob -Job $Job -Pids $spawned.Pids }
+    if ($Job -ne [IntPtr]::Zero -and $spawned.Pids.Count -gt 0) { Join-OfficeJob -Job $Job -Pids $spawned.Pids }   # Job 없이(Zero) 부르는 쪽은 office-job.ps1 을 안 싣는다 — office-end 의 Close-OfficeJob 과 같은 막기
     $attached = Test-AppAttached -Before $beforePids -After $afterPids -AppPid $appPid
     Set-OfficeLaunch -App $a -AppName $AppName -Attached $attached -SpawnedPids $SpawnedPids.Value
     return $a

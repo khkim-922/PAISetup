@@ -97,18 +97,3 @@ function Test-Clean($Document) {
     <# 저장 안 된 고침이 없나 — 파워포인트는 MsoTriState(-1 참)로 답한다. 못 읽으면 고침이 있는 것으로 본다(안전한 쪽) #>
     try { return [bool]$Document.Saved } catch { return $false }
 }
-
-function Assert-WordPdfQuiet($App) {
-    <# 워드로 PDF 를 열기 전에 부른다 — 변환 안내창을 끄는 값이 없으면 던진다(숨은 워드가 그 창에 갇혀 멈춘다).
-       그 값은 사람의 워드 동작도 바꾸므로 심지 않고 알린다 #>
-    $version = '16.0'
-    try { $version = [string]$App.Version } catch { }
-    $key = "HKCU:\Software\Microsoft\Office\$version\Word\Options"
-    $value = $null
-    try { $value = (Get-ItemProperty -LiteralPath $key -Name DisableConvertPdfWarning -ErrorAction Stop).DisableConvertPdfWarning } catch { }
-    if ($value -ne 1) {
-        throw ("이 PC 는 워드의 PDF 변환 안내창이 안 꺼져 있다 — 숨은 워드가 그 창에 갇혀 멈추므로 열지 않았다. " +
-               "PAISetup 설치를 다시 돌리면(로그온 자동 실행도) 그 값을 1 로 둔다. 아니면 $key 의 DisableConvertPdfWarning 을 " +
-               "1 로 두거나, 워드로 PDF 를 한 번 열어 「이 메시지를 다시 표시 안 함」을 체크한다.")
-    }
-}

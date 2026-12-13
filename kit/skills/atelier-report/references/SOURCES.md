@@ -7,10 +7,10 @@
 ## 빌린 것
 
 - 문의 몸통 · 답의 칸 — `/api/designs` · `/api/docs` · `/api/status`(`creds_headers` · `providers` · `dial`) · `/api/advise` ·
-  `/api/render`(`design` · `mode` · `sub_design` · `extra` · `emoji` · `transform_dial` · `redress` · `files[]`) · `/api/selfcheck` ·
+  `/api/render`(`design` · `mode` · `extra` · `emoji` · `transform_dial` · `redress` · `files[]`) · `/api/selfcheck` ·
   `/api/patch`(`thread` · `go` · `version` · `files[]` · 그림의 `at` — 이름 · 갈래는 `/api/render` 의 `files[]` 와 같다 · 그림은 판이 설 때 본문 그림으로 등록되고 `at` 에는 `version` 이 따른다) · `/api/fix/page` · `/api/fix/figures`(`fig_ops`) · `/api/doc/discard` · `/api/handoff` ·
   `/out/<문서>/v<N>.html`. 칸 이름은 `scripts/door.py` 한 파일에만 선다 — 저쪽 계약이 바뀌면 거기를 고친다
-- 추천 줄 · 서브 줄의 꼴 — atelier `app/static/app.js` 의 `adviceRows` · `adviceSubs`. 손으로 따라간다 — 저쪽 지시문
+- 추천 줄의 꼴 — atelier `app/static/app.js` 의 `adviceRows`. 손으로 따라간다 — 저쪽 지시문
   (`prompts/advise-system.md` 「어떻게 답하나」)과 정규식이 바뀌면 `scripts/resolve.py` 를 고치고, 저쪽 곁말이 이 자리를 가리킨다.
   이름은 디자인 목록과 대조해 없는 것은 버린다(저쪽 난간 그대로). `변형:` 줄은 안 가져왔다 — 다이얼은 사람이 `--dial` 로 짚는다
 - 갈래 표(`/api/status` 의 `providers`)의 `key_group` · `local` · `reach` · `why` — atelier `app/config.py` 의 `provider_rows`.

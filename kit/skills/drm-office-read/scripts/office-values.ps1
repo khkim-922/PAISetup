@@ -3,7 +3,7 @@
     확장자 표는 바탕(office-base.ps1)이 여기 적힌 값 파일 이름으로 싣는다. 싣개 office-read.ps1 이 맨 먼저 싣는다.
 #>
 
-# 오피스를 띄우고 · 지키고 · 끝내는 조각이 함께 쓰는 값(앱 이름 · COM 이름 · 무인 값 · 멈춤 지킴 · 끝내기 한도)은 씨앗의 빌린 사본이 든다
+# 씨앗 조각(띄우기 · 지키기 · 열기 · 끝내기 · 클립보드 · 덱 표 칸)이 함께 쓰는 값은 씨앗의 빌린 사본이 든다 — 무엇이 드나는 그 파일 머리
 . (Join-Path $PSScriptRoot 'office-com-values.ps1')
 
 # ── 남긴 글자의 자리 · 꼴 — 남기고 찾는 규칙은 office-keep.ps1 이 든다 ──────────────────────
@@ -120,7 +120,7 @@ $XL_CELLS_NO_LIMIT = 0
 $XL_PEEK_ROWS = 20
 # Range.Value 의 인자(xlRangeValueXMLSpreadsheet) — 범위의 XML 스프레드시트 덩이. 칸마다 저장된 서식 코드 · 병합 · 숨김이 든다(한 번의
 # 물음). Range.NumberFormat 은 한국어 엑셀에서 저장된 코드가 아니라 화면 꼴(「G/표준」 · 「[빨강]」)을 준다. 덩이가 내장 서식을 이름으로
-# 적는 것은 짓는 손(plain_build.py)이 곁의 값 파일 xl_formats.json 으로 코드로 바꾼다
+# 적는 것은 짓는 손(plain_build.py)이 씨앗 사본 xl_xmlss.py 로 코드로 바꾼다
 $XL_RANGE_VALUE_XMLSS = 11
 # 구조 한 장(-Outline)에 칸 시트마다 싣는 앞 행 수 — 제목 줄 · 빈 줄 · 머리 줄 뒤에 자료 몇 줄이 보여 머리 줄이 어디고 자료인가
 # 양식인가를 가를 만큼이다. 시트 크기와 무관한 작은 값이라 시트가 많은 통합문서에서도 구조 한 장이 대화에 실을 크기로 남는다
@@ -136,6 +136,8 @@ $WD_GOTO_ABSOLUTE = 1
 $WD_STAT_PAGES = 2
 # 읽을 글의 쪽 · 장 머리 — 본문 조각은 다 이 머리로 시작한다(엑셀 · 워드 본문을 짓는 plain_text.py 도 같은 머리다)
 $PART_HEAD = '### '
+# 워드의 PDF 변환 안내창 값이 안 꺼진 PC 에서 읽기를 막는 말(씨앗 Assert-WordPdfQuiet)에 앞세우는 이 스킬의 고치는 길 — 설치기가 그 값을 심는다
+$WORD_PDF_REMEDY = 'PAISetup 설치를 다시 돌리면(로그온 자동 실행도) 그 값을 1 로 둔다. 아니면 '
 # PDF 의 쪽 번호에 붙이는 말 — PDF 는 워드가 변환해 연다. 쪽은 그 변환본의 쪽이라 PDF 자신의 쪽 번호와 어긋날 수 있다
 $PDF_PAGES_NOTE = '쪽은 워드가 PDF 를 변환한 판의 쪽이다 — PDF 자신의 쪽 번호와 어긋날 수 있어, 쪽 번호로 답하기 전에 그 쪽의 글로 맞춰 본다'
 $PDF_PAGES_TAG = '(워드 변환 쪽)'
@@ -148,8 +150,6 @@ $PPT_SEAT_TAG = '[위 {0:0} · 왼 {1:0}]'
 # 파워포인트 글의 문단 끝(CR)과 문단 안 줄 나눔(VT) — 꼬리표 줄 안에 남으면 읽는 도구마다 줄이 붙거나 끊긴다
 $PPT_BREAKS = @([string][char]13, [string][char]11)
 $CELL_BREAK = '<br>'
-# 표 칸 두 개가 같은 합친 칸인지 가르는 자리 상자의 허용 차(pt) — 다른 칸은 칸 크기만큼 어긋난다
-$PPT_CELL_SAME_PT = 0.5
 # 대체 제목을 고를 때 두 글 도형의 위가 같다고 보는 허용 차(pt) — 같으면 왼쪽 것을 고른다
 $PPT_TITLE_SAME_PT = 0.5
 # 노트 쪽 본문 자리의 꼴(ppPlaceholderBody) · 노트 줄의 머리
@@ -160,8 +160,7 @@ $PPT_NOT_TITLE = @(13, 15, 16)
 $MSO_GROUP = 6
 $MSO_PLACEHOLDER = 14
 $PPT_NOTES_TAG = '[노트]'
-# 표 칸을 읽다 진 자리 — 그 위 행까지만 글에 들고 표는 글 밖에 센다. {0} 행 · {1} 열 · {2} 앱의 까닭
-$PPT_CELL_NULL = '파워포인트가 표 · 칸 글을 빈 값으로 줬다'
+# 표 칸을 읽다 진 자리(씨앗 Get-PptTableCells 의 Cut) — 그 위 행까지만 글에 들고 표는 글 밖에 센다. {0} 행 · {1} 열 · {2} 앱의 까닭
 $PPT_TABLE_CUT ='(표를 끝까지 못 읽었다 — {0} 행 {1} 열에서 졌다: {2}. 그 위 행까지만 실었다 — 나머지는 capture_slides.ps1 로 그 장을 본다)'
 # 읽기 손이 던지는 말 — 고른 쪽 · 장이 범위 밖({0} 단위 낱말 · {1} 범위 밖 번호 · {2} 수) · 고른 시트가 없다({0} 없는 이름 · {1} 있는 이름)
 $PICK_OUTSIDE = '그런 {0}이 없다: {1} — {0}은 1 ~ {2}'
@@ -195,8 +194,6 @@ $PLAIN_PAGES_FROM_ARG = '--pages-from'
 $PLAIN_BUILD_MARK_CHARS = 8
 # 짓는 손에 넘기는 일감 파일의 꼬리 — 큰 글을 관으로 넘기면 PowerShell 5.1 의 $OutputEncoding(기본 ASCII)이 한글을 깬다
 $PLAIN_WORK_EXT = '.work'
-# 클립보드 한 판(Invoke-ClipboardPass)이 처음 비우기에서 진 말 — 다른 프로그램이 클립보드를 쥐고 있다
-$CLIP_CLEAR_FAILED = '클립보드를 못 비웠다 — 다른 프로그램이 쥐고 있다. 잠시 뒤 다시 부른다'
 # 덱을 장째 복사한 클립보드의 발표 패키지 형식 · 그 형식이 올라오기를 기다리는 한도와 틈(ms)
 $PPT_SLIDES_FORMAT = 'PowerPoint 14.0 Slides Package'
 $PPT_CLIP_WAIT_MS = 10000

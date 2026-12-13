@@ -14,7 +14,7 @@
 - `data-context-extractor` — 회사 데이터 스킬을 새로 지어 내주는 스킬이다. 원장 목록 · 열 뜻은 bi-matrix-data 의 원장 정의와 목록이
   이미 들어 자리가 겹치고, 지을 스킬의 `SKILL.md` 를 이름으로 가리켜 `GUIDE.md` 로 바꾸는 받기와도 안 맞는다
 - 플러그인의 커넥터 선언(`.mcp.json`) — Snowflake · BigQuery 같은 바깥 창고를 잇는다. 회사 숫자는 회사 손(bi-matrix-data ·
-  refractory-mes-data · company-ecm)이 받아, 문 스킬의 「데이터는 회사 손에서 받는다」가 그 자리를 맡는다
+  refractory-qm-data · refractory-mes-data · company-ecm)이 받아, 문 스킬의 「데이터는 회사 손에서 받는다」가 그 자리를 맡는다
 - 플러그인의 슬래시 명령 꼴 — 이름이 같은 안내를 여는 것으로 대신한다
 - finance 플러그인의 나머지(결산 · 분개 · 대사 · 재무제표 · SOX 감사) — 재무팀의 일이고, 미국 회계 기준 · SOX 가 몸통이라 한국 기준으로
   바꿔 대야 한다

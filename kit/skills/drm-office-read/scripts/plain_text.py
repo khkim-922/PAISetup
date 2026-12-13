@@ -2,8 +2,9 @@
 
 코드를 못 돌리는 부르는 쪽(사람 없는 아침 보고 · 문서함 ``read`` · DRM 길잡이)은 감긴 문서의 글을 이 손을 거쳐서만 받는다 — 그 글을
 평문 파일 곁에서 함께 낸다. 워드 · PDF 는 공식 안내의 명령(``pandoc -t markdown``) 그대로(겉 표만 꼬리표로 · 받은 표는 ``-t json`` 의
-칸으로 지은 파이프 표), 엑셀은 openpyxl 로 읽어 칸에 저장된 서식으로
-되살린 표 줄이다 — 날값을 그대로 내는 파서는 ``87.5%`` 를 ``0.875`` 로, ``1.2345E-05`` 를 ``0.000012`` 로 바꾼다.
+칸으로 지은 파이프 표), 엑셀은 openpyxl 로 읽어 칸마다 엑셀 화면의 글자로 쓴 표 줄이다 — 그 글자는 곁의 서식 엔진
+``xl_shown.py``(씨앗 ``seeds/office/xl_shown.py`` 의 빌린 사본)가 칸에 저장된 서식으로 짓는다. 날값을 그대로 내는 파서는 ``87.5%`` 를
+``0.875`` 로, ``1.23E-05`` 를 ``0.000012345`` 로, ``"x;y" aaa`` 의 날짜를 ``46366`` 으로 바꾼다.
 
 부르는 꼴 — 짓는 손(``plain_build.py``)이 지은 뒤 같은 프로세스에서 부른다(파이썬을 한 판에 한 번 띄운다)::
 
@@ -24,7 +25,6 @@
 """
 from __future__ import annotations
 
-import datetime
 import json
 import re
 import shutil
@@ -33,6 +33,8 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+
+import xl_shown                                   # 곁의 엑셀 서식 엔진 — 씨앗의 빌린 사본(같은 폴더라 이름으로 싣는다)
 
 HERE = Path(__file__).resolve().parent
 ANSWER_FILE = HERE / "answer.json"
@@ -569,82 +571,12 @@ def picked_tables_text(parts: list[tuple[int | None, Path]], picks: list[int], h
         return "\n".join(lines).replace("\n\n\n", "\n\n") + "\n", {"tables": len(numbered), "picked": picks}
 
 
-# ── 엑셀 — 칸에 저장된 서식으로 되살린 표 줄 ──────────────────────────────────────────────────────
-
-def format_kind(fmt: str) -> tuple[str, int]:
-    """칸의 서식 코드 하나 → (갈래, 소수 자리). 갈래는 Date · DateTime · Time · Percent · Thousands · Fixed · Raw — 수 칸은 시각 · 백분율 ·
-    천 단위 · 고정 소수만 되살리고 나머지는 날값이다. 따옴표 글 · 역빗금 뒤 글자 · ``[$-412]`` 꼴은 서식의 뜻이 아니라 걷고 본다.
-    빌린 규격 — mail-secretary ``secretary/office_read.ps1`` 의 ``Format-Cell``(9f9cf9b)."""
-    f = re.sub(r"\[[^\]]*\]", "", re.sub(r"\\.", "", re.sub(r'"[^"]*"', "", fmt or ""))).lower()
-    if re.search("[yd]", f):
-        kind = "DateTime" if "h" in f else "Date"
-    elif "h" in f and ":" in f:
-        kind = "Time"
-    elif "%" in f:
-        kind = "Percent"
-    elif "#,##0" in f:
-        kind = "Thousands"
-    elif re.fullmatch(r"0\.0+", f):
-        kind = "Fixed"
-    else:
-        kind = "Raw"
-    places = re.search(r"\.(0+)", f)
-    return kind, len(places.group(1)) if places else 0
-
-
-def round_trip(value: float) -> str:
-    """수의 날값 글 — 되돌려 읽으면 같은 수가 되는 가장 짧은 꼴(지수는 ``1.2345E-05`` 꼴). 정수 값은 소수점 없이."""
-    if float(value).is_integer() and abs(value) < 1e15:
-        return str(int(value))
-    text = repr(float(value))
-    if "e" in text:
-        mantissa, exp = text.split("e")
-        return f"{mantissa}E{int(exp):+03d}"
-    return text
-
-
-def date_text(value: datetime.datetime, kind: str) -> str:
-    """날짜 칸의 글 — 갈래가 Date 면 날짜만, DateTime 이면 날짜와 시각, 그 밖은 시각이 0 이면 날짜만."""
-    if kind == "Date" or (kind != "DateTime" and value.time() == datetime.time()):
-        return value.strftime("%Y-%m-%d")
-    return value.strftime("%Y-%m-%d %H:%M")
-
-
-def temporal_text(value, kind: str) -> str | None:
-    """날짜 · 시각 칸(openpyxl 이 날짜 서식의 칸을 날짜 · 시각으로 준다)의 글 — 시각 갈래면 시:분, 그 밖은 ``date_text``. 날짜 · 시각이
-    아니면 None."""
-    if isinstance(value, datetime.datetime):
-        return value.strftime("%H:%M") if kind == "Time" else date_text(value, kind)
-    if isinstance(value, datetime.time):
-        return value.strftime("%H:%M")
-    if isinstance(value, datetime.date):
-        return value.strftime("%Y-%m-%d")
-    return None
-
-
-NUMBER_SHAPES = {
-    "Time": lambda v, n: (datetime.datetime(1899, 12, 30) + datetime.timedelta(days=v)).strftime("%H:%M"),
-    "Percent": lambda v, n: f"{v * 100:.{n}f}%",
-    "Thousands": lambda v, n: f"{v:,.{n}f}",
-    "Fixed": lambda v, n: f"{v:.{n}f}",
-}
-
+# ── 엑셀 — 칸마다 엑셀 화면의 글자로 쓴 표 줄 ──────────────────────────────────────────────────────
 
 def cell_text(value, fmt: str) -> str:
-    """칸 하나를 사람이 읽는 글로 — 빈 칸은 빈 글, 날짜 칸은 날짜 글(``temporal_text``), 수는 그 칸 서식의 갈래(``format_kind``)의 시각 ·
-    백분율 · 천 단위 · 고정 소수로(``NUMBER_SHAPES`` — 그 밖은 날값 ``round_trip``), 그 밖은 그대로(글 안 줄 나눔만 ``CELL_BREAK`` — 안
-    바꾸면 표 줄 하나가 두 줄로 갈려 뒤 칸이 다음 행으로 읽힌다). 오류 칸은 오류 이름 글로 온다."""
-    if value is None:
-        return ""
-    kind, places = format_kind(fmt)
-    shown = temporal_text(value, kind)
-    if shown is not None:
-        return shown
-    if isinstance(value, datetime.timedelta):
-        value = value.total_seconds() / 86400
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return re.sub(r"\r\n|\r|\n", CELL_BREAK, str(value))
-    return NUMBER_SHAPES.get(kind, lambda v, n: round_trip(v))(value, places)
+    """칸 하나를 사람이 엑셀 화면에서 본 글로 — 서식 엔진(``xl_shown.shown``)이 짓고, 글 안 줄 나눔만 ``CELL_BREAK`` 로 바꾼다(안 바꾸면
+    표 줄 하나가 두 줄로 갈려 뒤 칸이 다음 행으로 읽힌다). 빈 칸은 빈 글이다."""
+    return re.sub(r"\r\n|\r|\n", CELL_BREAK, xl_shown.shown(value, fmt))
 
 
 def sheet_state(sheet: dict, slices: list[dict]) -> str:
@@ -770,6 +702,7 @@ def sheet_text(xlsx: Path, plan: dict) -> tuple[str, dict]:
     partial = partial_count(plan, read_order(plan))
     lines = outline_lines(plan, outline_head()) + lead_lines(plan, partial)
     if windows:
+        xl_shown.teach_openpyxl()                 # 열기 전에 — 날짜 판정이 열 때 칸 값의 갈래(날짜인가)를 굳힌다
         wb = load_workbook(xlsx, data_only=True)
         for name, window in windows:
             lines += window_lines(wb[name], name, window)

@@ -1,16 +1,18 @@
 ﻿<#
-    drm-office-read 의 바탕 — 확장자 표 · 머리 바이트 · 문서함 문 · 번호 고름 · 글 밖 셈 · 클립보드 한 판 · 값 격자의 JSON 고리를 든다.
-    앱 띄우기 · Job · 멈춤 지킴은 씨앗의 빌린 사본(office-launch.ps1 · office-job.ps1 · office-stall.ps1)을 여기서 싣고, 열기 · 끝내기 ·
-    끝 정리는 세션 조각(office-session.ps1)이 싣는다.
+    drm-office-read 의 바탕 — 확장자 표 · 머리 바이트 · 문서함 문 · 번호 고름 · 글 밖 셈 · 숨긴 시트를 든다.
+    앱 띄우기 · Job · 멈춤 지킴 · 클립보드 한 판은 씨앗의 빌린 사본(office-launch.ps1 · office-job.ps1 · office-stall.ps1 ·
+    office-clipboard.ps1)을 여기서 싣고, 열기 · 끝내기 · 끝 정리는 세션 조각(office-session.ps1)이 싣는다.
     실으면 곁의 값 파일 handler.json 에서 확장자 표를, answer.json 에서 답의 꼴을 읽고(못 읽거나 비면 던진다) Job · 창 C# 형을 한 번
-    짓는 것 말고는 아무것도 안 돈다 — 클립보드 · JSON 고리의 C# 형은 처음 부를 때 짓는다.
+    짓는 것 말고는 아무것도 안 돈다 — 클립보드의 C# 형은 처음 부를 때 짓는다.
     싣개 office-read.ps1 이 값 자리 다음에 싣는다.
 #>
 
-# 띄우기 · Job · 멈춤 지킴 — 씨앗의 빌린 사본이다(진본 seeds/office/). 실으면 Job · 창 C# 형을 한 번 짓는다
+# 띄우기 · Job · 멈춤 지킴 · 클립보드 한 판(그림 뜨기와 덱 벗기기가 함께 쓴다) — 씨앗의 빌린 사본이다(진본 seeds/office/). 실으면 Job · 창
+# C# 형을 한 번 짓는다 — 클립보드 형은 처음 부를 때 짓는다
 . (Join-Path $PSScriptRoot 'office-job.ps1')
 . (Join-Path $PSScriptRoot 'office-launch.ps1')
 . (Join-Path $PSScriptRoot 'office-stall.ps1')
+. (Join-Path $PSScriptRoot 'office-clipboard.ps1')
 
 # ── 확장자 표 — 곁의 값 파일 handler.json 의 handler 를 해시로 싣는다 ────────────────────────
 # 못 읽거나 표가 비면 싣는 자리에서 던진다 — 빈 표로 서서 모든 파일을 「못 읽는 꼴」로 세는 것보다 깨진 설치를 바로 드러낸다
@@ -188,68 +190,4 @@ function Test-ExcelSheetHidden {
     <# 시트의 보이기 값이 「보임」이 아닌가 — 숨김 · 아주 숨김이면 참, 못 물으면 거짓. 조회(시트) #>
     param($Sheet)
     try { return ([int]$Sheet.Visible -ne $XL_SHEET_VISIBLE) } catch { return $false }
-}
-
-# ── 클립보드 형 — 그림 뜨기(capture_pages.ps1)와 덱 벗기기의 한 판(strip.ps1 의 Invoke-ClipboardPass)이 함께 쓴다 ──────────────────────────────────────
-# 클립보드는 PC 에 하나다 — 한 판은 비우고 복사하고 받고 다시 비운다. 프로세스 사이의 차례는 없다: 그 사이 다른 복사가 끼어들면 받는
-# 쪽이 제 것인지 가린다(덱 벗기기는 장 수로)
-
-function Initialize-Clipboard {
-    <# Win32 클립보드를 직접 여는 C# 형(DrmClipboard)을 짓는다 — 이미 있으면 안 짓는다(한 프로세스에서 여러 번 부르는 쪽이 있다).
-       WinForms Clipboard 는 STA 를 요구하고 EMF 를 못 꺼낸다. 형 짓기(이 프로세스 안) #>
-    if ('DrmClipboard' -as [type]) { return }
-    Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-using System.Threading;
-public static class DrmClipboard {
-    const uint CF_ENHMETAFILE = 14;
-    [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr owner);
-    [DllImport("user32.dll")] static extern bool CloseClipboard();
-    [DllImport("user32.dll")] static extern bool EmptyClipboard();
-    [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint format);
-    [DllImport("gdi32.dll")] static extern uint GetEnhMetaFileBits(IntPtr metafile, uint size, byte[] buffer);
-    // 다른 프로세스가 잠깐 쥐고 있을 수 있어 몇 번 다시 연다.
-    static bool Open() {
-        for (int i = 0; i < 20; i++) { if (OpenClipboard(IntPtr.Zero)) return true; Thread.Sleep(50); }
-        return false;
-    }
-    public static bool Clear() {
-        if (!Open()) return false;
-        try { return EmptyClipboard(); } finally { CloseClipboard(); }
-    }
-    public static byte[] EnhMetaFileBits() {
-        if (!Open()) return null;
-        try {
-            IntPtr handle = GetClipboardData(CF_ENHMETAFILE);
-            if (handle == IntPtr.Zero) return null;
-            uint size = GetEnhMetaFileBits(handle, 0, null);
-            if (size == 0) return null;
-            byte[] bits = new byte[size];
-            GetEnhMetaFileBits(handle, size, bits);
-            return bits;
-        } finally { CloseClipboard(); }
-    }
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterClipboardFormat(string name);
-    [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr memory);
-    [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr memory);
-    [DllImport("kernel32.dll")] static extern UIntPtr GlobalSize(IntPtr memory);
-    // 등록 형식 하나의 바이트 그대로 — 덱을 장째 복사한 발표 패키지(pptx) 따위. 없거나 못 풀면 null
-    public static byte[] Bytes(string name) {
-        if (!Open()) return null;
-        try {
-            IntPtr memory = GetClipboardData(RegisterClipboardFormat(name));
-            if (memory == IntPtr.Zero) return null;
-            int size = (int)GlobalSize(memory).ToUInt64();
-            IntPtr at = size > 0 ? GlobalLock(memory) : IntPtr.Zero;
-            if (at == IntPtr.Zero) return null;
-            try {
-                byte[] bytes = new byte[size];
-                Marshal.Copy(at, bytes, 0, size);
-                return bytes;
-            } finally { GlobalUnlock(memory); }
-        } finally { CloseClipboard(); }
-    }
-}
-"@
 }

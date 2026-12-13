@@ -31,8 +31,8 @@
 덩이(``blocks``)는 시트에서 받은 창 하나다 — 큰 시트의 앞 행 · 고른 범위만 받는 판이 있어 A1 에서 안 시작할 수 있고, 덩이 안의 자리는 다
 ``origin`` 기준이다(``Value(11)`` 의 칸 자리는 받은 범위의 첫 칸 기준이다). 수식은 ``formulas`` 격자(``Range.Formula`` — 다른 시트를
 가리키는 수식도 글자 그대로 온다)에서, 값은 ``values``(``Value2``)에서, 병합 · 숨긴 행과 열 · 칸 서식 · 배열 수식의 자리 · 수식 칸 값의
-꼴은 ``xml``(``Range.Value(11)`` — SpreadsheetML 2003)에서 받는다. 내장 서식의
-이름(``Standard`` 따위)은 곁의 값 파일 ``xl_formats.json`` 의 표로 코드로 바꾼다. openpyxl 은 수식과 값을 함께 못 쓰므로, 지은 시트 XML 의
+꼴은 ``xml``(``Range.Value(11)`` — SpreadsheetML 2003)에서 받는다. 그 덩이는 곁의 ``xl_xmlss.py`` 가 푼다(씨앗
+``seeds/office/xl_xmlss.py`` 의 빌린 사본 — 내장 서식의 이름도 거기서 코드로 바뀐다). openpyxl 은 수식과 값을 함께 못 쓰므로, 지은 시트 XML 의
 수식 칸 ``<v>`` 에 엑셀이 셈한 값을 끼운다.
 """
 import io
@@ -45,11 +45,9 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import flat_opc                                   # 곁의 워드 Flat OPC 되감기 — 씨앗의 빌린 사본(같은 폴더라 이름으로 싣는다)
+import xl_xmlss                                   # 곁의 엑셀 Value(11) 풀기 — 씨앗의 빌린 사본
 import plain_text                                 # 곁의 글 짓는 손 — 스크립트 폴더가 sys.path 첫 자리다(-I 없이 부른다)
 
-HERE = Path(__file__).resolve().parent
-FORMATS_FILE = HERE / "xl_formats.json"
-FORMATS_KEY = "named_format"
 PART_SUFFIX = ".part"
 
 
@@ -80,110 +78,15 @@ def build_docx(src: Path, out: Path) -> None:
 
 # ── xlsx — 엑셀 칸 JSON 짓기 ──────────────────────────────────────────────────────────────────────
 
-SS = "urn:schemas-microsoft-com:office:spreadsheet"
 MAIN_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
-# Value(11) 글에 칸 글의 제어 글자가 문자 참조(&#1; 따위)로 들 수 있다 — XML 1.0 이 못 받는 참조라 읽기 전에 걷는다(쓰는 것은 속성뿐이다)
-BAD_CHAR_REF = re.compile(r"&#(?:x0*(?:[0-8bBcCeE]|1[0-9a-fA-F])|0*(?:[0-8]|1[124-9]|2[0-9]|3[01]));")
 # 지은 시트 XML 의 수식 칸 — 값 자리가 빈 꼴. ⚠ 글자 묶음은 ``[^<]*`` 로 쓴다 — ``.*?`` 는 수만 행에서 되짚기로 몇십 분을 돈다
 FORMULA_CELL = re.compile(r'<c r="([A-Z]+[0-9]+)"([^>]*)><f([^>]*)>([^<]*)</f><v></v></c>')
-# 배열 수식 자리(R1C1 · 그 칸 기준)의 한 끝 — 「R」 · 「R[2]」 · 「R5」 와 같은 열 쪽
-R1C1_END = re.compile(r"R(\[-?\d+\]|\d+)?C(\[-?\d+\]|\d+)?")
 SHEET_STATES = ("visible", "hidden", "veryHidden")
-GENERAL = ("", "General")
 # 수식 · 이름이 가리키는 시트 — 「'시트 이름'!」 · 「시트!」
 SHEET_REF = re.compile(r"""(?:'((?:[^']|'')+)'|([^\s'!=(),:;+\-*/&^<>{}\[\]"]+))!""")
 # 새 함수의 파일 꼴 머리 — 엑셀은 화면에 안 보이지만 파일에는 이 머리를 단다
 NEW_FUNCTION_PREFIX = "_xlfn."
-
-
-def load_named_formats() -> dict:
-    """곁의 값 파일 ``xl_formats.json`` 의 이름 서식 표(Value(11) 가 내장 서식을 이름으로 적는 것 → 대표 코드). 못 읽거나 비면 ``BuildFailed``."""
-    try:
-        table = json.loads(FORMATS_FILE.read_text(encoding="utf-8"))[FORMATS_KEY]
-    except (OSError, ValueError, KeyError) as exc:
-        raise BuildFailed(f"이름 서식 표를 못 읽었다({FORMATS_FILE.name}): {exc}") from None
-    if not table:
-        raise BuildFailed(f"이름 서식 표가 비었다({FORMATS_FILE.name})")
-    return table
-
-
-def _ss(node, name, fallback=None):
-    return node.get(f"{{{SS}}}{name}", fallback)
-
-
-def _num(node, name, fallback):
-    try:
-        return int(_ss(node, name, fallback))
-    except (TypeError, ValueError):
-        return fallback
-
-
-def _r1c1_end(text, row, col):
-    """R1C1 끝 하나(그 칸 기준)를 (행, 열)로 — 빈 자리는 같은 행 · 열, 대괄호는 상대, 숫자는 절대다. 꼴이 아니면 None."""
-    m = R1C1_END.fullmatch(text)
-    if not m:
-        return None
-
-    def one(part, here):
-        if not part:
-            return here
-        return here + int(part[1:-1]) if part.startswith("[") else int(part)
-    return one(m.group(1), row), one(m.group(2), col)
-
-
-def read_sheet_xml(xml: str, named: dict, origin=(1, 1)) -> dict:
-    """Value(11) 글 하나 → 칸마다의 서식 · 값의 꼴 · 병합 · 배열 수식 자리와 숨긴 행 · 열. 자리는 시트의 (행, 열)이다 — 글 안의 자리는 받은
-    범위의 첫 칸(``origin``) 기준이라 그만큼 민다. 행 · 칸의 자리는 ss:Index 가 건너뛴 빈 칸 · 행과 ss:Span 이 이은 빈 행을 세고 가로 병합이
-    다음 칸을 민다. 칸에 스타일이 없으면 그 행의 것, 그것도 없으면 그 열의 것이다. 내장 서식의 이름은 ``named`` 로 코드로 바꾼다."""
-    got = {"formats": {}, "types": {}, "merges": [], "arrays": {}, "hidden_rows": set(), "hidden_cols": set()}
-    if not xml:
-        return got
-    dr, dc = origin[0] - 1, origin[1] - 1
-    root = ET.fromstring(BAD_CHAR_REF.sub("", xml))
-    styles = {}
-    for style in root.iter(f"{{{SS}}}Style"):
-        fmt = style.find(f"{{{SS}}}NumberFormat")
-        code = _ss(fmt, "Format", "") if fmt is not None else ""
-        styles[_ss(style, "ID")] = named.get(code, code)
-    table = root.find(f".//{{{SS}}}Table")
-    if table is None:
-        return got
-    col_style, col_at = {}, 0
-    for column in table.findall(f"{{{SS}}}Column"):
-        col_at = _num(column, "Index", col_at + 1)
-        span = _num(column, "Span", 0)
-        for k in range(col_at, col_at + span + 1):
-            if _ss(column, "StyleID"):
-                col_style[k] = _ss(column, "StyleID")
-            if _ss(column, "Hidden") == "1":
-                got["hidden_cols"].add(k + dc)
-        col_at += span
-    row_at, row_span = 0, 0
-    for row in table.findall(f"{{{SS}}}Row"):
-        row_at = _num(row, "Index", row_at + 1 + row_span)    # 앞 행의 Span 은 그만큼 같은 빈 행이 이어진 것이다
-        row_span = _num(row, "Span", 0)
-        if _ss(row, "Hidden") == "1":
-            got["hidden_rows"].update(range(row_at + dr, row_at + row_span + 1 + dr))
-        row_style, col = _ss(row, "StyleID"), 0
-        for cell in row.findall(f"{{{SS}}}Cell"):
-            col = _num(cell, "Index", col + 1)
-            at = (row_at + dr, col + dc)
-            code = styles.get(_ss(cell, "StyleID") or row_style or col_style.get(col), "")
-            if code not in GENERAL:
-                got["formats"][at] = code
-            data = cell.find(f"{{{SS}}}Data")
-            if data is not None:
-                got["types"][at] = _ss(data, "Type", "")
-            across, down = _num(cell, "MergeAcross", 0), _num(cell, "MergeDown", 0)
-            if across or down:
-                got["merges"].append((at[0], at[1], at[0] + down, at[1] + across))
-            if _ss(cell, "ArrayRange"):
-                ends = [_r1c1_end(t, *at) for t in _ss(cell, "ArrayRange").split(":")]
-                if all(ends):
-                    got["arrays"][at] = (ends[0], ends[-1])
-            col += across
-    return got
 
 
 def is_formula(text) -> bool:
@@ -210,8 +113,8 @@ def file_formula(text: str) -> str | None:
     return tokens.render()
 
 
-def put_block(ws, block: dict, named: dict) -> tuple[dict, dict]:
-    """칸 JSON 의 덩이 하나를 시트의 그 자리(``origin``)에 싣고 (수식 칸마다 엑셀이 셈한 값과 그 꼴 {칸 주소: (값, Value(11) 의 꼴)}, 덩이의
+def put_block(ws, block: dict) -> tuple[dict, dict]:
+    """칸 JSON 의 덩이 하나를 시트의 그 자리(``origin``)에 싣고 (수식 칸마다 엑셀이 셈한 값과 오류 칸인가 {칸 주소: (값, 오류 칸인가)}, 덩이의
     병합 · 숨김 · 배열 수식 자리)를 낸다. 수식은 ``=`` 로 시작하는 ``formulas`` 칸이다. 배열 수식은 왼쪽 위 칸에 자리째 싣고, 그 자리의 나머지
     칸은 값만 싣는다(엑셀도 그렇다). 글 칸은 글로 못 박는다 — openpyxl 은 오류 이름을 닮은 글(``#N/A``)을 오류로 바꾸는데, Value(11) 가
     오류라 한 칸만 오류다."""
@@ -219,7 +122,7 @@ def put_block(ws, block: dict, named: dict) -> tuple[dict, dict]:
     from openpyxl.worksheet.formula import ArrayFormula
 
     r0, c0 = block.get("origin") or (1, 1)
-    shape = read_sheet_xml(block.get("xml") or "", named, (r0, c0))
+    shape = xl_xmlss.read_sheet_xml(block.get("xml") or "", (r0, c0))
     formulas, values = block.get("formulas") or [], block.get("values") or []
     array_rest = set()
     for top, ((r1, c1), (r2, c2)) in shape["arrays"].items():
@@ -230,7 +133,7 @@ def put_block(ws, block: dict, named: dict) -> tuple[dict, dict]:
             r, c = r0 + i, c0 + k
             shown = formulas[i][k] if i < len(formulas) and k < len(formulas[i]) else None
             formula = file_formula(shown) if is_formula(shown) and (r, c) not in array_rest else None
-            kind = shape["types"].get((r, c), "")
+            error = (r, c) in shape["errors"]
             cell = ws.cell(row=r, column=c)
             if formula:
                 if (r, c) in shape["arrays"]:
@@ -238,23 +141,23 @@ def put_block(ws, block: dict, named: dict) -> tuple[dict, dict]:
                     cell.value = ArrayFormula(f"{get_column_letter(c1)}{r1}:{get_column_letter(c2)}{r2}", formula)
                 else:
                     cell.value = formula
-                cached[cell.coordinate] = (value, kind)
+                cached[cell.coordinate] = (value, error)
             elif value is not None:
                 cell.value = value
-                if isinstance(value, str) and kind != "Error":
+                if isinstance(value, str) and not error:
                     cell.data_type = "s"
             if (r, c) in shape["formats"]:
                 cell.number_format = shape["formats"][(r, c)]
     return cached, shape
 
 
-def build_sheet(wb, sheet: dict, named: dict):
+def build_sheet(wb, sheet: dict):
     """칸 JSON 의 시트 하나를 짓는 걸음을 엮는다 — 덩이마다 싣기(``put_block``) → 칸 밖의 것 달기(``finish_sheet``). 내는 것: (시트, 그 시트의
-    수식 칸마다 엑셀이 셈한 값과 그 꼴 — ``<v>`` 에 끼울 것)."""
+    수식 칸마다 엑셀이 셈한 값과 오류 칸인가 — ``<v>`` 에 끼울 것)."""
     ws = wb.create_sheet(sheet["name"])
     cached, shapes = {}, []
     for block in sheet.get("blocks") or []:
-        got, shape = put_block(ws, block, named)
+        got, shape = put_block(ws, block)
         cached.update(got)
         shapes.append(shape)
     finish_sheet(ws, sheet, shapes)
@@ -293,8 +196,8 @@ def _escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _cached_v(value, kind):
-    """수식 칸의 셈한 값 → (꼴 속성, ``<v>`` 글) — 수는 꼴 없이, 참거짓 ``b``, 오류 ``e``(Value(11) 가 오류라 할 때), 그 밖의 글 ``str``.
+def _cached_v(value, error):
+    """수식 칸의 셈한 값과 오류 칸인가 → (꼴 속성, ``<v>`` 글) — 수는 꼴 없이, 참거짓 ``b``, 오류 ``e``(Value(11) 가 오류라 할 때), 그 밖의 글 ``str``.
     값이 없으면 None(빈 ``<v>`` 를 둔다)."""
     if value is None:
         return None
@@ -302,7 +205,7 @@ def _cached_v(value, kind):
         return "b", "1" if value else "0"
     if isinstance(value, (int, float)):
         return "", repr(value)
-    return ("e" if kind == "Error" else "str"), _escape(str(value))
+    return ("e" if error else "str"), _escape(str(value))
 
 
 def _sheet_parts(src: zipfile.ZipFile) -> dict:
@@ -326,7 +229,7 @@ def put_cached_values(raw: bytes, cached_by_sheet: dict) -> bytes:
             cached = cached_by_sheet.get(parts.get(info.filename))
             if cached:
                 def fill(m, cached=cached):
-                    got = _cached_v(*cached.get(m.group(1), (None, "")))
+                    got = _cached_v(*cached.get(m.group(1), (None, False)))
                     if got is None:
                         return m.group(0)
                     kind, text = got
@@ -368,12 +271,11 @@ def build_xlsx(shape: dict, out: Path, *, need_grid: bool = True) -> bool:
         from openpyxl import Workbook
     except ImportError:
         raise BuildFailed("openpyxl 이 없다 — python -m pip install openpyxl") from None
-    named = load_named_formats()
     wb = Workbook()
     wb.remove(wb.active)
     cached_by_sheet, sheets = {}, {}
     for sheet in shape.get("sheets") or []:
-        ws, cached = build_sheet(wb, sheet, named)
+        ws, cached = build_sheet(wb, sheet)
         cached_by_sheet[ws.title], sheets[ws.title] = cached, ws
     if not wb.worksheets:
         if not need_grid:

@@ -25,7 +25,8 @@ description: "표 · 숫자를 놓고 SQL 을 짜거나, 처음 보는 표의 �
 안내가 「연결된 data warehouse」에 묻는 자리는 아래 손이 맡는다. 그 손의 스킬이 든 차례를 먼저 따른다.
 
 - SAP 의 손익 · 원가 · 구매 · 재고 · 판매 숫자 — 스킬 bi-matrix-data(계획 · 목표처럼 문서에 든 숫자를 원장에 넣어 견주는 것도 그 스킬)
-- 내화물 MES 의 실적 · 재고와 품질관리 검사실적 — 스킬 refractory-mes-data
+- 내화물 품질관리 검사실적 — 스킬 refractory-qm-data
+- 내화물 MES 의 실적 · 재고 — 스킬 refractory-mes-data(제작자 PC 에만 있다 · #451)
 - 문서함(ECM)의 엑셀 · 문서 — 스킬 company-ecm 의 `read <열쇠>`
 - 그 밖에 이 PC 에 있는 CSV · 엑셀 — pandas 로 읽는다
 

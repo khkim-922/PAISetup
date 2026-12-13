@@ -1191,8 +1191,8 @@ $FreeSkills = [ordered]@{
   'mailbox-tidy'             = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
   # 회사 일의 바탕 — 사내 세션 · 메일함 주소 · 사용자 폴더 · 오늘 보고 · 업무 파일을 한 번에 낸다. 메일 손과 업무 파악 손을 불러 쓰므로 같은 묶음 · 같은 조건으로 선다
   'company-work'             = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
-  # 회사 데이터 — 내화물 MES · BI-Matrix 의 화면을 읽어 원장에 쌓는다. 바탕 ep-login 의 세션 손을 불러 쓰므로 같은 묶음 · 같은 조건으로 선다
-  'refractory-mes-data'      = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
+  # 회사 데이터 — 내화물 품질관리 검사실적 · BI-Matrix 의 화면을 읽어 원장에 쌓는다. 바탕 ep-login 의 세션 손을 불러 쓰므로 같은 묶음 · 같은 조건으로 선다
+  'refractory-qm-data'       = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
   'bi-matrix-data'           = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
   # 아뜰리에 보고 — 사내 아뜰리에 서버로 짓고 회사 메일로 보낸다. 메일 손을 불러 쓰므로 같은 묶음 · 같은 조건으로 선다
   'atelier-report'           = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
