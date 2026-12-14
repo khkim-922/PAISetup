@@ -35,6 +35,9 @@ LANE_NAME_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,47}')   # 트리 폴더 
 TREE_PREFIX = 'lane-'                  # 트리 폴더 · 피어 세션 이름 머리 — 트리는 바탕의 `HARNESS_TREES` 자리에 선다
 BRANCH_PREFIX = 'lane/'                # 레인 가지 머리
 DEFAULT_BASE = 'main'                  # 트리가 뜨는 판 — 로컬 가지 이름(원격을 안 당긴다)
+# 홈 막이 — 이 커밋부터 설정 저장소의 SessionStart 훅이 작업 트리에서 뜬 세션의 홈 동기화를 막는다. 트리는 제 판의 훅을 돌리므로 이 커밋을
+#   안 든 판의 트리는 이 PC 의 홈(규범 · 스킬 · 훅 · settings.json)을 그 옛 판으로 덮는다(#460). 이 커밋이 없는 저장소는 재지 않는다
+HOME_GUARD_COMMIT = '380896549a97d10806bd837ea78246de197e3f5d'
 RECORD_DIR = 'claude-lane'             # 트리의 git 자리 안 기록 폴더 — 트리를 걷으면 git 이 함께 걷는다
 RECORD_FILE = 'lane.json'
 BILLINGS = ('subscription', 'api', 'local')
@@ -171,6 +174,10 @@ def make_tree(main, name, base):
     rc, sha, err = git(['rev-parse', '--verify', '--quiet', f'{base}^{{commit}}'], main)
     if rc != 0 or not sha:
         raise Refused(f'--base {base} 를 본 사본에서 못 찾는다 {err}'.rstrip())
+    if git(['cat-file', '-e', f'{HOME_GUARD_COMMIT}^{{commit}}'], main)[0] == 0 \
+            and git(['merge-base', '--is-ancestor', HOME_GUARD_COMMIT, sha], main)[0] != 0:
+        raise Refused(f'--base {base} 는 홈 막이({HOME_GUARD_COMMIT[:8]}) 앞의 판이다 — 그 트리의 시작 훅이 이 PC 의 홈을 그 판으로 '
+                      f'덮는다(#460). 막이를 든 판(main 따위)에서 띄운다')
     rc, _, err = git(['worktree', 'add', '-q', str(tree), '-b', BRANCH_PREFIX + name, sha], main)
     if rc != 0:
         raise Refused(f'트리를 못 세웠다 — {err}')
@@ -554,7 +561,7 @@ def build_parser():
     ap.add_argument('--resume', metavar='NAME', help='끝난 레인을 제 트리에서 대화째 잇는다 — 프롬프트 파일이 이어 줄 말이다')
     ap.add_argument('--handoff', metavar='NAME',
                     help='인계로 멈춘 레인을 제 트리에서 새 대화로 잇는다 — 처음 봉투 · 앞 판의 인계 · 트리의 사실을 러너가 싣고, 프롬프트 파일은 덧말이다')
-    ap.add_argument('--base', default=DEFAULT_BASE, metavar='REF', help=f'트리가 뜨는 본 사본의 판. 기본 {DEFAULT_BASE}(로컬)')
+    ap.add_argument('--base', default=DEFAULT_BASE, metavar='REF', help=f'트리가 뜨는 본 사본의 판. 기본 {DEFAULT_BASE}(로컬). 홈 막이 커밋을 안 든 판은 거절한다(#460)')
     ap.add_argument('--billing', choices=BILLINGS,
                     help='결제 — subscription(기본 · claude 가 제 설정으로 붙는다) · api(--key-env 의 키) · local(이 PC 의 로컬 추론 서버)')
     ap.add_argument('--server', metavar='NAME',
