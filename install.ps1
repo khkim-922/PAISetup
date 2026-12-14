@@ -2583,13 +2583,19 @@ if ($hostAgy) {
 # Copilot 묶음 — 훅 · 스킬 설명 한도. 심는 조건 그대로(고른 판만) 잰다.
 # 훅 — 이벤트마다 우리 항목(인자에 `copilot-hooks.py` 가 선 것)이 꼭 하나고, 그 등록이 부르는 해석기와 어댑터가 디스크에 있나. 등록은
 #   `cmd.exe` 가 둘 다 있을 때만 띄우고 진 끝도 0 으로 바꿔(어댑터 머리말 「재다 져도 막지 않는다」) 빠진 것은 훅이 말없이 안 돈 채로
-#   남는다 — 그래서 돌려 보지 않고 경로를 잰다. 이벤트 셋은 어댑터의 배선 표(`EVENTS`)와 짝이다. 부품 줄은 어댑터가 곁에서 불러 쓰는
+#   남는다 — 그래서 돌려 보지 않고 경로를 잰다. 이벤트는 씨앗 어댑터의 배선 표(`EVENTS`)에서 읽는다. 부품 줄은 어댑터가 곁에서 불러 쓰는
 #   파일이고, 목록은 어댑터 머리의 파일 이름 줄(`<이름> = '<파일>.py'`)에서 짓는다 — 몸통 하나가 빠지면 그 판정만 말없이 진다.
 # 남기는 이름 — 없음
 function Measure-CopilotChecks {
 if ($PickKeys -contains 'copilot') {
-  $cpEvents = @('preToolUse', 'postToolUse', 'userPromptSubmitted')
   $cpNow = $null; $cpWhy = ''
+  # 이벤트는 어댑터가 거는 것과 같아야 한다 — 손으로 적으면 어댑터가 이벤트를 걷거나 더한 날 이 검증만 낡는다
+  $cpEvents = @()
+  try {
+    $cpTable = [regex]::Match([IO.File]::ReadAllText($copilotHookPlant), '(?ms)^EVENTS\s*=\s*\{(.*?)\}')
+    $cpEvents = @([regex]::Matches($cpTable.Groups[1].Value, "'([A-Za-z]+)'\s*:") | ForEach-Object { $_.Groups[1].Value })
+  } catch { }
+  if (-not $cpEvents.Count) { $cpWhy = '씨앗 어댑터의 이벤트 표(EVENTS)를 못 읽음' }
   try { $cpNow = Get-Content -LiteralPath $CopilotCfg -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $cpWhy = 'settings.json 을 읽지 못함' }
   if (-not $cpWhy -and -not $cpNow) { $cpWhy = 'settings.json 이 비었음' }
   $cpBad = @()
