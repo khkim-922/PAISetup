@@ -1,13 +1,13 @@
-"""문서 읽기 스킬이 다른 스킬 · 훅에 내주는 값의 한 자리 — 이 폴더의 값 파일 → 다른 스킬 · 훅이 그 파일에서 읽어 쓰는 맨 위 열쇠.
+"""문서 읽기 스킬이 다른 스킬에 내주는 값의 한 자리 — 이 폴더의 값 파일 → 다른 스킬이 그 파일에서 읽어 쓰는 맨 위 열쇠.
 
-다른 스킬 · 훅은 이 폴더에서 여기 적힌 값만 읽는다 — 스크립트 소스를 읽어 그 안의 표나 상수를 긁어 쓰지 않는다. 열쇠를 더하거나
-빼거나 값의 꼴을 바꾸면 그 열쇠를 읽는 스킬 · 훅을 같은 판에 고친다. 명령(``read-drm.ps1`` · ``capture_pages.ps1`` ·
+다른 스킬은 이 폴더에서 여기 적힌 값만 읽는다 — 스크립트 소스를 읽어 그 안의 표나 상수를 긁어 쓰지 않는다. 열쇠를 더하거나
+빼거나 값의 꼴을 바꾸면 그 열쇠를 읽는 스킬을 같은 판에 고친다. 명령(``read-drm.ps1`` · ``capture_pages.ps1`` ·
 ``capture_slides.ps1`` · 입히는 손 ``change_doc.ps1`` · 스킬 company-ecm 이 띄우는 ``plain_build.py tables``)은 값이 아니라 명령으로 내준다 — 그 꼴은 스크립트 머리가 든다. 조각
 둘은 점 소싱으로 내준다 — 스킬 company-ecm 의 닫는 손(``close_view.ps1``)이 ``office-values.ps1`` 을 싣고 ``office-session.ps1`` 의
 ``Find-OpenDocument`` · ``Get-RunningOfficeApps`` · ``Get-OpenDocuments`` · ``Test-Clean`` · ``Release-ComObject`` · ``Measure-PersonDocuments`` ·
 ``Get-PersonDocumentNames`` 를 부른다(파워셸 싣기는
-아래 표를 재는 훑기가 못 읽어 표 밖에 적는다). DRM 길잡이 훅은 ``SKILL.md`` ·
-``read-drm.ps1`` · ``office-read.ps1`` 이 다 있는가로 이 스킬이 깔렸나를 가려 그 세 이름도 약속이다. 함수마다의 계약은 그 함수 머리가 든다.
+아래 표를 재는 훑기가 못 읽어 표 밖에 적는다). ``SKILL.md`` ·
+``read-drm.ps1`` · ``office-read.ps1`` 세 이름은 입구의 약속이다. 함수마다의 계약은 그 함수 머리가 든다.
 
 ``handler.json`` 의 ``call`` 은 모델 · 사람이 칠 이 스킬 명령의 머리(낱말 목록 — 뒤에 스크립트 경로가 온다)다. 실행 정책을 넘는 깃발은 자동 모드 분류기가 보안 약화로 막아 안 싣는다. ``handler`` 는 확장자(소문자 · 점 붙임) → 그 확장자를 여는 앱(``Word`` · ``Excel`` · ``PPT``)이다. 읽는 부품이 이
 값을 실어 제 표로 쓰고, 다른 쪽은 열쇠(읽는 손이 받는 확장자)를 읽는다 — 문서함 손은 앱이 ``PPT`` 인가로 그림 뜨기 명령(장 찍기 · 쪽

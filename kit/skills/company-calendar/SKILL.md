@@ -7,6 +7,7 @@ description: "사내 일정(내 일정함)을 보고 · 찾고, 일정 한 건�
 
 <!-- drawn:head · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 > 회사 일 — 손대기 전에 회사 일 지도 `<이 스킬>/../company-work/MAP.md` 를 읽고 그 차례대로 간다(company-work 는 같은 스킬 자리에 선 이 스킬의 형제 폴더다)
+!`python -X utf8 -I "${CLAUDE_SKILL_DIR}/../company-work/scripts/now.py" who 2>/dev/null`
 <!-- /drawn:head -->
 
 회사 일정은 남이 보는 공유 시스템이고, 지운 일정은 되돌릴 손이 없다. 그래서 **넣기 · 지우기는 그 한 건을 사람에게 보이고 「네」를

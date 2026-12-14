@@ -77,7 +77,7 @@ jscpd 가 낸 구간을 받으러 내려가 부르는 것은 아래로 부르는
 | `tool_ruff.py` | ruff 한 판 — 표가 ruff 에 맡긴 규칙을 다 골라 대상 파이썬에 한 번 돌린 찾은 것. | `control` · `rules` · `sweep_base` · `tool_base` | — |
 | `tool_shellcheck.py` | shellcheck 한 판 — 표가 shellcheck 에 맡긴 규칙만 골라 대상 셸 스크립트에 돌린 찾은 것. | `control` · `rules` · `sweep_base` · `tool_base` | — |
 | `tool_vulture.py` | vulture 한 판 — 참조 나무의 파이썬 전부를 함께 읽혀 대상 파일의 안 쓴 정의를 찾은 것. | `control` · `sweep_base` · `tool_base` | — |
-| `top_flow.py` | 함수 밖 맨 위 문장의 코드 줄(맨 위 흐름)을 파일마다 센다 — 이름이 없어 코드 그래프가 줄로 못 잡는 자리다. | `control` · `sweep_base` · `tool_base` | — |
+| `top_flow.py` | 함수 밖 맨 위 문장의 코드 줄(맨 위 흐름)을 파일마다 센다 — 이름이 없어 코드 그래프가 줄로 못 잡는 자리다. | `control` · `source_text` · `sweep_base` · `tool_base` | — |
 | `history.py` | 주석과 단위 글에 선 이력 줄(날짜 · 이슈 번호 · 결정 번호 · 커밋 해시 · 「옛」 꼴)을 센다. | `control` · `source_text` · `sweep_base` | — |
 | `import_graph.py` | 마당의 코드 파일에서 싣기 그래프(누가 무엇을 싣고 어떤 이름을 가져가나)를 소스로 읽는다. | `source_text` · `sweep_base` | — |
 | `rules.py` | 축마다 누가 재나의 표 — 축 · 언어마다 그 칸을 재는 표준 도구와 규칙, 다른 축이 드는 칸, 읽는 표준 도구가 없는 칸. | `sweep_base` | — |

@@ -48,7 +48,7 @@ $SHRINK_LOST = '그림 {0} 장의 줄이기가 졌다 — 원본 치수 그대�
 # ── 문서함(ECM) 에이전트가 받은 파일 — 등급 문을 지난 길에서만 연다 ─────────────────────────────────────────────
 # 이 스킬은 문서의 보안등급을 몰라, 받는 자리 밑의 파일은 부르는 쪽이 -EcmGated 를 줄 때만 연다(읽는 손 · 뜨는 손이 앱을 띄우기 전에
 # 가린다). 그 깃발은 스킬 company-ecm 의 손이 등급 문을 지난 답에서만 이르고, 제 읽기에서 read-drm.ps1 을 부를 때도 준다. 받는 자리는
-# 환경변수, 없으면 곁의 값 파일 places.json 의 ecm_docs_root 다 — 그 손과 DRM 길잡이 훅도 같은 파일을 읽는다. 값 파일이 이 스킬 안에
+# 환경변수, 없으면 곁의 값 파일 places.json 의 ecm_docs_root 다 — 그 손도 같은 파일을 읽는다. 값 파일이 이 스킬 안에
 # 있어 company-ecm 이 안 깔린 홈(그 손을 안 고른 도구 홈)에서도 문이 같은 자리에 선다
 $ECM_DOCS_ROOT_ENV = 'ECM_DOCS_ROOT'
 $ECM_PLACES = Join-Path $PSScriptRoot 'places.json'
@@ -58,7 +58,7 @@ $ECM_PLACES_BROKEN = ('문서함(ECM) 받는 자리를 못 읽었다 — 이 스
 $ECM_REFUSAL = ('문서함(ECM) 에이전트가 받은 파일이다 — 이 스킬은 문서의 보안등급을 몰라 열지 않는다. 다음: 스킬 company-ecm 의 ' +
                 'read <문서 열쇠> 로 받는다(기밀 · 핵심기술이면 그 손이 사람에게 묻게 멈추고, 표 · 그림을 뜰 길은 그 손의 답이 든다)')
 
-# 어느 확장자를 어느 앱이 드나 — 곁의 값 파일 handler.json 의 handler 가 든다. 다른 스킬과 DRM 길잡이 훅이 같은 값을 읽어 받는 꼴을
+# 어느 확장자를 어느 앱이 드나 — 곁의 값 파일 handler.json 의 handler 가 든다. 다른 스킬이 같은 값을 읽어 받는 꼴을
 # 가리므로 표는 그 파일 한 자리다(내주는 것은 scripts/handout.py). PDF 는 워드가 든다 — Acrobat COM 은 Acrobat 이 깔린 PC 에만 있다.
 # 싣는 것은 바탕(office-base.ps1)이다 — 값 파일을 못 읽거나 표가 비면 그 자리에서 던진다(표 없이는 어느 파일도 못 읽는다)
 $HANDLER_FILE = Join-Path $PSScriptRoot 'handler.json'

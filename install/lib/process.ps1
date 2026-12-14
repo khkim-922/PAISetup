@@ -36,11 +36,10 @@ function Get-MsysParents {
   $ps = @("$env:ProgramFiles\Git\usr\bin\ps.exe", "$env:LOCALAPPDATA\Programs\Git\usr\bin\ps.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
   if (-not $ps) { return $map }
   $rows = @{}
-  try {
-    foreach ($l in @(& $ps -e 2>$null)) {
-      if ("$l" -match '^\s*\S?\s+(\d+)\s+(\d+)\s+\d+\s+(\d+)\s') { $rows[[int]$Matches[1]] = @{ Parent = [int]$Matches[2]; Win = [int]$Matches[3] } }
-    }
-  } catch { return $map }
+  $psLines = try { @(& $ps -e 2>$null) } catch { return $map }
+  foreach ($l in $psLines) {
+    if ("$l" -match '^\s*\S?\s+(\d+)\s+(\d+)\s+\d+\s+(\d+)\s') { $rows[[int]$Matches[1]] = @{ Parent = [int]$Matches[2]; Win = [int]$Matches[3] } }
+  }
   foreach ($r in $rows.Values) {
     if ($r.Parent -gt 1 -and $rows.ContainsKey($r.Parent)) { $map[$r.Win] = $rows[$r.Parent].Win }
   }

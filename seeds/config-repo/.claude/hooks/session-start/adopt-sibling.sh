@@ -29,8 +29,8 @@ adopt_sibling() {  # adopt_sibling <자리> <주소>
 #   부작용 — 감싼 판을 백업 자리(`~/.paisetup/backups/<시각>/<홈 기준 자리>` — 손 `tool-homes.py` 의 백업과 같은 규약)에 두고
 #   그 파일을 HEAD 의 판으로 되돌린다.
 # 감싼 사본은 둘을 다 채운 파일이다 — 작업 파일의 머리에 감싼 표지가 들고, HEAD 의 그 파일 머리에는 안 든다. 커밋본부터 감싼
-#   채 담긴 파일(DRM 시험 재료)은 다시 감싸여도 손질로 안 뜨고, 표지 없는 손질은 사람의 것이다. 표지와 머리 길이는 곁의 DRM
-#   길잡이(`drm-guide.py` 의 `FASOO_MARK` · `HEAD_BYTES`)에서 읽는다 — 여기 따로 적으면 길잡이가 표지를 고친 날 이쪽만 낡는다.
+#   채 담긴 파일(DRM 시험 재료)은 다시 감싸여도 손질로 안 뜨고, 표지 없는 손질은 사람의 것이다. 표지(`DRMONE`)와 머리 길이(16 바이트 — 표본은
+#   셋째 바이트에서 시작한다)는 아래 `_cdm` · `_cdn` 이 진본이다.
 # ⚠ 감싼 판은 풀어 견줄 수 없어 그 안에 사람이 고친 것이 있는지 모른다 — 그래서 버리지 않고 늘 백업한다.
 # ⚠ 하나라도 감싼 사본이 아니면 아무것도 안 건드린다 — 남은 하나가 어차피 당김을 막아, 되돌리기만 하고 전진은 못 한다(배포의
 #   `Clear-PlantedCopies` 와 같은 규칙). 막는 파일은 들어올 커밋이 건드리는 파일 가운데 작업 트리 · 인덱스에서 바뀌었거나 git 이
@@ -39,12 +39,7 @@ adopt_sibling() {  # adopt_sibling <자리> <주소>
 # ⚠ 머리를 재는 파이프는 `pipefail` 밖에서 돈다 — 표지를 찾은 grep 이 먼저 끝나면 앞의 git 이 SIGPIPE 로 지고, 그 끝 값이 판정을
 #   「표지 없음」으로 뒤집는다.
 clear_drm_wrapped() {  # clear_drm_wrapped <저장소> <병합할 커밋>
-  _cdg="$(dirname "$_self")/drm-guide.py"
-  _cdm="$(sed -n "s/^FASOO_MARK = b'\([A-Za-z0-9]*\)'.*/\1/p" "$_cdg" 2>/dev/null)"
-  _cdn="$(sed -n 's/^HEAD_BYTES = \([0-9][0-9]*\).*/\1/p' "$_cdg" 2>/dev/null)"
-  if [ -z "$_cdm" ] || [ -z "$_cdn" ]; then
-    printf '감싼 표지를 못 읽었다(%s)\n' "$_cdg" >&2; return 2
-  fi
+  _cdm='DRMONE'; _cdn=16
   if ! _cdt="$(git -C "$1" rev-parse -q --verify "$2^{commit}" 2>/dev/null)"; then
     printf '병합할 커밋 「%s」 을 못 읽었다\n' "$2" >&2; return 2
   fi

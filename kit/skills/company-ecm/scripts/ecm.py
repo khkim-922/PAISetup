@@ -96,7 +96,7 @@ from ecm_base import (ACCESS_OF_WORD, ACCESS_ROLES, ACROBAT, ACROBAT_CLOSE_SCRIP
     CHANGE_REFUSED, CHANGE_SCRIPT, CHANGE_STOPPED, CHANGE_TIMEOUT, CHECK_ONLY_FLAG, CHECK_TIMEOUT, CHECKIN_ATTACH_TRIES, CHECKIN_REATTACH_WAIT, CHECKIN_SCRIPT, CHECKIN_WAIT,
     CLOSE_EXIT, CLOSE_SCRIPT, Cabinet, Classified, DATE_TEXT, DEFAULT_PERIOD, DEFAULT_PER_PAGE, DEFAULT_READER, Doc,
     CAPTURE_PAGES, CAPTURE_SLIDES, NO_KEEP_FLAG, POWERSHELL_SHOWN, READER_APPS, EXITS, EXIT_ARGS, EXIT_CLASSIFIED, EXIT_DEFAULT_APP, EXIT_FAIL, EXIT_OK, EXIT_SESSION, EXIT_STALE, EcmError, FILE_TYPES,
-    FIND_ONLY_DESC, FOLDER_SEP, GATE_EDIT, GATE_RECEIVE, Grant, HISTORY_PER_PAGE, KEPT_SOURCE_WORD, KEPT_WHEN_WORD,
+    FIND_ONLY_DESC, FOLDER_SEP, GATE_EDIT, GATE_RECEIVE, Grant, HISTORY_PER_PAGE, HISTORY_PER_PAGE_MAX, KEPT_SOURCE_WORD, KEPT_WHEN_WORD,
     NOT_HERE, OBJECT_ID, OFFICE_BY_EXT, OFFICE_OF_PROGID, Opened, Organ, PERIODS, POLL, Person, PUT_BACK_WINDOW,
     PropChange, PropertyPage, READER_GATE_FLAG, RebuildStopped, READER_SUFFIXES, READ_TIMEOUT, ReadError, ReadResult, Registered, SCREEN_NO_DUE, SEARCH_COMPANY,
     SEARCH_DATE_FIELDS, SEARCH_MINE, SEARCH_NO_PRIVATE, SECURITY_PAIRS, SIX_DIGIT_SAID, SORTS, SearchQuery, Security, SecurityUnread, SessionExpired, SessionMissing, Stale,
@@ -1330,7 +1330,7 @@ def extract_text(path: pathlib.Path, *, reader: pathlib.Path | None = None, pick
 
 
 # 받은 파일을 앱이 「권한 없음」으로 못 연 답의 낱말 — 파수 열람 권한은 이 로그온의 평소 Edge EP 로그인이 세우고, 그 로그인은 문서함 웹
-# 세션과 따로 풀린다. 한 번 선 로그인은 그 로그온에서 다시 안 묻는 문(company_ecm 의 ordinary_said)을 지나도 여기서 진다
+# 세션과 따로 풀린다. 한 번 선 로그인은 그 로그온에서 다시 안 묻는 문(ordinary_said)을 지나도 여기서 진다
 AGENT_DENIED = ("액세스 권한이 없습니다", "access denied", "Access is denied")
 AGENT_DENIED_NEXT = ("다음: 평소 EP 로그인이 풀렸을 수 있다 — 사람에게 알리고 평소 Edge 에서 EP 에 다시 로그인한 뒤 같은 명령을 한 번 더 돌린다. "
                      "그래도 같은 말이면 그 문서의 열람 권한을 올린 이에게 묻게 한다")
@@ -1565,14 +1565,17 @@ def check_readable(ecm: Ecm, object_id: str, *, ai_ok: bool = False, stopped: st
 
 
 def read_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool = False,
-                  reader: pathlib.Path | None = None, ai_ok: bool = False, picks: tuple[str, ...] = (), shots: bool = False) -> ReadResult:
+                  reader: pathlib.Path | None = None, ai_ok: bool = False, picks: tuple[str, ...] = (), shots: bool = False,
+                  gated: bool = False) -> ReadResult:
     """보안등급을 보고(``check_readable``) → 열고 → 에이전트가 띄운 창을 닫고 → 받은 파일에서 글자를 뽑아 ``ReadResult`` 를 낸다.
-    ``picks`` · ``shots`` 는 ``extract_text`` 에 그대로 넘긴다(고름 · 판독한 쪽 그림도 담나).
+    ``picks`` · ``shots`` 는 ``extract_text`` 에 그대로 넘긴다(고름 · 판독한 쪽 그림도 담나). ``gated`` 는 그 열쇠의 등급 문을 이 판에서 이미
+    지났다는 표지다(``read_key`` — 받기 전에 같은 문을 두 번 안 묻는다).
 
     닫는 것이 먼저다 — 오피스가 그 파일을 쥐고 있으면 읽는 손이 파일 머리를 못 읽는다. 받은 파일은 그 자리에 남는다. 받기가
     실패해도 받는 자리에 새 파일이 섰으면 그 창을 닫고 같은 예외를 낸다(``close_landed`` — ``front`` 는 받기 전에 본 Reader 의 앞 탭).
     """
-    check_readable(ecm, object_id, ai_ok=ai_ok)
+    if not gated:
+        check_readable(ecm, object_id, ai_ok=ai_ok)
     before = agent.received(VIEW_FOLDER)
     front = ""                 # 받기 전에 본 Reader 의 탭들 — Reader 가 띄울 파일일 때만 본다(손 하나를 띄우는 값이 든다)
 
@@ -2007,7 +2010,7 @@ def security_log_words(log_rows: list) -> None:
 
 def versions_tail_words() -> None:
     """판 이력의 끝 줄 — 지난 판을 여는 길."""
-    print("지난 판은 그 줄의 id 로 read · open 한다 — 고치기(edit)는 지금 판만 받는다")
+    print("지난 판은 그 줄의 id 에 --this-version 을 붙여 read · open 한다 — 고치기(edit)는 지금 판만 받는다")
 
 
 def use_count_words(counts: dict) -> None:
@@ -2040,9 +2043,9 @@ def older_key(given: str, now: str) -> bool:
 
 
 def superseded(ecm: Ecm, object_id: str) -> tuple[str, str]:
-    """준 열쇠가 지난 판이면 지금 판의 열쇠 — (지금 판의 열쇠 · 지금 판이면 빈 글자, 못 가렸으면 그 까닭). ``current_key`` 의 보기
-    첫 걸음이라 받는 요청보다 먼저(등급 문 앞) 부르지 않는다. 읽기 · 올리기가 끝난 뒤에 붙는 물음이라 세션이 끊겨도 올리지 않고 까닭으로
-    낸다 — 올리면 이미 받은 글자 · 이미 올린 판이 「실패」로 읽힌다."""
+    """준 열쇠가 지난 판이면 지금 판의 열쇠 — (지금 판의 열쇠 · 지금 판이면 빈 글자, 못 가렸으면 그 까닭). ``current_key`` 는 받기 첫
+    걸음과 같은 서비스라 등급 문 앞에 부르지 않는다(읽기 앞의 물음은 ``read_key``). 읽기 · 올리기가 끝난 뒤에 붙는 물음이라 세션이 끊겨도
+    올리지 않고 까닭으로 낸다 — 올리면 이미 받은 글자 · 이미 올린 판이 「실패」로 읽힌다."""
     try:
         now = ecm.current_key(object_id)
     except EcmError as exc:
@@ -2063,12 +2066,87 @@ def superseded_version(ecm: Ecm, object_id: str) -> tuple[str, str, str]:
 
 
 def tell_superseded(object_id: str, now: str, version: str, why: str) -> None:
-    """읽기의 머리 한 줄 — 준 열쇠가 지난 판이면 그렇다고 지금 판의 열쇠와 함께 말한다(읽기는 준 열쇠의 판 그대로다). 지금 판이면 말이 없다."""
+    """읽은 뒤의 판 머리 한 줄 — 준 열쇠의 판 그대로 읽은 판(``--this-version`` · 손으로 부른 판)에서, 준 열쇠가 지난 판이면 그렇다고 지금 판의
+    열쇠와 함께 말한다. 지금 판이면 말이 없다."""
     if now:
         print(f"⚠ 준 열쇠 {object_id} 는 지난 판이다 — 아래는 그 지난 판의 글자다. 지금 판의 열쇠는 {now}(판 {version}) — "
               f"사람에게 어느 판을 읽었는지 말하고, 지금 판이 필요하면 read {now}")
     elif why:
         print(f"⚠ {why}")
+
+
+THIS_VERSION_FLAG = "--this-version"
+CURRENT_WORD = ("받은 열쇠 {given}(판 {was})는 지난 판이다 — 지금 판 {now}(판 {version})을 {did}. 지난 판을 일부러 {want} {cmd} {given} "
+                + THIS_VERSION_FLAG)
+CURRENT_READ = {"did": "읽었다", "want": "읽으려면", "cmd": "read"}     # CURRENT_WORD · CURRENT_UNSURE_WORD 의 낱말 — 명령마다 하나
+CURRENT_OPEN = {"did": "띄운다", "want": "띄우려면", "cmd": "open"}
+CURRENT_STOP_WORD = "받은 열쇠 {given} 는 지난 판이라 지금 판 {now} 를 받으려다 멈췄다 — {word}"
+CURRENT_UNSURE_WORD = "⚠ 지금 판인지 못 가려({why}) 받은 열쇠 {given} 의 판을 그대로 {did} — 지금 판이 따로 있을 수 있다. latest {given} 로 본다"
+
+
+@dataclass(frozen=True)
+class ReadKey:
+    """read 가 읽을 열쇠 — 받은 열쇠가 지난 판이면 지금 판의 열쇠(``read_key``). ``head`` 는 답 머리의 한 줄(지난 판을 지금 판으로 옮겼다 ·
+    못 가렸다 — 지금 판을 그대로 받았으면 빈 글자)이고, ``gated`` 는 등급 문을 이미 지난 열쇠다(같은 열쇠의 문을 두 번 안 묻는다)."""
+    key: str
+    head: str
+    gated: str
+
+
+def read_key(ecm: Ecm, object_id: str, *, ai_ok: bool) -> ReadKey:
+    """받은 열쇠로 읽을 판을 가린다 — 등급 문(``check_readable``)을 먼저 지난 뒤 「보기(최신버전)」 걸음(``current_key``)으로 지금 판을 묻는다.
+
+    차례의 까닭: 그 걸음은 받기 첫 걸음(``OpenContents-service&view``)과 같은 서비스 · 같은 꼴이라(서버가 열람으로 세는지 안 쟀다 — SOURCES
+    「회사에서 잴 것」) 묻는 문서는 그 걸음 하나 없이 멈춰야 한다. 옛 열쇠의 속성 화면은 지금 판의 화면이라(SOURCES 「옛 열쇠 → 지금 판」) 받은
+    열쇠의 문이 지금 판의 등급을 본다 — 판이 다르면 읽는 손이 지금 판의 열쇠로 문을 한 번 더 지난다.
+
+    못 가리면: 세션이 없거나 끊겼으면(``SessionMissing`` · ``SessionExpired``) 그대로 올린다 — 종료 3 이 세션을 다시 세워 같은 명령을 돌리고, 끊긴
+    세션으로 받은 열쇠를 읽어도 어차피 못 읽는다. 그 밖(답에 열쇠가 없다 · 서버가 거절했다 · 늦었다)은 받은 열쇠를 그대로 읽고 머리에 그 까닭을
+    댄다 — 판을 못 가린 것이 읽기를 막을 까닭은 아니다."""
+    check_readable(ecm, object_id, ai_ok=ai_ok)
+    return current_of(ecm, object_id, CURRENT_READ)
+
+
+def current_of(ecm: Ecm, object_id: str, words: dict) -> ReadKey:
+    """받은 열쇠의 지금 판(``read_key`` 의 등급 문 뒤 걸음 · ``open`` 의 걸음) — 판이 같거나 못 가렸으면 받은 열쇠, 지난 판이면 지금 판의 열쇠와
+    머리 줄(``words`` 는 그 명령의 낱말 — ``CURRENT_READ`` · ``CURRENT_OPEN``). 세션이 없거나 끊겼으면 그대로 올린다."""
+    try:
+        now = ecm.current_key(object_id)
+    except (SessionMissing, SessionExpired):
+        raise
+    except EcmError as exc:
+        return ReadKey(object_id, CURRENT_UNSURE_WORD.format(why=exc, given=object_id, **words), object_id)
+    if not older_key(object_id, now):
+        return ReadKey(object_id, "", object_id)
+    was, version = version_labels(ecm, object_id, now)
+    return ReadKey(now, CURRENT_WORD.format(given=object_id, was=was, now=now, version=version, **words), object_id)
+
+
+def version_labels(ecm: Ecm, given: str, now: str) -> tuple[str, str]:
+    """(받은 열쇠의 판, 지금 판) — 판 이력 한 쪽(새 판부터 ``HISTORY_PER_PAGE_MAX``)에서 열쇠로 찾는다. 옛 열쇠의 속성 화면은 지금 판의 것이라
+    받은 판은 이력에서만 읽힌다. 못 읽으면(이력 밖 · 고장) 그 자리는 ?다 — 판 이름을 못 읽은 것이 읽기를 막지 않는다."""
+    try:
+        _, rows = ecm.history(now, per_page=HISTORY_PER_PAGE_MAX)
+    except (EcmError, ValueError):   # 건수 칸이 수가 아닌 답도 판 이름만 못 읽은 것이다
+        return "?", "?"
+    label = {v.object_id.lower(): v.label for v in rows if v.label}
+    return label.get(given.strip().lower(), "?"), label.get(now.lower(), "?")
+
+
+def tell_version(ecm: Ecm, args) -> None:
+    """읽기 답의 판 머리 — ``cmd_read`` 가 가린 판(``args.read_head``)이 있으면 그 줄을, 손으로 부른 판(가리지 않았다)이나 지난 판을 일부러 읽은
+    판(``--this-version``)이면 읽은 뒤에 지난 판인가를 묻는다(``tell_superseded``)."""
+    head = getattr(args, "read_head", None)
+    if head is None or getattr(args, "this_version", False):
+        tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))
+    elif head:
+        print(head)
+
+
+def read_gate(ecm: Ecm, args) -> None:
+    """남긴 장 · 남은 받은 파일로 답하는 길의 등급 문 — 같은 열쇠의 문을 ``read_key`` 가 이미 지났으면 다시 안 묻는다."""
+    if not gated(args):
+        check_readable(ecm, args.object_id, ai_ok=args.ai_ok)
 
 
 def cmd_link(args, ecm: Ecm) -> int:
@@ -2292,8 +2370,16 @@ def people_words(people: list[Person]) -> None:
 
 
 def cmd_open(args, ecm: Ecm) -> int:
-    """문서를 받아 화면에 띄우고 받은 파일 줄을 말한다(등급 문을 안 지난 사람의 창이다)."""
-    opened_words(open_document(ecm, Agent.from_env(), args.object_id, allow_picker=args.allow_picker), args.object_id)
+    """문서를 받아 화면에 띄우고 받은 파일 줄을 말한다(등급 문을 안 지난 사람의 창이다). 준 열쇠가 지난 판이면 지금 판을 띄우고 그렇다고 먼저
+    이른다(``current_of``) — ``--this-version`` 이면 준 판을 띄운다. 지금 판 묻기는 등급 문을 안 기다린다: 이 창은 문을 안 지나고, 그 걸음과 같은
+    꼴의 받기 요청을 어차피 보낸다."""
+    key = args.object_id
+    if not args.this_version:
+        moved = current_of(ecm, key, CURRENT_OPEN)
+        if moved.head:
+            print(moved.head)
+        key = moved.key
+    opened_words(open_document(ecm, Agent.from_env(), key, allow_picker=args.allow_picker), key)
     return EXIT_OK
 
 
@@ -2345,8 +2431,12 @@ def laid_plain(args, picks: tuple[str, ...], kept: Kept | None) -> pathlib.Path 
 
 def cmd_read(args, ecm: Ecm) -> int:
     """문서의 글자를 말한다 — 길(``read_route``)마다의 손으로: 표만 고른 읽기는 남긴 평문에서(``read_laid_tables``), 고름은
-    같은 고름으로 남긴 장이 있으면 그것으로, 아니면 ``read_picked``, 남긴 글자가 있으면 그것으로(``read_from_kept``), 아니면 새로 받아(``read_fresh``). 준 열쇠가 지난 판이면 그렇다고 이른다."""
+    같은 고름으로 남긴 장이 있으면 그것으로, 아니면 ``read_picked``, 남긴 글자가 있으면 그것으로(``read_from_kept``), 아니면 새로 받아(``read_fresh``).
+    길을 고르기 전에 준 열쇠가 지난 판이면 지금 판의 열쇠로 옮기고(``current_route``) 답 머리에 그렇다고 이른다 — ``--this-version`` 이면 준 판
+    그대로 읽고 읽은 뒤에 지난 판이라고 이른다."""
     route = prechecked(args, read_route)
+    if not getattr(args, "this_version", False):
+        route = current_route(ecm, args, route)
     if route.laid is not None:
         return read_laid_tables(ecm, args, route.kept, route.laid)
     if route.picked is not None:
@@ -2358,19 +2448,65 @@ def cmd_read(args, ecm: Ecm) -> int:
     return read_fresh(ecm, args)
 
 
+NO_ORDINARY_WORD = ("이 로그온에 평소 Edge 의 EP 로그인이 없다 — 이 PC 의 문서함 에이전트는 그 로그인이 있어야 문서를 연다. 다음: 스킬 ep-login 의 "
+                    "입구를 ecm 으로 부른 뒤(login.sh ecm — 사용자의 평소 Edge 에서 EP 로그인이 선다) 같은 명령을 다시 돌린다")
+ORDINARY_UNSURE_WORD = "이 로그온의 평소 EP 로그인이 섰는지는 모른다 — 문서가 안 열리면 사용자가 평소 Edge 에서 EP 에 로그인한 뒤 같은 명령을 다시 돌린다"
+
+
+class OrdinaryMissing(Exception):
+    """read 가 지난 판을 지금 판으로 옮겨 새로 에이전트가 드는데 평소 EP 로그인이 없다 — 받는 손 · 에이전트에 닿지 않고 멈춘다. ``EcmError`` 가
+    아니다: 명령 틀이 세션 바퀴 밖에서 받아 종료 3 으로 낸다(바퀴 안의 종료 3 은 받는 손을 다시 띄운다)."""
+
+
+def ordinary_said(ep=ep_session) -> tuple[bool, str]:
+    """이 로그온의 평소 EP 로그인(형제 스킬 ep-login 의 읽기만 하는 답 ``ep_session.ordinary_login``) → (멈추나, 사람에게 할 한 줄).
+    없다 → 멈추고 입구를 부르라는 말. 섰다 → 가고 말이 없다. 해 봤다 · 가릴 수 없다 · 못 가렸다 → 가되 사람이 할 일을 한 줄 — 끝없이
+    「입구부터」를 안 내게. 명령 틀(company_ecm.py)이 세션 앞에서, 지난 판을 지금 판으로 옮긴 read 가 새로 에이전트가 들 때 묻는다. 입구를 대신 부르지 않는다(하위 에이전트 안에서도 창을 안 띄운다)."""
+    state = ep.ordinary_login()
+    if state == ep.ORDINARY_MISSING:
+        return True, NO_ORDINARY_WORD
+    return False, "" if state == ep.ORDINARY_STOOD else ORDINARY_UNSURE_WORD
+
+
+def current_route(ecm: Ecm, args, route: ReadRoute) -> ReadRoute:
+    """받은 열쇠의 길(``route``)을 지금 판의 길로 옮긴다 — 지난 판 열쇠면 ``args.object_id`` 를 지금 판의 열쇠로 바꾸고 그 열쇠의 남긴 장으로
+    길을 다시 셈한다(남긴 장은 열쇠로 찾으니 지금 판의 장을 잡는다). ``args.read_head`` 에 답 머리의 판 줄을, ``args.gated`` 에 문을 지난 열쇠를
+    둔다. 판이 같으면 받은 길 그대로다. 옮겼으면 판 줄을 곧바로 내고(``read_head`` 는 비운다) — 지금 판을 받다 멈추면 그 멈춘 말이 사람이 준 적
+    없는 열쇠를 대니, 옮겼다는 줄이 그 앞에 서야 한다."""
+    picked = read_key(ecm, args.object_id, ai_ok=args.ai_ok)
+    args.read_head, args.gated = picked.head, picked.gated
+    if picked.key == args.object_id:
+        return route
+    print(picked.head)
+    args.read_head, args.object_id = "", picked.key
+    moved = read_route(args)
+    if moved.needs_agent and not route.needs_agent:   # 명령 틀은 받은 열쇠의 길로만 평소 로그인을 물었다
+        missing, word = ordinary_said()
+        if missing:
+            raise OrdinaryMissing(CURRENT_STOP_WORD.format(given=picked.gated, now=picked.key, word=word))
+        if word:
+            print(word, file=sys.stderr)
+    return moved
+
+
+def gated(args) -> bool:
+    """이 판의 열쇠가 등급 문을 이미 지났나(``read_key`` 가 둔 ``args.gated``)."""
+    return getattr(args, "gated", "") == args.object_id
+
+
 def read_from_kept(ecm: Ecm, args, kept: Kept) -> int:
-    """남긴 글자로 답한다 — 문서는 받지 않는다. 등급 문(``check_readable``)을 먼저 지난다 — 남긴 뒤 기밀 · 핵심기술이 된 문서를 막는다. 그
-    뒤에 준 열쇠가 지난 판인가를 이른다 — 지난 판의 남긴 글자를 지금 판으로 읽지 않게."""
-    check_readable(ecm, args.object_id, ai_ok=args.ai_ok)
-    tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))
+    """남긴 글자로 답한다 — 문서는 받지 않는다. 등급 문(``read_gate``)을 먼저 지난다 — 남긴 뒤 기밀 · 핵심기술이 된 문서를 막는다. 그
+    뒤에 판 머리(``tell_version``)를 이른다 — 지난 판의 남긴 글자를 지금 판으로 읽지 않게."""
+    read_gate(ecm, args)
+    tell_version(ecm, args)
     tell_kept(kept, as_file=args.as_file, object_id=args.object_id)
     return EXIT_OK
 
 
 def read_fresh(ecm: Ecm, args) -> int:
     """문서를 새로 받아 글자를 뽑아 말한다(``read_document`` → ``tell_read``)."""
-    got = read_document(ecm, Agent.from_env(), args.object_id, allow_picker=args.allow_picker, ai_ok=args.ai_ok)
-    tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))
+    got = read_document(ecm, Agent.from_env(), args.object_id, allow_picker=args.allow_picker, ai_ok=args.ai_ok, gated=gated(args))
+    tell_version(ecm, args)
     tell_read(got, args.object_id, as_file=args.as_file)
     return EXIT_OK
 
@@ -2381,16 +2517,16 @@ def read_picked(ecm: Ecm, args, picks: tuple[str, ...], received: pathlib.Path |
     곁에 평문 파일을 놓았으면 그 장 곁에 같은 이름으로 남기고(``keep_plain``) 그 자리를 이른다. 판독(``--ocr``)이면 읽는 손이 낸 쪽
     그림을 그 장 곁의 폴더에 남기고(``keep_shots``) 그 자리를 이른다 — 판독 글의 수치 · 고유명사를 대조할 그림이다."""
     if received is not None:
-        check_readable(ecm, args.object_id, ai_ok=args.ai_ok)
+        read_gate(ecm, args)
         got = extract_text(received, picks=picks, shots=args.ocr)
         text, summary, plain, shots = got.text, got.summary, got.plain, got.shots
         head = reread_head(summary, received)
     else:
         fetched = read_document(ecm, Agent.from_env(), args.object_id, allow_picker=args.allow_picker, ai_ok=args.ai_ok, picks=picks,
-                                shots=args.ocr)
+                                shots=args.ocr, gated=gated(args))
         text, summary, received, plain, shots = fetched.text, fetched.summary or "[읽음]", pathlib.Path(fetched.opened.path), fetched.plain, fetched.shots
         head = read_head(fetched, summary)
-    tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))
+    tell_version(ecm, args)
     path = keep_text(text, summary, received, args.object_id, suffix=picked_suffix(picks))
     head += plain_kept_words(keep_plain(plain, path), None if args.outline else received, args.object_id)   # 구조 한 장은 평문을 안 놓는 판이다
     if shots:
@@ -2408,11 +2544,11 @@ def read_laid_tables(ecm: Ecm, args, kept: Kept, plain: pathlib.Path) -> int:
     표의 쪽은 남긴 글자의 표 목록에서 잇는다. 고른 글자는 온 판의 남긴 글자를 덮지 않고 곁의 고름마다 한 장(``picked_suffix``)에 남긴다."""
     if not TABLES_PICK.fullmatch(args.tables):
         raise EcmError(f"--tables 는 표 번호를 쉼표로 잇는다(읽을 글 「표 목록」의 번호) — 받은 것: {args.tables!r}")
-    check_readable(ecm, args.object_id, ai_ok=args.ai_ok)
+    read_gate(ecm, args)
     text = laid_tables_text(kept.path, plain, args.tables)
     received = kept.received or plain
     head = "\n".join([f"[표] {received.name} — 고른 표 {args.tables.strip()}", LAID_TABLES_WORD.format(plain=plain)])
-    tell_superseded(args.object_id, *superseded_version(ecm, args.object_id))
+    tell_version(ecm, args)
     path = keep_text(text, head.splitlines()[0], received, args.object_id, suffix=picked_suffix(pick_args(tables=args.tables)))
     _tell_text(f"{head}\n고른 것만 읽었다(-Tables {args.tables.strip()}) — 온 판의 남긴 글자는 그대로다", text, path, as_file=args.as_file)
     return EXIT_OK
@@ -2943,6 +3079,8 @@ ARGS = {
                                                          "했을 때만. 판독 글과 그 쪽 그림을 함께 남긴다(수치 · 고유명사는 그림과 대조한다)")),
     "fresh": (("--fresh",), dict(action="store_true",
                                  help="남겨 둔 글자(같은 고름으로 남긴 고른 글자도)가 있어도 문서를 다시 받는다 — 표 · 그림을 뜨려고 받은 파일이 있어야 하거나 남긴 글자가 이상할 때")),
+    "this_version": ((THIS_VERSION_FLAG,), dict(action="store_true",
+                                               help="받은 열쇠가 지난 판이어도 그 판을 읽는다(open 은 띄운다) — 안 주면 지금 판이다. 사람이 그 지난 판을 짚었을 때만(versions 의 id 따위)")),
     "path": (("path",), dict(help="edit 가 낸 받은 파일")),
     "replace": (("--replace",), dict(nargs=2, action="append", default=[], metavar=("옛조각", "새조각"),
                                      help="문서 글자에 꼭 한 번 나오는 조각을 바꾼다(여러 번)")),
@@ -3057,9 +3195,9 @@ FINGERS = {
     "access": Finger("문서", "문서에 걸린 권한(편집 · 복사 · 읽기) 명단", ("object_id",), cmd_access),
     "who": Finger("문서", "ECM 이 아는 사람 · 부서 — 권한에 줄 사람을 고른다", ("query",), cmd_who),
     "open": Finger("보기", "문서를 받아 화면에 띄운다(창이 남는다 · 사람이 보는 창이라 등급 문을 안 지난다 — 글자 · 그림은 read 로)",
-                   ("object_id", "allow_picker"), cmd_open, agent=True),
+                   ("object_id", "allow_picker", "this_version"), cmd_open, agent=True),
     "read": Finger("보기", "문서를 받아 글자를 뽑고 창을 닫는다 — 글자는 문서 열쇠로 남고, 같은 열쇠는 남긴 글자로 답한다",
-                   ("object_id", "allow_picker", "ai_ok", "as_file", "fresh", "sheets", "slides", "pages", "tables", "max_cells", "range", "outline",
+                   ("object_id", "allow_picker", "ai_ok", "as_file", "fresh", "this_version", "sheets", "slides", "pages", "tables", "max_cells", "range", "outline",
                     "ocr"), cmd_read, agent=lambda a: prechecked(a, read_route).needs_agent,
                    check=read_route),
     "edit": Finger("편집", "잠그고 읽기 쓰기로 연다 — 바꿀 것을 주면 열린 창에서 고쳐 저장하고, --desc 면 올리기 미리 보기까지",
@@ -3177,7 +3315,11 @@ def main(argv: list[str] | None = None) -> int:
         args = checked_args(argv)
     except REPORTED as exc:
         return report(exc)
-    return run(args)
+    try:
+        return run(args)
+    except OrdinaryMissing as exc:
+        print(exc, file=sys.stderr)
+        return EXIT_SESSION
 
 
 if __name__ == "__main__":

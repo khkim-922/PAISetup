@@ -7,6 +7,7 @@ description: "사내 메일함을 읽어 무슨 일이 굴러가고 누구 차�
 
 <!-- drawn:head · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 > 회사 일 — 손대기 전에 회사 일 지도 `<이 스킬>/../company-work/MAP.md` 를 읽고 그 차례대로 간다(company-work 는 같은 스킬 자리에 선 이 스킬의 형제 폴더다)
+!`python -X utf8 -I "${CLAUDE_SKILL_DIR}/../company-work/scripts/now.py" who 2>/dev/null`
 <!-- /drawn:head -->
 
 메일함은 메일을 들 뿐, 누구 차례인가 · 누가 무엇을 받기로 했나 · 쓰는 사람이 누구인가는 들지 않는다. 그것을 메일함에서 다시 짓는 일은

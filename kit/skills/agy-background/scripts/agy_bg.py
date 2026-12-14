@@ -42,7 +42,7 @@ STATUS_WORDS = {'ok': '답이 다 왔다(과부하를 만났어도 agy 가 다�
                 'usage': '부르는 법이 틀렸다(인자 · 작업 자리 · 프롬프트 파일의 인코딩 · 길이)'}
 FOOTER = '[agy-bg]'
 # agy 훅 표 — 「이름 → 설정」이라 `entries` 가 없다. 명령에는 설치기가 훅 파일의 절대 경로를 박아(`agy-hooks.py`
-# `command`) 홈을 가리키는 자리가 없어 그대로 옮긴다. 안 옮기면 API 키 방식 agy 는 DRM 길잡이 · BOM 훅 없이 돈다.
+# `command`) 홈을 가리키는 자리가 없어 그대로 옮긴다. 안 옮기면 API 키 방식 agy 는 BOM 훅 없이 돈다.
 HOOKS_FILE = 'hooks.json'
 # 우리 스킬이 사는 자리 — 진짜 홈의 agy 기본 전역 스킬 자리. API 홈의 스킬 목록에 절대 경로로 더한다(사본을 안 든다 —
 # 까닭은 references/DESIGN.md 「API 홈의 스킬 자리」)

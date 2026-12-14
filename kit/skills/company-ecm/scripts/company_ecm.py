@@ -7,7 +7,7 @@
 인자는 세션보다 먼저 ``ecm.checked_args`` 로 한 번만 가린다 — ``--help`` · 틀린 인자 · 서버 없이 가릴 수 있는 틀린 값은 세션 없이
 끝난다. 세션이 드는 명령은 받는 손의 바퀴(``ep_session.session_first``)로 세션 파일을 맞춰 가린 인자로 ``ecm.run`` 을 돈다 — 읽기만
 하는 명령은 남은 세션 파일부터, 잠그거나 올리거나 권한을 바꾸는 명령은 늘 받는 손부터다(어느 명령이 세션이 들고 바꾸는가는
-``ecm.FINGERS`` 의 ``session`` · ``mutating``). 문서함 에이전트를 부르는 명령은 그 앞에 이 로그온의 평소 EP 로그인을 묻는다.
+``ecm.FINGERS`` 의 ``session`` · ``mutating``). 문서함 에이전트를 부르는 명령은 그 앞에 이 로그온의 평소 EP 로그인을 묻는다(묻는 말은 ``ecm.ordinary_said``).
 
 내는 것: 종료 값과 표준 오류의 말은 ``ecm.py`` 의 것 그대로다(범례는 ``ecm.py --help``). 받는 손이 세션을 못 세우면 바탕
 ``ep_command.no_session`` 의 말과 값으로 낸다.
@@ -31,9 +31,6 @@ class SessionGone(Exception):
     """ecm.py 가 EXIT_SESSION 으로 끝났다 — session_first 의 expired 로 옮기는 신호. 메시지는 그 판의 ecm.py 가 표준 오류에 내려던 말이다."""
 
 
-NO_ORDINARY_WORD = ("이 로그온에 평소 Edge 의 EP 로그인이 없다 — 이 PC 의 문서함 에이전트는 그 로그인이 있어야 문서를 연다. 다음: 스킬 ep-login 의 "
-                    "입구를 ecm 으로 부른 뒤(login.sh ecm — 사용자의 평소 Edge 에서 EP 로그인이 선다) 같은 명령을 다시 돌린다")
-ORDINARY_UNSURE_WORD = "이 로그온의 평소 EP 로그인이 섰는지는 모른다 — 문서가 안 열리면 사용자가 평소 Edge 에서 EP 에 로그인한 뒤 같은 명령을 다시 돌린다"
 SESSION_REFUSED_WORD = "ECM 이 세션을 안 받았다"
 
 
@@ -52,7 +49,7 @@ def main(argv: list[str]) -> int:
         return ecm.run(args)
     ep = importlib.import_module("ep_session")   # ecm 이 sys.path 에 세운 형제 ep-login 의 그 모듈이다
     if ecm.uses_agent(finger, args):
-        missing, word = ordinary_said(ep)
+        missing, word = ecm.ordinary_said(ep)
         if word:
             print(word, file=sys.stderr)
         if missing:
@@ -67,16 +64,9 @@ def main(argv: list[str]) -> int:
     except SessionGone as exc:
         print(exc, file=sys.stderr)
         return ecm.EXIT_SESSION
-
-
-def ordinary_said(ep) -> tuple[bool, str]:
-    """이 로그온의 평소 EP 로그인(형제 스킬 ep-login 의 읽기만 하는 답 ``ep_session.ordinary_login``) → (멈추나, 사람에게 할 한 줄).
-    없다 → 멈추고 입구를 부르라는 말. 섰다 → 가고 말이 없다. 해 봤다 · 가릴 수 없다 · 못 가렸다 → 가되 사람이 할 일을 한 줄 — 끝없이
-    「입구부터」를 안 내게. 이 명령은 입구를 대신 부르지 않는다(하위 에이전트 안에서도 창을 안 띄운다)."""
-    state = ep.ordinary_login()
-    if state == ep.ORDINARY_MISSING:
-        return True, NO_ORDINARY_WORD
-    return False, "" if state == ep.ORDINARY_STOOD else ORDINARY_UNSURE_WORD
+    except ecm.OrdinaryMissing as exc:   # 지난 판을 지금 판으로 옮긴 read 가 새로 에이전트가 든다 — 받는 손을 다시 띄우지 않고 멈춘다
+        print(exc, file=sys.stderr)
+        return ecm.EXIT_SESSION
 
 
 def run_held(ecm, args: argparse.Namespace, file) -> int:

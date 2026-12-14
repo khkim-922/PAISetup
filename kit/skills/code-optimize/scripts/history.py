@@ -13,7 +13,7 @@ import re
 from collections import Counter
 
 from control import Control, no_rows, row_with
-from source_text import comment_lines
+from source_text import comment_lines, lines_of
 from sweep_base import Field
 
 COLS = {   # 이 손가락이 내는 줄의 갈래 → 뜻과 칸 — 훑기가 COLS 줄로 찍는다
@@ -28,23 +28,28 @@ ASIDE = ("FILE", "SUMMARY")   # 셈 줄 — 축 머리는 ``HIST`` 만 센다
 SOURCES_DOC = "SOURCES.md"
 PATTERNS = {
     "날짜": r"\b20\d\d-\d\d(?:-\d\d)?\b|\b\d{1,2}월\s?\d{1,2}일",
-    "이슈": r"(?<![\w&])#\d{2,4}\b|이슈\s?#?\d{2,4}\b|issue\s?#?\d+",
-    "결정": r"결정\s?\d{3,4}\b|\(\s?0\d{3}\s?[)·,]|\bADR[- ]?\d+|decision\s\d{3,4}",
+    "이슈": r"(?<![\w&])#\d{2,4}\b|이슈\s?#?\d{1,4}\b|issue\s?#?\d+",
+    # 맨 결정 번호는 꼴이 여럿이다 — `(0053 결정 5)` · `(0162 — …)` · `` `0280` `` · `등록장 0127`. 앞뒤가 낱말 · 소수점 · `U+` · `0x` 이면
+    # 번호가 아니다
+    "결정": r"결정\s?\d{3,4}\b|(?<![\w+.#:/-])0\d{3}(?![\w%.:/-])|\bADR[- ]?\d+|decision\s\d{3,4}",
     "해시": r"[`(]([0-9a-f]{7,10})[`)]",
     "옛꼴": r"(?<![가-힣])옛(?:\s|날|판|길|꼴|이름|자리)|예전|이전 판|했더니|previously|formerly|used to\b|no longer|\bwas changed",
 }
-COLOR_LINE = re.compile(r"background|color|border|fill|stroke|rgb|색")   # ``#000`` 같은 색 값은 이슈 번호가 아니다
+# 색 값(``#000`` · ``color:#333`` · ``1px solid #222``)은 이슈 번호가 아니다 — 0 으로 열거나 값 자리(``:`` · ``=`` · 선 꼴 낱말 뒤)에 선
+# ``#숫자`` 만 색으로 본다. 줄에 색 낱말이 있다고 줄째 거르면 「색 주석(#188)」 같은 이슈 번호가 숨는다.
+COLOR_VALUE_AFTER = re.compile(r"(?:[:=]\s*['\"]?|\b(?:solid|dashed|dotted|double)\s+)$")
 COMPILED = {k: re.compile(v, re.I if k == "옛꼴" else 0) for k, v in PATTERNS.items()}
 
 
 def hits(line: str) -> list[str]:
-    """그 줄에 걸린 꼴들 — 해시는 숫자와 글자를 함께 든 것만, 색 값 줄의 ``#숫자`` 는 이슈로 안 센다."""
+    """그 줄에 걸린 꼴들 — 해시는 숫자와 글자를 함께 든 것만, 색 값인 ``#숫자`` 는 이슈로 안 센다."""
     out = []
     for k, rx in COMPILED.items():
         for m in rx.finditer(line):
             if k == "해시" and not (re.search(r"\d", m.group(1)) and re.search(r"[a-f]", m.group(1))):
                 continue
-            if k == "이슈" and COLOR_LINE.search(line):
+            if k == "이슈" and m.group().startswith("#") and (
+                    m.group().startswith("#0") or COLOR_VALUE_AFTER.search(line[:m.start()])):
                 continue
             out.append(k)
             break
@@ -66,7 +71,7 @@ def run(fld: Field) -> list[list[str]]:
     for unit in sorted({fld.owner(f) for f in fld.targets}):
         for doc in fld.unit_docs(unit):
             fence = False
-            for i, ln in enumerate(fld.read(doc).splitlines(), 1):
+            for i, ln in enumerate(lines_of(fld.read(doc)), 1):
                 if ln.lstrip().startswith("```"):
                     fence = not fence
                     continue
@@ -86,6 +91,12 @@ CONTROLS = [
     Control("+ 주석의 이슈 번호", "history/pos", row_with("HIST", "stamped.py", "주석", "이슈")),
     *(Control(f"+ {name} 의 줄 주석에 선 날짜", "history/pos", row_with("HIST", name, "주석", "날짜"))
       for name in ("stamped.js", "stamped.sh", "stamped.ps1")),
+    Control("+ 맨 결정 번호의 여러 꼴 · 한 자리 이슈 번호", "history/pos",
+            lambda rows: sum(1 for r in rows if r[0] == "HIST" and "bare.py" in r[1] and "결정" in r[3]) == 4
+            and row_with("HIST", "bare.py", "주석", "이슈")(rows)),
+    Control("+ 색 낱말이 든 줄의 이슈 번호", "history/pos", row_with("HIST", "colorword.py", "주석", "이슈")),
+    Control("+ U+2028 이 든 파일의 머리 글 줄 번호가 구문 나무와 같다", "history/pos",
+            lambda rows: any(r[0] == "HIST" and r[1].endswith("separator.py:5") for r in rows)),
     Control("+ 단위 글의 「옛 판」", "history/pos", row_with("HIST", "README.md", "글", "옛꼴")),
-    Control("- 색 값(#000) · 코드 줄의 날짜 글 · 지금 꼴 주석은 안 건다", "history/neg", no_rows("HIST")),
+    Control("- 색 값(#000 · color:#333 · solid #222) · 코드 줄의 날짜 글 · 지금 꼴 주석 · U+0085 · 0x0123 · 1.0250 은 안 건다", "history/neg", no_rows("HIST")),
 ]

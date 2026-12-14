@@ -25,6 +25,19 @@ JS_FUNCTION = re.compile(r"(?m)^[ \t]*(?:export\s+)?(?:async\s+)?function\s*\*?\
 MAIN_GUARD = re.compile(r"""^if\s+__name__\s*==\s*['"]__main__['"]""", re.M)
 
 
+# 줄 끝은 ``\r\n`` · ``\r`` · ``\n`` 셋뿐이다 — ``ast`` · ``tokenize`` · git · 편집기가 줄 번호를 이렇게 센다. ``str.splitlines`` 는
+# U+2028 · U+0085 · ``\x0c`` 같은 글자에서도 끊어, 그런 글자가 든 파일은 그 뒤 줄 번호가 구문 나무와 어긋난다.
+_LINE_END = re.compile(r"\r\n|\r|\n")
+
+
+def lines_of(text: str, keepends: bool = False) -> list[str]:
+    """글의 줄들 — 구문 나무 · git 과 같은 줄 번호로(줄 끝은 ``\r\n`` · ``\r`` · ``\n`` 만). 꼴은 ``str.splitlines`` 와 같다."""
+    if keepends:
+        return re.findall(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$", text)
+    out = _LINE_END.split(text)
+    return out[:-1] if out and out[-1] == "" else out
+
+
 def py_tokens(src: str) -> tuple[list[str], list[str]]:
     """파이썬 글의 (꼴 줄기, 이름 줄기) — 주석 · 머리 글 · 줄바꿈 낱말을 걷고 문자열은 ``S`` · 숫자는 ``0`` 으로 둔다. 꼴 줄기는
     키워드 · 내장 이름 밖의 이름을 다 ``N`` 으로 바꾼다. 낱말로 못 가르는 글이면 빈 줄기 둘."""
@@ -109,7 +122,7 @@ def _py_comment_lines(text: str) -> dict[int, str]:
         syntax = ast.parse(text)
     except (tokenize.TokenError, SyntaxError, IndentationError):
         return out
-    lines = text.splitlines()
+    lines = lines_of(text)
     for node in ast.walk(syntax):
         if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.body:
             first = node.body[0]
@@ -139,7 +152,7 @@ def comment_lines(text: str, suffix: str) -> dict[int, str]:
     block = False
     opener, closer = BLOCK_MARK.get(suffix, (None, None))
     mark = LINE_MARK.get(suffix, "#")
-    for i, ln in enumerate(text.splitlines(), 1):
+    for i, ln in enumerate(lines_of(text), 1):
         if block:
             out[i] = ln
             block = closer not in ln
@@ -170,7 +183,7 @@ def bare(comment: str) -> str:
 def comment_blocks(text: str, suffix: str) -> list[tuple[int, int, str]]:
     """(첫 줄, 끝 줄, 글) — 잇닿은 주석뿐인 줄은 한 덩어리로, 코드 뒤에 붙은 주석은 그 줄 하나로."""
     found = comment_lines(text, suffix)
-    lines = text.splitlines()
+    lines = lines_of(text)
     out: list[tuple[int, int, str]] = []
     run: list[int] = []
 
@@ -193,7 +206,7 @@ def comment_blocks(text: str, suffix: str) -> list[tuple[int, int, str]]:
 def code_lines(text: str, suffix: str) -> list[str]:
     """줄들 — 주석뿐인 줄과 덩어리 주석 줄은 빈 줄로 바꾼다(줄 번호는 그대로)."""
     found = comment_lines(text, suffix)
-    return ["" if i in found and whole_comment(ln, found[i]) else ln for i, ln in enumerate(text.splitlines(), 1)]
+    return ["" if i in found and whole_comment(ln, found[i]) else ln for i, ln in enumerate(lines_of(text), 1)]
 
 
 def brace_end(text: str, start: int) -> int:

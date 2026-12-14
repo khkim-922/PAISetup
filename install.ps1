@@ -2537,23 +2537,22 @@ foreach ($t in $FreeSkillHomes.Keys) {
 }
 }
 . Measure-FreeSkillChecks
-# agy — 훅 셋이 우리 어댑터로 걸렸나 (컨텍스트 알림은)
+# agy — 훅 둘이 우리 어댑터로 걸렸나 (컨텍스트 알림은)
 # 남기는 이름 — 없음
 function Measure-AgyHookChecks {
 if ($hostAgy) {
   $agyHooksNow = $null
   try { $agyHooksNow = Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.gemini\config\hooks.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
-  $agyWired = @('paisetup-drm-guide', 'paisetup-utf8-bom', 'paisetup-context-alert' | Where-Object {
+  $agyNames = @('paisetup-utf8-bom', 'paisetup-context-alert')
+  $agyWired = @($agyNames | Where-Object {
     $agyHooksNow -and $agyHooksNow.$_ -and (($agyHooksNow.$_ | ConvertTo-Json -Depth 8 -Compress) -match 'agy-hooks\.py')
   })
   # ⚠ **이름이 있다고 선 것이 아니다** — 명령의 따옴표 하나로 훅이 다 지는데 이름은 그대로 있다. 그래서
   #   agy 가 돌리는 꼴 그대로 한 번씩 돌린다: cmd.exe 에 Go 식 인자(명령을 큰따옴표로 싸고 안의 큰따옴표는 `\"`)로 넘기고,
   #   일하는 자리는 hooks.json 의 폴더다. 아무 일 없는 입력(없는 파일)을 줘 0 으로 끝나나만 본다.
   $agyRan = @()
-  if ($agyWired.Count -eq 3) {
+  if ($agyWired.Count -eq $agyNames.Count) {
     foreach ($probe in @(
-        @{ Name = 'paisetup-drm-guide'; Ev = 'PreToolUse'
-           In = '{"toolCall":{"name":"view_file","args":{"AbsolutePath":"C:/paisetup-probe/none.txt"}}}' }
         @{ Name = 'paisetup-utf8-bom'; Ev = 'PostToolUse'
            In = '{"toolCall":{"name":"write_to_file","args":{"TargetFile":"C:/paisetup-probe/none.txt"}}}' }
         # PreInvocation 은 matcher 없는 납작한 꼴이다(항목 바로 아래 명령) — agy 문서
@@ -2576,8 +2575,8 @@ if ($hostAgy) {
       } catch { }
     }
   }
-  Add-Check @{ Name = 'agy 훅 배선 (~/.gemini/config/hooks.json 의 PreToolUse · PostToolUse · PreInvocation · agy 와 같은 방식으로 실행해 확인)'
-                Ok = ($agyWired.Count -eq 3 -and $agyRan.Count -eq 3) }
+  Add-Check @{ Name = 'agy 훅 배선 (~/.gemini/config/hooks.json 의 PostToolUse · PreInvocation · agy 와 같은 방식으로 실행해 확인)'
+                Ok = ($agyWired.Count -eq $agyNames.Count -and $agyRan.Count -eq $agyNames.Count) }
 }
 }
 . Measure-AgyHookChecks

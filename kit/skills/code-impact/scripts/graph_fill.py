@@ -12,13 +12,25 @@ fill — graphify 의 그래프를 되살린 위에서 처음부터 판정한다
     자리와 `from 모듈 import f [as g]` 로 실어 `g()` · `C.m()` 로 부르는 자리. 부르는 함수가 그 이름을 매개변수 · 지역 이름으로 다시
     묶어도 더한다 — 모듈을 같은 이름으로 넘겨받는 꼴(`def f(args, inbox)`)이 흔하다. 맨 위 문장(`if __name__` 갈래 · lambda 안)의
     부름은 파일 노드에서 단다 — graphify 는 맨 위 문장의 부름을 잇지 않는다. 맨 위 문장이 같은 파일의 함수를 부르거나 값으로
-    넘기는 자리(`main()` · `bx.cli(run)`)도 그 이름을 맨 위에서 다른 꼴로 묶지 않았으면 단다(넘김은 `indirect_call`)
+    넘기는 자리(`main()` · `bx.cli(run)`)도 그 이름을 맨 위에서 다른 꼴로 묶지 않았으면 단다(넘김은 `indirect_call`).
+    함수 안에서는 파이썬의 이름 찾기(안쪽 자리부터 · 둘레 class 는 건너뛰고 · global · nonlocal 을 따른다)로 정해지는 두 꼴을 단다 —
+    이름으로 부른 `f()` 가 둘레 함수의 안쪽 def 를 가리키는 자리(더 안쪽 def 에서 부른 것도), 그리고 `x.m()` 의 x 가 class 꼬리표를
+    단 매개변수(`x: C` · `x: "C"` · `x: C | None` · `x: Optional[C]`)이거나 `x = C(...)` 로 묶인 지역 이름인 자리. 그 이름을 묶은
+    함수가 그것을 꼭 한 번 묶었고 안쪽 어디도 nonlocal 로 다시 묶지 않을 때만이다. C 는 같은 파일의 맨 위 class 이거나 `from 곁모듈
+    import C` 로 실은 곁 모듈의 맨 위 class 이고, m 은 C 의 몸에 def 하나로 있어야 한다 — 물려받은 메서드는 짐작하지 않는다
+  더하는 것 — 되부름 짝: 같은 파일의 맨 위 함수 둘이 서로를 이름으로 부르면 graphify 의 방향 없는 그래프에는 한 방향만 남는다 — 빠진
+    방향을 단다(`mutual_calls`). 부른 이름을 그 함수가 제 자리에서 다시 묶지 않았을 때만이다
   더하는 것 — 파워셸 · 셸: 소스를 다시 읽어(`script_calls.py`) 부른 이름이 한 정의로 정해지는 부름을 단다 — 고르는 법은 그 파일
     머리말 「이름 고르기」. 맨 위 문장의 부름은 그 파일의 맨 위 노드(`graph_shape.top_kind`)에서 단다. graphify 가 구문 오류 뒤에서
     잃은 맨 위 함수는 노드로 올리고, 선 함수 노드에는 부를 것 표시(`_callable`)를 단다. 파워셸 점 부름(`. 함수`)을 graphify 가 파일
     싣기로 읽어 낸 유령(자리 없는 노드로 간 `imports_from`)은 같은 줄의 점 부름을 이었으면 걷는다
   걷는 것 — 파이썬 `calls` · `indirect_call` 간선 가운데, 부른 이름이 그 함수 안에서 매개변수나 지역 이름(대입 · with as · for ·
     except as · 안쪽 def · class)으로 묶여 다른 자리의 그 함수일 수 없는 것 — `*args` · `**kw` 로 받은 이름은 튜플 · 사전이라 늘 걷는다.
+    그리고 부른 줄의 그 이름이 이름 찾기로 같은 파일의 다른 안쪽 def 로 꼭 정해지는 것(`rescoped` — graphify 는 같은 이름의 안쪽 def 가
+    여럿이면 둘레 함수를 안 보고 하나로 잇는다) — 그 자리에 같은 부르는 쪽 · 줄 · 관계로 정해진 def 를 잇는다.
+    그리고 graphify 가 `getattr(X, "이름")` 의 글자만 보고 그 이름의 함수로 짐작한 간선 가운데 X 가 그 함수의 모듈일 수 없는 것 —
+    X 의 뿌리 이름이 import 로 묶인 이름이 아니고(`node._up` · `resp.fp` · `threading.local()` 에 담은 이름), 부르는 파일이 그 모듈을
+    싣지 않고, 그 모듈을 부르는 함수에 넘기는 자리도 없을 때(`foreign_getattr_edges`). 거짓 간선은 진짜 부르는 쪽이 사라진 함수를 살려 보인다.
     파워셸 · 셸의 짐작(INFERRED) 부름 간선 가운데 같은 부르는 쪽의 그 이름을 소스로 다른 파일의 함수로 정한 것. 읽은 파워셸 · 셸
     파일에서 파워셸 · 셸 함수로 가는 부름 간선 가운데 그 함수의 파일이 부르는 파일과 함께 놓이지 않는 것(`unreached` — 내장 이름을 덮은
     함수 · 싣지 않은 파일의 같은 이름 함수. 확장자 없는 훅은 읽지 않아 그 간선을 둔다). 변수로 경로를 지어 파일 하나로 못 푸는 `.` ·
@@ -43,6 +55,7 @@ mark — affected 의 줄 가운데 우리가 더한 간선으로 닿은 줄 끝
 from __future__ import annotations
 
 import ast
+import functools
 import hashlib
 import json
 import os
@@ -50,6 +63,7 @@ import pathlib
 import re
 import sys
 import unicodedata
+from typing import NamedTuple
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I 로 돌면 이 폴더가 sys.path 에 없다 — 곁의 graph_shape 를 싣는다
 
@@ -58,19 +72,24 @@ from graph_shape import CALL_RELATIONS, CONFIDENCE, line_no, top_kind  # noqa: E
 
 ORIGIN = "code-impact-fill"          # 우리가 더한 간선의 `_origin` — 다음 판이 이 값으로 제 것을 걷는다
 RECORD_NAME = "graph-fill.json"      # 걷은 간선 · 더한 간선의 기록. graph.json 곁에 산다
-NOT_FILLED = ("객체의 메서드 부름(`run.hand()`) · 실행 중에 sys.path 를 고쳐 싣는 다른 폴더의 모듈 · 표(사전)로 골라 부르는 함수 · "
+NOT_FILLED = ("class 가 적히지 않은 객체의 메서드 부름(꼬리표 없는 매개변수 · `x = C(...)` 한 번이 아닌 이름 · `C(...).m()` · 물려받은 메서드) · "
+              "메서드를 값으로 넘기는 자리(`Timer(s, self._wall)`) · 실행 중에 sys.path 를 고쳐 싣는 다른 폴더의 모듈 · 표(사전)로 골라 부르는 함수 · "
               "자바스크립트 · 파워셸 · 셸에서 한 정의로 못 정한 이름(같은 이름이 함께 실린 파일 여럿에 있다 · 변수 경로로 실었다)")
 MARK = "  [FILLED — 소스의 구문 나무로 채운 부름]"
 STALE = "(그래프가 채운 판이 아니다 — 곁 모듈 · 파워셸 · 셸 부름이 빠졌을 수 있다. update 를 다시 돌린다)"
 LINKED_RELATIONS = CALL_RELATIONS + ("references",)   # 이 관계로 이미 이어진 짝에는 더하지 않는다
-SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef,
-          ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+CALLABLE = (ast.FunctionDef, ast.AsyncFunctionDef)
+COMPS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+SCOPES = (*CALLABLE, ast.Lambda, ast.ClassDef, *COMPS)
+OTHER = ("other",)   # `own_binds` 의 꼴 — def · class · 매개변수 · `x = C(...)` · from import 밖의 묶음
 AFFECTED_LINE = re.compile(r"^- (?P<label>.+) \[(?:calls|indirect_call)\] (?P<file>.+):(?P<loc>L\d+)$")
 AFFECTED_HEAD = re.compile(r"^Affected nodes for (?P<label>.+)$")
 ALSO = "    같은 파일의 다른 부름 줄 — "   # graphify 는 (부르는 쪽, 불리는 쪽) 한 쌍에 간선 하나 · 첫 줄만 남긴다
 DASHED_NAMES = (".ps1", ".psm1", ".sh", ".bash")   # 이름에 `-` 가 드는 언어 — 낱말 경계에 `-` 를 넣는다
 SCRIPT_EXTS = script_calls.PS_EXTS + script_calls.SH_EXTS
+ARGUMENT_RELATION = "indirect_call"   # 값으로 넘긴 자리의 간선 관계 — add_edges 가 ARGUMENT 꼴에 단다
 ARGUMENT = "argument"   # 함수를 값으로 넘긴 자리 — graphify 가 `indirect_call` 간선의 context 에 다는 값을 따른다
+GETATTR = "getattr"     # `getattr(X, "이름")` 의 글자로 짐작한 자리 — graphify 가 `indirect_call` 간선의 context 에 다는 값을 따른다
 DEF_RELATION = {"ps1": "contains", "sh": "defines", "bash": "defines"}   # graphify 가 파일 노드와 그 함수를 잇는 관계 — 말마다 다르다
 
 
@@ -184,12 +203,13 @@ def module_bound(tree: ast.Module) -> set:
     return out
 
 
-def resolve_calls(trees: dict, defs: dict) -> list:
+def resolve_calls(trees: dict, defs: dict, sites: dict | None = None) -> list:
     """곁 모듈을 거쳐 부르는 자리와 맨 위 문장이 같은 파일의 정의를 부르는 자리 — (부르는 파일, 감싼 def 들의 줄(안쪽부터 · 맨 위 문장이면 빈 튜플),
     불린 파일, 불린 정의 줄, 부른 줄, 꼴) 목록. `defs` 는 파일마다 `module_defs` 의 답이다. 곁 모듈은 부르는 파일과 같은 폴더의
     `<모듈>.py` 다 — 스크립트로 돌 때 파이썬이 먼저 찾는 자리라 이름만으로 정해진다. 모듈 밖(맨 위 정의가 아닌 것) · 상대 import ·
     점이 든 모듈 이름은 풀지 않는다. 맨 위 문장의 같은 파일 부름(`if __name__` 갈래의 `main()` · `run()`)은 그 이름을 맨 위에서
-    def · class 말고 다른 꼴로 묶지 않았을 때만 잇는다 — graphify 는 맨 위 문장의 부름을 잇지 않는다."""
+    def · class 말고 다른 꼴로 묶지 않았을 때만 잇는다 — graphify 는 맨 위 문장의 부름을 잇지 않는다. 함수 안의 이름 찾기는
+    `scoped_calls` 가 하고, `sites` 를 주면 거기에 이름 자리마다의 답을 담는다."""
     out = []
     for rel, tree in trees.items():
         folder = rel.rsplit("/", 1)[0] + "/" if "/" in rel else ""
@@ -229,6 +249,236 @@ def resolve_calls(trees: dict, defs: dict) -> list:
                                 if isinstance(a, ast.Name) and a.id in mine])
                 visit(child, here, inner)
         visit(tree, (), frozenset())
+        out.extend(scoped_calls(rel, tree, trees, sites))
+    return out
+
+
+class Scope(NamedTuple):
+    """이름을 묶는 자리 하나(모듈 · def · lambda · class · 내포식)와 그 자리가 제 몫으로 묶는 이름 — `own_binds` 의 답."""
+    node: ast.AST
+    binds: dict
+    glob: frozenset
+    nonloc: frozenset
+
+
+@functools.cache
+def own_binds(node: ast.AST) -> Scope:
+    """한 자리가 제 몫으로 묶는 이름 {이름: [꼴]} 과 global · nonlocal 로 밝힌 이름. 꼴 — ("def", 줄) · ("class", 줄) ·
+    ("param", 꼬리표) · ("new", C) `x = C(...)` · `x: T = C(...)` · ("from", 모듈, 점 수, 이름) `from 모듈 import 이름` · OTHER 그 밖의
+    묶음(대입 · for · with as · except as · del · import · match · `:=` · 값 없는 꼬리표 선언 · `*args` · `**kw`). 안쪽 자리(def · lambda ·
+    class 의 몸 · 내포식)의 묶음은 안 든다 — 내포식 안의 `:=` 만 둘레 자리에 묶여 든다. 내포식은 제 for 변수만 묶는다."""
+    binds: dict = {}
+    glob, nonloc = set(), set()
+
+    def put(name: str, how: tuple) -> None:
+        binds.setdefault(name, []).append(how)
+
+    if isinstance(node, COMPS):
+        for g in node.generators:
+            for name in target_names(g.target):
+                put(name, OTHER)
+        return Scope(node, binds, frozenset(), frozenset())
+    if isinstance(node, (*CALLABLE, ast.Lambda)):
+        a = node.args
+        for x in a.posonlyargs + a.args + a.kwonlyargs:
+            put(x.arg, ("param", x.annotation))
+        for x in (a.vararg, a.kwarg):
+            if x:
+                put(x.arg, OTHER)
+
+    def walk(children: list) -> None:
+        for c in children:
+            if isinstance(c, (*CALLABLE, ast.ClassDef, ast.Lambda)):
+                if not isinstance(c, ast.Lambda):
+                    put(c.name, ("def" if isinstance(c, CALLABLE) else "class", c.lineno))
+                walk(outer_parts(c))
+                continue
+            if isinstance(c, COMPS):
+                for n in ast.walk(c):
+                    if isinstance(n, ast.NamedExpr):
+                        put(n.target.id, OTHER)
+                continue
+            made = constructed(c)
+            if made:
+                put(made[0], ("new", made[1]))
+                walk([c.value])
+                continue
+            if isinstance(c, ast.Name) and isinstance(c.ctx, (ast.Store, ast.Del)):
+                put(c.id, OTHER)
+            elif isinstance(c, ast.ImportFrom):
+                for a in c.names:
+                    put(a.asname or a.name, ("from", c.module or "", c.level, a.name))
+            elif isinstance(c, ast.Import):
+                for a in c.names:
+                    put((a.asname or a.name).split(".")[0], OTHER)
+            elif isinstance(c, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and c.name:
+                put(c.name, OTHER)
+            elif isinstance(c, ast.MatchMapping) and c.rest:
+                put(c.rest, OTHER)
+            elif isinstance(c, ast.Global):
+                glob.update(c.names)
+            elif isinstance(c, ast.Nonlocal):
+                nonloc.update(c.names)
+            walk(list(ast.iter_child_nodes(c)))
+
+    walk(inner_parts(node))
+    return Scope(node, binds, frozenset(glob), frozenset(nonloc))
+
+
+def outer_parts(node: ast.AST) -> list:
+    """def · lambda · class · 내포식 가운데 둘레 자리에서 셈하는 부분 — 꾸밈 · 기본값 · 꼬리표 · 바탕 class · 내포식의 첫 이터러블."""
+    if isinstance(node, COMPS):
+        return [node.generators[0].iter]
+    if isinstance(node, ast.ClassDef):
+        return node.decorator_list + node.bases + [k.value for k in node.keywords]
+    a = node.args
+    parts = a.defaults + [d for d in a.kw_defaults if d is not None]
+    if isinstance(node, CALLABLE):
+        every = a.posonlyargs + a.args + a.kwonlyargs + [v for v in (a.vararg, a.kwarg) if v]
+        parts += node.decorator_list + [x.annotation for x in every if x.annotation] + ([node.returns] if node.returns else [])
+    return parts
+
+
+def inner_parts(node: ast.AST) -> list:
+    """자리의 몸 — 그 자리의 이름으로 셈하는 부분. 내포식은 첫 이터러블(`outer_parts`)을 뺀 나머지다."""
+    if isinstance(node, ast.Lambda):
+        return [node.body]
+    if isinstance(node, COMPS):
+        first, *rest = node.generators
+        body = [node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt]
+        return body + [first.target, *first.ifs, *rest]
+    return list(node.body)
+
+
+def constructed(node: ast.AST) -> tuple | None:
+    """`x = C(...)` · `x: T = C(...)` 이면 (x, C) — 과녁이 이름 하나이고 값이 이름으로 부른 것일 때만. 아니면 None."""
+    if isinstance(node, ast.Assign) and len(node.targets) == 1:
+        target = node.targets[0]
+    elif isinstance(node, ast.AnnAssign) and node.value is not None:
+        target = node.target
+    else:
+        return None
+    value = node.value
+    if isinstance(target, ast.Name) and isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+        return target.id, value.func.id
+    return None
+
+
+def resolve(name: str, stack: list) -> Scope | None:
+    """`stack`(모듈부터 안쪽으로)의 가장 안쪽 자리에서 쓴 이름이 가리키는 묶음의 자리 — 파이썬의 이름 찾기를 따른다: 안쪽부터, 둘레
+    class 는 건너뛰고(class 몸에서 바로 쓴 이름만 그 class 를 본다), global 은 모듈로, nonlocal 은 바깥으로. 아무 자리도 안 묶으면 None."""
+    for i in range(len(stack) - 1, -1, -1):
+        s = stack[i]
+        if isinstance(s.node, ast.ClassDef) and i != len(stack) - 1:
+            continue
+        if name in s.glob:
+            return stack[0]
+        if name in s.nonloc:
+            continue
+        if name in s.binds:
+            return s
+    return None
+
+
+def only(scope: Scope | None, name: str) -> tuple | None:
+    """그 자리가 이름을 꼭 한 번 묶었으면 그 꼴 — 안쪽 자리 어디서도 그 이름을 nonlocal 로 밝혀 다시 묶을 길이 없을 때만. 아니면 None."""
+    if scope is None or not isinstance(scope.node, CALLABLE):
+        return None
+    how = scope.binds.get(name, [])
+    return how[0] if len(how) == 1 and name not in nonlocal_below(scope.node) else None
+
+
+@functools.cache
+def nonlocal_below(fn: ast.AST) -> frozenset:
+    """함수 안(안쪽 자리까지)에서 nonlocal 로 밝힌 이름 — 안쪽 def 가 둘레의 이름을 다시 묶을 수 있다."""
+    return frozenset(x for n in ast.walk(fn) if isinstance(n, ast.Nonlocal) for x in n.names)
+
+
+def stated_class(note: ast.AST | None) -> str | None:
+    """매개변수 꼬리표가 적은 class 이름 — `C` · `"C"` · `C | None` · `Optional[C]`. 다른 꼴이면 None."""
+    if isinstance(note, ast.Constant) and isinstance(note.value, str):
+        try:
+            note = ast.parse(note.value, mode="eval").body
+        except SyntaxError:
+            return None
+    if isinstance(note, ast.Name):
+        return note.id
+    if isinstance(note, ast.BinOp) and isinstance(note.op, ast.BitOr):
+        sides = [x for x in (note.left, note.right) if not (isinstance(x, ast.Constant) and x.value is None)]
+        return stated_class(sides[0]) if len(sides) == 1 else None
+    if isinstance(note, ast.Subscript) and (getattr(note.value, "id", None) or getattr(note.value, "attr", None)) == "Optional":
+        return stated_class(note.slice)
+    return None
+
+
+def scoped_calls(rel: str, tree: ast.Module, trees: dict, sites: dict | None = None) -> list:
+    """이름 찾기로 정해지는 함수 안의 부름 — `resolve_calls` 와 같은 꼴의 목록. 두 꼴만 잇고, 묶음이 꼭 한 번이 아니면 안 잇는다.
+    inner def — 이름으로 부른 `f()` 가 둘레 함수의 안쪽 def 를 가리킨다(그 함수가 그 이름을 그 def 로만 묶었다).
+    stated class — `x.m()` 의 x 가 둘레 함수에서 class 꼬리표를 단 매개변수이거나 `x = C(...)` 로만 묶였고, C 가 같은 파일의 맨 위
+      class 이거나 `from 곁모듈 import C` 로 실은 곁 모듈의 맨 위 class 이며, m 을 C 의 몸이 def 하나로 둔다(물려받은 메서드는 안 짐작한다).
+    `sites` 를 주면 읽은 이름마다 {(파일, 줄, 이름): {그 이름이 가리키는 안쪽 def 의 줄 · 정해지지 않으면 None}} 을 담는다 — 속성으로
+    쓴 이름(`x.이름`)은 None 이다. `rescoped_edges` 가 읽는다."""
+    folder = rel.rsplit("/", 1)[0] + "/" if "/" in rel else ""
+    out = []
+
+    def inner_def(name: str, stack: list) -> int | None:
+        """그 자리에서 쓴 이름이 꼭 한 번 def 로 묶인 안쪽 def 를 가리키면 그 def 의 줄. 아니면 None."""
+        how = only(resolve(name, stack), name)
+        return how[1] if how and how[0] == "def" else None
+
+    def class_home(name: str, stack: list) -> tuple | None:
+        """그 자리에서 쓴 class 이름이 가리키는 맨 위 class — (파일, ClassDef). 못 정하면 None."""
+        s = resolve(name, stack)
+        how = s.binds.get(name, []) if s else []
+        if len(how) != 1:
+            return None
+        if how[0][0] == "class" and isinstance(s.node, ast.Module):
+            home, line = rel, how[0][1]
+        elif how[0][0] == "from" and not how[0][2] and f"{folder}{how[0][1]}.py" in trees:
+            home = f"{folder}{how[0][1]}.py"
+            there = own_binds(trees[home]).binds.get(how[0][3], [])
+            if len(there) != 1 or there[0][0] != "class":
+                return None
+            line = there[0][1]
+        else:
+            return None
+        cls = next((n for n in trees[home].body if isinstance(n, ast.ClassDef) and n.lineno == line), None)
+        return (home, cls) if cls else None
+
+    def target(call: ast.Call, stack: list) -> tuple | None:
+        f = call.func
+        if isinstance(f, ast.Name):
+            line = inner_def(f.id, stack)
+            return (rel, line, "inner def") if line else None
+        if not (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name)):
+            return None
+        s = resolve(f.value.id, stack)
+        how = only(s, f.value.id)
+        if not how or how[0] not in ("param", "new"):
+            return None
+        at = next(i for i, x in enumerate(stack) if x is s)
+        # 꼬리표는 def 의 둘레에서, `C(...)` 는 그 함수 안에서 셈한다
+        name, where = (stated_class(how[1]), stack[:at]) if how[0] == "param" else (how[1], stack[:at + 1])
+        home = class_home(name, where) if name else None
+        method = own_binds(home[1]).binds.get(f.attr, []) if home else []
+        return (home[0], method[0][1], "stated class") if len(method) == 1 and method[0][0] == "def" else None
+
+    def walk(children: list, stack: list, owners: tuple) -> None:
+        for c in children:
+            hit = target(c, stack) if isinstance(c, ast.Call) else None
+            if hit:
+                out.append((rel, owners, *hit[:2], c.lineno, hit[2]))
+            if sites is not None and isinstance(c, ast.Name) and isinstance(c.ctx, ast.Load):
+                sites.setdefault((rel, c.lineno, c.id), set()).add(inner_def(c.id, stack))
+            elif sites is not None and isinstance(c, ast.Attribute):
+                sites.setdefault((rel, c.lineno, c.attr), set()).add(None)
+            if isinstance(c, (*CALLABLE, ast.Lambda, ast.ClassDef, *COMPS)):
+                walk(outer_parts(c), stack, owners)
+                walk(inner_parts(c), [*stack, own_binds(c)], (c.lineno, *owners) if isinstance(c, CALLABLE) else owners)
+            else:
+                walk(list(ast.iter_child_nodes(c)), stack, owners)
+
+    walk(tree.body, [own_binds(tree)], ())
     return out
 
 
@@ -276,6 +526,35 @@ def place(nodes: list, calls: list) -> list:
     return out
 
 
+def mutual_calls(nodes: list, links: list, trees: dict) -> list:
+    """같은 파일의 맨 위 함수 둘이 서로를 이름으로 부르는데 그래프에 한 방향만 선 짝의 빠진 방향 — (부르는 노드, 불린 노드, 부른 파일,
+    부른 줄, "mutual") 목록. graphify 의 그래프는 방향 없는 단순 그래프라 한 쌍에 간선 하나만 남아, 되부름 짝(손과 손가락이 서로
+    부르는 꼴)은 한쪽 부름을 통째로 잃는다. 부른 이름을 그 함수가 제 자리에서 다시 묶지 않았고(`local_bindings`) 모듈 맨 위에서 def 말고
+    다른 꼴로 묶이지 않았을 때(`module_bound`)만 단다 — 안쪽 def · lambda · class 안의 부름은 보지 않는다."""
+    at = node_at(nodes)
+    pairs = {(e.get("source"), e.get("target")) for e in links if e.get("relation") in CALL_RELATIONS}
+    out = []
+    for rel, tree in trees.items():
+        bound = module_bound(tree)
+        tops = {f.name: f for f in tree.body if isinstance(f, CALLABLE) and f.name not in bound}
+        for name, fn in tops.items():
+            src, local, seen = at.get((rel, fn.lineno)), local_bindings(fn), set()
+            stack = list(ast.iter_child_nodes(fn))
+            while src and stack:
+                node = stack.pop()
+                if isinstance(node, (*CALLABLE, ast.Lambda, ast.ClassDef)):
+                    continue
+                stack.extend(ast.iter_child_nodes(node))
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)):
+                    continue
+                callee = node.func.id
+                dst = at.get((rel, tops[callee].lineno)) if callee in tops and callee != name and callee not in local else None
+                if dst and dst not in seen and (dst, src) in pairs and (src, dst) not in pairs:
+                    seen.add(dst)
+                    out.append((src, dst, rel, node.lineno, "mutual"))
+    return out
+
+
 def add_edges(links: list, placed: list) -> list:
     """노드로 옮긴 부름 가운데 그래프에 없는 짝을 우리 표시를 단 `calls` 간선으로 낸다. 짝마다 하나, 처음 부른 줄로.
     이미 부름 · 참조로 이어진 짝은 건너뛴다 — graphify 는 짝 하나에 간선 하나만 싣는다."""
@@ -284,7 +563,7 @@ def add_edges(links: list, placed: list) -> list:
     for s, t, src_f, call_l, how in sorted(placed, key=lambda c: (c[2], c[3], c[0], c[1])):
         if (s, t) not in linked:
             linked.add((s, t))
-            out.append({"source": s, "target": t, "relation": "indirect_call" if how == ARGUMENT else "calls",
+            out.append({"source": s, "target": t, "relation": ARGUMENT_RELATION if how == ARGUMENT else "calls",
                         "confidence": CONFIDENCE, "confidence_score": 1.0,
                         "context": how, "source_file": src_f, "source_location": f"L{call_l}", "weight": 1.0, "_origin": ORIGIN})
     return out
@@ -460,6 +739,93 @@ def shadowed_edges(nodes: list, edges: list, trees: dict, defs: dict) -> list:
         if "param" in kinds and (fn.name, name) in passed:
             continue   # 어딘가가 이 함수에 그 이름의 함수를 넘긴다 — 간선이 맞을 수 있다
         out.append((e, "param" if kinds == {"param"} else "bound"))
+    return out
+
+
+def _is_getattr(c: ast.AST) -> bool:
+    return isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "getattr"
+
+
+def root_name(expr: ast.AST) -> str | None:
+    """식이 읽는 개체의 뿌리 이름 — `a.b[0]` · `a.b()` · `getattr(a, "b")` 는 a. 이름에 닿지 않으면(글자 · lambda) None."""
+    while True:
+        if isinstance(expr, (ast.Attribute, ast.Subscript)):
+            expr = expr.value
+        elif isinstance(expr, ast.Call):
+            expr = expr.args[0] if _is_getattr(expr) and expr.args else expr.func
+        else:
+            return expr.id if isinstance(expr, ast.Name) else None
+
+
+def import_bound(tree: ast.Module) -> set:
+    """파일 어디서든 import 문이 묶는 이름 — `import a.b` 는 a, `import a as c` · `from a import b as c` 는 c."""
+    out = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            out |= {a.asname or a.name.split(".")[0] for a in n.names}
+        elif isinstance(n, ast.ImportFrom):
+            out |= {a.asname or a.name for a in n.names}
+    return out
+
+
+def foreign_getattr_edges(nodes: list, links: list, trees: dict) -> list:
+    """graphify 가 `getattr(X, "이름")` 의 글자만 보고 그 이름의 함수로 짐작한 부름 간선 가운데, X 가 불린 함수의 모듈일 수 없음이
+    증명되는 것 — (간선, "getattr") 목록. 증명은 셋이 다 설 때다: 그 줄의 같은 글자 getattr 마다 X 의 뿌리 이름이 import 로 묶인 이름이
+    아니다 · 부르는 파일이 불린 함수의 모듈을 싣지 않는다(`imported_names`) · 어디서도 그 모듈 이름을 부르는 함수에 넘기지 않는다
+    (`passed_names`). 그 줄에서 같은 글자 getattr 를 못 찾거나 뿌리 이름에 닿지 않으면 안 걷는다."""
+    by_id = {n["id"]: n for n in nodes}
+    fns = {rel: {f.lineno: f.name for f in ast.walk(tree) if isinstance(f, CALLABLE)} for rel, tree in trees.items()}
+    imports: dict = {}
+    bound: dict = {}
+    passed = None
+    out = []
+    for e in links:
+        if e.get("context") != GETATTR or e.get("relation") not in CALL_RELATIONS:
+            continue
+        src, dst = by_id.get(e.get("source"), {}), by_id.get(e.get("target"), {})
+        rel = src.get("source_file")
+        tree = trees.get(rel)
+        if tree is None:
+            continue
+        name, call = bare_name(str(dst.get("label") or "")), line_no(e.get("source_location"))
+        sites = [c for c in ast.walk(tree) if _is_getattr(c) and c.lineno == call and len(c.args) >= 2
+                 and isinstance(c.args[1], ast.Constant) and c.args[1].value == name]
+        stem = str(dst.get("source_file") or "").rsplit("/", 1)[-1].removesuffix(".py")
+        if not sites or stem in imported_names(tree, imports):
+            continue
+        roots = {root_name(c.args[0]) for c in sites}
+        if rel not in bound:
+            bound[rel] = import_bound(tree)
+        if None in roots or roots & bound[rel]:
+            continue
+        if passed is None:
+            passed = passed_names(trees)
+        if (fns.get(rel, {}).get(line_no(src.get("source_location"))), stem) in passed:
+            continue   # 이 함수에 그 모듈을 넘기는 자리가 있다 — 매개변수가 그 모듈일 수 있다
+        out.append((e, "getattr"))
+    return out
+
+
+def rescoped_edges(nodes: list, links: list, sites: dict, trees: dict) -> list:
+    """파이썬 부름 간선 가운데 부르는 함수 안에서 그 이름이 이름 찾기로 같은 파일의 다른 안쪽 def 로 정해지는 것 — graphify 는 같은 이름의
+    안쪽 def 가 여럿이면 둘레 함수를 안 보고 하나로 잇는다. (간선, "rescoped", 맞는 노드) 목록. 부르는 함수의 줄 안에서 그 이름을 쓴 자리가
+    모두 이름으로 쓰여 한 안쪽 def 로 꼭 정해질 때만이다(`scoped_calls` 의 `sites` — 속성으로 쓴 자리가 하나라도 있으면 안 걷는다.
+    graphify 는 한 짝에 간선 하나만 남기므로 다른 자리의 맞는 부름이 그 간선에 실렸을 수 있다). 채움은 걷은 간선 자리에 같은 부르는 쪽 ·
+    줄 · 관계로 맞는 노드를 잇는다."""
+    by_id, at = {n["id"]: n for n in nodes}, node_at(nodes)
+    spans = {rel: {f.lineno: f.end_lineno for f in ast.walk(tree) if isinstance(f, CALLABLE)} for rel, tree in trees.items()}
+    out = []
+    for e in links:
+        src, dst = by_id.get(e.get("source"), {}), by_id.get(e.get("target"), {})
+        rel, start = src.get("source_file"), line_no(src.get("source_location"))
+        end = spans.get(rel, {}).get(start)
+        if e.get("relation") not in CALL_RELATIONS or not end:
+            continue
+        name = bare_name(str(dst.get("label") or ""))
+        got = set().union(*(sites.get((rel, n, name), set()) for n in range(start, end + 1)))
+        right = at.get((rel, next(iter(got)))) if len(got) == 1 and None not in got else None
+        if right and right != e.get("target"):
+            out.append((e, "rescoped", right))
     return out
 
 
@@ -671,15 +1037,24 @@ def fill(graph_path: pathlib.Path) -> str:
     links = strip_ours(graph["links"])
     links += earlier_removed(record, links, file_of, prints)
     defs = {rel: module_defs(tree) for rel, tree in trees.items()}
-    placed = place(nodes, resolve_calls(trees, defs) + script_calls.resolve(facts))
+    sites: dict = {}
+    placed = place(nodes, resolve_calls(trees, defs, sites) + script_calls.resolve(facts))
     removed = shadowed_edges(nodes, links, trees, defs) + same_name_edges(nodes, links, placed)
-    removed += [x for x in unreached_edges(nodes, links, facts) if edge_key(x[0]) not in {edge_key(e) for e, _ in removed}]
+    rescoped = rescoped_edges(nodes, links, sites, trees)
+    gone = {edge_key(e) for e, _ in removed}
+    for e, why in (unreached_edges(nodes, links, facts) + foreign_getattr_edges(nodes, links, trees)
+                   + [(e, why) for e, why, _ in rescoped]):
+        if edge_key(e) not in gone:
+            gone.add(edge_key(e))
+            removed.append((e, why))
+    placed += [(e["source"], right, file_of[e["source"]], line_no(e.get("source_location")),
+                ARGUMENT if e["relation"] == ARGUMENT_RELATION else "inner def") for e, _, right in rescoped if right != e["source"]]
     kept = drop_edges(links, removed)
     consumed, ghosts = dot_ghosts(nodes, kept, placed)
     var_consumed, var_ghosts = variable_sources(root, nodes, kept, facts)
     consumed, ghosts = consumed | var_consumed, ghosts | var_ghosts
     kept = [e for e in kept if edge_key(e) not in consumed]
-    added = add_edges(kept, placed)
+    added = add_edges(kept, placed + mutual_calls(nodes, kept, trees))
     graph["links"] = kept + script_def_edges(nodes, new_nodes) + added
     graph["nodes"] = [n for n in nodes if n["id"] not in ghosts]
     save(graph_path, graph, record_path, {

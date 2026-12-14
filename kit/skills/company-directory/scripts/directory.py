@@ -15,6 +15,10 @@
 
 어떻게 부르나
     python -X utf8 -I directory.py [--url 메일함] find <출처 · 거르기 · 보기 …>
+    python -X utf8 -I directory.py [--url 메일함] me [--company 회사]      # 나 · 보고라인 몇 줄 — 받아 둔 것만 읽는다(망에 안 닿는다)
+
+    ``me`` 는 받아 둔 메일함 주소(파일 번호 = 사번)와 받아 둔 조직도만으로 나와 그 위의 장들을 몇 줄로 낸다 — 회사 스킬 글 머리의 신원
+    한 덩이(``company-work`` 의 ``now.py who``)가 부르는 문이라 세션 손 · 서버를 안 부르고, 못 서면 까닭 한 줄과 종료 2 다.
 
     인자의 지도는 ``find --help`` 가 이 파일의 표에서 낸다. 인자의 꼴이 틀리면 세션을 받기 전에 종료 2 로 멈춘다(``check_args``).
     조직도만 쓰는 판(부서 · 조직 하나 · 회사 전체 · 나무)은 받아 둔 조직도로 세션 없이 선다(``asks_box`` 가 표의 ``box`` 칸에서 가른다).
@@ -659,13 +663,19 @@ def lost_members_line(title: str, lost: list[str]) -> str:
             "웹메일에서 본다:" + bullets(lost))
 
 
+def mailbox_number(url: str) -> str:
+    """메일함 주소의 파일 번호 — 그 메일함을 쓰는 사람의 사번이다(``MAILFILE_NUMBER``). 꼴이 아니면 빈 글자."""
+    found = MAILFILE_NUMBER.search(url)
+    return found.group(1) if found else ""
+
+
 def owner_person(run):
-    """쓰는 사람(이 메일함의 사용자) — 메일함 파일 번호가 사번이라(``MAILFILE_NUMBER``) 주소록에 그 사번으로 묻는다. 꼭 한 사람이 아니면 None."""
+    """쓰는 사람(이 메일함의 사용자) — 메일함 파일 번호(사번 — ``mailbox_number``)로 주소록에 묻는다. 꼭 한 사람이 아니면 None."""
     box = run.box                                   # 메일함을 열어야 그 주소(run.mailbox_url)가 선다
-    number = MAILFILE_NUMBER.search(run.mailbox_url)
+    number = mailbox_number(run.mailbox_url)
     if not number:
         return None
-    hits = [p for p in box.find_exact(number.group(1), run.company) if p.empno.strip() == number.group(1) and not p.retired]
+    hits = [p for p in box.find_exact(number, run.company) if p.empno.strip() == number and not p.retired]
     return hits[0] if len(hits) == 1 else None
 
 
@@ -1772,6 +1782,100 @@ def show_hand_on(written: Written, outside: int, me: bool) -> None:
                   if written.outside else "") if x))
 
 
+# ── 나 — 받아 둔 것만으로 선 신원과 보고라인 ─────────────────────────────────────
+
+ME_HEAD = "사용자 신원(받아 둔 조직도 {when} 판 · 사번 {empno})"
+ME_LINE = "- 사용자: {who} · {path}"
+LINE_UP = "- 보고 라인(바로 위부터): {chain}"
+LINE_TOP = "- 보고 라인: 위의 장이 조직도에 없다 — 맨 위 부서의 장이다"
+LINE_CUT = "  (그 위는 한 사람으로 안 선다 — {why})"
+BOSSES_MANY = "{where} 에 장이 {n} 명이라 고르지 않았다"
+UP_SEP = " → "
+ME_UNSTOOD = ("나를 받아 둔 것만으로 못 세웠다 — {why}. 다음: 세션으로 묻는 find --me · find --boss-of <나> 를 쓴다(조직도가 없으면 "
+              "find --tree 한 번이 받아 둔다)")
+NO_KEPT_URL = "받아 둔 메일함 주소가 없다(이 로그인으로 메일 명령을 한 번도 안 불렀거나 로그인한 적이 없다)"
+NO_NUMBER = "메일함 주소 {url} 에 파일 번호(사번)가 없다"
+NO_KEPT_ORG = "회사 {company} 의 받아 둔 조직도가 없다(이 조직도 판으로 아직 안 받았다)"
+NOT_ONE = "받아 둔 조직도에서 사번 {empno} 인 사람이 {n} 명이다"
+NO_HOME = "받아 둔 조직도에서 {name} 의 부서를 못 찾았다"
+
+
+class KeptOnly:
+    """받아 둔 메일함 주소만 대는 메일함 손의 대역 — 메일 손의 ``open_mailbox`` 는 메일함 손 모듈을 인자로 받는다. 서버 첫 화면에 묻는 자리
+    (``discover_mailbox``)는 묻지 않고 「모른다」로 지고, 메일함 손은 세우지 않는다 — 그래서 이 문은 망에 닿지 않는다."""
+    SessionExpired, SessionMissing, MailboxConfigError = inbox.SessionExpired, inbox.SessionMissing, inbox.MailboxConfigError
+
+    @staticmethod
+    def discover_mailbox(server, session):
+        raise inbox.MailboxConfigError("받아 둔 것만 본다")
+
+    @staticmethod
+    def Mailbox(url, session):   # noqa: N802 — 메일함 손 모듈의 이름을 그대로 든다
+        return None
+
+
+def kept_mailbox_url(args) -> str:
+    """받아 둔 것만으로 선 메일함 주소 — 준 주소(``--url`` · ``MAILBOX_URL``), 없으면 이 로그인(세션 파일의 쿠키 지문)에 받아 둔 주소.
+    세션 파일이 없거나 받아 둔 주소가 없으면 빈 글자."""
+    session = ep_session.known_file()
+    if not given_url(args.url) and session is None:
+        return ""
+    try:
+        return open_mailbox(args.url, session, KeptOnly).url
+    except Exception:  # noqa: BLE001 — 깨진 · 반쯤 쓴 세션 파일도 「받아 둔 것이 없다」 다(이 문은 못 서면 한 줄과 2 로 끝난다)
+        return ""
+
+
+def up_line(p) -> str:
+    """보고라인의 한 사람 — 이름 · 직급 · 직책 · 부서 · 주소."""
+    return " ".join(x for x in (p.name, p.grade, p.job_title) if x) + f"({' · '.join(x for x in (p.dept, p.email) if x)})"
+
+
+def me_lines(chart, p) -> list[str]:
+    """나와 그 위의 장들 — 바로 위의 장부터 맨 위까지 한 사람씩(``bosses_above`` 를 그 장에서 다시 묻는다 — 장이 있는 부서에서는 그 장,
+    본인이 장이면 위 부서). 장이 여럿인 부서에서 멈춰 그 사실을 한 줄 단다 — 고르지 않는다. 한 사람이 두 번 서면 멈춘다(나무가 고리를 짓는 판)."""
+    d = home_dept(chart, p)
+    if d is None:
+        raise Stop(EXIT_ARGS, ME_UNSTOOD.format(why=NO_HOME.format(name=p.name)), stepped=True)
+    grade = f"{p.grade}({p.level})" if p.grade and p.level else p.grade
+    who = " · ".join(x for x in (p.name, grade, p.job_title, p.email) if x)
+    lines = [ME_LINE.format(who=who, path=" › ".join(x.name for x in chart.path(d.code)))]
+    chain, here, several = [], p, ""
+    while d is not None:
+        where, bosses = bosses_above(chart, here, d)
+        if len(bosses) != 1:
+            several = BOSSES_MANY.format(where=where, n=len(bosses)) if bosses else ""
+            break
+        if any(same_person(bosses[0], x) for x in (p, *chain)):
+            break
+        chain.append(bosses[0])
+        here, d = bosses[0], home_dept(chart, bosses[0])
+    lines.append(LINE_UP.format(chain=UP_SEP.join(up_line(b) for b in chain)) if chain else LINE_TOP)
+    return lines + ([LINE_CUT.format(why=several)] if several else [])
+
+
+def me(args) -> None:
+    """``me`` 한 판 — 받아 둔 메일함 주소의 파일 번호(사번)를 받아 둔 조직도에서 꼭 한 사람으로 세우고 나 · 보고라인을 낸다. 세션 손 ·
+    서버를 안 부른다. 못 서면 Stop(2) 에 까닭 한 줄."""
+    def unstood(why: str) -> Stop:
+        return Stop(EXIT_ARGS, ME_UNSTOOD.format(why=why), stepped=True)
+    url = kept_mailbox_url(args)
+    if not url:
+        raise unstood(NO_KEPT_URL)
+    empno = mailbox_number(url)
+    if not empno:
+        raise unstood(NO_NUMBER.format(url=url))
+    company = company_of(args.company)
+    got = cached_org(company)
+    if not got:
+        raise unstood(NO_KEPT_ORG.format(company=company))
+    chart, when = got
+    hits = [p for p in chart.people() if p.empno.strip() == empno and not p.retired]
+    if len(hits) != 1:
+        raise unstood(NOT_ONE.format(empno=empno, n=len(hits)))
+    print("\n".join([ME_HEAD.format(when=when, empno=empno), *me_lines(chart, hits[0])]))
+
+
 # ── 명령 ─────────────────────────────────────────────────────────────────
 
 NOT_DONE = (
@@ -1783,7 +1887,8 @@ NOT_DONE = (
 
 def parser() -> argparse.ArgumentParser:
     """명령의 인자 표 — 하위 명령 ``find`` 와 그 인자(``add_find_args`` — 표에서), 종료 값 범례와 사람이 하는 자리를 --help 에 단다."""
-    lines = ["명령", "  find  사람 찾기 — 출처 아무 조합 × 거르기 → 표와 칸마다 주소 파일 · 사람 파일(인자의 지도는 find --help)", "",
+    lines = ["명령", "  find  사람 찾기 — 출처 아무 조합 × 거르기 → 표와 칸마다 주소 파일 · 사람 파일(인자의 지도는 find --help)",
+             "  me    나 · 보고라인 몇 줄 — 받아 둔 메일함 주소와 받아 둔 조직도만 읽는다(세션 · 서버에 안 닿는다 · 못 서면 2)", "",
              ep_command.exit_legend((EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION), {EXIT_ARGS: HELD_LEGEND},
                                     said="0 이 아니면 끝 줄이 까닭과 다음 걸음을 든다"),
              "", "안 하는 것 — 사람이 하는 자리", *(f"  {what}: {where}" for what, where in NOT_DONE)]
@@ -1795,6 +1900,9 @@ def parser() -> argparse.ArgumentParser:
                        description="사람을 찾는다 — 출처 아무 조합을 합치고 거르기를 그 명단 전체에 건다. 사람이 볼 수 · 표와 (--out) 칸마다 "
                                    "주소 파일 · 사람 파일을 낸다. 아무것도 안 바꾼다")
     add_find_args(q)
+    m = sub.add_parser("me", description="나와 그 위의 장들을 몇 줄로 — 받아 둔 메일함 주소(파일 번호 = 사번)와 받아 둔 조직도만 읽는다. "
+                                         "세션 · 서버에 안 닿는다. 못 서면 까닭 한 줄과 종료 2")
+    m.add_argument("--company", default="", help=f"회사 값 — 없으면 MAIL_COMPANY, 그것도 없으면 {DEFAULT_COMPANY}")
     return p
 
 
@@ -1805,6 +1913,9 @@ def main(argv=None) -> int:
     set_up_output()
     args = parser().parse_args(argv)
     try:
+        if args.command == "me":
+            me(args)
+            return EXIT_OK
         check_args(args)
         with stops_from_mail(inbox, failed=BOOK_FAILED):
             choose_session(args)

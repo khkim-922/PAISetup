@@ -7,6 +7,7 @@ description: "사내 회의실 예약 앱(MRS)에서 비는 회의실 · 예약 
 
 <!-- drawn:head · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 > 회사 일 — 손대기 전에 회사 일 지도 `<이 스킬>/../company-work/MAP.md` 를 읽고 그 차례대로 간다(company-work 는 같은 스킬 자리에 선 이 스킬의 형제 폴더다)
+!`python -X utf8 -I "${CLAUDE_SKILL_DIR}/../company-work/scripts/now.py" who 2>/dev/null`
 <!-- /drawn:head -->
 
 회의실 예약은 남이 보는 공유 시스템이고, 넣는 순간 참석자에게 회사 메일로 회의 안내(M365 일정 · 회의실 정책이 켠 Teams 링크)가 간다

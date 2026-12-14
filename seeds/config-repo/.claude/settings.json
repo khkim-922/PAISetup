@@ -27,6 +27,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "_rl=\"$CLAUDE_PROJECT_DIR/.claude/hooks/local/Stop.sh\"; [ -f \"$_rl\" ] || exit 0; . \"$_rl\"",
+            "powershell": "exit 0"
+          }
+        ]
+      }
     ]
   }
 }

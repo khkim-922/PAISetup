@@ -7,6 +7,7 @@ description: "사내 전자전표 시스템(eacc)에서 전표를 찾고, 전표
 
 <!-- drawn:head · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 > 회사 일 — 손대기 전에 회사 일 지도 `<이 스킬>/../company-work/MAP.md` 를 읽고 그 차례대로 간다(company-work 는 같은 스킬 자리에 선 이 스킬의 형제 폴더다)
+!`python -X utf8 -I "${CLAUDE_SKILL_DIR}/../company-work/scripts/now.py" who 2>/dev/null`
 <!-- /drawn:head -->
 
 전자전표 시스템은 법인카드 · 세금계산서 · 일반비용 전표를 결재에 올려 SAP 에 넘긴다. 넘긴 전표번호는 SAP 전표번호 그대로라, BI 나 메일에서
