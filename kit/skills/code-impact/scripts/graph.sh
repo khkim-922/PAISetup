@@ -9,8 +9,10 @@
 #             graph.sh --probe <판>                커밋된 나무를 묶은 판과 그 판으로 따로 지어 잃은 부름을 댄다(0 없음 · 1 있음 · 2 못 쟀다)
 # 내는 것:    graphify 의 출력 그대로, 그 뒤에 「다음: …」 한 줄. 종료 값은 graphify 의 것 — 0 답 · 3 이름이 여러 파일에 겹침 · 4 노드 없음,
 #             그리고 5 그래프를 못 채웠다 · 1 uv 가 없다. `--check` 는 0 새 판 없음 · 3 새 판 있음 · 2 못 물었다
-# update 는 graphify 가 그래프를 지은 바로 뒤에 곁의 graph_fill.py 로 파이썬 · 파워셸 · 셸 부름을 채운다 — 빠진 부름을 더하고 지역
-#   이름이나 같은 이름의 남의 함수로 이은 간선을 걷는다. 채움도 못 잇는 부름은 explain · affected 의 다음 줄이 댄다.
+# update 는 graphify 가 그래프를 지은 바로 뒤에 곁의 graph_fill.py 로 파이썬 · 파워셸 · 셸 · 자바스크립트 부름을 채운다 — 빠진 부름을
+#   더하고 지역 이름이나 같은 이름의 남의 함수로 이은 간선을 걷는다. 자바스크립트는 페이지(HTML 이 싣는 고전 스크립트 · 안쪽
+#   <script>)의 전역 · 화면 검사가 페이지 안에서 부르는 이름(check_calls) · fetch 가 닿는 서버의 손(http_calls)까지 잇는다.
+#   채움도 못 잇는 부름은 explain · affected 의 다음 줄이 댄다.
 # update 는 graphify 를 띄우기 전에 나무의 상태를 잡아 채운 뒤 맞춘 상태로 세우고, explain · affected 는 답 앞에 그래프가 지금 나무보다
 #   낡았나를 곁의 graph_age.py 로 재어 낡았으면 그 한 줄을 먼저 낸다.
 #
@@ -93,6 +95,22 @@ case "$1" in
 esac
 
 if [ "$1" = affected ]; then
+  # affected 가 걷는 관계는 graphify 의 기본에 채움이 다는 관계(graph_shape.CALL_RELATIONS 의 검사 · 문)를 더한 것이다 — 기본은 그 판의
+  #   graphify 가 든다. 부르는 쪽이 --relation 을 주면 그대로 둔다.
+  case " $* " in
+    *" --relation"*) ;;
+    *)
+      _rels="$(uv tool run --from "graphifyy==$VERSION" python -I -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from graphify.affected import DEFAULT_AFFECTED_RELATIONS
+from graph_shape import CALL_RELATIONS
+print(" ".join(f"--relation={r}" for r in dict.fromkeys((*DEFAULT_AFFECTED_RELATIONS, *CALL_RELATIONS))))
+' "$HERE")"
+      [ -n "$_rels" ] || echo "affected 에 검사 · 문 관계(check_calls · http_calls)를 못 더했다 — graphify 의 기본 관계만 걷는다. 다음: references/SOURCES.md 「판 고르기」 4 의 DEFAULT_AFFECTED_RELATIONS 를 이 판에서 다시 잰다" >&2
+      # shellcheck disable=SC2086 # 관계 이름은 빈칸 없는 낱말이다 — 낱말로 갈라 인자로 붙인다
+      set -- "$@" $_rels ;;
+  esac
   # affected 는 간선의 표시를 안 찍고 한 쌍에 첫 부름 줄만 낸다 — 채우기 손이 채운 간선의 줄 끝에 표시를 붙이고, 바로 부르는 파일마다
   #   그 파일의 다른 부름 줄을 단다. 붙이기가 죽으면 원래 출력을 낸다.
   out="$(uv tool run --from "graphifyy==$VERSION" graphify "$@")"
@@ -105,11 +123,11 @@ fi
 
 if [ "$1:$code" = update:0 ]; then
   filled="$(python -X utf8 -I "$FILL" fill "$GRAPH")" || {
-    echo "그래프를 못 채웠다 — graph.json 은 채우지 않은 판이다(곁 모듈 · 파워셸 · 셸 부름이 빠지거나 앞 판에 채운 간선이 INFERRED 로 남았고, 지역 이름으로 지어낸 간선이 섞였다). 위 줄의 까닭을 풀고 update 를 다시 돌린다" >&2
+    echo "그래프를 못 채웠다 — graph.json 은 채우지 않은 판이다(곁 모듈 · 파워셸 · 셸 · 자바스크립트 부름이 빠지거나 앞 판에 채운 간선이 INFERRED 로 남았고, 지역 이름으로 지어낸 간선이 섞였다). 위 줄의 까닭을 풀고 update 를 다시 돌린다" >&2
     exit 5
   }
   python -X utf8 -I "$AGE" --stamp "$GRAPH"
-  echo "다음: explain 으로 고칠 노드를 고른다 — 채움 $filled. 채움은 파이썬 · 파워셸 · 셸 부름이고(자바스크립트는 graphify 가 이은 그대로) 걷은 간선은 graphify-out/graph-fill.json 이 든다"
+  echo "다음: explain 으로 고칠 노드를 고른다 — 채움 $filled. 채움은 파이썬 · 파워셸 · 셸 · 자바스크립트 부름이고(자바스크립트는 페이지의 전역 · 화면 검사의 check_calls · fetch 의 http_calls 까지) 걷은 간선은 graphify-out/graph-fill.json 이 든다"
   git check-ignore -q "$GRAPH" ||
     echo "graphify-out/ 이 이 저장소의 git 무시 목록에 없다 — 다음: 사람에게 한 줄로 알리고 .gitignore 에 graphify-out/ 을 더한다(지은 그래프는 수십 MB 이고 지금 나무에서 언제든 다시 짓는다)"
 fi
