@@ -220,8 +220,16 @@ $browserGetSkipped = $false
 $browserMcpPlant = Join-Path $ConfigSeedHooks 'browser-mcp.py'
 $browserGet      = Join-Path $ConfigSeedHome '.claude\get-browser.sh'
 # 이 자리에서 안 내놓는 제품(`$PickHeld`)은 어느 쪽에도 안 든다 — 달지도 걷지도 않는다.
-$browserMcpOn    = @($BrowserMcpHosts.Keys | Where-Object { $PickKeys -contains $_ }    | ForEach-Object { $BrowserMcpHosts[$_] })
-$browserMcpOff   = @($BrowserMcpHosts.Keys | Where-Object { $PickKeys -notcontains $_ -and $PickHeld -notcontains $_ } | ForEach-Object { $BrowserMcpHosts[$_] })
+# Claude 데스크톱 앱이 선 사외 PC 에서는 Claude 를 걷는 쪽에 둔다 — 그 앱이 제 브라우저를 들고, 단 서버는 Claude 의 대화마다 도구 목록
+#   몫의 토큰을 쓴다. 같은 등록 파일(`~/.claude.json`)을 읽는 CLI · VS Code 에서도 함께 빠진다. 앱을 못 쟀으면(`unmeasured`) 단다.
+$browserMcpBare  = @()
+if ($offsite -and $PickKeys -contains 'claude') {
+  $claudeDesk = @($DesktopApps | Where-Object { $_.Key -eq 'claude' })[0]
+  if ($claudeDesk -and (Measure-DesktopApp $claudeDesk).State -eq 'yes') { $browserMcpBare = @('claude') }
+}
+$browserMcpOn    = @($BrowserMcpHosts.Keys | Where-Object { $PickKeys -contains $_ -and $browserMcpBare -notcontains $_ } | ForEach-Object { $BrowserMcpHosts[$_] })
+$browserMcpOff   = @($BrowserMcpHosts.Keys | Where-Object { ($PickKeys -notcontains $_ -and $PickHeld -notcontains $_) -or $browserMcpBare -contains $_ } |
+                     ForEach-Object { $BrowserMcpHosts[$_] })
 # python 은 `Measure-Runs` 로 묻는다 — 넘김을 「없다」로 읽으면 멀쩡한 PC 가 빨강이 된다.
 $browserMcpPython = Measure-Runs 'python' '--version'
 # 브라우저 MCP 가 쓸 브라우저(크로미움)를 받는다
