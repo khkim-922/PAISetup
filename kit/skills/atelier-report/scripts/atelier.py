@@ -40,7 +40,7 @@ def main(argv=None) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    """여덟 명령의 인자 표."""
+    """열 명령의 인자 표."""
     p = argparse.ArgumentParser(prog="atelier.py", description="사내 아뜰리에로 보고를 짓고 고친다 — 머리말이 계약이다")
     sub = p.add_subparsers(dest="command", required=True)
     q = sub.add_parser("designs", help="디자인 목록 — slug · 어울림 · 설명 한 줄씩")
@@ -48,6 +48,8 @@ def parser() -> argparse.ArgumentParser:
     q = sub.add_parser("docs", help="내 문서함 — 문서를 주면 그 문서의 판 줄")
     q.set_defaults(fn=cmd_docs)
     q.add_argument("doc", nargs="?", default="", help="판 줄을 볼 문서 이름")
+    q = sub.add_parser("about", help="맡기기 전 안내 — 화면이 자체점검 · 알아서 고치기 · 원문구조의 단마다 단 설명(모델 없음)")
+    q.set_defaults(fn=cmd_about)
     q = sub.add_parser("make", help="새 문서를 짓는다 — 추천 또는 짚은 디자인 → 렌더 → 자체 점검 → 받기")
     q.set_defaults(fn=cmd_make)
     origin = q.add_mutually_exclusive_group(required=True)
@@ -75,6 +77,9 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("--attach", action="append", default=[], metavar="파일[@after=글자]",
                    help="--ask 에 실을 바뀐 원문(글 · 엑셀 · PPT · PDF)이나 그림 — 여럿이면 되풀이한다. 그림은 파일@after=<그 판의 블록 하나에만 든 글자> "
                         "로 그 블록 뒤에 앉히고, 자리를 안 주면 서버가 정한다")
+    q = sub.add_parser("autofix", help="알아서 고치기 — 행방 판정 → 지면 그림 → 고치기를 서버가 한 흐름으로 돌린다")
+    q.set_defaults(fn=cmd_autofix)
+    q.add_argument("doc", help="고칠 문서 이름")
     q = sub.add_parser("fetch", help="판 하나를 받는다 — 안 주면 최신")
     q.set_defaults(fn=cmd_fetch)
     q.add_argument("doc", help="문서 이름")
@@ -124,6 +129,23 @@ def say_versions(row: dict) -> None:
         what = "걷혔다" if v.get("removed") else (v.get("note") or v.get("patch_note") or "지은 판")
         print(f"  v{v.get('n')} · {str(v.get('created') or '')[:16]} · {' '.join(str(what).split())[:DESIGN_LINE]}")
     print(f"다음: 판 하나를 받으려면 fetch \"{row.get('id')}\" --version <N>")
+
+
+def cmd_about(args, door: doors.Door) -> None:
+    """맡기기 전 안내 손 — 화면이 만든 뒤 다듬기 둘과 원문구조의 단마다 단 이름과 설명을 그대로 낸다. 짓는 사이 사람과 미리 말을
+    맞추는 재료다."""
+    tips = door.tips()
+    for name, tip in tips:
+        print(f"{name} — {tip}")
+    if not tips:
+        print("화면에서 자체점검 · 알아서 고치기의 설명을 못 읽었다 — 이름만 말한다")
+    label, steps = door.dial_tips()
+    print(f"{label[0]} — {label[1]}" if label else "원문구조 — 화면에서 설명을 못 읽었다")
+    for key, name, tip in steps:
+        print(f"  {name}(--dial {key}) — {tip or '화면에서 설명을 못 읽었다'}")
+    print("다음: 원문의 성격으로 원문구조의 단을 고르고(SKILL.md 3) make --dial <열쇠> 를 배경으로 띄우며 사람에게 한 번에 말한다 — "
+          "몇 분 걸린다 · 자체점검까지 해서 준다 · 알아서 고치기도 이어 돌릴까 · 고른 단과 그 까닭(바꿀 수 있다) · "
+          "말이 없으면 다 되는 대로 아뜰리에 화면에 띄울 테니 보고 거기서 고치면 된다 — 설명은 위 말 그대로")
 
 
 def cmd_make(args, door: doors.Door) -> None:
@@ -190,8 +212,8 @@ def say_landed(door: doors.Door, doc: str, version: int, path: pathlib.Path, los
         print(f"그림 {lost} 장이 지면에 안 섰다")
         print(f"다음: 사람에게 그림이 빠졌다고 말하고 fix \"{doc}\" 로 그림 형편을 본 뒤 --figure 로 놓거나, open \"{doc}\" 으로 화면에서 놓게 한다")
         return
-    print(f"다음: 사람에게 이 HTML 을 확인하거나 고칠지 묻는다 — 디자인 · 배치 · 그림은 fix \"{doc}\" · 화면에서 고치려면 open \"{doc}\" · "
-          f"그대로면 {mail_next(path)}")
+    print(f"다음: 사람이 알아서 고치기를 이어 돌리라 했으면 autofix \"{doc}\" · 아니면 open \"{doc}\" 으로 이 판을 화면에 띄우고 "
+          f"거기서 고치라고 말한다 · 말로 고칠 것을 주면 fix \"{doc}\" · 그대로 보내자면 {mail_next(path)}")
 
 
 def mail_next(path: pathlib.Path) -> str:
@@ -246,6 +268,26 @@ def figure_words(page: dict) -> str:
             f"{f' · 높이 {height}' if height else ''})" for fid, on, width, width_set, height in figures]
     door_word = "그림 문이 연다" if opens else f"그림 문이 안 연다({why or '까닭 없음'})"
     return (" · ".join(rows) if rows else "그림 없음") + f" · {door_word}"
+
+
+def cmd_autofix(args, door: doors.Door) -> None:
+    """알아서 고치기 손 — 최신 판을 서버의 알아서 고치기에 넘기고, 판이 서면 받고, 고칠 것이 없다면 그 말을 낸다. 다음은 화면이다."""
+    start = resolve.version_of(resolve.doc_row(door.docs(), args.doc), None)
+    print(f"알아서 고치기 — v{start} · {door.provider} · {door.model}", flush=True)
+    try:
+        got = door.autofix(args.doc)
+    except Stop as exc:
+        raise Stop(exc.code, str(exc), f'그 말을 사람에게 전하고 open "{args.doc}" 으로 v{start} 를 화면에 띄운다') from exc
+    if isinstance(got, str):
+        print(f"안 바뀌었다: 문서 {args.doc} · 판 {start} 그대로 — {got}")
+        print(f'다음: 그 말을 사람에게 전하고 open "{args.doc}" 으로 이 판을 화면에 띄우고 거기서 고치라고 말한다')
+        return
+    path, _ = keep_version(door, args.doc, got.version)
+    print(f"고쳤다: 문서 {args.doc} · v{start} → v{got.version}" + (f" · {got.note}" if got.note else "")
+          + (" · 상한에 걸려 잘렸다" if got.cut else ""))
+    print(f"HTML: {path}")
+    print(f"화면: {door.base}{door.page_path(args.doc, got.version)}")
+    print(f'다음: open "{args.doc}" 으로 이 판을 화면에 띄우고 거기서 고치라고 말한다 · 그대로 보내자면 {mail_next(path)}')
 
 
 def cmd_fetch(args, door: doors.Door) -> None:

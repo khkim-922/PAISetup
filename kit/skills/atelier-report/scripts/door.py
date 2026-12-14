@@ -11,8 +11,10 @@ JSON 아님 · 드라이런 · 문서 대신 온 말은 ``Stop`` 으로 올린�
 
 from __future__ import annotations
 
+import html
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -36,6 +38,13 @@ MODEL_ENV = "ATELIER_REPORT_MODEL"
 REQUEST_TIMEOUT_S = 1800           # 렌더 · 고치기 한 문의 상한 — 서버가 게이트웨이를 기다리는 시한(ATELIER_TIMEOUT_S)보다 길게
 PROBE_TIMEOUT_S = 3                # 떠 있나만 묻는 한 번의 상한 — 떠 있는 서버는 /api/status 를 곧바로 답한다
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")   # 이 PC 를 가리키는 서버 주소 — 그 서버는 `serve` 가 띄울 수 있다
+# 화면(`/`)의 만든 뒤 다듬기 스위치 둘 — 자체점검 · 알아서 고치기. 그 라벨의 이름과 풍선말(`data-tip`)이 사람에게 건넬 설명의 원본이다
+TIP_LABELS = ("selfchecklabel", "designerlabel")
+# 같은 화면의 원문구조(변형 다이얼) — 라벨(`#diallabel`)의 이름 · 풍선말과, 단마다의 풍선말을 든 화면 스크립트(`/app.js`)의 `DIALTIP` 표
+DIAL_LABEL_RE = re.compile(r'<span id="diallabel"[^>]*?data-tip="(?P<tip>[^"]*)"[^>]*>\s*(?P<name>[^<]+?)\s*</span>')
+DIAL_TIPS_RE = re.compile(r'const DIALTIP = \{(?P<body>.*?)\};', re.S)
+DIAL_TIP_RE = re.compile(r'(?P<key>[a-z]+):\s*"(?P<tip>[^"]*)"')
+TIP_RE = re.compile(r'<label id="(?P<id>[a-z]+)"[^>]*?data-tip="(?P<tip>[^"]*)"[^>]*>\s*<input[^>]*>\s*(?P<name>[^<]+?)\s*</label>', re.S)
 
 
 @dataclass(frozen=True)
@@ -91,6 +100,7 @@ class Door:
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self._heads = None
         self._status = None
+        self._screen = None
 
     def send(self, method: str, path: str, body=None, *, creds=True, raw=False):
         """문 하나를 두드려 답 JSON(``raw`` 면 바이트)을 낸다 — ``creds`` 면 자격 머리를 싣는다. 거절 · 못 닿음 · JSON 아님은 `Stop`."""
@@ -208,6 +218,32 @@ class Door:
         """`POST /api/selfcheck` — 그 문서의 최신 판을 서버가 스스로 점검해 고친 판 번호. 고칠 것이 없다고 말로 답하면 None."""
         answer = self.send("POST", "/api/selfcheck", {"doc": doc})
         return landed(answer, doc).version if answer.get("version") else None
+
+    def tips(self) -> list[tuple[str, str]]:
+        """`GET /` — 화면이 만든 뒤 다듬기 스위치(`TIP_LABELS`)에 단 (이름, 풍선말). 화면에서 못 찾은 스위치는 빠진다."""
+        found = {m["id"]: (html.unescape(m["name"]), html.unescape(m["tip"])) for m in TIP_RE.finditer(self.screen())}
+        return [found[i] for i in TIP_LABELS if i in found]
+
+    def dial_tips(self) -> tuple[tuple[str, str] | None, list[tuple[str, str, str]]]:
+        """화면의 원문구조 — ((라벨 이름, 풍선말) 또는 None, [(열쇠, 단 이름, 풍선말)]). 단 이름은 서버의 낱말 표, 풍선말은 화면
+        스크립트의 `DIALTIP` 이고, 풍선말을 못 찾은 단은 빈 글자다."""
+        label = DIAL_LABEL_RE.search(self.screen())
+        table = DIAL_TIPS_RE.search(self.send("GET", "/app.js", creds=False, raw=True).decode("utf-8", "replace"))
+        tips = {m["key"]: m["tip"] for m in DIAL_TIP_RE.finditer(table["body"])} if table else {}
+        return ((html.unescape(label["name"]), html.unescape(label["tip"])) if label else None,
+                [(key, name, tips.get(key, "")) for key, name in self.dial_words().items()])
+
+    def screen(self) -> str:
+        """`GET /` — 화면 HTML. 한 번 받으면 이 문이 든다."""
+        if self._screen is None:
+            self._screen = self.send("GET", "/", creds=False, raw=True).decode("utf-8", "replace")
+        return self._screen
+
+    def autofix(self, doc: str) -> Landed | str:
+        """`POST /api/autofix` — 서버가 행방 판정 → 지면 그림 → 고치기를 한 흐름으로 돌려 세운 다음 판의 착지. 고칠 것을 안 냈으면
+        그 말(``고칠 것 없음 — …``). 고칠 재료가 없거나 판이 그새 바뀌었으면 서버가 거절해 `Stop`."""
+        answer = self.send("POST", "/api/autofix", {"doc": doc})
+        return landed(answer, doc) if answer.get("version") else str(answer.get("reply") or "(빈 말)")
 
     def patch(self, doc: str, ask: str, version: int, files: list | None = None) -> Landed:
         """`POST /api/patch` 의 반영(``go``) — 요청으로 ``version`` 판(최신이어야 한다)을 고친 다음 판의 착지.
