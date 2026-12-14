@@ -111,5 +111,7 @@ def pull_org(script: pathlib.Path) -> str:
     """미리 받는 조직도 가운데 지금 조직도 판이 아닌 것 하나를 받게 한다(`pull --unattended`) — 못 받은 까닭, 됐으면 빈 글자."""
     done, why = run_identity(script, ["pull", "--unattended"], [], C.IDENTITY_PULL_TIMEOUT_S)
     if done is not None and done.returncode:
-        return f"조직도 미리 받기가 종료 값 {done.returncode} 로 끝났다"
+        lines = (done.stdout.decode("utf-8", "replace").strip().splitlines()   # 끝 줄이 진 회사와 까닭이다 — 버리면 판 기록만으로 왜 졌나를 못 가린다
+                 or done.stderr.decode("utf-8", "replace").strip().splitlines())   # 세션이 끊겨 traceback 으로 죽으면 까닭은 표준 오류의 끝 줄에 있다
+        return f"조직도 미리 받기가 종료 값 {done.returncode} 로 끝났다" + (f" — {lines[-1].strip()}" if lines else "")
     return why

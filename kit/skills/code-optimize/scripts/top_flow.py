@@ -16,6 +16,7 @@ import ast
 from pathlib import Path
 
 from control import Control, no_rows, row_with
+from source_text import lines_of
 from sweep_base import Field
 from tool_base import Absent, powershell, scratch
 
@@ -94,7 +95,7 @@ def py_flow(text: str) -> int | None:
     flow = [n for n in body if not isinstance(n, DEFS) and not declared(n)]
     inner = [(d.lineno, d.end_lineno or d.lineno) for n in flow for d in ast.walk(n)
              if isinstance(d, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
-    return counted(text.splitlines(), [(n.lineno, n.end_lineno or n.lineno) for n in flow], inner)
+    return counted(lines_of(text), [(n.lineno, n.end_lineno or n.lineno) for n in flow], inner)
 
 
 def ps_flows(fld: Field, files: list[Path]) -> dict[Path, tuple[int, int]]:
@@ -124,7 +125,7 @@ def py_counts(fld: Field) -> dict[Path, tuple[int, int]]:
             text = fld.read(p)
             n = py_flow(text)
             if n is not None:
-                out[p] = (len(text.splitlines()), n)
+                out[p] = (len(lines_of(text)), n)
     return out
 
 

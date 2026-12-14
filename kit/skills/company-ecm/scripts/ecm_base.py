@@ -44,7 +44,7 @@ def _values(path: pathlib.Path, *keys: str) -> tuple:
                           "(설치를 다시 돌린다)") from exc
 
 
-# 에이전트가 받은 파일을 두는 자리의 원본 — 등급 문을 세우는 읽는 손 · 뜨는 손 · DRM 길잡이 훅이 함께 읽는 값 파일 하나다. 그 스킬이
+# 에이전트가 받은 파일을 두는 자리의 원본 — 등급 문을 세우는 읽는 손 · 뜨는 손이 함께 읽는 값 파일 하나다. 그 스킬이
 # 어느 도구 홈에나 깔려 이 스킬이 없는 홈에서도 문이 같은 자리에 선다
 DRM_PLACES_FILE = DRM_READ_SCRIPTS / "places.json"
 DEFAULT_DOCS_ROOT, = _values(DRM_PLACES_FILE, "ecm_docs_root")
@@ -747,7 +747,7 @@ def url_from_env() -> str:
 
 def agent_docs_root() -> pathlib.Path:
     """에이전트가 받은 파일을 두는 자리 — 환경변수 ``ECM_DOCS_ROOT``, 비었으면 ``DEFAULT_DOCS_ROOT``(``DRM_PLACES_FILE``). 스킬
-    drm-office-read 의 읽는 부품(``Get-EcmDocsRoot``)과 DRM 길잡이 훅이 같은 차례 · 같은 값 파일로 읽어 그 자리 밑의 파일을 등급 문
+    drm-office-read 의 읽는 부품(``Get-EcmDocsRoot``)이 같은 차례 · 같은 값 파일로 읽어 그 자리 밑의 파일을 등급 문
     밖에서 안 연다."""
     return pathlib.Path(os.environ.get(DOCS_ROOT_ENV, "").strip() or DEFAULT_DOCS_ROOT)
 

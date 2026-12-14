@@ -7,6 +7,7 @@ description: "사내 전자결재(IAMS)에서 결재할 문서 · 올린 결재 
 
 <!-- drawn:head · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 > 회사 일 — 손대기 전에 회사 일 지도 `<이 스킬>/../company-work/MAP.md` 를 읽고 그 차례대로 간다(company-work 는 같은 스킬 자리에 선 이 스킬의 형제 폴더다)
+!`python -X utf8 -I "${CLAUDE_SKILL_DIR}/../company-work/scripts/now.py" who 2>/dev/null`
 <!-- /drawn:head -->
 
 결재는 올리는 순간 결재선의 사람들에게 가고, 결재 · 반려는 남의 일을 정한다. 그래서 **이 스킬은 결재 문서를 임시저장하고 그 문서 창을

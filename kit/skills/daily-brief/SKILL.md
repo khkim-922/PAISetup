@@ -7,6 +7,7 @@ description: "사내 메일과 일정에서 지금 보실 것을 골라 까닭�
 
 <!-- drawn:head · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 > 회사 일 — 손대기 전에 회사 일 지도 `<이 스킬>/../company-work/MAP.md` 를 읽고 그 차례대로 간다(company-work 는 같은 스킬 자리에 선 이 스킬의 형제 폴더다)
+!`python -X utf8 -I "${CLAUDE_SKILL_DIR}/../company-work/scripts/now.py" who 2>/dev/null`
 <!-- /drawn:head -->
 
 이 글은 사람과 나누는 대화의 몫이다 — 들어가고 · 맡기고 · 돌아온 것을 보이고 · 그 뒤 말씀을 받는다. 보고를 읽고 짓는 차례는 곁의

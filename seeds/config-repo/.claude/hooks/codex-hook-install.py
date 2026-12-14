@@ -58,9 +58,10 @@ except ImportError:   # 3.10 이하 — 읽는 자가 없으면 뜻을 못 재�
     tomllib = None
 
 EVENTS = ('UserPromptSubmit', 'PreToolUse', 'PostToolUse')
-# 우리 몸통은 늘 씨앗 자리에서 부른다 — 이름만 보면 사람의 `my-drm-guide.py` 도 우리 것으로 읽힌다
+# 우리 몸통은 늘 씨앗 자리에서 부른다 — 이름만 보면 사람의 `my-codex-image-gate.py` 도 우리 것으로 읽힌다
 MARKER_DIR = 'config-repo/.claude/hooks/'
-MARKERS = ('drm-guide.py', 'codex-image-gate.py', 'codex-safety-hooks.py', 'codex-context-alert.py')
+RETIRED_MARKERS = ('drm-guide.py',)   # 더는 안 싣는 우리 몸통 — 옛 설치가 남긴 훅을 우리 것으로 알아봐 걷는다
+MARKERS = RETIRED_MARKERS + ('codex-image-gate.py', 'codex-safety-hooks.py', 'codex-context-alert.py')
 HOOKS_TABLE = 'hooks'
 COMMAND_KEYS = ('command', 'commandWindows')
 NESTED_HOOKS_KEY = 'hooks'

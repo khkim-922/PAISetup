@@ -7,6 +7,7 @@ description: "사내 사규관리 앱에서 사규 · 표준 · 지침 · 작업
 
 <!-- drawn:head · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 > 회사 일 — 손대기 전에 회사 일 지도 `<이 스킬>/../company-work/MAP.md` 를 읽고 그 차례대로 간다(company-work 는 같은 스킬 자리에 선 이 스킬의 형제 폴더다)
+!`python -X utf8 -I "${CLAUDE_SKILL_DIR}/../company-work/scripts/now.py" who 2>/dev/null`
 <!-- /drawn:head -->
 
 사규 앱의 문서는 수천 건이고 제목 · 경로 · 담당은 드물게 바뀐다. 그래서 **목록은 홈에 받아 두고(언제 새로 받나는 `--help` 가 댄다) 그것으로 찾고, 본문은

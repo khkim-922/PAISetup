@@ -14,7 +14,7 @@ import zlib
 from pathlib import Path
 
 from control import Control, no_rows, none_with, row_with
-from source_text import JS_FUNCTION, brace_end, js_tokens, py_tokens
+from source_text import JS_FUNCTION, brace_end, js_tokens, lines_of, py_tokens
 from sweep_base import Field
 from tool_jscpd import covered
 
@@ -51,7 +51,7 @@ class Unit:
 
 def _dedent(seg: str) -> str:
     """떼어 낸 조각의 들여쓰기를 걷는다 — 낱말 가르기가 첫 줄 들여쓰기에 걸리지 않게."""
-    ls = seg.splitlines(keepends=True)
+    ls = lines_of(seg, keepends=True)
     pad = min((len(x) - len(x.lstrip()) for x in ls if x.strip()), default=0)
     return "".join(x[pad:] if len(x) >= pad else x for x in ls)
 
@@ -62,7 +62,7 @@ def py_units(path: Path, text: str) -> list[Unit]:
         syntax = ast.parse(text)
     except SyntaxError:
         return []
-    lines = text.splitlines(keepends=True)
+    lines = lines_of(text, keepends=True)
     out = []
 
     def walk(node: ast.AST, owner_name: str) -> None:

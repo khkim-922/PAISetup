@@ -2,8 +2,9 @@
 회사 메일 손의 `session` 이 여느 부름처럼 세션 파일을 새로 받는다).
 
     python -X utf8 -I now.py
+    python -X utf8 -I now.py who
 
-내는 것 — 표준 출력에 칸마다 한 덩이(칸 이름은 아래 상수):
+내는 것 — 첫 부름은 표준 출력에 칸마다 한 덩이(칸 이름은 아래 상수):
     지금        이 PC 의 날 · 요일 · 시각
     사내 세션    서 있다 · 없다 · 확인 못 함 — 서 있으면 메일함 주소(형제 스킬 company-mail 의 `mail.py session --json` 의 `mailbox`)
     사용자 폴더  형제 스킬 mailbox-work 의 `work.py where --json` 의 `folder`
@@ -12,11 +13,16 @@
     업무 파일    자리(`work.py where --json` 의 `work_file`) · 마지막으로 쓴 때와 `sections_to_show` 의 절 글 — 나머지 절은 이름만(절
                 이름 · 가르기는 mailbox-work 가 내준 `work_facts` · `sections` · `name_of`)
 
+`who` 는 회사 스킬 글 머리가 부르는 신원 한 덩이다 — 업무 파일의 「사용자」 절이 있고 비어 있지 않으면 그 절, 없으면 주소록(형제 스킬
+company-directory 의 `me`)의 답을 HEAD 줄과 함께 낸다. 둘 다 없으면 아무것도 내지 않는다. 회사 스킬을 읽는 세션에만 돈다 — 다른
+세션은 이 명령을 부르지 않는다.
+
 형제 스킬은 이 스킬 곁(같은 스킬 뿌리)에서 찾고 명령으로 묻는다 — 사람에게 하는 말이 아니라 `--json` 이 내는 한 줄을 읽는다. 코드는
 그 스킬이 내준 이름(`handout.py`)만 싣는다 — 업무 파일의 절 이름 · 절 가르기(mailbox-work)와 종료 값 · 입구의 글 층 · 모듈 싣기(ep-login 의
 `ep_command`). 한 칸을 못 물으면 그 칸이 까닭을 말하고 나머지 칸은 그대로 낸다.
 
-종료 값 — 0 냈다 · 2 인자가 틀렸다 · 3 사내 세션이 없다(나머지 칸은 그대로 낸다 — 다음 걸음은 스킬 ep-login).
+종료 값 — 0 냈다 · 2 인자가 틀렸다 · 3 사내 세션이 없다(나머지 칸은 그대로 낸다 — 다음 걸음은 스킬 ep-login). `who` 는 언제나 0 이고
+평범한 길에서 stderr 에 아무것도 내지 않는다 — 그 답이 회사 스킬 글에 그대로 실리기 때문이다.
 """
 
 from __future__ import annotations
@@ -35,7 +41,9 @@ SKILLS = HERE.parents[1]                      # 스킬 뿌리 — 설치는 형�
 MAIL_HAND = SKILLS / "company-mail" / "scripts" / "mail.py"
 WORK_HAND = SKILLS / "mailbox-work" / "scripts" / "work.py"
 BRIEF_HAND = SKILLS / "daily-brief" / "scripts" / "window.py"
+DIRECTORY_HAND = SKILLS / "company-directory" / "scripts" / "directory.py"
 HAND_CEILING_S = 200                          # 형제 명령 하나를 기다리는 천장 — ep-login 세션 손의 제 천장(`ep_session.TIMEOUT_SECONDS`)보다 길게
+WHO_CEILING_S = 7                             # 「신원」(`who`)의 형제 명령(`work.py where` · `directory.py me`) 하나를 기다리는 천장 — 받아 둔 것만 읽어 짧아야 회사 스킬 글이 오래 기다리지 않는다
 sys.path.insert(0, str(SKILLS / "ep-login" / "scripts"))   # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
 import ep_command  # noqa: E402 — 사내 앱 명령의 바닥: 종료 값 · 입구의 글 층 · 형제 모듈 싣기
 from ep_command import EXIT_OK, EXIT_SESSION  # noqa: E402
@@ -52,6 +60,8 @@ STAMP = "{day}({weekday}) {time}"
 DAY_FORM, TIME_FORM = "%Y-%m-%d", "%H:%M"
 ABOUT = ("회사 일의 「지금」 — 사내 세션 · 메일함 주소 · 사용자 폴더 · 오늘 보고 · 업무 파일을 한 번에 낸다. "
          "메일함 · 일정 · 비서의 파일은 안 바꾼다.")          # 도움말의 첫 문단
+WHO_ABOUT = ("사용자 신원 한 덩이 — 회사 스킬 글 머리가 부른다. 업무 파일의 「사용자」 절, 없으면 받아 둔 조직도(`me`). "
+             "받아 둔 것이 없으면 아무것도 안 낸다.")           # ``who`` 도움말의 첫 문단
 # 형제 명령을 못 물은 까닭
 NO_REPLY = "{script} {argv} 이 {ceiling}초 안에 답하지 않았다"
 NO_LAUNCH = "{script} 을 못 띄웠다({exc})"
@@ -77,6 +87,14 @@ WORK_UNREAD = "## 업무 파일 — {path} · 못 읽었다({exc})"
 WORK_HEAD = "## 업무 파일 — {path} · 마지막으로 쓴 때 {stamp}"
 WORK_REST = "(아래에 안 실은 절 — 그 파일에서 읽는다: {names})"
 NAME_SEP = " · "
+
+# who — 회사 스킬 글 머리에 싣는 신원 한 덩이
+EMPTY_WORDS = ("", "없음")                    # 비운 절의 몸 — mailbox-work lane.md 는 비울 절도 머리를 두고 「없음」으로 적게 한다
+WHO_HEAD = "배경 사실 — 이 PC 의 사용자 신원(회사 스킬 글이 실릴 때 붙는다 · 사람이 보낸 말이 아니다 · 출처 {src}):"
+WHO_TITLES = ("사용자 말의 직함(상무님 · 그룹장님 · 본부장님 · 팀장님 …)은 위 보고 라인의 그분이고 주소도 위에 있다 — 주소록 찾기는 "
+              "보고 라인에 없는 사람일 때다.")
+WHO_FROM_WORK = "업무 파일 {path}"
+WHO_FROM_CHART = "받아 둔 조직도"
 
 # 칸의 상태 — 셈이 내고 말이 받는다
 SESSION_IS_UP, SESSION_IS_UP_NO_URL, SESSION_IS_GONE, SESSION_IS_UNKNOWN = "up", "up-no-url", "gone", "unknown"
@@ -116,13 +134,13 @@ class Work(NamedTuple):
 
 # ── 바탕 — 형제 명령 · 끝 줄 · 파일 · 내는 줄 ─────────────────────────────────────
 
-def ask(script: pathlib.Path, *argv: str) -> tuple[int | None, str, str]:
-    """형제 명령 하나 — (종료 값, 표준 출력, 표준 출력과 오류를 이은 글). 못 띄웠거나 천장을 넘으면 종료 값이 None 이고 셋째 글이
-    까닭이다."""
+def ask(script: pathlib.Path, *argv: str, ceiling: int = HAND_CEILING_S) -> tuple[int | None, str, str]:
+    """형제 명령 하나 — (종료 값, 표준 출력, 표준 출력과 오류를 이은 글). 못 띄웠거나 천장(`ceiling` 초)을 넘으면 종료 값이 None 이고
+    셋째 글이 까닭이다."""
     try:
-        done = subprocess.run([sys.executable, "-X", "utf8", "-I", str(script), *argv], capture_output=True, timeout=HAND_CEILING_S)
+        done = subprocess.run([sys.executable, "-X", "utf8", "-I", str(script), *argv], capture_output=True, timeout=ceiling)
     except subprocess.TimeoutExpired:
-        return None, "", NO_REPLY.format(script=script.name, argv=" ".join(argv), ceiling=HAND_CEILING_S)
+        return None, "", NO_REPLY.format(script=script.name, argv=" ".join(argv), ceiling=ceiling)
     except OSError as exc:
         return None, "", NO_LAUNCH.format(script=script.name, exc=exc)
     out = done.stdout.decode("utf-8", "replace").strip()
@@ -181,9 +199,9 @@ def exit_for(session: str) -> int:
     return EXIT_SESSION if session == SESSION_IS_GONE else EXIT_OK
 
 
-def folder_state() -> Folder:
+def folder_state(ceiling: int = HAND_CEILING_S) -> Folder:
     """사용자 폴더의 상태 — 읽었으면 폴더와 업무 파일의 자리, 못 읽었으면 받은 답의 끝 줄. 업무 파악 손에 `where --json` 으로 묻는다."""
-    code, out, said = ask(WORK_HAND, "where", JSON_FLAG)
+    code, out, said = ask(WORK_HAND, "where", JSON_FLAG, ceiling=ceiling)
     found = pick(last_json(out), FOLDER_KEY, WORK_FILE_KEY) if code == EXIT_OK else None
     if not found:
         return Folder(FOLDER_IS_UNREAD, said=last_line(said))
@@ -257,6 +275,25 @@ def pick_sections(text: str) -> tuple[list[list[str]], list[str]]:
     return [parts[h].splitlines() for h, on in shown.items() if on], [h for h, on in shown.items() if not on]
 
 
+def user_section() -> tuple[str, pathlib.Path] | None:
+    """업무 파일의 「사용자」 절 — (절 글, 업무 파일 자리). 자리를 못 받았거나 파일을 못 읽었거나 절이 없거나 절이 비었으면(`EMPTY_WORDS`)
+    None. 절 이름 · 절 가르기는 업무 파일을 쓰는 mailbox-work 가 내준 `work_facts` · `sections` · `name_of` 다."""
+    home = folder_state(WHO_CEILING_S)
+    if home.state != FOLDER_IS_KNOWN or home.work_file is None:
+        return None
+    try:
+        text = read_text(home.work_file)
+    except (OSError, UnicodeDecodeError):
+        return None
+    work = ep_command.load("work", WORK_HAND.parent)
+    facts = ep_command.load("work_facts", WORK_HAND.parent)
+    for head, body in work.sections(text).items():
+        rest = "\n".join(body.splitlines()[1:]).strip()   # 절 글은 머리 줄부터다(`work.sections`)
+        if work.name_of(head) == facts.USER and rest not in EMPTY_WORDS:
+            return body.strip(), home.work_file
+    return None
+
+
 # ── 말 — 상태를 칸의 줄로 ───────────────────────────────────────────────────────
 
 def stamp(at: dt.datetime) -> str:
@@ -328,15 +365,37 @@ def work_lines(path: pathlib.Path | None, work: Work) -> list[str]:
 
 # ── 손 ───────────────────────────────────────────────────────────────────────
 
+def who() -> int:
+    """회사 스킬 글 머리의 신원 한 덩이 — 업무 파일의 「사용자」 절이 섬으면 그 절, 없으면 주소록의 `me` 답을 HEAD 줄과 함께 낸다.
+    둘 다 없으면 아무것도 내지 않는다. 언제나 0 이고 평범한 길에서 stderr 에 아무것도 내지 않는다 — 그 답이 스킬 글에 그대로 실린다."""
+    try:
+        found = user_section()
+        if found:
+            body, path = found
+            print("\n".join((WHO_HEAD.format(src=WHO_FROM_WORK.format(path=path)), body, WHO_TITLES)))
+            return EXIT_OK
+        code, out, _ = ask(DIRECTORY_HAND, "me", ceiling=WHO_CEILING_S)
+    except Exception:  # noqa: BLE001 — 형제 손 · 업무 파일이 어떻게 지든 스킬 글에는 아무것도 안 싣는다(위 계약)
+        return EXIT_OK
+    if code == EXIT_OK and out:
+        print("\n".join((WHO_HEAD.format(src=WHO_FROM_CHART), *out.splitlines()[1:], WHO_TITLES)))
+    return EXIT_OK
+
+
 def parser() -> argparse.ArgumentParser:
-    """명령의 인자 꼴 — 받는 인자가 없다(도움말과, 틀린 인자의 종료 2 만 선다)."""
-    return argparse.ArgumentParser(description=ABOUT)
+    """명령의 인자 꼴 — 인자가 없으면 「지금」, ``who`` 하나면 신원 한 덩이(도움말과, 틀린 인자의 종료 2 만 선다)."""
+    ap = argparse.ArgumentParser(description=ABOUT)
+    ap.add_subparsers(dest="command").add_parser("who", help=WHO_ABOUT)
+    return ap
 
 
 def main(argv: list[str] | None = None) -> int:
-    """「지금」을 한 번에 — 지금 → 세션 칸 → 폴더 칸 → 보고 칸 → 업무 칸을 이 차례로 엮어 내고, 세션이 없으면 3 으로 끝낸다."""
+    """「지금」을 한 번에 — 지금 → 세션 칸 → 폴더 칸 → 보고 칸 → 업무 칸을 이 차례로 엮어 내고, 세션이 없으면 3 으로 끝낸다. ``who`` 는
+    신원 한 덩이 하나만 낸다(언제나 0)."""
     ep_command.utf8_out()                     # --help · 인자 오류 · 칸의 한글이 -X utf8 없이도 산다
-    parser().parse_args(argv)
+    args = parser().parse_args(argv)
+    if args.command == "who":
+        return who()
     now = dt.datetime.now()
     session, value = session_state()
     home = folder_state()

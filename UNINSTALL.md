@@ -185,10 +185,10 @@ Remove-Item -LiteralPath 'D:\paisetup-data' -Recurse -Force
 
 | `hooks` 의 이벤트 | 지울 줄 |
 |---|---|
-| `PreToolUse` | `image-gate` · `shell-slip` · `lane-resume` · 옛 판이 심은 `drm-guide` |
+| `PreToolUse` | `image-gate` · `shell-slip` · `lane-resume` |
 | `PostToolUse` | `utf8-bom` · `web-retry` |
-| `PostToolUseFailure` | `web-retry` · `drm-guide` |
-| `UserPromptSubmit` | `drm-guide` · `context-alert` · `stall-note` |
+| `PostToolUseFailure` | `web-retry` |
+| `UserPromptSubmit` | `context-alert` · `stall-note` |
 
 ### 워드의 PDF 변환 안내
 
@@ -253,7 +253,7 @@ Unregister-ScheduledTask -TaskName PGPTProxy-Watchdog -Confirm:$false
 
 설치 창에서 안티그래비티를 빼고 한 번 더 누르면 설치가 걷는다.
 
-손으로는 `~/.gemini/config/hooks.json` 의 `paisetup-drm-guide` · `paisetup-utf8-bom` · `paisetup-context-alert` 항목을 지운다. 다른
+손으로는 `~/.gemini/config/hooks.json` 의 `paisetup-utf8-bom` · `paisetup-context-alert` 항목을 지운다. 다른
 항목은 사람이 넣은 것일 수 있으니 두고, 고치기 전 것은 곁의 `hooks.json.before-paisetup-*` 에 있다.
 
 ### 안티그래비티의 리뷰 에이전트
@@ -338,7 +338,7 @@ Codex 와 함께 Claude · 안티그래비티 · Copilot 가운데 하나를 골
 
 - 뒤에 사람 항목이 남으면 그 자리를 지키느라 빈 항목(`{ hooks = [] }`)을 두고, 적어 둔 신뢰(`[hooks.state]` 의 우리 훅 열쇠)는 둔다 —
   남아도 해가 없다
-- 손으로는 `~/.codex/config.toml` 의 `[hooks]` 안에서 `drm-guide.py` · `codex-context-alert.py` · `codex-image-gate.py` ·
+- 손으로는 `~/.codex/config.toml` 의 `[hooks]` 안에서 `codex-context-alert.py` · `codex-image-gate.py` ·
   `codex-safety-hooks.py` 를 가리키는 UserPromptSubmit · PreToolUse · PostToolUse 항목과 그 빈 항목을 지운다
 - 다른 Codex 설정과 사람이 넣은 훅은 둔다
 

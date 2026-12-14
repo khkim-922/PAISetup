@@ -138,7 +138,7 @@ function Assert-PickInRange {
 }
 
 function Get-EcmDocsRoot {
-    # 문서함 에이전트가 받은 파일을 두는 자리 — company-ecm 손의 agent_docs_root · DRM 길잡이 훅과 같은 차례(환경변수 → 값 파일)로
+    # 문서함 에이전트가 받은 파일을 두는 자리 — company-ecm 손의 agent_docs_root 와 같은 차례(환경변수 → 값 파일)로
     # 읽는다. 환경변수가 없는데 값 파일을 못 읽거나 열쇠가 비면 $ECM_PLACES_BROKEN 으로 던진다 — 받은 파일인지 모르는 판은 문을 닫는다
     $fromEnv = "$([Environment]::GetEnvironmentVariable($ECM_DOCS_ROOT_ENV))".Trim()
     if ($fromEnv) { return $fromEnv }

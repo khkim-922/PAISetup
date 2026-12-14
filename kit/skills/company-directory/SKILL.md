@@ -7,6 +7,7 @@ description: "사내 주소록 · 조직도와 그룹사 사람찾기에서 사�
 
 <!-- drawn:head · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 > 회사 일 — 손대기 전에 회사 일 지도 `<이 스킬>/../company-work/MAP.md` 를 읽고 그 차례대로 간다(company-work 는 같은 스킬 자리에 선 이 스킬의 형제 폴더다)
+!`python -X utf8 -I "${CLAUDE_SKILL_DIR}/../company-work/scripts/now.py" who 2>/dev/null`
 <!-- /drawn:head -->
 
 ```bash
@@ -17,6 +18,7 @@ python -X utf8 -I "<이 스킬>/scripts/directory.py" find --name "<이름>" --o
 python -X utf8 -I "<이 스킬>/scripts/directory.py" find --me --out "<임시 폴더>"   # 나(「나에게 보내 줘」) — 내 부서 사람들은 --my-dept
 python -X utf8 -I "<이 스킬>/scripts/directory.py" find --dept "<부서>" --grade "<직급>" --out "<임시 폴더>"   # 부서에서 거른 사람들(산하 전체는 --sub)
 python -X utf8 -I "<이 스킬>/scripts/directory.py" find --boss-of "<이름>" --out "<임시 폴더>"   # 그 사람의 윗사람
+python -X utf8 -I "<이 스킬>/scripts/directory.py" me   # 나와 보고 라인 몇 줄 — 받아 둔 것만 읽는다(못 서면 2 · 그때는 find --me)
 python -X utf8 -I "<이 스킬>/scripts/directory.py" find --last <메일 unid> --out "<임시 폴더>"   # 지난 메일의 받는 사람(「지난번과 같이」 · 「이 메일 받은 사람들로」)
 python -X utf8 -I "<이 스킬>/scripts/directory.py" find --finder "담당업무:<말>" --in 홀딩스   # 그룹사 사람찾기 — 「이 일 담당 누구야」
 ```

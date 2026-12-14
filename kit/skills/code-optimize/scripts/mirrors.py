@@ -18,7 +18,7 @@ from pathlib import Path
 
 from control import Control, no_rows, row_with
 from import_graph import pick_file
-from source_text import JS_FUNCTION, brace_end, comment_blocks, js_tokens, py_constants, py_tokens
+from source_text import JS_FUNCTION, brace_end, comment_blocks, js_tokens, lines_of, py_constants, py_tokens
 from sweep_base import Field
 
 COLS = {   # 이 손가락이 내는 줄의 갈래 → 뜻과 칸 — 훑기가 COLS 줄로 찍는다
@@ -61,7 +61,7 @@ def anchor(text: str, suffix: str, first: int, last: int) -> tuple[str, str]:
             return best.name, FUNC
         tgt = best.targets[0] if isinstance(best, ast.Assign) else best.target
         return (tgt.id, CONST) if isinstance(tgt, ast.Name) else ("", "")
-    for ln in text.splitlines()[first - 1:last + 1]:
+    for ln in lines_of(text)[first - 1:last + 1]:
         m = re.match(r"\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=|\s*\$(?:script:)?([A-Za-z_]\w*)\s*=|\s*([A-Z_][A-Z0-9_]*)=", ln)
         if m:
             return next(g for g in m.groups() if g), CONST

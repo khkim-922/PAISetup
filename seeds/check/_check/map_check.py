@@ -80,7 +80,7 @@ check-design 「층 — 결함이 누구에게 닿나」).
   · 심은 표본 — 판정마다 일부러 틀린 작은 나무를 심어 빨강을 보인다. 싸서 판정 판에서 매번 돌고, 빨강이면 판정
     판도 빨강이다 — 탐지기가 아예 안 무는 판을 그 자리에서 잡는다(곁 `README.md` 「이 폴더의 규율」의 양성 대조)
   · 정기 판(`--teeth`) — 실물 사본을 손대 보는 물림(③ 의 두 방향)과 러너 모의(태우기 · 줄끝 · 동시 · 고르기 ·
-    도장 · 묶음). 판정 판에서 빼고 정기 작업이 부른다
+    도장 · 묶음 · 무거운 칸). 판정 판에서 빼고 정기 작업이 부른다
 
 **태우는 자도 여기 있다.** `--gates` 를 셸 루프에 먹이는 손 루프는 두 함정을 매번 새로 연다 — ⓐ 윈도 파이썬은
 표준출력의 `\\n` 을 `\\r\\n` 으로 써서 `read -r` 이 이름 끝에 `\\r` 을 붙이고, ⓑ 파이썬은 파일을 못 열면 2 로
@@ -117,6 +117,9 @@ CI 대신 정기 판이 부르는 게이트는 곁 선언 `[ci_skip]` 에 `이�
 재고 켠다. 같이 돌면 안 되는 게이트는 곁 선언 `[serial]` 에 `묶음 = 이름 이름 …` 으로 적는다 — 묶음 안은
 동시 판에서도 목록 순서대로 하나씩 돌고(한 게이트가 두 묶음에 들면 두 묶음이 한 줄로 이어진다), 나머지는
 그 곁에서 동시에 돈다. 프로세스 사이 공유 자원(클립보드 · 포트 · 골든)을 러너가 스스로는 모른다.
+머리말에 `무거운 칸 — <무엇을 띄우나>` 줄이 선 검사(스킬 check-design 1 절 — 기계를 크게 쓰는 브라우저 · 오피스)는
+한 번에 하나다 — 목록 순서대로 일꾼 하나짜리 제 레인을 타고, 나머지 일꾼(`jobs - 1`)이 나머지를 옆에서
+동시에 돌린다 — 합쳐 돌리는 수는 `jobs`를 넘지 않는다.
 ⚠ **묶음은 러너 한 판 안에서만 선다** — 두 레인이 따로 러너를 부르면 서로를 모른다.
 
 **러너는 돈 게이트마다 판정 도장을 남긴다.** 「이름 · 입력 지문 · 판정 · 시각」을 저장소 git 공용 폴더 아래
@@ -773,12 +776,13 @@ def run_gates(check_dir, rows, needs, run=None, jobs=1, plan=None,
     todo = [n for n in rows if n not in needs and n not in known and (Path(check_dir) / n).is_file()]
     before = book.snap() if book else None
     fp0 = {n: before(n) for n in todo} if before else {}
-    futures, chains, pool = _schedule(run, check_dir, todo, jobs, serial)
+    futures, chains, pools, heavy = _schedule(run, check_dir, todo, jobs, serial)
     bad, cant, ran, took, verdicts = _collect(run, check_dir, rows, needs, known, futures, jobs > 1)
-    if pool:
-        pool.shutdown()
+    if pools:
+        for pool in pools:
+            pool.shutdown()
     stamped = _stamp_after(book, before, verdicts, fp0)
-    code = _tally(rows, needs, known, (bad, cant, ran), took, (plan, chains, stamped), jobs)
+    code = _tally(rows, needs, known, (bad, cant, ran), took, (plan, chains, heavy, stamped), jobs)
     return code, bad, cant
 
 
@@ -795,23 +799,58 @@ def _batch(run, check_dir, names):
     return {n: _timed(run, check_dir, n) for n in names}
 
 
+# 무거운 칸의 눈금 — 스킬 check-design 1 절이 정한 계약: 기계를 크게 쓰는 브라우저 · 오피스를 띄우는 검사는
+# 머리말에 `무거운 칸 — <무엇을 띄우나>` 한 줄을 단다. 줄 머리의 주석 표지(`#` · `//` · 덩어리 주석의 `*`)와 빈칸 뒤에
+# 선 그 문장 하나만 무게를 안다 — 씨앗은 일반판이라 브라우저 뒷정리 이름을 추측하지 않고 선언만 본다.
+HEAVY_MARK = re.compile(r"^[#/* \t]*무거운 칸 — ", re.MULTILINE)
+
+
+def _heavy(check_dir, name):
+    """게이트 `name` 이 무거운 칸이냐 — 파일 글자에서 「무거운 칸」 줄을 찾는다(`HEAVY_MARK`). 못 읽으면 무겁지 않다 — 판정은 러너가 말린다."""
+    try:
+        text = (Path(check_dir) / name).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return bool(HEAVY_MARK.search(text))
+
+
 def _schedule(run, check_dir, todo, jobs, serial):
-    """동시 판의 풀에 돌릴 게이트를 목록 순서로 미리 건다 — (이름 → 그 사슬의 미래, 사슬들, 풀).
+    """동시 판의 풀에 돌릴 게이트를 목록 순서로 미리 건다 — (이름 → 그 사슬의 미래, 사슬들, 풀들, 무거운 칸 이름들).
 
     `todo` 는 돌 게이트들 · `serial` 은 `[serial]`(`serial_chains` 가 사슬로 잇는다) — 사슬은 한 일꾼이 차례로 · 나머지는
-    하나씩 따로 건다. 차례 판(`jobs` 1)은 걸 것이 없어 ({}, [], None). 부작용 — 일꾼 스레드가 게이트를 띄운다.
+    하나씩 따로 건다. 차례 판(`jobs` 1)은 걸 것이 없어 ({}, [], None, []).
+    무거운 칸(`HEAVY_MARK` — check-design 1 절)은 일꾼 하나짜리 제 레인이 목록 순서대로 혼자 돌고, 나머지
+    `jobs - 1` 일꾼이 나머지를 옆에서 동시에 돌린다 — 무거운 검사가 둘 이상 겹치면 기기가 바빠져 검사 안의 시한이
+    먼저 닳고 헛울림이 나기 때문이다. 무거운 사슬은 통째로 무거운 쪽에 선다. 모음에 낼 무거운 칸 이름들은 레인이
+    돌린 순서 그대로다. 부작용 — 일꾼 스레드가 게이트를 띄운다.
     """
     if jobs <= 1:
-        return {}, [], None
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=jobs)
+        return {}, [], None, []
     chains = serial_chains(serial or {}, todo)
     chained = {n for c in chains for n in c}
-    tasks = chains + [[n] for n in todo if n not in chained]
+    tasks = sorted(chains + [[n] for n in todo if n not in chained], key=lambda c: todo.index(c[0]))
+    heavy_of = {n: _heavy(check_dir, n) for n in todo}
+    heavy_tasks = [c for c in tasks if any(heavy_of[n] for n in c)]
+    light_tasks = [c for c in tasks if not any(heavy_of[n] for n in c)]
+    heavy = [n for c in tasks for n in c if heavy_of[n]]
+    if not heavy_tasks:
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=jobs)
+        futures = {}
+        for names in tasks:
+            fut = pool.submit(_batch, run, check_dir, names)
+            futures.update({n: fut for n in names})
+        return futures, chains, [pool], []
+    heavy_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    light_pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(jobs - 1, 1)) if light_tasks else None
     futures = {}
-    for names in sorted(tasks, key=lambda c: todo.index(c[0])):
-        fut = pool.submit(_batch, run, check_dir, names)
+    for names in heavy_tasks:
+        fut = heavy_pool.submit(_batch, run, check_dir, names)
         futures.update({n: fut for n in names})
-    return futures, chains, pool
+    if light_pool:
+        for names in light_tasks:
+            fut = light_pool.submit(_batch, run, check_dir, names)
+            futures.update({n: fut for n in names})
+    return futures, chains, [heavy_pool] + ([light_pool] if light_pool else []), heavy
 
 
 def _collect(run, check_dir, rows, needs, known, futures, pooled):
@@ -869,10 +908,10 @@ def _tally(rows, needs, known, counts, took, notes, jobs):
     """판 전체의 모음 줄을 찍고 종료코드를 낸다 — 어긋남이 있으면 1 · 못 쟀다가 있거나 판정이 하나도 없으면 2 · 아니면 0.
 
     `counts` 는 (어긋남 · 못 쟀다 이름들 · 돈 수) · `took` 은 (초, 이름)들 · `notes` 는 모음 곁에 설 (고른 판 줄 · 사슬들 ·
-    도장 줄). 부작용 — stdout 에 모음을, 하나도 안 돈 판의 경고를 stderr 에 찍는다.
+    무거운 칸 이름들 · 도장 줄). 부작용 — stdout 에 모음을, 하나도 안 돈 판의 경고를 stderr 에 찍는다.
     """
     bad, cant, ran = counts
-    plan, chains, stamped = notes
+    plan, chains, heavy, stamped = notes
     print(f"\n게이트 {len(rows)}개 · 돌았다 {ran}개 · 어긋남 {len(bad)}개 — {' '.join(bad) or '없음'}")
     print(f"         · 못 쟀다 {len(cant)}개 — {' '.join(cant) or '없음'}")
     skipped = [n for n in rows if n in needs]
@@ -885,6 +924,8 @@ def _tally(rows, needs, known, counts, took, notes, jobs):
         print(f"         · {plan}")
     if chains:
         print(f"         · 차례로 돈 묶음 — {' · '.join(' → '.join(c) for c in chains)}")
+    if heavy:
+        print(f"         · 무거운 칸 {len(heavy)}개 — 한 번에 하나: {' → '.join(heavy)}")
     if stamped:
         print(stamped)
     # 한 바퀴가 분 단위라 **어디서 시간이 드나**를 같이 낸다 — 켤지 말지를 가르는 값이 이것이다.
@@ -2009,8 +2050,53 @@ def _bite_serial(tmps):
             f"[{names[2]!r}] · 없는 이름은 2"])
 
 
+def _bite_heavy(tmps):
+    """㉻ 무거운 레인 — 머리말에 「무거운 칸」 줄이 선 검사는 한 번에 하나, 나머지는 옆에서 동시에 돈다.
+
+    막는 결함: 바쁜 푸시 판에서 브라우저 · 오피스 검사가 겹쳐 돌면 기기가 바빠져 검사 안의 시한이 먼저 닳고,
+    고친 것과 상관없이 「못 쟀다」가 난다 — 스킬 check-design 1 절의 「한 번에 하나」가 막는 자리.
+    무거운 셋과 가벼운 넷을 심어(`run` 을 갈아 끼움 — 프로세스는 안 뜬다) `jobs=4` 로 돌린다. 두 무거운 검사의
+    시간이 겹치면 빨강(ⓐ) · 무거운 검사가 도는 동안 가벼운 검사가 하나도 안 돌았으면 빨강(ⓑ — 무거운 것만
+    고립시키고 나머지를 세우는 짜임도 여기서 잡힌다) · 판정 줄의 순서가 목록과 다르면 빨강(ⓒ) · 모음 곁에
+    「무거운 칸」 줄이 서야 한다(ⓓ).
+    """
+    heavy = ["ha_check.py", "hb_check.py", "hc_check.py"]
+    light = ["la_check.py", "lb_check.py", "lc_check.py", "ld_check.py"]
+    names = [light[0], heavy[0], light[1], heavy[1], light[2], heavy[2], light[3]]
+    smap = ("## 게이트 — 시험\n\n| 검사 | 무엇을 재나 |\n|---|---|\n"
+            + "".join(f"| `{n}` | 시험. |\n" for n in names))
+    stree = _kept(tmps, _plant(set(names), smap))
+    for n in heavy:
+        (stree / n).write_text(f'"""{n} — 시험.\n\n무거운 칸 — 브라우저를 띄운다.\n"""\n', encoding="utf-8")
+    # 무거운 셋 가운데 하나는 자바스크립트 검사의 덩어리 주석 줄(` * `)로 단다 — 그 꼴도 무거운 칸으로 읽나를 문다
+    (stree / heavy[2]).write_text("/**\n * 시험.\n *\n * 무거운 칸 — 크로미움\n */\n", encoding="utf-8")
+    lock, spans = threading.Lock(), []
+
+    def fake(_d, n):
+        t0 = time.monotonic()
+        time.sleep(0.2)
+        with lock:
+            spans.append((n, t0, time.monotonic()))
+        return EXIT_OK
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+        got = run_gates(stree, gate_rows(smap), {}, run=fake, jobs=4)
+    out = buf.getvalue().splitlines()
+    hs = sorted((a, b) for n, a, b in spans if n in heavy)
+    ls = [(a, b) for n, a, b in spans if n in light]
+    a_over = any(hs[i][1] > hs[i + 1][0] for i in range(len(hs) - 1))
+    b_along = any(not (lb <= ha or hb <= la) for la, lb in ls for ha, hb in hs)
+    c_order = [ln[3:] for ln in out if ln.startswith("── ")] == names
+    d_line = any(ln.startswith(f"         · 무거운 칸 {len(heavy)}개 ") and " → ".join(heavy) in ln for ln in out)
+    report("㉻ 무거운 레인 — 「무거운 칸」 검사는 한 번에 하나 · 나머지는 옆에서 동시에 · 판정 순서는 목록 그대로",
+           (got == (EXIT_OK, [], []) and not a_over and b_along and c_order and d_line),
+           [f"실측 판정 {got} · ⓐ 무거운 겹침 {a_over} · ⓑ 가벼운 것이 옆에 돌았나 {b_along} · ⓒ 순서 {c_order} "
+            f"· ⓓ 모음 줄 {d_line} — 기대 (0, [], []) · 겹침 없음 · True · 목록 순서 · True"])
+
+
 def _bite_periodic(check_dir, rows, map_text, decl, roster, tmps):
-    """정기 물림(`--teeth`) — 실물 사본 · 러너 모의(㉲–㉺). `report` 를 찍고 임시 나무를 `tmps` 에 쌓는다.
+    """정기 물림(`--teeth`) — 실물 사본 · 러너 모의(㉲–㉻). `report` 를 찍고 임시 나무를 `tmps` 에 쌓는다.
 
     받는 것 — `decl` 곁 선언(못 읽은 것이 아니다) · `roster` 게이트 명부. ㉶–㉺ 는 안 뺀 게이트가 둘 이상이어야 서고, 모자라면
     그것을 ㉶ 의 빨강으로 낸다.
@@ -2031,6 +2117,7 @@ def _bite_periodic(check_dir, rows, map_text, decl, roster, tmps):
     _bite_scope(roster, needs, whole, grows, tmps)
     _bite_stamps(roster, needs, grows, rows, map_text, tmps)
     _bite_serial(tmps)
+    _bite_heavy(tmps)
 
 
 def _close(teeth, files, rows, seated):

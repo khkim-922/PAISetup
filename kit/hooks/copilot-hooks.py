@@ -1,27 +1,24 @@
-"""GitHub Copilot CLI 훅 어댑터 — 셸 실수 문 · 게이트 건너뛰기 물음 · DRM 길잡이 · PowerShell UTF-8 BOM 보정을 Copilot 의 꼴로 건넨다.
+"""GitHub Copilot CLI 훅 어댑터 — 셸 실수 문 · 게이트 건너뛰기 물음 · PowerShell UTF-8 BOM 보정을 Copilot 의 꼴로 건넨다.
 
     <cmd.exe> /d /c if exist <이 파일> if exist <해석기> <해석기> -X utf8 <이 파일> <갈래> || exit 0     (Copilot 이 띄우는 꼴)
-      갈래 pre-tool   < preToolUse 입력           (matcher 셸 · 읽기 도구)
+      갈래 pre-tool   < preToolUse 입력           (matcher 셸)
       갈래 post-tool  < postToolUse 입력          (matcher 쓰기 도구)
-      갈래 prompt     < userPromptSubmitted 입력
     python -X utf8 copilot-hooks.py install --config ~/.copilot/settings.json
     python -X utf8 copilot-hooks.py remove  --config ~/.copilot/settings.json
 
 **왜 어댑터인가.** 몸통은 Claude 훅 꼴(`tool_name` · `tool_input`)을 받는다. Copilot 은 제 이벤트(`preToolUse` 따위)에
-`toolName` · `toolArgs` 를 주고, 도구 이름 · 열쇠도 다르다 — 셸은 `powershell`(`command`), 읽기는 `view`(`path`), 고치기는
+`toolName` · `toolArgs` 를 주고, 도구 이름 · 열쇠도 다르다 — 셸은 `powershell`(`command`), 고치기는
 `apply_patch` 의 패치 글 하나(또는 `create` · `edit` · `str_replace_editor` 의 `path`). 판정은 몸통의 것을 불러 쓰고 여기서는
 꼴만 바꾼다 — 같은 판정을 두 벌 두면 한쪽만 낡는다. 입력 · 출력 꼴은 Copilot 문서 「Hooks configuration」의 것이다
 (<https://docs.github.com/en/copilot/reference/hooks-configuration>).
 
 **싣는 것** — 셸 실수 문(`shell-slip.py` — Copilot 의 셸은 PowerShell 이라 그 문법으로 가른다) · 게이트 건너뛰기 물음(세션
-저장소의 `.claude/hooks/gate-bypass-ask.sh` 를 그대로 부른다) · DRM 길잡이(`drm-guide.py` · 셸 낱말 읽기는 `agy-hooks.py`) ·
+저장소의 `.claude/hooks/gate-bypass-ask.sh` 를 그대로 부른다) ·
 BOM 보정(`codex-safety-hooks.py` 의 패치 경로 읽기와 BOM 찍기). 그림 문 · 컨텍스트 알림 · 멈춤 메모 · 웹 다시 찾기 · Claude 전용 알림들은
 Copilot 에 그 사고나 그 입력(`transcript_path`)이 없다.
 
 **모델에게 닿는 자리.** preToolUse 는 막는 출력(`permissionDecision` · `permissionDecisionReason`)의 까닭만 모델에 닿고 결정 없는
-덧말은 버려진다. postToolUse · userPromptSubmitted 는 맨 위 `additionalContext` 가 닿는다. 그래서 DRM 길잡이는 둘에 건다:
-사람의 글에 감긴 파일의 경로가 있으면 그 턴의 덧말로, 모델이 감긴 파일을 `view` 나 셸로 열려 하면 막고 까닭으로 — agy
-어댑터와 같은 판정이다(감긴 파일은 열어도 글자가 안 나와 막아서 잃는 것이 없다).
+덧말은 버려진다. postToolUse 는 맨 위 `additionalContext` 가 닿는다.
 
 **`ask` 는 그대로 넘긴다.** 셸 실수 문과 게이트 물음은 사람에게 묻는 훅이라, 대화형 Copilot 에서는 사람에게 묻는다. Copilot 의
 autopilot 모드(설치기가 심는다)와 `-p` 에서는 Copilot 이 `ask` 를 막기로 바꾸고 까닭은 그대로 모델에 닿는다. 묻기와 막기가
@@ -34,7 +31,7 @@ autopilot 모드(설치기가 심는다)와 `-p` 에서는 Copilot 이 `ask` 를
 ⚠ 껍데기의 두 글롭이 다 `git` 을 요구해, 먹일 입력에 `git` 이 없으면 bash 를 안 띄운다 — 띄우는 값이 셸 호출마다 붙는다.
 
 **재다 져도 막지 않는다** — Copilot 은 preToolUse 훅이 0 이 아닌 값으로 끝나거나 못 뜨면 그 도구 호출을 막는다. 깨진 훅
-하나가 Copilot 의 모든 셸 · 읽기를 막는 것이 이 어댑터가 막아야 할 사고다. 그래서 세 겹이다:
+하나가 Copilot 의 모든 셸 호출을 막는 것이 이 어댑터가 막아야 할 사고다. 그래서 세 겹이다:
   · 등록 — `cmd.exe` 가 이 파일과 해석기가 있을 때만 띄우고, 해석기가 0 이 아닌 값으로 끝나면 0 으로 바꾼다(`|| exit 0`).
     해석기를 지우거나 판을 옮기거나 이 파일이 문법 오류여도 막지 않고 지나간다. `cmd.exe` 는 윈도에 늘 있다
   · 갈래 — 모르는 갈래(등록과 이 파일의 판이 어긋난 자리)는 아무것도 안 내고 0 이다
@@ -56,9 +53,7 @@ autopilot 모드(설치기가 심는다)와 `-p` 에서는 Copilot 이 `ask` 를
 출력 계약(`install` · `remove`) — 한 줄에 하나:
   CHANGED=0|1 · BACKUP=<경로>(고쳐 쓴 판에만) · ERROR=<까닭>(아무것도 안 썼다 · 종료 1)
 """
-import contextlib
 import importlib.util
-import io
 import json
 import os
 import pathlib
@@ -66,29 +61,25 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 SCRIPT_NAME = 'copilot-hooks.py'   # 우리 항목을 알아보는 표지 — 등록 인자에 선 이 이름
 
 # Copilot 의 도구 — 이름과 인자 열쇠
 SHELL_TOOL = 'powershell'           # 윈도의 셸 — 인자 `command`
-VIEW_TOOL = 'view'
 EDITOR_TOOL = 'str_replace_editor'  # `command` 로 갈린다 — view · create · str_replace · insert
-EDITOR_VIEW = 'view'
 EDITOR_WRITES = ('create', 'str_replace', 'insert')
 PATCH_TOOL = 'apply_patch'          # 인자가 패치 글 하나
 PATH_WRITE_TOOLS = ('create', 'edit')
 PATH_KEY = 'path'
 COMMAND_KEY = 'command'
-PRE_TOOLS = (SHELL_TOOL, VIEW_TOOL, EDITOR_TOOL)
+PRE_TOOLS = (SHELL_TOOL,)
 POST_TOOLS = (PATCH_TOOL,) + PATH_WRITE_TOOLS + (EDITOR_TOOL,)
 
 # 몸통 — 이 파일 곁에 같이 실린다
 SHELL_SLIP_BODY = 'shell-slip.py'
-DRM_BODY = 'drm-guide.py'
 BOM_BODY = 'codex-safety-hooks.py'
-AGY_ADAPTER = 'agy-hooks.py'         # 셸 낱말 읽기 · 읽는 손 가르기(`deny_reason`) · `short_path` 의 진본
+AGY_ADAPTER = 'agy-hooks.py'         # `short_path` 의 진본
 MERGER_FILE = 'codex-hook-install.py'   # 원본을 떠 두고 고쳐 쓰는 손(`replace_with_backup` · `write_atomic`)의 진본
 SHELL_DIALECT_TOOL = 'PowerShell'    # 셸 실수 문의 도구 이름 — 그 문법으로 가른다
 
@@ -103,8 +94,7 @@ DECISION_RANK = {'ask': 1, 'deny': 2}   # 함께 서면 큰 쪽 — 하나라도
 HOOK_TIMEOUT = 10                    # 초 — Copilot 은 넘기면 지나간다
 HOOKS_KEY = 'hooks'
 EVENTS = {'preToolUse': ('pre-tool', PRE_TOOLS),
-          'postToolUse': ('post-tool', POST_TOOLS),
-          'userPromptSubmitted': ('prompt', None)}   # 이벤트 → (갈래, matcher 도구 — None 은 matcher 없음)
+          'postToolUse': ('post-tool', POST_TOOLS)}   # 이벤트 → (갈래, matcher 도구 — None 은 matcher 없음)
 CMD_UNSAFE = set(' \t&|<>^%"()')     # 따옴표 없이 cmd.exe 를 건너는 낱말에 못 드는 글자
 BACKUP_SUFFIX = '.before-paisetup-'
 DEFAULT_INDENT = 2
@@ -136,19 +126,6 @@ def tool_call(data):
 
 def session_cwd(data):
     return str(data.get('cwd') or '') or os.getcwd()
-
-
-def run_body(mod, payload):
-    """몸통의 `main` 을 Claude 꼴 입력으로 돌려 그 표준 출력을 낸다 — 몸통의 실패 규율까지 그대로 쓴다."""
-    out = io.StringIO()
-    saved = sys.stdin
-    sys.stdin = io.StringIO(json.dumps(payload, ensure_ascii=False))
-    try:
-        with contextlib.redirect_stdout(out):
-            mod.main()
-    finally:
-        sys.stdin = saved
-    return out.getvalue()
 
 
 def decision_of(text):
@@ -261,17 +238,9 @@ def gate_bypass(command, cwd):
     return decision_of(p.stdout)
 
 
-def drm_read(name, args, cwd):
-    """감긴 파일을 열려는 셸 · 읽기 — agy 어댑터의 판정(`deny_reason`)을 바로 부르고 그 막기를 받는다."""
-    shell = name == SHELL_TOOL
-    text = str(args.get(COMMAND_KEY if shell else PATH_KEY) or '')
-    reason = load('agy_hooks', AGY_ADAPTER).deny_reason(text, cwd or os.getcwd(), shell, tempfile.gettempdir())
-    return ('deny', reason) if reason else (None, '')
-
-
 # ── 훅 셋 ────────────────────────────────────────────────────────────────────────
 def pre_tool(data):
-    """preToolUse — 셸은 셋(셸 실수 문 · 게이트 물음 · DRM 길잡이), 읽기는 DRM 길잡이. 묻기 · 막기가 있으면 한 덩이."""
+    """preToolUse — 셸은 둘(셸 실수 문 · 게이트 물음). 묻기 · 막기가 있으면 한 덩이."""
     name, args = tool_call(data)
     if not isinstance(args, dict):
         return ''
@@ -283,9 +252,6 @@ def pre_tool(data):
             return ''
         verdicts.append(guarded('shell-slip', shell_slip, command))
         verdicts.append(guarded('gate-bypass-ask', gate_bypass, command, cwd))
-        verdicts.append(guarded('drm-guide', drm_read, name, args, cwd))
-    elif name == VIEW_TOOL or (name == EDITOR_TOOL and args.get(COMMAND_KEY) == EDITOR_VIEW):
-        verdicts.append(guarded('drm-guide', drm_read, VIEW_TOOL, args, cwd))
     said = [(d, r) for d, r in verdicts if d in DECISION_RANK]
     if not said:
         return ''
@@ -312,20 +278,7 @@ def post_tool(data):
     return ''
 
 
-def prompt(data):
-    """userPromptSubmitted — 사람의 글에 감긴 파일의 경로가 있으면 DRM 길잡이의 덧말을 그 턴에 붙인다."""
-    payload = {'hook_event_name': 'UserPromptSubmit', 'prompt': str(data.get('prompt') or ''),
-               'cwd': session_cwd(data), 'session_id': str(data.get('sessionId') or '')}
-    try:
-        o = json.loads(run_body(load('drm_guide', DRM_BODY), payload) or '{}')
-    except ValueError:
-        return ''
-    inner = o.get('hookSpecificOutput') if isinstance(o, dict) else None
-    context = inner.get('additionalContext') if isinstance(inner, dict) else None
-    return json.dumps({'additionalContext': context}, ensure_ascii=False) if context else ''
-
-
-HOOKS = {'pre-tool': pre_tool, 'post-tool': post_tool, 'prompt': prompt}   # 갈래 → 손
+HOOKS = {'pre-tool': pre_tool, 'post-tool': post_tool}   # 갈래 → 손
 
 
 # ── 배선 ─────────────────────────────────────────────────────────────────────────

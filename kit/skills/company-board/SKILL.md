@@ -7,6 +7,7 @@ description: "사내 게시판(Posco Family — 업무공지 · 회의안내 · 
 
 <!-- drawn:head · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 > 회사 일 — 손대기 전에 회사 일 지도 `<이 스킬>/../company-work/MAP.md` 를 읽고 그 차례대로 간다(company-work 는 같은 스킬 자리에 선 이 스킬의 형제 폴더다)
+!`python -X utf8 -I "${CLAUDE_SKILL_DIR}/../company-work/scripts/now.py" who 2>/dev/null`
 <!-- /drawn:head -->
 
 게시판은 전사가 보는 자리라 한 번 게시하면 모두에게 간다. 그래서 **이 스킬은 글을 임시보관함에 저장하고 그 글을 편집 창으로 띄우는 데서
