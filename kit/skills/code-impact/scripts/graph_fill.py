@@ -1,5 +1,5 @@
-"""코드 그래프 채우기 — graphify 가 지은 graph.json 에 파이썬 · 파워셸 · 셸 부름 가운데 빠진 것을 더하고, 지역 이름이나 같은 이름의
-  남의 함수로 읽은 부름을 걷는다.
+"""코드 그래프 채우기 — graphify 가 지은 graph.json 에 파이썬 · 파워셸 · 셸 · 자바스크립트 부름 가운데 빠진 것을 더하고, 지역 이름이나
+  같은 이름의 남의 함수로 읽은 부름을 걷는다.
 
     python -X utf8 -I graph_fill.py fill <graphify-out/graph.json>
     python -X utf8 -I graph_fill.py mark <graphify-out/graph.json>  < graphify affected 의 출력
@@ -24,6 +24,11 @@ fill — graphify 의 그래프를 되살린 위에서 처음부터 판정한다
     머리말 「이름 고르기」. 맨 위 문장의 부름은 그 파일의 맨 위 노드(`graph_shape.top_kind`)에서 단다. graphify 가 구문 오류 뒤에서
     잃은 맨 위 함수는 노드로 올리고, 선 함수 노드에는 부를 것 표시(`_callable`)를 단다. 파워셸 점 부름(`. 함수`)을 graphify 가 파일
     싣기로 읽어 낸 유령(자리 없는 노드로 간 `imports_from`)은 같은 줄의 점 부름을 이었으면 걷는다
+  더하는 것 — 자바스크립트 · HTML: 소스를 graphify 의 환경에서 다시 읽어(`js_reader.py`) 이름이 한 정의로 정해지는 부름을 단다 — 고르는 법은
+    `js_calls.py` 머리말 「이름 고르기」. 페이지(HTML 이 싣는 고전 스크립트 · 안쪽 `<script>`)의 전역으로 부르기(`calls`) · 넘기기 · 배선 ·
+    처리기 표(`indirect_call`), 화면 검사가 페이지 안에서 부르거나 갈아 끼운 전역(`check_calls`), fetch 의 경로가 닿는 서버의 손
+    (`http_calls` — 같은 머리말 「문」). 맨 위 문장의 부름은 파일 노드에서 단다. HTML 안쪽 고전 스크립트의 맨 위 함수와 graphify 가 안 올린
+    .js 의 맨 위 함수(`$` · 대소문자만 다른 이름)는 노드로 올린다
   걷는 것 — 파이썬 `calls` · `indirect_call` 간선 가운데, 부른 이름이 그 함수 안에서 매개변수나 지역 이름(대입 · with as · for ·
     except as · 안쪽 def · class)으로 묶여 다른 자리의 그 함수일 수 없는 것 — `*args` · `**kw` 로 받은 이름은 튜플 · 사전이라 늘 걷는다.
     그리고 부른 줄의 그 이름이 이름 찾기로 같은 파일의 다른 안쪽 def 로 꼭 정해지는 것(`rescoped` — graphify 는 같은 이름의 안쪽 def 가
@@ -34,8 +39,8 @@ fill — graphify 의 그래프를 되살린 위에서 처음부터 판정한다
     파워셸 · 셸의 짐작(INFERRED) 부름 간선 가운데 같은 부르는 쪽의 그 이름을 소스로 다른 파일의 함수로 정한 것. 읽은 파워셸 · 셸
     파일에서 파워셸 · 셸 함수로 가는 부름 간선 가운데 그 함수의 파일이 부르는 파일과 함께 놓이지 않는 것(`unreached` — 내장 이름을 덮은
     함수 · 싣지 않은 파일의 같은 이름 함수. 확장자 없는 훅은 읽지 않아 그 간선을 둔다). 변수로 경로를 지어 파일 하나로 못 푸는 `.` ·
-    `source` 줄(`. $Eye`)에서 graphify 가 낸 파일 싣기 간선과 그 유령 노드는 어느 파일도 싣지 않으므로 걷는다. 걷은 간선은
-    graph.json 곁의 기록 파일(RECORD_NAME)이 든다
+    `source` 줄(`. $Eye`)에서 graphify 가 낸 파일 싣기 간선과 그 유령 노드는 어느 파일도 싣지 않으므로 걷는다. 자바스크립트 부름 간선
+    가운데 이름으로 닿을 수 없는 것(`js_calls.py` 머리말 「걷는 것」). 걷은 간선은 graph.json 곁의 기록 파일(RECORD_NAME)이 든다
   걷지 않는 것 — 증명이 안 서는 간선: 그 줄에 같은 이름의 속성(`x.이름`)이 있다 · 그 지역 이름을 import 나 그 이름을 다시 읽는 대입
     (`log = presses.log`)으로 묶었다 · global · nonlocal 로 밝혔다 · 간선이 그 함수 안의 def 를 가리킨다 · 간선이 둘레 함수 밖으로
     나가는 안쪽 def(돌려주거나 넘기거나 꾸민 def)를 가리키고 그 def 가 같은 파일이나 부르는 파일이 싣는 모듈에 있다 — 넘겨받거나
@@ -47,8 +52,9 @@ mark — affected 의 줄 가운데 우리가 더한 간선으로 닿은 줄 끝
   부름 줄은 간선이 없어도 「(간선 없음)」 줄로 댄다 — 채움도 못 이은 부름(이름을 한 정의로 못 정했다)이 거기 남는다.
   나머지는 그대로 낸다.
 
-내는 것 — fill 은 「더함 N · 걷음 M」 한 줄(점 부름을 이어 단 판은 「· 점 부름 K」, 함수 노드를 올린 판은 「· 함수 노드 J」가
-  뒤따르고, 못 읽은 .py 가 있으면 그 수와 앞의 셋, PowerShell 구문 나무로 못 읽어 글로 읽은 파워셸이 있으면 그 까닭) — 걷음은 지금 걷혀 있는 간선 전부다.
+내는 것 — fill 은 「더함 N · 걷음 M」 한 줄(점 부름을 이어 단 판은 「· 점 부름 K」, 함수 노드를 올린 판은 「· 함수 노드 J」, 자바스크립트
+  간선을 단 판은 「· 자바스크립트 A · 검사 B · 문 C」 가운데 선 것이 뒤따르고, 못 읽은 .py 가 있으면 그 수와 앞의 셋, PowerShell 구문 나무로
+  못 읽어 글로 읽은 파워셸이 있으면 그 까닭, 자바스크립트를 못 읽었으면 그 까닭) — 걷음은 지금 걷혀 있는 간선 전부다.
   종료 0 채웠다 · 2 못 채웠다(그래프 · 기록을 못 읽거나 못 썼다 · 파이썬을 하나도 못 읽었다 — 파일은 그대로다).
 """
 
@@ -67,30 +73,40 @@ from typing import NamedTuple
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I 로 돌면 이 폴더가 sys.path 에 없다 — 곁의 graph_shape 를 싣는다
 
+import js_calls  # noqa: E402
 import script_calls  # noqa: E402
-from graph_shape import CALL_RELATIONS, CONFIDENCE, line_no, top_kind  # noqa: E402
+from graph_shape import CALL_RELATIONS, CHECK_RELATION, CONFIDENCE, DOOR_RELATION, line_no, top_kind  # noqa: E402
 
 ORIGIN = "code-impact-fill"          # 우리가 더한 간선의 `_origin` — 다음 판이 이 값으로 제 것을 걷는다
 RECORD_NAME = "graph-fill.json"      # 걷은 간선 · 더한 간선의 기록. graph.json 곁에 산다
 NOT_FILLED = ("class 가 적히지 않은 객체의 메서드 부름(꼬리표 없는 매개변수 · `x = C(...)` 한 번이 아닌 이름 · `C(...).m()` · 물려받은 메서드) · "
               "메서드를 값으로 넘기는 자리(`Timer(s, self._wall)`) · 실행 중에 sys.path 를 고쳐 싣는 다른 폴더의 모듈 · 표(사전)로 골라 부르는 함수 · "
-              "자바스크립트 · 파워셸 · 셸에서 한 정의로 못 정한 이름(같은 이름이 함께 실린 파일 여럿에 있다 · 변수 경로로 실었다)")
+              "파워셸 · 셸 · 자바스크립트에서 한 정의로 못 정한 이름(같은 이름이 함께 실린 파일 · 한 페이지에 여럿 있다 · 변수 경로로 실었다 · "
+              "화면 검사가 부른 이름의 정의가 페이지마다 다르다 — `$`) · 자바스크립트의 메서드 부름(`zone.add()` · `this.m()`) · "
+              "변수 · 표에 담았다 꺼내 부르는 함수(`const g = f` · `T[k]()` · 부름의 인자가 아닌 객체 `{k: f}`) · 부름 결과를 담은 이름(`const f = debounce(g)`) · "
+              "HTML 속성 처리기(`onclick=\"…\"`) · 모듈 스크립트(`<script type=module>`) · 경로가 변수인 fetch(`fetch(url)`) · "
+              "데코레이터로 경로를 고르는 서버(`@app.route`)")
 MARK = "  [FILLED — 소스의 구문 나무로 채운 부름]"
-STALE = "(그래프가 채운 판이 아니다 — 곁 모듈 · 파워셸 · 셸 부름이 빠졌을 수 있다. update 를 다시 돌린다)"
+STALE = "(그래프가 채운 판이 아니다 — 곁 모듈 · 파워셸 · 셸 · 자바스크립트 부름이 빠졌을 수 있다. update 를 다시 돌린다)"
 LINKED_RELATIONS = CALL_RELATIONS + ("references",)   # 이 관계로 이미 이어진 짝에는 더하지 않는다
 CALLABLE = (ast.FunctionDef, ast.AsyncFunctionDef)
 COMPS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 SCOPES = (*CALLABLE, ast.Lambda, ast.ClassDef, *COMPS)
 OTHER = ("other",)   # `own_binds` 의 꼴 — def · class · 매개변수 · `x = C(...)` · from import 밖의 묶음
-AFFECTED_LINE = re.compile(r"^- (?P<label>.+) \[(?:calls|indirect_call)\] (?P<file>.+):(?P<loc>L\d+)$")
+AFFECTED_LINE = re.compile(rf"^- (?P<label>.+) \[(?:{'|'.join(map(re.escape, CALL_RELATIONS))})\] (?P<file>.+):(?P<loc>L\d+)$")
 AFFECTED_HEAD = re.compile(r"^Affected nodes for (?P<label>.+)$")
 ALSO = "    같은 파일의 다른 부름 줄 — "   # graphify 는 (부르는 쪽, 불리는 쪽) 한 쌍에 간선 하나 · 첫 줄만 남긴다
 DASHED_NAMES = (".ps1", ".psm1", ".sh", ".bash")   # 이름에 `-` 가 드는 언어 — 낱말 경계에 `-` 를 넣는다
 SCRIPT_EXTS = script_calls.PS_EXTS + script_calls.SH_EXTS
 ARGUMENT_RELATION = "indirect_call"   # 값으로 넘긴 자리의 간선 관계 — add_edges 가 ARGUMENT 꼴에 단다
 ARGUMENT = "argument"   # 함수를 값으로 넘긴 자리 — graphify 가 `indirect_call` 간선의 context 에 다는 값을 따른다
+# 꼴 → 간선 관계. 여기 없는 꼴은 `calls` 다 — 자바스크립트의 넘기기(배선 · 처리기 표)는 값으로 넘긴 자리, 검사 · 문은 제 관계
+RELATION_OF = {ARGUMENT: ARGUMENT_RELATION, js_calls.WIRING: ARGUMENT_RELATION, js_calls.TABLE: ARGUMENT_RELATION,
+               js_calls.CHECK: CHECK_RELATION, js_calls.REPLACE: CHECK_RELATION, js_calls.DOOR: DOOR_RELATION}
 GETATTR = "getattr"     # `getattr(X, "이름")` 의 글자로 짐작한 자리 — graphify 가 `indirect_call` 간선의 context 에 다는 값을 따른다
 DEF_RELATION = {"ps1": "contains", "sh": "defines", "bash": "defines"}   # graphify 가 파일 노드와 그 함수를 잇는 관계 — 말마다 다르다
+# fill 의 한 줄이 따로 세는 자바스크립트 간선 — 이름 → 꼴들(None 은 그 밖의 꼴 — 부르기 · 넘기기 · 배선 · 처리기 표)
+JS_COUNTS = {"자바스크립트": None, "검사": (js_calls.CHECK, js_calls.REPLACE), "문": (js_calls.DOOR,)}
 
 
 class Unfilled(Exception):
@@ -563,7 +579,7 @@ def add_edges(links: list, placed: list) -> list:
     for s, t, src_f, call_l, how in sorted(placed, key=lambda c: (c[2], c[3], c[0], c[1])):
         if (s, t) not in linked:
             linked.add((s, t))
-            out.append({"source": s, "target": t, "relation": ARGUMENT_RELATION if how == ARGUMENT else "calls",
+            out.append({"source": s, "target": t, "relation": RELATION_OF.get(how, "calls"),
                         "confidence": CONFIDENCE, "confidence_score": 1.0,
                         "context": how, "source_file": src_f, "source_location": f"L{call_l}", "weight": 1.0, "_origin": ORIGIN})
     return out
@@ -1031,6 +1047,12 @@ def fill(graph_path: pathlib.Path) -> str:
     prints.update(script_prints)
     new_nodes = script_def_nodes(nodes, facts)
     nodes += new_nodes
+    js_facts, js_why = js_calls.read_js(root, sorted({str(n.get("source_file") or "") for n in nodes
+                                                      if str(n.get("source_file") or "").lower().endswith(js_calls.JS_EXTS)}
+                                                     | set(js_calls.listed_pages(graph_path))))
+    prints.update({rel: p for rel in js_facts if (p := file_print(root, rel))})
+    js_nodes, js_node_edges = js_calls.def_nodes(nodes, js_facts, norm_name)
+    nodes += js_nodes
     file_of = {n["id"]: n.get("source_file") for n in nodes}
     # graphify 의 그래프를 되살린다 — 우리가 더한 것을 빼고 앞 판에 걷은 것을 돌려놓는다. 그 위에서 매번 처음부터 판정하므로
     # 증명이 더 서지 않는 걷음은 저절로 돌아오고, 몇 번을 돌려도 같은 그래프가 된다.
@@ -1038,12 +1060,13 @@ def fill(graph_path: pathlib.Path) -> str:
     links += earlier_removed(record, links, file_of, prints)
     defs = {rel: module_defs(tree) for rel, tree in trees.items()}
     sites: dict = {}
-    placed = place(nodes, resolve_calls(trees, defs, sites) + script_calls.resolve(facts))
+    placed = place(nodes, resolve_calls(trees, defs, sites) + script_calls.resolve(facts)
+                   + js_calls.resolve(js_facts, nodes) + js_calls.doors(js_facts, trees, nodes))
     removed = shadowed_edges(nodes, links, trees, defs) + same_name_edges(nodes, links, placed)
     rescoped = rescoped_edges(nodes, links, sites, trees)
     gone = {edge_key(e) for e, _ in removed}
     for e, why in (unreached_edges(nodes, links, facts) + foreign_getattr_edges(nodes, links, trees)
-                   + [(e, why) for e, why, _ in rescoped]):
+                   + [(e, why) for e, why, _ in rescoped] + js_calls.stray_edges(nodes, links, js_facts, root, CALL_RELATIONS)):
         if edge_key(e) not in gone:
             gone.add(edge_key(e))
             removed.append((e, why))
@@ -1055,18 +1078,25 @@ def fill(graph_path: pathlib.Path) -> str:
     consumed, ghosts = consumed | var_consumed, ghosts | var_ghosts
     kept = [e for e in kept if edge_key(e) not in consumed]
     added = add_edges(kept, placed + mutual_calls(nodes, kept, trees))
-    graph["links"] = kept + script_def_edges(nodes, new_nodes) + added
+    graph["links"] = kept + script_def_edges(nodes, new_nodes) + js_node_edges + added
     graph["nodes"] = [n for n in nodes if n["id"] not in ghosts]
     save(graph_path, graph, record_path, {
-        "origin": ORIGIN, "unread": unread, "powershell": ps_why,
+        "origin": ORIGIN, "unread": unread, "powershell": ps_why, "javascript": js_why,
+        "javascript_unread": js_calls.Model(js_facts).unread_pages(),
         "added": describe(nodes, [(e, e["context"]) for e in added]),
         "removed": [{**x, "file_sha": caller_print(file_of, prints, x["edge"])} for x in describe(nodes, removed)]})
     dots = sum(1 for e in added if e["context"] == "dot-call")
     line = f"더함 {len(added)} · 걷음 {len(removed)}"
     line += f" · 점 부름 {dots}" if dots else ""
-    line += f" · 함수 노드 {len(new_nodes)}" if new_nodes else ""
+    raised = len(new_nodes) + sum(1 for n in js_nodes if n["label"].endswith("()"))
+    line += f" · 함수 노드 {raised}" if raised else ""
+    from_js = [e["context"] for e in added if str(e["source_file"]).lower().endswith(js_calls.JS_EXTS + js_calls.HTML_EXTS)]
+    named = {x for ks in JS_COUNTS.values() if ks for x in ks}
+    js = {k: sum(1 for c in from_js if (c in ks if ks else c not in named)) for k, ks in JS_COUNTS.items()}
+    line += "".join(f" · {k} {v}" for k, v in js.items() if v)
     line += f" · 못 읽은 파이썬 {len(unread)}({', '.join(unread[:3])})" if unread else ""
-    return line + (f" · 파워셸 글로만 읽음({ps_why})" if ps_why else "")
+    line += f" · 파워셸 글로만 읽음({ps_why})" if ps_why else ""
+    return line + (f" · 자바스크립트 못 읽음({js_why})" if js_why else "")
 
 
 def added_keys(graph: dict) -> set:
@@ -1118,7 +1148,10 @@ def call_lines(path: pathlib.Path, label: str) -> list:
         call = re.compile(rf"(?<![\w-]){name}(?![\w-])")
     else:
         call = re.compile(rf"(?<![\w.$]){name}\s*\(")
-    define = re.compile(rf"^\s*(?:function|def|async\s+def)\s+{name}\b|^\s*{name}\s*\(\)\s*\{{?", re.IGNORECASE if dashed else 0)
+    if path.suffix.lower() in js_calls.JS_EXTS + js_calls.HTML_EXTS:   # 자바스크립트 — 셸의 `이름() {` 꼴은 맨 부름 `이름();` 과 겹친다
+        define = re.compile(rf"^\s*(?:export\s+(?:default\s+)?)?(?:async\s+)?function\*?\s+{name}\b|^\s*(?:export\s+)?(?:const|let|var)\s+{name}\s*=")
+    else:
+        define = re.compile(rf"^\s*(?:function|def|async\s+def)\s+{name}\b|^\s*{name}\s*\(\)\s*\{{?", re.IGNORECASE if dashed else 0)
     try:
         text = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     except OSError:

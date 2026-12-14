@@ -4,7 +4,9 @@
 ``handout.py`` 가 내준 이름만 싣는다. 값을 고치면 그것을 싣는 쪽을 같은 판에 고친다.
 """
 
-CALL_RELATIONS = ("calls", "indirect_call")
+CHECK_RELATION = "check_calls"       # 화면 검사가 페이지 안에서 이름으로 부르거나 갈아 끼운 전역 — 채움이 단다
+DOOR_RELATION = "http_calls"         # fetch 의 경로가 닿는 서버의 손 — 채움이 단다
+CALL_RELATIONS = ("calls", "indirect_call", CHECK_RELATION, DOOR_RELATION)   # graphify 의 affected 기본 관계 밖의 둘은 graph.sh 가 더해 걷게 한다
 CONFIDENCE = "FILLED"                # explain 이 [FILLED] 로 찍는다. graphify 는 다음 갱신에서 이 값을 INFERRED 로 바꾸지만 fill 이 다시 짓는다
 
 
