@@ -55,15 +55,17 @@ LOCAL_TOOL_SEARCH_ENV = 'ENABLE_TOOL_SEARCH'
 #   창 끝 앞에서 레인을 인계로 끊고, 부른 쪽이 `--handoff` 로 새 대화를 띄운다
 LOCAL_COMPACT_OFF_ENV = 'DISABLE_AUTO_COMPACT'
 HANDOFF_HOOK = Path(__file__).with_name('lane_handoff.py')
-# local 레인의 프롬프트 끝에 붙이는 약속 — local 레인은 커밋하지 않는다. 커밋은 커밋 게이트를 부르고, 작은 창의 레인은 막힌 까닭을
-#   캐러 게이트 · 훅을 읽거나 기계로 고칠 린트를 판단거리로 들고 멈춘다. 고친 파일은 커밋 없이도 이어진다 — 인계로 잇는 판은 같은 트리에서
-#   커밋 안 한 파일 목록(`tree_facts`)을 받고, 거두기는 커밋 안 한 파일을 바이트 그대로 옮긴다. 그래서 커밋 · 게이트는 거두는 부모가
-#   본 사본에서 하고, 레인에서는 `LOCAL_COMMIT_BAN` 이 막는다
+# local 레인의 프롬프트 끝에 붙이는 약속 — local 레인은 제 트리에서 커밋해 커밋 게이트를 스스로 지난다. 게이트에 막힌 레인이 까닭을
+#   캐러 게이트 · 훅 파일을 읽으며 창을 다 쓰는 길은 인계 훅이 막고(`lane_handoff.gate_file`), 기계로 고칠 린트를 판단거리로 들고 멈추는
+#   길은 이 글이 고치는 명령으로 돌린다. 같은 빨강이 되풀이되면 커밋 없이 보고한다 — 고친 파일은 커밋 없이도 이어진다(인계로 잇는 판은
+#   커밋 안 한 파일 목록 `tree_facts` 를 받고, 거두기는 그 파일을 바이트 그대로 옮긴다)
 LOCAL_LANE_RULE = (
     '## This lane runs on the local model\n\n'
-    'Do not commit in this lane, even if the task above asks for a commit — `git commit` is blocked here. Leave your edits in '
-    'the working tree: the parent harvests uncommitted files, runs the commit gate in its own checkout and commits there. '
-    "Run the touched skills' checks once your edits are done, and end with a report that lists the files you changed. This "
+    "Run the touched skills' checks once your edits are done, then commit them in this tree with hooks on — the commit gate "
+    'measures them. When the gate is red, fix from the verdict lines it prints; the gate and hook files themselves are closed '
+    "to this lane. Fix lint with the linter's own fix command. If the same red comes back twice with no progress, stop "
+    'committing: leave the edits in the working tree and put the verdict lines in your report — the parent commits them in '
+    'its own checkout. End with a report that lists the files you changed and your commits. This '
     'lane has no context compaction: when the window fills, a hook stops reading tools and shell commands, and whoever '
     'continues (the next lane or the parent) starts from the files in this tree.\n')
 # local 레인에 싣는 기본 도구 — 도구 찾기를 꺼 실린 도구는 설명이 다 창에 들어가고, 다른 도구 · MCP 를 다 실으면 대화를 시작하기도
@@ -73,9 +75,9 @@ LOCAL_TOOLS = ('Read', 'Edit', 'Write', 'Bash', 'Glob', 'Grep', 'Skill')
 # local 레인에 미리 허락하는 셸 명령 — 자동 모드는 허락 규칙에 걸리지 않는 셸 명령마다 안전 분류기를 부르는데, local 레인의 분류기는
 #   같은 로컬 서버로 대화의 상당 몫을 새로 셈해 부름마다 몇십 초가 든다. 읽기만 하는 명령과 트리 안에만 남는 git 만 연다 — 지우기 ·
 #   옮기기 · 스크립트 실행 · `find`(`-delete` · `-exec`) · `xargs` · `awk` · `git remote`(설정을 바꾸는 하위 명령이 같은 앞머리) 는
-#   분류기에 둔다. push 막음(`PUSH_BAN`)은 그대로 이긴다. 작업 트리 안으로의 `cd` 와 출력 돌리기는 CLI 가 스스로 허락한다
+#   분류기에 둔다. 커밋(`add` · `commit`)은 레인 가지에만 남아 연다. push 막음(`PUSH_BAN`)은 그대로 이긴다. 작업 트리 안으로의 `cd` 와 출력 돌리기는 CLI 가 스스로 허락한다
 LOCAL_SAFE_SHELL = ('ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'rg', 'grep', 'sed -n', 'sort', 'uniq', 'cut', 'diff', 'echo')
-LOCAL_SAFE_GIT = ('status', 'log', 'diff', 'show', 'ls-files', 'rev-parse', 'branch', 'blame', 'check-ignore')
+LOCAL_SAFE_GIT = ('status', 'log', 'diff', 'show', 'ls-files', 'rev-parse', 'branch', 'blame', 'check-ignore', 'add', 'commit')
 # gh 는 읽기 하위 명령만 — gh 는 사용자의 GitHub 로그인으로 돌아 쓰기 하위 명령(코멘트 · 닫기 · 병합 · 지우기)이 사용자 이름으로 바깥 상태를
 #   바꾸고, 트리 밖 상태는 부모가 바꾼다. `gh api` 는 `-f` 하나로 쓰기가 되어 분류기에 둔다
 LOCAL_SAFE_GH = ('issue view', 'issue list', 'pr view', 'pr list', 'pr diff', 'pr checks', 'repo view', 'run view', 'run list',
@@ -89,6 +91,9 @@ LOCAL_OUTPUT_SHARE = 4
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 KEY_VAR = 'ANTHROPIC_API_KEY'          # Claude CLI 가 API 키로 읽는 이름 — api 결제는 이 이름에만, 레인 프로세스에만 싣는다
 KEY_ENV_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
+# api 결제의 키가 든 환경변수 — `--key-env` 를 안 주면 이 이름이다. 설정 저장소 `secrets.env` 의 Claude API 크레딧 키 줄이 진본이고,
+#   설치가 그 줄을 사용자 환경변수로 심는다. 이름을 바꾸면 그 줄과 함께 바꾼다
+DEFAULT_KEY_ENV = 'ATELIER_REPORT_KEY'
 # 요청이 Anthropic 으로 바로 가는 주소의 호스트 끝 — 이 길(또는 주소가 없을 때)에 선 `KEY_VAR` 는 Console 키다. 게이트웨이 자리의
 #   `KEY_VAR` 는 그 게이트웨이의 키라 구독 결제에서도 둔다
 DIRECT_HOST_SUFFIX = 'anthropic.com'
@@ -100,9 +105,6 @@ def git_rules(sub):
 
 # push 막음 — 트리 밖으로 나가는 상태는 부모가 바꾼다
 PUSH_BAN = ['--disallowedTools', *git_rules('push')]
-# local 레인의 커밋 막음(`LOCAL_LANE_RULE`) — 글로만 두면 봉투가 커밋을 말할 때 레인이 그쪽을 따른다. `PUSH_BAN` 의 깃발 하나에
-#   이어 싣는다(`lane_argv`) — 같은 깃발을 두 번 주면 CLI 가 앞 것을 버리는지 잰 적이 없어, push 막음이 풀릴 수 있다
-LOCAL_COMMIT_BAN = git_rules('commit')
 # 시간 한도 — Claude 부모의 배경 셸 한도(2 시간)보다 짧게 둬, 셸이 끊기 전에 러너가 레인을 끊고 끝 줄을 남긴다
 LANE_TIMEOUT_SEC = 7000
 BUDGET_RE = re.compile(r'[0-9]+(\.[0-9]+)?')
@@ -241,7 +243,8 @@ def child_env(billing, key_env, env=None, model=None, window=None):
         return out
     key = env.get(key_env or '') or ''
     if not key.strip():
-        raise Refused(f'환경변수 {key_env} 에 키가 없다 — api 결제는 그 이름의 환경변수에 든 키를 레인에만 싣는다')
+        raise Refused(f'환경변수 {key_env} 에 키가 없다 — api 결제는 그 이름의 환경변수에 든 키를 레인에만 싣는다. '
+                      f'기본 이름({DEFAULT_KEY_ENV})의 키는 설정 저장소 secrets.env 를 설치가 심는다 — 심은 뒤 새 셸에서 띄운다')
     for k in API_DROP_ENV:
         out.pop(k, None)
     out[KEY_VAR] = key.strip()
@@ -268,8 +271,7 @@ def handoff_settings():
 
 
 def local_argv():
-    """local 레인에만 붙일 인자 — 인계 훅 설정 · 기본 도구(`LOCAL_TOOLS`) · MCP 안 붙이기 · 미리 허락하는 셸 명령(`local_allowed`).
-    커밋 막음(`LOCAL_COMMIT_BAN`)은 `lane_argv` 가 push 막음과 한 깃발로 싣는다."""
+    """local 레인에만 붙일 인자 — 인계 훅 설정 · 기본 도구(`LOCAL_TOOLS`) · MCP 안 붙이기 · 미리 허락하는 셸 명령(`local_allowed`)."""
     return ['--settings', handoff_settings(), '--tools', ','.join(LOCAL_TOOLS), '--strict-mcp-config',
             '--allowedTools', *local_allowed()]
 
@@ -282,10 +284,10 @@ def local_allowed():
     return out + [f'Bash(gh {g}:*)' for g in LOCAL_SAFE_GH]
 
 
-def lane_argv(name, model, effort, budget, session, extra=(), bans=()):
+def lane_argv(name, model, effort, budget, session, extra=()):
     """머리 뒤에 붙일 인자 — 프롬프트는 안 싣는다(표준 입력). 피어 세션 이름은 트리 폴더 이름과 같다. 빈 값은 그 깃발을 안 싣는다.
-    `extra` 는 결제마다 더 붙일 인자(local 의 `local_argv`), `bans` 는 push 막음과 한 깃발에 더 이을 막음 규칙(local 의 `LOCAL_COMMIT_BAN`)이다."""
-    out = [*CLAUDE_ARGS, *PUSH_BAN, *bans, '--name', TREE_PREFIX + name, *extra]
+    `extra` 는 결제마다 더 붙일 인자(local 의 `local_argv`)다."""
+    out = [*CLAUDE_ARGS, *PUSH_BAN, '--name', TREE_PREFIX + name, *extra]
     if model:
         out += ['--model', model]
     if effort:
@@ -381,10 +383,10 @@ def resumable(main, name, need_session=True):
 
 def inherited(a, record, name):
     """이 판의 값 — 준 인자가 이기고, 안 준 것은 앞 판 기록(새 레인이면 빈 기록)을 물려받는다. 키 환경변수 이름은 api 결제에서만
-    물려받는다."""
+    물려받고, 어디에도 없으면 설치가 심는 이름(`DEFAULT_KEY_ENV`)이다."""
     billing = a.billing or record.get('billing') or BILLINGS[0]
     budget = a.max_budget_usd or record.get('budget')
-    return {'name': name, 'billing': billing, 'key_env': a.key_env or (record.get('key_env') if billing == 'api' else None),
+    return {'name': name, 'billing': billing, 'key_env': (a.key_env or record.get('key_env') or DEFAULT_KEY_ENV) if billing == 'api' else None,
             'budget': budget and str(budget), 'model': a.model or record.get('model'), 'effort': a.effort or record.get('effort'),
             'server': (a.server or record.get('server')) if billing == 'local' else None}
 
@@ -393,7 +395,7 @@ def check_values(values, a):
     """이 판의 값 꼴 — 결제와 키 환경변수 이름의 짝 · 지출 상한 · 모델 이름 · 시간 한도. 틀리면 Refused."""
     api, key_env, budget, model = values['billing'] == 'api', values['key_env'], values['budget'], values['model']
     if api and not (key_env and KEY_ENV_RE.fullmatch(key_env)):
-        raise Refused('api 결제는 --key-env <키가 든 환경변수 이름> 을 준다(키 값이 아니라 이름)')
+        raise Refused('--key-env 는 환경변수 이름 꼴로 준다(키 값이 아니라 이름)')
     if not api and a.key_env:
         raise Refused('--key-env 는 --billing api 와 같이 준다')
     if a.server and values['billing'] != 'local':
@@ -530,7 +532,7 @@ def run(a):
         started = time.monotonic()
         cmd = head + lane_argv(record['name'], record['model'], effort, record['budget'],
                                record.get('session') if a.resume else None,
-                               *((local_argv(), LOCAL_COMMIT_BAN) if record['billing'] == 'local' else ()))
+                               local_argv() if record['billing'] == 'local' else ())
         waited, rc, err_text = launch(cmd, tree, env, prompt, out, a.timeout)
         elapsed = int(time.monotonic() - started)
         result = common.claude_result(common.read_jsonl(out + RAW_SUFFIX))
@@ -566,7 +568,8 @@ def build_parser():
                     help='결제 — subscription(기본 · claude 가 제 설정으로 붙는다) · api(--key-env 의 키) · local(이 PC 의 로컬 추론 서버)')
     ap.add_argument('--server', metavar='NAME',
                     help='local 결제의 서버 판 — 로컬 모델 집의 server.<NAME>.conf. 안 주면 기본 판(server.conf). 판과 쓰는 때는 carriers.py 가 찍는다')
-    ap.add_argument('--key-env', metavar='VAR', help='api 결제의 키가 든 환경변수 이름 — 값은 레인 프로세스에만 실린다')
+    ap.add_argument('--key-env', metavar='VAR',
+                    help=f'api 결제의 키가 든 환경변수 이름 — 값은 레인 프로세스에만 실린다. 안 주면 {DEFAULT_KEY_ENV}(설정 저장소 secrets.env 를 설치가 심는 이름)')
     ap.add_argument('--max-budget-usd', metavar='USD', help='이 판의 지출 상한 — api 결제면 꼭 준다. 이어 묻기는 앞 판 값을 물려받는다')
     ap.add_argument('--model', metavar='NAME', help='레인의 모델 — 무게마다의 이름은 carriers.py 가 찍는다')
     ap.add_argument('--effort', choices=EFFORTS, metavar='LEVEL',
@@ -589,7 +592,7 @@ def help_epilog():
         '결제:',
         '  subscription(기본)  Claude CLI 가 제 설정으로 붙는다 — 사외는 claude 로그인(구독 한도), 사내는 그 자리의 게이트웨이 값.',
         f'                      Anthropic 으로 바로 가는 자리에 선 {KEY_VAR}(키로 띄운 레인이 물려받은 Console 키)만 걷는다 — 게이트웨이 키는 둔다.',
-        f'  api                 --key-env 이름의 환경변수 값을 레인 프로세스에만 {KEY_VAR} 로 싣고 {" · ".join(API_DROP_ENV)} 를 걷는다.',
+        f'  api                 --key-env 이름(안 주면 {DEFAULT_KEY_ENV})의 환경변수 값을 레인 프로세스에만 {KEY_VAR} 로 싣고 {" · ".join(API_DROP_ENV)} 를 걷는다.',
         '                      --max-budget-usd 가 꼭 선다. 끝 줄 auth= 가 ANTHROPIC_API_KEY 가 아니면 billing 으로 끝난다. 키 값은 어디에도 안 찍는다.',
         f'  local               요청을 이 PC 의 로컬 추론 서버({common.LOCAL_URL})로 보내고 {KEY_VAR} 를 걷는다 — 한도도 비용도 없다.',
         f'                      서버가 안 떴으면 {os.path.join(common.LOCAL_HOME, common.LOCAL_SETTINGS)} 로 띄우고 설 때까지 기다린다 — 설정이',
@@ -606,7 +609,7 @@ def help_epilog():
         f'                      CLI 의 자동 압축을 끄고({LOCAL_COMPACT_OFF_ENV}), 도구를 부르기 전마다 인계 훅({HANDOFF_HOOK.name})이 서버에',
         '                      문맥이 얼마나 찼나를 묻는다. 창 끝이 가까워지면 두 단으로 막는다 — 정리 단은 읽는 도구만 막아 아는 것을 산출물',
         '                      초안으로 남기게 하고, 인계 단은 다 막아 레인이 첫 줄 HANDOFF 의 인계를 보고로 내고 handoff 로 끝난다.',
-        '                      레인은 커밋하지 않는다(git commit 을 막는다) — 고친 파일은 트리에 남고, 커밋 · 게이트는 거두는 쪽이 본 사본에서 한다.',
+        '                      레인은 제 트리에서 커밋해 커밋 게이트를 지나고, 게이트 · 훅 파일(.githooks/ · gates.conf)은 인계 훅이 못 열게 막는다.',
         f'                      도구는 {" · ".join(LOCAL_TOOLS)} 만 싣고 MCP 는 안 붙인다 — 실린 도구의 설명이 다 창에 든다.',
         f'                      읽기만 하는 셸 명령({" · ".join(LOCAL_SAFE_SHELL)}) · git {" · ".join(LOCAL_SAFE_GIT)} ·',
         f'                      gh {" · ".join(LOCAL_SAFE_GH)} 은 미리 허락해',

@@ -1,6 +1,7 @@
-"""local 레인의 인계 막음 — 레인이 도구를 부르기 전마다(PreToolUse 훅) 로컬 추론 서버에 지금 문맥이 얼마나 찼나를 묻고, 창 끝이
-가까워지면 두 단으로 막는다. 정리 단에서는 새 재료를 끌어오는 도구만 막아 레인이 아는 것을 트리에 남기게 하고, 인계 단에서는 모든
-도구를 막아 마지막 말(보고나 인계)만 남긴다.
+"""local 레인의 도구 막음 — 레인이 도구를 부르기 전마다(PreToolUse 훅) 두 가지를 가른다. 하나는 창 끝의 인계다: 로컬 추론 서버에
+지금 문맥이 얼마나 찼나를 묻고, 창 끝이 가까워지면 두 단으로 막는다. 정리 단에서는 새 재료를 끌어오는 도구만 막아 레인이 아는 것을
+트리에 남기게 하고, 인계 단에서는 모든 도구를 막아 마지막 말(보고나 인계)만 남긴다. 다른 하나는 게이트 파일이다: 커밋 게이트의
+몸통 · 선언(`.githooks/` · `gates.conf`)을 짚는 부름은 창이 얼마나 찼든 막는다(`gate_file`).
 
     python lane_handoff.py < <훅 입력 JSON>
 
@@ -20,7 +21,7 @@
 천장이 작으면 인계 단은 천장의 4분의 3 보다 앞당겨지지 않고, 정리 몫은 천장에 비례해 준다.
 - 정리 단 — 읽는 도구(Read · Grep · Glob · Skill)와 `git` 밖의 셸은 막고, 쓰기(Write · Edit)와 상태를 보는 `git` 명령은 연다. 다음 대화가
   받는 것은 트리와 마지막 말뿐이라, 대화 맥락에만 든 앎은 다음 대화가 원본을 다시 읽어야 되찾는다. 앎이 산출물의 초안으로 트리에 서
-  있으면 다음 대화는 그것을 잇는다(레인은 커밋하지 않는다 — 러너가 막는다). 읽기는 결과가 커서 이 단에서 멈추고, 쓰기는 결과가 작아
+  있으면 다음 대화는 그것을 잇는다(커밋 안 한 고침도 트리에 남아 다음 대화와 거두기가 잇는다). 읽기는 결과가 커서 이 단에서 멈추고, 쓰기는 결과가 작아
   천장 바로 앞까지 연다 — 아는 것을 쓰는 응답 하나가 긴 생각과 쓸 글을 함께 내 몇 만 토큰을 쓰기도 하니, 쓰기를 일찍 막으면 남기려던 그 응답이 막힌다
 - 인계 단 — 모든 도구를 막는다. 남은 걸음은 마지막 말 하나다 — 그 말을 쓸 몫은 CLI 가 출력 몫으로 떼어 두었다
 - 단 밖에서도 큰 파일을 줄 범위 없이 통째로 여는 Read 는 막는다 — 창이 넓어도 통째 읽기 몇 번이 정리 단을 앞당긴다. 막는 말이 크기와
@@ -31,6 +32,10 @@
 창을 넘겨 보고 없이 멈추고 그때까지의 판이 빈손이 된다. 막으면 모델은 막힌 까닭이 연 길로 간다.
 
 ⚠ **재다 지면 아무 말 없이 0 으로 끝난다** — 도구 부름마다 걸리는 훅이라 실패 줄이 매 걸음 되풀이된다.
+**왜 게이트 파일을 막나** — local 레인은 제 트리에서 커밋해 커밋 게이트를 지난다. 게이트에 막히면 작은 창의 레인이 막힌 까닭을
+캐러 게이트 · 훅 파일을 읽다 창을 다 써 한 판이 빈손이 된다. 까닭은 게이트가 찍은 판정 줄이 이미 들고, 「열지 말라」는 글은 이
+레인을 못 막는다 — 그래서 훅이 막는다. 재기와 무관해 서버에 묻기 전에 가른다.
+
 ⚠ **덧말은 사실로 쓴다** — 명령조의 바깥 글은 프롬프트 주입 방어에 걸릴 수 있다.
 """
 import contextlib
@@ -79,6 +84,9 @@ SAVE_GIT = ('status', 'rm', 'mv')
 SAVE_LOG_FLAG = '--oneline'
 CONTENT_FLAGS = ('-p', '-u', '--patch')
 SAVE_DIFF_FLAGS = ('--stat', '--shortstat', '--name-only', '--name-status')
+# 커밋 게이트의 몸통 · 선언 — 경로 조각이나 셸 글자 안의 `.githooks` 폴더와 `gates.conf` 파일. 부름의 입력 가운데 이 칸들의 글자로 가른다
+GATE_FILE_RE = re.compile(r'(?:^|[\s\\/"\'=])\.githooks(?:[\s\\/"\']|$)|gates\.conf')
+GATE_INPUT_KEYS = ('file_path', 'path', 'pattern', 'command')
 HANDOFF_MARK = 'HANDOFF'   # 인계 보고의 첫 줄 표지(`runner_common.HANDOFF_MARK`) — 훅은 가볍게 떠야 해 바탕을 안 싣고, 셸 레인 검사가 둘이 같은지 잰다
 SAVE, FINAL = 'save', 'final'
 # 마지막 말의 꼴 — 정리 단 · 인계 단이 함께 알린다. 남은 일을 둔 채 표지 없이 보고하면 러너가 끝난 일(`ok`)로 읽는다
@@ -323,6 +331,17 @@ def big_read_message(tool_input, cost, used, window, top):
             '같은 파일도 offset · limit 를 준 Read 는 열리고, 볼 자리는 Grep(-n)으로 줄 번호를 잡을 수 있다.')
 
 
+def gate_file(tool_input):
+    """부름이 커밋 게이트의 몸통 · 선언을 짚나 — 읽기 · 찾기 · 셸 어느 도구든 입력의 경로 · 패턴 · 명령 글자로 가른다."""
+    return any(isinstance(v := (tool_input or {}).get(k), str) and GATE_FILE_RE.search(v) for k in GATE_INPUT_KEYS)
+
+
+def gate_message():
+    return ('레인 게이트 파일 — 커밋 게이트의 몸통 · 선언(.githooks/ · gates.conf)은 이 레인에서 열리지 않는다. 게이트가 막은 까닭은 '
+            '커밋 출력의 판정 줄(✖ · 막은 검사)이 든다. 같은 빨강이 나아짐 없이 두 번이면 커밋 없이 고친 파일과 그 판정 줄을 보고로 '
+            '내고, 거두는 쪽이 본 사본에서 커밋한다.')
+
+
 def decide(tool, tool_input, used, window, top, pending):
     """한 부름의 가름 → (거절 까닭 또는 None, 열면 쌓을 어림). `pending` 은 같은 문맥 값에서 먼저 연 부름의 어림 합이다.
     인계 단(먼저 연 부름까지 더해)이면 다 막는다. 쓰기 · git 은 그 밖에서 연다. 읽기는 이 부름의 어림까지 더해 정리 단에 들면 막고,
@@ -361,7 +380,7 @@ def main():
         data = json.load(sys.stdin)
         if not isinstance(data, dict) or data.get('hook_event_name') != EVENT:
             return 0
-        reason = verdict(data, slot_fill())
+        reason = gate_message() if gate_file(data.get('tool_input')) else verdict(data, slot_fill())
     except Exception:  # noqa: BLE001 — 재다 지면 조용히 끝난다(머리말 ⚠)
         return 0
     if reason:

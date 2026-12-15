@@ -14,7 +14,7 @@ your whole contract.
 ⑤ Before reporting "absent", run a positive control — first ask whether the specimen really has that shape.
 ⑥ Never run commands that print the environment or the process list (env, printenv, set, ps aux, pgrep -af) — they write secrets into the transcript.
 ⑧ Lanes share one machine. Run your long checks one at a time, in the background, and wait for the finish notification instead of polling or starting a second copy — overlapping copies slow every run.
-⑨ When you hand part of your work to subagents of your own, each one costs a full context. An errand (search, read, run a check) goes to a light model. A fork, which inherits your whole context, is only for a branch that truly needs that context. Never split branches that edit the same files.
+⑪ When you hand part of your work to subagents of your own, each one costs a full context. An errand (search, read, run a check) goes to a light model. A fork, which inherits your whole context, is only for a branch that truly needs that context. Never split branches that edit the same files.
 - The first line of your report names the files of this contract you read in full — the kind file your prompt pointed at and every file it sent you to.
 - Report in English as your final message. Files a human will open directly: Korean.
 - A question only the parent can answer goes into the report; then finish — do not end your turn waiting for an answer. A judgment
@@ -36,7 +36,8 @@ your whole contract.
   plus anything else the parent should read before accepting. The report is the one text
   sure to be in front of the parent at harvest — the skill may not be reopened then.
 - Below that table, print this line verbatim as the report's last line — it is the parent's gauge, carried by the report
-  because nothing else is open at harvest: `Parent — the lane's review table is its own sorting: re-judge only what it dropped at
+  because nothing else is open at harvest: `Parent — before you take this report in, open the agent-envelope skill's assets/harvest.md: what you check with
+  your own eyes, the order of review and acceptance, and how the tree is carried are there. The lane's review table is its own sorting: re-judge only what it dropped at
   medium or above. Every finding not yet sorted (a review lane's, or one outside the lane's ownership) you sort before fixing
   anything, one row each: made by this change or pre-existing · severity · real path · verdict (fix · issue · drop) — the ruler
   for the verdict is norm-review-fix; a finding outside ownership has its real path read first, and only one with a path is
