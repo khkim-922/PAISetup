@@ -1360,7 +1360,8 @@ CONFIG_ROOT=""; ADR_GEN=""; GATES_HOME=""
 [ -f "$PROJECT_DIR/.githooks/claude-config-path.sh" ] &&
   . "$PROJECT_DIR/.githooks/claude-config-path.sh"
 if [ -z "$CONFIG_ROOT" ]; then
-  for _c in "$PROJECT_DIR" "$SIBLING_BASE/claude-config" /workspace/claude-config "$HOME/claude-config"; do
+  for _c in "$PROJECT_DIR" "$SIBLING_BASE/claude-config" "$SIBLING_BASE"/*/ /workspace/claude-config /workspace/*/ "$HOME/claude-config"; do
+    _c="${_c%/}"
     [ -f "$_c/deploy.ps1" ] && [ -d "$_c/memory" ] && { CONFIG_ROOT="$_c"; break; }
   done
 fi

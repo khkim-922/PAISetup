@@ -1,7 +1,7 @@
 """PyPI 에서 패키지 한 판의 사실을 받는다 — 판 풀기 · 라이선스 칸 · 철회 · 프로젝트 상태 · 파일 꼴 · 내려받기 · 압축본.
 
 부르는 꼴 — ``facts(name, version)``. ``version`` 이 비면 최신 판으로 푼다.
-내는 것 — 사실 사전(키는 ``vet.FACT_KEYS`` 의 꼴). 프로젝트가 없으면(악성으로 내려간 것도 여기다) ``status`` 에 ``missing``.
+내는 것 — 사실 사전(``collect.gather`` 가 ``facts`` 칸에 싣는다). 프로젝트가 없으면(악성으로 내려간 것도 여기다) ``status`` 에 ``missing``.
 던지는 것 — ``net.Unreached``(PyPI 에 못 닿음). 프로젝트 상태 · 내려받기는 따로 묻고, 못 닿으면 그 칸만 비운다.
 
 압축본은 wheel 을 고른다 — sdist 는 설치할 때 ``setup.py`` 를 돌리므로, wheel 이 없으면 sdist 를 고르되 ``sdist_only`` 로 알린다.

@@ -87,22 +87,23 @@ _ccp_dirname() {   # _ccp_dirname <경로>
     [ -n "$_ccp_dir" ] || _ccp_dir=/
 }
 
-# ⚠ **이름이 아니라 지문으로 확인한다.** 이름만 보면 그 이름의 빈 폴더도 잡히고, 반대로
-#   클론 이름이 다른 자리(리모트가 소문자로 바꾸는 자리 — 실측 2026-09-11)는 못 잡는다.
-#   세션 진단이 쓰는 것과 같은 지문이다: 뿌리는 자(deploy.ps1)와 기록(memory/)이 같이 있나.
+# ⚠ **이름이 아니라 지문으로 확인한다** — 뿌리는 자(deploy.ps1)와 기록(memory/)이 같이 있나. 설정 저장소의
+#   이름은 사람이 고른다: 이름 `claude-config` 는 먼저 보는 자리일 뿐이고, 그 이름이 없으면 같은 자리의 폴더를 다
+#   지문으로 훑는다. 이름만 보면 그 이름의 빈 폴더도 잡히고 클론 이름이 다른 자리(리모트가 소문자로 바꾸는 자리)는 못 잡는다.
 # ⚠ **자기 자신이 첫 후보다.** 이 저장소는 역할이 둘이라(전역 자산의 진본 · 게이트를 쓰는
-#   자 — 결정 0035) 제 안에서 이 스크립트가 돌 때 형제를 찾으면 영영 못 찾는다.
+#   자) 제 안에서 이 스크립트가 돌 때 형제를 찾으면 영영 못 찾는다.
 CONFIG_ROOT=""
 _ccp_main_worktree "$PROJECT_DIR"; _ccp_dirname "$_ccp_mw"
 for _d in "$PROJECT_DIR" \
-          "$_ccp_dir/claude-config" \
-          /workspace/claude-config \
+          "$_ccp_dir/claude-config" "$_ccp_dir"/*/ \
+          /workspace/claude-config /workspace/*/ \
           "$HOME/claude-config"; do
     # 자기 자신  — 역할이 둘인 저장소. 그 저장소의 작업 트리에서는 그 작업 트리 자신이다
     # 형제       — 저장소 둘을 나란히 clone 한 자리. 작업 트리에서 돌아도 본 작업 폴더의 곁을 본다
-    # /workspace — 리모트. add_repo 가 여기 붙인다(실측 2026-08-14). 세션 루트와 다른
-    #              자리라 형제로만 찾으면 리모트에서 영영 못 찾는다
+    # /workspace — 리모트. add_repo 가 여기 붙인다. 세션 루트와 다른 자리라 형제로만 찾으면 리모트에서 영영 못 찾는다
     # $HOME      — 손으로 홈에 clone 한 자리
+    # 훑기(`*/`)가 아무것도 못 잡으면 셸이 그 글자를 그대로 넘긴다 — 지문이 없어 지나간다
+    _d="${_d%/}"
     [ -f "$_d/deploy.ps1" ] && [ -d "$_d/memory" ] && { CONFIG_ROOT="$_d"; break; }
 done
 

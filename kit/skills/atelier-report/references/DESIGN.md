@@ -48,7 +48,7 @@ HTML 파일로 받아 다음 손(메일 손 · 사람)에게 건넨다. 판단(�
 
 바깥에 닿는 것은 `door`(서버 · 자격의 키를 든 환경값) · `source`(이 PC 의 파일 · 자리 값) · `local`(포트와 서버 프로세스)뿐이고, `resolve` 는 서버가 낸 목록에 대어 가리기만 한다 — 파일 목록과 기대는 방향은 아래 조각의 지도가 싣는다.
 
-- **회사 안팎이 한 손이다** — 서버 주소 · 갈래 · 모델 · 키는 설치기가 자리마다 심은 환경값이 가르고, 회사 밖에서 갈리는 것은 둘뿐이다:
+- **회사 안팎이 한 손이다** — 서버 주소 · 갈래 · 모델 · 키는 환경값이 가르고(비면 `door.py` 의 기본값), 회사 밖에서 갈리는 것은 둘뿐이다:
   서버가 이 PC 라 안 떠 있을 수 있고(`serve` 가 띄운다 — 다른 명령이 이 PC 의 서버에 못 닿으면 「다음:」 줄이 `serve` 를 낸다), 회사
   메일이 없다(자리 값 `PAISETUP_SITE=outside` 면 「다음:」 줄이 메일 명령 대신 HTML 경로를 건네라고 한다)
 
@@ -66,7 +66,8 @@ HTML 파일로 받아 다음 손(메일 손 · 사람)에게 건넨다. 판단(�
 | `make` 와 `--source-file` · `--mode` | 이 스킬 SKILL.md(`scripts/skill-map.py --check` 가 잰다) |
 | 답 줄머리 `HTML:` · `화면:` · `다음:` · `못 했다:` | 모델 |
 | 종료 값 0 · 1 · 2 | 모델 |
-| 환경값 `ATELIER_URL` · `ATELIER_REPORT_PROVIDER` · `ATELIER_REPORT_MODEL` · `ATELIER_REPORT_KEY` · `ANTHROPIC_AUTH_TOKEN` · `PAISETUP_SITE` | 설치기(PAISetup `install.ps1`)가 자리마다 심는다 |
+| 환경값 `ANTHROPIC_AUTH_TOKEN` · `PAISETUP_SITE` | 설치기(PAISetup `install.ps1`)가 자리마다 심는다 |
+| 환경값 `ATELIER_URL` · `ATELIER_REPORT_PROVIDER` · `ATELIER_REPORT_MODEL` · `ATELIER_REPORT_KEY` | 사람이 기본값(`door.py`)과 다른 서버 · 갈래 · 모델 · 내 키를 쓸 때 준다 |
 | 환경값 `ATELIER_REPO`(없으면 `~/repos/atelier`) | 사람이 아뜰리에 저장소를 다른 자리에 둘 때 준다 |
 | 받은 HTML 의 자리 `<임시>/atelier-report/<문서>-v<N>.html` | 메일 손 `draft … --html-file` 에 사람 · 모델이 넘긴다 |
 

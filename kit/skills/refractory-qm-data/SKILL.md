@@ -25,7 +25,7 @@ python -X utf8 -I "$Q" query "SELECT … FROM firing WHERE _day BETWEEN '2026110
 ## SQL 을 짜기 전에
 
 - **`status <원장>` 의 `catalog` 를 읽는다** — 그 원장의 「한 줄」 키 · 「SQL 전에」 · 열마다 꼴 · 잇는 열을 든다(원장 전부는
-  `references/LEDGERS.md`). 키보다 적은 열로 이으면 줄이 곱으로 분다. 설치된 사본은 `catalog --out <파일.md>` 로 그 PC 의 목록을 짓는다
+  `references/LEDGERS.md`). 설치된 사본은 `catalog --out <파일.md>` 로 그 PC 의 목록을 짓는다
 - **공정을 따라갈 때는 뷰 `lot_trace` 를 고른다** — 잇는 법은 `status lot_trace` 의 `catalog` 가 든다
 - **답의 `missing` · `filling` 은 그 날의 셈이 덜 찼다는 뜻이다** — 답의 `next` 가 사람에게 무엇을 말하고 무엇을 받을지 댄다
 - **꺼내는 파일은 `.md` · `.json` 이다** — `.csv` · `.txt` 는 DRM 이 감싸 다른 프로그램이 못 읽는다. 엑셀로 볼 표는 스킬 drm-office-read 로 짓는다

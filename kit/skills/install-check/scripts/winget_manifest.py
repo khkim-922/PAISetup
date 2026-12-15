@@ -1,7 +1,7 @@
 """winget 패키지 하나의 사실을 공개 매니페스트 저장소(microsoft/winget-pkgs)에서 받는다 — 게시자 · 라이선스 문구 · 설치 파일 주소와 SHA256.
 
 부르는 꼴 — ``facts("게시자.이름", version)``. ``version`` 이 비면 저장소에 선 가장 높은 판이다.
-내는 것 — 사실 사전(키는 ``vet.FACT_KEYS`` 의 꼴). 그 아이디가 저장소에 없으면 ``status`` 에 ``missing``.
+내는 것 — 사실 사전(``collect.gather`` 가 ``facts`` 칸에 싣는다). 그 아이디가 저장소에 없으면 ``status`` 에 ``missing``.
 던지는 것 — ``net.Unreached``(GitHub 에 못 닿음 — 키 없이 시간당 60 번이라 공용 IP 에서는 찰 수 있다).
 
 ``winget show`` 대신 매니페스트를 읽는다 — 그 출력은 OS 말로 옮겨지고 기계가 읽는 꼴이 없다.

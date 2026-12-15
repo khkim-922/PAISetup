@@ -133,7 +133,7 @@ def section(name: str, spec: dict, p: dict | None, traces: dict) -> list[str]:
     again = f" · 받은 날 가운데 오늘부터 {spec['again']} 날 안은 검사가 아직 붙는다" if spec.get("again") else ""
     kind = " · 날 = 받은 날(그날의 모습 한 벌)" if spec.get("kind") == "snapshot" else ""
     out = [f"### {title_of(name, spec, traces)}", "",
-           f"- 받은 날 {p['days'][0]} ~ {p['days'][-1]}({len(p['days'])} 날 · {p['rows']:,} 줄){kind}{again}", f"- 한 줄 = 날 + {key}"]
+           f"- 받은 날 {p['days'][0]} ~ {p['days'][-1]}({len(p['days'])} 날 · {p['rows']:,} 줄){kind}{again}", f"- 한 줄 = 날 + {key}" + (" — 이보다 적은 열로 이으면 줄이 곱으로 분다" if p["key"] else "")]
     if spec.get("note"):
         out.append(f"- {NOTE_LABEL}: {spec['note']}")
     return out + ["- 열: " + (" · ".join(_column(*c) for c in p["columns"]) or "받은 줄이 없어 아직 모른다")]
