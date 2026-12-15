@@ -48,7 +48,9 @@ that fits the stop rules well enough for others to copy).
 
 ## 3. Rulers — splitting and stopping
 
-1. **One sentence** — split a piece whose job will not fit one sentence (code rule [Hands and Fingers]).
+1. **One job** — a piece holds what changes together, so the next change touches one piece (code rule [Hands and Fingers]).
+   Write its job in one sentence: if the sentence needs "and", or two parts of the body change for different reasons, they
+   are two jobs — split. Cut only at a seam: each new piece is named by what it does, not as a part or a "helper".
 2. **One outside** — stop when one job touches one outside. Several outsides of the same kind count as one.
 3. **Pass-through goes** — a wrapper that only re-raises one exception or adds one phrase is removed.
 4. **Merge before you split** — the same judgment or the same write in two places is one, by the same-fact test ("if one copy
@@ -96,7 +98,8 @@ and what stays (part 7); a middle run adds the texts (part 4) and what subtracts
 5. **The caller's path** — for the two to four most frequent requests: calls made and texts read now, and after the goal tree.
    Count, do not guess.
 6. **What subtracts** — code lines, text bytes and calls per item of 3 and 4, with how you counted (an estimate says so). A
-   change that adds lines is allowed only where it removes more elsewhere — say where.
+   change that adds lines is allowed only where it removes more elsewhere — say where. Splitting is not such a change — it
+   buys a seam, not fewer lines; count it apart (the skill's 「끝은 줄었나다」).
 7. **What stays** — names others read: commands, flags, exit values, line heads, file fields, state words — each with its
    reader (`rg --hidden` across the repository, the checks, an installer in a sibling repository).
 8. **What you could not decide** — where the rulers do not decide, with your reading. These go to the parent, not the person.

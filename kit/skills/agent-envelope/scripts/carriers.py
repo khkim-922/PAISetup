@@ -4,8 +4,9 @@
 
 읽는 것 — 이 스킬 폴더의 `models.conf` 와 사용자 환경변수 `PAISETUP_SITE`(설치기가 심는다. `--site` 가 이긴다), 그리고 로컬 추론
   서버의 모델 목록(떠 있나 · 무엇을 띄웠나).
-내는 것 — 도구마다 한 줄: deep 모델 · errand 모델 · 그 도구의 러너 스킬이 깔린 자리, 그리고 도구마다 셸과 울타리(고르기에 드는
-  차이 — FENCE)와 리뷰를 부르는 법(이 PC · 이 자리에서 되는 것만 — `review_lines`). 칸이 `-` 면 그 도구는
+내는 것 — 도구마다 한 줄: deep 모델 · errand 모델 · 그 도구의 러너 스킬이 깔린 자리, 러너를 여는 법(`RUNNER_RULE`), 그리고 도구마다
+  셸과 울타리 · 그 도구가 먼저 받는 일(고르기에 드는 차이 — FENCE)과 리뷰를 부르는 법(이 PC · 이 자리에서 되는 것만 —
+  `review_lines`). 칸이 `-` 면 그 도구는
   이 자리에서 그 무게를 못 진다(표에 줄이 없다). 「도구 기본」은 표가 `-` 로 두어 도구 제 설정의 모델로 뜨는 칸이다.
   자리를 모르면 두 자리에 다 있는 칸만 남기고 그렇다고 말한다 — 모를 때 넓게 남기면 그 자리에서 무게를 못 지는 칸을 고르게 된다.
   맨 뒤에는 자리와 무관한 둘 — 이 PC 한 줄(논리 코어 수 · 남은 메모리 — `machine_line`)과 이 저장소가 upstream 보다 앞선 커밋
@@ -35,15 +36,26 @@ CLAUDE_LANE = 'claude-lane'
 #   셸 레인 러너를 그 서버로 돌린다(`--billing local`) — 셸 · 트리 · 끝 줄이 같고 요청이 가는 곳만 다르다
 RUNNER = {'claude': 'claude-background', 'agy': 'agy-background', 'codex': 'codex-copilot-background', 'local': CLAUDE_LANE}
 # 고르기에 드는 차이 둘 — 셸(제 주장을 재 볼 손)과 울타리(상태 변화를 막는 것). 띄우는 법 · 플래그 · 한도는 러너 스킬이 든다
-FENCE = {'claude': '같은 앱의 서브에이전트: 셸 ○ · 격리 워크트리 · 세션의 한도를 같이 쓴다. 러너(claude-background): 셸 × · 허락 + 작업 자리. '
+FENCE = {'claude': '같은 앱의 서브에이전트: 셸 ○ · 격리 워크트리 · 세션의 한도를 같이 쓴다 · 세션의 도구와 승인을 물려받는 것은 여기뿐이라 '
+                   '이 PC 의 실물(앱 · 홈 · 설정 · 세션 도구)을 만지는 일과 맡기는 앱이 부르는 모델로 할 일은 여기로 준다. '
+                   '러너(claude-background): 셸 × · 허락 + 작업 자리. '
                    f'-p 레인({CLAUDE_LANE}): 셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음 · 결제는 구독이나 API 키 — 셸 · 커밋이 드는 '
                    '레인을 서브에이전트가 못 질 때(맡기는 쪽이 Codex · agy · Copilot), 결제를 API 크레딧으로 돌리거나 맡기는 세션의 한도를 비워 둘 때',
-         'agy': '셸 ○ · 묻지 않고 작업 자리 밖에도 쓴다 — 막는 울타리가 없다(작업 자리는 출발점)',
+         'agy': '셸 ○ · 묻지 않고 작업 자리 밖에도 쓴다 — 막는 울타리가 없다(작업 자리는 출발점) · 검색이 모델에 붙어 있어 웹이 드는 '
+                '조사는 여기가 먼저 받는다',
           'codex': '셸 ○ · 사용자 권한(고치기 레인은 부모가 만든 격리 작업 자리와 봉투의 소유권이 울타리). Copilot 이 받으면 고치기 레인은 셸 ○ · '
                   'push 막음 · 같은 울타리, 읽기 · 리뷰 레인은 셸 ×',
          'local': f'{CLAUDE_LANE} 과 같은 울타리(셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음) · 한도도 비용도 없다 — 묻지 않고 준다'}
 # Codex 의 웹 — 자리 값이 웹을 끈 자리에서만 울타리 줄에 덧붙인다(그 자리의 Codex 에 웹이 드는 조사를 안 주게)
 CODEX_WEB_OFF_TEXT = f' · 웹 ×({common.CODEX_WEB_SEARCH_ENV}={common.CODEX_WEB_OFF}) — 웹이 드는 조사는 다른 줄로'
+# 러너를 여는 법 — 받는 쪽이 러너로 정해진 맡기기만 지나는 글이라, 모든 맡기기가 읽는 스킬 본문이 아니라 러너 칸 곁에 찍는다
+RUNNER_RULE = ('맡길 곳이 다른 도구나 -p 레인이면 사람에게 묻거나 봉투를 쓰기 전에 위 러너 칸의 「열 글」부터 읽고 그대로 띄우고 거둔다 — '
+               '띄우는 꼴과 사람만 하는 일이 거기 있다. 러너는 스킬 목록에 안 떠 스킬 도구로 부르지 않고 그 파일을 읽는다(Claude Code 는 러너 '
+               '호출을 거절하며 다른 길로 대신하지 말라고 답해, 그 답을 따르면 맡기기가 멈춘다). 맡기는 도구 제 러너는 제 홈에 없다 — 저에게 '
+               '되맡기는 길은 없다')
+# 이 PC 가 한 번에 받는 레인 — 코어 수를 찍는 줄에 붙여, 그 수를 읽는 자리에서 그 수로 무엇을 가르나를 함께 본다
+MACHINE_RULE = ('검사를 돌리는 레인은 코어 수 안에서만 동시에 두고 넘치는 것은 물결로 나눠 앞 물결을 거둔 뒤 띄운다(포화는 거짓 빨강으로 '
+                '돌아온다). 레인의 커밋 게이트도 그 검사라, 게이트가 분 단위인 저장소에서는 커밋이 겹치지 않게 물결을 나눈다')
 # 리뷰 — 도구마다 제 리뷰 기능을 부르는 법. 리뷰는 봉투가 아니라 이것으로 맡긴다. 띄우는 깃발 · 대상의 꼴은 러너 스킬이 든다
 REVIEW_CLAUDE = '같은 앱이면 `/code-review`(레인이 제 트리를 리뷰하면 대상은 작업 트리 경로로 준다 · 부르는 쪽의 모델로 돈다) · 러너는 `--review [대상]`'
 REVIEW_CODEX = {'inside': 'Codex 레인이 `--review` 로 제 변경을 직접 리뷰한다',
@@ -165,7 +177,10 @@ def runner_places(tool, here):
 
 
 # 로컬에 맡기는 일 — 서버 하나가 레인 하나를 차례로 받아, 뒤의 일이 그 결과를 기다리면 그만큼 멈춘다. 한 봉투의 크기는 러너가 든다
-LOCAL_ERRAND = ' · 남은 일이 그 결과를 기다리지 않는 심부름을 하나씩 준다'
+# 받아들이기가 기계로 끝나야 하는 까닭 — 생각을 끈 판은 봉투의 글자는 해내도 고침이 닿는 자리를 안 찾아, 짓지 않은 눈을 붙이면 그
+# 값이 로컬로 아낀 값을 넘는다. 이 칸은 로컬 서버가 있는 PC 에서만 찍혀 로컬을 안 쓰는 맡기기에는 안 실린다.
+LOCAL_ERRAND = (' · 남은 일이 그 결과를 기다리지 않고 다 됐나를 검사 · 개수로 재는 심부름을 하나씩 준다 — 고침이 닿는 자리를'
+                ' 찾아야 하는 일(짜임 바꾸기 따위)은 판이 맞아도 다음 줄로 간다')
 
 
 def local_text(served):
@@ -235,10 +250,11 @@ def free_memory():
 
 
 def machine_line():
-    """이 PC 한 줄 — 논리 코어 수(`os.cpu_count`)와 남은 메모리. 메모리를 못 읽으면 「못 쟀다」."""
+    """이 PC 한 줄 — 논리 코어 수(`os.cpu_count`)와 남은 메모리, 그 수로 레인을 몇이나 함께 두나(`MACHINE_RULE`). 메모리를 못 읽으면
+    「못 쟀다」."""
     free = free_memory()
     mem = f'{free / 2 ** 30:.1f} GB' if free is not None else '못 쟀다'
-    return f'이 PC — 논리 코어 {os.cpu_count()} · 남은 메모리 {mem}'
+    return f'이 PC — 논리 코어 {os.cpu_count()} · 남은 메모리 {mem} — {MACHINE_RULE}'
 
 
 AHEAD_BASES = ('origin/HEAD', '@{upstream}')   # 안 민 커밋을 견줄 자리 — 원격 기본 브랜치가 먼저, 없으면 이 가지의 upstream
@@ -270,6 +286,7 @@ def report(site, unknown, rows, has_agent, served):
     for tool, deep, errand, places in rows:
         lines.append(f'{tool:<8}{shown(deep):<34}{shown(errand):<34}{runner_text(tool, places, served)}')
     lines.append('칸이 - 면 그 도구는 이 자리에서 그 무게를 못 진다. 넘길 차례(fallback)는 러너가 스스로 따른다.')
+    lines.append('러너 — ' + RUNNER_RULE)
     lines.append('셸 · 울타리 — ' + ' / '.join(f'{tool}: {fence_text(tool)}' for tool in TOOLS))
     lines.append('리뷰 — ' + ' / '.join(review_lines(site, has_agent)))
     for line in (machine_line(), ahead_line()):

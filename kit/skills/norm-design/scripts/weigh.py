@@ -8,7 +8,8 @@
       찍는 숫자의 합은 파일의 바이트 수다.
   opened <스킬> [--days N] [--min-kb N] [--projects 폴더]
       최근 세션 기록(`*.jsonl` — `--projects` 아래 최대 두 층, 기본 `~/.claude/projects`) 가운데 `--days` 일 안에 바뀌고
-      `--min-kb` KiB 보다 큰 것이 몇 개인지, 그중 `skills/<스킬>/SKILL.md` 를 담은 것이 몇 개인지 — `<열린 수> / <전체 수>`.
+      `--min-kb` KiB 보다 큰 것이 몇 개인지, 그중 그 스킬을 연 것(Skill 도구의 부름이나 사람이 친 `/<스킬>` 명령)이 몇 개인지 —
+      `<열린 수> / <전체 수>`. 스킬 파일의 경로가 글에 나온 것(읽기 · 목록 · diff)은 연 것으로 안 센다.
   always [--root 폴더]
       늘 실리는 몫의 무게 — `<루트>/.claude/CLAUDE.global.md` · `<루트>/memory/global/MEMORY.md`(없는 것은 0 이고 줄에 이름을
       대고) · `<루트>/.claude/skills/*/SKILL.md` 의 description 값 바이트 · 합계 · 합계를 2.1 B/tok 로 나눈 어림 토큰. 프로젝트
@@ -30,6 +31,9 @@ DESC = re.compile(r'^description:\s*(.*)$', re.M)
 DAY_SECONDS = 86400
 TOK_BYTES = 2.1          # 한국어 글의 어림 — 토큰 하나당 바이트
 SKILL_GLOB = '.claude/skills/*/SKILL.md'
+# 세션 기록에서 스킬을 연 자리 둘 — Skill 도구의 부름과 사람이 친 명령. 이름 앞의 `<묶음>:` 은 플러그인 스킬의 꼴이다. `%s` 는 스킬 이름.
+# 경로 글자로 세지 않는 까닭 — 스킬 파일을 읽거나 목록에 찍힌 기록까지 「열렸다」로 세고, 정작 도구로 연 기록은 경로 없이 남는다
+OPENED = rb'"name":\s*"Skill",\s*"input":\s*\{[^{}]*?"skill":\s*"(?:[\w.-]+:)?%s"|<command-name>/(?:[\w.-]+:)?%s</command-name>'
 EXIT_OK, EXIT_ARGS = 0, 2
 
 
@@ -60,7 +64,8 @@ def opened(skill, days, min_kb, projects):
     if not root.is_dir():
         print(f'✗ 세션 기록 폴더가 없다 — {root}', file=sys.stderr)
         return EXIT_ARGS
-    needle = f'skills/{skill}/SKILL.md'.encode()
+    name = re.escape(skill.encode())
+    opens = re.compile(OPENED % (name, name))
     cutoff = time.time() - days * DAY_SECONDS
     total = hit = 0
     for path in sorted(itertools.chain(root.glob('*.jsonl'), root.glob('*/*.jsonl'))):
@@ -69,7 +74,7 @@ def opened(skill, days, min_kb, projects):
             if stat.st_mtime < cutoff or stat.st_size <= min_kb * 1024:
                 continue
             total += 1
-            if needle in path.read_bytes():
+            if opens.search(path.read_bytes()):
                 hit += 1
         except OSError:
             continue

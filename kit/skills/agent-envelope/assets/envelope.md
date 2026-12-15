@@ -71,7 +71,7 @@ whether its receiver gets their text ahead of the prompt or reads the path.>
 ## Acceptance (Kind acceptance only — in place of Task to Materials)
 <Parent: this lane sits in the owner's seat. It gets the finished form and the running product, nothing else. Do not paste
 the build lane's envelope, report or diff here, and do not name the files that changed — a judge who knows where the work was
-done looks there and nowhere else. When to launch it and when again: SKILL.md §3.>
+done looks there and nowhere else. When to launch it: SKILL.md §3. When again: `assets/harvest.md`.>
 - Finished form: <the same one or two lines the build lanes got, verbatim — what the person sees and does when the whole
   work is done, at the level people customarily expect of a finished one>
 - The owner's own bar: <bar lines the owner set for this product, beyond the one in the kind file — or delete this line>
