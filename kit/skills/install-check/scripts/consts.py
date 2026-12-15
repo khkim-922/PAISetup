@@ -60,18 +60,6 @@ KIND_FILE = "file"
 KINDS = (KIND_NPM, KIND_PYPI, KIND_VSCODE, KIND_WINGET, KIND_GITHUB, KIND_FILE)
 OSV_ECOSYSTEM = {KIND_NPM: "npm", KIND_PYPI: "PyPI"}
 DEPSDEV_SYSTEM = {KIND_NPM: "npm", KIND_PYPI: "pypi"}
-INSTALLER_SUFFIXES = (
-    ".exe",
-    ".msi",
-    ".msix",
-    ".appx",
-    ".zip",
-    ".7z",
-    ".vsix",
-    ".tgz",
-    ".whl",
-    ".tar.gz",
-)
 
 # ── 라이선스 갈래 — 회사 사용은 상업적 사용이다 ──
 LIC_FREE = "free"  # 회사에서 돈 없이 써도 된다(허용형 · 공개 도메인)

@@ -644,9 +644,10 @@ Claude 를 고르면 예전 설치가 Anthropic 공식 마켓플레이스(GitHub
   찍고 설치를 실패로 세지 않는다
 - 예제 스킬이 필요하면 손으로 받는다 — `claude plugin marketplace add anthropics/skills` 뒤 `claude plugin install example-skills@anthropic-agent-skills`.
   다음 설치가 그것과 마켓 등록을 다시 걷는다
-- claude.ai 구독으로 로그인한 PC 는 계정 동기화가 문서 넷과 skill-creator 를 `anthropic-skills:<이름>` 으로 따로 싣는다. 설치는 이것을
-  못 건드린다 — 끄려면 claude.ai 설정의 Settings → Capabilities → Skills 에서 pptx · docx · xlsx · pdf · skill-creator 를 끈다. 끈 뒤
-  Claude Code 스킬 목록에서도 빠지는지는 아직 재지 않았다
+- Claude 데스크톱 앱으로 연 코드 세션에는 앱이 제 자료 폴더의 스킬 묶음에서 Anthropic 기본
+  스킬(문서 넷 · skill-creator · 브라우저 · 위젯 따위)을 `anthropic-skills:<이름>` 으로 싣는다. 설치는 이것을 못 건드리고, 끌 자리도
+  없다 — claude.ai 설정의 「기능」에는 스킬마다의 스위치가 없고, 「파일 생성 및 편집」을 꺼도 계정과 앱의 묶음은 그 스킬들을 켠 채로
+  내려 준다. Claude Code 의 스킬 끄기 설정(skillOverrides)은 이 묶음(플러그인) 스킬에 안 먹는다
 
 ## 워드의 PDF 변환 안내 끄기
 

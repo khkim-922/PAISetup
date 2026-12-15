@@ -151,7 +151,7 @@ def do_fetch(args, bim, span: tuple[str, str, bool]) -> dict:
     """원장 하나를 그 기간(``span`` — 세션 앞 거름 ``_fetch_args`` 가 가린 (첫 달, 끝 달, 기간 없는 원장인가))만큼 채운다 — 달마다 받았나(got) · 그대로였나(same) ·
     확정이라 안 물었나(kept)와 걸린 초(``_keep_pace`` 가 원장에 적는다) · 「다음」(``_fetch_next``). 마감 전 달도 받는다. 도중에 멎어도
     앞서 받은 달은 원장에 남는다 — 같은 명령을 다시 부르면 남은 달부터 잇는다."""
-    first, last, _ = span
+    first, last, timeless = span
     try:
         db = bim_ledger.Ledger(ledger_path(), ledger=args.ledger)
     except bim_ledger.BadLedger as exc:
@@ -176,7 +176,7 @@ def do_fetch(args, bim, span: tuple[str, str, bool]) -> dict:
     finally:
         db.close()
     return {"ledger": args.ledger, "title": plan.title, "file": str(ledger_path()), "seconds": round(time.time() - began, 1),
-            "done": did, "months": steps, "next": _fetch_next(args.ledger, steps)}
+            "done": did, "months": steps, "next": _fetch_next(args.ledger, steps, timeless)}
 
 
 def _tally(steps: list) -> dict:
@@ -191,10 +191,12 @@ def _keep_pace(db, plan, got: int, seconds: float) -> None:
         db.paced(plan.name, got, seconds)
 
 
-def _fetch_next(ledger: str, steps: list) -> str:
-    """받기 뒤의 「다음」 — 원장에서 고르라는 말. 마감 전 달이 있으면 그 앞에 그 달의 숫자가 아직 들어오는 중이라고 사용자에게 말하라는
-    말(``_unclosed_note``)을, 그 가운데 줄이 없는 달은 아직 안 들어왔다고 말하라는 말을 단다."""
-    nxt = f"query \"SELECT … FROM {ledger} WHERE _month BETWEEN '…' AND '…'\" 로 골라 본다"
+def _fetch_next(ledger: str, steps: list, timeless: bool) -> str:
+    """받기 뒤의 「다음」 — 원장에서 고르라는 말(기간 없는 원장이면 달 조건 없이 — 그 원장의 달은 ``TIMELESS`` 한 칸이다). 마감 전
+    달이 있으면 그 앞에 그 달의 숫자가 아직 들어오는 중이라고 사용자에게 말하라는 말(``_unclosed_note``)을, 그 가운데 줄이 없는 달은
+    아직 안 들어왔다고 말하라는 말을 단다."""
+    month = "" if timeless else " WHERE _month BETWEEN '…' AND '…'"
+    nxt = f"query \"SELECT … FROM {ledger}{month}\" 로 골라 본다"
     unclosed = [s for s in steps if "closes" in s]
     if not unclosed:
         return nxt

@@ -1,7 +1,7 @@
 """GitHub 저장소 하나의 사실을 받는다 — 라이선스(SPDX) · 별 · 만든 날 · 마지막 push · 보관 여부 · 최신 릴리스의 내려받을 파일.
 
 부르는 꼴 — ``facts("owner/repo")``.
-내는 것 — 사실 사전(키는 ``vet.FACT_KEYS`` 의 꼴). 저장소가 없거나 비공개면 ``status`` 에 ``missing``.
+내는 것 — 사실 사전(``collect.gather`` 가 ``facts`` 칸에 싣는다). 저장소가 없거나 비공개면 ``status`` 에 ``missing``.
 던지는 것 — ``net.Unreached``(GitHub API 에 못 닿음 — 키 없이 시간당 60 번). 릴리스는 따로 묻고, 없으면 그 칸만 빈다.
 """
 

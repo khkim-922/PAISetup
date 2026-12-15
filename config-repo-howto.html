@@ -442,8 +442,8 @@
   <p class="sub">맨바닥에서 짜지 않습니다. 설치가 모든 PC 에 견본을 깔아 둡니다 — <code>C:\Users\&lt;내 이름&gt;\.claude\seeds\config-repo\</code>.
      이것을 복사해 내 값만 적으면 됩니다. 명령은 <b>Git Bash</b> 에서 칩니다.</p>
   <ol class="steps">
-    <li><b>GitHub 에 비공개 저장소를 만듭니다 — 이름은 <code>claude-config</code></b>
-      <span>다른 저장소를 연 세션과 커밋 검사가 옆자리에서 이 이름으로 설정 저장소를 찾습니다. 이름이 다르면 설치는 되지만, 다른 저장소에서는 견본으로 대신 돕니다.
+    <li><b>GitHub 에 비공개 저장소를 만듭니다 — 이름은 <code>claude-config</code> 를 권합니다</b>
+      <span>다른 이름도 됩니다 — 다른 저장소를 연 세션과 커밋 검사는 옆자리의 폴더 가운데 <code>deploy.ps1</code> 과 <code>memory/</code> 를 함께 든 것을 설정 저장소로 찾습니다. 이름을 바꾸면 아래 명령의 <code>claude-config</code> 도 그 이름으로 칩니다.
         키가 들어가니 반드시 <b>비공개(Private)</b>로 만듭니다.</span></li>
     <li><b>내 PC 로 받고, 견본을 통째로 복사합니다</b>
       <span>숨김 폴더 <code>.claude</code> · <code>.githooks</code> 까지 같이 가야 합니다 — 탐색기로 끌면 빠지기 쉬워 명령으로 합니다. <code>memory</code> 폴더는 비어 있어도 지우지 않습니다.</span>
@@ -558,7 +558,7 @@ bash .claude/hooks/session-start.sh --install; echo "종료코드 $?"</pre></div
       <span><code>secrets.env</code> 는 평문 그대로 커밋되어 저장소를 따라다닙니다. 저장소가 비공개인 것이 유일한 울타리라, 공개로 돌리면 키가 그대로 드러납니다. 다른 파일에는 키를 적지 않습니다.</span></div>
     <div class="mini"><b>값은 <code>personal.conf</code> 에, 스크립트는 그대로</b>
       <span>견본에서 온 <code>deploy.ps1</code> · <code>.claude/hooks/</code> · <code>.githooks/</code> · <code>tool-homes.conf</code> 는 고칠 일이 없습니다. <code>tool-homes.conf</code> 맨 끝의 <code>stamp</code> 줄도 그대로 둡니다.</span></div>
-    <div class="mini"><b>이름은 <code>claude-config</code>, <code>memory/</code> 는 남깁니다</b>
+    <div class="mini"><b><code>deploy.ps1</code> 과 <code>memory/</code> 는 남깁니다</b>
       <span>세션 훅과 커밋 검사는 <code>deploy.ps1</code> 과 <code>memory/</code> 를 함께 든 폴더를 설정 저장소로 알아봅니다. 하나라도 빠지면 개인 설정과 배포가 서지 않습니다.</span></div>
     <div class="mini"><b>견본이 새 판이 되면 직접 올립니다</b>
       <span>설치는 내 설정 저장소를 고치지 않습니다. 옛 견본으로 만든 저장소면 설치 기록에 「이 저장소의 훅은 실행하지 않음」가 뜨고 그 훅을 부르지 않습니다 — <a href="#upgrade">올리는 법</a>.</span></div>

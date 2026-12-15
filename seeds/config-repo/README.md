@@ -59,7 +59,7 @@ Setup script 도 **같은 한 줄**로 이 훅을 부르므로, PC 와 리모트
 | `.claude/tools.global.conf` | 전역 도구 선언 — 훅이 이것을 읽고 돈다 |
 | `.claude/get-browser.sh` | 브라우저를 받아 오는 **뒷길**. 저장소 도구 선언(`.claude/tools.conf`)의 `[playwright]` 블록이 `browsers-fallback` 칸에 저장소 기준 경로로 적어 가리킨다 |
 | `.githooks/pre-commit` · `commit-msg` · `pre-push` | **커밋·푸시 게이트 몸통 — 문지기.** 익명이다 — 무엇을 재는지 모르고, 러너를 찾아 부른다. 저장소마다 한 벌씩 가는 것은 이것이다 |
-| `.githooks/gates-run.sh` | 몸통 셋이 같이 쓰는 러너. 선언을 읽어 조각을 부른다. **저장소마다 사본을 두지 않는다** — 몸통이 러너를 설정 저장소에서 찾고, 없으면 홈 씨앗에서 찾는다. 설정 저장소로 알아보는 폴더는 커밋하는 저장소 자신이거나, 곁 · `/workspace` · 홈에 선 `claude-config` 폴더 가운데 `deploy.ps1` 과 `memory/` 를 함께 든 것이다 |
+| `.githooks/gates-run.sh` | 몸통 셋이 같이 쓰는 러너. 선언을 읽어 조각을 부른다. **저장소마다 사본을 두지 않는다** — 몸통이 러너를 설정 저장소에서 찾고, 없으면 홈 씨앗에서 찾는다. 설정 저장소로 알아보는 폴더는 커밋하는 저장소 자신이거나, 곁 · `/workspace` 의 폴더나 홈의 `claude-config` 가운데 `deploy.ps1` 과 `memory/` 를 함께 든 것이다(곁 · `/workspace` 에서는 이름 `claude-config` 를 먼저 본다) |
 | `.githooks/gates.d/` | **검사 조각** — 인코딩 · 셸 문법과 정적 결함 · 링크 · 마크다운 결함 · 결정 색인 · 파이썬 결함 · 빌린 부품 · 저장소 게이트 목록. 러너와 같이 여기에만 산다 |
 | `.githooks/claude-config-path.sh` | 설정 저장소가 이 기계 어디 붙었나, 게이트 러너가 어디 섰나를 **한 자리에서** 잰다 |
 | `.claude/markdownlint.global.jsonc` | 우리 글 문체 때문에 마크다운 검사가 잘못 무는 규칙을 끄는 설정 |
@@ -230,6 +230,5 @@ upstream 이 고친 함정이 당신에게도 온다.
 (`deploy.ps1` · `vdi-home-settings.json` · `secrets.env` · `secrets.d/`). 그래서 이 저장소를 어느
 폴더에 받든 선언을 고칠 일이 없다.
 
-⚠ **다만 저장소 이름은 `claude-config` 로 둔다.** 다른 저장소를 연 세션과 커밋 게이트는 곁에 선
-설정 저장소를 이 이름으로 찾는다 — 이름이 다르면 설치는 서지만, 다른 저장소에서는 이 저장소를 못
-찾고 홈 씨앗으로 돈다.
+저장소 이름도 고를 수 있다 — 다른 저장소를 연 세션과 커밋 게이트는 곁에 선 폴더 가운데 `deploy.ps1` 과 `memory/` 를
+함께 든 것을 설정 저장소로 찾는다. 이름 `claude-config` 는 먼저 보는 자리일 뿐이다.
