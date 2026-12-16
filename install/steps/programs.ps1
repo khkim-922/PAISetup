@@ -28,10 +28,10 @@ foreach ($app in $Apps) {
   # 기계 범위 행 — 승격이 이 판에 안 서면 걸지 않는다(사람을 기다리며 서지 않게 · 회차마다 지지 않게 과 같은 문)
   if ($app.Scope -eq 'machine' -and -not $noWinget -and -not (Test-ElevationDoor $app.Name $appAct (Test-Attended) ($appAct -eq 'install'))) { continue }
   if ($appAct -eq 'upgrade' -or $appAct -eq 'upcheck') {
-    # VS Code 설치본은 VS Code 가 떠 있으면 조용한 설치에서 스스로 취소한다 — 걸어도 판이 그대로라 걸지 않고 닫을 것을 말한다.
-    #   대신 닫지 않는다 — 이 설치기를 VS Code 의 터미널에서 돌리는 자리가 있고, 저장 안 한 일이 그 창에 있을 수 있다.
+    # VS Code 설치본은 VS Code 가 떠 있으면 조용한 설치에서 스스로 취소한다 — 걸어도 판이 그대로라 건너뛴다. 경보로 올리지 않는다 —
+    #   VS Code 는 제 손으로 올라가 사람이 할 일이 없다. 닫지도 않는다 — 이 설치기를 VS Code 의 터미널에서 돌리는 자리가 있다.
     if ($app.Need -eq 'vscode' -and (Test-AppUp (Find-VSCode))) {
-      Write-Host "  ! $($app.Name) — 실행 중이라 업데이트하지 않음 $(Format-VerPart $before) · VS Code 창을 모두 닫고 설치를 다시 실행하면 업데이트됩니다" -ForegroundColor Yellow
+      Write-Host "  $($app.Name) — 실행 중이라 업데이트 건너뜀 $(Format-VerPart $before) · VS Code 가 스스로 업데이트합니다"
       continue
     }
     [void](Invoke-RowUpgrade $app.Name $app $route $appAct 'winget' @("지금 $before"))
