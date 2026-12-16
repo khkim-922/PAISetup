@@ -31,7 +31,7 @@ from dataclasses import dataclass
 
 import ep_command
 import iams
-from ep_command import EXIT_SESSION, EXIT_STALE, EXIT_TOOL, NEXT_EP_LOGIN, Stop
+from ep_command import EXIT_SESSION, EXIT_STALE, EXIT_TOOL, Stop, next_ep_login
 
 import approval_made             # 이 PC 의 임시저장 기록 — 같은 열쇠의 save 를 두 번 안 하고, 이 스킬이 세운 것만 지운다
 import approval_table as table   # 표(CHANGES · STARTS · GRADES · BOXES) — 입구를 싣지 않는다
@@ -648,7 +648,7 @@ def left_behind(exc: BaseException, undone: dict) -> Stop:
         return Stop(exc.code, exc.kind, f"{exc} — {undone['cleanup']}.", stepped=exc.stepped)
     ended = isinstance(exc, (iams.SessionExpired, iams.SessionMissing))
     code, kind = (EXIT_SESSION, "session") if ended else (EXIT_TOOL, "tool")
-    tail = NEXT_EP_LOGIN if ended else "다음: 같은 부름을 다시 하지 않는다 — box drafts 로 그 임시저장을 읽어 사람에게 보인다"
+    tail = next_ep_login() if ended else "다음: 같은 부름을 다시 하지 않는다 — box drafts 로 그 임시저장을 읽어 사람에게 보인다"
     return Stop(code, kind, f"{exc} — {undone['cleanup']}. {tail}", stepped=True)
 
 

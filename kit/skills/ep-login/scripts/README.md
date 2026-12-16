@@ -30,8 +30,8 @@
 - **사람에게 주소를 띄우는 문** `person_open.js` — 사내 세션이 사는 포트 Edge 가 떠 있으면 그 Edge 의 새 창에, 없으면 바탕의 `openOrdinary` 로
   평소 Edge 에 연다. 포트 Edge 가 떠 있나는 Edge 줄(`edge_cdp.js` 의 `devtools`)에 묻는다. 다른 스킬의 손(결재 문서 창)이
   `ep_session.open_for_person` 을 거쳐 부른다 — 아무것도 안 누른다
-- **빌려 주는 답** `ordinary_status.js` — 그 답을 한 낱말(`stood` · `tried` · `missing`)로 내는 문. 문서함 손이 PC 의 문서함 에이전트를 부르기 전에
-  `ep_session.ordinary_login` 을 거쳐 묻는다 — 입구를 대신 부르지 않는다
+- **빌려 주는 답** `ordinary_status.js` — 그 답을 한 낱말(`stood` · `tried` · `missing` · `unsure`)로 내는 문. 문서함 손이 PC 의 문서함 에이전트를 부르기 전에
+  `ep_session.ordinary_login` 을 거쳐 묻는다 — 입구를 대신 부르지 않는다. 끊긴 세션의 멈춘 말은 `--record` 로 기록만 묻는다(눈을 안 띄운다)
 - **파이썬에서 부르는 자리** `ep_session.py` · **얇은 명령의 뼈대** `ep_command.py` — 사내 앱 스킬의 앱 손과 얇은 명령이 이 폴더를
   `sys.path` 에 넣고 싣는 두 바탕. 무엇을 드나는 두 파일의 머리말이, 다른 스킬이 싣는 이름은 `handout.py` 가 든다
 - **이 PC 에 남기는 것의 자리** `data_root.py` — 설치기가 심는 데이터 뿌리가 있으면 그 아래 스킬마다의 폴더(`data_home`). 사내 앱 스킬의

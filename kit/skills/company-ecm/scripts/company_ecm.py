@@ -62,7 +62,9 @@ def main(argv: list[str]) -> int:
         print(stop, file=sys.stderr)
         return stop.code
     except SessionGone as exc:
-        print(exc, file=sys.stderr)
+        # 낡은 파일의 거절을 그대로 올린 판은 그 말이 받는 손보다 먼저 지어져, 손이 평소 Edge 에서 떨어진 까닭 줄이 없다 — 앞에 싣는다
+        fell = ep.last_fell()
+        print(f"{fell}\n{exc}" if fell and fell not in str(exc) else exc, file=sys.stderr)
         return ecm.EXIT_SESSION
     except ecm.OrdinaryMissing as exc:   # 지난 판을 지금 판으로 옮긴 read 가 새로 에이전트가 든다 — 받는 손을 다시 띄우지 않고 멈춘다
         print(exc, file=sys.stderr)
@@ -81,7 +83,7 @@ def run_held(ecm, args: argparse.Namespace, file) -> int:
         sys.stderr.write(said.getvalue())
         raise
     if result == ecm.EXIT_SESSION:
-        raise SessionGone(said.getvalue().strip() or f"{SESSION_REFUSED_WORD}. {ecm.ep_command.NEXT_EP_LOGIN}")
+        raise SessionGone(said.getvalue().strip() or f"{SESSION_REFUSED_WORD}. {ecm.ep_command.next_ep_login()}")
     sys.stderr.write(said.getvalue())
     return result
 

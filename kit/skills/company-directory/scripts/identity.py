@@ -440,7 +440,7 @@ def cmd_pull(args) -> int:
     if args.unattended:
         file = ep_session.known_file()
         if file is None:
-            print(f"사내 세션 파일이 없다 — 사람 없이 도는 판은 로그인하지 않는다. {ep_command.NEXT_EP_LOGIN}")
+            print(f"사내 세션 파일이 없다 — 사람 없이 도는 판은 로그인하지 않는다. {ep_command.next_ep_login()}")
             return EXIT_SESSION
         once(file)
     else:
@@ -479,7 +479,7 @@ def main(argv=None) -> int:
         print(stop)
         return stop.code
     except (inbox.SessionExpired, findpeople.SessionExpired) as exc:
-        print(f"{exc}. {ep_command.NEXT_EP_LOGIN}")
+        print(f"{exc}. {ep_command.next_ep_login()}")
         return EXIT_SESSION
     except Stop as stop:
         print(stop.said())

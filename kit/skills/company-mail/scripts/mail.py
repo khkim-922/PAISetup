@@ -189,10 +189,10 @@ HAND_EXIT = {k: int(v) for k, v in re.findall(r"(\w+):\s*(\d+)", EXIT_IN_HAND.se
 HAND_EXITS = {HAND_EXIT["MISSING"]: EXIT_CONFIG, HAND_EXIT["NO_EDGE"]: EXIT_SESSION, HAND_EXIT["STALE"]: EXIT_STALE}
 # 문서함 손(company-ecm 의 mail-attach)의 종료 값 가운데 이 명령이 그대로 내는 것 — 둘 다 사내 앱 명령의 한 표(ep_command)를 쓴다. 그 밖은 오류(1)다
 ECM_HAND_PASSED = (EXIT_CONFIG, EXIT_SESSION, EXIT_STALE)
-# 보내는 손(웹메일 편집 화면)이 멈춘 뒤의 걸음 — 이 명령의 종료 값마다. 화면에서 멈춘 일은 손을 다시 불러도 같은 자리에서 멈춘다
+# 보내는 손(웹메일 편집 화면)이 멈춘 뒤의 걸음 — 이 명령의 종료 값마다(``hand_next``). 화면에서 멈춘 일은 손을 다시 불러도 같은 자리에서
+# 멈춘다. 끊긴 세션의 걸음은 여기 없다 — 바탕이 그 로그온의 평소 로그인 기록으로 그때 짓는다
 HAND_NEXT = {
     EXIT_CONFIG: "다음: 그 메일이 지금 어디 있나를 search · list 로 다시 보고 그 줄 끝의 번호로 다시 부른다",
-    EXIT_SESSION: EP_COMMAND.NEXT_EP_LOGIN,
     EXIT_STALE: "다음: preview-send <unid> 로 지금 판을 다시 보이고 확인받는다",
     EXIT_FAIL: "다음: 이 말을 그대로 사람에게 알리고, 그 일은 사람이 웹메일 화면에서 한다(답장 · 전달이면 그 메일을 열어 [답장] · [전달]을 "
                "누른다). 섰는지는 list --drafts 로 본다 — 같은 명령을 되풀이하지 않는다",
@@ -965,17 +965,17 @@ def show_peeks(box, inbox, rest: list[str], found: dict, args, room: int) -> tup
         for at in range(0, len(rest), inbox.ORG_WORKERS):
             chunk = rest[at:at + inbox.ORG_WORKERS]
             texts = list(pool.map(lambda u: peek_text(box, inbox, found[u]) if u in found else None, chunk))   # 답은 준 차례대로 온다
-            for no, token, text in zip(range(args.start + at, args.start + at + len(chunk)), chunk, texts):
-                lines, whole = peek_block(no, token, found.get(token), text, args.max_chars, None)
+            for no, ref, text in zip(range(args.start + at, args.start + at + len(chunk)), chunk, texts):
+                lines, whole = peek_block(no, ref, found.get(ref), text, args.max_chars, None)
                 if lines_bytes(lines) > room:
                     if shown:
                         stopped = no
                         break
-                    lines, whole = peek_block(no, token, found.get(token), text, args.max_chars, room)   # 쪽의 첫 통은 본문을 줄여서라도 싣는다
+                    lines, whole = peek_block(no, ref, found.get(ref), text, args.max_chars, room)   # 쪽의 첫 통은 본문을 줄여서라도 싣는다
                 for line in lines:
                     print(line)
                 room -= lines_bytes(lines)
-                shown.append((token, found.get(token)))
+                shown.append((ref, found.get(ref)))
                 cut = cut or not whole
             if stopped:
                 break
@@ -1977,7 +1977,12 @@ def draft_hand(args, verb: str, *extra, unid: str = "") -> dict:
     code, unpressed = HAND_EXITS.get(ran.code, EXIT_FAIL), ran.code in HAND_UNPRESSED
     if verb == "show":                               # 창 띄우기는 부르는 쪽이 제 말로 잇는다 — 손의 말 그대로
         raise HandStopped(code, word, hand_said=word, unpressed=unpressed, stepped=False)
-    raise HandStopped(code, f"{word}. {HAND_NEXT[code]}", hand_said=word, unpressed=unpressed, stepped=True)
+    raise HandStopped(code, f"{word}. {hand_next(code)}", hand_said=word, unpressed=unpressed, stepped=True)
+
+
+def hand_next(code: int) -> str:
+    """보내는 손이 멈춘 뒤 이 명령의 종료 값(``code``)의 걸음 — 끊긴 세션은 바탕의 ``next_ep_login``, 그 밖은 ``HAND_NEXT``."""
+    return EP_COMMAND.next_ep_login() if code == EXIT_SESSION else HAND_NEXT[code]
 
 
 class HandStopped(Stop):

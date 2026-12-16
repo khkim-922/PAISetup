@@ -208,7 +208,7 @@ if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(EP_LOGIN_SCRIPTS))   # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
 import ep_command
 import ep_session
-from ep_command import EXIT_ARGS, EXIT_SESSION, EXIT_TOOL, NEXT_EP_LOGIN, OUT_BYTES, Stop, load, size
+from ep_command import EXIT_ARGS, EXIT_SESSION, EXIT_TOOL, OUT_BYTES, Stop, load, next_ep_login, size
 from ep_session import squash  # noqa: E402 — 이름을 견주기 꼴로 누른다
 from data_root import data_home  # noqa: E402
 
@@ -627,7 +627,7 @@ def hand(verb: str, *extra: str) -> dict:
         return ran.answer
     word = ran.said or "짓는 손이 까닭 없이 멈췄다" + (f" — 저장이 섰는지 모른다. {SAVE_UNSURE}" if verb == "save" else "")
     if ran.code == EXIT_SESSION:
-        raise Stop(EXIT_SESSION, "session", f"{word}. {NEXT_EP_LOGIN}")
+        raise Stop(EXIT_SESSION, "session", f"{word}. {next_ep_login()}")
     raise Stop(EXIT_ARGS if ran.code == EXIT_ARGS else EXIT_TOOL, "args" if ran.code == EXIT_ARGS else "tool", word)
 
 

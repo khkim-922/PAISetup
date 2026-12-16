@@ -67,6 +67,9 @@ import urllib.request
 
 HAND = pathlib.Path(__file__).resolve().with_name("edge_session.js")
 HAND_ENV = "EP_SESSION_HAND"
+# 받는 손이 평소 Edge 쿠키로 못 선 까닭 줄의 머리 — 그 손의 줄(``const ORDINARY_FELL``)에서 읽는다(옮겨 적으면 한쪽만 바뀐 날 까닭 줄을 말없이 놓친다).
+# 싣는 때가 아니라 쓸 때 읽는다(``ordinary_fell``) — 손이 없거나 그 줄이 바뀐 판에 이 모듈을 싣는 회사 손이 다 죽지 않게
+FELL_IN_HAND = re.compile(r"^const ORDINARY_FELL = '([^']+)';", re.MULTILINE)
 # 회사 자리 값 — 받는 손(edge_session.js)과 같은 파일을 읽는다. 형제 스킬의 파이썬 손은 아래 이름으로 받는다
 PLACES_FILE = "places.json"
 PLACES = json.loads(pathlib.Path(__file__).resolve().with_name(PLACES_FILE).read_text(encoding="utf-8"))
@@ -101,9 +104,24 @@ class Attached:
     said: str
 
     @property
+    def fell(self) -> str:
+        """손이 평소 Edge 쿠키로 못 선 까닭 한 줄(「평소 Edge 쿠키로 못 섰다 — …」) — 손이 그 줄을 안 냈거나 그 머리를 못 읽었으면 빈 글자."""
+        head = ordinary_fell() if self.said else ""
+        return next((line for line in map(str.strip, reversed(self.said.splitlines())) if line.startswith(head)), "") if head else ""
+
+    @property
     def usable(self) -> bool:
         """손이 쓴 파일(0)이거나, Edge 에 못 붙었지만 남은 파일이 있다(2) — 서버가 받나는 부르는 쪽이 그 파일로 가린다."""
         return self.file is not None and self.code in (OK, NO_EDGE)
+
+
+def ordinary_fell() -> str:
+    """받는 손(``HAND``)의 「평소 Edge 쿠키로 못 섰다」 줄의 머리 — 손이 없거나 그 줄을 못 찾으면 빈 글자."""
+    try:
+        found = FELL_IN_HAND.search(HAND.read_text(encoding="utf-8"))
+    except OSError:
+        return ""
+    return found.group(1) if found else ""
 
 
 def hand_path() -> pathlib.Path:
@@ -624,7 +642,8 @@ def session_first(use, apps: tuple[str, ...] = (), *, expired=(), env: dict | No
                   timeout: float = TIMEOUT_SECONDS, file_first: bool = True):
     """흔한 길에서 손을 안 띄운다 — 있는 세션 파일로 ``use(file)`` 을 먼저 돌리고, 그것이 ``expired`` 를 내거나 파일이 없을
     때만 손을 띄워 새 파일로 한 번 더 돈다(``file_first=False`` 면 늘 손부터 받아 한 번만). 손이 못 서면 ``NoSession``. 손이
-    같은 낡은 파일만 가리키면(Edge 에 못 붙어 안 고쳤다) 둘째 판 없이 첫 판의 ``expired`` 를 올린다. 둘째 판의 ``expired`` 도
+    같은 낡은 파일만 가리키면(Edge 에 못 붙어 안 고쳤다) 둘째 판 없이 첫 판의 ``expired`` 를 올린다 — 손이 평소 Edge 에서 떨어진
+    까닭은 그 예외에 안 실리고 ``last_fell`` 이 든다. 둘째 판의 ``expired`` 도
     그대로 올라간다. 표준 출력은 ``_held`` 가 든다."""
     file = known_file() if file_first else None
     stale = None
@@ -692,8 +711,27 @@ def run_hand(script, args=(), *, env: dict | None = None, timeout: float) -> Ran
     return Ran(done.returncode, answer, str(answer.get("error") or (done.stderr or "").strip()[-SAID_TAIL:]))
 
 
+_fell = ""   # 이 프로세스에서 받는 손이 마지막으로 0 아닌 값으로 끝난 판의 「평소 Edge 쿠키로 못 섰다」 줄(``last_fell``)
+
+
+def last_fell() -> str:
+    """이 프로세스에서 마지막으로 돈 받는 손이 서지 못하고 끝났을 때 낸 「평소 Edge 쿠키로 못 섰다 — <까닭>」 한 줄 — 손을 안 돌렸거나, 0 으로
+    섰거나, 그 줄이 없었으면 빈 글자. 끊긴 세션의 멈춘 말(``ep_command.next_ep_login``)이 싣는다 — 받는 손의 말은 ``session_first`` 가
+    낡은 파일의 거절을 그대로 올릴 때 그 예외에 안 실려, 멈춘 말을 짓는 자리가 여기서 읽는다."""
+    return _fell
+
+
 def attach(apps: tuple[str, ...] = (), *, env: dict | None = None, timeout: float = TIMEOUT_SECONDS) -> Attached:
-    """받는 손을 말없이 돌린다 — ``apps`` 는 꼭 서야 하는 앱(``"ecm"``), 안 주면 손의 기본(domino)이다."""
+    """받는 손을 말없이 돌린다 — ``apps`` 는 꼭 서야 하는 앱(``"ecm"``), 안 주면 손의 기본(domino)이다. 손이 0 아닌 값으로 끝나면 그 판의
+    「평소 Edge 쿠키로 못 섰다」 줄을 ``last_fell`` 에 남긴다(0 이면 비운다)."""
+    global _fell
+    got = _run_hand(apps, env, timeout)
+    _fell = got.fell if got.code != OK else ""
+    return got
+
+
+def _run_hand(apps: tuple[str, ...], env: dict | None, timeout: float) -> Attached:
+    """받는 손 한 판 — 손 · node 가 없거나 시한을 넘기면 돌리지 않은 ``TOOL`` 과 그 까닭, 아니면 손의 종료 값 · 끝 줄의 파일 · 말."""
     hand = hand_path()
     if not hand.is_file():
         return Attached(TOOL, None, f"받는 손이 없다: {hand} — 스킬 ep-login 이 이 스킬 곁에 깔려야 한다(설치를 다시 돌린다)")
@@ -716,12 +754,15 @@ def attach(apps: tuple[str, ...] = (), *, env: dict | None = None, timeout: floa
 STATUS = pathlib.Path(__file__).resolve().with_name("ordinary_status.js")
 STATUS_ENV = "EP_ORDINARY_STATUS"                  # 그 답의 문을 바꾼다 — 검사가 대역을 둔다
 ORDINARY_STOOD, ORDINARY_TRIED, ORDINARY_MISSING = "stood", "tried", "missing"   # ordinary_status.js 가 내는 낱말 — 원본 ordinary_logon.js 의 ORDINARY 의 거울(함께 고친다)
-ORDINARY_UNSURE = "unsure"                         # 평소 Edge 를 못 읽고 로그온 열쇠도 없다 — 가릴 수 없다. 부르는 쪽은 「해 봤다」처럼 잇는다
+ORDINARY_UNSURE = "unsure"                         # 가릴 수 없다(평소 Edge 를 못 읽고 로그온 열쇠도 없다 · 기록만 물었는데 기록이 없다). 부르는 쪽은 「해 봤다」처럼 잇는다
 ORDINARY_UNKNOWN = "unknown"                       # 그 문이 답을 못 냈다(node 없음 · 시한 · 낯선 낱말) — 부르는 쪽은 「해 봤다」처럼 잇는다
 EYE_START_S, EYE_LOOK_S = PLACES["eye_start_s"], PLACES["eye_look_s"]   # 평소 Edge 를 보는 눈의 두 시한(ordinary_logon.js 가 같은 값을 쓴다) — 뜨기 · 보기 하나
 # 그 문의 시한 — 뜨기 셋(node · 로그온 열쇠를 묻는 PowerShell · 눈)을 다 덮어 느리게 뜬 멀쩡한 눈을 먼저 끊지 않고, 뜬 뒤의 물음들(열쇠의
 # 물음 하나 · 한 번 읽기의 보기 몇 번)에는 보기 시한 다섯 몫을 준다. 뜬 뒤가 그보다 길면 눈이 보다 멈춘 것이라 「못 가렸다」가 맞다
 STATUS_TIMEOUT_SECONDS = 3 * EYE_START_S + 5 * EYE_LOOK_S
+RECORD_FLAG = "--record"                           # 그 문에 주면 기록만 읽고 눈을 안 띄운다
+# 기록만 묻는 판의 시한 — node 와 로그온 열쇠를 묻는 PowerShell 한 번(그 손의 시한은 뜨기와 물음 하나)을 덮는다
+RECORD_TIMEOUT_SECONDS = 2 * EYE_START_S + 2 * EYE_LOOK_S
 
 
 # ── 사람에게 주소 하나 띄우기 — 빌려 주는 손 ────────────────────────────────────
@@ -755,13 +796,16 @@ def open_for_person(url: str, *, ordinary: bool = False, env: dict | None = None
     return where
 
 
-def ordinary_login(*, env: dict | None = None, timeout: float = STATUS_TIMEOUT_SECONDS) -> str:
+def ordinary_login(*, record_only: bool = False, env: dict | None = None, timeout: float | None = None) -> str:
     """이 윈도 로그온에 평소 EP 로그인이 한 번 섰나 — 아무것도 안 열고 안 쓴다(입구의 「섰다」 기록을 먼저 읽고, 기록이 없을 때만 눈으로
     평소 Edge 를 본다). 내는 것: ``ORDINARY_STOOD`` · ``ORDINARY_TRIED``(해 봤는데 섰는지 모른다) · ``ORDINARY_MISSING``(없다 — 입구를 ecm
-    으로 부른다) · ``ORDINARY_UNSURE``(못 읽고 로그온 열쇠도 없다) · ``ORDINARY_UNKNOWN``(못 가렸다). 문서함 손이 PC 의 문서함 에이전트를 부르기 전에 묻는다 — 입구를 대신 부르지 않는다."""
+    으로 부른다) · ``ORDINARY_UNSURE``(못 읽고 로그온 열쇠도 없다) · ``ORDINARY_UNKNOWN``(못 가렸다). 문서함 손이 PC 의 문서함 에이전트를 부르기 전에 묻는다 — 입구를 대신 부르지 않는다.
+    ``record_only`` 면 기록만 읽고 눈을 안 띄운다(몇 초) — 기록이 없으면 ``ORDINARY_UNSURE``. 끊긴 세션의 멈춘 말이 이 꼴로 묻는다 — 눈의
+    시한(뜨기만 수십 초)을 멈춘 말마다 치르지 않게. ``timeout`` 을 안 주면 꼴마다의 시한이다."""
     script = pathlib.Path(os.environ.get(STATUS_ENV, "").strip() or STATUS)
     try:
-        done = _node(script, (), env, timeout)
+        done = _node(script, (RECORD_FLAG,) if record_only else (), env,
+                     timeout if timeout is not None else RECORD_TIMEOUT_SECONDS if record_only else STATUS_TIMEOUT_SECONDS)
     except (NoNode, TimedOut, OSError):
         return ORDINARY_UNKNOWN
     word = _out_lines(done)[-1:] or [""]
