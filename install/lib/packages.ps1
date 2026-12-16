@@ -846,14 +846,14 @@ function Invoke-CliUpdater($C, [string]$Before, [string]$VerArg) {
 # ⚠ **앞 판을 못 읽었으면 「올렸다」로 안 찍는다** — 빈 글자와 읽힌 판은 늘 다르므로 그 비교가 참이 되어, 올린 적 없는 자리에
 #   ` -> 3.14.7` 이 선다( 처럼 앞 판이 삼켜진 회차). 둘 다 읽혔을 때만 견주고, 한쪽이라도 비면 「최신」에 읽힌 판을 대거나
 #   못 읽음을 말한다(`Format-VerPart`).
-# `$Act` 는 판정 표가 낸 할 일이다(`Get-InstallAction`). `upgrade` 는 올릴 판이 있다고 잰 판이라, 두 판이 다 읽혔는데 같으면 「최신」이
-#   아니라 못 올린 것이다 — 설치본이 물러나도(떠 있는 앱 · 취소된 조용한 설치) winget 은 종료 값으로 그것을 안 가른다. `upcheck` · 빈
-#   글자는 올릴 것이 있는지 모르는 채 물은 판이라 같은 판이 곧 최신이다.
+# `$Act` 는 판정 표가 낸 할 일이다(`Get-InstallAction`). `upgrade` 는 올릴 판이 있다고 잰 판이라, 두 판이 다 읽혔는데 같으면 「최신」이라
+#   쓰지 않고 바뀌지 않았다고만 쓴다 — 설치본이 물러났을 수도(떠 있는 앱 · 취소된 조용한 설치), winget 목록의 판이 설치본과 어긋나 늘
+#   올릴 것으로 뜨는 것일 수도 있어 경보로 올리지 않는다. `upcheck` · 빈 글자는 올릴 것이 있는지 모르는 채 물은 판이라 같은 판이 곧 최신이다.
 function Write-UpgradeResult([string]$Name, [string]$before, [string]$after, [string]$Act = '') {
   if ($after -and $before -and $after -ne $before) {
     Write-Host "  $Name — 업데이트 완료 ($before → $after)" -ForegroundColor Green
   } elseif ($Act -eq 'upgrade' -and $after -and $before) {
-    Write-Host "  ! $Name — 새 버전이 있어 업데이트했지만 버전이 그대로 $(Format-VerPart $before) · 설치 프로그램의 출력은 세부 기록에 있음" -ForegroundColor Yellow
+    Write-Host "  $Name — 버전 그대로 $(Format-VerPart $before) · 새 버전으로 바뀌지 않음 (설치 프로그램의 출력은 세부 기록에 있음)"
   } else {
     $shown = if ($after) { $after } else { $before }
     Write-Host "  $Name — 최신 버전 $(Format-VerPart $shown)"
