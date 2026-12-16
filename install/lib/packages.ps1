@@ -148,12 +148,18 @@ function Restore-Winget {
 #   · Id 가 통째로 — 앞뒤가 Id 글자(영숫자·점)가 아니다. `Git.Git` 이 `Git.GitLFS` 에 안 걸린다
 #   · 잘린 Id — 표가 `Microsoft.VisualStud…` 처럼 줄였으면 그 앞토막이 우리 Id 의 머리다
 #   · 이름 칸 — 줄 첫머리에 이름이 서고 **칸 간격(빈칸 둘 이상)이나 줄임표가 뒤따른다.** 그래서
-#     `Git` 은 `GitHub CLI` 에, `Python` 은 `Python Launcher` 에 안 걸린다
+#     `Git` 은 `GitHub CLI` 에, `Python` 은 `Python Launcher` 에 안 걸린다. 이름 뒤 칸에 잘리지 않은 남의 Id 가 서 있으면 그 줄은
+#     같은 이름의 다른 꾸러미다 — `Node.js` 는 `OpenJS.NodeJS` 줄에 안 걸린다. 걸면 깔린 적 없는 우리 Id 를 올리려다 winget 이
+#     「깔린 꾸러미 없음」으로 진다
 function Test-UpgradeRow([string]$Text, [hashtable]$App) {
   $id   = [regex]::Escape($App.Id)
   $name = [regex]::Escape($App.Name)
   if ($Text -match "(?<![\w.])$id(?![\w.])") { return $true }
-  if ($Text -match "(?m)^\s*$name(\s{2,}|…|\s*$)") { return $true }
+  foreach ($m in [regex]::Matches($Text, "(?m)^\s*$name(?:\s{2,}(\S*)|…|\s*$)")) {
+    $next = $m.Groups[1].Value
+    if ($next -and $next.Contains('.') -and -not $next.EndsWith('…') -and $next -ne $App.Id) { continue }
+    return $true
+  }
   foreach ($m in [regex]::Matches($Text, '(?<![\w.])([\w.\-+]{8,})…')) {
     if ($App.Id.StartsWith($m.Groups[1].Value, [StringComparison]::OrdinalIgnoreCase)) { return $true }
   }
@@ -840,9 +846,14 @@ function Invoke-CliUpdater($C, [string]$Before, [string]$VerArg) {
 # ⚠ **앞 판을 못 읽었으면 「올렸다」로 안 찍는다** — 빈 글자와 읽힌 판은 늘 다르므로 그 비교가 참이 되어, 올린 적 없는 자리에
 #   ` -> 3.14.7` 이 선다( 처럼 앞 판이 삼켜진 회차). 둘 다 읽혔을 때만 견주고, 한쪽이라도 비면 「최신」에 읽힌 판을 대거나
 #   못 읽음을 말한다(`Format-VerPart`).
-function Write-UpgradeResult([string]$Name, [string]$before, [string]$after) {
+# `$Act` 는 판정 표가 낸 할 일이다(`Get-InstallAction`). `upgrade` 는 올릴 판이 있다고 잰 판이라, 두 판이 다 읽혔는데 같으면 「최신」이
+#   아니라 못 올린 것이다 — 설치본이 물러나도(떠 있는 앱 · 취소된 조용한 설치) winget 은 종료 값으로 그것을 안 가른다. `upcheck` · 빈
+#   글자는 올릴 것이 있는지 모르는 채 물은 판이라 같은 판이 곧 최신이다.
+function Write-UpgradeResult([string]$Name, [string]$before, [string]$after, [string]$Act = '') {
   if ($after -and $before -and $after -ne $before) {
     Write-Host "  $Name — 업데이트 완료 ($before → $after)" -ForegroundColor Green
+  } elseif ($Act -eq 'upgrade' -and $after -and $before) {
+    Write-Host "  ! $Name — 새 버전이 있어 업데이트했지만 버전이 그대로 $(Format-VerPart $before) · 설치 프로그램의 출력은 세부 기록에 있음" -ForegroundColor Yellow
   } else {
     $shown = if ($after) { $after } else { $before }
     Write-Host "  $Name — 최신 버전 $(Format-VerPart $shown)"
@@ -1044,7 +1055,7 @@ function Install-DesktopApp($A) {
     elseif ($deskAct -eq 'latest') { Write-Host "  최신 버전 $(Format-VerPart $m.Ver)"; Write-WingetAhead $A.Label $route }
     elseif ($deskAct -eq 'upgrade' -or $deskAct -eq 'upcheck') {
       [void](Invoke-RowUpgrade $A.Label $A $route $deskAct $A.Source)
-      Write-UpgradeResult $A.Label $m.Ver (Measure-DesktopApp $A).Ver
+      Write-UpgradeResult $A.Label $m.Ver (Measure-DesktopApp $A).Ver $deskAct
     }
     $script:InstalledAppRows[$A.Label] = $A
     return
@@ -1900,7 +1911,7 @@ function Install-WingetCli($C) {
     }
     Update-RuntimePath
     if ($vendorDid -and $route.Way.Unzip) { Write-ShadowedCopy $C }
-    Write-UpgradeResult $C.Label $b (Get-Ver $C.Cmd $arg)
+    Write-UpgradeResult $C.Label $b (Get-Ver $C.Cmd $arg) $cliAct
     return
   }
   if ($cliAct -ne 'install') { return }
