@@ -158,7 +158,7 @@ VS Code 확장 묶음과 씨앗의 파이썬 패키지는 뒤에서 깔고, 그 
   — 설치가 도는 동안에는 안 묻고 끝난 화면이 선 뒤에 묻는다(그 전에 창을 닫으면 다음 실행이 다시 묻는다). 「예」면 이 창이
   받은 인자(`-DevTools` · `-PersonalFor` 등)를 새 `Setup.exe` 에 그대로 넘긴다
 
-- 칸의 짜임은 사내 · 사외가 같다 — 그 자리에서 안 쓰는 칸은 제자리에서 잠기고 짧은 까닭이 붙는다(사외의 API 키 · 사내의 Copilot).
+- 칸의 짜임은 사내 · 사외가 같다 — 그 자리에서 안 쓰는 칸은 제자리에서 잠기고 짧은 까닭이 붙는다(사외의 API 키).
   자리는 머리의 배지 하나가 말하고, 주소는 창 어디에도 안 뜬다
 - 아래 단추 줄은 윈도 관례대로 오른쪽에 「설치 시작」(Enter) · 「닫기」(Esc), 왼쪽 끝에 「설치기록」과 「걷어내기」([UNINSTALL](UNINSTALL.md#걷어내기))가 선다. 「네트워크 환경을 판단하지 못해 설치할 수 없습니다」 같은 알림은
   그 사이의 상태 칸(두 줄 · 넘치는 글은 줄임표, 전문은 그 위에 마우스를 올리면 뜬다)에 서고, 알림이 서고 걷혀도 창 크기는 안 바뀐다
@@ -171,8 +171,7 @@ VS Code 확장 묶음과 씨앗의 파이썬 패키지는 뒤에서 깔고, 그 
 - 켠 것만 깔리고, 끈 것은 어디에도 안 깔린다
 - 도구마다 드는 것이 다르다 — Copilot 은 확장 없이 데스크탑 앱과 CLI 를 든다
 - Copilot 은 아직 시범 운영이라 꺼진 채로 뜬다
-- Copilot 칸은 사내에서 「사내 지원 전」 배지를 단 채 잠긴다 — 회사가 아직 지원하지 않아 사내에서는 안 깔고, 고른 기록은 그대로 둔다
-- 사외에서 고른 Copilot 은 사내 설치가 받지도 올리지도 않는다. 깔린 것은 안 걷고 고른 기록도 두어, 사외로 나가면 그대로 선다
+- Copilot 은 사내 · 사외 어디서나 깔린다. 로그인은 설치가 대신하지 않고 사람이 Copilot 안에서 한다(사내는 회사가 준 Microsoft 계정)
 - 구글 쪽은 안티그래비티 하나다 — Gemini CLI 는 안 깐다
 
 ### VS Code 와 확장
@@ -194,9 +193,7 @@ VS Code 는 Microsoft 의 공식 「최신」 주소에서 받는다 — winget 
 「자세히 설정」 안의 「규범 · 룰 · 스킬을 받을 모델」이 이 칸이다. 규범 · 룰 · 스킬을 모델(Claude · Codex · agy · Copilot)마다 골라 받고,
 처음에는 Claude 만 켜진 채로 뜬다 — 지난번에 고른 것이 있으면 그대로 뜬다.
 
-- 제품 칸에서 고른 도구의 칸만 켤 수 있다. 사내에서는 Copilot 칸이 제품 칸처럼 잠기고 고른 기록은 그대로 남는다. 사내 설치는 Copilot 을
-  깔거나 올리지 않고, Copilot 의 훅 · 브라우저 MCP · 스킬 설명 한도 · 칸 없이 깐 스킬 · 자동 승인도 심지도 걷지도 않는다. 다만 사외에서
-  이 칸을 켜 `~/.copilot` 에 놓인 규범 · 룰 · 제작자 스킬은 다른 도구처럼 설치 묶음의 판으로 맞춰 둔다
+- 제품 칸에서 고른 도구의 칸만 켤 수 있다
 - 칸 바로 아래 한 줄이 무엇이 깔리나를 말하고 「연결」의 「내 저장소 다운로드」를 따라 바뀐다 — 비었으면 「설정 저장소를 넣지 않았으니,
   고른 모델에 제작자의 규범 · 룰 · 스킬이 깔립니다」, 주소를 넣으면 「설정 저장소를 넣었으니, 고른 모델에 내 규범 · 룰 · 스킬(<이름>)이
   깔립니다」. 내 것은 그 저장소가 갈 곳 표를 들 때만 가고, 없는 것은 제작자의 것이 간다. 줄 끝의 「?」는 이 글을 연다
@@ -367,7 +364,7 @@ Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 �
 | 앱 | 깔리는 자리 |
 |---|---|
 | Claude · Codex · Antigravity | 사외에서만 깔린다 — 게이트웨이에 못 붙어 사내에서는 쓸모가 없다 |
-| GitHub Copilot | 사외에서만 깔린다 — 회사 지원 전이라 사내에서는 제품 칸이 「사내 지원 전」 배지를 단 채 잠긴다. 제 계정으로 로그인해 쓴다 |
+| GitHub Copilot | 사내 · 사외 다 깔린다 — 게이트웨이를 안 타고 제 계정으로 GitHub 에 붙는다. 로그인은 사람이 한다 |
 | Gemini | 안 깐다 — 필요하면 <https://gemini.google.com/app> 에서 손으로 받는다 |
 
 - 이미 깔렸는지는 시작 메뉴 → 윈도우 설치 목록 → winget 목록 차례로 잰다. 깔린 앱 위에는 다시 깔지 않고 더 새 판이 있을 때만
@@ -589,8 +586,7 @@ Codex 를 고르면 자리와 관계없이 우리 훅 셋이 `~/.codex/config.to
 
 ## Copilot 훅과 스킬 설명 한도
 
-제품 칸에서 GitHub Copilot 을 고르면 우리 훅 셋이 Copilot 설정에 서고, 우리 스킬 설명이 다 실리게 그 한도를 넓힌다. 사내에서는
-Copilot 을 안 내놓아 이 둘도 심지도 걷지도 않는다.
+제품 칸에서 GitHub Copilot 을 고르면 우리 훅 셋이 Copilot 설정에 서고, 우리 스킬 설명이 다 실리게 그 한도를 넓힌다.
 
 | 자리 | 무엇 |
 |---|---|
@@ -620,7 +616,7 @@ Claude · Codex · 구글 Antigravity · GitHub Copilot 가운데 하나라도 �
 - 자바스크립트로 그리는 화면까지 읽는다. 브라우저 도구가 없는 자리에서 쓴다
 - playwright 를 npm 전역에 깔고, 브라우저(크로미움)는 처음 한 번 구글 공식 스냅샷에서 받는다(수백 MB · 이미 있으면 안 받는다)
 - 고른 도구마다 MCP 서버 `playwright` 로 달고, 안 고른 도구에서는 설치가 단 것만 걷는다. Copilot 은 `~/.copilot/mcp-config.json` 에 달고,
-  사람이 Copilot 설정에서 그 서버를 꺼 두었으면 꺼진 채 둔다. 사내에서는 Copilot 에 달지도 걷지도 않는다
+  사람이 Copilot 설정에서 그 서버를 꺼 두었으면 꺼진 채 둔다
 - 사외 PC 에 Claude 데스크톱 앱이 깔려 있으면 Claude 에는 안 달고, 설치가 단 것이 있으면 걷는다 — 그 앱이 제 브라우저를 들고, 단
   서버는 대화마다 도구 목록만큼 토큰을 쓴다. 같은 등록을 읽는 Claude CLI · VS Code 에서도 함께 빠진다
 - 창을 띄운 채 돈다 — 모델이 하는 일을 보며 로그인 · 확인 창처럼 사람 손이 드는 자리에서 거든다
@@ -668,7 +664,7 @@ Claude 를 고르면 예전 설치가 Anthropic 공식 마켓플레이스(GitHub
 |---|---|---|
 | agy CLI | `~/.gemini/antigravity-cli/settings.json` 의 `toolPermission` 을 `always-proceed` 로 둔다 | 자리와 상관없이 |
 | agy 데스크탑 앱 | `~/.gemini/config/config.json` 의 `userSettings` 에 Turbo 세 칸을 둔다 | 자리와 상관없이 |
-| Copilot CLI | `~/.copilot/settings.json` 의 `defaultPermissionMode` 를 `allow-all` 로 둔다 | 사외에서만 — 사내는 심지도 걷지도 않는다 |
+| Copilot CLI | `~/.copilot/settings.json` 의 `defaultPermissionMode` 를 `allow-all` 로 둔다 | 자리와 상관없이 |
 | Codex CLI | `~/.codex/config.toml` 맨 위에 `approvals_reviewer = "auto_review"`(「Approve for me」)를 둔다 | 사외에서만 |
 
 - agy 앱의 세 칸은 `autoExecutionPolicy` · `enableTerminalSandbox` · `nonWorkspaceFileAccessPolicy` 다. 앱의 값은 CLI 에 안 먹어
@@ -770,7 +766,7 @@ Copilot 을 빼고 Codex 에게만 맡긴다. `claude-lane` 하나는 받는 쪽
 | 스킬 | Claude 홈 `~/.claude/skills/` | Codex 홈 `~/.agents/skills/` | agy 홈 `~/.gemini/config/skills/` | Copilot 홈 `~/.copilot/skills/` |
 |---|---|---|---|---|
 | `inhouse-app` · `agent-envelope` · `report-plan` · `deck-build` | Claude 를 고르면 | Codex 를 고르면 | 안티그래비티를 고르면 | Copilot 을 고르면 |
-| 사내 앱 묶음(`company-*` · `ep-login` · 메일 비서 `daily-brief` · `mailbox-work` · `mailbox-scan` · `mailbox-tidy`)과 `drm-office-read` | 사내에서 Claude 를 고르면 | 사내에서 Codex 를 고르면 | 사내에서 안티그래비티를 고르면 | — (사내에서는 Copilot 을 안 내놓는다) |
+| 사내 앱 묶음(`company-*` · `ep-login` · 메일 비서 `daily-brief` · `mailbox-work` · `mailbox-scan` · `mailbox-tidy`)과 `drm-office-read` | 사내에서 Claude 를 고르면 | 사내에서 Codex 를 고르면 | 사내에서 안티그래비티를 고르면 | 사내에서 Copilot 을 고르면 |
 | `agy-background` | Claude 와 안티그래비티를 같이 고르면 | Codex 와 안티그래비티를 같이 고르면 | — | Copilot 과 안티그래비티를 같이 고르면 |
 | `codex-copilot-background` | Claude 와 Codex 를 같이 고르면 | — | 안티그래비티와 Codex 를 같이 고르면 | Copilot 과 Codex 를 같이 고르면 |
 | `claude-background` | — | Claude 와 Codex 를 같이 고르면 | Claude 와 안티그래비티를 같이 고르면 | Claude 와 Copilot 을 같이 고르면 |
@@ -780,7 +776,6 @@ Copilot 을 빼고 Codex 에게만 맡긴다. `claude-lane` 하나는 받는 쪽
   에이전트가 없어 쓸 데가 없다. 사외로 돈 설치는 앞서 사내에서 깐 것을 아래 백업 자리로 걷는다. 그 이름은 설치 묶음의 갈 곳 표
   (`tool-homes.conf`)의 `inside` 줄이 든다
 - Codex 에게 맡기는 줄과 Codex 가 맡기는 줄은 사내에서는 Codex 회사 설정이 서는 자리에서만 선다
-- 사내 설치는 Copilot 홈에 칸 없이 깐 스킬과 그 기록을 그대로 둔다 — 깔지도 걷지도 않고, 사외로 나가면 다시 맞춘다
 - 설치는 메일함 스캔 예약을 걸지도 거두지도 않는다 — 사람이 대화에서 켜고 끈다. 업데이트할 때마다 설치가 이번 판이 깐 홈 하나(Claude ·
   Codex · 안티그래비티 · Copilot 차례의 첫째)에서, 보고 시각을 걸어 둔 PC 의 일일 보고 시계를 그 홈의 스킬로 다시 겨눈다. 시계는 보고
   시각마다와 로그온할 때만 깬다 — 되풀이해 깨는 시계는 그렇게 다시 걸린다. 보고 시각 · 켜고 끈 상태는 그대로이고(시각 하나의 옛 꼴 시각표는
@@ -847,7 +842,7 @@ Copilot 을 빼고 Codex 에게만 맡긴다. `claude-lane` 하나는 받는 쪽
 
 ### agy 맡기기
 
-Claude · Codex · Copilot 가운데 하나와 안티그래비티를 같이 고르면 agy 에게 일을 맡기는 데 드는 셋이 선다(Copilot 은 사외에서만).
+Claude · Codex · Copilot 가운데 하나와 안티그래비티를 같이 고르면 agy 에게 일을 맡기는 데 드는 셋이 선다.
 
 맡기는 길은 스킬 `agy-background` 하나다 — agy 를 뒤에서 띄워 대화를 안 막고, 끝나면 맡긴 쪽이 결과를 거둔다.
 
@@ -880,13 +875,13 @@ Claude 와 Codex 를 같이 고르면 Claude 가 Codex 에게 일을 뒤에서 �
 | 스킬 `codex-copilot-background` | `~/.claude/skills/`, 안티그래비티를 같이 골랐으면 `~/.gemini/config/skills/`, Copilot 을 같이 골랐으면 `~/.copilot/skills/` 에도 깐다 |
 | Python | 그 스킬이 돌아서(Claude 는 `pythonw` 로 뒤에서, agy 는 `python` 으로 앞에서) 개발 도구를 빼도 깐다 |
 | 자리 값 | 사용자 환경변수 `CC_BG_AGENTS` · `CC_BG_CODEX_WEB_SEARCH` 에 심고, 스킬의 래퍼가 읽는다 |
-| Copilot CLI | 제품 칸에서 Copilot 을 고르면 사외에서 깔리고(사내는 회사 지원 전이라 안 깐다), Codex 한도가 찼을 때 받는 쪽도 사외다 |
+| Copilot CLI | 제품 칸에서 Copilot 을 고르면 사내 · 사외 다 깔린다. Codex 한도가 찼을 때 받는 쪽은 사외에서만이다 |
 
 - 받는 쪽의 권한은 맡길 때 일에 맞춰 고른다 — `--write` 없이 맡기면 읽기만 하고, 고치거나 적어 봐야 할 일(`--write`)은 맡긴 쪽이
   세운 격리 작업 폴더와 소유권 안에서 고치고 검사 · 커밋 · 리뷰까지 닫는다(Copilot 도 셸을 열되 `git push` 는 막는다)
 - 사외는 Codex 가 ChatGPT 로그인으로 실시간 웹 검색을 하고, Codex 한도가 차면 Copilot 이 받는다
 - 사내는 Codex 가 회사 설정 틀대로 로컬 프록시를 거쳐 게이트웨이로 가고, 웹 검색도 그 프록시가 게이트웨이로 잇는다. Copilot 으로는
-  넘기지 않는다 — 사내에서는 Copilot 을 안 받는다
+  넘기지 않는다 — 사내 Copilot 은 사람이 마지막에 고른 계정(회사 · 개인)으로 돌아, 사람 없이 띄우면 어느 계정의 한도로 나갈지 모른다
 - 두 자리 다 Codex 를 관리자 승인이 안 드는 윈도 샌드박스로 띄운다. 자리별 값은 `install.ps1` 의 `$CcBgVarsBySite` 가 든다
 - Codex 의 모델 둘 — 깊은 판단의 `CC_BG_CODEX_MODEL_DELEGATE` 와 심부름의 `CC_BG_CODEX_MODEL` — 은 맡기기 모델 표가 그 자리에 이름을
   줄 때만 심는다. 둘 다 없으면 Codex 설정의 모델(대화형 기본값)로 뜬다
@@ -898,7 +893,8 @@ Claude 와 Codex 를 같이 고르면 Claude 가 Codex 에게 일을 뒤에서 �
   두고 넘치면 가장 덜 쓴 것을 끊는데, VDI 는 로그온마다 새 토큰을 내므로 범위를 갈라 VDI 토큰이 영속 PC 의 토큰을 안 밀어내게
   한다(`read:user` 는 프로필 읽기라 어느 도구도 안 쓴다). 이미 로그인이 선 PC 도 그 토큰이 이 범위를 다
   들었나 재서, 모자라면(범위를 가르기 전의 로그인 · 손으로 친 로그인) 이 PC 의 범위로 로그인 창을 다시 연다
-- 사내 Codex 는 회사 키로 서서 로그인이 없다. 사내에서는 Copilot CLI 를 안 깐다(회사 지원 전)
+- 사내 Codex 는 회사 키로 서서 로그인이 없다. 사내 Copilot 은 사람이 Copilot 안에서 회사가 준 Microsoft 계정으로 로그인하고, 설치는
+  사내에서 Copilot 몫으로 gh 로그인을 재지 않는다
 
 ### Claude 맡기기
 
