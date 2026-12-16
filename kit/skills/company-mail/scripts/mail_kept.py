@@ -33,8 +33,8 @@ from data_root import data_home
 import inbox
 
 DEFAULT_COMPANY = "poscochem(02)"   # 주소록의 회사 값 — 조직도 고름 상자의 값(메일함마다 다르다)
-ORG_EDITION = "2026-12"       # 조직도 판 — 다시 받으라는 신호. 관리자는 조직 개편 · 인사 뒤 이 글자만 바꿔 릴리스로 내고, 조직도는 각 PC 가
-                              # 서버에서 받는다. 받아 둔 조직도 · 신원 표는 이 값이 같은 동안 다시 안 받는다(PC 마다 판이 바뀐 뒤 처음 쓸 때 한 번 받는다). 그 사이에 새로 받으려면 --fresh
+ORG_EDITION = "2026-12-16"    # 조직도 판(YYYY-MM-DD — 값이 달라지기만 하면 된다) — 다시 받으라는 신호. 관리자는 서버의 조직도가 새로 선 것을 본 뒤 이 글자만 바꿔 릴리스로 내고,
+                              # 조직도는 각 PC 가 서버에서 받는다. 받아 둔 조직도 · 신원 표는 이 값이 같은 동안 다시 안 받는다(PC 마다 판이 바뀐 뒤 처음 쓸 때 한 번 받는다). 그 사이에 새로 받으려면 --fresh
 NO_EXPIRY = float("inf")      # ep_command.kept 의 쓰는 날 — 받아 둔 판의 낡음은 날이 아니라 ORG_EDITION 이 가른다
 ORG_CACHE_DIR = ".company-mail"   # 받아 둔 조직도 · 메일함 주소의 자리 — 홈 아래(임시 폴더는 정리 도구가 지운다)
 DATA_ROOT_DIR = "company-mail"         # 데이터 뿌리(설치기가 심는다 — ep-login 의 data_root) 아래 받아 둔 자리 이름 — 홈 아래 ``ORG_CACHE_DIR`` 의 점 없는 이름
