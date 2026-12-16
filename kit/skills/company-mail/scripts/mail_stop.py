@@ -16,11 +16,11 @@ import ep_command
 SESSION_CUT_FACT = "메일함 세션이 끊겼다"                  # 메일함이 세션을 거절한 판의 사실 — 걸음(ep-login)은 종료 값 3 의 걸음이 붙인다
 SESSION_CUT = SESSION_CUT_FACT + "."
 SESSION_CUT_WHY = SESSION_CUT_FACT + "({why})."            # 같은 사실에 메일함 손이 댄 까닭을 붙인 꼴
-# 제 걸음을 안 댄 멈춤에 붙는 걸음 — 종료 값마다 하나. 멈추는 자리가 제 걸음을 대면(``stepped``) 그 말이 앞선다(``Stop.said``)
+# 제 걸음을 안 댄 멈춤에 붙는 걸음 — 종료 값마다 하나. 멈추는 자리가 제 걸음을 대면(``stepped``) 그 말이 앞선다(``Stop.said``). 끊긴 세션(3)의
+# 걸음은 여기 없다 — 바탕이 그 로그온의 평소 로그인 기록으로 그때 짓는다(``ep_command.next_ep_login``)
 NEXT_WORDS = {
     ep_command.EXIT_TOOL: f"{ep_command.NEXT_TOOL}. 웹메일 화면에서 할 일이면 사람이 웹메일에서 한다",
     ep_command.EXIT_ARGS: "다음: 위 말이 짚은 값을 고쳐 다시 부른다 — 같은 인자로 되풀이하지 않는다(인자의 꼴은 <명령> --help)",
-    ep_command.EXIT_SESSION: ep_command.NEXT_EP_LOGIN,
     ep_command.EXIT_STALE: "다음: 미리 보기(preview-…)를 다시 불러 지금 판을 사람에게 보이고 확인받는다",
 }
 
@@ -40,8 +40,10 @@ class Stop(Exception):
     def said(self) -> str:
         """사람에게 낼 글 — 제 걸음을 안 들었으면 종료 값의 걸음을 붙인다. 0 이 아닌 끝은 늘 다음 걸음을 한 번 든다."""
         text = str(self)
-        step = NEXT_WORDS.get(self.code)
-        return text if self.stepped or not step else f"{text}\n{step}"
+        if self.stepped:
+            return text
+        step = ep_command.next_ep_login() if self.code == ep_command.EXIT_SESSION else NEXT_WORDS.get(self.code)
+        return f"{text}\n{step}" if step else text
 
 
 def from_ep(exc) -> Stop:

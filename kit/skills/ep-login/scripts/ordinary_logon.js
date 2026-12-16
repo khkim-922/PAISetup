@@ -271,14 +271,16 @@ const ORDINARY = {
   STOOD: 'stood',          // 섰다 — 기록이 있거나, 기록이 없는데 평소 Edge 에 EP 포털 탭이 선 것을 지금 봤다
   TRIED: 'tried',          // 이 로그온에 평소 걸음을 해 봤는데 섰는지는 모른다 — 그대로 잇는다(문서가 안 열리면 사람이 평소 Edge 에서 로그인한다)
   MISSING: 'missing',      // 기록이 없고 평소 Edge 에 EP 포털 탭이 없다(읽었는데 없다 · 못 읽었지만 로그온 열쇠가 있다) — 입구를 ecm 으로 부른다
-  UNSURE: 'unsure',        // 기록이 없고 평소 Edge 를 못 읽었고 로그온 열쇠도 없다 — 입구가 물어도 답을 남길 수 없어 「입구부터」가 끝나지 않는다. 잇는다
+  UNSURE: 'unsure',        // 기록이 없고 평소 Edge 를 못 읽었고 로그온 열쇠도 없다 — 입구가 물어도 답을 남길 수 없어 「입구부터」가 끝나지 않는다. 잇는다.
+                           // 눈 없이 기록만 물은 판(withEye 가 false)의 기록 없음도 이것이다 — 보지 않았으니 없다고 못 한다
 };
 
-// 이 로그온에 평소 EP 로그인이 한 번 섰나 — 기록을 먼저 읽고, 기록이 없을 때만 눈으로 평소 Edge 를 본다. 아무것도 안 열고 안 쓴다
-async function ordinaryLogin() {
+// 이 로그온에 평소 EP 로그인이 한 번 섰나 — 기록을 먼저 읽고, 기록이 없을 때만 눈으로 평소 Edge 를 본다(withEye 가 false 면 안 보고 UNSURE). 아무것도 안 열고 안 쓴다
+async function ordinaryLogin({ withEye = true } = {}) {
   const key = logonKey();
   if (key && readStood() === key) return ORDINARY.STOOD;
   if (key && readMark() === key) return ORDINARY.TRIED;
+  if (!withEye) return ORDINARY.UNSURE;
   const eye = edgeEye(eyeSelect());
   try {
     const look = await lookForPortal(eye);

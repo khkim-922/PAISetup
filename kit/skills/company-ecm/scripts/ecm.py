@@ -1765,7 +1765,7 @@ def cmd_session(args, ecm: Ecm) -> int:
 
 def session_words(alive: bool) -> None:
     """세션이 살았나의 말."""
-    print("ECM 세션이 살았다" if alive else f"ECM 세션이 끊겼다. {ep_command.NEXT_EP_LOGIN}")
+    print("ECM 세션이 살았다" if alive else f"ECM 세션이 끊겼다. {ep_command.next_ep_login()}")
 
 
 def cmd_cabinets(args, ecm: Ecm) -> int:
@@ -3264,17 +3264,17 @@ def parser() -> argparse.ArgumentParser:
 
 
 REPORTED = (EcmError, default_app.DefaultAppNeeded, ValueError, OSError, subprocess.TimeoutExpired)   # report 가 종료 값으로 옮기는 것
-STEP_MARK = "다음:"   # 멈춘 말이 제 다음 걸음을 든다는 낱말 — 바탕의 걸음 줄(``ep_command.NEXT_TOOL`` · ``NEXT_EP_LOGIN``)이 이 낱말로 시작한다
+STEP_MARK = "다음:"   # 멈춘 말이 제 다음 걸음을 든다는 낱말 — 바탕의 걸음 줄(``ep_command.NEXT_TOOL`` · ``next_ep_login``)이 이 낱말로 시작한다
 
 
 def exit_of(exc: BaseException) -> tuple[int, str]:
     """명령이 멈춘 까닭 → (종료 값, 표준 오류에 낼 말) — 뜻은 머리말 「무엇을 내나」. 세션이 없거나 끊긴 갈래의 다음 걸음은 바탕의 한 줄
-    (``NEXT_EP_LOGIN``)을, 종료 1 가운데 제 걸음을 안 든 멈춤(``stepped`` 가 아니고 「다음:」 도 없다)에는 도구 고장의 걸음
+    (``next_ep_login``)을, 종료 1 가운데 제 걸음을 안 든 멈춤(``stepped`` 가 아니고 「다음:」 도 없다)에는 도구 고장의 걸음
     (``NEXT_TOOL``)을 붙인다."""
     if isinstance(exc, default_app.DefaultAppNeeded):
         return EXIT_DEFAULT_APP, f"{exc}\n{DEFAULT_APP_NEXT}"
     if isinstance(exc, (SessionMissing, SessionExpired, AgentDown)):
-        return EXIT_SESSION, f"{exc}. {ep_command.NEXT_EP_LOGIN}"
+        return EXIT_SESSION, f"{exc}. {ep_command.next_ep_login()}"
     code = next((code for kinds, code in (((Classified, SecurityUnread), EXIT_CLASSIFIED), ((Stale,), EXIT_STALE), ((ArgsError,), EXIT_ARGS))
                  if isinstance(exc, kinds)), EXIT_FAIL)
     said = str(exc)

@@ -646,13 +646,13 @@ def cabinet_miss_word(text: str, hit: list[Cabinet], every: list[Cabinet]) -> st
 def json_answer(raw: bytes, kind: str, what: str, *, blank=..., errors: str = "replace"):
     """ECM 의 답 바이트를 JSON 값으로 푼다 — ``Content-Type`` 의 문자셋으로(``errors`` — 못 푸는 바이트를 바꾸나 지나) 앞뒤 빈 줄을 떼고
     읽는다. 빈 답은 ``blank`` 를 주면 그 값이고, 안 주면 못 푼 답이다. 못 풀면 그 답(``what``)이 JSON 이 아니라고, 세션이 끊겼을 수 있다고
-    ``EcmError`` 로 진다 — 끊긴 세션의 다음 걸음은 바탕의 한 줄(``NEXT_EP_LOGIN``)이다. 문자셋 읽기는 바탕의 ``ep_session.charset_of`` 다 —
+    ``EcmError`` 로 진다 — 끊긴 세션의 다음 걸음은 바탕의 한 줄(``next_ep_login``)이다. 문자셋 읽기는 바탕의 ``ep_session.charset_of`` 다 —
     모르는 문자셋을 UTF-8 로 넘기는 ``body_text`` 는 안 쓴다(여기서는 못 푼 답이다)."""
     try:
         text = raw.decode(ep_session.charset_of(kind), errors).strip()
         return blank if not text and blank is not ... else json.loads(text)
     except (UnicodeDecodeError, LookupError, json.JSONDecodeError) as exc:
-        raise EcmError(f"{what}이 JSON 이 아니다 — 세션이 끊겼을 수 있다. {ep_command.NEXT_EP_LOGIN}") from exc
+        raise EcmError(f"{what}이 JSON 이 아니다 — 세션이 끊겼을 수 있다. {ep_command.next_ep_login()}") from exc
 
 
 def folder_miss_word(path: tuple[str, ...], found: int, layer: list[Folder]) -> str:

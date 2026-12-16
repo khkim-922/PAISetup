@@ -44,6 +44,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import pathlib
@@ -85,15 +86,26 @@ EXIT_MEANINGS = {
 }
 SAID_JSON = "0 이 아니면 답의 message 가 까닭과 「다음: …」 을 든다"
 STALE = "moved"         # 「보여 드린 뒤 달라졌다」의 끝 낱말 — 한 건을 바꾸는 손(일정 · 회의실)의 답 state. finish(stale=) 가 종료 4 로 옮긴다
-# 끊긴 세션의 다음 걸음 — 스킬 ep-login 의 글을 안 열어도 서게 입구의 명령(이 폴더의 절대 경로)과 그 앞의 알림 · 시한을 함께 댄다.
-# 하위 에이전트 · 사람 없는 실행의 멈춤이 맨 앞이다 — 같은 줄을 받는 그쪽이 앞의 명령부터 치지 않게
-NEXT_EP_LOGIN = ("다음: 하위 에이전트와 사람 없는 실행은 로그인하지 않고 여기서 멈춰 돌려준다. 대화면 사람에게 먼저 알린다 — 평소 Edge 에서 EP 에 "
+# 끊긴 세션의 다음 걸음 둘 — 스킬 ep-login 의 글을 안 열어도 서게 입구의 명령(이 폴더의 절대 경로)과 시한을 함께 댄다. 어느 쪽을 내나는
+# ``next_ep_login`` 이 이 로그온의 평소 로그인 기록으로 가른다. 하위 에이전트 · 사람 없는 실행의 멈춤이 맨 앞이다 — 같은 줄을 받는 그쪽이 뒤의
+# 명령부터 치지 않게
+UNATTENDED_STOP = "다음: 하위 에이전트와 사람 없는 실행은 로그인하지 않고 여기서 멈춰 돌려준다"
+LOGIN_ENTRY = (HERE / "login.sh").as_posix()
+# 평소 로그인 기록이 없는 로그온 — 입구가 로그인 창을 띄워 사람의 사내 화면을 끊을 수 있어 먼저 알린다
+NEXT_EP_LOGIN = (f"{UNATTENDED_STOP}. 대화면 사람에게 먼저 알린다 — 평소 Edge 에서 EP 에 "
                  "로그인해 두셨으면 그 로그인을 빌려 창 없이 선다. 아니면 EP 로그인 창이 "
                  "뜰 수 있고(자동 로그인이 안 되는 VDI 면 평소 Edge 가 작은 창으로 아이디 · 비밀번호를 물을 때 회사 메일 주소와 비밀번호를 넣는다 · "
                  "SSO 가 안 서는 PC 면 평소 Edge 의 EP 탭에서 먼저, 그 창에서 한 번 더 친다), 로그인하면 이미 띄워 두신 사내 메일 · 일정 화면과 EP "
                  "포털이 눌러도 안 되게 끊긴다(EP 포털에서 앱을 새로 못 띄운다 · 「EP 돌려줘」 하시면 돌린다). 그 뒤 Git Bash 에서 "
-                 f'bash "{(HERE / "login.sh").as_posix()}" 로 사내 세션을 세우고(문서함 일이면 끝에 ecm · 로그인을 지켜보느라 1 분 남짓 '
+                 f'bash "{LOGIN_ENTRY}" 로 사내 세션을 세우고(문서함 일이면 끝에 ecm · 로그인을 지켜보느라 1 분 남짓 '
                  "걸리니 셸 시한을 길게 주거나 배경으로 띄운다) 같은 명령을 다시 부른다")
+# 평소 로그인이 선 기록이 있는 로그온 — 입구가 그 로그인을 빌려 창 없이 서니 묻지 않는다. 그 로그인이 그 사이 끊겼으면 사람의 사내 화면도
+# 이미 끊겨 있어, 입구가 띄우는 로그인 창이 더 끊을 것이 없다
+NEXT_EP_LOGIN_STOOD = (f"{UNATTENDED_STOP}. 대화면 사람에게 묻지 않는다 — 이 윈도 로그온에 평소 Edge 의 EP 로그인이 선 기록이 있어 입구가 "
+                       "그 로그인을 빌려 창 없이 선다(아무것도 안 열고 안 끊는다). 바로 Git Bash 에서 "
+                       f'bash "{LOGIN_ENTRY}" 로 사내 세션을 세우고(문서함 일이면 끝에 ecm · 셸 시한을 길게 주거나 배경으로 띄운다) 같은 '
+                       "명령을 다시 부른다. 그 사이 평소 로그인이 끊겼으면 입구가 EP 로그인 창을 띄운다 — 그 창이 뜨면 거기서 로그인하시라고 "
+                       "이른다(자동 로그인이 안 되는 VDI 면 회사 메일 주소와 비밀번호). 입구가 0 이 아닌 값으로 끝나면 그 끝 줄의 「다음」을 따른다")
 # 받는 손이 로그인은 세웠는데 ECM 넘김을 화면 없이 못 따라간 판(종료 ECM_HANDOFF)의 말 — 다시 로그인할 일이 아니다
 ECM_HANDOFF_WORD = "EP 로그인은 섰는데 받는 손이 ECM 넘김을 화면 없이 못 따라갔다 — 다시 로그인할 일은 아니다(스킬 ep-login 이 탭 하나를 잠깐 연다)"
 OUT_BYTES = ep_session.OUT_BYTES                   # 답 하나(JSON)의 크기 — 수가 사는 자리와 까닭은 ep_session
@@ -159,15 +171,32 @@ def add_command(sub, name: str, line: str, more: str, **extra) -> argparse.Argum
 
 
 # ── 명령의 끝 ────────────────────────────────────────────────────────────
+def next_ep_login() -> str:
+    """끊긴 세션의 다음 걸음 — 멈춘 말을 짓는 자리에서 부른다. 이 로그온에 평소 EP 로그인이 선 기록이 있으면(``ep_session.ordinary_login``
+    의 기록만 — 눈을 안 띄운다) 묻지 않고 입구를 부르는 걸음(``NEXT_EP_LOGIN_STOOD``), 기록이 없거나 못 가렸으면 사람에게 먼저 알리는
+    걸음(``NEXT_EP_LOGIN``)이다. 이 프로세스의 받는 손이 평소 Edge 쿠키로 못 섰으면 그 까닭 줄(``ep_session.last_fell``)을 걸음 앞에
+    싣는다 — 다시 나면 그 줄로 까닭을 가른다. 사람 없는 실행도 같은 글을 받는다(맨 앞 줄이 그쪽의 멈춤이다)."""
+    step = NEXT_EP_LOGIN_STOOD if _logon_stood() else NEXT_EP_LOGIN
+    fell = ep_session.last_fell().rstrip(". ")
+    return f"{fell}. {step}" if fell else step
+
+
+@functools.cache
+def _logon_stood() -> bool:
+    """이 로그온에 평소 EP 로그인이 선 기록이 있나 — 프로세스마다 한 번 묻는다(node 와 PowerShell 을 띄운다). 명령 한 판 안에서 멈춘 말을
+    여러 번 지어도(버려지는 오류의 말까지) 그 값을 다시 치르지 않고 같은 글을 낸다."""
+    return ep_session.ordinary_login(record_only=True) == ep_session.ORDINARY_STOOD
+
+
 def no_session(got) -> Stop:
     """받는 손이 못 선 까닭(``ep_session.NoSession`` 의 ``got``)을 종료 값으로 옮긴다 — 남은 파일 없는 2 와 3, ECM 넘김을
     못 따라간 4 는 ep-login(종료 3), 1 과 경로 없는 0 은 도구 고장이다. 도구 고장의 말은 그렇다고 댄다 — 사람이 로그인을 다시 하러 가지 않게. 이 사실의 말은 이 한
     자리이고, 이 멈춤을 제 꼴로 옮기는 손(회사 메일 · 주소록)도 이 말을 받는다."""
     if got.code in (ep_session.NO_EDGE, ep_session.NOT_LOGGED_IN):
         why = "Edge 에 붙지 못했고 앞서 받은 세션도 없다" if got.code == ep_session.NO_EDGE else "Edge 가 사내 로그인 전이다"
-        return Stop(EXIT_SESSION, "session", f"사내 세션이 없다 — {why}. {NEXT_EP_LOGIN}", stepped=True)
+        return Stop(EXIT_SESSION, "session", f"사내 세션이 없다 — {why}. {next_ep_login()}", stepped=True)
     if got.code == ep_session.ECM_HANDOFF:   # ecm 을 준 부름에서만 난다 — 로그인은 섰다
-        return Stop(EXIT_SESSION, "session", f"{ECM_HANDOFF_WORD}. {NEXT_EP_LOGIN}", stepped=True)
+        return Stop(EXIT_SESSION, "session", f"{ECM_HANDOFF_WORD}. {next_ep_login()}", stepped=True)
     if got.code == ep_session.OK:
         return Stop(EXIT_TOOL, "tool", f"세션 손이 0 으로 끝났는데 끝 줄에 세션 파일의 절대 경로가 없다(도구 고장). {NEXT_TOOL}",
                     stepped=True)
@@ -185,7 +214,7 @@ def _failed(app, exc: Exception, app_error: str, args_errors: tuple) -> tuple[di
     if isinstance(exc, ep_session.ServerBusy):          # 앱 손마다 예외 이름이 달라도 한 말 — 서버에 아무것도 안 갔다
         return {"error": "tool", "message": str(exc)}, EXIT_TOOL
     if one_of("SessionExpired", "SessionMissing"):
-        return {"error": "session", "message": f"{exc}. {NEXT_EP_LOGIN}"}, EXIT_SESSION
+        return {"error": "session", "message": f"{exc}. {next_ep_login()}"}, EXIT_SESSION
     if one_of(*args_errors):
         return {"error": "args", "message": str(exc)}, EXIT_ARGS
     if one_of(app_error):
