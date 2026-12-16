@@ -9,8 +9,9 @@ $Products = @(
   @{ Key='codex';       Label='Codex';       Default=$true  }
   @{ Key='antigravity'; Label='구글 Antigravity'; Default=$true  }
   # 기본이 꺼져 있다 — 파일럿이라 켜는 사람만 받는다. 데스크탑 앱과 CLI 에 한 줄씩 들고 확장 표에는 없다.
-  # 사내 지원 전 — 지원되면 any 로
-  @{ Key='copilot';     Label='GitHub Copilot'; Default=$false; When='offsite' }
+  # 자리를 안 가린다 — 게이트웨이를 안 타고 사람이 로그인한 계정(사내는 회사 Entra · 개인 GitHub)으로 GitHub 에 붙는다.
+  #   로그인은 설치가 대신하지 않는다.
+  @{ Key='copilot';     Label='GitHub Copilot'; Default=$false }
 )
 # 걷은 제품 이름 — 지난 설치가 고른 값(로그온 자동 실행이 든 `-Pick`)에 남아 들어온다. 「준비」의 「고른 제품」 칸이 이 이름을
 #   말없이 빼고, 「모르는 제품 이름」 노란 줄은 이 목록 밖의 이름에만 선다.
