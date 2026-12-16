@@ -100,7 +100,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 | Claude 를 뺀다 | 홈 설정의 Claude 훅 등록을 놓는 프로그램이 걷는다 |
 | 안티그래비티를 뺀다 | `~/.gemini/config/hooks.json` 의 우리 항목 셋을 걷는다(꺼 둔 것도). 리뷰 에이전트 `~/.gemini/config/agents/change-review.md` 는 놓는 프로그램이 걷는다 |
 | Codex 를 뺀다 | `~/.codex/config.toml` 의 우리 훅을 걷는다 — 파이썬 3.11 이상이 있을 때만이고, 없으면 노란 줄로 알리고 남긴다 |
-| Copilot 을 뺀다(사외) | `~/.copilot/settings.json` 의 우리 훅 항목을 걷고, 사용자 환경변수 `SKILL_CHAR_BUDGET` 은 설치가 심은 값 그대로일 때만 걷는다 |
+| Copilot 을 뺀다 | `~/.copilot/settings.json` 의 우리 훅 항목을 걷고, 사용자 환경변수 `SKILL_CHAR_BUDGET` 은 설치가 심은 값 그대로일 때만 걷는다 |
 | 그 도구를 뺀다 | 칸을 끈 그 도구 홈에 칸 없이 깐 스킬(기록에 든 이름 — 그 홈의 백업 자리로 옮긴다)과, 자동 승인 값 가운데 설치가 심은 그대로인 것을 걷는다 |
 | 브라우저 MCP 를 단 도구를 뺀다 | 그 도구의 `playwright` 등록 가운데 우리 것만 걷는다 |
 | 제작자 칸을 다 끈다 | 놓는 프로그램이 제가 놓은 규범 · 룰 · 에이전트 · 스킬을 걷는다 |
@@ -264,7 +264,7 @@ Unregister-ScheduledTask -TaskName PGPTProxy-Watchdog -Confirm:$false
 
 ### Copilot 의 훅과 스킬 설명 한도
 
-설치 창에서 Copilot 을 빼고 사외에서 한 번 더 누르면 설치가 우리 훅 항목을 걷고, 한도 값은 설치가 심은 값 그대로일 때만 걷는다.
+설치 창에서 Copilot 을 빼고 한 번 더 누르면 설치가 우리 훅 항목을 걷고, 한도 값은 설치가 심은 값 그대로일 때만 걷는다.
 사내에서 누른 설치는 둘 다 안 건드린다.
 
 - 훅은 `~/.copilot/settings.json`(`COPILOT_HOME` 이 서면 그 안)의 `hooks` 에서 `preToolUse` · `postToolUse` · `userPromptSubmitted` 마다
