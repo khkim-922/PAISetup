@@ -23,7 +23,7 @@
 카드의 「바로 할 일」 · 「대화로 할 일」 칸(맡길 일)은 표시 칸 · 단추로 서고 창 머리 아래에 「바로 맡길 일」 막대가 선다 — 창은 누름만 남기고,
 하는 것은 창 곁의 손이다. 로그인 Edge 에 연 창이면 그 곁에 누름을 바로 거두는 손(곁의 `presses.py`)을 띄운다 — 맡길 일이 없어도 보고가 걸려
 「이메일 보고」 단추가 서는 창이면 띄운다. 창 머리에는 「비서에게 부탁하기」 칸이 선다 — 이 PC 에 VS Code 의
-Claude Code 확장이 있을 때만(곁의 `asks.py` 가 대화를 연다 · 그 칸이 서는 창도 손을 띄운다).
+Claude Code 확장이나 Copilot CLI 가 있을 때만(곁의 `asks.py` 가 대화를 연다 · 그 칸이 서는 창도 손을 띄운다).
 무엇을 지키고 왜 그런가는 `references/DESIGN.md` 가 든다.
 
 종료 값 — 0 지었다 · 1 못 지었다(제목이 없다 · 글을 못 읽었다 · 폴더가 없다 · 못 썼다 — 끝 줄이 다음 걸음을 말한다) · 2 인자가 틀렸다.
@@ -156,7 +156,7 @@ def sheet_main(folder: pathlib.Path, name: str, slot: str, slot_day: dt.date | N
     except cli.Stop as stop:
         cli.say([stop.line])
         return EXIT_FAIL
-    sheet = mail_sheet(text, made, slot or f"{made:%H:%M}", slot_day, sheet_mailbox(folder, name), asks.ready())
+    sheet = mail_sheet(text, made, slot or f"{made:%H:%M}", slot_day, sheet_mailbox(folder, name), asks.opener())
     sys.stdout.buffer.write(json.dumps(sheet, ensure_ascii=False).encode("utf-8"))
     return EXIT_OK
 
@@ -206,7 +206,7 @@ def build_main(args: argparse.Namespace) -> int:
         now = T.wall_now()   # ⚠ 마무리가 남기는 「끝난 일」 기준의 열쇠와 파일 이름이 한 시각에서 나온다 — 어긋나면 다음 보고가 기준을 못 찾는다
         text, warned = finished(text, folder, now)
         rep, ink = parse(text), Ink(mailbox_of(args.mailbox))
-        state, prefs, ready = state_of(folder), P.read(folder), asks.ready()
+        state, prefs, ready = state_of(folder), P.read(folder), asks.opener()
         page, sections, lines = build(rep, ink, now, state, prefs, ready)
         out, kept = write_pair(folder, now, page, text)
     except cli.Stop as stop:

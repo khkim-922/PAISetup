@@ -63,7 +63,7 @@ def mail_text(text: str) -> str:
     return "\n".join(NUMBER_LINK.sub(label, BARE_UNID.sub("", line)) for line in text.split("\n"))
 
 
-def window_page(text: str, made: dt.datetime, mailbox: str | None, ready: bool) -> str:
+def window_page(text: str, made: dt.datetime, mailbox: str | None, ready: str) -> str:
     """같은 보고 글의 보고 창 HTML — 창과 같은 손(`render.build`)이 짓는다. 메뉴 · 빼고 미룬 것은 깎을 것이라 빈 모습으로 짓는다."""
     page, _, _ = build(parse(text), Ink(mailbox), made, state_of(None), P.Prefs(), ready)
     return page
@@ -148,10 +148,10 @@ def skeleton(subject: str, root: Node, main: Node, styles: dict[int, Style]) -> 
 
 
 def mail_sheet(text: str, made: dt.datetime, slot: str, slot_day: dt.date | None = None, mailbox: str | None = None,
-               ready: bool = False) -> dict:
+               ready: str = "") -> dict:
     """보고 글 한 장 → 메일 한 장 {subject, html, text} — 창 짓기(`window_page`) → 나무 → 메일의 줄 끼우기(`add_pieces`) → 꾸밈 매기기(`cascade`)
     → 깎기(`prune`) → 표로 낮추기(`lower`) → 평문 짝(`plain_of`) → 꾸밈 박기(`write`) → 뼈대(`skeleton`). `mailbox` 가 있으면 근거 메일이 웹메일
-    링크로 선다. `ready` 는 창과 같은 값(이 PC 에 VS Code 의 Claude Code 가 있나)이다 — 창과 같은 줄이 선다. 끝의 「… 지음」은 늘 지은
+    링크로 선다. `ready` 는 창과 같은 값(부탁을 여는 앱 — `asks.opener`)이다 — 창과 같은 줄이 선다. 끝의 「… 지음」은 늘 지은
     때(`made`)다 — 저녁 칸의 보고가 자정 뒤에 지어지면 제목은 그 칸의 날, 지음은 다음 날이다."""
     root = parse_html(window_page(mail_text(text), made, mailbox, ready))
     main = root.find("main")

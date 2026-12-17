@@ -125,8 +125,8 @@ CLAUDE_NAMES = ("claude.exe", "claude")  # PATH 에서 찾는 차례 — 네이�
 CLAUDE_TOOLS = "Bash,Read,Glob,Grep"     # 사람 없는 실행에 남기는 기본 도구 — 쓰기 · 고치기 · 웹 · 스킬 · 하위 에이전트 · PowerShell 은 아예 없다.
                                          # 업무 파일은 아래 쓰는 손(열린 명령)으로만 쓴다 — 파일 도구를 주면 그 손의 절 지킴을 건너뛴다
 # 띄울 명령줄 — 이름 차례대로 PATH 에서 찾는다. claude 가 있으면 claude, 없으면 copilot 이다(`launch_base.pick_cli`)
-CLI_CLAUDE, CLI_COPILOT = "claude", "copilot"
-CLI_NAMES = {CLI_CLAUDE: CLAUDE_NAMES, CLI_COPILOT: ("copilot.exe", "copilot")}
+from brief_const import CLI_CLAUDE, CLI_COPILOT, COPILOT_NAMES  # noqa: E402 — 갈래 이름 · Copilot 의 이름(원본은 바탕 — 창 머리의 부탁도 쓴다)
+CLI_NAMES = {CLI_CLAUDE: CLAUDE_NAMES, CLI_COPILOT: COPILOT_NAMES}
 # Copilot 의 셸은 Windows 에서 PowerShell 6 이상(pwsh)이다 — 없으면 셸 도구가 서지 않아 보고가 아무 손도 못 부른다(그 CLI 의 README 「요구 사항」)
 PWSH_NAMES = ("pwsh.exe", "pwsh")
 # Copilot 에 보이는 도구 — 읽기(view · glob · rg)와 셸(Windows 는 powershell 갈래 · 그 밖은 bash 갈래). 쓰기 · 고치기 · 웹 · 하위 에이전트 ·

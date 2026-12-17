@@ -445,16 +445,17 @@ def collect_said(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand") -
 
 # ── 비서에게 부탁하기 ────────────────────────────────────────────────────────
 
-def open_ask(folder: pathlib.Path, words: str, page: str, session: str, tick) -> tuple[str, str]:
-    """부탁 하나를 VS Code 에 연다(곁의 `asks.take`) — (끝, 그 창에 적을 말). `tick` 은 기다리는 동안 거듭 부를 것."""
+def open_ask(folder: pathlib.Path, words: str, page: str, session: str, tick, cli: str = "") -> tuple[str, str]:
+    """부탁 하나를 연다(곁의 `asks.take` — VS Code 의 Claude Code 나 Copilot) — (끝, 그 창에 적을 말). `tick` 은 기다리는 동안 거듭 부를 것,
+    `cli` 는 그 세션을 낸 명령줄."""
     try:
-        return A.take(folder, words, page, f"{T.seoul_now():%H:%M}", tick, session)
+        return A.take(folder, words, page, f"{T.seoul_now():%H:%M}", tick, session, cli)
     except Exception as exc:  # noqa: BLE001 — 맡은 부탁은 끝을 꼭 적는다: 손이 넘어지면 창이 「여는 중」에 묶이고 다른 누름도 멈춘다
         return A.FAILED, A.WORDS[A.FAILED].format(why=type(exc).__name__)
 
 
 def collect_ask(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand") -> str:
-    """창 머리의 부탁을 거둔다 — 거둘 때면 맡고(창의 값이 그대로일 때만) VS Code 에 연 뒤 끝을 그 창에 적는다. 부탁이 세션을 들었으면(「대화로
+    """창 머리의 부탁을 거둔다 — 거둘 때면 맡고(창의 값이 그대로일 때만) 대화를 연 뒤(VS Code 나 Copilot) 끝을 그 창에 적는다. 부탁이 세션을 들었으면(「대화로
     이어 가기」) 그 세션이 이 손이 넘긴 판의 것(`Runs.sessions`)일 때만 잇는다 — 아니면 말만 채워 연다.
     내는 것 — 기록에 남길 한 구절(거둔 것이 없으면 "")."""
     raw = next((v for k, v in tab.read(M.HAND_KEYS) if k == kind.key), None)
@@ -467,7 +468,8 @@ def collect_ask(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand") ->
     if not tab.swap(kind.key, raw, json.dumps(taken, ensure_ascii=False)):
         return ""
     # VS Code 가 뜨기를 기다리는 동안에도 손의 돌봄(`Hand.tend` — 숨 표 · 맡긴 일)을 부른다 — 창이 손을 없다고 읽지 않게
-    state, said = kind.job(folder, words, page, session if session in hand.runs.sessions() else "", ticker[0])
+    cli = hand.runs.sessions().get(session, "")
+    state, said = kind.job(folder, words, page, session if cli else "", ticker[0], cli)
     tab.write([[kind.key, json.dumps(kind.back(taken, state, said), ensure_ascii=False)]])
     return f"{kind.name} — {state}"
 
@@ -715,7 +717,7 @@ def rehand(folder: pathlib.Path, tabs: list[tuple[str, str]]) -> bool | None:
     """열린 보고 창 가운데 하나라도 창 곁의 손을 띄울 창이면 손을 띄운다(이미 돌면 안 띄운다 — `start_hand`) — 그 답, 안 띄울 창뿐이면 None."""
     if not tabs:
         return None
-    scheduled, ready = V.schedule_of(folder)[0] is not None, A.ready()
+    scheduled, ready = V.schedule_of(folder)[0] is not None, A.opener()
     if any(hand_wanted((S.page_brief(folder, name) or (None, ""))[1], scheduled, ready) for _, name in tabs):
         return start_hand(folder)
     return None
