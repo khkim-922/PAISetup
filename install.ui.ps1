@@ -210,6 +210,9 @@ $LogDir = Join-Path $env:LOCALAPPDATA 'Claude Code Setup\logs'
 $Choices = @()
 # 이 자리에서 안 내놓는 제품(키 → 참) — 몸통의 `product-here|키|no`(`Test-ProductHere`). 칸은 제자리에 두고 잠근다(결정 0167).
 $NotHere = @{}
+# 사내에서 회사 키를 쓰는 제품(키 → 참) — 몸통의 `product-gateway|키`(제품 표의 `Gateway`). 고른 제품에 이것이 하나도 없으면 사내
+#   키 칸이 비어도 설치를 받는다(`Test-KeyNeeded`).
+$GatewayProducts = @{}
 # 저장소를 받는 자리 — 몸통이 내준다(바로 아래 곁말). 못 받으면 빈 값이고, 그때 아래 저장소 칸은 링크 대신 글자만 세운다.
 $RepoRoot = ''
 # 지난번에 고른 것 — 이름 → 값(몸통의 기록 꼴 그대로 · 「하나도 안 고름」은 `none`). 못 받으면 빈 표고 칸은 기본값으로 선다.
@@ -241,6 +244,7 @@ try {
     # 이 자리는 받아 쓴다 — 화면이 `~/repos` 를 제 글자로 박으면 몸통이 자리를 옮기는 날 설치는 새 데로 받는데 화면은
     #   다른 데를 연다.
     elseif ("$ln" -cmatch '^\s*product-here\|([a-z0-9-]+)\|no\s*$') { $NotHere[$Matches[1]] = $true }
+    elseif ("$ln" -cmatch '^\s*product-gateway\|([a-z0-9-]+)\s*$') { $GatewayProducts[$Matches[1]] = $true }
     elseif ("$ln" -match '^\s*config-repo-root\|(.+?)\s*$') { $RepoRoot = $Matches[1] }
     elseif ("$ln" -match '^\s*record\|([a-z-]+)\|(.+?)\s*$') { $Recorded[$Matches[1]] = $Matches[2] }
     elseif ("$ln" -match '^\s*company-key\|(yes|no)\s*$') { $KeySaved = ($Matches[1] -eq 'yes') }
@@ -671,6 +675,13 @@ if ($Site -eq 'inside') {
 }
 . Show-SiteBadge
 
+# 회사 키 없이 고를 수 있는 제품의 글자 — `GitHub Copilot` 처럼 ` · ` 로 잇는다. 받는 것 없음(`$Choices` · `$NotHere` ·
+#   `$GatewayProducts` 를 읽는다) · 내는 것 글자. 몸통이 `product-gateway|` 줄을 안 냈으면 빈 글자다 — 어느 제품이 키를 쓰는지 모른다.
+function Get-KeylessLabels {
+  if (-not $GatewayProducts.Count) { return '' }
+  return (@($Choices | Where-Object { -not $GatewayProducts[$_.Key] -and -not $NotHere[$_.Key] } | ForEach-Object { $_.Label }) -join ' · ')
+}
+
 # 주소 칸은 짐이 주소를 안 들 때만 선다 — 자리가 아니라 짐이 가른다(사내 · 사외가 같은 판이다). 짐이 들면 보여 주지도 않는다 — 그
 #   값은 이 PC 의 로컬 프록시 자리라 사람이 볼 까닭이 없다. 안 들 때 지난번에 친 주소(몸통의 기록)를 넣어 둔다 — 키 칸이 이 기계에
 #   심긴 키를 넣어 두는 것과 같은 결이다. 사외는 칸을 잠그고 비운다(아래 키 칸과 같다).
@@ -706,10 +717,11 @@ if ($noAsk) {
   #   「둘 다 넣거나 둘 다 비워야」에 막혀 안내가 거짓이 된다. 맡겨 둔 회사 키(`$KeySaved`)가 있으면 키 칸이 비어도 그 막음이 안 선다.
   #   짐이 주소를 들면 주소 칸이 없으니 주소를 말하지 않는다.
   $urlShown = if ($urlPreset) { $urlPreset } else { $Saved.GatewayUrl }
+  $keyless = Get-KeylessLabels
   $keyHint.Text = if ($defaultKey -and $urlPreset) { 'API 키가 채워져 있습니다 — 바로 [설치 시작]을 누르면 됩니다.' }
                   elseif ($defaultKey -and $urlShown) { '주소와 API 키가 채워져 있습니다 — 바로 [설치 시작]을 누르면 됩니다.' }
                   elseif ($KeySaved -and $urlShown) { '키를 비워 두면 이 PC 에 보관된 회사 키를 사용합니다 — 바로 [설치 시작]을 누르면 됩니다.' }
-                  elseif ($urlPreset)  { 'API 키를 입력하세요.' }
+                  elseif ($urlPreset)  { 'API 키를 입력하세요' + $(if ($keyless) { " — $keyless 만 쓰면 비워 두어도 됩니다." } else { '.' }) }
                   elseif ($urlShown)   { '주소는 채워져 있습니다 — API 키만 입력하면 됩니다.' }
                   elseif ($defaultKey) { 'API 키는 이 PC 에 있던 값을 채웠습니다 — 사내라면 주소를 입력하세요.' }
                   elseif ($KeySaved)   { '사내라면 주소를 입력하세요 — 키는 이 PC 에 보관된 값을 사용합니다.' }
@@ -1107,6 +1119,13 @@ function Add-Log([string]$line) {
   $log.ScrollToEnd()
 }
 
+# 이번에 고른 제품이 사내 회사 키를 쓰나 — 받는 것 없음(`$cApps` · `$GatewayProducts` 를 읽는다) · 내는 것 참 · 거짓. 몸통이
+#   `product-gateway|` 줄을 하나도 안 냈거나 제품 칸이 없으면 참이다 — 모르는 판은 키를 요구한다.
+function Test-KeyNeeded {
+  if (-not $GatewayProducts.Count -or -not $cApps.Count) { return $true }
+  return [bool]@($cApps | Where-Object { $_.Checked -and $GatewayProducts[[string]$_.Tag] }).Count
+}
+
 # `Start-Run [묶음]` — 몸통을 띄운다. 묶음을 안 주면 설치 전체([설치 시작])이고, `key` · `repo` 는 그 칸 곁 [바꾸기]다(몸통의 `-Only` ·
 #   어느 걸음이 도는지는 몸통의 `$OnlyBundles` 가 든다). 내는 것 없음 — 막으면 상자를 띄우고 안 띄운다.
 # 바꾸기는 그 칸의 값과 자리만 넘긴다 — 제품 · 제작자 칸 · 자동 실행 같은 고른 것은 몸통이 지난번 기록으로 채운다. 넘기면 묶음 밖 걸음이
@@ -1125,10 +1144,13 @@ function Start-Run([string]$Only, [string[]]$RemoveKeys = @()) {
   $key = if ($tKey) { $tKey.Text.Trim() } else { '' }
   $repo = $tRepo.Text.Trim()
   $stop = ''
+  # 회사 키를 쓰는 제품을 하나도 안 고른 판은 주소만 있고 키가 빈 것도 반이 아니다 — 몸통이 그 판에서는 키를 안 묻는다(`Test-KeyNeeded`).
   if ($Only -eq 'key' -and -not $key) { $stop = '바꿀 API 키를 입력하세요.' }
   elseif ($Only -eq 'repo' -and -not $repo) { $stop = '받을 저장소 주소를 입력하세요.' }
-  elseif ($Only -notin 'repo', 'uninstall' -and -not $noAsk -and (($url -and -not $key -and -not $KeySaved) -or ($key -and -not $url))) {
-    $stop = if ($urlPreset) { 'API 키를 입력하세요 — 키가 없으면 연결할 수 없습니다.' } else { '주소와 API 키는 둘 다 입력하거나 둘 다 비워 두세요.' }
+  elseif ($Only -notin 'repo', 'uninstall' -and -not $noAsk -and (($url -and -not $key -and -not $KeySaved -and (Test-KeyNeeded)) -or ($key -and -not $url))) {
+    $kl = Get-KeylessLabels
+    $stop = if ($urlPreset) { 'API 키를 입력하세요 — 키가 없으면 연결할 수 없습니다.' + $(if ($kl) { " 키 없이 설치하려면 $kl 만 고르세요." } else { '' }) }
+            else { '주소와 API 키는 둘 다 입력하거나 둘 다 비워 두세요.' }
   }
   if ($stop) {
     [void][Windows.MessageBox]::Show($F, $stop, $AppName, 'OK', 'Warning')

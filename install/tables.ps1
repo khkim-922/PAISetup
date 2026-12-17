@@ -4,13 +4,17 @@
 # `When` — 이 제품을 어느 자리에서 내놓나(`Test-ProductHere`). 안 적으면 `any`(자리를 안 가린다) · `offsite` 는 사외에서만이다. 사내에서
 #   안 내놓는 제품은 설치 창에 칸이 잠긴 채 서고(`-Describe` 의 `product-here|키|no` 줄), 고른 기록이 있어도 그 판의 걸음 · 끝 검증에서 빠진다 —
 #   깔린 것을 걷지도 기록에서 지우지도 않는다(「준비」의 「자리」 칸 뒤 `$PickHeld`).
+# 사내에서 그 제품이 회사 연결의 어느 몫을 쓰나 — `Gateway` 는 회사 키(게이트웨이 주소와 키), `Proxy` 는 로컬 프록시다. 사내 판은
+#   고른 제품 가운데 `Gateway` 가 하나라도 있을 때만 키를 묻고 「미입력」을 빨갛게 내며, `Proxy` 가 하나라도 있을 때만 프록시를 세운다
+#   (`$needGateway` · `$wantProxy`). 설치 창도 `-Describe` 의 `product-gateway|키` 줄로 같은 칸을 읽는다.
 $Products = @(
-  @{ Key='claude';      Label='Claude';      Default=$true  }
-  @{ Key='codex';       Label='Codex';       Default=$true  }
-  @{ Key='antigravity'; Label='구글 Antigravity'; Default=$true  }
+  @{ Key='claude';      Label='Claude';      Default=$true;  Gateway=$true; Proxy=$true }
+  @{ Key='codex';       Label='Codex';       Default=$true;  Gateway=$true; Proxy=$true }
+  # 게이트웨이에 바로 붙는다 — 프록시를 안 지난다.
+  @{ Key='antigravity'; Label='구글 Antigravity'; Default=$true; Gateway=$true }
   # 기본이 꺼져 있다 — 파일럿이라 켜는 사람만 받는다. 데스크탑 앱과 CLI 에 한 줄씩 들고 확장 표에는 없다.
-  # 자리를 안 가린다 — 게이트웨이를 안 타고 사람이 로그인한 계정(사내는 회사 Entra · 개인 GitHub)으로 GitHub 에 붙는다.
-  #   로그인은 설치가 대신하지 않는다.
+  # 자리를 안 가리고 회사 연결도 안 쓴다 — 게이트웨이를 안 타고 사람이 로그인한 계정(사내는 회사 Entra · 개인 GitHub)으로 GitHub 에
+  #   붙는다. 로그인은 설치가 대신하지 않는다.
   @{ Key='copilot';     Label='GitHub Copilot'; Default=$false }
 )
 # 걷은 제품 이름 — 지난 설치가 고른 값(로그온 자동 실행이 든 `-Pick`)에 남아 들어온다. 「준비」의 「고른 제품」 칸이 이 이름을

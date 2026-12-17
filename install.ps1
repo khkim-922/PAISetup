@@ -396,7 +396,7 @@ if (-not $AppName) { $AppName = $AppNameDefault }
 $OldLnkNames = @('Claude Code 설치')
 
 # ── `-Describe` 갈래 — 고를 목록 · 저장소 자리 · 지난번에 고른 것 · 몸통만 아는 사실을 내주고 나간다 ──────────────────────
-# 내는 줄 — `product|키|글자|기본값`(제품마다) · `product-here|키|no`(이 자리에서 안 내놓는 제품 · `Test-ProductHere`) · `config-repo-root|자리` · `record|이름|값`(기록에 든 것마다 · `Read-ChoiceRecord`) ·
+# 내는 줄 — `product|키|글자|기본값`(제품마다) · `product-here|키|no`(이 자리에서 안 내놓는 제품 · `Test-ProductHere`) · `product-gateway|키`(사내에서 회사 키를 쓰는 제품 · 제품 표의 `Gateway`) · `config-repo-root|자리` · `record|이름|값`(기록에 든 것마다 · `Read-ChoiceRecord`) ·
 #   `company-key|yes·no`(이 사용자가 풀 수 있는 회사 키 덩이가 있나 · 값은 안 낸다), 그 뒤에 몸통만 아는 사실:
 #     · `app-name|이름` · `vcruntime-min|판` · `personal|도구|제품|글자`(`$PersonalTools` 마다) — 설치 창의 제목 · 「올리기」 칸 글자 ·
 #       제작자 칸
@@ -420,6 +420,7 @@ if ($Describe) {
   $Products | ForEach-Object {
     'product|{0}|{1}|{2}' -f $_.Key, $_.Label, $(if ($_.Default) { 'on' } else { 'off' })
     if (-not (Test-ProductHere $_ ($descSite.Site -eq 'outside'))) { 'product-here|{0}|no' -f $_.Key }
+    if ($_.Gateway) { 'product-gateway|{0}' -f $_.Key }
   }
   'config-repo-root|{0}' -f $configRepoRoot
   $described = Read-ChoiceRecord $ChoiceRecord $LegacyChoiceArgs $LegacyChoiceEnv $AutoRunOffRecord
@@ -1009,7 +1010,8 @@ if ($wantAutoRun -eq $true -and $siteRecorded -ne $site -and (Test-Path -Literal
 #   회사 키로 게이트웨이에 물리나뿐이다.
 # ⚠ **`#config-repo` 가 있어도 여기서 세운다.** 그 저장소의 부트스트랩은 설정 파일만 쓰고 프로그램은 안 깔아, 이 스위치를 그 줄에
 #   걸면 확장 · CLI 를 아무도 안 깐다. 그 줄은 「다 세운 뒤 저장소를 더 받는다」는 뜻일 뿐이다.
-# 남기는 이름 — `$codexTpl` · `$inside` · `$ModelSite` · `$ProxyFile` · `$proxyRel` · `$wantCodex` · `$wantProxy`
+# 키와 프록시도 제품 칸을 탄다 — 제품 표의 `Gateway` · `Proxy` 칸이 든 제품을 하나도 안 고른 사내 판은 그 몫이 안 선다.
+# 남기는 이름 — `$codexTpl` · `$inside` · `$ModelSite` · `$needGateway` · `$ProxyFile` · `$proxyRel` · `$wantCodex` · `$wantProxy`
 function Resolve-CompanyLinks {
 $proxyRel   = Read-Directive $DistEnvFile 'gateway-proxy'
 # 프록시 파일 이름 — 실행 폴더의 파일 · 끄기 · 끝 검증의 「단일 프로세스」가 다 이 값으로 그 프로세스를 가린다(값 파일의 줄이 진본이다).
@@ -1019,7 +1021,8 @@ $inside     = ($site -eq 'inside')
 # 맡기기 모델 표에서 읽는 자리 줄 — 「키와 값」이 그 줄로 러너의 자리 값을 심고, 「도구별 홈」이 `PAISETUP_SITE` 로 남겨 맡기는
 #   세션이 같은 줄을 읽는다.
 $ModelSite  = if ($inside) { 'inside' } else { 'outside' }
-$wantProxy  = [bool]($proxyRel  -and $inside)
+$needGateway = [bool]($inside -and @($Products | Where-Object { $_.Gateway -and ($PickKeys -contains $_.Key) }).Count)
+$wantProxy  = [bool]($proxyRel  -and $inside -and @($Products | Where-Object { $_.Proxy -and ($PickKeys -contains $_.Key) }).Count)
 # 회사 설정도 제품 칸을 탄다 — 안 켠 제품에 회사 설정만 심으면 쓰지도 않는 파일이 남아 「깔렸나 보다」로 읽힌다.
 $wantCodex  = [bool]($codexTpl  -and $inside -and ($PickKeys -contains 'codex'))
 }
@@ -1464,9 +1467,10 @@ Exit-Step 'cli'
 #   층 — 환경
 #   하는 일 — 맡기기 모델 값(agy · Codex — 맡기기 모델 표에서 · 안 세우는 맡기기는 우리 값을 걷는다) · Codex · Copilot 맡기기 값 ·
 #     회사 키로 아는 값과 설치기 폴더의 회사 키 덩이 · 값 파일의 이름들(게이트웨이 키 · 남은 이름) · 회사 키의 다른
-#     이름(안 세우는 이름의 회사 키는 걷는다) · 사외로 간 자리의 사내 잔재 걷기 · 심은 것의 장부와 장부로 걷기(표 · 값 파일에서 빠진
+#     이름(안 세우는 이름의 회사 키는 걷는다) · 사외로 간 자리의 사내 잔재 걷기 · 로컬 프록시 걷기(사외 · 프록시를 거치는 제품을 안
+#     고른 사내) · 심은 것의 장부와 장부로 걷기(표 · 값 파일에서 빠진
 #     이름) · 워드의 PDF 변환 안내 끄기(워드가 깔린 PC) · 사외 Claude 구독 로그인
-#   앞에서 받는 것 — 준비의 자리(`$ModelSite`) · 맡기기 조건 · 짐(`$KitSkills` · 우리 주소를 든 `$DistEnvFile`) · 값 파일, 「CLI」의
+#   앞에서 받는 것 — 준비의 자리(`$ModelSite`) · 회사 키를 쓰는 제품을 골랐나(`$needGateway`) · 프록시를 세우나(`$wantProxy` · `$proxyRel`) · 맡기기 조건 · 짐(`$KitSkills` · 우리 주소를 든 `$DistEnvFile`) · 값 파일, 「CLI」의
 #     `claude`(구독 로그인). 사외 판은 홈 settings.json 의 env 를 읽기만 한다(회사 키 짝 — 「회사 키」 칸)
 #   안 하는 것 — 도구 홈 파일 쓰기 · 사용자 PATH(마무리의 「사용자 범위 명령 자리」가 든다 — 뒤 걸음들이 그 폴더를 채운 뒤라야 한다)
 #   ⚠ 「Claude 홈 설정」이 홈 settings.json 의 env 로 미는 것은 그 걸음 앞에서 심은 값(`$Planted`)에서 키와 맡기기 러너 값을 뺀
@@ -1483,7 +1487,8 @@ Exit-Step 'keys'
 #   층 — 환경
 #   하는 일 — 로컬 프록시와 그 감시 작업 · Codex · agy 회사 설정. 게이트웨이를 안 쓰는 자리에서는 사내에서 심은 Codex · agy 회사
 #     연결을 걷는다
-#   앞에서 받는 것 — 「키와 값」이 심은 주소 · 키(`$Planted`) · 게이트웨이를 쓰나(`$useGateway`) · 회사 설정 자리와 그 자
+#   앞에서 받는 것 — 「키와 값」이 심은 주소 · 키(`$Planted`) · 게이트웨이를 쓰나(`$useGateway`) · 프록시를 세우나(`$wantProxy`) ·
+#     회사 설정 자리와 그 자
 #     (`$CodexCfg` · `$AgyCfg` · `$CodexCfgMerge` · `$AgyProvider`) · 「키와 값」이 회사 키로 아는 값(`$CompanyKeys` — `Test-AgyCompanyLink` 가 읽는다)
 #   안 하는 것 — Claude 홈 · 스킬
 if (Test-StepOn 'site') {  # 걸음 문 — 이번 실행에 안 드는 걸음(「바꾸기」 묶음 밖)은 통째로 건너뛴다
@@ -2684,8 +2689,9 @@ if ($useGateway) {
   # 게이트웨이를 쓰는 자리의 값 · 키 사본 · 회사 설정을 다시 잰다
   # 남기는 이름 — 없음
   function Measure-GatewayChecks {
+  # 회사 키를 쓰는 제품을 안 고른 판은 게이트웨이 값을 「있나」로 안 잰다 — 「키와 값」이 그 판에서는 빈 값을 안 묻는다.
   foreach ($v in $Vars) {
-    if (-not $v.Gateway) { continue }
+    if (-not $v.Gateway -or -not $needGateway) { continue }
     Add-Check @{ Name = $v.Name; Ok = [bool]$userEnv[$v.Name] }
   }
   # 안 세우는 도구의 이름은 「회사 키 사본이 없나」를 잰다 — 걷는 자(`Remove-CompanyKeyCopy`)와 같은 자(`Test-CompanyKey`)로 묻는다.
