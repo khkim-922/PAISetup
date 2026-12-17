@@ -2,7 +2,8 @@
 
 부르는 꼴 — ``sha256(path)`` · ``signature(path)`` · ``defender(path)``.
 내는 것 — ``signature`` 는 ``{"status", "signer", "issuer", "not_after", "timestamped"}`` 이나 None(서명을 다는 꼴의 파일이 아님).
-``defender`` 는 ``{"verdict": clean|threat|error|unavailable, "mode", "detail"}``.
+``defender`` 는 ``{"verdict": clean|threat|error|unavailable, "mode", "detail"}`` — Defender 가 돌지 않으면
+검사 없이 ``unavailable``, 검사가 실패하면 ``error`` 다(실패도 종료 2 로 와 ``threat`` 와 갈리지 않는다).
 부작용 — 없다. Defender 는 ``-DisableRemediation`` 으로 돌려 찾아도 지우거나 격리하지 않는다(관리자 권한 없이 돈다).
 윈도가 아니면 서명 · Defender 는 ``unavailable`` 로 낸다.
 """
@@ -20,7 +21,9 @@ from consts import (
     DEFENDER_CLEAN,
     DEFENDER_DIRS,
     DEFENDER_EXE,
+    DEFENDER_FAILED_TAG,
     DEFENDER_FOUND,
+    DEFENDER_NOT_RUNNING,
     DEFENDER_TIMEOUT,
 )
 
@@ -107,6 +110,12 @@ def defender(path: str) -> dict:
             "detail": "Defender 를 못 찾았다",
         }
     mode = _powershell(MODE_PS).stdout.strip() or None
+    if mode == DEFENDER_NOT_RUNNING:
+        return {
+            "verdict": "unavailable",
+            "mode": mode,
+            "detail": "Defender 가 이 PC 에서 돌지 않는다(꺼졌거나 다른 백신이 맡았다)",
+        }
     try:
         done = subprocess.run(
             [
@@ -134,6 +143,7 @@ def defender(path: str) -> dict:
     detail = "\n".join(lines[-DETAIL_LINES:])
     if done.returncode == DEFENDER_CLEAN:
         return {"verdict": "clean", "mode": mode, "detail": detail}
-    # 종료 2 는 찾았다는 뜻이다 — 출력 낱말로 다시 가르지 않는다(지역화된 출력은 낱말이 다르다)
-    verdict = "threat" if done.returncode == DEFENDER_FOUND else "error"
+    # 종료 2 는 찾았다는 뜻이지만 검사 실패도 2 로 온다 — 실패는 지역화되지 않는 꼬리표로 가른다
+    failed = any(DEFENDER_FAILED_TAG in line for line in lines)
+    verdict = "threat" if done.returncode == DEFENDER_FOUND and not failed else "error"
     return {"verdict": verdict, "mode": mode, "detail": detail}
