@@ -95,8 +95,8 @@ if ($fromFile.Count -gt 0) { Write-Host "  install.env 설정값 $($fromFile.Cou
 # 게이트웨이를 쓰나 — **자리에서 난다**(「준비」의 `$inside`). 사내면 쓰고, 사외면 값 파일이 주소를 들어도 안 쓴다.
 # ⚠ **주소로 가르지 않는다.** 사내인데 주소가 없는 판(집에서 처음 깐 노트북의 회사 회차)을 「게이트웨이를 안 쓰는 자리」로 읽으면
 #   아래 「사외로 간 자리의 사내 잔재」 칸이 회사 PC 의 감시 작업 · 프록시를 걷고 구독 로그인도 안 서서, 아무 데도 못 붙은 채
-#   끝난다. 그 판은 아래 표 갈래가 주소를 묻고(콘솔) · 비었으면 「미입력」 빨강으로 끝난다. 감시 작업을 심는
-#   문(`$wantProxy`)과 걷는 문(「사외로 간 자리의 사내 잔재」)이 이 한 사실을 묻는다.
+#   끝난다. 그 판은 아래 표 갈래가 주소를 묻고(콘솔) · 비었으면 「미입력」 빨강으로 끝난다 — 회사 키를 쓰는 제품을 골랐을 때만이다
+#   (`$needGateway`). 감시 작업을 심는 문(`$wantProxy`)과 걷는 문(「로컬 프록시 걷기」)이 이 한 사실과 고른 제품을 묻는다.
 # ⚠ **자리가 값보다 먼저다.** 배포본은 사내용으로 뽑혀 그 값 파일을 사외 PC 에서 돌리는 일이 난다 — 사내에 안 닿는 자리에 사내
 #   주소를 심으면 안 닿는 곳을 가리킨 채 「설정됐다」로 보인다.
 $useGateway = $inside
@@ -182,6 +182,12 @@ foreach ($v in $Vars) {
   # 사내 전용 이름도 같다 — 아래 「값 파일이 든 나머지 이름」 칸과 같은 문(`$InsideOnly`)을 묻는다
   if (-not $useGateway -and ($InsideOnly -contains $v.Name)) {
     if ($val) { Write-Host "  $($v.Name) — 건너뜀 (사내 전용)" -ForegroundColor Yellow }
+    continue
+  }
+  # 게이트웨이를 쓰는 제품을 안 고른 사내 판은 빈 게이트웨이 값을 묻지도 빨갛게 내지도 않는다 — 있는 값은 그대로 심어, 앞 판이 심은
+  #   값을 장부가 걷지 않고 다음에 그 제품을 고르는 판이 다시 묻지 않는다.
+  if (-not $val -and $v.Gateway -and -not $needGateway) {
+    Write-Host "  $($v.Name) — 비어 있음 (회사 키를 쓰는 도구를 고르지 않음)"
     continue
   }
 
@@ -377,7 +383,20 @@ if (-not $useGateway) {
   }
   }
   . Remove-OffsiteEnvResidue
+}
 
+# ── 로컬 프록시 걷기 — 사외로 간 PC 와, 프록시를 지나는 제품(제품 표의 `Proxy` 칸)을 안 고른 사내 판 ────────────
+# 사내 판은 짐이 프록시를 들 때만 걷는다 — 짐에 `#gateway-proxy` 가 없는 사내 판은 프록시를 모른다. 회사 키와 게이트웨이 주소는
+#   위 칸들이 그대로 둔다 — 다음에 그 제품을 고르는 판이 키를 다시 묻지 않는다.
+if (-not $useGateway -or ($proxyRel -and -not $wantProxy)) {
+  if ($useGateway) {
+    Write-Host ''
+    Write-Host '  로컬 프록시' -ForegroundColor Cyan
+    Write-Host '  세우지 않음 — 프록시를 거치는 도구를 고르지 않음'
+  }
+
+  # 로컬 프록시를 걷는다 — 받는 것 없음 · 내는 것 없음 · 못 걷은 것은 `$Fails` 에 더한다. 도는 프록시 프로세스는 안 끈다 — 감시
+  #   작업과 자동시작이 없으면 다음 로그인부터 안 뜬다.
   # ⚠ **감시 작업과 기존 자동시작을 먼저 걷는다.** 작업 스케줄러의 감시 작업(`$ProxyTaskName`)을 먼저 멈추고 지워야, 프록시
   #   프로세스를 죽였을 때 감시자가 다시 되살리지 않는다.
   # 남기는 이름 — 없음
@@ -390,7 +409,7 @@ if (-not $useGateway) {
     }
   } catch {
     Write-Host "  ! 감시 작업 제거 실패 — $(Say-Why $_)" -ForegroundColor Red
-    $Fails.Add('사내 잔재 (감시 작업 제거)')
+    $Fails.Add('로컬 프록시 걷기 (감시 작업 제거)')
   }
 
   $runKeyPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -401,7 +420,7 @@ if (-not $useGateway) {
     }
   } catch {
     Write-Host "  ! 기존 자동시작 제거 실패 — $(Say-Why $_)" -ForegroundColor Red
-    $Fails.Add('사내 잔재 (자동 시작 제거)')
+    $Fails.Add('로컬 프록시 걷기 (자동 시작 제거)')
   }
 
   $oldProxyDir = Join-Path $env:LOCALAPPDATA $ProxyDirName
