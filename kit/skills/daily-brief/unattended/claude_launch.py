@@ -1,10 +1,11 @@
-"""보고 띄우기 — 사람 없는 보고에 띄울 claude 의 명령 · 열린 명령(권한) · 부탁 글을 짓고, 환경을 손질해 떼어 띄운 뒤 기다리지 않는다.
-claude 찾기 · 환경 손질 · 떼어 띄우는 인자는 claude 띄우기 바탕(`launch_base`)이 든다.
+"""보고 띄우기 — 사람 없는 보고에 띄울 명령줄(claude · copilot)의 명령 · 열린 명령(권한) · 부탁 글을 짓고, 환경을 손질해 떼어 띄운 뒤
+기다리지 않는다. 명령줄 고르기 · 환경 손질 · Copilot 의 입구 이름표 · 떼어 띄우는 인자는 띄우기 바탕(`launch_base`)이 든다.
 
     cmd, settings, prompt = plan(setting, hand, folder)      # 띄울 명령 · 권한 · 부탁 글(띄우기와 `--dry-run` 이 같은 것을 쓴다)
     launched = launch(setting, hand, folder, at, slot, skipped)   # {at, pid, born, log} 이나 {at, error}
 
-띄운 claude 에 무엇을 여나는 `references/DESIGN.md` 「정한 시각의 보고」가 든다.
+권한 파일 하나를 두 명령줄이 함께 쓴다 — claude 는 `--settings` 로 받고, copilot 은 셸을 입구(`brief_hand`) 한 이름만 열어 그 입구가 같은
+파일로 거른다. 띄운 명령줄에 무엇을 여나는 `references/DESIGN.md` 「정한 시각의 보고」가 든다.
 """
 
 from __future__ import annotations
@@ -21,7 +22,8 @@ import unattended_store as st
 import clock as tm
 import state as V
 from detach import detached
-from launch_base import child_env, process_born
+from brief_schedule import cli_of
+from launch_base import child_env, gate_env, process_born, write_gate
 from secretary_base import WORK_FILE, skills_root
 
 # 띄운 보고가 부르는 형제 손 — (자리 이름, 스킬, 스크립트). 회사 메일 손과 같은 스킬 뿌리에 나란히 깔린다. 그 스킬 폴더는 「<이름>_skill」 자리다
@@ -61,18 +63,37 @@ def shown_head(skill: pathlib.Path) -> str:
     return " ".join(head) if isinstance(head, list) and all(isinstance(w, str) for w in head) else ""
 
 
-def commands(p: dict[str, pathlib.Path]) -> list[str]:
-    """열린 명령 — 권한 규칙의 꼴(끝의 「 *」는 뒤에 인자가 온다). 경로는 「C:/…」 꼴로 따옴표에 싼다 — Git Bash 와 파이썬이 함께 읽는다."""
-    def run(script: pathlib.Path) -> str:
-        """그 스크립트를 부르는 열린 명령의 머리."""
-        return f'python -X utf8 -I "{script.as_posix()}"'
-    got = [f"{run(p[name])} {r}" for name, reads in READS if name in p for r in reads]
+def run(script: pathlib.Path) -> str:
+    """그 파이썬 스크립트를 부르는 열린 명령의 머리. 경로는 「C:/…」 꼴로 따옴표에 싼다 — Git Bash 와 파이썬이 함께 읽는다."""
+    return f'python -X utf8 -I "{script.as_posix()}"'
+
+
+def drm_command(p: dict[str, pathlib.Path]) -> list[str]:
+    """감긴 문서를 읽는 손의 열린 명령(그 스킬이 내준 머리 · 아무 인자나) — 그 손이 없거나 머리를 못 읽으면 빈 목록."""
     head = shown_head(p["drm_skill"]) if "drm" in p else ""
-    got += [f'{head} "{p["drm"].as_posix()}" *'] if head else []
+    return [f'{head} "{p["drm"].as_posix()}" *'] if head else []
+
+
+def commands(p: dict[str, pathlib.Path]) -> list[str]:
+    """열린 명령 — 권한 규칙의 꼴(끝의 「 *」는 뒤에 인자가 온다)."""
+    got = [f"{run(p[name])} {r}" for name, reads in READS if name in p for r in reads]
+    got += drm_command(p)
     got += [f"{run(p['reader'])} *", f'{run(p["window"])} --dir "{p["home"].as_posix()}" *', f"{run(p['work_writer'])} *",
             f'{run(p["ticks"])} --dir "{p["home"].as_posix()}"']
     return got
 
+
+
+def hand_commands(p: dict[str, pathlib.Path]) -> list[str]:
+    """회사 손을 「아무 인자나」로 여는 명령 — 회사 메일 손과 형제 손(`SIBLINGS`) 가운데 자리에 있는 것. 맡긴 일을 Copilot 으로 돌릴 때
+    입구가 거르는 꼴이다(맡긴 일은 사람이 그 줄을 눌러 승인한 일이라 바꾸는 부름도 연다)."""
+    names = ("mail", *(name for name, _, _ in SIBLINGS if name != "drm"))
+    return [f"{run(p[n])} *" for n in names if n in p] + drm_command(p)
+
+
+def skill_dirs(p: dict[str, pathlib.Path]) -> list[pathlib.Path]:
+    """손들의 스킬 폴더 — 자리에 있는 것만(`SKILL_PLACES` 차례)."""
+    return [p[f"{n}_skill"] for n in SKILL_PLACES if f"{n}_skill" in p and p[f"{n}_skill"].is_dir()]
 
 PROMPT = """사람 없는 예약 실행이다 — 일일 보고의 시계가 보고 시각 {at} 뒤 판에서 사내 세션이 살아 있는 것을 보고 띄웠다. 지금의 일일 보고를 지어 창으로 띄워 둔다 — 사용자가 오셔서 그 창을 본다.
 
@@ -83,12 +104,20 @@ PROMPT = """사람 없는 예약 실행이다 — 일일 보고의 시계가 보
    - 손이 사내 세션이 없다(Exit code 3)고 하면 그 손의 「다음」이 멈추라고 해도 보고는 끝까지 짓는다 — 로그인하지 않고 그 손 없이 본 데까지로 짓고, 못 본 곳을 「이 보고가 본 데」의 못 본 것에 적는다.
    - 보고를 메일로 보내는 것은 이 실행이 아니다 — 「이메일 보고」를 켜셨으면 시계가 이 보고 글을 본인 주소로 한 통 보낸다. 메일에는 링크와 단추가 없어 메일 링크의 글(보낸 분 · 날짜 · 제목)이 그대로 근거로 선다.
 3. 회사 메일 · 주소록 · 일정 · 회의실 · 결재 · 문서함 · 사규 손과 감긴 문서를 읽는 손을 부르는 꼴은 그 스킬의 글({skills})이, 메일함 스캔이 쌓은 것을 읽는 꼴은 {scan_skill}/SKILL.md 가 든다. 그 글들의 머리가 가리키는 회사 일 지도(company-work 의 MAP.md)는 이 실행에 열려 있지 않아 읽지 않는다 — 손이 멈추면 그 답의 「다음」과 위 2 의 경계를 따른다.
-{ecm_off}4. 이 실행에서 열린 명령은 아래 꼴뿐이다 — 경로와 따옴표까지 그대로 쓰고, 「…」 자리에 인자를 둔다. 「…」 앞은 한 글자도 바꾸지 않는다 — 보고 창의 --mailbox 같은 인자와 heredoc 은 「…」 자리, 곧 그 뒤에 둔다. 그 밖의 명령은 막혀 있다.
+{ecm_off}{calls}5. 사용자 폴더는 {home} 이다(지금 자리) — 업무 파일 {work_name} 와 지난 보고 글 brief-….md 가 여기 있다.
+{missed}"""
+# 부탁 글 4 — 열린 명령을 부르는 법. 명령줄마다 셸 도구와 막힘의 말이 달라 여기만 갈린다
+CALLS = {C.CLI_CLAUDE: """4. 이 실행에서 열린 명령은 아래 꼴뿐이다 — 경로와 따옴표까지 그대로 쓰고, 「…」 자리에 인자를 둔다. 「…」 앞은 한 글자도 바꾸지 않는다 — 보고 창의 --mailbox 같은 인자와 heredoc 은 「…」 자리, 곧 그 뒤에 둔다. 그 밖의 명령은 막혀 있다.
 {commands}
    종료 값은 Bash 의 결과가 댄다(0 이 아니면 결과 머리에 「Exit code N」) — 명령 뒤에 `; echo $?` 같은 것을 덧붙이지 않는다. 한 부름에 이은 명령 가운데 하나라도 위 꼴이 아니면 그 부름 전체가 막힌다.
    「Permission to use Bash has been denied」는 그 부름의 명령 글이 위 꼴과 달랐다는 뜻이지 Bash 가 꺼진 것이 아니다 — 덧붙인 것을 걷고 위 꼴 그대로 다시 부른다.
-5. 사용자 폴더는 {home} 이다(지금 자리) — 업무 파일 {work_name} 와 지난 보고 글 brief-….md 가 여기 있다.
-{missed}"""
+""",
+         C.CLI_COPILOT: """4. 이 실행의 셸에서 열린 명령은 입구 {gate} 뒤에 아래 꼴을 붙인 것뿐이다 — 「{gate} 」 다음은 경로와 따옴표까지 그대로 쓰고, 「…」 자리에 인자를 둔다. 「…」 앞은 한 글자도 바꾸지 않는다 — 보고 창의 --mailbox 같은 인자는 「…」 자리, 곧 그 뒤에 둔다. {gate} 로 시작하지 않는 명령은 막혀 있다.
+{commands}
+   스킬 글이 heredoc(<<'EOF' … EOF)으로 글을 흘리라는 자리는 PowerShell 의 here-string 을 파이프로 준다 — 첫 줄 「@'」와 끝 줄 「'@」 사이에 글을 두고, 끝 줄 뒤에 「 | {gate} <위 꼴>」을 붙인다. bash 셸이면 heredoc 을 그대로 쓴다.
+   종료 값은 셸 도구의 결과가 댄다 — 명령 뒤에 「; $LASTEXITCODE」 · 「; echo $?」 같은 것을 덧붙이지 않는다. 한 부름에는 {gate} 하나만 둔다 — 「;」 · 「&&」 · 「|」 로 다른 명령을 잇지 않는다(앞의 here-string 파이프 하나만 된다).
+   「{gate}: 이 명령은 열린 꼴이 아니라 돌리지 않았다」(종료 값 126)는 {gate} 뒤의 명령 글이 위 꼴과 달랐다는 뜻이다 — 덧붙인 것을 걷고 위 꼴 그대로 다시 부른다. 셸 도구가 권한이 없다고 거절하면 그 부름이 {gate} 로 시작하지 않았거나 다른 명령을 이었다는 뜻이다.
+"""}
 ECM_OFF = ("   문서함 읽기가 꺼져 있다 — 이 실행에서 문서함 손은 막혀 있어 부르지 않는다. 문서함 첨부는 그 카드에 「첨부는 대화에서 여실 것 — "
            "문서함 읽기가 꺼져 있습니다」로 달고 「이 보고가 본 데」의 못 본 것에 센다. 메일에 바로 붙은 첨부는 그대로 연다.\n")
 MISSED = ("6. 건너뛴 보고 · 못 간 메일 — 아래는 보고 없이 지나간 시각과 본인 메일로 못 간 보고다. 「이 보고가 본 데」에 그대로 적는다(어느 "
@@ -97,10 +126,12 @@ MISSED = ("6. 건너뛴 보고 · 못 간 메일 — 아래는 보고 없이 지
 
 def plan(setting: dict[str, Any], hand: pathlib.Path | None, folder: pathlib.Path, at: str | None = None,
          skipped: list[str] | None = None) -> tuple[list[str], dict[str, Any], str]:
-    """(띄울 명령, `--settings` 로 줄 권한, 표준 입력으로 줄 부탁 글). `at` 은 띄우는 칸의 시각(없으면 첫 시각), `skipped` 는 그 앞에 건너뛴 시각.
+    """(띄울 명령, 권한 파일에 쓸 권한, 표준 입력으로 줄 부탁 글). `setting` 은 걸어 둔 시각표(`brief_schedule.setting_of` 의 꼴 — 명령줄은
+    `cli_of`). `at` 은 띄우는 칸의 시각(없으면 첫 시각), `skipped` 는 그 앞에 건너뛴 시각.
     문서함 읽기가 꺼져 있으면(`state.ecm_from` — 기본은 끔) 문서함 손을 자리에서 빼고 그 손의 모든 부름을 막는다 — 열린 명령 · 더한 폴더 · 부탁
     글의 스킬 목록에 안 서고, 모델이 꼴을 바꿔 불러도 막히며, 부탁 글이 꺼져 있다고 알린다. 스위치는 이 실행(아침에 저절로 띄우는 보고)에만
     걸린다 — 대화로 부른 보고는 사람이 앞에 있어 늘 연다."""
+    cli = cli_of(setting)
     p = places(hand, folder)
     ecm_off = not V.ecm_from(setting)["on"]
     if ecm_off:
@@ -108,15 +139,20 @@ def plan(setting: dict[str, Any], hand: pathlib.Path | None, folder: pathlib.Pat
     opened = commands(p)
     settings = {"permissions": {"allow": [f"Bash({c})" for c in opened], "deny": [*C.BRIEF_DENY, *([C.ECM_DENY_ALL] if ecm_off else [])]}}
     dirs = [p[k] for k in ("brief_skill", "work_skill", "scan_skill", *(f"{n}_skill" for n in SKILL_PLACES)) if k in p and p[k].is_dir()]
-    cmd = [str(setting["claude"]), "-p", "--settings", str(folder / C.LAUNCH_SETTINGS_FILE), "--permission-mode", "dontAsk",
-           "--tools", C.CLAUDE_TOOLS, "--strict-mcp-config", "--no-session-persistence",
-           *[a for d in dirs for a in ("--add-dir", str(d))]]
+    added = [a for d in dirs for a in ("--add-dir", str(d))]
+    if cli.kind == C.CLI_COPILOT:
+        cmd = [str(cli.path), *C.COPILOT_QUIET, "--available-tools", *C.COPILOT_TOOLS, "--allow-tool", C.COPILOT_GATE_RULE, *added]
+        shown_calls = [f"{C.HAND_GATE} {c}" for c in opened]
+    else:
+        cmd = [str(cli.path), "-p", "--settings", str(folder / C.LAUNCH_SETTINGS_FILE), "--permission-mode", "dontAsk",
+               "--tools", C.CLAUDE_TOOLS, "--strict-mcp-config", "--no-session-persistence", *added]
+        shown_calls = opened
     skills = " · ".join(f"{p[f'{n}_skill'].as_posix()}/SKILL.md" for n in SKILL_PLACES if f"{n}_skill" in p)
+    calls = CALLS[cli.kind].format(gate=C.HAND_GATE, commands="\n".join(f"   {c.replace(' *', ' …')}" for c in shown_calls))
     prompt = PROMPT.format(at=at or setting["times"][0], brief_lane=(p["brief_skill"] / C.LANE_FILE).as_posix(),
                            skills=skills or "회사 메일 스킬 company-mail", work_lane=(p["work_skill"] / C.LANE_FILE).as_posix(),
                            writer=pathlib.Path(*C.WORK_WRITER).name, work_name=WORK_FILE,
-                           scan_skill=p["scan_skill"].as_posix(), home=p["home"].as_posix(),
-                           commands="\n".join(f"   {c.replace(' *', ' …')}" for c in opened),
+                           scan_skill=p["scan_skill"].as_posix(), home=p["home"].as_posix(), calls=calls,
                            ecm_off=ECM_OFF if ecm_off else "",
                            missed=MISSED.format(lines="\n".join(f"   {x}" for x in skipped)) if skipped else "")
     return cmd, settings, prompt
@@ -124,13 +160,17 @@ def plan(setting: dict[str, Any], hand: pathlib.Path | None, folder: pathlib.Pat
 
 def launch(setting: dict[str, Any], hand: pathlib.Path | None, folder: pathlib.Path, at: datetime, slot: str | None = None,
            skipped: list[str] | None = None) -> dict[str, Any]:
-    """권한 · 부탁 글을 사용자 폴더에 지어 claude 를 띄우고 기다리지 않는다(출력은 `LAUNCH_LOG_FILE`). 내는 것 — {at, pid, born(뜬 때 · 못 물었으면 None), log} 이나 {at, error}."""
+    """권한 · 부탁 글을 사용자 폴더에 지어 걸어 둔 명령줄을 띄우고 기다리지 않는다(출력은 `LAUNCH_LOG_FILE`). Copilot 이면 입구 이름표를
+    사용자 폴더에 짓고 PATH 맨 앞에 둔다 — 입구는 같은 권한 파일을 읽는다. 내는 것 — {at, pid, born(뜬 때 · 못 물었으면 None), log} 이나
+    {at, error}."""
     cmd, settings, prompt = plan(setting, hand, folder, slot, skipped)
     st.write_json(folder / C.LAUNCH_SETTINGS_FILE, settings)
     (folder / C.LAUNCH_PROMPT_FILE).write_text(prompt, encoding="utf-8")
     log = folder / C.LAUNCH_LOG_FILE
     env = child_env(dict(os.environ))
     try:
+        if cli_of(setting).kind == C.CLI_COPILOT:
+            env = gate_env(env, write_gate(folder, C.LAUNCH_SETTINGS_FILE))
         with (folder / C.LAUNCH_PROMPT_FILE).open("rb") as given, log.open("wb") as out:
             proc = subprocess.Popen(cmd, cwd=str(folder), stdin=given, stdout=out, stderr=subprocess.STDOUT, env=env, close_fds=True,
                                     **detached())

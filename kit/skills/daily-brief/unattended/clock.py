@@ -2,8 +2,8 @@
 걸고 · 보이고 · 내린다. 사람 없는 실행의 입구 하나다 — 어느 모듈도 이 파일을 싣지 않는다.
 
     python -X utf8 -I clock.py tick --dir <사용자 폴더> --hand <mail.py> [--after <pid> [--born <뜬 때>]]
-    python -X utf8 -I clock.py register [--at [HH:MM …]] [--hand <mail.py>] [--claude <claude>] [--dry-run | --validate] [--dir …]
-    python -X utf8 -I clock.py at [HH:MM …] [--claude <claude>] [--dry-run] [--dir …]
+    python -X utf8 -I clock.py register [--at [HH:MM …]] [--hand <mail.py>] [--claude <claude> | --copilot <copilot>] [--dry-run | --validate] [--dir …]
+    python -X utf8 -I clock.py at [HH:MM …] [--claude <claude> | --copilot <copilot>] [--dry-run] [--dir …]
     python -X utf8 -I clock.py off [--dry-run] [--dir …]
     python -X utf8 -I clock.py away on|off [--chosen-at <고른 때>] [--dry-run] [--dir …]
     python -X utf8 -I clock.py ecm on|off [--chosen-at <고른 때>] [--dry-run] [--dir …]
@@ -19,7 +19,7 @@ tick — 작업 스케줄러가 보고 시각마다와 로그온할 때 부르�
     판이 떼어 띄운 지킴이다 — 그 보고가 끝나기를 기다렸다가 한 판을 돌아, 스스로 한 로그인을 곧 돌려준다.
 register · status · unregister — 작업 스케줄러의 시계 작업 하나(`clock_task.TASK_NAME`)를 걸고 · 보이고 · 지운다. 깨우는 때는 보고
     시각표의 시각마다와 로그온할 때이고, 시각을 걸고 바꾸면(at · 보고 창) 걸린 시계도 따라 고친다. 쌓인 파일은 안 건드린다.
-at · off — 보고 시각표(시각 하나 이상 · 서울)와 띄울 claude 를 걸고 · 내린다. 시각은 전부를 준다. 보고 시각을 거는 것이 곧 그 시각의 스스로
+at · off — 보고 시각표(시각 하나 이상 · 서울)와 띄울 명령줄(claude · copilot)을 걸고 · 내린다. 시각은 전부를 준다. 보고 시각을 거는 것이 곧 그 시각의 스스로
     로그인이다(그날 첫 시각에 한 번 · 뒤 시각은 세션이 끊겨 있을 때 · 시각 사이에는 안 한다).
 away — 이메일 보고 — 켠 PC 에서만 시계 판의 코드가 사람 없이 띄운 보고를 칸마다 한 통 본인 주소로 보낸다.
 ecm — 문서함 읽기 — 켜면 아침에 저절로 띄우는 보고가 중요한 일의 문서함 첨부를 열고, 꺼져 있으면 문서함 손을 아예 안 연다. 칸이
@@ -55,8 +55,15 @@ AT_HELP = (f"보고 시각표 — 시각 하나 이상(서울 · 빈칸이나 �
            f"{C.BRIEF_WAIT_MIN}분 · 그날 자정까지) 사내 세션이 서는 첫 판에 일일 보고를 한 번 띄운다. 시각마다 {C.BRIEF_ROOM_MIN}분 넘게 띄어야 걸린다. "
            f"보고 시각에 비서 쪽 사내 세션이 끊겨 있으면 그 판이 스스로 로그인해 메일함을 읽고 띄운다 — 그러면 {C.CUT_SCREENS}이 끊겨 "
            f"거기서 앱을 새로 못 띄우다가, 그 보고가 끝나면 곧 로그인을 평소 Edge 로 돌려준다(거는 줄이 말한다)")
-CLAUDE_HELP = "띄울 claude 의 자리 — 없으면 걸어 둔 것, 그것도 없으면 PATH 에서 찾는다"
+CLI_HELP = "띄울 {kind} 의 자리 — 둘 다 없으면 걸어 둔 것, 그것도 없으면 PATH 에서 claude, 그다음 copilot 을 찾는다"
 CHOSEN_HELP = "보고 창에서 고르신 때(창 곁의 손이 준다 · 나중의 말씀이 이긴다)"
+
+
+def add_cli(p: argparse.ArgumentParser) -> None:
+    """띄울 명령줄의 자리 — `--claude` · `--copilot` 가운데 하나."""
+    which = p.add_mutually_exclusive_group()
+    for kind in C.CLI_NAMES:
+        which.add_argument(f"--{kind}", help=CLI_HELP.format(kind=kind))
 
 
 def parser() -> argparse.ArgumentParser:
@@ -71,13 +78,13 @@ def parser() -> argparse.ArgumentParser:
     g = sub.add_parser("register", help="시계를 작업 스케줄러에 건다")
     g.add_argument("--at", nargs="*", metavar="HH:MM", help=AT_HELP)
     g.add_argument("--hand", help="회사 메일 손 mail.py 의 자리 — 없으면 형제 스킬 company-mail 의 것")
-    g.add_argument("--claude", help=CLAUDE_HELP)
+    add_cli(g)
     how = g.add_mutually_exclusive_group()
     how.add_argument("--dry-run", action="store_true", help="걸지 않고 정의와 명령만 보인다")
     how.add_argument("--validate", action="store_true", help="작업 스케줄러가 정의를 받나만 묻는다(등록 안 함)")
     a = sub.add_parser("at", help="보고 시각표를 걸고 바꾼다(작업 스케줄러는 안 건드린다)")
     a.add_argument("at", nargs="*", metavar="HH:MM", help=AT_HELP)
-    a.add_argument("--claude", help=CLAUDE_HELP)
+    add_cli(a)
     a.add_argument("--dry-run", action="store_true", help="걸지 않고 띄울 명령 · 열린 명령 · 막은 명령만 보인다")
     o = sub.add_parser("off", help="보고 예약을 내린다")
     o.add_argument("--dry-run", action="store_true")

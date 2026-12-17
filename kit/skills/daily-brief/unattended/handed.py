@@ -1,7 +1,7 @@
-"""맡긴 일 — 보고 창에서 사람이 골라 맡긴 일들을 작업 폴더에서 claude 한 번으로 차례로 하게 뒤에 띄우고, 도는 동안 일마다의 끝을
+"""맡긴 일 — 보고 창에서 사람이 골라 맡긴 일들을 작업 폴더에서 명령줄(claude · copilot) 한 번으로 차례로 하게 뒤에 띄우고, 도는 동안 일마다의 끝을
 프로그램이 읽는 기록으로 낸다. 사람 없는 실행의 입구 하나다 — 어느 모듈도 이 파일을 싣지 않는다.
 
-    python -X utf8 -I handed.py start --tasks <맡긴 일 JSON> [--work <작업 폴더>] [--claude <claude>] [--hand <mail.py>] [--dir <사용자 폴더>]
+    python -X utf8 -I handed.py start --tasks <맡긴 일 JSON> [--work <작업 폴더>] [--claude <claude> | --copilot <copilot>] [--hand <mail.py>] [--dir <사용자 폴더>]
     python -X utf8 -I handed.py show --id <맡긴 판> [--dir <사용자 폴더>]
     python -X utf8 -I handed.py list [--dir <사용자 폴더>]
     python -X utf8 -I handed.py watch --id <맡긴 판> [--dir <사용자 폴더>]          지킴이 — start 가 떼어 띄운다
@@ -10,14 +10,16 @@ start — 맡긴 일을 받아 기록을 곧 쓰고 지킴이를 떼어 띄운 �
     이 PC 가 로그인을 돌려준 뒤면 잠깐 다시 로그인하고(`loan.lend`), 아니면 claude 를 안 띄우고 로그인으로 맺는다), claude 를 작업 폴더에서 세션을 남긴 채 띄워 그 출력을 때와 함께 받아 적고, 끝나면 까닭을 적고 세션을 놓는다(`loan.release` —
     빌린 로그인은 쓰는 일이 더 없으면 곧 돌려준다).
     실행이 결과 글만 쓰고 맺어 손대지 않은 일이 남으면 같은 세션을 한 번 이어 남은 일을 하게 한다(`untouched` · `RESUME_MOST`).
+    명령줄은 보고와 같은 자리(`launch_base.pick_cli`)가 고른다. claude 는 사람의 평소 설정으로 돌고, copilot 은 묻지 않는 판이라 허락 없는
+    것을 다 거절해, 셸을 입구(`brief_hand`) 한 이름만 열고 그 입구가 회사 손만 「아무 인자나」로 연 권한 파일(판 폴더)로 거른다.
 show — 그 판의 지금 기록(JSON 하나). list — 아직 도는 판의 기록(줄마다 JSON 하나). 판의 폴더는 사용자 폴더의 `daily-brief-handed/` 에
     선다. `--dir` 이 없으면 사용자 폴더를 곁의 스캔(`scan.py status --json`)에 묻는다.
 
-이 손은 일의 글을 읽어 무엇을 가르지 않는다 — 받은 것을 그대로 넘기고, 돌아온 것을 그대로 적는다. 일마다의 끝은 claude 가 결과 글의 첫 줄에
-다는 표지(`MARK`)에서 읽는다 — 흐름에는 일을 가르는 다른 표가 없다. 입력 · 기록의 칸과 상태 낱말은 `references/DESIGN.md` 「맡긴 일의 파일과 기록」 표가
+이 손은 일의 글을 읽어 무엇을 가르지 않는다 — 받은 것을 그대로 넘기고, 돌아온 것을 그대로 적는다. 일마다의 끝은 실행이 결과 글의 첫 줄에
+다는 표지(`MARK`)에서 읽는다 — 흐름에는 일을 가르는 다른 표가 없다. Copilot 의 흐름은 읽는 자리에서 claude 의 꼴로 옮겨 읽는다(`as_claude`). 입력 · 기록의 칸과 상태 낱말은 `references/DESIGN.md` 「맡긴 일의 파일과 기록」 표가
 든다.
 
-종료 값 — 0 됐다 · 2 인자가 틀렸다(맡긴 일 파일의 꼴 · 그런 판이 없다) · 5 띄울 수 없다(작업 폴더 · claude · 메일 손이 없다 — 기록을 안 쓴다).
+종료 값 — 0 됐다 · 2 인자가 틀렸다(맡긴 일 파일의 꼴 · 그런 판이 없다) · 5 띄울 수 없다(작업 폴더 · 명령줄 · 메일 손이 없다 — 기록을 안 쓴다).
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ sys.path[:0] = [str(HERE.parent / "scripts"), str(HERE)]   # 같은 스킬의 �
 from secretary_base import utf8_out  # noqa: E402
 import asks as A  # noqa: E402 — 작업 폴더 읽기 · 걷는 표지는 보고 창의 여는 손과 한 벌이다
 import brief_schedule as S  # noqa: E402
+import claude_launch as L  # noqa: E402
 # 일의 상태 · 판의 끝 낱말 — 바탕이 든다(도는 판의 `end` 는 null)
 from brief_const import (RUN_CUT as CUT, RUN_DIED as DIED, RUN_FINISHED as FINISHED, RUN_LOGIN as LOGIN, TASK_ASKED as ASKED,  # noqa: E402
                          TASK_DOING as DOING, TASK_DONE as DONE, TASK_FAILED as FAILED, TASK_UNKNOWN as UNKNOWN, TASK_WAITING as WAITING)
@@ -75,6 +78,13 @@ TAIL_CHARS = 400                             # 죽은 판의 출력에서 옮겨
 ENTRYPOINT_ENV, ENTRYPOINT = "CLAUDE_CODE_ENTRYPOINT", "daily-brief-handed"
 # 띄우는 꼴 — 권한 깃발 · 도구 · 모델을 안 준다: 사람의 설정이 그대로 실려 대화에서 시킨 것과 같은 판이 된다. 세션은 남긴다(이어 갈 대화)
 CLAUDE_ARGS = ("-p", "--output-format", "stream-json", "--verbose")
+# Copilot 의 꼴 — 사람의 설정(지시 글 · 스킬)은 싣되, 묻지 않고(-p 와 같다) 흐름을 JSON 줄로 낸다. 도구는 읽기 · 셸 · 편집만 보이고, 셸은
+# 입구 한 이름만 · 쓰기는 그 판의 파일 자리(띄우는 폴더) 안만 허락한다 — 임시 폴더도 뺀다. 세션은 남긴다(이어 가기)
+COPILOT_ARGS = ("--no-ask-user", "--output-format", "json", "--available-tools", *C.COPILOT_TOOLS, *C.COPILOT_EDIT_TOOLS,
+                "--allow-tool", C.COPILOT_GATE_RULE, "--allow-tool", "write", "--disallow-temp-dir")
+# ⚠ Copilot 의 편집 도구는 띄운 폴더와 `--add-dir` 로 더한 폴더에 다 쓴다 — 손 스킬 폴더를 더하면 입구가 「아무 인자나」로 연 손(scripts)
+#   자체를 고칠 수 있다. 그래서 스킬 글은 판 폴더의 이 자리에 사본(SKILL.md · references)으로 떠서 그것만 더한다
+DOCS_DIR = "skills"
 
 # 결과 글 첫 줄의 표지 — 「[일 2 · 됨]」. 낱말이 그 일의 상태다. 실행이 받는 글(`handed-run.md` 의 `{marks}` · `{close}` · `{next}`)은
 # 이 낱말로 채운다(`prompt_of`) — 표지 곁의 말(`MARK_NOTES`)도 함께
@@ -276,14 +286,19 @@ def prune(home: pathlib.Path) -> None:
 
 # ── start — 맡기고 곧 돌아온다 ───────────────────────────────────────────────────────
 
-def start(home: pathlib.Path, tasks_path: str, work: str | None, claude: str | None, hand: str | None) -> dict[str, Any]:
-    """맡긴 일 하나를 받는다 — 기록을 쓰고 지킴이를 떼어 띄운 뒤 지금 기록을 낸다. 못 맡기면 `Refused`(기록을 안 쓴다)."""
+def start(home: pathlib.Path, tasks_path: str, work: str | None, given: dict[str, str | None], hand: str | None) -> dict[str, Any]:
+    """맡긴 일 하나를 받는다 — 기록을 쓰고 지킴이를 떼어 띄운 뒤 지금 기록을 낸다. 명령줄은 준 것(`given` — 갈래 → 자리) · 보고가 건 것 ·
+    PATH 차례로 고른다(`launch_base.pick_cli`). 못 맡기면 `Refused`(기록을 안 쓴다)."""
     handed = read_tasks(pathlib.Path(tasks_path))
     place = work_folder(work)
-    saved = str((S.load(home)[0] or {}).get("claude") or "")
-    program = LB.pick_claude(claude, saved)
-    if program is None:
-        raise Refused(EXIT_CANNOT, {"cannot": "noclaude", "message": "Claude Code 명령줄(claude)을 못 찾았습니다 — --claude 로 그 자리를 줍니다"})
+    setting = S.load(home)[0]
+    cli = LB.pick_cli(given, S.cli_of(setting) if setting else None)
+    if cli is None:
+        raise Refused(EXIT_CANNOT, {"cannot": "noclaude", "message": "띄울 명령줄을 못 찾았습니다 — Claude Code(claude)도 Copilot CLI(copilot)도 "
+                                                                    "없습니다. --claude · --copilot 으로 그 자리를 줍니다"})
+    if not LB.shell_ready(cli):
+        raise Refused(EXIT_CANNOT, {"cannot": "noclaude", "message": f"Copilot CLI({cli.path})는 Windows 에서 셸로 PowerShell 7(pwsh)을 쓰는데 "
+                                                                    "이 PC 에 없습니다 — PowerShell 7 을 깔면 맡길 수 있습니다"})
     mail, missing = D.mail_hand(hand)
     if mail is None:
         raise Refused(EXIT_CANNOT, {"cannot": "nohand", "message": missing})
@@ -293,7 +308,7 @@ def start(home: pathlib.Path, tasks_path: str, work: str | None, claude: str | N
     here.mkdir(parents=True)
     st.write_json(here / TASKS_FILE, handed)
     st.write_json(here / RUN_FILE, {"format": FORMAT, "id": run_id, "brief": handed["brief"], "started": stamp(), "work": str(place),
-                                    "files": str(place / FILES_DIR / run_id), "claude": str(program), "hand": str(mail), "pid": None,
+                                    "files": str(place / FILES_DIR / run_id), "cli": cli.kind, "program": str(cli.path), "hand": str(mail), "pid": None,
                                     "claude_pid": None, "job": None, "end": None, "ended": None, "said": "", "exit": None})
     cmd = P.python_argv(HERE / C.HANDED_ENTRY, "watch", "--id", run_id, "--dir", str(home))
 
@@ -317,8 +332,24 @@ LABELS_LINE = "- 결과의 이름표: {labels}\n"
 MARK_LINES = "\n".join(f"[일 1 · {word}]" + (f"   ← {MARK_NOTES[state]}" if state in MARK_NOTES else "") for word, state in MARK_WORDS.items())
 
 
-def prompt_of(handed: dict[str, Any], files: pathlib.Path) -> str:
-    """실행이 받는 글 — 틀(`PROMPT_TEXT`)의 자리(맡긴 일 · 표지)를 채운다. 맡긴 일의 값은 손대지 않고 그대로 싣는다."""
+COPILOT_CALLS = """
+## 회사 손을 부르는 법
+
+이 실행의 셸에서 열린 명령은 입구 {gate} 뒤에 회사 손을 붙인 것뿐입니다 — 손마다 아래 머리를 경로와 따옴표까지 그대로 쓰고, 「…」 자리에 그 스킬 글이 적은 인자를 둡니다. {gate} 로 시작하지 않는 명령은 막혀 있습니다. 손을 부르는 꼴과 인자는 각 스킬의 글({skills})이 듭니다 — 스킬 글의 명령 머리(python -X utf8 -I "<이 스킬>/scripts/…")는 아래 머리로 바꿔 씁니다.
+{commands}
+글을 표준 입력으로 줘야 하는 자리(heredoc)는 PowerShell 의 here-string 을 파이프로 줍니다 — 첫 줄 「@'」와 끝 줄 「'@」 사이에 글을 두고, 끝 줄 뒤에 「 | {gate} <머리> …」를 붙입니다. 한 부름에는 {gate} 하나만 둡니다 — 「;」 · 「&&」 · 「|」 로 다른 명령을 잇지 않습니다. 「{gate}: 이 명령은 열린 꼴이 아니라 돌리지 않았다」(종료 값 126)는 머리가 위와 달랐다는 뜻입니다 — 위 머리 그대로 다시 부릅니다. 파일(메일 본문 따위)은 편집 도구로 위 파일 자리에 씁니다 — 쓰기는 그 자리 안만 됩니다. 스킬 글은 읽기 전용 사본입니다.
+"""
+
+
+def copilot_calls(opened: list[str], skills: list[pathlib.Path]) -> str:
+    """Copilot 판의 실행이 받는 글에 더하는 절 — 입구 뒤에 붙일 회사 손의 머리(`opened` — 권한 파일의 열린 꼴)와 그 스킬 글의 자리."""
+    return COPILOT_CALLS.format(gate=C.HAND_GATE, skills=" · ".join(f"{d.as_posix()}/SKILL.md" for d in skills) or "회사 메일 스킬 company-mail",
+                                commands="\n".join(f"- {C.HAND_GATE} {c.replace(' *', ' …')}" for c in opened))
+
+
+def prompt_of(handed: dict[str, Any], files: pathlib.Path, calls: str = "") -> str:
+    """실행이 받는 글 — 틀(`PROMPT_TEXT`)의 자리(맡긴 일 · 표지 · 손을 부르는 법 — claude 판은 빈 글)를 채운다. 맡긴 일의 값은 손대지 않고
+    그대로 싣는다."""
     blocks = "\n".join(TASK_BLOCK.format(n=n, kind=t["kind"], line=t["line"], title=t["card"]["title"],
                                          labels=LABELS_LINE.format(labels=" · ".join(t["labels"])) if t.get("labels") else "",
                                          lines="\n".join(f"  > {x}" for x in t["card"]["lines"]) or "  > (없음)")
@@ -326,7 +357,7 @@ def prompt_of(handed: dict[str, Any], files: pathlib.Path) -> str:
     text = PROMPT_TEXT.read_text(encoding="utf-8")
     for key, value in (("{count}", str(len(handed["tasks"]))), ("{files}", files.as_posix()),
                        ("{now}", tm.seoul(tm.utc_now(), "%Y-%m-%d %H:%M")), ("{marks}", MARK_LINES), ("{close}", CLOSE_WORD),
-                       ("{next}", NEXT_WORD), ("{tasks}", blocks)):   # 맡긴 일이 맨 끝 — 카드의 글에 든 「{…}」을 또 채우지 않는다
+                       ("{next}", NEXT_WORD), ("{calls}", calls), ("{tasks}", blocks)):   # 맡긴 일이 맨 끝 — 카드의 글에 든 「{…}」을 또 채우지 않는다
         text = text.replace(key, value)
     return text
 
@@ -364,7 +395,7 @@ def kill_tree(pid: int) -> None:
 
 def watch(home: pathlib.Path, run_id: str) -> int:
     """지킴이 한 판 — 작업 묶음에 저를 넣고, 사내 세션을 보고, 맡긴 일을 claude 로 하게 한 뒤(`converse`) 끝의 까닭을 적는다. 어디서 지든 끝을
-    적는다(띄운 claude 는 `run_claude` 가 거둔다)."""
+    적는다(띄운 명령줄은 `run_once` 가 거둔다)."""
     rec = read_run(home, run_id)
     if rec is None or rec.get("end"):
         return EXIT_ARGS
@@ -377,7 +408,7 @@ def watch(home: pathlib.Path, run_id: str) -> int:
         # 쓴다고 적었나(산 세션 · 오늘 돌려준 로그인을 잠깐 빌림) — 못 적었으면(잠금 · 빌림 파일을 그 순간 못 다룸) 끝에 놓지도 않는다
         borrowed = LN.lend(home, hand, tm.utc_now(), LN.RUN, CEILING_S + C.LEND_CALL_S, lost)
         if not borrowed and lost:
-            update_run(home, run_id, {"end": LOGIN, "ended": stamp(), "said": "띄우기 전에 보니 사내 세션이 없어 claude 를 띄우지 않았다"})
+            update_run(home, run_id, {"end": LOGIN, "ended": stamp(), "said": "띄우기 전에 보니 사내 세션이 없어 실행을 띄우지 않았다"})
             return EXIT_OK
         code, end, handed, seen = converse(home, run_id, rec, hand)
         update_run(home, run_id, settle(run_dir(home, run_id), hand, code, end, handed, seen))
@@ -391,35 +422,75 @@ def watch(home: pathlib.Path, run_id: str) -> int:
         job.disarm()
 
 
+def run_cli(rec: dict[str, Any]) -> LB.Cli:
+    """그 판의 명령줄 — 기록의 `cli` · `program`(옛 기록은 `claude` 칸 하나 — claude 다)."""
+    return LB.Cli(rec.get("cli") or C.CLI_CLAUDE, pathlib.Path(rec.get("program") or rec[C.CLI_CLAUDE]))
+
+
+def skill_docs(skills: list[pathlib.Path], dest: pathlib.Path) -> list[pathlib.Path]:
+    """손 스킬의 글(SKILL.md · references)을 `dest` 아래 스킬 이름 폴더로 새로 뜬다(`DOCS_DIR` 의 까닭). 내는 것 — 뜬 폴더들."""
+    got = []
+    for d in skills:
+        to = dest / d.name
+        shutil.rmtree(to, ignore_errors=True)
+        to.mkdir(parents=True)
+        if (d / "SKILL.md").is_file():
+            shutil.copy2(d / "SKILL.md", to / "SKILL.md")
+        if (d / "references").is_dir():
+            shutil.copytree(d / "references", to / "references")
+        got.append(to)
+    return got
+
+
+def runner(home: pathlib.Path, here: pathlib.Path, rec: dict[str, Any], hand: pathlib.Path) -> tuple[list[str], dict[str, str], str, str]:
+    """그 판의 명령줄을 띄울 (머리 — 실행 파일과 인자, 환경, 받는 글에 더할 절, 띄울 폴더). Claude 는 작업 폴더에서 띄운다. Copilot 이면 회사
+    손을 「아무 인자나」로 연 권한 파일과 입구 이름표를 판 폴더(`here`)에 짓고 그 이름표를 PATH 맨 앞에 두며, 손들의 스킬 글 사본을 더하고
+    그 판의 파일 자리(`files`)에서 띄운다 — 쓰기가 그 자리에 갇힌다. 부작용 — Copilot 판의 그 파일들."""
+    cli, env = run_cli(rec), child_env(dict(os.environ))
+    if cli.kind != C.CLI_COPILOT:
+        return [str(cli.path), *CLAUDE_ARGS], env, "", rec["work"]
+    p = L.places(hand, home)
+    opened, docs = L.hand_commands(p), skill_docs(L.skill_dirs(p), here / DOCS_DIR)
+    st.write_json(here / C.HAND_POLICY_FILE, {"permissions": {"allow": [f"Bash({c})" for c in opened], "deny": []}})
+    return ([str(cli.path), *COPILOT_ARGS, "--add-dir", str(here / DOCS_DIR)],
+            LB.gate_env(env, LB.write_gate(here, C.HAND_POLICY_FILE)), copilot_calls(opened, docs), rec["files"])
+
+
+def resumed_args(kind: str, session: str) -> list[str]:
+    """같은 세션을 잇는 인자 — 명령줄마다 꼴이 다르다."""
+    return [f"--resume={session}"] if kind == C.CLI_COPILOT else ["--resume", session]
+
+
 def converse(home: pathlib.Path, run_id: str, rec: dict[str, Any], hand: pathlib.Path) -> tuple[int, str | None, dict[str, Any], dict[str, Any]]:
-    """맡긴 일을 claude 로 한다 — 실행이 받는 글을 쓰고 claude 를 띄운다(`run_claude`). 표지만 쓰고 차례를 마쳐 끝난 실행은 하다 만 일이 없고
+    """맡긴 일을 그 판의 명령줄로 한다 — 실행이 받는 글을 쓰고 띄운다(`run_once`). 표지만 쓰고 차례를 마쳐 끝난 실행은 하다 만 일이 없고
     사내 세션이 살았을 때만 같은 세션을 `RESUME_MOST` 번까지 잇는다(두 번 들지 않게). 내는 것 — 마지막 실행의 (종료 값, 끝 · 끊었으면 `CUT`,
     맡긴 일, 그 뒤 흐름을 읽은 것 — `settle` 이 다시 안 읽는다)."""
     here = run_dir(home, run_id)
     files = pathlib.Path(rec["files"])
     files.mkdir(parents=True, exist_ok=True)
     handed = read_tasks_of(here)
-    (here / PROMPT_FILE).write_text(prompt_of(handed, files), encoding="utf-8")
-    args, began, resumed, given_path = list(CLAUDE_ARGS), datetime.now(), 0, here / PROMPT_FILE
+    head, env, calls, cwd = runner(home, here, rec, hand)
+    (here / PROMPT_FILE).write_text(prompt_of(handed, files, calls), encoding="utf-8")
+    cmd, began, resumed, given_path = head, datetime.now(), 0, here / PROMPT_FILE
     while True:
-        code, end = run_claude(home, run_id, rec, args, given_path, CEILING_S - (datetime.now() - began).total_seconds(), resumed)
+        code, end = run_once(home, run_id, cmd, cwd, env, given_path, CEILING_S - (datetime.now() - began).total_seconds(), resumed)
         seen = parse_stream(here / STREAM_FILE, len(handed["tasks"]))
         left, session = untouched(handed["tasks"], seen), seen["session"]
         if end or code != 0 or not left or not session or resumed >= RESUME_MOST or SL.look(hand) == SL.LOST:
             return code, end, handed, seen
         resumed += 1
-        args, given_path = [*CLAUDE_ARGS, "--resume", session], here / RESUME_FILE
+        cmd, given_path = [*head, *resumed_args(run_cli(rec).kind, session)], here / RESUME_FILE
         given_path.write_text(RESUME_TEXT.format(left=" · ".join(f"일 {n}" for n in left)), encoding="utf-8")
 
 
-def run_claude(home: pathlib.Path, run_id: str, rec: dict[str, Any], args: list[str], given_path: pathlib.Path, left_s: float,
-               resumed: int) -> tuple[int, str | None]:
-    """claude 한 번 — 받는 글(`given_path`)을 주어 작업 폴더에서 띄우고, 출력을 흐름 파일에 받아 적으며 남은 시한(`left_s` 초 · 적어도 1 초)까지
-    기다린다. 내는 것 — (종료 값, 끝): 시한을 넘기면 끊고 끝은 `CUT`, 아니면 None. 어디서 지든 띄운 claude 를 거두고 다시 던진다."""
+def run_once(home: pathlib.Path, run_id: str, cmd: list[str], cwd: str, env: dict[str, str], given_path: pathlib.Path,
+             left_s: float, resumed: int) -> tuple[int, str | None]:
+    """명령줄 한 번 — 받는 글(`given_path`)을 주어 `cwd` 에서 `cmd` 를 띄우고, 출력을 흐름 파일에 받아 적으며 남은 시한(`left_s` 초 · 적어도
+    1 초)까지 기다린다. 내는 것 — (종료 값, 끝): 시한을 넘기면 끊고 끝은 `CUT`, 아니면 None. 어디서 지든 띄운 것을 거두고 다시 던진다."""
     here = run_dir(home, run_id)
     with given_path.open("rb") as given, (here / ERR_FILE).open("ab") as err:
-        proc = subprocess.Popen([rec["claude"], *args], cwd=rec["work"], stdin=given, stdout=subprocess.PIPE, stderr=err,
-                                env=child_env(dict(os.environ)), close_fds=True, **P.quiet())
+        proc = subprocess.Popen(cmd, cwd=cwd, stdin=given, stdout=subprocess.PIPE, stderr=err,
+                                env=env, close_fds=True, **P.quiet())
     try:
         update_run(home, run_id, {"claude_pid": proc.pid, "resumed": resumed})
         reader = threading.Thread(target=pump, args=(proc, here / STREAM_FILE), daemon=True)
@@ -483,6 +554,38 @@ def split_marks(text: str) -> tuple[str, list[tuple[int, str, str]]]:
     return text[:found[0].start()], out
 
 
+COPILOT_RESULT = "sessionId"                 # Copilot 의 맺음 사건(`result`)에만 서는 칸 — claude 의 맺음 사건은 `session_id` 다
+
+
+def as_claude(e: dict[str, Any], memo: dict[str, Any]) -> dict[str, Any] | None:
+    """Copilot 의 흐름 사건 하나 → claude 의 꼴(`parse_stream` 이 읽는 것) · 옮길 것이 없으면 None. claude 의 사건은 그대로 낸다.
+    `memo` 는 앞 사건에서 기억할 것 — 마지막 답 글(`text`) · 세션 오류(`error`) · 모델(`model`). 꼴의 원본은 Copilot CLI 에 함께 든
+    `schemas/session-events.schema.json` 이다 — 답 글과 부름은 `assistant.message`(data.content · data.toolRequests), 새 부탁은
+    `user.message`, 맺음은 최상위 `sessionId` · `exitCode` 를 든 `result`, 실패는 `session.error`."""
+    kind, data = e.get("type"), e.get("data") if isinstance(e.get("data"), dict) else {}
+    if kind in ("assistant.turn_start", "session.tools_updated") and isinstance(data.get("model"), str):
+        memo["model"] = data["model"]
+        return None
+    if kind == "user.message":                     # 이은 실행의 첫 사건 — claude 의 시작 사건처럼 앞 실행의 마지막 카드를 닫는다
+        memo["error"] = None
+        return {"type": "system", "subtype": "init", "model": memo.get("model")}
+    if kind == "assistant.message":
+        text = data.get("content") if isinstance(data.get("content"), str) else ""
+        memo["text"] = text if text.strip() else memo.get("text", "")
+        calls = data.get("toolRequests") if isinstance(data.get("toolRequests"), list) else []
+        return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}, *({"type": "tool_use"} for _ in calls)]}}
+    if kind == "session.error":
+        memo["error"] = str(data.get("message") or data.get("errorType") or "session.error")
+        return None
+    if kind == "result" and COPILOT_RESULT in e:
+        failed = bool(memo.get("error")) or e.get("exitCode") not in (0, None)
+        return {"type": "result", "subtype": "error" if failed else "success", "is_error": failed, "session_id": e.get(COPILOT_RESULT),
+                "result": (memo.get("error") if failed else None) or memo.get("text", "")}
+    if isinstance(kind, str) and "." in kind:      # Copilot 의 다른 사건(도구 실행 · MCP · 생각 따위) — 읽을 것이 없다
+        return None
+    return e
+
+
 def parse_stream(path: pathlib.Path, tasks: int) -> dict[str, Any]:
     """흐름 파일 → {session, model, result(마지막 맺음 사건), cost · turns(맺음마다 더한 것), marks: {번호: {state, t, text}}, tools: [부른 때 …],
     called_since_mark: 마지막 표지 뒤에 부름이 있었나(흐름의 차례로 — 때는 같은 천분의 일 초에 겹칠 수 있다), loose: 마지막 부름 뒤 표지에 안
@@ -490,7 +593,7 @@ def parse_stream(path: pathlib.Path, tasks: int) -> dict[str, Any]:
     온 글은 그 일의 결과 글에 붙는다. 같은 번호의 표지가 다시 서면 나중 것이다."""
     seen: dict[str, Any] = {"session": None, "model": None, "result": None, "marks": {}, "tools": [], "loose": [], "first": None,
                             "last": None, "cost": None, "turns": None, "called_since_mark": False}
-    current = None
+    current, memo = None, {}
     for row in st.read_jsonl(path):
         t = str(row.get("t") or "")
         seen["last"] = t or seen["last"]
@@ -498,7 +601,7 @@ def parse_stream(path: pathlib.Path, tasks: int) -> dict[str, Any]:
             e = json.loads(str(row.get("line") or ""))
         except ValueError:
             continue
-        if not isinstance(e, dict):
+        if not isinstance(e, dict) or (e := as_claude(e, memo)) is None:
             continue
         seen["first"] = seen["first"] or t
         kind = e.get("type")
@@ -624,11 +727,12 @@ def record(home: pathlib.Path, run_id: str) -> dict[str, Any] | None:
 
 def described(home: pathlib.Path, rec: dict[str, Any]) -> dict[str, Any]:
     """판의 기록과 살았나(`run_state` 가 낸 것) → 내보일 기록 — 흐름 파일에서 세션 · 모델 · 값 · 일마다의 끝을 읽어 얹는다(`run_state` 가 이미
-    읽었으면 그것을)."""
+    읽었으면 그것을). `session` 은 VS Code 에서 이어 갈 대화라 claude 판에만 선다 — Copilot 의 세션은 그 창이 못 연다."""
     handed, seen = rec.get(STREAMED) or streamed(run_dir(home, rec["id"]))
     result = seen["result"] or {}
+    session = seen["session"] if (rec.get("cli") or C.CLI_CLAUDE) == C.CLI_CLAUDE else None
     return {"format": FORMAT, "id": rec["id"], "brief": rec.get("brief") or "", "started": rec.get("started"), "ended": rec.get("ended"),
-            "alive": rec["alive"], "end": rec.get("end"), "said": rec.get("said") or "", "session": seen["session"], "work": rec.get("work"),
+            "alive": rec["alive"], "end": rec.get("end"), "said": rec.get("said") or "", "session": session, "work": rec.get("work"),
             "files": rec.get("files"), "model": seen["model"], "cost": seen["cost"], "turns": seen["turns"], "resumed": rec.get("resumed") or 0,
             "end_text": result.get("result") if isinstance(result.get("result"), str) else "",
             "tasks": task_states(handed["tasks"], seen, not rec["alive"], rec.get("ended"))}
@@ -668,7 +772,9 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("start", help="맡긴 일을 받아 뒤에서 띄우고 곧 돌아온다")
     s.add_argument("--tasks", required=True, help="맡긴 일 JSON 파일(꼴은 references/DESIGN.md 「맡긴 일」)")
     s.add_argument("--work", help=f"작업 폴더 — 없으면 {A.WORK_ENV}")
-    s.add_argument("--claude", help="띄울 claude — 없으면 보고가 건 것, 그것도 없으면 PATH")
+    which = s.add_mutually_exclusive_group()
+    for kind in C.CLI_NAMES:
+        which.add_argument(f"--{kind}", help=f"띄울 {kind} — 둘 다 없으면 보고가 건 것, 그것도 없으면 PATH 의 claude, 그다음 copilot")
     s.add_argument("--hand", help="회사 메일 손 mail.py — 없으면 형제 스킬 company-mail 의 것")
     s.add_argument("--dir", help=D.DIR_HELP)
     for name, words in (("show", "그 판의 지금 기록"), ("watch", "지킴이 — start 가 띄운다")):
@@ -706,7 +812,7 @@ def main(argv: list[str] | None = None) -> int:
         emit(got if got else {"error": "args", "message": why})
         return EXIT_OK if got else EXIT_ARGS
     try:
-        emit(start(home, a.tasks, a.work, a.claude, a.hand))
+        emit(start(home, a.tasks, a.work, {kind: getattr(a, kind) for kind in C.CLI_NAMES}, a.hand))
         return EXIT_OK
     except Refused as exc:
         emit(exc.body)

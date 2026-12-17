@@ -6,7 +6,8 @@
   서버의 모델 목록(떠 있나 · 무엇을 띄웠나).
 내는 것 — 도구마다 한 줄: deep 모델 · errand 모델 · 그 도구의 러너 스킬이 깔린 자리, 러너를 여는 법(`RUNNER_RULE`), 그리고 도구마다
   셸과 울타리 · 그 도구가 먼저 받는 일(고르기에 드는 차이 — FENCE)과 리뷰를 부르는 법(이 PC · 이 자리에서 되는 것만 —
-  `review_lines`). 칸이 `-` 면 그 도구는
+  `review_lines`). 도구의 명령(`CLIS`)이 PATH 에 없으면 그 러너 칸에 그렇다고 단다. 표 밑에 copilot 한 줄이 더 선다 — 표의 모델이
+  아니라 제 내장 에이전트 종류(`COPILOT_AGENTS`)로 무게를 진다. 칸이 `-` 면 그 도구는
   이 자리에서 그 무게를 못 진다(표에 줄이 없다). 「도구 기본」은 표가 `-` 로 두어 도구 제 설정의 모델로 뜨는 칸이다.
   자리를 모르면 두 자리에 다 있는 칸만 남기고 그렇다고 말한다 — 모를 때 넓게 남기면 그 자리에서 무게를 못 지는 칸을 고르게 된다.
   맨 뒤에는 자리와 무관한 둘 — 이 PC 한 줄(논리 코어 수 · 남은 메모리 — `machine_line`)과 이 저장소가 upstream 보다 앞선 커밋
@@ -18,6 +19,7 @@
 """
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -35,8 +37,14 @@ CLAUDE_LANE = 'claude-lane'
 # 도구마다 그 도구에게 맡기는 러너 스킬 — Claude 는 같은 앱 안에서는 서브에이전트(Agent 도구)라 러너가 없다. 로컬 추론 서버의 레인은
 #   셸 레인 러너를 그 서버로 돌린다(`--billing local`) — 셸 · 트리 · 끝 줄이 같고 요청이 가는 곳만 다르다
 RUNNER = {'claude': 'claude-background', 'agy': 'agy-background', 'codex': 'codex-copilot-background', 'local': CLAUDE_LANE}
+# 도구마다 띄울 명령 — PATH 에 하나도 없으면 그 도구의 러너는 이 PC 에서 못 띄운다. Codex 러너는 Codex 가 없으면 Copilot 으로 띄운다
+CLIS = {'claude': ('claude',), 'codex': ('codex', 'copilot'), 'agy': ('agy',), 'copilot': ('copilot',)}
+# Copilot 은 표의 모델이 아니라 제 내장 에이전트로 무게를 진다 — `task` 도구의 `agent_type` 이 고르고, 그 에이전트의 모델은 Copilot 이 정한다.
+#   부를 때 모델을 주는 인자는 공식 문서에 이름이 없어 안 쓴다
+COPILOT = 'copilot'
+COPILOT_AGENTS = {'deep': 'general-purpose', 'errand': 'explore(읽기) · task(명령으로 재기)'}
 # 고르기에 드는 차이 둘 — 셸(제 주장을 재 볼 손)과 울타리(상태 변화를 막는 것). 띄우는 법 · 플래그 · 한도는 러너 스킬이 든다
-FENCE = {'claude': '같은 앱의 서브에이전트: 셸 ○ · 격리 워크트리 · 세션의 한도를 같이 쓴다 · 세션의 도구와 승인을 물려받는 것은 여기뿐이라 '
+FENCE = {'claude': '같은 앱의 서브에이전트: 셸 ○ · 격리 워크트리 · 세션의 한도를 같이 쓴다 · 세션의 도구와 승인을 물려받는 것은 같은 앱의 서브에이전트뿐이라(Copilot 이면 copilot 줄) '
                    '이 PC 의 실물(앱 · 홈 · 설정 · 세션 도구)을 만지는 일과 맡기는 앱이 부르는 모델로 할 일은 여기로 준다. '
                    '러너(claude-background): 셸 × · 허락 + 작업 자리. '
                    f'-p 레인({CLAUDE_LANE}): 셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음 · 결제는 구독이나 API 키 — 셸 · 커밋이 드는 '
@@ -45,14 +53,18 @@ FENCE = {'claude': '같은 앱의 서브에이전트: 셸 ○ · 격리 워크�
                 '조사는 여기가 먼저 받는다',
           'codex': '셸 ○ · 사용자 권한(고치기 레인은 부모가 만든 격리 작업 자리와 봉투의 소유권이 울타리). Copilot 이 받으면 고치기 레인은 셸 ○ · '
                   'push 막음 · 같은 울타리, 읽기 · 리뷰 레인은 셸 ×',
-         'local': f'{CLAUDE_LANE} 과 같은 울타리(셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음) · 한도도 비용도 없다 — 묻지 않고 준다'}
+         'local': f'{CLAUDE_LANE} 과 같은 울타리(셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음) · 한도도 비용도 없다 — 묻지 않고 준다',
+         COPILOT: '같은 앱의 서브에이전트(`task` 도구 · `agent_type`): 셸 ○ · 부모 세션의 권한을 그대로 받고 못 넓힌다 · 격리 워크트리가 없어 '
+                  '파일을 고치는 레인은 한 번에 하나다(병렬은 찾기 · 재기 · 리뷰만) · 고치는 레인은 무게와 상관없이 general-purpose 다(explore 는 '
+                  '못 고친다) · 모델은 에이전트 종류가 정한다(explore · task 는 가벼운 판, general-purpose · code-review 는 무거운 판) · '
+                  'explore · task · code-review 는 저장소 지시 글을 안 받으니 봉투가 다 든다'}
 # Codex 의 웹 — 자리 값이 웹을 끈 자리에서만 울타리 줄에 덧붙인다(그 자리의 Codex 에 웹이 드는 조사를 안 주게)
 CODEX_WEB_OFF_TEXT = f' · 웹 ×({common.CODEX_WEB_SEARCH_ENV}={common.CODEX_WEB_OFF}) — 웹이 드는 조사는 다른 줄로'
 # 러너를 여는 법 — 받는 쪽이 러너로 정해진 맡기기만 지나는 글이라, 모든 맡기기가 읽는 스킬 본문이 아니라 러너 칸 곁에 찍는다
 RUNNER_RULE = ('맡길 곳이 다른 도구나 -p 레인이면 사람에게 묻거나 봉투를 쓰기 전에 위 러너 칸의 「열 글」부터 읽고 그대로 띄우고 거둔다 — '
                '띄우는 꼴과 사람만 하는 일이 거기 있다. 러너는 스킬 목록에 안 떠 스킬 도구로 부르지 않고 그 파일을 읽는다(Claude Code 는 러너 '
-               '호출을 거절하며 다른 길로 대신하지 말라고 답해, 그 답을 따르면 맡기기가 멈춘다). 맡기는 도구 제 러너는 제 홈에 없다 — 저에게 '
-               '되맡기는 길은 없다')
+               '호출을 거절하며 다른 길로 대신하지 말라고 답해, 그 답을 따르면 맡기기가 멈춘다). 맡기는 도구 제 러너는 제 홈에 없다 — 저에게는 '
+               '러너가 아니라 같은 앱의 서브에이전트(Claude 의 Agent · Copilot 의 task)로 맡긴다')
 # 이 PC 가 한 번에 받는 레인 — 코어 수를 찍는 줄에 붙여, 그 수를 읽는 자리에서 그 수로 무엇을 가르나를 함께 본다
 MACHINE_RULE = ('검사를 돌리는 레인은 코어 수 안에서만 동시에 두고 넘치는 것은 물결로 나눠 앞 물결을 거둔 뒤 띄운다(포화는 거짓 빨강으로 '
                 '돌아온다). 레인의 커밋 게이트도 그 검사라, 게이트가 분 단위인 저장소에서는 커밋이 겹치지 않게 물결을 나눈다')
@@ -61,7 +73,7 @@ REVIEW_CLAUDE = '같은 앱이면 `/code-review`(레인이 제 트리를 리뷰�
 REVIEW_CODEX = {'inside': 'Codex 레인이 `--review` 로 제 변경을 직접 리뷰한다',
                 'outside': 'Codex 레인이 `--review` 로 제 변경을 리뷰하고 한도면 Copilot 의 내장 리뷰 에이전트가 받는다',
                 None: 'Codex 레인이 `--review` 로 제 변경을 리뷰한다(사외는 한도면 Copilot 의 내장 리뷰 에이전트가 받는다)'}
-REVIEW_COPILOT_SESSION = 'Copilot 세션 안에서는 `/review`'
+REVIEW_COPILOT_SESSION = 'copilot: 세션 안에서는 `/review` · 레인의 리뷰는 `task` 도구의 agent_type `code-review`'
 # agy 는 내장 리뷰가 없어 우리가 놓은 사용자 에이전트로 리뷰한다 — 그 파일이 이 PC 의 agy 홈에 놓였을 때만 된다
 AGY_REVIEW_AGENT = 'change-review'
 # 러너 스킬이 깔리는 자리 — 설치기의 갈 곳 표(tool-homes.conf)가 맡기기 러너를 놓는 스킬 홈과, 이 스킬 곁(저장소의 스킬 폴더)
@@ -205,6 +217,18 @@ def local_text(served):
             + (' · 맡길 일에 맞는 쓰는 때의 판이 없으면 로컬에 안 준다' if picks else ''))
 
 
+def absent_text(tool):
+    """그 도구의 명령(`CLIS`)이 PATH 에 하나도 없으면 그렇다는 말 — 러너가 깔려 있어도 띄울 것이 없다. 첫 명령만 없고 뒤의 것으로 띄우면
+    그렇다는 말(Codex 러너가 Copilot 으로만 뜬다 — Copilot 세션이 부르면 러너가 저를 되부르는 길이라 스스로 자른다), 다 있으면 빈 말."""
+    names = CLIS.get(tool, ())
+    found = [n for n in names if shutil.which(n)]
+    if not names or names[0] in found:
+        return ''
+    if found:
+        return f' · 이 PC 에 {names[0]} 명령이 없다 — {found[0]} 로만 띄운다(Copilot 세션이면 copilot 줄로)'
+    return f' · 이 PC 에 {" · ".join(names)} 명령이 없다 — 러너로는 못 띄운다'
+
+
 def runner_text(tool, places, served):
     """러너 칸의 말 — `runner_places` 의 것을 사람이 읽는 한 칸으로. `served` 는 로컬 추론 서버가 띄운 모델(`LocalServed` · 안 떴으면 None)."""
     def where(name, missing):
@@ -213,8 +237,15 @@ def runner_text(tool, places, served):
         return f'{CLAUDE_LANE} --billing local{where(CLAUDE_LANE, "(없음)")} · {local_text(served)}'
     if tool == 'claude':
         return (f'같은 앱이면 서브에이전트(Agent) · 밖에서는 {RUNNER[tool]}{where(RUNNER[tool], "(없음)")}'
-                f' · 셸 레인 {CLAUDE_LANE}{where(CLAUDE_LANE, "(없음)")}')
-    return RUNNER[tool] + where(RUNNER[tool], '(없음 — 이 자리에서 못 띄운다)')
+                f' · 셸 레인 {CLAUDE_LANE}{where(CLAUDE_LANE, "(없음)")}{absent_text(tool)}')
+    return RUNNER[tool] + where(RUNNER[tool], '(없음 — 이 자리에서 못 띄운다)') + absent_text(tool)
+
+
+def copilot_row():
+    """Copilot 줄 — 표가 아니라 제 내장 에이전트(`COPILOT_AGENTS`)로 무게를 지고, 같은 앱이면 `task` 도구로 맡긴다. 밖의 앱에서는 Codex 러너가
+    Codex 다음으로 Copilot 을 띄운다."""
+    return (f'{COPILOT:<8}{COPILOT_AGENTS["deep"]:<34}{COPILOT_AGENTS["errand"]:<34}같은 앱이면 `task` 도구(agent_type 이 위 칸) · '
+            f'밖에서는 {RUNNER["codex"]} 가 Codex 다음으로 받는다{absent_text(COPILOT)}')
 
 
 def tool_rows(cell, site, here):
@@ -285,9 +316,11 @@ def report(site, unknown, rows, has_agent, served):
     lines.append(f'{"도구":<8}{"deep":<34}{"errand":<34}러너')
     for tool, deep, errand, places in rows:
         lines.append(f'{tool:<8}{shown(deep):<34}{shown(errand):<34}{runner_text(tool, places, served)}')
-    lines.append('칸이 - 면 그 도구는 이 자리에서 그 무게를 못 진다. 넘길 차례(fallback)는 러너가 스스로 따른다.')
+    lines.append(copilot_row())
+    lines.append('칸이 - 면 그 도구는 이 자리에서 그 무게를 못 진다. copilot 의 칸은 모델이 아니라 내장 에이전트 종류다. '
+                 '넘길 차례(fallback)는 러너가 스스로 따른다.')
     lines.append('러너 — ' + RUNNER_RULE)
-    lines.append('셸 · 울타리 — ' + ' / '.join(f'{tool}: {fence_text(tool)}' for tool in TOOLS))
+    lines.append('셸 · 울타리 — ' + ' / '.join(f'{tool}: {fence_text(tool)}' for tool in (*TOOLS, COPILOT)))
     lines.append('리뷰 — ' + ' / '.join(review_lines(site, has_agent)))
     for line in (machine_line(), ahead_line()):
         if line:
