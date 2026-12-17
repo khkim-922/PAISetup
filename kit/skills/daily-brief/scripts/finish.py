@@ -3,8 +3,6 @@
 
 - **기록 절을 잇는다** — 지난 보고 글의 「끝났다고 하신 것」 · 「안 끝났다고 하신 것」을 새 글에 잇는다. 사용자가 정하신 것은 날마다 모델이
   옮겨 적지 않는다. 지난 글을 못 읽으면 창을 짓지 않는다(`Unread`)
-- **승인한 휴가의 절을 넣는다** — 결재 손의 `leaves --passed` 로 이번 주 · 다음 주에 내가 거친 팀원 휴가를 받아 사람 × 날의 절을 넣는다
-  (`brief_leaves` — 없으면 안 넣는다). 모델은 이 절을 쓰지 않는다
 - **「일정 넣기」 줄에 열쇠를 단다** — 열쇠 없는 줄마다 일정 손의 미리 보기를 같은 값으로 불러, 받은 열쇠를 그 줄 끝에 달고 그 시각의 지금
   (비었다 · 겹치는 일정)을 카드의 점으로 넣는다. 사람이 보는 판과 누른 뒤 넣는 손이 견주는 판이 한 미리 보기에서 나온다 — 모델은 열쇠를
   옮겨 적지 않는다. 이미 든 일정 · 미리 보기를 못 받은 줄은 열쇠 없이 그렇다는 점을 단다(창은 넣기 단추 대신 그 말을 단다)
@@ -30,7 +28,6 @@ from secretary_base import WORK_FILE  # noqa: E402
 from work_facts import DONE as WORK_DONE  # noqa: E402
 from brief_files import TEXT_SUFFIX, WINDOW_SUFFIX, kept_briefs  # noqa: E402
 from brief_inline import UNID_HEX, first_unid, plain  # noqa: E402
-from brief_leaves import put_leaves  # noqa: E402
 from brief_put import KEY_MARK, PUT_KEY, PUT_SPLIT, Put  # noqa: E402
 from brief_sections import DONE_SECTION, NONE_ROW, REOPEN_SECTION, fold, section_rows, section_span  # noqa: E402
 from brief_tasks import put_in  # noqa: E402
@@ -45,14 +42,11 @@ NOW_ALREADY = "같은 일정이 이미 있어 넣지 않습니다"
 NOW_UNSEEN = "일정을 확인하지 못해 이 창에서는 넣지 않습니다 — 대화에서 「그 약속 넣어 줘」 하시면 넣습니다"
 
 
-def finish(text: str, folder: pathlib.Path, made: dt.datetime, preview=presses.run_calendar,
-           leaves=presses.run_leaves) -> tuple[str, list[str]]:
+def finish(text: str, folder: pathlib.Path, made: dt.datetime, preview=presses.run_calendar) -> tuple[str, list[str]]:
     """모델이 쓴 보고 글 → (마무리한 글, 끝 줄 앞에 낼 경고). `made` — 이 글이 지을 보고 글의 지은 때(창을 짓는 손이 파일 이름과 함께 정한
-    시각), 「끝난 일」 기준의 열쇠이고 승인한 휴가 표의 두 주를 정한다. `preview` 는 일정 손, `leaves` 는 결재 손의 승인한 휴가를 부르는
-    손(시험이 갈아 끼운다)."""
+    시각), 「끝난 일」 기준의 열쇠다. `preview` 는 일정 손을 부르는 손(시험이 갈아 끼운다)."""
     text = carry(text, folder)
     text, last = stamp_puts(text, preview)
-    text = put_leaves(text, made.date(), leaves)
     return text, last + record_closed(folder, made)
 
 

@@ -7,7 +7,7 @@ start 는 None. 답은 dict(JSON 하나로 찍힌다). 멈출 때는 ``ep_comman
 다른 손(읽기 · 쓰기 · 창)을 안 부른다 — 바탕 ``iams`` 와 표 ``approval_table`` 만 읽는다.
 
 짜임 — 손(``leaves``)이 손가락을 엮는다: 결재가 끝난 함 하나(``REACH`` — 내 휴가는 올린 결재의 완료함, 승인한 휴가는 내가 거친 결재의
-완료함)를 HR(노무) 결재로만 묻고(``asked``) → 근태 업무의 줄마다 세부 거래 하나로 XML 자료를 읽어 휴가 칸으로 풀고(``leave_of``) → 끝난
+완료함 — 내가 올린 문서는 뺀다)를 HR(노무) 결재로만 묻고(``asked``) → 근태 업무의 줄마다 세부 거래 하나로 XML 자료를 읽어 휴가 칸으로 풀고(``leave_of``) → 끝난
 취소 결재가 같은 사람의 같은 휴가를 지우고(``cancelled``) → 기간에 걸린 것만 낸다. 확정된 휴가만 낸다 — 진행 중인 결재는 반려 · 취소될 수
 있고, 올린 결재가 멈춘 것은 일일 보고의 「올리신 결재 · 진행 중」이 든다. 반려 · 취소 함은 휴가가 아니라 안 묻는다.
 
@@ -115,8 +115,10 @@ def leaves(app, args) -> dict:
     passed = bool(getattr(args, "passed", False))
     lo = iams.months_after(today, -LOOK_MONTHS) + timedelta(days=1)
     found, cancels, unread = [], [], []
+    # 승인한 휴가에서 내가 올린 문서는 뺀다 — 직책자 계정의 결재완료 함에는 본인 근태 결재도 섞인다. 문서 ID 로만 맞춘다(차수 칸은 함마다 다르다)
+    mine = {r.get("APPR_DOC_ID") for r in asked(app, REACH[False], lo, today)} if passed else set()
     for row in asked(app, REACH[passed], lo, today):
-        if row.get("RESULT_STATUS") != DONE:
+        if row.get("RESULT_STATUS") != DONE or row.get("APPR_DOC_ID") in mine:
             continue
         ident = iams.key_of(row)
         got = leave_of(iams.details(app, row), row.get("LEGACY_JOB_ID"))

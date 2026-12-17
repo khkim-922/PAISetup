@@ -25,8 +25,6 @@ NONE_ROW = "- 없음"                                                  # 줄이 
 SECTION_HEAD = re.compile(rf"^\[(?P<name>{LABEL}+)\]\(section:(?P<kind>{SECTION_KIND})\)$")
 # 회의 한 장의 절 — 회의는 일이 아니라 이 절의 카드에는 누름 단추를 안 단다(그 안의 답 안 한 요청은 제 카드에서 누른다)
 MEETINGS = "meetings"
-# 승인한 휴가의 절 — 모델이 안 쓰고 보고를 맺는 손(`brief_leaves`)이 채운다. 창은 이 절을 사람 × 날의 표로 그린다
-LEAVES = "leaves"
 # 여쭐 것의 절 — 사용자께 답을 청하는 물음들. 창은 물음마다 고르는 칸(처음엔 다 골라 둠)과 절 끝 「답하기」 하나를 세운다. 절은 이름
 # 글자로 가린다(`lane.md` 「보고 글의 꼴」의 `## 여쭐 것`). 그 절 안 `NOTICE_HEAD` 머리 뒤의 줄은 물음이 아니라 알림이라 고르는 칸이 없다
 ASKS_SECTION = "여쭐 것"
