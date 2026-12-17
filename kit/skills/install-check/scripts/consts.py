@@ -195,5 +195,9 @@ DEFENDER_DIRS = (
 )
 DEFENDER_EXE = "MpCmdRun.exe"
 DEFENDER_CLEAN = 0  # 위협 없음
-DEFENDER_FOUND = 2  # 위협을 찾았다
+DEFENDER_FOUND = 2  # 위협을 찾았다 — 검사가 실패해도 같은 값이 온다
+# Get-MpComputerStatus 의 AMRunningMode — 이 상태면 검사가 돌지 않는다(수동 모드는 사용자 지정 검사가 돈다)
+DEFENDER_NOT_RUNNING = "Not running"
+# 검사가 실패하면 MpCmdRun 이 찍는 머리 — HRESULT 를 단 꼬리표라 지역화된 출력에서도 같다
+DEFENDER_FAILED_TAG = "[Failed][0x"
 DEFENDER_TIMEOUT = 600  # 초 — 큰 압축 설치 파일의 안까지 본다
