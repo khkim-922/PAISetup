@@ -610,7 +610,7 @@
   var Ask = (function () {
     // 부탁 — { words, at, brief(누른 창의 파일 이름), task?(카드의 일 번호), session?(이어 갈 세션) } · 창 곁의 손만 거둔다: 맡으면 taken 을, 다
     // 하면 { state, said, done } 을 적는다. 손이 없으면 남기지 않고 그 자리에서 못 열었다고 말한다 — 시계 판은 부탁을 안 거둔다(자리를 뜬 뒤에
-    // VS Code 가 뜨면 놀란다). 누른 지 TAKE_MS 안에 손이 안 맡으면 못 열었다고 맺어 둔다 — 손도 그보다 늦은 부탁은 안 연다. 맡은 뒤
+    // 대화 창이 뜨면 놀란다). 누른 지 TAKE_MS 안에 손이 안 맡으면 못 열었다고 맺어 둔다 — 손도 그보다 늦은 부탁은 안 연다. 맡은 뒤
     // ASK_OPEN_MS 안에 안 끝나면 손이 멈춘 것이다. 칸에 치신 말은 그 말 그대로, 추천 · 카드의 「대화로 열기」 · 「대화로 이어 가기」는 창을
     // 지을 때 그 카드의 근거까지 지어 둔 말(data-*)로 남긴다 — 한 번에 하나다
     var ASK = "$ask_key", ASK_OPEN_MS = Number("$ask_open_ms");
@@ -618,12 +618,12 @@
     var askBox = document.getElementById("ask");
     var askIn = document.getElementById("ask-in"), askGo = document.getElementById("ask-go");
     var ASK_SAID = {
-      opening: "VS Code 를 여는 중입니다…",
+      opening: "대화를 여는 중입니다…",
       noHand: "대화를 열지 못했습니다 — 이 창을 돕는 비서 프로그램이 멈춰 있습니다. 대화에서 「보고해 줘」 로 보고를 다시 띄우시면 여기서 다시 하실 수 있습니다.",
       // 누를 때는 손이 살아 있었는데 끝내 안 맡았다 — 다른 누름(일정 넣기 따위)을 하느라 늦었을 수도, 그 사이 멈췄을 수도 있다
       noAnswer: "대화를 열지 못했습니다 — 이 창을 돕는 비서 프로그램이 답하지 않았습니다. 다시 눌러 주시고, 그래도 안 되면 대화에서 「보고해 줘」 로 보고를 다시 띄워 주세요.",
-      // 손이 맡은 뒤 끝을 안 적었다 — 여는 도중에 멈췄으면 VS Code 가 열렸을 수도 있다. 모르는 것을 「못 열었다」로 말하지 않는다
-      unknown: "VS Code 에 열렸는지 확인하지 못했습니다 — 이 창을 돕는 비서 프로그램이 답하지 않았습니다. VS Code 를 보시고 안 열렸으면 다시 눌러 주세요.",
+      // 손이 맡은 뒤 끝을 안 적었다 — 여는 도중에 멈췄으면 대화가 열렸을 수도 있다. 모르는 것을 「못 열었다」로 말하지 않는다
+      unknown: "대화가 열렸는지 확인하지 못했습니다 — 이 창을 돕는 비서 프로그램이 답하지 않았습니다. VS Code 나 Copilot 창을 보시고 안 열렸으면 다시 눌러 주세요.",
       unsaved: "부탁을 못 남겼습니다 — 대화에서 말씀해 주세요"
     };
     var askHere = null;                                // 이 창에서 방금 못 연 부탁 — 저장소에 안 남긴 것 { words, said, task }
@@ -748,7 +748,7 @@
 
   // ── 여쭐 것에 답하기 ──
   // 절 끝 「답하기」 — 고르신 물음(처음엔 다 골라 둠)을 한 부탁으로 묶어 부탁 칸의 길(Ask.send)로 연다. VS Code 새 대화의 입력 칸에 물음마다
-  // 「→ 」가 채워지고, 사람이 답을 이어 써 보낸다. 부탁 칸이 선 창(손이 부탁을 거둘 수 있는 창)에서만 칸과 단추를 꺼낸다
+  // 「→ 」가 채워지고, 사람이 답을 이어 써 보낸다(Copilot 은 받자마자 물음마다 답을 여쭌다). 부탁 칸이 선 창(손이 부탁을 거둘 수 있는 창)에서만 칸과 단추를 꺼낸다
   (function () {
     var ANSWER_HEAD = "여쭐 것에 답합니다 — 물음마다 → 뒤에 답을 이어 썼습니다";
     var bars = document.querySelectorAll(".answer-bar");
@@ -772,7 +772,7 @@
         var lines = [ANSWER_HEAD];
         picked.forEach(function (i, n) { lines.push((n + 1) + ". " + i.getAttribute("data-q") + "\n   → "); });
         Ask.send(lines.join("\n"), "", "");
-        note.textContent = Ask.here() ? Ask.here().said : "VS Code 새 대화에 고르신 물음을 채워 엽니다 — 창 맨 위 「비서에게 부탁하기」에 여는 상태가 섭니다.";
+        note.textContent = Ask.here() ? Ask.here().said : "고르신 물음으로 새 대화를 엽니다 — 창 맨 위 「비서에게 부탁하기」에 여는 상태가 섭니다.";
         if (!Ask.here()) setTimeout(function () { note.textContent = first; }, 15000);
       });
     });
@@ -909,14 +909,14 @@
       lostRow: "비서 프로그램과 연락이 끊겨 이 일이 어떻게 됐는지 아직 모릅니다 — 뒤에서 하고 있을 수 있습니다",
       died: "도중에 멈췄습니다 · {t} — 비서 프로그램이 끝까지 가지 못했습니다. {counts}.",
       partly: "다 마쳤습니다 · {t} — {counts}. 까닭은 카드마다 섰습니다.",
-      noVscode: "이 PC 에는 VS Code 의 Claude Code 가 없어 여기서는 이어 가실 수 없습니다 — 쓰시는 대화 창에서 「그 일 이어서 해 줘」 하고 말씀해 주세요.",
+      noVscode: "이 PC 에는 VS Code 의 Claude Code 도 Copilot CLI 도 없어 여기서는 이어 가실 수 없습니다 — 쓰시는 대화 창에서 「그 일 이어서 해 줘」 하고 말씀해 주세요.",
       doing: "{t} 에 맡기셨습니다 — 끝나면 여기에 결과가 섭니다",
       failedLogin: "사내 로그인이 끊겨 하지 못했습니다 · {t} — 바뀐 것은 없습니다",
       failedStop: "하지 않았습니다 — 앞의 일 도중에 비서 프로그램이 멈췄습니다. 바뀐 것은 없습니다",
       failedElse: "하지 못했습니다 · {t} — 바뀐 것은 없습니다",
       askedHead: "여쭐 것이 있어 멈췄습니다 · {t}", unsureHead: "도중에 멈춰 됐는지 확인하지 못했습니다 · {t}",
       unsureMore: "「대화로 이어 가기」를 누르시면 비서가 그 일이 됐는지부터 확인합니다 — 다시 맡기시면 같은 일이 두 번 될 수 있습니다.",
-      contHint: "VS Code 의 작업 폴더 창에 이 일의 대화가 열립니다 — 여기까지 본 것을 그대로 든 채로요. 그 창은 이 창 뒤에 뜹니다.",
+      contHint: "작업 폴더에서 이 일의 대화가 열립니다(VS Code 나 Copilot 창) — 여기까지 본 것을 그대로 든 채로요. 그 창은 이 창 뒤에 뜰 수 있습니다.",
       cont: "대화로 이어 가기", talk: "$talk_go", opening: "여는 중…", opened: "열었습니다 · {t}",
       askedWords: "{kind} — {line}\n이 일을 이어서 해 줘. 비서가 멈춘 까닭: {why}", unsureWords: "{kind} — {line}\n이 일을 하다 도중에 멈춰 됐는지 모릅니다 — 됐는지부터 확인해 줘."
     };

@@ -30,7 +30,11 @@ AWAY_KEY = "brief-away"                        # 「보고 맞추기」의 「�
 ECM_KEY = "brief-ecm"                          # 「보고 맞추기」의 「문서함 읽기」 켜고 끄기 — 받는 길은 「이메일 보고」와 같다
 HAND_BEAT_S = 5                                # 그 손이 숨 표를 적는 사이(초)
 HAND_STALE_S = 3 * HAND_BEAT_S                 # 창은 숨 표가 이만큼 넘게 없으면 손이 없다고 본다
-# 창 머리의 「비서에게 부탁하기」 — 친 말을 채운 Claude Code 대화를 VS Code 의 작업 폴더 창에 연다(곁의 asks.py). 부탁은 한 번에 하나다 —
+# 띄울 명령줄의 갈래 — 사람 없는 실행(unattended)과 창 머리의 부탁이 같은 이름을 쓴다. Copilot CLI 는 이 이름들 차례로 PATH 에서 찾는다
+CLI_CLAUDE, CLI_COPILOT = "claude", "copilot"
+COPILOT_NAMES = ("copilot.exe", "copilot")
+# 창 머리의 「비서에게 부탁하기」 — 친 말을 채운 Claude Code 대화를 VS Code 의 작업 폴더 창에 연다(곁의 asks.py). VS Code 의 Claude Code 가 없고
+# Copilot CLI 가 있으면 작업 폴더에서 Copilot 을 새 콘솔 창에 띄워 부탁을 보낸다. 부탁은 한 번에 하나다 —
 # 여는 동안 단추가 잠긴다. 거두는 것은 창 곁의 손뿐이고 스캔 판은 안 거둔다 — 자리를 뜬 뒤에 VS Code 가 뜨면 놀란다
 ASK_KEY = "brief-ask"
 ASK_TAKE_S = 3 * HAND_BEAT_S                   # 누른 뒤 이 안에 손이 안 거두면 창이 「못 열었다」로 맺고, 손도 그보다 늦은 부탁은 안 연다
@@ -47,7 +51,8 @@ MAIL_OPEN_S = 60                               # 손이 메일 한 통을 여는
                                                # 창은 손이 맡은 뒤 이만큼에 ASK_TAKE_S 를 더해 기다린 뒤 쥔 탭을 링크로 보낸다
 ASK_OPEN_CEILING_S = 30                       # 손이 작업 폴더 창이 서기를 기다리는 천장 — 정한 시간으로 기다리지 않고 그 상태를 본다
 OPENED = "opened"                              # 부탁 · 결재 창 열기의 끝 — 열었다(창이 그 칸을 「됐다」로 세운다)
-ASK_NO_VSCODE = "이 PC 에는 VS Code 의 Claude Code 가 없어 여기서는 부탁하실 수 없습니다 — 쓰시는 대화 창에서 말씀해 주세요."
+ASK_NO_VSCODE = "이 PC 에는 VS Code 의 Claude Code 도 Copilot CLI 도 없어 여기서는 부탁하실 수 없습니다 — 쓰시는 대화 창에서 말씀해 주세요."
+ASK_DIR = ".brief-asks"                             # 작업 폴더 안 — Copilot 에 보낸 부탁 글 한 장씩(그 Copilot 이 읽는다)
 TASK_BAD = "적힌 꼴이 틀려 이 창에서는 맡기실 수 없습니다 — 대화에서 말씀해 주세요"
 # 창이 남기는 누름 · 창 곁의 손이 적는 결과 — 열쇠의 꼴과 칸은 `references/DESIGN.md` 「맡길 일」의 표가 원본이다
 RUN_PREFIX = "brief-run:"                      # 누름 하나 — <창 이름>~<누른 때(ms)>

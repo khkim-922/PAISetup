@@ -37,7 +37,7 @@ TASKS_NAME = ".daily-brief-handed-{ms}.json"   # 실행에 줄 맡긴 일 파일
 FOLLOW_S = 2.0                                 # 도는 판의 기록을 다시 읽는 사이
 MISSING_S = 300                                # 도는 판의 기록이 이만큼 내리 안 읽히면 맺는다 — 들었는지 모르니 확인 안 됨으로
 RUN_KEYS = [C.RUN_PREFIX, C.TASK_PREFIX]          # 이 손이 창에서 읽는 칸 — 누름과 일마다의 결과
-SESSION = re.compile(r"^[0-9a-fA-F-]{8,64}$")  # claude 의 세션 번호 꼴 — 창의 부탁이 들고 온 세션을 이 손이 넘긴 판의 것과 견주기 전에 본다
+SESSION = re.compile(r"^[0-9a-fA-F-]{8,64}$")  # claude · Copilot 의 세션 번호 꼴 — 창의 부탁이 들고 온 세션을 이 손이 넘긴 판의 것과 견주기 전에 본다
 
 # 실행의 끝 → 창의 끝(계약 — 창이 읽는 `end`). 다 했다 · 로그인이 끊겼다 · 죽었다 · 천장에서 끊었다
 ENDS = {C.RUN_FINISHED: C.PRESS_DONE, C.RUN_LOGIN: C.PRESS_SESSION, C.RUN_DIED: C.PRESS_STOPPED, C.RUN_CUT: C.PRESS_STOPPED}
@@ -238,7 +238,7 @@ def absorb(entry: dict, rec: dict) -> None:
             row["session"] = session
         entry["tasks"][t["id"]] = row
     if session:
-        entry["session"] = session
+        entry["session"], entry["cli"] = session, str(rec.get("cli") or C.CLI_CLAUDE)
     if rec.get("alive") is False:
         entry.update(state=ENDED, end=ENDS.get(str(rec.get("end")), C.PRESS_STOPPED), said=" ".join(str(rec.get("said") or "").split())[:C.SAID_MAX],
                      ended=str(rec.get("ended") or T.stamp(T.local_now())))
@@ -379,9 +379,11 @@ class Runs:
         presses = self.load() or {}
         return any(live(v) for v in presses.values())
 
-    def sessions(self) -> set[str]:
-        """이 손이 넘긴 판의 세션 — 창의 「대화로 이어 가기」가 들고 온 세션을 여기에 대 본다(창의 저장소는 file: 창끼리 하나라 믿지 않는다)."""
-        return {str(v["session"]) for v in (self.load() or {}).values() if isinstance(v.get("session"), str) and SESSION.match(v["session"])}
+    def sessions(self) -> dict[str, str]:
+        """이 손이 넘긴 판의 세션 → 그 세션을 낸 명령줄 — 창의 「대화로 이어 가기」가 들고 온 세션을 여기에 대 본다(창의 저장소는 file: 창끼리
+        하나라 믿지 않는다)."""
+        return {str(v["session"]): str(v.get("cli") or C.CLI_CLAUDE) for v in (self.load() or {}).values()
+                if isinstance(v.get("session"), str) and SESSION.match(v["session"])}
 
     def adopt(self, run_rows: dict, presses: dict) -> bool:
         """손이 없을 때 창이 「못 맡김」으로 맺은 누름 가운데 그 일이 다 이 손이 넘긴 판에 들었거나 다시 넘기면 안 될 끝으로 맺은 것을 그 판을

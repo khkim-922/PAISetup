@@ -21,6 +21,7 @@ import clock as T  # noqa: E402
 import prefs_file as P  # noqa: E402
 from render_base import DATELINE, MAIL_HOLE, MAIL_HREF_ATTR, MAIL_URL, NO_TIME_SAID, TEMPLATE, inline_walk, mail_url  # noqa: E402
 import records as R  # noqa: E402
+from brief_const import CLI_CLAUDE, CLI_COPILOT  # noqa: E402 — 부탁을 여는 앱의 이름
 from brief_const import (APPR_OPEN_S, MAIL_OPEN_S, MAIL_PREFIX, CUT_SCREENS, APPR_PREFIX, ASK_KEY, ASK_NO_VSCODE, ASK_OPEN_CEILING_S, ASK_TAKE_S, AWAY_KEY, CAL_PREFIX, DONE_PREFIX, ECM_KEY,  # noqa: E402
                          HAND_KEY, HAND_STALE_S, HHMM, RUN_PREFIX, RUN_TAKE_S, SEOUL_OFFSET, STATE_KEY, TASK_BAD,
                          TASK_PREFIX, TIMES_KEY, UNQUIET_PREFIX, VIA_EDGE, WEEKDAYS, OPENED,
@@ -42,7 +43,9 @@ SCRIPT = TEMPLATE.with_name("report.js")      # 창의 하나뿐인 스크립트
 
 ASK_MAX = 1000                                 # 칸이 받는 글자 수 — 두 번 인코딩한 주소가 Windows 명령 줄 한도의 절반 남짓에 든다
 ASK_OFF = "이 창은 메일 비서의 Edge 밖에서 열려 여기서는 부탁하실 수 없습니다 — 대화에서 말씀해 주세요."
-ASK_HINT = "누르시면 VS Code 에 새 대화가 열리고 이 말이 입력 칸에 채워집니다 — 아직 보내지 않은 상태라, 확인하시고 Enter 를 누르시면 비서가 시작합니다."
+# 부탁 칸의 설명 — 여는 앱마다(`asks.opener`). VS Code 의 Claude Code 는 말을 채워 두기만 하고, Copilot 은 채워 두는 길이 없어 받자마자 시작한다
+ASK_HINTS = {CLI_CLAUDE: "누르시면 VS Code 에 새 대화가 열리고 이 말이 입력 칸에 채워집니다 — 아직 보내지 않은 상태라, 확인하시고 Enter 를 누르시면 비서가 시작합니다.",
+             CLI_COPILOT: "누르시면 Copilot 이 새 창에서 이 말을 받아 바로 시작합니다 — 이어 하실 말씀은 그 창에서 하시면 됩니다."}
 PUT_NOKEY = "이 창에서는 넣지 않습니다 — 까닭은 위 카드에 적었습니다"
 
 TOP_TAG = "· 창 맨 위에 추천으로 올린 일"
@@ -54,12 +57,14 @@ BOARD_TITLE = "바로 맡길 일"
 BAR_HINT = ("무엇을 하는지는 아래 카드마다 적혀 있습니다 — 뺄 것은 이 목록이나 카드에서 표시를 푸시고, 다시 넣으실 것은 표시하세요. 표시한 일은 "
             "한 번에 맡겨 위에서부터 차례로 하고, 하나 끝날 때마다 그 카드에 결과가 섭니다 — 맨 아래에서도 맡기실 수 있습니다.")
 LIST_OPEN, LIST_CLOSE = "목록 펴기", "목록 접기"
-ASK_SUGGEST_HINT = ("「{title}」 카드의 일입니다. 그대로 누르시면 이 말로, 치시면 치신 말로 VS Code 에 대화를 열어 입력 칸에 채워 둡니다 — "
-                    "확인하시고 Enter 를 누르시면 비서가 시작합니다.")
+ASK_SUGGEST_HINTS = {CLI_CLAUDE: ("「{title}」 카드의 일입니다. 그대로 누르시면 이 말로, 치시면 치신 말로 VS Code 에 대화를 열어 입력 칸에 채워 둡니다 — "
+                                 "확인하시고 Enter 를 누르시면 비서가 시작합니다."),
+                     CLI_COPILOT: "「{title}」 카드의 일입니다. 그대로 누르시면 이 말로, 치시면 치신 말로 Copilot 을 새 창에 띄워 바로 시작합니다."}
 TICK_NONE, TICK_TODO, TICK_DONE = "", "todo", "done"   # 줄의 단추 — 없음 · 할 일의 줄(셋 · 바탕은 안 눌림) · 「끝났다고 하신 것」의 줄(끝났음 하나 · 바탕은 눌림)
 TICK_ASK = "ask"                                       # 여쭐 것의 물음 — 단추 대신 고르는 칸(처음엔 골라 둠)
 ANSWER_GO = "답하기"                                  # 여쭐 것의 절 끝 단추 — 고르신 물음을 채운 대화를 부탁 칸의 길로 연다
-ANSWER_HINT = "고르신 물음이 VS Code 새 대화의 입력 칸에 채워집니다 — 물음마다 답을 이어 쓰시고 Enter 를 누르시면 비서가 업무 파일에 적어 둡니다."
+ANSWER_HINTS = {CLI_CLAUDE: "고르신 물음이 VS Code 새 대화의 입력 칸에 채워집니다 — 물음마다 답을 이어 쓰시고 Enter 를 누르시면 비서가 업무 파일에 적어 둡니다.",
+                CLI_COPILOT: "고르신 물음을 Copilot 에 보냅니다 — Copilot 이 새 창에서 물음마다 답을 여쭙고 업무 파일에 적어 둡니다."}
 MARK_DONE_SAID, MARK_LATER_SAID = "다음 보고부터 올리지 않습니다", "내일 첫 보고에 다시 올립니다"   # 누르신 뒤 창이 다는 말
 # 할 일의 줄에 서는 단추 — (표시의 값, 단추 글, 단추에 올리면 보이는 말). 「끝났다고 하신 것」의 줄에는 첫 것만 선다
 MARKS = ((MARK_DONE, "끝났음", f"끝난 일 — {MARK_DONE_SAID}"),
@@ -95,7 +100,7 @@ class Ink:
     tasks: list = field(default_factory=list)       # 선 「바로 할 일」 — (Task, 카드의 닻)
     rows: dict = field(default_factory=dict)        # 줄마다 미리 가른 것 — {id(줄): (맡길 일, 앞의 점, 끝의 칸, 시각 없는 모임인가)}(`report_rows`)
     top_id: str | None = None                       # 창 머리의 칸에 미리 세울 「대화로 할 일」의 번호
-    ready: bool = False                             # 이 PC 에 VS Code 의 Claude Code 가 있나 — 없으면 「대화로 열기」를 안 세운다
+    ready: str = ""                                 # 부탁을 여는 앱(`asks.opener` — claude · copilot) — 없으면 빈 글이고 「대화로 열기」를 안 세운다
     tops: int = 0                                   # 추천 표가 붙은 「대화로 할 일」의 수 — 둘 넘으면 아무것도 안 올리고 경고한다
     waits: list = field(default_factory=list)
     bad_people: list = field(default_factory=list)  # 꼴이 틀린 사람 칸 — 「이름: 값」 그대로(끝 줄 앞에서 경고한다)
@@ -174,7 +179,7 @@ def attr(**kv: str | None) -> str:
     return "".join(f' data-{k.replace("_", "-")}="{html.escape(v, quote=True)}"' for k, v in kv.items() if v is not None)
 
 
-def todo_block(tasks: list[Task], ink: Ink, anchor: str, top_id: str | None, ready: bool) -> str:
+def todo_block(tasks: list[Task], ink: Ink, anchor: str, top_id: str | None, ready: str) -> str:
     """카드 끝의 할 일 칸 — 줄마다 꼴을 가르고(`brief_tasks.row_shape`) → 끝 줄 앞의 경고와 창 곁의 손이 받을 일에 세고(`note_row`) → 그 꼴의
     줄을 짓는다(`ROW_WORDS`). 칸이 없으면 빈 글."""
     out = []
@@ -200,14 +205,14 @@ def inert_row(label: str, text: str, said: str) -> str:
             f'<span class="todo-cons no">{html.escape(said)}</span></span></div>')
 
 
-def bad_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
+def bad_row(t: Task, shape: str, anchor: str, ready: str) -> str:
     """꼴이 틀린 칸의 줄 — 칸 이름 · 적힌 글 그대로 · 맡길 수 없다는 말."""
     return inert_row(t.field, t.written, TASK_BAD)
 
 
-def talk_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
-    """「대화로 할 일」의 줄 — 줄 · 추천이면 그 표 · `ready`(이 PC 에 VS Code 의 Claude Code 가 있다)이면 숨은 「대화로 열기」(창의 스크립트가 꺼낸다).
-    누르면 무엇이 되나는 창 머리의 부탁 칸이 한 번 말한다 — 카드마다 되풀이하지 않는다. `ready` 가 거짓이면 추천 표도 안 단다."""
+def talk_row(t: Task, shape: str, anchor: str, ready: str) -> str:
+    """「대화로 할 일」의 줄 — 줄 · 추천이면 그 표 · `ready`(부탁을 여는 앱)가 있으면 숨은 「대화로 열기」(창의 스크립트가 꺼낸다).
+    누르면 무엇이 되나는 창 머리의 부탁 칸이 한 번 말한다 — 카드마다 되풀이하지 않는다. `ready` 가 빈 글이면 추천 표도 안 단다."""
     is_top = ready and shape == ROW_TALK_TOP
     tag = f'<span class="top-tag">{html.escape(TOP_TAG)}</span>' if is_top else ""
     go = f'<button type="button" class="put ghost talk-go" hidden>{TALK_GO}</button>' if ready else ""
@@ -216,12 +221,12 @@ def talk_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
             '<p class="put-note" aria-live="polite"></p>')
 
 
-def unkeyed_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
+def unkeyed_row(t: Task, shape: str, anchor: str, ready: str) -> str:
     """열쇠를 못 받은 일정 넣기의 줄 — 줄과 이 창에서는 안 넣는다는 말. 까닭은 마무리(`finish.py`)가 카드의 점으로 넣었다."""
     return inert_row(t.kind, t.line, PUT_NOKEY)
 
 
-def task_row(t: Task, shape: str, anchor: str, ready: bool) -> str:
+def task_row(t: Task, shape: str, anchor: str, ready: str) -> str:
     """누를 수 있는 일의 줄 — 숨은 표시 칸(막대 하나로 맡길 목록에 넣고 빼기) · 줄 · 무엇이 되나 · 숨은 「넣기 취소」(일정 넣기면 그 열쇠와 시작을
     단다 — 기다리는 그 누름을 거둔다) · 결과 자리. 표시 칸과 단추는 창의 스크립트가 누름을 남길 수 있는 창에서만 꺼낸다(스크립트가 막혀도 누를 수
     없는 단추는 안 선다)."""
@@ -277,11 +282,11 @@ def ask_pick(it: Item) -> str:
 
 
 def answer_bar(ink: Ink) -> str:
-    """여쭐 것의 절 끝 — 「답하기」 하나와 한 줄 설명. 부탁 칸이 서는 창(이 PC 에 VS Code 의 Claude Code 가 있다)에서만, 처음엔 숨는다."""
+    """여쭐 것의 절 끝 — 「답하기」 하나와 한 줄 설명(여는 앱마다). 부탁 칸이 서는 창(부탁을 여는 앱이 있다)에서만, 처음엔 숨는다."""
     if not ink.ready:
         return ""
     return (f'<div class="answer-bar" hidden><button type="button" class="btn answer-go">{ANSWER_GO}</button>'
-            f'<p class="answer-note" aria-live="polite">{html.escape(ANSWER_HINT)}</p></div>')
+            f'<p class="answer-note" aria-live="polite">{html.escape(ANSWER_HINTS[ink.ready])}</p></div>')
 
 
 def note_waits(it: Item, ink: Ink, facts: list[tuple[str, str]]) -> tuple[str, set[int]]:
@@ -613,20 +618,20 @@ def menu_panel(state: dict, ink: Ink) -> str:
             + '<p class="menu-note tick-off" id="prefs-off">이 창에서는 고르실 수 없습니다 — 대화에서 말씀해 주세요.</p></nav>')
 
 
-def ask_panel(ready: bool, top: Task | None = None) -> str:
-    """창 머리의 「비서에게 부탁하기」 — 칸 · 단추 · 한 줄 설명. 칸은 처음엔 숨고 그렇다는 한 줄이 선다 — 창의 스크립트가 거둘 수 있는
-    창에서만 칸을 꺼내고 그 줄을 숨긴다. 이 PC 에 VS Code 의 Claude Code 가 없으면(`ready` 가 거짓) 칸 대신 그렇다는 한 줄만 선다.
+def ask_panel(ready: str, top: Task | None = None) -> str:
+    """창 머리의 「비서에게 부탁하기」 — 칸 · 단추 · 한 줄 설명(여는 앱 `ready` 마다). 칸은 처음엔 숨고 그렇다는 한 줄이 선다 — 창의 스크립트가
+    거둘 수 있는 창에서만 칸을 꺼내고 그 줄을 숨긴다. 부탁을 여는 앱이 없으면(`ready` 가 빈 글) 칸 대신 그렇다는 한 줄만 선다.
     `top`(추천이 붙은 「대화로 할 일」)이 있으면 그 줄이 칸에 흐린 글로 서고 「추천」 표가 붙는다 — 치시면 사라지고, 그대로 누르시면 그 일의
     말(카드의 근거까지)로 연다. 치신 말은 지금처럼 그 말 그대로 연다."""
     if not ready:
         return f'<p class="ask-off">{html.escape(ASK_NO_VSCODE)}</p>'
-    plain_ph = "예) 이번 주 일정 정리해 줘"
+    plain_ph, ask_hint = "예) 이번 주 일정 정리해 줘", ASK_HINTS[ready]
     if top is None:
-        ph, cls, tag, hint, data = plain_ph, "", "", ASK_HINT, ""
+        ph, cls, tag, hint, data = plain_ph, "", "", ask_hint, ""
     else:
-        ph, cls, hint = top.line, ' class="suggest"', ASK_SUGGEST_HINT.format(title=top.card)
+        ph, cls, hint = top.line, ' class="suggest"', ASK_SUGGEST_HINTS[ready].format(title=top.card)
         tag = f'<span class="ask-tag" id="ask-tag">{TOP_MARK}</span>'
-        data = attr(top=top.id, top_words=top.words(), top_line=top.line, plain=plain_ph, top_hint=hint, hint=ASK_HINT)
+        data = attr(top=top.id, top_words=top.words(), top_line=top.line, plain=plain_ph, top_hint=hint, hint=ask_hint)
     return ('<div class="ask" id="ask" role="region" aria-labelledby="ask-label" hidden>'
             f'<label class="ask-label" id="ask-label" for="ask-in">비서에게 부탁하기{tag}</label>'
             f'<div class="ask-row"><textarea id="ask-in" rows="1" maxlength="{ASK_MAX}"{cls} placeholder="{html.escape(ph, quote=True)}"{data}></textarea>'
@@ -688,9 +693,9 @@ def kept_panel(prefs: P.Prefs, ink: Ink) -> str:
             + f'<h3 id="later-head"{"" if later else " hidden"}>내일 다시 볼 것</h3><ul class="pref-list" id="later-list">{later}</ul></aside>')
 
 
-def build(rep: Report, ink: Ink, now: dt.datetime, state: dict, prefs: P.Prefs, ready: bool) -> tuple[str, int, int]:
+def build(rep: Report, ink: Ink, now: dt.datetime, state: dict, prefs: P.Prefs, ready: str) -> tuple[str, int, int]:
     """틀에 채운 HTML · 절 수 · 줄 수 — 맡길 일 미리 가르기 → 머리 → 절 → 머리 아래 패널 → 왼쪽 목록 → 끝의 막대 · 빼고 미룬 것 → 사이드바 하단 메뉴
-    「보고 맞추기」와 틀 채우기. `state` 는 창이 보이는 지금 모습(`state.state_of` — 메뉴가 보인다), `prefs` 는 보고 맞춤, `ready` 는 이 PC 에 VS Code 의 Claude Code 가 있나(`asks.ready`)
+    「보고 맞추기」와 틀 채우기. `state` 는 창이 보이는 지금 모습(`state.state_of` — 메뉴가 보인다), `prefs` 는 보고 맞춤, `ready` 는 부탁을 여는 앱(`asks.opener` — 없으면 빈 글)
     — 그리기는 사용자 폴더 · 이 PC 를 읽지 않는다."""
     ink.ready = ready
     ink.rows = {id(it): rest for it, *rest in report_rows(rep)}   # 창 곁의 손이 같은 글에서 내는 일 번호와 같게 — 한 고리

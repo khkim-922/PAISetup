@@ -727,12 +727,12 @@ def record(home: pathlib.Path, run_id: str) -> dict[str, Any] | None:
 
 def described(home: pathlib.Path, rec: dict[str, Any]) -> dict[str, Any]:
     """판의 기록과 살았나(`run_state` 가 낸 것) → 내보일 기록 — 흐름 파일에서 세션 · 모델 · 값 · 일마다의 끝을 읽어 얹는다(`run_state` 가 이미
-    읽었으면 그것을). `session` 은 VS Code 에서 이어 갈 대화라 claude 판에만 선다 — Copilot 의 세션은 그 창이 못 연다."""
+    읽었으면 그것을). `session` 은 보고 창의 「대화로 이어 가기」가 이어 갈 대화고, `cli` 는 그 세션을 낸 명령줄이다(이어 갈 앱을 가른다)."""
     handed, seen = rec.get(STREAMED) or streamed(run_dir(home, rec["id"]))
     result = seen["result"] or {}
-    session = seen["session"] if (rec.get("cli") or C.CLI_CLAUDE) == C.CLI_CLAUDE else None
     return {"format": FORMAT, "id": rec["id"], "brief": rec.get("brief") or "", "started": rec.get("started"), "ended": rec.get("ended"),
-            "alive": rec["alive"], "end": rec.get("end"), "said": rec.get("said") or "", "session": session, "work": rec.get("work"),
+            "alive": rec["alive"], "end": rec.get("end"), "said": rec.get("said") or "", "session": seen["session"],
+            "cli": rec.get("cli") or C.CLI_CLAUDE, "work": rec.get("work"),
             "files": rec.get("files"), "model": seen["model"], "cost": seen["cost"], "turns": seen["turns"], "resumed": rec.get("resumed") or 0,
             "end_text": result.get("result") if isinstance(result.get("result"), str) else "",
             "tasks": task_states(handed["tasks"], seen, not rec["alive"], rec.get("ended"))}
