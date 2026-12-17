@@ -4,10 +4,14 @@
 
 
 
-# 이 자리에서 VS Code 가 필수인가 — 사내는 VS Code 가 주 무대라 참이다. 「준비」의 「자리」 칸이 참이면 VS Code 칸을 꺼도 깔고(기록은
-#   사람이 고른 값 그대로 둔다), `-Describe` 가 `vscode|required` 로 내 설치 창의 칸을 켠 채 잠근다.
-function Test-VsCodeRequired([string]$Site) {
-  return ($Site -eq 'inside')
+# 이 자리 · 이 고른 제품에서 VS Code 가 필수인가 — 사내에서 고른 제품 가운데 VS Code 확장으로 깔리는 것이 있으면 참이다. 사내는
+#   Claude · Codex 를 VS Code 확장으로 쓰는 것이 주 무대라 필수고, 확장이 없는 제품(Copilot — CLI · 데스크탑 앱뿐)만 고르면 VS Code 를
+#   쓸 데가 없다. 어느 제품이 확장으로 깔리나는 확장 표(`$Extensions`)의 행과 그 행이 이 자리에서 깔리나(`Test-ProductHere`)가 든다.
+#   「준비」의 「자리」 칸이 참이면 VS Code 칸을 꺼도 깔고(기록은 사람이 고른 값 그대로 둔다), `-Describe` 는 모든 제품으로 물어
+#   `vscode|required` 를 내고 확장으로 깔리는 제품을 `product-vscode|키` 로 알려, 설치 창이 고른 제품을 따라 칸을 잠그고 푼다.
+function Test-VsCodeRequired([string]$Site, [string[]]$PickKeys) {
+  if ($Site -ne 'inside') { return $false }
+  return [bool]@($Extensions | Where-Object { ($PickKeys -contains $_.Key) -and (Test-ProductHere $_ $false) }).Count
 }
 
 # 한 호스트(443)에 TLS 를 걸어 @{ Root = 체인의 뿌리; Trusted = 윈도우가 그 체인을 믿나 } 를 낸다. 못 닿으면 `$null` — 못 닿은

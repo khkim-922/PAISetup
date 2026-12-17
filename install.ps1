@@ -401,7 +401,8 @@ $OldLnkNames = @('Claude Code 설치')
 #     · `app-name|이름` · `vcruntime-min|판` · `personal|도구|제품|글자`(`$PersonalTools` 마다) — 설치 창의 제목 · 「올리기」 칸 글자 ·
 #       제작자 칸
 #     · `site|inside·outside|프로브` 나 `site|error|까닭` — 이 PC 의 자리(`Measure-Site`). `error` 면 창은 설치를 안 받는다
-#     · `vscode|required·optional` — 이 자리에서 VS Code 가 필수인가(`Test-VsCodeRequired`)
+#     · `vscode|required·optional` — 이 자리에서 VS Code 확장으로 깔리는 제품을 고르면 VS Code 가 필수인가(`Test-VsCodeRequired`) ·
+#       `product-vscode|키`(이 자리에서 VS Code 확장으로 깔리는 제품 · 확장 표 `$Extensions`) — 창이 고른 제품을 따라 VS Code 칸을 잠근다
 #     · `autorun|on·off` — 깃발 없는 판의 자동 실행(`Get-AutoRunDefault` · 그대로 둠은 작업이 있나로)
 #     · `app|키|yes·outside·no` — 데스크탑 앱 행이 이 자리에서 깔리나 · 사외에서만 깔리나 · 안 깔리나(`Test-DesktopAppHere`)
 #   종료 0. 여기까지는 선언과 함수 정의뿐이라 부수효과가 없다 — 빗장 앞이라 다른 설치가 돌아도 답한다.
@@ -421,6 +422,8 @@ if ($Describe) {
     'product|{0}|{1}|{2}' -f $_.Key, $_.Label, $(if ($_.Default) { 'on' } else { 'off' })
     if (-not (Test-ProductHere $_ ($descSite.Site -eq 'outside'))) { 'product-here|{0}|no' -f $_.Key }
     if ($_.Gateway) { 'product-gateway|{0}' -f $_.Key }
+    $descKey = $_.Key
+    if (@($Extensions | Where-Object { $_.Key -eq $descKey -and (Test-ProductHere $_ ($descSite.Site -eq 'outside')) }).Count) { 'product-vscode|{0}' -f $descKey }
   }
   'config-repo-root|{0}' -f $configRepoRoot
   $described = Read-ChoiceRecord $ChoiceRecord $LegacyChoiceArgs $LegacyChoiceEnv $AutoRunOffRecord
@@ -438,7 +441,7 @@ if ($Describe) {
   'vcruntime-min|{0}' -f $VcRuntimeMin
   $PersonalTools | ForEach-Object { 'personal|{0}|{1}|{2}' -f $_.Tool, $_.Product, $_.Label }
   if ($descSite.Site) { 'site|{0}|{1}' -f $descSite.Site, $descProbe } else { 'site|error|{0}' -f $descSite.Why }
-  'vscode|{0}' -f $(if (Test-VsCodeRequired $descSite.Site) { 'required' } else { 'optional' })
+  'vscode|{0}' -f $(if (Test-VsCodeRequired $descSite.Site @($Products | ForEach-Object { $_.Key })) { 'required' } else { 'optional' })
   $descAuto = Get-AutoRunDefault (Read-Directive $DistEnvFile 'autorun')
   if ($null -eq $descAuto) { $descAuto = (Test-AutoRunTask $AutoRunTaskName) -or (Test-AutoRunTask $AutoRunNightTaskName) }
   'autorun|{0}' -f $(if ($descAuto) { 'on' } else { 'off' })
@@ -643,7 +646,7 @@ if (-not $ChoicesGiven) {
   if (-not $PersonalFor -and -not $WithPersonalConfig -and $Recorded['personal']) { $PersonalFor = $Recorded['personal'] }
 }
 if ($DevTools) { $NoDevTools = $false }
-# 사람이 고른 VS Code 끔 — 「회차를 넘기는 기록」 칸이 이 값을 적는다. 깔 때의 `$NoVsCode` 는 「자리」 칸이 사내에서 내린다(사내는 필수).
+# 사람이 고른 VS Code 끔 — 「회차를 넘기는 기록」 칸이 이 값을 적는다. 깔 때의 `$NoVsCode` 는 「자리」 칸이 내린다(사내에서 확장 제품을 고르면 필수).
 $NoVsCodeChosen = [bool]$NoVsCode
 $repoChoice = Read-Directive $EnvFile 'config-repo'
 if ($null -eq $repoChoice -and -not $ChoicesGiven) { $repoChoice = $Recorded['config-repo'] }
@@ -800,7 +803,7 @@ if ($script:DetailLog) { Write-Host "  세부 기록 — $script:DetailLog"; Wri
 
 # ── 자리 — **무엇이든 깔기 전이다** — 무엇을 깔지가 자리에 달렸고(데스크탑 앱), 못 정한 판은 아무것도 안 깔아야 한다 ──
 #    아래 걸음들의 갈래가 다 이 한 값에서 난다 — 게이트웨이를 쓰나(`$useGateway`) · 주소 심기 · 프록시와 감시 작업 · Codex · agy 회사
-#    설정 · 구독 로그인 · WebFetch · 모델 목록 · 사외 잔재 걷기 · 「사내는 VS Code 필수」. 한 번 재고 다 나눠 쓴다. winget 되살리기보다
+#    설정 · 구독 로그인 · WebFetch · 모델 목록 · 사외 잔재 걷기 · 「사내에서 확장 제품을 고르면 VS Code 필수」. 한 번 재고 다 나눠 쓴다. winget 되살리기보다
 #    앞에 서는 까닭은 못 정한 판이 그것도 안 깔게 하려는 것이다.
 # ⚠ **자리는 둘이다 — 사내 · 사외.** 재는 자는 `Measure-Site`(짐의 `#site-probe` 에 닿나) 하나고, 프로브가 없거나 꼴이 틀리면 어느
 #   갈래로도 안 가고 빨강으로 멈춘다 — 안 재고 한 갈래를 고르면 같은 PC 가 회차마다 다른 자리로 돌아, 사내 PC 의 회사 연결을 걷거나
@@ -840,14 +843,11 @@ if ($sitePassed -and $sitePassed -cne $site) {
 $siteBy = if ($offsite) { '연결 안 됨' } else { '연결됨' }
 if ($sitePassed) { $siteBy += ' · 설치 창 판정과 같음' }
 Write-Host ("  네트워크 환경 = {0}  ({1} {2})" -f $siteSaid[$site], $probe, $siteBy)
-# 사내는 VS Code 가 필수다(`Test-VsCodeRequired`) — 칸을 꺼도 깐다. 기록은 사람이 고른 값(`$NoVsCodeChosen`) 그대로 둔다 — 사외로
-#   나가면 그 값이 다시 선다.
+# 사내에서 VS Code 확장으로 깔리는 제품을 고르면 VS Code 가 필수다(`Test-VsCodeRequired`) — 칸을 꺼도 깐다. 기록은 사람이 고른
+#   값(`$NoVsCodeChosen`) 그대로 둔다 — 사외로 나가거나 확장 제품을 다 끄면 그 값이 다시 선다. 이 자리에서 안 내놓는 제품을 뺀 뒤에
+#   묻는다 — 깔지도 않는 제품의 확장으로 VS Code 를 깔지 않는다.
 # 남기는 이름 — `$NoVsCode` · `$PickHeld` · `$PickKeys`
 function Limit-ChoicesToSite {
-if ($NoVsCode -and (Test-VsCodeRequired $site)) {
-  $NoVsCode = $false
-  Write-Host '  VS Code — 사내에서는 필수라 선택을 해제했어도 설치 (선택 해제 기록은 그대로 유지)'
-}
 # 이 자리에서 안 내놓는 제품(`$Products` 의 `When` · `Test-ProductHere`) — 이번에 고른 것과 지난 기록에서 그 이름을 모아 이 판의 걸음에서만
 #   뺀다. 깔린 것은 안 걷고, 기록에는 「회차를 넘기는 기록」 칸이 다시 적는다 — 이 자리의 창에는 그 칸이 없어 사람이 끌 길이 없었고, 사외로
 #   나가면 지난번 그대로 선다. 아래 걸음은 다 `$PickKeys` 를 읽으므로 CLI · 데스크탑 앱 · 올리기 · 폴더 신뢰(`PAISETUP_PICK`) · 끝 검증이
@@ -857,6 +857,10 @@ $PickHeld = @($Products | Where-Object { -not (Test-ProductHere $_ $offsite) -an
               ForEach-Object { $_.Key })
 foreach ($heldRow in @($Products | Where-Object { $PickHeld -contains $_.Key })) { Write-Host "  $($heldRow.Label) — 사내에서는 설치하지 않음 (사내 지원 전) · 선택 기록은 유지" }
 $PickKeys = @($PickKeys | Where-Object { $PickHeld -notcontains $_ })
+if ($NoVsCode -and (Test-VsCodeRequired $site $PickKeys)) {
+  $NoVsCode = $false
+  Write-Host '  VS Code — 사내에서 확장으로 쓰는 도구를 선택해 필수라 선택을 해제했어도 설치 (선택 해제 기록은 그대로 유지)'
+}
 Write-Host ''
 }
 . Limit-ChoicesToSite
@@ -1857,7 +1861,7 @@ if (Test-Path -LiteralPath $launcher) {
 }
 . New-SetupShortcuts
 
-# ── VS Code 바탕화면 아이콘 — VS Code 가 주 무대인 자리(`Test-VsCodeRequired` · 사내)에만 ──
+# ── VS Code 바탕화면 아이콘 — VS Code 가 주 무대인 판(`Test-VsCodeRequired` · 사내에서 확장 제품을 골랐다)에만 ──
 #   winget 의 조용한 설치는 VS Code 설치본의 기본 칸만 켜고, 바탕화면 아이콘은 기본이 꺼져 있어 안 생긴다. 회사가 미리 깐 VS Code
 #   에도 서게 설치 옵션이 아니라 바로가기로 둔다. 가리키는 곳은 끝에 띄우는 자리와 같은 `Find-VSCode` 의 `Code.exe` 다.
 #   내 바탕화면이나 공용 바탕화면에 그 `Code.exe` 를 가리키는 바로가기가 이미 있으면 안 만든다 — 이름이 아니라 가리키는 곳으로 가린다
@@ -1865,7 +1869,7 @@ if (Test-Path -LiteralPath $launcher) {
 #   진 것은 실패로 세지 않는다 — 위 아이콘과 같은 덤이다.
 # 남기는 이름 — 없음
 function New-VsCodeShortcut {
-if (-not $NoVsCode -and (Test-VsCodeRequired $site)) {
+if (-not $NoVsCode -and (Test-VsCodeRequired $site $PickKeys)) {
   $vs = Find-VSCode
   $desk = [Environment]::GetFolderPath('Desktop')
   if ($vs -and $desk -and (Test-Path -LiteralPath $desk)) {

@@ -213,6 +213,9 @@ $NotHere = @{}
 # 사내에서 회사 키를 쓰는 제품(키 → 참) — 몸통의 `product-gateway|키`(제품 표의 `Gateway`). 고른 제품에 이것이 하나도 없으면 사내
 #   키 칸이 비어도 설치를 받는다(`Test-KeyNeeded`).
 $GatewayProducts = @{}
+# 이 자리에서 VS Code 확장으로 깔리는 제품(키 → 참) — 몸통의 `product-vscode|키`(확장 표 `$Extensions`). 사내(`$VsRequired`)에서 고른
+#   제품에 이것이 하나라도 있으면 VS Code 칸을 켠 채 잠근다(`Test-VsCodeNeeded`).
+$VsCodeProducts = @{}
 # 저장소를 받는 자리 — 몸통이 내준다(바로 아래 곁말). 못 받으면 빈 값이고, 그때 아래 저장소 칸은 링크 대신 글자만 세운다.
 $RepoRoot = ''
 # 지난번에 고른 것 — 이름 → 값(몸통의 기록 꼴 그대로 · 「하나도 안 고름」은 `none`). 못 받으면 빈 표고 칸은 기본값으로 선다.
@@ -223,7 +226,7 @@ $KeySaved = $false
 # 이 PC 의 자리(`inside` · `outside`)와 그 프로브 — 몸통이 잰 것을 받는다. 못 받거나 몸통이 못 정했으면 자리가 빈 값이고 까닭이
 #   `$SiteWhy` 에 서며, 창은 설치를 안 받는다(아래 「자리를 못 정한 판」). 창은 따로 안 잰다.
 $Site = ''; $SiteWhy = '설치기에서 네트워크 환경 정보를 받지 못함 (install.ps1 -Describe)'; $probe = ''
-# 이 자리에서 VS Code 가 필수인가 · 깃발 없는 판의 자동 실행 · 데스크탑 앱 행이 어디서 깔리나(키 → yes · outside · no)
+# 이 자리에서 VS Code 확장 제품을 고르면 VS Code 가 필수인가 · 깃발 없는 판의 자동 실행 · 데스크탑 앱 행이 어디서 깔리나(키 → yes · outside · no)
 $VsRequired = $false; $AutoRunOn = $false; $AppHere = @{}
 # 제작자 칸의 도구(도구 · 제품 · 글자) · 「올리기」 칸이 드는 VC++ 런타임 판 · 앱 이름
 $PersonalTools = @(); $VcRuntimeMin = ''; $AppName = ''
@@ -245,6 +248,7 @@ try {
     #   다른 데를 연다.
     elseif ("$ln" -cmatch '^\s*product-here\|([a-z0-9-]+)\|no\s*$') { $NotHere[$Matches[1]] = $true }
     elseif ("$ln" -cmatch '^\s*product-gateway\|([a-z0-9-]+)\s*$') { $GatewayProducts[$Matches[1]] = $true }
+    elseif ("$ln" -cmatch '^\s*product-vscode\|([a-z0-9-]+)\s*$') { $VsCodeProducts[$Matches[1]] = $true }
     elseif ("$ln" -match '^\s*config-repo-root\|(.+?)\s*$') { $RepoRoot = $Matches[1] }
     elseif ("$ln" -match '^\s*record\|([a-z-]+)\|(.+?)\s*$') { $Recorded[$Matches[1]] = $Matches[2] }
     elseif ("$ln" -match '^\s*company-key\|(yes|no)\s*$') { $KeySaved = ($Matches[1] -eq 'yes') }
@@ -800,16 +804,15 @@ if ($Choices.Count) {
     "선택한 도구의 CLI 가 설치됩니다 — 데스크탑 앱은 사외에서만 설치 ($(@($appYes | ForEach-Object { $_.Label }) -join ' · ') 는 어디서나 설치)"
   }
 
-  # 필수인 자리(사내)는 켠 채로 잠근다 — 몸통이 칸과 상관없이 깐다(`-Describe` 의 `vscode|required` · 몸통의 `Test-VsCodeRequired`).
-  #   글에 「필수」라 적었으니 못 꺼야 그 글이 참이다. 잠근 칸은 사람의 값을 안 바꾼다 — [설치 시작]은 지난번에 고른 것을 그대로 넘겨
-  #   기록이 사외에서 다시 선다.
-  # 필수가 아닌 자리의 기본은 끔이다 — 데스크탑 앱만으로 서는 자리라 VS Code 를 안 받아도 된다. 지난번에 고른 것(`$Saved`)이 있으면
+  # 필수인 판(사내에서 VS Code 확장으로 깔리는 제품을 골랐다)은 켠 채로 잠근다 — 몸통이 칸과 상관없이 깐다(`-Describe` 의
+  #   `vscode|required` · `product-vscode|키` · 몸통의 `Test-VsCodeRequired`). 글에 「필수」라 적었으니 못 꺼야 그 글이 참이다. 잠금은 제품
+  #   칸을 누를 때마다 다시 정한다(`Sync-VsCodeBox`).
+  # 필수가 아닌 판의 기본은 끔이다 — 데스크탑 앱 · CLI 만으로 서는 판이라 VS Code 를 안 받아도 된다. 지난번에 고른 것(`$Saved`)이 있으면
   #   그것을 따른다.
   $cVsc = Get-El 'VscBox'
   Add-FormFace $cVsc
-  (Get-El 'VscWhy').Text = if ($VsRequired) { '  · 사내는 필수' } elseif ($offsite) { '  · 사외는 선택' } else { '  · 사내는 필수, 사외는 선택' }
-  $cVsc.Checked = if ($VsRequired) { $true } elseif ($null -ne $Saved.NoVsCode) { -not $Saved.NoVsCode } else { $false }
-  $cVsc.Enabled = -not $VsRequired
+  # 사람의 값 — 참 · 거짓 · 기록 없음(`$null`). 기록 없음은 풀린 칸에서 끔으로 서고, 잠긴 칸에서는 「끔」을 안 넘긴다.
+  $script:VscWant = if ($null -ne $Saved.NoVsCode) { -not $Saved.NoVsCode } else { $null }
 } else {
   (Get-El 'ToolsCard').Visibility = 'Collapsed'
 }
@@ -852,6 +855,8 @@ $personalWant = if ($PersonalFor) { @($PersonalFor -split '[,\s]+' | Where-Objec
                 elseif ($Recorded.ContainsKey('personal')) { @($Saved.Personal) }
                 else { @('claude') }
 $cPers = @()
+# 제작자 칸마다 사람이 고른 값(도구 → 참 · 거짓) — 짝 제품을 끄면 칸은 꺼진 채 잠기고, 다시 켜면 이 값이 돌아온다(`Sync-PersonalBoxes`).
+$PersWant = @{}
 $persPanel = Get-El 'PersPanel'
 # 칸은 몸통의 제작자 도구 표(`-Describe` 의 `personal|도구|제품|글자` 줄)에서 짓는다 — 도구 이름 ↔ 제품은 그 표 하나가 든다.
 foreach ($pt in $PersonalTools) {
@@ -861,6 +866,7 @@ foreach ($pt in $PersonalTools) {
   $c.Tag = $pt
   Add-FormFace $c
   $c.Checked = $personalWant -contains $pt.Key
+  $PersWant[$pt.Key] = [bool]$c.Checked
   [void]$persPanel.Children.Add($c)
   $cPers += ,$c
 }
@@ -874,10 +880,15 @@ function Test-PersonalBoxLive($c) {
   $prod = @($cApps | Where-Object { [string]$_.Tag -eq $c.Tag.Pick }) | Select-Object -First 1
   return [bool]((-not $cApps.Count) -or ($prod -and $prod.Checked))
 }
-# 제품 칸과 묶는다 — 그 제품을 끄면 이 칸도 꺼진다(고른 값은 남아 다시 켜면 돌아온다). 이 자리에서 안 내놓는 제품(`$NotHere`)의
-#   칸은 제품 칸처럼 잠근다 — 고른 기록은 그대로 보이고 그대로 넘어가며, 몸통이 이 자리에서는 심지도 걷지도 않는다(`$PickHeld`).
+# 제품 칸과 묶는다 — 그 제품을 끄면 이 칸도 체크가 빠진 채 잠긴다(고른 값은 `$PersWant` 에 남아 다시 켜면 돌아온다). 체크를 둔 채
+#   잠그면 깔리지도 않는 칸이 켜져 보이고 끌 수도 없다. 이 자리에서 안 내놓는 제품(`$NotHere`)의 칸은 제품 칸처럼 고른 값을 보인 채
+#   잠근다 — 고른 기록은 그대로 넘어가며, 몸통이 이 자리에서는 심지도 걷지도 않는다(`$PickHeld`).
 function Sync-PersonalBoxes {
-  foreach ($c in $cPers) { $c.Enabled = (Test-PersonalBoxLive $c) -and -not $NotHere[$c.Tag.Pick] }
+  foreach ($c in $cPers) {
+    $live = Test-PersonalBoxLive $c
+    $c.Enabled = $live -and -not $NotHere[$c.Tag.Pick]
+    $c.Checked = $live -and $PersWant[$c.Tag.Key]
+  }
 }
 
 # `Get-RepoName <저장소 칸 글>` → 첫 주소의 저장소 이름(끝마디 · `.git` 뗌), 여럿이면 「이름 외 N개」, 비었으면 ''.
@@ -909,9 +920,34 @@ function Sync-PersonalSource {
   $lSrc.ToolTip = "$($lSrcText.Text)`n`n$cfgTip"
   Update-AdvSummary
 }
-foreach ($a in $cApps) { $a.Add_Click({ Sync-PersonalBoxes; Update-AdvSummary }) }
-foreach ($b in @($cAuto, $cUpg) + $cPers) { $b.Add_Click({ Update-AdvSummary }) }
+foreach ($a in $cApps) { $a.Add_Click({ Sync-PersonalBoxes; Sync-VsCodeBox; Update-AdvSummary }) }
+foreach ($b in @($cAuto, $cUpg)) { $b.Add_Click({ Update-AdvSummary }) }
+foreach ($b in $cPers) { $b.Add_Click({ param($sender) if ($sender.IsEnabled) { $PersWant[$sender.Tag.Key] = [bool]$sender.IsChecked }; Update-AdvSummary }) }
 $tRepo.Add_TextChanged({ Sync-PersonalSource })
+
+# 이번에 고른 제품으로 VS Code 가 필수인가 — 받는 것 없음(`$VsRequired` · `$VsCodeProducts` · `$cApps` 를 읽는다) · 내는 것 참 · 거짓.
+#   몸통이 `product-vscode|` 줄을 하나도 안 냈거나 제품 칸이 없으면 자리만 본다 — 모르는 판은 필수로 둔다.
+function Test-VsCodeNeeded {
+  if (-not $VsRequired) { return $false }
+  if (-not $VsCodeProducts.Count -or -not $cApps.Count) { return $true }
+  return [bool]@($cApps | Where-Object { $_.Checked -and $VsCodeProducts[[string]$_.Tag] -and -not $NotHere[[string]$_.Tag] }).Count
+}
+# VS Code 칸을 고른 제품에 맞춘다 — 필수면 켠 채 잠그고, 아니면 풀어 사람의 값(`$VscWant` · 처음은 지난 기록 · 없으면 끔)으로 돌린다. 잠긴 동안
+#   사람의 값은 그대로 둔다 — 확장 제품을 끄면 잠그기 전 값이 다시 선다. 받는 것 없음 · 내는 것 없음.
+function Sync-VsCodeBox {
+  if (-not $cVsc) { return }
+  $need = Test-VsCodeNeeded
+  $vsLabels = @($Choices | Where-Object { $VsCodeProducts[$_.Key] -and -not $NotHere[$_.Key] } | ForEach-Object { $_.Label }) -join ' · '
+  (Get-El 'VscWhy').Text = if ($need) { "  · 사내에서 $(if ($vsLabels) { "$vsLabels 확장" } else { '도구 확장' })에 필수" }
+                           elseif ($VsRequired) { "  · 선택$(if ($vsLabels) { " (사내에서 켜면 필수: $vsLabels)" })" }
+                           elseif ($offsite) { '  · 사외는 선택' } else { '  · 사외는 선택, 사내는 확장으로 쓰는 도구를 고르면 필수' }
+  if ($need) { $cVsc.Checked = $true; $cVsc.Enabled = $false }
+  else { $cVsc.Enabled = $true; $cVsc.Checked = [bool]$script:VscWant }
+}
+if ($cVsc) {
+  $cVsc.Add_Click({ if ($cVsc.Enabled) { $script:VscWant = [bool]$cVsc.Checked } })
+  . Sync-VsCodeBox
+}
 
 # 접는 칸 둘
 $advFold = Get-El 'AdvFold'; $advBody = Get-El 'AdvBody'
@@ -1218,8 +1254,9 @@ function Start-Run([string]$Only, [string[]]$RemoveKeys = @()) {
     $picked = @($cApps | Where-Object { $_.Checked } | ForEach-Object { [string]$_.Tag })
     $argv += @('-Pick', $(if ($picked.Count) { $picked -join ',' } else { 'none' }), '-ChoicesFull')
   }
-  # VS Code — 잠근 칸(사내 필수)은 사람의 값이 아니라 지난번에 고른 것을 넘긴다. 몸통은 사내면 칸과 상관없이 깔고 넘긴 값을 기록에 둔다.
-  if ($cVsc -and $(if ($VsRequired) { [bool]$Saved.NoVsCode } else { -not $cVsc.Checked })) { $argv += '-NoVsCode' }
+  # VS Code — 잠근 칸(사내에서 확장 제품을 골랐다)은 칸이 아니라 사람의 값(`$VscWant`)을 넘긴다 — 사람이 끈 기록이 있을 때만 끔이다.
+  #   몸통은 그 판이면 칸과 상관없이 깔고 넘긴 값을 기록에 둔다 — 사외로 나가거나 확장 제품을 다 끄면 그 값이 다시 선다.
+  if ($cVsc -and $(if (Test-VsCodeNeeded) { $script:VscWant -eq $false } else { -not $cVsc.Checked })) { $argv += '-NoVsCode' }
   }
 
   # 싸는 규칙은 위 `Quote-Argv` 하나다 — 되띄우기 자리와 같은 자를 쓴다.
