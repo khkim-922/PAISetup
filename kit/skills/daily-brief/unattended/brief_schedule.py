@@ -2,7 +2,8 @@
 
     setting, problem = load(folder)              # 안 걸었으면 (None, ""), 못 읽으면 (None, 까닭). 시각표는 setting["times"]
     moved = upgrade(folder)                      # 시각 하나의 옛 꼴(꼴 1)을 지금 꼴로 한 번 옮겨 쓴다(설치의 adopt 가 부른다) — 옮겼으면 True
-    save(folder, times=["07:30", "13:00"], claude=path) · clear(folder)
+    save(folder, times=["07:30", "13:00"], cli=Cli(kind, path)) · clear(folder)
+    cli = cli_of(setting)                        # 걸어 둔 명령줄 — 옛 꼴(`claude` 칸)도 claude 로 읽는다
     put(folder, "away", {...})                   # 칸 하나만 바꿔 쓴다 — 못 읽으면 `st.Unreadable` · 안 걸려 있으면 False
     away = away_of(setting)                      # 걸어 둔 이메일 보고 — 안 켰으면 빈 것
     said, refused = apply_switch(folder, setting, "ecm", on, chosen, …)   # 메뉴의 스위치 한 칸을 켜고 끈다 — 나중의 말씀이 이긴다
@@ -22,6 +23,7 @@ import unattended_store as st
 import clock as tm
 from brief_kinds import AGAIN, NEW, STALE
 from brief_slots import times_given
+from launch_base import Cli
 
 
 def read_brief(folder: pathlib.Path) -> dict[str, Any] | None:
@@ -39,18 +41,28 @@ def load(folder: pathlib.Path) -> tuple[dict[str, Any] | None, str]:
     return setting_of(data)
 
 
+OLD_PROGRAM = "claude"                           # 명령줄 칸의 옛 이름 — claude 만 띄우던 판의 시각표는 이 칸에 claude 의 자리만 든다
+
+
 def setting_of(data: dict[str, Any] | None) -> tuple[dict[str, Any] | None, str]:
     """시각표 파일 그대로(`read_brief`) → (설정, 꼴이 아닌 까닭). 없으면 (None, "")."""
     if data is None:
         return None, ""
-    if data.get("format") != C.BRIEF_FORMAT or not data.get("claude"):
+    if data.get("format") != C.BRIEF_FORMAT or not (data.get("program") or data.get(OLD_PROGRAM)) or data.get("cli", C.CLI_CLAUDE) not in C.CLI_NAMES:
         return None, f"{C.SCHEDULE_FILE} 의 꼴이 이 스크립트와 다르다"
     raw = data.get("times")
     times, bad = times_given([str(x) for x in raw]) if isinstance(raw, list) and all(isinstance(x, str) for x in raw) else ([], "꼴")
     if bad:
         return None, f"{C.SCHEDULE_FILE} 의 보고 시각이 꼴이 아니다"
     data["times"] = times
+    data["cli"], data["program"] = data.get("cli") or C.CLI_CLAUDE, data.get("program") or data[OLD_PROGRAM]
+    data.pop(OLD_PROGRAM, None)
     return data, ""
+
+
+def cli_of(setting: dict[str, Any]) -> Cli:
+    """걸어 둔 명령줄 — 읽은 설정(`setting_of` 가 `cli` · `program` 으로 맞춘 것)에서."""
+    return Cli(setting["cli"], pathlib.Path(setting["program"]))
 
 
 OLD_FORMAT, OLD_AT = 1, "at"                     # 시각 하나의 옛 꼴 — 시각이 `at` 한 칸이다. 시각을 다시 걸기 전까지 사용자 폴더에 그대로 남는다
@@ -73,7 +85,7 @@ def upgrade(folder: pathlib.Path) -> bool:
 KEPT = ("away", "ecm")                           # 시각표를 다시 걸어도 그대로 실어 두는 칸 — 메뉴의 두 스위치(이메일 보고 · 문서함 읽기)
 
 
-def save(folder: pathlib.Path, times: list[str], claude: pathlib.Path) -> None:
+def save(folder: pathlib.Path, times: list[str], cli: Cli) -> None:
     """시각표를 건다 — 걸려 있던 두 스위치(이메일 보고 `away` · 문서함 읽기 `ecm`)는 그대로 실어 둔다(시각을 바꿔도 켜고 끄기는 안
     바뀐다). 스스로 로그인을 켜는 칸은 없다 — 시각이 걸린 것이 곧 그 시각의 로그인이다. 걸려 있던 파일을 못 읽으면 `st.Unreadable` 이고 안 쓴다 — 빈 것으로 읽어 쓰면 켜 둔 자리
     밖에서 보기가 꺼진다. 글이 깨진 파일은 새 시각표로 고친다(옮길 칸이 없다)."""
@@ -83,7 +95,7 @@ def save(folder: pathlib.Path, times: list[str], claude: pathlib.Path) -> None:
         if not exc.broken:
             raise
         held = {}
-    st.write_json(folder / C.SCHEDULE_FILE, {"format": C.BRIEF_FORMAT, "times": list(times), "claude": str(claude),
+    st.write_json(folder / C.SCHEDULE_FILE, {"format": C.BRIEF_FORMAT, "times": list(times), "cli": cli.kind, "program": str(cli.path),
                                           "set": tm.utc_stamp(tm.utc_now()),
                                           **{k: held[k] for k in KEPT if isinstance(held.get(k), dict)}})
 
@@ -107,9 +119,9 @@ def clear(folder: pathlib.Path) -> bool:
         return False
 
 
-def claude_present(setting: dict[str, Any]) -> bool:
-    """걸어 둔 claude 가 그 자리에 있나."""
-    return pathlib.Path(setting["claude"]).is_file()
+def program_present(setting: dict[str, Any]) -> bool:
+    """걸어 둔 명령줄이 그 자리에 있나."""
+    return pathlib.Path(setting["program"]).is_file()
 
 
 def cell_of(setting: dict[str, Any] | None, key: str) -> dict[str, Any]:

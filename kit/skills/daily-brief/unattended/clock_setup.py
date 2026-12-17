@@ -36,8 +36,11 @@ from unattended_const import EXIT_OK, EXIT_STOPPED
 import unattended_store as st
 import window_link as W
 
-NO_CLAUDE = ("Claude Code 명령줄(claude)을 못 찾았다{where}. 정한 시각의 보고는 claude -p 로 띄운다 — VS Code 확장만 깐 PC 면 확장 폴더의 "
-             "resources/native-binary/claude.exe 를 --claude 로 준다")
+NO_CLI = ("띄울 명령줄을 못 찾았다{where} — Claude Code(claude)도 GitHub Copilot CLI(copilot)도 없다. 정한 시각의 보고는 그 가운데 하나로 "
+          "띄운다 — VS Code 확장만 깐 PC 면 확장 폴더의 resources/native-binary/claude.exe 를 --claude 로, Copilot CLI 는 그 자리를 --copilot 으로 준다")
+NO_SHELL = ("Copilot CLI({path})는 Windows 에서 셸로 PowerShell 6 이상(pwsh)을 쓰는데 이 PC 에 없다 — 없으면 보고가 아무 손도 못 부른다. "
+            "다음: PowerShell 7 을 깔고 같은 명령을 다시 준다")
+REQUESTS = "  Copilot 으로 띄운다 — 보고 한 판이 Copilot 의 프리미엄 요청을 쓴다(날마다 보고 시각마다 한 판)"
 CLOCK_MISSING = "  ⚠ 시계가 안 걸려 있어 이 보고는 안 뜬다. 다음: clock.py register"
 ADOPT_SKIPPED = {"unchosen": "[시계 — 걸 것이 없다: 시계가 안 걸려 있고 보고 시각표도 없다]",
                  "present": "[시계 — 이미 걸려 있다]",
@@ -51,8 +54,9 @@ REAIMED_OFF = " · 꺼 둔 채로"                       # 사람이 작업 스�
 
 # ── 보고 시각표 ──────────────────────────────────────────────────────────────────
 
-def brief_wanted(args, home: pathlib.Path) -> tuple[list[str] | None, pathlib.Path | None, str]:
-    """`--at` · `--claude` 를 재어 (보고 시각표, claude, 거절의 말). 보고를 안 청했으면 (None, None, ""). 시각을 안 주면 기본 시각 하나다."""
+def brief_wanted(args, home: pathlib.Path) -> tuple[list[str] | None, LB.Cli | None, str]:
+    """`--at` · `--claude` · `--copilot` 을 재어 (보고 시각표, 띄울 명령줄, 거절의 말). 보고를 안 청했으면 (None, None, ""). 시각을 안 주면
+    기본 시각 하나다. 명령줄은 `launch_base.pick_cli` 가 고르고, 고른 Copilot 의 셸이 이 PC 에서 안 서면 거절한다."""
     if args.at is None:
         return None, None, ""
     times, bad = BS.times_given(args.at or [C.BRIEF_AT_DEFAULT])
@@ -64,15 +68,18 @@ def brief_wanted(args, home: pathlib.Path) -> tuple[list[str] | None, pathlib.Pa
     tight = BW.room_words(BS.first_tight(times, set(times) - set(held["times"] if held else [])))
     if tight:
         return None, None, f"{tight}. {BW.in_force(held)}"
-    claude = LB.pick_claude(args.claude, held.get("claude") if held else None)
-    if claude is None:
-        return None, None, NO_CLAUDE.format(where=f"({args.claude})" if args.claude else "(PATH)")
-    return times, claude, ""
+    given = {C.CLI_CLAUDE: args.claude, C.CLI_COPILOT: args.copilot}
+    cli = LB.pick_cli(given, S.cli_of(held) if held else None)
+    if cli is None:
+        return None, None, NO_CLI.format(where=f"({args.claude or args.copilot})" if args.claude or args.copilot else "(PATH)")
+    if not LB.shell_ready(cli):
+        return None, None, NO_SHELL.format(path=cli.path)
+    return times, cli, ""
 
 
 def held_setting(home: pathlib.Path) -> tuple[dict[str, Any] | None, str]:
     """지금 걸린 보고 시각표 — 글이 깨진 파일은 없는 것으로 본다(새로 걸면 고쳐진다). 그 순간 못 읽었으면 거절의 말을 낸다 — 빈 것으로 읽으면
-    claude · 이메일 보고를 기본값으로 덮어 쓴다. 내는 것 — (설정, 거절의 말)."""
+    명령줄 · 이메일 보고를 기본값으로 덮어 쓴다. 내는 것 — (설정, 거절의 말)."""
     try:
         raw = S.read_brief(home)
     except st.Unreadable as exc:
@@ -83,44 +90,49 @@ def held_setting(home: pathlib.Path) -> tuple[dict[str, Any] | None, str]:
     return held, ""
 
 
-def save_and_tell(home: pathlib.Path, times: list[str], claude: pathlib.Path, hand: pathlib.Path | None, retry: str) -> bool:
+def save_and_tell(home: pathlib.Path, times: list[str], cli: LB.Cli, hand: pathlib.Path | None, retry: str) -> bool:
     """보고 시각표를 걸고 그 한 줄을 낸다 — 보고 시각의 로그인과 그 값을 늘 말하고, 이 PC 에서 로그인 입구를 못 찾으면 그것도 말한다. 열린
-    보고 창에 알렸으면 그 구절을 붙인다. 걸려 있던 파일을 그 순간 못 읽으면 안 걸고 그렇다고 말한다(`retry` 가 다음 걸음). 걸었으면 True."""
+    보고 창에 알렸으면 그 구절을 붙인다. Copilot 이면 보고 한 판이 요청을 쓴다고 말한다. 걸려 있던 파일을 그 순간 못 읽으면 안 걸고 그렇다고
+    말한다(`retry` 가 다음 걸음). 걸었으면 True."""
     try:
-        S.save(home, times, claude)
+        S.save(home, times, cli)
     except st.Unreadable as exc:
         print(f"[보고 예약 — 걸지 않았다: 걸려 있던 보고 시각표를 그 순간 못 읽었다({exc}). 다음: {retry}]")
         return False
-    print(f"{set_line(times, claude)}{T.follow(home, times)}{W.tell_window(home)}")
+    print(f"{set_line(times, cli)}{T.follow(home, times)}{W.tell_window(home)}")
+    if cli.kind == C.CLI_COPILOT:
+        print(REQUESTS)
     if SL.login_command(hand) is None:
         print(f"  {BW.LOGIN_MISSING}")
     return True
 
 
-def set_line(times: list[str], claude: pathlib.Path) -> str:
-    """보고 시각표를 건 뒤의 한 줄 — 언제 띄우나 · 보고 시각의 로그인과 그 값 · 띄울 claude."""
-    return f"[보고 예약 — {BW.window_words(BS.windows(times, tm.utc_now()))} 일일 보고를 띄운다 · {BW.LOGIN_WORDS} · claude {claude}]"
+def set_line(times: list[str], cli: LB.Cli) -> str:
+    """보고 시각표를 건 뒤의 한 줄 — 언제 띄우나 · 보고 시각의 로그인과 그 값 · 띄울 명령줄."""
+    return f"[보고 예약 — {BW.window_words(BS.windows(times, tm.utc_now()))} 일일 보고를 띄운다 · {BW.LOGIN_WORDS} · {cli.kind} {cli.path}]"
 
 
-def show_brief_plan(home: pathlib.Path, times: list[str], claude: pathlib.Path, hand: pathlib.Path | None) -> None:
-    """걸면 띄울 것 — 명령 · 보고 시각의 로그인 명령 · 열린 명령 · 막은 명령(`--dry-run`)."""
-    cmd, settings, _ = L.plan({"times": times, "claude": str(claude)}, hand, home)
+def show_brief_plan(home: pathlib.Path, times: list[str], cli: LB.Cli, hand: pathlib.Path | None) -> None:
+    """걸면 띄울 것 — 명령 · 보고 시각의 로그인 명령 · 열린 명령 · 막은 명령(`--dry-run`). Copilot 이면 열린 명령은 입구가 거르는 꼴이다."""
+    cmd, settings, _ = L.plan({"times": times, "cli": cli.kind, "program": str(cli.path)}, hand, home)
     print(f"[보고 예약 — {BW.window_words(BS.windows(times, tm.utc_now()))} 띄운다({BW.LOGIN_WORDS}): {shown(cmd)} < {home / C.LAUNCH_PROMPT_FILE}]")
     print("  보고 시각의 로그인: " + (shown(login) if (login := SL.login_command(hand)) else BW.LOGIN_MISSING))
     print("  열린 명령: " + " | ".join(settings["permissions"]["allow"]))
     print("  막은 명령: " + " | ".join(settings["permissions"]["deny"]))
+    if cli.kind == C.CLI_COPILOT:
+        print(REQUESTS)
 
 
 def put_times(args, home: pathlib.Path, hand: pathlib.Path | None, retry: str) -> int:
     """보고 시각표를 걸고 바꾼다 — 재고(`brief_wanted`), 보이기만 하거나 건다. 종료 값 — 0 됐다 · 1 안 걸었다."""
-    times, claude, refused = brief_wanted(args, home)
+    times, cli, refused = brief_wanted(args, home)
     if refused:
         print(f"[보고 예약 — 걸지 않았다: {refused}]")
         return EXIT_STOPPED
     if args.dry_run:
-        show_brief_plan(home, times, claude, hand)
+        show_brief_plan(home, times, cli, hand)
         return EXIT_OK
-    return EXIT_OK if save_and_tell(home, times, claude, hand, retry) else EXIT_STOPPED
+    return EXIT_OK if save_and_tell(home, times, cli, hand, retry) else EXIT_STOPPED
 
 
 def cmd_at(args, home: pathlib.Path) -> int:
@@ -204,7 +216,7 @@ def cmd_register(args, home: pathlib.Path) -> int:
     if hand is None:
         print(f"[예약 — 걸지 않았다: {missing}]")
         return EXIT_STOPPED
-    times, claude, refused = brief_wanted(args, home)
+    times, cli, refused = brief_wanted(args, home)
     if refused:
         print(f"[예약 — 걸지 않았다: {refused}]")
         return EXIT_STOPPED
@@ -216,7 +228,7 @@ def cmd_register(args, home: pathlib.Path) -> int:
     if args.dry_run:
         print(f"[예약 — 걸지 않고 보이기만 한다. 걸면 시계 판이 {wake_words(wake)} 돈다: {shown(TB.register_command(T.TASK_NAME, path))}]")
         if times:
-            show_brief_plan(home, times, claude, hand)
+            show_brief_plan(home, times, cli, hand)
         print(xml)
         return EXIT_OK
     TB.write_xml(path, xml)
@@ -226,7 +238,7 @@ def cmd_register(args, home: pathlib.Path) -> int:
         return EXIT_STOPPED
     print(f"[예약 — {T.TASK_LEAF} 시계를 걸었다: {wake_words(wake)} 돈다]")
     if times:
-        return EXIT_OK if save_and_tell(home, times, claude, hand, "clock.py at 으로 다시 건다") else EXIT_STOPPED
+        return EXIT_OK if save_and_tell(home, times, cli, hand, "clock.py at 으로 다시 건다") else EXIT_STOPPED
     return EXIT_OK
 
 
@@ -295,7 +307,7 @@ def cmd_adopt(args, home: pathlib.Path) -> int:
     """시계를 이 홈으로 옮겨 받는다(설치가 업데이트 때 한 홈에서 · 대화가 부른다) — 먼저 옛 꼴의 시각표를 지금 꼴로 옮겨 쓰고(`S.upgrade`),
     걸린 시계를 본다: 이 홈의 입구 · 회사 메일 손을 부르고 지금 판의 깨우는 때(시각표의 시각마다 · 로그온 뒤 바탕 · 되풀이 없음)면 그대로,
     손으로 고친 꼴이면 안 건드리고, 그 밖(다른 홈 · 다른 손 · 옛 판의 되풀이 · 다른 시각)이면 켜짐을 지켜 지금 판의 정의로 다시 건다. 시계가
-    없으면 보고 시각표가 있을 때만 새로 건다 — 사람이 보고를 고른 PC 다. 손은 이 홈의 형제 스킬 것, 시각 · claude 는 사용자 폴더의 시각표.
+    없으면 보고 시각표가 있을 때만 새로 건다 — 사람이 보고를 고른 PC 다. 손은 이 홈의 형제 스킬 것, 시각 · 명령줄은 사용자 폴더의 시각표.
     메일함 스캔의 작업에는 기대지 않는다. 여러 번 불러도 같다. 끝 줄 하나(옮겨 썼으면 그 줄이 앞에 선다). 종료 값 — 0(건너뛴 갈래 전부 ·
     걸었다) · 1 손이 없다 · 작업 스케줄러가 거절했다."""
     if S.upgrade(home):

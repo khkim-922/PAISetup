@@ -435,7 +435,7 @@ report.js ─▶ brief-appr:<문서 id> {at, brief} ─▶ presses.collect_appro
 
 ```
 tick ─▶ OS 잠금 ─▶ away_mail.mail_step ─▶ window_choices(창 이음 → brief_window · away_mail) ─▶ brief_step: brief_day(지금 칸)
-   → brief_state(칸의 상태 · 띄울 때인가 · 입구를 부를 판인가) → session_login.look · sign_in → 스캔에 한 판을 청한다(scan_door) → claude_launch.launch
+   → brief_state(칸의 상태 · 띄울 때인가 · 입구를 부를 판인가) → session_login.look · sign_in → 스캔에 한 판을 청한다(scan_door) → claude_launch.launch(claude · copilot)
    ─▶ window_link.window_presses
 ```
 
@@ -523,9 +523,24 @@ Edge 에 로그인을 다시 열고 포트 창과 평소 Edge 의 끊긴 EP 탭�
   그래서 띄운 결재 창은(빌렸든 산 세션이든) 놓을 때 그만큼 더 쓰는 것으로 적고, 그 뒤 시계 판이 돌려준다
 - **`status` 가 말한다** — 돌려준 끝마다 한 줄, 아직 안 돌려준 보고 앞 로그인은 언제 돌려주나, 단추가 빌려 쓰는 중인 로그인(`loan.status_lines`)
 
-### 띄운 claude
+### 띄운 명령줄 — claude · copilot
 
-- **띄운 claude 는 읽는 명령과 업무 파일의 쓰는 손만 연다** — 권한 방식 dontAsk(허용 목록 밖은 묻지 않고 막는다) · 기본 도구는
+- **띄울 명령줄은 한 자리가 고른다**(`launch_base.pick_cli`) — 거는 명령에 준 것(`--claude` · `--copilot`), 없으면 걸어 둔 것, 그것도 없으면 PATH 의
+  claude, 그다음 copilot 이다. 둘 다 깔린 PC 는 claude 로 간다. 고른 것은 시각표의 `cli` · `program` 칸에 서고, 옛 시각표의 `claude` 칸은 claude 로
+  읽는다. Copilot 은 Windows 에서 셸로 PowerShell 6 이상(pwsh)을 써, 그것이 없는 PC 에서는 거는 명령이 거절한다(`shell_ready`) — 걸어 두면 보고가
+  아무 손도 못 부른 채 날마다 뜬다. 맡긴 일도 같은 자리로 고른다
+- **Copilot 은 셸을 입구 한 이름만 연다** — Copilot 의 셸 규칙은 명령 이름 단위라 「이 스크립트 · 이 인자만」을 못 건다. 그래서 셸에는
+  `shell(brief-hand:*)` 하나만 허락하고, 입구(`brief_hand.py`)가 claude 와 같은 권한 파일(`Bash(…)` 꼴의 열린 · 막은 꼴)에 받은 명령줄을 대어
+  맞는 것만 셸 없이 돌린다. 막은 꼴이 열린 꼴보다 앞서고, 경로의 「\」는 「/」로 재며, 경로가 든 낱말은 따옴표를 씌운 꼴로 잰다. 입구의
+  이름표는 띄울 때마다 사용자 폴더의 `daily-brief-hand/` 에 짓고 PATH 맨 앞에 둔다. 권한 파일의 자리는 이름표가 제 자리에서 짓는다 — 환경값으로
+  넘기면 모델이 셸에서 바꿔 입구를 우회한다. Windows 의 이름표는 .ps1 이다 — .cmd 는 cmd.exe 가 인자를 한 번 더 읽어, 빈칸 없는 인자에 든
+  `&` · `|` 가 입구를 거치지 않은 명령이 된다. 이름표는 파이프 · 콘솔의 글자 꼴을 UTF-8 로 세운다 — PowerShell 5.1 은 파이프로 넘기는 글을
+  ASCII 로 바꿔 보고 글의 한글이 깨진다. 넓게 여는 길(모든 도구 허락 · 파이썬 통째 허락)은 쓰지 않는다
+- **Copilot 에 보이는 도구는 읽기와 셸뿐이다**(`COPILOT_TOOLS`) — 쓰기 · 편집 · 웹 · 하위 에이전트는 아예 안 보인다. 묻지 않고(물을 사람이
+  없다), 저장소의 지시 글과 내장 MCP(GitHub)를 안 싣는다(`COPILOT_QUIET`). 부탁 글은 본문을 같이 쓰고 열린 명령을 부르는 법(4)만 갈린다 —
+  Copilot 판은 열린 꼴을 입구 뒤에 붙여 대고, heredoc 자리는 PowerShell 의 here-string 을 파이프로 주게 하며, 입구의 거절 말(종료 값 126)을 댄다
+- **Copilot 판은 보고 한 판이 프리미엄 요청을 쓴다** — 켜고 끄는 갈림길로 두지 않는다. 시각을 거는 줄이 그렇다고 한 줄 말한다
+- **띄운 명령줄은 읽는 명령과 업무 파일의 쓰는 손만 연다** — 권한 방식 dontAsk(허용 목록 밖은 묻지 않고 막는다) · 기본 도구는
   `CLAUDE_TOOLS` 뿐(파일을 쓰는 도구가 없다) · MCP 없음. 열린 명령의 원본은 `claude_launch.commands` 다 — 손들의 읽는 명령 · 보고 창 · 창의 표시를
   거두는 손 · 업무 파악의 쓰는 손(`WORK_WRITER` — 업무 파일 하나만 쓰고 앞 판의 절이 빠진 글은 안 쓴다), 중요한 일의 첨부를 여는 문서함 손의
   `read` 와 감긴 문서를 읽는 손, 그 주 첫 보고가 바뀐 사규를 보는 사규 손의 `recent` 다. 그 밖의 명령 · EP 로그인은 열지 않는다. 문서함 읽기를 꺼
@@ -544,8 +559,8 @@ Edge 에 로그인을 다시 열고 포트 창과 평소 Edge 의 끊긴 EP 탭�
 - **띄우고 기다리지 않는다** — 창 없는 콘솔 · 새 프로세스 무리로 띄우고 판은 바로 끝난다. 작업 스케줄러의 실행은 job 안이라 그 job 을
   벗어나는 띄우기는 거절된다 — 그대로 띄워도 작업의 판이 끝난 뒤 살고, 작업은 그 판이 끝나면 「준비」로 돌아가 다음 깸을 막지 않는다.
   출력은 사용자 폴더에만 남는다
-- **띄우는 꼴** — `--settings`(권한 파일) · `--permission-mode dontAsk` · `--tools` · `--strict-mcp-config` · `--no-session-persistence` · 스킬
-  폴더마다 `--add-dir`. 작업 자리는 사용자 폴더이고, 부탁 글은 표준 입력으로 준다. 환경은 겹친 세션의 표지(`NESTED_ENV`)를 걷고, 루프백
+- **띄우는 꼴** — claude 는 `--settings`(권한 파일) · `--permission-mode dontAsk` · `--tools` · `--strict-mcp-config` · `--no-session-persistence` · 스킬
+  폴더마다 `--add-dir`, copilot 은 `COPILOT_QUIET` · `--available-tools` · `--allow-tool shell(brief-hand:*)` · 같은 `--add-dir` 이다. 작업 자리는 사용자 폴더이고, 부탁 글은 표준 입력으로 준다. 환경은 겹친 세션의 표지(`NESTED_ENV`)를 걷고, 루프백
   프록시를 지나면 보고의 표 머리를 싣는다(`child_env`)
 - **끝났나** — 한 자리(`brief_reports.run_end`)가 가른다: 다음 칸이 다시 띄웠거나(출력 파일은 띄울 때마다 새로 쓴다) · 띄운 프로세스가 없거나 ·
   띄운 때에서 `BRIEF_LOCK_STALE_S` 가 지났으면 그 보고는 끝났다. `claude -p` 는 다 끝난 뒤에 답을 낸다. 띄울 때 띄운 기록(`daily-brief-launch.json`)과
@@ -623,7 +638,7 @@ Edge 에 로그인을 다시 열고 포트 창과 평소 Edge 의 끊긴 EP 탭�
 
 ## 맡긴 일의 실행 — `handed.py`
 
-보고 창에서 사람이 골라 맡긴 일들(회의실 잡기 · 답장 써 두기 · Teams 회의 띄우기 · 찾아 정리 따위)을 작업 폴더에서 claude 한 번으로 차례로 하게
+보고 창에서 사람이 골라 맡긴 일들(회의실 잡기 · 답장 써 두기 · Teams 회의 띄우기 · 찾아 정리 따위)을 작업 폴더에서 명령줄(claude · copilot) 한 번으로 차례로 하게
 뒤에 띄우고, 도는 동안 일마다의 끝을 프로그램(창 곁의 손)이 읽는 기록으로 낸다. 부르는 쪽은 이 스킬의 창 곁의 손(`runs.py`)이다 — `scripts/` 가
 `unattended/` 를 싣지 않고 입구 명령으로 부른다(「싣는 방향」).
 
@@ -665,7 +680,18 @@ JSON 객체 하나(`said` 한 문장 · `facts` [이름표, 값] 짝 · `items` 
 
 **파일의 자리** — 기록은 사용자 폴더에(「새 파일 이름」), 실행이 쓰는 파일(메일 본문 따위)은 작업 폴더의 `handed/<판>/` 에 두고 글이 그 자리를
 실행에게 댄다 — 회사 스킬의 글은 본문 파일을 「임시 폴더」에 두라고만 해, 자리를 안 대면 실행이 작업 폴더 곁에 폴더를 지어 쓴다.
-세션은 Claude Code 가 작업 폴더의 프로젝트 자리에 남기고, 기록의 `session` 으로 VS Code 의 작업 폴더 창에서 그 대화를 잇는다. 끝난 지
+세션은 Claude Code 가 작업 폴더의 프로젝트 자리에 남기고, 기록의 `session` 으로 VS Code 의 작업 폴더 창에서 그 대화를 잇는다.
+
+**Copilot 판** — 명령줄은 보고와 같은 자리(`pick_cli`)가 고른다. claude 판은 사람의 평소 설정으로 돌지만, Copilot 은 묻지 않는 판에서 허락 없는
+것을 다 거절해 맡긴 일이 아무것도 못 한다. 그래서 보고와 같은 입구를 쓴다 — 회사 손(회사 메일 손과 보고의 형제 손)을 「아무 인자나」로 연 권한
+파일을 `places` 에서 뽑아(`claude_launch.hand_commands` — 손으로 적은 목록이 없다) 판 폴더에 두고, 셸은 입구 한 이름만 연다. 쓰기는 그 판의
+파일 자리(메일 본문 파일)에 가둔다 — 그 자리에서 띄우고 임시 폴더를 빼며, 손 스킬 폴더는 더하지 않는다. Copilot 의 편집 도구는 더한 폴더에도
+쓰니, 스킬 폴더를 더하면 입구가 「아무 인자나」로 연 손 자체를 고칠 수 있다. 그래서 스킬 글(SKILL.md · references)은 판 폴더 `skills/` 에
+사본으로 떠서 그것만 더한다. 누름이 곧 승인이라 바꾸는 부름도 연다. 사람의 설정(지시 글 · 스킬)은 싣고, 부탁 글 틀의 `{calls}` 자리에 손을
+부르는 머리와 그 스킬 글 사본의 자리를 더한다. 흐름(`--output-format json`)은 읽는 자리에서 claude 의 꼴로 옮겨 읽는다(`as_claude` — 답 글과 부름은
+`assistant.message`, 새 부탁은 `user.message`, 맺음은 `result` 의 `sessionId` · `exitCode`, 실패는 `session.error`) — 표지 · 잇기 · 맺기는
+같은 길을 간다. 잇기는 `--resume=<세션>` 이다. Copilot 의 세션은 VS Code 의 Claude 창이 못 이어, 기록의 `session` 을 안 세운다 — 창은 그 판에
+「대화로 이어 가기」를 안 단다. 끝난 지
 `KEEP_DAYS` 가 지난 판은 다음 `start` 가 걷는다 — Claude Code 가 세션을 두는 기본과 같은 날이라, 넘으면 이을 대화가 없다.
 
 ## 여러 흐름에 걸쳐 지키는 것
@@ -801,21 +827,22 @@ JSON 객체 하나(`said` 한 문장 · `facts` [이름표, 값] 짝 · `items` 
 
 | 이름 | 든 것 |
 |---|---|
-| `daily-brief-schedule.json` | 보고 시각표 · claude · 이메일 보고 · 문서함 읽기 · 고른 것 |
+| `daily-brief-schedule.json` | 보고 시각표 · 띄울 명령줄(`cli` · `program`) · 이메일 보고 · 문서함 읽기 · 고른 것 |
 | `daily-brief-day.json` | 그날 장부 + 시계의 마지막 판 때 `clock_at`(UTC ISO 8601 · 판마다 잠금을 쥔 뒤 적는다 — 창의 `seen` 이 읽는다) |
 | `daily-brief-launch.json` | 띄운 보고의 때 · 프로세스 번호 |
-| `daily-brief-launch-settings.json` · `daily-brief-launch-prompt.txt` · `daily-brief-launch.log` | 띄울 때마다 새로 쓰는 설정 · 부탁 글 · 출력 |
+| `daily-brief-launch-settings.json` · `daily-brief-launch-prompt.txt` · `daily-brief-launch.log` | 띄울 때마다 새로 쓰는 설정(권한 파일 — Copilot 판은 입구가 읽는다) · 부탁 글 · 출력 |
+| `daily-brief-hand/` | Copilot 판의 입구 이름표(`brief-hand.ps1` · `brief-hand`) — 띄울 때마다 새로 쓴다 |
 | `daily-brief-login.log` | 그날 사람 없이 부른 ep-login 입구(스스로 로그인 · 돌려주기)의 말 전부 — 판마다 머리 줄(시각 · 명령 · 종료 값)과 함께 잇고 날이 바뀐 뒤 첫 판에 새로 쓴다. 그날 장부의 로그인 칸은 끝말 한 줄만 들어, 어느 걸음에서 멈췄나는 여기서 본다 |
 | `daily-brief-away-sending.json` | 보내는 중 표지 |
 | `daily-brief-away-me-*` | 주소록 「나」의 임시 폴더(쓰고 곧 지운다) |
-| `daily-brief-handed/<판>/` | 맡긴 판의 기록 `run.json` · 맡긴 일 `tasks.json` · 부탁 글 `prompt.txt` · 흐름 `stream.jsonl` · claude 의 오류 출력 |
+| `daily-brief-handed/<판>/` | 맡긴 판의 기록 `run.json` · 맡긴 일 `tasks.json` · 부탁 글 `prompt.txt` · 흐름 `stream.jsonl` · 명령줄의 오류 출력 · Copilot 판의 권한 파일 · 입구 이름표 · 스킬 글 사본 `skills/` |
 | `daily-brief-clock.xml` · `daily-brief-clock.lock` | 시계 작업 정의의 사본 · 시계의 OS 잠금(`oslock.py`) |
 | `daily-brief-loan.json` · `daily-brief-loan.lock` | 오늘의 돌려준 끝들 · 단추가 빌린 로그인 · 그 세션을 쓰는 일들(`loan.py` 하나가 쓴다) · 빌리고 돌려주는 OS 잠금 |
 
 #### 맡긴 일의 파일과 기록 — `handed.py` 가 읽고 내는 것(원본)
 
-작업 폴더는 `--work`, 없으면 사용자 환경값 `PAISETUP_WORK`(보고 창 머리의 여는 손과 같은 차례 — 「비서에게 부탁하기」)다. claude 는 `--claude` ·
-보고 예약에 건 claude · PATH 차례, 메일 손은 `--hand` · 없으면 형제 스킬 company-mail 의 `mail.py` 로 찾는다.
+작업 폴더는 `--work`, 없으면 사용자 환경값 `PAISETUP_WORK`(보고 창 머리의 여는 손과 같은 차례 — 「비서에게 부탁하기」)다. 명령줄은 `--claude` · `--copilot` ·
+보고 예약에 건 것 · PATH 의 claude 다음 copilot 차례, 메일 손은 `--hand` · 없으면 형제 스킬 company-mail 의 `mail.py` 로 찾는다.
 
 **맡긴 일 파일**(UTF-8 JSON) — 값은 손대지 않고 실행에 그대로 싣는다. 적힌 차례가 하는 차례다.
 
@@ -839,8 +866,8 @@ JSON 객체 하나(`said` 한 문장 · `facts` [이름표, 값] 짝 · `items` 
 | `alive` | 참 · 거짓 | 아직 도나(`end` 가 null 이다) |
 | `end` | null · `finished` · `login` · `died` · `cut` | 다 했다 · 로그인 끊김(띄우기 전이나 도중) · 죽었다(claude 가 오류로 끝났다 · 지킴이가 없다 · 띄우지 못했다) · `CEILING_S` 를 넘겨 끊었다 |
 | `said` | 글 | 다 하지 않은 끝의 까닭 — claude 의 오류 출력의 끝 따위. 다 했으면 빈 글 |
-| `session` | 글 · null | claude 의 세션 번호 — VS Code 의 작업 폴더 창에서 그 대화를 잇는다. 띄우고 첫 줄이 오면 선다. 실행은 띄운 쪽의 이름(`ENTRYPOINT` — 환경값 `CLAUDE_CODE_ENTRYPOINT`)을 사람이 이어 갈 대화의 것으로 세션에 적는다 — `claude -p` 가 스스로 적는 `sdk-*` 이면 VS Code 확장이 그 세션을 목록에서 빼 `session=` 이 새 대화를 연다(문서에 없는 값에 기댄 우회 — 확장이 `-p` 세션을 목록에 넣으면 걷는다) |
-| `model` · `cost` · `turns` | 글 · 수 · 수 | 돈 모델(첫 줄이 오면 선다) · 값(USD) · 턴 수(둘은 맺기 전 null) — 이은 실행까지 더한 것 |
+| `session` | 글 · null | claude 의 세션 번호 — VS Code 의 작업 폴더 창에서 그 대화를 잇는다. Copilot 판은 늘 null 이다(그 창이 Copilot 의 세션을 못 연다). 띄우고 첫 줄이 오면 선다. 실행은 띄운 쪽의 이름(`ENTRYPOINT` — 환경값 `CLAUDE_CODE_ENTRYPOINT`)을 사람이 이어 갈 대화의 것으로 세션에 적는다 — `claude -p` 가 스스로 적는 `sdk-*` 이면 VS Code 확장이 그 세션을 목록에서 빼 `session=` 이 새 대화를 연다(문서에 없는 값에 기댄 우회 — 확장이 `-p` 세션을 목록에 넣으면 걷는다) |
+| `model` · `cost` · `turns` | 글 · 수 · 수 | 돈 모델(첫 줄이 오면 선다) · 값(USD) · 턴 수(둘은 맺기 전 null · Copilot 판은 늘 null) — 이은 실행까지 더한 것 |
 | `resumed` | 수 | 같은 세션을 이어 남은 일을 하게 한 수(0 … `RESUME_MOST`) |
 | `end_text` | 글 | 실행의 끝말 그대로(맺음 사건의 글) — 표지 없이 끝난 판에서 사람에게 보일 거리 |
 | `work` · `files` | 경로 | 작업 폴더 · 이 판이 쓴 파일의 자리 |
@@ -862,10 +889,11 @@ JSON 객체 하나(`said` 한 문장 · `facts` [이름표, 값] 짝 · `items` 
 |---|---|---|---|
 | `unattended/clock.py` · 입구 | 정한 시각의 시계 — 일일 보고를 정한 시각마다 사람 없이 띄우고, 보고 창에서 고르신 것 · 누르신 「일정에 넣기」를 받는 작업과 그 시각표를 걸고 · 보이고 · 내린다. | `cli` · `secretary_base` · `unattended/clock_setup` · `unattended/clock_tick` · `unattended/launch_base` · `unattended/loan` · `unattended/scan_door` · `unattended/unattended_const` | — |
 | `ticks.py` · 입구 | 보고 창에서 누르신 것을 로그인 Edge 에서 거둔다 — 일일 보고 스킬의 거두는 손. 「끝났음」 · 푸신 「끝났음」은 가장 늦은 보고 글의 「끝났다고 하신 것」 · 「안 끝났다고 하신 것」에, 「내일 다시」 · 「이런 건 빼기」 · 「다시 넣기」는 보고 맞춤 파일(곁의 `prefs.py`)에 옮기고, 끝에 이 보고가 보고에서 빼는 것 · 오늘 돌아온 것 · 아직 미룬 것을 댄다. | `brief_const` · `brief_files` · `brief_inline` · `brief_sections` · `cli` · `clock` · `edge` · `prefs_file` · `press_kinds` · `presses` · `report_reads` · `secretary_base` · `state` · `store` · `window_door` | — |
-| `unattended/handed.py` · 입구 | 맡긴 일 — 보고 창에서 사람이 골라 맡긴 일들을 작업 폴더에서 claude 한 번으로 차례로 하게 뒤에 띄우고, 도는 동안 일마다의 끝을 프로그램이 읽는 기록으로 낸다. | `asks` · `brief_const` · `clock` · `detach` · `proc_base` · `secretary_base` · `unattended/brief_schedule` · `unattended/launch_base` · `unattended/loan` · `unattended/scan_door` · `unattended/session_login` · `unattended/unattended_const` · `unattended/unattended_store` | — |
+| `unattended/handed.py` · 입구 | 맡긴 일 — 보고 창에서 사람이 골라 맡긴 일들을 작업 폴더에서 명령줄(claude · copilot) 한 번으로 차례로 하게 뒤에 띄우고, 도는 동안 일마다의 끝을 프로그램이 읽는 기록으로 낸다. | `asks` · `brief_const` · `clock` · `detach` · `proc_base` · `secretary_base` · `unattended/brief_schedule` · `unattended/claude_launch` · `unattended/launch_base` · `unattended/loan` · `unattended/scan_door` · `unattended/session_login` · `unattended/unattended_const` · `unattended/unattended_store` | — |
 | `window.py` · 입구 | 보고 글(md)을 보고 창의 틀에 채워 그날의 HTML 로 남기고, 그 글을 곁에 남기고, 브라우저로 띄운다 — 일일 보고 스킬의 내는 손. | `asks` · `brief_const` · `brief_files` · `brief_inline` · `brief_put` · `brief_sections` · `brief_text` · `cli` · `clock` · `edge` · `finish` · `hand_wanted` · `prefs_file` · `presses` · `render` · `render_mail` · `secretary_base` · `state` · `store` · `task_kinds` · `window_words` | — |
 | `prefs.py` · 입구 | 보고 맞춤의 대화 명령 — 사용자가 대화에서 「이런 건 빼기」 · 「내일 다시」 하신 것을 보고 맞춤 파일에 보이고 더하고 걷고, 열린 보고 창에 바로 알린다. | `brief_const` · `brief_inline` · `cli` · `clock` · `prefs_file` · `secretary_base` · `state` | — |
 | `unattended/away_sender.py` · 입구 | 이메일 보고의 보내는 손 — 시계 판이 사람 없이 띄운 보고가 지은 보고 한 장을 메일 한 장으로 지어 표준 입력으로 주면, 사용자가 켤 때 적어 둔 본인 주소 하나를 받는 사람과 보내는 사람으로 삼아 회사 메일 손의 사내 중계(`mailer.py` 의 `send`)로 한 통 보낸다. | `secretary_base` · `unattended/brief_schedule` · `unattended/unattended_const` · `unattended/unattended_store` | company-mail 의 `mailer` |
+| `unattended/brief_hand.py` · 입구 | 입구 brief-hand — Copilot 이 사람 없이 도는 판에서 부르는 유일한 셸 명령. 받은 명령줄을 권한 파일의 열린 · 막은 꼴(`Bash(…)` — Claude 판이 `--settings` 로 받는 것과 같은 파일)에 대어, 맞는 것만 셸 없이 돌리고 그 종료 값을 그대로 낸다. | — | — |
 | `unattended/clock_tick.py` | 시계 한 판의 겉 — 작업 스케줄러가 보고 시각마다 · 로그온할 때 부르는 `clock.py tick` 의 손. OS 잠금을 쥐고, 그날 장부를 읽어 이 판의 때를 먼저 적은 뒤 판 한 번(`clock_round.round_lines`)을 하고 장부를 다시 쓴다. | `clock` · `oslock` · `unattended/clock_book` · `unattended/clock_round` · `unattended/scan_door` · `unattended/unattended_const` · `unattended/unattended_store` | — |
 | `unattended/clock_round.py` | 정한 시각의 시계 한 판 — 이메일 보고의 메일 → 보고 창에서 고르신 것 → 지금 칸의 띄우기 → 「일정에 넣기」 누름 거두기를 이 차례로 엮고 맨 끝에 사람의 로그인을 돌려준다. | `clock` · `unattended/away_mail` · `unattended/brief_day` · `unattended/brief_kinds` · `unattended/brief_schedule` · `unattended/brief_slots` · `unattended/brief_state` · `unattended/brief_told` · `unattended/brief_window` · `unattended/brief_words` · `unattended/claude_launch` · `unattended/ecm_switch` · `unattended/loan` · `unattended/scan_door` · `unattended/session_login` · `unattended/unattended_const` · `unattended/window_link` · `window_door` | — |
 | `unattended/clock_setup.py` | 시계 걸기 · 보고 시각표 · 보기 · 끄기 · 옮겨 받기 — `clock.py register · at · off · away · window-times · status · unregister · adopt` 의 손. 작업 스케줄러의 시계 작업 하나(`clock_task`)와 보고 시각표(`brief_schedule`)를 걸고 · 보이고 · 내린다. | `clock` · `unattended/away_mail` · `unattended/brief_schedule` · `unattended/brief_slots` · `unattended/brief_status` · `unattended/brief_window` · `unattended/brief_words` · `unattended/claude_launch` · `unattended/clock_book` · `unattended/clock_task` · `unattended/ecm_switch` · `unattended/launch_base` · `unattended/scan_door` · `unattended/session_login` · `unattended/task_base` · `unattended/unattended_const` · `unattended/unattended_store` · `unattended/window_link` | — |
@@ -880,7 +908,7 @@ JSON 객체 하나(`said` 한 문장 · `facts` [이름표, 값] 짝 · `items` 
 | `render_mail.py` | 메일 한 장(이메일 보고)을 보고 창에서 끌어낸다(`mail_sheet`) — 같은 보고 글로 창을 그대로 짓고(`render.build`), 그 HTML 을 나무로 읽어 메일에만 서는 몇 줄을 끼우고, 창의 `<style>` 을 요소마다 매겨(`css_cascade`) 창이 안 보이는 것과 브라우저에서만 되는 것(단추 · 칸 · 스크립트 · 왼쪽 목록 · 메뉴)을 깎고, 칸을 나란히 세우는 짜임을 표로 낮추고(`mail_layout`), 평문 짝을 읽고(`mail_plain`), 꾸밈을 줄마다의 style 로 박아 조금 줄인(`mail_inline`) 글을 바깥 면 · 840 카드 뼈대에 담는다. | `brief_const` · `brief_inline` · `brief_text` · `css_cascade` · `html_tree` · `mail_inline` · `mail_layout` · `mail_plain` · `prefs_file` · `render` · `render_base` · `state` | — |
 | `unattended/brief_state.py` | 칸의 상태 — 그날 칸 하나가 지금 어느 상태인가를 한 번 셈한다. | `clock` · `unattended/brief_kinds` · `unattended/brief_reports` · `unattended/brief_slots` · `unattended/unattended_const` | — |
 | `unattended/brief_window.py` | 보고 창의 고름 걸기 — 보고 창에서 고르신 보고 시각을, 창이 보이던 시각에서 더하고 빼신 것만 걸린 시각표 위에 얹는다. | `clock` · `unattended/brief_kinds` · `unattended/brief_schedule` · `unattended/brief_slots` · `unattended/brief_words` · `unattended/clock_task` · `unattended/unattended_store` | — |
-| `unattended/claude_launch.py` | 보고 띄우기 — 사람 없는 보고에 띄울 claude 의 명령 · 열린 명령(권한) · 부탁 글을 짓고, 환경을 손질해 떼어 띄운 뒤 기다리지 않는다. | `clock` · `detach` · `secretary_base` · `state` · `unattended/launch_base` · `unattended/unattended_const` · `unattended/unattended_store` | — |
+| `unattended/claude_launch.py` | 보고 띄우기 — 사람 없는 보고에 띄울 명령줄(claude · copilot)의 명령 · 열린 명령(권한) · 부탁 글을 짓고, 환경을 손질해 떼어 띄운 뒤 기다리지 않는다. | `clock` · `detach` · `secretary_base` · `state` · `unattended/brief_schedule` · `unattended/launch_base` · `unattended/unattended_const` · `unattended/unattended_store` | — |
 | `unattended/ecm_switch.py` | 문서함 읽기 — 보고가 중요한 일의 문서함 첨부를 열어도 되나를 켜고 끈다. | `state` · `unattended/brief_schedule` | — |
 | `unattended/window_link.py` | 보고 창 이음 — 같은 스킬의 보고 창 손(`window.py --sheet` · `ticks.py --times-done` · `--away-done` · `--ecm-done` · `--presses`)을 사람 없는 실행에서 프로세스로 부르고, 대화에서 시각표를 바꾼 뒤 열린 창에 알리는(`state.sync`) 유일한 자리. 고르신 것을 읽는 쪽은 창의 문이 함수로 낸다 (`window_door.read_choices`). | `brief_const` · `cli` · `edge` · `proc_base` · `state` · `unattended/unattended_const` | — |
 | `window_door.py` | 시계 판이 쓰는 창의 문 — 열린 보고 창에서 고르신 보고 시각 · 「이메일 보고」를 읽어 시계 판에 값으로 내고(`read_choices` — 같은 스킬의 `unattended/` 가 함수로 부른다), 시계가 받았나를 그 창의 그 칸에 돌려 적는다(거두는 손 `ticks.py` 의 `--times-done` · `--away-done` · `--ecm-done`). 창 곁의 손과 같은 누름 종류 표의 줄(`press_kinds.TIMES` · `press_kinds.AWAY` · `press_kinds.ECM`)로 재고 적는다. | `brief_const` · `cli` · `edge` · `press_kinds` · `state` | — |
@@ -890,7 +918,7 @@ JSON 객체 하나(`said` 한 문장 · `facts` [이름표, 값] 짝 · `items` 
 | `runs.py` | 보고 창의 맡길 일 — 창에서 누른 일들을 뒤의 실행(같은 스킬 `unattended/handed.py`)에 넘기고, 그 실행의 기록을 따라 일마다의 끝을 창에 돌려 적는다. | `brief_const` · `brief_files` · `brief_tasks` · `clock` · `edge` · `records` · `store` · `task_kinds` · `unattended_link` | — |
 | `state.py` | 창이 보이는 지금 모습 — 사용자 폴더의 보고 시각표 · 그날 장부(사람 없는 실행 `unattended/` 의 파일)와 보고 맞춤 파일에서 짓고(`state_of`), 열린 보고 창에 적는다(`sync` — 저장 열쇠 `brief_const.STATE_KEY`). 사용자 폴더의 파일은 읽기만 한다. | `brief_const` · `brief_inline` · `clock` · `edge` · `prefs_file` · `store` | — |
 | `unattended/brief_reports.py` | 보고가 섰나 · 끝났나 — 칸의 보고 글을 찾고, 그 칸이 띄운 보고가 끝났나와 남긴 글을 가른다. | `brief_files` · `cli` · `clock` · `unattended/brief_kinds` · `unattended/brief_slots` · `unattended/launch_base` · `unattended/store_base` · `unattended/unattended_const` | — |
-| `unattended/brief_schedule.py` | 보고 시각표 파일 — 사용자 폴더의 `daily-brief-schedule.json` 을 읽고, 시각표를 걸고 내리고, 칸 하나(`away` · `ecm` · `picked`)를 바꿔 쓰는 유일한 자리. | `clock` · `unattended/brief_kinds` · `unattended/brief_slots` · `unattended/unattended_const` · `unattended/unattended_store` | — |
+| `unattended/brief_schedule.py` | 보고 시각표 파일 — 사용자 폴더의 `daily-brief-schedule.json` 을 읽고, 시각표를 걸고 내리고, 칸 하나(`away` · `ecm` · `picked`)를 바꿔 쓰는 유일한 자리. | `clock` · `unattended/brief_kinds` · `unattended/brief_slots` · `unattended/launch_base` · `unattended/unattended_const` · `unattended/unattended_store` | — |
 | `unattended/brief_words.py` | 보고 시각표의 말 — 칸의 상태(`brief_state`)와 시각표를 사람에게 할 말로 옮긴다: 거는 말 · 거절의 말 · status 의 한 시각 · 건너뛴 칸의 줄(부탁 글 · 지난날) · 칸의 메일 기록 · 보고 창에 돌려 적는 말. 셈은 다른 조각이 하고 여기는 말만 짓는다. | `brief_const` · `clock` · `unattended/brief_kinds` · `unattended/brief_slots` · `unattended/unattended_const` | — |
 | `window_words.py` | 창을 여는 손(`window.py`)이 사람에게 하는 말 — 멈춘 까닭 · 경고 · 띄운 곳 · 끝 줄과 「다음:」. 받은 수와 이름만 말로 옮긴다 — 파일 · 프로세스 · 망을 읽지 않는다. | `brief_tasks` · `task_kinds` | — |
 | `asks.py` | 보고 창 머리의 「비서에게 부탁하기」 — 친 말을 채운 Claude Code 대화를 VS Code 의 작업 폴더 창에 연다. | `brief_const` · `brief_inline` · `brief_text` · `detach` · `store` | — |
@@ -900,7 +928,7 @@ JSON 객체 하나(`said` 한 문장 · `facts` [이름표, 값] 짝 · `items` 
 | `unattended/brief_slots.py` | 보고 시각표의 칸 셈 — 시각표에서 그날의 칸(시각마다 덮는 첫때 · 시작 · 끝)과 틈을 셈한다. | `clock` · `unattended/unattended_const` | — |
 | `unattended/clock_book.py` | 그날 장부 파일 — 사용자 폴더의 `daily-brief-day.json` 을 읽고 쓰는 유일한 자리. 그 파일은 그날 장부(날 · 칸들 · 그날의 스스로 로그인)에 시계의 마지막 판 때(`clock_at`)를 얹은 한 장이다. | `clock` · `unattended/unattended_const` · `unattended/unattended_store` | — |
 | `unattended/clock_task.py` | 시계의 작업 스케줄러 손 — 작업 하나(`TASK_NAME`)가 보고 시각마다 하루 한 번과 로그온할 때 `clock.py tick` 을 창 없이(pythonw) 부르게 정의를 짓고, 보고 시각표가 바뀌면 걸린 시계의 시각을 따라 고친다. | `unattended/task_base` · `unattended/unattended_const` | — |
-| `unattended/launch_base.py` | 뒤에 사는 claude 를 띄우는 바탕 — 띄울 claude 를 찾고 · 그 환경을 손질하고 · 그 프로세스가 아직 도나 본다. | `unattended/unattended_const` | — |
+| `unattended/launch_base.py` | 뒤에 사는 명령줄(claude · copilot)을 띄우는 바탕 — 띄울 것을 고르고 · 그 환경을 손질하고 · Copilot 의 입구 이름표를 짓고 · 그 프로세스가 아직 도나 본다. | `unattended/unattended_const` | — |
 | `unattended/scan_door.py` | 스캔 이음 — 형제 스킬 mailbox-scan 의 두 문(`scan.py status --json` · `scan.py run --now --wait`)을 부르고 그 답을 읽는 이 폴더의 유일한 자리. 사용자 폴더와 회사 메일 손의 자리도 여기서 정한다 — 사용자 폴더는 스캔이 내준 답에서, 손은 형제 폴더에서. 스캔의 코드는 싣지 않는다(명령으로만 부른다). 문의 칸과 뜻은 그 스킬의 설계 「status --json · run --wait」이 든다. | `cli` · `clock` · `proc_base` · `unattended/brief_kinds` · `unattended/unattended_const` | — |
 | `unattended/session_login.py` | 사내 세션 — 회사 메일 손의 `session` 한 번으로 사내 세션이 살았나를 보고, 보고 시각을 건 PC 에서는 그 시각에 형제 스킬 ep-login 의 입구를 사람 없는 꼴로 부르고, 그 로그인을 다 쓰면 같은 입구의 돌려주는 문으로 사람에게 돌려준다. | `cli` · `clock` · `proc_base` · `secretary_base` · `unattended/unattended_const` | — |
 | `brief_leaves.py` | 승인한 휴가의 절을 짓는다 — 보고를 맺는 손(`finish.py`)이 부른다. | `brief_sections` · `brief_text` · `cli` · `unattended_link` | — |

@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any
 
 import clock as tm
-from brief_schedule import away_of, claude_present, load
+from brief_schedule import away_of, load, program_present
 from brief_slots import first_tight, windows
 from brief_state import day_logins, skip_cause, slot_login, slot_mail, slot_state, status_state
 from brief_told import today
@@ -32,7 +32,7 @@ def describe(state: dict[str, Any] | None, folder: pathlib.Path, at: datetime, t
     if setting is None:
         return unset_lines(problem, declined(folder))
     times = setting["times"]
-    lines = head_lines(setting, away_of(setting), windows(times, tm.utc_now()), task, claude_present(setting), room_words(first_tight(times)))
+    lines = head_lines(setting, away_of(setting), windows(times, tm.utc_now()), task, program_present(setting), room_words(first_tight(times)))
     day = today(folder, state or {}, at, setting, keep=False)
     when = tm.seoul(at, "%m/%d")
     lines += day_lines(day.get("before") or [], day_logins(day), when)

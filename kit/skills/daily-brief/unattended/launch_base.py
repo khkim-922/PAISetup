@@ -1,10 +1,11 @@
-"""뒤에 사는 claude 를 띄우는 바탕 — 띄울 claude 를 찾고 · 그 환경을 손질하고 · 그 프로세스가 아직 도나 본다.
+"""뒤에 사는 명령줄(claude · copilot)을 띄우는 바탕 — 띄울 것을 고르고 · 그 환경을 손질하고 · Copilot 의 입구 이름표를 짓고 · 그 프로세스가 아직 도나 본다.
 어느 손의 밑에도 안 두고 여기 한 자리에 둔다(보고 띄우기 · 맡긴 일 · 시계 걸기 · 보고가 끝났나 보기가 다 빌려 쓴다). 곁의 파이썬 손을 띄우는
 몸은 `proc_base` 가, 떼어 띄우는 인자는 `detach` 가 든다(둘 다 같은 스킬 `scripts/`).
 
     born = process_born(pid)                     # 그 프로세스가 뜬 때 — 번호와 함께 적어 번호를 남이 받은 것을 가린다
     alive = process_alive(pid, born)             # 그 프로세스가 아직 도나 — 모르면 None
-    claude = pick_claude(given, saved)           # `--claude` · 걸어 둔 것 · PATH 차례 — 못 찾으면 None
+    cli = pick_cli({"claude": a, "copilot": b}, saved)   # 준 것 · 걸어 둔 것 · PATH 의 claude 다음 copilot — 못 찾으면 None
+    gate_dir = write_gate(folder, policy_name)    # Copilot 의 입구 이름표 — `gate_env` 가 PATH 맨 앞에 둔다
     env = child_env(dict(os.environ))            # 겹친 세션의 표지를 걷고, 루프백 프록시를 지나면 보고의 표 머리를 싣는다
 """
 
@@ -13,9 +14,11 @@ from __future__ import annotations
 import contextlib
 import os
 import pathlib
+import shlex
 import shutil
 import sys
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -91,24 +94,87 @@ def wait_end(pid: Any, born: Any, limit_s: float) -> None:
             kernel.WaitForSingleObject(handle, int(limit_s * 1000))
 
 
-def find_claude(explicit: str | None) -> pathlib.Path | None:
-    """띄울 claude 의 자리 — `--claude` 가 가리키는 파일, 없으면 PATH 에서 `CLAUDE_NAMES` 차례. 못 찾으면 None."""
+@dataclass(frozen=True)
+class Cli:
+    """띄울 명령줄 — 갈래(`C.CLI_CLAUDE` · `C.CLI_COPILOT`)와 그 실행 파일."""
+    kind: str
+    path: pathlib.Path
+
+
+def find_program(kind: str, explicit: str | None) -> pathlib.Path | None:
+    """그 갈래의 실행 파일 — 준 자리(`--claude` · `--copilot`)가 가리키는 파일, 없으면 PATH 에서 `CLI_NAMES` 차례. 못 찾으면 None."""
     if explicit:
         path = pathlib.Path(explicit).expanduser()
         return path.resolve() if path.is_file() else None
-    for name in C.CLAUDE_NAMES:
+    for name in C.CLI_NAMES[kind]:
         found = shutil.which(name)
         if found:
             return pathlib.Path(found)
     return None
 
 
-def pick_claude(given: str | None, saved: str | None) -> pathlib.Path | None:
-    """띄울 claude 를 고른다 — 준 것(`--claude`)이 있으면 그것, 없으면 걸어 둔 것(그 파일이 있으면 적힌 그대로 — 바로 가기를 풀어 판의 자리를
-    굳히지 않는다), 그것도 없으면 PATH. 못 찾으면 None."""
-    if given:
-        return find_claude(given)
-    return (pathlib.Path(saved) if saved and pathlib.Path(saved).is_file() else None) or find_claude(None)
+def pick_cli(given: dict[str, str | None], saved: Cli | None) -> Cli | None:
+    """띄울 명령줄을 고르는 한 자리 — 준 것(`given` 의 갈래 → 자리 · claude 가 앞)이 있으면 그것, 없으면 걸어 둔 것(그 파일이 있으면 적힌
+    그대로 — 바로 가기를 풀어 판의 자리를 굳히지 않는다), 그것도 없으면 PATH 에서 걸어 둔 갈래, 그다음 claude · copilot 차례 — 업데이트로 자리가
+    옮겨도 사람이 고른 갈래를 지킨다. 못 찾으면 None."""
+    for kind in C.CLI_NAMES:
+        if given.get(kind):
+            found = find_program(kind, given[kind])
+            return Cli(kind, found) if found else None
+    if saved is not None and saved.path.is_file():
+        return saved
+    for kind in sorted(C.CLI_NAMES, key=lambda k: saved is None or k != saved.kind):
+        found = find_program(kind, None)
+        if found:
+            return Cli(kind, found)
+    return None
+
+
+def shell_ready(cli: Cli) -> bool:
+    """그 명령줄의 셸 도구가 이 PC 에서 서나 — Copilot 은 Windows 에서 pwsh(PowerShell 6 이상)가 있어야 한다. 그 밖은 늘 참."""
+    if cli.kind != C.CLI_COPILOT or sys.platform != "win32":
+        return True
+    return any(shutil.which(n) for n in C.PWSH_NAMES)
+
+
+def gate_python() -> str:
+    """입구를 돌릴 파이썬 — 창 없는 판(pythonw)이면 곁의 python 이다. 입구는 셸에 출력을 돌려줘야 한다."""
+    exe = pathlib.Path(sys.executable)
+    console = exe.with_name("python.exe")
+    return str(console) if exe.name.lower() == "pythonw.exe" and console.is_file() else str(exe)
+
+
+def write_gate(folder: pathlib.Path, policy_name: str) -> pathlib.Path:
+    """입구의 이름표를 `folder/HAND_GATE_DIR` 에 짓고 그 폴더를 낸다 — 이름표는 입구를 `--policy <folder/policy_name>` 을 앞에 붙여 부르고,
+    받은 표준 입력(파이프로 준 here-string)을 그대로 넘긴다. 권한 파일의 자리는 이름표가 제 자리에서 짓는다(모델이 바꿀 환경값을 거치지 않는다).
+    부작용 — 그 폴더를 새로 쓴다.
+    ⚠ Windows 의 이름표는 .ps1 이다 — .cmd 는 cmd.exe 가 인자를 한 번 더 읽어, 빈칸 없는 인자에 든 `&` · `|` 가 입구를 거치지 않은 명령이
+    된다. .ps1 은 PowerShell 이 파이썬을 바로 부른다. 그 안에서 파이프와 콘솔의 글자 꼴을 UTF-8 로 세운다 — PowerShell 5.1 은 파이프로
+    넘기는 글을 ASCII 로 바꿔 한글이 깨진다."""
+    here = folder / C.HAND_GATE_DIR
+    here.mkdir(parents=True, exist_ok=True)
+    gate = pathlib.Path(__file__).resolve().with_name(C.HAND_GATE_SCRIPT)
+    if sys.platform == "win32":
+        def ps(text: str) -> str:
+            return "'" + text.replace("'", "''") + "'"
+        body = ("$OutputEncoding = [System.Text.UTF8Encoding]::new($false)\r\n"
+                "try { [Console]::OutputEncoding = $OutputEncoding } catch {}\r\n"
+                f"$input | & {ps(gate_python())} -X utf8 -I {ps(str(gate))} --policy (Join-Path $PSScriptRoot {ps('..\\' + policy_name)}) @args\r\n"
+                "exit $LASTEXITCODE\r\n")
+        (here / f"{C.HAND_GATE}.ps1").write_bytes(b"\xef\xbb\xbf" + body.encode("utf-8"))
+    else:
+        body = (f'#!/bin/sh\nexec {shlex.quote(gate_python())} -X utf8 -I {shlex.quote(str(gate))} '
+                f'--policy "$(dirname "$0")/../{policy_name}" "$@"\n')
+        shim = here / C.HAND_GATE
+        shim.write_text(body, encoding="utf-8")
+        shim.chmod(0o755)
+    return here
+
+
+def gate_env(env: dict[str, str], gate_dir: pathlib.Path) -> dict[str, str]:
+    """입구의 이름표 폴더를 PATH 맨 앞에 둔 환경 — 셸이 「brief-hand」를 그 이름표로 찾는다."""
+    key = next((k for k in env if k.upper() == "PATH"), "PATH")
+    return {**env, key: os.pathsep.join([str(gate_dir), *([env[key]] if env.get(key) else [])])}
 
 
 def _loopback_proxy(env: dict[str, str]) -> bool:

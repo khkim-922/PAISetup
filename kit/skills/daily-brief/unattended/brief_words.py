@@ -213,19 +213,19 @@ def unset_lines(problem: str, declined: bool = False) -> list[str]:
             f"(기본 {C.BRIEF_AT_DEFAULT})"]
 
 
-def head_lines(setting: dict[str, Any], away: dict[str, Any], wins: list[tuple[str, datetime, datetime, datetime]], task: bool | None, claude_ok: bool,
+def head_lines(setting: dict[str, Any], away: dict[str, Any], wins: list[tuple[str, datetime, datetime, datetime]], task: bool | None, program_ok: bool,
                tight: str) -> list[str]:
-    """status 의 보고 예약 머리 줄 — 언제 · 로그인 · claude, 이메일 보고, 그리고 작업이 안 걸렸다(`task` False) · claude 가 없다 ·
+    """status 의 보고 예약 머리 줄 — 언제 · 로그인 · 띄울 명령줄, 이메일 보고, 그리고 작업이 안 걸렸다(`task` False) · 그 명령줄이 없다 ·
     틈이 모자라다(`tight` — 거절의 말)의 경고."""
     times = setting["times"]
-    lines = [f"  보고 예약: {window_words(wins)} 일일 보고를 띄운다 · {LOGIN_WORDS} · claude {setting['claude']}"]
+    lines = [f"  보고 예약: {window_words(wins)} 일일 보고를 띄운다 · {LOGIN_WORDS} · {setting['cli']} {setting['program']}"]
     lines.append(f"  이메일 보고: 켰다({tm.seoul(tm.parse(away.get('chosen')), '%m/%d %H:%M')}) — 사람 없이 띄운 보고를 칸마다 한 통 본인 주소"
                  f"({away.get('address')})로 보낸다" if away.get("on") else "  이메일 보고: 꺼져 있다 — 사람 없는 보고는 아무것도 안 보낸다")
     if task is False:
         lines.append("  ⚠ 일일 보고의 시계가 작업 스케줄러에 안 걸려 있어 정한 시각의 보고가 안 뜬다 — 시계 판이 보고를 띄운다. 다음: clock.py "
                      "register --at " + " ".join(times))
-    if not claude_ok:
-        lines.append("  ⚠ 그 claude 가 없다 — 다음: clock.py at HH:MM --claude <claude.exe 의 자리> 로 다시 준다")
+    if not program_ok:
+        lines.append(f"  ⚠ 그 {setting['cli']} 가 없다 — 다음: clock.py at HH:MM --{setting['cli']} <그 실행 파일의 자리> 로 다시 준다")
     if tight:
         lines.append(f"  ⚠ {tight} — 이대로는 그 시각에 안 띄운다. 다음: clock.py at 으로 시각을 띄어 다시 건다")
     return lines
