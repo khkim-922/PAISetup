@@ -30,9 +30,7 @@ from brief_const import (APPR_OPEN_S, MAIL_OPEN_S, MAIL_PREFIX, CUT_SCREENS, APP
 from brief_cards import WAIT_ME, WAIT_THEM, card_head, item_key, item_title  # noqa: E402
 from brief_inline import OVER, UNID_HEX, approvals_in, plain  # noqa: E402
 from brief_people import people_in  # noqa: E402
-from brief_sections import (DONE_SECTION, LEAVES, NOTICE_HEAD, RECORD_SECTIONS, is_asks, is_empty_done, is_meetings, names_section,  # noqa: E402
-                            section_kind)
-from brief_leaves import CELL_SEP, DAYS_HEAD, OFF  # noqa: E402
+from brief_sections import DONE_SECTION, NOTICE_HEAD, RECORD_SECTIONS, is_asks, is_empty_done, is_meetings, names_section  # noqa: E402
 from brief_tasks import (ROW_BAD, ROW_PUT, ROW_RUN, ROW_TALK, ROW_TALK_TOP, ROW_UNKEYED, TOP_MARK, Task,  # noqa: E402
                          asks_time, card_shaped, dated_card, report_rows, row_shape, take_card)
 from brief_text import BULLET, DASH, Block, Item, Report  # noqa: E402
@@ -702,7 +700,7 @@ def build(rep: Report, ink: Ink, now: dt.datetime, state: dict, prefs: P.Prefs, 
     top = pick_top(ink)
     toc: list[str] = []
     hero, head_lines = head_part(rep, ink, now, toc)
-    sections, records_at, body_lines = section_parts(rep, ink, toc, now.date())
+    sections, records_at, body_lines = section_parts(rep, ink, toc)
     people = people_panel(ink)
     hero += head_panels(ink, top, people)
     side_list(toc, ink, people)
@@ -732,9 +730,9 @@ def head_part(rep: Report, ink: Ink, now: dt.datetime, toc: list[str]) -> tuple[
     return hero, sum(len(b.lines) for b in head_blocks if b.kind == "list")
 
 
-def section_parts(rep: Report, ink: Ink, toc: list[str], today: dt.date) -> tuple[list[str], int | None, int]:
+def section_parts(rep: Report, ink: Ink, toc: list[str]) -> tuple[list[str], int | None, int]:
     """절마다의 HTML(빈 「끝났다고 하신 것」은 안 세운다) · 끝의 기록 절이 시작하는 자리(맨 아래의 누름은 마지막 카드 뒤, 그 앞에 선다) · 줄 수.
-    왼쪽 목록에 절과 그 작은 절을 더한다. 승인한 휴가의 절은 사람 × 날의 표로 서고 `today` 의 칸을 짚는다."""
+    왼쪽 목록에 절과 그 작은 절을 더한다."""
     sections, lines, records_at = [], 0, None
     for n, sec in enumerate(rep.sections[1:], 1):
         if is_empty_done(sec):
@@ -744,8 +742,7 @@ def section_parts(rep: Report, ink: Ink, toc: list[str], today: dt.date) -> tupl
         sid = f"s{n}"
         toc.append(f'<li><a href="#{sid}">{ink.inline(sec.title or "", links=False)}</a></li>')
         sub_toc: list[str] = []
-        body = (render_leaves(sec.blocks, ink, today) if section_kind(sec.title) == LEAVES else
-                render_blocks(sec.blocks, ink, sid, sub_toc, head=False, tick=section_tick(sec.title)))
+        body = render_blocks(sec.blocks, ink, sid, sub_toc, head=False, tick=section_tick(sec.title))
         if is_asks(sec.title) and 'class="ask-pick"' in body:
             body += answer_bar(ink)
         toc += sub_toc
@@ -755,32 +752,6 @@ def section_parts(rep: Report, ink: Ink, toc: list[str], today: dt.date) -> tupl
             head, body = f'<details class="fold"><summary>{head}</summary>', f"{body}</details>"
         sections.append(f'<section id="{sid}" aria-labelledby="h-{sid}">{head}{body}</section>')
     return sections, records_at, lines
-
-
-def render_leaves(blocks: list[Block], ink: Ink, today: dt.date) -> str:
-    """승인한 휴가의 절 — 첫 줄(`DAYS_HEAD`)의 날이 칸, 그 아래 줄이 사람마다의 칸인 표(`brief_leaves` 가 지은 꼴). 둘째 주의 첫 칸에 금을
-    긋고 `today` 의 칸을 짚는다. 표 밖의 문단(못 읽음 · 못 푼 결재)은 그 아래 글로 선다. 꼴이 아니면 다른 절처럼 그린다."""
-    rows = [[c.strip() for c in it.text.split(CELL_SEP.strip())] for b in blocks if b.kind == "list" for it in b.lines]
-    notes = "".join(f'<p class="para">{ink.inline(" ".join(b.lines))}</p>' for b in blocks if b.kind == "para")
-    try:
-        days = [dt.date.fromisoformat(d) for d in rows[0][1:]] if rows and rows[0][0] == DAYS_HEAD else []
-    except ValueError:
-        days = []
-    if not days:
-        return notes or render_blocks(blocks, ink, "leaves", [], head=False, tick=TICK_NONE)
-
-    def mark(i: int, d: dt.date) -> str:
-        cls = [c for c, on in (("week", i and d.weekday() == 0), ("today", d == today)) if on]
-        return f' class="{" ".join(cls)}"' if cls else ""
-
-    head = "".join(f"<th{mark(i, d)}>{d.month}/{d.day}<br>{WEEKDAYS[d.weekday()]}</th>" for i, d in enumerate(days))
-    body = "".join(
-        "<tr><th scope=\"row\">" + html.escape(r[0]) + "</th>"
-        + "".join(f"<td{mark(i, d)}>" + (f'<span class="leave">{html.escape(c)}</span>' if c and c != OFF else "") + "</td>"
-                  for i, (d, c) in enumerate(zip(days, r[1:] + [""] * (len(days) - len(r) + 1))))
-        + "</tr>" for r in rows[1:])
-    return (f'<div class="leaves-wrap"><table class="leaves"><thead><tr><th></th>{head}</tr></thead><tbody>{body}</tbody></table></div>'
-            + notes)
 
 
 def head_panels(ink: Ink, top: Task | None, people: str) -> list[str]:
