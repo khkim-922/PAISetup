@@ -599,6 +599,7 @@ $ExtListCap    = 60    # `code` 가 node 를 띄워 깔린 확장을 읽는다 �
 $VendorHeadCap = 15    # 벤더에 판을 묻는 요청 한 번(`Invoke-VendorAsk` — 넘김 주소 · 목록 쪽 · 피드) — 받지 않으므로 평소 1초 안팎이다. 넘기면 「모른다」로 winget 목록에 물러선다
 $VendorPageMax = 1MB   # 판을 읽으려고 GET 하는 쪽(목록 · 피드)에서 읽는 몸통의 끝 — 목록 쪽이 수십 KB 다. 넘는 꼬리는 안 읽는다
 $VendorListTries = 3   # 목록 쪽(`listing`)에서 받을 파일이 있나를 HEAD 로 묻는 판의 수 — 높은 판부터 묻는다. 보안 고침만 낸 판이 이보다 많이 이어지면 winget 으로 물러선다
+$VendorMoveTries = 10  # zip 의 새 사본을 고정 자리로 이름 바꿀 때 묻는 수(0.5 초 간격) — 방금 잰 실행 파일을 백신 검사가 잠시 쥐는 동안 기다린다
 $VendorMirrorTries = 8      # 미러 순위(`Mirrors = 'metalink'`)에서 빠르기를 재는 곳의 수 — 가까운 곳부터. 순위는 묻는 쪽의 대륙 미러를 앞에 세운다
 $VendorMirrorProbe = 4MB    # 한 곳을 재려고 받는 앞 토막 — 작으면 연결을 여는 시간만 잰다
 $VendorMirrorCap   = 4      # 곳들을 한꺼번에 재는 마감 초 — 넘기면 그때까지 받은 양으로 잰다. 고르기 전체가 Metalink 한 번 묻기와 이 초 안팎이다
