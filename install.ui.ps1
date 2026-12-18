@@ -296,9 +296,11 @@ if ($Recorded.ContainsKey('config-repo')) { $Saved.Repo = $(if ($Recorded['confi
 if ($Recorded['gateway-url'] -and $Recorded['gateway-url'] -ne 'none') { $Saved.GatewayUrl = $Recorded['gateway-url'] }
 
 # ── 화면 ────────────────────────────────────────────────────────────────────────
-# 차례는 처음 까는 사람이 묻는 차례다 — 무엇을 하는 창인가(머리 · 「알아보기」) → 넣을 것이 있나(「연결」) → 무엇을 깔까(「설치할
-#   도구」) → 더 손볼 것(접힌 「자세히 설정」 · 접혀도 지금 값을 한 줄로 보인다) → 누른다(아래 띠). 문서 링크는 「알아보기」 한 줄,
-#   저장소 링크는 그 칸 곁, 기록은 아래 띠 — 링크마다 하는 일이 같은 무리에 산다(PAISetup #52 배치안 · #53).
+# 차례는 처음 까는 사람이 묻는 차례다 — 무엇을 하는 창인가(머리 · 「알아보기」) → 어느 갈래로 무엇을 깔까(「설치할 도구」의 두 갈래 ·
+#   회사 키는 그것을 쓰는 갈래 안에 선다) → 받아 둘 저장소(「내 저장소 다운로드」) → 더 손볼 것(접힌 「자세히 설정」 · 접혀도 지금 값을
+#   한 줄로 보인다) → 누른다(아래 띠). 문서 링크는 「알아보기」 한 줄, 저장소 링크는 그 칸 곁, 기록은 아래 띠 — 링크마다 하는 일이 같은
+#   무리에 산다(PAISetup #52 배치안 · #53). 두 갈래인 까닭 — 회사에서 쓰는 길이 회사 키 + VS Code 와 키 없는 Copilot 으로 갈려, 사람이
+#   제 갈래를 먼저 고르고 그 갈래가 드는 칸(키 · VS Code)만 채우게 한다.
 # 칸은 스타일만으로 그린다 — 남의 테마 DLL 을 안 싣는다(claude-config 결정 0167). 다크 모드는 안 한다 — .NET Framework 의 WPF 에는
 #   시스템 테마를 따르는 사전이 없어 붓을 두 벌 둬야 한다.
 # ⚠ **자리 수를 박지 않는다.** 줄 · 칸은 쌓는 판(StackPanel · WrapPanel · Grid)이 자리를 잡는다 — 옛 창은 링크를 글자 폭으로 재
@@ -306,7 +308,7 @@ if ($Recorded['gateway-url'] -and $Recorded['gateway-url'] -ne 'none') { $Saved.
 [xml]$ScreenXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="600" SizeToContent="Height" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
+        Width="760" SizeToContent="Height" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
         Background="#F3F3F3" Foreground="#1B1B1B" FontSize="13"
         FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
@@ -318,6 +320,11 @@ if ($Recorded['gateway-url'] -and $Recorded['gateway-url'] -ne 'none') { $Saved.
       <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/>
       <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="8"/>
       <Setter Property="Padding" Value="16,14"/><Setter Property="Margin" Value="0,0,0,10"/>
+    </Style>
+    <!-- 갈래 — 「설치할 도구」 안에 나란히 선 두 칸. 윗변 색이 갈래를 가른다(BorderBrush 는 칸마다 준다) -->
+    <Style x:Key="Track" TargetType="Border">
+      <Setter Property="Background" Value="#FAFAFA"/><Setter Property="BorderThickness" Value="1,3,1,1"/>
+      <Setter Property="CornerRadius" Value="6"/><Setter Property="Padding" Value="12,10"/>
     </Style>
     <Style x:Key="CardTitle" TargetType="TextBlock">
       <Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/>
@@ -517,21 +524,55 @@ if ($Recorded['gateway-url'] -and $Recorded['gateway-url'] -ne 'none') { $Saved.
           </StackPanel>
         </Border>
 
-        <!-- 연결 — 게이트웨이 · 키(사내) · 내 저장소 주소 -->
-        <Border x:Name="ConnCard" Style="{StaticResource Card}">
+        <!-- 설치할 도구 — 두 갈래를 나란히 세운다. 왼쪽은 회사 키로 쓰는 도구(키 칸 · VS Code 칸이 그 갈래 안에 선다), 오른쪽은
+             키 없이 쓰는 도구. 어느 칩이 어느 갈래인가는 몸통의 `product-gateway|키` 줄(제품 표의 `Gateway`)이 가른다 — 창이 목록을
+             따로 들지 않는다. 사외와 그 줄을 못 받은 판은 갈래 없이 칩이 다 왼쪽에 서고 오른쪽 갈래와 갈래 머리가 접힌다(`Initialize-ProductBoxes`) -->
+        <Border x:Name="ToolsCard" Style="{StaticResource Card}">
           <StackPanel>
-            <TextBlock Text="연결" Style="{StaticResource CardTitle}" Margin="0,0,0,8"/>
-            <Grid x:Name="KeyGrid">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="86"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-              <TextBlock x:Name="GwLabel" Text="주소" Style="{StaticResource Note}" FontSize="13" VerticalAlignment="Center" Margin="0,0,0,8" Visibility="Collapsed"/>
-              <TextBox x:Name="GwBox" Grid.Column="1" Margin="0,0,0,8" Visibility="Collapsed"/>
-              <TextBlock Grid.Row="1" Text="API 키" Style="{StaticResource Note}" FontSize="13" VerticalAlignment="Center"/>
-              <PasswordBox x:Name="KeyBox" Grid.Row="1" Grid.Column="1"/>
-              <Button x:Name="BKeySwap" Grid.Row="1" Grid.Column="2" Style="{StaticResource Secondary}" Content="바꾸기" Margin="8,0,0,0" ToolTipService.ShowOnDisabled="True"/>
-              <TextBlock x:Name="KeyHint" Grid.Row="2" Grid.Column="1" Style="{StaticResource Note}" Margin="0,6,0,0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Text="설치할 도구" Style="{StaticResource CardTitle}" Margin="0,0,0,8"/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <Border x:Name="KeyTrack" Style="{StaticResource Track}" BorderBrush="#005FB8">
+                <StackPanel>
+                  <StackPanel x:Name="KeyTrackHead">
+                    <TextBlock Text="VS Code 로 쓰기" Style="{StaticResource CardTitle}"/>
+                    <TextBlock x:Name="KeyTrackNote" Style="{StaticResource Note}" Margin="0,2,0,10"/>
+                  </StackPanel>
+                  <!-- 두 칸 고정 판 — 글자 폭(배지 · 긴 이름)이 줄바꿈을 정하면 자리마다 줄 수가 달라진다(결정 0167 의 한 판) -->
+                  <UniformGrid x:Name="AppChips" Columns="2"/>
+                  <TextBlock x:Name="AppNote" Style="{StaticResource Note}"/>
+                  <Grid x:Name="KeyGrid" Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                    <TextBlock x:Name="GwLabel" Text="주소" Style="{StaticResource Note}" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,8" Visibility="Collapsed"/>
+                    <TextBox x:Name="GwBox" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,0,8" Visibility="Collapsed"/>
+                    <TextBlock Grid.Row="1" Text="API 키" Style="{StaticResource Note}" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <PasswordBox x:Name="KeyBox" Grid.Row="1" Grid.Column="1"/>
+                    <Button x:Name="BKeySwap" Grid.Row="1" Grid.Column="2" Style="{StaticResource Secondary}" Content="바꾸기" Margin="8,0,0,0" ToolTipService.ShowOnDisabled="True"/>
+                    <TextBlock x:Name="KeyHint" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Style="{StaticResource Note}" Margin="0,6,0,0"/>
+                  </Grid>
+                  <CheckBox x:Name="VscBox" Margin="0,10,0,0">
+                    <TextBlock TextWrapping="Wrap"><Run Text="VS Code 와 선택한 도구의 확장도 설치"/><LineBreak/><Run x:Name="VscWhy" Foreground="#5F5F5F" FontSize="12"/></TextBlock>
+                  </CheckBox>
+                </StackPanel>
+              </Border>
+              <Border x:Name="FreeTrack" Grid.Column="2" Style="{StaticResource Track}" BorderBrush="#8250DF">
+                <StackPanel>
+                  <TextBlock Text="Copilot 으로 쓰기" Style="{StaticResource CardTitle}"/>
+                  <TextBlock x:Name="FreeTrackNote" Style="{StaticResource Note}" Margin="0,2,0,10"/>
+                  <UniformGrid x:Name="FreeChips" Columns="1"/>
+                  <TextBlock x:Name="FreeAppNote" Style="{StaticResource Note}"/>
+                  <TextBlock x:Name="FreeLogin" Style="{StaticResource Note}" Margin="0,12,0,0"/>
+                </StackPanel>
+              </Border>
             </Grid>
-            <DockPanel Margin="0,14,0,4">
+          </StackPanel>
+        </Border>
+
+        <!-- 내 저장소 주소 -->
+        <Border x:Name="RepoCard" Style="{StaticResource Card}">
+          <StackPanel>
+            <DockPanel Margin="0,0,0,4">
               <TextBlock x:Name="RepoLabel" Text="내 저장소 다운로드" DockPanel.Dock="Left"/>
               <TextBlock x:Name="RepoWhat" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                          Text="입력한 저장소를 다운로드합니다 — 내 설정은 설정 저장소에서 가져옵니다"/>
@@ -548,19 +589,6 @@ if ($Recorded['gateway-url'] -and $Recorded['gateway-url'] -ne 'none') { $Saved.
               </StackPanel>
               <TextBlock x:Name="RepoNote" Style="{StaticResource Note}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="저장소 주소를 붙여 넣으세요 · 여러 개는 공백으로 구분"/>
             </DockPanel>
-          </StackPanel>
-        </Border>
-
-        <!-- 설치할 도구 -->
-        <Border x:Name="ToolsCard" Style="{StaticResource Card}">
-          <StackPanel>
-            <TextBlock Text="설치할 도구" Style="{StaticResource CardTitle}" Margin="0,0,0,8"/>
-            <!-- 두 칸 고정 판 — 글자 폭(배지 · 긴 이름)이 줄바꿈을 정하면 자리마다 줄 수가 달라진다(결정 0167 의 한 판) -->
-            <UniformGrid x:Name="AppChips" Columns="2"/>
-            <TextBlock x:Name="AppNote" Style="{StaticResource Note}"/>
-            <CheckBox x:Name="VscBox" Margin="0,10,0,0">
-              <TextBlock TextWrapping="Wrap"><Run Text="VS Code 와 선택한 도구의 확장도 설치"/><Run x:Name="VscWhy" Foreground="#5F5F5F" FontSize="12"/></TextBlock>
-            </CheckBox>
           </StackPanel>
         </Border>
 
@@ -725,7 +753,7 @@ if ($noAsk) {
   $keyHint.Text = if ($defaultKey -and $urlPreset) { 'API 키가 채워져 있습니다 — 바로 [설치 시작]을 누르면 됩니다.' }
                   elseif ($defaultKey -and $urlShown) { '주소와 API 키가 채워져 있습니다 — 바로 [설치 시작]을 누르면 됩니다.' }
                   elseif ($KeySaved -and $urlShown) { '키를 비워 두면 이 PC 에 보관된 회사 키를 사용합니다 — 바로 [설치 시작]을 누르면 됩니다.' }
-                  elseif ($urlPreset)  { 'API 키를 입력하세요' + $(if ($keyless) { " — $keyless 만 쓰면 비워 두어도 됩니다." } else { '.' }) }
+                  elseif ($urlPreset)  { if ($keyless) { "$keyless 만 쓰면 비워 두어도 됩니다." } else { '' } }
                   elseif ($urlShown)   { '주소는 채워져 있습니다 — API 키만 입력하면 됩니다.' }
                   elseif ($defaultKey) { 'API 키는 이 PC 에 있던 값을 채웠습니다 — 사내라면 주소를 입력하세요.' }
                   elseif ($KeySaved)   { '사내라면 주소를 입력하세요 — 키는 이 PC 에 보관된 값을 사용합니다.' }
@@ -735,7 +763,7 @@ $keyHint.ToolTip = $keyHint.Text   # 한 줄 칸이라 잘린 글의 전문
 }
 . Initialize-KeyFields
 
-# ── 내 저장소 주소 (선택) — 「연결」 칸 ─────────────────────────────────────────
+# ── 내 저장소 주소 (선택) — 「내 저장소」 칸 ─────────────────────────────────────────
 # 이 칸이 드는 일은 저장소를 「받아 둔다」 하나다 — 훅을 든 설정 저장소를 전제로 이름 짓지 않는다. 보통 사람은 그런 저장소가
 #   없고, 이름이 전제를 깔면 안 맞는 사람이 「나는 못 쓰는 칸」으로 읽고 지나친다.
 # 넣어도 위 키 칸은 그대로 산다 — 설치는 자리만 보고 전부 세우고 저장소는 그 뒤에 받는다. 받은 뿌리에 SessionStart 훅
@@ -754,13 +782,35 @@ $tRepo.Text = if ($null -ne $Saved.Repo) { [string]$Saved.Repo } else { [string]
 # 제품 칸의 글자도 기본값도 몸통이 준 것을 그대로 쓴다 — 여기서 다시 지으면 두 벌이 된다. 한 칸이 그 제품의 CLI · 확장 ·
 # 데스크탑 앱을 통째로 든다 — 확장은 아래 VS Code 칸까지 켜야 선다. **뺀 것은 아무 데도 안 깔린다.** 이 자리에서 안 내놓는 제품
 # (제품 표의 `When`)은 몸통이 `product-here|키|no` 를 내 칸을 잠근다(아래 `$NotHere`).
+# 사내에서는 칩이 두 갈래에 나뉘어 선다 — 회사 키를 쓰는 제품(`$GatewayProducts`)은 왼쪽(키 칸 · VS Code 칸과 함께), 안 쓰는 제품은
+#   오른쪽이다. 갈림은 회사 안의 사실이라(회사 키 + VS Code 대 Copilot) 사외는 가르지 않는다 — 사외는 다 제 계정으로 붙고 데스크탑 앱이
+#   주 무대라, 갈래 이름이 거짓이 된다. 사외와, 몸통이 `product-gateway|` 줄을 하나도 안 낸 판은 칩을 다 왼쪽에 세우고 갈래 머리와
+#   오른쪽 갈래를 접는다 — 키를 쓰는 제품을 모르는 판에 「키 없이」라 적으면 거짓이다(`Test-KeyNeeded` 도 그 판은 키를 요구한다).
+#   키 칸은 갈래와 상관없이 제자리에 서고 사외는 잠긴다(아래 `Initialize-KeyFields` 의 한 판).
+# `Get-AppNoteText <제품들>` — 그 갈래 칩들이 까는 것의 한 줄. 받는 것 `$Choices` 의 원소 목록 · 내는 것 글자.
+function Get-AppNoteText($List) {
+  # 제품 칸이 까는 것은 바로 그 줄 아래 적는다 — 확장은 빼고. 확장은 VS Code 칸이 켜졌을 때만 깔리므로 그 칸의 글이 든다.
+  #   이 줄이 VS Code 칸 아래 서면 그 칸의 설명으로 읽혀 「VS Code 를 켜면 CLI · 데스크탑 앱이 깔린다」로 보인다.
+  # 이 자리에서 깔리는 것만 말한다 — 다른 자리에서만 깔리는 데스크탑 앱은 말하지 않는다. 글은 몸통이 행마다 낸 답(`-Describe` 의
+  #   `app|키|yes·outside·no` — 몸통의 `Test-DesktopAppHere`)에서 짓는다 — 짐의 `#desktop-app` 과 행의 `When` 을 창이 따로 풀면 이
+  #   자리에서 깔리는 행을 빠뜨린다(PAISetup #46 ⑤).
+  # 이 자리에서 안 내놓는 제품은 세지 않는다 — 그 칸은 잠겨 아무것도 안 깔린다.
+  $live   = @($List | Where-Object { -not $NotHere[$_.Key] })
+  $appYes = @($live | Where-Object { $AppHere[$_.Key] -eq 'yes' })
+  if (-not $appYes.Count) { return '선택한 도구의 CLI 가 설치됩니다.' }
+  if (-not @($live | Where-Object { $AppHere[$_.Key] -eq 'outside' }).Count) { return '선택한 도구의 CLI · 데스크탑 앱이 설치됩니다.' }
+  return "선택한 도구의 CLI 가 설치됩니다 — $(@($appYes | ForEach-Object { $_.Label }) -join ' · ') 는 데스크탑 앱도 설치됩니다."
+}
 # 남기는 이름 — `$cApps` · `$cVsc`
 function Initialize-ProductBoxes {
 $cApps = @()
 $cVsc  = $null
-$chips = Get-El 'AppChips'
+$split = [bool]$GatewayProducts.Count -and -not $offsite
+$keyList = @($Choices | Where-Object { -not $split -or $GatewayProducts[$_.Key] })
+$freeList = @($Choices | Where-Object { $split -and -not $GatewayProducts[$_.Key] })
 if ($Choices.Count) {
   foreach ($choice in $Choices) {
+    $chips = Get-El $(if ($freeList -contains $choice) { 'FreeChips' } else { 'AppChips' })
     $c = New-Object Windows.Controls.Primitives.ToggleButton
     $c.Style = $F.FindResource('Chip')
     $c.Content = $choice.Label
@@ -786,23 +836,8 @@ if ($Choices.Count) {
     $cApps += ,$c
   }
 
-  # 제품 칸이 까는 것은 바로 그 줄 아래 적는다 — 확장은 빼고. 확장은 VS Code 칸이 켜졌을 때만 깔리므로 그 칸의 글이 든다.
-  #   이 줄이 VS Code 칸 아래 서면 그 칸의 설명으로 읽혀 「VS Code 를 켜면 CLI · 데스크탑 앱이 깔린다」로 보인다.
-  # 고르기는 자리를 안 가리는데 깔기는 가린다(데스크탑 앱을 사외에서만 까는 행) — 안 적으면 사내에서 켜 놓고 「왜 안 깔렸지」가 된다.
-  # 글은 몸통이 행마다 낸 답(`-Describe` 의 `app|키|yes·outside·no` — 몸통의 `Test-DesktopAppHere`)에서 짓는다 — 짐의 `#desktop-app`
-  #   과 행의 `When` 을 창이 따로 풀면 사내에서도 깔리는 행에 「사외에서만」이라 적는다(PAISetup #46 ⑤).
-  # 이 자리에서 안 내놓는 제품은 세지 않는다 — 그 칸은 잠겨 아무것도 안 깔린다.
-  $appYes = @($Choices | Where-Object { -not $NotHere[$_.Key] -and $AppHere[$_.Key] -eq 'yes' })
-  $appOut = @($Choices | Where-Object { -not $NotHere[$_.Key] -and $AppHere[$_.Key] -eq 'outside' })
-  (Get-El 'AppNote').Text = if (-not $appYes.Count -and -not $appOut.Count) {
-    '선택한 도구의 CLI 가 설치됩니다.'
-  } elseif (-not $appOut.Count) {
-    '선택한 도구의 CLI · 데스크탑 앱이 설치됩니다.'
-  } elseif (-not $appYes.Count) {
-    '선택한 도구의 CLI 가 설치됩니다 — 데스크탑 앱은 사외에서만 설치됩니다.'
-  } else {
-    "선택한 도구의 CLI 가 설치됩니다 — 데스크탑 앱은 사외에서만 설치 ($(@($appYes | ForEach-Object { $_.Label }) -join ' · ') 는 어디서나 설치)"
-  }
+  (Get-El 'AppNote').Text = Get-AppNoteText $keyList
+  if ($freeList.Count) { (Get-El 'FreeAppNote').Text = Get-AppNoteText $freeList }
 
   # 필수인 판(사내에서 VS Code 확장으로 깔리는 제품을 골랐다)은 켠 채로 잠근다 — 몸통이 칸과 상관없이 깐다(`-Describe` 의
   #   `vscode|required` · `product-vscode|키` · 몸통의 `Test-VsCodeRequired`). 글에 「필수」라 적었으니 못 꺼야 그 글이 참이다. 잠금은 제품
@@ -814,7 +849,27 @@ if ($Choices.Count) {
   # 사람의 값 — 참 · 거짓 · 기록 없음(`$null`). 기록 없음은 풀린 칸에서 끔으로 서고, 잠긴 칸에서는 「끔」을 안 넘긴다.
   $script:VscWant = if ($null -ne $Saved.NoVsCode) { -not $Saved.NoVsCode } else { $null }
 } else {
-  (Get-El 'ToolsCard').Visibility = 'Collapsed'
+  # 몸통에 못 물은 판 — 칩도 VS Code 칸도 못 세운다. 키 칸이 이 카드에 살아 카드는 두고 칩 자리만 접는다(그 판은 설치를 안 받는다).
+  foreach ($n in 'AppChips', 'AppNote', 'VscBox') { (Get-El $n).Visibility = 'Collapsed' }
+}
+# 오른쪽 갈래에 설 제품이 없으면(갈래를 못 가른 판 포함) 그 칸을 접고 왼쪽이 줄을 다 쓴다.
+if (-not $freeList.Count) {
+  (Get-El 'FreeTrack').Visibility = 'Collapsed'
+  [Windows.Controls.Grid]::SetColumnSpan((Get-El 'KeyTrack'), 3)
+}
+if (-not $split) {
+  # 갈래가 없는 판은 틀은 두고 윗변을 녹색으로 한다 — 파란 윗변이 남으면 「VS Code 갈래」 하나만 선 것으로 읽힌다.
+  (Get-El 'KeyTrackHead').Visibility = 'Collapsed'
+  (Get-El 'KeyTrack').BorderBrush = $Brush.Ok
+}
+else {
+  # 갈래마다 한 줄 — 무엇으로 붙나. 오른쪽의 「VS Code 없이」는 그 갈래 제품이 이 자리에서 VS Code 확장으로 안 깔릴 때만 붙인다
+  #   (`$VsCodeProducts`) — 확장 표에 행이 생기면 말이 저절로 빠진다.
+  (Get-El 'KeyTrackNote').Text = 'P-GPT API 키로 연결합니다'
+  $freeVs = [bool]@($freeList | Where-Object { $VsCodeProducts[$_.Key] }).Count
+  (Get-El 'FreeTrackNote').Text = "P-GPT API 키$(if (-not $freeVs) { ' · VS Code' }) 없이 씁니다"
+  # 로그인은 설치가 대신하지 않는다 — 회사가 정한 계정 꼴(EP 아이디 뒤에 `_PFM`)만 알린다.
+  (Get-El 'FreeLogin').Text = "설치가 끝나면 Copilot 에서 직접 로그인합니다.`n계정: EP아이디_PFM"
 }
 }
 . Initialize-ProductBoxes
@@ -938,9 +993,9 @@ function Sync-VsCodeBox {
   if (-not $cVsc) { return }
   $need = Test-VsCodeNeeded
   $vsLabels = @($Choices | Where-Object { $VsCodeProducts[$_.Key] -and -not $NotHere[$_.Key] } | ForEach-Object { $_.Label }) -join ' · '
-  (Get-El 'VscWhy').Text = if ($need) { "  · 사내에서 $(if ($vsLabels) { "$vsLabels 확장" } else { '도구 확장' })에 필수" }
-                           elseif ($VsRequired) { "  · 선택$(if ($vsLabels) { " (사내에서 켜면 필수: $vsLabels)" })" }
-                           elseif ($offsite) { '  · 사외는 선택' } else { '  · 사외는 선택, 사내는 확장으로 쓰는 도구를 고르면 필수' }
+  (Get-El 'VscWhy').Text = if ($need) { "사내에서 $(if ($vsLabels) { "$vsLabels 확장" } else { '도구 확장' })에 필수" }
+                           elseif ($VsRequired) { "선택$(if ($vsLabels) { " (사내에서 켜면 필수: $vsLabels)" })" }
+                           elseif ($offsite) { '사외는 선택' } else { '사외는 선택, 사내는 확장으로 쓰는 도구를 고르면 필수' }
   if ($need) { $cVsc.Checked = $true; $cVsc.Enabled = $false }
   else { $cVsc.Enabled = $true; $cVsc.Checked = [bool]$script:VscWant }
 }
@@ -1106,12 +1161,11 @@ function Hide-Address([string]$Text) {
 }
 # `Set-State <글> [색]` — 「설치하는 중」 칸의 상태 줄. 색은 `$Brush` 의 이름(Ink · Ok · Bad · Warn).
 function Set-State([string]$Text, [string]$Tone = 'Ink') { $lState.Text = $Text; $lState.Foreground = $Brush[$Tone] }
-# `Show-Form <켬>` — 고르는 칸들(연결 · 도구 · 자세히)을 세우거나 접는다. 도는 동안은 접어 「설치하는 중」 칸이 앞에 서고, 끝나면
+# `Show-Form <켬>` — 고르는 칸들(도구 · 내 저장소 · 자세히)을 세우거나 접는다. 도는 동안은 접어 「설치하는 중」 칸이 앞에 서고, 끝나면
 #   다시 세워 [다시 설치] 앞에 고칠 수 있게 한다.
 function Show-Form([bool]$On) {
-  foreach ($n in 'ConnCard', 'ToolsCard', 'AdvCard') {
+  foreach ($n in 'ToolsCard', 'RepoCard', 'AdvCard') {
     $card = Get-El $n
-    if ($n -eq 'ToolsCard' -and -not $Choices.Count) { continue }
     $card.Visibility = $(if ($On) { 'Visible' } else { 'Collapsed' })
   }
 }
