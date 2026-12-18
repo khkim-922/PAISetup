@@ -14,8 +14,18 @@ function Add-ToPath([string]$Dir, [switch]$Back) {
   #   `Test-Path` 에 UnauthorizedAccessException 을 던지고, `Stop` 아래서 그것은 아무것도 묻기 전에 설치 전체를 죽인다. 못
   #   읽는 것과 없는 것은 답이 같다 — PATH 에 안 더한다.
   try { if (-not (Test-Path -LiteralPath $Dir -ErrorAction Stop)) { return } } catch { return }
-  if (($env:PATH -split ';') -contains $Dir) { return }   # 여러 번 불려도 PATH 가 안 분다
+  # 여러 번 불려도 PATH 가 안 분다. 끝의 `\` 는 안 가린다 — 레지스트리 줄(`…\Python314\`)과 이 창이 물려받은 줄(Git Bash 가 띄운 창은
+  #   `…\Python314`)이 같은 자리인데 다르게 보면 그 자리를 앞에 또 끼워 차례가 바뀐다.
+  $key = $Dir.TrimEnd('\')
+  if (@($env:PATH -split ';' | Where-Object { $_.TrimEnd('\') -eq $key }).Count) { return }
   if ($Back) { $env:PATH = "$($env:PATH.TrimEnd(';'));$Dir" } else { $env:PATH = "$Dir;$env:PATH" }
+}
+
+# 여러 자리를 이 창의 PATH 앞에 그 차례 그대로 끼운다 — 뒤에서부터 끼워야 앞 자리가 앞에 선다. 하나씩 앞에 끼우면 차례가 거꾸로
+#   되어, 사용자 PATH 에 `Python314` 다음 `Python312` 가 선 PC 에서 이 창의 `python` 이 옛 판이 된다.
+function Add-ToPathFront([string[]]$Dirs) {
+  $ds = @($Dirs)
+  for ($i = $ds.Count - 1; $i -ge 0; $i--) { Add-ToPath $ds[$i] }
 }
 
 # npm 전역 자리(`$NpmGlobalDir`)를 npm 에 한 번 묻는다 — 답을 얻으면 그 값으로 바꾸고(`State = 'asked'`) 다시 안 묻는다. npm 이 이 창에
@@ -53,7 +63,7 @@ function Update-RuntimePath {
   foreach ($pd in @($Clis | Where-Object { $_.PathDir })) { Add-ToPath $pd.PathDir -Back }
   foreach ($sc in @('Machine','User')) {
     $v = [Environment]::GetEnvironmentVariable('Path', $sc)
-    if ($v) { foreach ($d in ($v -split ';')) { Add-ToPath $d } }
+    if ($v) { Add-ToPathFront ($v -split ';') }
   }
   # 이름의 보험은 공용 프로그램 표의 `Dirs` 가 든다 — 판 줄이 든 자리(파이썬 폴더)는 「준비」의 「판 줄」 칸이 채운 뒤의 글자다. 채우기
   #   전에 불리면 그 자리는 없는 폴더라 안 더해진다.
