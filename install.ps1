@@ -1210,6 +1210,10 @@ $FreeSkills = [ordered]@{
   #   그 둘 안의 `office/` 에 든다. 공식 넷은 따로 스킬로 안 깐다 — 스킬 목록에 따로 뜨면 보고를 문서로 쓰는 부탁이 문을 건너뛴다
   'report-plan'              = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
   'deck-build'               = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
+  # 문서 일의 문이 부르는 둘 — report-plan 이 숫자 · 차트 장을 data-analysis 에 넘기고, 깔린 스킬이 안 맡는 업무는 work-plugins 로
+  #   보낸다. 문이 칸 없이 서니 둘도 같은 조건으로 선다 — 칸 뒤에 두면 칸을 끈 도구에서 문서 일이 중간에 빈다
+  'data-analysis'            = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
+  'work-plugins'             = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
   # agy 에게 맡기고 한도에서 넘긴다 — 맡기는 쪽은 Claude · Codex · Copilot
   'agy-background'           = @{ Claude = [bool]($hostClaude -and $wantAgyDelegate); Codex = [bool]($hostCodex -and $wantAgyDelegate); Copilot = [bool]($hostCopilot -and $wantAgyDelegate) }
   # Codex 에게 맡기고 한도면 Copilot 이 받는다 — 맡기는 쪽은 Claude · agy · Copilot
