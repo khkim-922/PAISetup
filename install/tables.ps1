@@ -39,7 +39,10 @@ $PersonalTools = @(
 #    `VerArgs` — 판을 찍는 인자가 `Arg` 와 다를 때(`Get-Ver`). `Arg` 는 「도나」를 재고, 판 글자는 이 인자로 읽는다.
 #
 # ── 길 목록(`Ways`) — **세 표(`$Apps` · `$DesktopApps` · `$Clis` 의 winget 줄)가 같은 꼴로 든다** ──
-#   깔 때는 앞에서부터 차례로 가고, 앞길이 지면 다음 길이다. 안 적으면 `@(@{ Via = 'winget' })` 하나다.
+#   깔 때는 앞에서부터 차례로 가고, 앞길이 지면 다음 길이다. 안 적으면 `@(@{ Via = 'winget' })` 하나다. winget 은 벤더 길 뒤에 둔다 —
+#   winget 원본은 남이 판마다 옮겨 적는 사본이라 늦거나 틀리고(결정 0179), winget 이 없는 PC 도 있다. 앞에 두는 것은 winget 이 벤더의
+#   자리를 그대로 부르는 원본(`msstore` — Codex)뿐이다. 판을 읽는 벤더 길이 여럿이면 이 PC 에서 탈 수 있는 첫 길이 그 행의 벤더 길이다
+#   (`Get-VendorWay` — 아래 「승격」 · 「깔린 것 위」).
 #   · `@{ Via = 'winget' }` — 행의 `Id`(데스크탑 앱은 `Source` 도)로 winget 이 깐다
 #   · `@{ Via = 'vendor'; … }` — 벤더 주소에서 받아 깐다. `Read` 가 있으면 벤더의 최신 판을 읽는 길이고(아래), 없으면 판 없는 고정 주소
 #     (`Url`)다 — 판을 모르니 깔 때만 쓴다
@@ -57,36 +60,48 @@ $PersonalTools = @(
 #     · `manifest` — `Manifest` 가 앱의 판 목록 JSON 이다(`version` · `url` · `sha512` 16진). 판 · 받을 주소 · SHA512 를 그 JSON 이 댄다
 #     · `index`    — `Index` 가 새 판부터 선 판 목록 JSON 배열이다(항목마다 `version` · `lts` · `files`). LTS 이름이 서고 받을 꼴(`File`)을
 #       든 첫 판이고, 받을 주소는 `Url` 틀이다. 지문은 그 판의 `Sums`(`<SHA-256>  <파일 이름>` 줄의 목록)에서 받을 파일의 줄이 댄다
+#     · `pointer`  — `Pointer` 가 벤더가 최신 설치본의 주소를 글로 내는 자리다. 그 첫 줄이 받을 주소이고, 판은 그 주소의 파일 이름의
+#       첫 토막이다 — 태그로 자산 이름을 못 짓는 릴리스(Git for Windows)가 이 꼴이다
 #   받은 것을 까는 꼴 — `SilentArgs` 면 설치본을 무음으로 돌리고(winget 이 그 설치본에 주는 인자와 같다), `Unzip` 이면 zip 을 고정
 #     자리(`Dir`)에 푼다 — zip 안에서 판마다 이름이 바뀌는 폴더가 `Root`(`{ver}` 틀)다 — 머리 폴더 없이 파일을 바로 담은 zip 은 `Root` 를 안 적는다(`Install-VendorZip`). `Unzip.Write` 는 새 사본 안에
 #     심을 파일(판 폴더 기준 경로 → 글)이다 — 벤더의 설치본이 심고 zip 은 안 싣는 설정을 같은 꼴로 세운다. `Exe` 면 받은 것이 실행 파일
 #     하나라 고정 자리(`Dir`)에 행의 `Cmd` 이름으로 둔다(`Install-VendorExe`).
-#   승격이 안 설 때만 — `NoElevation` 을 든 길은 깔 때 승격 문(`Get-ElevationGo`)이 `denied`(관리자 승인을 얻을 수 없는 PC)일 때만 탄다.
-#     승격이 서는 PC 와 승인할 사람이 없어 미룬 판(`later`)은 그 다음 길(기계 범위)로 간다 — 미룬 판은 다음 판에 MSI 로 서고, 거기서 zip 으로
-#     깔면 승인이 서는 PC 의 사본이 사용자 범위로 갈린다. 그 길로 깔린 사본은 사용자 범위라 올리기는 다른 벤더 길과 같다.
+#   승격 — 기계 범위 행(`Scope='machine'`)의 벤더 길은 깔 때 승격 문(`Get-ElevationGo`)의 답으로 갈린다. `NoElevation` 을 든 길(사용자
+#     범위 zip)은 `denied`(관리자 승인을 얻을 수 없는 PC)일 때만, 나머지 길(기계 범위 설치본)은 `denied` 가 아닐 때만 탄다. 승인할 사람이
+#     없어 미룬 판(`later`)은 기계 범위 길을 골라 문에서 미룬다 — 다음 판에 MSI 로 서고, 거기서 zip 으로 깔면 승인이 서는 PC 의 사본이
+#     사용자 범위로 갈린다. zip 으로 깔린 사본은 사용자 범위라 올리기는 다른 벤더 길과 같다. 받은 설치본 · MSI 는 행이 기계 범위일 때만
+#     승격으로 돌린다(`Invoke-VendorWay`) — 승인 창은 winget 이 그 꾸러미에 띄우는 것과 같다.
 #   이미 받아 둔 같은 파일 — `Local` 이 이 PC 에서 다른 손이 같은 파일을 받아 두는 자리들이면, 받기 전에 그 파일을 울타리에 대 보고
 #     맞으면 받지 않고 그것을 쓴다(지문을 대는 꼴 — `feed` · `manifest` — 에서만). 안 맞거나 못 읽으면 받는다. `Msi` 면 받은 것이 MSI 라
-#     `msiexec /i` 에 `SilentArgs` 를 붙여 승격으로 돌린다 — 승인 창은 winget 이 그 MSI 에 띄우는 것과 같다
+#     `msiexec /i` 에 `SilentArgs` 를 붙여 돌린다
 #   받는 곳 — `Mirrors = 'metalink'` 면 받을 주소의 Metalink(`<주소>.meta4` — 배포 서버가 내는 미러 순위 · 원본 지문)를 읽어 순위 앞
 #     곳들의 받기 빠르기를 재고 가장 빠른 곳에서 받는다(`Get-VendorMirror`). 미러로 넘기는 배포 서버는 회차마다 다른 미러를 주고, 한
 #     연결로 받는 빠르기가 미러마다 열 배까지 갈린다
 #   울타리 — `Signer` 면 받은 파일의 Authenticode 서명이 유효하고 서명자(인증서 CN)가 그 이름일 때만 돌린다(winget 의 지문 대신 서는
 #     울타리). 서명이 없는 배포는 `Unsigned` 에 그래도 받는 까닭을 적고, 그 길은 https 주소에서만 받는다. 피드가 SHA512 를, Metalink 가
 #     SHA-256 을 대면 그것도 맞아야 한다(`Test-VendorFence`). 둘 다 없는 벤더 길은 안 돌린다
-#   판을 읽는 벤더 길은 x64 PC 에서만 타고, 깔린 것 위에서는 사용자 범위(`%LOCALAPPDATA%` 밑)에 선 사본에만 탄다 — 기계 범위 · 앱 실행
-#     별칭 자리에 선 것 위에 돌리면 두 벌이 된다(`Get-VendorWay`). 기계 범위 MSI 길은 그래서 깔 때만 탄다.
+#   깔린 것 위 — 판을 읽는 벤더 길은 x64 PC 에서만 타고, 깔린 사본이 그 길의 `Over`(그 설치본이 서는 폴더들) 밑일 때만 탄다. `Over` 를
+#     안 든 길은 사용자 범위(`%LOCALAPPDATA%` 밑 · 앱 실행 별칭 자리는 빼고)다. 설치본은 제 자리의 사본만 제자리로 올리고, 다른 자리에 선
+#     것 위에 돌리면 두 벌이 된다(`Get-VendorWay`). 기계 범위 설치본(MSI · 기계 범위 setup)은 winget 이 같은 사본에 돌리는 그 파일이라
+#     `Over` 에 그 자리를 적으면 같은 자리에서 오른다.
 # 깔린 것을 올리는 길은 따로 안 적으면 이 목록을 따른다 — 벤더 판을 읽었으면 그 판으로 가르고 그 길에서 받으며, 못 읽었으면 winget
 #   「올릴 것」 목록이다(`Get-UpgradeRoute`). 다른 길은 데스크탑 앱 표의 `Upgrade` 가 든다.
 $Apps = @(
+  # 벤더 길 둘 — 사용자 범위 설치본(새로 깔 때 · 사용자 범위 사본 올리기)과, 회사 등이 기계 범위로 깐 사본을 그 자리에서 올리는 기계
+  #   범위 설치본(`Over`). 기계 범위 설치본은 제가 승격을 청한다 — winget 이 그 사본에 돌리던 것과 같다.
   @{ Name='VS Code';    Id='Microsoft.VisualStudioCode'; Cmd='code';   Arg='--version'; Need='vscode'
      Dirs=@("$env:ProgramFiles\Microsoft VS Code\bin", "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin")
      Ways=@(@{ Via='vendor'; Read='redirect'; Url='https://update.code.visualstudio.com/latest/win32-x64-user/stable'; Signer='Microsoft Corporation'
                SilentArgs=@('/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/MERGETASKS=!runcode') }
+            @{ Via='vendor'; Read='redirect'; Url='https://update.code.visualstudio.com/latest/win32-x64/stable'; Signer='Microsoft Corporation'
+               SilentArgs=@('/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/MERGETASKS=!runcode'); Over=@("$env:ProgramFiles\Microsoft VS Code") }
             @{ Via='winget' }) }
-  # `Scope='machine'` — winget 이 이 꾸러미에 고르는 설치본이 기계 범위(MSI)라 승격이 든다. 승인 창이 뜨는 PC 의 무인 판에서는
+  # `Scope='machine'` — 벤더 MSI 와 winget 이 이 꾸러미에 고르는 설치본이 기계 범위(MSI)라 승격이 든다. 승인 창이 뜨는 PC 의 무인 판에서는
   #   안 걸고 노란 줄로 미루고, 승격이 안 서는 PC 에서는 안 건다(`Test-ElevationDoor` 의 VC++ 규칙과 같은 자)
-  # Node 의 벤더 길 — 승격이 안 서는 PC(표준 사용자 · 승인 모드가 꺼진 VDI · 승인 창을 누를 사람이 없는 판)에서 공식 zip 을 사용자
-  #   범위 고정 자리에 풀어 MSI 없이 선다. 뒤의 npm CLI 가 다 이것에 기대어, 건너뛰면 그 CLI 들이 줄줄이 안 선다.
+  # Node 의 벤더 길 둘 — 승격이 서는 PC 는 nodejs.org 의 MSI(winget 이 돌리는 그 파일 · 기계 범위 · `ALLUSERS=1`)를 승격으로 돌린다.
+  #   울타리는 서명(OpenJS Foundation)과 같은 서버의 SHA-256 목록이고, 기계 범위로 깔린 사본은 그 MSI 가 제자리로 올린다(`Over`).
+  # 승격이 안 서는 PC(표준 사용자 · 승인 모드가 꺼진 VDI)는 공식 zip 을 사용자 범위 고정 자리에 풀어 MSI 없이 선다. 뒤의 npm CLI 가
+  #   다 이것에 기대어, 건너뛰면 그 CLI 들이 줄줄이 안 선다.
   #   `Write` — zip 에는 MSI 가 심는 npm 내장 설정(`node_modules\npm\npmrc`)이 없다. 없으면 npm 전역 자리가 Node 폴더 자신이 되어, 다음
   #   판으로 갈아 끼울 때 전역에 깐 CLI 가 옛 폴더와 함께 걷힌다. MSI 와 같은 자리(`%APPDATA%\npm` — 끝 검증 · 사용자 PATH 가 묻는
   #   자리)를 심는다. `${APPDATA}` 는 npm 이 읽을 때 푼다.
@@ -94,14 +109,24 @@ $Apps = @(
   @{ Name='Node.js';    Id='OpenJS.NodeJS.LTS';          Cmd='node';   Arg='--version'; Need='core'; Scope='machine'
      PathDir="$env:LOCALAPPDATA\Programs\nodejs"
      Dirs=@("$env:ProgramFiles\nodejs", "$env:LOCALAPPDATA\Programs\nodejs")
-     Ways=@(@{ Via='vendor'; Read='index'; Index='https://nodejs.org/dist/index.json'; File='win-x64-zip'
+     Ways=@(@{ Via='vendor'; Read='index'; Index='https://nodejs.org/dist/index.json'; File='win-x64-msi'
+               Url='https://nodejs.org/dist/v{ver}/node-v{ver}-x64.msi'; Sums='https://nodejs.org/dist/v{ver}/SHASUMS256.txt'
+               Msi=$true; SilentArgs='/quiet /norestart'; Signer='OpenJS Foundation'; Over=@("$env:ProgramFiles\nodejs") }
+            @{ Via='vendor'; Read='index'; Index='https://nodejs.org/dist/index.json'; File='win-x64-zip'
                Url='https://nodejs.org/dist/v{ver}/node-v{ver}-win-x64.zip'; Sums='https://nodejs.org/dist/v{ver}/SHASUMS256.txt'
                Unzip=@{ Root='node-v{ver}-win-x64'; Dir="$env:LOCALAPPDATA\Programs\nodejs"
                         Write=@{ 'node_modules\npm\npmrc' = 'prefix=${APPDATA}\npm' } }
                NoElevation=$true; Unsigned='zip 에는 서명이 없다 — 같은 서버의 SHA-256 목록으로 잰다' }
             @{ Via='winget' }) }
+  # Git 의 벤더 길 — Git for Windows 가 최신 설치본의 주소를 글로 낸다(`pointer`). 태그(`v2.56.1.windows.2`)로는 자산 이름
+  #   (`Git-2.56.1.2-64-bit.exe`)을 못 짓고, GitHub API 는 공용 출구 IP 의 한도에 걸린다. 설치본은 winget 이 돌리는 그 Inno 설치본이고
+  #   무음 인자도 winget 이 그 꼴에 주는 것이다 — 기계 범위로 깔 때 승격은 설치본이 제가 청한다(winget 과 같다). 깔린 사본은 기계 범위
+  #   자리(`Over`)에서 제자리로 오른다.
   @{ Name='Git';        Id='Git.Git';                    Cmd='git';    Arg='--version'; Need='dev'
-     Dirs=@("$env:ProgramFiles\Git\cmd") }
+     Dirs=@("$env:ProgramFiles\Git\cmd")
+     Ways=@(@{ Via='vendor'; Read='pointer'; Pointer='https://gitforwindows.org/latest-64-bit-installer.url'; Signer='Johannes Schindelin'
+               SilentArgs=@('/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'); Over=@("$env:ProgramFiles\Git") }
+            @{ Via='winget' }) }
   # 판 줄은 값 파일의 `#python-version` 이 든다 — 진본은 설정 저장소의 전역 도구 선언이고 뽑는 자가 싣는다. winget 에는 판 없는 CPython
   #   id 가 없어 Id 도 그 줄로 짓는다.
   # `VerArgs` — DRM(Fasoo)이 프로세스 초기화를 가로채는 PC 에서 `--version` 의 글자가 자주 사라지고 종료 0 만 남는다. 인터프리터가
@@ -115,12 +140,16 @@ $Apps = @(
                Url='https://www.python.org/ftp/python/{ver}/python-{ver}-amd64.exe'; Signer='Python Software Foundation'
                SilentArgs=@('/quiet', '/norestart', 'InstallAllUsers=0', 'PrependPath=1') }
             @{ Via='winget' }) }
-  # GitHub CLI 의 벤더 길 — Node 와 같은 까닭으로 승격이 안 서는 PC 에서만 공식 zip 을 사용자 범위 고정 자리에 푼다. zip 은 머리 폴더
-  #   없이 `bin\gh.exe` 를 바로 담는다. 울타리 — zip 에는 서명이 없다(안의 `gh.exe` 는 GitHub, Inc. 서명). 같은 릴리스의 SHA-256 목록이 맞아야 쓴다.
+  # GitHub CLI 의 벤더 길 — Node 와 같은 꼴이다. 승격이 서는 PC 는 같은 릴리스의 MSI(winget 이 돌리는 그 파일 · 기계 범위 ·
+  #   서명 GitHub, Inc.)를 승격으로 돌리고, 기계 범위 사본은 그 MSI 가 제자리로 올린다(`Over`). 승격이 안 서는 PC 에서만 공식 zip 을
+  #   사용자 범위 고정 자리에 푼다. zip 은 머리 폴더 없이 `bin\gh.exe` 를 바로 담는다. 울타리 — zip 에는 서명이 없다(안의 `gh.exe` 는
+  #   GitHub, Inc. 서명). 두 길 다 같은 릴리스의 SHA-256 목록이 맞아야 쓴다.
   @{ Name='GitHub CLI'; Id='GitHub.cli';                 Cmd='gh';     Arg='--version'; Need='dev';  Scope='machine'
      PathDir="$env:LOCALAPPDATA\Programs\gh\bin"
      Dirs=@("$env:ProgramFiles\GitHub CLI", "$env:LOCALAPPDATA\Programs\gh\bin")
-     Ways=@(@{ Via='vendor'; Read='github'; Repo='cli/cli'; Asset='gh_{tag}_windows_amd64.zip'; Sums='gh_{tag}_checksums.txt'
+     Ways=@(@{ Via='vendor'; Read='github'; Repo='cli/cli'; Asset='gh_{tag}_windows_amd64.msi'; Sums='gh_{tag}_checksums.txt'
+               Msi=$true; SilentArgs='/quiet /norestart'; Signer='GitHub, Inc.'; Over=@("$env:ProgramFiles\GitHub CLI") }
+            @{ Via='vendor'; Read='github'; Repo='cli/cli'; Asset='gh_{tag}_windows_amd64.zip'; Sums='gh_{tag}_checksums.txt'
                Unzip=@{ Dir="$env:LOCALAPPDATA\Programs\gh" }
                NoElevation=$true; Unsigned='zip 에는 서명이 없다 — 같은 릴리스의 SHA-256 목록으로 잰다' }
             @{ Via='winget' }) }
@@ -225,20 +254,26 @@ $Clis = @(
   #   `Arg` 는 기본(`--version`)이다 — `soffice.com` 은 이 창에 판을 찍고 0 으로 끝난다.
   #   `Ways` — 깔 때는 배포 서버의 미러 순위에서 잰 가장 빠른 곳으로 받는다(`Mirrors`). 배포 서버가 넘겨 주는 미러를 그대로 타는
   #   winget 은 느린 미러에 걸리면 수백 MB 를 10분 가까이 받는다. 판은 `stable/` 의 가장 높은 판 폴더다 — winget 목록이 대는 판과 같다.
-  #   winget 매니페스트가 VC++ 런타임을 짝으로 들어, 벤더 MSI 도 그 런타임이 선 PC 에서만 간다(`NeedsVcRuntime`). 깔린 것을 올리는 일은
-  #   winget 이 든다(기계 범위).
+  #   winget 매니페스트가 VC++ 런타임을 짝으로 들어, 벤더 MSI 도 그 런타임이 선 PC 에서만 간다(`NeedsVcRuntime`). 기계 범위로 깔린
+  #   사본은 그 MSI 가 제자리로 올린다(`Over` — winget 이 그 사본에 돌리던 것과 같은 파일이다).
   #   `Back` — 수백 MB 를 받는 자리라 안티그래비티 CLI 처럼 뒤에서 깐다(그 줄의 곁말). 뒤 걸음은 `soffice` 를 안 부르고, 폴더(`PathDir`)는
   #   거둔 뒤의 마무리가 심는다. 승인 창이 뜨는 PC 면 띄울 때 그 말을 한 줄 미리 한다(「CLI」 걸음).
   @{ Key='libreoffice'; Via='winget'; Cmd='soffice.com'; Label='LibreOffice (덱을 그림으로)'; Id='TheDocumentFoundation.LibreOffice'
      Scope='machine'; PathDir="$env:ProgramFiles\LibreOffice\program"; For=@('claude','codex','antigravity','copilot'); Back=$true
      Ways=@(@{ Via='vendor'; Read='listing'; List='https://download.documentfoundation.org/libreoffice/stable/'
                Url='https://download.documentfoundation.org/libreoffice/stable/{ver}/win/x86_64/LibreOffice_{ver}_Win_x86-64.msi'
-               Mirrors='metalink'; Msi=$true; SilentArgs='/quiet /norestart'; NeedsVcRuntime=$true; Signer='The Document Foundation' }
+               Mirrors='metalink'; Msi=$true; SilentArgs='/quiet /norestart'; NeedsVcRuntime=$true; Signer='The Document Foundation'
+               Over=@("$env:ProgramFiles\LibreOffice") }
             @{ Via='winget' }) }
-  # 공식 docx 스킬이 워드 문서를 읽고 바꾸는 손 — pandoc. 공식 문서 스킬이 서는 제품마다 깐다. winget 의 설치본(MSI)이 사용자 범위
-  #   (`%LOCALAPPDATA%\Pandoc`)에 깔려 승격이 없다. 뒤 걸음이 `pandoc` 을 안 불러 뒤에서 깐다(`Back`).
+  # 공식 docx 스킬이 워드 문서를 읽고 바꾸는 손 — pandoc. 공식 문서 스킬이 서는 제품마다 깐다. 설치본(MSI · `MSIINSTALLPERUSER=1`)이 사용자
+  #   범위(`%LOCALAPPDATA%\Pandoc`)에 깔려 승격이 없다. 뒤 걸음이 `pandoc` 을 안 불러 뒤에서 깐다(`Back`).
+  #   벤더 길 — GitHub 릴리스의 그 MSI(winget 이 돌리는 파일)를 승격 없이 돌린다. 서명자는 SignPath Foundation 이다(오픈소스에 서명을
+  #   대 주는 곳 — 그 이름이 다른 프로젝트에도 서므로 받는 주소가 이 저장소의 https 릴리스라는 것이 울타리의 나머지 반이다).
   @{ Key='pandoc'; Via='winget'; Cmd='pandoc'; Label='pandoc (워드 문서 변환)'; Id='JohnMacFarlane.Pandoc'
-     PathDir="$env:LOCALAPPDATA\Pandoc"; For=@('claude','codex','antigravity','copilot'); Back=$true }
+     PathDir="$env:LOCALAPPDATA\Pandoc"; For=@('claude','codex','antigravity','copilot'); Back=$true
+     Ways=@(@{ Via='vendor'; Read='github'; Repo='jgm/pandoc'; Asset='pandoc-{tag}-windows-x86_64.msi'
+               Msi=$true; SilentArgs='/quiet /norestart'; Signer='SignPath Foundation' }
+            @{ Via='winget' }) }
   # 공식 pdf 스킬이 PDF 를 합치고 · 쪼개고 · 고치고 · 줄이는 명령 — qpdf. 망가진 PDF 고치기 · 용량 줄이기 · 웹용 정리는 파이썬 패키지로
   #   대신 못 한다. 공식 문서 스킬이 서는 제품마다 깐다.
   #   벤더 길 — GitHub 릴리스의 mingw64 zip 을 고정 자리에 푼다. 그 zip 은 gcc 런타임을 같이 실어 따로 깔 짝이 없고, 판마다 이름이 바뀌는
@@ -271,8 +306,12 @@ $NodeResolveCode = "require('module').createRequire(require('path').parse(proces
 
 # ── VC++ 런타임 — 파이썬의 C++ 확장이 싣는 `msvcp140.dll` ─────────────────────────
 # markitdown → magika → onnxruntime 의 확장 모듈이 이 런타임을 싣는다 — 판이 낮으면 `import` 하는 순간 파이썬이 죽는다.
-#   공식 재배포 패키지를 winget 으로 받는다. 기계 범위라 관리자 승격이 든다(`Get-ElevationGo`).
-$VcRuntime = @{ Name = 'VC++ 런타임'; Id = 'Microsoft.VCRedist.2015+.x64'; Dll = 'msvcp140.dll' }
+#   공식 재배포 패키지를 Microsoft 의 판 없는 고정 주소(늘 최신 · 서명 Microsoft Corporation)에서 받고, 그 길이 지면 winget 이다. 기계
+#   범위라 관리자 승격이 든다(`Scope` · `Get-ElevationGo`). 판을 안 읽어도 된다 — 할 일은 「최신인가」가 아니라 파일 판의 문턱이 가른다.
+$VcRuntime = @{ Name = 'VC++ 런타임'; Id = 'Microsoft.VCRedist.2015+.x64'; Dll = 'msvcp140.dll'; Scope = 'machine'
+                Ways = @(@{ Via = 'vendor'; Url = 'https://aka.ms/vs/17/release/vc_redist.x64.exe'; SilentArgs = @('/install', '/quiet', '/norestart')
+                            Signer = 'Microsoft Corporation' }
+                         @{ Via = 'winget' }) }
 # 받아들이는 가장 낮은 판 — 14.40 에서 STL 의 `std::mutex` 꼴이 바뀌어, 더 낮은 런타임에서 도구 모듈을 돌리면 초기화 중에 죽는다.
 #   설치 창의 「올리기」 칸 글자는 이 값을 `-Describe` 의 `vcruntime-min|` 줄로 받는다. `-NoUpgrade` 칸별 설명은 이 판을 글자로 든다 —
 #   옮기면 그것도 고친다.
@@ -306,6 +345,14 @@ $WingetNotInstalled = 0x8A150014
 # ⚠ **`--source winget` 을 박는다.** 안 박으면 msstore 까지 훑다가 그쪽 인증서 오류(`0x8a15005e`)로 설치가 시작도 못 하는데,
 #   종료코드는 0 이라 성공으로 보인다.
 $WebView2Guid = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+# 짝의 길 목록 — 열쇠는 앱 행의 `Requires` 에 적는 winget id 다(`Install-Requires`). 행이 없는 id 는 winget 하나로 간다.
+#   WebView2 는 Microsoft 의 Evergreen 부트스트래퍼(판 없는 고정 주소 · 2 MB)가 앞이다 — 승격된 판이면 기계 범위, 아니면 사용자 범위로
+#   서고, 알맹이는 Microsoft 배포 서버에서 받는다. 행에 `Scope` 를 안 둬 승격 없이 돌린다(승격이 안 서는 VDI 에서도 사용자 범위로 선다).
+$RequireRows = @{
+  'Microsoft.EdgeWebView2Runtime' = @{ Name = 'WebView2 런타임'; Id = 'Microsoft.EdgeWebView2Runtime'
+    Ways = @(@{ Via = 'vendor'; Url = 'https://go.microsoft.com/fwlink/p/?LinkId=2124703'; SilentArgs = @('/silent', '/install'); Signer = 'Microsoft Corporation' }
+             @{ Via = 'winget' }) }
+}
 
 # ── Node 가 말을 거는 자리 — **목록이 진본이다** ─────────────────────────────────
 # 신뢰를 이을 근거를 여기서 잰다(`Wire-NodeTrust`). Node 를 태우는 곳이 늘면 한 줄 더한다.
