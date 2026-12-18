@@ -697,11 +697,16 @@ function Install-VendorExe([string]$Exe, $Row, $Way, $Found) {
   }
 }
 
-# 던진 것이 「사람이 승인 창에서 물렸다」인가 — `Start-Process -Verb RunAs` 는 그때 Win32 오류 1223(`ERROR_CANCELLED`)을 감싸 던진다.
+# 던진 것이 「사람이 승인 창에서 물렸다」(Win32 오류 1223 `ERROR_CANCELLED`)인가. 윈도 파워셸 5.1 의 `Start-Process` 는 그 오류를 안에
+#   싣지 않고 제 예외(`InvalidOperationException`)로 바꿔 던지며 오류의 글만 제 글에 옮긴다 — 그래서 그 글로 가린다. 글은 이 PC 의 언어로
+#   같은 OS 가 짓는다. 오류를 그대로 던지는 자리(`Win32Exception`)는 번호로 가린다.
 function Test-ElevationRefused($ErrorRecord) {
-  $e = $ErrorRecord.Exception
-  while ($e -and -not ($e -is [ComponentModel.Win32Exception])) { $e = $e.InnerException }
-  return [bool]($e -and $e.NativeErrorCode -eq 1223)
+  $cancelled = [ComponentModel.Win32Exception]::new(1223).Message
+  for ($e = $ErrorRecord.Exception; $e; $e = $e.InnerException) {
+    if ($e -is [ComponentModel.Win32Exception]) { return $e.NativeErrorCode -eq 1223 }
+    if ("$($e.Message)".Contains($cancelled)) { return $true }
+  }
+  return $false
 }
 
 # 벤더 길 하나로 받아 깐다 — 프로그램 · 데스크탑 앱 · winget CLI 가 이 한 손을 쓴다. `$Found`(`Get-VendorLatest` 의 답 · 판을 안 읽는 길은
