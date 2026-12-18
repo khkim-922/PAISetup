@@ -301,7 +301,7 @@ function Invoke-VendorAsk([string]$Url, [switch]$Body) {
 
 # 벤더의 지금 최신 판과 그 판을 받을 주소 — 길(`$Way`)의 `Read` 꼴로 읽는다(`$Apps` 머리의 「길 목록」). 내는 것 `@{ Ver; Url; Sha512 }` —
 #   `Ver` 가 비면 판을 못 읽은 것이고(부르는 쪽이 winget 목록으로 물러선다), `Url` 이 비면 받을 주소도 모른다. `redirect` 는 판을 못 읽어도
-#   받을 주소(`Url` 그대로)는 안다. `Sha512` 는 피드 · 판 목록이 댄 지문(base64)이고, `index` 꼴은 `Sha256`(16진)을 더 낸다. 받을 주소를 못 지은 꼴(`listing` · `feed` · `github`)은 판도
+#   받을 주소(`Url` 그대로)는 안다. `Sha512` 는 피드 · 판 목록이 댄 지문(base64)이고, `index` 꼴과 `Sums` 를 든 `github` 꼴은 `Sha256`(16진)을 더 낸다. 받을 주소를 못 지은 꼴(`listing` · `feed` · `github`)은 판도
 #   비운다 — 판만 읽고 못 받는 길로 올리기를 가르면 회차마다 받으러 나갔다 진다.
 # 판은 `n.n.n[.n]` 첫 토막이다 — 넘김 주소에서는 경로만 읽는다(호스트에는 판이 없고 경로의 지문(16진)에는 점이 없다).
 # 이 손은 앱 이름을 모른다 — 새 앱은 꼴이 맞으면 행 하나로 선다. 망에 묻는 것은 `Invoke-VendorAsk` 하나다.
@@ -326,14 +326,25 @@ function Get-VendorLatest($Way) {
       }
     }
     'github' {
-      # 태그는 넘김 주소의 끝마디다(`…/releases/tag/v26.09.0-0`). `{tag}` 는 머리 `v` 를 뗀 글자다 — 자산 이름이 그 꼴이다
+      # 태그는 넘김 주소의 끝마디다(`…/releases/tag/v26.09.0-0`). `{tag}` 는 머리 `v` 를 뗀 글자다 — 자산 이름이 그 꼴이다.
+      #   `Sums` 를 든 길은 같은 릴리스의 SHA-256 목록 자산에서 받을 자산의 줄이 지문이다 — 그 줄이 없으면 판도 비운다
       $a = Invoke-VendorAsk "https://github.com/$($Way.Repo)/releases/latest"
       if ($a.Location -match '/releases/tag/([^/?#]+)$') {
         $tag = [Uri]::UnescapeDataString($Matches[1])
         $ver = & $verIn $tag
+        $bare = $tag -replace '^v', ''
+        $asset = $Way.Asset.Replace('{tag}', $bare)
+        $sha = ''
+        if ($ver -and $Way.Sums) {
+          # 자산 주소는 저장 자리로 넘긴다 — 묻는 손은 넘김을 안 따라가니 https 로 넘기는 한 번만 따라간다
+          $sums = Invoke-VendorAsk "https://github.com/$($Way.Repo)/releases/download/$tag/$($Way.Sums.Replace('{tag}', $bare))" -Body
+          if ($sums.Code -ge 300 -and $sums.Code -lt 400 -and "$($sums.Location)" -like 'https://*') { $sums = Invoke-VendorAsk $sums.Location -Body }
+          if ($sums.Text -match "(?m)^([0-9a-fA-F]{64})\s+\*?$([regex]::Escape($asset))\s*$") { $sha = $Matches[1].ToUpperInvariant() } else { $ver = '' }
+        }
         if ($ver) {
           $found.Ver = $ver
-          $found.Url = "https://github.com/$($Way.Repo)/releases/download/$tag/$($Way.Asset.Replace('{tag}', ($tag -replace '^v', '')))"
+          $found.Url = "https://github.com/$($Way.Repo)/releases/download/$tag/$asset"
+          if ($sha) { $found.Sha256 = $sha }
         }
       }
     }
@@ -533,7 +544,7 @@ function Test-VendorFence([string]$Path, $Way, $Found) {
 }
 
 # 벤더 zip 을 고정 자리(`$Way.Unzip.Dir`)에 갈아 끼운다 — 내는 것 `@{ Rc; Why }`(`Rc` 0 이면 새 사본이 섰고 돈다 · `$null` 이면 `Why` 가
-#   까닭). 곁 자리(`<Dir>.new-*`)에 풀고, 그 안의 판 폴더(`Root` 의 `{ver}` 틀)에서 행의 명령(`PathDir` 자리의 `Cmd` · 행의 `Arg`)이 도는 것을
+#   까닭). 곁 자리(`<Dir>.new-*`)에 풀고, 그 안의 판 폴더(`Root` 의 `{ver}` 틀 · 없으면 푼 자리 자체)에서 행의 명령(`PathDir` 자리의 `Cmd` · 행의 `Arg`)이 도는 것을
 #   잰 뒤에만 기존 자리를 곁(`<Dir>.old-*`)으로 비키고 판 폴더를 그 이름으로 옮긴다 — 같은 볼륨이라 이름 바꾸기다. 못 돌거나 못 비키면
 #   기존 사본을 그대로 둔다. 남은 곁 자리는 우리 이름이므로 먼저 걷는다. 길이 `Unzip.Write` 를 들면 재기 전에 그 파일들을 판 폴더 안에
 #   쓴다 — 못 쓰면 기존 사본을 그대로 둔다. 행의 `PathDir` 는 `Dir` 이거나 그 밑이어야 한다 — 그 자리를
@@ -560,7 +571,8 @@ function Install-VendorZip([string]$Zip, $Row, $Way, $Found) {
       $ProgressPreference = 'SilentlyContinue'
       Expand-Archive -LiteralPath $Zip -DestinationPath $stage -Force
     } catch { return @{ Rc = $null; Why = "zip 압축을 풀지 못함 — $(Say-Why $_)" } }
-    $root = Join-Path $stage ("$($Way.Unzip.Root)".Replace('{ver}', $Found.Ver))
+    # `Root` 가 없는 길은 zip 이 머리 폴더 없이 파일을 바로 담은 꼴이라 푼 자리 자체가 새 사본이다
+    $root = if ($Way.Unzip.Root) { Join-Path $stage ("$($Way.Unzip.Root)".Replace('{ver}', $Found.Ver)) } else { $stage }
     if (-not (Test-Path -LiteralPath $root -PathType Container)) { return @{ Rc = $null; Why = "zip 안에 $(Split-Path -Leaf $root) 가 없음" } }
     if ($Way.Unzip.Write) {
       foreach ($w in @($Way.Unzip.Write.Keys)) {
@@ -582,10 +594,17 @@ function Install-VendorZip([string]$Zip, $Row, $Way, $Found) {
       try { Rename-Item -LiteralPath $dir -NewName (Split-Path -Leaf $old) -ErrorAction Stop }
       catch { return @{ Rc = $null; Why = "이전 버전을 옮기지 못함 (사용 중일 수 있음) — $(Say-Why $_)" } }
     }
-    try { Move-Item -LiteralPath $root -Destination $dir -ErrorAction Stop }
-    catch {
+    # ⚠ 옮기기는 통째 이름 바꾸기(`[IO.Directory]::Move`)다 — `Move-Item` 은 이름 바꾸기가 지면 파일을 하나씩 옮기다 걸린 자리에서 멈춰
+    #   반쯤 옮긴 사본을 고정 자리에 남긴다. 방금 띄워 잰 실행 파일을 백신 검사 따위가 잠시 쥐어 이름 바꾸기가 질 수 있어, 풀릴 때까지
+    #   `$VendorMoveTries` 번 짧게 다시 묻는다
+    $moveErr = $null
+    foreach ($try in 1..$VendorMoveTries) {
+      try { [IO.Directory]::Move($root, $dir); $moveErr = $null; break }
+      catch { $moveErr = $_; Start-Sleep -Milliseconds 500 }
+    }
+    if ($moveErr) {
       if (Test-Path -LiteralPath $old) { Rename-Item -LiteralPath $old -NewName $leaf -ErrorAction SilentlyContinue }
-      return @{ Rc = $null; Why = "새 버전을 그 위치로 옮기지 못함 — $(Say-Why $_)" }
+      return @{ Rc = $null; Why = "새 버전을 그 위치로 옮기지 못함 — $(Say-Why $moveErr)" }
     }
     Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
     return @{ Rc = 0; Why = '' }

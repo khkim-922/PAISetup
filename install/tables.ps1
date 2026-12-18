@@ -52,12 +52,13 @@ $PersonalTools = @(
 #       넘기는 배포 서버는 파일을 직접 안 준다
 #     · `feed`     — `Feed` 가 앱의 갱신 피드(electron-builder 의 `latest-*.yml`)다. 판 · 받을 주소 · SHA512 를 피드가 댄다
 #     · `github`   — `Repo` 의 GitHub 릴리스 `latest` 가 넘기는 태그에서 판을 읽고, 자산 이름은 `Asset` 틀이다(`{tag}` 는 태그에서 머리
-#       `v` 를 뗀 글자). 자산 이름에 판이 박힌 릴리스라 `latest/download/<이름>` 으로는 못 받는다
+#       `v` 를 뗀 글자). 자산 이름에 판이 박힌 릴리스라 `latest/download/<이름>` 으로는 못 받는다. `Sums` 는 같은 릴리스의 SHA-256 목록
+#       자산 이름(`{tag}` 틀)이고, 그 목록에서 받을 자산의 줄이 지문이다
 #     · `manifest` — `Manifest` 가 앱의 판 목록 JSON 이다(`version` · `url` · `sha512` 16진). 판 · 받을 주소 · SHA512 를 그 JSON 이 댄다
 #     · `index`    — `Index` 가 새 판부터 선 판 목록 JSON 배열이다(항목마다 `version` · `lts` · `files`). LTS 이름이 서고 받을 꼴(`File`)을
 #       든 첫 판이고, 받을 주소는 `Url` 틀이다. 지문은 그 판의 `Sums`(`<SHA-256>  <파일 이름>` 줄의 목록)에서 받을 파일의 줄이 댄다
 #   받은 것을 까는 꼴 — `SilentArgs` 면 설치본을 무음으로 돌리고(winget 이 그 설치본에 주는 인자와 같다), `Unzip` 이면 zip 을 고정
-#     자리(`Dir`)에 푼다 — zip 안에서 판마다 이름이 바뀌는 폴더가 `Root`(`{ver}` 틀)다(`Install-VendorZip`). `Unzip.Write` 는 새 사본 안에
+#     자리(`Dir`)에 푼다 — zip 안에서 판마다 이름이 바뀌는 폴더가 `Root`(`{ver}` 틀)다 — 머리 폴더 없이 파일을 바로 담은 zip 은 `Root` 를 안 적는다(`Install-VendorZip`). `Unzip.Write` 는 새 사본 안에
 #     심을 파일(판 폴더 기준 경로 → 글)이다 — 벤더의 설치본이 심고 zip 은 안 싣는 설정을 같은 꼴로 세운다. `Exe` 면 받은 것이 실행 파일
 #     하나라 고정 자리(`Dir`)에 행의 `Cmd` 이름으로 둔다(`Install-VendorExe`).
 #   승격이 안 설 때만 — `NoElevation` 을 든 길은 깔 때 승격 문(`Get-ElevationGo`)이 `denied`(관리자 승인을 얻을 수 없는 PC)일 때만 탄다.
@@ -114,8 +115,15 @@ $Apps = @(
                Url='https://www.python.org/ftp/python/{ver}/python-{ver}-amd64.exe'; Signer='Python Software Foundation'
                SilentArgs=@('/quiet', '/norestart', 'InstallAllUsers=0', 'PrependPath=1') }
             @{ Via='winget' }) }
+  # GitHub CLI 의 벤더 길 — Node 와 같은 까닭으로 승격이 안 서는 PC 에서만 공식 zip 을 사용자 범위 고정 자리에 푼다. zip 은 머리 폴더
+  #   없이 `bin\gh.exe` 를 바로 담는다. 울타리 — zip 에는 서명이 없다(안의 `gh.exe` 는 GitHub, Inc. 서명). 같은 릴리스의 SHA-256 목록이 맞아야 쓴다.
   @{ Name='GitHub CLI'; Id='GitHub.cli';                 Cmd='gh';     Arg='--version'; Need='dev';  Scope='machine'
-     Dirs=@("$env:ProgramFiles\GitHub CLI") }
+     PathDir="$env:LOCALAPPDATA\Programs\gh\bin"
+     Dirs=@("$env:ProgramFiles\GitHub CLI", "$env:LOCALAPPDATA\Programs\gh\bin")
+     Ways=@(@{ Via='vendor'; Read='github'; Repo='cli/cli'; Asset='gh_{tag}_windows_amd64.zip'; Sums='gh_{tag}_checksums.txt'
+               Unzip=@{ Dir="$env:LOCALAPPDATA\Programs\gh" }
+               NoElevation=$true; Unsigned='zip 에는 서명이 없다 — 같은 릴리스의 SHA-256 목록으로 잰다' }
+            @{ Via='winget' }) }
 )
 
 # ── 확장과 CLI — **목록이 진본이다.** 깔 때도 끝에 잴 때도 이 두 표에서 판다 ──
