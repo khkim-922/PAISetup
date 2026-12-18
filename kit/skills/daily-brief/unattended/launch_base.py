@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import unattended_const as C
+from cli_answer import answers
 
 STILL_ACTIVE = 259                                               # 윈도 GetExitCodeProcess 가 도는 프로세스에 내는 값
 NO_SUCH_PROCESS = 87                                             # ERROR_INVALID_PARAMETER — OpenProcess 가 그런 번호의 프로세스가 없을 때 내는 값
@@ -101,16 +102,20 @@ class Cli:
     path: pathlib.Path
 
 
+def usable(kind: str, path: pathlib.Path) -> bool:
+    """그 갈래의 실행 파일을 띄울 수 있나 — 파일이 있고, Copilot 이면 `--version` 에 대답까지 한다(VS Code 가 PATH 에 싣는 copilot 은 진짜를
+    찾아 넘기는 발판이라 진짜가 없으면 사람 없는 자리에서 못 띄운다 — `cli_answer`)."""
+    return path.is_file() and (kind != C.CLI_COPILOT or answers(path))
+
+
 def find_program(kind: str, explicit: str | None) -> pathlib.Path | None:
-    """그 갈래의 실행 파일 — 준 자리(`--claude` · `--copilot`)가 가리키는 파일, 없으면 PATH 에서 `CLI_NAMES` 차례. 못 찾으면 None."""
+    """그 갈래의 실행 파일 — 준 자리(`--claude` · `--copilot`)가 가리키는 파일, 없으면 PATH 에서 `CLI_NAMES` 차례. 띄울 수 있는 것(`usable`)만
+    낸다 — 못 찾으면 None."""
     if explicit:
         path = pathlib.Path(explicit).expanduser()
-        return path.resolve() if path.is_file() else None
-    for name in C.CLI_NAMES[kind]:
-        found = shutil.which(name)
-        if found:
-            return pathlib.Path(found)
-    return None
+        return path.resolve() if usable(kind, path) else None
+    found = dict.fromkeys(pathlib.Path(w) for w in map(shutil.which, C.CLI_NAMES[kind]) if w)   # 이름 둘이 같은 파일에 닿으면 한 번만 잰다
+    return next((p for p in found if usable(kind, p)), None)
 
 
 def pick_cli(given: dict[str, str | None], saved: Cli | None) -> Cli | None:
@@ -121,20 +126,13 @@ def pick_cli(given: dict[str, str | None], saved: Cli | None) -> Cli | None:
         if given.get(kind):
             found = find_program(kind, given[kind])
             return Cli(kind, found) if found else None
-    if saved is not None and saved.path.is_file():
+    if saved is not None and usable(saved.kind, saved.path):
         return saved
     for kind in sorted(C.CLI_NAMES, key=lambda k: saved is None or k != saved.kind):
         found = find_program(kind, None)
         if found:
             return Cli(kind, found)
     return None
-
-
-def shell_ready(cli: Cli) -> bool:
-    """그 명령줄의 셸 도구가 이 PC 에서 서나 — Copilot 은 Windows 에서 pwsh(PowerShell 6 이상)가 있어야 한다. 그 밖은 늘 참."""
-    if cli.kind != C.CLI_COPILOT or sys.platform != "win32":
-        return True
-    return any(shutil.which(n) for n in C.PWSH_NAMES)
 
 
 def gate_python() -> str:

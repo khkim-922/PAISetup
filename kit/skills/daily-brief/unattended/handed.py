@@ -296,9 +296,6 @@ def start(home: pathlib.Path, tasks_path: str, work: str | None, given: dict[str
     if cli is None:
         raise Refused(EXIT_CANNOT, {"cannot": "noclaude", "message": "띄울 명령줄을 못 찾았습니다 — Claude Code(claude)도 Copilot CLI(copilot)도 "
                                                                     "없습니다. --claude · --copilot 으로 그 자리를 줍니다"})
-    if not LB.shell_ready(cli):
-        raise Refused(EXIT_CANNOT, {"cannot": "noclaude", "message": f"Copilot CLI({cli.path})는 Windows 에서 셸로 PowerShell 7(pwsh)을 쓰는데 "
-                                                                    "이 PC 에 없습니다 — PowerShell 7 을 깔면 맡길 수 있습니다"})
     mail, missing = D.mail_hand(hand)
     if mail is None:
         raise Refused(EXIT_CANNOT, {"cannot": "nohand", "message": missing})

@@ -33,6 +33,7 @@ HAND_STALE_S = 3 * HAND_BEAT_S                 # 창은 숨 표가 이만큼 넘
 # 띄울 명령줄의 갈래 — 사람 없는 실행(unattended)과 창 머리의 부탁이 같은 이름을 쓴다. Copilot CLI 는 이 이름들 차례로 PATH 에서 찾는다
 CLI_CLAUDE, CLI_COPILOT = "claude", "copilot"
 COPILOT_NAMES = ("copilot.exe", "copilot")
+COPILOT_ANSWER_TIMEOUT_S = 30                  # 찾은 copilot 이 `--version` 에 대답하길 기다리는 시한 — npm 판은 node 를 띄워 첫 판이 느리다
 # 창 머리의 「비서에게 부탁하기」 — 친 말을 채운 Claude Code 대화를 VS Code 의 작업 폴더 창에 연다(곁의 asks.py). VS Code 의 Claude Code 가 없고
 # Copilot CLI 가 있으면 작업 폴더에서 Copilot 을 새 콘솔 창에 띄워 부탁을 보낸다. 부탁은 한 번에 하나다 —
 # 여는 동안 단추가 잠긴다. 거두는 것은 창 곁의 손뿐이고 스캔 판은 안 거둔다 — 자리를 뜬 뒤에 VS Code 가 뜨면 놀란다

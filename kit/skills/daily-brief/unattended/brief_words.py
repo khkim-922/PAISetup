@@ -225,7 +225,7 @@ def head_lines(setting: dict[str, Any], away: dict[str, Any], wins: list[tuple[s
         lines.append("  ⚠ 일일 보고의 시계가 작업 스케줄러에 안 걸려 있어 정한 시각의 보고가 안 뜬다 — 시계 판이 보고를 띄운다. 다음: clock.py "
                      "register --at " + " ".join(times))
     if not program_ok:
-        lines.append(f"  ⚠ 그 {setting['cli']} 가 없다 — 다음: clock.py at HH:MM --{setting['cli']} <그 실행 파일의 자리> 로 다시 준다")
+        lines.append(f"  ⚠ 그 {setting['cli']} 가 없거나 띄워도 대답하지 않는다 — 다음: clock.py at HH:MM --{setting['cli']} <그 실행 파일의 자리> 로 다시 준다")
     if tight:
         lines.append(f"  ⚠ {tight} — 이대로는 그 시각에 안 띄운다. 다음: clock.py at 으로 시각을 띄어 다시 건다")
     return lines

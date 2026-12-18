@@ -1,5 +1,5 @@
 ﻿<#
-    평문 파일을 오피스 문서 하나에 입히고 저장한다 — 조각 바꾸기 · 끼워 넣기 · 통째 갈아 끼우기 · 시트 갈아 끼우기. 감긴 문서도 오피스 창
+    평문 파일을 오피스 문서 하나에 입히고 저장한다 — 조각 바꾸기 · 끼워 넣기 · 통째 갈아 끼우기 · 시트 갈아 끼우기 · 행 더하기. 감긴 문서도 오피스 창
     안에서 고쳐 저장하면 감긴 채 남는다.
 
     부르는 꼴:
@@ -16,7 +16,8 @@
       - ``-CheckOnly`` — 문서 없이 가릴 못 할 까닭(아래 ops 의 꼴 · 그 앱이 받는가)만 가려 done · refused 로 끝난다. 값 자리 하나만 싣는다
 
     ops — {"replace": [{"old": 옛 조각, "new": 새 조각}…], "insert": [평문 파일 경로…], "after": 장 · 시트 번호 | null,
-           "rebuild": 평문 파일 경로 | null, "drop_pivots": 참 · 거짓, "sheets": 평문 파일 경로 | null}
+           "rebuild": 평문 파일 경로 | null, "drop_pivots": 참 · 거짓, "sheets": 평문 파일 경로 | null,
+           "rows": {"sheet": 시트 이름, "like": 본보기 행, "after": 그 행 뒤에 넣는다, "values": [{열 글자: 값…}…], "count": "out" | "in"} | null}
       - replace — 옛 조각은 문서 글자에 **꼭 한 번** 나와야 한다(한 문단 · 한 칸 안. 빈칸 · 탭 · 줄 안 빈칸의 수는 너그럽게 맞춘다).
         바꾼 글은 그 자리 첫 글자의 서식을 따른다. 파워포인트는 장마다 글 칸 · 표 칸 · 묶음 안, 워드는 본문 · 글상자 · 머리글 같은 이야기
         모두, 엑셀은 시트마다 값 칸을 센다 — 엑셀의 수식 칸에 걸리면 안 고친다. 조각끼리 겹치면 받지 않는다. 새 글 안에 든 옛 조각
@@ -39,6 +40,14 @@
         시트의 수식 · 이름이 계속 가리킨다. 그 시트를 원본으로 쓰는 피벗은 원본을 같은 열 · 새 끝 행까지 다시 걸어 새로 고친다. 자동
         필터는 풀고 갈아 끼운 뒤 조건 없이 다시 건다. 새로 고친 피벗이 이웃 칸을 덮거나 오류 칸이 새로 나면 옛 판으로 되돌리고 멈춘다.
         새 파일의 통합 문서 이름이 이 통합 문서에 다른 뜻으로 있으면 손대기 전에 멈춘다(옮긴 수식이 이 통합 문서의 뜻을 셈한다)
+      - rows — 엑셀만 · 홀로 온다. ``after`` 행 뒤에 values 의 행 수만큼 행을 넣고, 넣은 행마다 ``like`` 행을 통째로 본뜬 뒤(서식 · 높이 ·
+        병합 · 입력 규칙 · 수식 — 수식은 새 자리를 가리키게 옮는다) 글 칸을 비우고 values 를 쓴다. 값은 글 · 수 · 참거짓 · null(비움)이고, 글은
+        글로 들며(앱이 수 · 날짜로 바꾸지 않는다) ``=`` 로 시작하면 영어 함수 이름 · A1 꼴의 수식이다. 안 준 열은 비고 본보기의 수식은 남는다.
+        넣은 뒤 새 행을 셈하는 자리(수식 칸 · 피벗 원본)를 잰다 — 새 행에 시험 값을 넣어 값이 바뀐 수식 칸을 센다(다른 시트 · 이름 · 열 통째
+        참조가 다 걸린다). ``count`` 가 out(기본 — 예시 행이 실적 · 목표로 셈해지지 않는다)인데 셈하는 자리가 있으면 넣은 행을 걷고 그 자리를
+        대며 거절한다. in 이면 셈하는 자리를 결과에 싣는다. 시트가 없거나 보호됐거나 자동 필터가 행을 숨겼거나, 본보기 행이 비었거나 여러
+        행 병합에 들거나, 넣을 자리가 병합을 가로지르거나 값의 열이 병합의 첫 열이 아니면 손대기 전에 멈춘다. 넣을 자리 바로 밑에 같은 값의
+        행들이 이미 있으면 「이미 들었다」로 거절한다
       - 다 비면 저장 안 된 고침이 있을 때만 저장한다(문서함의 올리기 미리 보기가 창의 판을 디스크에 세운다)
       - 파일 경로는 부르는 자리 기준의 상대 경로도 받는다
 
@@ -1222,15 +1231,304 @@ function Set-SheetsFromFile($Application, $Document, [string]$File, $Progress) {
     }
 }
 
+# ── 행 더하기 — 본보기 행을 본떠 같은 시트에 행을 넣고 값을 쓴다 ─────────────────────────────────────────────
+# 손(Add-LikeRows)은 시트와 자리를 가리고(Get-RowsPlan) 이미 들었나를 본 뒤(Test-RowsIn), 행을 넣어 본보기 행을 입히고(Copy-LikeRow) 새 행을
+# 셈하는 자리를 잰다(Get-RowsCounters). 셈하지 말라(out)는데 셈하는 자리가 있으면 넣은 행을 걷고 거절한다. 꾸밈 · 병합 · 입력 규칙 ·
+# 수식의 자리 옮김은 앱이 행을 넣고 본뜨는 동작에 그대로 맡긴다 — 평문 파일로 다시 지으면 그것들을 잃는다.
+
+function Get-RowsPlan($Document, $Rows) {
+    <# 행 더하기의 자리 — @{ Sheet; At(넣을 첫 행); N(넣을 행 수); Like(본보기 행); LastCol(자료 끝 열); Columns(열 글자 → 열 번호) }, 못 할
+       까닭이 있으면 그 글자. 시트(있나 · 보호 · 필터로 숨은 행) · 본보기 행(자료 안 · 비었나 · 여러 행 병합) · 넣을 자리(자료 안 · 병합을
+       가로지르나) · 값의 열(앱이 아는 열인가 · 병합의 첫 열인가)을 본다. 문서를 안 건드린다 #>
+    $sheet = $null
+    try { $sheet = $Document.Worksheets.Item($Rows.Sheet) } catch { }
+    if ($null -eq $sheet) { return "시트 「$($Rows.Sheet)」 가 없다 — 있는 시트: $(@($Document.Worksheets | ForEach-Object { [string]$_.Name }) -join ' · ')" }
+    $name = [string]$sheet.Name
+    if ($sheet.ProtectContents) { return "시트 「$name」 가 보호돼 행을 넣을 수 없다 — 사람이 보호를 풀거나 창에서 고친다" }
+    if ($sheet.FilterMode) { return "시트 「$name」 의 자동 필터가 행을 숨겼다 — 숨은 행 사이에서는 넣을 자리가 어긋난다. 사람이 필터를 다 풀어 보인 뒤 다시 부른다" }
+    $last = Get-SheetLastCell $sheet
+    if (-not $last.Row) { return "시트 「$name」 가 비었다 — 본뜰 행이 없다" }
+    $like, $after = [int]$Rows.Like, [int]$Rows.After
+    if ($like -gt $last.Row) { return "본보기 행 $like 이 시트 「$name」 의 자료 끝($($last.Row) 행) 밖이다" }
+    if ($after -gt $last.Row) { return "after $after 이 시트 「$name」 의 자료 끝($($last.Row) 행) 밖이다 — 끝에 붙이려면 $($last.Row) 를 준다" }
+    $likeRange = $sheet.Range($sheet.Cells.Item($like, 1), $sheet.Cells.Item($like, $last.Col))
+    if (-not $sheet.Application.WorksheetFunction.CountA($likeRange)) { return "본보기 행 $like 이 비었다 — 값이나 수식이 든 입력 행을 준다" }
+    $at = $after + 1
+    for ($c = 1; $c -le $last.Col; $c++) {
+        $cell = $sheet.Cells.Item($like, $c)
+        if ($cell.MergeCells -and $cell.MergeArea.Rows.Count -gt 1) {
+            return "본보기 행 $like 이 여러 행 병합($($cell.MergeArea.Address($false, $false)))에 든다 — 한 행짜리 입력 행을 본보기로 준다"
+        }
+        $below = $sheet.Cells.Item($at, $c)
+        if ($below.MergeCells -and $below.MergeArea.Row -lt $at) {
+            return "$after 행과 $at 행이 병합($($below.MergeArea.Address($false, $false)))으로 이어져 그 사이에 넣으면 병합이 늘어난다 — 병합 밖의 자리를 준다"
+        }
+    }
+    $columns = [ordered]@{}
+    foreach ($col in @($Rows.Lines | ForEach-Object { $_.Keys }) | Select-Object -Unique) {
+        $n = 0
+        try { $n = [int]$sheet.Range("${col}1").Column } catch { }
+        if (-not $n) { return "열 「$col」 이 엑셀에 없다" }
+        $cell = $sheet.Cells.Item($like, $n)
+        if ($cell.MergeCells -and [int]$cell.MergeArea.Column -ne $n) {
+            return "$col 열은 본보기 행의 병합($($cell.MergeArea.Address($false, $false))) 안이다 — 병합의 첫 열에 값을 준다"
+        }
+        $columns[$col] = $n
+    }
+    return @{ Sheet = $sheet; At = $at; N = $Rows.Lines.Count; Like = $like; LastCol = $last.Col; Columns = $columns }
+}
+
+function Test-CellHolds($Cell, $Value) {
+    <# 칸이 그 값(rows 의 값 — 글 · 수 · 참거짓 · null · ``=`` 수식)을 들었나 — 이미 들었나를 가린다 #>
+    if ($null -eq $Value -or ($Value -is [string] -and $Value -eq '')) { return $null -eq $Cell.Value2 }
+    # 앱은 수식 글을 고쳐 둔다(함수 이름을 대문자로) — 대소문자를 안 가린다
+    if ($Value -is [string] -and $Value.StartsWith('=')) { return ([string]$Cell.Formula) -eq $Value }
+    $now = $Cell.Value2
+    if ($Value -is [string]) { return $now -is [string] -and $now -ceq $Value }
+    if ($Value -is [bool]) { return $now -is [bool] -and $now -eq $Value }
+    return $now -is [double] -and $now -eq [double]$Value
+}
+
+function Set-CellTo($Cell, $Value) {
+    <# 칸에 rows 의 값을 쓴다 — null · 빈 글은 비우고, ``=`` 로 시작하면 수식, 글은 글로(앞에 「'」 를 붙여 앱이 수 · 날짜로 바꾸지 않게),
+       수 · 참거짓은 그대로. 칸은 병합의 첫 칸이거나 병합 밖이다(Get-RowsPlan 이 가렸다) #>
+    if ($null -eq $Value -or ($Value -is [string] -and $Value -eq '')) { Clear-CellContent $Cell; return }
+    if ($Value -is [string] -and $Value.StartsWith('=')) { $Cell.Formula = $Value; return }
+    if ($Value -is [string]) { $Cell.Value2 = "'" + $Value; return }
+    if ($Value -is [bool]) { $Cell.Value2 = $Value; return }
+    $Cell.Value2 = [double]$Value
+}
+
+function Clear-CellContent($Cell) {
+    <# 칸의 값만 비운다(서식은 남는다). ⚠ 병합의 첫 칸 하나만 비우면 앱이 던진다 — 병합이면 병합 전체를 비운다 #>
+    if ($Cell.MergeCells) { [void]$Cell.MergeArea.ClearContents() } else { [void]$Cell.ClearContents() }
+}
+
+function Test-RowsIn($Plan, $Rows) {
+    <# 넣을 자리(``Plan.At`` 부터)의 행들이 values 를 다 들었나 — 앞 부름(시간 초과로 끊긴 판 따위)이 이미 넣은 자리다. 문서를 안 건드린다 #>
+    $sheet = $Plan.Sheet
+    for ($i = 0; $i -lt $Plan.N; $i++) {
+        $cells = $Rows.Lines[$i]
+        foreach ($col in $cells.Keys) {
+            if (-not (Test-CellHolds $sheet.Cells.Item($Plan.At + $i, $Plan.Columns[$col]) $cells[$col])) { return $false }
+        }
+    }
+    return $true
+}
+
+function Get-InputCells($Sheet, [int]$Row, [int]$LastCol) {
+    <# 한 행의 값을 받는 칸들 — 1 열부터 ``LastCol`` 까지, 수식 칸과 병합의 첫 칸이 아닌 칸은 뺀다 #>
+    for ($c = 1; $c -le $LastCol; $c++) {
+        $cell = $Sheet.Cells.Item($Row, $c)
+        if ($cell.HasFormula) { continue }
+        if ($cell.MergeCells -and [int]$cell.MergeArea.Column -ne $c) { continue }
+        $cell
+    }
+}
+
+function Copy-LikeRow($Sheet, [int]$Like, [int]$Row, [int]$LastCol) {
+    <# ``Like`` 행을 ``Row`` 행에 통째로 본뜨고(서식 · 높이 · 병합 · 입력 규칙 · 수식 — 수식은 새 자리를 가리키게 옮는다) 글 칸을 비운다 #>
+    [void]$Sheet.Rows.Item($Like).Copy($Sheet.Rows.Item($Row))
+    foreach ($cell in @(Get-InputCells $Sheet $Row $LastCol)) { if ($null -ne $cell.Value2) { Clear-CellContent $cell } }
+}
+
+function Get-FormulaValues($Document, [string]$Skip, [int]$Top, [int]$Bottom) {
+    <# 통합 문서의 수식 칸마다 값 — 「시트 이름」 탭 「행」 탭 「열」 → 값의 글. 시트 ``Skip`` 의 ``Top`` ~ ``Bottom`` 행(넣은 행 — 제 수식은
+       셈하는 자리가 아니다)은 뺀다. 읽기 전에 시트마다 두 번 셈한다 — 셈을 손으로 돌리는 문서에서도 다른 시트를 거친 값까지 지금 값이다 #>
+    foreach ($pass in 1, 2) { foreach ($ws in @($Document.Worksheets)) { [void]$ws.Calculate() } }
+    $values = @{}
+    foreach ($ws in @($Document.Worksheets)) {
+        $name = [string]$ws.Name
+        $cells = $null
+        try { $cells = $ws.UsedRange.SpecialCells($XL_CELL_TYPE_FORMULAS) } catch { }
+        if ($null -ne $cells) {
+            foreach ($area in @($cells.Areas)) {
+                Add-GridValues $values $name (Get-CellGrid $area 'Value2') $null ([int]$area.Row) ([int]$area.Column) $Skip $Top $Bottom
+            }
+        } elseif ($ws.ProtectContents) {
+            # ⚠ 보호된 시트에서는 SpecialCells 가 수식 칸이 있어도 던진다 — 쓰인 범위의 수식 글 · 값을 통째로 읽어 수식 칸만 고른다
+            $used = $ws.UsedRange
+            Add-GridValues $values $name (Get-CellGrid $used 'Value2') (Get-CellGrid $used 'Formula') ([int]$used.Row) ([int]$used.Column) $Skip $Top $Bottom
+        }   # 보호 안 된 시트가 던지면 수식 칸이 없다
+    }
+    return $values
+}
+
+function Add-GridValues($Values, [string]$Name, $Grid, $Formulas, [int]$AreaTop, [int]$AreaLeft, [string]$Skip, [int]$Top, [int]$Bottom) {
+    <# 격자(``Grid`` — Get-CellGrid 의 값)의 칸 값을 ``Values`` 에 더한다 — 열쇠는 Get-FormulaValues 의 꼴. ``Formulas``(같은 범위의 수식 글
+       격자)를 주면 수식 칸만, 안 주면 다 더한다. 시트 ``Skip`` 의 ``Top`` ~ ``Bottom`` 행은 뺀다 #>
+    for ($r = 1; $r -le $Grid.GetLength(0); $r++) {
+        $row = $AreaTop + $r - 1
+        if ($Name -eq $Skip -and $row -ge $Top -and $row -le $Bottom) { continue }
+        for ($c = 1; $c -le $Grid.GetLength(1); $c++) {
+            if ($null -ne $Formulas -and -not ([string]$Formulas[$r, $c]).StartsWith('=')) { continue }
+            $Values["$Name`t$row`t$($AreaLeft + $c - 1)"] = [string]$Grid[$r, $c]
+        }
+    }
+}
+
+function Get-SourceRows($Document, [string]$Source) {
+    <# 피벗 원본 글이 가리키는 시트 행 — @{ Sheet; Top; Bottom(열 통째면 0) }, 시트 범위 · 이름 · 표(ListObject)가 아니면 $null #>
+    $range = Get-PivotSourceSheet $Source
+    if ($null -ne $range) { return @{ Sheet = $range.Sheet; Top = $range.Top; Bottom = $range.Bottom } }
+    $target = $null
+    try { $target = $Document.Names.Item($Source).RefersToRange } catch { }
+    if ($null -eq $target) {
+        foreach ($ws in @($Document.Worksheets)) {
+            foreach ($table in @($ws.ListObjects)) { if ([string]$table.Name -eq $Source) { $target = $table.Range } }
+        }
+    }
+    if ($null -eq $target) { return $null }
+    return @{ Sheet = [string]$target.Worksheet.Name; Top = [int]$target.Row; Bottom = [int]$target.Row + [int]$target.Rows.Count - 1 }
+}
+
+function Get-RowsPivots($Document, [string]$Sheet, [int]$Top, [int]$Bottom) {
+    <# 원본이 넣은 행(시트 ``Sheet`` 의 ``Top`` ~ ``Bottom``)을 품는 피벗들 — 「피벗 「이름」(놓인 시트)」 글들. 피벗은 새로 고칠 때에야 값이 바뀌어
+       수식 값 견주기에 안 걸린다 — 원본 범위로 가린다. 원본을 모르는 피벗은 던진다(Get-PivotSourceText) #>
+    foreach ($p in @(Get-AllPivots $Document)) {
+        $text = Get-PivotSourceText $p.Table $p.Sheet
+        if (-not $text) { continue }
+        $rows = Get-SourceRows $Document $text
+        if ($null -eq $rows -or $rows.Sheet -ne $Sheet) { continue }
+        if ($rows.Top -le $Bottom -and ($rows.Bottom -eq 0 -or $rows.Bottom -ge $Top)) { "피벗 「$($p.Table.Name)」($($p.Sheet))" }
+    }
+}
+
+function Get-RowsCounters($Document, $Plan, $Lines) {
+    <# 넣은 행(``Plan`` — Get-RowsPlan, 행은 이미 들었다)을 셈하는 자리 — 수식 칸 주소(「시트!A1」)와 피벗 글들. 값이 바뀐 수식 칸을 두 번
+       센다 — 넣은 행의 값 받는 칸에 시험 값을 넣었을 때(범위에 드나 — SUM · COUNT 류)와 진짜 값(``Lines`` — rows 의 values)을 쓴 뒤(조건 · 최댓값 류 — SUMIF ·
+       MAX). 다른 시트 · 이름 · 열 통째 참조가 다 걸린다. 시험 전에 두 번 떠 서로 다른 칸(NOW · RAND 같은 휘발 함수)은 뺀다. 끝나면 넣은 행에
+       진짜 값이 들어 있다 #>
+    $sheet, $first = $Plan.Sheet, $Plan.At
+    $last = $first + $Plan.N - 1
+    $name = [string]$sheet.Name
+    $before = Get-FormulaValues $Document $name $first $last
+    $base = Get-FormulaValues $Document $name $first $last
+    $probes = @(for ($r = $first; $r -le $last; $r++) { Get-InputCells $sheet $r $Plan.LastCol })
+    foreach ($cell in $probes) { $cell.Value2 = [double]$ROWS_PROBE }
+    try { $probed = Get-FormulaValues $Document $name $first $last }
+    finally { foreach ($cell in $probes) { Clear-CellContent $cell } }
+    Write-RowValues $Plan $Lines
+    $written = Get-FormulaValues $Document $name $first $last
+    $cells = @(foreach ($key in $base.Keys) {
+        if ($before[$key] -cne $base[$key] -or ($probed[$key] -ceq $base[$key] -and $written[$key] -ceq $base[$key])) { continue }
+        $ws, $r, $c = $key -split "`t"
+        @{ Sheet = $ws; Row = [int]$r; Col = [int]$c }
+    })
+    $words = @($cells | Sort-Object { $_.Sheet }, { $_.Row }, { $_.Col } | ForEach-Object {
+        $at = [string]$Document.Worksheets.Item($_.Sheet).Cells.Item($_.Row, $_.Col).Address($false, $false)
+        "$($_.Sheet)!$at"
+    })
+    return @($words) + @(Get-RowsPivots $Document $name $first $last)
+}
+
+function Write-RowValues($Plan, $Lines) {
+    <# 넣은 행마다 values(``Lines``)의 열에 값을 쓴다(Set-CellTo) #>
+    for ($i = 0; $i -lt $Plan.N; $i++) {
+        $cells = $Lines[$i]
+        foreach ($col in $cells.Keys) { Set-CellTo $Plan.Sheet.Cells.Item($Plan.At + $i, $Plan.Columns[$col]) $cells[$col] }
+    }
+}
+
+function Remove-AddedRows($Plan) {
+    <# 넣은 행(``Plan.At`` 부터 ``Plan.N`` 행)을 걷는다 — 걷었으면 참. 행을 넣기 전의 시트로 돌아간다(옮았던 수식 · 범위도 제자리로 온다) #>
+    $sheet = $Plan.Sheet
+    try {
+        [void]$sheet.Range($sheet.Rows.Item($Plan.At), $sheet.Rows.Item($Plan.At + $Plan.N - 1)).EntireRow.Delete()
+        return $true
+    } catch { return $false }
+}
+
+function Get-CountersWord($Counters) {
+    <# 셈하는 자리들을 말 한 토막으로 — 많으면 앞 $ROWS_SHOWN_MAX 개와 수 #>
+    if (-not $Counters.Count) { return '셈하는 자리 없음' }
+    $shown = @($Counters | Select-Object -First $ROWS_SHOWN_MAX) -join ' · '
+    $more = if ($Counters.Count -gt $ROWS_SHOWN_MAX) { " 외 $($Counters.Count - $ROWS_SHOWN_MAX) 곳" } else { '' }
+    return "셈하는 자리 $shown$more"
+}
+
+function Add-LikeRows($Document, $Rows) {
+    <# 행 더하기(``Rows`` — Read-RowsSpec) — @{ Where; Counted(셈하는 자리 글들) } 를 내고, 못 할 까닭이 있으면 @{ Why } (이미 들었으면
+       Already 도). 까닭을 다 가린 뒤에야 행을 넣고, 셈하지 말라는데 셈하는 자리가 있으면 넣은 행을 걷고 Why 를 낸다. 고치다 멈추면 넣은
+       행을 걷어 보고, 걷었나를 말에 실어 던진다. 저장은 안 한다 #>
+    $plan = Get-RowsPlan $Document $Rows
+    if ($plan -is [string]) { return @{ Why = $plan } }
+    $name = [string]$plan.Sheet.Name
+    $where = "시트 「$name」 $($plan.At) 행부터 $($plan.N) 행(본보기 $($plan.Like) 행)"
+    if (Test-RowsIn $plan $Rows) {
+        return @{ Why = "이미 들었다 — $where 자리에 같은 값의 행이 있다. 아무것도 안 고쳤다(같은 행을 한 벌 더 넣으려면 그 행 뒤를 after 로 준다)"
+                  Already = @{ op = 'rows'; where = $where } }
+    }
+    $clean = Test-Clean $Document
+    $sheet = $plan.Sheet
+    try { [void]$sheet.Range($sheet.Rows.Item($plan.At), $sheet.Rows.Item($plan.At + $plan.N - 1)).EntireRow.Insert($XL_SHIFT_DOWN, $XL_FORMAT_FROM_LEFT_OR_ABOVE) }
+    catch { return @{ Why = "엑셀이 시트 「$name」 $($plan.At) 행에 행을 못 넣었다(표 · 피벗 · 배열 수식이 그 자리를 가로지르면 앱이 막는다): $($_.Exception.Message)" } }
+    try {
+        $like = if ($plan.Like -ge $plan.At) { $plan.Like + $plan.N } else { $plan.Like }
+        for ($i = 0; $i -lt $plan.N; $i++) { Copy-LikeRow $sheet $like ($plan.At + $i) $plan.LastCol }
+        $counters = @(Get-RowsCounters $Document $plan $Rows.Lines)
+    } catch {
+        $cause = $_.Exception.Message
+        if (Remove-AddedRows $plan) { throw "$cause — 넣은 행을 걷어 옛 판으로 되돌렸다" }
+        throw "$cause — 넣은 행을 못 걷었다. 창의 시트에 반쯤 쓴 행이 든 채다"
+    }
+    if ($Rows.Counting -eq $ROWS_COUNT_OUT -and $counters.Count) {
+        if (-not (Remove-AddedRows $plan)) { throw "새 행을 셈하는 자리가 있다($(Get-CountersWord $counters)) — 넣은 행을 못 걷었다. 창의 시트에 행이 든 채다" }
+        if ($clean) { $Document.Saved = $true }   # 걷은 판은 넣기 전과 같다 — 사람에게 저장할 고침이 있다고 묻지 않게
+        return @{ Why = "새 행을 셈하는 자리가 있어 넣은 행을 걷었다 — $(Get-CountersWord $counters). 예시 행이 실적 · 목표로 셈해진다. " +
+                        '합계 범위 밖(범위 끝 행의 바로 밑 · 합계 줄 아래)을 after 로 주거나, 셈해도 되면 count 를 in 으로 다시 부른다. 아무것도 안 고쳤다' }
+    }
+    return @{ Where = "$where — $(Get-CountersWord $counters)"; Counted = $counters }
+}
+
 # ── ops — 읽기 · 문서 없이 가리기 ──────────────────────────────────────────────────────────────
 
 function Read-PutBackOps([string]$File) {
-    <# ops JSON 파일 → @{ Replace(@{old; new} 들); Insert(전체 경로들); After; Rebuild; DropPivots; Sheets } — 빈 칸은 빈 모음 · 빈 글자.
-       평문 파일 경로는 부르는 자리 기준의 전체 경로로 푼다(오피스는 제 작업 폴더 기준으로 읽는다) #>
+    <# ops JSON 파일 → @{ Replace(@{old; new} 들); Insert(전체 경로들); After; Rebuild; DropPivots; Sheets; Rows(Read-RowsSpec) } — 빈 칸은
+       빈 모음 · 빈 글자 · $null. 평문 파일 경로는 부르는 자리 기준의 전체 경로로 푼다(오피스는 제 작업 폴더 기준으로 읽는다) #>
     $spec = Get-Content -Raw -Encoding UTF8 -LiteralPath $File | ConvertFrom-Json
     $full = { param($p) if ($p) { [IO.Path]::GetFullPath([string]$p) } else { '' } }
     return @{ Replace = @($spec.replace | Where-Object { $null -ne $_ }); Insert = @($spec.insert | Where-Object { $_ } | ForEach-Object { & $full $_ })
-              After = $spec.after; Rebuild = (& $full $spec.rebuild); DropPivots = [bool]$spec.drop_pivots; Sheets = (& $full $spec.sheets) }
+              After = $spec.after; Rebuild = (& $full $spec.rebuild); DropPivots = [bool]$spec.drop_pivots; Sheets = (& $full $spec.sheets)
+              Rows = (Read-RowsSpec $spec.rows) }
+}
+
+function Read-RowsSpec($Rows) {
+    <# ops 의 rows 칸 → @{ Sheet; Like; After; Lines(행마다 열 글자(대문자) → 값의 차례 있는 사전 — 사전이 아닌 행은 $false); Counting } —
+       칸이 없으면 $null. 꼴은 Get-RowsRefusal 이 가린다 #>
+    if ($null -eq $Rows) { return $null }
+    $values = @(foreach ($row in @($Rows.values)) {
+        if ($row -isnot [System.Management.Automation.PSCustomObject]) { $false; continue }
+        $cells = [ordered]@{}
+        foreach ($p in $row.PSObject.Properties) { $cells[$p.Name.ToUpperInvariant()] = $p.Value }
+        $cells
+    })
+    $count = if ($null -eq $Rows.count) { $ROWS_COUNT_OUT } else { [string]$Rows.count }
+    return @{ Sheet = [string]$Rows.sheet; Like = $Rows.like; After = $Rows.after; Lines = $values; Counting = $count }
+}
+
+function Get-RowsRefusal($Rows) {
+    <# 행 더하기(``Rows`` — Read-RowsSpec)를 문서 없이 가린 못 할 까닭(글자) — 없으면 $null. 시트 이름 · 행 번호 · 값의 꼴 · count 를 본다 #>
+    if (-not $Rows.Sheet) { return 'rows 의 sheet(넣을 시트 이름)가 비었다' }
+    foreach ($key in 'Like', 'After') {
+        $n = $Rows[$key]
+        if (-not ($n -is [int] -or $n -is [long]) -or $n -lt 1) { return "rows 의 $($key.ToLowerInvariant()) 는 1 부터의 행 번호다" }
+    }
+    if (-not $Rows.Lines.Count) { return 'rows 의 values 에 넣을 행을 하나는 준다' }
+    foreach ($cells in $Rows.Lines) {
+        if ($cells -isnot [System.Collections.IDictionary]) { return 'rows 의 values 는 행마다 {열 글자: 값} 이다' }
+        $given = @($cells.Values | Where-Object { $null -ne $_ -and [string]$_ -ne '' })
+        if (-not $given.Count) { return 'rows 의 values 에 값이 하나도 없는 행이 있다 — 행마다 값을 하나는 준다' }
+        foreach ($col in $cells.Keys) {
+            if ($col -cnotmatch $ROWS_COLUMN) { return "rows 의 values 열쇠 「$col」 는 열 글자(A · B · AA)가 아니다" }
+            $v = $cells[$col]
+            if ($null -ne $v -and -not ($v -is [string] -or $v -is [bool] -or $v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal])) {
+                return "rows 의 values 의 $col 열 값은 글 · 수 · 참거짓 · null 이다"
+            }
+        }
+    }
+    if ($ROWS_COUNT_IN, $ROWS_COUNT_OUT -notcontains $Rows.Counting) { return "rows 의 count 는 $ROWS_COUNT_OUT(셈하지 않는다 — 기본) · $ROWS_COUNT_IN 이다" }
+    return $null
 }
 
 function Get-OpsRefusal($Ops, [string]$Kind) {
@@ -1252,6 +1550,14 @@ function Get-OpsRefusal($Ops, [string]$Kind) {
         return "$swap 은 홀로 준다 — 그 파일이 갈아 끼울 내용 전체다. 고칠 것은 그 파일을 지을 때 다 넣는다"
     }
     if ($Ops.DropPivots -and -not $Ops.Rebuild) { return 'drop_pivots 는 rebuild 와 함께만 준다 — 통째로 갈아 끼우며 피벗을 버려도 된다는 답이다' }
+    if ($null -ne $Ops.Rows) {
+        # 행 더하기는 셈하는 자리를 넣은 행만 두고 잰다 — 다른 고침이 함께 들면 그 고침의 값 바뀜이 새 행의 셈으로 읽힌다
+        if ($Ops.Replace.Count -or $Ops.Insert.Count -or $null -ne $Ops.After -or $Ops.Rebuild -or $Ops.Sheets) {
+            return 'rows 는 홀로 준다 — 다른 고침은 따로 부른다'
+        }
+        $why = Get-RowsRefusal $Ops.Rows
+        if ($why) { return $why }
+    }
     $olds = @($Ops.Replace | ForEach-Object { ([string]$_.old).Trim() })
     $news = @($Ops.Replace | ForEach-Object { [string]$_.new })
     for ($i = 0; $i -lt $olds.Count; $i++) {
@@ -1364,7 +1670,7 @@ function Close-PutBackTarget($Target) {
 
 function Invoke-PutBack($Application, $Document, $Ops, $Applied, $Already, $Progress) {
     <# 고른 문서에 ops 를 입힌다 — 고친 것마다 ``Applied``(목록)에 더하고, 못 할 까닭(문서를 연 뒤에야 아는 것 — 이미 든 조각 · 넣을 파일(그것은
-       ``Already``(목록)에도 더한다) · 피벗 · 조각 수 · 수식 칸 · 넣을 자리 · 통합 문서 이름의 다른 뜻 · 시트 계획)이 있으면 아무것도 안 고치고 그 글자를 낸다(없으면 빈 글자). 고치다 멈추면 던진다 — 갈아 끼우기는
+       ``Already``(목록)에도 더한다) · 피벗 · 조각 수 · 수식 칸 · 넣을 자리 · 통합 문서 이름의 다른 뜻 · 시트 계획 · 행 더하기의 자리와 셈하는 자리)이 있으면 아무것도 안 고치고 그 글자를 낸다(없으면 빈 글자). 고치다 멈추면 던진다 — 갈아 끼우기는
        ``Progress`` 에 어디까지 갔나와 창의 상태를 남긴다. 저장은 안 한다 #>
     if ($Ops.Rebuild) {
         if ($App -eq 'Excel' -and -not $Ops.DropPivots) { $why = Get-PivotRefusal $Document; if ($why) { return $why } }
@@ -1376,6 +1682,13 @@ function Invoke-PutBack($Application, $Document, $Ops, $Applied, $Already, $Prog
         $done = Set-SheetsFromFile $Application $Document $Ops.Sheets $Progress
         if ($done.Why) { return $done.Why }
         [void]$Applied.Add(@{ op = 'sheets'; where = $done.Where; file = $Ops.Sheets })
+        return ''
+    }
+    if ($null -ne $Ops.Rows) {
+        $done = Add-LikeRows $Document $Ops.Rows
+        if ($done.Already) { [void]$Already.Add($done.Already) }
+        if ($done.Why) { return $done.Why }
+        [void]$Applied.Add(@{ op = 'rows'; where = $done.Where; counted = @($done.Counted) })
         return ''
     }
     # 못 고칠 까닭을 다 가린다 — 하나라도 걸리면 아무것도 안 건드린다
@@ -1444,8 +1757,8 @@ $progress = @{ reached = ''; window = $WINDOW_UNTOUCHED }
 $code, $why, $saved = $EXIT_DONE, '', $false
 try {
     $alerts = $null
-    if ($App -eq 'Excel' -and ($spec.Insert.Count -or $spec.Rebuild -or $spec.Sheets)) {
-        # 파일을 들이는 바꿀 것만 — 링크 · 호환 · 이름 부딪침 · 시트 걷기의 물음 창이 이 손을 묶지 않게 하고 저장 앞에서 되돌린다. 문서함
+    if ($App -eq 'Excel' -and ($spec.Insert.Count -or $spec.Rebuild -or $spec.Sheets -or $null -ne $spec.Rows)) {
+        # 파일을 들이는 바꿀 것과 행 더하기만 — 링크 · 호환 · 이름 부딪침 · 시트 걷기 · 행 넣기의 물음 창이 이 손을 묶지 않게 하고 저장 앞에서 되돌린다. 문서함
         # 판의 엑셀은 사람의 것이라 끈 채 끊기면(부르는 쪽의 시한) 그 값이 남는다 — 조각 바꾸기는 물음이 안 떠 끄지 않는다
         $alerts = $target.Application.DisplayAlerts
         $target.Application.DisplayAlerts = $false

@@ -76,5 +76,6 @@ python -X utf8 -I "$M" --help                                                   
 
 ## 답을 읽는 법
 
+- **「그 회의 채팅 봐 줘」** — 예약으로 선 회의방은 「[회의실 예약] 제목」 이름이다. 스킬 company-teams 의 `rooms --topic` 으로 찾는다
 - **「Teams 링크 알려 줘」** — `mine` 의 그 줄의 `teams`(`link` · `meeting_id` · `passcode`)를 그대로 전한다. 줄에 `teams` 가 없으면
   링크가 안 붙은 회의다. `day` 의 남의 줄은 `teams` 가 참일 뿐 링크를 안 낸다 — 부름받은 회의면 `mine` 에 있다

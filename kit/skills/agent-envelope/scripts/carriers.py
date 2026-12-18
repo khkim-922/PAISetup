@@ -6,7 +6,7 @@
   서버의 모델 목록(떠 있나 · 무엇을 띄웠나).
 내는 것 — 도구마다 한 줄: deep 모델 · errand 모델 · 그 도구의 러너 스킬이 깔린 자리, 러너를 여는 법(`RUNNER_RULE`), 그리고 도구마다
   셸과 울타리 · 그 도구가 먼저 받는 일(고르기에 드는 차이 — FENCE)과 리뷰를 부르는 법(이 PC · 이 자리에서 되는 것만 —
-  `review_lines`). 도구의 명령(`CLIS`)이 PATH 에 없으면 그 러너 칸에 그렇다고 단다. 표 밑에 copilot 한 줄이 더 선다 — 표의 모델이
+  `review_lines`). 도구의 명령(`CLIS`)을 이 PC 에서 못 띄우면(`present` — copilot 은 대답까지 해야 한다) 그 러너 칸에 그렇다고 단다. 표 밑에 copilot 한 줄이 더 선다 — 표의 모델이
   아니라 제 내장 에이전트 종류(`COPILOT_AGENTS`)로 무게를 진다. 칸이 `-` 면 그 도구는
   이 자리에서 그 무게를 못 진다(표에 줄이 없다). 「도구 기본」은 표가 `-` 로 두어 도구 제 설정의 모델로 뜨는 칸이다.
   자리를 모르면 두 자리에 다 있는 칸만 남기고 그렇다고 말한다 — 모를 때 넓게 남기면 그 자리에서 무게를 못 지는 칸을 고르게 된다.
@@ -18,6 +18,7 @@
 남은 줄이 다른 무게의 모델을 그 자리에 대어, 설치기는 안 심은 값을 여기서는 있는 것처럼 보인다.
 """
 import argparse
+import functools
 import os
 import shutil
 import subprocess
@@ -42,6 +43,10 @@ CLIS = {'claude': ('claude',), 'codex': ('codex', 'copilot'), 'agy': ('agy',), '
 # Copilot 은 표의 모델이 아니라 제 내장 에이전트로 무게를 진다 — `task` 도구의 `agent_type` 이 고르고, 그 에이전트의 모델은 Copilot 이 정한다.
 #   부를 때 모델을 주는 인자는 공식 문서에 이름이 없어 안 쓴다
 COPILOT = 'copilot'
+# 찾기만으로 「있다」가 안 서는 명령 — VS Code 가 PATH 에 싣는 copilot 은 진짜 Copilot CLI 를 찾아 넘기는 발판이라, 진짜가 없으면 띄워도
+#   「못 찾았다」로 끝난다. 이 명령은 `--version` 에 종료 0 으로 대답해야 있다고 본다
+ANSWER_NEEDED = (COPILOT,)
+ANSWER_TIMEOUT_S = 30   # 그 대답을 기다리는 시한 — npm 판은 node 를 띄워 첫 판이 느리다
 COPILOT_AGENTS = {'deep': 'general-purpose', 'errand': 'explore(읽기) · task(명령으로 재기)'}
 # 고르기에 드는 차이 둘 — 셸(제 주장을 재 볼 손)과 울타리(상태 변화를 막는 것). 띄우는 법 · 플래그 · 한도는 러너 스킬이 든다
 FENCE = {'claude': '같은 앱의 서브에이전트: 셸 ○ · 격리 워크트리 · 세션의 한도를 같이 쓴다 · 세션의 도구와 승인을 물려받는 것은 같은 앱의 서브에이전트뿐이라(Copilot 이면 copilot 줄) '
@@ -217,11 +222,24 @@ def local_text(served):
             + (' · 맡길 일에 맞는 쓰는 때의 판이 없으면 로컬에 안 준다' if picks else ''))
 
 
+@functools.cache
+def present(name):
+    """그 명령을 이 PC 에서 띄울 수 있나 — PATH 에 있고, `ANSWER_NEEDED` 의 것이면 `--version` 에 종료 0 으로 대답까지 한다."""
+    found = shutil.which(name)
+    if not found or name not in ANSWER_NEEDED:
+        return bool(found)
+    try:
+        return subprocess.run([found, '--version'], stdin=subprocess.DEVNULL, capture_output=True,
+                              timeout=ANSWER_TIMEOUT_S).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def absent_text(tool):
-    """그 도구의 명령(`CLIS`)이 PATH 에 하나도 없으면 그렇다는 말 — 러너가 깔려 있어도 띄울 것이 없다. 첫 명령만 없고 뒤의 것으로 띄우면
+    """그 도구의 명령(`CLIS`)을 하나도 못 띄우면(`present`) 그렇다는 말 — 러너가 깔려 있어도 띄울 것이 없다. 첫 명령만 없고 뒤의 것으로 띄우면
     그렇다는 말(Codex 러너가 Copilot 으로만 뜬다 — Copilot 세션이 부르면 러너가 저를 되부르는 길이라 스스로 자른다), 다 있으면 빈 말."""
     names = CLIS.get(tool, ())
-    found = [n for n in names if shutil.which(n)]
+    found = [n for n in names if present(n)]
     if not names or names[0] in found:
         return ''
     if found:
