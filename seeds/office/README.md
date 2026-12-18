@@ -21,7 +21,7 @@
 | `office-open.ps1` | 열기 — 새로 연 문서인가를 든 세션 · 읽기 전용 열기(워드는 암호 걸린 문서가 암호 창 대신 곧 지게) · 여는 실패의 갈래 · 워드의 PDF 변환 안내창 값을 물어서 없으면 던지기(`Assert-WordPdfQuiet`)와 없을 때만 심기(`Initialize-WordPdfQuiet`) — 어느 쪽을 쓸지는 받는 쪽이 고른다 |
 | `office-end.ps1` | 끝내기 — 사람의 문서 세기 · 이 판이 띄운 앱만 끄기 · 남은 제 프로세스 끝내기 · 살려 두는 앱의 값 되돌리기 |
 | `office-tidy.ps1` | 끝 정리 — 이 판이 연 파일의 복구 항목 · 잠금 파일 걷기와 판의 끝 엮기(`Close-OfficeRun`) |
-| `office-clipboard.ps1` | 클립보드 한 판(`Invoke-ClipboardPass` — 비우기 → 복사 → 받기 → 비우기)과 받는 손(등록 형식의 바이트 `Wait-ClipboardBytes` · 비트맵의 PNG `Wait-ClipboardPng`). Win32 로 직접 열어 STA 를 안 타고 벡터 그림(EMF)도 꺼낸다 — C# 형은 처음 부를 때 짓는다 |
+| `office-clipboard.ps1` | 클립보드 한 판(`Invoke-ClipboardPass` — 비우기 → 복사 → 받기 → 비우기)과 받는 손(등록 형식의 바이트 `Wait-ClipboardBytes` · 비트맵의 PNG `Wait-ClipboardPng` · 벡터 그림의 바이트 `Wait-ClipboardEmf`). Win32 로 직접 열어 STA 를 안 타고 벡터 그림(EMF)도 꺼낸다 — C# 형은 처음 부를 때 짓는다 |
 | `office-ppt-table.ps1` | 덱 표 칸(`Get-PptTableCells`) — 행마다 칸 글, 합친 칸의 덮인 자리는 빈 글, 읽다 지면 진 자리(행 · 열 · 까닭)를 낸다. 다 빈 행도 그대로 낸다 — 거르기는 줄을 짓는 쪽이 같은 규칙으로 한다 |
 | `xl_xmlss.py` | 엑셀 `Value(11)` 풀기(`read_sheet_xml`) — XML 스프레드시트 덩이 → 칸마다 서식 코드(부모 스타일 `ss:Parent` 에서 물려받은 것 포함) · 오류 글자 · 병합 · 배열 수식 자리 · 숨긴 행과 열. 내장 서식의 이름 · `[ENG]` 머리 · 한국어 요일의 `ddd` 를 코드로 되돌린다(`format_code`). 곁의 `xl_shown.py` 를 싣고, 낸 코드가 openpyxl 칸에 걸리기 전에 그 덧칠을 부른다 |
 | `xl_shown.py` | 엑셀 서식 엔진 — 칸의 값 + 서식 코드 → 엑셀 화면의 글자(`shown`), openpyxl 의 내장 서식 표 · 코드를 번호로 접는 표 · 날짜 판정 덧칠(`teach_openpyxl` — 통합 문서를 열거나 칸에 서식을 걸기 전에 부른다. 접기는 덧칠 뒤에도 같은 코드로 읽히는 번호로만 한다 — 맨 번호만 든 칸은 한국어 내장 코드로, 코드가 든 칸은 제 코드로 읽힌다) |

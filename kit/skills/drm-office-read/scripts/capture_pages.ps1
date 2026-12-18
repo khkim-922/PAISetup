@@ -49,13 +49,13 @@ $ErrorActionPreference = 'Stop'
 # 화면 줄은 UTF-8 이다 — 안 걸면 콘솔의 코드 페이지(한국어 윈도우는 949)로 나가, 그것을 UTF-8 로 읽는 셸(Git Bash)에서 그림 경로가 깨진다
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'office-session.ps1')
-. (Join-Path $PSScriptRoot 'office-read.ps1')      # 띄우기 · 끝내기 · 남긴 자리와 지문 · 그림 줄이기
+# 띄우기 · 끝내기 · 남긴 자리와 지문 · 그림 줄이기 · PDF 의 Acrobat 쪽 받기 — 읽는 조각(싣개 office-read.ps1)은 안 싣는다
+foreach ($piece in @('office-values.ps1', 'office-base.ps1', 'office-keep.ps1', 'acrobat-pages.ps1')) { . (Join-Path $PSScriptRoot $piece) }
 # 낸 경고를 모아 둔다 — 남긴 그림으로 답할 때 그 판의 경고를 다시 내야 빠진 것이 보인다(Save-ShotRecord 가 받는다).
 # 같은 이름의 함수가 cmdlet 보다 먼저 잡혀, 이 스크립트와 실은 부품의 경고가 다 여기를 지난다
 $Warned = New-Object System.Collections.Generic.List[string]
 function Write-Warning([string]$Message) { $Warned.Add($Message); Microsoft.PowerShell.Utility\Write-Warning $Message }
 Add-Type -AssemblyName System.Drawing
-Initialize-ClipboardType  # 클립보드 형은 바탕(office-base.ps1)이 싣는 씨앗 사본(office-clipboard.ps1)이 든다
 
 $PICTURE_KINDS = @('Chart', 'Picture')   # 엑셀에서 「그림만」이 뜨는 갈래
 # 엑셀 뜰 것의 갈래 → 딱지의 낱말
@@ -70,6 +70,11 @@ $WD_PRINT_VIEW = 3              # View.Type — 인쇄 모양(wdPrintView). 쪽 
 $MSO_CHART = 3
 $MSO_LINKED_PICTURE = 11
 $MSO_PICTURE = 13
+$PNG_HEAD = [byte[]](0x89, 0x50, 0x4E, 0x47)   # PNG 파일의 머리 바이트 — 쓴 그림이 PNG 인가를 본다
+# 복사한 그림(EMF)이 클립보드에 오르기를 기다리는 한도와 틈(ms) — 앱은 복사한 것을 늦게 올리기도 한다. 한도까지 안 오르면 그 그림은
+# 「클립보드가 비었다」로 건너뛴다(DRM 이 복사를 막는 PC 는 그림마다 이만큼 기다린다)
+$CLIP_WAIT_MS = 2000
+$CLIP_POLL_MS = 100
 # 남긴 그림의 기록 한 장 — 첫 줄이 요약, 그 뒤가 그림 이름(탭 뒤에 딱지)과 이 머리로 시작하는 그 판의 경고다
 $SHOT_WARNING = '!'
 # 그림 · 기록의 이름 — 번호와 폭 꼬리(남기는 판에서만 「.w<폭>[.e<긴 변>]」)
@@ -96,6 +101,7 @@ $SUMMARY_PAGES_TABLES = '페이지 {0}장 · 표 {1}장'
 $SUMMARY_PAGES = '페이지 {0}장'
 $EXCEL_EMPTY = '통합문서에 그림으로 뜰 시트 · 차트 · 그림 · 도형이 없습니다.'
 $EXCEL_HIDDEN = '그림 {0} ({1}) 은 숨겨져 있어 건너뜁니다 — 숨긴 것은 그림으로 복사되지 않는다.'
+$EXCEL_SHEET_STATE_UNREAD = '시트 {0} 의 보이기 값을 엑셀이 안 줬다(숨었는지 모른다) — 보이는 것으로 보고 떠 본다'
 $EXCEL_COPY_FAILED = '그림 {0} ({1}) 을 복사하지 못해 건너뜁니다: {2}'
 $EXCEL_CLIPBOARD_EMPTY = '그림 {0} ({1}) — 복사는 됐는데 클립보드에 그림이 없어 건너뜁니다.'
 $EXCEL_ALL_EMPTY = '보이는 그림 {0}장이 다 복사는 됐는데 클립보드가 비었습니다 — 보호 문서의 복사를 DRM 이 막는 PC 로 보인다.'
@@ -110,13 +116,6 @@ $WORD_TABLE_FAILED = '표 {0} 를 그림으로 못 떠 건너뜁니다: {1}'
 $SHEET_TOO_BIG = '시트 {0} 은 사용 영역이 {1}행 × {2}열이라 그림으로 안 뜬다 — 글자는 read-drm.ps1 이 읽는다.'
 
 # ── 그림 하나 받기 · 쓰기 ──────────────────────────────────────────────
-
-function Release-Com($Object) {
-    # COM 개체를 놓는다 — 못 놓으면 그대로 둔다
-    if ($null -ne $Object) {
-        try { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($Object) } catch { }
-    }
-}
 
 function ConvertTo-PageNumbers([string]$Value, [int]$Count, [string]$Unit = '쪽') {
     # 뜰 번호를 고름에서 푼다 — 비면 전부. 범위 밖 번호가 하나라도 있으면 그 번호를 대며 던진다(읽는 부품의 Assert-PickInRange — 장 찍기 ·
@@ -154,11 +153,9 @@ function ConvertFrom-MetafileBits([byte[]]$Bits, [int]$TargetWidth) {
 }
 
 function Test-Png([string]$LiteralPath) {
-    # 파일 머리가 PNG 인가
-    $Head = New-Object byte[] 8
-    $Stream = [IO.File]::OpenRead($LiteralPath)
-    try { [void]$Stream.Read($Head, 0, 8) } finally { $Stream.Dispose() }
-    return ($Head[0] -eq 0x89 -and $Head[1] -eq 0x50 -and $Head[2] -eq 0x4E -and $Head[3] -eq 0x47)
+    <# 파일 머리가 PNG 의 머리($PNG_HEAD)인가. 조회(파일) #>
+    # ⚠ 머리 바이트는 열째 온다(Read-HeadBytes 가 감싸 낸다) — @() 로 싸면 열 하나를 든 열이 되어 글자가 「System.Byte[]」 다
+    return (((Read-HeadBytes -LiteralPath $LiteralPath -Count $PNG_HEAD.Count) -join ',') -eq ($PNG_HEAD -join ','))
 }
 
 # 뜬 비트맵을 PNG 로 쓰고 그 경로를 낸다. 받은 비트맵은 여기서 놓는다. 줄이기는 여기서 안 한다 — 줄이는 손은 프로세스를 띄우므로
@@ -190,6 +187,7 @@ function Get-ExcelVisuals($Book) {
     foreach ($Chart in $Book.Charts) { $ChartSheets[$Chart.Name] = $true }
     foreach ($Sheet in $Book.Sheets) {
         $SheetHidden = Test-ExcelSheetHidden $Sheet
+        if ($null -eq $SheetHidden) { Write-Warning ($EXCEL_SHEET_STATE_UNREAD -f $Sheet.Name); $SheetHidden = $false }   # 숨었으면 뜨기가 비어 그 경고가 선다
         if ($ChartSheets.ContainsKey($Sheet.Name)) {
             [pscustomobject]@{ Source = $Sheet; Label = "$($Sheet.Name) · 시트째 차트"; Kind = 'Chart'; Hidden = $SheetHidden }
             continue
@@ -231,19 +229,25 @@ function Test-ExcelVisualWanted {
     return (-not $Pictures -or $PICTURE_KINDS -contains $Item.Kind)
 }
 
+function Get-CopiedPicture([scriptblock]$Copy) {
+    <# 클립보드 한 판(씨앗 Invoke-ClipboardPass — 비우기 → -Copy → 벡터 그림이 오르기를 기다려 받기 → 비우기)의 EMF 바이트 — 안 오르면
+       $null. 못 비우거나 복사가 지면 던진다. 끝에 비워 보호 문서의 그림을 클립보드에 안 남긴다. 클립보드 #>
+    Invoke-ClipboardPass -Copy $Copy -Take { Wait-ClipboardEmf -TimeoutMs $CLIP_WAIT_MS -PollMs $CLIP_POLL_MS }
+}
+
 function Save-ExcelVisual {
     <# 엑셀의 뜰 것 하나를 클립보드로 복사시켜 메타파일을 폭 $TargetWidth 의 PNG 로 쓴다. 클립보드 · 파일.
-       내는 것: @{ State = Saved | Failed | Empty; Path } — 못 복사했으면(양식 컨트롤처럼 그림으로 못 내는 것) Failed, 복사는 됐는데
-       클립보드가 비면 Empty 이고 둘 다 경고한다. 한 장이 비었다고 DRM 으로 단정하지 않는다 — 보이는 것이 다 비었을 때만 그렇게 말한다 #>
+       내는 것: @{ State = Saved | Failed | Empty; Path } — 못 복사했으면(양식 컨트롤처럼 그림으로 못 내는 것 · 클립보드를 남이 쥐어 못
+       비웠다) Failed, 복사는 됐는데 클립보드에 안 오르면 Empty 이고 둘 다 경고한다. 한 장이 비었다고 DRM 으로 단정하지 않는다 — 보이는
+       것이 다 비었을 때만 그렇게 말한다 #>
     param($Item, [int]$Number, [string]$Target, [int]$TargetWidth)
-    [void][DrmClipboard]::Clear()
     try {
-        [void]$Item.Source.CopyPicture($XL_SCREEN, $XL_PICTURE)   # Range 는 값을 돌려준다 — 출력에 섞이면 그림으로 세어진다
+        # Range 는 값을 돌려준다 — 한 판이 복사의 답을 버린다
+        $Bits = Get-CopiedPicture -Copy { $Item.Source.CopyPicture($XL_SCREEN, $XL_PICTURE) }
     } catch {
         Write-Warning ($EXCEL_COPY_FAILED -f $Number, $Item.Label, $_.Exception.Message)
         return @{ State = 'Failed' }
     }
-    $Bits = [DrmClipboard]::EnhMetaFileBits()
     if ($null -eq $Bits) {
         Write-Warning ($EXCEL_CLIPBOARD_EMPTY -f $Number, $Item.Label)
         return @{ State = 'Empty' }
@@ -289,10 +293,8 @@ function Save-ExcelVisuals {
             elseif ($Got.State -eq 'Empty') { $Empty += $Item.Label }
         }
     } finally {
-        # 보호 문서의 그림을 클립보드에 남기지 않는다
-        try { [void][DrmClipboard]::Clear() } catch { }
         Close-OwnedDocument $BookSession
-        Close-OfficeApps -AppByName @{ Excel = $Excel } -SpawnedPids $SpawnedPids -Job $Job
+        Close-OfficeRun -AppByName @{ Excel = $Excel } -SpawnedPids $SpawnedPids -Job $Job -Paths @($File.FullName)
     }
     Assert-ExcelShotsMade -Made $Made.Count -Empty $Empty.Count -Unread $Unread -Pictures $Pictures
     return $Made
@@ -336,44 +338,43 @@ function Save-WordPages {
     }
 }
 
+function Test-TableOnPages {
+    <# 워드 표가 고른 쪽(-Selected) 가운데 하나에서 시작하나 — 표 첫 자리의 쪽 번호로 본다. 조회(워드 문서) #>
+    param($Table, [int[]]$Selected)
+    $Start = $Table.Range.Duplicate
+    $Start.Collapse($WD_COLLAPSE_START)
+    return ($Selected -contains [int]$Start.Information($WD_PAGE_NUMBER))
+}
+
 function Save-WordTables {
-    <# 표마다 클립보드로 받아 PNG 로 쓰고 그 경로를 낸다 — 쪽을 골랐으면 그 쪽에서 시작하는 표만. 표는 EnhMetaFileBits 가 없어 클립보드로
-       받는다(쪽 그림보다 크게 본다 · 상류에서 빌렸다 · references/SOURCES.md). 한 표가 지면 경고하고 넘어간다. 클립보드를 쓰면 -Clip 에
-       적는다. 워드 문서 · 클립보드 #>
-    param($Doc, [int[]]$Selected, [string]$Pages, [string]$Out, [string]$Tag, [int]$TargetWidth, $Clip)
+    <# 표마다 클립보드로 받아 PNG 로 쓰고 그 경로를 낸다 — 쪽을 골랐으면(-Pages) 그 쪽에서 시작하는 표만. 표는 EnhMetaFileBits 가 없어
+       클립보드로 받는다(쪽 그림보다 크게 본다 · 상류에서 빌렸다 · references/SOURCES.md). 한 표가 지면 경고하고 넘어간다. 워드 문서 · 클립보드 #>
+    param($Doc, [int[]]$Selected, [string]$Pages, [string]$Out, [string]$Tag, [int]$TargetWidth)
     $TableCount = [int]$Doc.Tables.Count
     for ($Index = 1; $Index -le $TableCount; $Index++) {
         $Table = $Doc.Tables.Item($Index)
         try {
-            if ($Pages) {
-                $Start = $Table.Range.Duplicate
-                $Start.Collapse($WD_COLLAPSE_START)
-                if ($Selected -notcontains [int]$Start.Information($WD_PAGE_NUMBER)) { continue }
-            }
-            $Clip.Used = $true
-            [void][DrmClipboard]::Clear()
-            [void]$Table.Range.CopyAsPicture()
-            $Bits = [DrmClipboard]::EnhMetaFileBits()
+            if ($Pages -and -not (Test-TableOnPages -Table $Table -Selected $Selected)) { continue }
+            $Bits = Get-CopiedPicture -Copy { $Table.Range.CopyAsPicture() }
             if ($null -eq $Bits) { Write-Warning ($WORD_TABLE_EMPTY -f $Index); continue }
             $Bitmap = ConvertFrom-MetafileBits $Bits $TargetWidth
             Save-Shot $Bitmap (Join-Path $Out ($WORD_TABLE_NAME -f $Index, $Tag))
         } catch {
             Write-Warning ($WORD_TABLE_FAILED -f $Index, $_.Exception.Message)
         } finally {
-            Release-Com $Table
+            Release-ComObject $Table
         }
     }
 }
 
 function Close-WordShots {
-    <# 워드 그림 뜨기의 끝 정리를 엮는다 — 클립보드를 썼으면 비우고(보호 문서의 그림을 클립보드에 남기지 않는다) · 창틀과 창을 놓고 · 이
-       판이 연 문서를 닫고 · 앱을 끝낸다 #>
-    param($Clip, $Pane, $Window, $DocSession, $Word, [hashtable]$SpawnedPids, [IntPtr]$Job)
-    if ($Clip.Used) { try { [void][DrmClipboard]::Clear() } catch { } }
-    Release-Com $Pane
-    Release-Com $Window
+    <# 워드 그림 뜨기의 끝 정리를 엮는다 — 창틀과 창을 놓고 · 이 판이 연 문서를 닫고 · 판의 끝 정리(씨앗 Close-OfficeRun — 앱 끝내기 ·
+       그 파일의 복구 항목 · 잠금 파일) #>
+    param($Pane, $Window, $DocSession, $Word, [hashtable]$SpawnedPids, [IntPtr]$Job, [string]$LiteralPath)
+    Release-ComObject $Pane
+    Release-ComObject $Window
     Close-OwnedDocument $DocSession
-    Close-OfficeApps -AppByName @{ Word = $Word } -SpawnedPids $SpawnedPids -Job $Job
+    Close-OfficeRun -AppByName @{ Word = $Word } -SpawnedPids $SpawnedPids -Job $Job -Paths @($LiteralPath)
 }
 
 function Save-WordShots {
@@ -384,7 +385,6 @@ function Save-WordShots {
     $DocSession = $null
     $Window = $null
     $Pane = $null
-    $Clip = [pscustomobject]@{ Used = $false }
     $Made = @()
     $Tables = @()
     try {
@@ -396,25 +396,25 @@ function Save-WordShots {
         $Pane = Get-WordPane $Window
         $Selected = @(ConvertTo-PageNumbers $Pages (Get-WordShotPageCount -Pane $Pane))
         $Made = @(Save-WordPages -Pane $Pane -Selected $Selected -Out $Out -Tag $Tag -TargetWidth $TargetWidth)
-        $Tables = @(Save-WordTables -Doc $Doc -Selected $Selected -Pages $Pages -Out $Out -Tag $Tag -TargetWidth $TargetWidth -Clip $Clip)
+        $Tables = @(Save-WordTables -Doc $Doc -Selected $Selected -Pages $Pages -Out $Out -Tag $Tag -TargetWidth $TargetWidth)
     } finally {
-        Close-WordShots -Clip $Clip -Pane $Pane -Window $Window -DocSession $DocSession -Word $Word -SpawnedPids $SpawnedPids -Job $Job
+        Close-WordShots -Pane $Pane -Window $Window -DocSession $DocSession -Word $Word -SpawnedPids $SpawnedPids -Job $Job -LiteralPath $File.FullName
     }
     return @{ Pages = $Made; Tables = $Tables }
 }
 
 function Save-PdfShots {
-    <# PDF 의 쪽 그림을 뜨는 걸음을 엮는다 — 준비(판독 엔진은 안 세운다) → Acrobat 창에서 고른 쪽(비면 다) 받기(Save-AcrobatPages) → 끝 정리
+    <# PDF 의 쪽 그림을 뜨는 걸음을 엮는다 — 준비 → Acrobat 창에서 고른 쪽(비면 다) 받기(Save-AcrobatPages) → 끝 정리
        (Job 손잡이를 닫는다 — 남은 이 판의 Acrobat 이 있으면 함께 끝난다). 내는 것: @{ Path; Label = $null } 들 #>
     param([IO.FileInfo]$File, [string]$Pages, [string]$Out, [string]$Tag, [IntPtr]$Job)
     try {
-        $session = New-ScanSession -Job $Job -Ocr $false
+        $session = New-AcrobatSession -Job $Job
         $picked = @(ConvertTo-NumberList -Value $Pages -Name 'Pages')
         foreach ($shot in @(Save-AcrobatPages -Session $session -LiteralPath $File.FullName -Pages $picked -Dir $Out -NameFormat $WORD_PAGE_NAME -Tag $Tag)) {
             [pscustomobject]@{ Path = $shot.Png; Label = $null }
         }
     } finally {
-        Close-OfficeApps -Job $Job
+        Close-OfficeRun -Job $Job
     }
 }
 
@@ -578,12 +578,11 @@ Assert-CaptureFormat -Ext $Ext -App $App -IsPdf $IsPdf -Pictures $Pictures
 # PDF 의 쪽 그림은 Acrobat 이 그린 PDF 자신의 쪽이다 — 글(워드 변환 쪽)과 번호가 어긋날 수 있다고 먼저 이른다
 if ($IsPdf) { Write-Output "($PDF_PAGES_OWN)" }
 
-# 번호가 아닌 쪽 고름은 뒤(번호 풀기)에서 까닭을 대며 멈추므로 기록을 안 짓는다
+# 번호 고름의 꼴은 기록을 짓기 전에 가린다 — 번호가 아닌 낱말이면 그 낱말을 대며 멈춘다(앱도 안 띄운다)
+[void](ConvertTo-NumberList -Value $Pages -Name 'Pages')
 $Keep = New-NoShotRecord
 $RecordArgs = @{ File = $File; Pages = $Pages; Pictures = $Pictures; Width = $Width; MaxEdge = $MaxEdge }
-if (Test-NumberPick $Pages) {
-    if ($NoKeep) { Remove-ShotRecord @RecordArgs } else { $Keep = Open-ShotRecord @RecordArgs }
-}
+if ($NoKeep) { Remove-ShotRecord @RecordArgs } else { $Keep = Open-ShotRecord @RecordArgs }
 $Kept = Read-ShotRecord -Record $Keep.Record
 if (Test-ShotsKept -Kept $Kept -KeepDir $Keep.KeepDir) {
     Write-KeptShotsNote -Name $File.Name -Warnings $Kept.Warnings
@@ -592,7 +591,7 @@ if (Test-ShotsKept -Kept $Kept -KeepDir $Keep.KeepDir) {
 }
 $Out = Open-ShotOutDir -KeepDir $Keep.KeepDir -OutDir $OutDir -Sub $SHOT_TEMP_PAGES -Stem $File.BaseName
 
-# 띄우기와 끝내기는 읽는 부품이 든다(New-OfficeApp · Close-OfficeApps)
+# 띄우기와 끝내기는 바탕 · 씨앗이 든다(New-OfficeApp · Close-OfficeRun)
 $spawnedPids = @{}                     # 띄움 기록 — 이 판이 띄운 PID → @{ App; Start } · 앱 이름 → 붙었나 · 되돌릴 값
 $officeJob = New-OfficeJob
 $Finish = @{ Out = $Out; MaxEdge = $MaxEdge; Record = $Keep.Record; Warned = $Warned; KeepDir = $Keep.KeepDir; OutDir = $OutDir }

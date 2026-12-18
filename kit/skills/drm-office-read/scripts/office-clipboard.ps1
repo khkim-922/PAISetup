@@ -1,6 +1,6 @@
 ﻿<#
-    오피스 씨앗 — 클립보드 한 판(Invoke-ClipboardPass: 비우기 → 복사 → 그 형식이 오르기를 기다려 받기 → 비우기)과 받는 손 둘(등록 형식의
-    바이트 Wait-ClipboardBytes · 비트맵을 PNG 로 Wait-ClipboardPng). Win32 클립보드를 직접 여는 C# 형(DrmClipboard — 비우기 · 등록 형식 ·
+    오피스 씨앗 — 클립보드 한 판(Invoke-ClipboardPass: 비우기 → 복사 → 그 형식이 오르기를 기다려 받기 → 비우기)과 받는 손 셋(등록 형식의
+    바이트 Wait-ClipboardBytes · 비트맵을 PNG 로 Wait-ClipboardPng · 벡터 그림(EMF)의 바이트 Wait-ClipboardEmf). Win32 클립보드를 직접 여는 C# 형(DrmClipboard — 비우기 · 등록 형식 ·
     벡터 그림(EMF) · 비트맵 PNG)은 처음 부를 때 한 번 짓는다(Initialize-ClipboardType). 값은 office-com-values.ps1 이 들고, 실어도 아무것도
     안 돈다.
     ⚠ **빌려 온 자다** — 진본은 claude-config `seeds/office/office-clipboard.ps1`(같은 저장소 · 같은 판)이고,
@@ -134,4 +134,12 @@ function Wait-ClipboardPng {
     param([int]$TimeoutMs, [int]$PollMs)
     Initialize-ClipboardType
     Wait-ClipboardData -Read { $png = [DrmClipboard]::Png(); if ($null -ne $png) { , $png } } -TimeoutMs $TimeoutMs -PollMs $PollMs   # 문으로 부른다 — 괄호로 받아 내면 바이트 열이 풀린다
+}
+
+function Wait-ClipboardEmf {
+    <# 클립보드에 벡터 그림(EMF)이 오르기를 -TimeoutMs 안에서 -PollMs 틈으로 기다려 그 바이트로 낸다 — 앱이 그림을 EMF 로 올리는 복사
+       (엑셀 CopyPicture 의 그림 꼴 · 워드 CopyAsPicture 따위). 비트맵만 올리는 복사는 안 받는다. 안 오르면 $null. 클립보드 #>
+    param([int]$TimeoutMs, [int]$PollMs)
+    Initialize-ClipboardType
+    Wait-ClipboardData -Read { $bits = [DrmClipboard]::EnhMetaFileBits(); if ($null -ne $bits) { , $bits } } -TimeoutMs $TimeoutMs -PollMs $PollMs   # 문으로 부른다 — 괄호로 받아 내면 바이트 열이 풀린다
 }

@@ -1,11 +1,57 @@
 ﻿<#
     drm-office-read 의 내려놓기 바탕 — 남긴 글자 · 문서 자리의 재료(구조 한 장 · 고른 글 · 평문 파일)와 놓인 것 세기 · 남긴 그림의 자리와
     지문, 그림을 놓을 임시 자리 · -OutDir 로 베끼기, 뜬 그림 줄이기를 든다.
-    실어도 아무것도 안 돈다. 싣개 office-read.ps1 이 싣는다.
+    제 값(남긴 글자 · 문서 자리 · 고름 열쇠 · 남긴 그림 · 그림 줄이기의 값과 말)을 머리에 든다. 실어도 아무것도 안 돈다. 싣개 office-read.ps1 과
+    그림 뜨는 입구 둘이 바탕(office-base.ps1) 다음에 싣는다.
 #>
 
+# ── 값 — 남긴 글자의 자리 · 꼴 ──────────────────────────────────────────────────────────
+# 남길 자리를 바꾸는 환경값
+$KEPT_TEXT_DIR_ENV = 'DRM_READ_TEXT_DIR'
+# 설치기가 심는 사용자 데이터 뿌리와 그 아래 이 스킬의 폴더 — 규칙의 원본은 스킬 ep-login 의 scripts/data_root.py 다
+$DATA_ROOT_ENV = 'PAISETUP_DATA_ROOT'
+$KEPT_TEXT_DATA_ROOT_DIR = 'drm-office-read'
+$KEPT_PRINT_CHARS = 12                 # 지문 — SHA-256 의 앞 몇 자
+# 남긴 글의 꼴의 판($KEPT_TEXT_FORMAT) · 글 파일의 확장자($KEPT_TEXT_EXT) · 머리와 글자를 가르는 줄($KEPT_SPLIT)은 바탕(office-base.ps1)이
+# answer.json 에서 싣는다 — 문서함 손과 함께 쓴다
+
+# ── 문서 자리 — 남긴 글자 곁의 폴더 「파일 이름.지문」에 구조 한 장 · 고른 글 · 평문 파일 · 그림을 둔다 ──────────────────
+# 재료 이름의 머리 — 구조 한 장 「outline.md」 · 고른 글 「read.<고름>.md」. 온 판 글은 폴더 곁의 「파일 이름.지문.md」 그대로다. 무엇이
+# 놓였나는 이 이름들로 폴더를 보고 센다
+$PLACE_OUTLINE = 'outline'
+$PLACE_READ = 'read'
+# 평문 파일 「plain.<고름>.<평문 확장자>」 — 같은 고름의 벗긴 파일이라 읽을 글의 부름 · 벗기기(-Plain)가 같은 이름에 놓는다. 벗기기는 그
+# 부름의 목차 글 「plain.<고름>.md」 도 곁에 둔다. 쪽 고름이면 쪽마다 「.p<쪽>」 꼬리($PLAIN_PAGE_TAG — 바탕이 answer.json 에서 싣는다)가
+# 확장자 앞에 붙는다
+$PLACE_PLAIN = 'plain'
+# 고름 열쇠 — 고름이 없는 부름의 낱말 · 파일 이름에 싣는 고름 글의 한도 · 뒤에 붙이는 고름 글 지문(SHA-256)의 앞 몇 자. 지문이 고름
+# 글 그대로를 재므로, 파일 이름에 못 드는 글자를 바꿔 적거나 잘라도 다른 고름이 같은 이름으로 서지 않는다
+$PICK_KEY_ALL = 'all'
+$PICK_KEY_CHARS = 60
+$PICK_KEY_PRINT_CHARS = 8
+
+# 줄이는 손에 한 번에 넘기는 그림 이름 글자 수의 한도 — 명령 줄 하나는 cmd 를 거치면 8,191 자까지다(python 이 .cmd · .bat 껍데기로
+# 깔린 PC 가 그렇다 · 바로 뜨는 exe 는 32,767 자). 줄이는 손의 경로와 인자 몫을 남긴 값이고, 그림이 많아 넘으면 묶음을 나눠 부른다
+$SHRINK_ARGS_MAX_CHARS = 6000
+# 줄이는 손의 홈 자리(씨앗) — 찾는 자리이자 못 찾았을 때 대는 자리다
+$SHRINK_HOME_SEED = '.claude/seeds/check/_check/_shrink.py'
+# 그림 줄이기의 경고 — 줄이는 손이 없다 · 앞서 남은 WebP 를 못 지웠다({0} 까닭 · {1} 그 WebP) · 줄이는 손을 못 띄웠다({0} 까닭) ·
+# 진 그림이 있다({0} 그 수). 못 줄인 그림은 PNG 로 나간다
+$SHRINK_MISSING = '줄이는 부품을 못 찾았다 — 원본 치수 그대로 낸다 (~/{0})'
+$SHRINK_STALE_LEFT = '앞서 남은 그림을 못 지워 줄이지 않는다({0}) — {1}'
+$SHRINK_LAUNCH_FAILED = '줄이는 손을 못 띄웠다: {0}'
+$SHRINK_LOST = '그림 {0} 장의 줄이기가 졌다 — 원본 치수 그대로 낸다. 위 오류를 본다 (흔한 까닭은 PIL 이 없는 것: python -m pip install pillow)'
+
+# 남긴 그림의 꼴 — 줄인 WebP 만 남긴 것으로 친다(PNG 로 남은 그림은 줄이기가 졌다 — 다시 떠서 한 번 더 줄여 본다)
+$KEPT_SHOT_EXT = '.webp'
+# 남기지 않는 판에 그림을 놓을 임시 자리의 하위 폴더 — 쪽 · 표 · 엑셀 그림(capture_pages) · 덱의 장(capture_slides)
+$SHOT_TEMP_PAGES = 'drm-pages'
+$SHOT_TEMP_SLIDES = 'drm-slides'
+
 # ── 남긴 글자 — 같은 바이트의 문서는 앱을 다시 안 띄우고 남긴 글자로 답한다 ──────────────────────
-# 규칙은 여기 한 자리다 — 자리 · 꼴의 값은 값 자리와 그 값 파일(answer.json)이 든다
+# 규칙은 여기 한 자리다 — 자리의 값은 이 머리, 꼴의 값(글 파일 확장자 · 가르는 줄 · 꼴의 판)은 바탕이 answer.json 에서 싣는다
+# 남긴 파일 둘째 줄의 끝 — 쓰는 쪽(Write-KeptFile)과 읽는 쪽(Test-StaleText)이 같은 글자를 쓴다. 꼴의 판($KEPT_TEXT_FORMAT)은 바탕이 answer.json 에서 싣는다
+$KEPT_FORMAT_TAIL = " · 꼴 $KEPT_TEXT_FORMAT"
 
 function Get-KeptTextDir {
     <# 남길 자리 — 환경값 $KEPT_TEXT_DIR_ENV, 없으면 데이터 뿌리 $DATA_ROOT_ENV 아래 $KEPT_TEXT_DATA_ROOT_DIR, 그것도 없으면

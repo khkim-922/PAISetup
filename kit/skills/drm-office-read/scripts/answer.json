@@ -3,8 +3,10 @@
   "plain_ext": {"Word": ".docx", "Excel": ".xlsx", "PPT": ".pptx"},
   "scan_shot_name": "scan-page-{0:D3}{1}.png",
   "outline_head": "## 목차",
-  "text_format": 3,
+  "text_format": 4,
   "text_ext": ".md",
   "kept_split": "\n---\n",
-  "plain_page_tag": ".p{0}"
+  "plain_page_tag": ".p{0}",
+  "part_head": "### ",
+  "cell_break": "<br>"
 }

@@ -294,7 +294,7 @@ def write_word_text(md: Path, outs: list[Path], pages: list[int], tables: list[i
     번호의 머리를 단다. 표 고름(``tables``)이면 읽을 글 대신 고른 표의 글이다(``plain_text.picked_tables_text``)."""
     parts = list(zip(pages or [None] * len(outs), outs))
     if tables:
-        text, summary = plain_text.picked_tables_text(parts, tables, plain_text.outline_head(), table_pages or None)
+        text, summary = plain_text.picked_tables_text(parts, tables, plain_text.OUTLINE_HEAD, table_pages or None)
     else:
         text, summary = plain_text.word_text(parts, table_pages or None)
     write_atomic(md, text.encode("utf-8"))

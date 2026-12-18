@@ -150,8 +150,13 @@ VS Code 확장 묶음과 씨앗의 파이썬 패키지는 뒤에서 깔고, 그 
 
 설치 창의 칸은 대개 그대로 두면 되고, 여기는 칸마다 고르면 무엇이 달라지나를 든다.
 
-창은 위에서부터 머리(이름 · 판 · 사내 · 사외 판정 배지 · 「알아보기」 줄) · 「연결」(API 키 · 「내 저장소 다운로드」) · 「설치할 도구」 ·
+창은 위에서부터 머리(이름 · 판 · 사내 · 사외 판정 배지 · 「알아보기」 줄) · 「설치할 도구」(사내는 두 갈래) · 「내 저장소 다운로드」 ·
 접힌 「자세히 설정」(올리기 · 자동 실행 · 제작자 칸)이다. 「자세히 설정」은 접혀 있어도 머리의 한 줄이 지금 값을 보인다.
+
+사내의 「설치할 도구」는 나란히 선 두 갈래다 — 왼쪽 「VS Code 로 쓰기」는 P-GPT API 키를 쓰는 도구(Claude · Codex · 구글 Antigravity)와
+API 키 칸 · VS Code 칸을, 오른쪽 「Copilot 으로 쓰기」는 키 없이 쓰는 도구(GitHub Copilot)를 든다. 어느 도구가 어느
+갈래에 서나는 설치기 제품 표의 회사 키 칸이 가른다. 두 갈래를 함께 켜도 된다. 사외는 다 제 계정으로 붙어 이 갈림이 없으니, 갈래 없이
+도구 네 칸이 한데 서고 API 키 칸은 잠긴다.
 
 - 머리의 판에는 창이 뜬 뒤 GitHub 에 새 판을 물은 답이 붙는다 — 「최신」은 물어서 그렇다는 답을 받았을 때만 붙고, 못 물었으면
   「새 버전 확인 안 됨」(까닭은 판 위에 마우스를 올리면 뜬다), 새 판이 있으면 「새 버전 X 있음」을 붙이고 그 판으로 갈지 묻는다
@@ -171,7 +176,7 @@ VS Code 확장 묶음과 씨앗의 파이썬 패키지는 뒤에서 깔고, 그 
 - 켠 것만 깔리고, 끈 것은 어디에도 안 깔린다
 - 도구마다 드는 것이 다르다 — Copilot 은 확장 없이 데스크탑 앱과 CLI 를 든다
 - Copilot 은 아직 시범 운영이라 꺼진 채로 뜬다
-- Copilot 은 사내 · 사외 어디서나 깔린다. 로그인은 설치가 대신하지 않고 사람이 Copilot 안에서 한다(사내는 회사가 준 Microsoft 계정)
+- Copilot 은 사내 · 사외 어디서나 깔린다. 로그인은 설치가 대신하지 않고 사람이 Copilot 안에서 한다(사내는 EP아이디_PFM 계정 — 설치 창의 Copilot 갈래가 알린다)
 - 구글 쪽은 안티그래비티 하나다 — Gemini CLI 는 안 깐다
 
 ### VS Code 와 확장
@@ -189,15 +194,16 @@ VS Code 는 Microsoft 의 공식 「최신」 주소에서 받는다 — winget 
 
 - 판은 그 주소가 넘겨 주는 파일 이름에서 읽고(받지 않는다), 깔린 판보다 높을 때만 받아 올린다. 같거나 낮으면 손대지 않는다
 - 받은 설치본은 Microsoft 서명을 확인하고 돌린다. 주소가 막혔거나 서명이 어긋나거나 판을 못 읽으면 winget 으로 깔고 올린다
-- 기계 범위(`Program Files`)로 깔린 VS Code 는 winget 으로 올린다 — 공식 주소의 설치본은 사용자 범위라 그 위에 돌리면 두 벌이 된다
+- 기계 범위(`Program Files`)로 깔린 VS Code 는 같은 주소의 기계 범위 설치본으로 그 자리에서 올린다 — 사용자 범위 설치본을 그 위에
+  돌리면 두 벌이 된다. 그 설치본은 관리자 승인을 스스로 청한다
 
 ### 제작자 칸
 
 「자세히 설정」 안의 「규범 · 룰 · 스킬을 받을 모델」이 이 칸이다. 규범 · 룰 · 스킬을 모델(Claude · Codex · agy · Copilot)마다 골라 받고,
-처음에는 Claude 만 켜진 채로 뜬다 — 지난번에 고른 것이 있으면 그대로 뜬다.
+처음에는 제품 칸에서 고른 도구가 다 켜진 채로 뜬다 — 지난번에 고른 것이 있으면 그대로 뜬다.
 
-- 제품 칸에서 고른 도구의 칸만 켤 수 있다 — 도구를 끄면 그 칸은 체크가 빠진 채 잠기고, 다시 켜면 고른 값이 돌아온다
-- 칸 바로 아래 한 줄이 무엇이 깔리나를 말하고 「연결」의 「내 저장소 다운로드」를 따라 바뀐다 — 비었으면 「설정 저장소를 넣지 않았으니,
+- 제품 칸에서 고른 도구의 칸만 켤 수 있다 — 도구를 끄면 그 칸은 체크가 빠진 채 잠기고, 다시 켜면 그 칸도 켜진다. 켠 뒤 끈 칸은 그 값이 남는다
+- 칸 바로 아래 한 줄이 무엇이 깔리나를 말하고 「내 저장소 다운로드」를 따라 바뀐다 — 비었으면 「설정 저장소를 넣지 않았으니,
   고른 모델에 제작자의 규범 · 룰 · 스킬이 깔립니다」, 주소를 넣으면 「설정 저장소를 넣었으니, 고른 모델에 내 규범 · 룰 · 스킬(<이름>)이
   깔립니다」. 내 것은 그 저장소가 갈 곳 표를 들 때만 가고, 없는 것은 제작자의 것이 간다. 줄 끝의 「?」는 이 글을 연다
 - 「자세히 설정」을 접어 두어도 머리의 한 줄이 「규범: Claude ← 제작자」 · 「규범: Claude ← 내 저장소」처럼 어느 모델에 누구의 것이
@@ -286,7 +292,9 @@ Claude 칸을 켜면 VS Code 사용자 설정(`%APPDATA%\Code\User\settings.json
 
 Claude · Codex · Copilot 의 CLI 가 Node.js 로 돌아서, 무엇을 골랐든 늘 깔린다.
 
-- 관리자 승인이 서는 PC 는 winget 이 PC 전체(`C:\Program Files\nodejs`)에 깐다. 관리자 승인을 얻을 수 없는 PC(표준 사용자에 승인 창이 꺼졌거나 막힌 PC)는
+- 관리자 승인이 서는 PC 는 nodejs.org 의 판 목록에서 가장 새 LTS 의 공식 MSI 를 받아, OpenJS Foundation 서명과 같은 서버의 SHA-256
+  목록이 다 맞을 때만 PC 전체(`C:\Program Files\nodejs`)에 깐다. 이미 그 자리에 깔린 Node 도 같은 MSI 로 올린다. nodejs.org 를 못
+  열거나 받은 것이 안 맞으면 winget 이 깐다. 관리자 승인을 얻을 수 없는 PC(표준 사용자에 승인 창이 꺼졌거나 막힌 PC)는
   nodejs.org 의 판 목록에서 가장 새 LTS 의 공식 zip 을 받아, 같은 서버의 SHA-256 목록과 맞을 때만 `%LOCALAPPDATA%\Programs\nodejs` 에
   풀고 그 자리를 사용자 PATH 에 더한다. 관리자 없이 서고, npm 전역 자리는 winget 판과 같은 `%APPDATA%\npm` 이다. nodejs.org 를 못
   열거나 받은 것이 안 맞으면 그 PC 에서 Node 는 못 깐 것으로 서고 IT 에 요청할 이름을 알린다. 그 자리에 선 Node 는 다음 설치가 같은
@@ -349,7 +357,8 @@ Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 L
 - 받는 곳은 LibreOffice 배포 서버가 내는 미러 순위에서 가까운 몇 곳을 재 보고 고른 가장 빠른 곳이다 — 그 줄 밑에 고른 미러와
   빠르기가 찍힌다. 배포 서버가 넘겨 주는 미러를 그대로 타면 미러에 따라 받기가 열 배까지 느려진다
 - 받은 설치본은 배포 서버가 낸 SHA-256 과 서명자(The Document Foundation)가 다 맞을 때만 깐다
-- 미러를 못 고르거나 받기 · 확인 · 설치 가운데 하나가 지면 winget 이 깐다. 이미 깔린 LibreOffice 를 올리는 일도 winget 이 든다
+- 미러를 못 고르거나 받기 · 확인 · 설치 가운데 하나가 지면 winget 이 깐다. 이미 깔린 LibreOffice 도 같은 길(새 판의 MSI)로 그 자리에서
+  올린다
 - 받는 것만 수백 MB 라 그 줄에서 1 ~ 2분, winget 이 받는 판은 몇 분 조용할 수 있다
 - LibreOffice 는 제 폴더(`C:\Program Files\LibreOffice\program`)를 PATH 에 안 심는다. 그래서 설치가 끝날 무렵 그 자리를 사용자 PATH
   끝에 더해, 새로 여는 터미널에서 `soffice` 가 이름만으로 선다 — [npm 전역 폴더](#nodejs-와-npm-전역-폴더)와 같은 규칙이다. 이미 떠
@@ -361,7 +370,8 @@ Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 L
 
 Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 둘을 뒤에서 깐다 — 결과 줄은 LibreOffice 처럼 「Claude 플러그인」 걸음 끝에 선다.
 
-- pandoc — report-plan 안의 docx 안내가 워드 문서를 읽고 바꾸는 손이다. winget 으로 깔고, 사용자 범위(`%LOCALAPPDATA%\Pandoc`)라 승인이 안 든다
+- pandoc — report-plan 안의 docx 안내가 워드 문서를 읽고 바꾸는 손이다. GitHub 릴리스의 MSI 를 서명자(SignPath Foundation — pandoc 의
+  서명을 대 주는 곳)를 확인하고 깐다. 사용자 범위(`%LOCALAPPDATA%\Pandoc`)라 승인이 안 든다. 배포처를 못 열면 winget 으로 깐다
 - qpdf — report-plan 안의 pdf 안내가 PDF 를 합치고 · 쪼개고 · 고치고 · 줄이는 명령이다. 망가진 PDF 고치기 · 용량 줄이기는 파이썬 패키지로 대신
   못 한다. GitHub 릴리스의 zip 을 `%LOCALAPPDATA%\Programs\qpdf` 에 풀고 그 안의 bin 폴더를 사용자 PATH 끝에 더한다 — winget 설치본은
   판 이름이 붙은 폴더에 깔려 PATH 줄이 판마다 갈리기 때문이다. 실행 파일에 서명이 없어 받는 주소가 https 인 것을 울타리로 삼고,
@@ -391,7 +401,8 @@ Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 �
   - Antigravity — 앱이 스스로 올릴 때 묻는 갱신 피드에서 판과 설치본 주소를 읽어 받는다. 받은 설치본은 Google 서명과 피드가 준
     지문(SHA512)을 둘 다 확인하고 돌리며, 막히면 winget 이다
   - Codex — 스토어로 깔고, 있으면 둔다
-- Copilot 은 WebView2 런타임이 있어야 도는데 설치 목록에 딸려 오지 않는다. 없는 기계면 먼저 깔고, 있으면 건너뛴다
+- Copilot 은 WebView2 런타임이 있어야 도는데 설치 목록에 딸려 오지 않는다. 없는 기계면 Microsoft 의 공식 설치본(Evergreen)으로 먼저
+  깔고(못 받으면 winget), 있으면 건너뛴다
 - Codex 는 ChatGPT 앱 안에 들어 있어 시작 메뉴에 「ChatGPT」로 뜬다. Antigravity 는 VS Code 를 대신하는 별개 편집기다
 - 로그인은 사람이 한다. Copilot 은 회사 계정으로 직접 인증하고, 사외 개인 PC 에서는 회사 계정이 막혀(등록 안 된 기기) 개인 계정으로
   쓴다
@@ -402,10 +413,13 @@ Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 �
 
 Git · Python · GitHub CLI 는 코드를 짤 사람용이고, 설치 창에 칸이 없어 늘 깔린다.
 
+- Git 은 Git for Windows 가 알려 주는 최신 설치본을 받아, 서명(Johannes Schindelin — Git for Windows 를 내는 사람)을 확인하고 돌린다.
+  깔린 판보다 높을 때만 올리고, 그 사이트를 못 열면 winget 이다
 - Python 은 python.org 에서 받는다. 판 줄(`3.14` — 설정 저장소의 도구 선언이 정한다) 안에서 설치본이 있는 가장 높은 판을 고르고,
   깔린 판보다 높을 때만 그 위에 올린다. 받은 설치본은 Python Software Foundation 서명을 확인하고 돌린다. python.org 를 못 열면
   winget 이다
-- GitHub CLI 는 관리자 승인이 서는 PC 면 winget 이 PC 전체에 깐다. 관리자 승인을 얻을 수 없는 PC 는 GitHub 의 공식 릴리스에서
+- GitHub CLI 는 관리자 승인이 서는 PC 면 GitHub 의 공식 릴리스에서 MSI 를 받아, GitHub 서명과 같은 릴리스의 SHA-256 목록이 맞을 때만
+  PC 전체에 깐다(못 받으면 winget). 관리자 승인을 얻을 수 없는 PC 는 GitHub 의 공식 릴리스에서
   zip 을 받아, 같은 릴리스의 SHA-256 목록과 맞을 때만 `%LOCALAPPDATA%\Programs\gh` 에 풀고 그 안의 `bin` 을 사용자 PATH 에 더한다.
   그 길이 지면 빨간 줄로 IT 에 요청할 이름을 알린다. Node.js 도 그런 PC 에서 사용자 폴더에 선다(위 「Node.js 와 npm 전역 폴더」)
 
@@ -429,7 +443,8 @@ PATH 끝에 더한다 — [npm 전역 폴더](#nodejs-와-npm-전역-폴더)와 
 
 Python 이 깔리는 판에서는 Microsoft 의 「Visual C++ 재배포 가능 패키지(x64)」를 14.40 이상으로 맞춘다.
 
-- 판은 `C:\Windows\System32\msvcp140.dll` 에서 읽고, 그보다 옛 판이면 winget 으로 올린다(없으면 깐다)
+- 판은 `C:\Windows\System32\msvcp140.dll` 에서 읽고, 그보다 옛 판이면 Microsoft 의 공식 최신 설치본으로 올린다(없으면 깐다). 받은
+  설치본은 Microsoft 서명을 확인하고 돌리며, 못 받으면 winget 이다
 - PPT 검수 패키지(`markitdown`)가 기대는 부품이 옛 런타임에서는 여는 순간 파이썬째 죽는다
 - ⚠ PC 전체에 까는 것이라 관리자 승인 창(UAC)이 한 번 뜰 수 있다. 승인 없이 올리는 PC 는 창 없이 지나간다 — 회사 PC 가 그렇다
 - 승인 창이 뜨는 PC 에서 로그온 자동 실행은 누를 사람이 없으니 창을 안 띄우고 노란 줄로 미룬다 — 설치 창으로 다시 누르면 그때 한 번
@@ -762,6 +777,8 @@ Claude 를 고르면 예전 설치가 Anthropic 공식 마켓플레이스(GitHub
 | `daily-brief` · `mailbox-work` · `mailbox-scan` · `mailbox-tidy` | 메일 비서 — 사내 메일과 일정에서 지금 보실 것을 골라 보고 창으로 띄우고, 메일함만 보고 업무를 파악해 업무 파일에 적어 날마다 이어 고치고, 메일함을 사람 없이 정해진 주기로 읽어 쌓아 두고(메일함은 안 바꾼다), 정리가 필요해 보일 때 메일함을 한 안으로 정리하고 되돌린다 — 위 메일 · 일정 스킬을 불러 쓰므로 그 묶음과 함께 깔린다 |
 | `refractory-qm-data` · `bi-matrix-data` · `atelier-report` | 내화물 품질관리 검사실적과 SAP(BI-Matrix)의 데이터를 받아 이 PC 의 원장에 쌓고 골라 보고, 글을 사내 아뜰리에 서버로 보내 HTML 보고서로 지어 메일 본문이나 첨부로 싣는다 — 사내 세션 손을 빌려 위 묶음과 함께 사내에서만 깔린다 |
 | `agent-envelope` | 다른 에이전트에게 일을 맡길 때 누구에게 맡길지 고르고 작업 지시서를 짓는 맡기기 스킬의 앞문이다 |
+| `data-analysis` | 표 · 숫자를 분석하고 SQL · 차트 · 대시보드를 짓고, 숫자를 보고에 싣기 전에 검증한다 — 보고의 숫자 · 차트 장이 이리로 온다 |
+| `work-plugins` | 깔린 스킬이 안 맡는 업무(재무 · 법무 · 영업 따위)를 만나면 Anthropic 업무 플러그인에서 한국 업무에 맞는 것을 골라 기준을 바꿔 쓴다 |
 | `report-plan` · `deck-build` | PPT · 워드 · 엑셀 · PDF 일의 문과 회사 양식 덱을 짓는 손이다 — 보고면 분석 · 받는 사람 · 구성안을 세운 뒤, 보고가 아니면 곧바로 그 형식의 Anthropic 공식 안내(Apache 2.0 · 스킬 안의 `office/`)를 열어 짓고 읽는다 |
 | `agy-background` | agy 에게 일을 맡기고, 한도나 과부하에 걸리면 다음 모델로 넘어간다 |
 | `codex-copilot-background` | Codex 에게 일을 맡기고, 자리가 허락하면 Codex 한도에서 Copilot 이 받는다 |
@@ -778,7 +795,7 @@ Copilot 을 빼고 Codex 에게만 맡긴다. `claude-lane` 하나는 받는 쪽
 
 | 스킬 | Claude 홈 `~/.claude/skills/` | Codex 홈 `~/.agents/skills/` | agy 홈 `~/.gemini/config/skills/` | Copilot 홈 `~/.copilot/skills/` |
 |---|---|---|---|---|
-| `inhouse-app` · `agent-envelope` · `report-plan` · `deck-build` | Claude 를 고르면 | Codex 를 고르면 | 안티그래비티를 고르면 | Copilot 을 고르면 |
+| `inhouse-app` · `agent-envelope` · `report-plan` · `deck-build` · `data-analysis` · `work-plugins` | Claude 를 고르면 | Codex 를 고르면 | 안티그래비티를 고르면 | Copilot 을 고르면 |
 | 사내 앱 묶음(`company-*` · `ep-login` · 메일 비서 `daily-brief` · `mailbox-work` · `mailbox-scan` · `mailbox-tidy`)과 `drm-office-read` | 사내에서 Claude 를 고르면 | 사내에서 Codex 를 고르면 | 사내에서 안티그래비티를 고르면 | 사내에서 Copilot 을 고르면 |
 | `agy-background` | Claude 와 안티그래비티를 같이 고르면 | Codex 와 안티그래비티를 같이 고르면 | — | Copilot 과 안티그래비티를 같이 고르면 |
 | `codex-copilot-background` | Claude 와 Codex 를 같이 고르면 | — | 안티그래비티와 Codex 를 같이 고르면 | Copilot 과 Codex 를 같이 고르면 |
@@ -906,7 +923,7 @@ Claude 와 Codex 를 같이 고르면 Claude 가 Codex 에게 일을 뒤에서 �
   두고 넘치면 가장 덜 쓴 것을 끊는데, VDI 는 로그온마다 새 토큰을 내므로 범위를 갈라 VDI 토큰이 영속 PC 의 토큰을 안 밀어내게
   한다(`read:user` 는 프로필 읽기라 어느 도구도 안 쓴다). 이미 로그인이 선 PC 도 그 토큰이 이 범위를 다
   들었나 재서, 모자라면(범위를 가르기 전의 로그인 · 손으로 친 로그인) 이 PC 의 범위로 로그인 창을 다시 연다
-- 사내 Codex 는 회사 키로 서서 로그인이 없다. 사내 Copilot 은 사람이 Copilot 안에서 회사가 준 Microsoft 계정으로 로그인하고, 설치는
+- 사내 Codex 는 회사 키로 서서 로그인이 없다. 사내 Copilot 은 사람이 Copilot 안에서 EP아이디_PFM 계정으로 로그인하고, 설치는
   사내에서 Copilot 몫으로 gh 로그인을 재지 않는다
 
 ### Claude 맡기기

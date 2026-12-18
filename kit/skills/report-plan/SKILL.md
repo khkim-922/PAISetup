@@ -18,7 +18,7 @@ description: 보고서를 쓰거나 고칠 때, 그리고 PPT · 워드 · 엑�
 PPT · 워드 · 엑셀 · PDF 파일 일이 누군가의 판단을 돕는 글이 아니면 — 합치기 · 쪼개기 · 표 합계 · 서식 고치기 · 내용 읽기 ·
 양식 채우기 — 관문을 묻지 않고 그 형식의 안내를 열어 그대로 한다: 워드 `office/docx/GUIDE.md` · 엑셀 `office/xlsx/GUIDE.md` ·
 PDF `office/pdf/GUIDE.md` · PPT `../deck-build/office/pptx/GUIDE.md`. 안내가 대는 `scripts/…` 는 그 안내가 든 폴더가
-기준이다. 보고인지 갈리지 않으면 한 줄로 묻는다. 감긴(DRM) 파일이면 먼저 스킬 drm-office-read 로 평문 파일을 받아 그 파일로 간다.
+기준이다. 보고인지 갈리지 않으면 한 줄로 묻는다. 감긴(DRM) 파일이면 먼저 스킬 drm-office-read 로 평문 파일을 받아 그 파일로 간다 — 감긴 원본을 고치는 일은 drm-office-read 「입히기」로 돌려 입힌다(평문 사본을 건네지 않는다).
 
 ## 1. 분석 문서가 먼저다
 

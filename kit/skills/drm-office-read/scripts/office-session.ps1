@@ -1,6 +1,6 @@
 ﻿<#
-    drm-office-read 스크립트들이 함께 쓰는 오피스 세션 규칙 — 사람이 열어 둔 오피스와 문서는 건드리지 않는다. 떠 있는 앱에서 열린
-    문서 하나를 전체 경로로 찾는 손도 여기 선다(입히는 손 · company-ecm 의 닫는 손이 쓴다).
+    drm-office-read 의 열린 문서 찾기 — 떠 있는 앱에서 열린 문서 하나를 전체 경로로 찾는 손(입히는 손 · company-ecm 의 닫는 손이 쓴다)과,
+    사람이 열어 둔 오피스와 문서를 건드리지 않는 씨앗 조각(열기 · 끝내기 · 끝 정리)을 싣는 자리다. 찾기의 값은 이 머리가 든다.
     점 소싱으로 싣는다:  . (Join-Path $PSScriptRoot 'office-session.ps1') — 값 자리(office-values.ps1)는 함수를 부르기 전에 실려 있으면 된다.
     함수만 들고 실어도 아무것도 안 돈다 — 창을 훑는 C# 형은 찾기를 처음 부를 때 짓는다. 왜 이 규칙인가는 `references/DESIGN.md`
     「사람의 앱과 문서」가 든다.
@@ -11,6 +11,14 @@
 . (Join-Path $PSScriptRoot 'office-end.ps1')
 . (Join-Path $PSScriptRoot 'office-open.ps1')
 . (Join-Path $PSScriptRoot 'office-tidy.ps1')
+
+# 앱의 맨 위 창 class → 그 안의 문서 칸 창 class. 문서 칸에서 받는 개체가 그 앱의 창 개체다(.Application 이 앱)
+$OFFICE_WINDOW_CLASS = @{ 'Word' = @('OpusApp', '_WwG'); 'Excel' = @('XLMAIN', 'EXCEL7'); 'PPT' = @('PPTFrameClass', 'mdiClass') }
+# 열린 문서를 시한 안에 다시 찾는 틈(ms) — 받은 파일을 띄우는 앱이 아직 문서 목록을 못 세운 동안
+$OFFICE_FIND_POLL_MS = 500
+# 시한 끝의 마지막 판에 떠 있는 앱의 문서 목록을 못 받았다 — 「없다」가 아니라 「모른다」다. {0} 앱 · {1} 앱의 까닭
+$OFFICE_FIND_UNREAD = ('떠 있는 {0} 의 문서 목록을 시한 안에 못 받아 그 문서가 열렸는지 모른다 — 앱이 바쁘다(칸을 고치는 중이거나 대화 ' +
+                       '상자가 떠 있다). 그 앱의 일이 끝난 뒤 다시 부른다: {1}')
 
 # 오피스 창마다 문서 칸의 앱 개체를 받는 C# — Get-RunningOfficeApps 가 처음 부를 때 짓는다
 $OFFICE_WINDOWS_SOURCE = @'
@@ -66,12 +74,14 @@ function Get-RunningOfficeApps {
 
 function Find-OpenDocument {
     <# 떠 있는 그 앱에서 전체 경로가 $Path 인 열린 문서를 $WaitSeconds 안에 찾는다(0 이면 한 번만 본다) — 찾으면 @{ Application;
-       Document }, 못 찾으면 $null. 찾지 못한 앱 · 문서의 참조는 놓는다. ⚠ 앱의 다른 문서는 사람의 것이라 전체 경로가 같은 문서 하나만
-       다룬다 #>
+       Document }, 시한 끝까지 없으면 $null. 시한 끝의 마지막 판에 떠 있는 앱 하나라도 문서 목록을 못 받았으면 $null 이 아니라
+       $OFFICE_FIND_UNREAD 로 던진다 — 그 앱에 열려 있을 수 있어 「없다」가 아니다. 찾지 못한 앱 · 문서의 참조는 놓는다. ⚠ 앱의 다른
+       문서는 사람의 것이라 전체 경로가 같은 문서 하나만 다룬다 #>
     param([ValidateSet('Word', 'Excel', 'PPT')][string]$Kind, [string]$Path, [int]$WaitSeconds = 0)
     $full = [System.IO.Path]::GetFullPath($Path)
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     while ($true) {
+        $unread = $null                    # 이 판에 목록을 못 받은 앱의 까닭 — 앱이 아직 뜨는 중이면 다음 판에 다시 본다
         foreach ($application in @(Get-RunningOfficeApps -Kind $Kind)) {
             $match = $null
             $documents = $null
@@ -83,12 +93,15 @@ function Find-OpenDocument {
                     if ($name -and [string]::Equals($name, $full, [StringComparison]::OrdinalIgnoreCase)) { $match = $doc; break }
                     Release-ComObject $doc
                 }
-            } catch { }   # 앱이 아직 뜨는 중이면 목록이 안 선다 — 다음 판에 다시 본다
+            } catch { $unread = $_.Exception.Message }
             Release-ComObject $documents
             if ($null -ne $match) { return @{ Application = $application; Document = $match } }
             Release-ComObject $application
         }
-        if ((Get-Date) -ge $deadline) { return $null }
+        if ((Get-Date) -ge $deadline) {
+            if ($null -ne $unread) { throw ($OFFICE_FIND_UNREAD -f $Kind, $unread) }
+            return $null
+        }
         Start-Sleep -Milliseconds $OFFICE_FIND_POLL_MS
     }
 }

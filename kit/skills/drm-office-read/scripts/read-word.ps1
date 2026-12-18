@@ -1,6 +1,7 @@
 ﻿<#
     drm-office-read 의 워드 구조 — 쪽 수 · 머리말과 그 쪽(사람이 보는 워드 레이아웃의 쪽) · 쪽의 자리를 묻는 조각과 구조 한 장의 읽기 손을
-    든다. 워드 · PDF 의 글은 벗기는 손(strip.ps1)이 벗긴 패키지에서 짓는다 — 벗긴 패키지는 쪽을 안 싣는다.
+    든다. 글 밖 세기(Measure-WordVisual — 벗긴 글에 못 담기는 그림 · 도형)도 여기 선다. 워드 · PDF 의 글은 벗기는 손(strip.ps1)이 벗긴
+    패키지에서 짓는다 — 벗긴 패키지는 쪽을 안 싣는다.
     바깥은 열린 워드 문서 하나다(PDF 도 워드가 변환해 연다). 실어도 아무것도 안 돈다. 싣개 office-read.ps1 이 싣는다.
 #>
 
@@ -82,4 +83,24 @@ function Read-WordOutline {
     } finally {
         Close-OwnedDocument $session
     }
+}
+
+function Measure-WordVisual {
+    <# 워드 문서의 글 밖 — 벗긴 패키지의 글(pandoc)에 못 담기는 그림 · 도형(차트는 글 안 그림 · 떠 있는 도형으로 세인다 — 그 글에서 표지 없이
+       빠진다). 표 · 수식 · 필드는 그 글에 든다. -Bounds(고른 쪽들의 자리 @{ Start; End })를 주면 그 쪽들의 것만 센다 #>
+    param($Doc, $Bounds = @())
+    $c = @{}
+    # ⚠ 빈 열을 if 식으로 넘기면 $null 이 오고 @($null) 은 한 칸이다 — 빈 칸을 걸러야 「안 골랐다」가 선다
+    $Bounds = @($Bounds | Where-Object { $_ })
+    if (-not $Bounds.Count) {
+        Add-Count $c 'images' { $Doc.InlineShapes.Count }
+        Add-Count $c 'shapes' { $Doc.Shapes.Count }
+        return $c
+    }
+    foreach ($bound in $Bounds) {
+        $range = $Doc.Range($bound.Start, $bound.End)
+        Add-Count $c 'images' { $range.InlineShapes.Count }
+        Add-Count $c 'shapes' { $range.ShapeRange.Count }
+    }
+    return $c
 }

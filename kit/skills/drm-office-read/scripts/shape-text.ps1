@@ -8,6 +8,13 @@
 # 목차 · 표의 칸 글에 든 | 를 \| 로 적는다 — 칸을 가르지 않게. 말
 function Format-OutlineCell([string]$Value) { $Value.Replace('|', '\|') }
 
+function Format-PptBreaks([string]$Text, [string]$With) {
+    <# 파워포인트 글의 문단 끝 · 문단 안 줄 나눔($PPT_BREAKS)을 -With 로 바꾼다 — 줄 하나에 담는 자리(목차 · 표 칸 · 노트)와 줄을 살리는
+       자리(글 도형)가 바꿀 글만 다르다. 말 #>
+    foreach ($b in $PPT_BREAKS) { $Text = $Text.Replace($b, $With) }
+    return $Text
+}
+
 function Format-HeadText([string]$Text) {
     <# 목차 한 줄에 싣는 머리말 — $WORD_HEAD_CHARS 자를 넘으면 앞머리와 「…」. 개요 수준이 선 긴 본문 문단(번호 매긴 문단 따위)도 머리말로
        걸린다. 말 #>
@@ -55,8 +62,7 @@ function Add-PptOutline {
     [void]$Out.AppendLine('| 장 | 제목 | 읽은 것 |')
     [void]$Out.AppendLine('|---|---|---|')
     foreach ($t in $Titles) {
-        $title = $t.Title
-        foreach ($b in $PPT_BREAKS) { $title = $title.Replace($b, ' ') }
+        $title = Format-PptBreaks $t.Title ' '
         $state = if ($TitlesOnly) { '제목만' } elseif (Test-Picked -Picked $Slides -Item $t.Index) { '읽음' } else { '안 고름' }
         [void]$Out.AppendLine("| $($t.Index) | $(Format-OutlineCell $title.Trim()) | $state |")
     }
@@ -84,25 +90,24 @@ function Format-PptChartRows {
 
 function Add-PptSlidesText {
     <# 받은 장들(Get-PptSlideContent)을 글로 짓는다 — 자리 꼬리표 설명 한 줄 뒤 장마다 「### 장 N」, 항목마다 [위 · 왼] 꼬리표를 앞세운
-       글 줄 · 표 줄(칸이 다 빈 행은 버린다 · 끝까지 못 읽은 표는 진 자리 한 줄) · 차트 줄, 끝에 노트 줄. 값을 못 꺼낸 차트(ChartNoValues)는
-       줄을 안 세운다(글 밖에 센다). 말 #>
+       글 줄 · 표(「[위 · 왼] 표 K」 — K 는 그 장의 표를 자리 차례로 센 번호 · 행마다 한 줄, 칸이 다 빈 행도 · 끝까지 못 읽은 표는 진 자리
+       한 줄) · 차트 줄, 끝에 노트 줄. 값을 못 꺼낸 차트(ChartNoValues)는 줄을 안 세운다(글 밖에 센다). 말 #>
     param([System.Text.StringBuilder]$Out, $Slides)
     [void]$Out.AppendLine($PPT_SEAT_LEGEND)
     foreach ($slide in $Slides) {
         [void]$Out.AppendLine("${PART_HEAD}장 $($slide.Index)")
+        $tableNo = 0
         foreach ($item in $slide.Items) {
             $tag = $PPT_SEAT_TAG -f $item.Top, $item.Left
             switch ($item.Kind) {
                 'Text' {
-                    $text = $item.Text
-                    foreach ($b in $PPT_BREAKS) { $text = $text.Replace($b, [Environment]::NewLine) }
-                    [void]$Out.AppendLine("$tag $text")
+                    [void]$Out.AppendLine("$tag $(Format-PptBreaks $item.Text ([Environment]::NewLine))")
                 }
                 'Table' {
-                    [void]$Out.AppendLine("$tag 표")
+                    $tableNo++
+                    [void]$Out.AppendLine(($PPT_TABLE_HEAD -f $tag, $tableNo))
                     foreach ($row in $item.Rows) {
-                        if (-not @($row | Where-Object { ([string]$_).Trim() }).Count) { continue }   # 칸이 다 빈 행은 글자가 없는 자리라 안 싣는다
-                        $rowCells = @(foreach ($cell in $row) { $c = $cell; foreach ($b in $PPT_BREAKS) { $c = $c.Replace($b, $CELL_BREAK) }; $c })
+                        $rowCells = @(foreach ($cell in $row) { Format-PptBreaks $cell $CELL_BREAK })
                         [void]$Out.AppendLine('| ' + ($rowCells -join ' | ') + ' |')
                     }
                     if ($item.Cut) { [void]$Out.AppendLine(($PPT_TABLE_CUT -f $item.Cut.Row, $item.Cut.Col, $item.Cut.Reason)) }
@@ -113,8 +118,7 @@ function Add-PptSlidesText {
                 }
             }
         }
-        $notes = $slide.Notes
-        foreach ($b in $PPT_BREAKS) { $notes = $notes.Replace($b, ' / ') }
+        $notes = Format-PptBreaks $slide.Notes ' / '
         if ($notes) { [void]$Out.AppendLine("$PPT_NOTES_TAG $notes") }
     }
 }
