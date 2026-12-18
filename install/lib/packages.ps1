@@ -791,6 +791,65 @@ function Invoke-VendorWay([string]$Label, $Row, $Way, $Found, [string]$Act) {
   return $r
 }
 
+# 행을 깔 때 걸을 길 — 길 목록(`Get-RowWays`)에서 winget 길 · 판 없는 고정 주소 길과, 판을 읽는 벤더 길 가운데 이 PC 에서 탈 한
+#   길(`Get-VendorWay`)만 차례 그대로 남긴다. 판을 읽는 길이 여럿인 행은 승격 · 깔린 자리에 따라 그 가운데 하나만 이 PC 에 맞는다.
+function Get-WalkWays($Row, [string]$Installed) {
+  $vw = Get-VendorWay $Row $Installed
+  return @(Get-RowWays $Row | Where-Object { $_.Via -eq 'winget' -or -not $_.Read -or $_ -eq $vw })
+}
+
+# 이 길로 가면 승격 문을 지나야 하나 — 기계 범위 행(`Scope='machine'`)의 길 가운데 사용자 범위 벤더 길(zip · 실행 파일)이 아닌 것이다.
+#   winget 길은 winget 이 있을 때만 그렇다 — 없으면 그 길은 안 돈다.
+function Test-MachineWay($Row, $Way) {
+  if ($Row.Scope -ne 'machine' -or -not $Way) { return $false }
+  if ($Way.Via -eq 'winget') { return -not $noWinget }
+  return -not ($Way.Unzip -or $Way.Exe)
+}
+
+# 깔린 행을 올리기 전의 승격 문 — 올릴 길이 기계 범위면 문(`Test-ElevationDoor`)을 지나야 하고, 못 지나면 `$false` 다. 벤더 판으로 가른
+#   `upgrade` 는 그 벤더 길이 올리고, 판을 모르는 `upcheck` · 벤더 판을 못 읽은 판 · 제 갱신기 행은 winget 길로 친다.
+function Test-UpgradeDoor([string]$Label, $Row, $Route, [string]$Act) {
+  $way = if ($Act -eq 'upgrade' -and $Route.Via -eq 'vendor') { $Route.Way } else { @{ Via = 'winget' } }
+  return (-not (Test-MachineWay $Row $way)) -or (Test-ElevationDoor $Label $Act (Test-Attended) $false)
+}
+
+# 길 목록을 앞에서부터 걸어 행 하나를 깐다 — 프로그램 · winget CLI · 데스크탑 앱 · 앱의 짝 · VC++ 런타임의 깔기가 이 한 손을 쓴다.
+#   받는 것: `$Ways`(걸을 길 — `Get-WalkWays`) · `$Winget`(winget 길에서 winget 을 돌리는 손 — 기록 파일 경로를 받아 종료 값을 낸다 · 곁말과
+#   울타리는 그 손의 몫) · `$Stood`(길 하나를 마칠 때마다 이 판의 답을 받아 섰나를 낸다) · `$Halt`(이 종료 값이면 다음 길도 같은 자리에서
+#   서므로 멈춘다) · `$Door`(기계 범위 길(`Test-MachineWay`) 앞에서 한 번 묻는 승격 문 — 안 주면 부르는 쪽이 이미 지났다).
+#   판을 읽는 벤더 길은 그 판을 읽고, 판 없는 고정 주소 길은 그 주소로 받는다(`Invoke-VendorWay`). winget 이 없으면 winget 길은 건너뛴다.
+#   진 길 뒤에 길이 남았으면 「다음 방법으로」 한 줄을 남긴다. 사람이 승인 창에서 물렸으면 다음 길로 가지 않는다 — winget 도 같은 창을 또 띄운다.
+#   내는 것 `@{ Won; Via; Rc; Why; Log; Refused; Closed }` — `Won` 선 길(없으면 `$null`) · `Via` 마지막으로 돈 길의 꼴(`winget` · `vendor` ·
+#   안 돌았으면 빈 글자) · `Rc` · `Why` 그 길의 답 · `Log` winget 의 기록 파일(지우기는 부르는 쪽 몫) · `Refused` 승인 창에서 물렸다 ·
+#   `Closed` 승격 문이 닫혔다(그 까닭은 문이 찍었다).
+# ⚠ **`$Winget` · `$Stood` 는 부르는 쪽 범위의 값을 읽는다** — 이 손의 이름(`$res` · `$walk` · `$way` · `$wi` · `$wf` · `$wv` 와 인자)과 겹치는
+#   이름을 그 손에서 쓰면 이 손의 값을 읽는다.
+function Invoke-RowWays([string]$Label, $Row, $Ways, [string]$Act, [scriptblock]$Winget, [scriptblock]$Stood, $Halt = @(), [scriptblock]$Door) {
+  $res = @{ Won = $null; Via = ''; Rc = $null; Why = ''; Log = $null; Refused = $false; Closed = $false }
+  $walk = @($Ways | Where-Object { $_ -and ($_.Via -ne 'winget' -or -not $noWinget) })
+  for ($wi = 0; $wi -lt $walk.Count; $wi++) {
+    $way = $walk[$wi]
+    if ($Door -and (Test-MachineWay $Row $way)) {
+      if (-not (& $Door)) { $res.Closed = $true; break }
+      $Door = $null
+    }
+    if ($way.Via -eq 'winget') {
+      if ($res.Log) { Remove-Item -LiteralPath $res.Log, "$($res.Log).err" -ErrorAction SilentlyContinue }
+      $res.Log = [IO.Path]::GetTempFileName()
+      $res.Rc = @(& $Winget $res.Log)[-1]; $res.Why = ''; $res.Via = 'winget'
+    } else {
+      $wf = if ($way.Read) { Get-VendorLatest $way } else { @{ Ver = ''; Url = $way.Url; Sha512 = '' } }
+      $wv = Invoke-VendorWay $Label $Row $way $wf $Act
+      $res.Rc = $wv.Rc; $res.Why = $wv.Why; $res.Via = 'vendor'
+      if ($wv.Stop) { $res.Refused = $true; break }
+    }
+    if (& $Stood $res) { $res.Won = $way; break }
+    if ($null -ne $res.Rc -and @($Halt) -contains $res.Rc) { break }
+    if ($wi -lt $walk.Count - 1) { Write-Host ('      · 이 방법은 실패{0} — 다음 방법으로' -f $(if ($null -ne $res.Rc) { " (종료 코드 $($res.Rc))" } else { '' })) }
+  }
+  return $res
+}
+
 # 깔린 행을 무엇이 올리나 — 프로그램 · 데스크탑 앱 · winget CLI 가 이 한 자리에 묻고, 답을 판정 표(`Get-InstallAction`)에 넣는다(결정
 #   0145 · 0179). 내는 것 `@{ Via; Way; Found; Listed; Off; Ahead }`:
 #   · `Via` — `none`(올리지 않는다 — `-NoUpgrade` 이거나 행의 `Upgrade` 가 none) · `updater`(제 갱신기 — 그 파일이 있을 때. `Exe` 가 없는
@@ -1125,37 +1184,27 @@ function Install-Requires($A) {
     if ($have.Ver) { Write-Host ('      · {0} — 설치되어 있음 {1}' -f $have.What, (Format-VerPart $have.Ver)); continue }
     $what = $have.What
     $req = $RequireRows[$id]
-    $ways = if ($req) { @(Get-RowWays $req) } else { @(@{ Via = 'winget' }) }
+    $ways = if ($req) { Get-WalkWays $req '' } else { @(@{ Via = 'winget' }) }
     if ($noWinget -and -not @($ways | Where-Object { $_.Via -ne 'winget' }).Count) {
       Write-Host '      ! winget 이 없어 필요한 구성 요소를 설치할 수 없음 — 이 앱도 실행되지 않음' -ForegroundColor Red
       $script:Fails.Add("$($A.Label) (필요한 구성 요소 $id — winget 없음)")
       return $false
     }
-    $rc = $null; $why = ''; $rl = $null
-    $stood = { [bool]((Measure-Require $id).Ver -or (-not $req -and $rc -eq 0)) }
-    foreach ($W in $ways) {
-      if ($W.Via -eq 'winget') {
-        if ($noWinget) { continue }
-        Say-Busy $what 'install' @('winget', "$($A.Label) 에 필요")
-        if ($rl) { Remove-Item $rl -ErrorAction SilentlyContinue }
-        $rl = [IO.Path]::GetTempFileName()
-        $rc = Invoke-Logged 'winget' (@('install','--id',$id) + $WG) $rl
-        $why = ''
-      } else {
-        $vr = Invoke-VendorWay $what $req $W @{ Ver = ''; Url = $W.Url; Sha512 = '' } 'install'
-        $rc = $vr.Rc; $why = $vr.Why
-      }
-      if (& $stood) { break }
-    }
-    if (-not (& $stood)) {
+    $res = Invoke-RowWays $what $req $ways 'install' {
+      param($log)
+      Say-Busy $what 'install' @('winget', "$($A.Label) 에 필요")
+      Invoke-Logged 'winget' (@('install','--id',$id) + $WG) $log
+    } { param($s) [bool]((Measure-Require $id).Ver -or (-not $req -and $s.Rc -eq 0)) }
+    $rl = $res.Log
+    if (-not $res.Won) {
       # 사유를 우리가 분류하지 않는다 — winget 이면 뱉은 끝 줄을 그대로 내고(`Show-Log`), 벤더 길이면 그 까닭을 낸다.
-      $how = if ($null -eq $rc) { $why } else { "종료 코드 $rc" }
+      $how = if ($null -eq $res.Rc) { $res.Why } else { "종료 코드 $($res.Rc)" }
       Write-Host ("      ! 필요한 구성 요소 설치 실패 ($how)$(if ($rl) { ' — 마지막 출력:' })") -ForegroundColor Red
-      if ($rl) { Show-Log $rl 5; Remove-Item $rl -ErrorAction SilentlyContinue }
+      if ($rl) { Show-Log $rl 5; Remove-Item -LiteralPath $rl, "$rl.err" -ErrorAction SilentlyContinue }
       $script:Fails.Add("$($A.Label) (필요한 구성 요소 $id)")
       return $false
     }
-    if ($rl) { Remove-Item $rl -ErrorAction SilentlyContinue }
+    if ($rl) { Remove-Item -LiteralPath $rl, "$rl.err" -ErrorAction SilentlyContinue }
     Write-Host '      · 필요한 구성 요소 설치 완료'
   }
   return $true
@@ -1201,35 +1250,21 @@ function Install-DesktopApp($A) {
   # 짝이 먼저다 — 앱이 없을 때만 온다(앱이 섰으면 짝도 선 것이라 위에서 나갔다). 짝이 지면 앱을 시도하지 않는다 — 시도하면
   #   실패가 앱 이름으로 찍혀 까닭이 한 겹 숨는다.
   if ($A.Requires -and -not (Install-Requires $A)) { return }
-  # 길 목록을 앞에서부터 간다 — 지면 다음 길이다. 판을 읽는 벤더 길은 이 PC 에서 탈 때만(`Get-VendorWay`) 가고, 늘 최신을 받는다.
-  $vendorHere = Get-VendorWay $A $m.State
-  $al = $null
-  $rc = $null
-  $wayWhy = ''
-  $won = $null
-  foreach ($W in $ways) {
-   if ($al) { Remove-Item $al -ErrorAction SilentlyContinue }
-   $al = [IO.Path]::GetTempFileName()
-   $wayWhy = ''
-   if ($W.Via -eq 'winget') {
-    if ($noWinget) { Write-Host '      · winget 없음 — 다음 방법으로'; continue }
+  # 길 목록을 앞에서부터 간다 — 지면 다음 길이다. 판을 읽는 벤더 길은 이 PC 에서 탈 때만(`Get-WalkWays`) 가고, 늘 최신을 받는다.
+  #   받기 · 울타리 · 돌리기에서 진 까닭은 그 길의 답(`Why`)이 든다 — 못 받은 것과 받았는데 진 것은 다른 명제라, 섞으면 회선이 막은
+  #   자리에서 「설치가 실패했다」만 남는다.
+  $res = Invoke-RowWays $A.Label $A (Get-WalkWays $A $m.State) 'install' {
+    param($log)
     # 오래 걸리는 걸음은 들어가기 전에 말한다 — winget 은 `--silent` 로 수백 MB 를 받는 1~2분 동안 화면을 안 바꿔, 「도는 중」과
     #   「멈췄다」가 같은 화면이 된다. 소스는 기본(`winget`)이 아닐 때만 댄다(「winget · winget」이 안 찍히게).
-    $via = if ($A.Source -and $A.Source -ne 'winget') { "winget · $($A.Source)" } else { 'winget' }
-    Say-Busy $A.Label 'install' @($via, '수백 MB · 1~2분 걸릴 수 있음')
-    $rc = Invoke-Logged 'winget' (@('install','--id',$A.Id,'--source',$A.Source) + $WGOpts) $al
-   } else {
-    if ($W.Read -and $W -ne $vendorHere) { continue }
-    # 받기 · 울타리 · 돌리기는 한 손이 가르고 진 까닭을 댄다 — 못 받은 것과 받았는데 진 것은 다른 명제라, 섞으면 회선이 막은 자리에서
-    #   「설치가 실패했다」만 남는다.
-    $found = if ($W.Read) { Get-VendorLatest $W } else { @{ Ver = ''; Url = $W.Url; Sha512 = '' } }
-    $vr = Invoke-VendorWay $A.Label $A $W $found 'install'
-    $rc = $vr.Rc
-    $wayWhy = $vr.Why
-   }
-   if (Test-DesktopApp $A) { $won = $W; break }
-   if ($W -ne $ways[-1]) { Write-Host ('      · 이 방법은 실패{0} — 다음 방법으로' -f $(if ($null -ne $rc) { " (종료 코드 $rc)" } else { '' })) }
-  }
+    $src = if ($A.Source -and $A.Source -ne 'winget') { "winget · $($A.Source)" } else { 'winget' }
+    Say-Busy $A.Label 'install' @($src, '수백 MB · 1~2분 걸릴 수 있음')
+    Invoke-Logged 'winget' (@('install','--id',$A.Id,'--source',$A.Source) + $WGOpts) $log
+  } { param($s) Test-DesktopApp $A }
+  $won = $res.Won
+  $rc = $res.Rc
+  $wayWhy = $res.Why
+  $al = $res.Log
   if (Test-DesktopApp $A) {
     Write-Host '  설치 완료' -ForegroundColor Green
     $script:JustInstalledApps[$A.App] = $true
@@ -1254,10 +1289,10 @@ function Install-DesktopApp($A) {
       $own = [Environment]::ExpandEnvironmentVariables($A.Log)
       if (Test-Path -LiteralPath $own) { $log = $own }
     }
-    Show-Log $log
+    if ($log) { Show-Log $log }
     $script:Fails.Add($A.Label)
   }
-  Remove-Item $al -ErrorAction SilentlyContinue
+  if ($al) { Remove-Item -LiteralPath $al, "$al.err" -ErrorAction SilentlyContinue }
 }
 
 # ── 표의 한 행을 숨은 자식에서 깐다 — 오래 걸리는 행을 뒤 걸음과 겹쳐 돌릴 때 ─────────────────────────
@@ -2030,10 +2065,9 @@ function Install-WingetCli($C) {
   }
   if ($cliAct -eq 'present') { Write-Host "  $($C.Label) — 설치되어 있음 $(Format-VerPart $b)"; return }
   if ($cliAct -eq 'latest')  { Write-Host "  $($C.Label) — 최신 버전 $(Format-VerPart $b)"; Write-WingetAhead $C.Label $route; return }
-  # winget 이 없으면 기계 범위로 갈 손은 벤더 길뿐이라, 이 판에 탈 벤더 길이 없으면 문을 안 묻는다
-  $machineGo = -not $noWinget -or ($cliAct -eq 'install' -and (Get-VendorWay $C $cliRuns)) -or ($cliAct -eq 'upgrade' -and $route.Via -eq 'vendor')
-  if ($C.Scope -eq 'machine' -and $machineGo -and -not (Test-ElevationDoor $C.Label $cliAct (Test-Attended) ($cliAct -eq 'install'))) { return }
+  # 기계 범위 길은 승격 문을 지난다 — 올리기는 올릴 길이 가르고(`Test-UpgradeDoor`), 깔기는 길을 걷는 손이 그 길 앞에서 묻는다
   if ($cliAct -eq 'upgrade' -or $cliAct -eq 'upcheck') {
+    if (-not (Test-UpgradeDoor $C.Label $C $route $cliAct)) { return }
     if ($route.Via -eq 'updater') { Invoke-CliUpdater $C $b $arg; return }
     $srcBefore ="$((Get-Command $C.Cmd -ErrorAction SilentlyContinue | Select-Object -First 1).Source)"
     # 고정 자리의 벤더 사본이 이미 그 판이면 다시 받지 않는다 — 이름으로 잰 판은 앞 PATH 줄의 winget 사본 것이라, 그 사본을 못 걷은
@@ -2053,36 +2087,27 @@ function Install-WingetCli($C) {
     return
   }
   if ($cliAct -ne 'install') { return }
-  # 벤더 길이 있으면 거기서 먼저 깐다 — 늘 최신이다. 판을 못 읽었거나 진 길은 winget 이 받는다.
-  $placed = $null
-  $vw = Get-VendorWay $C $cliRuns
-  if ($vw) {
-    $found = Get-VendorLatest $vw
-    if (-not $found.Url) { Write-Host '      · 공식 버전을 확인하지 못함 — winget 으로 설치' -ForegroundColor Yellow }
-    else {
-      $vr = Invoke-VendorWay $C.Label $C $vw $found 'install'
-      if ($vr.Rc -eq 0) { $placed = $vw }
-      elseif ($vr.Stop) {
-        # 사람이 승인 창에서 물렸다 — winget 으로 가면 같은 창이 한 번 더 뜬다
-        Write-Host "  ! $($C.Label) — 관리자 승인을 받지 못해 설치하지 않음 · 승인할 수 있을 때 설치를 다시 실행하세요" -ForegroundColor Red
-        $Fails.Add("CLI ($($C.Label) — 관리자 승인 없음)")
-        return
-      }
-    }
-  }
-  $wl = $null
-  $rc = 0
-  if (-not $placed) {
-    if ($noWinget) {
-      Write-Host "  ! winget 이 없어 $($C.Label) 를 설치할 수 없음" -ForegroundColor Red
-      $Fails.Add("$($C.Label) (winget 없음)")
-      return
-    }
+  # 길 목록을 앞에서부터 간다 — 벤더 길이 늘 최신이라 앞이고, 판을 못 읽었거나 진 길은 winget 이 받는다.
+  $res = Invoke-RowWays $C.Label $C (Get-WalkWays $C $cliRuns) 'install' {
+    param($log)
     # 기계 범위 MSI 는 받고 까는 몇 분이 조용하다 — 「프로그램」 걸음처럼 미리 말한다(그 침묵을 멎음으로 읽고 창을 닫는다)
     Say-Busy $C.Label 'install' @('winget', $(if ($C.Scope -eq 'machine') { '몇 분간 출력이 없을 수 있음' }))
-    $wl = [IO.Path]::GetTempFileName()
-    $rc = Invoke-Logged 'winget' (@('install','--id',$C.Id) + $WG) $wl
+    Invoke-Logged 'winget' (@('install','--id',$C.Id) + $WG) $log
+  } { param($s) $s.Rc -eq 0 } @() { Test-ElevationDoor $C.Label 'install' (Test-Attended) $true }
+  if ($res.Closed) { return }
+  if ($res.Refused) {
+    Write-Host "  ! $($C.Label) — 관리자 승인을 받지 못해 설치하지 않음 · 승인할 수 있을 때 설치를 다시 실행하세요" -ForegroundColor Red
+    $Fails.Add("CLI ($($C.Label) — 관리자 승인 없음)")
+    return
   }
+  if (-not $res.Won -and $noWinget) {
+    Write-Host "  ! winget 이 없어 $($C.Label) 를 설치할 수 없음" -ForegroundColor Red
+    $Fails.Add("$($C.Label) (winget 없음)")
+    return
+  }
+  $placed = if ($res.Won -and $res.Won.Via -eq 'vendor') { $res.Won } else { $null }
+  $wl = $res.Log
+  $rc = $res.Rc
   # 깐 직후에는 이 창이 그 자리를 모른다 — winget 이 portable 을 심으며 손댄 PATH 는 레지스트리에만 있고, 벤더 zip 의 자리(`PathDir`)는
   #   배선이 이 창 끝에 붙인다.
   Update-RuntimePath
@@ -2233,28 +2258,20 @@ function Install-VcRuntime([bool]$Attended) {
   if (-not (Test-ElevationDoor $L $act $Attended $true "$now · $VcRuntimeMin 보다 낮음" "Microsoft Visual C++ 재배포 가능 패키지(x64) $VcRuntimeMin 이상" $hand $still)) { return }
   # 길 목록을 앞에서부터 간다 — 공식 고정 주소의 설치본이 먼저고 winget 이 뒤다. 길마다 그 뒤의 파일 판을 다시 재서, 섰으면 멈춘다.
   #   설치본이 「다시 시작해야 끝난다」 · 「승인 창에서 물렸다」를 냈으면 다음 길도 같은 자리에서 서므로 넘어가지 않는다. 받기 · 울타리에서
-  #   진 벤더 길(`Rc` 가 `$null`)과 0 이나 다른 값을 내고도 파일이 그대로인 길은 다음 길로 간다.
-  $rc = $null; $via = ''; $who = ''; $vendorWhy = ''; $log = $null
-  foreach ($W in $ways) {
-    if ($W.Via -eq 'winget') {
-      if ($noWinget) { continue }
-      Say-Busy $L $act @('winget', $now, '관리자 승인이 필요할 수 있음')
-      $log = [IO.Path]::GetTempFileName()
-      $rc = Invoke-LoggedCapped 'winget' (@('install','--id',$VcRuntime.Id) + $WG) $log $VcRedistCap
-      if ($rc -eq -2) { Add-ProbeOverflow "winget install --id $($VcRuntime.Id)" $VcRedistCap }
-      $via = 'winget'; $who = 'winget 이'
-    } else {
-      $vr = Invoke-VendorWay $L $VcRuntime $W @{ Ver = ''; Url = $W.Url; Sha512 = '' } $act
-      # 승인 창에서 물렸으면 물림 값으로 세우고 멈춘다 — winget 도 같은 창을 한 번 더 띄운다
-      if ($vr.Stop) { $rc = 1223; $via = '공식 설치 파일'; $who = '공식 설치 파일이'; break }
-      if ($null -eq $vr.Rc) { $vendorWhy = $vr.Why; continue }
-      $rc = $vr.Rc
-      $via = '공식 설치 파일'; $who = '공식 설치 파일이'
-    }
-    $after = Measure-VcRuntime
-    if ($after.State -eq 'yes' -and [version]$after.Ver -ge $VcRuntimeMin) { break }
-    if ($VcRedistRcReboot -contains $rc -or $VcRedistRcCancelled -contains $rc) { break }
-  }
+  #   진 벤더 길(`Rc` 가 `$null`)과 0 이나 다른 값을 내고도 파일이 그대로인 길은 다음 길로 간다. 승격 문은 위에서 지났다.
+  $res = Invoke-RowWays $L $VcRuntime $ways $act {
+    param($log)
+    Say-Busy $L $act @('winget', $now, '관리자 승인이 필요할 수 있음')
+    $wrc = Invoke-LoggedCapped 'winget' (@('install','--id',$VcRuntime.Id) + $WG) $log $VcRedistCap
+    if ($wrc -eq -2) { Add-ProbeOverflow "winget install --id $($VcRuntime.Id)" $VcRedistCap }
+    $wrc
+  } { param($s) $a = Measure-VcRuntime; $a.State -eq 'yes' -and [version]$a.Ver -ge $VcRuntimeMin } (@($VcRedistRcReboot) + @($VcRedistRcCancelled))
+  # 승인 창에서 물렸으면 물림 값으로 센다 — 아래 「관리자 승인 없음」 줄이 든다
+  $rc = if ($res.Refused) { 1223 } else { $res.Rc }
+  $via = if ($res.Via -eq 'vendor') { '공식 설치 파일' } else { 'winget' }
+  $who = if ($res.Via -eq 'vendor') { '공식 설치 파일이' } else { 'winget 이' }
+  $vendorWhy = $res.Why
+  $log = $res.Log
   $after = Measure-VcRuntime
   if ($after.State -eq 'yes' -and [version]$after.Ver -ge $VcRuntimeMin) {
     if ($m.Ver) { Write-Host "  $L — 업데이트 완료 ($($m.Ver) → $($after.Ver))" -ForegroundColor Green }

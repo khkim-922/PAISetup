@@ -25,15 +25,11 @@ foreach ($app in $Apps) {
   }
   if ($appAct -eq 'present') { Write-Host "  $($app.Name) — 설치되어 있음 $(Format-VerPart $before)"; continue }
   if ($appAct -eq 'latest')  { Write-Host "  $($app.Name) — 최신 버전 $(Format-VerPart $before)"; Write-WingetAhead $app.Name $route; continue }
-  # 기계 범위 행 — 승격이 이 판에 안 서면 걸지 않는다(사람을 기다리며 서지 않게 · 회차마다 지지 않게 과 같은 문). 사용자 범위 벤더 길
-  #   (zip · 실행 파일)로 가는 판은 승격이 안 들어 여기서 문을 안 지나고, 그 길이 져 winget 으로 물러설 때 지난다(아래 깔기 칸).
-  $vw = if ($appAct -eq 'install') { Get-VendorWay $app $appRuns } else { $null }
-  #   올리기는 벤더 길이 실제로 도는 `upgrade` 만이다 — 판을 모르는 `upcheck` 는 곧장 winget 으로 가서 문을 지나야 한다.
-  $userWay = [bool](($vw -and ($vw.Unzip -or $vw.Exe)) -or ($appAct -eq 'upgrade' -and $route.Via -eq 'vendor' -and ($route.Way.Unzip -or $route.Way.Exe)))
-  #   winget 이 없는 PC 도 기계 범위 벤더 길(MSI)로 갈 판이면 문을 지난다 — 둘 다 없으면 아래 「winget 없음」 줄이 든다.
-  $machineVia = [bool]((-not $noWinget) -or $vw -or ($appAct -eq 'upgrade' -and $route.Via -eq 'vendor'))
-  if ($app.Scope -eq 'machine' -and $machineVia -and -not $userWay -and -not (Test-ElevationDoor $app.Name $appAct (Test-Attended) ($appAct -eq 'install'))) { continue }
+  # 기계 범위 길은 승격이 이 판에 안 서면 걸지 않는다(사람을 기다리며 서지 않게 · 회차마다 지지 않게). 올리기는 올릴 길이 가르고
+  #   (`Test-UpgradeDoor`), 깔기는 길을 걷는 손이 기계 범위 길 앞에서 문을 묻는다 — 사용자 범위 벤더 길(zip · 실행 파일)이 앞이면 문을
+  #   안 지나고 깔며, 그 길이 져 winget 으로 물러설 때 지난다.
   if ($appAct -eq 'upgrade' -or $appAct -eq 'upcheck') {
+    if (-not (Test-UpgradeDoor $app.Name $app $route $appAct)) { continue }
     # VS Code 설치본은 VS Code 가 떠 있으면 조용한 설치에서 스스로 취소한다 — 걸어도 판이 그대로라 건너뛴다. 경보로 올리지 않는다 —
     #   VS Code 는 제 손으로 올라가 사람이 할 일이 없다. 닫지도 않는다 — 이 설치기를 VS Code 의 터미널에서 돌리는 자리가 있다.
     if ($app.Need -eq 'vscode' -and (Test-AppUp (Find-VSCode))) {
@@ -47,40 +43,30 @@ foreach ($app in $Apps) {
   }
   if ($appAct -ne 'install') { continue }
 
-  # 벤더 길이 있으면 거기서 먼저 깐다 — 늘 최신이다. 판을 못 읽었거나 받기 · 울타리 · 설치본이 지면 winget 으로 간다.
-  $rc = $null
-  $via = 'winget'
-  $log = $null
-  if ($vw) {
-    $found = Get-VendorLatest $vw
-    if (-not $found.Url) { Write-Host '      · 공식 버전을 확인하지 못함 — winget 으로 설치' -ForegroundColor Yellow }
-    else {
-      $vr = Invoke-VendorWay $app.Name $app $vw $found 'install'
-      if ($vr.Rc -eq 0) { $rc = 0; $via = '공식 설치 파일' }
-      elseif ($vr.Stop) {
-        # 사람이 승인 창에서 물렸다 — winget 으로 가면 같은 창이 한 번 더 뜬다
-        Write-Host "  ! $($app.Name) — 관리자 승인을 받지 못해 설치하지 않음 · 승인할 수 있을 때 설치를 다시 실행하세요" -ForegroundColor Red
-        $Fails.Add("$($app.Name) (관리자 승인 없음)")
-        continue
-      }
-    }
-  }
-  if ($null -eq $rc) {
-    if ($noWinget) {
-      Write-Host "  ! $($app.Name) — 설치되어 있지 않은데 winget 이 없어 설치할 수 없음" -ForegroundColor Red
-      $Fails.Add("$($app.Name) (winget 없음)")
-      continue
-    }
-    if ($userWay -and $app.Scope -eq 'machine' -and -not (Test-ElevationDoor $app.Name $appAct (Test-Attended) $true)) { continue }
-
+  # 길 목록을 앞에서부터 간다 — 벤더 길이 늘 최신이라 앞이고, 판을 못 읽었거나 받기 · 울타리 · 설치본이 지면 winget 이다.
+  $res = Invoke-RowWays $app.Name $app (Get-WalkWays $app $appRuns) 'install' {
+    param($log)
     # 받는 몇 분 동안은 화면이 조용하다 — winget 의 줄은 경보 말고는 화면에 안 올린다(`Show-ChildLine`). 그 침묵이 멎은 것과
     #   구분이 안 돼, 조용할 수 있다고 미리 말한다.
     Say-Busy $app.Name 'install' @('winget', '몇 분간 출력이 없을 수 있음')
-    $log = [System.IO.Path]::GetTempFileName()
     # ⚠ **종료코드를 안 버린다.** 판정은 프로브가 들지만(winget 은 「올릴 것 없음」에도 0 이 아닌 값을 낸다), 프로브가 끝내 못 잡았을
     #   때 「깔렸는데 이 창이 못 잡는다」와 「진짜 못 깔았다」를 가르는 자가 이것뿐이다.
-    $rc = Invoke-Logged 'winget' (@('install','--id',$app.Id) + $WG) $log
+    Invoke-Logged 'winget' (@('install','--id',$app.Id) + $WG) $log
+  } { param($s) $s.Rc -eq 0 } @() { Test-ElevationDoor $app.Name 'install' (Test-Attended) $true }
+  if ($res.Closed) { continue }
+  if ($res.Refused) {
+    Write-Host "  ! $($app.Name) — 관리자 승인을 받지 못해 설치하지 않음 · 승인할 수 있을 때 설치를 다시 실행하세요" -ForegroundColor Red
+    $Fails.Add("$($app.Name) (관리자 승인 없음)")
+    continue
   }
+  if (-not $res.Won -and $noWinget) {
+    Write-Host "  ! $($app.Name) — 설치되어 있지 않은데 winget 이 없어 설치할 수 없음" -ForegroundColor Red
+    $Fails.Add("$($app.Name) (winget 없음)")
+    continue
+  }
+  $rc = $res.Rc
+  $log = $res.Log
+  $via = if ($res.Via -eq 'vendor') { '공식 설치 파일' } else { 'winget' }
   Update-RuntimePath
   # 한 번 재고 포기하지 않는다 — winget 이 일을 떼어 놓고 먼저 돌아오는 자리가 있어, 곧바로 물으면 아직 안 선 것을 「실패」로
   #   찍는다. 이미 선 기계는 첫 물음에 서므로 느려지지 않는다. 기다리는 동안 배선을 다시 태운다 — 그 폴더는 설치가 끝나면서 생긴다.
