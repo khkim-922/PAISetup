@@ -899,8 +899,10 @@ $cUpg.Checked = -not $NoUpgrade
 #   바로 아래 한 줄이 저장소 칸을 따라 말한다(`Sync-PersonalSource`) — 같은 칸이 저장소 주소 하나로 뜻이 바뀌는데(결정 0107: 비면
 #   설치 묶음의 제작자 세트, 차면 설치 끝에 그 저장소의 배포가 고른 도구 홈에 푼다) 그것이 화면에 안 보이면 숨은 설정이 된다(#53).
 #   고른 것은 몸통이 사용자 환경변수 `PAISETUP_PERSONAL` 로 심어 설정 저장소의 배포 · 세션 훅도 같은 값을 따른다.
-# **첫 상태 — 기록이 있으면 기록, 없으면 Claude 만 켠다**(#52 마감). Claude 가 주로 일하는 도구라 처음 온 사람도 규율을 받고,
-#   가끔 맡기는 도구(Codex · agy · Copilot)는 부를 때 가볍게 둔다. 다 끈 기록(`personal=none`)도 기록이다 — 기록이 없는 것과 가른다.
+# **첫 상태 — 기록이 있으면 기록, 없으면 다 켠다.** 칸은 제품 칸을 따라 서므로 고른 도구만 켜진 채 뜬다 — 어느 도구로 일하든 같은
+#   규율 · 스킬을 받아, 문서 · DRM 일이 도구마다 다르게 돌지 않는다. 다 끈 기록(`personal=none`)도 기록이다 — 기록이 없는 것과 가른다.
+# 제품 칸을 켜면 그 도구의 칸도 켠다(아래 제품 칸 손) — 새로 고른 도구가 꺼진 칸으로 서면 사람이 「자세히 설정」을 열어 봐야 안다.
+#   켠 뒤 사람이 끈 칸은 그 값이 남는다.
 # 제품 칸에서 안 고른 도구는 끈다 — 깔 홈이 없다. 꺼진 칸은 켜져 있어도 넘기지 않는다.
 $lCfg = Get-El 'CfgLabel'
 $lSrc = Get-El 'CfgSource'
@@ -908,7 +910,7 @@ $lSrcText = Get-El 'CfgSourceText'
 $personalWant = if ($PersonalFor) { @($PersonalFor -split '[,\s]+' | Where-Object { $_ }) }
                 elseif ($WithPersonalConfig) { @('claude') }
                 elseif ($Recorded.ContainsKey('personal')) { @($Saved.Personal) }
-                else { @('claude') }
+                else { @($PersonalTools | ForEach-Object { $_.Key }) }
 $cPers = @()
 # 제작자 칸마다 사람이 고른 값(도구 → 참 · 거짓) — 짝 제품을 끄면 칸은 꺼진 채 잠기고, 다시 켜면 이 값이 돌아온다(`Sync-PersonalBoxes`).
 $PersWant = @{}
@@ -975,7 +977,13 @@ function Sync-PersonalSource {
   $lSrc.ToolTip = "$($lSrcText.Text)`n`n$cfgTip"
   Update-AdvSummary
 }
-foreach ($a in $cApps) { $a.Add_Click({ Sync-PersonalBoxes; Sync-VsCodeBox; Update-AdvSummary }) }
+foreach ($a in $cApps) {
+  $a.Add_Click({
+    param($sender)
+    if ($sender.IsChecked) { foreach ($p in @($cPers | Where-Object { $_.Tag.Pick -eq [string]$sender.Tag })) { $PersWant[$p.Tag.Key] = $true } }
+    Sync-PersonalBoxes; Sync-VsCodeBox; Update-AdvSummary
+  })
+}
 foreach ($b in @($cAuto, $cUpg)) { $b.Add_Click({ Update-AdvSummary }) }
 foreach ($b in $cPers) { $b.Add_Click({ param($sender) if ($sender.IsEnabled) { $PersWant[$sender.Tag.Key] = [bool]$sender.IsChecked }; Update-AdvSummary }) }
 $tRepo.Add_TextChanged({ Sync-PersonalSource })
