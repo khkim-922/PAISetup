@@ -36,6 +36,7 @@ python -X utf8 -I "$C" --help                                                   
 - 「그 일정 지워 줘」 → `show` 가 보인 그 줄의 `handle`(`delete`)
 - 「일정 보여 줘」 → `show`, 「둘 다 비는 때」 → `show <날> --who <이름의 일부> --free <분>`(아래 「답을 읽는 법」). 사람을 다른 손이
   이미 찾았으면 그 사람 파일(주소록의 people.json)을 `--people-file` 로 그대로 준다 — 이름을 옮겨 적지 않는다
+- 「그 회의 채팅에 뭐 올라왔어」 → 스킬 company-teams 의 `rooms --topic <제목의 낱말>` — 회의방은 일정과 같은 제목으로 선다
 - 「그 회의 어디서 해 · 누가 와 · 설명 뭐야 · Teams 링크」 → 그 줄의 `id` 로 `event <id>`. 「○○ 잡힌 일정 · 설명에 ○○ 든 회의」 → `find`
 - 「월요일 휴일이야」 → `show <그날>` 의 `holidays`
 - 「○○ 님들과 영상 회의 잡아 줘」 → `teams-meeting` — 채운 Teams 회의 예약 창을 사람 화면에 띄운다. 보내기는 사람이 Teams 에서 누르니

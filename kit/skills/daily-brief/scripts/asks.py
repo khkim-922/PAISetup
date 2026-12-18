@@ -22,7 +22,6 @@ import os
 import pathlib
 import re
 import secrets
-import shutil
 import subprocess
 import sys
 import time
@@ -31,6 +30,7 @@ from datetime import datetime
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 brief_const.py · 보고 글 읽기 · store.py — `-I` 로 돌아도 싣는다
 import brief_const as C  # noqa: E402
+from cli_answer import copilot_program  # noqa: E402 — 대답하는 Copilot CLI 만 「있다」(VS Code 의 발판은 진짜가 없으면 못 띄운다)
 from brief_inline import plain  # noqa: E402
 from detach import start_detached  # noqa: E402
 from brief_text import parse  # noqa: E402
@@ -103,12 +103,6 @@ def has_extension() -> bool:
 def claude_ready() -> bool:
     """VS Code 의 Claude Code 로 열 수 있나 — 등록된 VS Code 와 그 Claude Code 확장이 있다."""
     return vscode_exe() is not None and has_extension()
-
-
-def copilot_program() -> pathlib.Path | None:
-    """PATH 의 Copilot CLI(`COPILOT_NAMES` 차례) — 없으면 None."""
-    found = next((w for w in map(shutil.which, C.COPILOT_NAMES) if w), None)
-    return pathlib.Path(found) if found else None
 
 
 def opener() -> str:

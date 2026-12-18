@@ -72,7 +72,7 @@ $ANSWER_FILE = Join-Path $PSScriptRoot 'answer.json'
 $PUTBACK_FILE = Join-Path $PSScriptRoot 'putback.json'
 # 바꿀 것마다 받는 앱 — 시트 갈아 끼우기는 엑셀만이다
 $PUT_BACK_OP_APPS = [ordered]@{ 'replace' = @('Word', 'Excel', 'PPT'); 'insert' = @('Word', 'Excel', 'PPT')
-                                'rebuild' = @('Word', 'Excel', 'PPT'); 'sheets' = @('Excel') }
+                                'rebuild' = @('Word', 'Excel', 'PPT'); 'sheets' = @('Excel'); 'rows' = @('Excel') }
 # 평문 파일을 받는 바꿀 것마다의 말 — (파일 앞, 받는 꼴의 끝)
 $PUT_BACK_FILE_WORD = [ordered]@{ 'insert' = @('넣을', '넣는다'); 'rebuild' = @('갈아 끼울', '받는다'); 'sheets' = @('시트를 갈아 끼울', '받는다') }
 $PIECE_SPACE = '[ \t 　]+'         # 조각 안의 빈칸 한 무리 — 화면에 보이는 빈칸의 수 · 꼴이 달라도 맞춘다(줄은 안 건넌다)
@@ -98,6 +98,14 @@ $XL_SHEET_HIDDEN = 0               # 비켜 둔 옛 시트는 창에 안 보이�
 $OLD_SHEET = '~put-old-'           # 걷을 옛 시트가 비켜 서는 이름 — 새 파일의 시트 이름과 안 부딪친다
 $RUN_MARK_LENGTH = 6               # 비킨 이름에 붙이는 판 표의 길이 — 시트 이름 한도(31 자) 안에 든다
 $SOURCE_COPY_PREFIX = 'put-source-'    # 새 통합 문서를 여는 임시 사본의 이름 머리
+# 행 더하기(rows) — 새 행을 셈하는 자리를 재는 시험 값과 「셈하나」 의 두 답. 시험 값은 SUM · COUNT · COUNTA 가 다 바뀌는 수다
+$XL_SHIFT_DOWN = -4121
+$XL_FORMAT_FROM_LEFT_OR_ABOVE = 0  # 넣은 행이 위 행의 서식을 받는다 — 곧 본보기 행으로 덮는다
+$XL_CELL_TYPE_FORMULAS = -4123     # SpecialCells — 수식 칸
+$ROWS_PROBE = 1
+$ROWS_COUNT_IN, $ROWS_COUNT_OUT = 'in', 'out'
+$ROWS_COLUMN = '^[A-Z]{1,3}$'      # values 의 열쇠 — 열 글자
+$ROWS_SHOWN_MAX = 8                # 셈하는 자리를 말에 몇 개까지 적나 — 넘으면 수만 붙인다
 # 피벗 원본 글(R1C1) — 「시트!R1C1:R9C2」 · 「'시트 이름'!R1C1:R9C2」, 열 통째면 「시트!C1:C3」. 이름 · 표 · 바깥 자료는 안 맞는다
 $PIVOT_SOURCE = "^(?:'((?:[^']|'')+)'|([^'!\[\]]+))!(?:R(\d+)C(\d+):R(\d+)C(\d+)|C(\d+):C(\d+))$"
 

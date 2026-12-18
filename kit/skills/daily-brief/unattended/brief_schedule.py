@@ -23,7 +23,7 @@ import unattended_store as st
 import clock as tm
 from brief_kinds import AGAIN, NEW, STALE
 from brief_slots import times_given
-from launch_base import Cli
+from launch_base import Cli, usable
 
 
 def read_brief(folder: pathlib.Path) -> dict[str, Any] | None:
@@ -120,8 +120,9 @@ def clear(folder: pathlib.Path) -> bool:
 
 
 def program_present(setting: dict[str, Any]) -> bool:
-    """걸어 둔 명령줄이 그 자리에 있나."""
-    return pathlib.Path(setting["program"]).is_file()
+    """걸어 둔 명령줄을 띄울 수 있나 — 그 자리에 있고, Copilot 이면 대답까지 한다(`launch_base.usable`)."""
+    cli = cli_of(setting)
+    return usable(cli.kind, cli.path)
 
 
 def cell_of(setting: dict[str, Any] | None, key: str) -> dict[str, Any]:

@@ -38,8 +38,6 @@ import window_link as W
 
 NO_CLI = ("띄울 명령줄을 못 찾았다{where} — Claude Code(claude)도 GitHub Copilot CLI(copilot)도 없다. 정한 시각의 보고는 그 가운데 하나로 "
           "띄운다 — VS Code 확장만 깐 PC 면 확장 폴더의 resources/native-binary/claude.exe 를 --claude 로, Copilot CLI 는 그 자리를 --copilot 으로 준다")
-NO_SHELL = ("Copilot CLI({path})는 Windows 에서 셸로 PowerShell 6 이상(pwsh)을 쓰는데 이 PC 에 없다 — 없으면 보고가 아무 손도 못 부른다. "
-            "다음: PowerShell 7 을 깔고 같은 명령을 다시 준다")
 REQUESTS = "  Copilot 으로 띄운다 — 보고 한 판이 Copilot 의 프리미엄 요청을 쓴다(날마다 보고 시각마다 한 판)"
 CLOCK_MISSING = "  ⚠ 시계가 안 걸려 있어 이 보고는 안 뜬다. 다음: clock.py register"
 ADOPT_SKIPPED = {"unchosen": "[시계 — 걸 것이 없다: 시계가 안 걸려 있고 보고 시각표도 없다]",
@@ -56,7 +54,7 @@ REAIMED_OFF = " · 꺼 둔 채로"                       # 사람이 작업 스�
 
 def brief_wanted(args, home: pathlib.Path) -> tuple[list[str] | None, LB.Cli | None, str]:
     """`--at` · `--claude` · `--copilot` 을 재어 (보고 시각표, 띄울 명령줄, 거절의 말). 보고를 안 청했으면 (None, None, ""). 시각을 안 주면
-    기본 시각 하나다. 명령줄은 `launch_base.pick_cli` 가 고르고, 고른 Copilot 의 셸이 이 PC 에서 안 서면 거절한다."""
+    기본 시각 하나다. 명령줄은 `launch_base.pick_cli` 가 고른다."""
     if args.at is None:
         return None, None, ""
     times, bad = BS.times_given(args.at or [C.BRIEF_AT_DEFAULT])
@@ -72,8 +70,6 @@ def brief_wanted(args, home: pathlib.Path) -> tuple[list[str] | None, LB.Cli | N
     cli = LB.pick_cli(given, S.cli_of(held) if held else None)
     if cli is None:
         return None, None, NO_CLI.format(where=f"({args.claude or args.copilot})" if args.claude or args.copilot else "(PATH)")
-    if not LB.shell_ready(cli):
-        return None, None, NO_SHELL.format(path=cli.path)
     return times, cli, ""
 
 

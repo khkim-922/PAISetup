@@ -252,28 +252,32 @@ class Changes:
     ``after`` 는 파워포인트 장 · 엑셀 시트 번호(그 뒤에 넣는다 · None 이면 끝), ``rebuild`` 는 열린 문서의 내용을 통째로 갈아 끼울
     평문 파일 하나다(홀로만 준다 — 그 파일이 문서 전체다). ``drop_pivots`` 는 엑셀을 통째로 갈아 끼울 때 피벗을 잃어도 된다는 사람의
     답이다. ``sheets`` 는 엑셀의 이름이 같은 시트들의 내용만 갈아 끼울 평문 통합 문서 하나다(홀로만 준다 — 피벗은 남아 원본을 다시
-    건다). 무엇을 받나는 ``EDIT_CHANGES`` 표가 든다."""
+    건다). ``rows`` 는 엑셀의 본보기 행을 본떠 같은 시트에 넣을 행들 — 입히는 손의 ops ``rows`` 칸 그대로다(홀로만 준다). 무엇을 받나는
+    ``EDIT_CHANGES`` 표가 든다."""
     replace: tuple[tuple[str, str], ...] = ()
     insert: tuple[pathlib.Path, ...] = ()
     after: int | None = None
     rebuild: pathlib.Path | None = None
     drop_pivots: bool = False
     sheets: pathlib.Path | None = None
+    rows: dict | None = None
 
     def empty(self) -> bool:
-        """고칠 조각도 넣을 파일도 갈아 끼울 파일도 없나."""
-        return not self.replace and not self.insert and self.rebuild is None and self.sheets is None
+        """고칠 조각도 넣을 파일도 갈아 끼울 파일도 넣을 행도 없나."""
+        return not self.replace and not self.insert and self.rebuild is None and self.sheets is None and self.rows is None
 
     def swap_flag(self) -> str:
         """갈아 끼우는 판이면 그 깃발(``--rebuild-from`` · ``--sheets-from``), 아니면 빈 글자 — 멈춘 판의 말 · 다시 부르는 길이 이것으로 갈린다."""
         return "--rebuild-from" if self.rebuild is not None else "--sheets-from" if self.sheets is not None else ""
 
     def all_in(self, already) -> bool:
-        """입히는 손이 이미 들었다고 댄 것(``AlreadyIn.already``)이 이 바꿀 것의 조각 · 넣을 파일을 다 덮나 — 갈아 끼우기는 안 덮는다."""
+        """입히는 손이 이미 들었다고 댄 것(``AlreadyIn.already``)이 이 바꿀 것의 조각 · 넣을 파일 · 넣을 행을 다 덮나 — 갈아 끼우기는 안
+        덮는다."""
         ops = self.ops()
         pieces = {(a.get("old"), a.get("new")) for a in already if a.get("op") == "replace"}
         files = {a.get("file") for a in already if a.get("op") == "insert"}
-        return (self.rebuild is None and self.sheets is None and all((r["old"], r["new"]) in pieces for r in ops["replace"])
+        rows_in = self.rows is None or any(a.get("op") == "rows" for a in already)
+        return (self.rebuild is None and self.sheets is None and rows_in and all((r["old"], r["new"]) in pieces for r in ops["replace"])
                 and all(f in files for f in ops["insert"]))
 
     def ops(self) -> dict:
@@ -281,7 +285,8 @@ class Changes:
         def full(file):
             return str(pathlib.Path(file).resolve()) if file is not None else None
         return {"replace": [{"old": old.strip(), "new": new} for old, new in self.replace], "insert": [full(f) for f in self.insert],
-                "after": self.after, "rebuild": full(self.rebuild), "drop_pivots": self.drop_pivots, "sheets": full(self.sheets)}
+                "after": self.after, "rebuild": full(self.rebuild), "drop_pivots": self.drop_pivots, "sheets": full(self.sheets),
+                "rows": self.rows}
 
 
 @dataclass(frozen=True)
@@ -329,6 +334,9 @@ def change_document(path: pathlib.Path, app: str, changes: Changes, *, wait: flo
         answer = _put_back(changes, "-Path", str(path), "-App", app, "-WaitSeconds", str(int(wait)), timeout=wait + CHANGE_TIMEOUT)
     except subprocess.TimeoutExpired:
         cut = f"고치는 손이 {wait + CHANGE_TIMEOUT:.0f} 초 안에 안 끝나 끊었다"
+        if changes.rows is not None:   # 행을 넣고 값을 다 쓰기 전에 끊기면 「이미 들었다」가 반쯤 든 행을 못 알아본다
+            raise EcmError(f"{cut} — 저장하지 않았다. 창의 그 시트에 반쯤 넣은 행(빈 행 · 시험 값 1)이 남았을 수 있어 같은 바꿀 것으로 "
+                           "다시 부르면 행이 한 벌 더 든다 — 창을 찍어 보고, 남았으면 사람이 그 행을 지우거나 cancel-edit 로 버린다", stepped=True) from None
         if not changes.swap_flag():   # 조각 · 끼워 넣기는 다시 부르면 이미 든 것을 손이 가린다(「이미 들었다」)
             raise EcmError(f"{cut} — 어디까지 고쳤는지 모른다. 저장하지 않았다 — 같은 바꿀 것으로 다시 부르면 이미 든 것은 손이 「이미 "
                            "들었다」로 가리고 남은 것을 이른다", stepped=True) from None
@@ -356,6 +364,8 @@ def changed_of(answer: HandAnswer, changes: Changes, wait: float) -> Changed:
         raise RebuildStopped(rebuild_stopped_word(got, answer.words))
     if answer.code != CHANGE_STOPPED:   # 결과 줄 없이 죽었다(잡히지 않은 오류) — 어디까지 갔나를 손이 안 댔다
         raise EcmError(f"입히는 손이 결과 줄 없이 끝났다(종료 {answer.code}) — 창의 문서를 고쳤는지 모른다: {answer.words or '출력 없음'}")
+    if changes.rows is not None:   # 행 더하기는 멈추면 넣은 행을 걷어 보고, 걷었나를 손의 말이 든다
+        raise EcmError(f"{got.get('why') or answer.words} — 저장하지 않았다", stepped=True)
     done = "; ".join(f"{a.get('where')} {a.get('op')}" for a in applied) or "없음"
     raise EcmError(f"{got.get('why') or answer.words} — 고친 것: {done}. 저장하지 않았다 — "
                    "창에 그 판이 떠 있으니 사람이 보고 되돌리거나(Ctrl+Z) 그대로 둔다", stepped=True)
@@ -1703,6 +1713,8 @@ def _print_changed(done: Changed) -> None:
             print(f"고침 · {a.get('where')}: 「{a.get('old')}」 → 「{a.get('new')}」")
         elif a.get("op") in ("rebuild", "sheets"):
             print(f"갈아 끼움 · {a.get('where')}: {pathlib.Path(str(a.get('file', ''))).name}")
+        elif a.get("op") == "rows":
+            print(f"행 더함 · {a.get('where')}")
         else:
             print(f"넣음 · {a.get('where')}: {pathlib.Path(str(a.get('file', ''))).name}")
     print("저장했다 — 창은 그대로 떠 있다" if done.saved else "저장할 고침이 없었다 — 창의 판이 디스크의 판이다")
@@ -1749,9 +1761,19 @@ def changes_of(args) -> Changes:
     pairs = [(old, new) for old, new in args.replace or ()]
     for old_file, new_file in args.replace_file or ():
         pairs.append((read(old_file), read(new_file)))
+    rows = None
+    if args.add_rows:
+        try:
+            rows = json.loads(ep_command.text_file(args.add_rows, "--add-rows 의 파일"))
+        except ep_command.Stop as exc:
+            raise ArgsError(str(exc)) from exc
+        except json.JSONDecodeError as exc:
+            raise ArgsError(f"--add-rows 의 파일이 JSON 이 아니다: {exc}") from exc
+        if not isinstance(rows, dict):
+            raise ArgsError("--add-rows 의 파일은 JSON 개체 하나다 — 꼴은 스킬 drm-office-read 의 scripts/change_doc.ps1 머리 「rows」")
     return Changes(tuple(pairs), tuple(pathlib.Path(p) for p in args.insert_from or ()), args.after,
                    pathlib.Path(args.rebuild_from) if args.rebuild_from else None, bool(args.drop_pivots),
-                   pathlib.Path(args.sheets_from) if args.sheets_from else None)
+                   pathlib.Path(args.sheets_from) if args.sheets_from else None, rows)
 
 
 # ── 손가락의 구현 — (명령줄 인자, ECM 서버 | None) → 종료 값 ─────────────
@@ -3098,6 +3120,9 @@ ARGS = {
                                              help="엑셀 — 이 평문 통합 문서의 시트마다 이름이 같은 시트의 내용만 갈아 끼운다. 시트는 그대로라 "
                                                   "다른 시트의 수식 · 피벗이 계속 가리키고, 그 시트를 원본으로 쓰는 피벗은 같은 열 · 새 끝 행까지 "
                                                   "다시 걸어 새로 고친다 — 다른 바꿀 것과 함께 안 준다")),
+    "add_rows": (("--add-rows",), dict(default=None, metavar="파일",
+                                       help="엑셀 — 본보기 행을 본떠 같은 시트에 행을 넣는다. UTF-8 JSON 파일 하나 — 꼴은 스킬 drm-office-read 의 scripts/change_doc.ps1 머리 「rows」. "
+                                            "다른 바꿀 것과 함께 안 준다")),
     "desc_opt": (("--desc",), dict(default="", help="수정 내용 — 주면 고친 뒤 올리기 미리 보기와 확인 열쇠까지 낸다")),
     "desc": (("--desc",), dict(required=True, help="수정 내용 — 편집완료 창의 글칸 · 동료가 판 이력에서 읽을 한 줄")),
     "confirm_checkin": (("--confirm",), dict(required=True, help="preview-checkin(또는 --desc 를 준 edit · change)이 낸 확인 열쇠")),
@@ -3148,6 +3173,9 @@ EDIT_CHANGES = {
                      "시트 갈아 끼우기 — 평문 통합 문서의 시트마다 이름이 같은 시트의 내용만 바꾼다. 피벗 · 다른 시트의 수식은 남고, 그 "
                      "시트를 원본으로 쓰는 피벗은 같은 열 · 새 끝 행까지 다시 걸어 새로 고친다(다른 시트 수식의 범위는 안 넓힌다). 피벗이 "
                      "이웃 칸을 덮거나 오류 칸이 새로 나면 옛 판으로 되돌린다. 홀로만 준다"),
+    "rows": Change(("add_rows",),
+                   "행 더하기 — 엑셀의 본보기 행을 본떠(꾸밈 · 병합 · 입력 규칙 · 수식) 같은 시트에 행을 넣고 값을 쓴다. 다른 칸 · 시트는 "
+                   "그대로다. 새 행을 셈하는 수식 · 피벗을 재어, 셈하지 말라는데(기본) 셈해지면 넣은 행을 걷고 멈춘다. 홀로만 준다"),
 }
 EDIT_CHANGE_ARGS = tuple(a for c in EDIT_CHANGES.values() for a in c.flags)
 APP_WORD = {"Word": "워드", "Excel": "엑셀", "PPT": "파워포인트"}   # --help 가 앱 이름을 사람 말로 낼 때
