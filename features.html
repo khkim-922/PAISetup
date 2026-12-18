@@ -292,7 +292,12 @@
   }
   .mini > b { font-size: 15px; }
   .mini > span { color: var(--dim); font-size: 14px; margin-top: 3px; }
-  .mini.none { background: transparent; box-shadow: none; border: 1px dashed var(--line); border-left: 3px dashed var(--line); }
+  /* ── 도구별로 보기: 버튼은 스크립트가 칩의 받는 도구 꼬리표에서 짓는다 ── */
+  .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 12px; font-size: 13px; color: var(--dim); }
+  .pick button.t { cursor: pointer; font: inherit; font-size: 12.5px; line-height: 24px; padding: 0 10px; }
+  .pick button.t[aria-pressed="true"] { color: var(--fg); border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
+  .pick button.t:focus-visible { outline: 2px solid var(--c); outline-offset: 1px; }
+  .mini.off { opacity: .32; box-shadow: none; }
 
   /* ── 접는 칸 ── */
   details {
@@ -673,7 +678,7 @@
     <h3 class="sec"><span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span>실수를 미리 잡아 주는 훅</h3>
     <p class="h3-sub"><b>훅</b>은 AI 가 도구를 쓰기 전이나 뒤, 또는 글을 받을 때 저절로 도는 작은 점검입니다. 알려진 실수를 막거나 바른 길을 알려 줍니다.
        막는 것은 「막습니다」라고 적은 것뿐이고, 나머지는 알려 주기만 합니다.</p>
-    <div class="chips-grid">
+    <div class="chips-grid" data-tool-pick>
       <div class="mini"><b>큰 그림 먼저 재기</b><span class="tag"><code class="nm">image-gate</code><span class="k hook">Hook</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="src pai">PAI</span></span>
         <span>스크린샷이나 큰 그림은 보내기 전에 크기를 재고, 너무 크면 막고 줄여서 다시 열게 합니다. 그림 한 장에 대화가 멈추지 않습니다.</span></div>
       <div class="mini"><b>컨텍스트 알림</b><span class="tag"><code class="nm">context-alert</code><span class="k hook">Hook</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
@@ -682,7 +687,7 @@
         <span>사내에서 AI 의 답이 첫 글자도 없이 오래 멈췄다가 끊기면, 다음에 글을 보낼 때 「직전 요청이 몇 초 멈췄다가 끊겼다」를 AI 에게 알려 줍니다. AI 가 그 멈춤을 모른 채 일을 이어 가지 않게 합니다.</span></div>
       <div class="mini"><b>웹 다시 찾기</b><span class="tag"><code class="nm">web-retry</code><span class="k hook">Hook</span><span class="t claude">Claude</span><span class="src pai">PAI</span></span>
         <span>웹 검색이나 웹 가져오기가 실패하면, 이 PC 에서 쓸 수 있는 다른 길(curl · Tavily · agy)을 결과 곁에 알려 줍니다.</span></div>
-      <div class="mini"><b>위험한 셸 명령 잡기</b><span class="tag"><code class="nm">shell-slip</code><span class="k hook">Hook</span><span class="t claude">Claude</span><span class="src pai">PAI</span></span>
+      <div class="mini"><b>위험한 셸 명령 잡기</b><span class="tag"><code class="nm">shell-slip</code><span class="k hook">Hook</span><span class="t claude">Claude</span><span class="t copilot">Copilot</span><span class="src pai">PAI</span></span>
         <span>프로그램을 이름이나 창 제목으로 끄려 하면 먼저 묻습니다 — 같은 이름의 브라우저까지 닫힐 수 있어서입니다. 설치 · 배포 스크립트의 출력을 앞 몇 줄만 읽고 끊으면 쓰다 멈추므로 막습니다.</span></div>
       <div class="mini"><b>식은 레인 이어 묻기 한 번 멈춤</b><span class="tag"><code class="nm">lane-resume</code><span class="k hook">Hook</span><span class="t claude">Claude</span><span class="src pai">PAI</span></span>
         <span>배경으로 맡긴 레인을 한참 뒤에 이어 물으면 그 레인이 쌓은 기록을 캐시 없이 처음부터 다시 읽습니다. 그 첫 번을 한 번 멈추고 얼마나 식었는지 알려 새로 맡길지 고르게 합니다. 그 레인의 기억이 필요하면 그대로 다시 보내면 됩니다.</span></div>
@@ -690,9 +695,10 @@
         <span>코드 리뷰가 지적을 내놓으면, 그 지적을 고칠지 · 버릴지 · 이슈로 남길지 가르는 기준이 리뷰 지적 가르기 스킬에 있다고 곁에 알려 줍니다. 지적을 무조건 다 고치거나 그냥 넘기지 않게 합니다.</span></div>
       <div class="mini"><b>맡긴 일의 보고 꼴 알림</b><span class="tag"><code class="nm">envelope-tail-note</code><span class="k hook">Hook</span><span class="t claude">Claude</span><span class="src pai">PAI</span></span>
         <span>레인에 일을 맡기는 지시서에 맡기기 스킬 틀의 보고 꼴이 빠졌으면, 레인을 띄운 결과 곁에 그 사실과 돌아온 지적을 가를 기준을 알려 줍니다. 손으로 쓴 지시서로 맡긴 일도 판정 없이 돌아오지 않게 합니다.</span></div>
-      <div class="mini"><b>PowerShell 한글 지키기</b><span class="tag"><code class="nm">utf8-bom</code><span class="k hook">Hook</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="src pai">PAI</span></span>
+      <div class="mini"><b>검사 남기기 알림</b><span class="tag"><code class="nm">keep-check-note</code><span class="k hook">Hook</span><span class="t claude">Claude</span><span class="src pai">PAI</span></span>
+        <span>검사 파일(<code>test_*.py</code> · <code>tests/</code> · <code>check-*</code> 따위)을 쓰면, 그 검사를 영구히 남길지 가르는 기준이 검사 설계 스킬에 있다고 곁에 알려 줍니다. 남기지 않을 검사를 다 짓고 나서야 커밋 단계에서 걸리지 않게 합니다.</span></div>
+      <div class="mini"><b>PowerShell 한글 지키기</b><span class="tag"><code class="nm">utf8-bom</code><span class="k hook">Hook</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="t copilot">Copilot</span><span class="src pai">PAI</span></span>
         <span>윈도우 파워셸 5.1 은 BOM 없는 스크립트의 한글을 깨뜨려 읽습니다. 고친 <code>.ps1</code> · <code>.psm1</code> · <code>.psd1</code> 에 BOM 을 찍어 둡니다.</span></div>
-      <div class="mini none"><b>Copilot 은 빠집니다</b><span>Copilot 에는 이 문들이 걸리지 않습니다 — 묻지 않고 도는 만큼 지켜보며 씁니다.</span></div>
     </div>
   </section>
 
@@ -959,6 +965,50 @@
       var tip = dd.textContent.replace(/\s+/g, ' ').trim();
       var hits = document.querySelectorAll(sel);
       for (var j = 0; j < hits.length; j++) if (!hits[j].title) hits[j].title = tip;
+    }
+  })();
+
+  // 「도구별로 보기」 — data-tool-pick 칸 위에 도구 버튼을 단다. 도구 목록 · 수는 칩마다 달린 받는 도구 꼬리표(.t)에서 읽어,
+  // 꼬리표 말고는 따로 적은 사본이 없다. 버튼을 누르면 그 도구가 받지 않는 칩을 흐리고, 다시 누르면 다 보인다.
+  (function () {
+    var grids = document.querySelectorAll('[data-tool-pick]');
+    for (var g = 0; g < grids.length; g++) build(grids[g]);
+
+    function build(grid) {
+      var cards = grid.querySelectorAll('.mini'), keysOf = [], order = [], label = {}, count = {};
+      for (var i = 0; i < cards.length; i++) {
+        var tags = cards[i].querySelectorAll('.tag .t');
+        keysOf.push([]);
+        for (var j = 0; j < tags.length; j++) {
+          var key = tags[j].className.replace(/\bt\b/, '').trim();
+          keysOf[i].push(key);
+          if (!(key in count)) { order.push(key); count[key] = 0; label[key] = tags[j].textContent.trim(); }
+          count[key]++;
+        }
+      }
+      if (order.length < 2) return;
+      var bar = document.createElement('div');
+      bar.className = 'pick';
+      bar.setAttribute('role', 'group');
+      bar.setAttribute('aria-label', '도구별로 보기');
+      bar.appendChild(document.createTextNode('도구별로 보기'));
+      var buttons = [];
+      order.forEach(function (key) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 't ' + key;
+        b.textContent = label[key] + ' ' + count[key];
+        b.setAttribute('aria-pressed', 'false');
+        b.addEventListener('click', function () {
+          var on = b.getAttribute('aria-pressed') !== 'true';
+          buttons.forEach(function (o) { o.setAttribute('aria-pressed', o === b && on ? 'true' : 'false'); });
+          for (var i = 0; i < cards.length; i++)
+            cards[i].classList.toggle('off', on && keysOf[i].indexOf(key) < 0);
+        });
+        buttons.push(b);
+        bar.appendChild(b);
+      });
+      grid.parentNode.insertBefore(bar, grid);
     }
   })();
 </script>

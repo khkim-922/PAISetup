@@ -286,6 +286,12 @@ Claude 칸을 켜면 VS Code 사용자 설정(`%APPDATA%\Code\User\settings.json
 
 Claude · Codex · Copilot 의 CLI 가 Node.js 로 돌아서, 무엇을 골랐든 늘 깔린다.
 
+- 관리자 승인이 서는 PC 는 winget 이 PC 전체(`C:\Program Files\nodejs`)에 깐다. 관리자 승인을 얻을 수 없는 PC(표준 사용자에 승인 창이 꺼졌거나 막힌 PC)는
+  nodejs.org 의 판 목록에서 가장 새 LTS 의 공식 zip 을 받아, 같은 서버의 SHA-256 목록과 맞을 때만 `%LOCALAPPDATA%\Programs\nodejs` 에
+  풀고 그 자리를 사용자 PATH 에 더한다. 관리자 없이 서고, npm 전역 자리는 winget 판과 같은 `%APPDATA%\npm` 이다. nodejs.org 를 못
+  열거나 받은 것이 안 맞으면 그 PC 에서 Node 는 못 깐 것으로 서고 IT 에 요청할 이름을 알린다. 그 자리에 선 Node 는 다음 설치가 같은
+  길로 새 LTS 에 올린다
+
 - 안티그래비티 CLI(`agy`)만은 Node 를 안 쓴다. 처음 깔 때는 공식 설치 스크립트가 읽는 판 목록에서 실행 파일(2백 MB 넘는 한
   파일)을 여러 연결로 나눠 받고, 판 목록이 댄 SHA512 가 맞을 때만 공식 스크립트와 같은 자리(`%LOCALAPPDATA%\agy\bin`)에 두고 그 자리를
   사용자 PATH 끝에 더한다. 판 목록을 못 읽거나 받기 · 확인 · 실행이 지면 winget 이 깐다
@@ -399,8 +405,9 @@ Git · Python · GitHub CLI 는 코드를 짤 사람용이고, 설치 창에 칸
 - Python 은 python.org 에서 받는다. 판 줄(`3.14` — 설정 저장소의 도구 선언이 정한다) 안에서 설치본이 있는 가장 높은 판을 고르고,
   깔린 판보다 높을 때만 그 위에 올린다. 받은 설치본은 Python Software Foundation 서명을 확인하고 돌린다. python.org 를 못 열면
   winget 이다
-- Node.js · GitHub CLI 는 PC 전체에 깔려 관리자 승인이 든다. 승격이 안 서는 PC(표준 사용자)에서는 걸지 않는다. 없는 것은 빨간
-  줄로 IT 에 요청할 이름을 알리고, 깔린 것 올리기는 노란 줄로 넘긴다
+- GitHub CLI 는 관리자 승인이 서는 PC 면 winget 이 PC 전체에 깐다. 관리자 승인을 얻을 수 없는 PC 는 GitHub 의 공식 릴리스에서
+  zip 을 받아, 같은 릴리스의 SHA-256 목록과 맞을 때만 `%LOCALAPPDATA%\Programs\gh` 에 풀고 그 안의 `bin` 을 사용자 PATH 에 더한다.
+  그 길이 지면 빨간 줄로 IT 에 요청할 이름을 알린다. Node.js 도 그런 PC 에서 사용자 폴더에 선다(위 「Node.js 와 npm 전역 폴더」)
 
 빼려면 `Setup.exe -NoDevTools` 로 부른다. 다만 Python 으로 도는 것이 서는 자리면 Python 만은 깐다 — 설치 창이 까닭을 그 줄에
 적는다. 뺀 것은 고른 것의 기록에 남아 다음 설치 창 · 자동 실행도 빼고, 다시 깔려면 `Setup.exe -DevTools` 로 한 번 부른다.
@@ -556,6 +563,7 @@ Claude 를 고르면 아래 훅이 홈 설정에 등록된다.
 | 이어 묻기 값 | 캐시가 식은 큰 배경 레인에 `SendMessage` 로 이어 물으면 첫 번은 막고, 얼마나 식었고 다시 읽힐 맥락이 얼마인지를 사유로 보인다. 같은 메시지를 그대로 다시 보내면 통과한다 |
 | 리뷰 지적의 자 | `/code-review` 가 지적을 내면 그 결과 곁에, 지적을 고칠지 · 버릴지 · 이슈로 돌릴지 가르는 자가 스킬 `norm-review-fix` 에 있다는 한 줄을 붙이고, 막지는 않는다 |
 | 봉투 꼬리 알림 | 레인을 띄우는 `Agent` 호출의 지시서가 `agent-envelope` 의 종류 파일(보고 꼬리를 레인에 닿게 하는 계약 파일)을 가리키지 않으면, 띄운 결과 곁에 그 사실과 거둘 때 쓸 자(`norm-review-fix`)를 한 줄 붙이고, 막지는 않는다. 종류 파일을 가리키는 지시서인데 `model` 인자가 없는 띄우기는 막는다 — 인자가 없으면 레인이 띄우는 세션의 모델로 뜬다 |
+| 검사 남기기 알림 | 검사 파일 꼴(`test_*.py` · `tests/` · `_check/` · `check-*` · `gates.d/` 따위)의 경로에 `Write` · `Edit` 가 돌면, 그 검사를 영구히 남길지는 스킬 `check-design` 이 가른다는 한 줄을 결과 곁에 붙이고, 막지는 않는다 |
 
 - 그림 문은 그림 · PDF 를 읽을 때와 화면 캡처 도구에만, PowerShell UTF-8 BOM 보정은 `.ps1` · `.psm1` · `.psd1` 을 쓸 때만 뜬다 —
   회사 PC 에서는 훅 하나를 띄우는 데 0.3 초쯤 들어, 할 일이 없는 도구 호출에는 안 띄운다
@@ -595,7 +603,7 @@ Codex 를 고르면 자리와 관계없이 우리 훅 셋이 `~/.codex/config.to
 
 | 자리 | 무엇 |
 |---|---|
-| `~/.copilot/settings.json` 의 `hooks` | `preToolUse` · `postToolUse` · `userPromptSubmitted` 에 우리 항목 하나씩 — 견본 폴더의 `copilot-hooks.py` 를 부른다 |
+| `~/.copilot/settings.json` 의 `hooks` | `preToolUse` · `postToolUse` 에 우리 항목 하나씩 — 견본 폴더의 `copilot-hooks.py` 를 부른다 |
 | 사용자 환경변수 `SKILL_CHAR_BUDGET` | `60000` — Copilot 이 세션에 싣는 스킬 설명 목록의 글자 한도다. 기본 한도로는 우리 스킬 설명이 다 안 실려, 잘린 스킬은 이름만 실리고 언제 여는지를 적은 글이 모델에 안 간다 |
 
 | Copilot 훅 | 하는 일 |

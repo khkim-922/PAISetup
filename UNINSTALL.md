@@ -403,8 +403,9 @@ PowerShell 의 스크립트 실행이 윈도 기본값으로 막혀 있던 PC �
 
 프로그램(VS Code · Node · Git · Python · GitHub CLI · 고른 도구의 CLI · 데스크탑 앱)은 회사와 무관해 남겨도 된다.
 
-지우려면 윈도우의 「앱」 화면이나 `winget uninstall` 을 쓴다. VC++ 런타임은 지우지 않는다 — 그 PC 의 다른 프로그램도 같은 런타임을
-쓴다.
+지우려면 윈도우의 「앱」 화면이나 `winget uninstall` 을 쓴다. 사용자 폴더에 풀어 둔 것(`%LOCALAPPDATA%\Programs` 아래의 `nodejs` ·
+`gh` · `poppler`)은 「앱」 화면에 안 뜬다 — 그 폴더를 지우고 사용자 PATH 에서 그 줄을 뺀다. VC++ 런타임은 지우지 않는다 — 그 PC 의 다른
+프로그램도 같은 런타임을 쓴다.
 
 설치가 `~/repos` 아래 저장소에 걸어 둔 폴더 신뢰(고른 도구 · VS Code)와 데스크탑 앱의 프로젝트 목록도 그 저장소들만 가리키니 남겨도
 된다.
