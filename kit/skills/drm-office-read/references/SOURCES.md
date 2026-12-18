@@ -13,7 +13,7 @@
 
 - **어디서** — mail-secretary `secretary/office_read.ps1` 의 `Format-Cell`(9f9cf9b) · 동료 `office-com-read/scripts/read-office.ps1` 의
   `Write-PPTShape` 와 오류 칸 표(2ef0ddb3f65c)
-- **어떻게 따라가나** — 손으로 따라간다. 좌표는 그 몫을 받은 함수 머리에 있다 — 칸 글은 이제 씨앗 서식 엔진(`xl_shown.py`)이 짓는다 · 오류 칸 표 `$XL_ERROR_TEXT` 를 쓰는 값 격자의 JSON 고리 `ConvertTo-JsonRows` · 묶음 펴기 `Get-PptLeafShapes`(`read-ppt.ps1`)
+- **어떻게 따라가나** — 손으로 따라간다. 좌표는 그 몫을 받은 함수 머리에 있다 — 칸 글은 이제 씨앗 서식 엔진(`xl_shown.py`)이 짓는다 · 오류 칸 표 `$XL_ERROR_TEXT` 를 쓰는 값 격자의 JSON 고리 `ConvertTo-JsonRows` · 묶음 펴기 `Get-PptLeafShapes`(`ppt-shapes.ps1`)
 
 | 짝 | 무엇 | 여기서 |
 |---|---|---|

@@ -53,7 +53,8 @@ $ErrorActionPreference = 'Stop'
 # 화면 줄은 UTF-8 이다 — 안 걸면 콘솔의 코드 페이지(한국어 윈도우는 949)로 나가, 그것을 UTF-8 로 읽는 셸(Git Bash)에서 그림 경로가 깨진다
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'office-session.ps1')
-. (Join-Path $PSScriptRoot 'office-read.ps1')      # 띄우기 · 끝내기 · 남긴 자리와 지문 · 그림 줄이기
+# 띄우기 · 끝내기 · 남긴 자리와 지문 · 그림 줄이기 · 그림 견줌(Acrobat 쪽 받기의 형) — 읽는 조각(싣개 office-read.ps1)은 안 싣는다
+foreach ($piece in @('office-values.ps1', 'office-base.ps1', 'office-keep.ps1', 'acrobat-pages.ps1')) { . (Join-Path $PSScriptRoot $piece) }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @"
 using System;
@@ -80,7 +81,7 @@ $ALT_SETTLE_MS = 250
 $ACTIVATE_SETTLE_MS = 350
 $FRONT_POLL_MS = 50
 # 장 그림을 집는 틈(ms) · 그림이 그대로여야 멎은 것으로 보는 동안(ms — 느린 넘기기 효과는 한 틈 사이에 거의 안 바뀌어, 한 틈의 견줌으로는
-# 효과 가운데를 멎은 것으로 읽는다) · 한 색으로 볼 밝기 폭(0~255 — 그려지기 전의 빈 쇼 창은 한 색이다). 멎었다고 볼 차는 값 자리의 $SHOT_STILL_DIFF
+# 효과 가운데를 멎은 것으로 읽는다) · 한 색으로 볼 밝기 폭(0~255 — 그려지기 전의 빈 쇼 창은 한 색이다). 멎었다고 볼 차는 Acrobat 쪽 받기(acrobat-pages.ps1)의 $SHOT_STILL_DIFF
 $DRAWN_POLL_MS = 150
 $DRAWN_STILL_MS = 600
 $BLANK_SPREAD = 4
@@ -89,7 +90,7 @@ $PP_POINTER_HIDDEN = 3
 # 장 그림의 이름 — 남기는 판에서 긴 변을 줬을 때만 그 값을 단다(안 준 판은 줄이는 손의 기본 눈금이라 달 값이 없다)
 $SLIDE_NAME = 'slide-{0}{1}'
 # 그 장으로 남긴 것 전부 — 긴 변을 안 준 판(slide-<장>.webp)과 준 판(slide-<장>.e<긴 변>.webp). 다른 장 · 그림만 뜬 것은 안 걸린다
-$KEPT_SLIDE_PATTERN = '^slide-{0}(\.e\d+)?\.webp$'
+$KEPT_SLIDE_PATTERN = '^' + ($SLIDE_NAME -f '{0}', '(\.e\d+)?') + [regex]::Escape($KEPT_SHOT_EXT) + '$'
 
 # ── 말 ─────────────────────────────────────────────────────────────────
 $NO_SLIDES = 'Slides 에 슬라이드 번호가 없다'
@@ -267,38 +268,32 @@ function Select-ShowSlide {
     $Show.View.GotoSlide($N)
 }
 
-function Get-NewestPowerPoint {
-    <# 가장 나중에 뜬 파워포인트 프로세스 — 다른 보안 맥락에서 뜬 POWERPNT 는 StartTime 을 못 읽어 정렬을 통째로 깨뜨려, 읽히는 것만
-       고른다. 조회(프로세스) #>
-    Get-Process POWERPNT | Where-Object { $_.StartTime } | Sort-Object StartTime -Descending | Select-Object -First 1
-}
-
 function Test-ShowFront {
     <# 앞에 있는 창이 이 슬라이드쇼 창인가 — 쇼 창의 손잡이로 가린다(프로세스 Id 만 보면 같은 파워포인트의 다른 덱 창도 지나간다).
        쇼 창 손잡이가 비어 오는 판에서는 프로세스 Id 로 본다. 조회(전경 창) #>
-    param([IntPtr]$ShowHandle, $Proc)
+    param([IntPtr]$ShowHandle, [int]$AppPid)
     if ($ShowHandle -ne [IntPtr]::Zero) { return ([Fg]::GetForegroundWindow() -eq $ShowHandle) }
-    return ([Fg]::Pid() -eq $Proc.Id)
+    return ([Fg]::Pid() -eq $AppPid)
 }
 
 function Wait-ShowFront {
     <# 쇼 창을 전경으로 올리고 올라왔는지 **확인한다** — 이미 앞이면 그대로, 아니면 Alt(전경 잠금 해제) · 앞으로 올리기 · 쇼 창 짚기를
        되풀이하며 올라오기를 본다. 안 올라오면 다른 창이 찍히는데 파일은 멀쩡히 생긴다. 내는 것: 올라왔나. 전경 창 #>
-    param($Ws, $Show, [IntPtr]$ShowHandle, $Proc)
+    param($Ws, $Show, [IntPtr]$ShowHandle, [int]$AppPid)
     for ($try = 0; $try -lt $FRONT_TRIES; $try++) {
-        if (Test-ShowFront -ShowHandle $ShowHandle -Proc $Proc) { return $true }
+        if (Test-ShowFront -ShowHandle $ShowHandle -AppPid $AppPid) { return $true }
         $Ws.SendKeys('%')                   # Alt 한 번 = 전경 잠금 해제
         Start-Sleep -Milliseconds $ALT_SETTLE_MS
-        $Ws.AppActivate($Proc.Id) | Out-Null
+        $Ws.AppActivate($AppPid) | Out-Null
         Start-Sleep -Milliseconds $ACTIVATE_SETTLE_MS
-        $Ws.AppActivate($Proc.Id) | Out-Null
+        $Ws.AppActivate($AppPid) | Out-Null
         try { $Show.Activate() } catch { }  # 프로세스 Id 로는 그 프로세스의 다른 덱 창이 올라올 수 있다 — 쇼 창을 짚어 올린다
         $watch = [Diagnostics.Stopwatch]::StartNew()
-        while ($watch.ElapsedMilliseconds -lt $ACTIVATE_SETTLE_MS -and -not (Test-ShowFront -ShowHandle $ShowHandle -Proc $Proc)) {
+        while ($watch.ElapsedMilliseconds -lt $ACTIVATE_SETTLE_MS -and -not (Test-ShowFront -ShowHandle $ShowHandle -AppPid $AppPid)) {
             Start-Sleep -Milliseconds $FRONT_POLL_MS
         }
     }
-    return (Test-ShowFront -ShowHandle $ShowHandle -Proc $Proc)
+    return (Test-ShowFront -ShowHandle $ShowHandle -AppPid $AppPid)
 }
 
 function Get-ScreenClip {
@@ -343,11 +338,11 @@ function Wait-SlideDrawn {
 function Get-SlideShot {
     <# 넘긴 장의 다 그린 그림 — 쇼 창을 앞으로 올리고(Wait-ShowFront) 그림이 멎기를 기다린 뒤(Wait-SlideDrawn) 쇼 창이 아직 앞인가를 본다.
        기다린 사이 다른 창이 올라왔으면 다시 올려 다시 받고, $FRONT_TRIES 번에 못 받으면 던진다. 내는 것: Bitmap #>
-    param($Ws, $Show, [IntPtr]$ShowHandle, $Proc, $Rect, [int]$Wait, $Before)
+    param($Ws, $Show, [IntPtr]$ShowHandle, [int]$AppPid, $Rect, [int]$Wait, $Before)
     for ($try = 0; $try -lt $FRONT_TRIES; $try++) {
-        if (-not (Wait-ShowFront -Ws $Ws -Show $Show -ShowHandle $ShowHandle -Proc $Proc)) { break }
+        if (-not (Wait-ShowFront -Ws $Ws -Show $Show -ShowHandle $ShowHandle -AppPid $AppPid)) { break }
         $bmp = Wait-SlideDrawn -Rect $Rect -Wait $Wait -Before $Before
-        if (Test-ShowFront -ShowHandle $ShowHandle -Proc $Proc) { return $bmp }
+        if (Test-ShowFront -ShowHandle $ShowHandle -AppPid $AppPid) { return $bmp }
         $bmp.Dispose()
     }
     throw $SHOW_NOT_FRONT
@@ -364,11 +359,12 @@ function Get-SlidePngPath([string]$OutRoot, [int]$N, [string]$EdgeTag) {
 }
 
 function Close-SlideShow {
-    <# 장 찍기의 끝 정리를 엮는다 — 쇼를 닫고 · 이 판이 연 덱을 닫고 · 앱을 끝낸다(찍는 사이 사람이 연 덱이 남았으면 앱을 살려 둔다) #>
-    param($Show, $Session, $Ppt, [hashtable]$SpawnedPids, [IntPtr]$Job)
+    <# 장 찍기의 끝 정리를 엮는다 — 쇼를 닫고 · 이 판이 연 덱을 닫고 · 판의 끝 정리(씨앗 Close-OfficeRun — 앱 끝내기 · 그 덱의 복구
+       항목 · 잠금 파일. 찍는 사이 사람이 연 덱이 남았으면 앱을 살려 둔다) #>
+    param($Show, $Session, $Ppt, [hashtable]$SpawnedPids, [IntPtr]$Job, [string]$LiteralPath)
     if ($null -ne $Show) { try { $Show.View.Exit() } catch { } }
     Close-OwnedDocument $Session
-    Close-OfficeApps -AppByName @{ PPT = $Ppt } -SpawnedPids $SpawnedPids -Job $Job
+    Close-OfficeRun -AppByName @{ PPT = $Ppt } -SpawnedPids $SpawnedPids -Job $Job -Paths @($LiteralPath)
 }
 
 function Invoke-SlideShots {
@@ -383,7 +379,7 @@ function Invoke-SlideShots {
     $made = @()
     $last = $null                          # 앞 장의 그림 — 다음 장이 그려졌나를 그것과 견준다
     try {
-        Initialize-ScanTypes               # 그림 견줌(DrmScan.Img)의 형 — 읽는 부품의 스캔본 판독과 한 정의다
+        Initialize-ScanTypes               # 그림 견줌(DrmScan.Img)의 형 — Acrobat 쪽 받기와 한 정의다
         $ws = New-ShellKeys
         $ppt = New-OfficeApp -AppName 'PPT' -SpawnedPids ([ref]$SpawnedPids) -Job $Job
         # 창과 함께 연다 — 사람이 연 덱이면 그 발표로 쇼만 띄우고 안 닫는다
@@ -398,14 +394,14 @@ function Invoke-SlideShots {
         $clip = Get-SlideClip -Pres $pres -Screen $screen
         Write-ClipNote -Clip $clip -Screen $screen
         $showHandle = Get-ShowHandle -Show $show
+        $appPid = Get-OfficeAppPid -App $ppt -AppName 'PPT'   # 앞으로 올릴 프로세스 — 앱의 창 손잡이에게 묻는다
         foreach ($n in $Shoot) {
-            $proc = Get-NewestPowerPoint
             if ($null -eq $last -and (Get-ShowSlideIndex -Show $show) -ne $n) {
                 # 넘기기 전에 선 장의 그림 — 첫 장도 「앞 장과 다르다」로 넘기기가 그려졌나를 본다(안 그러면 덜 넘어간 앞 장이 그대로 찍힌다)
-                $last = Get-SlideShot -Ws $ws -Show $show -ShowHandle $showHandle -Proc $proc -Rect $clip.Rect -Wait $Wait -Before $null
+                $last = Get-SlideShot -Ws $ws -Show $show -ShowHandle $showHandle -AppPid $appPid -Rect $clip.Rect -Wait $Wait -Before $null
             }
             Select-ShowSlide -Show $show -N $n
-            $shot = Get-SlideShot -Ws $ws -Show $show -ShowHandle $showHandle -Proc $proc -Rect $clip.Rect -Wait $Wait -Before $last
+            $shot = Get-SlideShot -Ws $ws -Show $show -ShowHandle $showHandle -AppPid $appPid -Rect $clip.Rect -Wait $Wait -Before $last
             $png = Get-SlidePngPath -OutRoot $OutRoot -N $n -EdgeTag $EdgeTag
             $shot.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
             if ($last) { $last.Dispose() }
@@ -414,8 +410,8 @@ function Invoke-SlideShots {
         }
     } finally {
         if ($last) { $last.Dispose() }
-        # 끄고 끝내는 판정은 읽는 부품이 든다 — 붙은 파워포인트가 사람의 것이었나는 New-OfficeApp 이 띄움 기록(-SpawnedPids)에 적는다
-        Close-SlideShow -Show $show -Session $session -Ppt $ppt -SpawnedPids $SpawnedPids -Job $Job
+        # 끄고 끝내는 판정은 씨앗이 든다 — 붙은 파워포인트가 사람의 것이었나는 New-OfficeApp 이 띄움 기록(-SpawnedPids)에 적는다
+        Close-SlideShow -Show $show -Session $session -Ppt $ppt -SpawnedPids $SpawnedPids -Job $Job -LiteralPath $Full
     }
     return $made
 }

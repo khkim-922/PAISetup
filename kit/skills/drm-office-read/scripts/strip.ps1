@@ -131,11 +131,9 @@ function Read-PlainText {
 # ── 워드 · PDF — WordOpenXML 속성(Flat OPC)을 되감는다 ─────────────────────────────────────────
 
 function Save-PlainWord {
-    <# 워드 · PDF 하나를 벗기는 걸음을 엮는다 — (PDF 면 안내창 값 확인) 읽기 전용 열기(글자 파일로 연 판은 거기서 던진다) → (쪽 고름 ·
-       읽을 글이면) 쪽 수와 고른 쪽 자리(Get-WordPageBounds) → (읽을 글이면) 목차(Format-WordOutlineText) · 글 밖 셈 → 패키지(Get-WordPackages) ·
-       글이 비었나(Get-WordBodyText — 스캔본일 수 있다는 표지) → 닫기 → 짓는 손(docx · 읽을 글이면 pandoc 글도) → 목차와 글.
-       쪽 고름이면 쪽마다 그 쪽 범위의 패키지 하나다(Get-PlainPageFiles) — 글은 쪽마다 「### 쪽 N」 머리를 단다. 통째 읽을 글이면 겉 표마다의
-       쪽(Get-WordTablePages)을 짓는 손에 넘겨 표 목록에 싣는다. 표 고름(-Tables)이면 글은 목차 없이 고른 표의 글이다(목차 · 글 밖을 안 센다).
+    <# 워드 · PDF 하나를 벗기는 걸음을 엮는다 — (PDF 면 안내창 값 확인) 열린 문서에서 사실 모으기(Get-WordStripFacts) → 짓는 손(docx · 읽을
+       글이면 pandoc 글도) → 목차와 글. 쪽 고름이면 쪽마다 그 쪽 범위의 패키지 하나다(Get-PlainPageFiles) — 글은 쪽마다 「### 쪽 N」 머리를
+       단다. 통째 읽을 글이면 겉 표마다의 쪽을 짓는 손에 넘겨 표 목록에 싣는다. 표 고름(-Tables)이면 글은 목차 없이 고른 표의 글이다.
        내는 것: @{ Files; Text = 목차와 글(읽을 글일 때); Converted = PDF 를 워드가 변환했나; Empty; Pages = 쪽 수(셌을 때); Visual;
        Tables = 겉 표 수(읽을 글일 때) } #>
     param($App, [string]$LiteralPath, [string]$Plain, [string]$Mode, [int[]]$Pages = @(), [int[]]$Tables = @())
@@ -143,31 +141,42 @@ function Save-PlainWord {
     if ($isPdf) { Assert-WordPdfQuiet -App $App -Remedy $WORD_PDF_REMEDY }
     $reading = $Mode -eq 'Text'
     $picking = $reading -and $Tables.Count
-    $count = 0; $bounds = @(); $outline = ''; $visual = @{}; $tablePages = @()
-    $session = Open-ReadOnlyWord -App $App -LiteralPath $LiteralPath
-    try {
-        $doc = $session.Document
-        if ($reading -or $Pages.Count) {
-            $count = Get-WordPageCount -Doc $doc
-            $bounds = @(Get-WordPageBounds -Doc $doc -Pages $Pages -Count $count)
-        }
-        if ($reading -and -not $picking) {
-            $outline = Format-WordOutlineText -Doc $doc -Count $count -Pages $Pages -Converted $isPdf
-            $visual = Measure-WordVisual -Doc $doc -Bounds $bounds
-        }
-        if ($reading -and -not $Pages.Count) { $tablePages = @(Get-WordTablePages -Doc $doc) }
-        $packages = @(Get-WordPackages -Doc $doc -Bounds $bounds)
-        $empty = Test-TextEmpty -Text (Get-WordBodyText -Doc $doc -Bounds $bounds)
-    } finally { Close-OwnedDocument $session }
-    $files = @(Get-PlainPageFiles -Plain $Plain -Packages $packages)
+    $facts = Get-WordStripFacts -App $App -LiteralPath $LiteralPath -Reading $reading -Picking $picking -Pages $Pages -Converted $isPdf
+    $files = @(Get-PlainPageFiles -Plain $Plain -Packages $facts.Packages)
     $md = if ($reading) { "$Plain$KEPT_TEXT_EXT" } else { '' }
     $summary = Invoke-PlainBuild -Kind docx -Works @($files | ForEach-Object { @{ Content = $_.Content; Plain = $_.Path } }) -Text $md `
                                  -Pages @($files | Where-Object { $_.Page } | ForEach-Object { $_.Page }) -Tables $(if ($picking) { $Tables } else { @() }) `
-                                 -TablePages $tablePages
-    $text = if ($md) { $outline + (Read-PlainText $md) } else { '' }
+                                 -TablePages $facts.TablePages
+    $text = if ($md) { $facts.Outline + (Read-PlainText $md) } else { '' }
     $tableCount = if ($summary) { [int]$summary.tables } else { 0 }
-    return @{ Files = @($files | ForEach-Object { @{ Path = $_.Path; Tag = $_.Tag } }); Text = $text; Converted = $isPdf; Empty = $empty; Pages = $count
-              Visual = $visual; Tables = $tableCount }
+    return @{ Files = @($files | ForEach-Object { @{ Path = $_.Path; Tag = $_.Tag } }); Text = $text; Converted = $isPdf; Empty = $facts.Empty
+              Pages = $facts.Count; Visual = $facts.Visual; Tables = $tableCount }
+}
+
+function Get-WordStripFacts {
+    <# 워드 · PDF 하나를 읽기 전용으로 열어(글자 파일로 연 판은 거기서 던진다) 벗기기에 드는 사실을 한 번에 모으고 닫는다 — (쪽 고름 · 읽을
+       글이면) 쪽 수와 고른 쪽 자리(Get-WordPageBounds) · (표 고름이 아닌 읽을 글이면) 목차(Format-WordOutlineText) · 글 밖 셈 · (통째 읽을
+       글이면) 겉 표마다의 쪽(Get-WordTablePages) · 패키지(Get-WordPackages) · 글이 비었나(Get-WordBodyText — 스캔본일 수 있다는 표지).
+       조회(문서). 내는 것: @{ Count; Outline; Visual; TablePages; Packages; Empty } — 안 센 것은 0 · 빈 글 · 빈 것 #>
+    param($App, [string]$LiteralPath, [bool]$Reading, [bool]$Picking, [int[]]$Pages = @(), [bool]$Converted)
+    $facts = @{ Count = 0; Outline = ''; Visual = @{}; TablePages = @() }
+    $bounds = @()
+    $session = Open-ReadOnlyWord -App $App -LiteralPath $LiteralPath
+    try {
+        $doc = $session.Document
+        if ($Reading -or $Pages.Count) {
+            $facts.Count = Get-WordPageCount -Doc $doc
+            $bounds = @(Get-WordPageBounds -Doc $doc -Pages $Pages -Count $facts.Count)
+        }
+        if ($Reading -and -not $Picking) {
+            $facts.Outline = Format-WordOutlineText -Doc $doc -Count $facts.Count -Pages $Pages -Converted $Converted
+            $facts.Visual = Measure-WordVisual -Doc $doc -Bounds $bounds
+        }
+        if ($Reading -and -not $Pages.Count) { $facts.TablePages = @(Get-WordTablePages -Doc $doc) }
+        $facts.Packages = @(Get-WordPackages -Doc $doc -Bounds $bounds)
+        $facts.Empty = Test-TextEmpty -Text (Get-WordBodyText -Doc $doc -Bounds $bounds)
+    } finally { Close-OwnedDocument $session }
+    return $facts
 }
 
 function Get-WordPageBounds {
@@ -285,7 +294,7 @@ function Get-PlainDropped {
     if (-not @($Parts).Count) { return @{} }
     $dropped = Measure-ExcelVisual -Book $Book -Sheets @($Parts | ForEach-Object { $_.Name })
     $comments = [int](@($Parts | ForEach-Object { $_.Comments }) | Measure-Object -Sum).Sum
-    if ($dropped.ContainsKey('shapes')) {
+    if ($dropped.ContainsKey('shapes') -and $dropped['shapes'] -ne $VISUAL_UNCOUNTED) {   # 못 센 도형은 뺄 수가 없다 — 그대로 이른다
         $dropped['shapes'] = [int]$dropped['shapes'] - $comments
         if ($dropped['shapes'] -le 0) { $dropped.Remove('shapes') }
     }
@@ -317,7 +326,9 @@ function Get-PlainSheet {
     param($Item, $Slices = @())
     $sheet = $Item.Sheet
     $blocks = @(foreach ($window in @(@($Item.Whole) + @($Slices) | Where-Object { $_ -and $_.Take -gt 0 })) { Get-PlainBlock -Sheet $sheet -Window $window })
-    $state = $XL_SHEET_STATE[[int]$sheet.Visible]
+    # 보이기 값을 못 읽은 시트(빈 값)는 평문에서 보이게 둔다 — 숨기면 그 시트가 공식 도구에서 안 보인다(목차는 「못 읽음」을 이른다)
+    $visible = Get-ExcelSheetVisible $sheet
+    $state = if ($null -ne $visible) { $XL_SHEET_STATE[$visible] }
     if (-not $state) { $state = $XL_SHEET_STATE[$XL_SHEET_VISIBLE] }
     $filter = 'null'
     try { if ($sheet.AutoFilterMode) { $filter = [DrmRead.DataShaper]::Text([string]$sheet.AutoFilter.Range.Address($false, $false)) } } catch { }
@@ -460,7 +471,8 @@ function Get-SheetWindows {
 }
 
 function Get-SheetItems {
-    <# 시트마다 이름 · 칸 시트인가 · 자료 범위(Get-SheetExtent) · 숨김을 묻는다 — 값은 안 받는다(시트 수만큼의 짧은 물음이다). 조회(통합 문서).
+    <# 시트마다 이름 · 칸 시트인가 · 자료 범위(Get-SheetExtent) · 숨김(못 읽으면 $null)을 묻는다 — 값은 안 받는다(시트 수만큼의 짧은 물음이다).
+       조회(통합 문서).
        내는 것: 시트마다 [pscustomobject]@{ Sheet; Name; Grid; Rows; Cols; Address; Hidden; Picked = $false; Whole = $null } #>
     param($Book)
     foreach ($sheet in $Book.Sheets) {
@@ -553,33 +565,13 @@ function ConvertTo-WindowPlan {
     param($Windows)
     $shape = { param($w) [ordered]@{ row0 = $w.Row0; col0 = $w.Col0; rows = $w.Rows; cols = $w.Cols; take = $w.Take; range = $w.Range } }
     $sheets = @(foreach ($s in $Windows.Sheets) {
-        [ordered]@{ name = $s.Name; grid = [bool]$s.Grid; rows = $s.Rows; cols = $s.Cols; address = [string]$s.Address; hidden = [bool]$s.Hidden
+        [ordered]@{ name = $s.Name; grid = [bool]$s.Grid; rows = $s.Rows; cols = $s.Cols; address = [string]$s.Address; hidden = $s.Hidden
                     unread = ($s.Rows -eq $XL_EXTENT_UNREAD)
                     whole = $(if ($s.Whole) { & $shape $s.Whole } else { $null }) }
     })
     $slices = @(foreach ($w in $Windows.Slices) { $one = & $shape $w; $one.sheet = $w.Name; $one })
     return ([ordered]@{ mode = $Windows.Mode; max_cells = $Windows.MaxCells; outline_rows = $XL_OUTLINE_ROWS; sheets = $sheets; slices = $slices } |
             ConvertTo-Json -Depth 6 -Compress)
-}
-
-function Measure-WordVisual {
-    <# 워드 문서의 글 밖 — 벗긴 패키지의 글(pandoc)에 못 담기는 그림 · 도형(차트는 글 안 그림 · 떠 있는 도형으로 세인다 — 그 글에서 표지 없이
-       빠진다). 표 · 수식 · 필드는 그 글에 든다. -Bounds(고른 쪽들의 자리 @{ Start; End })를 주면 그 쪽들의 것만 센다 #>
-    param($Doc, $Bounds = @())
-    $c = @{}
-    # ⚠ 빈 열을 if 식으로 넘기면 $null 이 오고 @($null) 은 한 칸이다 — 빈 칸을 걸러야 「안 골랐다」가 선다
-    $Bounds = @($Bounds | Where-Object { $_ })
-    if (-not $Bounds.Count) {
-        Add-Count $c 'images' { $Doc.InlineShapes.Count }
-        Add-Count $c 'shapes' { $Doc.Shapes.Count }
-        return $c
-    }
-    foreach ($bound in $Bounds) {
-        $range = $Doc.Range($bound.Start, $bound.End)
-        Add-Count $c 'images' { $range.InlineShapes.Count }
-        Add-Count $c 'shapes' { $range.ShapeRange.Count }
-    }
-    return $c
 }
 
 function Assert-SheetsExist {
@@ -597,14 +589,10 @@ function Measure-ExcelVisual {
     $c = @{}
     foreach ($sheet in $Book.Sheets) {
         if (-not (Test-Picked -Picked $Sheets -Item ([string]$sheet.Name))) { continue }
-        $charts = 0; $pictures = 0; $shapes = 0
-        try { $charts = [int]$sheet.ChartObjects().Count } catch { }
-        try { $pictures = [int]$sheet.Pictures().Count } catch { }
-        try { $shapes = [int]$sheet.Shapes.Count } catch { }
         # Shapes 는 차트 · 그림까지 든다 — 빼지 않으면 한 차트가 「차트」와 「도형」으로 두 번 선다
-        Add-Count $c 'shapes' { $shapes - $charts - $pictures }
-        Add-Count $c 'charts' { $charts }
-        Add-Count $c 'images' { $pictures }
+        Add-Count $c 'shapes' { [int]$sheet.Shapes.Count - [int]$sheet.ChartObjects().Count - [int]$sheet.Pictures().Count }
+        Add-Count $c 'charts' { $sheet.ChartObjects().Count }
+        Add-Count $c 'images' { $sheet.Pictures().Count }
     }
     Add-Count $c 'charts' { @($Book.Charts | Where-Object { Test-Picked -Picked $Sheets -Item ([string]$_.Name) }).Count }   # 시트째 차트 — 위 고리가 안 센다
     return $c

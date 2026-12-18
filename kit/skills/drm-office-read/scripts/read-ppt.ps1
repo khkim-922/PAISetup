@@ -2,10 +2,11 @@
     drm-office-read 의 파워포인트 읽기 — 구조 묻기(장 수 · 장 제목) · 고른 장의 도형 받기와, 그것을 짓기와 엮는 읽기 손(읽을 글 · 구조 한
     장)을 든다.
     바깥은 열린 덱 하나다. 실어도 아무것도 안 돈다. 싣개 office-read.ps1 이 싣는다. 표 칸 받기(Get-PptTableCells)는 씨앗의 빌린 사본
-    office-ppt-table.ps1 이고 여기서 싣는다.
+    office-ppt-table.ps1, 낱 도형 훑기(Get-PptLeafShapes · Get-PptSeatedShapes)는 홀로 서는 조각 ppt-shapes.ps1 이고 둘 다 여기서 싣는다.
 #>
 
 . (Join-Path $PSScriptRoot 'office-ppt-table.ps1')
+. (Join-Path $PSScriptRoot 'ppt-shapes.ps1')
 
 function Get-PptSlideTitle($Slide) {
     <# 장 제목 — 제목 자리표시자의 글, 없으면(빈 레이아웃에 글상자로 제목을 지은 덱) 장에서 가장 위에 놓인 글 든 도형의 첫 줄. 위가 같으면
@@ -35,20 +36,6 @@ function Get-PptSlideTitles {
     <# 장마다 번호와 제목(Get-PptSlideTitle)을 묻는다. 조회(덱). 내는 것: 장마다 [pscustomobject]@{ Index; Title } #>
     param($Pres)
     foreach ($slide in $Pres.Slides) { [pscustomobject]@{ Index = $slide.SlideIndex; Title = (Get-PptSlideTitle $slide) } }
-}
-
-function Get-PptSeatedShapes {
-    <# 장의 낱 도형(묶음 안까지)을 위 → 아래 · 왼 → 오른 · 같은 자리면 만든 차례로 세운다 — 묶음 안 도형도 장의 자리를 주므로 편 뒤 한
-       번에 세운다. 조회(덱). 내는 것: [pscustomobject]@{ Shape; Top; Left; Z } 들 #>
-    param($Slide)
-    $z = 0
-    $seated = foreach ($leaf in (Get-PptLeafShapes -Shapes $Slide.Shapes)) {
-        $z++
-        $top = 0.0; $left = 0.0
-        try { $top = [double]$leaf.Top; $left = [double]$leaf.Left } catch { }
-        [pscustomobject]@{ Shape = $leaf; Top = $top; Left = $left; Z = $z }
-    }
-    return @($seated | Sort-Object Top, Left, Z)
 }
 
 function Get-PptChartTitleText {
@@ -81,14 +68,10 @@ function Get-PptChartData {
 }
 
 function Get-PptNotes($Slide) {
-    <# 발표자 노트의 글 — 노트 쪽의 본문 자리(placeholder 2)를 한 번 묻는다(앞뒤 빈칸을 걷은 날글). 없으면 빈 글. 조회(덱) #>
+    <# 발표자 노트의 글 — 노트 쪽의 본문 자리(Get-PptNotesBody)의 앞뒤 빈칸을 걷은 날글. 없거나 못 물으면 빈 글. 조회(덱) #>
     try {
-        if (-not $Slide.HasNotesPage) { return '' }
-        foreach ($ph in $Slide.NotesPage.Shapes.Placeholders) {
-            if ([int]$ph.PlaceholderFormat.Type -eq $PPT_NOTES_BODY -and $ph.HasTextFrame -and $ph.TextFrame.HasText) {
-                return ([string]$ph.TextFrame.TextRange.Text).Trim()
-            }
-        }
+        $body = Get-PptNotesBody $Slide
+        if ($null -ne $body -and $body.HasTextFrame -and $body.TextFrame.HasText) { return ([string]$body.TextFrame.TextRange.Text).Trim() }
     } catch { }
     return ''
 }
@@ -101,43 +84,59 @@ function New-PptChartItem {
     return @{ Kind = 'Chart'; Top = $Top; Left = $Left; Data = $data }
 }
 
+function Get-PptShapeHas {
+    <# 이 도형이 글 · 표 · 차트 가운데 무엇을 가졌나 — @{ Text; Table; Chart; Bare }(Bare 는 셋 다 거짓 — 글 밖의 낱 도형). 읽을 글(Get-PptSlideContent)과
+       구조 한 장(Measure-PptVisual)이 「글 밖 낱 도형」을 같은 뜻으로 세게 하는 한 자리다. 도형을 못 읽으면 던진다 — 던짐은 부르는 쪽이 든다. 조회(도형) #>
+    param($Shape)
+    $has = @{
+        Text  = [bool]($Shape.HasTextFrame -and $Shape.TextFrame.HasText)
+        Table = [bool]($Shape.HasTable -ne 0)
+        Chart = [bool]($Shape.HasChart -ne 0)
+    }
+    $has.Bare = -not ($has.Text -or $has.Table -or $has.Chart)
+    return $has
+}
+
 function Get-PptSlideContent {
     <# 고른 장마다 낱 도형을 자리 차례로 세워 글 · 표 칸 · 차트 값을 항목으로, 노트를 날글로 받는다(고름이 비면 전부). 조회(덱).
        내는 것: 장마다 [pscustomobject]@{ Index; Items = 항목 @{ Kind = Text | Table | Chart | ChartNoValues; Top; Left; Text | Rows | Data } 들;
-       Notes } #>
+       Bare = 글 · 표 · 차트가 없는 낱 도형 수; Notes } #>
     param($Pres, [int[]]$Slides = @())
     foreach ($slide in $Pres.Slides) {
         if (-not (Test-Picked -Picked $Slides -Item $slide.SlideIndex)) { continue }
         $items = New-Object System.Collections.Generic.List[object]
+        $bare = 0
         foreach ($seat in @(Get-PptSeatedShapes $slide)) {
             $shape = $seat.Shape
-            if ($shape.HasTextFrame -and $shape.TextFrame.HasText) {
+            $has = Get-PptShapeHas $shape
+            if ($has.Text) {
                 $items.Add(@{ Kind = 'Text'; Top = $seat.Top; Left = $seat.Left; Text = [string]$shape.TextFrame.TextRange.Text })
             }
-            if ($shape.HasTable -ne 0) {
+            if ($has.Table) {
                 $cells = Get-PptTableCells $shape
                 $items.Add(@{ Kind = 'Table'; Top = $seat.Top; Left = $seat.Left; Rows = $cells.Rows; Cut = $cells.Cut })
             }
-            if ($shape.HasChart -ne 0) { $items.Add((New-PptChartItem -Chart $shape.Chart -Top $seat.Top -Left $seat.Left)) }
+            if ($has.Chart) { $items.Add((New-PptChartItem -Chart $shape.Chart -Top $seat.Top -Left $seat.Left)) }
+            if ($has.Bare) { $bare++ }   # 글 · 표 · 차트가 없는 낱 도형 — 그림 · 도형이라 글 밖에 센다
         }
-        [pscustomobject]@{ Index = $slide.SlideIndex; Items = $items; Notes = (Get-PptNotes $slide) }
+        [pscustomobject]@{ Index = $slide.SlideIndex; Items = $items; Bare = $bare; Notes = (Get-PptNotes $slide) }
     }
 }
 
-function Measure-PptChartsLeft {
-    <# 받은 장들에서 값을 못 꺼낸 차트의 수 — 글 밖 셈이 받는다. 셈 #>
+function Measure-PptReadVisual {
+    <# 받은 장들(Get-PptSlideContent)의 글 밖 — 글 · 표 · 차트가 없는 낱 도형(images — 그림과 도형을 안 가른다) · 값을 못 꺼낸 차트(charts)
+       · 끝까지 못 읽은 표(tables — 그 뒤는 글에 없어 장 그림으로 본다). 받을 때 걸은 도형으로 세어 장을 다시 안 걷는다. 0 인 열쇠는 안
+       든다. 셈 #>
     param($Slides)
-    $left = 0
-    foreach ($slide in $Slides) { foreach ($item in $slide.Items) { if ($item.Kind -eq 'ChartNoValues') { $left++ } } }
-    return $left
-}
-
-function Measure-PptTablesCut {
-    <# 받은 장들에서 끝까지 못 읽은 표의 수 — 그 뒤는 글에 없어 글 밖에 센다(장 그림으로 본다). 셈 #>
-    param($Slides)
-    $cut = 0
-    foreach ($slide in $Slides) { foreach ($item in $slide.Items) { if ($item.Kind -eq 'Table' -and $item.Cut) { $cut++ } } }
-    return $cut
+    $c = @{}
+    foreach ($slide in $Slides) {
+        if ($slide.Bare) { $c['images'] = [int]$c['images'] + $slide.Bare }
+        foreach ($item in $slide.Items) {
+            if ($item.Kind -eq 'ChartNoValues') { $c['charts'] = [int]$c['charts'] + 1 }
+            if ($item.Kind -eq 'Table' -and $item.Cut) { $c['tables'] = [int]$c['tables'] + 1 }
+        }
+    }
+    return $c
 }
 
 function Read-WithPPT {
@@ -155,10 +154,7 @@ function Read-WithPPT {
         Add-PptOutline -Out $out -Count $count -Titles @(Get-PptSlideTitles -Pres $pres) -Slides $Slides
         $content = @(Get-PptSlideContent -Pres $pres -Slides $Slides)
         Add-PptSlidesText -Out $out -Slides $content
-        $visual = Measure-PptVisual $pres -ChartsLeft (Measure-PptChartsLeft -Slides $content) -Slides $Slides
-        $cut = Measure-PptTablesCut -Slides $content
-        if ($cut) { $visual['tables'] = $cut }
-        return @{ Text = $out.ToString(); Visual = $visual; Slides = $count }
+        return @{ Text = $out.ToString(); Visual = (Measure-PptReadVisual -Slides $content); Slides = $count }
     } finally {
         Close-OwnedDocument $session
     }
@@ -181,40 +177,16 @@ function Read-PptOutline {
     }
 }
 
-function Get-PptLeafShapes {
-    <# 도형 모음을 묶음(msoGroup 6 · 묶음이 든 개체 틀 14) 안까지 편 낱 도형의 열 — 안 펴면 묶음 안 글과 그림이 빠진다. 깊이 상한을
-       넘는 묶음은 도형 하나로 센다. 빌린 규격 — sejuone-cloud/pgpt-one-click-connect `office-com-read/scripts/read-office.ps1` 의
-       `Write-PPTShape`(2ef0ddb3f65c). 손으로 따라간다 #>
-    param($Shapes, [int]$Depth = 0)
-    foreach ($shape in $Shapes) {
-        $isGroup = $false
-        try {
-            $isGroup = ($shape.Type -eq $MSO_GROUP)
-            if (-not $isGroup -and $shape.Type -eq $MSO_PLACEHOLDER) { $isGroup = ([int]$shape.PlaceholderFormat.ContainedType -eq $MSO_GROUP) }
-        } catch { }
-        if ($isGroup -and $Depth -lt $PPT_GROUP_DEPTH_MAX) {
-            $items = $null
-            try { $items = $shape.GroupItems } catch { }
-            if ($items) { Get-PptLeafShapes -Shapes $items -Depth ($Depth + 1); continue }
-        }
-        $shape
-    }
-}
-
 function Measure-PptVisual {
-    <# 장마다 글 없는 낱 도형을 센다 — 글이 든 도형과 표는 글자 추출이 이미 담았다. 그림과 도형을 안 가르고 images 하나에 센다.
-       $ChartsLeft 는 읽은 장에서 값을 못 꺼낸 차트 수다 — 차트는 읽으며 값을 꺼냈으니(Read-WithPPT) 여기서 다시 묻지 않는다.
-       -Slides(고른 장 번호)를 주면 그 장들의 것만 센다 #>
-    param($Pres, [int]$ChartsLeft = 0, [int[]]$Slides = @())
+    <# 구조 한 장의 글 밖 — 덱의 장마다 글 없는 낱 도형을 센다(글이 든 도형 · 표 · 차트는 안 센다 — 구조 한 장은 차트 값을 안 꺼내 값 없는
+       차트를 가리지 않는다). 그림과 도형을 안 가르고 images 하나에 센다. 읽을 글은 받으며 센다(Measure-PptReadVisual). 조회(덱) #>
+    param($Pres)
     $c = @{}
-    if ($ChartsLeft) { $c['charts'] = $ChartsLeft }
     foreach ($slide in $Pres.Slides) {
-        if (-not (Test-Picked -Picked $Slides -Item ([int]$slide.SlideIndex))) { continue }
         foreach ($shape in (Get-PptLeafShapes -Shapes $slide.Shapes)) {
             try {
-                if ($shape.HasTable -ne 0) { continue }
-                if ($shape.HasTextFrame -and $shape.TextFrame.HasText) { continue }
-                if ($shape.HasChart -ne 0) { continue }   # 차트의 셈은 $ChartsLeft 가 든다
+                $has = Get-PptShapeHas $shape
+                if (-not $has.Bare) { continue }
             } catch { }
             $c['images'] = [int]$c['images'] + 1
         }

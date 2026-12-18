@@ -16,11 +16,15 @@
 문을 닫는다(받은 파일인지 모르니 안 연다). 환경변수 이름은 읽는 쪽마다 글자로 든다 — 가짜 회사의 지키는 선이 손이 읽는 환경변수를
 글자로 가려낸다. ``answer.json`` 은 읽는 손의 답의 꼴이다 — ``unreadable_head`` 받는 확장자가
 아닌 파일의 실패 줄 머리 · ``plain_ext`` 앱(``Word`` · ``Excel`` · ``PPT``) → 벗긴 평문 파일의 확장자(``-OutDir`` 에 글 곁에 놓인다) · ``scan_shot_name`` 판독(``-Ocr``)한 쪽 그림 이름(``{0}`` 쪽
-번호 · ``{1}`` 꼬리 — 첫 ``{`` 앞이 고정 머리라 다른 쪽은 그 머리로 그림을 고른다) ·``outline_head`` 글 맨 위 목차 표의 머리 · ``text_format`` 읽을 글의 꼴의 판(남긴 글이 이 판이 아니면 낡은 것이다 — 3 은 엑셀 칸 글을
-엑셀 화면의 글자로 · 덱 표의 다 빈 행을 버린 판) · ``text_ext`` 읽을 글 파일의 확장자(``-OutDir`` 에 놓는 글 · 남긴 글) · ``kept_split`` 남긴 글
-파일에서 머리와 글자를 가르는 줄 · ``plain_page_tag`` 워드의 쪽 고름에서 평문 파일 확장자 앞에 붙는 꼬리(``{0}`` 쪽 번호).
-``putback.json`` 은 입히는 손의 답과 받는 꼴이다 — ``exit`` 종료 값(``done`` · ``stopped`` · ``not_found`` · ``refused``) · ``window`` 갈아
-끼우다 멈춘 창의 상태 낱말 · ``app_of_ext`` 입힐 수 있는 확장자 → 앱(문서함 손은 편집으로 열어 올릴 꼴로 쓴다). 이 파일은 표만 든다 — 아무 코드도 싣지 않고 아무 명령 · 검사도 이
+번호 · ``{1}`` 꼬리 — 첫 ``{`` 앞이 고정 머리라 다른 쪽은 그 머리로 그림을 고른다) ·``outline_head`` 글 맨 위 목차 표의 머리 · ``text_format`` 읽을 글의 꼴의 판(남긴 글이 이 판이 아니면 낡은 것이다 — 4 는 엑셀 칸 글을
+엑셀 화면의 글자로 · 덱 표를 장 안 번호(「표 K」)와 다 빈 행까지 싣는 판) · ``text_ext`` 읽을 글 파일의 확장자(``-OutDir`` 에 놓는 글 · 남긴 글) · ``kept_split`` 남긴 글
+파일에서 머리와 글자를 가르는 줄 · ``plain_page_tag`` 워드의 쪽 고름에서 평문 파일 확장자 앞에 붙는 꼬리(``{0}`` 쪽 번호). 같은 파일의 ``part_head`` · ``cell_break``(읽을
+글의 조각 머리 · 칸 안 줄 나눔)는 이 스킬 안의 두 언어가 함께 읽는 값이라 내주지 않는다.
+``putback.json`` 은 입히는 손의 답과 받는 꼴이다 — ``exit`` 종료 값(``done`` · ``stopped`` · ``not_found`` · ``refused``) · ``window`` 고치다
+멈춘 창의 상태 낱말 · ``edit_ext`` 입힐 수 있는 확장자의 목록(문서함 손은 편집으로 열어 올릴 꼴로 쓴다 — 그 앱은 ``handler.json`` 의
+``handler`` 에서 읽는다) · ``ops`` 바꿀 것 표(줄마다 ``op`` 바꿀 것 · ``keys`` ops 열쇠 · ``apps`` 받는 앱 · ``files`` 꼴을 머리에
+든 파일이 첫째 · ``word`` 무엇을 하나 한 줄 — 문서함 손은 그 가운데 제 깃발이 없는 바꿀 것으로 ``--help`` 의 「--ops 의 바꿀 것」을 짓는다.
+``read`` · ``check`` · ``hand`` · ``alone`` 은 입히는 손 안의 칸이다). 이 파일은 표만 든다 — 아무 코드도 싣지 않고 아무 명령 · 검사도 이
 파일을 싣지 않는다.
 """
 
@@ -29,5 +33,5 @@ HANDED_OUT = {
     "places.json": ("ecm_docs_root",),
     "answer.json": ("unreadable_head", "plain_ext", "scan_shot_name", "outline_head", "text_format", "text_ext", "kept_split",
                     "plain_page_tag"),
-    "putback.json": ("exit", "window", "app_of_ext"),
+    "putback.json": ("exit", "window", "edit_ext", "ops"),
 }

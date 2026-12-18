@@ -78,9 +78,14 @@ CLOSE_EXIT = {code: state for state, code in _CLOSE_EXIT_OF.items()}   # 닫는 
 CHECKIN_SCRIPT = pathlib.Path(__file__).resolve().parent / "checkin_window.ps1"
 CHANGE_SCRIPT = DRM_READ_SCRIPTS / "change_doc.ps1"   # 그 스킬의 입히는 손
 CHECK_ONLY_FLAG = "-CheckOnly"   # 입히는 손이 문서 없이 바꿀 것만 가리고 끝나는 깃발
-# 입히는 손의 값 — 종료 값 · 창 상태 낱말 · 입힐 꼴(확장자 → 앱). 그 스킬의 값 파일 하나를 손과 이 손이 함께 읽는다. 입힐 꼴은 편집으로
-# 열어 올릴 수 있는 꼴이고, 닫는 손이 붙을 앱이다
-_PUT_BACK_EXIT, PUT_BACK_WINDOW, OFFICE_BY_EXT = _values(DRM_READ_SCRIPTS / "putback.json", "exit", "window", "app_of_ext")
+# 입히는 손의 값 — 종료 값 · 창 상태 낱말 · 입힐 확장자 · 바꿀 것 표. 그 스킬의 값 파일 하나를 손과 이 손이 함께 읽는다. 입힐 꼴(확장자 → 앱)은
+# 편집으로 열어 올릴 수 있는 꼴이고, 닫는 손이 붙을 앱이다 — 앱은 읽는 손의 표(READER_APPS)에서 받는다. 바꿀 것 표(PUT_BACK_OPS)는 줄마다
+# op · keys · apps · files · word 를 이 손이 읽는다(편집 명령의 --help 「--ops 의 바꿀 것」)
+_PUT_BACK_EXIT, PUT_BACK_WINDOW, _EDIT_EXT, PUT_BACK_OPS = _values(DRM_READ_SCRIPTS / "putback.json", "exit", "window", "edit_ext", "ops")
+try:
+    OFFICE_BY_EXT = {ext: READER_APPS[ext] for ext in _EDIT_EXT}
+except KeyError as _missing:
+    raise ImportError(f"입힐 확장자 {_missing} 의 앱이 읽는 손의 표(handler.json)에 없다 — 스킬 drm-office-read 를 다시 깐다") from _missing
 
 HTTP_TIMEOUT = 30.0
 AGENT_TIMEOUT = 60.0      # 에이전트가 OK 를 낼 때까지(받기 밖의 줄)

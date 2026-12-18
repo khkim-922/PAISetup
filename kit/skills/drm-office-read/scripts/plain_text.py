@@ -17,7 +17,7 @@
 창 계획(``strip.ps1`` 의 시트 창 짓기가 칸 JSON 의 ``plan`` 에 싣는다)::
 
     {"mode": "Text" | "Outline", "max_cells": 칸 한도, "outline_rows": 구조 한 장의 앞 행 수,
-     "sheets": [{"name", "grid", "rows", "cols", "address", "hidden", "unread": 자료 범위를 못 셌나, "whole": 창 | null}],
+     "sheets": [{"name", "grid", "rows", "cols", "address", "hidden": 숨었나 | null(못 읽었다), "unread": 자료 범위를 못 셌나, "whole": 창 | null}],
      "slices": [{"sheet": 시트 이름, …창}]}      # 창 = {"row0", "col0", "rows", "cols", "take", "range"}
 
 창의 ``rows`` 는 그 창이 시트에서 차지하는 행 수, ``take`` 는 받은 행 수다 — ``take`` 가 ``rows`` 보다 작으면 앞 행만 받은 것이다.
@@ -38,9 +38,6 @@ import xl_shown                                   # 곁의 엑셀 서식 엔진 
 
 HERE = Path(__file__).resolve().parent
 ANSWER_FILE = HERE / "answer.json"
-# 본문 조각의 머리 · 칸 안 줄 나눔 — PowerShell 이 짓는 덱 · 판독 글과 같은 표기다
-PART_HEAD = "### "
-CELL_BREAK = "<br>"
 PANDOC_ARGS = ("-t", "markdown")
 # 말
 PANDOC_MISSING = "pandoc 이 없다 — 워드 · PDF 의 글은 pandoc 이 짓는다. 설치를 다시 돌린다(설치기가 뒤에서 깐다)"
@@ -53,6 +50,7 @@ UNREAD_SIZE = "? × ?"
 PART_WORD = "앞 {0} 행만"
 RANGED_WORD = "범위 {0}"
 SHEET_HIDDEN_TAG = " (숨김)"
+SHEET_STATE_UNREAD_TAG = " (숨김 못 읽음 — 엑셀이 보이기 값을 안 줬다)"
 SHEET_HEAD = "시트: {0}"
 SLICE_WHERE = " · 범위 {0}"
 PART_NOTE = " (앞 {0} 행 · 전체 {1} 행)"
@@ -73,12 +71,26 @@ class TextFailed(Exception):
     """글 짓기가 진 까닭 한 줄."""
 
 
-def outline_head() -> str:
-    """글 맨 위 목차의 머리 — 곁의 값 파일 ``answer.json`` 의 ``outline_head``(문서함 · 놓인 재료가 이 머리로 낡았나를 가른다)."""
+ANSWER_KEYS = ("outline_head", "part_head", "cell_break")
+
+
+def answer_shape() -> dict:
+    """읽을 글의 꼴 — 곁의 값 파일 ``answer.json``(PowerShell 조각 · 문서함 손과 함께 읽는다). 못 읽거나 ``ANSWER_KEYS`` 가 빠지면
+    ``TextFailed`` — 실을 때 부르므로 짓는 손은 그 까닭을 오류 흐름 끝 줄에 두고 종료 1 로 진다."""
     try:
-        return json.loads(ANSWER_FILE.read_text(encoding="utf-8"))["outline_head"]
-    except (OSError, ValueError, KeyError) as exc:
-        raise TextFailed(f"목차 머리를 못 읽었다({ANSWER_FILE.name}): {exc}") from None
+        shape = json.loads(ANSWER_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise TextFailed(f"읽을 글의 꼴을 못 읽었다({ANSWER_FILE.name}): {exc}") from None
+    missing = [key for key in ANSWER_KEYS if not shape.get(key)]
+    if missing:
+        raise TextFailed(f"읽을 글의 꼴에 {', '.join(missing)} 가 없다({ANSWER_FILE.name}) — 스킬 drm-office-read 를 다시 깐다")
+    return shape
+
+
+ANSWER = answer_shape()
+# 글 맨 위 목차의 머리(문서함 · 놓인 재료가 이 머리로 낡았나를 가른다) · 본문 조각의 머리 · 칸 안 줄 나눔 — PowerShell 이 짓는 덱 · 판독
+# 글과 한 값(answer.json)이다
+OUTLINE_HEAD, PART_HEAD, CELL_BREAK = ANSWER["outline_head"], ANSWER["part_head"], ANSWER["cell_break"]
 
 
 # ── 워드 · PDF — 공식 안내의 명령 그대로 ──────────────────────────────────────────────────────────
@@ -611,13 +623,20 @@ def state_word(sheet: dict, slices: list[dict]) -> str:
     return STATE_WORD[state]
 
 
+def hidden_tag(hidden: bool | None) -> str:
+    """목차 시트 이름의 숨김 꼬리 — 숨었으면 그 꼬리, 보이기 값을 못 읽었으면(``None``) 그렇다는 꼬리, 보이면 없다."""
+    if hidden is None:
+        return SHEET_STATE_UNREAD_TAG
+    return SHEET_HIDDEN_TAG if hidden else ""
+
+
 def outline_lines(plan: dict, head: str) -> list[str]:
     """「## 목차」 표 — 번호 · 시트(숨긴 시트는 꼬리) · 범위 · 행 × 열 · 읽은 것."""
     sheets, slices = plan["sheets"], plan.get("slices") or []
     lines = [SHEETS_HEAD.format(head, len(sheets)), *SHEETS_TABLE]
     for i, sheet in enumerate(sheets, start=1):
         word = state_word(sheet, [w for w in slices if w["sheet"] == sheet["name"]])
-        label = sheet["name"].replace("|", "\\|") + (SHEET_HIDDEN_TAG if sheet["hidden"] else "")
+        label = sheet["name"].replace("|", "\\|") + hidden_tag(sheet["hidden"])
         size = UNREAD_SIZE if sheet.get("unread") else f"{sheet['rows']} × {sheet['cols']}"
         lines.append(f"| {i} | {label} | {sheet['address']} | {size} | {word} |")
     return lines
@@ -698,9 +717,10 @@ def sheet_text(xlsx: Path, plan: dict) -> tuple[str, dict]:
     {"sheets", "partial"})."""
     from openpyxl import load_workbook
 
-    windows = [(name, w) for name, w in read_order(plan) if w["take"]]
-    partial = partial_count(plan, read_order(plan))
-    lines = outline_lines(plan, outline_head()) + lead_lines(plan, partial)
+    order = read_order(plan)
+    windows = [(name, w) for name, w in order if w["take"]]
+    partial = partial_count(plan, order)
+    lines = outline_lines(plan, OUTLINE_HEAD) + lead_lines(plan, partial)
     if windows:
         xl_shown.teach_openpyxl()                 # 열기 전에 — 날짜 판정이 열 때 칸 값의 갈래(날짜인가)를 굳힌다
         wb = load_workbook(xlsx, data_only=True)

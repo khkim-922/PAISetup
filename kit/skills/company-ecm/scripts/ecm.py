@@ -97,7 +97,7 @@ from ecm_base import (ACCESS_OF_WORD, ACCESS_ROLES, ACROBAT, ACROBAT_CLOSE_SCRIP
     CLOSE_EXIT, CLOSE_SCRIPT, Cabinet, Classified, DATE_TEXT, DEFAULT_PERIOD, DEFAULT_PER_PAGE, DEFAULT_READER, Doc,
     CAPTURE_PAGES, CAPTURE_SLIDES, NO_KEEP_FLAG, POWERSHELL_SHOWN, READER_APPS, EXITS, EXIT_ARGS, EXIT_CLASSIFIED, EXIT_DEFAULT_APP, EXIT_FAIL, EXIT_OK, EXIT_SESSION, EXIT_STALE, EcmError, FILE_TYPES,
     FIND_ONLY_DESC, FOLDER_SEP, GATE_EDIT, GATE_RECEIVE, Grant, HISTORY_PER_PAGE, HISTORY_PER_PAGE_MAX, KEPT_SOURCE_WORD, KEPT_WHEN_WORD,
-    NOT_HERE, OBJECT_ID, OFFICE_BY_EXT, OFFICE_OF_PROGID, Opened, Organ, PERIODS, POLL, Person, PUT_BACK_WINDOW,
+    NOT_HERE, OBJECT_ID, OFFICE_BY_EXT, OFFICE_OF_PROGID, Opened, Organ, PERIODS, POLL, Person, PUT_BACK_OPS, PUT_BACK_WINDOW,
     PropChange, PropertyPage, READER_GATE_FLAG, RebuildStopped, READER_SUFFIXES, READ_TIMEOUT, ReadError, ReadResult, Registered, SCREEN_NO_DUE, SEARCH_COMPANY,
     SEARCH_DATE_FIELDS, SEARCH_MINE, SEARCH_NO_PRIVATE, SECURITY_PAIRS, SIX_DIGIT_SAID, SORTS, SearchQuery, Security, SecurityUnread, SessionExpired, SessionMissing, Stale,
     HandAnswer, TAG_MAX, TAG_WORD, READER_UNREADABLE, PLAIN_EXT, PLAIN_PAGE_TAG, SCAN_SHOT_GLOB, OUTLINE_HEAD, TEXT_FORMAT, KEPT_FORMAT_WORD, TABLES_BUILDER, TEXT_DIR, TEXT_DIR_ENV, DATA_ROOT_DIR, TEXT_EXT, TEXT_SPLIT, UNCHANGED_WAIT, VERSION_POLL, VERSION_WAIT, WINDOW_WAIT,
@@ -252,41 +252,47 @@ class Changes:
     ``after`` 는 파워포인트 장 · 엑셀 시트 번호(그 뒤에 넣는다 · None 이면 끝), ``rebuild`` 는 열린 문서의 내용을 통째로 갈아 끼울
     평문 파일 하나다(홀로만 준다 — 그 파일이 문서 전체다). ``drop_pivots`` 는 엑셀을 통째로 갈아 끼울 때 피벗을 잃어도 된다는 사람의
     답이다. ``sheets`` 는 엑셀의 이름이 같은 시트들의 내용만 갈아 끼울 평문 통합 문서 하나다(홀로만 준다 — 피벗은 남아 원본을 다시
-    건다). ``rows`` 는 엑셀의 본보기 행을 본떠 같은 시트에 넣을 행들 — 입히는 손의 ops ``rows`` 칸 그대로다(홀로만 준다). 무엇을 받나는
-    ``EDIT_CHANGES`` 표가 든다."""
+    건다). ``drop_design`` 은 엑셀을 통째로 · 시트째 갈아 끼울 때 사람이 꾸민 차트 · 표 · 입력 규칙 · 조건부 서식을 잃어도 된다는 사람의
+    답이다. ``json_ops`` 는 ``--ops`` 의 JSON 개체 — 입히는 손의 ops 열쇠(바꿀 것) → 그 값 그대로다(행 더하기 · 칸 쓰기 · 장 짜임 따위 ·
+    ``TABLE_OPS``). 위의 칸이 드는 열쇠는 안 든다. 무엇을 받나는 ``EDIT_CHANGES`` 표가 든다."""
     replace: tuple[tuple[str, str], ...] = ()
     insert: tuple[pathlib.Path, ...] = ()
     after: int | None = None
     rebuild: pathlib.Path | None = None
     drop_pivots: bool = False
     sheets: pathlib.Path | None = None
-    rows: dict | None = None
+    json_ops: dict | None = None
+    drop_design: bool = False
 
     def empty(self) -> bool:
-        """고칠 조각도 넣을 파일도 갈아 끼울 파일도 넣을 행도 없나."""
-        return not self.replace and not self.insert and self.rebuild is None and self.sheets is None and self.rows is None
+        """고칠 조각도 넣을 파일도 갈아 끼울 파일도 --ops 의 바꿀 것도 없나."""
+        return not self.replace and not self.insert and self.rebuild is None and self.sheets is None and not self.json_ops
 
     def swap_flag(self) -> str:
         """갈아 끼우는 판이면 그 깃발(``--rebuild-from`` · ``--sheets-from``), 아니면 빈 글자 — 멈춘 판의 말 · 다시 부르는 길이 이것으로 갈린다."""
         return "--rebuild-from" if self.rebuild is not None else "--sheets-from" if self.sheets is not None else ""
 
     def all_in(self, already) -> bool:
-        """입히는 손이 이미 들었다고 댄 것(``AlreadyIn.already``)이 이 바꿀 것의 조각 · 넣을 파일 · 넣을 행을 다 덮나 — 갈아 끼우기는 안
-        덮는다."""
+        """입히는 손이 이미 들었다고 댄 것(``AlreadyIn.already``)이 이 바꿀 것을 다 덮나 — 조각 · 넣을 파일은 하나하나, --ops 의 바꿀 것은
+        목록 값(칸 · 장 갈기)이면 항목 수만큼 이미 든 줄이 있어야 하고(손은 반만 든 판도 든 것만 댄다), 개체 값이면 이미 든 줄 하나로 덮는다
+        (그 손은 다 들었을 때만 「이미 들었다」를 낸다). 갈아 끼우기는 안 덮는다."""
         ops = self.ops()
         pieces = {(a.get("old"), a.get("new")) for a in already if a.get("op") == "replace"}
         files = {a.get("file") for a in already if a.get("op") == "insert"}
-        rows_in = self.rows is None or any(a.get("op") == "rows" for a in already)
-        return (self.rebuild is None and self.sheets is None and rows_in and all((r["old"], r["new"]) in pieces for r in ops["replace"])
-                and all(f in files for f in ops["insert"]))
+
+        def covered(op: str, value) -> bool:
+            rows = [a for a in already if a.get("op") == op]
+            return len(rows) >= len(value) if isinstance(value, list) else bool(rows)
+        return (self.rebuild is None and self.sheets is None and all((r["old"], r["new"]) in pieces for r in ops["replace"])
+                and all(f in files for f in ops["insert"]) and all(covered(op, v) for op, v in (self.json_ops or {}).items()))
 
     def ops(self) -> dict:
-        """입히는 손(drm-office-read 의 ``change_doc.ps1``)이 받는 ops — 파일은 전체 경로로."""
+        """입히는 손(drm-office-read 의 ``change_doc.ps1``)이 받는 ops — 파일은 전체 경로로, --ops 의 바꿀 것은 그대로 얹는다."""
         def full(file):
             return str(pathlib.Path(file).resolve()) if file is not None else None
         return {"replace": [{"old": old.strip(), "new": new} for old, new in self.replace], "insert": [full(f) for f in self.insert],
                 "after": self.after, "rebuild": full(self.rebuild), "drop_pivots": self.drop_pivots, "sheets": full(self.sheets),
-                "rows": self.rows}
+                "drop_design": self.drop_design, **(self.json_ops or {})}
 
 
 @dataclass(frozen=True)
@@ -328,21 +334,23 @@ def change_document(path: pathlib.Path, app: str, changes: Changes, *, wait: flo
 
     못 할 까닭이 있으면 아무것도 안 고치고 ``EcmError`` — 바꿀 것의 꼴이면(손이 문서를 찾기 전에 가렸다) ``ArgsError``, 그 밖은 조각이
     0 번 · 여러 번 · 수식 칸 · 넣을 자리 밖 · 읽기 전용 · 구조 · 보호로 잠긴 문서 · 그 문서가 안 떴다. 고치다 멈추면 고친 것까지 대고
-    ``EcmError`` — 그 판은 저장하지 않아 창에만 남는다. 갈아 끼우다 멈추면 어디까지 갔나와 창의 문서를 옛 판으로 되돌렸나를 댄다
-    (``rebuild_stopped_word``)."""
+    ``EcmError``(갈아 끼우기는 ``RebuildStopped``) — 그 판은 저장하지 않아 창에만 남는다. 말은 어디까지 갔나와 창의 문서를 손대지
+    않았나 · 옛 판으로 되돌렸나 · 섞인 채인가를 댄다(``stopped_word``)."""
     try:
         answer = _put_back(changes, "-Path", str(path), "-App", app, "-WaitSeconds", str(int(wait)), timeout=wait + CHANGE_TIMEOUT)
     except subprocess.TimeoutExpired:
         cut = f"고치는 손이 {wait + CHANGE_TIMEOUT:.0f} 초 안에 안 끝나 끊었다"
-        if changes.rows is not None:   # 행을 넣고 값을 다 쓰기 전에 끊기면 「이미 들었다」가 반쯤 든 행을 못 알아본다
-            raise EcmError(f"{cut} — 저장하지 않았다. 창의 그 시트에 반쯤 넣은 행(빈 행 · 시험 값 1)이 남았을 수 있어 같은 바꿀 것으로 "
-                           "다시 부르면 행이 한 벌 더 든다 — 창을 찍어 보고, 남았으면 사람이 그 행을 지우거나 cancel-edit 로 버린다", stepped=True) from None
-        if not changes.swap_flag():   # 조각 · 끼워 넣기는 다시 부르면 이미 든 것을 손이 가린다(「이미 들었다」)
+        if not changes.swap_flag() and not changes.json_ops:   # 조각 · 끼워 넣기는 다시 부르면 이미 든 것을 손이 가린다(「이미 들었다」)
             raise EcmError(f"{cut} — 어디까지 고쳤는지 모른다. 저장하지 않았다 — 같은 바꿀 것으로 다시 부르면 이미 든 것은 손이 「이미 "
                            "들었다」로 가리고 남은 것을 이른다", stepped=True) from None
-        # 시한에 끊긴 손은 결과 줄을 못 낸다 — 옛 것을 걷다 끊겼을 수 있으니 섞인 판으로 본다
-        raise RebuildStopped(rebuild_stopped_word(
-            {"why": cut, "rebuild": {"reached": "어디까지 갔는지 모른다", "window": PUT_BACK_WINDOW["touched"]}}, "")) from None
+        # 시한에 끊긴 손은 결과 줄을 못 낸다 — 섞인 판으로 본다. --ops 의 바꿀 것은 반쯤 든 것(넣다 만 행 · 시험 값)을 다시 부름이 못
+        # 알아볼 수 있어 같은 바꿀 것을 다시 부르라고 하지 않는다
+        if not changes.swap_flag():
+            cut += " — 반쯤 든 것(넣다 만 행 · 시험 값 따위)은 같은 바꿀 것을 다시 불러도 손이 못 알아볼 수 있어, 창을 찍어 보고 가른다"
+        said = {"why": cut, "state": {"reached": "어디까지 갔는지 모른다", "window": PUT_BACK_WINDOW["touched"]}}
+        if changes.swap_flag():
+            raise RebuildStopped(stopped_word(said, "", swap=True)) from None
+        raise EcmError(stopped_word(said, "", swap=False), stepped=True) from None
     return changed_of(answer, changes, wait)
 
 
@@ -361,34 +369,33 @@ def changed_of(answer: HandAnswer, changes: Changes, wait: float) -> Changed:
         refused = EcmError if got.get("found") else ArgsError   # 문서를 찾기 전에 가린 까닭은 바꿀 것의 꼴이다
         raise refused(f"{got.get('why') or '못 고칠 까닭이 있다'} — 아무것도 안 고쳤다")
     if changes.swap_flag():
-        raise RebuildStopped(rebuild_stopped_word(got, answer.words))
+        raise RebuildStopped(stopped_word(got, answer.words, swap=True))
     if answer.code != CHANGE_STOPPED:   # 결과 줄 없이 죽었다(잡히지 않은 오류) — 어디까지 갔나를 손이 안 댔다
         raise EcmError(f"입히는 손이 결과 줄 없이 끝났다(종료 {answer.code}) — 창의 문서를 고쳤는지 모른다: {answer.words or '출력 없음'}")
-    if changes.rows is not None:   # 행 더하기는 멈추면 넣은 행을 걷어 보고, 걷었나를 손의 말이 든다
-        raise EcmError(f"{got.get('why') or answer.words} — 저장하지 않았다", stepped=True)
-    done = "; ".join(f"{a.get('where')} {a.get('op')}" for a in applied) or "없음"
-    raise EcmError(f"{got.get('why') or answer.words} — 고친 것: {done}. 저장하지 않았다 — "
-                   "창에 그 판이 떠 있으니 사람이 보고 되돌리거나(Ctrl+Z) 그대로 둔다", stepped=True)
+    raise EcmError(stopped_word(got, answer.words, swap=False), stepped=True)
 
 
-# 갈아 끼우다 멈춘 창의 상태 → 사람 말. 낱말은 입히는 손이 결과 줄의 rebuild.window 에 싣는 것(PUT_BACK_WINDOW — 그 스킬의 값 파일)이다
-REBUILD_WINDOW_MIXED = "창의 문서는 갈아 끼우다 만 채 떠 있다 — preview-checkin 을 부르지 않는다(그 판을 저장한다)"
-REBUILD_WINDOW_WORD = {
+# 고치다 멈춘 창의 상태 → 사람 말. 낱말은 입히는 손이 결과 줄의 state.window 에 싣는 것(PUT_BACK_WINDOW — 그 스킬의 값 파일)이다 —
+# 손은 바꿀 것마다 문서를 건드리기 전에 그 칸을 세운다. {0} 고친 것
+STOPPED_WINDOW_MIXED = ("창의 문서는 고치다 만 채 떠 있다(고친 것: {0}) — preview-checkin 을 부르지 않는다(그 판을 저장한다). 사람이 "
+                        "창에서 되돌리거나 cancel-edit 로 버린다")
+STOPPED_WINDOW_WORD = {
     PUT_BACK_WINDOW["untouched"]: "창의 문서는 손대지 않았다",
-    PUT_BACK_WINDOW["touched"]: REBUILD_WINDOW_MIXED,
+    PUT_BACK_WINDOW["touched"]: STOPPED_WINDOW_MIXED,
     PUT_BACK_WINDOW["restored"]: "창의 문서도 옛 판으로 되돌렸다",
     PUT_BACK_WINDOW["rebuilt"]: "창의 문서는 새 내용으로 다 갈아 끼운 채 저장만 못 했다",
 }
 
 
-def rebuild_stopped_word(got: dict, raw: str) -> str:
-    """갈아 끼우다 멈춘 상태를 사람 말로 — 고치는 손이 낸 ``rebuild``(어디까지 갔나의 글 · 창의 상태)에서 짓는다. 모르는 상태는
-    섞인 판으로 본다(안전한 쪽). ``raw`` 는 손의 끝 줄이 없을 때 대신 댈 출력이다. 손은 멈추면 저장하지 않는다 — 디스크의 받은
-    파일은 늘 옛 판이다."""
-    state = got.get("rebuild") or {}
-    window = REBUILD_WINDOW_WORD.get(state.get("window"), REBUILD_WINDOW_MIXED)
-    return (f"{got.get('why') or raw} — 갈아 끼우다 멈췄다({state.get('reached') or '손대기 전'}). 저장하지 않았다 — 디스크의 받은 "
-            f"파일은 옛 판 그대로이고, {window}")
+def stopped_word(got: dict, raw: str, *, swap: bool) -> str:
+    """고치다 멈춘 상태를 사람 말로 — 고치는 손이 낸 ``state``(어디까지 갔나의 글 · 창의 상태)와 ``applied`` 에서 짓는다. 모르는 상태는
+    섞인 판으로 본다(안전한 쪽). ``raw`` 는 손의 끝 줄이 없을 때 대신 댈 출력, ``swap`` 은 갈아 끼우기(--rebuild-from · --sheets-from)의
+    판인가다. 손은 멈추면 저장하지 않는다 — 디스크의 받은 파일은 늘 옛 판이다."""
+    state = got.get("state") or {}
+    done = "; ".join(f"{a.get('where')} {a.get('op')}" for a in got.get("applied") or ()) or "어디까지인지 손이 안 댔다"
+    window = STOPPED_WINDOW_WORD.get(state.get("window"), STOPPED_WINDOW_MIXED).format(done)
+    return (f"{got.get('why') or raw} — {'갈아 끼우다' if swap else '고치다'} 멈췄다({state.get('reached') or '손대기 전'}). 저장하지 "
+            f"않았다 — 디스크의 받은 파일은 옛 판 그대로이고, {window}")
 
 
 def save_window(path: pathlib.Path) -> bool:
@@ -1713,10 +1720,10 @@ def _print_changed(done: Changed) -> None:
             print(f"고침 · {a.get('where')}: 「{a.get('old')}」 → 「{a.get('new')}」")
         elif a.get("op") in ("rebuild", "sheets"):
             print(f"갈아 끼움 · {a.get('where')}: {pathlib.Path(str(a.get('file', ''))).name}")
-        elif a.get("op") == "rows":
-            print(f"행 더함 · {a.get('where')}")
-        else:
+        elif a.get("op") == "insert":
             print(f"넣음 · {a.get('where')}: {pathlib.Path(str(a.get('file', ''))).name}")
+        else:   # --ops 의 바꿀 것 — where 가 무엇을 어디에 했나를 든다(장 짜임은 do 가 본뜨기 · 옮기기 · 지우기를 가른다)
+            print(f"{a.get('op')}{' ' + a['do'] if a.get('do') else ''} · {a.get('where')}")
     print("저장했다 — 창은 그대로 떠 있다" if done.saved else "저장할 고침이 없었다 — 창의 판이 디스크의 판이다")
 
 
@@ -1761,19 +1768,29 @@ def changes_of(args) -> Changes:
     pairs = [(old, new) for old, new in args.replace or ()]
     for old_file, new_file in args.replace_file or ():
         pairs.append((read(old_file), read(new_file)))
-    rows = None
-    if args.add_rows:
-        try:
-            rows = json.loads(ep_command.text_file(args.add_rows, "--add-rows 의 파일"))
-        except ep_command.Stop as exc:
-            raise ArgsError(str(exc)) from exc
-        except json.JSONDecodeError as exc:
-            raise ArgsError(f"--add-rows 의 파일이 JSON 이 아니다: {exc}") from exc
-        if not isinstance(rows, dict):
-            raise ArgsError("--add-rows 의 파일은 JSON 개체 하나다 — 꼴은 스킬 drm-office-read 의 scripts/change_doc.ps1 머리 「rows」")
     return Changes(tuple(pairs), tuple(pathlib.Path(p) for p in args.insert_from or ()), args.after,
                    pathlib.Path(args.rebuild_from) if args.rebuild_from else None, bool(args.drop_pivots),
-                   pathlib.Path(args.sheets_from) if args.sheets_from else None, rows)
+                   pathlib.Path(args.sheets_from) if args.sheets_from else None, json_ops_of(args.ops) if args.ops else None,
+                   drop_design=bool(args.drop_design))
+
+
+def json_ops_of(name: str) -> dict:
+    """``--ops`` 의 파일 → 입히는 손의 ops 개체. UTF-8 JSON 개체 하나여야 하고, 다른 깃발이 드는 열쇠(replace · insert · after · rebuild ·
+    drop_pivots · sheets · drop_design — ``Changes().ops()`` 의 열쇠)는 안 받는다. 무엇이 어느 앱의 바꿀 것인가 · 값의 꼴은 입히는 손이 가린다. 못 쓸
+    파일이면 ``ArgsError``."""
+    try:
+        got = json.loads(ep_command.text_file(name, "--ops 의 파일"))
+    except ep_command.Stop as exc:
+        raise ArgsError(str(exc)) from exc
+    except json.JSONDecodeError as exc:
+        raise ArgsError(f"--ops 의 파일이 JSON 이 아니다: {exc}") from exc
+    if not isinstance(got, dict):
+        raise ArgsError(f"--ops 의 파일은 JSON 개체 하나다 — {OPS_HEAD_WORD}")
+    flagged = sorted(set(got) & set(Changes().ops()))
+    if flagged:
+        raise ArgsError(f"--ops 에 {' · '.join(flagged)} 를 넣지 않는다 — 그 바꿀 것은 제 깃발(--replace · --insert-from · --rebuild-from · "
+                        "--sheets-from)로 준다")
+    return got
 
 
 # ── 손가락의 구현 — (명령줄 인자, ECM 서버 | None) → 종료 값 ─────────────
@@ -2646,7 +2663,7 @@ def _change_and_maybe_plan(ecm: Ecm, args, path: pathlib.Path, changes: Changes,
             if opened_now:   # 방금 잠근 문서 — 잠금과 다시 부르는 길을 그 바꿀 것의 말로 붙인다
                 if changes.swap_flag():
                     raise EcmError(rebuild_failed_word(exc, args.object_id, changes.swap_flag()), stepped=True) from exc
-                raise EcmError(change_failed_word(exc, args.object_id), stepped=True) from exc
+                raise EcmError(change_failed_word(exc, args.object_id, changes), stepped=True) from exc
             raise
     if args.desc:
         _print_checkin_plan(prepare_checkin(ecm, path, args.object_id, args.desc, ai_ok=args.ai_ok))
@@ -2662,8 +2679,13 @@ def already_in_word(exc: Exception, object_id: str, path: pathlib.Path) -> str:
             f"--desc <수정 내용> 이 창의 판을 저장해 올리기를 미리 본다. {CANCEL_NEXT.format(object_id=object_id)}")
 
 
-def change_failed_word(exc: Exception, object_id: str) -> str:
-    """방금 편집으로 연 문서를 못 고쳤을 때의 말 — 잠겼으니 다시 고치거나 편집취소하는 길."""
+def change_failed_word(exc: Exception, object_id: str, changes: Changes) -> str:
+    """방금 편집으로 연 문서를 못 고쳤을 때의 말 — 잠겼으니 다시 고치거나 편집취소하는 길. --ops 의 바꿀 것은 반쯤 든 것을 다시 부름이 못
+    알아볼 수 있어, 창이 고치다 만 판이면 다시 부르기 전에 사람이 되돌리게 한다(앞의 말이 창의 상태를 든다)."""
+    if changes.json_ops:
+        return (f"{exc} — 문서는 편집으로 열려 있고 서버에서 잠겼다. 창을 손대지 않았거나 되돌린 판이면 까닭을 고쳐 change {object_id} "
+                f"<받은 파일> --ops <파일> 로 다시 부르고, 고치다 만 판이면 다시 부르지 않는다 — 사람이 창에서 되돌린 뒤 부르거나, 그만두면 "
+                f"{CANCEL_NEXT.format(object_id=object_id)}")
     return (f"{exc} — 문서는 편집으로 열려 있고 서버에서 잠겼다. 조각을 고쳐 change {object_id} <받은 파일> 로 "
             f"다시 부르거나, 그만두면 {CANCEL_NEXT.format(object_id=object_id)}")
 
@@ -2926,8 +2948,8 @@ def _pre_change(args) -> tuple[Changes, pathlib.Path]:
     """change 의 값 — (바꿀 것, 그 문서를 편집으로 받은 파일). cmd_change 도 이것으로 받는다."""
     changes = changes_of(args)
     if changes.empty() and not args.desc:
-        # --after 는 자리, --drop-pivots 는 갈아 끼우기에 붙는 답일 뿐 바꿀 것이 아니다
-        given = " · ".join(ARGS[key][0][0] for key in EDIT_CHANGE_ARGS if key not in ("after", "drop_pivots"))
+        # --after 는 자리, --drop-pivots · --drop-design 은 갈아 끼우기에 붙는 답일 뿐 바꿀 것이 아니다
+        given = " · ".join(ARGS[key][0][0] for key in EDIT_CHANGE_ARGS if key not in ("after", "drop_pivots", "drop_design"))
         raise ArgsError(f"바꿀 것({given})을 하나는 준다 — 올리기만 보려면 preview-checkin")
     return changes, checkout_file(args.path, _object_id(args.object_id))
 
@@ -3029,6 +3051,18 @@ PASSES = {
     "손질": Pass("이 PC", "읽기만"),
 }
 
+def alone_word(*ops: str) -> str:
+    """--help 의 「홀로만 준다」 — 바꿀 것 ``ops`` 가 입히는 손의 같은 손 칸(``hand``)을 쓰는 다른 바꿀 것과 함께 올 수 있나. 입구는 손이 다른 바꿀 것을 한
+    부름에 함께 오면 거절하므로, 손이 같은 것만 함께 온다 — 그 표(``putback.json`` 의 ``ops``)에서 읽는다. 함께 오는 것이 없으면 「홀로만 준다」."""
+    hands = {r["hand"] for r in PUT_BACK_OPS if r["op"] in ops}
+    mates = sorted({r["op"] for r in PUT_BACK_OPS if r["hand"] in hands and r["op"] not in ops})
+    return "홀로만 준다" if not mates else f"{' · '.join(mates)} 와만 함께 준다"
+
+
+# --ops 의 바꿀 것(위 칸 열쇠 밖)이 함께 올 수 있는 것 — 인자 도움말과 바꿀 것 표가 함께 쓴다
+JSON_OPS_ALONE = alone_word(*(r['op'] for r in PUT_BACK_OPS if r['keys'][0] not in Changes().ops()))
+
+
 ARGS = {
     "object_id": (("object_id",), dict(help="문서 열쇠(16 자리 hex) — list · 메일 · 게시판의 문서함 첨부가 낸다")),
     "object_ids": (("object_ids",), dict(nargs="+", metavar="object_id", help="문서 열쇠들(16 자리 hex) — 지난 판 열쇠면 지금 판을 붙인다")),
@@ -3113,16 +3147,19 @@ ARGS = {
     "after": (("--after",), dict(type=int, default=None, help="파워포인트 장 · 엑셀 시트 번호 — 그 뒤에 넣는다(0 은 맨 앞 · 안 주면 끝)")),
     "rebuild_from": (("--rebuild-from",), dict(default=None, metavar="파일",
                                                help="열린 문서의 내용을 이 평문 파일(자료로 다시 지은 덱 · 통합 문서 · 문서)의 것으로 통째로 "
-                                                    "갈아 끼운다 — 다른 바꿀 것과 함께 안 준다. 엑셀에 피벗이 있으면 멈춘다")),
+                                                    f"갈아 끼운다 — {alone_word('rebuild')}. 엑셀에 피벗이 있으면 멈춘다")),
     "drop_pivots": (("--drop-pivots",), dict(action="store_true",
                                              help="--rebuild-from 이 엑셀의 피벗을 버려도 된다 — 사람이 그렇게 답한 뒤에만 준다")),
+    "drop_design": (("--drop-design",), dict(action="store_true",
+                                             help="--rebuild-from · --sheets-from 이 엑셀에서 사람이 꾸민 차트 · 표 · 입력 규칙 · 조건부 서식을 버려도 "
+                                                  "된다 — 손이 잃을 것을 대며 멈춘 뒤, 사람이 새 모양을 받아들인다고 답했을 때만 준다")),
     "sheets_from": (("--sheets-from",), dict(default=None, metavar="파일",
                                              help="엑셀 — 이 평문 통합 문서의 시트마다 이름이 같은 시트의 내용만 갈아 끼운다. 시트는 그대로라 "
                                                   "다른 시트의 수식 · 피벗이 계속 가리키고, 그 시트를 원본으로 쓰는 피벗은 같은 열 · 새 끝 행까지 "
-                                                  "다시 걸어 새로 고친다 — 다른 바꿀 것과 함께 안 준다")),
-    "add_rows": (("--add-rows",), dict(default=None, metavar="파일",
-                                       help="엑셀 — 본보기 행을 본떠 같은 시트에 행을 넣는다. UTF-8 JSON 파일 하나 — 꼴은 스킬 drm-office-read 의 scripts/change_doc.ps1 머리 「rows」. "
-                                            "다른 바꿀 것과 함께 안 준다")),
+                                                  f"다시 걸어 새로 고친다 — {alone_word('sheets')}")),
+    "ops": (("--ops",), dict(default=None, metavar="파일",
+                             help="입히는 손의 바꿀 것(행 더하기 · 칸 쓰기 · 범위 붓기 · 행 지우기 · 시트 복사 · 장 짜임 · 장 갈기 · 본문 한 절)을 UTF-8 JSON "
+                                  f"개체 하나로 준다 — 열쇠가 바꿀 것이다. 앱마다 받는 바꿀 것과 꼴을 든 파일은 아래 「--ops 의 바꿀 것」. {JSON_OPS_ALONE}")),
     "desc_opt": (("--desc",), dict(default="", help="수정 내용 — 주면 고친 뒤 올리기 미리 보기와 확인 열쇠까지 낸다")),
     "desc": (("--desc",), dict(required=True, help="수정 내용 — 편집완료 창의 글칸 · 동료가 판 이력에서 읽을 한 줄")),
     "confirm_checkin": (("--confirm",), dict(required=True, help="preview-checkin(또는 --desc 를 준 edit · change)이 낸 확인 열쇠")),
@@ -3158,6 +3195,7 @@ ARGS = {
     "ext": (("ext",), dict(help="확장자(.docx 꼴)")),
 }
 
+
 EDIT_CHANGES = {
     "replace": Change(("replace", "replace_file"),
                       "글 일부 — 문서 글자에 꼭 한 번 나오는 조각만(한 문단 · 한 칸 안, 빈칸 수는 너그럽게). 바꾼 글은 그 자리의 서식을 "
@@ -3165,28 +3203,59 @@ EDIT_CHANGES = {
     "insert": Change(("insert_from", "after"),
                      "끼워 넣기 — 평문 파일의 장(파워포인트) · 시트(엑셀)를 --after 뒤에, 본문(워드)을 끝에 옮긴다. 옮긴 장은 받는 덱의 "
                      "디자인을 따른다", unmeasured=("Word",)),
-    "rebuild": Change(("rebuild_from", "drop_pivots"),
+    "rebuild": Change(("rebuild_from", "drop_pivots", "drop_design"),
                       "갈아 끼우기 — 평문 파일 하나의 시트(엑셀 · 시트 사이 수식과 이름은 이 문서 안을 가리킨다) · 장(파워포인트 · "
-                      "받는 덱의 마스터와 장 크기를 입는다) · 본문(워드)으로 옛 내용을 통째로 바꾼다. 홀로만 준다 · 멈추면 저장하지 않는다. "
-                      "엑셀에 피벗이 있으면 --drop-pivots 없이는 멈춘다", unmeasured=("Word",)),
+                      f"받는 덱의 마스터와 장 크기를 입는다) · 본문(워드)으로 옛 내용을 통째로 바꾼다. {alone_word('rebuild')} · 멈추면 저장하지 않는다. "
+                      "엑셀에 피벗이 있으면 --drop-pivots 없이, 차트 · 표 · 입력 규칙 · 조건부 서식이 있으면 --drop-design 없이는 멈춘다",
+                      unmeasured=("Word",)),
     "sheets": Change(("sheets_from",),
                      "시트 갈아 끼우기 — 평문 통합 문서의 시트마다 이름이 같은 시트의 내용만 바꾼다. 피벗 · 다른 시트의 수식은 남고, 그 "
                      "시트를 원본으로 쓰는 피벗은 같은 열 · 새 끝 행까지 다시 걸어 새로 고친다(다른 시트 수식의 범위는 안 넓힌다). 피벗이 "
-                     "이웃 칸을 덮거나 오류 칸이 새로 나면 옛 판으로 되돌린다. 홀로만 준다"),
-    "rows": Change(("add_rows",),
-                   "행 더하기 — 엑셀의 본보기 행을 본떠(꾸밈 · 병합 · 입력 규칙 · 수식) 같은 시트에 행을 넣고 값을 쓴다. 다른 칸 · 시트는 "
-                   "그대로다. 새 행을 셈하는 수식 · 피벗을 재어, 셈하지 말라는데(기본) 셈해지면 넣은 행을 걷고 멈춘다. 홀로만 준다"),
+                     "이웃 칸을 덮거나 오류 칸이 새로 나면 옛 판으로 되돌린다. 그 시트에 입력 규칙 · 조건부 서식이 있으면 --drop-design "
+                     f"없이는 멈춘다. {alone_word('sheets')}"),
+    "--ops": Change(("ops",),
+                    "입히는 손의 바꿀 것 하나를 ops JSON 개체로 — 자리를 골라 그 자리만 고치고, 못 할 것은 손대기 전에 거절하고, 같은 부름을 "
+                    "두 번 받아도 한 번만 든다. 앱마다 받는 것은 아래 줄, 값의 꼴 · 다시 부름 · 못 고칠 까닭은 drm-office-read scripts/ 의 "
+                    f"그 파일 머리. {JSON_OPS_ALONE}", unmeasured=("Word",)),
 }
 EDIT_CHANGE_ARGS = tuple(a for c in EDIT_CHANGES.values() for a in c.flags)
 APP_WORD = {"Word": "워드", "Excel": "엑셀", "PPT": "파워포인트"}   # --help 가 앱 이름을 사람 말로 낼 때
 
 
+@dataclass(frozen=True)
+class TableOp:
+    """--ops 로 주는 바꿀 것의 한 앱 — 입히는 손의 바꿀 것 표(drm-office-read 값 파일 ``putback.json`` 의 ``ops``)의 줄에서 뽑는다. --help 가
+    앱마다 한 줄로 낸다."""
+    op: str     # ops JSON 의 열쇠
+    app: str    # 받는 앱 — Word · Excel · PPT
+    head: str   # 값의 꼴 · 다시 부름 · 못 고칠 까닭을 머리에 든 그 손의 파일(drm-office-read scripts/ 아래)
+    word: str   # 무엇을 하나
+
+
+# 바꿀 것 표의 줄 가운데 제 깃발이 없는 것(``Changes().ops()`` 의 열쇠가 아닌 것)만 --ops 로 준다 — 표의 차례 · 앱마다 한 줄
+TABLE_OPS = tuple(TableOp(row["op"], app, row["files"][0], row["word"]) for row in PUT_BACK_OPS
+                  if row["keys"][0] not in Changes().ops() for app in row["apps"])
+# --ops 의 꼴을 이르는 말 — 깃발의 말 · 잘못 준 파일의 말
+OPS_HEAD_WORD = "열쇠가 바꿀 것이고 값의 꼴은 drm-office-read scripts/ 의 그 파일 머리다(편집 명령의 --help 「--ops 의 바꿀 것」)"
+
+
+def table_ops_lines() -> list[str]:
+    """--help 의 「--ops 의 바꿀 것」 — 앱마다 바꿀 것 · 그 꼴을 든 파일 · 무엇을 하나."""
+    lines = ["  --ops 의 바꿀 것 — 앱마다 「열쇠(꼴을 머리에 든 파일)」"]
+    for app in dict.fromkeys(t.app for t in TABLE_OPS):
+        lines.append(f"    {APP_WORD.get(app, app)}")
+        lines += [f"      {t.op}({t.head}) {t.word}" for t in TABLE_OPS if t.app == app]
+    return lines
+
+
 def unmeasured_word() -> str:
-    """안 잰 앱의 바꿀 것을 한 줄로 — 표의 unmeasured 칸에서 짓는다. 없으면 빈 글자. --help 의 지도와 편집 명령의 --help 가 낸다."""
+    """안 잰 앱의 바꿀 것을 한 줄로 — 표의 unmeasured 칸에서 짓는다(--ops 줄은 그 앱의 --ops 바꿀 것을 다 낸다). 없으면 빈 글자. --help 의
+    지도와 편집 명령의 --help 가 낸다."""
     by_app: dict[str, list[str]] = {}
     for key, c in EDIT_CHANGES.items():
         for app in c.unmeasured:
-            by_app.setdefault(app, []).append(key)
+            keys = [t.op for t in TABLE_OPS if t.app == app] if c.flags == ("ops",) else [key]
+            by_app.setdefault(app, []).extend(keys)
     return " · ".join(
         f"{APP_WORD.get(app, app)} 문서의 바꿀 것({' · '.join(keys)})은 회사에서 안 쟀다 — 고치다 멈추면 문서는 서버에 잠긴 채 남아 사람이 "
         "cancel-edit 로 풀어야 한다(창에 저장된 고침은 버려진다). 고치기 전에 사람에게 이 말을 한다" for app, keys in by_app.items())
@@ -3267,6 +3336,7 @@ def help_map() -> str:
         lines += [f"  {cmd:<17}{f.word}" for cmd, f in FINGERS.items() if f.pass_name == name]
         if name == "편집":
             lines += [f"  바꿀 것 {key:<9}{c.word}" for key, c in EDIT_CHANGES.items()]
+            lines += table_ops_lines()
             if unmeasured_word():
                 lines.append(f"  ⚠ {unmeasured_word()}")
     lines.append("\n안 하는 것 — 사람이 화면에서 한다")
@@ -3283,8 +3353,9 @@ def parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True, metavar="<명령>")   # 명령마다의 줄은 지도(help_map)가 한 번 낸다
     for name, finger in FINGERS.items():
         changes_here = any(a in EDIT_CHANGE_ARGS for a in finger.args)
-        q = sub.add_parser(name, description=f"{finger.pass_name} — {finger.word}",
-                           epilog=f"⚠ {unmeasured_word()}" if changes_here and unmeasured_word() else None)
+        epilog = "\n".join([*table_ops_lines(), *([f"⚠ {unmeasured_word()}"] if unmeasured_word() else [])]) if changes_here else None
+        q = sub.add_parser(name, description=f"{finger.pass_name} — {finger.word}", epilog=epilog,
+                           formatter_class=argparse.RawDescriptionHelpFormatter)
         for key in finger.args:
             flags, kw = ARGS[key]
             q.add_argument(*flags, **kw)
