@@ -169,7 +169,8 @@ function Format-VerPart([string]$Ver) {
 # ── winget 은 이 PC 에서 한 번에 하나 — 설치 몸통과 그 몸통이 띄운 행 자식(`-RowOnly` — 데스크탑 앱 · CLI)이 같은 이름의 빗장을 쥔다 ─────────
 # winget 둘이 겹쳐 도는 것은 winget 이 약속하지 않는 꼴이다 — 소스 색인 · 받아 둔 설치본 자리를 같이 쓴다. 그래서 winget 을 부르는 두
 #   러너(`Invoke-Logged` · `Invoke-LoggedCapped`)가 부르기 앞에서 이 빗장을 쥐고 끝나면 놓는다 — 울타리 초는 쥔 뒤부터 센다. winget 이 아닌
-#   부름은 이 두 손을 안 부른다.
+#   부름은 이 두 손을 안 부른다. 벤더 MSI 길(`Invoke-VendorWay`)도 같은 빗장을 쥔다 — 윈도우가 MSI 를 한 번에 하나만 돌려, winget 의 MSI 와
+#   벤더 MSI 가 같은 줄에 서야 한다.
 #   `Enter-WingetLock` — 빗장을 쥐고 놓을 손잡이를 낸다. 남이 쥐고 있으면 기다리는 줄을 한 번 찍고 반 초씩 기다린다(Ctrl+C 를 받게).
 #     빗장을 못 지으면 `$null` 을 내고 쥐지 않은 채 간다 — 빗장은 겹침을 막는 손이지 설치를 막을 자리가 아니다.
 #   `Exit-WingetLock` — 쥔 빗장을 놓는다. `$null` 이면 아무것도 안 한다.

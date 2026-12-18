@@ -30,7 +30,9 @@ foreach ($app in $Apps) {
   $vw = if ($appAct -eq 'install') { Get-VendorWay $app $appRuns } else { $null }
   #   올리기는 벤더 길이 실제로 도는 `upgrade` 만이다 — 판을 모르는 `upcheck` 는 곧장 winget 으로 가서 문을 지나야 한다.
   $userWay = [bool](($vw -and ($vw.Unzip -or $vw.Exe)) -or ($appAct -eq 'upgrade' -and $route.Via -eq 'vendor' -and ($route.Way.Unzip -or $route.Way.Exe)))
-  if ($app.Scope -eq 'machine' -and -not $noWinget -and -not $userWay -and -not (Test-ElevationDoor $app.Name $appAct (Test-Attended) ($appAct -eq 'install'))) { continue }
+  #   winget 이 없는 PC 도 기계 범위 벤더 길(MSI)로 갈 판이면 문을 지난다 — 둘 다 없으면 아래 「winget 없음」 줄이 든다.
+  $machineVia = [bool]((-not $noWinget) -or $vw -or ($appAct -eq 'upgrade' -and $route.Via -eq 'vendor'))
+  if ($app.Scope -eq 'machine' -and $machineVia -and -not $userWay -and -not (Test-ElevationDoor $app.Name $appAct (Test-Attended) ($appAct -eq 'install'))) { continue }
   if ($appAct -eq 'upgrade' -or $appAct -eq 'upcheck') {
     # VS Code 설치본은 VS Code 가 떠 있으면 조용한 설치에서 스스로 취소한다 — 걸어도 판이 그대로라 건너뛴다. 경보로 올리지 않는다 —
     #   VS Code 는 제 손으로 올라가 사람이 할 일이 없다. 닫지도 않는다 — 이 설치기를 VS Code 의 터미널에서 돌리는 자리가 있다.
@@ -52,7 +54,16 @@ foreach ($app in $Apps) {
   if ($vw) {
     $found = Get-VendorLatest $vw
     if (-not $found.Url) { Write-Host '      · 공식 버전을 확인하지 못함 — winget 으로 설치' -ForegroundColor Yellow }
-    elseif ((Invoke-VendorWay $app.Name $app $vw $found 'install').Rc -eq 0) { $rc = 0; $via = '공식 설치 파일' }
+    else {
+      $vr = Invoke-VendorWay $app.Name $app $vw $found 'install'
+      if ($vr.Rc -eq 0) { $rc = 0; $via = '공식 설치 파일' }
+      elseif ($vr.Stop) {
+        # 사람이 승인 창에서 물렸다 — winget 으로 가면 같은 창이 한 번 더 뜬다
+        Write-Host "  ! $($app.Name) — 관리자 승인을 받지 못해 설치하지 않음 · 승인할 수 있을 때 설치를 다시 실행하세요" -ForegroundColor Red
+        $Fails.Add("$($app.Name) (관리자 승인 없음)")
+        continue
+      }
+    }
   }
   if ($null -eq $rc) {
     if ($noWinget) {
