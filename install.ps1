@@ -1752,12 +1752,14 @@ if (-not $Only) {
 #   채운다. 그 앞에서 심으면 맨바닥 PC 의 첫 설치는 폴더가 아직 없어 못 심고 다음 로그온까지 비어 있다.
 # 폴더가 있을 때만 심는다 — 무엇이든 깔아야 생기는 폴더다. 걷는 손은 없다 — 같은 자리를 다른 설치나 사람이 넣었을 수 있다.
 # 고른 CLI 가운데 winget 이 PATH 에 안 심는 것(`$Clis` 의 `PathDir` · LibreOffice)도 같은 손으로 심는다 — 「CLI」 걸음이 깔아야 그 폴더가 선다.
+# 공용 프로그램의 벤더 zip 자리(`$Apps` 의 `PathDir` — 승격이 안 서는 PC 의 Node)도 같다 — 그 길로 깔린 PC 에만 폴더가 선다.
 # 남기는 이름 — `$PipUser`
 function Add-CommandDirsToPath {
 $PipUser = Measure-PipUserScripts
 if ($PipUser.State -eq 'unmeasured') { Add-UnmeasuredStep 'pip 사용자 폴더' $PipUser.Probe '사용자 PATH 에 추가하지 않음' $PipUser.Why }
 foreach ($ud in @(@{ Label = 'npm 전역 폴더'; Dir = $NpmGlobalDir; What = 'npm 으로 설치한 CLI 를' },
                   @{ Label = 'pip 사용자 폴더'; Dir = $PipUser.Dir; What = 'pip 가 사용자 폴더에 설치한 명령을' }) +
+                @($Apps | Where-Object { $_.PathDir } | ForEach-Object { @{ Label = "$($_.Name) 폴더"; Dir = $_.PathDir; What = "``$($_.Cmd)`` 명령을" } }) +
                 @($CliPicks | Where-Object { $_.PathDir } | ForEach-Object { @{ Label = "$($_.Label) 폴더"; Dir = $_.PathDir; What = "``$($_.Cmd)`` 명령을" } })) {
   if (-not $ud.Dir -or -not (Test-Path -LiteralPath $ud.Dir)) { continue }
   # 기계 PATH 에 선 자리(nvm 류가 npm 자리를 거기 둔다)는 새 터미널이 이미 본다 — 사용자 PATH 에 겹쳐 심지 않는다.

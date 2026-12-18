@@ -244,13 +244,17 @@ function Get-RowWays($Row) {
 #   아니다 · 깔린 것(`$Installed` 가 `yes` 이고 행에 `Cmd` 가 있을 때 그 이름이 서는 자리)이 사용자 범위(`%LOCALAPPDATA%` 밑) 밖이거나 앱
 #   실행 별칭 자리(`…\Microsoft\WindowsApps\` — 스토어 꼴 앱)다. 벤더의 사용자 범위 설치본은 같은 사용자 범위 설치만 제자리로 올리고,
 #   다른 자리에 깔린 것 위에 돌리면 두 벌이 된다. 자리를 모르는 데스크탑 앱은 사용자 범위 설치본에만 벤더 길을 단다.
+#   승격이 안 설 때만 타는 길(`NoElevation`)은 깔 때 승격 문이 `denied` 가 아니면 `$null` 이다 — 그 PC 는 다음 길(기계 범위)로 간다.
 #   기계의 판은 `PROCESSOR_ARCHITEW6432` 가 먼저다 — 32 비트 파워셸에서는 `PROCESSOR_ARCHITECTURE` 가 x86 으로 보인다.
 function Get-VendorWay($Row, [string]$Installed = '') {
   $way = @(Get-RowWays $Row | Where-Object { $_.Via -eq 'vendor' -and $_.Read })[0]
   if (-not $way) { return $null }
   $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
   if ($arch -ne 'AMD64') { return $null }
-  if ($Installed -ne 'yes' -or -not $Row.Cmd) { return $way }
+  if ($Installed -ne 'yes' -or -not $Row.Cmd) {
+    if ($way.NoElevation -and (Get-ElevationGo (Read-ElevationState) (Test-Attended)) -ne 'denied') { return $null }
+    return $way
+  }
   $src = "$((Get-Command $Row.Cmd -ErrorAction SilentlyContinue | Select-Object -First 1).Source)"
   if ($src -like "$env:LOCALAPPDATA\*" -and $src -notlike '*\Microsoft\WindowsApps\*') { return $way }
   return $null
@@ -297,7 +301,7 @@ function Invoke-VendorAsk([string]$Url, [switch]$Body) {
 
 # 벤더의 지금 최신 판과 그 판을 받을 주소 — 길(`$Way`)의 `Read` 꼴로 읽는다(`$Apps` 머리의 「길 목록」). 내는 것 `@{ Ver; Url; Sha512 }` —
 #   `Ver` 가 비면 판을 못 읽은 것이고(부르는 쪽이 winget 목록으로 물러선다), `Url` 이 비면 받을 주소도 모른다. `redirect` 는 판을 못 읽어도
-#   받을 주소(`Url` 그대로)는 안다. `Sha512` 는 피드 · 판 목록이 댄 지문(base64)이다. 받을 주소를 못 지은 꼴(`listing` · `feed` · `github`)은 판도
+#   받을 주소(`Url` 그대로)는 안다. `Sha512` 는 피드 · 판 목록이 댄 지문(base64)이고, `index` 꼴은 `Sha256`(16진)을 더 낸다. 받을 주소를 못 지은 꼴(`listing` · `feed` · `github`)은 판도
 #   비운다 — 판만 읽고 못 받는 길로 올리기를 가르면 회차마다 받으러 나갔다 진다.
 # 판은 `n.n.n[.n]` 첫 토막이다 — 넘김 주소에서는 경로만 읽는다(호스트에는 판이 없고 경로의 지문(16진)에는 점이 없다).
 # 이 손은 앱 이름을 모른다 — 새 앱은 꼴이 맞으면 행 하나로 선다. 망에 묻는 것은 `Invoke-VendorAsk` 하나다.
@@ -381,6 +385,27 @@ function Get-VendorLatest($Way) {
           $found.Url = "$($j.url)"
           $found.Sha512 = [Convert]::ToBase64String($bytes)
         }
+      }
+    }
+    'index' {
+      # 항목을 글자로 떼어 읽는다 — 목록이 읽는 끝(`$VendorPageMax`)보다 길어 몸통 전체는 JSON 으로 안 풀린다. 항목 안에는 중괄호가 없다.
+      #   맨 앞 항목은 대개 LTS 가 아닌 새 판(시험판 포함)이라 `lts` 로 거른다. 지문을 못 읽으면 판도 비운다 — 지문 없이 받는 길을 열지 않는다
+      $a = Invoke-VendorAsk $Way.Index -Body
+      foreach ($m in [regex]::Matches($a.Text, '\{[^{}]*\}')) {
+        $e = $null
+        try { $e = ConvertFrom-Json -InputObject $m.Value -ErrorAction Stop } catch { continue }
+        if (-not $e.lts -or @($e.files) -notcontains $Way.File) { continue }
+        $ver = & $verIn "$($e.version)"
+        if (-not $ver) { continue }
+        $url = $Way.Url.Replace('{ver}', $ver)
+        $sums = Invoke-VendorAsk $Way.Sums.Replace('{ver}', $ver) -Body
+        $name = [regex]::Escape(($url -split '/')[-1])
+        if ($sums.Text -match "(?m)^([0-9a-fA-F]{64})\s+\*?$name\s*$") {
+          $found.Ver = $ver
+          $found.Url = $url
+          $found.Sha256 = $Matches[1].ToUpperInvariant()
+        }
+        break
       }
     }
   }
@@ -478,7 +503,7 @@ function Get-VendorMirror([string]$Url) {
 #   · `Signer` — Authenticode 서명이 유효하고 서명자 인증서의 CN 이 그 이름일 때만 맞다
 #   · `Unsigned` — 서명이 없는 배포라고 행이 까닭을 적은 길. 받은 주소가 https 일 때만 맞다(넘김이 http 로 내려앉으면 받는 손이 던진다 ·
 #     `Get-Download`)
-#   피드가 지문을 댔으면(`$Found.Sha512`) 받은 파일의 SHA512 도, Metalink 가 댔으면(`$Found.Sha256`) SHA-256 도 같아야 한다. 울타리를
+#   피드가 지문을 댔으면(`$Found.Sha512`) 받은 파일의 SHA512 도, Metalink · SHA-256 목록이 댔으면(`$Found.Sha256`) SHA-256 도 같아야 한다. 울타리를
 #   안 든 길은 어긋난 것이다.
 function Test-VendorFence([string]$Path, $Way, $Found) {
   if ($Way.Signer) {
@@ -510,7 +535,8 @@ function Test-VendorFence([string]$Path, $Way, $Found) {
 # 벤더 zip 을 고정 자리(`$Way.Unzip.Dir`)에 갈아 끼운다 — 내는 것 `@{ Rc; Why }`(`Rc` 0 이면 새 사본이 섰고 돈다 · `$null` 이면 `Why` 가
 #   까닭). 곁 자리(`<Dir>.new-*`)에 풀고, 그 안의 판 폴더(`Root` 의 `{ver}` 틀)에서 행의 명령(`PathDir` 자리의 `Cmd` · 행의 `Arg`)이 도는 것을
 #   잰 뒤에만 기존 자리를 곁(`<Dir>.old-*`)으로 비키고 판 폴더를 그 이름으로 옮긴다 — 같은 볼륨이라 이름 바꾸기다. 못 돌거나 못 비키면
-#   기존 사본을 그대로 둔다. 남은 곁 자리는 우리 이름이므로 먼저 걷는다. 행의 `PathDir` 는 `Dir` 이거나 그 밑이어야 한다 — 그 자리를
+#   기존 사본을 그대로 둔다. 남은 곁 자리는 우리 이름이므로 먼저 걷는다. 길이 `Unzip.Write` 를 들면 재기 전에 그 파일들을 판 폴더 안에
+#   쓴다 — 못 쓰면 기존 사본을 그대로 둔다. 행의 `PathDir` 는 `Dir` 이거나 그 밑이어야 한다 — 그 자리를
 #   새 사본 안에서 잰다(판 폴더에 실행 파일이 바로 든 zip 은 `PathDir` 가 `Dir` 다).
 function Install-VendorZip([string]$Zip, $Row, $Way, $Found) {
   $dir = [Environment]::ExpandEnvironmentVariables("$($Way.Unzip.Dir)").TrimEnd('\')
@@ -536,6 +562,15 @@ function Install-VendorZip([string]$Zip, $Row, $Way, $Found) {
     } catch { return @{ Rc = $null; Why = "zip 압축을 풀지 못함 — $(Say-Why $_)" } }
     $root = Join-Path $stage ("$($Way.Unzip.Root)".Replace('{ver}', $Found.Ver))
     if (-not (Test-Path -LiteralPath $root -PathType Container)) { return @{ Rc = $null; Why = "zip 안에 $(Split-Path -Leaf $root) 가 없음" } }
+    if ($Way.Unzip.Write) {
+      foreach ($w in @($Way.Unzip.Write.Keys)) {
+        $at = Join-Path $root $w
+        try {
+          New-Item -ItemType Directory -Path (Split-Path -Parent $at) -Force | Out-Null
+          [IO.File]::WriteAllText($at, "$($Way.Unzip.Write[$w])`n")
+        } catch { return @{ Rc = $null; Why = "새 버전에 설정 파일($w)을 쓰지 못함 — $(Say-Why $_)" } }
+      }
+    }
     $arg = if ($Row.Arg) { $Row.Arg } else { '--version' }
     $probe = if ($rel) { Join-Path (Join-Path $root $rel) $Row.Cmd } else { Join-Path $root $Row.Cmd }
     $runs = Measure-Runs $probe $arg

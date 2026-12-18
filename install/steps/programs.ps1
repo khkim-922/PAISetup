@@ -25,8 +25,12 @@ foreach ($app in $Apps) {
   }
   if ($appAct -eq 'present') { Write-Host "  $($app.Name) — 설치되어 있음 $(Format-VerPart $before)"; continue }
   if ($appAct -eq 'latest')  { Write-Host "  $($app.Name) — 최신 버전 $(Format-VerPart $before)"; Write-WingetAhead $app.Name $route; continue }
-  # 기계 범위 행 — 승격이 이 판에 안 서면 걸지 않는다(사람을 기다리며 서지 않게 · 회차마다 지지 않게 과 같은 문)
-  if ($app.Scope -eq 'machine' -and -not $noWinget -and -not (Test-ElevationDoor $app.Name $appAct (Test-Attended) ($appAct -eq 'install'))) { continue }
+  # 기계 범위 행 — 승격이 이 판에 안 서면 걸지 않는다(사람을 기다리며 서지 않게 · 회차마다 지지 않게 과 같은 문). 사용자 범위 벤더 길
+  #   (zip · 실행 파일)로 가는 판은 승격이 안 들어 여기서 문을 안 지나고, 그 길이 져 winget 으로 물러설 때 지난다(아래 깔기 칸).
+  $vw = if ($appAct -eq 'install') { Get-VendorWay $app $appRuns } else { $null }
+  #   올리기는 벤더 길이 실제로 도는 `upgrade` 만이다 — 판을 모르는 `upcheck` 는 곧장 winget 으로 가서 문을 지나야 한다.
+  $userWay = [bool](($vw -and ($vw.Unzip -or $vw.Exe)) -or ($appAct -eq 'upgrade' -and $route.Via -eq 'vendor' -and ($route.Way.Unzip -or $route.Way.Exe)))
+  if ($app.Scope -eq 'machine' -and -not $noWinget -and -not $userWay -and -not (Test-ElevationDoor $app.Name $appAct (Test-Attended) ($appAct -eq 'install'))) { continue }
   if ($appAct -eq 'upgrade' -or $appAct -eq 'upcheck') {
     # VS Code 설치본은 VS Code 가 떠 있으면 조용한 설치에서 스스로 취소한다 — 걸어도 판이 그대로라 건너뛴다. 경보로 올리지 않는다 —
     #   VS Code 는 제 손으로 올라가 사람이 할 일이 없다. 닫지도 않는다 — 이 설치기를 VS Code 의 터미널에서 돌리는 자리가 있다.
@@ -45,7 +49,6 @@ foreach ($app in $Apps) {
   $rc = $null
   $via = 'winget'
   $log = $null
-  $vw = Get-VendorWay $app $appRuns
   if ($vw) {
     $found = Get-VendorLatest $vw
     if (-not $found.Url) { Write-Host '      · 공식 버전을 확인하지 못함 — winget 으로 설치' -ForegroundColor Yellow }
@@ -57,6 +60,7 @@ foreach ($app in $Apps) {
       $Fails.Add("$($app.Name) (winget 없음)")
       continue
     }
+    if ($userWay -and $app.Scope -eq 'machine' -and -not (Test-ElevationDoor $app.Name $appAct (Test-Attended) $true)) { continue }
 
     # 받는 몇 분 동안은 화면이 조용하다 — winget 의 줄은 경보 말고는 화면에 안 올린다(`Show-ChildLine`). 그 침묵이 멎은 것과
     #   구분이 안 돼, 조용할 수 있다고 미리 말한다.

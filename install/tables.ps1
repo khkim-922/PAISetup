@@ -54,9 +54,15 @@ $PersonalTools = @(
 #     · `github`   — `Repo` 의 GitHub 릴리스 `latest` 가 넘기는 태그에서 판을 읽고, 자산 이름은 `Asset` 틀이다(`{tag}` 는 태그에서 머리
 #       `v` 를 뗀 글자). 자산 이름에 판이 박힌 릴리스라 `latest/download/<이름>` 으로는 못 받는다
 #     · `manifest` — `Manifest` 가 앱의 판 목록 JSON 이다(`version` · `url` · `sha512` 16진). 판 · 받을 주소 · SHA512 를 그 JSON 이 댄다
+#     · `index`    — `Index` 가 새 판부터 선 판 목록 JSON 배열이다(항목마다 `version` · `lts` · `files`). LTS 이름이 서고 받을 꼴(`File`)을
+#       든 첫 판이고, 받을 주소는 `Url` 틀이다. 지문은 그 판의 `Sums`(`<SHA-256>  <파일 이름>` 줄의 목록)에서 받을 파일의 줄이 댄다
 #   받은 것을 까는 꼴 — `SilentArgs` 면 설치본을 무음으로 돌리고(winget 이 그 설치본에 주는 인자와 같다), `Unzip` 이면 zip 을 고정
-#     자리(`Dir`)에 푼다 — zip 안에서 판마다 이름이 바뀌는 폴더가 `Root`(`{ver}` 틀)다(`Install-VendorZip`). `Exe` 면 받은 것이 실행 파일
+#     자리(`Dir`)에 푼다 — zip 안에서 판마다 이름이 바뀌는 폴더가 `Root`(`{ver}` 틀)다(`Install-VendorZip`). `Unzip.Write` 는 새 사본 안에
+#     심을 파일(판 폴더 기준 경로 → 글)이다 — 벤더의 설치본이 심고 zip 은 안 싣는 설정을 같은 꼴로 세운다. `Exe` 면 받은 것이 실행 파일
 #     하나라 고정 자리(`Dir`)에 행의 `Cmd` 이름으로 둔다(`Install-VendorExe`).
+#   승격이 안 설 때만 — `NoElevation` 을 든 길은 깔 때 승격 문(`Get-ElevationGo`)이 `denied`(관리자 승인을 얻을 수 없는 PC)일 때만 탄다.
+#     승격이 서는 PC 와 승인할 사람이 없어 미룬 판(`later`)은 그 다음 길(기계 범위)로 간다 — 미룬 판은 다음 판에 MSI 로 서고, 거기서 zip 으로
+#     깔면 승인이 서는 PC 의 사본이 사용자 범위로 갈린다. 그 길로 깔린 사본은 사용자 범위라 올리기는 다른 벤더 길과 같다.
 #   이미 받아 둔 같은 파일 — `Local` 이 이 PC 에서 다른 손이 같은 파일을 받아 두는 자리들이면, 받기 전에 그 파일을 울타리에 대 보고
 #     맞으면 받지 않고 그것을 쓴다(지문을 대는 꼴 — `feed` · `manifest` — 에서만). 안 맞거나 못 읽으면 받는다. `Msi` 면 받은 것이 MSI 라
 #     `msiexec /i` 에 `SilentArgs` 를 붙여 승격으로 돌린다 — 승인 창은 winget 이 그 MSI 에 띄우는 것과 같다
@@ -78,8 +84,21 @@ $Apps = @(
             @{ Via='winget' }) }
   # `Scope='machine'` — winget 이 이 꾸러미에 고르는 설치본이 기계 범위(MSI)라 승격이 든다. 승인 창이 뜨는 PC 의 무인 판에서는
   #   안 걸고 노란 줄로 미루고, 승격이 안 서는 PC 에서는 안 건다(`Test-ElevationDoor` 의 VC++ 규칙과 같은 자)
+  # Node 의 벤더 길 — 승격이 안 서는 PC(표준 사용자 · 승인 모드가 꺼진 VDI · 승인 창을 누를 사람이 없는 판)에서 공식 zip 을 사용자
+  #   범위 고정 자리에 풀어 MSI 없이 선다. 뒤의 npm CLI 가 다 이것에 기대어, 건너뛰면 그 CLI 들이 줄줄이 안 선다.
+  #   `Write` — zip 에는 MSI 가 심는 npm 내장 설정(`node_modules\npm\npmrc`)이 없다. 없으면 npm 전역 자리가 Node 폴더 자신이 되어, 다음
+  #   판으로 갈아 끼울 때 전역에 깐 CLI 가 옛 폴더와 함께 걷힌다. MSI 와 같은 자리(`%APPDATA%\npm` — 끝 검증 · 사용자 PATH 가 묻는
+  #   자리)를 심는다. `${APPDATA}` 는 npm 이 읽을 때 푼다.
+  #   울타리 — zip 에는 서명이 없다(안의 `node.exe` 는 OpenJS Foundation 서명). 같은 서버의 SHA-256 목록이 맞아야 쓴다.
   @{ Name='Node.js';    Id='OpenJS.NodeJS.LTS';          Cmd='node';   Arg='--version'; Need='core'; Scope='machine'
-     Dirs=@("$env:ProgramFiles\nodejs") }
+     PathDir="$env:LOCALAPPDATA\Programs\nodejs"
+     Dirs=@("$env:ProgramFiles\nodejs", "$env:LOCALAPPDATA\Programs\nodejs")
+     Ways=@(@{ Via='vendor'; Read='index'; Index='https://nodejs.org/dist/index.json'; File='win-x64-zip'
+               Url='https://nodejs.org/dist/v{ver}/node-v{ver}-win-x64.zip'; Sums='https://nodejs.org/dist/v{ver}/SHASUMS256.txt'
+               Unzip=@{ Root='node-v{ver}-win-x64'; Dir="$env:LOCALAPPDATA\Programs\nodejs"
+                        Write=@{ 'node_modules\npm\npmrc' = 'prefix=${APPDATA}\npm' } }
+               NoElevation=$true; Unsigned='zip 에는 서명이 없다 — 같은 서버의 SHA-256 목록으로 잰다' }
+            @{ Via='winget' }) }
   @{ Name='Git';        Id='Git.Git';                    Cmd='git';    Arg='--version'; Need='dev'
      Dirs=@("$env:ProgramFiles\Git\cmd") }
   # 판 줄은 값 파일의 `#python-version` 이 든다 — 진본은 설정 저장소의 전역 도구 선언이고 뽑는 자가 싣는다. winget 에는 판 없는 CPython
