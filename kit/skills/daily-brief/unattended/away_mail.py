@@ -23,9 +23,9 @@ import unattended_const as C
 import unattended_store as st
 import clock as tm
 from brief_day import next_slot
-from brief_reports import launch_outcome, launches
+from brief_reports import launch_outcome, launched_end, launches
 from brief_schedule import apply_switch, away_of, load
-from brief_slots import noon_of, seoul_date, windows
+from brief_slots import noon_of, on_day, seoul_date, windows
 from brief_told import today
 from brief_kinds import AWAY_CLEAR, AWAY_LATE, AWAY_LEFT, AWAY_MARK_FAILED, AWAY_MARK_UNREAD, AWAY_TRIED, MAIL_NONE, MAIL_RETRYING
 from brief_state import mail_status
@@ -162,7 +162,7 @@ def mail_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path | 
     보고는 띄운 칸이 없어 안 보낸다. 칸의 시각이 열쇠다 — 중계를 부르기 전에 「보내는 중」 표지(그날 · 칸의 시각)를 따로 굳히고, 끝을 받은 뒤
     칸의 기록(`slots.<시각>.mail`)에 그 끝을 적는다(그날 장부는 판 끝에 부르는 쪽이 쓴다 · 표지는 다음 판이 걷는다 — `left_sending`). 넘기기 전에 진 것은 그 칸이 끝날 때까지 판마다 다시 보내고(칸이 끝난 뒤 처음 보내 본 것은 한 번),
     넘기는 도중이나 뒤에 진 것과 앞 판이 남긴 「보내는 중」은 다시 안 보낸다 — 두 통을 보내기보다 못 보낸 채 알린다. 한 판에 한 통까지,
-    판이 늦었으면(`late`) 안 보내고 다음 판에 둔다. 날이 바뀐 첫 판은 지난날의 칸부터 맺는다 — 그날 칸은 그 뒤 새 날에 걷힌다.
+    판이 늦었으면(`late`) 안 보내고 다음 판에 둔다. 날이 바뀐 첫 판은 지난날의 칸부터 맺되 보고가 오늘 끝난 칸만 보낸다(`due_mails`) — 그날 칸은 그 뒤 새 날에 걷힌다.
     내는 것 — 판 끝에 찍을 줄(바꾼 것이 없으면 "") · 칸의 기록을 고치면 늘 한 줄을 낸다."""
     setting, _ = load(folder)
     if setting is None:
@@ -198,13 +198,16 @@ def send_day(day: dict[str, Any], times: list[str], ref: datetime, setting: dict
 def due_mails(folder: pathlib.Path, day: dict[str, Any], times: list[str], ref: datetime, setting: dict[str, Any], at: datetime
               ) -> Iterator[tuple[str, dict[str, Any], datetime, pathlib.Path]]:
     """그날(`ref` 의 날) 칸 가운데 지금 보낼 것 — 켠 뒤에 띄웠고, 아직 맺지 않았고(다시 보낼 칸은 그 칸이 끝나기 전까지), 띄운 보고가 끝나
-    글을 남긴 칸(보고 글은 사용자 폴더 `folder` 에 선다). 시각표에서 빠진 칸도 띄운 기록이 있으면 끝난 칸으로 본다. 내는 것 — 띄운 차례로 (시각, 칸, 칸의 끝, 보고 글)."""
+    글을 남긴 칸(보고 글은 사용자 폴더 `folder` 에 선다). 시각표에서 빠진 칸도 띄운 기록이 있으면 끝난 칸으로 본다. 지난날의 칸은 그 보고가 오늘(`at`
+    의 날) 끝났을 때만 보낸다 — 자정을 넘겨 끝난 보고는 가고, 지난날에 끝나 못 보낸 보고는 날이 지나 다음 보고의 날이 왔으니 안 보낸다. 내는 것 — 띄운
+    차례로 (시각, 칸, 칸의 끝, 보고 글)."""
     slots = day.get("slots") or {}
     away = away_of(setting)
     since = tm.parse(away.get("chosen"))
     if not away.get("on") or not away.get("address") or since is None:
         return
     ends = {t: end for t, _, _, end in windows(times, ref)}
+    today_from = on_day("00:00", at) if seoul_date(ref) != seoul_date(at) else None   # 지난날의 칸 — 오늘 끝난 보고만
     for launched_at, t in launches(day):
         slot, end = slots[t], ends.get(t, at)            # 시각표에서 빠진 칸은 끝난 칸이다 — 처음 보내 보는 것만 한다
         mail = slot.get("mail") or {}
@@ -212,6 +215,8 @@ def due_mails(folder: pathlib.Path, day: dict[str, Any], times: list[str], ref: 
             continue                                     # 켜기 전에 띄운 보고
         if mail_status(mail, end, at) not in (MAIL_NONE, MAIL_RETRYING):
             continue                                     # 맺었다 · 칸이 끝났다
+        if today_from is not None and (launched_end(day, t, at) or at) < today_from:
+            continue                                     # 지난날에 끝난 보고 — 날이 지났다
         _, brief = launch_outcome(folder, day, t, at)
         if brief is not None:
             yield t, slot, end, brief

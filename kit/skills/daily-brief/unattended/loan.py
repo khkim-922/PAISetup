@@ -5,7 +5,7 @@ ep-login 입구의 돌려주는 문을 사람 없는 꼴로 한 번 부른다(`s
 빌리고 돌려준다 — 시계 판 · 창 곁의 손 · 맡긴 일의 지킴이가 함께 불러도 한 번이다.
 
     line = give_back_step(state, folder, hand, at)       # 시계 판 끝 — 돌려줄 때면 돌려주고 판 끝의 줄(할 말이 없으면 ""). 그날 장부에 끝을 단다
-    wake_after(folder, hand, day, times, launched, at)   # 보고를 띄운 판 — 돌려줄 로그인이 있으면 그 보고가 끝나는 곧 시계 판 한 번을 부를 지킴이를 띄운다
+    wake_after(folder, hand, day, times, launched, at)   # 보고를 띄운 판 — 돌려줄 로그인이 있거나 이메일 보고가 켜졌으면 그 보고가 끝나는 곧 시계 판 한 번을 부를 지킴이를 띄운다
     ok = lend(folder, hand, at, why, ceiling_s, lost)    # 단추의 일이 세션을 쓴다 — 끊겼으면 오늘 돌려준 뒤일 때만 다시 로그인한다. 산 세션에서 도나
     said = release(folder, hand, at, why, hold)          # 그 일이 세션을 놓는다 — 빌린 로그인을 쓰는 일이 더 없으면 곧 돌려준다
     rec = loan_of(folder, at)                            # 오늘의 빌림 파일 — status 가 말한다
@@ -30,7 +30,7 @@ import task_base as TB
 import unattended_const as C
 import unattended_store as st
 from brief_reports import launched_end, lock_held
-from brief_schedule import load
+from brief_schedule import away_of, load
 from brief_slots import seoul_date, windows
 from brief_state import slot_login
 from detach import start_detached
@@ -237,11 +237,14 @@ def wake(folder: pathlib.Path, hand: pathlib.Path | None, due: datetime) -> None
 
 def wake_after(folder: pathlib.Path, hand: pathlib.Path | None, day: dict[str, Any], times: list[str], launched: dict[str, Any],
                at: datetime) -> None:
-    """보고를 띄운 판의 뒤 — 돌려줄 로그인(`loans_of`)이 있으면 그 보고(`launched` 의 프로세스)가 끝나는 곧 시계 판 한 번을 부르는 지킴이
-    (`clock.py tick --after`)를 떼어 띄운다. 그 판이 돌려준다 — 시계는 보고 시각 · 로그온에만 깨어 보고의 끝을 스스로 모른다. 손이 없거나 ·
-    띄운 프로세스를 모르거나 · 검사가 지킴이를 껐으면(`WATCH_OFF_ENV`) 안 띄운다 — 못 띄우면 시계의 다음 깸이 돌려준다."""
+    """보고를 띄운 판의 뒤 — 돌려줄 로그인(`loans_of`)이 있거나 이메일 보고가 켜졌으면 그 보고(`launched` 의 프로세스)가 끝나는 곧 시계 판 한
+    번을 부르는 지킴이(`clock.py tick --after`)를 떼어 띄운다. 그 판이 돌려주고 메일을 보낸다 — 시계는 보고 시각 · 로그온에만 깨어 보고의 끝을
+    스스로 모르니, 지킴이가 없으면 끝난 보고의 메일이 다음 깸(다음 날 · 다음 부팅)까지 기다린다. 손이 없거나 · 띄운 프로세스를 모르거나 · 검사가
+    지킴이를 껐으면(`WATCH_OFF_ENV`) 안 띄운다 — 못 띄우면 시계의 다음 깸이 돌려주고 보낸다."""
     pid = launched.get("pid")
-    if hand is None or not isinstance(pid, int) or C.WATCH_OFF_ENV in os.environ or not loans_of(day, times, at):
+    if hand is None or not isinstance(pid, int) or C.WATCH_OFF_ENV in os.environ:
+        return
+    if not loans_of(day, times, at) and not away_of(load(folder)[0]).get("on"):
         return
     born = launched.get("born")
     cmd = [str(TB.windowless_python()), "-X", "utf8", "-I", str(C.HERE / C.CLOCK_ENTRY), "tick", "--dir", str(folder), "--hand", str(hand),
