@@ -17,15 +17,21 @@
 **창 크기** — 훅 입력에도 기록에도 창이 없고, 기록의 모델 이름에는 `[1m]` 이 안 붙는다. 그래서 모델 이름으로 가른다:
 200k 는 닫힌 옛 판 묶음(`LEGACY_200K`)이고 그 밖의 Claude 모델은 1M 이다. Claude 이름이 아니면(게이트웨이 별칭) 하네스가
 모르는 모델에 두는 값과 같은 200k 다. 잰 값이 그 창을 넘으면 `[1m]` 으로 연 옛 판이라 1M 으로 올린다.
+사람이 자동 압축 창을 줄였으면(`/autocompact` 가 쓰는 홈 설정 `modelSettings.<모델>.autoCompactWindow` · 환경 변수
+`CLAUDE_CODE_AUTO_COMPACT_WINDOW`) 그 값이 창이다 — 둘 다 창을 낮추기만 하므로 있는 값 가운데 가장 작은 것을 쓴다. 안 읽으면
+400k 로 줄인 창을 1M 으로 알아 압축 바로 앞에서 알리고 % 도 틀린다.
 
-**작은 창은 안 알린다** — 창이 `MIN_WINDOW` 보다 작으면(200k 대) 침묵한다. 그 창에서는 일 하나 하는 사이에 압축이 와,
-알림이 할 일을 못 바꾸고 잔소리만 된다. 어댑터가 넘긴 창에도 같이 걸린다.
+**작은 창은 안 알린다** — 모델의 창이 `MIN_WINDOW` 보다 작으면(200k 대) 침묵한다. 그 창에서는 일 하나 하는 사이에 압축이 와,
+알림이 할 일을 못 바꾸고 잔소리만 된다. 어댑터가 넘긴 창에도 같이 걸린다. 사람이 줄인 압축 창은 이 가름에 안 든다 — 줄인 창에서도
+알림은 필요하고(사용자 결정), 문턱을 압축 앞으로 당겨 받는다(아래).
 
 **한 번씩만** — 세션마다 이미 알린 가장 높은 문턱을 임시 폴더의 작은 파일에 둔다. 지금 넘은 문턱이 그보다 높으면 알리고,
 낮으면(압축으로 내려갔다) 그 값으로 낮춰 위 문턱을 다시 무장한다.
 
 **문턱은 하나고 토큰 수다** — 창의 몫이 아니라 쌓인 양을 잰다(창 크기는 아래 작은 창 가름과 알림 글의 % 에만 쓴다). 문턱이
-여럿이면 일이 한창일 때 걸려 보고만 끼워 넣는다.
+여럿이면 일이 한창일 때 걸려 보고만 끼워 넣는다. 다만 자동 압축이 문턱 가까이 오면 문턱을 압축 지점보다 `ALERT_ROOM` 앞으로
+당긴다 — 알림 뒤 재고 치우는 두세 턴이 압축 전에 들어가야 한다(사용자 결정). 압축 지점은 창에서 출력 몫(`OUTPUT_RESERVE`)과
+하네스의 압축 버퍼(`COMPACT_BUFFER`)를 뺀 값이다 — 400k 창이면 367k 근처라 문턱이 317k 가 되고, 1M 창은 350k 그대로다.
 
 **알림의 글은 넷을 이 차례로 든다** — 사실(몇 %) · 재는 차례 · 여유가 모자랄 때만 끊는 길 · 결정권은 사람. 모델은 알림을 「끊을
 자리」로 읽으면 남은 일을 세지 않고 바로 압축 · 클리어를 권하므로, 끊기는 재고 치운 뒤의 마지막 갈래로 둔다. 재는 차례 — 남은
@@ -54,7 +60,10 @@ import tempfile
 THRESHOLD_TOKENS = 350000   # 알리는 문턱(토큰) — 사용자가 정한 값이다
 WINDOW_1M = 1000000
 WINDOW_200K = 200000
-MIN_WINDOW = 500000   # 이보다 작은 창은 안 알린다 — 일 하나 하는 사이에 압축이 와 알림이 잔소리만 된다
+MIN_WINDOW = 500000   # 모델의 창이 이보다 작으면 안 알린다 — 일 하나 하는 사이에 압축이 와 알림이 잔소리만 된다
+ALERT_ROOM = 50000    # 알림과 자동 압축 사이에 둘 여유(토큰) — 사용자가 정한 값이다
+OUTPUT_RESERVE = 20000   # 하네스가 창에서 출력 몫으로 떼는 값 — 400k 창의 디버그 기록 `effectiveWindow=380000` 으로 쟀다
+COMPACT_BUFFER = 13000   # 하네스가 유효 창보다 앞에서 압축하는 버퍼 — Claude Code 의 알려진 값(실행 파일에서 꺼내 재지는 못했다)
 # 창이 200k 인 Claude 모델 — Claude Code 의 모델 표(2.1.300)에서 창이 200000 인 판이다. 그 뒤 판은 다 1M 이라 이 묶음은
 #   더 안 는다. 이름은 1P · 날짜 붙은 꼴 · Bedrock(`us.anthropic.…`) · Vertex(`…@날짜`) 어느 꼴로 와도 `model_version` 이 푼다.
 LEGACY_200K = {('opus', 4, 0), ('opus', 4, 1), ('opus', 4, 5), ('opus', 4, 6),
@@ -64,6 +73,9 @@ CLAUDE_MARK = 'claude-'   # 이것이 없는 이름은 하네스도 모르는 �
 # `claude-<계열>-<큰 판>[-<작은 판>]` — 작은 판은 한두 자리라 여덟 자리 날짜를 안 문다
 MODEL_RE = re.compile(r'claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?!\d)')
 SYNTHETIC = '<synthetic>'
+COMPACT_ENV = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'   # 자동 압축 창을 낮추는 환경 변수(토큰)
+COMPACT_KEY = 'autoCompactWindow'                 # 홈 설정 `modelSettings.<모델>` 의 같은 값
+CONFIG_DIR_ENV = 'CLAUDE_CONFIG_DIR'              # 홈 폴더를 옮긴 자리 — 없으면 ~/.claude
 TAIL_MAX_BYTES = 64 << 20   # 기록 꼬리를 거꾸로 읽는 한도 — 사람이 붙인 첨부 한 줄이 MB 단위다
 TAIL_CHUNK = 1 << 20
 SITE_VAR = 'PAISETUP_SITE'      # 설치기가 심는 자리 값
@@ -152,6 +164,29 @@ def window_for(model, used):
     return WINDOW_1M if used > win else win
 
 
+def compact_windows(model, env=os.environ):
+    """사람이 줄인 자동 압축 창들(머리말 「창 크기」) — 환경 변수와 홈 설정에서 읽은 양의 정수. 못 읽으면 빈다."""
+    found = []
+    try:
+        found.append(int(env.get(COMPACT_ENV, '')))
+    except ValueError:
+        pass
+    home = env.get(CONFIG_DIR_ENV) or os.path.join(os.path.expanduser('~'), '.claude')
+    try:
+        with open(os.path.join(home, 'settings.json'), encoding='utf-8') as f:
+            per_model = json.load(f).get('modelSettings')
+    except (OSError, ValueError, AttributeError):
+        per_model = None
+    if isinstance(per_model, dict) and model:
+        want = model_version(model)
+        for key, val in per_model.items():
+            if (key == model or (want and model_version(key) == want)) and isinstance(val, dict):
+                n = val.get(COMPACT_KEY)
+                if isinstance(n, int) and not isinstance(n, bool):
+                    found.append(n)
+    return [n for n in found if n > 0]
+
+
 def state_path(sid):
     name = re.sub(r'[^A-Za-z0-9_-]', '', sid)
     return os.path.join(tempfile.gettempdir(), STATE_SUBDIR, name) if name else None
@@ -227,7 +262,16 @@ def alert(data):
     used, model = current(tp)
     if used is None:
         return None
-    return step(data.get('session_id'), used, window_for(model, used))
+    native = window_for(model, used)
+    if native < MIN_WINDOW:
+        return None
+    window = min([native] + compact_windows(model))
+    return step(data.get('session_id'), used, window, threshold=threshold_for(window), min_window=0)
+
+
+def threshold_for(window):
+    """창 → 알리는 문턱 — 350k, 다만 자동 압축 지점보다 `ALERT_ROOM` 앞을 넘지 않는다(머리말 「문턱은 하나고 토큰 수다」)."""
+    return max(0, min(THRESHOLD_TOKENS, window - OUTPUT_RESERVE - COMPACT_BUFFER - ALERT_ROOM))
 
 
 def main():

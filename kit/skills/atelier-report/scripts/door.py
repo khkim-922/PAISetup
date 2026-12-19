@@ -26,7 +26,7 @@ DEFAULT_URL = "http://192.168.221.83:8765"   # 사내 아뜰리에 서버
 URL_ENV = "ATELIER_URL"
 KEY_ENV = "ANTHROPIC_AUTH_TOKEN"   # 설치가 까는 회사 게이트웨이 키 — 아뜰리에의 회사 묶음(회사 Claude · 회사 GPT)이 같은 키를 받는다
 GOOGLE_KEY_ENV = "GOOGLE_API_KEY"   # 「내 키로 Gemini」 갈래의 구글 키 — ⚠ `GEMINI_API_KEY` 는 사내 Gemini CLI 가 회사 키를 심는 이름이라 안 읽는다(서버의 구글 묶음도 같다)
-OWN_KEY_ENV = "ATELIER_REPORT_KEY"   # 아뜰리에의 「내 키로 Claude」 갈래에 싣는 내 API 키
+OWN_KEY_ENV = "CLAUDE_CREDIT_API_KEY"   # 아뜰리에의 「내 키로 Claude」 갈래에 싣는 내 API 키
 # 서버 갈래 표의 키 묶음(`key_group`) → 그 묶음의 키가 든 환경값 — 묶음 이름은 atelier `app/config.py` 의 `KEY_GROUP_*` 의
 # 손사본(SOURCES.md 「빌린 것」). ⚠ 묶음이 다른 갈래에 키를 실으면 그 키가 남의 서비스로 나간다 — 표에 없는
 # 묶음의 갈래는 싣지 않고 멈춘다
