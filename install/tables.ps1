@@ -277,8 +277,9 @@ $Clis = @(
   # 공식 pdf 스킬이 PDF 를 합치고 · 쪼개고 · 고치고 · 줄이는 명령 — qpdf. 망가진 PDF 고치기 · 용량 줄이기 · 웹용 정리는 파이썬 패키지로
   #   대신 못 한다. 공식 문서 스킬이 서는 제품마다 깐다.
   #   벤더 길 — GitHub 릴리스의 mingw64 zip 을 고정 자리에 푼다. 그 zip 은 gcc 런타임을 같이 실어 따로 깔 짝이 없고, 판마다 이름이 바뀌는
-  #   폴더(`qpdf-<판>-mingw64`)를 `Dir` 하나로 옮겨 PATH 는 `PathDir` 한 줄이다. winget 설치본(NSIS)은 판 이름이 붙은 폴더에 깔려 그
-  #   줄이 판마다 갈리므로 벤더 길이 먼저다.
+  #   폴더(`qpdf-<판>-mingw64`)를 `Dir` 하나로 옮겨 PATH 는 `PathDir` 한 줄이다. winget 설치본(NSIS · MSVC 빌드)은 기계 범위
+  #   (`Program Files\qpdf`)에 깔리고 PATH 를 안 들어 벤더 길이 먼저다. winget 으로 깔린 판은 그 자리를 Windows 앱 목록에서 찾아 PATH 에
+  #   세운다(`Add-InstalledCmdDir` — 같은 꼴의 행이 다 받는다).
   @{ Key='qpdf'; Via='winget'; Cmd='qpdf'; Label='qpdf (PDF 다루기)'; Id='QPDF.QPDF'; For=@('claude','codex','antigravity','copilot')
      PathDir="$env:LOCALAPPDATA\Programs\qpdf\bin"; Back=$true
      Ways=@(@{ Via='vendor'; Read='github'; Repo='qpdf/qpdf'; Asset='qpdf-{tag}-mingw64.zip'
