@@ -1085,7 +1085,8 @@ function Write-UpgradeResult([string]$Name, [string]$before, [string]$after, [st
   }
 }
 
-# 윈도우 설치 목록(제어판 「앱」 · 레지스트리 `Uninstall`)의 항목 — `@{ Name = DisplayName; Ver = DisplayVersion }` 를 다 낸다.
+# 윈도우 설치 목록(제어판 「앱」 · 레지스트리 `Uninstall`)의 항목 — `@{ Name = DisplayName; Ver = DisplayVersion; Key = 항목 열쇠 이름;
+#   Loc = InstallLocation; Uninst = UninstallString; Icon = DisplayIcon }` 를 다 낸다(뒤의 셋은 적힌 글자 그대로).
 #   사용자 범위(HKCU)와 기계 범위(HKLM), 64 · 32 비트 두 보기를 다 본다 — 32 비트 파워셸에서도 64 비트 보기를 열도록 경로가
 #   아니라 `RegistryView` 로 연다. 못 여는 가지는 건너뛴다.
 function Get-UninstallEntries {
@@ -1103,7 +1104,10 @@ function Get-UninstallEntries {
               $s = $k.OpenSubKey($n)
               if ($s) {
                 $dn = [string]$s.GetValue('DisplayName')
-                if ($dn) { $out += @{ Name = $dn; Ver = [string]$s.GetValue('DisplayVersion') } }
+                if ($dn) {
+                  $out += @{ Name = $dn; Ver = [string]$s.GetValue('DisplayVersion'); Key = $n; Loc = [string]$s.GetValue('InstallLocation')
+                             Uninst = [string]$s.GetValue('UninstallString'); Icon = [string]$s.GetValue('DisplayIcon') }
+                }
               }
             } catch { } finally { if ($s) { $s.Close() } }
           }
@@ -1112,6 +1116,60 @@ function Get-UninstallEntries {
     }
   }
   return $out
+}
+
+# 윈도우 설치 목록이 댄 자리에서 행의 명령이 선 폴더 — 못 찾으면 빈 글자. 벤더 길과 winget 길을 함께 든 행의 `PathDir` 는 벤더 길의
+#   자리라, winget 으로 깔린 판의 자리를 모른다 — winget 은 휴대용 꾸러미가 아니면 설치본을 제 기본 자리에 돌리고(qpdf 의 설치본은
+#   `Program Files\qpdf`), 그 설치본이 PATH 를 안 들면 명령이 이름으로 안 선다. 행마다 둘째 경로를 적지 않는다 — 판 · 설치본이 바뀌면
+#   어긋난다. 설치본이 남긴 기록을 읽는다(`Get-UninstallEntries` — winget 도 깔린 것을 이 목록으로 안다):
+#   · 항목 — 이름(`DisplayName` · 항목 열쇠 = winget 의 ProductCode)이 행의 winget 꾸러미 이름(`Id` 의 첫 점 뒤)을 든 것. 영숫자만 대소문자
+#     없이 견준다. 이름을 보는 까닭 — 다른 프로그램이 같은 이름의 실행 파일을 제 폴더에 싣고, 그 폴더를 PATH 에 세우면 그 프로그램의 다른
+#     실행 파일까지 선다
+#   · 자리 — 그 항목의 `InstallLocation`, 지우기 명령(`UninstallString`) · 아이콘(`DisplayIcon`)이 가리키는 파일의 폴더. 그 폴더 바로 밑이나
+#     그 `bin` 밑에 명령의 실행 파일(`Cmd` — 꼴이 없으면 `.exe`)이 서면 그 폴더다
+function Find-InstalledCmdDir($Row) {
+  $want = ("$($Row.Id)" -replace '^[^.]*\.', '').ToLowerInvariant() -replace '[^a-z0-9]', ''
+  if (-not $want -or -not $Row.Cmd) { return '' }
+  $exe = if ([IO.Path]::GetExtension("$($Row.Cmd)")) { "$($Row.Cmd)" } else { "$($Row.Cmd).exe" }
+  foreach ($u in @(Get-UninstallEntries)) {
+    $named = @("$($u.Name)", "$($u.Key)" | Where-Object { ($_.ToLowerInvariant() -replace '[^a-z0-9]', '').Contains($want) })
+    if (-not $named.Count) { continue }
+    $dirs = @("$($u.Loc)".Trim().Trim('"'))
+    foreach ($cmdLine in @($u.Uninst, $u.Icon)) {
+      # 따옴표로 싼 경로 · `.exe` 까지의 경로(뒤의 인자를 뗀다) · 아이콘의 `,번호` 를 뗀 파일의 폴더다. `MsiExec.exe /X{…}` 는 폴더가 없다
+      $f = "$cmdLine".Trim()
+      if ($f -match '^"([^"]+)"') { $f = $Matches[1] } elseif ($f -match '^(.+?\.exe)(\s|,|$)') { $f = $Matches[1] }
+      $f = $f -replace ',\s*-?\d+$', ''
+      if ($f) { $dirs += Split-Path -Parent $f }
+    }
+    foreach ($d in @($dirs | Where-Object { $_ } | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') } | Select-Object -Unique)) {
+      foreach ($at in @($d, "$d\bin")) {
+        try { if (Test-Path -LiteralPath "$at\$exe" -PathType Leaf -ErrorAction Stop) { return $at } } catch { continue }
+      }
+    }
+  }
+  return ''
+}
+
+# 행의 명령이 이 창에서 이름으로 안 서는데 설치 목록이 댄 자리에 서 있으면(`Find-InstalledCmdDir`) 그 폴더를 이 창의 PATH 끝과 사용자
+#   PATH 끝에 심는다 — winget CLI 를 재기 전과 깐 뒤(`Install-WingetCli`)에 부른다. 재기 전에 심어야 PATH 밖에 깔린 것을 「없다」로 읽고 그
+#   위에 다시 깔지 않는다. 사용자 PATH 에 심어야 새 터미널이 이름으로 부르고, 뒤에서 깐 행(`Back` — 자식의 창)이 찾은 자리가 부모에 닿는다
+#   (부모는 거둔 뒤 레지스트리에서 PATH 를 다시 태운다). 끝에 붙이는 까닭은 `$Clis` 의 `PathDir` 와 같다 — 남의 폴더가 앞에 서서 다른
+#   이름을 가리지 않게. 못 심으면 빨간 줄 · `$Fails` 다 — 새 터미널에서 그 명령이 안 선다.
+function Add-InstalledCmdDir($C) {
+  if (Get-Command $C.Cmd -ErrorAction SilentlyContinue) { return }
+  $dir = Find-InstalledCmdDir $C
+  if (-not $dir) { return }
+  Add-ToPath $dir -Back
+  $up = Add-ToUserPath $dir
+  if ($up.Did -eq 'added') {
+    Write-Host "  $($C.Label) — 설치된 위치를 Windows 앱 목록에서 찾아 사용자 PATH 에 추가함 ($dir) · 새로 여는 터미널부터 ``$($C.Cmd)`` 를 이름만으로 실행할 수 있음" -ForegroundColor Green
+    if (-not $up.Notified) { Write-Host '    ! 실행 중인 프로그램에 변경을 알리지 못함 — 다음 로그온부터 새 터미널에 적용됨' -ForegroundColor Yellow }
+  } elseif ($up.Did -ne 'kept') {
+    $why = if ($up.Did -eq 'toolong') { 'PATH 가 {0:N0}자로 환경 변수 길이 제한({1:N0})을 넘음' -f $up.Len, $EnvVarMax } else { Say-Why $up.Err }
+    Write-Host "  ! $($C.Label) — 설치된 위치($dir)를 사용자 PATH 에 추가하지 못함 — $why" -ForegroundColor Red
+    $Fails.Add("$($C.Label) 폴더 (사용자 PATH)")
+  }
 }
 
 # 짐의 데스크탑 앱 스위치를 읽는다 — 받는 것은 `#desktop-app` 의 값(없으면 빈 값), 내는 것은 @{ When = `:` 앞 낱말(offsite · yes ·
@@ -2100,6 +2158,8 @@ function Measure-NodeResolvable([string]$Module) {
 #   이 손이 푼 뒤에 잰다.
 function Install-WingetCli($C) {
   $arg = if ($C.Arg) { $C.Arg } else { '--version' }
+  # PATH 밖에 깔린 사본(winget 설치본이 PATH 를 안 든 자리)은 재기 전에 PATH 에 세운다 — 안 세우면 「없다」로 읽고 그 위에 다시 깐다
+  Add-InstalledCmdDir $C
   # ⚠ **못 쟀으면 깔지 않는다** — 넘김이나 선 이름의 실패를 「없다」로 읽으면 깔린 것 위에 `winget install` 을 돌린다.
   $cliRuns = Measure-Runs $C.Cmd $arg
   $b = if ($cliRuns -eq 'yes') { Get-Ver $C.Cmd $arg } else { '' }
@@ -2155,8 +2215,9 @@ function Install-WingetCli($C) {
   $wl = $res.Log
   $rc = $res.Rc
   # 깐 직후에는 이 창이 그 자리를 모른다 — winget 이 portable 을 심으며 손댄 PATH 는 레지스트리에만 있고, 벤더 zip 의 자리(`PathDir`)는
-  #   배선이 이 창 끝에 붙인다.
+  #   배선이 이 창 끝에 붙인다. winget 설치본이 PATH 를 안 든 자리는 설치 목록에서 찾아 심는다(`Add-InstalledCmdDir`).
   Update-RuntimePath
+  Add-InstalledCmdDir $C
   if ($placed -and ($placed.Unzip -or $placed.Exe)) { Write-ShadowedCopy $C }
   if (Test-Runs $C.Cmd $arg) {
     Write-Host "  $($C.Label) — 설치 완료 $(Format-VerPart (Get-Ver $C.Cmd $arg))" -ForegroundColor Green
