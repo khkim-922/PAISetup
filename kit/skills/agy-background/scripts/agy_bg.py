@@ -31,6 +31,9 @@ API_PREFIX = 'api:'                          # 이 머리를 단 후보는 API �
 API_SETTINGS = {'modelProvider': 'gemini'}   # agy 가 로그인 없이 API 키로 서는 설정 — agy 체인지로그
 # agy 제 한도가 차면 종료 코드 0 · status SUCCESS · 빈 답으로 끝나고, 까닭은 stderr 한 줄에만 남는다.
 PRINT_TIMEOUT_RE = re.compile(r'\[agy\] print timeout')
+# agy 가 대화를 압축하는 문턱(토큰 수 · `K`/`M` 줄임 · 백분율) — print 모드도 읽는다. 사내 자리에서만 싣는다: 사내 창은 레인 문턱보다
+#   커서 낮출 몫이 있고, 사외 판의 창은 이미 그 아래라 창보다 큰 값을 agy 가 어떻게 다루는지에 기대지 않는다
+AGY_COMPACT_ENV = 'AGY_CLI_AUTO_COMPACT_OVERRIDE'
 KILL_GRACE_SEC = 15         # agy 제 한도(--print-timeout) 뒤에 기다려 주는 여유
 LOG_CARRY_CHARS = 200       # 읽기 경계에 걸친 패턴을 놓치지 않게 남기는 꼬리
 MAX_PROMPT_CHARS = 30000    # 윈도 명령줄 한도(32,767자) 안에 인자 전체가 들게 남긴다
@@ -42,7 +45,7 @@ STATUS_WORDS = {'ok': '답이 다 왔다(과부하를 만났어도 agy 가 다�
                 'usage': '부르는 법이 틀렸다(인자 · 작업 자리 · 프롬프트 파일의 인코딩 · 길이)'}
 FOOTER = '[agy-bg]'
 # agy 훅 표 — 「이름 → 설정」이라 `entries` 가 없다. 명령에는 설치기가 훅 파일의 절대 경로를 박아(`agy-hooks.py`
-# `command`) 홈을 가리키는 자리가 없어 그대로 옮긴다. 안 옮기면 API 키 방식 agy 는 BOM 훅 없이 돈다.
+# `command`) 홈을 가리키는 자리가 없어 그대로 옮긴다. 안 옮기면 API 키 방식 agy 는 우리 훅(BOM · 셸 실수 문 · 알림) 없이 돈다.
 HOOKS_FILE = 'hooks.json'
 # 우리 스킬이 사는 자리 — 진짜 홈의 agy 기본 전역 스킬 자리. API 홈의 스킬 목록에 절대 경로로 더한다(사본을 안 든다 —
 # 까닭은 references/DESIGN.md 「API 홈의 스킬 자리」)
@@ -282,14 +285,18 @@ def candidates(model, has_key):
 
 
 def launch(model):
-    """후보 하나를 띄울 꼴 — (agy 에 줄 모델 이름, 환경 · None 이면 물려받는다, agy 가 볼 홈). `api:` 후보는 API 홈을
+    """후보 하나를 띄울 꼴 — (agy 에 줄 모델 이름, 환경, agy 가 볼 홈). 환경은 이 러너의 것에 레인의 표지(`common.LANE_ENV`)와,
+    사내 자리면 레인의 압축 문턱(`AGY_COMPACT_ENV` — 이미 선 값은 사람이 고른 것이라 둔다)을 싣는다 — 받는 agy 의 우리 훅(셸 실수 문 · 리뷰 지적 알림 — `agy-hooks.py`)이 그 값으로 레인을 안다. `api:` 후보는 API 홈을
     지어 그 홈을 보게 한다. 못 지으면 OSError 가 그대로 오른다 — 부른 쪽이 그 후보의 실패로 적는다."""
     real_home = os.path.expanduser('~')
+    env = dict(os.environ, **{common.LANE_ENV: '1'})
+    if os.environ.get(common.SITE_ENV, '').strip() == common.SITE_INSIDE:
+        env.setdefault(AGY_COMPACT_ENV, str(common.LANE_COMPACT_TOKENS))
     if model and model.startswith(API_PREFIX):
         home = api_home(real_home)
-        env = dict(os.environ, USERPROFILE=home, HOME=real_home, GEMINI_API_KEY=api_key())
+        env.update(USERPROFILE=home, HOME=real_home, GEMINI_API_KEY=api_key())
         return model[len(API_PREFIX):], env, home
-    return model, None, real_home
+    return model, env, real_home
 
 
 def agy_argv(a, prompt, model, log):

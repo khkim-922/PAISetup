@@ -39,7 +39,7 @@
 
 ⚠ **재다 지면 아무 말 없이 0 으로 끝난다** — 매 프롬프트에 걸리는 훅이라 실패 줄은 매 턴 되풀이된다. 알림이 없는 것은
   이 훅이 없던 자리와 같다.
-⚠ **덧말은 사실로 쓴다** — 명령조의 바깥 글은 프롬프트 주입 방어에 걸릴 수 있다(웹 다시 찾기와 같은 까닭).
+⚠ **덧말은 사실로 쓴다** — 명령조의 바깥 글은 프롬프트 주입 방어에 걸릴 수 있다.
 
 부르는 자리 — 홈 `~/.claude/settings.json` 의 UserPromptSubmit. 앞에 셸 껍데기(`context-alert.sh` · 곁 파일)가 선다.
 다른 도구의 어댑터는 이 파일을 모듈로 불러(`agy-hooks.py` 의 `load` 꼴) 제 자리에서 잰 토큰 수 · 창으로 `step` 만 부른다.
@@ -172,14 +172,15 @@ def write_armed(path, level):
 
 
 # ── 문턱 · 한 번씩 · 다시 무장 — 도구와 무관하다. 다른 도구의 어댑터는 이 둘만 불러 쓴다 ──────────────
-def step(session_id, used, window):
+def step(session_id, used, window, threshold=THRESHOLD_TOKENS, min_window=MIN_WINDOW):
     """세션 열쇠 · 지금 토큰 수 · 창 크기 → 알릴 한 줄 · 없으면 None. 세션의 상태 파일을 고친다(머리말 「한 번씩만」).
-    열쇠가 비면 상태를 못 두니 알리지 않는다."""
+    열쇠가 비면 상태를 못 두니 알리지 않는다. 문턱(``threshold``)과 작은 창 하한(``min_window``)은 어댑터가 제 도구의 값을
+    넘길 수 있다 — 넘는 순간 값이 뛰는 도구는 그 앞에서 알려야 한다."""
     sp = state_path(str(session_id or ''))
-    if not sp or window < MIN_WINDOW:
+    if not sp or window < min_window:
         return None
     pct = used * 100 // window
-    level = THRESHOLD_TOKENS if used >= THRESHOLD_TOKENS else 0
+    level = threshold if used >= threshold else 0
     armed = read_armed(sp)
     if level != armed:
         write_armed(sp, level)

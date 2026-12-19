@@ -7,6 +7,9 @@
 든 · 베껴 든 · same as · copy of. 닻도 없고 맞댈 자리도 안 대는 주석은 안 낸다.
 맞대는 자리: 주석이 대는 파일 이름(확장자가 ``.py`` · ``.js`` · ``.ps1`` · ``.sh`` · ``.json`` 인 낱말)과 백틱 안의 모듈 이름 — 주석에 단위 이름이 서면 그
 단위의 것을, 아니면 같은 폴더의 것을 먼저 고른다. 견주기: 상수는 값, 함수는 머리 글 · 주석을 걷은 몸의 낱말.
+갈 곳 표(``ROUTE_TABLE``)와 그 표의 ``route <항목> <도구>`` 를 함께 대는 주석은 그 ``route`` 줄의 자리 칸과 맞댄다 — 파이썬 맨 위 상수가
+``Path.home()`` · ``~`` 로 여는 경로로 읽힐 때만 견주고(``같음`` · 자리를 품는 윗 폴더면 ``같음(자리의 윗 폴더)`` · ``다름``), 그 밖은 ``못 견줌``,
+표에 그 줄이 없으면 ``짝 없음`` 이다.
 못 보는 것: 색인 낱말 없이 사본인 것(같은 몸 축이 몸으로 찾는다), 위를 가리키는 주석(``↑``)의 닻, 참조 나무 밖의 짝.
 """
 from __future__ import annotations
@@ -14,10 +17,10 @@ from __future__ import annotations
 import ast
 import re
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-from control import Control, no_rows, row_with
-from import_graph import pick_file
+from control import Control, no_rows, none_with, row_with
+from import_graph import eval_path, pick_file
 from source_text import JS_FUNCTION, brace_end, comment_blocks, js_tokens, lines_of, py_constants, py_tokens
 from sweep_base import Field
 
@@ -35,6 +38,10 @@ POOL_EXT = (".py", ".js", ".mjs", ".ps1", ".sh", ".json")
 CONST, FUNC = "상수", "함수"
 # 값 · 몸을 읽을 줄 아는 말 — 그 밖(PowerShell · sh 함수 몸, 값 파일)은 「짝 없음」 이 아니라 「못 견줌」 이다
 READABLE = {CONST: (".py", ".js", ".mjs", ".ps1", ".sh"), FUNC: (".py", ".js", ".mjs")}
+# 갈 곳 표 — 줄 꼴이 ``route <항목> <도구> <꼴> <자리> …`` 인 표. 다른 conf 는 줄 꼴이 달라 이 이름으로만 읽는다
+ROUTE_TABLE = "tool-homes.conf"
+ROUTE_REF = re.compile(r"\broute\s+([\w-]+)\s+([\w-]+)")
+HOME = Path("~")   # 홈을 가리키는 표 — 표의 자리가 ``~/`` 로 연다
 
 
 def anchor(text: str, suffix: str, first: int, last: int) -> tuple[str, str]:
@@ -138,6 +145,50 @@ def verdict(fld: Field, f: Path, other: Path, name: str, kind: str) -> str:
     return "다름"
 
 
+def home_place(fld: Field, path: Path, name: str, kind: str) -> PurePosixPath | None:
+    """파이썬 맨 위 상수 ``name`` 이 홈 아래 경로로 읽히면 ``~`` 로 여는 그 경로 — 아니면 None."""
+    if path.suffix != ".py" or kind != CONST:
+        return None
+    try:
+        syntax = ast.parse(fld.read(path))
+    except SyntaxError:
+        return None
+    env: dict[str, object] = {}
+    for st in syntax.body:
+        if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name):
+            env[st.targets[0].id] = eval_path(st.value, env, path, HOME)
+        elif isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name) and st.value is not None:
+            env[st.target.id] = eval_path(st.value, env, path, HOME)
+    v = env.get(name)
+    if not isinstance(v, (str, Path)):
+        return None
+    place = PurePosixPath(str(v).replace("\\", "/"))
+    return place if place.parts[:1] == HOME.parts else None
+
+
+def route_verdict(fld: Field, f: Path, name: str, kind: str, ref: tuple[str, str], units: list[str]) -> str:
+    """갈 곳 표의 ``route <항목> <도구>`` 줄 하나와 사본 하나의 판정 글 — 앞에 맞댄 자리(표 · 줄)를 붙인다."""
+    item, tool = ref
+    pick = pick_file([p for p in fld.tree_files((".conf",)) if p.name == ROUTE_TABLE], units, f.parent)
+    if not pick:
+        return f"{ROUTE_TABLE}: 파일 없음"
+    table = pick[0]
+    line = re.compile(rf"^route\s+{re.escape(item)}\s+{re.escape(tool)}\s+\S+\s+(\S+)")
+    hit = next(((i, m.group(1)) for i, ln in enumerate(lines_of(fld.read(table)), 1) if (m := line.match(ln))), None)
+    if not hit:
+        return f"{fld.rel(table)} route {item} {tool}: 짝 없음"
+    where = f"{fld.rel(table)}:{hit[0]} route {item} {tool}: "
+    if not name:
+        return where + "닻 없음"
+    mine = home_place(fld, f, name, kind)
+    if mine is None:
+        return where + "못 견줌"
+    theirs = PurePosixPath(hit[1]).parts
+    if mine.parts == theirs:
+        return where + "같음"
+    return where + ("같음(자리의 윗 폴더)" if theirs[:len(mine.parts)] == mine.parts else "다름")
+
+
 def run(fld: Field) -> list[list[str]]:
     """사본이라 부르는 주석마다 한 줄과 끝의 ``SUMMARY``."""
     pool = fld.tree_files(POOL_EXT)
@@ -152,10 +203,11 @@ def run(fld: Field) -> list[list[str]]:
             name, kind = anchor(text, f.suffix, first, last)
             stems = [f"{m}.py" for m in re.findall(r"`([A-Za-z_]\w*)`", words) if f"{m}.py" in py_names]
             names = [n for n in dict.fromkeys(FILE_NAME.findall(words) + stems) if n != f.name]
-            if not name and not names:
+            routes = list(dict.fromkeys(ROUTE_REF.findall(words))) if ROUTE_TABLE in words else []
+            if not name and not names and not routes:
                 continue
             named_units = [u for u, rx in unit_words.items() if rx.search(words)]
-            verdicts = []
+            verdicts = [route_verdict(fld, f, name, kind, ref, named_units) for ref in routes]
             for n in names:
                 cands = [p for p in pool if p.name == n]
                 pick = pick_file(cands, named_units, f.parent)
@@ -176,5 +228,11 @@ CONTROLS = [
       for ext in (".py", ".js", ".sh")),
     Control("+ PowerShell 함수 짝(ps_a.ps1 ↔ ps_b.ps1)은 몸을 읽을 줄 몰라 「짝 없음」 이 아니라 「못 견줌」", "mirrors/pos",
             row_with("MIRROR", "ps_a.ps1", "ps_b.ps1: 못 견줌")),
+    Control("+ SKILLS_PARENT 는 tool-homes.conf 의 route skills codex 자리(~/.agents/skills/)를 품는 윗 폴더다", "mirrors/pos",
+            row_with("MIRROR", "SKILLS_PARENT", "route skills codex: 같음(자리의 윗 폴더)")),
+    Control("+ AGY_SKILLS 는 tool-homes.conf 의 route skills agy 자리와 같다(윗 폴더가 아니라 그 자리다)", "mirrors/pos",
+            lambda rows: row_with("MIRROR", "AGY_SKILLS", "route skills agy: 같음")(rows) and none_with("MIRROR", "AGY_SKILLS", "윗 폴더")(rows)),
+    Control("+ STALE_SKILLS 는 tool-homes.conf 의 route skills agy 자리와 다르다", "mirrors/pos",
+            row_with("MIRROR", "STALE_SKILLS", "route skills agy: 다름")),
     Control("- 「본 사본」(작업 트리의 뜻)과 색인 낱말 없는 주석은 안 건다", "mirrors/neg", no_rows("MIRROR")),
 ]

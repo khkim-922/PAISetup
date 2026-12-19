@@ -270,14 +270,13 @@ function Remove-MarkedRows($Application, $Document, $Drop, $Progress) {
     if ($plan -is [string]) { return @{ Why = $plan } }
     $name = [string]$plan.Sheet.Name
     $where = "시트 「$name」 $($plan.Rows -join ' · ') 행"
-    try { $pivots = @(Get-PivotsOver $Document $name $plan.Blocks) | Select-Object -Unique }
-    catch { return @{ Why = "$($_.Exception.Message) — 지울 행을 그 피벗이 읽나를 못 가려 아무것도 안 지웠다" } }
+    $pivots = @()
+    $why = Get-PivotRefusal $Document $name $plan.Blocks ([ref]$pivots)
+    if ($why) { return @{ Why = $why } }
     $probe = Measure-DropBreaks $Application $Document $plan $Progress
     if ($probe -is [string]) { return @{ Why = "$probe — 지우면 무엇이 깨지나를 못 재 아무것도 안 지웠다" } }
     if ($probe.Breaks.Count) {
-        $shown = @($probe.Breaks | Select-Object -First $COUNTERS_SHOWN_MAX) -join ' · '
-        $more = if ($probe.Breaks.Count -gt $COUNTERS_SHOWN_MAX) { " 외 $($probe.Breaks.Count - $COUNTERS_SHOWN_MAX) 곳" } else { '' }
-        return @{ Why = "$where 을 지우면 $shown$more 이 $REF_BROKEN 가 된다 — 지울 행의 칸을 콕 집어 읽는 수식 · 이름이다. 그 수식을 먼저 고치거나 " +
+        return @{ Why = "$where 을 지우면 $(Format-ShownList $probe.Breaks '곳') 이 $REF_BROKEN 가 된다 — 지울 행의 칸을 콕 집어 읽는 수식 · 이름이다. 그 수식을 먼저 고치거나 " +
                         '사람이 창에서 지운다. 아무것도 안 지웠다' }
     }
     $before = (Get-RefBreaks $Document).Count

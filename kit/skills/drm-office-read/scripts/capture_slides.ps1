@@ -370,7 +370,8 @@ function Close-SlideShow {
 function Invoke-SlideShots {
     <# 쇼를 띄워 찍을 장마다 쇼 창을 앞으로 올리고 지면을 집는 걸음을 엮는다 — 띄우고 열기 → 장 번호를 덱의 장 수에 대기(밖이면 쇼 없이
        「그런 장이 없다」로 던진다) → 쇼 띄우기 → 쇼 창 기다리기 → 포인터 숨기기 → 지면 자리 셈과 그 말 → 장마다(넘기기 → 다 그린 그림 받기 → 쓰기) → 끝 정리.
-       화면을 가져간다. 내는 것: @{ N = 장 번호; Png } 들 #>
+       띄우고 여는 것을 장들을 찍은 것을 모두 멈춤 지킴(Invoke-WithStallGuard — -AppPid 는 이 판이 띄운 그 앱)이 감싼다: 앱은 못 여는 파일에서
+       오류 없이 몇 분을 서 있다. 화면을 가져간다. 내는 것: @{ N = 장 번호; Png } 들 #>
     param([string]$Full, [int[]]$Shoot, [string]$OutRoot, [string]$EdgeTag, [int]$Wait, [hashtable]$SpawnedPids, [IntPtr]$Job)
     $ws = $null
     $ppt = $null
@@ -382,33 +383,40 @@ function Invoke-SlideShots {
         Initialize-ScanTypes               # 그림 견줌(DrmScan.Img)의 형 — Acrobat 쪽 받기와 한 정의다
         $ws = New-ShellKeys
         $ppt = New-OfficeApp -AppName 'PPT' -SpawnedPids ([ref]$SpawnedPids) -Job $Job
-        # 창과 함께 연다 — 사람이 연 덱이면 그 발표로 쇼만 띄우고 안 닫는다
-        $session = Open-ReadOnlyDeck -App $ppt -LiteralPath $Full -WithWindow $true
-        $pres = $session.Document
-        # 쇼를 띄우기 전에 장 번호를 덱에 댄다 — 범위 밖 번호는 쇼의 넘기기에서 날 COM 오류로 지고 앞서 찍은 장까지 버려진다
-        Assert-PickInRange -Picked $Shoot -Count ([int]$pres.Slides.Count) -Unit '장'
-        Start-SlideShow -Pres $pres
-        $show = Wait-SlideShowWindow -Pres $pres -Ppt $ppt
-        Hide-ShowPointer -Show $show
-        $screen = Get-PrimaryScreen
-        $clip = Get-SlideClip -Pres $pres -Screen $screen
-        Write-ClipNote -Clip $clip -Screen $screen
-        $showHandle = Get-ShowHandle -Show $show
-        $appPid = Get-OfficeAppPid -App $ppt -AppName 'PPT'   # 앞으로 올릴 프로세스 — 앱의 창 손잡이에게 묻는다
-        foreach ($n in $Shoot) {
-            if ($null -eq $last -and (Get-ShowSlideIndex -Show $show) -ne $n) {
-                # 넘기기 전에 선 장의 그림 — 첫 장도 「앞 장과 다르다」로 넘기기가 그려졌나를 본다(안 그러면 덜 넘어간 앞 장이 그대로 찍힌다)
-                $last = Get-SlideShot -Ws $ws -Show $show -ShowHandle $showHandle -AppPid $appPid -Rect $clip.Rect -Wait $Wait -Before $null
+        $guardPid = Get-SpawnedPid -SpawnedPids $SpawnedPids -AppName 'PPT'   # 지킬 앱 — 본문의 $appPid(창을 앞으로 올릴 앱)와 다르다
+        # 지킴이가 본문을 제 자리에서 돌려 본문의 대입은 여기로 안 돌아온다 — 끊겨도 끝 정리가 읽게 본문은 이 표의 칸만 고친다
+        $Run = @{ Session = $null; Show = $null; Last = $null; Made = @() }
+        $body = {
+            # 창과 함께 연다 — 사람이 연 덱이면 그 발표로 쇼만 띄우고 안 닫는다
+            $Run.Session = Open-ReadOnlyDeck -App $ppt -LiteralPath $Full -WithWindow $true
+            $pres = $Run.Session.Document
+            # 쇼를 띄우기 전에 장 번호를 덱에 댄다 — 범위 밖 번호는 쇼의 넘기기에서 날 COM 오류로 지고 앞서 찍은 장까지 버려진다
+            Assert-PickInRange -Picked $Shoot -Count ([int]$pres.Slides.Count) -Unit '장'
+            Start-SlideShow -Pres $pres
+            $Run.Show = Wait-SlideShowWindow -Pres $pres -Ppt $ppt
+            Hide-ShowPointer -Show $Run.Show
+            $screen = Get-PrimaryScreen
+            $clip = Get-SlideClip -Pres $pres -Screen $screen
+            Write-ClipNote -Clip $clip -Screen $screen
+            $showHandle = Get-ShowHandle -Show $Run.Show
+            $appPid = Get-OfficeAppPid -App $ppt -AppName 'PPT'   # 앞으로 올릴 프로세스 — 앱의 창 손잡이에게 묻는다
+            foreach ($n in $Shoot) {
+                if ($null -eq $Run.Last -and (Get-ShowSlideIndex -Show $Run.Show) -ne $n) {
+                    # 넘기기 전에 선 장의 그림 — 첫 장도 「앞 장과 다르다」로 넘기기가 그려졌나를 본다(안 그러면 덜 넘어간 앞 장이 그대로 찍힌다)
+                    $Run.Last = Get-SlideShot -Ws $ws -Show $Run.Show -ShowHandle $showHandle -AppPid $appPid -Rect $clip.Rect -Wait $Wait -Before $null
+                }
+                Select-ShowSlide -Show $Run.Show -N $n
+                $shot = Get-SlideShot -Ws $ws -Show $Run.Show -ShowHandle $showHandle -AppPid $appPid -Rect $clip.Rect -Wait $Wait -Before $Run.Last
+                $png = Get-SlidePngPath -OutRoot $OutRoot -N $n -EdgeTag $EdgeTag
+                $shot.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
+                if ($Run.Last) { $Run.Last.Dispose() }
+                $Run.Last = $shot
+                $Run.Made += [pscustomobject]@{ N = $n; Png = $png }
             }
-            Select-ShowSlide -Show $show -N $n
-            $shot = Get-SlideShot -Ws $ws -Show $show -ShowHandle $showHandle -AppPid $appPid -Rect $clip.Rect -Wait $Wait -Before $last
-            $png = Get-SlidePngPath -OutRoot $OutRoot -N $n -EdgeTag $EdgeTag
-            $shot.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
-            if ($last) { $last.Dispose() }
-            $last = $shot
-            $made += [pscustomobject]@{ N = $n; Png = $png }
         }
+        Invoke-WithStallGuard -AppPid $guardPid -Job $Job -Body $body | Out-Null
     } finally {
+        if ($Run) { $session = $Run.Session; $show = $Run.Show; $last = $Run.Last; $made = @($Run.Made) }
         if ($last) { $last.Dispose() }
         # 끄고 끝내는 판정은 씨앗이 든다 — 붙은 파워포인트가 사람의 것이었나는 New-OfficeApp 이 띄움 기록(-SpawnedPids)에 적는다
         Close-SlideShow -Show $show -Session $session -Ppt $ppt -SpawnedPids $SpawnedPids -Job $Job -LiteralPath $Full

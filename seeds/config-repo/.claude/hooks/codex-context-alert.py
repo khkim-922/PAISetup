@@ -17,6 +17,11 @@ Codex 의 입력에서 사용량과 창을 재고, 알릴 한 줄을 Codex 의 �
 
 ⚠ **재다 지면 아무 말 없이 0 으로 끝난다** — 매 프롬프트에 걸리는 훅이라 실패 줄은 매 턴 되풀이된다(몸통과 같은 규율).
 
+**문턱은 값이 뛰기 전이다.** OpenAI 는 입력이 `LONG_PRICE_TOKENS` 를 넘는 요청을 요청 **전체**에 장문 값(입력 · 캐시 2 배 ·
+출력 1.5 배)으로 받는다(GPT-6 Sol 모델 문서). Codex 의 기본 창은 그 몫(모델 목록의 `context_window` 272000 의 실효 95 %)이라 넘을
+수 없고, 사람이 창을 넓혔을 때만 넘는다. 그래서 창이 그 값을 넘을 때만 알리고(몸통의 작은 창 하한 대신), 문턱은 몸통의 문턱과
+`ALERT_BEFORE_PRICE` 가운데 작은 쪽이다 — 한 턴이 수만 토큰을 더하므로 값이 뛰기 한 턴 앞이다. 알림 글 끝에 그 까닭 한 줄을 붙인다.
+
 부르는 자리 — `~/.codex/config.toml` 의 `[hooks]` UserPromptSubmit(예시 `codex-hooks.example.toml` · 병합기
 `codex-hook-install.py` · 신뢰는 `codex-hook-trust.py`). 몸통은 이 파일 곁에 같이 실린다.
 """
@@ -30,6 +35,10 @@ HERE = pathlib.Path(__file__).resolve().parent
 BODY_FILE = 'context-alert.py'
 EVENT = 'UserPromptSubmit'
 TOKEN_COUNT = 'token_count'
+LONG_PRICE_TOKENS = 272000    # 입력이 이것을 넘는 요청은 요청 전체가 장문 값이다 — OpenAI 모델 문서의 문턱
+ALERT_BEFORE_PRICE = 240000   # 그 앞에서 알리는 문턱 — 한 턴이 더하는 몫(파일 몇 개 · 도구 결과)을 남긴다
+PRICE_NOTE = (' 입력이 %dk 토큰을 넘는 요청은 요청 전체가 장문 값(입력 2 배 · 출력 1.5 배)이다 — 그 앞에서 끊을지를 이 자리에서 잰다.'
+              % (LONG_PRICE_TOKENS // 1000))
 
 
 def load_body():
@@ -75,7 +84,10 @@ def alert(data):
     got = current(ca, tp)
     if got is None:
         return None
-    return ca.step(data.get('session_id'), *got)
+    used, window = got
+    threshold = min(ca.THRESHOLD_TOKENS, ALERT_BEFORE_PRICE)
+    line = ca.step(data.get('session_id'), used, window, threshold=threshold, min_window=LONG_PRICE_TOKENS + 1)
+    return line + PRICE_NOTE if line else None
 
 
 def main():

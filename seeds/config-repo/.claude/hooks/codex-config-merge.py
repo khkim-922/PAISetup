@@ -22,7 +22,7 @@ Codex 가 적는 훅 신뢰(`[hooks.state]`)와 폴더 신뢰(`[projects.*]`), �
 갈아 끼운다. 원본을 TOML 로 못 읽거나, 틀의 자리가 못 알아보는 꼴(인라인 표 · 배열 표 안 · 원본에서는 표인 자리)이면
 아무것도 안 쓰고 오류로 끝난다. 고쳐 쓰기 전 원본은 곁에 떠 둔다(`<설정 이름>.before-pgpt-<시각>` · 쓴 판에만 · 새것부터 다섯 —
 사내 ↔ 사외를 오가는 노트북은 판마다 고쳐 쓴다). 읽기 전용 설정은 원본을 안 뜨고 오류다. 줄 나누기 · 원본 떠 두기와 그 수 ·
-옆 파일에 쓰고 옮기기는 곁의 병합기 것(`replace_with_backup`)을 불러 쓴다.
+옆 파일에 쓰고 옮기기는 곁의 병합기 것(`write_reporting`)을 불러 쓴다.
 설정 파일이 없으면 오류다 — 없는 자리에는 설치기가 틀을 그대로 쓴다.
 
 **걷기 판(`--remove-provider`)은 Codex 를 회사 키로 안 세우는 판의 것이다** — 사외이거나 사내에서 Codex 를 끈 판(설치기 「사내 연결」의
@@ -397,7 +397,7 @@ def main():
             for s in sets:
                 print('SET=' + s)
         if changed and not args.check:
-            print('BACKUP=' + str(M.replace_with_backup(config, new, BACKUP_SUFFIX)))
+            M.write_reporting(config, new, BACKUP_SUFFIX)
         print('CHANGED=' + ('1' if changed else '0'))
         return 0
     except Fail as exc:

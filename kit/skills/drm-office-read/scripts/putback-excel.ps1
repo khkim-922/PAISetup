@@ -23,6 +23,9 @@ $XL_ERROR_MARK = '#오류 '          # 수식 칸 값 사진(Get-FormulaValues)�
 $NUMBER_CELL_UNREAD = '수 칸 {0} 의 새 글 「{1}」 을 엑셀이 수로 못 읽는다 — 글로 쓰면 그 칸이 합계 · 정렬에서 빠진다. ' +
                       '수로 읽히는 꼴(1,500 · 2026-12-19 · 15%)로 주거나, 글로 두려면 cells 로 머리에 「''」 를 붙여 쓴다'
 
+# 원본을 모르는 피벗이 고칠 자리를 읽을 수 있나를 못 가릴 때 — 고치는 손가락 모두가 손대기 전에 같은 말로 거절한다. {0} 은 앱이 못 준 것
+$PIVOT_UNKNOWN_REFUSAL = '{0} — 고칠 자리를 그 피벗이 읽나를 못 가려 아무것도 안 고쳤다'
+
 # ── 칸의 글 자리 ────────────────────────────────────────────────────────────────────────
 
 function Get-ExcelSpots($Document) {
@@ -385,6 +388,15 @@ function Get-PivotsOver($Document, [string]$Sheet, $Spans) {
     }
 }
 
+function Get-PivotRefusal($Document, [string]$Sheet, $Spans, [ref]$Found) {
+    <# 손대기 전의 길목 — 고칠 행 묶음(``Spans``)을 읽는 피벗을 묻다가 원본을 모르는 피벗이 던지면 거절하는 글($PIVOT_UNKNOWN_REFUSAL), 아니면
+       $null. 읽는 피벗 글들은 ``Found`` 에 싣는다(안 받으면 버린다). 문서를 안 건드린다 #>
+    try { $words = @(Get-PivotsOver $Document $Sheet $Spans) | Select-Object -Unique }
+    catch { return ($PIVOT_UNKNOWN_REFUSAL -f $_.Exception.Message) }
+    if ($null -ne $Found) { $Found.Value = @($words) }
+    return $null
+}
+
 # ── 갈아 끼우면 사라질 꾸밈 ──────────────────────────────────────────────────────────────────
 
 function Get-DesignLoss($Document, $Names, [bool]$Objects) {
@@ -550,22 +562,28 @@ function New-ShownTemplate($Application, [string]$File) {
 }
 
 function Save-ShownTemplate($Book, [string]$File) {
-    <# 서식 파일로 들일 판 — @{ File(들일 파일); States(새 파일의 시트마다 보임 값 · 차례대로); Temp(지은 임시 파일 · 없으면 $null) }.
-       숨긴 시트가 없으면 그 파일(``File``) 그대로, 있으면 연 사본(``Book``)의 시트를 다 보이게 해 임시 파일로 저장한 것이다. ⚠ 앱은 숨긴
-       시트가 든 파일을 서식 파일로 안 받는다(Sheets.Add 가 던진다) — 들인 뒤 보임 값을 되돌린다(Set-SheetStates) #>
-    $states = @(foreach ($s in @($Book.Sheets)) { [int]$s.Visible })
-    if (-not @($states | Where-Object { $_ -ne $XL_SHEET_VISIBLE }).Count) { return @{ File = $File; States = $states; Temp = $null } }
-    foreach ($s in @($Book.Sheets)) { if ([int]$s.Visible -ne $XL_SHEET_VISIBLE) { $s.Visible = $XL_SHEET_VISIBLE } }
+    <# 서식 파일로 들일 판 — @{ File(들일 파일); States(새 파일의 시트마다 보임 값 · 차례대로 — 보이기 상태를 못 읽은 시트는 $null);
+       Temp(지은 임시 파일 · 없으면 $null) }. 숨긴 시트가 없으면 그 파일(``File``) 그대로, 있으면 연 사본(``Book``)의 시트를 다 보이게 해
+       임시 파일로 저장한 것이다. ⚠ 앱은 숨긴 시트가 든 파일을 서식 파일로 안 받는다(Sheets.Add 가 던진다) — 들인 뒤 보임 값을 되돌린다
+       (Set-SheetStates). 보이기 상태를 못 읽은 시트는 건드리지 않는다(보임 값으로 덮지 않는다) — 그 시트는 들인 뒤에도 앱이 준 보임 그대로다 #>
+    $sheets = @($Book.Sheets)
+    $states = @(foreach ($s in $sheets) { Get-ExcelSheetVisible $s })
+    if (-not @($states | Where-Object { $null -ne $_ -and $_ -ne $XL_SHEET_VISIBLE }).Count) { return @{ File = $File; States = $states; Temp = $null } }
+    foreach ($s in $sheets) {
+        $visible = Get-ExcelSheetVisible $s
+        if ($null -ne $visible -and $visible -ne $XL_SHEET_VISIBLE) { $s.Visible = $XL_SHEET_VISIBLE }
+    }
     $temp = New-SourceTempPath $File
     $Book.SaveAs($temp, $Book.FileFormat)
     return @{ File = $temp; States = $states; Temp = $temp }
 }
 
 function Set-SheetStates($Sheets, $States) {
-    <# 들인 시트(``Sheets`` — 차례대로)에 새 파일의 보임 값(``States``)을 되돌린다 — 숨긴 시트 · 아주 숨긴 시트가 그대로 선다 #>
+    <# 들인 시트(``Sheets`` — 차례대로)에 새 파일의 보임 값(``States``)을 되돌린다 — 숨긴 시트 · 아주 숨긴 시트가 그대로 선다. 보이기
+       상태를 못 읽은 시트(``States`` 의 $null)는 건드리지 않는다 — 앱이 준 보임 그대로다 #>
     if ($Sheets.Count -ne $States.Count) { throw "들인 시트 $($Sheets.Count) 개가 새 파일의 시트 $($States.Count) 개와 다르다" }
     for ($i = 0; $i -lt $States.Count; $i++) {
-        if ($States[$i] -ne $XL_SHEET_VISIBLE) { $Sheets[$i].Visible = $States[$i] }
+        if ($null -ne $States[$i] -and $States[$i] -ne $XL_SHEET_VISIBLE) { $Sheets[$i].Visible = $States[$i] }
     }
 }
 

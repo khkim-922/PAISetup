@@ -186,8 +186,7 @@ Remove-Item -LiteralPath 'D:\paisetup-data' -Recurse -Force
 | `hooks` 의 이벤트 | 지울 줄 |
 |---|---|
 | `PreToolUse` | `image-gate` · `shell-slip` · `lane-resume` |
-| `PostToolUse` | `utf8-bom` · `web-retry` |
-| `PostToolUseFailure` | `web-retry` |
+| `PostToolUse` | `utf8-bom` |
 | `UserPromptSubmit` | `context-alert` · `stall-note` |
 
 ### 워드의 PDF 변환 안내
@@ -253,7 +252,7 @@ Unregister-ScheduledTask -TaskName PGPTProxy-Watchdog -Confirm:$false
 
 설치 창에서 안티그래비티를 빼고 한 번 더 누르면 설치가 걷는다.
 
-손으로는 `~/.gemini/config/hooks.json` 의 `paisetup-utf8-bom` · `paisetup-context-alert` 항목을 지운다. 다른
+손으로는 `~/.gemini/config/hooks.json` 의 `paisetup-` 로 시작하는 항목을 지운다. 다른
 항목은 사람이 넣은 것일 수 있으니 두고, 고치기 전 것은 곁의 `hooks.json.before-paisetup-*` 에 있다.
 
 ### 안티그래비티의 리뷰 에이전트

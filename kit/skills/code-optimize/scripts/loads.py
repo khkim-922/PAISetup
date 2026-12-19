@@ -3,7 +3,8 @@
 파이썬 · JS 모듈의 고리는 이 손가락의 몫이 아니다 — JS 는 biome 이 재고, 파이썬은 표준 도구를 들이지 않아 「못 잼」 칸이다.
 줄 — 갈래마다의 뜻과 칸은 ``COLS`` 가 든다(훑기가 ``COLS`` 줄로 찍는다). 단위를 넘는 싣기의 싣는 쪽은 참조 나무 어디든 세고, 그 단위의
 검사가 제 단위를 싣는 것과 띄우기(``run``)는 안 센다.
-못 보는 것: 지어 낸 문자열로 싣기 · 변수에 든 경로, 프로세스로 띄우는 파이썬 · JS 의 부름, 점 소싱이 가져간 함수 이름.
+못 보는 것: 지어 낸 문자열로 싣기, 프로세스로 띄우는 파이썬 · JS 의 부름, 점 소싱이 가져간 함수 이름. 맨 위 상수 · 함수 안 변수에 든 파일
+이름을 ``spec_from_file_location`` 에 바로 대거나 도우미를 거쳐 대는 싣기, 도우미를 값으로 넘겨 남이 부르게 하는 싣기는 본다(``import_graph``).
 """
 from __future__ import annotations
 
@@ -110,5 +111,17 @@ CONTROLS = [
     Control("+ loop_a.sh ↔ loop_b.sh 는 서로 띄운다 — 고리", "loads/pos", row_with("CYCLE", "loop_a.sh", "loop_b.sh")),
     Control("- 서로 싣는 파이썬 모듈(py_one ↔ py_two)은 이 손가락의 고리가 아니다", "loads/pos", none_with("CYCLE", "py_one.py")),
     Control("+ 손 hand_b 가 같은 단위의 손 hand_a 를 싣는다", "loads/pos", row_with("HAND>HAND", "hand_b.py", "hand_a.py")),
+    Control("+ 손 helper_hand 가 맨 위 상수에 든 이름을 도우미 load 에 넘겨 손 dash-hand 를 싣는다", "loads/pos",
+            row_with("HAND>HAND", "helper_hand.py", "dash-hand.py", "함수 안")),
+    Control("+ 손 direct_hand 가 맨 위 상수에 든 이름을 spec_from_file_location 에 바로 대어 손 dash-hand 를 싣는다", "loads/pos",
+            row_with("HAND>HAND", "direct_hand.py", "dash-hand.py")),
+    Control("- 싣는 부름 밖에 선 상수(helper_hand 의 NOTE_FILE = hand_a.py)는 싣기가 아니다", "loads/pos",
+            none_with("HAND>HAND", "helper_hand.py", "hand_a.py")),
+    Control("+ 손 local_hand 가 맨 위 상수를 함수 안 변수에 담아 spec_from_file_location 에 대어 손 dash-hand 를 싣는다", "loads/pos",
+            row_with("HAND>HAND", "local_hand.py", "dash-hand.py", "함수 안")),
+    Control("+ 손 local_hand 가 hand_a 를 가리키는 변수에서 with_name 의 글로 손 hand_b 를 싣는다 — 변수가 든 파일이 아니라 글이 댄 "
+            "파일이 실린다", "loads/pos", row_with("HAND>HAND", "local_hand.py", "hand_b.py")),
+    Control("+ 손 forward_hand 가 도우미 load 를 값으로 넘겨 guarded 가 부르게 해 손 dash-hand 를 싣는다", "loads/pos",
+            row_with("HAND>HAND", "forward_hand.py", "dash-hand.py", "함수 안")),
     Control("- 곁의 모듈만 싣는 단위는 고리도 · 손 싣기도 · 단위 넘기도 없다", "loads/neg", no_rows()),
 ]

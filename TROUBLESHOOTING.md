@@ -328,7 +328,7 @@ Codex 줄은 훅 · 신뢰 · 회사 설정을 따로 잰다.
 | `agy 훅 배선 (…)` | `~/.gemini/config/hooks.json` 이 JSON 으로 안 읽히면 설치가 안 건드리니, 위쪽 빨간 줄의 까닭대로 고치고 다시 누른다 |
 
 - 스킬 자리는 Claude `~/.claude/skills/` · Codex `~/.agents/skills/` · agy `~/.gemini/config/skills/` 이고, 괄호가 안 선 스킬을 댄다
-- `agy 훅 배선` 줄이 재는 항목은 `paisetup-utf8-bom` · `paisetup-context-alert` 둘이다
+- `agy 훅 배선` 줄이 재는 항목은 `paisetup-notes` · `paisetup-shell-slip` · `paisetup-context-alert` 셋이다
 
 ### 사용자 환경변수 값
 

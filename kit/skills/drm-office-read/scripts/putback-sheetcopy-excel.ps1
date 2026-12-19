@@ -12,13 +12,16 @@
         거절한다 — 지난달 숫자가 합계에 두 번 든다. 바깥 연결이 새로 서도 걷고 거절한다
       - 다시 부름 — 그 이름의 시트가 있고 값이 from 과 같으면 「이미 들었다」로 거절한다. 값이 다르면 이름이 부딪친다고 거절한다
       - 못 고칠 까닭: 시트 이름의 꼴(빈 이름 · 31 자 넘음 · 못 쓰는 글자 · from 과 같음)(문서 없이), 구조 보호 ·
-        from · after 시트가 없다 · from 이 숨은 시트다 · 이름이 부딪친다(문서 안)
+        from · after 시트가 없다 · from 의 보이기 상태를 못 읽었다 · from 이 숨은 시트다 · 이름이 부딪친다(문서 안)
 #>
 
 $SHEET_NAME_MAX = 31                       # 엑셀 시트 이름의 글자 수 한도
 $SHEET_NAME_BAD = '[\[\]:*?/\\]'           # 시트 이름에 못 쓰는 글자
 $SHEET_NAME_RESERVED = 'History'           # 앱이 쓰는 시트 이름(대소문자 가림 없이)
 $SHEET_COPY_SHOWN_MAX = 4                  # 시트마다 읽는 칸을 말에 몇 개까지 적나
+# 본뜰 시트의 보이기 상태를 못 읽은 판 — {0} 시트 이름. 숨은 시트 거절과 가른다(못 읽은 판을 숨김으로 읽지 않는다)
+$SHEET_COPY_STATE_UNREAD = ('시트 「{0}」 의 보이기 상태를 못 읽었다 — 숨은 시트인지 보인 시트인지 몰라 본뜰 수 없다. 다음: 그 시트를 엑셀에서 ' +
+                            '열어 사람이 확인한 뒤 다시 부른다')
 
 # ── ops — 읽기 · 문서 없이 가리기 ──────────────────────────────────────────────────────────
 
@@ -75,7 +78,9 @@ function Get-SheetCopyPlan($Document, $Copy) {
     if ($from -is [string]) { return $from }
     $after = Get-PlanSheet $Document $Copy.After
     if ($after -is [string]) { return $after }
-    if ([int]$from.Visible -ne $XL_SHEET_VISIBLE) { return "시트 「$($from.Name)」 가 숨은 시트다 — 본뜬 시트도 숨어 미리 보기에서 안 보인다. 사람이 시트를 보인 뒤 다시 부른다" }
+    $visible = Get-ExcelSheetVisible $from
+    if ($null -eq $visible) { return ($SHEET_COPY_STATE_UNREAD -f $from.Name) }
+    if ($visible -ne $XL_SHEET_VISIBLE) { return "시트 「$($from.Name)」 가 숨은 시트다 — 본뜬 시트도 숨어 미리 보기에서 안 보인다. 사람이 시트를 보인 뒤 다시 부른다" }
     $have = $null
     try { $have = $Document.Sheets.Item($Copy.Name) } catch { }
     if ($null -ne $have) {

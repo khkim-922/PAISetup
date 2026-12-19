@@ -521,7 +521,9 @@ git push</pre></li>
     <div class="det">
       <ul>
         <li><code>user.name</code> · <code>user.email</code> — <code>personal.conf</code> 의 값. 둘 중 하나라도 비어 있으면 안 심고 그 칸 이름을 댑니다</li>
-        <li><code>init.defaultBranch main</code> · <code>core.autocrlf input</code> · <code>core.longpaths true</code> · <code>credential.helper manager</code> · <code>pull.rebase false</code></li>
+        <li><code>init.defaultBranch main</code> · <code>core.autocrlf input</code> · <code>core.longpaths true</code> · <code>pull.rebase false</code></li>
+        <li>로그인 도우미(<code>credential.helper</code>)는 거의 손대지 않습니다. Git for Windows 를 기본으로 깔면 시스템 설정에 이미 <code>manager</code>(Git Credential Manager)가 있어 회사 git 주소는 그것으로 로그인하고, GitHub 주소는 GitHub CLI(<code>gh</code>)가 로그인을 맡습니다.
+          어느 설정에도 도우미가 없을 때만 전역에 <code>manager</code> 를 심고, 예전에 심은 전역 <code>manager</code> 한 줄은 시스템 설정에 같은 값이 있으면 걷습니다 — 그대로 두면 GitHub 에서 두 도우미가 함께 돌아, 받기는 됐는데 Git Credential Manager 의 오류가 찍힙니다</li>
       </ul>
       <p>설정 저장소를 연 세션에서도 다시 맞춥니다. 다른 git 이름 · 메일을 쓰려면 <code>personal.conf</code> 를 고칩니다.</p>
     </div>

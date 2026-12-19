@@ -18,6 +18,11 @@ import tempfile
 import time
 from pathlib import Path
 
+try:
+    import tomllib
+except ImportError:   # 3.10 이하 — 설정을 못 읽으니 Codex 레인에 압축 문턱을 안 건다(`codex_compact`)
+    tomllib = None
+
 AGENTS = ('codex', 'copilot')   # 차례 — 1번 · 2번
 EXIT = {'ok': 0, 'failed': 1, 'quota': 2, 'empty': 2, 'timeout': 3, 'usage': 4}
 FOOTER = '[cc-bg]'
@@ -41,6 +46,14 @@ CODEX_ARGS = ['-c', 'sandbox_mode="danger-full-access"', '-c', 'approval_policy=
 # `sessions/<년>/<월>/<일>/rollout-<시각>-<id>.jsonl`, Copilot 은 `session-state/<id>/`
 STORE = {'codex': ('CODEX_HOME', '.codex', ('sessions', '*', '*', '*'), 'rollout-*-{id}.jsonl'),
          'copilot': ('COPILOT_HOME', '.copilot', ('session-state',), '{id}')}
+# Codex 설정의 창 · 자동 압축 문턱 열쇠(토큰) — 레인에 문턱을 걸지 가르려고 그 홈의 설정에서 읽는다(`codex_compact`)
+CODEX_CONFIG = 'config.toml'
+CODEX_WINDOW_KEY = 'model_context_window'
+CODEX_COMPACT_KEY = 'model_auto_compact_token_limit'
+# Copilot 이 배경 압축을 여는 문턱 — 창에 대한 비율만 받는다. 러너는 레인이 뜰 모델의 창을 모르니, 레인이 흔히 받는 백만 토큰 급
+#   창에 맞춘 비율로 싣는다 — 창이 작은 모델로 뜨면 레인 문턱보다 일찍 압축한다
+COPILOT_COMPACT_ENV = 'COPILOT_BACKGROUND_COMPACTION_THRESHOLD'
+COPILOT_LANE_WINDOW = 1000000
 RECEIVER = '받는 쪽이'   # 이어 묻기 값을 못 싣는 까닭에 설 받는 쪽의 이름
 
 # 자리 값의 이름과 받는 값 — 받는 값은 Codex 설정의 낱말 그대로다(`web_search`).
@@ -229,12 +242,37 @@ def codex_model(knobs, given=''):
 
 
 def codex_config(knobs, model=''):
-    """자리 값을 Codex 설정 덮어쓰기(`-c`)로 — 이어 묻기에도 같이 건다. `model` 은 `--model` 로 받은 이름이다."""
+    """자리 값과 레인의 압축 문턱(`knobs['compact']` — `codex_compact`)을 Codex 설정 덮어쓰기(`-c`)로 — 이어 묻기에도 같이 건다.
+    `model` 은 `--model` 로 받은 이름이다."""
     out = ['-c', f'web_search="{knobs["web_search"]}"']
     chosen = codex_model(knobs, model)
     if chosen:
         out += ['-c', f'model="{chosen}"']
+    if knobs.get('compact'):
+        out += ['-c', f'{CODEX_COMPACT_KEY}={knobs["compact"]}']
     return out
+
+
+def codex_compact(env):
+    """레인에 걸 Codex 자동 압축 문턱(토큰) 또는 None(안 건다). 그 홈(`CODEX_HOME` · 없으면 홈 아래)의 설정이 창을 레인 문턱
+    (`common.LANE_COMPACT_TOKENS`)보다 크게 적었고 제 문턱이 없거나 그보다 클 때만 레인 문턱을 낸다. 창을 안 적은 설정은 Codex 가
+    모델에 맞춰 창을 잡아 크기를 모르고, 창보다 큰 문턱은 압축이 안 걸려 레인이 창 끝에서 멈춘다. 설정이 없거나 못 읽으면 None."""
+    if tomllib is None:
+        return None
+    var, default_home = STORE['codex'][0], STORE['codex'][1]
+    home = env.get(var) or os.path.join(os.path.expanduser('~'), default_home)
+    try:
+        with open(os.path.join(home, CODEX_CONFIG), 'rb') as f:
+            conf = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    lane = common.LANE_COMPACT_TOKENS
+    window, limit = conf.get(CODEX_WINDOW_KEY), conf.get(CODEX_COMPACT_KEY)
+    if not isinstance(window, int) or window <= lane:
+        return None
+    if isinstance(limit, int) and limit <= lane:
+        return None
+    return lane
 
 
 def argv(agent, resume, knobs, write=False, model='', review=False):
@@ -404,8 +442,13 @@ JUDGE = {'codex': judge_codex, 'copilot': judge_copilot}
 
 
 def agent_env(agent, write):
-    """받는 쪽에 줄 환경과 Copilot 의 쓰기 실행 임시 폴더(없으면 None). Copilot 은 저장된 로그인보다 앞서는 환경변수 토큰을 걷는다."""
+    """받는 쪽에 줄 환경과 Copilot 의 쓰기 실행 임시 폴더(없으면 None). Copilot 은 저장된 로그인보다 앞서는 환경변수 토큰을 걷는다.
+    레인의 표지(`common.LANE_ENV`)를 싣는다 — 받는 쪽 세션의 우리 훅(셸 실수 문 · 리뷰 지적 알림)이 그 값으로 레인을 안다. Copilot 에는
+    레인의 압축 비율(`COPILOT_COMPACT_ENV`)을 싣는다 — 이미 선 값은 사람이 고른 것이라 둔다."""
     env = {k: v for k, v in os.environ.items() if not (agent == 'copilot' and k in COPILOT_DROP_ENV)}
+    env[common.LANE_ENV] = '1'
+    if agent == 'copilot':
+        env.setdefault(COPILOT_COMPACT_ENV, f'{common.LANE_COMPACT_TOKENS / COPILOT_LANE_WINDOW:g}')
     tmp = tempfile.mkdtemp(prefix=COPILOT_WRITE_TMP_PREFIX) if agent == 'copilot' and write else None
     if tmp:
         env.update({k: tmp for k in COPILOT_TEMP_VARS})
@@ -522,10 +565,11 @@ def help_epilog():
 
 
 def check_args(a):
-    """이 러너의 인자 꼴 — 자리 값(`a.knobs` 에 둔다) · 모델 이름 · 리뷰 모드 인자. 틀리면 Refused."""
+    """이 러너의 인자 꼴 — 자리 값과 Codex 레인의 압축 문턱(`a.knobs` 에 둔다) · 모델 이름 · 리뷰 모드 인자. 틀리면 Refused."""
     a.knobs, bad = read_knobs(os.environ)
     if bad:
         raise Refused(f'자리 값이 틀렸다 — {bad}')
+    a.knobs['compact'] = codex_compact(os.environ)
     a.model = a.model.strip()
     if model_problem(a.model):
         raise Refused(f'--model {a.model!r} — {model_problem(a.model)}')

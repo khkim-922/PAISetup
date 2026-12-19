@@ -10,17 +10,20 @@ model_auto_compact_token_limit = 900000   # 자동 압축 문턱 — 두 줄은 
 [hooks]
 UserPromptSubmit = [
   { hooks = [
-    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-context-alert.py", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-context-alert.py\"", async = false, timeout = 10, statusMessage = "컨텍스트 사용량 확인 중" },
+    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-context-alert.py ; exit 0", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-context-alert.py\" ; exit 0", async = false, timeout = 10, statusMessage = "컨텍스트 사용량 확인 중" },
   ] },
 ]
 PreToolUse = [
   { matcher = "view_image|functions.view_image", hooks = [
-    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-image-gate.py", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-image-gate.py\"", async = false, timeout = 10, statusMessage = "이미지 크기 확인 중" },
+    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-image-gate.py ; exit 0", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-image-gate.py\" ; exit 0", async = false, timeout = 10, statusMessage = "이미지 크기 확인 중" },
+  ] },
+  { matcher = "^Bash$|spawn_agent$", hooks = [
+    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py pre-tool ; exit 0", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py\" pre-tool ; exit 0", async = false, timeout = 10, statusMessage = "셸 실수 · 봉투 알림 확인 중" },
   ] },
 ]
 PostToolUse = [
-  { matcher = "apply_patch|functions.apply_patch", hooks = [
-    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py utf8-bom", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py\" utf8-bom", async = false, timeout = 10, statusMessage = "PowerShell UTF-8 BOM 확인 중" },
+  { matcher = "apply_patch|functions.apply_patch|^Bash$", hooks = [
+    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py post-tool ; exit 0", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py\" post-tool ; exit 0", async = false, timeout = 10, statusMessage = "PowerShell UTF-8 BOM · 검사 · 리뷰 알림 확인 중" },
   ] },
 ]
 

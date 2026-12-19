@@ -1,7 +1,7 @@
 """맡기기 러너 넷(agy-background · codex-copilot-background · claude-background · claude-lane)이 함께 쓰는 바탕 — 러너마다 같은 사실을
 한 번 셈하는 자리다: 같이 받는 인자와 그 약속(프롬프트 파일 · 작업 자리 · 붙인 파일) · 부르는 법이 틀린 판의 끝 줄 · 띄울 머리
 찾기(npm 셔틀) · 띄워 기다리기 · 날 출력 풀기 · Claude CLI 의 결과 꼴 · 답 파일 쓰기 · 끝 줄과 함께 쓰는 칸 · 도움말의 함께 쓰는
-문단 · git 에 줄 환경 · stderr 곁 파일의 확장자 · agy 의 사용자 에이전트 자리 · 이 PC 의 로컬 추론 서버를 띄우고 그림 앱과 GPU 를 비켜 주는 일(셸 레인 · 조회 · 홈 훅이 쓰고
+문단 · git 에 줄 환경 · stderr 곁 파일의 확장자 · 레인의 압축 문턱과 자리 값 · agy 의 사용자 에이전트 자리 · 이 PC 의 로컬 추론 서버를 띄우고 그림 앱과 GPU 를 비켜 주는 일(셸 레인 · 조회 · 홈 훅이 쓰고
 러너 셋은 안 쓴다) · 프록시에 기다림 알리기. 띄우는 명령 · 그 러너만의 갈래 · 끝 줄의 칸 표 · 종료 코드 표는 러너가 든다. 러너가 여기서 싣는 이름은 곁의
 ``handout.py`` 한 자리에 적힌다.
 
@@ -45,6 +45,13 @@ STDERR_TAIL_CHARS = 2000        # 실패 때 답 파일에 옮기는 stderr 꼬�
 # stderr 곁 파일의 확장자 — 러너가 답 파일 이름과 제 머리 뒤에 붙인다. .md 로 둔다 — 회사 PC 의 Fasoo 가 .txt 를 감싸 러너가
 # 제 꼬리를 못 읽는다(.md · .json 은 평문으로 남는다)
 ERR_EXT = '.stderr.md'
+# 맡긴 레인이 스스로 압축하는 문턱(토큰) — 메인 세션은 큰 창을 그대로 쓰고 레인만 이 근처에서 압축해, 한 판이 창 끝까지 불어
+#   한 번에 수십만 토큰을 다시 읽히지 않게 한다. 러너마다 그 도구의 손잡이로 싣는다. 하네스 서브에이전트는 설정 저장소 루트
+#   `agents/general-purpose.md` 머리말의 `autoCompactWindow` 가 같은 값을 든다 — 바꿀 때 둘을 함께 고친다
+LANE_COMPACT_TOKENS = 400000
+# 자리 값 — 설치기가 심는다(`inside` 사내 · `outside` 사외). 도구의 창이 자리마다 달라 문턱을 걸지 가르는 러너가 읽는다
+SITE_ENV = 'PAISETUP_SITE'
+SITE_INSIDE = 'inside'
 SHIM_EXT = ('.cmd', '.bat')     # npm 이 윈도에 까는 실행 껍데기 — 그것이 부르는 것을 바로 띄운다(`npm_head`)
 JS_EXT = ('.js', '.mjs', '.cjs')
 # ── Claude CLI ── 받는 쪽이 Claude CLI 인 러너(claude-background · claude-lane)가 같이 쓰는 그 CLI 의 사실
@@ -54,6 +61,8 @@ CLAUDE_NPM_PACKAGE = ('@anthropic-ai', 'claude-code')   # 셔틀(`.cmd`)이 부�
 CLAUDE_DROP_ENV = ('CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_REMOTE_SESSION_ID')
 # 레인의 표지 — 받는 Claude 가 부르는 훅(셸 실수 문 `shell-slip.py`)이 이 값으로 레인을 알아보고 설치기 실행을 막는다
 LANE_ENV = 'PAISETUP_LANE'
+# 그 프로세스의 자동 압축 창 — 설정의 모델별 창보다 낮으면 이것이 이기고, 그 프로세스가 띄우는 서브에이전트에도 걸린다
+CLAUDE_COMPACT_ENV = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'
 # 한도 · 과부하의 꼴 — 결과의 `api_error_status`(429 · 529)나 문구. 다른 실패와 갈라야 「잠시 뒤 다시」와 「고칠 것」이 갈린다
 CLAUDE_QUOTA_STATUS = (429, 529)
 CLAUDE_QUOTA_RE = re.compile(r'usage limit|rate[_ ]limit|overloaded|\b429\b|\b529\b', re.I)
@@ -333,8 +342,11 @@ NOT_LAUNCHED = '못 띄웠다 — {why}'                          # 받는 쪽 �
 
 
 def claude_env(env):
-    """받는 Claude 에 줄 환경의 바탕 — `env` 에서 부른 쪽 세션의 표지(`CLAUDE_DROP_ENV`)를 걷고 레인의 표지(`LANE_ENV`)를 실은 사본."""
-    return {**{k: v for k, v in env.items() if k not in CLAUDE_DROP_ENV}, LANE_ENV: '1'}
+    """받는 Claude 에 줄 환경의 바탕 — `env` 에서 부른 쪽 세션의 표지(`CLAUDE_DROP_ENV`)를 걷고 레인의 표지(`LANE_ENV`)와 레인의
+    압축 창(`CLAUDE_COMPACT_ENV` — 이미 선 값은 사람이 고른 것이라 둔다)을 실은 사본."""
+    out = {**{k: v for k, v in env.items() if k not in CLAUDE_DROP_ENV}, LANE_ENV: '1'}
+    out.setdefault(CLAUDE_COMPACT_ENV, str(LANE_COMPACT_TOKENS))
+    return out
 
 
 def check_claude_model(model):

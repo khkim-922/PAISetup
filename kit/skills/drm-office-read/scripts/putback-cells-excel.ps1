@@ -80,8 +80,9 @@ function Get-CellsPlan($Document, $Cells) {
     }
     $name = [string]$sheet.Name
     $rows = @($spots | ForEach-Object { [int]$_.Cell.Row } | Select-Object -Unique)
-    try { $pivots = @(Get-PivotsOver $Document $name @($rows | ForEach-Object { @{ Top = $_; Bottom = $_ } })) | Select-Object -Unique }
-    catch { return "$($_.Exception.Message) — 쓸 칸을 그 피벗이 읽나를 못 가려 아무것도 안 고쳤다" }
+    $pivots = @()
+    $why = Get-PivotRefusal $Document $name @($rows | ForEach-Object { @{ Top = $_; Bottom = $_ } }) ([ref]$pivots)
+    if ($why) { return $why }
     return @{ Sheet = $sheet; Spots = @($spots); Pivots = @($pivots) }
 }
 
