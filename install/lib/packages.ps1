@@ -844,19 +844,36 @@ function Get-WalkWays($Row, [string]$Installed) {
   return @(Get-RowWays $Row | Where-Object { $_.Via -eq 'winget' -or -not $_.Read -or $_ -eq $vw })
 }
 
-# 이 길로 가면 승격 문을 지나야 하나 — 기계 범위 행(`Scope='machine'`)의 길 가운데 사용자 범위 벤더 길(zip · 실행 파일)이 아닌 것이다.
+# 이 길로 가면 승격 문을 지나야 하나 — 기계 범위 길 가운데 사용자 범위 벤더 길(zip · 실행 파일)이 아닌 것이다. 범위는 길의 `Scope` 가
+#   먼저고, 없으면 행의 `Scope` 다 — 길마다 범위가 다른 행(사용자 범위 zip 과 기계 범위 winget)은 행이 아니라 길에 단다.
 #   winget 길은 winget 이 있을 때만 그렇다 — 없으면 그 길은 안 돈다.
 function Test-MachineWay($Row, $Way) {
-  if ($Row.Scope -ne 'machine' -or -not $Way) { return $false }
+  if (-not $Way) { return $false }
+  $scope = if ($Way.Scope) { $Way.Scope } else { $Row.Scope }
+  if ($scope -ne 'machine') { return $false }
   if ($Way.Via -eq 'winget') { return -not $noWinget }
   return -not ($Way.Unzip -or $Way.Exe)
 }
 
 # 깔린 행을 올리기 전의 승격 문 — 올릴 길이 기계 범위면 문(`Test-ElevationDoor`)을 지나야 하고, 못 지나면 `$false` 다. 벤더 판으로 가른
 #   `upgrade` 는 그 벤더 길이 올리고, 판을 모르는 `upcheck` · 벤더 판을 못 읽은 판 · 제 갱신기 행은 winget 길로 친다.
+#   winget 길의 범위는 표가 아니라 깔린 자리가 가른다 — 이름으로 서는 실행 파일이 기계 범위 자리(`Test-MachineCopy`) 밑이면 그 사본을 올리는
+#   winget 도 승인을 부른다. 올릴 길을 깔린 자리로 고르는 것(`Get-VendorWay`)과 같은 자다.
 function Test-UpgradeDoor([string]$Label, $Row, $Route, [string]$Act) {
   $way = if ($Act -eq 'upgrade' -and $Route.Via -eq 'vendor') { $Route.Way } else { @{ Via = 'winget' } }
-  return (-not (Test-MachineWay $Row $way)) -or (Test-ElevationDoor $Label $Act (Test-Attended) $false)
+  $machine = (Test-MachineWay $Row $way) -or ($way.Via -eq 'winget' -and -not $noWinget -and (Test-MachineCopy $Row))
+  return (-not $machine) -or (Test-ElevationDoor $Label $Act (Test-Attended) $false)
+}
+
+# 행의 명령이 이름으로 서는 실행 파일이 기계 범위 자리(`Program Files` 둘) 밑인가. 명령이 없거나 안 서면 거짓이다.
+function Test-MachineCopy($Row) {
+  if (-not $Row.Cmd) { return $false }
+  $src = "$((Get-Command $Row.Cmd -ErrorAction SilentlyContinue | Select-Object -First 1).Source)"
+  if (-not $src) { return $false }
+  foreach ($pf in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432)) {
+    if ($pf -and $src -like "$($pf.TrimEnd('\'))\*") { return $true }
+  }
+  return $false
 }
 
 # 길 목록을 앞에서부터 걸어 행 하나를 깐다 — 프로그램 · winget CLI · 데스크탑 앱 · 앱의 짝 · VC++ 런타임의 깔기가 이 한 손을 쓴다.
