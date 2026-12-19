@@ -1154,8 +1154,10 @@ function Find-InstalledCmdDir($Row) {
 # 행의 명령이 이 창에서 이름으로 안 서는데 설치 목록이 댄 자리에 서 있으면(`Find-InstalledCmdDir`) 그 폴더를 이 창의 PATH 끝과 사용자
 #   PATH 끝에 심는다 — winget CLI 를 재기 전과 깐 뒤(`Install-WingetCli`)에 부른다. 재기 전에 심어야 PATH 밖에 깔린 것을 「없다」로 읽고 그
 #   위에 다시 깔지 않는다. 사용자 PATH 에 심어야 새 터미널이 이름으로 부르고, 뒤에서 깐 행(`Back` — 자식의 창)이 찾은 자리가 부모에 닿는다
-#   (부모는 거둔 뒤 레지스트리에서 PATH 를 다시 태운다). 끝에 붙이는 까닭은 `$Clis` 의 `PathDir` 와 같다 — 남의 폴더가 앞에 서서 다른
-#   이름을 가리지 않게. 못 심으면 빨간 줄 · `$Fails` 다 — 새 터미널에서 그 명령이 안 선다.
+#   (부모는 거둔 뒤 레지스트리에서 PATH 를 다시 태운다). 사용자 PATH 끝에 붙여 새 터미널에서 기계 PATH 와 앞선 사용자 줄 뒤에 선다 —
+#   다음 회차부터 이 창은 사용자 PATH 줄을 다 앞에 태우므로(`Update-RuntimePath`) 그 폴더도 이 창에서는 앞에 선다. 찾는 폴더가 이름이 맞는
+#   항목의 바로 밑 · `bin` 뿐이라 남의 흔한 이름(python 따위)을 든 폴더가 잡힐 길은 좁다. 못 심으면 빨간 줄 · `$Fails` 다 — 새 터미널에서
+#   그 명령이 안 선다.
 function Add-InstalledCmdDir($C) {
   if (Get-Command $C.Cmd -ErrorAction SilentlyContinue) { return }
   $dir = Find-InstalledCmdDir $C
