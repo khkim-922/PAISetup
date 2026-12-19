@@ -93,7 +93,7 @@ KEY_VAR = 'ANTHROPIC_API_KEY'          # Claude CLI 가 API 키로 읽는 이름
 KEY_ENV_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 # api 결제의 키가 든 환경변수 — `--key-env` 를 안 주면 이 이름이다. 설정 저장소 `secrets.env` 의 Claude API 크레딧 키 줄이 진본이고,
 #   설치가 그 줄을 사용자 환경변수로 심는다. 이름을 바꾸면 그 줄과 함께 바꾼다
-DEFAULT_KEY_ENV = 'ATELIER_REPORT_KEY'
+DEFAULT_KEY_ENV = 'CLAUDE_CREDIT_API_KEY'
 # 요청이 Anthropic 으로 바로 가는 주소의 호스트 끝 — 이 길(또는 주소가 없을 때)에 선 `KEY_VAR` 는 Console 키다. 게이트웨이 자리의
 #   `KEY_VAR` 는 그 게이트웨이의 키라 구독 결제에서도 둔다
 DIRECT_HOST_SUFFIX = 'anthropic.com'

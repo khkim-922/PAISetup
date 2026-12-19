@@ -67,7 +67,7 @@ HTML 파일로 받아 다음 손(메일 손 · 사람)에게 건넨다. 판단(�
 | 답 줄머리 `HTML:` · `화면:` · `다음:` · `못 했다:` | 모델 |
 | 종료 값 0 · 1 · 2 | 모델 |
 | 환경값 `ANTHROPIC_AUTH_TOKEN` · `PAISETUP_SITE` | 설치기(PAISetup `install.ps1`)가 자리마다 심는다 |
-| 환경값 `ATELIER_URL` · `ATELIER_REPORT_PROVIDER` · `ATELIER_REPORT_MODEL` · `ATELIER_REPORT_KEY` | 사람이 기본값(`door.py`)과 다른 서버 · 갈래 · 모델 · 내 키를 쓸 때 준다 |
+| 환경값 `ATELIER_URL` · `ATELIER_REPORT_PROVIDER` · `ATELIER_REPORT_MODEL` · `CLAUDE_CREDIT_API_KEY` | 사람이 기본값(`door.py`)과 다른 서버 · 갈래 · 모델 · 내 키를 쓸 때 준다 |
 | 환경값 `ATELIER_REPO`(없으면 `~/repos/atelier`) | 사람이 아뜰리에 저장소를 다른 자리에 둘 때 준다 |
 | 받은 HTML 의 자리 `<임시>/atelier-report/<문서>-v<N>.html` | 메일 손 `draft … --html-file` 에 사람 · 모델이 넘긴다 |
 
