@@ -2553,13 +2553,13 @@ foreach ($t in $FreeSkillHomes.Keys) {
 }
 }
 . Measure-FreeSkillChecks
-# agy — 훅 둘이 우리 어댑터로 걸렸나 (컨텍스트 알림은)
+# agy — 우리 훅 항목이 다 우리 어댑터로 걸렸나
 # 남기는 이름 — 없음
 function Measure-AgyHookChecks {
 if ($hostAgy) {
   $agyHooksNow = $null
   try { $agyHooksNow = Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.gemini\config\hooks.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
-  $agyNames = @('paisetup-utf8-bom', 'paisetup-context-alert')
+  $agyNames = @('paisetup-utf8-bom', 'paisetup-notes', 'paisetup-shell-slip', 'paisetup-context-alert')
   $agyWired = @($agyNames | Where-Object {
     $agyHooksNow -and $agyHooksNow.$_ -and (($agyHooksNow.$_ | ConvertTo-Json -Depth 8 -Compress) -match 'agy-hooks\.py')
   })
@@ -2571,6 +2571,10 @@ if ($hostAgy) {
     foreach ($probe in @(
         @{ Name = 'paisetup-utf8-bom'; Ev = 'PostToolUse'
            In = '{"toolCall":{"name":"write_to_file","args":{"TargetFile":"C:/paisetup-probe/none.txt"}}}' }
+        @{ Name = 'paisetup-notes'; Ev = 'PostToolUse'
+           In = '{"conversationId":"paisetup-probe","toolCall":{"name":"write_file","args":{"Path":"C:/paisetup-probe/none.txt"}}}' }
+        @{ Name = 'paisetup-shell-slip'; Ev = 'PreToolUse'
+           In = '{"conversationId":"paisetup-probe","toolCall":{"name":"run_command","args":{"CommandLine":"Get-Date"}}}' }
         # PreInvocation 은 matcher 없는 납작한 꼴이다(항목 바로 아래 명령) — agy 문서
         @{ Name = 'paisetup-context-alert'; Ev = 'PreInvocation'; Flat = $true
            In = '{"invocationNum":1,"conversationId":"paisetup-probe","transcriptPath":"C:/paisetup-probe/none.jsonl"}' })) {
@@ -2591,7 +2595,7 @@ if ($hostAgy) {
       } catch { }
     }
   }
-  Add-Check @{ Name = 'agy 훅 배선 (~/.gemini/config/hooks.json 의 PostToolUse · PreInvocation · agy 와 같은 방식으로 실행해 확인)'
+  Add-Check @{ Name = 'agy 훅 배선 (~/.gemini/config/hooks.json 의 PreToolUse · PostToolUse · PreInvocation · agy 와 같은 방식으로 실행해 확인)'
                 Ok = ($agyWired.Count -eq $agyNames.Count -and $agyRan.Count -eq $agyNames.Count) }
 }
 }
