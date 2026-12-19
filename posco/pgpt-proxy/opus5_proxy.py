@@ -50,7 +50,7 @@ GATEWAY_BASE = UPSTREAM + ALLOWED_PREFIX.rstrip("/")
 # 앞 칸은 마지막으로 받은 상류 판(33 에 선다), 뒤 칸은 그 위에 우리가 얹은 덩어리 수다.
 # ⚠ 설치기는 두 이름을 각각 정수로 읽어 견준다 — 점 찍힌 `VERSION` 을 문자열로 견주면 `"9" > "10"` 이 된다.
 VERSION_UPSTREAM = 33
-VERSION_OURS = 43
+VERSION_OURS = 44
 VERSION = f"{VERSION_UPSTREAM}.{VERSION_OURS}"
 PID_PATH = Path(__file__).with_name("opus5_proxy.pid")
 LOG_PATH = Path(__file__).with_name("proxy.log")
@@ -304,6 +304,11 @@ _COUNTS = dict.fromkeys((
     # 앞 assistant 턴이 없어 짝 없이 남은 tool_result 를 글로 바꾼 수
     "orphan_tool_results",
     "model_substitutions",
+    # 게이트웨이 백엔드 신호(`_note_backend_block`) — 지금은 converse 만 오른다. 나머지 셋이 오르면 메움을 다시 잴 때다
+    "converse_tool_ids",
+    "native_tool_ids",
+    "other_tool_ids",
+    "thinking_blocks",
 ), 0)
 # 오르내리는 값(도는 요청 수)과 큰 값만 쥐는 값(가장 큰 요청 본문)은 더하기만 하는 계수가 아니라 제 꼴로 둔다
 _MAX_REQUEST_BYTES = 0
@@ -314,6 +319,36 @@ def _count(name: str, by: int = 1) -> None:
     """계수 `name`(`_COUNTS` 의 이름)을 `by` 만큼 올린다."""
     with _STATS_LOCK:
         _COUNTS[name] += by
+
+
+# 게이트웨이 백엔드 신호 — 게이트웨이는 Messages 요청을 Bedrock Converse 로 옮겨 처리해, 도구 호출 id 가 Converse 꼴(`tooluse_`)이고
+#   생각 블록이 스트림에 안 온다. 본문을 옮기지 않는 길(Bedrock 의 mantle · InvokeModel)로 바뀌면 id 가 Anthropic 꼴(`toolu_`)이 되고
+#   생각 블록이 온다. 그때가 이 프록시의 메움(그림 옮기기 · PDF 안내 글 · 캐시 묶음 채움 …)을 다시 재 걷을 때고, 생각 블록이 오면
+#   Opus 5.5 · Sonnet 5.5 의 이력 편집 검사도 걸려 이력을 고치는 칸(맨 앞 assistant 떼기 · 역할 병합 · 그림 옮기기)이 400 을 낼 수 있다
+_CONVERSE_TOOL_ID = "tooluse_"
+_NATIVE_TOOL_ID = "toolu_"
+
+
+def _note_backend_block(block: object) -> None:
+    """상류 응답의 내용 블록 하나에서 백엔드 신호를 센다 — Converse 꼴이 아닌 신호는 처음 볼 때 `proxy.log` 에 한 줄 남긴다."""
+    if not isinstance(block, dict):
+        return
+    kind = block.get("type")
+    if kind in ("thinking", "redacted_thinking"):
+        name = "thinking_blocks"
+    elif kind == "tool_use" and isinstance(block.get("id"), str):
+        tool_id = block["id"]
+        name = ("converse_tool_ids" if tool_id.startswith(_CONVERSE_TOOL_ID)
+                else "native_tool_ids" if tool_id.startswith(_NATIVE_TOOL_ID) else "other_tool_ids")
+    else:
+        return
+    with _STATS_LOCK:
+        _COUNTS[name] += 1
+        first = name != "converse_tool_ids" and _COUNTS[name] == 1
+    if first:
+        shown = f" id={_log_field(block['id'][:16])}" if kind == "tool_use" else ""
+        log(f"BACKEND SIGNAL first {name} ({kind}{shown}) — the gateway may have left Bedrock Converse; "
+            f"re-measure the proxy fills")
 
 
 class _ClientDisconnected(Exception):
@@ -1129,6 +1164,8 @@ class SseObserver:
             if kind == "message_start" and isinstance(started_message.get("id"), str):
                 self.message_id = started_message["id"]
         block = payload.get("content_block")
+        if kind == "content_block_start" and self.protocol == "anthropic":
+            _note_backend_block(block)
         if (kind == "content_block_start" and isinstance(block, dict) and block.get("type") == "tool_use"
                 and isinstance(block.get("name"), str)):
             self.tool_names.append(block["name"])
@@ -3613,6 +3650,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
             message["model"] = self._model_echo[1]
         if fill_cache_creation(message.get("usage")):
             _count("cache_ttl_filled")
+        for block in message.get("content") or ():
+            _note_backend_block(block)
         events = anthropic_message_events(message, allow_tools=False)
         for event in events:
             self._emit(event)
