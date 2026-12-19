@@ -6,11 +6,16 @@
 - 파이썬: ``import M`` · ``from M import a`` (함수 안의 것도) — M 은 그 파일(없으면 같은 폴더의 입구)이 ``sys.path`` 앞에 넣은 폴더 · 제
   폴더 · 글에 문자열로 선 단위 이름의 폴더에서 찾고, 끝으로 대상에 그 이름이 하나뿐이면, 아니면 참조 나무에 하나뿐이면 거기서 찾는다.
   ``import M`` 뒤의 ``M.x`` 는 가져간 이름 ``x`` 로 센다. 경로로 싣기(``.py`` 로 끝나는 문자열을 든 부름의 값을 받은 이름)는 그 파일로
-  읽고 그 이름의 ``.x`` 를 센다. 이름으로 싣는 손(이름에 ``load`` 가 든 부름 · ``import_module``)의 첫 인자가 모듈 이름이면 싣기로 읽는다.
+  읽고 그 이름의 ``.x`` 를 센다. ``spec_from_file_location`` 의 자리 인자에 선 이름(맨 위 상수 ``HERE / BODY_FILE`` · 함수 안 변수
+  ``path = HERE / BODY_FILE``)은 그 이름의 글로 풀고, 제 인자를 그 자리 인자로 넘기는 도우미(``def load(name, filename): …
+  spec_from_file_location(name, HERE / filename)``)의 부름은 — 바로 부르든 값으로 넘겨 남이 뒤의 인자로 부르게 하든
+  (``guarded(label, load, name, BODY)``) — 그 인자(글이거나 이름)가 대는 파일을 싣는 것으로 읽는다. 이름은 제 자리(맨 위 · 그 함수)에서
+  한 번만 매인 것이고, 이 둘 밖의 부름에 선 이름은 안 푼다. 이름으로 싣는 손(이름에 ``load`` 가 든 부름 · ``import_module``)의 첫
+  인자가 모듈 이름이면 싣기로 읽는다.
 - JS: ``require('<상대 경로>')`` — 분해한 이름과 ``X.y`` 를 가져간 이름으로 센다.
 - PowerShell · sh: 점 소싱(``.`` · ``source``) — 가져간 이름은 못 센다(함수가 전역에 풀린다).
 - 띄우기(``run``): sh · PowerShell 이 해석기로 띄우는 스크립트 — 싣기가 아니라 고리를 보려고 둔다.
-못 보는 것: 문자열을 지어 싣기 · 변수에 든 경로, 프로세스로 띄우는 파이썬 · JS 의 부름, 참조 나무 밖의 파일을 싣는 것(셈에서 뺀다).
+못 보는 것: 문자열을 지어 싣기, 프로세스로 띄우는 파이썬 · JS 의 부름, 참조 나무 밖의 파일을 싣는 것(셈에서 뺀다).
 """
 from __future__ import annotations
 
@@ -23,6 +28,8 @@ from source_text import code_lines, is_hand
 from sweep_base import CHECK_MARK, CODE_EXT, LOOSE, Field
 
 MEMO_KEY = "import_graph"
+LOADER_CALL = "spec_from_file_location"   # 파일 자리로 모듈을 싣는 표준 부름 — 상수 · 도우미 인자를 푸는 곳은 이 부름의 자리 인자뿐이다
+LOCATION_ARG = (1, "location")             # 그 부름의 자리 인자 — (위치 차례, 이름)
 
 
 @dataclass
@@ -99,7 +106,7 @@ class Graph:
     def _named_dirs(self, text: str) -> list[Path]:
         """글에 문자열로 선 단위 이름의 폴더들 — 형제 단위의 모듈을 경로를 지어 싣는 꼴을 따른다."""
         dirs = []
-        for lit in set(re.findall(r"""["']([\w.-]+)["']""", text)):
+        for lit in dict.fromkeys(re.findall(r"""["']([\w.-]+)["']""", text)):   # 글에 선 차례 — 같은 이름이 두 단위에 있으면 앞의 것
             if lit in self.units:
                 base = self.field.unit_dir(lit)
                 dirs += [d for d in base.rglob("*") if d.is_dir() and "__pycache__" not in d.parts] + [base]
@@ -134,9 +141,10 @@ class Graph:
         except SyntaxError:
             return
         named = self._named_dirs(text)
+        scopes = _scopes(syntax, _top_strings(syntax))
         alias: dict[str, Load] = {}
         inner = {id(n) for f in ast.walk(syntax) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
-                 for n in ast.walk(f) if isinstance(n, (ast.Import, ast.ImportFrom))}
+                 for n in ast.walk(f) if isinstance(n, (ast.Import, ast.ImportFrom, ast.Assign))}
         for node in ast.walk(syntax):
             if isinstance(node, ast.Import):
                 for a in node.names:
@@ -152,11 +160,13 @@ class Graph:
                                            local={a.name: a.asname for a in node.names if a.asname}))
             elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and len(node.targets) == 1 \
                     and isinstance(node.targets[0], ast.Name):
-                ld = self._path_load(path, node)
+                ld = self._path_load(path, node, scopes.get(id(node), {}))
                 if ld:
+                    ld.lazy = id(node) in inner
                     self.loads.append(ld)
-                    alias[node.targets[0].id] = ld
-        by_call = self._by_name_loads(path, syntax, named)
+                    if _location(node.value) is None:   # ``spec_from_file_location`` 이 낸 것은 모듈이 아니라 그 명세다
+                        alias[node.targets[0].id] = ld
+        by_call = self._by_name_loads(path, syntax, named, scopes)
         for node in ast.walk(syntax):
             if isinstance(node, ast.Assign) and id(node.value) in by_call and isinstance(node.targets[0], ast.Name):
                 alias[node.targets[0].id] = by_call[id(node.value)]
@@ -170,24 +180,64 @@ class Graph:
             elif isinstance(node, ast.Attribute) and id(node.value) in by_call:
                 by_call[id(node.value)].names.add(node.attr)
 
-    def _path_load(self, path: Path, node: ast.Assign) -> Load | None:
-        """경로로 싣기 — ``.py`` 로 끝나는 문자열을 든 부름의 값을 받은 이름을 그 파일로 읽는다(같은 이름이 여럿이면 글에 선 단위 ·
-        같은 폴더의 것을 고른다)."""
+    def _path_load(self, path: Path, node: ast.Assign, env: dict[str, list[str]]) -> Load | None:
+        """경로로 싣기 — ``.py`` 로 끝나는 문자열을 든 부름의 값을 받은 이름을 그 파일로 읽는다. ``spec_from_file_location`` 의 자리
+        인자에 선 이름은 그 줄에서 보이는 표(``env`` — ``_scopes``)의 글로 푼다 — 글에 파일이 이미 서 있으면(``dir.with_name('x.py')``)
+        그 글이 파일이고, 이름이 든 파일은 바뀌기 전의 것이라 안 쓴다."""
         lits = [c.value for c in ast.walk(node.value) if isinstance(c, ast.Constant) and isinstance(c.value, str)]
+        named = [s for call in ast.walk(node.value) if (where := _location(call)) is not None
+                 for n in ast.walk(where) if isinstance(n, ast.Name) for s in env.get(n.id, ())]
+        if not any(s.endswith(".py") for s in lits):
+            lits += named
         files = [s for s in lits if s.endswith(".py")]
-        if not files:
-            return None
-        want = files[-1].rsplit("/", 1)[-1]
-        pool = [p for p in self.py_all if p.name == want]
-        pick = pick_file(pool, [s for s in lits if s in self.units], path.parent)
-        return Load(path, pick[0], node.lineno, kind="path") if len(pick) == 1 and pick[0] != path else None
+        dst = self._named_file(path, files[-1], [s for s in lits if s in self.units]) if files else None
+        return Load(path, dst, node.lineno, kind="path") if dst else None
 
-    def _by_name_loads(self, path: Path, syntax: ast.AST, named: list[Path]) -> dict[int, Load]:
-        """이름으로 싣는 손의 부름 → 그 싣기. 실은 모듈을 그대로 돌려주는 함수(``def reader(): return load("x")``)의 부름도 든다."""
-        by_call: dict[int, Load] = {}
+    def _named_file(self, path: Path, written: str, units: list[str]) -> Path | None:
+        """글에 선 파일 경로의 끝 이름 하나를 자리로 — 같은 이름이 여럿이면 글에 선 단위 · 같은 폴더의 것을 고르고, 하나로 안 갈리거나
+        저 자신이면 None."""
+        want = written.rsplit("/", 1)[-1]
+        pick = pick_file([p for p in self.py_all if p.name == want], units, path.parent)
+        return pick[0] if len(pick) == 1 and pick[0] != path else None
+
+    def _helper_loads(self, path: Path, syntax: ast.AST, scopes: dict[int, dict[str, list[str]]]) -> dict[int, Load]:
+        """도우미 부름 → 그 싣기. 도우미는 제 인자를 ``spec_from_file_location`` 의 자리 인자로 넘기는 함수이고, 부름의 그 인자가 글이거나
+        그 줄에서 보이는 이름(``_scopes``)이어서 ``.py`` 파일 하나를 댈 때만 싣기로 읽는다. 도우미를 값으로 넘기고 그 뒤에 도우미의
+        인자를 잇는 부름(``guarded(label, load, name, BODY)`` — 받은 함수에 뒤의 인자를 넘겨 부르는 꼴)도 그 도우미의 부름으로 읽는다."""
+        helpers = _loader_helpers(syntax)
+        inner = {id(n) for f in ast.walk(syntax) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
+                 for n in ast.walk(f) if isinstance(n, ast.Call)}
+        out: dict[int, Load] = {}
         for node in ast.walk(syntax):
-            if not (isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant)
-                    and isinstance(node.args[0].value, str)):
+            call = _helper_call(node, helpers)
+            if call is None:
+                continue
+            (at, key), args, keywords = call
+            arg = args[at] if len(args) > at else next((k.value for k in keywords if k.arg == key), None)
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                lits = [arg.value]
+            else:
+                lits = scopes.get(id(node), {}).get(arg.id, []) if isinstance(arg, ast.Name) else []
+            files = [s for s in lits if s.endswith(".py")]
+            dst = self._named_file(path, files[0], []) if len(files) == 1 else None
+            if not dst:
+                continue
+            # 글자 그대로의 파일 이름을 받아 대입한 부름은 경로로 싣기가 이미 같은 줄의 싣기로 읽었다 — 그것을 쓴다
+            ld = next((x for x in self.loads if x.src == path and x.dst == dst and x.line == node.lineno), None)
+            if ld is None:
+                ld = Load(path, dst, node.lineno, kind="path", lazy=id(node) in inner)
+                self.loads.append(ld)
+            out[id(node)] = ld
+        return out
+
+    def _by_name_loads(self, path: Path, syntax: ast.AST, named: list[Path],
+                       scopes: dict[int, dict[str, list[str]]]) -> dict[int, Load]:
+        """이름으로 싣는 손의 부름과 경로를 받는 도우미의 부름 → 그 싣기. 실은 모듈을 그대로 돌려주는 함수(``def reader(): return
+        load("x")``)의 부름도 든다."""
+        by_call = self._helper_loads(path, syntax, scopes)
+        for node in ast.walk(syntax):
+            if id(node) in by_call or not (isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant)
+                                           and isinstance(node.args[0].value, str)):
                 continue
             fname = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
             if "load" not in fname.lower() and fname != "import_module":
@@ -265,6 +315,130 @@ class Graph:
         return dst if dst != path else None
 
 
+def _top_strings(syntax: ast.Module) -> dict[str, list[str]]:
+    """맨 위 대입으로 매인 이름 → 그 값 식에 선 글들. 값 식이 ``.py`` 글을 꼭 하나 들고, 글 어디서도(맨 위 ``if`` · 함수의 ``global`` ·
+    ``+=``) ``.py`` 글을 든 값으로 다시 매이지 않을 때만 든다 — 다른 파일 이름으로 다시 매이면 어느 파일인지 몰라 뺀다. 인자 · 셈으로
+    다시 매는 것(``--adapter`` 같은 바꿔 끼우기)은 그대로 둔다 — 평소에 실리는 것은 맨 위의 그 파일이다. 값이 부름인 이름도 뺀다 — 그
+    대입은 경로로 싣기가 제 줄에서 이미 싣기로 읽어, 다시 풀면 같은 싣기가 두 줄로 선다."""
+    stores: dict[str, int] = {}
+    for n in ast.walk(syntax):
+        if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and n.value is not None \
+                and any(isinstance(c, ast.Constant) and isinstance(c.value, str) and c.value.endswith(".py") for c in ast.walk(n.value)):
+            for t in (n.targets if isinstance(n, ast.Assign) else [n.target]):
+                if isinstance(t, ast.Name):
+                    stores[t.id] = stores.get(t.id, 0) + 1
+    out: dict[str, list[str]] = {}
+    for st in syntax.body:
+        tgt = st.targets[0] if isinstance(st, ast.Assign) and len(st.targets) == 1 else getattr(st, "target", None)
+        value = getattr(st, "value", None)
+        if not (isinstance(st, (ast.Assign, ast.AnnAssign)) and isinstance(tgt, ast.Name) and value is not None
+                and not isinstance(value, ast.Call) and stores.get(tgt.id) == 1):
+            continue
+        lits = [c.value for c in ast.walk(value) if isinstance(c, ast.Constant) and isinstance(c.value, str)]
+        if sum(x.endswith(".py") for x in lits) == 1:
+            out[tgt.id] = lits
+    return out
+
+
+FUNC = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _scopes(syntax: ast.Module, consts: dict[str, list[str]]) -> dict[int, dict[str, list[str]]]:
+    """노드(``id``) → 그 자리에서 보이는 이름 → 글 표. 맨 위는 맨 위 상수(``consts``)이고, 함수 안은 바깥 표에서 그 함수가 매는 이름을
+    빼고 그 함수의 경로 변수(``_local_env``)를 더한 것이다 — 안쪽 함수는 바깥 함수의 표를 물려받는다."""
+    out: dict[int, dict[str, list[str]]] = {}
+
+    def visit(owner: ast.AST, env: dict[str, list[str]]) -> None:
+        nodes = list(_own_nodes(owner))
+        for n in nodes:
+            out[id(n)] = env
+        for f in nodes:
+            if isinstance(f, FUNC):
+                visit(f, _local_env(f, env))
+    visit(syntax, consts)
+    return out
+
+
+def _own_nodes(owner: ast.AST):
+    """``owner`` 아래 노드들 — 안쪽 함수 노드는 들되 그 속(제 표를 갖는 자리)은 안 든다."""
+    stack = list(ast.iter_child_nodes(owner))
+    while stack:
+        n = stack.pop()
+        yield n
+        if not isinstance(n, FUNC):
+            stack.extend(ast.iter_child_nodes(n))
+
+
+def _local_env(f: ast.AST, outer: dict[str, list[str]]) -> dict[str, list[str]]:
+    """함수 하나에서 보이는 표 — 바깥 표에서 그 함수의 인자 · 매는 이름을 빼고, 그 함수 안에서 한 번만 매인 경로 변수를 더한다. 경로
+    변수는 값 식의 글과 값 식에 선 이름(바깥 표 · 앞서 매인 경로 변수)의 글이 ``.py`` 파일 하나만 댈 때 선다 — 둘 넘게 매이거나 두
+    파일을 대면 어느 파일인지 몰라 뺀다. 값을 제 줄에서 이미 싣기로 읽는 대입(``_read_on_own_line``)도 뺀다 — 다시 풀면 같은 싣기가
+    두 줄로 선다."""
+    a = f.args
+    params = {x.arg for x in [*a.posonlyargs, *a.args, *a.kwonlyargs, *filter(None, [a.vararg, a.kwarg])]}
+    nodes = list(_own_nodes(f))
+    stores: dict[str, int] = {}
+    for n in nodes:
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+            stores[n.id] = stores.get(n.id, 0) + 1
+    env = {k: v for k, v in outer.items() if k not in params and k not in stores}
+    binds = sorted((n for n in nodes if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)),
+                   key=lambda n: (n.lineno, n.col_offset))
+    for st in binds:
+        name = st.targets[0].id
+        if name in params or stores.get(name) != 1 or _read_on_own_line(st.value):
+            continue
+        lits = [c.value for c in ast.walk(st.value) if isinstance(c, ast.Constant) and isinstance(c.value, str)]
+        lits += [s for n in ast.walk(st.value) if isinstance(n, ast.Name) for s in env.get(n.id, ())]
+        lits = list(dict.fromkeys(lits))
+        if sum(x.endswith(".py") for x in lits) == 1:
+            env[name] = lits
+    return env
+
+
+def _read_on_own_line(value: ast.AST) -> bool:
+    """경로로 싣기(``_path_load``)가 그 대입의 줄에서 이미 싣기로 읽는 값인가 — ``.py`` 글을 들거나 ``spec_from_file_location`` 을 부르는 부름."""
+    return isinstance(value, ast.Call) and any(
+        (isinstance(c, ast.Constant) and isinstance(c.value, str) and c.value.endswith(".py")) or _location(c) is not None
+        for c in ast.walk(value))
+
+
+def _helper_call(node: ast.AST, helpers: dict[str, tuple[int, str]]) -> tuple[tuple[int, str], list, list] | None:
+    """도우미 부름이면 (도우미의 인자 자리, 도우미가 받는 위치 인자들, 이름 인자들). 도우미를 바로 부르거나, 도우미를 위치 인자로 넘기고
+    그 뒤에 도우미의 인자를 이어 넘기는 부름이다 — 뒤의 꼴에서 이름 인자는 넘겨 받는 쪽의 것이라 안 센다."""
+    if not isinstance(node, ast.Call):
+        return None
+    if isinstance(node.func, ast.Name) and node.func.id in helpers:
+        return helpers[node.func.id], node.args, node.keywords
+    at = next((i for i, a in enumerate(node.args) if isinstance(a, ast.Name) and a.id in helpers), None)
+    return (helpers[node.args[at].id], node.args[at + 1:], []) if at is not None else None
+
+
+def _location(node: ast.AST) -> ast.AST | None:
+    """``spec_from_file_location`` 부름의 자리 인자 — 그 부름이 아니거나 자리 인자가 없으면 None."""
+    if not isinstance(node, ast.Call):
+        return None
+    fn = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
+    if fn != LOADER_CALL:
+        return None
+    at, key = LOCATION_ARG
+    return node.args[at] if len(node.args) > at else next((k.value for k in node.keywords if k.arg == key), None)
+
+
+def _loader_helpers(syntax: ast.AST) -> dict[str, tuple[int, str]]:
+    """제 위치 인자 하나를 ``spec_from_file_location`` 의 자리 인자 식에 넣는 함수 → (그 인자의 차례, 이름)."""
+    out: dict[str, tuple[int, str]] = {}
+    for f in ast.walk(syntax):
+        if not isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        params = [a.arg for a in [*f.args.posonlyargs, *f.args.args]]
+        used = {n.id for c in ast.walk(f) for n in ast.walk(_location(c) or ast.Pass()) if isinstance(n, ast.Name)}
+        hit = next((i for i, p in enumerate(params) if p in used), None)
+        if hit is not None:
+            out[f.name] = (hit, params[hit])
+    return out
+
+
 def _shadowed_uses(syntax: ast.AST, loads: set[int]) -> set[int]:
     """함수 안에서 모듈 이름과 같은 이름이 값으로 묶였을 때 그 이름의 읽기 자리(``Name`` 의 id) — 그 ``.x`` 는 모듈의 이름이 아니라 지역
     값의 속성이다. 값으로 묶임은 대입과 타입을 단 인자(``work: Work``)다 — 타입 없는 인자는 모듈을 넘겨 받는 자리일 수 있어 뺀다.
@@ -280,31 +454,38 @@ def _shadowed_uses(syntax: ast.AST, loads: set[int]) -> set[int]:
     return out
 
 
-def _eval_path(node: ast.AST, env: dict[str, object], here: Path) -> object:
-    """맨 위 줄의 경로 식을 어림으로 셈한다 — ``Path(__file__)`` · ``.parent`` · ``.parents[n]`` · ``/`` · ``str()`` · ``os.path.*``. 모르면 None."""
+def eval_path(node: ast.AST, env: dict[str, object], here: Path, home: Path | None = None) -> object:
+    """맨 위 줄의 경로 식을 어림으로 셈한다 — ``Path(__file__)`` · ``.parent`` · ``.parents[n]`` · ``/`` · ``str()`` · ``os.path.*``. 모르면 None.
+    ``home`` 을 주면 ``Path.home()`` 을 그것으로, ``expanduser(글)`` 을 그 글 그대로 읽는다(``~`` 를 안 푼다) — 안 주면 둘 다 모른다."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
     if isinstance(node, ast.Name):
         return here if node.id == "__file__" else env.get(node.id)
     if isinstance(node, ast.Attribute):
-        base = _eval_path(node.value, env, here)
+        base = eval_path(node.value, env, here, home)
         if isinstance(base, Path) and node.attr == "parent":
             return base.parent
         return base if isinstance(base, Path) and node.attr in ("resolve", "absolute") else None
     if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "parents":
-        base = _eval_path(node.value.value, env, here)
+        base = eval_path(node.value.value, env, here, home)
         idx = node.slice.value if isinstance(node.slice, ast.Constant) else None
         return base.parents[idx] if isinstance(base, Path) and isinstance(idx, int) and idx < len(base.parents) else None
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-        a, b = _eval_path(node.left, env, here), _eval_path(node.right, env, here)
+        a, b = eval_path(node.left, env, here, home), eval_path(node.right, env, here, home)
         return a / b if isinstance(a, Path) and isinstance(b, (str, Path)) else None
     if isinstance(node, ast.Call):
         fn = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
-        args = [_eval_path(a, env, here) for a in node.args]
+        args = [eval_path(a, env, here, home) for a in node.args]
+        if home is not None and fn == "home" and not node.args:
+            return home
+        if home is not None and fn == "expanduser" and isinstance(node.func, ast.Attribute) and not node.args:
+            return eval_path(node.func.value, env, here, home)
+        if home is not None and fn == "expanduser" and args and args[0] is not None:
+            return args[0]
         if fn in ("Path", "PurePath") and args and args[0] is not None:
             return Path(args[0])
         if fn in ("resolve", "absolute") and isinstance(node.func, ast.Attribute):
-            return _eval_path(node.func.value, env, here)
+            return eval_path(node.func.value, env, here, home)
         if fn in ("str", "abspath", "realpath", "fspath") and args:
             return args[0]
         if fn == "dirname" and args and args[0] is not None:
@@ -324,7 +505,7 @@ def front_dirs(path: Path, text: str) -> list[Path]:
     out: list[Path] = []
 
     def put(expr: ast.AST) -> None:
-        v = _eval_path(expr, env, path)
+        v = eval_path(expr, env, path)
         if v is not None:
             d = Path(v).resolve() if not isinstance(v, Path) else v.resolve()
             if d not in out:
@@ -333,7 +514,7 @@ def front_dirs(path: Path, text: str) -> list[Path]:
     def visit(stmts: list[ast.stmt]) -> None:
         for st in stmts:
             if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name):
-                env[st.targets[0].id] = _eval_path(st.value, env, path)
+                env[st.targets[0].id] = eval_path(st.value, env, path)
             elif isinstance(st, ast.Assign) and isinstance(st.targets[0], ast.Subscript) and ast.unparse(st.targets[0].value) == "sys.path" \
                     and isinstance(st.value, (ast.List, ast.Tuple)):
                 for e in st.value.elts:

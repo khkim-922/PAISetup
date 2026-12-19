@@ -1,23 +1,62 @@
-"""agy(Antigravity CLI) 훅 어댑터 — PowerShell UTF-8 BOM 보정 · 컨텍스트 알림을 agy 의 꼴로 건넨다 (결정 0099 · #173).
+"""agy(Antigravity CLI) 훅 어댑터 — PowerShell UTF-8 BOM 보정 · 셸 실수 문 · 알림 셋 · 컨텍스트 알림을 agy 의 꼴로 건넨다.
 
-    python -X utf8 agy-hooks.py utf8-bom      < PostToolUse 입력    (matcher 쓰기 도구 셋)
-    python -X utf8 agy-hooks.py context-alert < PreInvocation 입력  (matcher 없음)
+    python -X utf8 agy-hooks.py notes         < PostToolUse 입력    (matcher 쓰기 도구 · 하위 에이전트 — 쓰기 도구에는 BOM 보정도)
+    python -X utf8 agy-hooks.py shell-slip    < PreToolUse 입력     (matcher 셸)
+    python -X utf8 agy-hooks.py context-alert < PreInvocation 입력  (matcher 없음 — 모델 부르기 전 한 자리)
     python -X utf8 agy-hooks.py install --config ~/.gemini/config/hooks.json
     python -X utf8 agy-hooks.py remove  --config ~/.gemini/config/hooks.json
 
 **왜 어댑터인가.** 몸통은 Claude 훅 꼴(`tool_name` · `tool_input`)을 받는다. agy 는 `toolCall.name` · `toolCall.args` 로 주고
-경로 열쇠도 다르다(`TargetFile`). 판정은 몸통의 것을 불러 쓰고 여기서는 꼴만
-바꾼다 — 같은 판정을 두 벌 두면 한쪽만 낡는다. 입력 꼴은 agy 문서 「Hooks」의 것이다(<https://antigravity.google/docs/hooks>).
+도구 이름 · 열쇠도 다르다. 판정은 몸통의 것을 불러 쓰고 여기서는 꼴만 바꾼다. 입력 · 출력
+꼴은 agy 문서 「Hooks」(<https://antigravity.google/docs/hooks>)와 이 PC 의 agy 기록(`~/.gemini/antigravity-cli/brain/<대화>/
+.system_generated/logs/transcript_full.jsonl` 의 `tool_calls`)에서 떴다:
+  · 쓰기 — 지금 판은 `write_file` · `edit_file` 의 `Path`. 옛 판은 `write_to_file` · `replace_file_content` ·
+    `multi_replace_file_content` 의 `TargetFile`. agy 의 matcher 는 지금 이름에만 맞고 옛 이름을 새 이름으로 옮겨 읽지
+    않아(문서) 둘 다 건다 — 회사 agy 의 판을 모른다
+  · 셸 — `run_command` 의 `CommandLine`(기록 · 문서). 윈도에서는 PowerShell 문법이다(기록의 `Get-ChildItem` · `$LASTEXITCODE` · `;`)
+  · 하위 에이전트 — `invoke_subagent`. 기록은 `Prompt` · `Role` · `TypeName` 을 인자에 바로 두고, 문서는 그 셋(과 `Workspace`)을 든
+    표의 목록을 `Subagents` 에 둔다 — 둘 다 받는다. 도구 결과(`result`)에 띄운 하위 에이전트의 `"conversationId": "<id>"` 가 선다(기록)
+  · 리뷰 — 우리가 까는 agy 리뷰 에이전트(`agy-agents/agents/change-review.md`)를 `TypeName` `change-review` 로 띄운다(기록). 띄우기는
+    바로 돌아오고, 지적은 도구 결과가 아니라 그 하위 에이전트가 보낸 메시지로 온다 — 기록에 `SYSTEM_MESSAGE` 줄로
+    `[Message] … sender=<보낸 대화 id> priority=… content=…` 꼴이 선다(부모가 하위 에이전트에게 보낸 메시지에서 뜬 꼴)
+  ⚠ 이 꼴이 아닌 입력(모르는 도구 이름 · 열쇠 · 값의 꼴)에는 아무것도 안 내고 지나간다.
 
-**홈 훅 가운데 둘을 건다.** 그림 문 · 웹 다시 찾기는 Claude 쪽 사정(그림 크기 비용 ·
-WebFetch 실패)에서 나온 훅이라 agy 에서는 막을 사고가 없다. 셸 실수 문은 몸통이
-Claude 의 Bash · PowerShell 도구 입력(`tool_input.command`)만 읽어 agy 셸 꼴(`CommandLine`)로는 안 건다.
+**싣는 것** — 그림 문 · 게이트 건너뛰기 물음은 안 싣는다(그림 문은 Claude 쪽 사정이라 agy 에서는 막을 사고가 없다).
+  · BOM 보정 — 쓰기 도구가 쓴 `.ps1` 에 BOM(`codex-safety-hooks.py` 의 `add_bom`)
+  · 셸 실수 문 — `shell-slip.py` 의 `judge` 를 윈도에서는 PowerShell 문법으로 부른다. 레인이면 레인의 판으로 가른다: 레인 러너가
+    띄운 agy(레인 표지 환경값 — `is_lane`)이거나, agy 하위 에이전트의 부름(입력의 `rootConversationId` 가 제 `conversationId` 와
+    다르다 — 몸통이 읽는 서브에이전트 표지 열쇠로 옮겨 넘긴다)
+  · 알림 셋 — 글과 거는 판정은 `note-hooks.py` 가 Claude 껍데기를 불러 낸다:
+      검사 남기기 — 쓰기 도구가 쓴 경로가 검사 파일 꼴이면
+      봉투 꼬리 — `invoke_subagent` 의 프롬프트가 봉투 종류 파일을 안 가리키면(리뷰 에이전트는 빼고). 종류 파일은 agy 의 스킬 홈
+        (`~/.gemini/config/skills/` — 갈 곳 표 `route skills agy`)에서 찾는다
+      리뷰 지적 — `change-review` 로 띄운 하위 에이전트가 메시지를 보내 왔으면
 
-**모델에게 말이 닿는 자리는 하나다.** agy 의 PreToolUse 는 결정(`decision`)과 까닭(`reason`)만 받고, PostToolUse 도 모델에
-말을 붙일 수 없다. 모델에 닿는 것은 PreInvocation 의 `injectSteps` 다 — 모델을 부를 때마다 돌고, 거기 낸 `ephemeralMessage`
-를 모델이 읽는다. 사람의 글을 받는 훅은 없다.
+**모델에게 말이 닿는 자리.** PreToolUse 는 결정(`decision`)과 까닭(`reason` — 「agent or you」에게 보인다)을 받는다. PostToolUse 는
+덧말 칸이 없고 도구 결과를 통째로 갈음하는 `overwriteResult`(CLI 1.5.21 · 앱 2.38 부터)만 있다. 모델을 부르기 전마다 도는
+PreInvocation 의 `injectSteps` 는 판과 관계없이 닿는다 — 기록에서 도구 결과 바로 뒤 같은 턴 안에 낸 덧말이 선 것을 봤다
+(`EPHEMERAL_MESSAGE` 가 `GENERIC` 도구 결과 다음 · 모델 응답 앞). 그래서 알림 셋은 다 이 길이다:
+  · PostToolUse(`notes`)가 그 순간을 대화(`conversationId`)마다 임시 폴더의 줄 파일에 적어 두고, 다음 PreInvocation 이 한 번 싣고
+    지운다. 같은 글은 한 번만 싣는다(나란히 돈 쓰기 둘). 리뷰는 띄운 하위 에이전트 id 를 적어 두고, PreInvocation 이 기록 꼬리
+    (`transcriptPath`)에서 그 id 가 보낸 `SYSTEM_MESSAGE` 를 찾은 판에 싣는다 — 못 찾으면 id 를 다시 적어 다음 판을 기다린다
+  · 늦음 — PreInvocation 이 도구 뒤 같은 턴에 돌면(위 기록) 도구 결과 바로 다음 모델 부름에 닿는다. 사람의 다음 말에만 돈다면
+    한 박자 늦다. 리뷰 메시지가 기록에 적히기 전에 PreInvocation 이 돌면 그다음 부름에 닿는다
+  · `overwriteResult` 로 결과 뒤에 붙이는 길은 안 쓴다 — 판이 낮은 agy 에서는 조용히 버려지고, 리뷰 지적은 도구 결과로 오지 않아
+    그 길로는 못 닿는다. 한 길로 셋을 다 싣는다
+  ⚠ 하위 에이전트가 끝나기 전에 길잡이를 묻는 메시지를 보내도 리뷰 지적이 붙는다 — 그 메시지의 꼴을 가를 기록이 없다.
+**PreInvocation 은 한 손이 한 덩이로 낸다** — 항목 둘이 낸 `injectSteps` 가 합쳐지나를 문서가 안 적는다(PostToolUse 의
+`overwriteResult` 는 마지막 것만 이긴다). 그래서 컨텍스트 알림 항목(`paisetup-context-alert`)의 손이 미룬 알림까지 싣는다 — 항목 이름은
+배포본 설치기의 끝 검증이 그 이름을 읽어 그대로 둔다. 실는 꼴은 기록에서 닿은 것을 본 `ephemeralMessage` 다(문서는 이제
+`systemMessage` 를 권한다 — 판이 바뀌어 안 닿으면 두 알림이 함께 빠진다).
 
-⚠ **재다 져도 막지 않는다** — 진 사실은 stderr 한 줄로 남긴다.
+**결정 값.** 셸 실수 문의 묻기(`ask`)는 agy 의 `force_ask` 로 옮긴다 — agy 의 `ask` 는 사람이 「늘 허락」한 도구면 안 묻는데,
+Claude 의 묻기는 허락 규칙과 관계없이 묻는다. 막기(`deny`)는 `deny` 다. ⚠ 사람이 없는 판(러너의 `agy -p` ·
+`--dangerously-skip-permissions`)에서 `force_ask` 가 지나가나 · 거절되나 · 시한까지 기다리나는 문서에 없다. 둘 것에는 결정을 안 낸다 — `allow` · `auto_approve` 는
+사람의 권한 설정을 넓힌다.
+
+⚠ **재다 져도 막지 않는다** — 어느 갈래든 무엇이 져도 0 으로 끝나고 빈 표(`{}`)를 낸다. 진 사실은 stderr 한 줄로 남긴다. 판정은
+몸통마다 따로 감싸 하나가 져도 나머지는 선다. 문서는 사용자 훅의 실패(0 이 아닌 종료 · 시한 · JSON 아님)를 기록만 하고 넘긴다고
+적지만, 옛 판은 0 이 아닌 훅을 도구 오류로 바꿔 그 도구를 다 막았다(아래 `script_word`).
 
 **컨텍스트 알림은 모델을 부르기 전에 붙인다.** 문턱 · 한 번씩 · 다시 무장 · 창이 작아 알리지 않는 판정은 몸통
 (`context-alert.py` 의 `step`)이 들고, 여기서는 사용량과 창을 재서 알릴 한 줄을 `injectSteps` 에 싣는다.
@@ -28,8 +67,7 @@ Claude 의 Bash · PowerShell 도구 입력(`tool_input.command`)만 읽어 agy 
     `input_tokens` 밖에 있다
   · 창 — agy 는 창을 어디에도 안 적는다(기록 · 설정 · 훅 입력 · `agy models`). 그래서 자리 값(`PAISETUP_SITE` — 설치기가
     심는다)으로 가른다: 사외는 무료 판이라 200k, 사내는 회사 판이라 1M(사용자가 정한 값 · 모델별 표는 안 둔다). 자리를
-    모르면 아무것도 안 붙인다. 값을 읽는 차례는 몸통의 `site()` 가 든다(갈 곳 표의 손 `user_value` 로 사용자 값을
-    먼저 읽어, 설치 전에 뜬 창에서 연 agy 도 자리를 안다)
+    모르면 아무것도 안 붙인다
   · 한 번씩 — 모델을 부를 때마다 돌지만 몸통의 상태 파일이 대화(`conversationId`)마다 알린 문턱을 쥐어 같은 문턱에 두 번
     안 붙인다. 첫 부르기(`invocationNum` 0)도 잰다 — 그 번호는 사람의 글마다 0 부터 다시 세고, 도구 없이 한 번에
     답하는 턴은 0 하나뿐이다. 새 대화의 첫 부르기는 기록에 응답이 아직 없어 저절로 말이 없다
@@ -42,9 +80,7 @@ Claude 의 Bash · PowerShell 도구 입력(`tool_input.command`)만 읽어 agy 
 ⚠ 사람이 우리 항목을 `"enabled": false` 로 꺼 두었으면 그 뜻을 잇는다.
 `remove` 는 우리 이름의 항목만 걷는다(agy 를 고르지 않은 설치) — 사람이 꺼 둔 우리 항목도 우리 것이라 걷고, 파일이 없으면
 짓지 않고, 다 걷혀 빈 표가 남아도 파일은 둔다.
-⚠ 못 읽는 파일(JSON 이 아님 · 맨 위가 표가 아님)은 안 건드리고 까닭을 낸다. 고쳐 쓰기 전에 원본을 곁에 떠 둔다 — 떠 두는
-   손은 Codex 병합기의 `replace_with_backup` 을 불러 쓴다(원본 뜨기 · 쓰기 · 다섯 벌만 두기)(곁에 같이 실린다). 이름의 시각이 초 단위라 같은 초의 두 판이 한 이름을
-   고르는데, 그 손은 있으면 다음 번호로 가 앞 판의 원본을 안 덮는다. 이름 머리(`BACKUP_SUFFIX`)만 우리 것이다.
+⚠ 못 읽는 파일(JSON 이 아님 · 맨 위가 표가 아님)은 안 건드리고 까닭을 낸다.
 
 출력 계약(`install` · `remove`) — 한 줄에 하나:
   CHANGED=0|1 · BACKUP=<경로>(고쳐 쓴 판에만) · ERROR=<까닭>(아무것도 안 썼다)
@@ -54,21 +90,43 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shlex
 import sys
+import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
-WRITE_TOOLS = ('write_to_file', 'replace_file_content', 'multi_replace_file_content')
-WRITE_PATH_KEY = 'TargetFile'
-HOOK_TIMEOUT = 10                  # 초 — agy 의 기본은 30. 둘 다 파일 머리만 읽는다
+# 쓰기 도구 → 쓴 경로의 열쇠(머리말 「왜 어댑터인가」 — 지금 판과 옛 판)
+WRITE_PATH_KEYS = {'write_file': 'Path', 'edit_file': 'Path',
+                   'write_to_file': 'TargetFile', 'replace_file_content': 'TargetFile',
+                   'multi_replace_file_content': 'TargetFile'}
+WRITE_TOOLS = tuple(WRITE_PATH_KEYS)
+SHELL_TOOL = 'run_command'
+SHELL_KEY = 'CommandLine'
+SUBAGENT_TOOL = 'invoke_subagent'
+SPECS_KEY = 'Subagents'               # 문서의 꼴 — 표의 목록
+PROMPT_KEY = 'Prompt'
+TYPE_KEY = 'TypeName'
+REVIEW_TYPE = 'change-review'         # 우리가 까는 agy 리뷰 에이전트의 이름(agy-agents/agents/change-review.md)
+SUBAGENT_ID = re.compile(r'"conversationId":\s*"([0-9A-Za-z-]+)"')   # 띄운 결과에 선 하위 에이전트 id
+SYSTEM_MESSAGE = 'SYSTEM_MESSAGE'
+REVIEW_SCAN_LINES = 200               # 리뷰 메시지를 찾는 기록 꼬리 — 모델 부름마다 보니 몇 걸음 안에 선다
+SKILL_HOME = ('.gemini', 'config')    # agy 스킬 홈(`skills/`)의 부모 — 갈 곳 표 `route skills agy`
+DECISION = {'ask': 'force_ask', 'deny': 'deny'}   # 몸통의 결정 → agy 의 결정(머리말 「결정 값」)
+PENDING_SUBDIR = 'agy-pending-notes'  # 미룬 알림을 대화마다 적어 둘 폴더 — 시스템 임시 폴더 밑
+HOOK_TIMEOUT = 10                  # 초 — agy 의 기본은 30. 다 파일 머리 · 꼬리만 읽는다
+NOTES_TIMEOUT = 30                 # 초 — 알림 항목은 껍데기를 bash 로 띄운다(하나에 5 초 시한 · 하위 에이전트 여럿이면 차례로). agy 의 기본값
 NAME_PREFIX = 'paisetup-'          # 우리 항목의 이름 머리 — 이 머리가 아닌 이름은 안 건드린다
 BACKUP_SUFFIX = '.before-paisetup-'
-RETIRED_MODES = ('drm-guide',)   # 더는 안 거는 갈래 — 옛 배선이 남은 홈에서 `install` 이 걷고, 걷기 전에 불리면 아무것도 안 하고 0 이다
+RETIRED_MODES = ('drm-guide', 'utf8-bom')   # 더는 안 거는 갈래 — 옛 배선이 남은 홈에서 `install` 이 걷고, 걷기 전에 불리면 아무것도 안 하고 0 이다
 RETIRED_NAMES = tuple(NAME_PREFIX + m for m in RETIRED_MODES)
-MERGER_FILE = 'codex-hook-install.py'   # 원본을 떠 두는 손(`backup_copy`)의 진본 — 이 파일 곁에 같이 실린다
+MERGER_FILE = 'codex-hook-install.py'   # 원본을 떠 두고 쓰며 `BACKUP=` 줄을 내는 손(`write_reporting`)의 진본 — 곁에 같이 실린다
 ENABLED_KEY = 'enabled'
 CONTEXT_EVENT = 'PreInvocation'
-CONTEXT_BODY = 'context-alert.py'   # 문턱 판정의 진본(`step`)
+CONTEXT_BODY = 'context-alert.py'   # 문턱 판정의 진본(`step`) · 기록 꼬리 읽기(`tail_lines`)
+SHELL_SLIP_BODY = 'shell-slip.py'   # 셸 판정 · 레인 표지의 진본(`judge` · `is_lane`)
+BOM_BODY = 'codex-safety-hooks.py'  # BOM 찍기의 진본(`add_bom`)
+NOTES_BODY = 'note-hooks.py'        # 알림 셋의 손
 # 자리 → agy 의 창(토큰) — 사용자가 정한 값이다. 사외는 무료 판, 사내는 회사 판. 표에 없는 자리는 알리지 않는다
 SITE_WINDOW = {'outside': 200000, 'inside': 1000000}
 PLANNER = 'PLANNER_RESPONSE'
@@ -106,36 +164,210 @@ def base_dir(data):
     return os.getcwd()
 
 
-def utf8_bom(data):
-    name, args = tool_call(data)
-    raw = str(args.get(WRITE_PATH_KEY) or '')
-    if name in WRITE_TOOLS and raw:
-        load('codex_safety_hooks', 'codex-safety-hooks.py').add_bom(raw, base_dir(data))
-    sys.stdout.write('{}')   # agy 문서의 PostToolUse 출력 — 빈 표
+def guarded(label, fn, *args, failed=None):
+    """판정 하나를 감싼다 — 지면 stderr 한 줄을 남기고 `failed` 다(머리말 「재다 져도 막지 않는다」)."""
+    try:
+        return fn(*args)
+    except BaseException as e:  # noqa: BLE001 — 몸통의 종료(`SystemExit`)까지 받는다
+        sys.stderr.write('agy 훅 %s — 재다 졌다(%s)\n' % (label, type(e).__name__))
+        return failed
 
 
-def planner_used(ca, path):
-    """agy 기록 → 마지막 응답이 본 입력 토큰 수 · 못 찾으면 None. 꼬리를 거꾸로 읽는 손은 몸통의 것이다."""
-    for raw in ca.tail_lines(path):
-        if PLANNER.encode() not in raw:
+def written_paths(name, args):
+    """쓰기 도구가 쓴 경로 — 쓰기가 아니거나 경로가 글이 아니면 []."""
+    raw = args.get(WRITE_PATH_KEYS.get(name, ''))
+    return [raw] if isinstance(raw, str) and raw else []
+
+
+def conversation(data):
+    cid = data.get('conversationId')
+    return cid if isinstance(cid, str) and cid else ''
+
+
+def subagent_specs(args):
+    """`invoke_subagent` 인자 → [(유형, 프롬프트)]. 기록의 꼴(인자에 바로)과 문서의 꼴(`Subagents` 목록)을 받고, 어느 표든 두 칸이
+    글이 아니면 None — 모르는 꼴이라 아무것도 안 낸다."""
+    specs = args.get(SPECS_KEY) if SPECS_KEY in args else [args]
+    if not isinstance(specs, list) or not specs:
+        return None
+    out = []
+    for s in specs:
+        kind, prompt = (s.get(TYPE_KEY), s.get(PROMPT_KEY)) if isinstance(s, dict) else (None, None)
+        if not isinstance(kind, str) or not isinstance(prompt, str):
+            return None
+        out.append((kind, prompt))
+    return out
+
+
+# ── 미룬 알림 — 대화마다 줄 파일 하나 ────────────────────────────────────────────────
+def pending_path(cid):
+    name = re.sub(r'[^A-Za-z0-9_-]', '', cid)
+    return os.path.join(tempfile.gettempdir(), PENDING_SUBDIR, name + '.jsonl') if name else None
+
+
+def put_pending(cid, items):
+    """미룬 것들({'note': 글} · {'review': 하위 에이전트 id})을 그 대화의 줄 파일 끝에 붙인다 — 나란히 돈 도구 훅이 겹쳐도
+    줄 하나씩 붙는다."""
+    path = pending_path(cid)
+    if not path or not items:
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'a', encoding='utf-8') as f:
+        f.write(''.join(json.dumps(i, ensure_ascii=False) + '\n' for i in items))
+
+
+def take_pending(cid):
+    """그 대화의 미룬 것들을 거둔다 — 파일을 다른 이름으로 옮긴 뒤 읽고 지운다(옮기는 사이 붙는 줄은 새 파일로 간다)."""
+    path = pending_path(cid)
+    if not path or not os.path.isfile(path):
+        return []
+    taking = '%s.%d' % (path, os.getpid())
+    os.replace(path, taking)
+    try:
+        with open(taking, encoding='utf-8') as f:
+            lines = f.read().splitlines()
+    finally:
+        os.remove(taking)
+    out = []
+    for ln in lines:
+        try:
+            o = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(o, dict):
+            out.append(o)
+    return out
+
+
+def transcript_rows(ca, path, kind, limit=None):
+    """기록 꼬리를 거꾸로 읽어 `type` 이 `kind` 인 줄들을 표로 — `limit` 은 읽을 줄 수(건너뛰는 줄도 센다). 파일이 없으면 빈 걸음."""
+    if not path or not os.path.isfile(path):
+        return
+    for n, raw in enumerate(ca.tail_lines(path)):
+        if limit is not None and n >= limit:
+            break
+        if kind.encode() not in raw:
             continue
         try:
             o = json.loads(raw)
         except ValueError:
             continue
-        if not isinstance(o, dict) or o.get('type') != PLANNER or not isinstance(o.get('input_tokens'), int):
-            continue
-        return sum(int(o.get(k) or 0) for k in PLANNER_USED_KEYS)
+        if isinstance(o, dict) and o.get('type') == kind:
+            yield o
+
+
+def reviewers_spoke(ca, transcript, ids):
+    """기록 꼬리에서 `ids` 가운데 메시지를 보내 온 하위 에이전트들 — `SYSTEM_MESSAGE` 줄의 `sender=<id> `(머리말 「리뷰」)."""
+    found = set()
+    for o in transcript_rows(ca, transcript, SYSTEM_MESSAGE, REVIEW_SCAN_LINES):
+        content = o.get('content')
+        if isinstance(content, str):
+            found.update(i for i in ids if 'sender=%s ' % i in content)
+    return found
+
+
+def review_due(data, ca, waiting):
+    """기다리던 리뷰들(하위 에이전트 id) 가운데 메시지가 온 것을 가려 → (실을 글 목록, 아직 기다리는 id 들)."""
+    tp = os.path.expanduser(str(data.get('transcriptPath') or ''))
+    spoke = guarded('review-scan', reviewers_spoke, ca, tp, waiting, failed=set())
+    text = guarded('review-fix-note', lambda: load('note_hooks', NOTES_BODY).review_fix(), failed='') if spoke else ''
+    return ([text] if text else []), [i for i in dict.fromkeys(waiting) if i not in spoke]
+
+
+def due_notes(data, ca):
+    """다음 모델 부름에 실을 미룬 알림 글들 — 차례대로 · 같은 글은 한 번. 아직 메시지가 안 온 리뷰는 다시 적어 둔다."""
+    cid = conversation(data)
+    items = take_pending(cid)
+    notes = [i['note'] for i in items if isinstance(i.get('note'), str) and i['note']]
+    waiting = [i['review'] for i in items if isinstance(i.get('review'), str) and i['review']]
+    if waiting:
+        texts, still_waiting = review_due(data, ca, waiting)
+        notes += texts
+        put_pending(cid, [{'review': i} for i in still_waiting])
+    return list(dict.fromkeys(notes))
+
+
+# ── 훅 갈래 ──────────────────────────────────────────────────────────────────────
+def utf8_bom(name, args, data):
+    """쓰기 도구가 쓴 PowerShell 파일에 BOM."""
+    for p in written_paths(name, args):
+        load('codex_safety_hooks', BOM_BODY).add_bom(p, base_dir(data))
+
+
+def write_notes(name, args, data):
+    """쓰기 도구가 쓴 경로가 검사 파일 꼴이면 검사 남기기 알림 → 미룰 것들."""
+    paths = written_paths(name, args)
+    text = guarded('keep-check-note', lambda: load('note_hooks', NOTES_BODY).keep_check(paths, base_dir(data)),
+                   failed='') if paths else ''
+    return [{'note': text}] if text else []
+
+
+def review_ids(specs, data):
+    """리뷰로 띄운 하위 에이전트들의 id — 결과의 id 와 띄운 표를 차례로 맞출 수 있을 때만."""
+    ids = SUBAGENT_ID.findall(str(data.get('result') or ''))
+    reviews = [n for n, (kind, _) in enumerate(specs) if kind == REVIEW_TYPE]
+    return [ids[n] for n in reviews] if len(ids) == len(specs) else []
+
+
+def envelope_note(specs):
+    """리뷰가 아닌 띄우기들의 봉투 꼬리 알림 글 — 글은 띄우기마다 같아, 하나가 서면 나머지 껍데기는 안 띄운다(띄우기마다 bash 하나)."""
+    home = os.path.join(os.path.expanduser('~'), *SKILL_HOME)
+    for kind, prompt in specs:
+        if kind != REVIEW_TYPE:
+            text = guarded('envelope-tail-note', lambda p=prompt: load('note_hooks', NOTES_BODY).envelope_tail(p, home),
+                           failed='')
+            if text:
+                return text
+    return ''
+
+
+def subagent_notes(args, data):
+    """`invoke_subagent` → 미룰 것들 — 리뷰로 띄운 하위 에이전트마다 id, 봉투 꼬리 알림 글 하나."""
+    specs = subagent_specs(args) or []
+    text = envelope_note(specs)
+    return [{'review': i} for i in review_ids(specs, data)] + ([{'note': text}] if text else [])
+
+
+def notes(data):
+    """PostToolUse — 쓰기 도구가 쓴 파일에 BOM 을 찍고, 알림 셋의 순간을 적어 둔다(머리말 「모델에게 말이 닿는 자리」). 둘은 따로
+    감싸 하나가 져도 다른 하나는 선다. 알림은 도구가 진 판(`error`)이면 그 순간이 아니다."""
+    name, args = tool_call(data)
+    if name in WRITE_TOOLS:
+        guarded('utf8-bom', utf8_bom, name, args, data)
+    cid = conversation(data)
+    if not cid or data.get('error'):
+        return {}
+    if name in WRITE_TOOLS:
+        put_pending(cid, write_notes(name, args, data))
+    elif name == SUBAGENT_TOOL:
+        put_pending(cid, subagent_notes(args, data))
+    return {}
+
+
+def shell_slip(data):
+    """PreToolUse — 셸 실수 문. 묻기 · 막기면 agy 의 결정과 까닭, 아니면 빈 표."""
+    name, args = tool_call(data)
+    command = args.get(SHELL_KEY)
+    if name != SHELL_TOOL or not isinstance(command, str) or not command:
+        return {}
+    slip = load('shell_slip', SHELL_SLIP_BODY)
+    cid, root = conversation(data), data.get('rootConversationId')
+    marks = {slip.LANE_INPUT_KEY: cid} if isinstance(root, str) and root and cid and root != cid else {}
+    decision, why = slip.judge(command, 'PowerShell' if os.name == 'nt' else 'Bash', lane=slip.is_lane(marks, os.environ))
+    return {'decision': DECISION[decision], 'reason': why} if decision in DECISION else {}
+
+
+def planner_used(ca, path):
+    """agy 기록 → 마지막 응답이 본 입력 토큰 수 · 못 찾으면 None."""
+    for o in transcript_rows(ca, path, PLANNER):
+        if isinstance(o.get('input_tokens'), int):
+            return sum(int(o.get(k) or 0) for k in PLANNER_USED_KEYS)
     return None
 
 
-def context_line(data):
+def context_line(data, ca):
     """PreInvocation 입력 → 알릴 한 줄 · 없으면 None(머리말 「컨텍스트 알림」)."""
-    tp = os.path.expanduser(str(data.get('transcriptPath') or ''))
-    if not tp or not os.path.isfile(tp):
-        return None
-    ca = load('context_alert', CONTEXT_BODY)
-    used = planner_used(ca, tp)
+    used = planner_used(ca, os.path.expanduser(str(data.get('transcriptPath') or '')))
     if used is None:
         return None
     window = SITE_WINDOW.get(ca.site())
@@ -144,15 +376,18 @@ def context_line(data):
     return ca.step(data.get('conversationId'), used, window)
 
 
-def context_alert(data):
-    try:
-        line = context_line(data)
-    except Exception:  # noqa: BLE001 — 재다 지면 조용히 빈 표를 낸다(머리말 「컨텍스트 알림」 ⚠)
-        line = None
-    sys.stdout.write(json.dumps({'injectSteps': [{'ephemeralMessage': line}]}, ensure_ascii=False) if line else '{}')
+def pre_invocation(data):
+    """PreInvocation — 컨텍스트 알림과 미룬 알림을 한 덩이 `injectSteps` 로(머리말 「PreInvocation 은 한 손이」)."""
+    ca = guarded('context-alert-load', load, 'context_alert', CONTEXT_BODY)
+    if ca is None:
+        return {}
+    lines = [guarded('context-alert', context_line, data, ca)]
+    lines += guarded('pending-notes', due_notes, data, ca, failed=[])
+    lines = [x for x in lines if x]
+    return {'injectSteps': [{'ephemeralMessage': x} for x in lines]} if lines else {}
 
 
-HOOKS = {'utf8-bom': utf8_bom, 'context-alert': context_alert}   # 훅 갈래 → 손
+HOOKS = {'notes': notes, 'shell-slip': shell_slip, 'context-alert': pre_invocation}   # 갈래 → 손
 
 
 # ── 배선 ─────────────────────────────────────────────────────────────────────────
@@ -198,12 +433,13 @@ def command(mode):
 def wanted():
     """우리 항목 — 이름 → agy 훅 설정. matcher 는 정규식이라 `^…$` 로 묶어 이름이 닮은 도구에 안 걸리게 한다.
     PreInvocation 은 matcher 를 안 받아 처리기를 이벤트 밑에 바로 둔다(agy 문서 「Hooks」의 꼴)."""
-    def handler(mode):
-        return {'type': 'command', 'command': command(mode), 'timeout': HOOK_TIMEOUT}
+    def handler(mode, timeout=HOOK_TIMEOUT):
+        return {'type': 'command', 'command': command(mode), 'timeout': timeout}
 
-    def entry(event, tools, mode):
-        return {event: [{'matcher': '^(%s)$' % '|'.join(tools), 'hooks': [handler(mode)]}]}
-    return {NAME_PREFIX + 'utf8-bom': entry('PostToolUse', WRITE_TOOLS, 'utf8-bom'),
+    def entry(event, tools, mode, timeout=HOOK_TIMEOUT):
+        return {event: [{'matcher': '^(%s)$' % '|'.join(tools), 'hooks': [handler(mode, timeout)]}]}
+    return {NAME_PREFIX + 'notes': entry('PostToolUse', WRITE_TOOLS + (SUBAGENT_TOOL,), 'notes', NOTES_TIMEOUT),
+            NAME_PREFIX + 'shell-slip': entry('PreToolUse', (SHELL_TOOL,), 'shell-slip'),
             NAME_PREFIX + 'context-alert': {CONTEXT_EVENT: [handler('context-alert')]}}
 
 
@@ -268,41 +504,39 @@ def save(config, table, changed):
     if not changed:
         print('CHANGED=0')
         return 0
-    merger = load('codex_hook_install', MERGER_FILE)
-    text = json.dumps(table, ensure_ascii=False, indent=2) + '\n'
-    if config.exists():   # 원본을 뜨고 · 쓰고 · 새것부터 몇 벌만 두는 것은 곁의 병합기 손의 몫이다
-        print('BACKUP=' + str(merger.replace_with_backup(config, text, BACKUP_SUFFIX)))
-    else:
-        merger.write_atomic(config, text)
+    load('codex_hook_install', MERGER_FILE).write_reporting(config, json.dumps(table, ensure_ascii=False, indent=2) + '\n',
+                                                            BACKUP_SUFFIX)
     print('CHANGED=1')
     return 0
 
 
+def hook_output(mode):
+    """표준 입력의 훅 입력을 그 갈래의 손에 건넨다 — 입력이 표가 아니면 빈 표."""
+    data = json.loads(sys.stdin.read() or '{}')
+    return (HOOKS[mode](data) if isinstance(data, dict) else {}) or {}
+
+
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=tuple(HOOKS) + RETIRED_MODES + ('install', 'remove'))
-    ap.add_argument('--config')
-    args = ap.parse_args()
-    if args.mode in ('install', 'remove'):
-        if not args.config:
-            ap.error('%s 에는 --config 가 든다' % args.mode)
+    argv = sys.argv[1:]
+    mode = argv[0] if argv else ''
+    if mode in ('install', 'remove'):
+        ap = argparse.ArgumentParser()
+        ap.add_argument('mode')
+        ap.add_argument('--config', required=True)
+        args = ap.parse_args(argv)
         try:
-            return (install if args.mode == 'install' else remove)(args.config)
+            return (install if mode == 'install' else remove)(args.config)
         except Exception as e:  # noqa: BLE001 — 설치기는 이 한 줄로 까닭을 받는다
             print('ERROR=%s: %s' % (type(e).__name__, e))
             return 1
-    if args.mode in RETIRED_MODES:
-        return 0
-    try:
-        data = json.load(sys.stdin)
-    except ValueError:
-        return 0
-    if not isinstance(data, dict):
-        return 0
-    try:
-        HOOKS[args.mode](data)
-    except BaseException as e:  # noqa: BLE001 — 재다 져도 막지 않는다. 몸통을 한 프로세스에 불러 그쪽의 종료까지 받는다
-        sys.stderr.write('agy 훅 %s — 재다 졌다(%s)\n' % (args.mode, type(e).__name__))
+    # 훅 갈래 — 무엇이 져도 0 이고 표준 출력은 JSON 표 하나다(머리말 「재다 져도 막지 않는다」). 모르는 갈래(등록과 이 파일의
+    # 판이 어긋난 자리) · 걷힌 갈래도 빈 표다
+    out = {}
+    if mode in HOOKS:
+        out = guarded(mode, hook_output, mode, failed={})
+    elif mode not in RETIRED_MODES:
+        sys.stderr.write('agy 훅 — 모르는 갈래(%s) · 아무것도 안 한다\n' % mode)
+    sys.stdout.write(json.dumps(out, ensure_ascii=False))
     return 0
 
 

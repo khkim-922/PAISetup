@@ -2,7 +2,7 @@
     drm-office-read 입히는 손의 세 앱 바탕 — 조각 맞추기(조각마다 꼭 한 자리 · 한 칸 · 한 글 상자에 조각 하나) · 조각과 평문 파일의 꼴
     가리기 · 평문 파일의 임시 사본 열기를 든다. 세 앱의 바꿀 것 여럿이 함께 빌린다(조각 바꾸기 · 끼워 넣기 · 갈아 끼우기 둘 · 장의 표 ·
     장 짜임의 본뜬 장 조각 · 워드 본문 한 절의 자리 조각). 손이 함께 쓰는 ops 읽기 · 거절 말 · 답 싣기(Add-HandAnswer · ConvertTo-Ops* ·
-    Test-Ops* · Get-Rows*Refusal · Get-CountersWord · Format-AlreadyWhy)도 여기 든다.
+    Test-Ops* · Get-Rows*Refusal · Get-CountersWord · Format-ShownList · Format-AlreadyWhy)도 여기 든다.
     함수와 값만 든다 — 실어도 값 넣기 말고는 아무것도 안 돈다.
     앞에 실릴 조각: putback-ops.ps1 · 세션 조각 office-session.ps1(문서를 고르는 판 — 앱을 여는 손가락 Open-SourceCopy · Close-SourceCopy 는 그 판에만 불린다).
     입구의 $App(이 판의 앱)을 읽는다.
@@ -78,13 +78,20 @@ function Get-RowsCountRefusal([string]$Counting) {
     return $null
 }
 
+function Format-ShownList($Items, [string]$Unit) {
+    <# 목록(``Items`` — 글들)을 잘린 목록 한 토막으로 — 앞 $COUNTERS_SHOWN_MAX 개를 「 · 」으로 잇고, 넘치면 「 외 남은 수 <Unit>」을
+       붙인다. 셈 #>
+    $Items = @($Items)
+    $shown = @($Items | Select-Object -First $COUNTERS_SHOWN_MAX) -join ' · '
+    $more = if ($Items.Count -gt $COUNTERS_SHOWN_MAX) { " 외 $($Items.Count - $COUNTERS_SHOWN_MAX) $Unit" } else { '' }
+    return "$shown$more"
+}
+
 function Get-CountersWord($Counters) {
     <# 셈하는 자리들을 말 한 토막으로 — 많으면 앞 $COUNTERS_SHOWN_MAX 개와 수 #>
     $Counters = @($Counters)
     if (-not $Counters.Count) { return '셈하는 자리 없음' }
-    $shown = @($Counters | Select-Object -First $COUNTERS_SHOWN_MAX) -join ' · '
-    $more = if ($Counters.Count -gt $COUNTERS_SHOWN_MAX) { " 외 $($Counters.Count - $COUNTERS_SHOWN_MAX) 곳" } else { '' }
-    return "셈하는 자리 $shown$more"
+    return "셈하는 자리 $(Format-ShownList $Counters '곳')"
 }
 
 function Format-AlreadyWhy([string]$What, $Left, [string]$Noun) {

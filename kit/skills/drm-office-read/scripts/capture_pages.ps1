@@ -8,6 +8,8 @@
     PDF 는 워드로 변환하지 않고 Acrobat(Reader) 창에 그린 쪽을 받는다 — 쪽 번호가 PDF 자신의 쪽이고, 표 그림은 따로 안 뜨며(쪽 그림에
     든다), -Width 대신 화면에 쪽이 통째로 드는 크기다. 그동안 Acrobat 창이 화면 맨 뒤에 떴다 닫힌다.
     read-drm.ps1 의 글자가 그림 · 도형 · 머리글 · 배치를 놓칠 때 쓴다. 클립보드를 쓰므로 하던 복사는 사라진다.
+    워드 · 엑셀의 띄우고 여는 것을 뜨는 걸음은 읽기 입구(read-drm.ps1)와 같은 멈춤 지킴(Invoke-WithStallGuard)이 감싼다 — 앱이 파일에서
+    서면 같은 말로 끊는다. PDF(Acrobat) 길은 감싸지 않는다.
 
     -Pictures 는 엑셀의 차트 · 그림만 하나씩 뜬다. 워드 · 덱의 원본 그림은 뜨지 않는다 — read-drm.ps1 -Plain 이 놓은 평문 파일을 풀어(공식
     안내의 zipfile) media 폴더에서 받는다. 덱의 장은 capture_slides.ps1 이 찍는다. PDF 는 -Pictures 를 안 받는다.
@@ -269,7 +271,8 @@ function Assert-ExcelShotsMade {
 
 function Save-ExcelVisuals {
     <# 엑셀 통합문서의 그림을 뜨는 걸음을 엮는다 — 띄우고 열기 → 뜰 것 목록 → 고른 번호마다 하나 뜨기(-Pictures 거르기 · 숨김은 건너뛴다)
-       → 닫기 → 하나도 못 떴으면 멈춤. 내는 것: @{ Path; Label } 들 #>
+       → 닫기 → 하나도 못 떴으면 멈춤. 띄우고 여는 것을 뜨는 걸음 · 그 그림들을 뜬 것을 모두 멈춤 지킴(Invoke-WithStallGuard — -AppPid 는
+       이 판이 띄운 그 앱)이 감싼다: 앱은 못 여는 파일에서 오류 없이 몇 분을 서 있다. 내는 것: @{ Path; Label } 들 #>
     param([IO.FileInfo]$File, [string]$Selection, [string]$Out, [string]$Tag, [int]$TargetWidth, [bool]$Pictures, [hashtable]$SpawnedPids, [IntPtr]$Job)
     $Excel = $null
     $BookSession = $null
@@ -278,21 +281,26 @@ function Save-ExcelVisuals {
     $Unread = 0
     try {
         $Excel = New-OfficeApp -AppName 'Excel' -SpawnedPids ([ref]$SpawnedPids) -Job $Job
-
-        $BookSession = Open-ReadOnlyBook -App $Excel -LiteralPath $File.FullName
-        $Items = @(Get-ExcelVisuals $BookSession.Document)
-        if ($Items.Count -lt 1) { throw $EXCEL_EMPTY }
-
-        foreach ($Number in (ConvertTo-PageNumbers $Selection $Items.Count '그림')) {
-            $Item = $Items[$Number - 1]
-            if (-not (Test-ExcelVisualWanted -Item $Item -Pictures $Pictures)) { continue }
-            if ($Item.Hidden) { Write-Warning ($EXCEL_HIDDEN -f $Number, $Item.Label); continue }
-            if ($Item.Kind -eq 'Unread') { Write-Warning ($EXCEL_SHEET_UNREAD -f $Number, $Item.Label, $Item.Why); $Unread++; continue }
-            $Got = Save-ExcelVisual -Item $Item -Number $Number -Target (Join-Path $Out ($EXCEL_VISUAL_NAME -f $Number, $Tag)) -TargetWidth $TargetWidth
-            if ($Got.State -eq 'Saved') { $Made += [pscustomobject]@{ Path = $Got.Path; Label = $Item.Label } }
-            elseif ($Got.State -eq 'Empty') { $Empty += $Item.Label }
+        $AppPid = Get-SpawnedPid -SpawnedPids $SpawnedPids -AppName 'Excel'
+        # 지킴이가 본문을 제 자리에서 돌려 본문의 대입은 여기로 안 돌아온다 — 끊겨도 닫기 · 셈이 읽게 본문은 이 표의 칸만 고친다
+        $Run = @{ BookSession = $null; Made = @(); Empty = @(); Unread = 0 }
+        $body = {
+            $Run.BookSession = Open-ReadOnlyBook -App $Excel -LiteralPath $File.FullName
+            $Items = @(Get-ExcelVisuals $Run.BookSession.Document)
+            if ($Items.Count -lt 1) { throw $EXCEL_EMPTY }
+            foreach ($Number in (ConvertTo-PageNumbers $Selection $Items.Count '그림')) {
+                $Item = $Items[$Number - 1]
+                if (-not (Test-ExcelVisualWanted -Item $Item -Pictures $Pictures)) { continue }
+                if ($Item.Hidden) { Write-Warning ($EXCEL_HIDDEN -f $Number, $Item.Label); continue }
+                if ($Item.Kind -eq 'Unread') { Write-Warning ($EXCEL_SHEET_UNREAD -f $Number, $Item.Label, $Item.Why); $Run.Unread++; continue }
+                $Got = Save-ExcelVisual -Item $Item -Number $Number -Target (Join-Path $Out ($EXCEL_VISUAL_NAME -f $Number, $Tag)) -TargetWidth $TargetWidth
+                if ($Got.State -eq 'Saved') { $Run.Made += [pscustomobject]@{ Path = $Got.Path; Label = $Item.Label } }
+                elseif ($Got.State -eq 'Empty') { $Run.Empty += $Item.Label }
+            }
         }
+        Invoke-WithStallGuard -AppPid $AppPid -Job $Job -Body $body | Out-Null
     } finally {
+        if ($Run) { $BookSession = $Run.BookSession; $Made = @($Run.Made); $Empty = @($Run.Empty); $Unread = $Run.Unread }
         Close-OwnedDocument $BookSession
         Close-OfficeRun -AppByName @{ Excel = $Excel } -SpawnedPids $SpawnedPids -Job $Job -Paths @($File.FullName)
     }
@@ -378,8 +386,9 @@ function Close-WordShots {
 }
 
 function Save-WordShots {
-    <# 워드 문서의 그림을 뜨는 걸음을 엮는다 — 띄우고 열고 인쇄 모양 · 쪽 수 → 고른 쪽 → 쪽마다와 표마다 → 끝 정리.
-       내는 것: @{ Pages = 쪽 그림 경로들; Tables = 표 그림 경로들 } #>
+    <# 워드 문서의 그림을 뜨는 걸음을 엮는다 — 띄우고 열고 인쇄 모양 · 쪽 수 → 고른 쪽 → 쪽마다와 표마다 → 끝 정리. 띄우고 여는 것을 쪽
+       그림 · 표까지 뜬 것을 모두 멈춤 지킴(Invoke-WithStallGuard — -AppPid 는 이 판이 띄운 그 앱)이 감싼다: 앱은 못 여는 파일에서 오류 없이
+       몇 분을 서 있다. 내는 것: @{ Pages = 쪽 그림 경로들; Tables = 표 그림 경로들 } #>
     param([IO.FileInfo]$File, [string]$Pages, [string]$Out, [string]$Tag, [int]$TargetWidth, [hashtable]$SpawnedPids, [IntPtr]$Job)
     $Word = $null
     $DocSession = $null
@@ -389,15 +398,22 @@ function Save-WordShots {
     $Tables = @()
     try {
         $Word = New-OfficeApp -AppName 'Word' -SpawnedPids ([ref]$SpawnedPids) -Job $Job
-        $DocSession = Open-ReadOnlyWord -App $Word -LiteralPath $File.FullName -OffRecent $true
-        $Doc = $DocSession.Document
-        $Window = Open-WordWindow -Doc $Doc
-        Set-WordPrintView -Window $Window
-        $Pane = Get-WordPane $Window
-        $Selected = @(ConvertTo-PageNumbers $Pages (Get-WordShotPageCount -Pane $Pane))
-        $Made = @(Save-WordPages -Pane $Pane -Selected $Selected -Out $Out -Tag $Tag -TargetWidth $TargetWidth)
-        $Tables = @(Save-WordTables -Doc $Doc -Selected $Selected -Pages $Pages -Out $Out -Tag $Tag -TargetWidth $TargetWidth)
+        $AppPid = Get-SpawnedPid -SpawnedPids $SpawnedPids -AppName 'Word'
+        # 지킴이가 본문을 제 자리에서 돌려 본문의 대입은 여기로 안 돌아온다 — 끊겨도 끝 정리가 읽게 본문은 이 표의 칸만 고친다
+        $Run = @{ DocSession = $null; Window = $null; Pane = $null; Made = @(); Tables = @() }
+        $body = {
+            $Run.DocSession = Open-ReadOnlyWord -App $Word -LiteralPath $File.FullName -OffRecent $true
+            $Doc = $Run.DocSession.Document
+            $Run.Window = Open-WordWindow -Doc $Doc
+            Set-WordPrintView -Window $Run.Window
+            $Run.Pane = Get-WordPane $Run.Window
+            $Selected = @(ConvertTo-PageNumbers $Pages (Get-WordShotPageCount -Pane $Run.Pane))
+            $Run.Made = @(Save-WordPages -Pane $Run.Pane -Selected $Selected -Out $Out -Tag $Tag -TargetWidth $TargetWidth)
+            $Run.Tables = @(Save-WordTables -Doc $Doc -Selected $Selected -Pages $Pages -Out $Out -Tag $Tag -TargetWidth $TargetWidth)
+        }
+        Invoke-WithStallGuard -AppPid $AppPid -Job $Job -Body $body | Out-Null
     } finally {
+        if ($Run) { $DocSession = $Run.DocSession; $Window = $Run.Window; $Pane = $Run.Pane; $Made = @($Run.Made); $Tables = @($Run.Tables) }
         Close-WordShots -Pane $Pane -Window $Window -DocSession $DocSession -Word $Word -SpawnedPids $SpawnedPids -Job $Job -LiteralPath $File.FullName
     }
     return @{ Pages = $Made; Tables = $Tables }

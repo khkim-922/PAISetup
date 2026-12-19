@@ -178,6 +178,9 @@ function Add-LikeRows($Document, $Rows, $Progress) {
         return @{ Why = "이미 들었다 — $where 자리에 같은 값의 행이 있다. 아무것도 안 고쳤다(같은 행을 한 벌 더 넣으려면 그 행 뒤를 after 로 준다)"
                   Already = @{ op = 'rows'; where = $where } }
     }
+    # 새 행은 위 행(after)과 아래 행을 원본으로 품은 피벗의 범위에 들 수 있다 — 두 행을 읽는 피벗의 원본을 모르면 손대기 전에 거절한다
+    $why = Get-PivotRefusal $Document $name @(@{ Top = $plan.At - 1; Bottom = $plan.At })
+    if ($why) { return @{ Why = $why } }
     $clean = Test-Clean $Document
     $sheet = $plan.Sheet
     try { Add-SheetRows $plan }

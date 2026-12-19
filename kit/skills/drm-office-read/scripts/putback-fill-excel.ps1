@@ -254,8 +254,7 @@ function Get-OverwriteRefusal($Plan, $Target) {
         }
     }
     if (-not $hits.Count) { return $null }
-    $shown = @($hits | Select-Object -First $COUNTERS_SHOWN_MAX) -join ' · '
-    return "꾸민 영역의 수식 칸 $shown$(if ($hits.Count -gt $COUNTERS_SHOWN_MAX) { " 외 $($hits.Count - $COUNTERS_SHOWN_MAX) 칸" }) 에 값을 붓게 된다 — 사람이 " +
+    return "꾸민 영역의 수식 칸 $(Format-ShownList $hits '칸') 에 값을 붓게 된다 — 사람이 " +
            '꾸민 셈이 말없이 지워진다. 그 열은 평문 범위에서 빼고 앞뒤로 나눠 붓거나, 평문에 같은 수식을 지어 붓는다'
 }
 
@@ -376,11 +375,13 @@ function Get-FillProblems($Document, $Plan, $Probe, $After) {
     $broken = @(foreach ($key in $Plan.Pour.Formula.Keys) {
         $r, $c = [int[]]($key -split ',')
         if ($now[$r, $c] -is [int]) { $sheet.Cells.Item($area.Top + $r - 1, $area.Left + $c - 1) }
-    }) | Select-Object -First $COUNTERS_SHOWN_MAX
-    $broken = @($broken)
-    if ($broken.Count) { "부은 수식이 오류 값을 낸다 — $(@($broken | ForEach-Object { "$($_.Address($false, $false)) $([string]$_.Text)" }) -join ' · ')" }
+    })
+    if (@($broken).Count) {
+        $words = @($broken | ForEach-Object { "$($_.Address($false, $false)) $([string]$_.Text)" })
+        "부은 수식이 오류 값을 낸다 — $(Format-ShownList $words '칸')"
+    }
     $invalid = @(Get-InvalidCells $range)
-    if ($invalid.Count) { "부은 값이 그 칸의 입력 규칙에 안 맞는다 — $(@($invalid | Select-Object -First $COUNTERS_SHOWN_MAX) -join ' · ')" }
+    if ($invalid.Count) { "부은 값이 그 칸의 입력 규칙에 안 맞는다 — $(Format-ShownList $invalid '칸')" }
     $box, $name = (Get-PouredBox $Plan), [string]$sheet.Name
     $errors = @(Get-ChangedFormulas $Probe.Before $Probe.Base $After | Where-Object { $_.Error -and -not (Test-InBox $box $name $_) })
     if ($errors.Count) { "다른 수식 칸이 오류 값이 됐다 — $(@(Get-CellWords $Document $errors) -join ' · ')" }
@@ -390,8 +391,8 @@ function Get-FillCounters($Document, $Plan, $Probe, $After) {
     <# 부은 영역을 셈하는 자리 — 값이 바뀐 수식 칸(영역 안은 뺀다)의 「시트!A1」 글들과 원본이 영역 행을 품는 피벗 글들 #>
     $box, $name = (Get-PouredBox $Plan), [string]$Plan.Sheet.Name
     $moved = @(Get-ChangedFormulas $Probe.Before $Probe.Base $After | Where-Object { -not (Test-InBox $box $name $_) })
-    try { $pivots = @(Get-PivotsOver $Document $name @(@{ Top = $box.Top; Bottom = $box.Bottom })) }
-    catch { $pivots = @("$($_.Exception.Message) — 부은 행을 그 피벗이 읽나를 못 가렸다") }
+    # 손대기 전에 같은 피벗을 물어 이미 걸렀다(Set-Fill) — 여기서 던지면 부은 판을 걷는 길(Set-Fill 의 catch)로 간다
+    $pivots = @(Get-PivotsOver $Document $name @(@{ Top = $box.Top; Bottom = $box.Bottom }))
     return @(Get-CellWords $Document $moved) + $pivots
 }
 
@@ -420,6 +421,8 @@ function Set-Fill($Document, $Plan, $Progress) {
     $box = Get-PouredBox $Plan
     $where = "시트 「$($sheet.Name)」 $([string]$sheet.Cells.Item($box.Top, $box.Left).Address($false, $false)):" +
              "$([string]$sheet.Cells.Item($box.Bottom, $box.Right).Address($false, $false)) ← $($Plan.Label)($($Plan.S) 행)"
+    $why = Get-PivotRefusal $Document ([string]$sheet.Name) @(@{ Top = $box.Top; Bottom = $box.Bottom })
+    if ($why) { return @{ Why = $why } }
     $clean = Test-Clean $Document
     $grown = $false
     if ($Plan.Add) {

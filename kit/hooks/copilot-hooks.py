@@ -1,24 +1,31 @@
-"""GitHub Copilot CLI 훅 어댑터 — 셸 실수 문 · 게이트 건너뛰기 물음 · PowerShell UTF-8 BOM 보정을 Copilot 의 꼴로 건넨다.
+"""GitHub Copilot CLI 훅 어댑터 — 셸 실수 문 · 게이트 건너뛰기 물음 · PowerShell UTF-8 BOM 보정 · 알림 셋을 Copilot 의 꼴로 건넨다.
 
     <cmd.exe> /d /c if exist <이 파일> if exist <해석기> <해석기> -X utf8 <이 파일> <갈래> || exit 0     (Copilot 이 띄우는 꼴)
       갈래 pre-tool   < preToolUse 입력           (matcher 셸)
-      갈래 post-tool  < postToolUse 입력          (matcher 쓰기 도구)
+      갈래 post-tool  < postToolUse 입력          (matcher 쓰기 도구 · 하위 에이전트)
     python -X utf8 copilot-hooks.py install --config ~/.copilot/settings.json
     python -X utf8 copilot-hooks.py remove  --config ~/.copilot/settings.json
 
 **왜 어댑터인가.** 몸통은 Claude 훅 꼴(`tool_name` · `tool_input`)을 받는다. Copilot 은 제 이벤트(`preToolUse` 따위)에
 `toolName` · `toolArgs` 를 주고, 도구 이름 · 열쇠도 다르다 — 셸은 `powershell`(`command`), 고치기는
 `apply_patch` 의 패치 글 하나(또는 `create` · `edit` · `str_replace_editor` 의 `path`). 판정은 몸통의 것을 불러 쓰고 여기서는
-꼴만 바꾼다 — 같은 판정을 두 벌 두면 한쪽만 낡는다. 입력 · 출력 꼴은 Copilot 문서 「Hooks configuration」의 것이다
+꼴만 바꾼다. 입력 · 출력 꼴은 Copilot 문서 「Hooks configuration」의 것이다
 (<https://docs.github.com/en/copilot/reference/hooks-configuration>).
 
-**싣는 것** — 셸 실수 문(`shell-slip.py` — Copilot 의 셸은 PowerShell 이라 그 문법으로 가른다) · 게이트 건너뛰기 물음(세션
-저장소의 `.claude/hooks/gate-bypass-ask.sh` 를 그대로 부른다) ·
-BOM 보정(`codex-safety-hooks.py` 의 패치 경로 읽기와 BOM 찍기). 그림 문 · 컨텍스트 알림 · 멈춤 메모 · 웹 다시 찾기 · Claude 전용 알림들은
-Copilot 에 그 사고나 그 입력(`transcript_path`)이 없다.
+**싣는 것** — 셸 실수 문(Copilot 의 셸은 PowerShell 이라 그 문법으로 가른다) · 게이트 건너뛰기 물음 · BOM 보정 · 알림 셋:
+  · 검사 남기기 — 쓰기 도구가 쓴 경로가 검사 파일 꼴이면
+  · 봉투 꼬리 — 하위 에이전트 도구 `task` 의 프롬프트(`prompt`)가 봉투 종류 파일을 안 가리키면. 종류 파일은 Copilot 의 스킬 홈
+    (`COPILOT_HOME` · `~/.copilot` 의 `skills/`)에서 찾는다. `task` 에는 `model` · `isolation` 인자가 없다(하위 에이전트의 모델은
+    에이전트 정의와 `/subagents` 가 정하고, 워크트리는 세션 단위다)
+  · 리뷰 지적 — `task` 의 `agent_type` 이 내장 리뷰 에이전트(`code-review`)면. 그 띄우기에는 봉투 꼬리를 안 붙인다 — 일을 맡긴
+    봉투가 아니라 리뷰를 받은 자리다
+  `task` 의 인자 꼴(`agent_type` · `prompt` · `name` · `description` · `mode`)은 Copilot 세션 기록에 남은 실제 호출에서 떴다.
+  인자가 그 꼴이 아니면(표가 아님 · 두 칸이 글이 아님) 아무 알림도 안 낸다.
+그림 문 · 컨텍스트 알림 · 멈춤 메모는 Copilot 에 그 사고나 그 입력(`transcript_path`)이 없다.
 
 **모델에게 닿는 자리.** preToolUse 는 막는 출력(`permissionDecision` · `permissionDecisionReason`)의 까닭만 모델에 닿고 결정 없는
-덧말은 버려진다. postToolUse 는 맨 위 `additionalContext` 가 닿는다.
+덧말은 버려진다. postToolUse 는 맨 위 `additionalContext` 가 도구 결과 뒤에 붙어 닿는다 — 알림 셋은 다 이 길이다. postToolUse 는
+도구가 잘 끝난 뒤에만 돈다.
 
 **`ask` 는 그대로 넘긴다.** 셸 실수 문과 게이트 물음은 사람에게 묻는 훅이라, 대화형 Copilot 에서는 사람에게 묻는다. Copilot 의
 autopilot 모드(설치기가 심는다)와 `-p` 에서는 Copilot 이 `ask` 를 막기로 바꾸고 까닭은 그대로 모델에 닿는다. 묻기와 막기가
@@ -46,9 +53,7 @@ autopilot 모드(설치기가 심는다)와 `-p` 에서는 Copilot 이 `ask` 를
 ⚠ 명령 글자는 셸을 안 지나 `exec` · `args` 로 간다 — 인자에 빈칸 · `cmd.exe` 가 가르는 글자가 들면 Copilot 이 따옴표를 치는데
   `cmd.exe` 는 그 따옴표 꼴을 모른다. 그래서 그런 폴더는 8.3 짧은 이름으로 바꾸고, 그것도 안 되면 안 심고 까닭을 낸다.
 ⚠ 해석기는 `install` 을 돌린 해석기(`sys.executable`)다 — 설치기가 다시 돌 때마다 그 자리로 갈린다.
-⚠ 못 읽는 파일(JSON 이 아님 · 맨 위가 표가 아님 · `hooks` 나 이벤트 칸의 꼴이 다름)은 안 건드리고 까닭을 낸다. 고쳐 쓰기 전에
-   원본을 곁에 떠 둔다 — 떠 두고 옆 파일에 써서 바꿔 달고 옛 원본을 걷는 손은 Codex 병합기의 `replace_with_backup` 이다(곁에
-   같이 실린다).
+⚠ 못 읽는 파일(JSON 이 아님 · 맨 위가 표가 아님 · `hooks` 나 이벤트 칸의 꼴이 다름)은 안 건드리고 까닭을 낸다.
 
 출력 계약(`install` · `remove`) — 한 줄에 하나:
   CHANGED=0|1 · BACKUP=<경로>(고쳐 쓴 판에만) · ERROR=<까닭>(아무것도 안 썼다 · 종료 1)
@@ -58,8 +63,6 @@ import json
 import os
 import pathlib
 import re
-import shutil
-import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -73,19 +76,23 @@ PATCH_TOOL = 'apply_patch'          # 인자가 패치 글 하나
 PATH_WRITE_TOOLS = ('create', 'edit')
 PATH_KEY = 'path'
 COMMAND_KEY = 'command'
+TASK_TOOL = 'task'                  # 하위 에이전트 — 인자 `agent_type` · `prompt`
+TASK_AGENT_KEY = 'agent_type'
+TASK_PROMPT_KEY = 'prompt'
+REVIEW_AGENT = 'code-review'        # 내장 리뷰 에이전트
 PRE_TOOLS = (SHELL_TOOL,)
-POST_TOOLS = (PATCH_TOOL,) + PATH_WRITE_TOOLS + (EDITOR_TOOL,)
+POST_TOOLS = (PATCH_TOOL,) + PATH_WRITE_TOOLS + (EDITOR_TOOL, TASK_TOOL)
 
 # 몸통 — 이 파일 곁에 같이 실린다
 SHELL_SLIP_BODY = 'shell-slip.py'
 BOM_BODY = 'codex-safety-hooks.py'
+NOTES_BODY = 'note-hooks.py'         # 알림 셋 · Git bash 찾기
 AGY_ADAPTER = 'agy-hooks.py'         # `short_path` 의 진본
-MERGER_FILE = 'codex-hook-install.py'   # 원본을 떠 두고 고쳐 쓰는 손(`replace_with_backup` · `write_atomic`)의 진본
+MERGER_FILE = 'codex-hook-install.py'   # 원본을 떠 두고 고쳐 쓰며 `BACKUP=` 줄을 내는 손(`write_reporting`)의 진본 — 곁에 같이 실린다
 SHELL_DIALECT_TOOL = 'PowerShell'    # 셸 실수 문의 도구 이름 — 그 문법으로 가른다
 
 GATE_SCRIPT = ('.claude', 'hooks', 'gate-bypass-ask.sh')
 GATE_NEEDLE = 'git'                  # 껍데기의 두 글롭이 다 요구하는 글자(머리말 ⚠)
-GATE_TIMEOUT = 5                     # 초 — 껍데기는 셸 내장만 쓴다
 TRUST_KEY = 'trustedFolders'
 TRUST_FILES = ('config.json', 'settings.json')
 ALLOW_ALL_ENV = 'COPILOT_ALLOW_ALL'
@@ -94,7 +101,7 @@ DECISION_RANK = {'ask': 1, 'deny': 2}   # 함께 서면 큰 쪽 — 하나라도
 HOOK_TIMEOUT = 10                    # 초 — Copilot 은 넘기면 지나간다
 HOOKS_KEY = 'hooks'
 EVENTS = {'preToolUse': ('pre-tool', PRE_TOOLS),
-          'postToolUse': ('post-tool', POST_TOOLS)}   # 이벤트 → (갈래, matcher 도구 — None 은 matcher 없음)
+          'postToolUse': ('post-tool', POST_TOOLS)}   # 이벤트 → (갈래, matcher 도구)
 CMD_UNSAFE = set(' \t&|<>^%"()')     # 따옴표 없이 cmd.exe 를 건너는 낱말에 못 드는 글자
 BACKUP_SUFFIX = '.before-paisetup-'
 DEFAULT_INDENT = 2
@@ -129,32 +136,36 @@ def session_cwd(data):
 
 
 def decision_of(text):
-    """훅 출력 → (결정, 까닭). Claude 꼴(`hookSpecificOutput`)과 Copilot 꼴(맨 위)을 다 읽는다. 묻기 · 막기가 아니면 (None, '')."""
+    """게이트 껍데기의 출력(Claude 꼴 `hookSpecificOutput`) → (결정, 까닭). 묻기 · 막기가 아니면 (None, '')."""
     try:
         o = json.loads(text) if text.strip() else {}
     except ValueError:
         return None, ''
     if not isinstance(o, dict):
         return None, ''
-    inner = o.get('hookSpecificOutput') if isinstance(o.get('hookSpecificOutput'), dict) else o
+    inner = o.get('hookSpecificOutput')
+    if not isinstance(inner, dict):
+        return None, ''
     decision = inner.get('permissionDecision')
     if decision not in DECISION_RANK:
         return None, ''
     return decision, str(inner.get('permissionDecisionReason') or '')
 
 
-def guarded(label, fn, *args):
-    """판정 하나를 감싼다 — 지면 stderr 한 줄을 남기고 (None, '') 다(머리말 「재다 져도 막지 않는다」)."""
+def guarded(label, fn, *args, failed=(None, '')):
+    """판정 하나를 감싼다 — 지면 stderr 한 줄을 남기고 `failed` 다(머리말 「재다 져도 막지 않는다」)."""
     try:
         return fn(*args)
     except BaseException as e:  # noqa: BLE001 — 몸통의 종료(`SystemExit`)까지 받는다
         sys.stderr.write('Copilot 훅 %s — 재다 졌다(%s)\n' % (label, type(e).__name__))
-        return None, ''
+        return failed
 
 
 # ── 판정 ─────────────────────────────────────────────────────────────────────────
 def shell_slip(command):
-    return load('shell_slip', SHELL_SLIP_BODY).judge(command, SHELL_DIALECT_TOOL)
+    """셸 실수 문 — 레인 러너가 띄운 세션(레인 표지 환경값)이면 레인의 판(설치기는 읽기만 하는 판 밖에서 막기)으로 가른다."""
+    slip = load('shell_slip', SHELL_SLIP_BODY)
+    return slip.judge(command, SHELL_DIALECT_TOOL, lane=slip.is_lane({}, os.environ))
 
 
 def project_gate(cwd):
@@ -203,21 +214,6 @@ def trusted(root):
     return False
 
 
-def git_bash():
-    """껍데기를 돌릴 Git 의 bash — PATH 의 git 곁, 없으면 기본 설치 자리. 못 찾으면 None.
-    PATH 의 맨 `bash` 는 쓰지 않는다 — PowerShell 에서 띄운 Copilot 의 PATH 에서는 WSL 런처가 잡힌다."""
-    if os.name != 'nt':
-        return shutil.which('sh')
-    git = shutil.which('git')
-    if git:
-        for d in pathlib.Path(git).resolve().parents:
-            bash = d / 'bin' / 'bash.exe'
-            if bash.is_file():
-                return str(bash)
-    bash = pathlib.Path(os.environ.get('ProgramFiles', r'C:\Program Files')) / 'Git' / 'bin' / 'bash.exe'
-    return str(bash) if bash.is_file() else None
-
-
 def gate_bypass(command, cwd):
     """세션 저장소의 게이트 물음 껍데기 — 그 답을 (결정, 까닭)으로. 껍데기 · 신뢰 · bash 가 없으면 (None, '')."""
     # 입력에 세션 자리를 안 싣는다 — 껍데기는 입력 글 전체에서 글자를 찾아, 자리 이름의 `git` 이 git 아닌 명령을 묻게 한다
@@ -228,14 +224,36 @@ def gate_bypass(command, cwd):
     found = project_gate(cwd)
     if not found or not trusted(found[0]):
         return None, ''
-    bash = git_bash()
-    if not bash:
-        return None, ''
     root, script = found
-    p = subprocess.run([bash, str(script)], input=payload, capture_output=True, text=True, encoding='utf-8',
-                       cwd=str(root), env=dict(os.environ, CLAUDE_PROJECT_DIR=str(root)), timeout=GATE_TIMEOUT,
-                       check=False)
-    return decision_of(p.stdout)
+    stdout = load('note_hooks', NOTES_BODY).run_shell_hook(script, payload, {'CLAUDE_PROJECT_DIR': str(root)}, str(root))
+    return (None, '') if stdout is None else decision_of(stdout)
+
+
+def written_paths(name, args):
+    """쓰기 도구가 쓴 경로들 — `apply_patch` 는 패치 글의 머리 줄(지운 파일은 빼고), 나머지는 `path`. 쓰기가 아니면 []."""
+    if name == PATCH_TOOL and isinstance(args, str):
+        return list(load('codex_safety_hooks', BOM_BODY).patch_paths(args))
+    if isinstance(args, dict) and (name in PATH_WRITE_TOOLS
+                                   or (name == EDITOR_TOOL and args.get(COMMAND_KEY) in EDITOR_WRITES)):
+        return [p for p in (args.get(PATH_KEY),) if isinstance(p, str) and p]
+    return []
+
+
+def add_boms(paths, cwd):
+    bom = load('codex_safety_hooks', BOM_BODY)
+    for p in paths:
+        bom.add_bom(p, cwd)
+
+
+def task_note(args):
+    """`task` 띄우기에 붙일 알림 — 리뷰 에이전트면 리뷰 지적, 아니면 봉투 꼬리. 인자가 아는 꼴이 아니면 ''."""
+    if not isinstance(args, dict):
+        return ''
+    agent, prompt = args.get(TASK_AGENT_KEY), args.get(TASK_PROMPT_KEY)
+    if not isinstance(agent, str) or not isinstance(prompt, str):
+        return ''
+    notes = load('note_hooks', NOTES_BODY)
+    return notes.review_fix() if agent == REVIEW_AGENT else notes.envelope_tail(prompt, copilot_home())
 
 
 # ── 훅 셋 ────────────────────────────────────────────────────────────────────────
@@ -261,21 +279,18 @@ def pre_tool(data):
 
 
 def post_tool(data):
-    """postToolUse — 고친 PowerShell 파일에 BOM. 아무것도 안 낸다."""
+    """postToolUse — 쓰기는 고친 PowerShell 파일에 BOM 과 검사 남기기 알림, `task` 는 봉투 꼬리나 리뷰 지적 알림. 알림이 있으면
+    맨 위 `additionalContext` 한 덩이."""
     name, args = tool_call(data)
-    cwd = session_cwd(data)
-    bom = load('codex_safety_hooks', BOM_BODY)
-    if name == PATCH_TOOL and isinstance(args, str):
-        paths = list(bom.patch_paths(args))
-    elif isinstance(args, dict) and (name in PATH_WRITE_TOOLS
-                                     or (name == EDITOR_TOOL and args.get(COMMAND_KEY) in EDITOR_WRITES)):
-        paths = [args.get(PATH_KEY)]
+    if name == TASK_TOOL:
+        text = guarded('task-note', task_note, args, failed='')
     else:
-        paths = []
-    for p in paths:
-        if isinstance(p, str) and p:
-            bom.add_bom(p, cwd)
-    return ''
+        cwd = session_cwd(data)
+        paths = guarded('written-paths', written_paths, name, args, failed=[])
+        guarded('utf8-bom', add_boms, paths, cwd, failed=None)
+        text = (guarded('keep-check-note', lambda: load('note_hooks', NOTES_BODY).keep_check(paths, cwd), failed='')
+                if paths else '')
+    return json.dumps({'additionalContext': text}, ensure_ascii=False) if text else ''
 
 
 HOOKS = {'pre-tool': pre_tool, 'post-tool': post_tool}   # 갈래 → 손
@@ -314,13 +329,10 @@ def wanted(cmd, py, script):
     """이벤트 → 우리 항목. 해석기 · 이 파일이 있을 때만 띄우고, 0 이 아닌 끝은 0 으로 바꾼다(머리말 「재다 져도 막지 않는다」)."""
     out = {}
     for event, (mode, tools) in EVENTS.items():
-        entry = {'type': 'command', 'exec': cmd,
-                 'args': ['/d', '/c', 'if', 'exist', script, 'if', 'exist', py, py, '-X', 'utf8', script, mode,
-                          '||', 'exit', '0'],
-                 'timeoutSec': HOOK_TIMEOUT}
-        if tools:
-            entry['matcher'] = '|'.join(tools)
-        out[event] = entry
+        out[event] = {'type': 'command', 'exec': cmd,
+                      'args': ['/d', '/c', 'if', 'exist', script, 'if', 'exist', py, py, '-X', 'utf8', script, mode,
+                               '||', 'exit', '0'],
+                      'timeoutSec': HOOK_TIMEOUT, 'matcher': '|'.join(tools)}
     return out
 
 
@@ -413,15 +425,11 @@ def dump(table, fmt):
 
 
 def save(config, table, fmt, changed):
-    """바뀌었으면 원본을 곁에 떠 두고 옆 파일에 써서 바꿔 단다 — 출력 계약의 CHANGED · BACKUP 줄을 낸다."""
+    """바뀌었으면 쓴다 — 출력 계약의 CHANGED · BACKUP 줄을 낸다."""
     if not changed:
         print('CHANGED=0')
         return 0
-    merger = load('codex_hook_install', MERGER_FILE)
-    if config.exists():
-        print('BACKUP=' + str(merger.replace_with_backup(config, dump(table, fmt), BACKUP_SUFFIX)))
-    else:
-        merger.write_atomic(config, dump(table, fmt))
+    load('codex_hook_install', MERGER_FILE).write_reporting(config, dump(table, fmt), BACKUP_SUFFIX)
     print('CHANGED=1')
     return 0
 
@@ -451,6 +459,12 @@ def remove(config):
     return save(config, left, fmt, changed)
 
 
+def hook_output(mode):
+    """표준 입력의 훅 입력을 그 갈래의 손에 건넨다 — 입력이 표가 아니면 ''."""
+    data = json.loads(sys.stdin.read() or '{}')
+    return HOOKS[mode](data) if isinstance(data, dict) else ''
+
+
 def main():
     argv = sys.argv[1:]
     mode = argv[0] if argv else ''
@@ -464,15 +478,10 @@ def main():
             print('ERROR=%s: %s' % (type(e).__name__, e))
             return 1
     # 훅 갈래 — 무엇이 져도 0 이고, 표준 출력에는 한 덩이 JSON 이거나 아무것도 없다(머리말 「재다 져도 막지 않는다」)
-    try:
-        if mode not in HOOKS:
-            sys.stderr.write('Copilot 훅 — 모르는 갈래(%s) · 아무것도 안 한다\n' % mode)
-            return 0
-        data = json.loads(sys.stdin.read() or '{}')
-        out = HOOKS[mode](data) if isinstance(data, dict) else ''
-    except BaseException as e:  # noqa: BLE001 — 몸통을 한 프로세스에 불러 그쪽의 종료까지 받는다
-        sys.stderr.write('Copilot 훅 %s — 재다 졌다(%s)\n' % (mode, type(e).__name__))
-        out = ''
+    if mode not in HOOKS:
+        sys.stderr.write('Copilot 훅 — 모르는 갈래(%s) · 아무것도 안 한다\n' % mode)
+        return 0
+    out = guarded(mode, hook_output, mode, failed='')
     if out:
         sys.stdout.write(out)
     return 0

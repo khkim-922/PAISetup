@@ -518,6 +518,14 @@ def replace_with_backup(config, text, suffix=BACKUP_SUFFIX):
     return bak
 
 
+def write_reporting(config, text, suffix=BACKUP_SUFFIX):
+    """설정을 쓰고 출력 계약의 `BACKUP=` 줄을 낸다 — 있던 설정이면 원본을 떠 두고(`replace_with_backup`), 없으면 그냥 짓는다."""
+    if config.exists():
+        print('BACKUP=' + str(replace_with_backup(config, text, suffix)))
+    else:
+        write_atomic(config, text)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--config', required=True)
@@ -537,10 +545,8 @@ def main():
             with open(pathlib.Path(args.example), encoding='utf-8', newline='') as f:
                 wanted_text = f.read()
             new, changed, skipped = merge(current, wanted_text)
-        if changed and config.exists():
-            print('BACKUP=' + str(replace_with_backup(config, new)))
-        elif changed:
-            write_atomic(config, new)
+        if changed:
+            write_reporting(config, new)
         if skipped:
             print('SKIP=' + ','.join(skipped))
         print('CHANGED=' + ('1' if changed else '0'))

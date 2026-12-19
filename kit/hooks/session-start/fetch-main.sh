@@ -22,7 +22,7 @@ sync_main() {  # sync_main <저장소> — 0=맞췄거나 맞출 것이 없다 �
   _sr="$(git -C "$1" config --get branch.main.remote 2>/dev/null)" || true
   [ -n "$_sr" ] || return 0
   # ⚠ `-q` 를 안 준다 — 주면 거절 줄(`! [rejected] … (non-fast-forward)`)까지 숨어 사유 없이 진다. 대신 출력을
-  #   붙잡아 두고 질 때만 낸다 — 성공 출력이 로그에 남으면 다음 세션이 그것을 실패로 읽는다.
+  #   붙잡아 두고 질 때 마지막 시도의 것만 낸다 — 사유의 원문에 갱신 표나 얕은 판에서 다시 해 넘은 첫 거절이 섞이지 않게.
   _so="$(_fetch_main "$1" "$_sr")" && return 0
   if [ "$(git -C "$1" rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then
     _since="$(git -C "$1" log -1 --format=%ct main 2>/dev/null)"
@@ -40,7 +40,8 @@ sync_main() {  # sync_main <저장소> — 0=맞췄거나 맞출 것이 없다 �
 #   위라서 로컬 main 이 머신이 뜬 순간의 사진으로 남는다.
 #   기다리지 않는다 — 세션 시작 시간을 안 늘린다. 그래서 이번 대화의 첫 판정에는 늦을 수 있다(원격을 판정하기 전에 fetch
 #   하는 것은 규범 몫이다). 붙은 저장소를 다 돈다 — 리모트는 설정 저장소 훅 하나가 대표로 돌아 형제는 제 훅이 안 선다.
-#   진 사유는 `.git/claude-main-sync.log` 에 남고, 다음 세션이 한 줄로 말한다.
+#   진 사유는 `.git/claude-main-sync.log` 에, 끝 값은 `.git/claude-main-sync.exit` 에 남고, 다음 세션이 끝 값이 0 이 아닐 때
+#   한 줄로 말한다(`bg_fail_report`).
 # ⚠ main 위면 표식(`pull_due`)을 찍기 전에 물러난다 — 찍으면 같은 저장소의 당김이 「방금 해 봤다」로 막힌다.
 sync_main_bg() {  # sync_main_bg <저장소>
   [ "$(git -C "$1" symbolic-ref --short -q HEAD 2>/dev/null)" != main ] || return 0
@@ -48,8 +49,7 @@ sync_main_bg() {  # sync_main_bg <저장소>
   _lg="$_gd/claude-main-sync.log"
   bg_fail_report "$1" "$_lg" "$_gd/claude-main-sync.last-fail" "지난 세션에 로컬 main 을 원격에 못 맞췄다"
   pull_due "$1" "$_gd" || return 0
-  : > "$_lg" 2>/dev/null || true
-  ( sync_main "$1" >"$_lg" 2>&1 </dev/null & )
+  bg_launch "$_lg" sync_main "$1"
 }
 
 # 당김이 어디서 멈출지 저장소에 묻는다 — 저장소가 둔 손(`.claude/hooks/pull-target.sh`)이 있을 때. 늘 0.
@@ -63,9 +63,9 @@ sync_main_bg() {  # sync_main_bg <저장소>
 #   손과의 약속 — `sh pull-target.sh <원격>/main` · 자리는 저장소 뿌리 · stdin 은 비었다. 0 으로 끝나며 온전한 커밋 sha 한 줄을
 #   내면 「거기까지」, 빈 출력이나 0 이 아닌 끝은 「의견 없음」이다. 받는 것은 그 sha 가 이 저장소의 커밋이고 `<원격>/main` 의
 #   조상(같아도 된다)일 때뿐이다 — 의견이 없거나 답을 못 받으면 원격 끝을 병합한다. 손이 지거나 틀려도 당김은 그대로 선다.
-#   손의 stderr 는 당김 로그로 흐른다 — 말이 있으면 다음 세션이 실패로 말한다.
-# ⚠ 판정은 당김 로그에 안 쓴다 — 그 로그는 「비면 성공」이라(`bg_fail_report`) 판정 한 줄이 들면 성공한 당김이 실패로 읽힌다.
-#   답을 재는 git 의 stderr 도 같은 까닭으로 버린다.
+#   손의 stderr 는 당김 로그로 흐른다 — 당김이 지면 사유의 원문에 함께 남는다.
+# ⚠ 판정은 당김 로그에 안 쓴다 — 그 로그는 진 당김의 사유 원문이라, 판정 한 줄이 끼면 사유 줄이 없는 판에서 `git_why` 가
+#   그 줄을 사유로 집는다. 답을 재는 git 의 stderr 도 버린다 — 그 `fatal:` 줄을 `git_why` 가 진 병합의 사유보다 먼저 집는다.
 # ⚠ 꼴(16진 40 · 64자)부터 본다 — 답은 git 의 인자로 들어가, 이름(`HEAD` · 갈래)이나 `-` 로 시작하는 답이 거기 닿으면 엉뚱한
 #   자리나 옵션으로 읽힌다. 끝의 CR 하나는 걷는다 — 윈도우에서 난 도구는 줄을 CRLF 로 끝내고 `$(…)` 는 LF 만 걷는다.
 _pull_target() {  # _pull_target <저장소> <원격> <.git 자리>
@@ -130,9 +130,8 @@ gate_fresh_clone() {  # gate_fresh_clone <저장소>
 #   자르면 되던 당김까지 실패로 찍혀, 진단을 세우려다 없던 고장을 만든다 — 가르는 것은 사유다.
 #   기다리지도 않는다 — 배경으로 띄우고 결과는 다음 세션이 본다. 세션 시작에 당김이 둘 서는데 확장은 초기화를 60초만
 #   기다린다. 당긴 것이 이 세션에 안 보이는 값을 치른다 — 규범 · 선언이 바뀐 커밋은 다음 세션부터 선다. 진 사유는
-#   `.git/claude-pull.log` 에 남고 다음 세션이 그것을 말한다 — 성공은 빈 파일이라 조용하다.
-# ⚠ stdout · stderr · stdin 을 다 뗀다 — 하나라도 훅의 파이프를 물고 있으면 Claude Code 가 그 자식이 끝날 때까지 훅을
-#   기다려 배경으로 뺀 뜻이 없어진다.
+#   `.git/claude-pull.log` 에, 끝 값은 `.git/claude-pull.exit` 에 남고 다음 세션이 끝 값이 0 이 아닐 때만 말한다
+#   (`bg_launch` · `bg_fail_report`) — 이긴 당김이 stderr 에 남긴 말(자격 도우미의 오류 · 경고)은 조용하다.
 # git 폴더와 지금 갈래는 한 번에 묻는다 — `rev-parse --absolute-git-dir --abbrev-ref=loose HEAD` 의 두 줄이다. `loose` 는
 #   `symbolic-ref --short` 와 같은 줄임 규칙(앞선 규칙의 이름만 피한다 — `core.warnAmbiguousRefs` 를 안 탄다)이다.
 #   갈래 줄이 `HEAD` 이거나 비면 `symbolic-ref` 에 다시 묻는다 — rev-parse 는 떨어진 HEAD 와 아직 커밋이 없는 갈래를 둘 다
@@ -159,17 +158,21 @@ pull_ff() {  # pull_ff <저장소> — main 체크아웃일 때만, 빨리감기
     rejected\ *) echo "$(basename "$1"): ⚠ 지난 당김이 저장소 손(.claude/hooks/pull-target.sh)의 답을 물리치고 원격 끝까지 갔다 — ${_ptl#* · } · 판정 $_gd/claude-pull-target.last" ;;
   esac
   pull_due "$1" "$_gd" || return 0
-  : > "$_lg" 2>/dev/null || true
   # ⚠ `pull` 이 아니라 `fetch` + `merge` 다. `pull` 은 제 fetch 뒤 `FETCH_HEAD` 를 읽어 무엇을 병합할지 정하는데, 그 파일은
   #   저장소당 한 장이라 다른 git 이 같은 순간에 끼어들면 갈래가 두 줄 적히고 pull 이 그것을 병합 대상 둘로 읽어
   #   `fatal: Cannot fast-forward to multiple branches.` 로 진다. `merge` 에 이름 있는 자리(추적 갈래)를 주면 남이 그
   #   파일에 무엇을 쓰든 무관해진다.
   # 원격 이름을 안 박는다 — 추적 설정에서 읽는다. 못 읽으면 당길 자리가 없다는 뜻이라 조용히 물러난다.
-  # fetch · 멈출 자리 고르기 · merge 를 `&&` 로 한 덩이에 둔다 — 어느 쪽이 져도 로그에 남아야 「로그가 비면 성공」이 선다.
-  #   고르기는 fetch 뒤라야 한다 — 손과 몸통이 이번에 받은 `<원격>/main` 을 같이 본다.
   _rm="$(git -C "$1" config --get branch.main.remote 2>/dev/null)" || true
   [ -n "$_rm" ] || return 0
-  ( { git -C "$1" fetch -q "$_rm" main &&
-      _to="$(_pull_target "$1" "$_rm" "$_gd")" &&
-      git -C "$1" merge --ff-only -q "$_to"; } >"$_lg" 2>&1 </dev/null & )
+  bg_launch "$_lg" _pull_fetch_merge "$1" "$_rm" "$_gd"
+}
+
+# 배경 당김의 몸 — fetch · 멈출 자리 고르기 · merge. 끝 값이 곧 당김의 승패다(0=당겼다 · 아니면 진 걸음의 끝 값).
+#   셋을 `&&` 로 잇는다 — 어느 걸음이 져도 끝 값이 0 이 아니어야 다음 세션이 「졌다」로 읽는다.
+#   고르기는 fetch 뒤라야 한다 — 손과 몸통이 이번에 받은 `<원격>/main` 을 같이 본다.
+_pull_fetch_merge() {  # _pull_fetch_merge <저장소> <원격> <.git 자리>
+  git -C "$1" fetch -q "$2" main &&
+    _to="$(_pull_target "$1" "$2" "$3")" &&
+    git -C "$1" merge --ff-only -q "$_to"
 }

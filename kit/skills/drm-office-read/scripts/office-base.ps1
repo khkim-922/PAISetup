@@ -1,9 +1,11 @@
 ﻿<#
-    drm-office-read 의 바탕 — 확장자 표 · 파일 머리 읽기 · 문서함 문 · 번호 고름 · 글 밖 셈 · 숨긴 시트를 든다.
+    drm-office-read 의 바탕 — 확장자 표 · 파일 머리 읽기 · 문서함 문 · 번호 고름 · 글 밖 셈을 든다. 엑셀 시트의 보이기 상태 읽기는
+    엑셀 시트의 바탕(excel-extent.ps1)이 들고 여기서 싣는다.
     앱 띄우기 · Job · 멈춤 지킴 · 클립보드 한 판은 씨앗의 빌린 사본(office-launch.ps1 · office-job.ps1 · office-stall.ps1 ·
     office-clipboard.ps1)을 여기서 싣고, 열기 · 끝내기 · 끝 정리는 세션 조각(office-session.ps1)이 싣는다.
     실으면 곁의 값 파일 handler.json 에서 확장자 표를, answer.json 에서 답의 꼴을 읽고(못 읽거나 비면 던진다) Job · 창 C# 형을 한 번
-    짓는 것 말고는 아무것도 안 돈다 — 클립보드의 C# 형은 처음 부를 때 짓는다.
+    짓는 것 말고는 아무것도 안 돈다 — 클립보드의 C# 형은 처음 부를 때 짓는다. 값 자리의 $XL_SHEET_VISIBLE 을 부를 때 읽는
+    Test-ExcelSheetHidden 은 excel-extent.ps1 든 것이므로, office-values.ps1 을 먼저 실어야 한다(입구 둘이 그렇다).
     싣개 office-read.ps1 이 값 자리 다음에 싣고, 그림 뜨는 입구 둘(capture_pages.ps1 · capture_slides.ps1)과 입히는 손의 -Open(change_doc.ps1)도 싣는다.
 #>
 
@@ -149,7 +151,11 @@ function Test-EcmAgentFile {
     return $full.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)
 }
 
-# ── 읽는 조각들이 함께 쓰는 셈 — 글 밖 세기(read-word.ps1 · strip.ps1 의 Measure-*Visual 이 쓰는 Add-Count) · 빈 글 · 숨은 시트 가림 ──
+# 엑셀 시트의 보이기 상태 읽기(Get-ExcelSheetVisible · Test-ExcelSheetHidden)는 엑셀 시트의 바탕(excel-extent.ps1)이 든다 —
+# 입히는 손도 제가 문서를 여는 판이 아니면 바탕을 안 싣므로, 시트 상태를 읽는 자리가 그 조각에 선다. 여기선 싣기만 한다
+. (Join-Path $PSScriptRoot 'excel-extent.ps1')
+
+# ── 읽는 조각들이 함께 쓰는 셈 — 글 밖 세기(read-word.ps1 · strip.ps1 의 Measure-*Visual 이 쓰는 Add-Count) · 빈 글 ──
 # 「글로 담기지 않는 것이 몇 개 있나」를 문서 자신에게 묻는다 — 0 이면 그림이 필요 없다(글자 수로 못 가르는 까닭은 references/DESIGN.md).
 # 판의 차이로 없는 속성은 던지지 않고 빈 값으로 와 0 이다. 묻다 진 항목은 0 과 다른 값($VISUAL_UNCOUNTED — 이 파일 머리)으로 남는다.
 # 열쇠는 영어(머리말의 계약)다
@@ -166,22 +172,4 @@ function Test-TextEmpty {
     <# 받은 글에 글자 · 숫자가 하나도 없나(쪽 나눔 · 문단 끝만이면 참) — 스캔본일 수 있다는 표지다. 가르는 일은 사람에게 묻는다. 셈 #>
     param([string]$Text)
     return ($Text -notmatch '[\p{L}\p{N}]')
-}
-
-function Get-ExcelSheetVisible {
-    <# 시트의 보이기 값(-1 보임 · 0 숨김 · 2 아주 숨김) — 못 읽으면 $null(속성 받기가 지면 던지지 않고 빈 값이 온다 — [int] 로 바꾸면 0
-       「숨김」이 된다). 조회(시트) #>
-    param($Sheet)
-    try { $visible = $Sheet.Visible } catch { return $null }
-    if ($null -eq $visible) { return $null }
-    return [int]$visible
-}
-
-function Test-ExcelSheetHidden {
-    <# 시트의 보이기 값이 「보임」이 아닌가 — 숨김 · 아주 숨김이면 참, 보이면 거짓, 못 읽으면 $null. 못 읽은 판을 어떻게 이를지는 부르는
-       쪽이 가른다. 조회(시트) #>
-    param($Sheet)
-    $visible = Get-ExcelSheetVisible $Sheet
-    if ($null -eq $visible) { return $null }
-    return ($visible -ne $XL_SHEET_VISIBLE)
 }

@@ -945,8 +945,32 @@ personal_git_identity() {
   #   `eol=crlf` 가 든다.
   git config --global core.autocrlf input
   git config --global core.longpaths true     # 260자 벽 — 깊은 나무에서 clone 이 진다
-  git config --global credential.helper manager
+  personal_credential_helper
   git config --global pull.rebase false
+}
+
+# personal_credential_helper — 자격 도우미(credential.helper)는 아래 층에 맡기고, 어느 층에도 없을 때만 전역에 `manager` 를 심는다 · 늘 0
+#   Git for Windows 의 기본 설치가 시스템 설정에 `manager`(GCM)를 둔다 — GitHub 밖의 사내 git 주소는 그것으로 선다.
+#   GitHub 주소는 gh 가 든다(`gh auth setup-git` 이 전역에 `credential.https://github.com.helper` 를 빈 값 · gh 차례로 둔다).
+# ⚠ 전역 `manager` 가 gh 의 칸보다 뒤에 적히면 GitHub 에서 도우미가 둘이 된다 — 빈 값은 그 앞에 읽힌 도우미만 지운다. 그러면
+#   GCM 의 store 가 이긴 fetch 마다 stderr 에 오류를 찍는다. 그래서 시스템이 이미 `manager` 를 주면 전역의 `manager` 한 줄은
+#   걷는다 — 그 값이 정확히 `manager` 하나일 때만이다. 사람이 고른 다른 값 · 여러 값은 둔다.
+personal_credential_helper() {
+  _chs=''; _chg=''; _chn=0
+  while IFS=$'\t' read -r _chk _chv; do
+    case "$_chk" in
+      system) _chs="${_chs}[${_chv}]" ;;
+      global) _chg="$_chv"; _chn=$((_chn + 1)) ;;
+    esac
+  done <<EOF
+$(git config --show-scope --get-all credential.helper 2>/dev/null)
+EOF
+  if [ "$_chn" -eq 1 ] && [ "$_chg" = manager ]; then
+    case "$_chs" in *'[manager]'*) git config --global --unset credential.helper '^manager$' ;; esac
+  elif [ "$_chn" -eq 0 ] && [ -z "$_chs" ]; then
+    git config --global credential.helper manager
+  fi
+  return 0
 }
 
 # personal_clone_siblings <auto|install> — `--install` 만 — 없는 형제 저장소를 받는다(`$1`). 읽는 값 `_repos` `_plain` `_url` `_root` · 내는 값 `CLONED_NOW`
