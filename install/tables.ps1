@@ -66,8 +66,10 @@ $PersonalTools = @(
 #     자리(`Dir`)에 푼다 — zip 안에서 판마다 이름이 바뀌는 폴더가 `Root`(`{ver}` 틀)다 — 머리 폴더 없이 파일을 바로 담은 zip 은 `Root` 를 안 적는다(`Install-VendorZip`). `Unzip.Write` 는 새 사본 안에
 #     심을 파일(판 폴더 기준 경로 → 글)이다 — 벤더의 설치본이 심고 zip 은 안 싣는 설정을 같은 꼴로 세운다. `Exe` 면 받은 것이 실행 파일
 #     하나라 고정 자리(`Dir`)에 행의 `Cmd` 이름으로 둔다(`Install-VendorExe`).
-#   승격 — 기계 범위 행(`Scope='machine'`)의 벤더 길은 깔 때 승격 문(`Get-ElevationGo`)의 답으로 갈린다. `NoElevation` 을 든 길(사용자
-#     범위 zip)은 `denied`(관리자 승인을 얻을 수 없는 PC)일 때만, 나머지 길(기계 범위 설치본)은 `denied` 가 아닐 때만 탄다. 승인할 사람이
+#   승격 — 범위는 행의 `Scope` 이고, 길이 `Scope` 를 들면 그 길만 그 범위다(사용자 범위 zip 과 기계 범위 winget 이 한 행에 선 꼴 —
+#     `Test-MachineWay`). 깔린 것을 winget 으로 올릴 때는 깔린 자리가 가른다(`Test-UpgradeDoor`). 기계 범위 행(`Scope='machine'`)의
+#     벤더 길은 깔 때 승격 문(`Get-ElevationGo`)의 답으로 갈린다. `NoElevation` 을 든 길(사용자 범위 zip)은 `denied`(관리자 승인을
+#     얻을 수 없는 PC)일 때만, 나머지 길(기계 범위 설치본)은 `denied` 가 아닐 때만 탄다. 승인할 사람이
 #     없어 미룬 판(`later`)은 기계 범위 길을 골라 문에서 미룬다 — 다음 판에 MSI 로 서고, 거기서 zip 으로 깔면 승인이 서는 PC 의 사본이
 #     사용자 범위로 갈린다. zip 으로 깔린 사본은 사용자 범위라 올리기는 다른 벤더 길과 같다. 받은 설치본 · MSI 는 행이 기계 범위일 때만
 #     승격으로 돌린다(`Invoke-VendorWay`) — 승인 창은 winget 이 그 꾸러미에 띄우는 것과 같다.
@@ -278,14 +280,15 @@ $Clis = @(
   #   대신 못 한다. 공식 문서 스킬이 서는 제품마다 깐다.
   #   벤더 길 — GitHub 릴리스의 mingw64 zip 을 고정 자리에 푼다. 그 zip 은 gcc 런타임을 같이 실어 따로 깔 짝이 없고, 판마다 이름이 바뀌는
   #   폴더(`qpdf-<판>-mingw64`)를 `Dir` 하나로 옮겨 PATH 는 `PathDir` 한 줄이다. winget 설치본(NSIS · MSVC 빌드)은 기계 범위
-  #   (`Program Files\qpdf`)에 깔리고 PATH 를 안 들어 벤더 길이 먼저다. winget 으로 깔린 판은 그 자리를 Windows 앱 목록에서 찾아 PATH 에
-  #   세운다(`Add-InstalledCmdDir` — 같은 꼴의 행이 다 받는다).
+  #   (`Program Files\qpdf`)에 깔리고 PATH 를 안 들어 벤더 길이 먼저다. 기계 범위는 winget 길에만 단다 — 행에 달면 승인을 못 얻는
+  #   PC 에서 zip 길까지 빠진다. winget 으로 깔린 판은 그 자리를 Windows 앱 목록에서 찾아 PATH 에 세운다(`Add-InstalledCmdDir` — 같은
+  #   꼴의 행이 다 받는다).
   @{ Key='qpdf'; Via='winget'; Cmd='qpdf'; Label='qpdf (PDF 다루기)'; Id='QPDF.QPDF'; For=@('claude','codex','antigravity','copilot')
      PathDir="$env:LOCALAPPDATA\Programs\qpdf\bin"; Back=$true
      Ways=@(@{ Via='vendor'; Read='github'; Repo='qpdf/qpdf'; Asset='qpdf-{tag}-mingw64.zip'
                Unzip=@{ Root='qpdf-{ver}-mingw64'; Dir="$env:LOCALAPPDATA\Programs\qpdf" }
                Unsigned='실행 파일에 서명이 없다 — GitHub 릴리스 자산을 https 로 받는다' }
-            @{ Via='winget' }) }
+            @{ Via='winget'; Scope='machine' }) }
   # 설정 저장소의 전역 도구 선언이 든 도구는 여기 안 적는다 — npm 도구는 「준비」의 「선언의 npm 도구」 칸이 값 파일의 `#npm-global`
   #   줄을 이 표의 npm 행으로 붙이고(`ConvertFrom-NpmDirective`), PyPI 로 받는 도구(선언의 `pip-package` · 코드 그래프의 uv 따위)는 값
   #   파일의 `#pip-packages` 에 실려 「공용 자산」의 파이썬 패키지와 함께 깔린다. 손으로 적으면 선언에만 더한 도구가 이 PC 에서 조용히 빠진다.
