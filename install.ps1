@@ -2559,7 +2559,7 @@ function Measure-AgyHookChecks {
 if ($hostAgy) {
   $agyHooksNow = $null
   try { $agyHooksNow = Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.gemini\config\hooks.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
-  $agyNames = @('paisetup-utf8-bom', 'paisetup-notes', 'paisetup-shell-slip', 'paisetup-context-alert')
+  $agyNames = @('paisetup-notes', 'paisetup-shell-slip', 'paisetup-context-alert')
   $agyWired = @($agyNames | Where-Object {
     $agyHooksNow -and $agyHooksNow.$_ -and (($agyHooksNow.$_ | ConvertTo-Json -Depth 8 -Compress) -match 'agy-hooks\.py')
   })
@@ -2569,8 +2569,6 @@ if ($hostAgy) {
   $agyRan = @()
   if ($agyWired.Count -eq $agyNames.Count) {
     foreach ($probe in @(
-        @{ Name = 'paisetup-utf8-bom'; Ev = 'PostToolUse'
-           In = '{"toolCall":{"name":"write_to_file","args":{"TargetFile":"C:/paisetup-probe/none.txt"}}}' }
         @{ Name = 'paisetup-notes'; Ev = 'PostToolUse'
            In = '{"conversationId":"paisetup-probe","toolCall":{"name":"write_file","args":{"Path":"C:/paisetup-probe/none.txt"}}}' }
         @{ Name = 'paisetup-shell-slip'; Ev = 'PreToolUse'
