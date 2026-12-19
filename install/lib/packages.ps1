@@ -581,10 +581,63 @@ function Test-VendorFence([string]$Path, $Way, $Found) {
   return ''
 }
 
+# ── 막 쓴 실행 파일 — **백신 검사가 잠시 쥔 동안은 기다린다** ──────────────────────────
+# 실시간 검사(V3 따위)는 막 쓰인 서명 없는 실행 파일을 검사하는 몇 초 동안 그 파일의 실행을 접근 거부(Win32 5)로 막고, 그 파일이 든
+#   폴더의 이름 바꾸기를 접근 거부나 사용 중(공유 위반 32)으로 막는다. 벤더 길(`Install-VendorZip` · `Install-VendorExe`)이 막 풀거나 둔
+#   실행 파일을 띄워 재고(`Measure-FreshRuns`) 고정 자리로 옮기는(`Move-FreshDir`) 두 손이 그 두 까닭일 때만 다시 해 본다 — 다른 실패는
+#   지금처럼 바로 진다. 한 손이 기다리는 끝(간격 × (판 수 − 1) — 14초)은 「도나」 한 번의 한도(`$ProbeCap`)보다 짧게 둔다 — 그보다 오래
+#   쥐면 멎은 것과 못 가르고, 진 판은 다음 길(winget — 받고 까는 데 몇 분)이 받으니 기다림을 더 늘려 얻는 것이 적다.
+$VendorLockTries = 8
+$VendorLockGapMs = 2000
+
+# 진 것이 잠김(접근 거부 5 · 공유 위반 32)인가 — 오류 기록이나 예외를 받아 안쪽 사슬을 다 본다. 띄우기(`Win32Exception`)는 그 번호로,
+#   파일 · 폴더 손(`IOException` · `UnauthorizedAccessException`)은 HRESULT 의 Win32 꼴(0x8007xxxx)의 아래 토막으로 가린다.
+function Test-LockedFileError($Err) {
+  for ($e = $(if ($Err -is [Management.Automation.ErrorRecord]) { $Err.Exception } else { $Err }); $e; $e = $e.InnerException) {
+    $code = if ($e -is [ComponentModel.Win32Exception]) { $e.NativeErrorCode }
+            elseif (($e.HResult -band 0xFFFF0000) -eq 0x80070000) { $e.HResult -band 0xFFFF }
+            else { -1 }
+    if ($code -eq 5 -or $code -eq 32) { return $true }
+  }
+  return $false
+}
+
+# 한 번 해 보는 손(`$Try` — 섰으면 `$null`, 졌으면 진 것 하나를 낸다)을 잠김일 때만 `$VendorLockGapMs` 뒤 다시 부르고, `$VendorLockTries`
+#   판까지 간다. 마지막 판의 답을 낸다. 처음 잠겼을 때 한 줄을 남긴다 — 그 몇 초의 침묵을 멎음으로 읽지 않게.
+function Invoke-UntilUnlocked([string]$What, [scriptblock]$Try) {
+  for ($i = 1; ; $i++) {
+    $err = & $Try
+    if (-not $err -or $i -ge $VendorLockTries -or -not (Test-LockedFileError $err)) { return $err }
+    if ($i -eq 1) {
+      Write-Host ('      · {0} — 파일이 잠겨 있음 (백신 검사 중일 수 있음) · {1}초 간격으로 {2}번까지 다시 시도' -f $What, ($VendorLockGapMs / 1000), ($VendorLockTries - 1)) -ForegroundColor DarkGray
+    }
+    Start-Sleep -Milliseconds $VendorLockGapMs
+  }
+}
+
+# 막 쓴 실행 파일이 도나(`Measure-Runs` 의 세 값) — 띄우기가 잠김으로 졌으면 풀릴 때까지 다시 띄운다. 띄우기의 예외는 `Measure-Runs` 가
+#   부른 울타리 손이 `$script:ProbeLaunch` 에 남긴다.
+function Measure-FreshRuns([string]$Cmd, [string]$Arg) {
+  $box = @{ Runs = '' }
+  $null = Invoke-UntilUnlocked '새 버전의 첫 실행' {
+    $box.Runs = Measure-Runs $Cmd $Arg
+    if ($box.Runs -eq 'unmeasured' -and $script:ProbeLaunch) { $script:ProbeLaunch.Err } else { $null }
+  }
+  return $box.Runs
+}
+
+# 막 쓴 사본의 폴더를 고정 자리로 옮긴다 — 섰으면 `$null`, 졌으면 그 오류 기록이다. 통째 이름 바꾸기(`[IO.Directory]::Move`)다 —
+#   `Move-Item` 은 이름 바꾸기가 지면 파일을 하나씩 옮기다 걸린 자리에서 멈춰 반쯤 옮긴 사본을 고정 자리에 남기고, 그 뒤 다시 옮기면 그
+#   안으로 들어간다.
+function Move-FreshDir([string]$From, [string]$To) {
+  return Invoke-UntilUnlocked '새 버전을 그 위치로 옮기기' { try { [IO.Directory]::Move($From, $To); $null } catch { $_ } }
+}
+
 # 벤더 zip 을 고정 자리(`$Way.Unzip.Dir`)에 갈아 끼운다 — 내는 것 `@{ Rc; Why }`(`Rc` 0 이면 새 사본이 섰고 돈다 · `$null` 이면 `Why` 가
 #   까닭). 곁 자리(`<Dir>.new-*`)에 풀고, 그 안의 판 폴더(`Root` 의 `{ver}` 틀 · 없으면 푼 자리 자체)에서 행의 명령(`PathDir` 자리의 `Cmd` · 행의 `Arg`)이 도는 것을
 #   잰 뒤에만 기존 자리를 곁(`<Dir>.old-*`)으로 비키고 판 폴더를 그 이름으로 옮긴다 — 같은 볼륨이라 이름 바꾸기다. 못 돌거나 못 비키면
-#   기존 사본을 그대로 둔다. 남은 곁 자리는 우리 이름이므로 먼저 걷는다. 길이 `Unzip.Write` 를 들면 재기 전에 그 파일들을 판 폴더 안에
+#   기존 사본을 그대로 둔다 — 재기와 옮기기는 백신 검사가 막 쓴 실행 파일을 쥔 동안 기다린다(`Measure-FreshRuns` · `Move-FreshDir`).
+#   남은 곁 자리는 우리 이름이므로 먼저 걷는다. 길이 `Unzip.Write` 를 들면 재기 전에 그 파일들을 판 폴더 안에
 #   쓴다 — 못 쓰면 기존 사본을 그대로 둔다. 행의 `PathDir` 는 `Dir` 이거나 그 밑이어야 한다 — 그 자리를
 #   새 사본 안에서 잰다(판 폴더에 실행 파일이 바로 든 zip 은 `PathDir` 가 `Dir` 다).
 function Install-VendorZip([string]$Zip, $Row, $Way, $Found) {
@@ -623,7 +676,7 @@ function Install-VendorZip([string]$Zip, $Row, $Way, $Found) {
     }
     $arg = if ($Row.Arg) { $Row.Arg } else { '--version' }
     $probe = if ($rel) { Join-Path (Join-Path $root $rel) $Row.Cmd } else { Join-Path $root $Row.Cmd }
-    $runs = Measure-Runs $probe $arg
+    $runs = Measure-FreshRuns $probe $arg
     if ($runs -ne 'yes') {
       $runWhy = if ($runs -eq 'no') { '그 위치에 없어' } else { Get-ProbeWhy "$probe $arg" }
       return @{ Rc = $null; Why = "새 버전이 실행되지 않음 — ``$($Row.Cmd) $arg`` 이 ${runWhy}서 이전 버전을 그대로 유지" }
@@ -632,14 +685,7 @@ function Install-VendorZip([string]$Zip, $Row, $Way, $Found) {
       try { Rename-Item -LiteralPath $dir -NewName (Split-Path -Leaf $old) -ErrorAction Stop }
       catch { return @{ Rc = $null; Why = "이전 버전을 옮기지 못함 (사용 중일 수 있음) — $(Say-Why $_)" } }
     }
-    # ⚠ 옮기기는 통째 이름 바꾸기(`[IO.Directory]::Move`)다 — `Move-Item` 은 이름 바꾸기가 지면 파일을 하나씩 옮기다 걸린 자리에서 멈춰
-    #   반쯤 옮긴 사본을 고정 자리에 남긴다. 방금 띄워 잰 실행 파일을 백신 검사 따위가 잠시 쥐어 이름 바꾸기가 질 수 있어, 풀릴 때까지
-    #   `$VendorMoveTries` 번 짧게 다시 묻는다
-    $moveErr = $null
-    foreach ($try in 1..$VendorMoveTries) {
-      try { [IO.Directory]::Move($root, $dir); $moveErr = $null; break }
-      catch { $moveErr = $_; Start-Sleep -Milliseconds 500 }
-    }
+    $moveErr = Move-FreshDir $root $dir
     if ($moveErr) {
       if (Test-Path -LiteralPath $old) { Rename-Item -LiteralPath $old -NewName $leaf -ErrorAction SilentlyContinue }
       return @{ Rc = $null; Why = "새 버전을 그 위치로 옮기지 못함 — $(Say-Why $moveErr)" }
@@ -678,17 +724,17 @@ function Install-VendorExe([string]$Exe, $Row, $Way, $Found) {
     # 「없다」만 버린다 — 서명 · 지문이 맞은 큰 실행 파일의 첫 실행은 보안 검사가 붙어 확인 시한(`$ProbeCap`)을 넘길 수 있고, 그 판에
     #   버리면 같은 파일을 winget 으로 한 번 더 받는다. 넘긴 판은 그대로 두고 끝 검증이 이름으로 다시 잰다
     $arg = if ($Row.Arg) { $Row.Arg } else { '--version' }
-    $runs = Measure-Runs (Join-Path $stage $Row.Cmd) $arg
+    $runs = Measure-FreshRuns (Join-Path $stage $Row.Cmd) $arg
     if ($runs -eq 'no') { return @{ Rc = $null; Why = "새 버전이 그 위치에 없음 — 이전 버전을 그대로 유지" } }
     if ($runs -ne 'yes') { Write-Host "      · 새 버전의 첫 실행 확인이 $(Get-ProbeWhy "$(Join-Path $stage $Row.Cmd) $arg")서 — 서명 · 지문이 맞아 그대로 둔다" -ForegroundColor DarkGray }
     if (Test-Path -LiteralPath $dir) {
       try { Rename-Item -LiteralPath $dir -NewName (Split-Path -Leaf $old) -ErrorAction Stop }
       catch { return @{ Rc = $null; Why = "이전 버전을 옮기지 못함 (사용 중일 수 있음) — $(Say-Why $_)" } }
     }
-    try { Move-Item -LiteralPath $stage -Destination $dir -ErrorAction Stop }
-    catch {
+    $moveErr = Move-FreshDir $stage $dir
+    if ($moveErr) {
       if (Test-Path -LiteralPath $old) { Rename-Item -LiteralPath $old -NewName $leaf -ErrorAction SilentlyContinue }
-      return @{ Rc = $null; Why = "새 버전을 그 위치로 옮기지 못함 — $(Say-Why $_)" }
+      return @{ Rc = $null; Why = "새 버전을 그 위치로 옮기지 못함 — $(Say-Why $moveErr)" }
     }
     Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
     return @{ Rc = 0; Why = '' }
