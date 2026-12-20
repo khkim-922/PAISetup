@@ -36,6 +36,7 @@ MODEL = "gpt-6.1-sol"              # 그 갈래에서 빠른 쪽 — 화면의 �
 PROVIDER_ENV = "ATELIER_REPORT_PROVIDER"   # 서버의 `ATELIER_PROVIDER`(제 기본 갈래)와 이름을 가른다 — 같은 PC 에서 서버를 띄우면 그 값을 서버도 읽는다
 MODEL_ENV = "ATELIER_REPORT_MODEL"
 REQUEST_TIMEOUT_S = 1800           # 렌더 · 고치기 한 문의 상한 — 서버가 게이트웨이를 기다리는 시한(ATELIER_TIMEOUT_S)보다 길게
+HTML_SUFFIX, PDF_SUFFIX = ".html", ".pdf"   # 판이 서버에 선 두 꼴 — PDF 는 장표 판만 낸다
 PROBE_TIMEOUT_S = 3                # 떠 있나만 묻는 한 번의 상한 — 떠 있는 서버는 /api/status 를 곧바로 답한다
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")   # 이 PC 를 가리키는 서버 주소 — 그 서버는 `serve` 가 띄울 수 있다
 # 화면(`/`)의 만든 뒤 다듬기 스위치 둘 — 자체점검 · 알아서 고치기. 그 라벨의 이름과 풍선말(`data-tip`)이 사람에게 건넬 설명의 원본이다
@@ -181,11 +182,12 @@ class Door:
         """`GET /api/designs` — 사람 앞에 설 디자인 줄(slug · description · fits …). 지참 MD 칸(custom)은 뺀다."""
         return [d for d in self.send("GET", "/api/designs", creds=False) if not d.get("custom")]
 
-    def docs(self) -> list[dict]:
+    def docs(self, *, owned: bool = True) -> list[dict]:
         """`GET /api/docs` — 문서함의 이름표 줄(id · title · design · mode · versions · deletable), 최신이 앞.
 
-        자격 머리를 싣는다 — 서버가 `deletable`(이 자격이 지은 문서인가)을 실어 온 키의 지문으로 가른다."""
-        return self.send("GET", "/api/docs")
+        ``owned`` 면 자격 머리를 싣는다 — 서버가 `deletable`(이 자격이 지은 문서인가)을 실어 온 키의 지문으로 가른다.
+        내 것을 가를 일이 없는 부름(받기)은 ``owned=False`` 로 키 없이 읽는다 — 그때 `deletable` 은 늘 거짓이다."""
+        return self.send("GET", "/api/docs", creds=owned)
 
     def advise(self, source: str) -> str:
         """`POST /api/advise` — 디자인 하나를 고르라는 추천 답 글. 드라이런으로 답하면 `Stop`(설정)."""
@@ -278,12 +280,16 @@ class Door:
         return self.base + ticket["url"], int(ticket.get("ttl") or 0)
 
     def page(self, doc: str, version: int) -> bytes:
-        """`GET /out/<문서>/v<N>.html` — 그 판의 HTML 바이트."""
+        """`GET /out/<문서>/v<N>.html` — 그 판의 HTML 바이트. 장표 판은 서버가 넘기는 틀을 붙여 낸다."""
         return self.send("GET", self.page_path(doc, version), creds=False, raw=True)
 
-    def page_path(self, doc: str, version: int) -> str:
+    def pdf(self, doc: str, version: int) -> bytes:
+        """`GET /out/<문서>/v<N>.pdf` — 장표 판을 서버가 장마다 한 쪽으로 찍은 A4 가로 PDF 바이트. 못 찍으면 `Stop`(서버의 503 까닭)."""
+        return self.send("GET", self.page_path(doc, version, PDF_SUFFIX), creds=False, raw=True)
+
+    def page_path(self, doc: str, version: int, suffix: str = HTML_SUFFIX) -> str:
         """그 판이 서버에 선 길 — 받기와 사람에게 보일 화면 주소가 같은 길이다."""
-        return f"/out/{urllib.parse.quote(doc)}/v{version}.html"
+        return f"/out/{urllib.parse.quote(doc)}/v{version}{suffix}"
 
 
 def from_env() -> Door:

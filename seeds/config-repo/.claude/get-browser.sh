@@ -119,7 +119,12 @@ fi
 
 # 풀개 — unzip 이 있으면 그것을, 없는 윈도우는 시스템의 tar.exe(bsdtar)를 쓴다. Git for Windows 판에 따라
 #   unzip 이 안 들어 있다. ⚠ Git 에 든 tar 는 GNU tar 라 zip 을 못 푼다 — 시스템 폴더의 것을 절대 경로로 부른다.
-WIN_TAR="$(cygpath -u "${SYSTEMROOT:-C:\\Windows}" 2>/dev/null)/System32/tar.exe"
+# ⚠ 그 자리는 **윈도우에서만 짓는다** — `cygpath` 는 Git Bash 에만 있어, 리눅스에서 지으면 명령 치환이 127 로 지고
+#   `set -e` 가 그 대입에서 말 없이 끝낸다.
+WIN_TAR=""
+if [ "$PLATFORM" = Win_x64 ]; then
+  WIN_TAR="$(cygpath -u "${SYSTEMROOT:-C:\\Windows}" 2>/dev/null)/System32/tar.exe"
+fi
 unpack() {   # unpack <zip> <dest>
   if command -v unzip >/dev/null; then unzip -q -o "$1" -d "$2"
   else "$WIN_TAR" -xf "$(cygpath -w "$1")" -C "$(cygpath -w "$2")"

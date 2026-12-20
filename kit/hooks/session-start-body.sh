@@ -1236,10 +1236,10 @@ render_decl() {  # render_decl <선언파일> <층라벨>
       gate "$_name" off "$_by ($2) — 깔렸는데 프로브가 못 찾는다: 배선이 끊겼다$(why "$_name" "$_step")"
     elif [ "$_ondemand" = yes ]; then
       # 선언이 「필요할 때 깐다」로 둔 도구 — 부재가 이 저장소의 검사를 끄는 것이 아니다
-      gate "$_name" ok-partial "$_by ($2) — 안 닿는다 · 필요할 때 깐다 (on-demand)"
+      gate "$_name" aside "$_by ($2) — 안 닿는다 · 필요할 때 깐다 (on-demand)"
     elif ! kind_here "$_inst"; then
       # 이 자리에서 못 타는 설치법 — 깔 손이 없으니 꺼진 검사로 안 센다(`kind_here` 곁말)
-      gate "$_name" ok-partial "$_by ($2) — 안 닿는다 · 이 자리($OS)에서는 안 깐다 (설치법 $_inst)"
+      gate "$_name" aside "$_by ($2) — 안 닿는다 · 이 자리($OS)에서는 안 깐다 (설치법 $_inst)"
     elif global_kind "$_inst" && global_run_has "$GDOWNED" "$_name" "$_target"; then
       # 전역 걸음이 이 실행에서 이미 ❌ 로 내고 실패로 셌다 — 전역형 도구는 기계에 하나라 그 실패는 전역 걸음의 몫이다. 저장소마다
       #   또 세면 한 고장이 저장소 수만큼 「저장소 설치가 오류로 끝났다」가 된다.
@@ -1745,7 +1745,7 @@ if [ -n "${CLAUDE_SKIP_DIAG:-}" ]; then
 fi
 
 down=0
-GATE_N=0; GATE_PARTIAL=0; GATE_LINES=''   # 진단 줄의 수 · 다 재지 않은 초록 · `--install` 이 모아 둔 줄 (`gate`)
+GATE_N=0; GATE_PARTIAL=0; GATE_LINES=''   # 진단 줄의 수 · 접지 못하게 하는 줄(다 재지 않은 초록 · 「·」 · ⚠) · `--install` 이 모아 둔 줄 (`gate`)
 
 _dt0=$SECONDS   # 진단 단계가 걸린 시간 — 끝줄에 붙는다
 echo "$PROJECT_NAME — 지금 어느 검사가 도나  ($OS · $MODE)"

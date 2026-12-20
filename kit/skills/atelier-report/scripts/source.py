@@ -3,7 +3,7 @@
 - 원문 — 글 파일의 그림 줄 ``![캡션](경로)`` 이 이 PC 의 파일이면 그 자리에 박는다(경로는 원문 파일의 폴더에서 푼다 · 바깥 주소는
   글자 그대로). ``.html`` · ``.htm`` 은 갈아입히기라 통짜로 싣고, 추천은 보이는 글자(``visible_text``)만 본다
 - 첨부 — 파일마다 원본 바이트를 서버의 ``files[]`` 한 칸으로 싣는다. 갈래(인라인 · 그림 · 잠김 …)는 서버가 매긴다
-- 받은 판 — ``<임시 폴더>/OUT_ROOT/<문서>-v<N>.html``
+- 받은 판 — ``<임시 폴더>/OUT_ROOT/<문서>-v<N>.html`` · 장표 판은 곁에 ``.pdf``
 """
 
 from __future__ import annotations
@@ -116,12 +116,13 @@ def attachments(paths: list[str]) -> list[dict]:
     return files
 
 
-def keep_html(doc: str, version: int, raw: bytes) -> pathlib.Path:
-    """판 바이트를 임시 폴더의 ``OUT_ROOT/<문서>-v<N>.html`` 로 쓰고 그 경로를 낸다 — 문서 이름의 파일 이름에 못 쓰는 글자는 「_」."""
+def keep_html(doc: str, version: int, raw: bytes, suffix: str = ".html") -> pathlib.Path:
+    """판 바이트를 임시 폴더의 ``OUT_ROOT/<문서>-v<N><suffix>`` 로 쓰고 그 경로를 낸다 — 문서 이름의 파일 이름에 못 쓰는 글자는 「_」.
+    장표 판의 PDF 도 같은 자리에 ``.pdf`` 로 앉는다."""
     folder = pathlib.Path(tempfile.gettempdir()) / OUT_ROOT
     folder.mkdir(parents=True, exist_ok=True)
     safe = re.sub(r'[\\/:*?"<>|\s]+', "_", doc).strip("_") or "doc"
-    path = folder / f"{safe}-v{version}.html"
+    path = folder / f"{safe}-v{version}{suffix}"
     path.write_bytes(raw)
     return path
 

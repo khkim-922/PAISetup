@@ -1,8 +1,8 @@
 # shellcheck disable=SC2154 # 몸통과 조각이 전역 변수를 나눠 세우고 읽는다 — 파일 하나만 재면 안 쓰인 · 안 선 변수로 헛울린다
 # ── 모아 둔 진단 줄을 낸다 — `--install` 에서 다 초록이면 저장소마다 한 줄로 접는다 ──
 #    `--install` 을 읽는 자는 설치 화면과 기록이고, 거기서 필요한 것은 성패와 고칠 자리다. ❌ 가 하나라도 있거나 다 재지
-#    않은 초록(`ok-partial`) · 다른 자리가 세는 ⚠(`held`)가 있으면 줄을 다 낸다 — 접힌 한 줄이 그것을 가리면 다 선 저장소와
-#    구별이 안 된다.
+#    않은 초록(`ok-partial`) · 안 닿는데 안 세는 「·」(`aside`) · 다른 자리가 세는 ⚠(`held`)가 있으면 줄을 다 낸다 —
+#    접힌 한 줄이 그것을 가리면 다 선 저장소와 구별이 안 된다.
 #    `--check` 는 접지 않는다 — 사람이 「어느 검사가 도나」를 물으러 온 자리이고, 배포가 진 저장소마다 그 명령을 고칠
 #    자리로 건넨다(deploy.ps1). 거기서 목록을 접으면 물은 것에 답을 안 한다.
 #    종료코드와 무관하다 — 판정은 `down` 하나가 들고, 여기는 줄을 어떻게 내나만 정한다.
@@ -65,14 +65,17 @@ pin_mismatch() {  # pin_mismatch <선언파일> <이름> — 어긋나면 읽을
   return 0
 }
 
-gate() {  # gate <이름> <ok|ok-partial|held|off> <까닭> — 진단 줄 하나. off 는 꺼진 검사(`down`)로 센다
-  # ok-partial 은 ✅ 이되 그 초록이 다 재지는 않은 줄이다 — 안 닿는데 안 세거나(on-demand · 못 타는 설치법)
-  #   판을 못 쟀다. `down` 에는 안 들고, 저장소를 한 줄로 접을지(`gate_flush`)만 가른다.
+gate() {  # gate <이름> <ok|ok-partial|aside|held|off> <까닭> — 진단 줄 하나. off 는 꺼진 검사(`down`)로 센다
+  # ok-partial 은 ✅ 이되 그 초록이 다 재지는 않은 줄이다 — 닿는데 판을 못 쟀다. `down` 에는 안 들고, 저장소를 한 줄로
+  #   접을지(`gate_flush`)만 가른다.
+  # aside 는 안 닿는데 꺼진 검사가 아닌 줄이다(on-demand · 못 타는 설치법) — 초록도 빨강도 아니라 ✅ 를 안 붙이고 전역
+  #   걸음의 같은 줄처럼 「·」로 찍는다. 세기는 ok-partial 과 같다 — `down` 에 안 들고, 접지 않는다.
   # held 는 안 서는데 그 실패를 다른 자리가 센다는 줄이다(전역 걸음이 이 실행에서 ❌ 로 낸 전역형 도구 · 바깥 `--install` 이 deploy
   #   뒤에 심는 홈 훅). 서지 않았으니 ✅ 가 아니라 ⚠ 로 찍고, `down` 에는 안 들며, 접지도 않는다.
   case "$2" in
     ok)         _gate_line="  ✅ $1 — $3" ;;
     ok-partial) _gate_line="  ✅ $1 — $3"; GATE_PARTIAL=$((GATE_PARTIAL + 1)) ;;
+    aside)      _gate_line="  · $1 — $3"; GATE_PARTIAL=$((GATE_PARTIAL + 1)) ;;
     held)       _gate_line="  ⚠ $1 — $3"; GATE_PARTIAL=$((GATE_PARTIAL + 1)) ;;
     *)          _gate_line="  ❌ $1 — $3"; down=$((down + 1)) ;;
   esac

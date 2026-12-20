@@ -17,6 +17,7 @@ HTML 파일로 받아 다음 손(메일 손 · 사람)에게 건넨다. 판단(�
 | 디자인 목록 · 어울림 보기 | `GET /api/designs` | `designs` |
 | 문서함 · 판 목록 보기 | `GET /api/docs` | `docs` · `docs <문서>`(그 문서의 판 줄) |
 | 판 하나 받기 · 옛 판 보기 | `GET /out/<문서>/v<N>.html` | `fetch` · `fetch --version N` · 받은 파일을 브라우저로 띄우기는 `fetch --show` |
+| 장표 판을 PDF 로 받기 | `GET /out/<문서>/v<N>.pdf` | 판을 받는 손(`make` · `fix` · `autofix` · `fetch`)이 장표 판이면 곁에 함께 받는다 — 장표는 메일 본문에 못 실어 PDF 를 첨부로 보낸다 |
 | 추천 받기 | `POST /api/advise` | `make`(디자인을 안 짚었을 때 그 안의 걸음) |
 | 디자인 골라 만들기 | `POST /api/render`(`design`) | `make --design <slug>` |
 | 변형 다이얼 · 이모지 | 같은 문의 `transform_dial` · `emoji` | `make --dial` · `make --no-emoji` |
@@ -24,7 +25,7 @@ HTML 파일로 받아 다음 손(메일 손 · 사람)에게 건넨다. 판단(�
 | 원문 첨부(엑셀 · PPT · PDF) | 같은 문의 `files[]` | `make --attach` — 원본 바이트로 싣고 갈래는 서버가 매긴다 |
 | 첨부 검수(뽑힌 글자를 지면에서 고치기) | `POST /api/doctext` | 화면 — 사람이 뽑힌 글자를 보고 고치는 일이라 손이 대신 정할 것이 없다 |
 | 참고 그림(모양만 따오기) · 선반 | 같은 문의 `refs` | 화면 — 어느 그림의 무엇을 따올지는 사람이 지면을 보며 고른다 |
-| 세이프모드 · 움직임 끔 | 같은 문의 `mode`(모드 낱말) | 화면 — 사내 메일 본문(`mail`)과 브라우저 판(`web`)만 손이 짓는다 |
+| 세이프모드 · 움직임 끔 | 같은 문의 `mode`(모드 낱말) | 화면 — 손은 몸통 셋(사내 메일 본문 `mail` · 브라우저 판 `web` · A4 가로 장표 `deck`)만 짓는다 |
 | 설계 → 설계 검토 → 상담(의견만 묻기) | `/api/plan` · `/api/plan/stream` · `/api/plan-review` | 화면 — 설계서를 사람이 읽고 판정하는 자리가 이 걸음의 몫이다 |
 | 자체 점검 | `POST /api/selfcheck` | `make` 의 끝 걸음 |
 | 말로 고치기(반영) · 바뀐 원문 · 그림 싣기 | `POST /api/patch`(`thread` · `go` · `files[]` · `files[].at`) | `fix --ask` · `--attach 파일[@after=글자]` — 그림 자리는 그 판의 `blocks` 에서 글자 하나로 찾는다 |
@@ -50,7 +51,7 @@ HTML 파일로 받아 다음 손(메일 손 · 사람)에게 건넨다. 판단(�
 
 - **회사 안팎이 한 손이다** — 서버 주소 · 갈래 · 모델 · 키는 환경값이 가르고(비면 `door.py` 의 기본값), 회사 밖에서 갈리는 것은 둘뿐이다:
   서버가 이 PC 라 안 떠 있을 수 있고(`serve` 가 띄운다 — 다른 명령이 이 PC 의 서버에 못 닿으면 「다음:」 줄이 `serve` 를 낸다), 회사
-  메일이 없다(자리 값 `PAISETUP_SITE=outside` 면 「다음:」 줄이 메일 명령 대신 HTML 경로를 건네라고 한다)
+  메일이 없다(자리 값 `PAISETUP_SITE=outside` 면 「다음:」 줄이 메일 명령 대신 HTML 경로 — 장표면 PDF 경로 — 를 건네라고 한다)
 
 - **사람 말 → slug 는 코드가 안 한다** — 서버의 디자인 목록에 사람 이름표가 없어(slug · 설명 · 어울림뿐) 음역 · 사전을 지으면 그것이
   손사본이 된다. 모델이 `designs` 를 보고 고르고, `design_slug` 는 목록에 있나만 가려 없으면 가까운 후보로 멈춘다
@@ -69,7 +70,7 @@ HTML 파일로 받아 다음 손(메일 손 · 사람)에게 건넨다. 판단(�
 | 환경값 `ANTHROPIC_AUTH_TOKEN` · `PAISETUP_SITE` | 설치기(PAISetup `install.ps1`)가 자리마다 심는다 |
 | 환경값 `ATELIER_URL` · `ATELIER_REPORT_PROVIDER` · `ATELIER_REPORT_MODEL` · `CLAUDE_CREDIT_API_KEY` | 사람이 기본값(`door.py`)과 다른 서버 · 갈래 · 모델 · 내 키를 쓸 때 준다 |
 | 환경값 `ATELIER_REPO`(없으면 `~/repos/atelier`) | 사람이 아뜰리에 저장소를 다른 자리에 둘 때 준다 |
-| 받은 HTML 의 자리 `<임시>/atelier-report/<문서>-v<N>.html` | 메일 손 `draft … --html-file` 에 사람 · 모델이 넘긴다 |
+| 받은 HTML 의 자리 `<임시>/atelier-report/<문서>-v<N>.html` · 장표 판의 PDF 는 곁의 `.pdf` | 메일 손 `draft … --html-file`(장표는 `--attach`)에 사람 · 모델이 넘긴다 |
 
 ## 조각의 지도
 

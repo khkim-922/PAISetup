@@ -17,7 +17,9 @@ r"""Codex 훅 어댑터 — 셸 실수 문 · PowerShell UTF-8 BOM 보정 · 알
     PostToolUse 에서는 `apply_patch` 로 온다
   · 하위 에이전트 — `spawn_agent`(matcher 별칭 `Agent`). 인자는 Codex 가 받은 그대로다 — 프롬프트는 `message`(옛 판은 `items`
     의 글 조각도). 이름공간이 있는 판(multi_agent v2 · 이 PC 의 0.179.0 기록은 `collaboration`)은 이름이 `<이름공간>spawn_agent` 로
-    붙어 온다(`flat_tool_name`). 그 판의 `message` 는 암호 인자로 실릴 수 있어, 띄어 쓴 자리가 없는 글은 못 읽는 것으로 둔다
+    붙어 온다(`flat_tool_name`). 그 판의 `message` 는 암호 인자(`gAAAA…`)로 실린다 — 띄어 쓴 자리가 없는 글 · 프롬프트가 없는
+    입력은 못 읽은 띄우기로 두고, 가리킴을 못 가르니 조건 꼴 꼬리 알림(「못 읽었다 — 안 가리켰으면 꼬리가 안 갔다」)을 받는다.
+    하위 에이전트 쪽 기록에도 평문 프롬프트가 없어 다른 자리에서 읽을 길이 없다
   · 레인 표지 — 하위 에이전트 안의 훅 입력에는 `agent_id` 가 든다(`hooks/src/events/pre_tool_use.rs` 의 `command_input`).
     레인 러너가 띄운 `codex exec` 는 환경값(`PAISETUP_LANE`)이다 — 둘 다 `shell-slip.py` 의 `is_lane` 이 읽는다
 문서 · 기록의 꼴이 아닌 입력(모르는 도구 이름 · 표가 아닌 `tool_input` · 글이 아닌 명령)에는 아무것도 안 내고 지나간다.
@@ -31,7 +33,7 @@ r"""Codex 훅 어댑터 — 셸 실수 문 · PowerShell UTF-8 BOM 보정 · 알
 
 **싣는 것**
   · pre-tool · 셸 — 셸 실수 문(레인이면 레인의 판)
-  · pre-tool · 하위 에이전트 — 봉투 꼬리. 종류 파일은 Codex 의 스킬 홈(`~/.agents/skills` — 갈 곳 표 `tool-homes.conf` 의
+  · pre-tool · 하위 에이전트 — 봉투 꼬리(못 읽은 프롬프트면 조건 꼴). 종류 파일은 Codex 의 스킬 홈(`~/.agents/skills` — 갈 곳 표 `tool-homes.conf` 의
     `route skills codex` 줄)에서 찾는다
   · post-tool · 셸 — 끝난 명령이 리뷰 러너(`<누구>_bg.py … --review`)면 리뷰 지적 알림 — 그 출력이 리뷰 지적이다. Codex 는 셸의
     PostToolUse 를 명령이 끝난 때 한 번 낸다: 그 자리에서 끝나면 그 호출에서, 오래 돌아 세션 번호로 넘어가면 끝을 본
@@ -206,9 +208,7 @@ def pre_tool(data):
             return answer('PreToolUse', 'deny', why + (ASK_AS_DENY if decision == 'ask' else ''))
         return ''
     if is_spawn(name):
-        prompt = spawn_prompt(tool_input)
-        if prompt is None:
-            return ''
+        prompt = spawn_prompt(tool_input)   # None 이면 조건 꼴 꼬리 알림(머리말 「입력 꼴」)
         notes = guarded('note-hooks', load, 'note_hooks', NOTES_BODY)
         return answer('PreToolUse', context=guarded('envelope-tail-note', notes.envelope_tail, prompt, AGENTS_HOME,
                                                     failed='') if notes else '')
