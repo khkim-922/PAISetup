@@ -934,6 +934,7 @@ install_step() {
         if ! command -v uv >/dev/null 2>&1; then
           nogo "$_gpn" "uv 가 없어 python3 를 $_gpv 로 못 세운다 — 전역 선언의 [uv] 가 서야 한다" || true
         elif uv_fresh && try "$_gpn" uv python install "$_gpv" --default; then
+          hash -r   # 맨 이름 `python3` 가 방금 세운 링크로 풀리게 — 이 셸이 기억한 옛 자리를 버린다(`wire_python_path` 곁말)
           _gpc=python3; { [ -e "$_gl3" ] || [ -L "$_gl3" ]; } && _gpc="$_gl3"
           [ "$(py_num "$_gpc")" = "$(ver_num "$_gpv")" ] ||
             nogo "$_gpn" "uv 가 0 으로 끝났는데 세션의 python3 가 그 판이 아니다 — uv 끝 줄: ${TRY_LAST:-없음}" || true

@@ -27,6 +27,12 @@ wire_python_path() {
          chmod +x "$_wt" 2>/dev/null && mv -f "$_wt" "$HOME/.local/bin/$_wn" 2>/dev/null; then :
       else rm -f "$_wt" 2>/dev/null; fi
     done
+    # ⚠ 이 셸이 앞서 기억해 둔 `python3` 자리를 버린다 — PATH 에서 기계 파이썬보다 앞선 이 폴더에 감싸개를 세워도
+    #   bash 는 처음 찾은 자리(기계 파이썬)를 기억해 그쪽을 계속 부른다. 그러면 같은 실행 안에서 맨 이름 `python3` 가
+    #   둘로 갈린다: 새 프로세스 · 해석기가 PATH 로 찾는 자리(`sys.executable` 이 그것을 낸다)는 감싸개(venv)고, 이 셸이
+    #   부르는 것은 기억한 기계 파이썬이다. 전역 파이썬 묶음이 감싸개 쪽에 깔리고 같은 판의 재기는 기계 파이썬에 물어,
+    #   멀쩡히 깐 도구가 「안 닿는다」로 진다.
+    hash -r
   fi
   return 0
 }

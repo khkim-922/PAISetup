@@ -36,7 +36,7 @@ TREE_PREFIX = 'lane-'                  # 트리 폴더 · 피어 세션 이름 �
 BRANCH_PREFIX = 'lane/'                # 레인 가지 머리
 DEFAULT_BASE = 'main'                  # 트리가 뜨는 판 — 로컬 가지 이름(원격을 안 당긴다)
 # 홈 막이 — 이 커밋부터 설정 저장소의 SessionStart 훅이 작업 트리에서 뜬 세션의 홈 동기화를 막는다. 트리는 제 판의 훅을 돌리므로 이 커밋을
-#   안 든 판의 트리는 이 PC 의 홈(규범 · 스킬 · 훅 · settings.json)을 그 옛 판으로 덮는다(#460). 이 커밋이 없는 저장소는 재지 않는다
+#   안 든 판의 트리는 이 PC 의 홈(규범 · 스킬 · 훅 · settings.json)을 그 판으로 덮는다. 이 커밋이 없는 저장소는 재지 않는다
 HOME_GUARD_COMMIT = '380896549a97d10806bd837ea78246de197e3f5d'
 RECORD_DIR = 'claude-lane'             # 트리의 git 자리 안 기록 폴더 — 트리를 걷으면 git 이 함께 걷는다
 RECORD_FILE = 'lane.json'
@@ -55,6 +55,10 @@ LOCAL_TOOL_SEARCH_ENV = 'ENABLE_TOOL_SEARCH'
 #   창 끝 앞에서 레인을 인계로 끊고, 부른 쪽이 `--handoff` 로 새 대화를 띄운다
 LOCAL_COMPACT_OFF_ENV = 'DISABLE_AUTO_COMPACT'
 HANDOFF_HOOK = Path(__file__).with_name('lane_handoff.py')
+BENCH = Path(__file__).with_name('local_bench.py')   # 서버 판 재기 — `--help` 가 가리킨다
+# local 레인의 웹 손 — 내장 웹 검색은 Anthropic 서버의 도구라 local 레인에 안 서고 MCP 도 안 붙인다. 셸로 부르는 이 손이 검색 · 본문
+#   읽기를 들고, 프롬프트 끝의 약속(`LOCAL_LANE_RULE`)이 부르는 꼴을 알리며, 허락 규칙(`local_allowed`)이 그 꼴을 미리 연다
+WEB_SEARCH = f'python -X utf8 "{Path(__file__).with_name("web_search.py").resolve().as_posix()}"'
 # local 레인의 프롬프트 끝에 붙이는 약속 — local 레인은 제 트리에서 커밋해 커밋 게이트를 스스로 지난다. 게이트에 막힌 레인이 까닭을
 #   캐러 게이트 · 훅 파일을 읽으며 창을 다 쓰는 길은 인계 훅이 막고(`lane_handoff.gate_file`), 기계로 고칠 린트를 판단거리로 들고 멈추는
 #   길은 이 글이 고치는 명령으로 돌린다. 같은 빨강이 되풀이되면 커밋 없이 보고한다 — 고친 파일은 커밋 없이도 이어진다(인계로 잇는 판은
@@ -67,7 +71,11 @@ LOCAL_LANE_RULE = (
     'committing: leave the edits in the working tree and put the verdict lines in your report — the parent commits them in '
     'its own checkout. End with a report that lists the files you changed and your commits. This '
     'lane has no context compaction: when the window fills, a hook stops reading tools and shell commands, and whoever '
-    'continues (the next lane or the parent) starts from the files in this tree.\n')
+    'continues (the next lane or the parent) starts from the files in this tree.\n\n'
+    'Web: there is no built-in web tool here. To search, run `' + WEB_SEARCH + ' search "<query>"`; to read a page whose '
+    'address you have, run `' + WEB_SEARCH + ' extract <url>`. Cite the addresses you lean on in your report. If it says the '
+    'key is missing or the call fails twice, put what to look up (query or address, and the claim to check) in your report '
+    'for the parent.\n')
 # local 레인에 싣는 기본 도구 — 도구 찾기를 꺼 실린 도구는 설명이 다 창에 들어가고, 다른 도구 · MCP 를 다 실으면 대화를 시작하기도
 #   전에 창이 크게 빈다. 그래서 파일 읽고 쓰기 · 셸 · 스킬만 싣고 MCP 는 안 붙인다(`--strict-mcp-config`). PowerShell 은 셸이 부를 수 있고,
 #   서브에이전트(Agent)는 서버가 요청을 하나씩만 받아 레인 안에서 띄울 자리가 없다
@@ -133,6 +141,8 @@ FOOTER_FIELDS = (
     ('turns', '레인의 턴 수'),
     ('denied', '거절된 도구 호출 `<이름>:<수>`(쉼표로 여럿), 없으면 `-` — 자동 모드 분류기와 push 막음이 한 일이다'),
     ('commits', '`commits=<N>` 출발점 뒤 레인 가지의 커밋 수 · `dirty=<N>` 커밋 안 한 경로 수'),
+    ('card', f'local 결제만 — 레인이 끝난 때 서버 카드의 `card=shared <GB>GB`(시스템 RAM 으로 넘긴 몫). '
+             f'{common.CARD_SPILL_BYTES / common.GB:g} GB 를 넘으면 `(넘침)` 이 붙는다 — 생성이 느려진다. 못 읽으면 `-`'),
     ('resume', '`resume=<이름>` — 이어 묻기는 `--resume <이름>` 으로. 대화 id 가 안 남았으면 `-`'),
     common.shared_field('log'),
     ('tree', '레인의 워크트리 — 거두기는 agent-envelope 의 harvest_worktree.py 로'),
@@ -179,7 +189,7 @@ def make_tree(main, name, base):
     if git(['cat-file', '-e', f'{HOME_GUARD_COMMIT}^{{commit}}'], main)[0] == 0 \
             and git(['merge-base', '--is-ancestor', HOME_GUARD_COMMIT, sha], main)[0] != 0:
         raise Refused(f'--base {base} 는 홈 막이({HOME_GUARD_COMMIT[:8]}) 앞의 판이다 — 그 트리의 시작 훅이 이 PC 의 홈을 그 판으로 '
-                      f'덮는다(#460). 막이를 든 판(main 따위)에서 띄운다')
+                      f'덮는다. 막이를 든 판(main 따위)에서 띄운다')
     rc, _, err = git(['worktree', 'add', '-q', str(tree), '-b', BRANCH_PREFIX + name, sha], main)
     if rc != 0:
         raise Refused(f'트리를 못 세웠다 — {err}')
@@ -277,11 +287,11 @@ def local_argv():
 
 
 def local_allowed():
-    """local 레인의 허락 규칙 — `LOCAL_SAFE_SHELL` · `LOCAL_SAFE_GIT`(`git_rules` 의 네 꼴) · `LOCAL_SAFE_GH`."""
+    """local 레인의 허락 규칙 — `LOCAL_SAFE_SHELL` · `LOCAL_SAFE_GIT`(`git_rules` 의 네 꼴) · `LOCAL_SAFE_GH` · 웹 손(`WEB_SEARCH`)."""
     out = [f'Bash({c}:*)' for c in LOCAL_SAFE_SHELL]
     for g in LOCAL_SAFE_GIT:
         out += git_rules(g)
-    return out + [f'Bash(gh {g}:*)' for g in LOCAL_SAFE_GH]
+    return out + [f'Bash(gh {g}:*)' for g in LOCAL_SAFE_GH] + [f'Bash({WEB_SEARCH}:*)']
 
 
 def lane_argv(name, model, effort, budget, session, extra=()):
@@ -515,7 +525,17 @@ def footer_cells(facts, name, denied_names, out):
             'model': f'model={facts["model"]}', 'turns': f'turns={facts["turns"] if facts["turns"] is not None else "-"}',
             'denied': f'denied={common.counted(denied_names) or "-"}', 'commits': f'commits={facts["commits"]} dirty={facts["dirty"]}',
             'resume': f'resume={name if facts["session"] else "-"}', 'tree': f'tree={facts["tree"]}',
-            'result': f'result={out}{RESULT_SUFFIX} · {out}{RAW_SUFFIX}'}
+            'result': f'result={out}{RESULT_SUFFIX} · {out}{RAW_SUFFIX}', **card_cell(facts)}
+
+
+def card_cell(facts):
+    """local 레인의 카드 칸 — 다른 결제면 빈 사전(칸이 안 선다)."""
+    if facts['billing'] != 'local':
+        return {}
+    shared = facts.get('card_shared')
+    if shared is None:
+        return {'card': 'card=-'}
+    return {'card': f'card=shared {shared / common.GB:.2f}GB' + ('(넘침)' if common.card_spilled(shared) else '')}
 
 
 def save_result(out, facts):
@@ -547,6 +567,9 @@ def run(a):
                  'auth': result['auth'], 'cost_usd': cost, 'model': result['model'], 'turns': result['turns'],
                  'session': session, 'denials': result['denials'], 'commits': commits, 'dirty': dirty,
                  'tree': str(tree), 'branch': record['branch'], 'base_sha': record['base_sha']}
+        if record['billing'] == 'local':
+            card = common.card_memory()
+            facts['card_dedicated'], facts['card_shared'] = (card.dedicated, card.shared) if card else (None, None)
         save_result(out, facts)
         footer = common.footer_line(FOOTER, FOOTER_FIELDS, status, footer_cells(facts, record['name'], result['denied_names'], out))
         # 날 출력은 성공에도 남긴다(끝 줄 result= 가 가리킨다) — 곁 파일은 안 넘긴다
@@ -563,7 +586,7 @@ def build_parser():
     ap.add_argument('--resume', metavar='NAME', help='끝난 레인을 제 트리에서 대화째 잇는다 — 프롬프트 파일이 이어 줄 말이다')
     ap.add_argument('--handoff', metavar='NAME',
                     help='인계로 멈춘 레인을 제 트리에서 새 대화로 잇는다 — 처음 봉투 · 앞 판의 인계 · 트리의 사실을 러너가 싣고, 프롬프트 파일은 덧말이다')
-    ap.add_argument('--base', default=DEFAULT_BASE, metavar='REF', help=f'트리가 뜨는 본 사본의 판. 기본 {DEFAULT_BASE}(로컬). 홈 막이 커밋을 안 든 판은 거절한다(#460)')
+    ap.add_argument('--base', default=DEFAULT_BASE, metavar='REF', help=f'트리가 뜨는 본 사본의 판. 기본 {DEFAULT_BASE}(로컬). 홈 막이 커밋을 안 든 판은 거절한다 — 그 트리가 이 PC 의 홈을 그 판으로 덮는다')
     ap.add_argument('--billing', choices=BILLINGS,
                     help='결제 — subscription(기본 · claude 가 제 설정으로 붙는다) · api(--key-env 의 키) · local(이 PC 의 로컬 추론 서버)')
     ap.add_argument('--server', metavar='NAME',
@@ -610,10 +633,15 @@ def help_epilog():
         '                      문맥이 얼마나 찼나를 묻는다. 창 끝이 가까워지면 두 단으로 막는다 — 정리 단은 읽는 도구만 막아 아는 것을 산출물',
         '                      초안으로 남기게 하고, 인계 단은 다 막아 레인이 첫 줄 HANDOFF 의 인계를 보고로 내고 handoff 로 끝난다.',
         '                      레인은 제 트리에서 커밋해 커밋 게이트를 지나고, 게이트 · 훅 파일(.githooks/ · gates.conf)은 인계 훅이 못 열게 막는다.',
+        '                      서버가 그림을 못 읽는 판(서버 상태의 modalities.vision 이 거짓)이면 그림 · PDF 파일 Read 도 인계 훅이 막는다 —',
+        '                      그런 요청은 서버가 거절해 레인이 그 자리에서 끝난다. 끝 줄 card= 는 레인이 끝난 때 카드가 시스템 RAM 으로 넘긴 몫이다.',
+        f'                      서버 판 견주기(글 쓰기 · 초안 받아들임 · 긴 읽기 · 카드 메모리)는 {BENCH.name} --help.',
         f'                      도구는 {" · ".join(LOCAL_TOOLS)} 만 싣고 MCP 는 안 붙인다 — 실린 도구의 설명이 다 창에 든다.',
         f'                      읽기만 하는 셸 명령({" · ".join(LOCAL_SAFE_SHELL)}) · git {" · ".join(LOCAL_SAFE_GIT)} ·',
-        f'                      gh {" · ".join(LOCAL_SAFE_GH)} 은 미리 허락해',
+        f'                      gh {" · ".join(LOCAL_SAFE_GH)} · 웹 손(web_search.py) 은 미리 허락해',
         '                      안전 분류기를 안 거친다 — local 레인의 분류기는 같은 로컬 서버로 부름마다 몇십 초가 든다.',
+        '                      웹: 내장 웹 검색이 안 서서 프롬프트 끝의 약속이 웹 손(web_search.py — Tavily, 키는 환경변수',
+        '                      TAVILY_API_KEY)으로 검색 · 본문 읽기를 하게 알린다. 키가 없으면 레인은 찾을 것을 보고에 적어 부른 쪽에 맡긴다.',
         '',
         '인계로 잇기: --handoff <이름> --prompt-file <덧말> --out <새 보고 파일> --cwd <저장소>. 같은 트리에서 새 대화를 띄우고 처음 봉투와',
         '  앞 판의 인계 · 트리의 사실(출발점 뒤의 커밋 · 고친 파일 · 커밋 안 한 파일)을 프롬프트로 싣는다 — 덧말 파일은 부른 쪽이 더할',

@@ -20,14 +20,18 @@ import re
 from stop import EXIT_CONFIG, EXIT_FAIL, Stop
 
 DEFAULT_MODE = "mail"              # 아뜰리에의 「문서형태」 — 메일 본문으로 실을 지면. 브라우저에서 열 판은 web(「웹페이지」)
+DECK_MODE = "deck"                 # 아뜰리에의 「장표형태」 — A4 가로 장을 한 장씩 넘기는 지면. 서버가 같은 판을 PDF 로도 낸다
+MODE_SEP = "-"                     # 모드 낱말의 몸통과 단을 잇는 글자 — atelier `config.MODE_SEP`
 AUTO_MODE = "auto"                 # 추천이 고른 지면을 따른다 — 화면의 「알아서 만들기」와 같은 길. 첨부로 붙일 판에 쓴다
-ADVICE_PAGE = {"웹": "web", "메일": "mail"}   # 추천 줄의 지면 칸 → 모드
+# 추천 줄의 지면 칸 → 모드 — atelier `app/config.py` 의 `MODE_NAMES` 를 뒤집은 손사본(SOURCES.md 「빌린 것」)
+ADVICE_PAGE = {"웹": "web", "메일": "mail", "장표": DECK_MODE}
 AUTO_FALLBACK = "web"              # 추천이 지면을 안 짚었을 때 — auto 는 브라우저로 여는 판에 쓰니 웹페이지다
 NEAR_MAX = 5                       # 목록에 없는 이름에 보일 가까운 후보 수
 NEAR_CUTOFF = 0.4                  # 가까운 후보로 칠 닮음(difflib 비율)의 바닥
 # 추천 줄 — atelier `app/static/app.js` 의 `adviceRows` 의 손사본(SOURCES.md 「빌린 것」).
 # 저쪽 지시문 · 정규식이 바뀌면 여기도 고친다
-ADVICE_ROW = re.compile(r"^\s*추천\s*[:：]\s*([^|｜]+?)\s*[|｜]\s*(?:(웹|메일)\s*[|｜]\s*)?(.+?)\s*$")
+ADVICE_ROW = re.compile(r"^\s*추천\s*[:：]\s*([^|｜]+?)\s*[|｜]\s*(?:(" + "|".join(map(re.escape, ADVICE_PAGE))
+                        + r")\s*[|｜]\s*)?(.+?)\s*$")
 SEATED_FIGURE = re.compile(rb'\bdata-atelier-fig="(\d+)"')   # 지면에 앉은 그림의 표식 — atelier `assemble.fig_tag`
 FIGURE_SPEC = re.compile(r"^\s*(\d+)\s*:\s*(.+?)\s*$", re.S)
 SIZE_WORD = re.compile(r"^(width|height)\s*=\s*(\d+)\s*(%?)$")
@@ -48,7 +52,7 @@ def slugs_of(designs: list[dict]) -> list[str]:
 
 
 def advice_pick(reply: str, designs: list[dict]) -> tuple[str, str]:
-    """추천 답에서 (디자인, 지면) 을 고른다 — 목록에 있는 첫 줄. 지면(「웹」 · 「메일」)은 없으면 빈 글자.
+    """추천 답에서 (디자인, 지면) 을 고른다 — 목록에 있는 첫 줄. 지면(`ADVICE_PAGE` 의 이름)은 없으면 빈 글자.
 
     목록에 있는 디자인 줄이 하나도 없으면 온 답을 든 `Stop`(서버)."""
     slugs = set(slugs_of(designs))
@@ -90,6 +94,11 @@ def page_mode(mode: str, page: str, advised: bool) -> tuple[str, str]:
     if page in ADVICE_PAGE:
         return ADVICE_PAGE[page], PAGE_BY_ADVICE
     return AUTO_FALLBACK, PAGE_FALLBACK if advised else PAGE_NAMED
+
+
+def is_deck(mode: str) -> bool:
+    """문서함 줄의 모드 낱말이 장표인가 — 낱말은 몸통에 단을 「-」 로 이어 붙인다(``mail-safe``). 몸통으로 가린다."""
+    return (mode or "").split(MODE_SEP, 1)[0] == DECK_MODE
 
 
 def dial_word(word: str, words: dict[str, str]) -> str:

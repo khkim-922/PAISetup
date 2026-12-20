@@ -60,7 +60,7 @@ done
 # 상대 경로로 고른 해석기는 내보낸 나무로 옮겨 가면 엉뚱한 자리를 본다 — 본 나무 기준으로 박는다.
 case "$PY" in /*|[A-Za-z]:*) ;; */*) PY="$PWD/$PY" ;; esac
 
-log="${TMPDIR:-/tmp}/repo-gates-$(basename "$PROJECT_DIR").log"
+log="${TMPDIR:-/tmp}/repo-gates-${PROJECT_DIR##*/}.log"   # 뿌리 경로는 git 이 낸 것이라 끝 빗금이 없다
 : > "$log" 2>/dev/null || {
     printf '· 저장소 게이트 — 기록 자리(%s)에 못 쓴다. 못 쟀다.\n' "$log" >&2
     exit 2
@@ -69,13 +69,15 @@ _t0=$(date +%s)
 
 # ── 미는 커밋을 내보낸다 ──────────────────────────────────────────────────────────────
 # 내보낸 나무는 도는 동안 잠가 둔다 — 다른 판의 쓸기(`_rg_sweep`)가 도는 중인 나무를 안 걷는다.
-# _rg_clean — 내보낸 나무를 걷는다(EXIT 에서 불린다). 잠금을 풀고 걷어, 못 걷은 자리는 잠금 없이 남아 다음 판의 쓸기가 걷는다.
+# _rg_clean — 내보낸 나무를 걷는다(EXIT 에서 불린다). `--force` 둘이 잠금째 걷고, 서면 git 이 제 기록까지 지운 것이라 뒷손이 없다.
+#   못 걷으면 잠금을 풀어 둔다 — 남은 자리는 잠금 없이 남아 다음 판의 쓸기가 걷는다.
 _rg_clean() {
     [ -n "${wt:-}" ] || return 0
-    git worktree unlock "$wt" >/dev/null 2>&1
-    git worktree remove --force "$wt" >/dev/null 2>&1
-    rmdir "$wt" 2>/dev/null    # 내보내기가 못 선 빈 자리
-    git worktree prune >/dev/null 2>&1
+    if ! git worktree remove --force --force "$wt" >/dev/null 2>&1; then
+        git worktree unlock "$wt" >/dev/null 2>&1
+        [ ! -d "$wt" ] || rmdir "$wt" 2>/dev/null    # 내보내기가 못 선 빈 자리
+        git worktree prune >/dev/null 2>&1
+    fi
     [ ! -e "$wt" ] || printf '· 저장소 게이트 — 내보낸 나무를 못 걷었다(다음 푸시가 다시 걷는다): %s\n' "$wt" >&2
 }
 # _rg_sweep — 앞 판이 못 걷고 남긴 내보낸 나무(이 git 폴더의 `repo-gates.*`)를 걷는다. `--force` 하나는 잠금을 못 넘어 도는 판의 나무는 남는다.
@@ -104,23 +106,27 @@ git worktree add --detach --lock -q "$wt" HEAD >/dev/null 2>&1 || {
     printf '· 저장소 게이트 — 미는 커밋에 %s 가 없어 목록을 못 판다. 이 저장소는 [pre-push] 의 repo-gates 를 끈다.\n' "$MAP_CHECK" >&2
     exit 2
 }
+# 손의 판 — 씨앗이 판마다 더한 낱말(`_push_skip` · `_push_when`)을 한 번 읽어 둘 다 가른다.
+_marks=$(grep -oE -- '_push_(skip|when)' "$wt/$MAP_CHECK")
 # 목록을 돌리는 손은 씨앗의 새 판에서 왔다 — 옛 사본은 그 낱말을 모르고 폴더 이름으로 읽어 2 로 나간다.
-grep -q -- '_push_skip' "$wt/$MAP_CHECK" || {
-    printf '· 저장소 게이트 — %s 가 옛 판이라 푸시 판(--push · --jobs)이 없다.\n' "$MAP_CHECK" >&2
-    printf '  씨앗에서 다시 받는다:  python -X utf8 _check/borrowed_check.py --receive\n' >&2
-    exit 2
-}
+case "$_marks" in
+    *_push_skip*) ;;
+    *) printf '· 저장소 게이트 — %s 가 옛 판이라 푸시 판(--push · --jobs)이 없다.\n' "$MAP_CHECK" >&2
+       printf '  씨앗에서 다시 받는다:  python -X utf8 _check/borrowed_check.py --receive\n' >&2
+       exit 2 ;;
+esac
 
 # ── 고친 경로 — 미는 커밋까지 ──────────────────────────────────────────────────────────
 # 옮긴 파일은 옛 자리와 새 자리가 둘 다 서야 한다(`--no-renames`). 옮긴 것으로 접으면 새 이름만
 # 남아, 떠난 폴더를 지키는 게이트가 빠진다. 경로 글자는 인용 없이 그대로 낸다(`core.quotePath=false`).
-chg="${TMPDIR:-/tmp}/repo-gates-$(basename "$PROJECT_DIR").changed"
+chg="${TMPDIR:-/tmp}/repo-gates-${PROJECT_DIR##*/}.changed"
 _jobs=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 # 푸시 판(`--push`) — 저장소가 곁 선언 `[push_skip]` 에 뺀 무거운 게이트는 안 돈다(CI 는 전부 돈다).
 # 동시(`--jobs`) — 코어 수만큼. 켜기 전에 차례 판과 같은 판정이 나오는지 쟀다(결정 0073).
 set -- --run-gates --push --jobs "$_jobs"
 _base=''
-if ! grep -q -- '_push_when' "$wt/$MAP_CHECK"; then
+case "$_marks" in *_push_when*) _when=1 ;; *) _when='' ;; esac
+if [ -z "$_when" ]; then
     printf '· 저장소 게이트 — %s 가 경로로 고르기 전 판이라 푸시 판 전부를 돈다(씨앗에서 다시 받는다).\n' "$MAP_CHECK" >&2
 elif _base=$(git merge-base '@{upstream}' HEAD 2>/dev/null); then
     :

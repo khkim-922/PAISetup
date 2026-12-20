@@ -36,6 +36,9 @@
 #   ⚠ 종류 파일 폴더를 옮기거나 이름을 바꾸면 이 조각이 낡아 모든 띄우기에 헛알림이 선다 — 검사
 #   (`scripts/check-envelope-tail-note.py`)가 저장소의 그 폴더에 든 종류 파일마다 가리키는 프롬프트로는 말이 없고, 공통 종류
 #   파일에 꼬리가 서고 짓기 · 짜임 파일이 사슬로 그 파일에 닿나를 문다. 종류 파일을 담으면 게이트가 그 검사를 깨운다.
+# 못 읽은 프롬프트 — 다른 도구의 어댑터가 프롬프트를 못 읽은 띄우기(도구가 프롬프트를 암호 인자로 싣는다)에는 프롬프트 대신 표지
+#   `"prompt_unreadable":true` 를 싣는다. 그 띄우기는 가리킴을 못 가르므로 조건 꼴 꼬리 알림(안 가리켰으면 꼬리가 안 갔다 · 거둘 때의 자)을
+#   내고, 모델 막기는 안 잰다. 표지는 프롬프트 안에 서도 따옴표가 `\"` 로 싸여 인자로만 맞는다(「모델」과 같은 결).
 # 홈 자리 — `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/agent-envelope/assets/lanes/common.md` 가 없으면 이름 댈 종류 파일도 없어
 #   말이 없다.
 #
@@ -83,15 +86,18 @@ j=; while IFS= read -r _l || [ -n "$_l" ]; do j="$j$_l"; done
 case "$j" in *'"tool_name":"Agent"'*) ;; *) exit 0 ;; esac
 # 꼬리 알림과 모델 인자 — 머리말 「가르는 글자」 · 「모델」. 홈에 종류 파일이 없으면 둘 다 말이 없다(머리말 「홈 자리」)
 _tail=
+_harvest="이 레인이 리뷰 지적을 가져오면 판정 없이 올 수 있다 — 거둘 때 지적마다 이번 변경이 만든 것인가 · 심각도 · 닿는 길을 보고 스킬 norm-review-fix 로 고친다 · 버린다 · 이슈로를 가른다."
 if [ -f "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/agent-envelope/assets/lanes/common.md" ]; then
   case "$j" in
+    *'"prompt_unreadable":true'*)
+      _tail="레인 봉투 꼬리 알림 — 이 하위 에이전트 띄우기의 프롬프트를 훅이 못 읽었다(도구가 프롬프트를 읽을 수 없는 인자로 싣는다). 프롬프트가 스킬 agent-envelope 의 종류 파일(assets/lanes/ 아래)을 안 가리켰으면 레인 규칙과 보고 꼬리(판정 자 줄)가 이 레인에 안 갔다. $_harvest 막지 않았다 — 종류 파일을 가리킨 봉투이거나 계약이 필요 없는 띄우기면 그대로 둔다." ;;
     *'agent-envelope/assets/lanes/'*|*'agent-envelope\\assets\\lanes\\'*|*'agent-envelope\\assets/lanes/'*)
       case "$j" in
         *'"model":"'*) ;;
         *) printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}' "레인 모델 — 이 Agent 띄우기는 스킬 agent-envelope 의 종류 파일을 가리키는 봉투인데 model 인자가 없어 막았다. 인자가 없으면 레인은 띄우는 세션의 모델로 뜬다 — 봉투의 Carrier · model 칸에 적은 것은 레인이 읽는 글일 뿐 모델을 정하지 않는다. 모델 표가 이 무게에 대는 모델은 스킬 agent-envelope 의 scripts/carriers.py 가 찍는 deep · errand 줄에 있다. 그 모델을 model 인자로 주어 같은 띄우기를 다시 부른다 — 세션의 모델로 띄우려던 것이면 그 모델 이름을 인자로 적는다."
            exit 0 ;;
       esac ;;
-    *) _tail="레인 봉투 꼬리 알림 — 이 하위 에이전트 띄우기의 프롬프트가 스킬 agent-envelope 의 종류 파일(assets/lanes/ 아래)을 가리키지 않는다. 그래서 레인 규칙과 보고 꼬리(판정 자 줄)가 이 레인에 안 간 띄우기로 보인다. 이 레인이 리뷰 지적을 가져오면 판정 없이 올 수 있다 — 거둘 때 지적마다 이번 변경이 만든 것인가 · 심각도 · 닿는 길을 보고 스킬 norm-review-fix 로 고친다 · 버린다 · 이슈로를 가른다. 막지 않았다 — 한두 줄 조회처럼 계약이 필요 없는 띄우기면 그대로 둔다. 계약이 필요한 띄우기는 그 종류 파일을 가리키는 줄이 프롬프트 첫 줄에 선다(양식 assets/envelope.md)." ;;
+    *) _tail="레인 봉투 꼬리 알림 — 이 하위 에이전트 띄우기의 프롬프트가 스킬 agent-envelope 의 종류 파일(assets/lanes/ 아래)을 가리키지 않는다. 그래서 레인 규칙과 보고 꼬리(판정 자 줄)가 이 레인에 안 간 띄우기로 보인다. $_harvest 막지 않았다 — 한두 줄 조회처럼 계약이 필요 없는 띄우기면 그대로 둔다. 계약이 필요한 띄우기는 그 종류 파일을 가리키는 줄이 프롬프트 첫 줄에 선다(양식 assets/envelope.md)." ;;
   esac
 fi
 # 워크트리 판 — 머리말 「워크트리 판」

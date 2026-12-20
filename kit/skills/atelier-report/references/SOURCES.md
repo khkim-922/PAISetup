@@ -9,7 +9,9 @@
 - 문의 몸통 · 답의 칸 — `/api/designs` · `/api/docs` · `/api/status`(`creds_headers` · `providers` · `dial`) · `/api/advise` ·
   `/api/render`(`design` · `mode` · `extra` · `emoji` · `transform_dial` · `redress` · `files[]`) · `/api/selfcheck` ·
   `/api/patch`(`thread` · `go` · `version` · `files[]` · 그림의 `at` — 이름 · 갈래는 `/api/render` 의 `files[]` 와 같다 · 그림은 판이 설 때 본문 그림으로 등록되고 `at` 에는 `version` 이 따른다) · `/api/fix/page` · `/api/fix/figures`(`fig_ops`) · `/api/doc/discard` · `/api/handoff` · `/api/autofix`(답의 `version` 이나 `reply`) ·
-  `/out/<문서>/v<N>.html`. 칸 이름은 `scripts/door.py` 한 파일에만 선다 — 저쪽 계약이 바뀌면 거기를 고친다
+  `/out/<문서>/v<N>.html` · 장표 판의 `/out/<문서>/v<N>.pdf`(못 찍으면 503 과 까닭). 칸 이름은 `scripts/door.py` 한 파일에만 선다 — 저쪽 계약이 바뀌면 거기를 고친다
+- 지면 이름 — atelier `app/config.py` 의 `MODE_NAMES`(웹 · 메일 · 장표)와 `MODE_SEP`. 손으로 따라간다 — `scripts/resolve.py` 의 `ADVICE_PAGE`
+  가 그 표를 뒤집어 들고, 추천 줄의 지면 칸과 `--mode` 의 받는 값이 그 표에서 나온다. 저쪽이 지면을 더하면 여기 한 줄을 더한다
 - 만든 뒤 다듬기 둘의 이름과 설명 — atelier `app/static/index.html` 의 `#selfchecklabel` · `#designerlabel` 라벨(이름 글자와 `data-tip`).
   `about` 이 화면(`GET /`)에서 그대로 읽어 사람에게 옮길 말로 낸다 — 저쪽이 라벨 id 를 바꾸면 「설명을 못 읽었다」로 이름만 말한다
 - 원문구조의 이름과 설명 — 같은 화면의 `#diallabel` 라벨(이름 글자와 `data-tip`)과 화면 스크립트 `app/static/app.js` 의 `DIALTIP` 표

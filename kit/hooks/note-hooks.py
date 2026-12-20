@@ -2,7 +2,7 @@
 
     notes = load('note_hooks', 'note-hooks.py')        # 어댑터가 곁에서 부른다(이름에 `-` 가 들어 import 문으로는 못 부른다)
     notes.keep_check(paths, cwd)                      # 쓴 파일 경로들 → 검사 남기기 알림 또는 ''
-    notes.envelope_tail(prompt, config_dir)           # 하위 에이전트 프롬프트 → 봉투 꼬리 알림 또는 ''
+    notes.envelope_tail(prompt, config_dir)           # 하위 에이전트 프롬프트(못 읽었으면 None) → 봉투 꼬리 알림 또는 ''
     notes.review_fix(hook_input=None)                 # 리뷰 지적 알림 — 레인 안이면 ''(`hook_input` 은 하위 에이전트 표지를 읽을 입력)
     notes.run_shell_hook(script, payload, env, cwd)   # 껍데기 하나를 Git 의 bash 로 돌려 stdout — bash 가 없으면 None
     notes.git_bash()                                  # 껍데기를 돌릴 Git 의 bash(게이트 물음 껍데기도 이것으로 돈다)
@@ -56,6 +56,7 @@ KEEP_CHECK_IF = 'if.PostToolUse'
 RULE = re.compile(r'([A-Za-z]+)\((.*)\)\Z')   # `Write(//**/check_*.py)` — 도구(글롭)
 ABS_GLOB = '//'
 CONFIG_ENV = 'CLAUDE_CONFIG_DIR'
+PROMPT_UNREADABLE = 'prompt_unreadable'        # 못 읽은 띄우기의 표지 — 봉투 꼬리 껍데기가 이 열쇠로 가른다
 LANE_BODY = 'shell-slip.py'                    # 레인 표지를 읽는 판정(`is_lane`)의 진본
 
 
@@ -169,10 +170,11 @@ def keep_check(paths, cwd):
 
 
 def envelope_tail(prompt, config_dir):
-    """하위 에이전트 프롬프트가 스킬 agent-envelope 의 종류 파일을 안 가리키면 봉투 꼬리 알림, 아니면 ''.
+    """하위 에이전트 프롬프트가 스킬 agent-envelope 의 종류 파일을 안 가리키면 봉투 꼬리 알림, 아니면 ''. `prompt` 가 None 이면
+    못 읽은 띄우기라 껍데기에 표지를 실어 조건 꼴 꼬리 알림을 받는다(껍데기 머리말 「못 읽은 프롬프트」).
     `config_dir` — 그 도구의 스킬 홈의 부모(머리말 「봉투 꼬리의 홈 자리」)."""
-    return run_note(ENVELOPE_TAIL, 'PreToolUse', {'prompt': prompt},
-                    env={CONFIG_ENV: pathlib.Path(config_dir).as_posix()})
+    tool_input = {PROMPT_UNREADABLE: True} if prompt is None else {'prompt': prompt}
+    return run_note(ENVELOPE_TAIL, 'PreToolUse', tool_input, env={CONFIG_ENV: pathlib.Path(config_dir).as_posix()})
 
 
 def in_lane(hook_input=None):

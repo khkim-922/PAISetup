@@ -119,7 +119,9 @@ CI 대신 정기 판이 부르는 게이트는 곁 선언 `[ci_skip]` 에 `이�
 그 곁에서 동시에 돈다. 프로세스 사이 공유 자원(클립보드 · 포트 · 골든)을 러너가 스스로는 모른다.
 머리말에 `무거운 칸 — <무엇을 띄우나>` 줄이 선 검사(스킬 check-design 1 절 — 기계를 크게 쓰는 브라우저 · 오피스)는
 한 번에 하나다 — 목록 순서대로 일꾼 하나짜리 제 레인을 타고, 나머지 일꾼(`jobs - 1`)이 나머지를 옆에서
-동시에 돌린다 — 합쳐 돌리는 수는 `jobs`를 넘지 않는다.
+동시에 돌린다 — 합쳐 돌리는 수는 `jobs`를 넘지 않는다. 레인 안에서는 PC 오피스 자물쇠(곁 `_office_lock.py`)를 싣는
+검사가 든 짐을 끝으로 미룬다 — 그 자물쇠를 이 판의 다른 검사나 다른 세션이 쥐고 있으면 기다리는 동안 레인이 놀기
+때문이다. 레인은 일꾼 하나라 무거운 검사끼리는 안 겹친다.
 ⚠ **묶음은 러너 한 판 안에서만 선다** — 두 레인이 따로 러너를 부르면 서로를 모른다.
 
 **러너는 돈 게이트마다 판정 도장을 남긴다.** 「이름 · 입력 지문 · 판정 · 시각」을 저장소 git 공용 폴더 아래
@@ -127,7 +129,8 @@ CI 대신 정기 판이 부르는 게이트는 곁 선언 `[ci_skip]` 에 `이�
 같은 초록 도장이 있는 게이트를 안 돌리고 「앞서 쟀다(언제 · 지문)」로 이름을 댄다. 입력 지문은 `_check/`
 아래 파일 전부(게이트 · 부품 · 곁 선언 · 검체 · 러너 자신) · `[push_when]` 글롭에 걸린 파일들(선언이 없으면
 작업 트리의 파일 전부) · 파이썬 판과 깔린 꾸러미의 해시다 — 파일은 저장소 꼭대기 기준의 추적 파일과 무시 안 된
-새 파일이고, 한 글자라도 바뀌면 다시 돈다.
+새 파일이고, 한 글자라도 바뀌면 다시 돈다. git 이 색인과 같다고 답하고 체크아웃이 글자를 그대로 쓰는 추적 파일은 안 열고 블롭 이름을 글자의 해시로 쓴다 —
+막 내보낸 나무에서 처음 여는 파일은 윈도가 하나하나 검사해 저장소 전체를 읽으면 몇 초가 든다(`tree_ids`).
 ⚠ **지문 밖의 입력은 도장이 못 본다** — 선언이 게이트가 읽는 자리를 덜 덮으면(푸시에서 경로로 빠지는 것과 같은
   크기) · 무시된 파일(`.env` · 생성물) · 저장소 밖의 파일. 그런 게이트는 선언을 넓히거나 `[push_fresh]` 에 적는다.
   안전망은 같다 — CI 는 도장을 안 보고 전부 돈다.
@@ -463,7 +466,7 @@ def serial_chains(groups, names):
 
 STAMP_DIR = "map-check-stamps"  # git 공용 폴더 아래 도장 자리 — 작업 나무(레인)끼리 같은 자리를 본다
 STAMP_KEEP = 8                  # 게이트마다 남길 지문 수 — 레인 여럿이 서로의 도장을 밀어내지 않을 만큼
-STAMP_SCHEME = "2"              # 지문 짜임의 판 — 짜임을 바꾸면 올려서 옛 도장을 한꺼번에 무른다
+STAMP_SCHEME = "4"              # 지문 짜임의 판 — 짜임을 바꾸면 올려서 옛 도장을 한꺼번에 무른다
 MISSING = "-"                   # 목록에는 있는데 없는 파일의 해시 자리 — 지워진 것도 입력이다
 
 
@@ -489,6 +492,97 @@ def tree_files(root):
         return None
     return sorted({p for p in out.decode("utf-8", "replace").split("\0")
                    if p and "__pycache__/" not in p and not p.endswith(".pyc")})
+
+
+GIT_CLEAN_TAG = "H"                   # `ls-files -v` 의 꼬리표 — 보통 추적 파일(소문자는 「안 바뀐 걸로 친다」 · S 는 「작업 나무에서 뺐다」)
+GIT_FILE_MODES = ("100644", "100755")  # 보통 파일의 모드 — 링크 · 서브모듈은 블롭 이름이 파일 글자의 해시가 아니다
+GIT_ATTRS = ("text", "eol", "crlf", "filter", "ident", "working-tree-encoding")   # 체크아웃이 글자를 바꾸나를 가르는 속성
+GIT_NO_ATTR = ("unspecified", "unset")
+UNDECODED = "\ufffd"                   # utf-8 로 안 풀린 이름의 자리 글자 — 두 이름이 한 열쇠로 접힐 수 있다
+
+
+def blob_digest(data, algo="sha1"):
+    """글자의 git 블롭 이름 — `algo`(저장소의 개체 꼴)로 `blob <길이>\\0<글자>` 를 해시한다. 색인의 블롭 이름과 같은 꼴이라
+    읽은 파일과 안 연 파일(`tree_ids`)이 같은 글자면 같은 값을 낸다."""
+    return hashlib.new(algo, b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def _autocrlf(root):
+    """저장소에 걸린 `core.autocrlf` — input · true · false 셋으로. 모르는 값은 true 로 친다(바꾸는 쪽이 글자를 읽게 한다)."""
+    out = _git(root, "config", "--get", "core.autocrlf")
+    v = (out or b"").decode("utf-8", "replace").strip().lower()
+    return "input" if v == "input" else "false" if v in ("", "false", "no", "off", "0") else "true"
+
+
+def _verbatim(attrs, autocrlf):
+    """체크아웃이 블롭 글자를 그대로 쓰나 — 속성(`git check-attr`)과 `core.autocrlf` 로만 가른다(파일을 안 연다).
+
+    체크아웃의 바꿈은 줄끝을 CRLF 로 · 거르개 · `$Id$` · 글자 꼴이다. 그대로인 자리 — 거르개 · ident · 글자 꼴이 없고, 글이
+    아니거나(`-text`) · 내보낼 줄끝이 LF 거나(`eol=lf` · `crlf=input` — LF 로의 체크아웃은 CR 을 더하지도 빼지도 않는다) ·
+    줄끝 속성 없이 autocrlf 가 input 이거나 false 이면서 text 도 없을 때. 그 밖(줄끝을 정하는 데 `core.eol` 이 드는 자리 포함)은
+    모른다로 치고 글자를 읽는다.
+    """
+    if any(attrs.get(k, "unspecified") not in GIT_NO_ATTR for k in ("filter", "ident", "working-tree-encoding")):
+        return False
+    text, eol, crlf = (attrs.get(k, "unspecified") for k in ("text", "eol", "crlf"))
+    if text == "unset" or crlf == "unset" or eol == "lf" or crlf == "input":
+        return True
+    if eol != "unspecified" or crlf != "unspecified":
+        return False
+    return autocrlf == "input" or (autocrlf == "false" and text == "unspecified")
+
+
+def _check_attrs(root, paths, env):
+    """경로마다 `GIT_ATTRS` 의 값 — 경로 → {속성: 값}. git 이 못 답하면 None."""
+    try:
+        out = subprocess.run(["git", "-C", str(root), "check-attr", "--stdin", "-z", *GIT_ATTRS],
+                             input="\0".join(paths).encode("utf-8"), capture_output=True, env=env, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    f = out.stdout.decode("utf-8", "replace").split("\0")
+    attrs = {}
+    for k in range(0, len(f) - 2, 3):
+        attrs.setdefault(f[k], {})[f[k + 1]] = f[k + 2]
+    return attrs
+
+
+def tree_ids(root):
+    """안 열고 글자의 블롭 이름을 아는 추적 파일 — 뿌리 기준 `/` 경로 → 블롭 이름(`blob_digest` 와 같은 꼴). git 이 못 답하면 빈 사전.
+
+    지문이 이 파일들은 안 연다. 막 내보낸 나무(푸시 판)에서는 처음 여는 파일마다 윈도가 검사를 끼워 수천 장이면 몇 초가 든다.
+    드는 것 — 색인과 같고(`git status` 에 안 걸림 · 꼬리표 보통 · 0 단계 · 보통 파일) 체크아웃이 블롭 글자를 그대로 쓰는(`_verbatim`)
+    파일. 그 파일의 작업 나무 글자가 곧 블롭이라 색인의 블롭 이름이 그 글자의 `blob_digest` 와 같다 — 읽은 파일과 같은 꼴이라
+    고친 채 쟀다가 커밋한 같은 글자도 같은 지문이다. 이름이 안 풀린 경로(`UNDECODED`)는 안 든다 — 두 이름이 한 열쇠로 접힌다.
+    ⚠ git 의 「같다」는 크기 · 시각, 갈림이 의심되면 글자로 가른다 — 크기와 시각을 그대로 둔 채 글자만 바꾼 파일은 못 본다.
+      커밋 · 몸통 러너의 판정 도장(`.githooks/gate-stamp.py` 의 `w=`)이 믿는 눈과 같다. 체크아웃 뒤 속성 · autocrlf 만 바꿔
+      다시 안 내보낸 파일도 못 본다 — 푸시 판은 늘 새로 내보낸 나무라 그 자리가 없다.
+    """
+    staged = _git(root, "ls-files", "-s", "-v", "-z")
+    if staged is None:
+        return {}
+    env = dict(_gate_env(), GIT_OPTIONAL_LOCKS="0")    # 묻기만 한다 — 색인을 고쳐 쓰면 곁의 git 과 다툰다
+    try:
+        st = subprocess.run(["git", "-C", str(root), "status", "--porcelain=v1", "-z", "--untracked-files=no",
+                             "--no-renames", "--ignore-submodules=none"], capture_output=True, env=env, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if st.returncode != 0:
+        return {}
+    dirty = {e[3:].decode("utf-8", "replace") for e in st.stdout.split(b"\0") if len(e) > 3}
+    clean = {}
+    for entry in staged.decode("utf-8", "replace").split("\0"):
+        head, _, path = entry.partition("\t")
+        f = head.split(" ")
+        if (len(f) == 4 and f[0] == GIT_CLEAN_TAG and f[1] in GIT_FILE_MODES and f[3] == "0"
+                and path not in dirty and UNDECODED not in path):
+            clean[path] = f[2]
+    attrs = _check_attrs(root, list(clean), env) if clean else {}
+    if attrs is None:
+        return {}
+    crlf = _autocrlf(root)
+    return {p: h for p, h in clean.items() if _verbatim(attrs.get(p, {}), crlf)}
 
 
 def stamp_home(root):
@@ -520,12 +614,12 @@ class StampBook:
     도장은 **지문마다 파일 하나**(`<자리>/<게이트>/<지문>.json`)다 — 게이트마다 한 파일에 모으면 두 판이
     읽고 고쳐 쓰는 사이 한쪽이 다른 쪽의 빨강을 지우고 옛 초록을 되살린다. 파일 하나를 통째로 갈아 끼우면
     합치는 쓰기가 없다.
-    `root` 는 저장소 꼭대기(지문의 경로 기준)이고, `lister` 는 작업 트리의 파일 목록을 내는 자리다 — 본판은
-    `tree_files`(git), 자기 이빨은 임시 나무를 걷는 손을 끼운다.
+    `root` 는 저장소 꼭대기(지문의 경로 기준)이고, `lister` 는 작업 트리의 파일 목록을, `ids` 는 안 열고 해시를 아는 파일
+    (경로 → 해시)을 내는 자리다 — 본판은 `tree_files` · `tree_ids`(git), 자기 이빨은 임시 나무를 걷는 손과 빈 사전을 끼운다.
     """
 
-    def __init__(self, check_dir, when, home, root=None, lister=tree_files):
-        self.check_dir, self.when, self.home, self.lister = Path(check_dir), when, Path(home), lister
+    def __init__(self, check_dir, when, home, root=None, lister=tree_files, ids=tree_ids):
+        self.check_dir, self.when, self.home, self.lister, self.ids = Path(check_dir), when, Path(home), lister, ids
         self.root = Path(root) if root else self.check_dir.parent
 
     @classmethod
@@ -546,7 +640,8 @@ class StampBook:
         """지금 작업 트리로 지문을 내는 손 — 게이트 이름 → 지문. 목록을 못 뽑으면 None.
 
         지문 = 게이트 이름 · 파이썬과 꾸러미 · `_check/` 아래 파일 전부(게이트 · 부품 · 곁 선언 · 검체 · 러너 자신) ·
-        `[push_when]` 글롭에 걸린 파일(선언이 없으면 작업 트리 전부)의 글자 해시.
+        `[push_when]` 글롭에 걸린 파일(선언이 없으면 작업 트리 전부)의 글자 해시(`blob_digest`). 작업 나무 글자가 곧 색인의
+        블롭인 추적 파일은 열지 않고 블롭 이름을 쓴다(`tree_ids`) — 같은 꼴이라 어느 길로 재도 같은 글자는 같은 값이다.
         ⚠ **글자를 못 잰 자리는 이 판만의 값으로 넣는다** — 디렉터리(서브모듈) · 권한 · 이름이 안 풀린 경로를
           고정값으로 두면 그 속이 바뀌어도 지문이 같아 틀린 초록을 믿는다. 이 판만의 값이면 도장이 안 맞아 돈다.
           없는 파일만 고정값(`MISSING`)이다 — 지워진 상태는 그 자체가 잴 수 있는 입력이다.
@@ -554,14 +649,15 @@ class StampBook:
         paths = self.lister(self.root)
         if paths is None:
             return None
-        cache = {}
+        cache = dict(self.ids(self.root))
+        algo = "sha256" if len(next(iter(cache.values()), "")) == 64 else "sha1"   # 색인의 블롭 이름과 같은 개체 꼴
 
         def digest(p):
             if p not in cache:
                 try:
-                    if "�" in p:
+                    if UNDECODED in p:
                         raise OSError("이름이 utf-8 로 안 풀린다")
-                    cache[p] = hashlib.sha256((self.root / p).read_bytes()).hexdigest()
+                    cache[p] = blob_digest((self.root / p).read_bytes(), algo)
                 except FileNotFoundError:
                     cache[p] = MISSING
                 except OSError:
@@ -774,7 +870,7 @@ def run_gates(check_dir, rows, needs, run=None, jobs=1, plan=None,
             return EXIT_UNMEASURED, [], []
         rows = [n for n in rows if n in only]
     todo = [n for n in rows if n not in needs and n not in known and (Path(check_dir) / n).is_file()]
-    before = book.snap() if book else None
+    before = book.snap() if book and todo else None     # 돌 것이 없으면 남길 도장도 없다 — 지문을 안 낸다
     fp0 = {n: before(n) for n in todo} if before else {}
     futures, chains, pools, heavy = _schedule(run, check_dir, todo, jobs, serial)
     bad, cant, ran, took, verdicts = _collect(run, check_dir, rows, needs, known, futures, jobs > 1)
@@ -803,15 +899,22 @@ def _batch(run, check_dir, names):
 # 머리말에 `무거운 칸 — <무엇을 띄우나>` 한 줄을 단다. 줄 머리의 주석 표지(`#` · `//` · 덩어리 주석의 `*`)와 빈칸 뒤에
 # 선 그 문장 하나만 무게를 안다 — 씨앗은 일반판이라 브라우저 뒷정리 이름을 추측하지 않고 선언만 본다.
 HEAVY_MARK = re.compile(r"^[#/* \t]*무거운 칸 — ", re.MULTILINE)
+# PC 오피스 자물쇠(곁 씨앗 `_office_lock.py`)를 싣는 줄 — 싣는 검사는 그 자물쇠를 쥔다. 이 판의 다른 검사 · 다른 세션이 먼저
+# 쥐었으면 놓을 때까지 기다린다.
+OFFICE_LOCK_MARK = re.compile(r"^[ \t]*(?:import|from)[ \t]+_office_lock\b", re.MULTILINE)
 
 
-def _heavy(check_dir, name):
-    """게이트 `name` 이 무거운 칸이냐 — 파일 글자에서 「무거운 칸」 줄을 찾는다(`HEAVY_MARK`). 못 읽으면 무겁지 않다 — 판정은 러너가 말린다."""
+def _marks(check_dir, name):
+    """게이트 `name` 의 (무거운 칸이냐, 오피스 자물쇠를 싣느냐) — 파일 글자에서 `HEAVY_MARK` · `OFFICE_LOCK_MARK` 를 찾는다.
+
+    못 읽으면 둘 다 아니다 — 판정은 러너가 말린다. 자물쇠는 제 파일이 싣는 것만 본다 — 부품을 거쳐 쥐는 검사는 자물쇠를 안
+    쥐는 쪽으로 읽혀 레인에서 앞에 설 뿐이다 — 레인은 일꾼 하나라 그래도 아무것과 안 겹친다(`_schedule`).
+    """
     try:
         text = (Path(check_dir) / name).read_text(encoding="utf-8", errors="replace")
     except OSError:
-        return False
-    return bool(HEAVY_MARK.search(text))
+        return False, False
+    return bool(HEAVY_MARK.search(text)), bool(OFFICE_LOCK_MARK.search(text))
 
 
 def _schedule(run, check_dir, todo, jobs, serial):
@@ -821,18 +924,23 @@ def _schedule(run, check_dir, todo, jobs, serial):
     하나씩 따로 건다. 차례 판(`jobs` 1)은 걸 것이 없어 ({}, [], None, []).
     무거운 칸(`HEAVY_MARK` — check-design 1 절)은 일꾼 하나짜리 제 레인이 목록 순서대로 혼자 돌고, 나머지
     `jobs - 1` 일꾼이 나머지를 옆에서 동시에 돌린다 — 무거운 검사가 둘 이상 겹치면 기기가 바빠져 검사 안의 시한이
-    먼저 닳고 헛울림이 나기 때문이다. 무거운 사슬은 통째로 무거운 쪽에 선다. 모음에 낼 무거운 칸 이름들은 레인이
-    돌린 순서 그대로다. 부작용 — 일꾼 스레드가 게이트를 띄운다.
+    먼저 닳고 헛울림이 나기 때문이다. 무거운 사슬은 통째로 무거운 쪽에 선다. 레인 안에서는 오피스 자물쇠를 싣는
+    검사가 든 짐(`OFFICE_LOCK_MARK`)을 뒤로 미룬다 — 자물쇠는 가벼운 쪽의 같은 자물쇠 검사나 다른 세션이 먼저 쥘 수
+    있어 그 짐이 앞에 서면 레인이 기다리며 놀고, 자물쇠와 상관없는 무거운 검사가 그 사이에 돌 수 있다. 레인은
+    일꾼 하나라 미루기는 레인 안의 차례만 정하고 무엇이 무엇과 겹치나는 정하지 않는다. 모음에 낼 무거운 칸 이름들은
+    레인이 돌린 순서 그대로다. 부작용 — 일꾼 스레드가 게이트를 띄운다.
     """
     if jobs <= 1:
         return {}, [], None, []
     chains = serial_chains(serial or {}, todo)
     chained = {n for c in chains for n in c}
     tasks = sorted(chains + [[n] for n in todo if n not in chained], key=lambda c: todo.index(c[0]))
-    heavy_of = {n: _heavy(check_dir, n) for n in todo}
-    heavy_tasks = [c for c in tasks if any(heavy_of[n] for n in c)]
+    marks = {n: _marks(check_dir, n) for n in todo}
+    heavy_of = {n: marks[n][0] for n in todo}
+    heavy_tasks = sorted((c for c in tasks if any(heavy_of[n] for n in c)),
+                         key=lambda c: any(marks[n][1] for n in c))    # 안정 정렬 — 갈래 안은 목록 순서 그대로
     light_tasks = [c for c in tasks if not any(heavy_of[n] for n in c)]
-    heavy = [n for c in tasks for n in c if heavy_of[n]]
+    heavy = [n for c in heavy_tasks for n in c if heavy_of[n]]
     if not heavy_tasks:
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=jobs)
         futures = {}
@@ -1896,6 +2004,11 @@ def _walk(root):
     return sorted(p.relative_to(root).as_posix() for p in Path(root).rglob("*") if p.is_file())
 
 
+def _no_ids(_root):
+    """도장의 안 열고 아는 해시 갈아 끼움 — git 이 없는 임시 나무라 모든 파일을 글자로 읽는다."""
+    return {}
+
+
 def _stamp_tree(rows, map_text, grows, tmps):
     """㉹ 의 임시 나무 — (뿌리, `_check/` 폴더, 도장 장부). 검사 파일은 빈 파일 · 문서와 소스 폴더를 세운다. 도장 자리는 트리 밖이다."""
     sroot = _kept(tmps, Path(tempfile.mkdtemp(prefix="map-check-stamp-")))
@@ -1908,7 +2021,7 @@ def _stamp_tree(rows, map_text, grows, tmps):
     (sroot / "docs").mkdir()
     (sroot / "docs" / "a.md").write_text("문서\n", encoding="utf-8")
     (sroot / "src").mkdir()
-    return sroot, sdir, StampBook(sdir, {grows[0]: ["docs/*.md"]}, shome, lister=_walk)
+    return sroot, sdir, StampBook(sdir, {grows[0]: ["docs/*.md"]}, shome, lister=_walk, ids=_no_ids)
 
 
 def _quiet_gates(sdir, roster, needs, book, **kw):
@@ -1939,7 +2052,7 @@ def _stamp_top(sroot, doc_g, tmps):
     ndir.mkdir(parents=True)
     (ndir / doc_g).write_text("", encoding="utf-8")
     nbook = StampBook(ndir, {doc_g: ["docs/*.md"]}, Path(tempfile.mkdtemp(prefix="map-check-home-")),
-                      root=sroot, lister=_walk)
+                      root=sroot, lister=_walk, ids=_no_ids)
     tmps.append(nbook.home)
     n_fp = nbook.snap()(doc_g)
     nbook.put(doc_g, n_fp, EXIT_OK, 0.0)

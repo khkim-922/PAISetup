@@ -1,7 +1,8 @@
 """local 레인의 도구 막음 — 레인이 도구를 부르기 전마다(PreToolUse 훅) 두 가지를 가른다. 하나는 창 끝의 인계다: 로컬 추론 서버에
 지금 문맥이 얼마나 찼나를 묻고, 창 끝이 가까워지면 두 단으로 막는다. 정리 단에서는 새 재료를 끌어오는 도구만 막아 레인이 아는 것을
 트리에 남기게 하고, 인계 단에서는 모든 도구를 막아 마지막 말(보고나 인계)만 남긴다. 다른 하나는 게이트 파일이다: 커밋 게이트의
-몸통 · 선언(`.githooks/` · `gates.conf`)을 짚는 부름은 창이 얼마나 찼든 막는다(`gate_file`).
+몸통 · 선언(`.githooks/` · `gates.conf`)을 짚는 부름은 창이 얼마나 찼든 막는다(`gate_file`). 그리고 그림 파일을 여는 Read 는
+서버가 그림을 못 읽는 판이면 막는다(`image_read`).
 
     python lane_handoff.py < <훅 입력 JSON>
 
@@ -35,6 +36,10 @@
 **왜 게이트 파일을 막나** — local 레인은 제 트리에서 커밋해 커밋 게이트를 지난다. 게이트에 막히면 작은 창의 레인이 막힌 까닭을
 캐러 게이트 · 훅 파일을 읽다 창을 다 써 한 판이 빈손이 된다. 까닭은 게이트가 찍은 판정 줄이 이미 들고, 「열지 말라」는 글은 이
 레인을 못 막는다 — 그래서 훅이 막는다. 재기와 무관해 서버에 묻기 전에 가른다.
+
+**왜 그림을 막나** — 서버가 그림 해석기 없이 뜬 판이면 그림이 든 요청은 서버가 500 으로 거절하고, CLI 는 그 자리에서 레인을 끝낸다.
+서버는 그림을 읽나를 상태(`/props` 의 `modalities.vision`)로 알린다 — 거짓일 때만 막고, 못 읽으면 막지 않는다. PDF 도 Read 가 페이지를
+그림으로 싣는다.
 
 ⚠ **덧말은 사실로 쓴다** — 명령조의 바깥 글은 프롬프트 주입 방어에 걸릴 수 있다.
 """
@@ -96,6 +101,8 @@ HANDOFF_SPEC = (f'맡은 일이 다 끝났으면 보통 보고, 남은 일이 �
 # 한 응답이 도구 여럿을 함께 부르면 훅은 결과가 붙기 전의 같은 문맥 값으로 하나씩 본다 — 하나씩은 문턱 아래여도 결과가 함께 붙어
 #   천장을 넘는다. 그래서 같은 문맥 값에서 먼저 연 부름의 어림을 쌓아(`PENDING_DIR` · 대화마다 파일 하나) 단을 그 합으로 가른다
 READ_TOOL = 'Read'
+IMAGE_EXT = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf')   # Read 가 그림으로 싣는 파일 — 그림 문(`.claude/hooks/image-gate.py`)의 IMG_EXT · PDF_EXT 와 같은 집합
+PROPS_PATH = '/props'        # 서버 상태 — 그림을 읽나는 `modalities.vision` 이 든다(llama-server)
 BYTES_PER_TOKEN = 2.5        # 읽은 결과(줄 번호 포함)의 바이트 대 토큰 — 잰 값보다 작게 둬 토큰을 넉넉히 센다(`DESIGN.md` 「잰 것」)
 READ_MAX_TOKENS = 25000      # CLI 의 Read 가 한 번에 내는 상한 — 넘는 파일은 내용 대신 짧은 오류를 낸다
 BIG_READ_SHARE = 16          # 줄 범위 없이 여는 Read 가 천장의 이 분의 1 을 넘으면 막는다 — 큰 파일 몇 장을 통째로 읽은 판이 인계로 끊겼다
@@ -104,14 +111,20 @@ PENDING_DIR = 'claude-lane-handoff'   # 시스템 임시 자리 밑
 LOCK_WAIT_SEC = 1.0          # 함께 뜬 훅끼리 쌓인 어림 파일을 차례로 쓰는 잠금의 기다림 — 못 쥐면 어림 없이 가른다
 
 
-def slot_fill(url=None):
-    """서버 첫 슬롯의 (지금 찬 토큰, 창) — 못 물으면 None. 서버 주소는 CLI 가 요청을 보내는 곳(`BASE_URL_ENV`)이다."""
+def server_json(path, url=None):
+    """서버의 `path` 칸(풀린 JSON) — 서버 주소가 없으면 None, 못 물으면 OSError · ValueError. 서버 주소는 CLI 가 요청을 보내는 곳
+    (`BASE_URL_ENV`)이다."""
     url = url or os.environ.get(BASE_URL_ENV)
     if not url:
         return None
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # 루프백이다 — 사용자 프록시를 안 탄다
-    with opener.open(url + SLOTS_PATH, timeout=SLOTS_TIMEOUT_SEC) as r:
-        slots = json.loads(r.read())
+    with opener.open(url + path, timeout=SLOTS_TIMEOUT_SEC) as r:
+        return json.loads(r.read())
+
+
+def slot_fill(url=None):
+    """서버 첫 슬롯의 (지금 찬 토큰, 창) — 못 물으면 None."""
+    slots = server_json(SLOTS_PATH, url)
     first = slots[0] if isinstance(slots, list) and slots and isinstance(slots[0], dict) else {}
     used, window = first.get('n_prompt_tokens'), first.get('n_ctx')
     if isinstance(used, int) and isinstance(window, int) and window > 0:
@@ -336,6 +349,28 @@ def gate_file(tool_input):
     return any(isinstance(v := (tool_input or {}).get(k), str) and GATE_FILE_RE.search(v) for k in GATE_INPUT_KEYS)
 
 
+def image_read(tool, tool_input):
+    """그림(PDF 포함) 파일을 여는 Read 인가."""
+    return tool == READ_TOOL and str((tool_input or {}).get('file_path', '')).lower().endswith(IMAGE_EXT)
+
+
+def server_sees(url=None):
+    """서버가 그림을 읽나 — `/props` 의 `modalities.vision`. 서버 주소가 없거나 그 칸을 못 읽으면 None(막지 않는다)."""
+    try:
+        props = server_json(PROPS_PATH, url)
+    except (OSError, ValueError):
+        return None
+    vision = (props.get('modalities') or {}).get('vision') if isinstance(props, dict) else None
+    return vision if isinstance(vision, bool) else None
+
+
+def image_message(tool_input):
+    name = Path(str((tool_input or {}).get('file_path', ''))).name or '그 파일'
+    return (f'레인 그림 — 이 레인의 로컬 서버 판은 그림을 못 읽는다(서버 상태의 modalities.vision 이 거짓). {name} 같은 그림 · PDF 파일은 '
+            '이 레인에서 열리지 않는다 — 여는 요청은 서버가 거절해 레인이 그 자리에서 끝난다. 같은 사실은 HTML · 표 · 글 원본에서 읽을 수 있고, '
+            '그림으로만 볼 수 있는 것은 보고에 「그림으로 확인할 것」으로 적어 부른 쪽에 맡긴다.')
+
+
 def gate_message():
     return ('레인 게이트 파일 — 커밋 게이트의 몸통 · 선언(.githooks/ · gates.conf)은 이 레인에서 열리지 않는다. 게이트가 막은 까닭은 '
             '커밋 출력의 판정 줄(✖ · 막은 검사)이 든다. 같은 빨강이 나아짐 없이 두 번이면 커밋 없이 고친 파일과 그 판정 줄을 보고로 '
@@ -380,7 +415,13 @@ def main():
         data = json.load(sys.stdin)
         if not isinstance(data, dict) or data.get('hook_event_name') != EVENT:
             return 0
-        reason = gate_message() if gate_file(data.get('tool_input')) else verdict(data, slot_fill())
+        tool, tool_input = data.get('tool_name'), data.get('tool_input')
+        if gate_file(tool_input):
+            reason = gate_message()
+        elif image_read(tool, tool_input) and server_sees() is False:
+            reason = image_message(tool_input)
+        else:
+            reason = verdict(data, slot_fill())
     except Exception:  # noqa: BLE001 — 재다 지면 조용히 끝난다(머리말 ⚠)
         return 0
     if reason:

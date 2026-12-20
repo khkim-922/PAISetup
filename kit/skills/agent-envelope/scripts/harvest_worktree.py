@@ -22,7 +22,9 @@
      난 파일은 표식을 남긴 채 손에 남긴다. 본 사본에 커밋 안 한 변경이 있는 파일과 더하기 · 지우기가 엇갈린 파일은 안 얹는다
   4. 복사한 글 파일에서 충돌 표식(`<<<<<<<` 로 열리고 `=======` · `>>>>>>>` 가 따르는 것)을 찾는다
   5. `--remove` 면 못 얹은 커밋 · 겹침 · 어긋남 · 표식이 없을 때만 트리와 그 브랜치를 걷는다. 손으로 얹은 뒤에는 `--force` 를 같이
-     준다 — 얹었는지는 기계가 못 가른다. 잠긴 트리(레인이 도는 중)는 `--force` 로도 안 걷고 말한다
+     준다 — 얹었는지는 기계가 못 가른다. 잠긴 트리(레인이 도는 중)는 `--force` 로도 안 걷고 말한다.
+     `--into` 없는 `--remove` 는 첫 worktree 에 얹을 레인 커밋이 다른 worktree 하나에 이미 다 들었으면 그 worktree 를 본 사본으로
+     잡는다 — 다른 사본에 거둔 레인을 걷기만 하는 부름이다. 거두기의 끝 줄은 본 사본을 `--into` 로 박은 걷기 명령을 댄다
 종료 — 0 다 거뒀다 · 1 손에 남은 것이 있다(못 얹은 커밋 · 겹침 · 해시 어긋남 · 충돌 표식 · 잠긴 트리) · 2 못 쟀다(트리가 아니다 ·
   git 이 졌다) · 4 부르는 법이 틀렸다
 안 하는 것 — 레인 가지의 병합 커밋은 안 얹는다 · 본 사본을 밀지 않는다.
@@ -473,11 +475,48 @@ MERGED_WORDS = ('merged', 'merge-conflict')
 DRY_TAG = '(dry-run) '
 
 
+def carryable(main, main_head, tree_head):
+    """본 사본에 얹을 레인 커밋을 가른다 → (얹을 커밋들, 인계 초안만 든 커밋들) — 둘 다 `lane_commits` 꼴이다."""
+    todo, drafts = lane_commits(main, main_head, tree_head), []
+    for commit in todo:
+        cut, names = drafts_of(main, commit[0])
+        if cut and len(cut) == len(names):
+            drafts.append(commit)
+    return [c for c in todo if c not in drafts], drafts
+
+
+def harvested_into(blocks, entry, main, tree_head):
+    """기본 본 사본(첫 worktree)에 얹을 레인 커밋이 다른 worktree 하나에 이미 다 들었으면 그 worktree 의 자리 — 아니면 None.
+    `--into` 로 다른 사본에 거둔 레인을 `--into` 없이 걷을 때다. 그대로 두면 거둔 커밋이 첫 worktree 에 한 번 더 얹혀 해시만 다른
+    같은 고침이 서고, 다음 빨리감기가 막힌다. 「들었다」는 둘 가운데 하나다 — 커밋마다 같은 패치가 있다(`git log --cherry-pick`) ·
+    레인이 고친 파일(인계 초안은 뺀다)이 그 worktree HEAD 에서 레인 끝과 같다. 뒤의 것은 초안을 빼고 얹어 패치가 달라진 커밋을
+    알아본다. 레인 끝 위에 선 worktree(레인 위에 띄운 레인)는 고르지 않는다 — 거둔 사본이 아니라 그 레인을 이어 짓는 트리다."""
+    head = git(main, 'rev-parse', 'HEAD').strip()
+    if not carryable(main, head, tree_head)[0]:
+        return None
+    base = git(main, 'merge-base', head, tree_head).strip()
+    paths = [p for p in zsplit(git(main, 'diff', '--name-only', '--no-renames', '-z', base, tree_head)) if not is_draft(main, p)]
+    for lines in blocks[1:]:
+        if lines is entry or not lines or any(line == 'bare' or line.startswith('prunable') for line in lines):
+            continue
+        heads = [line[len('HEAD '):] for line in lines if line.startswith('HEAD ')]
+        place = Path(lines[0][len('worktree '):])
+        # 레인 끝과 같은 HEAD 는 고른다 — 같은 초 안에 얹으면 얹은 커밋의 해시가 레인 커밋과 같아진다
+        if not heads or not place.is_dir() or (heads[0] != tree_head and git_run(
+                main, 'merge-base', '--is-ancestor', tree_head, heads[0]).returncode == 0):
+            continue
+        if not carryable(main, heads[0], tree_head)[0] or (paths and git_run(
+                main, '--literal-pathspecs', 'diff', '--quiet', heads[0], tree_head, '--', *paths).returncode == 0):
+            return place.resolve()
+    return None
+
+
 def grasp(a):
-    """트리 · 본 사본 · 출발점을 잡는다 → 자리 사전(tree · main · tree_head · main_head · base · branch · ahead).
+    """트리 · 본 사본 · 출발점을 잡는다 → 자리 사전(tree · main · tree_head · main_head · base · branch · ahead · first).
     아무것도 만지기 전의 울타리 셋 — 트리가 저장소 뿌리가 아니거나, 본 사본과 같거나, 본 사본의 worktree 목록에 없으면 Fence. 목록에
     없으면 본 사본을 잘못 가린 것이라(훅이 물려준 변수 · 다른 저장소의 트리) 복사가 엉뚱한 저장소를 고친다. worktree 목록은 한 판에
-    한 번 읽는다."""
+    한 번 읽는다. `--into` 없는 `--remove` 는 레인을 이미 거둔 다른 worktree(`harvested_into`)가 있으면 그것을 본 사본으로 잡고,
+    비껴 간 첫 worktree 를 `first` 에 둔다(아니면 None)."""
     tree = Path(a.tree).resolve()
     try:
         top = Path(git(tree, 'rev-parse', '--show-toplevel').strip()).resolve()
@@ -494,6 +533,11 @@ def grasp(a):
     if entry is None:
         raise Fence(f'본 사본 {main} 의 worktree 목록에 이 트리가 없다 — 거두지 않는다. 본 사본이 맞으면 --into 로 대고, 다른 저장소의 트리면 이 스크립트의 일이 아니다')
     tree_head = git(tree, 'rev-parse', 'HEAD').strip()
+    first = None
+    if a.remove and not a.into:
+        elsewhere = harvested_into(blocks, entry, main, tree_head)
+        if elsewhere is not None:
+            first, main = main, elsewhere
     main_head = git(main, 'rev-parse', 'HEAD').strip()
     base = git(main, 'merge-base', main_head, tree_head).strip()
     try:
@@ -502,7 +546,7 @@ def grasp(a):
         branch = None
     ahead = git(main, 'rev-list', '--count', f'{base}..{main_head}').strip()
     return {'tree': tree, 'main': main, 'tree_head': tree_head, 'main_head': main_head,
-            'base': base, 'branch': branch, 'ahead': ahead}
+            'base': base, 'branch': branch, 'ahead': ahead, 'first': first}
 
 
 CARRY_WORDS = {'carried': 'carried', 'redrawn': 'redrawn', 'same': 'same-commit'}   # 얹기의 끝 → 상태 낱말
@@ -602,11 +646,17 @@ def cut_link(path):
 
 
 def unlink_modules(tree):
-    """트리의 `node_modules` 에 걸린 꾸러미 연결(`<이름>` · `@묶음/<이름>`)을 끊고 비게 된 폴더를 걷는다 — 연결이 남은 트리는 git 이
-    걷었다고 답하고도 폴더째 남긴다.
-    ⚠ 통째로 지우지 않는다 — 연결을 따라 내려가면 그것이 가리키는 전역 꾸러미가 지워진다. 연결은 하나씩 끊고 폴더는 비었을 때만 걷는다."""
+    """트리의 `node_modules` 에 걸린 연결을 끊고 비게 된 폴더를 걷는다 — 연결이 남은 트리는 git 이 걷었다고 답하고도 폴더째 남긴다.
+    연결은 두 꼴이다: `node_modules` 통째가 본 사본의 것을 가리키거나(하네스가 세운 레인 트리), 그 안의 꾸러미(`<이름>` ·
+    `@묶음/<이름>`)가 전역 꾸러미를 가리킨다(세션 시작 훅의 배선).
+    ⚠ 통째로 지우지 않는다 — 연결을 따라 내려가면 그것이 가리키는 꾸러미가 지워진다. 연결은 하나씩 끊고 폴더는 비었을 때만 걷는다."""
     top = Path(tree) / 'node_modules'
-    if not top.is_dir() or is_link(top):
+    if not os.path.lexists(top):
+        return
+    if is_link(top):
+        cut_link(top)
+        return
+    if not top.is_dir():
         return
     for entry in list(top.iterdir()):
         if is_link(entry):
@@ -680,11 +730,19 @@ def stuck_line(count, head):
             f'다시 거둔다. 손으로 얹었으면 다시 부른다 — 이미 든 고침은 「같다」로 센다')
 
 
-def closing_lines(left, dry, remove, carried):
-    """끝 말 — 남은 것이 있으면 그 수와 다음 걸음, 없으면 다 거뒀다(또는 dry-run) · 커밋을 얹었으면 얹은 나무를 재라는 말."""
+def remove_command(seat, merge, force):
+    """트리를 걷는 다음 명령 한 줄 — 이 판의 본 사본을 `--into` 로 박고 받은 `--merge` 를 잇는다. 본 사본을 빼면 걷는 부름이 거둘
+    곳을 다시 골라, 첫 worktree 가 아닌 사본에 거둔 커밋을 첫 worktree 에 한 번 더 얹는다."""
+    return shlex.join([PYTHON_WORD, Path(__file__).resolve().as_posix(), seat['tree'].as_posix(), '--into', seat['main'].as_posix(),
+                       *(['--merge'] if merge else []), '--remove', *(['--force'] if force else [])])
+
+
+def closing_lines(left, dry, remove, carried, seat, merge):
+    """끝 말 — 남은 것이 있으면 그 수와 다음 걸음, 없으면 다 거뒀다(또는 dry-run) · 커밋을 얹었으면 얹은 나무를 재라는 말. 걷는 걸음은
+    그대로 칠 명령(`remove_command`)으로 댄다."""
     if left:
-        return [f'남은 것 {len(left)} — 겹친 파일은 손으로 얹고, 다 얹으면 --remove --force 로 트리를 걷는다']
-    lines = ['dry-run — 아무것도 바꾸지 않았다'] if dry else ([] if remove else ['다 거뒀다 — 트리는 --remove 로 걷는다'])
+        return [f'남은 것 {len(left)} — 겹친 파일은 손으로 얹고, 다 얹으면 트리를 걷는다: {remove_command(seat, merge, True)}']
+    lines = ['dry-run — 아무것도 바꾸지 않았다'] if dry else ([] if remove else [f'다 거뒀다 — 트리는 이것으로 걷는다: {remove_command(seat, merge, False)}'])
     return lines + (['다음: 레인들을 다 얹은 뒤 얹은 나무를 한 번 잰다 — 레인의 게이트는 제 트리만 쟀다'] if carried else [])
 
 
@@ -712,10 +770,9 @@ def run(a):
     loose = sorted(path for path, kind in lane.items() if kind != 'D' and is_draft(main, path))
     lane = {path: kind for path, kind in lane.items() if path not in loose}
     moved, moved_dirs = moved_in_main(main, seat['base'], seat['main_head'])
-    todo = lane_commits(main, seat['main_head'], seat['tree_head'])
-    split = [(c, drafts_of(main, c[0])) for c in todo]
-    drafts = [c for c, (d, names) in split if d and len(d) == len(names)]
-    todo = [c for c in todo if c not in drafts]
+    todo, drafts = carryable(main, seat['main_head'], seat['tree_head'])
+    if seat['first']:
+        print(f'이미 {main} 에 거둔 레인이다 — 그 사본을 본 사본으로 잡는다(첫 worktree {seat["first"]} 에는 안 얹는다)')
     print(header_line(seat, todo))
     show(say(seat, tag, ('draft', subject, '')) for _, subject in drafts)
     show(say(seat, tag, ('draft-file', path, '')) for path in loose)
@@ -745,7 +802,7 @@ def run(a):
         show(say(seat, tag, row) for row in rows)
         pending += [TAKE_DOWN_LEFT[word] for word, _, _ in rows if word in TAKE_DOWN_LEFT]
     left = pending + ([] if (a.remove and a.force) else overlaps)
-    show(closing_lines(left, a.dry_run, a.remove, carried))
+    show(closing_lines(left, a.dry_run, a.remove, carried, seat, a.merge))
     return 1 if left else 0
 
 

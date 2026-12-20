@@ -159,6 +159,20 @@ LOCAL_BUSY_KEY = 'is_processing'
 # 처리 중이면 쓰는 중으로 본다. 틈은 보통 몇 초라 6 초 · 5 번(1.5 초 간격)이면 틈 하나를 넘기고, 놀고 있는 서버를 띄울 때 드는 값도 6 초에 그친다
 LOCAL_BUSY_WINDOW_SEC = 6
 LOCAL_BUSY_SAMPLES = 5
+# 카드별 메모리 — 윈도 카운터 `\GPU Adapter Memory(<카드>)\<칸>`. 칸 이름은 카운터 경로의 끝 마디를 소문자로 읽은 것이다
+CARD_COUNTER = r'\GPU Adapter Memory(*)\{}'
+# 프로세스가 카드마다 둔 전용 몫 — 인스턴스는 `pid_<pid>_<카드>`. pid 는 아래 대본이 포트를 쥔 프로세스(`$c`)에서 채운다
+CARD_PROCESS_COUNTER = r'\GPU Process Memory(pid_$($c.OwningProcess)_*)\dedicated usage'
+CARD_PROCESS_RE = re.compile(r'^pid_\d+_')
+# 포트를 쥔 프로세스를 찾아 그 프로세스의 카드별 몫과 카드 전체의 몫을 `<인스턴스>\t<칸>\t<값>` 줄로 낸다
+CARD_SCRIPT = ('$c=Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1;'
+               "if($c){{(Get-Counter \"{process}\",'{dedicated}','{shared}' -ErrorAction SilentlyContinue).CounterSamples | "
+               "ForEach-Object {{ \"$($_.InstanceName)`t$($_.Path.Split('\\')[-1])`t$([int64]$_.CookedValue)\" }}}}")
+CARD_DEDICATED = 'dedicated usage'
+CARD_SHARED = 'shared usage'
+GB = 10 ** 9                    # 카드 메모리를 찍는 단위
+CARD_SPILL_BYTES = 10 ** 8      # 0.1 GB — 공유 몫이 이를 넘으면 넘침이다 — 막 뜬 서버가 두는 공유 몫보다 크고, 넘친 판의 공유 몫보다 한참 작다
+CARD_READ_SEC = 30              # 카운터 읽기의 끝 — 파워셸이 뜨고 카운터를 여는 데 1 초 남짓이다
 # ── 그림 앱 ── 같은 GPU 에 띄우는 ComfyUI. 둘을 함께 올리면 VRAM 이 넘쳐, 한쪽이 GPU 를 쓰기 전에 다른 쪽을 내린다(`yield_comfy` ·
 # `yield_local_server`). ⚠ 그림 앱이 알리는 빈 VRAM 은 로컬 서버가 Vulkan 으로 쥔 메모리를 못 본다 — 그 값으로 가르지 않는다
 COMFY_URL = 'http://127.0.0.1:8188'
@@ -846,11 +860,6 @@ def local_holders(home):
     return live
 
 
-def other_users(home):
-    """이 러너 밖에서 로컬 서버를 쓰는 중인 러너들의 pid — 죽은 pid 의 파일은 걷는다."""
-    return [h.pid for h in local_holders(home)]
-
-
 def holders_phrase(holders, now=None):
     """쓰는 레인들을 한 구로 — `레인 <이름>(<N>분째)`(이름이 없으면 `이름 없는 레인(<N>분째)`), 여럿이면 `, ` 로 잇는다."""
     now = time.time() if now is None else now
@@ -884,10 +893,9 @@ def local_lane_hold(home=LOCAL_HOME, lane='', url=LOCAL_URL, fetch=None):
 def stop_local_server(home, pid, parts, deadline):
     """판을 바꾸려고 떠 있는 서버(`pid`)를 내린다 — 다른 러너가 쓰는 중이면 Refused. 포트를 놓을 때까지 기다리고, `deadline` 을 넘으면
     Refused."""
-    users = other_users(home)
-    if users:
-        raise Refused(f'로컬 서버가 다른 판으로 떠 있고 local 레인 {len(users)} 개가 쓰는 중이다(러너 pid {", ".join(map(str, users))}) — '
-                      '그 레인이 끝난 뒤 띄운다. 서버 하나에 레인 하나다')
+    holders = local_holders(home)
+    if holders:
+        raise Refused(f'로컬 서버가 다른 판으로 떠 있고 {holders_phrase(holders)}가 쓰는 중이다 — 그 레인이 끝난 뒤 띄운다. 서버 하나에 레인 하나다')
     if not end_process(pid, parts, deadline):
         raise Refused(f'판을 바꾸려고 내린 로컬 서버(pid {pid})가 {LOCAL_STOP_SEC}초 안에 포트를 안 놓았다')
 
@@ -961,10 +969,10 @@ def yield_local_server(deadline, home=LOCAL_HOME, url=LOCAL_URL):
     안 떴으면(사람이 따로 띄운 서버) 끄지 않고 Refused — 깨어 GPU 를 쥔 채로 그림을 돌리면 VRAM 이 넘친다. `deadline` 까지 포트를
     못 놓으면 Refused."""
     # 사용자를 포트보다 먼저 본다 — 레인은 사용자 표를 두고 나서 서버를 띄워, 띄우는 동안은 포트를 아직 안 쥐었다
-    users = other_users(home)
-    if users:
-        raise Refused(f'local 레인 {len(users)} 개가 로컬 추론 서버로 GPU 를 쓰는 중이다(러너 pid {", ".join(map(str, users))}) — '
-                      '그 레인이 끝난 뒤 그림을 돌린다. GPU 하나를 둘이 함께 못 쓴다')
+    holders = local_holders(home)
+    if holders:
+        raise Refused(f'{holders_phrase(holders)}가 로컬 추론 서버로 GPU 를 쓰는 중이다 — 그 레인이 끝난 뒤 그림을 돌린다. '
+                      'GPU 하나를 둘이 함께 못 쓴다')
     parts = urlsplit(url)
     if not local_port_taken(parts) or local_sleeping(url):
         return None
@@ -983,7 +991,6 @@ def ensure_local_server(home=LOCAL_HOME, name=None):
     먼저 죽거나, `LOCAL_START_SEC` 안에 안 서면 Refused(까닭과 기록 자리). 띄운 서버는 러너가 끝나도 살고, `LOCAL_IDLE_SEC` 쉬면 잠들어
     GPU 메모리를 놓는다 — 프로세스를 내리는 것은 사람 몫이다(판을 바꿀 때만 러너가 내린다)."""
     settings = local_settings(home, name)
-    parts = urlsplit(LOCAL_URL)
     if settings is None:
         served = None if name else local_model()
         if served:
@@ -991,6 +998,13 @@ def ensure_local_server(home=LOCAL_HOME, name=None):
         missing = os.path.join(home, LOCAL_PROFILE_FILE.format(name) if name else LOCAL_SETTINGS)
         raise Refused(f'로컬 추론 서버를 띄울 판 설정({missing})이 없다' + ('' if name else f' — 서버도 {LOCAL_URL} 에 안 떴다')
                       + f'. 설정의 꼴은 {LOCAL_SETTINGS_SHAPE}')
+    return serve_settings(settings, home)
+
+
+def serve_settings(settings, home=LOCAL_HOME):
+    """판(`LocalSettings` — 판 파일 그대로든 값 하나를 바꾼 것이든)으로 선 서버의 모델(`LocalServed`) — 그 판으로 떠 있으면 그대로, 다른
+    판이면 아무 레인도 안 쓸 때 내리고 다시, 안 떴으면 새로 띄운다. 갈래와 Refused 는 `ensure_local_server` 의 것이다."""
+    parts = urlsplit(LOCAL_URL)
     log_path = os.path.join(home, LOCAL_LOG)
     deadline = time.monotonic() + LOCAL_START_SEC
     # ⚠ 띄우기는 한 번에 한 러너만 — 윈도는 같은 포트를 두 서버가 함께 쥐게 두어, 함께 띄우면 둘이 모델을 반씩 올리고 RAM 으로 넘친다
@@ -1059,6 +1073,47 @@ def wait_local_server(proc, deadline, log_path):
         time.sleep(POLL_SEC)
     held = f'pid {proc.pid} 는 두었다' if proc else '먼저 뜬 서버를 기다렸다'
     raise Refused(f'로컬 추론 서버가 {LOCAL_START_SEC}초 안에 안 섰다({held}) — 기록 {log_path}')
+
+
+class CardMemory(NamedTuple):
+    """그래픽 카드 하나의 메모리(바이트) — 카드에 든 몫(전용)과 카드가 시스템 RAM 으로 넘긴 몫(공유)."""
+    dedicated: int
+    shared: int
+
+
+def card_spilled(shared):
+    """카드의 공유 몫(바이트)이 넘침 문턱(`CARD_SPILL_BYTES`)을 넘었나 — 넘으면 생성이 시스템 RAM 을 거쳐 느려진다."""
+    return shared > CARD_SPILL_BYTES
+
+
+def card_memory(url=LOCAL_URL):
+    """로컬 추론 서버가 쓰는 카드의 메모리(`CardMemory`) — `url` 의 포트를 쥔 프로세스가 전용 몫을 가장 많이 둔 카드를 고르고, 그 카드
+    전체의 전용 · 공유 몫을 윈도 카운터에서 읽는다. 카드 이름(어댑터 번호)은 PC 마다 달라 적지 않고, 카드 전체의 전용 몫으로 고르지도
+    않는다 — 서버가 잠들어 카드를 비우면 내장 그래픽이 가장 커진다. 윈도 밖이거나 서버가 없거나 못 읽으면 None."""
+    if os.name != 'nt':
+        return None
+    script = CARD_SCRIPT.format(port=urlsplit(url).port, process=CARD_PROCESS_COUNTER, dedicated=CARD_COUNTER.format(CARD_DEDICATED),
+                                shared=CARD_COUNTER.format(CARD_SHARED))
+    try:
+        out = subprocess.run(['powershell', '-NoProfile', '-Command', script], capture_output=True, text=True, encoding='utf-8',
+                             errors='replace', timeout=CARD_READ_SEC, creationflags=CREATE_NO_WINDOW).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    cards, mine = {}, {}
+    for line in out.splitlines():
+        name, _, rest = line.partition('\t')
+        counter, _, value = rest.partition('\t')
+        if not value.strip().isdigit():
+            continue
+        if CARD_PROCESS_RE.match(name):
+            mine[CARD_PROCESS_RE.sub('', name)] = int(value)
+        else:
+            cards.setdefault(name, {})[counter.strip().lower()] = int(value)
+    used = max(mine, key=mine.get, default=None)
+    card = cards.get(used) or {}
+    if not mine.get(used) or CARD_DEDICATED not in card or CARD_SHARED not in card:
+        return None
+    return CardMemory(card[CARD_DEDICATED], card[CARD_SHARED])
 
 
 def caller_lane(session, marker, config_dir):
