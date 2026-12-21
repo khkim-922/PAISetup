@@ -19,8 +19,8 @@
 - 추천 줄의 꼴 — atelier `app/static/app.js` 의 `adviceRows`. 손으로 따라간다 — 저쪽 지시문
   (`prompts/advise-system.md` 「어떻게 답하나」)과 정규식이 바뀌면 `scripts/resolve.py` 를 고치고, 저쪽 곁말이 이 자리를 가리킨다.
   이름은 디자인 목록과 대조해 없는 것은 버린다(저쪽 난간 그대로). `변형:` 줄은 안 가져왔다 — 다이얼은 사람이 `--dial` 로 짚는다
-- 갈래 표(`/api/status` 의 `providers`)의 `key_group` · `local` · `reach` · `why` — atelier `app/config.py` 의 `provider_rows`.
-  키 묶음 이름(`KEY_GROUP_POSCO` · `KEY_GROUP_GEMINI` · `KEY_GROUP_ANTHROPIC`)은 손으로 따라간다 — 저쪽이 이름을 바꾸면 「키가 어느 환경값에 드는지
+- 갈래 표(`/api/status` 의 `providers`)의 `key_group` · `local` · `reach` · `why` — atelier `app/gateway.py` 의 `provider_rows`.
+  키 묶음 이름(`KEY_GROUP_POSCO` · `KEY_GROUP_GEMINI` · `KEY_GROUP_ANTHROPIC` · Copilot 묶음 `copilot`)은 손으로 따라간다 — 저쪽이 이름을 바꾸면 「키가 어느 환경값에 드는지
   모른다」로 멈춘다. 화면이 묶음마다 키 칸을 따로 두는 것과 같은 금이다 — 묶음이 다른 갈래에는 키를 안 싣는다. 구글 묶음(「내 키로
   Gemini」)은 `GOOGLE_API_KEY` 에서 읽는다 — 저쪽 `_KEY_ENV` 와 같고, `GEMINI_API_KEY` 는 회사 키가 드는 이름이라 안 읽는다. 키 자리를
   안 둔 묶음은 화면에서만 쓴다

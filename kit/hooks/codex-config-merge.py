@@ -32,7 +32,8 @@ Codex 가 적는 훅 신뢰(`[hooks.state]`)와 폴더 신뢰(`[projects.*]`), �
   옛 판의 틀이 심었다)는 두고 그 키를 `KEPT=` 로 댄다. 걷는 고르기는 맨 위의 것 하나다 — 그 표를 고르는 프로필(`[profiles.*]`)은
   사람이 둔 것이라 안 건드린다.
 창 키(`WINDOW_KEYS` — 창 · 자동 압축 문턱)도 같이 걷는다. 사내 게이트웨이 모델에서 잰 한도라, 남으면 사외 직접 연결의 다른 모델에
-재지 않은 창을 건다. 값이 틀의 값 그대로인 맨 위의 것만 걷고, 사람이 둔 다른 값은 두고 대지 않는다(`KEPT=` 는 제공자 표의 몫이다).
+재지 않은 창을 건다. 값이 틀의 값(또는 틀이 예전에 심은 값 — `PAST_WINDOW_VALUES`) 그대로인 맨 위의 것만 걷고, 사람이 둔 다른 값은
+두고 대지 않는다(`KEPT=` 는 제공자 표의 몫이다).
 틀이 그 키를 안 들면 걷을 것이 없다.
 틀의 다른 자리(모델 · 샌드박스 · `[hooks]`)는 안 걷는다 — 사외에서도 서는 값이거나 다른 손의 몫이다. 문장 줄을 통째로 걷고 뜻은
 맞추기 판과 같은 자로 잰다. 설정 파일이 없으면 걷을 것이 없다(CHANGED=0 · 짓지 않는다).
@@ -63,6 +64,9 @@ KEEP_TABLES = ('hooks',)                # 맞추지 않는 맨 위 표 — 맨 �
 SELECT_KEY = 'model_provider'           # Codex 가 제공자를 고르는 맨 위 키 — 걷기 판
 PROVIDERS_TABLE = 'model_providers'     # Codex 의 제공자 표 묶음 — 걷기 판
 WINDOW_KEYS = ('model_context_window', 'model_auto_compact_token_limit')   # 걷기 판이 같이 걷는 맨 위 키 — 값은 틀이 든다
+# 틀이 예전에 심은 창 키 값 — 걷기 판은 이 값도 우리 것으로 걷는다. 맞추기 판을 한 번도 안 지나고 사외로 간 PC 에는 예전 값이 남아
+#   있고, 지금 틀 값만 보면 그 줄을 사람의 값으로 알아 남긴다(창 줄만 걷히고 압축 문턱만 남은 반쪽이 된다).
+PAST_WINDOW_VALUES = {'model_auto_compact_token_limit': (900000,)}
 BACKUP_SUFFIX = '.before-pgpt-'
 M = None                                # 곁의 병합기 — main 이 싣는다
 
@@ -315,7 +319,8 @@ def remove_provider(config_text, template_text):
     gone, kept = [], []
     if SELECT_KEY in data and M.comparable(data[SELECT_KEY]) == M.comparable(name):
         gone.append(select)
-    gone += [(k,) for k, v in windows.items() if k in data and M.comparable(data[k]) == M.comparable(v)]
+    gone += [(k,) for k, v in windows.items() if k in data and any(
+        M.comparable(data[k]) == M.comparable(ours_v) for ours_v in (v,) + PAST_WINDOW_VALUES.get(k, ()))]
     tops = {p for p in gone if len(p) == 1}   # 맨 위에서 줄째 걷는 대입 — 고른 키 · 창 키
     providers = data.get(PROVIDERS_TABLE)
     have = providers.get(name) if isinstance(providers, dict) else None

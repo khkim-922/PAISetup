@@ -30,7 +30,7 @@ TIMEOUT = 180                                       # 제품 검사실적은 9 �
 MODULE = "MEQM"                                     # 앱 이름 — 메뉴 · 권한 조회가 받는다
 
 
-PACE = ep_session.Pace("refractory-qm")   # 이 PC 의 모든 명령이 품질관리 한 줄 — 서비스 요청 · 화면 파일이 함께 지난다(MES 와는 다른 줄 · 한 번에 하나 · 2 초 — ep-login 의 server_pace.toml)
+PACE = ep_session.Pace("refractory-qm")   # 이 PC 의 모든 명령이 품질관리 한 줄 — 서비스 요청 · 화면 파일이 함께 지난다(MES 와는 다른 줄 · 한 번에 하나 · 5 초 — ep-login 의 server_pace.toml)
 # 요청 하나가 못 선 까닭의 말(``ep_session.app_answer`` 가 칸을 채운다) — 시한 넘김이면 그 표지(slow)로 명령의 끝이 「다음」을 바꾼다
 REFUSALS = ep_session.Refusals(http="품질관리가 HTTP {code} 로 답했다({where})",
                            unreachable="품질관리에 못 닿았다({where}): {exc} — 시한 넘김이 아니면 사내망 PC 인가부터 본다")
@@ -60,12 +60,13 @@ class ScreenSource:
             raise QmError(f"품질관리가 거절했다({service}): {xplatform.refusal(got)}")
         return got
 
-    def fetch(self, spec: dict, first: str, last: str) -> dict:
+    def fetch(self, spec: dict, first: str, last: str, period: bool = False) -> dict:
         """원장 하나의 ``first`` ~ ``last``(``YYYYMMDD``) — 받을 표의 ``{"columns", "types", "rows", "stray"}`` 이고 rows 의 줄마다 ``_day`` 가
         든다. 동작이 여럿이면 동작마다 받아 ``key`` 로 합친다(``merged``). ``melt`` 가 있으면 항목 열을 줄로 펼친다(``melted``). ``keep`` 에 안 맞는 줄은 버린다. 날은 ``dates.column`` 의 값이고,
-        그 칸이 없는 원장은 요청한 날 하나다(``first == last`` 여야 한다). 기간 밖 · 날로 안 읽히는 줄은 ``stray`` 다(``day_ledger.seat``)."""
+        그 칸이 없는 원장은 요청한 날 하나다(``first == last`` 여야 한다 — ``period`` 이면 기간 한 판을 받아 줄을 다 ``first`` 에 앉힌다. 부르는
+        쪽이 날을 버린다). 기간 밖 · 날로 안 읽히는 줄은 ``stray`` 다(``day_ledger.seat``)."""
         column = spec["dates"].get("column")
-        if not column and first != last:
+        if not column and first != last and not period:
             raise QmError(f"날 열이 없는 원장은 하루씩 받는다({spec['service']} · {first}~{last})")
         table = None
         for action in spec["actions"]:

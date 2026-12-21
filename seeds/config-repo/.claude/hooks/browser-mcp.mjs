@@ -75,7 +75,7 @@ function playwrightDir() {
   }
 }
 
-/** 무엇으로 띄우나 — `{ pw, exe, source, headless, args }`. source 는 found(찾았다) · registry(레지스트리에 맡긴다). */
+/** 무엇으로 띄우나 — `{ pw, picker, exe, source, headless, args }`. source 는 found(찾았다) · registry(레지스트리에 맡긴다). */
 async function plan() {
   const pw = playwrightDir();
   if (!pw) {
@@ -109,7 +109,7 @@ async function plan() {
       args.push("--config", cfg);
     } catch (e) { say(`설정 파일을 못 썼다(${cfg}) — 평문 주소가 막힐 수 있다: ${e.message}`); }
   }
-  return { pw, exe: shown, exists: Boolean(shown && existsSync(shown)), source, headless, args };
+  return { pw, picker: resolve(picker), exe: shown, exists: Boolean(shown && existsSync(shown)), source, headless, args };
 }
 
 const p = await plan();

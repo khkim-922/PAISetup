@@ -44,17 +44,20 @@ Copilot `<COPILOT_HOME>/mcp-config.json` 의 `mcpServers` — 끈 값은 같은 
 한다. 없으면 아무것도 안 하고 SKIP 을 낸다(이미 단 것도 둔다 — 다음 설치가 브라우저를 받으면 그대로 선다). SKIP 의 까닭은
 실행기가 표준 오류에 낸 줄 가운데 뜻이 있는 것이다(실행기의 말 → 오류 머리 줄 → 노드 판 줄이 아닌 끝 줄).
 `remove` 는 우리 것만 걷는다(고르지 않은 도구). `check` 는 등록 파일을 되읽어 꼴을 견주고, 실행기를 MCP 로 한 번 띄워
-`initialize` · `tools/list` · `data:` 주소 이동 · 그림 한 장을 잰다(「우리 크로미움이 여기서 뜨나」의 답). 그 판은 창 없이
-띄운다 — 설치 도중에 창이 뜨지 않게. 창 있게 뜨나는 이 판이 안 잰다.
+`initialize` · `tools/list` · `data:` 주소 이동 · 그림 한 장을 잰다(「우리 크로미움이 여기서 뜨나」의 답). 띄우는 판은 띄우는
+꼴의 지문(`launch_print` — 등록 · 그 환경값으로 받은 실행기의 계획 · 실행기와 고르는 파일 · playwright 판 · 브라우저와 node
+실행 파일)이 지난번에 뜬 꼴과 다르거나, 지난번에 뜬 지 `LIVE_TTL_SEC` 가 지났을 때만이다 — 아니면 `LIVE=same` 을 낸다. 그 판은
+창 없이 띄운다 — 설치 도중에 창이 뜨지 않게. 창 있게 뜨나는 이 판이 안 잰다.
 
 출력 — 한 줄에 하나:
   install · remove   CHANGE=<도구> <add|readd|fix|remove|timeout> · BACKUP=codex|copilot <경로> · WARN=<도구> <까닭> · SKIP=<까닭> ·
                      ERROR=<도구> <까닭> · 끝에 CHANGED=0|1
-  check              OK=<도구> · DIFF=<도구> <까닭> · LIVE=ok <도구 수> tools · LIVE=fail <까닭> · UNMEASURED=<무엇> <까닭>
+  check              OK=<도구> · DIFF=<도구> <까닭> · LIVE=ok <도구 수> tools · LIVE=same · LIVE=fail <까닭> · UNMEASURED=<무엇> <까닭>
 종료 — install · remove: 0 됐다 · 1 ERROR 가 있었다. check: 0 다 맞다 · 1 어긋났다 · 2 못 쟀다(어긋남이 없을 때).
 파이썬 3.8 이상 · 표준 라이브러리만(Codex 를 읽고 맞추는 데는 3.11 의 tomllib).
 """
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -98,6 +101,8 @@ SHIM_NODE_EXTS = ('.js', '.cjs', '.mjs')
 SHIM_UNSAFE = set('%"^&|<>!\r\n')
 PENDING_DIR = '.paisetup'                    # PC 의 우리 상태 자리 — 갈 곳 표의 손(`tool-homes.py`)의 기록과 같은 곳
 PENDING_FILE = 'browser-mcp-pending.json'
+LIVE_FILE = 'browser-mcp-live.json'          # 띄우는 꼴마다 마지막으로 브라우저가 뜬 판의 지문 — 같은 꼴이면 다시 안 띄운다
+LIVE_TTL_SEC = 7 * 24 * 3600                 # 같은 꼴이어도 이만큼 지나면 다시 띄운다 — 지문이 못 보는 원인(실행을 막는 정책)을 잡는다
 
 
 # ── 자리 ─────────────────────────────────────────────────────────────────────────
@@ -338,10 +343,11 @@ def decode(raw):
         return raw.decode('mbcs' if WIN else 'utf-8', 'replace')
 
 
-def run_capped(argv, cap, merge_err=False):
-    """`(종료 값, 표준 출력, 표준 오류)` — 출력은 파일로 받아 손자가 쥔 파이프를 안 기다린다. 넘기면 다 끊고 Capped."""
+def run_capped(argv, cap, merge_err=False, env=None):
+    """`(종료 값, 표준 출력, 표준 오류)` — 출력은 파일로 받아 손자가 쥔 파이프를 안 기다린다. 넘기면 다 끊고 Capped.
+    `env` 를 안 주면 이 프로세스의 환경을 물려준다."""
     with tempfile.TemporaryFile() as fo, tempfile.TemporaryFile() as fe:
-        t = Tree(argv, stdin=subprocess.DEVNULL, stdout=fo, stderr=fo if merge_err else fe)
+        t = Tree(argv, stdin=subprocess.DEVNULL, stdout=fo, stderr=fo if merge_err else fe, env=env)
         try:
             rc = t.p.wait(cap)
         except subprocess.TimeoutExpired:
@@ -600,13 +606,15 @@ def meaningful(stderr_text):
     return rest[-1] if rest else ''
 
 
-def resolve():
-    """`(계획 표 | None, 까닭)` — 실행기가 전역 playwright 와 띄울 실행 파일을 찾았나."""
+def resolve(extra_env=None):
+    """`(계획 표 | None, 까닭)` — 실행기가 전역 playwright 와 띄울 실행 파일을 찾았나. `extra_env` 는 등록의 환경값이다 — 실행기가
+    실행 파일을 고를 때 읽어(`PW` · `PLAYWRIGHT_MCP_EXECUTABLE_PATH` · `PW_EXE` 따위), 빼고 물으면 등록이 띄우는 것과 다른 답이 온다."""
     node = shutil.which(NODE)
     if not node:
         return None, 'node 가 PATH 에 없다'
+    env = dict(os.environ, **{str(k): str(v) for k, v in (extra_env or {}).items()}) if extra_env else None
     try:
-        rc, out, err = run_capped([node, str(LAUNCHER), '--resolve'], RESOLVE_CAP)
+        rc, out, err = run_capped([node, str(LAUNCHER), '--resolve'], RESOLVE_CAP, env=env)
     except Capped:
         return None, f'실행기가 {RESOLVE_CAP}초 안에 답을 안 냈다'
     if rc != 0:
@@ -834,6 +842,71 @@ def live_probe(command=NODE, extra_args=(), extra_env=None):
         shutil.rmtree(work, ignore_errors=True)
 
 
+def live_path():
+    return pathlib.Path.home() / PENDING_DIR / LIVE_FILE
+
+
+def load_live():
+    """기록 — 해시 열쇠 → `{'print', 'at'}`. 꼴이 다른 줄(등록 원문을 열쇠로 둔 줄)은 버려, 다음 저장에서 지워진다."""
+    try:
+        with open(live_path(), encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
+
+
+def save_live(live):
+    try:
+        path = live_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(live, ensure_ascii=False, sort_keys=True), encoding='utf-8')
+    except OSError:
+        pass          # 못 적으면 다음 판이 다시 띄울 뿐이다
+
+
+def file_print(path):
+    """파일 하나의 지문 — 내용 해시 · 못 읽으면 빈 글."""
+    try:
+        return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+    except (OSError, TypeError):
+        return ''
+
+
+def stat_print(path):
+    """큰 실행 파일의 지문 — 자리 · 크기 · 고친 시각. 없으면 None."""
+    try:
+        st = os.stat(path or '')
+    except OSError:
+        return None
+    return f'{path}|{st.st_size}|{st.st_mtime_ns}'
+
+
+def launch_print(key, command, env):
+    """띄우는 꼴의 지문 — 등록(명령 · 뒤 인자 · 환경값), 그 환경값을 실어 받은 실행기의 계획 전체, 실행기 · 고르는 파일 ·
+    playwright 와 그 core 의 판, 브라우저 실행 파일, 명령(node) 실행 파일. 하나라도 바뀌면 브라우저가 여기서 뜨나를 다시 잰다.
+    실행기가 길을 못 찾거나 실행 파일이 없으면 None — 그 판은 늘 띄워 까닭을 받는다."""
+    plan, _ = resolve(env)
+    if not plan:
+        return None
+    pw = pathlib.Path(plan.get('pw') or '')
+    exe, node = stat_print(plan.get('exe')), stat_print(shutil.which(command) or command)
+    if not exe or not node:
+        return None
+    parts = [key, json.dumps(plan, ensure_ascii=False, sort_keys=True), file_print(LAUNCHER), file_print(plan.get('picker')),
+             file_print(pw / 'package.json')]
+    parts += [file_print(p / 'playwright-core' / 'package.json') for p in (pw / 'node_modules', pw.parent)]
+    parts += [exe, node]
+    return hashlib.sha256('\n'.join(parts).encode('utf-8')).hexdigest()
+
+
+def live_fresh(record, stamp):
+    """지난번 기록이 이 지문 그대로이고 아직 유효한가 — 지문 밖의 원인(보안 정책이 실행을 막는 따위)도 `LIVE_TTL_SEC` 마다 한 번은
+    실제로 띄워 잡는다."""
+    return (isinstance(record, dict) and record.get('print') == stamp
+            and isinstance(record.get('at'), (int, float)) and 0 <= time.time() - record['at'] < LIVE_TTL_SEC)
+
+
 def check(hosts, gone, out):
     diff = unmeasured = False
     pending = load_pending()
@@ -861,11 +934,22 @@ def check(hosts, gone, out):
             part = person_part(host, entry)
             key = json.dumps([part['command'], part['args'], part['env']], ensure_ascii=False, sort_keys=True)
             launches.setdefault(key, []).append(host)
+    # 브라우저를 띄워 재는 것은 띄우는 꼴이 바뀐 판에만 — 같은 꼴이 지난번에 떴으면 이번에도 뜬다. 업데이트마다 띄우면 설치가 브라우저
+    #   기동만큼 늘고, 그 사이 사람이 쓰는 브라우저 자원을 함께 쓴다
+    live = load_live()
     for key, who in launches.items():
         command, extra, env = json.loads(key)
-        verdict, text = live_probe(command, extra, env)
         where = f' ({" · ".join(who)})' if len(launches) > 1 else ''
+        slot = hashlib.sha256(key.encode('utf-8')).hexdigest()   # 등록의 환경값 원문을 기록에 남기지 않는다
+        stamp = launch_print(key, command, env)
+        if stamp and live_fresh(live.get(slot), stamp):
+            out('LIVE=same' + where)
+            continue
+        verdict, text = live_probe(command, extra, env)
         if verdict == 'ok':
+            if stamp:
+                live[slot] = {'print': stamp, 'at': time.time()}
+                save_live(live)
             out('LIVE=ok ' + text + where)
         elif verdict == 'fail':
             out('LIVE=fail ' + text + where)

@@ -17,8 +17,9 @@
 **창 크기** — 훅 입력에도 기록에도 창이 없고, 기록의 모델 이름에는 `[1m]` 이 안 붙는다. 그래서 모델 이름으로 가른다:
 200k 는 닫힌 옛 판 묶음(`LEGACY_200K`)이고 그 밖의 Claude 모델은 1M 이다. Claude 이름이 아니면(게이트웨이 별칭) 하네스가
 모르는 모델에 두는 값과 같은 200k 다. 잰 값이 그 창을 넘으면 `[1m]` 으로 연 옛 판이라 1M 으로 올린다.
-사람이 자동 압축 창을 줄였으면(`/autocompact` 가 쓰는 홈 설정 `modelSettings.<모델>.autoCompactWindow` · 환경 변수
-`CLAUDE_CODE_AUTO_COMPACT_WINDOW`) 그 값이 창이다 — 둘 다 창을 낮추기만 하므로 있는 값 가운데 가장 작은 것을 쓴다. 안 읽으면
+자동 압축 창을 정해 뒀으면 그 값이 창이다(모델의 창보다 크면 모델의 창). 정하는 자리가 셋이고 Claude Code 처럼 앞의 것 하나만
+쓴다 — 환경 변수 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` → `/autocompact` 가 쓰는 홈 설정 `modelSettings.<모델>.autoCompactWindow` →
+홈 설정 맨 위 `autoCompactWindow`. 가장 작은 것을 고르면 환경 변수가 이긴 판에 남은 설정 값으로 엉뚱한 창을 잰다. 안 읽으면
 400k 로 줄인 창을 1M 으로 알아 압축 바로 앞에서 알리고 % 도 틀린다.
 
 **작은 창은 안 알린다** — 모델의 창이 `MIN_WINDOW` 보다 작으면(200k 대) 침묵한다. 그 창에서는 일 하나 하는 사이에 압축이 와,
@@ -73,8 +74,9 @@ CLAUDE_MARK = 'claude-'   # 이것이 없는 이름은 하네스도 모르는 �
 # `claude-<계열>-<큰 판>[-<작은 판>]` — 작은 판은 한두 자리라 여덟 자리 날짜를 안 문다
 MODEL_RE = re.compile(r'claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?!\d)')
 SYNTHETIC = '<synthetic>'
-COMPACT_ENV = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'   # 자동 압축 창을 낮추는 환경 변수(토큰)
-COMPACT_KEY = 'autoCompactWindow'                 # 홈 설정 `modelSettings.<모델>` 의 같은 값
+COMPACT_ENV = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'   # 자동 압축 창을 정하는 환경 변수(토큰) — 설정 값을 이긴다
+COMPACT_KEY = 'autoCompactWindow'                 # 홈 설정의 같은 값 — `modelSettings.<모델>` 칸과 맨 위
+TOKEN_SUFFIX = {'k': 1000, 'm': 1000000}          # 압축 창 값의 줄임 글
 CONFIG_DIR_ENV = 'CLAUDE_CONFIG_DIR'              # 홈 폴더를 옮긴 자리 — 없으면 ~/.claude
 TAIL_MAX_BYTES = 64 << 20   # 기록 꼬리를 거꾸로 읽는 한도 — 사람이 붙인 첨부 한 줄이 MB 단위다
 TAIL_CHUNK = 1 << 20
@@ -164,27 +166,42 @@ def window_for(model, used):
     return WINDOW_1M if used > win else win
 
 
-def compact_windows(model, env=os.environ):
-    """사람이 줄인 자동 압축 창들(머리말 「창 크기」) — 환경 변수와 홈 설정에서 읽은 양의 정수. 못 읽으면 빈다."""
-    found = []
-    try:
-        found.append(int(env.get(COMPACT_ENV, '')))
-    except ValueError:
-        pass
+def tokens(val):
+    """압축 창 값 → 토큰 수 · 못 읽으면 None. 정수와 `k`/`M` 줄임 글(`350k` · `1M`)을 읽는다."""
+    if isinstance(val, bool):
+        return None
+    if isinstance(val, int):
+        return val if val > 0 else None
+    hit = re.fullmatch(r'\s*(\d+)\s*([kKmM]?)\s*', str(val or ''))
+    if not hit:
+        return None
+    n = int(hit.group(1)) * TOKEN_SUFFIX.get(hit.group(2).lower(), 1)
+    return n if n > 0 else None
+
+
+def compact_window(model, env=os.environ):
+    """사람이 정한 자동 압축 창(머리말 「창 크기」) · 없으면 None. Claude Code 가 고르는 차례 그대로 첫 값 하나를 쓴다 —
+    환경 변수 → 홈 설정의 그 모델 칸(`modelSettings.<모델>`) → 홈 설정 맨 위."""
+    n = tokens(env.get(COMPACT_ENV))
+    if n:
+        return n
     home = env.get(CONFIG_DIR_ENV) or os.path.join(os.path.expanduser('~'), '.claude')
     try:
         with open(os.path.join(home, 'settings.json'), encoding='utf-8') as f:
-            per_model = json.load(f).get('modelSettings')
-    except (OSError, ValueError, AttributeError):
-        per_model = None
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(cfg, dict):
+        return None
+    per_model = cfg.get('modelSettings')
     if isinstance(per_model, dict) and model:
         want = model_version(model)
         for key, val in per_model.items():
             if (key == model or (want and model_version(key) == want)) and isinstance(val, dict):
-                n = val.get(COMPACT_KEY)
-                if isinstance(n, int) and not isinstance(n, bool):
-                    found.append(n)
-    return [n for n in found if n > 0]
+                n = tokens(val.get(COMPACT_KEY))
+                if n:
+                    return n
+    return tokens(cfg.get(COMPACT_KEY))
 
 
 def state_path(sid):
@@ -265,7 +282,7 @@ def alert(data):
     native = window_for(model, used)
     if native < MIN_WINDOW:
         return None
-    window = min([native] + compact_windows(model))
+    window = min(native, compact_window(model) or native)
     return step(data.get('session_id'), used, window, threshold=threshold_for(window), min_window=0)
 
 
