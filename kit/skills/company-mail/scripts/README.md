@@ -20,8 +20,10 @@
    import inbox
    ```
 
-   보내기 손 `mailer` 는 앱에 내주지 않는다 — 사내 중계로 보내는 앱은 `~/.claude/posco/ENV-posco.md` 「네트워크 접근」 의 잰 값(인증 없는
-   25 번 · STARTTLS 가 끊기면 평문)으로 짓는다
+   사람 없이 도는 코드가 사람에게 알릴 때(기준을 넘었다 · 세션이 끊겨 멈췄다)는 같은 자리에서 `import mailer` 로 싣고 `mailer.send` 로
+   본인 주소에 보낸다 — 중계는 로그인이 없어 세션이 끊긴 때에도 나간다. 본인 주소는 세션이 선 때 스킬 company-directory 의 `find --me`
+   로 받아 둔다. 사람이 대화에 있으면 이 손이 아니라 웹메일 길(스킬 `company-mail` 의 임시저장 → 확인 → 보내기)로 보낸다.
+   이 스킬이 안 깔린 자리(회사 방식으로 배포한 서버)의 앱은 `~/.claude/posco/ENV-posco.md` 「네트워크 접근」 의 잰 값으로 짓는다
 2. 세션 쿠키 파일은 스킬 ep-login 의 받는 손이 남기고 그 자리를 끝 줄로 알린다 — 그 경로를 `inbox.Mailbox(url, <자리>)` 로 넘긴다.
    메일함 주소는 `inbox.discover_mailbox("http://<메일 서버>", <세션 파일>)` 가 그 세션에 로그인한 사람의 것을 낸다. 세션이 끊기면
    `SessionExpired` 가 나니 받는 손을 다시 부른다
