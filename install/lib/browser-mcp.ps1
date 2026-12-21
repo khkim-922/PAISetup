@@ -63,7 +63,8 @@ function Show-BrowserMcpLines([string]$Label, $Result, [switch]$Replay) {
 }
 
 # 끝 검증 한 칸 — 어댑터의 `check` 를 한 번 부른다: 고른 도구의 등록 꼴 · 안 고른 도구에 우리 등록이 없나 · 실행기를 MCP 로
-#   띄워 이동 · 그림 한 장(「우리 크로미움이 여기서 뜨나」). 0 맞다 `[O]` · 1 어긋났다 `[X]` · 2 못 쟀다 `[?]`.
+#   띄워 이동 · 그림 한 장(「우리 크로미움이 여기서 뜨나」 — 띄우는 꼴이 지난번에 뜬 꼴과 다를 때만 · 같으면 `LIVE=same`). 0 맞다 `[O]` ·
+#   1 어긋났다 `[X]` · 2 못 쟀다 `[?]`.
 function Get-BrowserMcpCheck([string]$Adapter, [string[]]$Picked, [string[]]$Unpicked) {
   $name = '브라우저 MCP'
   if (-not (Test-Path -LiteralPath $Adapter -PathType Leaf)) { return @{ Name = "$name (씨앗에 등록 도구가 없음: $Adapter)"; Ok = $false } }
@@ -77,6 +78,8 @@ function Get-BrowserMcpCheck([string]$Adapter, [string[]]$Picked, [string[]]$Unp
   }
   $said = @($r.Lines | Where-Object { $_ -match '^(DIFF|UNMEASURED)=' -or $_ -like 'LIVE=fail*' } | ForEach-Object { $_ -replace '^[A-Z]+=', '' })
   $live = @($r.Lines | Where-Object { $_ -like 'LIVE=ok*' } | ForEach-Object { $_.Substring('LIVE=ok '.Length) }) | Select-Object -First 1
+  $same = @($r.Lines | Where-Object { $_ -like 'LIVE=same*' }).Count
+  if ($r.Rc -eq 0 -and -not $live -and $same) { return @{ Name = "$name (등록 정상 · 실행 방식이 지난번 확인과 같아 브라우저를 다시 띄우지 않음)"; Ok = $true } }
   if ($r.Rc -eq 0) { return @{ Name = "$name (등록 정상 · 브라우저 실행 확인$(if ($live) { " — $live" }))"; Ok = $true } }
   if ($r.Rc -eq 2) { return @{ Name = "$name ($($said -join ' · '))"; State = 'unmeasured'; Probe = 'browser-mcp.py check'; Why = '끝까지 확인하지 못해' } }
   $why = if ($said.Count) { $said -join ' · ' } elseif ($r.Rc -eq -1) { 'python 을 실행하지 못함' } else { "종료 $($r.Rc)" }
