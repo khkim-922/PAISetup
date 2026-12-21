@@ -45,8 +45,12 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import _fake_gateway as fg
-from _verdict import EXIT_MISMATCH, EXIT_OK, Unmeasured, edge, fails, passes, report
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import _fake_gateway as fg  # noqa: E402
+from _verdict import Unmeasured, edge, finish, report  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -142,7 +146,8 @@ def live(slug, key):
          "한참 못 미친다. 캐시를 재는 자는 `live_probe.py` ② 다")
     edge("씀씀이 줄이 빨강이면 우리 배관이 아니라 **게이트웨이가 안 실은 것**일 수 있다 — "
          "다음에 열 것은 어댑터가 아니라 저쪽 응답 원문이다")
-    _exit(f"{slug}({c.contract} 계약)로 실호출 한 바퀴 · 시각과 벽은 `stream_probe.py` 몫이다")
+    print()
+    raise SystemExit(finish(f"{slug}({c.contract} 계약)로 실호출 한 바퀴 · 시각과 벽은 `stream_probe.py` 몫이다"))
 
 
 # ---------- 가짜 게이트웨이 — 어댑터만 돌린다 ----------
@@ -546,23 +551,12 @@ def self_check():
     finally:
         srv.shutdown()
 
-    _exit(f"계약 {len(SELF_CONTRACTS)}갈래({' · '.join(SELF_CONTRACTS)})의 한 바퀴 — 성한 판 · "
-          "상한 이어받기 · 예외로 끊긴 판 · 조용히 끝난 판 · 오류 프레임으로 끊긴 판 · 갈라 온 봉투 · 접어 다시 부른 부름의 거부 · 글자 전의 오류 프레임 · "
-          "글자 없이 진 판의 되보냄(머리 없음 · 시한 500 · 앞단 504 · C054)과 그 대조. "
-          "가짜 게이트웨이라 저쪽이 무엇을 주는지는 한 자도 안 잰다")
+    print()
+    raise SystemExit(finish(f"계약 {len(SELF_CONTRACTS)}갈래({' · '.join(SELF_CONTRACTS)})의 한 바퀴 — 성한 판 · "
+                            "상한 이어받기 · 예외로 끊긴 판 · 조용히 끝난 판 · 오류 프레임으로 끊긴 판 · 갈라 온 봉투 · 접어 다시 부른 부름의 거부 · 글자 전의 오류 프레임 · "
+                            "글자 없이 진 판의 되보냄(머리 없음 · 시한 500 · 앞단 504 · C054)과 그 대조. "
+                            "가짜 게이트웨이라 저쪽이 무엇을 주는지는 한 자도 안 잰다"))
 
-
-def _exit(scope):
-    """초록 줄은 **건수와 범위**를 달고 나간다 — 어긋남이 있으면 1, 없으면 0 으로 나가 돌아오지 않는다.
-
-    건수는 `passes()` 가 센다(손글자를 안 둔다).
-    """
-    bad = fails()
-    if bad:
-        print(f"\n❌ {len(bad)}건 어긋남 — {' · '.join(bad)}")
-        raise SystemExit(EXIT_MISMATCH)
-    print(f"\n✅ 판정 {len(passes())}건 초록 · 잰 범위: {scope}")
-    raise SystemExit(EXIT_OK)
 
 
 def main():

@@ -187,8 +187,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from _verdict import (EXIT_MISMATCH, EXIT_OK, EXIT_UNMEASURED, edge, fails, passes, report,  # noqa: E402
-                      unmeasured, unmeasureds)
+from _verdict import EXIT_MISMATCH, EXIT_OK, EXIT_UNMEASURED, edge, finish, report, unmeasured  # noqa: E402
 
 MAP = "README.md"
 SUFFIXES = (".py", ".mjs", ".ps1")
@@ -1697,11 +1696,10 @@ def _write_mode(check_dir, map_path, decl, roster):
 
 
 def _write_verdict(check):
-    """`--write` 의 끝 줄 — 판정 건수를 찍고 종료 값을 낸다(어긋남 1 · 못 쟀다 2 · 아니면 0). `check` 면 안 쓰고 쟀다는 말이다."""
+    """`--write` 의 끝 줄과 종료 값 — 판에 맞는 범위 글을 짓고 갈림은 `finish` 에 맡긴다. `check` 면 안 쓰고 쟀다는 말이다."""
     said = "다시 쓰면 바뀔 자리를 쟀다" if check else "갈아 앉혔다"
-    print(f"\n{'❌' if fails() else '⚠' if unmeasureds() else '✅'} {said} — 판정 {len(passes()) + len(fails())}건 "
-          f"(어긋남 {len(fails())} · 못 쟀다 {len(unmeasureds())} · 물림은 `--write` 에서 안 돈다)")
-    return EXIT_MISMATCH if fails() else EXIT_UNMEASURED if unmeasureds() else EXIT_OK
+    print()
+    return finish(f"{said} · 물림은 `--write` 에서 안 돈다")
 
 
 def _premises(check_dir, map_text):
@@ -2234,21 +2232,12 @@ def _bite_periodic(check_dir, rows, map_text, decl, roster, tmps):
 
 
 def _close(teeth, files, rows, seated):
-    """끝 줄과 종료 값 — 실패가 있으면 1 · 못 쟀다가 남았으면 2 · 아니면 초록 줄을 찍고 0. 까닭은 stderr 에 선다."""
-    bad = fails()
-    if bad:
-        print(f"\n❌ {len(bad)}건 실패 — {' · '.join(bad)}", file=sys.stderr)
-        return EXIT_MISMATCH
-    left = unmeasureds()
-    if left:
-        print(f"\n⚠ 못 쟀다 — {' · '.join(left)}", file=sys.stderr)
-        return EXIT_UNMEASURED
+    """끝 줄과 종료 값 — 판에 맞는 범위 글을 짓고 갈림은 `finish` 에 맡긴다."""
+    print()
     if teeth:
-        print(f"\n✅ 물림이 다 문다 — 판정 {len(passes())}건 (심은 표본 · 실물 사본 · 러너 모의 — 판정 ①–⑤ 는 기본 판이 든다)")
-    else:
-        print(f"\n✅ 지도와 선언이 실물과 맞는다 — 판정 {len(passes())}건 (실물 {len(files)} ↔ 표 줄 {len(rows)} · "
-              f"파생 칸 {len(seated)} · 심은 표본의 물림 포함 · 실물 사본과 러너 모의는 `--teeth`)")
-    return EXIT_OK
+        return finish("물림이 다 문다 · 심은 표본 · 실물 사본 · 러너 모의 — 판정 ①–⑤ 는 기본 판이 든다")
+    return finish(f"지도와 선언이 실물과 맞는다 · 실물 {len(files)} ↔ 표 줄 {len(rows)} · 파생 칸 {len(seated)} · "
+                  "심은 표본의 물림 포함 · 실물 사본과 러너 모의는 `--teeth`")
 
 
 def main(argv):

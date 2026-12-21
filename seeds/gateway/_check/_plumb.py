@@ -445,7 +445,7 @@ def _self_check():
     import shutil
     import tempfile
 
-    from _verdict import EXIT_MISMATCH, EXIT_OK, edge, fails, passes, report, show
+    from _verdict import edge, finish, report, show
 
     tmp = Path(tempfile.mkdtemp(prefix="plumb-self-")).resolve()
 
@@ -623,13 +623,9 @@ def _self_check():
          "그것은 `--show` 가 든다")
     edge("안 잰 것 — `[no_handle]` 의 선언이 **참인가**. 손잡이가 있는데 없다고 적은 판은 "
          "여기도 부르는 검사도 안 잡는다 — 적는 사람이 드는 책임이다")
-    if fails():
-        print(f"\n❌ 어긋났다 ({len(fails())}건) — {' · '.join(fails())}")
-        return EXIT_MISMATCH
-    print(f"\n✅ 선언이 좌표를 옮긴다 — 판정 {len(passes())}건 (기본값 · 모듈 갈이 · "
-          f"한 자리 옮김 · 이름 갈림 · 갈아 끼우기 · 없는 자리 · 엉뚱한 자리 · 없는 손잡이 · "
-          f"찾는 차례 · 겹침 · 안 닿는 까닭 · 실물 겹침)")
-    return EXIT_OK
+    print()
+    return finish("선언이 좌표를 옮긴다 · 기본값 · 모듈 갈이 · 한 자리 옮김 · 이름 갈림 · 갈아 끼우기 · 없는 자리 · "
+                  "엉뚱한 자리 · 없는 손잡이 · 찾는 차례 · 겹침 · 안 닿는 까닭 · 실물 겹침")
 
 
 def _show(root):

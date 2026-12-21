@@ -222,10 +222,31 @@ def brace_end(text: str, start: int) -> int:
     return len(text) - 1
 
 
+def runs_at_top(text: str) -> bool:
+    """함수 · 클래스 밖에서 찍거나 끝내나(``print`` · ``sys.exit`` · ``raise SystemExit``) — ``__main__`` 갈래 없이 맨 위에서
+    도는 스크립트의 표지다. 싣기만 하는 부품은 실릴 때 찍거나 끝내지 않는다."""
+    try:
+        syntax = ast.parse(text)
+    except SyntaxError:
+        return False
+    todo = list(syntax.body)
+    while todo:
+        n = todo.pop()
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        if isinstance(n, ast.Call) and ast.unparse(n.func) in ("print", "sys.exit"):
+            return True
+        if isinstance(n, ast.Raise) and n.exc is not None and "SystemExit" in ast.unparse(n.exc):
+            return True
+        todo += list(ast.iter_child_nodes(n))
+    return False
+
+
 def is_hand(path: Path, text: str) -> bool:
-    """명령으로 띄우는 파일인가 — 파이썬은 ``__main__`` 갈래, JS 는 ``require.main`` 이나 맨 위의 ``process.argv``, sh · PowerShell 은 다."""
+    """명령으로 띄우는 파일인가 — 파이썬은 ``__main__`` 갈래나 맨 위에서 도는 몸(``runs_at_top``), JS 는 ``require.main`` 이나
+    맨 위의 ``process.argv``, sh · PowerShell 은 다."""
     if path.suffix == ".py":
-        return bool(MAIN_GUARD.search(text))
+        return bool(MAIN_GUARD.search(text)) or runs_at_top(text)
     if path.suffix in (".js", ".mjs"):
         return "require.main === module" in text or bool(re.search(r"^(?:const|let)\s.*process\.argv", text, re.M))
     return path.suffix in (".sh", ".ps1")

@@ -85,9 +85,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _verdict import EXIT_MISMATCH, EXIT_OK, Unmeasured, edge, fails, passes, report
-
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import EXIT_MISMATCH, Unmeasured, edge, fails, finish, passes, report  # noqa: E402
 
 # 굵은 꼴로만 문다 — 맨글자 「빌려 온 자다」는 이 검사의 제 머리말처럼 곁말을 *말하는* 자리에도
 # 서므로, 그것까지 물면 받는 자가 제 자신을 사본으로 읽는다.
@@ -961,13 +963,11 @@ def _say_scope(check_dir, ver, where, counted, missing, unreadable):
 def _close(ver, self_test):
     """맺음 — 어긋남이 있으면 고치는 법과 1, 아니면 초록 줄(자검과 실물 건수를 갈라)과 0."""
     print()
-    if fails():
-        print(f"{len(fails())}건 어긋남 (진본 판 {ver or '모름'}) — {' · '.join(fails())}")
-        print("고치는 법: 진본에서 다시 받는다(`--receive`). 사본을 고쳐야 했다면 그 고침은 진본으로 올린다")
-        return EXIT_MISMATCH
-    print(f"전부 통과 (판정 {len(passes())}건 — 양성 대조 {self_test} · 실물 전수 "
-          f"{len(passes()) - self_test}) — 견준 진본 판 {ver or '모름'}")
-    return EXIT_OK
+    code = finish(f"양성 대조 {self_test} · 실물 전수 {len(passes()) - self_test} · 견준 진본 판 {ver or '모름'}")
+    if code == EXIT_MISMATCH:
+        print(f"고치는 법: 진본(판 {ver or '모름'})에서 다시 받는다(`--receive`). "
+              "사본을 고쳐야 했다면 그 고침은 진본으로 올린다")
+    return code
 
 
 def main(argv):

@@ -153,5 +153,7 @@ def run(fld: Field) -> list[list[str]]:
 CONTROLS = [
     Control("+ loud.py 는 한국어를 찍는데 표준 출력을 UTF-8 로 안 세운다", "start_guards/pos", row_with("ENCODING", "loud.py")),
     Control("+ bare.py 는 제 폴더를 넣기 전에 곁의 모듈 kin 을 싣는다", "start_guards/pos", row_with("ISOLATED", "bare.py", "kin")),
-    Control("- 표준 출력을 세우고 제 폴더를 먼저 넣는 입구는 안 선다", "start_guards/neg", no_rows()),
+    Control("+ flat.py 는 `__main__` 갈래 없이 맨 위에서 돌며 뿌리만 넣고 곁의 모듈 kin 을 싣는다", "start_guards/pos",
+            row_with("ISOLATED", "flat.py", "kin")),
+    Control("- 표준 출력을 세우고 제 폴더를 넣는 입구(앞에 · 인자로 고른 뿌리 · 끝에 붙임)와, 곁의 모듈을 싣기만 하는 부품(part_kit.py)은 안 선다", "start_guards/neg", no_rows()),
 ]

@@ -88,8 +88,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from _verdict import (EXIT_MISMATCH, EXIT_OK, EXIT_UNMEASURED, Unmeasured, edge, fails,  # noqa: E402
-                      passes, refusal, report)
+from _verdict import EXIT_UNMEASURED, Unmeasured, edge, fails, finish, passes, refusal, report  # noqa: E402
 
 ALL = "*"                                # 소유 그물 = 읽는 이름 전부. 접두어 규율이 없는 저장소가 고른다
 NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")  # 환경변수 이름꼴 — 표 칸과 이름표에 같은 자를 댄다
@@ -765,14 +764,9 @@ def main(argv):
     _judge(doc, code, doc_arg, doc_path, ours, trees)
     _say_scope(doc, code, ours, trees, skip)
 
-    bad = fails()
-    if bad:
-        print(f"\n❌ {len(bad)}건 실패 — {' · '.join(bad)}", file=sys.stderr)
-        return EXIT_MISMATCH
-    print(f"\n✅ 문서와 실물의 이름이 맞는다 — 판정 {len(passes())}건 "
-          f"(자기 이빨 {bitten}건 · 실물 대조 {len(passes()) - bitten}건 · "
-          f"문서 {len(doc)} ↔ 코드 {len(code.names)})")
-    return EXIT_OK
+    print()
+    return finish(f"문서와 실물의 이름이 맞는다 · 자기 이빨 {bitten}건 · 실물 대조 {len(passes()) - bitten}건 · "
+                  f"문서 {len(doc)} ↔ 코드 {len(code.names)}")
 
 
 if __name__ == "__main__":

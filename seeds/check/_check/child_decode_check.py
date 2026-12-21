@@ -58,10 +58,11 @@ import tempfile
 import threading
 from pathlib import Path
 
-from _verdict import (EXIT_MISMATCH, EXIT_OK, EXIT_UNMEASURED, Unmeasured, edge, fails, passes,
-                      refusal, report, show)
-
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import EXIT_UNMEASURED, Unmeasured, edge, fails, finish, refusal, report, show  # noqa: E402
 
 # 자식 통로를 눕히는 판 — **utf-8 로 못 읽는 바이트를 내는 판이면 무엇이든 된다.** cp949 는 이
 # 병이 흔히 나는 한글 Windows 의 판이라 고른 것이지, 그 판이어야 기전이 서는 것은 아니다.
@@ -508,16 +509,11 @@ def main(argv):
          f"{CHILD_CODEC} 로 선다」는 같은 기전이지 그 OS 자체가 아니다.")
 
     print()
-    if fails():
-        print(f"{len(fails())}건 어긋남 — {' · '.join(fails())}")
-        return EXIT_MISMATCH
-    if why:
+    if why and not fails():
         raise Unmeasured(f"[안 잼] {why} — 어떻게 주나: `PYTHONUTF8`·`PYTHONIOENCODING` 이 "
                          "바깥에서 박혀 있지 않은 자리에서 돌린다\n"
                          "   양성 대조와 소스 축은 통과했다. 기전만 안 잰 것이다.")
-    print(f"전부 통과 (판정 {len(passes())}건 — 기전 갈래 A∼E 와 성공 한 줄 · "
-          f"소스 전수 부모 {len(parent_files)}장 · 자식 {len(child_files)}장)")
-    return EXIT_OK
+    return finish(f"기전 갈래 A∼E 와 성공 한 줄 · 소스 전수 부모 {len(parent_files)}장 · 자식 {len(child_files)}장")
 
 
 if __name__ == "__main__":

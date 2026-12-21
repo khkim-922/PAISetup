@@ -46,7 +46,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _verdict import EXIT_MISMATCH, EXIT_OK, Unmeasured, edge, fails, passes, show
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import Unmeasured, edge, finish, show  # noqa: E402
 
 W, H = 300, 400
 # 띠마다 다른 빨강값 — 어느 띠가 찍혔나를 **픽셀로** 안다.
@@ -211,12 +215,7 @@ def main():
     edge("**띠를 실제로 자르는 코드는 안 본다** — 여기는 playwright 의 축만 잰다. 그 축 위에 선 코드는 그 저장소가 잰다")
 
     print()
-    if fails():
-        print(f"{len(fails())}건 어긋남 — {' · '.join(fails())}")
-        return EXIT_MISMATCH
-    print(f"전부 통과 (판정 {len(passes())}건 — 양성 대조 하나 · 띠마다 하나. 축은 clip 과 "
-          "full_page 를 같이 준 자리 하나다)")
-    return EXIT_OK
+    return finish("양성 대조 하나 · 띠마다 하나. 축은 clip 과 full_page 를 같이 준 자리 하나다")
 
 
 if __name__ == "__main__":

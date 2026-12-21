@@ -39,8 +39,11 @@ import sys
 import threading
 from pathlib import Path
 
-from _verdict import (EXIT_MISMATCH, EXIT_UNMEASURED, edge, fails, passes, report, show,
-                      unmeasured, unmeasureds)
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import edge, finish, report, show, unmeasured  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -296,12 +299,5 @@ edge(f"여기서 안 재는 것 — **연결 거절 갈래의 말**(`OSError` �
 edge("여기서 안 재는 것 — 끝점 캐시(`gateway._reach_of`)가 한 번만 두드리나. 그 판정은 "
      "이 배관을 무는 앱의 상태 문 검사 몫이다")
 
-bad = fails()
-if bad:
-    print(f"\n❌ {len(bad)}건 어긋남 — {', '.join(bad)}")
-    sys.exit(EXIT_MISMATCH)
-left = unmeasureds()
-if left:
-    print(f"\n⚠ 안 쟀다 — {', '.join(left)}")
-    sys.exit(EXIT_UNMEASURED)
-print(f"\n✅ 전부 통과 (판정 {len(passes())}건 — 까닭 고르기와 실물 말의 갈래 다섯, 항목은 머리말이 든다)")
+print()
+sys.exit(finish("까닭 고르기와 실물 말의 갈래 다섯, 항목은 머리말이 든다"))

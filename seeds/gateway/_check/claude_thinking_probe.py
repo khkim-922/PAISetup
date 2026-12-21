@@ -81,8 +81,11 @@ import time
 import urllib.request
 from pathlib import Path
 
-from _verdict import (EXIT_MISMATCH, EXIT_UNMEASURED, Unmeasured, edge, fails, passes, report,
-                      unmeasured, unmeasureds)
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import Unmeasured, edge, finish, report, unmeasured  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -484,15 +487,7 @@ def main():
     judge_runs(runs)
 
     print()
-    bad = fails()
-    if bad:
-        print(f"❌ {len(bad)}건 어긋남 — {' · '.join(bad)}")
-        raise SystemExit(EXIT_MISMATCH)
-    if unmeasureds():
-        print(f"판정 {len(passes())}건 초록 · 못 잰 자리 {len(unmeasureds())} — 초록이 아니다 "
-              f"({' · '.join(unmeasureds())})")
-        raise SystemExit(EXIT_UNMEASURED)
-    print(f"✅ 판정 {len(passes())}건 초록 — 숫자는 runs 로그에 있다")
+    raise SystemExit(finish("숫자는 runs 로그에 있다"))
 
 
 if __name__ == "__main__":

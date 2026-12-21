@@ -21,7 +21,11 @@ import io
 import sys
 from pathlib import Path
 
-from _verdict import EXIT_UNMEASURED
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import EXIT_UNMEASURED  # noqa: E402
 
 SEED = Path(__file__).resolve().parent.parent / "app"
 # 앱 쪽 짝 — 갈래 표·자격은 `gateway.py` 나 `config.py` 에 산다(앱마다 이름이 갈린다)

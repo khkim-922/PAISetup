@@ -40,8 +40,11 @@ import os
 import sys
 from pathlib import Path
 
-from _verdict import (EXIT_MISMATCH, EXIT_UNMEASURED, Unmeasured, edge, fails, passes, show,
-                      unmeasured, unmeasureds)
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import Unmeasured, edge, finish, show, unmeasured  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -344,17 +347,10 @@ def main():
     section_not_measured()
 
     print()
-    bad = fails()
-    if bad:
-        print(f"❌ {len(bad)}건 어긋남 — {', '.join(bad)}")
-        sys.exit(EXIT_MISMATCH)
-    # ⚠ **마지막 줄이 뺀 자리 수와 못 잰 자리 수를 함께 든다** — 안 적으면 「판정 몇 건」이 전부로
-    #   읽혀, 손잡이가 없다고 선언한 앱에서 한도와 기본 갈래 난간이 조용히 사라진다.
+    # ⚠ **초록 줄이 뺀 자리 수를 함께 든다** — 안 적으면 「판정 몇 건」이 전부로 읽혀, 손잡이가 없다고
+    #   선언한 앱에서 한도와 기본 갈래 난간이 조용히 사라진다.
     cut = (f" · 근거를 대고 뺀 자리 {len(CUT_OFF)}건(까닭은 위 ⚠ 줄이 든다)" if CUT_OFF else "")
-    if unmeasureds():
-        print(f"판정 {len(passes())}건 초록{cut} · 못 잰 자리 {len(unmeasureds())} — 초록이 아니다")
-        sys.exit(EXIT_UNMEASURED)
-    print(f"✅ 전부 통과 (판정 {len(passes())}건{cut} — 봉투와 손잡이 계약)")
+    sys.exit(finish(f"봉투와 손잡이 계약{cut}"))
 
 
 if __name__ == "__main__":
