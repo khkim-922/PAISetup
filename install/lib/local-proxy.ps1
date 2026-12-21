@@ -1,38 +1,21 @@
-﻿#region 도구별 · 로컬 프록시 — 살았나 · 문을 여나 재고, 끄고, 돌릴 파이썬과 판 번호를 가린다
+﻿#region 도구별 · 로컬 프록시 — 살았나 · 회사 키를 받아 주나 재고, 끄고, 돌릴 파이썬과 판 번호를 가린다
 
 # 로컬 프록시의 건강 답(JSON)을 3초 안에 받아 낸다 — 못 받으면 `$null`.
 function Get-ProxyHealth([string]$Url) {
   try { return Invoke-RestMethod -Uri $Url -TimeoutSec 3 } catch { return $null }
 }
 
-# 게이트웨이가 prefill(assistant 로 끝나는 메시지)을 받아 주나 — `<Base>/v1/messages` 에 보내 HTTP 코드를 낸다(못 갔으면 0).
-# ⚠ **횟수 · 틈은 매개변수로 받고(기본값은 `$DoorTries` · `$DoorGapMs`) 한 번 아래로 안 내린다** — 값이 안 선 자리에서 루프가 한
-#   번도 안 돌면 요청 없이 0 이 나와, 「못 닿았다」와 「안 물어봤다」가 같은 값이 된다.
-function Test-PrefillDoor([string]$Base, [string]$Token, [string]$Model,
-                          [int]$Tries = $DoorTries, [int]$GapMs = $DoorGapMs) {
-  if ($Tries -lt 1) { $Tries = 1 }
-  $body = @{ model = $Model; max_tokens = 8
-             messages = @(@{ role = 'user'; content = 'hi' }, @{ role = 'assistant'; content = 'prefill' }) } |
-          ConvertTo-Json -Depth 5 -Compress
+# 게이트웨이가 이 키를 받아 주나 — `<Base>/v1/models`(모델 목록 조회) 에 키를 실어 한 번 묻고 HTTP 코드를 낸다(못 갔으면 0).
+# 모델을 안 부른다 — 키만 알아본다. 한 번만 묻고 다시 묻지 않는다: 이 줄은 안내일 뿐이라 상류가 끊은 것(5xx) · 한도(429)는 부르는
+#   쪽이 「확인하지 못함」으로 말하고 끝낸다.
+function Test-GatewayKey([string]$Base, [string]$Token) {
   $hdr = @{ 'x-api-key' = $Token; 'Authorization' = "Bearer $Token"; 'anthropic-version' = '2023-06-01' }
-  # 다시 묻나는 받은 것의 뜻이 정한다 — 게이트웨이가 prefill 을 두고 판정한 것(200 열렸다 · 4xx 거절했다)이면 멈추고, 그 판정에
-  #   닿지도 못한 것(5xx 상류가 끊었다 · 429 한도라 돌려보냈다 · 0 못 갔다)만 다시 묻는다.
-  # ⚠ **429 밖의 4xx 를 다시 묻지 않는다** — 400 이 이 검사가 찾는 그 결함이라 재시도로 덮으면 재는 자가 제가 재려던 것을
-  #   지운다. 늦게 빨강인 편이 가짜 초록보다 낫다. 429 는 판정이 아니라 「아직 못 물었다」라 끝 검증이 [?] 로 찍는다.
-  $code = 0
-  for ($i = 1; $i -le $Tries; $i++) {
-    if ($i -gt 1) { Start-Sleep -Milliseconds $GapMs }
-    try {
-      $r = Invoke-WebRequest -Uri ($Base.TrimEnd('/') + '/v1/messages') -Method Post -Headers $hdr `
-             -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 120 -UseBasicParsing
-      $code = [int]$r.StatusCode
-    } catch {
-      $code = 0
-      try { $code = [int]$_.Exception.Response.StatusCode } catch { }
-    }
-    if (-not (($code -eq 0) -or ($code -eq 429) -or ($code -ge 500))) { break }
+  try {
+    $r = Invoke-WebRequest -Uri ($Base.TrimEnd('/') + '/v1/models') -Method Get -Headers $hdr -TimeoutSec 15 -UseBasicParsing
+    return [int]$r.StatusCode
+  } catch {
+    try { return [int]$_.Exception.Response.StatusCode } catch { return 0 }
   }
-  return $code
 }
 
 # 로컬 프록시를 끈다 — 그 포트(루프백)를 듣는 파이썬 프로세스와 명령줄에 그 프록시 파일 이름(`$Leaf` — 값 파일의 `#gateway-proxy`

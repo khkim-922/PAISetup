@@ -116,6 +116,8 @@ $DistEnvFile = Join-Path $Here 'install.env'
 if (-not (Test-Path -LiteralPath $DistEnvFile)) { $DistEnvFile = $EnvFile }
 $Fails   = New-Object System.Collections.Generic.List[string]
 $Planted = @{}
+# 이번 실행이 이름마다 새 값을 심었나(심기 전 사용자 값과 달랐나) — 이름 → 참 · 거짓. `Plant-Var` 가 채운다.
+$PlantedNew = @{}
 # 도중에 멎은 칸 — 칸 열쇠(걸음은 `$Steps` 의 열쇠 · 그 밖은 칸 이름) → 던진 자리. 걸음 경계(`Write-StepFault`)가 채운다.
 $StepFaults = [ordered]@{}
 # 끝 검증의 칸 목록 — 「검증」 칸이 채우고, 「설정 저장소」 걸음이 당김을 막은 손질을 알림 칸으로 더한다. 칸 경계 밖에서 비워 둔다 — 검증이 첫 칸 앞에서 멎으면 빈 값이 끝 셈에서 빨간 칸 하나로 읽힌다.
@@ -2743,10 +2745,8 @@ if ($useGateway) {
   if ($wantAgy)    { Add-Check @{ Name = '안티그래비티 settings.json'; Ok = (Test-Path -LiteralPath $AgyCfg) } }
   }
   . Measure-GatewayChecks
-  # ⚠ **프록시는 「떠 있나」와 「문을 여나」를 따로 잰다** — 떠 있는 것만 보면 보정이 안 도는 판이 초록이 된다. 문은 assistant 로
-  #   끝나는 본문을 프록시 너머로 보내 200 이 오는가로 잰다 — 이 게이트웨이가 Opus 5 에서 그 본문을 400 으로 거절하는 것이 프록시가
-  #   있는 까닭이라, 짧은 답이 오나가 아니라 그 400 이 사라졌나를 묻는다. 모델 이름은 그 결함의 이름이다. 429(한도)는
-  #   게이트웨이가 prefill 을 판정하기 전에 돌려보낸 것이라 [?] 다.
+  # ⚠ **프록시 본문 고치기가 맞나는 여기서 안 잰다** — 그것은 프록시 코드의 시험이라 커밋 문이 가짜 게이트웨이로 잰다. 설치기는
+  #   이 PC 에 선 프록시가 떠 있나 · 판이 맞나만 본다. 진짜 게이트웨이를 부르면 키 · 망 · 한도가 설치 판정이 된다.
   # 떠 있나는 판까지 견준다 — 떴나만 보면 기존 설치본이 그 포트를 쥔 PC 가 초록이 된다. 견줄 판은 실행 폴더의 파일이다(감시 작업이 다음에
   #   띄울 것).
   # 남기는 이름 — 없음
@@ -2767,16 +2767,6 @@ if ($useGateway) {
       }
     }
     Add-Check @{ Name = $hName; Ok = $hOk }
-    $door = 0
-    if ($h -and $userEnv['ANTHROPIC_AUTH_TOKEN']) {
-      $door = Test-PrefillDoor $userEnv['ANTHROPIC_BASE_URL'] $userEnv['ANTHROPIC_AUTH_TOKEN'] 'claude-opus-5'
-    }
-    if ($door -eq 429) {
-      Add-Check @{ Name = 'Opus 5 문 — prefill 본문이 프록시 너머로 200'; State = 'unmeasured'; Probe = 'POST /v1/messages (prefill 본문)'
-                    Why = 'API 사용 한도에 걸려 429 를 받아' }
-    } else {
-      Add-Check @{ Name = "Opus 5 문 — prefill 본문이 프록시 너머로 200 (응답: $door$(if ($door -ge 500) { " — 상위 서버가 연결을 끊음 · prefill 문제 아님" }))"; Ok = ($door -eq 200) }
-    }
 
     # ⚠ **프록시 프로세스는 하나여야 하고 껍데기가 아니어야 한다** — 런처(WindowsApps\pythonw.exe)가 박히면 부모-자식
     #   두 프로세스가 뜨고, 자식이 죽어도 껍데기가 남아 와치독이 눈먼다.
@@ -2956,6 +2946,20 @@ if ($script:ProbeTimedOut.Count) {
 }
 }
 . Write-UnmeasuredLines
+# 회사 키 — 이번 실행이 키를 새로 심은 판(처음 설치 · 키를 바꾼 실행)에서만 게이트웨이가 받아 주나 한 번 묻는다. 업데이트 · 자동
+#   실행은 같은 키를 다시 심을 뿐이라 안 묻는다. 모델을 안 부르고(`Test-GatewayKey` — 모델 목록 조회) 키만 알아본다.
+# `$checks` 에 안 넣는다 — 안 맞는 키 · 막힌 망 · 한도는 이 설치가 못 세운 것이 아니고 고치는 것은 사람의 키 한 번이라, 빨강으로 세면
+#   멀쩡히 깔린 PC 가 실패로 끝난다. 못 쟀으면 못 쟀다고 말한다(조용히 넘기면 「맞다」와 같아 보인다).
+if ($useGateway -and $PlantedNew['ANTHROPIC_AUTH_TOKEN'] -and $userEnv['ANTHROPIC_BASE_URL']) {
+  $keyCode = Test-GatewayKey $userEnv['ANTHROPIC_BASE_URL'] $Planted['ANTHROPIC_AUTH_TOKEN']
+  if ($keyCode -eq 200) {
+    Write-Host '  [O] 회사 키 — 게이트웨이가 받아 줌' -ForegroundColor Green
+  } elseif ($keyCode -eq 401 -or $keyCode -eq 403) {
+    Write-Host "  ! 회사 키 — 게이트웨이가 이 키를 받아 주지 않음 (응답 $keyCode) · 설치 창의 「바꾸기」에서 키를 다시 넣어 주세요" -ForegroundColor Yellow
+  } else {
+    Write-Host "  ! 회사 키 — 확인하지 못함 ($(if ($keyCode) { "응답 $keyCode" } else { '게이트웨이에 닿지 못함' }))" -ForegroundColor Yellow
+  }
+}
 # gh 로그인 — 설정 저장소를 받는 PC 와 사외에서 Copilot 을 고른 PC 만 잰다. 그 둘이 이 로그인을 쓴다(개인 쪽 gh · git ·
 #   Copilot CLI). 사외가 아닌 자리의 Copilot 은 회사 Entra 로그인으로 설 수 있어 gh 로그인이 없어도 틀린 판이 아니다 — 그 로그인은
 #   사람이 Copilot 안에서 하고 설치는 안 잰다.
