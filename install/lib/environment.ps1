@@ -413,10 +413,12 @@ function Save-CompanyKeyBlob([hashtable]$Blob, [string]$Path, [string]$Key, [str
 }
 
 # 사용자 환경변수로 심는다 — `HKCU\Environment` 에 써서 새로 뜨는 프로세스부터 걸리고, 이 창에도 심어 끝 검증이 방금 넣은 값을
-#   본다. 심은 것은 `$script:Planted` 에 모이고, 진 것은 빨간 줄과 `$Fails` 다.
+#   본다. 심은 것은 `$script:Planted` 에 모이고, 진 것은 빨간 줄과 `$Fails` 다. 심기 전의 사용자 값과 달랐으면
+#   `$script:PlantedNew` 의 그 이름이 참이다 — 업데이트 · 자동 실행은 같은 값을 다시 심으므로 거짓이고, 처음 넣거나 바꾼 실행만 참이다.
 #   `setx` 를 안 쓴다 — 값이 1024자를 넘으면 못 쓰는데 토큰은 그보다 길 수 있다. .NET 쪽에는 그 한도가 없고 설정 바뀜 알림도 돈다.
 function Plant-Var([string]$Name, [string]$Value) {
   try {
+    $script:PlantedNew[$Name] = ([Environment]::GetEnvironmentVariable($Name, 'User') -cne $Value)
     [Environment]::SetEnvironmentVariable($Name, $Value, 'User')
     Set-Item -Path "Env:$Name" -Value $Value
     # 자리가 그러라고 하면 「Claude 홈 설정」 걸음이 이 표의 값을 홈 설정에도 민다 — 한 번 정한 값을 두 자리로 민다(키와 맡기기
