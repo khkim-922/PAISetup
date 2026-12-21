@@ -20,8 +20,11 @@
 #               첫 화면이 안 온 탭의 자리 이름($Placeholders 와 이 눈이 배운 것)이 아니다. 이름이 비었거나 앞 탭을 못 찾으면 증거가 아니다.
 #               배우기 — 주소창이 포털에 머문 채 그 탭의 이름이 바뀌면 바뀌기 전 이름은 자리 이름이었다(바뀐 뒤 이름이 자리 이름이면 안 배운다).
 #               배운 것은 이 프로세스 안에만 산다
+#               EP_TAB_ADDRESS_HAS 를 주면 두 수를 더 낸다 — "addressed":앞 탭의 주소창을 읽은 창 수, "holding":그 가운데 주소에 그 글자가
+#               든 창 수(대소문자를 안 가린다 · 비면 holding 은 0). 앞 탭만 본다 — 뒤 탭은 주소가 안 읽힌다
 #               ⚠ 사람의 다른 탭의 주소 · 제목은 이 프로세스 밖으로 안 낸다 — 견주기만 하고 세어 낸다. 견줄 값은 환경변수로 받는다:
-#               EP_TAB_PORTAL · EP_TAB_LOGIN 호스트 이름(쉼표로 여럿 · 포트는 안 본다) · EP_TAB_TITLE 포털 탭의 제목(통째로 같아야 센다 · 비면 제목은 안 본다 · 대소문자를 가린다)
+#               EP_TAB_PORTAL · EP_TAB_LOGIN 호스트 이름(쉼표로 여럿 · 포트는 안 본다) · EP_TAB_TITLE 포털 탭의 제목(통째로 같아야 센다 · 비면 제목은 안 본다 · 대소문자를 가린다) ·
+#               EP_TAB_ADDRESS_HAS 앞 탭의 주소 안의 글자
 #   ids       → 탭의 열쇠(UI 자동화의 RuntimeId — 숫자뿐이라 주소 · 제목을 안 싣는다)만 JSON 한 줄로 낸다:
 #               {"tabs":[모든 탭의 열쇠],"pids":[볼 Edge 의 브라우저 프로세스 번호]} — 프로세스는 이 물음마다 다시 묻는다(Edge 가 다시 떴나를 가른다)
 #               입구가 주소를 연 앞뒤의 열쇠를 견주고 새 열쇠를 peek 으로 가려 「입구가 연 EP 탭」을 안다(사람이 연 탭은 그 앞에 이미 있었다)
@@ -106,6 +109,7 @@ $PortalHosts = @(([string]$env:EP_TAB_PORTAL).ToLower().Split(',') | ForEach-Obj
 $LoginHosts = @(([string]$env:EP_TAB_LOGIN).ToLower().Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $PortalTitle = [string]$env:EP_TAB_TITLE
 $LoginTitle = [string]$env:EP_TAB_LOGIN_TITLE
+$AddressHas = ([string]$env:EP_TAB_ADDRESS_HAS).ToLower()
 
 # 주소창의 글에서 호스트 이름만 — 주소창은 스킴을 떼고 보이기도 한다(「swp.posco.net/…」). 포트 · 경로는 뗀다
 function HostOf([string]$text) {
@@ -153,11 +157,12 @@ function Committed($tabs, [string]$kind) {
 
 # 탭 줄과 주소창을 세어 낸다 — 둘 다 안 잡히는 창은 unread 로 센다(그 창은 못 본 것이지 포털이 없는 것이 아니다)
 function Tabs($ids) {
-    $count = @{ browsers = @($ids).Count; windows = 0; unread = 0; portal = 0; login = 0; titled = 0; committed = 0 }
+    $count = @{ browsers = @($ids).Count; windows = 0; unread = 0; portal = 0; login = 0; titled = 0; committed = 0; addressed = 0; holding = 0 }
     foreach ($top in (Windows $ids)) {
         try {
             $count.windows++
             $strip = Strip $top
+            if ($strip.addressed) { $count.addressed++; if ($strip.holding) { $count.holding++ } }
             if (-not $strip.read) { $count.unread++; continue }
             # 제목은 통째로 같아야 센다 — 일부만 견주면 포털 제목을 든 다른 화면(로그인 화면 따위)의 탭도 포털로 센다
             if ($PortalTitle) { foreach ($t in $strip.tabs) { if ($MemoryTail.Replace($t.Current.Name.Trim(), '') -ceq $PortalTitle) { $count.titled++ } } }
@@ -170,7 +175,8 @@ function Tabs($ids) {
 
 # 창 하나의 탭 줄 · 주소창 — 브라우저 칸(창 바로 아래의 BrowserRootView)에서 찾는다: 창에서 한 번에 찾으면 탭이 그린 화면
 # (Chrome_RenderWidgetHostHWND)이 창 아래 여럿 선 뒤로는 브라우저 칸 아래를 안 훑어 탭 줄 · 주소창을 놓친다(references/SOURCES.md 「잰 것」).
-# 페이지 안은 안 훑는다. 내는 것: @{ tabs = 탭들; host = 주소창의 호스트 종류('portal' · 'login' · ''); read = 탭 줄이나 주소창이 잡혔나 }
+# 페이지 안은 안 훑는다. 내는 것: @{ tabs = 탭들; host = 주소창의 호스트 종류('portal' · 'login' · ''); read = 탭 줄이나 주소창이 잡혔나;
+# addressed = 주소창의 글을 읽었나; holding = 그 글에 $AddressHas 가 드나 }
 function Strip($top) {
     $roots = @(); $child = $RawWalker.GetFirstChild($top)
     while ($child) { if ($child.Current.ClassName -eq 'BrowserRootView') { $roots += $child }; $child = $RawWalker.GetNextSibling($child) }
@@ -180,14 +186,15 @@ function Strip($top) {
         $tabs += @($root.FindAll($Scope::Descendants, (Cond $AE::ControlTypeProperty $Kind::TabItem)))
         if (-not $omnibox) { $omnibox = $root.FindFirst($Scope::Descendants, (Cond $AE::ClassNameProperty 'OmniboxViewViews')) }
     }
-    $kind = ''
+    $kind = ''; $addressed = $false; $holding = $false
     if ($omnibox) {
         $address = ''
-        try { $address = $omnibox.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { }
+        try { $address = $omnibox.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value; $addressed = $true } catch { }
         $h = HostOf $address
         if ($h -and $PortalHosts -contains $h) { $kind = 'portal' } elseif ($h -and $LoginHosts -contains $h) { $kind = 'login' }
+        $holding = [bool]$AddressHas -and ([string]$address).ToLower().Contains($AddressHas)
     }
-    @{ tabs = $tabs; host = $kind; read = ($tabs.Count -gt 0 -or [bool]$omnibox) }
+    @{ tabs = $tabs; host = $kind; read = ($tabs.Count -gt 0 -or [bool]$omnibox); addressed = $addressed; holding = $holding }
 }
 
 # 탭의 열쇠만 — 모든 탭
