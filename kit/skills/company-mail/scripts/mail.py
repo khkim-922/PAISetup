@@ -181,6 +181,7 @@ NEW_PREVIEW_NEXT = "저장은 같은 인자에서 --preview 를 뺀다."
 NEW_SAVED_NEXT = ("사람이 「보내」라고 했으면 preview-send {unid} 로 지금 판과 보내기 열쇠를 받아 보이고 확인받는다. 더 고칠 것은 "
                   "draft draft {unid} … 로 같은 임시메일을 고친다. 사람이 띄운 창에서 직접 [보내기]를 눌러도 된다.")
 SIGNATURE_TAIL = 400         # 저장한 판에서 보일 서명 몫의 글자 수 — 서명 한 덩이(이름 · 부서 · 연락처)가 든다
+MISSING_SHOWN = 40           # 저장한 판에 안 든 글을 알릴 때 그 글의 앞 글자 수 — 어느 조각인지 알아볼 만큼
 
 # 보내는 손(draft_send.js)의 종료 값 — 그 손이 든 줄(``const EXIT``)에서 이름 → 값으로 읽는다(옮겨 적으면 한쪽만 바뀐 날 말없이 어긋난다)
 EXIT_IN_HAND = re.compile(r"^const EXIT = \{([^}]*)\};", re.MULTILINE)
@@ -199,7 +200,23 @@ HAND_NEXT = {
 }
 # 보내는 손이 [보내기]를 누르기 전에만 내는 종료 값(draft_send.js 머리말의 표) — 못 찾음 · Edge 없음 · 판이 바뀜 · 앞선 물음에
 # 「아니오」. 이 값으로 멈춘 send 는 안 나갔다. 그 밖의 값(도구 · 화면 오류 · 시한 넘김)은 누른 뒤일 수 있다
-HAND_UNPRESSED = frozenset(HAND_EXIT[k] for k in ("MISSING", "NO_EDGE", "STALE", "ASKED"))
+HAND_UNPRESSED = frozenset(HAND_EXIT[k] for k in ("MISSING", "NO_EDGE", "STALE", "ASKED", "TWICE"))
+# 그 메일이 편집 화면 여럿에 열려 있어 손이 아무것도 안 하고 멈춘 뒤의 걸음 — 종료 값은 오류(1)지만 걸음은 그것만의 것이다
+TWICE_NEXT = ("다음: 사람에게 그 메일의 편집 창이 여럿 열려 있다고 알리고, 고친 것이 든 창 하나만 남기고 나머지를 닫아 달라고 한 뒤 같은 "
+              "명령을 다시 부른다. 그 사이 임시보관함에 같은 제목의 사본이 섰으면 list --drafts 로 보이고 지울지는 사람이 정한다")
+# 편집 화면 주소의 표(「/<unid>」 바로 뒤) — 보내는 손이 든 줄에서 읽는다(옮겨 적으면 한쪽만 바뀐 날 평소 Edge 의 창을 말없이 놓친다)
+EDIT_MARK_IN_HAND = re.compile(r"^const EDIT_MARK = '([^']+)';", re.MULTILINE)
+EDIT_MARK = EDIT_MARK_IN_HAND.search(DRAFT_HAND_SOURCE).group(1)
+# 사람의 평소 Edge(포트 없음 — 보내는 손이 못 본다)에 같은 임시메일의 편집 화면이 열린 채 손이 포트 창에서 따로 열어 저장하면, 그 창의 다음
+# 저장(1 분쯤마다의 자동저장까지)이 고치기 전 판의 사본으로 갈라진다. 그래서 있는 임시메일의 편집 화면을 여는 · 고치는 · 보내는 명령은 손을
+# 부르기 전에 평소 Edge 창의 앞 탭 주소를 본다(refuse_ordinary_editor) — 뒤 탭은 제목만 읽혀 못 가린다
+ORDINARY_OPEN = ("그 임시메일이 사람의 평소 Edge 에 편집 화면으로 열려 있다(창 {n} 곳의 앞 탭) — 여기서 따로 열어 저장하면 그 창의 다음 "
+                 "저장이 고치기 전 판의 사본을 세운다. 아무것도 안 했다")
+ORDINARY_OPEN_NEXT = ("다음: 사람에게 평소 Edge 의 그 창을 닫아 달라고 한 뒤(그 창에서 고친 것이 있으면 [임시저장]하고 닫는다) 같은 명령을 "
+                      "다시 부른다")
+ORDINARY_CLOSED = "평소 Edge 가 안 떠 있다 — 거기 열린 그 임시메일의 편집 창은 없다"
+ORDINARY_UNSEEN = "⚠ 평소 Edge 에 그 임시메일의 편집 창이 열렸나를 못 봤다({why}) — 막지 않고 잇는다"
+ORDINARY_PART = "평소 Edge 창 {windows} 개 가운데 {left} 개는 앞 탭의 주소창을 못 읽었다"
 # 보내기가 나갔을 수 있는 멈춤의 말 — 걸음은 늘 「다시 보내지 않는다」 다. 손 · 화면에 다시 맡기는 걸음(HAND_NEXT)을 붙이면 두 번 나간다
 SENT_ANYWAY = "손은 멈췄다고 했지만 메일은 보낸편지함에 섰다 — 나갔다. 다시 보내지 않는다. 손의 말: {said}"
 SENT_ANYWAY_NEXT = ("다음: 이 말을 그대로 사람에게 알린다 — 그 메일은 나갔으니 send-draft 도 웹메일 [보내기]도 다시 하지 않는다. "
@@ -1977,7 +1994,25 @@ def draft_hand(args, verb: str, *extra, unid: str = "") -> dict:
     code, unpressed = HAND_EXITS.get(ran.code, EXIT_FAIL), ran.code in HAND_UNPRESSED
     if verb == "show":                               # 창 띄우기는 부르는 쪽이 제 말로 잇는다 — 손의 말 그대로
         raise HandStopped(code, word, hand_said=word, unpressed=unpressed, stepped=False)
-    raise HandStopped(code, f"{word}. {hand_next(code)}", hand_said=word, unpressed=unpressed, stepped=True)
+    step = TWICE_NEXT if ran.code == HAND_EXIT["TWICE"] else hand_next(code)
+    raise HandStopped(code, f"{word}. {step}", hand_said=word, unpressed=unpressed, stepped=True)
+
+
+def refuse_ordinary_editor(unid: str) -> None:
+    """있는 임시메일(``unid``)의 편집 화면을 손이 포트 창에서 다루기 전에 — 사람의 평소 Edge 창의 앞 탭 주소에 그 메일의 편집 화면이
+    서 있으면 Stop(1 · 첫 줄이 까닭 · 다음 걸음은 그 창을 닫고 다시 부르기). 아무것도 안 바꾼 채 멈춘다. 평소 Edge 가 안 떠 있거나 다
+    못 읽었으면 막지 않고 그 사실 한 줄만 낸다. 평소 Edge 는 읽기만 한다(형제 스킬 ep-login 의 ``ordinary_fronts`` — 수만 받는다)."""
+    try:
+        seen = EP_SESSION.ordinary_fronts(f"/{unid.strip().upper()}{EDIT_MARK}")
+    except EP_SESSION.NotSeen as exc:
+        print(ORDINARY_UNSEEN.format(why=exc))
+        return
+    if seen.holding:
+        raise Stop(EXIT_FAIL, f"{ORDINARY_OPEN.format(n=seen.holding)}\n{ORDINARY_OPEN_NEXT}", stepped=True)
+    if not seen.browsers:
+        print(ORDINARY_CLOSED)
+    elif seen.addressed < seen.windows:
+        print(ORDINARY_UNSEEN.format(why=ORDINARY_PART.format(windows=seen.windows, left=seen.windows - seen.addressed)))
 
 
 def hand_next(code: int) -> str:
@@ -2335,9 +2370,11 @@ def save_on_screen(args, box, inbox, plan: dict) -> None:
     (``refuse_unsaved``) 저장한 줄 · 갈라짐(``word_screen_saved``) · 판 · 메일속성 · 띄운 창 · 다음 걸음(``word_screen_next``)을 낸다."""
     answer = screen_save(args, plan["start"], plan["unid"], screen_ops(plan))
     unid = str(answer.get("unid") or "").upper()
-    after = draft_unids(box)
+    rows = drafts_box(box, DEEP_PAGE, 1)
+    after = {e.unid.upper() for e in rows}
     refuse_unsaved(unid, after)
-    for line in word_screen_saved(plan, answer, unid, after):
+    refuse_unlanded(box, inbox, unid, plan)
+    for line in word_screen_saved(plan, answer, unid, after) + word_twins(rows, unid):
         print(line)
     warn_unmeasured(args)
     print("저장한 판 — 편집 화면이 든 그대로다(받는 사람은 화면이 채운 것까지)")
@@ -2375,6 +2412,49 @@ def refuse_unsaved(unid: str, after: set) -> None:
         raise Stop(EXIT_FAIL, f"웹메일은 저장했다고 했는데 임시보관함에 그 메일이 없다({unid or '열쇠 없음'}) — 웹메일 임시보관함을 본다")
 
 
+def landed_text(markup: str) -> str:
+    """저장한 판과 고친 글을 견줄 글자 — 보이는 글에서 빈칸을 다 걷고, 그림은 번호 없이(조각 안의 그림 번호는 본문 안의 번호와 다르다)."""
+    return re.sub(r"\s+", "", VISIBLE.invisible(VISIBLE.parse(markup or "", numbered=False).text or "")[0])
+
+
+def refuse_unlanded(box, inbox, unid: str, plan: dict) -> None:
+    """저장한 판(서버의 본문)에 이 부름이 넣은 글 — 바꾼 새 조각 · 끼운 덩이 · 넣은 글 — 이 다 들었나를 본다. 빠졌으면 Stop(1) — 저장
+    답이 왔어도 다른 편집 화면이 그 판을 덮어썼거나 화면이 고친 것을 안 실은 것이다. 본문을 못 읽으면 그 말만 낸다(못 읽음은 빠짐이
+    아니다). 뺀 덩이(``--cut``)는 안 본다 — 시작 조각이 본문 다른 자리에도 설 수 있다."""
+    wants = [new for _, new in plan["swaps"]] + [piece for _, piece, _ in plan["inserts"]]
+    wants += [plan["html"]] if plan["html"] is not None else []
+    wants = [(w, squeezed) for w in wants if (squeezed := landed_text(w))]
+    if not wants:
+        return
+    try:
+        markup = box.body(unid)
+    except inbox.SessionExpired:
+        raise
+    except inbox.MailboxError as exc:
+        markup, why = None, str(exc)
+    else:
+        why = "본문이 없다"
+    if markup is None:
+        print(f"⚠ 저장한 판을 못 읽어 넣은 글이 들었나를 못 가렸다({why}) — 띄운 창에서 본다")
+        return
+    have = landed_text(markup)
+    missing = [body_view(w).text.strip()[:MISSING_SHOWN] for w, squeezed in wants if squeezed not in have]
+    if missing:
+        raise Stop(EXIT_FAIL, f"웹메일은 저장했다고 했는데 저장한 판에 넣은 글이 안 들었다: {' · '.join(f'「{m}」' for m in missing)} — "
+                              "같은 메일을 든 다른 편집 창이 덮어썼을 수 있다. 사람에게 알리고 웹메일 임시보관함에서 그 메일을 열어 본다")
+
+
+def word_twins(rows: list, unid: str) -> list[str]:
+    """저장한 임시메일과 제목이 같은 다른 임시메일이 임시보관함에 있으면 그 경고 — 편집 창이 둘이던 때 고치기 전 판의 사본이 이렇게
+    선다. 언제 섰든(앞 부름 · 부름 사이의 자동저장) 지금 임시보관함으로 가린다. 같은 제목의 다른 메일일 수도 있어 지우지는 않는다."""
+    subject = next((e.subject for e in rows if e.unid.upper() == unid), None)
+    twins = [e.unid.upper() for e in rows if subject and e.subject == subject and e.unid.upper() != unid]
+    if not twins:
+        return []
+    return [f"⚠ 임시보관함에 제목이 같은 임시메일이 {len(twins)} 통 더 있다({', '.join(twins)}) — 고치기 전 판의 사본일 수 있다. 사람에게 "
+            "알리고 list --drafts 로 보인 뒤 지울지는 사람이 정한다"]
+
+
 def word_screen_saved(plan: dict, answer: dict, unid: str, after: set) -> list[str]:
     """편집 화면 저장의 첫 줄 — 무엇을 어디에 저장했나, 임시메일 고치기인데 임시보관함에 새 메일이 함께 섰으면 그 경고."""
     word = DRAFT_STARTS[plan["start"]].word
@@ -2398,8 +2478,12 @@ def word_screen_next(answer: dict, unid: str) -> list[str]:
 
 def cmd_draft(args, inbox):
     """임시메일을 짓는다 — 출발 하나(DRAFT_STARTS)에 바꿀 것(DRAFT_CHANGES) 아무 조합을 한 번에 얹어 임시보관함에 저장한다. 안 나간다.
-    --preview 는 저장 없이 보이기만 한다. 새 메일은 쓰기 화면과 같은 요청으로, 나머지는 웹메일 편집 화면에서 저장한다."""
+    --preview 는 저장 없이 보이기만 한다. 새 메일은 쓰기 화면과 같은 요청으로, 나머지는 웹메일 편집 화면에서 저장한다. 있는 임시메일을
+    고치는 출발(draft)은 문서함 쪽지를 짓기 전에 평소 Edge 를 본다 — 쪽지도 문서함에 빈 임시메일을 세운다. 새 문서를 짓는 출발은 그 메일이
+    평소 Edge 에 있을 수 없어 안 본다."""
     box = open_mailbox(args, inbox)
+    if args.start == "draft" and not args.preview:
+        refuse_ordinary_editor(args.unid)
     if args.attach_ecm and args.preview:
         print(f"문서함 첨부: 저장할 때 문서 {len(ecm_keys(args))} 개의 지금 판을 가리키는 쪽지를 문서함에서 받아 붙인다 — 미리 보기는 쪽지를 안 짓는다")
     elif args.attach_ecm:
@@ -2455,6 +2539,7 @@ def cmd_preview_send(args, inbox):
     box = open_mailbox(args, inbox)
     if not draft_in_box(box, args.unid):
         raise Stop(EXIT_CONFIG, f"임시보관함에 그 메일이 없다: {args.unid} — list --drafts 로 unid 를 다시 본다")
+    refuse_ordinary_editor(args.unid)
     answer = draft_hand(args, "inspect")
     print("보낼 임시메일의 지금 판 — 아직 안 나갔다")
     print(f"화면: {answer['where']}")
@@ -2470,6 +2555,7 @@ def cmd_send_draft(args, inbox):
     box = open_mailbox(args, inbox)
     if not draft_in_box(box, args.unid):
         raise Stop(EXIT_CONFIG, f"임시보관함에 그 메일이 없다: {args.unid} — 이미 나갔으면 list --sent 에 있다")
+    refuse_ordinary_editor(args.unid)
     try:
         answer = draft_hand(args, "send", "--confirm", args.confirm)
     except HandStopped as stop:

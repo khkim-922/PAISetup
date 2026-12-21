@@ -1,7 +1,7 @@
 """받는 손(``edge_session.js``)을 파이썬에서 부르고 그 손이 남긴 세션 파일을 읽는 한 자리 — 사내 앱 스킬의 얇은 명령과 앱
 손이 이 폴더를 ``sys.path`` 에 넣고 싣는다. 손 돌리기(``attach`` · ``session_first``) · 세션 파일 → 쿠키 통(``load_jar``) · 프록시
 없이 리다이렉트를 안 따르는 ``opener`` · 앱 손의 예외 셋(``AppError`` · ``SessionMissing`` · ``SessionExpired``) · 앱 요청 하나가 못 선 까닭(넘김 · 거절 · HTTP 오류 · 못 닿음)을 그 앱의 예외와 말로 옮기기(``app_answer`` · 말의 표 ``Refusals``) · SSO 넘김 화면의 숨은 칸(``sso_form`` · 받기와 끊긴 세션 가름까지 ``sso_fields``) · 제 앱 쿠키를 홈에 받아 두는 앱 손의 바탕(``AppSession``) · 이름 견주기 꼴(``squash``) · node 손 돌리기
-(``run_hand``) · 이 로그온에 평소 EP 로그인이 섰나(``ordinary_login`` — 아무것도 안 연다) · 사람에게 주소 하나 띄우기(``open_for_person`` — 세션이 사는 포트 Edge, 없으면 평소 Edge) · 회사 자리 값(``places.json`` → ``DOMINO_SERVER`` · ``ECM_URL`` · ``ECM_MAIN_PAGE`` · ``SSO_PAGES`` · ``SSO_HANDOVER``) · 서버마다 요청의 줄(``Pace`` — 자리 수 · 기다림 · 간격은 곁의 ``server_pace.toml``) · 대화에 내는
+(``run_hand``) · 이 로그온에 평소 EP 로그인이 섰나(``ordinary_login`` — 아무것도 안 연다) · 평소 Edge 창의 앞 탭 주소에 글자 하나가 든 창 수(``ordinary_fronts`` — 수만 받는다) · 사람에게 주소 하나 띄우기(``open_for_person`` — 세션이 사는 포트 Edge, 없으면 평소 Edge) · 회사 자리 값(``places.json`` → ``DOMINO_SERVER`` · ``ECM_URL`` · ``ECM_MAIN_PAGE`` · ``SSO_PAGES`` · ``SSO_HANDOVER``) · 서버마다 요청의 줄(``Pace`` — 자리 수 · 기다림 · 간격은 곁의 ``server_pace.toml``) · 대화에 내는
 답 하나의 크기(``OUT_BYTES``)를 든다. 얇은 명령의 뼈대는 곁의 ``ep_command.py`` 가 든다. 파일부터 도는 바퀴 · 리다이렉트를 안
 따르는 까닭 · 쿠키 통이 무엇을 싣나는 ``references/DESIGN.md`` 가 든다.
 
@@ -810,4 +810,45 @@ def ordinary_login(*, record_only: bool = False, env: dict | None = None, timeou
         return ORDINARY_UNKNOWN
     word = _out_lines(done)[-1:] or [""]
     return word[0] if done.returncode == 0 and word[0] in (ORDINARY_STOOD, ORDINARY_TRIED, ORDINARY_MISSING, ORDINARY_UNSURE) else ORDINARY_UNKNOWN
+
+
+# ── 평소 Edge 의 앞 탭 주소 — 빌려 주는 답 ─────────────────────────────────────
+FRONT = pathlib.Path(__file__).resolve().with_name("ordinary_front.js")
+FRONT_ENV = "EP_ORDINARY_FRONT"                    # 그 답의 문을 바꾼다 — 검사가 대역을 둔다
+FRONT_TIMEOUT_SECONDS = 2 * EYE_START_S + EYE_LOOK_S   # 뜨기 둘(node · 눈)과 보기 하나 — 넘으면 눈이 보다 멈춘 것이다
+
+
+@dataclasses.dataclass(frozen=True)
+class Fronts:
+    """평소 Edge 창의 앞 탭 — 브라우저 프로세스 수 · 창 수 · 앞 탭의 주소창을 읽은 창 수 · 그 가운데 주소에 견준 글자가 든 창 수."""
+    browsers: int
+    windows: int
+    addressed: int
+    holding: int
+
+
+class NotSeen(Exception):
+    """평소 Edge 를 못 봤다 — 메시지가 까닭이다(node 가 없다 · 눈이 안 선다 · 시한 · 낯선 답). 「없다」가 아니다."""
+
+
+def ordinary_fronts(text: str, *, env: dict | None = None, timeout: float = FRONT_TIMEOUT_SECONDS) -> Fronts:
+    """사람의 평소 Edge(포트 없음)에서 앞 탭의 주소에 ``text`` 가 든 창을 센다(대소문자 무관) — 아무것도 안 열고 안 누른다. 사람의 탭
+    주소 · 제목은 눈 밖으로 안 나와 수만 받는다. 뒤 탭은 주소가 안 읽혀 안 센다. 못 보면 ``NotSeen``(까닭)."""
+    script = pathlib.Path(os.environ.get(FRONT_ENV, "").strip() or FRONT)
+    try:
+        done = _node(script, (text,), env, timeout)
+    except NoNode as exc:
+        raise NotSeen("node 가 없다") from exc
+    except TimedOut as exc:
+        raise NotSeen(f"평소 Edge 를 보는 문이 {exc} 안에 안 끝났다") from exc
+    except OSError as exc:
+        raise NotSeen(f"평소 Edge 를 보는 문을 못 띄웠다: {exc}") from exc
+    last = (_out_lines(done) or [""])[-1]
+    if done.returncode != 0:
+        raise NotSeen((done.stderr or "").strip()[-SAID_TAIL:] or f"평소 Edge 를 보는 문이 종료 {done.returncode} 로 졌다")
+    try:
+        got = json.loads(last)
+        return Fronts(*(int(got[f.name]) for f in dataclasses.fields(Fronts)))
+    except (ValueError, KeyError, TypeError) as exc:
+        raise NotSeen(f"평소 Edge 를 보는 문의 답이 꼴이 아니다: {last[:SAID_TAIL]}") from exc
 
