@@ -22,6 +22,28 @@ function Test-SameText($A, $B) {
   return [string]::Equals([string]$A, [string]$B, [StringComparison]::Ordinal)
 }
 
+# 사람이 정한 설정 키가 우리 값과 다른 값으로 서 있나 — 서 있으면 「경로 = 값」을, 아니면 `$null` 을 낸다. 표의 `Yield` 줄이 부른다(심는 칸과
+#   끝 검증이 같은 판정을 쓴다). 경로는 점으로 잇고, `*` 마디는 그 자리의 모든 칸을 훑는다(`modelSettings.*.autoCompactWindow` — 모델마다
+#   저장된 창).
+function Find-SettingYield($Cfg, [string[]]$Paths, $Value) {
+  foreach ($path in $Paths) {
+    $at = @(@{ Obj = $Cfg; Name = '' })
+    foreach ($seg in $path.Split('.')) {
+      $next = @()
+      foreach ($a in $at) {
+        if ($a.Obj -isnot [System.Management.Automation.PSCustomObject]) { continue }
+        $props = if ($seg -ceq '*') { @($a.Obj.PSObject.Properties) } else { @($a.Obj.PSObject.Properties[$seg]) | Where-Object { $_ } }
+        foreach ($p in $props) { $next += @{ Obj = $p.Value; Name = $(if ($a.Name) { "$($a.Name).$($p.Name)" } else { $p.Name }) } }
+      }
+      $at = $next
+    }
+    foreach ($a in $at) {
+      if ($null -ne $a.Obj -and -not (Test-SameText ([string]$a.Obj) $Value)) { return "$($a.Name) = $($a.Obj)" }
+    }
+  }
+  return $null
+}
+
 # 장부의 「그 안의 자리」 — 파일 자리를 홈(`USERPROFILE`) 아래면 `~\…` 로 적고, 표가 있으면 `|표` 를 붙인다(`|` 는 윈도 경로에 못 선다).
 #   `ConvertFrom-LedgerAt` 이 거꾸로 푼다 — @{ Path; Under }.
 function ConvertTo-LedgerAt([string]$Path, [string]$Table) {

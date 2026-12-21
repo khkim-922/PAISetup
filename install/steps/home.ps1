@@ -82,9 +82,13 @@ if (Test-Path -LiteralPath $homeCfg) {
 # 붙인 폴더의 지시 글(`CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD = 1`)도 `Env` 줄이다. 세션에 다른 저장소를 붙이면(VS Code 작업 영역의
 #   다른 폴더 · `--add-dir`) Claude 는 그 폴더의 스킬은 싣지만 `.claude/CLAUDE.md` 는 이 이름이 있을 때만 싣는다. 자리와 무관하게 Claude 를
 #   고르면 심는다.
-# 자동 압축 창(`CLAUDE_CODE_AUTO_COMPACT_WINDOW = 350000`)은 게이트웨이를 쓰는 자리에만 심는다. 거기서 Claude Code 는 1M 창으로 열려 그대로면
-#   960k 근처에서야 압축하고, 그때까지 턴마다 대화 전체를 게이트웨이에 다시 싣고 압축 한 번도 그만한 요청 하나가 된다. 이 값은 창을 낮추기만
-#   한다. 컨텍스트 알림 훅이 같은 이름을 읽어 알림을 압축 지점 앞으로 당긴다. 사람이 다른 값으로 바꾸면 그 값을 두고, 사외로 옮기면 우리 값을 걷는다.
+# 자동 압축 창(`CLAUDE_CODE_AUTO_COMPACT_WINDOW = 350000`)은 게이트웨이를 쓰는 자리에만 심는다. 거기서 Claude Code 는 1M 창으로 열리고, 저절로
+#   고르는 창(`auto`)은 판과 모델 이름에 따라 400k 이기도 1M 이기도 해서(옛 판 · 알아보지 못하는 게이트웨이 별칭은 1M — 960k 근처에서야 압축)
+#   압축 자리가 PC 마다 갈린다. 이 이름은 판과 이름에 상관없이 같은 자리(약 317k)에서 압축하게 한다. 컨텍스트 알림 훅이 같은 이름을 읽어 알림을
+#   압축 앞으로 당긴다.
+# ⚠ **이 환경변수는 `/autocompact` 와 `autoCompactWindow` 를 이긴다**(이 이름이 서면 `/autocompact` 는 저장도 안 한다) — 그래서 사람이 저장해 둔
+#   창(맨 위 `autoCompactWindow` · 모델마다 `modelSettings.<모델>.autoCompactWindow`)이 다른 값이면 안 심는다(`Yield`). 심은 뒤에 창을 바꾸려면
+#   `env` 의 이 값을 고친다 — 사람이 고친 값은 두고, 사외로 옮기면 우리 값만 걷는다.
 $ClaudeHomePlants = @(
   @{ Label = '기본 권한 모드';            Key = 'defaultMode'; Value = $ClaudePermissionMode; Want = [bool]$hostClaude }
   @{ Label = 'agy 러너 허락';             Key = 'allow';       Value = 'Bash(pythonw *agy_bg.py *)'
@@ -101,7 +105,8 @@ $ClaudeHomePlants = @(
   @{ Label = '서브에이전트 캐시 1시간'; Key = 'CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL'; Value = '1h'; Env = $true; Yield = 'subagentPromptCacheTtl'
      Want = [bool]($hostClaude -and -not $useGateway) }
   @{ Label = '붙인 폴더의 지시 글';     Key = 'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD'; Value = '1'; Env = $true; Want = [bool]$hostClaude }
-  @{ Label = '자동 압축 창 (사내)';     Key = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'; Value = '350000'; Env = $true; Want = [bool]($hostClaude -and $useGateway) }
+  @{ Label = '자동 압축 창 (사내)';     Key = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'; Value = '350000'; Env = $true
+     Yield = @('autoCompactWindow', 'modelSettings.*.autoCompactWindow'); Want = [bool]($hostClaude -and $useGateway) }
 )
 
 # 맡기기 러너 값 — 이름마다 두 자리 표가 그 이름에 준 값들(이름 → 값 목록 · `Get-SiteValues`). 아래 「env 밀기」가 이 이름들을 안 밀고,
@@ -196,9 +201,8 @@ if ($cfg) {
   function Sync-HomePermissions {
   foreach ($p in @($ClaudeHomePlants | Where-Object { $_.Want })) {
     if ($p.Env) {
-      if ($p.Yield -and $cfg.PSObject.Properties[$p.Yield] -and -not (Test-SameText ([string]$cfg.($p.Yield)) $p.Value)) {
-        Write-Host "  $($p.Label) — 사용자가 설정한 $($p.Yield)($($cfg.($p.Yield)))가 있어 $($p.Key) 를 설정하지 않음 (그 키가 우선함)"; continue
-      }
+      $yield = if ($p.Yield) { Find-SettingYield $cfg $p.Yield $p.Value }
+      if ($yield) { Write-Host "  $($p.Label) — 사용자가 설정한 $yield 가 있어 $($p.Key) 를 설정하지 않음 (사용자 설정을 따름)"; continue }
       $envWant[$p.Key] = $p.Value
     }
     elseif ($p.Key -ceq 'allow') {

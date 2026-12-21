@@ -2442,8 +2442,8 @@ foreach ($p in @($ClaudeHomePlants | Where-Object { $_.Want })) {
   if ($box -and $box.PSObject.Properties[$p.Key]) { $pv = $box.($p.Key) }
   if ($p.Key -ceq 'allow') {
     Add-Check @{ Name = "$($p.Label) (홈 settings.json 의 permissions.allow 에 $($p.Value))"; Ok = (@($pv) -ccontains $p.Value) }
-  } elseif ($null -eq $pv -and $p.Yield -and $planCfg -and $planCfg.PSObject.Properties[$p.Yield] -and -not (Test-SameText ([string]$planCfg.($p.Yield)) $p.Value)) {
-    Add-Check @{ Name = "$($p.Label) (홈 settings.json 의 $($p.Yield) = $($planCfg.($p.Yield)) · 사용자가 정한 키라 $slot 를 설정하지 않음)"; Ok = $true }
+  } elseif ($null -eq $pv -and $p.Yield -and $planCfg -and ($yield = Find-SettingYield $planCfg $p.Yield $p.Value)) {
+    Add-Check @{ Name = "$($p.Label) (홈 settings.json 의 $yield · 사용자가 정한 키라 $slot 를 설정하지 않음)"; Ok = $true }
   } else {
     $pvShow = if ($null -eq $pv) { '없음' } elseif ($pv -ceq $p.Value) { $pv } else { "$pv · 사용자가 정한 값이라 덮어쓰지 않음" }
     Add-Check @{ Name = "$($p.Label) (홈 settings.json 의 $slot = $pvShow)"; Ok = ($null -ne $pv) }
