@@ -57,8 +57,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from _verdict import (EXIT_MISMATCH, EXIT_OK, EXIT_UNMEASURED, Unmeasured, edge, fails,  # noqa: E402
-                      passes, refusal, report)
+from _verdict import EXIT_UNMEASURED, Unmeasured, edge, finish, refusal, report  # noqa: E402
 
 # **이 셋이 이 검사가 저장소에 매이는 전부다** — 지도 문서 · 부품 폴더 · 표가 사는 절 제목.
 # 씨앗은 비워서 낸다 — 받은 저장소는 이 파일을 안 고치고(사본은 진본과 글자가 같아야 한다) 곁
@@ -364,13 +363,8 @@ def main(argv):
 
     teeth(rows, doc_text, section)
 
-    bad = fails()
-    if bad:
-        print(f"\n❌ {len(bad)}건 실패 — {' · '.join(bad)}", file=sys.stderr)
-        return EXIT_MISMATCH
-    print(f"\n✅ 부품 지도와 실물이 맞는다 — 판정 {len(passes())}건 "
-          f"(실물 {len(files)} ↔ 표 줄 {len(rows)} · 자기 이빨 여섯 포함)")
-    return EXIT_OK
+    print()
+    return finish(f"부품 지도와 실물이 맞는다 · 실물 {len(files)} ↔ 표 줄 {len(rows)} · 자기 이빨 여섯 포함")
 
 
 if __name__ == "__main__":

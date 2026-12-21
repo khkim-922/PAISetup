@@ -39,6 +39,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
 from _plumb import Missing, first_lane, gateway, get, live_creds, providers  # noqa: E402 — 배관은 선언이 고른다
 from _verdict import EXIT_UNMEASURED, Unmeasured, unmeasured, unmeasureds  # noqa: E402
 

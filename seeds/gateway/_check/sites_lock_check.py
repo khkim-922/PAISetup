@@ -50,7 +50,11 @@ import os
 import sys
 from pathlib import Path
 
-from _verdict import (EXIT_MISMATCH, EXIT_UNMEASURED, Unmeasured, fails, passes, report,
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import (EXIT_MISMATCH, EXIT_UNMEASURED, Unmeasured, fails, passes, report,  # noqa: E402
                       unmeasured)
 
 ROOT = Path(__file__).resolve().parents[1]

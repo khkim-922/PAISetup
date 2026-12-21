@@ -16,13 +16,14 @@
   unmeasured(이름, 까닭)     판정이 아니다 — 아예 안 잰 자리. 초록에도 빨강에도 안 든다
 
 내는 것 — 계수(`fails()`·`passes()`·`unmeasureds()`) · 종료코드 상수 셋 · 그 자리에서 2 로 나가는 손
-(`Unmeasured`) · 자검이 그 「못 쟀다」 길을 재는 손(`refusal`). 모듈은 스스로 안 나간다 — 요약 문구와 종료코드는 부르는 쪽이 계수로 세운다. 요약은 파일마다
-뜻이 달라 여기서 안 정하되, 초록 줄에는 「무엇을 쟀나」(건수·범위)를 함께 찍는다 — 「전부 통과」는
-*여기까지* 통과인데 범위를 안 적으면 전부로 읽힌다.
+(`Unmeasured`) · 자검이 그 「못 쟀다」 길을 재는 손(`refusal`) · 끝 갈림 손(`finish`). 모듈은 스스로 안 나간다 —
+검사의 끝은 `return finish(범위)` 한 줄이고, `sys.exit(main())` 이 그 값으로 나간다. 끝 줄의 꼴과
+종료코드 차례는 `finish` 가 들고, 파일마다 다른 것은 초록 줄에 다는 범위(무엇을 쟀나) 하나다 —
+「전부 통과」는 *여기까지* 통과인데 범위를 안 적으면 전부로 읽힌다.
 
-⚠ **그 건수를 손으로 적지 않는다** — `len(passes())` 가 이번 판에서 실제로 선 판정을 센다. 손으로 적은
-  수는 판정이 늘어도 절이 통째로 사라져도 그대로라, 마지막 줄만 낡은 말을 하고 종료코드는 글자 하나 안
-  바뀐다.
+⚠ **건수를 손으로 적지 않는다** — `finish` 가 이번 판에서 실제로 선 판정을 센다. 범위 글에 따로 적는
+  건수도 계수(`len(passes())` 따위)에서 짓는다. 손으로 적은 수는 판정이 늘어도 절이 통째로 사라져도
+  그대로라, 마지막 줄만 낡은 말을 하고 종료코드는 글자 하나 안 바뀐다.
 
 부작용 — 무는 순간 `sys.stdout` 을 utf-8 로 다시 잡는다. 까닭은 그 줄의 곁주석이 든다.
 """
@@ -132,3 +133,27 @@ def passes():
 def unmeasureds():
     """못 잰 자리의 이름들(사본) — 하나라도 있으면 초록이 아니다(`EXIT_UNMEASURED`)."""
     return list(UNMEASURED)
+
+
+def finish(scope=""):
+    """검사의 마지막 갈림 — 계수를 셈해 끝 줄을 stdout 에 찍고 종료코드를 낸다. 나가지는 않는다.
+
+    차례 — 어긋남이 있으면 1(못 잰 자리가 함께 있으면 그 이름도 한 줄 더) · 없고 못 잰 자리가 있으면 2 ·
+    판정이 한 건도 안 섰으면 2(아무것도 안 잰 초록은 거짓말이다) · 아니면 0 과 초록 줄. `scope` 는 초록 줄에
+    「무엇을 쟀나」로 붙는다.
+    끝 줄도 판정 줄과 같은 stdout 이다 — 파이프에서 stdout 은 모였다 나가고 stderr 는 바로 나가, 둘로 가르면
+    끝 줄이 판정 줄보다 먼저 찍힌다.
+    """
+    if FAILS:
+        print(f"❌ {len(FAILS)}건 어긋남 — {' · '.join(FAILS)}")
+        if UNMEASURED:
+            print(f"   그 밖에 {len(UNMEASURED)}건은 못 쟀다 — {' · '.join(UNMEASURED)}")
+        return EXIT_MISMATCH
+    if UNMEASURED:
+        print(f"⚠ {len(UNMEASURED)}건 못 쟀다 — {' · '.join(UNMEASURED)} (판정 {len(PASSES)}건은 통과)")
+        return EXIT_UNMEASURED
+    if not PASSES:
+        print("⚠ 판정이 한 건도 안 섰다 — 못 쟀다" + (f" ({scope})" if scope else ""))
+        return EXIT_UNMEASURED
+    print(f"✅ 전부 통과 (판정 {len(PASSES)}건" + (f" — {scope}" if scope else "") + ")")
+    return EXIT_OK

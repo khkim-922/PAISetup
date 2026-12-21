@@ -41,8 +41,11 @@ import tempfile
 import threading
 from pathlib import Path
 
-from _verdict import (EXIT_MISMATCH, EXIT_UNMEASURED, Unmeasured, edge, fails, passes, report, show,
-                      unmeasured, unmeasureds)
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import Unmeasured, edge, finish, report, show, unmeasured  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -344,14 +347,7 @@ def main():
 
     shutil.rmtree(TMP, ignore_errors=True)
     print()
-    bad = fails()
-    if bad:
-        print(f"❌ {len(bad)}건 어긋남 — {', '.join(bad)}")
-        sys.exit(EXIT_MISMATCH)
-    if unmeasureds():
-        print(f"판정 {len(passes())}건 초록 · 못 잰 자리 {len(unmeasureds())} — 초록이 아니다 ({', '.join(unmeasureds())})")
-        sys.exit(EXIT_UNMEASURED)
-    print(f"✅ 전부 통과 (판정 {len(passes())}건 — 파이프 배관 계약, 항목은 머리말이 든다)")
+    sys.exit(finish("파이프 배관 계약, 항목은 머리말이 든다"))
 
 
 if __name__ == "__main__":

@@ -65,9 +65,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _verdict import EXIT_MISMATCH, EXIT_OK, Unmeasured, edge, fails, passes, report, show
-
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import Unmeasured, edge, finish, report, show  # noqa: E402
 
 CONTRACT = (0, 1, 2)        # 진본은 곁 `README.md` §종료코드
 UNMEASURED_CODE = 2         # 셈에만 쓴다 — 「못 쟀다」 갈래가 있는 셸 원문을 센다(판정이 아니다)
@@ -822,11 +824,7 @@ def main(argv):
     edge("**「그 코드로 실제로 나가나」는 안 잰다** — 원문의 꼴까지다. 돌려 보지 않는다.")
 
     print()
-    if fails():
-        print(f"{len(fails())}건 어긋남 — {' · '.join(fails())}")
-        return EXIT_MISMATCH
-    print(f"전부 통과 (판정 {len(passes())}건 — 양성 {len(BAD)} · 음성 {len(GOOD)}갈래 · 원문 집기 · 실물 전수)")
-    return EXIT_OK
+    return finish(f"양성 {len(BAD)} · 음성 {len(GOOD)}갈래 · 원문 집기 · 실물 전수")
 
 
 if __name__ == "__main__":

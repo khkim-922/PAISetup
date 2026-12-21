@@ -110,9 +110,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _verdict import EXIT_MISMATCH, EXIT_OK, Unmeasured, edge, fails, passes, report
-
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import Unmeasured, edge, finish, passes, report  # noqa: E402
 SELF = Path(__file__).name
 CONF = "doc_span.conf"
 
@@ -596,13 +598,8 @@ def main(argv):
          "읽기만 하고 재지는 않는다")
 
     print()
-    if fails():
-        print(f"❌ {len(fails())}건 어긋남 — {' · '.join(fails())}", file=sys.stderr)
-        return EXIT_MISMATCH
-    print(f"✅ 문서의 백틱 좌표가 실물을 가리킨다 — 판정 {len(passes())}건 "
-          f"(자기 이빨 {teeth}건 · 문서 {len(docs)}장의 조각 {total}개 중 "
-          f"{paths + idents}개를 물었다)")
-    return EXIT_OK
+    return finish(f"문서의 백틱 좌표가 실물을 가리킨다 · 자기 이빨 {teeth}건 · 문서 {len(docs)}장의 "
+                  f"조각 {total}개 중 {paths + idents}개를 물었다")
 
 
 if __name__ == "__main__":

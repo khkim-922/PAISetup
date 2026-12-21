@@ -40,8 +40,11 @@ import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from _verdict import (EXIT_MISMATCH, EXIT_OK, EXIT_UNMEASURED, Unmeasured, edge, fails, passes,
-                      report, unmeasured, unmeasureds)
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import Unmeasured, edge, finish, report, unmeasured  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -335,16 +338,8 @@ def main():
         token_section(where)
         wire_section(where)
     print()
-    bad = fails()
-    if bad:
-        print(f"❌ {len(bad)}건 어긋남 — {' · '.join(bad)}")
-        return EXIT_MISMATCH
-    if unmeasureds():
-        print(f"판정 {len(passes())}건 초록 · 못 잰 자리 {len(unmeasureds())} — 초록이 아니다")
-        return EXIT_UNMEASURED
-    print(f"✅ 판정 {len(passes())}건 초록 · 잰 범위: 주소 손잡이 · 서버 토큰 · 루프백 가짜 게이트웨이까지 "
-          f"회사 갈래 {len(COMPANY)}. 사내 게이트웨이가 그 토큰을 받나는 안 쟀다")
-    return EXIT_OK
+    return finish(f"주소 손잡이 · 서버 토큰 · 루프백 가짜 게이트웨이까지 회사 갈래 {len(COMPANY)}. "
+                  "사내 게이트웨이가 그 토큰을 받나는 안 쟀다")
 
 
 if __name__ == "__main__":

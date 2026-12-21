@@ -52,8 +52,11 @@ import re
 import sys
 from pathlib import Path
 
-from _verdict import (EXIT_MISMATCH, EXIT_OK, EXIT_UNMEASURED, Unmeasured,
-                      edge, fails, passes, report, unmeasured, unmeasureds)
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import Unmeasured, edge, finish, report, unmeasured  # noqa: E402
 
 ENV_WIDTH = "BOUNDARY_CARD_WIDTH"   # 카드 폭을 주는 두 번째 길 — `--width` 와 같은 값이다
 SIDES = ("top", "bottom", "left", "right")
@@ -306,19 +309,7 @@ def main(argv):
              "카드가 여럿인 지면의 둘째부터는 안 든다")
 
     print()
-    if fails():
-        # 어긋남이 「못 쟀다」보다 앞선다 — 한 장이라도 실제로 어긋났으면 그것이 이 판의 말이고,
-        # 못 잰 자리는 위 `[?  ]` 줄과 이 곁말이 든다. 갈래가 뭉개지지 않게 함께 찍는다.
-        print(f"{len(fails())}건 어긋남 — {' · '.join(fails())}")
-        if unmeasureds():
-            print(f"  ⚠ 그 밖에 {len(unmeasureds())}장은 못 쟀다 — {' · '.join(unmeasureds())}")
-        return EXIT_MISMATCH
-    if unmeasureds():
-        print(f"{len(unmeasureds())}장 못 쟀다 — {' · '.join(unmeasureds())}")
-        return EXIT_UNMEASURED
-    print(f"전부 통과 (판정 {len(passes())}건 — 양성 {len(RED)} · 음성 {len(GREEN)} · "
-          f"센티널 하나 · 파일 {judged}장)")
-    return EXIT_OK
+    return finish(f"양성 {len(RED)} · 음성 {len(GREEN)} · 센티널 하나 · 파일 {judged}장")
 
 
 if __name__ == "__main__":

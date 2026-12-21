@@ -80,8 +80,11 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from _verdict import (EXIT_MISMATCH, EXIT_OK, EXIT_UNMEASURED, Unmeasured,
-                      edge, fails, passes, report, show)
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import EXIT_UNMEASURED, Unmeasured, edge, finish, report, show  # noqa: E402
 
 THREADS = 8                     # 한꺼번에 찍는 스레드 — 끝 조건 「여럿이 동시에 print」
 LINES = 200                     # 스레드마다 찍는 줄 수
@@ -433,12 +436,7 @@ def main(argv):
         for row in STOP:
             print(f"⛔ 못 쟀다 — {row}")
         return EXIT_UNMEASURED
-    if fails():
-        print(f"❌ 어긋남 {len(fails())}건 — {' · '.join(fails())}")
-        return EXIT_MISMATCH
-    print(f"✅ 전부 통과 ({len(passes())}건) — 배관 {plumb.name} · 스레드 {THREADS} · "
-          f"줄 {LINES} · 장면 둘(엮인 판 · 한꺼번에)과 이빨까지")
-    return EXIT_OK
+    return finish(f"배관 {plumb.name} · 스레드 {THREADS} · 줄 {LINES} · 장면 둘(엮인 판 · 한꺼번에)과 이빨까지")
 
 
 if __name__ == "__main__":

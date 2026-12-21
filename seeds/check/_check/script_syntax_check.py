@@ -59,8 +59,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _verdict import (EXIT_MISMATCH, EXIT_OK, EXIT_UNMEASURED, Unmeasured, edge, fails, passes, report,
-                      unmeasured, unmeasureds)
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import Unmeasured, edge, finish, report, unmeasured  # noqa: E402
 
 # 안 재는 종류 — JS 가 아니라 node 가 늘 빨강이다. 그 밖의 `type`(빈 것 · `text/javascript` ·
 # `module` · 저장소가 제 손으로 지은 이름)은 **잰다.** 「아는 종류만 잰다」로 뒤집으면 손수 지은
@@ -283,14 +286,7 @@ def main(argv):
     edge("판을 내는 자리가 이 값을 응답·장부에 싣나 — 그 저장소의 계약이라 여기가 아니다")
 
     print()
-    if fails():
-        print(f"{len(fails())}건 어긋남 — {' · '.join(fails())}")
-        return EXIT_MISMATCH
-    if unmeasureds():
-        print(f"못 쟀다 {len(unmeasureds())}건 — {' · '.join(unmeasureds())} (판정 {len(passes())}건 초록)")
-        return EXIT_UNMEASURED
-    print(f"전부 통과 (판정 {len(passes())}건 — 검체 일곱 · 실물 {seen}장)")
-    return EXIT_OK
+    return finish(f"검체 일곱 · 실물 {seen}장")
 
 
 if __name__ == "__main__":

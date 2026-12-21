@@ -63,8 +63,11 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from _verdict import (EXIT_MISMATCH, EXIT_OK, EXIT_UNMEASURED, Unmeasured, edge, fails, passes,
-                      report, unmeasured, unmeasureds)
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from _verdict import Unmeasured, edge, finish, report, unmeasured  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -157,19 +160,6 @@ def bar(secs, marks, width=48):
         cells[min(width - 1, int(t / secs * width))] += n
     top = max(cells) or 1
     return "".join(" ▁▂▃▄▅▆▇█"[min(8, round(v / top * 8))] for v in cells)
-
-
-def _exit():
-    """요약 한 줄을 찍고 나간다 — 어긋남이 있으면 1 · 없고 못 잰 갈래가 있으면 2 · 아니면 0."""
-    bad = fails()
-    if bad:
-        print(f"\n❌ {len(bad)}건 어긋남 — {' · '.join(bad)}")
-        raise SystemExit(EXIT_MISMATCH)
-    if unmeasureds():
-        print(f"\n판정 {len(passes())}건 초록 · 못 잰 갈래 {len(unmeasureds())} — 초록이 아니다")
-        raise SystemExit(EXIT_UNMEASURED)
-    print(f"\n✅ 판정 {len(passes())}건 초록")
-    raise SystemExit(EXIT_OK)
 
 
 def flow(want, key):
@@ -273,12 +263,15 @@ def main():
     p.add_argument("--key", help="이 부름에 쓸 키. 없으면 키 묶음의 환경변수를 읽는다")
     a = p.parse_args()
     if a.wall:
-        wall((a.providers or ["anthropic"])[0], a.key)
-    else:
-        want = a.providers or [pid for pid, row in gateway._GATEWAY.items() if not row.get("local")]
-        flow(want, a.key)
-    _exit()
+        pid = (a.providers or ["anthropic"])[0]
+        wall(pid, a.key)
+        print()
+        return finish(f"벽의 자리 · {pid} 긴 출력 한 번")
+    want = a.providers or [pid for pid, row in gateway._GATEWAY.items() if not row.get("local")]
+    flow(want, a.key)
+    print()
+    return finish(f"글자 도착 시각 · 갈래 {len(want)}({' · '.join(want)})")
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

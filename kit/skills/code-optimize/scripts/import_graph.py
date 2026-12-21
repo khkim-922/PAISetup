@@ -78,8 +78,9 @@ class Graph:
         self.loads: list[Load] = []
         self.front = {p: front_dirs(p, self.texts[p]) for p in self.code_files if p.suffix == ".py"}
         self.folder_front: dict[Path, list[Path]] = {}
+        self.hands = {p for p in self.front if is_hand(p, self.texts[p])}
         for p, dirs in self.front.items():
-            if dirs and is_hand(p, self.texts[p]):
+            if dirs and p in self.hands:
                 lst = self.folder_front.setdefault(p.parent, [])
                 lst += [d for d in dirs if d != p.parent and d not in lst]
         for p in self.code_files:
@@ -114,10 +115,12 @@ class Graph:
 
     def resolve(self, path: Path, mod: str, named: list[Path]) -> Path | None:
         """파이썬이 싣는 차례를 흉내 낸다 — 그 파일(없으면 같은 폴더의 입구)이 ``sys.path`` 앞에 넣은 폴더 · 제 폴더 · 글에 선 단위
-        폴더 · 대상에 하나뿐인 같은 이름 · 참조 나무에 하나뿐인 같은 이름."""
+        폴더 · 대상에 하나뿐인 같은 이름 · 참조 나무에 하나뿐인 같은 이름. 입구의 폴더를 빌리는 것은 부품뿐이다 — 입구는 제
+        프로세스에서 돌아 곁 입구가 세운 ``sys.path`` 를 안 물려받는다."""
         head = mod.split(".")[0]
         own = [d for d in self.front.get(path, []) if d != path.parent]
-        for d in (own if self.front.get(path) else self.folder_front.get(path.parent, [])):
+        borrowed = [] if path in self.hands else self.folder_front.get(path.parent, [])
+        for d in (own if self.front.get(path) else borrowed):
             cand = d / f"{head}.py"
             if cand.is_file():
                 return cand
@@ -461,6 +464,9 @@ def eval_path(node: ast.AST, env: dict[str, object], here: Path, home: Path | No
         return node.value
     if isinstance(node, ast.Name):
         return here if node.id == "__file__" else env.get(node.id)
+    if isinstance(node, ast.IfExp):  # 인자를 안 준 판(대개 else 갈래)이 먼저고, 그것을 모르면 다른 갈래
+        alt = eval_path(node.orelse, env, here, home)
+        return alt if alt is not None else eval_path(node.body, env, here, home)
     if isinstance(node, ast.Attribute):
         base = eval_path(node.value, env, here, home)
         if isinstance(base, Path) and node.attr == "parent":
@@ -496,7 +502,7 @@ def eval_path(node: ast.AST, env: dict[str, object], here: Path, home: Path | No
 
 
 def front_dirs(path: Path, text: str) -> list[Path]:
-    """그 파일이 맨 위에서 ``sys.path`` 앞에 넣는 폴더들 — ``insert(0, …)`` · ``sys.path[:0] = [...]`` (맨 위 ``for`` 의 원소도)."""
+    """그 파일이 맨 위에서 ``sys.path`` 에 넣는 폴더들 — ``insert(0, …)`` · ``sys.path[:0] = [...]`` (맨 위 ``for`` 의 원소도) · ``append(…)``."""
     try:
         syntax = ast.parse(text)
     except SyntaxError:
@@ -522,6 +528,9 @@ def front_dirs(path: Path, text: str) -> list[Path]:
             elif isinstance(st, ast.Expr) and isinstance(st.value, ast.Call) and ast.unparse(st.value.func) == "sys.path.insert" \
                     and len(st.value.args) == 2:
                 put(st.value.args[1])
+            elif isinstance(st, ast.Expr) and isinstance(st.value, ast.Call) and ast.unparse(st.value.func) == "sys.path.append" \
+                    and len(st.value.args) == 1:
+                put(st.value.args[0])
             elif isinstance(st, ast.For) and isinstance(st.target, ast.Name) and isinstance(st.iter, (ast.Tuple, ast.List)):
                 if any(isinstance(n, ast.Call) and ast.unparse(n.func) == "sys.path.insert" for n in ast.walk(st)):
                     for e in st.iter.elts:
