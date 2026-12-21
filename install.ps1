@@ -2365,40 +2365,20 @@ if (Test-StepOn 'tools') {  # 칸 문 「Claude 훅」 — 그 값을 지은 걸
 #   그 반대가 된다.
 # ⚠ **배선은 등록이 가리키는 폴더로 잰다** — 껍데기 머리말의 이벤트마다 우리 훅이 있고 그 훅이 가리키는 폴더에 그 껍데기가
 #   있어야 선 것이다. 한 이벤트만 빠져도 그 갈래(오류로 끝난 꼴 · 첨부 쪽 따위)를 조용히 놓친다(`Get-ClaudeHookWiring`).
-# 씨앗의 몸통 · 껍데기 줄은 씨앗을 잰다 — Claude 등록이 부르는 사본은 배선 줄이 재고, 이 줄들은 설정 저장소 씨앗이 그 부품을
-#   실었나를 잰다(씨앗으로 만든 저장소는 제 훅 폴더로 개인 층을 채워 통째로 이기므로, 씨앗에 빠진 껍데기는 그 PC 에서 안 심긴다).
-#   고칠 자리가 다르다(뽑기 선언 · 손).
-# ⚠ **잴 껍데기 목록은 짐의 훅 폴더에서 짓는다 — 손으로 적지 않는다.** 등록 머리말(`events`)을 든 껍데기마다 한 벌이고, 씨앗 줄은 그
-#   껍데기와 그것이 제 변수로 부르는 곁 파일(주석 밖 `"$<변수>/<이름>"`)이다 — 손(`tool-homes.py`)이 등록을 짓고 층에 싣는 것과 같은
-#   자다(꼴은 표 `tool-homes.conf` 의 hook 꼴). 적어 둔 목록은 원본에 훅이 는 날 안 따라와, 심긴 훅이 끝 검증에 없다.
-#   껍데기를 하나도 못 찾으면 그것이 [X] 다 — 빈 목록을 초록으로 지나가지 않는다.
+# 씨앗이 훅 부품을 다 실었나는 짐의 사실이라 PC 마다 재지 않는다 — 뽑기가 쓴 짐에서 잰다(설정 저장소 `scripts/check-dist-seed-hooks.py`).
+# ⚠ **잴 껍데기 목록은 짐의 훅 폴더에서 짓는다 — 손으로 적지 않는다.** 등록 머리말(`events`)을 든 껍데기마다 한 벌이다 — 적어 둔
+#   목록은 원본에 훅이 는 날 안 따라와, 심긴 훅이 끝 검증에 없다. 짐에 등록 껍데기가 있나는 뽑기가 잰다.
 # 남기는 이름 — 없음
 function Measure-ClaudeHookChecks {
 if ($hostClaude) {
   $gc = $null; $gcWhy = ''
   try { $gc = Get-Content -LiteralPath $homeCfg -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $gcWhy = '홈 설정을 읽지 못함' }
-  $seedHooks = $ConfigSeedHooks
   $kitHooks = Join-Path $Kit 'hooks'
   $hookShells = @(Get-ChildItem -LiteralPath $kitHooks -Filter '*.sh' -File -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object {
       $hh = Get-HookHead $_.FullName
-      if ($hh -and $hh.ContainsKey('events')) { @{ Shell = $_.Name; Path = $_.FullName; Var = $hh['var'] } } })
-  if (-not $hookShells.Count) { Add-Check @{ Name = "Claude 훅 목록 (설치 패키지의 훅 폴더에 등록 정보가 있는 훅 스크립트가 없음 — $kitHooks)"; Ok = $false } }
+      if ($hh -and $hh.ContainsKey('events')) { @{ Shell = $_.Name; Path = $_.FullName } } })
   foreach ($w in $hookShells) {
     $label = "Claude 훅 $($w.Shell)"
-    $seedFiles = @($w.Shell)
-    if ($w.Var) {
-      $reach = '"\$' + [regex]::Escape($w.Var) + '/([^"/]+)"'
-      $shLines = @()
-      try { $shLines = [IO.File]::ReadAllLines($w.Path) } catch { }
-      foreach ($ln in $shLines) {
-        if ($ln.TrimStart().StartsWith('#')) { continue }
-        foreach ($rm in [regex]::Matches($ln, $reach)) { if ($seedFiles -notcontains $rm.Groups[1].Value) { $seedFiles += $rm.Groups[1].Value } }
-      }
-    }
-    foreach ($f in $seedFiles) {
-      $kind = if ($f -ceq $w.Shell) { '스크립트' } else { '보조 파일' }
-      Add-Check @{ Name = "$label $kind (씨앗의 $f)"; Ok = (Test-Path -LiteralPath (Join-Path $seedHooks $f)) }
-    }
     $wr = Get-ClaudeHookWiring $gc $w.Shell $w.Path
     $wrWhy = if ($gcWhy) { $gcWhy } else { $wr.Why }
     if ($wrWhy) {
@@ -2489,19 +2469,13 @@ if ($PickKeys -contains 'codex') {
     try { $codexHookText = Get-Content -LiteralPath $CodexCfg -Raw -Encoding UTF8 } catch { $codexHookText = '' }
   }
   # 무엇을 거나는 씨앗의 예시(`codex-hooks.example.toml`)가 든다 — 여기 이름을 적지 않고 예시의 명령(`command = "… hooks/<파일> [<판>]"`)에서
-  #   짓는다. 부품은 그 명령이 부르는 파일과 병합기 · 신뢰 도우미 · 예시 자신이고, 배선은 그 명령 글이 config.toml 에 다 섰나다. 예시를
-  #   못 읽거나 명령이 하나도 안 잡히면 두 줄 다 [X] 다.
+  #   짓는다. 배선은 그 명령 글이 config.toml 에 다 섰나다 — 부품이 씨앗에 다
+  #   실렸나는 짐의 사실이라 뽑기가 잰다. 예시를 못 읽거나 명령이 하나도 안 잡히면 [X] 다.
   $codexEx = Join-Path $ConfigSeedHome 'codex-hooks.example.toml'
   $codexExText = ''
   try { $codexExText = [IO.File]::ReadAllText($codexEx) } catch { $codexExText = '' }
   $codexExCmds = @([regex]::Matches($codexExText, '(?m)^\s*\{[^\r\n]*?\bcommand\s*=\s*"[^"\r\n]*?/\.claude/hooks/([^"\s/]+)((?: [^"\s]+)*)"') |
                    ForEach-Object { @{ File = $_.Groups[1].Value; Said = ($_.Groups[1].Value + $_.Groups[2].Value) } })
-  $codexHookParts = @(@($codexExCmds | ForEach-Object { $_.File } | Select-Object -Unique) + @('codex-hook-install.py', 'codex-hook-trust.py') |
-                      ForEach-Object { Join-Path $ConfigSeedHooks $_ }) + @($codexEx)
-  $codexPartsGone = @($codexHookParts | Where-Object { -not (Test-Path -LiteralPath $_) } | ForEach-Object { Split-Path $_ -Leaf })
-  Add-Check @{ Name = ("Codex 훅 부품 (예시가 부르는 $(@($codexExCmds | ForEach-Object { $_.File } | Select-Object -Unique).Count) 개 · 병합 도구 · 신뢰 등록 도구 · 예시" +
-                       $(if ($codexPartsGone.Count) { ' — 없는 것 ' + ($codexPartsGone -join ' · ') } else { '' }) + ')')
-                Ok = ($codexExCmds.Count -gt 0 -and $codexPartsGone.Count -eq 0) }
   $codexUnwired = @($codexExCmds | Where-Object { -not $codexHookText.Contains($_.Said) } | ForEach-Object { $_.Said })
   Add-Check @{ Name = ("Codex 훅 배선 (예시의 명령 $($codexExCmds.Count) 개가 config.toml 에" + $(if ($codexUnwired.Count) { ' — 빠진 것 ' + ($codexUnwired -join ' · ') } else { '' }) + ')')
                 Ok = ($codexExCmds.Count -gt 0 -and $codexUnwired.Count -eq 0) }
@@ -2638,14 +2612,6 @@ if ($PickKeys -contains 'copilot') {
   # 「도구별 홈」이 python 을 못 재 등록을 안 한 판은 [?] 다 — 브라우저 MCP 칸과 같은 자다
   if ($copilotHookPython -eq 'unmeasured') { Add-Check @{ Name = 'Copilot 훅 배선'; State = 'unmeasured'; Probe = 'python --version' } }
   else { Add-Check @{ Name = "Copilot 훅 배선 ($CopilotCfg 의 $($cpEvents -join ' · ')$(if ($cpSay) { ' — ' + $cpSay }))"; Ok = (-not $cpSay) } }
-  $cpParts = @()
-  try {
-    $cpParts = @([regex]::Matches([IO.File]::ReadAllText($copilotHookPlant), "(?m)^[A-Z_]+\s*=\s*'([^'\s]+\.py)'") |
-                 ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -ne 'copilot-hooks.py' } | Select-Object -Unique)
-  } catch { }
-  $cpGone = @(@('copilot-hooks.py') + $cpParts | Where-Object { -not (Test-Path -LiteralPath (Join-Path $ConfigSeedHooks $_) -PathType Leaf) })
-  Add-Check @{ Name = ("Copilot 훅 부품 (씨앗의 어댑터 · 어댑터가 부르는 파일 $($cpParts.Count) 개" + $(if ($cpGone.Count) { ' — 없는 것 ' + ($cpGone -join ' · ') } else { '' }) + ')')
-                Ok = ($cpParts.Count -gt 0 -and -not $cpGone.Count) }
   # 스킬 설명 한도 — 사람이 둔 다른 값도 선 것이다(그 값은 안 덮는다). 장부의 우리 값 그대로인가는 위 장부 칸이 잰다.
   $cpBudget = [string]$userEnv['SKILL_CHAR_BUDGET']
   $cpBudgetWant = if ($CopilotSkillBudget) { [string]$CopilotSkillBudget['SKILL_CHAR_BUDGET'] } else { '' }
