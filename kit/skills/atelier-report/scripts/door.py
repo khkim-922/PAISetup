@@ -1,7 +1,7 @@
 """아뜰리에 서버의 문 — 문 하나에 조각 하나로, 자격 머리를 실어 두드리고 답을 낸다.
 
 서버는 ``URL_ENV`` · 없으면 ``DEFAULT_URL`` 이다. 갈래 · 모델은 ``PROVIDER_ENV`` · ``MODEL_ENV`` 로 바꾸고, 비우면 ``PROVIDER`` ·
-``MODEL`` 이다(모델만 비면 그 갈래의 첫 모델). 키는 서버의 갈래 표가 그 갈래에 댄 키 묶음의 환경값(``KEY_ENV_OF_GROUP``)에서만
+``MODEL`` 이다 — 회사 키 없이 Copilot 토큰만 든 자리는 ``COPILOT_PROVIDER`` 다(모델만 비면 그 갈래의 첫 모델). 키는 서버의 갈래 표가 그 갈래에 댄 키 묶음의 환경값(``KEY_ENV_OF_GROUP``)에서만
 읽고, 표가 그 갈래를 ``local``(서버 PC 의 구독 로그인)로 대면 키 없이 간다. 시스템 프록시를 안 탄다.
 
 보내는 몸통의 칸 이름과 판을 얹는 문의 착지(``Landed``)는 이 파일에만 선다 — 목록 · 고침 틀 같은 읽기 답은 그대로 내고 곁의
@@ -27,11 +27,15 @@ URL_ENV = "ATELIER_URL"
 KEY_ENV = "ANTHROPIC_AUTH_TOKEN"   # 설치가 까는 회사 게이트웨이 키 — 아뜰리에의 회사 묶음(회사 Claude · 회사 GPT)이 같은 키를 받는다
 GOOGLE_KEY_ENV = "GOOGLE_API_KEY"   # 「내 키로 Gemini」 갈래의 구글 키 — ⚠ `GEMINI_API_KEY` 는 사내 Gemini CLI 가 회사 키를 심는 이름이라 안 읽는다(서버의 구글 묶음도 같다)
 OWN_KEY_ENV = "CLAUDE_CREDIT_API_KEY"   # 아뜰리에의 「내 키로 Claude」 갈래에 싣는 내 API 키
-# 서버 갈래 표의 키 묶음(`key_group`) → 그 묶음의 키가 든 환경값 — 묶음 이름은 atelier `app/config.py` 의 `KEY_GROUP_*` 의
+# 「내 Copilot 구독」 갈래에 싣는 내 GitHub 토큰 — ⚠ Copilot CLI 가 읽는 `COPILOT_GITHUB_TOKEN` 과 이름을 가른다: 그 이름에
+#   Copilot 권한만 든 PAT 를 심으면 이 PC 의 Copilot CLI 까지 그 토큰으로 돌아 GitHub 도구를 잃는다
+COPILOT_KEY_ENV = "ATELIER_COPILOT_TOKEN"
+# 서버 갈래 표의 키 묶음(`key_group`) → 그 묶음의 키가 든 환경값 — 묶음 이름은 atelier `app/gateway.py` 의 `KEY_GROUP_*` 의
 # 손사본(SOURCES.md 「빌린 것」). ⚠ 묶음이 다른 갈래에 키를 실으면 그 키가 남의 서비스로 나간다 — 표에 없는
 # 묶음의 갈래는 싣지 않고 멈춘다
-KEY_ENV_OF_GROUP = {"posco": KEY_ENV, "anthropic-key": OWN_KEY_ENV, "gemini": GOOGLE_KEY_ENV}
+KEY_ENV_OF_GROUP = {"posco": KEY_ENV, "anthropic-key": OWN_KEY_ENV, "gemini": GOOGLE_KEY_ENV, "copilot": COPILOT_KEY_ENV}
 PROVIDER = "openai"                # 아뜰리에의 「회사 GPT」 갈래
+COPILOT_PROVIDER = "copilot"       # 아뜰리에의 「내 Copilot 구독」 갈래 — 회사 키 없이 Copilot 토큰만 든 자리의 기본
 MODEL = "gpt-6.1-sol"              # 그 갈래에서 빠른 쪽 — 화면의 알아서 만들기보다 빨리 돌리려는 판
 PROVIDER_ENV = "ATELIER_REPORT_PROVIDER"   # 서버의 `ATELIER_PROVIDER`(제 기본 갈래)와 이름을 가른다 — 같은 PC 에서 서버를 띄우면 그 값을 서버도 읽는다
 MODEL_ENV = "ATELIER_REPORT_MODEL"
@@ -88,7 +92,10 @@ def key_of(row: dict) -> str:
     key = os.environ.get(key_env, "").strip()
     if not key:
         raise Stop(EXIT_CONFIG, f"키가 없다 — 갈래 {row.get('id')} 의 키가 드는 환경값 {key_env} 가 비었다",
-                   f"{key_env} 가 심겼는지 사람에게 묻는다(회사 키는 설치(PAISetup)가 깐다). 심었으면 새 셸에서 다시 연다")
+                   f"{key_env} 가 심겼는지 사람에게 묻는다(회사 키는 설치(PAISetup)가 깐다). 회사 키 없이 Copilot 만 쓰는 사람은 "
+                   f"회사 계정(사번_PFM)으로 만든 GitHub 토큰 — 「Copilot Requests」 권한만 단 fine-grained PAT, 회사가 PAT 를 "
+                   f"막았으면 회사 계정으로 로그인한 `gh auth token` — 을 사용자 환경값 {COPILOT_KEY_ENV} 에 심는다. "
+                   f"심었으면 새 셸에서 다시 연다")
     return key
 
 
@@ -292,9 +299,14 @@ class Door:
         return f"/out/{urllib.parse.quote(doc)}/v{version}{suffix}"
 
 
+def default_provider(env) -> str:
+    """갈래를 안 짚은 자리의 갈래 — 회사 키가 없고 Copilot 토큰만 있으면 Copilot, 그 밖에는 회사 GPT. `env` 는 이름 → 값."""
+    return COPILOT_PROVIDER if not env(KEY_ENV) and env(COPILOT_KEY_ENV) else PROVIDER
+
+
 def from_env() -> Door:
     """환경값으로 서버 · 갈래 · 모델을 세운다 — 키는 서버의 갈래 표를 봐야 어느 것인지 알아 `Door.heads` 가 읽는다."""
     env = lambda name: os.environ.get(name, "").strip()
-    provider = env(PROVIDER_ENV) or PROVIDER
+    provider = env(PROVIDER_ENV) or default_provider(env)
     model = env(MODEL_ENV) or (MODEL if provider == PROVIDER else "")
     return Door(env(URL_ENV) or DEFAULT_URL, provider, model)

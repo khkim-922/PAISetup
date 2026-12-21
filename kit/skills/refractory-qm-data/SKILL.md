@@ -16,6 +16,7 @@ Q="<이 스킬>/scripts/qm.py"
 python -X utf8 -I "$Q" ledgers                                        # 원장 이름 ↔ 메뉴 · 원장에 없는 메뉴(not_ledgers)
 python -X utf8 -I "$Q" catalog                                        # 받아 둔 원장에서 원장 목록(references/LEDGERS.md)을 다시 짓는다
 python -X utf8 -I "$Q" fetch firing --from 20261101 --to 20261130      # 안 받은 날과 다시 받을 지난 날만 받는다
+python -X utf8 -I "$Q" period sorting --from 20261101 --to 20261130    # 한 판 조회 — 기간을 화면처럼 한 번에, 원장에 안 남긴다
 python -X utf8 -I "$Q" status firing                                   # 받아 둔 날 · 열 · catalog(그 원장의 목록 조각)
 python -X utf8 -I "$Q" query "SELECT … FROM firing WHERE _day BETWEEN '20261101' AND '20261130'" --out <파일.md|파일.json>
 ```
@@ -32,8 +33,10 @@ python -X utf8 -I "$Q" query "SELECT … FROM firing WHERE _day BETWEEN '2026110
 
 ## 받기 — 운영 서버다
 
-품질관리는 공장 사람들이 함께 쓰는 운영 서버다. 받기 한 판에는 끝이 있어, 넘으면 보내지 않고 물을 말을 낸다 — `--long` 은 사람이 그 범위를
-받자고 했을 때만 단다. 같은 서버를 읽는 에이전트를 여럿 띄우지 않는다.
+품질관리는 공장 사람들이 함께 쓰는 운영 서버다. 받기(`fetch` · `period` · `call`)에는 한 판의 끝과 15 분의 끝이 있고 넘는 길은 없다 — 넘으면 보내지 않고 다음 말을
+낸다. 그 말대로 사람에게 말하고 기간을 쪼개 잇달아 받지 않는다 — 그보다 긴 기간은 그 화면에서 직접 받거나 전산실에 요청하라고 안내한다. 같은
+서버를 읽는 에이전트를 여럿 띄우지 않는다. 기간 합계 · 평균을 묻는 물음은 `period` 로 한 번 받는다 — 하루씩 받는 원장(원료 입고 회차 · 배합
+처방 · 선별)을 `fetch` 로 받으면 날마다 요청이 하나씩 간다.
 
 ## 새 메뉴를 원장으로
 

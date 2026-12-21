@@ -362,12 +362,19 @@ def main() -> int:
             # 그래서 「프록시가 대신 끊었나」는 그 판만 남기는 기록 줄로 잰다
             return (work / "proxy.log").read_text(encoding="utf-8", errors="replace").count("result=head_cut")
 
+        def completes() -> int:
+            return (work / "proxy.log").read_text(encoding="utf-8", errors="replace").count(" complete POST ")
+
         def timed(payload: dict) -> tuple[int, bytes, float, int]:
             before = head_cuts()
+            done = completes()
             began = time.monotonic()
             status, data, _ = request(proxy_port, "POST", f"{base}/v1/messages", json.dumps(payload).encode())
             took = time.monotonic() - began
-            time.sleep(0.1)   # complete 줄은 응답을 다 보낸 뒤 finally 에서 적힌다
+            # complete 줄은 응답을 다 보낸 뒤 finally 에서 적힌다 — 그 줄이 설 때까지 기다린다
+            deadline = time.monotonic() + 10
+            while completes() == done and time.monotonic() < deadline:
+                time.sleep(0.02)
             return status, data, took, head_cuts() - before
 
         silent = HEAD_SILENT.decode()

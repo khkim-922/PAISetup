@@ -68,6 +68,8 @@ Claude 의 묻기는 허락 규칙과 관계없이 묻는다. 막기(`deny`)는 
   · 창 — agy 는 창을 어디에도 안 적는다(기록 · 설정 · 훅 입력 · `agy models`). 그래서 자리 값(`PAISETUP_SITE` — 설치기가
     심는다)으로 가른다: 사외는 무료 판이라 200k, 사내는 회사 판이라 1M(사용자가 정한 값 · 모델별 표는 안 둔다). 자리를
     모르면 아무것도 안 붙인다
+  · 압축 문턱 — agy 의 자동 압축 문턱(`AGY_CLI_AUTO_COMPACT_OVERRIDE` · 토큰 수 · `K`/`M` · 창의 백분율)이 서 있으면 알림
+    문턱을 그 문턱보다 몸통의 `ALERT_ROOM` 앞으로 당긴다 — 안 당기면 압축과 같은 자리라 알림이 압축에 묻힌다
   · 한 번씩 — 모델을 부를 때마다 돌지만 몸통의 상태 파일이 대화(`conversationId`)마다 알린 문턱을 쥐어 같은 문턱에 두 번
     안 붙인다. 첫 부르기(`invocationNum` 0)도 잰다 — 그 번호는 사람의 글마다 0 부터 다시 세고, 도구 없이 한 번에
     답하는 턴은 0 하나뿐이다. 새 대화의 첫 부르기는 기록에 응답이 아직 없어 저절로 말이 없다
@@ -129,6 +131,7 @@ BOM_BODY = 'codex-safety-hooks.py'  # BOM 찍기의 진본(`add_bom`)
 NOTES_BODY = 'note-hooks.py'        # 알림 셋의 손
 # 자리 → agy 의 창(토큰) — 사용자가 정한 값이다. 사외는 무료 판, 사내는 회사 판. 표에 없는 자리는 알리지 않는다
 SITE_WINDOW = {'outside': 200000, 'inside': 1000000}
+AGY_COMPACT_ENV = 'AGY_CLI_AUTO_COMPACT_OVERRIDE'   # agy 의 자동 압축 문턱(머리말 「압축 문턱」)
 PLANNER = 'PLANNER_RESPONSE'
 PLANNER_USED_KEYS = ('input_tokens', 'cache_read_tokens')   # 둘의 합이 모델이 본 입력이다(머리말 「컨텍스트 알림」)
 
@@ -373,7 +376,21 @@ def context_line(data, ca):
     window = SITE_WINDOW.get(ca.site())
     if window is None:
         return None
-    return ca.step(data.get('conversationId'), used, window)
+    compact = agy_compact(os.environ.get(AGY_COMPACT_ENV), window, ca)
+    threshold = min(ca.THRESHOLD_TOKENS, compact - ca.ALERT_ROOM) if compact else ca.THRESHOLD_TOKENS
+    return ca.step(data.get('conversationId'), used, window, threshold=max(0, threshold))
+
+
+def agy_compact(val, window, ca):
+    """agy 압축 문턱 값 → 토큰 수 · 못 읽으면 None(머리말 「압축 문턱」). 백분율은 창에 곱한다."""
+    text = str(val or '').strip()
+    if text.endswith('%'):
+        try:
+            pct = float(text[:-1])
+        except ValueError:
+            return None
+        return int(window * pct / 100) if 0 < pct <= 100 else None
+    return ca.tokens(text)
 
 
 def pre_invocation(data):

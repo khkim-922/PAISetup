@@ -39,7 +39,7 @@ claude_bg = proxy_rig.load_module("claude_bg", SKILLS / "claude-background" / "s
 SESSION = proxy_rig.SESSION
 LANE_ID_HEADER = proxy_rig.LANE_ID_HEADER
 OUT_NAME = "runner-warm.answer.md"         # 러너의 답 파일 이름 — 부른 레인의 명령에 든다
-NOTICE_HOLD_MOST = 0.25                    # 알림이 러너를 붙잡는다고 볼 끝 — 알림 한 번의 끝(0.5초)의 반
+NOTICE_HOLD_MOST = common.WAIT_TIMEOUT_SEC  # 알림이 러너를 붙잡으면 알림 한 번의 끝까지 걸린다 — 그보다 짧으면 안 붙잡은 것
 
 
 event = proxy_rig.sse_event
@@ -148,14 +148,15 @@ class RunnerWaitTests(unittest.TestCase):
         """러너가 도는 동안(알림이 짧은 간격으로 나간다) 데우기를 ``rounds`` 번 돌리고, 끝난 뒤 넷을 더 돌린다 — 판마다 데운 대화들.
         도는 동안의 판은 그 판 앞에 새 알림이 닿은 뒤에 돈다."""
         warmed = []
-        with common.waiting_notice(f"C:/work/{OUT_NAME}", env=env, every=0.02):
+        with common.waiting_notice(f"C:/work/{OUT_NAME}", env=env, every=0.02) as notice:
             for _ in range(rounds):
                 seen = proxy.stats()["runner_waits"]
                 deadline = time.monotonic() + 3
                 while proxy.stats()["runner_waits"] == seen and time.monotonic() < deadline:
                     time.sleep(0.01)
                 warmed.append(self.ping_due())
-        time.sleep(0.1)    # 나가 있던 알림이 닿게 둔다 — 그 뒤로는 알림이 없다
+        if notice.thread:
+            notice.thread.join(5)   # 나가 있던 알림이 끝날 때까지 — 그 뒤로는 알림이 없다
         return warmed + [self.ping_due() for _ in range(4)]
 
     def test_the_main_that_called_a_runner_is_warmed_while_it_runs_and_stops_three_pings_after(self):

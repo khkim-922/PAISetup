@@ -486,6 +486,8 @@ Codex · 안티그래비티)를 하나도 안 고른 판은 키를 묻지 않고
 
 - Codex 나 안티그래비티를 회사 키로 안 세우는 판(그 제품을 껐거나 배포본에 Codex 회사 설정 틀이 없다)은 그 이름에 남은 회사 키를
   걷는다. 맡기기를 안 세우는 판은 `AGY_*` · `CC_BG_*` 가운데 우리 값 그대로인 것을 걷는다
+- 안티그래비티의 자동 압축 문턱(`AGY_CLI_AUTO_COMPACT_OVERRIDE = 350000`)도 `install.env` 의 공통값으로 사내에만 심는다 — 사내 Claude ·
+  Codex 와 같은 자리에서 압축하게 하고, 안티그래비티의 컨텍스트 알림은 그보다 50k 앞(300k)에서 알린다. 사외로 옮기면 걷는다
 - 우리 것인지는 값으로 가른다 — 회사 키 · 우리 값과 다르면 사람이 둔 것이라 두고, 그 이름을 설치 줄에 남긴다
 - 맡기기 모델 값과 `install.env` 의 공통값은 [장부](#이-글에-나오는-말)에도 적는다. 맡기기 모델 표에서 빠지거나 `-` 가 된 이름, 표가 값을
   바꾼 이름의 옛 값, `install.env` 에서 빠진 이름은 장부의 우리 값 그대로일 때 걷고, 사람이 바꾼 값은 두고 그 이름을 알린다
@@ -540,6 +542,7 @@ Codex · 안티그래비티)를 하나도 안 고른 판은 키를 묻지 않고
 | 일반 허용 규칙 일곱 `permissions.allow` | Claude 를 고르면 읽기 전용이거나 로컬에서 멱등인 호출을 허락해 자동 모드로 도는 자리(제 모드를 따로 주는 레인 따위)의 판정을 건너뛴다 — `gh issue view` · `git fetch` · `codex --version` · `agy --version` · `agy --help` 와 Git Bash · 윈도 임시 폴더 읽기. 쓰기 명령과 해석기 와일드카드는 안 든다 |
 | 서브에이전트 캐시 1시간 `env` 의 `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` | 사외에서 Claude 를 고르면 `1h` 로 둔다 — 서브에이전트(맡긴 레인)는 구독에서도 캐시가 5분이라, 몇 분 뒤 말을 이으면 대화 전체를 캐시 없이 다시 읽는다. 사내에는 서브에이전트도 메인 대화(`ENABLE_PROMPT_CACHING_1H`)도 1시간을 안 둔다 — 1시간 캐시 쓰기는 5분보다 비싼데 회사 게이트웨이는 1시간 표식을 옮기지 않아 수명이 5분이다(결정 0174 · 실측은 `posco/ENV-posco.md` 「캐시 1시간」). 사내로 옮기면 우리가 둔 값을 걷는다 |
 | 붙인 폴더의 지시 글 `env` 의 `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` | Claude 를 고르면 `1` 로 둔다 — 세션에 다른 저장소를 붙이면(VS Code 작업 영역에 폴더 더하기 · `claude --add-dir`) Claude 는 그 폴더의 스킬은 싣지만 지시 글(그 저장소의 CLAUDE.md)은 이 값이 있을 때만 싣는다. 대화 도중에 붙인 폴더와 설정 파일 권한 칸의 추가 폴더(additionalDirectories)는 파일 권한만 열고 둘 다 안 싣는다 |
+| 자동 압축 창 `env` 의 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | 사내에서 Claude 를 고르면 `350000` 으로 둔다 — 사내 Claude Code 는 1M 창으로 열리고, 따로 안 정하면 압축 자리가 판과 모델 이름에 따라 약 367k 와 960k 근처로 갈린다. 이 값은 어느 PC 든 약 317k 에서 압축하게 하고, 컨텍스트 알림이 같은 값을 읽어 압축 앞(약 267k)에서 알린다. 이 이름은 `/autocompact` 를 이겨서, 사람이 저장해 둔 압축 창(`autoCompactWindow` · `modelSettings.<모델>.autoCompactWindow`)이 있으면 두지 않는다. 사람이 `env` 의 값을 바꾸면 두고, 사외로 옮기면 우리가 둔 값을 걷는다 |
 | `env` 칸 | 설치가 심은 사용자 환경변수 가운데 `install.env` 의 공통값 · `NODE_EXTRA_CA_CERTS` 를 같이 두고, 키 · 맡기기 러너 값(`AGY_*` · `CC_BG_*`) · 설치가 물을 때 친 값은 환경변수에만 둔다. 앞 판이 둔 값이 `install.env` 에서 빠졌거나 `#settings-env` 가 빠지면 걷는다 |
 | 훅의 등록 | Claude 를 고르면 놓는다 — [아래 표](#claude-훅) |
 | 홈 SessionStart 훅 | Git Bash 가 있으면 칸과 상관없이 두며, Claude 세션을 연 저장소나 `~/repos` 의 설정 저장소가 든 세션 훅을 부른다. 세션이 새로 서는 startup · resume · clear 에만 걸리고 압축(compact)에는 안 걸린다(결정 0184) — 글자는 같은데 사건이 다른 옛 항목은 다음 설치가 갈아 심는다 |

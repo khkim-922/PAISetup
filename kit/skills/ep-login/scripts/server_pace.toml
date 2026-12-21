@@ -9,10 +9,12 @@ slots = 1
 wait_s = 300
 gap_s = 2.0
 
-# 운영 MES · 품질관리 — 공장 사람들이 함께 쓰는 운영 서버라 기본값 그대로다(한 번에 하나 · 2 초). 검사(check_ep_session.py)가 이 값을 지킨다
+# 운영 MES · 품질관리 — 공장 사람들이 함께 쓰는 운영 서버라 한 번에 하나 · 5 초다(사람이 화면을 누르는 빠르기 — 사용자). 검사(check_ep_session.py)가 이 값을 지킨다
 [refractory-mes]
+gap_s = 5.0
 
 [refractory-qm]
+gap_s = 5.0
 
 # BI-Matrix 분석계 — 운영이 아닌 읽기 사본이라(사용자) 자리가 둘이다. 긴 받기 하나가 한 자리를 쥐어도 다른 조회가 남은 자리로 곧 간다.
 # 기다림은 SELECT 하나의 시한(bim_session.QUERY_TIMEOUT)만큼 — 두 자리가 다 긴 받기여도 하나가 끝날 때까지 기다린다

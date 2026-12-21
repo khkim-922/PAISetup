@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -38,6 +39,19 @@ def _post(url: str, body: dict) -> int:
             return resp.status
     except urllib.error.HTTPError as err:
         return err.code
+    except OSError as err:
+        raise SystemExit(f"{url} 에 닿지 못했다 — {err}") from err
+
+
+def _wait_port(port: int) -> None:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=1).close()
+            return
+        except OSError:
+            time.sleep(0.05)
+    raise SystemExit(f"가짜 게이트웨이가 {port} 에 안 떴다")
 
 
 def _wait_health(port: int, pid: int | None = None) -> dict:
@@ -64,6 +78,7 @@ def run_pair() -> tuple[int, int, object]:
     mock = subprocess.Popen([sys.executable, str(HERE / "mock_gateway.py"), str(mock_port)], **quiet)
     proxy = subprocess.Popen([sys.executable, str(work / proxy_rig.PROXY_FILE)], env=env, **quiet)
     try:
+        _wait_port(mock_port)
         _wait_health(proxy_port, proxy.pid)
         body = {"model": "claude-opus-5", "max_tokens": 16, "temperature": 0.2,
                 "messages": [{"role": "user", "content": "hi"},

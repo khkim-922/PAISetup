@@ -7,6 +7,9 @@
     db = Ledger(path, "firing")                        # 파일이 없으면 만든다 · 그 원장의 잠금을 쥔다
     db.put("firing", "20261203", columns, types, rows) # 그 날을 통째로 바꿔 끼운다(줄이 없는 날도 「받았다」로 남는다)
     db.put_span("firing", "20261201", "20261203", columns, types, rows)   # 묶음의 줄을 _day 로 갈라 날마다 put
+    why, row = db.claim("품질관리 원장 소성", "firing", 3, 31, 31)   # 받기 앞 끝 — 넘으면 (까닭, None), 아니면 (None, 창 기록의 줄)
+    db.settle(row, 2, 20)                              # 그 줄을 실제로 보낸 요청 · 받은 날로 고친다(도중에 멈춘 판)
+    span({"FROM": "20261101", "TO": "20261130"})       # 조건 값 가운데 날 꼴인 것들이 덮는 날 수 — 30
     plan = runs(to_fetch(first, last, today, have, again=7), chunk=31)   # 받을 날(안 받은 날 · 다시 받을 날)을 묶음으로
     rows, stray = seat(rows, day, first, last)        # 날 열의 규칙(day_as · check_chunk · seat) — 두 손이 같은 규칙으로 줄을 날에 앉힌다
     db.view("lot_trace", {"firing": "SELECT … FROM firing", …})   # 받아 둔 원장의 갈래만 이은 뷰
@@ -16,7 +19,8 @@
     missing, filling = marks(path, sql, {"firing": 7}, "20261210")   # 짚은 기간의 안 받은 날 · 받았지만 그 뒤 붙은 검사를 아직 안 받은 날
 
 원장 하나는 표 하나다(이름은 원장 정의의 이름). 표의 열은 서버가 낸 열 그대로에 ``_day``(``YYYYMMDD``)를 앞에 더한다. 날마다 받은 때와
-줄 수는 ``_days`` 표가 든다. 한 날을 바꿔 끼우는 일은 한 거래다 — 도중에 죽어도 반쯤 바뀐 날이 안 남는다. 한 원장을 받는 손은 한 번에
+줄 수는 ``_days`` 표가, 받기마다 서버로 보낸 요청 수 · 받은 날 수는 ``_requests`` 표가 든다(창의 끝을 센다 — 원장 파일 하나가 운영
+서버 하나다). 한 날을 바꿔 끼우는 일은 한 거래다 — 도중에 죽어도 반쯤 바뀐 날이 안 남는다. 한 원장을 받는 손은 한 번에
 하나다 — 같은 날을 둘이 바꿔 끼우면 뒤엣것이 앞엣것을 지운다. 잠금 · 쓰기 · 읽기 전용 연결 · 기간 판정은 원장 바탕(ep-login 의 ``ledger_core``)이 든다.
 """
 
@@ -41,7 +45,21 @@ from ledger_core import BadLedger, Busy, columns, named, quoted, read_only  # no
 DATA_DIR = "refractory-mes"       # 데이터 뿌리 아래 두 손(품질관리 · MES)의 폴더 — 원장(``home``)과 MES 손의 보낸 쓰기 열쇠(``mes.sent_path``)가 쓴다. 이미 깔린 원장이 사는 이름이라 품질관리도 이 이름이다. 뿌리가 없을 때의 자리는 둘이 다르다
 
 DAYS = "_days"
-MAX_READS = 31            # 받기 한 판이 --long 없이 보내는 읽기 수의 끝 — 하루씩 받는 원장의 한 달. 운영 서버(MES · 품질관리)를 여럿이 함께 쓴다
+SENT = "_requests"
+# 받기의 끝 — 운영 서버(MES · 품질관리)는 공장 사람들이 함께 쓰고, 사람이 화면에서 못 하는 연속 조회는 서버를 막는다. 한 판은 하루씩 받는 원장의
+# 한 달치까지이고 넘는 길은 없다. 한 원장을 잇달아 나눠 받는 길은 창(WINDOW)의 날 끝이, 서버에 몰아 보내는 길은 창의 요청 끝이 막는다. 그보다
+# 긴 기간은 사람이 화면에서 직접 받거나 전산실에 요청한다
+MAX_READS = 31            # 받기 한 판이 서버로 보내는 요청 수의 끝
+WINDOW = 900              # 창 — 지난 15 분
+WINDOW_READS = 40         # 창 안에 한 서버로 보내는 요청 수의 끝(원장을 가리지 않는다) — 한 판(MAX_READS)에 기준 · 현황 조회 몇 개가 더 든다
+WINDOW_DAYS = 40          # 창 안에 한 원장(call 이면 한 서비스)에서 받는 날 수의 끝 — 한 원장은 창마다 한 달치다(snapshot 은 하루)
+GUIDE = ("이 손은 운영 서버에 한 판의 끝을 넘겨 보내지 않고, 나눠 잇달아 받지도 않는다. 다음: 사용자에게 그것을 말하고 무엇을 보려는지 묻는다 — 끝 "
+         "안의 기간으로 되면 --from · --to 를 좁혀 다시 부르고, 그보다 긴 기간이 꼭 필요하면 그 화면에서 직접 내려받거나 전산실에 자료를 요청하라고 안내한다")
+BEYOND = "받지 않았다 — {what}: 요청 {reads} 번 · {days} 날로 한 판의 끝(요청 {most_reads} 번 · {most_days} 날)을 넘는다. " + GUIDE
+WINDOW_FULL = ("받지 않았다 — 지난 15 분에 이 서버로 요청 {spent} 번 · 이 원장에서 {spent_days} 날을 받아, 이번 {reads} 번 · {days} 날을 더하면 "
+               "15 분의 끝(서버에 요청 {most} 번 · 원장마다 {most_days} 날)을 넘는다. 다음: 사용자에게 그것을 말한다 — 약 {wait} 분 뒤에야 보낼 수 있다. "
+               "기다렸다가 스스로 이어 받지 않는다(사용자가 그때 다시 시키면 받는다)")
+SPAN_DAY = re.compile(r"(?:19|20)\d{2}-?\d{2}-?\d{2}")   # 조건 값 가운데 날 — 「20261201」 · 「2026-12-01」. 해를 19 · 20 으로 열어 「00010101」 같은 열린 끝은 날이 아니다
 DAY_LITERAL = re.compile(r"'((?:19|20)\d{6})'")   # SQL 의 날 값 — 해를 19 · 20 으로 열어 의뢰번호 같은 8 자리 수를 날로 안 읽는다
 DAY_FORMAT = "%Y%m%d"
 NUMERIC = ("int", "float", "bigdecimal", "decimal")   # XPlatform 열 꼴 가운데 수 — 원장 표의 REAL 열 · 품질관리의 값 열. 나머지(string · date · datetime · blob)는 글로 넣는다
@@ -152,7 +170,8 @@ def seat(rows, day, first: str, last: str) -> tuple[list[dict], list[dict]]:
 class Ledger(ledger_core.Writer):
     """원장 파일 하나를 받는 쪽 — 쓰기 연결 하나와 그 원장의 잠금을 든다(``Ledger(path, 원장)`` — ``ledger_core.Writer``). 읽기만 하는 쪽은
     이것을 열지 않고 ``read_only`` 로 연다."""
-    DDL = (f"CREATE TABLE IF NOT EXISTS {DAYS} (ledger TEXT, day TEXT, rows INTEGER, fetched_at REAL, PRIMARY KEY (ledger, day))",)
+    DDL = (f"CREATE TABLE IF NOT EXISTS {DAYS} (ledger TEXT, day TEXT, rows INTEGER, fetched_at REAL, PRIMARY KEY (ledger, day))",
+           f"CREATE TABLE IF NOT EXISTS {SENT} (at REAL, key TEXT, reads INTEGER, days INTEGER)")
 
     def put(self, ledger: str, day: str, cols: list[str], types: list[str], rows: list[dict]) -> None:
         """그 날을 통째로 바꿔 끼운다 — 지우고 넣고 날 기록을 고치는 일이 한 거래다. 표가 없으면 열에 맞춰 짓고(수 꼴 열은 REAL), 받아 둔 열과
@@ -183,6 +202,41 @@ class Ledger(ledger_core.Writer):
         for day, got in by_day.items():
             self.put(ledger, day, cols, types, got)
 
+    def claim(self, what: str, key: str, reads: int, days: int, most_days: int) -> tuple[str | None, int | None]:
+        """받기 앞 끝 — 이 판이 보낼 요청 ``reads`` 번 · 받을 날 ``days`` 가 한 판의 끝(``MAX_READS`` · ``most_days``)을 넘거나, 창(``WINDOW``)
+        안에 이 서버로 보낸 요청에 더해 ``WINDOW_READS`` 를, 같은 ``key``(원장 이름 · call 이면 서비스)에서 받은 날에 더해 ``WINDOW_DAYS`` 를 넘으면
+        (보내지 않을 까닭 — 사람에게 전할 다음 말, None) 이다. 아니면 그 수를 창 기록(``_requests``)에 먼저 남기고 (None, 그 줄)이다 — 판이
+        끝나거나 멈추면 부르는 쪽이 그 줄을 실제 수로 고친다(``settle``). 보낼 것이 없으면 (None, None). 둘이 함께 불러도 한쪽만 끝을 지나게
+        기록과 판정이 한 거래다. ``what`` 은 사람에게 댈 원장 · 요청의 이름이다."""
+        if reads > MAX_READS or days > most_days:
+            return BEYOND.format(what=what, reads=reads, days=days, most_reads=MAX_READS, most_days=most_days), None
+        if reads <= 0:
+            return None, None
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            now = time.time()
+            recent = self.db.execute(f"SELECT at, reads, CASE WHEN key = ? THEN days ELSE 0 END FROM {SENT} WHERE at > ? ORDER BY at",
+                                     (key, now - WINDOW)).fetchall()
+            spent, spent_days = sum(r[1] for r in recent), sum(r[2] for r in recent)
+            why, row = None, None
+            if spent + reads > WINDOW_READS or spent_days + days > WINDOW_DAYS:
+                why = WINDOW_FULL.format(spent=spent, spent_days=spent_days, reads=reads, days=days, most=WINDOW_READS, most_days=WINDOW_DAYS,
+                                         wait=_minutes_until(recent, spent + reads - WINDOW_READS, spent_days + days - WINDOW_DAYS, now))
+            else:
+                row = self.db.execute(f"INSERT INTO {SENT} VALUES (?, ?, ?, ?)", (now, key, reads, days)).lastrowid
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            raise
+        return why, row
+
+    def settle(self, row: int | None, reads: int, days: int) -> None:
+        """``claim`` 이 남긴 창 기록의 줄을 실제로 보낸 요청 · 받은 날로 고친다 — 도중에 멈춘 판이 안 보낸 몫으로 창을 막지 않게, 열쇠마다
+        읽는 원장이 미리 못 센 본 읽기까지 들게. ``row`` 가 None 이면(보낼 것이 없던 판) 아무것도 안 한다."""
+        if row is not None:
+            with self.db:
+                self.db.execute(f"UPDATE {SENT} SET reads = ?, days = ? WHERE rowid = ?", (reads, days, row))
+
     def view(self, name: str, selects: dict[str, str]) -> None:
         """뷰 ``name`` 을 ``view_sql`` 로 다시 짓는다 — 받아 둔 원장이 하나도 없으면 뷰를 지우기만 한다."""
         sql = view_sql(self.db, name, selects)
@@ -190,6 +244,23 @@ class Ledger(ledger_core.Writer):
             self.db.execute(f"DROP VIEW IF EXISTS {quoted(named(name))}")
             if sql:
                 self.db.execute(sql)
+
+
+def _minutes_until(recent: list, over: int, over_days: int, now: float) -> int:
+    """창 기록(``recent`` — 오래된 차례의 (때, 요청 수, 이 원장의 날 수))에서 넘친 ``over`` 번 · ``over_days`` 날이 창 밖으로 빠지기까지의 분 —
+    올림."""
+    gone = gone_days = 0
+    for at, n, d in recent:
+        gone, gone_days = gone + n, gone_days + d
+        if gone >= over and gone_days >= over_days:
+            return max(1, -(-int(at + WINDOW - now) // 60))
+    return WINDOW // 60
+
+
+def span(params: dict) -> int:
+    """요청 조건 값 가운데 날 꼴(``SPAN_DAY``)인 것들이 덮는 날 수 — 처음 ~ 끝을 포함한다. 날이 없으면 하루다(그 요청이 지금 모습 하나를 낸다)."""
+    days = sorted(parse_day(v) for v in map(str, params.values()) if SPAN_DAY.fullmatch(v) and _is_day(v))
+    return (days[-1] - days[0]).days + 1 if days else 1
 
 
 def view_sql(conn: sqlite3.Connection, name: str, selects: dict[str, str]) -> str:
