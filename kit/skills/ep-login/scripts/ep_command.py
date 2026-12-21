@@ -367,7 +367,6 @@ def kept(path: pathlib.Path, form: int, days: float, *, by_mtime: bool = False) 
 keep = ep_session.keep   # 받아 둔 JSON 을 남기는 손은 세션 층이 든다 — 앱 쿠키 통도 같은 손으로 남긴다
 
 
-# ── 엑셀이 여는 표 파일 ───────────────────────────────────────────────────
 # ── 다른 프로그램이 읽는 표 파일 ──────────────────────────────────────────
 TABLE_KINDS = (".json", ".md")   # 회사 PC 의 DRM 은 .csv · .txt 를 쓰는 순간 감싸 파이썬 · 모델이 못 읽고, .json · .md 는 평문으로 둔다
 
@@ -376,12 +375,12 @@ def refuse_table_kind(path) -> None:
     """표 파일의 자리가 ``TABLE_KINDS`` 가 아니면 Stop(인자) — 받기 전에 불러, 긴 조회를 다 하고 쓰는 자리에서 거절하지 않게 한다."""
     if pathlib.Path(path).suffix.lower() not in TABLE_KINDS:
         raise Stop(EXIT_ARGS, "args", f"--out 은 {' · '.join(TABLE_KINDS)} 다 — .csv · .txt 는 회사 PC 의 DRM 이 감싸 다른 프로그램이 못 읽는다."
-                                      " 엑셀로 볼 표는 스킬 drm-office-read 로 짓는다")
+                                      " 엑셀로 볼 표는 .json 으로 받아 스킬 report-plan 의 엑셀 안내로 짓는다")
 
 
 def table_file(path, columns: list, rows, title: str = "") -> str:
     """표 하나를 ``.json``(줄마다 {열: 값}) 이나 ``.md``(표 하나 · ``title`` 은 머리 주석)로 쓰고 그 경로 글자를 낸다. 줄은 ``columns`` 차례의
-    값 목록이고 None 은 빈 칸이다. 폴더가 없으면 짓는다. 다른 확장자면 ``refuse_table_kind`` 의 Stop(인자) — 엑셀로 볼 표는 스킬 drm-office-read 가 짓는다."""
+    값 목록이고 None 은 빈 칸이다. 폴더가 없으면 짓는다. 다른 확장자면 ``refuse_table_kind`` 의 Stop(인자) — 엑셀로 볼 표는 스킬 report-plan 의 엑셀 안내가 짓는다."""
     refuse_table_kind(path)
     p = pathlib.Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)

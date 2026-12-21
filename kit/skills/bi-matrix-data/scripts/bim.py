@@ -106,7 +106,7 @@ def _rows_out(out: dict, columns: list, rows: list, start: int, most: int) -> di
 def _table_file(out: dict, path: str, columns: list, rows: list) -> None:
     """``--out`` 의 표 파일(``.json`` · ``.md``)을 쓰고 답에 그 자리와 넘기는 다음 걸음을 싣는다."""
     out["file"] = ep_command.table_file(path, columns, rows)
-    _add_next(out, "메일 · 엑셀로 건넬 표면 이 파일로 스킬 drm-office-read 가 엑셀 파일을 짓는다 — 표를 옮겨 적지 않는다")
+    _add_next(out, "메일 · 엑셀로 건넬 표면 이 파일로 스킬 report-plan 의 엑셀 안내를 따라 엑셀 파일을 짓는다 — 표를 옮겨 적지 않는다")
 
 
 def _write_sqls(folder: str, datasets: list) -> list:

@@ -29,7 +29,7 @@ python -X utf8 -I "$Q" query "SELECT … FROM firing WHERE _day BETWEEN '2026110
   `references/LEDGERS.md`). 설치된 사본은 `catalog --out <파일.md>` 로 그 PC 의 목록을 짓는다
 - **공정을 따라갈 때는 뷰 `lot_trace` 를 고른다** — 잇는 법은 `status lot_trace` 의 `catalog` 가 든다
 - **답의 `missing` · `filling` 은 그 날의 셈이 덜 찼다는 뜻이다** — 답의 `next` 가 사람에게 무엇을 말하고 무엇을 받을지 댄다
-- **꺼내는 파일은 `.md` · `.json` 이다** — `.csv` · `.txt` 는 DRM 이 감싸 다른 프로그램이 못 읽는다. 엑셀로 볼 표는 스킬 drm-office-read 로 짓는다
+- **꺼내는 파일은 `.md` · `.json` 이다** — `.csv` · `.txt` 는 DRM 이 감싸 다른 프로그램이 못 읽는다. 엑셀로 볼 표는 꺼낸 `.json` 으로 스킬 report-plan 의 엑셀 안내를 따라 짓는다
 
 ## 받기 — 운영 서버다
 
