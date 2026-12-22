@@ -1,5 +1,5 @@
-"""심기 도우미들이 함께 쓰는 바탕 — 같은 상태 기계의 같은 부품을 한 자리에 둔다. 쓰는 도우미는 `agy-desktop-projects.py` · `vscode-trust.py` ·
-`codex-hook-trust.py` 다.
+"""심기 도우미들이 함께 쓰는 바탕 — 같은 상태 기계의 같은 부품을 한 자리에 둔다. 쓰는 도우미는 `agy-desktop-projects.py` ·
+`copilot-desktop-projects.py` · `vscode-trust.py` · `codex-hook-trust.py` 다.
 
 도우미는 앱이 떠 있나를 재고, 우리 기록(본 뿌리의 글 목록)을 읽고, 앱의 파일을 옆에 쓴 뒤 이름 바꾸기로 넣고, 한 줄 계약으로 멈춘다.
 그 네 부품이 여기 있고, 도우미마다 다른 것(어느 실행 파일이 앱인가 · 기록 자리 · 앱의 파일 꼴)은 도우미가 든다.

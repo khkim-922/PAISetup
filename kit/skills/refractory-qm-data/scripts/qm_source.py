@@ -30,7 +30,7 @@ TIMEOUT = 180                                       # 제품 검사실적은 9 �
 MODULE = "MEQM"                                     # 앱 이름 — 메뉴 · 권한 조회가 받는다
 
 
-PACE = ep_session.Pace("refractory-qm")   # 이 PC 의 모든 명령이 품질관리 한 줄 — 서비스 요청 · 화면 파일이 함께 지난다(MES 와는 다른 줄 · 한 번에 하나 · 5 초 — ep-login 의 server_pace.toml)
+PACE = ep_session.Pace("refractory-qm")   # 이 PC 의 모든 명령이 품질관리 한 줄 — 서비스 요청 · 화면 파일이 함께 지난다(MES 와는 다른 줄 · 한 번에 하나 — 간격은 ep-login 의 server_pace.toml)
 # 요청 하나가 못 선 까닭의 말(``ep_session.app_answer`` 가 칸을 채운다) — 시한 넘김이면 그 표지(slow)로 명령의 끝이 「다음」을 바꾼다
 REFUSALS = ep_session.Refusals(http="품질관리가 HTTP {code} 로 답했다({where})",
                            unreachable="품질관리에 못 닿았다({where}): {exc} — 시한 넘김이 아니면 사내망 PC 인가부터 본다")

@@ -264,9 +264,8 @@ Unregister-ScheduledTask -TaskName PGPTProxy-Watchdog -Confirm:$false
 ### Copilot 의 훅과 스킬 설명 한도
 
 설치 창에서 Copilot 을 빼고 한 번 더 누르면 설치가 우리 훅 항목을 걷고, 한도 값은 설치가 심은 값 그대로일 때만 걷는다.
-사내에서 누른 설치는 둘 다 안 건드린다.
 
-- 훅은 `~/.copilot/settings.json`(`COPILOT_HOME` 이 서면 그 안)의 `hooks` 에서 `preToolUse` · `postToolUse` · `userPromptSubmitted` 마다
+- 훅은 `~/.copilot/settings.json`(`COPILOT_HOME` 이 서면 그 안)의 `hooks` 에서 `sessionStart` · `userPromptTransformed` · `preToolUse` · `postToolUse` 마다
   `args` 에 `copilot-hooks.py` 가 든 항목을 지운다. 다른 항목은 사람이 넣은 것일 수 있으니 두고, 고치기 전 것은 곁의
   `settings.json.before-paisetup-*` 에 있다
 - 사용자 환경변수 `SKILL_CHAR_BUDGET` 은 값이 `60000` 이고 설치기 폴더의 기록 `claude-settings.tsv` 에 그 이름이 든 줄이 있을 때만

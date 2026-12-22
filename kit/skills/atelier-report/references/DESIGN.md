@@ -69,7 +69,7 @@ HTML 파일로 받아 다음 손(메일 손 · 사람)에게 건넨다. 판단(�
 | 종료 값 0 · 1 · 2 | 모델 |
 | 환경값 `ANTHROPIC_AUTH_TOKEN` · `PAISETUP_SITE` | 설치기(PAISetup `install.ps1`)가 자리마다 심는다 |
 | 환경값 `ATELIER_URL` · `ATELIER_REPORT_PROVIDER` · `ATELIER_REPORT_MODEL` · `CLAUDE_CREDIT_API_KEY` | 사람이 기본값(`door.py`)과 다른 서버 · 갈래 · 모델 · 내 키를 쓸 때 준다 |
-| 환경값 `ATELIER_COPILOT_TOKEN` | 회사 키 없이 Copilot 만 쓰는 사람이 회사 계정으로 만든 GitHub 토큰을 심는다 — 회사 키가 없고 이것이 있으면 갈래를 안 짚어도 Copilot 으로 간다 |
+| 환경값 `ATELIER_COPILOT_TOKEN` · `COPILOT_GITHUB_TOKEN` · `GH_TOKEN` | 회사 키 없이 Copilot 만 쓰는 자리의 GitHub 토큰(앞의 것이 우선) — Copilot Desktop 은 앱에서 고른 계정의 `GH_TOKEN` 을 프로세스에 자동 주입하고, 명시 덮어쓰기는 `ATELIER_COPILOT_TOKEN` 에 심는다. 회사 키가 없고 셋 중 하나라도 있으면 갈래를 안 짚어도 Copilot 으로 간다 |
 | 환경값 `ATELIER_REPO`(없으면 `~/repos/atelier`) | 사람이 아뜰리에 저장소를 다른 자리에 둘 때 준다 |
 | 받은 HTML 의 자리 `<임시>/atelier-report/<문서>-v<N>.html` · 장표 판의 PDF 는 곁의 `.pdf` | 메일 손 `draft … --html-file`(장표는 `--attach`)에 사람 · 모델이 넘긴다 |
 

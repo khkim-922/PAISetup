@@ -7,9 +7,9 @@
     db = Ledger(path, "firing")                        # 파일이 없으면 만든다 · 그 원장의 잠금을 쥔다
     db.put("firing", "20261203", columns, types, rows) # 그 날을 통째로 바꿔 끼운다(줄이 없는 날도 「받았다」로 남는다)
     db.put_span("firing", "20261201", "20261203", columns, types, rows)   # 묶음의 줄을 _day 로 갈라 날마다 put
-    why, row = db.claim("품질관리 원장 소성", "firing", 3, 31, 31)   # 받기 앞 끝 — 넘으면 (까닭, None), 아니면 (None, 창 기록의 줄)
+    why, row = db.claim("품질관리 원장 소성", "firing", 3, 31)   # 받기 앞 끝 — 넘으면 (까닭, None), 아니면 (None, 창 기록의 줄)
     db.settle(row, 2, 20)                              # 그 줄을 실제로 보낸 요청 · 받은 날로 고친다(도중에 멈춘 판)
-    span({"FROM": "20261101", "TO": "20261130"})       # 조건 값 가운데 날 꼴인 것들이 덮는 날 수 — 30
+    span({"FROM": "20261101", "TO": "20261130"})       # 조건 값이 덮는 날 수 — 30(전체 기간 · 여러 달도 센다)
     plan = runs(to_fetch(first, last, today, have, again=7), chunk=31)   # 받을 날(안 받은 날 · 다시 받을 날)을 묶음으로
     rows, stray = seat(rows, day, first, last)        # 날 열의 규칙(day_as · check_chunk · seat) — 두 손이 같은 규칙으로 줄을 날에 앉힌다
     db.view("lot_trace", {"firing": "SELECT … FROM firing", …})   # 받아 둔 원장의 갈래만 이은 뷰
@@ -50,16 +50,23 @@ SENT = "_requests"
 # 한 달치까지이고 넘는 길은 없다. 한 원장을 잇달아 나눠 받는 길은 창(WINDOW)의 날 끝이, 서버에 몰아 보내는 길은 창의 요청 끝이 막는다. 그보다
 # 긴 기간은 사람이 화면에서 직접 받거나 전산실에 요청한다
 MAX_READS = 31            # 받기 한 판이 서버로 보내는 요청 수의 끝
+MAX_DAYS = 31             # 받기 한 판이 받는 날 수의 끝 — 한 요청의 날 수(chunk)도 이 안이다
 WINDOW = 900              # 창 — 지난 15 분
 WINDOW_READS = 40         # 창 안에 한 서버로 보내는 요청 수의 끝(원장을 가리지 않는다) — 한 판(MAX_READS)에 기준 · 현황 조회 몇 개가 더 든다
 WINDOW_DAYS = 40          # 창 안에 한 원장(call 이면 한 서비스)에서 받는 날 수의 끝 — 한 원장은 창마다 한 달치다(snapshot 은 하루)
 GUIDE = ("이 손은 운영 서버에 한 판의 끝을 넘겨 보내지 않고, 나눠 잇달아 받지도 않는다. 다음: 사용자에게 그것을 말하고 무엇을 보려는지 묻는다 — 끝 "
          "안의 기간으로 되면 --from · --to 를 좁혀 다시 부르고, 그보다 긴 기간이 꼭 필요하면 그 화면에서 직접 내려받거나 전산실에 자료를 요청하라고 안내한다")
-BEYOND = "받지 않았다 — {what}: 요청 {reads} 번 · {days} 날로 한 판의 끝(요청 {most_reads} 번 · {most_days} 날)을 넘는다. " + GUIDE
+BEYOND = "받지 않았다 — {what}: 요청 {reads} 번 · {days}로 한 판의 끝(요청 {most_reads} 번 · {most_days} 날)을 넘는다. " + GUIDE
 WINDOW_FULL = ("받지 않았다 — 지난 15 분에 이 서버로 요청 {spent} 번 · 이 원장에서 {spent_days} 날을 받아, 이번 {reads} 번 · {days} 날을 더하면 "
                "15 분의 끝(서버에 요청 {most} 번 · 원장마다 {most_days} 날)을 넘는다. 다음: 사용자에게 그것을 말한다 — 약 {wait} 분 뒤에야 보낼 수 있다. "
                "기다렸다가 스스로 이어 받지 않는다(사용자가 그때 다시 시키면 받는다)")
-SPAN_DAY = re.compile(r"(?:19|20)\d{2}-?\d{2}-?\d{2}")   # 조건 값 가운데 날 — 「20261201」 · 「2026-12-01」. 해를 19 · 20 으로 열어 「00010101」 같은 열린 끝은 날이 아니다
+SPAN_DAY = re.compile(r"((?:19|20)\d{2})[-./]?(\d{2})[-./]?(\d{2})(?:[ T]?\d{2}:?\d{2}(?::?\d{2})?(?:\.?\d{3})?)?")   # 조건 값 가운데 날 — 「20261201」 · 「2026/12/01」 · 뒤에 시각이 붙은 꼴
+SPAN_MONTH = re.compile(r"((?:19|20)\d{2})[-./]?(0[1-9]|1[0-2])")   # 조건 값 가운데 달 — 「202612」 · 「2026-12」
+MONTH_NAME = re.compile(r"ym|month|date|dt(?:_|$)|from|_d?to(?:_|$)", re.I)   # 달을 싣는 조건의 이름(P_YYYYMM · v_dFrom · v_dTo) — 여섯 자리 값은 자재 · 사람 번호일 수도 있어 이름으로 가린다
+SPAN_OPEN = re.compile(r"0{8}|9{8}|(?:0001|[89]999)[-./]?\d{2}[-./]?\d{2}")   # 화면이 「처음부터」 · 「끝까지」로 넣는 값 — 「00000000」 · 「00010101」 · 「89991231」 · 「99991231」
+RANGE_END = re.compile(r"_(?:from|fr|fm|to|star|end)\w*(?:day|date|ymd|ym|dt|abgi)|(?:day|date|ymd|ym|dt)_(?:from|to|s|e)$|_d?(?:from|to)$", re.I)   # 시작일 · 종료일 조건의 이름(P_FROM_DT · P_WK_DT_S · P_FRNABGI · v_dTo) — 규격 범위(P_SELUNITWGTFROM)는 아니다
+WHOLE = (date.max - date.min).days + 1   # 전체 기간으로 묻는 요청의 날 수(span)
+WHOLE_WORDS = "전체 기간(시작일 · 종료일이 비었거나 「처음부터」 · 「끝까지」인 값이다 — 두 칸에 한 달 안의 날을 넣는다)"
 DAY_LITERAL = re.compile(r"'((?:19|20)\d{6})'")   # SQL 의 날 값 — 해를 19 · 20 으로 열어 의뢰번호 같은 8 자리 수를 날로 안 읽는다
 DAY_FORMAT = "%Y%m%d"
 NUMERIC = ("int", "float", "bigdecimal", "decimal")   # XPlatform 열 꼴 가운데 수 — 원장 표의 REAL 열 · 품질관리의 값 열. 나머지(string · date · datetime · blob)는 글로 넣는다
@@ -144,13 +151,13 @@ def day_as(day: str, spec: dict) -> str:
     return parse_day(day).strftime(DAY_FORMATS[spec.get("dates", {}).get("format", "yyyymmdd")])
 
 
-def check_chunk(name: str, spec: dict, most: int) -> None:
-    """원장 정의의 ``chunk``(한 요청의 날 수)는 1 ~ ``most`` 날이고, 날 열(``dates.column``)이 없으면 줄을 날로 못 갈라 하루씩(1)이다 —
+def check_chunk(name: str, spec: dict) -> None:
+    """원장 정의의 ``chunk``(한 요청의 날 수)는 1 ~ ``MAX_DAYS`` 날이고, 날 열(``dates.column``)이 없으면 줄을 날로 못 갈라 하루씩(1)이다 —
     틀리면 ``BadLedger``."""
     if not spec.get("dates", {}).get("column") and spec.get("chunk", 1) != 1:
         raise BadLedger(f"원장 {name} 은 날 열이 없어 chunk = 1 이어야 한다")
-    if type(chunk := spec.get("chunk", 1)) is not int or not 1 <= chunk <= most:
-        raise BadLedger(f"원장 {name} 의 chunk 는 1 ~ {most} 날이다")
+    if type(chunk := spec.get("chunk", 1)) is not int or not 1 <= chunk <= MAX_DAYS:
+        raise BadLedger(f"원장 {name} 의 chunk 는 1 ~ {MAX_DAYS} 날이다")
 
 
 def seat(rows, day, first: str, last: str) -> tuple[list[dict], list[dict]]:
@@ -202,14 +209,14 @@ class Ledger(ledger_core.Writer):
         for day, got in by_day.items():
             self.put(ledger, day, cols, types, got)
 
-    def claim(self, what: str, key: str, reads: int, days: int, most_days: int) -> tuple[str | None, int | None]:
-        """받기 앞 끝 — 이 판이 보낼 요청 ``reads`` 번 · 받을 날 ``days`` 가 한 판의 끝(``MAX_READS`` · ``most_days``)을 넘거나, 창(``WINDOW``)
+    def claim(self, what: str, key: str, reads: int, days: int) -> tuple[str | None, int | None]:
+        """받기 앞 끝 — 이 판이 보낼 요청 ``reads`` 번 · 받을 날 ``days`` 가 한 판의 끝(``MAX_READS`` · ``MAX_DAYS``)을 넘거나, 창(``WINDOW``)
         안에 이 서버로 보낸 요청에 더해 ``WINDOW_READS`` 를, 같은 ``key``(원장 이름 · call 이면 서비스)에서 받은 날에 더해 ``WINDOW_DAYS`` 를 넘으면
         (보내지 않을 까닭 — 사람에게 전할 다음 말, None) 이다. 아니면 그 수를 창 기록(``_requests``)에 먼저 남기고 (None, 그 줄)이다 — 판이
         끝나거나 멈추면 부르는 쪽이 그 줄을 실제 수로 고친다(``settle``). 보낼 것이 없으면 (None, None). 둘이 함께 불러도 한쪽만 끝을 지나게
         기록과 판정이 한 거래다. ``what`` 은 사람에게 댈 원장 · 요청의 이름이다."""
-        if reads > MAX_READS or days > most_days:
-            return BEYOND.format(what=what, reads=reads, days=days, most_reads=MAX_READS, most_days=most_days), None
+        if reads > MAX_READS or days > MAX_DAYS:
+            return BEYOND.format(what=what, reads=reads, days=f"{days} 날" if days < WHOLE else WHOLE_WORDS, most_reads=MAX_READS, most_days=MAX_DAYS), None
         if reads <= 0:
             return None, None
         self.db.execute("BEGIN IMMEDIATE")
@@ -258,9 +265,22 @@ def _minutes_until(recent: list, over: int, over_days: int, now: float) -> int:
 
 
 def span(params: dict) -> int:
-    """요청 조건 값 가운데 날 꼴(``SPAN_DAY``)인 것들이 덮는 날 수 — 처음 ~ 끝을 포함한다. 날이 없으면 하루다(그 요청이 지금 모습 하나를 낸다)."""
-    days = sorted(parse_day(v) for v in map(str, params.values()) if SPAN_DAY.fullmatch(v) and _is_day(v))
-    return (days[-1] - days[0]).days + 1 if days else 1
+    """요청 조건 값이 덮는 날 수 — 날(``SPAN_DAY``)은 처음 ~ 끝을 포함하고, 달(``SPAN_MONTH`` — 이름이 ``MONTH_NAME`` 인 조건만)은 첫 달의 1 일 ~ 끝
+    달의 말일이며, 둘 가운데 큰 쪽이다. 열린 끝(``SPAN_OPEN``)이 다른 날 · 열린 끝과 함께 들거나 시작일 ·
+    종료일(``RANGE_END``)이 비었으면 전체 기간(``WHOLE``)이다. 날도 달도 없으면 하루다(그 요청이
+    지금 모습 하나를 낸다). 아예 안 실은 날 조건은 못 센다 — 그 화면이 받는 조건을 여기서는 모른다."""
+    values = {str(v).strip() for v in params.values()}
+    days = {d for v in values if (m := SPAN_DAY.fullmatch(v)) and (d := _date(*m.groups()))}
+    months = {(int(m[1]), int(m[2])) for k, v in params.items() if MONTH_NAME.search(k) and (m := SPAN_MONTH.fullmatch(str(v).strip()))}
+    opened = {v for v in values if SPAN_OPEN.fullmatch(v)}
+    blank = any(RANGE_END.search(k) and not str(v).strip(" %") for k, v in params.items())
+    if blank or (opened and len(opened) + len(days) > 1):
+        return WHOLE
+    most = (max(days) - min(days)).days + 1 if days else 1
+    if months:
+        (y, m), (y2, m2) = min(months), max(months)
+        most = max(most, (date(y2 + m2 // 12, m2 % 12 + 1, 1) - date(y, m, 1)).days)
+    return most
 
 
 def view_sql(conn: sqlite3.Connection, name: str, selects: dict[str, str]) -> str:
@@ -291,6 +311,14 @@ def unseen(conn: sqlite3.Connection, sql: str | None = None) -> list[str]:
 def days(conn: sqlite3.Connection, ledger: str | None = None) -> list[dict]:
     """받아 둔 날 — {ledger, day, rows, fetched_at} 를 원장 · 날 차례로. 원장을 안 주면 전부(``ledger_core.records``)."""
     return ledger_core.records(conn, DAY, ledger)
+
+
+def _date(year: str, month: str, day: str) -> date | None:
+    """해 · 달 · 날 글자 → date — 없는 날이면 None."""
+    try:
+        return date(int(year), int(month), int(day))
+    except ValueError:
+        return None
 
 
 def _is_day(text: str) -> bool:

@@ -1,41 +1,30 @@
-"""GitHub Copilot CLI 훅 어댑터 — 셸 실수 문 · 게이트 건너뛰기 물음 · PowerShell UTF-8 BOM 보정 · 알림 셋을 Copilot 의 꼴로 건넨다.
+"""GitHub Copilot CLI 훅 어댑터 — 셸 실수 문 · 게이트 건너뛰기 물음 · PowerShell UTF-8 BOM 보정 · 알림 셋 · 홈 세션 시작 · 컨텍스트 알림을 Copilot 의 꼴로 건넨다.
 
     <cmd.exe> /d /c if exist <이 파일> if exist <해석기> <해석기> -X utf8 <이 파일> <갈래> || exit 0     (Copilot 이 띄우는 꼴)
-      갈래 pre-tool   < preToolUse 입력           (matcher 셸)
-      갈래 post-tool  < postToolUse 입력          (matcher 쓰기 도구 · 하위 에이전트)
+      갈래 session-start      < sessionStart 입력           (세션 시작 · timeout 600초)
+      갈래 prompt-transformed < userPromptTransformed 입력  (컨텍스트 알림)
+      갈래 pre-tool           < preToolUse 입력             (matcher 셸)
+      갈래 post-tool          < postToolUse 입력            (matcher 쓰기 도구 · 하위 에이전트)
     python -X utf8 copilot-hooks.py install --config ~/.copilot/settings.json
     python -X utf8 copilot-hooks.py remove  --config ~/.copilot/settings.json
 
 **왜 어댑터인가.** 몸통은 Claude 훅 꼴(`tool_name` · `tool_input`)을 받는다. Copilot 은 제 이벤트(`preToolUse` 따위)에
-`toolName` · `toolArgs` 를 주고, 도구 이름 · 열쇠도 다르다 — 셸은 `powershell`(`command`), 고치기는
-`apply_patch` 의 패치 글 하나(또는 `create` · `edit` · `str_replace_editor` 의 `path`). 판정은 몸통의 것을 불러 쓰고 여기서는
-꼴만 바꾼다. 입력 · 출력 꼴은 Copilot 문서 「Hooks configuration」의 것이다
-(<https://docs.github.com/en/copilot/reference/hooks-configuration>).
-
-**싣는 것** — 셸 실수 문(Copilot 의 셸은 PowerShell 이라 그 문법으로 가른다) · 게이트 건너뛰기 물음 · BOM 보정 · 알림 셋:
-  · 검사 남기기 — 쓰기 도구가 쓴 경로가 검사 파일 꼴이면
-  · 봉투 꼬리 — 하위 에이전트 도구 `task` 의 프롬프트(`prompt`)가 봉투 종류 파일을 안 가리키면. 종류 파일은 Copilot 의 스킬 홈
-    (`COPILOT_HOME` · `~/.copilot` 의 `skills/`)에서 찾는다. `task` 에는 `model` · `isolation` 인자가 없다(하위 에이전트의 모델은
-    에이전트 정의와 `/subagents` 가 정하고, 워크트리는 세션 단위다)
-  · 리뷰 지적 — `task` 의 `agent_type` 이 내장 리뷰 에이전트(`code-review`)면. 그 띄우기에는 봉투 꼬리를 안 붙인다 — 일을 맡긴
-    봉투가 아니라 리뷰를 받은 자리다
-  `task` 의 인자 꼴(`agent_type` · `prompt` · `name` · `description` · `mode`)은 Copilot 세션 기록에 남은 실제 호출에서 떴다.
-  인자가 그 꼴이 아니면(표가 아님 · 두 칸이 글이 아님) 아무 알림도 안 낸다.
-그림 문 · 컨텍스트 알림 · 멈춤 메모는 Copilot 에 그 사고나 그 입력(`transcript_path`)이 없다.
+`toolName` · `toolArgs` 를 주고, 도구 이름 · 열쇠도 다르다. 판정은 몸통의 것을 불러 쓰고 여기서는 꼴만 바꾼다. 입력 · 출력 꼴은
+Copilot 문서 「Hooks reference」의 것이고(<https://docs.github.com/en/copilot/reference/hooks-reference>), `task` 의 인자 꼴은 Copilot
+세션 기록에 남은 실제 호출에서 떴다. 무엇을 언제 싣나는 갈래마다의 손(「훅 넷」)과 그것이 부르는 판정의 머리가 든다. 그림 문 ·
+이어 묻기 값 · 멈춤 메모는 안 싣는다 — Copilot 에 확장자 필터나 그 사고가 없다.
 
 **모델에게 닿는 자리.** preToolUse 는 막는 출력(`permissionDecision` · `permissionDecisionReason`)의 까닭만 모델에 닿고 결정 없는
-덧말은 버려진다. postToolUse 는 맨 위 `additionalContext` 가 도구 결과 뒤에 붙어 닿는다 — 알림 셋은 다 이 길이다. postToolUse 는
-도구가 잘 끝난 뒤에만 돈다.
+덧말은 버려진다. postToolUse · sessionStart 는 맨 위 `additionalContext` 로, userPromptTransformed 는 `modifiedTransformedPrompt` 로
+닿는다. postToolUse 는 도구가 잘 끝난 뒤에만 돈다.
 
 **`ask` 는 그대로 넘긴다.** 셸 실수 문과 게이트 물음은 사람에게 묻는 훅이라, 대화형 Copilot 에서는 사람에게 묻는다. Copilot 의
 autopilot 모드(설치기가 심는다)와 `-p` 에서는 Copilot 이 `ask` 를 막기로 바꾸고 까닭은 그대로 모델에 닿는다. 묻기와 막기가
 함께 서면 막기다(Copilot 도 하나라도 막으면 막는다) — 까닭은 다 잇는다.
 
-**게이트 물음은 세션 저장소의 껍데기를 부른다.** 그 저장소의 등록은 Copilot 에서 아무것도 안 하게 서 있다(껍데기 머리말).
-세션 자리(`cwd`)에서 저장소 뿌리(`.git` 이 선 자리)까지 거슬러 올라 그 껍데기를 찾고, Git 의 bash 로 Claude 꼴 입력을 먹인다.
+**게이트 물음 · 세션 시작은 세션 저장소의 껍데기를 부른다.** 게이트 물음의 저장소 등록은 Copilot 에서 아무것도 안 하게 서 있다
+(껍데기 머리말).
 ⚠ **Copilot 이 신뢰한 폴더에서만 부른다** — 남이 만든 저장소의 껍데기를 우리 홈 훅이 돌리면 Copilot 의 폴더 신뢰를 건너뛴다.
-  신뢰는 Copilot 홈 설정의 `trustedFolders`(그 자리이거나 그 위) · `COPILOT_ALLOW_ALL=true` 로 가른다.
-⚠ 껍데기의 두 글롭이 다 `git` 을 요구해, 먹일 입력에 `git` 이 없으면 bash 를 안 띄운다 — 띄우는 값이 셸 호출마다 붙는다.
 
 **재다 져도 막지 않는다** — Copilot 은 preToolUse 훅이 0 이 아닌 값으로 끝나거나 못 뜨면 그 도구 호출을 막는다. 깨진 훅
 하나가 Copilot 의 모든 셸 호출을 막는 것이 이 어댑터가 막아야 할 사고다. 그래서 세 겹이다:
@@ -58,6 +47,7 @@ autopilot 모드(설치기가 심는다)와 `-p` 에서는 Copilot 이 `ask` 를
 출력 계약(`install` · `remove`) — 한 줄에 하나:
   CHANGED=0|1 · BACKUP=<경로>(고쳐 쓴 판에만) · ERROR=<까닭>(아무것도 안 썼다 · 종료 1)
 """
+import functools
 import importlib.util
 import json
 import os
@@ -87,29 +77,49 @@ POST_TOOLS = (PATCH_TOOL,) + PATH_WRITE_TOOLS + (EDITOR_TOOL, TASK_TOOL)
 SHELL_SLIP_BODY = 'shell-slip.py'
 BOM_BODY = 'codex-safety-hooks.py'
 NOTES_BODY = 'note-hooks.py'         # 알림 셋 · Git bash 찾기
+CONTEXT_ALERT_BODY = 'context-alert.py'   # 컨텍스트 알림 몸통(`step` · `tail_lines`)
 AGY_ADAPTER = 'agy-hooks.py'         # `short_path` 의 진본
 MERGER_FILE = 'codex-hook-install.py'   # 원본을 떠 두고 고쳐 쓰며 `BACKUP=` 줄을 내는 손(`write_reporting`)의 진본 — 곁에 같이 실린다
 SHELL_DIALECT_TOOL = 'PowerShell'    # 셸 실수 문의 도구 이름 — 그 문법으로 가른다
 
 GATE_SCRIPT = ('.claude', 'hooks', 'gate-bypass-ask.sh')
-GATE_NEEDLE = 'git'                  # 껍데기의 두 글롭이 다 요구하는 글자(머리말 ⚠)
+GATE_NEEDLE = 'git'                  # 껍데기의 두 글롭이 다 요구하는 글자 — 없으면 bash 를 안 띄운다(띄우는 값이 셸 호출마다 붙는다)
+SESSION_START_SCRIPT = ('.claude', 'hooks', 'session-start.sh')
+REPO_SETTINGS = ('.claude', 'settings.json')
+CONFIG_REPO_FILE = 'deploy.ps1'
+CONFIG_REPO_DIR = 'memory'
 TRUST_KEY = 'trustedFolders'
 TRUST_FILES = ('config.json', 'settings.json')
 ALLOW_ALL_ENV = 'COPILOT_ALLOW_ALL'
 
+SESSION_STATE_DIR = 'session-state'
+EVENTS_FILE = 'events.jsonl'
+SESSION_ID_RE = re.compile(r'^[A-Za-z0-9_-]+$')
+USAGE_EVENT = 'session.usage_record'
+COMPACT_START_EVENT = 'session.compaction_start'
+COMPACT_DONE_EVENT = 'session.compaction_complete'
+MODEL_CHANGE_EVENT = 'session.model_change'
+SESSION_START_EVENT = 'session.start'
+LONG_CONTEXT_TIER = 'long_context'
+USAGE_TOKEN_TYPES = ('input', 'cache_read', 'cache_write')
+
 DECISION_RANK = {'ask': 1, 'deny': 2}   # 함께 서면 큰 쪽 — 하나라도 막으면 막는다
 HOOK_TIMEOUT = 10                    # 초 — Copilot 은 넘기면 지나간다
+SESSION_START_TIMEOUT = 600          # 초 — 세션 시작 훅(당김 · 동기화 · 신뢰 심기)은 Claude 와 같은 한도
 HOOKS_KEY = 'hooks'
-EVENTS = {'preToolUse': ('pre-tool', PRE_TOOLS),
-          'postToolUse': ('post-tool', POST_TOOLS)}   # 이벤트 → (갈래, matcher 도구)
+EVENTS = {'sessionStart': ('session-start', None, SESSION_START_TIMEOUT),
+          'userPromptTransformed': ('prompt-transformed', None, HOOK_TIMEOUT),
+          'preToolUse': ('pre-tool', PRE_TOOLS, HOOK_TIMEOUT),
+          'postToolUse': ('post-tool', POST_TOOLS, HOOK_TIMEOUT)}   # 이벤트 → (갈래, matcher 도구 또는 None, 시한)
 CMD_UNSAFE = set(' \t&|<>^%"()')     # 따옴표 없이 cmd.exe 를 건너는 낱말에 못 드는 글자
 BACKUP_SUFFIX = '.before-paisetup-'
 DEFAULT_INDENT = 2
 
 
 # ── 꼴 바꾸기 ────────────────────────────────────────────────────────────────────
+@functools.lru_cache(maxsize=None)
 def load(name, filename):
-    """곁의 몸통을 모듈로 부른다 — 이름에 `-` 가 들어 import 문으로는 못 부른다."""
+    """곁의 몸통을 모듈로 한 번 부른다 — 이름에 `-` 가 들어 import 문으로는 못 부른다."""
     sys.dont_write_bytecode = True   # 씨앗 자리는 거울로 깔린다 — 캐시를 흘리지 않는다
     spec = importlib.util.spec_from_file_location(name, HERE / filename)
     mod = importlib.util.module_from_spec(spec)
@@ -117,39 +127,49 @@ def load(name, filename):
     return mod
 
 
+def json_table(text):
+    """JSON 글 → 표. 글이 JSON 이 아니거나 맨 위가 표가 아니면 None."""
+    try:
+        o = json.loads(text)
+    except ValueError:
+        return None
+    return o if isinstance(o, dict) else None
+
+
 def tool_call(data):
     """(도구 이름, 인자) — 인자는 표이거나(셸 · 읽기) 글이다(`apply_patch` 의 패치 글). Copilot 문서는 인자를 JSON 글로도
     적어, 표로 풀리는 글은 표로 받는다 — 패치 글은 JSON 이 아니라 글 그대로 남는다."""
     args = data.get('toolArgs')
-    if isinstance(args, str):
-        try:
-            decoded = json.loads(args)
-        except ValueError:
-            decoded = None
-        if isinstance(decoded, dict):
-            args = decoded
-    return str(data.get('toolName') or ''), args
+    table = json_table(args) if isinstance(args, str) else None
+    return str(data.get('toolName') or ''), args if table is None else table
+
+
+def strip_win_prefix(path):
+    """윈도 확장 경로 접두어(`\\\\?\\`)를 벗긴다 — Copilot 데스크탑이 그 꼴로 `cwd` 를 줘 `trustedFolders` 비교가 어긋난다."""
+    if path.startswith('\\\\?\\UNC\\'):
+        return '\\\\' + path[8:]
+    if path.startswith('\\\\?\\'):
+        return path[4:]
+    return path
 
 
 def session_cwd(data):
-    return str(data.get('cwd') or '') or os.getcwd()
+    raw = str(data.get('cwd') or '')
+    return strip_win_prefix(raw) if raw else os.getcwd()
 
 
 def decision_of(text):
     """게이트 껍데기의 출력(Claude 꼴 `hookSpecificOutput`) → (결정, 까닭). 묻기 · 막기가 아니면 (None, '')."""
-    try:
-        o = json.loads(text) if text.strip() else {}
-    except ValueError:
-        return None, ''
-    if not isinstance(o, dict):
-        return None, ''
-    inner = o.get('hookSpecificOutput')
-    if not isinstance(inner, dict):
-        return None, ''
-    decision = inner.get('permissionDecision')
+    inner = (json_table(text) or {}).get('hookSpecificOutput')
+    decision = inner.get('permissionDecision') if isinstance(inner, dict) else None
     if decision not in DECISION_RANK:
         return None, ''
     return decision, str(inner.get('permissionDecisionReason') or '')
+
+
+def added_context(text):
+    """postToolUse · sessionStart 의 답 — 모델에 닿을 덧말. 글이 없으면 아무것도 안 낸다."""
+    return json.dumps({'additionalContext': text}, ensure_ascii=False) if text else ''
 
 
 def guarded(label, fn, *args, failed=(None, '')):
@@ -168,17 +188,22 @@ def shell_slip(command):
     return slip.judge(command, SHELL_DIALECT_TOOL, lane=slip.is_lane({}, os.environ))
 
 
-def project_gate(cwd):
-    """(저장소 뿌리, 껍데기) — 세션 자리에서 `.git` 이 선 자리까지 거슬러 올라 처음 만난 껍데기. 없으면 None.
+def find_repo_script(cwd, rel_parts):
+    """(저장소 뿌리, 스크립트) — 세션 자리에서 `.git` 이 선 자리까지 거슬러 올라 처음 만난 스크립트. 없으면 None.
     ⚠ 자리를 링크 끝으로 풀지 않는다 — 신뢰 목록은 사람이 쓴 꼴(매핑 드라이브 · subst)이라, 풀면 같은 폴더가 안 맞는다."""
     here = pathlib.Path(os.path.abspath(cwd))
     for d in (here,) + tuple(here.parents):
-        script = d.joinpath(*GATE_SCRIPT)
+        script = d.joinpath(*rel_parts)
         if script.is_file():
             return d, script
         if (d / '.git').exists():
             return None
     return None
+
+
+def run_repo_script(root, script, payload):
+    """저장소의 껍데기를 그 뿌리에서 돌린 stdout — bash 가 없으면 None."""
+    return load('note_hooks', NOTES_BODY).run_shell_hook(script, payload, {'CLAUDE_PROJECT_DIR': str(root)}, str(root))
 
 
 def copilot_home():
@@ -191,11 +216,18 @@ def read_jsonc(path):
         text = path.read_text(encoding='utf-8-sig')
     except OSError:
         return {}
-    try:
-        o = json.loads('\n'.join(ln for ln in text.splitlines() if not ln.lstrip().startswith('//')))
-    except ValueError:
-        return {}
-    return o if isinstance(o, dict) else {}
+    return json_table('\n'.join(ln for ln in text.splitlines() if not ln.lstrip().startswith('//'))) or {}
+
+
+def trusted_folders():
+    """Copilot 설정의 `trustedFolders` 경로 목록(원래 차례)."""
+    out = []
+    for name in TRUST_FILES:
+        folders = read_jsonc(copilot_home() / name).get(TRUST_KEY)
+        for f in folders if isinstance(folders, list) else ():
+            if isinstance(f, str) and f.strip():
+                out.append(os.path.abspath(os.path.expanduser(f)).rstrip('\\/'))
+    return out
 
 
 def trusted(root):
@@ -203,15 +235,91 @@ def trusted(root):
     if os.environ.get(ALLOW_ALL_ENV) == 'true':
         return True
     target = os.path.normcase(os.path.abspath(str(root))).rstrip('\\/')
-    for name in TRUST_FILES:
-        folders = read_jsonc(copilot_home() / name).get(TRUST_KEY)
-        for f in folders if isinstance(folders, list) else ():
-            if not isinstance(f, str) or not f.strip():
-                continue
-            base = os.path.normcase(os.path.abspath(os.path.expanduser(f))).rstrip('\\/')
-            if target == base or target.startswith(base + os.sep):
-                return True
+    for folder in trusted_folders():
+        base = os.path.normcase(folder)
+        if target == base or target.startswith(base + os.sep):
+            return True
     return False
+
+
+def repo_registers_session_start(root):
+    """저장소 `.claude/settings.json` 이 이미 `session-start.sh` 를 걸고 있나 — Copilot 이 저장소 훅으로 직접 돌리므로 겹치지 않게."""
+    try:
+        text = root.joinpath(*REPO_SETTINGS).read_text(encoding='utf-8-sig')
+    except OSError:
+        return False
+    return SESSION_START_SCRIPT[-1] in text
+
+
+def config_repo_hook():
+    """신뢰된 설정 저장소(`deploy.ps1` + `memory/` + `.claude/hooks/session-start.sh`) — 없으면 None."""
+    candidates = [pathlib.Path(f) for f in trusted_folders()]
+    own_root = HERE.parent.parent
+    if trusted(own_root):
+        candidates.append(own_root)
+    for d in candidates:
+        script = d.joinpath(*SESSION_START_SCRIPT)
+        if (d / CONFIG_REPO_FILE).is_file() and (d / CONFIG_REPO_DIR).is_dir() and script.is_file():
+            return d, script
+    return None
+
+
+def own_events(ca, events_path):
+    """본 대화의 세션 기록 (종류, 내용) — 끝에서부터. 하위 에이전트의 기록(`agentId`)은 창도 사용량도 본 대화의 것이 아니라 뺀다."""
+    for raw in ca.tail_lines(events_path):
+        obj = json_table(raw) if b'session.' in raw else None
+        if obj and not obj.get('agentId') and isinstance(obj.get('data'), dict):
+            yield obj.get('type'), obj['data']
+
+
+def used_tokens(etype, d):
+    """그 기록이 대는 본 대화의 크기 — 사용량 기록의 입력 토큰 합이거나 압축 뒤 잔량. 안 대는 기록이면 None."""
+    if etype == COMPACT_DONE_EVENT:
+        done = d.get('outcome') == 'applied' or d.get('success') is True
+        return d['postCompactionTokens'] if done and isinstance(d.get('postCompactionTokens'), int) else None
+    if etype != USAGE_EVENT:
+        return None
+    details = ((d.get('usage') or {}).get('copilotUsage') or {}).get('tokenDetails')
+    return sum(x['tokenCount'] for x in (details if isinstance(details, list) else ())
+               if isinstance(x, dict) and x.get('tokenType') in USAGE_TOKEN_TYPES and isinstance(x.get('tokenCount'), int)) or None
+
+
+def window_size(ca, etype, d):
+    """그 기록이 대는 창 크기 — 압축 시작의 `tokenLimit` 이거나 세션 · 모델의 `contextTier`. 안 대는 기록이면 None."""
+    if etype == COMPACT_START_EVENT:
+        limit = d.get('tokenLimit')
+        return limit if isinstance(limit, int) and limit > 0 else None
+    if etype in (MODEL_CHANGE_EVENT, SESSION_START_EVENT) and isinstance(d.get('contextTier'), str):
+        return ca.WINDOW_1M if d['contextTier'] == LONG_CONTEXT_TIER else ca.WINDOW_200K
+    return None
+
+
+def copilot_usage(ca, events_path):
+    """`events.jsonl` 에서 본 대화의 (현재 사용 토큰, 창 크기) — 저마다 그것을 대는 마지막 기록에서. 사용량 기록이 없으면 None."""
+    used = win = None
+    for etype, d in own_events(ca, events_path):
+        used = used_tokens(etype, d) if used is None else used
+        win = window_size(ca, etype, d) if win is None else win
+        if used is not None and win is not None:
+            break
+    if used is None:
+        return None
+    win = win or ca.WINDOW_200K
+    return used, ca.WINDOW_1M if used > win else win
+
+
+def context_alert_note(data):
+    """Copilot 세션의 컨텍스트 알림 문구 — 몸통의 문턱을 안 넘었거나 세션 기록이 없으면 ''. 기본 창(200k)은 몸통의 작은 창 하한
+    아래라 조용하고, `long_context`(1M)에서 문턱을 처음 넘을 때 한 번 선다."""
+    sid = str(data.get('sessionId') or '')
+    if not SESSION_ID_RE.match(sid):
+        return ''
+    events = copilot_home() / SESSION_STATE_DIR / sid / EVENTS_FILE
+    if not events.is_file():
+        return ''
+    ca = load('context_alert', CONTEXT_ALERT_BODY)
+    got = copilot_usage(ca, str(events))
+    return (ca.step(sid, *got) or '') if got is not None else ''
 
 
 def gate_bypass(command, cwd):
@@ -221,12 +329,10 @@ def gate_bypass(command, cwd):
                           'tool_input': {'command': command}}, ensure_ascii=False)
     if GATE_NEEDLE not in payload:
         return None, ''
-    found = project_gate(cwd)
+    found = find_repo_script(cwd, GATE_SCRIPT)
     if not found or not trusted(found[0]):
         return None, ''
-    root, script = found
-    stdout = load('note_hooks', NOTES_BODY).run_shell_hook(script, payload, {'CLAUDE_PROJECT_DIR': str(root)}, str(root))
-    return (None, '') if stdout is None else decision_of(stdout)
+    return decision_of(run_repo_script(*found, payload) or '')
 
 
 def written_paths(name, args):
@@ -246,7 +352,8 @@ def add_boms(paths, cwd):
 
 
 def task_note(args):
-    """`task` 띄우기에 붙일 알림 — 리뷰 에이전트면 리뷰 지적, 아니면 봉투 꼬리. 인자가 아는 꼴이 아니면 ''."""
+    """`task` 띄우기에 붙일 알림 — 리뷰 에이전트면 리뷰 지적(일을 맡긴 봉투가 아니라 리뷰를 받은 자리다), 아니면 봉투 꼬리(종류
+    파일은 Copilot 의 스킬 홈에서 찾는다). 인자가 아는 꼴이 아니면 ''."""
     if not isinstance(args, dict):
         return ''
     agent, prompt = args.get(TASK_AGENT_KEY), args.get(TASK_PROMPT_KEY)
@@ -256,21 +363,41 @@ def task_note(args):
     return notes.review_fix() if agent == REVIEW_AGENT else notes.envelope_tail(prompt, copilot_home())
 
 
-# ── 훅 셋 ────────────────────────────────────────────────────────────────────────
+# ── 훅 넷 ────────────────────────────────────────────────────────────────────────
+def session_start_script(cwd):
+    """(뿌리, 세션 시작 껍데기) — 세션 저장소의 것, 그 파일이 없는 자리면 설정 저장소의 것. 저장소 설정이 이미 걸었거나 신뢰 안
+    한 저장소면 None."""
+    found = find_repo_script(cwd, SESSION_START_SCRIPT)
+    if not found:
+        return config_repo_hook()
+    return None if repo_registers_session_start(found[0]) or not trusted(found[0]) else found
+
+
+def session_start(data):
+    """sessionStart — 세션 시작 껍데기를 돌리고, 출력이 있으면 `additionalContext` 로 건넨다."""
+    found = session_start_script(session_cwd(data))
+    return added_context((run_repo_script(*found, json.dumps(data, ensure_ascii=False)) or '').strip()) if found else ''
+
+
+def prompt_transformed(data):
+    """userPromptTransformed — 컨텍스트 알림이 서면 `modifiedTransformedPrompt` 뒤에 덧붙인다(화면 타임라인은 그대로)."""
+    transformed = data.get('transformedPrompt')
+    if not isinstance(transformed, str) or not transformed:
+        return ''
+    note = guarded('context-alert', context_alert_note, data, failed='')
+    if not note:
+        return ''
+    return json.dumps({'modifiedTransformedPrompt': transformed + '\n\n' + note}, ensure_ascii=False)
+
+
 def pre_tool(data):
     """preToolUse — 셸은 둘(셸 실수 문 · 게이트 물음). 묻기 · 막기가 있으면 한 덩이."""
     name, args = tool_call(data)
-    if not isinstance(args, dict):
+    command = args.get(COMMAND_KEY) if name == SHELL_TOOL and isinstance(args, dict) else None
+    if not isinstance(command, str) or not command:
         return ''
-    cwd = session_cwd(data)
-    verdicts = []
-    if name == SHELL_TOOL:
-        command = args.get(COMMAND_KEY)
-        if not isinstance(command, str) or not command:
-            return ''
-        verdicts.append(guarded('shell-slip', shell_slip, command))
-        verdicts.append(guarded('gate-bypass-ask', gate_bypass, command, cwd))
-    said = [(d, r) for d, r in verdicts if d in DECISION_RANK]
+    said = [(d, r) for d, r in (guarded('shell-slip', shell_slip, command),
+                                guarded('gate-bypass-ask', gate_bypass, command, session_cwd(data))) if d in DECISION_RANK]
     if not said:
         return ''
     decision = max((d for d, _ in said), key=DECISION_RANK.get)
@@ -283,17 +410,17 @@ def post_tool(data):
     맨 위 `additionalContext` 한 덩이."""
     name, args = tool_call(data)
     if name == TASK_TOOL:
-        text = guarded('task-note', task_note, args, failed='')
-    else:
-        cwd = session_cwd(data)
-        paths = guarded('written-paths', written_paths, name, args, failed=[])
-        guarded('utf8-bom', add_boms, paths, cwd, failed=None)
-        text = (guarded('keep-check-note', lambda: load('note_hooks', NOTES_BODY).keep_check(paths, cwd), failed='')
-                if paths else '')
-    return json.dumps({'additionalContext': text}, ensure_ascii=False) if text else ''
+        return added_context(guarded('task-note', task_note, args, failed=''))
+    cwd = session_cwd(data)
+    paths = guarded('written-paths', written_paths, name, args, failed=[])
+    if not paths:
+        return ''
+    guarded('utf8-bom', add_boms, paths, cwd, failed=None)
+    return added_context(guarded('keep-check-note', lambda: load('note_hooks', NOTES_BODY).keep_check(paths, cwd), failed=''))
 
 
-HOOKS = {'pre-tool': pre_tool, 'post-tool': post_tool}   # 갈래 → 손
+HOOKS = {'session-start': session_start, 'prompt-transformed': prompt_transformed,
+         'pre-tool': pre_tool, 'post-tool': post_tool}   # 갈래 → 손
 
 
 # ── 배선 ─────────────────────────────────────────────────────────────────────────
@@ -318,21 +445,25 @@ def launcher():
     cmd = pathlib.Path(os.environ.get('SystemRoot') or r'C:\Windows') / 'System32' / 'cmd.exe'
     if not cmd.is_file():
         return '%s 가 없다' % cmd
-    py, script = cmd_word(sys.executable), cmd_word(pathlib.Path(__file__).resolve())
-    for word, src in ((py, sys.executable), (script, pathlib.Path(__file__).resolve())):
+    sources = (sys.executable, pathlib.Path(__file__).resolve())
+    words = [cmd_word(src) for src in sources]
+    for word, src in zip(words, sources):
         if word is None:
             return '%s 에 cmd.exe 가 가르는 글자가 있고 짧은 이름도 없다 — 따옴표 없이 부를 꼴을 못 지어 안 심는다' % src
-    return str(cmd), py, script
+    return str(cmd), *words
 
 
 def wanted(cmd, py, script):
     """이벤트 → 우리 항목. 해석기 · 이 파일이 있을 때만 띄우고, 0 이 아닌 끝은 0 으로 바꾼다(머리말 「재다 져도 막지 않는다」)."""
     out = {}
-    for event, (mode, tools) in EVENTS.items():
-        out[event] = {'type': 'command', 'exec': cmd,
-                      'args': ['/d', '/c', 'if', 'exist', script, 'if', 'exist', py, py, '-X', 'utf8', script, mode,
-                               '||', 'exit', '0'],
-                      'timeoutSec': HOOK_TIMEOUT, 'matcher': '|'.join(tools)}
+    for event, (mode, tools, timeout) in EVENTS.items():
+        entry = {'type': 'command', 'exec': cmd,
+                 'args': ['/d', '/c', 'if', 'exist', script, 'if', 'exist', py, py, '-X', 'utf8', script, mode,
+                          '||', 'exit', '0'],
+                 'timeoutSec': timeout}
+        if tools:
+            entry['matcher'] = '|'.join(tools)
+        out[event] = entry
     return out
 
 
@@ -364,9 +495,7 @@ def merge(table, entries):
         if event in entries:
             items = items or []
             at = next((i for i, x in enumerate(items) if is_ours(x)), len(items))
-            kept = [x for x in items if not is_ours(x)]
-            kept.insert(sum(1 for x in items[:at] if not is_ours(x)), entries[event])
-            hooks[event] = kept
+            hooks[event] = items[:at] + [entries[event]] + [x for x in items[at:] if not is_ours(x)]
         elif event in others:
             hooks[event] = others[event]
     for event, entry in entries.items():
@@ -424,13 +553,17 @@ def dump(table, fmt):
     return ('\ufeff' if bom else '') + text.replace('\n', newline)
 
 
-def save(config, table, fmt, changed):
-    """바뀌었으면 쓴다 — 출력 계약의 CHANGED · BACKUP 줄을 낸다."""
-    if not changed:
-        print('CHANGED=0')
-        return 0
-    load('codex_hook_install', MERGER_FILE).write_reporting(config, dump(table, fmt), BACKUP_SUFFIX)
-    print('CHANGED=1')
+def rewire(config, change):
+    """`change(표)` 가 낸 (새 표, 바뀌었나)로 설정을 고쳐 쓰고 출력 계약의 줄을 낸다 — 못 읽는 파일 · 바뀐 것이 없는 판은 안 쓴다."""
+    config = pathlib.Path(config).expanduser()
+    current, fmt, why = read_config(config)
+    if current is None:
+        print('ERROR=' + why)
+        return 1
+    table, changed = change(current)
+    if changed:
+        load('codex_hook_install', MERGER_FILE).write_reporting(config, dump(table, fmt), BACKUP_SUFFIX)
+    print('CHANGED=%d' % changed)
     return 0
 
 
@@ -439,24 +572,12 @@ def install(config):
     if isinstance(made, str):
         print('ERROR=' + made)
         return 1
-    config = pathlib.Path(config).expanduser()
-    current, fmt, why = read_config(config)
-    if current is None:
-        print('ERROR=' + why)
-        return 1
-    merged, changed = merge(current, wanted(*made))
-    return save(config, merged, fmt, changed)
+    return rewire(config, lambda table: merge(table, wanted(*made)))
 
 
 def remove(config):
-    """우리 항목만 걷는다 — 파일이 없거나 우리 항목이 없으면 안 쓴다. 출력 계약은 install 과 같다."""
-    config = pathlib.Path(config).expanduser()
-    current, fmt, why = read_config(config)
-    if current is None:
-        print('ERROR=' + why)
-        return 1
-    left, changed = without_ours(current)
-    return save(config, left, fmt, changed)
+    """우리 항목만 걷는다 — 파일이 없거나 우리 항목이 없으면 안 쓴다."""
+    return rewire(config, without_ours)
 
 
 def hook_output(mode):

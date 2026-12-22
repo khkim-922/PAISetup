@@ -407,8 +407,8 @@ Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 �
 - Codex 는 ChatGPT 앱 안에 들어 있어 시작 메뉴에 「ChatGPT」로 뜬다. Antigravity 는 VS Code 를 대신하는 별개 편집기다
 - 로그인은 사람이 한다. Copilot 은 회사 계정으로 직접 인증하고, 사외 개인 PC 에서는 회사 계정이 막혀(등록 안 된 기기) 개인 계정으로
   쓴다
-- Codex · Antigravity 데스크탑에는 설정 저장소들을 프로젝트로 미리 더해 둔다. 앱이 떠 있었으면 다음 설치가 더하고, 사람이 목록에서
-  뺀 것은 다시 안 넣는다. Copilot 데스크탑의 프로젝트는 안 더한다
+- Codex · Antigravity · Copilot 데스크탑에는 설정 저장소들을 프로젝트로 미리 더해 둔다. 앱이 떠 있었으면 다음 설치가 더하고, 사람이
+  목록에서 뺀 것은 다시 안 넣는다. Copilot 은 저장소 신뢰와 계정까지 함께 심고, 앱을 한 번도 안 연 PC 면 첫 실행 뒤의 다음 설치가 더한다
 
 ## 개발 도구
 
@@ -629,11 +629,13 @@ Codex 를 고르면 자리와 관계없이 우리 훅이 `~/.codex/config.toml` 
 
 | 자리 | 무엇 |
 |---|---|
-| `~/.copilot/settings.json` 의 `hooks` | `preToolUse` · `postToolUse` 에 우리 항목 하나씩 — 견본 폴더의 `copilot-hooks.py` 를 부른다 |
+| `~/.copilot/settings.json` 의 `hooks` | `sessionStart` · `userPromptTransformed` · `preToolUse` · `postToolUse` 에 우리 항목 하나씩 — 견본 폴더의 `copilot-hooks.py` 를 부른다 |
 | 사용자 환경변수 `SKILL_CHAR_BUDGET` | `60000` — Copilot 이 세션에 싣는 스킬 설명 목록의 글자 한도다. 기본 한도로는 우리 스킬 설명이 다 안 실려, 잘린 스킬은 이름만 실리고 언제 여는지를 적은 글이 모델에 안 간다 |
 
 | Copilot 훅 | 하는 일 |
 |---|---|
+| 홈 세션 시작 | 세션을 연 폴더에 자체 `.claude/settings.json` 등록이 없으면 신뢰한 저장소(그 파일이 없는 저장소나 저장소 밖이면 신뢰 목록의 설정 저장소)의 `session-start.sh` 를 돌리고 출력을 `additionalContext` 로 건넨다 |
+| 컨텍스트 알림 | Copilot 세션 기록의 사용량 · 압축 뒤 잔량 · 창 크기를 읽어 `long_context`(1M) 창이 350k 토큰을 처음 넘을 때 `modifiedTransformedPrompt` 뒤에 알림을 한 번 덧붙인다(기본 200k 창은 조용 · 화면 타임라인은 그대로) |
 | 셸 실수 문 | 이름 · 창 제목으로 프로그램을 끄는 명령은 묻고, 상태를 바꾸는 스크립트의 출력을 앞만 읽고 끊는 명령은 막는다 — Copilot 의 셸(PowerShell) 문법으로 가른다 |
 | 게이트 건너뛰기 물음 | 세션을 연 저장소의 커밋 게이트를 건너뛰는 git 명령을 묻는다 — Copilot 이 신뢰한 폴더에서만 그 저장소의 훅을 부른다 |
 | PowerShell UTF-8 BOM 보정 | 고친 PowerShell 파일에 BOM 을 단다 |
