@@ -3,7 +3,7 @@
 부르는 꼴::
 
     src = ScreenSource()                               # 로그인 없이 선다
-    table = src.fetch(spec, "20261201", "20261209")    # {"columns", "types", "rows", "stray"} — rows 의 줄마다 _day 가 든다
+    table = src.fetch(spec, "20261201", "20261209", turn)   # {"columns", "types", "rows", "stray"} — rows 의 줄마다 _day 가 든다
     src.call("q110205120-service&init=1", {})          # 화면 서비스 하나 — parse_answer 꼴(콤보 코드 · 처음 보는 화면)
     src.screen("q110205120")                           # 화면 파일의 글 — 호출은 xplatform.calls_of 가 읽는다
 
@@ -19,6 +19,8 @@ import http.cookiejar
 import re
 import urllib.request
 
+import day_ledger
+import request_limit
 import xplatform
 from day_ledger import NUMERIC, BadLedger, day_as, day_of, seat  # day_ledger 가 형제 스킬 ep-login 의 자리를 sys.path 에 넣는다
 import ep_session
@@ -27,6 +29,7 @@ QM = "http://qm.poscochemtech.com"
 SERVICE_URL = QM + "/xplatform.do?ServiceName="
 APP_PATH = "/IspApp/"                               # 앱 정의 · 화면 파일의 자리 — 로그인 없이 받는다
 TIMEOUT = 180                                       # 제품 검사실적은 9 일에 10 초 남짓 — 석 달이면 분 단위로 간다
+LEDGER_FILE, LEDGER_ENV = "qm.sqlite", "QM_LEDGER"   # 원장 파일 · 그 자리를 바꾸는 환경값(검사가 임시 자리를 세운다)
 MODULE = "MEQM"                                     # 앱 이름 — 메뉴 · 권한 조회가 받는다
 
 
@@ -37,6 +40,11 @@ REFUSALS = ep_session.Refusals(http="품질관리가 HTTP {code} 로 답했다({
 SCREEN_REFUSALS = ep_session.Refusals(http="화면 파일이 없다({screen} · HTTP {code}) — 화면 번호는 메뉴의 MN_ID 다", unreachable=REFUSALS.unreachable)
 
 
+def ledger_path():
+    """품질관리 원장 파일의 자리 — ``day_ledger.ledger_path`` 에 이 손의 파일 이름 · 환경값을 준다."""
+    return day_ledger.ledger_path(LEDGER_FILE, LEDGER_ENV)
+
+
 class QmError(Exception):
     """품질관리가 거절했거나 못 닿았다 — 까닭이 메시지다."""
 
@@ -44,23 +52,23 @@ class QmError(Exception):
 class ScreenSource:
     """화면 서비스로 받는 쪽 — 세션이 없다(서버가 쿠키를 안 본다)."""
 
-    def post(self, service: str, params: dict, tables: dict | None = None) -> dict:
-        """요청 하나 → ``xplatform.parse_answer`` 꼴(``answer``). 못 닿았거나 HTTP 오류면 ``QmError``."""
-        return xplatform.parse_answer(answer(SERVICE_URL + service, xplatform.request_xml(params, tables).encode("utf-8"), REFUSALS, where=service))
-
     def screen(self, screen: str) -> str:
         """화면 파일(``.xfdl``)의 글 — 화면 번호(``q110205120``)를 앱 폴더에서 받는다(``answer``). 없으면 ``QmError``."""
         url = f"{QM}{APP_PATH}{MODULE}/{screen}.xfdl"
         return xplatform.decoded(answer(url, None, SCREEN_REFUSALS, where=url, screen=screen))
 
-    def call(self, service: str, params: dict) -> dict:
-        """화면 서비스 하나 — 거절이면 ``QmError``."""
-        got = self.post(service, params)
+    def call(self, service: str, params: dict, turn: request_limit.Turn | None = None) -> dict:
+        """화면 서비스 하나 → ``xplatform.parse_answer`` 꼴 — 거절 · HTTP 오류 · 못 닿음이면 ``QmError``. ``turn`` 은 부르는 명령이 끝을 물은 판이고,
+        없으면 이 읽기 하나의 끝을 여기서 묻는다(걸리면 안 보내고 ``request_limit.Held``)."""
+        if turn is None:
+            with request_limit.direct(ledger_path(), "품질관리", service, params) as own:
+                return self.call(service, params, own)
+        got = xplatform.parse_answer(answer(SERVICE_URL + service, xplatform.request_xml(params, None).encode("utf-8"), REFUSALS, turn, where=service))
         if not xplatform.ok(got):
             raise QmError(f"품질관리가 거절했다({service}): {xplatform.refusal(got)}")
         return got
 
-    def fetch(self, spec: dict, first: str, last: str, period: bool = False) -> dict:
+    def fetch(self, spec: dict, first: str, last: str, turn: request_limit.Turn, period: bool = False) -> dict:
         """원장 하나의 ``first`` ~ ``last``(``YYYYMMDD``) — 받을 표의 ``{"columns", "types", "rows", "stray"}`` 이고 rows 의 줄마다 ``_day`` 가
         든다. 동작이 여럿이면 동작마다 받아 ``key`` 로 합친다(``merged``). ``melt`` 가 있으면 항목 열을 줄로 펼친다(``melted``). ``keep`` 에 안 맞는 줄은 버린다. 날은 ``dates.column`` 의 값이고,
         그 칸이 없는 원장은 요청한 날 하나다(``first == last`` 여야 한다 — ``period`` 이면 기간 한 판을 받아 줄을 다 ``first`` 에 앉힌다. 부르는
@@ -70,7 +78,7 @@ class ScreenSource:
             raise QmError(f"날 열이 없는 원장은 하루씩 받는다({spec['service']} · {first}~{last})")
         table = None
         for action in spec["actions"]:
-            got = self._table(spec, action, first, last)
+            got = self._table(spec, action, first, last, turn)
             table = got if table is None else merged(table, got, spec["key"], action)
         if spec.get("melt"):
             table = melted(table, spec["melt"])
@@ -79,11 +87,11 @@ class ScreenSource:
         rows, stray = seat(kept, lambda row: day_of(row.get(column, "")) if column else first, first, last)
         return {"columns": table["columns"], "types": table["types"], "rows": rows, "stray": stray}
 
-    def _table(self, spec: dict, action: str, first: str, last: str) -> dict:
+    def _table(self, spec: dict, action: str, first: str, last: str, turn: request_limit.Turn) -> dict:
         """동작 하나로 받은 표 ``{"columns", "types", "rows"}`` — 답에 그 표가 없으면 ``BadLedger``(원장 정의의 표 이름이 틀렸거나 화면 서비스가 바뀌었다 — MES 와 같은 인자 쪽)."""
         params = {**spec.get("fixed", {}), spec["dates"]["from"]: day_as(first, spec), spec["dates"]["to"]: day_as(last, spec)}
         service = f"{spec['service']}&{action}=1"
-        got = self.call(service, params)
+        got = self.call(service, params, turn)
         table = got["datasets"].get(spec["dataset"])
         if table is None:
             raise BadLedger(f"답에 표 {spec['dataset']} 가 없다({service}) — 온 표: {', '.join(got['datasets']) or '없음'}")
@@ -91,12 +99,14 @@ class ScreenSource:
                 "names": got["datasets"].get(spec.get("melt", {}).get("names", ""), {}).get("rows", [])}
 
 
-def answer(url: str, body: bytes | None, said: ep_session.Refusals, **more) -> bytes:
+def answer(url: str, body: bytes | None, said: ep_session.Refusals, turn: request_limit.Turn | None = None, **more) -> bytes:
     """요청 하나의 답 바이트 — 형제 앱 손과 같은 길(ep-login 의 ``AppSession.agent_opener`` — 프록시 없이 · 실행기 UA · 넘김은 따른다)로, 앞
-    요청의 답 뒤 줄의 간격이 지나야 보낸다(``PACE``). 쿠키는 안 남긴다(서버가 안 본다). HTTP 오류 · 못 닿음은 ``said`` 의 말을 단
+    요청의 답 뒤 줄의 간격이 지나야 보낸다(``PACE``) — 그때 ``turn`` 이 센다(화면 파일은 안 센다). 쿠키는 안 남긴다(서버가 안 본다). HTTP 오류 · 못 닿음은 ``said`` 의 말을 단
     ``QmError`` 이고, 시한 넘김이면 ``slow`` 표지가 붙는다(``ep_session.app_answer``)."""
     req = urllib.request.Request(url, body, {"Content-Type": xplatform.XML_TYPE} if body is not None else {})
     with PACE:
+        if turn:
+            turn.count()
         return ep_session.app_answer(lambda: ep_session.AppSession.agent_opener(xplatform.LAUNCHER_UA, http.cookiejar.CookieJar())
                                      .open(req, timeout=TIMEOUT).read(), said, QmError, QmError, **more)
 

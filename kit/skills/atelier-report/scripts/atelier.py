@@ -88,9 +88,9 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("doc", help="문서 이름")
     q.add_argument("--version", type=int, default=None, help="받을 판 번호(docs <문서> 의 v 칸)")
     q.add_argument("--show", action="store_true", help="받은 HTML 을 이 PC 의 기본 브라우저로 띄워 사람이 바로 본다")
-    q = sub.add_parser("open", help="고치기 화면으로 넘긴다 — 사람이 브라우저에서 고친다")
+    q = sub.add_parser("open", help="아뜰리에 화면을 이 자격으로 연다 — 문서를 주면 그 고치기 화면")
     q.set_defaults(fn=cmd_open)
-    q.add_argument("doc", help="문서 이름")
+    q.add_argument("doc", nargs="?", default="", help="문서 이름 — 비우면 첫 화면")
     q = sub.add_parser("serve", help="이 PC 의 아뜰리에 서버를 띄운다 — 떠 있으면 그렇다고만")
     q.set_defaults(fn=cmd_serve)
     q = sub.add_parser("discard", help="서버에서 문서를 지운다 — 열쇠 없이는 미리 보기와 열쇠만 낸다")
@@ -356,13 +356,14 @@ def cmd_serve(args, door: doors.Door) -> None:
 
 
 def cmd_open(args, door: doors.Door) -> None:
-    """고치기 화면 손 — 넘김 표를 받아 그 문서의 고치기 화면을 브라우저로 연다(못 띄우면 주소를 낸다)."""
+    """화면 열기 손 — 넘김 표를 받아 그 문서의 고치기 화면을, 문서가 없으면 첫 화면을 브라우저로 연다(못 띄우면 주소를 낸다)."""
     url, ttl = door.handoff(args.doc)
     opened = webbrowser.open(url)
-    print(f"고치기 화면: 문서 {args.doc} · {door.provider} · {door.model}" + ("" if opened else " — 브라우저를 못 띄웠다"))
+    print((f"고치기 화면: 문서 {args.doc}" if args.doc else "첫 화면") + f" · {door.provider} · {door.model}" + ("" if opened else " — 브라우저를 못 띄웠다"))
     if not opened:
         print(f"이 주소를 {ttl} 초 안에 브라우저로 연다(한 번만 열린다): {url}")
-    print(f"다음: 사람이 화면에서 고치고 「다 고쳤다」고 하면 fetch \"{args.doc}\" 로 최신 판을 받는다")
+    if args.doc:
+        print(f"다음: 사람이 화면에서 고치고 「다 고쳤다」고 하면 fetch \"{args.doc}\" 로 최신 판을 받는다")
 
 
 def cmd_discard(args, door: doors.Door) -> None:

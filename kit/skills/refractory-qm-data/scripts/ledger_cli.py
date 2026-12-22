@@ -9,8 +9,7 @@
     book.catalog(out, catalog_file, title, here, traces)             # 원장 목록 한 장(traces — 원장 → 공정 추적 갈래)
     ep_command.table_file("x.md", columns, rows, title)              # 표 전부를 .json · .md 로(ep-login 이 내준다)
     first, last = period_args(args)                                  # --from · --to
-    held, row = ask(db, what, ledger, reads, days)                   # 보내기 전에 끝을 묻는다 — held 면 그것이 답이다
-    done = take(db, row, plan, one, sent)                            # 묶음마다 받는다 — 받는 일 자체(one)는 손이 넘긴다
+    held, turn = ask(path, what, ledger, reads, spans)               # 보내기 전에 끝을 묻는다 — held 면 그것이 답이고, 아니면 with turn 안에서 보낸다
     once_answer(args, head, columns, rows, more)                     # 원장에 안 남기는 조회(period · now)의 답
     sample(fetch, name, kind, today) · fetched_next(…)               # 표본 받기 · 받은 뒤의 다음 말
     pairs(args.param, "--param")                                     # 「이름=값」 인자 → dict
@@ -33,6 +32,7 @@ from ep_command import EXIT_ARGS, EXIT_TOOL, Stop
 from ep_command import doc_target, write_doc   # 스킬의 글 한 장의 자리 · 쓰기 — catalog 가 부른다
 import ep_command
 import ep_session
+import request_limit
 
 MOST_ROWS = 50                                              # 답에 싣는 줄 수 — --most 의 기본 · mes call 의 표마다 줄 수
 NEAR = 3                                                    # 없는 원장 이름의 거절에 대는 가까운 원장 수
@@ -169,23 +169,13 @@ def period_args(args) -> tuple[str | None, str | None]:
     return first, last
 
 
-def ask(db: day_ledger.Ledger, what: str, ledger: str, reads: int, days: int) -> tuple[dict | None, int | None]:
-    """받기 앞에 끝을 묻는다(``day_ledger.Ledger.claim`` — 넘는 길은 없다) — 넘으면 (보내지 않고 낼 답, None), 보낼 일이면 (None, 창 기록의 줄)."""
-    why, row = db.claim(what, ledger, reads, days)
-    return (None if why is None else {"ledger": ledger, "reads": reads, "days": days, "held": True, "next": why}), row
-
-
-def take(db: day_ledger.Ledger, row: int | None, plan: list, one, sent) -> list:
-    """묶음(``plan``)마다 ``one(처음, 끝)`` 으로 받아 쌓는다 — 그 답의 목록. 끝나거나 멈추면 창 기록의 줄(``row``)을 실제로 보낸 요청
-    (``sent(손댄 묶음 수)``) · 손댄 날로 고친다. 도는 동안은 ``ask`` 가 남긴 수 그대로 둔다 — 보낸 만큼으로 줄여 가면 그 사이에 다른 받기가 창의 끝을 지난다."""
-    done, tried = [], 0
+def ask(path: pathlib.Path, what: str, ledger: str, reads: int, spans: list[tuple[str, str]],
+        resume: str = "") -> tuple[dict | None, request_limit.Turn | None]:
+    """받기 앞에 끝을 묻는다(``request_limit.Turn``) — 넘으면 (보내지 않고 낼 답, None), 보낼 일이면 (None, 그 판)."""
     try:
-        for first, last in plan:
-            tried += 1
-            done.append(one(first, last))
-    finally:
-        db.settle(row, sent(tried), sum(len(day_ledger.day_range(a, b)) for a, b in plan[:tried]))
-    return done
+        return None, request_limit.Turn(path, what, ledger, reads, spans, resume=resume)
+    except request_limit.Held as held:
+        return {"ledger": ledger, "reads": reads, "days": request_limit.covered(spans), "held": True, "next": str(held)}, None
 
 
 def once_answer(args, head: dict, columns: list, rows: list, more: str) -> dict:
@@ -254,7 +244,7 @@ def spans(days: list[str]) -> list[str]:
 
 def add_period(sub, more: str = "") -> argparse.ArgumentParser:
     """한 판 조회(period)를 해석기에 단다 — 두 손이 같은 인자를 쓴다(손만의 인자는 부르는 쪽이 낸 해석기에 더한다)."""
-    p = sub.add_parser("period", help="한 판 조회 — 원장 하나의 기간을 화면에서 한 번 누른 것처럼 한 번에 읽고 원장에 안 남긴다."
+    p = sub.add_parser("period", help="한 판 조회 — 원장 하나의 기간을 조건 묶음마다 읽고 원장에 안 남긴다."
                                       f" 기간 합계 · 평균을 묻는 물음에 쓴다{more}")
     p.add_argument("ledger")
     p.add_argument("--from", dest="start", required=True, metavar="YYYYMMDD")
