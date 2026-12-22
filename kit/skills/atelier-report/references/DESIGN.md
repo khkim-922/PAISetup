@@ -36,9 +36,9 @@ HTML 파일로 받아 다음 손(메일 손 · 사람)에게 건넨다. 판단(�
 | 알아서 고치기 | `POST /api/autofix` | `autofix` — 맡기는 자리에서 사람이 이어 돌리라 했을 때와 화면이 뜬 뒤 시킬 때만 |
 | 역제안 · 착지 확인 · 행방 판정(따로) | `/api/suggest` · `/api/recheck` · `/api/judge` | 화면 — 결과를 사람이 지면을 보며 판정하는 일이라 모델 혼자 돌리면 판정 자리가 빈다 |
 | 디자인 짓기(뽑기 · 재컨셉) · 내 디자인 등록 · 공개 · 걷기 | `/api/extract` · `/api/reconcept` · `/api/my/*` | 화면 — 같은 까닭 |
-| 이 PC 구독 로그인 | `POST /api/cli-login` | 화면 — 로그인은 사람이 그 창에서 한다 |
+| 구독 로그인(이 PC 의 Claude · 내 Copilot) | `POST /api/cli-login` · `/api/copilot-login` | 화면 — 로그인은 사람이 그 창에서 한다 |
 | 문서 지우기 | `POST /api/doc/discard` | `discard` — 미리 보고 열쇠로 지운다. 판 하나 걷기는 화면 |
-| 고치기 화면으로 넘기기 | `POST /api/handoff`(화면은 `/api/handoff/take`) | `open` |
+| 화면 열기(고치기 화면 · 첫 화면) | `POST /api/handoff`(화면은 `/api/handoff/take`) | `open` |
 | (화면 밖) 이 PC 의 서버 띄우기 | 서버 프로세스 · `GET /api/status` 로 떴나 | `serve` — `ATELIER_URL` 이 이 PC 일 때만 |
 
 `make --from-doc` 은 그 문서의 판(`--from-version` · 없으면 최신)을 받아 갈아입히기로 **새 문서**를 짓는다 — 화면의 「다른 디자인 → 새

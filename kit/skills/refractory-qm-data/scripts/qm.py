@@ -34,16 +34,16 @@ for _where in (HERE, EP_LOGIN_SCRIPTS):   # -I 로 돌면 제 폴더도 sys.path
 import ep_command  # noqa: E402
 from ep_command import EXIT_ARGS, EXIT_OK, EXIT_TOOL, Stop  # noqa: E402
 import day_ledger  # noqa: E402
-from day_ledger import MAX_DAYS, MAX_READS, BadLedger, Busy, Ledger  # noqa: E402,F401 — BadLedger · Busy 는 finish 가 qm 에서 찾는 이름
+from day_ledger import MAX_DAYS, BadLedger, Busy, Ledger  # noqa: E402,F401 — BadLedger · Busy 는 finish 가 qm 에서 찾는 이름
 import ledger_catalog  # noqa: E402,F401 — 검사가 qm 에서 찾는 이름
 import form_cache  # noqa: E402
 import ledger_cli  # noqa: E402
 import qm_source  # noqa: E402
-from qm_source import QmError, ScreenSource  # noqa: E402,F401
+from request_limit import MAX_READS, Held  # noqa: E402
+from qm_source import LEDGER_ENV, QmError, ScreenSource, ledger_path  # noqa: E402,F401 — LEDGER_ENV 는 검사가 qm 에서 찾는 이름
 import xplatform  # noqa: E402
 
 LEDGERS_FILE = HERE / "qm_ledgers.toml"
-LEDGER_FILE, LEDGER_ENV = "qm.sqlite", "QM_LEDGER"   # 원장 파일 · 그 자리를 바꾸는 환경값(검사가 임시 자리를 세운다)
 CATALOG = HERE.parent / "references" / "LEDGERS.md"         # 원장 목록 — SQL 을 짜기 전에 모델이 읽는다
 FORMS_DIR = "qm-forms"                                    # 원장 폴더(day_ledger.home) 아래 품질관리 화면 파일 곁간 — MES 의 곁간(forms)과 가른다
 EXITS = {EXIT_OK, EXIT_TOOL, EXIT_ARGS}
@@ -57,11 +57,6 @@ TRACE_ROW = ("한 줄 = 주간계획 로트(`lot`) 하나의 공정 검사 줄 �
              " `rowid = row_id` 로 다시 붙어 읽는다 — 의뢰번호로 붙으면 차수 · 항목만큼 줄이 분다")   # 추적 뷰의 한 줄 — trace_select 의 꼴. 원장 목록이 싣는다
 TRACE_COLUMNS = ("lot", "step", "step_order", "_day", "rqst_no", "inspt_seq", "material", "verdict", "pallet", "ledger", "row_id")
 TRACE_DEFAULT = {"rqst": "RQST_NO", "seq": "INSPT_SEQ", "material": "MTRL_CD", "verdict": "VLTN_CD", "pallet": ""}
-
-
-def ledger_path():
-    """품질관리 원장 파일의 자리 — ``day_ledger.ledger_path`` 에 이 손의 파일 이름 · 환경값을 준다."""
-    return day_ledger.ledger_path(LEDGER_FILE, LEDGER_ENV)
 
 
 # ── 원장 정의 ────────────────────────────────────────────────────────────
@@ -129,9 +124,9 @@ def spec_of(name: str) -> dict:
 
 
 # ── 받기 ─────────────────────────────────────────────────────────────────
-def fill(db: Ledger, name: str, spec: dict, source, first: str, last: str) -> dict:
+def fill(db: Ledger, name: str, spec: dict, source, turn, first: str, last: str) -> dict:
     """한 묶음을 받아 날마다 바꿔 끼운다 — 그 묶음의 날 · 줄 수 · 날 밖 줄 수."""
-    got = source.fetch(spec, first, last)
+    got = source.fetch(spec, first, last, turn)
     db.put_span(name, first, last, got["columns"], got["types"], got["rows"])
     return {"from": first, "to": last, "rows": len(got["rows"]), "stray": len(got["stray"])}
 
@@ -147,10 +142,11 @@ def do_fetch(args, source=None) -> dict:
         days = day_ledger.to_fetch(first, last, ledger_cli.today(args), have, spec.get("again", 0))
         plan = day_ledger.runs(days, spec.get("chunk", 1))
         each = len(spec["actions"])                # 묶음마다 동작마다 요청 하나(qm_source.ScreenSource.fetch)
-        held, row = ledger_cli.ask(db, f"품질관리 원장 {spec['menu']}", args.ledger, len(plan) * each, len(days))
+        held, turn = ledger_cli.ask(path, f"품질관리 원장 {spec['menu']}", args.ledger, len(plan) * each, plan)
         if held:
             return held
-        done = ledger_cli.take(db, row, plan, lambda a, b: fill(db, args.ledger, spec, source, a, b), lambda tried: tried * each)
+        with turn:
+            done = turn.each(plan, lambda a, b: fill(db, args.ledger, spec, source, turn, a, b))
         if args.ledger in traces():
             rebuild_trace(db)
     out = {"ledger": args.ledger, "menu": spec["menu"], "file": str(path), "asked": [first, last],
@@ -167,12 +163,12 @@ def do_period(args, source=None) -> dict:
     if args.out:
         ep_command.refuse_table_kind(args.out)   # 읽기를 보낸 뒤에 거절하지 않게
     reads = len(spec["actions"])
-    with Ledger(ledger_path()) as db:          # 원장 잠금 없이 — 창 기록만 쓴다. 보낼 요청은 동작 수 그대로라 고칠 것이 없다
-        held, _ = ledger_cli.ask(db, f"품질관리 원장 {spec['menu']}", args.ledger, reads, len(day_ledger.day_range(first, last)))
+    held, turn = ledger_cli.ask(ledger_path(), f"품질관리 원장 {spec['menu']}", args.ledger, reads, [(first, last)])
     if held:
         return held
     start = time.time()
-    got = (source or ScreenSource()).fetch(spec, first, last, period=True)
+    with turn:
+        got = (source or ScreenSource()).fetch(spec, first, last, turn, period=True)
     head = {"ledger": args.ledger, "menu": spec["menu"], "from": first, "to": last, "seconds": round(time.time() - start, 1), "calls": reads}
     return ledger_cli.once_answer(args, head, got["columns"], got["rows"] + got["stray"], ledger_cli.period_more(args.out))
 
@@ -201,6 +197,7 @@ def _stale_view(path: pathlib.Path) -> bool:
 def do_ledgers(args) -> dict:
     """원장 정의 — 이름 · 메뉴 · 화면 서비스 · 다시 받는 날 수와 원장에 안 든 메뉴(``[not_ledger]`` — 화면 번호 → 메뉴 · 까닭). 서버에 안 간다."""
     return {"ledgers": {k: {"menu": s["menu"], "service": s["service"], "actions": s["actions"], "again": s.get("again", 0)}
+                        | {"period_reads": len(s["actions"])}
                         for k, s in specs().items()},
             "not_ledgers": day_ledger.read_definitions(LEDGERS_FILE, "not_ledger"),
             "next": "fetch <원장> --from YYYYMMDD --to YYYYMMDD 로 받는다"}
@@ -225,11 +222,10 @@ def do_call(args) -> dict:
     if args.service.count("&") != 1 or not reads_only(args.service):
         raise Stop(EXIT_ARGS, "args", f"{args.service} 는 읽기 동작({READ_WORDS}) 하나가 아니거나 ERP 로 보내는 서비스다 — 이 손은 읽기 하나만 보낸다")
     params = ledger_cli.pairs(args.param, "--param")
-    with Ledger(ledger_path()) as db:          # 원장 잠금 없이 — 창 기록만 쓴다. 조건의 날 범위가 한 판의 날이다
-        why, _ = db.claim(f"품질관리 요청 {args.service}", args.service, 1, day_ledger.span(params))
-    if why is not None:
-        return {"service": args.service, "held": True, "next": why}
-    got = qm_source.ScreenSource().call(args.service, params)
+    try:
+        got = ScreenSource().call(args.service, params)
+    except Held as held:
+        return {"service": args.service, "held": True, "next": str(held)}
     out = {"service": args.service, "tables": {k: {"columns": t["columns"], "rows": len(t["rows"])} for k, t in got["datasets"].items()}}
     if args.out:
         out["file"] = write_json(args.out, got)

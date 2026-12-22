@@ -299,7 +299,7 @@ class Door:
         return self.send("POST", "/api/doc/discard", {"doc": doc})
 
     def handoff(self, doc: str) -> tuple[str, int]:
-        """`POST /api/handoff` — 그 문서와 이 자격을 한 번만 받히는 넘김 표의 (온 주소, 받힐 수 있는 초)."""
+        """`POST /api/handoff` — 그 문서(비면 자격만)와 이 자격을 한 번만 받히는 넘김 표의 (온 주소, 받힐 수 있는 초)."""
         ticket = self.send("POST", "/api/handoff", {"doc": doc})
         return self.base + ticket["url"], int(ticket.get("ttl") or 0)
 
