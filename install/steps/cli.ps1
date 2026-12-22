@@ -30,13 +30,20 @@ foreach ($c in @($wingetCliPicks | Where-Object { $cliBack -notcontains $_ })) {
 # 사내 Copilot 은 개인 gh 키링보다 앞서 쓸 전용 OAuth 자격을 여기서 저장한다. 버튼을 누를 사람이 없는 자동 실행
 #   (`-Yes -NoLaunch`)과 밤 회차는 브라우저를 열지 않고 지나가며, attended 판에서만 계정을 고르게 한다.
 $script:CopilotLogin = $null
-$script:CopilotPersistentTokens = @(Get-CopilotPersistentTokens)
-$script:CopilotPersistentTokenNames = @($script:CopilotPersistentTokens | ForEach-Object { $_.Name } | Sort-Object -Unique)
+$script:CopilotTokenOverrides = @(Get-CopilotTokenOverrides)
+$script:CopilotTokenOverrideNames = @($script:CopilotTokenOverrides | ForEach-Object { $_.Name } | Sort-Object -Unique)
+$script:CopilotLoginRecordPath = Join-Path $RecordRoot 'copilot-login.ok'
 function Start-CopilotCompanyLogin {
 if ($inside -and ($PickKeys -contains 'copilot') -and (Test-Attended) -and -not $NightRun) {
   Write-Host ''
   Write-Host '  Copilot 회사 계정 로그인' -ForegroundColor Cyan
-  if (-not (Test-CopilotLoginSupported)) {
+  $go = Get-CopilotLoginGo $script:CopilotLoginRecordPath $script:CopilotTokenOverrides
+  if ($go.State -ne 'open') {
+    $lines = Get-CopilotLoginLines $go $script:CopilotTokenOverrides
+    foreach ($line in $lines.Lines) {
+      Write-Host $line -ForegroundColor $(if ($lines.Ok) { 'Green' } else { 'Yellow' })
+    }
+  } elseif (-not (Test-CopilotLoginSupported)) {
     Write-Host '  ! 이 Copilot CLI 에서 copilot login 을 확인하지 못함 — 판을 올린 뒤 새 터미널에서 copilot login --web-flow --host https://github.com 을 실행하세요' -ForegroundColor Yellow
     Write-Host '     회사 계정: EP아이디_PFM'
   } elseif (-not (Test-Reach 'github.com:443')) {
@@ -45,11 +52,11 @@ if ($inside -and ($PickKeys -contains 'copilot') -and (Test-Attended) -and -not 
     Write-Host '     회사 계정: EP아이디_PFM'
   } else {
     try {
-      $script:CopilotLogin = Start-CopilotLoginProcess
+      $script:CopilotLogin = Start-CopilotLoginProcess 'copilot' $script:CopilotLoginRecordPath
       Write-Host '  Copilot OAuth 브라우저를 열었습니다 — 회사 계정 EP아이디_PFM 으로 승인하세요 · 설치는 계속 진행됩니다' -ForegroundColor Yellow
       Write-Host '     설정 저장소용 개인 gh 로그인은 그대로 유지되고 Copilot 자격과 섞이지 않습니다'
-      if ($script:CopilotPersistentTokenNames.Count) {
-        Write-Host "  ! 환경변수 토큰($($script:CopilotPersistentTokenNames -join ' · '))이 저장 자격보다 먼저 쓰입니다 — 로그인 프로세스에서만 뺐고 원래 값은 지우지 않습니다" -ForegroundColor Yellow
+      if ($script:CopilotTokenOverrideNames.Count) {
+        Write-Host "  ! 환경변수 토큰($($script:CopilotTokenOverrideNames -join ' · '))이 저장 자격보다 먼저 쓰입니다 — 로그인 프로세스에서만 뺐고 원래 값은 지우지 않습니다" -ForegroundColor Yellow
       }
     } catch {
       Write-Host "  ! Copilot OAuth 로그인을 시작하지 못함 — $(Say-Why $_)" -ForegroundColor Yellow

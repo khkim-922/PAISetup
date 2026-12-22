@@ -2153,8 +2153,8 @@ function Write-CopilotLoginResult {
 if ($script:CopilotLogin) {
   Write-Host ''
   Write-Host '  Copilot 회사 계정 로그인' -ForegroundColor Cyan
-  $result = Get-CopilotLoginResult $script:CopilotLogin $script:CopilotPersistentTokens
-  $lines = Get-CopilotLoginLines $result $script:CopilotPersistentTokens
+  $result = Get-CopilotLoginResult $script:CopilotLogin $script:CopilotTokenOverrides $script:CopilotLoginRecordPath
+  $lines = Get-CopilotLoginLines $result $script:CopilotTokenOverrides
   foreach ($line in $lines.Lines) {
     Write-Host $line -ForegroundColor $(if ($lines.Ok) { 'Green' } else { 'Yellow' })
   }
