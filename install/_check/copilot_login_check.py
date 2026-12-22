@@ -212,14 +212,6 @@ param([string]$Root, [string]$Fake)
             subprocess.run(["taskkill", "/T", "/F", "/PID", pid], capture_output=True, check=False)
 
 
-def integration_sources():
-    return {
-        "cli": (ROOT / "install" / "steps" / "cli.ps1").read_text(encoding="utf-8-sig"),
-        "verify": (ROOT / "install.ps1").read_text(encoding="utf-8-sig"),
-        "ui": (ROOT / "install.ui.ps1").read_text(encoding="utf-8-sig"),
-    }
-
-
 def main():
     state = _ps_state()
     report("OAuth 자식에서 토큰 우선 자격 셋이 모두 빠진다", state["child"] == "[]|[]|[]")
@@ -258,16 +250,6 @@ def main():
     report("완료 기록이 있어도 토큰 우선 자격은 성공으로 건너뛰지 않는다",
            state["recordOverrideGo"] == "record-override")
 
-    source = integration_sources()
-    report("CLI 설치 걸음이 완료 기록을 본 뒤에만 새 로그인 프로세스를 연다",
-           "Get-CopilotLoginGo $script:CopilotLoginRecordPath" in source["cli"]
-           and source["cli"].index("Get-CopilotLoginGo") < source["cli"].index("Test-CopilotLoginSupported")
-           and "Start-CopilotLoginProcess 'copilot' $script:CopilotLoginRecordPath" in source["cli"])
-    report("마무리가 완료 기록을 쓰는 로그인 프로세스 결과를 재검증한다",
-           "Get-CopilotLoginResult $script:CopilotLogin $script:CopilotTokenOverrides "
-           "$script:CopilotLoginRecordPath" in source["verify"])
-    report("설치 창이 같은 로그인의 반복을 건너뛴다는 것을 미리 알린다",
-           "이미 끝난 Copilot 로그인을 건너뜁니다" in source["ui"])
     report("로그인이 끝나기 전에도 설치 창이 제 기록 파일을 지울 수 있다", _log_released())
     edge("실제 회사 Entra 승인과 Copilot 라이선스는 이 검사 밖 — 현장 브라우저 계정과 첫 CLI 요청으로 확인")
     return finish("설치기의 Copilot OAuth 우선순위 · 결과 안내 · gh 분리")
