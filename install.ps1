@@ -1119,7 +1119,7 @@ $wantAgyDelegate = [bool]($wantAgentHost -and $hostAgy)
 #   (`scripts/check-codex-copilot-bg.py`)가 안 잰다(그 검사는 제 값으로 돈다). 틀린 값은 래퍼가 `usage` 로 크게 진다.
 #   * `CC_BG_AGENTS` — 차례이자 쓸 수 있는 쪽. 사내는 Codex 만 — 사내 Copilot 은 사람이 회사 · 개인 계정 가운데 마지막에
 #     고른 것으로 돌아, 사람 없이 뒤에서 띄우면 어느 계정의 한도로 나갈지 모른다. 이 값은 래퍼가 무엇을 띄우나만 가른다 —
-#     Copilot CLI 가 깔리나는 이 값이 아니라 제품 칸과 제품 표의 `When` 이 가른다
+#     Copilot CLI 가 깔리나는 이 값이 아니라 제품 칸이 가른다
 #   * `CC_BG_CODEX_WEB_SEARCH` — Codex 의 `web_search`. 두 자리 다 `live`(실시간 검색) —사내는 회사 설정 틀이 Codex 를
 #     로컬 프록시에 물리고, 프록시가 그 검색을 게이트웨이 Responses 로 잇는다(claude-config #121). 래퍼가 이 값을 `-c` 로
 #     넘겨 틀의 값보다 앞서므로, 검색을 끌 자리는 여기서 `disabled` 로 끈다(`cached` 도 검색 도구를 싣는다)
@@ -1184,7 +1184,7 @@ $FreeSkills = [ordered]@{
   # 사내 앱(메일 · 주소록 · 일정 · 문서함 · 회의실 · 사규 · 게시판 · 전자결재 · 전자전표 · Teams 채팅)을 대화로 다룬다 — 이들이 형제 폴더 ep-login 의 세션 손을 불러 쓰고 메일 손은 주소록 손을 불러 쓰므로 다 한
   #   묶음으로 같은 홈에 선다. 사내(게이트웨이에 닿는 자리 `$inside`)에서만 깐다 — 사외에서는 사내 앱 화면이 안 열려 쓸 데가 없고,
   #   사외로 돈 회차는 기록에 든 이 묶음을 백업 자리로 걷는다. 그 이름은 짐의 갈 곳 표 `inside` 줄이 들고 `Get-FreeSkillNames` 가 뺀다 —
-  #   여기 칸에 자리를 다시 적지 않는다. Copilot 홈은 그 제품을 이 자리에서 안 내놓는 동안(`$PickHeld`) 안 건드린다(`Hold`)
+  #   여기 칸에 자리를 다시 적지 않는다
   'ep-login'                 = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
   'company-mail'             = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
   'company-directory'        = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
