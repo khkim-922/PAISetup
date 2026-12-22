@@ -28,12 +28,18 @@ PROJECT_DIR=$(git rev-parse --show-toplevel) || exit 0
 cd "$PROJECT_DIR" || exit 0
 
 # 미는 참조 — `<로컬 참조> <로컬 해시> <원격 참조> <원격 해시>`. 로컬 해시가 전부 0 이면 지우기다.
-_branch=""
+# GATES_PUSH_AT — HEAD 를 미는 가지들이 원격에서 지금 선 커밋(빈칸으로 가른다). 러너가 고친 경로의 기준으로 먼저 쓴다.
+#   원격에 아직 없는 가지(전부 0)는 안 든다. HEAD 가 아닌 커밋을 미는 가지도 안 든다 — 재는 것은 HEAD 다.
+_branch=0; GATES_PUSH_AT=''; _head=$(git rev-parse HEAD 2>/dev/null)
 while read -r _lref _lsha _rref _rsha; do
     case "$_rref" in refs/heads/*) ;; *) continue ;; esac
-    case "$_lsha" in *[!0]*) _branch=1 ;; esac
+    case "$_lsha" in *[!0]*) ;; *) continue ;; esac
+    _branch=$((_branch + 1))
+    [ "$_lsha" = "$_head" ] || continue
+    # shellcheck disable=SC2034 # 아래에서 싣는 러너가 읽는다
+    case "$_rsha" in *[!0]*) GATES_PUSH_AT="$GATES_PUSH_AT $_rsha" ;; esac
 done
-[ -n "$_branch" ] || exit 0
+[ "$_branch" -gt 0 ] || exit 0
 
 CONF="$PROJECT_DIR/.githooks/gates.conf"
 grep -q '^[[:space:]]*\[pre-push\]' "$CONF" 2>/dev/null || exit 0
