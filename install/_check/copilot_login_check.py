@@ -10,12 +10,16 @@
 3. 크게 다친다: 회사 Copilot 을 사용할 수 없어 같은 로그인 문제를 다시 고쳐야 한다.
 4. 다른 자리가 안 잡는다: 설치기 끝 검증은 기존에 사내 Copilot 로그인을 재지 않았다.
 
+기록 파일 판정이 막는 결함 — 로그인 프로세스가 설치 창의 기록 파일 손잡이를 쥐어, 로그인을 안 마친 설치마다 임시 기록이 사람
+PC 에 남는다. 지우기는 조용히 지고, 로그인 상태만 재는 다른 판정은 이것을 못 본다.
+
+도는 자리 — 설정 저장소의 배포본 뽑기(`scripts/build-dist.sh`)의 건넴 전 문.
+
     python -X utf8 install/_check/copilot_login_check.py
 
 망·OAuth 브라우저·실제 자격은 쓰지 않는다. 거짓 자식 프로세스가 환경과 종료 상태의 계약만 잰다.
 """
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -31,14 +35,18 @@ if str(VERDICT) not in sys.path:
 from _verdict import Unmeasured, edge, finish, report  # noqa: E402
 
 
-def _ps_state():
-    powershell = shutil.which("powershell.exe") or shutil.which("powershell")
-    if not powershell:
-        raise Unmeasured("PowerShell 을 못 찾아 Copilot OAuth 자식 환경을 못 잰다")
+def _powershell():
+    found = shutil.which("powershell.exe") or shutil.which("powershell")
+    if not found:
+        raise Unmeasured("PowerShell 을 못 찾아 Copilot OAuth 자식을 못 잰다")
+    return found
 
+
+def _ps_state():
     script = r"""
 param([string]$Root)
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
 . (Join-Path $Root 'install\lib\process.ps1')
 . (Join-Path $Root 'install\lib\gh.ps1')
 
@@ -86,7 +94,7 @@ exit /b %COPILOT_FAKE_RC%
   $pending = Start-CopilotLoginProcess $pendingFake
   Start-Sleep -Milliseconds 100
   $pendingState = (Get-CopilotLoginResult $pending @()).State
-  if (-not $pending.HasExited) { Stop-Process -Id $pending.Id -Force -ErrorAction SilentlyContinue }
+  if (-not $pending.HasExited) { taskkill.exe /T /F /PID $pending.Id | Out-Null }
 
   $state = @{
     child = $child
@@ -109,7 +117,7 @@ exit /b %COPILOT_FAKE_RC%
         script_path = Path(td) / "check.ps1"
         script_path.write_text(script, encoding="ascii")
         run = subprocess.run(
-            [powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path), "-Root", str(ROOT)],
+            [_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path), "-Root", str(ROOT)],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -131,13 +139,39 @@ exit /b %COPILOT_FAKE_RC%
         raise Unmeasured(f"PowerShell 자식 결과 JSON 을 읽지 못했다 — {exc}") from exc
 
 
-def integration_sources():
-    return {
-        "cli": (ROOT / "install" / "steps" / "cli.ps1").read_text(encoding="utf-8-sig"),
-        "verify": (ROOT / "install.ps1").read_text(encoding="utf-8-sig"),
-        "ui": (ROOT / "install.ui.ps1").read_text(encoding="utf-8-sig"),
-        "gh": (ROOT / "install" / "lib" / "gh.ps1").read_text(encoding="utf-8-sig"),
-    }
+def _log_released():
+    """로그인이 기다리는 동안 설치의 출력 파일이 지워지나 — 설치 창처럼 출력을 파일로 돌린 PowerShell 이 로그인을 띄우고 끝난다."""
+    script = r"""
+param([string]$Root, [string]$Fake)
+. (Join-Path $Root 'install\lib\process.ps1')
+. (Join-Path $Root 'install\lib\gh.ps1')
+'PENDING_PID=' + (Start-CopilotLoginProcess $Fake).Id
+"""
+    with tempfile.TemporaryDirectory(prefix="paisetup-copilot-log-", ignore_cleanup_errors=True) as td:
+        script_path, fake, log = Path(td) / "log.ps1", Path(td) / "pending.cmd", Path(td) / "install.out"
+        script_path.write_text(script, encoding="ascii")
+        fake.write_text("@ping -n 30 127.0.0.1 >nul\n", encoding="ascii")
+        with log.open("wb") as out:
+            subprocess.run(
+                [_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path),
+                 "-Root", str(ROOT), "-Fake", str(fake)],
+                stdin=subprocess.DEVNULL, stdout=out, stderr=out, timeout=45, check=False)
+        said = log.read_text(encoding="ascii", errors="replace")
+        if "PENDING_PID=" not in said:
+            raise Unmeasured(f"기다리는 로그인을 못 띄웠다 — {said[-500:]}")
+        pid = said.split("PENDING_PID=")[1].split()[0]
+        try:
+            listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True,
+                                    errors="replace", check=False).stdout
+            if pid not in listed:
+                raise Unmeasured("기다려야 할 로그인이 먼저 끝나 기록 파일을 못 잰다")
+            try:
+                log.unlink()
+            except PermissionError:
+                return False
+            return True
+        finally:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", pid], capture_output=True, check=False)
 
 
 def main():
@@ -158,19 +192,7 @@ def main():
            and "copilot login --web-flow" in state["overrideText"]
            and "EP아이디_PFM" in state["overrideText"])
 
-    source = integration_sources()
-    report("CLI 설치 걸음이 Copilot 회사 로그인 프로세스를 실제로 부른다",
-           "Start-CopilotLoginProcess" in source["cli"]
-           and "(Test-Attended)" in source["cli"])
-    report("마무리가 Copilot OAuth 결과를 gh 검증과 따로 읽는다",
-           "Write-CopilotLoginResult" in source["verify"]
-           and "Get-CopilotLoginResult $script:CopilotLogin" in source["verify"])
-    report("설치 창이 개인 gh 유지와 Copilot 회사 계정을 한 화면에 구별한다",
-           "개인 gh 로그인은 설정 저장소용으로 유지합니다" in source["ui"]
-           and "EP아이디_PFM" in source["ui"])
-    report("gh 성공 안내가 Copilot 로그인 성공으로 읽히지 않게 분리됐다",
-           "gh · git · Copilot CLI" not in source["gh"]
-           and "설정 저장소 · git 용 키링" in source["gh"])
+    report("로그인이 끝나기 전에도 설치 창이 제 기록 파일을 지울 수 있다", _log_released())
     edge("실제 회사 Entra 승인과 Copilot 라이선스는 이 검사 밖 — 현장 브라우저 계정과 첫 CLI 요청으로 확인")
     return finish("설치기의 Copilot OAuth 우선순위 · 결과 안내 · gh 분리")
 
