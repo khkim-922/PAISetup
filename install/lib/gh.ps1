@@ -44,13 +44,15 @@ function Test-GhScopesHeld {
 
 # gh 가 키링의 로그인보다 먼저 쓰는 환경변수 토큰 — 이것이 선 셸에서는 `gh auth login` 이 로그인을 안 받는다.
 $GhEnvTokens = @('GH_TOKEN', 'GITHUB_TOKEN')
+# Copilot CLI 가 저장한 로그인보다 먼저 쓰는 토큰 — 로그인 프로세스에서만 빼고, 사용자가 영속으로 둔 값은 삭제하지 않는다.
+$CopilotAuthTokenNames = @('COPILOT_GITHUB_TOKEN') + $GhEnvTokens
 
 # 키링을 재는 한 번(`gh auth status` — GitHub 에 한 번 묻는다)에 주는 한도. 즉답 프로브(`$ProbeCap`)보다 길다 — 망을 한 번 탄다.
 $GhStatusCap = 30
 
-# gh 키링 로그인 하나만 잰다 — 개인 쪽 gh · git 과 Copilot CLI 가 쓰는 로그인이다. Copilot 러너는
-#   환경변수 토큰을 빼고 띄우므로 그 토큰이 있어도 키링이 죽으면 Copilot 이 진다 — 그래서 `$GhEnvTokens` 를 이 호출 동안만
-#   이 프로세스에서 빼고 묻고 되돌린다(사용자 · 기계 범위의 값은 안 건드린다).
+# gh 키링 로그인 하나만 잰다 — 개인 쪽 gh · git 이 쓰는 설정 저장소 로그인이다. Copilot CLI 자체 로그인은 따로
+#   저장하므로(`Start-CopilotLoginProcess`) 이 함수와 판정을 섞지 않는다. 환경변수 토큰이 있으면 gh 도 그것을 먼저 쓰니
+#   `$GhEnvTokens` 를 이 호출 동안만 이 프로세스에서 빼고 묻고 되돌린다(사용자 · 기계 범위의 값은 안 건드린다).
 # 내는 것 — @{ State = 'ok' | 'invalid' | 'none' | 'unmeasured'; Why = 까닭 }. 판정은 gh 의 JSON(`gh auth status --json hosts`)
 #   의 `state` 가 든다 — `success` 면 산다. `error` 는 gh 가 「The token in keyring is invalid」를 내는 상태인데 망이 끊겨도
 #   나므로, GitHub 가 토큰을 401 로 거절했을 때(`error` 칸)만 무효로 친다. 로그인이 없으면 hosts 가 빈다.
@@ -92,10 +94,116 @@ function Get-GhKeyringLines($St, [string[]]$TokenVars) {
              "(PowerShell: Remove-Item $((@($TokenVars) | ForEach-Object { "Env:$_" }) -join ', '))")
   }
   switch ($St.State) {
-    'ok'      { return @{ Ok = $true;  Lines = @('  [O] gh 로그인 (키링 — 환경 변수 토큰을 제외하고 확인)') } }
+    'ok'      { return @{ Ok = $true;  Lines = @('  [O] gh 로그인 (설정 저장소 · git 용 키링 — 환경 변수 토큰을 제외하고 확인)') } }
     'invalid' { return @{ Ok = $false; Lines = @('  ! gh 로그인이 유효하지 않음 — 키링의 토큰이 만료됨 (대개 다른 기기에서 같은 범위로 gh 에 로그인했기 때문입니다)') + $fix } }
-    'none'    { return @{ Ok = $false; Lines = @('  ! gh 로그인 없음 — gh · git · Copilot CLI 가 쓰는 로그인입니다') + $fix } }
+    'none'    { return @{ Ok = $false; Lines = @('  ! gh 로그인 없음 — 설정 저장소의 clone 과 git push 에 쓰는 로그인입니다') + $fix } }
     default   { return @{ Ok = $false; Lines = @("  ! gh 로그인 — 확인하지 못함 ($($St.Why))") } }
+  }
+}
+
+# Copilot CLI 전용 OAuth 로그인은 gh 키링 로그인과 갈라 둔다. `copilot login` 은 1.0.113+ 의 설치판에서 지원하는 공식
+#   명령이고, `/login` 은 그 명령의 대화형 슬래시 진입점이다. `/user list` · `/user switch` 는 설치판의 명령 도움말이
+#   지원한다고 확인하지 않았으므로 설치기에서는 쓰지 않는다.
+function Test-CopilotLoginSupported {
+  if (-not (Test-Runs 'copilot' '--version')) { return $false }
+  $log = [IO.Path]::GetTempFileName()
+  try {
+    $rc = Invoke-LoggedCapped 'copilot' @('login', '--help') $log $ProbeCap -Quiet
+    if ($rc -eq -2) { Add-ProbeOverflow 'copilot login --help' $ProbeCap; return $false }
+    $said = (Get-Content -LiteralPath $log -Encoding UTF8 -ErrorAction SilentlyContinue | Out-String)
+    return ($rc -eq 0 -and $said -match 'Authenticate with Copilot')
+  } finally {
+    Remove-Item -LiteralPath $log, "$log.err" -ErrorAction SilentlyContinue
+  }
+}
+
+# 사용자 · 기계 범위에 선 Copilot 토큰의 이름과 범위만 돌려준다. 값은 읽어도 저장하거나 찍지 않는다.
+function Get-CopilotPersistentTokens {
+  foreach ($name in $CopilotAuthTokenNames) {
+    foreach ($scope in 'User', 'Machine') {
+      if ([Environment]::GetEnvironmentVariable($name, $scope)) {
+        @{ Name = $name; Scope = $scope }
+      }
+    }
+  }
+}
+
+# 공식 Copilot OAuth 프로세스를 환경 토큰 없이 띄운다. 저장된 gh 개인 자격은 건드리지 않으며, 토큰 환경변수는 자식
+#   프로세스의 시작 환경에서만 지워 부모와 다음 gh 세션에는 남긴다.
+function Start-CopilotLoginProcess([string]$Command = 'copilot') {
+  $psi = New-NativeStart $Command (Join-NativeArgs @('login', '--web-flow', '--host', 'https://github.com'))
+  if (-not $psi) { throw "Copilot CLI 실행기를 띄울 수 없음 ($Command)" }
+  foreach ($name in $CopilotAuthTokenNames) { $psi.EnvironmentVariables.Remove($name) | Out-Null }
+  $psi.RedirectStandardInput = $false
+  $psi.RedirectStandardOutput = $false
+  $psi.RedirectStandardError = $false
+  $psi.CreateNoWindow = $true
+  $p = [Diagnostics.Process]::Start($psi)
+  if (-not $p) { throw 'Copilot 로그인 프로세스를 시작하지 못함' }
+  return $p
+}
+
+# 끝 검증이 프로세스의 상태와 영속 환경변수 우선권을 판정한다. 저장된 계정 이름은 CLI 의 공개 상태 명령이 없어
+#   확인하지 않으므로 OAuth 종료 코드 0 을 「회사 계정」이 아니라 OAuth 완료로만 읽는다.
+function Get-CopilotLoginResult([Diagnostics.Process]$Proc, $PersistentTokens) {
+  if (-not $Proc) { return @{ State = 'not-started'; Ok = $false } }
+  try {
+    if (-not $Proc.HasExited) { return @{ State = 'pending'; Ok = $false } }
+    if ($Proc.ExitCode -ne 0) { return @{ State = 'failed'; Ok = $false; ExitCode = $Proc.ExitCode } }
+  } catch {
+    return @{ State = 'unmeasured'; Ok = $false; Why = $(($_.Exception.Message -split '\r?\n')[0]) }
+  }
+  if (@($PersistentTokens).Count) { return @{ State = 'override'; Ok = $false } }
+  return @{ State = 'ok'; Ok = $true }
+}
+
+# Copilot 로그인 결과를 사람이 바로 고칠 수 있는 줄로 옮긴다.
+function Get-CopilotLoginLines($Result, $PersistentTokens) {
+  $account = '회사 계정: EP아이디_PFM'
+  $overrides = @($PersistentTokens)
+  $names = @($overrides | ForEach-Object { $_.Name } | Sort-Object -Unique)
+  $fix = @(
+    '    새 터미널에서 실행: copilot login --web-flow --host https://github.com'
+    "    $account"
+    '    Copilot 대화 안에서는 /login 도 같은 인증 진입점입니다'
+  )
+  switch ($Result.State) {
+    'ok' {
+      return @{ Ok = $true; Lines = @(
+        "  [O] Copilot OAuth 로그인 완료 — $account 로 승인했는지 브라우저에서 확인하세요"
+        '      gh 개인 로그인과 별도 저장된 Copilot 자격이며, 종료 코드로 계정 이름까지 확인하지는 않습니다'
+      ) }
+    }
+    'override' {
+      $currentRemove = @($names | ForEach-Object { "Env:$_" }) -join ', '
+      $persistentFix = @($overrides | ForEach-Object {
+        $admin = if ($_.Scope -eq 'Machine') { ' (관리자 PowerShell)' } else { '' }
+        "    $($_.Scope) 환경변수$admin`: [Environment]::SetEnvironmentVariable('$($_.Name)', `$null, '$($_.Scope)')"
+      })
+      return @{ Ok = $false; Lines = @(
+        "  ! Copilot OAuth 는 끝났지만 $($names -join ' · ') 환경변수가 다음 실행에서 저장 자격보다 먼저 선택됩니다"
+        "    새 터미널을 열기 전에 이 값들을 지우고, $account 로 다시 실행하세요"
+        "    현재 터미널: Remove-Item $currentRemove"
+      ) + $persistentFix + $fix }
+    }
+    'pending' {
+      return @{ Ok = $false; Lines = @(
+        "  ! Copilot OAuth 로그인이 아직 끝나지 않음 — 브라우저에서 $account 로 승인하세요"
+      ) + $fix }
+    }
+    'failed' {
+      return @{ Ok = $false; Lines = @(
+        "  ! Copilot OAuth 로그인 프로세스가 종료 코드 $($Result.ExitCode) 로 끝남"
+      ) + $fix }
+    }
+    'unmeasured' {
+      return @{ Ok = $false; Lines = @(
+        "  ! Copilot OAuth 로그인 상태를 확인하지 못함 ($($Result.Why))"
+      ) + $fix }
+    }
+    default {
+      return @{ Ok = $false; Lines = @('  ! Copilot OAuth 로그인을 시작하지 못함') + $fix }
+    }
   }
 }
 

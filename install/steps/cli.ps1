@@ -27,10 +27,43 @@ $npmLinkPicks = @($npmCliPicks | Where-Object { $_.Link })
 if ($npmLinkPicks.Count) { Install-NodeHomeLink $npmLinkPicks }
 foreach ($c in @($wingetCliPicks | Where-Object { $cliBack -notcontains $_ })) { Install-WingetCli $c }
 
+# 사내 Copilot 은 개인 gh 키링보다 앞서 쓸 전용 OAuth 자격을 여기서 저장한다. 버튼을 누를 사람이 없는 자동 실행
+#   (`-Yes -NoLaunch`)과 밤 회차는 브라우저를 열지 않고 지나가며, attended 판에서만 계정을 고르게 한다.
+$script:CopilotLogin = $null
+$script:CopilotPersistentTokens = @(Get-CopilotPersistentTokens)
+$script:CopilotPersistentTokenNames = @($script:CopilotPersistentTokens | ForEach-Object { $_.Name } | Sort-Object -Unique)
+function Start-CopilotCompanyLogin {
+if ($inside -and ($PickKeys -contains 'copilot') -and (Test-Attended) -and -not $NightRun) {
+  Write-Host ''
+  Write-Host '  Copilot 회사 계정 로그인' -ForegroundColor Cyan
+  if (-not (Test-CopilotLoginSupported)) {
+    Write-Host '  ! 이 Copilot CLI 에서 copilot login 을 확인하지 못함 — 판을 올린 뒤 새 터미널에서 copilot login --web-flow --host https://github.com 을 실행하세요' -ForegroundColor Yellow
+    Write-Host '     회사 계정: EP아이디_PFM'
+  } elseif (-not (Test-Reach 'github.com:443')) {
+    Write-Host '  ! github.com 에 연결할 수 없어 Copilot 로그인 브라우저를 열지 않음' -ForegroundColor Yellow
+    Write-Host '     연결되는 네트워크에서 새 터미널에 copilot login --web-flow --host https://github.com 을 실행하세요'
+    Write-Host '     회사 계정: EP아이디_PFM'
+  } else {
+    try {
+      $script:CopilotLogin = Start-CopilotLoginProcess
+      Write-Host '  Copilot OAuth 브라우저를 열었습니다 — 회사 계정 EP아이디_PFM 으로 승인하세요 · 설치는 계속 진행됩니다' -ForegroundColor Yellow
+      Write-Host '     설정 저장소용 개인 gh 로그인은 그대로 유지되고 Copilot 자격과 섞이지 않습니다'
+      if ($script:CopilotPersistentTokenNames.Count) {
+        Write-Host "  ! 환경변수 토큰($($script:CopilotPersistentTokenNames -join ' · '))이 저장 자격보다 먼저 쓰입니다 — 로그인 프로세스에서만 뺐고 원래 값은 지우지 않습니다" -ForegroundColor Yellow
+      }
+    } catch {
+      Write-Host "  ! Copilot OAuth 로그인을 시작하지 못함 — $(Say-Why $_)" -ForegroundColor Yellow
+      Write-Host '     새 터미널에서 실행: copilot login --web-flow --host https://github.com'
+      Write-Host '     회사 계정: EP아이디_PFM'
+    }
+  }
+}
+}
+. Start-CopilotCompanyLogin
+
 # 사외는 여기서 로그인 길을 댄다 — 프로그램은 섰고 자격만 사람 몫이라는 것을 한 줄로 둔다. 사내에서 심은 회사 연결이 남아 있으면 그
 #   로그인이 안 서는데, 그 연결은 「사내 연결」 걸음의 「안 세우는 도구」 칸이 걷고 못 걷으면 그 칸이 제 줄을 세운다.
 if (-not $inside) {
-  Write-Host '  사외 — Codex 는 `codex login`(ChatGPT), 안티그래비티는 `agy` 첫 실행 때 Google 로그인으로 사용합니다 · 사내에서 설정한 회사 연결은 「사내 연결」 단계에서 정리합니다'
+  $offsiteCopilot = if ($PickKeys -contains 'copilot') { 'Copilot 은 `copilot login` 또는 대화형 `/login`으로 본인 계정에 로그인하고, ' } else { '' }
+  Write-Host "  사외 — ${offsiteCopilot}Codex 는 ``codex login``(ChatGPT), 안티그래비티는 ``agy`` 첫 실행 때 Google 로그인으로 사용합니다 · 사내에서 설정한 회사 연결은 「사내 연결」 단계에서 정리합니다"
 }
-# Copilot CLI 는 따로 로그인하지 않고 gh 로그인을 쓴다 — 그 로그인이 서 있나는 끝 검증의 gh 로그인
-#   줄이 잰다(`Get-GhKeyringLines`).
