@@ -49,6 +49,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
 . (Join-Path $Root 'install\lib\process.ps1')
 . (Join-Path $Root 'install\lib\gh.ps1')
+$InstallerPath = Join-Path $Root 'install.ps1'
 
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('paisetup-copilot-check-' + [guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $temp -Force)
