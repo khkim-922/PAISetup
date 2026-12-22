@@ -533,7 +533,7 @@ $OnlyBundles = [ordered]@{
 #     `$Extensions` · `$Apps`)에서 뽑는다 — 이름과 Id 를 여기 다시 적지 않는다
 #   · 남긴다(`$UninstallKeep`) — 사용자가 남기라 한 것 · 다른 프로그램이 쓰는 것 · 누가 넣었는지 못 가리는 것 · 사람의 작업
 $UninstallAlways = @(
-  @{ Label = '자동 업데이트 작업'; Doc = @('자동 실행 작업'); What = "작업 스케줄러에 등록한 $AutoRunTaskName · $AutoRunNightTaskName 작업" }
+  @{ Label = '자동 업데이트 작업'; Doc = @('자동 실행 작업'); What = "작업 스케줄러에 등록한 $AutoRunTaskName · $AutoRunNightTaskName · $CopilotTrayTaskName 작업" }
   @{ Label = '회사 게이트웨이 연결'; Doc = @('사용자 환경변수', '프록시 감시 작업', 'Codex 와 안티그래비티의 회사 설정'); What = '게이트웨이 주소와 API 키, 로컬 프록시, Codex · Antigravity 의 회사 설정' }
   @{ Label = '설치가 넣은 설정 값'; Doc = @('사용자 환경변수', 'Claude 홈 설정', 'agy 맡기기 값', 'Codex 와 Copilot 맡기기 값'); What = '환경변수와 Claude 설정(settings.json)에 넣은 값 — 설치 뒤 직접 바꾼 값은 그대로 둡니다' }
   @{ Label = '도구에 넣은 규범 · 스킬'; Doc = @('제작자 칸이 놓은 것', '칸 없이 깔린 스킬', '안티그래비티의 훅', '안티그래비티의 리뷰 에이전트', 'Copilot 의 훅과 스킬 설명 한도', 'Codex 훅', '브라우저 MCP', '자동 승인'); What = 'Claude · Codex · agy · Copilot 에 넣은 규범 · 룰 · 에이전트 · 스킬 · 훅, 브라우저 MCP 등록, 자동 승인 설정' }

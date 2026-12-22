@@ -31,7 +31,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 
 | 무엇 | 드는 것 | 손으로 지울 때 |
 |---|---|---|
-| 자동 업데이트 작업 | 작업 스케줄러에 등록한 PAISetup-AutoRun · PAISetup-AutoRun-Night 작업 | [자동 실행 작업](#자동-실행-작업) |
+| 자동 업데이트 작업 | 작업 스케줄러에 등록한 PAISetup-AutoRun · PAISetup-AutoRun-Night · PAISetup-CopilotTray 작업 | [자동 실행 작업](#자동-실행-작업) |
 | 회사 게이트웨이 연결 | 게이트웨이 주소와 API 키, 로컬 프록시, Codex · Antigravity 의 회사 설정 | [사용자 환경변수](#사용자-환경변수) · [프록시 감시 작업](#프록시-감시-작업) · [Codex 와 안티그래비티의 회사 설정](#codex-와-안티그래비티의-회사-설정) |
 | 설치가 넣은 설정 값 | 환경변수와 Claude 설정(settings.json)에 넣은 값 — 설치 뒤 직접 바꾼 값은 그대로 둡니다 | [사용자 환경변수](#사용자-환경변수) · [Claude 홈 설정](#claude-홈-설정) · [agy 맡기기 값](#agy-맡기기-값) · [Codex 와 Copilot 맡기기 값](#codex-와-copilot-맡기기-값) |
 | 도구에 넣은 규범 · 스킬 | Claude · Codex · agy · Copilot 에 넣은 규범 · 룰 · 에이전트 · 스킬 · 훅, 브라우저 MCP 등록, 자동 승인 설정 | [제작자 칸이 놓은 것](#제작자-칸이-놓은-것) · [칸 없이 깔린 스킬](#칸-없이-깔린-스킬) · [안티그래비티의 훅](#안티그래비티의-훅) · [안티그래비티의 리뷰 에이전트](#안티그래비티의-리뷰-에이전트) · [Copilot 의 훅과 스킬 설명 한도](#copilot-의-훅과-스킬-설명-한도) · [Codex 훅](#codex-훅) · [브라우저 MCP](#브라우저-mcp) · [자동 승인](#자동-승인) |
@@ -100,7 +100,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 | Claude 를 뺀다 | 홈 설정의 Claude 훅 등록을 놓는 프로그램이 걷는다 |
 | 안티그래비티를 뺀다 | `~/.gemini/config/hooks.json` 의 우리 항목 셋을 걷는다(꺼 둔 것도). 리뷰 에이전트 `~/.gemini/config/agents/change-review.md` 는 놓는 프로그램이 걷는다 |
 | Codex 를 뺀다 | `~/.codex/config.toml` 의 우리 훅을 걷는다 — 파이썬 3.11 이상이 있을 때만이고, 없으면 노란 줄로 알리고 남긴다 |
-| Copilot 을 뺀다 | `~/.copilot/settings.json` 의 우리 훅 항목을 걷고, 사용자 환경변수 `SKILL_CHAR_BUDGET` 은 설치가 심은 값 그대로일 때만 걷는다 |
+| Copilot 을 뺀다 | 트레이에 띄우는 작업 `PAISetup-CopilotTray` 를 걷고(「사용 안 함」으로 둔 것은 둔다), `~/.copilot/settings.json` 의 우리 훅 항목을 걷고, 사용자 환경변수 `SKILL_CHAR_BUDGET` 은 설치가 심은 값 그대로일 때만 걷는다 |
 | 그 도구를 뺀다 | 칸을 끈 그 도구 홈에 칸 없이 깐 스킬(기록에 든 이름 — 그 홈의 백업 자리로 옮긴다)과, 자동 승인 값 가운데 설치가 심은 그대로인 것을 걷는다 |
 | 브라우저 MCP 를 단 도구를 뺀다 | 그 도구의 `playwright` 등록 가운데 우리 것만 걷는다 |
 | 제작자 칸을 다 끈다 | 놓는 프로그램이 제가 놓은 규범 · 룰 · 에이전트 · 스킬을 걷는다 |
@@ -114,10 +114,10 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 
 ### 자동 실행 작업
 
-로그온 · 밤마다 도는 자동 실행 작업 `PAISetup-AutoRun` · `PAISetup-AutoRun-Night` 은 「작업 스케줄러」를 열어 그 이름들을 지운다. 아래 명령의 `PAISetup-EpLogin` 은 회사 PC 의 로그온 EP 로그인 창 작업이다 — 설치가 이제 걸지 않고 돌 때마다 걷지만, 그 판을 안 받은 PC 에는 남아 있을 수 있다.
+로그온 · 밤마다 도는 자동 실행 작업 `PAISetup-AutoRun` · `PAISetup-AutoRun-Night` 과 회사 PC 에서 Copilot 을 트레이에 띄우는 작업 `PAISetup-CopilotTray` 는 「작업 스케줄러」를 열어 그 이름들을 지운다. 아래 명령의 `PAISetup-EpLogin` 은 회사 PC 의 로그온 EP 로그인 창 작업이다 — 설치가 이제 걸지 않고 돌 때마다 걷지만, 그 판을 안 받은 PC 에는 남아 있을 수 있다.
 
 ```powershell
-Unregister-ScheduledTask -TaskName PAISetup-AutoRun,PAISetup-AutoRun-Night,PAISetup-EpLogin -Confirm:$false -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName PAISetup-AutoRun,PAISetup-AutoRun-Night,PAISetup-CopilotTray,PAISetup-EpLogin -Confirm:$false -ErrorAction SilentlyContinue
 ```
 
 ⚠ 다른 무엇보다 이것을 먼저 지운다 — [지우는 차례](#지우는-차례).

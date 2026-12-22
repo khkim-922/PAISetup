@@ -12,6 +12,9 @@ if ($appSwitch.Extra) {
               $appSwitch.Extra) -ForegroundColor Yellow
 }
 $appPicks = @($DesktopApps | Where-Object { $PickKeys -contains $_.Key })
+# Copilot 데스크탑이 이 걸음 앞에 떠 있었나 — 올리는 설치본이 떠 있는 앱을 끈다. 「부팅 시 자동 실행」의 `Sync-CopilotTrayTask` 가 밤 회차
+#   끝에 다시 띄울지를 이 값으로 가른다.
+$copilotWasUp = [bool]@(Get-Process -Name 'github' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '*\GitHub Copilot\github.exe' }).Count
 
 # ── Codex 데스크탑의 샌드박스 키 — 데스크탑을 깔기 **앞에** `config.toml` 에 `[windows]` 의 `sandbox` 를 둔다 ──
 # 데스크탑의 앱 서버는 뜰 때 이 키를 한 번 읽어 샌드박스 판을 굳힌다. 키 없이 뜨면 앱은 샌드박스 「첫 설정」 길을 타고, 그 길 끝에서
