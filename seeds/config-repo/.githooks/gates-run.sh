@@ -28,6 +28,7 @@
 #              GATES_CHANGED — 이 판에서 바뀐 경로를 한 줄에 하나 든 파일(셸 경로). 그 절에 [when] 선언을 든
 #                조각이 있고 바뀐 경로를 물을 수 있을 때만 선다 — 없으면 조각이 제 손으로 묻는다.
 #                상태(더함 · 지움)는 안 든다. 옮긴 파일은 옛 자리와 새 자리가 다 선다
+#              GATES_BASE — pre-push 절에서 고친 경로를 세는 기준 커밋(gates_push_base 가 정한다). 못 정했으면 안 선다
 #              commit-msg 절의 조각은 메시지 파일 경로를 $1 로 받는다
 #              pre-push 절의 조각은 원격 이름 · 주소를 $1 · $2 로 받는다
 #              표준입력은 늘 비어 있다 — 러너가 막는다(아래 고리)
@@ -72,7 +73,7 @@
 #   걷은 조각(`_GATES_RETIRED`)은 예외다 — 못 찾아도 말없이 지나간다.
 #
 # ── 고르기([when]) ──────────────────────────────────────────────────────────
-#   바뀐 경로 — pre-commit 은 담긴 것(`git diff --cached`), pre-push 는 올라갈 가지와 갈라진 자리부터 미는
+#   바뀐 경로 — pre-commit 은 담긴 것(`git diff --cached`), pre-push 는 기준(gates_push_base)과 갈라진 자리부터 미는
 #     커밋(HEAD)까지다. 작업 트리는 안 센다 — 커밋 안 한 고침은 푸시에 안 실려, 그것으로 조각을 깨우면 재지도 실리지도 않을
 #     고침이 검사만 돌린다. 조각이 작업 트리를 재든 미는 커밋을 재든 같다. 커밋한 뒤 작업 트리에서만 되돌린 경로는 미는
 #     커밋에 들어 있어 깨운다. 상태로 거르지 않고(지운 것도 바뀐 것이다)
@@ -101,7 +102,7 @@
 #   띄울 조각마다 지문을 내어(곁의 도장 손 `gate-stamp.py`) 같은 지문의 마지막 판정이 그날의 초록이면 안 띄우고 「앞서 쟀다」
 #   줄에 이름과 잰 시각을 댄다. 돈 조각은 판정을 지문과 함께 남긴다 — 손으로 몸통을 부른 판(`sh .githooks/pre-commit`)이 남긴
 #   도장을 뒤의 커밋이, 막힌 커밋의 도장을 다시 친 커밋이 읽는다. 지문의 입력: 단계 · 조각 파일 · 이 러너 · 선언 · 바뀐 경로
-#   목록 · 조각에 넘길 인자(파일이면 그 바이트) · 저장소의 작업 트리가 보는 판(HEAD 커밋 · 색인 — 훅이 준 색인 그대로 · 색인과
+#   목록과 그 기준(GATES_BASE — 목록이 같아도 기준의 옛 판을 읽는 조각이 있다) · 조각에 넘길 인자(파일이면 그 바이트) · 저장소의 작업 트리가 보는 판(HEAD 커밋 · 색인 — 훅이 준 색인 그대로 · 색인과
 #   다른 파일과 무시 안 된 새 파일의 바이트) · 러너가 저장소 밖에 서면 그쪽 저장소의 판.
 #   ⚠ **조각이 무엇을 읽는지 러너는 모른다** — 그래서 저장소 판 전부를 입력으로 든다. 한 글자만 바뀌어도 다 다시 돈다. 저장소와
 #     러너 자리 밖을 읽는 조각(형제 저장소 · 홈 · 배포본 작업 나무)은 선언 [fresh] 에 까닭과 함께 적어 늘 돌게 한다.
@@ -205,8 +206,32 @@ _gates_conf() {
 # gate_list <절> <선언파일> — 절 안의 이름을 한 줄에 하나씩. 세션 진단도 이것을 부른다(파서를 두 벌 안 둔다).
 gate_list() { _gates_conf "$2" "$1" 0; }
 
+# gates_push_base [<원격 이름>] — 고친 경로를 세는 기준 커밋을 _gpb 에, 무엇으로 정했나를 _gpb_from 에 둔다. 0 = 섰다 · 1 = 못 정했다(까닭은 _gates_why).
+#   러너가 이미 정해 넘긴 GATES_BASE 가 있으면 그것이다. 아니면 처음 서는 것과 갈라진 자리다 —
+#     미는 가지가 원격에서 선 커밋(GATES_PUSH_AT — pre-push 몸통이 준다. 여럿이면 그 모두와의 공통 조상) · 원격에 아직 없는 가지면
+#     upstream → 그 원격의 기본 가지(<원격>/HEAD · <원격>/main).
+#   ⚠ 미는 가지가 upstream 보다 먼저다 — 다른 가지를 upstream 으로 둔 채 `HEAD:main` 으로 밀면, upstream 에만 올라간 커밋이 main 에
+#     처음 오르는데도 고친 경로에서 빠진다. 원격의 그 밖의 가지는 같은 까닭으로 기준으로 안 쓴다. 원격에서 선 커밋이 이 클론에
+#     없어도(안 받아 온 채 강제 푸시) upstream 으로 안 물러선다.
+gates_push_base() {
+    _gpb=${GATES_BASE:-}; _gpb_from='러너가 정한 기준'
+    [ -z "$_gpb" ] || return 0
+    if [ -n "${GATES_PUSH_AT:-}" ]; then
+        # shellcheck disable=SC2086 # 빈칸으로 가른 커밋들이다
+        _gpb_from='미는 원격 가지'; _gpb=$(git merge-base --octopus $GATES_PUSH_AT HEAD 2>/dev/null) && return 0
+    else
+        _gpb_from='upstream'; _gpb=$(git merge-base '@{upstream}' HEAD 2>/dev/null) && return 0
+    fi
+    for _gpb_r in ${1:+"refs/remotes/$1/HEAD" "refs/remotes/$1/main"}; do
+        _gpb_from="원격 기본 가지(${_gpb_r#refs/remotes/})"; _gpb=$(git merge-base "$_gpb_r" HEAD 2>/dev/null) && return 0
+    done
+    _gpb=''; _gpb_from=''
+    _gates_why="미는 원격 가지 · upstream · 원격 ${1:-?} 의 기본 가지가 다 없어 고친 경로를 못 가린다"
+    return 1
+}
+
 # gates_changed <절> <파일> [<거름>] — 이 판에서 바뀐 경로를 한 줄에 하나 <파일> 에 쓴다. <거름>(`--diff-filter` 의 값, 예 AD)을 주면
-#   그 상태의 경로만 쓴다 — 조각이 「있음이 바뀐 것」만 물을 때 같은 바탕(올라갈 가지와 갈라진 자리)에서 묻는다.
+#   그 상태의 경로만 쓴다 — 조각이 「있음이 바뀐 것」만 물을 때 같은 바탕(gates_push_base)에서 묻는다.
 #   0 = 섰다 · 1 = 못 세웠다(까닭은 _gates_why). 뜻은 머리말 「고르기」가 든다.
 gates_changed() {
     _gates_why=''
@@ -215,11 +240,10 @@ gates_changed() {
             git -c core.quotePath=false diff --cached --name-only --no-renames ${3:+--diff-filter=$3} >"$2" 2>/dev/null ||
                 { _gates_why='담긴 것을 못 물었다(git diff --cached)'; return 1; } ;;
         pre-push)
-            _gc_base=$(git merge-base '@{upstream}' HEAD 2>/dev/null) ||
-                { _gates_why='올라갈 가지(upstream)가 없어 고친 경로를 못 가린다'; return 1; }
+            gates_push_base "${_gates_remote:-}" || return 1
             # 미는 커밋까지만 묻는다 — 뜻은 머리말 「고르기」.
             # ⚠ 아래 줄은 한 줄로 두고 끝의 ` HEAD` 를 지키라 — 게이트지기 검사가 그 낱말을 지운 러너(작업 트리를 세는 러너)로 양성 대조를 돈다.
-            git -c core.quotePath=false diff --name-only --no-renames ${3:+--diff-filter=$3} "$_gc_base" HEAD >"$2" 2>/dev/null || { _gates_why='미는 커밋의 경로를 못 뽑았다(git diff … HEAD)'; return 1; } ;;
+            git -c core.quotePath=false diff --name-only --no-renames ${3:+--diff-filter=$3} "$_gpb" HEAD >"$2" 2>/dev/null || { _gates_why='미는 커밋의 경로를 못 뽑았다(git diff … HEAD)'; return 1; } ;;
         *)
             _gates_why="[$1] 절은 바뀐 경로로 안 고른다"; return 1 ;;
     esac
@@ -578,6 +602,7 @@ _gates_stamp_look() {
     esac
     _gchg="	s=바뀐 경로 없음"
     [ -z "${GATES_CHANGED:-}" ] || _gchg="	f=$GATES_CHANGED"
+    _gchg="$_gchg	s=기준 ${GATES_BASE:-없음}"
     _gargs="	s=args"
     # 파일인 인자는 바이트만 든다 — 경로는 작업 나무마다 달라(메시지 파일) 같은 바이트의 도장을 못 읽게 한다
     for _ga in "$@"; do
@@ -843,6 +868,7 @@ _gates_report() {
     [ -z "$_seen" ] || printf '· 앞서 쟀다 %s개 — 같은 입력으로 오늘 이미 초록이다(판정 도장 · 괄호는 잰 시각):%s\n' "$_nseen" "$_seen" >&2
     [ -z "$_stampwhy" ] || printf '· %s\n' "$_stampwhy" >&2
     [ -z "$_plan" ] || printf '· %s\n' "$_plan" >&2
+    [ -z "$_basefrom" ] || printf '· 고친 경로의 기준 — %s 와 갈라진 자리(%.8s)\n' "$_basefrom" "$GATES_BASE" >&2
     [ -z "$_gwhy" ] || printf '· 조각을 안 띄웠다 — %s\n' "$_gwhy" >&2
     [ -z "$_cant" ] || printf '· 못 쟀다:%s — 위 까닭을 본다. 초록은 여기까지다.\n' "$_cant" >&2
     [ "$_ran" -gt 0 ] || [ -n "$_cant" ] || [ -n "$_skip" ] || [ -n "$_retired" ] || [ -n "$_seen" ] ||
@@ -889,7 +915,12 @@ run_gates() {
     #   아래서 그 자리에 죽는다. 계약을 지키는 자리는 러너 한 곳이다.
     export PROJECT_DIR
     GATES_STAGE="$_stage"; export GATES_STAGE
-    unset GATES_CHANGED
+    unset GATES_CHANGED GATES_BASE
+    _basefrom=''; _gates_remote=''
+    [ "$_stage" != pre-push ] || _gates_remote=${1:-}
+    if [ "$_stage" = pre-push ] && gates_push_base "$_gates_remote"; then
+        GATES_BASE=$_gpb; export GATES_BASE; _basefrom=$_gpb_from
+    fi
 
     # 러너 곁 — 몸통이 제 자리에서 굳혀 넘긴다(GATES_DIR). 사본에서 돌면 저장소 `.githooks` 와
     #   같은 자리고, 저장소가 설정 저장소의 원본을 바로 가리킬 때는 원본 곁이다.
