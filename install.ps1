@@ -2576,37 +2576,12 @@ if ($hostAgy) {
 }
 }
 . Measure-AgyHookChecks
-# Copilot 훅 — 고른 판만 잰다. 이벤트마다 우리 항목(인자에 `copilot-hooks.py` 가 선 것)이 꼭 하나고, 그 등록이 부르는 해석기와 어댑터가
-#   디스크에 있나. 등록은 `cmd.exe` 가 둘 다 있을 때만 띄우고 진 끝도 0 으로 바꿔(어댑터 머리말 「재다 져도 막지 않는다」) 빠진 것은 훅이
-#   말없이 안 돈 채로 남는다 — 그래서 돌려 보지 않고 경로를 잰다. 이벤트는 씨앗 어댑터의 배선 표(`EVENTS`)에서 읽는다.
+# Copilot 훅 — 고른 판만 잰다. 이벤트마다 등록이 서고 그것이 부르는 파일이 있나(`Get-CopilotHookGaps`).
 # 남기는 이름 — 없음
 function Measure-CopilotHookChecks {
 if ($PickKeys -contains 'copilot') {
-  $cpNow = $null; $cpWhy = ''
-  # 이벤트는 어댑터가 거는 것과 같아야 한다 — 손으로 적으면 어댑터가 이벤트를 걷거나 더한 날 이 검증만 낡는다
-  $cpEvents = @()
-  try {
-    $cpTable = [regex]::Match([IO.File]::ReadAllText($copilotHookPlant), '(?ms)^EVENTS\s*=\s*\{(.*?)\}')
-    $cpEvents = @([regex]::Matches($cpTable.Groups[1].Value, "'([A-Za-z]+)'\s*:") | ForEach-Object { $_.Groups[1].Value })
-  } catch { }
-  if (-not $cpEvents.Count) { $cpWhy = '씨앗 어댑터의 이벤트 표(EVENTS)를 못 읽음' }
-  try { $cpNow = Get-Content -LiteralPath $CopilotCfg -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $cpWhy = 'settings.json 을 읽지 못함' }
-  if (-not $cpWhy -and -not $cpNow) { $cpWhy = 'settings.json 이 비었음' }
-  $cpBad = @()
-  if (-not $cpWhy) {
-    foreach ($ev in $cpEvents) {
-      $cpOurs = @(if ($cpNow.PSObject.Properties['hooks'] -and $cpNow.hooks.PSObject.Properties[$ev]) {
-        @($cpNow.hooks.$ev) | Where-Object { @(@($_.args) | Where-Object { ([string]$_ -split '[\\/]')[-1] -ieq 'copilot-hooks.py' }).Count } })
-      if ($cpOurs.Count -ne 1) { $cpBad += "$ev 의 우리 항목 $($cpOurs.Count)개"; continue }
-      $cpArgs = @(@($cpOurs[0].args) | ForEach-Object { [string]$_ })
-      $cpX = [array]::IndexOf($cpArgs, '-X')
-      $cpPy = if ($cpX -gt 0) { $cpArgs[$cpX - 1] } else { '' }
-      $cpSc = @($cpArgs | Where-Object { ($_ -split '[\\/]')[-1] -ieq 'copilot-hooks.py' }) | Select-Object -Last 1
-      if (-not $cpPy -or -not (Test-Path -LiteralPath $cpPy -PathType Leaf)) { $cpBad += "$ev 의 해석기가 없음($cpPy)" }
-      if (-not (Test-Path -LiteralPath $cpSc -PathType Leaf)) { $cpBad += "$ev 의 어댑터가 없음($cpSc)" }
-    }
-  }
-  $cpSay = if ($cpWhy) { $cpWhy } else { $cpBad -join ' · ' }
+  $cpEvents = @(Get-CopilotHookEvents $copilotHookPlant)
+  $cpSay = @(Get-CopilotHookGaps $CopilotCfg $cpEvents) -join ' · '
   # 「도구별 홈」이 python 을 못 재 등록을 안 한 판은 [?] 다 — 브라우저 MCP 칸과 같은 자다
   if ($copilotHookPython -eq 'unmeasured') { Add-Check @{ Name = 'Copilot 훅 배선'; State = 'unmeasured'; Probe = 'python --version' } }
   else { Add-Check @{ Name = "Copilot 훅 배선 ($CopilotCfg 의 $($cpEvents -join ' · ')$(if ($cpSay) { ' — ' + $cpSay }))"; Ok = (-not $cpSay) } }

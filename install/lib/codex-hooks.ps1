@@ -1,4 +1,4 @@
-﻿#region 도구별 · Codex · agy 훅 — 씨앗의 파이썬 어댑터를 부르는 손가락 · 고르지 않은 도구에서 우리 훅을 걷는다
+﻿#region 도구별 · Codex · agy · Copilot 훅 — 씨앗의 파이썬 어댑터를 부르는 손가락 · 고르지 않은 도구에서 우리 훅을 걷는다
 
 # 씨앗의 파이썬 어댑터(Codex 병합기 · 훅 신뢰 · agy · Copilot 훅 어댑터)를 한 번 부르고 그 말을 읽는다. 어댑터는 `KEY=값` 줄
 #   (`CHANGED=1` · `BACKUP=` · `SKIP=` · `ERROR=` · `SET=` · `UNSET=` · `KEPT=` · `TRUSTED_NOW=` · `UNMEASURED=`)로 말하고, 그 약속은 씨앗 쪽
@@ -27,6 +27,35 @@ function Invoke-SeedAdapter([string]$Adapter, [string[]]$AdapterArgs, [string]$F
 function Write-AdapterBackup([string[]]$Said) {
   $bak = @($Said | Where-Object { $_ -like 'BACKUP=*' }) | Select-Object -First 1
   if ($bak) { Write-Host "     변경 전 파일은 $($bak.Substring('BACKUP='.Length)) 에 백업함" }
+}
+
+# 씨앗의 Copilot 어댑터가 거는 이벤트 이름들 — 그 배선 표(`EVENTS`)에서 읽는다. 손으로 적으면 어댑터가 이벤트를 걷거나 더한 날 끝
+#   검증만 낡는다. 못 읽으면 아무것도 안 낸다.
+function Get-CopilotHookEvents([string]$Adapter) {
+  try {
+    $table = [regex]::Match([IO.File]::ReadAllText($Adapter), '(?ms)^EVENTS\s*=\s*\{(.*?)\}')
+    [regex]::Matches($table.Groups[1].Value, "'([A-Za-z]+)'\s*:") | ForEach-Object { $_.Groups[1].Value }
+  } catch { }
+}
+
+# Copilot 설정(`$Config`)의 훅 등록에서 어긋난 것을 한 줄씩 낸다 — 다 섰으면 아무것도 안 낸다. 이벤트마다 우리 항목(인자에
+#   `copilot-hooks.py` 가 선 것)이 꼭 하나고, 그 등록이 부르는 해석기와 어댑터가 디스크에 있나. 등록은 `cmd.exe` 가 둘 다 있을 때만 띄우고
+#   진 끝도 0 으로 바꿔(어댑터 머리말 「재다 져도 막지 않는다」) 빠진 것은 훅이 말없이 안 돈 채로 남는다 — 그래서 돌려 보지 않고 경로를 잰다.
+function Get-CopilotHookGaps([string]$Config, [string[]]$Events) {
+  try { $now = Get-Content -LiteralPath $Config -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return 'settings.json 을 읽지 못함' }
+  if (-not $Events) { return '씨앗 어댑터의 이벤트 표(EVENTS)를 못 읽음' }
+  if (-not $now) { return 'settings.json 이 비었음' }
+  foreach ($ev in $Events) {
+    $ours = @(if ($now.PSObject.Properties['hooks'] -and $now.hooks.PSObject.Properties[$ev]) {
+      @($now.hooks.$ev) | Where-Object { @(@($_.args) | Where-Object { ([string]$_ -split '[\\/]')[-1] -ieq 'copilot-hooks.py' }).Count } })
+    if ($ours.Count -ne 1) { "$ev 의 우리 항목 $($ours.Count)개"; continue }
+    $words = @(@($ours[0].args) | ForEach-Object { [string]$_ })
+    $x = [array]::IndexOf($words, '-X')
+    $py = if ($x -gt 0) { $words[$x - 1] } else { '' }
+    $script = @($words | Where-Object { ($_ -split '[\\/]')[-1] -ieq 'copilot-hooks.py' }) | Select-Object -Last 1
+    if (-not $py -or -not (Test-Path -LiteralPath $py -PathType Leaf)) { "$ev 의 해석기가 없음($py)" }
+    if (-not (Test-Path -LiteralPath $script -PathType Leaf)) { "$ev 의 어댑터가 없음($script)" }
+  }
 }
 
 # 걷는 손은 씨앗의 Codex 병합기 · agy 어댑터의 걷기 판이다 — 무엇이 우리 것이고 남의 훅과 그 자리를 어떻게 지키나는 그 파일의
