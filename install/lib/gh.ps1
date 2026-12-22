@@ -269,6 +269,16 @@ function Get-CopilotLoginResult([Diagnostics.Process]$Proc, $TokenOverrides, [st
   return @{ State = 'ok'; Ok = $true }
 }
 
+# 저장 로그인보다 먼저 쓰이는 토큰을 지우는 명령을 사람이 읽을 줄로 낸다 — 현재 터미널 한 줄과 선 범위마다 한 줄. 값은 안 싣는다.
+function Get-TokenRemoveLines($TokenOverrides) {
+  $names = @($TokenOverrides | ForEach-Object { $_.Name } | Sort-Object -Unique)
+  "    현재 터미널: Remove-Item $(@($names | ForEach-Object { "Env:$_" }) -join ', ')"
+  foreach ($o in @($TokenOverrides)) {
+    $admin = if ($o.Scope -eq 'Machine') { ' (관리자 PowerShell)' } else { '' }
+    "    {0} 환경변수{1}: [Environment]::SetEnvironmentVariable('{2}', `$null, '{0}')" -f $o.Scope, $admin, $o.Name
+  }
+}
+
 # Copilot 로그인 결과를 사람이 바로 고칠 수 있는 줄로 옮긴다.
 function Get-CopilotLoginLines($Result, $TokenOverrides) {
   $account = '회사 계정: EP아이디_PFM'
@@ -293,16 +303,10 @@ function Get-CopilotLoginLines($Result, $TokenOverrides) {
       ) }
     }
     'record-override' {
-      $currentRemove = @($names | ForEach-Object { "Env:$_" }) -join ', '
-      $persistentFix = @($overrides | ForEach-Object {
-        $admin = if ($_.Scope -eq 'Machine') { ' (관리자 PowerShell)' } else { '' }
-        "    $($_.Scope) 환경변수$admin`: [Environment]::SetEnvironmentVariable('$($_.Name)', `$null, '$($_.Scope)')"
-      })
       return @{ Ok = $false; Lines = @(
         "  ! Copilot 로그인 완료 기록은 있지만 $($names -join ' · ') 환경변수가 저장 자격보다 먼저 선택됩니다 — 브라우저를 열지 않음"
         "    새 터미널을 열기 전에 이 값들을 지우고, $account 로 다시 실행하세요"
-        "    현재 터미널: Remove-Item $currentRemove"
-      ) + $persistentFix + $fix }
+      ) + (Get-TokenRemoveLines $overrides) + $fix }
     }
     'record-unmeasured' {
       $recordPath = if ($Result.Path) { $Result.Path -replace "'", "''" } else { '' }
@@ -316,16 +320,10 @@ function Get-CopilotLoginLines($Result, $TokenOverrides) {
       ) + $removeRecord + $fix }
     }
     'override' {
-      $currentRemove = @($names | ForEach-Object { "Env:$_" }) -join ', '
-      $persistentFix = @($overrides | ForEach-Object {
-        $admin = if ($_.Scope -eq 'Machine') { ' (관리자 PowerShell)' } else { '' }
-        "    $($_.Scope) 환경변수$admin`: [Environment]::SetEnvironmentVariable('$($_.Name)', `$null, '$($_.Scope)')"
-      })
       return @{ Ok = $false; Lines = @(
         "  ! Copilot OAuth 는 끝났지만 $($names -join ' · ') 환경변수가 다음 실행에서 저장 자격보다 먼저 선택됩니다"
         "    새 터미널을 열기 전에 이 값들을 지우고, $account 로 다시 실행하세요"
-        "    현재 터미널: Remove-Item $currentRemove"
-      ) + $persistentFix + $fix }
+      ) + (Get-TokenRemoveLines $overrides) + $fix }
     }
     'pending' {
       return @{ Ok = $false; Lines = @(
