@@ -182,6 +182,11 @@ $AutoRunNightTaskName = 'PAISetup-AutoRun-Night'
 # 로그온 EP 로그인 창 작업 — 설치기는 이 작업을 걸지 않는다. 「부팅 시 자동 실행」 칸이 회차마다 있으면 걷는다(기존 설치본이 회사 PC 에 걸어
 #   둔 것). 자동 실행이 켜졌나를 묻는 자리(`Get-AutoRunDefault` · `-Describe`)는 위 둘만 본다.
 $AutoRunEpTaskName    = 'PAISetup-EpLogin'
+# 로그온하면 GitHub Copilot 데스크탑을 트레이에 띄우는 작업 — 사내에서 Copilot 을 고른 PC 에만 「부팅 시 자동 실행」 칸이 걸고 걷는다.
+#   자동 실행을 끄거나 걷어내면 함께 걷힌다. 몸통과 그 끝 한 줄은 `$RecordRoot` 에 선다.
+$CopilotTrayTaskName  = 'PAISetup-CopilotTray'
+$CopilotTrayBody      = 'copilot-tray.ps1'
+$CopilotTrayLast      = '.copilot-tray-last'
 # 회사 키 덩이 — 이 사용자만 푸는 암호(DPAPI)로 둔 회사 키다. 「키와 값」이 맞추고 푼다. `-Describe` 는 풀리는 덩이가 있나만
 #   `company-key|yes·no` 로 낸다 — 값은 안 낸다. 창은 그 답으로 사내 키 칸이 비어도 설치를 받는다.
 $CompanyKeyBlob   = Join-Path $RecordRoot 'company-key.dpapi'
@@ -1943,6 +1948,8 @@ $AutoRunSiteWait      = 60
 $AutoRunGate          = 'autorun-gate.ps1'
 $AutoRunProgress      = 'autorun-progress.ps1'
 $AutoRunNightMarker   = 'param([switch]$Night)'
+$CopilotTrayDelay     = New-TimeSpan -Seconds 30   # 로그온 자동 실행이 먼저 서게 — 몸통이 그 끝을 기다렸다가 앱을 띄운다
+$CopilotTrayLimit     = New-TimeSpan -Hours 2      # 한 회차의 울타리 — 설치를 기다리는 시한은 몸통이 따로 든다
 
 # 파일 끝 줄바꿈은 자동 실행 스크립트에 쓰지 않고, 줄끝은 항상 LF 로 맞춘다.
 function Read-AutoRunTemplate([string]$Name) {
@@ -2107,6 +2114,48 @@ if ($null -ne $wantAutoRun) {
     }
     }
     . Remove-EpLoginTask
+
+    # Copilot 데스크탑을 트레이에 띄우는 작업을 맞춘다 — 사내에서 Copilot 을 고른 판이면 걸고, 아니면 걷는다. 앱은 로그온 자동 실행이
+    #   끝난 뒤에 뜬다 — 떠 있으면 저장소 목록 · 신뢰 심기가 다음 설치로 밀리고, 앱을 올리는 설치본이 떠 있는 앱을 끈다.
+    # ⚠ **사람이 작업 스케줄러에서 「사용 안 함」으로 둔 작업은 걸지도 걷지도 않는다** — `Register-ScheduledTask -Force` 는 다시 켠다.
+    # 창을 안 띄우는 판은 끝에 작업을 한 번 부른다(앱이 떠 있으면 몸통이 물러난다) — 로그온마다 초기화되는 PC 는 이 설치가 작업을 걸 때
+    #   로그온이 이미 지났다. 밤 회차는 앱이 떠 있던 PC 에서만 부른다 — 앱을 올리며 꺼진 것을 되돌릴 뿐, 사람이 끈 앱을 살리지 않는다.
+    # 남기는 이름 — 없음
+    function Sync-CopilotTrayTask {
+    $trayNow = Get-ScheduledTask -TaskName $CopilotTrayTaskName -ErrorAction SilentlyContinue
+    if ($trayNow -and -not $trayNow.Settings.Enabled) {   # `State` 는 꺼 두어도 도는 동안 Running 이다
+      Write-Host "  Copilot 트레이 실행 — 이 PC 에서 꺼 둠 (작업 스케줄러 · $CopilotTrayTaskName)"
+      return
+    }
+    try {
+      if (-not $inside -or $PickKeys -notcontains 'copilot') {
+        if ($trayNow) {
+          Unregister-ScheduledTask -TaskName $CopilotTrayTaskName -Confirm:$false -ErrorAction Stop
+          Write-Host "  Copilot 트레이 실행 — 등록 해제함 (작업 스케줄러 · $CopilotTrayTaskName · 사내에서 Copilot 을 고른 PC 에서만 사용)" -ForegroundColor Green
+        }
+        return
+      }
+      $trayApp = @($DesktopApps | Where-Object { $_.Key -eq 'copilot' })[0].Reg
+      $trayBody = Join-Path $setupRoot $CopilotTrayBody
+      [IO.File]::WriteAllText($trayBody, (Read-AutoRunTemplate $CopilotTrayBody).Replace('@@APP@@', $trayApp).
+                                Replace('@@TASK@@', $CopilotTrayTaskName).Replace('@@LAST@@', $CopilotTrayLast).Replace('@@GATE@@', $AutoRunGate).
+                                Replace('# @@ENGINE@@', "function Get-EngineKind {${function:Get-EngineKind}}"), [System.Text.Encoding]::UTF8)
+      $trayRun = "-NoProfile -ExecutionPolicy Bypass -File `"$trayBody`""
+      $trayAction = if ($headless) { New-ScheduledTaskAction -Execute $conhost -Argument "--headless `"$psExe`" $trayRun" }
+                    else           { New-ScheduledTaskAction -Execute $psExe -Argument "-WindowStyle Hidden $trayRun" }
+      $trayLogon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+      $trayLogon.Delay = [System.Xml.XmlConvert]::ToString($CopilotTrayDelay)
+      $traySet = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+                   -ExecutionTimeLimit $CopilotTrayLimit -MultipleInstances IgnoreNew
+      Register-ScheduledTask -TaskName $CopilotTrayTaskName -Action $trayAction -Trigger $trayLogon -Principal $principal -Settings $traySet `
+                             -Description 'Starts GitHub Copilot in the notification area on logon (company PCs)' -Force -ErrorAction Stop | Out-Null
+      Write-Host "  Copilot 트레이 실행 — 등록함 (작업 스케줄러 · $CopilotTrayTaskName · 로그온 자동 실행이 끝난 뒤 시계 옆에 띄움)" -ForegroundColor Green
+      if ($NoLaunch -and (-not $NightRun -or $copilotWasUp)) { Start-ScheduledTask -TaskName $CopilotTrayTaskName -ErrorAction Stop }
+    } catch {
+      Write-Host "  ! Copilot 트레이 실행 스케줄러를 맞추지 못함 — $(Say-Why $_)" -ForegroundColor Yellow
+    }
+    }
+    . Sync-CopilotTrayTask
   } else {
     # 자동 실행을 끄는 판 — 작업 · 파일을 걷고 사람이 끈 기록을 적는다
     # 남기는 이름 — 없음
@@ -2116,7 +2165,7 @@ if ($null -ne $wantAutoRun) {
       # 걷으면 저것이 쓰던 파일도 같이 걷는다 — 남겨 두면 다음에 켤 때 지난 회차의 표지(「오늘 끝났다」 · 지난 자리)를 물려받는다.
       #   사람이 고른 것의 기록(`$ChoiceRecord`)은 자동 실행의 것이 아니라 안 걷는다 — 다음 설치 창 · 콘솔이 그것을 읽는다.
       $setupRoot = $RecordRoot
-      foreach ($f in @('autorun.ps1', '.autorun-stamp', '.autorun-night.env', '.autorun-last', $AutoRunGate, $AutoRunProgress, (Split-Path -Leaf $AutoRunSiteRecord))) {
+      foreach ($f in @('autorun.ps1', '.autorun-stamp', '.autorun-night.env', '.autorun-last', $AutoRunGate, $AutoRunProgress, $CopilotTrayBody, $CopilotTrayLast, (Split-Path -Leaf $AutoRunSiteRecord))) {
         Remove-Item -LiteralPath (Join-Path $setupRoot $f) -Force -ErrorAction SilentlyContinue
       }
       Write-Host "  부팅 시 자동 실행 — 등록 해제함 (작업 스케줄러 · $($gone -join ' · '))" -ForegroundColor Green
@@ -2867,6 +2916,9 @@ if ($wantAutoRun -eq $true) {
   # 두 작업이 다 서야 선 것이다 — 로그온 작업만 서면 안 끄는 PC 는 여전히 날마다 안 돈다.
   Add-Check @{ Name = "부팅 시 자동 실행 ($AutoRunTaskName · $AutoRunNightTaskName)"
                 Ok   = ((Test-AutoRunTask $AutoRunTaskName) -and (Test-AutoRunTask $AutoRunNightTaskName)) }
+  if ($inside -and $PickKeys -contains 'copilot') {
+    Add-Check @{ Name = "Copilot 트레이 실행 ($CopilotTrayTaskName)"; Ok = (Test-AutoRunTask $CopilotTrayTaskName) }
+  }
 }
 }  # 칸 문 「자동 실행」
 if (Test-StepOn 'tools', 'repo') {  # 칸 문 「규범 · 룰 · 스킬의 출처」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다 · 「도구별 홈」이 안 돈 판은 묶음의 세트를 안 놓았다

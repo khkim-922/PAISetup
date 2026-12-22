@@ -777,11 +777,11 @@ function Test-AutoRunTask([string]$Name) {
   return (Test-ScheduledTaskExists $Name)
 }
 
-# 자동 실행 작업 셋(로그온 · 밤 · 기존 EP 로그인)을 걷는다 — 「마무리」의 자동 실행 끄기와 걷어내기가 같이 쓴다. 작업마다 따로 걷어 하나를
+# 자동 실행 작업 넷(로그온 · 밤 · Copilot 트레이 · 기존 EP 로그인)을 걷는다 — 「마무리」의 자동 실행 끄기와 걷어내기가 같이 쓴다. 작업마다 따로 걷어 하나를
 #   못 걷어도 나머지는 걷는다. 내는 것 — 걷은 작업 이름들. 못 걷은 것은 노란 줄이다(작업 스케줄러가 막은 PC 는 IT 몫이다).
 function Remove-AutoRunTasks {
   $gone = @()
-  foreach ($tn in @($AutoRunTaskName, $AutoRunNightTaskName, $AutoRunEpTaskName)) {
+  foreach ($tn in @($AutoRunTaskName, $AutoRunNightTaskName, $CopilotTrayTaskName, $AutoRunEpTaskName)) {
     try {
       if (Test-AutoRunTask $tn) {
         Unregister-ScheduledTask -TaskName $tn -Confirm:$false -ErrorAction Stop
