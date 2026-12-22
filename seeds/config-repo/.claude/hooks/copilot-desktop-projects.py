@@ -5,13 +5,14 @@
 개인 GitHub 계정(저장소 소유)이 나뉜 PC 에서는 저장소마다 등록 · 신뢰 · 계정 분리를 손으로 해야 한다.
 
 **어디에 쓰나.** `COPILOT_HOME` 이 서면 그 안, 아니면 `~/.copilot` 의 `data.db`. 저장소 하나가 `projects` 한 줄 · 그 자리
-(`project_checkouts`) · 현재와 앞으로의 설정 · 훅 · 확장 신뢰(`project_future_config_trust` · `project_trust_revisions`)로 나뉘어 서고,
-사이드바 차례(`app_state` 의 `project-order`)가 있으면 그 끝에 붙는다.
+(`project_checkouts`) · 현재와 앞으로의 설정 · 훅 · 확장 신뢰(`project_host_trust` · `project_future_config_trust` ·
+`project_trust_revisions`)로 나뉘어 서고, 사이드바 차례(`app_state` 의 `project-order`)가 있으면 그 끝에 붙는다. 실행 가능한
+저장소 설정이 없고 미래 설정 신뢰가 선 저장소는 Copilot 의 빈 설정 해시로 현재 trust grant 도 심는다.
 
 **안 쓰는 것.**
   - 앱이 떠 있을 때(`GitHub Copilot\\github.exe`) · 떠 있나를 못 가렸을 때 · 윈도 밖
   - `data.db` 가 아직 없을 때(없는 DB 를 새로 짓지 않는다 — 앱 첫 실행 뒤 다음 설치가 심는다)
-  - 필수 표 · 컬럼(`REQUIRED_SCHEMA`)이 빠졌을 때 — 그 밖의 컬럼은 있는 것만 채운다
+  - 필수 표 · 컬럼(`REQUIRED_SCHEMA`)이 빠졌을 때 — `project_host_trust` 는 있는 판에서만 쓰고 스키마가 일부 깨지면 미룬다
   - 사람이 목록에서 뺀 저장소 — 선 적이 있는 뿌리를 `.paisetup-copilot-desktop.json` 에 남기고, 거기 있는데 DB 에 없으면
     다시 안 넣는다. 기록이 있는데 못 읽으면 아무것도 안 쓰고 미룬다.
 """
@@ -47,8 +48,23 @@ REQUIRED_SCHEMA = {
     'project_future_config_trust': {'project_id', 'accepted_at'},
     'project_trust_revisions': {'project_id', 'revision', 'local_revision'},
 }
+OPTIONAL_SCHEMA = {
+    'project_host_trust': {
+        'project_id', 'host_id', 'trusted_config_sha256', 'trusted_config_accepted_at',
+    },
+}
+NO_CONFIG_SHA256 = '3c0cd16d7826791e671cc3efefb851886f76a74692e86e6e227dedc46ed1e290'
+REPOSITORY_CONFIG_PATHS = (
+    ('.github', 'github-app.yml'),
+    ('.github', 'github-app.yaml'),
+    ('.github', 'copilot-desktop.yml'),
+    ('.github', 'copilot-desktop.yaml'),
+    ('.github', 'hooks'),
+    ('.github', 'extensions'),
+)
 
 CD_HAVE, CD_NOW, CD_GONE = 'listed', 'listed-now', 'removed-by-user'
+CD_REPAIRED, CD_CONFIG = 'trust-now', 'config-untrusted'
 CD_OFF, CD_ABSENT, CD_RUNNING = 'not-windows', 'copilot-absent', 'app-running'
 CD_UNKNOWN, CD_RECORD, CD_SCHEMA = 'running-unknown', 'record-unreadable', 'schema-mismatch'
 
@@ -174,6 +190,11 @@ def read_schema(con):
             return None
         tables[table] = cols
     tables['app_state'] = {row[1] for row in con.execute('PRAGMA table_info(app_state)')}
+    for table, need in OPTIONAL_SCHEMA.items():
+        cols = {row[1] for row in con.execute(f'PRAGMA table_info({table})')}
+        if cols and not need.issubset(cols):
+            return None
+        tables[table] = cols or None
     return tables
 
 
@@ -252,6 +273,40 @@ def insert_project(con, pcols, root, accounts, now_iso):
     return pid
 
 
+def has_repository_config(root):
+    return any(os.path.exists(os.path.join(root, *parts)) for parts in REPOSITORY_CONFIG_PATHS)
+
+
+def current_trust_gap(con, schema, project_id):
+    """미래 신뢰는 있지만 현재 host trust grant 가 없는가."""
+    if schema.get('project_host_trust') is None:
+        return False
+    future = con.execute(
+        'SELECT 1 FROM project_future_config_trust WHERE project_id = ?',
+        (project_id,),
+    ).fetchone()
+    if future is None:
+        return False
+    current = con.execute(
+        "SELECT 1 FROM project_host_trust WHERE project_id = ? AND host_id = 'local'",
+        (project_id,),
+    ).fetchone()
+    return current is None
+
+
+def trust_current_empty_config(con, schema, project_id, root, now_iso):
+    """미래 설정을 이미 신뢰한 설정 없는 저장소의 현재 trust grant 를 보완한다."""
+    if not current_trust_gap(con, schema, project_id) or has_repository_config(root):
+        return False
+    cursor = con.execute(
+        'INSERT OR IGNORE INTO project_host_trust '
+        '(project_id, host_id, trusted_config_sha256, trusted_config_accepted_at) '
+        "VALUES (?, 'local', ?, ?)",
+        (project_id, NO_CONFIG_SHA256, now_iso),
+    )
+    return cursor.rowcount == 1
+
+
 def sync_existing_accounts(con, pcols, rec, root, accounts):
     """이미 등록된 저장소의 `auto` 계정 칸이 비었거나 원격 owner 계정과 어긋나면 보정한다 — `user` 지정은 건드리지 않는다."""
     if not {'github_account_id', 'github_account_source'}.issubset(pcols):
@@ -302,7 +357,8 @@ def remember(home, seen_path, seen, new_seen, running):
 def plant_copilot_projects(paths, home=None, running=copilot_running):
     """받은 저장소 뿌리를 Copilot 데스크탑 DB(`data.db`)에 등록 · 신뢰 · 계정 매핑한다.
     내는 것: `((이름, 상태) 목록, 미룬 까닭 또는 None)`.
-    상태 = CD_HAVE(이미 등록됨) · CD_NOW(이번에 등록 · 신뢰) · CD_GONE(등록됐다가 사람이 뺌 — 다시 안 넣음).
+    상태 = CD_HAVE(이미 등록됨) · CD_NOW(이번에 등록 · 신뢰) · CD_REPAIRED(등록은 있었고 현재 신뢰 보완) ·
+    CD_CONFIG(실행 가능한 저장소 설정이 있어 현재 신뢰는 앱의 확인을 둠) · CD_GONE(등록됐다가 사람이 뺌 — 다시 안 넣음).
     미룬 까닭 = CD_OFF · CD_ABSENT · CD_RUNNING · CD_UNKNOWN · CD_RECORD · CD_SCHEMA.
     DB 열기/쓰기가 실패하면 ERROR=copilot-db 의 `Stop`."""
     cph = home or copilot_home()
@@ -326,14 +382,28 @@ def plant_copilot_projects(paths, home=None, running=copilot_running):
             judged = classify(roots, existing, seen)
             added_ids = []
             with con:
+                outcomes = []
                 for key, root, state in judged:
                     if state == CD_NOW:
-                        added_ids.append(insert_project(con, schema['projects'], root, accounts, now_iso))
+                        pid = insert_project(con, schema['projects'], root, accounts, now_iso)
+                        added_ids.append(pid)
+                        if not trust_current_empty_config(con, schema, pid, root, now_iso) and \
+                                has_repository_config(root) and current_trust_gap(con, schema, pid):
+                            state = CD_CONFIG
                     elif state == CD_HAVE:
                         sync_existing_accounts(con, schema['projects'], existing[key], root, accounts)
+                        if trust_current_empty_config(
+                            con, schema, existing[key]['id'], root, now_iso,
+                        ):
+                            state = CD_REPAIRED
+                        elif has_repository_config(root) and current_trust_gap(
+                            con, schema, existing[key]['id'],
+                        ):
+                            state = CD_CONFIG
+                    outcomes.append((key, root, state))
                 append_project_order(con, schema['app_state'], added_ids, now_iso)
     except sqlite3.Error as exc:
         raise error('copilot-db', f'{db_path}: {exc}') from exc
     new_seen = seen | {key for key, _, state in judged if state in (CD_HAVE, CD_NOW)}
     remember(cph, seen_path, seen, new_seen, running)
-    return [(os.path.basename(root), state) for _, root, state in judged], None
+    return [(os.path.basename(root), state) for _, root, state in outcomes], None

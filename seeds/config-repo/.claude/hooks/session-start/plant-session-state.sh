@@ -357,8 +357,15 @@ def say_held(label, mod, prefix, states, held, words):
     held 는 미룬 까닭의 이름(`RUNNING` …) → 글."""
     now = sum(1 for _, s in states if s == getattr(mod, prefix + "NOW"))
     gone = sum(1 for _, s in states if s == getattr(mod, prefix + "GONE"))
+    repaired_state, config_state = getattr(mod, prefix + "REPAIRED", None), getattr(mod, prefix + "CONFIG", None)
+    repaired = sum(1 for _, s in states if repaired_state and s == repaired_state)
+    config = sum(1 for _, s in states if config_state and s == config_state)
     if now:
         msgs.append(label + words["now"] % now)
+    if repaired:
+        msgs.append(label + words["repaired"] % repaired)
+    if config:
+        msgs.append(label + words["config"] % config)
     if held == getattr(mod, prefix + "RECORD"):   # 저절로 안 풀린다 — 말 수를 줄이는 판(MODE 가 install 이 아님)에서도 알린다
         msgs.append("  ! " + label[2:] + words["record"])
     if not install:
@@ -368,7 +375,7 @@ def say_held(label, mod, prefix, states, held, words):
             msgs.append(label + text)
     if gone:
         msgs.append(label + words["gone"] % gone)
-    if held is None and not (now or gone):
+    if held is None and not (now or gone or repaired or config):
         msgs.append(label + words["all"] % len(states))
 
 
@@ -535,6 +542,8 @@ def plant_copilot_desktop():
         return
     say_held(label, mod, "CD_", states, held, {
         "now": "%d 개 더하고 신뢰 · 계정을 심었다 (다음에 앱을 열면 보인다)",
+        "repaired": "%d 개는 등록돼 있었지만 현재 저장소 신뢰가 빠져 있었다 — 보완했다",
+        "config": "%d 개는 실행 가능한 저장소 설정이 있어 자동으로 현재 신뢰를 걸지 않았다 — 앱에서 확인한다",
         "record": "우리 기록(~/.copilot/%s)을 못 읽어 아무것도 안 더했다(사람이 뺀 것을 다시 넣지 않으려고)" % mod.SEEN_FILE,
         "held": {"RUNNING": "앱이 떠 있어 미뤘다 — 닫힌 뒤의 다음 설치가 더한다",
                  "UNKNOWN": "앱이 떠 있는지 못 가려 미뤘다 — 다음 설치가 다시 본다",
