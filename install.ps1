@@ -2145,6 +2145,23 @@ if ($null -ne $wantAutoRun) {
 
 
 }  # 「바꾸기」 문 — 사용자 PATH · 실행 정책 · 아이콘 · 자동 실행
+# ── Copilot 회사 계정 로그인 결과 — 「CLI」 걸음이 연 OAuth 를 여기서 한 번 잰다 ───────────────────────────
+# gh 개인 키링은 설정 저장소용으로 그대로 두고 Copilot CLI 저장 자격만 재려는 자리다. 프로세스 종료 0 은 OAuth 완료까지만
+#   증명하므로 회사 계정 형식은 화면에 다시 대고, 환경변수 토큰이 저장 자격보다 앞설 때는 성공으로 찍지 않는다.
+# 남기는 이름 — 없음
+function Write-CopilotLoginResult {
+if ($script:CopilotLogin) {
+  Write-Host ''
+  Write-Host '  Copilot 회사 계정 로그인' -ForegroundColor Cyan
+  $result = Get-CopilotLoginResult $script:CopilotLogin $script:CopilotPersistentTokens
+  $lines = Get-CopilotLoginLines $result $script:CopilotPersistentTokens
+  foreach ($line in $lines.Lines) {
+    Write-Host $line -ForegroundColor $(if ($lines.Ok) { 'Green' } else { 'Yellow' })
+  }
+}
+}
+. Write-CopilotLoginResult
+
 # ── Claude 구독 로그인 결과 — 「키와 값」 걸음이 연 로그인을 여기서 한 번 잰다 ─────────────────────────────────
 # 「키와 값」 걸음은 브라우저만 열고 설치를 잇는다(`$script:ClaudeLogin`). 그 사이 뒤 걸음들이 돌아, 사람이 로그인을 마칠 시간이
 #   거기서 난다. 여기는 검증 앞의 정한 자리라 한 번만 잰다 — 연 판에만 줄이 선다.
@@ -2907,9 +2924,9 @@ if ($useGateway -and $PlantedNew['ANTHROPIC_AUTH_TOKEN'] -and $userEnv['ANTHROPI
     Write-Host "  ! 회사 키 — 확인하지 못함 ($(if ($keyCode) { "응답 $keyCode" } else { '게이트웨이에 닿지 못함' }))" -ForegroundColor Yellow
   }
 }
-# gh 로그인 — 설정 저장소를 받는 PC 와 사외에서 Copilot 을 고른 PC 만 잰다. 그 둘이 이 로그인을 쓴다(개인 쪽 gh · git ·
-#   Copilot CLI). 사외가 아닌 자리의 Copilot 은 회사 Entra 로그인으로 설 수 있어 gh 로그인이 없어도 틀린 판이 아니다 — 그 로그인은
-#   사람이 Copilot 안에서 하고 설치는 안 잰다.
+# gh 로그인 — 설정 저장소를 받는 PC 와 사외에서 Copilot 을 고른 PC 만 잰다. 첫째는 개인 쪽 gh · git 으로 설정 저장소를
+#   받기 위한 것이고, 둘째는 사외 Copilot 이 저장 자격이 없을 때 쓰던 기존 gh 되돌림 동작을 보존하는 것이다. 사내 Copilot 은
+#   전용 OAuth 를 따로 시작하고 이 gh 성공 줄을 Copilot 회사 계정 로그인으로 읽지 않는다.
 # `$checks` 에 안 넣는다 — 무효 · 없음은 노란 줄이다. 다른 기기의 gh 로그인에 밀려 죽은 토큰은 이 설치가 못 세운 것이
 #   아니고 되살리는 것은 사람의 명령 한 번이라, 빨강으로 세면 멀쩡히 깔린 PC 가 실패로 끝난다.
 if (Test-StepOn 'repo') {  # 칸 문 「gh 로그인」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
