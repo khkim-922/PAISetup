@@ -2576,13 +2576,11 @@ if ($hostAgy) {
 }
 }
 . Measure-AgyHookChecks
-# Copilot 묶음 — 훅 · 스킬 설명 한도. 심는 조건 그대로(고른 판만) 잰다.
-# 훅 — 이벤트마다 우리 항목(인자에 `copilot-hooks.py` 가 선 것)이 꼭 하나고, 그 등록이 부르는 해석기와 어댑터가 디스크에 있나. 등록은
-#   `cmd.exe` 가 둘 다 있을 때만 띄우고 진 끝도 0 으로 바꿔(어댑터 머리말 「재다 져도 막지 않는다」) 빠진 것은 훅이 말없이 안 돈 채로
-#   남는다 — 그래서 돌려 보지 않고 경로를 잰다. 이벤트는 씨앗 어댑터의 배선 표(`EVENTS`)에서 읽는다. 부품 줄은 어댑터가 곁에서 불러 쓰는
-#   파일이고, 목록은 어댑터 머리의 파일 이름 줄(`<이름> = '<파일>.py'`)에서 짓는다 — 몸통 하나가 빠지면 그 판정만 말없이 진다.
+# Copilot 훅 — 고른 판만 잰다. 이벤트마다 우리 항목(인자에 `copilot-hooks.py` 가 선 것)이 꼭 하나고, 그 등록이 부르는 해석기와 어댑터가
+#   디스크에 있나. 등록은 `cmd.exe` 가 둘 다 있을 때만 띄우고 진 끝도 0 으로 바꿔(어댑터 머리말 「재다 져도 막지 않는다」) 빠진 것은 훅이
+#   말없이 안 돈 채로 남는다 — 그래서 돌려 보지 않고 경로를 잰다. 이벤트는 씨앗 어댑터의 배선 표(`EVENTS`)에서 읽는다.
 # 남기는 이름 — 없음
-function Measure-CopilotChecks {
+function Measure-CopilotHookChecks {
 if ($PickKeys -contains 'copilot') {
   $cpNow = $null; $cpWhy = ''
   # 이벤트는 어댑터가 거는 것과 같아야 한다 — 손으로 적으면 어댑터가 이벤트를 걷거나 더한 날 이 검증만 낡는다
@@ -2608,18 +2606,24 @@ if ($PickKeys -contains 'copilot') {
       if (-not (Test-Path -LiteralPath $cpSc -PathType Leaf)) { $cpBad += "$ev 의 어댑터가 없음($cpSc)" }
     }
   }
-  $cpSay = if ($cpWhy) { $cpWhy } elseif ($cpBad.Count) { $cpBad -join ' · ' } else { '' }
+  $cpSay = if ($cpWhy) { $cpWhy } else { $cpBad -join ' · ' }
   # 「도구별 홈」이 python 을 못 재 등록을 안 한 판은 [?] 다 — 브라우저 MCP 칸과 같은 자다
   if ($copilotHookPython -eq 'unmeasured') { Add-Check @{ Name = 'Copilot 훅 배선'; State = 'unmeasured'; Probe = 'python --version' } }
   else { Add-Check @{ Name = "Copilot 훅 배선 ($CopilotCfg 의 $($cpEvents -join ' · ')$(if ($cpSay) { ' — ' + $cpSay }))"; Ok = (-not $cpSay) } }
-  # 스킬 설명 한도 — 사람이 둔 다른 값도 선 것이다(그 값은 안 덮는다). 장부의 우리 값 그대로인가는 위 장부 칸이 잰다.
+}
+}
+. Measure-CopilotHookChecks
+# Copilot 스킬 설명 한도 — 고른 판만 잰다. 사람이 둔 다른 값도 선 것이다(그 값은 안 덮는다). 장부의 우리 값 그대로인가는 위 장부 칸이 잰다.
+# 남기는 이름 — 없음
+function Measure-CopilotSkillBudget {
+if ($PickKeys -contains 'copilot') {
   $cpBudget = [string]$userEnv['SKILL_CHAR_BUDGET']
   $cpBudgetWant = if ($CopilotSkillBudget) { [string]$CopilotSkillBudget['SKILL_CHAR_BUDGET'] } else { '' }
   $cpBudgetSay = if (-not $cpBudget) { '없음' } elseif ($cpBudget -ceq $cpBudgetWant) { $cpBudget } else { "$cpBudget · 사용자가 정한 값이라 덮어쓰지 않음" }
   Add-Check @{ Name = "Copilot 스킬 설명 한도 (사용자 환경 SKILL_CHAR_BUDGET = $cpBudgetSay)"; Ok = [bool]$cpBudget }
 }
 }
-. Measure-CopilotChecks
+. Measure-CopilotSkillBudget
 }  # 칸 문 「도구 훅」
 if (-not $Only) {  # 칸 문 「고른 도구 값」 — 설치 전체에서만 잰다 · 걷어내기는 끝에 이 값들을 걷는다
 # 고른 도구 값 · 고른 제품 값 — 손 · 설정 저장소의 배포 · 세션 훅이 읽는다
