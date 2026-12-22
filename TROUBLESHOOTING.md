@@ -73,6 +73,8 @@
 | `지정한 경로가 존재하지 않습니다` 창 | 「확인」을 누르면 설치는 이어서 돌고, 안 누르면 그 자리에서 멈춰 있다 |
 | `! Claude 데스크탑 — 찾지 못함. 시작 메뉴에서 직접 여세요` (다른 앱 이름으로도 뜬다) | 시작 메뉴에서 직접 열고, 그 줄을 그대로 설치본을 만든 사람에게 보낸다 |
 | 확장은 도는데 응답이 안 온다 | 낡은 창이라 VS Code 를 전부 닫고 새로 연다 |
+| `Copilot OAuth 로그인 이미 완료됨 — … 브라우저를 열지 않음` | 설치기에서 앞선 OAuth 완료 기록을 찾은 정상 상태다. 인증이 실제로 풀렸다면 줄의 `copilot login --web-flow --host https://github.com` 명령을 새 터미널에서 실행하고 `EP아이디_PFM` 으로 승인한다 |
+| `Copilot OAuth 완료 기록을 확인하지 못함 — 브라우저를 열지 않음` | 낡았거나 읽지 못한 설치 기록을 로그인 없음으로 판정하지 않고 브라우저도 열지 않은 상태다. 줄의 `copilot login --web-flow --host https://github.com` 명령을 새 터미널에서 실행한다 |
 | `Copilot OAuth 로그인이 아직 끝나지 않음 …` · `Copilot OAuth 로그인 프로세스가 … 끝남` | 브라우저를 다시 열 필요 없이 새 터미널에서 `copilot login --web-flow --host https://github.com` 을 실행하고, 회사 계정 `EP아이디_PFM` 으로 승인한다. Copilot 대화 안에서는 `/login` 을 쓴다 |
 | `Copilot OAuth 는 끝났지만 … 환경변수가 … 먼저 선택됩니다` | 그 줄에 적힌 토큰 환경변수 이름을 현재 셸에서 지운다(`Remove-Item Env:<이름>`). 사용자 값이면 `[Environment]::SetEnvironmentVariable('<이름>', $null, 'User')`, 시스템 값이면 관리자 PowerShell 에서 같은 명령의 마지막 범위를 `'Machine'` 으로 실행한다. 새 터미널에서 위 Copilot 로그인 명령을 다시 실행한다. 값 자체는 설치가 지우지 않는다 |
 | `! gh 로그인이 유효하지 않음 …` · `! gh 로그인 없음 …` | 새 터미널에서 그 줄이 든 명령(`gh auth login -s …`)을 한 번 친다 |

@@ -46,6 +46,10 @@ function Test-GhScopesHeld {
 $GhEnvTokens = @('GH_TOKEN', 'GITHUB_TOKEN')
 # Copilot CLI 가 저장한 로그인보다 먼저 쓰는 토큰 — 로그인 프로세스에서만 빼고, 사용자가 영속으로 둔 값은 삭제하지 않는다.
 $CopilotAuthTokenNames = @('COPILOT_GITHUB_TOKEN') + $GhEnvTokens
+$CopilotLoginRecordHeader = 'copilot-oauth-completed-v1'
+$CopilotLoginChildExitCode = 90
+$CopilotLoginRecordExitCode = 91
+$script:CopilotLoginGhLibraryPath = $PSCommandPath
 
 # 키링을 재는 한 번(`gh auth status` — GitHub 에 한 번 묻는다)에 주는 한도. 즉답 프로브(`$ProbeCap`)보다 길다 — 망을 한 번 탄다.
 $GhStatusCap = 30
@@ -117,10 +121,10 @@ function Test-CopilotLoginSupported {
   }
 }
 
-# 사용자 · 기계 범위에 선 Copilot 토큰의 이름과 범위만 돌려준다. 값은 읽어도 저장하거나 찍지 않는다.
-function Get-CopilotPersistentTokens {
+# 프로세스 · 사용자 · 기계 범위에 선 Copilot 토큰의 이름과 범위만 돌려준다. 값은 읽어도 저장하거나 찍지 않는다.
+function Get-CopilotTokenOverrides {
   foreach ($name in $CopilotAuthTokenNames) {
-    foreach ($scope in 'User', 'Machine') {
+    foreach ($scope in 'Process', 'User', 'Machine') {
       if ([Environment]::GetEnvironmentVariable($name, $scope)) {
         @{ Name = $name; Scope = $scope }
       }
@@ -128,13 +132,103 @@ function Get-CopilotPersistentTokens {
   }
 }
 
+# 이 설치기가 끝낸 Copilot OAuth 기록을 읽는다. 공개 CLI 상태 명령이 없으므로 계정 · 토큰 값 대신 OAuth 프로세스의
+#   종료 0 만 표지로 남긴다. 파일이 없다는 상태는 새 로그인 후보로, 다 읽은 표지가 아닌 파일은 못 잰 상태로 가른다.
+function Get-CopilotLoginRecord([string]$Path) {
+  try {
+    if (-not $Path) { return @{ State = 'none'; Why = '' } }
+    if (-not (Test-Path -LiteralPath $Path -ErrorAction Stop)) { return @{ State = 'none'; Why = '' } }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf -ErrorAction Stop)) {
+      return @{ State = 'unmeasured'; Why = '완료 기록 경로가 파일이 아님' }
+    }
+    $said = (Get-Content -LiteralPath $Path -Encoding UTF8 -Raw -ErrorAction Stop).Trim()
+    if ($said -eq $CopilotLoginRecordHeader) { return @{ State = 'ok'; Why = '' } }
+    return @{ State = 'unmeasured'; Why = '완료 기록의 형식이 맞지 않음' }
+  } catch {
+    return @{ State = 'unmeasured'; Why = $(($_.Exception.Message -split '\r?\n')[0]) }
+  }
+}
+
+# 같은 폴더 안의 임시 파일을 완성한 뒤 이름만 바꾼다 — 읽는 회차가 빈 파일을 완료 기록으로 보면 안 된다.
+function Write-CopilotLoginRecord([string]$Path) {
+  if (-not $Path) { throw 'Copilot 로그인 완료 기록 경로가 비어 있음' }
+  $parent = Split-Path -Parent $Path
+  if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
+    New-Item -ItemType Directory -Path $parent -Force -ErrorAction Stop | Out-Null
+  }
+  if ((Test-Path -LiteralPath $Path -ErrorAction Stop) -and
+      -not (Test-Path -LiteralPath $Path -PathType Leaf -ErrorAction Stop)) {
+    throw 'Copilot 로그인 완료 기록 경로가 파일이 아님'
+  }
+  $temp = "$Path.$PID.$([guid]::NewGuid().ToString('N')).tmp"
+  try {
+    Set-Content -LiteralPath $temp -Value $CopilotLoginRecordHeader -Encoding UTF8 -ErrorAction Stop
+    if (Test-Path -LiteralPath $Path -PathType Leaf -ErrorAction Stop) {
+      [IO.File]::Replace($temp, $Path, [System.Management.Automation.Language.NullString]::Value)
+    } else {
+      [IO.File]::Move($temp, $Path)
+    }
+  } finally {
+    Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Get-CopilotLoginGo([string]$RecordPath, $TokenOverrides) {
+  $record = Get-CopilotLoginRecord $RecordPath
+  if ($record.State -eq 'unmeasured') { return @{ State = 'record-unmeasured'; Why = $record.Why; Path = $RecordPath } }
+  if ($record.State -eq 'ok') {
+    if (@($TokenOverrides).Count) { return @{ State = 'record-override'; Why = '' } }
+    return @{ State = 'already'; Why = '' }
+  }
+  return @{ State = 'open'; Why = '' }
+}
+
 # 공식 Copilot OAuth 프로세스를 환경 토큰 없이 띄운다. 저장된 gh 개인 자격은 건드리지 않으며, 토큰 환경변수는 띄우는
-#   동안만 이 프로세스에서 빼고 되돌린다 — 셸 실행은 자식 환경을 따로 못 준다.
+#   동안만 이 프로세스에서 빼고 되돌린다 — 셸 실행은 자식 환경을 따로 못 준다. 완료 기록 경로가 있으면 OAuth 를 감싼
+#   PowerShell 이 끝나기 전에 기록을 써, 브라우저를 닫고 설치 창이 먼저 끝난 뒤에도 재실행이 상태를 읽게 한다.
 # ⚠ **셸 실행(`UseShellExecute`)으로 띄운다** — 아니면 자식이 설치 창의 기록 파일 손잡이를 물려받아, 사람이 로그인을 마칠
 #   때까지 설치 창이 그 파일을 못 지운다.
 # 입출력은 NUL 이다 — 숨은 콘솔을 주면 CLI 가 사람이 못 보는 창에 물음을 띄우고 기다릴 수 있다.
-function Start-CopilotLoginProcess([string]$Command = 'copilot') {
-  $native = New-NativeStart $Command (Join-NativeArgs @('login', '--web-flow', '--host', 'https://github.com'))
+function Start-CopilotLoginProcess([string]$Command = 'copilot', [string]$RecordPath = '') {
+  $native = $null
+  $childEnv = @{}
+  if ($RecordPath) {
+    $body = @'
+$library = $env:PAISETUP_COPILOT_GH_LIBRARY
+$command = $env:PAISETUP_COPILOT_LOGIN_COMMAND
+$record = $env:PAISETUP_COPILOT_LOGIN_RECORD
+$childFailed = [int]$env:PAISETUP_COPILOT_CHILD_EXIT_CODE
+$recordFailed = [int]$env:PAISETUP_COPILOT_RECORD_EXIT_CODE
+Remove-Item Env:PAISETUP_COPILOT_GH_LIBRARY, Env:PAISETUP_COPILOT_LOGIN_COMMAND,
+  Env:PAISETUP_COPILOT_LOGIN_RECORD, Env:PAISETUP_COPILOT_CHILD_EXIT_CODE,
+  Env:PAISETUP_COPILOT_RECORD_EXIT_CODE -ErrorAction SilentlyContinue
+try {
+  . $library
+  & $command login --web-flow --host https://github.com
+  $rc = $LASTEXITCODE
+} catch {
+  exit $childFailed
+}
+if ($rc -ne 0) { exit $rc }
+try {
+  Write-CopilotLoginRecord $record
+} catch {
+  exit $recordFailed
+}
+exit 0
+'@
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($body))
+    $native = New-NativeStart 'powershell.exe' (Join-NativeArgs @(
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded
+    ))
+    $childEnv['PAISETUP_COPILOT_GH_LIBRARY'] = $script:CopilotLoginGhLibraryPath
+    $childEnv['PAISETUP_COPILOT_LOGIN_COMMAND'] = $Command
+    $childEnv['PAISETUP_COPILOT_LOGIN_RECORD'] = $RecordPath
+    $childEnv['PAISETUP_COPILOT_CHILD_EXIT_CODE'] = "$CopilotLoginChildExitCode"
+    $childEnv['PAISETUP_COPILOT_RECORD_EXIT_CODE'] = "$CopilotLoginRecordExitCode"
+  } else {
+    $native = New-NativeStart $Command (Join-NativeArgs @('login', '--web-flow', '--host', 'https://github.com'))
+  }
   if (-not $native) { throw "Copilot CLI 실행기를 띄울 수 없음 ($Command)" }
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName        = Join-Path $env:SystemRoot 'System32\cmd.exe'
@@ -143,11 +237,13 @@ function Start-CopilotLoginProcess([string]$Command = 'copilot') {
   $psi.WindowStyle     = 'Hidden'
   $held = @{}
   foreach ($name in $CopilotAuthTokenNames) { $held[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
+  foreach ($name in $childEnv.Keys) { $held[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
   try {
     foreach ($name in $CopilotAuthTokenNames) { [Environment]::SetEnvironmentVariable($name, $null, 'Process') }
+    foreach ($name in $childEnv.Keys) { [Environment]::SetEnvironmentVariable($name, $childEnv[$name], 'Process') }
     $p = [Diagnostics.Process]::Start($psi)
   } finally {
-    foreach ($name in $CopilotAuthTokenNames) { [Environment]::SetEnvironmentVariable($name, $held[$name], 'Process') }
+    foreach ($name in $held.Keys) { [Environment]::SetEnvironmentVariable($name, $held[$name], 'Process') }
   }
   if (-not $p) { throw 'Copilot 로그인 프로세스를 시작하지 못함' }
   return $p
@@ -155,22 +251,28 @@ function Start-CopilotLoginProcess([string]$Command = 'copilot') {
 
 # 끝 검증이 프로세스의 상태와 영속 환경변수 우선권을 판정한다. 저장된 계정 이름은 CLI 의 공개 상태 명령이 없어
 #   확인하지 않으므로 OAuth 종료 코드 0 을 「회사 계정」이 아니라 OAuth 완료로만 읽는다.
-function Get-CopilotLoginResult([Diagnostics.Process]$Proc, $PersistentTokens) {
+function Get-CopilotLoginResult([Diagnostics.Process]$Proc, $TokenOverrides, [string]$RecordPath = '') {
   if (-not $Proc) { return @{ State = 'not-started'; Ok = $false } }
   try {
     if (-not $Proc.HasExited) { return @{ State = 'pending'; Ok = $false } }
+    if ($RecordPath -and $Proc.ExitCode -eq $CopilotLoginChildExitCode) {
+      return @{ State = 'start-failed'; Ok = $false; ExitCode = $Proc.ExitCode }
+    }
+    if ($RecordPath -and $Proc.ExitCode -eq $CopilotLoginRecordExitCode) {
+      return @{ State = 'record-failed'; Ok = $false; ExitCode = $Proc.ExitCode }
+    }
     if ($Proc.ExitCode -ne 0) { return @{ State = 'failed'; Ok = $false; ExitCode = $Proc.ExitCode } }
   } catch {
     return @{ State = 'unmeasured'; Ok = $false; Why = $(($_.Exception.Message -split '\r?\n')[0]) }
   }
-  if (@($PersistentTokens).Count) { return @{ State = 'override'; Ok = $false } }
+  if (@($TokenOverrides).Count) { return @{ State = 'override'; Ok = $false } }
   return @{ State = 'ok'; Ok = $true }
 }
 
 # Copilot 로그인 결과를 사람이 바로 고칠 수 있는 줄로 옮긴다.
-function Get-CopilotLoginLines($Result, $PersistentTokens) {
+function Get-CopilotLoginLines($Result, $TokenOverrides) {
   $account = '회사 계정: EP아이디_PFM'
-  $overrides = @($PersistentTokens)
+  $overrides = @($TokenOverrides)
   $names = @($overrides | ForEach-Object { $_.Name } | Sort-Object -Unique)
   $fix = @(
     '    새 터미널에서 실행: copilot login --web-flow --host https://github.com'
@@ -183,6 +285,35 @@ function Get-CopilotLoginLines($Result, $PersistentTokens) {
         "  [O] Copilot OAuth 로그인 완료 — $account 로 승인했는지 브라우저에서 확인하세요"
         '      gh 개인 로그인과 별도 저장된 Copilot 자격이며, 종료 코드로 계정 이름까지 확인하지는 않습니다'
       ) }
+    }
+    'already' {
+      return @{ Ok = $true; Lines = @(
+        '  [O] Copilot OAuth 로그인 이미 완료됨 — 저장된 완료 기록을 읽어 브라우저를 열지 않음'
+        "      인증이 풀렸으면 새 터미널에서 실행: copilot login --web-flow --host https://github.com ($account)"
+      ) }
+    }
+    'record-override' {
+      $currentRemove = @($names | ForEach-Object { "Env:$_" }) -join ', '
+      $persistentFix = @($overrides | ForEach-Object {
+        $admin = if ($_.Scope -eq 'Machine') { ' (관리자 PowerShell)' } else { '' }
+        "    $($_.Scope) 환경변수$admin`: [Environment]::SetEnvironmentVariable('$($_.Name)', `$null, '$($_.Scope)')"
+      })
+      return @{ Ok = $false; Lines = @(
+        "  ! Copilot 로그인 완료 기록은 있지만 $($names -join ' · ') 환경변수가 저장 자격보다 먼저 선택됩니다 — 브라우저를 열지 않음"
+        "    새 터미널을 열기 전에 이 값들을 지우고, $account 로 다시 실행하세요"
+        "    현재 터미널: Remove-Item $currentRemove"
+      ) + $persistentFix + $fix }
+    }
+    'record-unmeasured' {
+      $recordPath = if ($Result.Path) { $Result.Path -replace "'", "''" } else { '' }
+      $removeRecord = if ($recordPath) {
+        @("    손상된 설치 기록을 지운 뒤 다시 설치: Remove-Item -LiteralPath '$recordPath'")
+      } else {
+        @()
+      }
+      return @{ Ok = $false; Lines = @(
+        "  ! Copilot OAuth 완료 기록을 확인하지 못함 — 브라우저를 열지 않음 ($($Result.Why))"
+      ) + $removeRecord + $fix }
     }
     'override' {
       $currentRemove = @($names | ForEach-Object { "Env:$_" }) -join ', '
@@ -204,6 +335,16 @@ function Get-CopilotLoginLines($Result, $PersistentTokens) {
     'failed' {
       return @{ Ok = $false; Lines = @(
         "  ! Copilot OAuth 로그인 프로세스가 종료 코드 $($Result.ExitCode) 로 끝남"
+      ) + $fix }
+    }
+    'start-failed' {
+      return @{ Ok = $false; Lines = @(
+        '  ! Copilot OAuth 로그인 프로세스를 시작하지 못함'
+      ) + $fix }
+    }
+    'record-failed' {
+      return @{ Ok = $false; Lines = @(
+        '  ! Copilot OAuth 는 끝났지만 다음 설치에서 다시 열지 않게 할 완료 기록을 쓰지 못함'
       ) + $fix }
     }
     'unmeasured' {

@@ -869,7 +869,7 @@ else {
   $freeVs = [bool]@($freeList | Where-Object { $VsCodeProducts[$_.Key] }).Count
   (Get-El 'FreeTrackNote').Text = "P-GPT API 키$(if (-not $freeVs) { ' · VS Code' }) 없이 씁니다"
   # 사내 수동 설치는 Copilot 전용 OAuth 를 열어 회사 계정을 따로 저장한다. 설정 저장소용 gh 개인 로그인은 그대로다.
-  (Get-El 'FreeLogin').Text = "설치 중 Copilot 회사 계정 로그인을 엽니다.`n계정: EP아이디_PFM`n개인 gh 로그인은 설정 저장소용으로 유지합니다"
+  (Get-El 'FreeLogin').Text = "처음에는 Copilot 회사 계정 로그인을 엽니다.`n계정: EP아이디_PFM`n이미 끝난 Copilot 로그인을 건너뜁니다.`n개인 gh 로그인은 설정 저장소용으로 유지합니다"
 }
 }
 . Initialize-ProductBoxes
