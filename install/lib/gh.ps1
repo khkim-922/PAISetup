@@ -128,17 +128,27 @@ function Get-CopilotPersistentTokens {
   }
 }
 
-# 공식 Copilot OAuth 프로세스를 환경 토큰 없이 띄운다. 저장된 gh 개인 자격은 건드리지 않으며, 토큰 환경변수는 자식
-#   프로세스의 시작 환경에서만 지워 부모와 다음 gh 세션에는 남긴다.
+# 공식 Copilot OAuth 프로세스를 환경 토큰 없이 띄운다. 저장된 gh 개인 자격은 건드리지 않으며, 토큰 환경변수는 띄우는
+#   동안만 이 프로세스에서 빼고 되돌린다 — 셸 실행은 자식 환경을 따로 못 준다.
+# ⚠ **셸 실행(`UseShellExecute`)으로 띄운다** — 아니면 자식이 설치 창의 기록 파일 손잡이를 물려받아, 사람이 로그인을 마칠
+#   때까지 설치 창이 그 파일을 못 지운다.
+# 입출력은 NUL 이다 — 숨은 콘솔을 주면 CLI 가 사람이 못 보는 창에 물음을 띄우고 기다릴 수 있다.
 function Start-CopilotLoginProcess([string]$Command = 'copilot') {
-  $psi = New-NativeStart $Command (Join-NativeArgs @('login', '--web-flow', '--host', 'https://github.com'))
-  if (-not $psi) { throw "Copilot CLI 실행기를 띄울 수 없음 ($Command)" }
-  foreach ($name in $CopilotAuthTokenNames) { $psi.EnvironmentVariables.Remove($name) | Out-Null }
-  $psi.RedirectStandardInput = $false
-  $psi.RedirectStandardOutput = $false
-  $psi.RedirectStandardError = $false
-  $psi.CreateNoWindow = $true
-  $p = [Diagnostics.Process]::Start($psi)
+  $native = New-NativeStart $Command (Join-NativeArgs @('login', '--web-flow', '--host', 'https://github.com'))
+  if (-not $native) { throw "Copilot CLI 실행기를 띄울 수 없음 ($Command)" }
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName        = Join-Path $env:SystemRoot 'System32\cmd.exe'
+  $psi.Arguments       = '/d /s /c ""' + $native.FileName + '" ' + $native.Arguments + ' <NUL >NUL 2>&1"'
+  $psi.UseShellExecute = $true
+  $psi.WindowStyle     = 'Hidden'
+  $held = @{}
+  foreach ($name in $CopilotAuthTokenNames) { $held[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
+  try {
+    foreach ($name in $CopilotAuthTokenNames) { [Environment]::SetEnvironmentVariable($name, $null, 'Process') }
+    $p = [Diagnostics.Process]::Start($psi)
+  } finally {
+    foreach ($name in $CopilotAuthTokenNames) { [Environment]::SetEnvironmentVariable($name, $held[$name], 'Process') }
+  }
   if (-not $p) { throw 'Copilot 로그인 프로세스를 시작하지 못함' }
   return $p
 }
