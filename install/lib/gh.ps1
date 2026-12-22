@@ -49,7 +49,6 @@ $CopilotAuthTokenNames = @('COPILOT_GITHUB_TOKEN') + $GhEnvTokens
 $CopilotLoginRecordHeader = 'copilot-oauth-completed-v1'
 $CopilotLoginChildExitCode = 90
 $CopilotLoginRecordExitCode = 91
-$script:CopilotLoginGhLibraryPath = $PSCommandPath
 
 # 키링을 재는 한 번(`gh auth status` — GitHub 에 한 번 묻는다)에 주는 한도. 즉답 프로브(`$ProbeCap`)보다 길다 — 망을 한 번 탄다.
 $GhStatusCap = 30
@@ -185,7 +184,8 @@ function Get-CopilotLoginGo([string]$RecordPath, $TokenOverrides) {
 
 # 공식 Copilot OAuth 프로세스를 환경 토큰 없이 띄운다. 저장된 gh 개인 자격은 건드리지 않으며, 토큰 환경변수는 띄우는
 #   동안만 이 프로세스에서 빼고 되돌린다 — 셸 실행은 자식 환경을 따로 못 준다. 완료 기록 경로가 있으면 OAuth 를 감싼
-#   PowerShell 이 끝나기 전에 기록을 써, 브라우저를 닫고 설치 창이 먼저 끝난 뒤에도 재실행이 상태를 읽게 한다.
+#   PowerShell 이 끝나기 전에 기록을 써, 브라우저를 닫고 설치 창이 먼저 끝난 뒤에도 재실행이 상태를 읽게 한다. 그 PowerShell 이
+#   이 파일을 실을 자리는 설치기 파일의 자리(`$InstallerPath`)에서 짓는다.
 # ⚠ **셸 실행(`UseShellExecute`)으로 띄운다** — 아니면 자식이 설치 창의 기록 파일 손잡이를 물려받아, 사람이 로그인을 마칠
 #   때까지 설치 창이 그 파일을 못 지운다.
 # 입출력은 NUL 이다 — 숨은 콘솔을 주면 CLI 가 사람이 못 보는 창에 물음을 띄우고 기다릴 수 있다.
@@ -221,7 +221,7 @@ exit 0
     $native = New-NativeStart 'powershell.exe' (Join-NativeArgs @(
       '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded
     ))
-    $childEnv['PAISETUP_COPILOT_GH_LIBRARY'] = $script:CopilotLoginGhLibraryPath
+    $childEnv['PAISETUP_COPILOT_GH_LIBRARY'] = Join-Path (Split-Path -Parent $InstallerPath) 'install/lib/gh.ps1'
     $childEnv['PAISETUP_COPILOT_LOGIN_COMMAND'] = $Command
     $childEnv['PAISETUP_COPILOT_LOGIN_RECORD'] = $RecordPath
     $childEnv['PAISETUP_COPILOT_CHILD_EXIT_CODE'] = "$CopilotLoginChildExitCode"
