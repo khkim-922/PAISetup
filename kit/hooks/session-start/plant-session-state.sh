@@ -157,7 +157,7 @@ except Exception as e:  # 손의 `Busy` · 손을 못 불러옴
     msgs.append("  ! 홈 SessionStart 훅 — 손의 잠금을 못 잡아 이번엔 안 심었다(다음 설치가 다시 심는다): %s" % e)
 
 # 폴더 신뢰 — 작업 루트의 우리 저장소에만, 고른 도구(Claude · Codex · agy · Copilot)마다 건다. VS Code 자체의 작업 영역 신뢰는
-#   고른 도구와 관계없이 VS Code 가 있으면 건다. 고른 도구의 데스크탑 앱 프로젝트 목록(Codex · agy)과 Codex 데스크탑의 기본
+#   고른 도구와 관계없이 VS Code 가 있으면 건다. 고른 도구의 데스크탑 앱 프로젝트 목록(Codex · agy · Copilot)과 Codex 데스크탑의 기본
 #   권한도 이 칸이 같은 규칙(떠 있으면 미룸 · 사람이 뺀 것은 둠)으로 든다.
 # 거는 집합은 하나다(`targets`) — 이 저장소와 작업 루트 바로 아래 저장소 가운데 세션 훅(`.claude/hooks/session-start.sh`)이
 #   우리 표지를 든 것, 그리고 작업 루트의 작업 폴더(`WORK_DIR` — 표지 없이도 건다). 네 도구 · VS Code · 데스크탑 목록이 다 이
@@ -169,8 +169,7 @@ except Exception as e:  # 손의 `Busy` · 손을 못 불러옴
 #   맞추기)가, agy · Copilot 설정은 그 도구가 경합을 든다. VS Code 의 DB 는 도우미가 SQLite 거래로 든다.
 # 역슬래시는 글자로 안 적고 `chr(92)` 로 짓는다 — 셸을 지나는 글에 박은 역슬래시는 인용 꼴에 따라 삼켜질 수 있다.
 BS = chr(92)
-CLAUDE, CODEX, AGY = "claude", "codex", "agy"   # 고른 제품 값의 이름 — 갈 곳 표의 도구 이름이다
-COPILOT = "copilot"   # 고른 제품 값의 이름 — 갈 곳 표의 도구 이름이다. 이 훅은 그 도구에 폴더 신뢰만 건다
+CLAUDE, CODEX, AGY, COPILOT = "claude", "codex", "agy", "copilot"   # 고른 제품 값의 이름 — 갈 곳 표의 도구 이름이다
 import glob as _glob
 # 우리 표지 — 원본은 설치기 `install.ps1` 의 `Test-OurMark` 다. 설치기는 파워셸 · 여기는 파이썬이라 가리킬 수 없어 같은
 #   정규식을 여기서 짓는다 — 어긋나면 설치기가 넘긴 훅과 신뢰를 거는 훅이 다른 답을 낸다. 같은 값이어야 한다는 약속은
@@ -517,6 +516,34 @@ def plant_agy_desktop():
         "gone": "사람이 목록에서 뺀 %d 개는 다시 안 넣었다", "all": "이미 다 들어 있다 (%d 개)"})
 
 
+# Copilot 데스크탑 — 몸통 곁의 도우미가 저장소 뿌리를 그 앱의 상태 DB 에 등록하고 신뢰 · 계정을 심는다. 언제 미루고 무엇을 안
+#   건드리나는 그 도우미의 머리말이 든다.
+COPILOT_DESKTOP_HELPER = "copilot-desktop-projects.py"
+
+
+def plant_copilot_desktop():
+    label = "  프로젝트(Copilot 데스크탑) — "
+    path = os.path.join(os.path.dirname(codex_helper), COPILOT_DESKTOP_HELPER)
+    if not os.path.isfile(path):
+        msgs.append("  ! 프로젝트(Copilot 데스크탑) — 도우미가 몸통 곁에 없다(%s) — 못 더했다" % path)
+        return
+    mod = load_module("copilot_desktop_projects", path)
+    try:
+        states, held = mod.plant_copilot_projects(targets)
+    except mod.Stop as s:
+        msgs.append("  ! 프로젝트(Copilot 데스크탑) — 못 더했다: %s" % s.line)
+        return
+    say_held(label, mod, "CD_", states, held, {
+        "now": "%d 개 더하고 신뢰 · 계정을 심었다 (다음에 앱을 열면 보인다)",
+        "record": "우리 기록(~/.copilot/%s)을 못 읽어 아무것도 안 더했다(사람이 뺀 것을 다시 넣지 않으려고)" % mod.SEEN_FILE,
+        "held": {"RUNNING": "앱이 떠 있어 미뤘다 — 닫힌 뒤의 다음 설치가 더한다",
+                 "UNKNOWN": "앱이 떠 있는지 못 가려 미뤘다 — 다음 설치가 다시 본다",
+                 "ABSENT": "Copilot 데스크탑 DB(~/.copilot/data.db)가 없어 건너뛰었다 — 앱 첫 실행 뒤 다음 설치가 더한다",
+                 "SCHEMA": "Copilot 데스크탑 DB 스키마가 달라 건너뛰었다 — 안전을 위해 DB 를 건드리지 않았다",
+                 "OFF": "윈도에서만 더한다 — 건너뛰었다"},
+        "gone": "사람이 목록에서 뺀 %d 개는 다시 안 넣었다", "all": "이미 다 들어 있다 (%d 개)"})
+
+
 # VS Code — 몸통 곁의 VS Code 신뢰 도우미(`vscode-trust.py`)가 VS Code 의 신뢰 목록(공유 DB)에 저장소 뿌리마다 한 줄씩 더한다.
 #   설정 파일이 아니라 VS Code 의 상태 DB 라, VS Code 가 떠 있으면 안 쓰고 미룬다 — 설치기는 VS Code 를 이 걸음 뒤에 띄운다.
 #   사람이 VS Code 에서 신뢰를 뺀 저장소는 다시 안 넣는다.
@@ -584,6 +611,11 @@ if tools is not None and AGY in tools:
         plant_agy_desktop()
     except Exception as e:  # 도우미를 못 불러옴 · 모르는 꼴 — 앞뒤 칸의 줄까지 잃지 않게 여기서 받는다
         msgs.append("  ! 프로젝트(agy 데스크탑) — 못 더했다: %s: %s" % (type(e).__name__, e))
+if tools is not None and COPILOT in tools:
+    try:
+        plant_copilot_desktop()
+    except Exception as e:  # 도우미를 못 불러옴 · 모르는 꼴 — 앞뒤 칸의 줄까지 잃지 않게 여기서 받는다
+        msgs.append("  ! 프로젝트(Copilot 데스크탑) — 못 더했다: %s: %s" % (type(e).__name__, e))
 try:
     plant_vscode()
 except Exception as e:  # 도우미를 못 불러옴 · 모르는 꼴 — 앞 도구의 줄까지 잃지 않게 여기서 받는다

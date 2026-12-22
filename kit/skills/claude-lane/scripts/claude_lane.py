@@ -143,6 +143,8 @@ FOOTER_FIELDS = (
     ('commits', '`commits=<N>` 출발점 뒤 레인 가지의 커밋 수 · `dirty=<N>` 커밋 안 한 경로 수'),
     ('card', f'local 결제만 — 레인이 끝난 때 서버 카드의 `card=shared <GB>GB`(시스템 RAM 으로 넘긴 몫). '
              f'{common.CARD_SPILL_BYTES / common.GB:g} GB 를 넘으면 `(넘침)` 이 붙는다 — 생성이 느려진다. 못 읽으면 `-`'),
+    ('update', 'local 결제만 · 알릴 것이 있을 때만 — 서버 판이 상류보다 뒤졌다: `llama.cpp b<최신>(+<빌드 수>)` · `weights changed`'
+               '(-hf 가중치 파일이 상류 main 에서 바뀌었다) · `?`(못 쟀다 — 갱신 없음이 아니다)를 `, ` 로 잇는다. 무엇을 하나는 시작 줄 뒤의 갱신 줄'),
     ('resume', '`resume=<이름>` — 이어 묻기는 `--resume <이름>` 으로. 대화 id 가 안 남았으면 `-`'),
     common.shared_field('log'),
     ('tree', '레인의 워크트리 — 거두기는 agent-envelope 의 harvest_worktree.py 로'),
@@ -432,17 +434,17 @@ def settle(a):
 
 
 def local_serve(model, server):
-    """local 결제의 (모델, 문맥 크기, 판의 기본 노력) — 서버는 판 `server`(없으면 기본 판)로 서야 한다. 안 떴으면 바탕이 그 판으로 띄우고,
-    다른 판으로 떠 있으면 아무 레인도 안 쓸 때 다시 띄운다 — 못 하면 Refused. 모델은 준 이름, 없으면 서버가 띄운 이름이고 문맥 크기는
-    서버가 알린 것(없으면 None). 트리를 세우기 전에 불러, 못 띄운 판에 빈 트리가 안 남는다."""
+    """local 결제의 (모델, 문맥 크기, 판의 기본 노력, 판의 갱신 확인) — 서버는 판 `server`(없으면 기본 판)로 서야 한다. 안 떴으면 바탕이
+    그 판으로 띄우고, 다른 판으로 떠 있으면 아무 레인도 안 쓸 때 다시 띄운다 — 못 하면 Refused. 모델은 준 이름, 없으면 서버가 띄운 이름이고
+    문맥 크기는 서버가 알린 것(없으면 None). 갱신 확인은 바탕의 `LocalUpdate` 다. 트리를 세우기 전에 불러, 못 띄운 판에 빈 트리가 안 남는다."""
     served = common.ensure_local_server(name=server)
     settings = common.local_settings(name=server)
-    return model or served.name, served.window, settings.effort if settings else None
+    return model or served.name, served.window, settings.effort if settings else None, common.local_update(settings)
 
 
 def prepare(a, stack):
-    """띄울 채비 → (트리, 기록, 레인 환경, 띄울 머리, 레인에 줄 프롬프트). 값 · 환경 · 머리를 다 본 뒤에 새 레인의 트리를 세워, 머리(CLI)를
-    못 찾는 판에 빈 트리가 안 남는다. 새 레인은 봉투를 기록에 남기고(인계로 이을 때 다시 싣는다), 인계로 잇는 판은 그 봉투와 앞 판의
+    """띄울 채비 → (트리, 기록, 레인 환경, 띄울 머리, 레인에 줄 프롬프트, 노력, 서버 판의 갱신 확인 — local 이 아니면 None). 값 · 환경 ·
+    머리를 다 본 뒤에 새 레인의 트리를 세워, 머리(CLI)를 못 찾는 판에 빈 트리가 안 남는다. 새 레인은 봉투를 기록에 남기고(인계로 이을 때 다시 싣는다), 인계로 잇는 판은 그 봉투와 앞 판의
     보고로 프롬프트를 짓는다. local 결제는 서버를 쓰는 동안의 표를 `stack` 에 걸어 다른 러너가 판을 바꾸려 서버를 내리지 못하게 하고, 판의
     기본 노력을 노력을 안 받은 레인에 준다. 도는 동안의 표(러너 pid)를 기록에 남긴다 — 러너가 끊겨 남아도 그 pid 가 죽어 있어 이어 묻기를
     안 막는다. 어느 걸음이든 틀리면 Refused."""
@@ -450,11 +452,11 @@ def prepare(a, stack):
     prompt = handoff_prompt(record, a.prompt, tree_facts(tree, record['base_sha'])) if a.handoff else a.prompt
     if record['billing'] == 'local':
         prompt = prompt.rstrip('\n') + '\n\n' + LOCAL_LANE_RULE
-    window = None
+    window = update = None
     effort = record.get('effort')
     if record['billing'] == 'local':
         stack.enter_context(common.local_lane_hold(lane=record['name']))
-        record['model'], window, profile_effort = local_serve(record['model'], record.get('server'))
+        record['model'], window, profile_effort, update = local_serve(record['model'], record.get('server'))
         effort = effort or profile_effort
     env = child_env(record['billing'], record['key_env'], model=record['model'], window=window)
     head = common.claude_head()
@@ -468,7 +470,7 @@ def prepare(a, stack):
         record['handoffs'] = record.get('handoffs', 0) + 1
     record['pid'] = os.getpid()
     save_record(tree, record)
-    return tree, record, env, head, prompt, effort
+    return tree, record, env, head, prompt, effort, update
 
 
 def close_record(tree, record, session, out, report):
@@ -525,7 +527,7 @@ def footer_cells(facts, name, denied_names, out):
             'model': f'model={facts["model"]}', 'turns': f'turns={facts["turns"] if facts["turns"] is not None else "-"}',
             'denied': f'denied={common.counted(denied_names) or "-"}', 'commits': f'commits={facts["commits"]} dirty={facts["dirty"]}',
             'resume': f'resume={name if facts["session"] else "-"}', 'tree': f'tree={facts["tree"]}',
-            'result': f'result={out}{RESULT_SUFFIX} · {out}{RAW_SUFFIX}', **card_cell(facts)}
+            'result': f'result={out}{RESULT_SUFFIX} · {out}{RAW_SUFFIX}', **card_cell(facts), **update_cell(facts.get('update'))}
 
 
 def card_cell(facts):
@@ -538,6 +540,44 @@ def card_cell(facts):
     return {'card': f'card=shared {shared / common.GB:.2f}GB' + ('(넘침)' if common.card_spilled(shared) else '')}
 
 
+def behind(update):
+    """서버 판의 빌드가 상류 최신보다 몇 빌드 뒤인가 — 둘 다 읽었고 뒤졌을 때만 그 수, 아니면 0. `update` 는 `LocalUpdate` 의 칸 사전이다."""
+    build, latest = update.get('build'), update.get('latest')
+    return latest - build if build and latest and latest > build else 0
+
+
+def update_cell(update):
+    """local 레인의 갱신 칸 — 알릴 것(뒤진 빌드 · 바뀐 가중치 · 못 잰 것)이 없거나 local 이 아니면(`update` 가 None) 빈 사전(칸이 안 선다)."""
+    if not update:
+        return {}
+    parts = [f'llama.cpp b{update["latest"]}(+{behind(update)})'] if behind(update) else []
+    if update['changed']:
+        parts.append('weights changed')
+    if update['unknown']:
+        parts.append('?')
+    return {'update': 'update=' + ', '.join(parts)} if parts else {}
+
+
+def update_lines(update):
+    """시작 줄 뒤에 한 번 찍을 갱신 줄들 — 뒤진 빌드(바뀐 것 견주기 주소) · 바뀐 가중치 파일 · 못 잰 것, 그리고 바꾸는 차례. 알릴 것이 없으면 빈 목록."""
+    if not update:
+        return []
+    lines = []
+    if behind(update):
+        lines.append(f'{FOOTER} 갱신 — llama.cpp b{update["latest"]} 이 나왔다(이 판은 b{update["build"]} · {behind(update)} 빌드 뒤) · '
+                     f'바뀐 것 {common.LLAMA_COMPARE_URL.format(update["build"], update["latest"])}')
+    for repo in dict.fromkeys(r for r, _ in update['changed']):
+        files = ', '.join(f for r, f in update['changed'] if r == repo)
+        lines.append(f'{FOOTER} 갱신 — {repo} 의 가중치가 상류 main 에서 바뀌었다: {files}')
+    steps = ([f'빌드는 새 릴리스를 받아 {BENCH.name} 로 지금 판과 견준 뒤 판의 exe 줄을 고친다'] if behind(update) else []) + \
+            ([f'가중치는 판의 env 줄 LLAMA_ARG_OFFLINE 을 한 번 빼고 띄워 받은 뒤 {BENCH.name} 로 견준다'] if update['changed'] else [])
+    if steps:
+        lines.append(f'{FOOTER} 러너는 아무것도 받거나 바꾸지 않는다 — 판에 적은 잰 속도는 지금 빌드 · 가중치의 것이다. ' + ' · '.join(steps))
+    if update['unknown']:
+        lines.append(f'{FOOTER} 갱신을 다 못 쟀다 — {"; ".join(update["unknown"])}. 갱신이 없다는 뜻이 아니다')
+    return lines
+
+
 def save_result(out, facts):
     """한 판의 칸 전부를 `<out>.result.json` 에 쓴다."""
     with open(out + RESULT_SUFFIX, 'w', encoding='utf-8') as f:
@@ -547,8 +587,9 @@ def save_result(out, facts):
 def run(a):
     out = os.path.abspath(a.out)
     with contextlib.ExitStack() as stack:
-        tree, record, env, head, prompt, effort = prepare(a, stack)
-        print(started_line(tree, record, out, env), flush=True)
+        tree, record, env, head, prompt, effort, update = prepare(a, stack)
+        update = update and update._asdict()
+        print('\n'.join([started_line(tree, record, out, env), *update_lines(update)]), flush=True)
         started = time.monotonic()
         cmd = head + lane_argv(record['name'], record['model'], effort, record['budget'],
                                record.get('session') if a.resume else None,
@@ -570,6 +611,7 @@ def run(a):
         if record['billing'] == 'local':
             card = common.card_memory()
             facts['card_dedicated'], facts['card_shared'] = (card.dedicated, card.shared) if card else (None, None)
+            facts['update'] = update
         save_result(out, facts)
         footer = common.footer_line(FOOTER, FOOTER_FIELDS, status, footer_cells(facts, record['name'], result['denied_names'], out))
         # 날 출력은 성공에도 남긴다(끝 줄 result= 가 가리킨다) — 곁 파일은 안 넘긴다
@@ -635,6 +677,10 @@ def help_epilog():
         '                      레인은 제 트리에서 커밋해 커밋 게이트를 지나고, 게이트 · 훅 파일(.githooks/ · gates.conf)은 인계 훅이 못 열게 막는다.',
         '                      서버가 그림을 못 읽는 판(서버 상태의 modalities.vision 이 거짓)이면 그림 · PDF 파일 Read 도 인계 훅이 막는다 —',
         '                      그런 요청은 서버가 거절해 레인이 그 자리에서 끝난다. 끝 줄 card= 는 레인이 끝난 때 카드가 시스템 RAM 으로 넘긴 몫이다.',
+        '                      띄울 때 판의 서버 빌드와 -hf 가중치가 상류(GitHub 의 llama.cpp 빌드 · Hugging Face 의 main)보다 뒤졌나를 한 번',
+        f'                      보고(답은 {os.path.join(common.LOCAL_HOME, common.UPDATE_CACHE)} 에 {common.UPDATE_CACHE_SEC // 3600}시간 둔다),'
+        ' 알릴 것이 있으면 시작 줄 뒤의 갱신 줄과 끝 줄',
+        '                      update= 로 낸다. 받거나 바꾸지는 않는다 — 판의 잰 속도는 한 빌드 · 한 가중치의 것이다.',
         f'                      서버 판 견주기(글 쓰기 · 초안 받아들임 · 긴 읽기 · 카드 메모리)는 {BENCH.name} --help.',
         f'                      도구는 {" · ".join(LOCAL_TOOLS)} 만 싣고 MCP 는 안 붙인다 — 실린 도구의 설명이 다 창에 든다.',
         f'                      읽기만 하는 셸 명령({" · ".join(LOCAL_SAFE_SHELL)}) · git {" · ".join(LOCAL_SAFE_GIT)} ·',

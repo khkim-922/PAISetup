@@ -1,5 +1,5 @@
 """날 원장 손 둘이 함께 쓰는 명령 몫 — 품질관리(``qm.py``)와 MES(형제 스킬 refractory-mes-data 의 ``mes.py``)가 같은 원장 꼴(``day_ledger``)을
-같은 명령으로 고르고 보며, 받기 명령의 같은 몫(표본 · 받은 뒤의 다음 말 · 날 인자)과 「이름=값」 인자 풀기도 같은 손으로 한다. 망에 닿지 않는다.
+같은 명령으로 고르고 보며, 받기 명령의 같은 몫(기간 인자 · 끝 묻기 · 묶음 받기 · 한 판 조회의 답 · 표본 · 다음 말)과 「이름=값」 인자 풀기도 같은 손으로 한다. 망에 닿지 않는다.
 
 부르는 꼴::
 
@@ -8,7 +8,11 @@
     book.status(ledger=None, traces=None)                            # 받아 둔 원장 · 날 · 줄 수(원장을 주면 열 · 원장 목록의 그 조각까지)
     book.catalog(out, catalog_file, title, here, traces)             # 원장 목록 한 장(traces — 원장 → 공정 추적 갈래)
     ep_command.table_file("x.md", columns, rows, title)              # 표 전부를 .json · .md 로(ep-login 이 내준다)
-    sample(fetch, name, kind, today) · fetched_next(…) · day_arg(…)  # 받기 명령의 같은 몫 — 받는 일 자체(fetch)는 손이 넘긴다
+    first, last = period_args(args)                                  # --from · --to
+    held, row = ask(db, what, ledger, reads, days)                   # 보내기 전에 끝을 묻는다 — held 면 그것이 답이다
+    done = take(db, row, plan, one, sent)                            # 묶음마다 받는다 — 받는 일 자체(one)는 손이 넘긴다
+    once_answer(args, head, columns, rows, more)                     # 원장에 안 남기는 조회(period · now)의 답
+    sample(fetch, name, kind, today) · fetched_next(…)               # 표본 받기 · 받은 뒤의 다음 말
     pairs(args.param, "--param")                                     # 「이름=값」 인자 → dict
 
 원장 하나는 표 하나이고 첫 열이 ``_day`` 다. 날 원장의 받기(어느 날을 받나)는 손마다 다르고(품질관리는 기간의 날 · MES 는 받은 날의 모습),
@@ -157,6 +161,46 @@ def day_arg(text: str | None, flag: str) -> str | None:
         raise Stop(EXIT_ARGS, "args", f"{flag} 는 YYYYMMDD 나 YYYY-MM-DD 다: {text!r}") from exc
 
 
+def period_args(args) -> tuple[str | None, str | None]:
+    """``--from`` · ``--to`` → (처음, 끝) — ``--to`` 가 없으면 ``--from`` 하루, 둘 다 없으면 (None, None). 처음이 끝 뒤면 Stop(인자)."""
+    first, last = day_arg(args.start, "--from"), day_arg(args.end or args.start, "--to")
+    if first and first > last:
+        raise Stop(EXIT_ARGS, "args", f"--from {first} 가 --to {last} 뒤다")
+    return first, last
+
+
+def ask(db: day_ledger.Ledger, what: str, ledger: str, reads: int, days: int) -> tuple[dict | None, int | None]:
+    """받기 앞에 끝을 묻는다(``day_ledger.Ledger.claim`` — 넘는 길은 없다) — 넘으면 (보내지 않고 낼 답, None), 보낼 일이면 (None, 창 기록의 줄)."""
+    why, row = db.claim(what, ledger, reads, days)
+    return (None if why is None else {"ledger": ledger, "reads": reads, "days": days, "held": True, "next": why}), row
+
+
+def take(db: day_ledger.Ledger, row: int | None, plan: list, one, sent) -> list:
+    """묶음(``plan``)마다 ``one(처음, 끝)`` 으로 받아 쌓는다 — 그 답의 목록. 끝나거나 멈추면 창 기록의 줄(``row``)을 실제로 보낸 요청
+    (``sent(손댄 묶음 수)``) · 손댄 날로 고친다. 도는 동안은 ``ask`` 가 남긴 수 그대로 둔다 — 보낸 만큼으로 줄여 가면 그 사이에 다른 받기가 창의 끝을 지난다."""
+    done, tried = [], 0
+    try:
+        for first, last in plan:
+            tried += 1
+            done.append(one(first, last))
+    finally:
+        db.settle(row, sent(tried), sum(len(day_ledger.day_range(a, b)) for a, b in plan[:tried]))
+    return done
+
+
+def once_answer(args, head: dict, columns: list, rows: list, more: str) -> dict:
+    """원장에 안 남기는 조회의 답 — ``head`` 에 줄 수 · 열 · 줄(``--most`` 까지)을 싣고 ``--out`` 이면 줄 전부를 파일로. 날 열(``_day``)은 뺀다."""
+    out = {**head, "count": len(rows), "columns": columns}
+    if args.out:
+        out["file"] = ep_command.table_file(args.out, columns, [[r.get(c) for c in columns] for r in rows], f"{args.command} {args.ledger}")
+    return ep_command.fit_rows(out, "rows", [{k: v for k, v in r.items() if k != "_day"} for r in rows], 0, args.most, lambda n: more, ep_command.OUT_BYTES)
+
+
+def period_more(out: str | None) -> str:
+    """기간 한 판 조회에서 답에 못 실은 줄을 받는 길."""
+    return "남은 줄은 file 에 다 있다" if out else "남은 줄 — 다시 부르면 서버를 다시 읽는다. 전부는 같은 부름에 --out <파일.json|파일.md> 를 더한다"
+
+
 def today(args) -> str:
     """오늘 ``YYYYMMDD`` — 인자의 ``today``(검사가 Namespace 로 세운다)가 이긴다."""
     return getattr(args, "today", None) or datetime.date.today().strftime(day_ledger.DAY_FORMAT)
@@ -206,6 +250,18 @@ def add_next(out: dict, line: str) -> None:
 def spans(days: list[str]) -> list[str]:
     """날 목록 → 「처음~끝」 이어진 토막들 — 답을 짧게."""
     return [a if a == b else f"{a}~{b}" for a, b in day_ledger.runs(days, 10 ** 6)]
+
+
+def add_period(sub, more: str = "") -> argparse.ArgumentParser:
+    """한 판 조회(period)를 해석기에 단다 — 두 손이 같은 인자를 쓴다(손만의 인자는 부르는 쪽이 낸 해석기에 더한다)."""
+    p = sub.add_parser("period", help="한 판 조회 — 원장 하나의 기간을 화면에서 한 번 누른 것처럼 한 번에 읽고 원장에 안 남긴다."
+                                      f" 기간 합계 · 평균을 묻는 물음에 쓴다{more}")
+    p.add_argument("ledger")
+    p.add_argument("--from", dest="start", required=True, metavar="YYYYMMDD")
+    p.add_argument("--to", dest="end", metavar="YYYYMMDD", help=f"없으면 --from 하루. {day_ledger.MAX_DAYS} 날까지 — 넘으면 안 보낸다")
+    p.add_argument("--out", metavar="파일.json|파일.md", help="줄 전부를 파일로")
+    p.add_argument("--most", type=int, default=MOST_ROWS, help="답에 싣는 줄 수")
+    return p
 
 
 def add_reading(sub, hand: str) -> None:

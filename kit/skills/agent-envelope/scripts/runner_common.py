@@ -1,7 +1,7 @@
 """맡기기 러너 넷(agy-background · codex-copilot-background · claude-background · claude-lane)이 함께 쓰는 바탕 — 러너마다 같은 사실을
 한 번 셈하는 자리다: 같이 받는 인자와 그 약속(프롬프트 파일 · 작업 자리 · 붙인 파일) · 부르는 법이 틀린 판의 끝 줄 · 띄울 머리
 찾기(npm 셔틀) · 띄워 기다리기 · 날 출력 풀기 · Claude CLI 의 결과 꼴 · 답 파일 쓰기 · 끝 줄과 함께 쓰는 칸 · 도움말의 함께 쓰는
-문단 · git 에 줄 환경 · stderr 곁 파일의 확장자 · 레인의 압축 문턱과 자리 값 · agy 의 사용자 에이전트 자리 · 이 PC 의 로컬 추론 서버를 띄우고 그림 앱과 GPU 를 비켜 주는 일(셸 레인 · 조회 · 홈 훅이 쓰고
+문단 · git 에 줄 환경 · stderr 곁 파일의 확장자 · 레인의 압축 문턱과 자리 값 · agy 의 사용자 에이전트 자리 · 이 PC 의 로컬 추론 서버를 띄우고 그림 앱과 GPU 를 비켜 주는 일과 그 판의 갱신 확인(셸 레인 · 조회 · 홈 훅이 쓰고
 러너 셋은 안 쓴다) · 프록시에 기다림 알리기. 띄우는 명령 · 그 러너만의 갈래 · 끝 줄의 칸 표 · 종료 코드 표는 러너가 든다. 러너가 여기서 싣는 이름은 곁의
 ``handout.py`` 한 자리에 적힌다.
 
@@ -35,6 +35,7 @@ import tempfile
 import threading
 import time
 import traceback
+import urllib.request
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
@@ -173,6 +174,24 @@ CARD_SHARED = 'shared usage'
 GB = 10 ** 9                    # 카드 메모리를 찍는 단위
 CARD_SPILL_BYTES = 10 ** 8      # 0.1 GB — 공유 몫이 이를 넘으면 넘침이다 — 막 뜬 서버가 두는 공유 몫보다 크고, 넘친 판의 공유 몫보다 한참 작다
 CARD_READ_SEC = 30              # 카운터 읽기의 끝 — 파워셸이 뜨고 카운터를 여는 데 1 초 남짓이다
+# ── 갱신 확인 ── 판의 서버 빌드와 `-hf` 가중치가 상류보다 뒤졌나(`local_update`). 받거나 바꾸지는 않는다 — 판에 적은 잰 속도는 한 빌드 ·
+#   한 가중치의 것이라, 바꾸기는 사람이 받고 견준 뒤 판을 고친다
+# 빌드 릴리스는 `b<번호>` 태그로 서고 사전 릴리스로 올라온다 — `releases/latest` 는 판 번호 릴리스(`v1.2.0`)를 가리켜 빌드 번호가 아니다.
+#   한 쪽(30)에는 하루 넘는 빌드가 든다
+LLAMA_RELEASES_URL = 'https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30'
+LLAMA_TAG_RE = re.compile(r'b(\d+)')
+LLAMA_BUILD_RE = re.compile(r'\(build (\d+)')   # `<exe> --version` 이 stderr 에 내는 `version: … (build 13578, commit …)`
+LLAMA_COMPARE_URL = 'https://github.com/ggml-org/llama.cpp/compare/b{}...b{}'
+# llama-server 가 Hugging Face 저장소(`<user>/<model>[:quant]`)를 받는 깃발 — 본 모델과 초안 모델(`--help`)
+HF_REPO_FLAGS = ('-hf', '-hfr', '--hf-repo', '--spec-draft-hf', '-hfd', '-hfrd', '--hf-repo-draft')
+HF_TREE_URL = 'https://huggingface.co/api/models/{}/tree/{}?recursive=true'   # 파일마다 `lfs.oid`(LFS 아닌 파일은 `oid`)
+HF_REF = 'main'                 # `-hf` 가 따라가는 가지 — 캐시의 `refs/main` 이 받아 둔 커밋을 든다
+# 묻는 답을 집의 이 파일에 12 시간 둔다 — GitHub 은 로그인 없이 시간당 60 번이다. 못 받은 답은 안 둔다(다음 판이 다시 묻는다)
+UPDATE_CACHE = 'update-check.json'
+UPDATE_CACHE_SEC = 12 * 3600
+UPDATE_SEC = 6                  # 확인 전체의 끝 — 레인 띄우기를 이보다 늦추지 않는다. 캐시가 빈 판도 묻기 셋이 2 초 남짓이다
+UPDATE_ASK_SEC = 3              # 바깥에 한 번 묻는 끝
+UPDATE_VERSION_SEC = 5          # `--version` 의 끝 — 장치를 안 열어 0.1 초 안에 끝난다
 # ── 그림 앱 ── 같은 GPU 에 띄우는 ComfyUI. 둘을 함께 올리면 VRAM 이 넘쳐, 한쪽이 GPU 를 쓰기 전에 다른 쪽을 내린다(`yield_comfy` ·
 # `yield_local_server`). ⚠ 그림 앱이 알리는 빈 VRAM 은 로컬 서버가 Vulkan 으로 쥔 메모리를 못 본다 — 그 값으로 가르지 않는다
 COMFY_URL = 'http://127.0.0.1:8188'
@@ -1073,6 +1092,173 @@ def wait_local_server(proc, deadline, log_path):
         time.sleep(POLL_SEC)
     held = f'pid {proc.pid} 는 두었다' if proc else '먼저 뜬 서버를 기다렸다'
     raise Refused(f'로컬 추론 서버가 {LOCAL_START_SEC}초 안에 안 섰다({held}) — 기록 {log_path}')
+
+
+class LocalUpdate(NamedTuple):
+    """서버 판 하나의 갱신 확인 — 판의 실행 파일 빌드와 상류의 최신 빌드(못 읽으면 None) · 상류 `main` 에서 바뀐 가중치 파일
+    `(저장소, 경로)` 들 · 못 잰 것(사람이 읽는 구)들. 못 잰 것이 있으면 「갱신 없음」이 아니다."""
+    build: int | None
+    latest: int | None
+    changed: tuple
+    unknown: tuple
+
+
+def local_update(settings, home=LOCAL_HOME, fetch=None):
+    """판(`LocalSettings` · None 이면 판 파일이 없다)의 갱신 확인(`LocalUpdate`) — 실행 파일의 빌드를 llama.cpp 의 최신 빌드 태그와, `-hf`
+    저장소마다 캐시에 받아 둔 파일의 LFS oid 를 상류 `main` 의 것과 견준다. 커밋만 바뀌고 oid 가 같으면(README 만 고친 커밋) 안 바뀐 것이다.
+    바깥의 답은 집의 `UPDATE_CACHE` 에 둔 것을 먼저 쓰고, 전체가 `UPDATE_SEC` 를 안 넘는다. `fetch(url, timeout)` 은 바깥에 묻는 손이다(시험이
+    갈아 끼운다). 무엇이 지든 올리지 않고 못 잰 것으로 남긴다 — 확인은 레인 띄우기를 못 막는다."""
+    if settings is None:
+        return LocalUpdate(None, None, (), ('판 파일이 없어 서버 빌드 · 가중치를 못 본다',))
+    deadline = time.monotonic() + UPDATE_SEC
+    fetch = fetch or _get_web_json
+
+    def ask(url):
+        left = deadline - time.monotonic()
+        return fetch(url, min(UPDATE_ASK_SEC, left)) if left > 0 else None
+
+    try:
+        cache = _read_update_cache(home)
+        build = exe_build(settings.command[0])
+        latest = _remembered(cache, 'llama.cpp', latest_build, ask)
+        unknown = [what for what, value in (('llama.cpp 빌드(--version 을 못 읽었다)', build),
+                                            ('llama.cpp 최신 빌드(GitHub 이 답하지 않았다)', latest)) if value is None]
+        changed = []
+        for repo in hf_repos(settings.command[1:]):
+            got = repo_changes(repo, hf_cache({**os.environ, **settings.env}), cache, ask)
+            if isinstance(got, str):
+                unknown.append(got)
+            else:
+                changed += got
+        _write_update_cache(home, cache)
+        return LocalUpdate(build, latest, tuple(changed), tuple(unknown))
+    except Exception as e:   # 확인은 덤이다 — 무엇이 지든 레인은 뜬다
+        return LocalUpdate(None, None, (), (f'갱신 확인이 멈췄다({type(e).__name__}: {e})',))
+
+
+def exe_build(exe):
+    """llama.cpp 실행 파일의 빌드 번호 — `--version` 에 묻는다(서버를 안 띄운다). 못 읽으면 None."""
+    try:
+        p = subprocess.run([exe, '--version'], capture_output=True, text=True, encoding='utf-8', errors='replace',
+                           stdin=subprocess.DEVNULL, timeout=UPDATE_VERSION_SEC, creationflags=CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = LLAMA_BUILD_RE.search(p.stdout + p.stderr)
+    return int(found.group(1)) if found else None
+
+
+def latest_build(ask):
+    """llama.cpp 의 최신 빌드 번호 — 릴리스 목록의 `b<번호>` 태그 가운데 가장 큰 것. 못 받거나 그런 태그가 없으면 None."""
+    got = ask(LLAMA_RELEASES_URL)
+    releases = got[0] if got and isinstance(got[0], list) else []
+    builds = [int(m.group(1)) for r in releases if isinstance(r, dict) and not r.get('draft')
+              for m in [LLAMA_TAG_RE.fullmatch(str(r.get('tag_name') or ''))] if m]
+    return max(builds, default=None)
+
+
+def hf_repos(args):
+    """서버 인자에서 `-hf` 류 깃발이 받은 Hugging Face 저장소들(`<user>/<model>` — 양자화 꼬리는 뗀다) — 차례대로, 겹치지 않게."""
+    return list(dict.fromkeys(args[i + 1].split(':', 1)[0] for i, a in enumerate(args[:-1]) if a in HF_REPO_FLAGS))
+
+
+def hf_cache(env):
+    """Hugging Face 허브 캐시 폴더 — `huggingface_hub` 의 차례(`HF_HUB_CACHE` · `HF_HOME/hub` · `XDG_CACHE_HOME/huggingface/hub` ·
+    `~/.cache/huggingface/hub`)다. llama.cpp 도 같은 이름들을 읽는다."""
+    hub = env.get('HF_HUB_CACHE') or env.get('HUGGINGFACE_HUB_CACHE')
+    if hub:
+        return hub
+    base = env.get('XDG_CACHE_HOME') or os.path.join(os.path.expanduser('~'), '.cache')
+    return os.path.join(env.get('HF_HOME') or os.path.join(base, 'huggingface'), 'hub')
+
+
+def hf_snapshot(cache, repo):
+    """캐시에 받아 둔 저장소 `repo` 의 (커밋, 그 스냅숏의 파일 경로들 — `/` 로 잇는다) — `refs/main` 이 가리키는 스냅숏이다. 없거나 비면
+    None."""
+    folder = os.path.join(cache, 'models--' + repo.replace('/', '--'))
+    try:
+        with open(os.path.join(folder, 'refs', HF_REF), encoding='utf-8') as f:
+            commit = f.read().strip()
+    except OSError:
+        return None
+    snap = os.path.join(folder, 'snapshots', commit)
+    files = sorted(os.path.relpath(os.path.join(d, n), snap).replace(os.sep, '/') for d, _, names in os.walk(snap) for n in names)
+    return (commit, files) if commit and files else None
+
+
+def hf_oids(repo, rev, ask):
+    """저장소 `repo` 의 판 `rev` 에서 파일마다의 oid(LFS 면 `lfs.oid`) — 쪽이 여럿이면 `Link` 의 다음 쪽을 따른다. 못 받으면 None."""
+    url, oids = HF_TREE_URL.format(repo, rev), {}
+    while url:
+        got = ask(url)
+        if not got or not isinstance(got[0], list):
+            return None
+        for entry in got[0]:
+            if isinstance(entry, dict) and entry.get('type') == 'file':
+                oids[entry.get('path')] = (entry.get('lfs') or {}).get('oid') or entry.get('oid')
+        url = got[1]
+    return oids
+
+
+def repo_changes(repo, cache_dir, cache, ask):
+    """받아 둔 저장소 `repo` 의 파일 가운데 상류 `main` 에서 oid 가 바뀐(지워진 것 포함) 것들 `[(repo, 경로)]` — 못 재면 사람이 읽는 까닭 한 구."""
+    local = hf_snapshot(cache_dir, repo)
+    if local is None:
+        return f'{repo} 가중치(캐시 {cache_dir} 에 받아 둔 판이 없다)'
+    commit, files = local
+    mine = _remembered(cache, f'hf {repo}@{commit}', hf_oids, repo, commit, ask)
+    theirs = _remembered(cache, f'hf {repo}@{HF_REF}', hf_oids, repo, HF_REF, ask)
+    if mine is None or theirs is None or any(f not in mine for f in files):
+        return f'{repo} 가중치(Hugging Face 가 답하지 않았거나 받아 둔 파일을 모른다)'
+    return [(repo, f) for f in files if theirs.get(f) != mine[f]]
+
+
+def _remembered(cache, key, ask, *args):
+    """`cache[key]` 가 `UPDATE_CACHE_SEC` 안의 것이면 그 값, 아니면 `ask(*args)` 의 값 — None 이 아니면 지금 때와 함께 둔다."""
+    now = time.time()
+    hit = cache.get(key)
+    if isinstance(hit, dict) and 0 <= now - (hit.get('at') or 0) < UPDATE_CACHE_SEC:
+        return hit.get('value')
+    value = ask(*args)
+    if value is not None:
+        cache[key] = {'at': now, 'value': value}
+    return value
+
+
+def _read_update_cache(home):
+    """집의 갱신 확인 캐시 — 없거나 못 읽으면 빈 사전."""
+    try:
+        with open(os.path.join(home, UPDATE_CACHE), encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_update_cache(home, cache):
+    """캐시에서 철 지난 답을 걷고 집에 쓴다 — 다른 러너가 함께 써도 반쪽 파일이 안 서게 곁 파일에 쓴 뒤 바꿔 끼운다. 못 쓰면 그만이다."""
+    now = time.time()
+    fresh = {k: v for k, v in cache.items() if isinstance(v, dict) and 0 <= now - (v.get('at') or 0) < UPDATE_CACHE_SEC}
+    side = None
+    try:
+        with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=home, prefix=UPDATE_CACHE, delete=False) as f:
+            side = f.name
+            json.dump(fresh, f, ensure_ascii=False)
+        os.replace(side, os.path.join(home, UPDATE_CACHE))
+    except OSError:
+        remove(side)
+
+
+def _get_web_json(url, timeout):
+    """`url` 에 GET 으로 물은 (JSON, 다음 쪽 주소 또는 None) — 답이 없거나 200 이 아니거나 JSON 이 아니면 None. 시스템 프록시를 탄다."""
+    request = urllib.request.Request(url, headers={'Accept': 'application/json'})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+            link = resp.headers.get('Link') or ''
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    following = re.search(r'<([^>]+)>;\s*rel="next"', link)
+    return data, following.group(1) if following else None
 
 
 class CardMemory(NamedTuple):

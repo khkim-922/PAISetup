@@ -34,7 +34,7 @@ for _where in (HERE, EP_LOGIN_SCRIPTS):   # -I 로 돌면 제 폴더도 sys.path
 import ep_command  # noqa: E402
 from ep_command import EXIT_ARGS, EXIT_OK, EXIT_TOOL, Stop  # noqa: E402
 import day_ledger  # noqa: E402
-from day_ledger import MAX_READS, BadLedger, Busy, Ledger  # noqa: E402,F401 — BadLedger · Busy 는 finish 가 qm 에서 찾는 이름
+from day_ledger import MAX_DAYS, MAX_READS, BadLedger, Busy, Ledger  # noqa: E402,F401 — BadLedger · Busy 는 finish 가 qm 에서 찾는 이름
 import ledger_catalog  # noqa: E402,F401 — 검사가 qm 에서 찾는 이름
 import form_cache  # noqa: E402
 import ledger_cli  # noqa: E402
@@ -51,8 +51,6 @@ READ_ACTION = re.compile(r"^(init|find|search)\w*$", re.I)   # call 이 보내�
 READ_WORDS = "init · find · search…"                        # READ_ACTION 의 낱말 — 거절 말이 사람에게 댄다
 REFUSED_SERVICES = ("pkrqm050", "pkrqm055")                 # ERP 로 검사 결과를 보내는 서비스 — 이름이 읽기 꼴이어도 안 보낸다
 REQUIRED = ("menu", "service", "actions", "dataset", "dates")   # 원장 정의에 꼭 드는 칸 — actions 는 목록, dates 는 from · to 를 든 표
-MAX_CHUNK = 92                                              # 한 요청의 날 수 끝 — 운영 서버라 석 달을 넘겨 보내지 않는다
-MAX_DAYS = 31                                               # 받기 한 판(fetch · call)이 받는 날 수의 끝 — 한 달. 넘는 길은 없다
 SHOWS = "원장 이름과 메뉴"                                   # ledgers 가 내는 것 — 없는 원장 이름의 다음 말(spec_of · status)
 TRACE_VIEW = "lot_trace"                                    # 공정 추적 뷰 — 주간계획 로트 하나의 공정별 검사 줄
 TRACE_ROW = ("한 줄 = 주간계획 로트(`lot`) 하나의 공정 검사 줄 하나(날 · 의뢰번호 · 차수 · 자재 · 판정 · 팔레트). 검사값은 그 줄의 `ledger` 원장에"
@@ -78,7 +76,7 @@ def specs() -> dict:
             raise BadLedger(f"원장 {name} 에 {' · '.join(REQUIRED)} 가 다 있어야 한다 — actions 는 동작 목록, dates 는 from · to 를 든 표다")
         if len(spec.get("actions", ())) > 1 and not spec.get("key"):
             raise BadLedger(f"원장 {name} 은 동작이 여럿인데 key 가 없다 — 줄을 맞출 열을 적는다")
-        day_ledger.check_chunk(name, spec, MAX_CHUNK)
+        day_ledger.check_chunk(name, spec)
         joins = spec.get("join", {})
         if not isinstance(joins, dict) or not all(isinstance(to, str) and to.partition(".")[0] in got and to.partition(".")[2] for to in joins.values()):
             raise BadLedger(f"원장 {name} 의 join 은 {{열 = \"원장.열\"}} 표다 — 원장은 이 파일의 원장 이름이다")
@@ -141,29 +139,18 @@ def fill(db: Ledger, name: str, spec: dict, source, first: str, last: str) -> di
 def do_fetch(args, source=None) -> dict:
     """원장 하나를 기간만큼 채운다 — 묶음마다 받아 바로 쌓아, 도중에 멈춰도 받은 묶음은 남는다."""
     spec = spec_of(args.ledger)
-    first, last = ledger_cli.day_arg(args.start, "--from"), ledger_cli.day_arg(args.end or args.start, "--to")
-    if first > last:
-        raise Stop(EXIT_ARGS, "args", f"--from {first} 가 --to {last} 뒤다")
-    today = ledger_cli.today(args)
+    first, last = ledger_cli.period_args(args)
     source = source or ScreenSource()
     path = ledger_path()
-    def planned(db) -> tuple[list, list]:
-        days = day_ledger.to_fetch(first, last, today, {r["day"] for r in day_ledger.days(db.db, args.ledger)}, spec.get("again", 0))
-        return days, day_ledger.runs(days, spec.get("chunk", 1))
-
     with Ledger(path, args.ledger) as db:
-        days, plan = planned(db)
+        have = {r["day"] for r in day_ledger.days(db.db, args.ledger)}
+        days = day_ledger.to_fetch(first, last, ledger_cli.today(args), have, spec.get("again", 0))
+        plan = day_ledger.runs(days, spec.get("chunk", 1))
         each = len(spec["actions"])                # 묶음마다 동작마다 요청 하나(qm_source.ScreenSource.fetch)
-        why, row = db.claim(f"품질관리 원장 {spec['menu']}", args.ledger, len(plan) * each, len(days), MAX_DAYS)   # 한 판 · 15 분의 끝 — 넘는 길은 없다
-        if why is not None:
-            return {"ledger": args.ledger, "reads": len(plan) * each, "days": len(days), "held": True, "next": why}
-        done, tried = [], 0
-        try:
-            for a, b in plan:
-                tried += 1
-                done.append(fill(db, args.ledger, spec, source, a, b))
-        finally:   # 창 기록을 손댄 묶음만큼으로 — 멈춘 판의 안 보낸 몫으로 창을 막지 않는다
-            db.settle(row, tried * each, sum(len(day_ledger.day_range(a, b)) for a, b in plan[:tried]))
+        held, row = ledger_cli.ask(db, f"품질관리 원장 {spec['menu']}", args.ledger, len(plan) * each, len(days))
+        if held:
+            return held
+        done = ledger_cli.take(db, row, plan, lambda a, b: fill(db, args.ledger, spec, source, a, b), lambda tried: tried * each)
         if args.ledger in traces():
             rebuild_trace(db)
     out = {"ledger": args.ledger, "menu": spec["menu"], "file": str(path), "asked": [first, last],
@@ -174,27 +161,20 @@ def do_fetch(args, source=None) -> dict:
 
 def do_period(args, source=None) -> dict:
     """한 판 조회 — 원장 하나의 ``--from`` ~ ``--to`` 를 화면에서 기간을 넣고 한 번 누른 것처럼 한 번에(동작마다 하나) 보내고, 원장에 안 남기고
-    낸다. 날 열(``_day``)은 빼고 기간 밖 · 날로 안 읽힌 줄도 싣는다 — 기간 합계 · 평균을 묻는 물음의 길이다. 한 판 · 15 분의 끝은 fetch 와 같다."""
+    낸다. 기간 밖 · 날로 안 읽힌 줄도 싣는다 — 기간 합계 · 평균을 묻는 물음의 길이다. 한 판 · 15 분의 끝은 fetch 와 같다."""
     spec = spec_of(args.ledger)
-    first, last = ledger_cli.day_arg(args.start, "--from"), ledger_cli.day_arg(args.end or args.start, "--to")
-    if first > last:
-        raise Stop(EXIT_ARGS, "args", f"--from {first} 가 --to {last} 뒤다")
+    first, last = ledger_cli.period_args(args)
     if args.out:
         ep_command.refuse_table_kind(args.out)   # 읽기를 보낸 뒤에 거절하지 않게
-    reads, days = len(spec["actions"]), len(day_ledger.day_range(first, last))
+    reads = len(spec["actions"])
     with Ledger(ledger_path()) as db:          # 원장 잠금 없이 — 창 기록만 쓴다. 보낼 요청은 동작 수 그대로라 고칠 것이 없다
-        why, _ = db.claim(f"품질관리 원장 {spec['menu']}", args.ledger, reads, days, MAX_DAYS)
-    if why is not None:
-        return {"ledger": args.ledger, "reads": reads, "days": days, "held": True, "next": why}
+        held, _ = ledger_cli.ask(db, f"품질관리 원장 {spec['menu']}", args.ledger, reads, len(day_ledger.day_range(first, last)))
+    if held:
+        return held
     start = time.time()
     got = (source or ScreenSource()).fetch(spec, first, last, period=True)
-    rows = [{k: v for k, v in r.items() if k != "_day"} for r in got["rows"] + got["stray"]]
-    out = {"ledger": args.ledger, "menu": spec["menu"], "from": first, "to": last, "seconds": round(time.time() - start, 1), "calls": reads,
-           "count": len(rows), "columns": got["columns"]}
-    if args.out:
-        out["file"] = ep_command.table_file(args.out, got["columns"], [[r.get(c) for c in got["columns"]] for r in rows], f"period {args.ledger}")
-    more = "남은 줄은 file 에 다 있다" if args.out else "남은 줄 — 다시 부르면 서버를 다시 읽는다. 전부는 같은 부름에 --out <파일.json|파일.md> 를 더한다"
-    return ep_command.fit_rows(out, "rows", rows, 0, args.most, lambda n: more, ep_command.OUT_BYTES)
+    head = {"ledger": args.ledger, "menu": spec["menu"], "from": first, "to": last, "seconds": round(time.time() - start, 1), "calls": reads}
+    return ledger_cli.once_answer(args, head, got["columns"], got["rows"] + got["stray"], ledger_cli.period_more(args.out))
 
 
 def do_sample(args, source=None) -> dict:
@@ -246,7 +226,7 @@ def do_call(args) -> dict:
         raise Stop(EXIT_ARGS, "args", f"{args.service} 는 읽기 동작({READ_WORDS}) 하나가 아니거나 ERP 로 보내는 서비스다 — 이 손은 읽기 하나만 보낸다")
     params = ledger_cli.pairs(args.param, "--param")
     with Ledger(ledger_path()) as db:          # 원장 잠금 없이 — 창 기록만 쓴다. 조건의 날 범위가 한 판의 날이다
-        why, _ = db.claim(f"품질관리 요청 {args.service}", args.service, 1, day_ledger.span(params), MAX_DAYS)
+        why, _ = db.claim(f"품질관리 요청 {args.service}", args.service, 1, day_ledger.span(params))
     if why is not None:
         return {"service": args.service, "held": True, "next": why}
     got = qm_source.ScreenSource().call(args.service, params)
@@ -278,13 +258,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("ledger")
     p.add_argument("--from", dest="start", required=True, metavar="YYYYMMDD")
     p.add_argument("--to", dest="end", metavar="YYYYMMDD", help=f"없으면 --from 하루. 한 판은 요청 {MAX_READS} 번 · {MAX_DAYS} 날까지 — 넘으면 안 보낸다")
-    p = sub.add_parser("period", help="한 판 조회 — 원장 하나의 기간을 화면에서 한 번 누른 것처럼 한 번에 읽고 원장에 안 남긴다."
-                                       " 기간 합계 · 평균을 묻는 물음에 쓴다")
-    p.add_argument("ledger")
-    p.add_argument("--from", dest="start", required=True, metavar="YYYYMMDD")
-    p.add_argument("--to", dest="end", metavar="YYYYMMDD", help=f"없으면 --from 하루. {MAX_DAYS} 날까지 — 넘으면 안 보낸다")
-    p.add_argument("--out", metavar="파일.json|파일.md", help="줄 전부를 파일로")
-    p.add_argument("--most", type=int, default=ledger_cli.MOST_ROWS, help="답에 싣는 줄 수")
+    ledger_cli.add_period(sub)
     ledger_cli.add_reading(sub, "qm.py")
     p = sub.add_parser("screen", help="화면 파일의 서버 호출 — 새 원장 정의를 쓰기 전에 본다")
     p.add_argument("screen", help="화면 번호(q110205120)")
