@@ -61,6 +61,7 @@ LANE_ENV = 'PAISETUP_LANE'
 PREFIX_CMDS = ('sudo', 'exec', 'nohup', 'time', 'command', 'builtin', 'nice', 'stdbuf', 'env', 'timeout', 'xargs', '&', '.', 'call')
 PREFIX_VALUE_OPTS = {'xargs': ('-n', '-P', '-I', '-L', '-s', '-d', '-E', '-a'), 'sudo': ('-u', '-g'), 'env': ('-u', '-C', '-S'),
                      'nice': ('-n',), 'timeout': ('-s', '-k')}
+SH_KEYWORDS = ('if', 'then', 'else', 'elif', 'do', 'while', 'until', '!')      # 뒤에 명령이 오는 셸 예약어
 ASSIGN = re.compile(r'[A-Za-z_][A-Za-z0-9_]*=')
 
 PS_HOSTS = ('powershell', 'pwsh')
@@ -93,6 +94,7 @@ WHY_LANE = ('레인이 설치기(%s)를 돌린다 — 읽기만 하는 판(insta
 # 파워셸 스크립트 — Windows PowerShell 5.1 은 BOM 없는 스크립트를 cp949 로 읽어 한글이 깨지고 파서가 죽는다. BOM 은 Write · Edit 뒤의
 #   훅(utf8-bom.sh)이 찍고, 셸 넘김(> · >> · tee)으로 쓴 파일은 그 훅이 못 본다. 글이 다 ASCII 면 BOM 이 없어도 같아 둔다.
 PS_SCRIPT = re.compile(r'\.ps[md]?1$', re.I)
+REDIRECT_WORD = re.compile(r'(?:[0-9]|&)?(?:>>?|<<?<?)&?')
 REDIRECT = re.compile(r'^(?:[0-9]|&)?>>?(.*)$')
 WHY_PS_WRITE = ('한글이 든 파워셸 스크립트(%s)를 셸 넘김으로 쓴다 — BOM 이 안 붙어 PowerShell 5.1 이 cp949 로 읽고 한글 · 따옴표가 깨진다. '
                 'BOM 은 Write · Edit 도구 뒤의 훅이 찍으니 그 도구로 쓴다. 길면 코드 룰 [Small Writes] 대로 뼈대를 먼저 Write 하고 '
@@ -100,9 +102,25 @@ WHY_PS_WRITE = ('한글이 든 파워셸 스크립트(%s)를 셸 넘김으로 �
 
 
 # ── 가르개 ───────────────────────────────────────────────────────────────────────────────────────────────
-def close_of(src, i, opener, closer, dialect):
-    """src[i] 의 여는 글자에 짝인 닫는 글자의 자리 — 따옴표 안은 안 센다. 짝이 없으면 -1."""
-    depth, j, n, esc = 0, i, len(src), ESCAPE[dialect]
+def quote_end(src, i, dialect, depth=0):
+    """src[i] 의 큰따옴표를 닫는 따옴표의 자리 — 안의 `$( )` 는 제 따옴표를 따로 센다. 짝이 없으면 -1."""
+    k, n, esc = i + 1, len(src), ESCAPE[dialect]
+    while k < n and src[k] != '"':
+        if dialect != CMD and src[k] == esc:
+            k += 2
+            continue
+        if dialect != CMD and depth < MAX_DEPTH and src.startswith('$(', k):
+            end = close_of(src, k + 1, '(', ')', dialect, depth + 1)
+            k = end + 1 if end > 0 else k + 2
+            continue
+        k += 1
+    return k if k < n else -1
+
+
+def close_of(src, i, opener, closer, dialect, depth=0):
+    """src[i] 의 여는 글자에 짝인 닫는 글자의 자리 — 따옴표 · 주석 · heredoc 본문 안은 안 센다. 짝이 없으면 -1."""
+    level, j, n, esc = 0, i, len(src), ESCAPE[dialect]
+    docs, shifts = [], src.startswith('((', i)      # `$(( ))` 안의 `<<` 는 셈이다
     while j < n:
         c = src[j]
         if c == esc and dialect != CMD:
@@ -115,44 +133,101 @@ def close_of(src, i, opener, closer, dialect):
             j = k + 1
             continue
         if c == '"':
-            k = j + 1
-            while k < n and src[k] != '"':
-                k += 2 if src[k] == esc and dialect != CMD else 1
-            if k >= n:
+            k = quote_end(src, j, dialect, depth)
+            if k < 0:
                 return -1
             j = k + 1
             continue
+        if c == '$' and src.startswith('${', j):     # `${#x}` 의 `#` 는 주석이 아니다
+            k = src.find('}', j)
+            if k < 0:
+                return -1
+            j = k + 1
+            continue
+        if c == '#' and dialect != CMD and src[j - 1:j] in (' ', '\t', '\n', ';', opener):
+            k = src.find('\n', j)
+            if k < 0:
+                return -1
+            j = k
+            continue
+        if dialect == SH and not shifts and src.startswith('<<', j):
+            here = src.startswith('<<<', j)
+            m = None if here else HEREDOC_OPEN.match(src, j)
+            if m:
+                docs.append((heredoc_delim(m), bool(m.group('strip')), None, False))
+            j = m.end() if m else j + (3 if here else 2)
+            continue
+        if c == '\n' and docs:
+            j, docs = skip_heredocs(src, j + 1, docs), []
+            continue
         if c == opener:
-            depth += 1
+            level += 1
         elif c == closer:
-            depth -= 1
-            if depth == 0:
+            level -= 1
+            if level == 0:
                 return j
         j += 1
     return -1
 
 
-def skip_heredocs(src, i, docs):
-    """줄 머리 i 부터 heredoc 본문을 건너뛴 자리 — docs 는 (끝말, 탭 걷기)를 나온 차례대로."""
+def skip_heredocs(src, i, docs, bodies=None):
+    """줄 머리 i 부터 heredoc 본문을 건너뛴 자리 — docs 는 (끝말, 탭 걷기, 본문을 받을 단 또는 None, 끝말을 감쌌나)를 나온 차례대로.
+    본문은 글이지만 셸이 받아 돌리는 단(`bash <<EOF`)이면 명령이다 — 그 단의 `<<` 낱말에 안쪽 명령 글로 붙인다.
+    bodies 를 주면 (단, 본문, 끝말을 감쌌나)를 거기에 모은다."""
     n = len(src)
-    for delim, strip in docs:
+    for delim, strip, seg, quoted in docs:
+        start = end = i
         while i < n:
             j = src.find('\n', i)
             line = src[i:j if j >= 0 else n].rstrip('\r')
-            i = j + 1 if j >= 0 else n
+            end, i = i, j + 1 if j >= 0 else n
             if (line.lstrip('\t') if strip else line) == delim:
                 break
+        else:
+            end = n
+        if seg is not None and runs_stdin(seg):
+            next(nested for text, nested in seg if text == '<<' + delim).append(src[start:end])
+        if seg is not None and bodies is not None:
+            bodies.append((seg, src[start:end], quoted))
     return i
 
 
-HEREDOC_DELIM = re.compile(r"""'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()'"]+)""")
+ANSI_C = {'n': '\n', 't': '\t', 'r': '\r'}      # `$'…'` 가 푸는 글자 가운데 명령을 가르는 것
+HEREDOC_OPEN = re.compile(r"""<<(?P<strip>-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()'"]+))""")
 
 
-def parse(src, dialect):
+def heredoc_delim(m):
+    return next(g for g in m.groups()[1:] if g is not None)
+
+
+def runs_stdin(seg):
+    """sh 단이 표준 입력을 명령으로 돌리나 — 셸이고 돌릴 스크립트 파일 · `-c` 글을 따로 안 받았다."""
+    name, args = head_of(seg, SH)
+    if name not in SH_HOSTS or sh_inner(args):
+        return False
+    args = without_redirects(args)
+    files = [a for i, a in enumerate(args) if a != '/dev/stdin' and a[:1] not in ('-', '+') and args[i - 1:i] not in ([o] for o in SH_HOST_VALUE)]
+    return '-s' in args or not files
+
+
+def without_redirects(args):
+    """넘김(`2>&1` · `> 자리` · `<<끝말`)을 걷은 낱말들 — 글자와 자리가 떨어져 있으면 뒤 낱말도 걷는다."""
+    out, i = [], 0
+    while i < len(args):
+        m = REDIRECT_WORD.match(args[i])
+        if not m:
+            out.append(args[i])
+        i += 2 if m and not args[i][m.end():] else 1
+    return out
+
+
+def parse(src, dialect, bodies=None):
     """명령 글 → 파이프 목록. 파이프 = 단 목록, 단 = 낱말 목록, 낱말 = (글, [안쪽 명령 글]).
 
     && · || · ; · 줄 · (sh 의) 홑 & 는 파이프를 끊고, | · |& 는 단을 끊는다. 넘김(2>&1 · &>)은 낱말이다.
-    묶음은 낱말 안에 GROUP 표지로 남고 그 안의 글이 안쪽 명령 글로 붙는다. heredoc · here-string 본문은 글이지 명령이 아니다."""
+    묶음은 낱말 안에 GROUP 표지로 남고(큰따옴표 안의 `$( )` 는 글 그대로) 그 안의 글이 안쪽 명령 글로 붙는다. heredoc ·
+    here-string 본문은 글이지 명령이 아니다 — 셸이 받아 돌리는 heredoc 만 안쪽 명령 글이다. bodies 를 주면
+    heredoc 의 (단, 본문, 끝말을 감쌌나)를 거기에 모은다."""
     pipes, segs, words = [], [], []
     cur, docs = None, []
     esc, i, n = ESCAPE[dialect], 0, len(src)
@@ -187,7 +262,7 @@ def parse(src, dialect):
         nxt = src[i + 1] if i + 1 < n else ''
         if c == '\n':
             end_pipe()
-            i = skip_heredocs(src, i + 1, docs) if docs else i + 1
+            i = skip_heredocs(src, i + 1, docs, bodies) if docs else i + 1
             docs = []
             continue
         if c in ' \t\r':
@@ -215,7 +290,7 @@ def parse(src, dialect):
             j, buf = i + 2, []
             while j < n and src[j] != "'":
                 if src[j] == '\\' and j + 1 < n:
-                    buf.append(src[j + 1])
+                    buf.append(ANSI_C.get(src[j + 1], src[j + 1]))
                     j += 2
                     continue
                 buf.append(src[j])
@@ -254,6 +329,18 @@ def parse(src, dialect):
                 if dialect == PS and d == '`' and j + 1 < n:
                     buf.append(src[j + 1])
                     j += 2
+                    continue
+                tick = re.compile(r'`((?:[^`\\]|\\.)*)`', re.S).match(src, j) if dialect == SH else None
+                if tick:                             # 따옴표 안의 백틱도 셸이 돌린다
+                    buf.append(tick.group(0))
+                    word()[1].append(tick.group(1))
+                    j = tick.end()
+                    continue
+                end = close_of(src, j + 1, '(', ')', dialect) if dialect != CMD and src.startswith('$(', j) else -1
+                if end > 0:                          # 따옴표 안의 묶음 — 글로 남기되 그 안은 도는 명령이다
+                    buf.append(src[j:end + 1])
+                    word()[1].append(src[j + 2:end])
+                    j = end + 1
                     continue
                 buf.append(d)
                 j += 1
@@ -317,16 +404,11 @@ def parse(src, dialect):
             i += 1
             continue
         if dialect == SH and c == '<' and nxt == '<' and src[i + 2:i + 3] != '<':
-            j, strip = i + 2, src[i + 2:i + 3] == '-'
-            j += 1 if strip else 0
-            while j < n and src[j] in ' \t':
-                j += 1
-            m = HEREDOC_DELIM.match(src, j)
+            m = HEREDOC_OPEN.match(src, i)
             if m:
                 end_word()
-                delim = next(g for g in m.groups() if g is not None)
-                docs.append((delim, strip))
-                words.append(('<<' + delim, []))
+                words.append(('<<' + heredoc_delim(m), []))
+                docs.append((heredoc_delim(m), bool(m.group('strip')), words, bool(re.search(r'[\'"\\]', m.group(0)))))
                 i = m.end()
                 continue
         word()[0].append(c)
@@ -343,12 +425,12 @@ def cmd_name(text):
 
 
 def effective(seg, dialect):
-    """단에서 실제로 도는 명령 낱말의 자리 — 앞붙이 · 이름=값 · PowerShell 의 `$x =` 를 걷는다. 없으면 None."""
+    """단에서 실제로 도는 명령 낱말의 자리 — 셸 예약어 · 앞붙이 · 이름=값 · PowerShell 의 `$x =` 를 걷는다. 없으면 None."""
     k = 0
     while k < len(seg):
         text = seg[k][0]
         name = cmd_name(text)
-        if dialect == SH and ASSIGN.match(text):
+        if dialect == SH and (text in SH_KEYWORDS or ASSIGN.match(text)):
             k += 1
             continue
         if dialect == PS and text.startswith('$') and k + 1 < len(seg) and seg[k + 1][0] == '=':
@@ -597,7 +679,7 @@ def script_run(seg, dialect, names):
         # 도는 것은 셸 뒤의 첫 스크립트 꼴 낱말 하나다 — 그 뒤의 낱말은 그 스크립트의 인자다(설치기를 떼어 재는 검사가
         #   `-Installer …/install.ps1` 로 받는다)
         for j in range(k + 1, len(seg)):
-            if SCRIPT_WORD.search(seg[j][0]):
+            if SCRIPT_WORD.search(seg[j][0]) or seg[j - 1][0].lower() == '-file':      # `-File $s` 처럼 이름이 변수여도 그것이 돈다
                 m = names.search(seg[j][0].lower())
                 break
     if not m:
@@ -633,21 +715,24 @@ def state_truncated(pipe, dialect):
     return None
 
 
-def ps_script_written(seg, dialect):
-    """이 단이 셸 넘김(> · >>) · tee 로 쓰는 파워셸 스크립트 경로들 — sh 문법에서만 본다."""
-    if dialect != SH:
-        return []
+def files_written(seg, dialect):
+    """이 단이 셸 넘김(> · >>) · tee 로 쓰는 파일 경로들."""
     out, words = [], [t for t, _ in seg]
     for i, t in enumerate(words):
         m = REDIRECT.match(t)
         if m:
             target = m.group(1) or (words[i + 1] if i + 1 < len(words) else '')
-            if PS_SCRIPT.search(target):
+            if target:
                 out.append(target)
     k = effective(seg, dialect)
     if k is not None and cmd_name(seg[k][0]) == 'tee':
-        out += [t for t in words[k + 1:] if not t.startswith('-') and PS_SCRIPT.search(t)]
+        out += [t for t in words[k + 1:] if not t.startswith('-')]
     return out
+
+
+def ps_script_written(seg, dialect):
+    """이 단이 셸 넘김 · tee 로 쓰는 파워셸 스크립트 경로들 — sh 문법에서만 본다."""
+    return [t for t in files_written(seg, dialect) if PS_SCRIPT.search(t)] if dialect == SH else []
 
 
 def collect(command, dialect, lane):

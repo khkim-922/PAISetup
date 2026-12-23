@@ -19,10 +19,9 @@
 
 $PPT_ROWS_KEY = '^[1-9][0-9]{0,2}$'   # values 의 열쇠 — 본보기 행의 칸 차례
 $PPT_LIKE_RUNS_MAX = 1                # 가운데 넣기에서 본보기 칸 글이 가질 수 있는 꼴 조각 수 — 넘으면 다시 쓴 본보기 글이 꼴을 잃는다
-# 넣은 행을 걷는 말 넷(Invoke-PptFitEdit)
-$PPT_ROWS_UNDO_WORDS = @{ Restored = '넣은 행을 걷어 옛 판으로 되돌렸다'; Stuck = '넣은 행을 못 걷었다. 창의 표에 반쯤 넣은 행이 든 채다'
-                          StuckFit = '넣은 행을 못 걷었다. 창의 표에 넣은 행이 든 채다'
-                          Refused = '넣은 행을 걷었다. 값을 줄이거나 행을 나눠 다른 장에 넣는다. 아무것도 안 고쳤다' }
+$PPT_ROWS_ALREADY_ADVICE = '같은 행을 한 벌 더 넣으려면 그 행을 like · after 로 준다'   # 이미 든 행 더하기에 이르는 길
+$PPT_ROWS_FIT_ADVICE = '값을 줄이거나 행을 나눠 다른 장에 넣는다'   # 표가 장에 안 든 판에 이르는 길
+$PPT_ROWS_UNDO_WORDS = @{ Restored = '넣은 행을 걷어 옛 판으로 되돌렸다'; Stuck = '넣은 행을 못 걷었다. 창의 표에 반쯤 넣은 행이 든 채다' }
 
 # ── ops — 읽기 · 문서 없이 가리기 ──────────────────────────────────────────────────────────
 
@@ -63,16 +62,14 @@ function Invoke-PptRows($Application, $Document, $Ops, $Run) {
     if ($plan -is [string]) { return $plan }
     $where = $plan.Where
     if (Test-PptRowsIn $plan $rows) {
-        [void]$Run.Already.Add(@{ op = 'rows'; where = $where })
-        return "이미 들었다 — $where 자리에 같은 값의 행이 있다. 아무것도 안 고쳤다(같은 행을 한 벌 더 넣으려면 그 행을 like · after 로 준다)"
+        return (Add-HandAnswer $Run 'rows' (New-AlreadyAnswer @{ op = 'rows'; where = $where } "$where 자리에 같은 값의 행이 있다" -Advice $PPT_ROWS_ALREADY_ADVICE))
     }
     $edited = @{ Pick = $plan.Pick; Before = (Get-PptTableBottom $plan.Pick.Shape); Prefix = '' }
     $Run.State.reached = "$where 을 넣는 중"
-    $why = Invoke-PptFitEdit $Document @($edited) $Run.State { Add-PlanRows $plan; Write-PlanValues $plan $rows.Lines } { Undo-PlanRows $plan } $PPT_ROWS_UNDO_WORDS
+    $why = Invoke-PptFitEdit $Document @($edited) $Run.State { Add-PlanRows $plan; Write-PlanValues $plan $rows.Lines } { Undo-PlanRows $plan } $PPT_ROWS_UNDO_WORDS $PPT_ROWS_FIT_ADVICE
     if ($why) { return $why }
     $height = [double]$Document.PageSetup.SlideHeight
-    [void]$Run.Applied.Add(@{ op = 'rows'; where = "$where — 표 밑 $($PPT_PT_FORMAT -f $edited.After)pt / 장 높이 $($PPT_PT_FORMAT -f $height)pt" })
-    return ''
+    return (Add-HandAnswer $Run 'rows' @{ Where = "$where — 표 밑 $($PPT_PT_FORMAT -f $edited.After)pt / 장 높이 $($PPT_PT_FORMAT -f $height)pt" })
 }
 
 function Get-PptRowsPlan($Document, $Rows) {
@@ -121,7 +118,7 @@ function Get-PptRowsPlan($Document, $Rows) {
 function Get-PptLineText($Lines, [int]$Index, [int]$Col) {
     <# values 의 ``Index`` 째 행(0 부터)이 ``Col`` 칸에 쓸 글 — 안 준 칸은 빈 글 #>
     $cells = $Lines[$Index]
-    if ($cells.Contains([string]$Col)) { return (ConvertTo-PptCellText $cells[[string]$Col]) }
+    if ($cells.Contains([string]$Col)) { return (ConvertTo-OpsText $cells[[string]$Col]) }
     return ''
 }
 

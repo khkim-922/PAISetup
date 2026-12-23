@@ -9,7 +9,7 @@
     book.catalog(out, catalog_file, title, here, traces)             # 원장 목록 한 장(traces — 원장 → 공정 추적 갈래)
     ep_command.table_file("x.md", columns, rows, title)              # 표 전부를 .json · .md 로(ep-login 이 내준다)
     first, last = period_args(args)                                  # --from · --to
-    held, turn = ask(path, what, ledger, reads, spans)               # 보내기 전에 끝을 묻는다 — held 면 그것이 답이고, 아니면 with turn 안에서 보낸다
+    held, turn = ask(path, limit, what, ledger, reads, spans)            # 보내기 전에 끝을 묻는다 — held 면 그것이 답이고, 아니면 with turn 안에서 보낸다
     once_answer(args, head, columns, rows, more)                     # 원장에 안 남기는 조회(period · now)의 답
     sample(fetch, name, kind, today) · fetched_next(…)               # 표본 받기 · 받은 뒤의 다음 말
     pairs(args.param, "--param")                                     # 「이름=값」 인자 → dict
@@ -32,6 +32,7 @@ from ep_command import EXIT_ARGS, EXIT_TOOL, Stop
 from ep_command import doc_target, write_doc   # 스킬의 글 한 장의 자리 · 쓰기 — catalog 가 부른다
 import ep_command
 import ep_session
+import ledger_core
 import request_limit
 
 MOST_ROWS = 50                                              # 답에 싣는 줄 수 — --most 의 기본 · mes call 의 표마다 줄 수
@@ -61,7 +62,8 @@ class Book:
 
     def query(self, sql: str, out: str | None, start: int, most: int, today: str) -> dict:
         """원장에 SELECT 하나 — 읽기 전용 연결이라 원장을 못 바꾼다. 짚은 원장의 그 기간에 안 받은 날이 있으면 ``missing`` 에, 받았지만 줄이
-        아직 붙는 날(원장 정의의 ``again`` 안)이 있으면 ``filling`` 에 싣는다 — 둘 다 그 날의 셈이 덜 찼다는 뜻이다(``gaps``)."""
+        아직 붙는 날(원장 정의의 ``again`` 안)이 있으면 ``filling`` 에 싣는다 — 둘 다 그 날의 셈이 덜 찼다는 뜻이다(``gaps``).
+        기간의 처음을 안 막은 SQL 이면 답이 센 날을 ``covers`` 에 싣는다."""
         path = self.need()
         traced = self.view and re.search(rf"\b{self.view[0]}\b", sql)
         if traced and self.view[2](path):
@@ -78,7 +80,11 @@ class Book:
             why = f" — 원장 {' · '.join(blank)} 은 받은 날이 다 0 줄이라 열을 아직 모른다(그 날들의 답은 0 줄이다)" if blank else ""
             raise Stop(EXIT_ARGS, "args", f"원장이 SQL 을 거절했다 — {exc}{why}. status 로 원장 · 열 이름을 본다") from exc
         answer = {"count": len(rows), "columns": columns}
-        missing, filling = self.gaps(path, sql + (" " + " ".join(self.view[3]) if traced else ""), today)   # 뷰가 이은 원장도 짚은 것으로 센다
+        seen = sql + (" " + " ".join(self.view[3]) if traced else "")   # 뷰가 이은 원장도 짚은 것으로 센다
+        missing, filling = self.gaps(path, seen, today)
+        if covers := self.covers(path, seen, today):
+            answer["covers"] = covers
+            add_next(answer, ledger_core.COVERS_NOTE)
         if missing:
             answer["missing"] = {k: spans(v) for k, v in missing.items()}
             add_next(answer, "missing 의 날은 원장에 안 받아 답에서 빠졌다 — 사용자에게 그 날이 빠진 답이라고 말하거나, 묻고 받은 뒤"
@@ -90,7 +96,16 @@ class Book:
         if out:
             answer["file"] = ep_command.table_file(out, columns, rows, sql)
         return ep_command.fit_rows(answer, "rows", [dict(zip(columns, r)) for r in rows], start, most,
-                                   lambda n: f"--start {n} 로 이어 본다 · 전부는 --out <파일.json|파일.md>", ep_command.OUT_BYTES)
+                                   lambda n: ledger_core.partial(len(rows), n, f"{'전부는 file 의 표에 있다' if out else '전부는 --out <파일.json|파일.md>'}"
+                                                                               f" · 이어 보기는 --start {n}"), ep_command.OUT_BYTES)
+
+    def covers(self, path: pathlib.Path, sql: str, today: str) -> dict[str, str]:
+        """SQL 이 기간의 처음을 안 막았을 때 짚은 원장마다 답이 센 날의 처음 ~ 끝 — 막았으면 빈 것이다(안 막은 끝은 오늘까지 ``missing`` 이
+        든다). 하루 모습 한 벌인 원장은 안 싣는다. 날은 쉬는 날이 있어 0 줄인 날 · 답에 없는 날은 빠진 것으로 안 댄다."""
+        if ledger_core.asked_period(sql, day_ledger.DAY)[0] is not None:
+            return {}
+        held = ledger_core.coverage(path, sql, day_ledger.DAY, until=today)
+        return {k: f"{kept[0]}~{kept[-1]}" for k, (_, kept) in held.items() if kept and self.specs.get(k, {}).get("kind") != "snapshot"}
 
     def gaps(self, path: pathlib.Path, sql: str, today: str) -> tuple[dict, dict]:
         """SQL 이 짚은 원장의 (안 받은 날, 덜 찬 날) — 원장 → 날 목록(``day_ledger.marks``). 그 날 하루의 모습 한 벌을 드는 원장(``kind =
@@ -169,11 +184,11 @@ def period_args(args) -> tuple[str | None, str | None]:
     return first, last
 
 
-def ask(path: pathlib.Path, what: str, ledger: str, reads: int, spans: list[tuple[str, str]],
+def ask(path: pathlib.Path, limit: request_limit.Limit, what: str, ledger: str, reads: int, spans: list[tuple[str, str]],
         resume: str = "") -> tuple[dict | None, request_limit.Turn | None]:
     """받기 앞에 끝을 묻는다(``request_limit.Turn``) — 넘으면 (보내지 않고 낼 답, None), 보낼 일이면 (None, 그 판)."""
     try:
-        return None, request_limit.Turn(path, what, ledger, reads, spans, resume=resume)
+        return None, request_limit.Turn(path, limit, what, ledger, reads, spans, resume=resume)
     except request_limit.Held as held:
         return {"ledger": ledger, "reads": reads, "days": request_limit.covered(spans), "held": True, "next": str(held)}, None
 
@@ -242,13 +257,13 @@ def spans(days: list[str]) -> list[str]:
     return [a if a == b else f"{a}~{b}" for a, b in day_ledger.runs(days, 10 ** 6)]
 
 
-def add_period(sub, more: str = "") -> argparse.ArgumentParser:
+def add_period(sub, limit: request_limit.Limit, more: str = "") -> argparse.ArgumentParser:
     """한 판 조회(period)를 해석기에 단다 — 두 손이 같은 인자를 쓴다(손만의 인자는 부르는 쪽이 낸 해석기에 더한다)."""
     p = sub.add_parser("period", help="한 판 조회 — 원장 하나의 기간을 조건 묶음마다 읽고 원장에 안 남긴다."
                                       f" 기간 합계 · 평균을 묻는 물음에 쓴다{more}")
     p.add_argument("ledger")
     p.add_argument("--from", dest="start", required=True, metavar="YYYYMMDD")
-    p.add_argument("--to", dest="end", metavar="YYYYMMDD", help=f"없으면 --from 하루. {day_ledger.MAX_DAYS} 날까지 — 넘으면 안 보낸다")
+    p.add_argument("--to", dest="end", metavar="YYYYMMDD", help=f"없으면 --from 하루. {limit.days} 날까지 — 넘으면 안 보낸다")
     p.add_argument("--out", metavar="파일.json|파일.md", help="줄 전부를 파일로")
     p.add_argument("--most", type=int, default=MOST_ROWS, help="답에 싣는 줄 수")
     return p

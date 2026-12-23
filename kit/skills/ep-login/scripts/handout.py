@@ -25,7 +25,7 @@ HANDED_OUT = {
                       "NoSession", "NotOpened", "NotSeen", "OPENED_IN_ORDINARY", "OPENED_IN_SESSION", "ORDINARY_MISSING", "ORDINARY_STOOD", "OUT_BYTES", "PLAIN_UA", "Redirected", "Refusals", "SSO_FIELDS", "SSO_HANDOVER", "SSO_PAGES", "SessionExpired",
                       "ServerBusy", "SessionMissing", "TimedOut", "URI_COMPONENT_SAFE", "app_answer", "charset_of", "known_file", "last_fell", "load_jar", "open_for_person", "opener", "ordinary_fronts", "ordinary_login", "run_hand", "session_first", "session_path", "body_text", "squash", "sso_fields", "timed_out"),
     "data_root.py": ("data_home",),
-    "ledger_core.py": ("ABOUT", "BadLedger", "Busy", "LONG_SECONDS", "NAME", "Period", "Writer", "asked_period", "big_fetch", "columns", "coverage", "held_back", "hold", "named", "query", "quoted", "read_only", "records", "spoken_seconds", "too_long", "UNIT_SECONDS"),
+    "ledger_core.py": ("ABOUT", "ASK_SECONDS", "BadLedger", "Busy", "COVERS_NOTE", "LIGHTER", "LONG_SECONDS", "MOST_SECONDS", "NAME", "Period", "Writer", "asked_period", "big_fetch", "columns", "coverage", "held_back", "hold", "named", "partial", "query", "quoted", "read_only", "records", "spoken_seconds", "too_long", "UNIT_SECONDS"),
     "edge_cdp.js": ("edgeLine", "framesOf", "sleep", "waitFor"),
     "places.json": ("edge_port", "session_file"),
 }

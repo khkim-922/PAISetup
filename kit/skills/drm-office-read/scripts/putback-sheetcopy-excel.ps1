@@ -19,6 +19,7 @@ $SHEET_NAME_MAX = 31                       # 엑셀 시트 이름의 글자 수 
 $SHEET_NAME_BAD = '[\[\]:*?/\\]'           # 시트 이름에 못 쓰는 글자
 $SHEET_NAME_RESERVED = 'History'           # 앱이 쓰는 시트 이름(대소문자 가림 없이)
 $SHEET_COPY_SHOWN_MAX = 4                  # 시트마다 읽는 칸을 말에 몇 개까지 적나
+$SHEET_COPY_UNDO_WORDS = @{ Restored = '본뜬 시트를 걷어 옛 판으로 되돌렸다'; Stuck = '본뜬 시트를 못 걷었다. 창의 통합 문서에 그 시트가 든 채다' }
 # 본뜰 시트의 보이기 상태를 못 읽은 판 — {0} 시트 이름. 숨은 시트 거절과 가른다(못 읽은 판을 숨김으로 읽지 않는다)
 $SHEET_COPY_STATE_UNREAD = ('시트 「{0}」 의 보이기 상태를 못 읽었다 — 숨은 시트인지 보인 시트인지 몰라 본뜰 수 없다. 다음: 그 시트를 엑셀에서 ' +
                             '열어 사람이 확인한 뒤 다시 부른다')
@@ -160,42 +161,33 @@ function Remove-CopiedSheet($Document, $Sheet) {
 
 function Copy-SheetAs($Document, $Copy, $Progress) {
     <# 시트 복사(``Copy`` — Read-SheetCopySpec 의 SheetCopy) — @{ Where; Reads; Names } 를 내고, 못 할 까닭이 있으면 @{ Why } (이미 들었으면
-       Already 도). 다른 시트의 셈이나 바깥 연결이 바뀌면 새 시트를 걷고 Why 를 낸다. 고치다 멈추면 새 시트를 걷어 보고 걷었나를 말에 실어
-       던진다 — ``Progress``(@{ reached; window })에 어디까지 갔나와 창의 상태를 남긴다. 저장은 안 한다 #>
+       Already 도). 다른 시트의 셈이나 바깥 연결이 바뀌거나 멈추면 새 시트를 걷는다(Invoke-MeasuredEdit). 앱이 시트를 안 세웠으면 손대기 전이라
+       그대로 던진다. 저장은 안 한다 #>
     $plan = Get-SheetCopyPlan $Document $Copy
     if ($plan -is [string]) { return @{ Why = $plan } }
     if ($plan.Already) {
         $where = "시트 「$($plan.Already.Name)」(「$($Copy.From)」 을 본떴다)"
-        return @{ Why = "이미 들었다 — $where 가 이미 있고 값이 같다. 아무것도 안 고쳤다"; Already = @{ op = 'sheet_copy'; where = $where } }
+        return (New-AlreadyAnswer @{ op = 'sheet_copy'; where = $where } "$where 가 이미 있고 값이 같다")
     }
     $from = $plan.From
     $where = "시트 「$($Copy.Name)」(「$($from.Name)」 을 본떠 「$($plan.After.Name)」 뒤에)"
     $clean = Test-Clean $Document
-    $probe = @{ Before = (Get-FormulaValues $Document '' 0 0); Base = (Get-FormulaValues $Document '' 0 0) }
+    $probe = @{ Before = (Get-FormulaValues $Document); Base = (Get-FormulaValues $Document) }
     $links = Get-BookLinks $Document
-    $Progress.window = $WINDOW_TOUCHED
     $Progress.reached = "$where 을 세우는 중"
-    $new = $null
-    try {
-        $new = Get-AddedSheets $Document { $from.Copy([System.Reflection.Missing]::Value, $plan.After) } | Select-Object -First 1
-        if ($null -eq $new) { throw '엑셀이 본뜬 시트를 안 세웠다' }
+    $new = Get-AddedSheets $Document { $from.Copy([System.Reflection.Missing]::Value, $plan.After) } | Select-Object -First 1
+    if ($null -eq $new) { throw '엑셀이 본뜬 시트를 안 세웠다' }
+    $done = Invoke-MeasuredEdit $Document $clean $Progress {
         $new.Name = $Copy.Name
-        $counters = @(Get-CellWords $Document @(Get-ChangedFormulas $probe.Before $probe.Base (Get-FormulaValues $Document '' 0 0)))
+        $counters = @(Get-CellWords $Document @(Get-ChangedFormulas $probe.Before $probe.Base (Get-FormulaValues $Document)))
+        if ($counters.Count) {
+            return @{ Why = "다른 시트의 수식이 새 시트를 셈한다($(Get-CountersWord $counters)) — 시트 사이를 잇는 참조 안에 세워 「$($from.Name)」 의 숫자가 합계에 두 번 든다. 그 범위 밖의 시트를 after 로 준다" }
+        }
         $newLinks = @(Get-BookLinks $Document | Where-Object { $links -notcontains $_ })
-        $followers = Get-CopyFollowers $Document $from $new
-    } catch {
-        $cause = $_.Exception.Message
-        if ($null -eq $new) { $Progress.window = $WINDOW_UNTOUCHED; throw $cause }
-        if (Remove-CopiedSheet $Document $new) { $Progress.window = $WINDOW_RESTORED; throw "$cause — 본뜬 시트를 걷어 옛 판으로 되돌렸다" }
-        throw "$cause — 본뜬 시트를 못 걷었다. 창의 통합 문서에 그 시트가 든 채다"
-    }
-    $why = ''
-    if ($counters.Count) { $why = "다른 시트의 수식이 새 시트를 셈한다($(Get-CountersWord $counters)) — 시트 사이를 잇는 참조 안에 세워 「$($from.Name)」 의 숫자가 합계에 두 번 든다. 그 범위 밖의 시트를 after 로 준다" }
-    elseif ($newLinks.Count) { $why = "본뜬 시트가 바깥 연결($($newLinks -join ' · '))을 세웠다 — 그 문서를 여는 사람마다 연결 업데이트를 묻는다" }
-    if ($why) {
-        if (-not (Remove-CopiedSheet $Document $new)) { throw "$why — 본뜬 시트를 못 걷었다. 창의 통합 문서에 그 시트가 든 채다" }
-        if ($clean) { $Document.Saved = $true }   # 걷은 판은 본뜨기 전과 같다
-        return @{ Why = "본뜬 시트를 걷었다 — $why. 아무것도 안 고쳤다" }
-    }
+        if ($newLinks.Count) { return @{ Why = "본뜬 시트가 바깥 연결($($newLinks -join ' · '))을 세웠다 — 그 문서를 여는 사람마다 연결 업데이트를 묻는다" } }
+        return @{ Followers = (Get-CopyFollowers $Document $from $new) }
+    } { Remove-CopiedSheet $Document $new } $SHEET_COPY_UNDO_WORDS
+    if ($done.Why) { return $done }
+    $followers = $done.Followers
     return @{ Where = "$where — $(Get-FollowersWord $followers)"; Reads = $followers.Reads; Names = $followers.Names }
 }

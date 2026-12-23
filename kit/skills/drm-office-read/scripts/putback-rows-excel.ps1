@@ -12,11 +12,12 @@
         대며 거절한다. in 이면 셈하는 자리를 결과에 싣는다
       - 다시 부름 — 넣을 자리 바로 밑에 같은 값의 행들이 이미 있으면 「이미 들었다」로 거절한다
       - 못 고칠 까닭: 시트 이름 · 행 번호 · 값의 꼴 · count(문서 없이), 시트가 없거나 보호됐거나 자동 필터가 행을
-        숨겼다 · 본보기 행이 비었거나 여러 행 병합에 든다 · 넣을 자리가 병합을 가로지르거나 값의 열이 병합의 첫 열이 아니다(문서 안)
+        숨겼다 · 본보기 행이 비었거나 여러 행 병합에 든다 · 넣을 자리가 병합을 가로지르거나 값의 열이 병합의 첫 열이 아니다 · 수식을 줄 열이 본보기 행에서 텍스트 칸이다(문서 안)
 #>
 
 # 행 더하기(rows) — 새 행을 셈하는 자리를 재는 시험 값. SUM · COUNT · COUNTA 가 다 바뀌는 수다
 $ROWS_PROBE = 1
+$ROWS_UNDO_WORDS = @{ Restored = '넣은 행을 걷어 옛 판으로 되돌렸다'; Stuck = '넣은 행을 못 걷었다. 창의 시트에 반쯤 쓴 행이 든 채다' }
 
 # ── ops — 읽기 · 문서 없이 가리기 ──────────────────────────────────────────────────────────
 
@@ -55,7 +56,7 @@ function Invoke-Rows($Application, $Document, $Ops, $Run) {
 function Get-RowsPlan($Document, $Rows) {
     <# 행 더하기의 자리 — @{ Sheet; At(넣을 첫 행); N(넣을 행 수); Like(본보기 행); LastCol(자료 끝 열); Columns(열 글자 → 열 번호) }, 못 할
        까닭이 있으면 그 글자. 시트(있나 · 보호 · 필터로 숨은 행) · 본보기 행(자료 안 · 비었나 · 여러 행 병합) · 넣을 자리(자료 안 · 병합을
-       가로지르나) · 값의 열(앱이 아는 열인가 · 병합의 첫 열인가)을 본다. 문서를 안 건드린다 #>
+       가로지르나) · 값의 열(앱이 아는 열인가 · 병합의 첫 열인가 · 수식을 줄 열이 텍스트 칸인가)을 본다. 문서를 안 건드린다 #>
     $sheet = Get-PlanSheet $Document $Rows.Sheet
     if ($sheet -is [string]) { return $sheet }
     $name = [string]$sheet.Name
@@ -81,12 +82,16 @@ function Get-RowsPlan($Document, $Rows) {
     }
     $columns = [ordered]@{}
     foreach ($col in @($Rows.Lines | ForEach-Object { $_.Keys }) | Select-Object -Unique) {
-        $n = 0
-        try { $n = [int]$sheet.Range("${col}1").Column } catch { }
-        if (-not $n) { return "열 「$col」 이 엑셀에 없다" }
+        $n = Get-ColumnNumber $sheet $col
+        if ($n -is [string]) { return $n }
         $cell = $sheet.Cells.Item($like, $n)
         if (Test-MergeTail $cell $n) {
             return "$col 열은 본보기 행의 병합($($cell.MergeArea.Address($false, $false))) 안이다 — 병합의 첫 열에 값을 준다"
+        }
+        # 새 행은 본보기 행의 표시 형식을 입는다
+        if (@($Rows.Lines | Where-Object { $_[$col] -is [string] -and $_[$col].StartsWith('=') }).Count) {
+            $why = Get-TextFormatRefusal $cell '본보기 행의 '
+            if ($why) { return $why }
         }
         $columns[$col] = $n
     }
@@ -115,15 +120,11 @@ function Get-InputCells($Sheet, [int]$Row, [int]$LastCol) {
     }
 }
 
-
-
 function Copy-LikeRow($Sheet, [int]$Like, [int]$Row, [int]$LastCol) {
     <# ``Like`` 행을 ``Row`` 행에 통째로 본뜨고(서식 · 높이 · 병합 · 입력 규칙 · 수식 — 수식은 새 자리를 가리키게 옮는다) 글 칸을 비운다 #>
     [void]$Sheet.Rows.Item($Like).Copy($Sheet.Rows.Item($Row))
     foreach ($cell in @(Get-InputCells $Sheet $Row $LastCol)) { if ($null -ne $cell.Value2) { Clear-CellContent $cell } }
 }
-
-
 
 function Get-ProbedValues($Document, $Plan) {
     <# 넣은 행(``Plan`` — Get-RowsPlan, 행은 이미 들었고 값 받는 칸은 비었다)을 셈하는 자리를 재는 첫 걸음 — 수식 칸 값(Get-FormulaValues)을
@@ -148,14 +149,10 @@ function Get-RowsCounters($Document, $Plan, $Probe) {
     $first = $Plan.At
     $last = $first + $Plan.N - 1
     $name = [string]$Plan.Sheet.Name
-    $before, $base, $probed = $Probe.Before, $Probe.Base, $Probe.Probed
-    $written = Get-FormulaValues $Document $name $first $last
-    $cells = @(foreach ($key in $base.Keys) {
-        if ($before[$key] -cne $base[$key] -or ($probed[$key] -ceq $base[$key] -and $written[$key] -ceq $base[$key])) { continue }
-        $ws, $r, $c = $key -split "`t"
-        @{ Sheet = $ws; Row = [int]$r; Col = [int]$c }
-    })
-    return @(Get-CellWords $Document $cells) + @(Get-PivotsOver $Document $name @(@{ Top = $first; Bottom = $last }))
+    $after = Get-FormulaValues $Document $name $first $last
+    # 시험 값에 바뀐 칸을 진짜 값의 사진에 겹친다 — 둘 가운데 하나에만 걸려도 센다
+    foreach ($key in $Probe.Probed.Keys) { if ($Probe.Probed[$key] -cne $Probe.Base[$key]) { $after[$key] = $Probe.Probed[$key] } }
+    return @(Get-CellWords $Document @(Get-ChangedFormulas $Probe.Before $Probe.Base $after)) + @(Get-PivotsOver $Document $name @(@{ Top = $first; Bottom = $last }))
 }
 
 function Write-RowValues($Plan, $Lines) {
@@ -168,42 +165,32 @@ function Write-RowValues($Plan, $Lines) {
 
 function Add-LikeRows($Document, $Rows, $Progress) {
     <# 행 더하기(``Rows`` — Read-RowsSpec 의 Rows) — @{ Where; Counted(셈하는 자리 글들) } 를 내고, 못 할 까닭이 있으면 @{ Why } (이미 들었으면
-       Already 도). 까닭을 다 가린 뒤에야 행을 넣고, 셈하지 말라는데 셈하는 자리가 있으면 넣은 행을 걷고 Why 를 낸다. 고치다 멈추면 넣은
-       행을 걷어 보고, 걷었나를 말에 실어 던진다 — ``Progress``(@{ reached; window })에 어디까지 갔나와 창의 상태를 남긴다. 저장은 안 한다 #>
+       Already 도). 까닭을 다 가린 뒤에야 행을 넣고, 셈하지 말라는데 셈하는 자리가 있거나 멈추면 넣은 행을 걷는다(Invoke-MeasuredEdit). 저장은
+       안 한다 #>
     $plan = Get-RowsPlan $Document $Rows
     if ($plan -is [string]) { return @{ Why = $plan } }
     $name = [string]$plan.Sheet.Name
     $where = "시트 「$name」 $($plan.At) 행부터 $($plan.N) 행(본보기 $($plan.Like) 행)"
-    if (Test-RowsIn $plan $Rows) {
-        return @{ Why = "이미 들었다 — $where 자리에 같은 값의 행이 있다. 아무것도 안 고쳤다(같은 행을 한 벌 더 넣으려면 그 행 뒤를 after 로 준다)"
-                  Already = @{ op = 'rows'; where = $where } }
-    }
+    if (Test-RowsIn $plan $Rows) { return (New-AlreadyAnswer @{ op = 'rows'; where = $where } "$where 자리에 같은 값의 행이 있다" -Advice $ROWS_ALREADY_ADVICE) }
     # 새 행은 위 행(after)과 아래 행을 원본으로 품은 피벗의 범위에 들 수 있다 — 두 행을 읽는 피벗의 원본을 모르면 손대기 전에 거절한다
     $why = Get-PivotRefusal $Document $name @(@{ Top = $plan.At - 1; Bottom = $plan.At })
     if ($why) { return @{ Why = $why } }
     $clean = Test-Clean $Document
     $sheet = $plan.Sheet
-    try { Add-SheetRows $plan }
-    catch { return @{ Why = "엑셀이 시트 「$name」 $($plan.At) 행에 행을 못 넣었다(표 · 피벗 · 배열 수식이 그 자리를 가로지르면 앱이 막는다): $($_.Exception.Message)" } }
-    $Progress.window = $WINDOW_TOUCHED
+    $why = Add-SheetRows $plan
+    if ($why) { return @{ Why = $why } }
     $Progress.reached = "$where 을 넣고 본보기를 입히는 중"
-    try {
+    $done = Invoke-MeasuredEdit $Document $clean $Progress {
         $like = if ($plan.Like -ge $plan.At) { $plan.Like + $plan.N } else { $plan.Like }
         for ($i = 0; $i -lt $plan.N; $i++) { Copy-LikeRow $sheet $like ($plan.At + $i) $plan.LastCol }
         # 차례가 뜻이다 — 시험 값으로 재고, 진짜 값을 쓴 뒤에야 조건 · 최댓값 류의 셈이 바뀐다
         $probe = Get-ProbedValues $Document $plan
         Write-RowValues $plan $Rows.Lines
         $counters = @(Get-RowsCounters $Document $plan $probe)
-    } catch {
-        $cause = $_.Exception.Message
-        if (Remove-AddedRows $plan) { $Progress.window = $WINDOW_RESTORED; throw "$cause — 넣은 행을 걷어 옛 판으로 되돌렸다" }
-        throw "$cause — 넣은 행을 못 걷었다. 창의 시트에 반쯤 쓴 행이 든 채다"
-    }
-    if ($Rows.Counting -eq $ROWS_COUNT_OUT -and $counters.Count) {
-        if (-not (Remove-AddedRows $plan)) { throw "새 행을 셈하는 자리가 있다($(Get-CountersWord $counters)) — 넣은 행을 못 걷었다. 창의 시트에 행이 든 채다" }
-        if ($clean) { $Document.Saved = $true }   # 걷은 판은 넣기 전과 같다 — 사람에게 저장할 고침이 있다고 묻지 않게
-        return @{ Why = "새 행을 셈하는 자리가 있어 넣은 행을 걷었다 — $(Get-CountersWord $counters). 예시 행이 실적 · 목표로 셈해진다. " +
-                        '합계 범위 밖(범위 끝 행의 바로 밑 · 합계 줄 아래)을 after 로 주거나, 셈해도 되면 count 를 in 으로 다시 부른다. 아무것도 안 고쳤다' }
-    }
-    return @{ Where = "$where — $(Get-CountersWord $counters)"; Counted = $counters }
+        if ($Rows.Counting -ne $ROWS_COUNT_OUT -or -not $counters.Count) { return @{ Counted = $counters } }
+        return @{ Why = "새 행을 셈하는 자리가 있다($(Get-CountersWord $counters)) — 예시 행이 실적 · 목표로 셈해진다. 합계 범위 밖(범위 끝 행의 바로 밑 · " +
+                        '합계 줄 아래)을 after 로 주거나, 셈해도 되면 count 를 in 으로 다시 부른다' }
+    } { Remove-AddedRows $plan } $ROWS_UNDO_WORDS
+    if ($done.Why) { return $done }
+    return @{ Where = "$where — $(Get-CountersWord $done.Counted)"; Counted = $done.Counted }
 }

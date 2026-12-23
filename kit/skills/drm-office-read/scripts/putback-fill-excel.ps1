@@ -22,11 +22,12 @@
       - 못 고칠 까닭: 시트 이름 · 영역 · 범위의 꼴 · 열 수가 다르다 · 한 행 영역을 늘려야 한다 · 평문 파일이 없다 ·
         엑셀 꼴이 아니다(문서 없이), 시트가 없다 · 평문 파일을 못 연다 · 평문 시트가 없거나 여럿인데 안 줬다 · 범위가 비었다 · 평문 칸의 오류 값 ·
         앱이 수로 읽는 글 · 범위 밖(다른 시트 · 절대 참조 · 범위 밖 칸)을 읽는 수식 · 수식 칸을 덮는다 · 영역 전체(비울 남는 행까지)에 바탕의 칸
-        거절(병합 꼬리 · 범위 밖으로 걸친 병합 · 잠긴 칸 · 필터로 숨은 행 · 배열 수식 · 피벗 · 표 안 수식) · 늘릴 때 시트 보호 · 필터 · 넣을 자리를 가로지르는 병합 · 여러 행 병합의 본보기 · 앱이 행을 못 넣는다(문서 안)
+        거절(병합 꼬리 · 범위 밖으로 걸친 병합 · 잠긴 칸 · 필터로 숨은 행 · 배열 수식 · 피벗 · 텍스트 칸에 줄 수식 · 표 안 수식) · 늘릴 때 시트 보호 · 필터 · 넣을 자리를 가로지르는 병합 · 여러 행 병합의 본보기 · 앱이 행을 못 넣는다(문서 안)
 #>
 
 $FILL_ADDRESS = '^([A-Z]{1,3})([1-9][0-9]{0,6}):([A-Z]{1,3})([1-9][0-9]{0,6})$'   # area · range — 「B5:G104」 꼴(대문자로 읽는다)
 $FILL_FILE_TERMS = @('부을', '받는다')   # 까닭 글이 붓을 평문 파일을 이르는 말 — (파일 앞, 받는 꼴의 끝)
+$FILL_UNDO_WORDS = @{ Restored = '영역을 붓기 전으로 되돌렸다'; Stuck = '영역을 다 못 되돌렸다. 창의 시트에 반쯤 부은 영역이 든 채다' }
 $FILL_DIGIT = '\d'                       # 수로 읽힐 수 있는 글 — 숫자가 하나도 없는 글은 앱이 수로 안 읽는다
 $XL_CELL_TYPE_CONSTANTS = 2              # SpecialCells — 수식이 아닌 값 칸
 # 수식의 R1C1 참조 하나 — r · c 는 행 · 열 몫(없으면 통째), ro · co 는 [상대] · 절대 번호 · 빈 글(같은 행 · 열). 함수 이름(ROUND · COUNT) ·
@@ -366,9 +367,8 @@ function Get-InvalidCells($Range) {
     }
 }
 
-function Get-FillProblems($Document, $Plan, $Probe, $After) {
-    <# 부은 뒤 되돌릴 까닭들(글자) — 부은 수식 칸의 오류 값 · 입력 규칙 어긋남 · 영역 밖 수식 칸에 새로 선 오류 값(``Probe`` 의 두 사진과 ``After``
-       — Get-FormulaValues). 없으면 빈 모음 #>
+function Get-FillProblems($Plan) {
+    <# 부은 칸들을 되돌릴 까닭들(글자) — 부은 수식 칸의 오류 값 · 입력 규칙 어긋남. 없으면 빈 모음 #>
     $sheet, $area = $Plan.Sheet, $Plan.Area
     $range = Get-BlockRange $sheet $area.Top $area.Left $Plan.S $area.Cols
     $now = Get-CellGrid $range 'Value2'
@@ -382,18 +382,6 @@ function Get-FillProblems($Document, $Plan, $Probe, $After) {
     }
     $invalid = @(Get-InvalidCells $range)
     if ($invalid.Count) { "부은 값이 그 칸의 입력 규칙에 안 맞는다 — $(Format-ShownList $invalid '칸')" }
-    $box, $name = (Get-PouredBox $Plan), [string]$sheet.Name
-    $errors = @(Get-ChangedFormulas $Probe.Before $Probe.Base $After | Where-Object { $_.Error -and -not (Test-InBox $box $name $_) })
-    if ($errors.Count) { "다른 수식 칸이 오류 값이 됐다 — $(@(Get-CellWords $Document $errors) -join ' · ')" }
-}
-
-function Get-FillCounters($Document, $Plan, $Probe, $After) {
-    <# 부은 영역을 셈하는 자리 — 값이 바뀐 수식 칸(영역 안은 뺀다)의 「시트!A1」 글들과 원본이 영역 행을 품는 피벗 글들 #>
-    $box, $name = (Get-PouredBox $Plan), [string]$Plan.Sheet.Name
-    $moved = @(Get-ChangedFormulas $Probe.Before $Probe.Base $After | Where-Object { -not (Test-InBox $box $name $_) })
-    # 손대기 전에 같은 피벗을 물어 이미 걸렀다(Set-Fill) — 여기서 던지면 부은 판을 걷는 길(Set-Fill 의 catch)로 간다
-    $pivots = @(Get-PivotsOver $Document $name @(@{ Top = $box.Top; Bottom = $box.Bottom }))
-    return @(Get-CellWords $Document $moved) + $pivots
 }
 
 function Undo-Fill($Plan, [bool]$Grown) {
@@ -414,9 +402,8 @@ function Undo-Fill($Plan, [bool]$Grown) {
 }
 
 function Set-Fill($Document, $Plan, $Progress) {
-    <# 계획(``Plan`` — Get-FillPlan)대로 붓는다 — @{ Where; Counted } 를 내고, 부은 뒤 오류 · 입력 규칙에 걸리면 되돌리고 @{ Why }, 앱이 행을 못 넣으면
-       (손대기 전) @{ Why }. 고치다 멈추면 되돌려 보고 되돌렸나를 말에 실어 던진다 — ``Progress``(@{ reached; window })에 어디까지 갔나와 창의 상태를
-       남긴다. 저장은 안 한다 #>
+    <# 계획(``Plan`` — Get-FillPlan)대로 붓는다 — @{ Where; Counted } 를 내고, 고칠 행을 읽는 피벗의 원본을 모르거나 앱이 행을 못 넣으면(손대기 전)
+       @{ Why }, 부은 뒤 오류 · 입력 규칙에 걸리거나 멈추면 되돌린다(Invoke-MeasuredEdit). 저장은 안 한다 #>
     $sheet, $area = $Plan.Sheet, $Plan.Area
     $box = Get-PouredBox $Plan
     $where = "시트 「$($sheet.Name)」 $([string]$sheet.Cells.Item($box.Top, $box.Left).Address($false, $false)):" +
@@ -424,34 +411,25 @@ function Set-Fill($Document, $Plan, $Progress) {
     $why = Get-PivotRefusal $Document ([string]$sheet.Name) @(@{ Top = $box.Top; Bottom = $box.Bottom })
     if ($why) { return @{ Why = $why } }
     $clean = Test-Clean $Document
-    $grown = $false
     if ($Plan.Add) {
-        try { Add-SheetRows @{ Sheet = $sheet; At = $Plan.At; N = $Plan.Add } }
-        catch { return @{ Why = "엑셀이 시트 「$($sheet.Name)」 $($Plan.At) 행 앞에 행을 못 넣었다(표 · 피벗 · 배열 수식이 그 자리를 가로지르면 앱이 막는다): $($_.Exception.Message)" } }
-        $grown = $true
+        $why = Add-SheetRows @{ Sheet = $sheet; At = $Plan.At; N = $Plan.Add }
+        if ($why) { return @{ Why = $why } }
     }
-    $Progress.window = $WINDOW_TOUCHED
     $Progress.reached = "$where 을 붓는 중"
-    try {
+    $done = Invoke-MeasuredEdit $Document $clean $Progress {
         if ($Plan.Add) { Copy-LikeBlock $Plan }
-        $probe = @{ Before = (Get-FormulaValues $Document '' 0 0); Base = (Get-FormulaValues $Document '' 0 0) }
+        $probe = @{ Before = (Get-FormulaValues $Document); Base = (Get-FormulaValues $Document) }
         Write-Fill $Plan
-        $after = Get-FormulaValues $Document '' 0 0
-        $problems = @(Get-FillProblems $Document $Plan $probe $after)
-        $counters = if ($problems.Count) { @() } else { @(Get-FillCounters $Document $Plan $probe $after) }
-    } catch {
-        $cause = $_.Exception.Message
-        if (Undo-Fill $Plan $grown) { $Progress.window = $WINDOW_RESTORED; throw "$cause — 넣은 행을 걷고 영역을 옛 값으로 되돌렸다" }
-        throw "$cause — 영역을 다 못 되돌렸다. 창의 시트에 반쯤 부은 영역이 든 채다"
-    }
-    if ($problems.Count) {
-        if (-not (Undo-Fill $Plan $grown)) { throw "$($problems -join ' · ') — 영역을 다 못 되돌렸다. 창의 시트에 반쯤 부은 영역이 든 채다" }
-        if ($clean) { $Document.Saved = $true }   # 되돌린 판은 붓기 전과 같다 — 사람에게 저장할 고침이 있다고 묻지 않게
-        return @{ Why = "부은 영역을 옛 값으로 되돌렸다 — $($problems -join ' · '). 아무것도 안 고쳤다" }
-    }
+        $reach = Get-EditReach $Document $probe (Get-FormulaValues $Document) { param($cell) Test-InBox $box $sheet.Name $cell }
+        $problems = @(Get-FillProblems $Plan) + $reach.Problems
+        if ($problems.Count) { return @{ Why = $problems -join ' · ' } }
+        # 손대기 전에 같은 피벗을 물어 이미 걸렀다 — 여기서 던지면 부은 판을 되돌린다
+        return @{ Counted = $reach.Moved + @(Get-PivotsOver $Document ([string]$sheet.Name) @(@{ Top = $box.Top; Bottom = $box.Bottom })) }
+    } { Undo-Fill $Plan ($Plan.Add -gt 0) } $FILL_UNDO_WORDS
+    if ($done.Why) { return $done }
     $grew = if ($Plan.Add) { " · 영역 끝 앞에 $($Plan.Add) 행을 넣어 늘렸다" } else { '' }
     $cleared = if ($Plan.S -lt $area.Rows) { " · 남은 영역 $($area.Rows - $Plan.S) 행의 값을 비웠다" } else { '' }
-    return @{ Where = "$where$grew$cleared — $(Get-CountersWord $counters)"; Counted = $counters }
+    return @{ Where = "$where$grew$cleared — $(Get-CountersWord $done.Counted)"; Counted = $done.Counted }
 }
 
 function Set-FillFromFile($Application, $Document, $Fill, $Progress) {
@@ -467,7 +445,7 @@ function Set-FillFromFile($Application, $Document, $Fill, $Progress) {
         if (Test-FillIn $plan) {
             $box = Get-PouredBox $plan
             $where = "시트 「$($plan.Sheet.Name)」 $([string]$plan.Sheet.Cells.Item($box.Top, $box.Left).Address($false, $false)) 부터 $($plan.Label)"
-            return @{ Why = "이미 들었다 — $where 가 그대로 들었다. 아무것도 안 고쳤다"; Already = @{ op = 'fill'; where = $where } }
+            return (New-AlreadyAnswer @{ op = 'fill'; where = $where } "$where 가 그대로 들었다")
         }
         return (Set-Fill $Document $plan $Progress)
     } finally {

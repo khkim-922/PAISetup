@@ -45,7 +45,7 @@ Setup script 도 **같은 한 줄**로 이 훅을 부르므로, PC 와 리모트
 | `.claude/hooks/session-start.sh` | **문지기.** 세션이 열릴 때 불려 몸통을 찾아 넘긴다 — 저장소마다 한 벌씩 서는 것은 이것이다 |
 | `.claude/hooks/session-start-body.sh` | **익명 몸통.** 세션이 열릴 때 도구를 재고 갖춘다. 설치가 `--install` 로 부르면 개인 칸까지. 저장소마다 사본을 두지 않는다 |
 | `.claude/hooks/utf8-bom.sh` | 편집 뒤 인코딩을 지키는 훅 — 손이 껍데기 머리말대로 **홈** `~/.claude/settings.json` 에 건다 |
-| `.claude/hooks/gate-bypass-ask.sh` | 커밋 게이트를 건너뛰는 git 명령(`--no-verify` · `core.hooksPath` 덮어쓰기)이면 막지 않고 묻는 훅 |
+| `.claude/hooks/gate-bypass-ask.sh` · `gate-bypass-ask.py` | 커밋 게이트를 건너뛰는 git 명령(`--no-verify` · 커밋의 `-n` · `core.hooksPath` 를 딴 데로 돌리기)이면 막지 않고 묻는 훅 — 글 속에 든 낱말은 둔다. 저장소마다 서는 것은 껍데기이고, 몸통은 설정 저장소나 홈 씨앗에서 찾는다. 못 찾으면 묻는다 |
 | `.claude/hooks/shell-slip.sh` · `shell-slip.py` | **셸 실수 문.** Bash · PowerShell 명령이 이름 · 창 제목으로 프로세스를 끄면 묻고, 설치기 · 배포 스크립트의 출력을 `head` · `Select-Object -First` 로 끊으면 막는 훅 — 같은 이름의 남의 프로그램이 닫히고, 스크립트가 쓰기 전에 멈추기 때문이다. 읽기만 하는 판(설치기 `-Describe` · 뽑기 `--check` · 배포의 `-Yes` 없는 계획)은 둔다. 손이 껍데기 머리말대로 **홈** `~/.claude/settings.json` 에 건다 |
 | `.claude/settings.json` | 문지기 `session-start.sh` 와 `gate-bypass-ask.sh` 둘을 **거는** 자리 — 나머지 훅은 손이 홈에 건다(거는 쪽이 둘이면 도구 호출마다 두 번 돈다) |
 | `.claude/hooks/image-gate.py` · `image-gate.sh` | **그림 문.** 모델이 그림을 받기 직전에 치수를 재는 훅 — `scale` 을 안 고른 도구 스크린샷과, 상류가 어차피 깎을 만큼 큰 그림 파일은 막는다(`.py` 가 몸통, `.sh` 가 앞에서 거르는 껍데기). 저장소가 아니라 **홈** `~/.claude/settings.json` 에 등록된다 — 갈 곳 표의 손이 껍데기 머리말(어느 이벤트에 무엇을 맞춰 거나)대로 짓고, **설치 창에서 Claude 를 고른 PC 에만** 놓는다(설치를 안 거친 자리는 고른 것으로 본다). 치수 눈금은 검사 씨앗의 `_vision.py` 가 든다 |

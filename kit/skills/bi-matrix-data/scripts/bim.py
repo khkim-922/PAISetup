@@ -41,7 +41,7 @@ MOST_ROWS = 60
 SAP_ABSENT = "BSEG · BSIK · BSAK · BSET · ACDOCA"   # 분석계(「MES분석시스템」)에 옮겨 오지 않은 SAP 테이블 — references/SOURCES.md 에 잰 것
 GL_LINES = "CSAP.FAGLFLEXA"                    # 총계정원장 줄 — 손익센터 · 사업영역 · 세그먼트가 서고 코스트센터는 비었다
 VOUCHER_TABLES = " · ".join(f"CSAP.{t}" for t in bim_sap.TABLES)   # 전표 줄이 드는 테이블 — sql 의 help · 거절 말이 함께 싣는다
-UNPACED_MONTHS = 12                           # 받는 시간을 잰 판이 없는 원장은 이만큼 달을 넘게 받기 전에 사용자에게 묻는다
+UNPACED_MONTHS = 12                           # 받는 시간을 잰 판이 없는 원장은 이만큼 달을 넘게 한 번에 안 받는다
 SQL_CAP = 1000                                # sql 이 --out 없이 서버에서 받는 줄의 끝 — 넘으면 더 있다고만 알린다
 TOOL_AGAIN = ("이 손의 종료 1 가운데 둘은 말의 「다음」을 따른다 — sql 의 거절은 SQL 을 고쳐 다시, 다른 받기 · 넣기가 쥔 원장은 그것이 끝난 뒤"
               " 같은 명령을 다시 부른다(되풀이가 아니라 기다린 뒤의 이어 받기다)")   # 종료 1 가운데 다시 부르는 갈래 — --help 범례
@@ -97,10 +97,12 @@ def _want(args) -> bim_sap.Want:
 
 
 def _rows_out(out: dict, columns: list, rows: list, start: int, most: int) -> dict:
-    """줄을 답 크기에 맞춰 싣는다 — 줄은 열 이름 → 값."""
+    """줄을 답 크기에 맞춰 싣는다 — 줄은 열 이름 → 값. 덜 실었으면 몇 줄 가운데 몇 줄인지와, 실린 줄만으로 그래프 · 합계를 내지 말라는
+    말을 단다."""
     out["columns"] = columns
+    where = "전부는 file 의 표에 있다" if "file" in out else "전부는 --out <파일.json|파일.md>"
     return ep_command.fit_rows(out, "rows", [dict(zip(columns, r)) for r in rows], start, most,
-                               lambda n: f"--start {n} 로 이어 본다 · 전부는 --out <파일.json|파일.md>", ep_command.OUT_BYTES)
+                               lambda n: ledger_core.partial(len(rows), n, f"{where} · 이어 보기는 --start {n}"), ep_command.OUT_BYTES)
 
 
 def _table_file(out: dict, path: str, columns: list, rows: list) -> None:
@@ -170,7 +172,10 @@ def do_fetch(args, bim, span: tuple[str, str, bool]) -> dict:
         for step in bim_fetch.fetch(plan, bim, db, bim_ledger.month_range(first, last), args.check):
             steps.append(step)
         did = _tally(steps)
-        _keep_pace(db, plan, did["got"] + did["changed"] + sum(1 for s in steps if s.get("pulled")), time.time() - began)
+        _keep_pace(db, plan, sum(1 for s in steps if s["rows"] and (s["did"] in ("got", "changed") or s.get("pulled"))), time.time() - began)
+    except bim_session.AppError as exc:                      # 갈래(끊긴 세션 · 줄 밀림 · 거절)는 그대로 두고 받은 데까지를 말에 잇는다
+        exc.args = (f"{exc}{_so_far(steps, first, last, timeless, bim_session.ep_session.slow(exc))}", *exc.args[1:])
+        raise
     except bim_ledger.BadLedger as exc:
         raise Stop(EXIT_ARGS, "args", f"{exc}. 다음: {bim_fetch.local_path()} 에 그 원장을 새 이름으로 더해 처음부터 받는다 — 옛 원장은 그대로 남는다") from exc
     finally:
@@ -179,13 +184,24 @@ def do_fetch(args, bim, span: tuple[str, str, bool]) -> dict:
             "done": did, "months": steps, "next": _fetch_next(args.ledger, steps, timeless)}
 
 
+def _so_far(steps: list, first: str, last: str, timeless: bool, slow: bool) -> str:
+    """도중에 멎은 받기가 어디까지 받았나 — 하나도 못 받았거나 기간 없는 원장이면 빈 글. 서버가 느려 멎었으면(``slow``) 다시 보내라는 말을
+    안 단다 — 서버가 아직 그 조회를 돌리고 있을 수 있다."""
+    if timeless or not steps:
+        return ""
+    got = [s["month"] for s in steps]
+    left = [m for m in bim_ledger.month_range(first, last) if m not in got]
+    return (f" {bim_ledger.runs(got)} 까지 받았고 {bim_ledger.runs(left)} 은 못 받았다 — 받은 달만으로 그래프 · 합계를 내지 않고 사용자에게"
+            f" 그렇게 말한다.{'' if slow else ' 같은 fetch 가 남은 달부터 잇는다.'}") if left else ""
+
+
 def _tally(steps: list) -> dict:
     """달마다 한 일(``steps`` 의 did) → 낱말(got · same · changed · kept)마다 달 수."""
     return {k: sum(1 for s in steps if s["did"] == k) for k in ("got", "same", "changed", "kept")}
 
 
 def _keep_pace(db, plan, got: int, seconds: float) -> None:
-    """새로 받은 달 수와 걸린 초를 원장에 적는다 — ``PACE_MONTHS`` 달 이상(기간 없는 원장은 한 칸을) 받은 판만. 원장 목록이 받는 시간의
+    """줄이 있게 새로 받은 달 수(0 줄인 달은 금방 와 어림을 줄인다)와 걸린 초를 원장에 적는다 — ``PACE_MONTHS`` 달 이상(기간 없는 원장은 한 칸을) 받은 판만. 원장 목록이 받는 시간의
     어림으로 싣는다."""
     if got >= bim_ledger.PACE_MONTHS or (got and not plan.month_rule):
         db.paced(plan.name, got, seconds)
@@ -194,9 +210,12 @@ def _keep_pace(db, plan, got: int, seconds: float) -> None:
 def _fetch_next(ledger: str, steps: list, timeless: bool) -> str:
     """받기 뒤의 「다음」 — 원장에서 고르라는 말(기간 없는 원장이면 달 조건 없이 — 그 원장의 달은 ``TIMELESS`` 한 칸이다). 마감 전
     달이 있으면 그 앞에 그 달의 숫자가 아직 들어오는 중이라고 사용자에게 말하라는 말(``_unclosed_note``)을, 그 가운데 줄이 없는 달은
-    아직 안 들어왔다고 말하라는 말을 단다."""
+    아직 안 들어왔다고 말하라는 말을 단다. 마감한 달이 0 줄이면 그 원장에 그 기간 자료가 없다는 말을 단다."""
     month = "" if timeless else " WHERE _month BETWEEN '…' AND '…'"
     nxt = f"query \"SELECT … FROM {ledger}{month}\" 로 골라 본다"
+    none = [] if timeless else [s["month"] for s in steps if "closes" not in s and not s["rows"]]
+    if none:
+        nxt = f"{bim_ledger.runs(none)} 은 서버가 0 줄을 냈다 — 이 원장에 그 기간 자료가 없다고 사용자에게 말한다. {nxt}"
     unclosed = [s for s in steps if "closes" in s]
     if not unclosed:
         return nxt
@@ -211,17 +230,38 @@ def _before_session(args, *held) -> dict | None:
 
 
 def _too_long(args, span: tuple[str, str, bool]) -> dict | None:
-    """받기 전의 어림(``_fetch_size``)이 길 판이면 받지 않고 어림(estimate · 초)과 다음 걸음을 답한다(``--long`` 이면 보낸다 ·
-    가름과 말은 원장 바탕 ``ledger_core.too_long``). 잰 판이 없으면 ``UNPACED_MONTHS`` 달을 넘게 받을 때만 멈춘다. 아니면 None."""
-    new, seconds = _fetch_size(args, span)
-    nxt = ledger_core.too_long(f"{new} 칸", seconds, new > UNPACED_MONTHS, args.long)
+    """받기 전의 어림(``_fetch_size``)이 길 판이면 받지 않고 어림(estimate · 초)과 다음 걸음을 답한다(``--long`` 이 어디까지 넘나와 그
+    말은 원장 바탕 ``ledger_core.too_long``). 한 번에 보내는 끝은 한 번도 안 받은 달로만 잰다 — 받아 둔 달을 다시 묻는 것은 바뀐 달만 받는다. 잰
+    판이 없으면 ``UNPACED_MONTHS`` 달을 넘게 받을 때만 멈춘다. 끝을 넘어 안 보내면 가벼운 원장을 ``lighter`` 에 댄다. 아니면 None."""
+    new, fresh, paced = _fetch_size(args, span)
+    timeless = span[2]
+    seconds = bim_fetch.estimate(paced, new, timeless)
+    whole = timeless or len(fresh) <= bim_ledger.PACE_MONTHS or (bim_fetch.estimate(paced, len(fresh), False) or 0) <= ledger_core.MOST_SECONDS
+    first = ""
+    if len(fresh) > UNPACED_MONTHS:
+        some = [m for m in fresh if bim_fetch.is_closed(m)][-bim_ledger.PACE_MONTHS:]
+        first = f"fetch {args.ledger} --from {bim_ledger.dashed(some[0])} --to {bim_ledger.dashed(some[-1])} --long"
+    near = [] if whole or seconds is None else _lighter(args.ledger, len(fresh))
+    say = "lighter 의 원장이 물음의 열 · 값을 다 드는지 제목과 원장 목록으로 보고, 들면 그것으로 받는다. " if near else ledger_core.LIGHTER
+    nxt = ledger_core.too_long(f"{new} 칸", seconds, first, args.long, whole=whole, lighter=say)
     if nxt is None:
         return None
-    return {"ledger": args.ledger, "to_fetch": new, "estimate": None if seconds is None else round(seconds), "next": nxt}
+    out = {"ledger": args.ledger, "to_fetch": new, "estimate": None if seconds is None else round(seconds), "next": nxt}
+    return {**out, "lighter": near} if near else out
 
 
-def _fetch_size(args, span: tuple[str, str, bool]) -> tuple[int, float | None]:
-    """fetch 가 받을 수 있는 칸 수와 그 받기의 어림(초 · 잰 판이 없으면 None) — 칸마다 할 일은 받기 손의 가름(``bim_fetch.decide``)대로 세어
+def _lighter(ledger: str, months: int) -> list[dict]:
+    """그 달 수를 한 번에 받을 수 있는, 열이 많이 겹치는 원장들(``bim_catalog.lighter``) — 어림은 스킬의 원장 목록에 적힌 것이다."""
+    text = CATALOG.read_text(encoding="utf-8") if CATALOG.is_file() else ""
+
+    def took(name: str) -> float | None:
+        return bim_fetch.estimate(bim_catalog.shipped_pace(text, name), months, False)
+    near = bim_catalog.lighter(text, ledger, lambda name: (took(name) or ledger_core.MOST_SECONDS + 1) <= ledger_core.MOST_SECONDS)
+    return [{"ledger": name, "title": title, "estimate": round(took(name)), "same_columns": same} for name, title, same in near]
+
+
+def _fetch_size(args, span: tuple[str, str, bool]) -> tuple[int, list[str], tuple[int, float] | None]:
+    """fetch 가 받을 수 있는 칸 수 · 그 가운데 한 번도 안 받은 칸 · 받는 시간을 잰 판(달 수, 초 · 없으면 None) — 칸마다 할 일은 받기 손의 가름(``bim_fetch.decide``)대로 세어
     확정이라 안 묻는 칸만 뺀다(묻는 칸은 바뀌었으면 받는다). 받아 둔 칸은 이 PC 의 원장에서, 받는 시간은 이 PC 의 원장이 잰 판, 없으면 스킬의
     원장 목록(``CATALOG``)에 적힌 것이다. 원장 파일을 못 읽으면(표가 아직 없는 파일) 받아 둔 칸 · 잰 판이 없는 것으로 센다."""
     first, last, timeless = span
@@ -236,7 +276,7 @@ def _fetch_size(args, span: tuple[str, str, bool]) -> tuple[int, float | None]:
     new = sum(1 for m in months if bim_fetch.decide(m, have.get(m), args.check) != bim_fetch.KEPT)
     if paced is None and CATALOG.is_file():
         paced = bim_catalog.shipped_pace(CATALOG.read_text(encoding="utf-8"), args.ledger)
-    return new, bim_fetch.estimate(paced, new, timeless)
+    return new, [m for m in months if m not in have], paced
 
 
 def do_lines(args, bim, want: bim_sap.Want) -> dict:
@@ -260,7 +300,8 @@ def _sql_args(args) -> None:
     unbounded = bim_sap.unbounded(args.sql, capped=not args.out)
     if unbounded:
         raise Stop(EXIT_ARGS, "args", f"{' · '.join(unbounded)} 는 해마다 수백만 줄이 쌓이는 전표 테이블인데 이 SQL 은 그 테이블을 통째로 훑는다 —"
-                                      " 분석계도 여럿이 함께 쓴다. 다음: 기간 열(BUDAT · GJAHR · RYEAR 따위)이나 전표번호(BELNR = · IN)로 WHERE 를 좁혀"
+                                      " 분석계도 여럿이 함께 쓴다. 다음: 기간 열(BUDAT · GJAHR · RYEAR · 재고 이동은 BUDAT_MKPF 따위)이나"
+                                      f" 번호({' · '.join(bim_sap.NUMBER_COLUMNS)} 를 값으로 = · IN)로 WHERE 를 좁혀"
                                       " 다시 부른다. 무엇을 보려는지 물음에 범위가 없으면 사용자에게 묻는다")
     if args.out:
         ep_command.refuse_table_kind(args.out)        # 서버에 묻기 전에 — 전부 받은 뒤 쓰는 자리에서 거절하면 그 조회가 헛걸음이다
@@ -369,7 +410,8 @@ def do_catalog(args) -> dict:
 
 def do_query(args) -> dict:
     """원장에 SELECT 하나 — 읽기 전용 연결이라 원장을 못 바꾼다. 원장 정의의 ``split`` 이 든 값 열을 가를 열 없이 더했으면 ``mixed`` 에,
-    짚은 원장의 그 기간에 안 받은 달이 있으면 ``missing`` 에, 마감 전 달이 있으면 ``unclosed`` 에 싣고 「다음」이 할 말을 댄다."""
+    짚은 원장의 그 기간에 안 받은 달이 있으면 ``missing`` 에, 마감 전 달이 있으면 ``unclosed`` 에 싣고 「다음」이 할 말을 댄다. SQL 이 기간을
+    안 막았으면 답이 센 달을 ``covers`` 에, 서버가 0 줄을 낸 달은 ``empty`` 에, 조건에 맞는 줄이 없는 기간은 ``absent`` 에 싣는다."""
     if not ledger_path().is_file():
         raise Stop(EXIT_ARGS, "args", "원장이 아직 없다. 다음: fetch <원장> --from YYYY-MM --to YYYY-MM 로 먼저 받는다")
     try:
@@ -398,6 +440,7 @@ def do_query(args) -> dict:
                           for name in missing)
         _add_next(out, "missing 의 달은 원장에 안 받아 합 · 줄에서 빠졌다 — 사용자에게 그 달이 빠진 답이라고 말하거나, 사용자에게 묻고"
                        f" 그 달을 넣은 뒤({ways}) 다시 고른다")
+    _add_gaps(out, bim_ledger.gaps(ledger_path(), args.sql, rows))
     unclosed = specs is not None and {ledger: ms for ledger, (_, kept) in covered.items()
                 if not bim_fetch.is_file(specs.get(ledger, {})) and (ms := [m for m in kept if not bim_fetch.is_closed(m)])}
     if unclosed:
@@ -406,6 +449,24 @@ def do_query(args) -> dict:
     if args.out:
         _table_file(out, args.out, columns, rows)
     return _rows_out(out, columns, rows, args.start, args.most)
+
+
+def _add_gaps(out: dict, found: dict) -> None:
+    """답이 조용히 비는 자리(``bim_ledger.gaps``)를 ``covers`` · ``empty`` · ``absent`` 에 싣고 「다음」에 할 말을 잇는다 — 없는 자리는 안 싣는다."""
+    covers = {name: bim_ledger.runs(g.held) for name, g in found.items() if g.open and g.held}
+    if covers:
+        out["covers"] = covers
+        _add_next(out, ledger_core.COVERS_NOTE)
+    none = {name: [m for m in g.empty if bim_fetch.is_closed(m)] for name, g in found.items()}   # 마감 전 달의 0 줄은 아직 안 들어온 것이다(unclosed)
+    empty = {name: bim_ledger.runs(ms) for name, ms in none.items() if ms}
+    if empty:
+        out["empty"] = empty
+        _add_next(out, "empty 의 달은 받았는데 서버가 0 줄을 냈다 — 이 원장에 그 기간 자료가 없다고 사용자에게 말한다. 값이 0 인 것이 아니다")
+    absent = {name: bim_ledger.runs(g.absent) if len(g.absent[0]) == 6 else " · ".join(g.absent) for name, g in found.items() if g.absent}
+    if absent:
+        out["absent"] = absent
+        _add_next(out, "absent 의 기간은 원장에 자료가 있는데 SQL 의 조건에 맞는 줄이 없다 — 값이 0 인 것이 아니다. 코드로 골랐으면 그 기간에 다른"
+                       " 코드였을 수 있으니 이름으로 찾아보고, 없으면 그 기간이 빠진 답이라고 사용자에게 말한다")
 
 
 def do_load(args) -> dict:
@@ -515,7 +576,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="since", required=True, metavar="YYYY-MM")
     p.add_argument("--to", dest="until", required=True, metavar="YYYY-MM")
     p.add_argument("--check", action="store_true", help="확정된 달도 서버와 견준다 — 달마다 same(그대로) · changed(바뀌어 다시 받음 · rows_before) · got(새로 받음). 원장 숫자가 이상할 때 그 원장 · 그 달만 부른다")
-    p.add_argument("--long", action="store_true", help=f"받는 어림이 {ledger_core.LONG_SECONDS} 초를 넘어도 받는다 — 배경으로 띄웠거나 셸 시한을 그만큼 길게 줬을 때")
+    p.add_argument("--long", action="store_true", help=f"받는 어림이 {ledger_core.LONG_SECONDS} 초를 넘어도 받는다({ledger_core.spoken_seconds(ledger_core.MOST_SECONDS)}까지) — 배경으로 띄웠거나 셸 시한을 그만큼 길게 줬을 때. 어림이 {ledger_core.spoken_seconds(ledger_core.ASK_SECONDS)}을 넘으면 사용자가 그 시간을 듣고 받자고 한 뒤에만 붙인다")
     p = sub.add_parser("lines", help="원장 숫자에서 SAP 전표 줄로 내려간다 — 계정 · 코스트센터 · 달로 고른 줄(금액 큰 차례)과 다 더한 합")
     p.add_argument("--account", action="append", metavar="계정", help="계정 코드 — 원장 열의 값(「52216105 : …」)을 그대로 줘도 된다 · 여러 번")
     p.add_argument("--center", action="append", metavar="코스트센터", help="코스트센터 코드(「AA0200 : …」도) · 여러 번")

@@ -41,7 +41,7 @@ from ledger_core import BadLedger, Busy, columns, named, quoted, read_only  # no
 DATA_DIR = "refractory-mes"       # 데이터 뿌리 아래 두 손(품질관리 · MES)의 폴더 — 원장(``home``)과 MES 손의 보낸 쓰기 열쇠(``mes.sent_path``)가 쓴다. 이미 깔린 원장이 사는 이름이라 품질관리도 이 이름이다. 뿌리가 없을 때의 자리는 둘이 다르다
 
 DAYS = "_days"
-MAX_DAYS = 31             # 받기 한 판이 받는 날 수의 끝 — 하루씩 받는 원장의 한 달치. 한 요청의 날 수(chunk)도 이 안이다
+MAX_CHUNK = 31            # 원장 정의가 두는 한 요청의 날 수(chunk)의 끝 — 한 달. 받기 한 판의 날 끝은 request_limit 이 든다
 DAY_LITERAL = re.compile(r"'((?:19|20)\d{6})'")   # SQL 의 날 값 — 해를 19 · 20 으로 열어 의뢰번호 같은 8 자리 수를 날로 안 읽는다
 DAY_FORMAT = "%Y%m%d"
 NUMERIC = ("int", "float", "bigdecimal", "decimal")   # XPlatform 열 꼴 가운데 수 — 원장 표의 REAL 열 · 품질관리의 값 열. 나머지(string · date · datetime · blob)는 글로 넣는다
@@ -127,12 +127,12 @@ def day_as(day: str, spec: dict) -> str:
 
 
 def check_chunk(name: str, spec: dict) -> None:
-    """원장 정의의 ``chunk``(한 요청의 날 수)는 1 ~ ``MAX_DAYS`` 날이고, 날 열(``dates.column``)이 없으면 줄을 날로 못 갈라 하루씩(1)이다 —
+    """원장 정의의 ``chunk``(한 요청의 날 수)는 1 ~ ``MAX_CHUNK`` 날이고, 날 열(``dates.column``)이 없으면 줄을 날로 못 갈라 하루씩(1)이다 —
     틀리면 ``BadLedger``."""
     if not spec.get("dates", {}).get("column") and spec.get("chunk", 1) != 1:
         raise BadLedger(f"원장 {name} 은 날 열이 없어 chunk = 1 이어야 한다")
-    if type(chunk := spec.get("chunk", 1)) is not int or not 1 <= chunk <= MAX_DAYS:
-        raise BadLedger(f"원장 {name} 의 chunk 는 1 ~ {MAX_DAYS} 날이다")
+    if type(chunk := spec.get("chunk", 1)) is not int or not 1 <= chunk <= MAX_CHUNK:
+        raise BadLedger(f"원장 {name} 의 chunk 는 1 ~ {MAX_CHUNK} 날이다")
 
 
 def seat(rows, day, first: str, last: str) -> tuple[list[dict], list[dict]]:

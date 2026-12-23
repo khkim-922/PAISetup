@@ -2,7 +2,8 @@
     drm-office-read 입히는 손의 세 앱 바탕 — 조각 맞추기(조각마다 꼭 한 자리 · 한 칸 · 한 글 상자에 조각 하나) · 조각과 평문 파일의 꼴
     가리기 · 평문 파일의 임시 사본 열기를 든다. 세 앱의 바꿀 것 여럿이 함께 빌린다(조각 바꾸기 · 끼워 넣기 · 갈아 끼우기 둘 · 장의 표 ·
     장 짜임의 본뜬 장 조각 · 워드 본문 한 절의 자리 조각). 손이 함께 쓰는 ops 읽기 · 거절 말 · 답 싣기(Add-HandAnswer · ConvertTo-Ops* ·
-    Test-Ops* · Get-Rows*Refusal · Get-CountersWord · Format-ShownList · Format-AlreadyWhy)도 여기 든다.
+    Test-Ops* · Get-Rows*Refusal · Get-GuardShapeRefusal · Get-CountersWord · Format-ShownList · New-AlreadyAnswer)과 고치다 멈추면 되돌린다는 약속
+    (Invoke-MeasuredEdit · Invoke-WithUndo)도 여기 든다.
     함수와 값만 든다 — 실어도 값 넣기 말고는 아무것도 안 돈다.
     앞에 실릴 조각: putback-ops.ps1 · 세션 조각 office-session.ps1(문서를 고르는 판 — 앱을 여는 손가락 Open-SourceCopy · Close-SourceCopy 는 그 판에만 불린다).
     입구의 $App(이 판의 앱)을 읽는다.
@@ -14,20 +15,55 @@ $WORD_FIND_MAX = 255                # 워드 찾기가 받는 글자 수 — 조
 $SOURCE_COPY_PREFIX = 'put-source-'    # 새 통합 문서를 여는 임시 사본의 이름 머리
 $UnseenSpots = 0          # 글을 못 읽은 자리의 수 — 자리를 훑는 손(Add-ShapeSpots · 앱의 Get-*Spots · Get-Text)이 이 범위에 더한다
 $XL_COLUMN = '^[A-Z]{1,3}$'   # 엑셀 열 글자 — A1 주소의 열 몫
-$COUNTERS_SHOWN_MAX = 8       # 셈하는 자리를 말에 몇 개까지 적나 — 넘으면 수만 붙인다
+$COUNTERS_SHOWN_MAX = 8       # 목록(셈하는 자리 따위)을 말에 몇 개까지 적나 — 넘으면 수만 붙인다
 $ROWS_COUNT_IN, $ROWS_COUNT_OUT = 'in', 'out'   # rows 의 count — 셈하는 자리를 결과에 싣나(in) · 있으면 넣은 행을 걷고 거절하나(out — 기본)
+$ROWS_ALREADY_ADVICE = '같은 행을 한 벌 더 넣으려면 그 행 뒤를 after 로 준다'   # 이미 든 행 더하기(엑셀 · 워드)에 이르는 길
+$CELL_TEXT_REFUSAL = 'cell 의 text 는 글이나 수다 — 칸을 비우려면 빈 글("")을 준다'   # 표 칸 쓰기(워드 · 파워포인트)
 # 평문 파일(임시 사본)을 오피스가 못 열었을 때의 말 머리 — 뒤에 앱의 까닭을 붙인다
 $SOURCE_COPY_UNOPENED = '그 파일을 오피스가 못 열었다: '
 # 엑셀 칸 · 파워포인트 글 상자 하나에 조각 둘 — {0} · {1} 조각, {2} 자리
 $PIECES_SHARE_SPOT = '조각 「{0}」 와 「{1}」 가 한 자리({2})에 든다 — 한 칸 · 한 글 상자에는 한 부름에 조각 하나씩 준다(앞 조각을 입힌 뒤 다시 부른다)'
 
 function Add-HandAnswer($Run, [string]$Op, $Done, $Fields = @{}) {
-    <# 손(Invoke-*)의 일이 낸 답(``Done`` — @{ Why; Already; Where … })을 손 계약(putback-ops.ps1)대로 ``Run`` 에 싣는다 — Already 는 Run.Already 에,
+    <# 손(Invoke-*)의 일이 낸 답(``Done`` — @{ Why; Already; Where … })을 손 계약(putback-ops.ps1)대로 ``Run`` 에 싣는다 — Already 의 줄들은 Run.Already 에,
        못 할 까닭이면 그 글자를 내고, 아니면 고친 것 한 줄(op · where 와 ``Fields``)을 Run.Applied 에 더하고 빈 글자를 낸다 #>
-    if ($Done.Already) { [void]$Run.Already.Add($Done.Already) }
+    if ($Done.Already) { $Run.Already.AddRange(@($Done.Already)) }
     if ($Done.Why) { return $Done.Why }
     [void]$Run.Applied.Add(@{ op = $Op; where = $Done.Where } + $Fields)
     return ''
+}
+
+# ── 되돌리며 고친다 — 손은 고치는 걸음과 되돌리는 걸음만 준다 ───────────────────────────────────
+
+function Invoke-Undo($Document, [bool]$WasClean, $Progress, [scriptblock]$BackBlock, $SavedMark) {
+    <# 되돌리고(``BackBlock`` — 옛 판과 같으면 참) 되돌렸나를 낸다 — 되돌렸으면 창의 상태를 세우고, 저장된 판(``WasClean``)이었으면 저장된 판으로 둔다(사람에게
+       저장할 고침이 있다고 묻지 않고, 다시 부름이 「저장 안 한 고침」 에 막히지 않게). ``SavedMark`` 는 앱이 받는 참이다 #>
+    if (-not (& $BackBlock)) { return $false }
+    $Progress.window = $WINDOW_RESTORED
+    if ($WasClean) { $Document.Saved = $SavedMark }
+    return $true
+}
+
+function Invoke-WithUndo($Document, [bool]$WasClean, $Progress, [scriptblock]$EditBlock, [scriptblock]$BackBlock, $UndoWords, $SavedMark = $true) {
+    <# 고치는 걸음(``EditBlock``)을 돌려 그것이 낸 것을 낸다. 멈추면 되돌리고(Invoke-Undo) 까닭 뒤에 되돌렸나를 실어 던진다 — 말은
+       ``UndoWords``(@{ Restored; Stuck })다. ``WasClean`` 은 문서를 처음 건드리기 전의 저장된 판이었나(Test-Clean)다.
+       ⚠ 걸음은 부른 손의 변수를 이 함수를 건너 읽는다 — 이 함수 · Invoke-Undo · Invoke-MeasuredEdit 의 매개변수 · 변수와 같은 이름은 가려진다. 걸음 안에서
+       넣은 변수는 밖에 안 남으니 낼 것은 걸음이 내는 사전에 담는다 #>
+    try { return (& $EditBlock) }
+    catch {
+        $cause = $_.Exception.Message
+        throw "$cause — $(if (Invoke-Undo $Document $WasClean $Progress $BackBlock $SavedMark) { $UndoWords.Restored } else { $UndoWords.Stuck })"
+    }
+}
+
+function Invoke-MeasuredEdit($Document, [bool]$WasClean, $Progress, [scriptblock]$EditBlock, [scriptblock]$BackBlock, $UndoWords, $SavedMark = $true) {
+    <# 고치고 재어 어긋나면 되돌린다 — ``EditBlock`` 이 낸 사전을 그대로 내고, 그 사전에 Why 가 섰으면 되돌린 뒤 @{ Why(까닭 — 되돌렸다. 아무것도 안
+       고쳤다) } 를 낸다. 못 되돌리면 던진다. 나머지는 Invoke-WithUndo #>
+    $Progress.window = $WINDOW_TOUCHED
+    $done = Invoke-WithUndo $Document $WasClean $Progress $EditBlock $BackBlock $UndoWords $SavedMark
+    if (-not $done.Why) { return $done }
+    if (-not (Invoke-Undo $Document $WasClean $Progress $BackBlock $SavedMark)) { throw "$($done.Why) — $($UndoWords.Stuck)" }
+    return @{ Why = "$($done.Why) — $($UndoWords.Restored). 아무것도 안 고쳤다" }
 }
 
 function ConvertTo-OpsMap($Object, [switch]$Upper) {
@@ -94,12 +130,28 @@ function Get-CountersWord($Counters) {
     return "셈하는 자리 $(Format-ShownList $Counters '곳')"
 }
 
-function Format-AlreadyWhy([string]$What, $Left, [string]$Noun) {
-    <# 다시 부름의 「이미 들었다」 거절 말 — ``What`` 은 이미 든 것의 글, ``Left`` 는 아직 안 든 것들(없으면 안 댄다), ``Noun`` 은 그것을 이르는 말(칸 · 장 · 것).
-       시간 초과 뒤 같은 부름을 다시 받은 판의 답이라 바꿀 것마다 한 말이어야 한다 #>
+function New-AlreadyAnswer($Entries, [string]$What, $Left = @(), [string]$Noun = '', [string]$Advice = '') {
+    <# 다시 부름의 「이미 들었다」 답 @{ Why; Already } — Add-HandAnswer 가 싣는다. ``Entries`` 는 Run.Already 의 줄들, ``What`` 은 이미 든 것의 글, ``Left`` 는
+       아직 안 든 것들(없으면 안 댄다), ``Noun`` 은 그것을 이르는 말(칸 · 장 · 것), ``Advice`` 는 두 번 넣으려는 부름에 이르는 길. 시간 초과 뒤 같은 부름을
+       다시 받은 판의 답이라 바꿀 것마다 한 말이어야 한다 #>
     $why = "이미 들었다 — $What. 앞 부름이 고친 판이라 아무것도 안 고쳤다"
     if (@($Left).Count) { $why += ". 아직 안 든 ${Noun}: $(@($Left) -join ' · ') — 그것만 다시 부른다" }
-    return $why
+    if ($Advice) { $why += "($Advice)" }
+    return @{ Why = $why; Already = @($Entries) }
+}
+
+function ConvertTo-OpsText($Value) {
+    <# ops 의 값(글 · 수 · null)을 문서에 쓸 글로 — 수는 자리와 상관없는 꼴(소수점은 점), null 은 빈 글. 셈 #>
+    if ($null -eq $Value) { return '' }
+    if ($Value -is [string]) { return $Value }
+    return [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0}', $Value)
+}
+
+function Get-GuardShapeRefusal([string]$Op, [string]$Item, $Text) {
+    <# 장을 확인할 표지(``Text``)의 꼴을 문서 없이 가린 못 할 까닭(글자) — 없으면 $null. ``Op`` 는 바꿀 것, ``Item`` 은 그 항목을 이르는 말이다 #>
+    if ($Text -isnot [string] -or -not $Text.Trim()) { return "$Op 의 ${Item}마다 text(그 장에만 나오는 글 조각)를 준다 — 번호가 밀렸으면 다른 장을 건드리기 전에 멈추는 표지다" }
+    if ($Text -match $PIECE_LINE_BREAK) { return "$Op 의 text 「$Text」 에 줄바꿈이 들었다 — 한 문단 안의 조각을 준다" }
+    return $null
 }
 
 function ConvertTo-FullPath($Path) {

@@ -26,6 +26,7 @@ $SWAP_SHOT_PX_PER_PT = 2                   # 바탕을 그림으로 뜰 때 포�
 $SWAP_SHOT_NAME = 'swap-background.png'    # 뜬 바탕 그림의 임시 이름(확장자가 꼴을 정한다)
 $SWAP_TAG = 'DRM_OFFICE_READ_SWAP'         # 간 장에 남기는 장 태그 — 값은 평문 덱 파일의 지문 / 장 번호(다시 부름을 가린다)
 $SWAP_BACKGROUND_WORDS = @{ master = '바탕은 마스터를 따른다'; solid = '칠한 색 바탕을 되살렸다'; picture = '바탕을 그림으로 떠 되살렸다' }
+$SWAP_UNDO_WORDS = @{ Restored = '들인 장을 걷어 옛 판으로 되돌렸다'; Stuck = '들인 장을 다 못 걷었다. 창의 덱에 새 장이 든 채다' }
 
 # ── ops — 읽기 · 문서 없이 가리기 ──────────────────────────────────────────────────────────
 
@@ -50,8 +51,8 @@ function Get-SwapRefusal($Ops, [string]$Kind) {
             $n = $item[$key]
             if (-not (Test-OpsNumber $n 1)) { return 'swap 의 slide · from_slide 는 1 부터의 장 번호다' }
         }
-        if ($item.Text -isnot [string] -or -not $item.Text.Trim()) { return 'swap 의 항목마다 text(갈 장에만 나오는 글 조각)를 준다 — 번호가 밀렸으면 다른 장을 갈기 전에 멈추는 표지다' }
-        if ($item.Text -match $PIECE_LINE_BREAK) { return "swap 의 text 「$($item.Text)」 에 줄바꿈이 들었다 — 한 문단 안의 조각을 준다" }
+        $why = Get-GuardShapeRefusal 'swap' '항목' $item.Text
+        if ($why) { return $why }
         if (-not $item.From) { return 'swap 의 from(고친 평문 덱 경로)이 비었다' }
     }
     foreach ($n in @($items | ForEach-Object { [int]$_.Slide }) | Group-Object | Where-Object { $_.Count -gt 1 }) { return "장 $($n.Name) 을 두 번 간다" }
@@ -68,8 +69,8 @@ function Invoke-Swap($Application, $Document, $Ops, $Run) {
         foreach ($file in @($Ops.Swap | ForEach-Object { $_.From } | Select-Object -Unique)) { $sources[$file] = Open-SourceCopy $Application $file }
         $plan = Get-SwapPlan $Document $Ops.Swap $sources
         if ($plan -is [string]) { return $plan }
-        $why = Get-SwapAlready $plan $Run
-        if ($why) { return $why }
+        $repeat = Get-SwapAlready $plan
+        if ($repeat) { return (Add-HandAnswer $Run 'swap' $repeat) }
         $why = Get-SwapGuardRefusal $plan
         if ($why) { return $why }
         return (Write-Swaps $Document $plan $Run)
@@ -105,21 +106,18 @@ function Get-SwapPlan($Document, $Items, $Sources) {
     return , $plan
 }
 
-function Get-SwapAlready($Plan, $Run) {
-    <# 이미 이 평문 덱의 그 장으로 간 장이 하나라도 있으면 까닭(글자) — 그 장들을 ``Run.Already`` 에 더하고 아직 안 든 장을 댄다. 없으면 $null #>
+function Get-SwapAlready($Plan) {
+    <# 이미 이 평문 덱의 그 장으로 간 장이 하나라도 있으면 그 답(New-AlreadyAnswer — 아직 안 든 장을 댄다), 없으면 $null #>
     $already = @($Plan | Where-Object { $_.Already })
     if (-not $already.Count) { return $null }
-    foreach ($step in $already) { [void]$Run.Already.Add(@{ op = 'swap'; where = $step.Where }) }
+    $entries = @($already | ForEach-Object { @{ op = 'swap'; where = $_.Where } })
     $left = @($Plan | Where-Object { -not $_.Already } | ForEach-Object { "장 $($_.Slide)" })
-    return (Format-AlreadyWhy (@($already | ForEach-Object { $_.Where }) -join ' · ') $left '장')
+    return (New-AlreadyAnswer $entries (@($already | ForEach-Object { $_.Where }) -join ' · ') $left '장')
 }
 
 function Get-SwapGuardRefusal($Plan) {
     <# 표지가 갈 장에만 나오지 않는 장이 있으면 그 까닭(글자), 없으면 $null — 번호가 밀렸거나 읽기가 낡은 판을 다른 장을 갈기 전에 거른다 #>
-    $bad = @(foreach ($step in $Plan) {
-        if ($step.On.Count -eq 1 -and $step.On[0] -eq $step.Slide) { continue }
-        Get-GuardMiss $step.On $step.Slide $step.Text
-    })
+    $bad = @($Plan | ForEach-Object { Get-GuardMiss $_.On $_.Slide $_.Text } | Where-Object { $_ })
     if (-not $bad.Count) { return $null }
     return "번호가 덱과 안 맞는다 — $($bad -join ' · '). 아무것도 안 고쳤다. 읽은 번호가 낡았으면 덱을 다시 읽어 지금 번호로 부른다"
 }
@@ -182,8 +180,8 @@ function Add-SwapSlide($Document, $Step, [System.Collections.ArrayList]$Added) {
 }
 
 function Write-Swaps($Document, $Plan, $Run) {
-    <# 갈 장들을 갈아 끼운다 — 그림으로 뜰 바탕을 먼저 뜨고(못 뜨면 아무것도 안 고치고 그 까닭을 낸다), 새 장을 다 들여 재고(어긋나거나 멈추면
-       들인 장을 걷어 restored 로 던진다), 맨 끝에 옛 장을 지운다(지우다 멈추면 touched 로 던진다). 고친 장마다 ``Run.Applied`` 에 더하고
+    <# 갈 장들을 갈아 끼운다 — 그림으로 뜰 바탕을 먼저 뜨고(못 뜨면 아무것도 안 고치고 그 까닭을 낸다 — 뜨던 장이 남았으면 던진다), 새 장을 다 들여 재고(어긋나거나 멈추면
+       들인 장을 걷어 던진다 — Invoke-WithUndo), 맨 끝에 옛 장을 지운다(지우다 멈추면 touched 로 던진다). 고친 장마다 ``Run.Applied`` 에 더하고
        ``Run.State`` 를 세운다. 저장은 안 한다 #>
     $clean = Test-Clean $Document
     $before = (Get-SlideOrder $Document) -join ','
@@ -194,25 +192,21 @@ function Write-Swaps($Document, $Plan, $Run) {
             $Run.State.reached = "$($step.Where) — 옛 장의 바탕을 그림으로 뜨는 중"
             try { $step.Shot = Save-BackgroundShot $Document $step.Old }
             catch {
-                $Run.State.window = $WINDOW_RESTORED
-                if ($clean) { $Document.Saved = $MSO_TRUE }
-                return "장 $($step.Slide) 의 바탕을 그림으로 못 떴다($($_.Exception.Message)) — 갈면 그 바탕을 잃는다. 아무것도 안 고쳤다. 사람이 창에서 고친다"
+                $why = "장 $($step.Slide) 의 바탕을 그림으로 못 떴다($($_.Exception.Message))"
+                # 뜨려고 본뜬 장은 Save-BackgroundShot 이 지운다 — 남았으면 덱이 옛 판이 아니다
+                if (-not (Invoke-Undo $Document $clean $Run.State { ((Get-SlideOrder $Document) -join ',') -eq $before } $MSO_TRUE)) { throw "$why — $($SWAP_UNDO_WORDS.Stuck)" }
+                return "$why — 갈면 그 바탕을 잃는다. 아무것도 안 고쳤다. 사람이 창에서 고친다"
             }
         }
-        try {
+        Invoke-WithUndo $Document $clean $Run.State {
             foreach ($step in $Plan) {
                 $Run.State.reached = "$($step.Where) — 새 장을 들이는 중"
                 Add-SwapSlide $Document $step $added
             }
-        } catch {
-            $cause = $_.Exception.Message
+        } {
             try { foreach ($id in $added) { $Document.Slides.FindBySlideID($id).Delete() } } catch { }
-            if (((Get-SlideOrder $Document) -join ',') -eq $before) {
-                $Run.State.window = $WINDOW_RESTORED
-                throw "$cause — 들인 장을 걷어 옛 판으로 되돌렸다"
-            }
-            throw "$cause — 들인 장을 다 못 걷었다. 창의 덱에 새 장이 든 채다"
-        }
+            ((Get-SlideOrder $Document) -join ',') -eq $before
+        } $SWAP_UNDO_WORDS $MSO_TRUE
     } finally {
         foreach ($step in $Plan) { if ($step.Shot) { Remove-Item -LiteralPath $step.Shot -ErrorAction SilentlyContinue } }
     }

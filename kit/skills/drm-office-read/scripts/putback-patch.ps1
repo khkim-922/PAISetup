@@ -50,7 +50,7 @@ function Set-Piece($Spot, [System.Text.RegularExpressions.Match]$Hit, [string]$N
 }
 
 function Get-AlreadyRefusal($Plan, $Inserted) {
-    <# 이미 든 것이 하나라도 있으면 까닭(글자)과 이미 든 것의 목록 @{ Why; Already(@{ op; where; … } 들) }, 없으면 $null — 이미 든 조각
+    <# 이미 든 것이 하나라도 있으면 그 답(New-AlreadyAnswer), 없으면 $null — 이미 든 조각
        (Find-Pieces 의 Already) · 넣을 파일(Find-InsertedFiles). 반만 든 판(앞 부름이 고치다 끊겼다)도 다 거절하고 아직 안 든 것을 댄다 —
        나머지만 입히면 부른 쪽이 무엇이 들었나를 모른다 #>
     $already = @()
@@ -67,7 +67,7 @@ function Get-AlreadyRefusal($Plan, $Inserted) {
     $what = @($already | ForEach-Object {
         if ($_.op -eq 'replace') { "조각 「$($_.old)」 → 「$($_.new)」($($_.where))" } else { "$(Get-FileLabel $INSERT_FILE_TERMS[0] $_.file)($($_.where))" }
     }) -join ' · '
-    return @{ Why = (Format-AlreadyWhy $what $left '것'); Already = $already }
+    return (New-AlreadyAnswer $already $what $left '것')
 }
 
 # ── 손 ──────────────────────────────────────────────────────────────────────────────────
@@ -114,7 +114,7 @@ function Get-PatchRefusal($Document, $Ops, $Plan, $Reads, $Run) {
     # 이미 든 것은 다른 거절보다 앞에 가린다 — 앞 부름이 들인 시트의 이름은 아래 이름 판정에 「다른 뜻」으로 걸린다
     $inserted = if ($Ops.Insert.Count) { Find-InsertedFiles $Document $Ops.Insert $Reads $Ops.After } else { [ordered]@{} }
     $repeat = Get-AlreadyRefusal $Plan $inserted
-    if ($repeat) { $Run.Already.AddRange(@($repeat.Already)); return $repeat.Why }
+    if ($repeat) { return (Add-HandAnswer $Run 'replace' $repeat) }
     if ($App -eq 'Excel') { $why = Get-ExcelPieceRefusal $Plan; if ($why) { return $why } }
     if ($Ops.Insert.Count) { $why = Get-InsertPlaceRefusal $Document $Ops.After; if ($why) { return $why } }
     if ($Ops.Insert.Count -and $App -eq 'Excel') { $why = Get-InsertNameRefusal $Document $Ops.Insert $Reads; if ($why) { return $why } }

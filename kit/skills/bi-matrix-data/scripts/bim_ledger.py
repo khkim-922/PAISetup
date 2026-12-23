@@ -10,7 +10,9 @@
         months(ro, "pl_center"); columns(ro, "pl_center")   # 받아 둔 달 목록 · 받아 둔 열
     cols, rows = query(path, "SELECT … FROM pl_center WHERE …")   # 읽기 전용 연결로 SELECT 하나
     coverage(path, "SELECT … FROM pl_center WHERE _month BETWEEN '202501' AND '202612'")   # {"pl_center": (["202606", …], ["202501", …])} — 짚은 기간의 (안 받은 달, 받아 둔 달)
+    gaps(path, sql, rows)                              # {"cost_mfg": Gaps(open=…, held=…, empty=…, absent=…)} — 답이 조용히 비는 자리
     month_range("202511", "202602")                   # 두 끝을 포함하는 달 목록
+    runs(["202511", "202512", "202602"])              # 「2025-11 ~ 2025-12(2 달) · 2026-02」
     unsplit("SELECT SUM(값필드값) FROM pl_center", {"pl_center": {"값필드값": ["값필드그룹1"]}})   # {"pl_center": {"값필드값": [...]}} — 안 가르고 더한 값 열
 
 원장 하나는 표 하나다(이름은 원장 정의의 이름). 표의 열은 보고서가 낸 열 그대로에 ``_month``(``YYYYMM``)를 앞에 더한다. 달마다 받은 때와
@@ -29,6 +31,7 @@ import sqlite3
 import sys
 import time
 from datetime import date
+from typing import NamedTuple
 
 EP_LOGIN_SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "ep-login" / "scripts"   # 형제 스킬 — 데이터 뿌리의 규칙을 내준다
 if str(EP_LOGIN_SCRIPTS) not in sys.path:
@@ -47,6 +50,8 @@ PACE_MONTHS = 6           # 받는 시간을 적는 판의 달 수 끝 — 이�
 TIMELESS = "000000"       # 기간 조건이 없는 원장(기준정보 · 원가기준)의 한 칸 — 받을 때마다 같은 표라 달마다 쌓지 않고 이 칸 하나를 바꿔 끼운다
 MONTH_LITERAL = re.compile(r"'(\d{6})'")   # SQL 안의 달 값 — 「'202605'」
 NAME = ledger_core.NAME
+LIMITED = re.compile(r"\b(?:LIMIT|HAVING)\b", re.IGNORECASE)   # 줄을 끊거나 묶은 뒤 거른 SQL — 답에 없는 달이 조건 때문인지 끊긴 것인지 못 가린다
+PERIOD_CELL = re.compile(r"(\d{4})(?:\D*(\d{2}))?\D*")   # 답의 기간 칸 하나 — 「202105」 · 「2021-05」 · 「2021년 05월」 · 해만 「2021」
 AGGREGATE = re.compile(r"\b(?:SUM|TOTAL|AVG)\s*\(", re.IGNORECASE)   # 값을 더하는 SQL — 줄만 고르는 SQL 은 섞여도 줄마다 제 열이 보인다
 
 
@@ -172,6 +177,17 @@ def dashed(month: str) -> str:
     return f"{month[:4]}-{month[4:]}"
 
 
+def runs(months: list[str]) -> str:
+    """``YYYYMM`` 목록 → 잇단 달끼리 묶은 사람의 말 — 「2021-01 ~ 2021-12(12 달) · 2026-02」."""
+    groups: list[list[str]] = []
+    for month in sorted(months):
+        if groups and shift(groups[-1][-1], 1) == month:
+            groups[-1].append(month)
+        else:
+            groups.append([month])
+    return " · ".join(dashed(g[0]) if len(g) == 1 else f"{dashed(g[0])} ~ {dashed(g[-1])}({len(g)} 달)" for g in groups)
+
+
 def _valid(month: str) -> bool:
     return 1 <= int(month[4:]) <= 12
 
@@ -194,6 +210,54 @@ def asked_period(sql: str) -> tuple[str | None, str | None]:
 def coverage(path: pathlib.Path, sql: str) -> dict:
     """SQL 이 짚은 원장마다 그 기간의 (안 받은 달, 받아 둔 달) — 기간 없는 원장(``TIMELESS`` 한 칸)은 안 싣는다(``ledger_core.coverage``)."""
     return ledger_core.coverage(path, sql, MONTH, frozenset({TIMELESS}))
+
+
+class Gaps(NamedTuple):
+    """원장 하나에서 고른 답이 조용히 비는 자리 — ``open`` SQL 이 기간의 처음이나 끝을 안 막았나 · ``held`` 그 기간에 받아 둔 달 · ``empty`` 그
+    가운데 서버가 0 줄을 낸 달 · ``absent`` 원장에는 줄이 있는데 답에는 줄이 없는 기간(달 ``YYYYMM`` 이나 해 ``YYYY``)."""
+    open: bool
+    held: list
+    empty: list
+    absent: list
+
+
+def gaps(path: pathlib.Path, sql: str, rows: list) -> dict[str, Gaps]:
+    """SQL 이 짚은 원장마다 답(``rows``)이 비는 자리(``Gaps``) — 안 받은 달은 ``coverage`` 가 든다. 기간 없는 원장은 안 싣는다."""
+    with read_only(path) as ro:
+        zero = {(m["ledger"], m["month"]) for m in months(ro) if not m["rows"]}
+    out = {}
+    for ledger, (_, held) in coverage(path, sql).items():
+        empty = [m for m in held if (ledger, m) in zero]
+        full = [m for m in held if (ledger, m) not in zero]
+        out[ledger] = Gaps(None in asked_period(sql), held, empty, _absent(sql, rows, full))
+    return out
+
+
+def _spaced(sql: str) -> bool:
+    """SQL 이 기간을 잇단 한 토막으로 고르지 않았을 수 있나 — 달을 IN · substr · LIKE 따위로 띄엄띄엄 골랐거나, OR · 안쪽 SELECT · HAVING 이
+    있거나, 줄 수를 끊었다. 이런 답에 없는 달은 사람이 안 고른 달일 수 있다."""
+    where = re.split(r"\bWHERE\b", sql, maxsplit=1, flags=re.IGNORECASE)
+    picked = re.split(r"\b(?:GROUP|ORDER)\s+BY\b", where[1], maxsplit=1, flags=re.IGNORECASE)[0] if len(where) > 1 else ""
+    odd = re.search(r"\bOR\b|_month\b(?![\"`\]]?\s*(?:BETWEEN\b|[<>]=?\s*'|=\s*'))", picked, re.IGNORECASE)
+    return bool(odd or LIMITED.search(sql) or len(re.findall(r"\bSELECT\b", sql, re.IGNORECASE)) > 1)
+
+
+def _absent(sql: str, rows: list, full: list[str]) -> list[str]:
+    """줄이 있는 달(``full``) 가운데 답의 기간 열에 안 나온 달이나 해 — 기간 열은 모든 값이 그 달들이나 그 해들인 글자 열이고, 달
+    열이 있으면 해 열보다 먼저 본다. 기간 열이 없거나 못 가리는 SQL(``_spaced``)이면 빈 목록."""
+    if _spaced(sql):
+        return []
+    found = []
+    for cells in zip(*rows):
+        read = {PERIOD_CELL.fullmatch(c) if isinstance(c, str) else None for c in set(cells)}
+        if None in read:
+            continue
+        seen = {(m[1] + (m[2] or "")) for m in read}
+        for size in (6, 4):
+            every = list(dict.fromkeys(m[:size] for m in full))
+            if seen <= set(every):
+                found.append((size, [p for p in every if p not in seen]))
+    return max(found, key=lambda f: f[0])[1] if found else []
 
 
 def _says(sql: str, column: str) -> bool:

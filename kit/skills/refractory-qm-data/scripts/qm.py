@@ -34,12 +34,12 @@ for _where in (HERE, EP_LOGIN_SCRIPTS):   # -I 로 돌면 제 폴더도 sys.path
 import ep_command  # noqa: E402
 from ep_command import EXIT_ARGS, EXIT_OK, EXIT_TOOL, Stop  # noqa: E402
 import day_ledger  # noqa: E402
-from day_ledger import MAX_DAYS, BadLedger, Busy, Ledger  # noqa: E402,F401 — BadLedger · Busy 는 finish 가 qm 에서 찾는 이름
+from day_ledger import BadLedger, Busy, Ledger  # noqa: E402,F401 — BadLedger · Busy 는 finish 가 qm 에서 찾는 이름
 import ledger_catalog  # noqa: E402,F401 — 검사가 qm 에서 찾는 이름
 import form_cache  # noqa: E402
 import ledger_cli  # noqa: E402
 import qm_source  # noqa: E402
-from request_limit import MAX_READS, Held  # noqa: E402
+from request_limit import MAX_READS, QM, Held  # noqa: E402
 from qm_source import LEDGER_ENV, QmError, ScreenSource, ledger_path  # noqa: E402,F401 — LEDGER_ENV 는 검사가 qm 에서 찾는 이름
 import xplatform  # noqa: E402
 
@@ -142,7 +142,7 @@ def do_fetch(args, source=None) -> dict:
         days = day_ledger.to_fetch(first, last, ledger_cli.today(args), have, spec.get("again", 0))
         plan = day_ledger.runs(days, spec.get("chunk", 1))
         each = len(spec["actions"])                # 묶음마다 동작마다 요청 하나(qm_source.ScreenSource.fetch)
-        held, turn = ledger_cli.ask(path, f"품질관리 원장 {spec['menu']}", args.ledger, len(plan) * each, plan)
+        held, turn = ledger_cli.ask(path, QM, f"품질관리 원장 {spec['menu']}", args.ledger, len(plan) * each, plan)
         if held:
             return held
         with turn:
@@ -163,7 +163,7 @@ def do_period(args, source=None) -> dict:
     if args.out:
         ep_command.refuse_table_kind(args.out)   # 읽기를 보낸 뒤에 거절하지 않게
     reads = len(spec["actions"])
-    held, turn = ledger_cli.ask(ledger_path(), f"품질관리 원장 {spec['menu']}", args.ledger, reads, [(first, last)])
+    held, turn = ledger_cli.ask(ledger_path(), QM, f"품질관리 원장 {spec['menu']}", args.ledger, reads, [(first, last)])
     if held:
         return held
     start = time.time()
@@ -253,8 +253,8 @@ def parser() -> argparse.ArgumentParser:
     p = sub.add_parser("fetch", help="원장 하나를 기간만큼 채운다 — 안 받은 날과 다시 받을 지난 날만 받는다")
     p.add_argument("ledger")
     p.add_argument("--from", dest="start", required=True, metavar="YYYYMMDD")
-    p.add_argument("--to", dest="end", metavar="YYYYMMDD", help=f"없으면 --from 하루. 한 판은 요청 {MAX_READS} 번 · {MAX_DAYS} 날까지 — 넘으면 안 보낸다")
-    ledger_cli.add_period(sub)
+    p.add_argument("--to", dest="end", metavar="YYYYMMDD", help=f"없으면 --from 하루. 한 판은 요청 {MAX_READS} 번 · {QM.days} 날까지 — 넘으면 안 보낸다")
+    ledger_cli.add_period(sub, QM)
     ledger_cli.add_reading(sub, "qm.py")
     p = sub.add_parser("screen", help="화면 파일의 서버 호출 — 새 원장 정의를 쓰기 전에 본다")
     p.add_argument("screen", help="화면 번호(q110205120)")

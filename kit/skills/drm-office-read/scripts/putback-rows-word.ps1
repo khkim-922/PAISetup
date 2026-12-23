@@ -178,7 +178,7 @@ function Measure-WordRowsCounters($Application, $Document, $Plan, $Lines, $Shot,
             $seen[$fill] = @(Update-WordFieldResults (Get-WordOutsideFields $Document $Plan $true))
         }
     } catch { $cause = $_.Exception.Message }
-    if (-not (Undo-WordRecord $Application $Document $Shot)) { throw "셈하는 자리를 잰 뒤 되돌렸는데 옛 판과 다르다$(if ($cause) { "($cause)" }) — 창의 문서에 잰 흔적이 든 채다" }
+    if (-not (Invoke-Undo $Document $Shot.Clean $Progress { Undo-WordRecord $Application $Document $Shot } $true)) { throw "셈하는 자리를 잰 뒤 되돌렸는데 옛 판과 다르다$(if ($cause) { "($cause)" }) — 창의 문서에 잰 흔적이 든 채다" }
     $Progress.window = $WINDOW_UNTOUCHED
     if ($cause) { throw "새 행을 셈하는 자리를 재다 멈췄다: $cause — 잰 흔적은 되돌렸다" }
     $empty, $probe, $real = $seen[$WORD_FILL_EMPTY], $seen[$WORD_FILL_PROBE], $seen[$WORD_FILL_REAL]
@@ -199,8 +199,8 @@ function Invoke-WordRows($Application, $Document, $Ops, $Run) {
     $plan = Get-WordRowsPlan $Document $rows
     if ($plan -is [string]) { return $plan }
     if (Test-WordRowsIn $plan $rows.Lines) {
-        [void]$Run.Already.Add(@{ op = 'rows'; where = $plan.Where })
-        return "이미 들었다 — $($plan.Where) 자리에 같은 값의 행이 있다. 아무것도 안 고쳤다(같은 행을 한 벌 더 넣으려면 그 행 뒤를 after 로 준다)"
+        $repeat = New-AlreadyAnswer @{ op = 'rows'; where = $plan.Where } "$($plan.Where) 자리에 같은 값의 행이 있다" -Advice $ROWS_ALREADY_ADVICE
+        return (Add-HandAnswer $Run 'rows' $repeat)
     }
     $shot = Get-WordSnapshot $Document
     $measured = Measure-WordRowsCounters $Application $Document $plan $rows.Lines $shot $Run.State
@@ -220,6 +220,5 @@ function Invoke-WordRows($Application, $Document, $Ops, $Run) {
         }
     }
     $counters = @(if (@($refreshed).Count) { $refreshed } else { $measured.Words })
-    [void]$Run.Applied.Add(@{ op = 'rows'; where = "$($plan.Where) — $(Get-CountersWord $counters)"; counted = @($counters) })
-    return ''
+    return (Add-HandAnswer $Run 'rows' @{ Where = "$($plan.Where) — $(Get-CountersWord $counters)" } @{ counted = @($counters) })
 }

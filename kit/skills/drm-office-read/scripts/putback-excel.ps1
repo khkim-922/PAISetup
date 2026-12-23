@@ -11,6 +11,7 @@ $OLD_SHEET = '~put-old-'           # 걷을 옛 시트가 비켜 서는 이름 �
 $RUN_MARK_LENGTH = 6               # 비킨 이름에 붙이는 판 표의 길이 — 시트 이름 한도(31 자) 안에 든다
 # 피벗 원본 글(R1C1) — 「시트!R1C1:R9C2」 · 「'시트 이름'!R1C1:R9C2」, 열 통째면 「시트!C1:C3」. 이름 · 표 · 바깥 자료는 안 맞는다
 $PIVOT_SOURCE = "^(?:'((?:[^']|'')+)'|([^'!\[\]]+))!(?:R(\d+)C(\d+):R(\d+)C(\d+)|C(\d+):C(\d+))$"
+$XL_TEXT_FORMAT = '@'              # Range.NumberFormat — 텍스트 칸(여기 쓴 「=」 글은 수식이 안 된다)
 $XL_TEXT_MARK = "'"                # 글의 머리에 붙이면 앱이 수로 읽는 글도 글로 둔다 — 엑셀에 칠 때와 같은 표
 $XL_EVALUATE_MAX = 255             # 시트에 묻는 식(Evaluate)이 받는 글자 수
 $SHOWN_NARROW = '^#+$'             # 열이 좁아 수가 안 들어간 칸의 화면 글
@@ -185,11 +186,20 @@ function Get-SheetLockRefusal($Sheet, [string]$What) {
 
 # ── 칸 쓰기 ────────────────────────────────────────────────────────────────────────────
 
-function Test-CellHolds($Cell, $Value) {
-    <# 칸이 그 값(글 · 수 · 참거짓 · null · ``=`` 수식)을 들었나 — 이미 들었나를 가린다 #>
+function Get-ColumnNumber($Sheet, [string]$Col) {
+    <# 열 글자(A · AA)의 열 번호 — 앱이 모르는 열이면 까닭(글자) #>
+    try { return [int]$Sheet.Range("${Col}1").Column } catch { return "열 「$Col」 이 엑셀에 없다" }
+}
+
+function Test-CellHolds($Cell, $Value, [bool]$Literal = $false) {
+    <# 칸이 그 값(글 · 수 · 참거짓 · null · ``=`` 수식)을 들었나 — 이미 들었나를 가린다. ``Literal`` 은 ``=`` 로 시작해도 글이라는 표시다. 글과 수식은 글자가
+       같아도 다른 것이라, 수식을 청하면 수식 칸만 · 글을 청하면 수식 아닌 칸만 든 것이다 #>
     if ($null -eq $Value -or ($Value -is [string] -and $Value -eq '')) { return $null -eq $Cell.Value2 }
     # 앱은 수식 글을 고쳐 둔다(함수 이름을 대문자로) — 대소문자를 안 가린다
-    if ($Value -is [string] -and $Value.StartsWith('=')) { return ([string]$Cell.Formula) -eq $Value }
+    if ($Value -is [string] -and -not $Literal -and $Value.StartsWith('=')) {
+        return [bool]$Cell.HasFormula -and ([string]$Cell.Formula) -eq $Value
+    }
+    if ($Value -is [string] -and [bool]$Cell.HasFormula) { return $false }
     return (Test-StoredHolds $Cell.Value2 $Value)
 }
 
@@ -222,11 +232,18 @@ function Clear-CellContent($Cell) {
     if ($Cell.MergeCells) { [void]$Cell.MergeArea.ClearContents() } else { [void]$Cell.ClearContents() }
 }
 
+function Get-TextFormatRefusal($Cell, [string]$Lead = '') {
+    <# 수식을 줄 칸의 표시 형식이 텍스트면 못 쓸 까닭(글자) — 아니면 $null. 앱은 거기 쓴 수식을 셈하지 않는 글로 두고, 셈하던 수식도 고쳐 쓰면 글이
+       된다. 표시 형식은 사람의 것이라 바꾸지 않는다. ``Lead`` 는 까닭의 칸 주소 앞에 붙일 말이다 #>
+    if ($Cell.NumberFormat -ne $XL_TEXT_FORMAT) { return $null }
+    return "$Lead$($Cell.Address($false, $false)) 의 표시 형식이 텍스트라 수식을 쓰면 셈하지 않고 글로 남는다 — 사람이 창에서 표시 형식을 바꾼 뒤 다시 부른다"
+}
+
 function Get-RangeRefusal($Sheet, [int]$Top, [int]$Left, [int]$Rows, [int]$Cols, [scriptblock]$Given, [scriptblock]$Formula) {
     <# 시트의 네모 범위(``Top`` · ``Left`` 에서 ``Rows`` × ``Cols``)에 값 · 수식을 쓰기 전에 못 쓸 까닭(글자) — 없으면 $null. ``Given`` ·
        ``Formula`` 는 (행, 열 — 범위 안 1 부터) → 그 칸에 값을 주나 · 수식을 주나. 칸 쓰기 · 범위 붓기가 함께 쓰는 한 벌이다: 값을 주는 병합 꼬리 ·
        범위 밖으로 걸친 병합(칸 둘 넘는 범위만 — 칸 하나에 쓰면 병합의 첫 칸이 병합째 받는다) · 보호된 시트의 잠긴 칸 · 자동 필터가 숨긴 행 ·
-       배열 수식 · 피벗 안 · 수식을 주는 표(ListObject) 안 칸. 범위째 물어 없으면 칸을 안 훑고, 있을 때만 그 칸을 찾는다. 문서를 안 건드린다 #>
+       배열 수식 · 피벗 안 · 수식을 주는 텍스트 칸 · 수식을 주는 표(ListObject) 안 칸. 범위째 물어 없으면 칸을 안 훑고, 있을 때만 그 칸을 찾는다. 문서를 안 건드린다 #>
     $bottom, $right = ($Top + $Rows - 1), ($Left + $Cols - 1)
     $one = $Rows * $Cols -eq 1
     # 칸 하나면 칸이다 — 범위째 묻는 속성(병합 · 잠금 · 배열)은 칸과 범위가 같은 이름이다
@@ -267,6 +284,14 @@ function Get-RangeRefusal($Sheet, [int]$Top, [int]$Left, [int]$Rows, [int]$Cols,
             if ($cell.HasArray) { return "$($cell.Address($false, $false)) 는 배열 수식($($cell.CurrentArray.Address($false, $false))) 안이다 — 사람이 창에서 배열 수식째 고친다" }
         } }
     }
+    # 칸마다 표시 형식이 다르면 범위째 물은 것이 글자가 아니다
+    if ($block.NumberFormat -isnot [string] -or $block.NumberFormat -eq $XL_TEXT_FORMAT) {
+        for ($r = 1; $r -le $Rows; $r++) { for ($c = 1; $c -le $Cols; $c++) {
+            if (-not (& $Formula $r $c)) { continue }
+            $why = Get-TextFormatRefusal (& $cellAt $r $c)
+            if ($why) { return $why }
+        } }
+    }
     foreach ($pt in @($Sheet.PivotTables())) {
         $hit = $Sheet.Application.Intersect($pt.TableRange2, $block)
         if ($null -ne $hit) { return "$($hit.Cells.Item(1, 1).Address($false, $false)) 는 피벗 「$($pt.Name)」 안이다 — 피벗 값은 원본을 고치고 새로 고친다" }
@@ -290,11 +315,13 @@ function Get-RangeRefusal($Sheet, [int]$Top, [int]$Left, [int]$Rows, [int]$Cols,
 
 function Add-SheetRows($Plan) {
     <# 넣을 자리(``Plan`` — @{ Sheet; At; N } — ``At`` 부터 ``N`` 행)에 빈 행을 넣는다 — 아래 행은 밀리고 새 행은 위 행의 서식을 받는다(곧 본보기 행으로 덮는다).
-       앱이 막으면(표 · 피벗 · 배열 수식이 그 자리를 가로지른다) 던진다 #>
+       앱이 막으면 까닭(글자), 넣었으면 $null.
+       ⚠ 되돌리는 걸음(Invoke-MeasuredEdit) 밖에서 부른다 — 앱이 못 넣은 판을 걷으면(Remove-AddedRows) 그 자리의 사람 행이 지워진다 #>
     $sheet = $Plan.Sheet
-    [void]$sheet.Range($sheet.Rows.Item($Plan.At), $sheet.Rows.Item($Plan.At + $Plan.N - 1)).EntireRow.Insert($XL_SHIFT_DOWN, $XL_FORMAT_FROM_LEFT_OR_ABOVE)
+    try { [void]$sheet.Range($sheet.Rows.Item($Plan.At), $sheet.Rows.Item($Plan.At + $Plan.N - 1)).EntireRow.Insert($XL_SHIFT_DOWN, $XL_FORMAT_FROM_LEFT_OR_ABOVE) }
+    catch { return "엑셀이 시트 「$($sheet.Name)」 $($Plan.At) 행 앞에 행을 못 넣었다(표 · 피벗 · 배열 수식이 그 자리를 가로지르면 앱이 막는다): $($_.Exception.Message)" }
+    return $null
 }
-
 
 function Remove-AddedRows($Plan) {
     <# 넣은 행(``Plan.At`` 부터 ``Plan.N`` 행)을 걷는다 — 걷었으면 참. 행을 넣기 전의 시트로 돌아간다(옮았던 수식 · 범위도 제자리로 온다) #>
@@ -305,12 +332,11 @@ function Remove-AddedRows($Plan) {
     } catch { return $false }
 }
 
-
 # ── 셈하는 자리 — 수식 칸 값의 사진 · 피벗 원본 ────────────────────────────────────────────
 
-function Get-FormulaValues($Document, [string]$Skip, [int]$Top, [int]$Bottom) {
+function Get-FormulaValues($Document, [string]$Skip = '', [int]$Top = 0, [int]$Bottom = 0) {
     <# 통합 문서의 수식 칸마다 값 — 「시트 이름」 탭 「행」 탭 「열」 → 값의 글(오류 값은 $XL_ERROR_MARK 를 머리에 단다). 시트 ``Skip`` 의
-       ``Top`` ~ ``Bottom`` 행은 뺀다(빼지 않으려면 빈 ``Skip``). 읽기 전에 시트마다 두 번 셈한다 — 셈을 손으로 돌리는 문서에서도 다른 시트를
+       ``Top`` ~ ``Bottom`` 행은 뺀다(안 주면 다 든다). 읽기 전에 시트마다 두 번 셈한다 — 셈을 손으로 돌리는 문서에서도 다른 시트를
        거친 값까지 지금 값이다. 수식 칸은 앱에 물어 고르고(SpecialCells), 앱이 던지면(수식 칸이 없다 · 보호된 시트 · 그 밖) 자료 범위
        (Get-SheetDataRange)의 수식 글을 통째로 읽어 고른다 — 던짐의 까닭을 「수식 칸 없음」으로 읽지 않는다. 끝 칸을 못 세면 던진다 #>
     foreach ($pass in 1, 2) { foreach ($ws in @($Document.Worksheets)) { [void]$ws.Calculate() } }
@@ -361,6 +387,16 @@ function Get-ChangedFormulas($Before, $Base, $After) {
         $ws, $r, $c = $key -split "`t"
         @{ Sheet = $ws; Row = [int]$r; Col = [int]$c; Error = ([string]$After[$key]).StartsWith($XL_ERROR_MARK) -and -not ([string]$Base[$key]).StartsWith($XL_ERROR_MARK) }
     }
+}
+
+function Get-EditReach($Document, $Probe, $After, [scriptblock]$IsMine) {
+    <# 고침이 닿은 다른 수식 칸 — @{ Problems(새로 오류 값이 된 칸을 대는 까닭 — 없으면 빈 모음); Moved(값이 바뀐 칸의 「시트!A1」 글들) }. ``Probe`` 는 고치기
+       전의 두 사진(@{ Before; Base }), ``After`` 는 고친 뒤의 사진(Get-FormulaValues), ``IsMine`` 은 칸(@{ Sheet; Row; Col })을 받아 이 고침이 쓴 칸인가를
+       낸다 — 쓴 칸은 뺀다 #>
+    $cells = @(Get-ChangedFormulas $Probe.Before $Probe.Base $After | Where-Object { -not (& $IsMine $_) })
+    $broken = @($cells | Where-Object { $_.Error })
+    $problems = @(if ($broken.Count) { "다른 수식 칸이 오류 값이 됐다 — $(@(Get-CellWords $Document $broken) -join ' · ')" })
+    return @{ Problems = $problems; Moved = @(Get-CellWords $Document $cells) }
 }
 
 function Get-CellWords($Document, $Cells) {
