@@ -310,7 +310,7 @@ def cmd_autofix(args, door: doors.Door) -> None:
     try:
         got = door.autofix(args.doc)
     except Stop as exc:
-        raise Stop(exc.code, str(exc), f'그 말을 사람에게 전하고 open "{args.doc}" 으로 v{start} 를 화면에 띄운다') from exc
+        raise Stop(exc.code, str(exc), f'{exc.next_step} · v{start} 는 그대로라 open "{args.doc}" 으로 화면에 띄울 수 있다') from exc
     if isinstance(got, str):
         print(f"안 바뀌었다: 문서 {args.doc} · 판 {start} 그대로 — {got}")
         print(f'다음: 그 말을 사람에게 전하고 open "{args.doc}" 으로 이 판을 화면에 띄우고 거기서 고치라고 말한다')

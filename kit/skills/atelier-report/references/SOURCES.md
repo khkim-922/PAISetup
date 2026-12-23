@@ -24,6 +24,11 @@
   모른다」로 멈춘다. 화면이 묶음마다 키 칸을 따로 두는 것과 같은 금이다 — 묶음이 다른 갈래에는 키를 안 싣는다. 구글 묶음(「내 키로
   Gemini」)은 `GOOGLE_API_KEY` 에서 읽는다 — 저쪽 `_KEY_ENV` 와 같고, `GEMINI_API_KEY` 는 회사 키가 드는 이름이라 안 읽는다. 키 자리를
   안 둔 묶음은 화면에서만 쓴다
+- 거절의 상태 — 401 은 키 · 토큰을 안 받은 것, 한도 · 정책의 거절은 500 에(토큰 없음은 403 에) 다른 까닭과 섞여 온다(atelier
+  `app/server.py` 의 `_fail_reply`). `door.py` 의 `KEY_REFUSED` · `MAYBE_KEY_REFUSED` 가 손으로 따라간다
+- 부른 앱의 표지 — Copilot 은 `COPILOT_AGENT_SESSION_ID` · `COPILOT_CLI=1`(github/copilot-cli `changelog.md`). 데스크톱 앱이 쓰는
+  런타임(1.0.126-4)의 `runtime.node` 에도 앞의 이름이 CLI 와 같은 꼴로 들었다. Codex 는 `CODEX_THREAD_ID`(0.179.0 실행 파일에 든 이름),
+  Claude Code 는 `CLAUDECODE=1`
 - 갈아입히기 — `/api/render` 의 `redress` 칸(atelier `app/server.py` · `app/assemble.py`). 화면의 「다른 디자인으로 교체하기」와 같은
   칸이고, 그 문처럼 완성 HTML 통짜가 원문이 된다. 화면이 갈아입히기 중 추천을 잠그는 것과 달리 여기는 보이는 글자(`visible_text`)로
   추천을 받는다 — 디자인을 짚지 않은 부름은 추천 없이는 고를 수 없다. 보충 원문(`supplement`)은 안 싣는다. 새 문서를 낳는 까닭은 곁의
@@ -44,6 +49,8 @@
 - 사내 아뜰리에 서버(`door.DEFAULT_URL`)가 넘김 표 문 · 그림 문 · 문서 지우기 문을 든 판으로 떠 있나 — 없으면 그 명령이 404 로 거절된다
 - `door.MODEL` 로 추천 → 렌더 → 자체 점검, `fix --ask` 한 번이 걸리는 시간
 - 사내 서버에서 `fix --figure` · `discard` 가 지은 사람의 회사 키로 열리나(서버는 키의 지문으로 주인을 가린다)
+- Copilot 앱에서 「아뜰리에로 보고서 만들어 줘」라고 시키면 키 이야기 없이 문서가 나오나
+- 한도가 0 인 회사 키로 시키면 무슨 말이 나오나 — 게이트웨이가 그때 내는 답의 꼴이 명세에 없다
 - 넘겨받은 화면에서 고치기가 그 키로 도나(드라이런 알약이 아닌가)
 - 아뜰리에 메일 지면 HTML 이 사내 중계를 거쳐 Notes 에서 제 꼴로 서나 · 첨부가 중계를 지나나
 - 사진을 든 원문과 `--extra` 로 지은 판 — 그림이 원문의 그 자리에 서나 · 요청이 지면에 먹나 · 사내 서버가 사진을 누르나

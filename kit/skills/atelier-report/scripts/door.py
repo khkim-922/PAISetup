@@ -1,7 +1,8 @@
 """아뜰리에 서버의 문 — 문 하나에 조각 하나로, 자격 머리를 실어 두드리고 답을 낸다.
 
 서버는 ``URL_ENV`` · 없으면 ``DEFAULT_URL`` 이다. 갈래 · 모델은 ``PROVIDER_ENV`` · ``MODEL_ENV`` 로 바꾸고, 비우면 ``PROVIDER`` ·
-``MODEL`` 이다 — 회사 키 없이 Copilot 토큰(``COPILOT_KEY_ENVS`` 차례)이 든 자리는 ``COPILOT_PROVIDER`` 다(모델만 비면 그 갈래의 첫 모델).
+``MODEL`` 이다 — Copilot 앱이 불렀거나(``in_copilot``) 회사 키 없이 Copilot 토큰(``COPILOT_KEY_ENVS`` 차례)이 든 자리는 ``COPILOT_PROVIDER``
+다(모델만 비면 그 갈래의 첫 모델). 키가 없거나 거절되면 다른 갈래로 넘어가지 않고, 막힌 갈래와 바꾸는 법(``KEY_FIX``)을 말하고 멈춘다.
 키는 서버의 갈래 표가 그 갈래에 댄 키 묶음의 환경값(``KEY_ENV_OF_GROUP`` · 우선순위 차례)에서만 읽고, 표가 그 갈래를 ``local``(서버 PC 의
 구독 로그인)로 대면 키 없이 간다. 시스템 프록시를 안 탄다.
 
@@ -45,10 +46,27 @@ KEY_ENV_OF_GROUP = {
     "copilot": COPILOT_KEY_ENVS,
 }
 PROVIDER = "openai"                # 아뜰리에의 「회사 GPT」 갈래
-COPILOT_PROVIDER = "copilot"       # 아뜰리에의 「내 Copilot 구독」 갈래 — 회사 키 없이 Copilot 토큰만 든 자리의 기본
+COPILOT_PROVIDER = "copilot"       # 아뜰리에의 「내 Copilot 구독」 갈래 — Copilot 앱이 부른 자리와, 회사 키 없이 Copilot 토큰만 든 자리의 기본
+# 이 스크립트를 부른 앱의 표지 — 앱이 제가 띄운 명령에 심는 환경값이다. 데스크톱 앱도 Copilot CLI 와 같은 런타임으로 명령을 띄운다
+COPILOT_MARKS = ("COPILOT_AGENT_SESSION_ID", "COPILOT_CLI")
+OTHER_APP_MARKS = ("CLAUDECODE", "CODEX_THREAD_ID")   # Claude Code · Codex
 MODEL = "gpt-6.1-sol"              # 그 갈래에서 빠른 쪽 — 화면의 알아서 만들기보다 빨리 돌리려는 판
 PROVIDER_ENV = "ATELIER_REPORT_PROVIDER"   # 서버의 `ATELIER_PROVIDER`(제 기본 갈래)와 이름을 가른다 — 같은 PC 에서 서버를 띄우면 그 값을 서버도 읽는다
 MODEL_ENV = "ATELIER_REPORT_MODEL"
+# 키 묶음 → 그 키가 없거나 거절됐을 때 사람에게 건넬 다음 걸음
+KEY_FIX = {
+    "posco": f"회사 키({KEY_ENV})는 설치(PAISetup)가 깐다. 회사 키가 없거나 거둬졌거나 한도가 없으면 Copilot 으로 짓는다 — Copilot 앱에서 "
+             f"회사 계정(사번_PFM)을 고르고 그 앱에서 다시 시키거나, 여기서 쓰려면 {PROVIDER_ENV}={COPILOT_PROVIDER} 로 다시 부른다",
+    "copilot": f"Copilot 앱에서 회사 계정(사번_PFM)을 고르고 새 대화에서 다시 시킨다(고른 계정의 GH_TOKEN 이 자동으로 든다 — "
+               f"{COPILOT_KEY_ENV} · COPILOT_GITHUB_TOKEN 이 심겨 있으면 그것이 앞서니 그 값을 갈거나 지운다). 앱 없이 쓰려면 회사 계정으로 "
+               f"만든 GitHub 토큰 — 「Copilot Requests」 권한만 단 fine-grained PAT, 회사가 PAT 를 막았으면 회사 계정으로 로그인한 "
+               f"`gh auth token` — 을 사용자 환경값 {COPILOT_KEY_ENV} 에 심고 새 셸에서 다시 연다. 회사 키가 살아 있으면 "
+               f"{PROVIDER_ENV}={PROVIDER} 로 다시 부른다",
+}
+ASK_FIRST = "어느 쪽으로 할지는 사람이 고른다 — 묻지 않고 갈래를 바꿔 다시 부르지 않는다"
+TELL_AS_IS = "그 말을 사람에게 그대로 전한다"
+KEY_REFUSED = 401                  # 서버가 「저쪽이 키 · 토큰을 안 받았다」에만 내는 상태
+MAYBE_KEY_REFUSED = (403, 500)     # 한도 · 정책의 거절이 다른 까닭과 섞여 오는 상태 — 서버의 말로만 갈린다
 REQUEST_TIMEOUT_S = 1800           # 렌더 · 고치기 한 문의 상한 — 서버가 게이트웨이를 기다리는 시한(ATELIER_TIMEOUT_S)보다 길게
 HTML_SUFFIX, PDF_SUFFIX = ".html", ".pdf"   # 판이 서버에 선 두 꼴 — PDF 는 장표 판만 낸다
 PROBE_TIMEOUT_S = 3                # 떠 있나만 묻는 한 번의 상한 — 떠 있는 서버는 /api/status 를 곧바로 답한다
@@ -85,35 +103,37 @@ def provider_row(status: dict, provider: str) -> dict:
     row = rows.get(provider)
     if row is None:
         raise Stop(EXIT_CONFIG, f"이 서버에 갈래 {provider} 가 없다 — 열린 갈래: {', '.join(map(str, rows)) or '없음'}",
-                   f"{PROVIDER_ENV} 를 열린 갈래로 고치거나 비운다")
+                   f"{PROVIDER_ENV} 를 열린 갈래로 준다. {ASK_FIRST}")
     if not row.get("reach"):
+        others = ", ".join(str(i) for i, r in rows.items() if r.get("reach")) or "없음"
         raise Stop(EXIT_FAIL, f"갈래 {provider} 가 이 서버에서 막혔다 — {row.get('why') or '까닭을 안 댔다'}",
-                   "그 말을 사람에게 그대로 전한다")
+                   f"{TELL_AS_IS}. 이 서버에서 닿는 갈래({others})로 바꾸려면 {PROVIDER_ENV} 로 준다. {ASK_FIRST}")
     return row
+
+
+def env_name(*names: str) -> str:
+    """환경값 이름들에서 값이 든 첫 이름을 낸다(앞의 것이 우선) — 다 비면 빈 글자."""
+    return next((name for name in names if os.environ.get(name, "").strip()), "")
 
 
 def env_value(*names: str) -> str:
     """환경값 이름들에서 비어 있지 않은 첫 값을 낸다(앞의 것이 우선) — 다 비면 빈 글자."""
-    return next((val for name in names if (val := os.environ.get(name, "").strip())), "")
+    return os.environ.get(env_name(*names), "").strip()
 
 
-def key_of(row: dict) -> str:
-    """그 갈래 줄의 키 묶음이 드는 환경값(우선순위 차례)에서 키를 읽는다 — 묶음의 환경값을 모르거나 다 비었으면 `Stop`(설정)."""
+def key_env_of(row: dict) -> str:
+    """그 갈래 줄의 키가 든 환경값의 이름(우선순위 차례의 첫 것) — 묶음의 환경값을 모르거나 다 비었으면 `Stop`(설정)."""
     key_envs = KEY_ENV_OF_GROUP.get(row.get("key_group"))
     if key_envs is None:
         raise Stop(EXIT_CONFIG, f"갈래 {row.get('id')} 의 키가 어느 환경값에 드는지 이 스크립트가 모른다"
                                 f"(키 묶음 {row.get('key_group') or '없음'})",
                    f"{PROVIDER_ENV} 를 다른 갈래로 고치거나 비운다 — 그 갈래는 아뜰리에 화면에서 쓴다")
-    key = env_value(*key_envs)
-    if not key:
+    name = env_name(*key_envs)
+    if not name:
         names = " · ".join(key_envs)
         raise Stop(EXIT_CONFIG, f"키가 없다 — 갈래 {row.get('id')} 의 키가 드는 환경값 {names} 가 비었다",
-                   f"{names} 가 심겼는지 사람에게 묻는다(회사 키는 설치(PAISetup)가 깐다). 회사 키 없이 Copilot 만 쓰는 사람은 "
-                   f"Copilot Desktop 에서 회사 계정(사번_PFM)을 고르고 그 안에서 돌리거나(고른 계정의 GH_TOKEN 이 자동으로 든다), 따로 쓰려면 "
-                   f"회사 계정으로 만든 GitHub 토큰 — 「Copilot Requests」 권한만 단 fine-grained PAT, 회사가 PAT 를 막았으면 회사 "
-                   f"계정으로 로그인한 `gh auth token` — 을 사용자 환경값 {COPILOT_KEY_ENV} 에 심는다. "
-                   f"심었으면 새 셸에서 다시 연다")
-    return key
+                   f"사람에게 말한다 — {KEY_FIX.get(row.get('key_group'), f'{names} 에 키를 심고 새 셸에서 다시 연다')}. {ASK_FIRST}")
+    return name
 
 
 class Door:
@@ -124,6 +144,7 @@ class Door:
         self.provider, self.model = provider, model
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self._heads = None
+        self._key_env = self._key_group = ""   # 실은 키가 든 환경값 이름과 그 키 묶음 — 키 없는 갈래면 빈 글자
         self._status = None
         self._screen = None
 
@@ -145,7 +166,7 @@ class Door:
             except (ValueError, AttributeError):
                 why = ""
             raise Stop(EXIT_FAIL, f"아뜰리에가 {path} 를 {exc.code} 로 거절했다 — {why or exc.reason}",
-                       "그 말을 사람에게 그대로 전한다") from exc
+                       self.refused_next(exc.code) if creds else TELL_AS_IS) from exc
         except (urllib.error.URLError, OSError) as exc:
             raise Stop(EXIT_FAIL, f"아뜰리에 서버 {self.base} 에 못 닿았다({exc})",
                        "이 PC 의 아뜰리에 서버가 안 떴다 — serve 로 띄운 뒤 하던 명령을 다시 부른다" if self.is_local() else
@@ -158,8 +179,17 @@ class Door:
             raise Stop(EXIT_FAIL, f"{self.base}{path} 가 JSON 이 아닌 답을 냈다 — 아뜰리에 서버가 아닌가",
                        f"주소를 본다 — 다르면 {URL_ENV} 로 준다") from exc
 
+    def refused_next(self, code: int) -> str:
+        """자격을 실은 문의 거절(상태 ``code``) 뒤 다음 걸음 — 키가 막힌 거절이거나 그럴 수 있으면 막힌 갈래와 바꾸는 법을 함께 낸다."""
+        if not self._key_env or code not in (KEY_REFUSED, *MAYBE_KEY_REFUSED):
+            return TELL_AS_IS
+        blocked = f"막힌 것은 갈래 {self.provider} 의 키(환경값 {self._key_env})다"
+        fix = KEY_FIX.get(self._key_group, f"{self._key_env} 의 키를 갈고 새 셸에서 다시 연다")
+        when = "" if code == KEY_REFUSED else "그 말이 키 · 한도 · 정책 이야기면 "
+        return f"{TELL_AS_IS}. {when}{blocked} — {fix}. {ASK_FIRST}"
+
     def heads(self) -> dict:
-        """자격 머리 — 첫 부름에 갈래 표로 고른 갈래를 재고 굳힌다. 머리 이름을 안 대면 `Stop`, 갈래 · 키는 `provider_row` · `key_of`."""
+        """자격 머리 — 첫 부름에 갈래 표로 고른 갈래를 재고 굳힌다. 머리 이름을 안 대면 `Stop`, 갈래 · 키는 `provider_row` · `key_env_of`."""
         if self._heads is None:
             status = self.status()
             names = status.get("creds_headers") or {}
@@ -169,7 +199,8 @@ class Door:
             row = provider_row(status, self.provider)
             heads = {names["provider"]: self.provider}
             if not row.get("local"):   # 구독 갈래에 실으면 서버가 그 키를 구독 토큰으로 받는다
-                heads[names["key"]] = key_of(row)
+                self._key_env, self._key_group = key_env_of(row), row["key_group"]
+                heads[names["key"]] = env_value(self._key_env)
             if not self.model:
                 self.model = next(iter(row.get("models") or []), "")
             heads[names["model"]] = self.model
@@ -316,9 +347,17 @@ class Door:
         return f"/out/{urllib.parse.quote(doc)}/v{version}{suffix}"
 
 
+def in_copilot() -> bool:
+    """Copilot 앱이 이 스크립트를 불렀나 — 다른 앱의 표지가 함께 서면(한 앱이 다른 앱을 띄웠다) 어느 쪽이 안쪽인지 못 갈라 거짓이다."""
+    return bool(env_name(*COPILOT_MARKS)) and not env_name(*OTHER_APP_MARKS)
+
+
 def default_provider() -> str:
-    """갈래를 안 짚은 자리의 갈래 — 회사 키가 없고 Copilot 토큰이 있으면 Copilot, 그 밖에는 회사 GPT."""
-    return COPILOT_PROVIDER if not env_value(KEY_ENV) and env_value(*COPILOT_KEY_ENVS) else PROVIDER
+    """갈래를 안 짚은 자리의 갈래 — Copilot 앱이 불렀으면 토큰이 없어도 Copilot(회사 키로 조용히 안 가고 `key_env_of` 가 멈춘다),
+    그 밖에는 회사 키가 없고 Copilot 토큰이 있을 때만 Copilot, 나머지는 회사 GPT."""
+    if in_copilot() or (not env_name(KEY_ENV) and env_name(*COPILOT_KEY_ENVS)):
+        return COPILOT_PROVIDER
+    return PROVIDER
 
 
 def from_env() -> Door:
