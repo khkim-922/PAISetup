@@ -21,7 +21,7 @@ import sqlite3
 from datetime import date
 
 from bim_fetch import is_file, is_table, timeless
-from bim_ledger import MONTHS, PACE_MONTHS, dashed, pace, quoted, read_only, table_rows
+from bim_ledger import MONTHS, PACE_MONTHS, dashed, pace, quoted, read_only, shift, table_rows
 from bim_table import OWNER, SAP_CLIENT, SAP_DATE
 from ledger_core import ABOUT, UNIT_SECONDS, spoken_seconds  # noqa: F401 — 받기 어림의 말과 그 말을 읽는 꼴(PACE_LINE)이 한 틀을 쓴다
 
@@ -31,12 +31,14 @@ NAME_COLUMN = re.compile(r"고객|거래처|업체|PROJ|내역|코드|성명|사
 
 
 def profile(db: sqlite3.Connection, ledger: str) -> dict | None:
-    """원장 하나 — 받은 달 · 가장 나중 달의 줄 수 · 받는 시간(``_paces`` 의 (달 수, 초) 이나 None) · 열마다 (이름, 형, 서로 다른 값 수,
+    """원장 하나 — 받은 달 · 자료가 시작하는 달(``since`` · 바로 앞 달이 0 줄인 것을 못 봤으면 None) · 가장 나중 달의 줄 수 · 받는 시간(``_paces`` 의 (달 수, 초) 이나 None) · 열마다 (이름, 형, 서로 다른 값 수,
     보기). 원장이 없으면 None."""
-    got = list(db.execute(f"SELECT month, fetched_at FROM {MONTHS} WHERE ledger = ? ORDER BY month", (ledger,)))
+    got = list(db.execute(f"SELECT month, fetched_at, rows FROM {MONTHS} WHERE ledger = ? ORDER BY month", (ledger,)))
     if not got:
         return None
-    months = [m for m, _ in got]
+    months = [m for m, *_ in got]
+    since = next((m for m, _, n in got if n), None)
+    since = since if since and any(m == shift(since, -1) for m in months) else None   # 바로 앞 달이 0 줄인 것을 봤을 때만 처음이다
     paced = pace(db, ledger)
     last = months[-1]
     rows = db.execute(f"SELECT COUNT(*) FROM {quoted(ledger)} WHERE _month = ?", (last,)).fetchone()[0]
@@ -51,10 +53,10 @@ def profile(db: sqlite3.Connection, ledger: str) -> dict | None:
         seen = [] if n > FEW or NAME_COLUMN.search(name) else [str(v) for (v,) in db.execute(
             f"SELECT DISTINCT {quoted(name)} FROM {quoted(ledger)} WHERE _month = ? AND {quoted(name)} IS NOT NULL ORDER BY 1 LIMIT {SAMPLES}", (last,))]
         cols.append((name, "차원", n, seen))
-    return {"months": months, "fetched": max(at for _, at in got), "rows": rows, "pace": paced, "columns": cols}
+    return {"months": months, "since": since, "fetched": max(at for _, at, _ in got), "rows": rows, "pace": paced, "columns": cols}
 
 
-def _period(spec: dict, months: list, fetched: float | None = None) -> str:
+def _period(spec: dict, months: list, fetched: float | None = None, since: str | None = None) -> str:
     got = f"{dashed(months[0])} ~ {dashed(months[-1])}" if months else None
     if is_file(spec):
         return f"파일에서 넣는다(load) · 이 PC 에 넣은 달 {got or '안 넣음'}"
@@ -62,7 +64,8 @@ def _period(spec: dict, months: list, fetched: float | None = None) -> str:
         # 기간 없는 원장도 서버에서 바뀐다(기준정보 · 묶음) — 줄 수 · 값이 어느 날의 것인지 대야 낡았나를 가린다
         return "기간 없음 — 한 칸" + (f" · 이 PC 에 받은 날 {date.fromtimestamp(fetched).isoformat()}" if fetched else "")
     span = f" · {spec['span']} 달씩 한 번에" if int(spec.get("span", 1)) > 1 else ""
-    return f"달마다{span} · 이 PC 에 받은 달 {got or '안 받음'}"
+    begins = f" · 자료는 {dashed(since)} 부터(그 앞 달은 0 줄)" if since else ""
+    return f"달마다{span} · 이 PC 에 받은 달 {got or '안 받음'}{begins}"
 
 
 # 메뉴 지도의 원장 줄과 그 안의 크기 · 받는 시간의 틀 — 쓰는 손(_map · _size · spoken_seconds)이 채우고, 읽는 꼴(PACE_LINE)이 같은 틀에서
@@ -98,6 +101,10 @@ PACE_LINE = re.compile("^" + _reading(MAP_LINE, {
 }) + r"\s*$", re.M)
 
 
+SPLIT_LINE = re.compile(r"^### `(?P<name>\w+)` — (?P<title>[^\n]*)\n(?:(?!### )[^\n]*\n)*?- 가르는 열: (?P<columns>[^\n]*)", re.MULTILINE)   # 원장 자세히(``_detail``)의 머리와 가르는 열
+LIGHTER_MOST = 3       # 무거운 원장 대신 볼 원장으로 대는 수
+
+
 def shipped_pace(text: str, ledger: str) -> tuple[int, float] | None:
     """원장 목록 글(``render`` 가 지은 것)의 메뉴 지도가 그 원장에 적은 받는 시간 — (달 수, 초). 기간 없는 원장은 (1, 초). 「시간 안 잼」이거나
     줄이 없으면 None. 이 PC 의 원장이 잰 판이 없을 때 받기 어림이 쓴다."""
@@ -105,6 +112,16 @@ def shipped_pace(text: str, ledger: str) -> tuple[int, float] | None:
         if m.group("name") == ledger:
             return int(m.group("months") or 1), float(m.group("value")) * UNIT_SECONDS[m.group("unit")]
     return None
+
+
+def lighter(text: str, ledger: str, fits) -> list[tuple[str, str, list]]:
+    """원장 목록 글에서 그 원장과 가르는 열을 절반 넘게 함께 드는 원장 — (이름, 제목, 함께 드는 열)을 많이 겹치는 차례로 ``LIGHTER_MOST`` 까지.
+    ``fits(이름)`` 이 참인 것만이다. 열이 겹친다는 것이지 값이 같다는 것은 아니다."""
+    held = {m["name"]: (m["title"], dict.fromkeys(re.findall(r"`([^`]+)`", m["columns"]))) for m in SPLIT_LINE.finditer(text)}
+    mine = held.get(ledger, ("", {}))[1]
+    near = [(name, title, [c for c in mine if c in cols]) for name, (title, cols) in held.items() if name != ledger]
+    near = [n for n in near if mine and len(n[2]) * 2 > len(mine) and fits(n[0])]
+    return sorted(near, key=lambda n: -len(n[2]))[:LIGHTER_MOST]
 
 
 def _column(name: str, role: str, n, seen: list) -> str:
@@ -255,7 +272,7 @@ def _detail(specs: dict, profiles: dict, structures: dict) -> list:
         if p is None:
             out += [f"- {_period(spec, [])} · {UNFETCHED}", *raw, ""]
             continue
-        out.append(f"- {_period(spec, p['months'], p['fetched'])} · 한 칸 {_size(p, timeless(spec))}")
+        out.append(f"- {_period(spec, p['months'], p['fetched'], p['since'])} · 한 칸 {_size(p, timeless(spec))}")
         out += raw
         if spec.get("scope"):
             out.append(f"- 범위: {spec['scope']}")
@@ -283,6 +300,14 @@ HEAD = f"""# 원장 목록
 검사 결정)의 자리다. 같은 물음을 보고서 원장이 들면 그쪽을 쓴다.
 {RAW_RULE}. 원본 테이블을 새로 받을 때는 `sql` 로 SELECT 를 짓지 않고
 원장 정의에 `source = "table"` 한 벌을 더해 `fetch` 로 받는다.
+
+**여러 해를 볼 때는 가벼운 원장부터 고른다.** 원장은 자재 하나를 골라 받지 못하고 그 달의 전부를 받는다 — 같은 물음을 드는 원장이 여럿이면 메뉴
+지도의 「6 달」 시간이 짧은 쪽이 먼저고, 물음에 드는 가르는 열 · 더하는 값이 거기 다 있을 때만 그것으로 간다. 어림이 너무 길어 `fetch` 가 안
+보내면 열이 많이 겹치는 가벼운 원장을 `lighter` 로 댄다. 열이 겹쳐도 세는 법은 다를 수 있다 — 한 달을 둘 다 받아 같은 조건으로 견준 뒤 쓰고,
+다르면 사용자에게 그렇게 말한다.
+
+**받은 달은 자료가 있는 처음이 아니다.** 몇 년도부터 있는지는 원장 자세히의 「자료는 … 부터」가 있을 때만 안다. 여러 해를 받기 전에 가장 앞
+달 하나만 먼저 `fetch` 해 줄이 있나 본다.
 """
 
 

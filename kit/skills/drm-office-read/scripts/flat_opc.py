@@ -26,7 +26,7 @@ CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
 XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'
 # 되감은 패키지가 진짜 워드 문서인가를 가르는 자리 — 규격이 정한 본문 파트 이름이다.
 MAIN_PART = "word/document.xml"
-# zip 항목에 박는 고정 시각 — 같은 입력이 늘 같은 바이트를 내게 한다(아뜰리에 #370 ③). 값보다 고정이라는
+# zip 항목에 박는 고정 시각 — 같은 입력이 늘 같은 바이트를 내게 한다. 값보다 고정이라는
 # 것이 요점이다.
 ZIP_EPOCH = (2026, 1, 1, 0, 0, 0)
 

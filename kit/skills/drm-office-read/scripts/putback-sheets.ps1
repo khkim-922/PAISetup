@@ -2,7 +2,7 @@
     drm-office-read 입히는 손의 시트 갈아 끼우기(sheets · 엑셀만) — 시트는 그대로 두어 다른 시트의 수식 · 이름과 피벗이 계속 가리키게,
     이름이 같은 시트의 내용만 평문 통합 문서의 것으로 갈아 끼운다.
     함수와 값만 든다.
-    앞에 실릴 조각: office-values.ps1 · putback-ops.ps1 · putback-base.ps1 · excel-extent.ps1 · putback-excel.ps1.
+    앞에 실릴 조각: office-values.ps1 · putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · excel-extent.ps1 · putback-excel.ps1.
 
     ops — {"sheets": 평문 파일 경로 | null, "drop_design": 참 · 거짓}
       - 평문 통합 문서의 시트마다 이름이 같은 시트의 **내용**을 갈아 끼운다 — 시트는 그대로 두어 다른
@@ -276,6 +276,8 @@ function Set-SheetsFromPlan($Document, $Targets, $Groups, $Shots, $Progress) {
     $done = New-Object System.Collections.ArrayList
     $pivots = @($Groups | ForEach-Object { $_.Tables }).Count
     $source = [string]@($Targets.Values)[0].From.Parent.FullName   # 옮긴 수식이 이 파일을 가리키면 바깥 연결이 선다
+    $clean = Test-Clean $Document
+    $sheets = [int]$Document.Sheets.Count
     try {
         foreach ($t in $Targets.Values) {
             $Progress.window = $WINDOW_TOUCHED
@@ -294,8 +296,9 @@ function Set-SheetsFromPlan($Document, $Targets, $Groups, $Shots, $Progress) {
         $hit = Find-Collision $Shots
         if ($hit) { throw "$hit — 사람이 피벗 둘레를 비우거나 창에서 고친다" }
     } catch {
-        if ($Progress.window -eq $WINDOW_TOUCHED -and (Undo-SheetsFrom $Document $done $Groups $Shots $source)) {
-            $Progress.window = $WINDOW_RESTORED
+        if ($Progress.window -eq $WINDOW_TOUCHED) {
+            # 비켜 두다 멈춘 사본은 $done 에 없어 안 걷힌다 — 시트 수까지 옛 수여야 되돌린 것이다
+            [void](Invoke-Undo $Document $clean $Progress { (Undo-SheetsFrom $Document $done $Groups $Shots $source) -and [int]$Document.Sheets.Count -eq $sheets } $true)
         }
         throw
     }

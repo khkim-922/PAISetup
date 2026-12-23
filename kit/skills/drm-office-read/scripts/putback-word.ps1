@@ -17,6 +17,7 @@ $STORY_WORD = @{ 1 = '본문'; 2 = '각주'; 3 = '미주'; 4 = '메모'; 5 = '�
 $WD_MAIN_STORY = 1                   # StoryType — 본문(wdMainTextStory)
 $WD_FIELD_FORMULA = 34               # Field.Type — 셈 필드(= SUM(ABOVE) 따위 · wdFieldFormula)
 $WD_OUTLINE_BODY = 10                # Paragraph.OutlineLevel — 본문 글(wdOutlineLevelBodyText). 그보다 작으면 목차에 드는 제목이다
+$WORD_UNDO_WORDS = @{ Restored = '고친 것을 되돌려 옛 판으로 돌아왔다'; Stuck = '되돌렸는데 옛 판과 다르다. 창의 문서에 반쯤 고친 판이 든 채다' }
 
 # ── 글 자리 · 조각 쓰기 ───────────────────────────────────────────────────────────────────
 
@@ -103,27 +104,20 @@ function Get-WordSnapshot($Document) {
 }
 
 function Undo-WordRecord($Application, $Document, $Shot) {
-    <# 열린 묶음을 닫고 맨 위 실행 취소 한 칸(우리 묶음)을 되돌린다 — 사진(``Shot``)과 같아졌으면 참이고, 저장된 판이었으면 저장된 판으로 둔다
-       (사람에게 저장할 고침이 있다고 묻지 않게). 아직 사진과 같으면(아무것도 바꾸기 전에 멈췄다) 되돌리지 않는다 — 워드는 빈 묶음을 실행 취소에
+    <# 열린 묶음을 닫고 맨 위 실행 취소 한 칸(우리 묶음)을 되돌린다 — 사진(``Shot``)과 같아졌으면 참이다(되돌리는 걸음 — 저장된
+       판 표시는 Invoke-Undo 가 든다). 아직 사진과 같으면(아무것도 바꾸기 전에 멈췄다) 되돌리지 않는다 — 워드는 빈 묶음을 실행 취소에
        안 올려, 맨 위 칸이 사람이 앞서 한 고침이다. 짜임을 고치는 손의 걸음은 다 본문 글이나 표 수를 바꾼다 #>
     if ([bool]$Application.UndoRecord.IsRecordingCustomRecord) { $Application.UndoRecord.EndCustomRecord() }
     $untouched = ([string]$Document.Content.Text) -ceq $Shot.Text -and [int]$Document.Tables.Count -eq $Shot.Tables
     if (-not $untouched) { [void]$Document.Undo(1) }
-    $same = ([string]$Document.Content.Text) -ceq $Shot.Text -and [int]$Document.Tables.Count -eq $Shot.Tables
-    if ($same -and $Shot.Clean) { $Document.Saved = $true }
-    return $same
+    return ([string]$Document.Content.Text) -ceq $Shot.Text -and [int]$Document.Tables.Count -eq $Shot.Tables
 }
 
 function Invoke-WordRecord($Application, $Document, [string]$Name, $Shot, $Progress, [scriptblock]$Step) {
     <# ``Step`` 을 사용자 지정 실행 취소 묶음(이름 ``Name``) 하나에 담아 돌리고 그 출력을 낸다. ``Step`` 이 던지면 묶음을 되돌려
-       (Undo-WordRecord) ``Progress.window`` 를 되돌린 판으로 세우고 그 말을 붙여 다시 던진다 — 못 되돌렸으면 섞인 판의 말을 붙인다 #>
+       (Undo-WordRecord) 던진다(Invoke-WithUndo) #>
     $Application.UndoRecord.StartCustomRecord($Name)
-    try { $out = & $Step }
-    catch {
-        $cause = $_.Exception.Message
-        if (Undo-WordRecord $Application $Document $Shot) { $Progress.window = $WINDOW_RESTORED; throw "$cause — 고친 것을 되돌려 옛 판으로 돌아왔다" }
-        throw "$cause — 되돌렸는데 옛 판과 다르다. 창의 문서에 반쯤 고친 판이 든 채다"
-    }
+    $out = Invoke-WithUndo $Document $Shot.Clean $Progress $Step { Undo-WordRecord $Application $Document $Shot } $WORD_UNDO_WORDS
     $Application.UndoRecord.EndCustomRecord()
     return $out
 }

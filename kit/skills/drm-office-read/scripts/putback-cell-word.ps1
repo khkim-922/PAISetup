@@ -45,10 +45,7 @@ function Get-WordCellRefusal($Ops, [string]$Kind) {
             $n = $c[$key]
             if (-not (Test-OpsNumber $n 1) -or [string]$n -notmatch $CELL_KEY) { return "cell 의 $($key.ToLowerInvariant()) 는 1 부터의 수다" }
         }
-        $t = $c.Text
-        if (-not (Test-OpsScalar $t)) {
-            return 'cell 의 text 는 글이나 수다 — 칸을 비우려면 빈 글("")을 준다'
-        }
+        if (-not (Test-OpsScalar $c.Text)) { return $CELL_TEXT_REFUSAL }
         $key = "$($c.Table),$($c.Row),$($c.Col)"
         if ($seen[$key]) { return "표 $($c.Table) $($c.Row) 행 $($c.Col) 열을 두 번 줬다 — 칸 하나에는 글 하나다" }
         $seen[$key] = $true
@@ -68,9 +65,8 @@ function Invoke-WordCells($Application, $Document, $Ops, $Run) {
     $already = @($plan | Where-Object { $_.Old -ceq $_.New })
     if ($already.Count) {
         $entries = @($already | ForEach-Object { @{ op = 'cell'; where = $_.Where; old = $_.Old; new = $_.New } })
-        $Run.Already.AddRange($entries)
         $left = @($plan | Where-Object { $_.Old -cne $_.New } | ForEach-Object { $_.Where })
-        return (Format-AlreadyWhy (@($already | ForEach-Object { "$($_.Where) 「$($_.New)」" }) -join ' · ') $left '칸')
+        return (Add-HandAnswer $Run 'cell' (New-AlreadyAnswer $entries (@($already | ForEach-Object { "$($_.Where) 「$($_.New)」" }) -join ' · ') $left '칸'))
     }
     $shot = Get-WordSnapshot $Document
     $Run.State.window = $WINDOW_TOUCHED

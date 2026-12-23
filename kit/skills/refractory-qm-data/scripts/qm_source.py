@@ -61,7 +61,7 @@ class ScreenSource:
         """화면 서비스 하나 → ``xplatform.parse_answer`` 꼴 — 거절 · HTTP 오류 · 못 닿음이면 ``QmError``. ``turn`` 은 부르는 명령이 끝을 물은 판이고,
         없으면 이 읽기 하나의 끝을 여기서 묻는다(걸리면 안 보내고 ``request_limit.Held``)."""
         if turn is None:
-            with request_limit.direct(ledger_path(), "품질관리", service, params) as own:
+            with request_limit.direct(ledger_path(), request_limit.QM, service, params) as own:
                 return self.call(service, params, own)
         got = xplatform.parse_answer(answer(SERVICE_URL + service, xplatform.request_xml(params, None).encode("utf-8"), REFUSALS, turn, where=service))
         if not xplatform.ok(got):

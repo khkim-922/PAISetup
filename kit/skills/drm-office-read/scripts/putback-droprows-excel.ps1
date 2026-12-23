@@ -95,9 +95,8 @@ function Get-MarkRefusal($Sheet, $Drop) {
     $stored = Get-CellGrid $range 'Value2'
     $columns = @{}
     foreach ($col in @($Drop.Marks.Values | ForEach-Object { $_.Keys }) | Select-Object -Unique) {
-        $n = 0
-        try { $n = [int]$Sheet.Range("${col}1").Column } catch { }
-        if (-not $n) { return "열 「$col」 이 엑셀에 없다" }
+        $n = Get-ColumnNumber $Sheet $col
+        if ($n -is [string]) { return $n }
         $columns[$col] = $n
     }
     $isNumber = [Array]::CreateInstance([bool], [int[]]@($stored.GetLength(0), $stored.GetLength(1)), [int[]]@(1, 1))
@@ -181,7 +180,7 @@ function Get-RefBreaks($Book) {
         for ($r = 1; $r -le $formulas.GetLength(0); $r++) {
             for ($c = 1; $c -le $formulas.GetLength(1); $c++) {
                 $text = [string]$formulas[$r, $c]
-                if ($text.StartsWith('=') -and $text.Contains($REF_BROKEN)) { $out["$($ws.Name)`t$r`t$c"] = $true }
+                if ($text.StartsWith('=') -and $text.Contains($REF_BROKEN)) { $out[(Get-CellKey $ws.Name $r $c)] = $true }
             }
         }
     }
@@ -202,7 +201,7 @@ function Get-BreakWords($Document, [string]$SheetName, $Before, $After, $Dropped
         $parts = $key -split "`t"
         if ($parts.Count -eq 2) { if (-not $Before.ContainsKey($key)) { "이름 $($parts[1])" }; continue }
         $row = if ($parts[0] -eq $SheetName) { Get-RowBeforeDrop ([int]$parts[1]) $Dropped } else { [int]$parts[1] }
-        if ($Before.ContainsKey("$($parts[0])`t$row`t$($parts[2])")) { continue }
+        if ($Before.ContainsKey((Get-CellKey $parts[0] $row $parts[2]))) { continue }
         "$($parts[0])!$([string]$Document.Worksheets.Item($parts[0]).Cells.Item($row, [int]$parts[2]).Address($false, $false))"
     }
 }

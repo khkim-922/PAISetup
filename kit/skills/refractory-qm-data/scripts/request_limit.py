@@ -1,13 +1,13 @@
 """운영 서버로 보내는 읽기의 끝 — 읽기 한 판(``Turn``)이 보내기 전에 끝을 묻고, 보낸 요청을 세고, 끝나면 창 기록을 실제 수로 고친다. 품질관리와
-MES(형제 스킬 refractory-mes-data)가 같은 끝을 쓴다. 망에 닿지 않는다.
+MES(형제 스킬 refractory-mes-data)가 같은 몸을 쓰고, 끝의 값은 서버마다 한 벌(``QM`` · ``MES``)이다. 망에 닿지 않는다.
 
 부르는 꼴::
 
-    turn = Turn(path, "품질관리 원장 소성", "firing", 3, [("20261201", "20261203")])   # 끝을 넘으면 Held — 아무것도 안 보냈다
+    turn = Turn(path, QM, "품질관리 원장 소성", "firing", 3, [("20261201", "20261203")])   # 끝을 넘으면 Held — 아무것도 안 보냈다
     with turn:                                       # 나가면 창 기록을 실제로 보낸 요청 · 받은 날로 고친다
         source.fetch(spec, first, last, turn)        # 망에 닿는 조각이 요청마다 보내기 직전에 turn.count() 를 부른다
         turn.each(plan, one)                         # 여러 묶음이면 — 요청이 나간 묶음의 날만 창 기록에 남는다
-    with direct(path, "운영 MES", service, params) as turn: …   # 원장 없는 읽기 하나 — 날은 조건에서 읽는다(asked)
+    with direct(path, MES, service, params) as turn: …   # 원장 없는 읽기 하나 — 날은 조건에서 읽는다(asked)
 
 사람이 화면에서 하듯 조건을 바꿔 가며 하나씩 묻는 조회는 그대로 지나고, 사람이 화면에서 못 하는 연속 조회만 막는다 — 운영 서버는 공장 사람들이
 함께 쓴다. 넘는 길은 없다. 한 원장을 잇달아 나눠 받는 길은 창의 날 끝이, 서버에 몰아 보내는 길은 창의 요청 끝이 막는다. 쓰기는 안 센다.
@@ -22,16 +22,28 @@ import pathlib
 import re
 import time
 from datetime import date, timedelta
+from typing import NamedTuple
 
-from day_ledger import DAY_FORMAT, MAX_DAYS, day_range   # day_ledger 가 형제 스킬 ep-login 의 자리를 sys.path 에 넣는다
+from day_ledger import DAY_FORMAT, day_range   # day_ledger 가 형제 스킬 ep-login 의 자리를 sys.path 에 넣는다
 import ep_session
 import ledger_core
 from ep_command import EXIT_TOOL, Stop
 
-MAX_READS = 31            # 한 판이 서버로 보내는 요청 수의 끝 — 날 수의 끝은 day_ledger.MAX_DAYS
-WINDOW = 900              # 창 — 지난 15 분
+
+class Limit(NamedTuple):
+    """운영 서버 하나의 끝 — 서버마다 다른 값만 든다."""
+    server: str               # 사람에게 댈 서버 이름
+    days: int                 # 한 판이 받는 날 수의 끝
+    window: int               # 창 — 거슬러 세는 초
+    window_days: int          # 창 안에 한 원장(원장 없는 읽기면 한 서비스)에서 받는 서로 다른 날의 끝
+
+
+QM = Limit("품질관리", days=92, window=900, window_days=92)     # 석 달치 — 한 판으로 받든 달마다 나눠 받든 같다
+MES = Limit("운영 MES", days=31, window=600, window_days=62)   # 한 판은 한 달, 창은 이번 달과 지난달을 견주는 두 달치
+MAX_READS = 31            # 한 판이 서버로 보내는 요청 수의 끝
 WINDOW_READS = 40         # 창 안에 한 서버로 보내는 요청 수의 끝(원장을 가리지 않는다) — 한 판(MAX_READS)에 기준 · 현황 조회 몇 개가 더 든다
-WINDOW_DAYS = 62          # 창 안에 한 원장(원장 없는 읽기면 한 서비스)에서 받는 서로 다른 날의 끝 — 이번 달과 지난달을 견주는 두 달치다
+OVERLAP_DAYS = 31         # 안 끝난 조회와 이번 날 수를 더한 끝 — 한 판의 끝과 따로다. 한 판의 끝을 따르면 석 달을 받는 서버에서 끊긴 한 달 조회에 같은 조회가 얹힌다
+OVERLAP_WINDOW = 900      # 안 끝난 조회를 세는 초 — 창과 따로다. 셸 시한(10 분)보다 길어야 시한에 죽은 명령을 곧바로 다시 부르는 길이 막힌다
 WHOLE = (date.max - date.min).days + 1   # 전체 기간으로 묻는 요청의 날 수(asked)
 
 SENT = "_sends"
@@ -40,17 +52,17 @@ SENT_BEFORE = "_requests"   # 칸이 다른 앞 꼴의 창 기록 — 남겨 두
 GUIDE = ("이 손은 운영 서버에 한 판의 끝을 넘겨 보내지 않고, 나눠 잇달아 받지도 않는다. 다음: 사용자에게 그것을 말하고 무엇을 보려는지 묻는다 — 끝 "
          "안의 기간으로 되면 --from · --to 를 좁혀 다시 부르고, 그보다 긴 기간이 꼭 필요하면 그 화면에서 직접 내려받거나 전산실에 자료를 요청하라고 안내한다")
 BEYOND = "받지 않았다 — {what}: 요청 {reads} 번 · {days}로 한 판의 끝(요청 {most_reads} 번 · {most_days} 날)을 넘는다. " + GUIDE
-WHOLE_WORDS = "전체 기간(시작일 · 종료일이 비었거나 「처음부터」 · 「끝까지」인 값이다 — 두 칸에 한 달 안의 날을 넣는다)"
+WHOLE_WORDS = "전체 기간(시작일 · 종료일이 비었거나 「처음부터」 · 「끝까지」인 값이다 — 두 칸에 한 판의 끝 안의 날을 넣는다)"
 REACHED = "{what} — 요청 {sent} 번을 보내 한 판의 끝(요청 {most} 번)에 이르러 멈췄다{resume}. " + GUIDE
-WINDOW_FULL = ("받지 않았다 — 지난 15 분에 이 서버로 요청 {spent} 번 · 이 원장에서 {spent_days} 날을 받아, 이번 {reads} 번 · {days} 날을 더하면 "
-               "15 분의 끝(서버에 요청 {most} 번 · 원장마다 {most_days} 날)을 넘는다. 다음: 사용자에게 그것을 말한다 — 약 {wait} 분 뒤에야 보낼 수 있다. "
+WINDOW_FULL = ("받지 않았다 — 지난 {window} 분에 이 서버로 요청 {spent} 번 · 이 원장에서 {spent_days} 날을 받아, 이번 {reads} 번 · {days} 날을 더하면 "
+               "{window} 분의 끝(서버에 요청 {most} 번 · 원장마다 {most_days} 날)을 넘는다. 다음: 사용자에게 그것을 말한다 — 약 {wait} 분 뒤에야 보낼 수 있다. "
                "기다렸다가 스스로 이어 받지 않는다(사용자가 그때 다시 시키면 받는다)")
 STILL = ("받지 않았다 — {what}: 앞서 보낸 이 원장의 조회 {running} 날이 답을 못 받고 끊겼거나 아직 돌고 있다. 끊겨도 서버는 그 조회를 끝까지 셈해, 이번 {days} 날을 "
          "얹으면 짐이 겹친다. 다음: 사용자에게 그것을 말한다 — 도는 받기가 있으면 그 답을 기다리고, 없으면 약 {wait} 분 뒤에 보낼 수 있다. 기다렸다가 스스로 이어 받지 않는다")
 
 
 class Held(Stop):
-    """읽기가 끝에 걸려 서버에 안 보냈다 — 메시지가 그 까닭과 다음 걸음이다. ``beyond`` 면 15 분의 끝이 아니라 한 판의 끝이라 기다려도 안 간다."""
+    """읽기가 끝에 걸려 서버에 안 보냈다 — 메시지가 그 까닭과 다음 걸음이다. ``beyond`` 면 창의 끝이 아니라 한 판의 끝이라 기다려도 안 간다."""
 
     def __init__(self, why: str, *, beyond: bool = False):
         super().__init__(EXIT_TOOL, "tool", why, stepped=True)
@@ -68,11 +80,12 @@ class Turn:
     """읽기 한 판 — 지을 때 끝을 묻고(넘으면 ``Held``) 보낼 요청 ``reads`` 번 · 받을 날을 창 기록에 먼저 남긴다. ``with`` 를 나가면 그 줄을 실제로
     보낸 수로 고친다 — 도중에 멈춘 판이 안 보낸 몫으로 창을 막지 않게, 미리 못 센 요청(열쇠마다 · 다시 보낸 것)까지 들게. 시한을 넘기거나
     사람이 끊어 답을 못 받고 나가면 그 묶음의 날만 안 끝난 줄로 따로 남는다 — 서버는 그 조회를 끝까지 셈한다.
-    ``what`` 은 사람에게 댈 이름, ``key`` 는 날을 함께 셀 원장(서비스)이다. ``spans`` 는 받을 기간들이고, 기간을 모르는 읽기만 ``days`` 로 날 수를
+    ``limit`` 은 그 서버의 끝, ``what`` 은 사람에게 댈 이름, ``key`` 는 날을 함께 셀 원장(서비스)이다. ``spans`` 는 받을 기간들이고, 기간을 모르는 읽기만 ``days`` 로 날 수를
     준다. ``resume`` 은 보내다가 한 판의 끝에 이른 말에 덧붙이는 글이다."""
 
-    def __init__(self, path: pathlib.Path, what: str, key: str, reads: int, spans: list[tuple[str, str]], days: int | None = None, resume: str = ""):
-        self.path, self.what, self.resume = path, what, resume
+    def __init__(self, path: pathlib.Path, limit: Limit, what: str, key: str, reads: int, spans: list[tuple[str, str]], days: int | None = None,
+                 resume: str = ""):
+        self.path, self.limit, self.what, self.resume = path, limit, what, resume
         self.spans, self.days = spans, covered(spans) if days is None else days
         self.sent, self.key = 0, key
         self.last = None           # 여러 묶음이면(each) 마지막에 보낸 묶음 — None 이면 판 전체가 한 묶음이다
@@ -114,42 +127,44 @@ class Turn:
 
     def _claim(self, key: str, reads: int) -> int | None:
         """끝을 묻고 창 기록에 남긴 줄 번호 — 보낼 것이 없으면 None. 둘이 함께 물어도 한쪽만 끝을 지나게 판정과 기록이 한 거래다."""
-        if reads > MAX_READS or self.days > MAX_DAYS:
+        if reads > MAX_READS or self.days > self.limit.days:
             words = f"{self.days} 날" if self.days < WHOLE else WHOLE_WORDS
-            raise Held(BEYOND.format(what=self.what, reads=reads, days=words, most_reads=MAX_READS, most_days=MAX_DAYS), beyond=True)
+            raise Held(BEYOND.format(what=self.what, reads=reads, days=words, most_reads=MAX_READS, most_days=self.limit.days), beyond=True)
         if reads <= 0:
             return None
         with _Sends(self.path) as file, file.db:   # 예외면 되돌린다
             file.db.execute("BEGIN IMMEDIATE")
             now = time.time()
-            recent = file.db.execute(f"SELECT at, reads, CASE WHEN key = ? THEN days ELSE 0 END, CASE WHEN key = ? THEN spans END "
-                                     f"FROM {SENT} WHERE at > ? ORDER BY at", (key, key, now - WINDOW)).fetchall()
-            if why := self._full(recent, reads, now):
+            rows = file.db.execute(f"SELECT at, reads, CASE WHEN key = ? THEN days ELSE 0 END, CASE WHEN key = ? THEN spans END "
+                                   f"FROM {SENT} WHERE at > ? ORDER BY at", (key, key, now - max(self.limit.window, OVERLAP_WINDOW))).fetchall()
+            if why := self._full(rows, reads, now):
                 raise Held(why)
             return file.db.execute(f"INSERT INTO {SENT} VALUES (?, ?, ?, ?, NULL)", (now, key, reads, self.days)).lastrowid
 
-    def _full(self, recent: list, reads: int, now: float) -> str:
-        """창 기록(``recent``)에 이번 판을 얹으면 안 되는 까닭 — 얹어도 되면 빈 글. 이 원장의 안 끝난 판과 이번 날 수가 한 판의 끝을 넘거나, 창의
+    def _full(self, rows: list, reads: int, now: float) -> str:
+        """창 기록(``rows``)에 이번 판을 얹으면 안 되는 까닭 — 얹어도 되면 빈 글. 이 원장의 안 끝난 판과 이번 날 수가 ``OVERLAP_DAYS`` 를 넘거나, 창의
         요청 끝 · 날 끝을 넘으면 안 된다."""
-        still = [r for r in recent if r[2] and r[3] is None]
+        still = [r for r in rows if r[2] and r[3] is None and r[0] > now - OVERLAP_WINDOW]
         running = sum(r[2] for r in still)
-        if still and running + self.days > MAX_DAYS:
-            return STILL.format(what=self.what, running=running, days=self.days, wait=_minutes(still[-1][0], now))
+        if still and running + self.days > OVERLAP_DAYS:
+            return STILL.format(what=self.what, running=running, days=self.days, wait=_minutes(still[-1][0] + OVERLAP_WINDOW - now))
+        recent = [r for r in rows if r[0] > now - self.limit.window]
 
         def fits(rows: list) -> bool:
-            return sum(r[1] for r in rows) + reads <= WINDOW_READS and _window_days(rows, self.spans, self.days) <= WINDOW_DAYS
+            return sum(r[1] for r in rows) + reads <= WINDOW_READS and _window_days(rows, self.spans, self.days) <= self.limit.window_days
         if fits(recent):
             return ""
         before = _window_days(recent)
         clear = next((at for i, (at, *_) in enumerate(recent) if fits(recent[i + 1:])), now)   # 이 줄까지 창 밖으로 나가면 간다
-        return WINDOW_FULL.format(spent=sum(r[1] for r in recent), spent_days=before, reads=reads, most=WINDOW_READS, most_days=WINDOW_DAYS,
-                                  days=_window_days(recent, self.spans, self.days) - before, wait=_minutes(clear, now))
+        return WINDOW_FULL.format(window=self.limit.window // 60, spent=sum(r[1] for r in recent), spent_days=before, reads=reads, most=WINDOW_READS,
+                                  most_days=self.limit.window_days, days=_window_days(recent, self.spans, self.days) - before,
+                                  wait=_minutes(clear + self.limit.window - now))
 
 
-def direct(path: pathlib.Path, server: str, service: str, params: dict) -> Turn:
+def direct(path: pathlib.Path, limit: Limit, service: str, params: dict) -> Turn:
     """원장 없는 읽기 하나의 판 — 받을 날은 요청 조건에서 읽고(``asked``) 날은 서비스마다 함께 센다."""
     days, spans = asked(params)
-    return Turn(path, f"{server} 요청 {service}", service, 1, spans, days)
+    return Turn(path, limit, f"{limit.server} 요청 {service}", service, 1, spans, days)
 
 
 def covered(spans: list[tuple[str, str]]) -> int:
@@ -168,9 +183,9 @@ def _unanswered(exc: BaseException) -> bool:
     return not isinstance(exc, Exception) or ep_session.slow(exc) or ep_session.slow(exc.__cause__)
 
 
-def _minutes(at: float, now: float) -> int:
-    """``at`` 에 남긴 줄이 창 밖으로 나갈 때까지의 분."""
-    return max(1, math.ceil((at + WINDOW - now) / 60))
+def _minutes(seconds: float) -> int:
+    """기다릴 초 → 사람에게 댈 분(올림 · 적어도 1)."""
+    return max(1, math.ceil(seconds / 60))
 
 
 # ── 요청 조건이 덮는 날 ─────────────────────────────────────────────────

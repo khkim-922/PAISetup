@@ -1,7 +1,7 @@
 ﻿<#
     drm-office-read 입히는 손의 장 짜임(slides · 파워포인트) — 있는 장을 본떠 새 장을 세우고(clone), 장을 옮기고(move), 장을 지운다(drop).
     함수와 값만 든다.
-    앞에 실릴 조각: office-values.ps1 · putback-ops.ps1 · putback-base.ps1 · putback-ppt.ps1.
+    앞에 실릴 조각: office-values.ps1 · putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · putback-ppt.ps1.
 
     ops — {"slides": {"clone": [{"like": 본뜰 장, "text": "그 장의 글 조각", "after": 그 장 뒤에 세운다, "replace": [{"old", "new"}…]}…],
                       "move": [{"slide": 옮길 장, "text": "…", "after": 그 장 뒤로}…], "drop": [{"slide": 지울 장, "text": "…"}…]}}
@@ -23,6 +23,7 @@
 #>
 
 $SLIDES_LISTS = 'clone', 'move', 'drop'   # slides 의 목록 — 걸음의 차례다
+$SLIDES_UNDO_WORDS = @{ Restored = '본뜬 장 · 옮긴 장을 되돌렸다'; Stuck = '다 되돌리지 못했다. 창의 덱에 반쯤 고친 장이 든 채다' }
 
 # ── ops — 읽기 · 문서 없이 가리기 ──────────────────────────────────────────────────────────
 
@@ -55,8 +56,8 @@ function Get-SlidesRefusal($Ops, [string]$Kind) {
             foreach ($field in $fields[$list]) {
                 if (-not (Test-OpsNumber $item[$field[0]] $field[1])) { return "slides 의 $list 항목의 $($field[0].ToLowerInvariant()) 는 $($field[1]) 부터의 장 번호다" }
             }
-            if ($item.Text -isnot [string] -or -not $item.Text.Trim()) { return "slides 의 $list 항목마다 text(그 장에만 나오는 글 조각)를 준다 — 번호가 밀렸으면 다른 장을 건드리기 전에 멈추는 표지다" }
-            if ($item.Text -match $PIECE_LINE_BREAK) { return "slides 의 text 「$($item.Text)」 에 줄바꿈이 들었다 — 한 문단 안의 조각을 준다" }
+            $why = Get-GuardShapeRefusal 'slides' "$list 항목" $item.Text
+            if ($why) { return $why }
         }
     }
     foreach ($item in $spec.Clone) {
@@ -206,9 +207,9 @@ function Get-SlidesGuardRefusal($Deck, $Spec) {
             if ($n -gt $count) { return ($PICK_OUTSIDE -f '장', $n, $count) }
             if ([int]$item.After -gt $count) { return ($PICK_OUTSIDE -f '장', $item.After, $count) }
             $on = @(Find-GuardSlides $Deck.Texts $item.Text)
-            if ($on.Count -eq 1 -and $on[0] -eq $n) { continue }
-            $bad += if (-not $on.Count -and $list -eq 'drop') { "지울 장 $n 의 「$($item.Text)」 가 어느 장에도 없다(앞 부름이 지웠으면 그 장은 이미 없다 — 다른 장은 안 지운다)" }
+            $miss = if (-not $on.Count -and $list -eq 'drop') { "지울 장 $n 의 「$($item.Text)」 가 어느 장에도 없다(앞 부름이 지웠으면 그 장은 이미 없다 — 다른 장은 안 지운다)" }
                     else { Get-GuardMiss $on $n $item.Text }
+            if ($miss) { $bad += $miss }
         }
     }
     if (-not $bad.Count) { return $null }
@@ -244,10 +245,7 @@ function Invoke-Slides($Application, $Document, $Ops, $Run) {
     $spec = $Ops.Slides
     $deck = Read-DeckSpots $Document
     $done = Test-SlidesDone $deck $spec
-    if ($done) {
-        $Run.Already.AddRange(@($done))
-        return (Format-AlreadyWhy (@($done | ForEach-Object { $_.where }) -join ' · ') @() '')
-    }
+    if ($done) { return (Add-HandAnswer $Run 'slides' (New-AlreadyAnswer $done (@($done | ForEach-Object { $_.where }) -join ' · '))) }
     $why = Get-SlidesGuardRefusal $deck $spec
     if ($why) { return $why }
     $count = $deck.Texts.Count
@@ -313,15 +311,16 @@ function Undo-SlidesSteps($Document, $Did, $Ids) {
 }
 
 function Invoke-SlidesPlan($Document, $Spec, $Plan, $Ids, $Deck, $Pieces, $Run) {
-    <# 계획(``Plan`` — Get-SlidesPlan)을 장 ID 로 입힌다 — 본뜨기 · 옮기기 뒤 차례 · 표지를 재고(어긋나거나 멈추면 거꾸로 되돌려 restored 로
-       던진다), 지울 장은 표지를 다시 본 뒤 맨 끝에 지운다(되돌릴 길이 없어 지우다 멈추면 touched 로 던진다). 걸음마다 ``Run.Applied`` 에 더하고
+    <# 계획(``Plan`` — Get-SlidesPlan)을 장 ID 로 입힌다 — 본뜨기 · 옮기기 뒤 차례 · 표지를 재고(어긋나거나 멈추면 거꾸로 되돌려 던진다 —
+       Invoke-WithUndo), 지울 장은 표지를 다시 본 뒤 맨 끝에 지운다(되돌릴 길이 없어 지우다 멈추면 touched 로 던진다). 걸음마다 ``Run.Applied`` 에 더하고
        ``Run.State`` 를 세운다. 저장은 안 한다 #>
     $real = @{}
     for ($i = 0; $i -lt $Ids.Count; $i++) { $real["s$($i + 1)"] = $Ids[$i] }
     $did = New-Object System.Collections.ArrayList
     $built = @($Plan.Steps | Where-Object { $_.Do -ne 'drop' })
+    $clean = Test-Clean $Document
     $Run.State.window = $WINDOW_TOUCHED
-    try {
+    Invoke-WithUndo $Document $clean $Run.State {
         foreach ($step in $built) {
             $Run.State.reached = "$(Get-StepWhere $Spec $Plan $step) 하는 중"
             if ($step.Do -eq 'clone') {
@@ -334,11 +333,7 @@ function Invoke-SlidesPlan($Document, $Spec, $Plan, $Ids, $Deck, $Pieces, $Run) 
             }
         }
         Assert-SlidesState $Document $Spec $Plan.PreDrop $real
-    } catch {
-        $cause = $_.Exception.Message
-        if (Undo-SlidesSteps $Document $did $Ids) { $Run.State.window = $WINDOW_RESTORED; throw "$cause — 본뜬 장 · 옮긴 장을 되돌렸다" }
-        throw "$cause — 다 되돌리지 못했다. 창의 덱에 반쯤 고친 장이 든 채다"
-    }
+    } { Undo-SlidesSteps $Document $did $Ids } $SLIDES_UNDO_WORDS $MSO_TRUE
     foreach ($step in $built) { [void]$Run.Applied.Add(@{ op = 'slides'; do = $step.Do; where = (Get-StepWhere $Spec $Plan $step) }) }
     foreach ($step in @($Plan.Steps | Where-Object { $_.Do -eq 'drop' })) {
         $item = $Spec.Drop[$step.Item]

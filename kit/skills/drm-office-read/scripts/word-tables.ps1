@@ -1,6 +1,6 @@
 ﻿<#
     drm-office-read 워드 표 자리 — 읽은 글의 「## 표 목록」 번호와 표 격자의 자리(행 · 열)를 열린 워드 문서의 표 · 칸으로 푼다. 입히는 손의
-    워드 표 행 더하기(rows) · 칸 쓰기(cell)가 함께 싣는다. 홀로 실린다 — 함수와 값만 들고, 앞 조각에서 읽는 이름이 없다.
+    워드 표 행 더하기(rows) · 칸 쓰기(cell)가 함께 싣는다. 함수와 값만 든다. 앞에 실릴 조각: putback-base.ps1.
 
     약속 — 표 번호 N 은 통째 읽기의 표 목록 번호이고 Document.Tables(N) 이다(본문의 겉 표를 문서 차례로 — 글상자 · 머리글 · 다른 표 안의 표는
     안 센다). 쪽을 골라 읽은(-Pages) 번호는 고른 쪽 안의 차례라 이 번호와 다르다 — 이 조각은 그것을 못 가려, 자리 글(Format-WordTableWhere)이
@@ -182,10 +182,8 @@ function Get-WordCellText($Cell) {
 }
 
 function ConvertTo-WordCellText($Value) {
-    <# 칸에 쓸 값 → 글. 수는 문화에 안 매인 꼴(1500 · 1.5), 글은 줄바꿈을 문단 끝(CR)으로, null 은 빈 글 #>
-    if ($null -eq $Value) { return '' }
-    if ($Value -is [string]) { return ($Value -replace "`r?`n", "`r") }
-    return ([System.Convert]::ToString($Value, [System.Globalization.CultureInfo]::InvariantCulture))
+    <# 칸에 쓸 값 → 칸에 든 뒤의 글 #>
+    return (ConvertTo-WrittenText (ConvertTo-OpsText $Value))
 }
 
 function Set-WordCellText($Cell, [string]$Text) {

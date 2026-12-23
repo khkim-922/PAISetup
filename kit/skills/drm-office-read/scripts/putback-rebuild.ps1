@@ -54,7 +54,7 @@ function Invoke-Rebuild($Application, $Document, $Ops, $Run) {
     if ($App -eq 'Excel') {
         $why = Get-StructureRefusal $Document
         if ($why) { return $why }
-        if (-not $Ops.DropPivots) { $why = Get-PivotRefusal $Document; if ($why) { return $why } }
+        if (-not $Ops.DropPivots) { $why = Get-PivotLossRefusal $Document; if ($why) { return $why } }
         if (-not $Ops.DropDesign) {
             $lost = @(Get-DesignLoss $Document $null $true)
             if ($lost.Count) { return ($REBUILD_DESIGN_LOSS -f ($lost -join ' · ')) }
@@ -63,11 +63,10 @@ function Invoke-Rebuild($Application, $Document, $Ops, $Run) {
     } else {
         $where = & $REBUILD_HAND[$App] $Application $Document $Ops.Rebuild $Run.State
     }
-    [void]$Run.Applied.Add(@{ op = 'rebuild'; where = $where; file = $Ops.Rebuild })
-    return ''
+    return (Add-HandAnswer $Run 'rebuild' @{ Where = $where } @{ file = $Ops.Rebuild })
 }
 
-function Get-PivotRefusal($Document) {
+function Get-PivotLossRefusal($Document) {
     <# 엑셀을 통째로 갈아 끼우면 사라질 피벗이 있나 — 있으면 까닭(글자), 없으면 $null. 사람이 필터를 바꿔 가며 보던 것이라 말없이 잃으면
        안 된다. 문서를 안 건드린다 #>
     $pivots = @(Get-AllPivots $Document)
@@ -152,6 +151,7 @@ function Set-WorkbookFrom($Application, $Document, [string]$File, $Progress) {
        하나도 없을 때만 옛 시트를 걷는다. 들이다 멈추면 옛 판으로 되돌린다 #>
     $old = @($Document.Sheets | ForEach-Object { $_.Name })   # 되돌릴 때의 옛 시트 이름 · 통합 문서 이름
     $names = @(Get-BookNames $Document)
+    $clean = Test-Clean $Document
     try {
         $Progress.window = $WINDOW_TOUCHED
         $Progress.reached = '옛 시트 이름을 비켜 세우는 중'
@@ -163,7 +163,7 @@ function Set-WorkbookFrom($Application, $Document, [string]$File, $Progress) {
         if ($left) { throw "새 시트가 그 파일을 바깥으로 가리킨다($left)" }
         if (-not (Remove-OrphanLink $Document ([IO.Path]::GetFullPath($File)))) { throw '그 파일로 가는 연결 표를 못 걷었다' }
     } catch {
-        if ($Progress.window -eq $WINDOW_TOUCHED -and (Undo-WorkbookFrom $Document $old $names)) { $Progress.window = $WINDOW_RESTORED }
+        if ($Progress.window -eq $WINDOW_TOUCHED) { [void](Invoke-Undo $Document $clean $Progress { Undo-WorkbookFrom $Document $old $names } $true) }
         throw
     }
     $Progress.reached = "새 시트 $count 개를 들이고 옛 시트를 걷는 중"
@@ -174,10 +174,19 @@ function Set-WorkbookFrom($Application, $Document, [string]$File, $Progress) {
     return "시트 $count 개($($shown -join ' · ')) — 옛 시트 $($old.Count) 개를 걷었다"
 }
 
+function Undo-DeckFrom($Document, [int]$Old) {
+    <# 끝에 들인 장(옛 장 수 ``Old`` 를 넘는 것)을 걷는다 — 장 수가 옛 수면 $true #>
+    try {
+        while ($Document.Slides.Count -gt $Old) { $Document.Slides.Item($Document.Slides.Count).Delete() }
+        return [int]$Document.Slides.Count -eq $Old
+    } catch { return $false }
+}
+
 function Set-DeckFrom($Application, $Document, [string]$File, $Progress) {
     <# 열린 덱의 장을 그 파일의 장으로 갈아 끼운다 — 그 파일의 장(메모까지)을 끝에 들인 뒤 옛 장과 구역을 걷는다. 들인 장은 이 덱의
        마스터 · 장 크기를 입는다 #>
     $old = [int]$Document.Slides.Count
+    $clean = Test-Clean $Document
     try {
         $Progress.window = $WINDOW_TOUCHED
         $Progress.reached = '새 장을 들이는 중'
@@ -185,10 +194,7 @@ function Set-DeckFrom($Application, $Document, [string]$File, $Progress) {
         if ($added -lt 1) { throw '그 파일에 장이 없다' }
         $Progress.reached = "새 장 $added 장을 들였다"
     } catch {
-        try {
-            while ($Document.Slides.Count -gt $old) { $Document.Slides.Item($Document.Slides.Count).Delete() }
-            $Progress.window = $WINDOW_RESTORED
-        } catch { }
+        if ($Progress.window -eq $WINDOW_TOUCHED) { [void](Invoke-Undo $Document $clean $Progress { Undo-DeckFrom $Document $old } $MSO_TRUE) }
         throw
     }
     $Progress.reached = "새 장 $added 장을 들이고 옛 장을 걷는 중"

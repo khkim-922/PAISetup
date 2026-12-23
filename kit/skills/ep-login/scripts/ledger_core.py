@@ -12,7 +12,7 @@
     cols, rows = query(path, "SELECT … FROM pl_center WHERE _month >= '202601'")
     asked_period("SELECT … WHERE _month >= '202601'", MONTH)    # ('202601', None) — SQL 이 기간 열을 견줘 막은 (처음, 끝)
     coverage(path, sql, MONTH, until="202612")         # {"pl_center": (["202603"], ["202601", "202602"])} — 짚은 원장마다 (안 받은 칸, 받아 둔 칸)
-    too_long("12 칸", 420.0, False, long)              # 「받지 않았다 — … 사용자에게 묻고 …」 · 보낼 일이면 None — --long 이면 보낸다(big_fetch)
+    too_long("12 칸", 420.0, "", long)                 # 「받지 않았다 — … 사용자에게 … 묻는다 …」 · 보낼 일이면 None — --long 이면 보내되 MOST_SECONDS 를 넘으면 안 보낸다
     big_fetch("읽기 40 번 · 60 날", long)               # 큰 받기의 문 — --long 이 없으면 물을 말, 있으면 None(보낸다)
 
 원장 하나는 표 하나이고 첫 열이 기간 칸 열(``Period.column``)이다. 칸마다 받은 기록은 ``Period.record`` 표의 (ledger, ``Period.key``) 줄이 든다.
@@ -204,15 +204,16 @@ def coverage(path: pathlib.Path, sql: str, period: Period, skip: frozenset = fro
 
 
 # ── 받기 앞 멈춤 ─────────────────────────────────────────────────────────
-# 분석계(BI-Matrix — 운영이 아닌 읽기 사본)의 큰 받기는 보내기 전에 멈추고, 사람이 받자고 하면(그 범위를 물음에 댔으면) 같은 명령에 --long 을
-# 붙여 배경으로 띄운다. 서버를 지키는 것은 요청 간격 · 서버의 줄 · 시한 멈춤(ep_session)이라 사람이 자리에 없어도 --long 받기는 돈다. 운영 서버
-# (MES · 품질관리)의 받기는 넘는 길이 없는 끝(day_ledger.Ledger.claim)이 막아 이 문을 안 지난다
+# 분석계(BI-Matrix — 운영이 아닌 읽기 사본이지만 여럿이 함께 쓴다)의 받기는 기간이 아니라 걸리는 시간의 어림으로 가른다 — 원장마다 한 달의
+# 무게가 수십 배 달라, 기간으로 막으면 가벼운 원장까지 막힌다. 묻는 때는 받기 앞 한 번뿐이라, 사람이 답하고 자리를 비워도 --long 받기는 끝까지
+# 돈다. 운영 서버(MES · 품질관리)의 받기는 제 끝(request_limit.Turn)이 막아 이 문을 안 지난다
 LONG_SECONDS = 60          # 받기 어림이 이만큼을 넘으면 받기 전에 어림과 다음 걸음을 답한다 — 셸 기본 시한(2 분)에 잘리기 전에
 ASK_SECONDS = 300          # 받기 어림이 이만큼을 넘으면 받기 전에 사용자에게 묻는다
+MOST_SECONDS = 1200        # 받기 어림이 이만큼을 넘으면 한 번에 안 보낸다 — --long 으로도 넘지 못한다
 BACKGROUND = ("같은 명령에 --long 을 붙여 배경으로 띄우고(셸 시한을 그만큼 길게 줘도 된다) 끝 알림을 기다린다 — 도중에 멎어도 받은 칸은 원장에"
               " 남아 같은 명령이 남은 칸부터 잇는다")
-ASK_PURPOSE = ("사용자가 이 범위를 물음에 이미 댔으면(「5 년치 받아 줘」) 묻지 않고 바로 다시 띄운다. 아니면 받기 전에 사용자에게 그것을 말하고,"
-               " 무엇을 보려는지와 그 목적에 드는 기간을 묻는다")
+ASK_PURPOSE = ("받기 전에 사용자에게 걸리는 시간을 말하고 받을지 한 번 묻는다 — 기간을 물음에 댔어도(「5 년치 받아 줘」) 이 시간은 모르고 한 말이다."
+               " 이 시간을 듣고 받자고 했으면 다시 묻지 않는다. 기간을 안 댔으면 무엇을 보려는지와 그 목적에 드는 기간도 묻는다")
 NARROW = "기간을 줄이자고 하면 --from · --to 를 좁혀 다시 부른다"
 ABOUT = "약 {value} {unit}"
 UNIT_SECONDS = {"초": 1, "분": 60}
@@ -223,6 +224,20 @@ def spoken_seconds(seconds: float) -> str:
     """걸리는 시간을 사람의 말로 — 「약 21 초」 · ``MINUTES_FROM`` 초부터는 「약 3 분」."""
     unit = "초" if seconds < MINUTES_FROM else "분"
     return ABOUT.format(value=f"{seconds / UNIT_SECONDS[unit]:.0f}", unit=unit)
+
+
+BEYOND = ("받지 않았다 — {why}. 여럿이 함께 쓰는 서버라 한 번에 {most}을 넘는 받기는 --long 으로도 안 보낸다. 다음: {lighter}없으면 사용자에게 걸리는 시간을 말하고 기간을 얼마로 줄일지 묻는다. 기간을 쪼개 스스로 잇달아 받지"
+          " 않는다 — 앞 받기가 끝난 뒤 나머지를 받을지는 사용자가 정한다")
+UNPACED = ("받지 않았다 — 이 원장은 받는 시간을 잰 판이 없는데 받을 양이 {amount}에 이른다. 어림이 없는 큰 받기는 --long 으로도 안 보낸다. 다음:"
+           " 자료가 있는 요즘 몇 달(`{first}`)만 먼저 배경으로 받는다 — 걸린 시간이 원장에 적혀, 그 뒤 전체 기간을 부르면 그 어림으로 가른다")
+LIGHTER = "같은 물음을 드는 더 가벼운 원장이 있나부터 본다. "
+COVERS_NOTE = ("SQL 이 기간의 처음이나 끝을 안 막아 이 답은 covers 의 기간만 센 것이다 — 사용자가 물은 기간이 그보다 넓으면 빠진 기간을 받거나,"
+               " 그 기간이 빠진 답이라고 말한다")
+
+
+def partial(total: int, shown: int, rest: str) -> str:
+    """고른 줄을 일부만 실은 답의 말 — ``rest`` 는 나머지를 보는 길이다."""
+    return f"{total} 줄 가운데 {shown} 줄째까지만 실었다 — 실린 줄만으로 그래프 · 합계를 내지 않는다. {rest}"
 
 
 def held_back(why: str, ask: bool = True, narrow: bool = True) -> str:
@@ -238,13 +253,17 @@ def big_fetch(why: str, long: bool, narrow: bool = True) -> str | None:
     return None if long else held_back(why, narrow=narrow)
 
 
-
-def too_long(amount: str, seconds: float | None, unpaced_over: bool, long: bool = False) -> str | None:
-    """받기 어림(``seconds`` — 잰 판이 없으면 None)으로 가른 받기 앞 멈춤의 「다음」 — ``ASK_SECONDS`` 를 넘으면 큰 받기의 문(``big_fetch``)을
-    지나고, ``LONG_SECONDS`` 를 넘으면 셸 시한을 알린다(``long`` 이면 안 알린다). 잰 판이 없으면 부르는 쪽이 센 양이 한도를 넘었을 때
-    (``unpaced_over``)만 문을 지난다. 보낼 일이면 None. ``amount`` 는 받을 양의 말(「12 칸」)이다."""
+def too_long(amount: str, seconds: float | None, pace_first: str, long: bool = False, *, whole: bool = False,
+             lighter: str = LIGHTER) -> str | None:
+    """받기 어림(``seconds`` — 잰 판이 없으면 None)으로 가른 받기 앞 멈춤의 「다음」 — ``MOST_SECONDS`` 를 넘으면 ``long`` 이어도 안 보내고
+    (더 줄일 수 없는 받기 ``whole`` 은 묻기만 한다 — 막으면 그 원장은 영영 못 받는다 · ``lighter`` 는 가벼운 원장을 대는 말),
+    ``ASK_SECONDS`` 를 넘으면 큰 받기의 문(``big_fetch``)을 지나고, ``LONG_SECONDS`` 를 넘으면 셸 시한을 알린다(``long`` 이면 안 알린다). 잰 판이
+    없는 받기는 부르는 쪽이 센 양이 한도를 넘었을 때만 멈춘다 — 그때 먼저 받아 시간을 잴 명령(``pace_first``)을 주고, 아니면 빈 글을
+    준다. 보낼 일이면 None. ``amount`` 는 받을 양의 말(「12 칸」)이다."""
     if seconds is None:
-        return big_fetch(f"이 원장은 받는 시간을 잰 판이 없는데 받을 양이 {amount}에 이른다", long) if unpaced_over else None
+        return UNPACED.format(amount=amount, first=pace_first) if pace_first else None
+    if seconds > MOST_SECONDS and not whole:
+        return BEYOND.format(lighter=lighter, why=f"받을 {amount}의 어림이 {spoken_seconds(seconds)} 걸린다", most=spoken_seconds(MOST_SECONDS))
     if seconds > ASK_SECONDS:
         return big_fetch(f"받을 {amount}의 어림이 {spoken_seconds(seconds)} 걸린다", long)
     if long:

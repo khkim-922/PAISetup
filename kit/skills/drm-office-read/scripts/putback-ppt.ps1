@@ -110,10 +110,11 @@ function Find-GuardSlides($Texts, [string]$Guard) {
 }
 
 function Get-GuardMiss($On, [int]$Slide, [string]$Text) {
-    <# 표지(``Text`` — 그 장에만 나오는 글 조각)가 장 ``Slide`` 하나에만 안 나올 때의 까닭(글자) — 어느 장에도 없다 · 여러 장에 나온다 · 다른 장에 있다.
+    <# 표지(``Text`` — 그 장에만 나오는 글 조각)가 장 ``Slide`` 하나에만 나오면 빈 글자, 아니면 까닭 — 어느 장에도 없다 · 여러 장에 나온다 · 다른 장에 있다.
        ``On`` 은 표지가 나오는 장들(Find-GuardSlides). 번호가 밀렸거나 읽기가 낡은 판을 다른 장을 고치기 전에 거르는 말이다 #>
     if (-not @($On).Count) { return "장 $Slide 의 「$Text」 가 어느 장에도 없다" }
     if (@($On).Count -gt 1) { return "「$Text」 가 장 $(@($On) -join ' · ') 에 나온다 — 그 장에만 나오는 조각을 준다" }
+    if ($On[0] -eq $Slide) { return '' }
     return "「$Text」 는 장 $Slide 이 아니라 장 $($On[0]) 에 있다"
 }
 
@@ -173,13 +174,6 @@ function Set-PptCellText($Table, [int]$Row, [int]$Col, [string]$Text) {
     $Table.Cell($Row, $Col).Shape.TextFrame.TextRange.Text = ConvertTo-WrittenText $Text
 }
 
-function ConvertTo-PptCellText($Value) {
-    <# ops 의 칸 값(글 · 수 · null)을 칸에 쓸 글로 — 수는 자리와 상관없는 꼴(소수점은 점), null 은 빈 글. 셈 #>
-    if ($null -eq $Value) { return '' }
-    if ($Value -is [string]) { return $Value }
-    return [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0}', $Value)
-}
-
 # ── 표가 장에 드나 — 진짜 밑 · 덮는 도형 ──────────────────────────────────────────────────────
 
 function Get-PptTableBottom($Shape) {
@@ -237,30 +231,18 @@ function Get-PptFitRefusal($Document, $Slide, $Shape, [double]$OldBottom, [doubl
     return $null
 }
 
-function Invoke-PptFitEdit($Document, $Tables, $Progress, [scriptblock]$Write, [scriptblock]$Undo, $Words) {
-    <# 장 안 표를 고치고 장에 드나 잰다 — 표 둘 이상에 걸친 고침도 한 판이다. ``Tables`` 는 고칠 표마다 @{ Pick(Get-PptTablePick) · Before(고치기 전 진짜 밑 —
-       Get-PptTableBottom) · Prefix(까닭 앞에 붙일 말 — 없으면 빈 글) }(잰 뒤 After 가 선다). ``Write`` 가 문서를 고치고(던질 수 있다) ``Undo`` 가 되돌려
-       옛 판과 같으면 참을 낸다. ``Words`` 는 되돌림의 말 넷 — Restored(던져서 되돌렸다) · Stuck(던져서 못 되돌렸다) · StuckFit(안 들어 되돌리다 못 했다) ·
-       Refused(안 들어 되돌렸다). 장에 들면 $null, 안 들면 되돌리고(저장된 판이었으면 Saved 를 되세운다) 그 까닭(글자)을 낸다. 멈추면 되돌려 던진다.
-       창의 상태는 ``Progress`` 에 남긴다. 워드의 Invoke-WordRecord 에 맞서는 자리다 #>
-    $clean = Test-Clean $Document
-    $Progress.window = $WINDOW_TOUCHED
-    $why = $null
-    try {
-        & $Write
+function Invoke-PptFitEdit($Document, $Tables, $Progress, [scriptblock]$Write, [scriptblock]$Undo, $UndoWords, [string]$Advice) {
+    <# 장 안 표를 고치고 장에 드나 잰다(Invoke-MeasuredEdit) — 표 둘 이상에 걸친 고침도 한 판이다. ``Tables`` 는 고칠 표마다 @{ Pick(Get-PptTablePick) ·
+       Before(고치기 전 진짜 밑 — Get-PptTableBottom) · Prefix(까닭 앞에 붙일 말 — 없으면 빈 글) }(잰 뒤 After 가 선다). ``Write`` 가 고치고 ``Undo`` 가
+       되돌린다. 장에 들면 $null, 안 들면 되돌리고 그 까닭과 이르는 길(``Advice``)을 글자로 낸다. 워드의 Invoke-WordRecord 에 맞서는 자리다 #>
+    $done = Invoke-MeasuredEdit $Document (Test-Clean $Document) $Progress {
+        [void](& $Write)
         foreach ($t in $Tables) {
             $t.After = Get-PptTableBottom $t.Pick.Shape
             $why = Get-PptFitRefusal $Document $t.Pick.Slide $t.Pick.Shape $t.Before $t.After
-            if ($why) { $why = $t.Prefix + $why; break }
+            if ($why) { return @{ Why = "$($t.Prefix)$why. $Advice" } }
         }
-    } catch {
-        $cause = $_.Exception.Message
-        if (& $Undo) { $Progress.window = $WINDOW_RESTORED; throw "$cause — $($Words.Restored)" }
-        throw "$cause — $($Words.Stuck)"
-    }
-    if (-not $why) { return $null }
-    if (-not (& $Undo)) { throw "$why — $($Words.StuckFit)" }
-    $Progress.window = $WINDOW_RESTORED
-    if ($clean) { $Document.Saved = $MSO_TRUE }   # 되돌린 판은 고치기 전과 같다 — 사람에게 저장할 고침이 있다고 묻지 않게
-    return "$why — $($Words.Refused)"
+        return @{ Why = $null }
+    } $Undo $UndoWords $MSO_TRUE
+    return $done.Why
 }

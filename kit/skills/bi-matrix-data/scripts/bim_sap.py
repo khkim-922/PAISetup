@@ -30,13 +30,15 @@ WON_SHIFT = 100                                   # SAP 원화 금액 × 이 값
 CODE = re.compile(r"^[A-Za-z0-9]{1,18}$")         # 계정 · 코스트센터 코드의 꼴
 GL_WIDTH = 10                                     # SAP 계정 번호의 자리 수 — 원장이 앞 0 을 떼고 적는다
 TABLES = ("BSIS", "BSAS")                         # 계정별 전표 줄 — 미반제 · 반제. 둘을 합쳐야 한 계정의 줄이 다 선다
-BIG_TABLES = ("BKPF", *TABLES, "FAGLFLEXA")       # 해마다 수백만 줄이 쌓이는 전표 테이블 — 기간 조건 없이 sql 로 보내지 않는다
-PERIOD_COLUMNS = ("BUDAT", "BLDAT", "CPUDT", "GJAHR", "MONAT", "RYEAR", "POPER")   # 그 테이블들의 기간 열 — 하나라도 견줘야 보낸다
+BIG_TABLES = ("BKPF", *TABLES, "FAGLFLEXA", "MSEG", "COEP", "CE11000")   # 해마다 수백만 줄이 쌓이는 전표 테이블(회계 · 재고 이동 · 원가 · 손익 분석) — 기간 조건 없이 sql 로 보내지 않는다
+PERIOD_COLUMNS = ("BUDAT", "BLDAT", "CPUDT", "GJAHR", "MONAT", "RYEAR", "POPER", "BUDAT_MKPF", "CPUDT_MKPF", "MJAHR", "PERIO", "PERDE")   # 그 테이블들의 기간 열 — 하나라도 견줘야 보낸다
+NUMBER_COLUMNS = ("BELNR", "MBLNR", "MATNR", "EBELN", "AUFNR", "OBJNR", "ARTNR")   # 그 테이블들에서 몇 줄만 짚는 번호 — 전표 · 자재 전표 · 자재 · 구매오더 · 오더 · 원가 오브젝트 · 손익 분석의 자재
 SQL_WORD = re.compile(r"[A-Z_][A-Z0-9_]*")
 SQL_NOISE = re.compile(r"'(?:[^']|'')*'|--[^\n]*|/\*.*?\*/", re.S)    # 글자 값 · 주석 — 테이블 · 열 이름이 아니다
 SQL_TABLE = re.compile(r"\b(?:FROM|JOIN)\s+(?:[A-Z_][A-Z0-9_]*\.)?([A-Z_][A-Z0-9_]*)")       # FROM · JOIN 뒤의 테이블 이름
-SQL_BOUND = re.compile(r"\b(?:[A-Z_][A-Z0-9_]*\.)?(" + "|".join(PERIOD_COLUMNS) + r")\s*(?:[<>]=?|=|\bBETWEEN\b|\bIN\b|\bLIKE\b)")   # 값과 견준 기간 열
-SQL_PICKED = re.compile(r"\b(?:[A-Z_][A-Z0-9_]*\.)?BELNR\s*(?:=|\bIN\b)")      # 전표번호를 짚었다 — 그 전표의 줄만 읽는다
+VALUE = r"\s*(?:\(\s*)?(?:[A-Z_]+\s*\(\s*)*(?:['\d]|(?:SELECT|SYSDATE|DATE)\b)"   # 값의 첫머리 — 글자 · 숫자 · 오늘(함수로 싼 것도) · 안쪽 SELECT. 테이블을 잇는 「A.MATNR = B.MATNR」 은 값이 아니다
+SQL_BOUND = re.compile(r"\b(?:[A-Z_][A-Z0-9_]*\.)?(" + "|".join(PERIOD_COLUMNS) + r")\s*(?:[<>]=?|=|\bBETWEEN\b|\bIN\b|\bLIKE\b)" + VALUE)   # 값과 견준 기간 열
+SQL_PICKED = re.compile(r"\b(?:[A-Z_][A-Z0-9_]*\.)?(?:" + "|".join(NUMBER_COLUMNS) + r")\s*(?:=|\bIN\b)" + VALUE)   # 번호를 값으로 짚었다
 SQL_CAP = re.compile(r"\bROWNUM\s*(?:<=?|=)|\bFETCH\s+(?:FIRST|NEXT)\b")             # 줄 수 끝을 SQL 이 둔다
 SQL_WHOLE = re.compile(r"\b(?:COUNT|SUM|AVG|MIN|MAX)\s*\(|\bGROUP\s+BY\b|\bORDER\s+BY\b|\bDISTINCT\b")   # 끝까지 다 읽어야 답이 서는 꼴
 COLUMNS = ("BELNR", "GJAHR", "BUZEI", "BUDAT", "BLART", "HKONT", "KOSTL", "SHKZG", "DMBTR", "SGTXT", "ZUONR", "MWSKZ")
@@ -120,8 +122,9 @@ def lines(app, want: Want, most: int) -> dict:
 
 
 def _code(sql: str) -> str:
-    """글자 값 · 주석을 뺀 대문자 SQL — 이름은 이것에서 읽는다(「TABLE_NAME='BKPF'」 는 BKPF 를 읽는 SQL 이 아니다)."""
-    return SQL_NOISE.sub(" ", sql).upper()
+    """글자 값의 속과 주석을 뺀 대문자 SQL — 이름은 이것에서 읽는다(「TABLE_NAME='BKPF'」 는 BKPF 를 읽는 SQL 이 아니다). 글자 값은 빈 따옴표로
+    남아 값과 견줬나를 읽는다 — 빈칸뿐인 값(「EBELN = ' '」 — 번호가 없는 줄 전부)은 짚은 값이 아니라 안 남긴다."""
+    return SQL_NOISE.sub(lambda m: "''" if m.group(0).startswith("'") and m.group(0).strip("' ") else " ", sql).upper()
 
 
 def big_tables(sql: str) -> list[str]:
@@ -134,7 +137,7 @@ def unbounded(sql: str, capped: bool = False) -> list[str]:
     """좁히지 않고 통째로 훑는 큰 전표 테이블 — 아래 셋이 다 없을 때만 낸다(통째로 훑는 SELECT 만 막고, 짚은 조회는 기간이 없어도 보낸다).
 
     - 기간 열(``PERIOD_COLUMNS``)을 값과 견줬다(=, 부등호, BETWEEN, IN, LIKE) — GROUP BY 에만 서거나 ``IS NOT NULL`` 은 아니다
-    - 전표번호(BELNR)를 = · IN 으로 짚었다
+    - 번호(``NUMBER_COLUMNS``)를 값으로 짚었다
     - 줄 수 끝이 있고(SQL 의 ROWNUM · FETCH FIRST, 또는 손이 붙이는 끝 — ``capped``) 끝까지 다 읽어야 서는 꼴(집계 · GROUP BY · ORDER BY ·
       DISTINCT)이 아니다 — 서버가 그 줄 수를 채우면 멈춘다. 건수 · 합계는 끝이 있어도 다 읽는다
 

@@ -13,11 +13,12 @@
         되돌리고 거절한다
       - 다시 부름 — set 의 칸이 다 그 값을 들었으면 「이미 들었다」로 거절한다. 일부만 들었으면 나머지만 쓴다(주소로 쓰는 값은 두 번 써도 같다)
       - 못 고칠 까닭: 시트 이름 · 칸 주소 · 값의 꼴(문서 없이), 시트가 없다 · 칸 주소를 앱이 모른다 · 병합의 첫 칸이
-        아니다 · 보호된 시트의 잠긴 칸 · 자동 필터가 숨긴 행 · 배열 수식 · 피벗 안 · 표 안 칸의 수식(앱이 그 열을 다 채운다) · 앱이 수로
+        아니다 · 보호된 시트의 잠긴 칸 · 자동 필터가 숨긴 행 · 배열 수식 · 피벗 안 · 텍스트 칸의 수식 · 표 안 칸의 수식(앱이 그 열을 다 채운다) · 앱이 수로
         읽는 글 · 원본을 모르는 피벗(문서 안)
 #>
 
 $CELLS_ADDRESS = '^[A-Z]{1,3}[1-9][0-9]{0,6}$'   # set 의 열쇠 — A1 꼴 칸 주소(대문자로 읽는다)
+$CELLS_UNDO_WORDS = @{ Restored = '쓴 칸을 옛 값으로 되돌렸다'; Stuck = '쓴 칸을 다 못 되돌렸다. 창의 시트에 반쯤 쓴 칸이 든 채다' }
 
 # ── ops — 읽기 · 문서 없이 가리기 ──────────────────────────────────────────────────────────
 
@@ -53,8 +54,8 @@ function Invoke-Cells($Application, $Document, $Ops, $Run) {
 }
 
 function Get-CellsPlan($Document, $Cells) {
-    <# 칸 쓰기의 자리 — @{ Sheet; Spots(@{ Address; Cell; Value(쓸 값 — 머리의 「'」 를 뗀 글) } 들); Pivots(원본이 쓸 행을 품는 피벗 글들) },
-       못 할 까닭이 있으면 그 글자. 시트 · 칸마다(주소 · 바탕의 칸 거절 Get-RangeRefusal · 수로 읽히는 글) · 피벗 원본을 본다. 문서를 안
+    <# 칸 쓰기의 자리 — @{ Sheet; Spots(@{ Address; Cell; Value(쓸 값 — 머리의 「'」 를 뗀 글); Literal(그 「'」 가 있었나) } 들);
+       Pivots(원본이 쓸 행을 품는 피벗 글들) }, 못 할 까닭이 있으면 그 글자. 시트 · 칸마다(주소 · 바탕의 칸 거절 Get-RangeRefusal · 수로 읽히는 글) · 피벗 원본을 본다. 문서를 안
        건드린다 #>
     $sheet = Get-PlanSheet $Document $Cells.Sheet
     if ($sheet -is [string]) { return $sheet }
@@ -132,59 +133,37 @@ function Get-WrittenKeys($Plan) {
     return $keys
 }
 
-function Get-CellsProblems($Document, $Plan, $Written, $Probe, $After) {
-    <# 쓴 뒤 되돌릴 까닭들(글자) — 쓴 칸(``Written`` — 이 부름이 값을 바꾼 칸)의 오류 값 · 입력 규칙 어긋남, 다른 수식 칸에 새로 선 오류 값
-       (``Probe`` 의 두 사진과 ``After`` — Get-FormulaValues). 없으면 빈 모음 #>
+function Get-CellsProblems($Written) {
+    <# 쓴 칸(``Written`` — 이 부름이 값을 바꾼 칸)을 되돌릴 까닭들(글자) — 오류 값 · 입력 규칙 어긋남. 없으면 빈 모음 #>
     foreach ($spot in $Written) {
         if ($spot.Cell.HasFormula -and $spot.Cell.Value2 -is [int]) { "$($spot.Address) 의 수식이 오류 값 $([string]$spot.Cell.Text) 를 낸다" }
         if ($null -ne $spot.Value) {
             if (-not (Test-CellValid $spot.Cell)) { "$($spot.Address) 의 값 「$($spot.Value)」 이 그 칸의 입력 규칙에 안 맞는다" }
         }
     }
-    $written = Get-WrittenKeys $Plan
-    $broken = @(Get-ChangedFormulas $Probe.Before $Probe.Base $After | Where-Object { $_.Error -and -not $written[(Get-CellKey $_.Sheet $_.Row $_.Col)] })
-    if ($broken.Count) { "다른 수식 칸이 오류 값이 됐다 — $(@(Get-CellWords $Document $broken) -join ' · ')" }
-}
-
-function Get-CellsCounters($Document, $Plan, $Probe, $After) {
-    <# 쓴 칸을 셈하는 자리 — 값이 바뀐 수식 칸(쓴 칸은 뺀다)의 「시트!A1」 글들과 원본이 쓴 행을 품는 피벗 글들(``Plan.Pivots``) #>
-    $written = Get-WrittenKeys $Plan
-    $moved = @(Get-ChangedFormulas $Probe.Before $Probe.Base $After | Where-Object { -not $written[(Get-CellKey $_.Sheet $_.Row $_.Col)] })
-    return @(Get-CellWords $Document $moved) + @($Plan.Pivots)
 }
 
 function Set-Cells($Document, $Cells, $Progress) {
     <# 칸 쓰기(``Cells`` — Read-CellsSpec 의 Cells) — @{ Where; Counted(셈하는 자리 글들) } 를 내고, 못 할 까닭이 있으면 @{ Why } (이미 들었으면
-       Already 도). 까닭을 다 가린 뒤에야 쓰고, 쓴 뒤 오류 · 입력 규칙에 걸리면 쓴 칸을 되돌리고 Why 를 낸다. 고치다 멈추면 쓴 칸을 되돌려 보고
-       되돌렸나를 말에 실어 던진다 — ``Progress``(@{ reached; window })에 어디까지 갔나와 창의 상태를 남긴다. 저장은 안 한다 #>
+       Already 도). 까닭을 다 가린 뒤에야 쓰고, 쓴 뒤 오류 · 입력 규칙에 걸리거나 멈추면 쓴 칸을 되돌린다(Invoke-MeasuredEdit). 저장은 안 한다 #>
     $plan = Get-CellsPlan $Document $Cells
     if ($plan -is [string]) { return @{ Why = $plan } }
     $where = "시트 「$($plan.Sheet.Name)」 $(@($plan.Spots | ForEach-Object { $_.Address }) -join ' · ')"
-    $left = @($plan.Spots | Where-Object { -not (Test-CellHolds $_.Cell $_.Value) })
-    if (-not $left.Count) {
-        return @{ Why = "이미 들었다 — $where 칸이 다 그 값을 들었다. 아무것도 안 고쳤다"; Already = @{ op = 'cells'; where = $where } }
-    }
+    $left = @($plan.Spots | Where-Object { -not (Test-CellHolds $_.Cell $_.Value $_.Literal) })
+    if (-not $left.Count) { return (New-AlreadyAnswer @{ op = 'cells'; where = $where } "$where 칸이 다 그 값을 들었다") }
     $clean = Test-Clean $Document
-    $probe = @{ Before = (Get-FormulaValues $Document '' 0 0); Base = (Get-FormulaValues $Document '' 0 0) }
+    $probe = @{ Before = (Get-FormulaValues $Document); Base = (Get-FormulaValues $Document) }
     $saved = @(foreach ($spot in $left) { @{ Spot = $spot; Old = (Save-CellState $spot.Cell) } })
-    $Progress.window = $WINDOW_TOUCHED
     $Progress.reached = "$where 을 쓰는 중"
-    try {
+    $done = Invoke-MeasuredEdit $Document $clean $Progress {
         $problems = @(Write-CellValues $left)
-        if (-not $problems.Count) {
-            $after = Get-FormulaValues $Document '' 0 0
-            $problems = @(Get-CellsProblems $Document $plan $left $probe $after)
-        }
-        $counters = if ($problems.Count) { @() } else { @(Get-CellsCounters $Document $plan $probe $after) }
-    } catch {
-        $cause = $_.Exception.Message
-        if (Restore-Cells $saved) { $Progress.window = $WINDOW_RESTORED; throw "$cause — 쓴 칸을 옛 값으로 되돌렸다" }
-        throw "$cause — 쓴 칸을 다 못 되돌렸다. 창의 시트에 반쯤 쓴 칸이 든 채다"
-    }
-    if ($problems.Count) {
-        if (-not (Restore-Cells $saved)) { throw "$($problems -join ' · ') — 쓴 칸을 다 못 되돌렸다. 창의 시트에 반쯤 쓴 칸이 든 채다" }
-        if ($clean) { $Document.Saved = $true }   # 되돌린 판은 쓰기 전과 같다 — 사람에게 저장할 고침이 있다고 묻지 않게
-        return @{ Why = "쓴 칸을 옛 값으로 되돌렸다 — $($problems -join ' · '). 아무것도 안 고쳤다" }
-    }
-    return @{ Where = "$where — $(Get-CountersWord $counters)"; Counted = $counters }
+        if ($problems.Count) { return @{ Why = $problems -join ' · ' } }
+        $mine = Get-WrittenKeys $plan
+        $reach = Get-EditReach $Document $probe (Get-FormulaValues $Document) { param($cell) $mine[(Get-CellKey $cell.Sheet $cell.Row $cell.Col)] }
+        $problems = @(Get-CellsProblems $left) + $reach.Problems
+        if ($problems.Count) { return @{ Why = $problems -join ' · ' } }
+        return @{ Counted = $reach.Moved + $plan.Pivots }
+    } { Restore-Cells $saved } $CELLS_UNDO_WORDS
+    if ($done.Why) { return $done }
+    return @{ Where = "$where — $(Get-CountersWord $done.Counted)"; Counted = $done.Counted }
 }

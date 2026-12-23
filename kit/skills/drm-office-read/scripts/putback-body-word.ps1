@@ -23,10 +23,10 @@
 
 $BODY_FILE_TERMS = @('넣을', '받는다')   # 까닭 글이 넣는 파일을 이르는 말 — (파일 앞, 받는 꼴의 끝)
 $BODY_SECTION_END = "`f"               # 구역 나눔으로 끝나는 문단의 끝 글자
-$BODY_REF_TYPES = @(3, 37, 72, 88)      # 책갈피를 가리키는 필드 — REF · PAGEREF · NOTEREF · HYPERLINK(wdFieldType)
+$BODY_LINK_FIELD = 88                  # Field.Type — 링크 필드(HYPERLINK · wdFieldHyperlink)
+$BODY_REF_TYPES = @(3, 37, 72, $BODY_LINK_FIELD)   # 책갈피를 가리키는 필드 — REF · PAGEREF · NOTEREF · HYPERLINK(wdFieldType)
 $BODY_REF_NAME = '^\s*(?:(?:REF|PAGEREF|NOTEREF)\s+)?"?([^\s"\\]+)'   # 필드 글에서 가리키는 책갈피 이름 — REF 는 낱말 없이 이름만으로도 선다
 $BODY_LINK_NAME = '\\l\s+"?([^\s"]+)'   # HYPERLINK 필드 글의 문서 안 자리(\l) 이름
-$BODY_SHOWN_MAX = 5                    # 거절 말에 적는 필드 수 — 넘으면 수만
 
 # ── ops — 읽기 · 문서 없이 가리기 ──────────────────────────────────────────────────────────
 
@@ -119,9 +119,7 @@ function Get-BodyRangeRefusal($Document, $Plan) {
     if ([int]$Between.Revisions.Count) { return '두 자리 사이에 남은 수정(변경 내용 추적)이 있다 — 사람이 받아들이거나 거부한 뒤 다시 부른다' }
     $refs = @(Find-BodyCrossRefs $Document $Between)
     if ($refs.Count) {
-        $shown = @($refs | Select-Object -First $BODY_SHOWN_MAX) -join ' · '
-        $more = if ($refs.Count -gt $BODY_SHOWN_MAX) { " 외 $($refs.Count - $BODY_SHOWN_MAX) 곳" } else { '' }
-        return "두 자리 사이의 책갈피를 구간 밖 필드가 가리킨다($shown$more) — 걷으면 그 참조가 다음 갱신에 「책갈피가 정의되어 있지 않습니다」로 깨진다. 사람이 참조를 고친 뒤 다시 부른다"
+        return "두 자리 사이의 책갈피를 구간 밖 필드가 가리킨다($(Format-ShownList $refs '곳')) — 걷으면 그 참조가 다음 갱신에 「책갈피가 정의되어 있지 않습니다」로 깨진다. 사람이 참조를 고친 뒤 다시 부른다"
     }
     return $null
 }
@@ -145,7 +143,7 @@ function Find-BodyCrossRefs($Document, $Between) {
             if (@($tocs | Where-Object { $at -ge $_.Start -and $at -lt $_.End }).Count) { continue }
         }
         $code = ([string]$f.Code.Text).Trim()
-        $m = [regex]::Match($code, $(if ([int]$f.Type -eq 88) { $BODY_LINK_NAME } else { $BODY_REF_NAME }), 'IgnoreCase')
+        $m = [regex]::Match($code, $(if ([int]$f.Type -eq $BODY_LINK_FIELD) { $BODY_LINK_NAME } else { $BODY_REF_NAME }), 'IgnoreCase')
         if ($m.Success -and $inside -contains $m.Groups[1].Value) { "「$code」" }
     }
 }
@@ -214,10 +212,7 @@ function Invoke-Body($Application, $Document, $Ops, $Run) {
         if ($source -is [string]) { return $source }
     }
     $file = if ($body.File) { $body.File } else { $null }
-    if (Test-BodyIn $Document $plan $source) {
-        [void]$Run.Already.Add(@{ op = 'body'; where = $plan.Where; file = $file })
-        return "이미 들었다 — $($plan.Where): 앞 부름이 고친 판이라 아무것도 안 고쳤다"
-    }
+    if (Test-BodyIn $Document $plan $source) { return (Add-HandAnswer $Run 'body' (New-AlreadyAnswer @{ op = 'body'; where = $plan.Where; file = $file } $plan.Where)) }
     if ($plan.To) { $why = Get-BodyRangeRefusal $Document $plan; if ($why) { return $why } }
     $shot = Get-WordSnapshot $Document
     $Run.State.window = $WINDOW_TOUCHED
@@ -230,8 +225,7 @@ function Invoke-Body($Application, $Document, $Ops, $Run) {
     }
     $put = if ($source) { "문단 $($source.Paragraphs) 개 · 표 $($source.Tables) 개$(if ($source.Pictures) { " · 그림 $($source.Pictures) 개" })" } else { '' }
     $where = if (-not $plan.To) { "$($plan.Where) — $put" } elseif ($source) { "$($plan.Where) — 문단 $taken 개를 걷고 $put" } else { "$($plan.Where) 문단 $taken 개를 걷었다" }
-    [void]$Run.Applied.Add(@{ op = 'body'; where = $where; file = $file })
-    return ''
+    return (Add-HandAnswer $Run 'body' @{ Where = $where } @{ file = $file })
 }
 
 function Get-BodyPlan($Document, $Body) {

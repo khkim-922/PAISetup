@@ -15,10 +15,8 @@
 #>
 
 $PPT_CELL_PLACE = 'Slide', 'Row', 'Col'   # cell 항목에서 1 부터의 번호여야 하는 칸
-# 쓴 칸을 되쓰는 말 넷(Invoke-PptFitEdit)
-$PPT_CELL_UNDO_WORDS = @{ Restored = '쓴 칸을 옛 글로 되돌렸다'; Stuck = '쓴 칸을 옛 판으로 다 되돌리지 못했다(꼴이 섞였던 칸은 꼴이 하나로 남는다)'
-                          StuckFit = '쓴 칸에 옛 글을 되썼지만 꼴이 섞였던 칸은 꼴이 하나로 남았다'
-                          Refused = '쓴 칸을 옛 글로 되돌렸다. 글을 줄이거나 표를 나눈다. 아무것도 안 고쳤다' }
+$PPT_CELL_FIT_ADVICE = '글을 줄이거나 표를 나눈다'   # 표가 장에 안 든 판에 이르는 길
+$PPT_CELL_UNDO_WORDS = @{ Restored = '쓴 칸을 옛 글로 되돌렸다'; Stuck = '쓴 칸을 옛 판으로 다 되돌리지 못했다(꼴이 섞였던 칸은 꼴이 하나로 남는다)' }
 
 # ── ops — 읽기 · 문서 없이 가리기 ──────────────────────────────────────────────────────────
 
@@ -43,10 +41,7 @@ function Get-PptCellRefusal($Ops, [string]$Kind) {
             if (-not (Test-OpsNumber $n 1)) { return "cell 의 $($key.ToLowerInvariant()) 는 1 부터의 번호다" }
         }
         if ($null -ne $item.Table -and -not (Test-OpsNumber $item.Table 1)) { return 'cell 의 table 은 그 장의 1 부터의 표 번호다' }
-        $t = $item.Text
-        if (-not (Test-OpsScalar $t)) {
-            return 'cell 의 text 는 글이나 수다 — 칸을 비우려면 빈 글("")을 준다'
-        }
+        if (-not (Test-OpsScalar $item.Text)) { return $CELL_TEXT_REFUSAL }
         $key = "$($item.Slide)/$(if ($null -eq $item.Table) { 1 } else { $item.Table })/$($item.Row)/$($item.Col)"
         if ($seen.ContainsKey($key)) { return "cell 에 같은 칸(장 $($item.Slide) 표 · $($item.Row) 행 $($item.Col) 열)이 두 번 왔다" }
         $seen[$key] = $true
@@ -65,8 +60,8 @@ function Invoke-PptCell($Application, $Document, $Ops, $Run) {
         if ($step -is [string]) { return $step }
         $plan += $step
     }
-    $why = Get-PptCellAlready $plan $Run
-    if ($why) { return $why }
+    $repeat = Get-PptCellAlready $plan
+    if ($repeat) { return (Add-HandAnswer $Run 'cell' $repeat) }
     return (Write-PptCells $Document $plan $Run)
 }
 
@@ -83,17 +78,17 @@ function Get-PptCellPlan($Document, $Item) {
         return "$($pick.Where) 의 $r 행 $c 열은 합친 칸의 덮인 자리다 — 합친 칸은 $($owner[0]) 행 $($owner[1]) 열로 준다"
     }
     $range = $table.Cell($r, $c).Shape.TextFrame.TextRange
-    return @{ Pick = $pick; Row = $r; Col = $c; Old = (Get-PptCellText $table $r $c); New = (ConvertTo-WrittenText (ConvertTo-PptCellText $Item.Text))
+    return @{ Pick = $pick; Row = $r; Col = $c; Old = (Get-PptCellText $table $r $c); New = (ConvertTo-WrittenText (ConvertTo-OpsText $Item.Text))
               Mixed = [int]$range.Runs().Count -gt 1; Where = "$($pick.Where) $r 행 $c 열" }
 }
 
-function Get-PptCellAlready($Plan, $Run) {
-    <# 이미 그 글을 든 칸이 하나라도 있으면 까닭(글자) — 그 칸들을 ``Run.Already`` 에 더하고 아직 안 든 칸을 댄다. 없으면 $null #>
+function Get-PptCellAlready($Plan) {
+    <# 이미 그 글을 든 칸이 하나라도 있으면 그 답(New-AlreadyAnswer — 아직 안 든 칸을 댄다), 없으면 $null #>
     $already = @($Plan | Where-Object { $_.Old -ceq $_.New })
     if (-not $already.Count) { return $null }
-    foreach ($step in $already) { [void]$Run.Already.Add(@{ op = 'cell'; where = $step.Where; text = $step.New }) }
+    $entries = @($already | ForEach-Object { @{ op = 'cell'; where = $_.Where; text = $_.New } })
     $left = @($Plan | Where-Object { $_.Old -cne $_.New } | ForEach-Object { $_.Where })
-    return (Format-AlreadyWhy (@($already | ForEach-Object { "$($_.Where)(「$($_.New)」)" }) -join ' · ') $left '칸')
+    return (New-AlreadyAnswer $entries (@($already | ForEach-Object { "$($_.Where)(「$($_.New)」)" }) -join ' · ') $left '칸')
 }
 
 function Restore-PptCells($Plan, [int]$Count) {
@@ -122,7 +117,7 @@ function Write-PptCells($Document, $Plan, $Run) {
             Set-PptCellText $step.Pick.Table $step.Row $step.Col $step.New
             $count.Written++
         }
-    } { Restore-PptCells $Plan $count.Written } $PPT_CELL_UNDO_WORDS
+    } { Restore-PptCells $Plan $count.Written } $PPT_CELL_UNDO_WORDS $PPT_CELL_FIT_ADVICE
     if ($why) { return $why }
     foreach ($step in $Plan) { [void]$Run.Applied.Add(@{ op = 'cell'; where = $step.Where; old = $step.Old; new = $step.New }) }
     return ''
