@@ -10,8 +10,8 @@
 
 ## 돌려 보기
 
-로컬 아뜰리에 서버를 `ATELIER_URL` 로 가리키고(안 떴으면 `atelier.py serve` 가 띄운다), 그 서버에서 닿는 갈래를 `ATELIER_REPORT_PROVIDER` 로 준다(기본 갈래는 회사
-게이트웨이에 닿는 망에서만 열린다). 서버 PC 의 구독 갈래(`claude-cli`)는 키 없이 간다.
+로컬 아뜰리에 서버를 `ATELIER_URL` 로 가리키고(안 떴으면 `atelier.py serve` 가 띄운다), 그 서버에서 닿는 갈래를 `ATELIER_REPORT_PROVIDER` 로 준다(안 주면
+부른 앱과 든 키로 고른다 — 회사 갈래는 회사 게이트웨이에 닿는 망에서만 열린다). 서버 PC 의 구독 갈래(`claude-cli`)는 키 없이 간다.
 
 ```bash
 python -X utf8 -I atelier.py designs                                    # 모델 없음

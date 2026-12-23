@@ -53,6 +53,10 @@ HTML 파일로 받아 다음 손(메일 손 · 사람)에게 건넨다. 판단(�
   서버가 이 PC 라 안 떠 있을 수 있고(`serve` 가 띄운다 — 다른 명령이 이 PC 의 서버에 못 닿으면 「다음:」 줄이 `serve` 를 낸다), 회사
   메일이 없다(자리 값 `PAISETUP_SITE=outside` 면 「다음:」 줄이 메일 명령 대신 HTML 경로 — 장표면 PDF 경로 — 를 건네라고 한다)
 
+- **부른 앱의 자격으로 간다** — 회사 키의 환경값은 거둬지거나 한도가 0 이 된 뒤에도 남아, 값이 있나만 보면 Copilot 앱에서 시킨 일이 죽은
+  키로 간다. 그래서 사람이 짚은 갈래(`ATELIER_REPORT_PROVIDER`) → Copilot 앱의 표지 → 든 키의 차례로 고른다. 표지가 둘이면 안쪽 앱을
+  못 갈라 든 키로 고른다. 키가 없거나 거절돼도 다른 갈래로 안 넘어간다 — 무엇으로 결제되나가 사람 모르게 바뀐다. 막힌 갈래와 바꾸는
+  법을 말하고 멈춘다
 - **사람 말 → slug 는 코드가 안 한다** — 서버의 디자인 목록에 사람 이름표가 없어(slug · 설명 · 어울림뿐) 음역 · 사전을 지으면 그것이
   손사본이 된다. 모델이 `designs` 를 보고 고르고, `design_slug` 는 목록에 있나만 가려 없으면 가까운 후보로 멈춘다
 - **그림 손질은 그 판 위에서** — 블록 번호와 그림 형편은 판마다 갈려, `fix --figure` 는 늘 최신 판의 고침 틀을 받아 손질을 짓고 같은
@@ -69,7 +73,8 @@ HTML 파일로 받아 다음 손(메일 손 · 사람)에게 건넨다. 판단(�
 | 종료 값 0 · 1 · 2 | 모델 |
 | 환경값 `ANTHROPIC_AUTH_TOKEN` · `PAISETUP_SITE` | 설치기(PAISetup `install.ps1`)가 자리마다 심는다 |
 | 환경값 `ATELIER_URL` · `ATELIER_REPORT_PROVIDER` · `ATELIER_REPORT_MODEL` · `CLAUDE_CREDIT_API_KEY` | 사람이 기본값(`door.py`)과 다른 서버 · 갈래 · 모델 · 내 키를 쓸 때 준다 |
-| 환경값 `ATELIER_COPILOT_TOKEN` · `COPILOT_GITHUB_TOKEN` · `GH_TOKEN` | 회사 키 없이 Copilot 만 쓰는 자리의 GitHub 토큰(앞의 것이 우선) — Copilot Desktop 은 앱에서 고른 계정의 `GH_TOKEN` 을 프로세스에 자동 주입하고, 명시 덮어쓰기는 `ATELIER_COPILOT_TOKEN` 에 심는다. 회사 키가 없고 셋 중 하나라도 있으면 갈래를 안 짚어도 Copilot 으로 간다 |
+| 환경값 `ATELIER_COPILOT_TOKEN` · `COPILOT_GITHUB_TOKEN` · `GH_TOKEN` | 「내 Copilot 구독」 갈래에 싣는 GitHub 토큰(앞의 것이 우선) — Copilot Desktop 은 앱에서 고른 계정의 `GH_TOKEN` 을 프로세스에 자동 주입하고, 명시 덮어쓰기는 `ATELIER_COPILOT_TOKEN` 에 심는다 |
+| 환경값 `COPILOT_AGENT_SESSION_ID` · `COPILOT_CLI` · `CLAUDECODE` · `CODEX_THREAD_ID` | 부른 앱이 제가 띄운 명령에 심는 표지 — 갈래를 안 짚은 자리의 갈래를 `door.default_provider` 가 여기서 고른다 |
 | 환경값 `ATELIER_REPO`(없으면 `~/repos/atelier`) | 사람이 아뜰리에 저장소를 다른 자리에 둘 때 준다 |
 | 받은 HTML 의 자리 `<임시>/atelier-report/<문서>-v<N>.html` · 장표 판의 PDF 는 곁의 `.pdf` | 메일 손 `draft … --html-file`(장표는 `--attach`)에 사람 · 모델이 넘긴다 |
 
