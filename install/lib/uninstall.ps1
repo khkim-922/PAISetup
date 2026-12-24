@@ -106,6 +106,29 @@ function Remove-NodeCa {
   }
 }
 
+# 설치가 깐 Teams 보내기 모듈 — 장부에 줄이 있는 판만 지운다. 줄이 없으면 전부터 있던 사람 것이라 둔다. 다른 모듈이 기대는 판은
+#   PowerShellGet 이 거절하고, 그때는 노란 줄로 남긴다. 로그인은 모듈이 따로 보관하는 사람의 것이라 안 건드린다 — 끊는 법은 안내 글이 든다.
+function Remove-GraphModule {
+  $L = Read-PlantLedger $ClaudePlantLedger
+  if ($L.Why) { return }   # 못 읽었다는 말은 `Remove-LedgerFiles` 가 이미 했다
+  foreach ($r in @($L.Rows | Where-Object { $_.Place -ceq 'module' -and $_.By -ceq $GraphModuleBy })) {
+    if (-not (Test-Path -LiteralPath $r.Value -PathType Container)) { continue }   # 사람이 먼저 지웠다
+    $label = "$GraphModuleLabel ($($r.Name) $($r.At))"
+    try {
+      Uninstall-Module -Name $r.Name -RequiredVersion $r.At -ErrorAction Stop | Out-Null
+      Write-Host "  $label — 지움" -ForegroundColor Green
+    } catch {
+      if ("$($_.FullyQualifiedErrorId)" -like 'UnableToUninstallAsOtherModulesNeedThisModule*') {
+        Write-Host "  ! $label — 다른 모듈이 함께 쓰고 있어 남김" -ForegroundColor Yellow
+      } else {
+        # 걷어내기가 끝나면 장부도 지워져 다시 눌러도 이 줄에 안 온다 — 손으로 칠 명령을 여기서 댄다
+        Write-Host "  ! $label — 지우지 못함: $(Say-Why $_) · 열린 PowerShell 창을 닫고 새 창에서 치세요: Uninstall-Module $($r.Name) -RequiredVersion $($r.At)" -ForegroundColor Red
+        $script:Fails.Add("$GraphModuleLabel (지우지 못함)")
+      }
+    }
+  }
+}
+
 # 바탕화면 · 시작 메뉴의 설치기 바로 가기 — 지금 이름(`$AppName`)과 기존 이름(`$OldLnkNames`) 가운데 설치기(`…\Claude Code Setup\Setup.exe`)를
 #   가리키는 것만 걷는다. 같은 이름이어도 다른 곳을 가리키면 사람 것이라 둔다.
 function Remove-OurShortcuts {

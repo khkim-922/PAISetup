@@ -1756,6 +1756,60 @@ function Complete-PipPackages {
   Remove-Item -LiteralPath $done.Log -ErrorAction SilentlyContinue
 }
 
+# Teams 로 보내기 · 답장이 쓰는 PowerShell 모듈(`$GraphModule`)을 이 PC 에 까나 — 그 스킬이 가는 도구 홈이 하나라도 있으면 참이다. 조건은
+#   스킬 표가 든다(`Get-FreeSkillNames` — 고른 제품 · 사내에서만): 여기 다시 적으면 스킬은 갔는데 모듈이 안 오는 PC 가 생긴다.
+function Test-GraphModuleWanted {
+  foreach ($t in $FreeSkillHomes.Keys) {
+    if (-not $FreeSkillHomes[$t].Hold -and @(Get-FreeSkillNames $t) -contains $GraphModuleSkill) { return $true }
+  }
+  return $false
+}
+
+# 그 모듈을 재고 까는 자식을 백그라운드로 띄운다 — 받는 것: 자식의 파일 자리(`install/graph-module.ps1`). 있나 · 받기 · 열리나는 자식이 다
+#   든다. `-Now` 는 띄운 자리에서 바로 거두는 판이다(`Start-PipPackages` 와 같다). 거두기 · 결과 줄은 `Complete-GraphModule` 이 든다.
+# 내 계정(`CurrentUser`)에 깔아 관리자 승인이 안 뜬다. 자리는 윈도가 대는 「문서」 폴더라, OneDrive 로 옮긴 PC 도 PowerShell 이 그대로 찾는다.
+function Start-GraphModule([string]$Hand, [switch]$Now) {
+  if ($Now) { Say-Busy $GraphModuleLabel 'install' @($GraphModule.Name) }
+  else      { Say-Busy $GraphModuleLabel 'background' @($GraphModule.Name, '결과는 「공용 자산」 단계에서 표시') }
+  $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  Start-BackRun 'graph-module' $ps @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $Hand,
+                                     '-Name', $GraphModule.Name, '-MinVersion', $GraphModule.Version) `
+    -CapSec $GraphModuleCap -Label $(if ($Now) { '' } else { $GraphModuleLabel })
+}
+
+# 띄운 것을 거두고 결과 줄을 찍는다 — 띄운 것이 없으면 아무것도 안 한다. 부르는 자리는 「공용 자산」 걸음 경계의 `finally` 하나다.
+#   끝 검증 칸이 읽을 답을 `$script:GraphModuleSaid` 에 남긴다 — @{ Ok; Say }.
+# 못 깔아도 빨강이 아니다 — 갤러리를 막는 망이 있고, 그 기능 하나 말고는 설치가 다 선다. 자식의 글은 세부 기록이 든다.
+# 장부에는 이번에 우리가 깐 것만 적는다(자리 `module` · 그 안의 자리는 판 · 값은 모듈 폴더) — 걷어내기가 그 줄의 판만 지워, 전부터 있던 모듈은
+#   사람 것으로 남는다. 판마다 한 줄이라 까는 판을 올린 뒤에도 앞서 깐 판을 함께 걷는다.
+function Complete-GraphModule {
+  if (-not (Test-BackRun 'graph-module')) { return }
+  $said = New-Object System.Collections.Generic.List[string]
+  $done = Complete-BackRun 'graph-module' { param($l) if ($l -like 'graph-module|*') { $said.Add($l) } }
+  $c = if ($said.Count) { $said[$said.Count - 1].Split('|') } else { @('', '', '', '') }
+  $name = $GraphModule.Name
+  $put = @($said | Where-Object { $_ -clike 'graph-module|put|*' }) | Select-Object -Last 1
+  if ($put) {   # 깔았는데 안 열리거나 열어 보다 멈춘 것도 우리가 깐 것이다
+    $p = $put.Split('|')
+    $L = Read-RunLedger $ClaudePlantLedger
+    Set-LedgerRow $L 'module' $p[2] $name $GraphModuleBy $p[3]
+    $null = Save-PlantLedger $L
+  }
+  if ($done.Rc -eq 0 -and $c[1] -cin @('present', 'installed')) {
+    $script:GraphModuleSaid = @{ Ok = $true; Say = "$name $($c[2])" }
+    if ($c[1] -ceq 'present') { Write-Host "  $GraphModuleLabel — 이미 있음 ($name $($c[2]))" }
+    else { Write-Host "  $GraphModuleLabel — 설치 완료 ($name $($c[2]) · 처음 보낼 때 본인 로그인이 한 번 필요합니다)" -ForegroundColor Green }
+  } else {
+    $why = if ($done.Rc -eq -2) { "${GraphModuleCap}초 안에 끝나지 않아 중지함" }
+           elseif ($c[1] -ceq 'failed') { $c[2] }
+           else { "설치가 결과를 남기지 않고 끝남 (종료 코드 $($done.Rc))" }
+    if ($why.Length -gt 260) { $why = $why.Substring(0, 260).TrimEnd() + '…' }
+    $script:GraphModuleSaid = @{ Ok = $false; Say = $name }
+    Write-Host "  ! $GraphModuleLabel — 준비하지 못해 Teams 로 보내기 · 답장이 안 됩니다: $why · 다음 설치에서 다시 시도합니다" -ForegroundColor Yellow
+  }
+  Remove-Item -LiteralPath $done.Log -ErrorAction SilentlyContinue
+}
+
 # npm 이 제 기록에 적은 그 패키지들 — 패키지 이름마다 `@{ State = yes · no · unmeasured; Ver = 깔린 판(모르면 빈 글자); Probe; Why }`
 #   (`Add-UnmeasuredStep` 의 꼴)를 든 표. `npm ls -g <pkg…> --depth=0 --json` 의 `dependencies.<pkg>` 가 있으면 `yes`, JSON 을 냈는데
 #   없으면 `no` 다. npm 으로 깐 CLI 가 깔렸나와 그 판은 이 자 하나가 잰다 — 「CLI」 걸음과 끝 검증이 같이 쓴다.

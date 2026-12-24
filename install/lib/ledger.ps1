@@ -3,11 +3,11 @@
 # 장부의 꼴(`$ClaudePlantLedger`) — UTF-8(BOM 없음) · 첫 줄은 머리(`Read-PlantLedger` 의 Head · 첫 쓰기가 세운다 —
 #   `Save-PlantLedger` 의 ⚠), 그 뒤 한 줄에 하나씩 `자리<탭>그 안의 자리<탭>이름<탭>심은 손<탭>값`.
 #   · 자리 — user-env(사용자 환경) · settings-env(홈 settings.json 의 env) · settings(홈 settings.json 의 맨 위 키와 permissions) ·
-#     tool(도구 설정 파일의 키)
-#   · 그 안의 자리 — 사용자 환경은 `HKCU`, 파일은 그 자리(홈 아래면 `~\…`)에 표가 있으면 `|표이름`
+#     tool(도구 설정 파일의 키) · file(홈에 놓은 자산 파일) · module(내 계정에 깐 PowerShell 모듈)
+#   · 그 안의 자리 — 사용자 환경은 `HKCU`, 파일은 그 자리(홈 아래면 `~\…`)에 표가 있으면 `|표이름`, 모듈은 깐 판
 #   · 심은 손 — 그 줄을 선언하는 무리: agy-model · ccbg · values(「키와 값」) · env-push · features · model-picker · permissions ·
-#     plants-env(「Claude 홈 설정」) · autorun · codex-sandbox(「도구별 홈」). `seen` 은 우리가 알린 사람 값이다 — 같은 값을 판마다 다시 알리지 않으려고 적는다
-#   · 값 — 그 자리에 심은 글(JSON 칸의 표 · 참거짓은 압축 JSON 글). 탭 · 줄바꿈이 든 값은 안 적는다 — 그 값은 우리 것으로 못 알아본다
+#     plants-env(「Claude 홈 설정」) · autorun · codex-sandbox(「도구별 홈」) · assets · graph-module(「공용 자산」). `seen` 은 우리가 알린 사람 값이다 — 같은 값을 판마다 다시 알리지 않으려고 적는다
+#   · 값 — 그 자리에 심은 글(JSON 칸의 표 · 참거짓은 압축 JSON 글), 놓은 파일은 그 SHA256, 모듈은 깔린 폴더. 탭 · 줄바꿈이 든 값은 안 적는다 — 그 값은 우리 것으로 못 알아본다
 # ⚠ **permissions 의 두 줄(`defaultMode` · `allow`)은 호환 형식 `키<탭>값` 으로 쓴다** — 설정 저장소의 세션 훅(`home_settings_seed`)이 그 형식을 읽어
 #   홈을 씨앗으로 덮을 때 우리 권한을 넘겨 준다. 머리 없는 파일은 기존 설치본의 기록이다 — 두 칸 줄을 permissions
 #   줄로 읽고, 이 판이 장부를 처음 세우는 판(`Migrating`)으로 본다.
