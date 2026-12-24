@@ -615,6 +615,7 @@ $ToolHomesCheckCap = 120   # 손(`tool-homes.py check`)이 도구 홈 넷의 규
 $VcRedistCap   = 900   # VC++ 재배포 패키지를 받고(17.8 MB) 까는 한 번 — 사내 회선의 받기와 승인 창을 누를 사람의 몫까지 넉넉히 덮는다
 $AppUpdaterCap = 900   # 제 갱신기(`Invoke-AppUpdater` · `Invoke-CliUpdater`)가 새 판을 받아 펼치는 한 번 — Claude 의 통짜 꾸러미가 수백 MB 라 사내 회선의 받기를 넉넉히 덮는다
 $WingetRemoveCap = 300 # 벤더 사본이 갈음한 winget 휴대용 꾸러미 하나를 걷는 한 번(`Remove-WingetCopy`) — 파일을 지우고 PATH 줄을 걷는다. 원본을 새로 받는 첫 부름까지 덮는다
+$GraphModuleCap  = 300 # Teams 보내기 모듈(받는 것 약 8 MB)을 받아 깔고 열어 보는 한 번(`Start-GraphModule`) — 작은 파일 쓰기가 느린 VDI 까지 덮는다. 갤러리가 아예 막힌 망은 자식이 제 짧은 한도로 먼저 끝낸다
 $BackRunExitWait = 300 # 설치가 도중에 끝날 때 안 거둔 백그라운드 부름(`Stop-BackRuns`)의 끝을 기다리는 초 — 백그라운드 작업이 오래 걸릴 수 있어 제한 시간을 둔다. 넘기면 나무째 거둔다.
 
 # 울타리를 넘긴 프로브 — **넘김 하나가 한 줄이다.** 같은 명령이 여러 자리에서 넘기면 그 수만큼 서고, 줄마다 명령(`Probe`) ·

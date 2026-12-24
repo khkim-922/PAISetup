@@ -1357,6 +1357,10 @@ if (-not ($NoUpgrade -or $noWinget)) {
 $pipLine  = Read-Directive $DistEnvFile 'pip-packages'
 $pipPkgs  = @(if ($pipLine) { $pipLine -split '[,\s]+' | Where-Object { $_ } })
 $pipAsked = $false
+# Teams 로 보내기 · 답장이 쓰는 PowerShell 모듈 — 까는 자식의 파일 · 띄웠나(위 `$pipAsked` 와 같은 꼴) · 거둔 답(끝 검증 칸이 읽는다)
+$graphHand  = Join-Path $PSScriptRoot 'install/graph-module.ps1'
+$graphAsked = $false
+$script:GraphModuleSaid = $null
 # 이번 판에 인스톨러가 새로 깐 데스크탑 앱(`Install-DesktopApp` 이 채운다 · 키는 행의 `App`). 있나는 길마다 묻는 자가 다르고,
 #   종료코드를 판정으로 안 쓰는 것은 「프로그램」 걸음과 같은 결이다. 아래 셋은 「데스크탑 앱」 걸음이 채우고 뒤 칸이 읽는다 — 그 걸음이
 #   첫 칸 앞에서 멎어도 빈 값으로 선다.
@@ -1393,7 +1397,7 @@ Write-Elapsed '준비'
 # ══ 걸음 「프로그램」 ═══════════════════════════════════════════════════════════════════════════
 #   층 — 기계
 #   하는 일 — winget 앱(VS Code · Node · Git · Python · gh) · VC++ 런타임(파이썬이 서는 판) · Node 신뢰 · 씨앗의
-#     파이썬 패키지를 백그라운드로 띄우기(거두기는 「공용 자산」) · 「설정 저장소」가 받을 GitHub 로그인 창을 gh 가 선 바로 뒤 숨은
+#     파이썬 패키지와 Teams 보내기 모듈을 백그라운드로 띄우기(거두기는 「공용 자산」) · 「설정 저장소」가 받을 GitHub 로그인 창을 gh 가 선 바로 뒤 숨은
 #     자식으로 앞당겨 띄우기(창이 사람을 기다리는 동안 설치가 멎지 않게)
 #   앞에서 받는 것 — 준비의 고른 제품 · 자리 · 올릴 것 목록 · winget 유무 · 파이썬이 필요한 까닭 · 파이썬 패키지 이름(`$pipPkgs`)
 #   안 하는 것 — 홈 파일 · 키. 예외 하나 — Node 신뢰가 CA 경로(`NODE_EXTRA_CA_CERTS`)를 사용자 환경에 심는다.
@@ -1554,7 +1558,7 @@ Exit-Step 'home'
 # ══ 걸음 「공용 자산」 ═════════════════════════════════════════════════════════════════════════
 #   층 — 홈
 #   하는 일 — 사내 환경 문서 · 씨앗(거울로 깔거나, 설정 저장소가 들면 비켜선다) · 씨앗 판 줄 · 씨앗이 드는 파이썬 패키지 · 끝에서 앞
-#     걸음이 백그라운드로 띄운 둘(파이썬 패키지 · VS Code 확장 묶음) 거두기(경계의 `finally`)
+#     걸음이 백그라운드로 띄운 셋(파이썬 패키지 · Teams 보내기 모듈 · VS Code 확장 묶음) 거두기(경계의 `finally`)
 #   앞에서 받는 것 — 준비의 설정 저장소 주소 · 배포본 판(`$DistVersion`), 「프로그램」의 파이썬 · 그 걸음과 「VS Code 확장」 걸음이 띄운 부름,
 #     「데스크탑 앱」이 뒤로 미룬 설치(`$deskBack`) · 「키와 값」이 정한 장부를 처음 세우는 판인가(`$LedgerMigrating` — 장부 손이 읽는다)
 #   안 하는 것 — 도구별 홈
@@ -1567,8 +1571,9 @@ Enter-Step 'assets'
 try {  # 걸음 경계 — 아래 catch 까지가 이 걸음이다(`Write-StepFault`)
 . "$PSScriptRoot/install/steps/assets.ps1"
 } catch { Write-StepFault $_ } finally {
-# ── 백그라운드로 띄운 셋을 거둔다 — 파이썬 패키지 · VS Code 확장 묶음  · 숨은 자식으로 깐 데스크탑 앱 ──────────────────
-# **「도구별 홈」 · 「설정 저장소」 걸음 앞의 정한 자리다** — 그 걸음들의 손이 이 셋과 겹치면 안 된다:
+# ── 백그라운드로 띄운 넷을 거둔다 — 파이썬 패키지 · Teams 보내기 모듈 · VS Code 확장 묶음 · 숨은 자식으로 깐 데스크탑 앱 ──────────────────
+# **「도구별 홈」 · 「설정 저장소」 걸음 앞의 정한 자리다** — 그 걸음들의 손이 이 넷과 겹치면 안 된다:
+#   · 설정 저장소의 훅이 제 PowerShell 모듈을 `Install-Module` 로 깐다 — 같은 모듈 자리에 두 PowerShellGet 이 겹쳐 쓴다
 #   · 넘긴 훅이 `pip install --user` 를 부른다 — 같은 파이썬 자리에 두 pip 가 겹쳐 쓴다
 #   · 심기(`--plant` · 넘긴 훅의 `--install`)가 VS Code 의 폴더 신뢰를 심는데, 그 손(`vscode-trust.py`)은 `Code.exe` 가 하나라도 돌면 VS Code
 #     가 떠 있다고 보고 다음 설치로 미룬다 — 확장을 까는 `code` 도 `Code.exe` 다
@@ -1578,6 +1583,7 @@ try {  # 걸음 경계 — 아래 catch 까지가 이 걸음이다(`Write-StepFa
 # ⚠ 거두기마다 제 `try` 로 감싼다 — `finally` 는 위 `catch` 밖이라 여기서 던지면 걸음 고장이 아니라 맨 위 `trap` 까지 가서 설치가 통째로
 #   끝나고, 앞 거두기가 던지면 뒤 거두기는 안 돈다.
 try { Complete-PipPackages } catch { Write-StepFault $_ }
+try { Complete-GraphModule } catch { Write-StepFault $_ }
 try { Complete-Extension } catch { Write-StepFault $_ }
 Complete-BackRows 'desktop' $deskBack '데스크탑 앱'
 }
@@ -1677,7 +1683,7 @@ Exit-Step 'register'
 # ══ 걸음 「걷어내기」 ═══════════════════════════════════════════════════════════════════════════
 #   층 — 걷기(걷어내기 묶음에서만 돈다 · 걸음 표의 `Only`)
 #   하는 일 — 앞 걸음들이 칸을 끈 판의 손으로 못 걷는 것을 걷는다: 홈에 깐 환경 자료(설치 기록의 자산 파일 · 씨앗 폴더 · Node 홈 연결 ·
-#     회사 인증서 사본) · 바로 가기 · 사람이 고른 물어서 걷는 것(`-Remove` · `$UninstallAsk`)
+#     회사 인증서 사본) · 설치가 깐 Teams 보내기 모듈 · 바로 가기 · 사람이 고른 물어서 걷는 것(`-Remove` · `$UninstallAsk`)
 #   앞에서 받는 것 — 걷어내기 표 · 고른 열쇠(`$RemoveKeys`) · 장부 · npm 전역 자리
 #   안 하는 것 — 고른 도구 값 · `~/.paisetup` · 설치 폴더(끝 검증 뒤의 「마지막 정리」 · `Remove-UninstallLast` — 앞 걸음의 손과 끝 검증이
 #     그것을 읽는다) · 남긴다 갈래(`$UninstallKeep`)
@@ -2423,6 +2429,12 @@ foreach ($a in $envAssets) {
 }
 }
 . Measure-AssetChecks
+# Teams 보내기 모듈 — 거둘 때 자식이 열어 본 답을 그대로 쓴다. 못 깐 것은 노란 [!] 다: 그 기능 하나만 안 되고, 이 칸이 없으면 앞 걸음의 노란
+#   줄이 지나간 뒤 사람이 모른다. 이 모듈이 안 가는 PC 는 칸이 없다.
+if ($GraphModuleSaid) {
+  Add-Check @{ Name = "$GraphModuleLabel ($($GraphModuleSaid.Say)$(if (-not $GraphModuleSaid.Ok) { ' · 준비하지 못함 — 까닭은 위 「공용 자산」 단계에'}))"
+               Ok = $GraphModuleSaid.Ok; Advice = $true }
+}
 }  # 칸 문 「공용 자산」
 if (Test-StepOn 'tools') {  # 칸 문 「Claude 훅」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 # ── Claude 훅 — **놓았다는 초록과 섰다는 것은 다른 명제다** ──────────────────────────

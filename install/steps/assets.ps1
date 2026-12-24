@@ -168,3 +168,9 @@ if ($pipPkgs -and -not $pipAsked) {
   Start-PipPackages $pipPkgs -Now
   $pipAsked = $true
 }
+
+# ── Teams 로 보내기 · 답장이 쓰는 PowerShell 모듈 — 「프로그램」 걸음이 띄우기 전에 멎은 판만 여기서 띄운다. 거두기는 위와 같이 `finally` 다 ──
+if (-not $graphAsked -and (Test-GraphModuleWanted)) {
+  Start-GraphModule $graphHand -Now
+  $graphAsked = $true
+}

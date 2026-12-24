@@ -138,3 +138,9 @@ if ($pipPkgs) {
   Start-PipPackages $pipPkgs
   $pipAsked = $true
 }
+
+# ── Teams 로 보내기 · 답장이 쓰는 PowerShell 모듈도 백그라운드로 띄운다 — 「공용 자산」 걸음이 거둔다(`Start-GraphModule`) ──
+if (Test-GraphModuleWanted) {
+  Start-GraphModule $graphHand
+  $graphAsked = $true
+}

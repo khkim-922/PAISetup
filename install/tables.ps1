@@ -328,6 +328,15 @@ $VcRedistRcNewer     = @(1638, 0x8A15002B, 0x8A150061, 0x8A15010D, 0x8A15010E)  
 # `msiexec` 가 「깔았고 다시 시작해야 끝난다」로 낸 값(Windows Installer 오류 값) — 벤더 MSI 길(`Invoke-VendorWay`)은 섰다로 친다
 $MsiRcReboot = @(3010, 1641)
 
+# ── Teams 로 보내기 · 답장이 쓰는 PowerShell 모듈 — 「프로그램」 걸음이 `install/graph-module.ps1` 로 깐다 ─────────────────
+# 판은 하나다 — 스킬이 받는 가장 낮은 판이자 없을 때 까는 판. 이보다 새 판이 이미 있으면 그대로 쓴다.
+# ⚠ **「늘 최신」으로 두지 않는다** — 최신을 따라가면 윈도 PowerShell 5.1 에서 안 재 본 판이 모든 PC 에 말없이 깔린다. 올릴 때는 회사 PC 의
+#   5.1 에서 보내기까지 해 보고 이 줄을 고친다.
+$GraphModule      = @{ Name = 'Microsoft.Graph.Authentication'; Version = '2.42.0' }
+$GraphModuleSkill = 'company-teams'            # 이 스킬이 가는 PC 에만 깐다
+$GraphModuleLabel = 'Teams 보내기 모듈'        # 화면에 대는 이름
+$GraphModuleBy    = 'graph-module'             # 장부의 심은 손
+
 # ── winget 에 넘기는 옵션 — 프로그램 · 데스크탑 앱 · CLI 가 같이 쓴다 ─────────────────────────────
 # ⚠ `--source winget` 을 박는다 — 사내에서 빼면 인증서 검증에 걸린다.
 # 판정은 종료코드가 아니라 프로브다 — winget 은 이미 깔려 있으면 「올릴 것이 없다」로 0 이 아닌 값을 낸다.
@@ -526,7 +535,7 @@ $OnlyBundles = [ordered]@{
 #   (claude-config `scripts/build-uninstall-list.ps1` — 배포본 뽑기의 건넴 전 문이 낡음을 잰다).
 #   `Doc` 는 그 줄을 손으로 되돌리는 법이 든 안내 글의 절 제목들이다(미리 보기에서는 `;` 로 잇는다) — 없는 절을 대면 짓는 손이 멈춘다.
 #   · 늘 걷는다(`$UninstallAlways`) — 설치가 넣었다는 기록이 있거나 우리 이름이 든 것. 앞 넷은 걷어내기 묶음의 걸음이 칸을 끈 도구의
-#     것을 걷는 손으로 걷고, 뒤 셋은 끝 걸음이 걷는다. 차례가 곧 걷는 차례다 — 자동 실행 작업이 맨 먼저(남기면 로그온 · 밤 회차가 다
+#     것을 걷는 손으로 걷고, 뒤 넷은 끝 걸음이 걷는다. 차례가 곧 걷는 차례다 — 자동 실행 작업이 맨 먼저(남기면 로그온 · 밤 회차가 다
 #     깐다), `~/.paisetup` 과 고른 도구 값이 맨 나중(그 값을 읽는 손이 다 돈 뒤다)
 #   · 물어서 걷는다(`$UninstallAsk`) — 설치 전부터 쓰던 프로그램일 수 있고 기록 · 글자는 사람의 자료다. 설치가 「깔았다」와 「이미
 #     있었다」를 적어 두지 않아 프로그램은 다 묻는다. 고른 열쇠만 `-Remove` 로 받는다. 프로그램은 설치 표(`$Clis` · `$DesktopApps` ·
@@ -538,6 +547,7 @@ $UninstallAlways = @(
   @{ Label = '설치가 넣은 설정 값'; Doc = @('사용자 환경변수', 'Claude 홈 설정', 'agy 맡기기 값', 'Codex 와 Copilot 맡기기 값'); What = '환경변수와 Claude 설정(settings.json)에 넣은 값 — 설치 뒤 직접 바꾼 값은 그대로 둡니다' }
   @{ Label = '도구에 넣은 규범 · 스킬'; Doc = @('제작자 칸이 놓은 것', '칸 없이 깔린 스킬', '안티그래비티의 훅', '안티그래비티의 리뷰 에이전트', 'Copilot 의 훅과 스킬 설명 한도', 'Codex 훅', '브라우저 MCP', '자동 승인'); What = 'Claude · Codex · agy · Copilot 에 넣은 규범 · 룰 · 에이전트 · 스킬 · 훅, 브라우저 MCP 등록, 자동 승인 설정' }
   @{ Label = '홈 폴더에 넣은 자료'; Doc = @('홈에 깔린 환경 자료'); What = '~/.claude 의 posco · seeds 폴더, 회사 인증서 사본, Node 모듈 연결 — 설치 뒤 직접 고친 파일은 그대로 둡니다' }
+  @{ Label = $GraphModuleLabel; Doc = @('Teams 보내기 모듈'); What = "$($GraphModule.Name) — 설치가 넣은 버전만 지웁니다. 전부터 있던 것과 다른 모듈이 함께 쓰는 것은 그대로 둡니다" }
   @{ Label = '바로 가기'; Doc = @('바로가기'); What = '바탕화면과 시작 메뉴에 만든 설치기 바로 가기' }
   @{ Label = '설치 파일과 기록'; Doc = @('paisetup 폴더와 고른 도구 값', '펴 둔 설치 묶음'); What = '~/.paisetup · %LOCALAPPDATA%\Claude Code Setup 의 설치 파일과 기록, PAISETUP_* 환경변수 — 백업과 설치 로그(logs)는 남기고, 지금 실행 중인 설치 파일은 창을 닫은 뒤 지웁니다' }
 )

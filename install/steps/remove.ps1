@@ -5,6 +5,7 @@ Remove-LedgerFiles
 $null = Remove-OwnedDir (Join-Path $homeDir 'seeds') '홈 씨앗(~/.claude/seeds)'
 Remove-NodeHomeLinks
 Remove-NodeCa
+Remove-GraphModule
 Remove-OurShortcuts
 foreach ($q in @($UninstallAsk | Where-Object { $RemoveKeys -contains $_.Key })) { Invoke-UninstallAsk $q }
 $askLeft = @($UninstallAsk | Where-Object { $RemoveKeys -notcontains $_.Key } | ForEach-Object { $_.Label })
