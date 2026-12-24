@@ -117,8 +117,9 @@ ASK = Measure("부탁", C.ASK_KEY, ask_due, ask_back)
 PUT = Measure("일정에 넣기", C.CAL_PREFIX, put_due, put_back)
 AWAY = Measure("이메일 보고", C.AWAY_KEY, switch_due, said_back)
 ECM = Measure("문서함 읽기", C.ECM_KEY, switch_due, said_back)
+APP = Measure("쓰는 앱", C.COPILOT_KEY, switch_due, said_back)
 TIMES = Measure("보고 시각", C.TIMES_KEY, times_due, said_back)
 APPR = Measure("결재 창 열기", C.APPR_PREFIX, open_due, open_back)
 MAIL = Measure("메일 열기", C.MAIL_PREFIX, open_due, open_back)    # 결재 창 열기와 같은 자
 # 거두는 손 · 넣는 손이 창에서 읽는 칸 — 표시 · 「다시 넣기」와 이 표의 누름 종류마다의 열쇠
-HAND_KEYS = [C.DONE_PREFIX, C.UNQUIET_PREFIX, *(m.key for m in (ASK, PUT, AWAY, ECM, TIMES, APPR, MAIL))]
+HAND_KEYS = [C.DONE_PREFIX, C.UNQUIET_PREFIX, *(m.key for m in (ASK, PUT, AWAY, ECM, APP, TIMES, APPR, MAIL))]

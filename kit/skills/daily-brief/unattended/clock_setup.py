@@ -1,4 +1,4 @@
-"""시계 걸기 · 보고 시각표 · 보기 · 끄기 · 옮겨 받기 — `clock.py register · at · off · away · window-times · status · unregister · adopt` 의
+"""시계 걸기 · 보고 시각표 · 보기 · 끄기 · 옮겨 받기 — `clock.py register · at · off · away · ecm · copilot · window-times · status · unregister · adopt` 의
 손. 작업 스케줄러의 시계 작업 하나(`clock_task`)와 보고 시각표(`brief_schedule`)를 걸고 · 보이고 · 내린다. 시계 판의 코드는 안 부른다.
 
     cmd_register(args, home) · cmd_at(args, home) · cmd_off(args, home) · cmd_away(args, home) · cmd_window_times(args, home)
@@ -15,6 +15,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+import app_switch as AP
 import away_mail as A
 import brief_schedule as S
 import brief_slots as BS
@@ -27,6 +28,7 @@ import clock_book as B
 import clock_task as T
 import ecm_switch as ES
 import task_base as TB
+from app_choice import wanted
 from task_base import shown
 import launch_base as LB
 import scan_door as D
@@ -54,7 +56,8 @@ REAIMED_OFF = " · 꺼 둔 채로"                       # 사람이 작업 스�
 
 def brief_wanted(args, home: pathlib.Path) -> tuple[list[str] | None, LB.Cli | None, str]:
     """`--at` · `--claude` · `--copilot` 을 재어 (보고 시각표, 띄울 명령줄, 거절의 말). 보고를 안 청했으면 (None, None, ""). 시각을 안 주면
-    기본 시각 하나다. 명령줄은 `launch_base.pick_cli` 가 고른다."""
+    기본 시각 하나다. 명령줄은 `launch_base.pick_cli` 가 고르되, 자리를 안 주셨으면 걸어 둔 것을 그대로 싣는다 — 쓰시는 앱은 띄울 때
+    얹히고, 덮어 쓰면 앱을 되돌리실 때 그 자리를 못 찾는다."""
     if args.at is None:
         return None, None, ""
     times, bad = BS.times_given(args.at or [C.BRIEF_AT_DEFAULT])
@@ -67,10 +70,19 @@ def brief_wanted(args, home: pathlib.Path) -> tuple[list[str] | None, LB.Cli | N
     if tight:
         return None, None, f"{tight}. {BW.in_force(held)}"
     given = {C.CLI_CLAUDE: args.claude, C.CLI_COPILOT: args.copilot}
-    cli = LB.pick_cli(given, S.cli_of(held) if held else None)
+    saved, want = S.cli_of(held) if held else None, wanted(home)
+    cli = LB.pick_cli(given, saved, want)
+    if cli is None and want.picked and not any(given.values()):
+        return None, None, f"고르신 {C.APP_NAMES[want.kind]} 의 명령줄이 이 PC 에 없거나 대답하지 않는다. {BW.switch_way(want.kind)}"
     if cli is None:
         return None, None, NO_CLI.format(where=f"({args.claude or args.copilot})" if args.claude or args.copilot else "(PATH)")
-    return times, cli, ""
+    keep = saved is not None and saved.kind != cli.kind and not any(given.values())
+    return times, saved if keep else cli, ""
+
+
+def now_cli(home: pathlib.Path, cli: LB.Cli) -> LB.Cli:
+    """시각표에 싣는 명령줄(`cli`)로 걸면 지금 띄울 것 — 쓰시는 앱이 먼저다(`brief_schedule.running`)."""
+    return S.cli_of(S.running(home, {"cli": cli.kind, "program": str(cli.path)})[0])
 
 
 def held_setting(home: pathlib.Path) -> tuple[dict[str, Any] | None, str]:
@@ -88,13 +100,15 @@ def held_setting(home: pathlib.Path) -> tuple[dict[str, Any] | None, str]:
 
 def save_and_tell(home: pathlib.Path, times: list[str], cli: LB.Cli, hand: pathlib.Path | None, retry: str) -> bool:
     """보고 시각표를 걸고 그 한 줄을 낸다 — 보고 시각의 로그인과 그 값을 늘 말하고, 이 PC 에서 로그인 입구를 못 찾으면 그것도 말한다. 열린
-    보고 창에 알렸으면 그 구절을 붙인다. Copilot 이면 보고 한 판이 요청을 쓴다고 말한다. 걸려 있던 파일을 그 순간 못 읽으면 안 걸고 그렇다고
+    보고 창에 알렸으면 그 구절을 붙인다. Copilot 이면 보고 한 판이 요청을 쓴다고 말한다. 준 자리(`cli`)와 쓰시는
+    앱이 다르면 지금 띄울 것을 댄다. 걸려 있던 파일을 그 순간 못 읽으면 안 걸고 그렇다고
     말한다(`retry` 가 다음 걸음). 걸었으면 True."""
     try:
         S.save(home, times, cli)
     except st.Unreadable as exc:
         print(f"[보고 예약 — 걸지 않았다: 걸려 있던 보고 시각표를 그 순간 못 읽었다({exc}). 다음: {retry}]")
         return False
+    cli = now_cli(home, cli)
     print(f"{set_line(times, cli)}{T.follow(home, times)}{W.tell_window(home)}")
     if cli.kind == C.CLI_COPILOT:
         print(REQUESTS)
@@ -110,6 +124,7 @@ def set_line(times: list[str], cli: LB.Cli) -> str:
 
 def show_brief_plan(home: pathlib.Path, times: list[str], cli: LB.Cli, hand: pathlib.Path | None) -> None:
     """걸면 띄울 것 — 명령 · 보고 시각의 로그인 명령 · 열린 명령 · 막은 명령(`--dry-run`). Copilot 이면 열린 명령은 입구가 거르는 꼴이다."""
+    cli = now_cli(home, cli)
     cmd, settings, _ = L.plan({"times": times, "cli": cli.kind, "program": str(cli.path)}, hand, home)
     print(f"[보고 예약 — {BW.window_words(BS.windows(times, tm.utc_now()))} 띄운다({BW.LOGIN_WORDS}): {shown(cmd)} < {home / C.LAUNCH_PROMPT_FILE}]")
     print("  보고 시각의 로그인: " + (shown(login) if (login := SL.login_command(hand)) else BW.LOGIN_MISSING))
@@ -186,6 +201,13 @@ def cmd_ecm(args, home: pathlib.Path) -> int:
     return switch_command(args, home, "문서함 읽기", "켜면 아침 보고가 중요한 일의 문서함 첨부를 열어 요지를 단다" if on else
                           "끄면 아침 보고에는 문서함 손의 read 를 아예 안 연다 — 대화로 부른 보고는 그대로 연다",
                           lambda chosen: ES.apply_ecm(home, on, chosen))
+
+
+def cmd_copilot(args, home: pathlib.Path) -> int:
+    """일일 보고가 쓸 앱을 고른다 — 켜면 Copilot, 끄면 Claude(`switch_command` · `app_switch.apply_app`)."""
+    on = args.switch == "on"
+    return switch_command(args, home, "쓰는 앱", f"아침 보고 · 바로 맡길 일 · 부탁하기를 {C.APP_NAMES[AP.kind_of(on)]} 로 한다",
+                          lambda chosen: AP.apply_app(home, on, chosen))
 
 
 def cmd_window_times(args, home: pathlib.Path) -> int:

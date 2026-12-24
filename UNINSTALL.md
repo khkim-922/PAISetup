@@ -312,7 +312,7 @@ copilot mcp remove playwright
 
 ### paisetup 폴더와 고른 도구 값
 
-`~/.paisetup/` 폴더와 사용자 환경변수 `PAISETUP_PERSONAL` · `PAISETUP_PICK` · `PAISETUP_SITE` · `PAISETUP_WORK` 는 다른 칸을 다 지운 뒤 지운다.
+`~/.paisetup/` 폴더와 사용자 환경변수 `PAISETUP_PERSONAL` · `PAISETUP_PICK` · `PAISETUP_SITE` · `PAISETUP_UNITS` · `PAISETUP_WORK` 는 다른 칸을 다 지운 뒤 지운다.
 `PAISETUP_DATA_ROOT` 는 [회사 스킬이 D 드라이브에 둔 데이터](#회사-스킬이-d-드라이브에-둔-데이터)와 함께 지운다.
 
 폴더에는 두 층 `~/.paisetup/standard/` · `~/.paisetup/personal/` 과 기록 `~/.paisetup/placed.tsv`, 덮거나 걷기 전에 떠 둔 백업

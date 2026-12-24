@@ -1,10 +1,10 @@
-// 보고 창에서 누르신 것 — 줄의 「끝났음 · 내일 다시 · 이런 건 빼기」은 메일 번호마다, 사이드바 하단 「보고 맞추기」의 보고 시각 · 이메일 보고 · 문서함 읽기와 「다시 넣기」는 제
+// 보고 창에서 누르신 것 — 줄의 「끝났음 · 내일 다시 · 이런 건 빼기」은 메일 번호마다, 왼쪽 목록의 「보고 맞추기」의 보고 시각 · 이메일 보고 · 문서함 읽기와 「다시 넣기」는 제
 // 열쇠로 이 창(file://)의 localStorage 에 남긴다. 일일 보고의 ticks.py 가 로그인 Edge 에서 거두고(시각은 시계 판이 그 손으로 받는다), 거둔
 // 때와 결과를 같은 저장소에 돌려 적는다. 창이 보이는 지금 모습(시각표 · 규칙의 수 · 보고에서 빼는 것 · 내일 다시 볼 것)은 지을 때의 것
 // (`data-state`)과, 그것을 바꾸는 명령 · 시계 판 · 거두기가 열린 창에 바로 적는 것(STATE) 가운데 늦은 것이다 — 창은 제가 못 읽는 파일을
 // 그 길로만 안다. 메일에서 온 글로 글을 짓지 않는다 — 바꾸는 것은 단추의 눌림 · 숨김, 줄의 class, 이 파일이 든 말, 「HH:MM」 꼴로 거른
 // 시각, 받은 글을 글자(textContent)로 옮긴 것, 32자리 메일 번호로만 지은 링크뿐이다. 페이지의 CSP 가 이 글 그대로의 해시만 연다.
-// 기능(줄의 단추 · 보고 시각 · 두 목록 · 일정 넣기 · 메뉴의 두 스위치 · 부탁 · 결재 창 열기 · 메일 열기 · 맡길 일)마다 제 함수 범위에 살고, 바탕(열쇠 · 저장소 · 때의 꼴 ·
+// 기능(줄의 단추 · 보고 시각 · 두 목록 · 일정 넣기 · 메뉴의 두 스위치 · 부탁 · 결재 창 열기 · 메일 열기 · 맡길 일 · 시간표)마다 제 함수 범위에 살고, 바탕(열쇠 · 저장소 · 때의 꼴 ·
 // 지금 모습)만 함께 쓴다 — 한 기능의 이름이 다른 기능의 이름을 덮지 못한다. 남의 기능은 그 기능이 내놓은 문(Marks · Cal · Ask)으로만 부른다.
 (function () {
   "use strict";
@@ -14,7 +14,7 @@
   var UNID = /^$unid_hex$$/;
   var FRESH_CHECK_MS = 26 * 60 * 60 * 1000;          // 비서의 확인(시계 판)이 이만큼 안에 돌았으면 「다음 확인에 받는다」고 말한다(시계 판은 보고 시각마다 · 로그온할 때 돈다)
   var prefsBox = document.getElementById("prefs");
-  // 사이드바 하단 메뉴 — 한 번에 한 칸만 펴고, 편 칸이 사이드바 안에서 보이게 둔다(누름을 안 받는 창에서도 지금 값은 읽는다)
+  // 왼쪽 목록의 메뉴 — 한 번에 한 칸만 펴고, 편 칸이 옆 판 안에서 보이게 둔다(누름을 안 받는 창에서도 지금 값은 읽는다)
   Array.prototype.forEach.call(document.querySelectorAll(".menu-item"), function (d) {
     d.addEventListener("toggle", function () {
       if (!d.open) return;
@@ -22,6 +22,60 @@
       d.scrollIntoView({ block: "nearest" });
     });
   });
+  // ── 옆 판 ── 절을 접어 두고, 왼쪽 목록 · 시간표 · 사람별의 이름을 누르면 그 절(카드의 이름이면 그 카드 하나만)을 오른쪽 판으로 연다.
+  // 요소를 옮기지 않고 그 자리에서 class 만 바꾼다 — 카드에 걸린 단추가 그대로 산다. 저장소가 없는 창에서도 열린다
+  var Sheet = (function () {
+    var layout = document.querySelector(".layout"), open = null, from = null, more = null;
+    var x = document.createElement("button");
+    x.type = "button";
+    x.className = "sheet-x";
+    x.textContent = "닫기";
+    x.addEventListener("click", close);
+    layout.classList.add("folded");
+
+    function close() {
+      if (!open) return;
+      open.classList.remove("in-sheet", "one");
+      Array.prototype.forEach.call(open.querySelectorAll(".has-pick, .is-picked"), function (e) { e.classList.remove("has-pick", "is-picked"); });
+      x.remove();
+      if (more) more.remove();
+      open = more = null;
+      if (from && from.isConnected) from.focus();
+    }
+
+    // 닻이 든 절을 연다 — 카드 하나의 닻이면 그 카드만. 물음은 절 끝의 「답하기」가 고르신 물음을 함께 보내니 절을 통째로 연다. `extra` 는 판 맨 위에 함께 설 요소
+    function show(id, link, extra) {
+      var at = document.getElementById(id), box = at && at.closest("main > section, main > .people, main > .prefs, main > .ask, .menu");
+      if (!box || box.classList.contains("day")) return false;
+      close();
+      from = link;
+      open = box;
+      var row = at.closest(".tasks > li, .rows > li");
+      box.classList.add("in-sheet");
+      Array.prototype.forEach.call(box.querySelectorAll(":scope > .fold"), function (d) { d.open = true; });
+      if (row && row.parentNode.parentNode === box && !box.querySelector(".answer-bar")) {
+        box.classList.add("one");
+        row.classList.add("is-picked");
+        row.parentNode.classList.add("has-pick");
+      }
+      if (extra) box.insertBefore(more = extra, box.firstChild);
+      box.insertBefore(x, box.firstChild);
+      box.scrollTop = 0;
+      if (row && !box.classList.contains("one")) row.scrollIntoView({ block: "center" });
+      x.focus({ preventScroll: true });
+      return true;
+    }
+
+    document.addEventListener("click", function (e) {
+      var a = e.target.closest('a[href^="#"]');
+      if (a && show(a.getAttribute("href").slice(1), a, Day && Day.mover(a))) e.preventDefault();
+      else if (open && e.target.isConnected && !open.contains(e.target)) close();
+    });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    return { close: close };
+  })();
+  var Day = null;
+
   var store = null;
   try {
     if (location.search === "?$via_edge") {
@@ -38,8 +92,8 @@
       var askOff = document.getElementById("ask-off");   // 「누르신 것을 받지 않는다」 한 줄이 부탁 칸의 까닭까지 든다 — 같은 말을 두 줄 세우지 않는다
       if (askOff) askOff.hidden = true;
     }
-    var toBoard = document.querySelector('.toc a[href="#board"]');   // 막대가 안 서는 창 — 그리로 가는 닻도 안 세운다
-    if (toBoard) toBoard.parentNode.hidden = true;
+    var askLink = document.querySelector('.side a[href="#ask"]');   // 칸을 안 꺼내는 창이라 여는 길도 거둔다
+    if (askLink) askLink.parentNode.hidden = true;
     return;
   }
   var prefsOff = document.getElementById("prefs-off");
@@ -92,16 +146,17 @@
     return (d.getMonth() + 1) + "/" + d.getDate() + " " + two(d.getHours()) + ":" + two(d.getMinutes());
   }
 
-  // ── 지금 모습 ── { times, set, room, wait, seen, away, ecm, quiet: [{key, unid, words}], later: [{key, unid, words, due}], at }
+  // ── 지금 모습 ── { times, set, room, wait, seen, away, ecm, app, quiet: [{key, unid, words}], later: [{key, unid, words, due}], at }
   function live() {
     var b = objectOf(prefsBox && prefsBox.getAttribute("data-state")), s = parse(STATE);
     var got = s && s.times && (!b || !(time(s.at) < time(b.at))) ? s : b;
-    if (!got) return { times: [], set: "", quiet: [], later: [], away: {}, ecm: {}, at: "" };
+    if (!got) return { times: [], set: "", quiet: [], later: [], away: {}, ecm: {}, app: {}, at: "" };
     got.times = (got.times || []).filter(function (t) { return CLOCK.test(t); });
     got.quiet = got.quiet || [];
     got.later = got.later || [];
     got.away = got.away || {};
     got.ecm = got.ecm || {};
+    got.app = got.app || {};
     return got;
   }
 
@@ -537,10 +592,11 @@
     return { state: calState, press: pressPut, cancel: cancelPut };
   })();
 
-  // ── 메뉴의 스위치 — 이메일 보고 · 문서함 읽기 ──
+  // ── 메뉴의 스위치 — 이메일 보고 · 문서함 읽기 · Copilot 으로 하기 ──
   // 고름 — { on, at, done(받은 때), said, refused } · 창 곁의 손이 바로(없으면 시계 판이) 받아 건다. 걸어 둔 고른 때(지금 모습의 그 칸 chosen)보다
-  // 앞서 고른 것은 낡았다 — 나중의 말씀(대화)이 이긴다. 이 창을 짓기 전에 받은 고름의 말은 이 창에서 안 쓴다. 지금 값의 한 줄(nowLine)은 지금 모습에서만 온다
-  function Switch(key, name, field, nowLine, talk) {
+  // 앞서 고른 것은 낡았다 — 나중의 말씀(대화)이 이긴다. 이 창을 짓기 전에 받은 고름의 말은 이 창에서 안 쓴다. 지금 값의 한 줄(nowLine)은 지금 모습에서만 온다.
+  // free — 보고가 안 걸렸어도 고르는 스위치(값이 시각표 밖에 산다)
+  function Switch(key, name, field, nowLine, talk, free) {
     var btn = document.getElementById(name + "-switch");
     function chosen(s) {
       var c = parse(key);
@@ -557,14 +613,15 @@
       var s = live(), a = s[field] || {}, c = chosen(s), ch = choiceState(c), who = taker(s);
       var waiting = ch === "pending";
       var on = waiting ? c.on : !!a.on;
-      btn.hidden = !s.times.length;                    // 이 창을 지은 뒤 대화에서 보고를 내렸으면 고를 것이 없다
+      var closed = !free && !s.times.length;
+      btn.hidden = closed;                    // 이 창을 지은 뒤 대화에서 보고를 내렸으면 고를 것이 없다
       btn.setAttribute("aria-checked", on ? "true" : "false");
       var val = document.getElementById(name + "-val");
       if (val) val.textContent = on ? "$switch_on" : "$switch_off";
       var to = document.getElementById(name + "-to");
       if (to) to.textContent = nowLine(a);
       var said = "", word = on ? "켭니다" : "끕니다";
-      if (!s.times.length) said = "지금은 $times_off";
+      if (closed) said = "지금은 $times_off";
       else if (waiting && who === "hand") said = "곧 " + word;
       else if (waiting && who === "clock") said = "비서의 다음 확인(다음 보고 시각이나 로그온)에 " + word + " · 다시 누르시면 취소";
       else if (waiting) said = "비서의 확인이 한동안 돌지 않아 아직 안 바뀌었습니다 — 대화에서 「" + talk + "」 하시면 바로 바뀝니다";
@@ -605,6 +662,14 @@
   var Ecm = Switch("$ecm_key", "ecm", "ecm", function (a) {
     return a.on ? "$ecm_on" : "$ecm_off";
   }, "문서함 첨부 읽어 · 읽지 마");
+  var App = Switch("$app_key", "copilot", "app", function (a) {
+    return a.on ? "$app_on" : "$app_off";
+  }, "보고는 Copilot 으로 해 줘 · Claude 로 해 줘", true);
+
+  // 여는 앱마다 다른 설명 — 두 앱을 고르는 창이면 지금 고르심의 것, 아니면 지을 때의 것(`plain`)
+  function hintOf(el, name, plain) {
+    return (App.on && el.getAttribute(name + (live().app.on ? "-$app_cli" : "-$app_cli_claude"))) || plain;
+  }
 
   // ── 비서에게 부탁하기 ──
   var Ask = (function () {
@@ -657,13 +722,18 @@
     }
 
     function paintSuggest() {
-      if (!topId) return;
+      var hint = document.getElementById("ask-hint");
+      if (!topId) {
+        hint.textContent = hintOf(askIn, "data-hint", hint.textContent);
+        return;
+      }
       var on = topShown();
       askIn.placeholder = on ? askIn.getAttribute("data-top-line") : askIn.getAttribute("data-plain");
       askIn.classList.toggle("suggest", on);
       var tag = document.getElementById("ask-tag");
       if (tag) tag.hidden = !on;
-      document.getElementById("ask-hint").textContent = askIn.getAttribute(on ? "data-top-hint" : "data-hint");
+      var name = on ? "data-top-hint" : "data-hint";
+      hint.textContent = hintOf(askIn, name, askIn.getAttribute(name));
     }
 
     function paintAsk() {
@@ -748,17 +818,22 @@
 
   // ── 여쭐 것에 답하기 ──
   // 절 끝 「답하기」 — 고르신 물음(처음엔 다 골라 둠)을 한 부탁으로 묶어 부탁 칸의 길(Ask.send)로 연다. VS Code 새 대화의 입력 칸에 물음마다
-  // 「→ 」가 채워지고, 사람이 답을 이어 써 보낸다(Copilot 은 받자마자 물음마다 답을 여쭌다). 부탁 칸이 선 창(손이 부탁을 거둘 수 있는 창)에서만 칸과 단추를 꺼낸다
-  (function () {
+  // 「→ 」가 채워지고, 사람이 답을 이어 써 보낸다(Copilot 앱도 같고, Copilot CLI 는 받자마자 물음마다 답을 여쭌다). 부탁 칸이 선 창(손이 부탁을 거둘 수 있는 창)에서만 칸과 단추를 꺼낸다
+  var Answer = (function () {
+    var paints = [];
+    function paint() { paints.forEach(function (p) { p(); }); }
     var ANSWER_HEAD = "여쭐 것에 답합니다 — 물음마다 → 뒤에 답을 이어 썼습니다";
     var bars = document.querySelectorAll(".answer-bar");
-    if (!Ask.on || !bars.length) return;
+    if (!Ask.on || !bars.length) return { paint: paint };
     Array.prototype.forEach.call(bars, function (bar) {
       var sec = bar.closest("section");
       if (!sec) return;
       Array.prototype.forEach.call(sec.querySelectorAll(".ask-pick"), function (p) { p.hidden = false; });
       bar.hidden = false;
-      var note = bar.querySelector(".answer-note"), first = note.textContent;
+      var note = bar.querySelector(".answer-note"), built = note.textContent, busy = false;
+      function rest() { if (!busy) note.textContent = hintOf(note, "data-hint", built); }
+      paints.push(rest);
+      rest();
       bar.querySelector(".answer-go").addEventListener("click", function () {
         var picked = Array.prototype.filter.call(sec.querySelectorAll(".ask-pick input"), function (i) { return i.checked; });
         if (!picked.length) {
@@ -772,10 +847,12 @@
         var lines = [ANSWER_HEAD];
         picked.forEach(function (i, n) { lines.push((n + 1) + ". " + i.getAttribute("data-q") + "\n   → "); });
         Ask.send(lines.join("\n"), "", "");
-        note.textContent = Ask.here() ? Ask.here().said : "고르신 물음으로 새 대화를 엽니다 — 창 맨 위 「비서에게 부탁하기」에 여는 상태가 섭니다.";
-        if (!Ask.here()) setTimeout(function () { note.textContent = first; }, 15000);
+        note.textContent = Ask.here() ? Ask.here().said : "고르신 물음으로 새 대화를 엽니다 — 왼쪽 목록의 「비서에게 부탁하기」에 여는 상태가 섭니다.";
+        busy = true;
+        if (!Ask.here()) setTimeout(function () { busy = false; rest(); }, 15000);
       });
     });
+    return { paint: paint };
   })();
 
   // ── 결재 창 열기 ──
@@ -876,7 +953,7 @@
   // ── 맡길 일 ──
   var Tasks = (function () {
     // 누름 — RUN<창 이름>~<누른 때(ms)> 에 { at, brief, ids(그 차례대로 할 일의 번호), cal(같이 누른 「일정 넣기」 줄의 번호 — 창의 그림만 쓴다),
-    // how(batch) }. 창 곁의 손이 맡으면 taken 을, 하는 동안 TASK<창 이름>/<번호> 에 일마다 { run, state, at, said, items, facts,
+    // picks(메일의 글이 선 일마다 고르신 말들 — 글에 선 차례), how(batch) }. 창 곁의 손이 맡으면 taken 을, 하는 동안 TASK<창 이름>/<번호> 에 일마다 { run, state, at, said, items, facts,
     // more, session } 을, 다 하면 누름에 { ended, end, said } 를 적는다. 손이 없으면 누를 때 맺어 두고(end $press_nohand), 누른 지 RUN_TAKE_MS 안에
     // 손이 안 맡으면 창이 맺는다($press_noanswer) — 손도 그보다 늦은 누름은 안 맡는다. 맡은 뒤 손의 숨 표가 끊기면 창은 맺지 않는다 — 뒤의 실행은
     // 손과 따로 돌아, 창이 아는 것은 연락이 끊겼다는 것뿐이다. 끝을 듣지 못한 일은 「알 수 없음」으로 서고 다시 맡기기를 내지 않는다 — 손이
@@ -886,15 +963,21 @@
     var OPENED = Date.now();                           // 이 창이 선 때 — 다시 연 창은 손이 숨 표를 적을 틈을 준 뒤에야 손과 연락이 끊겼다고 읽는다
     var taskRows = Array.prototype.slice.call(document.querySelectorAll(".todo-row[data-t]"));
     var talkRows = Array.prototype.slice.call(document.querySelectorAll(".todo-row[data-talk]"));
-    var boards = Array.prototype.slice.call(document.querySelectorAll(".board"));
-    var topBoard = document.getElementById("board");
+    var board = document.getElementById("board");
+    var PICK = "$pick_prefix";                         // 메일의 글에서 고르신 말 — PICK<창 이름>/<번호> 에 [{ v, own }]. 누름이 그 말(picks)을 싣고 간다
+    var letters = {};                                  // 일의 번호 → 그 글의 정하실 말 칸들
+    Array.prototype.forEach.call(document.querySelectorAll(".letter[data-letter]"), function (sheet) {
+      letters[sheet.getAttribute("data-letter")] = Array.prototype.slice.call(sheet.querySelectorAll(".pick"));
+    });
     var ticked = {};                                   // 표시를 푸신 줄 — 이 창에서만(맡기기 전의 고름이라 남기지 않는다)
     var pressedHere = false;
+    var states = {};                                   // 일마다 맨 나중에 그린 상태(`rowState` 의 st) — 시간표가 읽는다
     var tasksBusy = false;                             // 걸린 누름 · 기다리는 「일정 넣기」가 있나 — 있으면 2초마다 다시 그린다
     var PILL = { wait: ["기다림", ""], $card_doing: ["하는 중", "wait"], $card_done: ["됨", "ok"], $card_asked: ["여쭐 것", "need"], $card_failed: ["못 함", "no"],
                  stopped: ["못 함", "no"], $card_unsure: ["확인 안 됨", "no"], nohand: ["못 맡김", "no"], late: ["지남", ""], lost: ["알 수 없음", "wait"] };
     var W = {
-      all: "{n}건", some: "{n}건 가운데 {k}건 표시", go: "표시한 {n}건 맡기기", left: "뺀 {n}건 — {what}",
+      go: "표시한 {n}건 맡기기",
+      blank: "글에 고르실 말이 {n}곳 남았습니다 — 고르시면 맡기실 수 있습니다", blankTag: "고르실 말 {n}",
       running: "하는 중 · {n}건 가운데 {k}건 끝", done: "다 함 · {n}건 · {t}", asked: "여쭐 것 {n}건", nohand: "못 맡김", stopped: "못 끝냄",
       pressed: "맡겼습니다 · {t} — 위에서부터 차례로 합니다. 창을 닫으셔도 계속하고, 다시 여시면 결과가 그대로 서 있습니다.",
       runningSaid: "{t} 에 맡기셨습니다 — 끝난 것은 카드마다 섰습니다. 창을 닫으셔도 계속합니다.",
@@ -908,8 +991,9 @@
       lostSaid: "{t} 에 맡기신 일은 뒤에서 이어지고 있을 수 있습니다 — 이 창을 돕는 비서 프로그램과 연락이 끊겨 어디까지 됐는지 모릅니다. 대화에서 「보고해 줘」 로 보고를 다시 띄우시면 실제로 어떻게 됐는지가 카드마다 섭니다.",
       lostRow: "비서 프로그램과 연락이 끊겨 이 일이 어떻게 됐는지 아직 모릅니다 — 뒤에서 하고 있을 수 있습니다",
       died: "도중에 멈췄습니다 · {t} — 비서 프로그램이 끝까지 가지 못했습니다. {counts}.",
+      diedApp: " {app} 로 돌던 판입니다 — 그 앱의 한도가 찼거나 로그인이 풀렸으면 「보고 맞추기」에서 앱을 바꾸신 뒤 다시 맡겨 주세요.",
       partly: "다 마쳤습니다 · {t} — {counts}. 까닭은 카드마다 섰습니다.",
-      noVscode: "이 PC 에는 VS Code 의 Claude Code 도 Copilot CLI 도 없어 여기서는 이어 가실 수 없습니다 — 쓰시는 대화 창에서 「그 일 이어서 해 줘」 하고 말씀해 주세요.",
+      noVscode: "이 PC 에는 VS Code 의 Claude Code 도 Copilot 도 없어 여기서는 이어 가실 수 없습니다 — 쓰시는 대화 창에서 「그 일 이어서 해 줘」 하고 말씀해 주세요.",
       doing: "{t} 에 맡기셨습니다 — 끝나면 여기에 결과가 섭니다",
       failedLogin: "사내 로그인이 끊겨 하지 못했습니다 · {t} — 바뀐 것은 없습니다",
       failedStop: "하지 않았습니다 — 앞의 일 도중에 비서 프로그램이 멈췄습니다. 바뀐 것은 없습니다",
@@ -988,6 +1072,45 @@
       return { st: s === "$card_doing" ? "$card_doing" : "wait", rec: rec, run: run };
     }
 
+
+    // 정하실 말 한 자리의 지금 말 — 안 고르셨으면 빈 글
+    function picked(p) {
+      var s = p.querySelector("select"), o = s.options[s.selectedIndex];
+      return (o && o.getAttribute("data-own") ? p.querySelector("input").value : s.value).replace(/\s+/g, " ").trim();
+    }
+
+    function blanks(id) {
+      return (letters[id] || []).filter(function (p) { return !picked(p); }).length;
+    }
+
+    function paintPick(p) {
+      var s = p.querySelector("select"), o = s.options[s.selectedIndex];
+      p.querySelector("input").hidden = !(o && o.getAttribute("data-own"));
+      p.classList.toggle("open", !picked(p));
+    }
+
+    function keepPicks(id) {
+      try {
+        store.setItem(PICK + pageName() + "/" + id, JSON.stringify(letters[id].map(function (p) {
+          return { v: picked(p), own: !p.querySelector("input").hidden };
+        })));
+      } catch (e) { /* 못 남겨도 이 창에서는 고르신 대로 맡긴다 */ }
+    }
+
+    function restorePicks(id) {
+      var kept = parse(PICK + pageName() + "/" + id);
+      letters[id].forEach(function (p, n) {
+        var k = Array.isArray(kept) && kept[n], s = p.querySelector("select");
+        if (k && typeof k.v === "string") {
+          for (var i = 0; i < s.options.length; i++) {
+            var own = !!s.options[i].getAttribute("data-own");
+            if (k.own ? own : !own && s.options[i].value === k.v) { s.selectedIndex = i; break; }
+          }
+          if (k.own) p.querySelector("input").value = k.v;
+        }
+        paintPick(p);
+      });
+    }
 
     // 결과의 몸 — said(문단 · 줄바꿈으로 가른다) · items([{label, unid, note}] — 메일 하나에 한 줄) · facts([[이름, 값]]) · more(회색 끝말)
     function resultBody(rec, cls) {
@@ -1101,7 +1224,7 @@
       var go = row.querySelector("button.put"), chip = row.querySelector(".st");
       var note = row.nextElementSibling, box = note.nextElementSibling;
       tickBox.hidden = !i.tick;
-      input.disabled = st === "late";
+      input.disabled = st === "late" || !!i.blank;
       input.checked = i.pick && i.on;
       go.hidden = !x.cancel;                           // 카드의 단추는 기다리는 「일정 넣기」를 거두는 것뿐이다 — 맡기기는 막대 하나에서
       chip.hidden = st === "idle" || !!x.cancel;
@@ -1110,7 +1233,10 @@
         chip.className = "st" + (PILL[st][1] ? " " + PILL[st][1] : "");
       }
       row.classList.toggle("muted", st === "late" || (i.tick && !input.checked));
-      var n = rowNote(x);
+      (letters[row.getAttribute("data-t")] || []).forEach(function (p) {   // 맡긴 글은 그 뒤에 안 바뀐다
+        p.querySelector("select").disabled = p.querySelector("input").disabled = !pickable(st, true);
+      });
+      var n = i.blank ? [fmt(W.blank, { n: i.blank }), ""] : rowNote(x);
       note.textContent = n[0];
       note.className = "put-note" + (n[1] ? " " + n[1] : "");
       if (!x.cal) paintRun(row, box, x);
@@ -1129,7 +1255,7 @@
       }
       if (input) {
         input.hidden = !i.tick;
-        input.disabled = st === "late";
+        input.disabled = st === "late" || !!i.blank;
         input.checked = i.pick && i.on;
       }
       stat.textContent = "";
@@ -1137,6 +1263,7 @@
         var at = x.cal ? x.at : x.rec && x.rec.at;
         stat.appendChild(el("span", "st" + (PILL[st][1] ? " " + PILL[st][1] : ""), PILL[st][0] + (st === "$card_done" && at ? " · " + hm(at) : "")));
       }
+      if (i.blank) stat.appendChild(el("span", "st need", fmt(W.blankTag, { n: i.blank })));
       li.classList.toggle("muted", st === "late" || (i.tick && !input.checked));
     }
 
@@ -1150,7 +1277,7 @@
 
     // 막대 — 맡긴 판이 없으면 목록의 셈과 누름, 판이 있으면 맨 나중 판의 지금과(그 판이 끝났으면) 남은 목록의 누름. 판이 돌거나 손과 연락이
     // 끊긴 동안은 목록을 닫는다 — 끝을 듣지 못한 일이 있는데 또 맡기면 같은 일이 두 번 된다. 줄마다 고를 수 있나 · 목록에 들었나를 `infos` 에 단다
-    function paintBoards(infos, runs) {
+    function paintBoard(infos, runs) {
       var handed = runs.length > 0, open = true, nohandOk = true;
       var chipText = "", chipCls = "", said = "", saidCls = "";
       if (handed) {
@@ -1192,6 +1319,7 @@
         } else if (last.end === "$press_session" || last.end === "$press_stopped" || c.failed || c.unsure) {
           chipText = W.stopped; chipCls = "no"; saidCls = "no";
           said = fmt(last.end === "$press_session" ? W.login : last.end === "$press_stopped" ? W.died : W.partly, { t: t, counts: counts(c) });
+          if (last.end === "$press_stopped" && App.on && last.cli) said += fmt(W.diedApp, { app: last.cli === "$app_cli" ? "$app_copilot" : "$app_claude" });
         } else if (c.asked) {
           chipText = fmt(W.asked, { n: c.asked }); chipCls = "need"; saidCls = "need";
           said = fmt(W.askedSaid, { d: c.done, n: c.asked, t: hm(askedRows[0].x.rec.at), c: askedRows.map(function (i) { return cardOf(i.row); }).join(" · ") });
@@ -1206,52 +1334,30 @@
       }
       infos.forEach(function (i) {
         i.pick = open && pickable(i.x.st, nohandOk);
-        i.tick = i.pick || (open && i.x.st === "late");   // 표시 칸이 서나 — 카드의 줄과 머리 막대의 줄이 같은 자로 선다
+        i.blank = i.pick ? blanks(i.id) : 0;           // 안 고르신 말이 남은 글은 고르실 때까지 맡길 목록에 못 든다
+        i.pick = i.pick && !i.blank;
+        i.tick = i.pick || !!i.blank || (open && i.x.st === "late");   // 표시 칸이 서나 — 카드의 줄과 머리 막대의 줄이 같은 자로 선다
         i.on = inList(i.id, i.x.st, handed);
       });
       var pool = infos.filter(function (i) { return i.tick; });
       var on = pool.filter(function (i) { return i.pick && i.on; }), off = pool.filter(function (i) { return i.pick && !i.on; });
-      var cnt = {}, order = [];
-      on.forEach(function (i) { var k = i.row.getAttribute("data-k"); if (!(k in cnt)) { cnt[k] = 0; order.push(k); } cnt[k]++; });
-      var kinds = order.map(function (k) { return k + " " + cnt[k]; }).join(" · ");
-      var nText = !pool.length ? "" : on.length === pool.length ? fmt(W.all, { n: pool.length }) : fmt(W.some, { n: pool.length, k: on.length });
-      var left = off.length ? fmt(W.left, { n: off.length, what: off.map(function (i) { return cardOf(i.row, true) + " 「" + i.row.getAttribute("data-kind") + "」"; }).join(" · ") }) : "";
       var canGo = on.length + off.length > 0;
-      // 맡길 줄이 없고 막대가 말할 거리도 없으면 막대와 그리로 가는 닻을 안 세운다 — 「0건 · 표시한 0건 맡기기」는 누를 것이 없는 단추다.
+      // 맡길 줄이 없고 막대가 말할 거리도 없으면 막대를 안 세운다 — 「0건 · 표시한 0건 맡기기」는 누를 것이 없는 단추다.
       // 「일정 넣기」 줄은 제 누름으로 넣고 그 끝은 카드가 말한다
       var nothing = !handed && !canGo;
-      var toBoard = document.querySelector('.toc a[href="#board"]');
-      if (toBoard) toBoard.parentNode.hidden = nothing;
-      if (nothing) {
-        boards.forEach(function (bd) { bd.hidden = true; });
-        return;
-      }
-      boards.forEach(function (bd) {
-        bd.hidden = false;
-        bd.querySelector(".bar-n").textContent = nText;
-        var kk = bd.querySelector(".bar-kinds");
-        kk.textContent = kinds;
-        kk.hidden = !kinds;
-        var chip = bd.querySelector(".bar-st");
-        chip.hidden = !chipText;
-        chip.textContent = chipText;
-        chip.className = "st bar-st" + (chipCls ? " " + chipCls : "");
-        var go = bd.querySelector(".board-go");
-        go.hidden = !canGo;
-        go.textContent = fmt(W.go, { n: on.length });
-        go.disabled = !on.length;
-        go.onclick = function () { pressTasks(on); };
-        var s = bd.querySelector(".board-said"), h = bd.querySelector(".bar-hint");
-        s.hidden = !said;
-        s.textContent = said;
-        s.className = "board-said" + (saidCls ? " " + saidCls : "");
-        if (h) h.hidden = !!said || !canGo;              // 설명은 머리 칸 아래 막대에만 선다
-        var l = bd.querySelector(".end-left");
-        if (l) {
-          l.hidden = !left;
-          l.textContent = left;
-        }
-      });
+      board.querySelector(".bar").hidden = nothing;       // 일의 이름은 늘 보인다
+      if (nothing) return;
+      var chip = board.querySelector(".bar-st"), go = board.querySelector(".board-go"), s = board.querySelector(".board-said");
+      chip.hidden = !chipText;
+      chip.textContent = chipText;
+      chip.className = "st bar-st" + (chipCls ? " " + chipCls : "");
+      go.hidden = !canGo;
+      go.textContent = fmt(W.go, { n: on.length });
+      go.disabled = !on.length;
+      go.onclick = function () { pressTasks(on); };
+      s.hidden = !said;
+      s.textContent = said;
+      s.className = "board-said" + (saidCls ? " " + saidCls : "");
     }
 
     // 누름 — 목록에 든 줄 모두를 위에서부터. 「일정 넣기」 줄은 제 누름을 남기고, 나머지는 누름 하나에 차례대로 — 한 누름의 일들은 사내 로그인
@@ -1265,6 +1371,9 @@
           if (b) { Cal.press(b); cal.push(i.id); } else ids.push(i.id);
         });
         var now = new Date(), rec = { at: now.toISOString(), brief: pageName(), ids: ids, cal: cal, how: "batch" };
+        ids.forEach(function (id) {
+          if (letters[id]) (rec.picks = rec.picks || {})[id] = letters[id].map(picked);
+        });
         if (!ids.length) { rec.ended = rec.at; rec.end = "$press_done"; }            // 「일정 넣기」뿐인 누름 — 손이 맡을 일이 없다
         else if (!handAlive()) { rec.ended = rec.at; rec.end = "$press_nohand"; }
         store.setItem(RUN + pageName() + "~" + now.getTime(), JSON.stringify(rec));
@@ -1300,16 +1409,17 @@
     function paintTasks() {
       var runs = allRuns();
       var infos = taskRows.map(function (r) { return { row: r, id: r.getAttribute("data-t"), x: rowState(r, runs) }; });
-      if (boards.length) paintBoards(infos, runs);
+      if (board) paintBoard(infos, runs);
       var byId = {};
-      infos.forEach(function (i) { byId[i.id] = i; paintRow(i.row, i.x, i); });
-      if (topBoard) {
-        Array.prototype.forEach.call(topBoard.querySelectorAll(".brow[data-t]"), function (li) {
+      infos.forEach(function (i) { byId[i.id] = i; states[i.id] = i.x.st; paintRow(i.row, i.x, i); });
+      if (board) {
+        Array.prototype.forEach.call(board.querySelectorAll(".brow[data-t]"), function (li) {
           var i = byId[li.getAttribute("data-t")];
           if (i) paintBrow(li, i.row, i.x, i);
         });
       }
       paintTalks();
+      if (Day) Day.paint();
       tasksBusy = runs.some(function (r) { return !r.v.ended; }) || infos.some(function (i) { return i.x.st === "wait"; });
     }
 
@@ -1319,6 +1429,17 @@
         if (!i.matches || !i.matches("input[data-t]")) return;
         ticked[i.getAttribute("data-t")] = i.checked;
         paintTasks();
+      });
+      Object.keys(letters).forEach(function (id) {
+        restorePicks(id);
+        letters[id].forEach(function (p) {
+          function changed() { paintPick(p); keepPicks(id); paintTasks(); }
+          p.querySelector("select").addEventListener("change", function () {
+            changed();
+            if (!p.querySelector("input").hidden) p.querySelector("input").focus();
+          });
+          p.querySelector("input").addEventListener("input", changed);
+        });
       });
       taskRows.forEach(function (row) {
         row.querySelector("button.put").addEventListener("click", function () {
@@ -1332,20 +1453,194 @@
         var b = row.querySelector(".talk-go");
         if (b) b.addEventListener("click", function () { Ask.send(row.getAttribute("data-words"), row.getAttribute("data-talk"), ""); });
       });
-      if (topBoard) {
-        var tg = topBoard.querySelector(".bar-toggle");
-        tg.addEventListener("click", function () {
-          var o = topBoard.classList.toggle("is-open");
-          tg.setAttribute("aria-expanded", o ? "true" : "false");
-          tg.textContent = tg.getAttribute(o ? "data-close" : "data-open");
-        });
-      }
     }
 
     return { on: !!(taskRows.length || talkRows.length),
              paint: function () { if (taskRows.length || talkRows.length) paintTasks(); },
              tick: function () { if (tasksBusy) paintTasks(); },
+             stateOf: function (id) { return states[id] || ""; },
              talks: paintTalks };
+  })();
+
+  // ── 시간표 ── 지은 때의 자리(파이썬이 셈했다) 위에서 지금만 따라간다: 지난 토막을 흐리게 · 「지금」 표지 · 안 끝낸 할 일을 지금이나 다음 비는 시간으로 ·
+  // 옮기신 자리 · 넘침의 말 · 맡긴 일이 되어 돌아온 일. 옮기신 자리는 이 보고의 것 하나만 남긴다
+  Day = (function () {
+    var day = document.getElementById("day");
+    if (!day) return null;
+    var MOVES = "$day_key", LATER = "later", MINUTE = 60 * 1000;
+    var all = function (q, root) { return Array.prototype.slice.call((root || day).querySelectorAll(q)); };
+    var works = all(".work"), slots = all(".slot[data-s]"), later = day.querySelector(".slot.later"), timed = slots.length > 0;
+    var frees = slots.filter(function (s) { return s.classList.contains("free"); });
+    var ready = day.querySelector(".ready"), painted = NaN, held = null;
+    var num = function (e, name) { return Number(e.getAttribute(name)); };
+    works.forEach(function (w) {
+      w.home = w.closest(".slot");
+      all("a", w).forEach(function (a) { a.draggable = false; });
+    });
+    slots.forEach(function (s) { s.word = s.querySelector(".tm").textContent; });
+
+    // 자정에서 센 지금의 분 — 다른 날의 시간표면 NaN 이라 어느 토막도 지나지 않는다
+    function nowMinute() {
+      var d = new Date();
+      return day.getAttribute("data-date") === d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) ? d.getHours() * 60 + d.getMinutes() : NaN;
+    }
+
+    function moves() {
+      var v = parse(MOVES);
+      return v && v.page === pageName() && v.to && typeof v.to === "object" ? v.to : {};
+    }
+
+    function move(work, to) {
+      var v = moves();
+      v[work.getAttribute("data-anchor") + (work.getAttribute("data-back") || "")] = to;
+      try { store.setItem(MOVES, JSON.stringify({ page: pageName(), to: v })); } catch (e) { return; }
+      paint();
+    }
+
+    function lengthWords(n) {
+      var h = Math.floor(n / 60), m = n % 60;
+      return [h ? h + "시간" : "", m ? m + "분" : ""].filter(Boolean).join(" ") || "0분";
+    }
+
+    function doneNow(work) {
+      var card = document.getElementById(work.getAttribute("data-anchor"));
+      return !!card && (card.classList.contains("is-done") || card.classList.contains("is-later") || card.classList.contains("is-quiet"));
+    }
+
+    // 할 일이 적힌 토막 — 옮기신 자리가 먼저, 아니면 지은 자리
+    function chosen(work, to) {
+      var key = to[work.getAttribute("data-anchor") + (work.getAttribute("data-back") || "")];
+      if (key === LATER && later) return later;
+      return frees.filter(function (s) { return s.getAttribute("data-s") === key; })[0] || work.home;
+    }
+
+    // 적힌 토막이 지났고 안 끝낸 일인가 — 앞의 비는 시간으로 옮겨 앉는다
+    function rolls(work, at, now) { return at !== later && !work.classList.contains("is-done") && num(at, "data-e") <= now; }
+
+    // 옮겨 앉을 토막 — 걸리는 시간이 다 드는 다음 비는 시간, 없으면 바로 다음 것. `used` 는 토막마다 이미 앉은 안 끝낸 일의 분이다
+    function ahead(work, at, now, used) {
+      var next = frees.filter(function (s) { return num(s, "data-e") > now; });
+      return next.filter(function (s) {
+        return num(s, "data-e") - Math.max(num(s, "data-s"), now) - (used[s.getAttribute("data-s")] || 0) >= num(work, "data-min");
+      })[0] || next[0] || at;
+    }
+
+    // 비서 칸은 첫 줄 곁에 서고, 두 칸에 걸친 줄 앞까지의 줄만큼 내려온다
+    function spanHelper(slot) {
+      var side = slot.querySelector(".mine > .helper"), n = 0;
+      if (!side) return;
+      all(".work:not([hidden])", slot).every(function (w) { return !w.classList.contains("with") && ++n; });
+      side.style.setProperty("--span", Math.max(1, n));
+    }
+
+    function paintSlot(slot, now) {
+      var s = num(slot, "data-s"), e = num(slot, "data-e"), blank = slot.querySelector(".blank");
+      slot.classList.toggle("is-past", e <= now);
+      slot.classList.toggle("is-now", s <= now && now < e);
+      slot.querySelector(".tm").textContent = s <= now && now < e ? "$day_now" : slot.word;
+      if (frees.indexOf(slot) < 0) return;
+      var here = all(".work:not([hidden])", slot), need = 0;
+      here.forEach(function (w) {
+        var gone = w.classList.contains("is-done"), due = w.querySelector(".due"), late = !gone && w.hasAttribute("data-due") && num(w, "data-due") <= Math.max(s, now || 0);
+        if (!gone) need += num(w, "data-min");
+        if (!due) return;
+        if (w.dueWords === undefined) { w.dueWords = due.textContent; w.dueLate = due.classList.contains("late"); }
+        due.textContent = late && !w.dueLate ? "기한이 지난 자리입니다" : w.dueWords;
+        due.classList.toggle("late", late || w.dueLate);
+      });
+      var over = need - (e - Math.max(s, now || 0));
+      blank.hidden = here.length > 0 && !(need && over > 0 && !(e <= now));
+      blank.textContent = here.length ? lengthWords(Math.max(0, over)) + "$day_over" : "$day_empty";
+      blank.classList.toggle("late", here.length > 0);
+    }
+
+    function paintHands(now) {
+      var jobs = all(".brow[data-t]").map(function (li) { return Tasks.stateOf(li.getAttribute("data-t")); });
+      var open = jobs.filter(function (st) { return st === "idle"; }).length;
+      if (jobs.length) day.querySelector(".cols .helper .s").textContent = open ? "맡기실 일 " + open : "맡기신 일 " + jobs.length;
+      if (!ready) return;
+      ready.hidden = !(now < num(ready, "data-until")) || !jobs.some(function (st) { return st === "idle" || st === "wait" || st === "$card_doing"; });
+      ready.textContent = open ? "지금 맡기시면 " + ready.getAttribute("data-out") + "에 나오실 때 되어 있습니다" : ready.getAttribute("data-out") + "에 나오셔서 보시면 됩니다";
+    }
+
+    function paintTalk(b) {
+      var go = document.querySelector('.todo-row[data-talk="' + b.getAttribute("data-go") + '"] .talk-go');
+      var said = b.parentNode.querySelector(".day-said");      // 못 열었다는 말 — 카드는 접혀 있어 이 줄에서 보인다
+      b.hidden = !go || go.hidden;
+      if (!go) return;
+      b.textContent = go.textContent;
+      b.disabled = go.disabled;
+      said.textContent = go.closest(".todo-row").nextElementSibling.textContent;
+      said.hidden = !said.textContent;
+    }
+
+    function paint() {
+      var now = nowMinute(), to = moves();
+      painted = now;
+      works.forEach(function (w) {
+        w.classList.toggle("is-done", doneNow(w));
+        if (w.hasAttribute("data-back")) w.hidden = Tasks.stateOf(w.getAttribute("data-back")) !== "$card_done";
+      });
+      if (timed) {
+        var used = {}, at = works.map(function (w) { return chosen(w, to); });
+        var take = function (w, slot) {
+          var s = slot.getAttribute("data-s");
+          if (s && !w.hidden && !w.classList.contains("is-done")) used[s] = (used[s] || 0) + num(w, "data-min");
+        };
+        works.forEach(function (w, i) { if (!rolls(w, at[i], now)) take(w, at[i]); });      // 제자리에 있는 일을 먼저 세어야 옮겨 앉을 일이 찬 토막에 안 든다
+        works.forEach(function (w, i) { if (rolls(w, at[i], now)) take(w, at[i] = ahead(w, at[i], now, used)); });
+        works.forEach(function (w, i) {
+          var mine = at[i].querySelector(".mine");
+          if (w.parentNode !== mine) mine.insertBefore(w, mine.querySelector(".opt, .blank"));
+        });
+        slots.forEach(function (s) { paintSlot(s, now); });
+      }
+      all(".slot.free").forEach(spanHelper);
+      if (later) later.hidden = !later.querySelector(".work:not([hidden])") && !held;
+      paintHands(now);
+      all(".day-talk").forEach(paintTalk);
+    }
+
+    function slotName(slot) { return slot === later ? LATER : slot.getAttribute("data-s"); }
+
+    // 판 맨 위의 「하실 때」 — 끌지 않고도 옮기시게. 시간표의 할 일 이름으로 연 판에만 선다
+    function mover(link) {
+      var work = link.closest(".work");
+      if (!work || !timed) return null;
+      var now = nowMinute(), box = el("label", "sheet-move", "하실 때"), pick = el("select");
+      frees.concat(later || []).forEach(function (s) {
+        if (num(s, "data-e") <= now && s !== later) return;
+        var o = el("option", "", s === later ? "$day_later" : s.querySelector(".tm").textContent);
+        o.value = slotName(s);
+        o.selected = s.contains(work);
+        pick.appendChild(o);
+      });
+      pick.addEventListener("change", function () { move(work, pick.value); });
+      box.appendChild(pick);
+      return box;
+    }
+
+    all(".day-talk").forEach(function (b) {
+      b.addEventListener("click", function () {
+        document.querySelector('.todo-row[data-talk="' + b.getAttribute("data-go") + '"] .talk-go').click();
+        paint();
+      });
+    });
+    if (timed) {
+      var targets = frees.concat(later || []);
+      works.forEach(function (w) {
+        w.draggable = true;
+        w.addEventListener("dragstart", function (e) { held = w; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", ""); });
+        w.addEventListener("dragend", function () { held = null; targets.forEach(function (s) { s.classList.remove("drop"); }); paint(); });
+      });
+      targets.forEach(function (s) {
+        s.addEventListener("dragover", function (e) { if (held && !s.classList.contains("is-past")) { e.preventDefault(); s.classList.add("drop"); } });
+        s.addEventListener("dragleave", function (e) { if (!s.contains(e.relatedTarget)) s.classList.remove("drop"); });
+        s.addEventListener("drop", function (e) { if (held && !s.classList.contains("is-past")) { e.preventDefault(); move(held, slotName(s)); } });
+      });
+    }
+    return { paint: paint, mover: mover,
+             tick: function () { var now = nowMinute(); if (now !== painted && !(isNaN(now) && isNaN(painted)) && !held) paint(); } };
   })();
 
   // ── 다시 그리기 — 기능마다의 그리기를 차례대로 ──
@@ -1356,18 +1651,23 @@
     Tasks.paint();
     Away.paint();
     Ecm.paint();
+    App.paint();
     Ask.paint();
+    Answer.paint();
     Appr.paint();
+    if (Day) Day.paint();                            // 카드의 표시 · 맡긴 일의 상태를 읽으니 맨 뒤에 그린다
   }
 
   window.addEventListener("storage", paintAll);
   window.addEventListener("focus", paintAll);
-  if (Tasks.on || Away.on || Ecm.on || Times.on || Ask.on || Appr.on || Mail.on) {   // 걸린 누름 · 고름 · 부탁의 말이 손의 숨 표 · 흐른 때로 바뀐다 — 걸린 것이 없으면 안 그린다
+  if (Tasks.on || Away.on || Ecm.on || App.on || Times.on || Ask.on || Appr.on || Mail.on || Day) {   // 걸린 누름 · 고름 · 부탁의 말이 손의 숨 표 · 흐른 때로 바뀐다 — 걸린 것이 없으면 안 그린다
     window.setInterval(function () {
       Tasks.tick();
       Away.tick();
       Ecm.tick();
+      App.tick();
       Times.tick();
+      if (Day) Day.tick();
       if (Mail.pending()) Mail.tick();               // 손은 이 탭의 저장소에 바로 쓴다 — 그 쓰기는 이 탭에 storage 사건을 안 일으킨다
       if (Appr.pending()) Appr.paint();
       if (Ask.pending()) {

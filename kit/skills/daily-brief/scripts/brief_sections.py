@@ -67,7 +67,7 @@ def is_empty_done(sec: Section) -> bool:
         if b.kind == "list":
             words += [w for i in b.lines for w in (i.text, *i.subs)]
         else:
-            words += [*b.lines, *b.label, *b.after]
+            words += b.lines
     return all(NONE_LINE.match(w.strip()) for w in words)
 
 

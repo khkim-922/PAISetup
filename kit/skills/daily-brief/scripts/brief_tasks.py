@@ -13,8 +13,9 @@ import sys
 from dataclasses import dataclass
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 보고 글 읽기 — `-I` 로 돌아도 싣는다
-from brief_cards import FACT, card_head, card_name, split_facts  # noqa: E402
+from brief_cards import FACT, card_head, card_name, split_facts, without_slot  # noqa: E402
 from brief_inline import plain, with_numbers  # noqa: E402
+from brief_letter import Letter, letter_of  # noqa: E402
 from brief_put import PUT_SPLIT, Put, no_time_of, put_of  # noqa: E402
 from brief_sections import report_items  # noqa: E402
 from brief_text import Item, Report, parse  # noqa: E402
@@ -23,9 +24,9 @@ from task_kinds import BAD, DO_FIELD, FIELD_KINDS, NAMED, VIA_NONE, VIA_PUT, VIA
 # 맡길 일 — 카드의 낱낱 가운데 종류 표가 대는 칸(`task_kinds.DO_FIELD` · `FIELD_KINDS`). 무엇을 · 어느 갈래로 맡길지는 보고를 짓는 모델이
 # 적고, 창은 적힌 것을 보이고 누름을 남길 뿐이다 — 종류를 짐작하거나 꼴이 틀린 줄을 고쳐 읽지 않는다
 TASK_FIELDS = (DO_FIELD, *FIELD_KINDS)
-TOP_MARK = "추천"                               # 받는 종류(`Kind.topped`)의 칸 끝에 붙여 창 머리의 칸에 미리 세운다 — 보고 하나에 하나까지
+TOP_MARK = "추천"                               # 받는 종류(`Kind.topped`)의 칸 끝에 붙여 부탁 칸에 미리 세운다 — 보고 하나에 하나까지
 TASK_ID_LEN = 12                               # 일의 번호 — 카드 머리 · 칸의 차례 · 칸의 글에서 낸 해시의 앞
-# 창의 할 일 줄 하나의 꼴(`row_shape`) — 꼴이 틀린 칸 · 「대화로 할 일」 · 그 가운데 창 머리의 추천 · 열쇠를
+# 창의 할 일 줄 하나의 꼴(`row_shape`) — 꼴이 틀린 칸 · 「대화로 할 일」 · 그 가운데 부탁 칸의 추천 · 열쇠를
 # 못 받은 일정 넣기 · 누를 수 있는 일정 넣기 · 누를 수 있는 다른 일. 줄을 짓는 쪽과 세는 쪽은 이 이름으로만 가른다
 ROW_BAD, ROW_TALK, ROW_TALK_TOP, ROW_UNKEYED, ROW_PUT, ROW_RUN = ("bad", "talk", "talk-top", "unkeyed", "put", "run")
 
@@ -48,12 +49,23 @@ class Task:
     values: tuple[tuple[str, str], ...]   # 뒤의 실행에 넘길 값 — 칸마다 (이름, 적힌 그대로의 값)(`Kind.values`)
     put: Put | None = None          # 「일정 넣기」의 값 — 일정 손 미리 보기 답 그대로
     top: bool = False               # 「대화로 할 일」에 붙은 추천 표
+    name: str = ""                  # 비서가 지은 일의 이름(`Kind.named`)
+    people: str = ""                # 사람 칸의 분들 — 사람이 읽는 이름
+    title: str = ""                 # 적은 제목(새 메일 · 회의)
+    mail: str = ""                  # 답할 메일의 번호(대문자)
+    letter: Letter | None = None    # 메일의 글 — 글을 드는 종류(`Kind.letter`)의 칸 아래 선 것
+    body: str = ""                  # 고르신 말까지 채운 글 — 창 곁의 손이 넘기기 직전에 채운다(`Letter.filled`)
     lines: tuple[str, ...] = ()     # 카드의 머리와 맡길 일 밖의 낱낱 — 보고 글에 적힌 그대로(메일 · 사람 링크가 든다)
 
     @property
     def kind(self) -> str:
         """종류 이름 — 카드에 적힌 그대로, 꼴이 틀린 칸이면 빈 글. 기록 · 뒤의 실행 · 창이 이 이름으로 그 일의 종류를 적는다."""
         return self.row.name
+
+    @property
+    def label(self) -> str:
+        """사람이 읽는 일의 이름 — 비서가 이름을 짓는 종류(`Kind.named`)면 그 이름, 아니면 종류 이름."""
+        return self.name or self.kind
 
     def run_lines(self) -> list[str]:
         """뒤에서 하는 실행에 줄 카드의 줄 — 보고 글에 적힌 그대로의 머리 · 낱낱 뒤에 그 일의 값(`values`)을 「이름: 값」 한 줄씩. 실행이 방과
@@ -104,29 +116,34 @@ def cell_row(field_name: str, written: str, put: Put | None) -> tuple[Kind, Cell
 
 
 def task_of(field_name: str, value: str, tid: str, card: str, num: str | None, evidence: tuple[str, ...],
-            lines: tuple[str, ...] = ()) -> Task:
+            lines: tuple[str, ...] = (), letter: list[str] | None = None) -> Task:
     """칸 하나 → Task — 넣을 일정(`put_in`)과 종류의 줄 · 이름 붙은 값(`cell_row`)을 고르고, 사람 칸의 사람들(`Kind.persons`)과 사람이 읽는 칸의
     말(`shown_of`)을 한 번 지어 그 줄의 셈(줄 · 무엇이 되나 · 시작 · 넘길 값)을 한 번씩 부른다."""
     written = cell_text(value)
     put = put_in(field_name, value)
     row, cells, top = cell_row(field_name, written, put)
+    made = letter_of(letter) if letter and row.letter else None
+    if made is not None and made.broken:            # 고르실 자리가 글자로 남은 글 — 맡기면 그대로 메일에 선다
+        row, cells, top, made = BAD, Cells(), False, None
     people = row.persons(cells)
     shown = shown_of(cells, people)
     return Task(id=tid, field=field_name, row=row, written=written, card=card, num=num, evidence=evidence,
                 line=row.line(cells, shown, put, written), cons=row.said(cells, people), start=row.start(cells, put),
-                values=tuple(row.values(cells)), put=put, top=top, lines=lines)
+                values=tuple(row.values(cells)), put=put, top=top, lines=lines,
+                name=plain(cells.name), people=shown.people, title=cells.title, mail=cells.mail.upper(),
+                letter=made)
 
 
 # ── 카드 하나 → 맡길 일 ───────────────────────────────────────────────────
 
-def task_cells(subs: list[str]) -> tuple[list[tuple[str, str]], list[str]]:
-    """낱낱 → (맡길 일의 칸 (이름, 값) · 나머지 낱낱). 맡길 일의 칸은 낱낱 어디에 있어도 떼어 낸다 — 점 사이에 끼어도 글자로 남지 않게."""
-    cells: list[tuple[str, str]] = []
+def task_cells(subs: list[str]) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """낱낱 → (맡길 일의 칸 (이름, 값, 낱낱 그대로) · 나머지 낱낱). 맡길 일의 칸은 낱낱 어디에 있어도 떼어 낸다 — 점 사이에 끼어도 글자로 남지 않게."""
+    cells: list[tuple[str, str, str]] = []
     rest: list[str] = []
     for s in subs:
         m = FACT.match(s)
         if m and m.group("label").strip() in TASK_FIELDS:
-            cells.append((m.group("label").strip(), m.group("value")))
+            cells.append((m.group("label").strip(), m.group("value"), s))
         else:
             rest.append(s)
     return cells, rest
@@ -140,7 +157,7 @@ def evidence_of(it: Item, card: str, points: list[str], facts: list[tuple[str, s
 
 
 def task_id(it: Item, pos: int, label: str, value: str, seen: dict[str, int] | None) -> str:
-    """일의 번호 — 카드 머리 · 칸의 차례 · 칸의 글에서 낸 해시의 앞(`TASK_ID_LEN`). 같은 보고 글이면 창과 창 곁의 손이 같은 번호를 낸다.
+    """일의 번호 — 카드 머리 · 칸의 차례 · 칸의 글(그 아래 메일의 글까지)에서 낸 해시의 앞(`TASK_ID_LEN`). 같은 보고 글이면 창과 창 곁의 손이 같은 번호를 낸다.
     `seen` 을 주면 한 보고 안에서 겹친 번호에 「-n」을 붙이고 센 수를 거기 적는다(같은 카드를 두 번 쓴 글)."""
     tid = hashlib.sha256(f"{plain(it.text)}\x1f{pos}\x1f{label}\x1f{value.strip()}".encode("utf-8")).hexdigest()[:TASK_ID_LEN]
     if seen is None:
@@ -150,17 +167,17 @@ def task_id(it: Item, pos: int, label: str, value: str, seen: dict[str, int] | N
 
 
 def take_card(it: Item, seen: dict[str, int] | None = None) -> tuple[list[Task], list[str], list[tuple[str, str]], bool]:
-    """줄 하나 → (맡길 일, 앞의 점, 끝의 칸, 시각 없는 모임인가). 맡길 일의 칸을 떼고(`task_cells`) → 남은 낱낱을 점과 칸으로 가르고 → 시각
+    """줄 하나 → (맡길 일, 앞의 점, 끝의 칸, 시각 없는 모임인가). 「시간표:」 칸을 빼고 맡길 일의 칸을 떼고(`task_cells`) → 남은 낱낱을 점과 칸으로 가르고 → 시각
     없는 모임의 칸을 떼고 → 칸마다 번호(`task_id`)와 카드의 근거(`evidence_of`)를 단 Task 를 짓는다. `seen` 은 `task_id` 로 간다."""
-    cells, rest = task_cells(it.subs)
+    cells, rest = task_cells(without_slot(it.subs))
     points, facts = split_facts(rest)
     no_time, facts = no_time_of(facts)
     if not cells:
         return [], points, facts, no_time
     card = card_name(it)
     evidence = evidence_of(it, card, points, facts)
-    tasks = [task_of(label, value, task_id(it, pos, label, value, seen), card, it.num, evidence, (it.text, *rest))
-             for pos, (label, value) in enumerate(cells, 1)]
+    tasks = [task_of(label, value, task_id(it, pos, label, "\n".join([value.strip(), *it.letters.get(sub, [])]), seen), card, it.num, evidence, (it.text, *rest), it.letters.get(sub))
+             for pos, (label, value, sub) in enumerate(cells, 1)]
     return tasks, points, facts, no_time
 
 
@@ -219,7 +236,7 @@ def pressable_put(t: Task) -> Put | None:
 
 
 def row_shape(t: Task, top_id: str | None) -> str:
-    """창의 할 일 줄 하나의 꼴(`ROW_…`) — 대화로 할 일은 창 머리의 추천(`top_id`)인가로, 넣을 일정이 든 일은 누를 수 있나(`pressable_put`)로
+    """창의 할 일 줄 하나의 꼴(`ROW_…`) — 대화로 할 일은 부탁 칸의 추천(`top_id`)인가로, 넣을 일정이 든 일은 누를 수 있나(`pressable_put`)로
     가른다."""
     if t.row.via == VIA_NONE:
         return ROW_BAD

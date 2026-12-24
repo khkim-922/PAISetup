@@ -28,14 +28,18 @@ CAL_PREFIX = "brief-cal:"                      # 「일정에 넣기」의 누�
 HAND_KEY = "brief-hand"                        # 창 곁의 거두는 손이 살아 있다는 숨 표 — 창이 누름 직후의 말을 고르는 데 쓴다
 AWAY_KEY = "brief-away"                        # 「보고 맞추기」의 「이메일 보고」 켜고 끄기 — 창 곁의 손이(없으면 시계 판이) 받아 건다
 ECM_KEY = "brief-ecm"                          # 「보고 맞추기」의 「문서함 읽기」 켜고 끄기 — 받는 길은 「이메일 보고」와 같다
+COPILOT_KEY = "brief-copilot"                  # 「보고 맞추기」의 「Copilot 으로 하기」 켜고 끄기 — 받는 길은 「이메일 보고」와 같다
 HAND_BEAT_S = 5                                # 그 손이 숨 표를 적는 사이(초)
 HAND_STALE_S = 3 * HAND_BEAT_S                 # 창은 숨 표가 이만큼 넘게 없으면 손이 없다고 본다
 # 띄울 명령줄의 갈래 — 사람 없는 실행(unattended)과 창 머리의 부탁이 같은 이름을 쓴다. Copilot CLI 는 이 이름들 차례로 PATH 에서 찾는다
 CLI_CLAUDE, CLI_COPILOT = "claude", "copilot"
 COPILOT_NAMES = ("copilot.exe", "copilot")
+COPILOT_DROP_ENV = ("GH_TOKEN", "GITHUB_TOKEN")   # Copilot 을 띄울 때 걷는 값 — 있으면 저장된 로그인(회사 계정)보다 앞서 다른 계정으로 돈다. Copilot 전용 값(COPILOT_GITHUB_TOKEN)은 사람이 일부러 준 것이라 둔다
+COPILOT_APP = "copilot-app"                    # 부탁을 여는 앱의 셋째 — Copilot 데스크톱 앱(창 머리의 부탁만 쓴다 · 사람 없는 실행은 CLI 다)
+APP_NAMES = {CLI_CLAUDE: "Claude", CLI_COPILOT: "Copilot"}   # 사람에게 대는 이름
+APP_FILE = "daily-brief-app.json"              # 사용자 폴더 — 사람이 고르신 앱(`app_choice` 하나가 쓴다)
 COPILOT_ANSWER_TIMEOUT_S = 30                  # 찾은 copilot 이 `--version` 에 대답하길 기다리는 시한 — npm 판은 node 를 띄워 첫 판이 느리다
-# 창 머리의 「비서에게 부탁하기」 — 친 말을 채운 Claude Code 대화를 VS Code 의 작업 폴더 창에 연다(곁의 asks.py). VS Code 의 Claude Code 가 없고
-# Copilot CLI 가 있으면 작업 폴더에서 Copilot 을 새 콘솔 창에 띄워 부탁을 보낸다. 부탁은 한 번에 하나다 —
+# 창 머리의 「비서에게 부탁하기」 — 친 말을 채운 대화를 쓰시는 앱에 연다(곁의 asks.py — VS Code 의 Claude Code · Copilot). 부탁은 한 번에 하나다 —
 # 여는 동안 단추가 잠긴다. 거두는 것은 창 곁의 손뿐이고 스캔 판은 안 거둔다 — 자리를 뜬 뒤에 VS Code 가 뜨면 놀란다
 ASK_KEY = "brief-ask"
 ASK_TAKE_S = 3 * HAND_BEAT_S                   # 누른 뒤 이 안에 손이 안 거두면 창이 「못 열었다」로 맺고, 손도 그보다 늦은 부탁은 안 연다
@@ -52,11 +56,12 @@ MAIL_OPEN_S = 60                               # 손이 메일 한 통을 여는
                                                # 창은 손이 맡은 뒤 이만큼에 ASK_TAKE_S 를 더해 기다린 뒤 쥔 탭을 링크로 보낸다
 ASK_OPEN_CEILING_S = 30                       # 손이 작업 폴더 창이 서기를 기다리는 천장 — 정한 시간으로 기다리지 않고 그 상태를 본다
 OPENED = "opened"                              # 부탁 · 결재 창 열기의 끝 — 열었다(창이 그 칸을 「됐다」로 세운다)
-ASK_NO_VSCODE = "이 PC 에는 VS Code 의 Claude Code 도 Copilot CLI 도 없어 여기서는 부탁하실 수 없습니다 — 쓰시는 대화 창에서 말씀해 주세요."
+ASK_NO_VSCODE = "이 PC 에는 VS Code 의 Claude Code 도 Copilot 도 없어 여기서는 부탁하실 수 없습니다 — 쓰시는 대화 창에서 말씀해 주세요."
 ASK_DIR = ".brief-asks"                             # 작업 폴더 안 — Copilot 에 보낸 부탁 글 한 장씩(그 Copilot 이 읽는다)
 TASK_BAD = "적힌 꼴이 틀려 이 창에서는 맡기실 수 없습니다 — 대화에서 말씀해 주세요"
 # 창이 남기는 누름 · 창 곁의 손이 적는 결과 — 열쇠의 꼴과 칸은 `references/DESIGN.md` 「맡길 일」의 표가 원본이다
 RUN_PREFIX = "brief-run:"                      # 누름 하나 — <창 이름>~<누른 때(ms)>
+PICK_PREFIX = "brief-pick:"                    # 메일의 글에서 고르신 말들 — <창 이름>/<일의 번호>. 창만 쓰고 읽는다(누름이 그 말을 싣고 간다)
 PRESS_REFUSED = "refused"                      # 누름의 끝 — 창 곁의 손이 아무것도 넘기지 못했다(까닭은 일마다). 창은 「못 맡김」으로 세운다
 TASK_PREFIX = "brief-task:"                    # 일 하나의 결과 — <창 이름>/<일의 번호>
 # 창에 적는 맡긴 일의 끝 — 카드마다의 상태(`brief-task:` 의 `state` — 창은 줄의 상태로 그대로 쓴다)와 누름의 끝(`brief-run:` 의 `end` — 아무도 안

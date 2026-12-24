@@ -7,6 +7,7 @@
     python -X utf8 -I clock.py off [--dry-run] [--dir …]
     python -X utf8 -I clock.py away on|off [--chosen-at <고른 때>] [--dry-run] [--dir …]
     python -X utf8 -I clock.py ecm on|off [--chosen-at <고른 때>] [--dry-run] [--dir …]
+    python -X utf8 -I clock.py copilot on|off [--chosen-at <고른 때>] [--dry-run] [--dir …]
     python -X utf8 -I clock.py window-times HH:MM [HH:MM …] [--window-base [HH:MM …]] --chosen-at <고른 때> [--dir …]
     python -X utf8 -I clock.py status [--dry-run] [--dir …]
     python -X utf8 -I clock.py unregister [--dry-run] [--dir …]
@@ -19,11 +20,13 @@ tick — 작업 스케줄러가 보고 시각마다와 로그온할 때 부르�
     판이 떼어 띄운 지킴이다 — 그 보고가 끝나기를 기다렸다가 한 판을 돌아, 스스로 한 로그인을 곧 돌려준다.
 register · status · unregister — 작업 스케줄러의 시계 작업 하나(`clock_task.TASK_NAME`)를 걸고 · 보이고 · 지운다. 깨우는 때는 보고
     시각표의 시각마다와 로그온할 때이고, 시각을 걸고 바꾸면(at · 보고 창) 걸린 시계도 따라 고친다. 쌓인 파일은 안 건드린다.
-at · off — 보고 시각표(시각 하나 이상 · 서울)와 띄울 명령줄(claude · copilot)을 걸고 · 내린다. 시각은 전부를 준다. 보고 시각을 거는 것이 곧 그 시각의 스스로
+at · off — 보고 시각표(시각 하나 이상 · 서울)와 바탕으로 삼을 명령줄(claude · copilot)의 자리를 걸고 · 내린다 — 띄울 앱은 띄울 때마다 다시 고른다. 시각은 전부를 준다. 보고 시각을 거는 것이 곧 그 시각의 스스로
     로그인이다(그날 첫 시각에 한 번 · 뒤 시각은 세션이 끊겨 있을 때 · 시각 사이에는 안 한다).
 away — 이메일 보고 — 켠 PC 에서만 시계 판의 코드가 사람 없이 띄운 보고를 칸마다 한 통 본인 주소로 보낸다.
 ecm — 문서함 읽기 — 켜면 아침에 저절로 띄우는 보고가 중요한 일의 문서함 첨부를 열고, 꺼져 있으면 문서함 손을 아예 안 연다. 칸이
     없으면 끔이다. 대화로 부른 보고는 이 값과 상관없이 연다.
+copilot — 쓰는 앱 — 켜면 아침 보고 · 바로 맡길 일 · 부탁하기를 Copilot 으로, 끄면 Claude 로 한다. 고르지 않았으면 `app_choice` 가 가른다.
+    보고가 안 걸렸어도 바뀐다.
 window-times — 보고 창에서 고르신 시각(창 곁의 손이 준다) — 시계 판이 창에서 받을 때와 같은 자로 재고 건다.
 adopt — 시계를 이 홈으로 옮겨 받는다 — 걸린 시계가 다른 홈의 입구 · 손을 부르면 이 홈의 것으로 다시 걸며, 시계가
     없으면 보고 시각표가 있는 PC 에만 건다. 메일함 스캔의 작업에는 기대지 않는다(설치는 업데이트 때 한 홈에서 부른다). 여러 번 불러도 같다.
@@ -55,7 +58,8 @@ AT_HELP = (f"보고 시각표 — 시각 하나 이상(서울 · 빈칸이나 �
            f"{C.BRIEF_WAIT_MIN}분 · 그날 자정까지) 사내 세션이 서는 첫 판에 일일 보고를 한 번 띄운다. 시각마다 {C.BRIEF_ROOM_MIN}분 넘게 띄어야 걸린다. "
            f"보고 시각에 비서 쪽 사내 세션이 끊겨 있으면 그 판이 스스로 로그인해 메일함을 읽고 띄운다 — 그러면 {C.CUT_SCREENS}이 끊겨 "
            f"거기서 앱을 새로 못 띄우다가, 그 보고가 끝나면 곧 로그인을 평소 Edge 로 돌려준다(거는 줄이 말한다)")
-CLI_HELP = "띄울 {kind} 의 자리 — 둘 다 없으면 걸어 둔 것, 그것도 없으면 PATH 에서 claude, 그다음 copilot 을 찾는다"
+CLI_HELP = ("띄울 {kind} 의 자리 — 둘 다 없으면 쓰시는 앱, 걸어 둔 것, PATH 의 claude, copilot 차례로 찾는다. 어느 앱으로 할지는 "
+            "clock.py copilot on|off 가 바꾼다")
 CHOSEN_HELP = "보고 창에서 고르신 때(창 곁의 손이 준다 · 나중의 말씀이 이긴다)"
 
 
@@ -90,7 +94,8 @@ def parser() -> argparse.ArgumentParser:
     o.add_argument("--dry-run", action="store_true")
     switches = [sub.add_parser(name, help=words) for name, words in (
         ("away", "이메일 보고를 켜고 끈다 — 켜면 사람 없이 띄운 보고를 칸마다 한 통 본인 주소(켤 때 주소록의 「나」)로 보낸다"),
-        ("ecm", "문서함 읽기를 켜고 끈다 — 켜면 아침 보고가 중요한 일의 문서함 첨부를 연다(기본은 꺼짐)"))]
+        ("ecm", "문서함 읽기를 켜고 끈다 — 켜면 아침 보고가 중요한 일의 문서함 첨부를 연다(기본은 꺼짐)"),
+        ("copilot", "쓰는 앱을 바꾼다 — 켜면 아침 보고 · 바로 맡길 일 · 부탁하기를 Copilot 으로, 끄면 Claude 로 한다"))]
     for w in switches:
         w.add_argument("switch", choices=("on", "off"))
         w.add_argument_group(cli.DOORS_TITLE, "창 곁의 손(presses.py)이 보고 창의 누름을 넘길 때 쓴다 — 끝 줄 하나(그 창에 적을 말)와 종료 값으로 답한다"
@@ -129,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     if home is None:
         print(f"[시계 — {D.NO_HOME}]")
         return U.EXIT_STOPPED
-    return {"register": U.cmd_register, "at": U.cmd_at, "off": U.cmd_off, "away": U.cmd_away, "ecm": U.cmd_ecm, "window-times": U.cmd_window_times,
+    return {"register": U.cmd_register, "at": U.cmd_at, "off": U.cmd_off, "away": U.cmd_away, "ecm": U.cmd_ecm, "copilot": U.cmd_copilot, "window-times": U.cmd_window_times,
             "status": U.cmd_status, "unregister": U.cmd_unregister, "adopt": U.cmd_adopt,
             "lend": LN.cmd_lend, "release": LN.cmd_release}[args.command](args, home)
 

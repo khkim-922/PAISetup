@@ -13,6 +13,7 @@ APPROVAL_ID = r"[0-9A-Za-z]+\.\d+\.\d+\.\d+"        # 결재 문서 id 의 꼴 �
 # 원본을 못 싣는다 — 어긋나도 창 곁의 손이 보고 글에 선 id 만 넘기고 결재 손이 제 꼴로 다시 거른다
 APPROVAL = re.compile(rf"^{APPROVAL_ID}$")
 OVER = re.compile(r"\{!([^{}\n]{1,40})\}")         # 붉은 표지(기한 지남) — 사람별의 그 일 곁에도 단다
+PILL = re.compile(r"\{!?([^{}\n]{1,40})\}")        # 표지 하나 — 붉은 것이든 회색이든
 
 # 링크 글의 한 글자 — 대괄호 밖의 글자, 또는 속에 대괄호가 없는 대괄호 한 묶음. 메일 · 사람 · 방 · 절 링크가 다 이 꼴로 글을 읽는다
 LABEL = r"(?:[^\[\]\n]|\[[^\[\]\n]*\])"
@@ -79,6 +80,16 @@ def with_numbers(text: str) -> str:
 def mails_in(text: str) -> list[str]:
     """글에 링크로 선 메일 번호들(대문자 · 쓴 차례 · 겹침 없이) — `[글](mail:<번호>)` 가운데 번호 꼴인 것만. 창 곁의 손은 이 목록에 든 메일만 연다."""
     return refs_in(text, "ref", UNID, str.upper)
+
+
+def mail_label(text: str, unid: str) -> str:
+    """글에서 그 메일(대문자 번호)로 가는 첫 링크의 보일 글 — 없으면 빈 글. 굵게의 속도 읽는다."""
+    for m in INLINE.finditer(text):
+        if m.group("ref") is not None and m.group("ref").upper() == unid:
+            return m.group("label")
+        if m.group("bold") is not None and (got := mail_label(m.group("bold"), unid)):
+            return got
+    return ""
 
 
 def approvals_in(text: str) -> list[str]:

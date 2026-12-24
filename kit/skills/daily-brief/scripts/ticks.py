@@ -12,12 +12,14 @@
     고른 것을 낡았다고 알고, 대화에서 바꾸신 것을 다음 시계 판을 기다리지 않고 보인다. 대화의 명령은 같은 알림을 함수로 부른다 — `state.sync`)
 
     --dir — 보고 글(brief-….md)이 사는 사용자 폴더. 한 번만 받는다 · 그 안의 이름이 가장 늦은 보고 글 하나만 고친다
-    --times-done · --away-done · --ecm-done — 같은 스킬의 시계 판(`unattended/clock.py tick`)이 부른다. 열린 file: 탭이 없으면 아무것도 안
+    python -X utf8 -I ticks.py --dir <사용자 폴더> --copilot-done <고르신 때> --said <말> [--refused] 쓰는 앱을 받았나를 돌려 적는다
+    --times-done · --away-done · --ecm-done · --copilot-done — 같은 스킬의 시계 판(`unattended/clock.py tick`)이 부른다. 열린 file: 탭이 없으면 아무것도 안
     연다(고르신 것을 읽는 쪽은 그 판이 `window_door.read_choices` 로 함수로 부른다)
     --presses · --watch — 곁의 `presses.py` 가 든다(그 머리말). 열린 보고 창이 없으면 아무것도 안 연다
 
 표시는 창(file://)의 localStorage 에 있다(`assets/report.js`). 로그인 Edge(스킬 ep-login 이 연 디버깅 포트 — `EDGE_DEBUG_PORT`,
-없으면 그 스킬의 `places.json` 의 `edge_port`)의 file: 탭 하나에서 읽고, 열린 file: 탭이 없으면 가장 늦은 보고 창을 뒤 탭으로 잠깐 열어 읽고 닫는다. 옮긴 표시에는 남긴 때를
+없으면 그 스킬의 `places.json` 의 `edge_port`)의 file: 탭 하나에서 읽고, 열린 file: 탭이 없으면 가장 늦은 보고 창을 뒤 탭으로 잠깐 열어 읽고
+닫는다. 그 Edge 가 안 떠 있으면 창 없이 띄워 읽는다(`edge.lend` — 평소 Edge 의 로그인이 안 서면 못 띄운다). 옮긴 표시에는 남긴 때를
 적어 두어 다시 옮기지 않고, 그 절에 이미 든 메일 번호도 더하지 않는다. 부르는 곳은 이 PC 의 디버깅 포트뿐이다 — 메일함에 닿지 않는다.
 
 내는 것 — 표준 출력의 끝 줄이 더한 수 · 이미 든 수 · 고친 보고 글을 말하고, 거둘 수 없었으면 「다음: …」이 뒤에 선다. 그 앞 줄들이
@@ -65,7 +67,7 @@ PREFS_UNWRITTEN = ("표시를 못 남겼다 — 보고 맞춤 파일을 못 썼�
                    "쓸 수 있는지 보고 다시 부른다")
 UNSTAMPED = "경고: 보고 글 · 맞춤 파일에는 남겼지만 창에 「남겼다」를 못 적었다({exc}) — 다음 판이 보고 글에 든 번호를 보고 다시 더하지 않는다"
 # Edge 에 못 닿은 끝의 다음 걸음 — 부르는 쪽이 둘이라(보고를 짓는 실행 · 「끝났어」를 받은 대화) 둘 다 댄다. 보고 글 자리는 거두려던 그 글이다
-NO_EDGE_NEXT = ("다음: 보고를 짓는 중이면 이 줄을 「이 보고가 본 데」의 못 본 것에 적고 잇는다(「끝났음」 표시가 이 보고에 안 닿았다) · "
+NO_EDGE_NEXT = ("다음: 보고를 짓는 중이면 누르신 표시가 이 보고에 안 닿았다고 제목 바로 밑에 알리고 잇는다(lane.md 「읽는다」의 꼴 — 몇 번째인지까지) · "
                 "대화면 말씀하신 일만 보고 글 {latest} 에 더하고 잇는다")
 EDGE_LOST = "표시를 못 거뒀다 — 로그인 Edge 와 주고받다 멈췄다({exc}). 누르신 표시는 그 Edge 에 남아 다음에 거둔다. " + NO_EDGE_NEXT
 PREFS_UNREAD = "표시를 못 거뒀다 — 보고 맞춤 파일을 못 읽었다({path}: {exc}). 표시는 창에 그대로 있다. 다음: 그 파일을 확인하고 다시 부른다"
@@ -312,8 +314,9 @@ def parser() -> argparse.ArgumentParser:
     way.add_argument("--times-done", metavar="고르신_때", help="고르신 시각을 받았나를 그 창에 돌려 적는다(시계 판이 부른다)")
     way.add_argument("--away-done", metavar="고르신_때", help="고르신 이메일 보고를 받았나를 그 창에 돌려 적는다(시계 판이 부른다)")
     way.add_argument("--ecm-done", metavar="고르신_때", help="고르신 문서함 읽기를 받았나를 그 창에 돌려 적는다(시계 판이 부른다)")
-    doors.add_argument("--said", default="", help="--times-done · --away-done · --ecm-done 과 함께 — 그 창에 보일 한 줄")
-    doors.add_argument("--refused", action="store_true", help="--times-done · --away-done · --ecm-done 과 함께 — 안 받았다")
+    way.add_argument("--copilot-done", metavar="고르신_때", help="고르신 앱을 받았나를 그 창에 돌려 적는다(시계 판이 부른다)")
+    doors.add_argument("--said", default="", help="--times-done · --away-done · --ecm-done · --copilot-done 과 함께 — 그 창에 보일 한 줄")
+    doors.add_argument("--refused", action="store_true", help="--times-done · --away-done · --ecm-done · --copilot-done 과 함께 — 안 받았다")
     way.add_argument("--presses", action="store_true", help="열린 보고 창의 「일정에 넣기」 누름을 거둬 넣는다(시계 판이 부른다)")
     way.add_argument("--watch", action="store_true", help="보고 창 곁에 남아 누름을 바로 거둔다(창을 여는 손이 띄운다)")
     doors.add_argument("--within", type=int, default=0, metavar="초", help="--presses 와 함께 — 이 안에 끝낼 수 있는 넣기만 시작한다")
@@ -333,6 +336,8 @@ def main(argv: list[str] | None = None) -> int:
         return D.door(folder, args.away_done, args.said, args.refused, M.AWAY)
     if args.ecm_done is not None:
         return D.door(folder, args.ecm_done, args.said, args.refused, M.ECM)
+    if args.copilot_done is not None:
+        return D.door(folder, args.copilot_done, args.said, args.refused, M.APP)
     return gather(folder)
 
 

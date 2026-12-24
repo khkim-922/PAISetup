@@ -1,5 +1,5 @@
 """보고 글을 제목 · 절 · 덩이로 가른다(`parse` → `Report` · `Section` · `Block` · `Item`) — 줄의 꼴(머리 · 번호 · 「-」 · 들여 쓴 낱낱 · 인용 ·
-「@」 시간줄 · 가름줄)만 읽고, 줄 안의 꼴 · 카드 · 절의 뜻은 곁의 읽기(`brief_inline` · `brief_cards` · `brief_sections` · `brief_tasks`)가 든다.
+가름줄)만 읽고, 줄 안의 꼴 · 카드 · 절의 뜻은 곁의 읽기(`brief_inline` · `brief_cards` · `brief_sections` · `brief_tasks`)가 든다.
 파일 · 망에 닿지 않는다. 꼴의 원본은 스킬 폴더의 `lane.md` 「보고 글의 꼴」이다.
 """
 
@@ -13,11 +13,10 @@ HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 NUMBERED = re.compile(r"^(\d{1,3})[.)]\s+(.*)$")
 BULLET = re.compile(r"^[-*+]\s+(.*)$")
 SUB = re.compile(r"^(?: {2,}|\t)\s*(?:[-*+]|\d{1,3}[.)])\s+(.*)$")
+LETTER = re.compile(r"^(?: {2,}|\t)\s*>\s?(.*)$")              # 낱낱 아래의 글 — 답장 · 새 메일의 본문(`brief_letter`)
 INDENTED = re.compile(r"^(?: {2,}|\t)\s*(\S.*)$")
 QUOTE = re.compile(r"^>\s?(.*)$")
-CLOCK = re.compile(r"^@\s+(.*)$")
 THEMATIC = re.compile(r"^ {0,3}([-*_])(?:\s*\1){2,}\s*$")
-DASH = re.compile(r"\s+[—–-]\s+")             # 시간줄의 가름 — 빈칸을 끼운 줄표(「 — 」)
 
 
 @dataclass
@@ -26,15 +25,14 @@ class Item:
     num: str | None                 # 쓴 번호 — 「-」 줄이면 None
     text: str
     subs: list[str] = field(default_factory=list)
+    letters: dict[str, list[str]] = field(default_factory=dict)   # 낱낱(그 글 그대로)마다 그 아래 「> 」로 선 줄들
 
 
 @dataclass
 class Block:
-    """보고 글의 덩이 하나 — 꼴(문단 · 목록 · 인용 · 시간줄 · 작은 절)과 그 줄 · 시간줄의 둘레 줄."""
-    kind: str                       # para · list · quote · clock · sub
-    lines: list = field(default_factory=list)       # para · quote · sub(제목 한 줄) — 글 줄 / list — Item / clock — 「@」 줄
-    label: list[str] = field(default_factory=list)  # clock — 바로 위 줄(그 이름)
-    after: list[str] = field(default_factory=list)  # clock — 바로 아래 줄(곁말)
+    """보고 글의 덩이 하나 — 꼴(문단 · 목록 · 인용 · 작은 절)과 그 줄."""
+    kind: str                       # para · list · quote · sub
+    lines: list = field(default_factory=list)       # para · quote · sub(제목 한 줄) — 글 줄 / list — Item
 
 
 @dataclass
@@ -89,19 +87,6 @@ def parse(text: str) -> Report:
                 start("sub").lines.append(words)
             block, blank = None, False
             continue
-        clock = CLOCK.match(line)
-        if clock:
-            if block is not None and block.kind == "clock" and not block.after and not blank:
-                block.lines.append(clock.group(1))
-            elif block is not None and block.kind == "para" and not blank:
-                block.kind, block.label, block.lines = "clock", block.lines, [clock.group(1)]
-            else:
-                start("clock").lines.append(clock.group(1))
-            blank = False
-            continue
-        if block is not None and block.kind == "clock" and not blank:
-            block.after.append(line.strip())
-            continue
         quote = QUOTE.match(line)
         if quote:
             if block is None or block.kind != "quote":
@@ -115,6 +100,12 @@ def parse(text: str) -> Report:
             if block is None or block.kind != "list":
                 start("list")
             block.lines.append(Item(num, words.strip()))
+            blank = False
+            continue
+        letter = LETTER.match(line)
+        if letter and block is not None and block.kind == "list" and block.lines[-1].subs:
+            last = block.lines[-1]
+            last.letters.setdefault(last.subs[-1], []).append(letter.group(1))
             blank = False
             continue
         sub = SUB.match(line)

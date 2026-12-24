@@ -4,9 +4,9 @@
 
     born = process_born(pid)                     # 그 프로세스가 뜬 때 — 번호와 함께 적어 번호를 남이 받은 것을 가린다
     alive = process_alive(pid, born)             # 그 프로세스가 아직 도나 — 모르면 None
-    cli = pick_cli({"claude": a, "copilot": b}, saved)   # 준 것 · 걸어 둔 것 · PATH 의 claude 다음 copilot — 못 찾으면 None
+    cli = pick_cli({"claude": a, "copilot": b}, saved, want)   # 준 것 · 쓰시는 앱 · 걸어 둔 것 · PATH 의 claude 다음 copilot — 못 찾으면 None
     gate_dir = write_gate(folder, policy_name)    # Copilot 의 입구 이름표 — `gate_env` 가 PATH 맨 앞에 둔다
-    env = child_env(dict(os.environ))            # 겹친 세션의 표지를 걷고, 루프백 프록시를 지나면 보고의 표 머리를 싣는다
+    env = child_env(dict(os.environ), kind)      # 겹친 세션의 표지와 로그인을 가리는 값을 걷고, 루프백 프록시를 지나면 보고의 표 머리를 싣는다
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import unattended_const as C
+from app_choice import Want
 from cli_answer import answers
 
 STILL_ACTIVE = 259                                               # 윈도 GetExitCodeProcess 가 도는 프로세스에 내는 값
@@ -118,14 +119,21 @@ def find_program(kind: str, explicit: str | None) -> pathlib.Path | None:
     return next((p for p in found if usable(kind, p)), None)
 
 
-def pick_cli(given: dict[str, str | None], saved: Cli | None) -> Cli | None:
-    """띄울 명령줄을 고르는 한 자리 — 준 것(`given` 의 갈래 → 자리 · claude 가 앞)이 있으면 그것, 없으면 걸어 둔 것(그 파일이 있으면 적힌
-    그대로 — 바로 가기를 풀어 판의 자리를 굳히지 않는다), 그것도 없으면 PATH 에서 걸어 둔 갈래, 그다음 claude · copilot 차례 — 업데이트로 자리가
-    옮겨도 사람이 고른 갈래를 지킨다. 못 찾으면 None."""
+def pick_cli(given: dict[str, str | None], saved: Cli | None, want: Want) -> Cli | None:
+    """띄울 명령줄을 고르는 한 자리 — 준 것(`given` 의 갈래 → 자리 · claude 가 앞)이 있으면 그것, 없으면 먼저 쓸 앱(`want` — `app_choice.wanted`),
+    그다음 걸어 둔 것(그 파일이 있으면 적힌 그대로 — 바로 가기를 풀어 판의 자리를 굳히지 않는다), 그것도 없으면 PATH 에서 걸어 둔 갈래, 그다음
+    claude · copilot 차례 — 업데이트로 자리가 옮겨도 갈래를 지킨다. 사람이 고르신 앱(`want.picked`)을 못 찾으면 다른 앱으로 안 넘긴다. 못 찾으면
+    None."""
     for kind in C.CLI_NAMES:
         if given.get(kind):
             found = find_program(kind, given[kind])
             return Cli(kind, found) if found else None
+    if want.kind:
+        if saved is not None and saved.kind == want.kind and usable(saved.kind, saved.path):
+            return saved
+        found = find_program(want.kind, None)
+        if found or want.picked:
+            return Cli(want.kind, found) if found else None
     if saved is not None and usable(saved.kind, saved.path):
         return saved
     for kind in sorted(C.CLI_NAMES, key=lambda k: saved is None or k != saved.kind):
@@ -185,10 +193,12 @@ def _loopback_proxy(env: dict[str, str]) -> bool:
     return parts.scheme == "http" and parts.hostname in C.LOOPBACK_HOSTS and bool(port)
 
 
-def child_env(env: dict[str, str]) -> dict[str, str]:
-    """띄울 claude 의 환경 — 겹친 세션의 표지를 걷고, 루프백 프록시를 지나면 보고의 표 머리를 싣는다(`C.RUNNER_HEADER`).
-    이미 든 다른 머리 줄은 그대로 둔다. 프록시가 없는 자리(사외 · 게이트웨이 직결)는 머리를 안 싣는다."""
-    out = {k: v for k, v in env.items() if k not in C.NESTED_ENV}
+def child_env(env: dict[str, str], kind: str) -> dict[str, str]:
+    """띄울 명령줄(`kind`)의 환경 — 겹친 세션의 표지를 걷고, Copilot 이면 저장된 로그인을 가리는 값도 걷는다(`C.COPILOT_DROP_ENV`). 루프백
+    프록시를 지나면 보고의 표 머리를 싣는다(`C.RUNNER_HEADER`). 이미 든 다른 머리 줄은 그대로 둔다. 프록시가 없는 자리(사외 · 게이트웨이 직결)는
+    머리를 안 싣는다."""
+    drop = (*C.NESTED_ENV, *(C.COPILOT_DROP_ENV if kind == C.CLI_COPILOT else ()))
+    out = {k: v for k, v in env.items() if k not in drop}
     if _loopback_proxy(out):
         lines = [line for line in (out.get(C.CUSTOM_HEADERS_ENV) or "").splitlines()
                  if line.strip() and line.split(":", 1)[0].strip().lower() != C.RUNNER_HEADER]

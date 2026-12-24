@@ -124,8 +124,8 @@ DRM_VALUES = ("scripts", "handler.json")   # 그 스킬이 내준 값 파일 —
 CLAUDE_NAMES = ("claude.exe", "claude")  # PATH 에서 찾는 차례 — 네이티브 판이 먼저, 없으면 npm 판의 claude.cmd(PATHEXT 가 붙인다)
 CLAUDE_TOOLS = "Bash,Read,Glob,Grep"     # 사람 없는 실행에 남기는 기본 도구 — 쓰기 · 고치기 · 웹 · 스킬 · 하위 에이전트 · PowerShell 은 아예 없다.
                                          # 업무 파일은 아래 쓰는 손(열린 명령)으로만 쓴다 — 파일 도구를 주면 그 손의 절 지킴을 건너뛴다
-# 띄울 명령줄 — 이름 차례대로 PATH 에서 찾는다. claude 가 있으면 claude, 없으면 copilot 이다(`launch_base.pick_cli`)
-from brief_const import CLI_CLAUDE, CLI_COPILOT, COPILOT_NAMES  # noqa: E402 — 갈래 이름 · Copilot 의 이름(원본은 바탕 — 창 머리의 부탁도 쓴다)
+# 띄울 명령줄 — 이름 차례대로 PATH 에서 찾는다. 어느 갈래인가는 `launch_base.pick_cli` 가 고른다
+from brief_const import APP_NAMES, CLI_CLAUDE, CLI_COPILOT, COPILOT_DROP_ENV, COPILOT_NAMES  # noqa: E402,F401 — 갈래 이름 · Copilot 의 이름(원본은 바탕 — 창 머리의 부탁도 쓴다)
 CLI_NAMES = {CLI_CLAUDE: CLAUDE_NAMES, CLI_COPILOT: COPILOT_NAMES}
 # Copilot 에 보이는 도구 — 읽기(view · glob · rg)와 셸(Windows 는 powershell 갈래 · 그 밖은 bash 갈래). 쓰기 · 고치기 · 웹 · 하위 에이전트 ·
 # MCP 는 아예 안 보인다. 셸은 입구(`HAND_GATE`) 한 이름만 연다 — Copilot 의 셸 규칙은 명령 이름 단위라 「이 스크립트 · 이 인자만」을 못 건다
@@ -135,6 +135,11 @@ COPILOT_TOOLS = ("view", "glob", "rg", "powershell", "read_powershell", "write_p
 COPILOT_EDIT_TOOLS = ("apply_patch", "create", "edit", "str_replace_editor")
 # 사람 없는 Copilot 의 바탕 — 묻지 않고(물을 사람이 없다), 저장소의 지시 글 · 내장 MCP(GitHub)를 안 싣는다. 셸은 입구 한 이름만 연다
 COPILOT_QUIET = ("--no-ask-user", "--no-custom-instructions", "--disable-builtin-mcps")
+# 사람이 Copilot 의 대화에 정해 둔 허락 — 이 파일의 이 열쇠가 이 값이면 묻지 않고 다 하는 모드다. Copilot 은 `-p` 에 이 값을 안 먹여, 맡긴 일을
+# 띄우는 손이 읽어 같은 뜻의 깃발로 옮긴다. 폴더는 환경값이 바꾼다
+COPILOT_HOME_ENV = "COPILOT_HOME"
+COPILOT_HOME_DIR, COPILOT_SETTINGS_FILE = ".copilot", "settings.json"
+COPILOT_MODE_KEY, COPILOT_MODE_OPEN = "defaultPermissionMode", "allow-all"
 HAND_GATE = "brief-hand"                 # Copilot 이 부르는 입구의 이름 — 받은 명령줄을 권한 파일의 열린 · 막은 꼴에 대어 맞는 것만 돌린다
 COPILOT_GATE_RULE = f"shell({HAND_GATE}:*)"   # Copilot 에 여는 셸 규칙 — 그 이름으로 시작하는 명령만
 HAND_GATE_SCRIPT = "brief_hand.py"       # 그 입구의 몸 — 이 폴더(`unattended/`)에 선다

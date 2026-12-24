@@ -134,9 +134,9 @@ def untold(folder: pathlib.Path, day: dict[str, Any], times: list[str], at: date
         if v.unset:
             continue
         if v.state == EMPTY:
-            items.append((EMPTY, t, launched))
+            items.append((EMPTY, t, got))
         elif v.state == FAILED:
-            items.append((FAILED, t, got.get("at"), got["error"]))
+            items.append((FAILED, t, got))
         elif v.state in (MADE, WRITING, LEFT):
             items, seen = [], True
         else:

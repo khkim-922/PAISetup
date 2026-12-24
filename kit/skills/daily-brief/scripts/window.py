@@ -18,11 +18,11 @@
 전에 곁의 `finish.py` 가 받은 글을 마무리한다 — 지난 보고 글의 기록 절을 잇고, 「일정 넣기」 줄마다 곁의 일정 손 미리 보기(일정을 안 바꾼다)를
 불러 열쇠를 단고, 「끝난 일」 기준을 기록에 남긴다. 표준 출력의 끝 줄이 두 파일 · 절 · 줄 · 메일 링크의 수 · 띄웠나를 말하고, 경고 줄이 앞에, 「다음: …」이 뒤에 선다. 메일함
 주소는 부르지 않는다.
-사이드바 하단에는 「보고 맞추기」(보고 시각 · 이메일 보고 · 문서함 읽기)가, 창의 끝에는 「빼고 미룬 것」이 선다 — 같은 폴더의 보고 시각표(사람 없는
+왼쪽 목록에는 「보고 맞추기」(보고 시각 · 이메일 보고 · 문서함 읽기)가, 그 아래에는 「빼고 미룬 것」이 선다 — 같은 폴더의 보고 시각표(사람 없는
 실행 `unattended/` 의 설정)와 보고 맞춤 파일(곁의 `prefs.py`)을 읽기만 해 보인다.
-카드의 「바로 할 일」 · 「대화로 할 일」 칸(맡길 일)은 표시 칸 · 단추로 서고 창 머리 아래에 「바로 맡길 일」 막대가 선다 — 창은 누름만 남기고,
+카드의 「바로 할 일」 · 「대화로 할 일」 칸(맡길 일)은 표시 칸 · 단추로 서고 맡기는 막대는 시간표의 비서 칸에 하나 선다 — 창은 누름만 남기고,
 하는 것은 창 곁의 손이다. 로그인 Edge 에 연 창이면 그 곁에 누름을 바로 거두는 손(곁의 `presses.py`)을 띄운다 — 맡길 일이 없어도 보고가 걸려
-「이메일 보고」 단추가 서는 창이면 띄운다. 창 머리에는 「비서에게 부탁하기」 칸이 선다 — 이 PC 에 VS Code 의
+「이메일 보고」 단추가 서는 창이면 띄운다. 왼쪽 목록에는 「비서에게 부탁하기」 칸이 선다 — 이 PC 에 VS Code 의
 Claude Code 확장이나 Copilot CLI 가 있을 때만(곁의 `asks.py` 가 대화를 연다 · 그 칸이 서는 창도 손을 띄운다).
 무엇을 지키고 왜 그런가는 `references/DESIGN.md` 가 든다.
 
@@ -67,7 +67,7 @@ MAILBOX = re.compile(r"^https?://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\d
                      re.IGNORECASE)
 SLOT = re.compile(r"^(\d{4}-\d{2}-\d{2}) ((?:[01]\d|2[0-3]):[0-5]\d)$")   # 칸 — 그 칸이 든 날과 그 시각(`--slot`)
 # `--help` 끝 — 카드의 맡길 일을 적는 꼴. 줄은 종류의 표(`task_kinds.Kind.shape`)가 짓는다
-KINDS_HEAD = ("맡길 일의 꼴 — 카드에 「- {field}: <아래 한 줄>」로 적는다. 종류는 이것뿐이고, 「[| …]」 칸은 없어도 되며, {span} 는 "
+KINDS_HEAD = ("맡길 일의 꼴 — 카드에 「- {field}: <아래 한 줄>」로 적는다. 값이 정해진 일은 그 종류로, 그 밖의 일은 다 「맡기기」로 적는다. 「[| …]」 칸은 없어도 되며, {span} 는 "
               "YYYY-MM-DD HH:MM(서울)이다:")
 
 # ── 들고 나기 ─────────────────────────────────────────────────────────────
@@ -156,7 +156,7 @@ def sheet_main(folder: pathlib.Path, name: str, slot: str, slot_day: dt.date | N
     except cli.Stop as stop:
         cli.say([stop.line])
         return EXIT_FAIL
-    sheet = mail_sheet(text, made, slot or f"{made:%H:%M}", slot_day, sheet_mailbox(folder, name), asks.opener())
+    sheet = mail_sheet(text, made, slot or f"{made:%H:%M}", slot_day, sheet_mailbox(folder, name), asks.opener(folder))
     sys.stdout.buffer.write(json.dumps(sheet, ensure_ascii=False).encode("utf-8"))
     return EXIT_OK
 
@@ -206,15 +206,15 @@ def build_main(args: argparse.Namespace) -> int:
         now = T.wall_now()   # ⚠ 마무리가 남기는 「끝난 일」 기준의 열쇠와 파일 이름이 한 시각에서 나온다 — 어긋나면 다음 보고가 기준을 못 찾는다
         text, warned = finished(text, folder, now)
         rep, ink = parse(text), Ink(mailbox_of(args.mailbox))
-        state, prefs, ready = state_of(folder), P.read(folder), asks.opener()
-        page, sections, lines = build(rep, ink, now, state, prefs, ready)
+        state, prefs, ready = state_of(folder), P.read(folder), asks.opener(folder)
+        page, sections, lines = build(rep, ink, now, {**state, "app_pick": asks.openers(folder)}, prefs, ready)
         out, kept = write_pair(folder, now, page, text)
     except cli.Stop as stop:
         cli.say([stop.line])
         return EXIT_FAIL
     ends = missing_ends(rep)
     cli.say(W.warn_lines(warned, rep.extra_titles, sections, ink.bad_refs, url_count(text), ends, ink.bad_tasks, ink.tops,
-                         ink.bad_people, ink.bad_approvals))
+                         ink.bad_people, ink.bad_approvals, ink.bad_slots, ink.no_day, ink.letter_gaps))
     shown = W.NOT_OPENED if args.no_open else open_report(out.resolve().as_uri(), folder if hand_wanted(text, bool(state["times"]), ready) else None)
     cli.say(W.end_lines(out, kept, sections, lines, ink.links, len(ink.tasks), shown, ends, ink.unlinked, bool(args.mailbox.strip())))
     return EXIT_OK

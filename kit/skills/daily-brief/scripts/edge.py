@@ -342,6 +342,15 @@ def brief_tabs(cdp: Cdp) -> list[tuple[str, str]]:
     return out
 
 
+def listening() -> bool:
+    """로그인 Edge 의 디버깅 포트가 열려 있나."""
+    try:
+        with socket.create_connection((C.EDGE_HOST, port()), timeout=EDGE_TIMEOUT_S):
+            return True
+    except OSError:
+        return False
+
+
 @contextlib.contextmanager
 def connected():
     """로그인 Edge 의 디버깅 포트에 붙은 동안 — 그 이음(`Cdp`)을 낸다. 못 닿으면 `NoEdge`. 나가는 길마다 이음을 닫는다."""
@@ -358,7 +367,10 @@ def connected():
 @contextlib.contextmanager
 def window(fallback: pathlib.Path | None):
     """열린 보고 창 하나에 붙은 동안 — 그 탭(`page` — 열린 것이 없으면 `fallback` 을 뒤 탭으로 연다)을 낸다. 못 닿으면 `NoEdge`, 창이 없고
-    `fallback` 도 없으면 `NoWindow`, 주고받다 멈추면 `EdgeGone`. 나가는 길마다 이 판이 연 탭과 이음을 닫는다."""
+    `fallback` 도 없으면 `NoWindow`, 주고받다 멈추면 `EdgeGone`. 나가는 길마다 이 판이 연 탭과 이음을 닫는다. `fallback` 이 있으면 포트가
+    닫혔어도 그 Edge 를 창 없이 띄워(`lend`) 한 번 더 붙는다 — 사내 로그인이 평소 Edge 로 끝난 PC 에는 이 Edge 가 아침에 안 떠 있다."""
+    if fallback is not None and not listening():
+        lend()
     with connected() as cdp:
         tab = page(cdp, fallback)
         try:

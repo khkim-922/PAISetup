@@ -89,7 +89,7 @@ def clock_said(scan, args: list[str]) -> tuple[bool | None, str]:
 
 
 def switch_args(name: str, on: bool, at: str) -> list[str]:
-    """메뉴의 스위치(`away` 이메일 보고 · `ecm` 문서함 읽기)를 켜고 끄는 시계 명령의 인자."""
+    """메뉴의 스위치(`away` 이메일 보고 · `ecm` 문서함 읽기 · `copilot` 쓰는 앱)를 켜고 끄는 시계 명령의 인자."""
     return [name, "on" if on else "off", "--chosen-at", at]
 
 

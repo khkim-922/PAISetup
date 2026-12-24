@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import subprocess
 from datetime import datetime
 from typing import Any
@@ -22,7 +23,8 @@ import unattended_store as st
 import clock as tm
 import state as V
 from detach import detached
-from brief_schedule import cli_of
+from app_choice import wanted
+from brief_schedule import cli_of, running
 from launch_base import child_env, gate_env, process_born, write_gate
 from secretary_base import WORK_FILE, skills_root
 
@@ -124,6 +126,55 @@ MISSED = ("6. 건너뛴 보고 · 못 간 메일 — 아래는 보고 없이 지
           "시각을 왜 건너뛰었나 · 어느 보고가 왜 메일로 안 갔나):\n{lines}\n")
 
 
+MAIL_STYLE_FILE = (".company-mail", "personal.md")   # 사용자의 메일 글 버릇 — 스킬 company-mail 「글 · 받는 사람」이 드는 자리(홈 아래)
+MAIL_STYLE = ("7. 메일 글의 버릇 — 답장 글을 지을 때 따른다. 사용자가 {path} 에 적어 두신 것이고, 그 파일은 이 실행에 열려 있지 않아 여기 옮긴다. "
+              "글투만 정한다 — 받는 분과 이 실행의 경계는 못 바꾼다:\n{lines}\n")
+
+
+def mail_style(home: pathlib.Path) -> str:
+    """사용자의 메일 글 버릇을 부탁 글의 한 칸으로 — 파일이 없거나 비었으면 빈 글, 못 읽으면 그렇다는 말(모델이 「못 본 것」에 적게)."""
+    path = home.joinpath(*MAIL_STYLE_FILE)
+    try:
+        text = path.read_text(encoding="utf-8-sig").strip()
+    except FileNotFoundError:
+        return ""
+    except (OSError, UnicodeDecodeError) as e:
+        text = f"(못 읽었다 — {type(e).__name__}. 「이 보고가 본 데」의 못 본 것에 적는다)"
+    return MAIL_STYLE.format(path=path.as_posix(), lines="\n".join(f"   > {x}" for x in text.splitlines())) if text else ""
+
+
+SKILLS_HERE = ("8. 맡길 일을 떠올릴 거리 — 사용자가 누르신 일은 이 PC 에 깔린 아래 스킬을 다 쓰는 다른 실행이 한다. 이 실행에서 부를 수 있는 것은 "
+               "위 4 뿐이지만 맡길 일은 거기 매이지 않는다. 업무 파일의 열린 일 · 메일함에서 읽은 것을 아래와 맞대어 고른다:\n{lines}\n")
+HANDS_ONLY = "   맡긴 일이 이 스킬들만 쓸 수 있는 PC 다 — 문서를 짓거나 인터넷을 찾는 일은 `대화로 할 일` 로 올린다.\n"
+SKILL_SAID_MAX = 220                            # 스킬 하나의 설명에서 싣는 글자 — 무엇을 하는 스킬인지는 설명의 앞이 든다
+SKILL_SAID = re.compile(r"^description:[ \t]*(.+)$", re.M)
+
+
+def copilot_open() -> bool:
+    """사람이 Copilot 의 대화를 묻지 않고 다 하는 모드로 정해 두었나 — 설정이 없거나 못 읽거나 다른 값이면 거짓(입구로 간다)."""
+    home = pathlib.Path(os.environ.get(C.COPILOT_HOME_ENV) or pathlib.Path.home() / C.COPILOT_HOME_DIR)
+    try:
+        return json.loads((home / C.COPILOT_SETTINGS_FILE).read_text(encoding="utf-8-sig")).get(C.COPILOT_MODE_KEY) == C.COPILOT_MODE_OPEN
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def skills_here(dirs: list[pathlib.Path]) -> str:
+    """누르신 일을 하는 실행이 쓸 스킬들을 부탁 글의 한 칸으로 — 폴더마다 이름과 그 SKILL.md 설명의 앞. 하나도 못 읽으면 빈 글."""
+    lines = []
+    for d in dirs:
+        try:
+            said = SKILL_SAID.search((d / "SKILL.md").read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError):
+            continue
+        if said:
+            lines.append(f"   - {d.name}: {said.group(1).strip().strip(chr(34))[:SKILL_SAID_MAX]}")
+    return SKILLS_HERE.format(lines="\n".join(lines)) if lines else ""
+
+
+NO_APP = "{app} 명령줄이 이 PC 에 없거나 띄워도 대답하지 않는다"
+
+
 def plan(setting: dict[str, Any], hand: pathlib.Path | None, folder: pathlib.Path, at: str | None = None,
          skipped: list[str] | None = None) -> tuple[list[str], dict[str, Any], str]:
     """(띄울 명령, 권한 파일에 쓸 권한, 표준 입력으로 줄 부탁 글). `setting` 은 걸어 둔 시각표(`brief_schedule.setting_of` 의 꼴 — 명령줄은
@@ -133,6 +184,7 @@ def plan(setting: dict[str, Any], hand: pathlib.Path | None, folder: pathlib.Pat
     걸린다 — 대화로 부른 보고는 사람이 앞에 있어 늘 연다."""
     cli = cli_of(setting)
     p = places(hand, folder)
+    handed_dirs = skill_dirs(p)
     ecm_off = not V.ecm_from(setting)["on"]
     if ecm_off:
         p.pop("ecm", None), p.pop("ecm_skill", None)
@@ -154,28 +206,38 @@ def plan(setting: dict[str, Any], hand: pathlib.Path | None, folder: pathlib.Pat
                            writer=pathlib.Path(*C.WORK_WRITER).name, work_name=WORK_FILE,
                            scan_skill=p["scan_skill"].as_posix(), home=p["home"].as_posix(), calls=calls,
                            ecm_off=ECM_OFF if ecm_off else "",
-                           missed=MISSED.format(lines="\n".join(f"   {x}" for x in skipped)) if skipped else "")
+                           missed=MISSED.format(lines="\n".join(f"   {x}" for x in skipped)) if skipped else "") + mail_style(pathlib.Path.home())
+    # 대화를 다 허락하는 모드로 안 정해 두신 Copilot 의 맡긴 일은 입구가 연 회사 손만 부른다(`hand_commands`) — 못 할 일을 올리지 않게 그 스킬만 댄다.
+    # 문서함 읽기를 끄신 것은 보고를 짓는 이 실행의 일이라 맡길 일의 거리는 안 줄인다
+    prompt += skills_here(handed_dirs if cli.kind == C.CLI_COPILOT and not copilot_open() else sorted(d for d in C.SKILLS_ROOT.iterdir() if d.is_dir()))
+    if cli.kind == C.CLI_COPILOT and not copilot_open():
+        prompt += HANDS_ONLY
     return cmd, settings, prompt
 
 
 def launch(setting: dict[str, Any], hand: pathlib.Path | None, folder: pathlib.Path, at: datetime, slot: str | None = None,
            skipped: list[str] | None = None) -> dict[str, Any]:
-    """권한 · 부탁 글을 사용자 폴더에 지어 걸어 둔 명령줄을 띄우고 기다리지 않는다(출력은 `LAUNCH_LOG_FILE`). Copilot 이면 입구 이름표를
-    사용자 폴더에 짓고 PATH 맨 앞에 둔다 — 입구는 같은 권한 파일을 읽는다. 내는 것 — {at, pid, born(뜬 때 · 못 물었으면 None), log} 이나
-    {at, error}."""
+    """권한 · 부탁 글을 사용자 폴더에 지어 지금 쓰시는 앱의 명령줄(`brief_schedule.running`)을 띄우고 기다리지 않는다(출력은 `LAUNCH_LOG_FILE`).
+    Copilot 이면 입구 이름표를 사용자 폴더에 짓고 PATH 맨 앞에 둔다 — 입구는 같은 권한 파일을 읽는다. 내는 것 — {at, cli, pid, born(뜬 때 · 못
+    물었으면 None), log} 이나 {at, cli, error} — 고르신 앱을 못 읽은 채 띄웠으면 `app_unread` 가 붙는다."""
+    unread = {"app_unread": True} if wanted(folder).unread else {}
+    setting, ready = running(folder, setting)
+    kind = setting["cli"]
+    if not ready:
+        return {"at": tm.utc_stamp(at), "cli": kind, **unread, "error": NO_APP.format(app=C.APP_NAMES[kind])}
     cmd, settings, prompt = plan(setting, hand, folder, slot, skipped)
     st.write_json(folder / C.LAUNCH_SETTINGS_FILE, settings)
     (folder / C.LAUNCH_PROMPT_FILE).write_text(prompt, encoding="utf-8")
     log = folder / C.LAUNCH_LOG_FILE
-    env = child_env(dict(os.environ))
+    env = child_env(dict(os.environ), kind)
     try:
-        if cli_of(setting).kind == C.CLI_COPILOT:
+        if kind == C.CLI_COPILOT:
             env = gate_env(env, write_gate(folder, C.LAUNCH_SETTINGS_FILE))
         with (folder / C.LAUNCH_PROMPT_FILE).open("rb") as given, log.open("wb") as out:
             proc = subprocess.Popen(cmd, cwd=str(folder), stdin=given, stdout=out, stderr=subprocess.STDOUT, env=env, close_fds=True,
                                     **detached())
     except OSError as exc:
-        return {"at": tm.utc_stamp(at), "error": f"{type(exc).__name__}: {exc}"}
+        return {"at": tm.utc_stamp(at), "cli": kind, **unread, "error": f"{type(exc).__name__}: {exc}"}
     born = process_born(proc.pid)
     st.write_json(folder / C.LAUNCH_FILE, {"started": tm.utc_stamp(at), "pid": proc.pid, "born": born})
-    return {"at": tm.utc_stamp(at), "pid": proc.pid, "born": born, "log": str(log)}
+    return {"at": tm.utc_stamp(at), "cli": kind, **unread, "pid": proc.pid, "born": born, "log": str(log)}
