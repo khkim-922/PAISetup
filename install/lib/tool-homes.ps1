@@ -29,6 +29,28 @@ function Invoke-ToolHomes([string]$Hand, [string[]]$HandArgs, [int]$CapSec = 0) 
   }
 }
 
+$UnitKeep  = 'keep'      # 소속을 못 가린 회차의 값 — 이미 깐 부서 스킬만 그대로 둔다
+$UnitsCap  = 120         # 소속을 묻는 시한(초) — 세션 받기 한 번과 조직도의 부서 나무 한 벌을 덮는다. 넘기면 못 가린 것이다
+$UnitValue = $UnitKeep   # 「도구별 홈」 걸음이 물어 바꾼다 — 그 걸음이 안 도는 회차(`-Only`)는 깔린 것을 그대로 읽는다
+
+# 이 사람의 소속 값 — 손과 칸 없이 까는 걸음이 부서 스킬을 놓을지 가르는 글(`PAISETUP_UNITS`). 짐의 스킬 company-directory 가 사번으로 주소록 ·
+#   조직도를 보고 답한다(`identity.py units` — 로그인을 새로 하지 않고 창을 안 연다). 받는 것 `$Uninstalling` · `$inside` · `$Kit` · `$ChoiceNone` ·
+#   `$UnitKeep` · `$UnitsCap`.
+#   내는 것 — 부서 열쇠들(쉼표) · 다른 부서면 `none` · 못 가렸으면 `keep`(사외 · python 없음 · 로그인 끊김 · 시한 넘김). 걷어내기면 `none`.
+# ⚠ **못 가린 것을 `none` 으로 내지 않는다** — 로그인이 끊긴 새벽 회차마다 쓰던 스킬이 말없이 걷힌다.
+function Read-UnitValue {
+  if ($Uninstalling) { return $ChoiceNone }
+  $hand = Join-Path $Kit 'skills\company-directory\scripts\identity.py'
+  if (-not $inside -or -not (Test-Path -LiteralPath $hand -PathType Leaf)) { return $UnitKeep }
+  $log = [IO.Path]::GetTempFileName()
+  $null = Invoke-LoggedCapped 'python' @('-X', 'utf8', '-I', '-B', $hand, 'units') $log $UnitsCap -Quiet
+  $said = @(Get-Content -LiteralPath $log -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ -match '^units\|[a-z0-9,-]+\s*$' }) | Select-Object -Last 1
+  Remove-Item -LiteralPath $log, "$log.err" -ErrorAction SilentlyContinue
+  $value = "$said".Trim() -replace '^units\|', ''
+  if (-not $value -or $value -eq 'unknown') { return $UnitKeep }
+  return $value
+}
+
 # 손의 줄 하나를 이 설치기의 꼴로 찍는다 — `WARN=` 은 노랑, `ERROR=` 은 빨강, 꼴 밖의 줄(파이썬이 못 뜬 까닭 같은)은 그대로.
 #   `CHANGE=`(파일 하나를 바꾼 줄)은 화면에 안 올린다 — 부르는 자리가 바꾼 수를 결과 줄 하나에 담고, 원문은 세부 기록이 든다.
 #   `backup` 줄만은 올린다 — 사람이 고친 파일을 백업하고 덮은 자리라, 사람이 제 고침이 어디로 갔는지 알아야 한다.

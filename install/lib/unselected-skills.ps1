@@ -2,12 +2,12 @@
 
 # 짐의 갈 곳 표(`tool-homes.conf`)에서 칸 없이 까는 걸음이 쓰는 두 사실을 읽는다 — 도구마다 스킬 홈과 기록 자리(`was <대상> <기록>
 #   shared` 줄 · 그 대상으로 가는 `route <항목> <도구> copy <대상>` 줄이 도구 이름을 댄다)와, 그 홈에 안 놓는 이름(`not <항목> <이름>
-#   <도구 | *>` · 사외에서만 안 놓는 `inside <항목> <이름>`). 두 사실은 손(`tool-homes.py`)이 칸을 켠 홈에서 같은 줄로 쓴다 — 칸을 켜고 끌 때 손과 이 걸음이 같은 기록을 넘겨받고,
+#   <도구 | *>` · 사외에서만 안 놓는 `inside <항목> <이름>` · 그 부서 사람이 아니면 안 놓는 `unit <항목> <이름> <부서>`). 두 사실은 손(`tool-homes.py`)이 칸을 켠 홈에서 같은 줄로 쓴다 — 칸을 켜고 끌 때 손과 이 걸음이 같은 기록을 넘겨받고,
 #   받는 쪽 홈에 러너가 안 가는 것이 두 손에서 같다. 그래서 여기 다시 적지 않고 표에서 짓는다.
-# 표의 꼴(주석은 `#` 로 여는 줄 전체 · 칸은 빈칸으로 가른다)은 표 머리가 든다. 여기는 네 낱말의 줄만 읽고 나머지 줄은 안 본다 —
+# 표의 꼴(주석은 `#` 로 여는 줄 전체 · 칸은 빈칸으로 가른다)은 표 머리가 든다. 여기는 다섯 낱말의 줄만 읽고 나머지 줄은 안 본다 —
 #   표의 다른 줄을 가르는 것은 손의 몫이다. 파이썬을 안 부른다 — 칸 없이 까는 걸음은 Codex · agy 만 고른 PC(파이썬이 안 깔릴 수
 #   있다)에서도 돈다.
-# 내는 것 — @{ Homes = @{ <도구> = @{ Skills; Ledger; Root; Not; Inside } }; Why }. Root 는 기록이 든 폴더(백업의 뿌리)다. 표가 없거나 못
+# 내는 것 — @{ Homes = @{ <도구> = @{ Skills; Ledger; Root; Not; Inside; Unit } }; Why }. Unit 은 @{ Name; Unit } 들이다. Root 는 기록이 든 폴더(백업의 뿌리)다. 표가 없거나 못
 #   읽으면 Homes 가 비고 Why 가 까닭이다 — 그 홈은 부르는 쪽이 빨간 줄로 댄다.
 function Read-FreeSkillTable([string]$Table) {
   $t = @{ Homes = @{}; Why = '' }
@@ -17,7 +17,7 @@ function Read-FreeSkillTable([string]$Table) {
     $p = $p.TrimEnd('/')
     if ($p.StartsWith('~/')) { $p = Join-Path $env:USERPROFILE ($p.Substring(2).Replace('/', '\')) }
     $p }
-  $routes = @(); $wases = @(); $nots = @(); $insides = @()
+  $routes = @(); $wases = @(); $nots = @(); $insides = @(); $units = @()
   foreach ($ln in $lines) {
     $s = $ln.Trim()
     if (-not $s -or $s.StartsWith('#')) { continue }
@@ -26,6 +26,7 @@ function Read-FreeSkillTable([string]$Table) {
     elseif ($f[0] -ceq 'was' -and $f.Count -ge 4 -and $f[3] -ceq 'shared') { $wases += @{ At = $f[1].TrimEnd('/'); Ledger = $f[2] } }
     elseif ($f[0] -ceq 'not' -and $f.Count -ge 4) { $nots += @{ Item = $f[1]; Name = $f[2]; Tool = $f[3] } }
     elseif ($f[0] -ceq 'inside' -and $f.Count -ge 3) { $insides += @{ Item = $f[1]; Name = $f[2] } }
+    elseif ($f[0] -ceq 'unit' -and $f.Count -ge 4) { $units += @{ Item = $f[1]; Name = $f[2]; Unit = $f[3] } }
   }
   foreach ($w in $wases) {
     $r = @($routes | Where-Object { $_.At -ceq $w.At }) | Select-Object -First 1
@@ -33,18 +34,29 @@ function Read-FreeSkillTable([string]$Table) {
     $ledger = & $expand $w.Ledger
     $t.Homes[$r.Tool] = @{ Skills = (& $expand $w.At); Ledger = $ledger; Root = (Split-Path $ledger -Parent)
                            Not = @($nots | Where-Object { $_.Item -ceq $r.Item -and ($_.Tool -ceq $r.Tool -or $_.Tool -ceq '*') } | ForEach-Object { $_.Name })
-                           Inside = @($insides | Where-Object { $_.Item -ceq $r.Item } | ForEach-Object { $_.Name }) }
+                           Inside = @($insides | Where-Object { $_.Item -ceq $r.Item } | ForEach-Object { $_.Name })
+                           Unit = @($units | Where-Object { $_.Item -ceq $r.Item }) }
   }
   if (-not $t.Homes.Count) { $t.Why = "설치 위치 표에 기본 설치 스킬용 기록 줄(was … shared)이 없음 ($Table)" }
   return $t
 }
 
+# 그 홈에 우리가 깐 채로 선 스킬 — 기록(`.paisetup-skills`)에 들고 폴더도 있는 이름. 받는 것 홈의 자리(`Place` · 없으면 빈 목록).
+function Get-FreeSkillsPlaced($Place) {
+  if (-not $Place -or -not (Test-Path -LiteralPath $Place.Ledger -PathType Leaf)) { return }
+  [IO.File]::ReadAllLines($Place.Ledger) | ForEach-Object { $_.Trim() } | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $Place.Skills $_) -PathType Container) }
+}
+
 # 그 도구 홈에 깔 이름 — `$FreeSkills` 의 그 도구 칸(`Claude` · `Codex` · `Agy` · `Copilot`)이 참이고, 갈 곳 표가 그 홈에 안 놓는다고 하지 않은
 #   것. 사내(`$inside`)가 아니면 표의 `inside` 줄 이름도 뺀다 — 사내에서만 놓는 이름은 그 표 한 자리가 들고, 손도 같은 줄을 읽는다
-#   . 까는 칸과 끝 검증이 같은 목록을 쓴다.
+#   . 소속 값(`$UnitValue` — `Read-UnitValue`)에 없는 부서의 `unit` 줄 이름도 뺀다 — 소속을 못 가린 회차(`$UnitKeep`)는 그 홈에 우리가 이미 깐
+#   것만 남긴다. 까는 칸과 끝 검증이 같은 목록을 쓴다.
 function Get-FreeSkillNames([string]$Tool) {
   $not = @($FreeSkillHomes[$Tool].Place.Not)
   if (-not $inside) { $not += @($FreeSkillHomes[$Tool].Place.Inside) }
+  $units = @($UnitValue -split ',')
+  $kept = @(if ($units -contains $UnitKeep) { Get-FreeSkillsPlaced $FreeSkillHomes[$Tool].Place })
+  $not += @($FreeSkillHomes[$Tool].Place.Unit | Where-Object { $units -notcontains $_.Unit -and $kept -notcontains $_.Name } | ForEach-Object { $_.Name })
   return @($FreeSkills.Keys | Where-Object { $FreeSkills[$_].$Tool -and $not -notcontains $_ })
 }
 
