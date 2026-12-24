@@ -3382,6 +3382,9 @@ if ($NightRun) {
 }
 . Open-FeaturesPage
 
+# 소속을 못 가려 부서 스킬 없이 끝난 판의 다음 걸음 — 끝 줄 바로 위에 둔다(사람이 마지막에 읽는 자리). 무엇을 던져도 설치를 못 끝낸다
+try { Show-UnitUnknownHint } catch { Write-Host "  ! 부서 스킬 안내 — $(Say-Why $_)" -ForegroundColor Yellow }
+
 Write-Host ''
 Write-Host "=== 끝 === $tail" -ForegroundColor Yellow
 Write-Host ''
