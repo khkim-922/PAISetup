@@ -217,7 +217,7 @@ function Invoke-UninstallAsk($Item) {
 function Remove-UninstallLast {
   Write-Host ''
   Write-Host '  마지막 정리' -ForegroundColor Cyan
-  foreach ($n in @('PAISETUP_PERSONAL', 'PAISETUP_PICK', 'PAISETUP_SITE', $WorkDirVar)) {
+  foreach ($n in @('PAISETUP_PERSONAL', 'PAISETUP_PICK', 'PAISETUP_SITE', 'PAISETUP_UNITS', $WorkDirVar)) {
     if ([Environment]::GetEnvironmentVariable($n, 'User')) { Remove-UserVar $n '설치가 넣은 고른 도구 값' }
   }
   $pai = Join-Path $env:USERPROFILE '.paisetup'

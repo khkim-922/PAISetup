@@ -1,12 +1,14 @@
 ﻿# 걸음 「도구별 홈」의 몸 — 설치기(`install.ps1`)가 이 걸음의 문 · 경계 안에서 점으로 싣는다. 층 · 하는 일 · 앞에서 받는 것 ·
 #   안 하는 것은 설치기의 걸음 머리가 든다. 설치기와 한 범위에서 돌아 설치기의 값 · 손을 그대로 쓰고, 지은 값을 뒤 걸음에 남긴다.
 
-# 고른 도구 · 고른 제품 · 자리 — 손(`tool-homes.py`) · 설정 저장소의 배포(`deploy.ps1`) · 세션 훅이 같은 값을 읽는다. 제작자 칸은 어느
+# 고른 도구 · 고른 제품 · 자리 · 소속 — 손(`tool-homes.py`) · 설정 저장소의 배포(`deploy.ps1`) · 세션 훅이 같은 값을 읽는다. 제작자 칸은 어느
 # 도구 홈을 개인화할지를, 고른 제품은 어느 도구에 우리 훅을 놓을지를 정한다. 자리는 맡기는 세션이 맡기기 모델 표(스킬
-# `agent-envelope`)에서 읽을 자리 줄이다 — 「키와 값」이 러너의 자리 값을 고른 그 줄이다. 셋 다 이 걸음에 심어 settings.json 의
+# `agent-envelope`)에서 읽을 자리 줄이다 — 「키와 값」이 러너의 자리 값을 고른 그 줄이다. 소속은 손이 부서 스킬(갈 곳 표의 `unit` 줄)을 놓을지
+# 가른다 — 사람이 고르지 않고 회차마다 사내 주소록에 묻는다(`Read-UnitValue`). 넷 다 이 걸음에 심어 settings.json 의
 # env 로 안 밀린다 — 밀리면 자리를 옮긴 PC 에서 앞선 자리가 그 파일에 남아 사용자 값을 가린다.
+$UnitValue = Read-UnitValue
 foreach ($pv in @(@{ Name = 'PAISETUP_PERSONAL'; Value = $PersonalValue }, @{ Name = 'PAISETUP_PICK'; Value = $PickValue },
-                  @{ Name = 'PAISETUP_SITE'; Value = $ModelSite })) {
+                  @{ Name = 'PAISETUP_SITE'; Value = $ModelSite }, @{ Name = 'PAISETUP_UNITS'; Value = $UnitValue })) {
   if ([Environment]::GetEnvironmentVariable($pv.Name, 'User') -eq $pv.Value) {
     # ⚠ **이 프로세스의 값도 맞춘다** — 뒤의 설정 저장소 배포(「설정 저장소」 걸음)는 이 프로세스의 자식이라 그 값을 물려받는다.
     #   지금의 배포는 사용자 값을 먼저 읽지만, 포크한 설정 저장소는 사람이 당기기 전까지 프로세스 값을 먼저 읽는 판을 든다 — 오래
