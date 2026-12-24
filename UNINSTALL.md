@@ -36,6 +36,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 | 설치가 넣은 설정 값 | 환경변수와 Claude 설정(settings.json)에 넣은 값 — 설치 뒤 직접 바꾼 값은 그대로 둡니다 | [사용자 환경변수](#사용자-환경변수) · [Claude 홈 설정](#claude-홈-설정) · [agy 맡기기 값](#agy-맡기기-값) · [Codex 와 Copilot 맡기기 값](#codex-와-copilot-맡기기-값) |
 | 도구에 넣은 규범 · 스킬 | Claude · Codex · agy · Copilot 에 넣은 규범 · 룰 · 에이전트 · 스킬 · 훅, 브라우저 MCP 등록, 자동 승인 설정 | [제작자 칸이 놓은 것](#제작자-칸이-놓은-것) · [칸 없이 깔린 스킬](#칸-없이-깔린-스킬) · [안티그래비티의 훅](#안티그래비티의-훅) · [안티그래비티의 리뷰 에이전트](#안티그래비티의-리뷰-에이전트) · [Copilot 의 훅과 스킬 설명 한도](#copilot-의-훅과-스킬-설명-한도) · [Codex 훅](#codex-훅) · [브라우저 MCP](#브라우저-mcp) · [자동 승인](#자동-승인) |
 | 홈 폴더에 넣은 자료 | ~/.claude 의 posco · seeds 폴더, 회사 인증서 사본, Node 모듈 연결 — 설치 뒤 직접 고친 파일은 그대로 둡니다 | [홈에 깔린 환경 자료](#홈에-깔린-환경-자료) |
+| Teams 보내기 모듈 | Microsoft.Graph.Authentication — 설치가 넣은 버전만 지웁니다. 전부터 있던 것과 다른 모듈이 함께 쓰는 것은 그대로 둡니다 | [Teams 보내기 모듈](#teams-보내기-모듈) |
 | 바로 가기 | 바탕화면과 시작 메뉴에 만든 설치기 바로 가기 | [바로가기](#바로가기) |
 | 설치 파일과 기록 | ~/.paisetup · %LOCALAPPDATA%\Claude Code Setup 의 설치 파일과 기록, PAISETUP_\* 환경변수 — 백업과 설치 로그(logs)는 남기고, 지금 실행 중인 설치 파일은 창을 닫은 뒤 지웁니다 | [paisetup 폴더와 고른 도구 값](#paisetup-폴더와-고른-도구-값) · [펴 둔 설치 묶음](#펴-둔-설치-묶음) |
 
@@ -384,6 +385,25 @@ PowerShell 의 스크립트 실행이 윈도 기본값으로 막혀 있던 PC �
   `"downloader": "do"` 와 `"doProgressTimeoutInSeconds": 60` 이다
 - 두 줄을 지우면 winget 이 다시 제가 고른다. 설치를 다시 누르면 다시 심는다 — 영영 안 쓰려면 `"downloader": "default"` 로 적어 둔다(사람이 정한
   값이라 설치가 안 덮는다)
+
+### Teams 보내기 모듈
+
+설치가 깐 PowerShell 모듈 `Microsoft.Graph.Authentication` 만 지운다. 설치 전부터 있던 것과 그 뒤에 직접 깐 다른 판은 그대로 둔다.
+
+열린 PowerShell 창을 다 닫고, 윈도우 기본 PowerShell(5.1)을 새로 열어 친다.
+
+```powershell
+Uninstall-Module Microsoft.Graph.Authentication -RequiredVersion 2.42.0
+```
+
+Teams 로 한 번이라도 보냈으면 이 PC 에 저장된 로그인도 지운다. 걷어내기는 모듈만 지우고 로그인은 안 건드리니, PC 를 넘길 때는
+꼭 친다. 같은 모듈로 로그인해 쓰는 다른 작업이 있으면 그것도 다시 로그인한다.
+
+```powershell
+Remove-Item "$env:USERPROFILE\.mg\mg.authrecord*.json", "$env:LOCALAPPDATA\.IdentityService\mg.msal.cache*" -ErrorAction SilentlyContinue
+```
+
+- 함께 깔렸을 수 있는 NuGet 공급자는 다른 모듈도 쓰는 것이라 남긴다
 
 ### 바로가기
 
