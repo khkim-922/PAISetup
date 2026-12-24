@@ -453,7 +453,7 @@ function Remove-CompanyKeyCopy([string]$Name, [string]$Why) {
 }
 
 # 다른 자리의 값을 걷는다 — 받는 것: 자리마다 `[ordered]@{<이름> = <값>}` 인 표 · 이 자리. 이 자리 표에 없는 이름이 다른 자리
-#   표의 값과 글자까지 같게 사용자 환경에 남았을 때만 걷는다 — 자리를 옮긴 PC(노트북)에 앞 자리의 값이 남으면 러너가 안 잰
+#   표의 값과 글자까지 같게 사용자 환경에 남았을 때만 걷는다 — 자리가 바뀐 PC 에 앞 자리의 값이 남으면 러너가 안 잰
 #   길로 나간다. 값이 다르면 사람이 고친 것이라 안 건드린다. 진 것은 빨간 줄과 `$Fails` 다.
 function Remove-OtherSiteVars([hashtable]$BySite, [string]$Site) {
   foreach ($s in $BySite.Keys) {
