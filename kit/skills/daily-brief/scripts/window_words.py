@@ -37,7 +37,8 @@ NOWHERE = "못 띄웠다 — 이 파일을 사용자께 알려 드린다"
 
 # ── 경고 · 끝 줄 ─────────────────────────────────────────────────────────
 def warn_lines(finished: list[str], extra_titles: int, sections: int, bad_refs: int, urls: int, ends: list[str],
-               bad_tasks: list[str], tops: int, bad_people: list[str], bad_approvals: int = 0) -> list[str]:
+               bad_tasks: list[str], tops: int, bad_people: list[str], bad_approvals: int = 0, bad_slots: list[str] | None = None,
+               no_day: bool = False, letter_gaps: list[str] | None = None) -> list[str]:
     """끝 줄 앞에 설 경고 · 알림 — 마무리가 낸 경고, 그리고 그린 글의 수마다 한 줄(0 이면 안 선다)."""
     out = list(finished)
     if extra_titles:
@@ -53,8 +54,15 @@ def warn_lines(finished: list[str], extra_titles: int, sections: int, bad_refs: 
     out += [f"경고: 끝에 「{end}」 절이 없다 — 다음 보고는 남은 이 글만 읽고 잇는다" for end in ends]
     if bad_tasks:
         out.append(f"경고: 맡길 일의 칸 {len(bad_tasks)}곳의 꼴이 틀려 단추를 안 달았다(lane.md 「보고 글의 꼴」) — " + " / ".join(bad_tasks))
+    if letter_gaps:
+        out.append(f"경고: 메일의 글 {len(letter_gaps)}곳을 메워 다시 짓는다(lane.md 「답장 글」 — 수는 근거를 카드의 점에 적거나 정하실 말로 비운다) — "
+                   + " / ".join(letter_gaps))
     if tops > 1:
-        out.append(f"경고: 「{TOP_MARK}」이 붙은 「{TALK_FIELD}」이 {tops}곳이라 창 머리의 칸에 아무것도 안 올렸다 — 보고 하나에 하나만 붙인다")
+        out.append(f"경고: 「{TOP_MARK}」이 붙은 「{TALK_FIELD}」이 {tops}곳이라 부탁 칸에 아무것도 안 올렸다 — 보고 하나에 하나만 붙인다")
+    if no_day:
+        out.append("경고: 제목 밑에 「시간표: <날>」 줄이 없어 비는 시간을 못 세웠다(lane.md 「시간표의 꼴」) — 일정을 읽었으면 그 줄을 넣어 다시 짓는다")
+    if bad_slots:
+        out.append(f"경고: 「시간표:」 {len(bad_slots)}곳의 꼴이 틀려 시간표에 안 세웠다(lane.md 「시간표의 꼴」) — " + " / ".join(bad_slots))
     if bad_people:
         out.append(f"경고: 사람을 댄 칸 {len(bad_people)}곳의 꼴이 틀려 사람별에 세우지 않았다 — 사람마다 「[이름 직함](person:<주소>)」 를 「 · 」로 "
                    "잇는다(lane.md 「보고 글의 꼴」): " + " / ".join(bad_people))

@@ -31,7 +31,7 @@ from brief_inline import UNID_HEX, first_unid, plain  # noqa: E402
 from brief_put import KEY_MARK, PUT_KEY, PUT_SPLIT, Put  # noqa: E402
 from brief_sections import DONE_SECTION, NONE_ROW, REOPEN_SECTION, fold, section_rows, section_span  # noqa: E402
 from brief_tasks import put_in  # noqa: E402
-from brief_text import SUB  # noqa: E402
+from brief_text import LETTER, SUB  # noqa: E402
 import presses  # noqa: E402
 import records as R  # noqa: E402
 import store as S  # noqa: E402
@@ -172,11 +172,16 @@ def sub_row(row: str, words: str) -> str:
 NOW_HEADS = (NOW_FREE, NOW_CLASH.split("{", 1)[0], NOW_ALREADY, NOW_UNSEEN)
 
 
+def card_start(rows: list[str], i: int) -> int:
+    """줄 `i` 가 든 카드의 첫 낱낱의 자리 — 낱낱과 그 아래 메일의 글을 거슬러 오른다."""
+    while i > 0 and (SUB.match(rows[i - 1]) or LETTER.match(rows[i - 1])):
+        i -= 1
+    return i
+
+
 def drop_points(rows: list[str], i: int) -> int:
     """「일정 넣기」 줄 `i` 의 카드에서 마무리가 넣은 그 시각의 점을 걷는다 — 걷은 줄 수(그 줄 앞에 있던 것)."""
-    start = i
-    while start > 0 and SUB.match(rows[start - 1]):
-        start -= 1
+    start = card_start(rows, i)
     gone = [j for j in range(start, i) if (m := SUB.match(rows[j])) and m.group(1).strip().startswith(NOW_HEADS)]
     for j in reversed(gone):
         del rows[j]
@@ -197,9 +202,7 @@ def put_row(row: str) -> tuple[Put | None, str]:
 def point_at(rows: list[str], i: int) -> int:
     """「일정 넣기」 줄 `i` 의 카드에서 점을 넣을 자리 — 그 카드의 낱낱 가운데 처음 선 칸(「이름: 값」) 앞. 카드의 점이 칸보다 앞에 서야 창이
     끝의 칸을 칸으로 읽는다."""
-    start = i
-    while start > 0 and SUB.match(rows[start - 1]):
-        start -= 1
+    start = card_start(rows, i)
     for j in range(start, i + 1):
         sub = SUB.match(rows[j])
         if sub and FACT.match(sub.group(1).strip()):

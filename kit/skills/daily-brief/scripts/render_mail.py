@@ -18,6 +18,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 손가락들 — `-I` 로 돌아도 싣는다
 import prefs_file as P  # noqa: E402
 from brief_const import WEEKDAYS  # noqa: E402
+from day_plan import take_day  # noqa: E402
 from brief_inline import UNID_HEX, plain  # noqa: E402
 from brief_text import parse  # noqa: E402
 from css_cascade import Rule, Style, cascade, parse_sheet  # noqa: E402
@@ -51,7 +52,7 @@ h3 { font-size: 1.17em; margin: 1em 0; font-weight: bold; } strong, b { font-wei
 FORM_TAGS = frozenset("script style button input textarea select label template noscript".split())   # 메일에서는 못 누르고 못 도는 것
 # 창이 보이지만 창에서만 뜻이 서는 것 — 스크립트가 없는 창의 한 줄 · 부탁 칸 대신 선 한 줄 · 빼고 미룬 것 · 맨 위로 · 맨 메일 번호 · 창 머리의
 # 부탁 칸을 가리키는 추천 표
-WINDOW_ONLY = frozenset(("tick-off", "ask-off", "prefs", "to-top", "unid", "top-tag"))
+WINDOW_ONLY = frozenset(("tick-off", "ask-off", "prefs", "to-top", "unid", "top-tag", "answer-link", "letter-note"))
 LEAD_CLASSES = frozenset(("intro", "para"))    # 절 머리 바로 뒤의 문단 — 메일의 「어디서 맡기나」 줄은 이 뒤에 선다
 
 
@@ -107,6 +108,10 @@ def after_lead(sec: Node, line: Node) -> None:
 
 def prune(main: Node, styles: dict[int, Style]) -> None:
     """창에서만 서는 것을 깎는다 — 창이 안 보이는 것(`display: none` · 숨김), 누르고 치는 것(`FORM_TAGS`), 창에서만 뜻이 서는 것(`WINDOW_ONLY`)."""
+    for pick in [n for n in main.walk() if "pick" in n.classes()]:      # 정하실 말 — 고르는 칸 대신 그 말들을 나란히
+        words = [o.text() for o in pick.walk() if o.tag == "option" and o.attrs.get("value")]
+        pick.children = []
+        pick.append(f"[{' / '.join(words)}]")
     for node in list(main.walk()):
         if node is main:
             continue
@@ -117,6 +122,7 @@ def prune(main: Node, styles: dict[int, Style]) -> None:
 def subject_of(text: str, made: dt.datetime, slot: str, slot_day: dt.date | None) -> str:
     """제목 — 「[메일 비서] 칸의 날 M/D(요일) 칸의 시각 보고 — 머리말(없으면 보고 제목)」. 칸의 날(`slot_day`)이 없으면 지은 날이다."""
     rep = parse(mail_text(text))
+    take_day(rep)                                  # 「시간표:」 줄은 머리말이 아니다
     head = rep.sections[0].blocks
     lede = " ".join(head[0].lines) if head and head[0].kind == "para" else ""
     on = slot_day or made.date()

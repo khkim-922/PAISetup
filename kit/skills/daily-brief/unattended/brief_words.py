@@ -37,6 +37,25 @@ LOGIN_WORDS = ("보고 시각마다 비서가 스스로 로그인할 수 있다 
 LOGIN_MISSING = "⚠ 이 PC 에서 로그인 입구(스킬 ep-login)나 node 를 못 찾았다 — 세션이 끊긴 보고 시각에는 로그인이 안 서 그 보고가 기다린다"
 
 
+def switch_way(kind: str) -> str:
+    """다른 앱으로 바꾸는 길의 한 구절 — 그 앱(`kind`)의 한도가 찼거나 로그인이 풀려 보고가 안 설 때 사람이 고를 수 있게 댄다."""
+    other = C.CLI_CLAUDE if kind == C.CLI_COPILOT else C.CLI_COPILOT
+    return f"{C.APP_NAMES[other]} 로 바꾸시려면 「보고는 {C.APP_NAMES[other]} 로 해 줘」 — clock.py copilot {'off' if kind == C.CLI_COPILOT else 'on'}"
+
+
+def by_app(launched: dict[str, Any]) -> str:
+    """어느 앱으로 띄운 보고인가의 한 구절 — 고르신 앱을 못 읽은 채 띄웠으면 그렇다고 댄다. 앱을 안 적은 옛 기록이면 ""."""
+    kind = launched.get("cli")
+    unread = "(고르신 앱을 적은 파일을 못 읽어 걸어 둔 대로) " if launched.get("app_unread") else ""
+    return f"{unread}{C.APP_NAMES[kind]} 로 " if kind in C.APP_NAMES else ""
+
+
+def app_hint(launched: dict[str, Any]) -> str:
+    """띄운 보고가 안 섰을 때 붙이는 말 — 그 앱의 한도 · 로그인을 먼저 보게 하고 바꾸는 길을 댄다. 앱을 안 적은 옛 기록이면 ""."""
+    kind = launched.get("cli")
+    return f". {C.APP_NAMES[kind]} 의 한도가 찼거나 로그인이 풀렸을 수 있다 — {switch_way(kind)}" if kind in C.APP_NAMES else ""
+
+
 def in_force(setting: dict[str, Any] | None) -> str:
     """지금 걸린 시각표의 한 구절 — 거절할 때마다 함께 댄다."""
     return f"지금 걸린 보고 시각은 {' · '.join(setting['times'])} 입니다" if setting else "지금 걸린 보고 예약은 없습니다"
@@ -138,9 +157,10 @@ def told_words(told: Told, before: list[str]) -> list[str]:
     out = []
     for item in told.items:
         if item[0] == EMPTY:
-            out.append(f"{item[1]} 보고는 {hhmm(item[2])}에 띄웠는데 보고 글이 안 섰다(띄운 판이 글을 못 남기고 끝났다)")
+            out.append(f"{item[1]} 보고는 {hhmm(item[2]['at'])}에 {by_app(item[2])}띄웠는데 보고 글이 안 섰다(띄운 판이 글을 못 남기고 끝났다)"
+                       f"{app_hint(item[2])}")
         elif item[0] == FAILED:
-            out.append(f"{item[1]} 보고는 {hhmm(item[2])}에 띄우지 못했다 — {item[3]}")
+            out.append(f"{item[1]} 보고는 {hhmm(item[2]['at'])}에 {by_app(item[2])}띄우지 못했다 — {item[2]['error']}{app_hint(item[2])}")
         else:
             out.append(f"{item[1]} 보고는 {SKIP_WORDS[item[2]]} 건너뛰었다")
     return [*(before if told.with_before else []), *out] + [mail_failure_words(t, state, why) for _, t, state, why in told.mails]
@@ -170,12 +190,12 @@ def slot_line(v: Slot, state: str, cause: str, login: dict[str, Any]) -> str:
             return f"{v.early_at}에 지은 보고 글({made[-1].name})이 이 시각의 보고를 대신한다 — {t}에는 안 띄운다"
         return f"보고 글이 섰다 — {made[-1].name}"
     if state == FAILED:
-        return f"{hhmm(launched['at'])}에 띄우지 못했다 — {launched['error']}. 다음: 대화에서 「보고해 줘」 하신다"
+        return f"{hhmm(launched['at'])}에 {by_app(launched)}띄우지 못했다 — {launched['error']}{app_hint(launched)}. 다음: 대화에서 「보고해 줘」 하신다"
     if state == WRITING:
         return f"{hhmm(launched['at'])}에 띄웠다 — 보고를 짓는 중이다(출력 {launched.get('log')})"
     if state in (EMPTY, LEFT):
-        return (f"{hhmm(launched['at'])}에 띄웠는데 보고 글이 안 섰다 — 출력 {launched.get('log')}" + (f" 의 끝 줄: {v.tail}" if v.tail else " 이 비었다")
-                + ". 다음: 대화에서 「보고해 줘」 하신다")
+        return (f"{hhmm(launched['at'])}에 {by_app(launched)}띄웠는데 보고 글이 안 섰다 — 출력 {launched.get('log')}" + (f" 의 끝 줄: {v.tail}" if v.tail else " 이 비었다")
+                + app_hint(launched) + ". 다음: 대화에서 「보고해 줘」 하신다")
     if state == UNSCHEDULED:
         return "일일 보고의 시계가 작업 스케줄러에 안 걸려 있어 이 시각의 보고는 안 뜬다(위 ⚠)"
     if state == AHEAD:
@@ -213,9 +233,9 @@ def unset_lines(problem: str, declined: bool = False) -> list[str]:
             f"(기본 {C.BRIEF_AT_DEFAULT})"]
 
 
-def head_lines(setting: dict[str, Any], away: dict[str, Any], wins: list[tuple[str, datetime, datetime, datetime]], task: bool | None, program_ok: bool,
+def head_lines(setting: dict[str, Any], program_ok: bool, away: dict[str, Any], wins: list[tuple[str, datetime, datetime, datetime]], task: bool | None,
                tight: str) -> list[str]:
-    """status 의 보고 예약 머리 줄 — 언제 · 로그인 · 띄울 명령줄, 이메일 보고, 그리고 작업이 안 걸렸다(`task` False) · 그 명령줄이 없다 ·
+    """status 의 보고 예약 머리 줄 — 언제 · 로그인 · 지금 띄울 명령줄(`brief_schedule.running`), 이메일 보고, 그리고 작업이 안 걸렸다(`task` False) · 그 명령줄이 없다 ·
     틈이 모자라다(`tight` — 거절의 말)의 경고."""
     times = setting["times"]
     lines = [f"  보고 예약: {window_words(wins)} 일일 보고를 띄운다 · {LOGIN_WORDS} · {setting['cli']} {setting['program']}"]
@@ -225,7 +245,7 @@ def head_lines(setting: dict[str, Any], away: dict[str, Any], wins: list[tuple[s
         lines.append("  ⚠ 일일 보고의 시계가 작업 스케줄러에 안 걸려 있어 정한 시각의 보고가 안 뜬다 — 시계 판이 보고를 띄운다. 다음: clock.py "
                      "register --at " + " ".join(times))
     if not program_ok:
-        lines.append(f"  ⚠ 그 {setting['cli']} 가 없거나 띄워도 대답하지 않는다 — 다음: clock.py at HH:MM --{setting['cli']} <그 실행 파일의 자리> 로 다시 준다")
+        lines.append(f"  ⚠ 그 {setting['cli']} 가 없거나 띄워도 대답하지 않는다 — 다음: clock.py at HH:MM --{setting['cli']} <그 실행 파일의 자리> 로 다시 주거나 앱을 바꾼다({switch_way(setting['cli'])})")
     if tight:
         lines.append(f"  ⚠ {tight} — 이대로는 그 시각에 안 띄운다. 다음: clock.py at 으로 시각을 띄어 다시 건다")
     return lines

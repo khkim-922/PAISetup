@@ -24,7 +24,7 @@ HANDED_OUT = {
                  "MailboxError", "ORG_TREE_TYPE", "ORG_WORKERS", "OrgChart", "SessionExpired", "directory_query", "ecm_note_key", "is_notes_name",
                  "level_at_least",
                  "Mailbox.find_exact", "Mailbox.find_people", "Mailbox.group_members", "Mailbox.list", "Mailbox.list_sent",
-                 "Mailbox.org_children", "Mailbox.sent_people"),
+                 "Mailbox.org_children", "Mailbox.org_members", "Mailbox.sent_people"),
     "visible.py": ("TABLE_SEP", "body", "invisible"),
     "attachments.py": ("UNSAFE_NAME", "file_names", "keep"),
     "body_images.py": ("MAX_IMAGES", "refusing", "save"),

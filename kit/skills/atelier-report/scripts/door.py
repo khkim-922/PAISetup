@@ -56,8 +56,8 @@ MODEL_ENV = "ATELIER_REPORT_MODEL"
 # 키 묶음 → 그 키가 없거나 거절됐을 때 사람에게 건넬 다음 걸음
 KEY_FIX = {
     "posco": f"회사 키({KEY_ENV})는 설치(PAISetup)가 깐다. 회사 키가 없거나 거둬졌거나 한도가 없으면 Copilot 으로 짓는다 — Copilot 앱에서 "
-             f"회사 계정(사번_PFM)을 고르고 그 앱에서 다시 시키거나, 여기서 쓰려면 {PROVIDER_ENV}={COPILOT_PROVIDER} 로 다시 부른다",
-    "copilot": f"Copilot 앱에서 회사 계정(사번_PFM)을 고르고 새 대화에서 다시 시킨다(고른 계정의 GH_TOKEN 이 자동으로 든다 — "
+             f"회사 계정(EP아이디_PFM)을 고르고 그 앱에서 다시 시키거나, 여기서 쓰려면 {PROVIDER_ENV}={COPILOT_PROVIDER} 로 다시 부른다",
+    "copilot": f"Copilot 앱에서 회사 계정(EP아이디_PFM)을 고르고 새 대화에서 다시 시킨다(고른 계정의 GH_TOKEN 이 자동으로 든다 — "
                f"{COPILOT_KEY_ENV} · COPILOT_GITHUB_TOKEN 이 심겨 있으면 그것이 앞서니 그 값을 갈거나 지운다). 앱 없이 쓰려면 회사 계정으로 "
                f"만든 GitHub 토큰 — 「Copilot Requests」 권한만 단 fine-grained PAT, 회사가 PAT 를 막았으면 회사 계정으로 로그인한 "
                f"`gh auth token` — 을 사용자 환경값 {COPILOT_KEY_ENV} 에 심고 새 셸에서 다시 연다. 회사 키가 살아 있으면 "

@@ -1,12 +1,12 @@
 """갈 곳 표를 읽어 규범 · 룰 · 에이전트 · 공용 메모리 목차 · 스킬 · Claude 훅 등록을 도구 홈에 놓는 손 하나.
 
-    python -X utf8 tool-homes.py sync  --layer standard|personal --from <뿌리> [--dry-run] [--home <홈>] [--box <값>] [--pick <값>] [--site <값>]
-    python -X utf8 tool-homes.py place [--dry-run] [--home <홈>] [--box <값>] [--pick <값>] [--site <값>]
-    python -X utf8 tool-homes.py check [--home <홈>] [--box <값>] [--pick <값>] [--site <값>]
+    python -X utf8 tool-homes.py sync  --layer standard|personal --from <뿌리> [--dry-run] [--home <홈>] [--box <값>] [--pick <값>] [--site <값>] [--units <값>]
+    python -X utf8 tool-homes.py place [--dry-run] [--home <홈>] [--box <값>] [--pick <값>] [--site <값>] [--units <값>]
+    python -X utf8 tool-homes.py check [--home <홈>] [--box <값>] [--pick <값>] [--site <값>] [--units <값>]
 
 부르는 자는 셋이다 — 설치기는 짐으로 표준 층을(`sync --layer standard --from <짐>` · 끝 검증은 `check`), 배포와 세션 훅은
 설정 저장소로 개인 층을(`sync --layer personal --from <저장소>`) 채운다. 배포는 `--dry-run` 의 줄을 계획 화면에 싣고 확인
-뒤 같은 명령을 돌린다. `--home`(기본 사용자 홈) · `--box` · `--pick` · `--site`(조건 · 자리 값을 덮는다)는 가짜 홈 시험용이라
+뒤 같은 명령을 돌린다. `--home`(기본 사용자 홈) · `--box` · `--pick` · `--site` · `--units`(조건 · 자리 · 부서 값을 덮는다)는 가짜 홈 시험용이라
 부르는 셋은 안 준다.
 
 **무엇이 어느 홈에 어떤 꼴로 가나는 갈 곳 표(`<뿌리>/tool-homes.conf`)만 든다.** 항목 · 길 · 옛 자리와 꼴 · 조건의 뜻은 그
@@ -135,6 +135,10 @@ check — place --dry-run 이 바꿀 것이 없으면 0, 있으면 그 줄과 �
 **자리 값(inside)** — 표에 inside 줄이 있으면 `PAISETUP_SITE` 를 조건 값과 같은 차례로 읽는다(`--site` 가 덮는다). 앞뒤 빈칸 ·
   대소문자를 안 가리고 `outside` 일 때만 사외다 — 그때 inside 이름은 not `*` 처럼 어느 홈에도 안 놓고, 놓았던 것은 걷기가 걷는다.
   비었거나 다른 값이면 inside 줄이 없는 것과 같다.
+**부서 값(unit)** — 표에 unit 줄이 있으면 `PAISETUP_UNITS` 를 조건 값과 같은 차례로 읽는다(`--units` 가 덮는다). 쉼표 · 빈칸으로
+  가르고 대소문자를 안 가린다. 그 값에 없는 부서의 unit 이름은 not `*` 처럼 어느 홈에도 안 놓고, 놓았던 것은 걷는다. `none` 은 어느 부서도
+  아니라고 확인됐다는 뜻이다. `keep` 은 소속을 못 가렸다는 뜻이라 unit 이름을 새로 안 놓되 우리가 놓아 그 홈에 선 것은 그대로 둔다(판도 올린다). 사람이 둔 같은 이름의 폴더는 안 건드린다.
+  빈 값은 설치기를 안 거친 PC 라 unit 줄이 없는 것과 같다.
 **한 번에 하나** — 잠금 파일 `~/.paisetup/.lock`. 잡혀 있으면 LOCK_WAIT 초(환경 변수 `TOOL_HOMES_LOCK_WAIT` 가 덮는다 — 가짜 홈
   시험용이라 부르는 셋은 안 준다)까지 기다리고 못 잡으면 ERROR. 아무것도 안 쓰는
   판(--dry-run · check)은 잠금을 안 잡고 그 파일도 안 만든다.
@@ -169,6 +173,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import types
 import threading
 import time
 
@@ -217,11 +222,16 @@ NAMES_SPLIT = re.compile(r'[,\s]+')
 #   비었거나 다른 값이면 놓는다 — 회사 PC 에서 자리를 잘못 읽어 회사 스킬을 걷는 쪽이 집에 남기는 쪽보다 해롭다
 SITE_VAR = 'PAISETUP_SITE'
 SITE_OUTSIDE = 'outside'
+# 부서 — unit 줄의 이름을 놓을지 가르는 사용자 값. 설치기가 이 사람의 소속을 물어 늘 글자로 심는다. 못 가린 것(keep)을 「다른 부서」(none)로
+#   읽으면 로그인이 끊긴 새벽마다 쓰던 스킬이 말없이 걷힌다
+UNITS_VAR = 'PAISETUP_UNITS'
+UNITS_KEEP = 'keep'
 
 KIND_ITEM, KIND_ROUTE, KIND_OLD = 'item', 'route', 'old'
 KIND_STAMP = 'stamp'                   # 도장 줄 — 그 표가 배포본의 사본이라는 표시. 뒤 칸은 안 읽는다
 KIND_NOT, KIND_KEEP, KIND_WAS = 'not', 'keep', 'was'
 KIND_INSIDE = 'inside'                 # 사내에서만 놓는 이름 — 자리 값이 사외면 어느 홈에도 안 놓는다
+KIND_UNIT = 'unit'                     # 그 부서 사람의 PC 에만 놓는 이름
 LOCAL = 'local'                        # item 줄의 표지 낱말 — 짐에 안 싣는 항목(뽑는 자가 읽는다)
 EACH = 'each'                          # item 줄의 표지 낱말 — 항목 폴더 안의 폴더 하나하나가 이기는 단위이자 비키는 단위다
 ITEM_FLAGS = (LOCAL, EACH)             # 다섯째 칸부터 · 차례가 없다
@@ -302,6 +312,7 @@ Item = collections.namedtuple('Item', 'name path repos local each')
 Route = collections.namedtuple('Route', 'item tool form target cond tail', defaults=(None,))
 Not = collections.namedtuple('Not', 'item name tool')
 Inside = collections.namedtuple('Inside', 'item name')
+Unit = collections.namedtuple('Unit', 'item name unit')
 Was =collections.namedtuple('Was', 'target ledger shared')
 # ledgers — 옛 기록들(없으면 빈 묶음 — 통째로 옮긴다) · listed — 우리가 써 온 목록 꼴일 때만 옮긴다
 Old = collections.namedtuple('Old', 'place ledgers listed')
@@ -455,10 +466,10 @@ def same_files(a, b):
 
 # ── 갈 곳 표 ─────────────────────────────────────────────────────────────────────────────────────────────
 class Table:
-    def __init__(self, items, routes, olds, nots=(), keeps=(), wases=(), insides=()):
+    def __init__(self, items, routes, olds, nots=(), keeps=(), wases=(), insides=(), units=()):
         self.items, self.routes, self.olds = items, routes, olds
         self.nots, self.keeps, self.wases = list(nots), list(keeps), list(wases)
-        self.insides = list(insides)
+        self.insides, self.units = list(insides), list(units)
         self.groups = collections.OrderedDict()            # 대상 → 길들(표의 차례)
         for r in routes:
             self.groups.setdefault(r.target, []).append(r)
@@ -469,9 +480,13 @@ class Table:
         """not 줄이 그 이름을 그 도구의 홈에 안 놓게 하나."""
         return any(x.item == item and x.name == name and x.tool in (tool, ANY_TOOL) for x in self.nots)
 
-    def inside_only(self, item, name):
-        """inside 줄이 그 이름을 사내에서만 놓게 하나."""
-        return any(x.item == item and x.name == name for x in self.insides)
+    def shut(self, offsite, units):
+        """이 PC 가 안 놓는 이름들 — {(항목, 이름): 이미 선 것은 두나}. 부서 값(units · None 이면 값이 비었다)에 없는 unit 이름은 걷되 값이
+        UNITS_KEEP 이면 선 것을 두고, 사외이면 inside 이름을 다 걷는다."""
+        shut = {} if units is None else dict(((x.item, x.name), UNITS_KEEP in units) for x in self.units if x.unit not in units)
+        if offsite:
+            shut.update(((x.item, x.name), False) for x in self.insides)
+        return shut
 
     def route_of(self, target):
         """each 항목의 copy 길 — 그 대상 폴더로 가는 길 하나. 없으면 None."""
@@ -501,9 +516,9 @@ def read_old(f, where, bad):
 
 
 def parse_rows(path, bad):
-    """표 파일의 줄 → `(항목 · 길 · 옛 기록 · not · keep · was · inside)`. 줄 하나 안에서 서는 틀림(낱말 수 · 겹침 · 꼴)을 `bad` 에 보탠다."""
+    """표 파일의 줄 → `(항목 · 길 · 옛 기록 · not · keep · was · inside · unit)`. 줄 하나 안에서 서는 틀림(낱말 수 · 겹침 · 꼴)을 `bad` 에 보탠다."""
     items, routes, olds = collections.OrderedDict(), [], []
-    nots, keeps, wases, insides = [], [], [], []
+    nots, keeps, wases, insides, units = [], [], [], [], []
     for n, raw in enumerate(path.read_text(encoding='utf-8-sig').splitlines(), 1):
         f = raw.split()
         if not f or f[0].startswith('#'):
@@ -530,6 +545,8 @@ def parse_rows(path, bad):
             nots.append(Not(*f[1:]))
         elif f[0] == KIND_INSIDE and len(f) == 3:
             insides.append(Inside(*f[1:]))
+        elif f[0] == KIND_UNIT and len(f) == 4:
+            units.append(Unit(f[1], f[2], f[3].lower()))
         elif f[0] == KIND_KEEP and len(f) == 2 and f[1].startswith(TILDE):
             keeps.append(f[1])
         elif f[0] == KIND_WAS and (len(f) == 3 or (len(f) == 4 and f[3] == SHARED)):
@@ -545,7 +562,7 @@ def parse_rows(path, bad):
                 olds.append(old)
         elif f[0] != KIND_STAMP:
             bad.append('%s — 모르는 줄이다' % where)
-    return items, routes, olds, nots, keeps, wases, insides
+    return items, routes, olds, nots, keeps, wases, insides, units
 
 
 def route_faults(items, routes, bad):
@@ -583,8 +600,8 @@ def route_faults(items, routes, bad):
             bad.append('길 %s → %s — 끝 칸은 폴더 항목의 import 와 rename 만 쓴다' % (r.item, r.target))
 
 
-def rule_faults(items, routes, nots, insides, bad):
-    """not · inside 줄이 each 항목과 표의 도구를 가리키나 — 틀림을 `bad` 에 보탠다."""
+def rule_faults(items, routes, nots, insides, units, bad):
+    """not · inside · unit 줄이 each 항목과 표의 도구를 가리키나 — 틀림을 `bad` 에 보탠다."""
     tools = set(r.tool for r in routes)
     for x in nots:
         item = items.get(x.item)
@@ -592,10 +609,10 @@ def rule_faults(items, routes, nots, insides, bad):
             bad.append('not %s %s — %s 항목이 아니다' % (x.item, x.name, EACH))
         elif x.tool != ANY_TOOL and x.tool not in tools:
             bad.append('not %s %s — 표에 없는 도구다(%s)' % (x.item, x.name, x.tool))
-    for x in insides:
+    for kind, x in [(KIND_INSIDE, x) for x in insides] + [(KIND_UNIT, x) for x in units]:
         item = items.get(x.item)
         if item is None or not item.each:
-            bad.append('inside %s %s — %s 항목이 아니다' % (x.item, x.name, EACH))
+            bad.append('%s %s %s — %s 항목이 아니다' % (kind, x.item, x.name, EACH))
 
 
 def ref_faults(table, bad):
@@ -622,10 +639,10 @@ def read_table(path):
     if not path.is_file():
         return None, []
     bad = []
-    items, routes, olds, nots, keeps, wases, insides = parse_rows(path, bad)
+    items, routes, olds, nots, keeps, wases, insides, units = parse_rows(path, bad)
     route_faults(items, routes, bad)
-    rule_faults(items, routes, nots, insides, bad)
-    table = Table(items, routes, olds, nots, keeps, wases, insides)
+    rule_faults(items, routes, nots, insides, units, bad)
+    table = Table(items, routes, olds, nots, keeps, wases, insides, units)
     ref_faults(table, bad)
     return table, bad
 
@@ -830,6 +847,19 @@ def read_offsite(a, table):
         return False
     raw = user_value(SITE_VAR) if a.site is None else a.site
     return raw.strip().lower() == SITE_OUTSIDE
+
+
+def read_units(a, table):
+    """부서 값의 낱말들 — 표에 unit 줄이 없거나 값이 비었으면 None. --units 가 없으면 사용자 값 · 프로세스 값 차례."""
+    if not table.units:
+        return None
+    raw = user_value(UNITS_VAR) if a.units is None else a.units
+    return set(n for n in NAMES_SPLIT.split(raw.strip().lower()) if n) or None
+
+
+def read_shut(a, table):
+    """이 PC 가 안 놓는 이름들(Table.shut) — 자리 값과 부서 값이 가른다."""
+    return table.shut(read_offsite(a, table), read_units(a, table))
 
 
 # ── 잠금 ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1161,6 +1191,7 @@ class Run:
         self.home_abs = str(home).replace('\\', '/').rstrip('/')
         self.ledger = read_ledger(self.hub / LEDGER)
         self.ledger_was = dict(self.ledger)
+        self.given = {}                      # 대상 → 옛 기록(was)에 든 이름들 — place_table 이 놓기 전에 세운다
         self._backup_root = None
         self.gone = set()       # 이번 판에 지웠거나 옮긴 자리(홈 기준) — --dry-run 도 세어, 뒤 판정이 바뀐 뒤의 홈을 본다
         self.keeps = []         # keep 자리(홈 기준 · 끝 / 없이 · fold 로)
@@ -1738,9 +1769,10 @@ def units(files):
     return found
 
 
-def place_each(run, table, route, got, link_dirs, fresh_dirs, desired, offsite):
+def place_each(run, table, route, got, link_dirs, fresh_dirs, desired, shut):
     """each 항목의 copy 길 — 이름마다 이긴 층의 폴더를 통째로 놓는다. got — {이름: (층, 파일들)} · 조건이 안 서면 None.
-    돌려주는 것은 놓을 이름들이다(not 과 keep 에 떨어지는 이름, 사외이면 inside 이름을 뺀다)."""
+    돌려주는 것은 놓을 이름들이다(not 과 keep 에 떨어지는 이름, shut — 자리 · 부서가 이 PC 에 안 놓게 한 이름 — 을 뺀다. shut 이 선 것은
+    두라고 한 이름은 우리가 놓은 것이 그 홈에 서 있으면 놓는다 — 사람이 둔 같은 이름은 안 건드린다)."""
     folder = run.at(route.target)
     prefix = run.rel(folder) + '/'
     link_dirs[prefix] = is_link(folder)
@@ -1748,7 +1780,9 @@ def place_each(run, table, route, got, link_dirs, fresh_dirs, desired, offsite):
         return set()
     names = []
     for name in sorted(got):
-        if table.barred(route.item, name, route.tool) or (offsite and table.inside_only(route.item, name)):
+        stays = shut.get((route.item, name))                # None 이면 안 막힌 이름
+        ours = owned(run.ledger_was, prefix + name + '/') or name in run.given.get(route.target, ())
+        if table.barred(route.item, name, route.tool) or not (stays is None or (stays and ours and run.present(folder / name))):
             continue
         if run.kept(prefix + name) or run.holds_keep(prefix + name):
             run.out.warn('%s%s%s/ — 남의 자리(keep)에 떨어진다 · 안 놓는다' % (TILDE, prefix, name))
@@ -2059,9 +2093,9 @@ def whole_text(run, table, routes, chosen):
 
 
 def place_target(run, table, views, routes, tools, state):
-    """한 대상 자리에 그 자리의 길들을 꼴대로 놓는다. tools — (lit, chosen, each_won, offsite) · state — 놓으며 모으는 것(desired · whole ·
+    """한 대상 자리에 그 자리의 길들을 꼴대로 놓는다. tools — (lit, chosen, each_won, shut) · state — 놓으며 모으는 것(desired · whole ·
     link_dirs · fresh_dirs · placing)."""
-    lit, chosen, each_won, offsite = tools
+    lit, chosen, each_won, shut = tools
     desired, whole, link_dirs, fresh_dirs, placing = state
     first = routes[0]
     item = table.items[first.item]
@@ -2070,7 +2104,7 @@ def place_target(run, table, views, routes, tools, state):
         run.out.warn('%s — 남의 자리(keep)다 · 이 길을 건너뛴다' % first.target)
     elif first.form == COPY and item.each:
         placing[first.target] = place_each(run, table, first, each_won[item.name] if lit(first) else None,
-                                           link_dirs, fresh_dirs, desired, offsite)
+                                           link_dirs, fresh_dirs, desired, shut)
     elif first.form == COPY:
         place_copy(run, first, chosen(first), link_dirs, fresh_dirs, desired)
     elif first.form == RENAME:
@@ -2106,8 +2140,8 @@ def retire_settled(run, verdict):
                 run.out.error('%s — 옛 기록을 못 옮겼다 (%s: %s)' % (x, type(e).__name__, e))
 
 
-def place(run, table, views, conds, offsite=False):
-    """표대로 놓는다. views — 층 → (항목 → 파일들 또는 None) · conds — 조건 → 켠 도구들 · offsite — 사외인가(read_offsite).
+def place(run, table, views, conds, shut=types.MappingProxyType({})):
+    """표대로 놓는다. views — 층 → (항목 → 파일들 또는 None) · conds — 조건 → 켠 도구들 · shut — 이 PC 가 안 놓는 이름들(read_shut).
 
     차례 — 길마다 놓기 · 기록 훑기(걷기 · 빈 폴더) · 옛 기록(was)의 이름 · 옛 자리(old) · 옛 기록 파일 · 받는 쪽 홈의 러너 ·
     원본이 사라진 개인 층 옮기기(run.retire).
@@ -2125,11 +2159,13 @@ def place(run, table, views, conds, offsite=False):
     for x in [w.ledger for w in table.wases] + [y for o in table.olds for y in o.ledgers]:
         if x not in ledgers:
             ledgers[x] = read_names(run.at(x))
+    for w in table.wases:
+        run.given.setdefault(w.target, set()).update(ledgers.get(w.ledger) or ())
     desired, whole, link_dirs, fresh_dirs, placing = set(), set(), {}, set(), {}
     for target, routes in table.groups.items():
         run.whose = whose([table.items[n] for n in dict.fromkeys(r.item for r in routes)])
         try:
-            place_target(run, table, views, routes, (lit, chosen, each_won, offsite), (desired, whole, link_dirs, fresh_dirs, placing))
+            place_target(run, table, views, routes, (lit, chosen, each_won, shut), (desired, whole, link_dirs, fresh_dirs, placing))
         except Exception as e:  # noqa: BLE001 — 한 자리가 막혀도 나머지는 간다
             run.out.error('%s — %s: %s' % (target, type(e).__name__, e))
         finally:
@@ -2248,6 +2284,8 @@ def passthrough(a):
         args += ['--pick', a.pick]
     if a.site is not None:
         args += ['--site', a.site]
+    if a.units is not None:
+        args += ['--units', a.units]
     return args
 
 
@@ -2294,15 +2332,15 @@ def cmd_place(a, home, out, dry, check):
         out.error(why)
     if bad:
         return absent
-    conds, offsite = read_conds(a, table, out), read_offsite(a, table)
+    conds, shut = read_conds(a, table, out), read_shut(a, table)
     if dry:
         run = Run(home, True, out)
-        place(run, table, layer_views(run), conds, offsite)
+        place(run, table, layer_views(run), conds, shut)
     else:
         try:
             with Lock(home / HUB):
                 run = Run(home, False, out)
-                place(run, table, layer_views(run), conds, offsite)
+                place(run, table, layer_views(run), conds, shut)
         except Busy as e:
             out.error(e)
     if check:
@@ -2350,7 +2388,7 @@ def dry_place(a, home, table, fills, winner, out):
             return 1
     run = Run(home, True, out)
     views = layer_views(run, (a.layer, fills))
-    place(run, table, views, read_conds(a, table, out), read_offsite(a, table))
+    place(run, table, views, read_conds(a, table, out), read_shut(a, table))
     return 1 if out.failed else 0
 
 
@@ -2372,6 +2410,7 @@ def main(argv=None):
         x.add_argument('--box')
         x.add_argument('--pick')
         x.add_argument('--site')
+        x.add_argument('--units')
     a = ap.parse_args(argv)
     home = pathlib.Path(os.path.abspath(a.home)) if a.home else pathlib.Path.home()
     out = Out()

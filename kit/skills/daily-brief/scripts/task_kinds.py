@@ -23,10 +23,11 @@ from brief_put import OPTIONAL, PUT_SHAPE, PUT_SPLIT, PUT_STAMP, SPAN_SHAPES, VI
 DO_FIELD, TALK_FIELD = "바로 할 일", "대화로 할 일"
 # 넘기는 길 — 뒤의 실행(같은 스킬 `unattended/handed.py`) · 제 누름(창 곁의 손이 일정 손으로) · VS Code 대화 · 맡길 수 없다(꼴이 틀린 칸)
 VIA_RUN, VIA_PUT, VIA_TALK, VIA_NONE = "run", "put", "talk", ""
-ATTEND_MARK, NOTE_MARK, MAIL_MARK = "참석 ", "안내 ", "메일 "
+ATTEND_MARK, NOTE_MARK, MAIL_MARK, GIVES_MARK = "참석 ", "안내 ", "메일 ", "결과 "
 # 맡긴 일의 값의 이름 — 뒤의 실행이 받는 카드 줄 끝에 「이름: 값」으로 선다(`brief_tasks.Task.run_lines`)
 VALUE_WHEN, VALUE_ROOM, VALUE_TITLE, VALUE_ATTEND, VALUE_NOTE = "때", "방", "제목", "참석", "안내"
 VALUE_TO, VALUE_MAIL, VALUE_SAY, VALUE_WHAT = "받는 분", "답할 메일", "할 말", "찾을 것"
+VALUE_JOB, VALUE_GIVES = "할 일", "결과"
 COUNT_WORDS = ("", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열")   # 「두 분」 — 열을 넘으면 숫자로
 ROOM_TITLE = "[회의실 예약] {title}"            # 회의실을 잡으면 내 일정에 저절로 드는 제목(회의실 손이 짓는다)
 # 회의실 — 사람처럼 링크 하나가 한 방이다: 「[방 이름(정원)](room:<회의실 손 free 의 id>)」. 글은 사람이 읽는 방, id 는 회의실 손이 잡을 때 받는 열쇠다
@@ -34,7 +35,8 @@ ROOM_CELL = re.compile(rf"^\[(?P<name>{LABEL}+)\]\(room:(?P<id>[A-Za-z0-9][A-Za-
 # 모델이 칸마다 적는 꼴 — `Cells` 의 이름마다(`Kind.shape` 가 종류의 차례대로 잇는다)
 CELL_SHAPES = {"what": "<무엇을 — 언제부터>", "to": "<받는 분 — 사람 링크 · …>", "title": "<제목>", "say": "<할 말 한 줄>",
                "mail": "<그 메일의 32자리 번호>", "start": SPAN_SHAPES[0], "end": SPAN_SHAPES[1], "room": "[<방 이름(정원)>](room:<회의실 손 free 의 id>)",
-               "attend": "<사람 링크> · <사람 링크> …", "note": "<한 줄>"}
+               "attend": "<사람 링크> · <사람 링크> …", "note": "<한 줄>",
+               "name": "<일의 이름 — 몇 낱말>", "gives": "<누르시면 무엇이 어디에 놓이거나 바뀌나 — 한 줄>"}
 
 
 # ── 칸의 값을 이름으로 — 종류마다의 차례대로 한 번 읽는다 ─────────────────────
@@ -53,6 +55,8 @@ class Cells:
     room: str = ""                  # 방 — 회의실 링크
     attend: str = ""                # 참석 — 사람 링크
     note: str = ""                  # 안내(Teams — 적었을 때만)
+    name: str = ""                  # 일의 이름(맡기기 — 비서가 짓는다)
+    gives: str = ""                 # 누르시면 놓이거나 바뀌는 것(맡기기)
 
 
 def after(cell: str, mark: str) -> str:
@@ -190,6 +194,11 @@ def teams_values(c):
     return [span_value(c), (VALUE_TITLE, c.title), (VALUE_ATTEND, c.attend), *([(VALUE_NOTE, c.note)] if c.note else [])]
 
 
+def free_values(c):
+    """맡기기가 넘길 값 — 할 일 · 결과."""
+    return [(VALUE_JOB, c.say), (VALUE_GIVES, c.gives)]
+
+
 def no_values(c):
     """넘길 값이 없다 — 뒤의 실행에 넘기지 않는 종류다."""
     return []
@@ -241,6 +250,11 @@ def room_fill(c, people) -> dict:
     return {"who": count_words(len(people)) + " 분", "title": c.title, "ro": ro(ROOM_TITLE.format(title=c.title))}
 
 
+def free_fill(c, people) -> dict:
+    """맡기기의 무엇이 되나에 채울 칸 — 비서가 적은 결과."""
+    return {"gives": c.gives}
+
+
 def no_fill(c, people) -> dict:
     """무엇이 되나에 채울 칸이 없다."""
     return {}
@@ -288,6 +302,9 @@ class Kind:
     labels: tuple[str, ...] = ()                # 끝난 일의 카드에 머리 아래 설 값의 이름표 — 뒤의 실행이 이 차례로 값을 적고 창은 받은 그대로 세운다
     read_only: bool = False                     # 아무것도 안 바꾸나 — 도중에 멈췄어도 됐는지 모를 것이 없어 「못 함」이고 다시 맡겨도 된다
     dated: bool = False                         # 때가 든 일인가 — 카드를 약속의 꼴로 세운다
+    letter: bool = False                        # 메일의 글을 드는 종류인가 — 칸 아래 「> 」로 선 글(`brief_letter`)이 메일에 그대로 선다
+    named: bool = False                         # 일의 이름을 비서가 짓나 — 창과 기록은 종류 이름 대신 그 이름(`Cells.name`)을 댄다
+    back: tuple[str, int] = ("", 0)             # 다 되면 사람에게 돌아오는 일 — (이름, 걸리는 분). 돌아올 것이 없으면 빈 이름
 
     def read(self, p: tuple[str, ...]) -> Cells | None:
         """칸의 값 → 이 종류의 차례로 이름 붙인 값(`read_cells`). 값을 넣을 일정이 드는 종류는 빈 `Cells`."""
@@ -305,20 +322,24 @@ class Kind:
     def shape(self) -> str:
         """모델이 칸에 적는 꼴 한 줄 — 종류 이름 뒤에 값의 차례(`CELL_SHAPES` · 넣을 일정이 드는 종류는 `PUT_SHAPE`) · 적었을 때만 서는 칸(`OPTIONAL`)."""
         cells = [PUT_SHAPE] if self.cells is None else [mark + CELL_SHAPES[name] for name, mark in self.cells]
-        return PUT_SPLIT.join([self.name, *cells]) + "".join(OPTIONAL.format(mark + CELL_SHAPES[name]) for name, mark in self.extra)
+        return PUT_SPLIT.join([self.name, *cells]) + "".join(OPTIONAL.format(mark + CELL_SHAPES[name]) for name, mark in self.extra) + (
+            LETTER_SHAPE if self.letter else "")
 
 
+LETTER_SHAPE = "\n      > <메일의 글 — 문단 사이는 빈 「>」 줄 · 정하실 말은 {?짐작|다른 말} · 근거가 없으면 {?|말|말}>"
 DRAFTED = "임시보관함에 두고 그 화면을 Edge 에 띄웁니다 — 보내기는 직접 누르십니다"
 NOT_SENT = " — 아직 안 나갔습니다"
 MAIL_LABELS = ("받는 분", "제목", "글")
 SPAN = (("start", ""), ("end", ""))             # 때가 든 일의 앞 두 칸 — 시작 · 끝
 
 FIND = Kind("찾아 정리", VIA_RUN, read_fits, find_values, what_line, no_start, cells=(("what", ""),), cons="메일을 읽기만 합니다",
-            short="찾아 정리", head="찾아 정리했습니다", read_only=True)   # 결과 이름표가 없다 — 메일 한 통에 한 줄이다
+            short="찾아 정리", head="찾아 정리했습니다", read_only=True, back=("정리 읽기", 5))   # 결과 이름표가 없다 — 메일 한 통에 한 줄이다
 REPLY = Kind("답장 써 두기", VIA_RUN, reply_fits, reply_values, reply_line, no_start, cells=(("to", ""), ("say", ""), ("mail", MAIL_MARK)),
-             people="to", cons=DRAFTED, short="답장", head="답장을 써 두었습니다", tail=NOT_SENT, labels=MAIL_LABELS)
+             people="to", cons=DRAFTED, short="답장", head="답장을 써 두었습니다", tail=NOT_SENT, labels=MAIL_LABELS,
+             letter=True, back=("써 둔 답장 보내기", 1))
 MAIL = Kind("새 메일 써 두기", VIA_RUN, mail_fits, mail_values, mail_line, no_start, cells=(("to", ""), ("title", ""), ("say", "")),
-            people="to", cons=DRAFTED, short="새 메일", head="새 메일을 써 두었습니다", tail=NOT_SENT, labels=MAIL_LABELS)
+            people="to", cons=DRAFTED, short="새 메일", head="새 메일을 써 두었습니다", tail=NOT_SENT, labels=MAIL_LABELS,
+            letter=True, back=("써 둔 메일 보내기", 1))
 ROOM = Kind("회의실 잡기", VIA_RUN, room_fits, room_values, room_line, span_start,
             cells=(*SPAN, ("room", ""), ("title", ""), ("attend", ATTEND_MARK)), people="attend", fill=room_fill,
             cons="{who}께 회의 안내 메일이 회사 메일로 가고, 내 일정에는 「" + ROOM_TITLE + "」{ro} 저절로 듭니다", short="회의실",
@@ -327,14 +348,17 @@ TEAMS = Kind("Teams 회의 띄우기", VIA_RUN, teams_fits, teams_values, teams_
              cells=(*SPAN, ("title", ""), ("attend", ATTEND_MARK)), extra=(("note", NOTE_MARK),), people="attend",
              cons="제목 · 때 · 참석자를 채운 Teams 회의 예약 창을 띄웁니다 — [보내기]는 Teams 에서 직접 누르시고, 보내셔야 회의가 잡혀 초대가 가고 "
                   "내 일정에 보입니다", short="Teams 회의", head="Teams 회의 예약 창을 띄웠습니다", tail=" — 보내셔야 잡힙니다",
-             late="지난 회의라 띄우지 않습니다", labels=("제목", "때", "참석", "안내 글"), dated=True)
+             late="지난 회의라 띄우지 않습니다", labels=("제목", "때", "참석", "안내 글"), dated=True, back=("Teams 에서 보내기", 1))
+# 정해진 꼴이 없는 일 — 무엇을 · 어느 스킬로 할지는 비서가 짓고 뒤의 실행이 엮는다. 스킬이 늘면 이 표를 안 고쳐도 맡길 일이 는다
+FREE = Kind("맡기기", VIA_RUN, read_fits, free_values, say_line, no_start, cells=(("name", ""), ("say", ""), ("gives", GIVES_MARK)),
+            fill=free_fill, cons="{gives}", short="맡기기", head="맡기신 일을 마쳤습니다", named=True, back=("맡기신 일 보기", 5))
 CAL = Kind("일정 넣기", VIA_PUT, put_fits, no_values, put_line, put_start, cells=None, cons="내 일정함에만 넣습니다 — 아무에게도 알림이 안 갑니다",
            short="일정", late="지난 약속이라 넣지 않았습니다", dated=True)   # 끝의 말은 넣은 손이 끝마다 짓는다(`presses.WORDS`) — 머리가 없다
 TALK = Kind("같이 의논", VIA_TALK, read_fits, no_values, say_line, no_start, cells=(("say", ""),), field=TALK_FIELD, topped=True,
             cons="누르시면 이 카드의 근거를 담아 VS Code 에 대화를 열고 입력 칸에 채워 둡니다 — 확인하시고 Enter 를 누르시면 비서가 시작합니다")   # 칸 이름이 곧 이 종류다
 BAD = Kind("", VIA_NONE, never_fits, no_values, written_line, no_start)   # 꼴이 틀린 칸 — 적힌 글 그대로 서고 맡길 수 없다
 
-KINDS = (FIND, REPLY, MAIL, ROOM, TEAMS, CAL, TALK)
+KINDS = (FIND, REPLY, MAIL, ROOM, TEAMS, CAL, FREE, TALK)
 ROWS = {k.name: k for k in KINDS}
 NAMED = {k.name: k for k in KINDS if k.field == DO_FIELD}   # 「바로 할 일」의 첫 값으로 적는 종류
 FIELD_KINDS = {k.field: k for k in KINDS if k.field != DO_FIELD}   # 칸 이름이 정한 종류 — 칸 전체가 그 종류의 값

@@ -4,6 +4,7 @@
     moved = upgrade(folder)                      # 시각 하나의 옛 꼴(꼴 1)을 지금 꼴로 한 번 옮겨 쓴다(설치의 adopt 가 부른다) — 옮겼으면 True
     save(folder, times=["07:30", "13:00"], cli=Cli(kind, path)) · clear(folder)
     cli = cli_of(setting)                        # 걸어 둔 명령줄 — 옛 꼴(`claude` 칸)도 claude 로 읽는다
+    now, ok = running(folder, setting)           # 지금 띄울 명령줄을 얹은 시각표 — 걸어 둔 것은 바탕이고 쓰시는 앱이 먼저다
     put(folder, "away", {...})                   # 칸 하나만 바꿔 쓴다 — 못 읽으면 `st.Unreadable` · 안 걸려 있으면 False
     away = away_of(setting)                      # 걸어 둔 이메일 보고 — 안 켰으면 빈 것
     said, refused = apply_switch(folder, setting, "ecm", on, chosen, …)   # 메뉴의 스위치 한 칸을 켜고 끈다 — 나중의 말씀이 이긴다
@@ -21,9 +22,10 @@ from typing import Any
 import unattended_const as C
 import unattended_store as st
 import clock as tm
+from app_choice import wanted
 from brief_kinds import AGAIN, NEW, STALE
 from brief_slots import times_given
-from launch_base import Cli, usable
+from launch_base import Cli, pick_cli, usable
 
 
 def read_brief(folder: pathlib.Path) -> dict[str, Any] | None:
@@ -119,10 +121,18 @@ def clear(folder: pathlib.Path) -> bool:
         return False
 
 
-def program_present(setting: dict[str, Any]) -> bool:
-    """걸어 둔 명령줄을 띄울 수 있나 — 그 자리에 있고, Copilot 이면 대답까지 한다(`launch_base.usable`)."""
-    cli = cli_of(setting)
-    return usable(cli.kind, cli.path)
+def running(folder: pathlib.Path, setting: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """지금 띄울 명령줄을 얹은 시각표와 그것을 띄울 수 있나 — 띄울 때마다 먼저 쓸 앱(`app_choice.wanted`)을 본다. 그 앱이 걸어 둔 것과 갈리거나
+    고르신 것이면 그 앱을 찾고(`launch_base.pick_cli`), 고르신 앱을 못 찾으면 그 갈래를 얹어 못 띄운다고 낸다. 그 밖은 걸어 둔 그대로다 — 그
+    파일이 사라졌으면 PATH 의 다른 것으로 바꾸지 않고 못 띄운다고 낸다."""
+    want, saved = wanted(folder), cli_of(setting)
+    if want.picked or want.kind not in ("", saved.kind):
+        cli = pick_cli({}, saved, want)
+        if cli is not None and cli.kind == want.kind:
+            return {**setting, "cli": cli.kind, "program": str(cli.path)}, True
+        if want.picked:
+            return {**setting, "cli": want.kind, "program": C.CLI_NAMES[want.kind][0]}, False
+    return setting, usable(saved.kind, saved.path)
 
 
 def cell_of(setting: dict[str, Any] | None, key: str) -> dict[str, Any]:
@@ -149,10 +159,23 @@ def switch_verdict(cell: dict[str, Any], chosen: datetime) -> str:
 
 def apply_switch(folder: pathlib.Path, setting: dict[str, Any], key: str, on: bool, chosen: datetime, *, held_on: bool, now: str,
                  done: Callable[[bool], str], head: str, extra: Callable[[], tuple[dict[str, Any], str]] = lambda: ({}, "")) -> tuple[str, bool]:
-    """메뉴의 스위치 한 칸(`key` — 이메일 보고 · 문서함 읽기)을 켜거나 끈다 — 따르나를 가르고(`switch_verdict`), 새 고름이면 `extra` 가 더할
-    칸(못 받으면 그 거절의 말)과 켬 · 고른 때 · 적은 때를 적는다. 말 — 걸린 모습(`held_on` · 그 구절 `now`) · 켜고 끈 뒤 `done(켬)` · 못 바꾼
-    말의 머리 `head`. 내는 것 — (그 자리에 돌려 적을 말, 따르지 않았나)."""
-    verdict = switch_verdict(cell_of(setting, key), chosen)
+    """시각표 파일의 스위치 한 칸(`key` — 이메일 보고 · 문서함 읽기)을 켜거나 끈다(`follow_switch`). `head` 는 못 바꾼 말의 머리다. 내는 것 —
+    (그 자리에 돌려 적을 말, 따르지 않았나)."""
+    def write(new: dict[str, Any]) -> str:
+        try:
+            wrote = put(folder, key, new)
+        except st.Unreadable as exc:          # 빈 것 위에 쓰면 시각표가 사라진다
+            return f"{head} 않았습니다 — 보고 시각표를 그 순간 못 읽었습니다({exc}). 다시 눌러 주세요. {now}"
+        return "" if wrote else "바꾸지 않았습니다 — 그 사이 사람 없는 보고가 내려졌습니다"
+    return follow_switch(cell_of(setting, key), on, chosen, held_on=held_on, now=now, done=done, write=write, extra=extra)
+
+
+def follow_switch(cell: dict[str, Any], on: bool, chosen: datetime, *, held_on: bool, now: str, done: Callable[[bool], str],
+                  write: Callable[[dict[str, Any]], str], extra: Callable[[], tuple[dict[str, Any], str]] = lambda: ({}, "")) -> tuple[str, bool]:
+    """켜고 끄는 고름 하나를 따른다 — 적힌 칸(`cell`)과 견줘 따르나를 가르고(`switch_verdict`), 새 고름이면 `extra` 가 더할 칸(못 받으면 그
+    거절의 말)과 켬 · 고른 때 · 적은 때를 `write` 로 적는다(못 적으면 그 거절의 말, 적었으면 ""). 말 — 걸린 모습(`held_on` · 그 구절 `now`) ·
+    켜고 끈 뒤 `done(켬)`. 내는 것 — (그 자리에 돌려 적을 말, 따르지 않았나)."""
+    verdict = switch_verdict(cell, chosen)
     if verdict == STALE:
         return f"창에서 고르신 뒤에 대화에서 바꾸셔서 창에서 고르신 것은 따르지 않았습니다. {now}", True
     if verdict == AGAIN:
@@ -161,10 +184,5 @@ def apply_switch(folder: pathlib.Path, setting: dict[str, Any], key: str, on: bo
     if refused:
         return refused, True
     new = {"on": on, **more, "chosen": chosen.astimezone(timezone.utc).isoformat(timespec="milliseconds"), "set": tm.utc_stamp(tm.utc_now())}
-    try:
-        wrote = put(folder, key, new)
-    except st.Unreadable as exc:          # 빈 것 위에 쓰면 시각표가 사라진다
-        return f"{head} 않았습니다 — 보고 시각표를 그 순간 못 읽었습니다({exc}). 다시 눌러 주세요. {now}", True
-    if not wrote:
-        return "바꾸지 않았습니다 — 그 사이 사람 없는 보고가 내려졌습니다", True
-    return done(on), False
+    refused = write(new)
+    return (refused, True) if refused else (done(on), False)

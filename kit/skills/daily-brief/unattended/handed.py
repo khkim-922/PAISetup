@@ -40,6 +40,7 @@ from typing import Any
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "scripts"), str(HERE)]   # 같은 스킬의 바탕(scripts/)을 먼저 · 곁의 모듈 — `-I` 로 돌아도 싣는다
 from secretary_base import utf8_out  # noqa: E402
+from app_choice import wanted  # noqa: E402
 import asks as A  # noqa: E402 — 작업 폴더 읽기 · 걷는 표지는 보고 창의 여는 손과 한 벌이다
 import brief_schedule as S  # noqa: E402
 import claude_launch as L  # noqa: E402
@@ -58,14 +59,15 @@ import unattended_store as st  # noqa: E402
 
 # ── 이름 붙은 값 ─────────────────────────────────────────────────────────────────
 FORMAT = 1                                   # 기록의 꼴 번호 — 칸의 뜻을 바꾸면 올린다(읽는 창이 모르는 판을 안 그린다)
+MADE_DIR = "맡기신 일"                       # 작업 폴더 안 — 실행이 지어 드린 파일(문서 · 표)의 자리. 판을 걷어도(`prune`) 남는다
 FILES_DIR = "handed"                         # 작업 폴더 안 — 판마다 그 실행이 쓰는 파일(메일 본문 따위)의 자리
 RUN_FILE, TASKS_FILE, PROMPT_FILE, RESUME_FILE = "run.json", "tasks.json", "prompt.txt", "prompt-resume.txt"
 RESUME_MOST = 1                              # 표지만 쓰고 차례를 마쳐 끝난 실행을 같은 세션으로 잇는 수 — 이어도 또 멈추면 남은 일은 못 함으로 맺는다
 STREAM_FILE = "stream.jsonl"                 # claude 의 출력 한 줄마다 {t: 받은 때, line: 그 줄} — 지킴이가 받는 대로 덧붙인다
 ERR_FILE, WATCH_LOG = "claude-stderr.log", "watch.log"
 PROMPT_TEXT = HERE / "handed-run.md"         # 실행이 받는 글의 틀 — 사람이 읽고 고치는 자리
-CEILING_S = 30 * 60                          # 한 판의 claude 가 이보다 오래 돌면 멈춘 것으로 보고 끊는다 — 일 하나가 몇십 초라 여러 건도 몇 분이고,
-                                             # 그보다 열 배 길면 기다리는 것이 사람에게 더 나쁘다
+CEILING_S = 90 * 60                          # 한 판의 claude 가 이보다 오래 돌면 멈춘 것으로 보고 끊는다 — 값이 정해진 일은 몇십 초지만, 자료를 모아 문서를
+                                             # 짓는 일은 하나에 십여 분도 가고 한 판에 여럿이 든다
 STALE_S = CEILING_S + 3 * C.HAND_TIMEOUT_S + 120   # 끝이 안 적힌 판이 이보다 오래됐으면 지킴이 번호를 남이 받았어도 죽은 것으로 본다 —
                                                     # 지킴이의 가장 긴 판: 띄우기 전 · 잇기 전 · 맺기 전의 세션 보기 셋과 claude 의 천장, 출력 거두기
 START_GRACE_S = 120                          # 지킴이가 제 번호를 적기 전의 틈 — 이 안에는 번호가 없어도 도는 판이다
@@ -78,7 +80,9 @@ TAIL_CHARS = 400                             # 죽은 판의 출력에서 옮겨
 ENTRYPOINT_ENV, ENTRYPOINT = "CLAUDE_CODE_ENTRYPOINT", "daily-brief-handed"
 # 띄우는 꼴 — 권한 깃발 · 도구 · 모델을 안 준다: 사람의 설정이 그대로 실려 대화에서 시킨 것과 같은 판이 된다. 세션은 남긴다(이어 갈 대화)
 CLAUDE_ARGS = ("-p", "--output-format", "stream-json", "--verbose")
-# Copilot 의 꼴 — 사람의 설정(지시 글 · 스킬)은 싣되, 묻지 않고(-p 와 같다) 흐름을 JSON 줄로 낸다. 도구는 읽기 · 셸 · 편집만 보이고, 셸은
+# Copilot 의 꼴(사람이 대화를 다 허락하는 모드로 정해 둔 PC — `claude_launch.copilot_open`) — 그 허락을 깃발로 옮긴다: claude 판처럼 대화와 같은 판이다
+COPILOT_OPEN_ARGS = ("--no-ask-user", "--output-format", "json", "--allow-all")
+# Copilot 의 꼴(그 밖의 PC) — 사람의 설정(지시 글 · 스킬)은 싣되, 묻지 않고(-p 와 같다) 흐름을 JSON 줄로 낸다. 도구는 읽기 · 셸 · 편집만 보이고, 셸은
 # 입구 한 이름만 · 쓰기는 그 판의 파일 자리(띄우는 폴더) 안만 허락한다 — 임시 폴더도 뺀다. 세션은 남긴다(이어 가기)
 COPILOT_ARGS = ("--no-ask-user", "--output-format", "json", "--available-tools", *C.COPILOT_TOOLS, *C.COPILOT_EDIT_TOOLS,
                 "--allow-tool", C.COPILOT_GATE_RULE, "--allow-tool", "write", "--disallow-temp-dir")
@@ -193,13 +197,14 @@ def read_tasks(path: pathlib.Path) -> dict[str, Any]:
         if not (isinstance(labels, list) and all(text_of(x) for x in labels)):
             raise bad(f"{n}번째 일의 labels 가 [글 …] 이 아니다")
         seen.add(t["id"])
-        out.append({"id": t["id"], "kind": t["kind"], "line": t["line"], "card": {"title": card["title"], "lines": list(lines)}, "labels": list(labels)})
+        out.append({"id": t["id"], "kind": t["kind"], "line": t["line"], "card": {"title": card["title"], "lines": list(lines)}, "labels": list(labels),
+                    **({"body": t["body"]} if text_of(t.get("body")) else {})})
     brief = data.get("brief")
     return {"brief": brief if isinstance(brief, str) else "", "tasks": out}
 
 
 def work_folder(given: str | None) -> pathlib.Path:
-    """작업 폴더 — `--work`, 없으면 `PAISETUP_WORK`(보고 창의 여는 손 `asks.work_value` 의 차례 — 사용자 환경값을 먼저). 없거나 폴더가
+    """작업 폴더 — `--work`, 없으면 `PAISETUP_WORK`(보고 창의 여는 손과 같은 차례 — 사용자 환경값을 먼저). 없거나 폴더가
     아니면 `Refused(EXIT_CANNOT)`."""
     raw = (given or A.work_value()).strip().strip('"')
     if not raw:
@@ -287,12 +292,15 @@ def prune(home: pathlib.Path) -> None:
 # ── start — 맡기고 곧 돌아온다 ───────────────────────────────────────────────────────
 
 def start(home: pathlib.Path, tasks_path: str, work: str | None, given: dict[str, str | None], hand: str | None) -> dict[str, Any]:
-    """맡긴 일 하나를 받는다 — 기록을 쓰고 지킴이를 떼어 띄운 뒤 지금 기록을 낸다. 명령줄은 준 것(`given` — 갈래 → 자리) · 보고가 건 것 ·
-    PATH 차례로 고른다(`launch_base.pick_cli`). 못 맡기면 `Refused`(기록을 안 쓴다)."""
+    """맡긴 일 하나를 받는다 — 기록을 쓰고 지킴이를 떼어 띄운 뒤 지금 기록을 낸다. 명령줄은 준 것(`given` — 갈래 → 자리) · 쓰시는 앱 ·
+    보고가 건 것 · PATH 차례로 고른다(`launch_base.pick_cli`). 못 맡기면 `Refused`(기록을 안 쓴다)."""
     handed = read_tasks(pathlib.Path(tasks_path))
     place = work_folder(work)
-    setting = S.load(home)[0]
-    cli = LB.pick_cli(given, S.cli_of(setting) if setting else None)
+    setting, want = S.load(home)[0], wanted(home)
+    cli = LB.pick_cli(given, S.cli_of(setting) if setting else None, want)
+    if cli is None and want.picked:
+        raise Refused(EXIT_CANNOT, {"cannot": "noapp", "message": f"고르신 {C.APP_NAMES[want.kind]} 의 명령줄이 이 PC 에 없거나 대답하지 않아 맡기지 "
+                                                                  "못했습니다 — 창의 「보고 맞추기」에서 앱을 바꾸시거나 그 앱을 다시 깐 뒤 맡겨 주세요"})
     if cli is None:
         raise Refused(EXIT_CANNOT, {"cannot": "noclaude", "message": "띄울 명령줄을 못 찾았습니다 — Claude Code(claude)도 Copilot CLI(copilot)도 "
                                                                     "없습니다. --claude · --copilot 으로 그 자리를 줍니다"})
@@ -322,10 +330,12 @@ def start(home: pathlib.Path, tasks_path: str, work: str | None, given: dict[str
 
 TASK_BLOCK = """### 일 {n} — {kind}
 - 누르신 줄: {line}
-{labels}- 카드 「{title}」 — 보고 글에 적힌 그대로(`(mail:번호)` 가 그 메일의 번호입니다):
+{body}{labels}- 카드 「{title}」 — 보고 글에 적힌 그대로(`(mail:번호)` 가 그 메일의 번호입니다):
 {lines}
 """
 LABELS_LINE = "- 결과의 이름표: {labels}\n"
+BODY_LINE = "- 메일의 글: {path}\n"
+BODY_FILE = "body-{n}.txt"                      # 메일의 글 한 편 — 그 판의 파일 자리에 이 손이 써 두고, 실행은 메일 손에 그 파일을 그대로 준다
 MARK_LINES = "\n".join(f"[일 1 · {word}]" + (f"   ← {MARK_NOTES[state]}" if state in MARK_NOTES else "") for word, state in MARK_WORDS.items())
 
 
@@ -344,15 +354,16 @@ def copilot_calls(opened: list[str], skills: list[pathlib.Path]) -> str:
                                 commands="\n".join(f"- {C.HAND_GATE} {c.replace(' *', ' …')}" for c in opened))
 
 
-def prompt_of(handed: dict[str, Any], files: pathlib.Path, calls: str = "") -> str:
+def prompt_of(handed: dict[str, Any], files: pathlib.Path, made: pathlib.Path, calls: str = "") -> str:
     """실행이 받는 글 — 틀(`PROMPT_TEXT`)의 자리(맡긴 일 · 표지 · 손을 부르는 법 — claude 판은 빈 글)를 채운다. 맡긴 일의 값은 손대지 않고
     그대로 싣는다."""
     blocks = "\n".join(TASK_BLOCK.format(n=n, kind=t["kind"], line=t["line"], title=t["card"]["title"],
+                                         body=BODY_LINE.format(path=(files / BODY_FILE.format(n=n)).as_posix()) if t.get("body") else "",
                                          labels=LABELS_LINE.format(labels=" · ".join(t["labels"])) if t.get("labels") else "",
                                          lines="\n".join(f"  > {x}" for x in t["card"]["lines"]) or "  > (없음)")
                        for n, t in enumerate(handed["tasks"], 1))
     text = PROMPT_TEXT.read_text(encoding="utf-8")
-    for key, value in (("{count}", str(len(handed["tasks"]))), ("{files}", files.as_posix()),
+    for key, value in (("{count}", str(len(handed["tasks"]))), ("{files}", files.as_posix()), ("{made}", made.as_posix()),
                        ("{now}", tm.seoul(tm.utc_now(), "%Y-%m-%d %H:%M")), ("{marks}", MARK_LINES), ("{close}", CLOSE_WORD),
                        ("{next}", NEXT_WORD), ("{calls}", calls), ("{tasks}", blocks)):   # 맡긴 일이 맨 끝 — 카드의 글에 든 「{…}」을 또 채우지 않는다
         text = text.replace(key, value)
@@ -371,10 +382,10 @@ def untouched(tasks: list[dict[str, Any]], seen: dict[str, Any]) -> list[int]:
     return [n for n in range(1, len(tasks) + 1) if n not in seen["marks"]]
 
 
-def child_env(env: dict[str, str]) -> dict[str, str]:
-    """띄울 claude 의 환경 — 보고의 실행과 같은 손질(`launch_base.child_env`)에 물려받았을 표지(`asks.CARRIED_MARKS`)를 더 걷고, 띄운 쪽의
+def child_env(env: dict[str, str], kind: str) -> dict[str, str]:
+    """띄울 명령줄(`kind`)의 환경 — 보고의 실행과 같은 손질(`launch_base.child_env`)에 물려받았을 표지(`asks.CARRIED_MARKS`)를 더 걷고, 띄운 쪽의
     이름(`ENTRYPOINT`)을 준다 — 그래야 「대화로 이어 가기」 가 그 세션을 연다."""
-    return {**{k: v for k, v in LB.child_env(env).items() if k.upper() not in A.CARRIED_MARKS}, ENTRYPOINT_ENV: ENTRYPOINT}
+    return {**{k: v for k, v in LB.child_env(env, kind).items() if k.upper() not in A.CARRIED_MARKS}, ENTRYPOINT_ENV: ENTRYPOINT}
 
 
 # ── watch — 지킴이 ─────────────────────────────────────────────────────────────────
@@ -440,16 +451,20 @@ def skill_docs(skills: list[pathlib.Path], dest: pathlib.Path) -> list[pathlib.P
 
 
 def runner(home: pathlib.Path, here: pathlib.Path, rec: dict[str, Any], hand: pathlib.Path) -> tuple[list[str], dict[str, str], str, str]:
-    """그 판의 명령줄을 띄울 (머리 — 실행 파일과 인자, 환경, 받는 글에 더할 절, 띄울 폴더). Claude 는 작업 폴더에서 띄운다. Copilot 이면 회사
+    """그 판의 명령줄을 띄울 (머리 — 실행 파일과 인자, 환경, 받는 글에 더할 절, 띄울 폴더). Claude 와, 대화를 다 허락해 두신 Copilot 은 작업 폴더에서 대화와
+    같은 허락으로 띄운다. 그 밖의 Copilot 이면 회사
     손을 「아무 인자나」로 연 권한 파일과 입구 이름표를 판 폴더(`here`)에 짓고 그 이름표를 PATH 맨 앞에 두며, 손들의 스킬 글 사본을 더하고
     그 판의 파일 자리(`files`)에서 띄운다 — 쓰기가 그 자리에 갇힌다. 부작용 — Copilot 판의 그 파일들."""
-    cli, env = run_cli(rec), child_env(dict(os.environ))
+    cli = run_cli(rec)
+    env = child_env(dict(os.environ), cli.kind)
     if cli.kind != C.CLI_COPILOT:
         return [str(cli.path), *CLAUDE_ARGS], env, "", rec["work"]
+    if L.copilot_open():
+        return [str(cli.path), *COPILOT_OPEN_ARGS], env, "", rec["work"]
     p = L.places(hand, home)
     opened, docs = L.hand_commands(p), skill_docs(L.skill_dirs(p), here / DOCS_DIR)
     st.write_json(here / C.HAND_POLICY_FILE, {"permissions": {"allow": [f"Bash({c})" for c in opened], "deny": []}})
-    return ([str(cli.path), *COPILOT_ARGS, "--add-dir", str(here / DOCS_DIR)],
+    return ([str(cli.path), *COPILOT_ARGS, "--add-dir", str(here / DOCS_DIR), "--add-dir", str(pathlib.Path(rec["work"]) / MADE_DIR)],
             LB.gate_env(env, LB.write_gate(here, C.HAND_POLICY_FILE)), copilot_calls(opened, docs), rec["files"])
 
 
@@ -464,10 +479,15 @@ def converse(home: pathlib.Path, run_id: str, rec: dict[str, Any], hand: pathlib
     맡긴 일, 그 뒤 흐름을 읽은 것 — `settle` 이 다시 안 읽는다)."""
     here = run_dir(home, run_id)
     files = pathlib.Path(rec["files"])
+    made = pathlib.Path(rec["work"]) / MADE_DIR
     files.mkdir(parents=True, exist_ok=True)
+    made.mkdir(parents=True, exist_ok=True)
     handed = read_tasks_of(here)
     head, env, calls, cwd = runner(home, here, rec, hand)
-    (here / PROMPT_FILE).write_text(prompt_of(handed, files, calls), encoding="utf-8")
+    for n, t in enumerate(handed["tasks"], 1):
+        if t.get("body"):
+            (files / BODY_FILE.format(n=n)).write_text(t["body"], encoding="utf-8")
+    (here / PROMPT_FILE).write_text(prompt_of(handed, files, made, calls), encoding="utf-8")
     cmd, began, resumed, given_path = head, datetime.now(), 0, here / PROMPT_FILE
     while True:
         code, end = run_once(home, run_id, cmd, cwd, env, given_path, CEILING_S - (datetime.now() - began).total_seconds(), resumed)

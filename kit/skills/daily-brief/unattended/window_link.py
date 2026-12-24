@@ -1,4 +1,4 @@
-"""보고 창 이음 — 같은 스킬의 보고 창 손(`window.py --sheet` · `ticks.py --times-done` · `--away-done` · `--ecm-done` · `--presses`)을 사람 없는 실행에서
+"""보고 창 이음 — 같은 스킬의 보고 창 손(`window.py --sheet` · `ticks.py --times-done` · `--away-done` · `--ecm-done` · `--copilot-done` · `--presses`)을 사람 없는 실행에서
 프로세스로 부르고, 대화에서 시각표를 바꾼 뒤 열린 창에 알리는(`state.sync`) 유일한 자리. 고르신 것을 읽는 쪽은 창의 문이 함수로 낸다
 (`window_door.read_choices`).
 
@@ -70,7 +70,7 @@ def tell_window(folder: pathlib.Path) -> str:
 
 def write_back(folder: pathlib.Path, flag: str, chosen_at: str, said: str, refused: bool) -> None:
     """창에서 고르신 것(보고 시각 · 두 스위치)의 끝을 그 창에 돌려 적는다 — 보고 창 손의 문(`flag` — `--times-done` · `--away-done` ·
-    `--ecm-done`)에 고른 때 · 끝 줄(받는 쪽과 같은 `SAID_MAX` 에서 자른다) · 안 따랐나를 싣는다."""
+    `--ecm-done` · `--copilot-done`)에 고른 때 · 끝 줄(받는 쪽과 같은 `SAID_MAX` 에서 자른다) · 안 따랐나를 싣는다."""
     ask_window(folder, [flag, chosen_at, "--said", said[:SAID_MAX], *(["--refused"] if refused else [])])
 
 

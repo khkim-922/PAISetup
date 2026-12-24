@@ -24,6 +24,7 @@ from typing import Any, Callable
 import clock as tm
 import scan_door as D
 import unattended_const as C
+from app_switch import apply_app
 from away_mail import apply_away, late, mail_step
 from brief_day import slot_of
 from brief_schedule import load
@@ -32,7 +33,7 @@ from brief_kinds import BUSY, LOGIN_DAILY
 from brief_state import login_due, looked_after, slot_state, spaced
 from brief_window import take_window_times
 from brief_told import today, told_lines
-from brief_words import CHOSEN_UNREAD, SCAN_MISSED_WORDS, end_words
+from brief_words import CHOSEN_UNREAD, SCAN_MISSED_WORDS, by_app, end_words
 from claude_launch import launch
 from ecm_switch import apply_ecm
 from loan import give_back_step, wake_after
@@ -59,10 +60,10 @@ def round_lines(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path,
 # ── 보고 창의 고름 ────────────────────────────────────────────────────────────────
 
 def window_choices(folder: pathlib.Path, hand: pathlib.Path | None, at: datetime) -> str:
-    """보고 창에서 고르신 보고 시각과 두 스위치(「이메일 보고」 · 「문서함 읽기」)를 받아 건다 — 보고가 걸려 있을 때만, 보고 창의 문 한 번
-    (`window_door.read_choices`)으로 셋을 읽는다. 창은 그 문이 이 PC 의 디버깅 포트로 읽는다 — 열린 보고 창이 없거나 Edge 에 못 닿으면 아무것도
-    안 한다. 창에서 받는 것은 이 셋뿐이다 — 스스로 로그인 · 띄울 claude 는 걸어 둔 그대로다. 띄우기보다 앞서 돌아, 이 판이 띄우는 보고가
-    고르신 문서함 읽기를 따른다. 내는 것 — 판 끝에 찍을 줄(할 말이 없으면 "")."""
+    """보고 창에서 고르신 보고 시각과 세 스위치(「이메일 보고」 · 「문서함 읽기」 · 「Copilot 으로 하기」)를 받아 건다 — 보고가 걸려 있을 때만, 보고 창의
+    문 한 번(`window_door.read_choices`)으로 넷을 읽는다. 창은 그 문이 이 PC 의 디버깅 포트로 읽는다 — 열린 보고 창이 없거나 Edge 에 못 닿으면 아무것도
+    안 한다. 창에서 받는 것은 이 넷뿐이다 — 스스로 로그인은 걸어 둔 그대로다. 띄우기보다 앞서 돌아, 이 판이 띄우는 보고가
+    고르신 문서함 읽기와 앱을 따른다. 내는 것 — 판 끝에 찍을 줄(할 말이 없으면 "")."""
     setting, _ = load(folder)
     if setting is None or not C.TICKS_SCRIPT.is_file() or not edge_listening():
         return ""
@@ -70,7 +71,8 @@ def window_choices(folder: pathlib.Path, hand: pathlib.Path | None, at: datetime
     times = window_times(folder, setting, got.times)
     away = window_away(folder, got.away, hand, at)
     ecm = window_switch(folder, got.ecm, "--ecm-done", "문서함 읽기", functools.partial(apply_ecm, folder))
-    return "\n".join(x for x in (times, away, ecm) if x)
+    app = window_switch(folder, got.app, "--copilot-done", "쓰는 앱", functools.partial(apply_app, folder))
+    return "\n".join(x for x in (times, away, ecm, app) if x)
 
 
 def window_times(folder: pathlib.Path, setting: dict[str, Any], picked: tuple[list[str], list[str], str] | None) -> str:
@@ -94,7 +96,7 @@ def window_away(folder: pathlib.Path, picked: tuple[bool, str] | None, hand: pat
 def window_switch(folder: pathlib.Path, picked: tuple[bool, str] | None, flag: str, title: str,
                   apply: Callable[[bool, datetime], tuple[str, bool]]) -> str:
     """보고 창에서 고르신 스위치 하나(`picked` — 켬인가 · 고른 때)를 건다(`apply(켬인가, 고른 때)` → (끝 줄, 안 따랐나)) — 창 곁의 손이 없을 때의
-    뒷받침이다(그 손은 같은 일을 `clock.py away|ecm` 으로 바로 한다). 고른 때를 못 읽으면 안 따른다. 받았나와 까닭을 그 창에 돌려 적는다(`flag`
+    뒷받침이다(그 손은 같은 일을 `clock.py away|ecm|copilot` 으로 바로 한다). 고른 때를 못 읽으면 안 따른다. 받았나와 까닭을 그 창에 돌려 적는다(`flag`
     — 보고 창 손의 문). 내는 것 — 판 끝에 찍을 한 줄 「[`title` — …]」(고르신 것이 없으면 "")."""
     if picked is None:
         return ""
@@ -200,7 +202,7 @@ def launched_line(t: str, got: dict[str, Any], was: str, signed: dict[str, Any] 
     if got.get("error"):
         return f"[보고 예약 — {t} 보고를 띄우지 못했다: {got['error']}]"
     why = ("사내 세션이 없어 스스로 로그인한 뒤 메일함을 다시 읽고" if was == LOST else "로그인 입구를 먼저 불렀고") if signed and signed["ok"] else "사내 세션이 있어"
-    return f"[보고 예약 — {t} 보고: {why} 일일 보고를 띄웠다 · 출력 {got['log']}]"
+    return f"[보고 예약 — {t} 보고: {why} {by_app(got)}일일 보고를 띄웠다 · 출력 {got['log']}]"
 
 
 def waiting_line(t: str, end: datetime, at: datetime, evidence: str, signed: dict[str, Any] | None) -> str:

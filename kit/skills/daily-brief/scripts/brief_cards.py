@@ -18,6 +18,7 @@ LEAD_BOLD = re.compile(r"^\*\*(?P<head>(?:(?!\*\*).)+)\*\*\s*(?:[—–-]+\s*)?(
 WORK_FIELD = "일"
 # 사람별 — 줄 끝의 칸 가운데 이 두 이름이 사람을 댄다. 사람별은 주소로 묶는다 — 같은 분이 다른 글(직함 · 덧말)로 적혀도 한 줄이다
 WAIT_ME, WAIT_THEM = "기다리는 분", "답 주실 분"
+SLOT_FIELD = "시간표"                             # 하루의 어디에 서나 — 읽기는 `day_plan` 가 든다. 카드에는 안 선다
 
 
 def card_head(text: str) -> tuple[str, str]:
@@ -47,6 +48,12 @@ def split_facts(subs: list[str]) -> tuple[list[str], list[tuple[str, str]]]:
         facts.insert(0, (m.group("label").strip(), m.group("value")))
         cut -= 1
     return subs[:cut], facts
+
+
+def without_slot(subs: list[str]) -> list[str]:
+    """낱낱에서 「시간표:」 칸을 뺀 것 — 창의 시간표가 읽는 칸이라 카드의 글 · 근거에는 안 선다."""
+    fits = ((s, FACT.match(s)) for s in subs)
+    return [s for s, m in fits if not (m and m.group("label").strip() == SLOT_FIELD)]
 
 
 def item_key(it: Item) -> str | None:

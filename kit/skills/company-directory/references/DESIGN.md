@@ -147,6 +147,18 @@
   부름이 다시 짓는다. `pull --unattended` 는 한 번에 한 회사만 받는다 — 스캔 한 판이 한 회사를 받는 값만 더 쓴다
 - 신원 표와 받아 둔 조직도는 사용자 자리(`mail_kept.cache_dir`)에 산다 — 저장소에는 안 든다. 전화 · 휴대 전화 · 사진은 어디에도 안 쓴다
 
+### 쓰는 사람의 소속(`identity.py units`) — 설치기가 업무 스킬을 놓을지 묻는다
+
+- 묶음마다 어느 조직이 드나는 `UNITS` 한 자리가 든다. `under` 는 그 조직과 그 아래 전부, `at` 은 그 조직에 바로 든 사람만이다. 부서
+  코드가 아니라 이름으로 가른다 — 조직이 자리를 옮기면 코드가 바뀐다
+- 사람은 메일함 파일 번호(사번)로, 부서는 주소록의 지금 줄로 안다. 임원은 주소록에 「임원」으로 서고 제 본부 명단에도 들 수 있어, `at` 조직은
+  명단으로 한 번 더 본다
+- 적어 두는 것은 묶음이 아니라 부서 길이다(`my-dept.json`) — 사번 · `UNITS` 의 이름들과 함께 적어, 다른 사람이 로그인했거나 이름이 바뀐 뒤에는
+  안 쓴다. 하루에 한 번만 묻는다: 메일함 스캔이 부르는 `pull --unattended` 가 낮에 적고, 세션이 끊긴 새벽의 설치가 그것을 읽는다
+- 확인한 지 이레가 넘었으면 평소 Edge 의 로그인으로 다시 묻는다. 그것도 안 되면 오래된 기록 · 받아 둔 조직도를 보되 거기서 나온 「다른 부서」는
+  모르는 것으로 낸다 — 그 뒤 옮겨 온 사람의 스킬을 걷지 않게
+- 「다른 부서」(`none`)와 「모른다」(`unknown`)는 다른 답이다 — 사람이나 부서를 못 세웠거나 `UNITS` 의 이름이 조직도에 없으면(조직 이름이 바뀌었다) 모르는 것이고, 설치기는 깔린 것을 그대로 둔다
+
 ### 신원 한 줄의 꼴(원본) — 메일함 스캔 · 업무 파악 · 아침 보고가 읽는다
 
 `lookup` 의 답은 `{"format": 1, "session": 참·거짓, "asked": 서버에 물은 수, "people": {주소(소문자): 신원}}` 이다. 칸의 이름이나 뜻을 바꾸면
@@ -176,7 +188,7 @@
 <!-- drawn:piece-map · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 | 조각 | 맡은 일 | 싣는 곁 조각 | 다른 스킬에서 싣는 것 |
 |---|---|---|---|
+| `identity.py` · 입구 | 보낸 사람 신원 — 주소 하나 → 그 사람의 신원 한 줄(이름 · 회사 · 부서 경로 · 직급 · 직책 · 장 · 사번 · 근무지 · 담당업무)을 코드가 짓는 손. | `directory` · `findpeople` | company-mail 의 `inbox` · `mail_kept` · `mail_open` · `mail_stop` · ep-login 의 `ep_command` · `ep_session` |
 | `directory.py` · 입구 | 사내 주소록 · 조직도에서 사람을 찾아 보이고, 찾은 사람을 다른 손이 받을 파일로 쓰는 얇은 명령. | `findpeople` | company-mail 의 `inbox` · `mail_find` · `mail_kept` · `mail_open` · `mail_people` · `mail_recipients` · `mail_stop` · ep-login 의 `ep_command` · `ep_session` |
-| `identity.py` · 입구 | 보낸 사람 신원 — 주소 하나 → 그 사람의 신원 한 줄(이름 · 회사 · 부서 경로 · 직급 · 직책 · 장 · 사번 · 근무지 · 담당업무)을 코드가 짓는 손. | `findpeople` | company-mail 의 `inbox` · `mail_kept` · `mail_open` · `mail_stop` · ep-login 의 `ep_command` · `ep_session` |
 | `findpeople.py` | 그룹사 사람찾기 앱(findpeople)의 손 — 사내 세션으로 앱에 들어가 사람을 찾고 한 사람의 상세를 읽는다. | — | ep-login 의 `ep_session` |
 <!-- /drawn:piece-map -->

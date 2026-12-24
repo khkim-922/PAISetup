@@ -10,10 +10,10 @@
 열쇠를 「넣는 중」으로 굳히고, 끝을 받은 뒤 그 끝으로 고친다. 잠금을 쥐고 「넣는 중」을 만나면 앞 손이 넣다 죽은 것이다 — 들었는지
 모르니 다시 안 넣고 「확인 안 됨」으로 맺는다(두 벌이 들 수 있다). 창 곁의 손과 시계 판이 같은 누름을 함께 봐도 기록이 한 번을 지킨다.
 
-창 곁의 손은 「보고 맞추기」의 두 스위치(「이메일 보고」 `brief-away` · 「문서함 읽기」 `brief-ecm`)와 보고 시각 고름(`brief-times`)도 바로
-거둔다 — 시계 판이 부르는 것과 같은 자로 재는 시계의 명령(같은 스킬 `unattended/clock.py away|ecm … --chosen-at <누른 때>` · `clock.py window-times …
+창 곁의 손은 「보고 맞추기」의 세 스위치(「이메일 보고」 `brief-away` · 「문서함 읽기」 `brief-ecm` · 「Copilot 으로 하기」 `brief-copilot`)와 보고 시각 고름(`brief-times`)도 바로
+거둔다 — 시계 판이 부르는 것과 같은 자로 재는 시계의 명령(같은 스킬 `unattended/clock.py away|ecm|copilot … --chosen-at <누른 때>` · `clock.py window-times …
 --window-base … --chosen-at <누른 때>`)으로 걸고, 그 끝 줄을 그 창에 돌려 적는다. 못 부르면 남겨 두어 시계 판이 받는다.
-창 머리의 「비서에게 부탁하기」(`brief-ask`)도 이 손만 거둔다 — 곁의 `asks.py` 가 VS Code 의 작업 폴더 창에 대화를 연다. 시계 판은 부탁을 안
+창 머리의 「비서에게 부탁하기」(`brief-ask`)도 이 손만 거둔다 — 곁의 `asks.py` 가 쓰시는 앱(VS Code · Copilot)에 대화를 연다. 시계 판은 부탁을 안
 거두고, 손은 누른 지 오래된 부탁을 안 연다 — 자리를 뜬 뒤에 VS Code 가 뜨면 놀란다. 맡길 일의 누름(`brief-run:`)도 이 손만 거둔다 — 곁의
 `runs.py` 가 맡긴 일의 입구(`unattended/handed.py`)으로 뒤의 실행에 넘기고 그 기록을 따라 일마다의 끝을 창에 적는다. 맡긴 판이 도는 동안 손은 열린 창이 없어도
 남고, 오래 걸리는 부름(일정 손 · 시계의 명령 · VS Code 기다리기) 사이에도 숨 표를 적고 그 판을 돌본다(`Hand.tend`). 시계 판의 뒷받침(곁의 `ticks.py`)도 표의 같은 줄로 재고 적는다.
@@ -393,7 +393,7 @@ ticker = [lambda: None]                            # 창 곁의 손이 걸어 �
 
 
 def run_switch(name: str, folder: pathlib.Path, on: bool, at: str) -> tuple[bool | None, str]:
-    """시계의 켜고 끄는 명령(`name` — away · ecm) 한 번 — `clock_said` 의 답."""
+    """시계의 켜고 끄는 명령(`name` — away · ecm · copilot) 한 번 — `clock_said` 의 답."""
     return L.clock_said(functools.partial(run_unattended, folder), L.switch_args(name, on, at))
 
 
@@ -412,7 +412,7 @@ def eul(word: str) -> str:
 
 
 def collect_said(kind: "Kind", tab: E.Tab, folder: pathlib.Path, hand: "Hand") -> str:
-    """창의 고름 하나(이메일 보고 · 문서함 읽기 · 보고 시각)를 거둔다 — 거둘 때면 시계의 명령으로 걸고 받았나 · 까닭을 그 창에 적는다. 못 부른 고름은
+    """창의 고름 하나(이메일 보고 · 문서함 읽기 · 쓰는 앱 · 보고 시각)를 거둔다 — 거둘 때면 시계의 명령으로 걸고 받았나 · 까닭을 그 창에 적는다. 못 부른 고름은
     「해 본 때」를 적어 `press_kinds.SESSION_RETRY_S` 뒤에 다시 해 보고, 그 사이 시계 판이 받는다(나중의 말씀이 이긴다 — 두 길이 같은 자로 잰다).
     내는 것 — 기록에 남길 한 구절(거둔 것이 없으면 "")."""
     row = dict(E.stored(tab.read(M.HAND_KEYS), kind.key)).get("")
@@ -641,13 +641,14 @@ ASK = Kind(M.ASK.name, M.ASK.key, M.ASK.due, open_ask, M.ASK.back, collect_ask)
 PUT = Kind(M.PUT.name, M.PUT.key, M.PUT.due, settle, M.PUT.back, collect_puts)
 AWAY = Kind(M.AWAY.name, M.AWAY.key, M.AWAY.due, functools.partial(run_switch, "away"), M.AWAY.back, collect_said)
 ECM = Kind(M.ECM.name, M.ECM.key, M.ECM.due, functools.partial(run_switch, "ecm"), M.ECM.back, collect_said)
+APP = Kind(M.APP.name, M.APP.key, M.APP.due, functools.partial(run_switch, "copilot"), M.APP.back, collect_said)
 TIMES = Kind(M.TIMES.name, M.TIMES.key, M.TIMES.due, run_times, M.TIMES.back, collect_said)
 APPR = Kind(M.APPR.name, M.APPR.key, M.APPR.due, open_approval, M.APPR.back, collect_approvals)
 MAIL_LINK = Kind(M.MAIL.name, M.MAIL.key, M.MAIL.due, open_mail, M.MAIL.back, collect_mails)
 # 창 곁의 손이 걸음마다 거두는 차례 — 부탁이 맨 앞이다(사람이 VS Code 를 기다리고 있다). 메일 열기 · 결재 창 열기가 그다음이다(사람이 창을 기다린다). 맡길 일의 누름(`brief_const.RUN_PREFIX`)은 이 표에
 # 없다 — 누른 지 `brief_const.RUN_TAKE_S` 안에 맡아야 해서, 표의 줄이 오래 걸리는 동안(일정 손 · 시계의 명령 · VS Code 기다리기)에도
 # `Hand.tend` 가 맡는다(곁의 `runs.py`). 표의 줄은 한 걸음에 한 번 돈다
-KINDS = (ASK, MAIL_LINK, APPR, PUT, AWAY, ECM, TIMES)
+KINDS = (ASK, MAIL_LINK, APPR, PUT, AWAY, ECM, APP, TIMES)
 
 
 # ── 시계 판의 뒷받침 ────────────────────────────────────────────────────────
@@ -701,7 +702,7 @@ def rehand(folder: pathlib.Path, tabs: list[tuple[str, str]]) -> bool | None:
     """열린 보고 창 가운데 하나라도 창 곁의 손을 띄울 창이면 손을 띄운다(이미 돌면 안 띄운다 — `start_hand`) — 그 답, 안 띄울 창뿐이면 None."""
     if not tabs:
         return None
-    scheduled, ready = V.schedule_of(folder)[0] is not None, A.opener()
+    scheduled, ready = V.schedule_of(folder)[0] is not None, A.opener(folder)
     if any(hand_wanted((S.page_brief(folder, name) or (None, ""))[1], scheduled, ready) for _, name in tabs):
         return start_hand(folder)
     return None

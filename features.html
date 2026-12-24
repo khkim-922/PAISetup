@@ -571,8 +571,14 @@
           <span class="tag"><code class="nm">data-analysis</code><span class="k skill">Skill</span><span class="t all">전체 도구</span><span class="src anth">Anthropic 안내 포함</span></span>
         </div>
         <div class="app">
+          <h5>내화물 MES</h5>
+          <p>내화물 MES 의 생산 실적 · 재고 · 비가동 · 기준 정보를 화면을 열지 않고 읽어 드립니다. 지금 값 하나를 바로 여쭤보셔도 되고, 기간을 받아 이 PC 에 쌓아 두고 조건으로 골라 보실 수도 있습니다. 공장 사람들이 함께 쓰는 운영 서버라 요청은 한 PC 에서 하나씩 사이를 두고 보내고, 서버가 느려지면 받기를 멈춥니다. 내화물사업실 · 기초소재기획그룹 · 기초소재사업본부장께는 소속을 확인해 저절로 깔립니다 — 따로 고르실 것은 없습니다.</p>
+          <div class="say"><span>이렇게 말해 보세요</span><q>지금 로내 재고 얼마야</q><q>지난달 비가동 실적 받아 줘</q></div>
+          <span class="tag"><code class="nm">refractory-mes-data</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="t copilot">Copilot</span><span class="src pai">PAI</span></span>
+        </div>
+        <div class="app">
           <h5>내화물 품질관리</h5>
-          <p>품질관리의 내화물 검사실적(원부재료 · 분쇄 · 혼련 · 성형 · 소성 · 선별 · 제품 · 출하)을 날짜별로 받아 조건으로 고르고, 로트 하나를 성형부터 선별까지 공정 차례로 따라가 보여 드립니다. 운영 서버는 공장 사람들이 함께 쓰는 서버라, 요청은 한 PC 에서 하나씩 5 초 간격으로 보내고, 한 번에 석 달치까지만 받으며, 서버가 느려지면 받기를 멈춥니다. 기간 합계 · 평균을 물으시면 화면처럼 기간을 한 번에 넣어 요청 하나로 받습니다.</p>
+          <p>품질관리의 내화물 검사실적(원부재료 · 분쇄 · 혼련 · 성형 · 소성 · 선별 · 제품 · 출하)을 날짜별로 받아 조건으로 고르고, 로트 하나를 성형부터 선별까지 공정 차례로 따라가 보여 드립니다. 운영 서버는 공장 사람들이 함께 쓰는 서버라, 요청은 한 PC 에서 하나씩 5 초 간격으로 보내고, 한 번에 석 달치까지만 받으며, 서버가 느려지면 받기를 멈춥니다. 기간 합계 · 평균을 물으시면 화면처럼 기간을 한 번에 넣어 요청 하나로 받습니다. 위 내화물 MES 와 같은 분들께 저절로 깔립니다.</p>
           <div class="say"><span>이렇게 말해 보세요</span><q>지난달 소성 검사실적 뽑아 줘</q><q>이 로트 성형부터 선별까지 검사값 보여 줘</q></div>
           <span class="tag"><code class="nm">refractory-qm-data</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="t copilot">Copilot</span><span class="src pai">PAI</span></span>
         </div>
@@ -603,8 +609,8 @@
         </div>
         <div class="app">
           <h5>오늘 볼 것 보고</h5>
-          <p>지난 보고 뒤의 메일 · 결재와 오늘 · 내일 일정에서 지금 보셔야 할 것을 까닭과 함께 보고 창으로 띄웁니다. 중요한 메일은 첨부까지 열어 요지를 달아 둡니다. 답장 써 두기 · 회의실 잡기 · 일정 넣기는 줄을 골라 한 번에 맡기면 비서가 하고, 메일 · Teams 회의는 [보내기]만 직접 누르시면 됩니다. 원하는 시각에 걸어 두면 알아서 지어 띄웁니다.</p>
-          <div class="say"><span>이렇게 말해 보세요</span><q>보고해 줘</q><q>뭐부터 봐야 해</q><q>오후 1시에도 보고해 줘</q></div>
+          <p>지난 보고 뒤의 메일 · 결재와 오늘 · 내일 일정에서 지금 보셔야 할 것을 까닭과 함께 보고 창으로 띄웁니다. 첫 화면은 하루의 시간표라, 막힌 시간 · 비는 시간에 하실 일 · 비서에게 맡길 일이 한눈에 보입니다. 중요한 메일은 첨부까지 열어 요지를 달아 둡니다. 답을 기다리는 메일에는 답장을 끝까지 써서 내밀고, 근거가 없는 말은 비워 두어 고르시게 합니다. 자료 분석 · 문서 만들기 · 조사처럼 대신할 수 있는 일도 스스로 찾아 올립니다. 답장 · 회의실 잡기 · 일정 넣기 · 올린 일은 줄을 골라 한 번에 맡기면 비서가 하고, 메일 · Teams 회의는 [보내기]만 직접 누르시면 됩니다. 원하는 시각에 걸어 두면 알아서 지어 띄웁니다. Claude 와 Copilot 을 다 쓰시면 어느 앱으로 할지 보고 창에서 고르실 수 있습니다.</p>
+          <div class="say"><span>이렇게 말해 보세요</span><q>보고해 줘</q><q>뭐부터 봐야 해</q><q>오후 1시에도 보고해 줘</q><q>보고는 Copilot 으로 해 줘</q></div>
           <span class="tag"><code class="nm">daily-brief</code><span class="k skill">Skill</span><span class="t claude">Claude</span><span class="t codex">Codex</span><span class="t agy">agy</span><span class="t copilot">Copilot</span><span class="src pai">PAI</span></span>
         </div>
         <div class="app">

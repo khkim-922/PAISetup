@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import json
 import pathlib
@@ -47,6 +48,7 @@ SETTLED = (C.CARD_DONE, C.CARD_ASKED, C.CARD_UNSURE)   # 맺은 끝 가운데 �
 SAID = {
     "gone": "누르신 일을 그 보고 글에서 찾지 못해 맡지 않았습니다 — 대화에서 말씀해 주세요",
     "bad": C.TASK_BAD,
+    "unpicked": "글에서 아직 안 고르신 말이 있어 맡지 않았습니다 — 고르신 뒤 다시 맡겨 주세요",
     "unwritten": "맡긴 기록을 남기지 못해 맡지 않았습니다 — 아무것도 안 바뀌었습니다. 다시 맡겨 주세요",
     "unread": "맡긴 기록을 읽지 못해 맡지 않았습니다 — 아무것도 안 바뀌었습니다. 다시 맡겨 주시고, 그래도 안 되면 대화에서 말씀해 주세요",
     "nohand": "맡길 비서 프로그램이 곁에 없어 맡지 않았습니다 — 아무것도 안 바뀌었습니다",
@@ -110,7 +112,7 @@ def live_or_settled(presses: dict, page: str, tid: str, but: str) -> str | None:
 
 def names_of(t: Task) -> str:
     """기록 · 다음 보고에 댈 그 일의 이름 — 「카드 n 「제목」 종류」."""
-    return (f"카드 {t.num} " if t.num else "") + f"「{t.card}」 {t.kind}"
+    return (f"카드 {t.num} " if t.num else "") + f"「{t.card}」 {t.label}"
 
 
 def hand_over(folder: pathlib.Path, key: str, value: dict, presses: dict) -> dict:
@@ -120,12 +122,19 @@ def hand_over(folder: pathlib.Path, key: str, value: dict, presses: dict) -> dic
     entry = press_entry(page, value.get("at"))
     got = S.page_brief(folder, page)               # 누른 창의 보고 글 — 못 읽으면 일마다 「찾지 못했다」로 맺는다
     tasks = tasks_of(got[1]) if got else None
+    picks = value.get("picks") if isinstance(value.get("picks"), dict) else {}   # 메일의 글에서 고르신 말 — {일의 번호: [말 …]}
     go: list[Task] = []
     for tid in dict.fromkeys(value["ids"]):
         t = (tasks or {}).get(tid)
         if t is None or t.row.via != VIA_RUN:
             entry["tasks"][tid] = {"state": C.CARD_FAILED, "at": T.stamp(T.local_now()), "said": SAID["gone" if t is None else "bad"]}
             continue
+        if t.letter is not None:
+            body = t.letter.filled(picks.get(tid))
+            if body is None:
+                entry["tasks"][tid] = {"state": C.CARD_FAILED, "at": T.stamp(T.local_now()), "said": SAID["unpicked"]}
+                continue
+            t = dataclasses.replace(t, body=body)
         entry["names"][tid], entry["kinds"][tid] = names_of(t), t.kind
         follow = live_or_settled(presses, page, tid, key)
         if follow:
@@ -163,9 +172,9 @@ def launch(folder: pathlib.Path, key: str, entry: dict, go: list[Task], scan) ->
 
 def tasks_body(key: str, go: list[Task]) -> dict:
     """실행에 줄 맡긴 일 파일의 몸 — `brief` 에 누름의 열쇠를 실어, 끝을 못 받은 판을 도는 판의 목록에서 찾는다. 일마다 사람이 카드에서 읽은
-    줄 · 카드의 줄 그대로 · 결과 이름표."""
-    return {"brief": key, "tasks": [{"id": t.id, "kind": t.kind, "line": t.line, "card": {"title": t.card, "lines": t.run_lines()},
-                                     "labels": list(t.row.labels)} for t in go]}
+    줄 · 카드의 줄 그대로 · 결과 이름표 · (메일의 글이 섰으면) 고르신 말까지 채운 그 글."""
+    return {"brief": key, "tasks": [{"id": t.id, "kind": t.label, "line": t.line, "card": {"title": t.card, "lines": t.run_lines()},
+                                     "labels": list(t.row.labels), **({"body": t.body} if t.body else {})} for t in go]}
 
 
 def take_start(entry: dict, key: str, end: str, rec: dict, scan) -> None:
@@ -214,8 +223,8 @@ RESULT_FIELDS = (("said", str), ("facts", list), ("items", list), ("more", str))
 
 
 def absorb(entry: dict, rec: dict) -> None:
-    """실행의 기록 하나를 누름에 얹는다 — 일마다의 상태 · 때 · 결과(꼴대로 왔으면 그 칸들, 아니면 온 글 그대로) · 이어 갈 세션, 판이 끝났으면
-    그 끝. 아무것도 안 바꾸는 종류가 「확인 안 됨」으로 맺었으면 「못 함」이다(`readonly_end` — 종류는 기록이 되돌려 준 이름으로 읽는다)."""
+    """실행의 기록 하나를 누름에 얹는다 — 일마다의 상태 · 때 · 결과(꼴대로 왔으면 그 칸들, 아니면 온 글 그대로) · 돈 앱 · 이어 갈 세션, 판이 끝났으면
+    그 끝. 아무것도 안 바꾸는 종류가 「확인 안 됨」으로 맺었으면 「못 함」이다(`readonly_end` — 종류는 넘길 때 적어 둔 것이다. 기록의 `kind` 는 비서가 지은 이름일 수 있다)."""
     session = rec.get("session") if isinstance(rec.get("session"), str) else None
     for t in rec.get("tasks") if isinstance(rec.get("tasks"), list) else []:
         if not isinstance(t, dict):
@@ -223,7 +232,7 @@ def absorb(entry: dict, rec: dict) -> None:
         state = STATES.get(str(t.get("state")))
         if t.get("id") not in entry["ids"] or state is None:
             continue
-        failed = readonly_end(state, str(t.get("kind")), str(t.get("at") or T.stamp(T.local_now())))
+        failed = readonly_end(state, (entry.get("kinds") or {}).get(t["id"]), str(t.get("at") or T.stamp(T.local_now())))
         if failed:
             entry["tasks"][t["id"]] = failed
             continue
@@ -237,8 +246,9 @@ def absorb(entry: dict, rec: dict) -> None:
         if state in (C.CARD_ASKED, C.CARD_UNSURE) and session:
             row["session"] = session
         entry["tasks"][t["id"]] = row
+    entry["cli"] = str(rec.get("cli") or C.CLI_CLAUDE)
     if session:
-        entry["session"], entry["cli"] = session, str(rec.get("cli") or C.CLI_CLAUDE)
+        entry["session"] = session
     if rec.get("alive") is False:
         entry.update(state=ENDED, end=ENDS.get(str(rec.get("end")), C.PRESS_STOPPED), said=" ".join(str(rec.get("said") or "").split())[:C.SAID_MAX],
                      ended=str(rec.get("ended") or T.stamp(T.local_now())))
