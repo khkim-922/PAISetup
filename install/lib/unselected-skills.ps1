@@ -74,10 +74,13 @@ function Get-FreeSkillNames([string]$Tool) {
 #     `<Root>/backups/install-skills-<시각>/<이름>/` 아래 같은 상대 자리로 옮기고 그 자리를 찍는다 — 짐이 걷은 기존 파일인지 사람이
 #     우리 폴더에 둔 메모인지 가를 기록(놓은 바이트의 해시)이 없다. 못 옮긴 파일은 빨간 줄 · `$Fails` 다
 #   · 남길 목록은 이번에 깔 목록뿐이다 — 기록에 있는데 이번 목록에 없는 이름(짐에서 빠진 것 · 지난 판이 짐에서 깐 제작자 스킬 ·
-#     고른 제품이 더는 안 부르는 것)은 같은 `<Root>/backups/install-skills-<시각>/` 로 폴더째 옮긴다. 지우지 않는다 — 같은 이름을
+#     고른 제품이 더는 안 부르는 것)은 같은 `<Root>/backups/install-skills-<시각>/` 로 폴더째 옮긴다(아래 옛 이름만 빼고). 지우지 않는다 — 같은 이름을
 #     사람이 손수 두었을 수도 있다. 거울이 옮긴 파일과 한 자리에 서도 안 겹친다(이 이름은 이번에 깔 이름이 아니다). 깔 것이 없는
 #     판도 기록을 맞추고, 기록도 깔 것도 없는 홈은 안 건드린다(그 도구를 안 쓰는 PC 에 홈을 안 짓는다)
-# 기록에 적는 것 — 이번에 깐 이름 더하기, 앞 기록 가운데 이번 목록에 남은 이름(짐에 없어 못 깐 이름도 빠지지 않는다). BOM
+#   · 이름이 바뀐 부서 스킬의 옛 이름은 소속을 못 가린 회차(`$UnitKeep`)에 그대로 둔다 — 새 이름은 그 회차에 안 깔려, 옛것을 걷으면 쓰던 사람이
+#     스킬을 잃는다. 옛 이름은 표의 `unit` 줄에는 있고 `$FreeSkills` 에는 없는 이름이다. 소속이 가려진 회차나 그 도구를 안
+#     고른 회차가 걷는다. 손도 같은 줄로 같은 답을 낸다
+# 기록에 적는 것 — 이번에 깐 이름 더하기, 앞 기록 가운데 이번 목록에 남은 이름(짐에 없어 못 깐 이름도 빠지지 않는다)과 그대로 둔 옛 이름. BOM
 #   없는 UTF-8 · 한 줄에 이름 하나(이름이 한글이어도 읽힌다). 백업 자리는 매번 새로 잡는다(`Get-FreePath`) — 같은 초에 두 번
 #   돌아도 앞 백업 안으로 옮겨 들어가지 않는다.
 # 짝 — 설정 저장소 `scripts/check-free-skills.ps1` 이 이 함수를 떼어 가짜 홈에 부른다.
@@ -153,7 +156,10 @@ function Install-FreeSkills([string]$Tool) {
     $done += $n
   }
   if ($done.Count) { Write-Host "  $($h.Label) 스킬 — 설치 완료 ($($done -join ' · '))" -ForegroundColor Green }
-  $gone = @($ours | Where-Object { $names -notcontains $_ } |
+  $units = @($UnitValue -split ',')
+  $held = @(if ($inside -and $names.Count -and $units -contains $UnitKeep) {
+              $p.Unit | Where-Object { $units -notcontains $_.Unit -and -not $FreeSkills.Contains($_.Name) } | ForEach-Object { $_.Name } })
+  $gone = @($ours | Where-Object { $names -notcontains $_ -and $held -notcontains $_ } |
             Where-Object { Test-Path -LiteralPath (Join-Path $p.Skills $_) -PathType Container })
   if ($gone.Count) {
     New-Item -ItemType Directory -Path $bk -Force | Out-Null
@@ -162,7 +168,7 @@ function Install-FreeSkills([string]$Tool) {
       Write-Host "  $($h.Label) 스킬 $n — 이번 설치 목록에 없어 제거함 (옮긴 위치: $bk)" -ForegroundColor Green
     }
   }
-  $keep = @(@($ours | Where-Object { $names -contains $_ }) + $done | Select-Object -Unique)
+  $keep = @(@($ours | Where-Object { $names -contains $_ -or ($held -contains $_ -and (Test-Path -LiteralPath (Join-Path $p.Skills $_) -PathType Container)) }) + $done | Select-Object -Unique)
   New-Item -ItemType Directory -Path $p.Root -Force | Out-Null
   [IO.File]::WriteAllLines($ledger, [string[]]$keep, (New-Object Text.UTF8Encoding($false)))
 }

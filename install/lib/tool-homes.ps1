@@ -61,7 +61,8 @@ function Read-UnitValue {
 
 # 소속을 물어 못 가렸는데 부서 스킬(갈 곳 표의 `unit` 줄)이 어느 도구 홈에도 없으면 — 새 PC 의 첫 설치가 그 자리다 — 끝 줄 위에 까닭과 다음
 #   걸음을 낸다. 그 부서 사람이 말없이 스킬 없이 끝나지 않게. 이미 깔린 홈이 있으면 그대로 두었으니(`$UnitKeep`) 말하지 않는다.
-#   밤 자동 실행은 아무도 안 보니 안 낸다. 받는 것 `$UnitWhy` · `$UnitValue` · `$FreeSkillTable` · `$NightRun` · `$Uninstalling`.
+#   밤 자동 실행은 아무도 안 보니 안 낸다. 표에 남은 옛 이름은
+#   깔려 있나만 보고 줄에는 안 댄다. 받는 것 `$UnitWhy` · `$UnitValue` · `$FreeSkillTable` · `$FreeSkills` · `$NightRun` · `$Uninstalling`.
 # 다음 걸음은 스킬 ep-login 이다 — 사람이 그 창에서 로그인하면 사내 세션이 서고, 다시 돈 설치의 첫 길(있는 세션)이 소속을 묻는다. 설치기가
 #   로그인을 띄우지는 않는다(결정 0377 — 설치는 로그인을 새로 시키지 않는다).
 # 남기는 이름 — 없음
@@ -72,7 +73,7 @@ function Show-UnitUnknownHint {
   if (-not $names) { return }
   $placed = @(foreach ($h in $homes) { $names | Where-Object { Test-Path -LiteralPath (Join-Path $h.Skills $_) -PathType Container } })
   if ($placed) { return }
-  Write-Host "  ! 부서 스킬 ($($names -join ' · ')) — 소속 부서를 확인하지 못해 설치하지 않음" -ForegroundColor Yellow
+  Write-Host "  ! 부서 스킬 ($(@($names | Where-Object { $FreeSkills.Contains($_) }) -join ' · ')) — 소속 부서를 확인하지 못해 설치하지 않음" -ForegroundColor Yellow
   Write-Host '    해당 부서 소속이면: 에이전트에게 「EP 로그인 해 줘」라고 해 사내 로그인을 마친 뒤, 이 설치를 다시 실행하세요' -ForegroundColor Yellow
   Write-Host "    까닭 — $UnitWhy" -ForegroundColor DarkGray
 }
