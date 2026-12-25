@@ -14,6 +14,9 @@
 # ⚠ **git 이 표준입력으로 미는 참조 목록을 준다** — 여기서 한 번 읽고, 조각에는 안 넘긴다(러너가 막는다).
 # ⚠ **가지를 올리지 않는 푸시는 안 잰다** — 태그만 · 지우기만 미는 자리다. 잴 코드가 안 움직이는데
 #   분 단위를 물면 릴리스 태그 하나 미는 데도 게이트가 돈다.
+# ⚠ **도는 사이 미는 이름이 다른 커밋으로 옮겨 가면 막는다** — https 로 밀 때 git 은 이 훅이 끝난 뒤 `HEAD` · 가지 이름을 다시
+#   풀어 올린다. 안 막으면 도는 사이에 한 커밋이 안 잰 채 함께 올라가고, git 은 잰 커밋을 올렸다고 말한다. 커밋 번호로 밀면
+#   (`git push <원격> <번호>:<가지>`) 안 옮겨 가므로 도는 사이에 커밋해도 된다.
 # ⚠ **`[pre-push]` 절이 없는 저장소는 조용히 지나간다** — 커밋 입구와 달리 이 단계는 켜지 않는 것이
 #   기본이라, 푸시마다 「켠 것이 없다」를 말하면 그 줄이 잡음이 되고 진짜 알림이 묻힌다. 무엇이 켜졌나는
 #   세션 훅의 「커밋 게이트」 진단 줄이 절마다 센다.
@@ -30,11 +33,14 @@ cd "$PROJECT_DIR" || exit 0
 # 미는 참조 — `<로컬 참조> <로컬 해시> <원격 참조> <원격 해시>`. 로컬 해시가 전부 0 이면 지우기다.
 # GATES_PUSH_AT — HEAD 를 미는 가지들이 원격에서 지금 선 커밋(빈칸으로 가른다). 러너가 고친 경로의 기준으로 먼저 쓴다.
 #   원격에 아직 없는 가지(전부 0)는 안 든다. HEAD 가 아닌 커밋을 미는 가지도 안 든다 — 재는 것은 HEAD 다.
-_branch=0; GATES_PUSH_AT=''; _head=$(git rev-parse HEAD 2>/dev/null)
+# _pushing — 미는 가지마다 `<로컬 참조> <로컬 해시> <원격 참조>` 한 줄. 다 잰 뒤 그 이름이 아직 그 커밋인지 본다.
+_branch=0; _pushing=''; GATES_PUSH_AT=''; _head=$(git rev-parse HEAD 2>/dev/null)
 while read -r _lref _lsha _rref _rsha; do
     case "$_rref" in refs/heads/*) ;; *) continue ;; esac
     case "$_lsha" in *[!0]*) ;; *) continue ;; esac
     _branch=$((_branch + 1))
+    _pushing="$_pushing$_lref $_lsha $_rref
+"
     [ "$_lsha" = "$_head" ] || continue
     # shellcheck disable=SC2034 # 아래에서 싣는 러너가 읽는다
     case "$_rsha" in *[!0]*) GATES_PUSH_AT="$GATES_PUSH_AT $_rsha" ;; esac
@@ -60,4 +66,19 @@ fi
 GATES_DIR="$GATES_HOME"   # 러너가 조각을 찾는 「곁」은 러너가 선 자리다
 
 . "$GATES_DIR/gates-run.sh"
-run_gates pre-push "$@" </dev/null
+run_gates pre-push "$@" </dev/null || exit
+
+# 다 잰 뒤 — 미는 이름이 아직 잰 커밋을 가리키나(머리 ⚠)
+_moved=0
+while read -r _lref _lsha _rref; do
+    [ -n "$_lref" ] || continue
+    _now=$(git rev-parse -q --verify "$_lref" 2>/dev/null)
+    [ "$_now" = "$_lsha" ] && continue
+    _moved=1
+    printf '✖ 재는 사이 %s 가 다른 커밋으로 옮겨 갔다 — 잰 것은 %s, 지금은 %s 다. 안 잰 커밋이 올라가지 않게 멈춘다.\n' \
+        "$_lref" "$_lsha" "${_now:-없음}" >&2
+    printf '  지금 것을 올리려면 다시 민다. 잰 것만 올리려면: git push %s %s:%s\n' "${1:-origin}" "$_lsha" "$_rref" >&2
+done <<REFS
+$_pushing
+REFS
+exit "$_moved"
