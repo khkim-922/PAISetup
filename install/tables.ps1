@@ -574,10 +574,13 @@ $UninstallAsk = @(
   @{ Key = 'vscode-ext'; Label = 'VS Code 확장'; Doc = @('남겨도 되는 것'); Why = '설치 전부터 쓰던 것일 수 있습니다'; Ext = @($Extensions) }
   @{ Key = 'vscode'; Label = 'VS Code'; Doc = @('남겨도 되는 것'); Why = '다른 작업에도 쓰는 편집기입니다'; Winget = @($Apps | Where-Object { $_.Need -eq 'vscode' } | ForEach-Object { @{ Label = $_.Name; Id = $_.Id } }) }
   @{ Key = 'gh'; Label = 'GitHub CLI'; Doc = @('남겨도 되는 것'); Why = '다른 작업에도 쓸 수 있습니다'; Winget = @($Apps | Where-Object { $_.Cmd -eq 'gh' } | ForEach-Object { @{ Label = $_.Name; Id = $_.Id } }) }
-  # 아래 셋의 자리는 스킬 · 훅이 쓰는 자리다(설치기가 심지 않는다) — 걷어내기가 찾아 걷을 수 있게 여기 둔다.
+  # 아래 넷의 자리는 스킬 · 훅이 쓰는 자리다(설치기가 심지 않는다) — 걷어내기가 찾아 걷을 수 있게 여기 둔다.
   @{ Key = 'mail'; Label = '메일 비서의 예약 작업과 기록'; Doc = @('메일 비서가 건 작업과 그 기록'); Why = 'PC 를 넘길 때는 지우세요'
      Tasks = @(@{ Path = $SecretaryTaskPath; Name = $ScanTaskLeaf }, @{ Path = $SecretaryTaskPath; Name = $ClockTaskLeaf })
      Dirs = @((Join-Path $env:LOCALAPPDATA 'mail-secretary'), [IO.Path]::Combine($DataRootDrive, $DataRootLeaf, 'mail-secretary')) }
+  @{ Key = 'teams-bot'; Label = 'Teams 봇 척척박사의 작업과 기록'; Doc = @('Teams 봇의 작업과 기록'); Why = 'PC 를 넘길 때는 지우세요'
+     Tasks = @(@{ Path = '\'; Name = 'company-teams-bot' })
+     Dirs = @((Join-Path $env:LOCALAPPDATA 'company-teams-ai'), [IO.Path]::Combine($DataRootDrive, $DataRootLeaf, 'company-teams-ai')) }
   @{ Key = 'texts'; Label = '문서에서 뽑은 글과 이미지 문의 기록'; Doc = @('그림 문의 기록', '읽어 둔 글자'); Why = 'PC 를 넘길 때는 지우세요'
      Dirs = @((Join-Path $env:USERPROFILE '.drm-read-text'), (Join-Path $env:USERPROFILE '.company-ecm-text'), (Join-Path $env:USERPROFILE '.image-gate'),
               [IO.Path]::Combine($DataRootDrive, $DataRootLeaf, 'drm-office-read'), [IO.Path]::Combine($DataRootDrive, $DataRootLeaf, 'company-ecm')) }
