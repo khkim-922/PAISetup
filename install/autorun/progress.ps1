@@ -45,6 +45,9 @@ $WindowXaml = @'
 @@WINDOW@@
 '@
 
+# 주소 가리기 `Hide-Address` — 아래 자리에 설치기가 `install/ui/hide-address.ps1` 을 끼운다.
+# @@HIDE@@
+
 function Open-Log {
   if (-not $Log -or -not (Test-Path -LiteralPath $Log)) { return $null }
   try {
@@ -58,7 +61,7 @@ function Step-Line([string]$Raw) {
   $line = $Raw.TrimEnd("`r").TrimStart([char]0xFEFF)
   $own = $false
   if ($line -match '^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] (.*)$') { $line = $Matches[1]; $own = $true }
-  $text = $line.Trim()
+  $text = Hide-Address $line.Trim()   # 이 창에 서는 글이다 — 원문은 기록 파일이 든다
   if (-not $text) { return }
   # 마지막 한 줄은 머리줄(걸음 · 검증)을 안 든다 — 그 글은 바로 위 지금 걸음 칸이 이미 든다.
   #   설치의 흐름 줄(자식이 낸 줄 · 받는 진행 — 앞 공백 셋 이상, 꼴은 설치기의 `Show-ChildLine` 머리말)은 주제(마지막 항목 줄)를 갈지 않고

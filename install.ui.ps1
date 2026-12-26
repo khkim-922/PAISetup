@@ -987,13 +987,8 @@ function Set-Status([string]$Text, [string]$Tone = 'Muted') {
   $statusText.FontWeight = $(if ($Tone -eq 'Bad') { 'Bold' } else { 'Normal' })
   $statusText.ToolTip = $(if ($Text) { $Text } else { $null })
 }
-# `Hide-Address <글>` → 글 속의 주소를 「주소」로 가린 글. 몸통이 낸 글을 창에 띄울 때 지난다 — 주소는 접힌 기록 칸과 기록 파일에만 선다.
-#   주소로 보는 꼴 — URL · 포트가 붙은 IP 나 이름 · 인터넷 이름으로 끝나는 세 마디 이상의 이름(`gw.example.co.kr`).
-#   이름으로 두는 꼴 — `Node.js` · `settings.json` · winget 이름 · 버전 · `파일.ps1:12`(줄 번호) · 두 마디 서비스 이름(`github.com`).
-$AddressShape = '(?<![\w.-])(?:https?://[!-~-[)",'']]+|\d{1,3}(?:\.\d{1,3}){3}:\d+' +
-                '|[A-Za-z][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)+(?<!\.(?:ps1|js|cjs|mjs|py|json|toml|env)):\d+' +
-                '|[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+\.(?:com|net|org|io|kr|app|ai|ms)(?![A-Za-z0-9-]|\.[A-Za-z0-9]))'
-function Hide-Address([string]$Text) { [regex]::Replace($Text, $AddressShape, '주소') }
+# 주소 가리기 `Hide-Address` — 자동 업데이트의 진행 창과 한 벌이다(설치기가 거기에도 끼운다).
+. (Join-Path $Here 'install/ui/hide-address.ps1')
 # ── 자리를 못 정한 판 — 설치를 안 받는다 ─────────────────────────────────────────
 # 몸통이 자리를 못 정했으면(`site|error|까닭`) · 몸통에 못 물었으면 그 까닭을 빨갛게 띄우고 [설치 시작]을 잠근다 — 그대로 누르면 몸통도
 #   같은 까닭으로 멈추고, 창이 한 갈래를 골라 넘기면 사내 PC 의 회사 연결을 걷거나 닿지 않는 주소를 심는다(PAISetup #46).
