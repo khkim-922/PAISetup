@@ -8,7 +8,8 @@
 # 안 하는 것: 설치에 아무것도 안 넘기고 빗장을 안 쥔다. 기록은 쓰기 · 지우기를 막지 않게 연다. 무엇이 지든 조용히 나간다 — 몸통은
 #   이 창을 기다리지 않는다.
 # 끝: 몸통이 `자동 실행 완료 (코드 0)` 을 적으면 「완료」를 보이고 몇 초 뒤 스스로 닫는다. 0 이 아니거나 그 줄 없이 몸통이 끝나면
-#   「완료하지 못함 — 기록 보기」를 보이고 사람이 누를 때까지 남는다. 「숨기기」는 이 창만 닫고 설치는 그대로 간다.
+#   「완료하지 못함 — 기록 보기」를 보이고 사람이 누를 때까지 남는다. 그때 이 PC 에서 도는 AI 가 있으면 「<이름> 에게 맡기기」가 앞에
+#   서고, 없으면 기록을 보낼 곳을 댄다. 「숨기기」는 이 창만 닫고 설치는 그대로 간다.
 param([string]$Log, [int]$WatchPid, [string]$From, [switch]$Detached)
 $ErrorActionPreference = 'Stop'
 
@@ -47,6 +48,12 @@ $WindowXaml = @'
 
 # 주소 가리기 `Hide-Address` — 아래 자리에 설치기가 `install/ui/hide-address.ps1` 을 끼운다.
 # @@HIDE@@
+
+# AI 에게 맡기는 손 `Start-AskFind` · `Read-AskFind` · `Open-AskAi` — 아래 자리에 설치기가 `install/ask-ai/ask-hands.ps1` 을 끼운다.
+# 그 도구는 설치 폴더에 있고, 폴더가 걷혔으면 맡기는 길도 안 선다. 보낼 곳은 설치 묶음의 값(`#contact`)이다.
+$AskScript = '@@ASK@@'
+$Contact   = '@@CONTACT@@'
+# @@ASKHANDS@@
 
 function Open-Log {
   if (-not $Log -or -not (Test-Path -LiteralPath $Log)) { return $null }
@@ -139,7 +146,18 @@ function Set-Final([string]$Why) {
   } else {
     $script:final = 'bad'
     $lLast.Text = if ($Why) { $Why } else { "종료 코드 $($script:rc) — 남은 문제는 기록 끝에서 확인하세요" }
+    $script:finding = Start-AskFind $AskScript
+    $script:asking = $true
   }
+}
+# 찾기가 끝났으면 링크나 보낼 곳을 세운다. 내는 것 — 끝났나.
+function Complete-AskFind {
+  $found = Read-AskFind $script:finding
+  if (-not $found) { return $false }
+  $script:asking = $false
+  if ($found.Key) { $aAsk.Content = "$($found.Label) 에게 맡기기"; $script:askKey = $found.Key; $aAsk.Visibility = 'Visible' }
+  elseif ($Contact) { $lLast.Text = "기록 파일을 $Contact 로 보내 주세요"; $lLast.ToolTip = '이 PC 에는 아직 쓸 수 있는 AI 가 없습니다. 파일에 키는 들어 있지 않습니다' }
+  return $true
 }
 
 try {
@@ -171,14 +189,17 @@ try {
   $script:rc      = $null
   $script:final   = ''
   $script:closeAt = $null
+  $script:finding = $null
+  $script:asking  = $false
+  $script:askKey  = ''
   $script:grewAt  = Get-Date
 
-  # 창과 그 칸(제목 · 단계 · 막대 · 마지막 줄 · 링크 둘)을 짓는다
-  # 남기는 이름 — `$aHide` · `$aLog` · `$bar` · `$dots` · `$f` · `$lCell` · `$lLast` · `$lTitle` · `$Tone`
+  # 창과 그 칸(제목 · 단계 · 막대 · 마지막 줄 · 링크 셋)을 짓는다
+  # 남기는 이름 — `$aAsk` · `$aHide` · `$aLog` · `$bar` · `$dots` · `$f` · `$lCell` · `$lLast` · `$lTitle` · `$Tone`
   function New-ProgressForm {
   $f = [Windows.Markup.XamlReader]::Parse($WindowXaml)
   $lTitle = $f.FindName('Title'); $lCell = $f.FindName('Cell'); $bar = $f.FindName('Bar'); $lLast = $f.FindName('Last')
-  $aLog = $f.FindName('ALog'); $aHide = $f.FindName('AHide'); $dots = $f.FindName('Dots')
+  $aAsk = $f.FindName('AAsk'); $aLog = $f.FindName('ALog'); $aHide = $f.FindName('AHide'); $dots = $f.FindName('Dots')
   # 색의 진본은 몸통이 창의 꼴에 끼워 준 옷(`theme.xaml`)이다
   $Tone = @{ Ok = 'Teal'; Bad = 'Rust'; Ink = 'Ink'; Sun = 'Sun'; Dim = 'RailEdge'; BadDot = 'RailBad' }
   foreach ($k in @($Tone.Keys)) { $Tone[$k] = $f.FindResource($Tone[$k]) }
@@ -207,6 +228,7 @@ try {
     try {
       if ($script:final) {
         if ($script:closeAt -and (Get-Date) -ge $script:closeAt) { $timer.Stop(); $f.Close() }
+        if ($script:asking -and (Complete-AskFind)) { $timer.Stop() }
         return
       }
       $gone = $true
@@ -221,8 +243,7 @@ try {
         if ($null -ne $script:rc) { Set-Final '' } else { Set-Final '자동 실행이 완료 표시 없이 끝남 — 기록 끝을 확인하세요' }
       }
       Show-State
-      if ($script:final -eq 'bad') { $timer.Stop() }
-      elseif ($script:final -eq 'ok') { $timer.Interval = [TimeSpan]::FromMilliseconds($TickFastMs) }
+      if ($script:final) { $timer.Interval = [TimeSpan]::FromMilliseconds($TickFastMs) }
     } catch { }
   })
 
@@ -230,6 +251,7 @@ try {
     try { Start-Process -FilePath $Log } catch { try { Start-Process -FilePath 'notepad.exe' -ArgumentList ('"' + $Log + '"') } catch { } }
     if ($script:final -eq 'bad') { $f.Close() }
   })
+  $aAsk.Add_Click({ try { Open-AskAi $AskScript $script:askKey $Log; $f.Close() } catch { $aAsk.Visibility = 'Collapsed' } })
   $aHide.Add_Click({ $f.Close() })
   $f.Add_ContentRendered({ Show-State; $timer.Start() })
 

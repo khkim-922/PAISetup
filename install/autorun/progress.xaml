@@ -19,6 +19,7 @@
       <ProgressBar x:Name="Bar" Height="6"/>
       <TextBlock x:Name="Last" Style="{StaticResource Note}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,6,0,4"/>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="AAsk" Style="{StaticResource Link}" Margin="0,0,14,0" Visibility="Collapsed"/>
         <Button x:Name="ALog" Style="{StaticResource Link}" Content="기록 보기" Margin="0,0,14,0"/>
         <Button x:Name="AHide" Style="{StaticResource Link}" Content="숨기기"/>
       </StackPanel>

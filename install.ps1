@@ -793,6 +793,14 @@ function Stop-RunLog {
   try { Stop-Transcript | Out-Null } catch { }
 }
 trap { Stop-RunLog; break }
+# 사람이 콘솔에서 돌린 판이 끝까지 못 갔을 때 맡길 길 한 줄 — 창 · 자동 실행은 제 화면에서 말한다. 내는 것 없음.
+$AskAiScript = Join-Path $PSScriptRoot 'install\ask-ai\ask-ai.ps1'
+function Show-AskHint {
+  if (-not $script:RunTranscript) { return }
+  Write-Host ''
+  Write-Host '  이 PC 에서 도는 AI 에게 남은 문제를 맡기려면 아래 줄을 그대로 실행하세요 (도는 AI 가 없으면 기록을 보낼 곳을 알려 줍니다)' -ForegroundColor Cyan
+  Write-Host "    powershell -ExecutionPolicy Bypass -File `"$AskAiScript`""
+}
 # 세부 기록 파일을 열고 콘솔 판이면 화면을 옮겨 적는다
 # 남기는 이름 — `$script:DetailLog` · `$script:RunTranscript`
 function Start-RunLog {
@@ -838,6 +846,7 @@ if (-not $siteFact.Site) {
   Write-Host "  ! 네트워크 환경을 판단하지 못함 — $($siteFact.Why)" -ForegroundColor Red
   Write-Host '    아무것도 설치하지 않고 중단합니다 — 사내인지 사외인지 모른 채 설치하면 회사 연결을 지우거나 연결할 수 없는 주소를 설정하게 됩니다'
   Write-Host '    설치 파일(Setup.exe)을 새로 받아 다시 실행하세요 · 설정 파일을 직접 만들었다면 #site-probe = 호스트:포트 줄을 넣으세요'
+  Show-AskHint
   Stop-RunLog
   exit 1
 }
@@ -2001,7 +2010,9 @@ if ($null -ne $wantAutoRun) {
       [IO.File]::WriteAllText((Join-Path $setupRoot $AutoRunProgress),
         $progressText.Replace('@@STEPS@@', "$(@($Steps | Where-Object { -not $_.Only }).Count)").Replace('@@STAGES@@', $stageText.Replace("'", "''")).
           Replace('@@ICON@@', (Join-Path $PSScriptRoot 'setup-icon.ico').Replace("'", "''")).Replace('@@WINDOW@@', $progressXaml).
-          Replace('# @@HIDE@@', [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'install/ui/hide-address.ps1'), [Text.Encoding]::UTF8).TrimEnd()), [System.Text.Encoding]::UTF8)
+          Replace('# @@HIDE@@', [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'install/ui/hide-address.ps1'), [Text.Encoding]::UTF8).TrimEnd()).
+          Replace('# @@ASKHANDS@@', [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'install/ask-ai/ask-hands.ps1'), [Text.Encoding]::UTF8).TrimEnd()).
+          Replace('@@ASK@@', $AskAiScript.Replace("'", "''")).Replace('@@CONTACT@@', "$(Read-Directive $DistEnvFile 'contact')".Replace("'", "''")), [System.Text.Encoding]::UTF8)
     } catch {
       Write-Host "  ! 자동 실행 진행 창 파일을 저장하지 못함 — $(Say-Why $_) (로그온 자동 실행은 창 없이 진행)" -ForegroundColor Yellow
     }
@@ -3431,6 +3442,7 @@ Write-Host ''
 Write-Host ("── 설치 완료 (" + [int]$Sw.Elapsed.TotalSeconds + "초)") -ForegroundColor DarkGray
 # ── 빗장 해제 ────────────────────────────────────────────────────────────────
 try { if ($script:HasEngineMutex -and $script:EngineMutex) { $script:EngineMutex.ReleaseMutex(); $script:EngineMutex.Dispose() } } catch { }
+if ($Fails.Count -gt 0 -or $redChecks -gt 0 -or $unmeasuredChecks -gt 0) { Show-AskHint }
 # 콘솔 판의 옮겨 적기를 끈다 — 아래 두 `exit` 앞이다(위 「설치 기록」 머리말)
 Stop-RunLog
 

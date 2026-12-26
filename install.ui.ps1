@@ -58,6 +58,7 @@ if ($args.Count) {
 
 $Here   = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Engine = Join-Path $Here 'install.ps1'
+$AskAi  = Join-Path $Here 'install\ask-ai\ask-ai.ps1'   # 끝까지 되지 않은 설치를 이 PC 의 AI 에게 맡기는 손
 # 로컬 페이지를 기본 브라우저로 여는 손(`Open-InBrowser`)은 곁의 조각이 든다 — 설치 몸통과 같이 쓴다
 $OpenPageLib = Join-Path $Here 'open-page.ps1'
 if (Test-Path -LiteralPath $OpenPageLib) { . $OpenPageLib }
@@ -138,13 +139,14 @@ function Quote-Argv([string[]]$Argv) {
 # 적으면 옮기는 날 한쪽만 고쳐지고, 링크는 기록이 있는데도 「아직 기록이 없습니다」로 답한다.
 # 판 폴더 밖이다 — 까닭은 `Save-RunLog` 머리말이 든다.
 $LogDir = Join-Path $env:LOCALAPPDATA 'Claude Code Setup\logs'
+$WindowLog = Join-Path $LogDir 'window.log'
 
 # `Save-WindowFault <무엇이 졌나>` — 창이 진 까닭을 `$LogDir\window.log` 에 한 줄 더한다. 진 창은 화면에 말을 못 남기므로, 창이 성한 판과 콘솔로 넘어간
 #   판을 뒤에 가를 물건이 이 파일이다(없으면 진 적이 없다). 못 써도 그냥 간다. 내는 것 없음.
 function Save-WindowFault([string]$Why) {
   try {
     New-Item -ItemType Directory -Path $LogDir -Force -ErrorAction Stop | Out-Null
-    Add-Content -LiteralPath (Join-Path $LogDir 'window.log') -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $Why" -Encoding UTF8 -ErrorAction Stop
+    Add-Content -LiteralPath $WindowLog -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $Why" -Encoding UTF8 -ErrorAction Stop
   } catch { }
 }
 
@@ -181,6 +183,8 @@ if (-not $uiOk) {
   # ⚠ **판정을 먼저 집는다.** `Hold-Console` 뒤에 읽으면 그 사이에 도는 것이 `$LASTEXITCODE`
   #   를 갈아치울 수 있고, 그러면 **몸통이 진 판이 0 으로 보고된다.**
   $rc = $LASTEXITCODE
+  # 끝까지 못 갔으면 같은 콘솔에서 이 PC 의 AI 에게 맡길지 묻는다
+  if ($rc -ne 0 -and (Test-Path -LiteralPath $AskAi)) { & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $AskAi }
   Hold-Console
   exit $rc
 }
@@ -1154,6 +1158,7 @@ function Reset-RunState([string]$Only, [string]$Key) {
   $script:stageKeys = @($RunStages[$(if ($Only) { $Only } else { 'all' })] | Where-Object { $_ }); $script:stageAt = 0; $script:stageEnd = ''   # 왼쪽 띠의 차례(`Show-Stages`)
   $script:logins = @(); $script:next = @(); $script:left = @(); $script:inNext = $false; $script:inLeft = $false   # 열린 로그인 창의 할 말 · 다음에 할 일 · 다 못 한 것
   $script:bang = ''; $script:bangs = @(); $script:verified = $false; $script:wellDone = $false; $script:reopen = $false
+  $script:runLog = ''; $script:runEnd = '창을 닫아 멈춤'             # 이 판의 기록 파일 · 어떻게 끝났나(몸통이 끝까지 가면 종료 코드로 바뀐다)
 }
 Reset-RunState
 
@@ -1242,6 +1247,7 @@ function Start-Run([string]$Only, [string[]]$RemoveKeys = @()) {
   if ($block) { Show-Block $block; return }
   # 도는 동안 고르는 칸들은 접고 「설치하는 중」 쪽이 앞에 선다 — 접힌 칸은 못 만지므로 따로 잠그지 않는다.
   Reset-RunState $Only $key
+  Hide-Ask
   $bGo.Enabled = $false
   $log.Clear(); $logFold.IsChecked = $false; $bar.Value = 0
   Set-Words $runTitle $(if ($Only -eq 'uninstall') { '걷어내는 중' } elseif ($Only) { '바꾸는 중' } else { '설치하는 중' }) 'Ink'
@@ -1339,6 +1345,8 @@ function Start-Run([string]$Only, [string[]]$RemoveKeys = @()) {
     Show-Finish '실행하지 못했습니다' "$($script:runNoun)를 시작하지 못했습니다. 아래 기록에 까닭이 있습니다." @() '[설정으로 돌아가기]를 누르고 다시 해 보세요. 그래도 안 되면 설치 파일(Setup.exe)을 새로 받아 다시 실행하세요.' 'Bad'
     $logFold.IsChecked = $true
     Close-RunFiles
+    Save-WindowFault "$($script:runNoun)를 시작하지 못함 — $($_.Exception.Message)"
+    Show-Ask $WindowLog
     return
   }
 
@@ -1666,8 +1674,10 @@ function Pump-Tail($Reader) {
 #   찍는 자리는 이름만 든다(`Plant-Var` 는 `"  $Name — 심었다"`). 비밀 칸은 화면 갈래에서 아예 안 물어지고(`-Yes`), 콘솔 갈래에서도
 #   `-AsSecureString` 이라 되울리지 않는다. 키가 든 임시 env 는 무조건 지운다.
 # 못 써도 닫는 길을 막지 않는다.
+# 끝 줄은 그 판이 어떻게 끝났나(`$script:runEnd`)다 — 창을 닫았다 다시 열어도 그 판이 끝까지 갔나를 안다(`Get-LastFault`). 옮긴 자리는 `$script:runLog` 다.
 # 자리는 판 폴더 밖이다 — 판마다 새 폴더가 나므로(`…\Claude Code Setup\<판>\`) 그 안에 두면 다음 판이 지난 기록을 못 보고, 판
 #   폴더를 지우라는 안내가 기록까지 같이 지운다.
+$RunEndMark = '──────── 끝난 꼴 ────────'
 function Save-RunLog {
   if (-not @($script:outFile, $script:errFile | Where-Object { $_ -and (Test-Path -LiteralPath $_) }).Count) { return }
   try {
@@ -1675,7 +1685,8 @@ function Save-RunLog {
     # 자식이 방금까지 쥐던 파일이라 공유 열기로 읽는다(`Open-Tail`)
     $said = @(foreach ($p in $script:outFile, $script:errFile) { $r = Open-Tail $p; if ($r) { try { $r.ReadToEnd() } finally { $r.Dispose() } } else { '' } })
     $path = Join-Path $LogDir ('install-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
-    Set-Content -LiteralPath $path -Value ($said -join "`r`n──────── 여기부터 오류 통로(stderr) ────────`r`n") -Encoding UTF8 -NoNewline -ErrorAction Stop
+    Set-Content -LiteralPath $path -Value (($said -join "`r`n──────── 여기부터 오류 통로(stderr) ────────`r`n") + "`r`n$RunEndMark $($script:runEnd)`r`n") -Encoding UTF8 -NoNewline -ErrorAction Stop
+    $script:runLog = $path
   } catch { }
 }
 
@@ -1698,6 +1709,7 @@ function Close-Run {
   Pump-Tail $script:rdErr | Out-Null
   $timer.Stop()
   $rc = $script:proc.ExitCode
+  $script:runEnd = if ($null -eq $rc) { '종료 코드를 못 읽음' } else { "종료 코드 $rc" }
   foreach ($r in @($script:rdOut, $script:rdErr)) {
     if ($r) { try { $r.Dispose() } catch { } }
   }
@@ -1758,6 +1770,68 @@ function Get-FaultRows {
   if (Test-KeyRefused) { $head, $sub = $BadKeySay -split ' — ', 2; $rows = @(, @('!', $head, "$sub.", 'Bad')) + $rows }
   $rows
 }
+# ── 이 PC 의 AI 에게 맡긴다 — 완료하지 못한 화면과, 지난 설치가 끝나지 않은 첫 쪽 ──────────────────────
+# 카드 하나(`AskCard`)가 두 자리를 오간다. 무엇이 도나는 고른 칸이 아니라 지금 재서 안다(`ask-ai.ps1 -Find`) — 실패한 설치 뒤에는 고른 것이
+#   안 떴거나 키가 안 받아들여졌을 수 있다. 도는 것이 없으면 맡기는 단추를 안 세우고 기록을 보내는 길을 말한다.
+. (Join-Path $Here 'install/ask-ai/ask-hands.ps1')
+$Contact = Read-Directive $EnvPath 'contact'
+$script:ask = @{ Log = ''; Key = ''; Label = ''; Home = $false; Finding = $null; Head = '' }
+$askTimer = New-Object Windows.Threading.DispatcherTimer
+$askTimer.Interval = [TimeSpan]::FromMilliseconds(300)
+# `Show-Ask <기록> [첫 쪽의 머리말]` — 도는 AI 를 찾기 시작한다. 머리말을 주면 첫 쪽에 서고, 첫 쪽은 답이 올 때까지 카드를 안 세운다. 내는 것 없음.
+function Show-Ask([string]$Log, [string]$HomeHead) {
+  Hide-Ask
+  $script:ask = @{ Log = $Log; Key = ''; Label = ''; Home = [bool]$HomeHead; Head = $HomeHead
+                   Finding = Start-AskFind $AskAi (@($cApps | Where-Object { $_.Checked } | ForEach-Object { [string]$_.Tag }) -join ',') }
+  $card = Get-El 'AskCard'; $slot = Get-El $(if ($HomeHead) { 'HomeAsk' } else { 'DoneAsk' })
+  $card.Parent.Child = $null; $slot.Child = $card
+  $card.Margin = if ($HomeHead) { '0,0,0,14' } else { '0,8,0,4' }
+  if (-not $HomeHead) {
+    Set-Words 'AskHead' '이 문제를 이어서 볼 AI 를 찾고 있습니다'
+    Set-Words 'AskSay' '이 PC 에서 바로 쓸 수 있는 AI 가 있는지 확인합니다. 잠시만 기다려 주세요.'
+    Set-Shown $true 'AskCard'
+  }
+  $askTimer.Start()
+}
+function Hide-Ask { $askTimer.Stop(); Set-Shown $false 'AskCard', 'BAsk', 'BAskLog', 'BAskAddr' }
+# `Set-AskFound <찾은 것 @{ Key; Label }>` — 카드를 답에 맞춘다. 내는 것 없음.
+function Set-AskFound($Found) {
+  $a = $script:ask; $a.Key = $Found.Key; $a.Label = $Found.Label
+  if ($a.Key) {
+    Set-Words 'AskHead' $(if ($a.Home) { $a.Head } else { "$($a.Label) 에게 이어서 맡길 수 있습니다" })
+    Set-Words 'AskSay' '맡기시면 기록을 읽고 무엇이 문제인지 알려 드립니다. 고칠 수 있는 것은 여쭤보고 고치고, 나머지는 제작자에게 보낼 글을 써 드립니다.'
+    (Get-El 'BAsk').Content = "$($a.Label) 에게 맡기기"
+  } else {
+    Set-Words 'AskHead' $(if ($a.Home) { $a.Head } else { '설치 기록을 제작자에게 보내 주세요' })
+    Set-Words 'AskSay' "이 PC 에는 아직 쓸 수 있는 AI 가 없습니다. 기록 파일을 $(if ($Contact) { "$Contact 로" } else { '설치 파일을 보내 준 사람에게' }) 보내 주세요. 파일에 키는 들어 있지 않습니다."
+  }
+  Set-Shown ([bool]$a.Key) 'BAsk'
+  Set-Shown (-not $a.Key -and $a.Log) 'BAskLog'; Set-Shown (-not $a.Key -and $Contact) 'BAskAddr'
+  (Get-El 'BAskAddr').Content = '메일 주소 복사'
+  Set-Shown $true 'AskCard'
+}
+$askTimer.Add_Tick({
+  $found = Read-AskFind $script:ask.Finding
+  if ($found) { $askTimer.Stop(); Set-AskFound $found }
+})
+(Get-El 'BAsk').Add_Click({
+  $a = $script:ask
+  try { Open-AskAi $AskAi $a.Key $a.Log -Keep:$script:gone } catch { Save-WindowFault "$($a.Label) 를 띄우지 못함 — $($_.Exception.Message)"; Set-AskFound @{ Key = ''; Label = '' }; return }
+  Set-Words 'AskSay' "새 창에서 $($a.Label) 에게 맡겼습니다. 그 창이 폴더를 믿느냐고 영어로 물으면(trust) Enter 를 누르고, 거기서 이야기하시면 됩니다."
+})
+(Get-El 'BAskLog').Add_Click({ try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $script:ask.Log + '"') | Out-Null } catch { Open-Thing $LogDir '기록 폴더' -Folder } })
+(Get-El 'BAskAddr').Add_Click({ (Get-El 'BAskAddr').Content = $(try { [Windows.Clipboard]::SetText($Contact); '복사했습니다' } catch { '복사하지 못했습니다' }) })
+# `Get-LastFault` → 가장 나중 설치(창 · 자동 실행)가 끝까지 가지 못했으면 그 기록의 자리, 아니면 빈 글. 어떻게 끝났나를 안 적은 기록(도는 중 ·
+#   콘솔에서 돌린 판)은 모르는 것이라 빈 글이다.
+function Get-LastFault {
+  $last = Get-ChildItem -LiteralPath $LogDir -Filter '*.log' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(install|autorun)-' } |
+          Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  if (-not $last) { return '' }
+  $end = try { "$(Get-Content -LiteralPath $last.FullName -Tail 5 -Encoding UTF8 -ErrorAction Stop)" } catch { '' }
+  if ($end -match "$RunEndMark (?!종료 코드 0\b)|=== PAISetup 자동 실행 완료 \(코드 (?!0\))") { return $last.FullName }
+  return ''
+}
+
 # 끝난 판의 결과를 종료 코드로 말한다. 받는 것 — 종료 코드(`$null` 은 「못 읽었다」). 내는 것 없음.
 function Show-RunResult($rc) {
   # ⚠ **끝났다고 됐다고 하지 않는다.** 몸통이 하나라도 못 세우면 0 이 아닌 값으로 끝나고,
@@ -1767,6 +1841,7 @@ function Show-RunResult($rc) {
   if ($null -eq $rc) {
     $script:stageEnd = 'unknown'; $logFold.IsChecked = $true
     Show-Finish '끝났지만 결과를 확인하지 못했습니다' '종료 코드를 읽지 못했습니다. 아래 기록의 마지막 줄을 확인해 주세요.' @() '' 'Bad'
+    Show-Ask $script:runLog
   } elseif ($rc -eq 0) {
     $bar.Value = 100; $script:stageEnd = 'ok'; $script:wellDone = $true
     if (-not $script:runKind) { Set-HomeInstalled }
@@ -1786,6 +1861,7 @@ function Show-RunResult($rc) {
              elseif ($rows.Count -and -not $left.Count) { $(if ($reopen) { '이 창을 닫고 설치 파일(Setup.exe)이나 바탕화면의 아이콘으로 다시 여세요.' } else { '위 까닭을 풀고 [다시 설치]를 눌러 보세요.' }) + ' 자세한 것은 아래 기록에 있습니다.' }
              else { '[다시 설치]를 한 번 눌러 보세요. 여러 번 설치해도 괜찮습니다. ' + $(if ($rows.Count) { '그래도 남으면 아래 기록에서 같은 이름의 줄을 보세요.' } else { '또 멈추면 아래 기록의 마지막 줄을 보세요.' }) }
     Show-Finish "$($script:runNoun)를 완료하지 못했습니다" $lead $rows "$again (종료 코드 $rc)" 'Bad'
+    Show-Ask $script:runLog
   }
 }
 
@@ -1967,6 +2043,8 @@ $F.Add_ContentRendered({
   if ($script:shown) { return }
   $script:shown = $true
   if ($script:upHandle) { $script:upTimer.Start() }
+  if (-not $Site) { Save-WindowFault "설치를 시작할 수 없음 — $SiteWhy"; Show-Ask $WindowLog '설치를 시작할 수 없습니다' }
+  elseif ($fault = Get-LastFault) { Show-Ask $fault '지난번에 설치 프로그램이 일을 다 마치지 못했습니다' }
   # 빈 칸이 있으면 거기로 간다 — 주소 칸이 먼저다. 키가 채워져 왔다고 곧장 단추로 보내면, 비어 있는 주소 칸을 건너뛴 채 손이
   #   [설치 시작] 위에 놓인다.
   # 두 길을 묻는 첫 설치는 그 물음이 먼저다. 고른 길에 키 칸이 없으면(Copilot 만) 안 보이는 칸으로 안 보낸다.
