@@ -1839,6 +1839,10 @@ function Get-LastFault {
   return ''
 }
 
+# `Show-Front` — 창을 다른 창들 위에 한 번 올린다. 설치가 깐 프로그램이 제 창을 띄워 덮고 있어도 덜 끝났다는 화면이 마지막에 보이게 한다. 사람이
+#   내려 둔 창은 그대로 두고, 늘 위에 두지도 않는다. 내는 것 없음.
+# ⚠ **입력은 안 빼앗는다**(`Activate` 를 안 부른다) — 다른 일을 치던 사람의 Enter 가 기본 단추 [다시 설치]를 누른다.
+function Show-Front { if ($F.IsVisible) { $F.Topmost = $true; $F.Topmost = $false } }
 # 끝난 판의 결과를 종료 코드로 말한다. 받는 것 — 종료 코드(`$null` 은 「못 읽었다」). 내는 것 없음.
 function Show-RunResult($rc) {
   # ⚠ **끝났다고 됐다고 하지 않는다.** 몸통이 하나라도 못 세우면 0 이 아닌 값으로 끝나고,
@@ -1876,6 +1880,7 @@ function Show-RunResult($rc) {
 # ⚠ 끝난 화면을 그리다 져도 단추와 기록은 돌려준다 — 안 그러면 다 끝난 설치가 「설치하는 중」에 굳는다.
 function Complete-Run {
   $rc = Close-Run
+  if ($rc -ne 0) { Show-Front }   # `$null`(못 읽음)도 덜 끝난 쪽이다
   # 걷어내기가 돈 창에서는 다시 설치하지 않는다 — 몸통이 이 창이 닫히기를 기다렸다가 창이 선 설치 폴더를 지운다(`Remove-UninstallLast`)
   #   걷기 전에 멈춘 판(다른 설치가 도는 중)은 아무것도 안 지웠으니 그대로 쓴다.
   $script:gone = $script:runKind -eq 'uninstall' -and $script:verified

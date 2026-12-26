@@ -3,7 +3,7 @@
 # 하는 일: 그 기록을 따라 읽어 설치가 이미 찍는 줄만 갈라 주 화면 오른쪽 아래의 작은 창에 지금 걸음 · 막대 · 마지막 한 줄을 보인다.
 #   읽는 줄과 그 꼴의 주인 — 걸음 머리줄 `[n/N] 이름`(설치기 `Get-StepTitle`) · 걸음 마침 줄 `── [n/N] 이름 — 완료 (N초)`
 #   (`Write-Elapsed`) · 걸음 멎음 줄 `! [n/N] 이름 — 중단됨: …`(`Write-StepFault`) · `=== 검증` · `완료하지 못함` ·
-#   `── 설치 완료`(설치기 끝) · 몸통의 `install.ps1 실행: <판>` · `새 판 <판> 을 받는다` · `=== PAISetup 자동 실행 완료 (코드 N) ===`(몸통 `Log`).
+#   `── 설치 완료` · `── 설치를 완료하지 못함`(설치기 끝) · 몸통의 `install.ps1 실행: <판>` · `새 판 <판> 을 받는다` · `=== PAISetup 자동 실행 완료 (코드 N) ===`(몸통 `Log`).
 #   꼴이 어긋나면 설치는 멀쩡히 돌고 이 창의 막대만 선다.
 # 안 하는 것: 설치에 아무것도 안 넘기고 빗장을 안 쥔다. 기록은 쓰기 · 지우기를 막지 않게 연다. 무엇이 지든 조용히 나간다 — 몸통은
 #   이 창을 기다리지 않는다.
@@ -103,7 +103,7 @@ function Step-Line([string]$Raw) {
     $script:cell = if ($Stages.Count) { $Stages[-1].Say } else { '검증' }
   } elseif ($line -match '^완료하지 못함') {
     $script:hurt = $true
-  } elseif ($line -match '^── 설치 완료') {
+  } elseif ($line -match '^── 설치( 완료|를 완료하지 못함) \(') {
     $script:done = $script:steps; $script:cell = '마무리하고 있습니다'
   }
 }
