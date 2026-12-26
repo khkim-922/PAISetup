@@ -62,6 +62,16 @@ function Update-SessionEnv {
 function Test-GatewayAnswer([string]$Base, [string]$Token) {
   [bool]($Base -and $Token) -and (Test-GatewayKey ($Base -replace '/v1/?$', '') $Token) -eq 200
 }
+# `Test-SignedIn <CLI> <묻는 인자>` → 제 계정으로 로그인돼 있나. 「API 키로 로그인됨」은 아니다 — 그 답은 키가 심겨 있다는 것뿐이고 그 키가
+#   받아들여지는지는 안 잰 것이다. 넘김은 `$script:ProbeTimedOut` 에 남는다.
+function Test-SignedIn([string]$Cmd, [string[]]$Ask) {
+  $log = [IO.Path]::GetTempFileName()
+  try {
+    $rc = Invoke-LoggedCapped $Cmd $Ask $log $ProbeCap -Quiet
+    if ($rc -eq -2) { Add-ProbeOverflow "$Cmd $Ask" $ProbeCap }
+    $rc -eq 0 -and (Get-Content -LiteralPath $log, "$log.err" -ErrorAction SilentlyContinue | Out-String) -notmatch 'API key'
+  } finally { Remove-Item -LiteralPath $log, "$log.err" -ErrorAction SilentlyContinue }
+}
 function Test-ClaudeWorks {
   $file = Join-Path $env:USERPROFILE '.claude\settings.json'
   $kept = try { ([IO.File]::ReadAllText($file, [Text.Encoding]::UTF8) | ConvertFrom-Json).env } catch { $null }
@@ -81,12 +91,12 @@ function Test-CodexWorks {
     $name = if ($table -match '(?m)^\s*env_key\s*=\s*"([^"]+)"') { $Matches[1] }
     if ($base -and $name) { return Test-GatewayAnswer $base ([Environment]::GetEnvironmentVariable($name)) }
   }
-  (Invoke-ProbeCapped 'codex' 'login status' $ProbeCap) -eq 0
+  Test-SignedIn 'codex' 'login', 'status'
 }
 function Test-AgyWorks {
   if (-not (Test-Runs 'agy' '--version')) { return $false }
   if ($env:GEMINI_API_KEY -and $env:GOOGLE_GEMINI_BASE_URL) { return Test-GatewayAnswer $env:GOOGLE_GEMINI_BASE_URL $env:GEMINI_API_KEY }
-  (Invoke-ProbeCapped 'agy' 'login --status' $ProbeCap) -eq 0
+  Test-SignedIn 'agy' 'login', '--status'
 }
 function Test-CopilotWorks {
   # 상태를 묻는 명령이 없다 — 설치가 로그인을 끝까지 지켜본 기록으로 안다. 토큰 환경변수가 서 있으면 그 로그인이 안 쓰여 모른다.
@@ -102,11 +112,12 @@ $Ais = @(
   @{ Key = 'copilot';     Label = 'Copilot';     Cmd = 'copilot'; Works = ${function:Test-CopilotWorks}; Say = @('-i'); AddDir = $true }
 )
 # `Find-Ai [-Not <열쇠>]` → 도는 AI 하나(위 표의 행) · 없으면 `$null`. 사람이 고른 것(`-Prefer` · 없으면 지난 설치의 기록)부터 재고, 도는 것을
-#   만나면 멈춘다. 재다 던진 것은 안 도는 것이다. 1분을 넘기면 남은 것을 안 재고 `$script:findLate` 를 세운다 — 하나를 재는 데 길면 1분이라
-#   창이 기다리는 끝(`Read-AskFind`) 앞에 답이 선다.
+#   만나면 멈춘다. 재다 던진 것은 안 도는 것이다. 1분을 넘기면 남은 것을 안 잰다 — 하나를 재는 데 길면 1분이라 창이
+#   기다리는 끝(`Read-AskFind`) 앞에 답이 선다. 도는 것을 못 만났는데 안 잰 것이나 답이 늦어 끊은 것이 있으면 `$script:findLate` 를 세운다 —
+#   「없다」가 아니라 「못 봤다」다.
 function Find-Ai([string]$Not) {
   Update-SessionEnv
-  $since = [Diagnostics.Stopwatch]::StartNew(); $script:findLate = $false
+  $since = [Diagnostics.Stopwatch]::StartNew(); $script:findLate = $false; $slow = $script:ProbeTimedOut.Count
   $want = if ($Prefer) { $Prefer } else { (Read-EnvFile (Join-Path $RecordRoot 'choices.env'))['pick'] }
   $want = @("$want" -split '[,\s]+')
   foreach ($ai in @($Ais | Where-Object { $want -contains $_.Key }) + @($Ais | Where-Object { $want -notcontains $_.Key })) {
@@ -115,6 +126,7 @@ function Find-Ai([string]$Not) {
     $works = try { & $ai.Works } catch { $false }
     if ($works) { return $ai }
   }
+  $script:findLate = $script:ProbeTimedOut.Count -gt $slow
 }
 #endregion
 
@@ -140,7 +152,8 @@ function Open-Ai($Ai, [string]$LogPath) {
   Write-Host ''
   Write-Host "  $($Ai.Label) 대화를 엽니다. 이 창에서 이야기하시면 됩니다." -ForegroundColor Cyan
   Write-Host '  · 이 폴더를 믿느냐고 영어로 물으면(trust) Enter 를 누르세요'
-  Write-Host '  · 고치기 전에 무엇을 할지 먼저 말씀드립니다. 메일과 이슈는 내용을 보시고 좋다고 하신 뒤에만 준비합니다'
+  Write-Host '  · 고치기 전에 무엇을 할지 먼저 말씀드립니다'
+  Write-Host '  · 같은 문제가 다른 분께 또 생기지 않게 제작자에게 보낼 글도 써 드립니다. 보시고 좋다고 하신 뒤에만 나갑니다'
   Write-Host ''
   $argv = @($Ai.Say) + @(Get-FirstWords $KitRoot $LogPath) + $more
   $took = [Diagnostics.Stopwatch]::StartNew()
@@ -155,7 +168,7 @@ function Open-Ai($Ai, [string]$LogPath) {
 function Write-NoAi([string]$LogPath) {
   $to = Read-Directive (Join-Path $KitRoot 'install.env') 'contact'
   Write-Host ''
-  Write-Host "  $(if ($to) { "아래 기록 파일을 $to 로" } else { '아래 기록 파일을 설치 파일을 보내 준 사람에게' }) 보내 주세요. 키는 들어 있지 않습니다." -ForegroundColor Yellow
+  Write-Host "  $(if ($to) { "아래 기록 파일을 $to 로" } else { '아래 기록 파일을 설치 파일을 보내 준 사람에게' }) 보내 주세요. 문제가 풀렸어도 보내 주시면 다음 판에서 고칩니다. 키는 들어 있지 않습니다." -ForegroundColor Yellow
   if ($LogPath) { Write-Host "  $LogPath" }
 }
 # `Start-Ask <AI> <기록>` — 연다. 못 연 AI 는 한 번 건너뛰고 다음으로 도는 것을 권하며, 그것도 없으면 사람이 할 일을 말한다. 종료 값은
@@ -191,12 +204,15 @@ function Hide-Private([string]$Text) {
   $kitEnv = Join-Path $KitRoot 'install.env'
   $Text = Hide-Secret $Text
   $Text = [regex]::Replace($Text, '[\w.+-]+@[\w-]+(\.[\w-]+)+', '〈메일〉')
-  $Text = [regex]::Replace($Text, '\\\\(?![.?]\\)[^\\/:*?"<>|\r\n]+(\\[^\\/:*?"<>|\r\n]+)+', '〈공유 폴더〉')
+  $Text = [regex]::Replace($Text, '(?i)[a-z]:([\\/]+)users\1[^\\/:*?"<>|\r\n]+', '~')
+  # 공유 폴더 — 칸 이름의 빈칸은 뒤에 `\` 가 또 오거나 확장자로 끝날 때만 이름으로 본다(문장의 빈칸에서 멈춘다). 겹쳐 적힌 `\\\\` · `\\?\UNC\` ·
+  #   `//서버/공유` 도 같은 것이다. 사람의 폴더를 먼저 가려야 한 줄에 함께 있을 때 드라이브 글자가 안 먹힌다.
+  $seg = '[^\\/:*?"<>|~\r\n]'
+  $Text = [regex]::Replace($Text, "(?i)(?<![:\w/\\])(?:\\{2,}(?:[?.]\\+UNC\\+|(?![?.]\\))|//)[\w.$-]+[\\/]+(?:$seg+[\\/]+)*(?:$seg*?\.[a-z0-9]{1,5}(?![a-z0-9])|[^\s\\/:*?`"<>|~]*)", '〈공유 폴더〉')
   $Text = Hide-Address $Text
   $domains = @("$(Read-Directive $kitEnv 'contact')" -replace '^.*@') + @("$(Read-Directive $kitEnv 'site-probe')" -replace ':\d+$' -replace '^.*?([\w-]+\.[\w-]+)$', '$1') + $env:USERDNSDOMAIN
   foreach ($d in $domains | Where-Object { $_ }) { $Text = [regex]::Replace($Text, "(?i)[\w.-]*$([regex]::Escape($d))", '〈주소〉') }
   $Text = [regex]::Replace($Text, '(?<![\d.])(\d{1,3}\.){3}\d{1,3}(?![\d.])', '〈주소〉')
-  $Text = [regex]::Replace($Text, '(?i)[a-z]:([\\/]+)users\1[^\\/:*?"<>|\r\n]+', '~')
   $repo = "$((Read-EnvFile (Join-Path $RecordRoot 'choices.env'))['config-repo'])" -split '[/\s]+' | Where-Object { $_ -match '^[\w.-]{3,}$' -and $_ -notmatch '^(www\.)?github\.com$' }
   foreach ($w in @($env:USERNAME, $env:COMPUTERNAME, $env:USERDOMAIN) + $repo | Where-Object { "$_".Length -ge 3 }) {
     $Text = [regex]::Replace($Text, "(?i)(?<![A-Za-z0-9])$([regex]::Escape($w))(?![A-Za-z0-9])", '〈이름〉')
@@ -210,6 +226,15 @@ function Read-Letter([string]$Path) {
   @{ Title = ($title -replace '^#+\s*').Trim(); Body = $body.Trim() }
 }
 # `Set-Copied <글>` → 붙여 넣을 수 있게 복사해 뒀나
+function Get-KitVersion { $v = try { [IO.File]::ReadAllText((Join-Path $KitRoot 'VERSION')).Trim() } catch { '' }; if ($v) { $v } else { '판 모름' } }
+# `Get-RunFacts` → 리포트 끝에 늘 붙는 사실 한 묶음 — 설치 프로그램과 윈도우의 판 · 자리 · 고른 도구. 못 읽은 것은 모른다고 적는다.
+function Get-RunFacts {
+  $os = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
+  $log = if ($Log) { $Log } else { Get-LatestLog }
+  $site = if ($log) { Select-String -LiteralPath $log -Pattern '네트워크 환경 = (사내|사외)' -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 1 }
+  $pick = (Read-EnvFile (Join-Path $RecordRoot 'choices.env'))['pick']
+  "설치 프로그램 $(Get-KitVersion) · Windows $(if ([int]$os.CurrentBuildNumber -ge 22000) { 11 } else { 10 }) $($os.EditionID) $($os.CurrentBuildNumber).$($os.UBR) · $(if ($site) { $site.Matches[0].Groups[1].Value } else { '사내외 모름' }) · 고른 도구 $(if ($pick) { $pick } else { '모름' })"
+}
 function Set-Copied([string]$Text) { try { Set-Clipboard -Value $Text; $true } catch { $false } }
 # 채운 글을 주소에 실어 연다. 길이가 `$Max` 를 넘으면 본문은 비우고 붙여 넣으라고 한다 — 본문은 늘 복사해 둔다.
 function Get-FilledUrl([string]$Head, [string]$TitleName, $Letter, [int]$Max) {
@@ -227,6 +252,8 @@ function Show-Letter([string]$To, $Letter) {
 # `Send-Letter mail|issue <글 파일>` → 종료 값. 나갈 글 그대로를 찍고, `-Open` 이면 메일 창 · 이슈 페이지를 채워 연다.
 function Send-Letter([string]$Kind, [string]$Path) {
   $letter = Read-Letter $Path
+  $letter.Title = "[설치 $(Get-KitVersion)] $($letter.Title -replace '^\[설치[^\]]*\]\s*')"
+  $letter.Body = "$($letter.Body)`n`n$(Get-RunFacts)"
   $kitEnv = Join-Path $KitRoot 'install.env'
   $to = Read-Directive $kitEnv $(if ($Kind -eq 'mail') { 'contact' } else { 'update-repo' })
   if (-not $to) { throw "설치 파일의 install.env 에 받는 곳이 없습니다 — $kitEnv" }
@@ -275,7 +302,7 @@ if ($Run) {
 Write-Host ''
 Write-Host '  이 PC 에서 쓸 수 있는 AI 를 찾고 있습니다…'
 $ai = Find-Ai
-if (-not $ai) { Write-Host '  이 PC 에는 아직 쓸 수 있는 AI 가 없습니다'; Write-NoAi $(if ($Log) { $Log } else { Get-LatestLog }); exit 1 }
+if (-not $ai) { Write-Host $(if ($script:findLate) { '  이 PC 에서 쓸 수 있는 AI 가 있는지 확인하지 못했습니다' } else { '  이 PC 에는 아직 쓸 수 있는 AI 가 없습니다' }); Write-NoAi $(if ($Log) { $Log } else { Get-LatestLog }); exit 1 }
 if (-not (Confirm-Ask $ai)) { Write-NoAi $(if ($Log) { $Log } else { Get-LatestLog }); exit 0 }
 Start-Ask $ai $Log
 exit $script:askRc

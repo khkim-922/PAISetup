@@ -1805,11 +1805,11 @@ function Set-AskFound($Found) {
   $a = $script:ask; $a.Key = $Found.Key; $a.Label = $Found.Label
   if ($a.Key) {
     Set-Words 'AskHead' $(if ($a.Home) { $a.Head } else { "$($a.Label) 에게 이어서 맡길 수 있습니다" })
-    Set-Words 'AskSay' '맡기시면 기록을 읽고 무엇이 문제인지 알려 드립니다. 고칠 수 있는 것은 여쭤보고 고치고, 나머지는 제작자에게 보낼 글을 써 드립니다.'
+    Set-Words 'AskSay' '맡기시면 까닭을 찾아 여쭤보고 고칩니다. 같은 문제가 다른 분께 또 생기지 않도록 제작자에게 보낼 글도 써 드립니다. 보낼지는 보고 정하시면 됩니다.'
     (Get-El 'BAsk').Content = "$($a.Label) 에게 맡기기"
   } else {
     Set-Words 'AskHead' $(if ($a.Home) { $a.Head } else { '설치 기록을 제작자에게 보내 주세요' })
-    Set-Words 'AskSay' "$(if ($Found.Late) { '이 PC 에서 쓸 수 있는 AI 가 있는지 확인하지 못했습니다' } else { '이 PC 에는 아직 쓸 수 있는 AI 가 없습니다' }). 기록 파일을 $(if ($Contact) { "$Contact 로" } else { '설치 파일을 보내 준 사람에게' }) 보내 주세요. 파일에 키는 들어 있지 않습니다."
+    Set-Words 'AskSay' "$(if ($Found.Late) { '이 PC 에서 쓸 수 있는 AI 가 있는지 확인하지 못했습니다' } else { '이 PC 에는 아직 쓸 수 있는 AI 가 없습니다' }). 기록 파일을 $(if ($Contact) { "$Contact 로" } else { '설치 파일을 보내 준 사람에게' }) 보내 주세요. 문제가 풀렸어도 보내 주시면 다음 판에서 고칩니다. 파일에 키는 들어 있지 않습니다."
   }
   Set-Shown ([bool]$a.Key) 'BAsk'
   Set-Shown (-not $a.Key -and $a.Log) 'BAskLog'; Set-Shown (-not $a.Key -and $Contact) 'BAskAddr'
