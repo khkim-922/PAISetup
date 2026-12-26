@@ -1760,6 +1760,11 @@ function Get-NextRows {
 function Set-HomeInstalled {
   $script:chosenBefore = $true; $script:lastPick = $null; $script:swapReady = [bool]$Site; Update-KeySwap; Update-RepoSwap
 }
+# `Get-BangWhy <그 이름으로 난 ! 줄> <이름>` → 까닭. 줄 끝의 「마지막 출력:」은 기록에서 뒤따르는 줄들의 머리말이라 뗀다 — 화면에는 그 줄들이 없다.
+function Get-BangWhy([string]$Line, [string]$Name) {
+  $say = $Line -replace '[ .·—]*마지막 출력:$'
+  if ($say -match ' — ') { ($say -split ' — ', 2)[1] } else { $say.Substring($Name.Length).Trim() }
+}
 # `Get-FaultRows` → 완료하지 못한 화면의 줄들(`Show-Finish` 가 받는 꼴) — 남은 것 넷까지와 그 까닭, 남은 것의 이름이 없으면 멈춘 까닭 한 줄.
 #   까닭을 하나도 못 받았으면 빈 목록이다 — 지어 내지 않는다.
 function Get-FaultRows {
@@ -1767,7 +1772,7 @@ function Get-FaultRows {
   $rows = @(foreach ($l in ($left | Select-Object -First 4)) { ,@($(if ($l.Tone -eq 'ask') { '?' } else { '!' }), $l.Name, $l.Why, $(if ($l.Tone -eq 'ask') { 'Ask' } else { 'Bad' })) })
   # 까닭을 안 댄 줄은 도는 동안 같은 이름으로 난 `!` 줄에서 채운다
   foreach ($r in $rows) {
-    if (-not $r[2]) { $hit = @($script:bangs | Where-Object { $_ -match "^$([regex]::Escape($r[1]))(?!\w)[^—]* — (.+)$" })[-1]; if ($hit) { $r[2] = ($hit -split ' — ', 2)[1] } }
+    if (-not $r[2]) { $hit = @($script:bangs | Where-Object { $_ -match "^$([regex]::Escape($r[1]))(?!\w)[^—]* — (.+)$" })[-1]; if ($hit) { $r[2] = Get-BangWhy $hit $r[1] } }
   }
   if ($left.Count -gt 4) { $rows += ,@('…', "그 밖에 $($left.Count - 4)가지가 더 있습니다", '아래 기록의 [X] · [?] 줄에 이름이 있습니다.', 'Muted') }
   # 남은 것의 이름 없이 멈췄으면(빗장 · 자리 바뀜 · 준비에서 진 판) 몸통의 마지막 `!` 줄이 까닭이다.
