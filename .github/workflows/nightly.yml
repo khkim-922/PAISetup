@@ -87,14 +87,13 @@ jobs:
         with:
           node-version: lts/*
 
-      # 흐름 그림을 굽고 재는 자 — 꾸러미 · 모듈 자리 변수 · 브라우저 뒷길이 다 진본의 도구 선언(`.claude/tools.conf` `[playwright]`)
-      #   에서 온다. 브라우저는 PC 와 같은 뒷길(구글 스냅샷)로 받고, 재는 자(`scripts/pw-resolve.mjs`)가 그 자리를 훑는다.
-      - name: 흐름 그림을 재는 자 — playwright 와 크로미움
+      # 화면을 띄워 재는 검사가 쓰는 브라우저 — 꾸러미와 브라우저 뒷길이 다 진본의 도구 선언(`.claude/tools.conf` `[playwright]`)에서
+      #   온다. 브라우저는 PC 와 같은 뒷길(구글 스냅샷)로 받는다.
+      - name: 화면을 재는 브라우저 — playwright 와 크로미움
         run: |
           pw() { awk -F' *= *' -v k="$1" '/^\[playwright\]/{f=1; next} /^\[/{f=0} f && $1==k{print $2; exit}' "$SRC_DIR/.claude/tools.conf"; }
           export "$(pw skip-browsers-env)=1"
           npm i -g --no-audit --no-fund "$(pw package)"
-          echo "$(pw wiring-env)=$(npm root -g)/$(pw package)" >> "$GITHUB_ENV"
           bash "$SRC_DIR/$(pw browsers-fallback)"
 
       # 검사가 싣는 파이썬 꾸러미 — PC 에 설치기가 까는 것과 같은 목록이다. 진본의 도구 선언에서 `install = pip-user` 인 절의
