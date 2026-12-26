@@ -6,8 +6,7 @@ function Get-ProxyHealth([string]$Url) {
 }
 
 # 게이트웨이가 이 키를 받아 주나 — `<Base>/v1/models`(모델 목록 조회) 에 키를 실어 한 번 묻고 HTTP 코드를 낸다(못 갔으면 0).
-# 모델을 안 부른다 — 키만 알아본다. 한 번만 묻고 다시 묻지 않는다: 이 줄은 안내일 뿐이라 상류가 끊은 것(5xx) · 한도(429)는 부르는
-#   쪽이 「확인하지 못함」으로 말하고 끝낸다.
+# 모델을 안 부른다 — 키를 알아보는 데까지다. 200 이어도 예산이 막힌 키일 수 있어, 회사 키가 쓸 수 있나는 아래 `Start-KeyAsk` 로 잰다.
 function Test-GatewayKey([string]$Base, [string]$Token) {
   $hdr = @{ 'x-api-key' = $Token; 'Authorization' = "Bearer $Token"; 'anthropic-version' = '2023-06-01' }
   try {
@@ -17,6 +16,49 @@ function Test-GatewayKey([string]$Base, [string]$Token) {
     try { return [int]$_.Exception.Response.StatusCode } catch { return 0 }
   }
 }
+
+# 회사 키로 지금 모델이 답하나 — 소넷을 한 번 실제로 부른다(출력 16토큰 · 다시 안 묻는다). 키가 있어도 그 달 예산이 막혔거나 회수된 PC 가 있고,
+#   예산이 막힌 것은 모델을 불러야 드러난다. 키 하나에 예산도 하나라, 이 답 하나가 그 키를 쓰는 도구 전부의 답이다.
+# `Start-KeyAsk <주소> <키> <모델>` → 묻는 중인 것. 안 기다린다 — 그 사이 다른 것을 잴 수 있다. `Read-KeyAsk <묻는 중인 것>` → 답을 기다려 `@{ State; Code }`.
+#   State — works 답했다 · budget 그 달 예산이 막혔다 · refused 키를 안 받는다(401 · 403) · silent 답이 안 왔다(`$KeyAskSec` 초를 넘김 · 끊긴 답 ·
+#   모델의 답이 아닌 글 · 5xx) · unreachable 그 주소에 못 붙었다(틀린 주소도) · error 다른 거절(Code 가 그 HTTP 코드). 어느 판에도 안 던진다.
+#   5xx 가 silent 인 것은 로컬 프록시가 게이트웨이에 못 닿으면 502, 게이트웨이가 제때 답을 안 내면 500 으로 답해서다.
+# ⚠ **예산과 상관없는 429(분당 한도)는 works 다** — 키도 예산도 살아 있고 잠깐 뒤면 풀리며, 도구가 스스로 기다렸다 다시 보낸다. 둘은 오류 문구로 가른다
+#   (문구의 진본은 짐의 프록시 `SPEND_LIMIT_MARKERS`).
+$KeyAskSec = 12   # 짧은 소넷 부름은 2–5초에 답이 온다(짐의 프록시 `CLASSIFIER_HEAD_WAIT_SEC` 곁말) — 그 갑절을 넘긴 것은 안 답하는 것으로 본다
+function Start-KeyAsk([string]$Base, [string]$Token, [string]$Model) {
+  Add-Type -AssemblyName System.Net.Http
+  $to = $null
+  if (-not [Uri]::TryCreate(($Base.TrimEnd('/') + '/v1/messages'), [UriKind]::Absolute, [ref]$to) -or $to.Scheme -notmatch '^https?$') { return @{ Task = $null; Http = $null } }
+  $http = New-Object Net.Http.HttpClient
+  $http.Timeout = [TimeSpan]::FromSeconds($KeyAskSec)
+  $ask = New-Object Net.Http.HttpRequestMessage ([Net.Http.HttpMethod]::Post), $to
+  foreach ($h in @{ 'x-api-key' = $Token; 'Authorization' = "Bearer $Token"; 'anthropic-version' = '2023-06-01' }.GetEnumerator()) { [void]$ask.Headers.TryAddWithoutValidation($h.Key, $h.Value) }
+  $body = @{ model = $Model; max_tokens = 16; messages = @(@{ role = 'user'; content = 'hi' }) } | ConvertTo-Json -Depth 5 -Compress
+  $ask.Content = New-Object Net.Http.StringContent $body, ([Text.Encoding]::UTF8), 'application/json'
+  @{ Task = $http.SendAsync($ask); Http = $http }
+}
+function Read-KeyAsk($Ask) {
+  if (-not $Ask.Task) { return @{ State = 'unreachable'; Code = 0 } }
+  try {
+    $got = $Ask.Task.GetAwaiter().GetResult()
+    $code = [int]$got.StatusCode
+    $said = [Text.Encoding]::UTF8.GetString($got.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult())
+    $state = if ($code -eq 200 -and $said -match '"type"\s*:\s*"message"') { 'works' }
+             elseif ($code -eq 401 -or $code -eq 403) { 'refused' }
+             elseif ($code -eq 429) { if ("$said $(try { ($said | ConvertFrom-Json).error.message } catch { })" -match '비용 한도|spend limit') { 'budget' } else { 'works' } }
+             elseif ($code -ge 500 -or $code -eq 200) { 'silent' }
+             else { 'error' }
+    return @{ State = $state; Code = $code }
+  } catch {
+    for ($e = $_.Exception; $e; $e = $e.InnerException) {
+      if ($e -is [Net.WebException] -and "$($e.Status)" -in 'ConnectFailure', 'NameResolutionFailure', 'ProxyNameResolutionFailure') { return @{ State = 'unreachable'; Code = 0 } }
+    }
+    return @{ State = 'silent'; Code = 0 }
+  } finally { $Ask.Http.Dispose() }
+}
+# `Get-KeyAskModel <모델 목록>` → 물을 소넷의 이름. 목록(`$ModelPicker`)의 하이픈 이름을 게이트웨이의 점 철자로 낸다 — 프록시를 지나든 바로 붙든 통한다.
+function Get-KeyAskModel($Picker) { @($Picker | Where-Object { $_.model -match 'sonnet' })[0].model -replace '-(\d+)-(\d+)$', '-$1.$2' }
 
 # 로컬 프록시를 끈다 — 그 포트(루프백)를 듣는 파이썬 프로세스와 명령줄에 그 프록시 파일 이름(`$Leaf` — 값 파일의 `#gateway-proxy`
 #   에서 지은 `$ProxyFile`)을 든 남은 파이썬 프로세스를 끄고 0.5초 기다린다. 못 하는 것은 조용히 넘긴다.

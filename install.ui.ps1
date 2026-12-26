@@ -1771,24 +1771,25 @@ function Get-FaultRows {
   $rows
 }
 # ── 이 PC 의 AI 에게 맡긴다 — 완료하지 못한 화면과, 지난 설치가 끝나지 않은 첫 쪽 ──────────────────────
-# 카드 하나(`AskCard`)가 두 자리를 오간다. 무엇이 도나는 고른 칸이 아니라 지금 재서 안다(`ask-ai.ps1 -Find`) — 실패한 설치 뒤에는 고른 것이
-#   안 떴거나 키가 안 받아들여졌을 수 있다. 도는 것이 없으면 맡기는 단추를 안 세우고 기록을 보내는 길을 말한다.
+# 카드 하나(`AskCard`)가 두 자리를 오간다. 누구에게 맡기나는 사람이 고른 도구가 정하고, 그것이 지금 되나는 재서 안다(`ask-ai.ps1 -Find`) —
+#   실패한 설치 뒤에는 고른 것이 안 떴거나 키가 안 받아들여졌을 수 있다. 고른 것이 로그인만 남았으면 로그인부터 하는 단추가 서고, 맡길 것이
+#   없으면 단추를 안 세우고 기록을 보내는 길을 말한다.
 . (Join-Path $Here 'install/ask-ai/ask-hands.ps1')
 $Contact = Read-Directive $EnvPath 'contact'
-$script:ask = @{ Log = ''; Key = ''; Label = ''; Home = $false; Finding = $null; Head = '' }
+$script:ask = @{ Log = ''; Key = ''; Label = ''; SignIn = $false; Home = $false; Finding = $null; Head = '' }
 $askTimer = New-Object Windows.Threading.DispatcherTimer
 $askTimer.Interval = [TimeSpan]::FromMilliseconds(300)
-# `Show-Ask <기록> [첫 쪽의 머리말]` — 도는 AI 를 찾기 시작한다. 머리말을 주면 첫 쪽에 서고, 첫 쪽은 답이 올 때까지 카드를 안 세운다. 내는 것 없음.
+# `Show-Ask <기록> [첫 쪽의 머리말]` — 맡길 AI 를 찾기 시작한다. 머리말을 주면 첫 쪽에 서고, 첫 쪽은 답이 올 때까지 카드를 안 세운다. 내는 것 없음.
 function Show-Ask([string]$Log, [string]$HomeHead) {
   Hide-Ask
-  $script:ask = @{ Log = $Log; Key = ''; Label = ''; Home = [bool]$HomeHead; Head = $HomeHead
+  $script:ask = @{ Log = $Log; Key = ''; Label = ''; SignIn = $false; Home = [bool]$HomeHead; Head = $HomeHead
                    Finding = Start-AskFind $AskAi (@($cApps | Where-Object { $_.Checked } | ForEach-Object { [string]$_.Tag }) -join ',') }
   $card = Get-El 'AskCard'; $slot = Get-El $(if ($HomeHead) { 'HomeAsk' } else { 'DoneAsk' })
   $card.Parent.Child = $null; $slot.Child = $card
   $card.Margin = if ($HomeHead) { '0,0,0,14' } else { '0,8,0,4' }
   if (-not $HomeHead) {
     Set-Words 'AskHead' '이 문제를 이어서 볼 AI 를 찾고 있습니다'
-    Set-Words 'AskSay' '이 PC 에서 바로 쓸 수 있는 AI 가 있는지 확인합니다. 잠시만 기다려 주세요.'
+    Set-Words 'AskSay' '고르신 AI 가 이 PC 에서 되는지 확인합니다. 잠시만 기다려 주세요.'
     Set-Shown $true 'AskCard'
   }
   $askTimer.Start()
@@ -1800,16 +1801,17 @@ function Hide-Ask {
   if ($finding -and $finding.Proc -and -not $finding.Proc.HasExited) { try { Stop-ProbeTree $finding.Proc } catch { try { $finding.Proc.Kill() } catch { } } }
   Set-Shown $false 'AskCard', 'BAsk', 'BAskLog', 'BAskAddr'
 }
-# `Set-AskFound <찾은 것 @{ Key; Label; Late }>` — 카드를 답에 맞춘다. 내는 것 없음.
+# `Set-AskFound <찾은 것(`Read-AskFind` 의 꼴)>` — 카드를 답에 맞춘다. 내는 것 없음.
 function Set-AskFound($Found) {
-  $a = $script:ask; $a.Key = $Found.Key; $a.Label = $Found.Label
+  $a = $script:ask; $a.Key = $Found.Key; $a.Label = $Found.Label; $a.SignIn = [bool]$Found.SignIn
+  $why = Get-KeyWhyWord $Found.Why
   if ($a.Key) {
-    Set-Words 'AskHead' $(if ($a.Home) { $a.Head } else { "$($a.Label) 에게 이어서 맡길 수 있습니다" })
-    Set-Words 'AskSay' '맡기시면 까닭을 찾아 여쭤보고 고칩니다. 같은 문제가 다른 분께 또 생기지 않도록 제작자에게 보낼 글도 써 드립니다. 보낼지는 보고 정하시면 됩니다.'
-    (Get-El 'BAsk').Content = "$($a.Label) 에게 맡기기"
+    Set-Words 'AskHead' $(if ($a.Home) { $a.Head } elseif ($a.SignIn) { "$($a.Label) 에 로그인해 주세요" } else { "$($a.Label) 에게 이어서 맡길 수 있습니다" })
+    Set-Words 'AskSay' "$(if ($why) { "$why. " })$(if ($a.SignIn) { "누르시면 새 창에서 $(if ($Site -eq 'inside') { '회사 계정(EP아이디_PFM)' } else { '쓰시는 계정' })으로 로그인하고 바로 이어집니다. 까닭을 찾아 여쭤보고 고치고, 제작자에게 보낼 글도 써 드립니다." } else { '맡기시면 까닭을 찾아 여쭤보고 고칩니다. 같은 문제가 다른 분께 또 생기지 않도록 제작자에게 보낼 글도 써 드립니다. 보낼지는 보고 정하시면 됩니다.' })"
+    (Get-El 'BAsk').Content = Get-AskWord $a.Label $a.SignIn
   } else {
     Set-Words 'AskHead' $(if ($a.Home) { $a.Head } else { '설치 기록을 제작자에게 보내 주세요' })
-    Set-Words 'AskSay' "$(if ($Found.Late) { '이 PC 에서 쓸 수 있는 AI 가 있는지 확인하지 못했습니다' } else { '이 PC 에는 아직 쓸 수 있는 AI 가 없습니다' }). 기록 파일을 $(if ($Contact) { "$Contact 로" } else { '설치 파일을 보내 준 사람에게' }) 보내 주세요. 문제가 풀렸어도 보내 주시면 다음 판에서 고칩니다. 파일에 키는 들어 있지 않습니다."
+    Set-Words 'AskSay' "$(if ($why) { "$why$(if ($Found.Tip) { ". $(Get-TipWord $Found.Tip)" })" } elseif ($Found.Late) { '이 PC 에서 쓸 수 있는 AI 가 있는지 확인하지 못했습니다' } else { '이 PC 에는 아직 쓸 수 있는 AI 가 없습니다' }). 기록 파일을 $(if ($Contact) { "$Contact 로" } else { '설치 파일을 보내 준 사람에게' }) 보내 주세요. 문제가 풀렸어도 보내 주시면 다음 판에서 고칩니다. 파일에 키는 들어 있지 않습니다."
   }
   Set-Shown ([bool]$a.Key) 'BAsk'
   Set-Shown (-not $a.Key -and $a.Log) 'BAskLog'; Set-Shown (-not $a.Key -and $Contact) 'BAskAddr'
@@ -1822,8 +1824,8 @@ $askTimer.Add_Tick({
 })
 (Get-El 'BAsk').Add_Click({
   $a = $script:ask
-  try { Open-AskAi $AskAi $a.Key $a.Log -Keep:$script:gone } catch { Save-WindowFault "$($a.Label) 를 띄우지 못함 — $($_.Exception.Message)"; Set-AskFound @{ Key = ''; Label = ''; Late = $true }; return }
-  Set-Words 'AskSay' "새 창에서 $($a.Label) 에게 맡겼습니다. 그 창이 폴더를 믿느냐고 영어로 물으면(trust) Enter 를 누르고, 거기서 이야기하시면 됩니다."
+  try { Open-AskAi $AskAi $a.Key $a.Log -SignIn:$a.SignIn -Keep:$script:gone } catch { Save-WindowFault "$($a.Label) 를 띄우지 못함 — $($_.Exception.Message)"; Set-AskFound @{ Key = ''; Label = ''; Late = $true }; return }
+  Set-Words 'AskSay' "$(if ($a.SignIn) { "새 창에서 $($a.Label) 로그인부터 합니다. 브라우저에서 로그인을 마치고 그 창으로 돌아오시면 이어집니다" } else { "새 창에서 $($a.Label) 에게 맡겼습니다" }). 그 창이 폴더를 믿느냐고 영어로 물으면(trust) Enter 를 누르고, 거기서 이야기하시면 됩니다."
 })
 (Get-El 'BAskLog').Add_Click({ try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $script:ask.Log + '"') | Out-Null } catch { Open-Thing $LogDir '기록 폴더' -Folder } })
 (Get-El 'BAskAddr').Add_Click({ (Get-El 'BAskAddr').Content = $(try { [Windows.Clipboard]::SetText($Contact); '복사했습니다' } catch { '복사하지 못했습니다' }) })
