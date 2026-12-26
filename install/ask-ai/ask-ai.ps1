@@ -102,16 +102,22 @@ $CopilotRecord = Join-Path $RecordRoot 'copilot-login.ok'
 #   로그인하는 명령, `Drop` 은 이 콘솔에서 빼고 여는 환경변수다 — Copilot 은 저장한 로그인보다 그 토큰들을 먼저 써서, 다른 일에 둔 GitHub
 #   토큰이 있으면 로그인이 안 먹는다.
 # 줄의 차례가 맡기는 차례다 — 회사 키를 쓰는 도구가 앞이고 Copilot 이 끝이다.
-$Sonnet = @($ModelPicker | Where-Object { $_.model -match 'sonnet' })[0].model
+# `Get-SonnetArgs <연결>` — 하이픈 이름은 로컬 프록시만 게이트웨이의 이름으로 바꿔 준다. 게이트웨이에 바로 붙은 PC 는 키를 재 본 그 이름으로 연다.
+#   사외에 남은 연결은 그 서버가 어떤 이름을 아는지 몰라, 그 사람이 정해 둔 모델 그대로 연다.
+function Get-SonnetArgs($Link) {
+  if ((Get-Site) -ne 'inside') { return }
+  '--model'
+  if ($Link.Base -match '^https?://(127\.0\.0\.1|localhost)[:/]') { @($ModelPicker | Where-Object { $_.model -match 'sonnet' })[0].model } else { Get-KeyAskModel $ModelPicker }
+}
 $Ais = @(
   @{ Key = 'claude';      Label = 'Claude';      Cmd = 'claude';  Link = ${function:Get-ClaudeLink}; SignedIn = { Test-ClaudeLoggedIn };                 Say = @();     AddDir = $true
-     LinkArgs = '--model', $Sonnet; SignIn = 'auth', 'login'; Drop = @() }
+     LinkArgs = ${function:Get-SonnetArgs}; SignIn = 'auth', 'login'; Drop = @() }
   @{ Key = 'codex';       Label = 'Codex';       Cmd = 'codex';   Link = ${function:Get-CodexLink};  SignedIn = { Test-SignedIn 'codex' 'login', 'status' };  Say = @();     AddDir = $false
-     LinkArgs = @(); SignIn = @('login'); Drop = @() }
+     LinkArgs = {}; SignIn = @('login'); Drop = @() }
   @{ Key = 'antigravity'; Label = 'Antigravity'; Cmd = 'agy';     Link = ${function:Get-AgyLink};    SignedIn = { Test-SignedIn 'agy' 'login', '--status' };  Say = @('-i'); AddDir = $true
-     LinkArgs = @(); SignIn = @('login'); Drop = @() }
+     LinkArgs = {}; SignIn = @('login'); Drop = @() }
   @{ Key = 'copilot';     Label = 'Copilot';     Cmd = 'copilot'; Link = {};                         SignedIn = { (Get-CopilotLoginRecord $CopilotRecord).State -eq 'ok' }; Say = @('-i'); AddDir = $true
-     LinkArgs = @(); SignIn = 'login', '--web-flow', '--host', 'https://github.com'; Drop = $CopilotAuthTokenNames }
+     LinkArgs = {}; SignIn = 'login', '--web-flow', '--host', 'https://github.com'; Drop = $CopilotAuthTokenNames }
 )
 # `Get-AiState <AI>` → `key` 회사 연결이 걸렸다(그 키가 답하나는 `Get-KeyAnswer` 가 안다) · `works` 제 계정으로 로그인돼 있다 · `signin` 도는데 로그인
 #   전이다 · 빈 글 안 권한다(안 뜬다 · 제 API 키로 쓴다 · 로그인 명령이 없는 판이다). 답이 늦어 끊은 것도 빈 글이다 — 늦은 것을 「로그인 전」으로 읽지 않는다. 회사 연결이 걸렸으면 로그인을 안 묻는다 —
@@ -192,13 +198,14 @@ function Find-Ai([string]$Not) {
           }
         }
         $why = Get-KeyAnswer $link
-        if ($why -eq 'works') { return $row }
+        if ($why -eq 'works') { $script:keyWhy = ''; return $row }
       } elseif ($chosen -and $states[$ai.Key] -eq 'signin') {
         $way = Get-SignInWay $ai.Key
         if ($way -eq 'own' -and -not $signIn) { $row.NeedSignIn = $true; $signIn = $row }
         elseif ($way -eq 'key') { $why = 'missing' }
       }
-      if ($why -and -not $script:keyWhy) { $script:keyWhy = $why }
+      # 키가 직접 낸 답(예산 · 거절)이 「못 붙었다 · 못 찾았다」보다 앞선다
+      if ($why -and (-not $script:keyWhy -or ($why -in 'budget', 'refused' -and $script:keyWhy -notin 'budget', 'refused'))) { $script:keyWhy = $why }
     }
     if ($signIn) { return $signIn }
   }
@@ -242,14 +249,15 @@ function Invoke-SignIn($Ai) {
   finally { [PAISetupAsk.Break]::Free() }
   # Copilot 은 로그인 명령의 종료 값이 유일한 답이다 — 설치가 읽는 그 기록을 남긴다. 못 남겨도 로그인은 된 것이다.
   if ($Ai.Key -eq 'copilot') { $script:signedIn = $rc -eq 0; if ($script:signedIn) { try { Write-CopilotLoginRecord $CopilotRecord } catch { } } }
-  else { $script:signedIn = (Get-AiState $Ai) -eq 'works' }
+  # 나머지는 다시 물어 가른다 — 로그인은 0 으로 끝났는데 그 물음만 늦어 끊겼으면 로그인된 것으로 본다
+  else { $now = Get-AiState $Ai; $script:signedIn = $now -eq 'works' -or ($rc -eq 0 -and -not $now) }
 }
 # `Open-Ai <AI> <기록>` — 그 AI 와의 대화가 끝날 때까지 안 돌아오고, 열렸나를 `$script:opened` 에 적는다. 설치 기록이 든 폴더에서 연다 — 읽을
 #   것이 다 그 아래에 있다.
 # ⚠ **아무것도 안 돌려준다** — 이 함수나 이것을 부르는 함수(`Start-Ask`)의 답을 `if` · `=` · 파이프로 받으면 그 AI 의 화면 출력이 콘솔이
 #   아니라 그 답으로 들어가, 사람 앞에는 빈 창만 선다.
 function Open-Ai($Ai, [string]$LogPath) {
-  $linked = [bool](& $Ai.Link)
+  $link = & $Ai.Link
   $at = if (Test-Path -LiteralPath $RecordRoot) { $RecordRoot } else { $env:USERPROFILE }
   $more = if ($Ai.AddDir -and -not "$KitRoot\".StartsWith("$at\", 'OrdinalIgnoreCase')) { @('--add-dir', $KitRoot) } else { @() }
   Write-Host ''
@@ -257,9 +265,9 @@ function Open-Ai($Ai, [string]$LogPath) {
   Write-Host '  · 이 폴더를 믿느냐고 영어로 물으면(trust) Enter 를 누르세요'
   Write-Host '  · 고치기 전에 무엇을 할지 먼저 말씀드립니다'
   Write-Host '  · 같은 문제가 다른 분께 또 생기지 않게 제작자에게 보낼 글도 써 드립니다. 보시고 좋다고 하신 뒤에만 나갑니다'
-  if ($linked) { Write-Host '  · 한도를 넘었다거나 키가 맞지 않다는 말만 나오면 /exit 를 쳐서 끝내세요. 다른 길을 찾아 드립니다' }
+  if ($link) { Write-Host '  · 한도를 넘었다거나 키가 맞지 않다는 말만 나오면 /exit 를 쳐서 끝내세요. 다른 길을 찾아 드립니다' }
   Write-Host ''
-  $argv = @(if ($linked) { $Ai.LinkArgs }) + @($Ai.Say) + @(Get-FirstWords $KitRoot $LogPath) + $more
+  $argv = @(if ($link) { & $Ai.LinkArgs $link }) + @($Ai.Say) + @(Get-FirstWords $KitRoot $LogPath) + $more
   $took = [Diagnostics.Stopwatch]::StartNew()
   Remove-Tokens $Ai
   Push-Location -LiteralPath $at
