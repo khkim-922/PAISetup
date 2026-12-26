@@ -1793,8 +1793,14 @@ function Show-Ask([string]$Log, [string]$HomeHead) {
   }
   $askTimer.Start()
 }
-function Hide-Ask { $askTimer.Stop(); Set-Shown $false 'AskCard', 'BAsk', 'BAskLog', 'BAskAddr' }
-# `Set-AskFound <찾은 것 @{ Key; Label }>` — 카드를 답에 맞춘다. 내는 것 없음.
+# 카드를 걷고, 찾는 중이면 그것도 끈다 — 재느라 뜬 CLI 가 남아 있으면 뒤이은 설치가 그 파일을 못 갈아 끼운다. 내는 것 없음.
+function Hide-Ask {
+  $askTimer.Stop()
+  $finding = $script:ask.Finding; $script:ask.Finding = $null
+  if ($finding -and $finding.Proc -and -not $finding.Proc.HasExited) { try { Stop-ProbeTree $finding.Proc } catch { try { $finding.Proc.Kill() } catch { } } }
+  Set-Shown $false 'AskCard', 'BAsk', 'BAskLog', 'BAskAddr'
+}
+# `Set-AskFound <찾은 것 @{ Key; Label; Late }>` — 카드를 답에 맞춘다. 내는 것 없음.
 function Set-AskFound($Found) {
   $a = $script:ask; $a.Key = $Found.Key; $a.Label = $Found.Label
   if ($a.Key) {
@@ -1803,7 +1809,7 @@ function Set-AskFound($Found) {
     (Get-El 'BAsk').Content = "$($a.Label) 에게 맡기기"
   } else {
     Set-Words 'AskHead' $(if ($a.Home) { $a.Head } else { '설치 기록을 제작자에게 보내 주세요' })
-    Set-Words 'AskSay' "이 PC 에는 아직 쓸 수 있는 AI 가 없습니다. 기록 파일을 $(if ($Contact) { "$Contact 로" } else { '설치 파일을 보내 준 사람에게' }) 보내 주세요. 파일에 키는 들어 있지 않습니다."
+    Set-Words 'AskSay' "$(if ($Found.Late) { '이 PC 에서 쓸 수 있는 AI 가 있는지 확인하지 못했습니다' } else { '이 PC 에는 아직 쓸 수 있는 AI 가 없습니다' }). 기록 파일을 $(if ($Contact) { "$Contact 로" } else { '설치 파일을 보내 준 사람에게' }) 보내 주세요. 파일에 키는 들어 있지 않습니다."
   }
   Set-Shown ([bool]$a.Key) 'BAsk'
   Set-Shown (-not $a.Key -and $a.Log) 'BAskLog'; Set-Shown (-not $a.Key -and $Contact) 'BAskAddr'
@@ -1816,7 +1822,7 @@ $askTimer.Add_Tick({
 })
 (Get-El 'BAsk').Add_Click({
   $a = $script:ask
-  try { Open-AskAi $AskAi $a.Key $a.Log -Keep:$script:gone } catch { Save-WindowFault "$($a.Label) 를 띄우지 못함 — $($_.Exception.Message)"; Set-AskFound @{ Key = ''; Label = '' }; return }
+  try { Open-AskAi $AskAi $a.Key $a.Log -Keep:$script:gone } catch { Save-WindowFault "$($a.Label) 를 띄우지 못함 — $($_.Exception.Message)"; Set-AskFound @{ Key = ''; Label = ''; Late = $true }; return }
   Set-Words 'AskSay' "새 창에서 $($a.Label) 에게 맡겼습니다. 그 창이 폴더를 믿느냐고 영어로 물으면(trust) Enter 를 누르고, 거기서 이야기하시면 됩니다."
 })
 (Get-El 'BAskLog').Add_Click({ try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $script:ask.Log + '"') | Out-Null } catch { Open-Thing $LogDir '기록 폴더' -Folder } })
@@ -1824,11 +1830,10 @@ $askTimer.Add_Tick({
 # `Get-LastFault` → 가장 나중 설치(창 · 자동 실행)가 끝까지 가지 못했으면 그 기록의 자리, 아니면 빈 글. 어떻게 끝났나를 안 적은 기록(도는 중 ·
 #   콘솔에서 돌린 판)은 모르는 것이라 빈 글이다.
 function Get-LastFault {
-  $last = Get-ChildItem -LiteralPath $LogDir -Filter '*.log' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(install|autorun)-' } |
-          Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  $last = Get-LastRunLog $LogDir
   if (-not $last) { return '' }
-  $end = try { "$(Get-Content -LiteralPath $last.FullName -Tail 5 -Encoding UTF8 -ErrorAction Stop)" } catch { '' }
-  if ($end -match "$RunEndMark (?!종료 코드 0\b)|=== PAISetup 자동 실행 완료 \(코드 (?!0\))") { return $last.FullName }
+  $end = try { "$(Get-Content -LiteralPath $last -Tail 5 -Encoding UTF8 -ErrorAction Stop)" } catch { '' }
+  if ($end -match "$RunEndMark (?!종료 코드 0\b)|=== PAISetup 자동 실행 완료 \(코드 (?!0\))") { return $last }
   return ''
 }
 

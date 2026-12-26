@@ -156,7 +156,7 @@ function Complete-AskFind {
   if (-not $found) { return $false }
   $script:asking = $false
   if ($found.Key) { $aAsk.Content = "$($found.Label) 에게 맡기기"; $script:askKey = $found.Key; $aAsk.Visibility = 'Visible' }
-  elseif ($Contact) { $lLast.Text = "기록 파일을 $Contact 로 보내 주세요"; $lLast.ToolTip = '이 PC 에는 아직 쓸 수 있는 AI 가 없습니다. 파일에 키는 들어 있지 않습니다' }
+  elseif ($Contact) { $lLast.Text = "기록 파일을 $Contact 로 보내 주세요"; $lLast.ToolTip = '이 PC 에서 쓸 수 있는 AI 를 찾지 못했습니다. 파일에 키는 들어 있지 않습니다' }
   return $true
 }
 

@@ -2,8 +2,8 @@
 #
 #   부르는 꼴
 #     ask-ai.ps1                                  도는 AI 를 찾아 맡길지 묻고, 이 콘솔에서 연다
-#     ask-ai.ps1 -Find [-Prefer claude,codex]     도는 AI 하나를 찾아 한 줄로 낸다 — `ai|열쇠|이름` · 없으면 `none|`
-#     ask-ai.ps1 -Run <열쇠> [-Log <기록>] [-Keep]   그 AI 를 첫 말과 함께 이 콘솔에서 연다. `-Keep` 은 설치 폴더가 곧 지워지는 판이다
+#     ask-ai.ps1 -Find [-Prefer claude,codex]     도는 AI 하나를 찾아 한 줄로 낸다 — `ai|열쇠|이름` · 없으면 `none|` · 오래 걸려 다 못 봤으면 `late|`
+#     ask-ai.ps1 -Run <열쇠> [-Log <기록>]          그 AI 를 첫 말과 함께 이 콘솔에서 연다
 #     ask-ai.ps1 -Mail <글 파일> [-Open]           제작자에게 보낼 메일을 보인다 · `-Open` 이면 메일 쓰는 창까지 연다
 #     ask-ai.ps1 -Issue <글 파일> [-Open]          공개 이슈로 나갈 글을 가려서 보인다 · `-Open` 이면 등록하는 페이지까지 연다
 #   글 파일은 UTF-8 이고 첫 줄이 제목, 나머지가 본문이다.
@@ -12,7 +12,7 @@
 # AI 가 무엇을 하고 무엇을 안 하나는 곁의 `ask-ai.md` 한 장이 든다 — 첫 말은 그 파일과 기록의 자리만 댄다. 어느 문으로 들어와도 같은 글을 읽는다.
 # ⚠ **여기서는 아무것도 안 보낸다** — 메일 창 · 이슈 페이지를 채워 열 뿐이고, 보내기와 등록은 사람이 누른다.
 [CmdletBinding(PositionalBinding = $false)]
-param([switch]$Find, [string]$Run, [string]$Log, [string]$Prefer, [switch]$Keep, [string]$Mail, [string]$Issue, [switch]$Open)
+param([switch]$Find, [string]$Run, [string]$Log, [string]$Prefer, [string]$Mail, [string]$Issue, [switch]$Open)
 
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [Text.Encoding]::UTF8
@@ -25,6 +25,7 @@ $LogDir     = Join-Path $RecordRoot 'logs'
 
 #region 몸통에서 빌리는 손 — 재는 규칙을 여기 또 적지 않는다
 # 울타리 두른 부름 · 게이트웨이에 키 묻기 · Claude 로그인 묻기 · 주소 가리기는 함수만 든 조각이라 통째로 싣는다.
+. (Join-Path $AskDir 'ask-hands.ps1')
 foreach ($lib in 'lib/process.ps1', 'lib/local-proxy.ps1', 'lib/claude.ps1', 'ui/hide-address.ps1') { . (Join-Path $KitRoot "install/$lib") }
 # `Import-Part <파일> <이름…>` → 그 파일의 함수 · 맨 위 값의 글. 맨 위에 할 일이 있는 파일(몸통 · gh)에서는 이름으로 떼어 싣는다.
 function Import-Part([string]$File, [string[]]$Names) {
@@ -85,10 +86,7 @@ function Test-CodexWorks {
 function Test-AgyWorks {
   if (-not (Test-Runs 'agy' '--version')) { return $false }
   if ($env:GEMINI_API_KEY -and $env:GOOGLE_GEMINI_BASE_URL) { return Test-GatewayAnswer $env:GOOGLE_GEMINI_BASE_URL $env:GEMINI_API_KEY }
-  # 로그인 상태를 묻는 명령이 없다 — 제 계정으로 모델 목록을 받아 오나로 잰다
-  $said = [IO.Path]::GetTempFileName()
-  try { (Invoke-LoggedCapped 'agy' @('models') $said $ProbeCap -Quiet) -eq 0 -and (Get-Content -LiteralPath $said -Raw) -match '(?m)^gemini-\S+\t' }
-  finally { Remove-Item -LiteralPath $said, "$said.err" -ErrorAction SilentlyContinue }
+  (Invoke-ProbeCapped 'agy' 'login --status' $ProbeCap) -eq 0
 }
 function Test-CopilotWorks {
   # 상태를 묻는 명령이 없다 — 설치가 로그인을 끝까지 지켜본 기록으로 안다. 토큰 환경변수가 서 있으면 그 로그인이 안 쓰여 모른다.
@@ -104,13 +102,16 @@ $Ais = @(
   @{ Key = 'copilot';     Label = 'Copilot';     Cmd = 'copilot'; Works = ${function:Test-CopilotWorks}; Say = @('-i'); AddDir = $true }
 )
 # `Find-Ai [-Not <열쇠>]` → 도는 AI 하나(위 표의 행) · 없으면 `$null`. 사람이 고른 것(`-Prefer` · 없으면 지난 설치의 기록)부터 재고, 도는 것을
-#   만나면 멈춘다. 재다 던진 것은 안 도는 것이다.
+#   만나면 멈춘다. 재다 던진 것은 안 도는 것이다. 1분을 넘기면 남은 것을 안 재고 `$script:findLate` 를 세운다 — 하나를 재는 데 길면 1분이라
+#   창이 기다리는 끝(`Read-AskFind`) 앞에 답이 선다.
 function Find-Ai([string]$Not) {
   Update-SessionEnv
+  $since = [Diagnostics.Stopwatch]::StartNew(); $script:findLate = $false
   $want = if ($Prefer) { $Prefer } else { (Read-EnvFile (Join-Path $RecordRoot 'choices.env'))['pick'] }
   $want = @("$want" -split '[,\s]+')
   foreach ($ai in @($Ais | Where-Object { $want -contains $_.Key }) + @($Ais | Where-Object { $want -notcontains $_.Key })) {
     if ($ai.Key -eq $Not) { continue }
+    if ($since.Elapsed.TotalSeconds -gt 60) { $script:findLate = $true; return }
     $works = try { & $ai.Works } catch { $false }
     if ($works) { return $ai }
   }
@@ -118,48 +119,37 @@ function Find-Ai([string]$Not) {
 #endregion
 
 #region 맡긴다 — 첫 말을 들려 이 콘솔에서 연다
-# 가장 나중 기록 — 설치 창 · 콘솔의 `install-*` 과 자동 실행의 `autorun-*` 가운데서 고르고, 없으면 창이 남긴 까닭(`window.log`)이다. 다 없으면 빈 글이다.
+# 맡길 기록 — 가장 나중 판의 것이고, 없으면 창이 남긴 까닭(`window.log`)이다. 다 없으면 빈 글이다.
 function Get-LatestLog {
-  $all = @(Get-ChildItem -LiteralPath $LogDir -Filter '*.log' -File -ErrorAction SilentlyContinue)
-  $run = $all | Where-Object { $_.Name -match '^(install|autorun)-' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-  if ($run) { $run.FullName } else { [string]($all | Where-Object Name -eq 'window.log').FullName }
-}
-# `Copy-AskKit` → 이 도구가 도는 데 드는 파일만 옮긴 임시 폴더(설치 폴더와 같은 짜임). 걷어내기가 창이 닫히면 설치 폴더를 지워, 그 뒤에도 AI 가
-#   안내와 손을 찾게 한다. ⚠ 값 파일은 지시 줄(`#…`)만 옮긴다 — 사람이 거기 키를 적어 뒀을 수 있다.
-function Copy-AskKit {
-  $to = Join-Path ([IO.Path]::GetTempPath()) 'paisetup-ask-ai'
-  foreach ($d in 'install\lib', 'install\ui') { New-Item -ItemType Directory -Path (Join-Path $to $d) -Force | Out-Null }
-  Copy-Item -LiteralPath $AskDir -Destination (Join-Path $to 'install') -Recurse -Force
-  foreach ($f in 'install.ps1', 'VERSION', 'TROUBLESHOOTING.md', 'UNINSTALL.md', 'install\ui\hide-address.ps1', 'install\lib\process.ps1', 'install\lib\local-proxy.ps1', 'install\lib\claude.ps1', 'install\lib\gh.ps1') {
-    Copy-Item -LiteralPath (Join-Path $KitRoot $f) -Destination (Join-Path $to $f) -Force
-  }
-  $directives = @(Get-Content -LiteralPath (Join-Path $KitRoot 'install.env') -Encoding UTF8 | Where-Object { $_ -match '^\s*#' })
-  [IO.File]::WriteAllLines((Join-Path $to 'install.env'), [string[]]$directives, (New-Object Text.UTF8Encoding $false))
-  $to
+  $run = Get-LastRunLog $LogDir
+  if ($run) { return $run }
+  [string](Get-Item -LiteralPath (Join-Path $LogDir 'window.log') -ErrorAction SilentlyContinue).FullName
 }
 # 첫 말 — 안내와 기록의 자리만 댄다. 명령줄로 건너가는 글이라 짧게 두고 큰따옴표를 안 쓴다.
 function Get-FirstWords([string]$Root, [string]$LogPath) {
   "PAISetup 설치가 끝까지 되지 않았습니다. 먼저 $Root\install\ask-ai\ask-ai.md 를 읽고, 거기 적힌 대로 저를 도와주세요." +
     $(if ($LogPath) { " 이번 설치 기록은 $LogPath 입니다." })
 }
-# `Open-Ai <AI> <기록>` → 열렸나. 그 AI 와의 대화가 끝날 때까지 안 돌아온다. 설치 기록이 든 폴더에서 연다 — 읽을 것이 다 그 아래에 있다.
+# `Open-Ai <AI> <기록>` — 그 AI 와의 대화가 끝날 때까지 안 돌아오고, 열렸나를 `$script:opened` 에 적는다. 설치 기록이 든 폴더에서 연다 — 읽을
+#   것이 다 그 아래에 있다.
+# ⚠ **아무것도 안 돌려준다** — 이 함수나 이것을 부르는 함수(`Start-Ask`)의 답을 `if` · `=` · 파이프로 받으면 그 AI 의 화면 출력이 콘솔이
+#   아니라 그 답으로 들어가, 사람 앞에는 빈 창만 선다.
 function Open-Ai($Ai, [string]$LogPath) {
-  $root = if ($Keep) { Copy-AskKit } else { $KitRoot }
   $at = if (Test-Path -LiteralPath $RecordRoot) { $RecordRoot } else { $env:USERPROFILE }
-  $more = if ($Ai.AddDir -and -not "$root\".StartsWith("$at\", 'OrdinalIgnoreCase')) { @('--add-dir', $root) } else { @() }
+  $more = if ($Ai.AddDir -and -not "$KitRoot\".StartsWith("$at\", 'OrdinalIgnoreCase')) { @('--add-dir', $KitRoot) } else { @() }
   Write-Host ''
   Write-Host "  $($Ai.Label) 대화를 엽니다. 이 창에서 이야기하시면 됩니다." -ForegroundColor Cyan
   Write-Host '  · 이 폴더를 믿느냐고 영어로 물으면(trust) Enter 를 누르세요'
   Write-Host '  · 고치기 전에 무엇을 할지 먼저 말씀드립니다. 메일과 이슈는 내용을 보시고 좋다고 하신 뒤에만 준비합니다'
   Write-Host ''
-  $argv = @($Ai.Say) + @(Get-FirstWords $root $LogPath) + $more
+  $argv = @($Ai.Say) + @(Get-FirstWords $KitRoot $LogPath) + $more
   $took = [Diagnostics.Stopwatch]::StartNew()
   Push-Location -LiteralPath $at
   try { & $Ai.Cmd @argv; $rc = $LASTEXITCODE }
   catch { Write-Host "  ! $($Ai.Label) — $($_.Exception.Message)" -ForegroundColor Red; $rc = -1 }
   finally { Pop-Location }
   # 한참 이야기하다 끊은 것은 열린 것이다 — 뜨자마자 진 것만 가른다
-  $rc -eq 0 -or $took.Elapsed.TotalSeconds -gt 30
+  $script:opened = $rc -eq 0 -or $took.Elapsed.TotalSeconds -gt 30
 }
 # AI 없이 하는 길 — 기록을 제작자에게 보낸다
 function Write-NoAi([string]$LogPath) {
@@ -168,15 +158,18 @@ function Write-NoAi([string]$LogPath) {
   Write-Host "  $(if ($to) { "아래 기록 파일을 $to 로" } else { '아래 기록 파일을 설치 파일을 보내 준 사람에게' }) 보내 주세요. 키는 들어 있지 않습니다." -ForegroundColor Yellow
   if ($LogPath) { Write-Host "  $LogPath" }
 }
-# `Start-Ask <AI> <기록>` → 종료 값. 못 연 AI 는 한 번 건너뛰고 다음으로 도는 것을 권하며, 그것도 없으면 사람이 할 일을 말한다.
+# `Start-Ask <AI> <기록>` — 연다. 못 연 AI 는 한 번 건너뛰고 다음으로 도는 것을 권하며, 그것도 없으면 사람이 할 일을 말한다. 종료 값은
+#   `$script:askRc` 에 적는다(`Open-Ai` 의 ⚠).
 function Start-Ask($Ai, [string]$LogPath) {
   if (-not $LogPath) { $LogPath = Get-LatestLog }
-  if (Open-Ai $Ai $LogPath) { return 0 }
+  $script:askRc = 0
+  Open-Ai $Ai $LogPath
+  if ($script:opened) { return }
   Write-Host "  ! $($Ai.Label) — 열지 못했습니다. 이 PC 의 다른 AI 를 찾아봅니다" -ForegroundColor Yellow
   $other = Find-Ai -Not $Ai.Key
-  if ($other -and (Confirm-Ask $other) -and (Open-Ai $other $LogPath)) { return 0 }
+  if ($other -and (Confirm-Ask $other)) { Open-Ai $other $LogPath; if ($script:opened) { return } }
   Write-NoAi $LogPath
-  return 1
+  $script:askRc = 1
 }
 function Confirm-Ask($Ai) { (Read-Host "  $($Ai.Label) 에게 맡길까요? (Enter = 네 · n = 아니요)") -notmatch '^\s*(n|ㅜ|아니)' }
 #endregion
@@ -198,7 +191,7 @@ function Hide-Private([string]$Text) {
   $kitEnv = Join-Path $KitRoot 'install.env'
   $Text = Hide-Secret $Text
   $Text = [regex]::Replace($Text, '[\w.+-]+@[\w-]+(\.[\w-]+)+', '〈메일〉')
-  $Text = [regex]::Replace($Text, '\\\\(?![.?]\\)[\w.$-]+(\\[\w.$-]+)+', '〈공유 폴더〉')
+  $Text = [regex]::Replace($Text, '\\\\(?![.?]\\)[^\\/:*?"<>|\r\n]+(\\[^\\/:*?"<>|\r\n]+)+', '〈공유 폴더〉')
   $Text = Hide-Address $Text
   $domains = @("$(Read-Directive $kitEnv 'contact')" -replace '^.*@') + @("$(Read-Directive $kitEnv 'site-probe')" -replace ':\d+$' -replace '^.*?([\w-]+\.[\w-]+)$', '$1') + $env:USERDNSDOMAIN
   foreach ($d in $domains | Where-Object { $_ }) { $Text = [regex]::Replace($Text, "(?i)[\w.-]*$([regex]::Escape($d))", '〈주소〉') }
@@ -261,7 +254,7 @@ function Test-MailApp {
 
 if ($Find) {
   $ai = Find-Ai
-  Write-Output $(if ($ai) { "ai|$($ai.Key)|$($ai.Label)" } else { 'none|' })
+  Write-Output $(if ($ai) { "ai|$($ai.Key)|$($ai.Label)" } elseif ($script:findLate) { 'late|' } else { 'none|' })
   exit 0
 }
 if ($Mail -or $Issue) {
@@ -273,10 +266,10 @@ if ($Run) {
   Update-SessionEnv
   $ai = $Ais | Where-Object { $_.Key -eq $Run }
   if (-not $ai) { Write-Host "! 모르는 AI — $Run ($(@($Ais.Key) -join ' · '))" -ForegroundColor Red; exit 1 }
-  $rc = Start-Ask $ai $Log
+  Start-Ask $ai $Log
   Write-Host ''
   try { Read-Host '  Enter 를 누르면 이 창이 닫힙니다' | Out-Null } catch { }
-  exit $rc
+  exit $script:askRc
 }
 # 콘솔에서 아무 인자 없이 부른 판
 Write-Host ''
@@ -284,4 +277,5 @@ Write-Host '  이 PC 에서 쓸 수 있는 AI 를 찾고 있습니다…'
 $ai = Find-Ai
 if (-not $ai) { Write-Host '  이 PC 에는 아직 쓸 수 있는 AI 가 없습니다'; Write-NoAi $(if ($Log) { $Log } else { Get-LatestLog }); exit 1 }
 if (-not (Confirm-Ask $ai)) { Write-NoAi $(if ($Log) { $Log } else { Get-LatestLog }); exit 0 }
-exit (Start-Ask $ai $Log)
+Start-Ask $ai $Log
+exit $script:askRc
