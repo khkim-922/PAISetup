@@ -108,7 +108,7 @@ if ($GhLoginOpens -contains $ghEarlyGo) {
   $script:GhLoginChild = Start-GhLoginChild $InstallerPath
   if ($script:GhLoginChild.Proc) {
     if ($ghEarlyGo -eq 'rescope') { Write-Host "  $GhRescopeWhy" -ForegroundColor Yellow }
-    Write-Host "  GitHub 로그인 — 창을 열었습니다 · 코드는 팝업에 표시 (최대 ${GhLoginWait}초) · 설치는 계속 진행됩니다" -ForegroundColor Yellow
+    Write-Host "  로그인 창을 열었습니다 — 작은 창에 뜬 코드를 브라우저의 GitHub 에 넣으세요 (최대 ${GhLoginWait}초) · 설치는 계속 진행됩니다" -ForegroundColor Yellow
   }
 }
 

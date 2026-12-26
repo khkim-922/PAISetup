@@ -412,6 +412,8 @@ $OldLnkNames = @('Claude Code 설치')
 #       `product-vscode|키`(이 자리에서 VS Code 확장으로 깔리는 제품 · 확장 표 `$Extensions`) — 창이 고른 제품을 따라 VS Code 칸을 잠근다
 #     · `autorun|on·off` — 깃발 없는 판의 자동 실행(`Get-AutoRunDefault` · 그대로 둠은 작업이 있나로)
 #     · `app|키|yes·outside·no` — 데스크탑 앱 행이 이 자리에서 깔리나 · 사외에서만 깔리나 · 안 깔리나(`Test-DesktopAppHere`)
+#     · `fresh-home|yes` — 홈 폴더가 이번 로그온에 새로 섰다(`Test-FreshProfile` · 비영속 VDI). 아니거나 못 쟀으면 줄이 없다 — 창이 첫
+#       쪽에도 저장소 칸을 세운다
 #   종료 0. 여기까지는 선언과 함수 정의뿐이라 부수효과가 없다 — 빗장 앞이라 다른 설치가 돌아도 답한다.
 #   이것들을 내주는 것은 화면이 몸통의 자리 · 규칙 · 기본값 · 기록 자리 · 기록 꼴을 제 글자로 다시 짓지 않게 하려는 것이다 — 다시
 #   지으면 같은 PC 가 창 회차와 로그온 회차에서 다른 자리 · 다른 칸으로 돈다(`$configRepoRoot` · 「회차를 넘기는 기록의 자리」 곁말).
@@ -458,6 +460,11 @@ if ($Describe) {
             elseif (Test-DesktopAppHere $da $descApp.When $true) { 'outside' } else { 'no' }
     'app|{0}|{1}' -f $da.Key, $here
   }
+  if ((Test-FreshProfile) -eq $true) { 'fresh-home|yes' }
+  foreach ($st in $Stages) { 'stage|{0}|{1}|{2}' -f $st.Key, $st.Label, $st.Say }
+  foreach ($st in $Steps)  { 'step|{0}|{1}' -f $st.Title, $st.Stage }
+  'run|all|{0}' -f (@(Get-RunStages) -join ',')
+  foreach ($bn in $OnlyBundles.Keys) { 'run|{0}|{1}' -f $bn, (@(Get-RunStages $bn) -join ',') }
   }
   . Write-Describe
   exit 0
@@ -1984,9 +1991,16 @@ if ($null -ne $wantAutoRun) {
 
     # 진행 창 — 로그온 회차가 설치를 할 때 몸통이 띄우는 작은 창(몸통의 「진행 창」 칸). 못 쓰면 그 회차는 창 없이 돈다 — 기록은
     #   그대로 남는다.
-    $progressText = Read-AutoRunTemplate 'progress.ps1'
     try {
-      [IO.File]::WriteAllText((Join-Path $setupRoot $AutoRunProgress), $progressText.Replace('@@STEPS@@', "$(@($Steps | Where-Object { -not $_.Only }).Count)"), [System.Text.Encoding]::UTF8)
+      $progressText = Read-AutoRunTemplate 'progress.ps1'
+      $stageText = @(foreach ($sk in Get-RunStages) {
+        $sr = @($Stages | Where-Object { $_.Key -eq $sk })[0]
+        '{0}|{1}' -f $sr.Say, (@($Steps | Where-Object { -not $_.Only -and $_.Stage -eq $sk } | ForEach-Object { $_.Title }) -join ',')
+      }) -join ';'
+      $progressXaml = (Read-AutoRunTemplate 'progress.xaml').Replace('<!--THEME-->', [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'install/ui/theme.xaml'), [Text.Encoding]::UTF8))
+      [IO.File]::WriteAllText((Join-Path $setupRoot $AutoRunProgress),
+        $progressText.Replace('@@STEPS@@', "$(@($Steps | Where-Object { -not $_.Only }).Count)").Replace('@@STAGES@@', $stageText.Replace("'", "''")).
+          Replace('@@ICON@@', (Join-Path $PSScriptRoot 'setup-icon.ico').Replace("'", "''")).Replace('@@WINDOW@@', $progressXaml), [System.Text.Encoding]::UTF8)
     } catch {
       Write-Host "  ! 자동 실행 진행 창 파일을 저장하지 못함 — $(Say-Why $_) (로그온 자동 실행은 창 없이 진행)" -ForegroundColor Yellow
     }
@@ -2981,11 +2995,13 @@ if ($script:ProbeTimedOut.Count) {
 #   실행은 같은 키를 다시 심을 뿐이라 안 묻는다. 모델을 안 부르고(`Test-GatewayKey` — 모델 목록 조회) 키만 알아본다.
 # `$checks` 에 안 넣는다 — 안 맞는 키 · 막힌 망 · 한도는 이 설치가 못 세운 것이 아니고 고치는 것은 사람의 키 한 번이라, 빨강으로 세면
 #   멀쩡히 깔린 PC 가 실패로 끝난다. 못 쟀으면 못 쟀다고 말한다(조용히 넘기면 「맞다」와 같아 보인다).
+$keyRefused = $false   # 물리쳤으면 마친 화면의 「다음에 할 일」 첫 줄이 된다(`Get-NextSteps`)
 if ($useGateway -and $PlantedNew['ANTHROPIC_AUTH_TOKEN'] -and $userEnv['ANTHROPIC_BASE_URL']) {
   $keyCode = Test-GatewayKey $userEnv['ANTHROPIC_BASE_URL'] $Planted['ANTHROPIC_AUTH_TOKEN']
   if ($keyCode -eq 200) {
     Write-Host '  [O] 회사 키 — 게이트웨이가 받아 줌' -ForegroundColor Green
   } elseif ($keyCode -eq 401 -or $keyCode -eq 403) {
+    $keyRefused = $true
     Write-Host "  ! 회사 키 — 게이트웨이가 이 키를 받아 주지 않음 (응답 $keyCode) · 설치 창의 「바꾸기」에서 키를 다시 넣어 주세요" -ForegroundColor Yellow
   } else {
     Write-Host "  ! 회사 키 — 확인하지 못함 ($(if ($keyCode) { "응답 $keyCode" } else { '게이트웨이에 닿지 못함' }))" -ForegroundColor Yellow
@@ -3065,7 +3081,7 @@ if ($sessionOld.Count) {
 }
 if (-not $Only) {  # 칸 문 「제작자 칸 안내」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 if (-not $personalAny -and -not $personalByRepo) {
-  Write-Host '  제작자의 규범·룰·스킬도 쓰려면:  설치 창의 제작자 칸에서 도구를 선택하세요 (.\install.ps1 -PersonalFor claude,codex,agy,copilot)'
+  Write-Host '  제작자의 규범·룰·스킬도 쓰려면:  설치 창의 「자세히 설정」에서 받을 모델을 고르세요 (.\install.ps1 -PersonalFor claude,codex,agy,copilot)'
   Write-Host ''
 }
 }  # 칸 문 「제작자 칸 안내」
@@ -3076,7 +3092,7 @@ if (-not $personalAny -and -not $personalByRepo) {
 # 칸 경계 밖이라 손이 제 안에서 받는다(`Remove-UninstallLast` 는 지는 자리마다 빨간 줄 · `$Fails` 로 낸다). 진 것은 아래 종료 코드가 센다.
 if ($Uninstalling) {
   try { Remove-UninstallLast } catch { Write-Host "  ! 마지막 정리 — 중단됨: $(Say-Why $_)" -ForegroundColor Red; $Fails.Add('마지막 정리 (중단됨)') }
-  if ($Fails.Count -gt 0) { Write-Host ''; Write-Host "걷어내기를 다 마치지 못함 — 남은 문제 $($Fails.Count)개 (위 ! 줄)" -ForegroundColor Red }
+  if ($Fails.Count -gt 0) { Write-Host ''; Write-Host "걷어내기를 다 마치지 못함 — 남은 문제 $($Fails.Count)개 (까닭은 위 ! 줄):" -ForegroundColor Red; $Fails | ForEach-Object { Write-Host "  - $_" } }
 }
 
 # ── 연다 — **깐 것을, 이 창의 자식으로**───────────────────────────────────────
@@ -3093,14 +3109,16 @@ if ($Uninstalling) {
 # ⚠ **화면 껍데기의 완료 문구는 마지막 `=== 끝 ===` 줄에서 난다** — 저쪽에 같은 문장을 또 적으면 갈래가 늘 때마다 한쪽만 낡는다.
 # 이 줄만 사람에게 건네는 말이라 「…하세요」로 적는다 — 위는 다 기록이다.
 $tail = if ($Uninstalling) {
-  '걷어내기를 마쳤습니다 — 걷은 것 · 남긴 것과 그 까닭은 위 줄에 있습니다 · 열려 있는 VS Code · 터미널은 닫고 새로 여세요'
+  '걷어내기를 마쳤습니다 — 걷은 것 · 남긴 것과 그 까닭은 기록에 있습니다 · 열려 있는 VS Code · 터미널은 닫고 새로 여세요'
 } elseif ($Only -and -not $OnlyBundles[$Only].Launch) {
-  '설정 저장소 바꾸기를 마쳤습니다 — 받은 결과는 위 줄에 있습니다'
+  '설정 저장소 바꾸기를 마쳤습니다 — 받은 결과는 기록에 있습니다'
 } elseif ($offsite) {
   '구독 계정 로그인으로 사용합니다 — Claude 데스크탑이나 VS Code 를 새로 여세요'
 } else {
   '열려 있는 VS Code 를 모두 닫고 새로 여세요 — 이미 열린 창에는 방금 설정한 키가 적용되지 않습니다'
 }
+# 「다음에 할 일」 — 앱을 여는 판만 짓는다(아래 띄우기 칸의 끝). 사람이 안 보는 판과 앱을 안 여는 묶음은 빈 채라 안 찍는다.
+$nextSteps = @()
 
 # ── 이번 실행이 깐 Codex 데스크탑 — 로그인이 서 있을 때만 닫고 · 심고 · 다시 띄운다 ──────────────────────
 # 데스크탑의 로그인은 앱 서버 안에서 돌아, 마치기 전에 닫으면 날아가 다시 띄운 창이 또 묻는다. 그래서 설치 중에는 안 닫고, 아래
@@ -3177,7 +3195,7 @@ if ($NoLaunch) {
   }
   . Find-AppsToOpen
 
-  $skip = @()
+  $skip = @(); $opened = @(); $newlyLaunched = @()
   if (-not $apps) {
     Write-Host '  ! 실행할 프로그램을 찾지 못함 — 시작 메뉴에서 직접 여세요' -ForegroundColor Yellow
   } else {
@@ -3357,13 +3375,16 @@ if ($NoLaunch) {
     #   어긋난다.
     $shown = @($go | Where-Object { $opened -contains $_.Name } | ForEach-Object { $_.Name })
     if ($shown.Count -eq 1 -and $shown[0] -eq 'VS Code') {
-      $tail = 'VS Code 를 열었습니다 — Ctrl+Shift+P → Claude 로 확장을 엽니다'
+      $tail = "VS Code 를 열었습니다$(if ($PickKeys -contains 'claude') { ' — 오른쪽 위의 Claude 아이콘을 누르세요' })"
     } elseif ($shown) {
       $tail = '연 창에서 각각 로그인합니다 — ' + ($shown -join ' · ')
     } elseif ($skip) {
       $tail = ($skip -join ' · ') + ' — 트레이(시계 옆)에서 완전히 끄고 새로 여세요. 창만 닫으면 안 꺼집니다'
     }
   }
+  # 다시 안 연 것은 낡은 채 떠 있는 앱이다 — 이번 설치가 띄운 앱(`$newlyLaunched`)과, 다시 열려다 안 뜬 것은 거기 안 든다.
+  $nextSteps = @(Get-NextSteps -Offsite $offsite -Picks $PickKeys -Opened (@($opened) + @($newlyLaunched) | Where-Object { $_ }) `
+                   -Stale @($skip | Where-Object { $newlyLaunched -notcontains $_ }) -VsCode ([bool]($hasCode -and -not $NoVsCode)) -Changing:([bool]$Only) -KeyRefused:([bool]$keyRefused))
 }
 
 } catch {
@@ -3395,6 +3416,12 @@ if ($NightRun) {
 
 # 소속을 못 가려 부서 스킬 없이 끝난 판의 다음 걸음 — 끝 줄 바로 위에 둔다(사람이 마지막에 읽는 자리). 무엇을 던져도 설치를 못 끝낸다
 try { Show-UnitUnknownHint } catch { Write-Host "  ! 부서 스킬 안내 — $(Say-Why $_)" -ForegroundColor Yellow }
+
+if ($nextSteps.Count) {
+  Write-Host ''
+  Write-Host $NextStepsHead -ForegroundColor Cyan
+  $nextSteps | ForEach-Object { Write-Host $_ }
+}
 
 Write-Host ''
 Write-Host "=== 끝 === $tail" -ForegroundColor Yellow

@@ -374,10 +374,14 @@ function Get-CopilotLoginLines($Result, $TokenOverrides) {
 function Show-GhLoginWindow([string]$OutFile, [System.Diagnostics.Process]$Proc, [int]$Wait, [switch]$Raised, [switch]$Rescope) {
   Add-Type -AssemblyName System.Windows.Forms
   Add-Type -AssemblyName System.Drawing
+  # 옷은 설치 창과 같은 색 · 글자다. 이 몸통의 자식은 화면 배율을 몰라 윈도가 통째로 늘려 그리므로 자리는 100 % 의 픽셀로 적는다.
+  $tint = { param([string]$c) [Drawing.ColorTranslator]::FromHtml($c) }
   $f = New-Object Windows.Forms.Form
   $f.Text = 'GitHub 로그인'; $f.TopMost = $true; $f.StartPosition = 'CenterScreen'
   $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
-  $f.ClientSize = New-Object Drawing.Size(420, 190)
+  $f.AutoScaleMode = 'None'; $f.BackColor = [Drawing.Color]::White; $f.ForeColor = & $tint '#14282B'
+  $f.Font = New-Object Drawing.Font('Malgun Gothic', 12, [Drawing.GraphicsUnit]::Pixel)
+  $f.ClientSize = New-Object Drawing.Size(440, 218)
   if ($Raised) {
     # 창 아래 끝을 화면 가운데보다 `$GhLoginRaise` 만큼 위에 둔다 — 작은 화면에서는 작업 영역 위 끝에 붙는다
     $work = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
@@ -385,24 +389,41 @@ function Show-GhLoginWindow([string]$OutFile, [System.Diagnostics.Process]$Proc,
     $f.StartPosition = 'Manual'
     $f.Location = New-Object Drawing.Point(($work.Left + [int](($work.Width - $f.Width) / 2)), [Math]::Max($work.Top + 8, $top))
   }
+  $pic = New-Object Windows.Forms.PictureBox
+  $pic.Location = New-Object Drawing.Point(20, 16); $pic.Size = New-Object Drawing.Size(34, 34); $pic.SizeMode = 'Zoom'
+  try {
+    $ico = Join-Path $Here 'setup-icon.ico'
+    $f.Icon = New-Object Drawing.Icon($ico)
+    $pic.Image = (New-Object Drawing.Icon($ico, 64, 64)).ToBitmap()
+  } catch { }
   $l1 = New-Object Windows.Forms.Label
   $l1.Text = '브라우저의 GitHub 창에 이 코드를 넣고 승인해 주세요.'
-  $l1.Location = New-Object Drawing.Point(16, 14); $l1.Size = New-Object Drawing.Size(390, 20)
+  $l1.Font = New-Object Drawing.Font('Malgun Gothic', 13, [Drawing.FontStyle]::Bold, [Drawing.GraphicsUnit]::Pixel)
+  $l1.TextAlign = 'MiddleLeft'
+  $l1.Location = New-Object Drawing.Point(62, 16); $l1.Size = New-Object Drawing.Size(366, 34)
+  $slot = New-Object Windows.Forms.Panel
+  $slot.BackColor = & $tint '#DDEBEA'; $slot.Location = New-Object Drawing.Point(20, 62); $slot.Size = New-Object Drawing.Size(400, 58)
   $tCode = New-Object Windows.Forms.TextBox
-  $tCode.ReadOnly = $true; $tCode.TextAlign = 'Center'
-  $tCode.Font = New-Object Drawing.Font('Consolas', 22, [Drawing.FontStyle]::Bold)
+  $tCode.ReadOnly = $true; $tCode.TextAlign = 'Center'; $tCode.BorderStyle = 'None'; $tCode.BackColor = $slot.BackColor; $tCode.ForeColor = $f.ForeColor
+  $tCode.Font = New-Object Drawing.Font('Malgun Gothic', 16, [Drawing.GraphicsUnit]::Pixel)
   $tCode.Text = '코드를 기다리는 중 …'
-  $tCode.Location = New-Object Drawing.Point(16, 40); $tCode.Size = New-Object Drawing.Size(390, 44)
+  $tCode.Location = New-Object Drawing.Point(8, 18); $tCode.Size = New-Object Drawing.Size(384, 40)
+  $slot.Controls.Add($tCode)
+  $codeFont = New-Object Drawing.Font('Consolas', 30, [Drawing.FontStyle]::Bold, [Drawing.GraphicsUnit]::Pixel)
   $lLeft = New-Object Windows.Forms.Label
-  $lLeft.Text = "남은 시간 ${Wait}초"
-  $lLeft.Location = New-Object Drawing.Point(16, 96); $lLeft.Size = New-Object Drawing.Size(390, 20)
-  $bOpen = New-Object Windows.Forms.Button; $bOpen.Text = '브라우저 열기'
-  $bOpen.Location = New-Object Drawing.Point(16, 140); $bOpen.Size = New-Object Drawing.Size(120, 32)
-  $bCopy = New-Object Windows.Forms.Button; $bCopy.Text = '코드 복사'
-  $bCopy.Location = New-Object Drawing.Point(146, 140); $bCopy.Size = New-Object Drawing.Size(120, 32)
-  $bSkip = New-Object Windows.Forms.Button; $bSkip.Text = '건너뛰기'
-  $bSkip.Location = New-Object Drawing.Point(286, 140); $bSkip.Size = New-Object Drawing.Size(120, 32)
-  $f.Controls.AddRange(@($l1, $tCode, $lLeft, $bOpen, $bCopy, $bSkip))
+  $lLeft.Text = "남은 시간 ${Wait}초"; $lLeft.ForeColor = & $tint '#4D6064'
+  $lLeft.Location = New-Object Drawing.Point(20, 128); $lLeft.Size = New-Object Drawing.Size(400, 20)
+  $x = 20
+  $bOpen, $bCopy, $bSkip = foreach ($face in @('브라우저 열기', 124), @('코드 복사', 100), @('건너뛰기', 100)) {
+    $b = New-Object Windows.Forms.Button
+    $b.Text = $face[0]; $b.FlatStyle = 'Flat'; $b.BackColor = [Drawing.Color]::White; $b.FlatAppearance.BorderColor = & $tint '#7A9093'
+    $b.Location = New-Object Drawing.Point($x, 166); $b.Size = New-Object Drawing.Size($face[1], 34); $x += $face[1] + 8
+    $b
+  }
+  # 진한 단추는 할 일 하나다
+  $bOpen.BackColor = & $tint '#17545A'; $bOpen.ForeColor = [Drawing.Color]::White; $bOpen.FlatAppearance.BorderColor = $bOpen.BackColor
+  $bOpen.Font = New-Object Drawing.Font($f.Font, [Drawing.FontStyle]::Bold)
+  $f.Controls.AddRange(@($pic, $l1, $slot, $lLeft, $bOpen, $bCopy, $bSkip))
   $firstProbe = if ($Rescope) { [double]::MaxValue } else { 5 }
   $state = @{ Code = ''; Ok = $false; Clock = [Diagnostics.Stopwatch]::StartNew(); NextProbe = $firstProbe; Probe = $null; ProbeClock = $null }
   $probeCap = $GhStatusCap
@@ -414,14 +435,14 @@ function Show-GhLoginWindow([string]$OutFile, [System.Diagnostics.Process]$Proc,
   $timer = New-Object Windows.Forms.Timer; $timer.Interval = 1000
   $timer.Add_Tick({
     $left = $Wait - [int][Math]::Floor($state.Clock.Elapsed.TotalSeconds)
-    $lLeft.Text = "남은 시간 $([Math]::Max(0, $left))초 — 로그인이 서면 이 창은 스스로 닫힙니다"
+    $lLeft.Text = "남은 시간 $([Math]::Max(0, $left))초 — 로그인되면 이 창은 저절로 닫힙니다"
     if (-not $state.Code) {
       $said = ''
       foreach ($p in @($OutFile, "$OutFile.err")) {
         if (Test-Path -LiteralPath $p) { $said += (Get-Content -LiteralPath $p -Raw -ErrorAction SilentlyContinue) }
       }
       if ($said -match '([A-Z0-9]{4}-[A-Z0-9]{4})') {
-        $state.Code = $Matches[1]; $tCode.Text = $state.Code; $tCode.SelectAll()
+        $state.Code = $Matches[1]; $tCode.Font = $codeFont; $tCode.Top = 10; $tCode.Text = $state.Code; $tCode.SelectAll()
         # 코드가 오면 브라우저를 사람 대신 열고 코드를 클립보드에도 둔다 — gh 자신은 콘솔 없는 자식이라 못 여는 판이 있다. 버튼
         #   둘은 브라우저가 안 뜬 판의 손잡이로 남긴다.
         try { Set-Clipboard -Value $state.Code } catch { }

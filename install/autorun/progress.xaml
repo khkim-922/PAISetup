@@ -1,0 +1,27 @@
+<!-- 자동 업데이트 진행 창의 꼴 — 설치 몸통이 `progress.ps1` 의 WINDOW 표지에 끼운다. THEME 표지에는 설치 창과 같은 옷(`install/ui/theme.xaml`)이 든다. -->
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PAISetup 자동 업데이트" Width="372" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
+        ShowActivated="False" Topmost="True" WindowStartupLocation="Manual" Background="White" Foreground="#14282B" FontSize="12.5"
+        FontFamily="Segoe UI, Malgun Gothic" TextOptions.TextFormattingMode="Ideal" UseLayoutRounding="True" BorderBrush="#A9B8B6" BorderThickness="1">
+  <Window.Resources>
+<!--THEME-->
+  </Window.Resources>
+  <DockPanel>
+    <Border DockPanel.Dock="Left" Width="62" Background="{StaticResource Deep}">
+      <StackPanel VerticalAlignment="Center">
+        <Image x:Name="Flower" Width="38" Height="38" Margin="0,0,0,9"/>
+        <StackPanel x:Name="Dots" Orientation="Horizontal" HorizontalAlignment="Center"/>
+      </StackPanel>
+    </Border>
+    <StackPanel Margin="14,12,14,10">
+      <TextBlock x:Name="Title" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+      <TextBlock x:Name="Cell" Margin="0,3,0,7" TextTrimming="CharacterEllipsis"/>
+      <ProgressBar x:Name="Bar" Height="6"/>
+      <TextBlock x:Name="Last" Style="{StaticResource Note}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,6,0,4"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="ALog" Style="{StaticResource Link}" Content="기록 보기" Margin="0,0,14,0"/>
+        <Button x:Name="AHide" Style="{StaticResource Link}" Content="숨기기"/>
+      </StackPanel>
+    </StackPanel>
+  </DockPanel>
+</Window>

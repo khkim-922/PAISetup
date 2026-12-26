@@ -497,20 +497,31 @@ $WordPdfQuiet = @{ Office = 'HKCU:\Software\Microsoft\Office'; Name = 'DisableCo
 
 # ── 큰 걸음 — **머리줄과 걸린 초 줄이 이 표에서 난다** ─────────────────────────────────────
 #    번호는 표의 차례, 분모는 표의 길이다. 흐름은 열쇠로 들고 난다(`Enter-Step` · `Exit-Step`).
+#    `Stage` — 그 걸음이 사람에게는 무슨 일로 보이나(아래 `$Stages`). 걸음을 더하면 이 칸도 준다.
 $Steps = @(
-  @{ Key = 'programs';   Title = '프로그램' }
-  @{ Key = 'extensions'; Title = 'VS Code 확장' }
-  @{ Key = 'desktop';    Title = '데스크탑 앱' }
-  @{ Key = 'cli';        Title = 'CLI' }
-  @{ Key = 'keys';       Title = '키와 값' }
-  @{ Key = 'site';       Title = '사내 연결' }
-  @{ Key = 'home';       Title = 'Claude 홈 설정' }
-  @{ Key = 'assets';     Title = '공용 자산' }
-  @{ Key = 'tools';      Title = '도구별 홈' }
-  @{ Key = 'repo';       Title = '설정 저장소' }
-  @{ Key = 'register';   Title = 'Claude 플러그인' }
+  @{ Key = 'programs';   Title = '프로그램'; Stage = 'programs' }
+  @{ Key = 'extensions'; Title = 'VS Code 확장'; Stage = 'programs' }
+  @{ Key = 'desktop';    Title = '데스크탑 앱'; Stage = 'programs' }
+  @{ Key = 'cli';        Title = 'CLI'; Stage = 'programs' }
+  @{ Key = 'keys';       Title = '키와 값'; Stage = 'connect' }
+  @{ Key = 'site';       Title = '사내 연결'; Stage = 'connect' }
+  @{ Key = 'home';       Title = 'Claude 홈 설정'; Stage = 'settings' }
+  @{ Key = 'assets';     Title = '공용 자산'; Stage = 'settings' }
+  @{ Key = 'tools';      Title = '도구별 홈'; Stage = 'settings' }
+  @{ Key = 'repo';       Title = '설정 저장소'; Stage = 'settings' }
+  @{ Key = 'register';   Title = 'Claude 플러그인'; Stage = 'settings' }
   # `Only` — 묶음이 이름을 댈 때만 도는 걸음이다. 설치 전체의 흐름에는 안 들어 그 머리줄 번호 · 분모에도 안 센다.
-  @{ Key = 'remove';     Title = '걷어내기'; Only = $true }
+  @{ Key = 'remove';     Title = '걷어내기'; Stage = 'remove'; Only = $true }
+)
+# 사람이 보는 차례 — 설치 창의 왼쪽 띠와 자동 업데이트 진행 창이 걸음 열하나 대신 이 몇 칸을 보인다. 창은 `-Describe` 의
+#   `stage|열쇠|이름|하는 말` · `step|걸음 이름|열쇠` · `run|묶음|열쇠,…` 줄로 받아 제 글자로 다시 짓지 않는다. `verify` 는 걸음이 아니라
+#   끝의 `=== 검증` 이고, 도는 차례는 `Get-RunStages` 가 낸다.
+$Stages = @(
+  @{ Key = 'programs'; Label = '프로그램과 도구'; Say = '프로그램과 도구를 설치하고 있습니다' }
+  @{ Key = 'connect';  Label = '연결';            Say = '키와 계정을 연결하고 있습니다' }
+  @{ Key = 'settings'; Label = '설정과 스킬';     Say = '설정과 스킬을 맞추고 있습니다' }
+  @{ Key = 'remove';   Label = '걷어내기';        Say = '설치한 것을 걷어내고 있습니다' }
+  @{ Key = 'verify';   Label = '확인';            Say = '제대로 됐는지 하나씩 확인하고 있습니다' }
 )
 
 # ── 「바꾸기」 묶음 — 사람이 바꾼 값 하나가 닿는 걸음만 다시 돈다(`-Only`) ─────────────────────────────
@@ -519,6 +530,8 @@ $Steps = @(
 #     그 걸음을 멈춘다(빈 값으로 걷거나 심지 않는다).
 #   `Launch` — 끝에 앱을 다시 여나. 환경을 바꾼 묶음만 연다 — 이미 뜬 창은 새 환경을 안 문다.
 #   `Record` — 지난번에 고른 것의 기록 위에서만 도나(바꾸기). 걷어내기는 기록이 없는 PC 에서도 돈다.
+#   `Stage` — 묶음이 통째로 한 가지 일로 보일 때 그 칸(`$Stages`). 걷어내기는 「키와 값」 걸음도 걷는 일을 해, 걸음의 칸대로 「연결하고
+#     있습니다」라 말하면 거짓이다.
 # 키 묶음에 「사내 연결」이 드는 것은 실제 키로 게이트웨이에 묻는 끝 검증이 그 걸음이 세운 프록시를 지나고 주소가 바뀌면 프록시 포트도
 #   바뀌어서다. 「Claude 홈 설정」은 사외 판에서 홈 settings.json 의 env 로 미는 주소 · 모델과 저장된 키 사본을 맞춘다.
 # 걷어내기 묶음은 칸을 끈 도구의 것을 걷는 손이 든 걸음이다 — 고른 것을 다 끄고 돌리면 그 손들이 우리 것을 걷는다. 그래서 걸음에 심는
@@ -527,7 +540,14 @@ $Steps = @(
 $OnlyBundles = [ordered]@{
   key       = @{ Steps = @('keys', 'site', 'home');                    Launch = $true;  Record = $true }
   repo      = @{ Steps = @('repo');                                    Launch = $false; Record = $true }
-  uninstall = @{ Steps = @('keys', 'site', 'home', 'tools', 'remove'); Launch = $false; Record = $false }
+  uninstall = @{ Steps = @('keys', 'site', 'home', 'tools', 'remove'); Launch = $false; Record = $false; Stage = 'remove' }
+}
+# `Get-RunStages [묶음]` → 이번 실행이 지나는 칸의 열쇠를 차례대로(끝은 늘 `verify`). 묶음을 안 주면 설치 전체다.
+function Get-RunStages([string]$Bundle) {
+  $b = if ($Bundle) { $OnlyBundles[$Bundle] }
+  $keys = if ($b.Stage) { @($b.Stage) }
+          else { @($Steps | Where-Object { if ($b) { $b.Steps -contains $_.Key } else { -not $_.Only } } | ForEach-Object { $_.Stage } | Select-Object -Unique) }
+  @($keys) + 'verify'
 }
 # ── 걷어내기 표 — 미리 보기와 끝 걸음 「걷어내기」가 같이 읽는다 ─────────────────────────────────────────
 # 갈래는 셋이다. 미리 보기(`-Preview`)는 갈래마다 한 줄씩 낸다 — `remove|always|<이름>|<무엇>|<절>` · `remove|ask|<열쇠>|<이름>|<무엇>|<절>` ·
