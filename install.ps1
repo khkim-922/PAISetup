@@ -66,6 +66,9 @@ param([switch]$Yes, [switch]$NoDevTools, [switch]$WithPersonalConfig, [string]$P
       [switch]$ChoicesFull, [switch]$DevTools, [string]$RowOnly, [string]$Only, [string]$Remove, [switch]$Preview)
 
 $ErrorActionPreference = 'Stop'
+# 첫 일이다 — PowerShell 7 터미널에서 띄운 판도 5.1 의 모듈로 돌게 한다(까닭은 그 파일)
+. "$PSScriptRoot/install/lib/own-shell.ps1"
+Use-OwnShell $PSCommandPath $PSBoundParameters $args; if ($PSEdition -eq 'Core') { exit $LASTEXITCODE }
 
 # ── 걸린 초 — 걸음마다 갈라 찍는다. 훅이 서기 전의 시간은 여기서만 갈린다 ────────────
 # 초는 머리줄(`[n/N] 이름`)에 안 달고 걸음이 끝나는 자리에 따로 한 줄로 찍는다(`Exit-Step`) — 머리줄은 걸음이 시작될 때
