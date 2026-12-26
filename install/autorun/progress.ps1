@@ -82,8 +82,9 @@ function Step-Line([string]$Raw) {
     else { $script:last = $text; if (-not $own) { $script:topic = $text } }
   }
   if ($own) {
-    if ($text -match '^새 판 (\S+) 을 받는다') { $script:to = $Matches[1]; $script:cell = "새 버전 $($Matches[1]) 을 받고 있습니다" }
-    elseif ($text -match '^install\.ps1 실행: (\S+)') { $script:to = $Matches[1]; $script:cell = '설치를 준비하고 있습니다' }
+    # 지금 걸음 칸이 사람 말로 옮긴 줄은 마지막 한 줄에 또 안 든다 — 몸통의 기록 말투라 바로 위의 되풀이가 된다
+    if ($text -match '^새 판 (\S+) 을 받는다') { $script:to = $Matches[1]; $script:cell = "새 버전 $($Matches[1]) 을 받고 있습니다"; $script:last = '' }
+    elseif ($text -match '^install\.ps1 실행: (\S+)') { $script:to = $Matches[1]; $script:cell = '설치를 준비하고 있습니다'; $script:last = '' }
     elseif ($text -match '^=== PAISetup 자동 실행 완료 \(코드 (\S+)\) ===') { $script:rc = $Matches[1] }
     return
   }
