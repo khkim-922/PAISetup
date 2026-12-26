@@ -1,15 +1,9 @@
-"""사내 세션 — 회사 메일 손의 `session` 한 번으로 사내 세션이 살았나를 보고, 보고 시각을 건 PC 에서는 그 시각에 형제 스킬 ep-login 의
-입구를 사람 없는 꼴로 부르고, 그 로그인을 다 쓰면 같은 입구의 돌려주는 문으로 사람에게 돌려준다. 살피기는 로그인 화면을 열지 않는다.
+"""사내 세션 — 살았나를 회사 메일 손에 한 번 묻고, 형제 스킬 ep-login 의 입구를 사람 없는 꼴로 부르고, 다 쓴 로그인을 그 입구의 돌려주는 문으로
+사람에게 돌려준다. 언제 로그인하고 언제 안 하나는 `references/DESIGN-unattended.md` 「정한 시각의 보고」가 든다.
 
-    got = look(hand)                    # LIVE · LOST · ERROR — 살았다 · 없다 · 손이 답을 못 냈다
-    cmd = login_command(hand)           # 스스로 로그인이 부를 명령 — 입구나 node 가 없으면 None(거는 명령이 이것으로 거절한다)
-    signed = sign_in(hand, at)          # 입구 한 번 — {at, ok: True, ordinary?} 나 {at, ok: False, said}
-                                        # ordinary 는 그 세션이 사람의 평소 Edge 로그인으로 섰다는 뜻 — 이 PC 가 로그인하지 않아 돌려줄 것이 없다
-    given = give_back(hand, at)         # 돌려주는 문 한 번 — {at, ok, line} · 못 했으면 {at, ok: False, said}
-                                        # 두 부름 모두 입구의 말 전부를 사용자 폴더의 `LOGIN_LOG_FILE` 에 잇는다(`keep_said`)
-
-언제 로그인하고 언제 안 하나는 `references/DESIGN.md` 「정한 시각의 보고」가 든다.
-"""
+    got = look(hand)                    # LIVE · LOST · ERROR
+    signed = sign_in(hand, at)          # {at, ok: True, ordinary?} 나 {at, ok: False, said} — ordinary 는 사람의 평소 Edge 로그인으로 선 것
+    given = give_back(hand, at)         # {at, ok, line} 이나 {at, ok: False, said}"""
 
 from __future__ import annotations
 
@@ -98,9 +92,8 @@ def call(hand: pathlib.Path | None, at: datetime, args: tuple[str, ...], timeout
 
 
 def keep_said(at: datetime, args: tuple[str, ...], code: int | None, said: bytes) -> None:
-    """입구가 한 판에 낸 말(표준 오류 — 걸음마다 한 줄) 전부를 사용자 폴더의 `LOGIN_LOG_FILE` 에 머리 줄과 함께 잇는다. 장부에는 끝말 한 줄만
-    들어, 어느 걸음에서 멈췄나는 이 말에만 남는다. 날이 바뀐 뒤 첫 판은 새로 쓴다. `code` 는 종료 값 · 시한에 끊겼으면 None. 못 쓰면 넘어간다 —
-    남기기가 로그인을 막지 않는다."""
+    """입구가 한 판에 낸 말 전부를 `LOGIN_LOG_FILE` 에 머리 줄과 함께 잇는다 — 장부에는 끝말 한 줄만 들어, 어느 걸음에서 멈췄나는 여기에만 남는다. 날이
+    바뀐 뒤 첫 판은 새로 쓴다. `code` 는 종료 값 · 시한에 끊겼으면 None. 못 쓰면 넘어간다 — 남기기가 로그인을 막지 않는다."""
     path = home() / C.LOGIN_LOG_FILE
     try:
         fresh = not path.is_file() or tm.seoul(tm.utc_now(), "%Y-%m-%d") != tm.seoul(datetime.fromtimestamp(path.stat().st_mtime).astimezone(), "%Y-%m-%d")

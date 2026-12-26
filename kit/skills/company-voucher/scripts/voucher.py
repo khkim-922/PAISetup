@@ -165,8 +165,13 @@ def do_find(args, app, conditions: dict) -> dict:
 def do_show(args, app, bill: str) -> dict:
     """전표 한 건(``bill`` — 거름 ``bill_of`` 가 가린 번호) — 목록 줄 · 결재 라인 · 첨부 이름."""
     raw = one(app, bill)
-    return {"bill": row_of(raw), "approvals": approvals(app.detail(raw["APPNO"])), "files": [f["name"] for f in files_of(app, bill)],
-            "next": NEXT_SHOW}
+    # 결재에 안 올린 전표(임시전표 · 삭제 따위)는 결재문서 번호가 없어 상세 화면도 없다
+    appno = raw.get("APPNO")
+    out = {"bill": row_of(raw), "approvals": approvals(app.detail(appno)) if appno else [],
+           "files": [f["name"] for f in files_of(app, bill)], "next": NEXT_SHOW}
+    if not appno:
+        out["note"] = "결재문서가 없는 전표라 결재 라인이 없다"
+    return out
 
 
 def save_files(app, files: list, folder: pathlib.Path) -> list:

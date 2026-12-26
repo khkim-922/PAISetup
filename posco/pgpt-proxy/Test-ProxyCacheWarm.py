@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 import proxy_rig
 
 proxy = proxy_rig.load_proxy()
@@ -40,7 +41,7 @@ LANE_ID_HEADER, LANE_PARENT_HEADER = proxy_rig.LANE_ID_HEADER, proxy_rig.LANE_PA
 PARENT_OF: dict[str, str] = {}  # 첫 메시지 → 그 레인을 띄운 레인의 번호. 메인이 띄운 레인은 없다
 LANE_OF: dict[str, str] = {}  # 첫 메시지 → 레인 번호. ``lane`` 이 채우고 ``send`` 가 그 머리를 싣는다 — 메인의 첫 메시지는 없다
 RUNNER_HEADER = proxy_rig.RUNNER_HEADER
-RUNNER_OF: set[str] = set()   # 첫 메시지 — 러너가 띄운 대화. ``send`` 가 그 머리를 싣는다
+RUNNER_OF: dict[str, str] = {}   # 첫 메시지 → 러너가 띄운 대화의 표 머리 값. ``send`` 가 싣는다
 
 
 def stream_calling(tool: str) -> bytes:
@@ -367,7 +368,7 @@ class HandlerTests(unittest.TestCase):
         if first_text(payload) in PARENT_OF:
             headers[LANE_PARENT_HEADER] = PARENT_OF[first_text(payload)]
         if first_text(payload) in RUNNER_OF:
-            headers[RUNNER_HEADER] = "claude-background"
+            headers[RUNNER_HEADER] = RUNNER_OF[first_text(payload)]
         try:
             conn.request("POST", "/gpgpta01-gpt/v1/messages?beta=true", json.dumps(payload).encode(), headers)
             response = conn.getresponse()
@@ -677,7 +678,7 @@ class HandlerTests(unittest.TestCase):
     def test_a_runner_started_conversation_is_not_warmed_after_it_answers_but_a_persons_own_is(self):
         # 기대값 — 러너가 띄운 `claude -p`(요청에 러너 머리)가 답하고 끝나면 데울 목록에 안 남고, 확보한 수명은 /health 에 남는다.
         # 도구 결과를 기다리는 동안은 레인처럼 남는다. 사람이 손으로 띄운 `claude -p`(머리 없음)는 지금처럼 메인으로 남는다
-        RUNNER_OF.add("hi " * 50)
+        RUNNER_OF["hi " * 50] = "claude-background"
         self.send(turn())
         self.assertEqual(proxy.stats()["cache_warm_sessions"], 0)
         self.assertEqual(list(self.health()[1]["cache_warm_alive_until"]), ["m"])
@@ -685,12 +686,30 @@ class HandlerTests(unittest.TestCase):
                          r"cache warm skip session=aaaaaaaa conv=[0-9a-f]{8} runner stopped stop_reason=end_turn id=m")
         waiting = turn(messages=[{"role": "user", "content": [{"type": "text", "text": TOOL + " runner job",
                                                                "cache_control": {"type": "ephemeral"}}]}])
-        RUNNER_OF.add(TOOL + " runner job")
+        RUNNER_OF[TOOL + " runner job"] = "claude-background"
         self.send(waiting)
         self.assertEqual(proxy.stats()["cache_warm_sessions"], 1)
         RUNNER_OF.clear()
         self.send(turn())
         self.assertEqual(proxy.stats()["cache_warm_sessions"], 2)
+
+    def test_a_runner_conversation_a_person_returns_to_is_warmed_after_its_process_ends_until_it_is_over(self):
+        # 기대값 — 말마다 `claude -p` 가 떴다 꺼지는 대화라도 사람이 돌아온다고 적혀 오면(`; returns`) 사람의 창처럼 세 번까지 데운다.
+        # 맺었다고 알려 오면 그 자리에서 멈추고, 다른 세션의 대화는 그대로 데운다
+        RUNNER_OF["hi " * 50] = "company-teams; returns"
+        ended = subprocess.Popen([sys.executable, "-c", ""])
+        ended.wait()
+        with mock.patch.object(proxy, "client_pid", return_value=ended.pid):
+            self.send(turn())
+            self.assertEqual([self.ping_due() for _ in range(4)], [1, 1, 1, 0])
+            self.send(turn())
+        self.send(turn(metadata={"user_id": json.dumps({"session_id": "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee"})},
+                       messages=[{"role": "user", "content": [{"type": "text", "text": "other session",
+                                                               "cache_control": {"type": "ephemeral"}}]}]))
+        self.assertEqual(self.notify({"session": SESSION, "over": True}), 200)
+        SEEN.clear()
+        self.ping_due()
+        self.assertEqual([first_text(seen["body"]) for seen in SEEN], ["other session"])
 
     def test_a_turn_that_stops_being_warmable_drops_the_stored_one(self):
         self.send(turn())

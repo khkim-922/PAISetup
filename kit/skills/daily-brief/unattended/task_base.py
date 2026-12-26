@@ -1,16 +1,12 @@
 """작업 스케줄러 바탕 — 비서의 작업 하나를 schtasks · PowerShell 로 걸고 · 묻고 · 지우고, 그 답을 푼다. 바깥은 작업 스케줄러 하나다. 작업 정의의 틀(`DEFINITION` — 한 번에 하나 · 로그온한 사람의 세션 · 창 없는 파이썬)도 여기 하나다. 작업마다 다른 것(이름 ·
 설명 · 부르는 인자 · 시작 때 · 시한)은 부르는 쪽의 작업 손이 든다.
 
-이 파일의 원본은 스킬 mailbox-scan 의 `scripts/task_base.py` 다 — 같은 몸이 필요한 위 스킬은 이 파일을 바이트째 베껴 들고(스킬끼리 코드를
-싣지 않는다), 원본 스킬은 누가 베끼는지 모른다. 원본만 고치고 베낀다.
-
     done = ask(register_command(task_name, xml_path))           # Answer(code, out, err) — 출력은 물을 때 푼다
     ask(query_command(task_name)) · ask(delete_command(task_name))
     d = read_definition(done.out)                               # 걸린 정의의 설명 · 간격 · 켜짐 · 한 번에 하나 · 부르는 것
     on = is_enabled(d)                                          # 걸린 작업이 켜져 있나 — 사람이 작업 스케줄러에서 끈 작업은 거짓
     parts = template_pattern(틀, 칸마다의_꼴).fullmatch(인자)   # 틀로 지은 인자를 칸으로 되읽는다
     shown(register_command(task_name, xml_path))                # 사람에게 보일 명령줄
-    xml = definition(description=설명, every=분, start=때, logon_delay=분, limit=분, arguments=인자, workdir=경로, enabled=참)   # 등록할 정의
 """
 
 from __future__ import annotations
@@ -24,27 +20,22 @@ import string
 import subprocess
 import sys
 from dataclasses import dataclass
-from datetime import datetime
-from xml.sax.saxutils import escape
 
-from proc_base import quiet   # 창 없이 띄우는 인자 — 프로세스 바탕(이 파일을 베껴 든 스킬도 함께 베껴 싣는 자리에 둔다)
+from proc_base import quiet   # 창 없이 띄우는 인자 — 프로세스 바탕
 
 SCHTASKS = "schtasks.exe"
-# 로그온한 뒤 첫 판까지(분)의 바탕 — 로그온 직후 세션 손이 서기를 조금 기다린다. 일일 보고의 시계 작업도 이 값 그대로 깬다
-SCAN_LOGON_DELAY_MIN = 2
-# 스캔 한 판이 손을 부르는 시간의 상한(초) — 넘으면 다 본 상자까지 적고 다음 판이 잇는다. 일일 보고의 시계가 청한 판이 앞 판의 잠금을 이만큼
-# 기다린다 — 앞 판은 이 안에서 손을 놓는다
-SCAN_RUN_BUDGET_S = 15 * 60
+# 로그온한 뒤 첫 판까지(분)의 바탕 — 로그온 직후 세션 손이 서기를 조금 기다린다
+LOGON_DELAY_MIN = 2
 ASK_TIMEOUT_S = 60     # 작업 스케줄러 · PowerShell 한 번의 끝 — 멈춘 schtasks 가 부른 쪽(잠금을 쥔 시계 판)을 영영 붙들지 않게
-# 가짜 회사 시험장이 세운 환경의 표지 — 이것이 선 프로세스는 시험 중이다. 시험장의 실행기(run.py)가 이 모듈의 `ask` 를 PC 대역으로
-#   갈아 끼워 부르니, 갈아 끼우지 않은 이 몸에 schtasks 가 닿았다면 손을 직접 부른 것이다 — 그대로 띄우면 이 PC 의 진짜 작업
-#   스케줄러에 시험의 작업이 걸려, 시험이 끝난 뒤에도 사람의 로그온 · 정한 시각마다 돈다
+# 가짜 회사 시험장이 세운 환경의 표지 — 이것이 선 프로세스는 시험 중이다. 시험장이 제 작업 폴더에 지은 파이썬이 켜질 때마다 이 모듈의
+#   `ask` 를 PC 대역으로 갈아 끼우니, 갈아 끼우지 않은 이 몸에 schtasks 가 닿았다면 그 파이썬이 아닌 것으로 손을 부른 것이다 —
+#   그대로 띄우면 이 PC 의 진짜 작업 스케줄러에 시험의 작업이 걸려, 시험이 끝난 뒤에도 사람의 로그온 · 정한 시각마다 돈다
 FAKE_WORLD_ENV = "FAKE_COMPANY_CTL"
 FAKE_WORLD_REFUSAL = ("가짜 회사 시험장 안이라 이 PC 의 작업 스케줄러를 부르지 않았다 — 작업을 걸고 · 묻고 · 지우는 손은 "
                       "시험장의 실행기(run.py)로 부르면 PC 대역이 받는다")
 
 
-# 작업 정의의 틀 — 비서의 작업이 다 이 꼴로 선다. 각 칸이 왜 그 값인가는 스킬 mailbox-scan 의 `references/DESIGN.md` 「스캔 예약」이 든다
+# 작업 정의의 틀 — 비서의 작업이 다 이 꼴로 선다. 각 칸이 왜 그 값인가는 `references/DESIGN-unattended.md` 「작업 정의의 틀」이 든다
 DEFINITION = """<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
@@ -113,15 +104,6 @@ def user_id() -> str:
     """작업을 돌릴 사용자 — 「도메인\\이름」(도메인이 없으면 이름)."""
     domain = os.environ.get("USERDOMAIN", "").strip()
     return f"{domain}\\{getpass.getuser()}" if domain else getpass.getuser()
-
-
-def definition(*, description: str, every: int, start: datetime, logon_delay: int, limit: int, arguments: str, workdir: pathlib.Path,
-               enabled: bool = True) -> str:
-    """등록할 작업 정의(XML) — 틀(`DEFINITION`)에 설명 · 주기(분) · 첫 판의 때 · 로그온 뒤 첫 판(분) · 한 판의 시한(분) · 창 없는 파이썬이 받을
-    인자 · 작업 폴더 · 켜짐을 채운다. 돌릴 사람과 파이썬은 이 PC 에서 읽는다(`user_id` · `windowless_python`)."""
-    return DEFINITION.format(description=escape(description), every=every, start=start.strftime("%Y-%m-%dT%H:%M:%S"), user=escape(user_id()),
-                             logon_delay=logon_delay, limit=limit, pythonw=escape(str(windowless_python())), arguments=escape(arguments),
-                             workdir=escape(str(workdir)), enabled="true" if enabled else "false")
 
 
 def template_pattern(template: str, forms: dict[str, str]) -> re.Pattern[str]:

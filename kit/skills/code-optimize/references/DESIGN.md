@@ -58,31 +58,31 @@ jscpd 가 낸 구간을 받으러 내려가 부르는 것은 아래로 부르는
 아래는 코드에서 뽑은 지도다 — 표의 문장은 그 모듈 머리말의 첫 문장이라, 문장을 고치려면 머리말을 고치고 다시 짓는다.
 
 <!-- drawn:piece-map · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
-| 조각 | 맡은 일 | 싣는 곁 조각 | 다른 스킬에서 싣는 것 |
-|---|---|---|---|
-| `sweep.py` · 입구 | 훑기 한 판 — 뿌리를 받아 고른 축마다 언어별로 누가 재나를 대고 그 셈의 줄을 내고, 그 축에 심은 대조를 돌려 CONTROL 줄을 낸다. | `axis_run` · `controls_run` · `entries` · `handout_names` · `history` · `loads` · `mirrors` · `rules` · `same_bodies` · `start_guards` · `sweep_base` · `top_flow` | — |
-| `tree.py` · 입구 | 코드 그래프에서 단위 폴더 하나의 손 · 손가락 뼈대를 그린다 — 읽기만 한다. | `source_text` · `sweep_base` | code-impact 의 `graph_age` · `graph_shape` |
-| `controls_run.py` | 축 하나에 심은 대조를 그 표본의 임시 사본에 돌린 ``CONTROL`` 줄 — 판정은 ``ok`` · ``FAIL`` · ``못잼``. | `axis_run` · `control` · `gates` · `sweep_base` | — |
-| `axis_run.py` | 축 하나를 마당에 돌린 줄 — 언어마다 누가 재나(``CELL``)를 가르고, 표준 도구가 찾은 것과 우리 더하기 손가락의 줄을 낸다. | `gates` · `rules` · `sweep_base` · `tool_base` · `tool_biome` · `tool_jscpd` · `tool_pssa` · `tool_ruff` · `tool_shellcheck` · `tool_vulture` | — |
-| `same_bodies.py` | 단위를 건너 같은 이름으로 선 같은 몸을 센다 — 복사 탐지기(jscpd)의 문턱 아래 짧은 몸이 몫이다. | `control` · `source_text` · `sweep_base` · `tool_jscpd` | — |
-| `entries.py` | 입구마다 ``--help`` · 모르는 플래그 · 인자 오류의 출력 약속 · 플래그 자리를 소스로 가린다. | `control` · `import_graph` · `source_text` · `sweep_base` | — |
-| `gates.py` | 저장소의 문(커밋 · 푸시 게이트)이 이미 막는 표준 규칙 — 문의 선언과 그 도구의 설정에서 읽는다. | `control` · `rules` · `sweep_base` · `tool_base` | — |
-| `handout_names.py` | 단위를 넘어 가져간 이름과 가리킨 글을 임자 단위의 내준 표(``HANDED_OUT`` · ``GUIDES``)에 댄다. | `control` · `import_graph` · `source_text` · `sweep_base` | — |
-| `loads.py` | sh · PowerShell 의 점 소싱 · 띄우기 고리, 손이 같은 단위의 손을 싣는 자리, 단위를 넘는 싣기를 센다 — 모듈 고리의 표준 도구가 못 읽는 자리다. | `control` · `import_graph` · `source_text` · `sweep_base` | — |
-| `mirrors.py` | 주석이 스스로 사본이라 부르는 자리를 그 주석이 대는 짝과 맞대어 지금 같은지 가린다 — 주석이 색인이다. | `control` · `import_graph` · `source_text` · `sweep_base` | — |
-| `start_guards.py` | 제 시작을 안 지키는 파이썬 입구(표준 출력 인코딩 · ``python -I`` 의 곁 모듈 싣기)를 센다. | `control` · `import_graph` · `source_text` · `sweep_base` | — |
-| `tool_biome.py` | biome 한 판 — 표가 biome 에 맡긴 규칙만 켠 설정으로 대상 JS 에 한 번 돌린 찾은 것. | `control` · `rules` · `sweep_base` · `tool_base` | — |
-| `tool_jscpd.py` | jscpd 한 판 — 대상 파일의 같은 몸(복사 구간)을 표가 맡긴 형식마다 찾은 것. | `control` · `rules` · `sweep_base` · `tool_base` | — |
-| `tool_pssa.py` | PSScriptAnalyzer 한 판 — 표가 PowerShell 공식 분석기에 맡긴 규칙만 골라 대상 PowerShell 에 돌린 찾은 것. | `control` · `rules` · `sweep_base` · `tool_base` | — |
-| `tool_ruff.py` | ruff 한 판 — 표가 ruff 에 맡긴 규칙을 다 골라 대상 파이썬에 한 번 돌린 찾은 것. | `control` · `rules` · `sweep_base` · `tool_base` | — |
-| `tool_shellcheck.py` | shellcheck 한 판 — 표가 shellcheck 에 맡긴 규칙만 골라 대상 셸 스크립트에 돌린 찾은 것. | `control` · `rules` · `sweep_base` · `tool_base` | — |
-| `tool_vulture.py` | vulture 한 판 — 참조 나무의 파이썬 전부를 함께 읽혀 대상 파일의 안 쓴 정의를 찾은 것. | `control` · `sweep_base` · `tool_base` | — |
-| `top_flow.py` | 함수 밖 맨 위 문장의 코드 줄(맨 위 흐름)을 파일마다 센다 — 이름이 없어 코드 그래프가 줄로 못 잡는 자리다. | `control` · `source_text` · `sweep_base` · `tool_base` | — |
-| `history.py` | 주석과 단위 글에 선 이력 줄(날짜 · 이슈 번호 · 결정 번호 · 커밋 해시 · 「옛」 꼴)을 센다. | `control` · `source_text` · `sweep_base` | — |
-| `import_graph.py` | 마당의 코드 파일에서 싣기 그래프(누가 무엇을 싣고 어떤 이름을 가져가나)를 소스로 읽는다. | `source_text` · `sweep_base` | — |
-| `rules.py` | 축마다 누가 재나의 표 — 축 · 언어마다 그 칸을 재는 표준 도구와 규칙, 다른 축이 드는 칸, 읽는 표준 도구가 없는 칸. | `sweep_base` | — |
-| `tool_base.py` | 표준 도구를 부르는 바탕 — 찾은 것 한 줄의 꼴, 도구가 없다는 표시, 도구 띄우기, 훑을 파일만 옮겨 둔 임시 마당. | `sweep_base` | — |
-| `control.py` | 심은 대조 하나의 꼴과 그 판정 — 손가락 · 도구를 부르는 조각이 ``CONTROLS`` 로 내고 입구가 표본 뿌리에 돌려 잰다. | — | — |
-| `source_text.py` | 코드 글을 언어마다 낱말 줄기 · 주석 줄 · 입구 여부로 읽는다. | — | — |
-| `sweep_base.py` | 훑는 마당 — 뿌리에서 단위를 가르고, 대상 코드 파일과 참조 나무를 고르고, 파일마다 임자 단위와 자리를 댄다. | — | — |
+| 조각 | 맡은 일 | 다른 스킬에서 싣는 것 |
+|---|---|---|
+| `sweep.py` · 입구 | 훑기 한 판 — 뿌리를 받아 고른 축마다 언어별로 누가 재나를 대고 그 셈의 줄을 내고, 그 축에 심은 대조를 돌려 CONTROL 줄을 낸다. | — |
+| `tree.py` · 입구 | 코드 그래프에서 단위 폴더 하나의 손 · 손가락 뼈대를 그린다 — 읽기만 한다. | code-impact 의 `graph_age` · `graph_shape` |
+| `controls_run.py` | 축 하나에 심은 대조를 그 표본의 임시 사본에 돌린 ``CONTROL`` 줄 — 판정은 ``ok`` · ``FAIL`` · ``못잼``. | — |
+| `axis_run.py` | 축 하나를 마당에 돌린 줄 — 언어마다 누가 재나(``CELL``)를 가르고, 표준 도구가 찾은 것과 우리 더하기 손가락의 줄을 낸다. | — |
+| `same_bodies.py` | 단위를 건너 같은 이름으로 선 같은 몸을 센다 — 복사 탐지기(jscpd)의 문턱 아래 짧은 몸이 몫이다. | — |
+| `entries.py` | 입구마다 ``--help`` · 모르는 플래그 · 인자 오류의 출력 약속 · 플래그 자리를 소스로 가린다. | — |
+| `gates.py` | 저장소의 문(커밋 · 푸시 게이트)이 이미 막는 표준 규칙 — 문의 선언과 그 도구의 설정에서 읽는다. | — |
+| `handout_names.py` | 단위를 넘어 가져간 이름과 가리킨 글을 임자 단위의 내준 표(``HANDED_OUT`` · ``GUIDES``)에 댄다. | — |
+| `loads.py` | sh · PowerShell 의 점 소싱 · 띄우기 고리, 손이 같은 단위의 손을 싣는 자리, 단위를 넘는 싣기를 센다 — 모듈 고리의 표준 도구가 못 읽는 자리다. | — |
+| `mirrors.py` | 주석이 스스로 사본이라 부르는 자리를 그 주석이 대는 짝과 맞대어 지금 같은지 가린다 — 주석이 색인이다. | — |
+| `start_guards.py` | 제 시작을 안 지키는 파이썬 입구(표준 출력 인코딩 · ``python -I`` 의 곁 모듈 싣기)를 센다. | — |
+| `tool_biome.py` | biome 한 판 — 표가 biome 에 맡긴 규칙만 켠 설정으로 대상 JS 에 한 번 돌린 찾은 것. | — |
+| `tool_jscpd.py` | jscpd 한 판 — 대상 파일의 같은 몸(복사 구간)을 표가 맡긴 형식마다 찾은 것. | — |
+| `tool_pssa.py` | PSScriptAnalyzer 한 판 — 표가 PowerShell 공식 분석기에 맡긴 규칙만 골라 대상 PowerShell 에 돌린 찾은 것. | — |
+| `tool_ruff.py` | ruff 한 판 — 표가 ruff 에 맡긴 규칙을 다 골라 대상 파이썬에 한 번 돌린 찾은 것. | — |
+| `tool_shellcheck.py` | shellcheck 한 판 — 표가 shellcheck 에 맡긴 규칙만 골라 대상 셸 스크립트에 돌린 찾은 것. | — |
+| `tool_vulture.py` | vulture 한 판 — 참조 나무의 파이썬 전부를 함께 읽혀 대상 파일의 안 쓴 정의를 찾은 것. | — |
+| `top_flow.py` | 함수 밖 맨 위 문장의 코드 줄(맨 위 흐름)을 파일마다 센다 — 이름이 없어 코드 그래프가 줄로 못 잡는 자리다. | — |
+| `history.py` | 주석과 단위 글에 선 이력 줄(날짜 · 이슈 번호 · 결정 번호 · 커밋 해시 · 「옛」 꼴)을 센다. | — |
+| `import_graph.py` | 마당의 코드 파일에서 싣기 그래프(누가 무엇을 싣고 어떤 이름을 가져가나)를 소스로 읽는다. | — |
+| `rules.py` | 축마다 누가 재나의 표 — 축 · 언어마다 그 칸을 재는 표준 도구와 규칙, 다른 축이 드는 칸, 읽는 표준 도구가 없는 칸. | — |
+| `tool_base.py` | 표준 도구를 부르는 바탕 — 찾은 것 한 줄의 꼴, 도구가 없다는 표시, 도구 띄우기, 훑을 파일만 옮겨 둔 임시 마당. | — |
+| `control.py` | 심은 대조 하나의 꼴과 그 판정 — 손가락 · 도구를 부르는 조각이 ``CONTROLS`` 로 내고 입구가 표본 뿌리에 돌려 잰다. | — |
+| `source_text.py` | 코드 글을 언어마다 낱말 줄기 · 주석 줄 · 입구 여부로 읽는다. | — |
+| `sweep_base.py` | 훑는 마당 — 뿌리에서 단위를 가르고, 대상 코드 파일과 참조 나무를 고르고, 파일마다 임자 단위와 자리를 댄다. | — |
 <!-- /drawn:piece-map -->

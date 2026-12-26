@@ -34,7 +34,7 @@
 | Biome | 2.6.9 | js · mjs | 사본 뿌리에 규칙만 켠 `biome.json` 을 두고 `biome lint --reporter=github` | MIT · Apache-2.0 |
 | ShellCheck | 0.11.0 | sh | `shellcheck -f json1 -S style --include <규칙>` | GPL-3.0(실행 파일만 부른다) |
 | PSScriptAnalyzer | 1.25.0 | ps1 | Windows PowerShell 5.1(없으면 pwsh)에서 `Invoke-ScriptAnalyzer -IncludeRule` | MIT |
-| jscpd | 5.4.3 | 넷 다 | `jscpd --reporters json` · 기본 문턱(50 낱말 · 5 줄) · 보고는 임시 자리에 | MIT |
+| jscpd | 5.4.4 | 넷 다 | `jscpd --reporters json` · 기본 문턱(50 낱말 · 5 줄) · 보고는 임시 자리에 | MIT |
 
 도구가 말없이 건너뛰는 파일 — ruff 의 문법 오류(`invalid-syntax`)와 Biome 의 파싱 오류(`title=parse`)는 훑기가 `SKIP` 줄로 옮긴다.
 jscpd 는 1 MB 를 넘는 파일(`--max-size` 기본값)을, ShellCheck 는 `--include` 로 규칙을 고르면 파싱 오류를 아무 말 없이 건너뛴다 — 출력에

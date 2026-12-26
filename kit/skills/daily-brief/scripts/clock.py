@@ -8,11 +8,8 @@
 from __future__ import annotations
 
 import datetime as dt
-import pathlib
-import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 brief_const.py — `-I` 로 돌아도 싣는다
-from brief_const import SEOUL  # noqa: E402,F401 — 사람 없는 실행이 이 이름으로 싣는다
+from brief_const import SEOUL  # noqa: F401 — 사람 없는 실행이 이 이름으로 싣는다
 
 
 def seoul_now() -> dt.datetime:
@@ -35,7 +32,17 @@ def stamp(at: dt.datetime) -> str:
     return at.isoformat(timespec="seconds")
 
 
-def day_words(at: dt.datetime) -> str:
+def seoul_stamp() -> str:
+    """지금 — 서울 벽시계의 기록 꼴."""
+    return stamp(seoul_now())
+
+
+def local_stamp() -> str:
+    """지금 — 이 PC 의 시각의 기록 꼴."""
+    return stamp(local_now())
+
+
+def day_words(at: dt.date) -> str:
     """사람이 읽는 날 — 「M/D」."""
     return f"{at.month}/{at.day}"
 

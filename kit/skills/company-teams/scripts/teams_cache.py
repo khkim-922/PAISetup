@@ -1,16 +1,15 @@
-"""Teams 앱(새 Teams · MSTeams 패키지)이 이 PC 에 받아 둔 채팅을 읽는 손 — 캐시를 임시 폴더로 떠서 메시지 줄로 푼다.
+"""Teams 앱(새 Teams · MSTeams 패키지)이 이 PC 에 받아 둔 채팅의 꼴 — 캐시 파일의 바이트를 메시지 줄과 방으로 푼다. 파일을 읽고 푼
+것을 들고 있는 일은 ``teams_shelf`` 가 한다.
 
 원천은 앱의 IndexedDB(Chromium LevelDB) 폴더 ``https_teams.microsoft.com_0.indexeddb.leveldb`` 다. 공식 형식이 아니라 앱 판이 바뀌면 칸
 이름 · 꼴이 바뀔 수 있다 — 그래서 메시지 줄을 하나도 못 푼 판은(레코드를 못 풀었든 꼴이 다르든) 0 건이 아니라 ``CacheError`` 로
-멈춘다(``read_cache``).
+멈춘다(``gathered``).
 
-- 뜨기 — 앱이 쥔 ``LOCK`` 만 빼고 ``*.ldb`` · ``*.log`` 를 임시 폴더로 복사해 거기서 읽고, 끝나면 그 폴더를 지운다(``snapshot``). 뜨는
-  사이 앱이 파일을 갈아 끼우면(압축) 다시 뜬다. 원본은 열기만 한다 — 앱이 쓰는 중이라 원본을 붙잡지 않는다
 - 풀기 — ``.ldb`` 는 테이블(블록 · 색인 · Snappy 압축), ``.log`` 는 아직 테이블로 안 간 쓰기다. 둘 다 이 파일의 작은 풀이로 연다 —
   사내 PC 에 패키지를 더 깔지 않는다
 - 값 — IndexedDB 값은 V8 직렬화 꼴이다. 칸 이름(한 바이트 글자 ``0x22 <길이> <이름>``) 바로 뒤의 값만 읽는다: 글자(``0x22`` · 두 바이트
   ``0x63``) · 수(``0x4e`` double). 객체 전체를 푸는 해석기는 짓지 않는다 — 쓰는 칸만 잰 꼴로 읽는다(``references/SOURCES.md``)
-- 레코드 — LevelDB 열쇠마다 순번이 가장 큰 레코드 하나만 산다. 그것이 지우기면 그 열쇠는 없다(``live_values``) — 테이블 · 로그에 옛 판과
+- 레코드 — LevelDB 열쇠마다 순번이 가장 큰 레코드 하나만 산다. 그것이 지우기면 그 열쇠는 없다(``gathered``) — 테이블 · 로그에 옛 판과
   앱이 지운 것이 함께 남는다
 - 메시지 — ``clientMessageId`` 를 든 값이 메시지 한 줄이다. 같은 메시지가 열쇠를 달리해 여러 벌 남아 (방, clientMessageId) 로 하나로
   친다 — 판 번호(``version``)가 큰 판이 이긴다. 방 레코드(``rosterSummary``)는 마지막 글을 품어 메시지 칸도 들므로 방으로 먼저 가른다
@@ -20,23 +19,14 @@
 
 from __future__ import annotations
 
-import os
-import pathlib
+import contextlib
+import html
+import json
 import re
-import shutil
 import struct
-import tempfile
-import time
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
-PACKAGE = "MSTeams_8wekyb3d8bbwe"
-DB_DIR = ("LocalCache", "Microsoft", "MSTeams", "EBWebView", "WV2Profile_tfw", "IndexedDB",
-          "https_teams.microsoft.com_0.indexeddb.leveldb")
-ENV_DB = "TEAMS_CACHE_DIR"        # 캐시 폴더를 바로 대는 자리 — 검사의 가짜 캐시 · 프로필이 다른 PC
-SNAP_PREFIX = "company-teams-"    # 임시 폴더 이름 머리 — 남은 것이 있으면 다음 판이 지운다(``sweep_old``)
-SWEEP_AFTER_S = 600               # 이만큼 지난 임시 폴더만 남은 것으로 본다 — 한 판은 1 분이 안 걸린다
-COPY_TRIES = 3                    # 뜨는 사이 앱이 테이블을 갈아 끼우면 다시 뜨는 수
-TEXT_TYPES = ("RichText/Html", "Text")
 MESSAGE_KEY = b"clientMessageId"
 TRAILER = 8                       # LevelDB 내부 열쇠의 꼬리 — 순번 7 바이트와 종류 1 바이트
 PUT = 1                           # 레코드 종류 — 넣기(0 은 지우기)
@@ -56,73 +46,32 @@ class Message:
     sender: str
     kind: str          # messageType
     thread: str        # threadType — chat · meeting · space · …
-    text: str
+    text: str          # 답장 상자를 뗀 글
+    words: str         # 답장 · 전달 · 따옴 상자를 다 뗀, 보낸 사람이 친 말 — 줄바꿈까지 그대로
+    quoted: int        # 답장이면 원글의 id, 아니면 0
+    preview: str       # 답장 상자에 앱이 넣은 원글 미리보기 — 잘리거나 비기도 한다
     deleted: bool
     version: float
+    mine: bool = False   # 이 PC 의 사용자가 보낸 글 — 앱이 그 레코드에 적은 표지
+    by: str = ""         # 보낸 사람의 회사 계정 id — 앱이 안 적었으면 빈 글자
+    pictured: bool = False                    # 보낸 사람이 붙인 그림이 있다 — 그림은 못 읽는다
+    files: tuple[tuple[str, str], ...] = ()   # 붙은 파일마다 (이름, 링크) — 앱이 적은 꼴을 못 알아보면 비어 있다
 
+    @property
+    def own(self) -> str:
+        """``words`` 를 한 줄로."""
+        return SPACE.sub(" ", self.words).strip()
 
-# ── 자리 ────────────────────────────────────────────────────────────────────
-
-def cache_dir() -> pathlib.Path:
-    """캐시 폴더 — ``TEAMS_CACHE_DIR`` 이 있으면 그 자리, 없으면 이 사용자의 새 Teams 패키지 자리."""
-    if os.environ.get(ENV_DB):
-        p = pathlib.Path(os.environ[ENV_DB])
-    else:
-        base = os.environ.get("LOCALAPPDATA")
-        if not base:
-            raise CacheError("LOCALAPPDATA 가 없다 — Windows 의 새 Teams 앱 자리를 못 찾는다")
-        p = pathlib.Path(base, "Packages", PACKAGE, *DB_DIR)
-    if not p.is_dir():
-        raise CacheError(f"Teams 앱의 캐시 폴더가 없다: {p} — 새 Teams 앱이 이 PC 에 깔려 로그인된 적이 있어야 한다")
-    return p
-
-
-def sweep_old() -> None:
-    """앞 판이 죽어 못 지운 임시 폴더를 지운다 — 채팅 글이 든 사본이 임시 폴더에 남지 않게. 한 판보다 젊은 폴더는 함께 도는 판의
-    것이라 둔다."""
-    root = pathlib.Path(tempfile.gettempdir())
-    for old in root.glob(SNAP_PREFIX + "*"):
-        try:
-            young = time.time() - old.stat().st_mtime < SWEEP_AFTER_S
-        except OSError:
-            continue
-        if not young:
-            shutil.rmtree(old, ignore_errors=True)
-
-
-class snapshot:
-    """``with snapshot() as d:`` — 캐시를 임시 폴더로 떠서 그 자리를 주고, 나올 때 지운다."""
-
-    def __enter__(self) -> pathlib.Path:
-        src = cache_dir()
-        sweep_old()
-        self.dir = pathlib.Path(tempfile.mkdtemp(prefix=SNAP_PREFIX))
-        try:
-            for _ in range(COPY_TRIES):
-                if self._copy(src):
-                    return self.dir
-            raise CacheError("캐시를 뜨는 동안 Teams 앱이 파일을 거듭 갈아 끼웠다 — 잠시 뒤 다시 부른다")
-        except BaseException:
-            shutil.rmtree(self.dir, ignore_errors=True)
-            raise
-
-    def _copy(self, src: pathlib.Path) -> bool:
-        """한 벌 뜬다 — 뜬 뒤 원본의 파일 목록이 뜨기 전과 같고 하나도 안 놓쳤으면 참(앱이 그 사이 압축해 갈아 끼우지 않았다)."""
-        for old in self.dir.iterdir():
-            old.unlink()
-        before = sorted(f.name for f in src.iterdir() if f.suffix in (".ldb", ".log"))
-        for name in before:
-            try:
-                shutil.copyfile(src / name, self.dir / name)
-            except OSError:
-                return False
-        return sorted(f.name for f in src.iterdir() if f.suffix in (".ldb", ".log")) == before
-
-    def __exit__(self, *exc) -> None:
-        shutil.rmtree(self.dir, ignore_errors=True)
+    @property
+    def id(self) -> int:
+        """공식 API · 웹 화면 · 답장 상자가 이 글을 가리키는 번호 — 받은 시각과 같다(``cmid`` 가 아니다)."""
+        return int(self.at)
 
 
 # ── LevelDB 풀이 ────────────────────────────────────────────────────────────
+
+Record = tuple[bytes, int, int, bytes]      # 사용자 열쇠 · 순번 · 종류 · 값
+
 
 def varint(b: bytes, p: int) -> tuple[int, int]:
     n = sh = 0
@@ -191,10 +140,9 @@ def _entries(blk: bytes):
         p += vlen
 
 
-def table_records(path: pathlib.Path):
+def _table_records(f: bytes) -> Iterator[Record]:
     """``.ldb`` 테이블 하나의 레코드 — (사용자 열쇠, 순번, 종류, 값). 열쇠의 끝 8 바이트가 순번과 종류(1 넣기 · 0 지우기)다. 깨진
     블록은 건너뛴다(앱이 쓰는 중에 뜬 사본)."""
-    f = path.read_bytes()
     if len(f) < 48:
         return
     foot = f[-48:]
@@ -214,19 +162,21 @@ def table_records(path: pathlib.Path):
             continue
 
 
-def log_records(path: pathlib.Path):
-    """``.log`` 하나의 레코드 — 조각을 이어 쓰기 묶음으로 풀고, 묶음 안의 넣기 · 지우기를 (사용자 열쇠, 순번, 종류, 값)으로 낸다."""
-    data = path.read_bytes()
+def _log_batches(data: bytes, start: int) -> Iterator[tuple[bytes, int]]:
+    """``.log`` 의 쓰기 묶음마다 (조각을 이은 묶음, 그 끝 자리) — ``data`` 는 파일의 ``start`` 자리부터의 바이트다. 앱이 쓰는 중이라 덜 온 끝은
+    내지 않는다."""
     batch = bytearray()
-    p = 0
-    while p + 7 <= len(data):
+    p, end = start, start + len(data)
+    while p + 7 <= end:
         block_left = 32768 - (p % 32768)
         if block_left < 7:
             p += block_left
             continue
-        length = int.from_bytes(data[p + 4:p + 6], "little")
-        kind = data[p + 6]
-        frag = data[p + 7:p + 7 + length]
+        head = data[p - start:p - start + 7]
+        length, kind = int.from_bytes(head[4:6], "little"), head[6]
+        if p + 7 + length > end:
+            return
+        frag = data[p - start + 7:p - start + 7 + length]
         p += 7 + length
         if kind == 0 and length == 0:
             continue
@@ -235,11 +185,12 @@ def log_records(path: pathlib.Path):
         else:                        # 가운데 · 끝 조각
             batch += frag
         if kind in (1, 4):
-            yield from _batch_records(bytes(batch))
+            yield bytes(batch), p
             batch = bytearray()
 
 
-def _batch_records(b: bytes):
+def _batch_records(b: bytes) -> Iterator[Record]:
+    """묶음 안의 넣기 · 지우기."""
     if len(b) < 12:
         return
     seq = int.from_bytes(b[:8], "little")
@@ -290,6 +241,11 @@ def text_field(v: bytes, key: bytes) -> str | None:
         return raw.decode("latin-1")
 
 
+def true_field(v: bytes, key: bytes) -> bool:
+    i = _field_at(v, key)
+    return i >= 0 and v[i + 2 + len(key):i + 3 + len(key)] == b"T"
+
+
 def number_field(v: bytes, key: bytes) -> float | None:
     i = _field_at(v, key)
     if i < 0:
@@ -304,14 +260,78 @@ def number_field(v: bytes, key: bytes) -> float | None:
 
 TAG = re.compile(r"<[^>]+>")
 SPACE = re.compile(r"\s+")
-ENTITIES = {"&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'"}
+QUOTE = re.compile(r"<blockquote\b[^>]*>(?:(?!<blockquote\b).)*?</blockquote>", re.S | re.I)   # 가장 안쪽 인용 하나
+QUOTE_OPEN = re.compile(r"<blockquote\b.*", re.S | re.I)                                       # 안 닫힌 인용 — 끝까지 인용으로 친다
+WRITTEN = (                                    # 꾸밈을 글자로 — 이 차례다. 나머지 꾸밈은 벗긴다
+    (SPACE, " "),
+    (re.compile(r"""<a\b[^>]*\bhref=["']([^"']+)["'][^>]*>(.*?)</a>""", re.I), lambda m: m[2] if plain(m[2]) == html.unescape(m[1]) else f"{m[2]} ({m[1]})"),
+    (re.compile(r"""<(?:emoji\b|img\b(?=[^>]*schema\.skype\.com/Emoji))[^>]*\balt=["']([^"']*)["'][^>]*>""", re.I), r"\1"),
+    (re.compile(r" ?<li\b[^>]*> ?", re.I), "- "),
+    (re.compile(r" ?(?:<br ?/?>|</(?:p|div|li|tr|pre|h[1-6])>) ?", re.I), "\n"),
+    (re.compile(r" ?</t[dh]> ?", re.I), "\t"))
+PICTURE = re.compile(r"<img\b(?![^>]*schema\.skype\.com/Emoji)", re.I)
+BEFORE_CALL = re.compile("^[\\s\u2600-\u27bf\ufe0f\u200d\U0001f000-\U0001faff]+(?=!\\w)")      # 부르는 말 앞의 이모티콘 — 따옴표나 글머리표 뒤의 것은 부른 말이 아니라 보기다
+REPLY = re.compile(r"""<blockquote\b(?=[^>]*\bitemtype=["']http://schema\.skype\.com/Reply["'])[^>]*?\bitemid=["'](\d+)["'][^>]*>(.*?)(?:</blockquote>|$)""",
+                   re.S | re.I)
+PREVIEW = re.compile(r"""<p\b[^>]*itemprop=["']preview["'][^>]*>(.*?)</p>""", re.S | re.I)
 
 
-def plain(html: str) -> str:
-    s = TAG.sub(" ", html)
-    for k, r in ENTITIES.items():
-        s = s.replace(k, r)
-    return SPACE.sub(" ", s).strip()
+def plain(body: str) -> str:
+    return SPACE.sub(" ", html.unescape(TAG.sub(" ", body))).strip()
+
+
+def own_part(body: str) -> str:
+    """이 글에서 보낸 사람의 몫만 — 답장 · 전달 · 따옴 상자를 다 뗀다. 남의 말이 여기 섞이면 남이 부른 것에 봇이 움직인다."""
+    n = 1
+    while n:
+        body, n = QUOTE.subn(" ", body)
+    return QUOTE_OPEN.sub(" ", body)
+
+
+def as_typed(body: str) -> str:
+    """꾸밈을 벗긴 글자 — 문단 · 목록 · 링크의 주소 · 이모티콘은 글자로 남긴다."""
+    if not TAG.search(body):                       # 꾸밈 없는 글 — 줄바꿈이 글자로 온다
+        return html.unescape(body).strip()
+    for shape, as_text in WRITTEN:
+        body = shape.sub(as_text, body)
+    lines = html.unescape(TAG.sub("", body)).replace("\xa0", " ").split("\n")
+    return BEFORE_CALL.sub("", "\n".join(line.rstrip() for line in lines).strip())
+
+
+def split_reply(body: str) -> tuple[str, int, str]:
+    """답장이면 (답장 상자를 뗀 본문, 원글의 id, 앱이 넣은 원글 미리보기), 아니면 (본문, 0, ""). 상자가 글 머리에 없어도 뗀다."""
+    m = REPLY.search(body)
+    if not m:
+        return body, 0, ""
+    preview = PREVIEW.search(m.group(2))
+    return body[:m.start()] + " " + body[m.end():], int(m.group(1)), plain(preview.group(1)) if preview else ""
+
+
+PERSON = re.compile(r"8:orgid:([0-9a-f-]{36})", re.I)     # 회사 계정 하나를 가리키는 꼴
+
+
+def person_of(v: bytes) -> str:
+    m = PERSON.fullmatch(text_field(v, b"creator") or "")
+    return m[1].lower() if m else ""
+
+
+def files_of(v: bytes) -> tuple[tuple[str, str], ...]:
+    """붙은 파일의 (이름, 링크) — ``files`` 칸의 JSON 글자에서 읽는다. 새 앱의 꼴은 안 쟀다: 이름이나 링크를 못 알아본 것은 싣지 않고, 그 글은
+    글자 없는 글로 세어진다."""
+    try:
+        rows = json.loads(text_field(v, b"files") or "[]")
+    except ValueError:
+        return ()
+    found = []
+    for row in rows if isinstance(rows, list) else ():
+        if not isinstance(row, dict):
+            continue
+        info = row["fileInfo"] if isinstance(row.get("fileInfo"), dict) else {}
+        name = row.get("fileName") or row.get("title")
+        link = info.get("shareUrl") or info.get("fileUrl") or row.get("objectUrl")
+        if name and str(link).startswith("https://"):
+            found.append((str(name), link))
+    return tuple(found)
 
 
 def message_of(v: bytes) -> Message | None:
@@ -322,6 +342,8 @@ def message_of(v: bytes) -> Message | None:
     if not at or not conv:
         return None
     body = text_field(v, b"content") or ""
+    said, quoted, preview = split_reply(body)
+    own = own_part(body)
     return Message(
         conv=conv,
         cmid=text_field(v, MESSAGE_KEY) or str(at),
@@ -329,9 +351,16 @@ def message_of(v: bytes) -> Message | None:
         sender=text_field(v, b"imDisplayName") or "",
         kind=text_field(v, b"messageType") or "",
         thread=text_field(v, b"threadType") or "",
-        text=plain(body),
+        text=plain(said),
+        words=as_typed(own),
+        quoted=quoted,
+        preview=preview,
         deleted=(number_field(v, b"deletionTime") or 0) > 0 or (number_field(v, b"deleteTime") or 0) > 0,
         version=_version(v),
+        mine=true_field(v, b"isSentByCurrentUser"),
+        by=person_of(v),
+        pictured=bool(PICTURE.search(own)),
+        files=files_of(v),
     )
 
 
@@ -366,22 +395,44 @@ def room_of(v: bytes) -> Room | None:
     return Room(conv=conv, topic=text_field(v, b"topic") or "", members=_all_texts(v, b"displayName"), version=_version(v))
 
 
-def live_values(d: pathlib.Path) -> tuple[list[bytes], int]:
-    """떠 온 폴더의 산 값과 읽은 레코드 수 — 열쇠마다 순번이 가장 큰 레코드 하나만 서고, 그것이 지우기면 그 열쇠는 없다. 테이블 ·
-    로그에 같은 열쇠의 옛 판과 앱이 지운 것이 함께 남기 때문이다."""
-    latest: dict[bytes, tuple[int, int, bytes]] = {}
-    seen = 0
-    for f in sorted(d.glob("*.ldb")) + sorted(d.glob("*.log")):
-        records = table_records(f) if f.suffix == ".ldb" else log_records(f)
-        try:
-            for k, seq, kind, v in records:
-                seen += 1
-                old = latest.get(k)
-                if old is None or seq > old[0]:
-                    latest[k] = (seq, kind, v)
-        except (ValueError, IndexError, struct.error):
-            continue
-    return [v for _, kind, v in latest.values() if kind == PUT], seen
+Item = Message | Room | bytes | None                # 읽은 값 — ``WRAPPED`` 는 싸 둔 값, None 은 우리가 안 쓰는 값
+Row = tuple[bytes, int, int, Item]                  # 사용자 열쇠 · 순번 · 종류 · 읽은 값
+
+
+def keep_newest(best: dict[tuple[str, str], Message], m: Message) -> None:
+    """같은 글의 옛 판과 새 판이 함께 남는다 — 판이 큰 쪽을 남긴다."""
+    old = best.get((m.conv, m.cmid))
+    if old is None or m.version >= old.version:
+        best[(m.conv, m.cmid)] = m
+
+
+def _value(v: bytes) -> Item:
+    """값 하나를 읽는다 — 방 레코드가 먼저다: 마지막 글을 품은 방 레코드도 메시지 칸을 든다."""
+    if v.startswith(WRAPPED):
+        return WRAPPED
+    return room_of(v) or message_of(v)
+
+
+def table_rows(data: bytes) -> list[Row]:
+    """테이블 하나를 푼 줄들 — 깨진 자리부터는 버린다(앱이 쓰는 중이다)."""
+    rows: list[Row] = []
+    try:
+        for k, seq, kind, v in _table_records(data):
+            rows.append((k, seq, kind, _value(v)))
+    except (ValueError, IndexError, struct.error):
+        pass
+    return rows
+
+
+def log_rows(data: bytes, start: int = 0) -> tuple[list[Row], int]:
+    """로그의 ``start`` 자리부터를 푼 줄들과, 다 온 묶음의 끝 자리 — 다음에는 거기서부터 읽는다. 못 푸는 묶음은 건너뛴다 —
+    거기서 멈추면 그 뒤의 글을 영영 못 듣는다."""
+    rows: list[Row] = []
+    for batch, end in _log_batches(data, start):
+        with contextlib.suppress(ValueError, IndexError, struct.error):
+            rows += [(k, seq, kind, _value(v)) for k, seq, kind, v in _batch_records(batch)]
+        start = end
+    return rows, start
 
 
 def _version(v: bytes) -> float:
@@ -400,30 +451,31 @@ class Cache:
     wrapped: int                 # 밖으로 싸 둔 큰 값의 수 — 이 손이 안 읽은 값이다(긴 글 한 줄일 수 있다)
 
 
-def read_cache(d: pathlib.Path) -> Cache:
-    """떠 온 폴더를 한 번 훑어 메시지 줄과 방 레코드를 낸다. 메시지를 하나도 못 알아보면 ``CacheError`` 다 — 레코드를 하나도 못 풀었든,
-    풀었는데 꼴이 다르든 0 건으로 넘기지 않는다."""
-    if not any(d.glob("*.ldb")) and not any(d.glob("*.log")):
-        raise CacheError("캐시 폴더에 테이블(.ldb) · 로그(.log)가 없다")
-    values, seen = live_values(d)
+def messages_in(items: Iterable[Item]) -> list[Message]:
+    """받은 시각 차례의 글 — 같은 글은 큰 판 하나다."""
     best: dict[tuple[str, str], Message] = {}
+    for item in items:
+        if isinstance(item, Message):
+            keep_newest(best, item)
+    return sorted(best.values(), key=lambda m: m.at)
+
+
+def gathered(rows: Iterable[Row]) -> Cache:
+    """푼 줄들에서 산 것만 모은다 — 열쇠마다 순번이 가장 큰 줄 하나만 서고, 그것이 지우기면 그 열쇠는 없다. 메시지를 하나도 못 알아보면
+    ``CacheError`` 다 — 레코드를 하나도 못 풀었든, 풀었는데 꼴이 다르든 0 건으로 넘기지 않는다."""
+    latest: dict[bytes, Row] = {}
+    seen = 0
+    for row in rows:
+        seen += 1
+        old = latest.get(row[0])
+        if old is None or row[1] > old[1]:
+            latest[row[0]] = row
+    items = [item for _, _, kind, item in latest.values() if kind == PUT]
     rooms: dict[str, Room] = {}
-    wrapped = 0
-    for v in values:
-        if v.startswith(WRAPPED):
-            wrapped += 1
-            continue
-        r = room_of(v)                 # 방 레코드가 먼저다 — 마지막 글을 품은 방 레코드도 메시지 칸을 든다
-        if r is not None:
-            if r.conv not in rooms or r.version >= rooms[r.conv].version:
-                rooms[r.conv] = r
-            continue
-        m = message_of(v)
-        if m is not None:
-            k = (m.conv, m.cmid)
-            old = best.get(k)
-            if old is None or m.version >= old.version:
-                best[k] = m
+    for r in items:
+        if isinstance(r, Room) and (r.conv not in rooms or r.version >= rooms[r.conv].version):
+            rooms[r.conv] = r
+    best = messages_in(items)
     if not best:
         raise CacheError(f"캐시 레코드 {seen} 개를 읽었는데 메시지를 하나도 못 알아봤다 — Teams 앱 판이 바뀌어 꼴이 달라졌을 수 있다")
-    return Cache(sorted(best.values(), key=lambda m: m.at), rooms, wrapped)
+    return Cache(best, rooms, sum(item is WRAPPED for item in items))

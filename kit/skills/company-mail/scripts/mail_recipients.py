@@ -57,6 +57,11 @@ def field_of(r) -> str:
     return r.field if r.field in FIELD_WORDS else "to"
 
 
+def name_word(r) -> str:
+    """받는 사람 줄 하나의 이름 — 조직은 뒤에 표지를. 이름이 없으면 주소, 그것도 없으면 열쇠 그대로."""
+    return f"{r.name}{DEPT_WORD}" if r.kind == inbox.DEPT_TYPE else r.name or r.addr or r.notes
+
+
 def person_word(r) -> str:
     """받는 사람 줄 하나를 한 줄로 — 조직은 이름 뒤에 표지를, 주소가 없으면 열쇠 그대로."""
     name = f"{r.name}{DEPT_WORD}" if r.kind == inbox.DEPT_TYPE else r.name

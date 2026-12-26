@@ -27,5 +27,6 @@ HANDED_OUT = {
     "data_root.py": ("data_home",),
     "ledger_core.py": ("ABOUT", "ASK_SECONDS", "BadLedger", "Busy", "COVERS_NOTE", "LIGHTER", "LONG_SECONDS", "MOST_SECONDS", "NAME", "Period", "Writer", "asked_period", "big_fetch", "columns", "coverage", "held_back", "hold", "named", "partial", "query", "quoted", "read_only", "records", "spoken_seconds", "too_long", "UNIT_SECONDS"),
     "edge_cdp.js": ("edgeLine", "framesOf", "sleep", "waitFor"),
+    "edge_process.js": ("findEdge", "startEdge", "version", "waitPort"),
     "places.json": ("edge_port", "session_file"),
 }

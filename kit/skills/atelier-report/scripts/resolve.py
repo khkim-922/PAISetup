@@ -247,6 +247,22 @@ def seat_files(files: list[dict], snippets: list[str], page: dict) -> None:
         f["at"] = block_after(snippet, page.get("blocks") or [])
 
 
+def carried(found: dict, apart: bool, without: list[str]) -> tuple[dict, list[str]]:
+    """(렌더에 실을 칸, 함께 갈 남긴 말) — 찾은 지난 글(``found``)의 남긴 말에서 이번에 뺄 것(``without`` — 말의 열쇠)을 던다. 다른 글이라
+    했으면(``apart``) 그 표만 싣는다. 목록에 없는 열쇠면 `Stop`(설정)."""
+    words = {w["id"]: w["text"] for w in found.get("words") or []}
+    unknown = [key for key in without if key not in words]
+    if unknown:
+        raise Stop(EXIT_CONFIG, f"남긴 말에 그 열쇠가 없다: {', '.join(unknown)}",
+                   "about --source-file <원문> 이 내는 남긴 말 줄의 첫 칸을 --without 에 준다")
+    if not found.get("last"):
+        return {}, []
+    if apart:
+        return {"again": {"apart": True}}, []
+    go = [text for key, text in words.items() if key not in without]
+    return {"kept": go, "again": {"kind": found.get("kind") or ""}}, go
+
+
 def lost_figures(sent: int, raw: bytes) -> int:
     """원문에 박아 보낸 그림 가운데 받은 판에 안 앉은 수 — 모델이 자리 줄을 지우면 아뜰리에는 그 그림을 아무 데도 안 놓는다."""
     return max(sent - len(set(SEATED_FIGURE.findall(raw))), 0)

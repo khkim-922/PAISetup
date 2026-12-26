@@ -21,8 +21,17 @@
    ```
 
    사람 없이 도는 코드가 사람에게 알릴 때(기준을 넘었다 · 세션이 끊겨 멈췄다)는 같은 자리에서 `import mailer` 로 싣고 `mailer.send` 로
-   본인 주소에 보낸다 — 중계는 로그인이 없어 세션이 끊긴 때에도 나간다. 본인 주소는 세션이 선 때 스킬 company-directory 의 `find --me`
-   로 받아 둔다. 사람이 대화에 있으면 이 손이 아니라 웹메일 길(스킬 `company-mail` 의 임시저장 → 확인 → 보내기)로 보낸다.
+   본인 주소에 보낸다 — 중계는 로그인이 없어 세션이 끊긴 때에도 나간다. 파일을 안 열어도 보일 그림은 `pictures` 로 본문 안에 싣는다. 본인 주소는 세션이 선 때 스킬 company-directory 의 `find --me`
+   로 받아 둔다. 대화에서 본인에게 보내는 것은 `mail.py to-me`, 남에게 보내는 것은 늘 웹메일 길(스킬 `company-mail` 의 임시저장 → 확인 → 보내기)이다.
+   앱이 내주는 이름을 쓰는 꼴은 이렇다 — 내준 이름의 표는 `handout.py` 이고, 거기 없는 이름은 판이 바뀌면 사라진다
+
+   | 앱이 할 일 | 부르는 것 |
+   |---|---|
+   | 보낼 중계의 자리(이름 · 포트) — 닿나는 앱이 두드려 본다 | `mailer.settings()` |
+   | 아뜰리에 지면을 형태(`mail` 문서 · `web` 웹페이지 · `deck` 장표)대로 한 통으로 — 무엇이 본문이고 무엇이 붙나 | `mailer.send(**letter.pack(형태, 제목, html, …), to=본인, sender=본인)` |
+   | 첫 화면 · 첫 장의 그림 | `first_picture.shoot(send, 형태, html)` — `send` 는 앱이 띄운 브라우저 탭의 CDP 부름이다. 브라우저를 새로 안 띄운다. 지면의 스크립트가 끝없이 돌면 답이 안 오니, `first_picture.limit_s(형태)` 초를 넘기면 앱이 그 브라우저를 끊는다 |
+   | 왜 못 보냈나 | `mailer.failure(exc)` — 갈래(`kind` — `address` · `busy` · `big` · `content` · `unreachable` · `config` · `other`, 이 낱말이 앱과의 약속이다) · 중계가 이미 받았을 수 있나(`unsure`) · 주소와 본문이 안 든 까닭 한 줄(`fact`). 사람에게 할 말은 앱이 갈래마다 제 말로 짓고, `unsure` 면 다시 보내라고 하지 않는다 |
+
    이 스킬이 안 깔린 자리(회사 방식으로 배포한 서버)의 앱은 `~/.claude/posco/ENV-posco.md` 「네트워크 접근」 의 잰 값으로 짓는다
 2. 세션 쿠키 파일은 스킬 ep-login 의 받는 손이 남기고 그 자리를 끝 줄로 알린다 — 그 경로를 `inbox.Mailbox(url, <자리>)` 로 넘긴다.
    메일함 주소는 `inbox.discover_mailbox("http://<메일 서버>", <세션 파일>)` 가 그 세션에 로그인한 사람의 것을 낸다. 세션이 끊기면

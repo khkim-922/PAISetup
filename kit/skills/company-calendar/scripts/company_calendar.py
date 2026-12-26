@@ -88,6 +88,7 @@ STARTS = {
     "new": Start("새 일정", "빠른 등록 화면 — 내 기본 일정함에 한 건. 참석자 · 참조 칸은 늘 비워 누구에게도 알림이 안 간다"),
     "event": Start("내 일정 한 건", "show 가 보인 일정 줄 — 그 줄의 handle", "--handle"),
 }
+END_UNSAID = "사람이 끝을 안 말했으면 찾아보고 없으면 한 시간으로 잡아 그렇게 잡았다고 말한다"
 ON_SCREEN = f"사람에게 {SCREEN}에서 하시라 권한다"
 EDIT_ON_SCREEN = f"한 건 고치기는 제목 · 장소 · 시각만 받는다(일정 화면의 미리 보기 [저장] · 끌어 옮기기와 같은 크기). {ON_SCREEN}(그 일정의 [상세보기])"
 NEW_ONLY = f"넣을 때만 고른다 — 넣은 일정의 이 칸은 {SCREEN}의 [상세보기]에서 고친다"
@@ -96,7 +97,7 @@ CHANGES = {
     "start": Change((("--start", {"help": f"{STAMP_HELP} — 하루 종일이면 YYYY-MM-DD(첫날)"}),), ("new", "event"),
                     "시작 — 한 건 고치기에서 시작만 주면 길이를 지켜 옮긴다", "", ("new",)),
     "end": Change((("--end", {"help": f"{STAMP_HELP} — 하루 종일이면 YYYY-MM-DD(끝날 · 그날도 든다)"}),), ("new", "event"),
-                  "끝 — 사람이 끝을 안 말했으면 지어 넣지 말고 묻는다", "", ("new",)),
+                  f"끝 — 새로 넣을 때 {END_UNSAID}. 한 건 고치기에서 끝을 안 말했으면 안 준다(길이를 지킨다)", "", ("new",)),
     "place": Change((("--place", {}),), ("new", "event"), "장소 — 60 자에서 자른다. 회의실 예약은 아니다(스킬 company-meeting-room)", ""),
     "note": Change((("--note", {}),), ("new",), "설명 — 80 자에서 자른다", EDIT_ON_SCREEN),
     "private": Change((("--private", {"action": "store_const", "const": True}),), ("new",),
@@ -605,7 +606,7 @@ def edit_clashes(agenda, reader, hit, start: datetime, end: datetime, read: tupl
 
 # 값이 안 서는 까닭(agenda.values_unfit)마다 멈춤 말 — 넣을 판은 제목부터, 고칠 판은 시각부터 댄다(차례가 말의 차례다)
 WANT_UNFIT = {"no_title": "제목이 비었다(보이지 않는 글자만 들었다). 다음: 사람에게 보일 제목을 --title 로 준다",
-              "backwards": "끝({end})이 시작({start})보다 앞이거나 같다. 다음: 끝을 시작 뒤로 준다 — 사람이 끝을 안 말했으면 지어 넣지 말고 묻는다"}
+              "backwards": "끝({end})이 시작({start})보다 앞이거나 같다. 다음: 끝을 시작 뒤로 준다 — " + END_UNSAID}
 EDIT_UNFIT = {"backwards": "옮길 끝({end})이 시작({start})보다 앞이거나 같다. 다음: 시작만 주면 길이를 지켜 옮긴다 — 끝을 주려면 시작 뒤로 준다",
               "no_title": "제목을 비울 수는 없다. 다음: 바꿀 제목을 --title 로 준다 — 제목을 안 바꾸면 --title 을 뺀다"}
 
@@ -1059,8 +1060,8 @@ def teams_times(args) -> tuple[datetime | None, datetime | None]:
     if end is not None and start is None:
         raise Stop(EXIT_ARGS, "args", "--end 만 주고 --start 가 없다 — 끝이 시작 뒤인지 못 본다. 다음: --start 를 함께 준다")
     if start is not None and end is not None and end <= start:
-        raise Stop(EXIT_ARGS, "args", f"끝({stamp(end)})이 시작({stamp(start)})보다 앞이거나 같다. 다음: 끝을 시작 뒤로 준다 — 사람이 끝을 안 "
-                                      "말했으면 지어 넣지 말고 묻는다")
+        raise Stop(EXIT_ARGS, "args", f"끝({stamp(end)})이 시작({stamp(start)})보다 앞이거나 같다. 다음: 끝을 시작 뒤로 준다 — "
+                                      f"{END_UNSAID}")
     return start, end
 
 
@@ -1430,7 +1431,7 @@ def parser() -> argparse.ArgumentParser:
     t = sub.add_parser("teams-meeting", help=f"⚠ {TEAMS_HELP}")
     t.add_argument("--title", help="회의 제목 — 한 줄로 싣는다")
     t.add_argument("--start", help=f"시작 — {STAMP_HELP} 나 「<날 말> HH:MM」")
-    t.add_argument("--end", help="끝 — 시작과 같은 꼴. 사람이 끝을 안 말했으면 지어 넣지 말고 묻는다")
+    t.add_argument("--end", help=f"끝 — 시작과 같은 꼴. {END_UNSAID}")
     t.add_argument("--note", help="설명(회의 내용 칸) — 줄바꿈도 그대로. 길면 주소 한도에 걸린다")
     t.add_argument("--to", nargs="*", default=None, metavar="메일", help="참석자 메일 주소(빈칸 · 쉼표로 여럿)")
     ep_command.add_people_file(t, "사람마다 그 메일 주소로 참석자에 넣는다(주소가 없는 분이 있으면 안 연다)")

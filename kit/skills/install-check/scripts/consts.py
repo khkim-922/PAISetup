@@ -46,9 +46,7 @@ ARTIFACT_MAX_BYTES = (
 # ── 캐시 ──
 CACHE_DIR = ".install-check"  # 홈 아래 — 라이선스 분류 목록을 받아 둔다
 LICENSEDB_DAYS = 30  # 받아 둔 라이선스 목록을 다시 안 받고 쓰는 날
-RUN_ROOT = (
-    "install-check"  # 임시 폴더 아래 — 한 판의 사실 파일과 받은 압축본이 서는 자리
-)
+RUN_ROOT = "install-check"  # 임시 폴더 아래 — 한 판의 사실 파일이 서는 자리(받은 압축본은 점검 뒤 지운다)
 
 # ── 대상 종류 ──
 KIND_NPM = "npm"

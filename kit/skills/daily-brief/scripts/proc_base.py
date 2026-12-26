@@ -15,6 +15,10 @@ import subprocess
 import sys
 from typing import Any
 
+# 스캔 한 판이 손을 부르는 시간의 상한(초) — 넘으면 다 본 상자까지 적고 다음 판이 잇는다. 일일 보고의 시계가 청한 판이 앞 판의 잠금을 이만큼
+# 기다린다 — 앞 판은 이 안에서 손을 놓는다
+SCAN_RUN_BUDGET_S = 15 * 60
+
 
 def quiet() -> dict[str, Any]:
     """창 없는 실행(작업 스케줄러의 pythonw)에서 띄운 손 · 손이 띄우는 node 가 콘솔 창을 안 띄우게 하는 `subprocess` 인자 — 창 없는 콘솔을 준다."""

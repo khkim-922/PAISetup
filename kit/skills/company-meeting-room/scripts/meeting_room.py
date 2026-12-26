@@ -83,13 +83,14 @@ HELD = ("booking", "copy", "series")      # 있던 예약에서 출발한다 —
 IN_PLACE = ("booking", "series")          # 있던 예약을 그 자리에서 다룬다(고치기 · 취소의 출발) — 새 예약이 서지 않는다
 SERIES_FIXED = "반복 전체의 시각 · 회의실 바꾸기는 아직 안 쟀다 — 사람에게 회의실 예약 화면에서 하시라 권한다"
 NEW_EMPTY = "새 예약은 참석자가 비어 있다 — --to · --to-file 로 준다"
+END_UNSAID = "사람이 끝을 안 말했으면 찾아보고 없으면 한 시간으로 잡아 그렇게 잡았다고 말한다"
 CHANGES = {
     "room": Change((("--room", {"action": ep_command.Again}),), ONE, "회의실 — id 나 이름 · 지역 · 건물 · 층의 일부(한 곳만 걸려야 한다)", SERIES_FIXED,
                    need=("new",), unmeasured=("booking",)),
     "title": Change((("--title", {}),), ALL, "제목", need=("new",)),
     "start": Change((("--start", {"help": STAMP_HELP}),), ONE, "시작 — 있던 예약 · 본뜨기에 시작만 주면 길이를 그대로 둔다", SERIES_FIXED,
                     need=("new", "copy")),
-    "end": Change((("--end", {"help": STAMP_HELP}),), ONE, "끝 — 사람이 끝을 안 말했으면 지어 넣지 말고 묻는다", SERIES_FIXED, need=("new",)),
+    "end": Change((("--end", {"help": STAMP_HELP}),), ONE, f"끝 — 새로 넣을 때 {END_UNSAID}. 있던 예약 · 본뜨기에서 끝을 안 말했으면 안 준다(길이가 그대로다)", SERIES_FIXED, need=("new",)),
     "until": Change((("--until", {"metavar": "YYYY-MM-DD"}),), ("new", "copy"),
                     "반복 — 이 날까지 업무일(주말 · 공휴일 빼고)마다 같은 시각에 한 회차씩. 공휴일은 앱이 뺀다",
                     "반복은 새로 넣을 때만 정한다 — 있던 예약을 반복으로 바꾸지 않는다. 반복 전체는 --series 로 고친다"),
@@ -919,7 +920,7 @@ def free_span(args) -> tuple[datetime, datetime]:
     start, end = stamp_of(args.start), stamp_of(args.end)
     if end <= start:
         raise Stop(EXIT_ARGS, "args", f"--end({stamp(end)})가 --start({stamp(start)})보다 앞이거나 같다. 다음: 끝을 시작 뒤로 준다 — "
-                                      "사람이 끝을 안 말했으면 지어 넣지 말고 묻는다")
+                                      f"{END_UNSAID}")
     return start, end
 
 

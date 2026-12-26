@@ -1,63 +1,56 @@
 """보고 창 머리의 「비서에게 부탁하기」 — 친 말을 채운 대화를 그 사람이 쓰는 앱에 연다: VS Code 의 작업 폴더 창의 Claude Code, Copilot 앱, 그 앱이
-없으면 새 콘솔 창의 Copilot CLI. 어느 앱이 먼저인가는 곁의 `app_choice.py` 가 가른다. 일일 보고 스킬의 여는 손.
+없으면 새 콘솔 창의 Copilot CLI. 창 곁의 손(`presses.collect_ask`)이 부탁을 거둬 `take` 를 부르고 끝을 그 창에 돌려 적는다.
 
-창 곁의 손(곁의 `presses.py`)이 창의 부탁(localStorage `brief_const.ASK_KEY`)을 거둬 `take` 를 부르고, 끝을 그 창에 돌려 적는다. 창을 지을 때
-`opener` 가 칸을 세울지 정한다. 모델은 이 길에 없다 — 친 말을 읽어 무엇을 가르지 않고, 정해 둔 주소 둘(`LINK_HEAD` · `APP_LINK_HEAD`)만 연다.
-말은 입력 칸에 채워질 뿐 보내지지 않는다 — 엔터는 사람이 친다.
+모델은 이 길에 없다 — 친 말을 읽어 무엇을 가르지 않고, 정해 둔 주소 둘(`LINK_HEAD` · `APP_LINK_HEAD`)만 연다. 말은 입력 칸에 채워질 뿐 보내지지
+않는다. 채워 두는 길이 없는 Copilot CLI 만 바로 시작한다.
 
-VS Code 판의 차례 — VS Code 를 등록된 `vscode:` 처리기에서 찾는다 · 확장과 작업 폴더가 있나 본다 · 첫마디를 짓는다 · 두 번 인코딩해 길이를 본다 ·
-`Code.exe <작업 폴더>` · VS Code 창들 가운데 z 차례 맨 위 창의 제목이 작업 폴더를 대기를 기다린다(천장만 둔다) · 주소를 연다 · 그 창을 앞에
-세워 본다(Windows 가 안 들어주면 작업 표시줄 단추를 깜빡인다 — 흉내 낸 입력은 안 쓴다).
-주소만 열면 VS Code 는 마지막으로 올라온 창(다른 폴더 · 되살린 지난 창)에 연다 — 그래서 폴더 창을 먼저 올린다. 확장은 VS Code 가 한 번 푼
-query 를 다시 풀어, 한 번만 인코딩하면 `&` 에서 잘리고 `+` 는 빈칸이 되고 `%` 가 끼면 한글까지 깨진다 — 그래서 두 번 인코딩한다.
-Copilot 앱 판 — 앱이 등록한 `ghapp:` 처리기에 말을 한 번 인코딩해 건넨다. 앱이 「새 세션을 열까」를 먼저 묻고, 허락하면 말이 채워진다. 그 세션은
-작업 폴더에서 돌지 않아 첫마디에 작업 폴더의 자리를 댄다.
-Copilot CLI 판 — 부탁 글을 작업 폴더의 `ASK_DIR` 에 한 장 쓰고, `copilot [--resume=<세션>] -i "<그 글을 읽으라는 한 줄>"` 을 새 콘솔로 띄운다.
-Copilot CLI 는 말을 채워 두는 길이 없어 `-i` 로 바로 보낸다. ⚠ npm 이 깐 copilot 은 `.cmd` 셔틀이라 cmd.exe 가 인자를 다시 읽는다 — 친 말을
-인자로 넘기면 「&」 뒤가 명령으로 돈다. 그래서 인자에는 우리가 지은 한 줄(파일 자리)만 싣고, 그 자리에 cmd.exe 가 읽는 글자가 들면 안 띄운다.
-무엇을 지키고 왜 그런가는 `references/DESIGN.md` 「비서에게 부탁하기」가 든다.
+⚠ npm 이 깐 copilot 은 `.cmd` 셔틀이라 cmd.exe 가 인자를 다시 읽는다 — 친 말을 인자로 넘기면 「&」 뒤가 명령으로 돈다. 그래서 인자에는 우리가 지은
+한 줄(파일 자리)만 싣고, 그 자리에 cmd.exe 가 읽는 글자가 들면 안 띄운다.
+길마다의 차례와 까닭(작업 폴더 창을 먼저 올린다 · 앱마다 채우는 길)은 `references/DESIGN-window.md` 「비서에게 부탁하기」가 든다.
 """
 
 from __future__ import annotations
 
 import contextlib
+import functools
 import os
 import pathlib
 import re
 import secrets
 import shutil
 import subprocess
-import sys
 import time
 import urllib.parse
+from collections.abc import Callable
 from datetime import datetime
 from typing import Iterator, NamedTuple
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 brief_const.py · 보고 글 읽기 · store.py — `-I` 로 돌아도 싣는다
-import brief_const as C  # noqa: E402
-from app_choice import choice, user_env, wanted  # noqa: E402
-from cli_answer import copilot_program  # noqa: E402 — 대답하는 Copilot CLI 만 「있다」(VS Code 의 발판은 진짜가 없으면 못 띄운다)
-from brief_inline import plain  # noqa: E402
-from detach import start_detached  # noqa: E402
-from brief_text import parse  # noqa: E402
-import store as S  # noqa: E402
+import brief_const as C
+from app_choice import choice, user_env, wanted
+from cli_answer import copilot_program
+from brief_files import with_materials
+from brief_inline import plain
+from detach import start_detached
+from brief_text import parse
+import store as S
 
+RULES = pathlib.Path(__file__).resolve().parents[1] / "lane.md"   # 첨부를 여는 규칙이 선 글 — 보고 창에서 연 대화도 그대로 따른다
 LINK_HEAD = "vscode://anthropic.claude-code/open?"   # 여는 주소는 이 처리기 하나다 — Claude Code 확장의 주소 처리기(채우기만 하고 안 보낸다)
 APP_LINK_HEAD = "ghapp://session/new?prompt="        # Copilot 앱의 새 세션 — 채우기만 하고 안 보낸다. 웹을 거치는 주소(github.com/copilot/app)는 말이 밖으로 나가 안 쓴다
 EXTENSION_ID = "anthropic.claude-code"
 HANDLER_KEY, APP_HANDLER_KEY = r"vscode\shell\open\command", r"ghapp\shell\open\command"   # HKEY_CLASSES_ROOT 아래 — 사용자 설치(HKCU)와 모든 사용자 설치(HKLM)를 합쳐 보인다
 WORK_ENV = "PAISETUP_WORK"                     # 작업 폴더 — 설치기가 사용자 환경값으로 심는다
 EXT_ENV = "VSCODE_EXTENSIONS"                  # VS Code 가 확장 자리로 먼저 읽는 값
+ASK_DIR = ".brief-asks"                        # 작업 폴더 안 — 부탁에 딸린 근거와 자리 한 장씩(그 대화가 읽는다)
 URL_MOST = 32_000                              # 여는 주소의 끝 — Windows 명령 줄 한도(32,767)가 자다. 넘기면 주소가 끝까지 안 간다
 STEP_S = 0.05                                  # 작업 폴더 창이 맨 위에 섰나를 다시 보는 사이
+BACK_SAID = "(보고 창에서 보낸 부탁입니다. 근거와 자료는 이 파일에 모아 두었습니다 — {path})"   # 채운 말 뒤에 서는 한 줄 — 비서만 볼 것은 다 그 파일이 든다
 # Copilot 에 보내는 한 줄 — 부탁 글은 파일로 주고 인자에는 이 한 줄만 싣는다(머리말의 ⚠). 자리에 이 글자가 들면 cmd.exe 가 다시 읽어 안 띄운다
 COPILOT_ASK = "보고 창에서 보낸 부탁입니다 — {path} 를 읽고 그 부탁대로 해 주세요. → 뒤가 빈 물음이 있으면 그 답부터 여쭤 주세요."
 CMD_UNSAFE = set('&|<>^%"!')
-# 손이 띄운 쪽에서 물려받았을 수 있는 표지 — VS Code 를 띄우고 주소를 열기 전에(맡긴 일의 지킴이는 claude 를 띄우기 전에) 손의 환경에서 걷는다.
-# 앞의 여섯은 이 PC 에서 도는 Claude Code 세션의 것이다(창 곁의 손을 대화가 띄웠으면 손이 든다) —
-# 꺼져 있던 VS Code 가 물려받으면 그 터미널에서 띄운 claude 가 「세션 안의 세션」으로
-# 읽는다(확장이 제 손을 띄울 때 걷는 이름과 같다). 뒤는 VS Code 확장 호스트가 제 아래 프로세스에 거는 것이다(대화가 VS Code 의 Claude Code
-# 였으면 손까지 내려온다) — ELECTRON_RUN_AS_NODE 를 든 Code.exe 는 창을 안 띄우고 Node 로 돈다
+# 손이 띄운 쪽에서 물려받았을 수 있는 표지 — VS Code 를 띄우고 주소를 열기 전에(맡긴 일의 지킴이는 claude 를 띄우기 전에) 환경에서 걷는다. 앞의 여섯은
+# Claude Code 세션의 것이라, 꺼져 있던 VS Code 가 물려받으면 그 터미널의 claude 가 「세션 안의 세션」으로 읽는다. 뒤는 VS Code 확장 호스트가 거는
+# 것이다 — ELECTRON_RUN_AS_NODE 를 든 Code.exe 는 창을 안 띄우고 Node 로 돈다
 CARRIED_MARKS = ("CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "TRACEPARENT", "TRACESTATE",
                  "ELECTRON_RUN_AS_NODE", "VSCODE_IPC_HOOK", "VSCODE_IPC_HOOK_CLI", "VSCODE_PID", "VSCODE_CWD", "VSCODE_NLS_CONFIG",
                  "VSCODE_HANDLES_UNCAUGHT_ERRORS", "VSCODE_ESM_ENTRYPOINT", "VSCODE_CODE_CACHE_PATH", "VSCODE_CRASH_REPORTER_PROCESS_TYPE")
@@ -142,10 +135,10 @@ def cli_way() -> Way | None:
     return Way(C.CLI_COPILOT, program) if program else None
 
 
-def copilot_way() -> Way | None:
-    """Copilot 으로 여는 길 — 말을 채워 두는 앱이 먼저, 없으면 CLI. 둘 다 없으면 None."""
+def copilot_way(cli: Callable[[], Way | None] | None = None) -> Way | None:
+    """Copilot 으로 여는 길 — 말을 채워 두는 앱이 먼저, 없으면 CLI(`cli` — 안 주면 `cli_way`). 둘 다 없으면 None."""
     app = copilot_app()
-    return Way(C.COPILOT_APP, app) if app else cli_way()
+    return Way(C.COPILOT_APP, app) if app else (cli or cli_way)()
 
 
 def way_of(folder: pathlib.Path | None) -> Way:
@@ -160,17 +153,14 @@ def way_back(cli: str) -> Way | None:
     return {C.CLI_CLAUDE: claude_way, C.CLI_COPILOT: cli_way}.get(cli, lambda: None)()
 
 
-def can_choose(folder: pathlib.Path | None) -> bool:
-    """창에서 앱을 고르게 하나 — 이미 고르셨거나, 두 앱의 명령줄이 다 이 PC 에 있을 때. 하나뿐이면 고를 것이 없다."""
-    return bool(choice(folder)) or (shutil.which(C.CLI_CLAUDE) is not None and copilot_program() is not None)
-
-
 def openers(folder: pathlib.Path | None) -> dict[str, str]:
-    """창에서 앱을 고르는 PC(`can_choose`)에서 고르심마다 새 부탁을 여는 앱 — {갈래: 앱}. 창이 고르심을 따라 설명을 바꾼다. 고를 것이 없으면 빈 것."""
-    if not can_choose(folder):
+    """창에서 앱을 고르는 PC(이미 고르셨거나 두 앱의 명령줄이 다 있다)에서 고르심마다 새 부탁을 여는 앱 — {갈래: 앱}. 창이 고르심을 따라 설명을 바꾼다. 고를 것이
+    없으면 빈 것. Copilot CLI 는 물을 때마다 뜨는 프로그램이라 한 번만 묻는다."""
+    cli = functools.cache(cli_way)
+    if not choice(folder) and (shutil.which(C.CLI_CLAUDE) is None or cli() is None):
         return {}
-    claude, copilot = claude_way(), copilot_way()
-    return {C.CLI_CLAUDE: (claude or copilot or Way("", None)).app, C.CLI_COPILOT: (copilot or claude or Way("", None)).app}
+    claude, copilot = claude_way(), copilot_way(cli)
+    return {kind: way.app if way else "" for kind, way in ((C.CLI_CLAUDE, claude or copilot), (C.CLI_COPILOT, copilot or claude))}
 
 
 def opener(folder: pathlib.Path | None) -> str:
@@ -194,16 +184,27 @@ def work_folder() -> tuple[pathlib.Path | None, str]:
 
 # ── 첫마디 · 주소 ────────────────────────────────────────────────────────────
 
-def prefill(words: str, title: str, brief: pathlib.Path | None) -> str:
-    """입력 칸에 채울 글 — 친 말, 빈 줄, 어느 보고 창에서 보낸 부탁인가, 그 보고 글의 자리. 친 말은 고치지 않는다."""
-    lines = [words, "", f"— {title} 창에서 보낸 부탁입니다" if title else "— 보고 창에서 보낸 부탁입니다"]
-    return "\n".join(lines + ([f"· 보고 글: {brief}"] if brief else []))
+def apart(folder: pathlib.Path, work: pathlib.Path, words: str, title: str, brief: pathlib.Path | None) -> tuple[str, str]:
+    """창이 보낸 말 → (사람이 하는 말, 비서만 볼 글 한 장 — 카드의 근거 · 자료의 자리 · 보고 글 · 첨부를 여는 규칙 · 작업 폴더). 말은 고치지 않는다."""
+    said, _, back = words.partition(C.ASK_BACK)
+    where = f"{title} 창" if title else "보고 창"
+    rules = f"메일의 첨부와 링크: {RULES.as_posix()} 의 「첨부」 절대로 — 모르는 주소의 것은 안 열기"
+    lines = [f"# {where}에서 보낸 부탁의 근거", "", *([with_materials(folder, back.strip()), ""] if back.strip() else []),
+             *([f"보고 글: {brief}"] if brief else []), rules, f"작업 폴더: {work}"]
+    return said.strip(), "\n".join(lines) + "\n"
+
+
+def written(work: pathlib.Path, text: str) -> pathlib.Path:
+    """부탁에 딸린 글 한 장을 작업 폴더의 `ASK_DIR` 에 쓴 자리."""
+    path = work / ASK_DIR / f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
 
 
 def link(text: str, session: str = "", app: str = C.CLI_CLAUDE) -> str:
-    """여는 주소. Copilot 앱(`app`)이면 글을 한 번 인코딩한 새 세션의 주소다. VS Code 의 Claude Code 면 글을 두 번 퍼센트 인코딩한다(VS Code 가 한 번 · 확장이 한 번 푼다). `session` 을 주면 그 대화를 이어 연다(뒤에서 돈 실행의
-    세션 — 확장의 세션 목록에 드는 것만 이어진다: 작업 폴더에서 돌았고, 띄운 쪽 이름이 프로그램의 것(`sdk-*`)이 아니다. 목록에 없으면 확장은
-    새 대화를 연다)."""
+    """여는 주소 — Copilot 앱(`app`)이면 글을 한 번, VS Code 의 Claude Code 면 두 번 퍼센트 인코딩한다(VS Code 가 한 번 · 확장이 한 번 푼다). `session` 을
+    주면 그 대화를 이어 연다 — 확장의 세션 목록에 드는 것만 이어지고(작업 폴더에서 돌았고, 띄운 쪽 이름이 `sdk-*` 가 아니다), 없으면 새 대화다."""
     if app == C.COPILOT_APP:
         return APP_LINK_HEAD + urllib.parse.quote(text, safe="")
     head = LINK_HEAD + (f"session={urllib.parse.quote(session, safe='')}&" if session else "")
@@ -278,8 +279,8 @@ def names_folder(title: str, name: str) -> bool:
 
 
 def shed_marks() -> None:
-    """손의 환경에서 물려받은 표지(`CARRIED_MARKS`)를 걷는다 — 손이 띄우는 VS Code 와 손이 여는 주소(ShellExecute 가 손의 환경을 넘긴다)가
-    다 이 환경을 받는다. 사람이 둔 VS Code 의 값(VSCODE_APPDATA · VSCODE_EXTENSIONS)은 그대로 둔다."""
+    """손의 환경에서 물려받은 표지(`CARRIED_MARKS`)를 걷는다 — 손이 띄우는 VS Code 와 손이 여는 주소가 다 이 환경을 받는다. 사람이 둔 VS Code 의
+    값(VSCODE_APPDATA · VSCODE_EXTENSIONS)은 그대로 둔다."""
     for name in [k for k in os.environ if k.upper() in CARRIED_MARKS]:
         os.environ.pop(name, None)
 
@@ -296,8 +297,7 @@ def token_free() -> Iterator[None]:
 
 
 def raise_folder(exe: pathlib.Path, work: pathlib.Path) -> None:
-    """`Code.exe <작업 폴더>` — 그 폴더 창이 있으면 VS Code 창들 맨 위로 올리고, 없으면 새 창으로 연다. 기다리지 않는다. 꺼져 있던 VS Code 를
-    이 부름이 띄우면 그 VS Code 가 손보다 오래 산다 — 손이 든 작업 묶음(job)에서 떼어 띄운다."""
+    """`Code.exe <작업 폴더>` — 그 폴더 창이 있으면 VS Code 창들 맨 위로 올리고, 없으면 새 창으로 연다. 기다리지 않는다."""
     cmd = [str(exe), str(work)]
     failed = start_detached(lambda kw: subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                                         close_fds=True, cwd=str(work), **kw))
@@ -306,8 +306,8 @@ def raise_folder(exe: pathlib.Path, work: pathlib.Path) -> None:
 
 
 def wait_top(exe: pathlib.Path, name: str | None, ceiling: float, tick=lambda: None) -> int | None:
-    """그 앱의 맨 위 창의 제목이 폴더 `name` 을 댈 때까지(None 이면 창이 설 때까지) — 그 창의 핸들. 천장까지 안 서면 None. 기다리는 동안 `tick` 을 거듭 부른다(손이 살아 있다는
-    숨 표 — 꺼져 있던 앱이 뜨는 동안 창이 손을 없다고 읽지 않게)."""
+    """그 앱의 맨 위 창의 제목이 폴더 `name` 을 댈 때까지(None 이면 창이 설 때까지) — 그 창의 핸들. 천장까지 안 서면 None. 기다리는 동안 `tick` 을 거듭
+    부른다(손의 숨 표)."""
     end = time.monotonic() + ceiling
     while True:
         top = top_window(exe)
@@ -320,8 +320,7 @@ def wait_top(exe: pathlib.Path, name: str | None, ceiling: float, tick=lambda: N
 
 
 def bring_forward(hwnd: int) -> bool:
-    """그 창을 앞에 세워 본다 — 섰으면 True. Windows 는 사람이 다른 창을 쓰는 동안 뒤의 프로세스가 앞 창을 바꾸는 것을 막는다. 그때는 그 창의
-    작업 표시줄 단추를 그 창이 앞에 설 때까지 깜빡인다(FlashWindowEx). 흉내 낸 입력은 쓰지 않는다."""
+    """그 창을 앞에 세워 본다 — 섰으면 True. Windows 가 막으면(사람이 다른 창을 쓰는 동안) 그 창의 작업 표시줄 단추를 앞에 설 때까지 깜빡인다."""
     import ctypes
     import ctypes.wintypes as wt
     u = _user32()
@@ -357,14 +356,12 @@ def folder_front(exe: pathlib.Path, work: pathlib.Path, tick) -> tuple[int | Non
 
 
 def open_copilot(program: pathlib.Path, work: pathlib.Path, text: str, session: str, when: str) -> tuple[str, str]:
-    """Copilot CLI 판 — 부탁 글을 작업 폴더의 `ASK_DIR` 에 쓰고 `copilot [--resume=<세션>] -i <한 줄>` 을 작업 폴더에서 새 콘솔로 떼어 띄운다. 기다리지
-    않는다. 내는 것 — (끝, 그 창에 적을 말). 자리에 cmd.exe 가 읽는 글자(`CMD_UNSAFE`)가 들면 아무것도 안 쓰고 안 띄운다."""
-    path = work / C.ASK_DIR / f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}.md"
-    line = COPILOT_ASK.format(path=path.as_posix())
-    if CMD_UNSAFE & set(line):
+    """Copilot CLI 판 — 부탁 글을 `ASK_DIR` 에 쓰고 `copilot [--resume=<세션>] -i <한 줄>` 을 작업 폴더에서 새 콘솔로 떼어 띄운다. 기다리지 않는다.
+    내는 것 — (끝, 그 창에 적을 말)."""
+    if CMD_UNSAFE & set(work.as_posix()):
         return FAILED, WORDS["unsafe"].format(path=work)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    path = written(work, text)
+    line = COPILOT_ASK.format(path=path.as_posix())
     cmd = [str(program), *([f"--resume={session}"] if session else []), "-i", line]
     with token_free():
         failed = start_detached(lambda kw: subprocess.Popen(cmd, close_fds=True, cwd=str(work), **console(kw)))
@@ -381,10 +378,9 @@ def console(kw: dict) -> dict:
 
 
 def take(folder: pathlib.Path, words: str, page: str, when: str, tick=lambda: None, session: str = "", cli: str = "") -> tuple[str, str]:
-    """부탁 하나를 연다 — (끝, 그 창에 적을 말). `words` 는 친 말 그대로, `page` 는 누른 창의 파일 이름, `when` 은 말에 넣을 연 때, `tick` 은
-    앱의 창을 기다리는 동안 거듭 부를 것, `session` 은 이어 갈 대화(없으면 새 대화), `cli` 는 그 세션을 낸 명령줄. 여는 길 — 이어 갈 대화면 그것을
-    낸 앱(`way_back`), 그 앱이 없거나 새 부탁이면 쓰시는 앱(`way_of` — 세션은 안 잇는다). 길 · 작업 폴더 · 주소의 길이를 먼저 보고, 하나라도 아니면
-    아무것도 안 띄운다. 부작용 — 이 프로세스의 환경에서 물려받은 표지를 걷는다(`shed_marks`)."""
+    """부탁 하나를 연다 — (끝, 그 창에 적을 말). `page` 는 누른 창의 파일 이름, `when` 은 말에 넣을 연 때, `tick` 은 기다리는 동안 거듭 부를 것, `session`
+    은 이어 갈 대화(없으면 새 대화), `cli` 는 그 세션을 낸 명령줄이다. 그 앱이 없으면 쓰시는 앱에 새 대화로 연다. 길 · 작업 폴더 · 주소의 길이를 먼저
+    보고, 하나라도 아니면 아무것도 안 띄운다. 부작용 — 이 프로세스의 환경에서 물려받은 표지를 걷는다."""
     back = way_back(cli) if session else None
     app, exe = back or way_of(folder)
     if not app:
@@ -392,13 +388,21 @@ def take(folder: pathlib.Path, words: str, page: str, when: str, tick=lambda: No
     work, raw = work_folder()
     if work is None:
         return NO_WORK, WORDS[NO_WORK].format(where=f"({raw})" if raw else "")
-    text = prefill(words, *brief_of(folder, page))
+    said, notes = apart(folder, work, words, *brief_of(folder, page))
     session = session if back else ""
     if app == C.CLI_COPILOT:
         shed_marks()
-        return open_copilot(exe, work, text, session, when)
+        return open_copilot(exe, work, f"{said}\n\n{notes}", session, when)
+    return open_link(app, exe, work, said, notes, session, when, tick)
+
+
+def open_link(app: str, exe: pathlib.Path, work: pathlib.Path, said: str, notes: str, session: str, when: str, tick) -> tuple[str, str]:
+    """말을 채운 주소로 VS Code 의 Claude Code 나 Copilot 앱을 열고 그 창을 앞에 세운다 — (끝, 그 창에 적을 말). 근거는 파일로 두고 그 자리를 말에 잇는다."""
     by_app = app == C.COPILOT_APP
-    url = link(f"{text}\n· 작업 폴더: {work}" if by_app else text, session, app)
+    try:
+        url = link(f"{said}\n\n" + BACK_SAID.format(path=written(work, notes).as_posix()), session, app)
+    except OSError as exc:
+        return FAILED, WORDS[FAILED].format(why=type(exc).__name__)
     if len(url) > URL_MOST:
         return TOO_LONG, WORDS[TOO_LONG]
     shed_marks()

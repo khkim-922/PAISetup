@@ -24,7 +24,11 @@ whether its receiver gets their text ahead of the prompt or reads the path.>
   customarily expect of a finished one. Not a list of parts: the parts are the lane's to recall and propose. When the source
   issue opens with its top section (「완성형」 or 「다 됐을 때」 — skill issue-write §2), take it from there. Copy this line
   verbatim into every lane of the same work>
-- This lane delivers: <the piece of the finished form this lane builds or measures>
+- Owner's words: <what the owner said about this work, verbatim and in their language — the wish and the complaint. Your
+  reading of them goes after, marked as yours. The owner said nothing on it: write "none">
+- This lane delivers: <the stretch of the finished form this lane builds or measures — the lane draws up the list of parts.
+  Pin only three things: what the owner decided, what belongs to another lane, what cannot be undone — an errand also pins its
+  scope and how it is measured. Before writing any other constraint, ask whether the work fails without it: a lane that gets a list fills the list and stops>
 - Ours: <the one or two things that make it ours, if the owner named any — else "find one and propose it in the report">
 - Kind: <common | build | restructure | acceptance — the file the first line points at. For acceptance, fill "Acceptance"
   below instead of Task to Materials>
@@ -40,7 +44,8 @@ whether its receiver gets their text ahead of the prompt or reads the path.>
   line of `carriers.py`, as that line gives it. Whoever decides, the lane runs the review itself — except where that line
   gives the review to the parent; then write "no in-lane review: the parent runs its own harness's review feature on this tree after harvest">
 - Carrier · model: <e.g. Claude subagent · sonnet | agy | Codex --write. Parent: this field is text the lane reads — it
-  sets nothing. The model is set by the launch itself: the `model` argument of the Agent call, or the runner's `--model`.
+  sets nothing. The model is set by the launch itself: the `model` argument of the launch call (Claude `Agent` · Copilot
+  `task`), or the runner's `--model`.
   A launch without it falls silently to a default you did not pick (a subagent takes the launching session's model; a
   runner's `--help` names its own) — take the model from the weight's line of
   `carriers.py` and pass it every time, also when it is the session's own model. Run `carriers.py` again as you fill

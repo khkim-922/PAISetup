@@ -17,7 +17,8 @@
 
 `teach_openpyxl` 은 저쪽 모듈 상태를 바꾼다 — 내장 서식 표(`BUILTIN_FORMATS`)의 한중일 · 한국어 로케일 번호, 코드를 번호로 접는 표
 (`BUILTIN_FORMATS_REVERSE`)에서 뜻이 바뀐 번호로 접는 줄, 날짜 판정(`stylesheet.is_date_format`). 사내 엑셀이 한국어라는 전제가 그 표
-(`_XL_BUILTIN_KO` · `_XL_BUILTIN_CJK`)에 산다.
+(`_XL_BUILTIN_KO` · `_XL_BUILTIN_CJK`)에 산다. 윈도우 지역 설정을 따르는 서식(`[$-F800]` · `[$-F400]`)도 그 전제로 한국어 윈도우의 긴
+날짜 · 긴 시각을 그린다(`_DT_SYSTEM`).
 
 ⚠ 바깥 라이브러리로 갈아 끼우려면 먼저 잰다 — 파이썬 읽개들은 서식을 버리고 날값만 내거나(markitdown · docling · unstructured ·
 xlsx2csv) 서식을 글자로만 주고(openpyxl), 맞게 그리는 SheetJS 는 노드 프로세스와 손으로 따라가는 갱신을 들인다.
@@ -143,12 +144,14 @@ def _section_for(value, secs):
 
 # ── 코드와 글자 — 절 하나를 덩이로 가르고, 그린 수를 글자 사이에 앉힌다 ───────
 
+#: 소문자 지수 표시 — `e` 한 자가 아니라 뒤의 부호까지 문다(`General` 의 `e` 는 지수가 아니다).
+_FMT_LOWER_EXPONENT = re.compile(r"e[+-]")
 #: 서식 코드 글자 — 이 밖은 전부 작성자가 적은 글자다. `@` 는 셀 글자가 앉는 자리표다(`"앞"@"뒤"` → `앞abc뒤`).
 #  ⚠ `e` · `g` · `a` 는 낱자로 안 넣는다 — `e` · `g` 가 들면 `General` 이 통째로 코드로 읽히고, `a` 하나둘은 엑셀도 글자로 본다.
 #    지수(`E+`)와 요일(`aaa`)은 `_parts` 가 낱말로 문다.
 _FMT_CODE = set("0#?.,%/:@ymdhsYMDHS")
-#: `[$₩-412]` 꼴 — 색 · 조건과 달리 통화 기호를 그리는 코드다. 기호 없이 로케일만 들면(`[$-412]`) 요일 · 달의 이름 표를
-#  고른다(`_DT_LOCALE_DAYS`) — 둘째 무리가 그 번호다.
+#: `[$₩-412]` 꼴 — 색 · 조건과 달리 통화 기호를 그리는 코드다. 둘째 무리는 로케일(LCID 나 `ko-KR` 꼴 이름)로, 날짜의
+#  이름 표를 고른다(`_locale_id`).
 _FMT_CURRENCY = re.compile(r"\[\$([^\]\-]*)(?:-([^\]]*))?\]")
 #: 오전 · 오후 — 낱자로 쪼개면 `M` 이 월 코드로 읽혀 서식이 통째로 어긋난다.
 _DT_CLOCK_WORDS = ("am/pm", "a/p")
@@ -198,10 +201,8 @@ def _parts(sec):
             if m := _FMT_ELAPSED.match(sec, i, j + 1):
                 put("code", m.group(0))
             elif m := _FMT_CURRENCY.match(sec, i, j + 1):
-                if m.group(1):
-                    put("lit", m.group(1))  # 통화 기호만 그린다
-                else:
-                    put("loc", m.group(2) or "")
+                put("lit", m.group(1))      # 통화 기호만 그린다
+                put("loc", m.group(2))      # LCID 는 날짜의 이름 표를 고른다 — 기호와 함께 와도 같다(`[$₩-412]`)
             i = j + 1                       # 색 · 조건은 값을 안 바꾼다
         elif ch in "_*":
             i += 2
@@ -219,9 +220,9 @@ def _parts(sec):
 
 
 def _seated(parts, at, drawn):
-    """그린 수 `drawn` 을 절 `parts` 의 덩이 번호 `at` 자리에 앉히고 작성자가 적은 글자를 제자리에 둔 글자.
+    """통째로 그린 수 `drawn`(지수 · `General`)을 절 `parts` 의 덩이 번호 `at` 자리에 앉히고 작성자가 적은 글자를 제자리에 둔 글자.
 
-    수는 한 번만 앉는다 — 나머지 코드 덩이는 안 그린다(`"₩"#,##0` → `₩1,235` · `\\(#,##0\\)` → `(1,235)`).
+    수는 한 번만 앉는다 — 나머지 코드 덩이는 안 그린다. 자릿수 서식은 자리표마다 앉힌다(`_digits_seated`).
     """
     return "".join(drawn if j == at else text
                    for j, (kind, text) in enumerate(parts) if j == at or kind == "lit")
@@ -375,8 +376,17 @@ _DT_LOCALE_DAYS = {
 }
 #: 로케일 토큰이 없을 때 요일 코드의 머리글자가 쓰는 표 — `aaa` 는 한국어, `ddd` 는 영어다.
 _DT_DEFAULT_DAYS = {"a": "412", "d": "409"}
-#: 한중일 로케일의 `mmm` 은 달 이름이 아니라 맨 숫자다(`[$-411]mmm` → `8`). `mmmm` 이상은 안 쟀다 — 영문 이름으로 그린다.
-_DT_BARE_MONTH = ("411", "412")
+#: 로케일 토큰이 고르는 오전 · 오후 — 서식의 `AM/PM` · `A/P` 어느 쪽 · 어떤 대소문자든 이 낱말을 그린다(`[$-412]h:mm a/p` → `2:30 오후`).
+_DT_LOCALE_HALVES = {"409": ("AM", "PM"), "411": ("午前", "午後"), "412": ("오전", "오후")}
+#: 한중일 로케일의 달 — `mmmm` 은 숫자에 달 글자가 붙고(`8월`), `mmm` · `mmmmm` 은 맨 숫자다(`8`).
+_DT_MONTH_UNITS = {"411": "月", "412": "월"}
+#: 로케일 토큰의 이름 꼴 — 잰 것만 LCID 로 옮긴다. `12` 는 `ko` 를 엑셀이 저장하는 번호고, 뒤의 둘은 윈도우 지역 설정을 따르는 서식의
+#  다른 이름이다.
+_DT_LOCALE_TAGS = {"12": "412", "ko": "412", "ko-kr": "412", "en-us": "409", "ja-jp": "411",
+                   "x-sysdate": "f800", "x-systime": "f400"}
+#: 윈도우 지역 설정을 따르는 서식(긴 날짜 · 긴 시각) — 적힌 코드는 버려지고 한국어 윈도우의 꼴이 선다(`[$-F800]yyyy-mm-dd` →
+#  `2026년 8월 26일 수요일` · `[$-F400]h:mm` → `오후 2:30:45`).
+_DT_SYSTEM = {"f800": '[$-412]yyyy"년" m"월" d"일" dddd', "f400": "[$-412]AM/PM h:mm:ss"}
 #: 0일의 좌표 — (연, 월, 일, 요일). 시각만 든 값에 날짜 코드가 불리면 엑셀은 1900-01-00 토요일을 그리는데(`d` → `0` · `aaa` →
 #  `토`) `datetime` 은 일 0 을 못 담는다.
 _DAY0_DATE = (1900, 1, 0, _DAY_NAMES.index("Saturday"))
@@ -386,6 +396,22 @@ _DT_TOKEN = re.compile(rf"\[[hms]{{1,2}}\]|{_FMT_CLOCK_WORD.pattern}|y+|m+|d+|h+
                        rf"{_FMT_WEEKDAY.pattern}|.", re.I | re.S)
 #: 날짜 · 시각을 부르는 코드의 머리글자.
 _DT_HEADS = set("ymdhsa")
+
+
+def _locale_id(tag):
+    """로케일 토큰 `tag` 를 이름 표의 열쇠(소문자 16진 LCID)로 — `ko-KR` · `0412` · `10412` 는 모두 `412` 다.
+
+    윗자리(달력 · 숫자 표기)는 이름 표를 안 바꿔 버린다(`1010409` → `409`). 모르는 것은 소문자 글자 그대로 낸다.
+    """
+    key = tag.lower()
+    if re.fullmatch(r"[0-9a-f]+", key):
+        key = f"{int(key, 16) & 0xFFFF:x}"
+    return _DT_LOCALE_TAGS.get(key, key)
+
+
+def _parts_locale(parts):
+    """`_parts` 목록의 첫 로케일 토큰의 열쇠 — 없으면 빈 글자."""
+    return _locale_id(next((text for kind, text in parts if kind == "loc"), ""))
 
 
 def _dt_head(text):
@@ -498,9 +524,11 @@ def _date_code_drawn(text, date, loc):
     if head == "m":
         if wide <= 2:
             return f"{month:0{wide}d}"
+        if unit := _DT_MONTH_UNITS.get(loc):
+            return f"{month}{unit}" if wide == 4 else f"{month}"
         name = _MONTH_NAMES[month - 1]
         if wide == 3:
-            return f"{month}" if loc in _DT_BARE_MONTH else name[:3]
+            return name[:3]
         return name if wide == 4 else name[:1]
     if head == "d" and wide <= 2:
         return f"{day:0{wide}d}"
@@ -508,18 +536,24 @@ def _date_code_drawn(text, date, loc):
     return short if wide == 3 else full
 
 
-def _clock_code_drawn(text, hour, minute, half_day):
-    """오전 · 오후, 시, 분 코드 `text` 하나를 그린 글자 — `half_day` 면 시를 12시간제로 적는다."""
+def _clock_code_drawn(text, hour, minute, half_day, loc):
+    """오전 · 오후, 시, 분 코드 `text` 하나를 그린 글자 — `half_day` 면 시를 12시간제로 적는다. `loc` 은 로케일 열쇠(없으면 빈 글자).
+
+    로케일이 없으면 오전 · 오후는 서식에 적힌 대소문자 그대로다(`am/pm` → `pm` · `Am/Pm` → `Pm`). 표에 없는 로케일은 대문자다.
+    """
     if text.lower() in _DT_CLOCK_WORDS:
-        mark = "PM" if hour >= 12 else "AM"
-        return mark if text.lower() == "am/pm" else mark[0]
+        half = int(hour >= 12)
+        if halves := _DT_LOCALE_HALVES.get(loc):
+            return halves[half]
+        return (text if not loc else text.upper()).split("/")[half]
     unit = minute if _dt_head(text) == "m" else (hour % 12 or 12) if half_day else hour
     return f"{unit:0{min(len(text), 2)}d}"
 
 
 def _dt_locale_tokens(sec, parts):
-    """절 `sec`(그 `_parts` 가 `parts`)의 토큰 목록 — 로케일이 꼴을 정하는 내장 날짜와 날짜 구분자를 한국어 화면의 것으로 바꿔 낸다."""
-    alias = _FMT_LOCALE_DATE.get(sec.strip().lower())
+    """절 `sec`(그 `_parts` 가 `parts`)의 토큰 목록 — 로케일이 꼴을 정하는 내장 날짜 · 윈도우 지역 설정을 따르는 서식 · 날짜 구분자를
+    한국어 화면의 것으로 바꿔 낸다."""
+    alias = _DT_SYSTEM.get(_parts_locale(parts)) or _FMT_LOCALE_DATE.get(sec.strip().lower())
     return [(kind, _DATE_SEP if (kind, text) == ("code", "/") else text)
             for kind, text in _dt_tokens(_parts(alias) if alias else parts)]
 
@@ -535,7 +569,7 @@ def _drawn_dt(value, sec, parts):
     sub, lift = _second_rounded(getattr(value, "microsecond", 0), _subsec_digits(toks))
     if lift:
         value = _dt_lifted(value, lift)
-    loc = next((t for k, t in toks if k == "loc"), "")
+    loc = _parts_locale(toks)
     date = (_DAY0_DATE if isinstance(value, datetime.time)
             else (value.year, value.month, value.day, value.weekday()))
     # 날짜만 든 값(`datetime.date`)에는 시 · 분 · 초가 없다 — 서식이 불러도 0 으로 든다.
@@ -545,7 +579,7 @@ def _drawn_dt(value, sec, parts):
     def draw(i, text):
         head = text[0].lower()
         if text.lower() in _DT_CLOCK_WORDS or head == "h" or (head == "m" and _dt_minute(toks, i)):
-            return _clock_code_drawn(text, hour, minute, half_day)
+            return _clock_code_drawn(text, hour, minute, half_day, loc)
         return _date_code_drawn(text, date, loc) if head in "ymda" else None
 
     return _dt_joined(toks, second, sub, draw)
@@ -746,13 +780,12 @@ def _decimals(code):
 
     `#` · `?` 도 센다 — `0` 만 세면 `#,##0.##` 의 `1,234.56` 이 `1,235` 라는 다른 값으로 앉는다.
     """
-    m = re.search(r"\.([0#?]+)", code)
-    return len(m.group(1)) if m else 0
+    return len(re.findall(r"[0#?]", code.partition(".")[2]))
 
 
 def _scale(code):
     """자릿수 코드 `code` 가 부른 배율(`Decimal`) — 백분율은 100, 숫자 코드 뒤에 붙은 쉼표는 하나마다 천 배 축약(`#,##0,`)."""
-    m = re.search(r"[0#?](,+)(?![0#?])", code)
+    m = re.search(r"[0#?](,+)(?![0#?,])", code)
     return decimal.Decimal(100 if "%" in code else 1) / decimal.Decimal(1000) ** (len(m.group(1)) if m else 0)
 
 
@@ -760,38 +793,80 @@ def _scale(code):
 _PAD_DRAWN = {"0": "0", "?": " ", "#": ""}
 
 
-def _digits_drawn(q, code):
-    """반올림한 절댓값 `q`(`Decimal`)를 자릿수 코드 `code` 의 자리표대로 그린 글자 — 백분율 `%` 는 부르는 쪽이 붙인다.
+def _digit_slots(q, code):
+    """반올림한 절댓값 `q`(`Decimal`)를 자릿수 코드 `code` 의 자리표마다 나눈 `(넘친 정수, 자리표별 글자 목록)`.
+
+    `code` 는 절의 코드 덩이를 다 이은 것이다 — 자리표가 글자로 갈려 있어도(`000-0000`) 한 수의 자리들이다. 넘친 정수는 정수부에
+    자리표가 하나도 없는 서식(`.00`)의 정수 글자다.
 
     엑셀은 자리표를 하나하나 그린다:
-    - 정수부는 오른쪽부터 수의 자리가 자리표를 채우고, 남은 자리표는 `_PAD_DRAWN` 이다. 정수가 0 이면
-      의미 있는 자리가 없다 — `#` 의 0 은 빈 글자, `00` 의 5 는 `05`, `"-"??` 의 0 은 `-  `
-    - 천 단위 쉼표는 채운 글자 위에 오른쪽부터 3자리마다 선다 — 왼쪽이 빈칸이면 쉼표도 빈칸
-      (`000,000` 의 5 는 `000,005`, `?,??0` 의 0 은 `    0`)
-    - 소수부의 `0` 은 늘 그 자리 숫자를, `#` · `?` 는 의미 있는 자리(뒤 0 을 뗀 길이)까지만 숫자를 그린다
+    - 정수부는 오른쪽부터 수의 자리가 자리표를 하나씩 채우고, 자리표보다 긴 앞자리는 맨 왼쪽 자리표가 다 받는다. 남은 자리표는
+      `_PAD_DRAWN` 이다. 정수가 0 이면 의미 있는 자리가 없다 — `#` 의 0 은 빈 글자, `00` 의 5 는 `05`, `"-"??` 의 0 은 `-  `
+    - 천 단위 쉼표는 채운 글자 위에 오른쪽부터 3자리마다 서고 윗자리 글자에 붙어 간다(`#,##0-00` 의 1234567 은 `1,234,5-67`).
+      왼쪽이 빈칸이면 쉼표도 빈칸 (`000,000` 의 5 는 `000,005`, `?,??0` 의 0 은 `    0`)
+    - 소수부는 왼쪽부터 채운다. `0` 은 늘 그 자리 숫자를, `#` · `?` 는 의미 있는 자리(뒤 0 을 뗀 길이)까지만 숫자를 그린다
       (`0.0??` 의 1.5 는 `1.5  `, `#.#0` 의 1 은 `1.0`)
-    - 소수점은 서식에 있으면 늘 남는다 — `#,##0.##` 의 1234 는 `1,234.`
     """
     whole, _, frac = format(q, "f").partition(".")
-    head, dot, tail = code.partition(".")
+    head, _, tail = code.partition(".")
     int_codes = re.findall(r"[0#?]", head)
-    dec_codes = re.findall(r"[0#?]", tail)
     digits = "" if whole == "0" else whole
-    pad = int_codes[:max(0, len(int_codes) - len(digits))]
-    body = "".join(_PAD_DRAWN[c] for c in pad) + digits
+    spare = len(digits) - len(int_codes)
+    if spare < 0:
+        slots = [_PAD_DRAWN[c] for c in int_codes[:-spare]] + list(digits)
+    elif int_codes:
+        slots, digits = [digits[:spare + 1], *digits[spare + 1:]], ""
+    else:
+        slots = []
     if _FMT_GROUPED.search(code):
-        out = []
-        for i, ch in enumerate(reversed(body)):
-            if i and i % 3 == 0:
-                out.append("," if ch.isdigit() else " ")
-            out.append(ch)
-        body = "".join(reversed(out))
-    if not dot:
-        return body
+        count = 0
+        for k in reversed(range(len(slots))):
+            out = []
+            for ch in reversed(slots[k]):
+                if count and count % 3 == 0:
+                    out.append("," if ch.isdigit() else " ")
+                out.append(ch)
+                count += 1
+            slots[k] = "".join(reversed(out))
     sig = len(frac.rstrip("0"))
-    drawn = "".join(d if (c == "0" or i < sig) else _PAD_DRAWN[c]
-                    for i, (c, d) in enumerate(zip(dec_codes, frac)))
-    return body + "." + drawn
+    slots += [d if (c == "0" or i < sig) else _PAD_DRAWN[c]
+              for i, (c, d) in enumerate(zip(re.findall(r"[0#?]", tail), frac))]
+    return ("" if int_codes else digits), slots
+
+
+def _digits_seated(parts, q, code):
+    """반올림한 절댓값 `q` 를 절 `parts` 의 자리표마다 앉히고 작성자가 적은 글자 · 소수점 · `%` 를 제자리에 둔 글자.
+
+    소수점은 서식에 있으면 늘 남는다 — `#,##0.##` 의 1234 는 `1,234.`
+    """
+    spare, slots = _digit_slots(q, code)
+    slot, out, dotted = iter(slots), [], False
+    for kind, text in parts:
+        if kind == "lit":
+            out.append(text)
+            continue
+        if kind != "code":
+            continue
+        for i, ch in enumerate(text):
+            if _FMT_LOWER_EXPONENT.match(text, i):
+                return "".join(out)
+            if ch in _PAD_DRAWN:
+                out.append(next(slot))
+            elif ch == "%" or (ch == "." and not dotted):
+                dotted = dotted or ch == "."
+                out.append(spare + ch)
+                spare = ""
+    return "".join(out)
+
+
+def _general_drawn(value):
+    """서식이 자릿수를 안 정한 수 `value`(음수 아님)의 글자 — 실수는 유효숫자 15자리(엑셀이 드는 만큼)라 이진수 찌꺼기가 없다.
+
+    지수 꼴은 엑셀 화면처럼 대문자 `E` 다(`1E+20`). 칸 너비에 맞춘 줄임은 화면 정렬이라 안 한다.
+    """
+    if isinstance(value, float):
+        value = format(value + 0.0, ".15g")         # `+ 0.0` 은 `-0.0` 을 `0` 으로 세운다
+    return str(value).replace("e", "E")
 
 
 def _number_shown(value, parts, code, lead):
@@ -805,14 +880,15 @@ def _number_shown(value, parts, code, lead):
         return lead + _exponent_shown(value, parts, at)
     percent = "%" in code
     if not percent and not re.search(r"[0#?]", code):
-        # 자릿수를 안 정한 서식은 원시값이 곧 보이는 값이다. 지수 꼴은 엑셀 화면처럼 대문자 `E` 다(`1E+20`).
-        raw = str(value).replace("e", "E")
+        # 자릿수를 안 정한 서식은 값이 곧 보이는 글자다.
+        raw = _general_drawn(value)
         # `General` 도 수가 앉는 자리다 — 곁의 글자를 함께 그린다(`General"개"` 의 5 는 `5개`). 못 읽는 코드의 곁 글자는 안 그린다.
         at = next((i for i, (kind, text) in enumerate(parts) if kind == "code" and _FMT_GENERAL.fullmatch(text)), None)
         return lead + (raw if at is None else _seated(parts, at, raw))
-    drawn = _digits_drawn(_round(value, _decimals(code), _scale(code)), code)
-    first = next(i for i, (kind, _text) in enumerate(parts) if kind == "code")
-    return lead + _seated(parts, first, drawn + "%" if percent else drawn)
+    # 소문자 `e+` 는 지수가 아니다(엑셀은 그 서식이 든 파일을 안 연다) — 거기서 수가 끝난다. 뒤의 자리표까지 한 수로 이으면
+    # `0.00e+00` 의 소수 자리가 넷으로 는다.
+    code = _FMT_LOWER_EXPONENT.split(code)[0]
+    return lead + _digits_seated(parts, _round(value, _decimals(code), _scale(code)), code)
 
 
 # ── 문 — 값의 갈래를 갈라 넘긴다 ──────────────────────────────────────────────

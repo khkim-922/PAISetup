@@ -8,6 +8,7 @@
 """
 
 HANDED_OUT = {
+    "model_table.py": ("BadTable", "model_for"),   # 일일 보고의 사람 없는 실행은 싣지 않고 명령으로 부른다
     "runner_common.py": ("AGY_AGENTS", "ATTACH_LEAD", "BASE_URL_ENV", "CARD_SPILL_BYTES", "CLAUDE_MISSING", "CLAUDE_STREAM_ARGS", "CODEX_WEB_OFF", "CODEX_WEB_SEARCH_ENV", "COMFY_URL", "CREATE_NO_WINDOW",
                          "DEFAULT_TIMEOUT_SEC", "ERR_EXT", "GB", "HANDOFF_MARK", "Halt", "HARNESS_TREES", "LANE_COMPACT_TOKENS", "LLAMA_COMPARE_URL", "LOCAL_DETACH", "LOCAL_HOME", "LOCAL_IDLE_FLAG", "LOCAL_IDLE_SEC", "LOCAL_PROFILE_FILE", "LOCAL_SETTINGS", "LOCAL_SETTINGS_SHAPE", "LOCAL_TOKEN", "LOCAL_URL",
                          "NOT_LAUNCHED",

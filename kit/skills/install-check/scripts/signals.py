@@ -299,7 +299,17 @@ def _install_time(facts: dict, art: dict | None) -> list[dict]:
                 SIG_CHECK,
                 SECURITY,
                 "unpack-failed",
-                f"압축본을 못 풀어 안을 못 봤다: {art['unpack_error']}",
+                f"압축본을 못 풀었거나 푼 것을 못 읽어 안을 다 못 봤다: {art['unpack_error']}",
+            )
+        )
+    if art.get("vanished"):
+        found.append(
+            _signal(
+                SIG_CHECK,
+                SECURITY,
+                "vanished",
+                "점검하는 사이 못 읽게 된 파일이 있다 — 백신이 치웠을 수 있으니 백신 알림을 본다: "
+                + ", ".join(art["vanished"]),
             )
         )
     for pth in art.get("pth_files") or []:

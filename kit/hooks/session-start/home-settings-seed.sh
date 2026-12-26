@@ -9,14 +9,15 @@ home_settings_seed() {   # home_settings_seed auto|install
   # 하는 일은 둘이고 문은 하나에만 선다:
   #   덮기 — 씨앗 `vdi-home-settings.json` 으로 홈을 통째로 간다. 사람이 넣은 값이 사라지므로 자리 파일이
   #     `#home-settings = overwrite` 를 드는 자리에서만 한다. 홈에 아무것도 없으면 자리를 안 묻고 깐다 — 지울 것이 없다.
-  #   얹기 — 겹침 `vdi-home-settings.private.json` 의 `permissions.allow` 줄 가운데 없는 것만 더한다. 지우는 것이 없으니
-  #     어느 자리에서나 한다.
+  #   얹기 — 겹침 `vdi-home-settings.private.json` 의 `permissions.allow` · `permissions.deny` 줄 가운데 없는 것만
+  #     더한다. 지우는 것이 없으니 어느 자리에서나 한다.
   # ⚠ 둘을 한 문 뒤에 묶지 않는다 — 얹기를 덮기의 문 뒤에 두면 홈이 남는 PC(회사 · 집)에서 걸음이 겹침을 읽기도 전에
   #   돌아선다. 문이 막아야 하는 명제는 「씨앗이 사람 설정을 덮나」 하나다.
   # `--install` 만 — 프로브는 안 닿는 자리에서 3초를 물고, 덮을 자리는 매 로그인 설치기를 거친다.
   # 겹침을 씨앗과 갈라 두는 까닭은 받는 사람이 다르다는 것이다 — 씨앗은 배포본에 실려 남에게 가는 익명 층이라, 남이 안
-  #   물은 허용 규칙을 거기 적으면 조용히 함께 나간다. 겹침은 배포 목록에 없어 안 나가고, 그 파일이 없는 PC 에서는 그냥
-  #   없다. 겹침이 더하는 것은 `permissions.allow` 줄뿐이다 — 넓히면 어느 쪽이 이기나를 키마다 따로 외워야 한다.
+  #   물은 권한 규칙을 거기 적으면 조용히 함께 나간다. 겹침은 배포 목록에 없어 안 나가고, 그 파일이 없는 PC 에서는 그냥
+  #   없다. 겹침이 더하는 것은 `permissions.allow` · `permissions.deny` 줄뿐이다(둘 다 줄 목록이라 더하기만 하면 된다) —
+  #   넓히면 어느 쪽이 이기나를 키마다 따로 외워야 한다.
   #   깨진 겹침은 터뜨린다 — 조용히 비켜서면 규칙이 빠진 채로 서고, 그 꼴은 막힌 그 자리에서만 드러나 거기서는 못 고친다.
   [ "$1" = install ] || return 0
   _hs="$CONFIG_ROOT/vdi-home-settings.json"
@@ -53,7 +54,7 @@ home_settings_seed() {   # home_settings_seed auto|install
       cp "$_hs" "$_hd" &&
         echo "$PROJECT_NAME: 홈 settings.json — 씨앗을 깔았다 (파이썬을 못 불러 겹침은 못 얹었다)"
     elif [ "$_how" = add ]; then
-      echo "$PROJECT_NAME: ⚠ 홈 settings.json — 파이썬을 못 불러 허용 규칙을 못 얹었다"
+      echo "$PROJECT_NAME: ⚠ 홈 settings.json — 파이썬을 못 불러 권한 규칙을 못 얹었다"
     else
       echo "$PROJECT_NAME: ⚠ 홈 settings.json — 파이썬을 못 불러 안 덮는다 (심긴 훅을 지킬 수 없다)"
     fi
@@ -108,14 +109,15 @@ else:
                 and value not in perm.get(key, []):
             cfg["permissions"] = {**perm, key: perm.get(key, []) + [value]}
 added = 0
-if own:                                 # 겹침 — `permissions.allow` 에 줄을 더한다
+if own:                                 # 겹침 — `permissions` 의 allow · deny 에 줄을 더한다
     with open(own, encoding="utf-8") as f:
         mine = json.load(f)             # 깨졌으면 여기서 터진다 — 셸이 사유를 낸다
-    allow = cfg.setdefault("permissions", {}).setdefault("allow", [])
-    for rule in mine.get("permissions", {}).get("allow", []):
-        if rule not in allow:           # 같은 줄이 두 번 서면 앱이 잉여 규칙으로 경고한다
-            allow.append(rule)
-            added += 1
+    for key in ("allow", "deny"):
+        for rule in mine.get("permissions", {}).get(key, []):
+            here = cfg.setdefault("permissions", {}).setdefault(key, [])
+            if rule not in here:        # 같은 줄이 두 번 서면 앱이 잉여 규칙으로 경고한다
+                here.append(rule)
+                added += 1
 if how == "add" and not added:
     # 더할 것이 없다 — **한 바이트도 안 건드린다.** 다시 적으면 사람 파일의 들여쓰기가 매 로그인
     # 바뀌어 백업이 쌓인다(바탕이 사람 파일이라 바이트 견주기로는 멱등이 안 선다).
@@ -132,13 +134,13 @@ PYMERGE
   if [ "$_prc" != 0 ]; then
     rm -f "$_new"
     if [ "$_how" = add ]; then
-      echo "$PROJECT_NAME: ⚠ 홈 settings.json — JSON 을 못 읽어 허용 규칙을 못 얹었다 (홈 설정과 겹침을 본다)"
+      echo "$PROJECT_NAME: ⚠ 홈 settings.json — JSON 을 못 읽어 권한 규칙을 못 얹었다 (홈 설정과 겹침을 본다)"
     elif [ -z "$_fresh" ]; then
       echo "$PROJECT_NAME: ⚠ 홈 settings.json — 씨앗이나 겹침의 JSON 을 못 읽어 안 덮는다 (둘을 본다)"
     elif cp "$_hs" "$_hd"; then
       # 빈 홈을 씨앗 없이 두지 않는다 — 겹침 하나가 깨졌다고 홈 설정 전체를 안 깔면 테마 · 알림 · 기능 스위치까지 함께
       #   잃는다. 고장 하나가 둘이 된다.
-      echo "$PROJECT_NAME: ⚠ 홈 settings.json — 씨앗만 깔았다. 겹침의 JSON 을 못 읽어 허용 규칙이 안 섰다"
+      echo "$PROJECT_NAME: ⚠ 홈 settings.json — 씨앗만 깔았다. 겹침의 JSON 을 못 읽어 권한 규칙이 안 섰다"
     else
       echo "$PROJECT_NAME: ⚠ 홈 settings.json — 씨앗을 못 깔았다 (쓰기 권한을 본다)"
     fi
@@ -150,7 +152,7 @@ PYMERGE
     mv "$_new" "$_hd" && echo "$PROJECT_NAME: 홈 settings.json — 씨앗을 깔았다"
   elif cp "$_hd" "$_hd.bak-$(date +%Y%m%d-%H%M%S)" && mv "$_new" "$_hd"; then
     if [ "$_how" = add ]; then
-      echo "$PROJECT_NAME: 홈 settings.json — 겹침의 허용 규칙을 얹었다 (다른 키는 안 건드렸다)"
+      echo "$PROJECT_NAME: 홈 settings.json — 겹침의 권한 규칙을 얹었다 (다른 키는 안 건드렸다)"
     else
       echo "$PROJECT_NAME: 홈 settings.json — 덮었다 ($_SITE 가 overwrite 를 든다)"
     fi

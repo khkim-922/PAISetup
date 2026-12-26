@@ -14,7 +14,7 @@
 
 HANDED_OUT = {
     "mail_stop.py": ("Stop", "from_ep"),
-    "mail_kept.py": ("DEFAULT_COMPANY", "cache_dir", "cached_org", "company_of", "load_org", "tree_newer"),
+    "mail_kept.py": ("DEFAULT_COMPANY", "cache_dir", "cached_org", "company_of", "keep_company", "load_org", "my_company", "tree_newer"),
     "mail_open.py": ("MAILFILE_NUMBER", "given_url", "open_mailbox", "stops_from_mail"),
     "mail_find.py": ("DEFAULT_SCAN", "DRAFTS", "SENT", "find_mail", "unid_shape"),
     "mail_recipients.py": ("BCC_UNKNOWN", "field_of", "person_word", "received_together", "together_why"),
@@ -28,6 +28,8 @@ HANDED_OUT = {
     "visible.py": ("TABLE_SEP", "body", "invisible"),
     "attachments.py": ("UNSAFE_NAME", "file_names", "keep"),
     "body_images.py": ("MAX_IMAGES", "refusing", "save"),
-    "mailer.py": ("MailConfigError", "MailError", "MailRefused", "send"),
+    "mailer.py": ("Failure", "MailConfigError", "MailError", "MailRefused", "failure", "send", "settings"),
+    "letter.py": ("pack",),
+    "first_picture.py": ("limit_s", "shoot"),
     "draft_send.js": ("rebody",),
 }

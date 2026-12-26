@@ -1368,7 +1368,7 @@ def find_map() -> str:
               "  --out <폴더> 면 칸마다 주소 파일을 쓰고 메일 draft 에 그대로 줄 인자(--to-file … )를 댄다 — 주소를 옮겨 적지 않는다.",
               "  이름으로 댄 것이 안 서 따로 두면(동명이인 · 못 찾은 이름 · 여럿 걸린 부서) 파일을 안 쓰고 종료 2 다 — 고른 꼴로(빼라면 그",
               "  이름 없이) 다시 부르면 다 든 파일이 선다. 무리의 구성원(배포그룹 · 지난 메일 · 파일)이 안 선 줄은 알리기만 하고 0 이다.",
-              f"  같은 폴더에 사람 파일 둘 — {PEOPLE_JSON}(일정 · 회의실 · 문서함이 --people-file 로 받는다 — 문서함 권한은 --people-as 와 함께)과 {PEOPLE_FILE}(한 줄에 "
+              f"  같은 폴더에 사람 파일 둘 — {PEOPLE_JSON}(일정 · 회의실 · 문서함 · Teams 첫 글이 --people-file 로 받는다 — 문서함 권한은 --people-as 와 함께)과 {PEOPLE_FILE}(한 줄에 "
               "「이름/메일ID」 — 문서함 권한). 조직 · 사외 주소는 안 든다.",
               f"  --phone 이면 명단의 사람({PHONE_MOST} 명까지)마다 사규 앱의 사람 창에 사번으로 물어 회사 전화 · 휴대 전화를 줄에 단다(세션).",
               "  --finder 가 찾은 사람은 어느 회사든 메일 주소로 주소록의 한 사람에 이어 넘기고, 주소록에서 안 서는 사람만 따로 둔 줄로 보인다.",
@@ -1411,7 +1411,7 @@ def add_find_args(q: argparse.ArgumentParser) -> None:
     q.add_argument("--detail", action="store_true",
                    help=f"명단의 사람({DETAIL_MOST} 명까지)마다 사람찾기 상세 — 직무 · 근무형태 · 근무현황 · 원소속 · 팩스 · "
                         "휴대 전화(칸은 회사마다 다르다)")
-    q.add_argument("--company", default="", help=f"회사 값 — 없으면 MAIL_COMPANY, 그것도 없으면 {DEFAULT_COMPANY}")
+    q.add_argument("--company", default="", help=f"회사 값 — 없으면 MAIL_COMPANY, 그것도 없으면 쓰는 사람의 회사(아직 모르면 {DEFAULT_COMPANY})")
 
 
 # ── 합치기 · 거르기 · 내기 ──────────────────────────────────────────────────
@@ -1770,8 +1770,8 @@ def show_hand_on(written: Written, outside: int, me: bool) -> None:
         print(f"사외 주소 {outside} 개는 파일에 주석으로만 뒀다 — 저장한 뒤 웹메일에서 더하라고 이른다")
     print(f"사람 파일: {written.persons} 명 → {written.sheet} — 한 줄에 「이름/메일ID」(칸 셋을 합쳤다). 문서함(company-ecm) 권한에 그 파일을 "
           "그대로 준다")
-    print(f"사람 파일(JSON): {written.persons} 명 → {written.records} — 일정 · 회의실 · 문서함에 --people-file \"{written.records}\" 로 그대로 "
-          "준다(문서함 권한은 --people-as edit · copy · read 를 함께). 결재(company-approval)는 결재선 · 합의 · 참조에 따라 --approvers · "
+    print(f"사람 파일(JSON): {written.persons} 명 → {written.records} — 일정 · 회의실 · 문서함 · Teams 첫 글(company-teams 의 send)에 --people-file \"{written.records}\" 로 그대로 "
+          "준다(문서함 권한은 --people-as edit · copy · read 를 함께 · Teams 는 한 분만). 결재(company-approval)는 결재선 · 합의 · 참조에 따라 --approvers · "
           f"--agree · --refs 에 \"{written.records}\" 그대로다. 메일 저장은 위의 draft 인자다")
     if written.orgs or written.outside:
         print("사람 파일에 안 넣은 것 — "
@@ -1795,7 +1795,7 @@ ME_UNSTOOD = ("나를 받아 둔 것만으로 못 세웠다 — {why}. 다음: �
               "find --tree 한 번이 받아 둔다)")
 NO_KEPT_URL = "받아 둔 메일함 주소가 없다(이 로그인으로 메일 명령을 한 번도 안 불렀거나 로그인한 적이 없다)"
 NO_NUMBER = "메일함 주소 {url} 에 파일 번호(사번)가 없다"
-NO_KEPT_ORG = "회사 {company} 의 받아 둔 조직도가 없다(이 조직도 판으로 아직 안 받았다)"
+NO_KEPT_ORG = "회사 {company} 의 받아 둔 조직도가 없다(아직 안 받았다)"
 NOT_ONE = "받아 둔 조직도에서 사번 {empno} 인 사람이 {n} 명이다"
 NO_HOME = "받아 둔 조직도에서 {name} 의 부서를 못 찾았다"
 
@@ -1902,7 +1902,7 @@ def parser() -> argparse.ArgumentParser:
     add_find_args(q)
     m = sub.add_parser("me", description="나와 그 위의 장들을 몇 줄로 — 받아 둔 메일함 주소(파일 번호 = 사번)와 받아 둔 조직도만 읽는다. "
                                          "세션 · 서버에 안 닿는다. 못 서면 까닭 한 줄과 종료 2")
-    m.add_argument("--company", default="", help=f"회사 값 — 없으면 MAIL_COMPANY, 그것도 없으면 {DEFAULT_COMPANY}")
+    m.add_argument("--company", default="", help=f"회사 값 — 없으면 MAIL_COMPANY, 그것도 없으면 쓰는 사람의 회사(아직 모르면 {DEFAULT_COMPANY})")
     return p
 
 
@@ -1947,7 +1947,7 @@ def choose_session(args) -> None:
 def stands_on_kept(args) -> bool:
     """이 판이 받아 둔 조직도로 서나 — 메일함(세션)에 묻지 않는 판(``asks_box``)이고 그 회사 값의 받아 둔 조직도가 있으면. 세션 파일이
     없어도 답한다."""
-    return not asks_box(args) and bool(cached_org(company_of(args.company)))
+    return not asks_box(args) and bool(cached_org(company_of(args.company), current=True))
 
 
 def session_env(args) -> dict | None:

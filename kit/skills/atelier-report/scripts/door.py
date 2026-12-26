@@ -67,17 +67,18 @@ ASK_FIRST = "어느 쪽으로 할지는 사람이 고른다 — 묻지 않고 �
 TELL_AS_IS = "그 말을 사람에게 그대로 전한다"
 KEY_REFUSED = 401                  # 서버가 「저쪽이 키 · 토큰을 안 받았다」에만 내는 상태
 MAYBE_KEY_REFUSED = (403, 500)     # 한도 · 정책의 거절이 다른 까닭과 섞여 오는 상태 — 서버의 말로만 갈린다
+NO_SUCH_DOOR = 404                 # 그 문이 아직 없는 서버가 내는 상태
 REQUEST_TIMEOUT_S = 1800           # 렌더 · 고치기 한 문의 상한 — 서버가 게이트웨이를 기다리는 시한(ATELIER_TIMEOUT_S)보다 길게
 HTML_SUFFIX, PDF_SUFFIX = ".html", ".pdf"   # 판이 서버에 선 두 꼴 — PDF 는 장표 판만 낸다
 PROBE_TIMEOUT_S = 3                # 떠 있나만 묻는 한 번의 상한 — 떠 있는 서버는 /api/status 를 곧바로 답한다
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")   # 이 PC 를 가리키는 서버 주소 — 그 서버는 `serve` 가 띄울 수 있다
-# 화면(`/`)의 만든 뒤 다듬기 스위치 둘 — 자체점검 · 알아서 고치기. 그 라벨의 이름과 풍선말(`data-tip`)이 사람에게 건넬 설명의 원본이다
-TIP_LABELS = ("selfchecklabel", "designerlabel")
-# 같은 화면의 원문구조(변형 다이얼) — 라벨(`#diallabel`)의 이름 · 풍선말과, 단마다의 풍선말을 든 화면 스크립트(`/app.js`)의 `DIALTIP` 표
-DIAL_LABEL_RE = re.compile(r'<span id="diallabel"[^>]*?data-tip="(?P<tip>[^"]*)"[^>]*>\s*(?P<name>[^<]+?)\s*</span>')
+# 화면(`/`)의 만든 뒤 다듬기 둘 — 자체점검 · 알아서 고치기. 그 칸의 이름(`<b>`)과 곁말(`<small>`)이 사람에게 건넬 설명의 원본이다
+TIP_LABELS = ("selfcheck", "autofix")
+# 같은 화면의 원문구조(변형 다이얼) — 이름(`#diallabel`)과 그 뒤의 설명, 단마다의 곁말을 든 화면 스크립트(`/app.js`)의 `DIALTIP` 표
+DIAL_LABEL_RE = re.compile(r'<span id="diallabel"[^>]*>\s*(?P<name>[^<]+?)\s*</span>[\s—]*(?P<tip>[^<]+?)\s*<')
 DIAL_TIPS_RE = re.compile(r'const DIALTIP = \{(?P<body>.*?)\};', re.S)
 DIAL_TIP_RE = re.compile(r'(?P<key>[a-z]+):\s*"(?P<tip>[^"]*)"')
-TIP_RE = re.compile(r'<label id="(?P<id>[a-z]+)"[^>]*?data-tip="(?P<tip>[^"]*)"[^>]*>\s*<input[^>]*>\s*(?P<name>[^<]+?)\s*</label>', re.S)
+TIP_RE = re.compile(r'\bid="(?P<id>[a-z]+)"[^>]*>\s*(?:<span>\s*)?<b>(?P<name>[^<]+)</b>\s*<small>(?P<tip>[^<]+)</small>')
 
 
 @dataclass(frozen=True)
@@ -252,13 +253,28 @@ class Door:
                        "심긴 키가 살아 있는지 · 서버의 ATELIER_SITES 에 그 갈래의 담장이 열렸는지 본다")
         return advice.get("reply") or ""
 
+    def again(self, what: dict) -> dict:
+        """`POST /api/again/find` — 새 글(``{"source": 글}``)과 같은 꼴의 지난 글, 또는 짚은 문서(``{"doc": 문서}``)의 것: 어느 늘 짓는
+        글인가(`kind`) · 남긴 말(`words`) · 그 글에서만 한 말(`said`) · 지난 문서(`last`) · 겹친 줄(`same`). 없으면 빈 dict — 이 문이
+        아직 없는 서버도 그렇다. 모델을 안 부른다."""
+        try:
+            return self.send("POST", "/api/again/find", what)
+        except Stop as exc:
+            if getattr(exc.__cause__, "code", 0) == NO_SUCH_DOOR:
+                return {}
+            raise
+
+    def keep(self, doc: str, text: str) -> dict:
+        """`POST /api/again/keep` — 그 문서에서 한 말을 같은 꼴의 다음 글에도 서게 남긴다. 답은 그 늘 짓는 글의 줄(name · words …)."""
+        return self.send("POST", "/api/again/keep", {"doc": doc, "text": text, "was": text})["kind"]
+
     def render(self, source: str, design: str, mode: str, *, extra: str = "", emoji: bool = True,
-               redress: bool = False, dial: str = "", files: list | None = None) -> Landed:
+               redress: bool = False, dial: str = "", files: list | None = None, again: dict | None = None) -> Landed:
         """`POST /api/render` — 새 문서의 첫 판을 짓고 그 착지를 낸다.
 
         문서 대신 말이 오면(되물음 · 끊김) 그 말을 든 `Stop`(서버), 드라이런으로 서면 `Stop`(설정). ``dial`` 이 빈 글자면 칸을
-        안 실어 서버가 모드 기본값을 세운다."""
-        body = {"source": source, "design": design, "mode": mode, "extra": extra,
+        안 실어 서버가 모드 기본값을 세운다. ``again`` 은 함께 갈 남긴 말의 칸(`resolve.carried`)이다."""
+        body = {**(again or {}), "source": source, "design": design, "mode": mode, "extra": extra,
                 "files": files or [], "emoji": emoji, "redress": redress}
         if dial:
             body["transform_dial"] = dial
@@ -277,13 +293,13 @@ class Door:
         return landed(answer, doc).version if answer.get("version") else None
 
     def tips(self) -> list[tuple[str, str]]:
-        """`GET /` — 화면이 만든 뒤 다듬기 스위치(`TIP_LABELS`)에 단 (이름, 풍선말). 화면에서 못 찾은 스위치는 빠진다."""
+        """`GET /` — 화면이 만든 뒤 다듬기 둘(`TIP_LABELS`)에 단 (이름, 곁말). 화면에서 못 찾은 것은 빠진다."""
         found = {m["id"]: (html.unescape(m["name"]), html.unescape(m["tip"])) for m in TIP_RE.finditer(self.screen())}
         return [found[i] for i in TIP_LABELS if i in found]
 
     def dial_tips(self) -> tuple[tuple[str, str] | None, list[tuple[str, str, str]]]:
-        """화면의 원문구조 — ((라벨 이름, 풍선말) 또는 None, [(열쇠, 단 이름, 풍선말)]). 단 이름은 서버의 낱말 표, 풍선말은 화면
-        스크립트의 `DIALTIP` 이고, 풍선말을 못 찾은 단은 빈 글자다."""
+        """화면의 원문구조 — ((이름, 설명) 또는 None, [(열쇠, 단 이름, 곁말)]). 단 이름은 서버의 낱말 표, 곁말은 화면
+        스크립트의 `DIALTIP` 이고, 곁말을 못 찾은 단은 빈 글자다."""
         label = DIAL_LABEL_RE.search(self.screen())
         table = DIAL_TIPS_RE.search(self.send("GET", "/app.js", creds=False, raw=True).decode("utf-8", "replace"))
         tips = {m["key"]: m["tip"] for m in DIAL_TIP_RE.finditer(table["body"])} if table else {}

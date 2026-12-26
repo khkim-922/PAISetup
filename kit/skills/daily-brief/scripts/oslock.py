@@ -1,5 +1,4 @@
-"""OS 잠금 한 자리 — 파일 하나의 첫 바이트를 잠근다. 넣은 누름의 기록을 고치는 손 하나 · 창 곁의 손 하나를 지킨다. 손이 죽으면 OS 가 푼다 —
-시각으로 푸는 잠금과 달리 죽은 손을 「도는 중」으로 잘못 읽지 않는다.
+"""OS 잠금 한 자리 — 파일 하나의 첫 바이트를 잠근다. 손이 죽으면 OS 가 푼다 — 시각으로 푸는 잠금과 달리 죽은 손을 「도는 중」으로 잘못 읽지 않는다.
 """
 
 from __future__ import annotations
@@ -7,10 +6,13 @@ from __future__ import annotations
 import contextlib
 import os
 import pathlib
+import time
+
+STEP_S = 0.2                                    # 남이 쥔 잠금을 다시 쥐어 보는 사이
 
 
 class OsLock:
-    """파일 하나의 첫 바이트를 잠근다 — 못 쥐면 `take` 가 False. 시각으로 푸는 잠금과 달리 죽은 손을 「도는 중」으로 잘못 읽지 않는다."""
+    """파일 하나의 잠금 — `take` 는 안 기다리고 `take_by` 는 때까지 기다린다."""
 
     def __init__(self, path: pathlib.Path):
         self.path, self.file = path, None
@@ -27,6 +29,14 @@ class OsLock:
             f.close()
             return False
         self.file = f
+        return True
+
+    def take_by(self, until: float) -> bool:
+        """`until`(`time.monotonic` 의 때)까지 기다려 쥔다 — 못 쥐었으면 False. 이미 지난 때면 한 번만 해 본다."""
+        while not self.take():
+            if time.monotonic() >= until:
+                return False
+            time.sleep(STEP_S)
         return True
 
     def release(self) -> None:

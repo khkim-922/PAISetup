@@ -146,12 +146,12 @@
 바꾸는 손으로 아래에서 위 한쪽으로 싣고, 들머리 `agenda.py` 가 명령 · 검사가 싣는 이름을 다시 내어 명령은 `agenda` 하나로 부른다. 아래는 코드에서 뽑은 지도다 — 표의 문장은 그 모듈 머리말의 첫 문장이라, 문장을 고치려면 머리말을 고치고 다시 짓는다.
 
 <!-- drawn:piece-map · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
-| 조각 | 맡은 일 | 싣는 곁 조각 | 다른 스킬에서 싣는 것 |
-|---|---|---|---|
-| `company_calendar.py` · 입구 | 회사 일정 스킬의 얇은 명령 — 곁의 일정 손(``agenda.py``)을 불러 보기 · 찾기 · 넣기 · 고치기 · 지우기를 하고, Teams 회의 예약 창을 띄운다. | `agenda` | ep-login 의 `ep_command` |
-| `agenda.py` | 사내 일정 앱(HCL Domino 웹 일정)의 일정 손 들머리 — 곁의 모듈 넷(``agenda_shapes`` 바탕 · ``agenda_rows`` 글 꼴 풀기 · ``agenda_reader`` 읽는 손 · ``agenda_changes`` 바꾸는 손 셋)에서 명령(``company_calendar.py``)과 그 검사가 싣는 이름만 다시 낸다 — 부르는 쪽은 ``import agenda`` 하나로 싣는다. | `agenda_changes` · `agenda_reader` · `agenda_rows` · `agenda_shapes` | — |
-| `agenda_changes.py` | 일정을 바꾸는 손 셋(``register`` · ``edit`` · ``delete``)과 그 손가락. 넣기 · 고치기는 명령의 판이 같은 판에서 가린 것(값 · 이미 있나 · 겹침 · 보인 뒤 바뀌었나 · 고치지 않는 까닭)을 받아 폼 열기 · 보내기 · 다시 읽기만 하고, 지우기는 보인 손잡이로 그 줄을 다시 찾아 가린 뒤 지운다. | `agenda_reader` · `agenda_rows` · `agenda_shapes` | — |
-| `agenda_reader.py` | 일정함을 읽는 손 — 읽기 전용으로 잰 주소만 묻는다. | `agenda_rows` · `agenda_shapes` | — |
-| `agenda_rows.py` | 일정 앱의 글 꼴을 일정 손의 꼴로 푼다 — JSONP 몸통 · 일정 줄 · 한 건 문서 · 등록 화면의 폼. 바깥에 닿지 않는다. | `agenda_shapes` | — |
-| `agenda_shapes.py` | 일정 손의 바탕 — 이름 붙은 값 · 예외 · 시각 · 꼴(일정함 · 일정 줄 · 넣을 것 · 손잡이 · 한 건 · 끝)과 시각 말. 바깥에 닿지 않는다. | — | ep-login 의 `ep_command` · `ep_session` |
+| 조각 | 맡은 일 | 다른 스킬에서 싣는 것 |
+|---|---|---|
+| `company_calendar.py` · 입구 | 회사 일정 스킬의 얇은 명령 — 곁의 일정 손(``agenda.py``)을 불러 보기 · 찾기 · 넣기 · 고치기 · 지우기를 하고, Teams 회의 예약 창을 띄운다. | ep-login 의 `ep_command` |
+| `agenda.py` | 사내 일정 앱(HCL Domino 웹 일정)의 일정 손 들머리 — 곁의 모듈 넷(``agenda_shapes`` 바탕 · ``agenda_rows`` 글 꼴 풀기 · ``agenda_reader`` 읽는 손 · ``agenda_changes`` 바꾸는 손 셋)에서 명령(``company_calendar.py``)과 그 검사가 싣는 이름만 다시 낸다 — 부르는 쪽은 ``import agenda`` 하나로 싣는다. | — |
+| `agenda_changes.py` | 일정을 바꾸는 손 셋(``register`` · ``edit`` · ``delete``)과 그 손가락. 넣기 · 고치기는 명령의 판이 같은 판에서 가린 것(값 · 이미 있나 · 겹침 · 보인 뒤 바뀌었나 · 고치지 않는 까닭)을 받아 폼 열기 · 보내기 · 다시 읽기만 하고, 지우기는 보인 손잡이로 그 줄을 다시 찾아 가린 뒤 지운다. | — |
+| `agenda_reader.py` | 일정함을 읽는 손 — 읽기 전용으로 잰 주소만 묻는다. | — |
+| `agenda_rows.py` | 일정 앱의 글 꼴을 일정 손의 꼴로 푼다 — JSONP 몸통 · 일정 줄 · 한 건 문서 · 등록 화면의 폼. 바깥에 닿지 않는다. | — |
+| `agenda_shapes.py` | 일정 손의 바탕 — 이름 붙은 값 · 예외 · 시각 · 꼴(일정함 · 일정 줄 · 넣을 것 · 손잡이 · 한 건 · 끝)과 시각 말. 바깥에 닿지 않는다. | ep-login 의 `ep_command` · `ep_session` |
 <!-- /drawn:piece-map -->

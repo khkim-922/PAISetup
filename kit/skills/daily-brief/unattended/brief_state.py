@@ -1,14 +1,8 @@
-"""칸의 상태 — 그날 칸 하나가 지금 어느 상태인가를 한 번 셈한다. 띄울 때인가(판 끝) · 건너뛴 칸(부탁 글 · 지난날) · status 의 한 시각이
-다 이 셈 위에서 가른다. 사람 말은 짓지 않는다 — 상태의 이름과 그릇은 `brief_kinds` 가 든다.
+"""칸의 상태 — 그날 칸 하나가 지금 어느 상태인가를 한 번 셈한다. 띄울 때인가 · 건너뛴 칸 · status 의 한 시각이 다 이 셈 위에서 가른다. 상태의 이름과
+그릇은 `brief_kinds` 가, 사람 말은 `brief_words` 가 든다.
 
-    v = slot_state(day, times, order, ref, now, setting, folder)   # Slot — v.state 는 brief_kinds 의 열하나 가운데 하나
-    told = untold(folder, day, times, at, now, setting)            # 마지막 보고 뒤 아직 말하지 않은 칸 · 못 간 메일
-    spaced(slot, at)                                               # 손에 다시 물어도 되나(살펴보기 사이의 틈)
-    after = looked_after(slot, start, since)                       # 그 칸의 세션 답이 새것이려면 그 뒤에 섰어야 하는 때
-    due = login_due(day, slot, order, setting, evidence)           # 스스로 로그인의 입구를 부를 판인가 — LOGIN_DAILY · LOGIN_SLOT · ""
-    logins = day_logins(day)                                       # 그날 입구를 부른 끝들 — (칸의 시각 · 그날의 한 번이면 "", 끝)
-    login = slot_login(day, slot, order)                           # 그 칸의 띄우기 앞에 부른 입구의 끝 — 없으면 {}
-"""
+    v = slot_state(day, times, order, ref, now, setting, folder)   # Slot
+    told = untold(folder, day, times, at, now, setting)            # 마지막 보고 뒤 아직 말하지 않은 칸 · 못 간 메일"""
 
 from __future__ import annotations
 
@@ -33,9 +27,7 @@ def before_set(end: datetime, setting: dict[str, Any] | None) -> bool:
 
 def slot_state(day: dict[str, Any], times: list[str], order: int, ref: datetime, now: datetime, setting: dict[str, Any] | None,
                folder: pathlib.Path, running: bool = True) -> Slot:
-    """그날(`ref` 의 날) `order` 째 칸의 상태를 지금(`now`) 한 번 셈한다. 띄운 칸은 그 보고가 돌거나 끝났나를 `launch_outcome` 으로 가르고
-    글 없이 끝났으면 출력의 끝 줄을 싣는다. `folder` 는 보고 글 · 띄운 기록이 선 사용자 폴더 — 끝난 칸만 보는 쪽은 `running` 을 거짓으로
-    주어 앞 칸이 띄운 보고가 도나를 안 본다. 내는 것 — `Slot`."""
+    """그날(`ref` 의 날) `order` 째 칸의 상태를 지금(`now`) 한 번 셈한다. 끝난 칸만 보는 쪽은 `running` 을 거짓으로 주어 앞 칸이 띄운 보고가 도나를 안 본다."""
     t, _, start, end = windows(times, ref)[order]
     slot = (day.get("slots") or {}).get(t) or {}
     made = reports(folder, day, times, order, ref, now)
@@ -64,7 +56,7 @@ def slot_state(day: dict[str, Any], times: list[str], order: int, ref: datetime,
 
 
 def made_how(brief: pathlib.Path, launched: dict[str, Any] | None, start: datetime) -> tuple[str, str]:
-    """그 칸의 보고 글이 어떻게 섰나 — (MADE_SCAN, "") 스캔이 띄웠다 · (MADE_EARLY, 「HH:MM」) 칸이 열리기 전에 지은 글이 대신한다 ·
+    """그 칸의 보고 글이 어떻게 섰나 — (MADE_SCAN, "") 시계가 띄웠다 · (MADE_EARLY, 「HH:MM」) 칸이 열리기 전에 지은 글이 대신한다 ·
     (MADE_IN, "") 칸 안에서 지었다. 글 이름의 끝 넉 자가 지은 때다."""
     if launched and not launched.get("error"):
         return MADE_SCAN, ""
@@ -114,8 +106,8 @@ def mail_status(mail: dict[str, Any], end: datetime, now: datetime) -> str:
 
 
 def untold(folder: pathlib.Path, day: dict[str, Any], times: list[str], at: datetime, now: datetime | None = None, setting: dict[str, Any] | None = None) -> Told:
-    """`at` 의 날 칸 가운데 지금(`now` · 없으면 `at`) 앞에 끝났는데 보고가 아직 말하지 않은 것 — 마지막으로 보고가 선 칸 뒤의 건너뛴 칸 ·
-    글 없이 끝난 칸 · 못 띄운 칸, 그리고 끝을 적은 뒤 띄운 보고가 아직 없는 못 간 메일. 시각표를 걸기 전에 끝난 안 살펴본 칸은 안 센다."""
+    """`at` 의 날 칸 가운데 `now`(없으면 `at`) 앞에 끝났는데 보고가 아직 말하지 않은 것 — 마지막으로 보고가 선 칸 뒤의 건너뛴 칸 · 글 없이 끝난 칸 ·
+    못 띄운 칸, 그리고 끝을 적은 뒤 띄운 보고가 아직 없는 못 간 메일. 시각표를 걸기 전에 끝난 안 살펴본 칸은 안 센다."""
     till = now or at
     items: list[tuple[Any, ...]] = []
     seen, mails, last = False, [], None      # 마지막 보고 뒤만 · 그 앞 칸들 가운데 가장 늦게 띄워 글 없이 끝나지 않은 때
@@ -153,17 +145,15 @@ def spaced(slot: dict[str, Any], at: datetime) -> bool:
 
 
 def looked_after(slot: dict[str, Any], start: datetime, since: datetime | None) -> datetime:
-    """그 칸의 사내 세션 답이 새것이려면 그 뒤에 섰어야 하는 때 — 칸의 시작 · 그 칸의 마지막 살펴보기 · 시계의 앞 판(`since` · 없으면 안 센다)
-    가운데 가장 늦은 것. 앞 판 뒤에 선 답만 이 판이 처음 보는 답이다 — 앞 판이 이미 쓴 답을 다시 쓰면 그 사이 살아난 세션을 놓친다."""
+    """그 칸의 사내 세션 답이 새것이려면 그 뒤에 섰어야 하는 때 — 칸의 시작 · 그 칸의 마지막 살펴보기 · 시계의 앞 판(`since`) 가운데 가장 늦은 것.
+    앞 판이 이미 쓴 답을 다시 쓰면 그 사이 살아난 세션을 놓친다."""
     tries = slot.get("tries") or []
     return max(t for t in (start, tm.parse(tries[-1]["at"]) if tries else None, since) if t is not None)
 
 
-def login_due(day: dict[str, Any], slot: dict[str, Any], order: int, setting: dict[str, Any], evidence: str) -> str:
-    """이 판이 스스로 로그인의 입구를 부를 판인가 — LOGIN_DAILY 그날 첫 시각의 한 번(세션이 살았어도 — 입구가 그 윈도 로그온의 평소 Edge
-    로그인을 먼저 한다) · LOGIN_SLOT 뒤 시각의 칸에서 세션이 없을 때 한 번 · "" 안 부른다. 따로 켠 값은 없다 — 보고 시각이 걸린 것이 곧
-    그 시각의 로그인이고, 이 셈은 시각표가 걸린 판에서만 불린다(`setting`). 손이 세션을 못 살펴본 판 · 이 칸에서 이미 부른 판은 안 부른다 —
-    한 칸에서 되풀이하면 사람이 다른 자리에서 연 메일을 판마다 끊는다."""
+def login_due(day: dict[str, Any], slot: dict[str, Any], order: int, evidence: str) -> str:
+    """이 판이 스스로 로그인의 입구를 부를 판인가 — LOGIN_DAILY(그날 첫 시각의 한 번 · 세션이 살았어도) · LOGIN_SLOT(뒤 시각의 칸에서 세션이 없을 때
+    한 번) · "" 안 부른다. 한 칸에서 되풀이하지 않는다 — 사람이 다른 자리에서 연 메일을 판마다 끊는다."""
     if evidence not in (C.SESSION_LIVE, C.SESSION_LOST) or slot.get("login"):
         return ""
     if order == 0:

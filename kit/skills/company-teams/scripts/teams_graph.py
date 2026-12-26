@@ -1,0 +1,265 @@
+"""공식 API(Microsoft Graph)에 붙어 요청을 내는 줄 하나 — 화면 · 키보드 · 마우스를 안 건드린다. 무엇을 보내나는 ``teams_send`` 가 든다.
+
+부르는 꼴::
+
+    with Line("send", "files") as line:           # 쓸 권한의 묶음(``ABILITIES``) — 한 번 붙어 요청 여럿을 낸다
+        got = line.ask("POST", path, body)        # ``Outcome``. 못 붙었으면 부를 때마다 그 까닭이다
+    check() · login("files")                      # 보내지 않고 붙어만 본다 · 사람 앞에 로그인 창을 띄운다
+
+``Outcome.state`` 는 닫힌 낱말이고 사람에게 할 말은 ``say`` 가 짓는다:
+
+- ``sent`` 됐다(``body`` 는 서버의 답) · ``ok`` 붙었다
+- 안 갔다 — ``busy``(서버가 잠깐 미뤘다) · ``offline``(서버에 못 닿았다) · ``refused``(서버가 거절했다) · ``login``(로그인이 없거나 끊겼다) ·
+  ``consent``(그 묶음을 사람이 아직 허락하지 않았다 — 붙어 보지도 않았다) · ``module``(PowerShell 모듈이 없다) · ``broken``(보내기 전에 깨졌다)
+- ``unknown`` 갔는지 모른다 — 요청이 나간 뒤 답이 없거나 서버가 5xx 를 냈다. **다시 보내지 않는다** — 간 글은 못 거둔다
+
+- 로그인은 이 PC 의 PowerShell 모듈이 든다 — 토큰을 꺼내거나 받은 권한의 목록을 내지 않는다
+- ⚠ 조용한 붙기도 로그인이 끊겼으면 창을 띄울 수 있다 — 시한을 넘기면 프로세스를 끝내고, 한 번 못 붙으면 표지(``login_needed``)를
+  세운다. 사람 없이 도는 손은 표지가 서 있는 동안 부르지 않는다. 표지는 다음에 붙은 판이 걷는다
+- 글 보내기(``send``) 밖의 묶음은 사람이 ``login`` 으로 허락한 뒤에만 청한다 — 안 받은 권한을 청하는 것이 곧 창이다. 그 묶음이 막혀도 글
+  보내기의 표지는 안 세운다
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import queue
+import subprocess
+import sys
+import threading
+import urllib.parse
+from typing import NamedTuple
+
+EP_LOGIN_SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "ep-login" / "scripts"   # 형제 스킬
+if str(EP_LOGIN_SCRIPTS) not in sys.path:
+    sys.path.append(str(EP_LOGIN_SCRIPTS))
+from data_root import data_home  # noqa: E402
+
+SCRIPT = pathlib.Path(__file__).resolve().parent / "teams_graph.ps1"
+ABILITIES = {"send": ("ChatMessage.Send",), "files": ("Files.ReadWrite", "Chat.ReadBasic"), "new-chat": ("Chat.Create",)}
+CONNECT_S = 30             # 조용히 붙기 — 모듈 싣기까지 몇 초면 된다. 넘으면 로그인 창이 떠 있는 것이다
+LOGIN_S = 280              # 사람이 로그인 창에서 고르고 치는 동안
+ANSWER_S = 60              # 요청 하나의 답 — 큰 파일을 싣는 줄은 부르는 쪽이 늘린다
+SLACK_S = 15               # 셸이 제 시한에 걸려 그 말을 낼 틈
+CONNECTED, SENDING = "connected", "sending"   # teams_graph.ps1 이 내는 표지 줄
+MODULE = "Microsoft.Graph.Authentication"
+SAID = {
+    "ok": "Teams 보내기에 붙었다",
+    "sent": "보냈다",
+    "busy": "서버가 잠깐 요청을 미뤘다. 조금 뒤 다시 부른다",
+    "offline": "서버에 닿지 못했다. 네트워크를 보고 다시 부른다",
+    "refused": "서버가 거절했다",
+    "login": "Teams 보내기의 회사 계정 로그인이 없거나 끊겼다. 사람에게 알리고 company_teams.py login 을 부른다(로그인 창이 뜬다). 그 창이 "
+             "안 되면 사람이 Windows PowerShell 에서 Connect-MgGraph -Scopes ChatMessage.Send -ContextScope CurrentUser 를 친다",
+    "consent": "이 일에는 글 보내기와 따로 회사 계정의 허락이 한 번 든다. 사람에게 알리고 company_teams.py login --for {0} 을 부른다(창이 뜬다)",
+    "module": f"PowerShell 모듈 {MODULE} 이 이 PC 에 없다. 사람이 Windows PowerShell 에서 "
+              f"Install-Module {MODULE} -Scope CurrentUser 로 깔고 company_teams.py login 을 부른다",
+    "broken": "보내기 전에 멈췄다",
+    "unknown": "갔는지 모른다 — 다시 보내지 말고 그 방을 먼저 본다(간 글은 1 분 안에 read 에 뜬다)",
+}
+WHY_CHARS = 300
+
+
+class Outcome(NamedTuple):
+    state: str
+    why: str = ""
+    status: int = 0        # 서버가 낸 HTTP 상태 — 답을 못 받았으면 0
+    body: dict = {}        # 서버의 답 — 붙은 답이면 account · tenant
+    ability: str = ""      # consent 일 때 허락이 없는 묶음
+
+    def say(self, other: dict[str, str] | None = None) -> str:
+        """``other`` 는 보내기가 아닌 일에서 달리 말할 상태."""
+        return (SAID | (other or {}))[self.state].format(self.ability) + (f" ({self.why})" if self.why else "")
+
+
+# ── 로그인 표지 · 허락의 기록 ───────────────────────────────────────────────
+
+def home() -> pathlib.Path:
+    """보내기 로그인의 표지가 사는 폴더 — 척척박사의 자료도 여기 있다."""
+    local = pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home())
+    d = data_home("company-teams-ai", local / "company-teams-ai")
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def room_path(conv: str) -> str:
+    """그 방의 서버 주소."""
+    return f"chats/{urllib.parse.quote(conv, safe=':@')}"
+
+
+def _flag() -> pathlib.Path:
+    return home() / "login-needed"
+
+
+def login_needed() -> bool:
+    return _flag().exists()
+
+
+def _consents() -> dict[str, str]:
+    """묶음 → 빈 글자(허락받았다) · 마지막에 막힌 까닭. 없는 묶음은 물은 적이 없다."""
+    try:
+        return json.loads((home() / "consents.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def _noted(ability: str, why: str) -> None:
+    (home() / "consents.json").write_text(json.dumps({**_consents(), ability: why[:WHY_CHARS]}, ensure_ascii=False), encoding="utf-8")
+
+
+def unasked(*abilities: str) -> Outcome | None:
+    """사람이 아직 허락하지 않은 묶음이 있으면 그 말 — 붙지 않는다."""
+    known = _consents()
+    for a in abilities:
+        if a != "send" and known.get(a) != "":
+            return Outcome("consent", f"지난번에는 막혔다: {known[a]}" if a in known else "", ability=a)
+    return None
+
+
+# ── PowerShell 한 판 ────────────────────────────────────────────────────────
+
+class Shell:
+    """띄운 PowerShell 하나 — 줄을 넣고 받는다. ⚠ 이 프로세스만 끝낸다 — 로그인 창으로 뜬 브라우저는 사람의 것일 수 있다."""
+
+    def __init__(self, mode: str, scopes: str, answer_s: int, flags: int):
+        # PowerShell 7 에서 물려받은 모듈 자리는 5.1 이 못 싣는 판을 가리킨다 — 빼면 5.1 이 제 자리를 짓는다
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+        self.proc = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPT), mode, scopes, str(answer_s)],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, creationflags=flags)
+        self.lines: queue.Queue[str | None] = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        for raw in self.proc.stdout:
+            self.lines.put(raw.decode("utf-8", "replace").strip())
+        self.lines.put(None)
+
+    def write(self, *lines: str) -> None:
+        try:
+            self.proc.stdin.write("".join(x + "\n" for x in lines).encode("ascii"))
+            self.proc.stdin.flush()
+        except OSError:
+            pass                      # 읽기 전에 끝난 판 — 낸 줄이 까닭을 든다
+
+    def next(self, seconds: float) -> str | None:
+        """다음 줄 — 끝났으면 None, 시한을 넘기면 ``queue.Empty``."""
+        return self.lines.get(timeout=seconds)
+
+    def kill(self) -> None:
+        self.proc.kill()
+        self.proc.wait()
+
+    def close(self) -> None:
+        try:
+            self.proc.stdin.close()
+            self.proc.wait(SLACK_S)
+        except (OSError, subprocess.TimeoutExpired):
+            self.kill()
+
+
+class Line:
+    """붙은 줄 하나 — ``with`` 로 열고, 나올 때 셸을 끝낸다. ``start`` 는 붙은 결과다."""
+
+    def __init__(self, *abilities: str, answer_s: int = ANSWER_S, mode: str = "run", connect_s: float = CONNECT_S, flags: int | None = None):
+        self.abilities, self.answer_s, self.connect_s, self.mode, self.shell = abilities, answer_s, connect_s, mode, None
+        self.start = (unasked(*abilities) if mode != "login" else None) or self._open(subprocess.CREATE_NO_WINDOW if flags is None else flags)
+
+    def __enter__(self) -> Line:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        if self.shell:
+            self.shell.close()
+
+    def _open(self, flags: int) -> Outcome:
+        self.shell = Shell(self.mode, ",".join(s for a in self.abilities for s in ABILITIES[a]), self.answer_s, flags)
+        said, sending, over = self._heard(self.connect_s)
+        got = Outcome("login", "시간 안에 안 붙었다") if over else _outcome(said, sending, over)
+        if got.state == "ok":
+            _flag().unlink(missing_ok=True)
+        elif over:
+            self.shell.kill()
+        return self._told(got)
+
+    def _told(self, got: Outcome) -> Outcome:
+        """로그인이 끊긴 것을 남긴다 — 글 보내기만 청한 줄이면 표지, 다른 묶음도 청한 줄이면 그 허락을 지우고 그 묶음을 다시 허락받게 한다."""
+        extra = [a for a in self.abilities if a != "send"]
+        if got.state != "login":
+            return got
+        if not extra:
+            _flag().touch()
+        for a in extra:
+            _noted(a, got.why or "로그인이 끊겼다")
+        return got._replace(state="consent", ability=extra[0]) if extra and self.mode != "login" else got
+
+    def _heard(self, seconds: float) -> tuple[str, bool, bool]:
+        """(JSON 줄, 그 앞에 요청이 나갔나, 시한을 넘겼나) — 줄 없이 끝났으면 빈 글자."""
+        sending = False
+        try:
+            while (line := self.shell.next(seconds)) is not None:
+                if line.startswith("{"):
+                    return line, sending, False
+                sending = sending or line == SENDING
+        except queue.Empty:
+            return "", sending, True
+        return "", sending, False
+
+    def ask(self, method: str, path: str, body: dict | None = None, *, send: str = "", save: str = "") -> Outcome:
+        """요청 하나 — ``send`` 는 본문으로 올릴 파일, ``save`` 는 답을 받아 둘 자리다. 앞 요청이 답 없이 끝난 줄은 더 묻지 않는다."""
+        if self.start.state != "ok":
+            return self.start
+        job = {"method": method, "path": path, "body": body is not None, "send": send, "save": save}
+        self.shell.write(json.dumps(job), *([json.dumps(body)] if body is not None else []))
+        said, sending, over = self._heard(self.answer_s + SLACK_S)
+        if not said:
+            self.start = Outcome("broken", "앞 요청이 답 없이 끝났다")
+            self.shell.kill()
+        return self._told(_outcome(said, sending, over))
+
+
+def _outcome(said: str, sending: bool, over: bool) -> Outcome:
+    """셸이 낸 줄을 상태 낱말 하나로 읽는다."""
+    if not said:
+        if sending:
+            return Outcome("unknown", "답을 기다리다 끝났다" if over else "답 없이 끝났다")
+        return Outcome("broken", "PowerShell 이 답 없이 끝났다")
+    got = json.loads(said)
+    state, why = got["state"], (got.get("why") or "")[:WHY_CHARS]
+    if state == "ok":
+        return Outcome("ok", body=got)
+    if state != "http":
+        return Outcome("unknown" if state == "lost" else state, why)
+    status, body = got["status"], _body(got.get("body") or "")
+    if 200 <= status < 300:
+        return Outcome("sent", status=status, body=body)
+    problem = body.get("error") if isinstance(body.get("error"), dict) else {}
+    why = " ".join(str(x) for x in (status, problem.get("code"), problem.get("message")) if x)[:WHY_CHARS]
+    if status == 401:
+        return Outcome("login", why, status)
+    if status == 429:
+        return Outcome("busy", why, status)
+    return Outcome("refused" if 400 <= status < 500 and status != 408 else "unknown", why, status)
+
+
+def _body(text: str) -> dict:
+    """서버의 답 — 됐나는 상태 값이 말하므로, 못 읽는 글은 빈 답으로 둔다."""
+    try:
+        got = json.loads(text)
+    except ValueError:
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def check() -> Outcome:
+    with Line("send", mode="check") as line:
+        return line.start
+
+
+def login(ability: str = "send") -> Outcome:
+    """보이는 창에서 붙는다 — 로그인 창은 창이 있는 프로세스에서만 뜬다. 글 보내기 밖의 묶음은 받은 허락이나 막힌 까닭을 적어 둔다."""
+    with Line(*dict.fromkeys(("send", ability)), mode="login", connect_s=LOGIN_S, flags=subprocess.CREATE_NEW_CONSOLE) as line:
+        if ability != "send" and line.start.state == "ok":
+            _noted(ability, "")
+        return line.start

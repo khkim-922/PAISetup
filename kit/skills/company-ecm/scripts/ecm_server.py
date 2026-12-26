@@ -18,7 +18,7 @@ from ecm_base import (AGENT_SYSTEM, AJAX, LINK_PAGE, ArgsError, BOXES, CABINET_I
     FOLDER_DOCS, FOLDER_FIND_QUERY, FOLDER_ID, FOLDER_KEY, FOLDER_ROOT_TYPES, FOLDER_SEP, FOLDER_SERVICE, FOLDER_TYPE, FOLDER_WALK_MAX,
     Folder, Grant, HISTORY_PER_PAGE, HISTORY_PER_PAGE_MAX, HISTORY_QUERY, HTTP_TIMEOUT, Hit, JSON_READ, LIST_DEFAULTS, MAIL_ATTACH_SERVICE, MAIL_DRAFT_FLAG, MAIL_NOTE_FIXED,
     MAIL_NOTE_FLAG, MAIL_NOTE_PATH, MAIL_SYSTEM_GROUP, MAIL_SYSTEM_POSCO, MAIL_SYSTEM_POSCO_COMPANIES, MAIN_PAGE, MY_DOCS,
-    NAME_MIN, NOTICE_WORDS, NO_DUE_DATE, OBJECT_ID, ORGAN_FIND, ORGAN_QUERY, ORGAN_SUBS, ORGAN_USERS, OWN_CABINET, Organ, PEOPLE_QUERY,
+    NAME_MIN, NOTICE_WORDS, NO_DUE_DATE, NotFound, OBJECT_ID, ORGAN_FIND, ORGAN_QUERY, ORGAN_SUBS, ORGAN_USERS, OWN_CABINET, Organ, PEOPLE_QUERY,
     PERIODS, PERSONAL_OPTION, PERSON_ID, PROPERTY_LOCK, PROPERTY_PAGE, PROPERTY_QUERY, PROPERTY_SAVE_QUERY, PROPERTY_VERSION, Person,
     PropChange, PropertyPage, RAW_BAD, READS, READ_FORMS, REGISTER_QUERY, REGISTER_ROW, REGISTER_SERVICE, ROLE_ORDER, ROLE_QUERY, Refused,
     SAVE_ENCODED, SAVE_FROM_PAGE, SAVE_TAIL_FROM_PAGE, SAVE_WORKFLOW_FROM_PAGE, SCREEN_NO_DUE, SEARCH_DATE_FIELDS, SEARCH_FIELDS,
@@ -291,14 +291,25 @@ class Ecm:
     def doc_state(self, object_id: str) -> DocState:
         """속성 화면을 한 번 읽어 판 · 잠금 · 보안등급 · 이름을 낸다 — 늘 새로 읽는다(판을 올린 뒤 바뀌기를 보는 자리가 부른다).
         등급 칸을 못 읽으면 ``security`` 가 None 이다 — 그 판정은 ``security`` · ``check_readable`` 이 든다."""
-        raw = self._property_page(object_id)
-        page = PropertyPage.parse(raw)
+        raw, page = self._property(object_id)
         lock = PROPERTY_LOCK.search(raw)
         security = page.security()
         title = page.inputs.get("MS_DOC_TITLE", "").strip()
         ext = page.inputs.get("MS_DOC_EXTENSION", "").strip()
         return DocState(property_value(raw, PROPERTY_VERSION), None if not lock else lock.group(1) == "T",
                         page.frame.get("lockOwnerName", ""), security, f"{title}.{ext}" if title and ext else title)
+
+    def _property(self, object_id: str) -> tuple[str, "PropertyPage"]:
+        """속성 화면 HTML 과 그 판 — 없는 열쇠면 ``NotFound``. 실물은 없는 열쇠 · 볼 권한이 없는 문서에도 같은 화면을 내되 문서 열쇠
+        칸(``MS_OBJECT_ID`` · ``MS_DOC_ID``)과 이름 · 등급 칸을 다 빈 값으로 든다 — 등급 문이 그 빈 등급을 「못 읽었다」로 받아 사람에게
+        AI 로 보내도 되나를 묻지 않게 여기서 먼저 가른다. 열쇠 칸이 아예 없는 화면은 가르지 않는다(화면이 바뀐 판은 등급 문의 몫)."""
+        raw = self._property_page(object_id)
+        page = PropertyPage.parse(raw)
+        keys = [page.inputs[f] for f in ("MS_OBJECT_ID", "MS_DOC_ID") if f in page.inputs]
+        if keys and not any(k.strip() for k in keys):
+            raise NotFound(f"{object_id} 는 문서함에 없다 — 열쇠가 틀렸거나 그 문서를 볼 권한이 없다. 열쇠를 다시 확인한다"
+                           "(메일 첨부면 company-mail 의 attachment --save 가 낸 열쇠, 찾기면 find · list 의 열쇠)")
+        return raw, page
 
     def _property_page(self, object_id: str) -> str:
         """문서의 속성 화면 HTML 을 읽기 문을 지나는 GET 하나로 받는다."""
@@ -508,12 +519,12 @@ class Ecm:
         return found.group(1)
 
     def property_page(self, object_id: str) -> "PropertyPage":
-        """문서의 속성 화면 — 저장 몸이 실을 숨은 칸 · 화면의 갈래 값 · 권한 iframe 의 갈래 값."""
-        return PropertyPage.parse(self._property_page(object_id))
+        """문서의 속성 화면 — 저장 몸이 실을 숨은 칸 · 화면의 갈래 값 · 권한 iframe 의 갈래 값. 없는 열쇠면 ``NotFound``."""
+        return self._property(object_id)[1]
 
     def security(self, object_id: str) -> Security:
         """문서의 보안등급 — 속성 화면 읽기 하나(파일을 안 받는다). 칸이 없거나 모르는 등급이면 ``SecurityUnread``. 세션이 끊긴 것과
-        문서 열쇠의 꼴이 틀린 것(``ArgsError`` — 서버에 안 갔다)은 그대로 올린다 — 세션 · 열쇠를 고치면 읽히는 자리다."""
+        문서 열쇠의 꼴이 틀린 것(``ArgsError`` — 서버에 안 갔다) · 없는 문서(``NotFound``)는 그대로 올린다 — 세션 · 열쇠를 고치면 읽히는 자리다."""
         try:
             page = self.property_page(object_id)
         except (SessionMissing, SessionExpired, ArgsError):

@@ -300,12 +300,12 @@ PC 에서 고르는 창이 떠 판이 멈춘다. 그 PC 의 앱이 멈춰 pdf �
 `company_ecm.main` 은 세션을 맞춘 뒤 `ecm.run` 으로 이어진다. PowerShell 손은 이 지도에 안 선다 — 이 손은 파이썬만 읽는다.
 
 <!-- drawn:piece-map · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
-| 조각 | 맡은 일 | 싣는 곁 조각 | 다른 스킬에서 싣는 것 |
-|---|---|---|---|
-| `company_ecm.py` · 입구 | 스킬 company-ecm 의 얇은 명령 — 형제 스킬 ep-login 의 받는 손으로 사내 세션을 맞춘 뒤 곁의 ECM 손(``ecm.py``)을 부른다. | `ecm` | — |
-| `ecm.py` · 입구 | 사내 문서함(ECM)에서 문서를 찾고 읽고, 사람이 확인한 한 편은 편집해 다음 판으로 올리거나 새 문서로 올리고, 문서의 권한을 주고 거두는 손. 표준 라이브러리와 곁의 ``ecm_base.py``(값 · 예외 · 기록의 꼴) · ``ecm_server.py``(서버 이음) · ``ecm_agent.py``(에이전트 이음) · ``default_app.py`` · ``close_view.ps1`` · ``close_acrobat.ps1`` · ``checkin_window.ps1``, 형제 스킬 ep-login 의 ``ep_session.py``(스킬 홈에 나란히 깔린 ``../../ep-login/scripts/``)와 drm-office-read 의 입히는 손 ``change_doc.ps1`` 을 쓴다. | `default_app` · `ecm_agent` · `ecm_base` · `ecm_server` | ep-login 의 `ep_command` · `ep_session` |
-| `ecm_agent.py` | PC 의 ECM 에이전트와 주고받는 손 — 웹소켓 한 줄로 받기 · 편집취소 · 올림을 맡기고 받은 파일이 다 쓰이기를 기다린다. | `ecm_base` | — |
-| `ecm_server.py` | ECM 서버 하나와 주고받는 손 — 요청마다 서버에 닿기 전에 잰 꼴에 대어 막고(읽기 ``guard`` · 바꾸는 GET ``_guard_edit`` · POST ``POST_SHAPES``), 보내고, 답을 푼다. | `ecm_base` | ep-login 의 `ep_command` · `ep_session` |
-| `default_app.py` | 확장자의 기본 앱(Windows 「항상 이 앱 사용」)을 보고, 비어 있을 때만 깔린 앱으로 채우는 손 — 표준 라이브러리만 쓰는 파일 하나. | — | — |
-| `ecm_base.py` | 문서함 손의 바탕 — 서버 · 에이전트 · 패스 · 명령이 함께 기대는 이름 붙은 값 · 예외 · 기록의 꼴과 서버 없이 값을 가리는 손가락을 든다. | — | ep-login 의 `ep_command` · `ep_session` |
+| 조각 | 맡은 일 | 다른 스킬에서 싣는 것 |
+|---|---|---|
+| `company_ecm.py` · 입구 | 스킬 company-ecm 의 얇은 명령 — 형제 스킬 ep-login 의 받는 손으로 사내 세션을 맞춘 뒤 곁의 ECM 손(``ecm.py``)을 부른다. | — |
+| `ecm.py` · 입구 | 사내 문서함(ECM)에서 문서를 찾고 읽고, 사람이 확인한 한 편은 편집해 다음 판으로 올리거나 새 문서로 올리고, 문서의 권한을 주고 거두는 손. 표준 라이브러리와 곁의 ``ecm_base.py``(값 · 예외 · 기록의 꼴) · ``ecm_server.py``(서버 이음) · ``ecm_agent.py``(에이전트 이음) · ``default_app.py`` · ``close_view.ps1`` · ``close_acrobat.ps1`` · ``checkin_window.ps1``, 형제 스킬 ep-login 의 ``ep_session.py``(스킬 홈에 나란히 깔린 ``../../ep-login/scripts/``)와 drm-office-read 의 입히는 손 ``change_doc.ps1`` 을 쓴다. | ep-login 의 `ep_command` · `ep_session` |
+| `ecm_agent.py` | PC 의 ECM 에이전트와 주고받는 손 — 웹소켓 한 줄로 받기 · 편집취소 · 올림을 맡기고 받은 파일이 다 쓰이기를 기다린다. | — |
+| `ecm_server.py` | ECM 서버 하나와 주고받는 손 — 요청마다 서버에 닿기 전에 잰 꼴에 대어 막고(읽기 ``guard`` · 바꾸는 GET ``_guard_edit`` · POST ``POST_SHAPES``), 보내고, 답을 푼다. | ep-login 의 `ep_command` · `ep_session` |
+| `default_app.py` | 확장자의 기본 앱(Windows 「항상 이 앱 사용」)을 보고, 비어 있을 때만 깔린 앱으로 채우는 손 — 표준 라이브러리만 쓰는 파일 하나. | — |
+| `ecm_base.py` | 문서함 손의 바탕 — 서버 · 에이전트 · 패스 · 명령이 함께 기대는 이름 붙은 값 · 예외 · 기록의 꼴과 서버 없이 값을 가리는 손가락을 든다. | ep-login 의 `ep_command` · `ep_session` |
 <!-- /drawn:piece-map -->

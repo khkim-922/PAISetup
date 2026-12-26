@@ -1,16 +1,6 @@
-"""보고 글을 남기기 전에 코드가 든 값으로 마무리한다 — 창을 여는 손(`window.py`)이 모델이 쓴 글을 받아 창을 짓기 전에 부른다. 창과 남는 보고
-글이 마무리한 이 글 하나에서 선다.
-
-- **기록 절을 잇는다** — 지난 보고 글의 「끝났다고 하신 것」 · 「안 끝났다고 하신 것」을 새 글에 잇는다. 사용자가 정하신 것은 날마다 모델이
-  옮겨 적지 않는다. 지난 글을 못 읽으면 창을 짓지 않는다(`Unread`)
-- **「일정 넣기」 줄에 열쇠를 단다** — 열쇠 없는 줄마다 일정 손의 미리 보기를 같은 값으로 불러, 받은 열쇠를 그 줄 끝에 달고 그 시각의 지금
-  (비었다 · 겹치는 일정)을 카드의 점으로 넣는다. 사람이 보는 판과 누른 뒤 넣는 손이 견주는 판이 한 미리 보기에서 나온다 — 모델은 열쇠를
-  옮겨 적지 않는다. 이미 든 일정 · 미리 보기를 못 받은 줄은 열쇠 없이 그렇다는 점을 단다(창은 넣기 단추 대신 그 말을 단다)
-- **「끝난 일」 기준을 기록에 남긴다** — 지금 업무 파일 「끝난 일」의 메일 번호 모음을 이 글이 지을 보고 글 이름으로 열쇠 삼아 남긴다. 다음
-  보고의 후보(거두는 손의 `report_reads`)가 그 기준에서 뺀다 — 못 적으면 경고 한 줄
-
-사용자 폴더에서 읽는 것은 지난 보고 글 · 업무 파일이고, 쓰는 것은 「끝난 일」 기준 기록이다.
-무엇을 지키고 왜 그런가는 `references/DESIGN.md` 「보고 글을 마무리한다」가 든다.
+"""보고 글을 남기기 전에 코드가 든 값으로 마무리한다(`finish`) — 창을 여는 손(`window.py`)이 창을 짓기 전에 부르고, 창과 남는 보고 글이 마무리한
+이 글 하나에서 선다. 차례 — 지난 글의 기록 절을 잇는다 · 회사 쪽 사실에 대어 고친다(`unattended/settle.py`) · 「일정 넣기」 줄에 열쇠를 단다 ·
+「끝난 일」 기준을 남긴다. 무엇을 지키고 왜 그런가는 `references/DESIGN-report.md` 「보고 글을 마무리한다」가 든다.
 """
 
 from __future__ import annotations
@@ -18,23 +8,23 @@ from __future__ import annotations
 import datetime as dt
 import pathlib
 import re
-import sys
+import tempfile
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 손가락들 — `-I` 로 돌아도 싣는다
-from brief_cards import FACT  # noqa: E402
-from brief_const import FILE_NAME  # noqa: E402
+from brief_cards import fact_of
 # 업무 파일과 그 「끝난 일」 절 — 주인은 스킬 mailbox-work(파일 이름은 `secretary_base`, 절 이름은 `work_facts` — 둘 다 게이트가 원본에서 베낀 사본)
-from secretary_base import WORK_FILE  # noqa: E402
-from work_facts import DONE as WORK_DONE  # noqa: E402
-from brief_files import TEXT_SUFFIX, WINDOW_SUFFIX, kept_briefs  # noqa: E402
-from brief_inline import UNID_HEX, first_unid, plain  # noqa: E402
-from brief_put import KEY_MARK, PUT_KEY, PUT_SPLIT, Put  # noqa: E402
-from brief_sections import DONE_SECTION, NONE_ROW, REOPEN_SECTION, fold, section_rows, section_span  # noqa: E402
-from brief_tasks import put_in  # noqa: E402
-from brief_text import LETTER, SUB  # noqa: E402
-import presses  # noqa: E402
-import records as R  # noqa: E402
-import store as S  # noqa: E402
+from secretary_base import WORK_FILE
+from work_facts import DONE as WORK_DONE
+from brief_files import kept_briefs, text_name
+from brief_inline import UNID_HEX, first_unid, plain
+from brief_put import KEY_MARK, PUT_KEY, PUT_SPLIT, Put
+from brief_sheet import CHECK
+from brief_sections import DONE_SECTION, NONE_ROW, REOPEN_SECTION, fold, section_rows, section_span
+from brief_tasks import put_in
+from brief_text import LETTER, SUB
+from call_hand import UNATTENDED, answer_of, run_unattended
+from put_press import run_calendar
+import records as R
+import store as S
 
 NOW_FREE = "그 시각은 비어 있습니다"
 NOW_CLASH = "그 시각에 겹치는 일정 — {clash}"
@@ -42,12 +32,37 @@ NOW_ALREADY = "같은 일정이 이미 있어 넣지 않습니다"
 NOW_UNSEEN = "일정을 확인하지 못해 이 창에서는 넣지 않습니다 — 대화에서 「그 약속 넣어 줘」 하시면 넣습니다"
 
 
-def finish(text: str, folder: pathlib.Path, made: dt.datetime, preview=presses.run_calendar) -> tuple[str, list[str]]:
-    """모델이 쓴 보고 글 → (마무리한 글, 끝 줄 앞에 낼 경고). `made` — 이 글이 지을 보고 글의 지은 때(창을 짓는 손이 파일 이름과 함께 정한
-    시각), 「끝난 일」 기준의 열쇠다. `preview` 는 일정 손을 부르는 손(시험이 갈아 끼운다)."""
-    text = carry(text, folder)
+SETTLE = "settle.py"                            # 보고 글을 회사 쪽 사실에 대는 손 — `unattended/` 에 산다
+SETTLE_TIMEOUT_S = 300                         # 그 손 한 번의 시한 — 새 일은 첫 1분에만 시작하고, 넣기 하나가 가장 오래 걸려도(`put_press.CALENDAR_TIMEOUT_S`) 안에 끝난다
+SETTLE_LOST = "경고: 보고를 회사 쪽 사실에 대 보지 못했다 — 저절로 넣은 약속이 있을 수 있으니 `chores.py --dir <사용자 폴더> show` 로 보고, 있으면 글 첫머리에 적어 다시 짓는다"
+
+
+def settled(text: str, folder: pathlib.Path) -> tuple[str, list[str]]:
+    """보고 글을 회사 쪽 사실에 대어 마무리한 글과 모델에게 할 말들(`unattended/settle.py`). 그 손이 없거나 멈췄으면 받은 글 그대로다."""
+    if not (UNATTENDED / SETTLE).is_file() or not folder.is_dir():
+        return text, []
+    fd, name = tempfile.mkstemp(prefix="brief-text-", suffix=".md")
+    try:
+        with open(fd, "wb") as f:
+            f.write(text.encode("utf-8"))
+        code, out = run_unattended(folder, [SETTLE, "--text", name], SETTLE_TIMEOUT_S)
+    finally:
+        pathlib.Path(name).unlink(missing_ok=True)
+    got = answer_of(out.encode("utf-8")) if code == 0 else {}
+    return (got["text"], list(got["warnings"])) if isinstance(got.get("text"), str) else (text, [SETTLE_LOST])
+
+
+def finish(text: str, folder: pathlib.Path, made: dt.datetime, preview=run_calendar, settle=settled) -> tuple[str, list[str]]:
+    """모델이 쓴 보고 글 → (마무리한 글, 끝 줄 앞에 낼 경고). `made` — 이 글이 지을 보고 글의 지은 때. `preview` 는 일정 손을, `settle` 은 회사
+    쪽과 대 보는 손을 부르는 손(시험이 갈아 끼운다). 지난 보고 글을 못 읽으면 `Unread`."""
+    try:
+        closed, missed = set(closed_rows(folder)), None
+    except S.Unreadable as exc:
+        closed, missed = set(), exc                # 못 읽었다고 사용자의 말씀을 버리지 않는다 — 다 잇는다
+    text = carry(text, folder, closed)
+    text, warned = settle(text, folder)
     text, last = stamp_puts(text, preview)
-    return text, last + record_closed(folder, made)
+    return text, warned + last + record_closed(folder, made, closed, missed)
 
 
 # ── 기록 절 ───────────────────────────────────────────────────────────────
@@ -56,24 +71,21 @@ class Unread(Exception):
     """지난 보고 글이 있는데 못 읽었다 — 기록 절을 잇지 못한 새 글이 가장 늦은 글이 되면 사용자의 말씀이 사라진다. 창을 짓지 않는다."""
 
 
-def carry(text: str, folder: pathlib.Path) -> str:
-    """지난 보고 글의 기록 절 둘을 새 글에 잇는다 — 새 글에 이미 든 줄(같은 첫 메일 번호 · 번호가 없으면 같은 글)은 다시 안 넣는다. 두 절은 일마다
-    사용자의 마지막 말씀이라(같은 메일 번호는 한쪽에만 선다 — 거두는 손 · 대화가 맞은편 줄을 걷는다) 보고마다 잇되, 「끝났다고 하신 것」의 줄은
-    그 메일 번호가 업무 파일의 「끝난 일」에 이미 든 줄이면 잇지 않는다(`closed`) — 업무 파악이 옮긴 뒤에는 창만 길게 하고, 못 옮긴 줄은 며칠이
-    지나도 남아 다음 업무 파악이 닫는다. 「끝났다고 하신 것」은 줄이 없어도 「없음」으로 세운다 — 다음 보고 · 업무 파악 · 거두는 손이 그 절을
-    찾는다. 지난 글을 못 읽으면 `Unread`."""
-    briefs = kept_briefs(folder) if folder.is_dir() else []
+def carry(text: str, folder: pathlib.Path, closed: set[str]) -> str:
+    """지난 보고 글의 기록 절 둘을 새 글에 잇는다 — 새 글에 이미 든 줄(같은 첫 메일 번호 · 번호가 없으면 같은 글)은 다시 안 넣는다. 「끝났다고 하신
+    것」의 줄은 업무 파일의 「끝난 일」(`closed`)에 옮겨진 뒤에는 잇지 않고, 줄이 없어도 절은 「없음」으로 세운다 — 다음 보고 · 업무 파악 · 거두는
+    손이 그 절을 찾는다. 지난 글을 못 읽으면 `Unread`."""
+    briefs = kept_briefs(folder)
     prev = ""
     if briefs:
         try:
             prev = (S.read_bytes(briefs[-1]) or b"").decode("utf-8", errors="replace")
         except S.Unreadable as exc:
             raise Unread(f"{briefs[-1].name}: {exc}") from exc
-    shut = closed(folder)
     for name in (DONE_SECTION, REOPEN_SECTION):
         keys = {first_unid(r) or r.strip() for r in section_rows(text, name)}
         rows = [r for r in section_rows(prev, name) if (first_unid(r) or r.strip()) not in keys]
-        text = fold(text, name, [r for r in rows if (first_unid(r) or "").upper() not in shut] if name == DONE_SECTION else rows)
+        text = fold(text, name, [r for r in rows if (first_unid(r) or "").upper() not in closed] if name == DONE_SECTION else rows)
     if section_span(text.split("\n"), DONE_SECTION)[0] is None:
         text = fold(text, DONE_SECTION, [NONE_ROW])   # 절이 없으면 끝에 세우는 꼴은 `fold` 한 자리가 든다
     return text
@@ -81,11 +93,8 @@ def carry(text: str, folder: pathlib.Path) -> str:
 
 def closed_rows(folder: pathlib.Path) -> dict[str, str]:
     """업무 파일 「끝난 일」 절에 든 메일 번호(큰 글자) → 그 번호가 선 줄 — 줄에 번호가 여럿이면 다 선고, 한 번호가 여러 줄에 있으면 처음 선
-    줄. 파일이 없거나 못 읽으면 빈 것."""
-    try:
-        raw = S.read_bytes(folder / WORK_FILE)
-    except S.Unreadable:
-        return {}
+    줄. 파일이 없으면 빈 것 · 못 읽었으면 `S.Unreadable`(「끝난 일이 없다」가 아니다)."""
+    raw = S.read_bytes(folder / WORK_FILE)
     rows = section_rows((raw or b"").decode("utf-8-sig", errors="replace"), WORK_DONE)
     out: dict[str, str] = {}
     for row in rows:
@@ -94,25 +103,16 @@ def closed_rows(folder: pathlib.Path) -> dict[str, str]:
     return out
 
 
-def closed(folder: pathlib.Path) -> set[str]:
-    """업무 파일 「끝난 일」 절에 든 메일 번호(큰 글자) — 줄에 번호가 여럿이면 다 든다. 파일이 없거나 못 읽으면 빈 것(그러면 다 잇는다 — 못 읽었다고
-    사용자의 말씀을 버리지 않는다)."""
-    return set(closed_rows(folder))
-
-
-def record_closed(folder: pathlib.Path, made: dt.datetime) -> list[str]:
-    """보고 글이 지어질 때의 「끝난 일」 기준을 남긴다 — 지금 업무 파일 「끝난 일」의 메일 번호 모음을 `made` 시각이 지을 보고 글 이름으로. 다음
-    보고의 후보(거두는 손의 `report_reads`)가 그 기준에서 뺀다. 못 적으면 경고 한 줄 — 다음 보고의 후보는 업무 파일에서 직접 가린다."""
-    try:
-        R.write_closed(folder, brief_name(made), closed(folder))
-    except OSError as exc:
-        return [f"경고: 「끝난 일」 기준을 기록에 못 적었다({exc}) — 다음 보고의 후보는 업무 파일에서 직접 가린다"]
-    return []
-
-
-def brief_name(made: dt.datetime) -> str:
-    """`made` 시각이 지을 보고 글 파일 이름 — 창 파일 이름(`FILE_NAME`)에서 .md 접미사를 바꾼 것. 다음 보고가 기준을 찾을 이름이다."""
-    return FILE_NAME.format(made).removesuffix(WINDOW_SUFFIX) + TEXT_SUFFIX
+def record_closed(folder: pathlib.Path, made: dt.datetime, closed: set[str], missed: S.Unreadable | None) -> list[str]:
+    """이 글이 지을 보고 글의 이름으로 「끝난 일」 기준을 남긴다 — 다음 보고의 후보(`report_reads`)가 거기서 뺀다. 업무 파일을 못 읽었거나(`missed`) 못
+    적으면 안 남기고 경고 한 줄 — 빈 기준을 남기면 전에 끝난 일이 다 새로 끝난 일로 선다."""
+    failed: Exception | None = missed
+    if not missed:
+        try:
+            R.write_closed(folder, text_name(made), closed)
+        except OSError as exc:
+            failed = exc
+    return [f"경고: 「끝난 일」 기준을 못 남겼다({failed}) — 다음 보고의 후보는 업무 파일에서 직접 가린다"] if failed else []
 
 
 # ── 「일정 넣기」의 열쇠 ─────────────────────────────────────────────────────
@@ -123,8 +123,8 @@ READY, ALREADY, UNSEEN = "ready", "already", "unseen"   # 미리 보기 한 번�
 
 
 def stamp_puts(text: str, preview) -> tuple[str, list[str]]:
-    """열쇠 없는 「일정 넣기」 줄마다 미리 보기를 한 번 불러 열쇠를 달고 그 시각의 지금을 카드의 점으로 넣는다. 열쇠가 이미 있는 줄은
-    그대로 둔다. 줄마다 미리 보기 → 그 줄 고치기 → 앞 판의 점 걷기 → 새 점 넣기의 차례다."""
+    """열쇠 없는 「일정 넣기」 줄마다 미리 보기를 한 번 불러 열쇠를 달고 그 시각의 지금을 그 줄 앞에 「확인하실 것:」으로 넣는다. 열쇠가 이미 있는 줄은
+    그대로 둔다. 줄마다 미리 보기 → 그 줄 고치기 → 앞 판의 줄 걷기 → 새 줄 넣기의 차례다."""
     rows, warns = text.split("\n"), []
     i = 0
     while i < len(rows):
@@ -136,8 +136,8 @@ def stamp_puts(text: str, preview) -> tuple[str, list[str]]:
         state, key = preview_end(code, answer)
         rows[i] = keyed_row(rows[i], key) if state == READY else rows[i]
         warns += [UNSEEN_WARN.format(field=field, title=put.title, code=code)] if state == UNSEEN else []
-        i -= drop_points(rows, i)                  # 앞서 마무리한 글을 다시 받았으면 그때 넣은 점을 걷는다 — 지금 판의 점 하나만 선다
-        rows.insert(point_at(rows, i), sub_row(rows[i], point_words(state, answer)))
+        i -= drop_points(rows, i)                  # 앞서 마무리한 글을 다시 받았으면 그때 넣은 줄을 걷는다 — 지금 판의 줄 하나만 선다
+        rows.insert(i, sub_row(rows[i], f"{CHECK}: {point_words(state, answer)}"))
         i += 2
     return "\n".join(rows), warns
 
@@ -160,7 +160,7 @@ def keyed_row(row: str, key: str) -> str:
 
 
 def point_words(state: str, answer: dict) -> str:
-    """카드에 넣을 그 시각의 점 — 받은 판의 지금 · 이미 있음 · 못 봄."""
+    """카드의 「확인하실 것」에 설 그 시각의 말 — 받은 판의 지금 · 이미 있음 · 못 봄."""
     return now_words(answer) if state == READY else NOW_ALREADY if state == ALREADY else NOW_UNSEEN
 
 
@@ -180,9 +180,9 @@ def card_start(rows: list[str], i: int) -> int:
 
 
 def drop_points(rows: list[str], i: int) -> int:
-    """「일정 넣기」 줄 `i` 의 카드에서 마무리가 넣은 그 시각의 점을 걷는다 — 걷은 줄 수(그 줄 앞에 있던 것)."""
+    """「일정 넣기」 줄 `i` 의 카드에서 마무리가 넣은 그 시각의 줄을 걷는다 — 걷은 줄 수(그 줄 앞에 있던 것)."""
     start = card_start(rows, i)
-    gone = [j for j in range(start, i) if (m := SUB.match(rows[j])) and m.group(1).strip().startswith(NOW_HEADS)]
+    gone = [j for j in range(start, i) if (m := SUB.match(rows[j])) and m.group(1).strip().removeprefix(f"{CHECK}: ").startswith(NOW_HEADS)]
     for j in reversed(gone):
         del rows[j]
     return len(gone)
@@ -191,23 +191,9 @@ def drop_points(rows: list[str], i: int) -> int:
 def put_row(row: str) -> tuple[Put | None, str]:
     """카드의 낱낱 한 줄이 「일정 넣기」 칸이면 (그 값, 칸 이름) — 아니면 (None, "")."""
     sub = SUB.match(row)
-    m = FACT.match(sub.group(1).strip()) if sub else None
-    if not m:
-        return None, ""
-    label = m.group("label").strip()
-    put = put_in(label, m.group("value"))
-    return (put, label) if put else (None, "")
-
-
-def point_at(rows: list[str], i: int) -> int:
-    """「일정 넣기」 줄 `i` 의 카드에서 점을 넣을 자리 — 그 카드의 낱낱 가운데 처음 선 칸(「이름: 값」) 앞. 카드의 점이 칸보다 앞에 서야 창이
-    끝의 칸을 칸으로 읽는다."""
-    start = card_start(rows, i)
-    for j in range(start, i + 1):
-        sub = SUB.match(rows[j])
-        if sub and FACT.match(sub.group(1).strip()):
-            return j
-    return i
+    fact = fact_of(sub[1].strip()) if sub else None
+    put = put_in(*fact) if fact else None
+    return (put, fact[0]) if put else (None, "")
 
 
 def now_words(answer: dict) -> str:

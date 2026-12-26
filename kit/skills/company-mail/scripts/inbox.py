@@ -118,7 +118,9 @@ BODY_TEXT_PART = "M1.1"
 # 주소록의 예 · 아니오 칸(퇴직 · 장 여부)이 참인 값
 DIRECTORY_YES = ("Y", "1", "TRUE")
 # 직급 코드(``grade_code``) → 인사 등급. P 는 직원 · 임원, E 는 현장 직군 — 같은 글자 안에서만 위아래가 선다. 표에 없는 직급은
-# 등급이 없는 것이 맞다 — 짝을 맞춘 근거와 빠진 직급은 형제 스킬 company-directory 의 SOURCES.md 「직급 등급」
+# 등급이 없는 것이 맞다 — 짝을 맞춘 근거와 빠진 직급은 형제 스킬 company-directory 의 SOURCES.md 「직급 등급」. 한 회사의 표라
+# (``GRADE_COMPANY_CODE``) 다른 회사의 같은 코드에는 안 댄다
+GRADE_COMPANY_CODE = "02"
 GRADE_LEVELS = {
     "24": "P1", "23": "P2", "22": "P3", "21": "P4", "26": "P5", "27": "P6", "28": "P7", "29": "P8", "30": "P9", "31": "P10",
     "43": "E1", "42": "E2", "36": "E3", "35": "E4", "34": "E5", "33": "E6", "32": "E7",
@@ -519,7 +521,10 @@ class DirectoryPerson:
 
     @property
     def level(self) -> str:
-        """인사 등급(``P5`` · ``E3`` …) — 직급 코드의 표가 먼저이고, 코드가 표에 없으면 직급 이름의 표를 본다. 둘 다 없으면 빈 글자."""
+        """인사 등급(``P5`` · ``E3`` …) — 직급 코드의 표가 먼저이고, 코드가 표에 없으면 직급 이름의 표를 본다. 둘 다 없거나 표의
+        회사가 아닌 사람이면 빈 글자."""
+        if self.company_code not in ("", GRADE_COMPANY_CODE):
+            return ""
         return GRADE_LEVELS.get(self.grade_code) or GRADE_NAME_LEVELS.get(self.grade.strip(), "")
 
 

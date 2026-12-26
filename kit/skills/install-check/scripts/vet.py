@@ -5,7 +5,8 @@
 사실 파일(``<임시 폴더>/install-check/<시각>/<번호>.json``)은 모은 사실 · 신호 · 바탕 판정을 다 든다 — 설치 때 도는 글 · 라이선스
 글처럼 모델이 읽을 본문은 거기에만 있다.
 종료 값 — 0 점검을 마쳤다(판정은 출력의 줄이 든다) · 2 대상을 못 읽었다 · 3 어느 원천에도 못 닿아 아무것도 못 쟀다.
-부작용 — 압축본을 그 판의 폴더에 받아 푼다(실행하지 않는다). 라이선스 분류 목록을 홈의 ``.install-check`` 에 받아 둔다.
+부작용 — 압축본을 대상마다의 폴더에 받아 풀고(실행하지 않는다) 사실을 뽑은 뒤 지운다 — 남는 것은 사실 파일과, 설치 때 도는 글이 있는
+압축본의 글 파일(사실 파일의 ``artifact.texts_dir``)뿐이다. 라이선스 분류 목록을 홈의 ``.install-check`` 에 받아 둔다.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import shutil
 import sys
 import tempfile
 from datetime import datetime
@@ -136,14 +138,17 @@ def main(argv: list[str]) -> int:
         for position, target in enumerate(targets):
             index += 1
             # 잠금 파일의 간접 의존성은 목록의 첫 대상에만 실어 한 번만 묻는다
-            gathered = collect.gather(
-                target,
-                nested if position == 0 else [],
-                run_root / str(index),
-                license_db,
-            )
-            found = signals.extract(gathered)
-            verdict = signals.baseline(found)
+            run_dir = run_root / str(index)
+            try:
+                gathered = collect.gather(
+                    target, nested if position == 0 else [], run_dir, license_db
+                )
+                collect.detach(gathered, run_dir)
+                found = signals.extract(gathered)
+                verdict = signals.baseline(found)
+            finally:
+                # 받은 설치 파일이 임시 폴더에 쌓이지 않게 — 도중에 죽어도 지운다
+                shutil.rmtree(run_dir, ignore_errors=True)
             fact_file = run_root / f"{index}.json"
             fact_file.write_text(
                 json.dumps(
@@ -157,6 +162,8 @@ def main(argv: list[str]) -> int:
                 "\n".join(_lines(index, gathered, found, verdict, fact_file)),
                 end="\n\n",
             )
+            if run_dir.exists():
+                print(f"받은 파일 폴더를 못 지웠다 — 손으로 지운다: {run_dir}\n")
             any_measured = any_measured or _measured_anything(gathered)
     if not license_db:
         print(

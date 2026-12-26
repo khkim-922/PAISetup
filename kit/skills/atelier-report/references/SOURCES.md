@@ -1,21 +1,22 @@
 # 출처 — 아뜰리에 손
 
 밖의 표준을 빌리지 않았다 — 아뜰리에는 사내 앱이라 공개 스킬 · 명세가 없다. 서버의 문은 아뜰리에 저장소의 `docs/reference/http-api.md`
-(진본은 `app/server.py`)에서, 사람의 동작은 화면 `app/static/app.js` 에서 읽었다(atelier f94961b1 판). 손이 어느 동작을 어느 문으로
+(진본은 `app/server.py`)에서, 사람의 동작은 화면 `app/static/app.js` 에서 읽었다(atelier dda75154 판). 손이 어느 동작을 어느 문으로
 하나는 곁의 `DESIGN.md` 가 든다.
 
 ## 빌린 것
 
 - 문의 몸통 · 답의 칸 — `/api/designs` · `/api/docs` · `/api/status`(`creds_headers` · `providers` · `dial`) · `/api/advise` ·
-  `/api/render`(`design` · `mode` · `extra` · `emoji` · `transform_dial` · `redress` · `files[]`) · `/api/selfcheck` ·
+  `/api/again/find`(`source` 나 `doc` → `kind` · `words[]` · `said[]` · `last` · `same[]`) · `/api/again/keep`(`doc` · `text` · `was`) ·
+  `/api/render`(`kept[]` · `again` · `design` · `mode` · `extra` · `emoji` · `transform_dial` · `redress` · `files[]`) · `/api/selfcheck` ·
   `/api/patch`(`thread` · `go` · `version` · `files[]` · 그림의 `at` — 이름 · 갈래는 `/api/render` 의 `files[]` 와 같다 · 그림은 판이 설 때 본문 그림으로 등록되고 `at` 에는 `version` 이 따른다) · `/api/fix/page` · `/api/fix/figures`(`fig_ops`) · `/api/doc/discard` · `/api/handoff` · `/api/autofix`(답의 `version` 이나 `reply`) ·
   `/out/<문서>/v<N>.html` · 장표 판의 `/out/<문서>/v<N>.pdf`(못 찍으면 503 과 까닭). 칸 이름은 `scripts/door.py` 한 파일에만 선다 — 저쪽 계약이 바뀌면 거기를 고친다
 - 지면 이름 — atelier `app/config.py` 의 `MODE_NAMES`(웹 · 메일 · 장표)와 `MODE_SEP`. 손으로 따라간다 — `scripts/resolve.py` 의 `ADVICE_PAGE`
   가 그 표를 뒤집어 들고, 추천 줄의 지면 칸과 `--mode` 의 받는 값이 그 표에서 나온다. 저쪽이 지면을 더하면 여기 한 줄을 더한다
-- 만든 뒤 다듬기 둘의 이름과 설명 — atelier `app/static/index.html` 의 `#selfchecklabel` · `#designerlabel` 라벨(이름 글자와 `data-tip`).
+- 만든 뒤 다듬기 둘의 이름과 설명 — atelier `app/static/index.html` 의 `#selfcheck` · `#autofix` 곁의 이름(`<b>`)과 곁말(`<small>`).
   `about` 이 화면(`GET /`)에서 그대로 읽어 사람에게 옮길 말로 낸다 — 저쪽이 라벨 id 를 바꾸면 「설명을 못 읽었다」로 이름만 말한다
-- 원문구조의 이름과 설명 — 같은 화면의 `#diallabel` 라벨(이름 글자와 `data-tip`)과 화면 스크립트 `app/static/app.js` 의 `DIALTIP` 표
-  (단 열쇠 → 풍선말). 단 이름은 `/api/status` 의 `dial.words` 다. 저쪽이 이름을 바꾸면 그 줄만 「설명을 못 읽었다」로 선다
+- 원문구조의 이름과 설명 — 같은 화면의 `#diallabel`(이름)과 그 뒤의 글(설명)과 화면 스크립트 `app/static/app.js` 의 `DIALTIP` 표
+  (단 열쇠 → 곁말). 단 이름은 `/api/status` 의 `dial.words` 다. 저쪽이 이름을 바꾸면 그 줄만 「설명을 못 읽었다」로 선다
 - 추천 줄의 꼴 — atelier `app/static/app.js` 의 `adviceRows`. 손으로 따라간다 — 저쪽 지시문
   (`prompts/advise-system.md` 「어떻게 답하나」)과 정규식이 바뀌면 `scripts/resolve.py` 를 고치고, 저쪽 곁말이 이 자리를 가리킨다.
   이름은 디자인 목록과 대조해 없는 것은 버린다(저쪽 난간 그대로). `변형:` 줄은 안 가져왔다 — 다이얼은 사람이 `--dial` 로 짚는다

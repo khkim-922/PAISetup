@@ -5,7 +5,7 @@
     now = current(times, at)                     # 지금 든 칸 — 칸 밖이면 None
     tight = first_tight(times, added)            # 기다릴 틈이 모자란 첫 시각 — 없으면 None
 
-칸과 그날의 뜻은 `references/DESIGN.md` 「정한 시각의 보고」가 든다.
+칸과 그날의 뜻은 `references/DESIGN-unattended.md` 「정한 시각의 보고」가 든다.
 """
 
 from __future__ import annotations

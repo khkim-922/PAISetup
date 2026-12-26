@@ -388,7 +388,8 @@ class AlreadyIn(EcmError):
 
 
 class ReadError(EcmError):
-    """받은 파일에서 글자를 못 뽑았다."""
+    """받은 파일에서 글자를 못 뽑았다. ``received`` 는 받아 둔 그 파일의 자리다(모르면 빈 글자)."""
+    received = ""
 
 
 class Classified(EcmError):
@@ -401,6 +402,11 @@ class SecurityUnread(EcmError):
 
 class ArgsError(EcmError):
     """준 값이 틀렸거나 아무것도 가리키지 않는다 — 아무것도 안 건드렸다. 메시지대로 인자를 고쳐 다시 부른다."""
+
+
+class NotFound(ArgsError):
+    """문서 열쇠가 서버에서 아무 문서도 가리키지 않는다 — 속성 화면이 섰는데 문서 열쇠 칸이 비었다(없는 열쇠 · 볼 권한이 없는 문서).
+    등급 문보다 먼저 선다 — 없는 문서를 두고 사람에게 AI 로 보내도 되나를 묻지 않는다."""
 
 
 class Stale(EcmError):

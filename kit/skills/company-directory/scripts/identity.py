@@ -13,7 +13,8 @@
     다시 묻는다(표에 안 남긴다).
 
 ``units`` 의 끝 줄은 ``units|<묶음들(쉼표) · none · unknown>`` 이다 — ``none`` 은 다른 부서로 확인된 것이고 ``unknown`` 은 못 가린 것이라, 부르는 쪽은 둘을
-다르게 다룬다(설치기는 ``unknown`` 이면 깔린 것을 그대로 둔다). 어디서 무엇을 보고 답하나는 ``my_units`` 가 든다. 가렸으면 0, 못 가렸으면 3.
+다르게 다룬다(설치기는 ``unknown`` 이면 깔린 것을 그대로 둔다). ``unknown`` 이면 끝 줄 앞에 ``why|<못 가린 까닭 한 줄>`` 을 낸다 — 설치기가 끝 줄
+안내에 싣는다. 어디서 무엇을 보고 답하나는 ``my_units`` 가 든다. 가렸으면 0, 못 가렸으면 3.
 
 내는 것 — ``lookup`` 은 ``{"format", "session", "asked", "people": {주소(소문자): 신원}}``. 신원의 칸은 ``references/DESIGN.md`` 「신원 한
 줄의 꼴」 이 든다.
@@ -28,6 +29,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
 import pathlib
 import sys
 import threading
@@ -42,7 +44,8 @@ for _where in (SKILLS / "ep-login" / "scripts", SKILLS / "company-mail" / "scrip
 import ep_command  # noqa: E402
 import ep_session  # noqa: E402
 import inbox  # noqa: E402
-from mail_kept import NO_EXPIRY, ORG_EDITION, cache_dir, cached_org, company_of, load_org, tree_newer  # noqa: E402
+from mail_kept import (DEFAULT_COMPANY, NO_EXPIRY, ORG_EDITION, cache_dir, cached_org, company_of, keep_company, load_org,  # noqa: E402
+                       my_company, tree_newer)
 from mail_open import open_mailbox  # noqa: E402
 from mail_stop import Stop  # noqa: E402
 import directory  # noqa: E402
@@ -70,7 +73,7 @@ class Branch:
 OWN, GROUP, PARTNER, OTHER = "나의 회사", "그룹사", "협력사", "기타공급사"
 BRANCHES = (Branch(OWN, inbox.ORG_TREE_TYPE, "people"), Branch(GROUP, "org_family", "tree"),
             Branch(PARTNER, "partner", "none"), Branch(OTHER, "etc", "none"))
-GROUP_FULL = ("poscoinc(77)", "posco(30)")   # 그룹사 가운데 사람까지 받는 회사(나무의 회사 값) — 포스코홀딩스 · 포스코
+GROUP_FULL = ("poscoinc(77)",)   # 그룹사 가운데 사람까지 받는 회사(나무의 회사 값) — 포스코홀딩스. 포스코는 2 만 줄이라 다른 그룹사처럼 찾는 분만 묻는다
 
 # 신원 한 줄의 상태 — 섰다 · 한 주소에 사람이 여럿 · 고름 넷 어디에도 없다 · 아직 모른다(못 물었다 — 다음 부름이 다시 묻는다)
 FOUND, SEVERAL, ABSENT, UNKNOWN = "섰다", "여럿", "없음", "모름"
@@ -89,12 +92,14 @@ def table_path() -> pathlib.Path:
 
 def read_table() -> tuple[dict, dict]:
     """(주소(소문자) → 앞서 지은 신원(지은 시각 ``at`` 을 든다), 나무 밖으로 확인한 부서 → 확인한 시각). 없거나 꼴이 다르거나 깨졌거나
-    다른 조직도 판(``ORG_EDITION``)으로 지은 표면 빈 표 — 서버에서 다시 지으면 된다."""
+    다른 조직도 판(``ORG_EDITION``) · 다른 「나의 회사」로 지은 표면 빈 표 — 서버에서 다시 지으면 된다."""
     try:
         raw = json.loads(table_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}, {}
     if not isinstance(raw, dict) or raw.get("format") != IDENTITY_FORMAT or raw.get("edition") != ORG_EDITION:
+        return {}, {}
+    if raw.get("own", DEFAULT_COMPANY) != company_of(""):
         return {}, {}
     people, outside = raw.get("people"), raw.get("outside")
     return people if isinstance(people, dict) else {}, outside if isinstance(outside, dict) else {}
@@ -108,7 +113,8 @@ def fresh_in(table: dict, addr: str) -> dict | None:
 
 def save_table(table: dict, outside: dict) -> str:
     """표를 남긴다 — 못 남긴 까닭(남겼으면 빈 글자). 못 남겨도 이 부름의 답은 그대로다(다음 부름이 다시 짓는다)."""
-    return ep_command.keep(table_path(), {"format": IDENTITY_FORMAT, "edition": ORG_EDITION, "people": table, "outside": outside})
+    return ep_command.keep(table_path(), {"format": IDENTITY_FORMAT, "edition": ORG_EDITION, "own": company_of(""), "people": table,
+                                          "outside": outside})
 
 
 # ── 신원 짓기 — 사람 줄 + 부서 나무 → 신원 한 줄(바깥 없음) ─────────────────────────────
@@ -130,7 +136,7 @@ def dept_path(company: str, chart, code: str, dept: str) -> str:
 
 
 def identity_of(p, branch: Branch, chart, own_code: str) -> dict:
-    """사람 줄 하나 → 신원 한 줄(상태 「섰다」). 직급 등급은 나의 회사 코드표라 나의 회사 사람에게만 단다. 주소록 찾기가 열 칸만 준
+    """사람 줄 하나 → 신원 한 줄(상태 「섰다」). 직급 등급은 나의 회사 사람에게만 단다. 주소록 찾기가 열 칸만 준
     협력사 · 기타공급사 사람은 ``ADDR_BLANK`` 칸이 빈다."""
     code = tree_code(p, chart)
     out = {"state": FOUND, "name": p.name, "name_eng": p.name_eng, "company": p.company, "company_code": p.company_code,
@@ -238,8 +244,9 @@ def tops_of(book: Book, tree: str) -> dict:
 def kept_index(book: Book) -> dict:
     """사람까지 받아 둔 조직도(나의 회사 · ``GROUP_FULL``)의 주소 → (고름, 사람들, 그 나무). 받아 둔 판만 본다 — 서버에 안 묻는다."""
     index: dict = {}
-    for branch, company in ((BRANCHES[0], book.own), *((BRANCHES[1], c) for c in GROUP_FULL)):
-        got = cached_org(company, tree=branch.tree)
+    for tree, company in ahead_list(book):
+        branch = next(b for b in BRANCHES if b.tree == tree)
+        got = cached_org(company, tree=tree, current=True)
         if not got:
             continue
         for p in got[0].people():
@@ -362,18 +369,20 @@ def identities(book: Book, addrs: list[str]) -> dict:
     return out
 
 
-# ── 미리 받기 — 사람까지 받는 회사 셋(``pull``) ──────────────────────────────────────
+# ── 미리 받기 — 사람까지 받는 회사 둘(``pull``) ──────────────────────────────────────
 
 def ahead_list(book: Book) -> list[tuple[str, str]]:
-    """사람까지 미리 받는 (고름 type, 나무의 회사 값) — 나의 회사와 ``GROUP_FULL``. 그 밖의 그룹사 나무는 처음 쓸 때 받는다."""
-    return [(inbox.ORG_TREE_TYPE, book.own), *((BRANCHES[1].tree, c) for c in GROUP_FULL)]
+    """사람까지 미리 받는 (고름 type, 나무의 회사 값) — 나의 회사와 ``GROUP_FULL``(나의 회사가 거기 들면 한 번만). 그 밖의 그룹사 나무는
+    처음 쓸 때 받는다."""
+    return [(inbox.ORG_TREE_TYPE, book.own), *((BRANCHES[1].tree, c) for c in GROUP_FULL if c != book.own)]
 
 
 def stale_ahead(book: Book, failed: dict) -> list[tuple[str, str]]:
     """사람까지 미리 받는 판 가운데 지금 조직도 판(``ORG_EDITION``)으로 받은 것이 없거나, 그 뒤에 부서 나무를 새로 받은 것(``tree_newer`` — 찾은 사람의 부서가
     나무에 없었다) — 서버에 안 묻는다. 앞서 받다 진 회사(``failed`` — ``PULL_TRIED_FILE`` 의 「고름|회사」 → 진 때)는 뒤로 민다 — 한 회사가
-    늘 지면 뒤 회사가 영영 안 받힌다."""
-    stale = [(t, c) for t, c in ahead_list(book) if not cached_org(c, tree=t) or tree_newer(c, t)]
+    늘 지면 뒤 회사가 영영 안 받힌다. 나의 회사가 어디인지 안 섰으면(``own_stands``) 그 회사는 안 든다."""
+    wanted = ahead_list(book)[0 if own_stands() else 1:]
+    stale = [(t, c) for t, c in wanted if not cached_org(c, tree=t, current=True) or tree_newer(c, t)]
     return sorted(stale, key=lambda tc: failed.get(f"{tc[0]}|{tc[1]}", 0))
 
 
@@ -397,6 +406,57 @@ def pull(book: Book, most: int | None = None) -> tuple[list, list]:
         done.append((tree, company))
     ep_command.keep(path, {"format": IDENTITY_FORMAT, "edition": ORG_EDITION, "failed": marks})
     return done, failed
+
+
+# ── 쓰는 사람의 회사 — 「나의 회사」가 어디인가 ─────────────────────────────────────
+
+def learn_company(book: Book) -> None:
+    """쓰는 사람의 회사 값을 알아 적고(``mail_kept.keep_company``) 이 부름의 나의 회사로 세운다. 사람찾기 앱이 들일 때 대는 회사 이름을 메일 조직도
+    맨 위 회사들의 값(괄호 앞이 그 이름이다)에서 찾는다. 사람 · 설정이 회사 값을 줬으면(``MAIL_COMPANY``) 안 묻고, 같은 사번으로 이 조직도 판에 알아
+    뒀으면 다시 안 묻는다. 못 알아냈으면 앞서 안 것을 그대로 두고 하루 뒤 다시 묻는다."""
+    if os.environ.get("MAIL_COMPANY", "").strip():
+        return
+    box = book.box                                  # 메일함을 열어야 그 주소가 선다
+    number, old = directory.mailbox_number(book.mailbox_url), my_company()
+    same = bool(number) and old.get("number") == number
+    if same and (old.get("edition") == ORG_EDITION if old.get("company") else time.time() - old.get("asked", 0) < ep_command.DAY_SECONDS):
+        return
+    try:
+        name = directory.app_own(book.finder)
+        tops = [DEFAULT_COMPANY] if name == name_of(DEFAULT_COMPANY) else [d.code for d in box.org_children("/", book.own)]
+    except (findpeople.AppError, inbox.MailboxError, OSError):   # 끊긴 세션도 — 회사만 못 알아냈고 부른 일은 그대로 간다
+        name, tops = "", []
+    hits = [c for c in dict.fromkeys(tops) if "(" in c and name_of(c) == name]
+    known = hits[0] if len(hits) == 1 else old.get("company", "") if same else ""
+    keep_company(known, number, stands=not known and in_default(box, number))
+    book.own = company_of("")
+
+
+def in_default(box, number: str) -> bool:
+    """``DEFAULT_COMPANY`` 의 주소록에 그 사번의 사람이 있나 — 사람찾기에 못 들어간 판이 그 회사 조직도를 받아도 되나를 가른다."""
+    try:
+        return bool(number) and any(p.empno.strip() == number and p.company_code == code_of(DEFAULT_COMPANY)
+                                    for p in box.find_people(number, DEFAULT_COMPANY))
+    except (inbox.MailboxError, OSError):
+        return False
+
+
+def own_stands() -> bool:
+    """나의 회사로 볼 회사가 섰나 — 사람 · 설정이 줬거나, 알아냈거나, 그 주소록에 쓰는 사람이 있다. 안 섰으면 그 조직도를 미리 받지 않는다(남의
+    회사를 통째로 받는다)."""
+    got = my_company()
+    return bool(os.environ.get("MAIL_COMPANY", "").strip() or got.get("company") or got.get("stands"))
+
+
+def name_of(value: str) -> str:
+    """회사 값(``poscochem(02)``)의 회사 이름(``poscochem``) — 사람찾기 앱의 회사 값과 같은 글자다."""
+    return value.split("(", 1)[0]
+
+
+def elsewhere() -> bool:
+    """쓰는 사람이 묶음 표(``UNITS``)의 회사 밖 사람으로 확인됐나 — 그 로그인의 사번으로 알아 둔 회사가 다르다. 사번을 모르면 적어 둔 것을 믿는다."""
+    got, number = my_company(), kept_number()
+    return bool(got.get("company")) and got["company"] != DEFAULT_COMPANY and number in ("", got.get("number"))
 
 
 # ── 쓰는 사람의 소속 — 어느 업무 묶음의 사람인가(``units``) ──────────────────────────────
@@ -504,6 +564,7 @@ def note_paths(session_file) -> list[list[str]]:
     """그 세션으로 부서 길들을 물어(``ask_paths``) 사번과 함께 적는다. 못 세웠으면 빈 목록이고, 앞서 적은 길과 그 때를 그대로 둔 채 물은 때만 새로
     적는다(하루에 한 번만 묻게)."""
     book = Book(session_file, 0)
+    learn_company(book)
     paths, number = ask_paths(book), directory.mailbox_number(book.mailbox_url)
     old = Note(paths, time.time(), True) if paths else read_note(number)
     ep_command.keep(cache_dir() / UNITS_FILE, {"format": IDENTITY_FORMAT, "number": number, "names": unit_names(), "paths": old.paths, "at": old.at})
@@ -521,23 +582,34 @@ def try_note(session_file) -> list[list[str]]:
         return []
 
 
-def borrowed_paths() -> list[list[str]]:
-    """평소 Edge 의 로그인을 빌려 묻는다 — 받는 손은 새로 로그인하지 않고 창 · 탭을 안 연다. 못 빌리면 빈 목록."""
+def borrowed_paths() -> tuple[list[list[str]], str]:
+    """평소 Edge 의 로그인을 빌려 묻는다 — 받는 손은 새로 로그인하지 않고 창 · 탭을 안 연다. 못 빌렸거나 못 물었으면 빈 목록과 그 까닭 한 줄."""
     got = ep_session.attach()
-    return try_note(got.file) if got.usable else []
+    if not got.usable:
+        return [], got.fell or (got.said.strip().splitlines() or [f"받는 손이 {got.code} 으로 끝났다"])[-1]
+    return try_note(got.file), "빌린 로그인을 주소록이 받지 않았거나 이 사람을 못 찾았다"
 
 
-def my_units() -> str:
-    """쓰는 사람의 묶음 — 있는 세션으로 물은 것(하루에 한 번) · 요즘(``UNITS_TRUST_DAYS``) 확인한 것 · 평소 Edge 의 로그인으로 물은 것 순으로 처음 선
-    답. 다 못 서면 오래된 기록과 받아 둔 조직도를 보되, 거기서 나온 「다른 부서」는 그 뒤 옮겨 왔을 수 있어 ``unknown`` 으로 낸다. 평소 Edge 는
-    요즘 확인한 것이 없을 때만 본다 — 밤마다 도는 설치가 쿠키를 읽지 않게."""
+def my_units() -> tuple[str, str]:
+    """쓰는 사람의 묶음과, ``unknown`` 이면 못 가린 까닭 한 줄(가렸으면 빈 글자) — 있는 세션으로 물은 것(하루에 한 번) · 요즘(``UNITS_TRUST_DAYS``)
+    확인한 것 · 평소 Edge 의 로그인으로 물은 것 순으로 처음 선 답. 다 못 서면 오래된 기록과 받아 둔 조직도를 보되, 거기서 나온 「다른 부서」는 그 뒤
+    옮겨 왔을 수 있어 ``unknown`` 으로 낸다. 평소 Edge 는 요즘 확인한 것이 없을 때만 본다 — 밤마다 도는 설치가 쿠키를 읽지 않게.
+    다른 회사 사람으로 확인됐으면(``elsewhere``) 묻지 않고 ``none`` 이다 — 묶음은 다 한 회사의 조직이다."""
     note = read_note(kept_number())
     recent = note.paths if time.time() - note.at < UNITS_TRUST_DAYS * ep_command.DAY_SECONDS else []
-    known = ([] if note.asked else try_note(ep_session.known_file())) or recent or borrowed_paths()
+    known, fell = ([] if note.asked else try_note(ep_session.known_file())) or recent, ""
+    if not known and not elsewhere():
+        known, fell = borrowed_paths()
+    if elsewhere():
+        return UNITS_NONE, ""
     if known:
-        return units_of(known)
-    old = units_of(note.paths or kept_paths(Book(None, 0)))
-    return UNITS_UNKNOWN if old == UNITS_NONE else old
+        return units_of(known), ""
+    seen = note.paths or kept_paths(Book(None, 0))
+    old = units_of(seen)
+    if old != UNITS_NONE:
+        return old, ""
+    then = f"이 PC 에 남은 기록은 다른 부서지만 {UNITS_TRUST_DAYS} 일 안에 확인한 것이 아니고, " if seen else ""
+    return UNITS_UNKNOWN, f"{then}사내 세션으로도 평소 Edge 의 로그인으로도 소속을 못 물었다 ({fell})"
 
 
 # ── 사람이 읽는 줄 · 명령 ──────────────────────────────────────────────────────────
@@ -579,8 +651,10 @@ def cmd_show(args) -> int:
 
 
 def cmd_units(args) -> int:
-    """units — 쓰는 사람의 묶음을 끝 줄 하나로. 못 가렸으면 3."""
-    got = my_units()
+    """units — 쓰는 사람의 묶음을 끝 줄 하나로. 못 가렸으면 그 앞에 까닭 줄(``why|``)을 내고 3."""
+    got, why = my_units()
+    if why:
+        print(f"why|{why}")
     print(f"units|{got}")
     return EXIT_SESSION if got == UNITS_UNKNOWN else EXIT_OK
 
@@ -591,11 +665,13 @@ def cmd_pull(args) -> int:
     failed: list = []
 
     def once(session_file):
-        done, failed[:] = pull(Book(session_file, 0), PULL_UNATTENDED_MOST if args.unattended else None)
+        book = Book(session_file, 0)
+        learn_company(book)
+        done, failed[:] = pull(book, PULL_UNATTENDED_MOST if args.unattended else None)
         print("받았다: " + (" · ".join(f"{c}({t})" for t, c in done) if done else "없음"))
         for tree, company, why in failed:
             print(f"못 받았다: {company}({tree}) — {why}")
-    if args.unattended and not read_note(kept_number()).asked:
+    if args.unattended and not (read_note(kept_number()).asked and my_company()):
         try_note(ep_session.known_file())   # 낮에 산 세션이 있을 때 적어 둔다 — 설치는 세션이 끊긴 새벽 · 로그온에 돈다
     if args.unattended and not stale_ahead(Book(None, 0), {}):
         print("받았다: 없음 — 미리 받는 조직도가 다 지금 조직도 판이다")   # 서버 · 세션에 안 닿는다 — 사람 없는 판이 판마다 불러도 공짜다
@@ -622,10 +698,10 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("addr", nargs="+")
     q.add_argument("--most", type=int, default=LOOKUP_MOST)
     q.set_defaults(fn=cmd_show)
-    q = sub.add_parser("pull", help="사람까지 미리 받는 조직도(나의 회사 · 포스코홀딩스 · 포스코) 가운데 지금 조직도 판으로 안 받은 것을 받는다")
+    q = sub.add_parser("pull", help="사람까지 미리 받는 조직도(나의 회사 · 포스코홀딩스) 가운데 지금 조직도 판으로 안 받은 것을 받는다")
     q.add_argument("--unattended", action="store_true", help="사람 없이 도는 쪽이 부를 때 — 로그인 손을 안 띄우고, 세션이 없으면 3")
     q.set_defaults(fn=cmd_pull)
-    q = sub.add_parser("units", help="쓰는 사람이 어느 업무 묶음의 소속인가 — 끝 줄 「units|<묶음 · none · unknown>」. 설치기가 부른다")
+    q = sub.add_parser("units", help="쓰는 사람이 어느 업무 묶음의 소속인가 — 끝 줄 「units|<묶음 · none · unknown>」(unknown 이면 그 앞에 「why|<까닭>」). 설치기가 부른다")
     q.set_defaults(fn=cmd_units)
     return p
 

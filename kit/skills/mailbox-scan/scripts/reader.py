@@ -32,9 +32,7 @@ import scan_const as C  # noqa: E402
 from secretary_base import utf8_out  # noqa: E402
 import scan_diff as D  # noqa: E402
 import scan_store as st  # noqa: E402
-import scan_task as T  # noqa: E402
 import scan_time as tm  # noqa: E402
-import task_base as TB  # noqa: E402
 # 묶어 센 보기의 자(묶음의 수 · 말머리 최소 수 · 말머리 꼴) — 손의 summary 와 같은 수를 내야 해 곁의 `mail_facts`(손의 원본을 베낀 사본)가 든다
 from mail_facts import HEAD_MIN, SUBJECT_HEAD, SUMMARY_TOP as TOP  # noqa: E402
 
@@ -102,9 +100,8 @@ def ago(t: datetime | None, at: datetime) -> str:
     return f"{tm.seoul(t)}({minutes}분 전)" if minutes < 120 else f"{tm.seoul(t)}({minutes // 60}시간 전)"
 
 
-def state_lines(s: Scan, knock: datetime | None) -> list[str]:
-    """스캔의 때와 지금 상태의 말 — 읽는 쪽이 낡음을 가르고, 멈췄으면 그 까닭과 때(`knock` — 켜 둔 예약이 다시 두드리는 때 · 없으면 None)를
-    사용자께 말씀드린다."""
+def state_lines(s: Scan) -> list[str]:
+    """스캔의 때와 지금 상태의 말 — 읽는 쪽이 낡음을 가르고, 멈췄으면 그 까닭과 때를 사용자께 말씀드린다."""
     st_ = s.state
     new_done = tm.parse(st_.get("last_new_done"))
     rows = [f"스캔 — 새 메일을 마지막으로 다 본 때 {ago(new_done, s.at)} · "
@@ -115,7 +112,7 @@ def state_lines(s: Scan, knock: datetime | None) -> list[str]:
     last = st_.get("last_run") or {}
     if lost:
         said = f" · 손의 말: {lost['said']}" if lost.get("said") else ""
-        rows.append(f"⚠ 멈춤 — 사내 세션이 끊겼다({tm.seoul(tm.parse(lost.get('lost_at')))}부터){said}{knock_words(knock)}. "
+        rows.append(f"⚠ 멈춤 — 사내 세션이 끊겼다({tm.seoul(tm.parse(lost.get('lost_at')))}부터){said}. "
                     f"다음: {C.NEXT_LOGIN} 하신 뒤 scan.py run --now 로 한 판을 돌린다")
     elif last.get("outcome") in OUTCOME_STATE:
         rows.append(f"{OUTCOME_STATE[last['outcome']]} ({tm.seoul(tm.parse(last.get('started')))} 판)")
@@ -134,26 +131,9 @@ def state_lines(s: Scan, knock: datetime | None) -> list[str]:
     return rows
 
 
-def knock_at(lost: dict[str, Any] | None) -> datetime | None:
-    """세션이 끊긴 뒤 다시 두드리는 때 — 두드리는 것은 켜진 스캔 예약뿐이라, 작업 스케줄러에 걸리고 켜진 예약이 있을 때만 판이 적은 다음
-    두드림(`next_try`)이다. 세션이 안 끊겼거나 · 예약이 없거나 꺼졌거나 못 물었으면 None. 세션이 끊긴 때에만 묻는다(작업 스케줄러 한 번)."""
-    next_try = tm.parse((lost or {}).get("next_try"))
-    if next_try is None:
-        return None
-    done = TB.ask(TB.query_command(T.TASK_NAME))
-    if done.code != 0 or not TB.is_enabled(TB.read_definition(done.out.strip())):
-        return None
-    return next_try
-
-
-def knock_words(knock: datetime | None) -> str:
-    """다시 두드리는 때의 구절 — 없으면 빈 글자."""
-    return f" · 켜 둔 스캔 예약이 다시 두드리는 때 {tm.seoul(knock)}" if knock else ""
-
-
 def framed(s: Scan, body: list[str], tail: list[str]) -> None:
     """머리 · 스캔의 때와 상태 · 자료 구역 안의 몸 · 꼬리를 찍는다 — 메일함의 글은 자료 구역 안에만 선다."""
-    for line in [HEAD, *state_lines(s, knock_at(s.state.get("session"))), DATA_OPEN, *body, DATA_CLOSE, *tail]:
+    for line in [HEAD, *state_lines(s), DATA_OPEN, *body, DATA_CLOSE, *tail]:
         print(line)
 
 

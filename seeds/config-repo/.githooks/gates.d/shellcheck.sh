@@ -33,6 +33,10 @@ set -u
 # 이름에 `*` 가 들어도 파일 이름 확장으로 부풀지 않게 — 셔뱅을 낱말로 가를 때도 같다.
 set -f
 
+nl='
+'
+SUB=blob          # 꺼낸 블롭이 서는 임시 자리 안의 폴더 — 도구가 내는 파일 이름의 머리다(낼 때 걷는다)
+BATCH=100         # 한 번에 넘기는 파일 수 — 윈도의 명령 줄 한도(32KB) 안에 든다. 하나씩 띄우면 띄우는 값이 재는 값보다 크다
 HAVE_SC=''
 command -v shellcheck >/dev/null 2>&1 && HAVE_SC=1
 
@@ -74,82 +78,125 @@ STAGED="$(printf '%s\n' "$STAGED" | grep '\.sh$' || true)"
 }
 pick_sh_files
 
-# STAGED 의 .sh 를 하나씩 그 판의 블롭으로 재서 FAIL · CANT · SYNTAX_ONLY 에 모은다 — shellcheck 가 있으면 정적 결함까지, 없으면 셔뱅이 고른 셸의 문법만.
-judge_sh_files() {
-FAIL=0; CANT=0; SYNTAX_ONLY=0
-
-# ⚠ **줄바꿈으로만 가른다.** 기본 `IFS` 로 돌리면 `my script.sh` 가 두 조각이 되어 둘 다 빠진다.
-oldifs=$IFS
-IFS='
-'
-for f in $STAGED; do
-  IFS=$oldifs
-
-  # ⚠ **커밋 판은 작업 트리가 아니라 담긴 판을 잰다.** 커밋되는 것은 인덱스다 — 깨진 판을 담아 두고 작업
-  #   트리에서만 고치면(`git add -p` · 담고 나서 고친 자리) 초록이 나고 **깨진 판이 커밋된다.**
-  #   푸시 판은 HEAD 의 블롭을 잰다 — 미는 것은 커밋이라, 작업 나무를 읽으면 커밋 안 한 고침이 미는 깨진 판을 가리고
-  #   작업 나무의 CRLF 가 깨끗한 커밋을 막는다(저장소 게이트 조각도 같은 까닭으로 미는 커밋을 내보내 잰다).
+# 이 판의 .sh 블롭을 임시 자리의 제 경로에 꺼내고, 꺼낸 파일 이름을 줄마다 FILES 에 둔다. 못 꺼낸 것은 CANT 로 센다.
+# ⚠ **커밋 판은 작업 트리가 아니라 담긴 판을 잰다.** 커밋되는 것은 인덱스다 — 깨진 판을 담아 두고 작업
+#   트리에서만 고치면(`git add -p` · 담고 나서 고친 자리) 초록이 나고 **깨진 판이 커밋된다.**
+#   푸시 판은 HEAD 의 블롭을 잰다 — 미는 것은 커밋이라, 작업 나무를 읽으면 커밋 안 한 고침이 미는 깨진 판을 가리고
+#   작업 나무의 CRLF 가 깨끗한 커밋을 막는다(저장소 게이트 조각도 같은 까닭으로 미는 커밋을 내보내 잰다).
+# 꺼낼 때 줄끝을 안 바꾼다(autocrlf 끔 · eol=lf) — 재는 것은 담긴 바이트다. 속성이 `text` 만 든 저장소는 윈도에서 eol 의 기본이 CRLF 라, 둘 다 준다.
+export_sh_files() {
+box="$(mktemp -d 2>/dev/null)" && [ -n "$box" ] || { printf '· shellcheck — 임시 자리를 못 만들어 못 쟀다.\n' >&2; exit 2; }
+trap 'rm -rf "$box"' EXIT
+top="$(git rev-parse --show-toplevel)"
+(
+  cd "$top" || exit 1
   if [ "$FROM" = pushed ]; then
-    # 미는 판은 HEAD 의 블롭이다 — 작업 나무를 읽으면 커밋 안 한 고침이 미는 깨진 판을 가리고, 작업 나무의 CRLF 가
-    # 깨끗한 커밋을 막는다. HEAD 에 없는 경로(미는 판이 지운 것)는 잴 것이 없다.
-    src="$(git show "HEAD:$f" 2>/dev/null)" || { IFS='
-'; continue; }
+    GIT_INDEX_FILE="$box/idx"; export GIT_INDEX_FILE
+    git read-tree HEAD || exit 1
+  fi
+  printf '%s\n' "$STAGED" | git -c core.autocrlf=false -c core.eol=lf -c core.symlinks=false -c core.quotePath=false checkout-index -f -q --prefix="$box/$SUB/" --stdin
+) 2>"$box/export.err"
+FILES=''
+# ⚠ **줄바꿈으로만 가른다.** 기본 `IFS` 로 돌리면 `my script.sh` 가 두 조각이 되어 둘 다 빠진다.
+while IFS= read -r f; do
+  if [ -f "$box/$SUB/$f" ]; then FILES="$FILES$SUB/$f$nl"; continue; fi
+  # HEAD 에 없는 경로(미는 판이 지운 것)는 잴 것이 없다. 있는데 못 꺼냈으면 못 잰 것이다.
+  [ "$FROM" = pushed ] && ! git cat-file -e "HEAD:$f" 2>/dev/null && continue
+  printf '· shellcheck — %s 를 임시 자리로 못 꺼내 못 쟀다.\n' "$f" >&2
+  tail -n 2 "$box/export.err" >&2
+  CANT=1
+done <<EOF
+$STAGED
+EOF
+FILES=${FILES%"$nl"}
+}
+
+# judge_out <머리> <이름> — 도구 한 판의 답(out · rc)에서 결함 줄을 골라 줄 앞의 <머리> 를 <이름> 으로 바꿔 내고 FAIL · CANT 에 모은다.
+#   종료코드(shellcheck): 0 깨끗 · 1 결함 · 그 밖은 못 쟀다(2 읽기 실패 · 3·4 옵션 오류). 못 읽은 파일이 있어도 나머지는 재서 결함 줄을 낸다.
+judge_out() {
+  [ "$rc" -ne 0 ] || return 0
+  _hit="^$1.*[0-9]: \\(error\\|warning\\): "
+  _hits="$(printf '%s\n' "$out" | grep "$_hit")"
+  [ -z "$_hits" ] || { printf '%s\n' "$_hits" | sed "s|^$1|$2|" >&2; FAIL=1; }
+  [ "$rc" -eq 1 ] && [ -n "$_hits" ] && return 0
+  printf '· shellcheck 가 %s 로 졌다 — 셸이 어긋난 게 아니라 **못 쟀다**. %s\n' "$rc" "$2" >&2
+  printf '%s\n' "$out" | grep -v "$_hit" | sed "s|$1|$2|" | tail -n 5 >&2
+  CANT=1
+}
+
+# check_group <파일 목록> [<shellcheck 인자>…] — 목록을 BATCH 개씩 한 번에 잰다.
+#   임시 자리에서 돌려 이름이 `$SUB/<저장소 경로>` 로 나오게 하고, 낼 때 그 머리를 걷는다. 저장소 경로 그대로 주지 않는 까닭 —
+#   도구는 함께 받은 파일을 `source=` 로 따라 들어가서, 곁에 무엇이 담겼나에 따라 한 파일의 판정이 갈린다.
+#   ⚠ 이름에 ASCII 밖의 글자가 든 파일은 하나씩 표준 입력으로 준다 — 윈도의 도구는 이름을 그 PC 의 코드 페이지로 찍어 글자가 깨지고,
+#     거기 없는 글자면 찍다가 진다.
+check_group() {
+  _left="$(printf '%s\n' "$1" | LC_ALL=C grep -v '[^ -~]')"
+  _odd="$(printf '%s\n' "$1" | LC_ALL=C grep '[^ -~]')"; shift
+  while [ -n "$_left" ]; do
+    _now="$(printf '%s\n' "$_left" | head -n "$BATCH")"
+    _left="$(printf '%s\n' "$_left" | tail -n "+$((BATCH + 1))")"
+    out="$( cd "$box" || exit 2
+      IFS=$nl
+      # shellcheck disable=SC2086  # 줄마다 파일 하나로 가른다(위 `set -f` 가 확장을 막는다)
+      shellcheck -S warning -f gcc "$@" -- $_now 2>&1 )"; rc=$?
+    judge_out "$SUB/" ''
+  done
+  [ -n "$_odd" ] || return 0
+  while IFS= read -r at; do
+    out="$(shellcheck -S warning -f gcc "$@" - < "$box/$at" 2>&1)"; rc=$?
+    judge_out '-:' "${at#"$SUB"/}:"
+  done <<EOF
+$_odd
+EOF
+}
+
+# FILES 의 .sh 를 재서 FAIL · CANT · SYNTAX_ONLY 에 모은다 — shellcheck 가 있으면 정적 결함까지 한 번에, 없으면 셔뱅이 고른 셸의 문법만 하나씩.
+judge_sh_files() {
+[ -n "$FILES" ] || return 0
+if [ -n "$HAVE_SC" ]; then
+  # 방언은 도구가 셔뱅이나 `shell=` 지시문에서 고른다. ⚠ **둘 다 없으면 bash 로 잰다** — 아래 문법 갈래와 같은 판단이다. `-s` 는
+  #   지시문을 덮으므로(실측 0.11.0) 그런 파일만 따로 한 묶음으로 준다.
+  known="$( cd "$box" || exit
+    IFS=$nl
+    # shellcheck disable=SC2086  # 줄마다 파일 하나로 가른다
+    awk '(FNR == 1 && /^#!/) || /^#[[:space:]]*shellcheck[[:space:]].*shell=/ { if (!seen[FILENAME]++) print FILENAME }' $FILES )"
+  if [ -n "$known" ]; then
+    printf '%s\n' "$known" > "$box/known"
+    plain="$(printf '%s\n' "$FILES" | grep -vxF -f "$box/known")"
   else
-    src="$(git show ":$f" 2>/dev/null)"
+    plain=$FILES
   fi
-  first="$(printf '%s\n' "$src" | head -n 1 | tr -d '\r')"
+  check_group "$known"
+  check_group "$plain" -s bash
+  return 0
+fi
 
-  if [ -n "$HAVE_SC" ]; then
-    # 표준 입력으로 먹이면 도구가 셔뱅을 읽어 방언을 고른다(실측 0.11.0).
-    # ⚠ **셔뱅도 `shell=` 지시문도 없으면 bash 로 잰다** — 아래 문법 갈래와 같은 판단이다. 지시문이
-    #   있으면 `-s` 를 안 준다: `-s` 가 지시문을 덮는다(실측 0.11.0).
-    set --
-    case "$first" in
-      '#!'*) ;;
-      *) printf '%s\n' "$src" | grep -q '^#[[:space:]]*shellcheck[[:space:]].*shell=' || set -- -s bash ;;
-    esac
-
-    out="$(printf '%s\n' "$src" | shellcheck -S warning -f gcc "$@" - 2>&1)"; rc=$?
-    # 종료코드(shellcheck 0.11.0): 0 깨끗 · 1 결함 · 그 밖은 못 쟀다(2 읽기 실패 · 3·4 옵션 오류).
-    case "$rc" in
-      0) ;;
-      1) printf '%s\n' "$out" | sed "s|^-:|$f:|" >&2
-         FAIL=1 ;;
-      *) printf '· shellcheck 가 %s 로 졌다 — %s 의 셸이 어긋난 게 아니라 **못 쟀다**.\n' "$rc" "$f" >&2
-         printf '%s\n' "$out" | tail -n 3 >&2
-         CANT=1 ;;
-    esac
-    IFS='
-'
-    continue
-  fi
-
-  # ── shellcheck 가 없는 기계 — 문법만 잰다 ─────────────────────────────────────
-  # 파서는 **셔뱅으로 고른다** — 그 파일을 실제로 읽을 셸이 그것이다.
-  #   `#!/bin/bash` · `#!/usr/bin/env bash`  → bash -n
-  #   `#!/bin/sh`   · `#!/usr/bin/env sh`    → sh -n
-  # ⚠ **셔뱅이 없으면 `bash -n` 이다.** 셔뱅 없는 `.sh` 는 점(`.`)으로 읽히는 조각이라 어느 셸이 읽나는
-  #   **부르는 쪽에** 있다 — 찾는 자는 sh 몸통과 bash 세션 훅이 같이 읽는다. 거짓 빨강을 안 내는 쪽을
-  #   고른다: bash 는 POSIX sh 문법을 다 받는다. `sh -n` 으로 재면 판정이 기계마다 갈린다(윈도우 Git
-  #   Bash 의 sh 는 bash 의 POSIX 모드, 리눅스 컨테이너의 sh 는 dash).
-  SYNTAX_ONLY=1
-  it="$(interp_of "$first")"
+# ── shellcheck 가 없는 기계 — 문법만 잰다 ─────────────────────────────────────
+# 파서는 **셔뱅으로 고른다** — 그 파일을 실제로 읽을 셸이 그것이다.
+#   `#!/bin/bash` · `#!/usr/bin/env bash`  → bash -n
+#   `#!/bin/sh`   · `#!/usr/bin/env sh`    → sh -n
+# ⚠ **셔뱅이 없으면 `bash -n` 이다.** 셔뱅 없는 `.sh` 는 점(`.`)으로 읽히는 조각이라 어느 셸이 읽나는
+#   **부르는 쪽에** 있다 — 찾는 자는 sh 몸통과 bash 세션 훅이 같이 읽는다. 거짓 빨강을 안 내는 쪽을
+#   고른다: bash 는 POSIX sh 문법을 다 받는다. `sh -n` 으로 재면 판정이 기계마다 갈린다(윈도우 Git
+#   Bash 의 sh 는 bash 의 POSIX 모드, 리눅스 컨테이너의 sh 는 dash).
+SYNTAX_ONLY=1
+while IFS= read -r at; do
+  f=${at#"$SUB"/}
+  it="$(interp_of "$(head -n 1 "$box/$at" | tr -d '\r')")"
   case "$it" in
     ''|bash) p='bash' ;;
     sh|dash) p='sh' ;;
     *)
       printf '· 셸 문법 — %s 는 셔뱅이 %s 라 이 조각의 파서(bash · sh)로 못 잰다.\n' "$f" "$it" >&2
-      CANT=1; IFS='
-'; continue ;;
+      CANT=1; continue ;;
   esac
   if ! command -v "$p" >/dev/null 2>&1; then
     printf '· 셸 문법 — %s 가 없어 %s 를 못 쟀다.\n' "$p" "$f" >&2
-    CANT=1; IFS='
-'; continue
+    CANT=1; continue
   fi
 
   # 오류 줄의 `line N` 은 그 파일의 줄 번호다.
-  err="$(printf '%s\n' "$src" | "$p" -n 2>&1)"; rc=$?
+  err="$("$p" -n < "$box/$at" 2>&1)"; rc=$?
   if [ "$rc" -ne 0 ]; then
     printf '✖ 셸 문법이 깨졌다 (%s -n):  %s\n' "$p" "$f" >&2
     line1="$(printf '%s\n' "$err" | head -n 1)"
@@ -157,11 +204,12 @@ for f in $STAGED; do
     printf '    %s\n' "$line1" >&2
     FAIL=1
   fi
-  IFS='
-'
-done
-IFS=$oldifs
+done <<EOF
+$FILES
+EOF
 }
+FAIL=0; CANT=0; SYNTAX_ONLY=0
+export_sh_files
 judge_sh_files
 
 if [ "$FAIL" != 0 ]; then

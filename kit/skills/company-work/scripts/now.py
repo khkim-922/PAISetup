@@ -1,7 +1,7 @@
 """회사 일의 「지금」을 한 번에 낸다 — company-work 의 손가락. 메일함 · 일정 · 비서의 파일은 안 바꾼다(세션이 낡았으면
 회사 메일 손의 `session` 이 여느 부름처럼 세션 파일을 새로 받는다).
 
-    python -X utf8 -I now.py
+    python -X utf8 -I now.py [--wait]      # --wait 는 지어지는 보고가 끝나기를 기다렸다 낸다(시한 안에)
     python -X utf8 -I now.py who
 
 내는 것 — 첫 부름은 표준 출력에 칸마다 한 덩이(칸 이름은 아래 상수):
@@ -9,7 +9,10 @@
     사내 세션    서 있다 · 없다 · 확인 못 함 — 서 있으면 메일함 주소(형제 스킬 company-mail 의 `mail.py session --json` 의 `mailbox`)
     사용자 폴더  형제 스킬 mailbox-work 의 `work.py where --json` 의 `folder`
     오늘 보고    사용자 폴더의 가장 늦은 보고 글(형제 스킬 daily-brief 의 `window.py --latest` 가 대는 자리와 지은 때)이 오늘 것이면 지은
-                때와 글 전부, 아니면 가장 늦은 것의 때와 자리
+                때와 글 전부, 아니면 가장 늦은 것의 때와 자리와 거기 적힌 끝났다 · 안 끝났다고 하신 줄. 시계가 띄운 보고가 지어지는 중이면
+                (같은 스킬의 `clock.py status --json` 의 `building`) 띄운 때
+    다음        오늘 보고와 업무 파일이 언제까지의 메일을 아나(`work.py where --json` 의 `seen`)에 따라 답하기 전에 할 걸음 — 곁의
+                `next_step.py` 가 든다
     업무 파일    자리(`work.py where --json` 의 `work_file`) · 마지막으로 쓴 때와 `sections_to_show` 의 절 글 — 나머지 절은 이름만(절
                 이름 · 가르기는 mailbox-work 가 내준 `work_facts` · `sections` · `name_of`)
 
@@ -33,6 +36,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import time
 from collections.abc import Sequence
 from typing import Any, NamedTuple
 
@@ -41,19 +45,24 @@ SKILLS = HERE.parents[1]                      # 스킬 뿌리 — 설치는 형�
 MAIL_HAND = SKILLS / "company-mail" / "scripts" / "mail.py"
 WORK_HAND = SKILLS / "mailbox-work" / "scripts" / "work.py"
 BRIEF_HAND = SKILLS / "daily-brief" / "scripts" / "window.py"
+CLOCK_HAND = SKILLS / "daily-brief" / "unattended" / "clock.py"
 DIRECTORY_HAND = SKILLS / "company-directory" / "scripts" / "directory.py"
 HAND_CEILING_S = 200                          # 형제 명령 하나를 기다리는 천장 — ep-login 세션 손의 제 천장(`ep_session.TIMEOUT_SECONDS`)보다 길게
 WHO_CEILING_S = 7                             # 「신원」(`who`)의 형제 명령(`work.py where` · `directory.py me`) 하나를 기다리는 천장 — 받아 둔 것만 읽어 짧아야 회사 스킬 글이 오래 기다리지 않는다
-sys.path.insert(0, str(SKILLS / "ep-login" / "scripts"))   # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
+WAIT_CEILING_S, WAIT_STEP_S = 1500, 15        # 지어지는 보고를 기다리는 끝(보고 한 판은 대개 십여 분이다) · 다시 묻는 사이
+sys.path[:0] = [str(HERE), str(SKILLS / "ep-login" / "scripts")]   # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
 import ep_command  # noqa: E402 — 사내 앱 명령의 바닥: 종료 값 · 입구의 글 층 · 형제 모듈 싣기
+import next_step  # noqa: E402
 from ep_command import EXIT_OK, EXIT_SESSION  # noqa: E402
 
 # 형제가 코드에 내는 한 줄의 열쇠 — 없거나 비면 그 칸이 「못 읽었다」와 받은 답을 그대로 낸다(조용히 틀린 값을 안 낸다)
 JSON_FLAG = "--json"
 MAILBOX_KEY, SAID_KEY = "mailbox", "said"    # mail.py session --json — 세션의 메일함 주소 · 손이 --json 없이 냈을 글(멈춘 판의 까닭)
-FOLDER_KEY, WORK_FILE_KEY = "folder", "work_file"   # work.py where --json
+FOLDER_KEY, WORK_FILE_KEY, SEEN_KEY = "folder", "work_file", "seen"   # work.py where --json — seen 은 비어도 된다(파일이 없거나 때를 못 읽어 냈다)
+BUILDING_KEY, MISSED_KEY = "building", "missed"   # clock.py status --json — 안 지어지면 빈 글 · 못 지은 것이 없으면 빈 목록
 LATEST_FLAG = "--latest"
 BRIEF_KEY, MADE_KEY = "brief", "made"         # window.py --latest — 없으면 빈 객체
+TOLD_KEY = "told"                             # 같은 답 — 그 보고에 적힌 끝났다 · 안 끝났다고 하신 줄들
 WEEKDAYS = "월화수목금토일"                            # date.weekday() 의 0 ~ 6 — 안 바뀌는 상수라 바탕(ep_command)의 같은 값을 싣지 않고 제자리에 둔다
 NO_ANSWER = "(답이 비었다)"
 STAMP = "{day}({weekday}) {time}"
@@ -79,6 +88,10 @@ BRIEF_NONE = "## 오늘 보고 — 없다(사용자 폴더에 보고 글이 하�
 BRIEF_UNASKED = "## 오늘 보고 — 못 물었다: {said}"
 BRIEF_UNREAD = "## 오늘 보고 — 못 읽었다(window.py {flag} 의 답: {said})"
 BRIEF_PAST = "## 오늘 보고 — 없다 · 가장 늦은 보고는 {stamp} 에 지었다: {path}"
+BRIEF_TOLD = "그 보고에 적힌 끝났다 · 안 끝났다고 하신 일 — 업무 파일이 그 뒤 메일로 고친 일이면 업무 파일을 따른다:"
+BRIEF_MISSED = "못 지은 보고 — 답에 한 줄로 알린다: {line}"
+BRIEF_BUILDING = "지금 새 보고가 지어지는 중이다 — {stamp} 에 띄웠다"
+BUILD_UNASKED = "(지어지는 보고가 있나는 못 물었다: {said})"
 BRIEF_TODAY = "## 오늘 보고 — {stamp} 에 지었다: {path}"
 BRIEF_TODAY_UNREAD = "## 오늘 보고 — {stamp} 에 지었다: {path} · 못 읽었다({exc})"
 WORK_NO_FOLDER = "## 업무 파일 — 사용자 폴더를 몰라 못 봤다"
@@ -105,22 +118,31 @@ WORK_IS_NO_FOLDER, WORK_IS_NONE, WORK_IS_UNREAD, WORK_IS_READ = "no-folder", "no
 
 
 class Folder(NamedTuple):
-    """사용자 폴더의 상태 — 상태의 이름 · 폴더 · 업무 파일의 자리 · 못 읽었으면 받은 답의 끝 줄."""
+    """사용자 폴더의 상태 — 상태의 이름 · 폴더 · 업무 파일의 자리 · 못 읽었으면 받은 답의 끝 줄 · 업무 파일이 아는 가장 늦은 메일의 때."""
     state: str
     path: pathlib.Path | None = None
     work_file: pathlib.Path | None = None
     said: str = ""
+    seen: dt.datetime | None = None
 
 
 class Brief(NamedTuple):
     """가장 늦은 보고의 상태 — 상태의 이름 · 지은 때 · 글의 자리 · 못 물었거나 못 읽었으면 받은 답의 끝 줄 · 오늘 것이면 읽은 글(못
-    읽었으면 그 까닭)."""
+    읽었으면 그 까닭) · 거기 적힌 끝났다 · 안 끝났다고 하신 줄."""
     state: str
     at: dt.datetime | None = None
     path: pathlib.Path | None = None
     said: str = ""
     text: str = ""
     error: BaseException | None = None
+    told: Sequence[str] = ()
+
+
+class Building(NamedTuple):
+    """시계가 띄운 보고가 지어지는 중인가 — 띄운 때(안 지어지면 None) · 못 물었으면 받은 답의 끝 줄 · 마지막 보고 뒤 못 지은 보고의 줄."""
+    since: dt.datetime | None = None
+    said: str = ""
+    missed: Sequence[str] = ()
 
 
 class Work(NamedTuple):
@@ -163,6 +185,14 @@ def pick(got: Any, *keys: str) -> list[str] | None:
     return picked if all(isinstance(v, str) and v.strip() for v in picked) else None
 
 
+def moment(text: Any) -> dt.datetime | None:
+    """형제가 낸 때 — 비었거나 꼴이 아니면 None."""
+    try:
+        return dt.datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+
+
 def last_line(said: str) -> str:
     """받은 답의 끝 줄 — 비었으면 그렇다는 말."""
     return said.splitlines()[-1] if said else NO_ANSWER
@@ -202,10 +232,11 @@ def exit_for(session: str) -> int:
 def folder_state(ceiling: int = HAND_CEILING_S) -> Folder:
     """사용자 폴더의 상태 — 읽었으면 폴더와 업무 파일의 자리, 못 읽었으면 받은 답의 끝 줄. 업무 파악 손에 `where --json` 으로 묻는다."""
     code, out, said = ask(WORK_HAND, "where", JSON_FLAG, ceiling=ceiling)
-    found = pick(last_json(out), FOLDER_KEY, WORK_FILE_KEY) if code == EXIT_OK else None
+    got = last_json(out)
+    found = pick(got, FOLDER_KEY, WORK_FILE_KEY) if code == EXIT_OK else None
     if not found:
         return Folder(FOLDER_IS_UNREAD, said=last_line(said))
-    return Folder(FOLDER_IS_KNOWN, *(pathlib.Path(v) for v in found))
+    return Folder(FOLDER_IS_KNOWN, *(pathlib.Path(v) for v in found), seen=moment(got.get(SEEN_KEY)))
 
 
 def latest_brief(folder: pathlib.Path | None, now: dt.datetime) -> Brief:
@@ -225,14 +256,30 @@ def brief_from(code: int | None, out: str, said: str, now: dt.datetime) -> Brief
     if got == {}:
         return Brief(BRIEF_IS_NONE)
     picked = pick(got, BRIEF_KEY, MADE_KEY)
-    try:
-        at = dt.datetime.fromisoformat(picked[1]) if picked else None
-    except ValueError:
-        at = None
+    at = moment(picked[1]) if picked else None
     if picked is None or at is None:
         return Brief(BRIEF_IS_UNREAD, said=last_line(out))
     path = pathlib.Path(picked[0])
-    return Brief(BRIEF_IS_PAST if at.date() != now.date() else BRIEF_IS_TODAY, at, path)
+    return Brief(BRIEF_IS_PAST if at.date() != now.date() else BRIEF_IS_TODAY, at, path, told=got.get(TOLD_KEY) or ())
+
+
+def building_state(folder: pathlib.Path | None) -> Building:
+    """시계가 띄운 보고가 지금 지어지는 중인가 — 폴더를 모르거나 없으면 물을 것이 없다."""
+    if folder is None or not folder.is_dir():
+        return Building()
+    code, out, said = ask(CLOCK_HAND, "status", JSON_FLAG, "--dir", str(folder))
+    got = last_json(out)
+    if code != EXIT_OK or not isinstance(got, dict) or BUILDING_KEY not in got:
+        return Building(said=last_line(said))
+    return Building(moment(got[BUILDING_KEY]), missed=got.get(MISSED_KEY) or ())
+
+
+def after_building(folder: pathlib.Path | None, wait: bool) -> Building:
+    """지어지는 보고의 상태 — `wait` 면 다 지어지기를 `WAIT_CEILING_S` 안에서 기다린 뒤의 것."""
+    until = time.monotonic() + (WAIT_CEILING_S if wait else 0)
+    while (state := building_state(folder)).since and time.monotonic() < until:
+        time.sleep(WAIT_STEP_S)
+    return state
 
 
 def with_text(brief: Brief) -> Brief:
@@ -330,8 +377,16 @@ def folder_lines(home: Folder) -> list[str]:
     return [FOLDER_LINE.format(folder=home.path)]
 
 
+def building_lines(state: Building) -> list[str]:
+    """지어지는 보고 · 못 지은 보고의 줄 — 있거나 못 물었을 때만."""
+    missed = [BRIEF_MISSED.format(line=line) for line in state.missed]
+    if state.since:
+        return [BRIEF_BUILDING.format(stamp=stamp(state.since)), *missed]
+    return [BUILD_UNASKED.format(said=state.said)] if state.said else missed
+
+
 def brief_lines(brief: Brief) -> list[str]:
-    """오늘 보고 칸의 줄 — 상태마다 한 줄, 오늘 것이면 머리를 내린 글 전부(못 읽었으면 그 까닭)."""
+    """오늘 보고 칸의 줄 — 상태마다 한 줄, 지난 것이면 거기 적힌 말씀의 줄, 오늘 것이면 머리를 내린 글 전부(못 읽었으면 그 까닭)."""
     if brief.state == BRIEF_IS_NO_FOLDER:
         return [BRIEF_NO_FOLDER]
     if brief.state == BRIEF_IS_NONE:
@@ -341,7 +396,7 @@ def brief_lines(brief: Brief) -> list[str]:
     if brief.state == BRIEF_IS_UNREAD:
         return [BRIEF_UNREAD.format(flag=LATEST_FLAG, said=brief.said)]
     if brief.state == BRIEF_IS_PAST:
-        return [BRIEF_PAST.format(stamp=stamp(brief.at), path=brief.path)]
+        return [BRIEF_PAST.format(stamp=stamp(brief.at), path=brief.path), *([BRIEF_TOLD, *brief.told] if brief.told else [])]
     if brief.state == BRIEF_IS_TODAY_UNREAD:
         return [BRIEF_TODAY_UNREAD.format(stamp=stamp(brief.at), path=brief.path, exc=brief.error)]
     return [BRIEF_TODAY.format(stamp=stamp(brief.at), path=brief.path), "", *nest(brief.text.splitlines())]
@@ -385,23 +440,30 @@ def who() -> int:
 def parser() -> argparse.ArgumentParser:
     """명령의 인자 꼴 — 인자가 없으면 「지금」, ``who`` 하나면 신원 한 덩이(도움말과, 틀린 인자의 종료 2 만 선다)."""
     ap = argparse.ArgumentParser(description=ABOUT)
+    ap.add_argument("--wait", action="store_true", help="지어지는 보고가 있으면 다 지어지기를 기다렸다 낸다 — 배경으로 띄운다")
     ap.add_subparsers(dest="command").add_parser("who", help=WHO_ABOUT)
     return ap
 
 
 def main(argv: list[str] | None = None) -> int:
-    """「지금」을 한 번에 — 지금 → 세션 칸 → 폴더 칸 → 보고 칸 → 업무 칸을 이 차례로 엮어 내고, 세션이 없으면 3 으로 끝낸다. ``who`` 는
+    """「지금」을 한 번에 — 지금 → 세션 칸 → 폴더 칸 → 다음 걸음 → 보고 칸 → 업무 칸을 이 차례로 엮어(긴 글이 잘려도 걸음은 남는다) 내고, 세션이 없으면 3 으로 끝낸다. ``who`` 는
     신원 한 덩이 하나만 낸다(언제나 0)."""
     ep_command.utf8_out()                     # --help · 인자 오류 · 칸의 한글이 -X utf8 없이도 산다
     args = parser().parse_args(argv)
     if args.command == "who":
         return who()
+    home = folder_state()
+    building = after_building(home.path, args.wait)
+    if args.wait:                              # 기다리는 사이 그 보고의 업무 파악이 업무 파일을 고쳤다
+        home = folder_state()
     now = dt.datetime.now()
     session, value = session_state()
-    home = folder_state()
     brief = with_text(latest_brief(home.path, now))
-    print("\n".join([title_line(now), *session_lines(session, value), *folder_lines(home), "", *brief_lines(brief),
-                     "", *work_lines(home.work_file, read_work(home.work_file))]))
+    work = read_work(home.work_file)
+    has_work = {WORK_IS_READ: True, WORK_IS_NONE: False}.get(work.state)
+    known = next_step.Known(building.since, brief.at if brief.state == BRIEF_IS_TODAY else None, has_work, home.seen)
+    print("\n".join([title_line(now), *session_lines(session, value), *folder_lines(home), "", *next_step.lines(now, known), "", *building_lines(building),
+                     *brief_lines(brief), "", *work_lines(home.work_file, work)]))
     return exit_for(session)
 
 

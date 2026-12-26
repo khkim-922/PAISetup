@@ -23,6 +23,8 @@
 - 글 읽기 — `viewArticle` 은 `transaction_yn=Y` 면 조회수가 하나 오르고 `N` 이면 안 올랐다(같은 글로 견줌). 게시판 id 없이는 본문 칸이 없다
 - 첨부 — `common/fileattach/download.jsp?refId=<글 id>` 의 `_fileArr.push` 가 파일 id · 이름 · 크기를 든다. `DownController?fileId=` 로
   받는다. 문서함 첨부는 메일과 같은 쪽지(`<!--@!ECM!@ … <objectId>doc<16 hex>` )였다
+  - 없는 글 id 에도 같은 화면이 `_fileArr.push` 없이 온다(첨부 없는 글의 화면과 스크립트 시각 · 틀 이름 말고 같다). 글이 있나는 글 화면을
+    뿌리 게시판(`BBS85`) id 로 열어 가린다 — 게시판이 달라도 본문 칸이 오고, 없는 id 에는 본문 칸이 없다
 - 글쓰기 — 화면의 글쓰기 창(`writeArticle` → windowOpenMain.jsp)에서 `jQuery.setDivisionSelect` 로 게시판 · 편집기(DEXT5)의 `setContent`
   로 본문 · 첨부 틀의 숨은 파일 칸으로 첨부를 넣고 `articleSave('TEMP')` 하면 임시보관함에 섰다. 「저장 하시겠습니까?」 를 묻는다
   - 게시판을 고르면 본문 틀을 다시 싣는다 — 본문을 먼저 넣으면 빈 본문(`<p>&nbsp;</p>`)으로 저장됐다. 게시판 → 4 초 → 본문 차례로 섰다

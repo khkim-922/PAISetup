@@ -233,7 +233,7 @@ function Open-WritableDocument {
 }
 
 function Select-PutBackTarget([string]$Path, [string]$Kind, [bool]$Open, [int]$WaitSeconds) {
-    <# 입힐 문서 — @{ Kind; Application; Document; Run(제가 열었으면 @{ Session; Spawned; Job } · 찾은 창이면 $null) }, 못 찾으면 $null.
+    <# 입힐 문서 — @{ Kind; Application; Document; Run(제가 열었으면 @{ Session; Spawned; Job; Path } · 찾은 창이면 $null) }, 못 찾으면 $null.
        기다림 판은 열린 그 문서를 시한 안에 찾는다. -Open 판은 한 번 찾아 있으면 그 창, 없으면 숨은 앱을 띄워(New-OfficeApp) 쓰기로 연다
        — 열다 지면 띄운 앱을 끝내고 던진다 #>
     $found = Find-OpenDocument -Kind $Kind -Path $Path -WaitSeconds $(if ($Open) { 0 } else { $WaitSeconds })
@@ -247,7 +247,7 @@ function Select-PutBackTarget([string]$Path, [string]$Kind, [bool]$Open, [int]$W
         Close-OfficeRun -AppByName @{ $Kind = $application } -SpawnedPids $spawned -Job $job -Paths @($Path)
         throw
     }
-    return @{ Kind = $Kind; Application = $application; Document = $session.Document; Run = @{ Session = $session; Spawned = $spawned; Job = $job } }
+    return @{ Kind = $Kind; Application = $application; Document = $session.Document; Run = @{ Session = $session; Spawned = $spawned; Job = $job; Path = $Path } }
 }
 
 function Get-DocumentRefusal($Document, [bool]$KeepUnsaved) {
@@ -270,8 +270,9 @@ function Close-PutBackTarget($Target) {
     <# 고른 문서를 놓는다 — 찾은 창이면 참조만 놓고, 제가 열었으면 저장 없이 닫고(Close-OwnedDocument) 띄운 앱을 끝낸다(Close-OfficeRun).
        저장은 앞서 끝났다 — 멈춘 판의 고침은 여기서 버려져 디스크의 판이 그대로다 #>
     if ($null -eq $Target.Run) { Release-ComObject $Target.Document; Release-ComObject $Target.Application; return }
-    # 복구 항목 · 잠금 파일은 제가 연 문서의 것만 걷는다 — 돌려받은 사람의 문서면 그 흔적은 사람의 것이다
-    $paths = if ($Target.Run.Session.Owned) { @([string]$Target.Document.FullName) } else { @() }
+    # 복구 항목 · 잠금 파일은 제가 연 문서의 것만 걷는다 — 돌려받은 사람의 문서면 그 흔적은 사람의 것이다. 경로는 연 때의
+    # 것을 쓴다 — 문서에 다시 물어 답을 못 받으면 빈 값이 오고, 저장까지 마친 판이 여기서 져 결과 줄을 못 낸다
+    $paths = if ($Target.Run.Session.Owned) { @($Target.Run.Path) } else { @() }
     Close-OwnedDocument $Target.Run.Session
     Close-OfficeRun -AppByName @{ $Target.Kind = $Target.Application } -SpawnedPids $Target.Run.Spawned -Job $Target.Run.Job -Paths $paths
 }

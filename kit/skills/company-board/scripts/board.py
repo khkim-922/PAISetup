@@ -604,6 +604,8 @@ def fetch_one(app, f: dict, no: int, is_note: bool, file_name: str | None, out_d
 def cmd_attachment(app, args) -> dict:
     """첨부 손 — 목록 묻기 → (목록만이면 그 답) 고르기 → 받을 폴더 → 저장 이름 → 한 건씩 받기."""
     files = app.files(args.id)
+    if not files:
+        app.require(args.id)   # 첨부 목록 화면은 없는 글에도 빈 목록을 낸다
     notes = file_notes(files)
     if not args.save:
         return attachment_list(args.id, files, notes)

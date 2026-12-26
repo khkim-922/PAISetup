@@ -1,13 +1,8 @@
-"""스캔 이음 — 형제 스킬 mailbox-scan 의 두 문(`scan.py status --json` · `scan.py run --now --wait`)을 부르고 그 답을 읽는 이 폴더의
-유일한 자리. 사용자 폴더와 회사 메일 손의 자리도 여기서 정한다 — 사용자 폴더는 스캔이 내준 답에서, 손은 형제 폴더에서. 스캔의 코드는 싣지
-않는다(명령으로만 부른다). 문의 칸과 뜻은 그 스킬의 설계 「status --json · run --wait」이 든다.
+"""스캔 이음 — 형제 스킬 mailbox-scan 의 두 문(`scan.py status --json` · `scan.py run --now --wait`)을 부르고 그 답을 읽는 한 자리. 문의 칸과 뜻은
+그 스킬의 설계 「status --json · run --wait」이 든다. 사용자 폴더(스캔이 내준 답)와 회사 메일 손(형제 폴더)의 자리도 여기서 정한다.
 
-    home = home_of(args.dir)                    # `--dir` 이 있으면 그것, 없으면 스캔의 `status --json --dry-run` 의 `home` — 못 정하면 None
-    hand, missing = mail_hand(args.hand)        # `--hand` · 없으면 형제 스킬 company-mail 의 mail.py — 없으면 (None, 까닭)
-    got = status()                              # `status --json --dry-run` 한 장 — 못 부르거나 꼴을 모르면 None
-    seen = answer_since(after)                  # 그 뒤에 시작한 스캔 판의 세션 답 — 없으면 None
-    answer, missed = ask_round(hand, since)     # 「지금 한 판」을 청해 그 판의 세션 답 — 안 돌았으면 (None, 까닭)
-"""
+    home = home_of(args.dir) · hand, missing = mail_hand(args.hand)
+    answer, missed = ask_round(hand, since)     # 「지금 한 판」을 청해 그 판의 세션 답 — 안 돌았으면 (None, 까닭)"""
 
 from __future__ import annotations
 
@@ -64,9 +59,8 @@ def mail_hand(given: str | None) -> tuple[pathlib.Path | None, str]:
 
 
 def run_now(hand: pathlib.Path) -> int | None:
-    """스캔에 「지금 한 판」을 청한다 — 세션을 기다리던 스캔도 건너뛰고 · 앞 판이 돌면 `SCAN_WAIT_S` 안에서 기다렸다. 판의 갈래(전체 · 새
-    메일)는 스캔이 제 때로 고른다 — 전체 판이 찰 때 청한 판이 그것을 안 하면 그 분의 보고가 낡은 「메일함 전체를 마지막으로 다 본 때」로
-    읽는다. 낸 글은 안 읽는다(돈 판은 `status` 로 읽는다). 내는 것 — 종료 값, 못 띄웠거나 시한을 넘겼으면 None."""
+    """스캔에 「지금 한 판」을 청한다. 내는 것 — 종료 값, 못 띄웠거나 시한을 넘겼으면 None(낸 글은 안 읽는다). 판의 갈래(전체 · 새 메일)는 스캔이 고르게
+    둔다 — 전체 판이 찰 때 새 메일만 청하면 그 아침의 보고가 낡은 「마지막으로 다 본 때」로 읽는다."""
     if not SCAN.is_file():
         return None
     try:

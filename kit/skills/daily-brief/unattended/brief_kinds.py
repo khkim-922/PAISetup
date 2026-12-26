@@ -27,7 +27,7 @@ MADE, FAILED, WRITING, EMPTY, LEFT, AHEAD, PAST_SET, SKIPPED, RUNNING, WAITING, 
 SETTLED = (MADE, FAILED, WRITING, EMPTY, LEFT)        # 그 칸의 일이 이미 났다 — 글이 섰거나 띄웠다(띄우다 못 띄운 것도)
 BUSY = SETTLED + (RUNNING,)                          # 이 상태의 칸에서는 살펴보지도 띄우지도 않는다 — 난 칸 · 앞 보고가 도는 칸
 UNSCHEDULED = "unscheduled"                          # status 만의 상태 — 시계 작업이 안 걸려 이 칸은 안 뜬다(아직 일이 안 난 칸)
-# 그 칸의 보고 글이 어떻게 섰나(MADE 만) — 스캔이 띄워서 · 칸이 열리기 전에 지은 글이 대신 · 칸 안에서 지어서
+# 그 칸의 보고 글이 어떻게 섰나(MADE 만) — 시계가 띄워서 · 칸이 열리기 전에 지은 글이 대신 · 칸 안에서 지어서
 MADE_SCAN, MADE_EARLY, MADE_IN = "scan", "early", "in"
 
 # 고름을 받는 가름 — 이미 받았다 · 얹는다 · 새 고름 · 나중의 말씀에 졌다 · 꼴이 아니다 · 못 읽었다(보고 창의 시각 · 메뉴의 스위치)
@@ -43,7 +43,7 @@ MAIL_NONE, MAIL_SENT, MAIL_RETRYING, MAIL_FAILED, MAIL_UNSURE = "none", "sent", 
 AWAY_MARK_UNREAD, AWAY_CLEAR, AWAY_LEFT, AWAY_LATE, AWAY_MARK_FAILED, AWAY_TRIED = (
     "mark-unread", "clear", "left", "late", "mark-failed", "tried")
 
-# 건너뛴 까닭 — 스캔 판이 안 돌았다 · 손이 세션을 못 살펴봤다 · 사내 세션이 없고 그 칸의 스스로 로그인도 안 섰다 · 사내 세션이 없었다
+# 건너뛴 까닭 — 시계 판이 안 돌았다 · 손이 세션을 못 살펴봤다 · 사내 세션이 없고 그 칸의 스스로 로그인도 안 섰다 · 사내 세션이 없었다
 NO_RUN, SCAN_MISSED, HAND_ERROR, LOGIN_UNSET, NO_SESSION = "no-run", "scan-missed", "hand-error", "login-unset", "no-session"
 # 스스로 로그인의 입구를 부를 판 — 그날 첫 시각의 한 번(세션이 살았어도 · 끝은 그날 장부의 `login`) · 뒤 시각의 칸에서 세션이 없을 때 한 번(끝은 그 칸의 `login`)
 LOGIN_DAILY, LOGIN_SLOT = "daily", "slot"

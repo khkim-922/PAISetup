@@ -1,18 +1,12 @@
-"""사람의 로그인을 돌려준다 — 이 PC 의 프로그램이 사람 없이 세운 사내 로그인(그 로그인이 사람의 평소 Edge 의 EP 포털을 죽였다)을 다 쓰면 형제 스킬
-ep-login 입구의 돌려주는 문을 사람 없는 꼴로 한 번 부른다(`session_login.give_back` — 평소 Edge 에 로그인을 다시 열고 쓸모가 끝난 EP 탭을 닫는다).
-빌린 로그인은 둘이다 — 시계가 보고 시각에 끊긴 세션 위에서 세운 것(그날 장부의 로그인 기록)과, 돌려준 날 보고 창의 단추(「일정에 넣기」 · 「결재 창
-열기」 · 「맡기기」)가 세션을 쓰려다 끊겨 있어 잠깐 다시 세운 것(빌림 파일 `LOAN_FILE`). 둘 다 이 조각 하나가 OS 잠금(`LOAN_LOCK_FILE`) 아래에서
-빌리고 돌려준다 — 시계 판 · 창 곁의 손 · 맡긴 일의 지킴이가 함께 불러도 한 번이다.
+"""사람의 로그인을 돌려준다 — 이 PC 의 프로그램이 사람 없이 세운 사내 로그인은 사람의 평소 Edge 의 EP 포털을 끊는다. 다 쓰면 형제 스킬 ep-login 의
+돌려주는 문을 한 번 부른다(`session_login.give_back`). 빌린 로그인은 둘이다 — 시계가 보고 시각에 끊긴 세션 위에서 세운 것(그날 장부)과, 돌려준 날 보고
+창의 단추가 잠깐 다시 세운 것(빌림 파일 `LOAN_FILE`). 시계 판 · 창 곁의 손 · 맡긴 일의 지킴이가 함께 불러도 OS 잠금 아래에서 한 번이다.
 
-    line = give_back_step(state, folder, hand, at)       # 시계 판 끝 — 돌려줄 때면 돌려주고 판 끝의 줄(할 말이 없으면 ""). 그날 장부에 끝을 단다
-    wake_after(folder, hand, day, times, launched, at)   # 보고를 띄운 판 — 돌려줄 로그인이 있거나 이메일 보고가 켜졌으면 그 보고가 끝나는 곧 시계 판 한 번을 부를 지킴이를 띄운다
-    ok = lend(folder, hand, at, why, ceiling_s, lost)    # 단추의 일이 세션을 쓴다 — 끊겼으면 오늘 돌려준 뒤일 때만 다시 로그인한다. 산 세션에서 도나
-    said = release(folder, hand, at, why, hold)          # 그 일이 세션을 놓는다 — 빌린 로그인을 쓰는 일이 더 없으면 곧 돌려준다
-    rec = loan_of(folder, at)                            # 오늘의 빌림 파일 — status 가 말한다
-    code = cmd_lend(args, home) · cmd_release(args, home)   # `clock.py lend · release` — 보고 창 곁의 손(`scripts/presses.py`)이 부른다
+    line = give_back_step(day, folder, hand, at)         # 시계 판 끝
+    wake_after(folder, hand, day, times, launched, at)   # 보고를 띄운 판 — 그 끝에 시계 판 한 번을 부를 지킴이
+    ok = lend(folder, hand, at, why, ceiling_s, lost) · said = release(folder, hand, at, why, hold)   # 단추의 일이 세션을 쓴다 · 놓는다
 
-언제 돌려주고 언제 안 돌려주나는 `references/DESIGN.md` 「사람의 로그인을 돌려준다」가 든다.
-"""
+언제 돌려주고 언제 안 돌려주나는 `references/DESIGN-unattended.md` 「사람의 로그인을 돌려준다」가 든다."""
 
 from __future__ import annotations
 
@@ -28,14 +22,14 @@ import clock as tm
 import clock_task as CT
 import task_base as TB
 import unattended_const as C
-import unattended_store as st
+import store_base as st
 from brief_reports import launched_end, lock_held
 from brief_schedule import away_of, load
 from brief_slots import seoul_date, windows
-from brief_state import slot_login
+from brief_state import day_logins
 from detach import start_detached
-from launch_base import process_alive
 from oslock import OsLock
+from proc_life import process_alive
 import scan_door as D
 from session_login import LOST, give_back, look, sign_in
 
@@ -45,16 +39,14 @@ WHYS = (PUT, APPR, RUN)           # 세션을 쓰는 단추의 일 — 일정에
 GIVE_BACK_TRIES = 2                    # 돌려주는 문이 맺지 못하고 진 것을 그날 다시 해 보는 수의 끝 — 그 뒤로는 status 가 「EP 돌려줘」를 댄다
 BUTTON = "button"                      # 돌려준 끝의 `of` — 보고 창의 단추가 빌린 로그인
 LENT, NOT_LENT, RELEASED = "[보고 창 — 산 세션에서 한다]", "[보고 창 — 사내 세션이 없어 빌리지 않았다]", "[보고 창 — 놓았다]"
-LOCK_STEP_S = 1.0                      # 잠금을 기다리는 사이
 CLOSED = re.compile(r"^given-back closed=(\d+)\b")   # 돌려주는 문의 끝 줄에서 닫은 EP 탭의 수(그 문이 낸 합의 칸)
 
 
 # ── 빌림 파일 ────────────────────────────────────────────────────────────────────
 
 def loan_of(folder: pathlib.Path, at: datetime) -> dict[str, Any]:
-    """오늘(서울)의 빌림 파일 {date, given: [돌려준 끝 {at, ok, of, line | said}], lent: 빌린 로그인 {at, ok, said?} | None,
-    users: [그 세션을 쓰는 일 {why, until}]} — 없거나 날이 지났거나 글이 깨졌으면 빈 오늘의 것. 그 순간 못 읽으면 `st.Unreadable`(빈 것으로
-    읽어 쓰면 오늘 돌려준 것을 잊고 또 돌려준다)."""
+    """오늘(서울)의 빌림 파일 {date, given: [돌려준 끝 {at, ok, of, line | said}], lent: 빌린 로그인 {at, ok, said?} | None, users: [그 세션을 쓰는 일
+    {why, until}], futile: [빌려도 소용없던 일]} — 없거나 날이 지났거나 글이 깨졌으면 빈 오늘의 것. 그 순간 못 읽으면 `st.Unreadable`: 빈 것으로 읽으면 오늘 돌려준 것을 또 돌려준다."""
     try:
         got = st.read_json(folder / C.LOAN_FILE)
     except st.Unreadable as exc:
@@ -82,8 +74,7 @@ def given_ok(rec: dict[str, Any]) -> bool:
 
 
 def users_of(rec: dict[str, Any], at: datetime) -> list[dict[str, Any]]:
-    """그 세션을 지금 쓰는 일들 {why, until} — 쓸 끝(`until`)이 안 지난 것만. 끝은 쓰겠다고 할 때 그 일의 천장 뒤로 두고(놓는다고 하기 전에
-    죽은 손이 영영 붙들지 않게), 결재 창처럼 사람이 그 세션에서 누를 일은 놓을 때 `APPR_HOLD_MIN` 분 뒤로 고친다."""
+    """그 세션을 지금 쓰는 일들 — 쓸 끝(`until`)이 안 지난 것만. 끝을 두는 까닭은 놓는다고 하기 전에 죽은 손이 영영 붙들지 않게다."""
     return [u for u in rec["users"] if (tm.parse(u.get("until")) or at) > at]
 
 
@@ -95,12 +86,7 @@ def in_use(folder: pathlib.Path, rec: dict[str, Any], at: datetime) -> bool:
 def locked(folder: pathlib.Path, wait_s: float) -> OsLock | None:
     """빌리고 돌려주는 잠금 — `wait_s` 안에 쥐면 그 잠금, 못 쥐면 None(다른 손이 입구를 부르는 중이다)."""
     lock = OsLock(folder / C.LOAN_LOCK_FILE)
-    end = time.monotonic() + wait_s
-    while not lock.take():
-        if time.monotonic() >= end:
-            return None
-        time.sleep(LOCK_STEP_S)
-    return lock
+    return lock if lock.take_by(time.monotonic() + wait_s) else None
 
 
 def hand_back(folder: pathlib.Path, rec: dict[str, Any], hand: pathlib.Path | None, at: datetime, of: str) -> dict[str, Any]:
@@ -145,22 +131,22 @@ def given_words(got: dict[str, Any]) -> str:
 
 
 def loans_of(day: dict[str, Any], times: list[str], at: datetime) -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
-    """그날 돌려줄 로그인 — 시계가 끊긴 세션 위에서 세운 보고 앞 로그인(첫 시각은 `lost` 인 그날의 한 번 · 뒤 시각은 칸의 한 번 — 뒤 시각은
-    끊긴 세션에서만 부른다) 가운데 포트 창이 로그인해 섰고(사람의 평소 Edge 로그인으로 선 것 — `ordinary` — 은 끊은 것이 없어 안 든다) 아직 돌려준 끝이 없는 것. 그 칸이 띄웠든 못 띄웠든 든다 — 로그인은 이미 평소 Edge 의 포털을 죽였다.
-    살아 있던 세션 앞의 부름은 시계가 로그인을 새로 했는지 몰라 안 든다 — 그 세션은 사람이 대화에서 세운 것일 수 있다. 내는 것 — (칸의 시각,
-    로그인 기록, 칸의 끝 — 시각표에서 빠진 칸이면 None)."""
+    """그날 돌려줄 로그인 — 끊긴 세션 위에서 이 PC 가 세웠고 아직 돌려준 끝이 없는 것. 그 칸이 못 띄웠어도 · 시각표에서 빠졌어도 든다: 로그인은 이미 평소
+    Edge 의 포털을 죽였다. 안 드는 것 — 사람의 평소 Edge 로그인으로 선 것(`ordinary`), 살아 있던 세션 앞의 부름(사람이 대화에서 세운 세션일 수
+    있다). 내는 것 — (칸의 시각, 로그인 기록, 칸의 끝 — 시각표에서 빠진 칸이면 None)."""
+    ends = {t: end for t, _, _, end in windows(times, at)}
+    first = min([*times, *(day.get("slots") or {})], default="")        # 그날의 한 번은 첫 시각의 것이다
     got = []
-    for order, (t, _, _, end) in enumerate(windows(times, at)):
-        login = slot_login(day, (day.get("slots") or {}).get(t) or {}, order)
-        if login.get("ok") is True and not login.get("ordinary") and (order or login.get("lost")) and GIVEN not in login:
-            got.append((t, login, end))
+    for slot, login in day_logins(day):
+        if login.get("ok") is True and not login.get("ordinary") and (slot or login.get("lost")) and GIVEN not in login:
+            t = slot or first
+            got.append((t, login, ends.get(t)))
     return got
 
 
 def due_at(day: dict[str, Any], t: str, login: dict[str, Any], end: datetime | None, at: datetime) -> datetime | None:
-    """그 로그인을 돌려줄 때 — 그 로그인 뒤에 띄운 보고가 다 끝난 때(`launched_end` — 도는 동안은 기다리고, 띄운 때에서 `BRIEF_LOCK_STALE_S` 를 넘지
-    않는다 · 못 띄운 것은 띄우려던 때)와 로그인한 때 가운데 늦은 것 — 보고가 끝나면 곧이다. 그 칸이 아직 안 띄웠고 칸이 안 끝났으면 None
-    (그 칸이 곧 그 세션으로 띄운다) · 보고가 아직 돌면 None. 뒤 칸이 같은 세션으로 띄운 보고도 그 로그인의 것으로 센다."""
+    """그 로그인을 돌려줄 때 — 그 뒤에 띄운 보고가 다 끝난 때와 로그인한 때 가운데 늦은 것(못 띄운 보고는 띄우려던 때). 아직 도는 보고가 있거나, 그 칸이
+    아직 안 띄웠고 안 끝났으면 None — 곧 그 세션으로 띄운다. 뒤 칸이 같은 세션으로 띄운 보고도 센다."""
     since = tm.parse(login.get("at")) or at
     slot = (day.get("slots") or {}).get(t) or {}
     if not slot.get("launched") and end is not None and at < end:
@@ -180,14 +166,11 @@ def due_at(day: dict[str, Any], t: str, login: dict[str, Any], end: datetime | N
 
 # ── 시계 판의 돌려주기 ─────────────────────────────────────────────────────────────
 
-def give_back_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path | None, at: datetime) -> str:
-    """시계 판 끝의 돌려주기 — 돌려줄 로그인(그날 장부의 보고 앞 로그인 가운데 그 보고가 끝난 것 · 단추가 빌렸는데
-    쓰는 일이 더 없는 것)이 있고, 그 세션을 지금 쓰는 일이 없으면(`in_use`) 돌려주는 문을 한 번 부르고 그 끝을 빌림 파일과 그날 장부의 그 로그인
-    기록(`GIVEN`)에 적는다 — 적힌 로그인은 다시 안 돌려준다. 잠금을 다른 손이 쥐었거나 · 돌려주기가 맺지 못하고 졌으면 `BRIEF_TRY_GAP_MIN` 분
-    뒤에 판 한 번을 건다(`wake` — 시계는 보고 시각 · 로그온에만 깨어 그 사이에 다시 볼 판이 없다). 빌림 파일을 그 순간 못 읽으면 다음 깸이
-    다시 본다. 내는 것 — 판 끝의 줄(할 말이 없으면 "")."""
-    day = state.get(C.DAY_KEY) if isinstance(state.get(C.DAY_KEY), dict) else {}
-    setting, _ = load(folder)
+def give_back_step(day: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path | None, at: datetime) -> str:
+    """시계 판 끝의 돌려주기 — 돌려줄 로그인이 있고 그 세션을 쓰는 일이 없으면 돌려주는 문을 한 번 부르고 끝을 빌림 파일과 그날 장부의 그 로그인
+    기록(`GIVEN`)에 적는다 — 적힌 로그인은 다시 안 돌려준다. 잠금을 다른 손이 쥐었거나 맺지 못하고 졌으면 `BRIEF_TRY_GAP_MIN` 분 뒤에 판 한 번을 건다 —
+    시계는 보고 시각 · 로그온에만 깨어 그 사이에 다시 볼 판이 없다. 내는 것 — 판 끝의 줄."""
+    setting, unread = load(folder)
     lock = locked(folder, 0)
     if lock is None:
         wake(folder, hand, at + timedelta(minutes=C.BRIEF_TRY_GAP_MIN))
@@ -197,13 +180,14 @@ def give_back_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Pa
             rec = loan_of(folder, at)
         except st.Unreadable:
             return ""
-        loans = loans_of(day, setting["times"], at) if setting is not None and day.get("date") == seoul_date(at) else []
+        # 시각표를 못 읽은 것은 내린 것이 아니다 — 곧 띄울 칸의 로그인일 수 있어 다음 깸에 둔다
+        loans = loans_of(day, setting["times"] if setting else [], at) if not unread and day.get("date") == seoul_date(at) else []
         whens = [due_at(day, t, login, end, at) for t, login, end in loans]
-        if any(w is None or w > at for w in whens) or in_use(folder, rec, at):
-            later = [w for w in whens if w is not None and w > at] + [tm.parse(u.get("until")) for u in users_of(rec, at)]
-            if loans and all(w is not None for w in whens) and later and not lock_held(folder, at):
-                wake(folder, hand, max(later))     # 다 언제 돌려줄지 섰다(틈 · 쓰는 일의 끝) — 그 때에 판 한 번을 건다(시계는 그 사이에 안 깬다)
-            return ""                              # 한 로그인이라도 아직 그 틈 안이면 기다린다 — 한 번 돌려주면 그 세션을 다 끊는다
+        if None in whens or in_use(folder, rec, at):   # 한 로그인이라도 그 보고가 아직이면 기다린다 — 한 번 돌려주면 그 세션을 다 끊는다
+            users = users_of(rec, at)
+            if loans and None not in whens and users and not lock_held(folder, at):
+                wake(folder, hand, max(tm.parse(u["until"]) for u in users))   # 단추의 일만 남았다 — 시계는 그 끝에 스스로 안 깬다
+            return ""
         due = [(t, login) for t, login, _ in loans]
         if not (due or (rec["lent"] or {}).get("ok")) or retry_wait(rec, at):
             return ""
@@ -220,10 +204,8 @@ def give_back_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Pa
         lock.release()
 
 
-
 def wake(folder: pathlib.Path, hand: pathlib.Path | None, due: datetime) -> None:
-    """돌려줄 때(`due`)에 시계 판 한 번을 부르는 한 번만의 작업을 걸거나 그 때로 고친다(`clock_task.GIVE_BACK_TASK_NAME` — 돌고 나면 작업 스케줄러가
-    지운다). 그 판이 돌려주기를 한다 — 놓치면 시계의 다음 깸(보고 시각 · 로그온)이 한다. 손이 없거나 · 작업 스케줄러가 거절하면 아무 말 없이 넘긴다."""
+    """돌려줄 때(`due`)에 시계 판 한 번을 부르는 한 번만의 작업을 걸거나 그 때로 고친다. 못 걸면 아무 말 없이 넘긴다 — 시계의 다음 깸이 돌려준다."""
     if hand is None:
         return
     path = folder / C.GIVE_BACK_TASK_XML
@@ -237,10 +219,8 @@ def wake(folder: pathlib.Path, hand: pathlib.Path | None, due: datetime) -> None
 
 def wake_after(folder: pathlib.Path, hand: pathlib.Path | None, day: dict[str, Any], times: list[str], launched: dict[str, Any],
                at: datetime) -> None:
-    """보고를 띄운 판의 뒤 — 돌려줄 로그인(`loans_of`)이 있거나 이메일 보고가 켜졌으면 그 보고(`launched` 의 프로세스)가 끝나는 곧 시계 판 한
-    번을 부르는 지킴이(`clock.py tick --after`)를 떼어 띄운다. 그 판이 돌려주고 메일을 보낸다 — 시계는 보고 시각 · 로그온에만 깨어 보고의 끝을
-    스스로 모르니, 지킴이가 없으면 끝난 보고의 메일이 다음 깸(다음 날 · 다음 부팅)까지 기다린다. 손이 없거나 · 띄운 프로세스를 모르거나 · 검사가
-    지킴이를 껐으면(`WATCH_OFF_ENV`) 안 띄운다 — 못 띄우면 시계의 다음 깸이 돌려주고 보낸다."""
+    """보고를 띄운 판의 뒤 — 돌려줄 로그인이 있거나 이메일 보고가 켜졌으면 그 보고가 끝나는 곧 시계 판 한 번을 부르는 지킴이(`clock.py tick --after`)를
+    떼어 띄운다. 시계는 보고의 끝을 스스로 모른다 — 지킴이가 없으면 끝난 보고의 메일이 다음 깸(다음 날 · 다음 부팅)까지 기다린다."""
     pid = launched.get("pid")
     if hand is None or not isinstance(pid, int) or C.WATCH_OFF_ENV in os.environ:
         return
@@ -255,22 +235,16 @@ def wake_after(folder: pathlib.Path, hand: pathlib.Path | None, day: dict[str, A
 
 # ── 보고 창의 단추가 빌린다 ────────────────────────────────────────────────────────
 
-def lend(folder: pathlib.Path, hand: pathlib.Path | None, at: datetime, why: str, ceiling_s: int, lost: bool | None = None,
-         owner: int | None = None) -> bool:
-    """보고 창의 단추가 맡긴 일(`why` — put · appr · run)이 사내 세션을 쓴다고 적는다 — 쓰는 동안 시계 판이 돌려주지 않게(쓸 끝은 `ceiling_s` 뒤 —
-    놓는다고 하기 전에 죽은 손이 영영 붙들지 않게 · `owner` 는 놓을 때 제 것을 찾는 프로세스 번호 — 없으면 이 프로세스). 세션이 끊겨 있으면(`lost` — 모르면 손에 한 번 묻는다) 오늘 이 PC 가 로그인을 돌려준 뒤일 때만
-    잠깐 다시 로그인한다(빌린 로그인 `lent`). 안 빌리는 때 — 오늘 돌려준 적이 없다(사람이 다른 자리에서 로그인해 끊겼다 · 대화가 세운 세션이
-    끊겼다 — 전처럼 대화의 EP 로그인을 청한다) · 그 일이 오늘 빌린 로그인 위에서도 세션 없음을 냈다(`futile` — 판마다 로그인하고
-    돌려주기를 되풀이하지 않는다) · 빌린 로그인이 섰는데 또 끊겼다(사람이 다른 자리에서 로그인했다 — 판마다 그 창을
-    다시 닫지 않는다) · 앞 빌림의 로그인이 `BRIEF_TRY_GAP_MIN` 분 안에 못 섰다. 내는 것 — 그 일이
-    산 세션에서 돌 수 있나."""
+def lend(folder: pathlib.Path, hand: pathlib.Path | None, at: datetime, why: str, ceiling_s: int, lost: bool, owner: int | None = None) -> bool:
+    """보고 창의 단추가 맡긴 일(`why` — put · appr · run)이 사내 세션을 쓴다고 `ceiling_s` 뒤까지 적는다 — 그동안 시계 판이 안 돌려준다. `owner` 는 놓을 때
+    제 것을 찾는 프로세스 번호(없으면 이 프로세스). 세션이 끊겨 있으면(`lost`) 오늘 이 PC 가 로그인을 돌려준 뒤일 때만 잠깐 다시 로그인한다.
+    그래도 안 빌리는 때 — 그 일이 오늘 빌린 로그인 위에서도 세션 없음을 냈다(`futile`) · 빌린 로그인이 섰는데 또 끊겼다(사람이 다른 자리에서
+    로그인했다 — 판마다 그 창을 다시 닫지 않는다) · 앞 빌림이 `BRIEF_TRY_GAP_MIN` 분 안에 못 섰다. 내는 것 — 그 일이 산 세션에서 돌 수 있나."""
     lock = locked(folder, C.GIVE_BACK_TIMEOUT_S)
     if lock is None:
         return False
     try:
         rec = loan_of(folder, at)
-        if lost is None:
-            lost = look(hand) == LOST
         lent = rec["lent"] or {}
         if lost and lent.get("ok"):
             lost = look(hand) == LOST              # 함께 세션 없음을 받은 다른 일이 방금 빌렸을 수 있다 — 지금 살았으면 함께 쓴다
@@ -295,10 +269,8 @@ def lend(folder: pathlib.Path, hand: pathlib.Path | None, at: datetime, why: str
 
 def release(folder: pathlib.Path, hand: pathlib.Path | None, at: datetime, why: str, hold: bool = False, futile: bool = False,
             owner: int | None = None) -> str:
-    """그 세션을 쓴 일 하나(`why` 의 첫 것)가 세션을 놓는다 — 걷고, `hold` 면(결재 창 — 사람이 그 세션이 사는 창에서 누른다) 그 뒤
-    `APPR_HOLD_MIN` 분 더 쓰는 것으로 적는다(빌리지 않은 일도). `futile` 이면(빌린 로그인 위에서도 세션 없음이었다) 그 일에는
-    오늘 다시 안 빌려 준다. 그 뒤 빌린 로그인을 쓰는 일이 더 없고 시계가 띄운 보고도 안 돌면 곧 돌려준다. 내는 것 — 돌려준 끝의 한 구절(안
-    돌려줬으면 "")."""
+    """그 세션을 쓴 일 하나(`why` 의 첫 것)가 세션을 놓는다. `hold` 면(결재 창 — 사람이 그 세션이 사는 창에서 누른다) `APPR_HOLD_MIN` 분 더 쓰는 것으로
+    적고, `futile` 이면 그 일에는 오늘 다시 안 빌려 준다. 쓰는 일도 도는 보고도 더 없으면 곧 돌려준다. 내는 것 — 돌려준 끝의 한 구절."""
     lock = locked(folder, C.GIVE_BACK_TIMEOUT_S)
     if lock is None:
         return ""                                  # 다른 손이 빌리거나 돌려주는 중 — 그 손이 놓을 때 돌려준다
@@ -329,9 +301,8 @@ def release(folder: pathlib.Path, hand: pathlib.Path | None, at: datetime, why: 
 # ── 명령 — 보고 창 곁의 손이 부른다 ────────────────────────────────────────────────
 
 def cmd_lend(args, home: pathlib.Path) -> int:
-    """`clock.py lend --why W --ceiling S [--lost]` — 보고 창 곁의 손이 단추의 일을 하기 전(산 세션으로 보고 — 손에 안 묻는다)과 그 일이 세션
-    없음을 낸 뒤(`--lost`) 부른다. 끝 줄 하나. 종료 값 — 0 산 세션에서 하면 된다
-    (빌렸거나 살아 있다) · 1 빌리지 않았다(전처럼 세션 없음으로 맺는다)."""
+    """`clock.py lend` — 창 곁의 손이 단추의 일을 하기 전(산 세션으로 보고 — 손에 안 묻는다)과 그 일이 세션 없음을 낸 뒤(`--lost`) 부른다. 종료 값 — 0 산
+    세션에서 하면 된다 · 1 빌리지 않았다."""
     hand, _ = D.mail_hand(None)
     ok = lend(home, hand, tm.utc_now(), args.why, args.ceiling, bool(args.lost), os.getppid())   # 부른 창 곁의 손이 주인이다
     print(LENT if ok else NOT_LENT)
@@ -348,7 +319,7 @@ def cmd_release(args, home: pathlib.Path) -> int:
 
 # ── status 의 줄 ───────────────────────────────────────────────────────────────
 
-def status_lines(state: dict[str, Any] | None, folder: pathlib.Path, at: datetime, times: list[str], when: str) -> list[str]:
+def status_lines(day: dict[str, Any], folder: pathlib.Path, at: datetime, times: list[str], when: str) -> list[str]:
     """status 가 말할 오늘의 돌려주기 — 돌려준 끝마다 한 줄 · 아직 안 돌려준 보고 앞 로그인(언제 돌려주나) · 보고 창의 단추가 빌려 쓰는 중인
     로그인. 보이기만 한다 — 그날 장부 · 빌림 파일을 안 고친다. 빌림 파일을 그 순간 못 읽으면 그렇다고 한 줄."""
     try:
@@ -358,13 +329,11 @@ def status_lines(state: dict[str, Any] | None, folder: pathlib.Path, at: datetim
     lines = [f"  오늘({when}): {given_words(g)}" + (f"({g['of']} 보고 앞 로그인)" if g.get("of") not in (None, BUTTON) else
                                                     "(보고 창의 단추가 잠깐 다시 한 로그인)" if g.get("of") == BUTTON else "")
              for g in rec["given"]]
-    day = (state or {}).get(C.DAY_KEY) if isinstance((state or {}).get(C.DAY_KEY), dict) else {}
-    if day.get("date") == seoul_date(at):
-        for t, login, end in loans_of(day, times, at):
-            due = due_at(day, t, login, end, at)
-            lines.append(f"  오늘({when}): {t} 보고 앞에 스스로 한 로그인은 " +
-                         ("그 보고가 끝나면 곧 " if due is None else f"{tm.seoul(due, '%H:%M')} 뒤 첫 확인에 ") +
-                         "평소 Edge 로 돌려준다(돌려준 뒤 누르신 보고 창의 단추는 잠깐 다시 로그인해 한다)")
+    for t, login, end in loans_of(day, times, at):
+        due = due_at(day, t, login, end, at)
+        lines.append(f"  오늘({when}): {t} 보고 앞에 스스로 한 로그인은 " +
+                     ("그 보고가 끝나면 곧 " if due is None else f"{tm.seoul(due, '%H:%M')} 뒤 첫 확인에 ") +
+                     "평소 Edge 로 돌려준다(돌려준 뒤 누르신 보고 창의 단추는 잠깐 다시 로그인해 한다)")
     if (rec["lent"] or {}).get("ok"):
         lines.append(f"  오늘({when}): {tm.seoul(tm.parse(rec['lent'].get('at')), '%H:%M')}에 보고 창의 단추가 사내 로그인을 잠깐 다시 했다 — "
                      "그 일이 끝나면 평소 Edge 로 돌려준다")

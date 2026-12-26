@@ -1,8 +1,7 @@
-"""로그인 Edge 의 열린 보고 창과 주고받는다 — 일일 보고 손들이 Edge 에 닿는 한 자리. 디버깅 포트(`port`)에 새 탭을 열고(`open_tab`),
-CDP 웹소켓 하나(`Cdp`)로 열린 보고 창(file: 탭 — `page` · `brief_tabs`)에 붙어 그 창의 저장소(localStorage)를 읽고 쓰고(`Tab`), 읽은 칸을
-값으로 푼다(`cells` · `stored` · `pressed_at`). 부르는 곳은 늘 이 PC 의 디버깅 포트(`brief_const.EDGE_HOST`)다 — 메일함에 닿지 않는다.
+"""로그인 Edge 의 열린 보고 창과 주고받는다 — 디버깅 포트에 새 탭을 열고, CDP 웹소켓 하나로 열린 보고 창에 붙어 그 창의 저장소(localStorage)를 읽고
+쓴다. 부르는 곳은 늘 이 PC 의 디버깅 포트(`brief_const.EDGE_HOST`)다 — 메일함에 닿지 않는다.
 
-창의 저장소는 file: 창끼리 하나다(Chromium) — 어느 보고 창에 붙어도 같은 칸을 읽는다. 무엇을 지키고 왜 그런가는 `references/DESIGN.md` 가 든다.
+창의 저장소는 file: 창끼리 하나다(Chromium) — 어느 보고 창에 붙어도 같은 칸을 읽는다.
 """
 
 from __future__ import annotations
@@ -21,22 +20,23 @@ import socket
 import shutil
 import struct
 import subprocess
-import sys
 import time
 import urllib.parse
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 brief_const.py · brief_files.py — `-I` 로 돌아도 싣는다
-import brief_const as C  # noqa: E402
-import clock as T  # noqa: E402
-import proc_base as P  # noqa: E402
-from brief_files import is_window  # noqa: E402
+import brief_const as C
+import clock as T
+import proc_base as P
+from brief_files import is_window
 
+EP_PLACES = pathlib.Path(__file__).resolve().parents[2] / "ep-login" / "scripts" / "places.json"   # 형제 스킬 ep-login 이 내준 값 파일 — 읽기만 한다
+EP_PORT_WINDOW = EP_PLACES.with_name("port_window.js")   # 형제 스킬 ep-login 의 손 — 로그인 Edge 에 사람의 평소 Edge 로그인을 빌려 준다
 TIMEOUT_S = 5                                    # 명령 하나의 답을 기다리는 끝 — 페이지가 바쁘면(문서를 싣는 동안) 식은 이보다 오래 막힌다
 EVENTS_KEPT = 256                                # 명령의 답을 기다리는 사이 온 사건을 들고 있는 수 — 영역을 안 켜도 Target 사건은 오니 오래된 것부터 버린다
 LEND_TIMEOUT_S = 60                              # 빌려 주기 한 판의 시한 — 쿠키 떠내기 · 메일 확인 · 창 띄우기가 몇 초에서 열몇 초다
 EDGE_TIMEOUT_S = 2                               # 새 탭을 청하는 한 번의 시한 — 못 받으면 기본 브라우저로 간다
 LOAD_WAIT_S = 3                                  # 뒤 탭으로 연 보고 창이 file: 문서가 되기를 기다리는 끝
 LOAD_STEP_S = 0.1
+SEEN_S = 0.5                                     # 한 걸음 안에서 창을 읽은 답을 다시 쓰는 사이 — 창 곁의 손의 걸음(1초)보다 짧다
 
 # 창의 localStorage 를 읽고 쓰는 식 — 창에서 받은 글로 식을 짓지 않는다. 쓰는 식은 이 손이 지은 JSON 한 덩이만 인자로 받는다
 def read_expr(prefixes: list[str]) -> str:
@@ -70,26 +70,21 @@ class PageThrew(EdgeGone):
 
 
 class NoWindow(Exception):
-    """열린 보고 창(file: 탭)이 없다 — 새로 열지 않는 부름(창의 문 `window_door` 의 고름 읽기 · 돌려 적기)이 받는다."""
+    """열린 보고 창(file: 탭)이 없다 — 새로 열지 않는 부름(시계 판의 고름 받기 `clock_round.window_choices`)이 받는다."""
 
 
 # ── 디버깅 포트 — 브라우저 자리의 CDP 웹소켓 하나 ─────────────────────────────
 
 class Cdp:
-    """부르는 곳은 늘 `brief_const.EDGE_HOST` 다 — 디버깅 포트의 답에 든 주소에서는 길(path)만 쓴다."""
+    """로그인 Edge 의 디버깅 포트와 웹소켓 하나로 주고받는 이음. 부르는 곳은 늘 `brief_const.EDGE_HOST` 다 — 디버깅 포트의 답에 든 주소에서는 길(path)만 쓴다."""
 
     def __init__(self, port: int):
         self.next_id = 0
         self.rest = b""
         self.events: collections.deque = collections.deque(maxlen=EVENTS_KEPT)   # 답을 기다리는 사이 온 사건 — `wait_event` 가 먼저 본다
         try:
-            conn = http.client.HTTPConnection(C.EDGE_HOST, port, timeout=TIMEOUT_S)
-            try:
-                conn.request("GET", "/json/version")
-                resp = conn.getresponse()
-                info = json.loads(resp.read().decode("utf-8")) if resp.status == 200 else {}
-            finally:
-                conn.close()
+            status, body = asked("GET", "/json/version", port, TIMEOUT_S)
+            info = json.loads(body.decode("utf-8")) if status == 200 else {}
             m = BROWSER_PATH.match(str(info.get("webSocketDebuggerUrl") or ""))
             if not m:
                 raise EdgeGone("디버깅 포트가 브라우저 자리를 안 댔다")
@@ -99,7 +94,7 @@ class Cdp:
             raise EdgeGone(str(exc)) from exc
 
     def _handshake(self, port: int, path: str) -> None:
-        """Origin 을 안 싣는다 — Chromium 은 Origin 이 든 손잡기만 --remote-allow-origins 로 거른다."""
+        """웹소켓을 연다 — 안 받으면 EdgeGone. Origin 을 안 싣는다 — Chromium 은 Origin 이 든 손잡기만 --remote-allow-origins 로 거른다."""
         key = base64.b64encode(os.urandom(16)).decode("ascii")
         self.sock.sendall((f"GET {path} HTTP/1.1\r\nHost: {C.EDGE_HOST}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                            f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode("ascii"))
@@ -127,7 +122,7 @@ class Cdp:
         return out
 
     def _send(self, opcode: int, payload: bytes) -> None:
-        """보내는 틀은 늘 가린다(mask) — RFC 6455 가 손님 쪽에 시키는 것이다."""
+        """웹소켓 틀 하나를 보낸다. 늘 가린다(mask) — RFC 6455 가 손님 쪽에 시키는 것이다."""
         mask = os.urandom(4)
         n = len(payload)
         if n < 126:
@@ -226,25 +221,34 @@ class Cdp:
             pass
 
 
+def asked(method: str, path: str, port: int, timeout: float) -> tuple[int, bytes]:
+    """디버깅 포트의 HTTP 물음 하나 — (상태 값, 몸)."""
+    conn = http.client.HTTPConnection(C.EDGE_HOST, port, timeout=timeout)
+    try:
+        conn.request(method, path)
+        got = conn.getresponse()
+        return got.status, got.read()
+    finally:
+        conn.close()
+
+
 def port() -> int:
-    """로그인 Edge 의 디버깅 포트 — `EDGE_DEBUG_PORT` 의 첫 것, 꼴이 아니면 스킬 ep-login 의 입구가 여는 포트(``brief_const.EP_PLACES`` 의
-    ``edge_port``). 창을 여는 손과 거두는 손이 같은 포트를 본다."""
+    """로그인 Edge 의 디버깅 포트 — `EDGE_DEBUG_PORT` 의 첫 것(쉼표로 여럿일 수 있다), 꼴이 아니면 스킬 ep-login 의 입구가 여는 포트."""
     got = (os.environ.get("EDGE_DEBUG_PORT", "").split(",")[0]).strip()
     if got.isdigit() and 0 < int(got) < 65536:
         return int(got)
-    return int(json.loads(C.EP_PLACES.read_text(encoding="utf-8"))[C.EDGE_PORT_KEY])
+    return int(json.loads(EP_PLACES.read_text(encoding="utf-8"))["edge_port"])
 
 
 def lend() -> None:
-    """로그인 Edge(포트 창)에 사람의 평소 Edge 로그인을 빌려 준다 — 스킬 ep-login 의 `port_window.js` 한 판(이 손과 같은 포트를 준다).
-    포트 창이 없으면 그 손이 로그인 없이 띄운다 — 보고 창이 누름을 거둘 수 있는 창에 서고, 메일 링크가 사람의 세션으로 열린다. 못 빌렸으면
-    (평소 쿠키가 안 선다 · node 가 없다 · 시한) 아무것도 안 하고 돌아간다 — 그때는 빌리기 전의 길(떠 있는 포트 창 · 없으면 기본 브라우저)이다."""
+    """로그인 Edge(포트 창)에 사람의 평소 Edge 로그인을 빌려 준다 — 메일 링크가 사람의 세션으로 열린다. 포트 창이 없으면 그 손이 로그인 없이 띄운다.
+    못 빌렸으면(평소 쿠키가 안 선다 · node 가 없다 · 시한) 아무것도 안 하고 돌아간다."""
     node = shutil.which("node")
     if not node:
         return
     with contextlib.suppress(OSError, ValueError, KeyError, subprocess.SubprocessError):   # 포트를 못 읽어도(값 파일 없음 · 꼴) 빌리기 전의 길로 간다
         env = dict(os.environ, EDGE_DEBUG_PORT=str(port()))
-        subprocess.run([node, str(C.EP_PORT_WINDOW)], env=env, capture_output=True, timeout=LEND_TIMEOUT_S, check=False, **P.quiet())
+        subprocess.run([node, str(EP_PORT_WINDOW)], env=env, capture_output=True, timeout=LEND_TIMEOUT_S, check=False, **P.quiet())
 
 
 def open_tab(uri: str) -> bool:
@@ -252,12 +256,7 @@ def open_tab(uri: str) -> bool:
     달아, 누르신 표시가 거둬지는 창에서만 단추가 선다. 포트가 닫혔거나 답이 오류면 False — 부르는 쪽이 기본 브라우저로 간다."""
     lend()
     try:
-        conn = http.client.HTTPConnection(C.EDGE_HOST, port(), timeout=EDGE_TIMEOUT_S)
-        try:
-            conn.request("PUT", "/json/new?" + uri + "?" + C.VIA_EDGE)   # 새 Chromium 은 PUT 만 받는다
-            return conn.getresponse().status == 200
-        finally:
-            conn.close()
+        return asked("PUT", "/json/new?" + uri + "?" + C.VIA_EDGE, port(), EDGE_TIMEOUT_S)[0] == 200   # 새 Chromium 은 PUT 만 받는다
     except (OSError, http.client.HTTPException, ValueError):
         return False
 
@@ -269,6 +268,7 @@ class Tab:
 
     def __init__(self, cdp: Cdp, target: str, made: str | None = None):
         self.cdp, self.target, self.made = cdp, target, made
+        self.last: tuple[list[str], float, list] | None = None   # `seen` 이 든 것 — 물은 열쇠들 · 읽은 때 · 답
         self.session = cdp.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
 
     def filed(self) -> bool:
@@ -286,12 +286,20 @@ class Tab:
         except (TypeError, ValueError) as exc:
             raise EdgeGone(f"창의 저장소를 읽은 답이 꼴이 아니다({type(exc).__name__})") from exc
 
+    def seen(self, prefixes: list[str]) -> list:
+        """`read` 의 답 — `SEEN_S` 안에 같은 것을 읽었고 그 뒤 이 손이 적은 것이 없으면 그 답이다. 종류마다 거두는 걸음 하나가 창을 한 번 읽는다."""
+        if self.last is None or self.last[0] != prefixes or time.monotonic() - self.last[1] >= SEEN_S:
+            self.last = (prefixes, time.monotonic(), self.read(prefixes))
+        return self.last[2]
+
     def write(self, rows: list[list[str]], quiet: bool = False) -> None:
         """칸들(열쇠, 값)을 창의 저장소에 적는다 — `quiet` 면 창이 다시 그리게 하는 저장소 사건을 안 일으킨다."""
+        self.last = None
         self.cdp.evaluate(self.session, (QUIET_WRITE if quiet else WRITE_EXPR) % json.dumps(rows, ensure_ascii=False))
 
-    def swap(self, key: str, old: str, new: str) -> bool:
-        """그 열쇠의 값이 아직 `old` 그대로면 `new` 로 바꾼다 — 바꿨으면 True. 창의 글 하나 안에서 읽고 쓰므로 그 사이에 창이 쓸 틈이 없다."""
+    def swap(self, key: str, old: str | None, new: str) -> bool:
+        """그 열쇠의 값이 아직 `old` 그대로면(None 은 빈 칸) `new` 로 바꾼다 — 바꿨으면 True. 창의 글 하나 안에서 읽고 쓰므로 그 사이에 창이 쓸 틈이 없다."""
+        self.last = None
         return self.cdp.evaluate(self.session, SWAP_WRITE % tuple(json.dumps(x, ensure_ascii=False) for x in (key, old, new))) is True
 
     def close(self) -> None:
@@ -302,9 +310,8 @@ class Tab:
 
 
 def page(cdp: Cdp, fallback: pathlib.Path | None) -> Tab:
-    """표시를 읽고 쓸 file: 탭 하나 — 열린 것이 있으면 그것, 없으면 보고 창(`fallback`)을 뒤 탭으로 열고(닫을 때 닫는다) file: 문서가 서기를
-    기다린다. `fallback` 이 없으면 새로 열지 않고 `NoWindow`. 연 탭이 서지 않아 `EdgeGone` 으로 끝나면 그 탭을 닫고 나간다 — 사람의 Edge 에
-    안 연 탭이 남지 않는다."""
+    """표시를 읽고 쓸 file: 탭 하나 — 열린 것이 있으면 그것, 없으면 보고 창(`fallback`)을 뒤 탭으로 열고 file: 문서가 서기를 기다린다. `fallback` 이
+    없으면 새로 열지 않고 `NoWindow`. 연 탭이 서지 않으면 그 탭을 닫고 `EdgeGone`."""
     pages = [t for t in cdp.call("Target.getTargets").get("targetInfos", [])
              if t.get("type") == "page" and str(t.get("url", "")).startswith("file:")]
     made = None
@@ -342,10 +349,10 @@ def brief_tabs(cdp: Cdp) -> list[tuple[str, str]]:
     return out
 
 
-def listening() -> bool:
-    """로그인 Edge 의 디버깅 포트가 열려 있나."""
+def listening(timeout: float = EDGE_TIMEOUT_S) -> bool:
+    """로그인 Edge 의 디버깅 포트가 `timeout` 초 안에 받나."""
     try:
-        with socket.create_connection((C.EDGE_HOST, port()), timeout=EDGE_TIMEOUT_S):
+        with socket.create_connection((C.EDGE_HOST, port()), timeout=timeout):
             return True
     except OSError:
         return False
@@ -391,6 +398,11 @@ def tell_open(rows) -> bool:
 
 
 # ── 저장소의 칸 — 창이 남긴 값 ─────────────────────────────────────────────────
+
+def packed(value: dict) -> str:
+    """창의 저장소 칸 하나에 적을 글."""
+    return json.dumps(value, ensure_ascii=False)
+
 
 def cells(rows: list, prefix: str) -> dict[str, tuple[str, dict]]:
     """창에서 읽은 칸 가운데 그 머리의 것 — {열쇠의 나머지: (값 그대로, 값)}. 값이 JSON 사전이 아니면 버린다."""

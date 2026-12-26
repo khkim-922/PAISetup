@@ -81,8 +81,9 @@ PID_LOOKUPS = ('pgrep', 'pidof')
 PID_WORD = re.compile(r'\d+(,\d+)*,?')          # 숫자로 적은 PID 한 낱말 — `12,34` · 쉼표 뒤에 띄어 쓴 `12,` 도
 
 WHY_KILL = ('이름 · 창 제목으로 프로세스를 끈다(%s). 같은 이름 · 제목을 가진 다른 프로그램(브라우저 · 편집기)까지 함께 닫힌다. '
-            '직접 띄운 프로세스라면 띄울 때 PID 를 받아(Start-Process -PassThru 의 .Id · $!) 그 PID 로만 끈다 — '
-            'Stop-Process -Id · taskkill /PID. PID 를 못 받았으면 띄우기 전에 뜬 목록과의 차집합만 끈다. '
+            '직접 띄운 프로세스라면 띄울 때 PID 를 받아(Start-Process -PassThru 의 .Id · $!) 그 PID 로 자식까지 끈다 — '
+            'taskkill /T /F /PID(Git Bash 는 앞에 MSYS_NO_PATHCONV=1). Stop-Process -Id 는 그 하나만 꺼 자식이 부모 없이 남는다. '
+            'PID 를 못 받았으면 띄우기 전에 뜬 목록과의 차집합만 끈다. '
             '이름으로 꺼야 하는 까닭이 분명할 때만 승인한다.')
 WHY_STATE = ('상태를 바꾸는 스크립트(%s)의 출력을 앞만 읽고 끊는 자(head · Select-Object -First)에 물렸다 — 그 줄 수가 차면 '
              '스크립트가 그 자리에서 멈춘다. 쓰기 전에 끊기면 성공처럼 보이고 아무것도 안 바뀐다. 출력을 파일로 받고(> out.txt '

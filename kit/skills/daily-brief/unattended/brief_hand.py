@@ -1,13 +1,11 @@
-"""입구 brief-hand — Copilot 이 사람 없이 도는 판에서 부르는 유일한 셸 명령. 받은 명령줄을 권한 파일의 열린 · 막은 꼴(`Bash(…)` — Claude 판이
-`--settings` 로 받는 것과 같은 파일)에 대어, 맞는 것만 셸 없이 돌리고 그 종료 값을 그대로 낸다. Copilot 의 셸 규칙은 명령 이름 단위라 「이
-스크립트 · 이 인자만」을 못 걸어, 그 거르기를 여기서 한다.
+"""입구 brief-hand — 사람 없이 도는 Copilot 이 부르는 유일한 셸 명령. 받은 명령줄을 권한 파일의 열린 · 막은 꼴(`Bash(…)` — Claude 가 `--settings` 로
+받는 것과 같은 파일)에 대어 맞는 것만 셸 없이 돌린다.
 
     python -X utf8 -I brief_hand.py --policy <권한 파일> [--check] <명령> <인자> …
 
-이름표(`brief-hand.cmd` · `brief-hand`)가 `--policy` 를 앞에 붙여 부른다 — 모델이 붙인 `--policy` 는 명령의 일부가 되어 안 맞는다.
+이름표(`brief-hand.ps1` · `brief-hand`)가 `--policy` 를 앞에 붙여 부른다 — 모델이 붙인 `--policy` 는 명령의 일부가 되어 안 맞는다.
 `--check` 는 돌리지 않고 판정만 낸다(열림 0 · 막힘 1).
-종료 값 — 돌린 명령의 종료 값 · 막혔으면 126 · 권한 파일을 못 읽었으면 125 · 열린 명령을 띄우지 못했으면 127.
-"""
+종료 값 — 돌린 명령의 종료 값 · 막혔으면 126 · 권한 파일을 못 읽었으면 125 · 열린 명령을 띄우지 못했으면 127."""
 
 from __future__ import annotations
 
@@ -20,7 +18,8 @@ EXIT_REFUSED, EXIT_NO_POLICY, EXIT_NOT_FOUND = 126, 125, 127
 RULE_HEAD, RULE_TAIL = "Bash(", ")"
 ANY_TAIL = " *"                          # 열린 꼴 끝의 「 *」 — 뒤에 인자가 와도 되고, 명령만 써도 된다(Claude 의 권한 규칙과 같은 뜻)
 QUOTED_IF = (" ", "\t", "/", "\\")       # 이 글자가 든 낱말은 따옴표에 싸서 잰다 — 열린 꼴은 경로를 「"C:/…"」 꼴로 싸 둔다
-REFUSED = ("brief-hand: 이 명령은 열린 꼴이 아니라 돌리지 않았다 — 부탁 글의 열린 명령 꼴 그대로(경로 · 따옴표까지) 「brief-hand」 뒤에 "
+REFUSED_HEAD = "brief-hand: 이 명령은 열린 꼴이 아니라 돌리지 않았다"   # 이 말의 머리와 `EXIT_REFUSED` 를 Copilot 의 부탁 글 둘이 댄다
+REFUSED = (REFUSED_HEAD + " — 부탁 글의 열린 명령 꼴 그대로(경로 · 따옴표까지) 「brief-hand」 뒤에 "
            "적고, 다른 명령을 잇지 않는다: {text}")
 
 
