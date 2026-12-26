@@ -1061,11 +1061,11 @@ function Add-PlanRow([string]$Glyph, [string]$Text, [string]$Link, [string]$Nav)
 # 이 PC 에 지난번 고른 것이 있나 — 창을 띄운 채 한 판을 마쳐도 참이 된다
 $script:chosenBefore = $null -ne $Saved.Pick
 $script:lastPick = $null   # 지난번에 고른 도구 — 첫 쪽을 처음 그릴 때와 이 창에서 설치를 마친 뒤 다시 적는다
-# `Get-HomePick` → 지금 고른 것 `@{ On = 켠 제품의 열쇠들; Labels = 그 글자들; ByKey · ByFree = 두 길이 켜졌나; Repo = 저장소 이름; Block = 못 누르는 까닭 }`.
+# `Get-HomePick` → 지금 고른 것 `@{ On = 켠 제품의 열쇠들; Mark = 지난번과 견줄 표지(다 꺼도 빈 글자가 아니다); Labels = 그 글자들; ByKey · ByFree = 두 길이 켜졌나; Repo = 저장소 이름; Block = 못 누르는 까닭 }`.
 #   첫 쪽을 그리는 아래 손들이 함께 읽는다. 이 자리에서 안 내놓는 제품은 안 센다.
 function Get-HomePick {
   $on = @($cApps | Where-Object { $_.Checked -and -not $NotHere[[string]$_.Tag] } | ForEach-Object { [string]$_.Tag })
-  @{ On = $on
+  @{ On = $on; Mark = "=$($on -join ',')"
      Labels = @($Choices | Where-Object { $on -contains $_.Key } | ForEach-Object { $_.Label })
      ByKey = [bool]@($on | Where-Object { $GatewayProducts[$_] }).Count
      ByFree = [bool]@($on | Where-Object { -not $GatewayProducts[$_] }).Count
@@ -1088,7 +1088,7 @@ function Show-NavNotes($Pick) {
 function Show-Guide($Pick) {
   $block = $Pick.Block
   if (-not $Site) { Set-Words 'Guide' '지금은 설치할 수 없습니다'; Set-Words 'Lead' $siteErr 'Bad' }
-  elseif ($script:chosenBefore -and $script:lastPick -and $script:lastPick -ne "=$($Pick.On -join ',')") {
+  elseif ($script:chosenBefore -and $script:lastPick -and $script:lastPick -ne $Pick.Mark) {
     Set-Words 'Guide' '고르신 대로 설치합니다'; Set-Words 'Lead' $(if ($block) { "$($block.Short)." } else { '지난번과 다르게 고르셨습니다. [설치 시작]을 누르시면 그대로 맞춥니다.' })
   }
   elseif ($script:chosenBefore) {
@@ -1126,7 +1126,7 @@ function Sync-Home {
   Clear-Block
   Update-AdvSummary
   $pick = Get-HomePick
-  if ($script:chosenBefore -and -not $script:lastPick) { $script:lastPick = "=$($pick.On -join ',')" }
+  if ($script:chosenBefore -and -not $script:lastPick) { $script:lastPick = $pick.Mark }
   if ($Ways) { Set-Box $wayKey $pick.ByKey; Set-Box $wayFree $pick.ByFree }
   Show-NavNotes $pick
   Show-Guide $pick
@@ -1483,19 +1483,17 @@ function Enter-Verify {
   $script:verified = $true; $script:logins = @()
   Set-StageAt 'verify'
 }
-# `Enter-List <머리줄>` — 뒤에 오는 줄을 어느 목록(다음에 할 일 · 다 못 한 것)으로 모을지 정한다. `=== 끝 ===` 은 둘 다 닫고 마무리 문장을 남긴다.
+# `Enter-List <머리줄>` — 뒤에 오는 줄을 어느 목록(다음에 할 일 · 다 못 한 것)으로 모을지 정한다
 function Enter-List([string]$Head) {
-  if ($Head -match '^=== 끝 ===\s*(.+)$') {
-    # 마무리 문장은 몸통의 것을 그대로 쓴다 — 몸통이 갈래마다 다른 말을 한다(창을 띄웠나 · 떠 있어서 안 띄웠나 · 못 찾았나 ·
-    #   안 띄우기로 했나). 사본을 두면 갈래가 늘 때 한쪽만 낡고, 낡은 줄은 멀쩡한 설치를 딴 데로 보낸다.
-    $script:done = $Matches[1].Trim()
-    $script:inNext = $false; $script:inLeft = $false
-  } elseif ($Head -match '^── 다음에 할 일') { $script:inNext = $true; $script:next = @() }
+  if ($Head -match '^── 다음에 할 일') { $script:inNext = $true; $script:next = @() }
   else {
     # 걷어내기는 이 목록을 두 번 찍고 뒤엣것이 앞엣것을 다 든다 — 새 머리줄이 서면 앞 목록의 줄은 버린다
     $script:inLeft = $true; $script:left = @($script:left | Where-Object { $_.Checked })
   }
 }
+# `Enter-End <마무리 문장>` — 끝 줄. 목록을 닫고 문장을 남긴다. 문장은 몸통의 것을 그대로 쓴다 — 몸통이 갈래마다 다른 말을 한다(창을 띄웠나 · 떠 있어서
+#   안 띄웠나 · 못 찾았나 · 안 띄우기로 했나). 사본을 두면 갈래가 늘 때 한쪽만 낡고, 낡은 줄은 멀쩡한 설치를 딴 데로 보낸다.
+function Enter-End([string]$Say) { $script:done = $Say; $script:inNext = $false; $script:inLeft = $false }
 # `Read-ListLine <줄>` — 다음에 할 일과 다 못 한 것을 모은다
 function Read-ListLine([string]$Line) {
   # 목록은 머리줄 바로 아래 이어진 줄까지다 — 그 뒤의 다른 안내도 `  - ` 로 줄을 세운다(옛 훅이 남은 저장소)
@@ -1515,9 +1513,12 @@ function Read-LoginLine([string]$Line) {
   # 한도가 있는 알림(GitHub 코드 창)은 결과 줄이 오면 걷는다 — 그 창은 이미 없다
   elseif ($Line -match '^\s*(! )?(앞서 연 로그인 창에서 )?로그인(되지 않음| 완료$)') { $script:logins = @($script:logins | Where-Object { $_.Until -eq [DateTime]::MaxValue }) }
 }
-# `Read-FaultLine <줄>` — 끝난 화면이 까닭으로 쓸 `!` 줄과, 게이트웨이가 이 회차의 키를 받아 줬나를 적어 둔다
+# `Read-FaultLine <줄>` — 끝난 화면이 까닭으로 쓸 `!` 줄을 모은다
 function Read-FaultLine([string]$Line) {
   if ($Line -match '^\s*! (.+)$') { $script:bang = $Matches[1].Trim(); $script:bangs += $script:bang }
+}
+# `Read-KeyVerdict <줄>` — 게이트웨이가 이 회차의 키를 받아 줬나를 적어 둔다
+function Read-KeyVerdict([string]$Line) {
   if ($Line -match '^\s*! 회사 키 — 게이트웨이가 이 키를 받아 주지 않음') { $script:badKey = $script:runKey }
   elseif ($Line -match '^\s*\[O\] 회사 키 — 게이트웨이가 받아 줌') { $script:badKey = $null }
 }
@@ -1545,9 +1546,10 @@ function Step-Line([string]$raw) {
   $line = Hide-Address $raw   # 원문은 기록 칸만 든다 — 아래에서 쌓는 글은 다 화면에 선다
   if ($line -match '^\[(\d+)/(\d+)\]\s*(.*)$') { Enter-Step $Matches[1] $Matches[2] $Matches[3].Trim() }
   elseif ($line -match '^=== 검증') { Enter-Verify }
-  elseif ($line -match '^(=== 끝 ===.|── 다음에 할 일|완료하지 못함|걷어내기를 다 마치지 못함)') { Enter-List $line }
+  elseif ($line -match '^=== 끝 ===\s*(.+)$') { Enter-End $Matches[1].Trim() }
+  elseif ($line -match '^(── 다음에 할 일|완료하지 못함|걷어내기를 다 마치지 못함)') { Enter-List $line }
   else {
-    Read-ListLine $line; Read-LoginLine $line; Read-FaultLine $line
+    Read-ListLine $line; Read-LoginLine $line; Read-FaultLine $line; Read-KeyVerdict $line
     if ($line.Trim()) { Push-Bar; Set-LastSaid $line }
   }
 }
@@ -1736,6 +1738,16 @@ function Show-Finish([string]$Title, [string]$Lead, [object[]]$Rows, [string]$Ta
 # 이 창에서 돈 마지막 판의 키가 게이트웨이가 안 받아 준 키인가
 function Test-KeyRefused { $null -ne $script:badKey -and $script:runKey -ceq $script:badKey -and $script:runKind -in '', 'key' }
 $BadKeySay = 'API 키를 다시 넣어 주세요 — 회사 게이트웨이가 이 키를 받아 주지 않았습니다'
+# `Get-NextRows` → 마친 화면의 줄들(`Show-Finish` 가 받는 꼴) — 몸통이 준 다음에 할 일. 받아 주지 않은 키가 있으면 그것이 먼저다.
+function Get-NextRows {
+  $next = @($script:next); $i = 0
+  if ((Test-KeyRefused) -and "$next" -notmatch 'API 키를 다시 넣어') { $next = @($BadKeySay) + $next }
+  foreach ($n in $next) { $i++; $head, $sub = $n -split ' — ', 2; ,@("$i", $head, $(if ($sub) { "$sub$(if ($sub -notmatch '[.?!]$') { '.' })" }), 'Ok') }
+}
+# `Set-HomeInstalled` — 설치 전체를 마친 창의 첫 쪽을 「지난번에 고른 것이 있는 PC」로 돌리고 [바꾸기]를 푼다
+function Set-HomeInstalled {
+  $script:chosenBefore = $true; $script:lastPick = $null; $script:swapReady = [bool]$Site; Update-KeySwap; Update-RepoSwap
+}
 # `Get-FaultRows` → 완료하지 못한 화면의 줄들(`Show-Finish` 가 받는 꼴) — 남은 것 넷까지와 그 까닭, 남은 것의 이름이 없으면 멈춘 까닭 한 줄.
 #   까닭을 하나도 못 받았으면 빈 목록이다 — 지어 내지 않는다.
 function Get-FaultRows {
@@ -1762,10 +1774,8 @@ function Show-RunResult($rc) {
     Show-Finish '끝났지만 결과를 확인하지 못했습니다' '종료 코드를 읽지 못했습니다. 아래 기록의 마지막 줄을 확인해 주세요.' @() '' 'Bad'
   } elseif ($rc -eq 0) {
     $bar.Value = 100; $script:stageEnd = 'ok'; $script:wellDone = $true
-    if (-not $script:runKind) { $script:chosenBefore = $true; $script:lastPick = $null; $script:swapReady = [bool]$Site; Update-KeySwap; Update-RepoSwap }
-    $i = 0
-    if ((Test-KeyRefused) -and "$($script:next)" -notmatch 'API 키를 다시 넣어') { $script:next = @($BadKeySay) + @($script:next) }
-    $rows = @(foreach ($n in $script:next) { $i++; $head, $sub = $n -split ' — ', 2; ,@("$i", $head, $(if ($sub) { "$sub$(if ($sub -notmatch '[.?!]$') { '.' })" }), 'Ok') })
+    if (-not $script:runKind) { Set-HomeInstalled }
+    $rows = @(Get-NextRows)
     # 할 일을 못 받았으면 몸통의 마무리 문장을, 그것도 없으면(`=== 끝 ===` 줄 전에 끊긴 판) 지어 내지 않고 기록을 보라고 한다 — 안 한 일을
     #   했다고 말하지 않게.
     $lead = if ($rows.Count) { '이제 이렇게 하시면 됩니다.' } elseif ($script:done) { $script:done } else { '완료되었습니다 — 기록의 마지막 줄을 확인하세요.' }
