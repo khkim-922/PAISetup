@@ -5,14 +5,11 @@
 from __future__ import annotations
 
 import datetime as dt
-import pathlib
 import re
-import sys
 from dataclasses import dataclass
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 brief_const.py · brief_inline.py — `-I` 로 돌아도 싣는다
-from brief_const import SEOUL, WEEKDAYS  # noqa: E402
-from brief_inline import plain  # noqa: E402
+from brief_const import SEOUL, WEEKDAYS
+from brief_inline import plain
 
 # 일정에 없는 약속 — 「일정 넣기」의 값은 일정 손 preview 답의 값을 손대지 않고 옮긴 것이고(꼴은 `PUT_SHAPE` — 곳은 없으면
 # 뺀다), 열쇠(「 | 열쇠 <key>」)는 창을 지을 때 스크립트가 그 값의 미리 보기에서 받아 붙인다(`finish.py`).
@@ -27,6 +24,7 @@ PUT_KEY = re.compile(r"^[0-9a-f]{8,64}$")      # 일정 손의 key(판의 해시
 # 일정 손의 시각 꼴(서울 벽시계) — 글로 거르는 자(두 자리 · 시의 범위)와 읽는 꼴이 한 짝이다. 거른 것만 읽는다(`put_moment`)
 PUT_STAMP = re.compile(r"^\d{4}-\d{2}-\d{2} (?:[01]\d|2[0-3]):[0-5]\d$")
 PUT_FORMAT = "%Y-%m-%d %H:%M"                  # 창의 스크립트도 이 꼴을 읽는다(`assets/report.js` 의 `startOf`)
+LONG_DATE, SHORT_DATE = "{0.month}월 {0.day}일({1})", "{0.month}/{0.day}({1})"   # 때의 날을 적는 꼴 — 글 속 · 창의 좁은 칸
 VIS_WORDS = {False: "공개 — 다른 분이 제목을 볼 수 있습니다", True: "비공개 — 다른 분께는 바쁜 때로만 보입니다"}
 
 
@@ -45,12 +43,12 @@ class Put:
         return " · ".join(filter(None, (span_words(self.start, self.end), self.title, self.place)))
 
 
-def span_words(start: str, end: str) -> str:
-    """「11월 26일(목) 14:00–16:00」 — 서울 벽시계 두 시각(`PUT_STAMP` 꼴)을 사람이 읽는 때로. 날을 넘기면 끝의 날도 댄다."""
+def span_words(start: str, end: str, date: str = LONG_DATE) -> str:
+    """「11월 26일(목) 14:00–16:00」(짧은 꼴 `SHORT_DATE` 면 「11/26(목) 14:00–16:00」) — 서울 벽시계 두 시각(`PUT_STAMP` 꼴)을 사람이 읽는 때로.
+    날을 넘기면 끝의 날도 댄다."""
     a, b = (put_moment(s) for s in (start, end))
-    day = f"{a.month}월 {a.day}일({WEEKDAYS[a.weekday()]})"
-    return (f"{day} {a:%H:%M}–{b:%H:%M}" if a.date() == b.date()
-            else f"{day} {a:%H:%M} – {b.month}월 {b.day}일({WEEKDAYS[b.weekday()]}) {b:%H:%M}")
+    day, last = (date.format(x, WEEKDAYS[x.weekday()]) for x in (a, b))
+    return f"{day} {a:%H:%M}–{b:%H:%M}" if a.date() == b.date() else f"{day} {a:%H:%M} – {last} {b:%H:%M}"
 
 
 def put_moment(stamp: str) -> dt.datetime:

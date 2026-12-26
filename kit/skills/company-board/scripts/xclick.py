@@ -390,9 +390,16 @@ class App:
         return dict(parse_article(page), link=article_link(bbs_id, article_id))
 
     def files(self, article_id: str) -> list:
-        """글 하나의 첨부 목록 — [{id, name, size}]."""
+        """글 하나의 첨부 목록 — [{id, name, size}]. 없는 글 id 에도 빈 목록이 온다(``require`` 가 가른다)."""
         return parse_files(self._get(f"{ROOT}/common/fileattach/download.jsp?refId={urllib.parse.quote(article_id)}"
                                      "&downYn=Y&innoFDId=innoFDId&fileTitle="))
+
+    def require(self, article_id: str) -> None:
+        """그 id 의 글이 없으면 NotFound — 뿌리 게시판(``TOP_BBS``)으로 글 화면을 열면 어느 게시판의 글이든 본문 칸이 온다(조회수 안 올림)."""
+        try:
+            self.article(TOP_BBS, article_id)
+        except NotFound:
+            raise NotFound(f"글 {article_id} 이 안 열린다 — 첨부가 없는 것이 아니라 글 id 가 틀렸다(목록 줄의 id 를 그대로 쓴다)") from None
 
     def image(self, src: str) -> bytes:
         """본문 ``<img src>`` 하나의 바이트 — 상대 주소는 글 화면(CONTROLLER)에 대어 풀고, 게시판 호스트 · 포트의 잰 꼴(IMAGE_PATH 에

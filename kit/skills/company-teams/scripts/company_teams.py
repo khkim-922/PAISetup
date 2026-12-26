@@ -1,47 +1,92 @@
-"""Teams 채팅 손의 명령 — 이 PC 의 Teams 앱이 받아 둔 채팅을 방 목록 · 방 하나 · 찾기로 읽는다. 읽기만 한다.
+"""Teams 채팅 손의 명령 — 이 PC 의 Teams 앱이 받아 둔 채팅을 읽고, 방에 글을 보내고 · 답장을 달고 · 내 글을 지우고 · 입력칸에 넣어 둔다.
 
 부르는 꼴::
 
     python -X utf8 -I company_teams.py rooms [--days N] [--who 말] [--topic 말]
     python -X utf8 -I company_teams.py read <방> [--from 날] [--to 날] [--last N] [--before <more 가 준 때>]
     python -X utf8 -I company_teams.py find <말 …> [--who 말] [--days N]
+    python -X utf8 -I company_teams.py fetch <방> <글 id> [--name 말]            # 그 글에 붙은 파일을 이 PC 로 받는다
+    python -X utf8 -I company_teams.py send <방 | 나> [글] [--file 파일 …] [--ecm 문서 열쇠 …] [--ecm-file 문서 열쇠 …]
+    python -X utf8 -I company_teams.py send --people-file <people.json> [글] …   # 방이 아직 없는 분에게 — 1:1 방을 연다
+    python -X utf8 -I company_teams.py reply <방 | 나> <글 id> [글] …            # 그 글을 인용한 답장
+    python -X utf8 -I company_teams.py draft <방> [글] [--file 파일 …]           # 입력칸에 넣기만 — 전송은 사람이
+    python -X utf8 -I company_teams.py delete <방 | 나> <글 id> [--confirm 열쇠]  # 열쇠 없이 부르면 지울 글을 보이기만 한다
+    python -X utf8 -I company_teams.py login [--for files | new-chat]            # 회사 계정 로그인 · 허락 창을 띄운다
 
 내는 것 — 표준 출력에 JSON 하나(``OUT_BYTES`` 를 안 넘는다 · 넘치면 오래된 줄부터 덜고 ``more`` 에 이어 읽는 길을 댄다). 앱이 밖으로
 싸 둔 큰 값(아주 긴 글)은 안 풀고 ``unread_values`` 에 그 수를 댄다.
-종료 값 — 0 됐다 · 2 인자가 틀렸다 · 4 캐시를 못 읽었다(``teams_cache.CacheError`` — 0 건으로 넘기지 않는다).
+종료 값 — 0 됐다 · 2 인자가 틀렸다 · 4 캐시를 못 읽었다(``teams_cache.CacheError`` — 0 건으로 넘기지 않는다) · 5 못 넣었다 · 못 보냈다 ·
+못 지웠다 · 못 받았다 · 됐는지 모른다. 문서함 문서에서 멈추면 문서함 손의 값 그대로다(3 로그인 · 7 사람에게 물을 등급). ``sent`` · ``deleted`` 가 참이면 됐다, 거짓이면 안 됐다, ``null`` 이면 모른다 — 모르는 판은 다시 부르지 않는다.
 
-- 원천은 곁의 ``teams_cache`` 하나다 — 판마다 캐시를 임시 폴더로 떠 읽고 지운다. 풀어낸 글을 파일로 남기지 않는다
-- 사람 없는 판(일일 보고 · 메일함 스캔)은 이 명령을 못 부른다 — 그 판의 막는 줄이 이 파일 이름을 통째로 막는다
-- 방 열쇠(``room``)는 Teams 의 대화 id 다. ``read`` 는 열쇠 대신 ``rooms`` 가 낸 번호(``n``)도 받는다 — 번호는 같은 순간의 목록에서만
-  같으니 열쇠가 기본이다
+- 원천은 곁의 ``teams_cache`` 하나고 방과 글 줄은 ``teams_rooms`` 가 가린다 — 캐시는 ``teams_shelf`` 가 읽는다. 풀어낸 글을 파일로 남기지 않는다
+- 사람 없는 판(일일 보고 · 메일함 스캔)의 AI 는 이 명령을 못 부른다 — 그 판의 막는 줄이 이 파일 이름을 통째로 막는다. 회의 장을 짓는 프로그램만 그 회의 방의 ``rooms`` · ``read`` 를 부른다
+- 보내기 · 답장은 ``teams_send``(공식 API), 받기는 ``teams_files``, 문서함 문서는 ``teams_ecm``, 지우기는 ``teams_web``(접어 둔 Edge 의 웹 Teams), 입력칸에 넣기는 ``teams_draft.ps1``(앱 창)이 한다
+- 방 열쇠(``room``)는 Teams 의 대화 id 다
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import pathlib
+import subprocess
+import re
 import sys
+import tempfile
 import time
 from collections import defaultdict
 from datetime import datetime
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I 로 돌면 제 폴더가 찾는 자리에 없다
 import teams_cache as T  # noqa: E402
+import teams_ecm as E  # noqa: E402
+import teams_files as F  # noqa: E402
+import teams_graph as G  # noqa: E402
+import teams_send as S  # noqa: E402
+import teams_web as W  # noqa: E402
+from teams_shelf import shelf  # noqa: E402
+from ep_command import Stop, add_people_file, distinct, people_of, text_file  # noqa: E402
+from ep_session import OUT_BYTES  # noqa: E402 — 형제 ep-login 의 자리는 teams_graph 가 sys.path 에 넣었다
+from teams_rooms import NO_ROOM, ROOM_AGAIN, SELF_CHAT, Refused, ids_in, kind_of, no_room, people_in, posted, room_key, shown, stamp, title_names, wordless  # noqa: E402
 
-OUT_BYTES = 24000          # 답 하나의 크기 — 회사 손과 같은 대화 도구 한도(ep-login 의 ep_session 이 잰 값과 같은 수)
 MOST_ROOMS = 60            # rooms 가 싣는 방 수
-MOST_MEMBERS = 12          # rooms 의 방 하나에 싣는 참여자 수 — 큰 회의방 몇이 답을 다 먹지 않게(넘으면 members_total)
+MOST_MEMBERS = 12          # 방 하나에 싣는 참여자 수 — 큰 회의방이 답을 다 먹지 않게(넘으면 members_total)
 READ_LAST = 80             # read 가 기간 없이 싣는 마지막 줄 수
 MOST_FIND = 60             # find 가 싣는 줄 수
-TAIL_ROOM = 600            # fit 뒤에 붙는 칸(dropped · more · unread_note)의 자리
+TAIL_ROOM = 600            # fit 뒤에 붙는 칸(dropped · more · no_text · unread_note)의 자리
+DOCUMENT_NEXT = (". 문서함 문서는 권한이 있는 분만 연다 — documents 의 readers 에 받는 분(이나 그분의 부서)이 없으면 못 여실 수 있다고 알리고 읽기 권한을 "
+                 "드릴지 묻는다(스킬 company-ecm 의 preview-access)")
+FIRST_NEXT = ". 그 방이 rooms 에 뜨기 전에 이분께 더 보낼 때도 같은 --people-file 로 부른다(같은 방으로 간다)"
+NO_ROOMS = ("걸린 방이 없다 — 조건을 넓히거나 낱말을 바꾼다. 아직 방이 없는 분께 처음 보내는 것이면 주소록(company-directory)의 find --out 이 쓴 "
+            "people.json 을 send --people-file 로 준다")
 LINE_CHARS = 600           # 한 줄 글의 위 — 긴 붙여넣기 한 줄이 답을 다 먹지 않게
-EXIT_OK, EXIT_ARGS, EXIT_CACHE = 0, 2, 4
-SYSTEM_PREFIX = "ThreadActivity/"   # 사람 · 주제 바뀜 같은 방 알림 — 글 줄에 안 싣는다
-
-
-class Refused(Exception):
-    """인자가 틀렸다 — 종료 2 와 그 까닭 한 줄로 맺는다."""
+QUOTE_CHARS = 120          # 답장 줄에 싣는 원글의 위 — 어느 글에 단 답장인지 알아볼 만큼
+KEY_CHARS = 8              # 지우기 확인 열쇠의 길이
+EXIT_OK, EXIT_ARGS, EXIT_CACHE, EXIT_UNDONE = 0, 2, 4, 5
+OTHER_WAY = {              # 회사가 그 허락을 안 줄 때 — teams_graph.ABILITIES 의 묶음마다
+    "files": "회사가 이 허락을 안 주면 — PC 의 파일은 draft <방> <글> --file 로 그 방 입력칸에 붙여 넣어 둔다(Teams 창이 앞으로 나오니 먼저 사람에게 "
+             "묻는다 · Enter 는 사람이). 문서함 문서는 --ecm 으로 링크를 보낸다",
+    "new-chat": "회사가 이 허락을 안 주면 — 사람이 Teams 에서 그분께 먼저 한마디 보내 방을 열고, 그 방에 다시 부른다",
+}
+SAVE_ROOT = pathlib.Path(tempfile.gettempdir()) / "paisetup-teams-files"     # fetch 가 받는 자리 — 글마다 폴더 하나
+NOT_A_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+DRAFT_SCRIPT = pathlib.Path(os.environ.get("TEAMS_DRAFT_HAND") or pathlib.Path(__file__).resolve().parent / "teams_draft.ps1")   # 시험장은 대역 손을 준다
+DRAFT_SECONDS = 150        # 창 · 입력칸 기다리기를 다 채워도 남는 위
+FETCH_S = 600              # 큰 파일 하나를 받는 동안
+FETCHED = "path 의 파일을 그대로 읽는다 — 안 열리는 오피스 문서는 DRM 에 감긴 것이라 스킬 drm-office-read 로 연다"
+NOT_GOT = {"broken": "받기 전에 멈췄다", "unknown": "받다가 끊겼다 — 다시 불러도 된다"}
+DRAFT_SAID = {             # teams_draft.ps1 의 상태 → 다음 걸음
+    "ok": "입력칸에 넣었다 — 보내지 않았다. 사람이 Teams 에서 보고 Enter 를 누른다",
+    "differs": "넣었지만 입력칸의 글이 준 글과 다르다(자동 바꿈일 수 있다) — 사람이 보고 고친 뒤 Enter 를 누른다",
+    "unseen": "글은 넣었는데 붙여 넣은 파일이 입력칸에 뜨는 것을 못 봤다 — 사람이 파일까지 보고 Enter 를 누른다",
+    "lost": "글이 입력칸에 다 들지 않았다 — 다른 창에 쳐졌을 수 있다. 사람이 눈으로 확인한다",
+    "no_window": "그 방의 Teams 창이 안 떴다 — 아무것도 안 쳤다. Teams 를 켜고 다시 부른다",
+    "no_box": "입력칸을 못 찾았다 — 아무것도 안 쳤다. 사람이 직접 적는다",
+    "not_empty": "입력칸에 쓰던 글이 있다 — 아무것도 안 쳤다. 사람이 보내거나 지운 뒤 다시 부른다",
+    "not_front": "Teams 창이 앞에 안 섰다 — 아무것도 안 쳤다. Teams 창을 한 번 누르고 다시 부른다",
+}
 
 
 def stamp_exact(ms: float) -> str:
@@ -57,10 +102,6 @@ def at_of(s: str) -> float:
         raise Refused(f"--before 는 more 가 준 꼴(YYYY-MM-DD HH:MM:SS.mmm)로 준다: {s}") from None
 
 
-def stamp(ms: float) -> str:
-    return datetime.fromtimestamp(ms / 1000).strftime("%Y-%m-%d %H:%M")
-
-
 def day(s: str) -> float:
     try:
         return datetime.strptime(s, "%Y-%m-%d").timestamp() * 1000
@@ -73,58 +114,68 @@ def _fail(code: int, why: str) -> int:
     return code
 
 
-def kind_of(conv: str, thread: str) -> str:
-    if "meeting_" in conv or thread == "meeting":
-        return "meeting"
-    if conv.endswith("@unq.gbl.spaces"):
-        return "1:1"
-    return "group"
+def cut(text: str, most: int) -> str:
+    return text if len(text) <= most else text[:most] + " …(줄임)"
 
 
-def line(m: T.Message) -> dict:
-    text = m.text if len(m.text) <= LINE_CHARS else m.text[:LINE_CHARS] + " …(줄임)"
-    return {"at": stamp(m.at), "who": m.sender, "text": text}
+def line(m: T.Message, originals: dict[tuple[str, int], T.Message]) -> dict:
+    out = {"id": str(m.id), "at": stamp(m.at), "who": m.sender, "text": cut(m.text, LINE_CHARS)}
+    if m.files:
+        out["files"] = [{"name": name, "link": link} for name, link in m.files]
+    if m.mine:
+        out["mine"] = True
+    if m.quoted:
+        original = originals.get((m.conv, m.quoted))
+        out["reply_to"] = {"id": str(m.quoted), "text": cut(original.text if original else m.preview, QUOTE_CHARS)}
+    return out
 
 
-def texts(ms: list[T.Message]) -> list[T.Message]:
-    return [m for m in ms if m.text and not m.kind.startswith(SYSTEM_PREFIX) and not m.deleted]
+def by_id(ms: list[T.Message]) -> dict[tuple[str, int], T.Message]:
+    return {(m.conv, m.id): m for m in shown(ms)}
 
 
 def fit(out: dict, key: str, newest_first: bool = False) -> dict:
     """답이 ``OUT_BYTES`` 를 넘으면 ``key`` 의 오래된 쪽(시각 차례면 앞 · 새것부터인 목록이면 뒤)부터 덜고 ``dropped`` 에 그 수를 적는다."""
-    rows = out[key]
-    dropped = 0
-    while rows and len(json.dumps(out, ensure_ascii=False).encode("utf-8")) > OUT_BYTES - TAIL_ROOM:
-        rows.pop(-1 if newest_first else 0)
+    rows, over, dropped = out[key], _bytes(out) - (OUT_BYTES - TAIL_ROOM), 0
+    for row in rows[::-1] if newest_first else rows:
+        if over <= 0:
+            break
+        over -= _bytes(row) + len(", ")
         dropped += 1
     if dropped:
-        out["dropped"] = dropped
+        out[key], out["dropped"] = rows[:-dropped] if newest_first else rows[dropped:], dropped
     return out
+
+
+def _bytes(value: object) -> int:
+    return len(json.dumps(value, ensure_ascii=False).encode("utf-8"))
+
+
+def _members(people: list[str]) -> dict:
+    """싣는 참여자 — ``MOST_MEMBERS`` 까지와, 넘으면 모두 몇인지."""
+    return {"members": people[:MOST_MEMBERS], **({"members_total": len(people)} if len(people) > MOST_MEMBERS else {})}
 
 
 def room_table(ms: list[T.Message], rooms: dict[str, T.Room]) -> list[dict]:
     by = defaultdict(list)
-    for m in texts(ms):
+    for m in posted(ms):
         by[m.conv].append(m)
     table = []
-    for conv, rs in by.items():
+    for conv, rs in sorted(by.items(), key=lambda x: -x[1][-1].at):
         r = rooms.get(conv)
         thread = next((m.thread for m in rs if m.thread), "")
         people = sorted({m.sender for m in rs if m.sender})
+        said = len(shown(rs))
         table.append({
             "room": conv,
             "kind": kind_of(conv, thread),
             "topic": r.topic if r else "",
             "members": r.members if r and r.members else people,
-            "count": len(rs),
+            "count": said,
             "first": stamp(rs[0].at),
             "last": stamp(rs[-1].at),
-            "last_ms": rs[-1].at,
+            **({"no_text": len(rs) - said} if said < len(rs) else {}),      # 글자도 파일 이름도 못 읽은 글의 수
         })
-    table.sort(key=lambda x: -x["last_ms"])
-    for i, row in enumerate(table, 1):
-        row["n"] = i
-        del row["last_ms"]
     return table
 
 
@@ -141,66 +192,76 @@ def cmd_rooms(a, ms, rooms) -> dict:
         since = stamp((time.time() - a.days * 86400) * 1000)
         table = [r for r in table if r["last"] >= since]
     table = [r for r in table if matches(r, a.who, "members") and matches(r, a.topic, "topic")]
-    for row in table:
-        if len(row["members"]) > MOST_MEMBERS:
-            row["members_total"] = len(row["members"])
-            row["members"] = row["members"][:MOST_MEMBERS]
-    out = {"ok": True, "count": len(table), "rooms": table[:MOST_ROOMS],
-           "next": "방 하나는 read <room>" if table else "걸린 방이 없다 — 조건을 넓히거나 낱말을 바꾼다"}
+    out = {"ok": True, "count": len(table), "rooms": [{**r, **_members(r["members"])} for r in table[:MOST_ROOMS]],
+           "next": "방 하나는 read <room>" if table else NO_ROOMS}
     return fit(out, "rooms", newest_first=True)
 
 
-def resolve_room(key: str, ms, rooms) -> str:
-    if key.isdigit():
-        table = room_table(ms, rooms)
-        i = int(key)
-        if not 1 <= i <= len(table):
-            raise Refused(f"방 번호 {i} 가 목록에 없다(1 ~ {len(table)})")
-        return table[i - 1]["room"]
-    return key
-
-
-def cmd_read(a, ms, rooms) -> dict:
-    conv = resolve_room(a.room, ms, rooms)
-    rs = [m for m in texts(ms) if m.conv == conv]
-    if not rs and conv not in rooms:
-        return {"ok": False, "error": f"그 방이 캐시에 없다: {conv}", "next": "rooms 로 방 열쇠를 다시 본다"}
+def within(a, rs: list[T.Message]) -> list[T.Message]:
+    """read 가 받은 기간(``--from`` · ``--to`` · ``--before``)에 드는 글."""
     if a.since:
         rs = [m for m in rs if m.at >= day(a.since)]
     if a.until:
         rs = [m for m in rs if m.at < day(a.until) + 86400000]
     if a.before:
         rs = [m for m in rs if m.at < at_of(a.before)]
-    total = len(rs)
-    if not (a.since or a.until):
-        rs = rs[-(a.last or READ_LAST):]
-    elif a.last:
-        rs = rs[-a.last:]
+    return rs
+
+
+def last_ones(a, rs: list[T.Message]) -> list[T.Message]:
+    """그 가운데 실을 마지막 줄들 — 기간을 줬으면 ``--last`` 가 없는 한 다 싣는다."""
+    most = a.last or (0 if a.since or a.until else READ_LAST)
+    return rs[-most:] if most else rs
+
+
+def more(a, left: int, oldest: float) -> str:
+    """덜 실은 답에 붙는 말 — 그대로 부르면 겹침 없이 그 앞이 나온다."""
+    keep = f" --from {a.since}" if a.since else ""
+    return f'앞에 {left} 줄이 더 있다 — read {a.room}{keep} --before "{stamp_exact(oldest)}" 로 그 앞을 읽는다'
+
+
+def cmd_read(a, ms, rooms) -> dict:
+    conv = room_key(a.room)
+    here = [m for m in ms if m.conv == conv]
+    rs, bare = shown(here), wordless(here)
+    if not rs and not bare and conv not in rooms:
+        return {"ok": False, "error": NO_ROOM.format(room=conv), "next": ROOM_AGAIN}
+    rs, bare = within(a, rs), within(a, bare)
+    total, rs = len(rs), last_ones(a, rs)
     r = rooms.get(conv)
-    out = {"ok": True, "room": conv, "topic": r.topic if r else "", "members": r.members if r else [],
-           "count": total, "lines": [line(m) for m in rs]}
+    originals = by_id(ms)
+    out = {"ok": True, "room": conv, "topic": r.topic if r else "", **_members(r.members if r else []),
+           "count": total, "lines": [line(m, originals) for m in rs]}
     out = fit(out, "lines")
-    shown = len(out["lines"])
-    if shown < total:
-        cut = rs[len(rs) - shown].at if shown else rs[-1].at
-        keep = f" --from {a.since}" if a.since else ""
-        out["more"] = f'앞에 {total - shown} 줄이 더 있다 — read {a.room}{keep} --before "{stamp_exact(cut)}" 로 그 앞을 읽는다'
+    kept = len(out["lines"])
+    if kept < total:
+        oldest = rs[len(rs) - kept].at if kept else rs[-1].at
+        out["more"] = more(a, total - kept, oldest)
+        bare = [m for m in bare if m.at >= oldest]          # 그 앞의 것은 more 를 따른 판이 댄다
+    if bare:
+        out["no_text"] = f"이 사이에 글자 없는 글이 {len(bare)} 개 더 있다(그림 · 파일일 수 있다) — 무엇인지는 Teams 에서 봐야 안다"
     return out
+
+
+def said_in(m: T.Message) -> str:
+    """find 가 낱말을 찾는 글 — 글자와 붙은 파일의 이름."""
+    return "\n".join((m.text, *(name for name, _ in m.files))).lower()
 
 
 def cmd_find(a, ms, rooms) -> dict:
     words = [w.lower() for w in a.words]
-    rs = texts(ms)
+    rs = shown(ms)
     if a.days:
         since = (time.time() - a.days * 86400) * 1000
         rs = [m for m in rs if m.at >= since]
     if a.who:
         rs = [m for m in rs if a.who.lower() in m.sender.lower()]
-    hits = [m for m in rs if all(w in m.text.lower() for w in words)]
+    hits = [m for m in rs if all(w in said_in(m) for w in words)]
     total = len(hits)
     hits = hits[-MOST_FIND:]
+    originals = by_id(ms)
     out = {"ok": True, "count": total,
-           "lines": [{"room": m.conv, "topic": (rooms.get(m.conv) or T.Room(m.conv, "", [])).topic, **line(m)} for m in hits]}
+           "lines": [{"room": m.conv, "topic": (rooms.get(m.conv) or T.Room(m.conv, "", [])).topic, **line(m, originals)} for m in hits]}
     out = fit(out, "lines")
     if total > len(out["lines"]):
         out["more"] = "가장 나중 것부터 실었다 — 앞의 것은 낱말을 좁히거나 --days 를 준다"
@@ -209,15 +270,203 @@ def cmd_find(a, ms, rooms) -> dict:
     return out
 
 
+def room_names(conv: str, rooms) -> set[str]:
+    room = rooms.get(conv)
+    if not room:
+        raise no_room(conv)
+    names = title_names(room)
+    if not names:
+        raise Refused("이름 없는 방이라 열린 방이 맞는지 확인할 길이 없다 — 사람이 직접 적는다")
+    # 창 제목으로만 방을 가리므로, 이름이 겹치면 열려 있던 다른 방에 칠 수 있다
+    if any(r.conv != conv and names & title_names(r) for r in rooms.values()):
+        raise Refused("같은 이름의 방이 또 있어 창 제목으로 가릴 수 없다 — 사람이 직접 적는다")
+    return names
+
+
+def text_of(a) -> str:
+    """보낼 글 — 함께 갈 파일 · 문서가 있으면 비어도 된다."""
+    text = text_file(a.body_file, "--body-file 의 파일") if a.body_file else a.text or ""
+    text = text.replace("\r", "").replace("\t", " ").strip()
+    if not text and not (a.file or getattr(a, "ecm", None) or getattr(a, "ecm_file", None)):
+        raise Refused("보낼 글이 비었다")
+    return text
+
+
+def cmd_draft(a, ms, rooms) -> dict:
+    text = text_of(a)
+    names = sorted(room_names(a.room, rooms))
+    files = [str(path) for part in S.cargo(named(a.file)) for path, *_ in part]
+    status, why = run_window(a.room, names, text, files)
+    if status in ("ok", "differs", "unseen"):
+        return {"ok": True, "room": a.room, "to": names, "verified": status == "ok", "next": DRAFT_SAID[status]}
+    return {"ok": False, "error": DRAFT_SAID.get(status, why)}
+
+
+def run_window(conv: str, names: list[str], text: str, files: list[str]) -> tuple[str, str]:
+    """입력칸 손(``teams_draft.ps1``)을 한 번 부른다 — (상태 낱말, 상태가 없을 때의 까닭). 넣기만 한다."""
+    env = dict(os.environ, TEAMS_DRAFT_ROOM=conv, TEAMS_DRAFT_TEXT=text, TEAMS_DRAFT_NAMES="\n".join(names), TEAMS_DRAFT_FILES="\n".join(files))
+    try:
+        run = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(DRAFT_SCRIPT)],
+                             env=env, capture_output=True, text=True, errors="replace", timeout=DRAFT_SECONDS,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        return "", "시간 안에 안 끝났다 — 입력칸을 눈으로 확인한다"
+    status = (run.stdout.split() or [""])[-1]
+    return status, f"창을 다루다 멈췄다 — 입력칸을 눈으로 확인한다: {run.stderr.strip()[:LINE_CHARS]}"
+
+
+# ── 보내기 · 답장 · 지우기 ──────────────────────────────────────────────────
+
+def message_at(conv: str, key: str | int, ms) -> T.Message:
+    hits = [m for m in shown(ms) if m.conv == conv and str(m.id) == str(key)]
+    if not hits:
+        raise Refused(f"그 방의 캐시에 그 글이 없다: {key} — read 나 find 가 낸 id 를 준다(방금 보낸 글은 1 분쯤 뒤에 뜬다)")
+    if len(hits) > 1:
+        raise Refused("같은 때에 온 글이 둘이라 id 로 가릴 수 없다 — 사람이 Teams 에서 한다")
+    return hits[0]
+
+
+def named(paths: list[str]) -> list[tuple[str, str]]:
+    return [(p, pathlib.Path(p).name) for p in paths]
+
+
+def newcomer(paths: list[str]) -> tuple[str, list[str]]:
+    """방이 아직 없는 한 사람 — (회사 메일, 사람이 알아볼 이름)."""
+    people = distinct(people_of(paths))
+    if len(people) != 1:
+        raise Refused(f"한 분에게만 보낸다 — 사람 파일에 {len(people)} 명이 들었다: " + " / ".join(p.label() for p in people))
+    if not people[0].email:
+        raise Refused(f"주소록에 회사 메일이 없어 방을 못 연다: {people[0].label()}")
+    return people[0].email, [people[0].label()]
+
+
+def cmd_post(a, ms, rooms) -> dict:
+    """send 와 reply — 갔으면 ``sent`` 참, 안 갔으면 거짓, 모르면 null."""
+    conv, first = "", ""
+    if getattr(a, "people_file", None):
+        first, to = newcomer(a.people_file)
+    else:
+        conv, to = people_in(a.room, ms, rooms)
+    text = text_of(a)
+    original = message_at(conv, a.message, ms) if a.cmd == "reply" else None
+    uploads = bool(S.cargo(named(a.file)).files or a.ecm_file)      # 못 보낼 파일은 문서함을 열기 전에 여기서 멈춘다
+    stop = G.unasked("files") if a.ecm_file else None
+    links = [] if stop else [E.link_of(k) for k in a.ecm]
+    got = S.Sent(stop, conv) if stop else S.send(
+        conv, text, original.id if original else 0, files=[*named(a.file), *(E.file_of(k, a.ai_ok) for k in a.ecm_file)],
+        links=links, people=ids_in(conv, ms, rooms), first=first)
+    out = {"ok": got.state == "sent", "room": got.conv, "to": to, "sent": {"sent": True, "unknown": None}.get(got.state, False)}
+    if original:
+        out["reply_to"] = line(original, by_id(ms))
+    if got.id:
+        out["id"] = got.id
+    if got.pictures:
+        out["pictures"] = list(got.pictures)
+    if got.files:
+        out["files"] = [{"name": u.name, "link": u.link} for u in got.files]
+    if got.opens:
+        out["opens"] = got.opens
+    if links and out["sent"] is not False:
+        out["documents"] = [{"name": name, "link": link, "readers": readers(key)} for key, (name, link) in zip(a.ecm, links)]
+    if got.mentioned:
+        out["mentioned"] = list(got.mentioned)
+    if got.unnamed:
+        out["not_mentioned"] = [f"{name} — 이 방에서 그 사람의 계정을 못 찾아 언급이 아니라 글자로 갔다" for name in got.unnamed]
+    out["next" if out["ok"] else "error"] = ("안 보냈다 — " if out["sent"] is False else "") + got.got.say() + (after(bool(links), bool(first)) if out["ok"] else left(got, uploads))
+    return out
+
+
+def readers(key: str) -> list[str]:
+    """보낸 뒤에 읽는 권한 명단 — 못 읽어도 보낸 글은 간 것이다."""
+    try:
+        return E.readers_of(key)
+    except Stop as e:
+        return [f"명단을 못 읽었다 — {e}"]
+
+
+def after(documents: bool, first: bool) -> str:
+    """보낸 답에 붙는 다음 걸음."""
+    return (DOCUMENT_NEXT if documents else "") + (FIRST_NEXT if first else "")
+
+
+def left(got: S.Sent, uploads: bool) -> str:
+    """못 보낸 답에 붙는 말 — 이미 올라간 파일과, 회사가 허락을 안 줄 때의 다른 길."""
+    said = ""
+    if got.files:
+        said += f". files 의 파일은 내 OneDrive 「{F.FOLDER}」에 이미 올라가 있다"
+        if got.state != "unknown":
+            said += " — 다시 부르면 한 벌이 더 올라간다"
+    blocked = got.got.ability or ("files" if got.state == "refused" and uploads and not got.files else "")
+    return said + (f". {OTHER_WAY[blocked]}" if blocked else "")
+
+
+def delete_key(m: T.Message) -> str:
+    """지울 글을 사람이 본 판에 묶는 열쇠 — 그 사이 고친 글은 열쇠가 달라져 다시 보이게 된다."""
+    return hashlib.sha256(json.dumps([m.conv, m.id, m.text]).encode()).hexdigest()[:KEY_CHARS]
+
+
+def cmd_delete(a, ms, rooms) -> dict:
+    conv, to = people_in(a.room, ms, rooms)
+    m = message_at(conv, a.message, ms)
+    if not m.mine:
+        raise Refused(f"내가 보낸 글이 아니다({m.sender}) — 내 글만 지운다")
+    seen = {"room": conv, "to": to, "message": line(m, by_id(ms))}
+    if a.confirm is None:
+        return {"ok": True, "deleted": False, **seen, "confirm": delete_key(m),
+                "next": "아직 안 지웠다 — 이 글을 사람에게 그대로 보이고 「지워」를 받으면 같은 명령에 --confirm <confirm 값> 을 붙인다"}
+    if a.confirm != delete_key(m):
+        raise Refused("확인 열쇠가 이 글과 다르다 — 그 사이 글이 고쳐졌거나 다른 글의 열쇠다. --confirm 없이 다시 불러 사람에게 보인다")
+    got = W.delete(conv, [m.sender] if conv == SELF_CHAT else to, conv == SELF_CHAT, m.id, m.text or m.files[0][0])
+    return {"ok": got.deleted is True, "deleted": got.deleted, **seen,
+            "next" if got.deleted else "error": got.why + (". 글에 붙였던 파일은 내 OneDrive 에 그대로 남아 있다" if got.deleted else "")}
+
+
+def cmd_fetch(a, ms, rooms) -> dict:
+    """글에 붙은 파일을 받는다 — 못 받아도 이름과 링크는 낸다."""
+    conv, _ = people_in(a.room, ms, rooms)
+    m = message_at(conv, a.message, ms)
+    files = [f for f in m.files if not a.name or a.name.lower() in f[0].lower()]
+    if not files:
+        raise Refused("그 글에 붙은 파일의 이름을 못 읽었다 — 사람이 Teams 에서 연다" if not m.files else
+                      f"그 이름의 파일이 없다 — 붙은 것: {' · '.join(name for name, _ in m.files)}")
+    folder = SAVE_ROOT / str(m.id)
+    folder.mkdir(parents=True, exist_ok=True)
+    rows, why = [], []
+    with G.Line("files", answer_s=FETCH_S) as to_server:
+        for name, link in files:
+            path = unused(folder / NOT_A_NAME.sub("_", name))
+            got = F.fetch(to_server, link, path)
+            rows.append({"name": name, "link": link, **({"path": str(path)} if got.state == "sent" else {})})
+            if got.state != "sent":
+                why.append(got.say(NOT_GOT))
+    return {"ok": not why, "files": rows,
+            **({"error": f"못 받은 파일이 있다 — {why[0]}. 사람은 그 link 를 브라우저에서 열어 볼 수 있다"} if why else {"next": FETCHED})}
+
+
+def unused(path: pathlib.Path) -> pathlib.Path:
+    """아직 없는 이름 — 앞서 받은 것을 사람이 고쳤을 수 있어 덮지 않는다."""
+    n, free = 1, path
+    while free.exists():
+        n += 1
+        free = path.with_name(f"{path.stem} ({n}){path.suffix}")
+    return free
+
+
+def login(ability: str) -> dict:
+    got = G.login(ability)
+    ok = got.state == "ok"
+    return {"ok": ok, "next" if ok else "error": got.say() + (f". {OTHER_WAY[ability]}" if not ok and ability in OTHER_WAY else "")}
+
+
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="company_teams.py", description="이 PC 의 Teams 앱이 받아 둔 채팅을 읽는다 — 읽기만 한다")
+    p = argparse.ArgumentParser(prog="company_teams.py", description="이 PC 의 Teams 앱이 받아 둔 채팅을 읽고, 보내고 · 답장하고 · 내 글을 지운다")
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("rooms", help="방 목록 — 가장 나중 글이 온 방부터")
     r.add_argument("--days", type=int, help="이 날 수 안에 글이 온 방만")
     r.add_argument("--who", help="참여자 이름에 이 말이 든 방만")
     r.add_argument("--topic", help="방 이름(회의 제목 · 단체방 이름)에 이 말이 든 방만")
     d = sub.add_parser("read", help="방 하나의 글 — 기간이 없으면 마지막 줄들")
-    d.add_argument("room", help="rooms 가 낸 room(열쇠) 또는 n(번호)")
+    d.add_argument("room", help="rooms 가 낸 room(열쇠) · 나(나에게 채팅)")
     d.add_argument("--from", dest="since", help="이 날부터(YYYY-MM-DD)")
     d.add_argument("--to", dest="until", help="이 날까지(YYYY-MM-DD)")
     d.add_argument("--last", type=int, help="마지막 이 수만큼")
@@ -226,28 +475,66 @@ def parser() -> argparse.ArgumentParser:
     f.add_argument("words", nargs="+", help="다 들어야 하는 낱말")
     f.add_argument("--who", help="보낸 사람 이름에 이 말이 든 줄만")
     f.add_argument("--days", type=int, help="이 날 수 안의 줄만")
+    t = sub.add_parser("fetch", help="글에 붙은 파일을 이 PC 로 받는다")
+    t.add_argument("room", help="rooms 가 낸 room(열쇠) · 나(나에게 채팅)")
+    t.add_argument("message", help="read · find 가 낸 그 글의 id")
+    t.add_argument("--name", help="이름에 이 말이 든 파일만")
+    for name, said in (("draft", "방의 입력칸에 글 · 파일을 넣는다 — 전송은 사람이 Enter"),
+                       ("send", "방에 글을 보낸다 — 화면 · 키보드를 안 건드린다"),
+                       ("reply", "글 하나에 인용 답장을 단다 — 화면 · 키보드를 안 건드린다"),
+                       ("delete", "내가 보낸 글 하나를 지운다 — 열쇠 없이 부르면 지울 글을 보이기만 한다")):
+        w = sub.add_parser(name, help=said)
+        w.add_argument("room", nargs="?" if name == "send" else None, help="rooms 가 낸 room(열쇠)" + ("" if name == "draft" else " · 나(나에게 채팅)"))
+        if name in ("reply", "delete"):
+            w.add_argument("message", help="read · find 가 낸 그 글의 id")
+        if name == "delete":
+            w.add_argument("--confirm", help="먼저 부른 delete 가 낸 confirm — 사람이 「지워」라고 한 뒤에만 준다")
+        else:
+            w.add_argument("text", nargs="?", help="넣을 글 — 줄바꿈은 그대로 든다" + ("(꾸밈 없이)" if name == "draft" else
+                           ". 마크다운(굵게 · 목록 · 표 · 제목 · 인용 · 구분선 · [제목](주소) · 코드)은 Teams 의 꾸밈으로 서고, 방 사람의 「@이름」은 언급이 된다"))
+            w.add_argument("--body-file", help="글이 든 UTF-8 파일 — 따옴표 · 표가 든 긴 글을 셸이 깨지 않게")
+            w.add_argument("--file", action="append", default=[], metavar="파일", help="함께 보낼 파일 · 그림(여러 번)")
+        if name in ("send", "reply"):
+            w.add_argument("--ecm", action="append", default=[], metavar="문서열쇠", help="문서함 문서의 링크 — 늘 지금 판이고 권한이 있는 분만 연다(여러 번)")
+            w.add_argument("--ecm-file", action="append", default=[], metavar="문서열쇠", help="문서함 문서를 파일로 붙인다 — 사람이 파일로 달라고 했을 때만(여러 번)")
+            w.add_argument("--ai-ok", action="store_true", help="--ecm-file 이 등급에서 멈춘 뒤(종료 7) 사람이 된다고 했을 때만")
+        if name == "send":
+            add_people_file(w, "방이 아직 없는 분께 처음 보낼 때 방 대신 준다")
+    g = sub.add_parser("login", help="회사 계정의 로그인 · 허락 창을 띄우고 사람이 끝내기를 기다린다(5 분까지)")
+    g.add_argument("--for", dest="ability", choices=tuple(G.ABILITIES), default="send", help="send 글 보내기(기본) · files 파일 붙이기와 받기 · new-chat 새 1:1 방")
     return p
 
 
-COMMANDS = {"rooms": cmd_rooms, "read": cmd_read, "find": cmd_find}
+COMMANDS = {"rooms": cmd_rooms, "read": cmd_read, "find": cmd_find, "fetch": cmd_fetch, "draft": cmd_draft, "send": cmd_post, "reply": cmd_post,
+            "delete": cmd_delete}
+ACTS = ("fetch", "draft", "send", "reply", "delete")   # 못 하면 종료 5 인 명령
 
 
 def main(argv: list[str] | None = None) -> int:
     a = parser().parse_args(argv)
+    if a.cmd == "send" and a.people_file and not a.text:      # 방 자리가 비었으니 하나만 온 말은 글이다
+        a.room, a.text = None, a.room
+    if a.cmd == "send" and bool(a.room) == bool(a.people_file):
+        return _fail(EXIT_ARGS, "방과 --people-file 가운데 하나만 준다 — --people-file 은 방이 아직 없는 분에게 쓴다")
+    if a.cmd == "login":
+        out = login(a.ability)
+        print(json.dumps(out, ensure_ascii=False))
+        return EXIT_OK if out["ok"] else EXIT_UNDONE
     try:
-        with T.snapshot() as d:
-            cache = T.read_cache(d)
+        cache = shelf.read()
     except T.CacheError as e:
         return _fail(EXIT_CACHE, str(e))
     try:
         out = COMMANDS[a.cmd](a, cache.messages, cache.rooms)
     except Refused as e:
         return _fail(EXIT_ARGS, str(e))
+    except Stop as e:
+        return _fail(e.code, str(e))
     if cache.wrapped:
         out["unread_values"] = cache.wrapped
         out["unread_note"] = "앱이 밖으로 싸 둔 큰 값이 있어 안 읽었다 — 아주 긴 글 몇 줄이 빠졌을 수 있다"
     print(json.dumps(out, ensure_ascii=False))
-    return EXIT_OK
+    return EXIT_UNDONE if a.cmd in ACTS and not out["ok"] else EXIT_OK
 
 
 if __name__ == "__main__":

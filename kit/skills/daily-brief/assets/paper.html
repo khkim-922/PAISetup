@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 지은 검토서와 회의 한 장의 틀 — 채우는 손은 scripts/paper_text.py 의 framed 다. 스크립트도 바깥도 부르지 않는다 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>$title</title>
+<style>
+  :root { --ink: #1b2430; --soft: #5b6675; --line: #dfe3e9; --main: #135058; --hot: #a83f0f; }
+  body { margin: 0; background: #eef0f3; color: var(--ink); font: 16.5px/1.7 "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif; word-break: keep-all; overflow-wrap: anywhere; }
+  main { max-width: 860px; margin: 32px auto; background: #fff; border-radius: 12px; padding: 44px 60px 56px; box-shadow: 0 6px 24px rgba(20, 40, 43, .08); }
+  h1 { font-size: 27px; line-height: 1.35; margin: 2px 0; letter-spacing: -.02em; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; line-height: 1.55; }
+  th { text-align: left; color: var(--soft); font-weight: 600; border-bottom: 2px solid var(--line); padding: 6px 14px 6px 0; }
+  td { vertical-align: top; border-bottom: 1px solid var(--line); padding: 9px 14px 9px 0; }
+  .scroll { overflow-x: auto; margin: 0 0 14px; }
+  small { color: var(--soft); font-size: 13px; }
+  /* 짚은 것마다 쓴 검토서 — 머리 띠에 보고 이름, 그 아래 왼쪽에 이름 · 오른쪽에 내용이 한 줄기로 서고, 접는 표시는 하나다 */
+  .points header { margin: -44px -60px 6px; padding: 26px 60px 24px; background: #cde3e4; border-radius: 12px 12px 0 0; }
+  .points header p { margin: 0; color: #35525a; font-size: 15px; }
+  .points header + .row { border-top: 0; }
+  .verdict { font-size: 21px; line-height: 1.45; font-weight: 700; }
+  .row h2:has(+ div > .verdict) { line-height: 31px; }
+  .row { display: grid; grid-template-columns: 112px 1fr; column-gap: 24px; border-top: 1px solid var(--line); padding: 22px 0; }
+  .row:last-child { padding-bottom: 0; }
+  .row h2 { margin: 0; font-size: 14.5px; line-height: 28px; font-weight: 600; color: var(--soft); }
+  .row.turn h2 { color: var(--hot); }
+  .row h3 { font-size: 16.5px; line-height: 28px; margin: 0; }
+  .row p { margin: 0; }
+  .row > div > * + * { margin-top: 6px; }
+  .points ul, .points ol { list-style: none; padding: 0; margin: 0; }
+  .points li + li { margin-top: 6px; }
+  .points .asks { counter-reset: n; }
+  .points .asks > li { counter-increment: n; position: relative; padding-left: 26px; }
+  .points .asks > li + li { margin-top: 18px; }
+  .asks > li::before { content: counter(n); position: absolute; left: 0; color: var(--main); font-weight: 700; }
+  .ask { font-weight: 600; }
+  .then { color: var(--soft); }
+  summary { cursor: pointer; list-style: none; position: relative; padding-left: 16px; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "›"; position: absolute; left: 0; color: var(--main); font-weight: 700; }
+  [open] > summary::before { transform: rotate(90deg); }
+  summary:hover { color: var(--main); }
+  summary:focus-visible { outline: 2px solid var(--main); outline-offset: 2px; border-radius: 3px; }
+  summary small { white-space: nowrap; }
+  .points .why { font-size: 15px; line-height: 1.65; margin: 4px 0 12px; padding: 12px 16px; background: #f6f7f9; border-radius: 6px; }
+  .points .why > * + * { margin-top: 8px; }
+  .points .why > * + p:has(> .tag) { margin-top: 16px; }
+  .why .tag { display: block; font-size: 13px; font-weight: 600; color: var(--soft); }
+  .why small { overflow-wrap: anywhere; white-space: normal; }
+  .why a { color: var(--main); text-decoration-color: var(--line); text-underline-offset: 3px; }
+  /* 회의 한 장 — 근거는 줄 끝에 작게 붙는다. 맨 줄은 사실, 세로줄은 이름을 앞세운 그분의 말, 바탕색이 든 줄은 비서의 해석이다 */
+  .src, .src a { color: #687383; font-size: 12.5px; font-weight: 400; }
+  .src a { display: inline-block; max-width: 100%; text-decoration-color: var(--line); text-underline-offset: 3px; }
+  .src a:hover { color: var(--main); }
+  .pack { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline var(--line); text-underline-offset: 3px; cursor: pointer; }
+  .pack:hover { color: var(--main); }
+  .packed { width: min(420px, 80vw); max-height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; box-shadow: 0 6px 24px rgba(20, 40, 43, .18); line-height: 2; }
+  .packed a { margin-right: 14px; }
+  .row .side { padding-left: 14px; border-left: 2px solid var(--line); }
+  .read { padding: 7px 14px; background: #f2f6f6; border-radius: 6px; }
+  .read b { color: var(--main); font-size: 13.5px; margin-right: 4px; }
+  .way > li { display: grid; grid-template-columns: 88px 1fr; column-gap: 12px; }
+  .way > li > b { color: var(--main); font-size: 15px; line-height: 28px; }
+  .way > li:has(> b:empty) { grid-template-columns: 1fr; }
+  .way > li > b:empty { display: none; }
+  .way > li > div > * + * { margin-top: 6px; }
+  .meeting .scroll { margin-bottom: 0; }
+  .meeting :is(td, th) { overflow-wrap: normal; padding-right: 10px; }
+  .meeting td:first-child { min-width: 72px; }
+  .meeting * + .way { margin-top: 16px; }
+  .meeting .row > div > * + h3 { margin-top: 22px; }
+  .meeting .verdict .src { display: block; line-height: 22px; }
+  .row > div > p + h3 { margin-top: 18px; }
+  @media (max-width: 760px) { main { margin: 0; border-radius: 0; padding: 24px 20px; } .row { grid-template-columns: 1fr; padding: 16px 0; } .points header { margin: -24px -20px 0; padding: 20px; border-radius: 0; } }
+  @media print { body { background: #fff; font-size: 11pt; } main { margin: 0; padding: 0; box-shadow: none; max-width: none; }
+    details::details-content { content-visibility: visible; block-size: auto; } .points .why { font-size: 10pt; } summary::before { content: ""; } summary { padding-left: 0; }
+    .row { grid-template-columns: 80px 1fr; } .points header { margin: 0; } h3, .ask, .then, summary, .tag { break-after: avoid; } * { print-color-adjust: exact; } }
+</style>
+</head>
+<body>
+<main>
+$body
+</main>
+</body>
+</html>

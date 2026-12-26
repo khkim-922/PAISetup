@@ -1,17 +1,10 @@
-"""시계의 작업 스케줄러 손 — 작업 하나(`TASK_NAME`)가 보고 시각마다 하루 한 번과 로그온할 때 `clock.py tick` 을 창 없이(pythonw) 부르게
-정의를 짓고, 보고 시각표가 바뀌면 걸린 시계의 시각을 따라 고친다. 작업의 틀과 schtasks · PowerShell 을 띄우고 그 출력을 푸는 몸은 곁의
-`task_base` 가 든다(스킬 mailbox-scan 의 원본을 베낀 몸이다). 깨우는 때(`<Triggers>`)와 한 번만 도는 작업의 틀(`ONCE_DEFINITION`) · 정의를
-받나 묻는 PowerShell(`VALIDATE_PS`)은 이 시계만 쓰니 여기 든다.
-되풀이하지 않는다 — 깬 판 하나가 로그인 · 메일함 읽기 · 띄우기를 하고, 띄운 보고의 끝은 지킴이가 판 한 번으로 받는다(`loan.wake_after`). 로그온
-뒤 첫 판은 바탕(`LOGON_DELAY_MIN`)만 기다린다 — 보고 시각이 지나 PC 를 켜셨으면 그 판이 곧 로그인하고 보고를 띄운다.
+"""시계의 작업 스케줄러 손 — 작업 하나(`TASK_NAME`)가 보고 시각마다 하루 한 번과 로그온할 때 `clock.py tick` 을 창 없이(pythonw) 부르게 정의를
+짓고, 보고 시각표가 바뀌면 걸린 시계를 따라 고친다. 작업의 틀과 schtasks 를 띄우고 푸는 몸은 `task_base` 가
+든다. 왜 되풀이하지 않나는 `references/DESIGN-unattended.md` 「정한 시각의 보고」가 든다.
 
-    xml = task_xml(times=["07:30"], home=경로, hand=경로, enabled=참)   # 등록할 정의(UTF-16 으로 쓴다 — schtasks /XML 이 그 꼴을 받는다)
-    arguments_parts(d["arguments"])                     # 걸린 정의의 인자를 거는 꼴의 칸(입구 · 사용자 폴더 · 손)으로 — 그 꼴이 아니면 None
-    times_of(xml)                                       # 걸린 정의가 깨우는 보고 시각들(「HH:MM」 정렬)
-    line = follow(home, times)                          # 보고 시각표가 바뀐 뒤 — 이 홈을 부르는 걸린 시계를 그 시각으로 다시 건다
-    xml = give_back_xml(at=때, home=경로, hand=경로)    # 돌려줄 때에 시계 판 한 번을 부르는 한 번만의 작업(GIVE_BACK_TASK_NAME)
-    ok = accepted(task_base.ask(validate_command(), env=validate_env(xml_path)))   # 작업 스케줄러가 정의를 받나(등록 안 함)
-"""
+    xml = task_xml(times=["07:30"], home=경로, hand=경로, enabled=참)   # 등록할 정의(UTF-16 으로 쓴다)
+    held, said = hung() · line = follow(home, times)                    # 걸린 시계를 읽는다 · 그 시각으로 다시 건다
+    xml = give_back_xml(at=때, home=경로, hand=경로)                    # 돌려줄 때에 시계 판 한 번을 부르는 한 번만의 작업"""
 
 from __future__ import annotations
 
@@ -19,16 +12,16 @@ import os
 import pathlib
 import re
 from datetime import datetime, timedelta
+from typing import NamedTuple
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape
 
 import task_base as TB
-from task_base import DEFINITION, SCAN_LOGON_DELAY_MIN, Answer, template_pattern, user_id, windowless_python
+from task_base import DEFINITION, LOGON_DELAY_MIN, Answer, template_pattern, user_id, windowless_python
 from unattended_const import CLOCK_ENTRY, CLOCK_TIME_LIMIT_MIN, CLOCK_XML_FILE, HERE
 
 TASK_LEAF = "daily-brief"                       # 작업의 이름 — 사람이 읽는 줄이 이 이름으로 댄다
 TASK_NAME = r"\mail-secretary" + "\\" + TASK_LEAF   # 사용자 폴더와 같은 이름의 작업 폴더 — 옛 판의 스캔 작업(mailbox-scan)이 섰던 자리다
-LOGON_DELAY_MIN = SCAN_LOGON_DELAY_MIN          # 로그온 뒤 첫 판까지 — 바탕 그대로(보고 시각이 지나 켠 PC 가 곧 보고한다)
 DESCRIPTION = ("일일 보고의 시계 — 보고 시각마다와 로그온할 때 깨어, 그 칸의 보고가 아직이면 메일함 스캔에 한 판을 청해 보고를 "
                "띄운다")   # 작업 스케줄러 화면에 보이는 설명
 TASK_NS = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
@@ -75,7 +68,7 @@ ONCE_TRIGGERS = """<Triggers>
   </Triggers>"""
 ONCE_DEFINITION = (re.sub(r"<Triggers>.*?</Triggers>", lambda _: ONCE_TRIGGERS, DEFINITION, flags=re.S).replace("{enabled}", "true")
                    .replace("    <ExecutionTimeLimit>", "    <DeleteExpiredTaskAfter>PT0S</DeleteExpiredTaskAfter>\n    <ExecutionTimeLimit>"))
-# ↑ 바탕(스킬 mailbox-scan 의 원본)의 꼴이 바뀌어 갈 자리가 사라지면 지우는 줄 없이 조용히 선다 — 그때는 싣는 순간 멈춘다
+# ↑ 바탕의 꼴이 바뀌어 갈 자리가 사라지면 지우는 줄 없이 조용히 선다 — 그때는 싣는 순간 멈춘다
 assert ONCE_DEFINITION.count("<EndBoundary>") == ONCE_DEFINITION.count("<DeleteExpiredTaskAfter>") == 1 and "{enabled}" not in ONCE_DEFINITION
 
 
@@ -113,21 +106,33 @@ def times_of(xml: str) -> list[str]:
     return sorted(s[11:16] for s in starts if len(s) >= 16)
 
 
-def follow(home: pathlib.Path, times: list[str]) -> str:
-    """보고 시각표가 바뀐 뒤 — 걸린 시계가 이 사용자 폴더를 거는 꼴로 부르고 깨우는 시각이 `times` 와 다르면, 그 손 · 켜짐 그대로 그 시각으로
-    다시 건다. 시계가 없거나 · 손으로 고친 꼴이거나 · 다른 사용자 폴더를 부르면 안 건드린다. 내는 것 — 다시 걸었으면 끝 줄의 구절, 아니면 ""."""
+class Hung(NamedTuple):
+    """걸린 시계 — 정의의 칸(`task_base.read_definition`) · 날마다 깨우는 시각 · 인자를 거는 꼴의 칸(손으로 고친 꼴이면 None)."""
+    definition: dict[str, str]
+    times: list[str]
+    parts: dict[str, str] | None
+
+
+def hung() -> tuple[Hung | None, str]:
+    """걸린 시계를 작업 스케줄러에 묻는다 — (걸린 것, ""). 없거나 못 읽었으면 (None, 작업 스케줄러의 말)."""
     done = TB.ask(TB.query_command(TASK_NAME))
     if done.code != 0:
-        return ""
+        return None, (done.out + done.err).strip()
     xml = done.out.strip()
-    d = TB.read_definition(xml)
-    parts = arguments_parts(d["arguments"])
-    if parts is None or not same_path(parts["home"], home):
-        return ""
-    if times_of(xml) == sorted(times):
+    definition = TB.read_definition(xml)
+    return Hung(definition, times_of(xml), arguments_parts(definition["arguments"])), ""
+
+
+def follow(home: pathlib.Path, times: list[str]) -> str | None:
+    """보고 시각표가 바뀐 뒤 — 걸린 시계가 이 사용자 폴더를 거는 꼴로 부르고 깨우는 시각이 `times` 와 다르면 그 시각으로 다시 건다. 손으로 고친 꼴이거나
+    다른 사용자 폴더를 부르면 안 건드린다. 내는 것 — 다시 걸었으면 끝 줄의 구절, 안 건드렸으면 "", 걸린 시계가 없으면 None."""
+    held, _ = hung()
+    if held is None:
+        return None
+    if held.parts is None or not same_path(held.parts["home"], home) or held.times == sorted(times):
         return ""
     path = home / CLOCK_XML_FILE
-    TB.write_xml(path, task_xml(times=times, home=home, hand=pathlib.Path(parts["hand"]), enabled=TB.is_enabled(d)))
+    TB.write_xml(path, task_xml(times=times, home=home, hand=pathlib.Path(held.parts["hand"]), enabled=TB.is_enabled(held.definition)))
     return FOLLOWED if TB.ask(TB.register_command(TASK_NAME, path)).code == 0 else FOLLOW_REFUSED
 
 
@@ -136,16 +141,12 @@ FOLLOW_REFUSED = " · ⚠ 시계를 그 시각으로 못 고쳤다(작업 스케
 
 
 def give_back_xml(*, at: datetime, home: pathlib.Path, hand: pathlib.Path) -> str:
-    """돌려줄 때(`at` · 이 PC 의 시각)에 시계 판 한 번을 부르는 한 번만의 작업 정의 — 부르는 명령은 시계 작업과 같다(`tick_arguments`)."""
-    return once_definition(description=GIVE_BACK_DESCRIPTION, at=at, limit=CLOCK_TIME_LIMIT_MIN, arguments=tick_arguments(home, hand), workdir=HERE)
-
-
-def once_definition(*, description: str, at: datetime, limit: int, arguments: str, workdir: pathlib.Path) -> str:
-    """한 번만 도는 작업의 정의(XML) — 그 때(`at` · 이 PC 의 시각)에 한 번 깨고, 그 때를 놓쳤으면 깰 수 있을 때 곧 돈다(틀은 `ONCE_DEFINITION`)."""
+    """돌려줄 때(`at` · 이 PC 의 시각)에 시계 판 한 번을 부르는 한 번만의 작업 정의 — 부르는 명령은 시계 작업과 같다(`tick_arguments`). 그 때를
+    놓쳤으면 깰 수 있을 때 곧 돈다."""
     ends = at + timedelta(minutes=ONCE_EXPIRE_MIN)
-    return ONCE_DEFINITION.format(description=escape(description), start=at.strftime("%Y-%m-%dT%H:%M:%S"), end=ends.strftime("%Y-%m-%dT%H:%M:%S"),
-                                  user=escape(user_id()), limit=limit, pythonw=escape(str(windowless_python())), arguments=escape(arguments),
-                                  workdir=escape(str(workdir)))
+    return ONCE_DEFINITION.format(description=escape(GIVE_BACK_DESCRIPTION), start=at.strftime("%Y-%m-%dT%H:%M:%S"),
+                                  end=ends.strftime("%Y-%m-%dT%H:%M:%S"), user=escape(user_id()), limit=CLOCK_TIME_LIMIT_MIN,
+                                  pythonw=escape(str(windowless_python())), arguments=escape(tick_arguments(home, hand)), workdir=escape(str(HERE)))
 
 
 def validate_command() -> list[str]:

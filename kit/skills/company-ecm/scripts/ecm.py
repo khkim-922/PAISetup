@@ -1612,7 +1612,9 @@ def read_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool 
     try:
         got = extract_text(opened.path, reader=reader, picks=picks, shots=shots)
     except ReadError as exc:
-        raise ReadError(f"{exc} — 받은 파일: {opened.path}", stepped=getattr(exc, "stepped", False)) from exc
+        unread = ReadError(f"{exc} — 받은 파일: {opened.path}", stepped=getattr(exc, "stepped", False))
+        unread.received = str(opened.path)
+        raise unread from exc
     return ReadResult(got.text, got.summary, opened, window, got.plain, got.shots)
 
 
@@ -2189,11 +2191,14 @@ def read_gate(ecm: Ecm, args) -> None:
 
 
 def cmd_link(args, ecm: Ecm) -> int:
-    """지금 판의 열쇠로 보기 링크를 짓고 말한다(준 열쇠가 지난 판이면 그렇다고)."""
+    """지금 판의 열쇠로 보기 링크를 짓고 말한다(준 열쇠가 지난 판이면 그렇다고). ``--json`` 이면 끝 줄에 다른 손이 읽을 JSON 을 낸다."""
     now = ecm.current_key(args.object_id)
     if older_key(args.object_id, now):   # 머리를 말한 뒤 doc 열쇠를 묻는다 — 뒤에서 멈춰도 지난 판이라는 말은 남는다
         older_link_words(now)
-    link_words(ecm.view_link(now, ecm.doc_key(now)))
+    link = ecm.view_link(now, ecm.doc_key(now))
+    link_words(link)
+    if args.json:
+        print(json.dumps({"name": ecm.doc_state(now).title, "object_id": now, "link": link}, ensure_ascii=False))
     return EXIT_OK
 
 
@@ -2452,6 +2457,8 @@ def read_route(args) -> ReadRoute:
     picks = pick_args(args.sheets, args.slides, args.max_cells, args.pages, range_=args.range, outline=args.outline, ocr=args.ocr,
                       tables=args.tables)
     kept = None if args.fresh else kept_text(args.object_id)
+    if getattr(args, "json", False) and kept is not None and still_received(kept.received) is None:
+        kept = None                      # 부르는 손이 받을 것은 파일이다 — 에이전트가 비웠으면 다시 받는다
     laid = laid_plain(args, picks, kept)
     picked = None if args.fresh or laid is not None else kept_picked(args.object_id, picks)
     received = still_received(kept.received) if picks and laid is None and picked is None and kept is not None else None
@@ -2472,10 +2479,26 @@ def cmd_read(args, ecm: Ecm) -> int:
     """문서의 글자를 말한다 — 길(``read_route``)마다의 손으로: 표만 고른 읽기는 남긴 평문에서(``read_laid_tables``), 고름은
     같은 고름으로 남긴 장이 있으면 그것으로, 아니면 ``read_picked``, 남긴 글자가 있으면 그것으로(``read_from_kept``), 아니면 새로 받아(``read_fresh``).
     길을 고르기 전에 준 열쇠가 지난 판이면 지금 판의 열쇠로 옮기고(``current_route``) 답 머리에 그렇다고 이른다 — ``--this-version`` 이면 준 판
-    그대로 읽고 읽은 뒤에 지난 판이라고 이른다."""
+    그대로 읽고 읽은 뒤에 지난 판이라고 이른다. ``--json`` 이면 끝 줄에 다른 손이 읽을 받은 파일의 자리를 JSON 으로 낸다."""
     route = prechecked(args, read_route)
     if not getattr(args, "this_version", False):
         route = current_route(ecm, args, route)
+    code, path = EXIT_OK, ""
+    try:
+        code = read_by(ecm, args, route)
+    except ReadError as exc:             # 글자가 안 나와도 파일은 왔다 — ``--json`` 으로 부른 손이 쓰는 것은 파일이다
+        if not args.json or not exc.received:
+            raise
+        path = exc.received
+    if args.json:
+        kept = None if path else kept_text(args.object_id)
+        print(json.dumps({"name": ecm.doc_state(args.object_id).title, "object_id": args.object_id,
+                          "path": path or (str(kept.received) if kept else "")}, ensure_ascii=False))
+    return code
+
+
+def read_by(ecm: Ecm, args, route: ReadRoute) -> int:
+    """가린 길(``route``)의 손 하나를 부른다."""
     if route.laid is not None:
         return read_laid_tables(ecm, args, route.kept, route.laid)
     if route.picked is not None:
@@ -3110,7 +3133,7 @@ ARGS = {
                                                           f"{CABINET_ALL_MAX} 곳까지). 안 주면 내 문서함")),
     "page": (("--page",), dict(type=int, default=1)),
     "per_page": (("--per-page",), dict(type=int, default=DEFAULT_PER_PAGE)),
-    "json": (("--json",), dict(action="store_true", help="줄마다 JSON 으로 낸다")),
+    "json": (("--json",), dict(action="store_true", help="다른 손이 읽을 JSON — list 는 줄마다, 문서 하나의 명령은 끝 줄에")),
     "cabinet": (("cabinet",), dict(help="문서함 — cabinets 의 열쇠(cab…) · 이름(일부 · 여럿이 걸리면 후보를 내고 멈춘다)")),
     "parent": (("--parent",), dict(default="", help="이 폴더(fdr…) 아래 층 — 안 주면 문서함 바로 아래")),
     "find": (("--find",), dict(default="", help="이름이 꼭 맞는 폴더를 나무 전체에서 찾아 경로와 열쇠를 낸다 — 없으면 이름에 그 글이 "
@@ -3131,8 +3154,8 @@ ARGS = {
                                                  "잇는다. 목차의 범위 안에서 고른다(넘친 자리는 잘라 받는다)")),
     "outline": (("--outline",), dict(action="store_true", help="구조만 받는다 — 엑셀은 목차와 시트마다 앞 몇 행, 파워포인트는 장 제목, "
                                                                "워드 · PDF 는 쪽 수와 머리말. 다른 고름과 함께 주지 않는다")),
-    "ocr": (("--ocr",), dict(action="store_true", help="스캔본 PDF 의 고른 쪽(--pages 와 함께)을 판독한다 — 글이 빈 PDF 를 사람이 스캔본이라고 "
-                                                         "했을 때만. 판독 글과 그 쪽 그림을 함께 남긴다(수치 · 고유명사는 그림과 대조한다)")),
+    "ocr": (("--ocr",), dict(action="store_true", help="스캔본 PDF 의 고른 쪽(--pages 와 함께)을 판독한다 — 글이 빈 PDF 가 스캔본일 때만. "
+                                                         "판독 글과 그 쪽 그림을 함께 남긴다(수치 · 고유명사는 그림과 대조한다)")),
     "fresh": (("--fresh",), dict(action="store_true",
                                  help="남겨 둔 글자(같은 고름으로 남긴 고른 글자도)가 있어도 문서를 다시 받는다 — 표 · 그림을 뜨려고 받은 파일이 있어야 하거나 남긴 글자가 이상할 때")),
     "this_version": ((THIS_VERSION_FLAG,), dict(action="store_true",
@@ -3283,7 +3306,7 @@ FINGERS = {
                        "변경 · 활용 건수도", ("object_id", "page", "h_per_page", "more"), cmd_versions),
     "latest": Finger("문서", "옛 열쇠(메일 · 게시판에 남은 지난 판) → 지금 판의 열쇠", ("object_id",), cmd_latest),
     "link": Finger("문서", "문서의 보기 링크 — 화면의 「URL 복사」 꼴을 지금 판의 열쇠로 짓는다(서버에 임시 파일을 안 짓는다). 권한이 있는 "
-                   "사람에게만 열린다", ("object_id",), cmd_link),
+                   "사람에게만 열린다", ("object_id", "json"), cmd_link),
     "mail-attach": Finger("문서", "메일로 첨부하기 — 문서들의 지금 판을 가리키는 쪽지를 붙인 빈 임시메일을 내 메일함에 짓는다(안 나간다 · "
                           "받는 사람 · 글은 company-mail 의 draft draft 가 얹는다)", ("object_ids", "json"), cmd_mail_attach, mutating=True,
                           check=lambda a: [_object_id(k) for k in a.object_ids]),
@@ -3295,7 +3318,7 @@ FINGERS = {
                    ("object_id", "allow_picker", "this_version"), cmd_open, agent=True),
     "read": Finger("보기", "문서를 받아 글자를 뽑고 창을 닫는다 — 글자는 문서 열쇠로 남고, 같은 열쇠는 남긴 글자로 답한다",
                    ("object_id", "allow_picker", "ai_ok", "as_file", "fresh", "this_version", "sheets", "slides", "pages", "tables", "max_cells", "range", "outline",
-                    "ocr"), cmd_read, agent=lambda a: prechecked(a, read_route).needs_agent,
+                    "ocr", "json"), cmd_read, agent=lambda a: prechecked(a, read_route).needs_agent,
                    check=read_route),
     "edit": Finger("편집", "잠그고 읽기 쓰기로 연다 — 바꿀 것을 주면 열린 창에서 고쳐 저장하고, --desc 면 올리기 미리 보기까지",
                    ("object_id", "ai_ok", *EDIT_CHANGE_ARGS, "desc_opt"), cmd_edit, mutating=True, check=changes_of, agent=True),

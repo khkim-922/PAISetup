@@ -180,6 +180,7 @@ def group_row(fld: Field, ms: list[Unit], low: float) -> list[str]:
     return ["GROUP", str(len(ms)), f"{low:.2f}", places]
 
 
+# count.js 는 닫는 괄호 줄에 서로 다른 말을 잇는다 — jscpd 가 몸 뒤의 줄바꿈까지 한 줄로 세어, 네 줄 몸도 제 문턱(5 줄)에 든다
 CONTROLS = [
     *(Control(f"+ 단위 north · south 의 tally(count{ext})는 같은 이름에 같은 몸이고 jscpd 문턱(5 줄)보다 짧다", "same_bodies/pos",
               row_with("GROUP", f"north/count{ext}", f"south/count{ext}", "tally"))

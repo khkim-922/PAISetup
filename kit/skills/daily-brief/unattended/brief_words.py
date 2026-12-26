@@ -1,11 +1,5 @@
-"""보고 시각표의 말 — 칸의 상태(`brief_state`)와 시각표를 사람에게 할 말로 옮긴다: 거는 말 · 거절의 말 · status 의 한 시각 · 건너뛴 칸의
-줄(부탁 글 · 지난날) · 칸의 메일 기록 · 보고 창에 돌려 적는 말. 셈은 다른 조각이 하고 여기는 말만 짓는다.
-
-    words = window_words(windows(times, now))    # 거는 말 · status 가 함께 쓰는 「언제 띄우나」 한 구절
-    refused = room_words(first_tight(times, added))   # 기다릴 틈이 모자란 시각이 있으면 거절의 말 — 받으면 ""
-    lines = told_words(untold(...), before)      # 보고가 아직 말하지 않은 칸 · 못 간 메일의 줄(셈은 brief_state.untold)
-    line = slot_line(v, state, cause, login)     # status 의 한 시각(셈은 brief_state.slot_state · status_state · skip_cause · slot_login)
-"""
+"""보고 시각표의 말 — 칸의 상태와 시각표를 사람에게 할 말로 옮긴다: 거는 말 · 거절의 말 · status 의 줄 · 건너뛴 칸의 줄 · 메일 기록 · 보고 창에
+돌려 적는 말. 셈은 다른 조각(`brief_state` · `brief_slots`)이 하고 여기는 말만 짓는다."""
 
 from __future__ import annotations
 
@@ -19,11 +13,14 @@ from brief_kinds import (AHEAD, AWAY_LATE, AWAY_LEFT, AWAY_MARK_FAILED, AWAY_MAR
                          STALE, UNREAD, WAITING, WRITING, Slot, Told, SCAN_LATE, SCAN_STOPPED, SCAN_UNREACHED)
 from brief_const import GAP_CLOSE, GAP_END, ROOM_CLOSE, ROOM_END
 from brief_slots import latest_start
+from launch_base import Cli
 
 SCAN_MISSED_WORDS = {SCAN_LATE: "앞 판이 시한 안에 안 끝났다", SCAN_STOPPED: "스캔이 멈췄다", SCAN_UNREACHED: "스캔을 못 불렀다"}   # 청한 판이 안 돈 까닭
 CHOSEN_UNREAD = "고르신 때를 못 읽어 따르지 않았습니다 — 대화에서 말씀해 주세요"   # 보고 창이 낸 고른 때를 못 읽었을 때 그 창에 돌려 적는 말
+CLOCK_REFUSED = ("⚠ 다만 이 PC 의 작업 스케줄러가 바뀐 시각을 받지 않아 보고가 제때 안 뜰 수 있습니다 — 대화에서 「보고 시각 다시 걸어 줘」 하고 "
+                 "말씀해 주세요")   # 창에서 고르신 시각을 시계(`clock_task.follow`)에 못 걸었을 때 그 창에 적는 말
 TRY_WORDS = {C.SESSION_LOST: "세션 없음", C.SESSION_ERROR: "손이 답을 못 냄"}
-SKIP_WORDS = {NO_RUN: "그 사이 스캔 판이 안 돌아(PC 꺼짐 · 로그온 전 · 작업이 꺼짐)",
+SKIP_WORDS = {NO_RUN: "그 사이 시계가 안 돌아(PC 꺼짐 · 로그온 전 · 작업이 꺼짐)",
               SCAN_MISSED: "시계 판은 돌았는데 청한 메일함 스캔 한 판을 못 받아", HAND_ERROR: "회사 메일 손이 사내 세션을 못 살펴봐",
               LOGIN_UNSET: "사내 세션이 없고 스스로 로그인도 안 서", NO_SESSION: "사내 세션이 없어"}
 
@@ -40,20 +37,20 @@ LOGIN_MISSING = "⚠ 이 PC 에서 로그인 입구(스킬 ep-login)나 node 를
 def switch_way(kind: str) -> str:
     """다른 앱으로 바꾸는 길의 한 구절 — 그 앱(`kind`)의 한도가 찼거나 로그인이 풀려 보고가 안 설 때 사람이 고를 수 있게 댄다."""
     other = C.CLI_CLAUDE if kind == C.CLI_COPILOT else C.CLI_COPILOT
-    return f"{C.APP_NAMES[other]} 로 바꾸시려면 「보고는 {C.APP_NAMES[other]} 로 해 줘」 — clock.py copilot {'off' if kind == C.CLI_COPILOT else 'on'}"
+    return f"{C.APP_BY[other]} 바꾸시려면 「보고는 {C.APP_BY[other]} 해 줘」 — clock.py copilot {'off' if kind == C.CLI_COPILOT else 'on'}"
 
 
 def by_app(launched: dict[str, Any]) -> str:
     """어느 앱으로 띄운 보고인가의 한 구절 — 고르신 앱을 못 읽은 채 띄웠으면 그렇다고 댄다. 앱을 안 적은 옛 기록이면 ""."""
     kind = launched.get("cli")
     unread = "(고르신 앱을 적은 파일을 못 읽어 걸어 둔 대로) " if launched.get("app_unread") else ""
-    return f"{unread}{C.APP_NAMES[kind]} 로 " if kind in C.APP_NAMES else ""
+    return f"{unread}{C.APP_BY[kind]} " if kind in C.APP_NAMES else ""
 
 
 def app_hint(launched: dict[str, Any]) -> str:
-    """띄운 보고가 안 섰을 때 붙이는 말 — 그 앱의 한도 · 로그인을 먼저 보게 하고 바꾸는 길을 댄다. 앱을 안 적은 옛 기록이면 ""."""
+    """띄운 보고가 안 섰을 때 붙이는 말 — 그 앱의 한도 · 로그인 · 회사 키를 먼저 보게 하고 바꾸는 길을 댄다. 앱을 안 적은 옛 기록이면 ""."""
     kind = launched.get("cli")
-    return f". {C.APP_NAMES[kind]} 의 한도가 찼거나 로그인이 풀렸을 수 있다 — {switch_way(kind)}" if kind in C.APP_NAMES else ""
+    return f". {C.APP_NAMES[kind]} 의 한도(회사 API 면 이번 달 예산)가 찼거나, 로그인이 풀렸거나 회사 키가 회수됐을 수 있다 — {switch_way(kind)}" if kind in C.APP_NAMES else ""
 
 
 def in_force(setting: dict[str, Any] | None) -> str:
@@ -84,7 +81,7 @@ def gap_words(other: str | None, room: int) -> str:
 
 
 def room_words(tight: tuple[str, str | None, int] | None) -> str:
-    """틈이 모자란 시각(`brief_slots.first_tight`)의 거절의 말 — 그 시각에는 시계 판이 안 돌아 보고가 날마다 안 뜬다. 모자란 데가 없으면 ""."""
+    """틈이 모자란 시각(`brief_slots.first_tight`)의 거절의 말 — 모자란 데가 없으면 ""."""
     if tight is None:
         return ""
     who, other, room = tight
@@ -93,9 +90,10 @@ def room_words(tight: tuple[str, str | None, int] | None) -> str:
     return ROOM_END.format(who=who, gap=room, latest=latest_start())
 
 
-def window_reply(taken: list[str], gone: list[str], dropped: list[tuple[str, str | None, int]], untouched: bool, now: dict[str, Any] | None) -> str:
-    """보고 창에 돌려 적을 말 — 걸지 않은 시각을 다 까닭과 함께, 더하고 뺀 것을 사실대로 댄다. `untouched` 는 고르신 것이 있는데 시각표가 안
-    바뀌었다, `now` 는 건 뒤 다시 읽은 시각표다."""
+def window_reply(taken: list[str], gone: list[str], dropped: list[tuple[str, str | None, int]], untouched: bool, clock_refused: bool,
+                 now: dict[str, Any] | None) -> str:
+    """보고 창에 돌려 적을 말 — 걸지 않은 시각은 까닭과 함께. `untouched` 는 고르신 것이 있는데 시각표가 안 바뀌었다, `clock_refused` 는 작업 스케줄러가
+    거절해 시계가 그 시각에 안 깬다, `now` 는 건 뒤 다시 읽은 시각표다."""
     parts = []
     if dropped:
         parts.append("걸지 않은 시각: " + " · ".join(f"{t}({gap_words(other, room)})" for t, other, room in dropped)
@@ -104,12 +102,14 @@ def window_reply(taken: list[str], gone: list[str], dropped: list[tuple[str, str
         parts.append(" · ".join([*(f"{t} 을 더했습니다" for t in taken), *(f"{t} 을 뺐습니다" for t in gone)]))
     if not dropped and untouched:
         parts.append("걸린 시각표를 바꾸지 못했습니다")
+    if clock_refused:
+        parts.append(CLOCK_REFUSED)
     parts.append(in_force(now))
     return ". ".join(parts)
 
 
 def window_refusal(why: str, setting: dict[str, Any], detail: str = "") -> str:
-    """보고 창의 고름을 안 건 말 — 그 뒤 대화에서 바꾸셨다(STALE) · 시각의 꼴(BAD · `detail`) · 시각표를 못 읽었다(UNREAD · `detail`)."""
+    """보고 창의 고름을 안 건 말 — 까닭은 STALE · BAD(`detail`) · UNREAD(`detail`)."""
     if why == STALE:
         return f"창에서 고르신 뒤에 대화에서 시각을 바꾸셔서 창에서 고르신 것은 걸지 않았습니다. {in_force(setting)}"
     if why == UNREAD:
@@ -118,7 +118,7 @@ def window_refusal(why: str, setting: dict[str, Any], detail: str = "") -> str:
 
 
 def mail_words(status: str, mail: dict[str, Any], end: datetime, at: datetime) -> str:
-    """칸의 메일 기록의 한 구절 — 상태(`brief_state.mail_status`)를 말로. 판 끝 · status 가 같은 말을 쓴다."""
+    """칸의 메일 기록의 한 구절 — 판 끝과 status 가 함께 쓴다."""
     why = mail.get("why") or ""
     if status == MAIL_SENT:
         return f"본인 메일로 보냈다({hhmm(mail.get('at'))})"
@@ -137,7 +137,7 @@ def mail_failure_words(t: str, status: str, why: str) -> str:
 
 
 def away_line(item: tuple[Any, ...]) -> str:
-    """이메일 보고의 판 끝 한 줄 — 표지를 못 읽었다 · 앞 판의 표지로 칸을 맺었다 · 다음 판에 둔다 · 표지를 못 굳혔다 · 한 통 보내 봤다."""
+    """이메일 보고의 판 끝 한 줄 — 끝의 갈래(`brief_kinds` 의 `AWAY_*`)마다."""
     kind = item[0]
     if kind == AWAY_MARK_UNREAD:
         return f"[이메일 보고 — 「보내는 중」 표지를 못 읽어 이번 판에는 안 보냈다({item[1]}) — 다음 판이 다시 읽는다]"
@@ -152,8 +152,7 @@ def away_line(item: tuple[Any, ...]) -> str:
 
 
 def told_words(told: Told, before: list[str]) -> list[str]:
-    """보고가 아직 말하지 않은 칸(`brief_state.untold`)의 줄 — 건너뛴 칸 · 글 없이 끝난 칸 · 못 띄운 칸, 그 앞날의 줄(`before` — 말할
-    차례일 때), 못 간 메일 차례로."""
+    """보고가 아직 말하지 않은 칸(`brief_state.untold`)의 줄 — 그 앞날의 줄(`before` · 말할 차례일 때)이 앞, 못 간 메일이 끝이다."""
     out = []
     for item in told.items:
         if item[0] == EMPTY:
@@ -179,13 +178,12 @@ def looked(tries: list[dict[str, Any]]) -> str:
 
 
 def slot_line(v: Slot, state: str, cause: str, login: dict[str, Any]) -> str:
-    """status 의 한 시각 — 칸의 상태(`state` — `brief_state.status_state`) · 건너뛴 까닭(`cause`) · 그 칸의 띄우기 앞에 부른 입구의 끝(`login`
-    — `brief_state.slot_login`)을 말로: 섰다 · 띄웠다 · 짓는 중 · 아직 · 기다린다 · 건너뛰었다와 다음 걸음. 셈은 안 한다."""
+    """status 의 한 시각 — `state` 는 `brief_state.status_state`, `cause` 는 건너뛴 까닭, `login` 은 그 칸의 띄우기 앞에 부른 입구의 끝이다."""
     tries, launched, made, t = v.slot.get("tries") or [], v.slot.get("launched"), v.made, v.t
     until = end_words(v.end, v.start)
     if state == MADE:
         if v.made_how == MADE_SCAN:
-            return f"보고 글이 섰다 — {made[-1].name}(스캔이 {hhmm(launched['at'])}에 띄웠다)"
+            return f"보고 글이 섰다 — {made[-1].name}(시계가 {hhmm(launched['at'])}에 띄웠다)"
         if v.made_how == MADE_EARLY:
             return f"{v.early_at}에 지은 보고 글({made[-1].name})이 이 시각의 보고를 대신한다 — {t}에는 안 띄운다"
         return f"보고 글이 섰다 — {made[-1].name}"
@@ -211,7 +209,7 @@ def slot_line(v: Slot, state: str, cause: str, login: dict[str, Any]) -> str:
         return (f"{until} 까지 {SKIP_WORDS[cause]} 보고를 건너뛰었다{seen}(이 시각은 오늘 다시 안 띄운다). 다음: {C.NEXT_LOGIN} 하신 뒤 "
                 "「보고해 줘」 하신다")
     if state == RUNNING:
-        return "스캔이 앞서 띄운 보고가 아직 도는 중이다 — 끝나면 이 시각을 살펴본다"
+        return "시계가 앞서 띄운 보고가 아직 도는 중이다 — 끝나면 이 시각을 살펴본다"
     if state == WAITING and login.get("ok") is True:
         return (f"사내 세션이 없어 {hhmm(login['at'])}에 스스로 로그인했지만 그 뒤 메일함 읽기가 세션 없이 졌다(그 사이 다른 자리에서 "
                 f"로그인했을 수 있다) — 이 시각에는 다시 로그인하지 않고 {until} 까지 메일함을 산 세션에서 읽는 첫 판에 띄운다")
@@ -222,8 +220,7 @@ def slot_line(v: Slot, state: str, cause: str, login: dict[str, Any]) -> str:
 
 
 def unset_lines(problem: str, declined: bool = False) -> list[str]:
-    """보고 예약이 안 걸렸을 때 status 의 줄 — 시각표를 못 읽은 까닭(`problem`)이 있으면 그것과 다시 거는 길, 없으면 여쭐지를 댄다:
-    마다하신 기록(`declined` — 보고 맞춤 파일 「걸지 않기로 하신 것」)이 있으면 다시 안 여쭙고, 없으면 처음 차례(`first-setup.md`)로 여쭙는다."""
+    """보고 예약이 안 걸렸을 때 status 의 줄 — 시각표를 못 읽은 까닭(`problem`)이 앞서고, 마다하신 기록(`declined`)이 있으면 다시 안 여쭙는다."""
     if problem:
         return [f"  보고 예약: ⚠ {problem} — 다음: clock.py at HH:MM 으로 다시 건다"]
     if declined:
@@ -233,27 +230,25 @@ def unset_lines(problem: str, declined: bool = False) -> list[str]:
             f"(기본 {C.BRIEF_AT_DEFAULT})"]
 
 
-def head_lines(setting: dict[str, Any], program_ok: bool, away: dict[str, Any], wins: list[tuple[str, datetime, datetime, datetime]], task: bool | None,
+def head_lines(times: list[str], cli: Cli, program_ok: bool, away: dict[str, Any], wins: list[tuple[str, datetime, datetime, datetime]], task: bool | None,
                tight: str) -> list[str]:
-    """status 의 보고 예약 머리 줄 — 언제 · 로그인 · 지금 띄울 명령줄(`brief_schedule.running`), 이메일 보고, 그리고 작업이 안 걸렸다(`task` False) · 그 명령줄이 없다 ·
-    틈이 모자라다(`tight` — 거절의 말)의 경고."""
-    times = setting["times"]
-    lines = [f"  보고 예약: {window_words(wins)} 일일 보고를 띄운다 · {LOGIN_WORDS} · {setting['cli']} {setting['program']}"]
+    """status 의 보고 예약 머리 줄 — `task` False 는 작업이 안 걸렸다, `tight` 는 틈이 모자란 시각의 거절의 말이다."""
+    lines = [f"  보고 예약: {window_words(wins)} 일일 보고를 띄운다 · {LOGIN_WORDS} · {cli.kind} {cli.path}"]
     lines.append(f"  이메일 보고: 켰다({tm.seoul(tm.parse(away.get('chosen')), '%m/%d %H:%M')}) — 사람 없이 띄운 보고를 칸마다 한 통 본인 주소"
                  f"({away.get('address')})로 보낸다" if away.get("on") else "  이메일 보고: 꺼져 있다 — 사람 없는 보고는 아무것도 안 보낸다")
     if task is False:
         lines.append("  ⚠ 일일 보고의 시계가 작업 스케줄러에 안 걸려 있어 정한 시각의 보고가 안 뜬다 — 시계 판이 보고를 띄운다. 다음: clock.py "
                      "register --at " + " ".join(times))
     if not program_ok:
-        lines.append(f"  ⚠ 그 {setting['cli']} 가 없거나 띄워도 대답하지 않는다 — 다음: clock.py at HH:MM --{setting['cli']} <그 실행 파일의 자리> 로 다시 주거나 앱을 바꾼다({switch_way(setting['cli'])})")
+        lines.append(f"  ⚠ 그 {cli.kind} 가 없거나 띄워도 대답하지 않는다 — 다음: clock.py at HH:MM --{cli.kind} <그 실행 파일의 자리> 로 다시 주거나 앱을 "
+                     f"바꾼다({switch_way(cli.kind)})")
     if tight:
         lines.append(f"  ⚠ {tight} — 이대로는 그 시각에 안 띄운다. 다음: clock.py at 으로 시각을 띄어 다시 건다")
     return lines
 
 
 def day_lines(before: list[str], logins: list[tuple[str, dict[str, Any]]], when: str) -> list[str]:
-    """status 의 그날 장부 줄 — 지난날 건너뛴 칸의 줄(`before`) · 오늘 스스로 로그인의 입구를 부른 끝마다 한 줄(`logins` —
-    `brief_state.day_logins` · 뒤 시각의 칸에서 부른 것은 그 시각을 단다)."""
+    """status 의 그날 장부 줄 — 지난날 건너뛴 칸(`before`), 오늘 스스로 로그인의 입구를 부른 끝(`logins` — `brief_state.day_logins`)."""
     lines = [f"  지난날: {line}" for line in before]
     for t, signed in logins:
         of = f"({t} 보고 앞)" if t else ""
@@ -263,5 +258,5 @@ def day_lines(before: list[str], logins: list[tuple[str, dict[str, Any]]], when:
 
 
 def slot_status_line(when: str, t: str, line: str, mail: tuple[str, dict[str, Any]] | None, end: datetime, at: datetime) -> str:
-    """status 의 한 시각의 줄 — 칸의 말(`line`)에 메일 기록의 구절(`mail` — (상태, 기록))을 붙인다."""
+    """status 의 한 시각의 줄 — 칸의 말에 메일 기록(`mail` — (상태, 기록))의 구절을 붙인다."""
     return f"  오늘({when}) {t}: {line}" + (f" · {mail_words(mail[0], mail[1], end, at)}" if mail else "")

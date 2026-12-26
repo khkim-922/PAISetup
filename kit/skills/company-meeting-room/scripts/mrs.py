@@ -10,8 +10,8 @@
 예외 — ``SessionExpired``(사내 세션이 끊겼다 · 출입증을 못 받았다 — 받는 손을 다시 부를 자리) · ``SessionMissing``(세션 파일이
 없다 · 못 읽는다) · ``AppError``(앱이 거절했다 · 답이 꼴이 아니다 — ``status`` 와 앱의 말을 든다).
 
-들어가는 길은 SSO 넘김 → ``api/auth/sso/posco`` 에 폼 꼴 POST(302 의 Location 이 출입증을 든다) → Bearer 출입증으로 부르기 세
-걸음이다 — 걸음마다의 꼴은 ``references/SOURCES.md`` 「들어가는 길」이 든다.
+들어가는 길은 SSO 넘김 → ``api/auth/sso/posco`` 에 폼 꼴 POST(302 의 Location 이 일회용 code 를 든다) → ``api/auth/exchange`` 로 출입증
+바꾸기 → Bearer 출입증으로 부르기 네 걸음이다 — 걸음마다의 꼴은 ``references/SOURCES.md`` 「들어가는 길」이 든다.
 
 ⚠ 앱의 ``reservations/validate`` 는 정책(타사 회의실 · 승인 · 시간 제한)만 보고 **겹치는 예약과 지난 시각은 안 본다** — 지난 시각
 예약도 넣어지니, 겹침 · 지난 시각은 부르는 쪽이 가린다.
@@ -73,6 +73,12 @@ def _opener(jar=None):
     return urllib.request.build_opener(*parts)
 
 
+def _down(exc: urllib.error.HTTPError) -> None:
+    """출입증을 받는 걸음의 5xx 를 AppError 로 올린다 — 앱의 고장이라 다시 로그인해도 안 선다. 그 밖의 거절은 부르는 쪽이 가른다."""
+    if exc.code >= 500:
+        raise AppError(f"회의실 예약 앱이 {exc.code} 오류를 냈다 — 앱의 고장이라 다시 로그인해도 안 선다", exc.code) from exc
+
+
 class App:
     """회의실 예약 앱 한 판 — 사내 세션의 쿠키로 출입증을 받고, 앱의 JSON 자리를 부른다."""
     def __init__(self, session_file: pathlib.Path | str, *, timeout: float = TIMEOUT):
@@ -83,7 +89,7 @@ class App:
 
     # ── 출입증 ───────────────────────────────────────────────────────────
     def _login_once(self) -> str:
-        """SSO 넘김 화면에서 토큰을 받아 앱에 넘기고, 앱이 넘김 주소에 실어 준 출입증(accessToken)을 낸다 — 못 받으면 SessionExpired."""
+        """SSO 넘김 화면에서 토큰을 받아 앱에 넘기고, 앱이 넘김 주소에 실어 준 일회용 code 를 출입증으로 바꾼다 — 못 받으면 SessionExpired."""
         form = ep_session.sso_fields(lambda: _opener(self._jar).open(SSO_PAGE, timeout=self._timeout).read().decode("utf-8", "ignore"),
                                      SessionExpired, AppError)
         body = urllib.parse.urlencode({k: form.get(k, "") for k in ep_session.SSO_FIELDS}).encode()
@@ -92,13 +98,30 @@ class App:
             r = self._plain.open(urllib.request.Request(BASE + "auth/sso/posco", data=body), timeout=self._timeout)
             loc = r.headers.get("Location") or ""
         except urllib.error.HTTPError as exc:
+            _down(exc)
             loc = exc.headers.get("Location") or ""
         except (urllib.error.URLError, OSError) as exc:
             raise AppError(UNREACHED.format(exc=exc)) from exc
-        q = urllib.parse.parse_qs(urllib.parse.urlsplit(loc).query)
-        if q.get("accessToken", [""])[0]:
-            return q["accessToken"][0]
-        raise SessionExpired(f"회의실 예약 앱이 출입증을 안 줬다({(q.get('code') or ['답 없음'])[0]})")
+        to = urllib.parse.urlsplit(loc)
+        code = urllib.parse.parse_qs(to.query).get("code", [""])[0]
+        if code and to.path.endswith("/auth/sso-callback"):
+            return self._exchange(code)
+        # ``code`` 는 sso-error 에서만 까닭이다 — 다른 자리의 값은 일회용 열쇠일 수 있어 말에 안 싣는다
+        why = code if to.path.endswith("/auth/sso-error") else ""
+        raise SessionExpired(f"회의실 예약 앱이 출입증을 안 줬다({why or '답 없음'})")
+
+    def _exchange(self, code: str) -> str:
+        req = urllib.request.Request(BASE + "auth/exchange", data=json.dumps({"code": code}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        try:
+            return json.loads(self._plain.open(req, timeout=self._timeout).read())["tokens"]["access"]["token"]
+        except urllib.error.HTTPError as exc:
+            _down(exc)
+            raise SessionExpired(f"회의실 예약 앱이 출입증을 안 줬다(교환 {exc.code})") from exc
+        except (urllib.error.URLError, OSError) as exc:
+            raise AppError(UNREACHED.format(exc=exc)) from exc
+        except (ValueError, KeyError, TypeError) as exc:
+            raise AppError("회의실 예약 앱의 출입증 답이 꼴이 아니다") from exc
 
     def login(self) -> None:
         """출입증을 받아 둔다 — 앱이 SSO 검증에 지면 같은 세션으로 ``LOGIN_TRIES`` 번까지."""

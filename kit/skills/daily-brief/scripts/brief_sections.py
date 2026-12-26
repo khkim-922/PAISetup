@@ -5,20 +5,17 @@
 
 from __future__ import annotations
 
-import pathlib
 import re
-import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 brief_text.py · brief_inline.py — `-I` 로 돌아도 싣는다
-from brief_inline import LABEL, SECTION_KIND, first_unid, plain  # noqa: E402
-from brief_text import HEADING, Report, Section  # noqa: E402
+from brief_inline import LABEL, SECTION_KIND, first_unid, plain
+from brief_text import HEADING, Report, Section
 
 # 끝의 두 절 — 다음 보고가 남은 글에서 어디부터 읽을지와 다시 올리지 않을 것을 찾는 자리(`lane.md` 「남긴다」). 머리가 이 말로 시작하면 그 절이다
 END_SECTIONS = ("이 보고가 본 데", "끝났다고 하신 것")
 DONE_SECTION = END_SECTIONS[1]
 # 끝나지 않았다고 되돌리신 일 — 있을 때만 서는 끝의 절. 다음 업무 파악이 이 절로 「끝난 일」에서 그 일을 다시 연다
 REOPEN_SECTION = "안 끝났다고 하신 것"
-RECORD_SECTIONS = (*END_SECTIONS, REOPEN_SECTION)   # 다음 보고의 기록인 절 — 「끝났음」 상자는 「끝났다고 하신 것」에만 선다
+RECORD_SECTIONS = (*END_SECTIONS, REOPEN_SECTION)   # 다음 보고의 기록인 절 — 「끝난 일」 표시는 「끝났다고 하신 것」에만 선다
 NONE_LINE = re.compile(r"^(?:[-*+]\s*)?(?:없음|없습니다|없다)\s*\.?$")   # 줄 대신 쓴 「없음」 — 이 줄뿐인 「끝났다고 하신 것」은 창에 안 세운다
 NONE_ROW = "- 없음"                                                  # 줄이 없는 절에 손이 세우는 한 줄(`NONE_LINE` 이 읽는다)
 # 절의 종류 — 머리가 링크 하나인 절: 「## [사람이 읽는 절 이름](section:<종류>)」. 이름은 모델이 그날 맞게 쓰고, 창은 종류만 읽는다
@@ -29,6 +26,14 @@ MEETINGS = "meetings"
 # 글자로 가린다(`lane.md` 「보고 글의 꼴」의 `## 여쭐 것`). 그 절 안 `NOTICE_HEAD` 머리 뒤의 줄은 물음이 아니라 알림이라 고르는 칸이 없다
 ASKS_SECTION = "여쭐 것"
 NOTICE_HEAD = "알려 드립니다"
+# 지난 보고에 섰다가 이번에 빠진 일 — 메일이나 결재로 끝난 까닭을 적는 절. 「하실 일」의 끝에 그인 줄로 서고 다시 열 수 있다
+CLOSED_SECTION = "지난 보고 뒤 끝난 것"
+# 소식의 절(뒤엣것은 지난 보고 글이 쓰는 이름이다)과 그 묶음 — 서는 차례다
+NEWS_SECTION, OLD_NEWS = "소식", "알아 두실 것"
+WARY, READS, RULES, PASSED = NEWS_GROUPS = "조심하실 메일", "읽어 둘 만한 것", "규정", "훑고 넘긴 메일"
+# 비서가 여쭙지 않고 해 둔 일과 그 첫 소개 — `unattended/` 의 손이 첫 절 앞에 적는다. 일도 소식도 아니라 창의 머리에 한 줄로 선다(`frame_kept.py`)
+KEPT_SECTION, INTRO_SECTION = HEAD_SECTIONS = "알아서 해 둔 것", "앞으로 이렇게 챙겨 드립니다"
+# WARY 는 말로만 선다: 그 줄에는 메일로 가는 길도 접어 둔 근거도 없다(`guard.py` 가 글에서 링크를 걷는다)
 
 
 def starts_named(words: str, names: str | tuple[str, ...]) -> bool:

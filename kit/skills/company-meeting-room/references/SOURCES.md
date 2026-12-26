@@ -79,9 +79,10 @@
 1. 사내 세션 쿠키를 싣고 SSO 넘김 화면(SSO_PAGE)을 GET — 200 에 숨은 칸 폼(ssoToken · domainName · …)이 온다.
    세션이 끊겨도 토큰 칸이 올 수 있다 — 섰는지는 다음 걸음에서 앱이 받나로 가린다
 2. 그 칸을 폼 꼴(form-urlencoded)로 `api/auth/sso/posco` 에 POST — 302 의 Location 이
-   `/auth/sso-callback?accessToken=…&refreshToken=…` 이면 선 것, `/auth/sso-error?code=SSO_VALIDATION_FAILED` 면 진 것.
+   `/auth/sso-callback?code=…`(일회용) 이면 선 것, `/auth/sso-error?code=SSO_VALIDATION_FAILED` 면 진 것.
    JSON 으로 보내면 빈 답이 온다. 같은 세션으로 진 뒤 곧 다시 받으면 서는 일이 있어 한 번 더 받아 본다
-3. 그 뒤 `api/<자리>` 를 `Authorization: Bearer <accessToken>` 으로 부른다. 401 은 끊긴 출입증이다
+3. 그 code 를 `api/auth/exchange` 에 JSON `{"code": …}` 로 POST — 답의 `tokens.access.token` 이 출입증이다
+4. 그 뒤 `api/<자리>` 를 `Authorization: Bearer <출입증>` 으로 부른다. 401 은 끊긴 출입증이다
 
 `reservations?startDate&endDate` 는 그 구간에 걸친 예약(여러 달에 걸친 장기 예약 포함)을 다 낸다. 넣으면 M365 일정 이벤트
 (`event_id`)와 회의실 정책이 켠 Teams 링크가 저절로 생긴다.

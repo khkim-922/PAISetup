@@ -8,8 +8,7 @@ from __future__ import annotations
 import pathlib
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent   # 이 스킬의 스크립트 자리
-SCAN_ENTRY = "scan.py"                                  # 명령 입구 — 일일 보고의 시계 · 대화 · 사용자가 켠 스캔 예약이 이 파일을 부른다
-SCAN_PY = SCRIPT_DIR / SCAN_ENTRY                       # 이 스캔의 입구 — 켠 예약이 부르는 자리이자, 걸린 작업이 이 스캔을 부르나를 대는 자리
+SCAN_ENTRY = "scan.py"                                  # 명령 입구 — 일일 보고의 시계 · 대화가 이 파일을 부른다
 
 # ── 자리 — 사용자 폴더(메일 비서 넷이 함께 쓰는 자리 — 곁의 `secretary_base.home`) 안의 스캔 자리와 그 파일 ──────────
 SCAN_DIR = "mailbox-scan"                # 사용자 폴더 안의 스캔 자리 — 이 스킬의 파일은 다 여기 산다
@@ -18,7 +17,6 @@ EVENTS_FILE = "events.jsonl"             # 새 메일 · 바뀜 — 덧붙이기
 RUNS_FILE = "runs.jsonl"                 # 판마다의 값(때 · 손 부르기 · 줄 · 초 · 끝 · 전체를 다 본 판의 받은편지함 셈) — 덧붙이기만
 PENDING_FILE = "pending.json"            # 다 못 본 지금 모습 판의 다 본 상자들 — 다음 판이 잇는다
 LOCK_FILE = "scan.lock"                  # 도는 판 하나 — 그 판의 열쇠와 시작 시각
-TASK_XML_FILE = "mailbox-scan-task.xml"  # 작업 스케줄러에 건 정의의 사본 — 켤 때 쓴다
 FORMAT = 1                               # 스캔 파일의 꼴 번호 — 칸을 바꾸면 올린다(읽는 쪽이 모르는 판을 안 읽는다)
 STATUS_FORMAT = 1                        # `status --json` 의 꼴 번호 — 칸의 이름이나 뜻을 바꾸면 올린다(읽는 프로그램이 모르는 꼴을 안 믿게)
 
@@ -26,7 +24,7 @@ STATUS_FORMAT = 1                        # `status --json` 의 꼴 번호 — �
 MODE_FULL, MODE_NEW = "full", "new"      # 판은 늘 full 이다 — new 는 옛 판 기록을 읽는 쪽(판 끝의 말)만 든다
 RUN_DONE, RUN_FIRST, RUN_PARTIAL, RUN_SESSION, RUN_BUSY = "done", "first", "partial", "session", "busy"
 RUN_HAND_MISSING, RUN_HAND_ERROR, RUN_SHAPE, RUN_SWAP = "hand-missing", "hand-error", "shape", "swap-failed"
-# 멈춘 판의 다음 걸음 — 판 끝 한 줄(scan_words) · 읽는 명령의 상태 줄(reader) · 거는 명령(scan_setup)이 저마다의 말 틀에 끼운다
+# 멈춘 판의 다음 걸음 — 판 끝 한 줄(scan_words) · 읽는 명령의 상태 줄(reader)이 저마다의 말 틀에 끼운다
 NEXT_HAND_MISSING = "--hand 로 company-mail 의 scripts/mail.py 를 준다"
 RUN_UNREAD = "unreadable"                # 판이 기대는 파일(지금 모습 · 정리 스킬의 잡아 둔 바꿈)이 있는데 못 읽어 아무것도 안 쓰고 멈췄다
 
@@ -40,7 +38,7 @@ SKILLS_ENV = "SECRETARY_SKILLS"         # 스킬 뿌리를 굳히는 환경변�
 # 시계와 같은 사실이라 곁의 `hand_facts`(메일함 정리의 원본을 베낀 사본)가 든다
 from hand_facts import (HAND_EXIT_OK, HAND_EXIT_SESSION, HAND_SCRIPT, HAND_SKILL,  # noqa: E402,F401
                         HAND_TIMEOUT_S, HAND_WHY_NO_FOLDER, NEXT_LOGIN, SESSION_LIVE, SESSION_LOST, SESSION_SKILL)
-HAND_ENV = "MAILBOX_SCAN_HAND"           # 손의 자리를 굳히는 환경변수 — 예약 실행은 명령줄의 --hand 로 준다
+HAND_ENV = "MAILBOX_SCAN_HAND"           # 손의 자리를 굳히는 환경변수
 # 보낸 분의 신원 — 주소록 스킬(company-directory)의 신원 명령을 명령으로 부른다(그 코드를 싣지 않는다). 찾는 차례는 `IDENTITY_ENV` → 회사 메일
 # 손과 같은 스킬 뿌리. 다시 묻는 날 · 한 부름이 서버에 묻는 주소의 위는 그 명령이 든다 — 스캔은 판마다 주소를 다 주고 그 답을 받아 적는다
 IDENTITY_SKILL = "company-directory"
@@ -48,7 +46,7 @@ IDENTITY_SCRIPT = ("scripts", "identity.py")
 IDENTITY_ENV = "MAILBOX_SCAN_IDENTITY"
 IDENTITY_FORMAT = 1      # 신원 명령 답의 꼴 번호 — 그 명령의 `IDENTITY_FORMAT` 과 같아야 읽는다(다르면 신원을 안 붙이고 판 기록에 적는다). 답의
                          # 상태 낱말(섰다 · 여럿 · 없음 · 모름)은 그 꼴의 일부다 — 원본은 그 스킬 references/DESIGN.md 「신원 한 줄의 꼴」
-IDENTITY_PULL_TIMEOUT_S = 150   # 미리 받기(`pull --unattended` — 한 번에 한 회사, 가장 큰 회사가 1 분 안쪽)의 시한 — 조직도 판(다시 받기 신호)이 바뀐 뒤의 판만 받는다
+IDENTITY_PULL_TIMEOUT_S = 150   # 미리 받기(`pull --unattended` — 한 번에 한 회사, 큰 쪽이 십수 초)의 시한 — 조직도 판(다시 받기 신호)이 바뀐 뒤의 판만 받는다
 IDENTITY_TIMEOUT_S = 120 # 신원 명령 한 번의 시한 — 넘으면 이번 판은 신원을 안 고치고 판은 그대로 맺는다
 UNKNOWN_IDENTITY = "모름"   # 신원 명령이 아직 못 지은 신원의 상태 — 다음 판이 다시 묻는다
 
@@ -71,12 +69,9 @@ RECENT_DAYS = 3          # 판마다 머리가 같은 상자에서도 다시 읽
                          # 잡는다. 이보다 옛 메일의 바뀜은 그 상자의 머리(통 수 · 맨 위)가 바뀐 판에서 상자를 통째로 다시 읽을 때 잡힌다
 
 # ── 주기 · 상한 — 회사에서 한 판의 값을 재면 고친다 ───────────────────────────────────────────
-EVERY_MIN = 15           # 사용자가 켠 스캔 예약의 기본 주기(분) — 켜실 때 바꾼다(회사에서 한 판의 값을 재기 전의 기본값)
-from task_base import SCAN_RUN_BUDGET_S as RUN_BUDGET_S  # noqa: E402 — 한 판이 손을 부르는 시간의 상한(값의 자리는 작업 바탕 — 일일 보고의 시계도 그 값을 읽는다)
+from proc_base import SCAN_RUN_BUDGET_S as RUN_BUDGET_S  # noqa: E402 — 한 판이 손을 부르는 시간의 상한(값의 자리는 프로세스 바탕 — 일일 보고의 시계도 그 값을 읽는다)
 LOCK_STALE_S = RUN_BUDGET_S + HAND_TIMEOUT_S + IDENTITY_TIMEOUT_S + IDENTITY_PULL_TIMEOUT_S + 60   # 이보다 오래된 잠금은 잠 · 꺼짐 · 멈춘 판이
                          # 남긴 것이다 — 풀고 돈다. 판은 손의 상한 뒤에 신원 명령 둘을 잠금을 쥔 채 부른다
-TASK_TIME_LIMIT_MIN = LOCK_STALE_S // 60 + 1   # 작업 스케줄러가 켠 예약의 한 판을 끊는 시한 — 잠금의 낡음보다 길어야 스캔이 제 상한으로
-                         # 먼저 멈추고, 끊긴 판의 잠금은 다음 판이 낡음으로 푼다
 LOCK_WAIT_POLL_S = 2     # `run --wait` 가 도는 판의 잠금을 다시 쥐어 보는 사이(초) — 판은 몇 분이 들어 이 사이는 조금 늦음으로만 보인다. 사이마다
                          # 잠들어 기다려 CPU 를 안 쓴다
 PENDING_MAX_MIN = 180    # 다 못 본 지금 모습 판을 잇는 기한 — 넘은 상자 그림은 너무 낡아 버리고 처음부터 본다

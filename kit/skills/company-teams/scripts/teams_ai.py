@@ -1,0 +1,311 @@
+"""Teams 의 어느 대화에서든 사용자 본인이 ``!<이름> 질문`` 을 치면 사용자의 회사 AI(Copilot 이나 Codex)가 답해, 사용자 이름으로 ``[이름] …`` 을 보낸다 — 켜고 ·
+끄고 · 맞추고 · 살피는 명령이다.
+
+부르는 꼴::
+
+    python -X utf8 -I teams_ai.py on --alias <이름> [--ai copilot | api] [--calm]      # 모든 대화에 켠다 — 돌발 한마디를 끈다
+    python -X utf8 -I teams_ai.py on <방 열쇠 | 나> [--alias <이름>] [--calm] [--everyone]
+                                                                       # 그 방만 따로 정한다 — 돌발 한마디를 끈다 · 방 사람 누구나 부르게 한다
+    python -X utf8 -I teams_ai.py off [<방 열쇠 | 나>]                 # 방 하나 · 안 주면 모두 — 켠 데가 없으면 손이 멈춘다
+    python -X utf8 -I teams_ai.py restart                              # 손을 새 판으로 바꿔 띄운다 — 방마다의 설정과 업무 모드는 그대로다
+    python -X utf8 -I teams_ai.py adopt                                # (설치가 새 판을 놓은 뒤 부른다) 켜 두었으면 restart 하고 끝 줄 하나를 낸다
+    python -X utf8 -I teams_ai.py ai <copilot | api>                   # 쓰는 AI 를 바꾼다 — 일일 보고도 함께 바뀐다
+    python -X utf8 -I teams_ai.py tune "<글>"                          # 봇을 내 식으로 — 켠 데 모두에 다음 물음부터 선다. 빈 글이면 기본으로
+    python -X utf8 -I teams_ai.py desk [<방 열쇠 | 나>]                # 방에서 하던 마지막 일감 대화를 이 PC 에 연다
+    python -X utf8 -I teams_ai.py status                               # 켠 데 · 손이 도는가 · 무엇으로 도나 · 지난 일
+
+- 부르는 사람은 이 PC 의 사용자 하나다 — 캐시가 「내가 보낸 글」이라 적은 줄만 읽고 남이 치는 ``!이름`` 은 지나친다. ``--everyone`` 으로 켠 방만 누구에게나
+  답하고, 켠 사람이 아닌 이의 물음에는 켠 사람의 메일 · 일정 · 결재를 안 연다
+- 이름과 AI 는 켜는 사람이 정한다 — 이름을 지은 적이 없거나, 되는 AI 가 둘인데 고른 적이 없거나, 같은 방에서 남의 봇이 그 이름으로 답하고 있으면 켜지 않고 답의
+  ``ask`` 에 여쭐 말을 든다
+- 부르는 꼴 셋 — ``!이름 질문``(그 질문에 답한다) · 어느 글에 답장을 걸고 ``!이름``(그 글에 인용 답장을 단다) · ``!이름 아까 그 질문에
+  답해 줘``(이 방의 최근 글에서 그 글을 골라 인용 답장을 단다 — 방 전체를 두고 물으면 답장 없이 답하고, 못 가리면 되묻는다). 인용 상자 안의 ``!이름`` 은 부른 것이 아니다
+- 듣는 손은 ``bot_watch``, 방마다 온 차례로 답하는 줄은 ``bot_lines``, 물음 하나의 답은 ``bot_light``, 설정과 기록은 ``bot_settings``, 어느 AI 인가는 ``bot_side``,
+  PC 를 다시 켜면 다시 뜨게 하는 작업은 ``bot_wake`` 가 든다
+- 보내기는 공식 API 로 한다(``teams_send``) — 갔는지 모르는 글은 다시 안 보낸다. 로그인이 끊기면 손은 다시 붙지 않고 기다리며 ``status`` 의
+  ``login_needed`` 가 참이 된다 — 사람이 ``company_teams.py login`` 으로 잇는다
+- 남기는 것은 설정 · 답한 글의 id · 방마다 쓴 돌발 한마디의 꼴 · 때와 상태 · 쓴 토큰이다 — 주고받은 글이 사는 자리는 ``bot_room`` 이 든다
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import pathlib
+import sys
+import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I 로 돌면 제 폴더가 찾는 자리에 없다
+import bot_desk as DK  # noqa: E402
+import bot_settings as S  # noqa: E402
+import bot_side as A  # noqa: E402
+import bot_talk as K  # noqa: E402
+import bot_wake as V  # noqa: E402
+import bot_watch as W  # noqa: E402
+import bot_wish as N  # noqa: E402
+import bot_work_book as B  # noqa: E402
+import bot_work_seats as Q  # noqa: E402
+import teams_cache as T  # noqa: E402
+import teams_graph as G  # noqa: E402
+import teams_rooms as R  # noqa: E402
+from bot_work_room import MODE  # noqa: E402
+import app_sides as AS  # noqa: E402 — 일일 보고의 자리는 bot_skills 가 sys.path 에 넣었다
+from bot_talk import Failed  # noqa: E402
+
+EXIT_OK, EXIT_STOPPED, EXIT_ARGS, EXIT_CACHE = 0, 1, 2, 4   # 됐다 · 손이 안 섰다 · 인자가 틀렸거나 못 켰거나 여쭐 것이 있다 · 캐시를 못 읽었다
+START_S, STOP_S = 10, 15    # 지켜보는 손이 뜨기 · 멈추기를 기다리는 끝 — 묻는 도중이면 더 걸려 기다리지 않고 그렇다고 말한다
+BACK_TRIES, BACK_EACH_S = 10, 60      # 로그인한 뒤 회사 망과 앱이 서기를 기다리며 다시 해 보는 수와 틈
+NAME_ASK = "봇을 무엇이라고 부를까요? 방에서 「!이름 질문」으로 부르십니다. 같은 방에 봇을 켠 분이 또 있으면 이름이 달라야 섞이지 않습니다"
+TAKEN_ASK = "「{name}」은 {who}의 봇이 이미 쓰는 이름입니다. 같은 이름이면 부르실 때 둘이 함께 답합니다. 다른 이름을 하나 정해 주세요"
+NO_WAKE = "PC 를 다시 켜면 저절로 안 켜진다 — 작업 스케줄러가 받지 않았다({why}). 그때는 다시 켜 달라고 하셔야 한다"
+ADOPTED = "[척척박사 — {said}]"
+CANNOT_BACK = ("Teams 봇 「{name}」을 다시 켰지만 지금은 답할 수 없습니다.\n\n{why}\n\n이 PC 의 Claude 나 Copilot 대화창에서 「척척박사가 답을 안 해」라고 말씀하시면 고치는 "
+               "길을 함께 봅니다.")
+LOGIN_OFF = "회사 Teams 로그인이 풀렸습니다. 대화창에서 「Teams 로그인 이어 줘」라고 하시면 로그인 창이 뜹니다."
+
+
+class Asks(R.Refused):
+    """여쭐 것이 있어 안 켰다 — ``ask`` 는 사람에게 할 물음들."""
+
+    def __init__(self, ask: list[str]) -> None:
+        super().__init__("안 켰다 — 여쭐 것이 있다")
+        self.ask = ask
+
+
+def _started() -> bool:
+    """손이 안 돌면 띄우고, 도는지를 낸다."""
+    if not W.watching():
+        W.start()
+    return _stands()
+
+
+def _stands() -> bool:
+    """띄운 손이 서기를 기다리고, 섰는지를 낸다."""
+    end = time.monotonic() + START_S
+    while not (alive := W.watching()) and time.monotonic() < end:
+        time.sleep(0.5)
+    return alive
+
+
+def _wakes() -> str:
+    why = V.hang()
+    return NO_WAKE.format(why=why) if why else "PC 를 다시 켜고 로그인하면 저절로 다시 듣는다"
+
+
+def _name(given: str, conv: str, cfg: dict, everyone: bool) -> tuple[str, str]:
+    """(이 자리에서 부를 이름, 여쭐 말). 이미 쓰던 이름은 그대로 두되, 방을 누구에게나 열 때는 다시 본다."""
+    held = (S.room_of(cfg, conv) if conv else cfg.get("all")) or {}
+    alias = given.lstrip("!@") or held.get("alias") or S.named(cfg)
+    if not alias:
+        return "", NAME_ASK
+    if not N.fits(alias):
+        raise R.Refused(N.NOT_ONE_WORD)
+    fresh = alias not in (held.get("alias"), S.named(cfg)) or (everyone and not held.get("everyone"))
+    who = S.namesake(alias, conv) if fresh else ""
+    return alias, TAKEN_ASK.format(name=alias, who=who) if who else ""
+
+
+def _cannot(got: AS.Settled, here: dict[str, AS.Side]) -> str:
+    """정해진 AI 로 답할 수 없는 까닭 — 되면 ""."""
+    if got.kind:
+        other = here[AS.OTHER[got.kind]]
+        return here[got.kind].why and here[got.kind].why + (f". {other.name} 은 됩니다. 그쪽으로 켜 달라고 하시면 일일 보고도 함께 바뀝니다" if other.works else "")
+    return " / ".join(side.why for side in here.values()) if got.how == AS.NONE else ""
+
+
+def cmd_on(a) -> dict:
+    if a.everyone and not a.room:
+        raise R.Refused("누구나 부르게 하는 것은 방을 짚어야 한다 — 그 방의 열쇠를 함께 준다")
+    cfg = S.config()
+    conv, names = S.looked_up(a.room) if a.room else ("", [])
+    alias, ask_name = _name(a.alias, conv, cfg, a.everyone)
+    here = A.sides()
+    kind = A.SIDES.get(a.ai, "")
+    got = AS.Settled(kind, AS.CHOSEN) if kind else A.settle(here, S.listening(cfg))
+    if asks := [x for x in (ask_name, AS.question(here) if got.how == AS.ASK else "") if x]:
+        raise Asks(asks)
+    why = _cannot(got, here)
+    if why and not (S.listening(cfg) and got.kind and here[got.kind].blocked):      # 이미 켜진 봇이면 방의 설정은 받는다 — 지금 답만 안 온다
+        raise Failed(why)
+    ready = G.check()
+    if ready.state != "ok":
+        raise R.Refused(f"안 켰다 — {ready.say()}")
+    changed = {"changed": A.change(kind, here)} if kind else {}
+    AS.note(A.home(), got)
+    cfg = S.turn_on(conv, names, W.from_now(), alias, calm=a.calm, everyone=a.everyone)
+    watching = _started()
+    return {"ok": True, "room": conv or "모든 대화", "to": names, "name": alias, "off": S.off_rooms(cfg), "ai": AS.said(got, here), **({"warning": f"지금은 답하지 못한다 — {why}"} if why else {}), **changed, **A.now(),
+            "watching": watching, "wakes": _wakes(),
+            "next": f"{'그 방에' if conv else '어느 대화에서든'} 「!{alias} 질문」을 치거나 어느 글에 답장을 걸고 「!{alias}」를 치면 답한다"}
+
+
+def cmd_off(a) -> dict:
+    conv = R.room_key(a.room) if a.room else None
+    if conv:
+        cfg = S.config()
+        if not S.room_of(cfg, conv):
+            on = " · ".join(f"{' '.join(r['names'])}({c})" for c, r in cfg.get("rooms", {}).items() if not r.get("off"))
+            raise R.Refused(f"그 방에는 켜져 있지 않아 끈 것이 없다 — 켜진 방: {on or '없다'}")
+        if conv not in cfg.get("rooms", {}):
+            S.looked_up(conv)      # 없는 방이면 거절한다
+    cfg = S.turn_off(conv)
+    on = S.listening(cfg)
+    if not on:
+        V.take_down()
+    alive = _stopped() if not on else W.watching()
+    if not alive:                # 도는 손이 있으면 그 손이 지운다 — 묻는 도중일 수 있다
+        K.close(G.home())
+        B.clear(conv)
+    still = {"next": "손이 답하던 중이라 아직 안 멈췄다 — status 의 watching 이 거짓이 된 뒤에 on 한다"} if alive and not on else {}
+    return {"ok": True, "everywhere": bool(cfg.get("all")), "rooms": [c for c, r in cfg["rooms"].items() if not r.get("off")],
+            "off": S.off_rooms(cfg), "watching": alive, **still}
+
+
+def _stopped() -> bool:
+    """손이 멈추기를 기다리고, 아직 도는지를 낸다."""
+    end = time.monotonic() + STOP_S
+    while (alive := W.watching()) and time.monotonic() < end:
+        time.sleep(1)
+    return alive
+
+
+def cmd_restart(a) -> dict:
+    if not S.listening(S.config()):
+        raise R.Refused("켜져 있지 않다 — on 으로 켠다")
+    changed = True
+    if not W.watching():
+        W.start()
+    else:
+        changed = W.anew(START_S + STOP_S)
+    return {"ok": True, "watching": _stands(), "changed": changed, "wakes": _wakes(), **({} if changed else {"next": "하던 일을 마치고 못 올린 답까지 올리는 대로 저절로 새 판으로 바뀐다"})}
+
+
+def cmd_adopt() -> int:
+    """설치가 새 판을 놓은 뒤 부른다 — 켜 둔 봇을 새 판으로 바꿔 띄우고 끝 줄 하나(``[척척박사 — …]``)를 낸다. 켠 데가 없으면 아무 말도 없다. 지금 못 바꾸는
+    것은 실패가 아니다: 하던 일을 끊지 않으려 남겨 둔 것이라 그렇다고 말한다."""
+    if not S.listening(S.config()):
+        return EXIT_OK
+    out = cmd_restart(None)
+    print(ADOPTED.format(said=(out.get("next") or "새 판으로 바꿔 듣는다") if out["watching"] else "다시 못 켰다 — 대화에서 「척척박사가 답을 안 해」라고 말씀하신다"))
+    return EXIT_OK if out["watching"] else EXIT_STOPPED
+
+
+def cmd_ai(a) -> dict:
+    said = A.change(A.SIDES[a.which], A.sides())
+    rooms = [S.called_room(conv) for conv, row in B.rows().items() if row["on"]]
+    more = {"next": f"일을 맡아 둔 방({' · '.join(rooms)})은 거기서 하던 대화를 앞의 AI 로 마저 한다 — 그 방에 「!{S.named(S.config())} 끝」이라고 적으면 다음 일부터 바뀐 AI 로 한다"} if rooms else {}
+    return {"ok": True, "changed": said, **A.now(), **more}
+
+
+def cmd_tune(a) -> dict:
+    mine = a.text.strip()
+    S.tune(mine)
+    return {"ok": True, "mine": mine, "next": "다음 물음부터 이대로 답한다 — 그때 새 대화로 열려 앞말은 잊는다"}
+
+
+def cmd_desk(a) -> dict:
+    return {"ok": True, **DK.open_last(R.room_key(a.room) if a.room else None)}
+
+
+def _mode(row: dict) -> str:
+    return "맡은 일" if row["handed"] else "업무 모드로 할지 여쭌 참" if row["asking"] == MODE else "업무 모드"
+
+
+def cmd_status(a) -> dict:
+    cfg = S.config()
+    try:
+        tail = (G.home() / "log.txt").read_text(encoding="utf-8").splitlines()[-10:]
+    except FileNotFoundError:
+        tail = []
+    working = [f"{S.called_room(conv)} — {_mode(row)}{f', {Q.name(Q.Seat(row['tool'], row['model']))}' if row['tool'] else ''}{', 일하는 중' if row['now'] else ''}"
+               for conv, row in B.rows().items() if row["on"]]
+    return {"ok": True, "watching": W.watching(), "wakes": V.hung(), "name": S.named(cfg), **A.now(), "working": working,
+            "everywhere": cfg.get("all"), "rooms": cfg.get("rooms", {}),
+            "mine": cfg.get("mine", ""), "rules": cfg.get("rules", {}), "login_needed": G.login_needed(), "log": tail}
+
+
+def cmd_wake(a) -> dict:
+    """(로그인할 때 작업이 부른다) 켜 두었으면 손을 다시 띄우고 답할 수 있나 본다 — 못 하면 PC 의 화면에 까닭을 띄운다."""
+    if a.dry_run:
+        print(V.task_xml())
+        return {"ok": True}
+    cfg = S.config()
+    if not S.listening(cfg):
+        V.take_down()
+        return {"ok": True, "watching": False}
+    watching = _started()
+    for n in range(BACK_TRIES):
+        why = _why_not()
+        if not why:
+            return {"ok": True, "watching": watching}
+        S.note(f"wake {n} {why[:120]}")
+        if why == LOGIN_OFF:             # 기다린다고 안 풀린다
+            break
+        time.sleep(BACK_EACH_S)
+    V.tell(CANNOT_BACK.format(name=S.named(cfg), why=why))
+    return {"ok": False, "error": why}
+
+
+def _why_not() -> str:
+    """지금 답할 수 없는 까닭 — 답할 수 있으면 ""."""
+    try:
+        K.ready()
+    except Failed as e:
+        return str(e)
+    if not G.login_needed():             # 풀린 것을 이미 알면 붙어 보지 않는다 — 붙을 때마다 로그인 창이 뜰 수 있다
+        got = G.check()
+        if got.state == "ok" or not G.login_needed():
+            return "" if got.state == "ok" else got.say()
+    return LOGIN_OFF
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="teams_ai.py", description="Teams 대화에서 내가 !이름 으로 물으면 내 회사 AI 가 답한다")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    on = sub.add_parser("on", help="모든 대화에, 또는 방 하나에 켜고 지켜보는 손을 띄운다")
+    on.add_argument("room", nargs="?", help="그 방만 따로 정할 때 — rooms 가 낸 room(열쇠) 또는 나(나에게 채팅). 안 주면 모든 대화")
+    on.add_argument("--alias", default="", help="부르는 이름 — !이름 질문. 처음 켤 때는 사람이 정한 것을 준다. 안 주면 쓰던 이름이다")
+    on.add_argument("--ai", choices=sorted(A.SIDES), help="여쭤서 고르신 AI — 일일 보고도 함께 바뀐다. 안 주면 정해 둔 것이다")
+    on.add_argument("--calm", action="store_true", help="시키지 않은 돌발 한마디를 안 한다 — 다시 켤 때 빼면 한다")
+    on.add_argument("--everyone", action="store_true", help="방 사람 누구나 부른다 — 켠 사람의 메일 · 일정 · 결재는 안 연다. 다시 켤 때 빼면 나만 부른다")
+    off = sub.add_parser("off", help="방을 끈다 — 방을 안 주면 모두")
+    off.add_argument("room", nargs="?")
+    sub.add_parser("restart", help="지켜보는 손을 새 판으로 바꿔 띄운다 — 설정은 그대로다. 스킬을 새 판으로 바꾼 뒤에 부른다")
+    sub.add_parser("adopt", help="(설치가 부른다) 켜 두었으면 새 판으로 바꿔 띄우고 끝 줄 하나를 낸다")
+    ai = sub.add_parser("ai", help="쓰는 AI 를 바꾼다 — 일일 보고도 함께 바뀐다")
+    ai.add_argument("which", choices=sorted(A.SIDES), help="copilot — 회사 Copilot · api — 회사 API 나 쓰시는 Claude · Codex")
+    tune = sub.add_parser("tune", help="봇의 말투 · 알아 둘 것을 내 식으로 정한다")
+    tune.add_argument("text", help="정할 글 전부 — 앞에 정한 것을 갈아 끼운다. 빈 글이면 기본으로")
+    desk = sub.add_parser("desk", help="방에서 하던 마지막 일감 대화를 이 PC 에 연다")
+    desk.add_argument("room", nargs="?", help="그 방의 것 — 안 주면 가장 나중 것")
+    sub.add_parser("status", help="켠 데 · 손이 도는가 · 무엇으로 도나 · 지난 일")
+    sub.add_parser("watch", help="(on 이 띄운다) 새 글을 지켜본다")
+    wake = sub.add_parser("wake", help="(로그인할 때 작업이 부른다) 켜 두었으면 다시 띄운다")
+    wake.add_argument("--dry-run", action="store_true", help="걸 작업의 정의만 보인다")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    a = parser().parse_args(argv)
+    if a.cmd == "watch":
+        return W.watch()
+    if a.cmd == "adopt":
+        return cmd_adopt()
+    run = {"on": cmd_on, "off": cmd_off, "restart": cmd_restart, "ai": cmd_ai, "tune": cmd_tune, "desk": cmd_desk, "status": cmd_status, "wake": cmd_wake}[a.cmd]
+    try:
+        out = run(a)
+    except (R.Refused, Failed) as e:
+        ask = {"ask": e.ask, "next": "이 물음을 한 번에 여쭙고, 답을 --alias · --ai 로 주어 다시 부른다"} if isinstance(e, Asks) else {}
+        print(json.dumps({"ok": False, "error": f"{e} {getattr(e, 'detail', '')}".strip(), **ask}, ensure_ascii=False))
+        return EXIT_ARGS
+    except T.CacheError as e:
+        print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
+        return EXIT_CACHE
+    print(json.dumps(out, ensure_ascii=False))
+    return EXIT_OK
+
+
+if __name__ == "__main__":
+    if sys.stdout:                       # 창 없는 파이썬에는 없다
+        sys.stdout.reconfigure(encoding="utf-8")
+    sys.exit(main())

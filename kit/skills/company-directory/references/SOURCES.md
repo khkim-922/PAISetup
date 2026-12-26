@@ -27,7 +27,8 @@
   `[02:직책]리더(02)` 꼴)을, `/common/lib_f.nsf/agGetDistribute?openagent&groupname=<key>` 가 구성원(`memberlist[]` —
   이름 · 직급 · 부서 · 메일)을 준다. 개인 주소록은 `type=private` 이다(잰 메일함은 비었다)
 - 조직도의 부서 주소는 `dept_<회사>_<부서 코드>@` 꼴이다(형제 스킬 company-mail 의 `mail.py` `DEPT_MAIL`)
-- 회사 값의 기본은 `poscochem(02)` 이다(형제 스킬 company-mail 의 `mail_kept.DEFAULT_COMPANY`)
+- 쓰는 사람의 회사를 아직 모를 때의 회사 값은 `poscochem(02)` 이다(형제 스킬 company-mail 의 `mail_kept.DEFAULT_COMPANY`) — 아래 사실을 잰 자리도 다 이
+  회사 사람의 메일함이다
 - 메일함 파일 번호는 그 메일함을 쓰는 사람의 사번이다(`…/<사번>.nsf` — 형제 스킬 company-mail 의 `mail_open.MAILFILE_NUMBER`) — 「나」 는 그 사번으로 주소록에 묻는다
 
 ### 직급 등급
@@ -116,6 +117,9 @@
   0.6 초에 낸다
 
 ## 회사에서 잴 것
+
+- **다른 그룹사 사람의 PC 에서 「나의 회사」가 제대로 서나** — 사람찾기 앱의 회사 이름이 `org` 나무 맨 위 회사 값의 괄호 앞과 같다는 것은 이 회사 사람의 메일함에서만
+  쟀다. 그 PC 의 받아 둔 자리 `my-company.json` 의 `company` 와 `org-<회사>.json` 이 그 회사인지 본다
 
 - **사람찾기의 여러 칸 함께 찾기**(상세 찾기 팝업의 꼴 — `searchTp=orgName^jobName` · `event=result`) — 0 바이트로 왔다. 무엇이 빠졌는지
   캐 오면 「홀딩스 IR실의 공시 담당」 같은 찾기가 한 부름으로 선다. 그때 출처 표의 `--finder` 에 갈래 여럿을 받게 한다

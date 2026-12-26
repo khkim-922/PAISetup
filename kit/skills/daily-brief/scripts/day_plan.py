@@ -1,27 +1,28 @@
-"""하루의 시간표를 셈한다 — 제목 밑의 「시간표:」 줄(`take_day` → `Day`) · 카드의 「시간표:」 칸(`slot_of` → `Slot`) · 꼭 계실 회의와 점심을 뺀
-비는 시간(`segments`) · 할 일을 놓을 자리(`plan`). 무엇이 꼭 가실 회의이고 얼마나 걸리나는 보고를 짓는 모델이 적고, 여기는 적힌 값으로 자리만
-셈한다 — 꼴이 틀린 칸은 고쳐 읽지 않는다. 시각은 그날 자정에서 센 분이다. 파일 · 망에 닿지 않는다. 꼴의 원본은 스킬 폴더의 `lane.md`
-「시간표의 꼴」이다.
+"""하루와 앞으로 며칠을 셈한다 — 제목 밑의 날 줄(`take_day` → `Day`) · 카드의 「시간표:」 칸(`slot_of` → `Slot`) · 할 일이 비는 시간을 얼마나 넘치나(`overflow`). 무엇이 꼭 가실 회의이고 얼마나
+걸리나는 보고를 짓는 모델이 적고, 꼴이 틀린 칸은 고쳐 읽지 않는다. 시각은 그날 자정에서 센 분이다. 꼴의 원본은 `lane.md` 「시간표의 꼴」이다. 파일 · 망에 닿지 않는다.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import pathlib
 import re
-import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 손가락들 — `-I` 로 돌아도 싣는다
-from brief_cards import FACT, SLOT_FIELD  # noqa: E402
-from brief_put import PUT_SPLIT  # noqa: E402
-from brief_text import Item, Report  # noqa: E402
+from brief_cards import FACT, SLOT_FIELD
+from brief_inline import LABEL, UNID_HEX
+from brief_put import PUT_SPLIT
+from brief_text import Item, Report
 
+DUE_LINE, OFF_LINE, TOLD_LINE = "마감", "쉬는 날", "안내"   # 제목 밑의 줄 — 어느 카드의 것도 아닌 마감 · 토요일과 일요일 말고 쉬시는 날 · 그날 달라지는 것(주차장 공사 · 정전)
+EVENT_LINE = "일정"                              # 제목 밑의 줄 — 앞날에 이미 잡힌 일정 하나
+MARK_LINE = re.compile(rf"^(?P<kind>{DUE_LINE}|{OFF_LINE}|{TOLD_LINE}|{EVENT_LINE})\s*[:：]\s*(?P<rest>\S.*)$")
+TIED_MAIL = re.compile(rf"^(?P<words>.*?\S)\s*[|—]?\s+(?P<mail>\[{LABEL}*\]\(mail:{UNID_HEX}\))$")   # 이름 끝에 단 메일 — 그 일정 · 마감이 나온 메일이다
 MEET, WORK, ASK = "회의", "할 일", "물음"        # 카드의 「시간표:」 칸 첫 값 — 이 셋뿐이다
 OPTIONAL = "안 가셔도 되는 자리"                 # 회의 칸 끝의 표 — 비는 시간을 막지 않는다
-FREE, BUSY, LUNCH = "free", "busy", "lunch"
 WORK_HOURS, LUNCH_HOURS = (8 * 60, 18 * 60), (12 * 60, 13 * 60)   # 「시간표:」 줄이 안 적었을 때의 일하는 시간 · 점심
 DAY_MIN = 24 * 60
+# 해마다 같은 날 쉬는 공휴일 — 일정 손이 공휴일을 못 냈거나 보고 글이 빠뜨려도 앞날의 띠와 겹침이 안다. 음력 명절과 대체 공휴일은 글의 「쉬는 날:」 줄이 든다
+YEARLY_OFF = {(1, 1): "신정", (3, 1): "삼일절", (5, 5): "어린이날", (6, 6): "현충일", (8, 15): "광복절", (10, 3): "개천절", (10, 9): "한글날", (12, 25): "성탄절"}
 DAY_LINE = re.compile(rf"^{SLOT_FIELD}\s*[:：]\s*(?P<rest>\S.*)$")
 UNREAD = re.compile(r"^못 읽음\s*[—–-]\s*(?P<why>\S.*)$")
 SPAN = re.compile(r"^(?P<lunch>점심\s+)?(?P<a>\d{1,2}:\d{2})\s*[–—~-]\s*(?P<b>\d{1,2}:\d{2})$")
@@ -32,12 +33,40 @@ MOMENT, DATE = "%Y-%m-%d %H:%M", "%Y-%m-%d"
 
 
 @dataclass(frozen=True)
+class Mark:
+    """제목 밑에 적힌 날 하나 — 날짜 · 글 · 쉬는 날인가 · 딸린 메일의 링크(적힌 그대로 · 없으면 빈 글) · 알고만 계실 것인가(둘 다 아니면 마감이다)."""
+    date: dt.date
+    words: str
+    off: bool = False
+    src: str = ""
+    told: bool = False
+
+
+@dataclass(frozen=True)
+class Event:
+    """제목 밑에 적힌 일정 하나 — 시작 · 끝 · 짧은 이름 · 딸린 메일의 링크(적힌 그대로 · 없으면 빈 글). 하루 가운데 일부만 쉬시는 것도 여기 든다."""
+    start: dt.datetime
+    end: dt.datetime
+    words: str
+    src: str = ""
+
+
+@dataclass(frozen=True)
 class Day:
-    """시간표의 날 — 날짜 · 일하는 시간 · 점심(없으면 None) · 일정을 못 읽은 까닭(읽었으면 빈 글)."""
+    """보고의 날 — 날짜 · 일하는 시간 · 점심(없으면 None) · 일정을 못 읽은 까닭(읽었으면 빈 글) · 제목 밑에 적힌 앞날들과 일정들 · 보고를 지은 날인가
+    (저녁의 보고는 다음 근무일의 것이라 「오늘 · 내일」로 말하지 않는다)."""
     date: dt.date
     hours: tuple[int, int] = WORK_HOURS
     lunch: tuple[int, int] | None = LUNCH_HOURS
     unread: str = ""
+    marks: tuple[Mark, ...] = ()
+    events: tuple[Event, ...] = ()
+    today: bool = True
+
+    def off(self, date: dt.date) -> str | None:
+        """그날 쉬시나 — 적힌 이름(없으면 보고의 날 뒤의 해마다 같은 공휴일), 토요일 · 일요일이면 빈 글, 안 쉬시면 None."""
+        named = next((m.words for m in self.marks if m.off and m.date == date), YEARLY_OFF.get((date.month, date.day)) if date > self.date else None)
+        return named if named is not None else "" if date.weekday() >= 5 else None
 
     def minute(self, at: dt.datetime) -> int:
         """그 시각이 이 날 자정에서 몇 분째인가 — 앞날이면 음수, 뒷날이면 하루의 분보다 크다."""
@@ -63,58 +92,58 @@ class Slot:
     due: dt.datetime | None = None
     optional: bool = False
 
-
-@dataclass(frozen=True)
-class Entry:
-    """시간표에 설 줄 하나 — 보고 글의 줄 · 그 칸 · 창에 선 카드의 닻."""
-    item: Item
-    slot: Slot
-    anchor: str
+    @property
+    def at(self) -> dt.datetime | None:
+        """이 줄이 걸린 때 — 회의 · 물음은 그 때, 할 일은 기한."""
+        return self.due if self.kind == WORK else self.start
 
 
 @dataclass
-class Segment:
-    """하루의 토막 하나 — 비는 시간 · 붙어 있거나 겹친 회의 한 덩이 · 점심. 비는 시간은 놓은 할 일(`works`)을, 회의 덩이는 회의들(`meets`)을 든다."""
-    kind: str
+class Gap:
+    """비는 시간 하나 — 시작 · 끝과 거기 놓은 할 일의 분."""
     start: int
     end: int
-    meets: list[Entry] = field(default_factory=list)
-    works: list[Entry] = field(default_factory=list)
-    optional: list[Entry] = field(default_factory=list)
+    used: int = 0
 
     def left(self) -> int:
         """놓은 일을 빼고 남은 분 — 넘쳤으면 음수."""
-        return self.end - self.start - sum(w.slot.minutes for w in self.works)
-
-
-@dataclass
-class Plan:
-    """하루의 시간표 — 토막들 · 시각 없이 차례로만 세울 일(`queue` — 회의가 없거나 일정을 못 읽은 날) · 틈나면 할 일 · 때가 든 물음."""
-    day: Day
-    segments: list[Segment]
-    queue: list[Entry]
-    later: list[Entry]
-    asks: list[Entry]
-
-    @property
-    def calm(self) -> bool:
-        """시각 눈금 없이 차례만 세우나 — 남은 회의가 없거나 일정을 못 읽었다."""
-        return bool(self.day.unread) or not any(s.kind == BUSY for s in self.segments)
-
-    def stood(self) -> set[int]:
-        """시간표에 선 줄들의 id — 일정을 못 읽은 날의 회의와 이미 끝난 회의 · 다른 날의 회의는 안 선다."""
-        timed = [e for s in self.segments for e in [*s.meets, *s.optional, *s.works]]
-        return {id(e.item) for e in [*timed, *self.queue, *self.later, *self.asks]}
+        return self.end - self.start - self.used
 
 
 # ── 적힌 글 → 값 ────────────────────────────────────────────────────────────
 
+def moment_of(text: str) -> tuple[dt.datetime | None, bool]:
+    """「YYYY-MM-DD[ HH:MM]」 → (때, 시각까지 적었나). 꼴이 아니면 (None, 거짓)."""
+    for fmt in (MOMENT, DATE):
+        try:
+            return dt.datetime.strptime(text.strip(), fmt), fmt == MOMENT
+        except ValueError:
+            continue
+    return None, False
+
+
 def moment(text: str) -> dt.datetime | None:
     """「YYYY-MM-DD HH:MM」 → 시각. 꼴이 아니면 None."""
-    try:
-        return dt.datetime.strptime(text.strip(), MOMENT)
-    except ValueError:
-        return None
+    at, timed = moment_of(text)
+    return at if timed else None
+
+
+def moments(a: str, b: str) -> tuple[dt.datetime, dt.datetime] | None:
+    """시작과 끝의 글 → 두 시각. 하루의 끝을 23:59 로 적은 것은 자정이다. 꼴이 아니거나 끝이 앞서면 None."""
+    start, end = moment(a), moment(b)
+    if end and (end.hour, end.minute) == (23, 59):
+        end += dt.timedelta(minutes=1)
+    return (start, end) if start and end and start < end else None
+
+
+def whole_days(start: dt.datetime, end: dt.datetime) -> bool:
+    """하루를 통째로 차지하나 — 자정에서 자정까지다."""
+    return start.time() == end.time() == dt.time()
+
+
+def last_day(end: dt.datetime) -> dt.date:
+    """그 끝이 든 마지막 날 — 자정에 끝나면 그 앞날이다."""
+    return (end - dt.timedelta(minutes=1)).date()
 
 
 def span_of(text: str) -> tuple[bool, tuple[int, int]] | None:
@@ -149,28 +178,60 @@ def day_of(rest: str) -> Day | None:
     return Day(date, hours, lunch)
 
 
-def take_day(rep: Report) -> tuple[Day | None, str]:
-    """제목 밑의 「시간표:」 줄을 보고 글에서 떼어 읽는다(`rep` 를 고친다) — (Day, 꼴이 틀린 줄). 줄이 없으면 (None, 빈 글)."""
+def apart(words: str) -> tuple[str, str]:
+    """이름 끝에 단 메일 링크를 가른다 → (이름, 링크). 링크가 없거나 이름이 링크뿐이면 (글 그대로, 빈 글)."""
+    m = TIED_MAIL.match(words)
+    return (m.group("words"), m.group("mail")) if m else (words, "")
+
+
+def mark_of(kind: str, rest: str) -> Mark | None:
+    """「마감:」 · 「쉬는 날:」 · 「안내:」 줄의 값 「<날> | <글> [| <메일 링크>]」 → Mark. 꼴이 틀리면 None."""
+    date, _, words = (x.strip() for x in rest.partition(PUT_SPLIT.strip()))
+    words, src = apart(words)
+    try:
+        return Mark(dt.datetime.strptime(date, DATE).date(), words, kind == OFF_LINE, src, kind == TOLD_LINE) if words else None
+    except ValueError:
+        return None
+
+
+def event_of(rest: str) -> Event | None:
+    """「일정:」 줄의 값 「<시작> | <끝> | <짧은 이름> [| <메일 링크>]」 → Event. 꼴이 틀리거나 끝이 앞서면 None."""
+    a, b, words = (*(x.strip() for x in rest.split(PUT_SPLIT.strip(), 2)), "", "")[:3]
+    span = moments(a, b)
+    words, src = apart(words)
+    return Event(*span, words, src) if span and words else None
+
+
+def take_day(rep: Report) -> tuple[Day | None, list[str]]:
+    """제목 밑의 날 줄(「시간표:」 · 「마감:」 · 「쉬는 날:」 · 「안내:」 · 「일정:」)을 보고 글에서 떼어 읽는다(`rep` 를 고친다) — (Day, 꼴이 틀린 줄들). 「시간표:」 줄이
+    없으면 Day 는 None 이다."""
     head = rep.sections[0].blocks
+    day, marks, events, bad = None, [], [], []
     for b in [b for b in head if b.kind == "para"]:
-        for line in b.lines:
-            m = DAY_LINE.match(line)
-            if m:
-                b.lines.remove(line)
-                if not b.lines:
-                    head.remove(b)
-                day = day_of(m.group("rest"))
-                return day, "" if day else line
-    return None, ""
+        for line in list(b.lines):
+            of_day, of_mark = DAY_LINE.match(line), MARK_LINE.match(line)
+            if not (of_day or of_mark):
+                continue
+            b.lines.remove(line)
+            kind, rest = (SLOT_FIELD, of_day.group("rest")) if of_day else of_mark.group("kind", "rest")
+            got = day_of(rest) if of_day else event_of(rest) if kind == EVENT_LINE else mark_of(kind, rest)
+            if got is None:
+                bad.append(line)
+            elif of_day:
+                day = got
+            else:
+                (events if kind == EVENT_LINE else marks).append(got)
+        if not b.lines:
+            head.remove(b)
+    return day and replace(day, marks=tuple(marks), events=tuple(events)), bad
 
 
 def slot_value(value: str) -> Slot | None:
     """「시간표:」 칸의 값 → Slot. 꼴이 틀리면 None."""
     kind, *cells = [c.strip() for c in value.split(PUT_SPLIT)]
     if kind == MEET and len(cells) in (2, 3):
-        a, b = moment(cells[0]), moment(cells[1])
-        flag = cells[2:] == [OPTIONAL]
-        return Slot(MEET, a, b, optional=flag) if a and b and a < b and (flag or len(cells) == 2) else None
+        span, flag = moments(cells[0], cells[1]), cells[2:] == [OPTIONAL]
+        return Slot(MEET, *span, optional=flag) if span and (flag or len(cells) == 2) else None
     if kind == WORK and len(cells) in (1, 2):
         n, due = MINUTES.match(cells[0]), DUE.match(cells[1]) if len(cells) == 2 else None
         at = moment(due.group("at")) if due else None
@@ -193,85 +254,39 @@ def slot_of(it: Item) -> tuple[Slot | None, str]:
 
 # ── 값 → 하루 ───────────────────────────────────────────────────────────────
 
-def busy_blocks(day: Day, meets: list[Entry], since: int) -> list[Segment]:
-    """꼭 가실 회의를 덩이로 — 붙어 있거나 겹치면 한 덩이. `since` 앞에 끝난 회의와 다른 날의 회의는 안 든다."""
-    spans = sorted(((*day.span(m.slot), m) for m in meets), key=lambda x: x[:2])
-    out: list[Segment] = []
-    for a, b, m in spans:
-        if b <= max(a, since):
-            continue
-        if out and a <= out[-1].end:
-            out[-1].end = max(out[-1].end, b)
-            out[-1].meets.append(m)
-        else:
-            out.append(Segment(BUSY, a, b, [m]))
+def free_gaps(day: Day, meets: list[Slot], now: dt.datetime) -> list[Gap]:
+    """그날의 비는 시간들 — 일하는 시간에서 꼭 가실 회의(`meets`)와 점심을 뺀 틈. 보고의 날이 오늘이면 지금부터 센다."""
+    ends = day.hours[1]
+    taken = sorted([*map(day.span, meets), *([day.lunch] if day.lunch else [])])
+    out, at = [], max(day.hours[0], day.minute(now)) if now.date() == day.date else day.hours[0]
+    for a, b in [*taken, (ends, ends)]:
+        if at < min(a, ends):
+            out.append(Gap(at, min(a, ends)))
+        at = max(at, b)
     return out
 
 
-def segments(day: Day, meets: list[Entry], since: int) -> list[Segment]:
-    """`since` 부터 일이 끝나는 시각까지의 토막 — 회의 덩이가 점심에 걸치면 점심은 회의에 안 걸린 몫만 선다."""
-    busy = busy_blocks(day, meets, since)
-    taken = list(busy)
-    if day.lunch:
-        a, b = max(day.lunch[0], since), day.lunch[1]
-        for s in [*busy, Segment(BUSY, b, b)]:         # 회의 사이에 남은 점심의 조각마다 — 끝은 점심이 끝나는 시각이 닫는다
-            if a < min(s.start, b):
-                taken.append(Segment(LUNCH, a, min(s.start, b)))
-            a = max(a, s.end)
-    out: list[Segment] = []
-    at = since
-    for s in sorted(taken, key=lambda s: s.start):
-        a, b = max(at, day.hours[0]), min(s.start, day.hours[1])      # 일하는 시간 밖의 틈은 비는 시간으로 안 센다
-        if a < b:
-            out.append(Segment(FREE, a, b))
-        out.append(s)
-        at = max(at, s.end)
-    if (a := max(at, day.hours[0])) < day.hours[1]:
-        out.append(Segment(FREE, a, day.hours[1]))
-    return out
-
-
-def seat(work: Entry, day: Day, free: list[Segment]) -> Segment | None:
+def seat(work: Slot, day: Day, free: list[Gap]) -> Gap | None:
     """할 일 하나가 앉을 비는 시간 — 기한 안에 다 들어가는 가장 이른 곳(첫 비는 시간보다 앞서 지난 기한은 안 따진다). 그런 곳이 없으면 기한이 이 날이거나 지난 일은 기한 앞에서 가장 많이 남은
-    곳(넘치는 채로 보인다), 그 밖은 None(틈나면)."""
-    due = day.minute(work.slot.due) if work.slot.due else None
+    곳(넘치는 채로 보인다), 그 밖은 None."""
+    due = day.minute(work.due)
     for s in free:
-        ends = s.end - s.left() + work.slot.minutes
-        if ends <= s.end and (due is None or due <= free[0].start or ends <= due):
+        ends = s.end - s.left() + work.minutes
+        if ends <= s.end and (due <= free[0].start or ends <= due):
             return s
-    if due is None or due > DAY_MIN or not free:
+    if due > DAY_MIN or not free:
         return None
-    return max([s for s in free if s.start < due] or free[:1], key=Segment.left)
+    return max([s for s in free if s.start < due] or free[:1], key=Gap.left)
 
 
-def first_minute(day: Day, must: list[Entry], now: dt.datetime) -> int:
-    """시간표가 서는 첫 분 — 일 시작, 그 전에 꼭 가실 회의가 있으면 그 시작. 오늘이면 지금보다 앞서지 않는다."""
-    early = [a for a, b in (day.span(m.slot) for m in must) if a < min(b, day.hours[0])]
-    start = min([day.hours[0], *early])
-    return max(day.minute(now), start) if now.date() == day.date else start
-
-
-def plan(day: Day, entries: list[Entry], now: dt.datetime) -> Plan:
-    """그날의 줄들 → 시간표. 오늘이면 지금부터, 다른 날이면 일 시작부터 센다. 할 일은 기한이 이른 차례로 앉히고(기한이 없으면 틈나면), 안 가셔도
-    되는 회의는 시간을 막지 않고 그때의 비는 시간에 이름만 선다."""
-    by = {kind: [e for e in entries if e.slot.kind == kind] for kind in (MEET, WORK, ASK)}
-    works = sorted((w for w in by[WORK] if w.slot.due), key=lambda w: w.slot.due)
-    later = [w for w in by[WORK] if not w.slot.due]
+def overflow(day: Day, slots: list[Slot], now: dt.datetime) -> int:
+    """그날의 할 일이 비는 시간을 얼마나 넘치나(분) — 안 넘치거나 일정을 못 읽은 날이면 0. 할 일은 기한이 이른 차례로 비는 시간에 앉히고(앉을 곳이 없으면 뺀다), 기한을 안 적은 일은
+    안 앉힌다. 안 가셔도 되는 회의는 시간을 막지 않는다."""
     if day.unread:
-        return Plan(day, [], works, later, by[ASK])
-    must = [m for m in by[MEET] if not m.slot.optional]
-    since = first_minute(day, must, now)
-    segs = segments(day, must, since)
-    free = [s for s in segs if s.kind == FREE]
-    for m in by[MEET]:
-        a, b = day.span(m.slot)
-        if m.slot.optional and free and b > max(a, since):
-            next((s for s in free if a < s.end), free[-1]).optional.append(m)
-    got = Plan(day, segs, [], later, by[ASK])
-    if got.calm:
-        got.queue = works
-        return got
-    for w in works:
-        s = seat(w, day, free)
-        (s.works if s else got.later).append(w)
-    return got
+        return 0
+    free = free_gaps(day, [s for s in slots if s.kind == MEET and not s.optional], now)
+    for work in sorted((s for s in slots if s.kind == WORK and s.due), key=lambda s: s.due):
+        gap = seat(work, day, free)
+        if gap:
+            gap.used += work.minutes
+    return max((-s.left() for s in free if s.left() < 0), default=0)

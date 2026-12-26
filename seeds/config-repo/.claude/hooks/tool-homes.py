@@ -63,7 +63,7 @@ check — place --dry-run 이 바꿀 것이 없으면 0, 있으면 그 줄과 �
 **옛 기록(was)** — 손 전에 설치기 · 배포가 그 대상 폴더에 놓은 이름을 든 기록이다. place 첫머리에 한 번 읽는다. 이름만 있고
   해시가 없어 사람이 고쳤는지 못 가르므로, 옛 기록의 이름으로 걷는 것은 지우지 않고 늘 폴더째 백업으로 간다. 놓을 이름은
   처음 만남이 가르고, 아닌 이름은 —
-    shared · 그 대상의 길 조건이 선다   — 폴더째 백업으로. 기록 파일을 옮긴다
+    shared · 그 대상의 길 조건이 선다   — 폴더째 백업으로. 기록 파일을 옮긴다. 부서 값이 `keep` 이라 두는 옛 이름이면 폴더도 기록 파일도 둔다
     shared · 조건이 안 선다              — 기록 파일도 그 이름도 안 건드린다(설치기의 칸 없이 까는 걸음의 기록이다)
     shared 아님                          — 지금 어느 층의 그 항목에 있고 같은 대상의 shared 기록에 없으면 폴더째 백업으로.
                                            어느 층에도 없는 이름은 둔다(동료 저장소의 옛 배포가 민 그 사람 스킬일 수 있다) —
@@ -138,6 +138,8 @@ check — place --dry-run 이 바꿀 것이 없으면 0, 있으면 그 줄과 �
 **부서 값(unit)** — 표에 unit 줄이 있으면 `PAISETUP_UNITS` 를 조건 값과 같은 차례로 읽는다(`--units` 가 덮는다). 쉼표 · 빈칸으로
   가르고 대소문자를 안 가린다. 그 값에 없는 부서의 unit 이름은 not `*` 처럼 어느 홈에도 안 놓고, 놓았던 것은 걷는다. `none` 은 어느 부서도
   아니라고 확인됐다는 뜻이다. `keep` 은 소속을 못 가렸다는 뜻이라 unit 이름을 새로 안 놓되 우리가 놓아 그 홈에 선 것은 그대로 둔다(판도 올린다). 사람이 둔 같은 이름의 폴더는 안 건드린다.
+  이름이 바뀌어 어느 층에도 없게 된 옛 이름도 표에 unit 줄이 남아 있으면 `keep` 에서 그대로 두고, 소속이 가려진 회차에 걷는다 — 새 이름은 안 놓이는데 옛것만
+  걷히면 쓰던 사람이 스킬을 잃는다.
   빈 값은 설치기를 안 거친 PC 라 unit 줄이 없는 것과 같다.
 **한 번에 하나** — 잠금 파일 `~/.paisetup/.lock`. 잡혀 있으면 LOCK_WAIT 초(환경 변수 `TOOL_HOMES_LOCK_WAIT` 가 덮는다 — 가짜 홈
   시험용이라 부르는 셋은 안 준다)까지 기다리고 못 잡으면 ERROR. 아무것도 안 쓰는
@@ -1772,12 +1774,16 @@ def units(files):
 def place_each(run, table, route, got, link_dirs, fresh_dirs, desired, shut):
     """each 항목의 copy 길 — 이름마다 이긴 층의 폴더를 통째로 놓는다. got — {이름: (층, 파일들)} · 조건이 안 서면 None.
     돌려주는 것은 놓을 이름들이다(not 과 keep 에 떨어지는 이름, shut — 자리 · 부서가 이 PC 에 안 놓게 한 이름 — 을 뺀다. shut 이 선 것은
-    두라고 한 이름은 우리가 놓은 것이 그 홈에 서 있으면 놓는다 — 사람이 둔 같은 이름은 안 건드린다)."""
+    두라고 한 이름은 우리가 놓은 것이 그 홈에 서 있으면 놓는다 — 사람이 둔 같은 이름은 안 건드린다). 두라고 한 이름이 어느 층에도 없으면(이름이
+    바뀌었다) 놓을 원본이 없으니 기록에 든 파일을 바라는 것에 올려 걷기가 지나가게 한다."""
     folder = run.at(route.target)
     prefix = run.rel(folder) + '/'
     link_dirs[prefix] = is_link(folder)
     if got is None:
         return set()
+    for item, name in (k for k, stays in shut.items() if stays):
+        if item == route.item and name not in got and not table.barred(item, name, route.tool):
+            desired.update(k for k in run.ledger if k.startswith(prefix + name + '/'))
     names = []
     for name in sorted(got):
         stays = shut.get((route.item, name))                # None 이면 안 막힌 이름
@@ -1893,11 +1899,12 @@ def read_names(path):
     return names
 
 
-def settle_was(run, table, ledgers, placing, on, link_dirs, known):
+def settle_was(run, table, ledgers, placing, on, link_dirs, known, shut):
     """옛 기록(was)의 이름을 가른다 — 놓을 이름은 처음 만남 판정(place_unit)에 맡기고, 아닌 이름을 폴더째 백업으로 옮긴다.
     돌려주는 것은 기록 파일마다 옮겨도 되나다(옛 자리까지 끝난 뒤 옮긴다).
 
-    shared  · 조건이 선다     — 아닌 이름은 폴더째 백업 · 기록 파일을 옮긴다
+    shared  · 조건이 선다     — 아닌 이름은 폴더째 백업 · 기록 파일을 옮긴다. shut 이 선 것은 두라고 한 이름이 어느 층에도 없으면 그 폴더도
+                                기록 파일도 둔다(소속이 가려진 판이 마저 가른다)
     shared  · 조건이 안 선다  — 기록 파일도 그 이름도 안 건드린다(설치기의 칸 없이 까는 걸음의 기록이다)
     그 밖                     — 아닌 이름이 어느 층의 그 항목에 있고 같은 대상의 shared 기록에 없으면 폴더째 백업. 어느 층에도
                                 없는 이름은 둔다 — 그런 이름의 폴더가 홈에 남으면 기록 파일도 둔다(다음 판이 마저 가른다)
@@ -1931,6 +1938,9 @@ def settle_was(run, table, ledgers, placing, on, link_dirs, known):
                     continue
                 if name in shared.get(w.target, ()):
                     continue
+            elif shut.get((item, name)) and name not in known.get(item, ()):
+                settled = False
+                continue
             try:
                 run.backup(unit, True, '옛 기록에 든 이름인데 이번에 안 놓는다 — 폴더째 옮긴다')
             except Exception as e:  # noqa: BLE001
@@ -2174,7 +2184,7 @@ def place(run, table, views, conds, shut=types.MappingProxyType({})):
     sweep_ledger(run, desired, whole, link_dirs, fresh_dirs, tops)
     on = set(r.target for r in table.routes if lit(r))
     known = dict((name, set(got)) for name, got in each_won.items())
-    verdict = settle_was(run, table, ledgers, placing, on, link_dirs, known)
+    verdict = settle_was(run, table, ledgers, placing, on, link_dirs, known, shut)
     settle_olds(run, table, ledgers)
     retire_settled(run, verdict)
     warn_runners(run, table)

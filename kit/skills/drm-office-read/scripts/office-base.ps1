@@ -169,7 +169,7 @@ function Add-Count {
 }
 
 function Test-TextEmpty {
-    <# 받은 글에 글자 · 숫자가 하나도 없나(쪽 나눔 · 문단 끝만이면 참) — 스캔본일 수 있다는 표지다. 가르는 일은 사람에게 묻는다. 셈 #>
+    <# 받은 글에 글자 · 숫자가 하나도 없나(쪽 나눔 · 문단 끝만이면 참) — 스캔본일 수 있다는 표지다. 가르는 일은 쪽 그림을 보는 쪽이 한다. 셈 #>
     param([string]$Text)
     return ($Text -notmatch '[\p{L}\p{N}]')
 }

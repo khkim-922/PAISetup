@@ -1,9 +1,10 @@
 """대상 하나의 사실을 원천마다 받아 모으고, 원천마다 닿았나를 적어 한 사전으로 낸다 — 받아 오는 손이다.
 
-부르는 꼴 — ``gather(target, nested, run_dir)``. ``nested`` 는 잠금 파일이 댄 간접 의존성, ``run_dir`` 은 이 판의 폴더다.
+부르는 꼴 — ``gather(target, nested, run_dir)``. ``nested`` 는 잠금 파일이 댄 간접 의존성, ``run_dir`` 은 이 판의 폴더다. 그 폴더를 지우기
+앞에, 신호를 뽑기 앞에 ``detach(gathered, run_dir)`` 를 부른다.
 내는 것 — ``{"target", "facts", "license", "vulns", "dependencies", "scorecard", "artifact", "local", "coverage"}``.
 ``coverage`` 는 ``[{"source", "ok", "reason"}]`` — 못 닿은 원천은 여기에만 적히고, 그 칸은 비어(None) 「없다」와 갈린다.
-부작용 — ``run_dir/<번호>/`` 아래 압축본을 받아 푼다(실행하지 않는다). 원천에 닿는 것 말고는 바깥에 아무것도 안 쓴다.
+부작용 — ``run_dir/`` 아래 압축본을 받아 푼다(실행하지 않는다). 원천에 닿는 것 말고는 바깥에 아무것도 안 쓴다.
 """
 
 from __future__ import annotations
@@ -38,6 +39,9 @@ from targets import Target
 LICENSE_TEXT_LIMIT = 3000
 OSV_VSCODE = "VSCode"
 UNPACK_DIR = "unpacked"  # 이 판의 폴더 안 — 사람이 댄 파일 곁에는 아무것도 풀지 않는다
+TEXTS_SUFFIX = (
+    "-texts"  # 이 판의 폴더 곁 — 설치 때 도는 글이 있는 압축본의 글 파일이 남는 자리
+)
 
 
 class Ledger:
@@ -135,11 +139,27 @@ def _local(found: dict | None, run_dir: pathlib.Path, target: Target) -> dict | 
         return None
     path = found["file"]
     scan_root = path if target.kind == KIND_FILE else str(run_dir)
+    try:
+        digest = localscan.sha256(path)
+    except OSError:  # 받자마자 백신이 치웠다 — 점검은 이어 가고 신호가 사람에게 알린다
+        digest = None
+        found["vanished"].append(pathlib.Path(path).name)
     return {
-        "sha256": localscan.sha256(path),
+        "sha256": digest,
         "signature": localscan.signature(path),
         "defender": localscan.defender(scan_root),
     }
+
+
+def detach(gathered: dict, run_dir: pathlib.Path) -> None:
+    """모은 사실이 ``run_dir`` 없이도 서게 한다 — 설치 때 도는 글이 있으면 글 파일을 ``<run_dir>-texts`` 에 남기고, 받은 파일의 경로는 이름만
+    남긴다(사람이 댄 파일 경로는 그대로다). 부른 쪽이 그 뒤 ``run_dir`` 을 지운다."""
+    found = gathered.get("artifact")
+    if found:
+        kept = run_dir.with_name(run_dir.name + TEXTS_SUFFIX)
+        artifact.keep_texts(found, run_dir / UNPACK_DIR, kept)
+        if gathered["target"]["kind"] != KIND_FILE:
+            found["file"] = pathlib.Path(found["file"]).name
 
 
 def gather(

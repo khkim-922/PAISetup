@@ -4,8 +4,8 @@
 
 - 새 Teams 앱(패키지 `MSTeams_8wekyb3d8bbwe`)은 WebView2 프로필 `WV2Profile_tfw` 의 IndexedDB 에 채팅을 받아 둔다. 손이 읽는 폴더는
   `https_teams.microsoft.com_0.indexeddb.leveldb` 하나다. 곁의 `…sharepoint.com…` 폴더는 파일 쪽 캐시라 안 읽는다
-- 앱이 돌 때 `LOCK` 은 앱이 쥐어 복사가 안 된다 — 그것만 빼고 떠도 읽는 데 지장이 없다. 뜨는 데 1 초가 안 걸리고, 한 판을 다 푸는 데
-  10 초 남짓 걸린다(메시지 2 만 줄 · 테이블 약 60MB 의 PC)
+- 앱이 돌 때 `LOCK` 은 앱이 쥐어 못 연다 — 테이블과 로그만 읽어도 지장이 없다. 한 판을 다 푸는 데 10 초 남짓 걸린다(메시지 2 만
+  줄 · 테이블 약 60MB 의 PC) — 봇은 켤 때 한 번 풀어 메모리에 들고, 그 뒤에는 새로 선 파일과 로그에 붙은 것만 푼다
 - 앱이 이 PC 에 받아 둔 대화까지만 든다 — 앱을 처음 깐 무렵부터 쌓이고, 다른 PC 에서만 본 대화 · 앱이 안 내려받은 옛 대화는 없다
 
 ## 꼴 — 실물 캐시에서 잰 것
@@ -17,7 +17,7 @@
   든 글은 이쪽) · double(`0x4e`)로 온다. 두 바이트 글자 앞에는 짝수 자리를 맞추는 깔기 바이트 `0x00` 이 끼기도 한다
 - 메시지 한 줄의 칸 — `clientMessageId` · `conversationId` · `messageType`(`RichText/Html` · `Text` · `ThreadActivity/…` · `Event/Call`) ·
   `threadType`(`chat` · `meeting` · `space`) · `originalArrivalTime`(epoch 밀리초 double) · `imDisplayName`(보낸 사람) · `content`(HTML) ·
-  `version`(밀리초 시각을 **글자**로)
+  `version`(밀리초 시각을 **글자**로) · `isSentByCurrentUser`(이 PC 의 사용자가 보낸 글이면 참 `T`)
 - 같은 메시지가 여러 테이블에 판마다 남는다 — 한 판에 메시지 레코드가 2 만 남짓, 그 가운데 글이 든 줄이 거의 전부였다
 - 방 레코드 — `rosterSummary` 를 든 값이다. 방 열쇠는 `19:` 로 시작하는 `id` 칸, 회의방 · 단체방 이름은 `topic`, 참여자 이름은 되풀이되는
   `displayName` 이다. 1:1 방의 레코드는 상대 한 사람만 든다. 방 레코드가 없는 방(앱이 목록을 아직 안 받은 방)은 보낸 사람으로 참여자를 세운다
@@ -32,12 +32,195 @@
 
 ## 안 쓰는 길
 
-- Microsoft Graph — 회사 테넌트에서 사용자 본인이 동의할 수 있는 것은 `Chat.ReadBasic`(방 목록 · 참여자)까지다. `Chat.Read` 와
-  `lastMessagePreview` 펼치기는 관리자 승인 창이 뜬다. 내용이 안 오는 길이라 이 손은 캐시만 읽는다
-- 보내기 — 손에 짓지 않는다. 캐시는 읽기 전용 사본이고, 보내는 길은 이 손의 몫이 아니다
+- Microsoft Graph 로 읽기 — 회사 테넌트에서 사용자 본인이 동의할 수 있는 읽기 권한은 `Chat.ReadBasic`(방 목록 · 참여자)까지다. `Chat.Read`
+  와 `lastMessagePreview` 펼치기는 관리자 승인 창이 뜬다. 내용이 안 오는 길이라 읽기는 캐시만 쓴다
+- 딥 링크의 `message=` — 이미 있는 1:1 방의 입력칸에는 글이 안 채워진다. 글은 입력칸에 글자로 넣는다
+
+## 보내기 · 답장 — Microsoft Graph
+
+회사 PC 에서 잰 것(「나에게 채팅」에 보내고 답장했다):
+
+- 위임 권한 `ChatMessage.Send` 는 사용자 본인 동의로 선다. PowerShell 모듈 `Microsoft.Graph.Authentication` 의
+  `Connect-MgGraph -Scopes ChatMessage.Send -ContextScope CurrentUser` 로 한 번 로그인하면 새 프로세스가 창 없이 붙는다(4.5 · 1.1 · 0.6 초).
+  로그인 창은 보이는 창이 있는 프로세스에서만 뜬다
+- `POST /chats/{방 열쇠}/messages` 와 `/chats/{방 열쇠}/messages/replyWithQuote` 가 201 과 새 글의 `id` 를 낸다. 방 열쇠는 캐시의 방 열쇠
+  그대로다(`48:notes` 도). 답장의 `messageIds` 에 드는 글 id 는 캐시의 `originalArrivalTime` 이다 — `clientMessageId` 가 아니다
+- 보낸 글은 1 분 안에 캐시에 내 글로 앉는다. 창 · 포커스는 안 움직인다
+
+모듈 소스에서 읽은 것(microsoftgraph/msgraph-sdk-powershell):
+
+- 모듈은 429 · 503 · 504 를 스스로 세 번까지 다시 보낸다 — `Set-MgRequestContext -MaxRetry 0` 으로 끈다
+- 저장된 로그인으로 못 붙으면 같은 명령이 로그인 창으로 넘어간다 — 창 없이 부르는 쪽이 시한을 재야 한다
+
+집 PC 에서 가짜 모듈로 잰 것 — 실물 PowerShell 5.1 이 한글 · 줄바꿈 · `<` · `&` · `"` · 이모지가 든 본문을 그대로 넘기고, 응답 429 · 503 ·
+400 · 401 · 끊김 · 시한 · 모듈 없음이 손의 상태 낱말로 갈린다.
+
+## 답장의 꼴 — 실물 캐시에서 잰 것
+
+- 답장의 `content` 는 `<blockquote itemtype="http://schema.skype.com/Reply" itemid="<원글의 originalArrivalTime>">` 하나를 든다. 앱으로 단
+  답장은 그 안에 보낸 이 · `itemprop="preview"` 의 원글 미리보기가 있고, API 로 단 답장은 상자가 비고 뒤의 글이 `<p>` 에 안 싸인다
+- `itemid` 는 잰 답장 351 개에서 다 원글의 `originalArrivalTime` 과 같았다. 상자가 글 머리에 없는 답장이 14 개였다
+
+## 꾸밈 · 그림 · 파일 · 언급 · 첫 글 — 공식 문서에서 읽은 것
+
+회사에서는 아직 안 재 봤다. 문서는 2026-12-24 에 읽었고 주소는 `https://learn.microsoft.com/graph/api/<이름>?view=graph-rest-1.0` 이다.
+
+- 글(`chatmessage-post`) — 본문은 `contentType: html`. 코드 덩이는 `<codeblock class="plaintext"><code>`. 표(`<table>`)를 든 채팅 글의 보기는
+  문서에 없다
+- 그림(같은 문서) — `hostedContents` 에 `@microsoft.graph.temporaryId` · `contentBytes` · `contentType` 을 싣고 본문은
+  `<img src="../hostedContents/<그 id>/$value">` 로 가리킨다. 위는 4 MB 다 — 손은 요청에 실리는 base64 의 크기를 다 더해 견준다
+- 파일(같은 문서) — `attachments` 의 `id` 는 올린 파일 eTag 안의 GUID, `contentType` 은 `reference`, `contentUrl` 은 `webDavUrl`(골라 달라고 해야
+  온다)이고 본문의 `<attachment id="…">` 가 자리를 잡는다. 공유 링크를 `contentUrl` 로 주는 꼴도 문서에 있다
+- 답장(`chatmessage-replywithquote`)의 `replyMessage` 에 첨부를 실은 보기는 없다
+- 언급(같은 문서) — `mentions` 의 `mentioned.user` 에 `id` · `displayName` · `userIdentityType: aadUser`, 본문에 `<at id="…">`. 보기는 `mentionText` 와 `displayName` 이 같다 —
+  손은 `mentionText` 와 본문을 사람이 부른 이름으로, `displayName` 을 온 이름으로 준다
+- 1:1 방(`chat-post`) — 이미 있으면 있는 방을 낸다. `user@odata.bind` 는 사용자 주 이름(회사 메일)도 받는다
+- 올리기(`driveitem-put-content`)는 250 MB 까지고 같은 이름은 기본이 덮어쓰기다(`resources/driveitem`) — 주소에
+  `@microsoft.graph.conflictBehavior=fail` 을 주고, 겹친다는 답(409)이면 때를 단 새 폴더에 그 이름 그대로 올린다
+- 열어 주기 — 사람마다(`driveitem-invite`), 안 되면 회사 안 링크(`driveitem-createlink` 의 `scope: organization`). 방 사람은 `chat-list-members`
+- 받기 — `shares-get` 의 `u!<base64url>` 뒤에 `/driveItem/content`
+- 이 일들의 위임 권한(`Files.ReadWrite` · `Chat.ReadBasic` · `Chat.Create`)은 문서로는 관리자 승인이 안 드는 것이다 — 회사 테넌트가 본인 동의를
+  열어 두었는지는 `login --for` 가 가른다
+- Teams 의 위(`https://learn.microsoft.com/microsoftteams/limits-specifications-teams`) — 글 하나 100 KB 남짓(그림 빼고) · 글 하나에 파일 10 개
+
+집 PC 에서 실물 PowerShell 5.1 에 가짜 모듈과 가짜 서버를 물려 잰 것 — `[ ]` · `#` · `%` 가 든 한글 파일 이름이 그대로 올라가고, 폴더가 없으면
+짓고, 같은 이름은 새 폴더에 제 이름 그대로 서고, 3 MB 그림을 실은 줄이 통째로 간다. 사람마다의 권한을 거절하면 회사 안 링크로 물러난다. 클립보드는 글 · HTML ·
+그림을 도로 놓는다.
+
+## 글에 붙은 파일 — 남이 공개한 꼴에서 읽은 것
+
+`https://github.com/lxndrblz/forensicsim` 의 풀이 코드와 표본(2021 년 앱)에서 읽었다. 이 회사의 캐시에서는 안 재 봤다.
+
+- 메시지의 `properties.files` 는 JSON 목록을 담은 글자다 — `fileName` · `title` · `objectUrl` · `fileInfo.fileUrl`(· `shareUrl`). 손은 있는 칸만 읽고,
+  못 읽으면 `no_text` 로 센다
+- 보낸 사람의 `creator` 는 `8:orgid:<계정 id>` 다 — 언급에 드는 id 는 여기서 온다. 1:1 방은 방 열쇠에도 두 사람의 id 가 든다
+
+## 지우기 — 웹 Teams
+
+회사 PC 에서 잰 것:
+
+- 버리는 프로필의 접은 Edge 로 `https://teams.microsoft.com/v2/` 를 열면 입력 없이 로그인된다. 닿는 호스트는 프록시 주소(`….mcas.ms`)라
+  호스트를 못 박지 않는다. 켜지면 최근 방 하나가 스스로 열린다
+- 방 목록의 줄은 `[role="treeitem"]` 이고 「나에게 채팅」은 이름에 `(나)` 가 든다. 누르면 열린다
+- 글은 `[data-mid="<글 id>"]` 다. 거기에 `contextmenu` 사건을 주면 메뉴가 뜨고 삭제는 `[data-tid="message-actions-delete"]` 다
+
+집 PC 에서 가짜 화면으로 잰 것:
+
+- 접은 창은 `visibilityState` 가 `hidden` 이고 그리기가 멎어 넘기기 사건이 안 온다. `Emulation.setFocusEmulationEnabled` 를 켜면 접은 채로
+  돈다. 앞 창은 안 바뀐다
+- `teams_web.js` 가 확인 상자가 뜨는 꼴 · 안 뜨는 꼴 · 화면만 지우고 서버가 거절하는 꼴 · 방이 여럿 걸리는 꼴 · 글이 다른 꼴을 가린다
+
+## 창 — 새 Teams 에서 잰 것
+
+- `msteams:/l/chat/<방 열쇠>/conversations` 로 그 방이 열리고 입력칸에 포커스가 선다. 창 제목은 `채팅 | <방 이름> | Microsoft Teams` 꼴이다
+- 「나에게 채팅」의 방 열쇠는 `48:notes` 이고 방 레코드가 없다. 창 제목은 `채팅 | <내 이름>(나) | Microsoft Teams` 꼴이다
+- 창 제목의 이름과 캐시의 이름은 빈칸 수가 다를 수 있다
+- 입력칸은 UI Automation 의 Edit 이고 `AutomationId` 가 `new-message-` 로 시작한다. 비어 있으면 TextPattern 이 안내 글(칸의 이름)을 낸다
+- UIA 의 `SetFocus` 는 입력칸이 키보드 포커스를 가졌다고 답해도 편집기에 캐럿을 두지 않을 때가 있다 — 그때는 글자 메시지 · 타건이 다
+  사라진다(단체방에서 잼). 칸 가운데를 한 번 누르면 든다
+- 입력칸에서 Enter 는 전송, Shift+Enter 는 줄바꿈이다
+- 글은 타건(`SendInput` 의 유니코드 키)이 아니라 입력칸 창에 글자 메시지(`WM_CHAR`)로 부친다 — 타건은 끝 바이트가 `0x54` 인 글자(더 ·
+  커)가 키보드 훅을 지나며 `T` 로 깨졌다
 
 ## 안 잰 것
 
+- 보내기 로그인이 PC 를 다시 켠 뒤 · 며칠 뒤에도 창 없이 서는지 — 끊기면 손이 `login` 을 말한다
+- 「나에게 채팅」이 아닌 방에 보내기 · 남의 글에 답장 달기
+- 웹 Teams 에서 삭제를 누른 뒤의 흐름(확인 상자가 뜨나 · 지운 자리가 어떤 꼴로 남나) — 손은 「삭제」 단추 하나뿐인 상자만 누르고, 새로 연
+  화면에서 글이 없어진 것을 봐야 지웠다고 말한다
+- 웹 Teams 에서 「나에게 채팅」이 아닌 방 열기 · 옛 글까지 넘겨 올라가기 — 방이나 글을 못 가리면 아무것도 안 누른다
+- `--disable-sync` 를 준 버리는 프로필에서도 웹 Teams 가 입력 없이 로그인되는지 — 이 스위치가 없으면 새 프로필이 동기화를 묻는 창을 앞에
+  띄운다(ep-login 의 SOURCES)
+- 회사 테넌트가 파일 · 새 방의 허락을 본인 동의로 여는지, 표 · 인용 · 구분선 · 그림 · 파일 상자 · 짧은 이름의 언급이 Teams 화면에 제 꼴로 서는지, 답장에 실은 파일이 붙는지
+- `draft --file` 로 붙여 넣은 파일이 새 Teams 의 입력칸에 서는지와, 손이 그것을 알아보는지(못 보면 `unseen` 으로 말한다)
 - Teams 앱이 크게 판을 바꿀 때 칸 이름 · 꼴이 바뀌는지 — 바뀌면 손이 종료 4 로 멈춘다(0 건으로 넘기지 않는다)
 - 지운 · 고친 메시지의 표지 칸 — 실물에서 지운 메시지 표본을 아직 못 봤다. 고친 글은 `version` 이 큰 판이 이긴다
-- 첨부 · 그림 · 카드 메시지의 글 — 지금은 `content` 의 HTML 을 글자로만 푼다
+- 그림 · 카드 메시지의 글 — 지금은 `content` 의 HTML 을 글자로만 푼다
+
+## 척척박사 — 캐시에서 쓰는 것
+
+- 「내가 보낸 글」 칸(`isSentByCurrentUser`)으로 켠 사람을 가린다 — `--everyone` 으로 켠 방만 이 칸을 안 본다
+- 새로 온 글은 테이블로 가기 전 `.log` 에 먼저 앉는다 — 봇은 2 초마다 로그에 붙은 것만 읽고, 로그 파일이 갈리면(압축) 새로 선 테이블까지 읽는다
+
+## 척척박사 — 봇이 부르는 명령줄 — 가짜 서버에 대고 받은 요청에서 잰 것(Codex CLI 0.180.0 · Copilot CLI 1.0.129)
+
+- Codex 의 `turn.completed` 토큰은 대화 처음부터의 합이다 — 이번 물음의 몫은 앞 합과의 차다. Copilot 의 `--usage-output-file` 도 같다
+- Codex 의 코드 실행 · 파일 고치기 · 다른 에이전트 · 그림 보기 도구는 깃발로 안 꺼지고 모델 정보에서 나온다 — `model_catalog_json` 에 그 칸을 던
+  사본을 주면 빠진다. 남는 것은 MCP 자료를 읽는 도구 셋 · 웹 찾기 · 붙인 MCP 도구다
+- Codex 는 띄운 MCP 서버에 `env_vars` 로 이름을 댄 환경 변수만 더 주고, Copilot 은 제 환경을 통째로 준다
+- `CODEX_API_KEY` 가 환경에 있으면 Codex 는 로그인 파일 대신 그 열쇠로 묻는다
+- MCP 서버가 안 뜨면 둘 다 그 도구 없이 답을 낸다
+- 없는 모델을 대면 Copilot 은 `Model "…" is not available.` 로, 없는 대화를 이으면 Codex 는 `no rollout found` 로 끝난다
+
+## 업무 모드 — 정식 명령줄 대화를 창 없이 잇는 법
+
+공식 문서에서 읽은 것(2026-12-25) — Claude Code `https://code.claude.com/docs/en/headless` · `https://code.claude.com/docs/en/cli-reference`, Copilot CLI
+`https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference`:
+
+- `claude -p` 는 말을 표준 입력으로도 받고, 규범 · 스킬 · 훅을 자리에서처럼 싣는다. 새 대화는 `--session-id <UUID>`, 잇기는 `--resume <UUID>` 다.
+- `--output-format stream-json --verbose` 는 사건을 한 줄씩 낸다. 뒤에서 돌린 일이 남으면 `result` 뒤에도 프로세스가 살아 `result` 를 또 낸다
+- 화면이 없어 허락을 물을 자리에서는 그 도구가 거절되고 대화가 그것을 안다 — 이 손은 넓히는 깃발을 안 붙인다. 사람이 대화를 다 허락하는 모드로 정해 둔 PC 면 일일 보고의 맡기기와 같은 몸(`talk_line`)이 그 모드를 따른다
+- Copilot 은 `--session-id` · `--resume=<id>` · `--no-ask-user` · `--output-format json` 을 든다. 모델 단계는 `--model auto --fusion-tier standard` 다
+
+집 PC 의 실물 Claude Code 2.1.358 을 가짜 캐시 · 가짜 Graph 에 물려 잰 것:
+
+- 도는 일을 두고 한 말의 뜻은 심부름 모델이 도구 없이 가른다 — 말 열다섯(멈춤 · 진행 · 끝 · 맡기는 말과 그것을 닮은 말)을 다 맞게 갈랐고 하나에 2~4 초다
+- `openpyxl` 로 지은 엑셀은 셈식의 값이 비어 휴대폰 미리 보기에서 빈칸이다. 이 PC 의 엑셀로 열어 저장하면 값이 든다
+- 물음으로 차례를 맺고, 이은 차례의 「응」을 그 답으로 알아듣고, 파일을 짓고, 표지 줄로 그 파일을 건넸다
+- 다른 폴더에서 이어도 그 번호를 찾아 이었다
+- 묶음(Job Object)을 끊으면 명령줄이 띄운 자식까지 끝난다. 부모만 끊으면 자식이 남는다
+- 일하는 도중에 이 손이 죽은 뒤 같은 번호로 이으면 대화가 서 있고, 어디까지 됐는지 제 파일을 보고 답한다
+- 파이썬이 글로 연 표준 입력은 줄바꿈을 `\r\n` 으로 바꾼다 — 친 그대로 넘기려면 바이트로 준다
+
+방에서 앱과 모델을 고르는 길 — 집 PC 의 실물 명령줄에서 잰 것(Claude Code 2.1.358 · Codex CLI 0.180.0 · Copilot CLI 1.0.129). Codex 와 Copilot 은 계정의 한도가 차 있어, 답이 온 차례는 모델 자리에 가짜 서버를 물려 쟀다:
+
+- **세 도구 다 안 내주는 모델을 고를 때가 아니라 말을 넘긴 뒤에야 거절한다.** 글은 Claude `issue with the selected model` · Codex `The model '…' does not exist or you do not have access to it` · Copilot `Model "…" is not available` 이다. 거절된 뒤 이은 차례는
+  Claude 와 Codex 는 멀쩡하고, Copilot 은 거절된 이름을 대화에 적어 두어 모델을 또렷이 대야 풀린다. 닫힌 단계(`--fusion-tier`)를 이은 대화에 대면 `Auto preference "…" is disabled` 로 글이 또 다르다
+- **Codex 의 번호는 Codex 가 짓는다** — 첫 사건 `thread.started` 가 댄다. `exec resume <번호>` 는 번호를 지키고 `exec fork <번호>` 는 새로 짓는다. 이을 때 `-m` 을 안 대면 설정의 모델로 간다
+- **Codex 는 앞 차례에 댄 `sandbox_mode` · `approval_policy` 를 대화에 적어 두고 다음 차례에 되쓴다** — 보기만 하는 차례가 닫은 허락이 남는다. 이은 차례마다 설정의 값을 다시 대면 돌아온다
+- **Codex 의 MCP 는 `-c mcp_servers={}` 로 안 꺼진다** — `-c mcp_servers.<이름>.enabled=false` 를 하나씩 대야 도구가 빠진다
+- Codex 의 자리 글은 `-c developer_instructions=…` 로 싣고, 규범 · 스킬은 사용자의 Codex 홈에서 저절로 실린다. 여러 줄인 글은 `codex.cmd` 를 못 지나 `node …/codex.js` 로 바로 띄운다
+- 고를 수 있는 것 — Codex 는 `codex debug models`, Copilot 의 단계는 서버의 `models.list` 가 `auto.tiers[].status` 로 대는데 모델은 개인 계정에서 빈 목록이었다. 그때는 `copilot help config` 의 `model` 칸에 적힌 이름에서 고른다. 그 이름은 요금제가 막은 것도 든다
+- 방에 온 말의 뜻(`work-sense.md`)은 짧고 또렷하면 글자로, 나머지는 심부름 모델 한 번이 네 줄(자리 · 이름 · 대화 · 일)로 가른다 — 소넷으로 말 120 개를 갈라 118 개가 바랐던 대로였고 하나에 3 초쯤이다
+
+회사에서 볼 것:
+
+- 회사 Copilot 이 창 없는 판에서 회사 손의 명령을 허락 없이 거절하나 — 거절하면 읽고 답하는 일까지만 된다
+- 회사 게이트웨이의 Claude 가 사람이 자리에 없을 때 로그인을 스스로 잇나 — 못 이으면 방에 로그인이 풀렸다고 선다
+- 휴대폰 Teams 로 적은 글이 이 PC 의 로그에 몇 초 만에 앉나
+- PC 를 다시 켜고 로그인한 뒤 창 없이 봇이 다시 듣나 · 회사 PC 의 작업 스케줄러가 그 작업을 받나
+- 봇이 꺼져 있던 동안 휴대폰으로 적은 글이 Teams 앱이 켜진 뒤 언제 앉나 — 방에 하지 않은 말로 서나
+
+- 회사에서 VS Code 로 쓰는 Claude 의 기록에 창의 이름(`claude-vscode`)과 사람이 친 말의 표지(`turnOrigin`)가 서나 — 판이 낮으면 표지 없이 창의 이름으로 가른다. 하는 중 · 기다리는 중이 맞게 서나
+- 회사 Copilot 의 `models.list` 가 모델과 단계를 몇이나 대나 — 「더 좋은 걸로」 · 「오푸스로」가 그 이름으로 정말 도나
+- 회사 Codex 로 바꾼 업무 모드가 파일을 짓고 회사 손을 부르나 — 허락을 대신 살피는 이가 안 서 있으면 폴더 밖과 망이 막힌다
+- 회사 Copilot 의 대화가 목록에 서고, 복제(`sessions.fork`)가 되고, 복제한 대화를 회사 모델이 잇나
+- 큰 대화를 복제해 이을 때 첫 답까지 몇 초이고, 게이트웨이의 문맥 한도에 걸리지 않나
+- 회사의 가벼운 답 모델이 일감에 표지를 제대로 적나(아래 재기는 대역으로 했다)
+
+## PC 의 창에 시켜 둔 일 — 어디에 적히고 어떻게 잇나
+
+집 PC 에서 2026-12-26 에 잰 것(Claude Code 2.1.358 · Copilot CLI 1.0.129). 기록의 꼴은 두 도구가 약속한 것이 아니다.
+
+- **Claude 의 기록** `~/.claude/projects/<폴더>/<번호>.jsonl` — 한 PC 에 837 개였고 대부분은 프로그램이 띄운 판이다. 사람이 친 말에는 `turnOrigin: "human"`(옛 줄은 `origin.kind`)이 서고, 창의 이름은
+  `entrypoint` 다. 제목(`ai-title` · `custom-title`)은 끝 32 KB 안에 거듭 적힌다. 파일이 수백 MB 이기도 해 앞뒤만 읽는다 — 목록에 0.2 초쯤 든다
+- **끊긴 판의 꼴** — 창에서 멈추면 `[Request interrupted by user…]` 가 사람의 말 자리에 표 없이 적히고(116 줄 다), 한도 · 오류로 끊긴 판은 `isApiErrorMessage` 가 선 답으로 적히는데 `stop_reason` 은
+  끝맺은 답과 같고 쓴 토큰은 0 이다(29 줄 다). Copilot 은 `session.error` · `abort` 사건이다(<https://github.com/github/copilot-sdk> 의 `session-events.ts`)
+- **떠 있는 창** `~/.claude/sessions/<프로세스>.json` 의 `status`(`busy` · `waiting` · `idle`)와 `waitingFor` — `claude agents --json` 이 내는 것과 같은 값이다(<https://code.claude.com/docs/en/agent-view>). 그 명령은
+  여기서 44 초가 걸려 파일을 바로 읽는다
+- **Copilot 의 기록** `~/.copilot/session-state/<번호>/` 의 `events.jsonl` · `workspace.yaml` — 명령줄과 VS Code 의 지금 Copilot 채팅(`vscode-agent-host`)이 함께 쓴다. 옛 채팅 칸은
+  `%APPDATA%/Code/User/workspaceStorage/*/chatSessions/` 에 다른 꼴로 적힌다. 창이 쥐고 있나는 `sessions.checkInUse` 가 답한다
+- **복제** — Claude 는 `--resume <번호> --fork-session --session-id <새 번호>` 다. 다른 폴더와 git 워크트리에서도 되고 원래 기록의 해시가 안 바뀐다. Copilot 은 깃발이 없고 `--headless --stdio` 의 `sessions.fork`
+  (JSON-RPC, 「시험 중」 표시)로 1 초에 됐다 — 이어서 물으면 앞의 말을 알고 원래 `events.jsonl` 의 해시가 안 바뀐다. Copilot 은 가짜 모델에 물려 쟀다
+- **이은 대화에는 새 시스템 글이 안 먹는다** — `--append-system-prompt-file` 없이 연 대화를 그 깃발을 달아 잇거나 복제하면 그 글을 모른다. 달고 연 대화는 이은 뒤에도 안다. 그래서 복제한 대화에는 자리를 알리는 글을 첫
+  말에 싣는다
+- **일감 표지** — 소개 글을 작은 모델(Haiku, 도구 없음)에 물려, 물음 열넷과 일감 열둘을 한 번씩 다 맞게 갈랐다. 「아까 시킨 거」 꼴은 「앞글 필요」와 겨뤄, 그 말을 본보기로 적은 뒤에야 다섯 번에 다섯 번 표지가 섰다.
+  「아까 그거 다 됐어?」는 여전히 앞글로 간다. 회사의 모델(루나 · Copilot)로는 안 쟀다
+
+## 척척박사 — 안 잰 것
+
+- 봇이 문서함에서 찾아 표지(`[문서함 링크 …]`)를 제대로 적는지 — 표지를 받은 뒤의 길만 가짜로 돌려 봤다
+- 회사 Copilot 이 봇의 MCP 도구를 붙여 주는지(조직이 막을 수 있다) — 막혀도 웹만으로 답한다
+- 칸을 던 모델 정보로 회사 게이트웨이의 Codex 루나가 답하고 웹을 찾는지 — 안 되면 `bot_codex.py` 의 `CATALOG_DROPS` 를 비운다
+- 앱에서 오래 안 연 방 · 채널에 내가 친 글도 이 PC 의 로그에 바로 앉는지, 채널 글에 답이 가는지 — 모든 대화에 켠 봇은 이 로그만 본다
+- 보내기 로그인이 끊긴 PC 에서 봇이 멈춰 기다리다 `login` 뒤에 다시 답하는지

@@ -1,0 +1,99 @@
+﻿# Microsoft Graph 에 한 번 붙어 받은 요청을 차례로 낸다. 부르는 쪽은 teams_graph.py 하나다 — 시한도 그쪽이 재고 이 프로세스를 끝낸다.
+# 부르는 꼴: teams_graph.ps1 check | login | run <권한,권한> [답을 기다릴 초]   (Windows PowerShell 5.1 · 모듈 Microsoft.Graph.Authentication)
+# 받는 것(run 의 표준 입력, ASCII 줄): 요청마다 JSON 한 줄 {method, path(v1.0 아래), body(참이면 본문이 다음 줄 하나로 온다), send(보낼 파일), save(받을 자리)}.
+#   본문을 따로 받는 것은 이 셸의 JSON 풀이가 큰 글(그림)을 못 받아서다. 입력이 닫히면 끝난다
+# 내는 것(표준 출력, UTF-8 줄): 붙으면 connected 와 {state: ok, account, tenant} · 요청마다 내기 직전에 sending 과 JSON 한 줄 {state, …}
+#   state — module(모듈이 없다) · login(못 붙었다) · broken(보내기 전에 깨졌다) · http(답이 왔다 — status · body 는 서버의 글 그대로) ·
+#   offline(서버에 닿지 못했다 — 안 갔다) · lost(낸 뒤 답을 못 받았다)
+# 종료 값은 늘 0 이다 — sending 뒤에 JSON 없이 끝났으면 부르는 쪽이 「갔는지 모른다」로 읽는다.
+param([ValidateSet('check', 'login', 'run')][string]$Mode = 'check', [string]$Wanted = 'ChatMessage.Send', [int]$AnswerSeconds = 60)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$WarningPreference = 'SilentlyContinue'      # 경고도 표준 출력에 섞인다
+$Module = if ($env:TEAMS_GRAPH_MODULE) { $env:TEAMS_GRAPH_MODULE } else { 'Microsoft.Graph.Authentication' }   # 시험장은 대역 모듈의 자리를 준다
+$Scopes = $Wanted -split ','
+$Root = 'https://graph.microsoft.com/v1.0/'
+# 서버에 붙기도 전에 진 까닭 — 이 상태만 「안 갔다」고 말할 수 있다
+$NotReached = 'NameResolutionFailure', 'ProxyNameResolutionFailure', 'ConnectFailure', 'TrustFailure', 'SecureChannelFailure'
+$Out = [Console]::OpenStandardOutput()
+
+function Write-Line([string]$Text) {
+  $bytes = [Text.Encoding]::UTF8.GetBytes($Text + "`n")
+  $Out.Write($bytes, 0, $bytes.Length)
+  $Out.Flush()
+}
+
+function Write-Answer([hashtable]$Answer) { Write-Line (ConvertTo-Json -InputObject $Answer -Compress) }
+
+function Exit-With([hashtable]$Answer) {
+  Write-Answer $Answer
+  exit 0
+}
+
+function Test-NotReached([Exception]$Problem) {
+  for ($e = $Problem; $e; $e = $e.InnerException) {
+    if ($e -is [Net.WebException] -and $NotReached -contains [string]$e.Status) { return $true }
+  }
+  return $false
+}
+
+function Save-Content($Answer, [string]$Path) {
+  $file = [IO.File]::Create($Path)
+  try { $Answer.Content.ReadAsStreamAsync().Result.CopyTo($file) } finally { $file.Close() }
+}
+
+# 요청 하나 — 답의 표를 낸다
+function Send-Request($Job, [string]$Body) {
+  $ask = @{ Method = $Job.method; Uri = $Root + $Job.path; SkipHttpErrorCheck = $true; OutputType = 'HttpResponseMessage' }
+  if ($Job.body) { $ask.Body = $Body; $ask.ContentType = 'application/json' }
+  # ⚠ 모듈은 파일 자리를 와일드카드로 푼다 — [보고] 같은 이름은 감싸야 그 파일로 읽는다
+  if ($Job.send) { $ask.InputFilePath = [WildcardPattern]::Escape($Job.send); $ask.ContentType = 'application/octet-stream' }
+  try {
+    $answer = Invoke-MgGraphRequest @ask
+    $status = [int]$answer.StatusCode
+    if ($Job.save -and $status -eq 200) {
+      Save-Content $answer $Job.save
+      return @{ state = 'http'; status = $status; body = '' }
+    }
+  } catch [Management.Automation.ParameterBindingException], [Management.Automation.CommandNotFoundException] {
+    return @{ state = 'broken'; why = $_.Exception.Message }      # 이 모듈 판에 없는 명령 · 인자 — 요청이 안 나갔다
+  } catch {
+    $state = if (Test-NotReached $_.Exception) { 'offline' } else { 'lost' }
+    return @{ state = $state; why = $_.Exception.Message }
+  }
+  $said = ''
+  try { $said = $answer.Content.ReadAsStringAsync().Result } catch { $said = '' }   # 갔나는 상태 값이 말한다 — 본문은 곁들임이다
+  return @{ state = 'http'; status = $status; body = $said }
+}
+
+if ($Mode -eq 'login') { $Host.UI.RawUI.WindowTitle = 'Teams 보내기 — 회사 계정으로 로그인해 주세요' }
+
+try { Import-Module $Module } catch {
+  if ($_.FullyQualifiedErrorId -like 'Modules_ModuleNotFound*') { Exit-With @{ state = 'module' } }
+  Exit-With @{ state = 'broken'; why = $_.Exception.Message }
+}
+
+# 저장된 로그인으로 조용히 붙는다 — 로그인이 없거나 끊겼으면 이 줄이 로그인 창을 띄울 수 있어, 부르는 쪽이 시한을 넘긴 프로세스를 끝낸다
+try {
+  Connect-MgGraph -Scopes $Scopes -ContextScope CurrentUser -NoWelcome | Out-Null
+  $context = Get-MgContext
+  $missing = @($Scopes | Where-Object { $context.Scopes -notcontains $_ })
+} catch {
+  $state = if (Test-NotReached $_.Exception) { 'offline' } else { 'login' }      # 망이 끊긴 것은 로그인이 끊긴 것이 아니다
+  Exit-With @{ state = $state; why = $_.Exception.Message }
+}
+if ($missing) { Exit-With @{ state = 'login'; why = "$($missing -join ' · ') 동의가 없다" } }
+# ⚠ 모듈은 429 · 503 · 504 를 스스로 다시 보낸다(기본 세 번) — 이미 간 글이 두 번 갈 수 있어 끈다
+if ($Mode -eq 'run') {
+  try { Set-MgRequestContext -MaxRetry 0 -ClientTimeout $AnswerSeconds | Out-Null } catch { Exit-With @{ state = 'broken'; why = $_.Exception.Message } }
+}
+Write-Line 'connected'
+Write-Answer @{ state = 'ok'; account = [string]$context.Account; tenant = [string]$context.TenantId }
+
+while ($Mode -eq 'run' -and ($line = [Console]::In.ReadLine())) {
+  $job = ConvertFrom-Json $line
+  $body = if ($job.body) { [Console]::In.ReadLine() } else { '' }
+  Write-Line 'sending'
+  Write-Answer (Send-Request $job $body)
+}

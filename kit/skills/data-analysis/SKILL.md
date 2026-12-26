@@ -25,8 +25,7 @@ description: "표 · 숫자를 놓고 SQL 을 짜거나, 처음 보는 표의 �
 안내가 「연결된 data warehouse」에 묻는 자리는 아래 손이 맡는다. 그 손의 스킬이 든 차례를 먼저 따른다.
 
 - SAP 의 손익 · 원가 · 구매 · 재고 · 판매 숫자 — 스킬 bi-matrix-data(계획 · 목표처럼 문서에 든 숫자를 원장에 넣어 견주는 것도 그 스킬)
-- 내화물 품질관리 검사실적 — 스킬 refractory-qm-data
-- 내화물 MES 의 실적 · 재고 — 스킬 refractory-mes-data
+- 내화물 MES 의 실적 · 재고와 품질관리 검사실적 — 스킬 refractory-data
 - 문서함(ECM)의 엑셀 · 문서 — 스킬 company-ecm 의 `read <열쇠>`
 - 그 밖에 이 PC 에 있는 CSV · 엑셀 — pandas 로 읽는다
 
@@ -37,6 +36,6 @@ description: "표 · 숫자를 놓고 SQL 을 짜거나, 처음 보는 표의 �
   company-regulation)의 기준이 있으면 그 값을 대고, 없으면 그 표를 쓰되 예시 값이라고 말한다
 - **차트 글꼴** — 한글이 든 matplotlib · seaborn 차트는 글꼴을 한글 글꼴로 정한다(Windows 는 `Malgun Gothic`). 정하지 않으면 한글이
   네모로 깨진다. 음수 축의 빼기표가 깨지면 matplotlib 설정의 유니코드 빼기표를 끈다
-- **보고 속의 차트** — 덱 · 엑셀에 들 차트는 그림으로 그리지 않는다 — 차트 종류(`data-visualization/GUIDE.md` 로 고른다)와 검증을 지난
-  숫자 표까지 내고, 차트는 그 매체가 고칠 수 있는 제 차트로 짓는다(덱은 deck-build · 엑셀은 report-plan). 그림 파일은 워드 · PDF 처럼 제
-  차트가 없는 매체에 넣을 때만 짓는다
+- **보고 속의 차트** — 덱 · 엑셀에 들 차트는 그 매체의 차트로 짓는다 — 여기서는 차트 종류(`data-visualization/GUIDE.md` 로 고른다)와 검증을 지난
+  숫자 표까지 내고, 사람이 고칠 수 있는 차트로 짓는 것은 그 매체의 스킬이다(덱은 deck-build · 엑셀은 report-plan). 그림 파일은 워드 · PDF 처럼 제
+  차트가 없는 매체와, 그 매체의 차트로는 안 되는 그림(열지도 · 관리도 · 산점 행렬)에만 짓고 숫자 표를 곁에 둔다

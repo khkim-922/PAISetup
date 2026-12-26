@@ -18,12 +18,12 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 
 ## 걷어내기
 
-설치 창 왼쪽 아래의 「걷어내기」를 누르면 확인 창이 먼저 뜬다 — 항상 지우는 것 · 골라서 지우는 것 · 남기는 것을 보여 주고, [걷어내기]를
-눌러야 돈다. 확인 창과 아래 목록은 같은 원본(설치기의 걷어내기 표)에서 나온다 — 창 없이 보려면 `install.ps1 -Only uninstall -Preview`.
+설치 창 왼쪽 아래의 「걷어내기」를 누르면 확인 화면이 먼저 선다 — 항상 지우는 것 · 골라서 지우는 것 · 남기는 것을 보여 주고, [걷어내기]를
+눌러야 돈다. 그 화면과 아래 목록은 같은 원본(설치기의 걷어내기 표)에서 나온다 — 창 없이 보려면 `install.ps1 -Only uninstall -Preview`.
 
 - **항상 지우는 것**은 설치 기록에 남아 있거나 이름에 PAISetup 이 붙은 것만이다. 기록의 값 · 바이트와 다르면 사람이 고친 것이라 두고
   그 자리를 설치 줄에 댄다. 고친 규범 · 룰 · 스킬 파일은 지우지 않고 `~/.paisetup/backups` 로 옮긴다
-- **골라서 지우는 것**은 확인 창에서 꺼진 채로 뜬다. 설치가 프로그램을 「깔았다」와 「이미 있었다」를 적어 두지 않아 프로그램은 다 묻는다
+- **골라서 지우는 것**은 확인 화면에서 꺼진 채로 뜬다. 설치가 프로그램을 「깔았다」와 「이미 있었다」를 적어 두지 않아 프로그램은 다 묻는다
 
 <!-- uninstall-list:begin · scripts/build-uninstall-list.ps1 이 설치기의 걷어내기 표에서 짓는다 — 손으로 고치지 않는다 -->
 
@@ -40,7 +40,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 | 바로 가기 | 바탕화면과 시작 메뉴에 만든 설치기 바로 가기 | [바로가기](#바로가기) |
 | 설치 파일과 기록 | ~/.paisetup · %LOCALAPPDATA%\Claude Code Setup 의 설치 파일과 기록, PAISETUP_\* 환경변수 — 백업과 설치 로그(logs)는 남기고, 지금 실행 중인 설치 파일은 창을 닫은 뒤 지웁니다 | [paisetup 폴더와 고른 도구 값](#paisetup-폴더와-고른-도구-값) · [펴 둔 설치 묶음](#펴-둔-설치-묶음) |
 
-**골라서 지우는 것** — 확인 창에서 체크한 것만 지운다
+**골라서 지우는 것** — 확인 화면에서 체크한 것만 지운다
 
 | 무엇 | 드는 것 | 왜 묻나 | 손으로 지울 때 |
 |---|---|---|---|
@@ -52,6 +52,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 | VS Code | VS Code | 다른 작업에도 쓰는 편집기입니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | GitHub CLI | GitHub CLI | 다른 작업에도 쓸 수 있습니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | 메일 비서의 예약 작업과 기록 | 예약 작업 \mail-secretary\mailbox-scan · 예약 작업 \mail-secretary\daily-brief · ~\AppData\Local\mail-secretary · D:\paisetup-data\mail-secretary | PC 를 넘길 때는 지우세요 | [메일 비서가 건 작업과 그 기록](#메일-비서가-건-작업과-그-기록) |
+| Teams 봇 척척박사의 작업과 기록 | 예약 작업 \company-teams-bot · ~\AppData\Local\company-teams-ai · D:\paisetup-data\company-teams-ai | PC 를 넘길 때는 지우세요 | [Teams 봇의 작업과 기록](#teams-봇의-작업과-기록) |
 | 문서에서 뽑은 글과 이미지 문의 기록 | ~\.drm-read-text · ~\.company-ecm-text · ~\.image-gate · D:\paisetup-data\drm-office-read · D:\paisetup-data\company-ecm | PC 를 넘길 때는 지우세요 | [그림 문의 기록](#그림-문의-기록) · [읽어 둔 글자](#읽어-둔-글자) |
 | 암호화해 둔 회사 API 키 | ~\AppData\Local\Claude Code Setup\company-key.dpapi | PC 를 넘길 때는 지우세요 | [사외에서 다시 누르면](#사외에서-다시-누르면) |
 
@@ -89,7 +90,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 
 ⚠ 자동 실행 작업 다음으로 급한 것은 `ANTHROPIC_BASE_URL` 이다.
 
-이 값이 사내 로컬 프록시를 가리킨 채로 남으면, 사외로 나간 노트북의 Claude 가 돌지도 않는 프록시로 요청을 보낸다 — 프로그램을 다
+이 값이 사내 로컬 프록시를 가리킨 채로 남으면, Claude 가 돌지도 않는 프록시로 요청을 보낸다 — 프로그램을 다
 지워도 이 줄 하나가 남으면 그렇다. 이 값은 사용자 환경변수와 홈 설정(`~/.claude/settings.json`) 두 곳에 있으니 둘 다 지운다.
 
 ## 설치를 다시 눌러 걷히는 것
@@ -128,8 +129,8 @@ Unregister-ScheduledTask -TaskName PAISetup-AutoRun,PAISetup-AutoRun-Night,PAISe
 회사 PC 에서 메일 비서에게 아침 보고를 걸게 했으면 작업 스케줄러의 mail-secretary 폴더에 daily-brief(일일 보고의 시계)가 서서
 15분마다 돈다. 처음에는 비서가 대화에서 건 것이고, 설치는 보고 시각을 걸어 둔 PC 를 업데이트할 때 다시 건다. 그래서 설치를 다시 눌러도
 안 걷힌다 — 스킬을 지우기 전에 AI 에게 「아침 보고 내리고 시계도 꺼 줘」라고 하거나 아래 명령으로 지운다(「아침 보고 내려 줘」만으로는
-보고 시각만 내리고 시계 작업은 남는다). 전에 「메일함 몇 분마다 읽어 줘」라고 걸어 둔 예약(mailbox-scan)은 업데이트가 안 거둔다 —
-첫 줄이 지운다. 그 예약만 끄고 싶을 때도 첫 줄만 돌리면 된다.
+보고 시각만 내리고 시계 작업은 남는다). 옛 판에서 건 mailbox-scan(몇 분마다 메일함을 읽던 예약)이 남아 있을 수 있어 첫 줄이
+함께 지운다.
 
 ```powershell
 Unregister-ScheduledTask -TaskPath '\mail-secretary\' -TaskName mailbox-scan -Confirm:$false -ErrorAction SilentlyContinue
@@ -140,6 +141,18 @@ Unregister-ScheduledTask -TaskPath '\mail-secretary\' -TaskName daily-brief -Con
 `D:\paisetup-data\mail-secretary` 에 — 옛 자리는 거기를 가리키는 이음이다 · [회사 스킬이 D 드라이브에 둔 데이터](#회사-스킬이-d-드라이브에-둔-데이터)),
 보고 창에서 맡긴 일이 쓴 파일은 작업 폴더(`~/repos/work`)의 `handed` 아래에 남는다. 메일의 제목 · 보낸 분 · 요약이 들었으니 PC 를 반납할
 때는 둘 다 지운다 — 걷어내기에서 이 칸을 고르면 이음과 D 의 비서 폴더를 함께 지운다.
+
+### Teams 봇의 작업과 기록
+
+대화에서 Teams 봇 척척박사를 켜게 했으면 작업 스케줄러에 company-teams-bot 이 서서, 로그인할 때 봇을 다시 띄운다. 설치가 아니라 봇이 건 것이라 설치를 다시 눌러도 안
+걷힌다 — 스킬을 지우기 전에 AI 에게 「척척박사 꺼 줘」라고 하면 봇이 멈추고 이 작업도 지워진다. 스킬이 이미 없으면 아래 명령으로 지운다.
+
+```powershell
+Unregister-ScheduledTask -TaskPath '\' -TaskName company-teams-bot -Confirm:$false -ErrorAction SilentlyContinue
+```
+
+봇의 설정과 기록(부르는 이름 · 켠 방 · 답한 때 · 업무 모드의 대화 번호 — 채팅 글은 없다)은 `%LOCALAPPDATA%\company-teams-ai` 에, D 드라이브로 옮긴 사내 PC 는
+`D:\paisetup-data\company-teams-ai` 에 남는다. PC 를 반납할 때는 지운다. 업무 모드로 나눈 말은 Claude · Copilot 이 제 대화 기록에 둔다.
 
 ### 회사 스킬이 D 드라이브에 둔 데이터
 

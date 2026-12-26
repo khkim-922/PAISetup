@@ -5,6 +5,7 @@
     import mail_people
     book, when = mail_people.kept_book(company)                        # 받아 둔 조직도의 주소 → 사람들 · 그 판의 날짜
     found = mail_people.address_people(box, mails, company, book)      # 주소 → 그 한 사람 또는 None
+    me = mail_people.owner(box, mailbox_url, company)                  # 그 메일함을 쓰는 사람 또는 None
     mail_people.can_receive(person)                                    # 주소록의 한 사람이 받는 사람으로 서나
     lists = mail_people.group_lists(box, company, wants)               # 갈래마다의 배포그룹 목록
     hit = mail_people.one_group(lists, kinds, name, missing_next=" — …")   # (갈래, 열쇠, 이름) 또는 못 선 까닭 글
@@ -20,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import inbox
 import mail_kept
+import mail_open
 import ep_session
 from ep_command import PEOPLE_FIELDS
 
@@ -77,6 +79,15 @@ def address_people(box, mails: list[str], company: str, book: dict) -> dict:
         people = book.get(a.casefold()) or asked.get(a, [])
         found[a] = people[0] if len(people) == 1 and can_receive(people[0]) else None
     return found
+
+
+def owner(box, mailbox_url: str, company: str):
+    """그 메일함을 쓰는 사람 — 메일함 파일 번호(사번)로 주소록에 물어 주소가 있는 재직자가 꼭 하나면 그 사람, 아니면 None."""
+    hit = mail_open.MAILFILE_NUMBER.search(mailbox_url)
+    if not hit:
+        return None
+    people = [p for p in box.find_exact(hit.group(1), company) if p.empno.strip() == hit.group(1) and p.email and not p.retired]
+    return people[0] if len(people) == 1 else None
 
 
 def split_kind(value: str) -> tuple[tuple, str]:

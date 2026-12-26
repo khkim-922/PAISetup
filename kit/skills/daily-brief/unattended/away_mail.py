@@ -1,109 +1,31 @@
-"""이메일 보고 — 켠 PC 에서 사람 없이 띄운 보고가 남긴 보고 글 한 장을 칸마다 한 통 본인 메일로 보내고, 켜고 끄기를 건다.
+"""이메일 보고 — 켠 PC 에서 사람 없이 띄운 보고가 남긴 보고 글 한 장을 칸마다 한 통 본인 메일로 보낸다. 켜고 끄기는 `menu_switches` 가 든다.
 
-    said, refused = apply_away(folder, on, chosen, hand)  # 켜고 끈다 — 보고 창 · 대화가 함께 쓴다(켤 때 본인 주소를 주소록에서)
-    line = mail_step(state, folder, hand, at)              # 판 끝의 맨 앞 — 앞 판이 남긴 「보내는 중」을 맺고, 끝난 보고마다 한 통
+    line = mail_step(day, setting, folder, hand, at)     # 판 끝의 맨 앞 — 앞 판이 남긴 「보내는 중」을 맺고, 끝난 보고마다 한 통
     if late(at): …                                         # 이 판이 메일 한 통 · 주소록 한 번을 새로 시작하기에 늦었나
 
-언제 어떻게 한 통씩 보내나 · 두 통을 안 보내는 까닭은 `references/DESIGN.md` 「이메일 보고」가 든다.
+언제 어떻게 한 통씩 보내나 · 두 통을 안 보내는 까닭은 `references/DESIGN-unattended.md` 「이메일 보고」가 든다.
 """
 
 from __future__ import annotations
 
-import json
 import pathlib
 import subprocess
-import tempfile
 from collections.abc import Iterator
 from datetime import datetime
 from typing import Any
 
-import clock_book as B
 import proc_base as P
+import store_base as st
 import unattended_const as C
-import unattended_store as st
 import clock as tm
-from brief_day import next_slot
 from brief_reports import launch_outcome, launched_end, launches
-from brief_schedule import apply_switch, away_of, load
+from brief_schedule import away_of
 from brief_slots import noon_of, on_day, seoul_date, windows
-from brief_told import today
 from brief_kinds import AWAY_CLEAR, AWAY_LATE, AWAY_LEFT, AWAY_MARK_FAILED, AWAY_MARK_UNREAD, AWAY_TRIED, MAIL_NONE, MAIL_RETRYING
 from brief_state import mail_status
 from brief_words import away_line
 from cli import end_line
 from window_link import sheet_of
-from secretary_base import skills_root
-
-
-def away_now(away: dict[str, Any]) -> str:
-    """지금 켜져 있나의 한 구절 — 거절할 때마다 함께 댄다."""
-    return "지금은 켜져 있어 사람 없이 지은 보고를 본인 메일로도 보냅니다" if away.get("on") else "지금은 꺼져 있어 메일로 보내지 않습니다"
-
-
-def unset_words(on: bool, detail: str) -> str:
-    """걸린 보고가 없어 이메일 보고를 안 바꾼 말 — 못 읽은 까닭(`detail`)이 있으면 그것을 댄다."""
-    if detail:
-        return f"{'켜지' if on else '끄지'} 않았습니다 — {detail}"
-    return ("켜지 않았습니다 — 사람 없는 보고가 걸려 있지 않습니다. 보고 시각을 먼저 거신 뒤 켜 주세요" if on
-            else "메일로 보내지 않습니다 — 사람 없는 보고가 걸려 있지 않습니다")
-
-
-def away_words(on: bool, next_t: str | None, first: str) -> str:
-    """켜고 끈 뒤의 말 — 켰으면 어느 보고(`next_t` · 오늘 남은 칸이 없으면 내일 첫 시각 `first`)부터 보내나."""
-    if on:
-        return f"켰습니다 — 다음 사람 없는 보고({next_t or f'내일 {first}'})부터 메일로도 보냅니다"
-    return "껐습니다 — 사람 없는 보고를 메일로 보내지 않습니다"
-
-
-def apply_away(folder: pathlib.Path, on: bool, chosen: datetime, hand: pathlib.Path | None) -> tuple[str, bool]:
-    """「이메일 보고」를 켜거나 끈다 — 보고 창의 누름(창 곁의 손 · 시계 판)과 대화(`clock.py away`)가 함께 쓰는 한 자리. 걸린 보고를 읽고 스위치
-    한 칸으로 적는다(`brief_schedule.apply_switch` — 나중의 말씀이 이긴다). 켤 때는 본인 주소를 주소록 손의 「나」에서 받는다(못 받으면 안
-    켠다). 내는 것 — (그 자리에 돌려 적을 말, 따르지 않았나)."""
-    setting, problem = load(folder)
-    if setting is None:
-        return unset_words(on, problem), bool(problem) or on
-    away = away_of(setting)
-
-    def address() -> tuple[dict[str, Any], str]:
-        if not on:
-            return {}, ""
-        got, why = own_address(folder, hand)
-        return ({"address": got}, "") if got else ({}, f"켜지 않았습니다 — 본인 메일 주소를 주소록에서 받지 못했습니다({why}). {away_now(away)}")
-
-    def done(now_on: bool) -> str:
-        return away_words(now_on, next_slot(setting, B.load_or_none(folder), folder, tm.utc_now()) if now_on else None, setting["times"][0])
-
-    return apply_switch(folder, setting, "away", on, chosen, held_on=bool(away.get("on")), now=away_now(away), done=done,
-                        head="켜지" if on else "끄지", extra=address)
-
-
-def own_address(folder: pathlib.Path, hand: pathlib.Path | None) -> tuple[str, str]:
-    """본인 주소 — 형제 스킬 company-directory 의 「나」(`DIRECTORY_ME`)가 사용자 폴더의 임시 폴더에 낸 사람 파일의 주소 하나. 내는 것 —
-    (주소, "") 나 ("", 까닭)."""
-    script = skills_root(hand) / C.DIRECTORY_SKILL / pathlib.Path(*C.DIRECTORY_SCRIPT) if hand is not None else None
-    if script is None or not script.is_file():
-        return "", "주소록 손(스킬 company-directory)을 못 찾았습니다"
-    folder.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=C.AWAY_TEMP_PREFIX, dir=folder) as out:
-        try:
-            done = P.run_python(script, [*C.DIRECTORY_ME, "--out", out], C.DIRECTORY_TIMEOUT_S)
-        except subprocess.TimeoutExpired:
-            return "", f"주소록 손이 {C.DIRECTORY_TIMEOUT_S}초 안에 답하지 않았습니다"
-        except OSError as exc:
-            return "", f"주소록 손을 못 띄웠습니다({type(exc).__name__})"
-        if done.returncode == C.HAND_EXIT_SESSION:
-            return "", "사내 로그인이 끊겨 있습니다 — EP 로그인 뒤 다시 켜 주세요"
-        if done.returncode != C.HAND_EXIT_OK:
-            return "", f"주소록 손이 종료 {done.returncode} 로 끝났습니다"
-        try:
-            people = json.loads((pathlib.Path(out) / C.DIRECTORY_PEOPLE).read_text(encoding="utf-8")).get("people") or []
-        except (OSError, ValueError, AttributeError):
-            people = []
-    found = {str(p["email"]).strip() for p in people if isinstance(p, dict) and isinstance(p.get("email"), str) and p["email"].count("@") == 1}
-    if len(found) != 1:
-        return "", "주소록이 「나」를 주소 하나로 내지 않았습니다"
-    return found.pop(), ""
-
 
 LEFT_SENDING = "보내던 판이 끝을 적기 전에 멈췄습니다"          # 앞 판이 남긴 「보내는 중」의 까닭
 
@@ -125,12 +47,10 @@ def send_sheet(folder: pathlib.Path, hand: pathlib.Path, sheet: bytes) -> tuple[
     return C.AWAY_UNSURE, said
 
 
-def left_sending(state: dict[str, Any], folder: pathlib.Path, at: datetime) -> tuple[str, Any]:
-    """앞 판이 남긴 「보내는 중」 표지(`AWAY_SENDING_FILE`)를 맺는다 — 그 칸의 기록에 표지보다 늦은 끝이 있으면 그 판이 끝을 적은 것이라 표지만
-    걷고, 없으면 그 판이 중계를 부른 뒤 끝을 적기 전에 죽은 것이라 「보냈는지 모른다」로 맺는다 — 다시 보내면 두 통일 수 있다. 표지를 지금
-    모습과 따로 두는 까닭 — 판 도중에 지금 모습을 쓰면 그 판이 찾은 메일함의 바뀜이 바뀜 기록보다 앞서 굳어, 판이 죽으면 바뀜이 영영 안 적힌다.
-    내는 것 — (AWAY_CLEAR, None) 이 판이 보내도 된다 · (AWAY_LEFT, 시각) 그 칸을 맺었고 보내도 된다 · (AWAY_MARK_UNREAD, 까닭) 표지가 있는데
-    못 읽어 걷지 않았다(어느 칸의 표지인지 모른 채 걷으면 그 칸을 다시 보내 두 통이 된다) — 이 판은 안 보낸다."""
+def left_sending(day: dict[str, Any], folder: pathlib.Path, at: datetime) -> tuple[str, Any]:
+    """앞 판이 남긴 「보내는 중」 표지를 맺는다 — 그 칸의 기록에 표지보다 늦은 끝이 있으면 표지만 걷고, 없으면 중계를 부른 뒤 죽은 것이라 「보냈는지
+    모른다」로 맺는다(다시 보내면 두 통일 수 있다). 내는 것 — (AWAY_CLEAR, None) · (AWAY_LEFT, 시각) 이 판이 보내도 된다 · (AWAY_MARK_UNREAD, 까닭) 이
+    판은 안 보낸다: 어느 칸의 표지인지 모른 채 걷으면 그 칸을 두 번 보낸다."""
     path = folder / C.AWAY_SENDING_FILE
     try:
         mark = st.read_json(path)
@@ -141,7 +61,6 @@ def left_sending(state: dict[str, Any], folder: pathlib.Path, at: datetime) -> t
     if mark is None:
         return AWAY_CLEAR, None
     settled = None
-    day = state.get(C.DAY_KEY) if isinstance(state.get(C.DAY_KEY), dict) else {}
     slot = (day.get("slots") or {}).get(mark.get("slot")) if isinstance(mark, dict) and day.get("date") == mark.get("date") else None
     if isinstance(slot, dict):
         mail = slot.get("mail") or {}
@@ -157,50 +76,28 @@ def late(at: datetime) -> bool:
     return (tm.utc_now() - at).total_seconds() > C.AWAY_LATEST_S
 
 
-def mail_step(state: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path | None, at: datetime) -> str:
-    """이메일 보고 — 켠 PC 에서, 켠 뒤에 사람 없이 띄운 보고가 끝나 남긴 보고 글 한 장을 칸마다 한 통 본인 주소로 보낸다. 대화에서 지은
-    보고는 띄운 칸이 없어 안 보낸다. 칸의 시각이 열쇠다 — 중계를 부르기 전에 「보내는 중」 표지(그날 · 칸의 시각)를 따로 굳히고, 끝을 받은 뒤
-    칸의 기록(`slots.<시각>.mail`)에 그 끝을 적는다(그날 장부는 판 끝에 부르는 쪽이 쓴다 · 표지는 다음 판이 걷는다 — `left_sending`). 넘기기 전에 진 것은 그 칸이 끝날 때까지 판마다 다시 보내고(칸이 끝난 뒤 처음 보내 본 것은 한 번),
-    넘기는 도중이나 뒤에 진 것과 앞 판이 남긴 「보내는 중」은 다시 안 보낸다 — 두 통을 보내기보다 못 보낸 채 알린다. 한 판에 한 통까지,
-    판이 늦었으면(`late`) 안 보내고 다음 판에 둔다. 날이 바뀐 첫 판은 지난날의 칸부터 맺되 보고가 오늘 끝난 칸만 보낸다(`due_mails`) — 그날 칸은 그 뒤 새 날에 걷힌다.
-    내는 것 — 판 끝에 찍을 줄(바꾼 것이 없으면 "") · 칸의 기록을 고치면 늘 한 줄을 낸다."""
-    setting, _ = load(folder)
-    if setting is None:
-        return ""
-    times, done, tried = setting["times"], [], []
-    left, detail = left_sending(state, folder, at)
+def mail_step(day: dict[str, Any], setting: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path | None, at: datetime) -> str:
+    """이메일 보고 — 켠 뒤에 사람 없이 띄운 보고가 남긴 글을 칸마다 한 통 본인 주소로 보낸다. `day` 는 적힌 장부 — 지난날 것이면 그날의 칸을 맺는다.
+    두 통을 보내기보다 못 보낸 채 알린다: 넘기기 전에 진 것만 그 칸이 끝날 때까지 다시 보내고, 넘기는 도중이나 뒤에 진 것과 앞 판이 남긴 「보내는
+    중」은 다시 안 보낸다. 한 판에 한 통까지, 판이 늦었으면 다음 판에 둔다. 내는 것 — 판 끝에 찍을 줄 · 칸의 기록을 고치면 늘 한 줄을 낸다."""
+    left, detail = left_sending(day, folder, at)
     if left == AWAY_MARK_UNREAD:
         return away_line((AWAY_MARK_UNREAD, detail))
-    if left == AWAY_LEFT:
-        done.append((AWAY_LEFT, detail, LEFT_SENDING))
-    old = state.get(C.DAY_KEY)
-    if isinstance(old, dict) and isinstance(old.get("slots"), dict) and old.get("date") and old.get("date") != seoul_date(at):
-        noon = noon_of(old["date"])
-        if noon is not None:
-            send_day(old, times, noon, setting, folder, hand, at, done, tried)
-    day = today(folder, state, at, setting)
-    send_day(day, times, at, setting, folder, hand, at, done, tried)
-    return "\n".join(away_line(item) for item in done)
-
-
-def send_day(day: dict[str, Any], times: list[str], ref: datetime, setting: dict[str, Any], folder: pathlib.Path,
-             hand: pathlib.Path | None, at: datetime, done: list[tuple[Any, ...]], tried: list[str]) -> None:
-    """그날(`ref` 의 날) 칸들의 메일을 맺는다 — 보낼 칸마다(`due_mails`) 한 판에 한 통까지, 판이 늦었으면 다음 판에 두고, 보낼 수 있으면 한 통
-    보낸다(`send_one`). 한 일을 `done` 에 더한다. `tried` 는 이 판에 보내 본 칸이다."""
-    for t, slot, end, brief in due_mails(folder, day, times, ref, setting, at):
+    done = [(AWAY_LEFT, detail, LEFT_SENDING)] if left == AWAY_LEFT else []
+    noon, tried = noon_of(day.get("date")), False
+    for t, slot, end, brief in due_mails(folder, day, setting["times"], noon, setting, at) if noon else ():
         if tried or late(at):
             done.append((AWAY_LATE, t))
             continue
-        tried.append(t)
+        tried = True
         done.append(send_one(day, t, slot, end, brief, folder, hand))
+    return "\n".join(away_line(item) for item in done)
 
 
 def due_mails(folder: pathlib.Path, day: dict[str, Any], times: list[str], ref: datetime, setting: dict[str, Any], at: datetime
               ) -> Iterator[tuple[str, dict[str, Any], datetime, pathlib.Path]]:
-    """그날(`ref` 의 날) 칸 가운데 지금 보낼 것 — 켠 뒤에 띄웠고, 아직 맺지 않았고(다시 보낼 칸은 그 칸이 끝나기 전까지), 띄운 보고가 끝나
-    글을 남긴 칸(보고 글은 사용자 폴더 `folder` 에 선다). 시각표에서 빠진 칸도 띄운 기록이 있으면 끝난 칸으로 본다. 지난날의 칸은 그 보고가 오늘(`at`
-    의 날) 끝났을 때만 보낸다 — 자정을 넘겨 끝난 보고는 가고, 지난날에 끝나 못 보낸 보고는 날이 지나 다음 보고의 날이 왔으니 안 보낸다. 내는 것 — 띄운
-    차례로 (시각, 칸, 칸의 끝, 보고 글)."""
+    """그날(`ref` 의 날) 칸 가운데 지금 보낼 것 — 띄운 차례로 (시각, 칸, 칸의 끝, 보고 글). 시각표에서 빠진 칸도 띄운 기록이 있으면 끝난 칸으로 본다.
+    지난날의 칸은 그 보고가 오늘(`at` 의 날) 끝났을 때만 보낸다 — 자정을 넘겨 끝난 보고는 가고, 지난날에 끝난 보고는 다음 보고의 날이 왔으니 안 간다."""
     slots = day.get("slots") or {}
     away = away_of(setting)
     since = tm.parse(away.get("chosen"))
@@ -224,8 +121,7 @@ def due_mails(folder: pathlib.Path, day: dict[str, Any], times: list[str], ref: 
 
 def send_one(day: dict[str, Any], t: str, slot: dict[str, Any], end: datetime, brief: pathlib.Path, folder: pathlib.Path,
              hand: pathlib.Path | None) -> tuple[Any, ...]:
-    """칸 하나의 보고를 한 통 보낸다 — 메일 한 장(`sheet_of`) → 「보내는 중」 굳히기(`mark_sending`) → 보내는 손(`send_sheet`) → 칸의 기록에
-    끝을 적는다. 표지를 못 굳혔으면 보내지 않고 칸도 안 고친다. 내는 것 — (AWAY_TRIED, 시각, 메일 상태, 메일 기록, 칸의 끝, 때) ·
+    """칸 하나의 보고를 한 통 보낸다. 표지를 못 굳혔으면 보내지 않고 칸도 안 고친다. 내는 것 — (AWAY_TRIED, 시각, 메일 상태, 메일 기록, 칸의 끝, 때) ·
     (AWAY_MARK_FAILED, 시각, 까닭)."""
     tries = int((slot.get("mail") or {}).get("tries") or 0) + 1
     if hand is None:

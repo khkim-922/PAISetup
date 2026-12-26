@@ -1,6 +1,5 @@
-"""보고 맞춤 파일 — 사용자가 보고 창이나 대화에서 「이런 건 빼기」 · 「내일 다시」 하신 것을 사람이 읽는 글로 든다. 그 파일의 꼴 ·
-읽기 · 쓰기 · 줄 고치기. 파일은 사용자 폴더의 `daily-brief-prefs.md` 하나다(업무 파일 곁 · 쓰는 손은 대화의 명령 `prefs.py` · 보고 창 표시를
-거두는 `ticks.py`). 무엇을 지키고 왜 그런가는 `references/DESIGN.md` 「보고 맞춤」이 든다.
+"""보고 맞춤 파일 — 사용자가 보고 창이나 대화에서 「이런 건 빼기」 · 「내일 다시」 하신 것을 사람이 읽는 글로 든다. 그 파일의 꼴 · 읽기 · 쓰기 · 줄
+고치기. 무엇을 지키고 왜 그런가는 `references/DESIGN-report.md` 「보고 맞춤」이 든다.
 """
 
 from __future__ import annotations
@@ -9,13 +8,12 @@ import datetime as dt
 import hashlib
 import pathlib
 import re
-import sys
 from dataclasses import dataclass, field
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 store.py · brief_sections.py — `-I` 로 돌아도 싣는다
-import store  # noqa: E402
-from brief_inline import UNID_HEX  # noqa: E402
-from brief_sections import NONE_ROW  # noqa: E402
+import clock as T
+import store
+from brief_inline import UNID_HEX
+from brief_sections import NONE_ROW
 
 FILE_NAME = "daily-brief-prefs.md"
 TITLE = "# 일일 보고 — 사용자께 맞춘 것"
@@ -24,7 +22,7 @@ QUIET = "보고에서 빼는 것"           # 사용자가 올리지 말라고 �
 QUIET_OLD = "올리지 않을 것"       # 그 절의 옛 이름 — 옛 이름으로 쓴 파일도 읽고, 다음에 쓸 때 새 이름으로 고쳐 쓴다
 LATER = "내일 다시 볼 것"          # 「내일 다시」 하신 일 — 돌아오는 날의 첫 보고에 다시 선다
 BACK = "다시 올린 것"              # 돌아오는 날이 와 보고에 다시 댄 일 — 그 뒤에 보고 글이 지어지면 걷는다(그 전에는 다시 거둬도 또 댄다)
-DECLINED = "걸지 않기로 하신 것"   # 처음 보고 때 여쭌 메일함 스캔 · 아침 보고를 마다하신 것 — 있으면 다시 여쭙지 않는다
+DECLINED = "걸지 않기로 하신 것"   # 처음 보고 때 여쭌 아침 보고를 마다하신 것 — 있으면 다시 여쭙지 않는다
 EMPTY = NONE_ROW
 MAIL_LINK = re.compile(rf"\(mail:({UNID_HEX})\)")   # 줄에 단 메일 링크 — 그 번호가 줄의 열쇠다(`key` · `unid_of`)
 DUE = re.compile(r"`(\d{4}-\d{2}-\d{2})`")
@@ -37,7 +35,7 @@ NUMBERISH = re.compile(rf"\(?mail:[^\s)]*\)?|\b{UNID_HEX}\b")   # 이름 속 메
 QUIET_FROM_WINDOW = "- 「{title}」 같은 메일 — {when} 보고 창에서 빼셨습니다 [보기 메일](mail:{unid})"
 QUIET_FROM_TALK = "- {words} — {when} 대화에서 말씀하셨습니다"
 LATER_LINE = "- {title} — `{due}` 첫 보고에 다시 올립니다 · {when} {where} 「내일 다시」 하셨습니다 [근거 메일](mail:{unid})"
-DECLINED_LINE = "- 메일함 스캔 · 아침 보고 — `{day}` {where} 걸지 않기로 하셨습니다"
+DECLINED_LINE = "- 아침 보고 — `{day}` {where} 걸지 않기로 하셨습니다"
 
 
 @dataclass
@@ -47,7 +45,7 @@ class Prefs:
     later: list[str] = field(default_factory=list)
     back: list[str] = field(default_factory=list)       # 다시 올린 줄 — 「내일 다시」 줄 끝에 다시 올린 때(`BACK_MARK`)가 붙는다
     declined: list[str] = field(default_factory=list)   # 걸지 않기로 하신 것 — 한 줄(`DECLINED_LINE`)
-    unread: bool = False            # 있는데 못 읽었다 — 보이는 쪽이 「없습니다」 대신 그렇다고 말한다(쓰는 쪽은 strict 로 읽어 멈춘다)
+    unread: bool = False            # 있는데 못 읽었다 — 보이는 쪽이 「없습니다」 대신 그렇다고 말한다
 
 
 def path_of(folder: pathlib.Path) -> pathlib.Path:
@@ -71,8 +69,7 @@ Unreadable = store.Unreadable                  # 맞춤 파일이 있는데 못 
 
 
 def read(folder: pathlib.Path, strict: bool = False) -> Prefs:
-    """맞춤 파일 — 없으면 빈 것. 있는데 못 읽으면 `strict`(읽은 뒤 쓰는 자리)는 `Unreadable`, 보이기만 하는 자리는 빈 것에 못 읽었다는 표
-    (`unread`)를 단다 — 보이는 쪽이 「없습니다」 대신 못 읽었다고 말한다."""
+    """맞춤 파일 — 없으면 빈 것. 있는데 못 읽으면 `strict`(읽은 뒤 쓰는 자리)는 `Unreadable`, 보이기만 하는 자리는 `unread` 를 단 빈 것이다."""
     text = file_text(folder, strict)
     return Prefs(unread=True) if text is None else prefs_of(text)
 
@@ -137,6 +134,13 @@ def put_quiet(prefs: Prefs, line: str) -> None:
     prefs.back = [x for x in prefs.back if unid_of(x) != u or u is None]
 
 
+def put_off(prefs: Prefs, title: str, at: dt.datetime, where: str, unid: str) -> str:
+    """그 일을 「내일 다시 볼 것」에 더한다 — 돌아오는 날(말씀하신 때 `at` 의 다음 날)을 낸다."""
+    due = (at.date() + dt.timedelta(days=1)).isoformat()
+    put_later(prefs, LATER_LINE.format(title=title, due=due, when=T.day_words(at), where=where, unid=unid))
+    return due
+
+
 def put_later(prefs: Prefs, line: str) -> None:
     """「내일 다시 볼 것」에 한 줄 — 같은 메일의 줄(다시 올린 것도)은 바꾸고, 그 메일의 「보고에서 빼는 것」 줄은 걷는다."""
     u = unid_of(line)
@@ -145,13 +149,11 @@ def put_later(prefs: Prefs, line: str) -> None:
     prefs.quiet = [x for x in prefs.quiet if unid_of(x) != u]
 
 
-def drop_unid(prefs: Prefs, unid: str) -> bool:
-    """그 메일의 줄을 세 절(보고에서 빼는 것 · 내일 다시 볼 것 · 다시 올린 것)에서 다 걷는다 — 걷은 것이 있으면 True."""
-    before = len(prefs.quiet) + len(prefs.later) + len(prefs.back)
+def drop_unid(prefs: Prefs, unid: str) -> None:
+    """그 메일의 줄을 세 절(보고에서 빼는 것 · 내일 다시 볼 것 · 다시 올린 것)에서 다 걷는다."""
     prefs.quiet = [x for x in prefs.quiet if unid_of(x) != unid]
     prefs.later = [x for x in prefs.later if unid_of(x) != unid]
     prefs.back = [x for x in prefs.back if unid_of(x) != unid]
-    return len(prefs.quiet) + len(prefs.later) + len(prefs.back) != before
 
 
 def forget(prefs: Prefs, k: str, later: bool = False) -> str | None:

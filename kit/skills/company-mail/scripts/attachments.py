@@ -10,7 +10,7 @@
 ``file_names`` 는 이번에 받는 것만이 아니라 파일로 남길 첨부 **전부**를 받는다 — 그래야 몇 번을 골라 받든 같은 이름으로 남는다. 이름이
 겹치거나(윈도처럼 대소문자 · 끝의 점과 빈칸을 안 가린다) ``reserved`` 와 겹치면 모든 첨부에 「<번호>-」 를 붙이고, 아니면 ``safe_name`` 그대로다.
 
-``note`` 는 빈 글자(머리로 못 가르는 꼴) · 평문이다 · DRM 에 감겼다(읽는 손이 받는다 · 감긴 한글 · 읽는 손이 안 받는 꼴 · 읽는 손이 곁에 없다)
+``note`` 는 빈 글자(머리로 못 가르는 꼴) · 0 바이트다(꼴과 상관없다) · 평문이다 · DRM 에 감겼다(읽는 손이 받는다 · 감긴 한글 · 읽는 손이 안 받는 꼴 · 읽는 손이 곁에 없다)
 가운데 하나다. 읽는 손이 받는 꼴은 형제 스킬 drm-office-read 가 내주는 값(``scripts/handler.json`` 의 ``handler``)을 그 자리에서 읽는다 —
 여기 따로 적으면 그 표와 어긋난다. 읽는 손이 받는 꼴이면 ``keep`` 의 말은 남긴 파일로 채운 그 손의 명령을 단다 — 모델이 그 스킬 글을
 열어 명령을 다시 짓지 않게.
@@ -41,6 +41,7 @@ READER_HAND = READER_TABLE.parent / "read-drm.ps1"                              
 READER_CALL_KEY = "call"                                                         # 같은 값 파일의 열쇠 — 그 스킬 명령을 부르는 머리(낱말 목록)
 PLAIN = "평문이다 — 보통 파서로 읽는다"
 WRAPPED = "DRM 에 감겼다"
+EMPTY = "받은 파일이 0 바이트다 — 내용이 없다. 원본이 빈 파일이거나 받기가 안 됐다"
 
 
 def safe_name(name: str) -> str:
@@ -98,8 +99,10 @@ def reader_call(path: pathlib.Path) -> str:
 
 
 def note(name: str, data: bytes, path: pathlib.Path | None = None) -> str:
-    """받은 첨부 하나를 무엇으로 읽나 이르는 말 — 머리말의 여섯 가운데 하나. ``path``(남긴 파일)를 주면 읽는 손이 받는 꼴의 말에 채운
+    """받은 첨부 하나를 무엇으로 읽나 이르는 말 — 머리말의 일곱 가운데 하나. ``path``(남긴 파일)를 주면 읽는 손이 받는 꼴의 말에 채운
     명령을 단다."""
+    if not data:
+        return EMPTY
     state = wrapped(name, data)
     if state is None:
         return ""

@@ -24,6 +24,10 @@ import resolve  # noqa: E402
 import source  # noqa: E402
 from stop import EXIT_CONFIG, EXIT_OK, Stop  # noqa: E402
 
+NO_OPEN = "--no-open"             # 판이 서도 고치기 화면을 안 띄운다 — 보는 사람이 없거나 바로 이어 고칠 판이라 끝 판만 띄울 때
+# 명령 줄에 싣는 제목에서 비슷한 꼴로 바꾸는 따옴표 — PowerShell 은 굽은 홑따옴표에서도 글을 닫고, 겹따옴표는 프로그램에 넘기다 흘린다
+SHELL_QUOTES = str.maketrans({**dict.fromkeys("'‘’‚‛", "′"), '"': "″"})
+SAME_SHOWN = 5                     # 지난 글과 같은 꼴이라는 까닭으로 대는 같은 줄의 수 — 화면과 같다
 DESIGN_LINE = 90                   # designs 가 설명에서 싣는 글자 수 — 한 줄에 서게
 PAGE_WORDS = {resolve.PAGE_ASKED: "", resolve.PAGE_BY_ADVICE: "(추천이 골랐다)", resolve.PAGE_FALLBACK: "(추천이 지면을 안 짚었다)",
               resolve.PAGE_NAMED: "(디자인을 짚어 추천을 안 받았다 — 웹페이지로)"}
@@ -42,7 +46,7 @@ def main(argv=None) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    """열 명령의 인자 표."""
+    """명령마다의 인자 표."""
     p = argparse.ArgumentParser(prog="atelier.py", description="사내 아뜰리에로 보고를 짓고 고친다 — 머리말이 계약이다")
     sub = p.add_subparsers(dest="command", required=True)
     q = sub.add_parser("designs", help="디자인 목록 — slug · 어울림 · 설명 한 줄씩")
@@ -52,6 +56,8 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("doc", nargs="?", default="", help="판 줄을 볼 문서 이름")
     q = sub.add_parser("about", help="맡기기 전 안내 — 화면이 자체점검 · 알아서 고치기 · 원문구조의 단마다 단 설명(모델 없음)")
     q.set_defaults(fn=cmd_about)
+    q.add_argument("--source-file", default="", help="지을 원문 — 주면 같은 꼴의 지난 글에 남긴 말도 찾아 낸다")
+    add_like(q)
     q = sub.add_parser("make", help="새 문서를 짓는다 — 추천 또는 짚은 디자인 → 렌더 → 자체 점검 → 받기")
     q.set_defaults(fn=cmd_make)
     origin = q.add_mutually_exclusive_group(required=True)
@@ -69,6 +75,15 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("--attach", action="append", default=[], metavar="파일",
                    help="원문 첨부(엑셀 · PPT · PDF · 그림) — 여럿이면 되풀이한다. 갈래는 서버가 매긴다")
     q.add_argument("--no-emoji", action="store_true", help="이모지 층을 싣지 않는다")
+    add_like(q)
+    q.add_argument("--without", action="append", default=[], metavar="열쇠",
+                   help="지난번부터 이어 온 말 가운데 이번에 뺄 것 — about 이 낸 줄의 첫 칸. 여럿이면 되풀이한다")
+    q.add_argument("--apart", action="store_true", help="서버가 같은 꼴로 짚은 지난 글과 다른 글이다 — 남긴 말을 안 싣는다")
+    add_no_open(q)
+    q = sub.add_parser("keep", help="「다음에도 이렇게」 — 그 문서에서 한 말을 같은 꼴의 다음 글에도 서게 남긴다(모델 없음)")
+    q.set_defaults(fn=cmd_keep)
+    q.add_argument("doc", help="그 말을 한 문서 이름")
+    q.add_argument("text", help="남길 말 한 줄 — 다음 글을 지을 때마다 아뜰리에에 함께 간다")
     q = sub.add_parser("fix", help="다시 짓지 않고 다음 판을 낸다 — 그림 손질(모델 없음) · 말로 고치기")
     q.set_defaults(fn=cmd_fix)
     q.add_argument("doc", help="고칠 문서 이름")
@@ -80,9 +95,11 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("--attach", action="append", default=[], metavar="파일[@after=글자]",
                    help="--ask 에 실을 바뀐 원문(글 · 엑셀 · PPT · PDF)이나 그림 — 여럿이면 되풀이한다. 그림은 파일@after=<그 판의 블록 하나에만 든 글자> "
                         "로 그 블록 뒤에 앉히고, 자리를 안 주면 서버가 정한다")
+    add_no_open(q)
     q = sub.add_parser("autofix", help="알아서 고치기 — 행방 판정 → 지면 그림 → 고치기를 서버가 한 흐름으로 돌린다")
     q.set_defaults(fn=cmd_autofix)
     q.add_argument("doc", help="고칠 문서 이름")
+    add_no_open(q)
     q = sub.add_parser("fetch", help="판 하나를 받는다 — 안 주면 최신")
     q.set_defaults(fn=cmd_fetch)
     q.add_argument("doc", help="문서 이름")
@@ -98,6 +115,18 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("doc", help="문서 이름")
     q.add_argument("--key", default="", help="미리 보기가 낸 열쇠 — 사람이 「지워」 한 뒤에만 준다")
     return p
+
+
+def add_no_open(q: argparse.ArgumentParser) -> None:
+    """판을 세우는 명령에 화면을 안 띄우는 깃발을 단다."""
+    q.add_argument(NO_OPEN, action="store_true",
+                   help="새 판의 고치기 화면을 브라우저로 안 띄운다 — 보는 사람이 없거나, 바로 autofix · fix 로 이어 고칠 때")
+
+
+def add_like(q: argparse.ArgumentParser) -> None:
+    """지난 글을 사람이 짚는 깃발을 단다."""
+    q.add_argument("--like", default="", metavar="문서",
+                   help="사람이 짚은 지난 문서(「지난주 그 보고처럼」) — 원문이 안 닮았어도 그 글에 남긴 말을 쓴다")
 
 
 def cmd_designs(args, door: doors.Door) -> None:
@@ -146,16 +175,66 @@ def cmd_about(args, door: doors.Door) -> None:
     print(f"{label[0]} — {label[1]}" if label else "원문구조 — 화면에서 설명을 못 읽었다")
     for key, name, tip in steps:
         print(f"  {name}(--dial {key}) — {tip or '화면에서 설명을 못 읽었다'}")
+    if args.source_file or args.like:
+        say_again(find_again(door, args.like, "", source.read_source(args.source_file) if args.source_file else None))
     print("다음: 원문의 성격으로 원문구조의 단을 고르고(SKILL.md 3) make --dial <열쇠> 를 배경으로 띄우며 사람에게 한 번에 말한다 — "
-          "몇 분 걸린다 · 자체점검까지 해서 준다 · 알아서 고치기도 이어 돌릴까 · 고른 단과 그 까닭(바꿀 수 있다) · "
-          "말이 없으면 다 되는 대로 아뜰리에 화면에 띄울 테니 보고 거기서 고치면 된다 — 설명은 위 말 그대로")
+          "몇 분 걸린다 · 자체점검까지 해서 준다 · 알아서 고치기도 이어 돌릴까 · 고른 단과 그 까닭(바꿀 수 있다) · 위에 지난번처럼 줄이 섰으면 어느 글처럼 짓고 무슨 말이 함께 가나 · "
+          "다 되면 아뜰리에의 고치기 화면이 저절로 뜨니 보고 거기서 고치면 된다 — 설명은 위 말 그대로")
+
+
+def find_again(door: doors.Door, like: str, base: str, src: source.Source | None) -> dict:
+    """같은 꼴의 지난 글 — 사람이 짚은 문서(``like``), 다시 짓는 판의 바탕 문서(``base``), 원문의 차례로 찾는다. 밖에서 온 완성 HTML 은 안
+    찾는다(화면과 같다). 짚은 문서가 문서함에 없으면 `Stop` 이고, 못 찾아봤으면 그 말만 하고 빈 것으로 둔다 — 짓는 일을 막을 까닭이 아니다."""
+    doc = resolve.doc_row(door.docs(), like)["id"] if like else base
+    if not doc and (not src or src.redress):
+        return {}
+    try:
+        found = door.again({"doc": doc} if doc else {"source": src.text})
+        if like and not found.get("last"):
+            print(f"문서 {like} 에서 이어 올 말이 없다 — 내가 지은 문서가 아니거나, 이 서버가 아직 「지난번처럼」을 모른다", flush=True)
+        return found
+    except Stop as exc:
+        print(f"지난번에 남긴 말을 못 찾아봤다 — {exc}", flush=True)
+        return {}
+
+
+def say_again(found: dict) -> None:
+    """지난번처럼 줄 — 어느 글과 왜 같은 꼴인가 · 함께 갈 남긴 말(열쇠와 글) · 그 글에서만 한 말 · 지난번 디자인. 없으면 아무 말도 안 한다."""
+    last = found.get("last")
+    if not last:
+        return
+    same = found.get("same") or []
+    print(f"지난번처럼 — 「{last['title']}」(문서 {last['doc']}) 글과 같은 꼴이다"
+          + (f" · 같은 줄 {len(same)}곳: {' · '.join(same[:SAME_SHOWN])}" if same else ""))
+    for word in found.get("words") or []:
+        print(f"  {word['id']} · {word['text']} — 남긴 말이라 함께 간다(이번에 빼려면 make --without {word['id']})")
+    for said in found.get("said") or []:
+        print(f"  지난 글에서만 한 말(안 간다) · {said}")
+    if last.get("design"):
+        print(f"  지난번 디자인 · {last['design']} — 사람이 같은 디자인을 바라면 make --design {last['design']}")
+    print("  다른 글이면 make --apart · 안 가는 말을 늘 지키려면 " + f'keep "{last["doc"]}" "<그 말>"')
+
+
+def cmd_keep(args, door: doors.Door) -> None:
+    """남기기 손 — 그 문서에서 한 말을 같은 꼴의 다음 글에도 서게 남기고, 그 글에 지금 남은 말을 다 보인다."""
+    text = " ".join(args.text.split())
+    if not text:
+        raise Stop(EXIT_CONFIG, "남길 말이 비었다", "다음 글에도 지킬 말 한 줄을 준다")
+    kind = door.keep(resolve.doc_row(door.docs(), args.doc)["id"], text)
+    words = kind.get("words") or []
+    print(f"남겼다: 「{text}」 — 「{kind.get('name')}」 글을 지을 때마다 함께 간다")
+    for word in words:
+        print(f"  {word['id']} · {word['text']}")
+    print("다음: 남은 말이 서로 어긋나면 나중 것이 이긴다고 말하고, 고치거나 지울 말이 있으면 open 으로 첫 화면을 띄워 「내 디자인」의 "
+          f"「늘 짓는 글」에서 하게 한다(남은 말 {len(words)} 개)")
 
 
 def cmd_make(args, door: doors.Door) -> None:
-    """새 문서 손 — 원문 → 디자인 → 렌더 → 자체 점검 → 받기 → 다음 줄을 엮는다."""
+    """새 문서 손 — 원문 → 지난 글에 남긴 말 → 디자인 → 렌더 → 자체 점검 → 받기 → 다음 줄을 엮는다."""
     src = make_source(args, door)
     files = source.attachments(args.attach)
     door.heads()   # 갈래를 먼저 잰다 — 아래 줄이 고른 모델을 찍는다
+    again, kept_words = resolve.carried(find_again(door, args.like, args.from_doc or "", src), args.apart, args.without)
     design, page = pick_design(args.design, src, door)
     mode, how = resolve.page_mode(args.mode, page, advised=not args.design)
     dial = resolve.dial_word(args.dial, door.dial_words()) if args.dial else ""
@@ -164,17 +243,21 @@ def cmd_make(args, door: doors.Door) -> None:
           + (f" · 다이얼 {dial}" if dial else "") + (" · 이모지 끔" if args.no_emoji else "")
           + (f" · 그림 {len(src.images)} 장({', '.join(src.images)})" if src.images else "")
           + (f" · 첨부 {len(files)} 개" if files else "") + (f" · 요청 「{extra}」" if extra else ""), flush=True)
+    if kept_words:
+        print(f"   지난번부터 이어 온 말 {len(kept_words)} 개를 함께 보낸다 — " + " · ".join(f"「{w}」" for w in kept_words), flush=True)
     landed = door.render(src.text, design, mode, extra=extra, emoji=not args.no_emoji,
-                         redress=src.redress, dial=dial, files=files)
+                         redress=src.redress, dial=dial, files=files, again=again)
     doc, version = landed.doc, landed.version
     print("3/3 자체 점검", flush=True)
     try:
         version = door.selfcheck(doc) or version
     except Stop as exc:
         print(f"   자체 점검을 건너뛰었다 — {exc}", flush=True)
-    kept = keep_version(door, doc, version, mode)
-    print(f"지었다: 문서 {doc} · 판 {version}")
-    say_landed(door, doc, version, kept, lost=resolve.lost_figures(len(src.images), kept.raw))
+    print(f"지었다: 문서 {doc} · 판 {version}", flush=True)     # 받기 앞이다 — 받다가 멈춰도 다시 짓지 않고 이 문서에서 잇는다
+    kept = keep_version(door, resolve.doc_row(door.docs(), doc), version)
+    say_kept(door, doc, version, kept)
+    opened = not args.no_open and show_version(door, doc)
+    say_next(doc, kept, opened, lost=resolve.lost_figures(len(src.images), kept.raw))
 
 
 def make_source(args, door: doors.Door) -> source.Source:
@@ -202,25 +285,35 @@ def pick_design(word: str, src: source.Source, door: doors.Door) -> tuple[str, s
 
 
 class Kept(NamedTuple):
-    """이 PC 에 받아 둔 판 하나 — HTML 경로 · 그 바이트, 장표 판이면 PDF 경로(못 받았으면 None 과 까닭)."""
+    """이 PC 에 받아 둔 판 하나 — HTML 경로 · 그 바이트 · 문서 제목 · 형태(메일 손의 낱말 — ``mail`` · ``web`` · ``deck``), 장표 판이면 PDF
+    경로(못 받았으면 None 과 까닭)."""
     path: pathlib.Path
     raw: bytes
-    deck: bool = False
+    title: str
+    form: str
     pdf: pathlib.Path | None = None
     pdf_why: str = ""
 
 
-def keep_version(door: doors.Door, doc: str, version: int, mode: str) -> Kept:
-    """판 하나를 서버에서 받아 이 PC 의 파일로 남긴다. 장표 판(``mode``)은 서버가 찍은 PDF 도 곁에 받는다 — 못 찍었으면
+def keep_version(door: doors.Door, row: dict, version: int) -> Kept:
+    """문서함 줄(``row``)의 판 하나를 서버에서 받아 이 PC 의 파일로 남긴다. 장표 판은 서버가 찍은 PDF 도 곁에 받는다 — 못 찍었으면
     HTML 만 남기고 까닭을 든다(장표 HTML 은 브라우저에서 한 장씩 넘겨 보인다)."""
+    doc = row["id"]
     raw = door.page(doc, version)
-    path = source.keep_html(doc, version, raw)
-    if not resolve.is_deck(mode):
-        return Kept(path, raw)
+    kept = Kept(source.keep_html(doc, version, raw), raw, row.get("title") or "", page_form(row.get("mode") or ""))
+    if kept.form != resolve.DECK_MODE:
+        return kept
     try:
-        return Kept(path, raw, True, source.keep_html(doc, version, door.pdf(doc, version), doors.PDF_SUFFIX))
+        return kept._replace(pdf=source.keep_html(doc, version, door.pdf(doc, version), doors.PDF_SUFFIX))
     except Stop as exc:
-        return Kept(path, raw, True, None, str(exc))
+        return kept._replace(pdf_why=str(exc))
+
+
+def page_form(mode: str) -> str:
+    """문서함 줄의 모드 낱말 → 형태 — 몸통(``mail-safe`` 의 ``mail``)이 문서 · 장표면 그것이고, 나머지는 다 브라우저로 여는 웹페이지다."""
+    if resolve.is_deck(mode):
+        return resolve.DECK_MODE
+    return resolve.DEFAULT_MODE if mode.split(resolve.MODE_SEP, 1)[0] == resolve.DEFAULT_MODE else resolve.ADVICE_PAGE["웹"]
 
 
 def say_kept(door: doors.Door, doc: str, version: int, kept: Kept) -> None:
@@ -229,34 +322,44 @@ def say_kept(door: doors.Door, doc: str, version: int, kept: Kept) -> None:
     print(f"화면: {door.base}{door.page_path(doc, version)}")
     if kept.pdf:
         print(f"PDF: {kept.pdf}")
-    elif kept.deck:
+    elif kept.pdf_why:
         print(f"PDF 를 못 받았다 — {kept.pdf_why}")
 
 
-def say_landed(door: doors.Door, doc: str, version: int, kept: Kept, lost: int = 0) -> None:
-    """받은 판의 자리 줄과 다음 줄 — 지면에 안 선 그림이 있으면 그 말과 고칠 길, 없으면 확인 · 고칠지를 묻는 줄."""
-    say_kept(door, doc, version, kept)
+def say_next(doc: str, kept: Kept, opened: bool, lost: int = 0) -> None:
+    """지은 · 고친 판의 다음 줄 — 화면에서 보고 고치기(``opened`` 는 그 화면이 떴나) · 이어 고치기 · 보내기. 지면에 안 선 그림이 있으면 그 말과
+    고칠 길만 낸다."""
     if lost > 0:
         print(f"그림 {lost} 장이 지면에 안 섰다")
-        print(f"다음: 사람에게 그림이 빠졌다고 말하고 fix \"{doc}\" 로 그림 형편을 본 뒤 --figure 로 놓거나, open \"{doc}\" 으로 화면에서 놓게 한다")
+        print(f'다음: 사람에게 그림이 빠졌다고 말하고 fix "{doc}" 로 그림 형편을 본 뒤 --figure 로 놓거나, '
+              + ("뜬 고치기 화면에서 놓게 한다" if opened else f'open "{doc}" 으로 화면에서 놓게 한다'))
         return
-    print(f"다음: 사람이 알아서 고치기를 이어 돌리라 했으면 autofix \"{doc}\" · 아니면 open \"{doc}\" 으로 이 판을 화면에 띄우고 "
-          f"거기서 고치라고 말한다 · 말로 고칠 것을 주면 fix \"{doc}\" · 그대로 보내자면 {mail_next(kept)}")
+    print(f'다음: 사람이 알아서 고치기를 이어 돌리라 했으면 autofix "{doc}" · {"" if opened else "아니면 "}{screen_next(doc, opened)} · '
+          f'말로 고칠 것을 주면 fix "{doc}" · 그대로 보내자면 {mail_next(kept)}')
+
+
+def screen_next(doc: str, opened: bool) -> str:
+    """사람을 고치기 화면으로 보내는 말 — 떴으면 거기서 보라고, 아니면 여는 명령부터."""
+    return (f'고치기 화면이 떴으니 거기서 보고, 고칠 데가 있으면 「편집하기」를 눌러 고치라고 말하고, 「다 고쳤다」고 하면 fetch "{doc}" 로 최신 판을 받는다' if opened else
+            f'open "{doc}" 으로 이 판을 화면에 띄우고 거기서 「편집하기」를 눌러 고치라고 말한다')
 
 
 def mail_next(kept: Kept) -> str:
-    """받은 판을 건네는 말 — 회사 밖이면 그 경로를 사람에게, 아니면 곁의 메일 손의 임시저장 명령. 문서 · 웹 판은 셋(새 메일 본문 ·
-    첨부 · 선 임시메일의 본문 갈기), 장표 판은 첨부 하나다 — 장을 넘기는 지면이라 메일 본문에 못 싣고, PDF 가 있으면 그것을 붙인다."""
+    """받은 판을 건네는 말 — 회사 밖이면 그 경로를 사람에게, 아니면 곁의 메일 손의 명령 둘: 사람 본인에게 바로 보내기(``to-me`` — 형태를 넘기면
+    무엇이 본문이고 첨부인지는 그 손이 정한다)와 남에게 보낼 임시저장. 문서형태는 본문으로, 웹페이지 · 장표는 본문에 못 실어 첫 그림과 첨부로 간다."""
     html_file = kept.path.resolve().as_posix()
     file = kept.pdf.resolve().as_posix() if kept.pdf else html_file
     if source.outside():
         return f"회사 메일이 없는 자리다 — 이 {'PDF' if kept.pdf else 'HTML'} 경로와 화면 주소를 사람에게 건넨다: {file}"
-    call = f'python -X utf8 -I "{source.mail_hand().as_posix()}" draft'
-    head = f'{call} new --subject "<제목>" --to-file "<임시 폴더>/to.txt"'
-    if kept.deck:
-        return f'장표는 메일 본문에 못 싣는다 — 첨부로 {head} --body-file "<글 파일>" --attach "{file}"'
-    return (f'새 메일 본문으로 {head} --html-file "{html_file}" · 첨부로 {head} --body-file "<글 파일>" --attach "{html_file}" · '
-            f'임시메일이 이미 섰으면 본문만 갈아 {call} draft <unid> --html-file "{html_file}"')
+    call = f'python -X utf8 -I "{source.mail_hand().as_posix()}"'
+    title = " ".join(kept.title.split()).translate(SHELL_QUOTES) or "<제목>"
+    to_me = (f"본인에게는 {call} to-me --subject '{title}' --page {kept.form} \"{html_file}\"" + (f' --pdf "{file}"' if kept.pdf else "")
+             + " (사람이 시키면 확인 없이 바로 간다)")
+    head = f'{call} draft new --subject "<제목>" --to-file "<임시 폴더>/to.txt"'
+    if kept.form != resolve.DEFAULT_MODE:
+        return f'{to_me} · 남에게는 첨부로 {head} --body-file "<글 파일>" --picture {kept.form} "{html_file}" --attach "{file}"'
+    return (f'{to_me} · 남에게는 새 메일 본문으로 {head} --html-file "{html_file}" · 첨부로 {head} --body-file "<글 파일>" --attach "{html_file}" · '
+            f'임시메일이 이미 섰으면 본문만 갈아 {call} draft draft <unid> --html-file "{html_file}"')
 
 
 def cmd_fix(args, door: doors.Door) -> None:
@@ -288,9 +391,11 @@ def cmd_fix(args, door: doors.Door) -> None:
         print(f"   v{version} → v{landed.version}" + (f" · {landed.note}" if landed.note else "")
               + (" · 상한에 걸려 잘렸다" if landed.cut else ""), flush=True)
         version = landed.version
-    kept = keep_version(door, args.doc, version, row.get("mode", ""))
-    print(f"고쳤다: 문서 {args.doc} · 판 {version}" if version != start else f"안 바뀌었다: 문서 {args.doc} · 판 {version} 그대로")
-    say_landed(door, args.doc, version, kept)
+    kept = keep_version(door, row, version)
+    fixed = version != start
+    print(f"고쳤다: 문서 {args.doc} · 판 {version}" if fixed else f"안 바뀌었다: 문서 {args.doc} · 판 {version} 그대로")
+    say_kept(door, args.doc, version, kept)
+    say_next(args.doc, kept, fixed and not args.no_open and show_version(door, args.doc))
 
 
 def figure_words(page: dict) -> str:
@@ -313,13 +418,14 @@ def cmd_autofix(args, door: doors.Door) -> None:
         raise Stop(exc.code, str(exc), f'{exc.next_step} · v{start} 는 그대로라 open "{args.doc}" 으로 화면에 띄울 수 있다') from exc
     if isinstance(got, str):
         print(f"안 바뀌었다: 문서 {args.doc} · 판 {start} 그대로 — {got}")
-        print(f'다음: 그 말을 사람에게 전하고 open "{args.doc}" 으로 이 판을 화면에 띄우고 거기서 고치라고 말한다')
+        print(f"다음: 그 말을 사람에게 전하고 {screen_next(args.doc, opened=False)}")
         return
-    kept = keep_version(door, args.doc, got.version, row.get("mode", ""))
+    kept = keep_version(door, row, got.version)
     print(f"고쳤다: 문서 {args.doc} · v{start} → v{got.version}" + (f" · {got.note}" if got.note else "")
           + (" · 상한에 걸려 잘렸다" if got.cut else ""))
     say_kept(door, args.doc, got.version, kept)
-    print(f'다음: open "{args.doc}" 으로 이 판을 화면에 띄우고 거기서 고치라고 말한다 · 그대로 보내자면 {mail_next(kept)}')
+    opened = not args.no_open and show_version(door, args.doc)
+    print(f"다음: {screen_next(args.doc, opened)} · 그대로 보내자면 {mail_next(kept)}")
 
 
 def cmd_fetch(args, door: doors.Door) -> None:
@@ -327,7 +433,7 @@ def cmd_fetch(args, door: doors.Door) -> None:
     모델을 안 부르고 내 것도 안 가른다 — 목록 · 판 · PDF 를 다 키 없이 받는다."""
     row = resolve.doc_row(door.docs(owned=False), args.doc)
     version = resolve.version_of(row, args.version)
-    kept = keep_version(door, args.doc, version, row.get("mode", ""))
+    kept = keep_version(door, row, version)
     print(f"받았다: 문서 {args.doc} · 판 {version}")
     say_kept(door, args.doc, version, kept)
     if args.show:
@@ -357,13 +463,29 @@ def cmd_serve(args, door: doors.Door) -> None:
 
 def cmd_open(args, door: doors.Door) -> None:
     """화면 열기 손 — 넘김 표를 받아 그 문서의 고치기 화면을, 문서가 없으면 첫 화면을 브라우저로 연다(못 띄우면 주소를 낸다)."""
-    url, ttl = door.handoff(args.doc)
+    open_screen(door, args.doc)
+    if args.doc:
+        print(f"다음: 사람이 화면에서 「편집하기」를 눌러 고치고 「다 고쳤다」고 하면 fetch \"{args.doc}\" 로 최신 판을 받는다")
+
+
+def show_version(door: doors.Door, doc: str) -> bool:
+    """방금 선 판을 그 문서의 고치기 화면으로 띄운다 — 떴으면 참. 못 띄워도 판은 이미 섰으니 그 말만 하고 멈추지 않는다."""
+    try:
+        return open_screen(door, doc)
+    except Stop as exc:
+        print(f"고치기 화면을 못 띄웠다 — {exc}")
+        return False
+
+
+def open_screen(door: doors.Door, doc: str) -> bool:
+    """넘김 표를 받아 그 문서의 고치기 화면을, 문서가 없으면 첫 화면을 브라우저의 새 탭으로 연다 — 떴으면 참, 못 띄웠으면 주소를 낸다. 표를
+    못 받으면 `Stop`. 부를 때마다 새 탭이다 — 앞서 뜬 탭은 제 판에 머물러 새 판을 안 보이고, 사람이 고치던 글이 들었을 수 있다."""
+    url, ttl = door.handoff(doc)
     opened = webbrowser.open(url)
-    print((f"고치기 화면: 문서 {args.doc}" if args.doc else "첫 화면") + f" · {door.provider} · {door.model}" + ("" if opened else " — 브라우저를 못 띄웠다"))
+    print((f"고치기 화면: 문서 {doc}" if doc else "첫 화면") + f" · {door.provider} · {door.model}" + ("" if opened else " — 브라우저를 못 띄웠다"))
     if not opened:
         print(f"이 주소를 {ttl} 초 안에 브라우저로 연다(한 번만 열린다): {url}")
-    if args.doc:
-        print(f"다음: 사람이 화면에서 고치고 「다 고쳤다」고 하면 fetch \"{args.doc}\" 로 최신 판을 받는다")
+    return opened
 
 
 def cmd_discard(args, door: doors.Door) -> None:

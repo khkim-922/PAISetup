@@ -1,6 +1,7 @@
-"""사내 메일 중계로 메일을 보낸다 — 표준 라이브러리만 쓰는 파일 하나. 사람 없이 도는 코드(일일 보고의 자리 밖 보내기 ``away_sender`` ·
-다른 스킬의 자동화)가 본인에게 알리는 손이고, 스킬의 명령은 안 쓴다(그 명령은 웹메일 화면으로만 보낸다 — draft_send.js).
-중계는 로그인이 없어, EP 세션이 끊겨 웹메일을 못 쓰는 때에도 나간다. 사람이 대화에 있으면 웹메일 길로 보낸다.
+"""사내 메일 중계로 메일 한 통을 보내고, 못 보냈으면 어떤 실패인지 가른다 — 표준 라이브러리만 쓰는 파일 하나.
+본인에게 가는 메일의 손이다 — 사람 없이 도는 코드(일일 보고의 자리 밖 보내기 ``away_sender`` · 다른 스킬의 자동화) · 아뜰리에 앱의
+「내 메일로 보내기」 · 이 스킬의 ``mail.py to-me``. 남에게 가는 메일은 웹메일 화면의 [보내기]로만 나간다(``draft_send.js``).
+중계는 로그인이 없어, EP 세션이 끊겨 웹메일을 못 쓰는 때에도 나간다.
 
 무엇을 하나
     HTML · 평문 메일을 사내 중계(SMTP)로 보낸다. 기본값과 난간은 기본 중계에서 잰 동작이라 환경변수를 하나도 안 줘도
@@ -18,6 +19,7 @@
     ``send`` 는 None 을 낸다. 못 보내면 예외다 — 설정이 틀리면 ``MailConfigError``,
     중계가 수신자를 하나라도 거절하면 ``MailRefused``, STARTTLS 를 요구했는데 안
     서면 ``MailError``. 연결 · 시한 오류는 ``smtplib`` · ``socket`` 의 예외가 그대로 온다.
+    ``failure(그 예외)`` 가 그것을 갈래 하나(``Failure``)로 가른다 — 부르는 쪽은 예외의 종류를 뒤지지 않고 갈래로 제 말을 고른다.
     무엇을 했는지는 ``logging``(로거 이름은 이 모듈 이름)으로 셈 · 크기 · 사유만 남기고 주소 · 제목 · 본문은 안 싣는다.
     ⚠ 예외의 메시지는 거절된 주소를 든다 — 부르는 쪽이 기록에 옮길 때 가린다.
 
@@ -43,9 +45,11 @@ import mimetypes
 import smtplib
 import socket
 import ssl
+import traceback
 from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
+from typing import NamedTuple
 
 DEFAULT_HOST = "antispam.posco.net"
 DEFAULT_PORT = 25
@@ -57,6 +61,8 @@ _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off"}
 # 봉투에 실을 수 있는 맨주소 — 쉼표 · 공백이 섞이면 주소 둘이 하나로 붙은 것이다
 _BARE_ADDRESS = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+$")
+# 본문 그림의 이름 — 그대로 Content-ID 가 되어 본문의 ``cid:`` 가 부른다. 한글 · 빈칸이 들면 메일 프로그램이 짝을 못 찾는다
+_PICTURE_NAME = re.compile(r"[A-Za-z0-9._-]+")
 
 log = logging.getLogger(__name__)
 
@@ -75,6 +81,23 @@ class MailRefused(MailError):
     def __init__(self, message: str, refused: dict):
         super().__init__(message)
         self.refused = refused
+
+
+class Failure(NamedTuple):
+    """못 보낸 한 통의 갈래."""
+    kind: str       # 아래 갈래 낱말 하나
+    unsure: bool    # 중계가 이미 받았을 수 있나 — 참이면 다시 보내지 않는다(두 통이 될 수 있다)
+    fact: str       # 무슨 일이었나 한 구절 — 주소 · 제목 · 본문을 안 들어 기록에 남겨도 된다
+
+
+# 실패의 갈래 — 무엇을 해야 풀리나로 가른다. 낱말은 앱이 그대로 읽는다(`README.md` 「앱에서 쓰기」)
+ADDRESS = "address"            # 중계가 그 주소를 안 받는다
+BUSY = "busy"                  # 중계가 지금은 안 받는다
+BIG = "big"                    # 중계가 받기에 크다
+CONTENT = "content"            # 중계가 그 내용을 안 받는다
+UNREACHABLE = "unreachable"    # 중계에 못 닿았거나 도중에 끊겼다
+CONFIG = "config"              # 보내기 설정 · 인자가 틀렸다
+OTHER = "other"                # 그 밖
 
 
 @dataclass(frozen=True)
@@ -236,12 +259,13 @@ def _deliver(message: EmailMessage, sender: str, envelope: list[str],
 
 def send(subject: str, *, to, cc=None, bcc=None, sender: str | None = None,
          html: str | None = None, text: str | None = None,
-         attachments=None) -> None:
+         attachments=None, pictures=None) -> None:
     """메일 한 통을 보낸다. 실패하면 예외다(머리말 「무엇을 내나」).
 
     ``html`` 을 주면 HTML 메일이고 ``text`` 는 그 평문 짝이다(안 주면 안내 한 줄). ``text`` 만 주면 평문 메일이다. ``to`` · ``cc`` ·
     ``bcc`` 는 주소 목록이고 문자열 하나는 주소 하나다. ``bcc`` 는 봉투에만 싣고 머리에 안 쓴다. ``attachments`` 는
-    ``(파일 이름, 바이트)`` 목록이고, 형식은 확장자로 짚는다(모르면 ``application/octet-stream``).
+    ``(파일 이름, 바이트)`` 목록이고, 형식은 확장자로 짚는다(모르면 ``application/octet-stream``). ``pictures`` 는 HTML 본문 안에
+    보일 그림의 같은 꼴 목록이다 — 본문이 ``<img src="cid:파일 이름">`` 로 부르고, 이름은 영문 · 숫자 · ``._-`` 만 받는다.
     """
     config = settings()
     sender = _resolve_sender(sender, config, "발송 인자")
@@ -252,6 +276,12 @@ def send(subject: str, *, to, cc=None, bcc=None, sender: str | None = None,
         raise MailConfigError("to 가 비어 있다")
     if html is None and text is None:
         raise MailConfigError("본문이 없다 — html 이나 text 를 준다")
+    pictures = list(pictures or ())
+    if pictures and html is None:
+        raise MailConfigError("본문 그림은 html 본문에만 싣는다")
+    for name, _ in pictures:
+        if not _PICTURE_NAME.fullmatch(name):
+            raise MailConfigError(f"본문 그림의 이름은 영문 · 숫자 · ._- 만 받는다: {name!r}")
 
     message = EmailMessage()
     message["From"] = sender
@@ -267,9 +297,12 @@ def send(subject: str, *, to, cc=None, bcc=None, sender: str | None = None,
     else:
         message.set_content(HTML_ONLY_NOTE if text is None else text)
         message.add_alternative(html, subtype="html")
+        page = message.get_payload()[-1]     # 그림은 HTML 짝에만 물린다 — 메일 전체에 물리면 평문 짝에도 딸린다
+        for name, data in pictures:
+            major, minor = _kind(name)
+            page.add_related(data, maintype=major, subtype=minor, cid=f"<{name}>", filename=name, disposition="inline")
     for name, data in attachments or ():
-        kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
-        major, minor = kind.split("/", 1)
+        major, minor = _kind(name)
         message.add_attachment(data, maintype=major, subtype=minor, filename=name)
 
     envelope = to + cc + bcc
@@ -278,6 +311,58 @@ def send(subject: str, *, to, cc=None, bcc=None, sender: str | None = None,
     log.info("발송: 수신자 %d명 · %d bytes", len(envelope), len(body.encode("utf-8")))
 
 
+def _kind(name: str) -> list[str]:
+    """파일 이름의 형식 — ``[큰 갈래, 작은 갈래]``. 확장자로 모르면 ``application/octet-stream`` 이다."""
+    return (mimetypes.guess_type(name)[0] or "application/octet-stream").split("/", 1)
+
+
 def _domain(address: str) -> str | None:
     """주소의 도메인 — 없으면 None."""
     return parseaddr(address)[1].rpartition("@")[2] or None
+
+
+# ── 실패 ──────────────────────────────────────────────────────────────────
+
+def failure(exc: BaseException) -> Failure:
+    """``send`` 가 던진 예외 → 그 갈래. 예외의 글은 거절된 주소를 들 수 있어 옮기지 않는다."""
+    kind, fact = _what(exc)
+    return Failure(kind, _perhaps_taken(exc), fact)
+
+
+def _what(exc: BaseException) -> tuple[str, str]:
+    """예외 → (갈래, 무슨 일이었나). 답 번호가 400 번대면 잠깐 안 받는 것이다."""
+    if isinstance(exc, MailRefused):
+        code = max((c for c, _ in exc.refused.values()), default=0)
+        return ADDRESS if code >= 500 else BUSY, "사내 메일 중계가 받는 사람을 거절했다"
+    if isinstance(exc, MailConfigError):
+        return CONFIG, "메일 보내기 설정(MAIL_*)이 틀렸다"
+    if isinstance(exc, smtplib.SMTPResponseException):
+        return _answered(exc), f"사내 메일 중계가 {exc.smtp_code} 로 거절했다"
+    if isinstance(exc, ConnectionRefusedError):
+        return UNREACHABLE, "사내 메일 중계가 연결을 받지 않았다"
+    if isinstance(exc, socket.gaierror):
+        return UNREACHABLE, "사내 메일 중계의 이름을 못 찾았다 — 사내망 밖일 수 있다"
+    if isinstance(exc, TimeoutError):
+        return UNREACHABLE, "사내 메일 중계가 시한 안에 답하지 않았다"
+    if isinstance(exc, smtplib.SMTPServerDisconnected):
+        return UNREACHABLE, "사내 메일 중계가 도중에 끊었다"
+    return UNREACHABLE if isinstance(exc, OSError) else OTHER, f"보내다 멈췄다({type(exc).__name__})"
+
+
+def _answered(exc: smtplib.SMTPResponseException) -> str:
+    """중계가 답 번호로 돌려보낸 것의 갈래. 인사(연결 · EHLO)에서 돌려보낸 것은 이 PC 를 안 받는 것이라 편지 탓이 아니다."""
+    if isinstance(exc, (smtplib.SMTPConnectError, smtplib.SMTPHeloError)):
+        return UNREACHABLE
+    if exc.smtp_code < 500:
+        return BUSY
+    if exc.smtp_code == 552:
+        return BIG
+    return ADDRESS if isinstance(exc, smtplib.SMTPSenderRefused) else CONTENT
+
+
+def _perhaps_taken(exc: BaseException) -> bool:
+    """중계가 이미 받았을 수 있는 실패인가 — 글을 넘기는 걸음(``smtplib.SMTP.data``) 안에서 거절 답 없이 진 것만 그렇다. 거절 답이
+    왔으면 안 받은 것이고, 그 걸음 앞에서 진 것은 안 간 것이다."""
+    if isinstance(exc, smtplib.SMTPResponseException):
+        return False
+    return any(frame.f_code is smtplib.SMTP.data.__code__ for frame, _ in traceback.walk_tb(exc.__traceback__))

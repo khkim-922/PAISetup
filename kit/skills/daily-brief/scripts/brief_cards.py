@@ -1,16 +1,14 @@
-"""줄 · 카드 하나의 생김을 읽는다 — 머리와 때(`card_head`) · 이름(`card_name` · `item_title`) · 앞의 점과 끝의 칸(`split_facts`) · 어느 일인가
-(`item_key`). 파일 · 망에 닿지 않는다. 꼴의 원본은 스킬 폴더의 `lane.md` 「보고 글의 꼴」이다.
+"""줄 · 카드 하나의 생김을 읽는다 — 머리와 때 · 이름 · 앞의 점과 끝의 칸 · 어느 일인가. 파일 · 망에 닿지 않는다. 꼴의 원본은 스킬 폴더의
+`lane.md` 「보고 글의 꼴」이다.
 """
 
 from __future__ import annotations
 
-import pathlib
 import re
-import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 brief_text.py · brief_inline.py — `-I` 로 돌아도 싣는다
-from brief_inline import first_unid, plain  # noqa: E402
-from brief_text import Item  # noqa: E402
+from brief_inline import first_unid, readable
+from brief_text import Item
+from report_card import FIELDS
 
 FACT = re.compile(r"^(?P<label>[^:：`*{}\[\]]{1,10}?)\s*[:：]\s+(?P<value>\S.*)$")   # 낱낱 끝의 「이름: 값」
 LEAD_BOLD = re.compile(r"^\*\*(?P<head>(?:(?!\*\*).)+)\*\*\s*(?:[—–-]+\s*)?(?P<rest>.*)$")
@@ -18,6 +16,7 @@ LEAD_BOLD = re.compile(r"^\*\*(?P<head>(?:(?!\*\*).)+)\*\*\s*(?:[—–-]+\s*)?(
 WORK_FIELD = "일"
 # 사람별 — 줄 끝의 칸 가운데 이 두 이름이 사람을 댄다. 사람별은 주소로 묶는다 — 같은 분이 다른 글(직함 · 덧말)로 적혀도 한 줄이다
 WAIT_ME, WAIT_THEM = "기다리는 분", "답 주실 분"
+NAMED_FIELDS = (WORK_FIELD, WAIT_ME, WAIT_THEM, *FIELDS)
 SLOT_FIELD = "시간표"                             # 하루의 어디에 서나 — 읽기는 `day_plan` 가 든다. 카드에는 안 선다
 
 
@@ -29,7 +28,7 @@ def card_head(text: str) -> tuple[str, str]:
 
 def card_name(it: Item) -> str:
     """카드의 이름 — 제목의 맨글자를 빈칸 하나로 이은 것."""
-    return " ".join(plain(card_head(it.text)[0]).split())
+    return " ".join(readable(card_head(it.text)[0]).split())
 
 
 def item_title(it: Item) -> str:
@@ -37,30 +36,36 @@ def item_title(it: Item) -> str:
     return card_name(it).split(" — ", 1)[0]
 
 
+def fact_of(text: str) -> tuple[str, str] | None:
+    """「이름: 값」 한 줄 → (이름, 값). 그 꼴이 아니면 None."""
+    m = FACT.match(text)
+    return (m["label"].strip(), m["value"].strip()) if m else None
+
+
+def take_fields(subs: list[str], names: tuple[str, ...]) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """낱낱 → (이 이름들의 칸 (이름, 값, 낱낱 그대로), 나머지 낱낱) — 칸은 낱낱 어디에 있어도 떼어 낸다."""
+    mine, rest = [], []
+    for s in subs:
+        fact = fact_of(s)
+        if fact and fact[0] in names:
+            mine.append((*fact, s))
+        else:
+            rest.append(s)
+    return mine, rest
+
+
 def split_facts(subs: list[str]) -> tuple[list[str], list[tuple[str, str]]]:
-    """낱낱을 앞의 점과 끝의 칸으로 가른다 — 끝에서부터 「이름: 값」 꼴이 이어지는 데까지가 칸이다."""
-    facts: list[tuple[str, str]] = []
+    """낱낱을 앞의 점과 끝의 칸으로 가른다 — 끝에서부터 「이름: 값」 꼴이 이어지는 데까지가 칸이다. 이름이 정해진 칸(`NAMED_FIELDS`)은 점 사이에 적혔어도 칸이다."""
     cut = len(subs)
-    while cut > 0:
-        m = FACT.match(subs[cut - 1])
-        if not m:
-            break
-        facts.insert(0, (m.group("label").strip(), m.group("value")))
+    while cut and fact_of(subs[cut - 1]):
         cut -= 1
-    return subs[:cut], facts
-
-
-def without_slot(subs: list[str]) -> list[str]:
-    """낱낱에서 「시간표:」 칸을 뺀 것 — 창의 시간표가 읽는 칸이라 카드의 글 · 근거에는 안 선다."""
-    fits = ((s, FACT.match(s)) for s in subs)
-    return [s for s, m in fits if not (m and m.group("label").strip() == SLOT_FIELD)]
+    early, points = take_fields(subs[:cut], NAMED_FIELDS)
+    return points, [(name, value) for name, value, _ in early] + [fact for s in subs[cut:] if (fact := fact_of(s))]
 
 
 def item_key(it: Item) -> str | None:
-    """줄 · 카드가 어느 일인가 — 누름 단추의 열쇠 메일 번호(대문자). 낱낱에 「일: <메일 링크>」 칸이 있으면 그 메일, 없으면 줄의 첫 메일
-    링크(머리부터 낱낱 차례로). 메일 번호가 없으면 None."""
-    for s in it.subs:
-        m = FACT.match(s)
-        if m and m.group("label").strip() == WORK_FIELD and first_unid(m.group("value")):
-            return first_unid(m.group("value"))
+    """줄 · 카드가 어느 일인가 — 누름 단추의 열쇠 메일 번호(대문자). 「일: <메일 링크>」 칸의 메일, 없으면 줄의 첫 메일 링크. 번호가 없으면 None."""
+    for name, value in filter(None, map(fact_of, it.subs)):
+        if name == WORK_FIELD and first_unid(value):
+            return first_unid(value)
     return next(filter(None, (first_unid(s) for s in [it.text, *it.subs])), None)

@@ -61,8 +61,8 @@
 아래는 코드에서 뽑은 지도다 — 표의 문장은 그 모듈 머리말의 첫 문장이라, 문장을 고치려면 머리말을 고치고 다시 짓는다.
 
 <!-- drawn:piece-map · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
-| 조각 | 맡은 일 | 싣는 곁 조각 | 다른 스킬에서 싣는 것 |
-|---|---|---|---|
-| `board.py` · 입구 | 게시판 스킬의 얇은 명령 — 곁의 손(``xclick.py`` 읽기 · ``draft_board.js`` 짓기)으로 사내 게시판을 찾고 읽고, 글을 임시저장한다. | `xclick` | ep-login 의 `ep_command` · `ep_session` |
-| `xclick.py` | 사내 게시판(Posco Family Groupware · XClick U14)의 손 — EP 세션으로 게시판에 들어가, 게시판 나무 · 글 목록 · 찾기 · 글 한 건 · 첨부 목록 · 첨부 받기 · 임시보관함 목록 · 글의 의견 · 열람내역 · 게시판 옵션 · 쓰기 창의 폼(임시글 · 재활용)을 읽는다. | — | ep-login 의 `ep_session` |
+| 조각 | 맡은 일 | 다른 스킬에서 싣는 것 |
+|---|---|---|
+| `board.py` · 입구 | 게시판 스킬의 얇은 명령 — 곁의 손(``xclick.py`` 읽기 · ``draft_board.js`` 짓기)으로 사내 게시판을 찾고 읽고, 글을 임시저장한다. | ep-login 의 `ep_command` · `ep_session` |
+| `xclick.py` | 사내 게시판(Posco Family Groupware · XClick U14)의 손 — EP 세션으로 게시판에 들어가, 게시판 나무 · 글 목록 · 찾기 · 글 한 건 · 첨부 목록 · 첨부 받기 · 임시보관함 목록 · 글의 의견 · 열람내역 · 게시판 옵션 · 쓰기 창의 폼(임시글 · 재활용)을 읽는다. | ep-login 의 `ep_session` |
 <!-- /drawn:piece-map -->

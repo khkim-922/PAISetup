@@ -146,15 +146,17 @@ def bare(answer: str) -> str:
 
 
 def no_answer_word(exc: AgentError, action: str) -> str:
-    """받기 줄에 에이전트가 말이 없을 때의 말 — 메일 첨부에서 온 열쇠면 다시 받는 길을 이른다."""
+    """받기 줄에 에이전트가 말이 없을 때의 말 — 메일 쪽지의 머리 열쇠로 불렀을 때만 다시 받는 길을 이르고, 이미 받은 열쇠면 화면으로 넘긴다."""
     # 열기 표는 왔는데 에이전트가 말이 없다 — 메일 쪽지의 머리 열쇠가 화면이 여는 링크 쪽 열쇠와 다를 때 머리 열쇠로 열면 이렇다.
+    # attachment --save 가 낸 열쇠는 이미 링크 쪽 열쇠라, 그 열쇠로 다시 받으라 이르면 같은 열쇠로 같은 시한을 되풀이한다.
     # 사람이 첨부를 눌러 연 파일은 등급 문을 안 지났다 — 그 파일을 모델이 읽으라고 이르지 않는다(references/DESIGN.md
     # 「기밀 · 핵심기술 문서는 묻고 받는다」)
-    again = "company-mail 의 attachment --save 로 열쇠를 다시 받는다(화면이 여는 링크 쪽 열쇠를 낸다)"
+    again = ("메일 쪽지에서 바로 뽑은 열쇠였으면 company-mail 의 attachment --save 가 낸 열쇠(화면이 여는 링크 쪽 열쇠)로 한 번 다시 "
+             "부른다. 이미 attachment --save 가 낸 열쇠면 다시 받지 않는다 — 같은 열쇠로 같은 시한을 되풀이할 뿐이다. 사람이 ECM "
+             "화면에서 그 문서를 연다")
     if action == AGENT_ACTION_VIEW:
-        again += (". 그래도 같으면 사람이 그 첨부를 눌러 화면에서 본다 — 그렇게 내려온 파일은 등급 문을 안 지나 스킬 "
-                  "drm-office-read 로 열지 않는다")
-    return f"{exc} — 메일 첨부에서 온 열쇠면 {again}"
+        again += (" — 그렇게 내려온 파일은 등급 문을 안 지나 스킬 drm-office-read 로 열지 않는다")
+    return f"{exc} — {again}"
 
 
 def checkout_file(path: pathlib.Path, object_id: str, docs_root=None) -> pathlib.Path:

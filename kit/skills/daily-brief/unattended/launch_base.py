@@ -1,99 +1,39 @@
-"""뒤에 사는 명령줄(claude · copilot)을 띄우는 바탕 — 띄울 것을 고르고 · 그 환경을 손질하고 · Copilot 의 입구 이름표를 짓고 · 그 프로세스가 아직 도나 본다.
-어느 손의 밑에도 안 두고 여기 한 자리에 둔다(보고 띄우기 · 맡긴 일 · 시계 걸기 · 보고가 끝났나 보기가 다 빌려 쓴다). 곁의 파이썬 손을 띄우는
-몸은 `proc_base` 가, 떼어 띄우는 인자는 `detach` 가 든다(둘 다 같은 스킬 `scripts/`).
+"""뒤에 사는 명령줄(claude · copilot)을 띄우는 바탕 — 앱을 고르고 · 모델의 단계를 내리고 · 환경을 손질하고 · Copilot 의 입구 이름표를
+짓는다. 보고 띄우기 · 맡긴 일 · 시계 걸기가 함께 쓴다.
 
-    born = process_born(pid)                     # 그 프로세스가 뜬 때 — 번호와 함께 적어 번호를 남이 받은 것을 가린다
-    alive = process_alive(pid, born)             # 그 프로세스가 아직 도나 — 모르면 None
-    cli = pick_cli({"claude": a, "copilot": b}, saved, want)   # 준 것 · 쓰시는 앱 · 걸어 둔 것 · PATH 의 claude 다음 copilot — 못 찾으면 None
-    gate_dir = write_gate(folder, policy_name)    # Copilot 의 입구 이름표 — `gate_env` 가 PATH 맨 앞에 둔다
-    env = child_env(dict(os.environ), kind)      # 겹친 세션의 표지와 로그인을 가리는 값을 걷고, 루프백 프록시를 지나면 보고의 표 머리를 싣는다
-"""
+    cli = pick_cli(given, saved, want) · cli, ok = line_now(folder, saved)
+    got, tries = step_down(model_tries(run, cli), start, refused)
+    env = gate_env(child_env(dict(os.environ), kind), write_gate(folder, policy_name))"""
 
 from __future__ import annotations
 
-import contextlib
+import argparse
 import os
 import pathlib
+import re
 import shlex
 import shutil
+import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import NamedTuple, TypeVar
 from urllib.parse import urlsplit
 
+import brief_const as B
+import proc_base as P
 import unattended_const as C
-from app_choice import Want
+from app_choice import Want, site, wanted
 from cli_answer import answers
+from secretary_base import skills_root
 
-STILL_ACTIVE = 259                                               # 윈도 GetExitCodeProcess 가 도는 프로세스에 내는 값
-NO_SUCH_PROCESS = 87                                             # ERROR_INVALID_PARAMETER — OpenProcess 가 그런 번호의 프로세스가 없을 때 내는 값
-QUERY_LIMITED = 0x1000                                           # PROCESS_QUERY_LIMITED_INFORMATION — 같은 사용자의 프로세스를 묻는 권한
-SYNCHRONIZE = 0x00100000                                         # 그 프로세스의 끝을 기다리는 권한
-
-
-def process_born(pid: Any) -> int | None:
-    """그 번호의 프로세스가 뜬 때(윈도 FILETIME 의 정수) — 번호와 함께 적어 두면 끝난 프로세스의 번호를 남이 받은 것을 가린다. 윈도 밖이거나
-    못 물었으면 None."""
-    if sys.platform != "win32" or not isinstance(pid, int) or pid <= 0:
-        return None
-    with opened(pid, QUERY_LIMITED) as (kernel, handle):
-        return _born(kernel, handle) if handle else None
-
-
-@contextlib.contextmanager
-def opened(pid: int, access: int) -> Iterator[tuple[Any, Any]]:
-    """윈도에서 그 번호의 프로세스를 `access` 권한으로 연 (kernel32, 손잡이 · 못 열었으면 0) — 나갈 때 연 손잡이를 닫는다. 못 연 까닭은
-    곧바로 `ctypes.get_last_error()` 가 든다."""
-    import ctypes
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    handle = kernel.OpenProcess(access, False, pid)
-    try:
-        yield kernel, handle
-    finally:
-        if handle:
-            kernel.CloseHandle(handle)
-
-
-def _born(kernel: Any, handle: Any) -> int | None:
-    """열린 프로세스가 뜬 때 — GetProcessTimes 의 첫 값. 못 물었으면 None."""
-    import ctypes
-    times = [ctypes.c_ulonglong() for _ in range(4)]
-    return times[0].value if kernel.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)) else None
-
-
-def process_alive(pid: Any, born: Any = None) -> bool | None:
-    """그 프로세스가 아직 도나 — 모르면 None(번호가 없다 · 그런 프로세스가 없다는 답이 아닌 까닭으로 못 물었다 — 끝났다고 읽으면 도는
-    보고 곁에 하나를 더 띄운다). 뜬 때(`born` — `process_born` 이 낸 값)를 주면 그 번호의 지금 프로세스가 다른 때에 떴을 때 끝났다고 읽는다 —
-    바쁜 PC 는 끝난 프로세스의 번호를 몇 초 안에 남에게 준다. 뜬 때를 안 주면 번호를 받은 남도 「돈다」로 읽고 부르는 쪽의 시한이 끝을 정한다."""
-    if not isinstance(pid, int) or pid <= 0:
-        return None
-    if sys.platform == "win32":
-        import ctypes
-        with opened(pid, QUERY_LIMITED) as (kernel, handle):
-            if not handle:
-                return False if ctypes.get_last_error() == NO_SUCH_PROCESS else None
-            if isinstance(born, int) and _born(kernel, handle) not in (None, born):
-                return False
-            code = ctypes.c_ulong()
-            return bool(kernel.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == STILL_ACTIVE
-    try:
-        os.kill(pid, 0)                                          # POSIX 의 0 은 묻기만 한다
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
-def wait_end(pid: Any, born: Any, limit_s: float) -> None:
-    """그 프로세스가 끝나기를 기다린다 — 끝나거나 `limit_s` 가 지나면 돌아온다. 그 번호의 지금 프로세스가 다른 때(`born`)에 떴으면 이미 끝난
-    것이다. 윈도 밖이거나 그 프로세스를 못 열면 기다리지 않는다."""
-    if sys.platform != "win32" or not isinstance(pid, int) or pid <= 0:
-        return
-    with opened(pid, SYNCHRONIZE | QUERY_LIMITED) as (kernel, handle):
-        if handle and not (isinstance(born, int) and _born(kernel, handle) not in (None, born)):
-            kernel.WaitForSingleObject(handle, int(limit_s * 1000))
+T = TypeVar("T")
+MODEL_TABLE = skills_root(pathlib.Path(__file__).resolve()) / "agent-envelope" / "scripts" / "model_table.py"   # 맡기기 모델 표를 읽는 자
+MODEL_TABLE_S = 20
+FUSION_NAME, SESSION_REFUSED = "Copilot Fusion", "Failed to initialize session"   # 단계를 거느린 이름 · 대화를 못 세웠다는 Copilot 의 첫마디
+TIER_OFF = r"auto preference .{0,60}is disabled"      # 있던 대화를 이을 때 막힌 단계를 대면 첫마디 대신 이 말이 온다(정규식 · 대소문자 안 가림)
+CLI_HELP = ("띄울 {kind} 의 자리 — 둘 다 없으면 쓰시는 앱, 걸어 둔 것, PATH 의 claude, copilot 차례로 찾는다. 어느 앱으로 할지는 "
+            "clock.py copilot on|off 가 바꾼다")
 
 
 @dataclass(frozen=True)
@@ -120,10 +60,8 @@ def find_program(kind: str, explicit: str | None) -> pathlib.Path | None:
 
 
 def pick_cli(given: dict[str, str | None], saved: Cli | None, want: Want) -> Cli | None:
-    """띄울 명령줄을 고르는 한 자리 — 준 것(`given` 의 갈래 → 자리 · claude 가 앞)이 있으면 그것, 없으면 먼저 쓸 앱(`want` — `app_choice.wanted`),
-    그다음 걸어 둔 것(그 파일이 있으면 적힌 그대로 — 바로 가기를 풀어 판의 자리를 굳히지 않는다), 그것도 없으면 PATH 에서 걸어 둔 갈래, 그다음
-    claude · copilot 차례 — 업데이트로 자리가 옮겨도 갈래를 지킨다. 사람이 고르신 앱(`want.picked`)을 못 찾으면 다른 앱으로 안 넘긴다. 못 찾으면
-    None."""
+    """띄울 명령줄을 고르는 한 자리 — 준 것(`given` · claude 가 앞), 쓰시는 앱(`want`), 걸어 둔 것(적힌 그대로 — 바로 가기를 풀면 판의 자리가 굳는다),
+    PATH 에서 걸어 둔 갈래, claude · copilot 차례. 사람이 고르신 앱(`want.picked`)을 못 찾으면 다른 앱으로 안 넘긴다. 못 찾으면 None."""
     for kind in C.CLI_NAMES:
         if given.get(kind):
             found = find_program(kind, given[kind])
@@ -143,6 +81,94 @@ def pick_cli(given: dict[str, str | None], saved: Cli | None, want: Want) -> Cli
     return None
 
 
+def line_now(folder: pathlib.Path, saved: Cli) -> tuple[Cli, bool]:
+    """걸린 보고를 지금 띄우면 쓸 명령줄과 그것을 띄울 수 있나. 걸어 둔 파일이 사라졌거나 고르신 앱을 못 찾으면 다른 것으로 바꾸지 않고 못 띄운다고 낸다."""
+    want = wanted(folder)
+    if want.picked or want.kind not in ("", saved.kind):
+        cli = pick_cli({}, saved, want)
+        if cli is not None and cli.kind == want.kind:
+            return cli, True
+        if want.picked:
+            return Cli(want.kind, pathlib.Path(C.CLI_NAMES[want.kind][0])), False
+    return saved, usable(saved.kind, saved.path)
+
+
+def add_cli(p: argparse.ArgumentParser) -> None:
+    """띄울 명령줄의 자리를 받는 인자 — `--claude` · `--copilot` 가운데 하나."""
+    which = p.add_mutually_exclusive_group()
+    for kind in C.CLI_NAMES:
+        which.add_argument(f"--{kind}", help=CLI_HELP.format(kind=kind))
+
+
+def cli_given(args: argparse.Namespace) -> dict[str, str | None]:
+    """받은 자리(`add_cli`) — `pick_cli` 의 `given`."""
+    return {kind: getattr(args, kind) for kind in C.CLI_NAMES}
+
+
+class Line(NamedTuple):
+    """모델 자리만 빈 명령줄 — 그 앞(실행 파일과 깃발)과 뒤."""
+    before: list[str]
+    after: list[str]
+
+    def with_model(self, model: list[str]) -> list[str]:
+        """모델을 대는 인자(`model_tries` 의 하나)를 끼운 명령줄."""
+        return [*self.before, *model, *self.after]
+
+
+def model_tries(run: str, cli: Cli) -> list[list[str]]:
+    """그 실행(`C.WEIGHTS` 의 이름)의 모델을 대는 인자를 시도할 차례. Copilot 은 정한 단계부터 한 단계씩 내려가고 끝은 빈 목록(그분이 정해 두신 대로)이다 —
+    요금제나 조직이 막은 단계는 띄워 봐야 안다(`tier_refused`). 단계 인자를 모르는 옛 판이면 빈 목록 하나다."""
+    want = _model(run, cli.kind)
+    if not want:                            # 표를 못 읽는 PC(손으로 고치다 틀렸다) — 보고가 안 서는 것보다 그분이 정해 두신 모델이 낫다
+        return [[]]
+    if cli.kind != C.CLI_COPILOT:
+        return [["--model", want]]
+    if not knows_tiers(cli.path):
+        return [[]]
+    return [*(["--model", "auto", "--fusion-tier", t] for t in C.FUSION_TIERS[C.FUSION_TIERS.index(want):]), []]
+
+
+def _model(run: str, kind: str) -> str:
+    """그 실행에 쓸 모델(Copilot 이면 단계) — 맡기기 모델 표를 읽는 자를 프로세스로 부른다. 못 읽으면 빈 글."""
+    if run == C.FOR_REPORT and kind == C.CLI_COPILOT:
+        return C.REPORT_TIER
+    try:
+        done = subprocess.run(P.python_argv(MODEL_TABLE, kind, C.WEIGHTS[run], site()), stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=MODEL_TABLE_S, **P.quiet())
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def knows_tiers(copilot: pathlib.Path) -> bool:
+    """그 Copilot CLI 가 단계 인자를 아나 — 모르는 인자가 붙으면 `--version` 도 실패한다. 모델은 안 부른다."""
+    try:
+        return subprocess.run([str(copilot), "--fusion-tier", C.FUSION_TIERS[-1], "--version"], stdin=subprocess.DEVNULL, capture_output=True,
+                              timeout=B.COPILOT_ANSWER_TIMEOUT_S, **P.quiet()).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def tier_refused(said: str) -> bool:
+    """Copilot 이 그 단계를 이 계정에 안 연다고 했나 — 대화를 세우기 전의 거절이라 아무것도 안 했고, 다른 단계로 다시 띄워도 두 번 하는 일이 없다."""
+    return SESSION_REFUSED in said or bool(re.search(TIER_OFF, said, re.I | re.S))
+
+
+def step_down(tries: list[list[str]], start: Callable[[list[str]], T], refused: Callable[[T], bool]) -> tuple[T, list[list[str]]]:
+    """모델의 단계(`model_tries`)를 앞에서부터 띄운다(`start`) — 이 계정에 안 연다는 거절(`refused`)이면 다음 단계로. 끝 단계는 거절됐나 안 본다.
+    내는 것 — (`start` 가 낸 것, 그 단계부터의 남은 차례)."""
+    while True:
+        got = start(tries[0])
+        if len(tries) == 1 or not refused(got):
+            return got, tries
+        tries = tries[1:]
+
+
+def model_word(args: list[str]) -> str:
+    """띄운 모델의 이름 — claude 는 모델, Copilot 은 「Copilot Fusion 단계」, 안 댔으면 빈 글."""
+    return f"{FUSION_NAME} {args[-1]}" if "--fusion-tier" in args else args[-1] if args else ""
+
+
 def gate_python() -> str:
     """입구를 돌릴 파이썬 — 창 없는 판(pythonw)이면 곁의 python 이다. 입구는 셸에 출력을 돌려줘야 한다."""
     exe = pathlib.Path(sys.executable)
@@ -151,12 +177,9 @@ def gate_python() -> str:
 
 
 def write_gate(folder: pathlib.Path, policy_name: str) -> pathlib.Path:
-    """입구의 이름표를 `folder/HAND_GATE_DIR` 에 짓고 그 폴더를 낸다 — 이름표는 입구를 `--policy <folder/policy_name>` 을 앞에 붙여 부르고,
-    받은 표준 입력(파이프로 준 here-string)을 그대로 넘긴다. 권한 파일의 자리는 이름표가 제 자리에서 짓는다(모델이 바꿀 환경값을 거치지 않는다).
-    부작용 — 그 폴더를 새로 쓴다.
-    ⚠ Windows 의 이름표는 .ps1 이다 — .cmd 는 cmd.exe 가 인자를 한 번 더 읽어, 빈칸 없는 인자에 든 `&` · `|` 가 입구를 거치지 않은 명령이
-    된다. .ps1 은 PowerShell 이 파이썬을 바로 부른다. 그 안에서 파이프와 콘솔의 글자 꼴을 UTF-8 로 세운다 — PowerShell 5.1 은 파이프로
-    넘기는 글을 ASCII 로 바꿔 한글이 깨진다."""
+    """입구의 이름표를 `folder/HAND_GATE_DIR` 에 새로 쓰고 그 폴더를 낸다. 권한 파일의 자리는 이름표가 제 자리에서 짓는다 — 모델이 바꿀 환경값을 안 거친다.
+    ⚠ Windows 의 이름표는 .ps1 이다 — .cmd 는 cmd.exe 가 인자를 한 번 더 읽어, 빈칸 없는 인자에 든 `&` · `|` 가 입구를 거치지 않은 명령이 된다.
+    ⚠ 그 안에서 파이프와 콘솔을 UTF-8 로 세운다 — PowerShell 5.1 은 파이프로 넘기는 글을 ASCII 로 바꿔 한글이 깨진다."""
     here = folder / C.HAND_GATE_DIR
     here.mkdir(parents=True, exist_ok=True)
     gate = pathlib.Path(__file__).resolve().with_name(C.HAND_GATE_SCRIPT)
@@ -193,14 +216,13 @@ def _loopback_proxy(env: dict[str, str]) -> bool:
     return parts.scheme == "http" and parts.hostname in C.LOOPBACK_HOSTS and bool(port)
 
 
-def child_env(env: dict[str, str], kind: str) -> dict[str, str]:
-    """띄울 명령줄(`kind`)의 환경 — 겹친 세션의 표지를 걷고, Copilot 이면 저장된 로그인을 가리는 값도 걷는다(`C.COPILOT_DROP_ENV`). 루프백
-    프록시를 지나면 보고의 표 머리를 싣는다(`C.RUNNER_HEADER`). 이미 든 다른 머리 줄은 그대로 둔다. 프록시가 없는 자리(사외 · 게이트웨이 직결)는
-    머리를 안 싣는다."""
+def child_env(env: dict[str, str], kind: str, runner: str = C.RUNNER_HEADER_VALUE) -> dict[str, str]:
+    """띄울 명령줄(`kind`)의 환경 — 겹친 세션의 표지와, Copilot 이면 저장된 로그인을 가리는 값을 걷는다. 루프백 프록시를 지날 때만 띄운 쪽(`runner`)의
+    표 머리를 이미 든 머리 줄 곁에 더한다."""
     drop = (*C.NESTED_ENV, *(C.COPILOT_DROP_ENV if kind == C.CLI_COPILOT else ()))
     out = {k: v for k, v in env.items() if k not in drop}
     if _loopback_proxy(out):
         lines = [line for line in (out.get(C.CUSTOM_HEADERS_ENV) or "").splitlines()
                  if line.strip() and line.split(":", 1)[0].strip().lower() != C.RUNNER_HEADER]
-        out[C.CUSTOM_HEADERS_ENV] = "\n".join(lines + [f"{C.RUNNER_HEADER}: {C.RUNNER_HEADER_VALUE}"])
+        out[C.CUSTOM_HEADERS_ENV] = "\n".join(lines + [f"{C.RUNNER_HEADER}: {runner}"])
     return out

@@ -50,7 +50,7 @@ GATEWAY_BASE = UPSTREAM + ALLOWED_PREFIX.rstrip("/")
 # 앞 칸은 마지막으로 받은 상류 판(33 에 선다), 뒤 칸은 그 위에 우리가 얹은 덩어리 수다.
 # ⚠ 설치기는 두 이름을 각각 정수로 읽어 견준다 — 점 찍힌 `VERSION` 을 문자열로 견주면 `"9" > "10"` 이 된다.
 VERSION_UPSTREAM = 33
-VERSION_OURS = 44
+VERSION_OURS = 45
 VERSION = f"{VERSION_UPSTREAM}.{VERSION_OURS}"
 PID_PATH = Path(__file__).with_name("opus5_proxy.pid")
 LOG_PATH = Path(__file__).with_name("proxy.log")
@@ -127,7 +127,11 @@ LANE_REPORT_TOOL = "SubagentHandback"
 # 맡기기 러너(claude-background)가 띄운 `claude -p` 의 요청에만 서는 머리 — 러너가 `ANTHROPIC_CUSTOM_HEADERS` 로 싣고, 클라이언트는
 # 그 머리를 그 대화와 그 레인의 모든 요청에 싣는다. 그 대화는 레인처럼 도구 결과를 기다릴 때만 담는다(`cache_warm_holds`)
 RUNNER_HEADER = "x-agent-runner"
-# 러너가 도는 동안 「이 세션(의 이 레인)이 나를 기다린다」를 알려 오는 로컬 문 — 상류로 안 넘긴다. 몸은 {"session", "lane"}
+# 그 머리의 값 끝에 이 표가 서면 사람이 이어 말하는 대화다(Teams 로 일을 맡는 척척박사) — 말마다 `claude -p` 가 떴다 꺼지지만 답을 읽은
+# 사람이 돌아온다. 사람의 창처럼 답한 뒤에도 담고, 끝난 프로세스를 닫힌 창으로 치지 않는다. 맺으면 `RUNNER_WAIT_PATH` 로 알려 온다
+RUNNER_RETURNS = "; returns"
+# 러너가 도는 동안 「이 세션(의 이 레인)이 나를 기다린다」를 알려 오는 로컬 문 — 상류로 안 넘긴다. 몸은 {"session", "lane"} 이고,
+# {"session", "over": true} 는 거꾸로 「그 대화를 맺었다」다
 RUNNER_WAIT_PATH = "/runner-wait"
 _RUNNER_LANE = re.compile(r"[A-Za-z0-9_-]{0,128}")
 WEB_SEARCH_MODEL = os.environ.get("PGPT_PROXY_WEB_SEARCH_MODEL", "gemini-3.8-flash").strip()
@@ -1619,6 +1623,13 @@ class CacheWarmer:
                     restarted += 1
         return restarted
 
+    def leave(self, session_id: str) -> int:
+        """사람이 그 대화를 맺었다 — 그 세션의 몸을 다 걷고 걷은 수를 낸다. 확보한 수명은 그 끝까지 둔다."""
+        with self._lock:
+            kept = [entry for entry in self._entries if entry.session != session_id]
+            left, self._entries = len(self._entries) - len(kept), kept
+        return left
+
     def forget(self, key: str) -> None:
         """그 대화를 더 데우지 않는다 — 실제 요청이 졌거나 데울 꼴이 아니게 됐다. 그 대화의 확보한 수명도 지운다."""
         with self._lock:
@@ -1665,7 +1676,8 @@ _WARMER = CacheWarmer(CACHE_WARM_CYCLES, CACHE_WARM_INTERVAL_SEC)
 
 def runner_waiting(body: bytes | None) -> tuple[int, dict[str, object]]:
     """러너의 알림 하나를 받는다 — (HTTP 상태, 답). 몸 {"session": <세션 번호>, "lane": <러너를 부른 레인 번호 · 메인이면 빈 글>}
-    이 꼴에 맞으면 그 세션의 메인과 그 레인의 데우기 횟수를 처음부터 센다(``CacheWarmer.lane_active``). 꼴이 틀리면 400 이고
+    이 꼴에 맞으면 그 세션의 메인과 그 레인의 데우기 횟수를 처음부터 센다(``CacheWarmer.lane_active``). ``"over": true`` 가 들면 맺은
+    대화라 그 세션을 데울 목록에서 걷는다(``CacheWarmer.leave``). 꼴이 틀리면 400 이고
     아무것도 안 건드린다. 다른 세션 · 그 세션의 다른 레인은 안 건드린다."""
     notice = _json_object(body)
     session = notice.get("session") if notice is not None else None
@@ -1674,6 +1686,10 @@ def runner_waiting(body: bytes | None) -> tuple[int, dict[str, object]]:
             and isinstance(lane, str) and _RUNNER_LANE.fullmatch(lane)):
         return 400, {"type": "error", "error": {"type": "invalid_request_error",
                                                 "message": 'expected {"session": "<uuid>", "lane": "<lane id or empty>"}'}}
+    if notice.get("over") is True:
+        left = _WARMER.leave(session)
+        log(f"runner over session={session[:8]} left={left}")
+        return 200, {"status": "ok", "left": left}
     restarted = _WARMER.lane_active(session, lane)
     _count("runner_waits")
     log(f"runner wait session={session[:8]} lane={lane or '-'} restarted={restarted}")
@@ -3776,10 +3792,11 @@ class ProxyHandler(BaseHTTPRequestHandler):
         if not req.warm_candidate:
             return
         if req.outcome == "complete" and req.upstream_status == 200:
-            runner = bool((self.headers.get(RUNNER_HEADER) or "").strip())
-            hold = cache_warm_holds(req.lane_id, self._stop_reason, self._tool_names, runner)
+            runner = (self.headers.get(RUNNER_HEADER) or "").strip()
+            returns = runner.endswith(RUNNER_RETURNS)
+            hold = cache_warm_holds(req.lane_id, self._stop_reason, self._tool_names, bool(runner) and not returns)
             _WARMER.remember(req.warm_key, self._session_id, req.upstream_path, req.headers, req.body, req.started,
-                             self._message_id, hold, req.lane_id, req.warm_pid)
+                             self._message_id, hold, req.lane_id, 0 if returns else req.warm_pid)
             if not hold:
                 log(f"cache warm skip session={warm_label(self._session_id, req.warm_key)} "
                     f"{'lane' if req.lane_id else 'runner'} stopped "
