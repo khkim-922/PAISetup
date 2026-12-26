@@ -1,0 +1,304 @@
+<!-- 설치 창의 꼴 — `install.ui.ps1` 이 읽어 칸의 첫 상태와 글을 채운다. 이름(x:Name)이 곧 그 파일이 부르는 칸이고, 화면을 모는 검사가
+     부르는 손잡이(AutomationId)이기도 하다. 왼쪽 띠가 늘 어디인가를 말한다 — 누르기 전에는 설정의 목차, 누른 뒤에는 설치의 차례.
+     THEME 표지에 곁의 `theme.xaml` 이 끼인다. -->
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="880" Height="600" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
+        Background="#FBFCFB" Foreground="#14282B" FontSize="13" FontFamily="Segoe UI, Malgun Gothic"
+        TextOptions.TextFormattingMode="Ideal" UseLayoutRounding="True">
+  <Window.Resources>
+    <ResourceDictionary>
+    <ResourceDictionary.MergedDictionaries><!--THEME--></ResourceDictionary.MergedDictionaries>
+    <!-- 목차의 한 칸 — 방향키로 오르내리고, 고른 칸의 쪽이 오른쪽에 선다 -->
+    <Style x:Key="Nav" TargetType="RadioButton">
+      <!-- Enter 는 어느 칸에 있든 진한 단추다 — 켜고 끄기는 Space -->
+      <Setter Property="KeyboardNavigation.AcceptsReturn" Value="False"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="GroupName" Value="nav"/><Setter Property="Foreground" Value="#D6E4E4"/><Setter Property="FontSize" Value="14"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource RingLight}"/><Setter Property="Margin" Value="0,0,0,3"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="B" Background="Transparent" CornerRadius="8" Padding="12,8">
+            <StackPanel>
+              <ContentPresenter/>
+              <TextBlock x:Name="S" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" FontSize="11.5" Foreground="#A9C4C5" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="S" Property="Visibility" Value="Collapsed"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#1C474C"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="B" Property="Background" Value="#2A5F64"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="Bold"/><Setter TargetName="S" Property="Foreground" Value="#D6E4E4"/><Setter TargetName="S" Property="FontWeight" Value="Normal"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="RailLink" TargetType="Button" BasedOn="{StaticResource Link}">
+      <Setter Property="Foreground" Value="#D6E4E4"/><Setter Property="FocusVisualStyle" Value="{StaticResource RingLight}"/><Setter Property="Margin" Value="0,0,0,7"/>
+    </Style>
+
+    <!-- 회사 PC 의 첫 물음 — 두 길. 네모 표시라 둘 다 켤 수 있다 -->
+    <Style x:Key="Way" TargetType="ToggleButton">
+      <Setter Property="KeyboardNavigation.AcceptsReturn" Value="False"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="FocusVisualStyle" Value="{StaticResource Ring}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+          <DockPanel Background="Transparent">
+            <Border x:Name="K" DockPanel.Dock="Left" Width="24" Height="24" CornerRadius="6" BorderThickness="2" BorderBrush="{StaticResource Edge}" Background="White" VerticalAlignment="Top" Margin="0,2,12,0">
+              <TextBlock x:Name="M" Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Hidden"/>
+            </Border>
+            <ContentPresenter/>
+          </DockPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="K" Property="BorderBrush" Value="{StaticResource Teal}"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="K" Property="Background" Value="{StaticResource Teal}"/><Setter TargetName="K" Property="BorderBrush" Value="{StaticResource Teal}"/><Setter TargetName="M" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="WayCard" TargetType="Border">
+      <Setter Property="CornerRadius" Value="11"/><Setter Property="BorderThickness" Value="2"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="Background" Value="White"/><Setter Property="Padding" Value="16,14,16,14"/>
+    </Style>
+    <Style x:Key="Page" TargetType="StackPanel"><Setter Property="Margin" Value="26,22,24,18"/></Style>
+    <Style x:Key="Cut" TargetType="Border"><Setter Property="Height" Value="1"/><Setter Property="Background" Value="{StaticResource Line}"/></Style>
+    </ResourceDictionary>
+  </Window.Resources>
+  <DockPanel>
+    <!-- 왼쪽 — 이름 · 자리 · 목차(또는 차례) · 알아보기 · 기록 -->
+    <Border DockPanel.Dock="Left" KeyboardNavigation.TabNavigation="Local" KeyboardNavigation.TabIndex="1" Width="220" Background="{StaticResource Deep}">
+      <DockPanel Margin="14,18,14,14">
+        <StackPanel DockPanel.Dock="Top" Margin="8,0,0,14">
+          <Image x:Name="Flower" Width="50" Height="50" HorizontalAlignment="Left" Margin="-4,0,0,6"/>
+          <TextBlock x:Name="AppTitle" FontSize="17" FontWeight="Bold" Foreground="White"/>
+          <Border x:Name="VerPill"><TextBlock x:Name="VerText" FontSize="12" Foreground="#A9C4C5"/></Border>
+        </StackPanel>
+        <DockPanel DockPanel.Dock="Bottom" KeyboardNavigation.TabNavigation="Local" KeyboardNavigation.TabIndex="3" Margin="8,10,0,0" LastChildFill="False">
+          <Button x:Name="LnkLog" Style="{StaticResource RailLink}" Content="설치기록" Margin="0,0,16,0"/>
+          <Button x:Name="LnkRemove" Style="{StaticResource RailLink}" Content="걷어내기" Margin="0"/>
+        </DockPanel>
+        <StackPanel DockPanel.Dock="Bottom" KeyboardNavigation.TabNavigation="Local" KeyboardNavigation.TabIndex="2" Margin="8,10,0,0">
+          <TextBlock Text="알아보기" FontSize="11.5" Foreground="#A9C4C5" Margin="0,0,0,7"/>
+          <UniformGrid Columns="2" HorizontalAlignment="Left" Width="184">
+            <Button x:Name="LnkVideo" Style="{StaticResource RailLink}" Tag="&#xE714;" Content="소개 영상"/>
+            <Button x:Name="LnkFeat" Style="{StaticResource RailLink}" Tag="&#xE71D;" Content="제공기능"/>
+            <Button x:Name="LnkFlow" Style="{StaticResource RailLink}" Tag="&#xE8AB;" Content="설치흐름"/>
+            <Button x:Name="LnkNews" Style="{StaticResource RailLink}" Tag="&#xE81C;" Content="변경 내역"/>
+          </UniformGrid>
+        </StackPanel>
+        <ScrollViewer KeyboardNavigation.TabNavigation="Local" KeyboardNavigation.TabIndex="1" VerticalScrollBarVisibility="Auto" Focusable="False">
+          <Grid>
+            <StackPanel x:Name="Nav" KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle">
+              <RadioButton x:Name="NavHome" Style="{StaticResource Nav}" Content="설치" IsChecked="True"/>
+              <RadioButton x:Name="NavTools" Style="{StaticResource Nav}" Content="설치할 도구" Tag=""/>
+              <RadioButton x:Name="NavRepo" Style="{StaticResource Nav}" Content="내 저장소 다운로드" Tag=""/>
+              <RadioButton x:Name="NavAdv" Style="{StaticResource Nav}" Content="자세히 설정" Tag=""/>
+            </StackPanel>
+            <StackPanel x:Name="Stages" Visibility="Collapsed" Margin="8,2,0,0"/>
+          </Grid>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+    <Border DockPanel.Dock="Bottom" KeyboardNavigation.TabNavigation="Local" KeyboardNavigation.TabIndex="3" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="26,11,24,11">
+      <DockPanel Height="38">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+          <Button x:Name="BBack" Style="{StaticResource Secondary}" Content="설정으로 돌아가기" Margin="0,0,8,0" Visibility="Collapsed"/>
+          <Button x:Name="BGo" Style="{StaticResource Primary}" Content="설치 시작" IsDefault="True" Margin="0,0,8,0" MinWidth="116"/>
+          <Button x:Name="BClose" Style="{StaticResource Secondary}" Content="닫기" IsCancel="True"/>
+          <!-- 걷어내기 쪽의 두 단추 — 되돌릴 수 없는 단추는 Enter 에 안 묶는다 -->
+          <Button x:Name="BRemove" Style="{StaticResource Danger}" Content="걷어내기" Margin="0,0,8,0" MinWidth="116" Visibility="Collapsed"/>
+          <Button x:Name="BKeep" Style="{StaticResource Secondary}" Content="취소" Visibility="Collapsed"/>
+        </StackPanel>
+        <TextBlock x:Name="StatusText" FontSize="12.5" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" TextAlignment="Right" MaxHeight="36" VerticalAlignment="Center" Margin="0,0,4,0"/>
+      </DockPanel>
+    </Border>
+    <Border x:Name="SiteBadge" DockPanel.Dock="Top" HorizontalAlignment="Right" CornerRadius="11" Padding="10,3" Background="{StaticResource Mint}" Margin="0,14,24,-8">
+      <StackPanel Orientation="Horizontal">
+        <Ellipse x:Name="SiteDot" Width="7" Height="7" VerticalAlignment="Center" Margin="0,1,7,0" Fill="{StaticResource Teal}"/>
+        <TextBlock x:Name="SiteText" FontSize="12"/>
+      </StackPanel>
+    </Border>
+    <ScrollViewer x:Name="Scroll" KeyboardNavigation.TabNavigation="Local" KeyboardNavigation.TabIndex="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <Grid>
+        <Grid x:Name="Form">
+          <!-- 설치 -->
+          <StackPanel Style="{StaticResource Page}" Visibility="{Binding IsChecked, ElementName=NavHome, Converter={StaticResource Vis}}">
+            <TextBlock x:Name="Guide" Style="{StaticResource H1}" FontSize="24"/>
+            <TextBlock x:Name="Lead" Style="{StaticResource Body}" FontSize="14" Foreground="{StaticResource Muted}" Margin="0,4,0,16"/>
+            <Grid x:Name="Ways" Visibility="Collapsed" Margin="0,0,0,2">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <Border x:Name="WayKeyCard" Grid.Column="0">
+                <Border.Style><Style TargetType="Border" BasedOn="{StaticResource WayCard}"><Style.Triggers><DataTrigger Binding="{Binding IsChecked, ElementName=WayKey}" Value="True"><Setter Property="BorderBrush" Value="{StaticResource Teal}"/><Setter Property="Background" Value="#F3F9F8"/></DataTrigger></Style.Triggers></Style></Border.Style>
+                <StackPanel>
+                  <ToggleButton x:Name="WayKey" Style="{StaticResource Way}" AutomationProperties.Name="API 키로 쓰기">
+                    <StackPanel>
+                      <TextBlock Text="API 키로 쓰기" FontSize="18" FontWeight="Bold"/>
+                      <TextBlock x:Name="WayKeyTools" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Teal}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                      <TextBlock x:Name="WayKeySay" Style="{StaticResource Note}" FontSize="12.5"/>
+                    </StackPanel>
+                  </ToggleButton>
+                  <StackPanel Visibility="{Binding IsChecked, ElementName=WayKey, Converter={StaticResource Vis}}">
+                    <Border Height="1" Background="{StaticResource Line}" Margin="0,12,0,11"/>
+                    <Border x:Name="KeySlot"/>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+              <Border x:Name="WayFreeCard" Grid.Column="2">
+                <Border.Style><Style TargetType="Border" BasedOn="{StaticResource WayCard}"><Style.Triggers><DataTrigger Binding="{Binding IsChecked, ElementName=WayFree}" Value="True"><Setter Property="BorderBrush" Value="{StaticResource Teal}"/><Setter Property="Background" Value="#F3F9F8"/></DataTrigger></Style.Triggers></Style></Border.Style>
+                <StackPanel>
+                  <ToggleButton x:Name="WayFree" Style="{StaticResource Way}" AutomationProperties.Name="Copilot 으로 쓰기">
+                    <StackPanel>
+                      <TextBlock Text="Copilot 으로 쓰기" FontSize="18" FontWeight="Bold"/>
+                      <TextBlock x:Name="WayFreeTools" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Teal}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                      <TextBlock x:Name="WayFreeSay" Style="{StaticResource Note}" FontSize="12.5"/>
+                    </StackPanel>
+                  </ToggleButton>
+                  <StackPanel Visibility="{Binding IsChecked, ElementName=WayFree, Converter={StaticResource Vis}}">
+                    <Border Height="1" Background="{StaticResource Line}" Margin="0,12,0,11"/>
+                    <TextBlock x:Name="WayFreeNeed" Style="{StaticResource Body}"/>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </Grid>
+            <Border x:Name="KeyRow" CornerRadius="10" BorderThickness="1" BorderBrush="{StaticResource Line}" Background="White" Padding="16,14,16,12">
+              <StackPanel x:Name="KeyPart">
+                <Grid x:Name="GwRow" Margin="0,0,0,8" Visibility="Collapsed">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                  <TextBlock x:Name="GwLabel" Text="주소" MinWidth="37" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <TextBox x:Name="GwBox" Grid.Column="1"/>
+                </Grid>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock x:Name="KeyLabel" Text="API 키" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <PasswordBox x:Name="KeyBox" AutomationProperties.Name="API 키" Grid.Column="1"/>
+                  <Button x:Name="BKeySwap" AutomationProperties.Name="API 키만 바꾸기" Grid.Column="2" Style="{StaticResource Secondary}" Content="바꾸기" Margin="8,0,0,0" ToolTipService.ShowOnDisabled="True"/>
+                </Grid>
+                <TextBlock x:Name="KeyHint" Style="{StaticResource Note}" Margin="0,5,0,0"/>
+              </StackPanel>
+            </Border>
+            <!-- 홈 폴더가 이번 로그온에 새로 선 PC 에만 선다 — 「내 저장소 다운로드」 칸과 같은 값이다(어느 쪽에 쳐도 같다) -->
+            <Border x:Name="FreshRow" CornerRadius="10" BorderThickness="1" BorderBrush="{StaticResource Line}" Background="White" Padding="16,12,16,12" Margin="0,12,0,0" Visibility="Collapsed">
+              <StackPanel>
+                <DockPanel>
+                  <TextBlock Text="내 저장소" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <TextBox x:Name="FreshBox" AutomationProperties.Name="내 저장소 주소" Text="{Binding Text, ElementName=RepoBox, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                </DockPanel>
+                <TextBlock Style="{StaticResource Note}" Margin="0,5,0,0" Text="로그오프하면 비워지는 VDI 라면 여기에 주소를 넣어 주세요. 내 설정이 그대로 돌아옵니다. 없으면 비워 두셔도 됩니다."/>
+              </StackPanel>
+            </Border>
+            <TextBlock x:Name="PlanWait" Style="{StaticResource Note}" FontSize="13" Margin="2,18,0,0" Visibility="Collapsed" Text="고르시면 무엇이 설치되는지 여기에 나옵니다"/>
+            <TextBlock x:Name="PlanHead" Text="설치하면 이렇게 됩니다" Style="{StaticResource H2}" Margin="0,18,0,5"/>
+            <StackPanel x:Name="PlanRows"/>
+          </StackPanel>
+          <!-- 설치할 도구 -->
+          <StackPanel Style="{StaticResource Page}" Visibility="{Binding IsChecked, ElementName=NavTools, Converter={StaticResource Vis}}">
+            <TextBlock Text="설치할 도구" Style="{StaticResource H1}"/>
+            <TextBlock x:Name="ToolsLead" Style="{StaticResource Body}" Foreground="{StaticResource Muted}" Margin="0,2,0,14"/>
+            <Grid x:Name="Tracks">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+              <Border x:Name="KeyTrack" Background="{StaticResource Soft}" CornerRadius="9" Padding="14,12,6,10">
+                <StackPanel>
+                  <StackPanel x:Name="KeyTrackHead" Margin="0,0,0,8">
+                    <TextBlock Text="API 키로 쓰기" Style="{StaticResource H2}"/>
+                    <TextBlock x:Name="KeyTrackNote" Style="{StaticResource Note}"/>
+                  </StackPanel>
+                  <UniformGrid x:Name="AppChips" Columns="2"/>
+                  <TextBlock x:Name="AppNote" Style="{StaticResource Note}" Margin="0,2,8,0"/>
+                  <CheckBox x:Name="VscBox" Margin="0,10,8,2">
+                    <TextBlock TextWrapping="Wrap" LineHeight="19"><Run Text="VS Code 와 선택한 도구의 확장도 설치"/><LineBreak/><Run x:Name="VscWhy" Foreground="#4D6064" FontSize="12"/></TextBlock>
+                  </CheckBox>
+                </StackPanel>
+              </Border>
+              <Border x:Name="FreeTrack" Grid.Column="2" Background="{StaticResource Soft}" CornerRadius="9" Padding="14,12,6,10">
+                <StackPanel>
+                  <TextBlock Text="Copilot 으로 쓰기" Style="{StaticResource H2}"/>
+                  <TextBlock x:Name="FreeTrackNote" Style="{StaticResource Note}" Margin="0,0,0,8"/>
+                  <UniformGrid x:Name="FreeChips" Columns="1"/>
+                  <TextBlock x:Name="FreeAppNote" Style="{StaticResource Note}" Margin="0,2,8,0"/>
+                  <TextBlock x:Name="FreeLogin" Style="{StaticResource Note}" Margin="0,8,8,0"/>
+                </StackPanel>
+              </Border>
+            </Grid>
+          </StackPanel>
+          <!-- 내 저장소 다운로드 -->
+          <StackPanel Style="{StaticResource Page}" Visibility="{Binding IsChecked, ElementName=NavRepo, Converter={StaticResource Vis}}">
+            <TextBlock Text="내 저장소 다운로드" Style="{StaticResource H1}"/>
+            <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}" Margin="0,2,0,14" Text="로그오프하면 비워지는 VDI 에서 쓰시면 여기에 넣어 주세요. 새로 설치할 때마다 내 설정이 돌아옵니다. 늘 쓰시는 PC 라면 비워 두셔도 됩니다."/>
+            <StackPanel x:Name="RepoPart">
+              <TextBlock x:Name="RepoWhat" Style="{StaticResource Note}" Margin="0,0,0,6" Text="입력한 저장소를 다운로드합니다 — 내 설정은 설정 저장소에서 가져옵니다"/>
+              <DockPanel KeyboardNavigation.TabNavigation="Local">
+                <Button x:Name="BRepoSwap" KeyboardNavigation.TabIndex="2" AutomationProperties.Name="저장소만 바꾸기" DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="바꾸기" Margin="8,0,0,0" ToolTipService.ShowOnDisabled="True"/>
+                <TextBox x:Name="RepoBox" KeyboardNavigation.TabIndex="1" AutomationProperties.Name="내 저장소 주소"/>
+              </DockPanel>
+              <DockPanel Margin="0,5,0,0">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                  <Button x:Name="LnkRepo" Style="{StaticResource Link}" Content="저장소 폴더" Margin="12,0,14,0"/>
+                  <Button x:Name="LnkHowto" Style="{StaticResource Link}" Content="설정 저장소 안내"/>
+                </StackPanel>
+                <TextBlock x:Name="RepoNote" Style="{StaticResource Note}" Text="저장소 주소를 붙여 넣으세요 · 여러 개는 공백으로 구분"/>
+              </DockPanel>
+            </StackPanel>
+          </StackPanel>
+          <!-- 자세히 설정 -->
+          <StackPanel Style="{StaticResource Page}" Visibility="{Binding IsChecked, ElementName=NavAdv, Converter={StaticResource Vis}}">
+            <TextBlock Text="자세히 설정" Style="{StaticResource H1}" Margin="0,0,0,12"/>
+            <StackPanel x:Name="AdvBody">
+              <CheckBox x:Name="AutoBox"><TextBlock TextWrapping="Wrap" LineHeight="19" Text="로그온할 때와 매일 밤, 설치된 프로그램을 최신 버전으로 업데이트하고 설정을 맞춥니다 (하루 한 번)"/></CheckBox>
+              <CheckBox x:Name="UpgBox"><TextBlock TextWrapping="Wrap" LineHeight="19"><Run Text="이미 설치된 프로그램도 최신 버전으로 업데이트"/><Run x:Name="UpgWhy" Foreground="#4D6064" FontSize="12"/></TextBlock></CheckBox>
+              <TextBlock x:Name="CfgLabel" Text="규범 · 룰 · 스킬을 받을 모델" FontWeight="Bold" Margin="0,10,0,2"/>
+              <TextBlock x:Name="CfgSource" Style="{StaticResource Note}" Margin="0,0,0,4"><Run x:Name="CfgSourceText" /><Run Text="  "/><Hyperlink x:Name="LnkCfgDoc" Foreground="#17545A" TextDecorations="{x:Null}" FontWeight="Bold" Cursor="Hand"><Run Text="?"/></Hyperlink></TextBlock>
+              <WrapPanel x:Name="PersPanel"/>
+              <TextBlock x:Name="CfgTested" Style="{StaticResource Note}" Margin="0,2,0,0" Text="Claude 에 최적화되어 있습니다 — Codex · agy · Copilot 에서도 사용할 수 있습니다"/>
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+        <!-- 설치하는 중 · 설치 완료 -->
+        <StackPanel x:Name="RunCard" Style="{StaticResource Page}" Visibility="Collapsed">
+          <TextBlock x:Name="RunTitle" Text="설치하는 중" Style="{StaticResource H1}" FontSize="24"/>
+          <StackPanel x:Name="Running">
+            <TextBlock x:Name="State" Style="{StaticResource Body}" FontSize="15" Margin="0,6,0,18"/>
+            <ProgressBar x:Name="Bar" Height="10"/>
+            <DockPanel Margin="0,8,0,0">
+              <TextBlock x:Name="Elapsed" DockPanel.Dock="Right" Style="{StaticResource Note}" Margin="12,0,0,0"/>
+              <TextBlock x:Name="Detail" Style="{StaticResource Note}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <Border Margin="0,10,0,0"><Border x:Name="LoginNote" Background="{StaticResource SunBg}" BorderBrush="{StaticResource SunLine}" BorderThickness="1" CornerRadius="9" Padding="14,11" Visibility="Collapsed">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Left" Text="&#xE77B;" Style="{StaticResource Glyph}" FontSize="18" Margin="0,2,12,0" VerticalAlignment="Top" Foreground="#6B4B00"/>
+                <StackPanel>
+                  <TextBlock Text="로그인 창이 열렸습니다" Style="{StaticResource H2}" Foreground="{StaticResource Ink}"/>
+                  <TextBlock x:Name="LoginText" Style="{StaticResource Body}" Foreground="{StaticResource Ink}" Margin="0,2,0,0"/>
+                </StackPanel>
+              </DockPanel>
+            </Border></Border>
+            <TextBlock x:Name="Calm" Style="{StaticResource Note}" Margin="0,4,0,18" Text="다른 일을 하셔도 됩니다. 로그인하거나 허용해 달라는 창이 뜨면 그때만 눌러 주세요."/>
+          </StackPanel>
+          <StackPanel x:Name="Done" Visibility="Collapsed" Margin="0,6,0,14">
+            <TextBlock x:Name="DoneLead" Style="{StaticResource Body}" FontSize="15"/>
+            <StackPanel x:Name="NextRows" Margin="0,14,0,0"/>
+            <TextBlock x:Name="DoneTail" Style="{StaticResource Note}" Margin="0,10,0,0"/>
+          </StackPanel>
+          <StackPanel x:Name="LogPart">
+            <ToggleButton x:Name="LogFold" AutomationProperties.Name="기록" Style="{StaticResource Fold}" HorizontalAlignment="Left"><TextBlock Text="기록" FontSize="12" Foreground="{StaticResource Teal}"/></ToggleButton>
+            <TextBox x:Name="Log" Style="{StaticResource LogBox}" Height="150" Margin="0,8,0,0" Visibility="{Binding IsChecked, ElementName=LogFold, Converter={StaticResource Vis}}"/>
+          </StackPanel>
+        </StackPanel>
+        <!-- 걷어내기 — 따로 뜨는 창이 아니라 오른쪽 쪽 하나다 -->
+        <StackPanel x:Name="RemovePage" Style="{StaticResource Page}" Visibility="Collapsed"><StackPanel>
+            <TextBlock Text="설치한 것 걷어내기" Style="{StaticResource H1}"/>
+            <TextBlock Style="{StaticResource Body}" Margin="0,3,0,12" Foreground="{StaticResource Rust}" Text="시작하기 전에 열려 있는 VS Code 와 터미널의 작업을 저장하세요."/>
+            <TextBlock Text="골라서 지우는 것" Style="{StaticResource H2}"/>
+            <TextBlock Style="{StaticResource Note}" Margin="0,2,0,6" Text="체크한 것만 지웁니다. 처음에는 모두 꺼 두었습니다."/>
+            <UniformGrid x:Name="AskRows" Columns="2"/>
+            <Border Height="1" Background="{StaticResource Line}" Margin="0,10,0,10"/>
+            <ToggleButton x:Name="AlwaysFold" AutomationProperties.Name="항상 지우는 것" Style="{StaticResource Fold}"><DockPanel><TextBlock x:Name="AlwaysCount" DockPanel.Dock="Right" Style="{StaticResource Note}"/><TextBlock Text="항상 지우는 것" Style="{StaticResource H2}"/></DockPanel></ToggleButton>
+            <TextBlock Style="{StaticResource Note}" Margin="18,2,0,4" Text="설치 기록에 남아 있거나 이름에 PAISetup 이 붙은 것만 지웁니다."/>
+            <TextBlock x:Name="AlwaysNames" Style="{StaticResource Note}" Margin="18,0,0,4"/>
+            <StackPanel x:Name="AlwaysRows" Margin="18,0,0,0" Visibility="{Binding IsChecked, ElementName=AlwaysFold, Converter={StaticResource Vis}}"/>
+            <Border Height="1" Background="{StaticResource Line}" Margin="0,10,0,10"/>
+            <ToggleButton x:Name="KeepFold" AutomationProperties.Name="남기는 것" Style="{StaticResource Fold}"><DockPanel><TextBlock x:Name="KeepCount" DockPanel.Dock="Right" Style="{StaticResource Note}"/><TextBlock Text="남기는 것" Style="{StaticResource H2}"/></DockPanel></ToggleButton>
+            <TextBlock x:Name="KeepNames" Style="{StaticResource Note}" Margin="18,2,0,0"/>
+            <StackPanel x:Name="KeepRows" Margin="18,6,0,0" Visibility="{Binding IsChecked, ElementName=KeepFold, Converter={StaticResource Vis}}"/>
+          </StackPanel></StackPanel>
+      </Grid>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

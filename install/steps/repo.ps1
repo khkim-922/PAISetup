@@ -104,7 +104,7 @@ if (-not $repoUrl) {
           # open · rescope 가 여기 온다
           $ghRescope = ($_ -eq 'rescope')
           if ($ghRescope) { Write-Host "  $GhRescopeWhy" -ForegroundColor Yellow }
-          Write-Host "  브라우저 로그인을 엽니다 — 코드는 팝업에 표시 (최대 ${GhLoginWait}초)" -ForegroundColor Yellow
+          Write-Host "  로그인 창을 열었습니다 — 작은 창에 뜬 코드를 브라우저의 GitHub 에 넣으세요 (최대 ${GhLoginWait}초)" -ForegroundColor Yellow
           $gl = [IO.Path]::GetTempFileName()
           $login = $null
           try {

@@ -53,7 +53,7 @@ if ($inside -and ($PickKeys -contains 'copilot') -and (Test-Attended) -and -not 
   } else {
     try {
       $script:CopilotLogin = Start-CopilotLoginProcess 'copilot' $script:CopilotLoginRecordPath
-      Write-Host '  Copilot OAuth 브라우저를 열었습니다 — 회사 계정 EP아이디_PFM 으로 승인하세요 · 설치는 계속 진행됩니다' -ForegroundColor Yellow
+      Write-Host '  로그인 창을 열었습니다 — 브라우저에서 회사 계정(EP아이디_PFM)으로 Copilot 을 승인하세요 · 설치는 계속 진행됩니다' -ForegroundColor Yellow
       Write-Host '     설정 저장소용 개인 gh 로그인은 그대로 유지되고 Copilot 자격과 섞이지 않습니다'
       if ($script:CopilotTokenOverrideNames.Count) {
         Write-Host "  ! 환경변수 토큰($($script:CopilotTokenOverrideNames -join ' · '))이 저장 자격보다 먼저 쓰입니다 — 로그인 프로세스에서만 뺐고 원래 값은 지우지 않습니다" -ForegroundColor Yellow

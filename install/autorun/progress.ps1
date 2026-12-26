@@ -33,26 +33,17 @@ $TickSlowMs = 5000
 $QuietSec   = 120
 # 「끝났다」를 보이고 닫기까지의 초.
 $CloseOkSec = 4
-# 창 크기와 화면 가장자리에서 띄우는 거리(픽셀 · 100 % 화면 기준).
-$WinW = 360
-$WinH = 112
+# 화면 가장자리에서 띄우는 거리(WPF 단위 · 100 % 화면의 픽셀).
 $Edge = 12
 # 첫 머리줄이 오기 전 막대의 분모 — 설치기가 이 파일을 쓸 때 설치 전체가 도는 걸음 수(`$Steps` 의 묶음 전용이 아닌 행)로 채운다. 머리줄(`[n/N]`)이 오면 그 분모로 간다.
 $StepsDefault = [int]'@@STEPS@@'
-
-function New-Line([int]$Y, [bool]$Bold) {
-  $l = New-Object Windows.Forms.Label
-  $l.AutoSize = $false; $l.AutoEllipsis = $true
-  $l.Location = New-Object Drawing.Point(12, $Y); $l.Size = New-Object Drawing.Size(($WinW - 26), 18)
-  if ($Bold) { $l.Font = New-Object Drawing.Font($font, [Drawing.FontStyle]::Bold) }
-  $pane.Controls.Add($l); return $l
-}
-
-function New-Link([string]$Text, [int]$X) {
-  $a = New-Object Windows.Forms.LinkLabel
-  $a.Text = $Text; $a.AutoSize = $true; $a.Location = New-Object Drawing.Point($X, 88)
-  $pane.Controls.Add($a); return $a
-}
+# 사람이 보는 차례 — 칸마다 `하는 말|걸음 이름,걸음 이름`(설치기의 `$Stages` · `$Steps`). 걸음 이름으로 지금 칸을 가려 그 말을 보이고, 왼쪽 점이 그만큼 켜진다.
+$Stages = @('@@STAGES@@' -split ';' | Where-Object { $_ } | ForEach-Object { $say, $names = $_ -split '\|', 2; @{ Say = $say; Steps = @("$names" -split ',') } })
+# 창의 꼴 — 설치기가 `progress.xaml` 과 설치 창의 옷을 끼운다. 꽃은 설치 폴더의 아이콘이고, 그 폴더가 걷혔으면 안 그린다.
+$IconPath = '@@ICON@@'
+$WindowXaml = @'
+@@WINDOW@@
+'@
 
 function Open-Log {
   if (-not $Log -or -not (Test-Path -LiteralPath $Log)) { return $null }
@@ -81,24 +72,29 @@ function Step-Line([string]$Raw) {
     else { $script:last = $text; if (-not $own) { $script:topic = $text } }
   }
   if ($own) {
-    if ($text -match '^새 판 (\S+) 을 받는다') { $script:to = $Matches[1]; $script:cell = "새 버전 $($Matches[1]) 다운로드 중" }
-    elseif ($text -match '^install\.ps1 실행: (\S+)') { $script:to = $Matches[1]; $script:cell = '준비' }
+    if ($text -match '^새 판 (\S+) 을 받는다') { $script:to = $Matches[1]; $script:cell = "새 버전 $($Matches[1]) 을 받고 있습니다" }
+    elseif ($text -match '^install\.ps1 실행: (\S+)') { $script:to = $Matches[1]; $script:cell = '설치를 준비하고 있습니다' }
     elseif ($text -match '^=== PAISetup 자동 실행 완료 \(코드 (\S+)\) ===') { $script:rc = $Matches[1] }
     return
   }
   if ($line -match '^\[(\d+)/(\d+)\]\s*(.*)$') {
     $script:steps = [int]$Matches[2]; $script:done = [int]$Matches[1] - 1
-    $script:cell = "[$($Matches[1])/$($Matches[2])] $($Matches[3])"
+    $script:cell = "$($Matches[3]) ($($Matches[1])/$($Matches[2]))"
+    $at = "($($Matches[1])/$($Matches[2]))"; $name = $Matches[3].Trim()
+    for ($i = 0; $i -lt $Stages.Count; $i++) {
+      if ($Stages[$i].Steps -contains $name) { if ($i -gt $script:stage) { $script:stage = $i }; $script:cell = "$($Stages[$i].Say) $at" }
+    }
   } elseif ($line -match '^\s*── \[(\d+)/(\d+)\] .* — 완료 \(') {
     $script:steps = [int]$Matches[2]; $script:done = [int]$Matches[1]
   } elseif ($line -match '^\s*! \[(\d+)/(\d+)\] .* — 중단됨') {
     $script:steps = [int]$Matches[2]; $script:done = [int]$Matches[1]; $script:hurt = $true
   } elseif ($line -match '^=== 검증') {
-    $script:done = $script:steps; $script:cell = '검증'
+    $script:done = $script:steps; $script:stage = $Stages.Count - 1
+    $script:cell = if ($Stages.Count) { $Stages[-1].Say } else { '검증' }
   } elseif ($line -match '^완료하지 못함') {
     $script:hurt = $true
   } elseif ($line -match '^── 설치 완료') {
-    $script:done = $script:steps; $script:cell = '마무리'
+    $script:done = $script:steps; $script:cell = '마무리하고 있습니다'
   }
 }
 
@@ -119,13 +115,18 @@ function Show-State {
   $bar.Maximum = [Math]::Max(1, $script:steps)
   $bar.Value = [Math]::Max(0, [Math]::Min($bar.Maximum, $script:done))
   switch ($script:final) {
-    'ok'  { $lCell.Text = '완료'; $lCell.ForeColor = [Drawing.Color]::ForestGreen; $lLast.Text = '이 창은 곧 닫힙니다' }
-    'bad' { $lCell.Text = '완료하지 못함 — 기록 보기'; $lCell.ForeColor = [Drawing.Color]::Firebrick }
+    'ok'  { $lCell.Text = '완료'; $lCell.Foreground = $Tone.Ok; $lCell.FontWeight = 'Bold'; $lLast.Text = '이 창은 곧 닫힙니다' }
+    'bad' { $lCell.Text = '완료하지 못함 — 기록 보기'; $lCell.Foreground = $Tone.Bad; $lCell.FontWeight = 'Bold'; $bar.Foreground = $Tone.Bad }
     default {
       $lCell.Text = $script:cell
-      $lCell.ForeColor = if ($script:hurt) { [Drawing.Color]::Firebrick } else { [Drawing.Color]::Black }
+      $lCell.Foreground = if ($script:hurt) { $Tone.Bad } else { $Tone.Ink }
       $lLast.Text = $script:last
     }
+  }
+  for ($i = 0; $i -lt $dots.Children.Count; $i++) {
+    $dots.Children[$i].Fill = if ($script:final -eq 'ok') { $Tone.Sun }
+                              elseif ($script:final -eq 'bad' -and $i -eq [Math]::Max(0, $script:stage)) { $Tone.BadDot }
+                              elseif ($i -le $script:stage) { $Tone.Sun } else { $Tone.Dim }
   }
 }
 
@@ -140,22 +141,16 @@ function Set-Final([string]$Why) {
 
 try {
   try { [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' } catch { }
-  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-  # 앞으로 안 가져오는 맨 위 창 — 뜰 때도 눌릴 때도 일하는 창의 입력을 안 빼앗는다. `TopMost` 속성은 안 쓴다 — 그 설정이 창을
-  #   앞 창으로 만든다. 맨 위는 창 꼴(WS_EX_TOPMOST)로 준다.
-  Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @"
-public class PAISetupProgressForm : System.Windows.Forms.Form {
-  protected override bool ShowWithoutActivation { get { return true; } }
-  protected override System.Windows.Forms.CreateParams CreateParams {
-    get {
-      System.Windows.Forms.CreateParams p = base.CreateParams;
-      p.ExStyle |= 0x08000000 | 0x00000008 | 0x00000080; // WS_EX_NOACTIVATE · WS_EX_TOPMOST · WS_EX_TOOLWINDOW
-      return p;
-    }
-  }
-}
+  Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+  # 소프트웨어로 그린다 — 원격 세션 · GPU 드라이버가 얇은 VDI 에서 그려지는 쪽이 정해진다(설치 창과 같다)
+  [Windows.Media.RenderOptions]::ProcessRenderMode = 'SoftwareOnly'
+  # 일하는 창의 입력을 안 빼앗는다 — 뜰 때는 창 꼴의 `ShowActivated=False` 가, 눌릴 때는 이 윈도 꼴이 막는다. 못 걸면 누를 때만 앞으로 온다.
+  try {
+    Add-Type -Namespace PAISetupProgress -Name Win -MemberDefinition @"
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern int GetWindowLong(System.IntPtr h, int i);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern int SetWindowLong(System.IntPtr h, int i, int v);
 "@
-  [Windows.Forms.Application]::EnableVisualStyles()
+  } catch { }
 
   $script:watch = $null
   try { $script:watch = [Diagnostics.Process]::GetProcessById($WatchPid); $null = $script:watch.Handle } catch { $script:watch = $null }
@@ -163,7 +158,8 @@ public class PAISetupProgressForm : System.Windows.Forms.Form {
   $script:reader  = $null
   $script:pending = ''
   $script:to      = ''
-  $script:cell    = '새 판이 있는지 보는 중'
+  $script:cell    = '새 버전이 있는지 보고 있습니다'
+  $script:stage   = -1
   $script:last    = ''
   $script:topic   = ''   # 마지막 한 줄의 주제 — 설치의 항목 줄. 흐름 줄(앞 공백 셋 이상)은 이것을 안 갈고 뒤에 붙는다
   $script:steps   = $StepsDefault
@@ -175,40 +171,36 @@ public class PAISetupProgressForm : System.Windows.Forms.Form {
   $script:grewAt  = Get-Date
 
   # 창과 그 칸(제목 · 단계 · 막대 · 마지막 줄 · 링크 둘)을 짓는다
-  # 남기는 이름 — `$aHide` · `$aLog` · `$bar` · `$f` · `$lCell` · `$lLast` · `$lTitle`
+  # 남기는 이름 — `$aHide` · `$aLog` · `$bar` · `$dots` · `$f` · `$lCell` · `$lLast` · `$lTitle` · `$Tone`
   function New-ProgressForm {
-  $font = New-Object Drawing.Font('Malgun Gothic', 12, [Drawing.GraphicsUnit]::Pixel)
-  $f = New-Object PAISetupProgressForm
-  $f.Text = 'PAISetup 자동 업데이트'
-  $f.FormBorderStyle = 'None'
-  $f.ShowInTaskbar = $false
-  $f.StartPosition = 'Manual'
-  $f.Font = $font
-  $f.Size = New-Object Drawing.Size($WinW, $WinH)
-  $wa = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-  $f.Location = New-Object Drawing.Point(($wa.Right - $WinW - $Edge), ($wa.Bottom - $WinH - $Edge))
-  $f.BackColor = [Drawing.Color]::FromArgb(170, 170, 170)
-  $f.Padding = New-Object Windows.Forms.Padding(1)
-  $pane = New-Object Windows.Forms.Panel
-  $pane.Dock = 'Fill'
-  $pane.BackColor = [Drawing.Color]::White
-  $f.Controls.Add($pane)
-
-  $lTitle = New-Line 8 $true
-  $lCell  = New-Line 30 $false
-  $bar = New-Object Windows.Forms.ProgressBar
-  $bar.Location = New-Object Drawing.Point(12, 52); $bar.Size = New-Object Drawing.Size(($WinW - 26), 10)
-  $bar.Minimum = 0; $bar.Maximum = $StepsDefault
-  $pane.Controls.Add($bar)
-  $lLast = New-Line 68 $false
-  $lLast.ForeColor = [Drawing.Color]::DimGray
-  $aLog  = New-Link '기록 보기' ($WinW - 128)
-  $aHide = New-Link '숨기기' ($WinW - 62)
+  $f = [Windows.Markup.XamlReader]::Parse($WindowXaml)
+  $lTitle = $f.FindName('Title'); $lCell = $f.FindName('Cell'); $bar = $f.FindName('Bar'); $lLast = $f.FindName('Last')
+  $aLog = $f.FindName('ALog'); $aHide = $f.FindName('AHide'); $dots = $f.FindName('Dots')
+  $Tone = @{}
+  foreach ($kv in @{ Ok = '#17545A'; Bad = '#A93D0C'; Ink = '#14282B'; Sun = '#FFCF56'; Dim = '#6F9FA2'; BadDot = '#D9572B' }.GetEnumerator()) {
+    $Tone[$kv.Key] = (New-Object Windows.Media.BrushConverter).ConvertFromString($kv.Value)
+  }
+  foreach ($s in $Stages) { $e = New-Object Windows.Shapes.Ellipse; $e.Width = 6; $e.Height = 6; $e.Margin = '2,0'; [void]$dots.Children.Add($e) }
+  try {
+    $frames = [Windows.Media.Imaging.BitmapDecoder]::Create((New-Object Uri $IconPath), 'None', 'OnLoad').Frames
+    $f.FindName('Flower').Source = @($frames | Where-Object { $_.PixelWidth -ge 64 } | Sort-Object PixelWidth)[0]
+  } catch { }
+  $f.Add_SourceInitialized({
+    try {
+      $h = (New-Object Windows.Interop.WindowInteropHelper $f).Handle
+      [void][PAISetupProgress.Win]::SetWindowLong($h, -20, ([PAISetupProgress.Win]::GetWindowLong($h, -20) -bor 0x08000000 -bor 0x00000080))   # WS_EX_NOACTIVATE · WS_EX_TOOLWINDOW
+    } catch { }
+  })
+  # 오른쪽 아래에 붙인다 — 글자 크기가 높이를 바꿔도 자리가 안 넘친다
+  $f.Add_SizeChanged({
+    $wa = [Windows.SystemParameters]::WorkArea
+    $f.Left = $wa.Right - $f.ActualWidth - $Edge; $f.Top = $wa.Bottom - $f.ActualHeight - $Edge
+  })
   }
   . New-ProgressForm
 
-  $timer = New-Object Windows.Forms.Timer
-  $timer.Interval = $TickFastMs
+  $timer = New-Object Windows.Threading.DispatcherTimer
+  $timer.Interval = [TimeSpan]::FromMilliseconds($TickFastMs)
   $timer.Add_Tick({
     try {
       if ($script:final) {
@@ -217,8 +209,8 @@ public class PAISetupProgressForm : System.Windows.Forms.Form {
       }
       $gone = $true
       try { $gone = (-not $script:watch) -or $script:watch.HasExited } catch { $gone = $true }
-      if (Pump) { $script:grewAt = Get-Date; $timer.Interval = $TickFastMs }
-      elseif (((Get-Date) - $script:grewAt).TotalSeconds -gt $QuietSec) { $timer.Interval = $TickSlowMs }
+      if (Pump) { $script:grewAt = Get-Date; $timer.Interval = [TimeSpan]::FromMilliseconds($TickFastMs) }
+      elseif (((Get-Date) - $script:grewAt).TotalSeconds -gt $QuietSec) { $timer.Interval = [TimeSpan]::FromMilliseconds($TickSlowMs) }
       if ($null -ne $script:rc) { Set-Final '' }
       elseif ($gone) {
         # 끝난 뒤에 쓴 줄까지 마저 읽고 가른다.
@@ -228,20 +220,20 @@ public class PAISetupProgressForm : System.Windows.Forms.Form {
       }
       Show-State
       if ($script:final -eq 'bad') { $timer.Stop() }
-      elseif ($script:final -eq 'ok') { $timer.Interval = $TickFastMs }
+      elseif ($script:final -eq 'ok') { $timer.Interval = [TimeSpan]::FromMilliseconds($TickFastMs) }
     } catch { }
   })
 
-  $aLog.Add_LinkClicked({
+  $aLog.Add_Click({
     try { Start-Process -FilePath $Log } catch { try { Start-Process -FilePath 'notepad.exe' -ArgumentList ('"' + $Log + '"') } catch { } }
     if ($script:final -eq 'bad') { $f.Close() }
   })
-  $aHide.Add_LinkClicked({ $f.Close() })
-  $f.Add_Shown({ Show-State; $timer.Start() })
+  $aHide.Add_Click({ $f.Close() })
+  $f.Add_ContentRendered({ Show-State; $timer.Start() })
 
   [void](Pump)
   Show-State
-  [Windows.Forms.Application]::Run($f)
+  [void]$f.ShowDialog()
 } catch { }
 try { if ($script:reader) { $script:reader.Dispose() } } catch { }
 exit 0

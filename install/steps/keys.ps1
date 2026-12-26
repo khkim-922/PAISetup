@@ -540,7 +540,7 @@ if ($offsite -and -not $Uninstalling) {   # 걷어내기는 사외로 보고 돌
       $cmdArgs = '/d /s /c ""' + $cc.Source + '" auth login"'
       $script:ClaudeLogin = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') `
                               -ArgumentList $cmdArgs -WindowStyle Hidden -PassThru
-      Write-Host '  구독 계정 로그인 — 브라우저를 열었습니다 · 로그인을 완료해 주세요 · 설치는 계속 진행됩니다 (결과는 검증 앞에서 확인)' -ForegroundColor Yellow
+      Write-Host '  로그인 창을 열었습니다 — 브라우저에서 내 Claude 계정으로 로그인하세요 · 설치는 계속 진행됩니다 (결과는 검증 앞에서 확인)' -ForegroundColor Yellow
     } catch {
       Write-Host "  ! 로그인을 시작하지 못함 — $(Say-Why $_)" -ForegroundColor Yellow
       Write-Host '     새 터미널에서 실행하세요: claude auth login'

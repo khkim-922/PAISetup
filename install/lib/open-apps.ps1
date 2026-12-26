@@ -142,4 +142,38 @@ function Stop-App($App) {
   return (-not (Test-AppUp $App))
 }
 
+# `Get-NextSteps` → 설치를 마친 사람이 할 일의 줄들(`  1. 할 일 — 덧말`). 몸통이 `$NextStepsHead` 줄 아래에 그대로 찍고, 설치 창의 마친
+#   화면이 그 줄로 할 일을 보인다 — 창이 제 글로 다시 지으면 자리 · 고른 도구 · 연 앱이 갈리는 날 한쪽만 낡는다.
+# 받는 것 — 자리 · 고른 제품 열쇠 · 떠 있는 앱 이름(이번에 연 것 · 깔리며 제가 뜬 것) · 다시 열지 않아 낡은 채 떠 있는 앱 이름 · VS Code 를
+#   쓰나 · 「바꾸기」 묶음인가 · 끝 확인에서 게이트웨이가 새 키를 물리쳤나. 화면을 안 만지고 묻지도 않는다.
+$NextStepsHead = '── 다음에 할 일'
+function Get-NextSteps([bool]$Offsite, [string[]]$Picks, [string[]]$Opened, [string[]]$Stale, [bool]$VsCode, [switch]$Changing, [switch]$KeyRefused) {
+  $todo = @()
+  if ($KeyRefused) { $todo += 'API 키를 다시 넣어 주세요 — 회사 게이트웨이가 이 키를 받아 주지 않았습니다. 설정으로 돌아가 키를 고치고 곁의 [바꾸기]를 누르시면 됩니다' }
+  # 데스크탑 앱은 창을 닫아도 트레이에 남고, VS Code 는 창을 다 닫으면 꺼진다
+  $tray = @($Stale | Where-Object { $_ -ne 'VS Code' })
+  if ($tray) { $todo += "$($tray -join ' · ') 앱을 완전히 끄고 새로 여세요 — 시계 옆 트레이에서 꺼야 합니다. 창만 닫으면 방금 설치한 것이 적용되지 않습니다" }
+  if ($Stale -contains 'VS Code') { $todo += 'VS Code 창을 모두 닫고 새로 여세요 — 열려 있던 창에는 방금 설치한 것이 적용되지 않습니다' }
+  # 사외는 내 계정으로 로그인하는 것이 먼저다. 데스크탑 앱은 창에서 바로 묻는다.
+  $apps = @($Opened | Where-Object { $_ -ne 'VS Code' })
+  if ($Offsite -and $apps) { $todo += "열린 앱마다 내 계정으로 로그인하세요 — $($apps -join ' · ')" }
+  # VS Code 의 두 아이콘 — 이름과 자리가 「소개 영상」이 보여 주는 그대로다
+  $icons = @($(if ($Picks -contains 'claude') { 'Claude' }), $(if ($Picks -contains 'codex') { 'Codex' }) | Where-Object { $_ })
+  if ($VsCode -and $icons) {
+    $also = if ($icons.Count -gt 1) { 'Codex 는 바로 옆 아이콘입니다. ' }
+    $where = if ($Opened -contains 'VS Code') { 'VS Code' } elseif ($Stale -contains 'VS Code') { '새로 연 VS Code' } else { 'VS Code 를 열고' }
+    $todo += "$where 오른쪽 위의 $($icons[0]) 아이콘을 누르세요 — ${also}아이콘이 안 보이면 왼쪽 아래 Restricted Mode 를 누르고 Trust 를 고르세요"
+  }
+  if (-not $Offsite -and -not $Changing -and $Picks -contains 'copilot') { 
+    $where = if ($Opened -contains 'GitHub Copilot 데스크탑') { '열린 GitHub Copilot 앱에서' } else { '시작 메뉴에서 GitHub Copilot 을 열고' }
+    $todo += "$where 회사 계정으로 로그인하세요 — 계정은 EP아이디_PFM 입니다. 이미 로그인하셨으면 그대로 쓰시면 됩니다"
+  }
+  if (-not $Offsite -and $Picks -contains 'antigravity' -and -not $icons) { $todo += '새 터미널에서 agy 를 실행하세요' }
+  if ($todo.Count -and -not $Changing) { $todo += '하고 싶은 일을 평소 말로 적으세요 — 「이 폴더에 무엇이 있는지 설명해 줘」처럼 적으시면 됩니다' }
+  # ChatGPT 라는 이름으로 서는 Codex 를 시작 메뉴에서 못 찾는다
+  if ($Offsite -and $Opened -contains 'Codex 데스크탑' -and -not $Changing) { $todo += '다음부터는 시작 메뉴에서 여세요 — Codex 데스크탑은 ChatGPT 라는 이름으로 있습니다' }
+  $n = 0
+  foreach ($t in $todo) { $n++; "  $n. $t" }
+}
+
 #endregion 앱 열기
