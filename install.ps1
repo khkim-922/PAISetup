@@ -3053,6 +3053,9 @@ if ($repoUrl -or (($PickKeys -contains 'copilot') -and $offsite)) {
 # 알림 칸(`Advice` — `New-NewShellRow`)은 빨강으로 안 센다 — 이 설치가 일부러 안 바꾸는 자리다.
 $redChecks = @($checks | Where-Object { -not $_.Ok -and -not $_.Advice -and $_.State -ne 'unmeasured' }).Count
 $unmeasuredChecks = @($checks | Where-Object { $_.State -eq 'unmeasured' }).Count + $script:UnmeasuredSteps.Count
+# `Test-HalfDone` → 이 설치가 덜 끝났나. ⚠ **셋 다 본다** — 하는 걸음이 진 것(`$Fails`) · 끝에 재서 빨간 것(`$redChecks`) · 못 잰 것
+#   (`$unmeasuredChecks`)은 겹치기도 하고 한쪽만 서기도 한다. 못 잰 것은 빨강이 아니지만 선 것도 아니다. 앱 열기와 끝 줄이 이 답에서 난다.
+function Test-HalfDone { $Fails.Count -gt 0 -or $redChecks -gt 0 -or $unmeasuredChecks -gt 0 }
 
 # 끝 검증의 셈과 진 것을 요약한다
 # 남기는 이름 — 없음
@@ -3218,7 +3221,13 @@ if ($NoLaunch) {
   . Find-AppsToOpen
 
   $skip = @(); $opened = @(); $newlyLaunched = @()
-  if (-not $apps) {
+  if (Test-HalfDone) {
+    # 덜 끝난 판은 아무 창도 안 띄운다 — 새 창이 결과 화면(설치 창의 카드 · 콘솔의 끝 줄)을 덮으면 사람은 로그인 화면만 보고 덜 끝난 줄 모른다.
+    #   깔린 것은 시작 메뉴에서 열리고, 다시 설치해 다 끝난 판이 연다. 떠 있는 앱도 안 끄고, 끄고 새로 열라는 말만 「다음에 할 일」이 한다.
+    Write-Host '  프로그램을 실행하지 않음 — 남은 문제가 있어 이 결과를 먼저 보여 드립니다. 설치된 프로그램은 시작 메뉴에서 열 수 있습니다'
+    $skip = @($apps | Where-Object { Test-AppUp $_ } | ForEach-Object { $_.Name })
+    $newlyLaunched = @($apps | Where-Object { $_.App -and $script:JustInstalledApps.ContainsKey($_.App) -and $skip -contains $_.Name } | ForEach-Object { $_.Name })
+  } elseif (-not $apps) {
     Write-Host '  ! 실행할 프로그램을 찾지 못함 — 시작 메뉴에서 직접 여세요' -ForegroundColor Yellow
   } else {
     # 이번 실행이 깐 Codex 데스크탑 — 로그인이 서 있으면 닫고 심는다(위 `Get-CodexDesktopLogin` 머리말). 닫은 것은 아래 고리가 다시
@@ -3421,6 +3430,8 @@ if ($NoLaunch) {
 function Open-FeaturesPage {
 if ($NightRun) {
   Write-Host '  제공기능 — 야간 자동 실행이라 열지 않음 (이 PC 에서 아직 열지 않았다면 다음 로그온이나 설치 창에서 엽니다)'
+} elseif (-not $Only -and (Test-HalfDone)) {
+  Write-Host '  제공기능 — 남은 문제가 있어 열지 않음 (설치가 끝까지 되면 그때 엽니다 · 지금 보시려면 설치 창의 「제공기능」 링크)'
 } elseif (-not $Only) {   # 바꾸기는 지난 설치 기록이 선 PC 에서만 돈다 — 첫 설치가 아니다
   try {
     $featHow = Open-FeaturesOnce $DistVersion (Join-Path $RecordRoot 'features.major') (Join-Path $Here 'features.html')
@@ -3446,18 +3457,21 @@ if ($nextSteps.Count) {
 }
 
 Write-Host ''
+# 덜 끝난 판은 어느 갈래로 왔든 다 마쳤다는 말로 안 끝낸다
+if (Test-HalfDone) { $tail = if ($Uninstalling) { '걷어내기를 다 마치지 못했습니다 — 남은 것과 그 까닭은 위에 있습니다' } else { '위의 남은 문제를 풀고 다시 설치하세요 — 설치된 프로그램은 시작 메뉴에서 열 수 있습니다' } }
 Write-Host "=== 끝 === $tail" -ForegroundColor Yellow
 Write-Host ''
 # ⚠ **총계는 `exit` 둘보다 위에 둔다** — 아래는 진 판이 1 로 나가는 자리라, 그 뒤에 적으면 진 판에서만 총계가 사라진다.
-Write-Host ("── 설치 완료 (" + [int]$Sw.Elapsed.TotalSeconds + "초)") -ForegroundColor DarkGray
+# 기록의 마지막 말이라 결과 그대로 적는다 — 기록만 받은 사람과 AI 가 이 줄로 끝을 안다. 진행 창이 두 꼴을 다 읽는다(`progress.ps1`).
+$what = if ($Uninstalling) { '걷어내기' } else { '설치' }
+Write-Host ("── $what" + $(if (Test-HalfDone) { '를 완료하지 못함' } else { ' 완료' }) + " (" + [int]$Sw.Elapsed.TotalSeconds + "초)") -ForegroundColor $(if (Test-HalfDone) { 'Red' } else { 'DarkGray' })
 # ── 빗장 해제 ────────────────────────────────────────────────────────────────
 try { if ($script:HasEngineMutex -and $script:EngineMutex) { $script:EngineMutex.ReleaseMutex(); $script:EngineMutex.Dispose() } } catch { }
-if ($Fails.Count -gt 0 -or $redChecks -gt 0 -or $unmeasuredChecks -gt 0) { Show-AskHint }
+if (Test-HalfDone) { Show-AskHint }
 # 콘솔 판의 옮겨 적기를 끈다 — 아래 두 `exit` 앞이다(위 「설치 기록」 머리말)
 Stop-RunLog
 
-# ⚠ **셋 다 본다** — 하는 걸음이 진 것(`$Fails`) · 끝에 재서 빨간 것(`$redChecks`) · 못 잰 것(`$unmeasuredChecks`)은 겹치기도 하고
-#   한쪽만 서기도 한다. 어느 쪽이든 하나라도 서면 이 설치는 안 끝난 것이다 — 못 잰 것은 빨강이 아니지만 선 것도 아니다.
+# 셋을 이 줄에 그대로 적는다(`Test-HalfDone` 과 같은 조건) — 배포본 검사(claude-config `check-dist-stall-guard.ps1`)가 이 줄의 조건을 떼어 돌린다.
 if ($Fails.Count -gt 0 -or $redChecks -gt 0 -or $unmeasuredChecks -gt 0) { exit 1 }
 # ⚠ **성공 경로에도 `exit` 가 있어야 한다** — 파일 끝으로 떨어지면 화면 갈래는 성하지만(`cmd /c` 가 `-File` 규약으로 0 을 낸다),
 #   콘솔 갈래는 같은 런스페이스 안에서 이 파일을 부른 뒤 `$LASTEXITCODE` 를 읽는다. 그 값은 이 파일이 마지막으로 부른 네이티브
