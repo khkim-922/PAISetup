@@ -871,11 +871,11 @@ function Open-Thing([string]$Path, [string]$What, [switch]$Folder, [switch]$Page
 
 # 「알아보기」 — 누르기 전에 읽을 것(소개 영상 · 제공기능 · 설치흐름 · 바뀐 것). 스위치 없이 놓이는 것(사내 문서 · 씨앗)일수록 누르기 전에 말한다 — 그 말은 「제공기능」
 #   페이지가 든다(결정 0091). 무엇이 어디에 놓이나의 진본은 install.ps1 「공용 자산」 걸음과 `INSTALLED.md` 라 목록을 여기 옮기지 않는다.
-# 소개 영상 — 같은 안내 페이지의 맨 위 영상 자리(`#intro`)로 연다. 영상은 짐에 없고 그 페이지가 깃허브에 올린 파일을 튼다 —
+# 소개 영상 — 같은 안내 페이지를 맨 위 두 영상이 이어서 도는 주소(`#play`)로 연다. 영상은 짐에 없고 그 페이지가 깃허브에 올린 파일을 튼다 —
 #   주소를 이 창에 또 적지 않는다.
 # 남기는 이름 — `$ReleaseList`(「변경 내역」 링크를 누를 때 읽는다)
 function Connect-Links {
-(Get-El 'LnkVideo').Add_Click({ Open-Thing (Join-Path $Here 'features.html') '안내 페이지(features.html)' -Page -Fragment 'intro' })
+(Get-El 'LnkVideo').Add_Click({ Open-Thing (Join-Path $Here 'features.html') '안내 페이지(features.html)' -Page -Fragment 'play' })
 (Get-El 'LnkFeat').Add_Click({ Open-Thing (Join-Path $Here 'features.html') '안내 페이지(features.html)' -Page })
 # 설치 흐름 그림 — 같은 폴더의 `install-flow.svg`(README 가 든 그 그림).
 (Get-El 'LnkFlow').Add_Click({ Open-Thing (Join-Path $Here 'install-flow.svg') '설치 흐름 그림(install-flow.svg)' })
