@@ -12,7 +12,8 @@
 
   짜임 — 첫 쪽(`#home`) 하나와 기능마다의 쪽(`<article class="view">`). 주소의 `#이름` 이 쪽이나 쪽 안의 자리를 연다. 위 막대의 묶음 넷과
   첫 쪽의 차례표, 쪽 끝의 「다음」이 같은 이름을 쓴다 — 쪽의 이름을 바꾸거나 쪽을 더하면 세 자리를 함께 고친다.
-  설치기가 여는 주소는 셋이다 — 그냥 · `#intro`(「소개 영상」) · `#play`(PC 마다 한 번, 기능 영상을 소리 없이 튼다). 이 이름은 바꾸지 않는다.
+  설치기가 여는 주소는 둘이다 — 그냥(「제공기능」) · `#play`(「소개 영상」과 PC 마다 한 번 저절로 여는 판, 기능 영상과 받아서 여는
+  영상을 소리 없이 이어 튼다). 이 이름은 바꾸지 않는다.
 
   글 — 합니다체로, 사람이 하는 말과 받는 것을 적는다. 스킬 · 훅 같은 이름은 「설치되는 것 전부」(`#names`)의 표에만 둔다.
     · 설치되는 이름은 실물에서 딴다 — 스킬은 폴더 이름, 훅은 훅 파일 이름, 규범 · 룰은 `kit/norms/` 의 조항 · 파일 이름, 연결 · 예약 작업은
@@ -994,11 +995,24 @@ footer .w{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 40p
     if (!first && d.startViewTransition && !calm.matches && !d.hidden && t.view.hasAttribute('hidden')) d.startViewTransition(put).ready.catch(function () { }); else put();
   }
 
-  /* 설치기가 PC 마다 한 번 여는 판(#play)에서만 맨 위 기능 영상을 소리 없이 튼다. 새로 고침에 또 돌지 않게 표지는 바로 걷는다 */
+  /* 설치기가 영상을 보이려고 여는 주소(#play)에서만 맨 위 두 영상을 소리 없이 이어 튼다. 새로 고침에 또 돌지 않게 표지는 바로 걷는다 */
   var play = location.hash === '#play';
   if (play) h.replaceState(null, '', location.pathname + location.search);
   go(true, h.state && h.state.y);
-  if (play) { var f = d.querySelector('#film video'); f.muted = true; var started = f.play(); if (started) started.catch(function () { }); }
+  if (play) playPair(d.querySelector('#film video'), d.querySelector('#intro video'));
+  function playPair(first, second) {
+    function start(v) { var p = v.play(); if (p) p.catch(function () { }); }
+    /* 앞 영상은 뒤 영상이 펼쳐지는 그 순간에 접는다 — 둘 다 펼쳐지면 도는 영상이 화면 아래로 밀린다 */
+    function fold() { first.controls = false; first.closest('figure').classList.remove('playing', 'open'); }
+    first.addEventListener('ended', function () {
+      if (d.fullscreenElement === first) d.exitFullscreen();
+      second.addEventListener('play', fold, { once: true });
+      second.muted = first.muted;
+      start(second);
+    }, { once: true });
+    first.muted = true;
+    start(first);
+  }
 
   addEventListener('popstate', function (e) { go(false, e.state && e.state.y); });
   var t;
