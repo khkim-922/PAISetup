@@ -134,7 +134,7 @@ function Quote-Argv([string[]]$Argv) {
 }
 
 # ── 기록이 쌓이는 자리 — **이 파일에 한 번만 적는다** ───────────────────────────
-# 쓰는 자(`Save-RunLog`)와 거기로 가는 문(아래 단추 줄의 「설치기록」 링크)이 같은 자리를 가리켜야 한다 — 자리를 둘에
+# 쓰는 자(`Save-RunLog`)와 거기로 가는 문(왼쪽 띠의 「설치기록」 링크)이 같은 자리를 가리켜야 한다 — 자리를 둘에
 # 적으면 옮기는 날 한쪽만 고쳐지고, 링크는 기록이 있는데도 「아직 기록이 없습니다」로 답한다.
 # 판 폴더 밖이다 — 까닭은 `Save-RunLog` 머리말이 든다.
 $LogDir = Join-Path $env:LOCALAPPDATA 'Claude Code Setup\logs'
@@ -143,7 +143,7 @@ $LogDir = Join-Path $env:LOCALAPPDATA 'Claude Code Setup\logs'
 #   판을 뒤에 가를 물건이 이 파일이다(없으면 진 적이 없다). 못 써도 그냥 간다. 내는 것 없음.
 function Save-WindowFault([string]$Why) {
   try {
-    if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force -ErrorAction Stop | Out-Null }
+    New-Item -ItemType Directory -Path $LogDir -Force -ErrorAction Stop | Out-Null
     Add-Content -LiteralPath (Join-Path $LogDir 'window.log') -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $Why" -Encoding UTF8 -ErrorAction Stop
   } catch { }
 }
@@ -241,6 +241,7 @@ $DistVersion = Read-DistVersion $Here
 #   아니라 몸통이 내준다(아래 「지난번에 고른 것」).
 $EnvPath = Join-Path $Here 'install.env'
 $Preset  = Read-EnvFile $EnvPath
+$UpdateRepo = Read-Directive $EnvPath 'update-repo'   # 새 판 묻기와 「변경 내역」이 쓴다
 
 # ── 고를 제품 · 지난번에 고른 것 · 몸통만 아는 사실 — **목록도 기본값도 기록도 자리도 몸통이 든다** ─────────────────────
 # 여기 옮겨 적지 않고 몸통에 묻는다 — `-Describe` 가 내는 줄(꼴과 뜻은 몸통의 「`-Describe` 갈래」 머리말이 든다). 옮겨 적으면 제품이
@@ -263,9 +264,9 @@ $Recorded = @{}
 # 이 PC 에 맡겨 둔 회사 키가 있나(몸통의 회사 키 덩이 · 값은 안 온다). 있으면 사내 키 칸이 비어도 설치를 받는다 — 몸통이 그 덩이를
 #   풀어 심는다. 못 받으면 없는 것으로 읽는다 — 키 칸을 비운 채 누르면 지금처럼 막는다.
 $KeySaved = $false
-# 이 PC 의 자리(`inside` · `outside`)와 그 프로브 — 몸통이 잰 것을 받는다. 못 받거나 몸통이 못 정했으면 자리가 빈 값이고 까닭이
+# 이 PC 의 자리(`inside` · `outside`) — 몸통이 잰 것을 받는다. 못 받거나 몸통이 못 정했으면 자리가 빈 값이고 까닭이
 #   `$SiteWhy` 에 서며, 창은 설치를 안 받는다(아래 「자리를 못 정한 판」). 창은 따로 안 잰다.
-$Site = ''; $SiteWhy = '설치기에서 네트워크 환경 정보를 받지 못함 (install.ps1 -Describe)'; $probe = ''
+$Site = ''; $SiteWhy = '설치기에서 네트워크 환경 정보를 받지 못함 (install.ps1 -Describe)'
 # 이 자리에서 VS Code 확장 제품을 고르면 VS Code 가 필수인가 · 깃발 없는 판의 자동 실행 · 데스크탑 앱 행이 어디서 깔리나(키 → yes · outside · no)
 $VsRequired = $false; $AutoRunOn = $false; $AppHere = @{}
 # 제작자 칸의 도구(도구 · 제품 · 글자) · 「올리기」 칸이 드는 VC++ 런타임 판 · 앱 이름
@@ -299,7 +300,7 @@ try {
     elseif ("$ln" -match '^\s*record\|([a-z-]+)\|(.+?)\s*$') { $Recorded[$Matches[1]] = $Matches[2] }
     elseif ("$ln" -match '^\s*company-key\|(yes|no)\s*$') { $KeySaved = ($Matches[1] -eq 'yes') }
     # 몸통만 아는 사실 — 글자를 가려 맞춘다(`-cmatch`). 몸통이 내는 꼴 그대로가 아니면(대문자 · 빈 프로브) 안 받은 줄이다.
-    elseif ("$ln" -cmatch '^\s*site\|(inside|outside)\|(.+?)\s*$') { $Site = $Matches[1]; $probe = $Matches[2]; $SiteWhy = ''; $DescribeSeen['site'] = $true }
+    elseif ("$ln" -cmatch '^\s*site\|(inside|outside)\|(.+?)\s*$') { $Site = $Matches[1]; $SiteWhy = ''; $DescribeSeen['site'] = $true }
     elseif ("$ln" -cmatch '^\s*site\|error\|(.+?)\s*$') { $Site = ''; $SiteWhy = $Matches[1]; $DescribeSeen['site'] = $true }
     elseif ("$ln" -cmatch '^\s*vscode\|(required|optional)\s*$') { $VsRequired = ($Matches[1] -ceq 'required'); $DescribeSeen['vscode'] = $true }
     elseif ("$ln" -cmatch '^\s*autorun\|(on|off)\s*$') { $AutoRunOn = ($Matches[1] -ceq 'on'); $DescribeSeen['autorun'] = $true }
@@ -357,13 +358,11 @@ $UiDir = Join-Path $Here 'install\ui'
 $readUi = { param([string]$Name) [IO.File]::ReadAllText((Join-Path $UiDir $Name), [Text.Encoding]::UTF8) }
 $F = [Windows.Markup.XamlReader]::Parse((& $readUi 'window.xaml').Replace('<!--THEME-->', (& $readUi 'theme.xaml')))
 function Get-El([string]$Name) { $F.FindName($Name) }
-# 색 — 판정 글과 배지가 쓴다
-$Brush = @{}
-foreach ($kv in @{ Ok = '#17545A'; Bad = '#A93D0C'; Ask = '#8A6A12'; Muted = '#4D6064'; Ink = '#14282B'; Sun = '#FFCF56'; White = '#FFFFFF'
-                   OkBg = '#DDEBEA'; BadBg = '#FBEEE6'; GreyBg = '#E6ECEA'; Grey = '#7A9093'
-                   RailInk = '#A9C4C5'; RailLine = '#3B6A6E'; RailEdge = '#6F9FA2'; RailBad = '#D9572B' }.GetEnumerator()) {
-  $Brush[$kv.Key] = (New-Object Windows.Media.BrushConverter).ConvertFromString($kv.Value)
-}
+# 색 — 스크립트가 칠하는 자리의 이름 → 옷(`theme.xaml`)의 열쇠. 색의 진본은 옷 하나다.
+$Brush = @{ Ok = 'Teal'; Bad = 'Rust'; Ask = 'Ask'; Muted = 'Muted'; Ink = 'Ink'; Sun = 'Sun'; BadBg = 'RustBg'; Grey = 'Edge'; GreyBg = 'GreyBg'
+            RailNote = 'RailNote'; RailLine = 'RailLine'; RailEdge = 'RailEdge'; RailBad = 'RailBad' }
+foreach ($k in @($Brush.Keys)) { $Brush[$k] = $F.FindResource($Brush[$k]) }
+$Brush.White = [Windows.Media.Brushes]::White
 
 # ── 한국어 줄바꿈 — WPF 는 한글을 글자마다 끊는다 ─────────────────────────────────
 # `Join-Words <글>` → 낱말 단위로만 끊기는 글. 한글 글자 사이에 폭 없는 이음표(U+2060)를, 라틴 낱말과 그 토씨 사이에 안 끊기는 빈칸을
@@ -409,8 +408,8 @@ $F.Dispatcher.Add_UnhandledException({
 . Watch-WindowFaults
 
 # ── 칸의 낱말 — **설치 로직이 쓰는 이름은 도구를 안 탄다** ─────────────────────────
-# `Add-FormFace <칸>` — 칸에 `Enabled` · `Checked`(켜고 끄는 칸) · `Text`(가린 키 칸 · 단추) 를 그 칸의 WPF 이름(`IsEnabled` ·
-#   `IsChecked` · `Password` · `Content`)으로 잇는다. 내는 것 없음.
+# `Add-FormFace <칸>` — 칸에 `Enabled` · `Checked`(켜고 끄는 칸) · `Text`(가린 키 칸) 를 그 칸의 WPF 이름(`IsEnabled` ·
+#   `IsChecked` · `Password`)으로 잇는다. 내는 것 없음.
 # ⚠ **[설치 시작]이 넘길 값을 모으는 문장 · 칸의 첫 상태를 짓는 문장은 이 낱말로 쓴다.** 그 문장들은 회차 기록 · 자리 · 자동 실행
 #   검사(claude-config `check-dist-records` · `-site` · `-stall-guard`)가 이 파일에서 떼어 같은 낱말의 대역 칸 위에 돌린다 — WPF 이름을
 #   그대로 쓰면 검사의 대역과 창이 다른 말을 해, 검사가 초록이어도 창이 무엇을 넘기는지는 아무도 안 잰 것이 된다.
@@ -424,10 +423,6 @@ function Add-FormFace($El) {
   if ($El -is [Windows.Controls.PasswordBox]) {
     Add-Member -InputObject $El -MemberType ScriptProperty -Name Text -Force `
       -Value { [string]$this.Password } -SecondValue { param($v) $this.Password = [string]$v }
-  }
-  if ($El -is [Windows.Controls.Button]) {
-    Add-Member -InputObject $El -MemberType ScriptProperty -Name Text -Force `
-      -Value { [string]$this.Content } -SecondValue { param($v) $this.Content = [string]$v }
   }
 }
 
@@ -445,12 +440,12 @@ function Add-Hand($El, [scriptblock]$Do) {
   $El.Add_Checked($run); $El.Add_Unchecked($run)
 }
 
-# 제목이 판을 든다 — 사람이 「내가 몇 판을 들고 있나」를 볼 자리다(제목줄 · 머리의 알약).
+# 제목이 판을 든다 — 사람이 「내가 몇 판을 들고 있나」를 볼 자리다(제목줄 · 왼쪽 띠의 이름 아래).
 # 남기는 이름 — 없음
 function Set-WindowFace {
 $F.Title = if ($DistVersion) { "$AppName — $DistVersion" } else { $AppName }
 (Get-El 'AppTitle').Text = $AppName
-if ($DistVersion) { (Get-El 'VerText').Text = $DistVersion } else { (Get-El 'VerPill').Visibility = 'Collapsed' }
+if ($DistVersion) { (Get-El 'VerText').Text = $DistVersion } else { (Get-El 'VerText').Visibility = 'Collapsed' }
 # 제목줄과 작업표시줄의 얼굴 — 없으면 파워셸 아이콘이 서서 「이게 무슨 창인가」를 한 번 더 묻게 한다. 파일이 없거나 못 읽으면 그냥
 #   간다 — 그림 한 장 때문에 설치를 막지 않는다.
 $IconPath = Join-Path $Here 'setup-icon.ico'
@@ -479,16 +474,14 @@ $urlPreset = [string]$Preset['ANTHROPIC_BASE_URL']
 #   것을 넣으라는 꼴이고, 넣으면 안 닿는 곳을 가리킨 채 「설정됐다」로 보인다. 자리는 위 `-Describe` 가 준 것이다(몸통의 `Measure-Site`).
 #   자리를 못 정한 판은 사외가 아니다 — 칸은 사내 꼴로 서고 설치는 안 받는다(아래 「자리를 못 정한 판」).
 $offsite = ($Site -eq 'outside')
-$noAsk = $offsite
 
 # ⚠ **판은 하나다 — 자리가 칸을 세우거나 걷지 않는다**(claude-config 결정 0167). 자리가 가르는 칸은 제자리에 둔 채 잠그고 짧은
-#   까닭을 단다. 자리를 말하는 것은 머리의 배지 하나다 — 칸 안에서 자리 · 주소를 다시 말하지 않는다(주소는 창 어디에도 안 띄운다).
-# 머리의 자리 배지 — 이 PC 가 어디 있나만 말한다. 무엇으로 붙나는 고른 도구가 가르므로 여기서 말하면 거짓이 된다(사내에서 Copilot 만 쓰는 판).
+#   까닭을 단다. 자리를 말하는 것은 오른쪽 위의 배지 하나다 — 칸 안에서 자리 · 주소를 다시 말하지 않는다(주소는 창 어디에도 안 띄운다).
+# 자리 배지 — 이 PC 가 어디 있나만 말한다. 무엇으로 붙나는 고른 도구가 가르므로 여기서 말하면 거짓이 된다(사내에서 Copilot 만 쓰는 판).
 # 남기는 이름 — 없음
 function Show-SiteBadge {
 $siteBadge = Get-El 'SiteBadge'; $siteDot = Get-El 'SiteDot'; $siteText = Get-El 'SiteText'
 if ($Site -eq 'inside') {
-  $siteBadge.Background = $Brush.OkBg; $siteDot.Fill = $Brush.Ok
   $siteText.Text = '사내 네트워크입니다'
 } elseif ($offsite) {
   $siteBadge.Background = $Brush.GreyBg; $siteDot.Fill = $Brush.Grey; $siteText.Foreground = $Brush.Muted
@@ -525,8 +518,7 @@ $tUrl = $null
 if (-not $urlPreset) {
   $gwBox = Get-El 'GwBox'
   Set-Shown $true 'GwRow'
-  Add-FormFace $gwBox
-  if ($noAsk) { $gwBox.IsEnabled = $false } else { $tUrl = $gwBox; $tUrl.Text = $Saved.GatewayUrl }
+  if ($offsite) { $gwBox.IsEnabled = $false } else { $tUrl = $gwBox; $tUrl.Text = $Saved.GatewayUrl }
 }
 
 $tKey = $null
@@ -541,7 +533,7 @@ if (-not $defaultKey) {
 }
 # 키 칸은 어느 자리에서나 선다 — 사외는 잠그고 비운 채 짧은 까닭만 단다(자리를 다시 말하지 않는다 · 그 말은 배지가 든다).
 $keyHint = Get-El 'KeyHint'
-if ($noAsk) {
+if ($offsite) {
   (Get-El 'KeyBox').IsEnabled = $false
   $keyHintText = '사외에서는 쓰지 않습니다. 내 계정으로 로그인합니다.'
 } else {
@@ -586,11 +578,7 @@ $tRepo.Text = if ($null -ne $Saved.Repo) { [string]$Saved.Repo } else { [string]
 # 제품 칸의 글자도 기본값도 몸통이 준 것을 그대로 쓴다 — 여기서 다시 지으면 두 벌이 된다. 한 칸이 그 제품의 CLI · 확장 ·
 # 데스크탑 앱을 통째로 든다 — 확장은 아래 VS Code 칸까지 켜야 선다. **뺀 것은 아무 데도 안 깔린다.** 이 자리에서 안 내놓는 제품
 # (제품 표의 `When`)은 몸통이 `product-here|키|no` 를 내 칸을 잠근다(아래 `$NotHere`).
-# 사내에서는 칩이 두 갈래에 나뉘어 선다 — 회사 키를 쓰는 제품(`$GatewayProducts`)은 왼쪽(키 칸 · VS Code 칸과 함께), 안 쓰는 제품은
-#   오른쪽이다. 갈림은 회사 안의 사실이라(회사 키 + VS Code 대 Copilot) 사외는 가르지 않는다 — 사외는 다 제 계정으로 붙고 데스크탑 앱이
-#   주 무대라, 갈래 이름이 거짓이 된다. 사외와, 몸통이 `product-gateway|` 줄을 하나도 안 낸 판은 칩을 다 왼쪽에 세우고 갈래 머리와
-#   오른쪽 갈래를 접는다 — 키를 쓰는 제품을 모르는 판에 「키 없이」라 적으면 거짓이다(`Test-KeyNeeded` 도 그 판은 키를 요구한다).
-#   키 칸은 도구 칸이 아니라 첫 쪽에 산다 — 두 길을 묻는 판은 「API 키로 쓰기」 안, 그 밖은 제 줄이다. 사외는 잠긴다.
+# 사내에서는 칩이 두 갈래로 선다 — 가르는 까닭은 위 「회사 PC 의 두 길」이 든다.
 # `Get-AppNoteText <제품들>` — 그 갈래 칩들이 까는 것의 한 줄. 받는 것 `$Choices` 의 원소 목록 · 내는 것 글자.
 function Get-AppNoteText($List) {
   # 제품 칸이 까는 것은 바로 그 줄 아래 적는다 — 확장은 빼고. 확장은 VS Code 칸이 켜졌을 때만 깔리므로 그 칸의 글이 든다.
@@ -633,7 +621,6 @@ if ($Choices.Count) {
       [void]$face.Children.Add($name); [void]$face.Children.Add($badge)
       $c.Content = $face
       $c.ToolTip = '이 네트워크 환경에서는 설치하지 않습니다 — 선택 기록은 그대로 유지합니다.'
-      [Windows.Controls.ToolTipService]::SetShowOnDisabled($c, $true)
     }
     [void]$chips.Children.Add($c)
     $cApps += ,$c
@@ -681,7 +668,7 @@ Set-Words 'ToolsLead' $(if ($Ways) { '첫 화면에서 켠 것이 여기에도 �
 # 칸의 첫 상태는 몸통이 깃발 없는 판에 내릴 답이다(`-Describe` 의 `autorun|on·off` — 몸통의 `Get-AutoRunDefault`) — 작업이 서
 #   있나 · 짐의 `#autorun` · 사람이 끈 기록을 창이 따로 읽어 규칙을 다시 지으면 지시가 `no` 인 판에서 창은 켠 채 뜨고 로그온 회차는
 #   걷는다(PAISetup #46 ③). 몸통에 못 물은 판은 꺼진 채 뜬다 — 그 판은 설치를 안 받는다.
-# 남기는 이름 — `$cAuto` · `$cPers` · `$cUpg` · `$lCfg` · `$lSrc` · `$lSrcText`
+# 남기는 이름 — `$cAuto` · `$cPers` · `$cUpg` · `$lSrc`
 function Initialize-OptionBoxes {
 $cAuto = Get-El 'AutoBox'
 Add-FormFace $cAuto
@@ -704,9 +691,7 @@ $cUpg.Checked = -not $NoUpgrade
 # 제품 칸을 켜면 그 도구의 칸도 켠다(아래 제품 칸 손) — 새로 고른 도구가 꺼진 칸으로 서면 사람이 「자세히 설정」을 열어 봐야 안다.
 #   켠 뒤 사람이 끈 칸은 그 값이 남는다.
 # 제품 칸에서 안 고른 도구는 끈다 — 깔 홈이 없다. 꺼진 칸은 켜져 있어도 넘기지 않는다.
-$lCfg = Get-El 'CfgLabel'
 $lSrc = Get-El 'CfgSource'
-$lSrcText = Get-El 'CfgSourceText'
 $personalWant = if ($PersonalFor) { @($PersonalFor -split '[,\s]+' | Where-Object { $_ }) }
                 elseif ($WithPersonalConfig) { @('claude') }
                 elseif ($Recorded.ContainsKey('personal')) { @($Saved.Personal) }
@@ -774,7 +759,7 @@ function Sync-PersonalSource {
   $name = Get-RepoName $tRepo.Text
   $srcSay = if ($name) { "설정 저장소를 넣었으니, 선택한 모델에 내 규범 · 룰 · 스킬($name)이 설치됩니다" }
             else { '설정 저장소를 넣지 않았으니, 선택한 모델에 제작자의 규범 · 룰 · 스킬이 설치됩니다' }
-  $lSrcText.Text = Join-Words $srcSay
+  Set-Words 'CfgSourceText' $srcSay
   $lSrc.ToolTip = "$srcSay`n`n$cfgTip"
   Sync-Home
 }
@@ -848,7 +833,7 @@ $cfgTip = @'
 설치되지 않습니다.
 '@
 foreach ($t in @(@{ El = $tRepo; Text = $tipText }, @{ El = (Get-El 'RepoWhat'); Text = $tipText }, @{ El = (Get-El 'RepoNote'); Text = $tipText },
-                 @{ El = $lCfg; Text = $cfgTip }, @{ El = $lSrc; Text = $cfgTip })) {
+                 @{ El = (Get-El 'CfgLabel'); Text = $cfgTip }, @{ El = $lSrc; Text = $cfgTip })) {
   $t.El.ToolTip = $t.Text
   [Windows.Controls.ToolTipService]::SetShowDuration($t.El, 30000)   # 긴 글이라 오래 띄운다
   [Windows.Controls.ToolTipService]::SetShowOnDisabled($t.El, $true)
@@ -885,13 +870,8 @@ function Connect-Links {
 (Get-El 'LnkFeat').Add_Click({ Open-Thing (Join-Path $Here 'features.html') '안내 페이지(features.html)' -Page })
 # 설치 흐름 그림 — 같은 폴더의 `install-flow.svg`(README 가 든 그 그림).
 (Get-El 'LnkFlow').Add_Click({ Open-Thing (Join-Path $Here 'install-flow.svg') '설치 흐름 그림(install-flow.svg)' })
-# 이 판에서 바뀐 것 — 그 판의 릴리스 노트(결정 0099). 판마다 바뀐 것은 판마다 낡으므로 「제공기능」 페이지에 안 적고 릴리스가 든다.
-#   주소는 값 파일의 `#update-repo` 와 곁의 `VERSION` 에서 짓는다 — 이 파일에 저장소를 안 박는다. 둘 중 하나가 없으면 링크를 안
-#   세운다 — 못 짓는 주소를 열게 두지 않는다.
-# 알약은 판을 다 든 릴리스 목록을 연다 — 이 판만이 아니라 앞뒤 판에서 무엇이 바뀌었나를 한 자리에서 본다. 저장소를 모르면 알약은
-#   제자리에서 잠그고 까닭을 단다(결정 0167 의 한 판).
-$relRepo = Read-Directive $EnvPath 'update-repo'
-$ReleaseList = if ($relRepo) { "https://github.com/$relRepo/releases" } else { $null }
+# 「변경 내역」 — 판을 다 든 릴리스 목록을 연다. 주소는 값 파일의 `#update-repo` 에서 짓고, 그 줄이 없으면 링크를 잠그고 까닭을 단다.
+$ReleaseList = if ($UpdateRepo) { "https://github.com/$UpdateRepo/releases" } else { $null }
 $lnkNews = Get-El 'LnkNews'
 if ($ReleaseList) {
   $lnkNews.Add_Click({
@@ -903,10 +883,9 @@ if ($ReleaseList) {
 } else {
   $lnkNews.IsEnabled = $false
   $lnkNews.ToolTip = '설치 패키지의 설정 파일에 #update-repo 가 없어 열 수 없습니다'
-  [Windows.Controls.ToolTipService]::SetShowOnDisabled($lnkNews, $true)
 }
 
-# 「받는자리」 — 경로를 글자로 띄우지 않고 눌러서 열어 보여 준다. 경로는 사람마다 길이가 달라 한 줄을 넘고, `~` · `<>` 같은 기호는
+# 「저장소 폴더」 — 경로를 글자로 띄우지 않고 눌러서 열어 보여 준다. 경로는 사람마다 길이가 달라 한 줄을 넘고, `~` · `<>` 같은 기호는
 #   받는 사람이 제 PC 의 어디인지 못 읽는다. 「설치 위치」라 적지 않는다 — 여기는 저장소를 받는 폴더고, 설치가 짐을 푸는 곳
 #   (`%LOCALAPPDATA%\Claude Code Setup\<판>`)은 딴 데다.
 # 자리를 모르면(몸통이 `config-repo-root` 를 못 내준 판) 누를 데가 없으니 글이 자리를 말하고 링크를 잠근다.
@@ -923,7 +902,6 @@ if ($RepoRoot) {
 } else {
   $lnkRepo.IsEnabled = $false
   $lnkRepo.ToolTip = '내 폴더 아래 repos 에 다운로드합니다'
-  [Windows.Controls.ToolTipService]::SetShowOnDisabled($lnkRepo, $true)
 }
 # 안내 한 장 — `config-repo-howto.html` 은 이 스크립트와 같은 폴더에 같이 온다.
 (Get-El 'LnkHowto').Add_Click({ Open-Thing (Join-Path $Here 'config-repo-howto.html') '설정 저장소 안내(config-repo-howto.html)' })
@@ -980,7 +958,7 @@ function Show-View([string]$View) {
   Set-Shown ($View -in 'form', 'done' -and -not $script:gone) 'BGo'
   Set-Shown ($View -ne 'remove') 'BClose'
   (Get-El 'LnkRemove').IsEnabled = $View -ne 'run'
-  $bGo.Text = $(if ($View -eq 'done' -and -not $script:runKind) { '다시 설치' } else { '설치 시작' })
+  $bGo.Content = $(if ($View -eq 'done' -and -not $script:runKind) { '다시 설치' } else { '설치 시작' })
   # 다 됐거나 걷어내기 · 바꾸기를 한 판은 닫는 것이 다음 일이고, 그 밖에는 설치가 할 일이다 — 진한 단추와 Enter 가 같은 단추를 가리킨다.
   $closeFirst = $View -eq 'done' -and ($script:wellDone -or $script:runKind -or $script:reopen)
   $bGo.Style = $F.FindResource($(if ($closeFirst) { 'Secondary' } else { 'Primary' }))
@@ -1094,7 +1072,7 @@ function Sync-Home {
   $byKey = [bool]@($on | Where-Object { $GatewayProducts[$_] }).Count
   $byFree = [bool]@($on | Where-Object { -not $GatewayProducts[$_] }).Count
   $repoName = Get-RepoName $tRepo.Text
-  $block = Get-StartBlock '' $(if ($noAsk) { '' } elseif ($tUrl) { $tUrl.Text.Trim() } else { $urlPreset }) $(if ($tKey) { $tKey.Text.Trim() } else { '' }) ''
+  $block = Get-StartBlock '' $(if ($offsite) { '' } elseif ($tUrl) { $tUrl.Text.Trim() } else { $urlPreset }) $(if ($tKey) { $tKey.Text.Trim() } else { '' }) ''
 
   $none = if ($script:chosenBefore) { '고른 도구 없음' } else { '아직 고르지 않음' }
   if ($Ways) { Set-Box $wayKey $byKey; Set-Box $wayFree $byFree }
@@ -1146,25 +1124,26 @@ function Sync-Home {
 # ⚠ **`Register-ObjectEvent -Action` 을 안 쓴다.** 그 블록은 파워셸이 한가할 때만 도는데, 창이 떠 있는 동안 런스페이스는
 #   `ShowDialog()` 를 실행 중이라 **창이 닫힐 때까지 핸들러가 한 번도 안 불린다** — 기록 칸이 비고, `[n/N]` 을 못 봐 막대 구간이
 #   0/0 이고, 심장박동(`segHi > segLo`)도 안 선다.
-$script:segLo = 0; $script:segHi = 0   # 지금 칸이 차지하는 구간 — 그 안에서 낱줄이 민다
 # 첫 `[n/N]` 앞의 준비 몫(막대 0–이 값). 걸음들은 이 값부터 100 까지를 나눠 갖는다 — 두 구간이 겹치면 준비가 길어진 판(winget
 #   되살리기 · 판 대조)에서 막대가 준비 끝까지 올랐다가 첫 걸음 줄에서 0 으로 돌아간다.
 $PrepShare = 8
 # 끝 확인의 몫 — 걸음을 다 마쳐도 확인이 몇 분 돌아, 다 찬 막대 앞에서 기다리게 하지 않는다
 $VerifyShare = 8
-$script:idle  = 0                     # 조용한 틱 수 — 쌓이면 막대를 천천히 민다
-$script:proc = $null; $script:tmpEnv = $null
-$script:sw = $null; $script:last = ''   # 흐른 시간과 마지막 줄 — 창이 살아 있음을 보인다
-$script:topic = ''                      # 상태 글의 주제 — 마지막 머리 · 항목 줄. 흐름 줄은 이것을 안 갈고 뒤에 붙는다
-$script:done = ''                       # 몸통이 낸 마무리 문장 — 끝났을 때 이것을 띄운다
-$script:stageKeys = @(); $script:stageAt = 0; $script:stageEnd = ''   # 왼쪽 띠의 차례 — 이번 실행이 지나는 칸 · 지금 칸 · 끝난 꼴(`Show-Stages`)
-$script:step = ''                       # 「열한 단계 가운데 몇째」의 글 — 첫 머리줄 앞에서는 비어 있고, 그동안은 「준비하고 있습니다」다
-$script:logins = @(); $script:next = @(); $script:left = @()   # 열린 로그인 창의 할 말 · 다음에 할 일 · 다 못 한 것
-$script:inNext = $false; $script:inLeft = $false; $script:bang = ''; $script:verified = $false; $script:wellDone = $false; $script:gone = $false; $script:ended = $false; $script:runKind = ''
-$script:bangs = @(); $script:runKey = $null; $script:badKey = $null   # 게이트웨이가 받아 주지 않은 키 — 몸통은 새로 심은 키만 물어(결정 0374), 같은 키로 다시 돈 판은 창이 기억한다
-$script:runNoun = '설치'                # 이번 실행의 이름 — 설치 전체는 「설치」, 칸 곁 단추는 「바꾸기」. 「…하는 중 · … 완료」 글이 쓴다
-$script:outFile = $null; $script:errFile = $null
-$script:rdOut = $null;  $script:rdErr = $null
+# 회차를 넘어 남는 것 — 도는 몸통 · 끝난 화면이 있나 · 걷어낸 창인가 · 게이트웨이가 안 받아 준 키(몸통은 새로 심은 키만 물어, 같은 키로 다시 돈 판은 창이 기억한다)
+$script:proc = $null; $script:ended = $false; $script:gone = $false; $script:badKey = $null
+# `Reset-RunState <묶음> <키>` — 한 회차가 쌓는 것을 비운다. 지난 회차의 글(마무리 문장 · 남은 것)이 이번 화면에 서면 방금 한 일과 다른 말이 된다.
+#   막대의 구간은 준비 몫으로 연다 — 첫 `[n/N]` 앞에도 할 일이 있고(winget 되살리기), 구간이 비면 조용한 동안 막대가 0 에 박힌다.
+function Reset-RunState([string]$Only, [string]$Key) {
+  $script:runKind = $Only; $script:runKey = $Key
+  $script:runNoun = if ($Only -eq 'uninstall') { '걷어내기' } elseif ($Only) { '바꾸기' } else { '설치' }   # 「… 완료 · …를 완료하지 못했습니다」 글이 쓴다
+  $script:segLo = 0; $script:segHi = $PrepShare; $script:idle = 0   # 막대가 지금 미는 구간 · 조용한 틱 수
+  $script:step = ''; $script:topic = ''; $script:last = ''          # 몇째 걸음 · 마지막 머리 · 항목 줄(흐름 줄은 그 뒤에 붙는다) · 화면에 설 마지막 말
+  $script:done = ''; $script:sw = $null                             # 몸통의 마무리 문장 · 흐른 시간
+  $script:stageKeys = @($RunStages[$(if ($Only) { $Only } else { 'all' })] | Where-Object { $_ }); $script:stageAt = 0; $script:stageEnd = ''   # 왼쪽 띠의 차례(`Show-Stages`)
+  $script:logins = @(); $script:next = @(); $script:left = @(); $script:inNext = $false; $script:inLeft = $false   # 열린 로그인 창의 할 말 · 다음에 할 일 · 다 못 한 것
+  $script:bang = ''; $script:bangs = @(); $script:verified = $false; $script:wellDone = $false; $script:reopen = $false
+}
+Reset-RunState
 
 # 기록 칸에 한 줄 — 늘 끝으로 내린다(WPF 글 칸은 스스로 안 내린다).
 function Add-Log([string]$line) {
@@ -1192,7 +1171,7 @@ function Get-StartBlock([string]$Only, [string]$Url, [string]$Key, [string]$Repo
   if (-not $Only -and $Ways -and -not $script:chosenBefore -and -not @($cApps | Where-Object { $_.Checked -and -not $NotHere[[string]$_.Tag] }).Count) {
     return @{ At = 'way'; Short = '쓰시는 것을 골라 주세요'; Say = '' }
   }
-  if ($Only -in 'repo', 'uninstall' -or $noAsk) { return $null }
+  if ($Only -in 'repo', 'uninstall' -or $offsite) { return $null }
   if ($Url -and -not $Key -and -not $KeySaved -and (Test-KeyNeeded)) {
     $kl = if ($Ways) { '' } else { Get-KeylessLabels }
     return @{ At = 'key'; Short = 'API 키를 넣어 주세요'
@@ -1226,7 +1205,7 @@ function Clear-Block {
 }
 if ($tKey) {
   $tKey.Add_PasswordChanged({
-    if (-not $tKey.Text -and $defaultKey -and -not $KeySaved -and -not $noAsk) { $script:keyHintText = 'P-GPT 앱에서 받은 키를 붙여 넣으세요.'; Set-Words $keyHint $keyHintText 'Muted' }
+    if (-not $tKey.Text -and $defaultKey -and -not $KeySaved) { $script:keyHintText = 'P-GPT 앱에서 받은 키를 붙여 넣으세요.'; Set-Words $keyHint $keyHintText 'Muted' }
     Sync-Home
   })
 }
@@ -1237,12 +1216,12 @@ if ($tUrl) { $tUrl.Add_TextChanged({ Sync-Home }) }
 # 바꾸기는 그 칸의 값과 자리만 넘긴다 — 제품 · 제작자 칸 · 자동 실행 같은 고른 것은 몸통이 지난번 기록으로 채운다. 넘기면 묶음 밖 걸음이
 #   안 도는데 기록만 새 선택으로 바뀌어, 깔지 않은 것이 깔린 것으로 남는다. 키 바꾸기는 저장소 줄을, 저장소 바꾸기는 키 줄을 안 넘긴다 —
 #   안 넘긴 저장소는 기록이 채우고, 키는 그 묶음이 안 읽는다.
-#   `uninstall` 은 「걷어내기」다 — 확인 창이 고른 물어서 걷는 열쇠(`$RemoveKeys`)를 `-Remove` 로 넘기고, 칸의 값은 안 넘긴다. 자리를 못
+#   `uninstall` 은 「걷어내기」다 — 걷어내기 쪽에서 고른 물어서 걷는 열쇠(`$RemoveKeys`)를 `-Remove` 로 넘기고, 칸의 값은 안 넘긴다. 자리를 못
 #   정한 판도 받는다(몸통이 재지 않고 사외로 본다).
 function Start-Run([string]$Only, [string[]]$RemoveKeys = @()) {
   # 자리를 못 정한 판은 안 받는다 — 단추는 이미 잠겼고(위 「자리를 못 정한 판」), 여기는 그 잠금이 풀린 자리의 마지막 울타리다.
   if (-not $Site -and $Only -ne 'uninstall') { return }
-  $url = if ($noAsk) { '' } elseif ($tUrl) { $tUrl.Text.Trim() } else { $urlPreset }
+  $url = if ($offsite) { '' } elseif ($tUrl) { $tUrl.Text.Trim() } else { $urlPreset }
   $key = if ($tKey) { $tKey.Text.Trim() } else { '' }
   $repo = $tRepo.Text.Trim()
   # 쓸 도구도 주소도 없는 키는 안 넘긴다 — 짝인 판정이 `Get-StartBlock` 에 있다
@@ -1250,25 +1229,13 @@ function Start-Run([string]$Only, [string[]]$RemoveKeys = @()) {
   $block = Get-StartBlock $Only $url $key $repo
   if ($block) { Show-Block $block; return }
   # 도는 동안 고르는 칸들은 접고 「설치하는 중」 쪽이 앞에 선다 — 접힌 칸은 못 만지므로 따로 잠그지 않는다.
-  $script:runNoun = if ($Only -eq 'uninstall') { '걷어내기' } elseif ($Only) { '바꾸기' } else { '설치' }
-  $script:runKind = $Only
+  Reset-RunState $Only $key
   $bGo.Enabled = $false
   $log.Clear(); $logFold.IsChecked = $false; $bar.Value = 0
   Set-Words $runTitle $(if ($Only -eq 'uninstall') { '걷어내는 중' } elseif ($Only) { '바꾸는 중' } else { '설치하는 중' }) 'Ink'
-  $script:stageKeys = @($RunStages[$(if ($Only) { $Only } else { 'all' })] | Where-Object { $_ })
-  $script:stageAt = 0; $script:stageEnd = ''; $script:step = ''; $script:verified = $false
-  $script:logins = @(); $script:next = @(); $script:left = @(); $script:inNext = $false; $script:inLeft = $false; $script:bang = ''; $script:bangs = @(); $script:runKey = $key
-  $script:wellDone = $false; $script:reopen = $false; $script:sw = $null
   Show-View 'run'
   try { Show-Progress; Show-Stages } catch { Add-Log "! 진행 화면을 그리지 못함 — $($_.Exception.Message)" }
-  # 준비 구간(0–8)을 미리 연다 — 첫 `[n/N]` 이 나오기 전에도 할 일이 있다(winget 이 없으면 되살리느라 수십 MB 를 받는다).
-  #   그동안 구간이 0/0 이면 심장박동이 못 뛰어 막대가 0 에 박히고, 사람은 아무것도 안 하는 줄 안다.
-  $script:segLo = 0; $script:segHi = $PrepShare; $script:idle = 0
   $script:sw = [Diagnostics.Stopwatch]::StartNew()
-  $script:last = ''; $script:topic = ''
-  # ⚠ **지난 회차의 마무리 문장을 지운다** — [다시 설치] 에서 이번 회차가 그 줄을 못 내면 지난 문장이 그대로 떠, 방금 한
-  #   일과 다른 말을 한다.
-  $script:done = ''
 
   # 값은 임시 파일로 건넨다(`-EnvFile`) — 몸통이 값을 받는 길을 하나로 둔다. 화면용 통로를 따로 내면 두 갈래가 서로 다른
   #   코드를 탄다. 키가 들어 있어 끝나면 지운다(타이머 · 창 닫기).
@@ -1277,7 +1244,6 @@ function Start-Run([string]$Only, [string[]]$RemoveKeys = @()) {
   # 넘기는 것은 이 회차에 사람이 넣은 것과 화면이 잰 것뿐이다 — 주소 · 키 · 저장소 주소 · 자리(`#site`). 짐의 값 줄과 지시는 몸통이
   #   제 짐(이 폴더의 `install.env`)에서 읽어 옮기지 않는다 — 화면으로 깐 사람과 `install.ps1` 을 직접 돌린 사람이 같은 짐의 값으로
   #   선다(파일 머리 「여기에는 설치 로직이 없다」 · 몸통 머리 「짐의 사실을 읽는 값 파일」).
-  # 사외에도 칸 값을 그대로 넘긴다 — 무엇을 버릴지는 몸통이 가른다(몸통의 `$Vars` 표 `Gateway=$true` · `$InsideOnly` 목록).
   # 빈 값은 안 적는다 — 줄이 없는 것이 「안 넣었다」다. 저장소 칸을 비운 것은 몸통이 「저장소 없음」으로 기록한다(`-Pick` 을 준 판).
   if ($Only -notin 'repo', 'uninstall') {
     if ($url) { $lines.Add("ANTHROPIC_BASE_URL=$url") }
@@ -1383,8 +1349,8 @@ $swapNoRecord = '설치를 한 번 마친 뒤에 쓸 수 있습니다'
 # 두 길을 묻는 첫 설치에서는 아예 접는다 — 아직 바꿀 것이 없고, 좁은 칸에서 키 칸의 자리를 먹는다.
 function Update-KeySwap {
   Set-Shown ($script:swapReady -or -not $Ways) 'BKeySwap'
-  $bKeySwap.Enabled = $script:swapReady -and -not $noAsk
-  $bKeySwap.ToolTip = if ($noAsk) { '사외에서는 키를 쓰지 않습니다' } elseif (-not $script:swapReady) { $swapNoRecord } else {
+  $bKeySwap.Enabled = $script:swapReady -and -not $offsite
+  $bKeySwap.ToolTip = if ($offsite) { '사외에서는 키를 쓰지 않습니다' } elseif (-not $script:swapReady) { $swapNoRecord } else {
     '이 키만 다시 넣습니다 — 키와 값 · 사내 연결 · Claude 홈 설정 단계만 실행합니다 (다른 칸의 변경은 [설치 시작]으로)' }
 }
 Update-KeySwap
@@ -1604,9 +1570,9 @@ function Add-StageRow([string]$Name, [string]$Sub, [string]$How, [bool]$Last) {
   }
   $b.Child = $m; [void]$g.Children.Add($b)
   $s = New-Object Windows.Controls.StackPanel; [Windows.Controls.Grid]::SetColumn($s, 1)
-  $t = New-Object Windows.Controls.TextBlock; $t.Text = $Name; $t.FontSize = 14; $t.Margin = '0,1,0,0'; $t.Foreground = $(if ($How -eq 'todo') { $Brush.RailInk } else { $Brush.White })
+  $t = New-Object Windows.Controls.TextBlock; $t.Text = $Name; $t.FontSize = 14; $t.Margin = '0,1,0,0'; $t.Foreground = $(if ($How -eq 'todo') { $Brush.RailNote } else { $Brush.White })
   if ($How -in 'now', 'bad') { $t.FontWeight = 'Bold' }
-  $u = New-Object Windows.Controls.TextBlock; $u.Text = $Sub; $u.FontSize = 11.5; $u.Foreground = $Brush.RailInk; $u.TextTrimming = 'CharacterEllipsis'
+  $u = New-Object Windows.Controls.TextBlock; $u.Text = $Sub; $u.FontSize = 11.5; $u.Foreground = $Brush.RailNote; $u.TextTrimming = 'CharacterEllipsis'
   [void]$s.Children.Add($t); [void]$s.Children.Add($u); [void]$g.Children.Add($s); [void](Get-El 'Stages').Children.Add($g)
 }
 # 도는 동안의 글 — 지금 칸이 하는 말 · 흐른 시간 · 몇째 걸음과 마지막 줄 · 로그인 알림. 타이머가 틱마다 부른다.
@@ -1655,54 +1621,31 @@ function Pump-Tail($Reader) {
 }
 
 # ── 창이 닫혀도 사는 기록 ───────────────────────────────────────────────────────
-# `Save-RunLog` → 쓴 기록 파일 경로, 옮길 것이 없거나 못 쓰면 ''. 몸통의 두 캡처를 지우기 **전에** `$LogDir\install-<시각>.log`
-#   한 파일로 옮긴다(로그 폴더가 없으면 만든다) — 화면에 뜬 줄은 창과 함께 죽으므로, 끝난 뒤 어느 걸음에서 무슨 일이 있었나를
+# `Save-RunLog` — 몸통의 두 캡처를 지우기 **전에** `$LogDir\install-<시각>.log` 한 파일로 옮긴다(로그 폴더가 없으면 만든다). 이미 지운 뒤
+#   다시 불리면 아무것도 안 쓴다. 내는 것 없음 — 화면에 뜬 줄은 창과 함께 죽으므로, 끝난 뒤 어느 걸음에서 무슨 일이 있었나를
 #   물을 물건이 이것이다.
 # ⚠ **키는 이 파일에 안 들어온다 — 옮기는 것은 나가는 것 · 오류 둘뿐이다.** 값을 나르는 것은 임시 env 파일 하나고, 몸통이 값을
 #   찍는 자리는 이름만 든다(`Plant-Var` 는 `"  $Name — 심었다"`). 비밀 칸은 화면 갈래에서 아예 안 물어지고(`-Yes`), 콘솔 갈래에서도
 #   `-AsSecureString` 이라 되울리지 않는다. 키가 든 임시 env 는 무조건 지운다.
-# 못 써도 닫는 길을 막지 않는다 — 통째로 `try` 안에 두고, 지면 빈 값을 돌려준다.
+# 못 써도 닫는 길을 막지 않는다.
 # 자리는 판 폴더 밖이다 — 판마다 새 폴더가 나므로(`…\Claude Code Setup\<판>\`) 그 안에 두면 다음 판이 지난 기록을 못 보고, 판
 #   폴더를 지우라는 안내가 기록까지 같이 지운다.
 function Save-RunLog {
-  # 남길 것이 **실제로 있는** 판만 쓴다 — 이미 지운 뒤 다시 불려도 빈 파일을 안 만든다.
-  $any = $false
-  foreach ($tmpFile in @($script:outFile, $script:errFile)) {
-    if ($tmpFile -and (Test-Path -LiteralPath $tmpFile)) { $any = $true }
-  }
-  if (-not $any) { return '' }
+  if (-not @($script:outFile, $script:errFile | Where-Object { $_ -and (Test-Path -LiteralPath $_) }).Count) { return }
   try {
-    $dir = $LogDir
-    if (-not (Test-Path -LiteralPath $dir)) {
-      New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
-    }
-    $path = Join-Path $dir ('install-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
-    # 여는 법은 `Open-Tail` 하나다 — 자식이 방금까지 쥐고 있던 파일이라 공유 열기여야 하고, 그 조건을 여기 다시 적으면
-    #   한쪽만 고쳐진다.
-    $body = ''
-    if ($script:outFile) {
-      $r = Open-Tail $script:outFile
-      if ($r) { try { $body = $r.ReadToEnd() } finally { try { $r.Dispose() } catch { } } }
-    }
-    # 둘을 한 파일에 담되 경계를 글자로 박는다 — 파일이 둘이면 이름도 둘이라 안내도 둘이 되고, 읽는 사람이 둘을 손으로
-    #   맞춰야 한다.
-    $body += "`r`n──────── 여기부터 오류 통로(stderr) ────────`r`n"
-    if ($script:errFile) {
-      $r = Open-Tail $script:errFile
-      if ($r) { try { $body += $r.ReadToEnd() } finally { try { $r.Dispose() } catch { } } }
-    }
-    Set-Content -LiteralPath $path -Value $body -Encoding UTF8 -NoNewline -ErrorAction Stop
-    return $path
-  } catch {
-    return ''
-  }
+    New-Item -ItemType Directory -Path $LogDir -Force -ErrorAction Stop | Out-Null
+    # 자식이 방금까지 쥐던 파일이라 공유 열기로 읽는다(`Open-Tail`)
+    $said = @(foreach ($p in $script:outFile, $script:errFile) { $r = Open-Tail $p; if ($r) { try { $r.ReadToEnd() } finally { $r.Dispose() } } else { '' } })
+    $path = Join-Path $LogDir ('install-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+    Set-Content -LiteralPath $path -Value ($said -join "`r`n──────── 여기부터 오류 통로(stderr) ────────`r`n") -Encoding UTF8 -NoNewline -ErrorAction Stop
+  } catch { }
 }
 
 # 몸통의 두 캡처를 기록으로 옮기고(`Save-RunLog`) 키가 든 임시 파일 셋(넘긴 값 · 나가는 것 · 오류)을 지운다 — 끝난 판의 타이머와 창
 #   닫기가 부른다. 내는 것 없음.
 # ⚠ **키가 든 임시 파일을 반드시 지운다.** 남기면 사람 임시 폴더에 평문으로 눌러앉는다.
 function Close-RunFiles {
-  Save-RunLog | Out-Null   # 지우기 전에 옮긴다 — 나가는 것·오류는 여기가 마지막 독자다 (`Save-RunLog` 머리말)
+  Save-RunLog   # 지우기 전에 옮긴다 — 나가는 것·오류는 여기가 마지막 독자다 (`Save-RunLog` 머리말)
   foreach ($tmpFile in @($script:tmpEnv, $script:outFile, $script:errFile)) {
     if ($tmpFile -and (Test-Path -LiteralPath $tmpFile)) {
       Remove-Item -LiteralPath $tmpFile -Force -ErrorAction SilentlyContinue
@@ -1749,10 +1692,10 @@ function Show-Finish([string]$Title, [string]$Lead, [object[]]$Rows, [string]$Ta
   if (Test-KeyRefused) { [void](Get-El 'BBack').Focus() }
   elseif ($bClose.IsDefault -or -not $bGo.Enabled) { [void]$bClose.Focus() } else { [void]$bGo.Focus() }
 }
-# 끝난 판의 결과를 종료 코드로 말한다. 받는 것 — 종료 코드(`$null` 은 「못 읽었다」). 내는 것 없음.
 # 이 창에서 돈 마지막 판의 키가 게이트웨이가 안 받아 준 키인가
 function Test-KeyRefused { $null -ne $script:badKey -and $script:runKey -ceq $script:badKey -and $script:runKind -in '', 'key' }
 $BadKeySay = 'API 키를 다시 넣어 주세요 — 회사 게이트웨이가 이 키를 받아 주지 않았습니다'
+# 끝난 판의 결과를 종료 코드로 말한다. 받는 것 — 종료 코드(`$null` 은 「못 읽었다」). 내는 것 없음.
 function Show-RunResult($rc) {
   $keyBad = Test-KeyRefused
   # ⚠ **끝났다고 됐다고 하지 않는다.** 몸통이 하나라도 못 세우면 0 이 아닌 값으로 끝나고,
@@ -1851,21 +1794,19 @@ $F.Add_Closing({
     # ⚠ 함수를 못 실었거나 프로세스 목록을 못 읽으면 뿌리만 끈다 — 부모 PID 만 따라가면 그 PID 를 앞서 쥐었던 프로세스의 자식(탐색기 따위)까지 끈다.
     try { Stop-ProbeTree $script:proc } catch { try { $script:proc.Kill() } catch { } }
   }
-  # 끝까지 못 간 판이야말로 기록이 필요하다 — 여기서도 지우기 전에 옮긴다. 위 갈래가 이미
-  # 옮겼으면 파일이 없어 `Save-RunLog` 가 빈 자리를 돌려주고 만다(빈 파일을 안 만든다).
+  # 끝까지 못 간 판이야말로 기록이 필요하다 — 여기서도 지우기 전에 옮긴다
   Close-RunFiles
 })
 # ── 새 판이 있나 — 창이 뜬 뒤에 배경으로 물어본다 ──────────────────────────────
 # 앞을 막지 않는다 — 묻는 데 몇 초가 들 수 있어(사내 프록시가 막으면 시간이 다 갈 때까지) 창이 먼저 서고 이것은 딴 실에서
 #   돈다. 답은 타이머(`upTimer`)가 화면 실에서 집는다.
 #   ⚠ **딴 실에서 창을 만지면 그 자리에서 죽는다** — 창은 타이머 안에서만 만진다.
-# 「못 물었다」를 「최신이다」로 읽지 않는다 — 못 물었으면 머리의 알약이 「새 판 확인 못 함」을 들고, 「최신」은 물어서 그렇다는
+# 「못 물었다」를 「최신이다」로 읽지 않는다 — 못 물었으면 왼쪽 띠의 판 줄이 「새 버전 확인 안 됨」을 들고, 「최신」은 물어서 그렇다는
 #   답을 받았을 때만 단다. 막힌 망에서 조용히 최신이라고 하면 낡은 판을 든 사람이 낡은 줄 모른 채 간다.
 # 자리를 여기 안 박는다 — 값 파일의 `#update-repo` 가 든다. 박으면 이 파일이 특정 저장소의 것이 되어 남에게 그대로 못 준다
 #   (`#site-probe` · `#config-repo` 와 같은 결).
 $script:upPs = $null
 $script:upHandle = $null
-$UpdateRepo = Read-Directive $EnvPath 'update-repo'
 # 묻고 재는 손은 곁의 조각(`update-check.ps1`)이 든다 — 자동 실행도 같은 자를 부른다. 여기 붙박이로 두면 그쪽이 베껴 손사본
 # 둘이 된다. 조각이 없으면 안 묻는다 — 새 판을 못 보는 것보다 창이 안 서는 것이 값이 크다.
 $UpdateLib = Join-Path $Here 'update-check.ps1'
@@ -1891,20 +1832,20 @@ $script:upFound = $null
 $script:upTimer = New-Object Windows.Threading.DispatcherTimer
 $script:upTimer.Interval = [TimeSpan]::FromMilliseconds(400)
 $script:upTimer.Add_Tick({
-  # 답을 한 번 거둔다 — 머리의 알약은 거둔 그 틱에 단다(설치가 도는 중이어도)
+  # 답을 한 번 거둔다 — 왼쪽 띠의 판 줄은 거둔 그 틱에 고친다(설치가 도는 중이어도)
   if ($script:upHandle) {
     if (-not $script:upHandle.IsCompleted) { return }
     $probe = $null
     try { $probe = @($script:upPs.EndInvoke($script:upHandle))[0] } catch { }
     try { $script:upPs.Dispose() } catch { }
     $script:upPs = $null; $script:upHandle = $null
-    # 머리의 알약이 답을 든다 — 물음창은 새 판일 때만 뜨므로, 못 물은 판은 여기서만 보인다
+    # 왼쪽 띠의 판 줄이 답을 든다 — 물음창은 새 판일 때만 뜨므로, 못 물은 판은 여기서만 보인다
     $verText = Get-El 'VerText'
     if ($probe -and $probe.State -eq 'latest') { $verText.Text = "$DistVersion · 최신 버전" }
     elseif (-not $probe -or $probe.State -ne 'newer') {
       $why = if ($probe -and $probe.Why) { $probe.Why } else { '확인 함수를 실행하지 못함' }
       $verText.Text = "$DistVersion · 새 버전 확인 안 됨"
-      (Get-El 'VerPill').ToolTip = "새 버전이 있는지 확인하지 못했습니다 — $why`n「변경 내역」에서 최신 버전 번호를 볼 수 있습니다."
+      (Get-El 'VerText').ToolTip = "새 버전이 있는지 확인하지 못했습니다 — $why`n「변경 내역」에서 최신 버전 번호를 볼 수 있습니다."
     }
     if ($probe -and $probe.State -eq 'newer') {
       $script:upFound = $probe.Found

@@ -1,7 +1,7 @@
 <!-- 설치 창 · 자동 업데이트 진행 창이 함께 쓰는 옷 — 색 · 글 · 단추 · 칸. 설치 창(`install.ui.ps1`)은 `window.xaml` 의 THEME 표지에, 설치
      몸통은 진행 창(`install/autorun/progress.xaml`)의 같은 표지에 이 글을 그대로 끼운다. -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <!-- 색 — 기능 페이지의 청록 · 종이 · 데이지 노랑. -->
+  <!-- 색 — 두 창이 쓰는 색의 진본이다. 기능 페이지의 청록 · 종이 · 데이지 노랑. 창의 꼴과 스크립트는 이 열쇠로 부른다. -->
   <SolidColorBrush x:Key="Paper" Color="#FBFCFB"/>
   <SolidColorBrush x:Key="Soft" Color="#F0F4F2"/>
   <SolidColorBrush x:Key="Mint" Color="#DDEBEA"/>
@@ -9,20 +9,32 @@
   <SolidColorBrush x:Key="Muted" Color="#4D6064"/>
   <SolidColorBrush x:Key="Line" Color="#DBE3E1"/>
   <SolidColorBrush x:Key="Edge" Color="#7A9093"/>
+  <SolidColorBrush x:Key="GreyBg" Color="#E6ECEA"/>
+  <SolidColorBrush x:Key="Focus" Color="#2F8A91"/>
   <SolidColorBrush x:Key="Teal" Color="#17545A"/>
-  <SolidColorBrush x:Key="TealHot" Color="#1E6A71"/>
+  <SolidColorBrush x:Key="Pale" Color="#F3F9F8"/>
   <SolidColorBrush x:Key="Deep" Color="#12353A"/>
   <SolidColorBrush x:Key="Sun" Color="#FFCF56"/>
   <SolidColorBrush x:Key="SunBg" Color="#FFF5D9"/>
   <SolidColorBrush x:Key="SunLine" Color="#E9C25A"/>
+  <SolidColorBrush x:Key="SunInk" Color="#6B4B00"/>
+  <SolidColorBrush x:Key="Ask" Color="#8A6A12"/>
   <SolidColorBrush x:Key="Rust" Color="#A93D0C"/>
   <SolidColorBrush x:Key="RustBg" Color="#FBEEE6"/>
+  <!-- 어두운 띠 위의 색 -->
+  <SolidColorBrush x:Key="RailText" Color="#D6E4E4"/>
+  <SolidColorBrush x:Key="RailNote" Color="#A9C4C5"/>
+  <SolidColorBrush x:Key="RailLine" Color="#3B6A6E"/>
+  <SolidColorBrush x:Key="RailEdge" Color="#6F9FA2"/>
+  <SolidColorBrush x:Key="RailBad" Color="#D9572B"/>
+  <SolidColorBrush x:Key="RailHot" Color="#1C474C"/>
+  <SolidColorBrush x:Key="RailOn" Color="#2A5F64"/>
   <BooleanToVisibilityConverter x:Key="Vis"/>
 
   <!-- 키보드로 온 자리 — 어느 칸이든 같은 고리가 선다 -->
   <Style x:Key="Ring">
     <Setter Property="Control.Template"><Setter.Value>
-      <ControlTemplate><Rectangle Margin="-3" RadiusX="8" RadiusY="8" Stroke="#2F8A91" StrokeThickness="2"/></ControlTemplate>
+      <ControlTemplate><Rectangle Margin="-3" RadiusX="8" RadiusY="8" Stroke="{StaticResource Focus}" StrokeThickness="2"/></ControlTemplate>
     </Setter.Value></Setter>
   </Style>
   <Style x:Key="RingLight">
@@ -78,7 +90,7 @@
           <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Border>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#F0F4F2"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource Soft}"/></Trigger>
           <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value="0.45"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate>
@@ -86,7 +98,7 @@
   </Style>
   <!-- 글자 링크 — Tag 에 그림 글자를 주면 앞에 선다 -->
   <Style x:Key="Link" TargetType="Button">
-    <Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="{StaticResource Teal}"/><Setter Property="FontSize" Value="12"/>
+    <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="{StaticResource Teal}"/><Setter Property="FontSize" Value="12"/>
     <Setter Property="FocusVisualStyle" Value="{StaticResource Ring}"/>
     <Setter Property="Template"><Setter.Value>
       <ControlTemplate TargetType="Button">
@@ -126,7 +138,7 @@
   </Style>
   <!-- 도구 하나 -->
   <Style x:Key="Chip" TargetType="ToggleButton">
-    <Setter Property="KeyboardNavigation.AcceptsReturn" Value="False"/>
+    <Setter Property="KeyboardNavigation.AcceptsReturn" Value="False"/><Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
     <Setter Property="Margin" Value="0,0,8,8"/><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Ring}"/>
     <Setter Property="Template"><Setter.Value>
       <ControlTemplate TargetType="ToggleButton">
@@ -170,8 +182,7 @@
       <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" Focusable="False"/>
     </Border>
     <ControlTemplate.Triggers>
-      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="#2F8A91"/><Setter TargetName="B" Property="BorderThickness" Value="2"/></Trigger>
-      <Trigger Property="Tag" Value="focus"><Setter TargetName="B" Property="BorderBrush" Value="#2F8A91"/><Setter TargetName="B" Property="BorderThickness" Value="2"/></Trigger>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Focus}"/><Setter TargetName="B" Property="BorderThickness" Value="2"/></Trigger>
       <Trigger Property="Tag" Value="bad"><Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Rust}"/><Setter TargetName="B" Property="BorderThickness" Value="2"/></Trigger>
       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Background" Value="#EDF1EF"/><Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Line}"/></Trigger>
     </ControlTemplate.Triggers>
@@ -183,7 +194,7 @@
     <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Height" Value="36"/><Setter Property="Padding" Value="9,0"/><Setter Property="Background" Value="White"/><Setter Property="Template" Value="{StaticResource FieldFace}"/>
   </Style>
   <Style x:Key="LogBox" TargetType="TextBox">
-    <Setter Property="IsReadOnly" Value="True"/><Setter Property="TextWrapping" Value="NoWrap"/><Setter Property="Background" Value="#F0F4F2"/>
+    <Setter Property="IsReadOnly" Value="True"/><Setter Property="TextWrapping" Value="NoWrap"/><Setter Property="Background" Value="{StaticResource Soft}"/>
     <Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="FontFamily" Value="Consolas, Malgun Gothic"/><Setter Property="FontSize" Value="11.5"/>
     <Setter Property="Padding" Value="10,8"/><Setter Property="BorderThickness" Value="0"/>
     <Setter Property="VerticalScrollBarVisibility" Value="Auto"/><Setter Property="HorizontalScrollBarVisibility" Value="Auto"/>
