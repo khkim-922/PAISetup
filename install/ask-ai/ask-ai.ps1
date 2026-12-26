@@ -2,8 +2,10 @@
 #
 #   부르는 꼴
 #     ask-ai.ps1                                  도는 AI 를 찾아 맡길지 묻고, 이 콘솔에서 연다
-#     ask-ai.ps1 -Find [-Prefer claude,codex]     도는 AI 하나를 찾아 한 줄로 낸다 — `ai|열쇠|이름` · 없으면 `none|` · 오래 걸려 다 못 봤으면 `late|`
-#     ask-ai.ps1 -Run <열쇠> [-Log <기록>]          그 AI 를 첫 말과 함께 이 콘솔에서 연다
+#     ask-ai.ps1 -Find [-Prefer claude,codex]     맡길 AI 하나를 찾아 한 줄로 낸다 — 바로 되면 `ai|열쇠|이름|까닭|권함` · 로그인만 남았으면
+#                                                 `signin|…` · 없으면 `none|…` · 오래 걸려 다 못 봤으면 `late|…`. 까닭은 회사 API 를 못 쓴
+#                                                 까닭의 열쇠(`Get-KeyWhyWord`)이고, 권함은 안 고른 `copilot` 을 권할 판에만 찬다
+#     ask-ai.ps1 -Run <열쇠> [-SignIn] [-Log <기록>] 그 AI 를 첫 말과 함께 이 콘솔에서 연다 · `-SignIn` 이면 로그인부터 한다
 #     ask-ai.ps1 -Mail <글 파일> [-Open]           제작자에게 보낼 메일을 보인다 · `-Open` 이면 메일 쓰는 창까지 연다
 #     ask-ai.ps1 -Issue <글 파일> [-Open]          공개 이슈로 나갈 글을 가려서 보인다 · `-Open` 이면 등록하는 페이지까지 연다
 #   글 파일은 UTF-8 이고 첫 줄이 제목, 나머지가 본문이다.
@@ -12,7 +14,7 @@
 # AI 가 무엇을 하고 무엇을 안 하나는 곁의 `ask-ai.md` 한 장이 든다 — 첫 말은 그 파일과 기록의 자리만 댄다. 어느 문으로 들어와도 같은 글을 읽는다.
 # ⚠ **여기서는 아무것도 안 보낸다** — 메일 창 · 이슈 페이지를 채워 열 뿐이고, 보내기와 등록은 사람이 누른다.
 [CmdletBinding(PositionalBinding = $false)]
-param([switch]$Find, [string]$Run, [string]$Log, [string]$Prefer, [string]$Mail, [string]$Issue, [switch]$Open)
+param([switch]$Find, [string]$Run, [switch]$SignIn, [string]$Log, [string]$Prefer, [string]$Mail, [string]$Issue, [switch]$Open)
 
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [Text.Encoding]::UTF8
@@ -36,11 +38,13 @@ function Import-Part([string]$File, [string[]]$Names) {
   }
   [scriptblock]::Create($hit -join "`n")
 }
-. (Import-Part 'install.ps1' 'Read-Directive', 'Read-EnvFile')
-. (Import-Part 'install/lib/gh.ps1' '$GhEnvTokens', '$CopilotAuthTokenNames', '$CopilotLoginRecordHeader', 'Get-CopilotLoginRecord', 'Get-CopilotTokenOverrides')
+. (Import-Part 'install.ps1' 'Read-Directive', 'Read-EnvFile', 'Test-Reach', 'Measure-Site', '$ModelPicker')
+. (Import-Part 'install/tables.ps1' '$Products')
+. (Import-Part 'install/lib/packages.ps1' 'Test-ProductHere')
+. (Import-Part 'install/lib/gh.ps1' '$GhEnvTokens', '$CopilotAuthTokenNames', '$CopilotLoginRecordHeader', 'Test-CopilotLoginSupported', 'Get-CopilotLoginRecord', 'Write-CopilotLoginRecord')
 #endregion
 
-#region 이 PC 에서 도는 AI — 고른 것이 아니라 지금 재서 안다
+#region 맡길 AI — 사람이 고른 것에서, 지금 재서 안다
 # `Update-SessionEnv` — 환경변수를 레지스트리의 지금 값으로 맞춘다. 설치 창은 설치 앞에 떠서 방금 심은 키 · PATH 를 모르고, 걷어낸 뒤에는
 #   걷힌 회사 연결을 아직 든다. 회사 연결 이름은 레지스트리에 없으면 비운다. 내는 것 없음.
 function Update-SessionEnv {
@@ -58,29 +62,27 @@ function Update-SessionEnv {
   # npm 의 전역 자리는 도중에 멈춘 설치가 아직 PATH 에 못 심었을 수 있다
   $env:Path = (@($path + (Join-Path $env:APPDATA 'npm') + ($env:Path -split ';')) | Where-Object { $_ } | Select-Object -Unique) -join ';'
 }
-# `Test-GatewayAnswer <주소> <키>` → 그 게이트웨이가 지금 그 키를 받아 주나. 로컬 프록시를 지나는 주소면 프록시가 도나까지 함께 잰다.
-function Test-GatewayAnswer([string]$Base, [string]$Token) {
-  [bool]($Base -and $Token) -and (Test-GatewayKey ($Base -replace '/v1/?$', '') $Token) -eq 200
-}
-# `Test-SignedIn <CLI> <묻는 인자>` → 제 계정으로 로그인돼 있나. 「API 키로 로그인됨」은 아니다 — 그 답은 키가 심겨 있다는 것뿐이고 그 키가
-#   받아들여지는지는 안 잰 것이다. 넘김은 `$script:ProbeTimedOut` 에 남는다.
+# `Test-SignedIn <CLI> <묻는 인자>` → 제 계정으로 로그인돼 있나. 「API 키로 로그인됨」이면 던진다 — 그 키가 받아들여지는지는 안 잰 것이라 된다고도,
+#   로그인하라고도 못 한다(로그인하면 그 사람의 키 로그인을 덮는다). 넘김은 `$script:ProbeTimedOut` 에 남는다.
 function Test-SignedIn([string]$Cmd, [string[]]$Ask) {
   $log = [IO.Path]::GetTempFileName()
   try {
     $rc = Invoke-LoggedCapped $Cmd $Ask $log $ProbeCap -Quiet
     if ($rc -eq -2) { Add-ProbeOverflow "$Cmd $Ask" $ProbeCap }
-    $rc -eq 0 -and (Get-Content -LiteralPath $log, "$log.err" -ErrorAction SilentlyContinue | Out-String) -notmatch 'API key'
+    if ((Get-Content -LiteralPath $log, "$log.err" -ErrorAction SilentlyContinue | Out-String) -match 'API key') { throw "$Cmd — 제 API 키로 로그인돼 있음" }
+    $rc -eq 0
   } finally { Remove-Item -LiteralPath $log, "$log.err" -ErrorAction SilentlyContinue }
 }
-function Test-ClaudeWorks {
+# `Get-*Link` → 그 도구에 걸린 회사 연결 `@{ Base; Token }` · 안 걸렸으면 `$null`(제 계정으로 붙는다).
+function Get-ClaudeLink {
   $file = Join-Path $env:USERPROFILE '.claude\settings.json'
   $kept = try { ([IO.File]::ReadAllText($file, [Text.Encoding]::UTF8) | ConvertFrom-Json).env } catch { $null }
   # 홈 설정의 `env` 가 환경변수를 덮는다 — Claude Code 가 읽는 차례다
-  $base, $token = foreach ($n in 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN') { if ($kept.$n) { $kept.$n } else { [string][Environment]::GetEnvironmentVariable($n) } }
-  if ($base) { (Test-Runs 'claude' '--version') -and (Test-GatewayAnswer $base $token) } else { Test-ClaudeLoggedIn }
+  $base, $token, $key = foreach ($n in 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY') { if ($kept.$n) { $kept.$n } else { [string][Environment]::GetEnvironmentVariable($n) } }
+  # 회사 안내서를 보고 손으로 연결한 PC 는 키를 `ANTHROPIC_API_KEY` 에 둔다 — 둘 다 있으면 Claude Code 처럼 앞엣것을 쓴다
+  if ($base) { @{ Base = $base; Token = $(if ($token) { $token } else { $key }) } }
 }
-function Test-CodexWorks {
-  if (-not (Test-Runs 'codex' '--version')) { return $false }
+function Get-CodexLink {
   $home_ = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
   $toml = try { [IO.File]::ReadAllText((Join-Path $home_ 'config.toml'), [Text.Encoding]::UTF8) } catch { '' }
   $top = ($toml -split '(?m)^\s*\[', 2)[0]
@@ -89,48 +91,123 @@ function Test-CodexWorks {
     $table = $Matches[1]
     $base = if ($table -match '(?m)^\s*base_url\s*=\s*"([^"]+)"') { $Matches[1] }
     $name = if ($table -match '(?m)^\s*env_key\s*=\s*"([^"]+)"') { $Matches[1] }
-    if ($base -and $name) { return Test-GatewayAnswer $base ([Environment]::GetEnvironmentVariable($name)) }
+    if ($base -and $name) { @{ Base = $base; Token = [Environment]::GetEnvironmentVariable($name) } }
   }
-  Test-SignedIn 'codex' 'login', 'status'
 }
-function Test-AgyWorks {
-  if (-not (Test-Runs 'agy' '--version')) { return $false }
-  if ($env:GEMINI_API_KEY -and $env:GOOGLE_GEMINI_BASE_URL) { return Test-GatewayAnswer $env:GOOGLE_GEMINI_BASE_URL $env:GEMINI_API_KEY }
-  Test-SignedIn 'agy' 'login', '--status'
-}
-function Test-CopilotWorks {
-  # 상태를 묻는 명령이 없다 — 설치가 로그인을 끝까지 지켜본 기록으로 안다. 토큰 환경변수가 서 있으면 그 로그인이 안 쓰여 모른다.
-  (Get-CopilotLoginRecord (Join-Path $RecordRoot 'copilot-login.ok')).State -eq 'ok' -and
-    -not @(Get-CopilotTokenOverrides).Count -and (Test-Runs 'copilot' '--version')
-}
-# 첫 말을 받는 꼴 — claude · codex 는 자리 인자, 나머지 둘은 `-i`(첫 말을 받고 대화를 잇는다). 첫 말이 늘 `--add-dir` 앞이다 — claude 의 그
-#   깃발은 뒤에 오는 낱말을 다 폴더로 읽는다.
+function Get-AgyLink { if ($env:GEMINI_API_KEY -and $env:GOOGLE_GEMINI_BASE_URL) { @{ Base = $env:GOOGLE_GEMINI_BASE_URL; Token = $env:GEMINI_API_KEY } } }
+# Copilot 은 로그인 상태를 묻는 명령이 없다 — 로그인을 끝까지 지켜본 기록으로 안다(설치와 아래 `Invoke-SignIn` 이 남긴다)
+$CopilotRecord = Join-Path $RecordRoot 'copilot-login.ok'
+# 첫 말을 받는 꼴(`Say`) — claude · codex 는 자리 인자, 나머지 둘은 `-i`(첫 말을 받고 대화를 잇는다). 첫 말이 늘 `--add-dir` 앞이다 — claude 의 그
+#   깃발은 뒤에 오는 낱말을 다 폴더로 읽는다. `LinkArgs` 는 회사 연결로 열 때만 붙는다 — 회사 키로는 소넷으로 연다. `SignIn` 은 제 계정으로
+#   로그인하는 명령, `Drop` 은 이 콘솔에서 빼고 여는 환경변수다 — Copilot 은 저장한 로그인보다 그 토큰들을 먼저 써서, 다른 일에 둔 GitHub
+#   토큰이 있으면 로그인이 안 먹는다.
+# 줄의 차례가 맡기는 차례다 — 회사 키를 쓰는 도구가 앞이고 Copilot 이 끝이다.
+$Sonnet = @($ModelPicker | Where-Object { $_.model -match 'sonnet' })[0].model
 $Ais = @(
-  @{ Key = 'claude';      Label = 'Claude';      Cmd = 'claude';  Works = ${function:Test-ClaudeWorks};  Say = @();     AddDir = $true }
-  @{ Key = 'codex';       Label = 'Codex';       Cmd = 'codex';   Works = ${function:Test-CodexWorks};   Say = @();     AddDir = $false }
-  @{ Key = 'antigravity'; Label = 'Antigravity'; Cmd = 'agy';     Works = ${function:Test-AgyWorks};     Say = @('-i'); AddDir = $true }
-  @{ Key = 'copilot';     Label = 'Copilot';     Cmd = 'copilot'; Works = ${function:Test-CopilotWorks}; Say = @('-i'); AddDir = $true }
+  @{ Key = 'claude';      Label = 'Claude';      Cmd = 'claude';  Link = ${function:Get-ClaudeLink}; SignedIn = { Test-ClaudeLoggedIn };                 Say = @();     AddDir = $true
+     LinkArgs = '--model', $Sonnet; SignIn = 'auth', 'login'; Drop = @() }
+  @{ Key = 'codex';       Label = 'Codex';       Cmd = 'codex';   Link = ${function:Get-CodexLink};  SignedIn = { Test-SignedIn 'codex' 'login', 'status' };  Say = @();     AddDir = $false
+     LinkArgs = @(); SignIn = @('login'); Drop = @() }
+  @{ Key = 'antigravity'; Label = 'Antigravity'; Cmd = 'agy';     Link = ${function:Get-AgyLink};    SignedIn = { Test-SignedIn 'agy' 'login', '--status' };  Say = @('-i'); AddDir = $true
+     LinkArgs = @(); SignIn = @('login'); Drop = @() }
+  @{ Key = 'copilot';     Label = 'Copilot';     Cmd = 'copilot'; Link = {};                         SignedIn = { (Get-CopilotLoginRecord $CopilotRecord).State -eq 'ok' }; Say = @('-i'); AddDir = $true
+     LinkArgs = @(); SignIn = 'login', '--web-flow', '--host', 'https://github.com'; Drop = $CopilotAuthTokenNames }
 )
-# `Find-Ai [-Not <열쇠>]` → 도는 AI 하나(위 표의 행) · 없으면 `$null`. 사람이 고른 것(`-Prefer` · 없으면 지난 설치의 기록)부터 재고, 도는 것을
-#   만나면 멈춘다. 재다 던진 것은 안 도는 것이다. 1분을 넘기면 남은 것을 안 잰다 — 하나를 재는 데 길면 1분이라 창이
-#   기다리는 끝(`Read-AskFind`) 앞에 답이 선다. 도는 것을 못 만났는데 안 잰 것이나 답이 늦어 끊은 것이 있으면 `$script:findLate` 를 세운다 —
-#   「없다」가 아니라 「못 봤다」다.
+# `Get-AiState <AI>` → `key` 회사 연결이 걸렸다(그 키가 답하나는 `Get-KeyAnswer` 가 안다) · `works` 제 계정으로 로그인돼 있다 · `signin` 도는데 로그인
+#   전이다 · 빈 글 안 권한다(안 뜬다 · 제 API 키로 쓴다 · 로그인 명령이 없는 판이다). 답이 늦어 끊은 것도 빈 글이다 — 늦은 것을 「로그인 전」으로 읽지 않는다. 회사 연결이 걸렸으면 로그인을 안 묻는다 —
+#   그 연결이 로그인보다 앞서 쓰여, 로그인해도 안 풀린다.
+function Get-AiState($Ai) {
+  $slow = $script:ProbeTimedOut.Count
+  try {
+    if (-not (Test-Runs $Ai.Cmd '--version')) { return '' }
+    if (& $Ai.Link) { return 'key' }
+    if (& $Ai.SignedIn) { return 'works' }
+    if ($Ai.Key -eq 'copilot' -and -not (Test-CopilotLoginSupported)) { return '' }
+  } catch { return '' }
+  if ($script:ProbeTimedOut.Count -gt $slow) { '' } else { 'signin' }
+}
+# `Start-KeyAnswer <연결>` — 그 키가 답하나 묻기 시작한다. `Get-KeyAnswer <연결>` → 답을 기다려 `works` 나 못 쓰는 까닭(`Get-KeyWhyWord` 의 열쇠).
+#   키마다 한 번만 묻는다 — 예산도 회수도 키에 걸린다. 그 주소에 못 붙었거나 5xx 로 바로 답한 판(로컬 프록시가
+#   안 떴거나 고장이다)만 다른 주소를 쓰는 도구가 제 주소로 다시 묻는다. 끝까지 답이 없던 키는 또 안 기다린다.
+# 사내에서만 모델을 불러 본다 — 밖에서는 회사 키를 쓸 일이 없고, 제 돈으로 쓰는 키에 시험 부름을 안 보낸다(모델 목록으로 키만 본다).
+$script:keyAsks = @{}
+function Start-KeyAnswer($Link) {
+  $held = $script:keyAsks[$Link.Token]; $base = $Link.Base -replace '/v1/?$', ''
+  if ($held -and -not ($held.Quick -and $held.Base -ne $base)) { return }
+  $new = @{ Base = $base; State = ''; Ask = $null; Quick = $false }
+  if ((Get-Site) -eq 'inside') { $new.Ask = Start-KeyAsk $base $Link.Token (Get-KeyAskModel $ModelPicker) }
+  else { $new.State = switch (Test-GatewayKey $base $Link.Token) { 200 { 'works' } 401 { 'refused' } 403 { 'refused' } 0 { 'unreachable' } { $_ -ge 500 } { 'silent' } default { 'error' } } }
+  $script:keyAsks[$Link.Token] = $new
+}
+function Get-KeyAnswer($Link) {
+  if (-not $Link.Token) { return 'missing' }
+  Start-KeyAnswer $Link
+  $held = $script:keyAsks[$Link.Token]
+  if (-not $held.State) { $got = Read-KeyAsk $held.Ask; $held.State = $got.State; $held.Quick = $got.State -eq 'unreachable' -or ($got.State -eq 'silent' -and $got.Code) }
+  $held.State
+}
+# `Get-Site` → 이 PC 의 지금 자리(`inside` · `outside` · 못 재면 빈 글). 한 번 재고 든다.
+function Get-Site {
+  if ($null -eq $script:siteNow) { $script:siteNow = [string](Measure-Site (Read-Directive (Join-Path $KitRoot 'install.env') 'site-probe')).Site }
+  $script:siteNow
+}
+# `Get-SignInWay <열쇠>` → 이 자리에서 그 도구가 붙는 길 — `own` 제 계정 · `key` 회사 키 · 빈 글 이 자리에서 안 내놓는 도구.
+function Get-SignInWay([string]$Key) {
+  $row = $Products | Where-Object { $_.Key -eq $Key }
+  $off = (Get-Site) -eq 'outside'
+  if (-not (Test-ProductHere $row $off)) { '' } elseif ($off -or -not $row.Gateway) { 'own' } else { 'key' }
+}
+# `Get-LastPick` → 가장 나중 설치가 고른 도구(쉼표로 이은 글). 도중에 멈춘 판도 적어 두는 기록이 먼저고, 없으면 끝까지 간 판의 기록이다.
+function Get-LastPick { foreach ($f in 'last-pick.env', 'choices.env') { $p = (Read-EnvFile (Join-Path $RecordRoot $f))['pick']; if ($p) { return $p } } }
+# `Find-Ai [-Not <열쇠>]` → 맡길 AI 하나(위 표의 행에 `NeedSignIn` 칸을 더한 것) · 없으면 `$null`. 사람이 고른 것(`-Prefer` · 없으면
+#   `Get-LastPick`)이 먼저고, 차례는 — 고른 것 가운데 바로 되는 것 · 고른 것 가운데 로그인만 남은 것 · 안 고른 것 가운데 바로 되는 것. 사내의 「API 키로
+#   쓰기 · Copilot 으로 쓰기」는 고른 도구가 그대로 든다(창의 그 칸이 켜는 것이 그 도구들이다).
+# 회사 키의 답을 기다리는 동안 나머지 도구를 재 둔다 — 답이 안 오는 키가 다음 길까지 늦추지 않게.
+# 남기는 이름 — `$script:keyWhy` 회사 API 를 못 쓴 까닭의 열쇠 · `$script:tip` 안 고른 Copilot 을 권할 판이면 `copilot` · `$script:findLate` 맡길 것을
+#   못 만났는데 안 잰 것이나 답이 늦어 끊은 것이 있다(「없다」가 아니라 「못 봤다」). 1분을 넘기면 남은 것을 안 잰다 — 하나를 재는 데 길면 1분이라
+#   창이 기다리는 끝(`Read-AskFind`) 앞에 답이 선다.
 function Find-Ai([string]$Not) {
   Update-SessionEnv
   $since = [Diagnostics.Stopwatch]::StartNew(); $script:findLate = $false; $slow = $script:ProbeTimedOut.Count
-  $want = if ($Prefer) { $Prefer } else { (Read-EnvFile (Join-Path $RecordRoot 'choices.env'))['pick'] }
+  $script:keyWhy = ''; $script:tip = ''
+  $want = if ($Prefer) { $Prefer } else { Get-LastPick }
   $want = @("$want" -split '[,\s]+')
-  foreach ($ai in @($Ais | Where-Object { $want -contains $_.Key }) + @($Ais | Where-Object { $want -notcontains $_.Key })) {
-    if ($ai.Key -eq $Not) { continue }
-    if ($since.Elapsed.TotalSeconds -gt 60) { $script:findLate = $true; return }
-    $works = try { & $ai.Works } catch { $false }
-    if ($works) { return $ai }
+  $states = @{}; $signIn = $null
+  foreach ($chosen in $true, $false) {
+    $round = @($Ais | Where-Object { ($want -contains $_.Key) -eq $chosen -and $_.Key -ne $Not })
+    foreach ($ai in $round) {
+      if ($since.Elapsed.TotalSeconds -gt 60) { $script:findLate = -not $signIn; return $signIn }
+      if (-not $states.ContainsKey($ai.Key)) { $states[$ai.Key] = Get-AiState $ai }
+      $row = $ai.Clone(); $row.NeedSignIn = $false
+      $why = ''
+      if ($states[$ai.Key] -eq 'works') { return $row }
+      if ($states[$ai.Key] -eq 'key') {
+        $link = & $ai.Link
+        if ($link.Token) {
+          Start-KeyAnswer $link
+          foreach ($other in $round) {
+            $ask = $script:keyAsks[$link.Token].Ask
+            if (-not $ask.Task -or $ask.Task.IsCompleted) { break }
+            if (-not $states.ContainsKey($other.Key)) { $states[$other.Key] = Get-AiState $other }
+          }
+        }
+        $why = Get-KeyAnswer $link
+        if ($why -eq 'works') { return $row }
+      } elseif ($chosen -and $states[$ai.Key] -eq 'signin') {
+        $way = Get-SignInWay $ai.Key
+        if ($way -eq 'own' -and -not $signIn) { $row.NeedSignIn = $true; $signIn = $row }
+        elseif ($way -eq 'key') { $why = 'missing' }
+      }
+      if ($why -and -not $script:keyWhy) { $script:keyWhy = $why }
+    }
+    if ($signIn) { return $signIn }
   }
+  if ($script:keyWhy -and $want -notcontains 'copilot' -and (Get-Site) -eq 'inside') { $script:tip = 'copilot' }
   $script:findLate = $script:ProbeTimedOut.Count -gt $slow
 }
 #endregion
 
-#region 맡긴다 — 첫 말을 들려 이 콘솔에서 연다
+#region 맡긴다 — 로그인이 남았으면 그것부터 하고, 첫 말을 들려 이 콘솔에서 연다
 # 맡길 기록 — 가장 나중 판의 것이고, 없으면 창이 남긴 까닭(`window.log`)이다. 다 없으면 빈 글이다.
 function Get-LatestLog {
   $run = Get-LastRunLog $LogDir
@@ -142,11 +219,37 @@ function Get-FirstWords([string]$Root, [string]$LogPath) {
   "PAISetup 설치가 끝까지 되지 않았습니다. 먼저 $Root\install\ask-ai\ask-ai.md 를 읽고, 거기 적힌 대로 저를 도와주세요." +
     $(if ($LogPath) { " 이번 설치 기록은 $LogPath 입니다." })
 }
+# `Remove-Tokens <AI>` — 그 AI 의 저장한 로그인보다 앞서 쓰이는 환경변수를 이 콘솔에서만 뺀다. 사용자 · 기계 범위의 값은 그대로다. 내는 것 없음.
+function Remove-Tokens($Ai) { foreach ($n in $Ai.Drop) { Remove-Item -LiteralPath "env:$n" -ErrorAction SilentlyContinue } }
+# `Invoke-SignIn <AI>` — 제 계정 로그인을 이 콘솔에서 하고, 됐나를 `$script:signedIn` 에 적는다. 그 사이 이미 로그인돼 있으면 안 묻는다.
+# ⚠ **아무것도 안 돌려준다**(`Open-Ai` 의 ⚠ 와 같다). 로그인을 그만두는 Ctrl+C 는 그 CLI 만 끝낸다 — 이 콘솔까지 닫히면 기록을 보낼 곳을 못 말한다.
+function Invoke-SignIn($Ai) {
+  Remove-Tokens $Ai
+  if ((Get-AiState $Ai) -eq 'works') { $script:signedIn = $true; return }
+  $who = if ($Ai.Key -eq 'copilot' -and (Get-Site) -eq 'inside') { '회사 계정(EP아이디_PFM)으로 로그인하세요' } else { '쓰시는 계정으로 로그인하세요' }
+  Write-Host ''
+  Write-Host "  먼저 $($Ai.Label) 에 로그인합니다. 브라우저가 열리면 $who" -ForegroundColor Cyan
+  Write-Host '  · 로그인을 마치고 이 창으로 돌아오시면 그대로 이어집니다'
+  Write-Host '  · 그만두시려면 이 창에서 Ctrl+C 를 누르세요'
+  Write-Host ''
+  if (-not ('PAISetupAsk.Break' -as [type])) {
+    Add-Type -TypeDefinition 'namespace PAISetupAsk { public static class Break { static void Keep(object s, System.ConsoleCancelEventArgs e) { e.Cancel = true; } public static void Hold() { System.Console.CancelKeyPress += Keep; } public static void Free() { System.Console.CancelKeyPress -= Keep; } } }'
+  }
+  $argv = $Ai.SignIn
+  [PAISetupAsk.Break]::Hold()
+  try { & $Ai.Cmd @argv; $rc = $LASTEXITCODE }
+  catch { Write-Host "  ! $($Ai.Label) — $($_.Exception.Message)" -ForegroundColor Red; $rc = -1 }
+  finally { [PAISetupAsk.Break]::Free() }
+  # Copilot 은 로그인 명령의 종료 값이 유일한 답이다 — 설치가 읽는 그 기록을 남긴다. 못 남겨도 로그인은 된 것이다.
+  if ($Ai.Key -eq 'copilot') { $script:signedIn = $rc -eq 0; if ($script:signedIn) { try { Write-CopilotLoginRecord $CopilotRecord } catch { } } }
+  else { $script:signedIn = (Get-AiState $Ai) -eq 'works' }
+}
 # `Open-Ai <AI> <기록>` — 그 AI 와의 대화가 끝날 때까지 안 돌아오고, 열렸나를 `$script:opened` 에 적는다. 설치 기록이 든 폴더에서 연다 — 읽을
 #   것이 다 그 아래에 있다.
 # ⚠ **아무것도 안 돌려준다** — 이 함수나 이것을 부르는 함수(`Start-Ask`)의 답을 `if` · `=` · 파이프로 받으면 그 AI 의 화면 출력이 콘솔이
 #   아니라 그 답으로 들어가, 사람 앞에는 빈 창만 선다.
 function Open-Ai($Ai, [string]$LogPath) {
+  $linked = [bool](& $Ai.Link)
   $at = if (Test-Path -LiteralPath $RecordRoot) { $RecordRoot } else { $env:USERPROFILE }
   $more = if ($Ai.AddDir -and -not "$KitRoot\".StartsWith("$at\", 'OrdinalIgnoreCase')) { @('--add-dir', $KitRoot) } else { @() }
   Write-Host ''
@@ -154,9 +257,11 @@ function Open-Ai($Ai, [string]$LogPath) {
   Write-Host '  · 이 폴더를 믿느냐고 영어로 물으면(trust) Enter 를 누르세요'
   Write-Host '  · 고치기 전에 무엇을 할지 먼저 말씀드립니다'
   Write-Host '  · 같은 문제가 다른 분께 또 생기지 않게 제작자에게 보낼 글도 써 드립니다. 보시고 좋다고 하신 뒤에만 나갑니다'
+  if ($linked) { Write-Host '  · 한도를 넘었다거나 키가 맞지 않다는 말만 나오면 /exit 를 쳐서 끝내세요. 다른 길을 찾아 드립니다' }
   Write-Host ''
-  $argv = @($Ai.Say) + @(Get-FirstWords $KitRoot $LogPath) + $more
+  $argv = @(if ($linked) { $Ai.LinkArgs }) + @($Ai.Say) + @(Get-FirstWords $KitRoot $LogPath) + $more
   $took = [Diagnostics.Stopwatch]::StartNew()
+  Remove-Tokens $Ai
   Push-Location -LiteralPath $at
   try { & $Ai.Cmd @argv; $rc = $LASTEXITCODE }
   catch { Write-Host "  ! $($Ai.Label) — $($_.Exception.Message)" -ForegroundColor Red; $rc = -1 }
@@ -164,27 +269,49 @@ function Open-Ai($Ai, [string]$LogPath) {
   # 한참 이야기하다 끊은 것은 열린 것이다 — 뜨자마자 진 것만 가른다
   $script:opened = $rc -eq 0 -or $took.Elapsed.TotalSeconds -gt 30
 }
-# AI 없이 하는 길 — 기록을 제작자에게 보낸다
+# AI 없이 하는 길 — 회사 API 를 못 쓴 까닭이 있으면 그것부터 말하고, 기록을 제작자에게 보낸다
 function Write-NoAi([string]$LogPath) {
   $to = Read-Directive (Join-Path $KitRoot 'install.env') 'contact'
   Write-Host ''
+  if ($script:keyWhy) { Write-Host "  $(Get-KeyWhyWord $script:keyWhy). $(Get-TipWord $script:tip)" -ForegroundColor Yellow }
   Write-Host "  $(if ($to) { "아래 기록 파일을 $to 로" } else { '아래 기록 파일을 설치 파일을 보내 준 사람에게' }) 보내 주세요. 문제가 풀렸어도 보내 주시면 다음 판에서 고칩니다. 키는 들어 있지 않습니다." -ForegroundColor Yellow
   if ($LogPath) { Write-Host "  $LogPath" }
 }
-# `Start-Ask <AI> <기록>` — 연다. 못 연 AI 는 한 번 건너뛰고 다음으로 도는 것을 권하며, 그것도 없으면 사람이 할 일을 말한다. 종료 값은
-#   `$script:askRc` 에 적는다(`Open-Ai` 의 ⚠).
+# `Test-KeyStillAnswers <AI>` → 대화가 끝난 뒤 그 AI 의 회사 키가 거절되지 않나(회사 연결이 없으면 참). 한도 안내만 남기고 멈춘 도구도 제 화면은
+#   멀쩡히 열어 둬, 얼마나 오래 떠 있었나로는 이야기가 됐는지 모른다. 예산 · 회수만 거짓이다 — 한 번 답이 늦은 것으로 잘 끝난 대화를 실패로
+#   말하지 않는다. 거짓이면 까닭을 `$script:keyWhy` 에 적는다.
+function Test-KeyStillAnswers($Ai) {
+  Update-SessionEnv   # 대화 도중에 키를 갈았을 수 있다
+  $link = & $Ai.Link
+  if (-not $link) { return $true }
+  $script:keyAsks = @{}; $why = Get-KeyAnswer $link
+  if ($why -notin 'budget', 'refused') { return $true }
+  $script:keyWhy = $why; $false
+}
+# `Start-Ask <AI> <기록>` — 연다. 못 열었거나 회사 키가 답하지 않은 AI 는 한 번 건너뛰고 다음으로 맡길 것을 권하며, 그것도 없거나 로그인을 못
+#   마쳤으면 사람이 할 일을 말한다. 종료 값은 `$script:askRc` 에 적는다(`Open-Ai` 의 ⚠).
 function Start-Ask($Ai, [string]$LogPath) {
   if (-not $LogPath) { $LogPath = Get-LatestLog }
   $script:askRc = 0
-  Open-Ai $Ai $LogPath
-  if ($script:opened) { return }
-  Write-Host "  ! $($Ai.Label) — 열지 못했습니다. 이 PC 의 다른 AI 를 찾아봅니다" -ForegroundColor Yellow
-  $other = Find-Ai -Not $Ai.Key
-  if ($other -and (Confirm-Ask $other)) { Open-Ai $other $LogPath; if ($script:opened) { return } }
+  foreach ($next in $true, $false) {
+    if ($Ai.NeedSignIn) {
+      Invoke-SignIn $Ai
+      if (-not $script:signedIn) { Write-Host ''; Write-Host "  ! $($Ai.Label) 로그인을 마치지 못해 맡기지 못했습니다" -ForegroundColor Yellow; break }
+    }
+    Open-Ai $Ai $LogPath
+    $answers = Test-KeyStillAnswers $Ai
+    if ($script:opened -and $answers) { return }
+    Write-Host ''
+    Write-Host "  ! $($Ai.Label) — $(if ($answers) { '열지 못했습니다' } else { Get-KeyWhyWord $script:keyWhy })$(if ($next) { '. 다른 길을 찾아봅니다' })" -ForegroundColor Yellow
+    $was = $script:keyWhy
+    $Ai = if ($next) { Find-Ai -Not $Ai.Key }
+    if (-not $script:keyWhy) { $script:keyWhy = $was }
+    if (-not $Ai -or -not (Confirm-Ask $Ai)) { break }
+  }
   Write-NoAi $LogPath
   $script:askRc = 1
 }
-function Confirm-Ask($Ai) { (Read-Host "  $($Ai.Label) 에게 맡길까요? (Enter = 네 · n = 아니요)") -notmatch '^\s*(n|ㅜ|아니)' }
+function Confirm-Ask($Ai) { (Read-Host "  $($Ai.Label) 에$(if ($Ai.NeedSignIn) { ' 로그인하고' } else { '게' }) 맡길까요? (Enter = 네 · n = 아니요)") -notmatch '^\s*(n|ㅜ|아니)' }
 #endregion
 
 #region 내보낸다 — 가리고, 보이고, 쓰는 창을 연다
@@ -232,7 +359,7 @@ function Get-RunFacts {
   $os = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
   $log = if ($Log) { $Log } else { Get-LatestLog }
   $site = if ($log) { Select-String -LiteralPath $log -Pattern '네트워크 환경 = (사내|사외)' -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 1 }
-  $pick = (Read-EnvFile (Join-Path $RecordRoot 'choices.env'))['pick']
+  $pick = Get-LastPick
   "설치 프로그램 $(Get-KitVersion) · Windows $(if ([int]$os.CurrentBuildNumber -ge 22000) { 11 } else { 10 }) $($os.EditionID) $($os.CurrentBuildNumber).$($os.UBR) · $(if ($site) { $site.Matches[0].Groups[1].Value } else { '사내외 모름' }) · 고른 도구 $(if ($pick) { $pick } else { '모름' })"
 }
 function Set-Copied([string]$Text) { try { Set-Clipboard -Value $Text; $true } catch { $false } }
@@ -281,7 +408,8 @@ function Test-MailApp {
 
 if ($Find) {
   $ai = Find-Ai
-  Write-Output $(if ($ai) { "ai|$($ai.Key)|$($ai.Label)" } elseif ($script:findLate) { 'late|' } else { 'none|' })
+  $kind = if ($ai) { if ($ai.NeedSignIn) { 'signin' } else { 'ai' } } elseif ($script:findLate -and -not $script:keyWhy) { 'late' } else { 'none' }
+  Write-Output ($kind, $ai.Key, $ai.Label, $script:keyWhy, $script:tip -join '|')
   exit 0
 }
 if ($Mail -or $Issue) {
@@ -293,6 +421,7 @@ if ($Run) {
   Update-SessionEnv
   $ai = $Ais | Where-Object { $_.Key -eq $Run }
   if (-not $ai) { Write-Host "! 모르는 AI — $Run ($(@($Ais.Key) -join ' · '))" -ForegroundColor Red; exit 1 }
+  $ai.NeedSignIn = [bool]$SignIn
   Start-Ask $ai $Log
   Write-Host ''
   try { Read-Host '  Enter 를 누르면 이 창이 닫힙니다' | Out-Null } catch { }
@@ -300,9 +429,10 @@ if ($Run) {
 }
 # 콘솔에서 아무 인자 없이 부른 판
 Write-Host ''
-Write-Host '  이 PC 에서 쓸 수 있는 AI 를 찾고 있습니다…'
+Write-Host '  맡길 수 있는 AI 를 찾고 있습니다…'
 $ai = Find-Ai
-if (-not $ai) { Write-Host $(if ($script:findLate) { '  이 PC 에서 쓸 수 있는 AI 가 있는지 확인하지 못했습니다' } else { '  이 PC 에는 아직 쓸 수 있는 AI 가 없습니다' }); Write-NoAi $(if ($Log) { $Log } else { Get-LatestLog }); exit 1 }
+if ($ai -and $script:keyWhy) { Write-Host "  $(Get-KeyWhyWord $script:keyWhy)" -ForegroundColor Yellow }
+if (-not $ai) { Write-Host $(if ($script:keyWhy) { '  지금 맡길 수 있는 AI 가 없습니다' } elseif ($script:findLate) { '  이 PC 에서 쓸 수 있는 AI 가 있는지 확인하지 못했습니다' } else { '  이 PC 에는 아직 쓸 수 있는 AI 가 없습니다' }); Write-NoAi $(if ($Log) { $Log } else { Get-LatestLog }); exit 1 }
 if (-not (Confirm-Ask $ai)) { Write-NoAi $(if ($Log) { $Log } else { Get-LatestLog }); exit 0 }
 Start-Ask $ai $Log
 exit $script:askRc

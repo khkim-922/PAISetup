@@ -168,6 +168,7 @@ $WorkDirVar = 'PAISETUP_WORK'
 # 호환 형식 둘(선택 파일 `autorun.args` · 얼린 값 파일 `install.env`)은 새 기록이 없을 때만 읽고, 새 기록을 쓴 뒤 걷는다.
 $RecordRoot       = Join-Path $env:LOCALAPPDATA 'Claude Code Setup'
 $ChoiceRecord     = Join-Path $RecordRoot 'choices.env'
+$LastPickRecord   = Join-Path $RecordRoot 'last-pick.env'   # 이번 회차가 고른 도구(`pick=…`) — 깔기 전에 적는다. 도중에 멈춘 판을 맡을 AI 를 고르는 데만 쓴다(`ask-ai.ps1`)
 $LegacyChoiceArgs = Join-Path $RecordRoot 'autorun.args'
 $LegacyChoiceEnv  = Join-Path $RecordRoot 'install.env'
 $ChoiceKeys       = @('pick', 'vscode', 'devtools', 'personal', 'config-repo', 'gateway-url')
@@ -1114,6 +1115,15 @@ if (-not $PersonalRecord) { $PersonalRecord = 'none' }
 $personalByRepo = [bool]$configRepoUrls.Count
 }
 . Resolve-PersonalTools
+# 이번 회차가 고른 도구를 무엇이든 깔기 전에 적는다 — 도중에 멈춘 판에서도 다시 연 창 · 진행 창 · 콘솔이 고른 AI 에게 맡긴다. 설치 전체가 섰다는
+#   표지인 「회차를 넘기는 기록」(`$ChoiceRecord`)은 여전히 「마무리」가 쓴다. 걷어내기는 고른 것이 없는 판이라 안 적고, 못 적어도 설치는 간다.
+if (-not $Uninstalling -and -not $PickUnreadable) {
+  try {
+    [void][IO.Directory]::CreateDirectory($RecordRoot)
+    $lastPick = @(@($PickKeys) + @($PickHeld) | Where-Object { $_ }) -join ','
+    [IO.File]::WriteAllText($LastPickRecord, "pick=$(if ($lastPick) { $lastPick } else { $ChoiceNone })`r`n", (New-Object Text.UTF8Encoding $false))
+  } catch { Write-Host "  ! 고른 도구를 적어 두지 못함 — $(Say-Why $_)" -ForegroundColor Yellow }
+}
 # ── 고른 제품 — 갈 곳 표의 도구 이름으로 ( 「훅」 걸음) ──────
 # 손(`tool-homes.py`)의 조건 `pick` 이 읽는 값이라 표의 도구 이름(claude · codex · agy)으로 짓고, 표에 길은 없지만 세션 훅이
 #   폴더 신뢰를 거는 Copilot(`copilot`)도 싣는다 — 손은 그 이름을 아는 제품으로 넘긴다. 사용자 환경변수
@@ -3004,19 +3014,19 @@ if ($script:ProbeTimedOut.Count) {
 }
 . Write-UnmeasuredLines
 # 회사 키 — 이번 실행이 키를 새로 심은 판(처음 설치 · 키를 바꾼 실행)에서만 게이트웨이가 받아 주나 한 번 묻는다. 업데이트 · 자동
-#   실행은 같은 키를 다시 심을 뿐이라 안 묻는다. 모델을 안 부르고(`Test-GatewayKey` — 모델 목록 조회) 키만 알아본다.
+#   실행은 같은 키를 다시 심을 뿐이라 안 묻는다. 모델을 짧게 한 번 불러 본다(`Start-KeyAsk`) — 받아 주는 키도 그 달 예산이 막혔으면 아무 답도 못 낸다.
 # `$checks` 에 안 넣는다 — 안 맞는 키 · 막힌 망 · 한도는 이 설치가 못 세운 것이 아니고 고치는 것은 사람의 키 한 번이라, 빨강으로 세면
 #   멀쩡히 깔린 PC 가 실패로 끝난다. 못 쟀으면 못 쟀다고 말한다(조용히 넘기면 「맞다」와 같아 보인다).
-$keyRefused = $false   # 물리쳤으면 마친 화면의 「다음에 할 일」 첫 줄이 된다(`Get-NextSteps`)
+$keyState = ''   # 물리쳤거나 예산이 막혔거나 답이 없으면 마친 화면의 「다음에 할 일」 첫 줄이 된다(`Get-NextSteps`)
 if ($useGateway -and $PlantedNew['ANTHROPIC_AUTH_TOKEN'] -and $userEnv['ANTHROPIC_BASE_URL']) {
-  $keyCode = Test-GatewayKey $userEnv['ANTHROPIC_BASE_URL'] $Planted['ANTHROPIC_AUTH_TOKEN']
-  if ($keyCode -eq 200) {
-    Write-Host '  [O] 회사 키 — 게이트웨이가 받아 줌' -ForegroundColor Green
-  } elseif ($keyCode -eq 401 -or $keyCode -eq 403) {
-    $keyRefused = $true
-    Write-Host "  ! 회사 키 — 게이트웨이가 이 키를 받아 주지 않음 (응답 $keyCode) · 설치 창의 「바꾸기」에서 키를 다시 넣어 주세요" -ForegroundColor Yellow
-  } else {
-    Write-Host "  ! 회사 키 — 확인하지 못함 ($(if ($keyCode) { "응답 $keyCode" } else { '게이트웨이에 닿지 못함' }))" -ForegroundColor Yellow
+  $keyAsk = Read-KeyAsk (Start-KeyAsk $userEnv['ANTHROPIC_BASE_URL'] $Planted['ANTHROPIC_AUTH_TOKEN'] (Get-KeyAskModel $ModelPicker))
+  $keyState = $keyAsk.State
+  switch ($keyState) {
+    'works'   { Write-Host "  [O] 회사 키 — 게이트웨이가 받아 줌 · $(if ($keyAsk.Code -eq 429) { '지금은 요청이 몰려 답은 못 받음' } else { '모델이 답함' })" -ForegroundColor Green }
+    'refused' { Write-Host "  ! 회사 키 — 게이트웨이가 이 키를 받아 주지 않음 (응답 $($keyAsk.Code)) · 설치 창의 「바꾸기」에서 키를 다시 넣어 주세요" -ForegroundColor Yellow }
+    'budget'  { Write-Host '  ! 회사 키 — 이번 달 예산을 다 써서 모델이 답하지 않음 · 예산이 풀릴 때까지는 Copilot 을 쓰세요 (첫 화면의 「Copilot 으로 쓰기」)' -ForegroundColor Yellow }
+    'silent'  { Write-Host "  ! 회사 키 — 확인하지 못함 (모델을 불렀지만 $(if ($keyAsk.Code) { "답이 오지 않음 · 응답 $($keyAsk.Code)" } else { "$KeyAskSec 초 안에 답이 오지 않음" }))" -ForegroundColor Yellow }
+    default   { Write-Host "  ! 회사 키 — 확인하지 못함 ($(if ($keyAsk.Code) { "응답 $($keyAsk.Code)" } else { '게이트웨이에 닿지 못함' }))" -ForegroundColor Yellow }
   }
 }
 # gh 로그인 — 설정 저장소를 받는 PC 와 사외에서 Copilot 을 고른 PC 만 잰다. 첫째는 개인 쪽 gh · git 으로 설정 저장소를
@@ -3396,7 +3406,7 @@ if ($NoLaunch) {
   }
   # 다시 안 연 것은 낡은 채 떠 있는 앱이다 — 이번 설치가 띄운 앱(`$newlyLaunched`)과, 다시 열려다 안 뜬 것은 거기 안 든다.
   $nextSteps = @(Get-NextSteps -Offsite $offsite -Picks $PickKeys -Opened (@($opened) + @($newlyLaunched) | Where-Object { $_ }) `
-                   -Stale @($skip | Where-Object { $newlyLaunched -notcontains $_ }) -VsCode ([bool]($hasCode -and -not $NoVsCode)) -Changing:([bool]$Only) -KeyRefused:([bool]$keyRefused))
+                   -Stale @($skip | Where-Object { $newlyLaunched -notcontains $_ }) -VsCode ([bool]($hasCode -and -not $NoVsCode)) -Changing:([bool]$Only) -KeyState $keyState)
 }
 
 } catch {

@@ -16,28 +16,45 @@ function Start-AskFind([string]$Script, [string]$Prefer) {
     return @{ Proc = $p; Line = $p.StandardOutput.ReadLineAsync(); Since = [Diagnostics.Stopwatch]::StartNew() }
   } catch { return $null }
 }
-# `Read-AskFind <찾는 중인 자식>` → 아직이면 `$null`, 끝났으면 @{ Key; Label; Late } — 도는 AI 가 없으면 앞 둘이 빈 글이고, 못 물었거나 다 못
-#   봤으면 Late 도 참이다. 답 줄이 오는 대로 믿는다 — 재던 CLI 가 남긴 자식이 출력 통로를 쥐고 있으면 그 끝은 안 온다.
+# `Read-AskFind <찾는 중인 자식>` → 아직이면 `$null`, 끝났으면 @{ Key; Label; SignIn; Late; Why; Tip } — 맡길 AI 가 없으면 앞 둘이 빈 글이고,
+#   로그인부터 해야 하면 SignIn 이, 못 물었거나 다 못 봤으면 Late 가 참이다. Why 는 회사 API 를 못 쓴 까닭의 열쇠(`Get-KeyWhyWord`), Tip 은 권할
+#   도구(`Get-TipWord`)다. 답 줄이 오는 대로 믿는다 — 재던 CLI 가 남긴 자식이 출력 통로를 쥐고 있으면 그 끝은 안 온다.
 function Read-AskFind($Finding) {
-  $late = @{ Key = ''; Label = ''; Late = $true }
+  $late = @{ Key = ''; Label = ''; SignIn = $false; Late = $true; Why = ''; Tip = '' }
   if (-not $Finding) { return $late }
   while ($Finding.Line.IsCompleted) {
     $line = if ($Finding.Line.IsFaulted) { $null } else { $Finding.Line.Result }
-    if ($null -eq $line -or $line -ceq 'late|') { return $late }
-    if ($line -ceq 'none|') { return @{ Key = ''; Label = ''; Late = $false } }
-    if ($line -match '^ai\|([a-z]+)\|(.+)$') { return @{ Key = $Matches[1]; Label = $Matches[2].Trim(); Late = $false } }
+    if ($null -eq $line) { return $late }
+    if ($line -cmatch '^(ai|signin|none|late)\|([a-z]*)\|([^|]*)\|([a-z]*)\|([a-z]*)$') {
+      return @{ Key = $Matches[2]; Label = $Matches[3]; SignIn = $Matches[1] -ceq 'signin'; Late = $Matches[1] -ceq 'late'; Why = $Matches[4]; Tip = $Matches[5] }
+    }
     $Finding.Line = $Finding.Proc.StandardOutput.ReadLineAsync()
   }
   if ($Finding.Since.Elapsed.TotalSeconds -lt 150) { return $null }
   try { $Finding.Proc.Kill() } catch { }
   return $late
 }
-# `Open-AskAi <ask-ai.ps1> <열쇠> <기록> [-Keep]` — 새 콘솔 창에서 그 AI 를 연다. 못 띄우면 던진다. 내는 것 없음.
+# `Get-KeyWhyWord <까닭의 열쇠>` → 회사 API 를 못 쓴 까닭 한 마디(끝 마침표 없이). 모르는 열쇠 · 빈 글이면 빈 글이다.
+function Get-KeyWhyWord([string]$Why) {
+  switch ($Why) {
+    'budget'  { '회사 API 키는 이번 달 예산을 다 써서 지금은 답하지 않습니다' }
+    'refused' { '회사 API 키를 회사 서버가 받아 주지 않습니다. 키가 회수됐을 수 있습니다' }
+    'missing' { '회사 API 키를 이 PC 에서 찾지 못했습니다' }
+    'error'   { '회사 API 가 요청을 받아 주지 않았습니다' }
+    { $_ -in 'silent', 'unreachable' } { '회사 API 에 물었지만 답이 오지 않았습니다' }
+    default   { '' }
+  }
+}
+# `Get-TipWord <권할 도구>` → 이어 갈 길 한 문장. 권할 것이 없으면 빈 글이다.
+function Get-TipWord([string]$Tip) { if ($Tip -eq 'copilot') { 'Copilot 을 쓰실 수 있으면 설치 창 첫 화면에서 「Copilot 으로 쓰기」도 켜고 다시 설치하세요' } else { '' } }
+# `Get-AskWord <이름> <로그인부터>` → 맡기는 단추의 글.
+function Get-AskWord([string]$Label, [bool]$SignIn) { if ($SignIn) { "$Label 에 로그인하고 맡기기" } else { "$Label 에게 맡기기" } }
+# `Open-AskAi <ask-ai.ps1> <열쇠> <기록> [-SignIn] [-Keep]` — 새 콘솔 창에서 그 AI 를 연다(`-SignIn` 이면 거기서 로그인부터). 못 띄우면 던진다. 내는 것 없음.
 #   `-Keep` 은 걷어낸 뒤라 이 창이 닫히면 설치 폴더가 지워지는 판이다 — 사본을 먼저 지어 거기서 연다. 새 콘솔의 현재 폴더는 늘 설치 폴더
 #   밖이다: 어느 프로그램의 현재 폴더인 동안에는 윈도우가 그 폴더를 못 지운다.
-function Open-AskAi([string]$Script, [string]$Key, [string]$Log, [switch]$Keep) {
+function Open-AskAi([string]$Script, [string]$Key, [string]$Log, [switch]$SignIn, [switch]$Keep) {
   if ($Keep) { $Script = Join-Path (Copy-AskKit (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Script)))) 'install\ask-ai\ask-ai.ps1' }
-  $line = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Run {1}{2}' -f $Script, $Key, $(if ($Log) { " -Log `"$Log`"" })
+  $line = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Run {1}{2}{3}' -f $Script, $Key, $(if ($SignIn) { ' -SignIn' }), $(if ($Log) { " -Log `"$Log`"" })
   Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList $line -WorkingDirectory $env:SystemRoot | Out-Null
 }
 # `Copy-AskKit <설치 폴더>` → 맡기는 데 드는 파일만 옮긴 임시 폴더(설치 폴더와 같은 짜임).
@@ -46,7 +63,7 @@ function Copy-AskKit([string]$KitRoot) {
   $to = Join-Path ([IO.Path]::GetTempPath()) 'paisetup-ask-ai'
   foreach ($d in 'install\lib', 'install\ui') { New-Item -ItemType Directory -Path (Join-Path $to $d) -Force -ErrorAction Stop | Out-Null }
   Copy-Item -LiteralPath (Join-Path $KitRoot 'install\ask-ai') -Destination (Join-Path $to 'install') -Recurse -Force -ErrorAction Stop
-  foreach ($f in 'install.ps1', 'VERSION', 'TROUBLESHOOTING.md', 'UNINSTALL.md', 'install\ui\hide-address.ps1', 'install\lib\process.ps1', 'install\lib\local-proxy.ps1', 'install\lib\claude.ps1', 'install\lib\gh.ps1') {
+  foreach ($f in 'install.ps1', 'VERSION', 'TROUBLESHOOTING.md', 'UNINSTALL.md', 'install\tables.ps1', 'install\ui\hide-address.ps1', 'install\lib\packages.ps1', 'install\lib\process.ps1', 'install\lib\local-proxy.ps1', 'install\lib\claude.ps1', 'install\lib\gh.ps1') {
     Copy-Item -LiteralPath (Join-Path $KitRoot $f) -Destination (Join-Path $to $f) -Force -ErrorAction Stop
   }
   $directives = @(Get-Content -LiteralPath (Join-Path $KitRoot 'install.env') -Encoding UTF8 | Where-Object { $_ -match '^\s*#' })

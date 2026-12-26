@@ -8,8 +8,8 @@
 # 안 하는 것: 설치에 아무것도 안 넘기고 빗장을 안 쥔다. 기록은 쓰기 · 지우기를 막지 않게 연다. 무엇이 지든 조용히 나간다 — 몸통은
 #   이 창을 기다리지 않는다.
 # 끝: 몸통이 `자동 실행 완료 (코드 0)` 을 적으면 「완료」를 보이고 몇 초 뒤 스스로 닫는다. 0 이 아니거나 그 줄 없이 몸통이 끝나면
-#   「완료하지 못함 — 기록 보기」를 보이고 사람이 누를 때까지 남는다. 그때 이 PC 에서 도는 AI 가 있으면 「<이름> 에게 맡기기」가 앞에
-#   서고, 없으면 기록을 보낼 곳을 댄다. 「숨기기」는 이 창만 닫고 설치는 그대로 간다.
+#   「완료하지 못함 — 기록 보기」를 보이고 사람이 누를 때까지 남는다. 그때 고른 AI 에게 맡길 수 있으면 「<이름> 에게 맡기기」(로그인 전이면
+#   「<이름> 에 로그인하고 맡기기」)가 앞에 서고, 없으면 기록을 보낼 곳을 댄다. 「숨기기」는 이 창만 닫고 설치는 그대로 간다.
 param([string]$Log, [int]$WatchPid, [string]$From, [switch]$Detached)
 $ErrorActionPreference = 'Stop'
 
@@ -49,7 +49,7 @@ $WindowXaml = @'
 # 주소 가리기 `Hide-Address` — 아래 자리에 설치기가 `install/ui/hide-address.ps1` 을 끼운다.
 # @@HIDE@@
 
-# AI 에게 맡기는 손 `Start-AskFind` · `Read-AskFind` · `Open-AskAi` — 아래 자리에 설치기가 `install/ask-ai/ask-hands.ps1` 을 끼운다.
+# AI 에게 맡기는 손 `Start-AskFind` · `Read-AskFind` · `Get-KeyWhyWord` · `Get-TipWord` · `Get-AskWord` · `Open-AskAi` — 아래 자리에 설치기가 `install/ask-ai/ask-hands.ps1` 을 끼운다.
 # 그 도구는 설치 폴더에 있고, 폴더가 걷혔으면 맡기는 길도 안 선다. 보낼 곳은 설치 묶음의 값(`#contact`)이다.
 $AskScript = '@@ASK@@'
 $Contact   = '@@CONTACT@@'
@@ -155,8 +155,17 @@ function Complete-AskFind {
   $found = Read-AskFind $script:finding
   if (-not $found) { return $false }
   $script:asking = $false
-  if ($found.Key) { $aAsk.Content = "$($found.Label) 에게 맡기기"; $script:askKey = $found.Key; $aAsk.Visibility = 'Visible' }
-  elseif ($Contact) { $lLast.Text = "기록 파일을 $Contact 로 보내 주세요"; $lLast.ToolTip = '이 PC 에서 쓸 수 있는 AI 를 찾지 못했습니다. 문제가 풀렸어도 보내 주시면 다음 판에서 고칩니다. 파일에 키는 들어 있지 않습니다' }
+  $why = Get-KeyWhyWord $found.Why
+  if ($found.Key) {
+    $aAsk.Content = Get-AskWord $found.Label $found.SignIn; $aAsk.Visibility = 'Visible'
+    $script:askKey = $found.Key; $script:askSignIn = $found.SignIn
+    if ($why) { $lLast.Text = $why }
+  } elseif ($Contact) {
+    $lLast.Text = "$(if ($why) { "$why. " })기록 파일을 $Contact 로 보내 주세요"
+    $lLast.ToolTip = @($(if ($why) { Get-TipWord $found.Tip } else { '이 PC 에서 쓸 수 있는 AI 를 찾지 못했습니다' }), '문제가 풀렸어도 보내 주시면 다음 판에서 고칩니다. 파일에 키는 들어 있지 않습니다' | Where-Object { $_ }) -join '. '
+  }
+  # 까닭은 한 줄에 다 안 든다 — 접어 보인다(창은 커져도 아래 끝에 붙어 있다)
+  if ($why) { $lLast.TextWrapping = 'Wrap' }
   return $true
 }
 
@@ -192,6 +201,7 @@ try {
   $script:finding = $null
   $script:asking  = $false
   $script:askKey  = ''
+  $script:askSignIn = $false
   $script:grewAt  = Get-Date
 
   # 창과 그 칸(제목 · 단계 · 막대 · 마지막 줄 · 링크 셋)을 짓는다
@@ -251,7 +261,7 @@ try {
     try { Start-Process -FilePath $Log } catch { try { Start-Process -FilePath 'notepad.exe' -ArgumentList ('"' + $Log + '"') } catch { } }
     if ($script:final -eq 'bad') { $f.Close() }
   })
-  $aAsk.Add_Click({ try { Open-AskAi $AskScript $script:askKey $Log; $f.Close() } catch { $aAsk.Visibility = 'Collapsed' } })
+  $aAsk.Add_Click({ try { Open-AskAi $AskScript $script:askKey $Log -SignIn:$script:askSignIn; $f.Close() } catch { $aAsk.Visibility = 'Collapsed' } })
   $aHide.Add_Click({ $f.Close() })
   $f.Add_ContentRendered({ Show-State; $timer.Start() })
 

@@ -145,11 +145,14 @@ function Stop-App($App) {
 # `Get-NextSteps` → 설치를 마친 사람이 할 일의 줄들(`  1. 할 일 — 덧말`). 몸통이 `$NextStepsHead` 줄 아래에 그대로 찍고, 설치 창의 마친
 #   화면이 그 줄로 할 일을 보인다 — 창이 제 글로 다시 지으면 자리 · 고른 도구 · 연 앱이 갈리는 날 한쪽만 낡는다.
 # 받는 것 — 자리 · 고른 제품 열쇠 · 떠 있는 앱 이름(이번에 연 것 · 깔리며 제가 뜬 것) · 다시 열지 않아 낡은 채 떠 있는 앱 이름 · VS Code 를
-#   쓰나 · 「바꾸기」 묶음인가 · 끝 확인에서 게이트웨이가 새 키를 물리쳤나. 화면을 안 만지고 묻지도 않는다.
+#   쓰나 · 「바꾸기」 묶음인가 · 끝 확인에서 새 키가 낸 답(`Read-KeyAsk` 의 State · 안 물었으면 빈 글). 화면을 안 만지고 묻지도 않는다.
 $NextStepsHead = '── 다음에 할 일'
-function Get-NextSteps([bool]$Offsite, [string[]]$Picks, [string[]]$Opened, [string[]]$Stale, [bool]$VsCode, [switch]$Changing, [switch]$KeyRefused) {
+function Get-NextSteps([bool]$Offsite, [string[]]$Picks, [string[]]$Opened, [string[]]$Stale, [bool]$VsCode, [switch]$Changing, [string]$KeyState) {
   $todo = @()
-  if ($KeyRefused) { $todo += 'API 키를 다시 넣어 주세요 — 회사 게이트웨이가 이 키를 받아 주지 않았습니다. 설정으로 돌아가 키를 고치고 곁의 [바꾸기]를 누르시면 됩니다' }
+  if ($KeyState -eq 'refused') { $todo += 'API 키를 다시 넣어 주세요 — 회사 게이트웨이가 이 키를 받아 주지 않았습니다. 설정으로 돌아가 키를 고치고 곁의 [바꾸기]를 누르시면 됩니다' }
+  if ($KeyState -in 'budget', 'silent') {
+    $todo += "$(if ($KeyState -eq 'budget') { 'API 키의 이번 달 예산이 다 찼습니다 — 예산이 풀릴 때까지 API 키로 쓰는 도구는 답하지 않습니다' } else { 'API 키로 물어도 답이 오지 않았습니다 — 계속 그러면 API 키로 쓰는 도구는 답하지 않습니다' }). $(if ($Picks -contains 'copilot') { 'Copilot 은 그대로 쓰실 수 있습니다' } else { '그동안 쓰시려면 설정으로 돌아가 「Copilot 으로 쓰기」도 켜고 설치하시면 됩니다' })"
+  }
   # 데스크탑 앱은 창을 닫아도 트레이에 남고, VS Code 는 창을 다 닫으면 꺼진다
   $tray = @($Stale | Where-Object { $_ -ne 'VS Code' })
   if ($tray) { $todo += "$($tray -join ' · ') 앱을 완전히 끄고 새로 여세요 — 시계 옆 트레이에서 꺼야 합니다. 창만 닫으면 방금 설치한 것이 적용되지 않습니다" }
