@@ -176,10 +176,9 @@ try {
   $f = [Windows.Markup.XamlReader]::Parse($WindowXaml)
   $lTitle = $f.FindName('Title'); $lCell = $f.FindName('Cell'); $bar = $f.FindName('Bar'); $lLast = $f.FindName('Last')
   $aLog = $f.FindName('ALog'); $aHide = $f.FindName('AHide'); $dots = $f.FindName('Dots')
-  $Tone = @{}
-  foreach ($kv in @{ Ok = '#17545A'; Bad = '#A93D0C'; Ink = '#14282B'; Sun = '#FFCF56'; Dim = '#6F9FA2'; BadDot = '#D9572B' }.GetEnumerator()) {
-    $Tone[$kv.Key] = (New-Object Windows.Media.BrushConverter).ConvertFromString($kv.Value)
-  }
+  # 색의 진본은 몸통이 창의 꼴에 끼워 준 옷(`theme.xaml`)이다
+  $Tone = @{ Ok = 'Teal'; Bad = 'Rust'; Ink = 'Ink'; Sun = 'Sun'; Dim = 'RailEdge'; BadDot = 'RailBad' }
+  foreach ($k in @($Tone.Keys)) { $Tone[$k] = $f.FindResource($Tone[$k]) }
   foreach ($s in $Stages) { $e = New-Object Windows.Shapes.Ellipse; $e.Width = 6; $e.Height = 6; $e.Margin = '2,0'; [void]$dots.Children.Add($e) }
   try {
     $frames = [Windows.Media.Imaging.BitmapDecoder]::Create((New-Object Uri $IconPath), 'None', 'OnLoad').Frames
