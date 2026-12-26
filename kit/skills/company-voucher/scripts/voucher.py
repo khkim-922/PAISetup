@@ -1,27 +1,38 @@
 """전자전표 스킬의 얇은 명령 — 곁의 손(``eacc.py``)으로 전자전표 모니터링에서 전표를 찾고, 한 건의 결재 흐름 · 첨부를 보고, 첨부를 받는다.
 
 부르는 꼴 · 인자 · 종료 값은 ``--help`` 가 낸다. 짜임 — ``main`` 이 세션 전 거름(``GUARDS``)의 값을 세션 한 판(``ep_command.guarded_session``) 안에서 명령의 손(``HANDS``)에
-넘긴다. ``find`` 는 목록 한 쪽을 줄로 고르고(``row_of``), ``show`` 는 전표번호 하나의 줄 · 결재 라인(``approvals``) · 첨부를 모으고, ``save``
-는 첨부를 받아 폴더에 쓴다(``save_files``). 앱에 아무것도 쓰지 않는다 — PC 에 남는 것은 ``save`` 가 받은 파일뿐이다.
+넘긴다. ``find`` 는 거르는 칸을 한 해씩 끊은 물음들(``pieces_of``)로 목록을 모아(``gather``) 줄로 고르고(``row_of``), ``show`` 는 전표마다의
+줄 · 결재 라인(``approvals``) · 첨부를 모으고, ``save`` 는 첨부를 받아 폴더에 쓴다(``save_files``). 앱에 아무것도 쓰지 않는다 — PC 에 남는 것은
+``find --out`` 의 표와 ``save`` 가 받은 파일뿐이다.
 """
 
 from __future__ import annotations
 
 import argparse
 import html
+import json
 import pathlib
 import re
 import sys
+from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
 
 HERE = pathlib.Path(__file__).resolve().parent
 MAIL_SCRIPTS = HERE.parents[1] / "company-mail" / "scripts"   # 형제 스킬 — 첨부를 파일로 남기는 손(``attachments``)이 산다
 sys.path.insert(0, str(HERE.parents[1] / "ep-login" / "scripts"))   # 형제 스킬 — ``-I`` 로 돌면 어느 폴더도 sys.path 에 없다
 import ep_command  # noqa: E402
+import ledger_core  # noqa: E402
 from ep_command import EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_TOOL, Stop  # noqa: E402
 
 BILL = re.compile(r"\d{10}")                  # 전표번호의 꼴 — SAP 전표번호(BKPF.BELNR) 열 자리
 DAY = re.compile(r"\d{8}")                    # 전기일의 꼴 — YYYYMMDD
-MOST = 30                                     # find 한 쪽의 줄 수
+YEAR = re.compile(r"\d{4}")                   # 회계년도의 꼴
+MOST = 30                                     # find 의 답에 싣는 줄의 끝 — 우리가 정한 값이다(화면이 준 값이 아니다)
+PAGE = 100                                    # find --out 이 한 번에 청하는 줄 수 — 서버가 덜 주면 덜 준 대로 잇고, 끝내 모자라면 답이 말한다
+ASK_ROWS = 3000                               # 걸린 줄이 이만큼을 넘으면 다 받기 전에 사용자에게 묻는다
+SPAN_DAYS = 366                               # 물음 하나가 덮는 날의 끝 — 한 해(윤년까지). 더 긴 기간은 이만큼씩 끊어 묻는다
+MOST_ASKS = 5                                 # 기다리는 채로 차례로 묻는 물음의 끝 — 넓은 목록은 물음 하나가 서버에서 수십 초 돈다
+MOST_BILLS = 20                               # show · save 한 판의 전표 수
 # find 의 거르는 칸 — (인자, 앱의 칸, 꼴, 도움말). 꼴: list 쉼표로 여럿 · pick 이름 표(eacc 의 표)에서 여럿 · text 말 하나 · flag 고르기 하나.
 # 화면 상세 검색의 칸 전부다 — 날 기간 셋(전기일 · 증빙일 · 지급기산일)과 총액 기간은 DATES · --min · --max 가 든다
 FILTERS = (
@@ -51,7 +62,15 @@ ROW = (   # 줄에 싣는 칸 — (답의 이름, 앱의 칸). 차례가 답의 
 APPROVAL_ROW = re.compile(r"<tr>\s*<td[^>]*>([^<]*결재라인[^<]*)</td>(.*?)</tr>", re.S)   # 상세 화면의 결재 라인 한 줄
 CELL = re.compile(r"<td[^>]*>(.*?)</td>", re.S)
 APPROVAL_KEYS = ("line", "state", "name", "dept", "role", "at", "empno")   # 결재 라인 한 줄의 칸 — 화면의 열 차례
-NEXT_FIND = "다음: 한 건의 결재 흐름 · 첨부는 show <전표번호> · 더 보려면 --page {}"
+NEXT_FIND = "다음: 결재 흐름 · 첨부는 show <전표번호 …>(여럿을 한 번에)"
+REST = "전부와 합계는 같은 명령에 --out <파일.json|파일.md> 을 붙여 받는다"
+NEXT_TABLE = "다음: 물음에 든 것은 이 표에서 센다 · 엑셀로 건넬 표면 이 파일로 스킬 report-plan 의 엑셀 안내를 따라 짓는다"
+TOO_MANY = ("받지 않았다 — 걸린 전표가 {count} 줄이라 목록을 {asks} 번 더 물어야 한다. 다음: 사용자에게 그 수를 말하고 다 받을지, 기간 · 부서 따위로"
+            " 줄일지 묻는다. 다 받자고 하면 같은 명령에 --long 을 붙여 배경으로 띄운다")
+SHORT = "목록이 {count} 줄이라고 했는데 {got} 줄만 왔다 — 빠진 줄이 있어 합계를 안 낸다. 다음: 기간을 줄여 다시 받는다"
+TOO_LONG = ("찾는 기간이 길어 한 해씩 {asks} 번을 차례로 물어야 한다. 다음: 사용자에게 그 기간이 다 드는지 묻고 줄인다. 다 든다고 하면 같은 명령에 --long 을"
+            " 붙여 배경으로 띄운다")
+REPEATED = "같은 전표가 여러 줄로 와 합계를 안 낸다 — 총액은 전표마다의 값이라 줄마다 더하면 부푼다. 다음: 전표번호로 묶어 센다"
 NEXT_SHOW = "다음: 첨부를 읽으려면 save <전표번호> --out <폴더> 로 받아 그 파일을 연다"
 
 
@@ -61,6 +80,16 @@ def bill_of(text: str) -> str:
     if not BILL.fullmatch(word):
         raise Stop(EXIT_ARGS, "args", f"전표번호는 열 자리 숫자다: {word!r}. 다음: BI · 메일에서 받은 번호를 그대로 준다")
     return word
+
+
+def bills_of(words: list) -> list:
+    """전표번호 인자들(빈칸 · 쉼표로 여럿) → 겹치지 않는 번호 목록 — 꼴이 아니거나 ``MOST_BILLS`` 를 넘으면 Stop(인자)."""
+    bills = list(dict.fromkeys(bill_of(w) for word in words for w in word.split(",") if w.strip()))
+    if not bills:
+        raise Stop(EXIT_ARGS, "args", "전표번호를 하나는 준다")
+    if len(bills) > MOST_BILLS:
+        raise Stop(EXIT_ARGS, "args", f"한 번에 {MOST_BILLS} 건까지다: {len(bills)} 건. 다음: 물음에 드는 것만 고르거나 나눠 부른다")
+    return bills
 
 
 def day_of(text: str | None, lead: str) -> str:
@@ -97,13 +126,15 @@ def approvals(page: str) -> list:
     return out
 
 
-def one(app, bill: str) -> dict:
-    """전표번호 하나의 목록 줄 — 없으면 Stop(인자)."""
-    got = app.monitoring({"erpbill": bill}, 1, 5).get("rows") or []
-    rows = [r for r in got if r.get("ERPBILL") == bill]
-    if not rows:
-        raise Stop(EXIT_ARGS, "args", f"전자전표 모니터링에 전표 {bill} 이 없다 — 전자전표로 올라온 전표만 든다. 다음: SAP 에서 바로 친 전표라 SAP 화면에서 본다")
-    return rows[0]
+def lines_of(app, bills: list) -> dict:
+    """전표번호들의 목록 줄 {번호: 줄} — 없는 번호는 빠지고, 하나도 없으면 Stop(인자)."""
+    found: dict = {}
+    for r in gather(app, [{"erpbill": ",".join(bills)}], PAGE, True, True)[1]:
+        found.setdefault(r.get("ERPBILL"), r)
+    out = {bill: found[bill] for bill in bills if bill in found}
+    if not out:
+        raise Stop(EXIT_ARGS, "args", f"전자전표 모니터링에 전표 {' · '.join(bills)} 이 없다 — 전자전표로 올라온 전표만 든다. 다음: SAP 에서 바로 친 전표라 SAP 화면에서 본다")
+    return out
 
 
 def files_of(app, bill: str) -> list:
@@ -130,8 +161,44 @@ def picked(kind: str, value: str, flag: str, eacc) -> str:
     return value.strip() if kind == "text" else ",".join(words)
 
 
+def _day(word: str) -> date:
+    """YYYYMMDD → 날."""
+    return date(int(word[:4]), int(word[4:6]), int(word[6:]))
+
+
+def pieces_of(args, eacc) -> list:
+    """find 의 인자 → 앱에 물을 칸 묶음들, 새 기간부터 — 물음 하나는 ``SPAN_DAYS`` 를 안 넘는다. 전표번호를 짚었으면 그대로 하나다. ``MOST_ASKS`` 를 넘으면 ``--long`` 없이는 Stop(인자). 기간을 안 줬으면
+    회계년도의 그 해들, 그것도 없으면 전기일로 지난 한 해와 앞으로 한 해를 건다 — 월말로 잡아 둔 전표는 전기일이 앞날이다. ``--out`` 의 확장자가 틀렸거나 기간이 거꾸로면 Stop(인자)."""
+    if args.out:
+        ep_command.refuse_table_kind(args.out)
+    asked = conditions_of(args, eacc)
+    if "erpbill" in asked:
+        return [asked]
+    key = next((k for _, k, _ in DATES if f"{k}_start" in asked), None)
+    if key is None:
+        key, today = DATES[0][1], date.today()
+        years = asked.get("erpbillyear", "").split(",") if "erpbillyear" in asked else []
+        if any(not YEAR.fullmatch(y) for y in years):
+            raise Stop(EXIT_ARGS, "args", f"--year 는 네 자리 해다: {asked['erpbillyear']!r}")
+        spans = [(date(int(y), 1, 1), date(int(y), 12, 31)) for y in sorted(set(years), reverse=True)] or [
+            (today + timedelta(days=1), today + timedelta(days=SPAN_DAYS)), (today - timedelta(days=SPAN_DAYS - 1), today)]
+    else:
+        spans = [(_day(asked[f"{key}_start"]), _day(asked[f"{key}_end"]))]
+        if spans[0][0] > spans[0][1]:
+            raise Stop(EXIT_ARGS, "args", f"기간이 거꾸로다: {spans[0][0]} ~ {spans[0][1]}. 다음: 앞 날을 -from 에 준다")
+    out = []
+    for first, end in spans:
+        while end >= first:
+            start = max(first, end - timedelta(days=SPAN_DAYS - 1))
+            out.append({**asked, f"{key}_start": start.strftime("%Y%m%d"), f"{key}_end": end.strftime("%Y%m%d")})
+            end = start - timedelta(days=1)
+    if len(out) > MOST_ASKS and not args.long:
+        raise Stop(EXIT_ARGS, "args", TOO_LONG.format(asks=len(out)))
+    return out
+
+
 def conditions_of(args, eacc) -> dict:
-    """find 의 인자 → 앱의 상세 검색 칸. 거르는 것이 하나도 없거나(30 만 건 전부를 묻지 않는다) 날 기간에 -to 만 있으면 Stop(인자)."""
+    """find 의 인자 → 앱의 상세 검색 칸. 거르는 것이 하나도 없거나(무엇을 찾는지 모르고 묻지 않는다) 날 기간에 -to 만 있으면 Stop(인자)."""
     out = {}
     for flag, key, kind, _ in FILTERS:
         value = getattr(args, ep_command.flag_dest(flag))
@@ -148,27 +215,104 @@ def conditions_of(args, eacc) -> dict:
         if getattr(args, flag) is not None:
             out[key] = str(getattr(args, flag))
     if not out:
-        raise Stop(EXIT_ARGS, "args", "거를 것을 하나는 준다 — 아무것도 안 주면 30 만 건 전부다. 다음: --text <적요 말> 이나 --posted-from <날>")
+        raise Stop(EXIT_ARGS, "args", "거를 것을 하나는 준다 — 무엇을 찾는지가 없다. 다음: --text <적요 말> 이나 --posted-from <날>")
     return out
 
 
-def do_find(args, app, conditions: dict) -> dict:
-    """목록 한 쪽 — 화면 상세 검색의 칸(``conditions`` — 거름 ``conditions_of`` 가 지었다)을 아무 조합으로."""
-    got = app.monitoring(conditions, args.page, MOST)
-    out = {"count": got.get("records"), "page": got.get("page"), "pages": got.get("total"),
-           "rows": [row_of(r) for r in got.get("rows") or []]}
-    if (got.get("total") or 0) > args.page:
-        out["next"] = NEXT_FIND.format(args.page + 1)
+def gather(app, pieces: list, size: int, whole: bool, long: bool) -> tuple[int, list | None]:
+    """물음마다 목록을 ``size`` 줄씩 받아 (걸린 줄 수, 받은 날 줄들)로 낸다. ``whole`` 이 아니면 물음마다 첫 쪽만 받는다. 다 받을 줄이 ``ASK_ROWS`` 를
+    넘는데 ``long`` 이 아니면 첫 쪽에서 멈추고 줄 자리에 None 을 낸다. 받는 사이 새 전표가 끼면 쪽이 밀려 같은 줄이 두 번 와, 똑같은 줄은 한 번만 싣는다. 물음이 여럿이면
+    앱의 차례(새 결재부터)가 물음 안에서만 서서, 기안일로 다시 세운다."""
+    firsts = [app.monitoring(piece, 1, size) for piece in pieces]
+    counts = [int(got.get("records") or 0) for got in firsts]
+    if whole and sum(counts) > ASK_ROWS and not long:
+        return sum(counts), None
+    seen: dict = {}
+    for piece, got, count in zip(pieces, firsts, counts):
+        rows, page, here = got.get("rows") or [], 1, 0
+        while rows:
+            here += len(rows)
+            seen.update((json.dumps(r, ensure_ascii=False, sort_keys=True), r) for r in rows)
+            if not whole or here >= count:
+                break
+            page += 1
+            rows = app.monitoring(piece, page, size).get("rows") or []
+    rows = list(seen.values())
+    return sum(counts), rows if len(pieces) == 1 else sorted(rows, key=lambda r: str(r.get("APPDATE") or ""), reverse=True)
+
+
+def sums_of(rows: list) -> list:
+    """전표상태마다 줄 수와 총액의 합 [{bill_state, count, total}] — 삭제 · 역분개한 전표가 산 전표와 한 합에 안 섞인다. 수로 안 읽히는 총액이 있으면 그 상태의
+    합 대신 ``unread`` 에 그 줄 수를 낸다."""
+    out: dict = {}
+    for row in rows:
+        cell = out.setdefault(str(row.get("bill_state", "")), {"count": 0, "total": Decimal(0), "unread": 0})
+        cell["count"] += 1
+        try:
+            cell["total"] += Decimal(str(row.get("total", "")).replace(",", ""))
+        except InvalidOperation:
+            cell["unread"] += 1
+    return [{"bill_state": state, "count": c["count"], **({"unread": c["unread"]} if c["unread"] else {"total": format(c["total"], "f")})}
+            for state, c in out.items()]
+
+
+def do_find(args, app, pieces: list) -> dict:
+    """목록 — 화면 상세 검색의 칸을 아무 조합으로(``pieces`` — 거름 ``pieces_of`` 가 한 해씩 끊었다). 답에는 새 줄부터 ``MOST`` 줄까지 싣고, ``--out`` 이면
+    전부 받아 표 파일로 쓴다. 상태마다의 합(``sums``)은 걸린 줄을 다 받고 전표마다 한 줄인 판에만 낸다."""
+    count, raws = gather(app, pieces, PAGE if args.out else MOST, bool(args.out), args.long)
+    key = next((k for _, k, _ in DATES if f"{k}_start" in pieces[0]), None)
+    out = {"count": count}
+    if key:
+        name = next(n for _, k, n in DATES if k == key)
+        out["period"] = f"{name} {_day(pieces[-1][f'{key}_start'])} ~ {_day(pieces[0][f'{key}_end'])}"
+    if raws is None:
+        return {**out, "next": TOO_MANY.format(count=count, asks=-(-count // PAGE))}
+    rows = [row_of(r) for r in raws]
+    numbered = [(r["bill"], r.get("year")) for r in rows if "bill" in r]
+    short = bool(args.out) and len(rows) < count
+    if short:
+        out["short"] = SHORT.format(count=count, got=len(rows))
+    elif len(rows) >= count and len(set(numbered)) < len(numbered):
+        out["no_sums"] = REPEATED
+    elif len(rows) >= count:
+        out["sums"] = sums_of(rows)
+    if args.out:
+        names = [name for name, _ in ROW]
+        out["file"] = ep_command.table_file(args.out, names, [[row.get(n) for n in names] for row in rows])
+    out["next"] = "다음: 이 표로 세지 않는다 — short 대로 다시 받는다" if short else NEXT_TABLE if args.out else NEXT_FIND
+    ep_command.fit_rows(out, "rows", rows, 0, MOST, lambda n: "", ep_command.OUT_BYTES)
+    out.pop("more", None)
+    if len(out["rows"]) < count:
+        out["more"] = ledger_core.partial(count, len(out["rows"]), "file 의 표에도 빠진 줄이 있다" if short else "전부는 file 의 표에 있다" if args.out else REST)
     return out
 
 
-def do_show(args, app, bill: str) -> dict:
-    """전표 한 건(``bill`` — 거름 ``bill_of`` 가 가린 번호) — 목록 줄 · 결재 라인 · 첨부 이름."""
-    raw = one(app, bill)
+def do_show(args, app, bills: list) -> dict:
+    """전표들(``bills`` — 거름 ``bills_of`` 가 가린 번호) — 하나면 그 전표의 답 그대로, 여럿이면 ``bills`` 에 전표마다 하나씩과 없는 번호(``missing``)."""
+    found = lines_of(app, bills)
+    if len(bills) == 1:
+        return {**card(app, bills[0], found[bills[0]]), "next": NEXT_SHOW}
+    out = {"missing": [b for b in bills if b not in found], "next": NEXT_SHOW}
+    return ep_command.fit_rows(out, "bills", [each(card, app, bill, raw) for bill, raw in found.items()], 0, MOST_BILLS,
+                               lambda n: f"{len(found)} 건 가운데 {n} 건까지 실었다 — 나머지는 그 번호만 다시 부른다", ep_command.OUT_BYTES)
+
+
+def each(work, app, bill: str, more) -> dict:
+    """여러 전표 가운데 하나의 일(``work(app, bill, more)``) — 앱이 그 전표만 거절하면 까닭(``error``)을 그 전표의 답으로 내 나머지를 잃지 않는다. 끊긴 세션은 그대로 올린다."""
+    try:
+        return work(app, bill, more)
+    except (ep_command.ep_session.SessionExpired, ep_command.ep_session.SessionMissing):
+        raise
+    except ep_command.ep_session.AppError as exc:
+        return {"bill": bill, "error": str(exc)}
+
+
+def card(app, bill: str, raw: dict) -> dict:
+    """전표 한 건 — 목록 줄(``raw``) · 결재 라인 · 첨부 이름."""
     # 결재에 안 올린 전표(임시전표 · 삭제 따위)는 결재문서 번호가 없어 상세 화면도 없다
     appno = raw.get("APPNO")
     out = {"bill": row_of(raw), "approvals": approvals(app.detail(appno)) if appno else [],
-           "files": [f["name"] for f in files_of(app, bill)], "next": NEXT_SHOW}
+           "files": [f["name"] for f in files_of(app, bill)]}
     if not appno:
         out["note"] = "결재문서가 없는 전표라 결재 라인이 없다"
     return out
@@ -188,18 +332,25 @@ def save_files(app, files: list, folder: pathlib.Path) -> list:
     return rows
 
 
-def do_save(args, app, bill: str) -> dict:
-    """전표 한 건(``bill`` — 거름 ``bill_of`` 가 가린 번호)의 첨부를 다 받는다 — 전자전표에 없는 전표는 ``one`` 이 멈춘다."""
-    one(app, bill)
+def do_save(args, app, bills: list) -> dict:
+    """전표들(``bills`` — 거름 ``bills_of`` 가 가린 번호)의 첨부를 다 받는다 — 여럿이면 전표번호 폴더에 갈라 쓴다. 하나도 없으면 ``lines_of`` 가 멈춘다."""
+    found, root = lines_of(app, bills), pathlib.Path(args.out).expanduser()
+    if len(bills) == 1:
+        return saved_of(app, bills[0], root)
+    return {"bills": [each(saved_of, app, bill, root / bill) for bill in found], "missing": [b for b in bills if b not in found]}
+
+
+def saved_of(app, bill: str, folder: pathlib.Path) -> dict:
+    """전표 한 건의 첨부를 폴더에 받은 답 — 첨부가 없으면 폴더를 안 만든다."""
     files = files_of(app, bill)
     if not files:
         return {"bill": bill, "saved": [], "note": "이 전표에는 첨부가 없다"}
-    return {"bill": bill, "saved": save_files(app, files, pathlib.Path(args.out).expanduser())}
+    return {"bill": bill, "saved": save_files(app, files, folder)}
 
 
 HANDS = {"find": do_find, "show": do_show, "save": do_save}
 # 세션 전 거름 — 손이 받을 값(찾을 칸 · 전표번호)을 인자에서 짓는다. 틀린 인자가 「로그인하라」 로 답하지 않게 세션보다 먼저다
-GUARDS = {"find": conditions_of, "show": lambda args, eacc: bill_of(args.bill), "save": lambda args, eacc: bill_of(args.bill)}
+GUARDS = {"find": pieces_of, "show": lambda args, eacc: bills_of(args.bill), "save": lambda args, eacc: bills_of(args.bill)}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -208,7 +359,7 @@ def parser() -> argparse.ArgumentParser:
                                 epilog=ep_command.exit_legend((EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION)),
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True, metavar="<명령>")
-    f = sub.add_parser("find", help="모니터링 목록에서 찾는다 — 화면 상세 검색의 칸을 아무 조합으로 · 새 결재부터")
+    f = sub.add_parser("find", help="모니터링 목록에서 찾는다 — 화면 상세 검색의 칸을 아무 조합으로 · 새 결재부터 · 기간을 안 주면 전기일로 지난 한 해와 앞날")
     for flag, _, _, line in FILTERS:
         f.add_argument(flag, metavar="값", help=line)
     for head, _, name in DATES:
@@ -216,12 +367,13 @@ def parser() -> argparse.ArgumentParser:
         f.add_argument(f"--{head}-to", metavar="날", help=f"{name} 까지(-from 과 함께 · 안 주면 부터와 같은 날)")
     f.add_argument("--min", type=int, metavar="원", help="총액 이상")
     f.add_argument("--max", type=int, metavar="원", help="총액 이하")
-    f.add_argument("--page", type=int, default=1, metavar="N", help=f"N 째 쪽(한 쪽 {MOST} 줄)")
-    s = sub.add_parser("show", help="전표 한 건 — 목록 줄 · 결재 라인 · 첨부 이름")
-    s.add_argument("bill", metavar="전표번호")
-    v = sub.add_parser("save", help="전표 한 건의 첨부를 다 받아 폴더에 쓴다")
-    v.add_argument("bill", metavar="전표번호")
-    v.add_argument("--out", required=True, metavar="폴더", help="받을 폴더 — 없으면 만든다")
+    f.add_argument("--out", metavar="파일.json|파일.md", help=f"걸린 전표 전부를 표 파일로(없으면 새 줄부터 {MOST} 줄까지만) — .csv 는 DRM 이 감싸 안 받는다")
+    f.add_argument("--long", action="store_true", help=f"걸린 줄이 {ASK_ROWS} 을 넘어도 --out 으로 다 받고, {MOST_ASKS} 해를 넘는 기간도 찾는다 — 사용자가 그러자고 한 뒤에만")
+    s = sub.add_parser("show", help=f"전표마다 목록 줄 · 결재 라인 · 첨부 이름 — {MOST_BILLS} 건까지 한 번에")
+    s.add_argument("bill", nargs="+", metavar="전표번호")
+    v = sub.add_parser("save", help=f"전표의 첨부를 다 받아 폴더에 쓴다 — {MOST_BILLS} 건까지 한 번에")
+    v.add_argument("bill", nargs="+", metavar="전표번호")
+    v.add_argument("--out", required=True, metavar="폴더", help="받을 폴더 — 없으면 만든다. 전표가 여럿이면 그 안의 전표번호 폴더에 갈라 쓴다")
     return p
 
 
