@@ -17,6 +17,9 @@
 param([switch]$Find, [string]$Run, [switch]$SignIn, [string]$Log, [string]$Prefer, [string]$Mail, [string]$Issue, [switch]$Open)
 
 $ErrorActionPreference = 'Stop'
+# 첫 일이다 — PowerShell 7 터미널에서 띄운 판도 5.1 의 모듈로 돌게 한다(까닭은 그 파일)
+. "$PSScriptRoot/../lib/own-shell.ps1"
+Use-OwnShell $PSCommandPath $PSBoundParameters; if ($PSEdition -eq 'Core') { exit $LASTEXITCODE }
 $OutputEncoding = [Text.Encoding]::UTF8
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 

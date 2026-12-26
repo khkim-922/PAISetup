@@ -28,6 +28,11 @@ param([switch]$NoDevTools, [switch]$WithPersonalConfig, [string]$PersonalFor, [s
       [switch]$DevTools)
 
 $ErrorActionPreference = 'Stop'
+# 첫 일이다 — PowerShell 7 터미널에서 띄운 판도 5.1 의 모듈로 돌게 한다(까닭은 그 파일). 곁 파일이 없는 판(압축 안에서 연 판)은 아래에서 까닭을 말한다
+if ([IO.File]::Exists("$PSScriptRoot/install/lib/own-shell.ps1")) {
+  . "$PSScriptRoot/install/lib/own-shell.ps1"
+  Use-OwnShell $PSCommandPath $PSBoundParameters $args; if ($PSEdition -eq 'Core') { exit $LASTEXITCODE }
+}
 # ⚠ **콘솔 인코딩은 던지게 두지 않는다.** 출력이 파일로 돌려진 채 뜨면 그 줄이 걸릴 수 있고, 위 `Stop` 이 그 자리에서
 #   끝내 **한 줄도 안 찍힌 채 죽는다.** 인코딩은 편의지 조건이 아니다.
 $OutputEncoding = [System.Text.Encoding]::UTF8

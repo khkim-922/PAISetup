@@ -63,7 +63,7 @@ function Copy-AskKit([string]$KitRoot) {
   $to = Join-Path ([IO.Path]::GetTempPath()) 'paisetup-ask-ai'
   foreach ($d in 'install\lib', 'install\ui') { New-Item -ItemType Directory -Path (Join-Path $to $d) -Force -ErrorAction Stop | Out-Null }
   Copy-Item -LiteralPath (Join-Path $KitRoot 'install\ask-ai') -Destination (Join-Path $to 'install') -Recurse -Force -ErrorAction Stop
-  foreach ($f in 'install.ps1', 'VERSION', 'TROUBLESHOOTING.md', 'UNINSTALL.md', 'install\tables.ps1', 'install\ui\hide-address.ps1', 'install\lib\packages.ps1', 'install\lib\process.ps1', 'install\lib\local-proxy.ps1', 'install\lib\claude.ps1', 'install\lib\gh.ps1') {
+  foreach ($f in 'install.ps1', 'VERSION', 'TROUBLESHOOTING.md', 'UNINSTALL.md', 'install\tables.ps1', 'install\ui\hide-address.ps1', 'install\lib\own-shell.ps1', 'install\lib\packages.ps1', 'install\lib\process.ps1', 'install\lib\local-proxy.ps1', 'install\lib\claude.ps1', 'install\lib\gh.ps1') {
     Copy-Item -LiteralPath (Join-Path $KitRoot $f) -Destination (Join-Path $to $f) -Force -ErrorAction Stop
   }
   $directives = @(Get-Content -LiteralPath (Join-Path $KitRoot 'install.env') -Encoding UTF8 | Where-Object { $_ -match '^\s*#' })

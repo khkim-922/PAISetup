@@ -6,10 +6,11 @@
 #   빈 목록). 이름(`powershell.exe`)만으로 고르면 치고 있는 이 창과 화면 껍데기까지 든다. 배포는 설치의 손자로 서서 홈 사본을 쓰고, 그
 #   설치가 끝나도 고아로 남아 파일을 쥘 수 있다 — 그것만 돌아도 겹침이다. 자동 실행 몸통은 안 센다 — 그것이 이 몸통을
 #   자식으로 띄우므로, 세면 자동 실행이 띄운 설치가 제 부모를 겹침으로 읽고 물러난다. `install.ui.ps1` 은 빗장을 안 쥐고 그 이름에 안 걸린다.
+#   이 몸통을 5.1 에서 다시 돌려 놓고 기다리는 PowerShell 7 부모(`Use-OwnShell` 이 댄 번호)도 안 센다.
 function Find-EngineHolders {
   try {
     @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -ErrorAction Stop |
-        Where-Object { $_.ProcessId -ne $PID -and @('install', 'deploy') -contains (Get-EngineKind $_) })
+        Where-Object { $_.ProcessId -ne $PID -and $_.ProcessId -ne [int]$env:PAISETUP_HANDED_BY -and @('install', 'deploy') -contains (Get-EngineKind $_) })
   } catch { @() }
 }
 
