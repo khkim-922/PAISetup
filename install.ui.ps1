@@ -1061,33 +1061,34 @@ function Add-PlanRow([string]$Glyph, [string]$Text, [string]$Link, [string]$Nav)
 # 이 PC 에 지난번 고른 것이 있나 — 창을 띄운 채 한 판을 마쳐도 참이 된다
 $script:chosenBefore = $null -ne $Saved.Pick
 $script:lastPick = $null   # 지난번에 고른 도구 — 첫 쪽을 처음 그릴 때와 이 창에서 설치를 마친 뒤 다시 적는다
-# 첫 쪽 · 왼쪽 띠의 작은 글 · 아래 띠를 지금 고른 것에 맞춘다. 받는 것 없음 · 내는 것 없음.
-function Sync-Home {
-  if ($script:view -ne 'form') { return }
-  Clear-Block
-  Update-AdvSummary
+# `Get-HomePick` → 지금 고른 것 `@{ On = 켠 제품의 열쇠들; Labels = 그 글자들; ByKey · ByFree = 두 길이 켜졌나; Repo = 저장소 이름; Block = 못 누르는 까닭 }`.
+#   첫 쪽을 그리는 아래 손들이 함께 읽는다. 이 자리에서 안 내놓는 제품은 안 센다.
+function Get-HomePick {
   $on = @($cApps | Where-Object { $_.Checked -and -not $NotHere[[string]$_.Tag] } | ForEach-Object { [string]$_.Tag })
-  if ($script:chosenBefore -and -not $script:lastPick) { $script:lastPick = "=$($on -join ',')" }
-  $labels = @($Choices | Where-Object { $on -contains $_.Key } | ForEach-Object { $_.Label })
-  $byKey = [bool]@($on | Where-Object { $GatewayProducts[$_] }).Count
-  $byFree = [bool]@($on | Where-Object { -not $GatewayProducts[$_] }).Count
-  $repoName = Get-RepoName $tRepo.Text
-  $block = Get-StartBlock '' $(if ($offsite) { '' } elseif ($tUrl) { $tUrl.Text.Trim() } else { $urlPreset }) $(if ($tKey) { $tKey.Text.Trim() } else { '' }) ''
-
+  @{ On = $on
+     Labels = @($Choices | Where-Object { $on -contains $_.Key } | ForEach-Object { $_.Label })
+     ByKey = [bool]@($on | Where-Object { $GatewayProducts[$_] }).Count
+     ByFree = [bool]@($on | Where-Object { -not $GatewayProducts[$_] }).Count
+     Repo = Get-RepoName $tRepo.Text
+     Block = Get-StartBlock '' $(if ($offsite) { '' } elseif ($tUrl) { $tUrl.Text.Trim() } else { $urlPreset }) $(if ($tKey) { $tKey.Text.Trim() } else { '' }) '' }
+}
+# 왼쪽 띠 — 목차 칸마다의 작은 글과 풍선말
+function Show-NavNotes($Pick) {
   $none = if ($script:chosenBefore) { '고른 도구 없음' } else { '아직 고르지 않음' }
-  if ($Ways) { Set-Box $wayKey $byKey; Set-Box $wayFree $byFree }
-  (Get-El 'NavHome').Tag = if ($Ways) { if ($on.Count) { @($(if ($byKey) { 'API 키' }), $(if ($byFree) { 'Copilot' }) | Where-Object { $_ }) -join ' · ' } else { $none } } elseif ($offsite) { '내 계정' } else { $null }
-  $short = $labels -join ' · '
+  (Get-El 'NavHome').Tag = if ($Ways) { if ($Pick.On.Count) { @($(if ($Pick.ByKey) { 'API 키' }), $(if ($Pick.ByFree) { 'Copilot' }) | Where-Object { $_ }) -join ' · ' } else { $none } } elseif ($offsite) { '내 계정' } else { $null }
+  $short = $Pick.Labels -join ' · '
   $navTools = Get-El 'NavTools'
-  $navTools.Tag = if (-not $labels.Count) { $none } elseif ($labels.Count -gt 2) { "도구 $($labels.Count)개" } else { $short }
+  $navTools.Tag = if (-not $short) { $none } elseif ($Pick.Labels.Count -gt 2) { "도구 $($Pick.Labels.Count)개" } else { $short }
   $navTools.ToolTip = $(if ($short) { $short } else { $null })
   $navRepo = Get-El 'NavRepo'
-  $navRepo.Tag = if ($repoName) { $repoName } elseif ($FreshHome) { '넣지 않음' } else { '비워 두셔도 됩니다' }
-  $navRepo.ToolTip = $(if ($repoName) { $repoName } else { $null })
-
-  # 큰 글 — 무엇을 하면 되나
+  $navRepo.Tag = if ($Pick.Repo) { $Pick.Repo } elseif ($FreshHome) { '넣지 않음' } else { '비워 두셔도 됩니다' }
+  $navRepo.ToolTip = $(if ($Pick.Repo) { $Pick.Repo } else { $null })
+}
+# 큰 글 — 무엇을 하면 되나
+function Show-Guide($Pick) {
+  $block = $Pick.Block
   if (-not $Site) { Set-Words 'Guide' '지금은 설치할 수 없습니다'; Set-Words 'Lead' $siteErr 'Bad' }
-  elseif ($script:chosenBefore -and $script:lastPick -and $script:lastPick -ne "=$($on -join ',')") {
+  elseif ($script:chosenBefore -and $script:lastPick -and $script:lastPick -ne "=$($Pick.On -join ',')") {
     Set-Words 'Guide' '고르신 대로 설치합니다'; Set-Words 'Lead' $(if ($block) { "$($block.Short)." } else { '지난번과 다르게 고르셨습니다. [설치 시작]을 누르시면 그대로 맞춥니다.' })
   }
   elseif ($script:chosenBefore) {
@@ -1099,22 +1100,38 @@ function Sync-Home {
     Set-Words 'Guide' $(if ($block.At -eq 'url') { '회사 주소만 넣으면 설치할 수 있습니다' } elseif ($block) { 'API 키만 넣으면 설치할 수 있습니다' } else { '바로 설치할 수 있습니다' })
     Set-Words 'Lead' 'Claude 같은 AI 도구와, 그 도구에 필요한 프로그램을 한 번에 설치합니다.'
   }
-
-  # 설치될 것 — 고르기 전에는 조용히 기다린다
-  $wait = $block.At -eq 'way'
+}
+# 설치하면 어떻게 되나 — 고르기 전에는 조용히 기다린다
+function Show-Plan($Pick) {
+  $wait = $Pick.Block.At -eq 'way'
   Set-Shown $wait 'PlanWait'; Set-Shown ([bool]$Site -and -not $wait) 'PlanHead', 'PlanRows'
   (Get-El 'PlanRows').Children.Clear()
   $code = $cVsc -and $cVsc.Checked
+  $labels = $Pick.Labels
   $josa = if ($labels.Count -and $labels[-1] -match 'Copilot$') { '을' } else { '를' }
-  Add-PlanRow ([string][char]0xE71D) $(if ($labels.Count) { "$short $josa 설치합니다.$(if ($code) { ' VS Code 도 함께 설치합니다.' })" } elseif ($code) { 'AI 도구 없이 VS Code 와 필요한 프로그램만 설치합니다.' } else { 'AI 도구 없이 필요한 프로그램만 설치합니다.' }) '도구 고르기' 'NavTools'
-  if ($offsite -and $on -contains 'claude') { Add-PlanRow ([string][char]0xE77B) '설치하는 동안 내 Claude 계정으로 로그인하는 창이 열립니다. 이미 로그인하셨으면 건너뜁니다.' }
-  if ($repoName -and -not $FreshHome) { Add-PlanRow ([string][char]0xE896) "내 저장소 $repoName 다운로드도 함께 합니다." '내 저장소' 'NavRepo' }
+  Add-PlanRow ([string][char]0xE71D) $(if ($labels.Count) { "$($labels -join ' · ') $josa 설치합니다.$(if ($code) { ' VS Code 도 함께 설치합니다.' })" } elseif ($code) { 'AI 도구 없이 VS Code 와 필요한 프로그램만 설치합니다.' } else { 'AI 도구 없이 필요한 프로그램만 설치합니다.' }) '도구 고르기' 'NavTools'
+  if ($offsite -and $Pick.On -contains 'claude') { Add-PlanRow ([string][char]0xE77B) '설치하는 동안 내 Claude 계정으로 로그인하는 창이 열립니다. 이미 로그인하셨으면 건너뜁니다.' }
+  if ($Pick.Repo -and -not $FreshHome) { Add-PlanRow ([string][char]0xE896) "내 저장소 $($Pick.Repo) 다운로드도 함께 합니다." '내 저장소' 'NavRepo' }
   Add-PlanRow ([string][char]0xE895) $(if ($cAuto.Checked) { '날마다 저절로 최신 버전으로 맞춥니다.' } else { '자동으로 업데이트하지 않습니다. 최신으로 맞추시려면 이 창을 다시 여세요.' }) '자세히 설정' 'NavAdv'
   if (-not $cUpg.Checked) { Add-PlanRow ([string][char]0xE72E) '이미 설치된 프로그램은 지금 버전 그대로 둡니다.' '자세히 설정' 'NavAdv' }
-
-  # 아래 띠 — 빠진 것을 단추 곁에서 말한다. 단추는 흐리게 서되 눌린다(누르면 그 칸이 붉어진다).
-  $bGo.Opacity = $(if ($block) { 0.45 } else { 1 })
-  if ($Site) { Set-Status $(if ($block) { $block.Short } else { '' }) }
+}
+# 아래 띠 — 빠진 것을 단추 곁에서 말한다. 단추는 흐리게 서되 눌린다(누르면 그 칸이 붉어진다).
+function Show-StartBar($Block) {
+  $bGo.Opacity = $(if ($Block) { 0.45 } else { 1 })
+  if ($Site) { Set-Status $(if ($Block) { $Block.Short } else { '' }) }
+}
+# 첫 쪽 · 왼쪽 띠의 작은 글 · 아래 띠를 지금 고른 것에 맞춘다. 받는 것 없음 · 내는 것 없음.
+function Sync-Home {
+  if ($script:view -ne 'form') { return }
+  Clear-Block
+  Update-AdvSummary
+  $pick = Get-HomePick
+  if ($script:chosenBefore -and -not $script:lastPick) { $script:lastPick = "=$($pick.On -join ',')" }
+  if ($Ways) { Set-Box $wayKey $pick.ByKey; Set-Box $wayFree $pick.ByFree }
+  Show-NavNotes $pick
+  Show-Guide $pick
+  Show-Plan $pick
+  Show-StartBar $pick.Block
 }
 
 # ── 돌리는 자 ───────────────────────────────────────────────────────────────────
@@ -1443,72 +1460,96 @@ $F.Add_PreviewKeyDown({ param($sender, $e) if ($e.Key -eq 'Escape' -and $script:
   if ((Test-KeyRefused) -and $tKey.Text.Trim() -ceq $script:badKey) { Show-Block @{ At = 'key'; Short = 'API 키를 확인해 주세요'; Say = '회사 게이트웨이가 이 키를 받아 주지 않았습니다. 새 키를 넣어 주세요.' } }
 })
 
-# ── 한 줄을 화면에 반영하는 자 ─────────────────────────────────────────────────
-# `Step-Line <줄>` — 몸통이 찍은 한 줄을 기록 칸에 옮기고 막대 · 차례 · 하는 말을 민다. 내는 것 없음. 줄 꼴은 몸통이 사람에게 찍는 그대로다:
-#   `[n/N] 이름` 은 걸음 구간 · `=== 검증` 은 확인 구간 · `  로그인 창을 열었습니다 — <할 말>` 은 로그인 알림 · `── 다음에 할 일` 아래의 `  n. 할 일 —
-#   덧말` 은 마친 화면의 할 일 · `완료하지 못함` 아래의 `  - 이름 (까닭)` 과 검증의 `  [X]` · `  [?]` 는 남은 것 · `=== 끝 === <문장>` 은 마무리
-#   문장이다. 나머지 낱줄은 구간 안의 한 눈금을 준다.
-# 걸음 안에서도 올라간다 — 막대를 `(n-1)/N` 에 두기만 하면 제일 오래 걸리는 첫 걸음 내내 0% 다. 걸음의 시작과 끝을 잡아 두고
-#   낱줄마다 끝을 향해 조금씩 민다.
-function Step-Line([string]$raw) {
-  Add-Log $raw
-  $line = Hide-Address $raw   # 원문은 기록 칸만 든다 — 아래에서 쌓는 글은 다 화면에 선다
-  if ($line -match '^\[(\d+)/(\d+)\]\s*(.*)$') {
-    $done = [int]$Matches[1]; $all = [int]$Matches[2]; $name = $Matches[3].Trim()
-    $span = 100 - $PrepShare - $VerifyShare
-    $script:segLo = [int]($PrepShare + ($done - 1) * $span / $all)
-    $script:segHi = [int]($PrepShare + $done * $span / $all)
-    # 막대는 뒤로 안 간다 — 구간을 고쳐도 머리줄 하나가 막대를 끌어내리지 못하게 둔다.
-    $bar.Value = [Math]::Max($bar.Value, $script:segLo)
-    $script:step = "${all}단계 중 ${done}단계 · $name"; $script:last = ''; $script:topic = ''; $script:bang = ''
-    Set-StageAt $StepStage[$name]
-  } elseif ($line -match '^=== 검증') {
-    $script:segLo = 100 - $VerifyShare; $script:segHi = 100
-    $bar.Value = [Math]::Max($bar.Value, $script:segLo)
-    $script:step = '설치된 것을 하나씩 확인하는 중'; $script:last = ''; $script:topic = ''
-    $script:verified = $true; $script:logins = @()
-    Set-StageAt 'verify'
-  } elseif ($line -match '^=== 끝 ===\s*(.+)$') {
+# ── 몸통이 찍은 한 줄을 읽는 자 ────────────────────────────────────────────────
+# 줄 꼴은 몸통이 사람에게 찍는 그대로다 — `[n/N] 이름` 은 걸음 구간 · `=== 검증` 은 확인 구간 · `── 다음에 할 일` 아래의 `  n. 할 일 — 덧말` 은 마친 화면의
+#   할 일 · `완료하지 못함` 아래의 `  - 이름 (까닭)` 과 검증의 `  [X]` · `  [?]` 는 남은 것 · `=== 끝 === <문장>` 은 마무리 문장이다. 나머지는 구간 안의 낱줄이다.
+# `Enter-Step <몇째> <모두> <이름>` — 걸음 머리줄. 막대의 구간 · 걸음 글 · 왼쪽 띠를 그 걸음으로 옮긴다.
+# 걸음 안에서도 막대가 올라간다 — 머리줄에서만 옮기면 제일 오래 걸리는 첫 걸음 내내 0% 다. 걸음의 시작과 끝을 잡아 두고 낱줄마다 끝을
+#   향해 조금씩 민다(`Push-Bar`).
+function Enter-Step([int]$No, [int]$All, [string]$Name) {
+  $span = 100 - $PrepShare - $VerifyShare
+  $script:segLo = [int]($PrepShare + ($No - 1) * $span / $All)
+  $script:segHi = [int]($PrepShare + $No * $span / $All)
+  # 막대는 뒤로 안 간다 — 구간을 고쳐도 머리줄 하나가 막대를 끌어내리지 못하게 둔다.
+  $bar.Value = [Math]::Max($bar.Value, $script:segLo)
+  $script:step = "${All}단계 중 ${No}단계 · $Name"; $script:last = ''; $script:topic = ''; $script:bang = ''
+  Set-StageAt $StepStage[$Name]
+}
+# `Enter-Verify` — 검증 머리줄. 걸음이 다 지났다 — 열린 로그인 창의 알림도 여기까지다(몸통이 결과를 그 앞에서 잰다).
+function Enter-Verify {
+  $script:segLo = 100 - $VerifyShare; $script:segHi = 100
+  $bar.Value = [Math]::Max($bar.Value, $script:segLo)
+  $script:step = '설치된 것을 하나씩 확인하는 중'; $script:last = ''; $script:topic = ''
+  $script:verified = $true; $script:logins = @()
+  Set-StageAt 'verify'
+}
+# `Enter-List <머리줄>` — 뒤에 오는 줄을 어느 목록(다음에 할 일 · 다 못 한 것)으로 모을지 정한다. `=== 끝 ===` 은 둘 다 닫고 마무리 문장을 남긴다.
+function Enter-List([string]$Head) {
+  if ($Head -match '^=== 끝 ===\s*(.+)$') {
     # 마무리 문장은 몸통의 것을 그대로 쓴다 — 몸통이 갈래마다 다른 말을 한다(창을 띄웠나 · 떠 있어서 안 띄웠나 · 못 찾았나 ·
     #   안 띄우기로 했나). 사본을 두면 갈래가 늘 때 한쪽만 낡고, 낡은 줄은 멀쩡한 설치를 딴 데로 보낸다.
     $script:done = $Matches[1].Trim()
     $script:inNext = $false; $script:inLeft = $false
-  } elseif ($line -match '^── 다음에 할 일') { $script:inNext = $true; $script:next = @()
-  } elseif ($line -match '^(완료하지 못함|걷어내기를 다 마치지 못함)') {
+  } elseif ($Head -match '^── 다음에 할 일') { $script:inNext = $true; $script:next = @() }
+  else {
     # 걷어내기는 이 목록을 두 번 찍고 뒤엣것이 앞엣것을 다 든다 — 새 머리줄이 서면 앞 목록의 줄은 버린다
     $script:inLeft = $true; $script:left = @($script:left | Where-Object { $_.Checked })
-  } elseif ($line.Trim()) {
-    # 목록은 머리줄 바로 아래 이어진 줄까지다 — 그 뒤의 다른 안내도 `  - ` 로 줄을 세운다(옛 훅이 남은 저장소)
-    if ($script:inLeft -and $line -notmatch '^  - ') { $script:inLeft = $false }
-    if ($script:inNext -and $line -match '^  \d+\. (.+)$') { $script:next += $Matches[1] }
-    elseif ($script:inLeft -and $line -match '^  - (.+)$') { Add-Left $Matches[1] 'bad' }
-    elseif ($line -match '^  \[X\] (.+)$') { Add-Left $Matches[1] 'bad' $true }
-    elseif ($line -match '^  \[\?\] (.+)$') { Add-Left $Matches[1] 'ask' $true }
-    elseif ($line -match '^\s*로그인 창을 열었습니다 — (.+)$') {
-      # 기다리는 한도가 적힌 알림(`최대 N초`)은 그때까지만 선다. 나머지는 확인을 시작할 때까지다 — 몸통이 결과를 그 앞에서 잰다.
-      $what = $Matches[1] -replace '\s*· 설치는 계속 진행됩니다.*$', ''
-      $script:logins += ,@{ Say = "$($what -replace '\s*\(최대 \d+초\)\s*$', '')."; Until = $(if ($what -match '최대 (\d+)초') { (Get-Date).AddSeconds([int]$Matches[1]) } else { [DateTime]::MaxValue }) }
-    }
-    # 한도가 있는 알림(GitHub 코드 창)은 결과 줄이 오면 걷는다 — 그 창은 이미 없다
-    elseif ($line -match '^\s*(! )?(앞서 연 로그인 창에서 )?로그인(되지 않음| 완료$)') { $script:logins = @($script:logins | Where-Object { $_.Until -eq [DateTime]::MaxValue }) }
-    if ($line -match '^\s*! (.+)$') { $script:bang = $Matches[1].Trim(); $script:bangs += $script:bang }
-    if ($line -match '^\s*! 회사 키 — 게이트웨이가 이 키를 받아 주지 않음') { $script:badKey = $script:runKey }
-    elseif ($line -match '^\s*\[O\] 회사 키 — 게이트웨이가 받아 줌') { $script:badKey = $null }
-    # 칸 안의 낱줄 — 끝의 한 칸 앞까지만 민다. 끝을 미리 채우면 다음 칸이 뒤로 가는 꼴이 된다.
-    if ($script:segHi -gt $script:segLo -and $bar.Value -lt ($script:segHi - 1)) {
-      $stepBy = [Math]::Max(1, [int](($script:segHi - $script:segLo) / 6))
-      $bar.Value = [Math]::Min($script:segHi - 1, $bar.Value + $stepBy)
-    }
-    # 무엇을 하는 중인지도 같이 보여준다 — 막대만 움직이면 무슨 일인지는 여전히 모른다. 앞 공백이 셋 이상인 줄은 흐름 줄(자식이 낸 줄 ·
-    #   받는 진행 · 세부 줄)이라 주제를 갈지 않고 그 뒤에 붙인다 — 「설치 성공」만 떠 어느 프로그램인지 잃지 않게. 붙일 때 주제는 끝의
-    #   괄호 곁말을 떼고 40자에서 자른다. 들여쓰기 꼴은 몸통의 `Show-ChildLine` 머리말이 든다.
-    if ($line -match '^\s{3,}\S' -and $script:topic) {
-      $head = $script:topic -replace '\s*\([^()]*\)\s*$', ''
-      if ($head.Length -gt 40) { $head = $head.Substring(0, 40) + '…' }
-      $script:last = "$head — $($line.Trim())"
-    }
-    else { $script:topic = $line.Trim(); $script:last = $script:topic }
-  } else { $script:inLeft = $false }
+  }
+}
+# `Read-ListLine <줄>` — 다음에 할 일과 다 못 한 것을 모은다
+function Read-ListLine([string]$Line) {
+  # 목록은 머리줄 바로 아래 이어진 줄까지다 — 그 뒤의 다른 안내도 `  - ` 로 줄을 세운다(옛 훅이 남은 저장소)
+  if ($script:inLeft -and $Line -notmatch '^  - ') { $script:inLeft = $false }
+  if ($script:inNext -and $Line -match '^  \d+\. (.+)$') { $script:next += $Matches[1] }
+  elseif ($script:inLeft -and $Line -match '^  - (.+)$') { Add-Left $Matches[1] 'bad' }
+  elseif ($Line -match '^  \[X\] (.+)$') { Add-Left $Matches[1] 'bad' $true }
+  elseif ($Line -match '^  \[\?\] (.+)$') { Add-Left $Matches[1] 'ask' $true }
+}
+# `Read-LoginLine <줄>` — 열린 로그인 창의 할 말을 세우고 걷는다
+function Read-LoginLine([string]$Line) {
+  if ($Line -match '^\s*로그인 창을 열었습니다 — (.+)$') {
+    # 기다리는 한도가 적힌 알림(`최대 N초`)은 그때까지만 선다. 나머지는 확인을 시작할 때까지다(`Enter-Verify`).
+    $what = $Matches[1] -replace '\s*· 설치는 계속 진행됩니다.*$', ''
+    $script:logins += ,@{ Say = "$($what -replace '\s*\(최대 \d+초\)\s*$', '')."; Until = $(if ($what -match '최대 (\d+)초') { (Get-Date).AddSeconds([int]$Matches[1]) } else { [DateTime]::MaxValue }) }
+  }
+  # 한도가 있는 알림(GitHub 코드 창)은 결과 줄이 오면 걷는다 — 그 창은 이미 없다
+  elseif ($Line -match '^\s*(! )?(앞서 연 로그인 창에서 )?로그인(되지 않음| 완료$)') { $script:logins = @($script:logins | Where-Object { $_.Until -eq [DateTime]::MaxValue }) }
+}
+# `Read-FaultLine <줄>` — 끝난 화면이 까닭으로 쓸 `!` 줄과, 게이트웨이가 이 회차의 키를 받아 줬나를 적어 둔다
+function Read-FaultLine([string]$Line) {
+  if ($Line -match '^\s*! (.+)$') { $script:bang = $Matches[1].Trim(); $script:bangs += $script:bang }
+  if ($Line -match '^\s*! 회사 키 — 게이트웨이가 이 키를 받아 주지 않음') { $script:badKey = $script:runKey }
+  elseif ($Line -match '^\s*\[O\] 회사 키 — 게이트웨이가 받아 줌') { $script:badKey = $null }
+}
+# `Push-Bar` — 낱줄 하나만큼 막대를 민다. 구간 끝의 한 칸 앞까지만이다 — 끝을 미리 채우면 다음 칸이 뒤로 가는 꼴이 된다.
+function Push-Bar {
+  if ($script:segHi -gt $script:segLo -and $bar.Value -lt ($script:segHi - 1)) {
+    $stepBy = [Math]::Max(1, [int](($script:segHi - $script:segLo) / 6))
+    $bar.Value = [Math]::Min($script:segHi - 1, $bar.Value + $stepBy)
+  }
+}
+# `Set-LastSaid <줄>` — 「지금 하는 일」에 설 말. 막대만 움직이면 무슨 일인지는 여전히 모른다. 앞 공백이 셋 이상인 줄은 흐름 줄(자식이 낸 줄 ·
+#   받는 진행 · 세부 줄)이라 주제를 갈지 않고 그 뒤에 붙인다 — 「설치 성공」만 떠 어느 프로그램인지 잃지 않게. 붙일 때 주제는 끝의
+#   괄호 곁말을 떼고 40자에서 자른다. 들여쓰기 꼴은 몸통의 `Show-ChildLine` 머리말이 든다.
+function Set-LastSaid([string]$Line) {
+  if ($Line -match '^\s{3,}\S' -and $script:topic) {
+    $head = $script:topic -replace '\s*\([^()]*\)\s*$', ''
+    if ($head.Length -gt 40) { $head = $head.Substring(0, 40) + '…' }
+    $script:last = "$head — $($Line.Trim())"
+  }
+  else { $script:topic = $Line.Trim(); $script:last = $script:topic }
+}
+# `Step-Line <줄>` — 한 줄을 기록 칸에 옮기고, 줄 꼴에 맞는 손에 건넨다. 내는 것 없음.
+function Step-Line([string]$raw) {
+  Add-Log $raw
+  $line = Hide-Address $raw   # 원문은 기록 칸만 든다 — 아래에서 쌓는 글은 다 화면에 선다
+  if ($line -match '^\[(\d+)/(\d+)\]\s*(.*)$') { Enter-Step $Matches[1] $Matches[2] $Matches[3].Trim() }
+  elseif ($line -match '^=== 검증') { Enter-Verify }
+  elseif ($line -match '^(=== 끝 ===.|── 다음에 할 일|완료하지 못함|걷어내기를 다 마치지 못함)') { Enter-List $line }
+  else {
+    Read-ListLine $line; Read-LoginLine $line; Read-FaultLine $line
+    if ($line.Trim()) { Push-Bar; Set-LastSaid $line }
+  }
 }
 # `Add-Left <이름 (까닭) · 이름 — 까닭> <bad · ask> <검증이 낸 줄인가>` — 다 못 한 것 하나를 모은다. 같은 사고를 검증의 `[X]` 와 요약의 `  - ` 줄이 저마다
 #   댄다 — 요약의 줄은 이름이 같거나(`Git (winget 없음)` · `ANTHROPIC_AUTH_TOKEN 설정`) 괄호 안 첫 이름이 같으면(`VS Code 확장 (Codex 확장)` · `CLI (Codex CLI — 승인 없음)`) 그
@@ -1695,9 +1736,23 @@ function Show-Finish([string]$Title, [string]$Lead, [object[]]$Rows, [string]$Ta
 # 이 창에서 돈 마지막 판의 키가 게이트웨이가 안 받아 준 키인가
 function Test-KeyRefused { $null -ne $script:badKey -and $script:runKey -ceq $script:badKey -and $script:runKind -in '', 'key' }
 $BadKeySay = 'API 키를 다시 넣어 주세요 — 회사 게이트웨이가 이 키를 받아 주지 않았습니다'
+# `Get-FaultRows` → 완료하지 못한 화면의 줄들(`Show-Finish` 가 받는 꼴) — 남은 것 넷까지와 그 까닭, 남은 것의 이름이 없으면 멈춘 까닭 한 줄.
+#   까닭을 하나도 못 받았으면 빈 목록이다 — 지어 내지 않는다.
+function Get-FaultRows {
+  $left = @($script:left)
+  $rows = @(foreach ($l in ($left | Select-Object -First 4)) { ,@($(if ($l.Tone -eq 'ask') { '?' } else { '!' }), $l.Name, $l.Why, $(if ($l.Tone -eq 'ask') { 'Ask' } else { 'Bad' })) })
+  # 까닭을 안 댄 줄은 도는 동안 같은 이름으로 난 `!` 줄에서 채운다
+  foreach ($r in $rows) {
+    if (-not $r[2]) { $hit = @($script:bangs | Where-Object { $_ -match "^$([regex]::Escape($r[1]))(?!\w)[^—]* — (.+)$" })[-1]; if ($hit) { $r[2] = ($hit -split ' — ', 2)[1] } }
+  }
+  if ($left.Count -gt 4) { $rows += ,@('…', "그 밖에 $($left.Count - 4)가지가 더 있습니다", '아래 기록의 [X] · [?] 줄에 이름이 있습니다.', 'Muted') }
+  # 남은 것의 이름 없이 멈췄으면(빗장 · 자리 바뀜 · 준비에서 진 판) 몸통의 마지막 `!` 줄이 까닭이다.
+  if (-not $left.Count -and $script:bang) { $rows = @(, @('!', $script:bang, '', 'Bad')) }
+  if (Test-KeyRefused) { $head, $sub = $BadKeySay -split ' — ', 2; $rows = @(, @('!', $head, "$sub.", 'Bad')) + $rows }
+  $rows
+}
 # 끝난 판의 결과를 종료 코드로 말한다. 받는 것 — 종료 코드(`$null` 은 「못 읽었다」). 내는 것 없음.
 function Show-RunResult($rc) {
-  $keyBad = Test-KeyRefused
   # ⚠ **끝났다고 됐다고 하지 않는다.** 몸통이 하나라도 못 세우면 0 이 아닌 값으로 끝나고,
   #   그것을 안 재고 「완료」를 찍으면 안 선 기계가 성공으로 보고된다.
   # 「못 읽었다」를 「실패했다」로 뭉치지 않는다 — 종료코드가 없는 것은 실패가 아니라 재는 자가 고장났다는 뜻이라, 같은
@@ -1709,7 +1764,7 @@ function Show-RunResult($rc) {
     $bar.Value = 100; $script:stageEnd = 'ok'; $script:wellDone = $true
     if (-not $script:runKind) { $script:chosenBefore = $true; $script:lastPick = $null; $script:swapReady = [bool]$Site; Update-KeySwap; Update-RepoSwap }
     $i = 0
-    if ($keyBad -and "$($script:next)" -notmatch 'API 키를 다시 넣어') { $script:next = @($BadKeySay) + @($script:next) }
+    if ((Test-KeyRefused) -and "$($script:next)" -notmatch 'API 키를 다시 넣어') { $script:next = @($BadKeySay) + @($script:next) }
     $rows = @(foreach ($n in $script:next) { $i++; $head, $sub = $n -split ' — ', 2; ,@("$i", $head, $(if ($sub) { "$sub$(if ($sub -notmatch '[.?!]$') { '.' })" }), 'Ok') })
     # 할 일을 못 받았으면 몸통의 마무리 문장을, 그것도 없으면(`=== 끝 ===` 줄 전에 끊긴 판) 지어 내지 않고 기록을 보라고 한다 — 안 한 일을
     #   했다고 말하지 않게.
@@ -1718,17 +1773,8 @@ function Show-RunResult($rc) {
   } else {
     $script:stageEnd = if ($script:verified -and @($script:left).Count) { 'bad' } else { 'stopped' }; $logFold.IsChecked = $true
     $left = @($script:left)
-    $rows = @(foreach ($l in ($left | Select-Object -First 4)) { ,@($(if ($l.Tone -eq 'ask') { '?' } else { '!' }), $l.Name, $l.Why, $(if ($l.Tone -eq 'ask') { 'Ask' } else { 'Bad' })) })
-    # 까닭을 안 댄 줄은 도는 동안 같은 이름으로 난 `!` 줄에서 채운다
-    foreach ($r in $rows) {
-      if (-not $r[2]) { $hit = @($script:bangs | Where-Object { $_ -match "^$([regex]::Escape($r[1]))(?!\w)[^—]* — (.+)$" })[-1]; if ($hit) { $r[2] = ($hit -split ' — ', 2)[1] } }
-    }
-    if ($left.Count -gt 4) { $rows += ,@('…', "그 밖에 $($left.Count - 4)가지가 더 있습니다", '아래 기록의 [X] · [?] 줄에 이름이 있습니다.', 'Muted') }
-    # 남은 것의 이름 없이 멈췄으면(빗장 · 자리 바뀜 · 준비에서 진 판) 몸통의 마지막 `!` 줄이 까닭이다.
+    $rows = @(Get-FaultRows)
     $reopen = -not $left.Count -and $script:bang -match '창을 다시 여세요'; $script:reopen = $reopen
-    if (-not $left.Count -and $script:bang) { $rows = @(, @('!', $script:bang, '', 'Bad')) }
-    if ($keyBad) { $head, $sub = $BadKeySay -split ' — ', 2; $rows = @(, @('!', $head, "$sub.", 'Bad')) + $rows }
-    # 까닭 한 줄도 못 받았으면 지어 내지 않는다
     $lead = if ($left.Count) { "아래 $($left.Count)가지가 남았습니다.$(if ($script:verified) { ' 나머지는 확인했습니다.' })" } else { '도중에 멈췄습니다.' }
     $again = if ($script:runKind -in 'key', 'repo') { '[설정으로 돌아가기]를 누르고 그 칸 곁의 [바꾸기]를 다시 눌러 보세요. 자세한 것은 아래 기록에 있습니다.' }
              elseif ($script:runKind -eq 'uninstall') { '아래 기록에서 같은 이름의 줄을 보시고, 왼쪽 아래 「걷어내기」로 다시 하실 수 있습니다.' + $(if ($script:gone) { ' 다시 설치하시려면 이 창을 닫고 설치 파일(Setup.exe)을 여세요.' }) }
