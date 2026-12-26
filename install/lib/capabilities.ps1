@@ -89,13 +89,14 @@ function Invoke-Plant([string]$Bash, [string]$Root) {
 }
 
 # 「제공기능」(곁의 `features.html`)을 그 PC 에서 한 번만 연다 — 설치 창 · 콘솔 · 로그온 자동 실행 어느 판이든 설치 끝에서다.
-#   판이 올라가도 다시 열지 않는다 — 다시 볼 길은 설치 창의 「제공기능」 링크다. 다만 페이지를 통째로 새로 지은 판
-#   (`$FeaturesRenewed`) 앞의 판만 본 PC 는 한 번 더 연다 — 다시 통째로 지으면 그 값을 올린다.
+#   판이 올라가도 다시 열지 않는다 — 다시 볼 길은 설치 창의 「제공기능」 링크다. 다만 페이지를 새로 지었거나 기능 영상을 바꾼 판
+#   (`$FeaturesRenewed`) 앞의 판만 본 PC 는 한 번 더 연다 — 모두에게 다시 보일 것이 생기면 그 값을 올린다.
+#   이때만 페이지를 `#play` 로 열어 맨 위 영상이 소리 없이 저절로 돈다 — 링크로 다시 열면 누를 때까지 멈춰 있다.
 # 기록은 설치본 자리(`%LOCALAPPDATA%\Claude Code Setup`)의 한 줄 — 본 판(`큰.작은`)이다. 읽히는 기록의 판이 `$FeaturesRenewed` 와 같거나
 #   크면 본 것이다(기존 기록에 큰 판의 수 하나만 있으면 그 판의 .0 으로 읽는다). 열지 못했으면 안 적는다 — 다음 설치가 다시 연다. 못 읽는 기록은 없는 것으로
 #   본다. 파일 이름(`features.major`)은 호환 기록을 읽는 데 쓰인다.
 # 내는 것 — 한 낱말: opened · seen · nopage · failed · nover. 화면 줄은 부르는 쪽이 든다.
-$FeaturesRenewed = [version]'2.4'   # 제공기능 페이지를 통째로 새로 지은 판 — 이 앞 판만 본 PC 는 한 번 더 연다
+$FeaturesRenewed = [version]'4.0'   # 모두에게 한 번 보일 페이지 · 영상이 선 판 — 이 앞 판만 본 PC 는 한 번 더 연다
 function Open-FeaturesOnce([string]$Version, [string]$Record, [string]$Page) {
   if ($Version -notmatch '^(\d+)\.(\d+)') { return 'nover' }
   $now = [version]"$($Matches[1]).$($Matches[2])"
@@ -109,10 +110,10 @@ function Open-FeaturesOnce([string]$Version, [string]$Record, [string]$Page) {
   } catch { $seen = $null }
   if ($seen -and $seen -ge $FeaturesRenewed) { return 'seen' }
   if (-not (Test-Path -LiteralPath $Page -PathType Leaf)) { return 'nopage' }
-  try { Open-InBrowser $Page } catch { return 'failed' }
+  try { Open-InBrowser $Page 'play' } catch { return 'failed' }
   try {
     New-Item -ItemType Directory -Path (Split-Path -Parent $Record) -Force | Out-Null
-    $mark = if ($now -ge $FeaturesRenewed) { $now } else { $FeaturesRenewed }   # 2.4 앞 판이 적은 기록을 다음 판마다 「안 봤다」로 읽지 않게
+    $mark = if ($now -ge $FeaturesRenewed) { $now } else { $FeaturesRenewed }   # 이 값보다 낮은 판이 적은 기록을 다음 판마다 「안 봤다」로 읽지 않게
     [IO.File]::WriteAllText($Record, "$($mark.Major).$($mark.Minor)", (New-Object Text.UTF8Encoding($false)))
   } catch { }
   'opened'

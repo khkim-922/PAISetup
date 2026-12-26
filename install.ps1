@@ -3370,7 +3370,7 @@ if ($NoLaunch) {
   Write-Host "  ! 프로그램 실행 단계에서 오류 — $(Say-Why $_)" -ForegroundColor Yellow
 }
 
-# ── 「제공기능」 — 처음 까는 PC 에서 설치 끝에 한 번 연다 ──────────
+# ── 「제공기능」 — 처음 깔거나 새 소개가 실린 판이 오면 설치 끝에 한 번 연다 ──────────
 # 설치 창 · 콘솔 · 로그온 자동 실행 어느 판이든 같다 — 창의 「제공기능」 링크는 다시 볼 때의 길로 남는다.
 # ⚠ **무엇을 던져도 설치를 못 끝낸다** — 안내 페이지는 덤이다(「연다」 칸과 같은 규율).
 # 밤 자동 실행은 열지도 적지도 않는다 — 적으면 그 판을 본 것으로 남아 다음 로그온 · 설치 창이 안 연다.
@@ -3382,7 +3382,7 @@ if ($NightRun) {
   try {
     $featHow = Open-FeaturesOnce $DistVersion (Join-Path $RecordRoot 'features.major') (Join-Path $Here 'features.html')
     switch ($featHow) {
-      'opened' { Write-Host "  제공기능 — 이 PC 의 첫 설치라 브라우저로 엶 (다시 보려면 설치 창의 「제공기능」 링크)" -ForegroundColor Green }
+      'opened' { Write-Host "  제공기능 — 이 PC 에서 아직 안 본 소개라 브라우저로 엶 (다시 보려면 설치 창의 「제공기능」 링크)" -ForegroundColor Green }
       'nopage' { Write-Host '  ! 제공기능 — 이 폴더에 features.html 이 없어 열지 못함 (다음 설치나 로그온 때 다시 확인)' -ForegroundColor Yellow }
       'failed' { Write-Host '  ! 제공기능 — 브라우저로 열지 못함 (다음 설치나 로그온 때 다시 엶)' -ForegroundColor Yellow }
     }
