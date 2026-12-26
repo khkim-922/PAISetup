@@ -121,6 +121,8 @@
           <StackPanel Style="{StaticResource Page}" Visibility="{Binding IsChecked, ElementName=NavHome, Converter={StaticResource Vis}}">
             <TextBlock x:Name="Guide" Style="{StaticResource H1}" FontSize="24"/>
             <TextBlock x:Name="Lead" Style="{StaticResource Body}" FontSize="14" Foreground="{StaticResource Muted}" Margin="0,4,0,16"/>
+            <!-- 지난 설치가 끝나지 않은 PC 에만 「완료하지 못함」 화면의 그 카드(AskCard)가 여기로 옮겨 온다 -->
+            <Border x:Name="HomeAsk"/>
             <Grid x:Name="Ways" Visibility="Collapsed" Margin="0,0,0,2">
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
               <Border x:Name="WayKeyCard" Grid.Column="0">
@@ -268,6 +270,21 @@
           <StackPanel x:Name="Done" Visibility="Collapsed" Margin="0,6,0,14">
             <TextBlock x:Name="DoneLead" Style="{StaticResource Body}" FontSize="15"/>
             <StackPanel x:Name="NextRows" Margin="0,14,0,0"/>
+            <!-- 완료하지 못한 판의 길 하나 — 도는 AI 가 있으면 맡기는 단추, 없으면 기록을 보내는 길 -->
+            <Border x:Name="DoneAsk"><Border x:Name="AskCard" Background="{StaticResource Mint}" CornerRadius="9" Padding="14,12" Margin="0,8,0,4" Visibility="Collapsed">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Left" Text="&#xE8BD;" Style="{StaticResource Glyph}" FontSize="18" Margin="0,2,12,0" VerticalAlignment="Top" Foreground="{StaticResource Teal}"/>
+                <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0">
+                  <Button x:Name="BAsk" Style="{StaticResource Secondary}" Visibility="Collapsed"/>
+                  <Button x:Name="BAskLog" Style="{StaticResource Secondary}" Content="기록 파일 보기" Visibility="Collapsed"/>
+                  <Button x:Name="BAskAddr" Style="{StaticResource Secondary}" Content="메일 주소 복사" Margin="0,6,0,0" Visibility="Collapsed"/>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock x:Name="AskHead" Style="{StaticResource H2}" Foreground="{StaticResource Ink}" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="AskSay" Style="{StaticResource Body}" Foreground="{StaticResource Ink}" Margin="0,2,0,0"/>
+                </StackPanel>
+              </DockPanel>
+            </Border></Border>
             <TextBlock x:Name="DoneTail" Style="{StaticResource Note}" Margin="0,10,0,0"/>
           </StackPanel>
           <ToggleButton x:Name="LogFold" AutomationProperties.Name="기록" Style="{StaticResource Fold}" HorizontalAlignment="Left"><TextBlock Text="기록" FontSize="12" Foreground="{StaticResource Teal}"/></ToggleButton>
