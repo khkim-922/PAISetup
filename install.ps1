@@ -2000,7 +2000,8 @@ if ($null -ne $wantAutoRun) {
       $progressXaml = (Read-AutoRunTemplate 'progress.xaml').Replace('<!--THEME-->', [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'install/ui/theme.xaml'), [Text.Encoding]::UTF8))
       [IO.File]::WriteAllText((Join-Path $setupRoot $AutoRunProgress),
         $progressText.Replace('@@STEPS@@', "$(@($Steps | Where-Object { -not $_.Only }).Count)").Replace('@@STAGES@@', $stageText.Replace("'", "''")).
-          Replace('@@ICON@@', (Join-Path $PSScriptRoot 'setup-icon.ico').Replace("'", "''")).Replace('@@WINDOW@@', $progressXaml), [System.Text.Encoding]::UTF8)
+          Replace('@@ICON@@', (Join-Path $PSScriptRoot 'setup-icon.ico').Replace("'", "''")).Replace('@@WINDOW@@', $progressXaml).
+          Replace('# @@HIDE@@', [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'install/ui/hide-address.ps1'), [Text.Encoding]::UTF8).TrimEnd()), [System.Text.Encoding]::UTF8)
     } catch {
       Write-Host "  ! 자동 실행 진행 창 파일을 저장하지 못함 — $(Say-Why $_) (로그온 자동 실행은 창 없이 진행)" -ForegroundColor Yellow
     }
