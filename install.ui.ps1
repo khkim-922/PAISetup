@@ -212,20 +212,24 @@ if (-not $NoConsole) {
   } catch { }
 }
 
-# ── 값 파일 · 판을 읽는 손 — **몸통의 함수를 그대로 싣는다** ────────────────────────────
+# ── 몸통에서 빌려 쓰는 손 — **몸통의 함수를 그대로 싣는다** ────────────────────────────
 # 지시 줄(`Read-Directive`) · 값 줄(`Read-EnvFile`) · 이 폴더의 판(`Read-DistVersion` — 곁의 `VERSION` 한 줄)을 읽는 규칙은 몸통 하나가 든다 — 여기 옮겨 적으면 규칙을 고치는 날 창과 몸통이
 #   같은 파일에서 다른 값을 읽는다. `-Describe` 로 받지 않는 까닭은 값 줄에 사람이 적어 둔 키(`ANTHROPIC_AUTH_TOKEN`)가 들 수 있어서다 —
-#   키가 표준 출력을 지나게 두지 않는다. 그래서 몸통 파일을 구문으로 읽어 그 두 함수의 정의만 이 창에 세운다(자동 실행 몸통이 엔진에서
-#   자리 재기를 떼어 쓰는 것과 같은 꼴). 몸통을 통째로 점으로 부르면 몸통이 돌아 버린다.
-# 못 세우면 빈 손으로 선다 — 지시는 없고 값 파일은 빈 표다. 그 판은 아래 `-Describe` 도 못 받아 창이 설치를 안 받는다.
-$EngineFns = @('Read-Directive', 'Read-EnvFile', 'Read-DistVersion')
-try {
-  $engineAst = [System.Management.Automation.Language.Parser]::ParseFile($Engine, [ref]$null, [ref]$null)
-  foreach ($fnName in $EngineFns) {
-    $fnAst = $engineAst.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $fnName }.GetNewClosure(), $true)
-    if ($fnAst) { . ([scriptblock]::Create($fnAst.Extent.Text)) }
-  }
-} catch { }
+#   키가 표준 출력을 지나게 두지 않는다. 프로세스를 나무째 끄는 손(`Stop-ProbeTree`)도 몸통의 것이다 — 남의 프로세스를 안 끄는 규칙이 거기 있다.
+#   몸통 파일을 구문으로 읽어 그 함수들의 정의만 이 창에 세운다(자동 실행 몸통이 엔진에서 자리 재기를 떼어 쓰는 것과 같은 꼴). 몸통을
+#   통째로 점으로 부르면 몸통이 돌아 버린다.
+# 못 세우면 빈 손으로 선다 — 지시는 없고 값 파일은 빈 표다. 그 판은 아래 `-Describe` 도 못 받아 창이 설치를 안 받는다. 파일마다 따로
+#   읽는다 — 하나를 못 읽어도 다른 파일의 손은 선다.
+$EngineFns = @{ 'install.ps1' = 'Read-Directive', 'Read-EnvFile', 'Read-DistVersion'; 'install/lib/process.ps1' = 'Stop-ProbeTree' }
+foreach ($from in $EngineFns.Keys) {
+  try {
+    $engineAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $Here $from), [ref]$null, [ref]$null)
+    foreach ($fnName in $EngineFns[$from]) {
+      $fnAst = $engineAst.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $fnName }.GetNewClosure(), $true)
+      if ($fnAst) { . ([scriptblock]::Create($fnAst.Extent.Text)) }
+    }
+  } catch { }
+}
 if (-not (Get-Command Read-Directive -CommandType Function -ErrorAction SilentlyContinue)) { function Read-Directive { return $null } }
 if (-not (Get-Command Read-EnvFile -CommandType Function -ErrorAction SilentlyContinue)) { function Read-EnvFile { return @{} } }
 if (-not (Get-Command Read-DistVersion -CommandType Function -ErrorAction SilentlyContinue)) { function Read-DistVersion { return '' } }
@@ -1005,12 +1009,13 @@ function Set-Status([string]$Text, [string]$Tone = 'Muted') {
   $statusText.FontWeight = $(if ($Tone -eq 'Bad') { 'Bold' } else { 'Normal' })
   $statusText.ToolTip = $(if ($Text) { $Text } else { $null })
 }
-# `Hide-Address <글>` → 글 속의 주소(호스트 · IP · 그 뒤 `:포트`)를 「주소」로 가린 글. 파일 이름(.ps1 · .env · .exe …)은 둔다. 몸통이 낸 까닭을
-#   창에 띄울 때 지난다 — 창은 주소를 어디에도 안 띄운다(결정 0167). 원문은 설치 기록 · 콘솔이 든다.
-function Hide-Address([string]$Text) {
-  [regex]::Replace($Text, '(?<![\w.-])(?:\d{1,3}(?:\.\d{1,3}){3}|[A-Za-z][\w-]*(?:\.[\w-]+)+)(?::\d+)?(?![\w.-])',
-    { param($m) if ($m.Value -match '\.(ps1|env|exe|md|html|svg)$') { $m.Value } else { '주소' } })
-}
+# `Hide-Address <글>` → 글 속의 주소를 「주소」로 가린 글. 몸통이 낸 글을 창에 띄울 때 지난다 — 주소는 접힌 기록 칸과 기록 파일에만 선다.
+#   주소로 보는 꼴 — URL · 포트가 붙은 IP 나 이름 · 인터넷 이름으로 끝나는 세 마디 이상의 이름(`gw.example.co.kr`).
+#   이름으로 두는 꼴 — `Node.js` · `settings.json` · winget 이름 · 버전 · `파일.ps1:12`(줄 번호) · 두 마디 서비스 이름(`github.com`).
+$AddressShape = '(?<![\w.-])(?:https?://[!-~-[)",'']]+|\d{1,3}(?:\.\d{1,3}){3}:\d+' +
+                '|[A-Za-z][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)+(?<!\.(?:ps1|js|cjs|mjs|py|json|toml|env)):\d+' +
+                '|[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+\.(?:com|net|org|io|kr|app|ai|ms)(?![A-Za-z0-9-]|\.[A-Za-z0-9]))'
+function Hide-Address([string]$Text) { [regex]::Replace($Text, $AddressShape, '주소') }
 # ── 자리를 못 정한 판 — 설치를 안 받는다 ─────────────────────────────────────────
 # 몸통이 자리를 못 정했으면(`site|error|까닭`) · 몸통에 못 물었으면 그 까닭을 빨갛게 띄우고 [설치 시작]을 잠근다 — 그대로 누르면 몸통도
 #   같은 까닭으로 멈추고, 창이 한 갈래를 골라 넘기면 사내 PC 의 회사 연결을 걷거나 닿지 않는 주소를 심는다(PAISetup #46).
@@ -1479,8 +1484,9 @@ $F.Add_PreviewKeyDown({ param($sender, $e) if ($e.Key -eq 'Escape' -and $script:
 #   문장이다. 나머지 낱줄은 구간 안의 한 눈금을 준다.
 # 걸음 안에서도 올라간다 — 막대를 `(n-1)/N` 에 두기만 하면 제일 오래 걸리는 첫 걸음 내내 0% 다. 걸음의 시작과 끝을 잡아 두고
 #   낱줄마다 끝을 향해 조금씩 민다.
-function Step-Line([string]$line) {
-  Add-Log $line
+function Step-Line([string]$raw) {
+  Add-Log $raw
+  $line = Hide-Address $raw   # 원문은 기록 칸만 든다 — 아래에서 쌓는 글은 다 화면에 선다
   if ($line -match '^\[(\d+)/(\d+)\]\s*(.*)$') {
     $done = [int]$Matches[1]; $all = [int]$Matches[2]; $name = $Matches[3].Trim()
     $span = 100 - $PrepShare - $VerifyShare
@@ -1772,12 +1778,12 @@ function Show-RunResult($rc) {
     $rows = @(foreach ($l in ($left | Select-Object -First 4)) { ,@($(if ($l.Tone -eq 'ask') { '?' } else { '!' }), $l.Name, $l.Why, $(if ($l.Tone -eq 'ask') { 'Ask' } else { 'Bad' })) })
     # 까닭을 안 댄 줄은 도는 동안 같은 이름으로 난 `!` 줄에서 채운다
     foreach ($r in $rows) {
-      if (-not $r[2]) { $hit = @($script:bangs | Where-Object { $_ -match "^$([regex]::Escape($r[1]))(?!\w)[^—]* — (.+)$" })[-1]; if ($hit) { $r[2] = Hide-Address (($hit -split ' — ', 2)[1]) } }
+      if (-not $r[2]) { $hit = @($script:bangs | Where-Object { $_ -match "^$([regex]::Escape($r[1]))(?!\w)[^—]* — (.+)$" })[-1]; if ($hit) { $r[2] = ($hit -split ' — ', 2)[1] } }
     }
     if ($left.Count -gt 4) { $rows += ,@('…', "그 밖에 $($left.Count - 4)가지가 더 있습니다", '아래 기록의 [X] · [?] 줄에 이름이 있습니다.', 'Muted') }
-    # 남은 것의 이름 없이 멈췄으면(빗장 · 자리 바뀜 · 준비에서 진 판) 몸통의 마지막 `!` 줄이 까닭이다. 주소는 가린다.
+    # 남은 것의 이름 없이 멈췄으면(빗장 · 자리 바뀜 · 준비에서 진 판) 몸통의 마지막 `!` 줄이 까닭이다.
     $reopen = -not $left.Count -and $script:bang -match '창을 다시 여세요'; $script:reopen = $reopen
-    if (-not $left.Count -and $script:bang) { $rows = @(, @('!', (Hide-Address $script:bang), '', 'Bad')) }
+    if (-not $left.Count -and $script:bang) { $rows = @(, @('!', $script:bang, '', 'Bad')) }
     if ($keyBad) { $head, $sub = $BadKeySay -split ' — ', 2; $rows = @(, @('!', $head, "$sub.", 'Bad')) + $rows }
     # 까닭 한 줄도 못 받았으면 지어 내지 않는다
     $lead = if ($left.Count) { "아래 $($left.Count)가지가 남았습니다.$(if ($script:verified) { ' 나머지는 확인했습니다.' })" } else { '도중에 멈췄습니다.' }
@@ -1842,22 +1848,8 @@ $F.Add_Closing({
     if ($ans -ne 'Yes') { $_.Cancel = $true; return }
     # ⚠ **나무째 끈다.** `$script:proc` 는 몸통이 아니라 그것을 감싼 `cmd.exe` 라, 그것만 죽이면 **몸통 PowerShell 과 그
     #   자식(winget · npm)이 남아 계속 돈다** — 창은 사라졌는데 뒤에서 설치가 이어지고, 다음 판은 빗장에 막힌다.
-    # `taskkill /T` 를 안 쓴다 — 실행 파일을 하나 더 부르는 길은 정책이 막는 PC 가 있다(「Access is denied」로 안 뜬다). 자식
-    #   목록을 윈도우에 물어 나무를 다 뜬 뒤 아래부터 끈다 — 끄는 사이 부모가 사라져도 이미 뜬 목록으로 간다.
-    $tree = New-Object System.Collections.Generic.List[int]
-    $walk = New-Object System.Collections.Generic.Queue[int]
-    $walk.Enqueue($script:proc.Id)
-    try {
-      $allProcs = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId -ErrorAction Stop)
-      while ($walk.Count) {
-        $p = $walk.Dequeue(); $tree.Add($p)
-        foreach ($c in $allProcs) { if ($c.ParentProcessId -eq $p -and $c.ProcessId -ne $p) { $walk.Enqueue([int]$c.ProcessId) } }
-      }
-    } catch { }
-    for ($i = $tree.Count - 1; $i -ge 0; $i--) {
-      try { Stop-Process -Id $tree[$i] -Force -ErrorAction Stop } catch { }
-    }
-    try { if (-not $script:proc.HasExited) { $script:proc.Kill() } } catch { }
+    # ⚠ 함수를 못 실었거나 프로세스 목록을 못 읽으면 뿌리만 끈다 — 부모 PID 만 따라가면 그 PID 를 앞서 쥐었던 프로세스의 자식(탐색기 따위)까지 끈다.
+    try { Stop-ProbeTree $script:proc } catch { try { $script:proc.Kill() } catch { } }
   }
   # 끝까지 못 간 판이야말로 기록이 필요하다 — 여기서도 지우기 전에 옮긴다. 위 갈래가 이미
   # 옮겼으면 파일이 없어 `Save-RunLog` 가 빈 자리를 돌려주고 만다(빈 파일을 안 만든다).
