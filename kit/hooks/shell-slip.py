@@ -1,12 +1,13 @@
-"""셸 실수 문의 몸통 — Bash · PowerShell 도구의 명령에서 비싼 실수 넷을 그 순간에 골라 묻거나 막는다.
+"""셸 실수 문의 몸통 — Bash · PowerShell 도구의 명령에서 비싼 실수 넷을 그 순간에 골라 막는다.
 
 부르는 꼴: 껍데기(`shell-slip.sh`)가 PreToolUse 입력 JSON 을 표준입력으로 넘긴다(낌새가 있을 때만).
-내는 것: 걸리면 `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":…,"permissionDecisionReason":…}}`
-  한 덩이 — 막을 것이 하나라도 들면 `deny`, 아니면 `ask`. 안 걸리면 아무것도 안 낸다.
-종료 값: 0 — 냈거나 낼 것이 없다. 입력을 못 읽거나 가르다 지면 예외로 끝나고, 껍데기가 낌새를 대며 묻는 답으로 갈음한다.
+내는 것: 걸리면 `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":…}}`
+  한 덩이. 안 걸리면 아무것도 안 낸다. 묻는 답(`ask`)은 안 낸다 — 권한 모드가 bypass 여도 승인 창이 떠, 누를 사람이 없는 판이
+  거기서 멈춘다. 막으면 까닭이 모델에 닿아 고쳐 친다.
+종료 값: 0 — 냈거나 낼 것이 없다. 입력을 못 읽거나 가르다 지면 예외로 끝나고, 껍데기가 못 쟀다는 덧말을 내며 지나간다.
 
 거는 넷 — 무엇에 걸고 무엇을 두나. 커밋의 출력을 파이프로 넘기는 실수는 안 건다 — 두 달에 369 번 걸릴 물음은 소음이다.
-  이름 · 창 제목으로 끄기(묻는다) — 같은 이름 · 제목을 가진 남의 프로그램까지 함께 닫힌다.
+  이름 · 창 제목으로 끄기(막는다) — 같은 이름 · 제목을 가진 남의 프로그램까지 함께 닫힌다.
     건다: pkill · killall · taskkill /IM · taskkill /FI 의 PID 아닌 거르개 · Stop-Process(spps · PowerShell 의 kill)가 -Name 이거나
     -Id 없이 Get-Process 가 고른 것을 받을 때 · 창 제목(MainWindowTitle)으로 고른 것을 끄기 · 이름으로 고른 것의 .Kill() ·
     pgrep 이 고른 것을 kill.
@@ -26,7 +27,7 @@
 어떻게 읽나 — 따옴표 · heredoc · here-string · 묶음(`( )` · `{ }` · `$( )` · 백틱)을 아는 작은 가르개로 명령 글을 파이프 ·
 단 · 낱말로 가르고, 단마다 실제로 도는 명령을 앞붙이(sudo · env · xargs · & · .)를 걷고 고른다. 셸을 띄우는 명령
 (powershell -Command · -File · -EncodedCommand · bash -c · cmd /c)과 묶음의 안은 그 문법으로 다시 갈라 같은 판정에 넣는다.
-⚠ 셸 문법을 다 따르지는 않는다 — 모르는 꼴은 낱말로 읽혀 안 걸리는 쪽으로 진다. 묻기가 잦으면 아무도 안 읽는다.
+⚠ 셸 문법을 다 따르지는 않는다 — 모르는 꼴은 낱말로 읽혀 안 걸리는 쪽으로 진다. 무해한 명령을 막으면 일이 헛돈다.
 """
 import base64
 import json
@@ -83,8 +84,8 @@ PID_WORD = re.compile(r'\d+(,\d+)*,?')          # 숫자로 적은 PID 한 낱�
 WHY_KILL = ('이름 · 창 제목으로 프로세스를 끈다(%s). 같은 이름 · 제목을 가진 다른 프로그램(브라우저 · 편집기)까지 함께 닫힌다. '
             '직접 띄운 프로세스라면 띄울 때 PID 를 받아(Start-Process -PassThru 의 .Id · $!) 그 PID 로 자식까지 끈다 — '
             'taskkill /T /F /PID(Git Bash 는 앞에 MSYS_NO_PATHCONV=1). Stop-Process -Id 는 그 하나만 꺼 자식이 부모 없이 남는다. '
-            'PID 를 못 받았으면 띄우기 전에 뜬 목록과의 차집합만 끈다. '
-            '이름으로 꺼야 하는 까닭이 분명할 때만 승인한다.')
+            'PID 를 못 받았으면 띄우기 전에 뜬 목록과의 차집합만 끈다. 그것도 없으면 목록(PID · 이름 · 명령줄)을 먼저 찍어 보고 '
+            '제 것인 PID 만 끈다. 어느 것이 제 것인지 못 가르면 끄지 말고 사람에게 말한다.')
 WHY_STATE = ('상태를 바꾸는 스크립트(%s)의 출력을 앞만 읽고 끊는 자(head · Select-Object -First)에 물렸다 — 그 줄 수가 차면 '
              '스크립트가 그 자리에서 멈춘다. 쓰기 전에 끊기면 성공처럼 보이고 아무것도 안 바뀐다. 출력을 파일로 받고(> out.txt '
              '2>&1) 그 파일을 거른다 — head -n N out.txt · Get-Content out.txt -TotalCount N.')
@@ -765,7 +766,7 @@ def collect(command, dialect, lane):
 
 
 def explain(kills, scripts, ps_writes, installers):
-    """모은 것 → `(판단, 까닭)` — 판단은 'deny' · 'ask' · None. 말 조각은 모은 것만 읽는다."""
+    """모은 것 → `(판단, 까닭)` — 판단은 'deny' · None. 말 조각은 모은 것만 읽는다."""
     why = []
     if installers:
         why.append(WHY_LANE % ' · '.join(installers))
@@ -775,13 +776,11 @@ def explain(kills, scripts, ps_writes, installers):
         why.append(WHY_PS_WRITE % ' · '.join(ps_writes))
     if kills:
         why.append(WHY_KILL % ' · '.join(kills))
-    if not why:
-        return None, ''
-    return ('deny' if installers or scripts or ps_writes else 'ask'), ' '.join(why)
+    return ('deny', ' '.join(why)) if why else (None, '')
 
 
 def judge(command, tool_name, lane=False):
-    """(판단, 까닭) — 판단은 'deny' · 'ask' · None. lane — 부른 쪽이 레인이다(설치기를 읽기만 하는 판 밖에서 막는다)."""
+    """(판단, 까닭) — 판단은 'deny' · None. lane — 부른 쪽이 레인이다(설치기를 읽기만 하는 판 밖에서 막는다)."""
     return explain(*collect(command, TOOL_DIALECT.get(tool_name, SH), lane))
 
 

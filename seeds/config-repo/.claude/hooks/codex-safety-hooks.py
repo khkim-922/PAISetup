@@ -26,10 +26,8 @@ r"""Codex 훅 어댑터 — 셸 실수 문 · PowerShell UTF-8 BOM 보정 · 알
 
 **말이 닿는 자리** — PreToolUse 의 막기(`permissionDecision: deny`)는 그 까닭이 「Command blocked by PreToolUse hook: <까닭>」으로
 모델에 닿고(`core/src/hook_runtime.rs`), PreToolUse · PostToolUse 의 `hookSpecificOutput.additionalContext` 는 개발자 덧말로
-모델에 닿는다(문서 · `hooks/src/events/pre_tool_use.rs` 의 `additional_contexts_for_model`). Codex 의 PreToolUse 는 `ask` 를 안 받는다 — 받으면 훅을 실패로 치고 도구를 그냥 돌린다(문서 · 원본의
-`unsupported_permission_decision_fails_open`). 그래서 셸 실수 문이 묻는 답(이름으로 끄기)은 막기로 바꿔 까닭에 한 줄을 덧붙인다 —
-지나가게 두면 그 사고(남의 프로그램까지 닫힌다)가 말없이 나고, 막으면 모델이 PID 로 끄거나 사람에게 묻는다(Copilot 의 묻지 않는
-모드가 묻기를 막기로 바꾸는 것과 같은 판).
+모델에 닿는다(문서 · `hooks/src/events/pre_tool_use.rs` 의 `additional_contexts_for_model`). ⚠ Codex 의 PreToolUse 는 `ask` 를 안 받는다 — 받으면 훅을 실패로 치고 도구를 그냥 돌린다(문서 · 원본의
+`unsupported_permission_decision_fails_open`). 이 어댑터가 건네는 결정은 막기뿐이다.
 
 **싣는 것**
   · pre-tool · 셸 — 셸 실수 문(레인이면 레인의 판)
@@ -82,9 +80,6 @@ REVIEW_FLAG = re.compile(r'(?:^|\s)--review(?=$|[\s="\'])')
 
 SHELL_SLIP_BODY = 'shell-slip.py'
 NOTES_BODY = 'note-hooks.py'
-DECISION_RANK = {'ask': 1, 'deny': 2}
-ASK_AS_DENY = (' (Codex 의 훅은 사람에게 묻는 답을 못 내 막았다 — 이름으로 꺼야 하면 사람에게 그 까닭을 말하고 목록에서 고른 PID 로 '
-               '끄거나 사람이 끄게 한다.)')
 
 
 # ── 패치 · BOM ───────────────────────────────────────────────────────────────────
@@ -204,9 +199,7 @@ def pre_tool(data):
         if not isinstance(command, str) or not command:
             return ''
         decision, why = guarded('shell-slip', shell_slip, command, data, failed=(None, ''))
-        if decision in DECISION_RANK:
-            return answer('PreToolUse', 'deny', why + (ASK_AS_DENY if decision == 'ask' else ''))
-        return ''
+        return answer('PreToolUse', 'deny', why) if decision == 'deny' else ''
     if is_spawn(name):
         prompt = spawn_prompt(tool_input)   # None 이면 조건 꼴 꼬리 알림(머리말 「입력 꼴」)
         notes = guarded('note-hooks', load, 'note_hooks', NOTES_BODY)

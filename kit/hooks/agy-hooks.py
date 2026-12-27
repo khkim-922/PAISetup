@@ -21,7 +21,7 @@
     `[Message] … sender=<보낸 대화 id> priority=… content=…` 꼴이 선다(부모가 하위 에이전트에게 보낸 메시지에서 뜬 꼴)
   ⚠ 이 꼴이 아닌 입력(모르는 도구 이름 · 열쇠 · 값의 꼴)에는 아무것도 안 내고 지나간다.
 
-**싣는 것** — 게이트 건너뛰기 물음은 안 싣는다.
+**싣는 것**
   · BOM 보정 — 쓰기 도구가 쓴 `.ps1` 에 BOM(`codex-safety-hooks.py` 의 `add_bom`)
   · 셸 실수 문 — `shell-slip.py` 의 `judge` 를 윈도에서는 PowerShell 문법으로 부른다. 레인이면 레인의 판으로 가른다: 레인 러너가
     띄운 agy(레인 표지 환경값 — `is_lane`)이거나, agy 하위 에이전트의 부름(입력의 `rootConversationId` 가 제 `conversationId` 와
@@ -48,9 +48,7 @@ PreInvocation 의 `injectSteps` 는 판과 관계없이 닿는다 — 기록에�
 `overwriteResult` 는 마지막 것만 이긴다). 실는 꼴은 기록에서 닿은 것을 본 `ephemeralMessage` 다(문서는 이제 `systemMessage` 를
 권한다 — 판이 바뀌어 안 닿으면 알림이 빠진다).
 
-**결정 값.** 셸 실수 문의 묻기(`ask`)는 agy 의 `force_ask` 로 옮긴다 — agy 의 `ask` 는 사람이 「늘 허락」한 도구면 안 묻는데,
-Claude 의 묻기는 허락 규칙과 관계없이 묻는다. 막기(`deny`)는 `deny` 다. ⚠ 사람이 없는 판(러너의 `agy -p` ·
-`--dangerously-skip-permissions`)에서 `force_ask` 가 지나가나 · 거절되나 · 시한까지 기다리나는 문서에 없다. 둘 것에는 결정을 안 낸다 — `allow` · `auto_approve` 는
+**결정 값.** 셸 실수 문의 막기(`deny`)는 agy 의 `deny` 다. 둘 것에는 결정을 안 낸다 — `allow` · `auto_approve` 는
 사람의 권한 설정을 넓힌다.
 
 ⚠ **재다 져도 막지 않는다** — 어느 갈래든 무엇이 져도 0 으로 끝나고 빈 표(`{}`)를 낸다. 진 사실은 stderr 한 줄로 남긴다. 판정은
@@ -96,7 +94,6 @@ SUBAGENT_ID = re.compile(r'"conversationId":\s*"([0-9A-Za-z-]+)"')   # 띄운 �
 SYSTEM_MESSAGE = 'SYSTEM_MESSAGE'
 REVIEW_SCAN_LINES = 200               # 리뷰 메시지를 찾는 기록 꼬리 — 모델 부름마다 보니 몇 걸음 안에 선다
 SKILL_HOME = ('.gemini', 'config')    # agy 스킬 홈(`skills/`)의 부모 — 갈 곳 표 `route skills agy`
-DECISION = {'ask': 'force_ask', 'deny': 'deny'}   # 몸통의 결정 → agy 의 결정(머리말 「결정 값」)
 PENDING_SUBDIR = 'agy-pending-notes'  # 미룬 알림을 대화마다 적어 둘 폴더 — 시스템 임시 폴더 밑
 HOOK_TIMEOUT = 10                  # 초 — agy 의 기본은 30. 다 파일 머리 · 꼬리만 읽는다
 NOTES_TIMEOUT = 30                 # 초 — 알림 항목은 껍데기를 bash 로 띄운다(하나에 5 초 시한 · 하위 에이전트 여럿이면 차례로). agy 의 기본값
@@ -350,7 +347,7 @@ def notes(data):
 
 
 def shell_slip(data):
-    """PreToolUse — 셸 실수 문. 묻기 · 막기면 agy 의 결정과 까닭, 아니면 빈 표."""
+    """PreToolUse — 셸 실수 문. 막기면 agy 의 결정과 까닭, 아니면 빈 표."""
     name, args = tool_call(data)
     command = args.get(SHELL_KEY)
     if name != SHELL_TOOL or not isinstance(command, str) or not command:
@@ -359,7 +356,7 @@ def shell_slip(data):
     cid, root = conversation(data), data.get('rootConversationId')
     marks = {slip.LANE_INPUT_KEY: cid} if isinstance(root, str) and root and cid and root != cid else {}
     decision, why = slip.judge(command, 'PowerShell' if os.name == 'nt' else 'Bash', lane=slip.is_lane(marks, os.environ))
-    return {'decision': DECISION[decision], 'reason': why} if decision in DECISION else {}
+    return {'decision': 'deny', 'reason': why} if decision == 'deny' else {}
 
 
 def pre_invocation(data):

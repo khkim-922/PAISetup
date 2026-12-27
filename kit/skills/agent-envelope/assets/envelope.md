@@ -19,7 +19,8 @@ whether its receiver gets their text ahead of the prompt or reads the path.>
 - Source: <issue URL or path — the lane opens it itself; never paste its body here. Parent: open every path and
   coordinate this envelope names before sending — the source may be stale — and tell the lane to check them too. Every fact you
   hand the lane as a rule to keep (a constraint, a contract, "X never does Y") carries the file, line or check that shows it,
-  or is marked "parent's belief — verify first": a lane builds on a stated rule without doubting it>
+  or is marked "parent's belief — verify first": a lane builds on a stated rule without doubting it. The same holds for a stated
+  absence ("X is missing", "there is no Y yet") — say where you looked, or a lane builds a second one beside the one that exists>
 - Finished form: <one or two lines — what the person sees and does when the whole work is done, at the level people
   customarily expect of a finished one. Not a list of parts: the parts are the lane's to recall and propose. When the source
   issue opens with its top section (「완성형」 or 「다 됐을 때」 — skill issue-write §2), take it from there. Copy this line

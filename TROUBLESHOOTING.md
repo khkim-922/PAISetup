@@ -291,8 +291,8 @@ CLI 줄은 npm 이나 winget 이 그 도구를 못 깐 자리다.
 ### Claude 훅
 
 Claude 훅 줄은 설치 묶음에 든 훅 껍데기(`shell-slip.sh` 처럼 `.sh` 로 끝나는 이름) 가운데 홈 설정에 등록되는 것마다 견본 · 배선 ·
-matcher 로 나눠 잰다. 등록되는 것은 파일 머리에 `# events = …` 줄을 든 껍데기뿐이라, 그 줄이 없는 `gate-bypass-ask.sh` ·
-`session-start.sh` · `session-start-body.sh` 는 줄이 없다 — 이 셋은 홈이 아니라 설정 저장소 쪽에 걸리는 훅이다. 어느 훅이 무엇을 하나는
+matcher 로 나눠 잰다. 등록되는 것은 파일 머리에 `# events = …` 줄을 든 껍데기뿐이라, 그 줄이 없는
+`session-start.sh` · `session-start-body.sh` 는 줄이 없다 — 이 둘은 홈이 아니라 설정 저장소 쪽에 걸리는 훅이다. 어느 훅이 무엇을 하나는
 [INSTALLED.md](INSTALLED.md#claude-훅) 의 표가 든다.
 
 | `[X]` 가 뜬 줄 | 다음 걸음 |

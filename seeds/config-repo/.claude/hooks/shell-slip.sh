@@ -3,8 +3,8 @@
 # events = PreToolUse
 # var = _ss
 #
-# PreToolUse(Bash · PowerShell) — 셸 명령의 비싼 실수 넷을 그 순간에 건다. 이름 · 창 제목으로 프로세스 끄기는 묻고, 상태를 바꾸는
-# 스크립트(설치기 · 배포)를 앞만 읽고 끊는 자에 물리기 · 한글이 든 파워셸 스크립트를 셸 넘김으로 쓰기 · 레인이 설치기를 돌리기는 막는다. 무엇에 걸고 무엇을 두나는 몸통(`shell-slip.py`) 머리말이 든다.
+# PreToolUse(Bash · PowerShell) — 셸 명령의 비싼 실수 넷을 그 순간에 건다. 이름 · 창 제목으로 프로세스 끄기 · 상태를 바꾸는
+# 스크립트(설치기 · 배포)를 앞만 읽고 끊는 자에 물리기 · 한글이 든 파워셸 스크립트를 셸 넘김으로 쓰기 · 레인이 설치기를 돌리기를 막는다. 무엇에 걸고 무엇을 두나는 몸통(`shell-slip.py`) 머리말이 든다.
 # 윗줄들이 홈 `~/.claude/settings.json` 등록의 진본이다(뜻과 심기는 `tool-homes.py` 머리말 · `tool-homes.conf` 의 hook 꼴). 홈 등록은 이 파일을 점(`.`)으로 읽고, 셔뱅과 끝의 `exit 0` 은 바로 돌려도(검사) 서게 둔다.
 #
 # ⚠ **파이썬은 낌새가 있을 때만 띄운다** — Bash · PowerShell 호출마다 도는 훅이라, 매번 띄우면 그 값이 모든 호출에 붙는다.
@@ -13,11 +13,11 @@
 #   걸어야 할 표본마다 이 껍데기를 지나 걸리나를 잰다.
 # ⚠ **낌새 앞 구간은 `sh` 밖의 프로세스를 하나도 안 띄운다** — 입력은 셸 `read` 로 받는다(`cat` 없이). 회사 PC 에서는 프로세스 하나가
 #   약 0.3 초이고 이 훅은 Bash · PowerShell 을 부를 때마다 돌아, 호출마다 그 수만큼 값이 붙는다.
-# ⚠ **몸통이 못 돌면 낌새의 이름을 대고 묻는다**(파이썬이 없다 · 몸통이 졌다) — 정밀 판정 없이 막으면 무해한 명령을 막고, 말없이
-#   지나가면 문이 죽은 것이 안 보인다.
+# ⚠ **몸통이 못 돌면 낌새의 이름을 댄 덧말을 내고 지나간다**(파이썬이 없다 · 몸통이 졌다) — 정밀 판정 없이 막으면 무해한 명령을 막고,
+#   물으면 사람 없는 판이 승인 창에서 멈추고, 말없이 지나가면 문이 죽은 것이 안 보인다.
 # ⚠ **파이썬은 존재가 아니라 불러 보고 고른다** — 윈도우의 `python3` 는 스토어 껍데기라 49 로 죽는다.
 #
-# 시험 — `python -X utf8 scripts/check-shell-slip.py` (실물 꼴의 입력을 홈 등록의 명령으로 먹여 물을 것 · 막을 것 · 둘 것을 문다).
+# 시험 — `python -X utf8 scripts/check-shell-slip.py` (실물 꼴의 입력을 홈 등록의 명령으로 먹여 막을 것 · 둘 것을 문다).
 j=; while IFS= read -r _l || [ -n "$_l" ]; do j="$j$_l"; done
 hint=
 case "$j" in
@@ -54,5 +54,5 @@ for p in python python3; do
   # shellcheck disable=SC2154 # _ss 는 홈에 심긴 한 줄이 이 파일을 읽기 전에 세운다(위)
   out=$(printf '%s' "$j" | "$p" -X utf8 "$_ss/shell-slip.py" 2>/dev/null) && { printf '%s' "$out"; exit 0; }
 done
-printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"셸 실수 문의 몸통(shell-slip.py)이 못 돌았다 — 파이썬이 없거나 몸통이 졌다. 이 명령에 %s 의 낌새가 있어 정밀 판정 없이 묻는다. 이름 · 창 제목으로 프로세스를 끄거나, 설치기 · 배포 스크립트의 출력을 head · Select-Object -First 로 끊거나, 레인이 설치기를 -Describe 없이 돌리는 명령이 아니면 승인한다."}}' "$hint"
+printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"셸 실수 문의 몸통(shell-slip.py)이 못 돌아 이 명령을 못 쟀다 — 파이썬이 없거나 몸통이 졌다. 명령에 %s 의 낌새가 있다. 문이 다시 설 때까지 스스로 지킨다: 프로세스는 PID 로만 끄고, 설치기 · 배포 스크립트의 출력은 파일로 받아 거르고, 레인은 설치기를 -Describe 로만 돌린다. 문이 죽은 사실을 보고에 적는다."}}' "$hint"
 exit 0

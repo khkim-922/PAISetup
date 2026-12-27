@@ -5,7 +5,7 @@
     notes.envelope_tail(prompt, config_dir)           # 하위 에이전트 프롬프트(못 읽었으면 None) → 봉투 꼬리 알림 또는 ''
     notes.review_fix(hook_input=None)                 # 리뷰 지적 알림 — 레인 안이면 ''(`hook_input` 은 하위 에이전트 표지를 읽을 입력)
     notes.run_shell_hook(script, payload, env, cwd)   # 껍데기 하나를 Git 의 bash 로 돌려 stdout — bash 가 없으면 None
-    notes.git_bash()                                  # 껍데기를 돌릴 Git 의 bash(게이트 물음 껍데기도 이것으로 돈다)
+    notes.git_bash()                                  # 껍데기를 돌릴 Git 의 bash(Copilot 어댑터의 세션 시작 껍데기도 이것으로 돈다)
 
 **원본은 껍데기다.** 알림 글 · 그 글을 낼지 가르는 판정은 Claude 의 홈 훅 껍데기(`keep-check-note.sh` · `envelope-tail-note.sh` ·
 `review-fix-note.sh`)가 든다 — 그 셋은 Claude 에서 점(`.`)으로 읽혀 프로세스를 안 띄운다(각 머리말). 여기는 글을 옮겨 들지

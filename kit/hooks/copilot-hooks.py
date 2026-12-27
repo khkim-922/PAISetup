@@ -1,4 +1,4 @@
-"""GitHub Copilot CLI 훅 어댑터 — 셸 실수 문 · 게이트 건너뛰기 물음 · PowerShell UTF-8 BOM 보정 · 알림 셋 · 홈 세션 시작을 Copilot 의 꼴로 건넨다.
+"""GitHub Copilot CLI 훅 어댑터 — 셸 실수 문 · PowerShell UTF-8 BOM 보정 · 알림 셋 · 홈 세션 시작을 Copilot 의 꼴로 건넨다.
 
     <cmd.exe> /d /c if exist <이 파일> if exist <해석기> <해석기> -X utf8 <이 파일> <갈래> || exit 0     (Copilot 이 띄우는 꼴)
       갈래 session-start      < sessionStart 입력           (세션 시작 · timeout 600초)
@@ -16,12 +16,7 @@ Copilot 문서 「Hooks reference」의 것이고(<https://docs.github.com/en/co
 **모델에게 닿는 자리.** preToolUse 는 막는 출력(`permissionDecision` · `permissionDecisionReason`)의 까닭만 모델에 닿고 결정 없는
 덧말은 버려진다. postToolUse · sessionStart 는 맨 위 `additionalContext` 로 닿는다. postToolUse 는 도구가 잘 끝난 뒤에만 돈다.
 
-**`ask` 는 그대로 넘긴다.** 셸 실수 문과 게이트 물음은 사람에게 묻는 훅이라, 대화형 Copilot 에서는 사람에게 묻는다. Copilot 의
-autopilot 모드(설치기가 심는다)와 `-p` 에서는 Copilot 이 `ask` 를 막기로 바꾸고 까닭은 그대로 모델에 닿는다. 묻기와 막기가
-함께 서면 막기다(Copilot 도 하나라도 막으면 막는다) — 까닭은 다 잇는다.
-
-**게이트 물음 · 세션 시작은 세션 저장소의 껍데기를 부른다.** 게이트 물음의 저장소 등록은 Copilot 에서 아무것도 안 하게 서 있다
-(껍데기 머리말).
+**세션 시작은 세션 저장소의 껍데기를 부른다.**
 ⚠ **Copilot 이 신뢰한 폴더에서만 부른다** — 남이 만든 저장소의 껍데기를 우리 홈 훅이 돌리면 Copilot 의 폴더 신뢰를 건너뛴다.
 
 **재다 져도 막지 않는다** — Copilot 은 preToolUse 훅이 0 이 아닌 값으로 끝나거나 못 뜨면 그 도구 호출을 막는다. 깨진 훅
@@ -79,8 +74,6 @@ AGY_ADAPTER = 'agy-hooks.py'         # `short_path` 의 진본
 MERGER_FILE = 'codex-hook-install.py'   # 원본을 떠 두고 고쳐 쓰며 `BACKUP=` 줄을 내는 손(`write_reporting`)의 진본 — 곁에 같이 실린다
 SHELL_DIALECT_TOOL = 'PowerShell'    # 셸 실수 문의 도구 이름 — 그 문법으로 가른다
 
-GATE_SCRIPT = ('.claude', 'hooks', 'gate-bypass-ask.sh')
-GATE_NEEDLE = 'git'                  # 껍데기의 두 글롭이 다 요구하는 글자 — 없으면 bash 를 안 띄운다(띄우는 값이 셸 호출마다 붙는다)
 SESSION_START_SCRIPT = ('.claude', 'hooks', 'session-start.sh')
 REPO_SETTINGS = ('.claude', 'settings.json')
 CONFIG_REPO_FILE = 'deploy.ps1'
@@ -89,7 +82,6 @@ TRUST_KEY = 'trustedFolders'
 TRUST_FILES = ('config.json', 'settings.json')
 ALLOW_ALL_ENV = 'COPILOT_ALLOW_ALL'
 
-DECISION_RANK = {'ask': 1, 'deny': 2}   # 함께 서면 큰 쪽 — 하나라도 막으면 막는다
 HOOK_TIMEOUT = 10                    # 초 — Copilot 은 넘기면 지나간다
 SESSION_START_TIMEOUT = 600          # 초 — 세션 시작 훅(당김 · 동기화 · 신뢰 심기)은 Claude 와 같은 한도
 HOOKS_KEY = 'hooks'
@@ -141,15 +133,6 @@ def strip_win_prefix(path):
 def session_cwd(data):
     raw = str(data.get('cwd') or '')
     return strip_win_prefix(raw) if raw else os.getcwd()
-
-
-def decision_of(text):
-    """게이트 껍데기의 출력(Claude 꼴 `hookSpecificOutput`) → (결정, 까닭). 묻기 · 막기가 아니면 (None, '')."""
-    inner = (json_table(text) or {}).get('hookSpecificOutput')
-    decision = inner.get('permissionDecision') if isinstance(inner, dict) else None
-    if decision not in DECISION_RANK:
-        return None, ''
-    return decision, str(inner.get('permissionDecisionReason') or '')
 
 
 def added_context(text):
@@ -249,19 +232,6 @@ def config_repo_hook():
     return None
 
 
-def gate_bypass(command, cwd):
-    """세션 저장소의 게이트 물음 껍데기 — 그 답을 (결정, 까닭)으로. 껍데기 · 신뢰 · bash 가 없으면 (None, '')."""
-    # 입력에 세션 자리를 안 싣는다 — 껍데기는 입력 글 전체에서 글자를 찾아, 자리 이름의 `git` 이 git 아닌 명령을 묻게 한다
-    payload = json.dumps({'hook_event_name': 'PreToolUse', 'tool_name': SHELL_DIALECT_TOOL,
-                          'tool_input': {'command': command}}, ensure_ascii=False)
-    if GATE_NEEDLE not in payload:
-        return None, ''
-    found = find_repo_script(cwd, GATE_SCRIPT)
-    if not found or not trusted(found[0]):
-        return None, ''
-    return decision_of(run_repo_script(*found, payload) or '')
-
-
 def written_paths(name, args):
     """쓰기 도구가 쓴 경로들 — `apply_patch` 는 패치 글의 머리 줄(지운 파일은 빼고), 나머지는 `path`. 쓰기가 아니면 []."""
     if name == PATCH_TOOL and isinstance(args, str):
@@ -307,17 +277,14 @@ def session_start(data):
 
 
 def pre_tool(data):
-    """preToolUse — 셸은 둘(셸 실수 문 · 게이트 물음). 묻기 · 막기가 있으면 한 덩이."""
+    """preToolUse — 셸 실수 문. 막기가 있으면 한 덩이."""
     name, args = tool_call(data)
     command = args.get(COMMAND_KEY) if name == SHELL_TOOL and isinstance(args, dict) else None
     if not isinstance(command, str) or not command:
         return ''
-    said = [(d, r) for d, r in (guarded('shell-slip', shell_slip, command),
-                                guarded('gate-bypass-ask', gate_bypass, command, session_cwd(data))) if d in DECISION_RANK]
-    if not said:
+    decision, reason = guarded('shell-slip', shell_slip, command)
+    if decision != 'deny':
         return ''
-    decision = max((d for d, _ in said), key=DECISION_RANK.get)
-    reason = '\n\n'.join(r for _, r in said if r)
     return json.dumps({'permissionDecision': decision, 'permissionDecisionReason': reason}, ensure_ascii=False)
 
 

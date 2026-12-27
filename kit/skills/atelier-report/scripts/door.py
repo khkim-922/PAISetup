@@ -245,9 +245,10 @@ class Door:
         내 것을 가를 일이 없는 부름(받기)은 ``owned=False`` 로 키 없이 읽는다 — 그때 `deletable` 은 늘 거짓이다."""
         return self.send("GET", "/api/docs", creds=owned)
 
-    def advise(self, source: str) -> str:
-        """`POST /api/advise` — 디자인 하나를 고르라는 추천 답 글. 드라이런으로 답하면 `Stop`(설정)."""
-        advice = self.send("POST", "/api/advise", {"source": source, "single": True})
+    def advise(self, source: str, extra: str = "") -> str:
+        """`POST /api/advise` — 형태와 디자인 하나를 고르라는 추천 답 글. ``extra`` 는 사람이 한 말(누가 볼 글인가 · 어디에 쓰나 ·
+        바라는 점)이고, 그 칸을 모르는 서버는 흘려 넘긴다. 드라이런으로 답하면 `Stop`(설정)."""
+        advice = self.send("POST", "/api/advise", {"source": source, "single": True, "extra": extra})
         if advice.get("dry_run"):
             raise Stop(EXIT_CONFIG, f"서버가 드라이런으로 답했다 — 키가 안 먹었거나 이 서버가 갈래 {self.provider} 를 닫았다",
                        "심긴 키가 살아 있는지 · 서버의 ATELIER_SITES 에 그 갈래의 담장이 열렸는지 본다")

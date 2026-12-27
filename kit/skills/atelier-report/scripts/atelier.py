@@ -67,11 +67,11 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("--from-version", type=int, default=None, metavar="N",
                    help="--from-doc 의 판 번호(docs <문서> 의 판 줄) — 안 주면 최신")
     q.add_argument("--design", default="", help="디자인 slug(designs 의 첫 칸) — 안 주면 서버의 추천이 고른다")
-    q.add_argument("--mode", default=resolve.DEFAULT_MODE, choices=(*resolve.ADVICE_PAGE.values(), resolve.DECK_TALL_MODE, resolve.AUTO_MODE),
+    q.add_argument("--mode", default=resolve.DEFAULT_MODE, choices=(*resolve.ADVICE_PAGE.values(), resolve.AUTO_MODE),
                    help="mail 은 문서형태(메일 본문 지면) · web 은 웹페이지(브라우저로 여는 판) · deck 은 장표형태(A4 가로 장을 "
                         "한 장씩 넘기는 판 — PDF 로 받아 첨부한다) · deck-tall 은 그 장표를 A4 세로 장으로 · auto 는 추천이 고른 지면")
     q.add_argument("--dial", default="", help="원문을 얼마나 바꿔도 되나 — 서버의 다이얼 낱말(none 없음 · shape 모양만 · summary 요약까지)")
-    q.add_argument("--extra", default="", help="어떻게 정리할지 아뜰리에에 건네는 요청 한 줄")
+    q.add_argument("--extra", default="", help="사람이 한 말 — 누가 볼 글인가 · 어디에 쓰나 · 어떻게 정리하나. 추천과 짓기가 함께 읽는다")
     q.add_argument("--attach", action="append", default=[], metavar="파일",
                    help="원문 첨부(엑셀 · PPT · PDF · 그림) — 여럿이면 되풀이한다. 갈래는 서버가 매긴다")
     q.add_argument("--no-emoji", action="store_true", help="이모지 층을 싣지 않는다")
@@ -235,10 +235,10 @@ def cmd_make(args, door: doors.Door) -> None:
     files = source.attachments(args.attach)
     door.heads()   # 갈래를 먼저 잰다 — 아래 줄이 고른 모델을 찍는다
     again, kept_words = resolve.carried(find_again(door, args.like, args.from_doc or "", src), args.apart, args.without)
-    design, page = pick_design(args.design, src, door)
+    extra = args.extra.strip()
+    design, page = pick_design(args.design, src, door, extra)
     mode, how = resolve.page_mode(args.mode, page, advised=not args.design)
     dial = resolve.dial_word(args.dial, door.dial_words()) if args.dial else ""
-    extra = args.extra.strip()
     print(f"2/3 렌더 — 모드 {mode}{PAGE_WORDS[how]}" + (" · 갈아입히기" if src.redress else "")
           + (f" · 다이얼 {dial}" if dial else "") + (" · 이모지 끔" if args.no_emoji else "")
           + (f" · 그림 {len(src.images)} 장({', '.join(src.images)})" if src.images else "")
@@ -271,15 +271,15 @@ def make_source(args, door: doors.Door) -> source.Source:
     return source.html_source(door.page(args.from_doc, version).decode("utf-8"))
 
 
-def pick_design(word: str, src: source.Source, door: doors.Door) -> tuple[str, str]:
-    """(디자인, 지면) — 짚은 slug 는 목록에 대어 세우고(지면 없음), 안 짚었으면 추천을 받아 고른다."""
+def pick_design(word: str, src: source.Source, door: doors.Door, extra: str) -> tuple[str, str]:
+    """(디자인, 지면) — 짚은 slug 는 목록에 대어 세우고(지면 없음), 안 짚었으면 원문과 사람이 한 말(``extra``)로 추천을 받아 고른다."""
     designs = door.designs()
     if word:
         design = resolve.design_slug(word, designs)
         print(f"1/3 디자인 — {design}(짚었다) · {door.base} · {door.provider} · {door.model}", flush=True)
         return design, ""
     print(f"1/3 추천 — {door.base} · {door.provider} · {door.model}", flush=True)
-    design, page = resolve.advice_pick(door.advise(src.advise_on), designs)
+    design, page = resolve.advice_pick(door.advise(src.advise_on, extra), designs)
     print(f"   디자인 {design}", flush=True)
     return design, page
 
