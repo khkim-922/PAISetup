@@ -10,9 +10,6 @@
 [hooks]
 UserPromptSubmit = []
 PreToolUse = [
-  { matcher = "view_image|functions.view_image", hooks = [
-    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-image-gate.py ; exit 0", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-image-gate.py\" ; exit 0", async = false, timeout = 10, statusMessage = "이미지 크기 확인 중" },
-  ] },
   { matcher = "^Bash$|spawn_agent$", hooks = [
     { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py pre-tool ; exit 0", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py\" pre-tool ; exit 0", async = false, timeout = 10, statusMessage = "셸 실수 · 봉투 알림 확인 중" },
   ] },

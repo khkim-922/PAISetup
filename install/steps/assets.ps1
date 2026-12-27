@@ -155,9 +155,8 @@ if ((Test-Path -LiteralPath $seedRoot) -and $DistVersion -and -not $seedOwned) {
 . Write-SeedVersionLine
 
 # ── 씨앗이 드는 파이썬 패키지 — **부품이 오는 자리에 의존성도 온다** ──────
-# 검사 씨앗의 그림 줄이기(`_shrink.py`)가 PIL 을 든다. 부르는 자는 모델이지만 그 길을 여는 것은
-# 위 그림 문이다 — 그림이 크면 누구의 PC 에서든 「줄여서 연다」로 돌려보낸다. 그래서 규범·룰·
-# 스킬 칸이 아니라 여기 선다: 부품도 문도 스위치를 안 타니 의존성도 안 탄다.
+# 검사 씨앗의 그림 줄이기(`_shrink.py`)가 PIL 을 든다. 씨앗은 스위치를 안 타고 누구의 PC 에나 서므로
+# 의존성도 규범·룰·스킬 칸이 아니라 여기 선다.
 # 이름은 이 파일에 없다 — 값 파일의 `#pip-packages = 이름 …` 이 들고(「준비」가 `$pipPkgs` 로 읽는다), 몸통은 까는 법만 안다
 #   (`#gateway-proxy` · `#codex-config` 와 같은 결). 읽는 값 파일은 배포본의 것이다(`$DistEnvFile` 곁말).
 # 까는 부름은 「프로그램」 걸음 끝에서 백그라운드로 띄워 두었다(`Start-PipPackages` — 까는 법 · `--no-compile` 의 까닭은 그 머리말이 든다).

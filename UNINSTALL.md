@@ -195,11 +195,11 @@ Remove-Item -LiteralPath 'D:\paisetup-data' -Recurse -Force
   `pythonw` 러너 줄 — 과 그 기록 파일
 - `hooks` 의 `SessionStart` 에서 `command` 에 `/*/.claude/hooks/session-start.sh` 가 든 우리 항목 하나 — 설치가 매번 다시 심고,
   설치 창에서 무엇을 빼도 안 걷힌다
-- `hooks` 의 우리 훅 줄 — 아래 표. 한 훅이 거름(`if`)마다 줄을 따로 세우므로(`image-gate` · `utf8-bom`) 이름이 든 줄을 다 지운다. 이 줄들은 설치 창에서 Claude 를 빼고 한 번 더 누르면 놓는 프로그램이 우리 것만 걷는다
+- `hooks` 의 우리 훅 줄 — 아래 표. 한 훅이 거름(`if`)마다 줄을 따로 세우므로(`utf8-bom`) 이름이 든 줄을 다 지운다. 이 줄들은 설치 창에서 Claude 를 빼고 한 번 더 누르면 놓는 프로그램이 우리 것만 걷는다
 
 | `hooks` 의 이벤트 | 지울 줄 |
 |---|---|
-| `PreToolUse` | `image-gate` · `shell-slip` · `lane-resume` |
+| `PreToolUse` | `shell-slip` · `lane-resume` |
 | `PostToolUse` | `utf8-bom` |
 | `UserPromptSubmit` | `stall-note` |
 
@@ -252,7 +252,7 @@ Unregister-ScheduledTask -TaskName PGPTProxy-Watchdog -Confirm:$false
 
 ### 그림 문의 기록
 
-`~/.image-gate` — 옛 판의 그림 문이 지나간 그림 · PDF 의 치수와 토큰을 한 줄씩 적은 기록이다. 지금 판은 더 안 쓴다. 파일 이름은 들지 않는다. 지워도 된다.
+`~/.image-gate` — 옛 판의 그림 문(큰 그림을 막던 훅)이 지나간 그림 · PDF 의 치수와 토큰을 한 줄씩 적은 기록이다. 지금 판은 더 안 쓴다. 파일 이름은 들지 않는다. 지워도 된다.
 
 ### 읽어 둔 글자
 
@@ -350,7 +350,7 @@ Codex 와 함께 Claude · 안티그래비티 · Copilot 가운데 하나를 골
 
 - 뒤에 사람 항목이 남으면 그 자리를 지키느라 빈 항목(`{ hooks = [] }`)을 두고, 적어 둔 신뢰(`[hooks.state]` 의 우리 훅 열쇠)는 둔다 —
   남아도 해가 없다
-- 손으로는 `~/.codex/config.toml` 의 `[hooks]` 안에서 `codex-image-gate.py` · `codex-safety-hooks.py` 를 가리키는
+- 손으로는 `~/.codex/config.toml` 의 `[hooks]` 안에서 `codex-safety-hooks.py` 를 가리키는
   PreToolUse · PostToolUse 항목과 그 빈 항목을 지운다
 - 다른 Codex 설정과 사람이 넣은 훅은 둔다
 

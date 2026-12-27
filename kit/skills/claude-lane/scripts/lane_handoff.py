@@ -101,7 +101,7 @@ HANDOFF_SPEC = (f'맡은 일이 다 끝났으면 보통 보고, 남은 일이 �
 # 한 응답이 도구 여럿을 함께 부르면 훅은 결과가 붙기 전의 같은 문맥 값으로 하나씩 본다 — 하나씩은 문턱 아래여도 결과가 함께 붙어
 #   천장을 넘는다. 그래서 같은 문맥 값에서 먼저 연 부름의 어림을 쌓아(`PENDING_DIR` · 대화마다 파일 하나) 단을 그 합으로 가른다
 READ_TOOL = 'Read'
-IMAGE_EXT = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf')   # Read 가 그림으로 싣는 파일 — 그림 문(`.claude/hooks/image-gate.py`)의 IMG_EXT · PDF_EXT 와 같은 집합
+IMAGE_EXT = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf')   # Read 가 그림으로 싣는 파일 — PDF 는 쪽마다 그림으로 그려 싣는다
 PROPS_PATH = '/props'        # 서버 상태 — 그림을 읽나는 `modalities.vision` 이 든다(llama-server)
 BYTES_PER_TOKEN = 2.5        # 읽은 결과(줄 번호 포함)의 바이트 대 토큰 — 잰 값보다 작게 둬 토큰을 넉넉히 센다(`DESIGN.md` 「잰 것」)
 READ_MAX_TOKENS = 25000      # CLI 의 Read 가 한 번에 내는 상한 — 넘는 파일은 내용 대신 짧은 오류를 낸다

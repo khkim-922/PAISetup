@@ -21,7 +21,7 @@
     `[Message] … sender=<보낸 대화 id> priority=… content=…` 꼴이 선다(부모가 하위 에이전트에게 보낸 메시지에서 뜬 꼴)
   ⚠ 이 꼴이 아닌 입력(모르는 도구 이름 · 열쇠 · 값의 꼴)에는 아무것도 안 내고 지나간다.
 
-**싣는 것** — 그림 문 · 게이트 건너뛰기 물음은 안 싣는다(그림 문은 Claude 쪽 사정이라 agy 에서는 막을 사고가 없다).
+**싣는 것** — 게이트 건너뛰기 물음은 안 싣는다.
   · BOM 보정 — 쓰기 도구가 쓴 `.ps1` 에 BOM(`codex-safety-hooks.py` 의 `add_bom`)
   · 셸 실수 문 — `shell-slip.py` 의 `judge` 를 윈도에서는 PowerShell 문법으로 부른다. 레인이면 레인의 판으로 가른다: 레인 러너가
     띄운 agy(레인 표지 환경값 — `is_lane`)이거나, agy 하위 에이전트의 부름(입력의 `rootConversationId` 가 제 `conversationId` 와

@@ -57,7 +57,7 @@ import sys
 from PIL import Image
 
 # 눈금(패치 · 기본 긴 변 · 천장)과 셈(`patches` · `fit`)은 `_vision.py` 가 든다 — PIL 없이 도는
-# 그림 문(홈 훅)이 같은 수를 읽어야 해서 여기 안 둔다.
+# 스킬 손이 같은 수를 읽어야 해서 여기 안 둔다.
 from _vision import MAX_EDGE, fit, fit_page, patches  # noqa: E402
 
 PAPER = (255, 255, 255)   # 투명한 자리에 까는 바탕 — 지면 · 메일 · 문서의 바탕색

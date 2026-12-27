@@ -301,8 +301,6 @@ HOOKS_KEY, ENTRY_MATCHER = 'hooks', 'matcher'
 OUR_HOOK = re.compile(r'\s*(?P<v>[A-Za-z_][A-Za-z0-9_]*)="(?P<d>[^"]*)";\s*'
                       r'(?:\[ -f "\$(?P=v)/(?P<g>[^"/]+)" \] \|\| exit 0;\s*)?'
                       r'\.\s+"\$(?P=v)/(?P<s>[^"/]+)"\s*(?:#[^\n]*)?\Z')
-OLD_INLINE = 'j=$(cat);'
-OLD_INLINE_REF = re.compile(r'/([^"/\\\s]+)"')
 UNQUOTABLE = ('"', '$', '`', '\\')     # 큰따옴표 안에서 셸이 푸는 글자 — 폴더 자리에 들면 명령이 깨진다
 
 LINK_TAGS = (getattr(stat, 'IO_REPARSE_TAG_SYMLINK', 0xA000000C), getattr(stat, 'IO_REPARSE_TAG_MOUNT_POINT', 0xA0000003))
@@ -1517,8 +1515,8 @@ def place_whole(run, path, text, form, items):
         run.record(key, None, '놓은 파일이 없다' if raw is None else '우리 것이 아니게 됐다 — 둔다')
 
 
-def ours_hook(h, shells, bodies, homes):
-    """그 훅이 우리 것이면 그 껍데기 이름, 아니면 None — shells · bodies 는 두 층의 껍데기와 곁 파일(→ 부르는 껍데기), homes 는
+def ours_hook(h, shells, homes):
+    """그 훅이 우리 것이면 그 껍데기 이름, 아니면 None — shells 는 두 층의 껍데기 이름, homes 는
     두 층의 항목 폴더(그 폴더를 가리키는 우리 꼴은 껍데기가 어느 층에도 없어도 우리 것이다)."""
     c = h.get('command') if isinstance(h, dict) else None
     if not isinstance(c, str):
@@ -1526,10 +1524,6 @@ def ours_hook(h, shells, bodies, homes):
     m = OUR_HOOK.match(c)
     if m and (m.group('s') in shells or m.group('d') in homes) and m.group('g') in (None, m.group('s')):
         return m.group('s')
-    if c.lstrip().startswith(OLD_INLINE):
-        for name in OLD_INLINE_REF.findall(c):
-            if name in bodies:
-                return bodies[name]
     return None
 
 
@@ -1537,13 +1531,13 @@ def hook_entry(matcher, hook):
     return {ENTRY_MATCHER: matcher, HOOKS_KEY: [hook]} if matcher is not None else {HOOKS_KEY: [hook]}
 
 
-def rewire_event(ev, cur, wanted, shells, bodies, homes, notes):
+def rewire_event(ev, cur, wanted, shells, homes, notes):
     """이벤트 하나의 새 목록 — 우리 훅만 고치고 남의 훅 · 항목은 자리 · 꼴 그대로 둔다. 우리 것의 첫 자리가 바라는 등록을
     잇고(matcher 가 다르면 그 항목 바로 뒤의 새 항목으로), 나머지 우리 것은 걷는다. wanted — [(껍데기, matcher, 훅)] ·
     notes 에 (동사, 껍데기, 이벤트)를 더한다. 등록 하나는 (껍데기, 거름 규칙)으로 가린다 — 한 껍데기가 규칙마다 등록을 든다."""
     want = collections.OrderedDict(((s, h.get(HEAD_IF)), (m, h)) for s, m, h in wanted)
     # 이미 선 등록 — 거름이 다른 우리 것(옛 꼴 · 규칙이 바뀐 판)은 이것과 안 겹치는 같은 껍데기의 등록으로 그 자리에서 잇는다
-    present = set((ours_hook(h, shells, bodies, homes), h.get(HEAD_IF)) for e in cur if isinstance(e, dict)
+    present = set((ours_hook(h, shells, homes), h.get(HEAD_IF)) for e in cur if isinstance(e, dict)
                   for h in (e.get(HOOKS_KEY) if isinstance(e.get(HOOKS_KEY), list) else []) if isinstance(h, dict))
     placed, out = set(), []
     for e in cur:
@@ -1553,7 +1547,7 @@ def rewire_event(ev, cur, wanted, shells, bodies, homes, notes):
             continue
         keep, after, changed = [], [], False
         for h in hooks:
-            s = ours_hook(h, shells, bodies, homes)
+            s = ours_hook(h, shells, homes)
             if s is None:
                 keep.append(h)
                 continue
@@ -1588,7 +1582,7 @@ def rewire_event(ev, cur, wanted, shells, bodies, homes, notes):
     return out
 
 
-def rewire(cfg, want, shells, bodies, homes):
+def rewire(cfg, want, shells, homes):
     """(새 설정, 바뀐 것들 [(동사, 껍데기, 이벤트)]) — 바뀐 것이 없으면 cfg 그대로. want — {이벤트: [(껍데기, matcher, 훅)]}.
     우리 것을 걷어 빈 항목 · 빈 이벤트 목록 · 빈 hooks 표는 걷고, 처음부터 비었던 것은 둔다. 고칠 수 없는 꼴이면 ValueError."""
     hooks = cfg.get(HOOKS_KEY, {})
@@ -1603,7 +1597,7 @@ def rewire(cfg, want, shells, bodies, homes):
             out[ev] = cur
             continue
         before = len(notes)
-        new = rewire_event(ev, cur, want.get(ev, []), shells, bodies, homes, notes)
+        new = rewire_event(ev, cur, want.get(ev, []), shells, homes, notes)
         if new or (ev in hooks and len(notes) == before):
             out[ev] = new
     if not notes:
@@ -1616,15 +1610,8 @@ def rewire(cfg, want, shells, bodies, homes):
 
 
 def hook_shells(layers):
-    """두 층의 껍데기에서 `(우리 껍데기 이름들, 곁 파일 이름 → 자리)` — 한 층에서 빠진 껍데기의 등록도 걷으려고 다 모은다."""
-    shells, bodies = set(), {}
-    for files in layers:
-        if files:
-            specs, reach, _ = hook_specs(files)
-            shells |= set(specs)
-            for k, v in reach.items():
-                bodies.setdefault(k, v)
-    return shells, bodies
+    """두 층의 껍데기 이름들 — 한 층에서 빠진 껍데기의 등록도 걷으려고 다 모은다."""
+    return set(name for files in layers if files for name in hook_specs(files)[0])
 
 
 def wanted_hooks(run, item, got, shown):
@@ -1649,7 +1636,7 @@ def wanted_hooks(run, item, got, shown):
     return want
 
 
-def rewrite_settings(run, path, shown, want, shells, bodies, homes):
+def rewrite_settings(run, path, shown, want, shells, homes):
     """홈 설정 파일의 훅 등록을 `want` 대로 고쳐 쓴다 — 바뀐 것이 없으면 안 쓴다."""
     link = open_spot(path)
     raw = path.read_bytes() if path.is_file() else None
@@ -1659,7 +1646,7 @@ def rewrite_settings(run, path, shown, want, shells, bodies, homes):
         cfg = json.loads(raw.decode('utf-8-sig')) if raw is not None else {}
         if not isinstance(cfg, dict):
             raise ValueError('맨 위가 표가 아니다')
-        new, notes = rewire(cfg, want, shells, bodies, homes)
+        new, notes = rewire(cfg, want, shells, homes)
     except ValueError as e:
         run.out.error('%s — 설정을 못 읽거나 못 고치는 꼴이다(%s) · 안 건드린다' % (shown, e))
         return
@@ -1676,15 +1663,15 @@ def rewrite_settings(run, path, shown, want, shells, bodies, homes):
 
 def place_hooks(run, path, item, got, layers):
     """hook 길 — 이긴 층(got · 조건이 안 서면 None)의 껍데기마다 등록을 놓고 그 밖의 우리 것은 걷는다. layers — 두 층의 그
-    항목 파일들(없으면 None) · 우리 것을 알아볼 껍데기 · 곁 파일 이름을 거기서 모은다(한 층에서 빠진 껍데기의 등록도 걷힌다).
+    항목 파일들(없으면 None) · 우리 것을 알아볼 껍데기 이름을 거기서 모은다(한 층에서 빠진 껍데기의 등록도 걷힌다).
     두 층의 항목 폴더를 가리키는 우리 꼴도 우리 것이다(어느 층에도 없는 껍데기의 등록도 걷힌다). 장부에 안 든다. 바뀐 것이 없으면 안 쓴다 — 파일은 바이트 · 시각 그대로다."""
     shown = TILDE + run.rel(path)
-    shells, bodies = hook_shells(layers)
+    shells = hook_shells(layers)
     homes = set(layer_abs(run, layer, item) for layer in LAYERS)
     want = wanted_hooks(run, item, got, shown)
     if want is None:
         return
-    rewrite_settings(run, path, shown, want, shells, bodies, homes)
+    rewrite_settings(run, path, shown, want, shells, homes)
 
 
 def open_folder(run, folder, prefix, link_dirs, fresh_dirs):

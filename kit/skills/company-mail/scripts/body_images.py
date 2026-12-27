@@ -12,8 +12,8 @@
 거절 · 못 닿음(``refuse``)은 그 그림만 안 받는 ``Refused`` 로 낮춘다.
 ``data:`` 주소는 묻지 않고 풀고, 같은 주소는 한 번만 받는다. ``px`` 는 남긴 그림의 「가로×세로」, ``shrunk_from`` 은 줄이기 전 치수다.
 
-⚠ 확장자는 Content-Type 이 아니라 파일 머리로 붙인다 — 모델이 파일을 여는 순간 그림 문(홈 훅 ``image-gate``)이 재는데, 확장자 없는 파일은
-그 문을 비켜 간다. 그래서 꼴을 읽는 씨앗 부품(``_image_head.py``)을 못 실으면 그림을 하나도 안 받는다.
+⚠ 확장자는 Content-Type 이 아니라 파일 머리로 붙인다 — 사내 앱은 그림에도 ``application/…`` 을 대고, 모델은 확장자가 맞는 파일만 그림으로
+연다. 그래서 꼴을 읽는 씨앗 부품(``_image_head.py``)을 못 실으면 그림을 하나도 안 받는다.
 
 눈금(``_vision.fit_page``)을 넘는 그림은 씨앗의 줄이는 손(``_shrink.py``)을 본문 하나에 한 번 띄워 WebP 로 줄이고, 못 줄이면 받은 그대로
 두고 ``note`` 에 적는다. 표준 라이브러리만 쓴다 — PIL 이 드는 줄이는 손은 딴 프로세스다. 까닭은 DESIGN.md 「body_images.py」.
@@ -139,7 +139,7 @@ def save(srcs: list[str], fetch, out_dir: pathlib.Path) -> list[dict]:
         if not why:
             kind = head.kind(data)
             if not kind:
-                why = "그림 문이 재는 꼴(PNG · JPEG · GIF · WebP)이 아니다 — 화면에서 본다"
+                why = "모델이 여는 꼴(PNG · JPEG · GIF · WebP)이 아니다 — 화면에서 본다"
         if not why and len(data) > MAX_BYTES:
             why = f"{len(data):,} 바이트 — 한 장의 위를 넘었다"
         if not why:

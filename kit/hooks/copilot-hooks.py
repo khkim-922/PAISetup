@@ -10,8 +10,8 @@
 **왜 어댑터인가.** 몸통은 Claude 훅 꼴(`tool_name` · `tool_input`)을 받는다. Copilot 은 제 이벤트(`preToolUse` 따위)에
 `toolName` · `toolArgs` 를 주고, 도구 이름 · 열쇠도 다르다. 판정은 몸통의 것을 불러 쓰고 여기서는 꼴만 바꾼다. 입력 · 출력 꼴은
 Copilot 문서 「Hooks reference」의 것이고(<https://docs.github.com/en/copilot/reference/hooks-reference>), `task` 의 인자 꼴은 Copilot
-세션 기록에 남은 실제 호출에서 떴다. 무엇을 언제 싣나는 갈래마다의 손(「훅 셋」)과 그것이 부르는 판정의 머리가 든다. 그림 문 ·
-이어 묻기 값 · 멈춤 메모는 안 싣는다 — Copilot 에 확장자 필터나 그 사고가 없다.
+세션 기록에 남은 실제 호출에서 떴다. 무엇을 언제 싣나는 갈래마다의 손(「훅 셋」)과 그것이 부르는 판정의 머리가 든다. 이어 묻기 값 ·
+멈춤 메모는 안 싣는다 — Copilot 에 그 사고가 없다.
 
 **모델에게 닿는 자리.** preToolUse 는 막는 출력(`permissionDecision` · `permissionDecisionReason`)의 까닭만 모델에 닿고 결정 없는
 덧말은 버려진다. postToolUse · sessionStart 는 맨 위 `additionalContext` 로 닿는다. postToolUse 는 도구가 잘 끝난 뒤에만 돈다.
