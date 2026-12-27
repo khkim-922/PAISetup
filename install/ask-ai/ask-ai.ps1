@@ -105,12 +105,12 @@ $CopilotRecord = Join-Path $RecordRoot 'copilot-login.ok'
 #   로그인하는 명령, `Drop` 은 이 콘솔에서 빼고 여는 환경변수다 — Copilot 은 저장한 로그인보다 그 토큰들을 먼저 써서, 다른 일에 둔 GitHub
 #   토큰이 있으면 로그인이 안 먹는다.
 # 줄의 차례가 맡기는 차례다 — 회사 키를 쓰는 도구가 앞이고 Copilot 이 끝이다.
-# `Get-SonnetArgs <연결>` — 하이픈 이름은 로컬 프록시만 게이트웨이의 이름으로 바꿔 준다. 게이트웨이에 바로 붙은 PC 는 키를 재 본 그 이름으로 연다.
+# `Get-SonnetArgs <연결>` — 하이픈 이름은 로컬 프록시만 게이트웨이의 이름으로 바꿔 준다. 게이트웨이에 바로 붙은 PC 는 게이트웨이의 이름으로 연다.
 #   사외에 남은 연결은 그 서버가 어떤 이름을 아는지 몰라, 그 사람이 정해 둔 모델 그대로 연다.
 function Get-SonnetArgs($Link) {
   if ((Get-Site) -ne 'inside') { return }
   '--model'
-  if ($Link.Base -match '^https?://(127\.0\.0\.1|localhost)[:/]') { @($ModelPicker | Where-Object { $_.model -match 'sonnet' })[0].model } else { Get-KeyAskModel $ModelPicker }
+  if ($Link.Base -match '^https?://(127\.0\.0\.1|localhost)[:/]') { @($ModelPicker | Where-Object { $_.model -match 'sonnet' })[0].model } else { Get-GatewayModel $ModelPicker 'sonnet' }
 }
 $Ais = @(
   @{ Key = 'claude';      Label = 'Claude';      Cmd = 'claude';  Link = ${function:Get-ClaudeLink}; SignedIn = { Test-ClaudeLoggedIn };                 Say = @();     AddDir = $true
