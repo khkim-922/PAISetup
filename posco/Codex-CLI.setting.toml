@@ -8,11 +8,7 @@ model_auto_compact_token_limit = 350000   # 자동 압축 문턱 — 사내 Clau
 # 훅 몸통은 배포 씨앗에서 온다. Codex 는 신뢰한 훅만 돌린다 — 설치기가 Codex 를 고르면 우리 훅의 신뢰를 적는다
 # (codex-hook-trust.py). 신뢰가 없으면 대화형 시작은 묻고 `codex exec` 는 말없이 건너뛴다.
 [hooks]
-UserPromptSubmit = [
-  { hooks = [
-    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-context-alert.py ; exit 0", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-context-alert.py\" ; exit 0", async = false, timeout = 10, statusMessage = "컨텍스트 사용량 확인 중" },
-  ] },
-]
+UserPromptSubmit = []
 PreToolUse = [
   { matcher = "view_image|functions.view_image", hooks = [
     { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-image-gate.py ; exit 0", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-image-gate.py\" ; exit 0", async = false, timeout = 10, statusMessage = "이미지 크기 확인 중" },

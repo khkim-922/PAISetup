@@ -4,13 +4,11 @@
 # Every command ends in ` ; exit 0`: Codex blocks the tool (or the prompt) when a hook exits 2, and python exits 2 when the
 # script file is missing, so a removed seed would otherwise block every shell call. The space before `;` keeps the file
 # name clean for the installer's wiring check, which reads it up to the next blank.
+# UserPromptSubmit stays listed with no hook: the merger needs every event it manages here, and an empty list makes it
+# remove the hooks an older install left in that event.
 
 [hooks]
-UserPromptSubmit = [
-  { hooks = [
-    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-context-alert.py ; exit 0", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-context-alert.py\" ; exit 0", async = false, timeout = 10, statusMessage = "컨텍스트 사용량 확인 중" },
-  ] },
-]
+UserPromptSubmit = []
 PreToolUse = [
   { matcher = "view_image|functions.view_image", hooks = [
     { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-image-gate.py ; exit 0", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-image-gate.py\" ; exit 0", async = false, timeout = 10, statusMessage = "이미지 크기 확인 중" },

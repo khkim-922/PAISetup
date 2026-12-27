@@ -2654,7 +2654,7 @@ function Measure-AgyHookChecks {
 if ($hostAgy) {
   $agyHooksNow = $null
   try { $agyHooksNow = Get-Content -LiteralPath (Join-Path $env:USERPROFILE '.gemini\config\hooks.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
-  $agyNames = @('paisetup-notes', 'paisetup-shell-slip', 'paisetup-context-alert')
+  $agyNames = @('paisetup-notes', 'paisetup-shell-slip', 'paisetup-due-notes')
   $agyWired = @($agyNames | Where-Object {
     $agyHooksNow -and $agyHooksNow.$_ -and (($agyHooksNow.$_ | ConvertTo-Json -Depth 8 -Compress) -match 'agy-hooks\.py')
   })
@@ -2669,7 +2669,7 @@ if ($hostAgy) {
         @{ Name = 'paisetup-shell-slip'; Ev = 'PreToolUse'
            In = '{"conversationId":"paisetup-probe","toolCall":{"name":"run_command","args":{"CommandLine":"Get-Date"}}}' }
         # PreInvocation 은 matcher 없는 납작한 꼴이다(항목 바로 아래 명령) — agy 문서
-        @{ Name = 'paisetup-context-alert'; Ev = 'PreInvocation'; Flat = $true
+        @{ Name = 'paisetup-due-notes'; Ev = 'PreInvocation'; Flat = $true
            In = '{"invocationNum":1,"conversationId":"paisetup-probe","transcriptPath":"C:/paisetup-probe/none.jsonl"}' })) {
       try {
         $psi = New-Object Diagnostics.ProcessStartInfo

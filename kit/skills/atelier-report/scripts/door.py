@@ -355,7 +355,7 @@ class Door:
         return self.send("GET", self.page_path(doc, version), creds=False, raw=True)
 
     def pdf(self, doc: str, version: int) -> bytes:
-        """`GET /out/<문서>/v<N>.pdf` — 장표 판을 서버가 장마다 한 쪽으로 찍은 A4 가로 PDF 바이트. 못 찍으면 `Stop`(서버의 503 까닭)."""
+        """`GET /out/<문서>/v<N>.pdf` — 장표 판을 서버가 장마다 한 쪽으로 찍은 A4 PDF 바이트. 못 찍으면 `Stop`(서버의 503 까닭)."""
         return self.send("GET", self.page_path(doc, version, PDF_SUFFIX), creds=False, raw=True)
 
     def page_path(self, doc: str, version: int, suffix: str = HTML_SUFFIX) -> str:

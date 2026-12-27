@@ -2599,7 +2599,7 @@ def with_picture(body: tuple, form: str, page: str, title: str) -> tuple:
     png = page_picture(form, page)
     if not png:
         return body
-    html = body[0] + LETTER.picture_block(form, title, "data:image/png;base64," + base64.b64encode(png).decode("ascii"))
+    html = body[0] + LETTER.picture_block(form, title, page, "data:image/png;base64," + base64.b64encode(png).decode("ascii"))
     return html, body_view(html).text, body[2]
 
 

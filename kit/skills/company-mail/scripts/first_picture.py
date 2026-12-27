@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from typing import NamedTuple
 
 
@@ -26,9 +27,11 @@ class View(NamedTuple):
 
 
 # 형태 → 그 첫 그림의 화면. 장표는 인쇄 매체로 연다 — 화면 매체의 장표는 장을 여백 · 넘기는 줄과 함께 늘어놓고, 인쇄 매체는 장을
-# 여백 없이 쌓아 첫 화면이 곧 첫 장이다. 그 크기는 장 하나(A4 가로 297 × 210 mm 를 96 dpi 로 편 값)다. 시한을 넘기면 안 찍는다 — 회사 망은
+# 여백 없이 쌓아 첫 화면이 곧 첫 장이다. 그 크기는 장 하나(A4 297 × 210 mm 를 96 dpi 로 편 값 — 세로 장은 뒤집는다)다. 시한을 넘기면 안 찍는다 — 회사 망은
 # 바깥 것이 안 오기도 한다. 장표는 함께 붙는 PDF 가 기다리는 만큼 기다린다 — 짧으면 PDF 는 섰는데 그림만 빠진다
 VIEWS = {"web": View(1280, 800, "screen", 10), "deck": View(1123, 794, "print", 30)}
+# 세로 장표가 제 방향을 말하는 자리 — 아뜰리에가 문서의 <html> 에 단다
+TALL_DECK = re.compile(r"""<html\b[^>]*\sdata-deck-page\s*=\s*["']?tall\b""", re.I)
 ANSWER_S = 10        # 지면을 기다린 뒤 나머지 명령이 다 답하는 데 넉넉한 틈 — 넘으면 지면의 스크립트가 탭을 붙든 것이다
 SCALE = 2            # 점은 두 배로 촘촘히 찍는다 — 배율을 키운 화면에서도 글자가 안 흐리다
 SETTLE_S = 0.4       # 다 온 뒤 늦은 스타일이 자리 잡는 틈
@@ -49,6 +52,12 @@ _LOAD = """(async html => {
 })(%s)"""
 
 
+def view_of(form: str, html: str) -> View:
+    """그 지면의 첫 그림의 화면 — 세로 장표면 장표의 화면을 뒤집은 것이다."""
+    view = VIEWS[form]
+    return view._replace(width=view.height, height=view.width) if form == "deck" and TALL_DECK.search(html) else view
+
+
 def limit_s(form: str) -> int:
     """그 형태를 찍는 데 줄 수 있는 가장 긴 시간(초) — 끝없이 도는 스크립트는 지면 안의 시한도 세우므로, 탭을 쥔 쪽이 이때 끊는다."""
     return VIEWS[form].wait_s + ANSWER_S
@@ -56,7 +65,7 @@ def limit_s(form: str) -> int:
 
 def shoot(send, form: str, html: str) -> bytes:
     """HTML 글 → 그 형태(``VIEWS`` 의 열쇠)의 첫 그림 PNG. 시한 안에 다 안 오면 ``TimeoutError``, 줄이 끊기면 그 줄의 예외가 그대로다."""
-    view = VIEWS[form]
+    view = view_of(form, html)
     send("Emulation.setDeviceMetricsOverride", {"width": view.width, "height": view.height, "deviceScaleFactor": SCALE, "mobile": False})
     # 등장 움직임이 끝난 꼴로 찍는다
     send("Emulation.setEmulatedMedia", {"media": view.media, "features": [{"name": "prefers-reduced-motion", "value": "reduce"}]})

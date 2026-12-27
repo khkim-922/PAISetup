@@ -21,6 +21,7 @@ from stop import EXIT_CONFIG, EXIT_FAIL, Stop
 
 DEFAULT_MODE = "mail"              # 아뜰리에의 「문서형태」 — 메일 본문으로 실을 지면. 브라우저에서 열 판은 web(「웹페이지」)
 DECK_MODE = "deck"                 # 아뜰리에의 「장표형태」 — A4 가로 장을 한 장씩 넘기는 지면. 서버가 같은 판을 PDF 로도 낸다
+DECK_TALL_MODE = "deck-tall"      # 그 장을 세로로 — 아래로 이어 읽는 지면. 추천은 방향을 안 짚으니 이 낱말은 사람이나 모델이 고른다
 MODE_SEP = "-"                     # 모드 낱말의 몸통과 단을 잇는 글자 — atelier `config.MODE_SEP`
 AUTO_MODE = "auto"                 # 추천이 고른 지면을 따른다 — 화면의 「알아서 만들기」와 같은 길. 첨부로 붙일 판에 쓴다
 # 추천 줄의 지면 칸 → 모드 — atelier `app/config.py` 의 `MODE_NAMES` 를 뒤집은 손사본(SOURCES.md 「빌린 것」)

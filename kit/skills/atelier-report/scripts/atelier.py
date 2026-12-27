@@ -67,9 +67,9 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("--from-version", type=int, default=None, metavar="N",
                    help="--from-doc 의 판 번호(docs <문서> 의 판 줄) — 안 주면 최신")
     q.add_argument("--design", default="", help="디자인 slug(designs 의 첫 칸) — 안 주면 서버의 추천이 고른다")
-    q.add_argument("--mode", default=resolve.DEFAULT_MODE, choices=(*resolve.ADVICE_PAGE.values(), resolve.AUTO_MODE),
+    q.add_argument("--mode", default=resolve.DEFAULT_MODE, choices=(*resolve.ADVICE_PAGE.values(), resolve.DECK_TALL_MODE, resolve.AUTO_MODE),
                    help="mail 은 문서형태(메일 본문 지면) · web 은 웹페이지(브라우저로 여는 판) · deck 은 장표형태(A4 가로 장을 "
-                        "한 장씩 넘기는 판 — PDF 로 받아 첨부한다) · auto 는 추천이 고른 지면")
+                        "한 장씩 넘기는 판 — PDF 로 받아 첨부한다) · deck-tall 은 그 장표를 A4 세로 장으로 · auto 는 추천이 고른 지면")
     q.add_argument("--dial", default="", help="원문을 얼마나 바꿔도 되나 — 서버의 다이얼 낱말(none 없음 · shape 모양만 · summary 요약까지)")
     q.add_argument("--extra", default="", help="어떻게 정리할지 아뜰리에에 건네는 요청 한 줄")
     q.add_argument("--attach", action="append", default=[], metavar="파일",

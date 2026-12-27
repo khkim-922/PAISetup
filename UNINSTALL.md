@@ -201,7 +201,7 @@ Remove-Item -LiteralPath 'D:\paisetup-data' -Recurse -Force
 |---|---|
 | `PreToolUse` | `image-gate` · `shell-slip` · `lane-resume` |
 | `PostToolUse` | `utf8-bom` |
-| `UserPromptSubmit` | `context-alert` · `stall-note` |
+| `UserPromptSubmit` | `stall-note` |
 
 ### 워드의 PDF 변환 안내
 
@@ -279,7 +279,7 @@ Unregister-ScheduledTask -TaskName PGPTProxy-Watchdog -Confirm:$false
 
 설치 창에서 Copilot 을 빼고 한 번 더 누르면 설치가 우리 훅 항목을 걷고, 한도 값은 설치가 심은 값 그대로일 때만 걷는다.
 
-- 훅은 `~/.copilot/settings.json`(`COPILOT_HOME` 이 서면 그 안)의 `hooks` 에서 `sessionStart` · `userPromptTransformed` · `preToolUse` · `postToolUse` 마다
+- 훅은 `~/.copilot/settings.json`(`COPILOT_HOME` 이 서면 그 안)의 `hooks` 에서 `sessionStart` · `preToolUse` · `postToolUse` 마다
   `args` 에 `copilot-hooks.py` 가 든 항목을 지운다. 다른 항목은 사람이 넣은 것일 수 있으니 두고, 고치기 전 것은 곁의
   `settings.json.before-paisetup-*` 에 있다
 - 사용자 환경변수 `SKILL_CHAR_BUDGET` 은 값이 `60000` 이고 설치기 폴더의 기록 `claude-settings.tsv` 에 그 이름이 든 줄이 있을 때만
@@ -350,8 +350,8 @@ Codex 와 함께 Claude · 안티그래비티 · Copilot 가운데 하나를 골
 
 - 뒤에 사람 항목이 남으면 그 자리를 지키느라 빈 항목(`{ hooks = [] }`)을 두고, 적어 둔 신뢰(`[hooks.state]` 의 우리 훅 열쇠)는 둔다 —
   남아도 해가 없다
-- 손으로는 `~/.codex/config.toml` 의 `[hooks]` 안에서 `codex-context-alert.py` · `codex-image-gate.py` ·
-  `codex-safety-hooks.py` 를 가리키는 UserPromptSubmit · PreToolUse · PostToolUse 항목과 그 빈 항목을 지운다
+- 손으로는 `~/.codex/config.toml` 의 `[hooks]` 안에서 `codex-image-gate.py` · `codex-safety-hooks.py` 를 가리키는
+  PreToolUse · PostToolUse 항목과 그 빈 항목을 지운다
 - 다른 Codex 설정과 사람이 넣은 훅은 둔다
 
 ### Codex 와 안티그래비티의 회사 설정

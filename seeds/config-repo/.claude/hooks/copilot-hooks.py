@@ -1,8 +1,7 @@
-"""GitHub Copilot CLI 훅 어댑터 — 셸 실수 문 · 게이트 건너뛰기 물음 · PowerShell UTF-8 BOM 보정 · 알림 셋 · 홈 세션 시작 · 컨텍스트 알림을 Copilot 의 꼴로 건넨다.
+"""GitHub Copilot CLI 훅 어댑터 — 셸 실수 문 · 게이트 건너뛰기 물음 · PowerShell UTF-8 BOM 보정 · 알림 셋 · 홈 세션 시작을 Copilot 의 꼴로 건넨다.
 
     <cmd.exe> /d /c if exist <이 파일> if exist <해석기> <해석기> -X utf8 <이 파일> <갈래> || exit 0     (Copilot 이 띄우는 꼴)
       갈래 session-start      < sessionStart 입력           (세션 시작 · timeout 600초)
-      갈래 prompt-transformed < userPromptTransformed 입력  (컨텍스트 알림)
       갈래 pre-tool           < preToolUse 입력             (matcher 셸)
       갈래 post-tool          < postToolUse 입력            (matcher 쓰기 도구 · 하위 에이전트)
     python -X utf8 copilot-hooks.py install --config ~/.copilot/settings.json
@@ -11,12 +10,11 @@
 **왜 어댑터인가.** 몸통은 Claude 훅 꼴(`tool_name` · `tool_input`)을 받는다. Copilot 은 제 이벤트(`preToolUse` 따위)에
 `toolName` · `toolArgs` 를 주고, 도구 이름 · 열쇠도 다르다. 판정은 몸통의 것을 불러 쓰고 여기서는 꼴만 바꾼다. 입력 · 출력 꼴은
 Copilot 문서 「Hooks reference」의 것이고(<https://docs.github.com/en/copilot/reference/hooks-reference>), `task` 의 인자 꼴은 Copilot
-세션 기록에 남은 실제 호출에서 떴다. 무엇을 언제 싣나는 갈래마다의 손(「훅 넷」)과 그것이 부르는 판정의 머리가 든다. 그림 문 ·
+세션 기록에 남은 실제 호출에서 떴다. 무엇을 언제 싣나는 갈래마다의 손(「훅 셋」)과 그것이 부르는 판정의 머리가 든다. 그림 문 ·
 이어 묻기 값 · 멈춤 메모는 안 싣는다 — Copilot 에 확장자 필터나 그 사고가 없다.
 
 **모델에게 닿는 자리.** preToolUse 는 막는 출력(`permissionDecision` · `permissionDecisionReason`)의 까닭만 모델에 닿고 결정 없는
-덧말은 버려진다. postToolUse · sessionStart 는 맨 위 `additionalContext` 로, userPromptTransformed 는 `modifiedTransformedPrompt` 로
-닿는다. postToolUse 는 도구가 잘 끝난 뒤에만 돈다.
+덧말은 버려진다. postToolUse · sessionStart 는 맨 위 `additionalContext` 로 닿는다. postToolUse 는 도구가 잘 끝난 뒤에만 돈다.
 
 **`ask` 는 그대로 넘긴다.** 셸 실수 문과 게이트 물음은 사람에게 묻는 훅이라, 대화형 Copilot 에서는 사람에게 묻는다. Copilot 의
 autopilot 모드(설치기가 심는다)와 `-p` 에서는 Copilot 이 `ask` 를 막기로 바꾸고 까닭은 그대로 모델에 닿는다. 묻기와 막기가
@@ -77,7 +75,6 @@ POST_TOOLS = (PATCH_TOOL,) + PATH_WRITE_TOOLS + (EDITOR_TOOL, TASK_TOOL)
 SHELL_SLIP_BODY = 'shell-slip.py'
 BOM_BODY = 'codex-safety-hooks.py'
 NOTES_BODY = 'note-hooks.py'         # 알림 셋 · Git bash 찾기
-CONTEXT_ALERT_BODY = 'context-alert.py'   # 컨텍스트 알림 몸통(`step` · `tail_lines`)
 AGY_ADAPTER = 'agy-hooks.py'         # `short_path` 의 진본
 MERGER_FILE = 'codex-hook-install.py'   # 원본을 떠 두고 고쳐 쓰며 `BACKUP=` 줄을 내는 손(`write_reporting`)의 진본 — 곁에 같이 실린다
 SHELL_DIALECT_TOOL = 'PowerShell'    # 셸 실수 문의 도구 이름 — 그 문법으로 가른다
@@ -92,23 +89,11 @@ TRUST_KEY = 'trustedFolders'
 TRUST_FILES = ('config.json', 'settings.json')
 ALLOW_ALL_ENV = 'COPILOT_ALLOW_ALL'
 
-SESSION_STATE_DIR = 'session-state'
-EVENTS_FILE = 'events.jsonl'
-SESSION_ID_RE = re.compile(r'^[A-Za-z0-9_-]+$')
-USAGE_EVENT = 'session.usage_record'
-COMPACT_START_EVENT = 'session.compaction_start'
-COMPACT_DONE_EVENT = 'session.compaction_complete'
-MODEL_CHANGE_EVENT = 'session.model_change'
-SESSION_START_EVENT = 'session.start'
-LONG_CONTEXT_TIER = 'long_context'
-USAGE_TOKEN_TYPES = ('input', 'cache_read', 'cache_write')
-
 DECISION_RANK = {'ask': 1, 'deny': 2}   # 함께 서면 큰 쪽 — 하나라도 막으면 막는다
 HOOK_TIMEOUT = 10                    # 초 — Copilot 은 넘기면 지나간다
 SESSION_START_TIMEOUT = 600          # 초 — 세션 시작 훅(당김 · 동기화 · 신뢰 심기)은 Claude 와 같은 한도
 HOOKS_KEY = 'hooks'
 EVENTS = {'sessionStart': ('session-start', None, SESSION_START_TIMEOUT),
-          'userPromptTransformed': ('prompt-transformed', None, HOOK_TIMEOUT),
           'preToolUse': ('pre-tool', PRE_TOOLS, HOOK_TIMEOUT),
           'postToolUse': ('post-tool', POST_TOOLS, HOOK_TIMEOUT)}   # 이벤트 → (갈래, matcher 도구 또는 None, 시한)
 CMD_UNSAFE = set(' \t&|<>^%"()')     # 따옴표 없이 cmd.exe 를 건너는 낱말에 못 드는 글자
@@ -264,64 +249,6 @@ def config_repo_hook():
     return None
 
 
-def own_events(ca, events_path):
-    """본 대화의 세션 기록 (종류, 내용) — 끝에서부터. 하위 에이전트의 기록(`agentId`)은 창도 사용량도 본 대화의 것이 아니라 뺀다."""
-    for raw in ca.tail_lines(events_path):
-        obj = json_table(raw) if b'session.' in raw else None
-        if obj and not obj.get('agentId') and isinstance(obj.get('data'), dict):
-            yield obj.get('type'), obj['data']
-
-
-def used_tokens(etype, d):
-    """그 기록이 대는 본 대화의 크기 — 사용량 기록의 입력 토큰 합이거나 압축 뒤 잔량. 안 대는 기록이면 None."""
-    if etype == COMPACT_DONE_EVENT:
-        done = d.get('outcome') == 'applied' or d.get('success') is True
-        return d['postCompactionTokens'] if done and isinstance(d.get('postCompactionTokens'), int) else None
-    if etype != USAGE_EVENT:
-        return None
-    details = ((d.get('usage') or {}).get('copilotUsage') or {}).get('tokenDetails')
-    return sum(x['tokenCount'] for x in (details if isinstance(details, list) else ())
-               if isinstance(x, dict) and x.get('tokenType') in USAGE_TOKEN_TYPES and isinstance(x.get('tokenCount'), int)) or None
-
-
-def window_size(ca, etype, d):
-    """그 기록이 대는 창 크기 — 압축 시작의 `tokenLimit` 이거나 세션 · 모델의 `contextTier`. 안 대는 기록이면 None."""
-    if etype == COMPACT_START_EVENT:
-        limit = d.get('tokenLimit')
-        return limit if isinstance(limit, int) and limit > 0 else None
-    if etype in (MODEL_CHANGE_EVENT, SESSION_START_EVENT) and isinstance(d.get('contextTier'), str):
-        return ca.WINDOW_1M if d['contextTier'] == LONG_CONTEXT_TIER else ca.WINDOW_200K
-    return None
-
-
-def copilot_usage(ca, events_path):
-    """`events.jsonl` 에서 본 대화의 (현재 사용 토큰, 창 크기) — 저마다 그것을 대는 마지막 기록에서. 사용량 기록이 없으면 None."""
-    used = win = None
-    for etype, d in own_events(ca, events_path):
-        used = used_tokens(etype, d) if used is None else used
-        win = window_size(ca, etype, d) if win is None else win
-        if used is not None and win is not None:
-            break
-    if used is None:
-        return None
-    win = win or ca.WINDOW_200K
-    return used, ca.WINDOW_1M if used > win else win
-
-
-def context_alert_note(data):
-    """Copilot 세션의 컨텍스트 알림 문구 — 몸통의 문턱을 안 넘었거나 세션 기록이 없으면 ''. 기본 창(200k)은 몸통의 작은 창 하한
-    아래라 조용하고, `long_context`(1M)에서 문턱을 처음 넘을 때 한 번 선다."""
-    sid = str(data.get('sessionId') or '')
-    if not SESSION_ID_RE.match(sid):
-        return ''
-    events = copilot_home() / SESSION_STATE_DIR / sid / EVENTS_FILE
-    if not events.is_file():
-        return ''
-    ca = load('context_alert', CONTEXT_ALERT_BODY)
-    got = copilot_usage(ca, str(events))
-    return (ca.step(sid, *got) or '') if got is not None else ''
-
-
 def gate_bypass(command, cwd):
     """세션 저장소의 게이트 물음 껍데기 — 그 답을 (결정, 까닭)으로. 껍데기 · 신뢰 · bash 가 없으면 (None, '')."""
     # 입력에 세션 자리를 안 싣는다 — 껍데기는 입력 글 전체에서 글자를 찾아, 자리 이름의 `git` 이 git 아닌 명령을 묻게 한다
@@ -363,7 +290,7 @@ def task_note(args):
     return notes.review_fix() if agent == REVIEW_AGENT else notes.envelope_tail(prompt, copilot_home())
 
 
-# ── 훅 넷 ────────────────────────────────────────────────────────────────────────
+# ── 훅 셋 ────────────────────────────────────────────────────────────────────────
 def session_start_script(cwd):
     """(뿌리, 세션 시작 껍데기) — 세션 저장소의 것, 그 파일이 없는 자리면 설정 저장소의 것. 저장소 설정이 이미 걸었거나 신뢰 안
     한 저장소면 None."""
@@ -377,17 +304,6 @@ def session_start(data):
     """sessionStart — 세션 시작 껍데기를 돌리고, 출력이 있으면 `additionalContext` 로 건넨다."""
     found = session_start_script(session_cwd(data))
     return added_context((run_repo_script(*found, json.dumps(data, ensure_ascii=False)) or '').strip()) if found else ''
-
-
-def prompt_transformed(data):
-    """userPromptTransformed — 컨텍스트 알림이 서면 `modifiedTransformedPrompt` 뒤에 덧붙인다(화면 타임라인은 그대로)."""
-    transformed = data.get('transformedPrompt')
-    if not isinstance(transformed, str) or not transformed:
-        return ''
-    note = guarded('context-alert', context_alert_note, data, failed='')
-    if not note:
-        return ''
-    return json.dumps({'modifiedTransformedPrompt': transformed + '\n\n' + note}, ensure_ascii=False)
 
 
 def pre_tool(data):
@@ -419,8 +335,7 @@ def post_tool(data):
     return added_context(guarded('keep-check-note', lambda: load('note_hooks', NOTES_BODY).keep_check(paths, cwd), failed=''))
 
 
-HOOKS = {'session-start': session_start, 'prompt-transformed': prompt_transformed,
-         'pre-tool': pre_tool, 'post-tool': post_tool}   # 갈래 → 손
+HOOKS = {'session-start': session_start, 'pre-tool': pre_tool, 'post-tool': post_tool}   # 갈래 → 손
 
 
 # ── 배선 ─────────────────────────────────────────────────────────────────────────

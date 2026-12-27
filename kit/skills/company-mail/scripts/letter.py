@@ -4,7 +4,7 @@
 
     import letter, mailer
     mailer.send(**letter.pack("web", title, html, picture=png), to=me, sender=me)       # 사내 중계로 한 통
-    letter.picture_block("web", title, "data:image/png;base64,…")                             # 사람이 쓴 글 아래에 놓을 그림 한 덩이
+    letter.picture_block("web", title, html, "data:image/png;base64,…")                             # 사람이 쓴 글 아래에 놓을 그림 한 덩이
 
 형태(``FORMS``) — 문서(``mail``)는 지면이 곧 본문이다. 웹페이지(``web``)와 장표(``deck``)는 파일로 붙고 본문에는 그 첫 그림이 선다 — 사내
 메일은 ``<style>`` 을 버려 그 지면을 본문에 못 싣는다. 아뜰리에 앱과 이 스킬의 명령이 같은 조각으로 꾸려, 어디서 보내도 같은 메일이다.
@@ -37,15 +37,15 @@ def pack(form: str, title: str, html: str, *, pdf: bytes | None = None, with_fil
     say = OPENING[ending]
     packed = {"subject": title, "text": f"{title}\n\n{say}", "attachments": [(name + ending, data)]}
     if picture:
-        packed |= {"html": f"<p>{escape(title)}</p><p>{escape(say)}</p>" + picture_block(form, title, f"cid:{PICTURE_NAME}"),
+        packed |= {"html": f"<p>{escape(title)}</p><p>{escape(say)}</p>" + picture_block(form, title, html, f"cid:{PICTURE_NAME}"),
                    "pictures": [(PICTURE_NAME, picture)]}
     return packed
 
 
-def picture_block(form: str, title: str, src: str) -> str:
-    """첫 그림 한 덩이의 HTML — 화면에서 보던 폭 그대로 서고, 메일 창이 더 좁으면 창에 맞는다. ``src`` 는 그림의 주소(``cid:`` · ``data:``)다.
+def picture_block(form: str, title: str, page: str, src: str) -> str:
+    """첫 그림 한 덩이의 HTML — 화면에서 보던 폭 그대로 서고, 메일 창이 더 좁으면 창에 맞는다. ``page`` 는 그 그림을 찍은 지면의 HTML, ``src`` 는 그림의 주소(``cid:`` · ``data:``)다.
     사내 메일이 ``<style>`` 을 버려 꾸밈은 태그에 적는다."""
-    return (f'<p><img src="{src}" width="{first_picture.VIEWS[form].width}" alt="{escape(title)}" '
+    return (f'<p><img src="{src}" width="{first_picture.view_of(form, page).width}" alt="{escape(title)}" '
             'style="max-width:100%;height:auto;border:1px solid #d0d0d0"></p>')
 
 

@@ -84,8 +84,7 @@ if (Test-Path -LiteralPath $homeCfg) {
 #   고르면 심는다.
 # 자동 압축 창(`CLAUDE_CODE_AUTO_COMPACT_WINDOW = 350000`)은 게이트웨이를 쓰는 자리에만 심는다. 거기서 Claude Code 는 1M 창으로 열리고, 저절로
 #   고르는 창(`auto`)은 판과 모델 이름에 따라 400k 이기도 1M 이기도 해서(옛 판 · 알아보지 못하는 게이트웨이 별칭은 1M — 960k 근처에서야 압축)
-#   압축 자리가 PC 마다 갈린다. 이 이름은 판과 이름에 상관없이 같은 자리(약 317k)에서 압축하게 한다. 컨텍스트 알림 훅이 같은 이름을 읽어 알림을
-#   압축 앞으로 당긴다.
+#   압축 자리가 PC 마다 갈린다. 이 이름은 판과 이름에 상관없이 같은 자리(약 317k)에서 압축하게 한다.
 # ⚠ **이 환경변수는 `/autocompact` 와 `autoCompactWindow` 를 이긴다**(이 이름이 서면 `/autocompact` 는 저장도 안 한다) — 그래서 사람이 저장해 둔
 #   창(맨 위 `autoCompactWindow` · 모델마다 `modelSettings.<모델>.autoCompactWindow`)이 다른 값이면 안 심는다(`Yield`). 심은 뒤에 창을 바꾸려면
 #   `env` 의 이 값을 고친다 — 사람이 고친 값은 두고, 사외로 옮기면 우리 값만 걷는다.
