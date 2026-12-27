@@ -112,15 +112,26 @@ function Get-AppLaunch {
     return @{ Attached = $false; Restore = @{} }
 }
 
+function Test-DeckMaximized {
+    <# 사람이 파워포인트를 최대화해 쓰던가 — 파워포인트가 사용자 설정(AppMaximized)에 적어 둔 창 상태. 뜨는 순간 덮이니 띄우기 앞에 부른다.
+       값이 없거나 못 읽으면 거짓이다. 조회(레지스트리) #>
+    foreach ($installed in @(Get-ChildItem -LiteralPath $OFFICE_USER_ROOT -ErrorAction SilentlyContinue)) {
+        $key = Join-Path $installed.PSPath 'PowerPoint\Options'
+        if ((Get-ItemProperty -LiteralPath $key -Name AppMaximized -ErrorAction SilentlyContinue).AppMaximized -eq 1) { return $true }
+    }
+    return $false
+}
+
 function New-OfficeApp {
     <# 앱 하나를 띄워 돌려주는 걸음을 엮는다(부르는 쪽이 재사용한다) — 앞 번호 → 띄우기 → 뒤 번호 → 이 판의 번호 가리기 → 번호 적기 · Job
-       넣기 → 붙었나 가리기 → 값 걸기와 띄움 적기(Set-OfficeLaunch). 이 판이 띄운 프로세스만 -SpawnedPids 에 번호 → @{ App; Start }
-       (Add-SpawnedPid)로 더하고 Job 에 넣는다 — 못 가린 프로세스는 안 넣는다(넣으면 사람의 문서가 함께 끝난다 · 가르는 법은
+       넣기 → 붙었나 가리기 → 값 걸기와 띄움 적기(Set-OfficeLaunch) → 파워포인트의 최대화
+       돌려주기. 이 판이 띄운 프로세스만 -SpawnedPids 에 번호 → @{ App; Start }(Add-SpawnedPid)로 더하고 Job 에 넣는다 — 못 가린 프로세스는 안 넣는다(넣으면 사람의 문서가 함께 끝난다 · 가르는 법은
        references/DESIGN.md). 붙었나 · 되돌릴 값은 같은 기록의 앱 이름 열쇠에 둔다 — 끝에서 Close-OfficeApps 가 붙은 앱을 안 끄고 값을
        되돌린다. 부르는 쪽 범위에는 아무것도 안 쓴다. 값 걸기가 Job 넣기 뒤인 까닭 — 거는 사이 지더라도 띄운 앱이 Job 밖에 안 남는다 #>
     [CmdletBinding()]
     param([string]$AppName, [ref]$SpawnedPids, [IntPtr]$Job)
     $beforePids = @(Get-OfficePids -AppName $AppName)
+    $maximized = ($AppName -eq 'PPT') -and (Test-DeckMaximized)
     $a = Start-OfficeComApp -AppName $AppName
     $afterPids = @(Get-OfficePids -AppName $AppName)
     $appPid = Get-OfficeAppPid -App $a -AppName $AppName
@@ -130,6 +141,9 @@ function New-OfficeApp {
     if ($Job -ne [IntPtr]::Zero -and $spawned.Pids.Count -gt 0) { Join-OfficeJob -Job $Job -Pids $spawned.Pids }   # Job 없이(Zero) 부르는 쪽은 office-job.ps1 을 안 싣는다 — office-end 의 Close-OfficeJob 과 같은 막기
     $attached = Test-AppAttached -Before $beforePids -After $afterPids -AppPid $appPid
     Set-OfficeLaunch -App $a -AppName $AppName -Attached $attached -SpawnedPids $SpawnedPids.Value
+    # 창 없이 뜬 파워포인트는 「보통 창」을 사람의 설정에 적는다 — 최대화를 돌려줘 다음에 여는 사람의 창이 작게 뜨지 않게 한다(창은 안 보이는 채다).
+    # ⚠ 레지스트리를 직접 되쓰지 않는다 — 패키지 앱(Claude 데스크톱) 안에서 쓴 값은 그 앱의 사본에만 남는다
+    if ($maximized -and -not $attached) { try { $a.WindowState = 3 } catch { } }   # ppWindowMaximized
     return $a
 }
 

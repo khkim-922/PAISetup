@@ -831,6 +831,7 @@ deploy_home_norms() {
 . "$_body_dir/session-start/claude-picked.sh"
 . "$_body_dir/session-start/mtime-over.sh"
 . "$_body_dir/session-start/pc-wide-notice.sh"
+. "$_body_dir/session-start/machine-line.sh"
 # ── 사람에게 딸린 것 — git 신원 · 형제 저장소 · 슬러그 폴더 · 개인 키 · 홈 개인 설정 ──────
 #    PC 에서만, 그리고 전역 저장소가 `personal.conf` 를 들 때만. 리모트는 저장소를 claude.ai 가 붙이고 키를 환경이 들어
 #    이 칸이 통째로 조용히 지나간다. 회사 것(회사 키 · 주소 · 프록시 · 확장 · CLI)은 설치기가 자리만 보고 세우고
@@ -1581,6 +1582,7 @@ fi
 #      저장소)을 견주고 홈 배선이 섰나를 본다. 깔 것이 없으면 여기서 0 으로 끝나고, 있으면 `MODE=install` · `INSTALL_BG=1` 로
 #      설치 단계에 넘긴다
 #    앞에서 받는 것 — 준비의 `PC_WIDE` · `CONFIG_ROOT` · 상태 파일 자리, 고른 해석기, 처음 값
+#    늘 내는 줄 — 「이 PC — …」 하나(자리 · 코어 · 메모리 · `machine_line_put`). 나머지는 알릴 것이 있을 때만 낸다
 #    안 하는 것 — 깔기(설치 단계가 배경에서 든다) · 진단 줄. 형제 저장소 세션은 홈에 안 쓰고 견주어 알리기만 한다
 #    걸음 — 당김과 홈 밀기는 매 세션, 설치는 지문이 어긋나거나 도구가 낡았거나 홈 배선이 빠졌을 때만:
 #      당김     원격을 ff-only 로, main 체크아웃일 때만. 로컬을 다치게 하지 않는다 — 갈라졌거나 오프라인이면 그대로 두고
@@ -1595,6 +1597,7 @@ fi
 #    낡았나」를 가른다. 맨 컨테이너에서도 옳다: 지문 파일이 없으면 어긋남이라 그대로 설치로 간다.
 stage_session() {
 if [ "$MODE" = auto ]; then
+  machine_line_start # 맨 앞이다 — 아래 일이 도는 동안 곁에서 잰다
   wire_commit_hooks  # 당김 앞이다 — 망이 느리거나 훅이 잘려도 게이트만은 선다
   run_repo_start     # 당김 앞이다 — 저장소가 제 나무를 당김이 설 수 있는 꼴로 만든다
   MT_SNAP=want       # 표식 셋의 시각을 처음 물을 때 한 번에 읽는다(`mtime_over`) — 저장소 제 시작 일 뒤라야 그 손이 고친 것도 본다
@@ -1678,6 +1681,7 @@ if [ "$MODE" = auto ]; then
   if [ -n "$PC_WIDE" ] && [ -n "$PW_RUN" ]; then
     if [ -n "$DO_GLOBAL" ]; then PW_DEFER=1; else pc_wide_mark; fi
   fi
+  machine_line_put   # 깔 것이 있든 없든 세션이 읽게 두 갈래가 갈리기 앞에서 찍는다
   if [ -z "$DO_GLOBAL" ] && [ -z "$DO_REPO" ]; then
     # 침묵하되 실패까지 삼키지는 않는다 — 지난 설치의 실패가 남아 있으면 사유까지 알린다(저장소 기록 · 기계 한 자리의
     #   전역 기록 둘 다 — 전역 쪽을 안 읽으면 전역형 도구가 못 깔린 저장소는 사유를 아무 데서도 못 본다). 다시 깔지는

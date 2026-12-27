@@ -20,7 +20,7 @@ from app_choice import user_env
 BASE_URL_ENV = "ANTHROPIC_BASE_URL"
 KEY_ENVS = ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")      # 설치기가 심는 이름 · 회사 안내대로 손으로 이은 PC 의 이름
 CLAUDE_SETTINGS = (".claude", "settings.json")
-MODEL = "claude-sonnet-5.5"               # 게이트웨이 목록의 철자 — 하이픈 이름은 회사 프록시를 지날 때만 통한다
+MODEL = "claude-haiku-5.5"                # 답이 오나만 보니 Claude 가운데 가장 싼 것으로. 게이트웨이 목록의 철자 — 하이픈 이름은 회사 프록시를 지날 때만 통한다
 WAIT_S = 30
 SPENT = "비용 한도"                        # 예산이 막힌 429 를 분당 한도의 429 와 가르는 글 — 게이트웨이가 하는 말이다
 NO_BUDGET = "회사 API 의 이번 달 예산이 다 차서 답이 오지 않습니다"

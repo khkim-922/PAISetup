@@ -10,7 +10,7 @@
   창 없이 띄우는 판의 단계라, 맡길 때는 제 내장 에이전트 종류(`COPILOT_AGENTS`)와 claude 줄의 모델 가문으로 무게를 진다. 칸이 `-` 면 그 도구는
   이 자리에서 그 무게를 못 진다(표에 줄이 없다). 「도구 기본」은 표가 `-` 로 두어 도구 제 설정의 모델로 뜨는 칸이다.
   자리를 모르면 두 자리에 다 있는 칸만 남기고 그렇다고 말한다 — 모를 때 넓게 남기면 그 자리에서 무게를 못 지는 칸을 고르게 된다.
-  맨 뒤에는 자리와 무관한 둘 — 이 PC 한 줄(논리 코어 수 · 남은 메모리 — `machine_line`)과 이 저장소가 upstream 보다 앞선 커밋
+  맨 뒤에는 자리와 무관한 둘 — 이 PC 한 줄(논리 코어 수 · 메모리 — `machine_line`)과 이 저장소가 upstream 보다 앞선 커밋
   수(앞선 것이 있을 때만 — `ahead_line`).
 종료 — 0 찍었다 · 2 표를 못 읽었다(꼴에 안 맞는 줄은 번호와 까닭을 댄다) · 4 부르는 법이 틀렸다.
 
@@ -26,6 +26,7 @@ from pathlib import Path
 
 # 곁의 바탕은 제 폴더에서 싣는다 — 해석기를 `-I` 로 띄우면 스크립트의 폴더가 찾는 길에 저절로 안 든다
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import machine   # noqa: E402 — 이 PC 의 코어 · 메모리
 import runner_common as common   # noqa: E402 — 표준 출력의 인코딩 · agy 에이전트 자리
 from model_table import NONE, SITES, TABLE, BadTable, read_table   # noqa: E402
 
@@ -224,39 +225,9 @@ def tool_rows(cell, site, here):
     return [(tool, model_of(cell, site, tool, 'deep'), model_of(cell, site, tool, 'errand'), runner_places(tool, here)) for tool in RUNNER]
 
 
-def free_memory():
-    """남은 메모리 바이트 — 윈도는 GlobalMemoryStatusEx 의 사용 가능한 물리 메모리, 그 밖에는 /proc/meminfo 의 MemAvailable.
-    못 읽으면 None."""
-    try:
-        if sys.platform == 'win32':
-            import ctypes
-
-            class MemoryStatusEx(ctypes.Structure):
-                _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong),
-                            ('ullTotalPhys', ctypes.c_ulonglong), ('ullAvailPhys', ctypes.c_ulonglong),
-                            ('ullTotalPageFile', ctypes.c_ulonglong), ('ullAvailPageFile', ctypes.c_ulonglong),
-                            ('ullTotalVirtual', ctypes.c_ulonglong), ('ullAvailVirtual', ctypes.c_ulonglong),
-                            ('ullAvailExtendedVirtual', ctypes.c_ulonglong)]
-
-            status = MemoryStatusEx()
-            status.dwLength = ctypes.sizeof(status)
-            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-                return status.ullAvailPhys
-            return None
-        for line in Path('/proc/meminfo').read_text().splitlines():
-            if line.startswith('MemAvailable:'):
-                return int(line.split()[1]) * 1024
-        return None
-    except Exception:
-        return None
-
-
 def machine_line():
-    """이 PC 한 줄 — 논리 코어 수(`os.cpu_count`)와 남은 메모리, 그 수로 레인을 몇이나 함께 두나(`MACHINE_RULE`). 메모리를 못 읽으면
-    「못 쟀다」."""
-    free = free_memory()
-    mem = f'{free / 2 ** 30:.1f} GB' if free is not None else '못 쟀다'
-    return f'이 PC — 논리 코어 {os.cpu_count()} · 남은 메모리 {mem} — {MACHINE_RULE}'
+    """이 PC 한 줄 — 논리 코어 수와 메모리(재는 손은 `machine.py`), 그 수로 레인을 몇이나 함께 두나(`MACHINE_RULE`)."""
+    return f'이 PC — {machine.capacity()} — {MACHINE_RULE}'
 
 
 AHEAD_BASES = ('origin/HEAD', '@{upstream}')   # 안 민 커밋을 견줄 자리 — 원격 기본 브랜치가 먼저, 없으면 이 가지의 upstream
