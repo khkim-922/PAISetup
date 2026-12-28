@@ -554,15 +554,19 @@ function Get-RunStages([string]$Bundle) {
 #   `remove|keep|<이름>|<까닭>|<절>`. 설치 창이 그 줄로 걷어내기 쪽을 짓고, 안내 글(`UNINSTALL.md`)의 걷어내기 목록도 그 줄에서 지어진다
 #   (claude-config `scripts/build-uninstall-list.ps1` — 배포본 뽑기의 건넴 전 문이 낡음을 잰다).
 #   `Doc` 는 그 줄을 손으로 되돌리는 법이 든 안내 글의 절 제목들이다(미리 보기에서는 `;` 로 잇는다) — 없는 절을 대면 짓는 손이 멈춘다.
-#   · 늘 걷는다(`$UninstallAlways`) — 설치가 넣었다는 기록이 있거나 우리 이름이 든 것. 앞 넷은 걷어내기 묶음의 걸음이 칸을 끈 도구의
+#   · 늘 걷는다(`$UninstallAlways`) — 설치가 넣었다는 기록이 있거나 우리 이름이 든 것. 앞 다섯은 걷어내기 묶음의 걸음이 칸을 끈 도구의
 #     것을 걷는 손으로 걷고, 뒤 넷은 끝 걸음이 걷는다. 차례가 곧 걷는 차례다 — 자동 실행 작업이 맨 먼저(남기면 로그온 · 밤 회차가 다
 #     깐다), `~/.paisetup` 과 고른 도구 값이 맨 나중(그 값을 읽는 손이 다 돈 뒤다)
 #   · 물어서 걷는다(`$UninstallAsk`) — 설치 전부터 쓰던 프로그램일 수 있고 기록 · 글자는 사람의 자료다. 설치가 「깔았다」와 「이미
 #     있었다」를 적어 두지 않아 프로그램은 다 묻는다. 고른 열쇠만 `-Remove` 로 받는다. 프로그램은 설치 표(`$Clis` · `$DesktopApps` ·
 #     `$Extensions` · `$Apps`)에서 뽑는다 — 이름과 Id 를 여기 다시 적지 않는다
 #   · 남긴다(`$UninstallKeep`) — 사용자가 남기라 한 것 · 다른 프로그램이 쓰는 것 · 누가 넣었는지 못 가리는 것 · 사람의 작업
+# 아뜰리에 읽는 손이 작업 스케줄러에 거는 작업 — 스킬 atelier-report 의 `pc_reader.py` 가 같은 이름으로 건다
+$ReaderTaskLeaf = 'atelier-pc-reader'
 $UninstallAlways = @(
   @{ Label = '자동 업데이트 작업'; Doc = @('자동 실행 작업'); What = "작업 스케줄러에 등록한 $AutoRunTaskName · $AutoRunNightTaskName · $CopilotTrayTaskName 작업" }
+  @{ Label = '아뜰리에 읽는 손'; Doc = @('아뜰리에 읽는 손'); What = "작업 스케줄러에 등록한 $ReaderTaskLeaf 작업과 그 기록 — 아뜰리에 화면에 붙인 잠긴 문서를 이 PC 에서 읽던 것입니다"
+     Tasks = @(@{ Path = '\'; Name = $ReaderTaskLeaf }); Dirs = @((Join-Path $env:LOCALAPPDATA $ReaderTaskLeaf)) }
   @{ Label = '회사 게이트웨이 연결'; Doc = @('사용자 환경변수', '프록시 감시 작업', 'Codex 와 안티그래비티의 회사 설정'); What = '게이트웨이 주소와 API 키, 로컬 프록시, Codex · Antigravity 의 회사 설정' }
   @{ Label = '설치가 넣은 설정 값'; Doc = @('사용자 환경변수', 'Claude 홈 설정', 'agy 맡기기 값', 'Codex 와 Copilot 맡기기 값'); What = '환경변수와 Claude 설정(settings.json)에 넣은 값 — 설치 뒤 직접 바꾼 값은 그대로 둡니다' }
   @{ Label = '도구에 넣은 규범 · 스킬'; Doc = @('제작자 칸이 놓은 것', '칸 없이 깔린 스킬', '안티그래비티의 훅', '안티그래비티의 리뷰 에이전트', 'Copilot 의 훅과 스킬 설명 한도', 'Codex 훅', '브라우저 MCP', '자동 승인'); What = 'Claude · Codex · agy · Copilot 에 넣은 규범 · 룰 · 에이전트 · 스킬 · 훅, 브라우저 MCP 등록, 자동 승인 설정' }

@@ -1013,6 +1013,8 @@ if ($Uninstalling) {
   $arGone = @(Remove-AutoRunTasks)
   if ($arGone.Count) { Write-Host "  자동 실행 작업 — 등록 해제함 ($($arGone -join ' · '))" -ForegroundColor Green }
   else { Write-Host '  자동 실행 작업 — 등록되어 있지 않음' }
+  # 스킬이 건 작업 — 스킬 파일이 걷히면 떠 있던 손은 스스로 물러난다
+  foreach ($item in @($UninstallAlways | Where-Object { $_.Tasks })) { Invoke-UninstallAsk $item }
 }
 
 # 자리를 바꾸는 판이면 자동 실행의 자리 기록에 switching 을 적는다
