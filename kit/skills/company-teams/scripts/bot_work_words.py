@@ -15,12 +15,13 @@
     asking(said, alias)                                  # 여럿이 있는 방에서 묻는 답 — 대답하는 법을 단다
     copied(tool, where, size) · still_there(title, waits, call)      # 창의 대화를 복제해 잇는다 · 하는 중인 창이라 아직 안 이었다
     still(asked, seconds, doing, answered, waiting)      # 어디까지 됐나
-    ended(end, tool, asked, doing, answered, thrown)     # 차례가 끝난 뒤 할 말 — 답이 간 차례면 "". ``thrown`` 은 하지 않은 말들
+    ended(end, tool, asked, doing, answered, thrown, call)   # 차례가 끝난 뒤 할 말 — 답이 간 차례면 "". ``thrown`` 은 하지 않은 말들
     left(why, busy, thrown) · back(cut, missed, unnamed, stays, alias, call)      # 방이 업무 모드를 나왔다 · 프로그램이 다시 떴다
 """
 
 from __future__ import annotations
 
+import re
 import time
 
 import bot_work_run as X
@@ -28,6 +29,7 @@ import teams_cache as T
 from bot_work_pick import by
 
 ASKED_CHARS, NAMED_MOST = 40, 10
+ASKS = re.compile(r"\?|」(?:이?라고)? ?(?:적어|답장|답해|말씀해)")      # 적을 말을 대 준 것도 묻는 것이다
 LONG_TOKENS = 100_000         # 이보다 긴 대화를 복제하면 처음 읽는 값을 말한다
 ASK = "업무 모드를 {by} 시작할까요?{tiered} 「응」이면 시작하고 「아니」면 시작하지 않습니다.{others}{earlier}{jobs}"
 ASK_STILL = "그래도 {by} 시작할까요? 「응」이면 그대로 해 보고 「아니」면 시작하지 않습니다.{others}{earlier}{jobs}"
@@ -67,7 +69,7 @@ PUT_BACK = "\n다음 말씀부터는 앞에서 되던 {by} 합니다."
 CANNOT_RESUME = "이 방에서 하던 대화는 지금 이을 수 없습니다. {why}."
 NOT_ASKED_BACK = "{hours}시간 동안 답이 없어 업무 모드를 시작하지 않았습니다."
 OR_CALL = "\n「!{alias} 업무 모드 {example}」라고 부르시면 그것으로 합니다."
-BEGUN = "업무 모드로 전환했습니다. {by} 합니다. {which}"
+BEGUN = "업무 모드를 시작합니다. 일은 {by} 합니다. {which}"
 CHATTED = " 채팅하시던 내용도 함께 전합니다."
 HOW = (" 이제 이 방에 적으시는 말이 그대로 이 PC 의 {tool} 에게 가고, 답이 이 방에 올라옵니다. 이 방의 제 글 앞에는 지금이 「업무 모드」인지 「채팅 모드」인지 "
          "붙습니다.\n- 「멈춰」 하던 일을 멈춥니다\n- 「끝」 채팅 모드로 돌아갑니다\n- 「더 좋은 걸로」 · 「더 싼 걸로」 · 「원래대로」처럼 적으시면 도중에도 바꿉니다")
@@ -80,12 +82,12 @@ WATCHED = "\n이 방 분들도 답을 봅니다."
 ALREADY = "이미 업무 모드입니다. 하실 말씀을 그냥 적으시면 됩니다."
 CANNOT = "업무 모드로 못 들어갔습니다. {why}."
 KEPT = "이미 업무 모드입니다. {by} 하시던 일을 그대로 이어 가고, 이제 부르지 않고 적으시는 말씀도 듣습니다."
-HANDED = "업무 모드로 전환했습니다. 이 PC 의 {tool} 에게 전했습니다.{which}"
+HANDED = "이 PC 의 {tool} 에게 일을 맡겼습니다. 끝나면 여기에 답을 올리겠습니다.{which}"
 HANDED_RESUMED = " {when}에 하던 대화로 이어 갑니다."
-HANDED_ALONE = "\n이어서 그냥 적으시면 됩니다. 「멈춰」면 하던 일을 멈추고, 「끝」이면 채팅 모드로 돌아갑니다."
-HANDED_AMONG = "\n이어서 하실 말씀은 「!{alias} …」로 부르거나 이 글에 답장으로 적어 주세요. 「!{alias} 멈춰」면 멈추고, 「!{alias} 끝」이면 채팅 모드로 돌아갑니다. 방 분들과 나누시는 말씀은 일로 받지 않습니다."
+HANDED_ALONE = "\n이어서 그냥 적으시면 됩니다. 「멈춰」면 하던 일을 멈추고, 「끝」이면 마칩니다."
+HANDED_AMONG = "\n이어서 하실 말씀은 「!{alias} …」로 부르거나 이 글에 답장으로 적어 주세요. 「!{alias} 멈춰」면 멈추고, 「!{alias} 끝」이면 마칩니다. 방 분들과 나누시는 말씀은 일로 받지 않습니다."
 ASK_BACK = "\n(대답은 이 글에 답장으로 적어 주세요. 「!{alias} …」도 됩니다)"
-CALL_ME = "하던 일을 멈추라는 말씀이시면 「!{alias} 멈춰」라고 적어 주세요."
+CALL_ME = "저에게 하신 말씀이면 앞에 「!{alias}」를 붙여 한 번 더 적어 주세요."
 HANDED_CANNOT = "일감이라 이 PC 의 정식 대화에 넘기려 했는데 못 넘겼습니다. {why}."
 SAY_AT_DESK = "PC 의 {tool} 에게 「척척박사에서 하던 일 이어서 하자」라고"      # 이 말을 들은 대화가 ``bot_desk`` 로 방의 대화를 연다
 COPIED = ("{where} 창에서 하던 대화를 복제해 여기서 이어 갑니다. 그 창은 그대로 둡니다 — 여기서 하시는 말씀은 그 창에 안 보이고, 그 창에서 하는 일을 멈추거나 바꾸지 않습니다. "
@@ -101,7 +103,7 @@ UNCOPIED = "자리에서 여신 대화를 복제하지 못해 하지 않았습�
 CANNOT_COPY = "PC 의 대화를 복제하지 못해 잇지 않았습니다. {why}."
 DESK_NOW = "자리에서 이 대화를 여셔서, 이 방은 채팅 모드로 돌아왔습니다."
 HANDED_NOTHING = "지금 하고 있는 일은 없습니다."
-HANDED_ENDING = "맡기신 일을 마치면 채팅 모드로 돌아가겠습니다. 지금 그만두시려면 「{call}멈춰」라고 적어 주세요."
+HANDED_ENDING = "맡기신 일까지 하고 마치겠습니다. 지금 그만두시려면 「{call}멈춰」라고 적어 주세요."
 HANDED_UNSURE = "\n지금 하는 일을 멈추라는 말씀이었으면 「{call}멈춰」라고 적어 주세요."
 TAKEN = "받았습니다. {asked} — 하는 중입니다."
 LOOKING = "받았습니다. {asked} — 확인하는 중입니다."
@@ -111,7 +113,7 @@ STILL = "{asked} — {for_long} 하고 있습니다."
 DOING, WAITING = "\n지금은 {doing}입니다.", "\n기다리는 말 {n}개"
 ANSWERED = "{asked} — 답은 위에 올렸고, 뒤에서 돌린 일이 끝나기를 기다리고 있습니다."
 NOTHING = "지금 하고 있는 일은 없습니다. 업무 모드는 켜져 있습니다."
-UNTIL = "\n이어서 하라고 하실 때까지 더 하지 않습니다. 어디까지 됐는지 물으시면 확인만 해 드립니다."
+UNTIL = "\n「{call}이어서 해」라고 하실 때까지 더 하지 않습니다. 어디까지 됐는지 물으시면 확인만 해 드립니다."
 STOPPED = "멈췄습니다. 하던 일은 {asked} 입니다.{doing} 이미 한 것은 되돌리지 않았습니다."
 STAGE = " 멈출 때는 {doing}이었습니다."
 DROPPED = "\n하지 않은 말씀입니다. 필요하시면 다시 적어 주세요.\n{lines}"
@@ -127,7 +129,7 @@ AT_DESK_OF = "{room}에서 하시던 일을 자리에서 이으시려면 " + SAY
 AGAIN = " 이어서 하시려면 「!{alias} 업무 모드」라고 불러 주세요."
 AGAIN_REPLY = " 이어서 하시려면 앞의 업무 모드 글에 답장으로 적어 주세요."
 IDLE = "{hours}시간 동안 말씀이 없어 채팅 모드로 돌아왔습니다." + AGAIN
-HANDED_IDLE = "{hours}시간 동안 말씀이 없어 채팅 모드로 돌아왔습니다." + AGAIN_REPLY
+HANDED_IDLE = "{hours}시간 동안 말씀이 없어 맡기신 일을 마쳤습니다." + AGAIN_REPLY
 BOT_OFF = "척척박사가 꺼져 업무 모드를 끝냈습니다."
 HANDED_OFF = "척척박사가 꺼졌습니다."
 BOT_OFF_BUSY = " 하던 일은 도중에 멈췄고 이미 한 것은 그대로입니다."
@@ -135,7 +137,7 @@ BACK = "PC 의 척척박사가 멈췄다 다시 켜졌습니다."
 STAYS, OVER_BY_THEN = " 업무 모드는 그대로 켜져 있습니다.", " 그 사이 오래 지나 채팅 모드로 돌아왔습니다." + AGAIN
 CUT = "- {asked} — 하던 도중에 끊겨 어디까지 됐는지 모릅니다"
 MISSED = "- {asked} — 하지 않았습니다"
-HANDED_BY_THEN = " 그 사이 오래 지나 채팅 모드로 돌아왔습니다." + AGAIN_REPLY
+HANDED_BY_THEN = " 그 사이 오래 지나 맡기신 일을 마쳤습니다." + AGAIN_REPLY
 NOTHING_MISSED = "\n그 사이 적으신 말씀은 없습니다."
 BACK_NEXT = "\n아무것도 저절로 다시 하지 않습니다. 「{call}이어서 해 줘」라고 하시거나, 하실 것만 다시 적어 주세요."
 LATER = "척척박사가 꺼져 있던 동안 적으신 말씀이 이제 도착했습니다.\n{lines}"
@@ -226,8 +228,8 @@ def handed(tool: str, name: str, resumed: float, chatted: bool, halted: bool, al
 
 
 def asks(said: str) -> bool:
-    """끝 문단에서 물으며 맺었나."""
-    return "?" in said.rstrip().rpartition("\n\n")[2]
+    """끝 문단에서 물으며 맺었나 — 「이대로면 「보내」라고 적어 주세요」도 묻는 것이다."""
+    return bool(ASKS.search(said.rstrip().rpartition("\n\n")[2]))
 
 
 def asking(said: str, alias: str) -> str:
@@ -285,12 +287,12 @@ def _listed(words: list[str], line: str) -> list[str]:
     return [line.format(asked=short(x)) for x in words[:NAMED_MOST]] + more
 
 
-def ended(end: X.End, tool: str, asked: str, doing: str, answered: bool, thrown: list[str]) -> str:
-    asked = short(asked)
+def ended(end: X.End, tool: str, asked: str, doing: str, answered: bool, thrown: list[str], call: str) -> str:
+    asked, until = short(asked), UNTIL.format(call=call)
     said = {X.DONE: "" if answered else NO_ANSWER.format(asked=asked), X.OFF: "",       # 끄는 쪽이 말한다
-            X.NO_SESSION: LOST.format(asked=asked), X.STOPPED: STOPPED.format(asked=asked, doing=STAGE.format(doing=doing) if doing else "") + UNTIL,
-            X.TOO_LONG: TOO_LONG.format(asked=asked, minutes=X.CEILING_S // 60) + UNTIL,
-            X.FAILED: FAILED.format(asked=asked, why=end.why.rstrip(" .\n") or f"{tool} 가 까닭 없이 멈췄습니다") + (UNTIL if end.opened else "")}[end.how]
+            X.NO_SESSION: LOST.format(asked=asked), X.STOPPED: STOPPED.format(asked=asked, doing=STAGE.format(doing=doing) if doing else "") + until,
+            X.TOO_LONG: TOO_LONG.format(asked=asked, minutes=X.CEILING_S // 60) + until,
+            X.FAILED: FAILED.format(asked=asked, why=end.why.rstrip(" .\n") or f"{tool} 가 까닭 없이 멈췄습니다") + (until if end.opened else "")}[end.how]
     return said + dropped(thrown)
 
 

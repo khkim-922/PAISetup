@@ -1,32 +1,23 @@
-// 웹 Teams 에서 내가 보낸 글 하나를 지운다 — 버리는 프로필의 Edge 를 접어 띄워, 사람의 Edge · 앞 창 · 키보드를 안 건드린다. 부르는 쪽은
+// 웹 Teams 에서 내가 보낸 글 하나를 지운다 — 두고 쓰는 프로필의 Edge 를 접어 띄워, 사람의 Edge · 앞 창 · 키보드를 안 건드린다. 부르는 쪽은
 // teams_web.py 하나다(확인 열쇠는 company_teams.py 가 앞에서 잰다).
 //
-// 받는 것(표준 입력, JSON): url 웹 Teams 주소 · profile 쓰고 버릴 프로필 폴더 · room 방 열쇠 · names 그 방을 알아볼 이름들 · self 나에게 채팅인가 ·
+// 받는 것(표준 입력, JSON): url 웹 Teams 주소 · profile 두고 쓰는 프로필 폴더 · room 방 열쇠 · names 그 방을 알아볼 이름들 · self 나에게 채팅인가 ·
 //   id 지울 글 · text 그 글의 글자
 // 내는 것(표준 출력, 한 줄에 JSON 하나): {edge: pid} 띄운 Edge · {step: "clicking"} 삭제를 누르기 직전 ·
 //   끝에 {deleted: true | false | null, why}. false 는 삭제를 안 눌렀다, null 은 눌렀는데 지워진 것을 못 봤다
 // ⚠ 웹 Teams 는 켜질 때 최근 방 하나를 스스로 연다 — 그 방의 새 글이 읽음으로 바뀔 수 있다
 // 화면에서 잰 것과 안 잰 것은 references/SOURCES.md 「지우기」 가 든다.
 'use strict';
-const net = require('net');
-const { execFileSync } = require('child_process');
-const { sleep, waitFor, edgeLine } = require('../../ep-login/scripts/edge_cdp.js');
-const { findEdge, version, waitPort, startEdge } = require('../../ep-login/scripts/edge_process.js');
+const { READY_SECONDS, say, stopWith, until, sleep, openRoom, ready, session, finish } = require('./teams_web_page.js');
 
 const TOTAL_SECONDS = 210;         // 한 판의 위 — teams_web.py 의 시한보다 짧아 Edge 를 제 손으로 닫고 끝난다
-const READY_SECONDS = 60;          // 로그인과 방 목록이 서기까지
 const ROOM_SECONDS = 15;           // 방을 누른 뒤 그 방의 글이 서기까지
 const MENU_SECONDS = 5;
 const GONE_SECONDS = 15;           // 누른 뒤 화면에서 글이 사라지기까지
 const SCROLLS = 40;                // 옛 글을 찾아 위로 넘기는 위
 const SCROLL_MS = 800;
-const CLOSE_SECONDS = 5;
 
-const say = o => process.stdout.write(JSON.stringify(o) + '\n');
-process.stdout.on('error', () => {});   // 부른 쪽이 먼저 끝나도 Edge 는 닫고 끝난다
 let clicked = false;
-
-const stopWith = why => Object.assign(new Error(why), { said: true });
 
 // ── 화면 안에서 도는 것 ─────────────────────────────────────────────────────
 
@@ -39,21 +30,6 @@ function helpers() {
   const holds = (id, text) => target(id).some(e => bare(e.textContent).includes(bare(text)));
   const deletes = () => [...document.querySelectorAll('[data-tid="message-actions-delete"]')].filter(seen);
   return { bare, seen, mids, target, holds, deletes };
-}
-
-// 방 목록에서 그 방 하나를 누른다 — 방 열쇠를 든 줄이 먼저, 없으면 이름만 든 칸이 있는 줄. 줄의 글에 이름이 섞인 것(단체방 제목 · 마지막 글)은
-// 안 친다. 딱 하나로 안 가려지면 안 누른다
-function openRoom(_, room, names, self) {
-  const rows = [...document.querySelectorAll('[role="treeitem"]')].filter(e => !e.querySelector('[role="treeitem"]'));
-  const tidy = s => (s || '').replace(/\s+/g, ' ').trim();
-  const label = e => tidy(e.getAttribute('aria-label')) + ' ' + tidy(e.textContent);
-  const titled = e => [e, ...e.querySelectorAll('*')].some(x => names.includes(tidy(x.textContent)));
-  const keyed = rows.filter(e => e.outerHTML.includes(room));
-  const named = rows.filter(e => self ? /\((나|You)\)/.test(label(e)) : titled(e));
-  const hits = keyed.length ? keyed : named;
-  if (hits.length !== 1) return hits.length;
-  hits[0].click();
-  return 1;
 }
 
 // 글 목록을 한 화면 위로 넘긴다 — 넘길 칸이 없으면 false
@@ -92,44 +68,10 @@ function confirmBox({ seen }) {
 
 // ── 한 판 ───────────────────────────────────────────────────────────────────
 
-const freePort = () => new Promise((ok, no) => {
-  const s = net.createServer();
-  s.on('error', no);
-  s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); });
-});
-
-// 접은 창 하나에 웹 Teams 를 연다 — 화면 안에서 함수를 돌리는 손을 낸다
-async function openPage(cdp, url) {
-  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank', newWindow: true, background: true });
-  const { windowId } = await cdp.send('Browser.getWindowForTarget', { targetId });
-  await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
-  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-  await cdp.send('Page.enable', {}, sessionId);
-  // 접은 창은 그리기가 멎어 넘기기 · 늦게 싣기가 안 돈다 — 화면에만 「보고 있다」로 알리고, 진짜 포커스는 안 옮긴다
-  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId);
-  await cdp.send('Page.navigate', { url }, sessionId, READY_SECONDS);
-  const evaluate = async expression => {
-    const r = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
-    if (r.exceptionDetails) throw new Error(`화면에서 식이 깨졌다: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
-    return r.result.value;
-  };
-  return {
-    run: (f, ...args) => evaluate(`(${f})((${helpers})(), ...${JSON.stringify(args)})`),
-    reload: () => cdp.send('Page.reload', {}, sessionId, READY_SECONDS),
-  };
-}
-
-// 화면이 바뀌는 사이에는 식이 깨질 수 있다 — 기다리는 물음만 그것을 「아직」으로 읽는다
-const until = (seconds, probe) => waitFor(seconds, () => probe().catch(() => false));
-
 // 그 방을 열고 그 글이 보이는 데까지 올라간다 — 글이 섰으면 true
 async function reach(page, job) {
   const has = () => page.run(({ target }, id) => target(id).length > 0, job.id);
-  const rows = () => page.run(() => document.querySelectorAll('[role="treeitem"]').length);
-  if (!await until(READY_SECONDS, rows)) {
-    const host = await page.run(() => location.host).catch(() => '?');
-    throw stopWith(`웹 Teams 의 방 목록이 ${READY_SECONDS} 초 안에 안 섰다(지금 화면 ${host}) — 로그인을 묻는 화면일 수 있다`);
-  }
+  await ready(page);
   // 켜질 때 스스로 여는 방의 글이 선 뒤에 고른다 — 앞서면 늦게 선 그 글을 누른 방의 글로 읽는다
   await until(ROOM_SECONDS, () => page.run(({ mids }) => mids().length > 0));
   const before = await page.run(({ mids }) => mids());
@@ -179,28 +121,5 @@ async function remove(page, job) {
   return { deleted: true, why: `지웠다 — 새로 연 화면에서 그 글이 없어진 것을 봤다${asked}` };
 }
 
-async function main() {
-  let raw = '';
-  for await (const part of process.stdin.setEncoding('utf8')) raw += part;
-  const job = JSON.parse(raw);
-  const exe = findEdge();
-  if (!exe) throw stopWith('이 PC 에서 Edge 를 못 찾았다');
-  const port = await freePort();
-  const pid = startEdge(exe, job.profile, port, { windowless: true });
-  say({ edge: pid });
-  let cdp;
-  try {
-    if (!await waitPort(port)) throw stopWith('띄운 Edge 가 답하지 않는다');
-    cdp = await edgeLine({ fail: 1, noEdge: 1 }).connect((await version(port)).webSocketDebuggerUrl, READY_SECONDS);
-    const late = sleep(TOTAL_SECONDS * 1000).then(() => { throw stopWith(`${TOTAL_SECONDS} 초 안에 안 끝났다`); });
-    return await Promise.race([openPage(cdp, job.url).then(page => remove(page, job)), late]);
-  } finally {
-    if (cdp) await cdp.send('Browser.close', {}, undefined, CLOSE_SECONDS).catch(() => {});
-    if (!await waitFor(CLOSE_SECONDS, () => { try { process.kill(pid, 0); return false; } catch { return true; } })) {
-      try { execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); } catch { /* 그 사이 닫혔다 */ }
-    }
-  }
-}
-
-main().catch(e => ({ deleted: clicked ? null : false, why: clicked ? `삭제를 누른 뒤 멈췄다 — ${e.message}` : `안 지웠다 — ${e.message}` }))
-  .then(out => { say(out); process.exitCode = 0; setTimeout(() => process.exit(0), 200); });
+finish(session(TOTAL_SECONDS, helpers, remove),
+  e => ({ deleted: clicked ? null : false, why: clicked ? `삭제를 누른 뒤 멈췄다 — ${e.message}` : `안 지웠다 — ${e.message}` }));

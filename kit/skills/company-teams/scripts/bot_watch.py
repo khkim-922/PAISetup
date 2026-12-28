@@ -4,7 +4,7 @@
 
     watch()                 # 켠 데가 없어질 때까지 돈다 — PC 에 하나만 선다
     start()                 # 그 손을 따로 띄운다
-    watching()              # 지금 도나
+    watching()              # 지금 도나 · wanted() 는 돌아야 하나
     anew(seconds)           # 도는 손에게 하던 일을 마치는 대로 새 판으로 바꿔 뜨라고 한다 — 방마다의 설정과 업무 모드가 그대로 이어진다
     from_now()              # 지금부터의 글만 듣는 때
 """
@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 
+import bot_clerk_book as B
 import bot_light as L
 import bot_settings as S
 import bot_talk as K
@@ -27,7 +28,7 @@ import teams_graph as G
 from bot_lines import Lines
 from bot_marks import CALL
 from bot_settings import note
-from bot_work import Desk
+from bot_work import Desk, tidied
 from detach import start_detached  # 일일 보고의 자리는 bot_skills 가 sys.path 에 넣었다
 from teams_shelf import shelf
 
@@ -43,10 +44,10 @@ def listen(messages: list[T.Message], since: float, state: dict, lines: Lines, d
     """업무 모드의 말은 그쪽에 넘기고, 봇을 부른 듯한 나머지 글은 그 방의 줄에 세운다 — 답할 물음인가 · 이미 답한 글인가는 제 차례에 가른다. 넘긴 글은
     ``messages`` 에서 뺀다 — 파일이 잠겨 도중에 멈추면 못 넘긴 것이 남아 다음에 잇는다."""
     while messages:
-        m = messages[0]
+        m = tidied(messages[0])
         if m.at < since:
             desk.came_late(m)
-        elif not desk.takes(m) and m.own.startswith(CALL):
+        elif not desk.takes(m) and CALL in m.own:
             lines.put(m.conv, functools.partial(_answer, m, since, state, desk))
         messages.pop(0)
 
@@ -55,6 +56,11 @@ def _answer(m: T.Message, since: float, state: dict, desk: Desk) -> None:
     """줄에서 기다리는 사이 앞의 말로 업무 모드가 방을 맡았으면 그쪽에 하는 말이다."""
     if not desk.takes_now(m):
         L.turn(m, since, state, desk.hand)
+
+
+def wanted() -> bool:
+    """들을 데가 있나 — 비서를 켠 방이나 일하는 전용 봇이 하나라도 있으면 돈다."""
+    return S.listening(S.config()) or B.working()
 
 
 def watching() -> bool:
@@ -99,7 +105,8 @@ def _watch(lines: Lines) -> bool:
     since = heard if desk.short_gap else started
     new: list[T.Message] = []
     saved, again = 0.0, False
-    while not again and S.listening(cfg := S.config()):
+    while not again and wanted():
+        cfg = S.config()
         K.sweep(G.home(), S.off_rooms(cfg))
         try:
             looked = time.time()
@@ -128,7 +135,7 @@ def watch() -> int:
         again = _watch(Lines(note))
         K.close(G.home())
         note("watch anew" if again else "watch stop")
-    if again or S.listening(S.config()):      # 멈추는 사이 다시 켜셨다 — 그때는 잠금이 차 있어 새 손이 못 섰다
+    if again or wanted():      # 멈추는 사이 다시 켜셨다 — 그때는 잠금이 차 있어 새 손이 못 섰다
         start()
     else:
         bot_wake.take_down()

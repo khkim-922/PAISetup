@@ -40,6 +40,7 @@ import pathlib
 import re
 import secrets
 import sys
+import textwrap
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1205,10 +1206,30 @@ def parse_save_answer(text: str) -> dict:
     return {"result": True, "unid": unid.group(1) if unid else ""}
 
 
+DATA_IMAGE = re.compile(r"""(<img\b[^>]*?\ssrc\s*=\s*(["']))data:(image/[\w.+-]+);base64,([A-Za-z0-9+/=\s]+)(?=\2)""", re.IGNORECASE)
+MIME_LINE = 76     # base64 한 줄의 글자 수(RFC 2045)
+
+
 def _mime_html(html_body: str) -> str:
-    """본문 HTML → 쓰기 화면 편집기가 MIMEBody 칸에 싣는 꼴(머리 + 빈 줄 + HTML). Body 칸만 채우면 본문이 비어 저장된다."""
-    return ('MIME-Version: 1.0\r\nContent-Type: text/html; charset="UTF-8"\r\nContent-Transfer-Encoding: 8bit\r\n\r\n'
-            + html_body)
+    """본문 HTML → 쓰기 화면 편집기가 MIMEBody 칸에 싣는 꼴(머리 + 빈 줄 + HTML). Body 칸만 채우면 본문이 비어 저장된다.
+
+    본문의 ``data:`` 그림은 조각으로 떼어 ``multipart/related`` 로 싣고 본문은 ``cid:`` 로 가리킨다 — 본문에 박아 두면 서버가
+    조각으로 안 떼어 깨진 그림으로 저장된다."""
+    images = []
+
+    def lift(found: re.Match) -> str:
+        cid = f"{secrets.token_hex(12)}@company-mail"
+        images.append((cid, found[3].lower(), "".join(found[4].split())))
+        return f"{found[1]}cid:{cid}"
+
+    page = ('Content-Type: text/html; charset="UTF-8"\r\nContent-Transfer-Encoding: 8bit\r\n\r\n' + DATA_IMAGE.sub(lift, html_body))
+    if not images:
+        return f"MIME-Version: 1.0\r\n{page}"
+    boundary = "----company-mail-" + secrets.token_hex(12)
+    parts = [page, *(f"Content-Type: {kind}\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <{cid}>\r\nContent-Disposition: inline\r\n\r\n"
+                     + "\r\n".join(textwrap.wrap(data, MIME_LINE)) for cid, kind, data in images)]
+    return (f'MIME-Version: 1.0\r\nContent-Type: multipart/related; type="text/html"; boundary="{boundary}"\r\n\r\n'
+            + "".join(f"--{boundary}\r\n{part}\r\n" for part in parts) + f"--{boundary}--\r\n")
 
 
 def _multipart(fields: dict, file_field: str, f: DraftFile) -> tuple[bytes, str]:

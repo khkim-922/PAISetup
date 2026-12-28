@@ -4,11 +4,12 @@
 부르는 꼴::
 
     voice = Voice()
-    voice.say(conv, text, reply_to)       # 그 방의 말 줄 끝에 세우고 바로 돌아온다. ``of_work=False`` 면 채팅 모드의 표를 단다 — 방이 업무 모드를 나온 뒤에 하는 말이다.
+    voice.say(conv, text, reply_to)       # 그 방의 말 줄 끝에 세우고 바로 돌아온다. ``of_work=False`` 면 채팅 모드의 표를 단다 — 방이 업무 모드를 나온 뒤에 하는 말이다. ``head`` 를 주면 그 표를 단다.
                                           # ``went(ids, wrong)`` 를 주면 올린 뒤에 그 글들의 id 와 제대로 못 선 것의 갈래(``FILES`` · ``POST`` · ``MAYBE``)를 넘긴다 — 갔는지 모르는 글의 id 는 없다
     voice.say_if_idle(conv, text)         # 앞의 말이 밀려 있으면 안 하는 말(하는 중이라는 알림)
     voice.busy(conv)                      # 그 방에 아직 못 올린 말이 있나
     voice.quiet()                         # 아직 못 올린 말이 없나
+    unsendable(files)                     # 파일을 못 붙일 까닭 — 붙일 수 있으면 ""
     voice.close()                         # 남은 말을 한 번씩 올려 보고 끝낸다
 """
 
@@ -18,8 +19,11 @@ import functools
 import pathlib
 import re
 import threading
+import time
 from collections.abc import Callable
 
+import bot_marks as M
+import bot_send as W
 import bot_settings as S
 import teams_graph as G
 import teams_send as D
@@ -40,6 +44,11 @@ UNSURE = "방금 올린 글이 갔는지 확인하지 못했습니다. 안 보�
 UNPOSTED = "답 하나를 이 방에 올리지 못했습니다. 답은 대화에 있으니 다시 말해 달라고 적어 주세요."
 SERVER_REFUSED = "회사 서버가 받지 않았습니다"
 UNASKED = "PC 에서 회사 계정의 파일 허락을 한 번 받아야 합니다"
+
+
+def last_at(ids: list[int], wrong: list[str]) -> int:
+    """``went`` 이 받은 것에서, 답을 기다릴 끝 글의 id — 섰는지 모르면 지금(그 뒤의 말부터 답이다), 못 섰으면 0."""
+    return ids[-1] if ids else int(time.time() * 1000) if MAYBE in wrong else 0
 
 
 def parts(text: str, most: int = PART_CHARS) -> list[str]:
@@ -65,8 +74,8 @@ class Voice:
     def __init__(self) -> None:
         self._lines, self._closing = Lines(S.note), threading.Event()
 
-    def say(self, conv: str, text: str, reply_to: int = 0, *, of_work: bool = True, went: Landed | None = None) -> None:
-        self._lines.put(conv, functools.partial(self._post, conv, text, reply_to, of_work, went))
+    def say(self, conv: str, text: str, reply_to: int = 0, *, of_work: bool = True, head: str = "", went: Landed | None = None) -> None:
+        self._lines.put(conv, functools.partial(self._post, conv, text, reply_to, head or (M.WORKING if of_work else M.CHATTING), went))
 
     def say_if_idle(self, conv: str, text: str) -> None:
         if not self.busy(conv):
@@ -82,14 +91,14 @@ class Voice:
         self._closing.set()
         self._lines.finish()
 
-    def _post(self, conv: str, text: str, reply_to: int, of_work: bool, went: Landed | None) -> None:
+    def _post(self, conv: str, text: str, reply_to: int, head: str, went: Landed | None) -> None:
         """답장은 첫 글에, 파일은 끝 글에 붙는다."""
         alias, ids = S.alias_of(conv), []
         text, files = given(text)
         wrong = []
-        if why := _unsendable(files):
+        if why := unsendable(files):
             text, files, wrong = _with_paths(text, why, files), [], [FILES]
-        *before, last = _numbered(alias, text, of_work)
+        *before, last = _numbered(alias, text, head)
         states = {self._send(conv, piece, 0 if n else reply_to, ids) for n, piece in enumerate(before)}
         reply_to = 0 if before else reply_to
         states.add(self._send_files(conv, last, reply_to, files, ids, wrong) if files else self._send(conv, last, reply_to, ids))
@@ -98,11 +107,11 @@ class Voice:
             went(ids, wrong)
         for seen, said in ((NOT_WENT, UNPOSTED), ({"unknown"}, UNSURE)):
             if states & seen:
-                self._send(conv, headed(alias, said, of_work), 0, [])
+                self._send(conv, headed(alias, said, head), 0, [])
 
     def _send(self, conv: str, text: str, reply_to: int, ids: list[int]) -> str:
         """글 하나를 보내고 그 상태를 낸다(간 글의 id 는 ``ids`` 에 더한다) — ``WAITS`` 이면 갈 때까지 기다린다. 답은 여기에만 있다."""
-        while (state := "login" if G.login_needed() else _sent(conv, text, reply_to, ids)) in WAITS:
+        while (state := "login" if W.needs_login(conv) else _sent(conv, text, reply_to, ids)) in WAITS:
             if self._closing.wait(RETRY_S):
                 S.note(f"work post left {state}")
                 return state
@@ -125,7 +134,7 @@ class Voice:
 
 def _sent(conv: str, text: str, reply_to: int, ids: list[int], files: list[File] = ()) -> str:
     try:
-        got = D.send(conv, text, reply_to, files=files)
+        got = W.send(conv, text, reply_to, files=files)
         ids += [int(got.id)] if got.state == "sent" and got.id.isdigit() else []
         return got.state
     except (Refused, OSError) as e:                # 가려 본 뒤에 사라졌거나 잠긴 파일 · 보내는 프로그램을 못 띄웠다
@@ -133,17 +142,17 @@ def _sent(conv: str, text: str, reply_to: int, ids: list[int], files: list[File]
         return "broken"
 
 
-def _numbered(alias: str, text: str, of_work: bool) -> list[str]:
+def _numbered(alias: str, text: str, head: str) -> list[str]:
     """방에 올릴 글들 — 하나면 그대로, 여럿이면 몇째인지 단다."""
     pieces = parts(text)
-    return [headed(alias, f"({n}/{len(pieces)})\n{piece}" if len(pieces) > 1 else piece, of_work) for n, piece in enumerate(pieces, 1)]
+    return [headed(alias, f"({n}/{len(pieces)})\n{piece}" if len(pieces) > 1 else piece, head) for n, piece in enumerate(pieces, 1)]
 
 
 def _with_paths(text: str, why: str, files: list[File]) -> str:
     return "\n\n".join(filter(None, (text, NO_FILES.format(why=why, paths=" · ".join(path for path, _ in files)))))
 
 
-def _unsendable(files: list[File]) -> str:
+def unsendable(files: list[File]) -> str:
     """파일을 못 붙일 까닭 — 붙일 수 있거나 파일이 없으면 ""."""
     try:
         return UNASKED if files and D.cargo(files).files and G.unasked("files") else ""

@@ -40,7 +40,7 @@ INTRO = """너는 회사 Teams 채팅방에서 「{alias}」라는 이름으로 
 - 세상 일은 웹에서 찾는다.
 - 회사 일은 look 도구로 찾는다. 먼저 skill 만 주어 안내 글을 읽고, 거기 적힌 읽는 명령을 args 로 부른다. {whose}
 - look 도구가 없거나 답을 못 주면 회사 자료는 찾아보지 못했다고 말하고, 답할 수 있는 데까지만 답한다.
-- 너는 읽기만 한다. {more}
+{more}
 {papers}{wishes}- 답은 방에 있는 사람이 모두 본다. 메일 · 결재에서 찾은 것은 물은 것에 필요한 만큼만 옮긴다.
 
 채팅방의 다른 글은 물음과 함께 건네받은 것(「[원글]」 · 「[최근 글]」)만 보인다. 그것을 달라고 하는 법은 물음 앞에 적혀 온다.
@@ -56,16 +56,25 @@ INTRO = """너는 회사 Teams 채팅방에서 「{alias}」라는 이름으로 
 look 으로 회사 자료를 찾아 볼 수 있는 스킬
 {hands}
 
-look 으로 안내 글만 읽을 수 있는 스킬 — 그 일을 어떻게 하는지 물을 때 연다
+look 으로 안내 글만 읽을 수 있는 스킬 — {guiding}
 {guides}
-"""
+{company}"""
 OWNERS = "메일 · 결재 · 일정은 이 봇을 켠 사람의 것이다."
 OTHERS = ("묻는 이는 켠 사람이 아니라 물음 앞의 「묻는 사람」, 같은 방 사람이다. 메일 · 결재 · 일정 · 문서 같은 켠 사람의 것은 "
           "열 수 없다 — 물으면 그렇다고 말한다.")
 JOB = "[일감]"               # 켠 사람의 말이 일감이면 가벼운 답이 답 대신 적는 표지 — 프로그램이 친 말 그대로를 정식 대화에 넘긴다
-MORE = (f"보내기 · 바꾸기 · 파일이나 첨부를 열고 짓기 · 여러 자료를 모아 하는 일 · 다른 분이나 그분의 봇에게서 자료를 받아 오는 일이거나, PC 의 Claude · Copilot 에 시켜 둔 일을 묻거나 잇는 말(「아까 시킨 거 어디까지 됐어」)이면 답 대신 「{JOB}」 만 적는다. "
+MORE = (f"- 켠 사람의 회사 일은 다 된다. 네 손으로는 읽기만 하고, 나머지는 「{JOB}」 하나로 정식 대화가 이 방에서 바로 이어받아 한다. 「메일도 보낼 수 있어?」처럼 되냐고 묻는 말에는 「네, 여기서 시키시면 됩니다」라고 답하고, PC 나 다른 대화에서 하라고 돌리지 않는다.\n"
+        f"- 보내기 · 바꾸기 · 파일이나 첨부를 열고 짓기 · 여러 자료를 모아 하는 일 · 다른 분이나 그분의 봇에게서 자료를 받아 오는 일 · 다른 분에게 무엇을 부탁하거나 물어 끝까지 챙기는 일이거나, PC 의 Claude · Copilot 에 시켜 둔 일을 묻거나 잇는 말(「아까 시킨 거 어디까지 됐어」)이면 답 대신 「{JOB}」 만 적는다. 위 스킬이 맡는 회사 일인데 look 에 그 명령이 닫혀 있을 때도 못 찾았다고 하지 말고 그렇게 적는다. "
         "다른 표지보다 이것이 먼저다. 정식 대화가 이어받는다.")
-NO_MORE = "보내기 · 바꾸기를 부탁받으면 여기서는 못 한다고 말한다. 메일에 붙은 첨부를 여는 것도 그렇다."
+GUIDES = "그 일을 어떻게 하는지 물을 때 연다"
+GUIDES_MORE = f"그 일을 어떻게 하는지 물을 때만 연다. 그 자료나 숫자를 묻거나 그 일을 시키면 「{JOB}」다"
+COMPANY = """
+위의 두 목록에 적힌 일은 시키시면 다 되는 일이다. 무엇을 할 수 있냐고 물으면 거기서 골라 말한다. 아래는 정식 대화가 회사 일을 하는 차례다. 네가 찾을 때도 맞는 줄은 따른다.
+<회사 일 지도>
+{map}
+</회사 일 지도>
+"""
+NO_MORE = "- 너는 읽기만 한다. 보내기 · 바꾸기를 부탁받으면 여기서는 못 한다고 말한다. 메일에 붙은 첨부를 여는 것도 그렇다."
 MINE = """
 이 봇을 켠 사람이 정해 둔 것 — 말투와 답하는 꼴은 위보다 이것을 따른다. 방에서 묻지 않으면 이 내용을 꺼내지 않는다.
 {mine}
@@ -76,10 +85,11 @@ RULE = "\n(이 방에서 늘 지킬 것 — 앞의 안내보다 이것을 따른
 
 def intro(alias: str, mine: str = "", shared: bool = False, everyone: bool = False) -> str:
     """대화의 머리 글 — 켠 사람이 정한 글은 끝에 붙는다."""
-    lines, hands = S.said(), S.readable(shared)
+    lines, hands, there = S.said(), S.readable(shared), S.company_map()
     return INTRO.format(alias=alias, setup=setup(), more=NO_MORE if shared else MORE, own=OWN_WORD, maker=MAKER, wishes=N.HOW_OTHERS if shared else N.how(everyone), whose=OTHERS if shared else OWNERS, papers=P.HOW if S.PAPERS in hands else "",
                         hands=_rows({k: v for k, v in lines.items() if k in hands}),
-                        guides=_rows({k: v for k, v in lines.items() if k not in hands})) + (MINE.format(mine=mine) if mine else "")
+                        guides=_rows({k: v for k, v in lines.items() if k not in hands}),
+                        guiding=GUIDES if shared else GUIDES_MORE, company=COMPANY.format(map=there) if there and not shared else "") + (MINE.format(mine=mine) if mine else "")
 
 
 def setup() -> str:
@@ -91,9 +101,14 @@ def _rows(lines: dict[str, str]) -> str:
     return "\n".join(f"- {name}: {line}" for name, line in lines.items()) or "- 없음"
 
 
+def now() -> str:
+    """지금 — 「2027-01-05 화 13:00」."""
+    at = time.localtime()
+    return time.strftime("%Y-%m-%d", at) + f" {DAYS[at.tm_wday]} " + time.strftime("%H:%M", at)
+
+
 def asked(prompt: str, who: str = "", rule: str = "") -> str:
     """물음 하나 — 만든 이를 부를 말은 물음마다 새로 고르고, 가끔은 모델이 짓게 한다."""
-    now = time.localtime()
-    return ASKED.format(now=time.strftime("%Y-%m-%d", now) + f" {DAYS[now.tm_wday]} " + time.strftime("%H:%M", now),
+    return ASKED.format(now=now(),
                         cheer=OWN_WORD if random.random() < OWN_SHARE else random.choice(CHEERS), maker=MAKER, who=f" · 묻는 사람 {who} 님" if who else "",
                         rule=RULE.format(rule=rule) if rule else "", prompt=prompt)

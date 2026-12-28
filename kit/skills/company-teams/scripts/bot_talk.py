@@ -4,6 +4,7 @@
 
     who = ready()                                              # {"ai", "model", "via"} — 못 물으면 까닭을 든 Failed
     text = ask(base, note, room, alias, prompt, mine, rule, shared=…, everyone=…, who=…)   # 답 글. ``base`` 는 봇의 자료 폴더, ``note`` 는 기록 한 줄을 쓰는 손
+    text = once(base, note, room, intro, prompt, only)         # 이어 가지 않는 물음 하나 — 소개 글을 부르는 쪽이 주고, 회사 자료는 ``only`` 의 스킬만 연다
     sweep(base, off)                                           # 끈 방(``off``)과 수명이 지난 대화를 지운다 — 지켜보는 판마다
     close(base)                                                # 다 지운다 — 지켜보는 손이 뜰 때와 멈출 때, 그 손이 안 도는데 방을 끌 때
 
@@ -19,14 +20,14 @@ from __future__ import annotations
 import contextlib
 import pathlib
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from types import ModuleType
 
 import bot_codex
 import bot_copilot
 import bot_room as R
 import bot_words as W
-from bot_model import light
+from bot_model import deep, light
 from bot_room import close, sweep  # noqa: F401 — 부르는 쪽은 이 손 하나만 싣는다
 from bot_run import Answer, Failed, Unclear
 from app_choice import wanted  # 일일 보고의 자리는 bot_skills 가 sys.path 에 넣었다
@@ -69,13 +70,32 @@ def ask(base: pathlib.Path, note: Note, room: str, alias: str, prompt: str, mine
         raise Failed("봇의 자료 폴더나 로그인 파일을 못 다뤘습니다", f"{type(e).__name__} {e}") from None
 
 
-def _turn(ai: ModuleType, talk: R.Talk, intro: str, shared: bool, text: str, note: Note, how: str) -> str:
+def once(base: pathlib.Path, note: Note, room: str, intro: str, prompt: str, only: Iterable[str]) -> str:
+    """더 헤아려 짓는 모델에 묻고, 이 계정이 그 모델을 못 쓰면 가벼운 모델로 묻는다. 대화는 답을 받고 지운다."""
+    ai, only = _ai(), tuple(only)
+    ai.ready()
+    failed = None
+    for model in filter(None, (deep(), light())):
+        try:
+            talk = R.fresh(base, room, False, ai.NAME, intro)
+            try:
+                return _turn(ai, talk, intro, False, prompt, note, "맡은 일", only, model)
+            finally:
+                R.drop(talk.folder)
+        except Failed as e:
+            failed = e
+        except OSError as e:
+            raise Failed("봇의 자료 폴더나 로그인 파일을 못 다뤘습니다", f"{type(e).__name__} {e}") from None
+    raise failed
+
+
+def _turn(ai: ModuleType, talk: R.Talk, intro: str, shared: bool, text: str, note: Note, how: str, only: Iterable[str] | None = None, model: str = "") -> str:
     """그 대화에 물음 하나를 부르고 한 줄로 기록한다 — 못 물으면 그 대화를 지운다."""
     began = time.monotonic()
     try:
         if not talk.session:
-            ai.prepare(talk.folder, intro, shared)
-        got: Answer = ai.call(talk.folder, talk.session, text, talk.used)
+            ai.prepare(talk.folder, intro, shared, only, model)
+        got: Answer = ai.call(talk.folder, talk.session, text, talk.used, model)
     except (Failed, OSError) as e:
         R.drop(talk.folder)
         note(f"{ai.NAME} {how} 답을 못 냈다 — {e} {getattr(e, 'detail', '')}".rstrip())

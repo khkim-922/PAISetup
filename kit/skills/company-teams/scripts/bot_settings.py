@@ -10,6 +10,7 @@
     name = alias_of(conv)                   # 그 방에서 부르는 이름
     who = namesake(name, conv)              # 그 방에서 같은 이름으로 답하는 남의 봇 — 없으면 ""
     with only_one("….lock") as free:         # 두 프로세스가 함께 못 하는 일 — 못 쥐었으면 거짓
+    path = of_bot(id, "face.json")          # 그 봇의 파일 이름 — 비서(척척박사)는 "" 이라 이름 그대로다
     note("…")                               # 지난 일 한 줄 — 주고받은 글은 안 적는다
 
 방마다의 줄(``bot_lines``)이 함께 돈다 — 읽고 고쳐 쓰는 일은 ``HELD`` 를 쥐고 한다.
@@ -32,6 +33,7 @@ import bot_wish as N
 import teams_cache as T
 import teams_graph as G
 import teams_rooms as R
+import teams_send as D
 from bot_marks import by_bot
 from teams_shelf import shelf
 
@@ -40,6 +42,10 @@ HELD = threading.RLock()     # 파일을 읽고 고쳐 쓰는 동안 쥔다
 KEEP_DONE = 2000
 NAMESAKE_DAYS = 30      # 이 안에 답한 남의 봇만 센다 — 끈 지 오랜 봇 때문에 이름을 못 쓰게 되지 않게
 TRIES, AGAIN_S = 40, 0.05     # 다른 프로세스가 그 순간 갈아 끼우거나 읽는 파일은 잠깐 뒤 풀린다
+
+
+def of_bot(bot: str, name: str) -> str:
+    return f"clerks/{bot}/{name}" if bot else name
 
 
 def _unlocked(do: Callable[[], Any]) -> Any:
@@ -134,9 +140,9 @@ def named(cfg: dict) -> str:
 
 
 def namesake(alias: str, conv: str = "") -> str:
-    """같은 이름으로 답하는 남의 봇이 있으면 「누구(어느 방)」 — 방을 안 주면 모든 방에서 찾는다."""
+    """같은 이름으로 답하는 남의 봇이 있으면 「누구(어느 방)」 — 방을 안 주면 모든 방에서 찾는다. 내 봇이 제 이름으로 올린 글도 남의 글로 적혀 있어 보낸 기록으로 가린다."""
     since = (time.time() - NAMESAKE_DAYS * 86400) * 1000
-    found = next((m for m in shelf.read().messages if not m.mine and m.at >= since and conv in ("", m.conv) and by_bot(m.own, [alias])), None)
+    found = next((m for m in shelf.read().messages if not m.mine and m.at >= since and conv in ("", m.conv) and by_bot(m.own, [alias]) and not D.by_hand(m.id)), None)
     return f"{found.sender.split('(')[0].strip() or '이름 모를 분'}({called_room(found.conv)})" if found else ""
 
 

@@ -276,7 +276,7 @@ class Asking:
         with floor.held:
             work.halted, thrown = work.halted or X.FAILED, work.drop()
             floor.save(work)
-        floor.say(work, lead + W.PUT_BACK.format(by=I.by(Q.name(work.seat))) + W.UNTIL + W.dropped(thrown))
+        floor.say(work, lead + W.PUT_BACK.format(by=I.by(Q.name(work.seat))) + W.UNTIL.format(call=work.call) + W.dropped(thrown))
 
     def _settle_line(self, work: Work, said: Said, state: str, heard: Heard) -> Said | None:
         """읽은 말을 줄에 둔다(``state``) — 고르기만 한 말이면 뺀다."""

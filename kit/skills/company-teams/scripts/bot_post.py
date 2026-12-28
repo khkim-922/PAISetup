@@ -1,4 +1,4 @@
-"""봇의 글을 방에 보내는 손 — 앞에 별명과 모드의 표를 달고, 확실히 안 간 글만 다시 보낸다. 무엇을 말하나는 부르는 쪽이, 보내는 길은 ``teams_send`` 가 든다.
+"""봇의 글을 방에 보내는 손 — 앞에 별명과 모드의 표를 달고, 확실히 안 간 글만 다시 보낸다. 무엇을 말하나는 부르는 쪽이, 누구의 이름으로 올리나는 ``bot_send`` 가 든다.
 
 부르는 꼴::
 
@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Callable
 
 import bot_paper as P
+import bot_send as W
 import bot_skills as K
 import teams_cache as T
 import teams_graph as G
@@ -45,12 +47,12 @@ def chat_text(answer: str) -> str:
 
 def signed(alias: str, body: str, of_work: bool = False) -> str:
     """방에 보낼 가벼운 답 — 채팅의 꼴로 고르고 표를 단다."""
-    return headed(alias, chat_text(body), of_work)
+    return headed(alias, chat_text(body), WORKING if of_work else CHATTING)
 
 
-def headed(alias: str, text: str, of_work: bool) -> str:
-    """방에 보낼 봇의 글 — 앞에 표를 단다. ``of_work`` 면 업무 모드의 글이다. 표 · 목록으로 시작하는 글은 다음 줄에서 시작해야 그 꼴로 선다."""
-    return f"{(WORKING if of_work else CHATTING).format(alias=alias)}{chr(10) if BLOCK.match(text) else ' '}{text}"
+def headed(alias: str, text: str, head: str) -> str:
+    """방에 보낼 봇의 글 — 앞에 표(``bot_marks`` 의 ``head``)를 단다. 표 · 목록으로 시작하는 글은 다음 줄에서 시작해야 그 꼴로 선다."""
+    return f"{head.format(alias=alias)}{chr(10) if BLOCK.match(text) else ' '}{text}"
 
 
 def _named_in(conv: str) -> dict[str, str]:
@@ -59,16 +61,18 @@ def _named_in(conv: str) -> dict[str, str]:
     return R.ids_in(conv, cache.messages, cache.rooms)
 
 
-def deliver(conv: str, text: str, reply_to: int, papers: P.Brought = P.Brought([], [], [])) -> D.Sent:
-    """글을 보낸다 — 확실히 안 갔고 저절로 풀리는 까닭이면 다시 한다. 파일이 이미 올라갔으면 다시 안 한다(한 벌이 더 올라간다)."""
+def deliver(conv: str, text: str, reply_to: int, papers: P.Brought = P.Brought([], [], []), wanted: Callable[[], bool] = lambda: True, bot: str = "") -> D.Sent:
+    """글을 보낸다 — 확실히 안 갔고 저절로 풀리는 까닭이면, 아직 보낼 글인(``wanted``) 동안 다시 한다. 파일이 이미 올라갔으면 다시 안 한다(한 벌이 더 올라간다)."""
     try:
         people = _named_in(conv) if "@" in text else {}
     except T.CacheError:
         people = {}
     deadline = time.monotonic() + DELIVER_S
-    while (got := D.send(conv, text, reply_to, files=papers.files, links=papers.links, people=people)).state in RETRY and not got.files \
+    while (got := W.send(conv, text, reply_to, files=papers.files, links=papers.links, people=people, bot=bot)).state in RETRY and not got.files \
             and time.monotonic() < deadline:
         time.sleep(RETRY_S)
+        if not wanted():
+            break
     return got
 
 

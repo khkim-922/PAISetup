@@ -25,7 +25,7 @@ from teams_rooms import SELF_CHAT, Refused
 
 PICTURES_MOST = 4 * 1024 * 1024        # 글에 넣는 그림의 위 — 요청에 실리는 꼴(base64)로 다 더해서
 PICTURE_HEADS = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg", b"GIF8": "image/gif"}
-SENT_BOOK, SENT_BYTES, SENT_KEPT = "sent.txt", 20_000, 200      # 이 손이 보낸 글의 id 를 적는 파일 — 이만큼 커지면 가까운 것만 남긴다
+SENT_BOOK, SENT_BYTES, SENT_KEPT = "sent.txt", 60_000, 2000      # 이 손이 보낸 글의 id 를 적는 파일 — 이만큼 커지면 가까운 것만 남긴다
 UP_BYTES_S = 500_000                   # 느린 사내망에서 올라가는 빠르기 — 시한은 이만큼 넉넉히 잡는다
 
 
@@ -134,8 +134,8 @@ def _not_yet(got: Outcome) -> Outcome:
     return got._replace(state="broken") if got.state == "unknown" else got
 
 
-def _remember(message: str) -> None:
-    """이 손이 보낸 글의 id 를 적는다 — 캐시에는 사람이 친 글과 똑같이 「내가 보낸 글」로 선다. 글은 안 적는다."""
+def remember(message: str) -> None:
+    """보낸 글의 id 를 적는다 — 캐시에는 사람이 친 글과 똑같이 「내가 보낸 글」로, 봇의 이름으로 올린 것은 남의 글로 선다. 글은 안 적는다."""
     book = G.home() / SENT_BOOK
     with contextlib.suppress(OSError):
         if book.is_file() and book.stat().st_size > SENT_BYTES:
@@ -170,6 +170,6 @@ def send(conv: str, text: str, reply_to: int = 0, *, files=(), links=(), people:
                 return Sent(_not_yet(got), conv, files=tuple(ups))
         got = line.ask("POST", *request_of(conv, message_of(body, links, pictures, ups), reply_to))
         if got.body.get("id"):
-            _remember(str(got.body["id"]))
+            remember(str(got.body["id"]))
     return Sent(got, conv, str(got.body.get("id") or ""), tuple(ups), tuple(name for _, name, _ in pictures), opens,
                 tuple(m["mentioned"]["user"]["displayName"] for m in body.mentions), tuple(body.unnamed))

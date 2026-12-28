@@ -27,7 +27,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import contextlib
 import dataclasses
 import datetime
@@ -171,6 +170,7 @@ BODY_CHILD_RULE = re.compile(r"(?<![</\w-])body\s*>", re.IGNORECASE)
 BODY_STYLE = "font-family:'맑은 고딕','Malgun Gothic',sans-serif;font-size:13pt;line-height:1.8"   # 넣은 글의 기본 모양 — 회사 메일의 본문 꼴
 SAVE_ROOT = "company-mail"    # 첨부를 받는 기본 자리 — 임시 폴더 아래
 IMAGES_DIR = "body-images"    # 본문 그림을 받는 자리 — 그 메일의 첨부 자리 아래
+PICTURE_DIR = "first-picture"  # 찍은 첫 그림을 남기는 자리 — 모델이 열어 본다
 SENT_TO_SCAN = 100            # list --sent --to 가 한 번에 훑는 보낸 메일의 수 — 받는 사람 칸을 메일마다 한 번씩 읽어 그 수만큼 요청이 든다
 TAIL_BYTES = 2500             # 본문 뒤에 찍는 줄(첨부 · 확인 열쇠 · 다음 걸음)에 남겨 두는 몫 — 본문이 길어도 그 줄들이 한도 안에 든다
 GROUP_WORD = "(배포그룹)"      # 받는 사람이 배포그룹 하나일 때 이름 뒤에 붙이는 표지
@@ -247,6 +247,7 @@ import visible as VISIBLE                     # 보이는 글
 import letter as LETTER                       # 아뜰리에 지면 한 장을 메일로 꾸리기
 import mailer as MAILER                       # 사내 중계 — 본인에게 한 번에(to-me)
 import mail_kept                              # 받아 둔 것의 자리 · 회사 값 · 받아 둔 조직도
+import mail_picture                           # 메일에 서는 첫 그림 — 찍기 · 세우기 · 저장 뒤 확인
 import mail_people                            # 주소를 주소록의 한 사람으로 잇는 자 · 배포그룹 고르기
 from mail_find import (DEEP_PAGE, DEFAULT_SCAN, DRAFTS, NO_FOLDER, SENT, STAMP_CHARS, SYSTEM_BOXES, TRASH_WORD, AllMail,
                        fill_found, find_mail, find_mails, folder_of, folder_row, searched_word, swept, unid_shape,
@@ -1890,13 +1891,14 @@ def marked_text(html: str) -> str:
 
 
 class DraftInput(NamedTuple):
-    """짓기의 인자가 든 글 · 파일 — 거름(``check_draft_args``)이 한 번 읽고 계획이 받아 쓴다."""
+    """짓기의 인자가 든 글 · 파일 — 거름(``check_draft_args``)이 한 번 읽고 계획이 받아 쓴다. ``picture`` 만 찍은 뒤에 선다."""
     body: tuple        # ``read_body`` 의 (나갈 HTML, 평문, HTML 파일이었나) — 글을 안 줬으면 (None, "", False)
     swaps: list        # ``swaps_of``
     inserts: list      # ``inserts_of``
     cuts: list         # ``cuts_of``
     attach: list       # ``attach_paths``
     addresses: dict    # ``draft_addresses``
+    picture: bytes | None = None   # 글 아래 세운 첫 그림(PNG) — 안 세웠거나 못 찍었으면 None(``with_picture``)
 
 
 def send_at_of(args) -> str | None:
@@ -2448,6 +2450,8 @@ def save_on_screen(args, box, inbox, plan: dict) -> dict:
     fields = show_draft_state(answer["state"], inbox, company_of(args))
     if answer.get("options"):
         show_saved_options(answer["options"])
+    if args.inputs.picture:
+        mail_picture.say_landed(box, inbox, unid, args.inputs.picture, new=False)
     shown = show_on_screen(args, unid)
     for line in word_screen_next(answer, unid):
         print(line)
@@ -2561,7 +2565,7 @@ def cmd_draft(args, inbox) -> dict | None:
         if args.attach_zip:
             args.inputs = args.inputs._replace(attach=[*args.inputs.attach, *zip_folders(args, pathlib.Path(work))])
         if args.picture:
-            args.inputs = args.inputs._replace(body=with_picture(args.inputs.body, args.picture[0], args.picture_html, args.subject or ""))
+            args.inputs = with_picture(args)
         return build_draft(args, inbox)
 
 
@@ -2593,25 +2597,19 @@ def need_page(form: str, name: str, flag: str, forms) -> str:
     return floor_text(name, "지면 파일")
 
 
-def with_picture(body: tuple, form: str, page: str, title: str) -> tuple:
-    """글(``read_body`` 의 꼴) 바로 아래 그 지면의 첫 그림을 세운 글 — 못 찍었으면 받은 글 그대로다. 그림은 ``data:`` 로 싣고, 웹메일이 첫
-    저장에서 그 메일의 본문 조각으로 바꾼다."""
+def with_picture(args) -> DraftInput:
+    """글 바로 아래 그 지면의 첫 그림을 세운 인자 — 못 찍었으면 받은 그대로다."""
+    form, page, body = args.picture[0], args.picture_html, args.inputs.body
     png = page_picture(form, page)
     if not png:
-        return body
-    html = body[0] + LETTER.picture_block(form, title, page, "data:image/png;base64," + base64.b64encode(png).decode("ascii"))
-    return html, body_view(html).text, body[2]
+        return args.inputs
+    html = mail_picture.below(body[0], form, args.subject or "", page, png)
+    return args.inputs._replace(body=(html, body_view(html).text, body[2]), picture=png)
 
 
 def page_picture(form: str, html: str) -> bytes | None:
-    """지면의 첫 그림(PNG) — 창 없는 Edge 로 찍는다. 못 찍으면 그 말을 내고 None — 그림은 덤이라 메일을 막지 않는다."""
-    import quiet_edge   # Windows 의 관을 쓰는 조각이라 찍을 때만 싣는다 — 다른 명령은 그 밖의 자리에서도 선다
-    try:
-        with quiet_edge.tab(FIRST_PICTURE.limit_s(form)) as send:
-            return FIRST_PICTURE.shoot(send, form, html)
-    except (quiet_edge.NoEdge, OSError, RuntimeError) as exc:
-        print(f"⚠ 첫 그림을 못 찍었다({exc}) — 그림 없이 잇는다")
-        return None
+    """지면의 첫 그림(``mail_picture.take``) — 임시 폴더(``SAVE_ROOT`` / ``PICTURE_DIR``)에 남긴다."""
+    return mail_picture.take(form, html, pathlib.Path(tempfile.gettempdir()) / SAVE_ROOT / PICTURE_DIR)
 
 
 def show_capped(word: str, lines: list) -> None:
@@ -2661,6 +2659,8 @@ def draft_new(args, box, inbox) -> dict | None:
     show_draft_plan(plan)
     warn_unmeasured(args)
     show_saved_tail(box, inbox, unid, plan["body"])
+    if args.inputs.picture:
+        mail_picture.say_landed(box, inbox, unid, args.inputs.picture, new=True)
     shown = show_on_screen(args, unid)
     print(NEW_SAVED_NEXT.format(unid=unid))
     return saved_fields(args, unid, shown, draft_fields(plan["subject"], people_lines(plan["to"]), people_lines(plan["cc"]),

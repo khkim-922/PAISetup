@@ -9,6 +9,7 @@
     reach.close()
 
 부탁한 쪽이 먼저 문을 열고 받는 쪽이 두드린다. 한동안 안 닿으면 받는 쪽도 문을 열고 제 주소를 알려, 거꾸로 두드리게 한다 — 접속을 받아 주는 PC 가 한쪽만이어도 이어진다.
+함께 하는 일의 줄은 한 번 닿은 뒤로는 거꾸로 안 돌린다 — 리더의 PC 는 밤마다 꺼지고, 그때마다 방에 주소가 선다.
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ class Reach:
         self._next.pop(f"call/{link.id}", None)
 
     def tick(self) -> None:
-        links = self._book.all()
+        links = [x for x in self._book.all() if not x.rides]
         if any(map(self._opens, links)):
             self._host = self._host or W.Host(self._book, self._met)
         elif self._host:
@@ -82,7 +83,7 @@ class Reach:
         """이 부탁 때문에 문을 열어야 하나."""
         if link.asks:
             return not link.over or bool(link.out) or time.time() - link.ended < LINGER_S
-        return (not link.over or bool(link.out)) and (bool(link.posted) or time.time() - self._failing.get(link.id, time.time()) > TURN_S)
+        return (not link.over or bool(link.out)) and (bool(link.posted) or not (link.hub and link.got) and time.time() - self._failing.get(link.id, time.time()) > TURN_S)
 
     def _here(self) -> tuple[str, ...]:
         """이 PC 의 주소 — 도는 동안 바뀔 수 있어 때마다 다시 본다."""
@@ -91,8 +92,8 @@ class Reach:
         return self._mine[1]
 
     def _unknown(self, link: Link) -> bool:
-        """상대가 지금의 내 문을 모르나 — 처음이거나, 주소가 바뀌었고 다른 길로도 안 닿는다. 끝난 부탁은 아직 못 건넨 답이 있을 때만 알린다."""
-        if link.over and (link.asks or not link.out) or time.time() - self.met(link) <= QUIET_S or not (here := self._here()):
+        """상대가 지금의 내 문을 모르나 — 처음이거나, 주소가 바뀌었고 다른 길로도 안 닿는다. 끝난 것은 아직 못 건넨 답이나 끝났다는 말이 있을 때만 알린다."""
+        if link.over and (link.asks and not link.hub or not link.out) or time.time() - self.met(link) <= QUIET_S or not (here := self._here()):
             return False
         return not link.posted or link.posted[1] != self._host.port or link.posted[0][:1] != list(here[:1])
 
@@ -100,6 +101,7 @@ class Reach:
         if G.login_needed() or not self._host:      # 붙어 보면 로그인 창이 뜬다
             return
         here, port = self._here(), self._host.port
+        # ⚠ 봇의 이름으로 올리지 않는다 — 상대 봇은 글을 보낸 회사 계정으로 누구의 봇인지 안다
         got = D.send(link.via, L.written(S.alias_of(link.via), self._says(link), L.Door(here, port, link.id, link.to)), people={link.who: link.to})
         S.note(f"link post {got.state}")
         if got.state in WENT:

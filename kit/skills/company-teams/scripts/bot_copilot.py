@@ -1,8 +1,8 @@
 """회사 Copilot 에 묻는 손가락 — 대화 폴더를 봇만의 Copilot 홈으로 꾸미고, 물음 하나를 새 대화나 이은 대화로 부른다.
 
     who = ready()                         # 물을 수 있나 — 없으면 까닭을 든 Failed. 로그인한 회사 계정을 낸다
-    prepare(folder, intro, shared)        # 새 대화의 홈 — 소개 글(에이전트) · 도구
-    answer = call(folder, session, text, before)   # ``session`` 이 비면 새 대화
+    prepare(folder, intro, shared, only, model)        # 새 대화의 홈 — 소개 글(에이전트) · 도구(``only`` 면 그 스킬만)
+    answer = call(folder, session, text, before, model)   # ``session`` 이 비면 새 대화. ``model`` 을 대면 가벼운 모델 대신 그것으로 더 깊이 생각한다
 
 싣는 것은 소개 글 · 웹 찾기 · 도구 ``look`` 셋이다. 규범 · 지시 글 · 스킬 · 훅 · 다른 MCP 는 홈이 달라 안 실린다. 묻는 곳은 회사 계정(로그인 이름에
 ``_`` 가 든 것)뿐이다 — 환경의 GitHub 토큰은 로그인을 이기므로 뺀다. 로그인이 든 설정 파일은 부르는 동안만 빌리고, 대화는 GitHub 으로 안 올린다.
@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import uuid
+from collections.abc import Iterable
 
 import bot_run as B
 from bot_model import light
@@ -29,8 +30,9 @@ AGENT = "bot"               # 소개 글을 담은 에이전트의 이름 — �
 WORK, LOGIN, USAGE, USAGE_FLAG = "work", "config.json", "usage.json", "--usage-output-file"
 # 모델은 이름으로 댄다(``light``) — 자동에 맡기면 이어 묻는 도중 모델이 갈려 캐시를 잃고, 웹을 찾을 때 훨씬 비싼 모델이 붙는다
 FLAGS = ("--output-format", "json", "--no-custom-instructions", "--disable-builtin-mcps", "--no-ask-user", "--no-auto-update", "--sync-session=off",
-         "--allow-all-urls", "--allow-tool", SERVER, "--agent", AGENT, "--reasoning-effort", "low",
+         "--allow-all-urls", "--allow-tool", SERVER, "--agent", AGENT,
          "--available-tools", "web_search", "web_fetch", f"{SERVER}-{TOOL}")
+EFFORT, DEEPER = "low", "medium"      # 가벼운 답 · 모델을 따로 댄 답
 REASONS = ((re.compile(r"model.{0,80}(not available|not supported|unavailable|not enabled)", re.I | re.S),
             "이 Copilot 계정에서는 봇이 쓰는 모델을 쓸 수 없습니다"),
            (re.compile(r"quota|usage limit|rate limit|limit exceeded|\b429\b", re.I), "Copilot 사용 한도가 차서 지금은 답할 수 없습니다"),
@@ -63,27 +65,27 @@ def company_account() -> str:
     return who
 
 
-def prepare(folder: pathlib.Path, intro: str, shared: bool = False) -> None:
+def prepare(folder: pathlib.Path, intro: str, shared: bool = False, only: Iterable[str] | None = None, _model: str = "") -> None:
     (folder / WORK).mkdir()
     (folder / "agents").mkdir()
     (folder / "agents" / f"{AGENT}.agent.md").write_text(f"---\nname: {AGENT}\ndescription: Teams 답하는 봇\n---\n{intro}", encoding="utf-8", newline="\n")
-    python, *args = tool_command(shared)
+    python, *args = tool_command(shared, only)
     tool = {"type": "local", "command": python, "args": args, "tools": [TOOL], "timeout": TOOL_S * 1000}
     (folder / "mcp-config.json").write_text(json.dumps({"mcpServers": {SERVER: tool}}, ensure_ascii=False), encoding="utf-8")
 
 
-def call(folder: pathlib.Path, session: str, text: str, before: B.Used) -> B.Answer:
+def call(folder: pathlib.Path, session: str, text: str, before: B.Used, model: str = "") -> B.Answer:
     """물음 하나 — ``before`` 는 이 대화가 앞에서 쓴 합이다."""
     session = session or str(uuid.uuid4())
     usage = folder / USAGE
     usage.unlink(missing_ok=True)
-    cmd = [*command(), *FLAGS, "--model", light(), "--session-id", session]
+    cmd = [*command(), *FLAGS, "--reasoning-effort", DEEPER if model else EFFORT, "--model", model or light(), "--session-id", session]
     env = B.child_env(COPILOT_HOME=str(folder))
     with borrowed(user_home() / LOGIN, folder / LOGIN):
         done = B.run([*cmd, USAGE_FLAG, str(usage)], text, folder / WORK, env, B.ASK_S)
         if done.returncode and "unknown option" in done.stderr and USAGE_FLAG in done.stderr:   # 토큰을 못 적는 옛 판 — 답은 받는다
             done = B.run(cmd, text, folder / WORK, env, B.ASK_S)
-    return _answer(done, session, _usage(usage), before)
+    return _answer(done, session, _usage(usage), before, model or light())
 
 
 def _usage(path: pathlib.Path) -> dict:
@@ -94,14 +96,14 @@ def _usage(path: pathlib.Path) -> dict:
         return {}
 
 
-def _answer(done: subprocess.CompletedProcess[str], session: str, usage: dict, before: B.Used) -> B.Answer:
+def _answer(done: subprocess.CompletedProcess[str], session: str, usage: dict, before: B.Used, asked: str) -> B.Answer:
     """명령줄이 낸 사건 줄들에서 답 — 마지막 말이 답이고, 그 앞의 말은 찾는 동안의 혼잣말이다."""
     events = B.events(done.stdout)
     said = [(e.get("data") or {}).get("content") or "" for e in events if e.get("type") == "assistant.message"]
     if done.returncode or not said or not said[-1].strip():
         told = [str((e.get("data") or {}).get("message") or "") for e in events if e.get("type") == "session.error"]
         raise B.refused(REASONS, " ".join([*told, done.stderr]))
-    model = usage.get("currentModel") or light()
+    model = usage.get("currentModel") or asked
     try:
         spent = [m["usage"] for m in usage["modelMetrics"].values()]
         used = B.Used(*(sum(u[k] for u in spent) for k in ("inputTokens", "cacheReadTokens", "outputTokens")))

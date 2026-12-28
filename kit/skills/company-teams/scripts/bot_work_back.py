@@ -2,7 +2,7 @@
 
 부르는 꼴::
 
-    back = Back(floor, asking, heard)      # ``heard`` 는 앞 판이 어디까지 들었나(밀리초)
+    back = Back(floor, asking, heard, claimed)      # ``heard`` 는 앞 판이 어디까지 들었나(밀리초), ``claimed(m)`` 은 다른 손이 들을 말인가 — 여기서 받은 것으로 안 적는다
     back.take_over()                       # 적어 둔 방마다 한 번
     back.came_late(m)                      # 꺼져 있던 동안의 글이 이제 온 것
     back.tell(work)                        # 그렇게 온 글이 잦아들었으면 한 번에 알린다
@@ -13,6 +13,7 @@ from __future__ import annotations
 import time
 import uuid
 from collections import deque
+from collections.abc import Callable
 from typing import NamedTuple
 
 import bot_settings as S
@@ -41,8 +42,8 @@ class Undone(NamedTuple):
 
 
 class Back:
-    def __init__(self, floor: Floor, asking: Asking, heard: float) -> None:
-        self._floor, self._asking = floor, asking
+    def __init__(self, floor: Floor, asking: Asking, heard: float, claimed: Callable[[T.Message], bool]) -> None:
+        self._floor, self._asking, self._claimed = floor, asking, claimed
         self.short_gap = time.time() - heard / 1000 < SHORT_GAP_S      # 새 판으로 바꿔 뜬 것인가
 
     def take_over(self) -> None:
@@ -99,7 +100,7 @@ class Back:
     def _take_unheard(self, m: T.Message, room: dict, work: Work) -> bool:
         """꺼져 있던 동안 이 방에 하신 말을 받은 것으로 적는다(다시 안 듣는다) — 하지 않은 말로 댈 것이면 참. 멈추라 · 어디까지냐는 말은 그때의 일을 두고 한 것이라 안 댄다."""
         what, order, *_ = self._floor.heard(m, room, work)
-        if what not in (E.BEGIN, E.OURS, E.HAND, E.BACK) or not m.mine:
+        if what not in (E.BEGIN, E.OURS, E.HAND, E.BACK) or not m.mine or self._claimed(m):
             return False
         S.answered(self._floor.state, m.cmid)
         return order.kind not in (O.STOP, O.STATUS)

@@ -2,8 +2,8 @@
 대화나 이은 대화로 부른다.
 
     who = ready()                         # 물을 수 있나 — 없으면 까닭을 든 Failed. 답할 때 쓰는 연결 이름을 낸다
-    prepare(folder, intro, shared)        # 새 대화의 홈 — 설정 · 소개 글 · 줄인 모델 정보
-    answer = call(folder, session, text, before)   # ``session`` 이 비면 새 대화
+    prepare(folder, intro, shared, only, model)        # 새 대화의 홈 — 설정 · 소개 글 · 도구(``only`` 면 그 스킬만) · 줄인 모델 정보. ``model`` 을 대면 가벼운 모델 대신 그것으로 더 깊이 생각한다
+    answer = call(folder, session, text, before, model)   # ``session`` 이 비면 새 대화
 
 싣는 것은 소개 글 · 웹 찾기 · 도구 ``look`` 셋이다. 사용자의 Codex 설정에서는 연결(어디로 · 어느 환경 변수의 열쇠로)과 윈도 샌드박스만 옮겨 온다 — 규범 ·
 훅 · 스킬 · 다른 MCP 는 홈이 달라 안 실린다. 열쇠 값은 파일에 안 쓰고 띄우는 자식의 환경에만 넣는다. 열쇠 없이 ChatGPT 로그인으로 쓰는 PC 에서는 그
@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import threading
 import tomllib
+from collections.abc import Iterable
 from typing import Any
 
 import bot_run as B
@@ -32,7 +33,7 @@ from app_choice import user_env  # 일일 보고의 자리는 bot_skills 가 sys
 
 NAME = "Codex"
 PROVIDER_KEYS = ("name", "base_url", "env_key", "wire_api", "supports_standalone_web_search")   # 옮겨 오는 연결의 칸 — 열쇠 값을 담을 수 있는 칸은 안 옮긴다
-EFFORT = "low"
+EFFORT, DEEPER = "low", "medium"      # 가벼운 답 · 모델을 따로 댄 답
 OWN_KEY = "CODEX_API_KEY"     # 이 값이 있으면 Codex 가 로그인 대신 그 열쇠의 계정으로 묻는다
 LOOKUPS = ("mcp_tool_call", "web_search")   # 도구를 쓴 것을 알리는 항목
 CATALOG_S = 30
@@ -161,11 +162,11 @@ def _provider_lines(settings: dict[str, Any]) -> str:
     return "\n".join(lines + ([f"[windows]\nsandbox = {toml(sandbox)}"] if sandbox else []))
 
 
-def _catalog(folder: pathlib.Path) -> str:
+def _catalog(folder: pathlib.Path, model: str) -> str:
     """줄인 모델 정보를 쓰고 그것을 가리키는 설정 줄을 낸다. 명령줄이 제 모델 정보를 안 내면 빈 글 — 도구가 몇 개 더 실릴 뿐 답은 한다."""
     try:
         done = B.run([*command(), "debug", "models", "--bundled"], "", folder / WORK, B.child_env(CODEX_HOME=str(folder)), CATALOG_S)
-        found = next(m for m in json.loads(done.stdout)["models"] if m["slug"] == light())
+        found = next(m for m in json.loads(done.stdout)["models"] if m["slug"] == model)
     except (B.Failed, ValueError, KeyError, TypeError, StopIteration):
         return ""
     drops = {k: v for k, v in CATALOG_DROPS.items() if k in found}
@@ -173,13 +174,13 @@ def _catalog(folder: pathlib.Path) -> str:
     return f"model_catalog_json = {toml((folder / CATALOG).as_posix())}\n"
 
 
-def prepare(folder: pathlib.Path, intro: str, shared: bool = False) -> None:
+def prepare(folder: pathlib.Path, intro: str, shared: bool = False, only: Iterable[str] | None = None, model: str = "") -> None:
     (folder / WORK).mkdir()
     (folder / SAY).write_text(intro, encoding="utf-8", newline="\n")
     settings = user_settings()
-    python, *args = tool_command(shared)
+    python, *args = tool_command(shared, only)
     text = SETTINGS.format(
-        catalog=_catalog(folder), model=toml(light()), effort=EFFORT, say=toml((folder / SAY).as_posix()), provider=_provider_lines(settings),
+        catalog=_catalog(folder, model or light()), model=toml(model or light()), effort=DEEPER if model else EFFORT, say=toml((folder / SAY).as_posix()), provider=_provider_lines(settings),
         off="\n".join(f"{name} = false" for name in OFF), server=SERVER, python=toml(python), args=toml(args),
         env=toml(sorted(k for k in B.child_env() if not SECRET.search(k))), tool_s=TOOL_S)
     (folder / "config.toml").write_text(text, encoding="utf-8", newline="\n")
@@ -188,7 +189,7 @@ def prepare(folder: pathlib.Path, intro: str, shared: bool = False) -> None:
 _LOGIN_HELD = threading.Lock()      # 로그인 파일의 새로 받기 열쇠는 한 번 쓰면 죽는다 — 두 방이 함께 빌리면 뒤엣것이 거절된다
 
 
-def call(folder: pathlib.Path, session: str, text: str, before: B.Used) -> B.Answer:
+def call(folder: pathlib.Path, session: str, text: str, before: B.Used, model: str = "") -> B.Answer:
     """물음 하나 — ``before`` 는 이 대화가 앞에서 쓴 합이다."""
     _, link = link_of(user_settings())
     login = user_home() / LOGIN
@@ -196,10 +197,10 @@ def call(folder: pathlib.Path, session: str, text: str, before: B.Used) -> B.Ans
     cmd = [*command(), "exec", *(["resume"] if session else []), "--json", "--skip-git-repo-check", *([session] if session else []), "-"]
     with _LOGIN_HELD if lends else contextlib.nullcontext(), borrowed(login, folder / LOGIN, give_back=True) if lends else contextlib.nullcontext():
         done = B.run(cmd, text, folder / WORK, env(B.child_env(CODEX_HOME=str(folder)), link), B.ASK_S)
-    return _answer(done, before)
+    return _answer(done, before, model or light())
 
 
-def _answer(done: subprocess.CompletedProcess[str], before: B.Used) -> B.Answer:
+def _answer(done: subprocess.CompletedProcess[str], before: B.Used, model: str) -> B.Answer:
     """명령줄이 낸 사건 줄들에서 답 — 마지막 말이 답이고, 그 앞의 말은 찾는 동안의 혼잣말이다."""
     events = B.events(done.stdout)
     items = [e.get("item") or {} for e in events if e.get("type") == "item.completed"]
@@ -210,7 +211,7 @@ def _answer(done: subprocess.CompletedProcess[str], before: B.Used) -> B.Answer:
     session = next((e.get("thread_id") for e in events if e.get("type") == "thread.started"), "")
     got = next((e.get("usage") for e in reversed(events) if e.get("type") == "turn.completed"), None)
     if not got:
-        return B.Answer(said[-1], light(), session)
+        return B.Answer(said[-1], model, session)
     used = B.Used(got.get("input_tokens", 0), got.get("cached_input_tokens", 0), got.get("output_tokens", 0))
     calls = 1 + sum(i.get("type") in LOOKUPS for i in items)      # 도구를 한 번 쓸 때마다 모델이 한 번 더 불린다
-    return B.Answer(said[-1], light(), session, used, (used - before).input // calls)
+    return B.Answer(said[-1], model, session, used, (used - before).input // calls)

@@ -2,8 +2,9 @@
 
 부르는 꼴::
 
-    cmd = tool_command(shared)                              # 이 손을 도구 ``look`` 으로 띄우는 명령줄 — 답하는 두 AI 의 설정이 함께 쓴다
-    lines = said()                                          # {스킬 이름: 설명의 첫 구절} — 이름 차례
+    cmd = tool_command(shared, only)                        # 이 손을 도구 ``look`` 으로 띄우는 명령줄 — 답하는 두 AI 의 설정이 함께 쓴다. ``only`` 를 주면 그 스킬들만 연다
+    lines = said()                                          # {스킬 이름: 무엇을 하는 스킬인가} — 이름 차례
+    text = company_map()                                    # 회사 일 지도 — 없으면 ""
     names = readable()                                      # 그 가운데 봇이 부를 읽는 명령이 있는 스킬
     text = guide("company-mail")                            # 그 스킬의 안내 글과 봇이 부를 수 있는 명령
     text = look("company-mail", ["mail.py", "list"], "")    # 읽는 명령 하나를 돌린 답
@@ -21,6 +22,7 @@ from __future__ import annotations
 import pathlib
 import re
 import sys
+from collections.abc import Iterable
 from typing import NamedTuple
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -42,15 +44,19 @@ ONE_SIDED = re.compile(r"^(disable-model-invocation:[ \t]*true|user-invocable:[ 
 COMPANY = re.compile("사내|회사|내화물")      # 설명에 이 말이 드는 스킬만 지도에 싣는다 — 나머지는 글쓰기 · 개발의 방법이라 방의 물음에 쓰이지 않는다
 SHARED = {"directory.py": ("company-directory", ("find",)), "meeting_room.py": ("company-meeting-room", ("free", "rooms")),
           "regulation.py": ("company-regulation", ("recent",))}      # 스크립트 → (스킬, 누가 물어도 답이 같은 읽는 명령)
+OWNERS = {"regulation.py": ("company-regulation", ("find", "tree", "search", "read"))}      # 켠 사람의 물음에만 여는 읽는 명령 — 그분의 권한으로만 보이는 글이 있다
 NOW = ("company-work", "scripts", "now.py")   # 오늘 보고와 업무 파일을 한 번에 내는 읽는 명령
 PAPERS = "company-ecm"    # 문서함 스킬 — 이것이 열린 물음에서만 답에 문서를 붙인다(``bot_paper``)
 HEADS = re.compile(r"\A---\n.*?^---\n|<!-- drawn:head .*?<!-- /drawn:head -->\n", re.M | re.S)      # 안내 글에서 뺀다 — 스킬을 고르는 데 쓰는 이름과 설명(이미 골랐다), 봇에 닫힌 명령을 시키는 회사 일의 머리
-SAID_CHARS = 45           # 지도 한 줄의 끝 — 고르는 데 드는 만큼만. 고른 뒤에는 안내 글을 연다
+MAP = SKILLS / "company-work" / "MAP.md"      # 회사 일을 하는 차례 — 어느 회사 손에서나 같다
+MAP_HEAD = re.compile(r"\A#[^\n]*\n.*?(?=^## )", re.M | re.S)      # 그 글이 누구의 것인지 대는 머리
+SAID_ENDS = re.compile(r" — |\. |\.$|$")
 OUT_BYTES = 32_000        # 도구가 한 번에 내는 글의 끝 — 회사 손이 스스로 나눠 내는 한 장(끝에 이어 읽는 법이 든다)과 가장 긴 안내 글이 통째로 든다
 CUT = "\n…(여기서 줄였다 — 기간이나 찾을 말을 좁혀 다시 부른다)"
 HAND_S = U.HAND_TIMEOUT_S   # 회사 손 한 번의 시한 — 먼저 끊으면 손이 세션을 받다 말아 다음 부름도 처음부터다
 SERVER, TOOL = "company", "look"      # 도구 서버의 이름 · 도구 이름 — 명령줄마다 둘을 이어 부르는 꼴이 다르다
 SHARED_FLAG = "--shared"  # 도구를 켠 사람이 아닌 이의 물음에 맞게 띄우는 깃발
+ONLY_FLAG = "--only="     # 이 스킬들만 열라는 깃발 — 뒤에 이름을 쉼표로 잇는다. 이름이 없으면 하나도 안 연다
 TOOL_S = HAND_S + B.KILLED_S          # 도구 한 번의 시한 — 손이 제 시한에 걸려 끊은 뒤 그 말을 낼 틈까지
 FLAG = re.compile(r"(?<!\w)--?[A-Za-z][\w-]*")
 DASHES = str.maketrans("–—―", "---")      # PowerShell 은 이 줄표들도 깃발의 머리로 읽는다
@@ -67,12 +73,12 @@ class Opened(NamedTuple):
     scripts: dict[str, tuple[str, list[str], pathlib.Path]]
 
 
-def tool_command(shared: bool) -> list[str]:
-    return [sys.executable, "-X", "utf8", "-I", str(HERE / "bot_tool.py"), *([SHARED_FLAG] if shared else [])]
+def tool_command(shared: bool, only: Iterable[str] | None = None) -> list[str]:
+    return [sys.executable, "-X", "utf8", "-I", str(HERE / "bot_tool.py"), *([SHARED_FLAG] if shared else []), *([] if only is None else [ONLY_FLAG + ",".join(only)])]
 
 
 def said() -> dict[str, str]:
-    """깔린 스킬의 이름 → 설명의 첫 구절. ``NOT_HERE`` 와 한쪽만 부르는 스킬(``ONE_SIDED``), 회사 일이 아닌 스킬은 뺀다."""
+    """깔린 스킬의 이름 → 무엇을 하는 스킬인가. ``NOT_HERE`` 와 한쪽만 부르는 스킬(``ONE_SIDED``), 회사 일이 아닌 스킬은 뺀다."""
     got = {}
     for folder in sorted(SKILLS.iterdir(), key=lambda d: d.name):
         try:
@@ -86,12 +92,13 @@ def said() -> dict[str, str]:
 
 
 def _short(line: str) -> str:
-    """설명의 첫 구절 — 「—」나 마침표 앞까지(괄호 안에서는 안 끊는다), 길면 낱말 자리에서 자른다."""
-    first = re.split(r" — |\. |\.$", line, maxsplit=1)[0]
-    if first.count("(") != first.count(")"):
-        first = line
-    first = first.removesuffix(" 부른다")
-    return first if len(first) <= SAID_CHARS else first[:SAID_CHARS].rsplit(" ", 1)[0].rstrip(" ·,") + "…"
+    """설명에서 무엇을 하는지 대는 구절 — 「—」나 마침표 앞까지이고, 괄호 안에서는 안 끊는다. 더 줄이면 할 수 있는 일이 빠져 못 한다고 답하게 된다."""
+    heads = (line[:m.start()] for m in SAID_ENDS.finditer(line))
+    return next(x for x in heads if x.count("(") == x.count(")") or x == line).removesuffix(" 부른다")
+
+
+def company_map() -> str:
+    return MAP_HEAD.sub("", MAP.read_text(encoding="utf-8-sig")).strip() if MAP.is_file() else ""
 
 
 def _shared(command: str) -> bool:
@@ -114,7 +121,7 @@ def opened(shared: bool = False) -> Opened:
         p["now"] = now
     writers = [p[name].as_posix() for name in ("window", "ticks", "work_writer")]
     opens = L.commands(p) + ([L.run(now)] if "now" in p else [])
-    for script, (skill, verbs) in SHARED.items():
+    for script, (skill, verbs) in (*SHARED.items(), *(() if shared else OWNERS.items())):
         if (path := SKILLS / skill / "scripts" / script).is_file():
             p.setdefault(script, path)
             opens += [f"{L.run(path)} {verb} *" for verb in verbs]
@@ -153,7 +160,7 @@ def guide(skill: str, file: str = "SKILL.md", shared: bool = False) -> str:
 def _can(skill: str, shared: bool) -> str:
     shapes = _shapes(skill, shared)
     if not shapes:
-        return "[이 봇] 이 스킬에서 부를 수 있는 명령은 없다 — 글만 읽고 답한다."
+        return "[이 봇] 이 스킬에서 부를 수 있는 명령은 없다. 이 글은 그 일을 어떻게 하는지 답할 때만 쓰고, 그 자료가 있어야 하는 물음이면 못 찾았다고 하지 말고 네 안내에 적힌 대로 넘기거나 여쭙는다."
     return "[이 봇] 부를 수 있는 명령은 아래뿐이다. 글에 적힌 다른 명령은 닫혀 있다.\n" + "\n".join(shapes)
 
 

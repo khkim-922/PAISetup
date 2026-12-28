@@ -40,12 +40,15 @@ from collections import defaultdict
 from datetime import datetime
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I 로 돌면 제 폴더가 찾는 자리에 없다
+import bot_connector as C  # noqa: E402
 import teams_cache as T  # noqa: E402
 import teams_ecm as E  # noqa: E402
 import teams_files as F  # noqa: E402
 import teams_graph as G  # noqa: E402
 import teams_send as S  # noqa: E402
 import teams_web as W  # noqa: E402
+from bot_clerk_book import every as clerks  # noqa: E402
+from bot_marks import by_bot  # noqa: E402
 from teams_shelf import shelf  # noqa: E402
 from ep_command import Stop, add_people_file, distinct, people_of, text_file  # noqa: E402
 from ep_session import OUT_BYTES  # noqa: E402 — 형제 ep-login 의 자리는 teams_graph 가 sys.path 에 넣었다
@@ -355,7 +358,7 @@ def cmd_post(a, ms, rooms) -> dict:
     got = S.Sent(stop, conv) if stop else S.send(
         conv, text, original.id if original else 0, files=[*named(a.file), *(E.file_of(k, a.ai_ok) for k in a.ecm_file)],
         links=links, people=ids_in(conv, ms, rooms), first=first)
-    out = {"ok": got.state == "sent", "room": got.conv, "to": to, "sent": {"sent": True, "unknown": None}.get(got.state, False)}
+    out = {"ok": got.state == "sent", "room": got.conv, "to": to, "sent": done(got.state)}
     if original:
         out["reply_to"] = line(original, by_id(ms))
     if got.id:
@@ -384,6 +387,11 @@ def readers(key: str) -> list[str]:
         return [f"명단을 못 읽었다 — {e}"]
 
 
+def done(state: str) -> bool | None:
+    """청한 일이 됐나 — None 은 됐는지 모른다."""
+    return {"sent": True, "unknown": None}.get(state, False)
+
+
 def after(documents: bool, first: bool) -> str:
     """보낸 답에 붙는 다음 걸음."""
     return (DOCUMENT_NEXT if documents else "") + (FIRST_NEXT if first else "")
@@ -408,7 +416,8 @@ def delete_key(m: T.Message) -> str:
 def cmd_delete(a, ms, rooms) -> dict:
     conv, to = people_in(a.room, ms, rooms)
     m = message_at(conv, a.message, ms)
-    if not m.mine:
+    bot = _bot_of(m)
+    if not m.mine and bot is None:
         raise Refused(f"내가 보낸 글이 아니다({m.sender}) — 내 글만 지운다")
     seen = {"room": conv, "to": to, "message": line(m, by_id(ms))}
     if a.confirm is None:
@@ -416,9 +425,23 @@ def cmd_delete(a, ms, rooms) -> dict:
                 "next": "아직 안 지웠다 — 이 글을 사람에게 그대로 보이고 「지워」를 받으면 같은 명령에 --confirm <confirm 값> 을 붙인다"}
     if a.confirm != delete_key(m):
         raise Refused("확인 열쇠가 이 글과 다르다 — 그 사이 글이 고쳐졌거나 다른 글의 열쇠다. --confirm 없이 다시 불러 사람에게 보인다")
-    got = W.delete(conv, [m.sender] if conv == SELF_CHAT else to, conv == SELF_CHAT, m.id, m.text or m.files[0][0])
+    got = _by_bot(bot, conv, m.id) if bot is not None else W.delete(conv, [m.sender] if conv == SELF_CHAT else to, conv == SELF_CHAT, m.id, m.text or m.files[0][0])
     return {"ok": got.deleted is True, "deleted": got.deleted, **seen,
             "next" if got.deleted else "error": got.why + (". 글에 붙였던 파일은 내 OneDrive 에 그대로 남아 있다" if got.deleted else "")}
+
+
+def _bot_of(m: T.Message) -> str | None:
+    """내 봇이 제 이름으로 올린 글이면 그 봇의 id(비서는 "") — 아니면 None."""
+    if m.mine or not S.by_hand(m.id):
+        return None
+    return next((x.id for x in clerks() if C.attached(x.id, m.conv) and by_bot(m.own, x.names)), "" if C.attached("", m.conv) else None)
+
+
+def _by_bot(bot: str, conv: str, message: int) -> W.Outcome:
+    """내 봇이 제 이름으로 올린 글을 봇의 자격으로 지운다."""
+    got = C.remove(bot, conv, message)
+    deleted = done(got.state)
+    return W.Outcome(deleted, "지웠다 — 봇 서버가 받았다" if deleted else f"봇의 글을 {'지웠는지 모른다' if deleted is None else '못 지웠다'} — {got.why}")
 
 
 def cmd_fetch(a, ms, rooms) -> dict:

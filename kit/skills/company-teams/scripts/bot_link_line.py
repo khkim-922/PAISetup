@@ -33,7 +33,7 @@ class Door(NamedTuple):
 
 
 def written(alias: str, said: str, door: Door) -> str:
-    return f"{LINKING.format(alias=alias)} {said}\n(봇 연결 {','.join(door.addresses)}:{door.port}/{door.id}/{door.to[:TO_CHARS].lower()})"
+    return f"{LINKING.format(alias=alias)} {said} 아래 글자는 봇끼리만 쓰는 것이라 안 보셔도 됩니다.\n(봇 연결 {','.join(door.addresses)}:{door.port}/{door.id}/{door.to[:TO_CHARS].lower()})"
 
 
 def read(own: str) -> Door | None:

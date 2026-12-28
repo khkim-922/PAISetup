@@ -17,12 +17,10 @@ from collections.abc import Iterable
 from types import ModuleType
 from typing import NamedTuple
 
-import bot_run as B
 import bot_work_pick as P
-import bot_work_tool as W
 import teams_cache as T
+from bot_small import judged
 from bot_work_orders import END, START, STATUS, STOP
-from launch_base import step_down  # 일일 보고의 자리는 bot_skills 가 sys.path 에 넣었다
 
 GUIDE = pathlib.Path(__file__).resolve().parents[1] / "work-sense.md"
 NO, LIST, ASKS, VAGUE = "no", "list", "asks", "vague"      # 하지 말자 · 무엇을 고를 수 있나 · 업무 모드를 두고 묻는다 · 멈추라는 말인지 갈린다
@@ -32,7 +30,7 @@ STANDS = {CALLED: {START, LIST, ASKS}, ASKING: {START, NO, LIST, ASKS}, RUNNING:
 LINE = re.compile(r"^[ *`]*(자리|이름|대화|일)[ *`]*[:：](.*)$", re.M)
 TRIM, NONE, UNSURE = " \t*`「」.", "없음", "모름"
 SHORT = 20                    # 쉬는 참에 온 말이 AI 를 고르는 말일 수 있는 길이 — 「…로」가 든 이만큼 짧은 말까지 뜻으로 읽는다
-ASK_S, MOST = 30, 600         # 답을 기다리는 끝(초) · 건네는 말의 끝
+MOST = 600                    # 건네는 말의 끝
 
 
 class Scene(NamedTuple):
@@ -84,7 +82,7 @@ def _heard(tools: Iterable[ModuleType], words: str, scene: Scene, sure: bool) ->
         return Heard(job=True)
     told = [f"때: {scene.when}", *(f"{name}: {getattr(scene, key)[-MOST:]}" for name, key in FACTS if getattr(scene, key)),
             *(f"앞 대화 {n}: {x}" for n, x in enumerate(scene.earlier, 1)), f"적은 말: {words[:MOST]}"]
-    return _meaning(next(filter(None, (_said_by(tool, "\n".join(told)) for tool in tools)), ""), scene)
+    return _meaning(judged(tools, GUIDE, "\n".join(told)), scene)
 
 
 def _meaning(said: str, scene: Scene) -> Heard:
@@ -103,18 +101,3 @@ def _meaning(said: str, scene: Scene) -> Heard:
     if heard == Heard() and scene.when != ASKING:
         return Heard(job=talks, unsure=not talks)
     return heard
-
-
-def _said_by(tool: ModuleType, text: str) -> str:
-    """작은 모델의 답 — 못 물었으면 ""."""
-    try:
-        cli = W.program(tool)
-        line, given = W.judge(tool, cli, GUIDE), tool.judge_head(GUIDE) + text
-        done, _ = step_down(W.tries(tool, cli), lambda model: B.run(line.with_model(model), given, pathlib.Path.home(), W.env(tool), ASK_S),
-                            lambda done: bool(done.returncode) and bool(tool.REFUSED.search(done.stdout + done.stderr)))
-    except (B.Failed, OSError):
-        return ""
-    reader, said = tool.Reader(), None
-    for event in B.events(done.stdout):
-        said = reader.heard(event).answer or said
-    return said or reader.ended(done.returncode).answer or ""

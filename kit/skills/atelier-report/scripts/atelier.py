@@ -20,6 +20,7 @@ if str(HERE) not in sys.path:
 
 import door as doors  # noqa: E402
 import local  # noqa: E402
+import locked  # noqa: E402
 import resolve  # noqa: E402
 import source  # noqa: E402
 from stop import EXIT_CONFIG, EXIT_OK, Stop  # noqa: E402
@@ -74,7 +75,7 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("--dial", default="", help="원문을 얼마나 바꿔도 되나 — 서버의 다이얼 낱말(none 없음 · shape 모양만 · summary 요약까지)")
     q.add_argument("--extra", default="", help="사람이 한 말 — 누가 볼 글인가 · 어디에 쓰나 · 어떻게 정리하나. 추천과 짓기가 함께 읽는다")
     q.add_argument("--attach", action="append", default=[], metavar="파일",
-                   help="원문 첨부(엑셀 · PPT · PDF · 그림) — 여럿이면 되풀이한다. 갈래는 서버가 매긴다")
+                   help="원문 첨부(엑셀 · PPT · PDF · 그림) — 여럿이면 되풀이한다. 잠긴(DRM) 문서는 이 PC 의 오피스로 읽어 글과 그림만 보낸다")
     q.add_argument("--no-emoji", action="store_true", help="이모지 층을 싣지 않는다")
     q.add_argument("--share", default=SHARE_ALL, choices=(SHARE_ALL, SHARE_ME),
                    help="지은 문서를 누가 보나 — all 모두에게(동료의 문서함에도 선다) · me 나만(관리자에게는 보인다)")
@@ -240,7 +241,7 @@ def cmd_keep(args, door: doors.Door) -> None:
 def cmd_make(args, door: doors.Door) -> None:
     """새 문서 손 — 원문 → 지난 글에 남긴 말 → 디자인 → 렌더 → 자체 점검 → 받기 → 다음 줄을 엮는다."""
     src = make_source(args, door)
-    files = source.attachments(args.attach)
+    files = source.attachments(args.attach, lambda paths: locked.read(door, paths, with_figures=True))
     door.heads()   # 갈래를 먼저 잰다 — 아래 줄이 고른 모델을 찍는다
     again, kept_words = resolve.carried(find_again(door, args.like, args.from_doc or "", src), args.apart, args.without)
     extra = args.extra.strip()
@@ -269,7 +270,7 @@ def cmd_make(args, door: doors.Door) -> None:
     kept = keep_version(door, resolve.doc_row(door.docs(), doc), version)
     say_kept(door, doc, version, kept)
     opened = not args.no_open and show_version(door, doc)
-    say_next(doc, kept, opened, lost=resolve.lost_figures(len(src.images), kept.raw))
+    say_next(doc, kept, opened, lost=resolve.lost_figures(len(src.images) + sum(len(f.get("figures", [])) for f in files), kept.raw))
 
 
 def keep_private(door: doors.Door, doc: str) -> None:
@@ -407,7 +408,8 @@ def cmd_fix(args, door: doors.Door) -> None:
         version = landed.version
     if args.ask.strip():
         picked = [resolve.split_seat(word) for word in args.attach]
-        files = source.attachments([path for path, _ in picked])
+        # 그림은 안 받는다 — 읽은 글의 그림 번호가 이 문서에 이미 선 그림을 가리키게 된다
+        files = source.attachments([path for path, _ in picked], lambda paths: locked.read(door, paths, with_figures=False))
         if any(snippet for _, snippet in picked):
             resolve.seat_files(files, [snippet for _, snippet in picked], door.fix_page(args.doc, version))
         print(f"말로 고치기 — v{version} · {door.provider} · {door.model} · 「{args.ask.strip()}」"

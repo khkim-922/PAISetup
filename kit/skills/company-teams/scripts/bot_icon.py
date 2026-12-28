@@ -2,8 +2,8 @@
 
 부르는 꼴::
 
-    got = draw(svg)       # 그린 SVG 파일로 만든다 — None 이면 곁의 기본 그림이다. 뽑은 그림 둘의 자리(Icons)를 낸다
-    got = drawn()         # 만들어 둔 그림 둘의 자리 — 없으면 None
+    got = draw(svg, bot)  # 그린 SVG 파일로 만든다 — None 이면 곁의 기본 그림이다. 뽑은 그림 둘의 자리(Icons)를 낸다
+    got = drawn(bot)      # 만들어 둔 그림 둘의 자리 — 없으면 None. ``bot`` 은 전용 봇의 id, 안 주면 비서의 것이다
 
 받는 SVG 는 ``viewBox="0 0 192 192"`` 이고 바탕 하나에 ``id="back"`` 이 붙는다. 바탕을 빼고 남은 그림의 테두리가 작은 선 아이콘이 된다 — 두 장을 따로 안 그려
 색 그림과 선 그림이 어긋나지 않는다. 꼴이 다르면 Refused, 못 뽑았으면 Failed 이고 앞서 만든 그림은 그대로다. 그림은 메일 스킬이 내준 창 없는 Edge 로 뽑는다.
@@ -19,6 +19,7 @@ import sys
 from typing import NamedTuple
 from xml.etree import ElementTree
 
+import bot_settings as S
 import teams_graph as G
 import teams_rooms as R
 from bot_run import Failed
@@ -45,12 +46,12 @@ class Icons(NamedTuple):
     line: pathlib.Path
 
 
-def _places() -> Icons:
-    return Icons(G.home() / COLOR, G.home() / LINE)
+def _places(bot: str) -> Icons:
+    return Icons(*(G.home() / S.of_bot(bot, name) for name in (COLOR, LINE)))
 
 
-def drawn() -> Icons | None:
-    places = _places()
+def drawn(bot: str = "") -> Icons | None:
+    places = _places(bot)
     return places if all(p.exists() for p in places) else None
 
 
@@ -71,8 +72,8 @@ def _shot(send, page: str, px: int) -> bytes:
     return base64.b64decode(send("Page.captureScreenshot", {"format": "png"})["data"])
 
 
-def draw(svg: pathlib.Path | None) -> Icons:
-    places = _places()
+def draw(svg: pathlib.Path | None, bot: str = "") -> Icons:
+    places = _places(bot)
     if svg is None:
         shutil.copyfile(BASIC / COLOR, places.color)
         shutil.copyfile(BASIC / LINE, places.line)

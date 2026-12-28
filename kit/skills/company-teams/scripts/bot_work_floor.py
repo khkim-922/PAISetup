@@ -65,6 +65,21 @@ class Floor:
         work = self.rooms.get(conv)
         return bool(work and (work.run or work.waiting or work.asking))
 
+    def asks(self, conv: str) -> bool:
+        """그 방의 대화가 답을 내며 물었고, 아직 그 답을 안 들었나."""
+        work = self.rooms.get(conv)
+        return bool(work and not work.run and W.asks(work.replied))
+
+    def errand(self, conv: str) -> str:
+        """그 방의 대화가 쥔, 챙기는 봇이 넘긴 일의 열쇠 — 없으면 ""."""
+        work = self.rooms.get(conv)
+        return work.errand if work else ""
+
+    def in_work(self, conv: str) -> bool:
+        """그 방에 그냥 적으시는 말이 업무 모드에 시키시는 일인가."""
+        work = self.rooms.get(conv)
+        return bool(work and not work.handed)
+
     def say(self, work: Work, text: str, reply_to: int = 0, went: Landed | None = None) -> None:
         self.voice.say(work.conv, text, reply_to, went=went)
 

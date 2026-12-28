@@ -32,6 +32,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 | 무엇 | 드는 것 | 손으로 지울 때 |
 |---|---|---|
 | 자동 업데이트 작업 | 작업 스케줄러에 등록한 PAISetup-AutoRun · PAISetup-AutoRun-Night · PAISetup-CopilotTray 작업 | [자동 실행 작업](#자동-실행-작업) |
+| 아뜰리에 읽는 손 | 작업 스케줄러에 등록한 atelier-pc-reader 작업과 그 기록 — 아뜰리에 화면에 붙인 잠긴 문서를 이 PC 에서 읽던 것입니다 | [아뜰리에 읽는 손](#아뜰리에-읽는-손) |
 | 회사 게이트웨이 연결 | 게이트웨이 주소와 API 키, 로컬 프록시, Codex · Antigravity 의 회사 설정 | [사용자 환경변수](#사용자-환경변수) · [프록시 감시 작업](#프록시-감시-작업) · [Codex 와 안티그래비티의 회사 설정](#codex-와-안티그래비티의-회사-설정) |
 | 설치가 넣은 설정 값 | 환경변수와 Claude 설정(settings.json)에 넣은 값 — 설치 뒤 직접 바꾼 값은 그대로 둡니다 | [사용자 환경변수](#사용자-환경변수) · [Claude 홈 설정](#claude-홈-설정) · [agy 맡기기 값](#agy-맡기기-값) · [Codex 와 Copilot 맡기기 값](#codex-와-copilot-맡기기-값) |
 | 도구에 넣은 규범 · 스킬 | Claude · Codex · agy · Copilot 에 넣은 규범 · 룰 · 에이전트 · 스킬 · 훅, 브라우저 MCP 등록, 자동 승인 설정 | [제작자 칸이 놓은 것](#제작자-칸이-놓은-것) · [칸 없이 깔린 스킬](#칸-없이-깔린-스킬) · [안티그래비티의 훅](#안티그래비티의-훅) · [안티그래비티의 리뷰 에이전트](#안티그래비티의-리뷰-에이전트) · [Copilot 의 훅과 스킬 설명 한도](#copilot-의-훅과-스킬-설명-한도) · [Codex 훅](#codex-훅) · [브라우저 MCP](#브라우저-mcp) · [자동 승인](#자동-승인) |
@@ -124,6 +125,15 @@ Unregister-ScheduledTask -TaskName PAISetup-AutoRun,PAISetup-AutoRun-Night,PAISe
 
 ⚠ 다른 무엇보다 이것을 먼저 지운다 — [지우는 차례](#지우는-차례).
 
+### 아뜰리에 읽는 손
+
+아뜰리에 화면에 붙인 잠긴 문서를 이 PC 에서 읽던 작업 `atelier-pc-reader` 와 그 기록이다. 떠 있던 것은 스킬 파일이 지워지면 스스로 꺼진다.
+
+```powershell
+Unregister-ScheduledTask -TaskPath '\' -TaskName atelier-pc-reader -Confirm:$false -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\atelier-pc-reader" -ErrorAction SilentlyContinue
+```
+
 ### 메일 비서가 건 작업과 그 기록
 
 회사 PC 에서 메일 비서에게 아침 보고를 걸게 했으면 작업 스케줄러의 mail-secretary 폴더에 daily-brief(일일 보고의 시계)가 서서
@@ -151,10 +161,10 @@ Unregister-ScheduledTask -TaskPath '\mail-secretary\' -TaskName daily-brief -Con
 Unregister-ScheduledTask -TaskPath '\' -TaskName company-teams-bot -Confirm:$false -ErrorAction SilentlyContinue
 ```
 
-봇의 설정과 기록(부르는 이름 · 켠 방 · 답한 때 · 업무 모드의 대화 번호 · 다른 분의 봇과 주고받은 부탁의 글과 파일 · 봇의 아이콘 그림 — 방의 채팅 글은 없다)은 `%LOCALAPPDATA%\company-teams-ai` 에, D 드라이브로 옮긴 사내 PC 는
-`D:\paisetup-data\company-teams-ai` 에 남는다. PC 를 반납할 때는 지운다. 업무 모드로 나눈 말은 Claude · Copilot 이 제 대화 기록에 둔다.
+봇의 설정과 기록(부르는 이름 · 켠 방 · 답한 때 · 업무 모드의 대화 번호 · 다른 분의 봇과 주고받은 부탁의 글과 파일 · 여럿이 함께 하는 일의 한 장과 함께 하는 분 · 맡기신 일의 한 장과 그 일로 여쭙고 답하신 말 · 봇의 아이콘 그림 · 웹 Teams 의 로그인 — 방의 채팅 글은 없다)은 `%LOCALAPPDATA%\company-teams-ai` 에, D 드라이브로 옮긴 사내 PC 는
+`D:\paisetup-data\company-teams-ai` 에 남는다. PC 를 반납할 때는 지운다. 업무 모드로 나눈 말은 Claude · Copilot 이 제 대화 기록에 둔다. 다른 분께 받은 파일과 함께 쓰던 폴더는 작업 폴더의 `함께` 에 남는다.
 
-봇의 이름과 아이콘을 등록했으면 회사 계정과 Teams 에 앱이 남는다. 이 폴더를 지우기 전에 AI 에게 「봇 이름과 아이콘 걷어 줘」라고 하면 앱 · 봇 · 비밀 키가 함께 지워진다. 폴더를 먼저 지웠으면
+봇의 이름과 아이콘을 등록했으면 회사 계정과 Teams 에 앱이 남는다. 이 폴더를 지우기 전에 AI 에게 「봇 이름과 아이콘 걷어 줘」라고 하면 붙인 방에서 봇을 빼고 앱 · 봇 · 비밀 키를 함께 지운다. 폴더를 먼저 지웠으면
 [Teams 개발자 포털](https://dev.teams.microsoft.com)의 Apps 와 Bot management 에서, 회사 계정 쪽은 [Entra 앱 등록](https://entra.microsoft.com)에서 손으로 지운다.
 
 ### 회사 스킬이 D 드라이브에 둔 데이터

@@ -43,7 +43,7 @@ HELD, READY = "held", "ready"      # 줄에 선 말 — 여쭌 것의 답을 기
 WORDS_KEPT = 6                # 창의 대화를 복제해 이을 때 함께 넘기는, 이 방에서 앞서 적으신 말
 TALK_KEPT = 40                # 앱을 옮길 때 함께 싣는, 이 일로 오간 글의 수
 # 장부에 그대로 적는 칸 — 대화를 따라다니는 것(앞서 하던 대화로 돌아가면 함께 온다)과 방에 붙은 것
-OF_TALK = ("tool", "session", "folder", "model", "at_desk", "source", "first", "trail", "away", "done", "moved", "unposted")
+OF_TALK = ("tool", "session", "folder", "model", "at_desk", "source", "first", "trail", "away", "done", "moved", "unposted", "errand")
 OF_ROOM = ("last", "since", "earlier", "handed", "asking", "asked", "wish")
 
 
@@ -90,7 +90,8 @@ class Work:
     warned: tuple[str, float] = ("", 0.0)      # 하는 중이라 안 이었다고 알린 창의 열쇠와 그때(초)
     chatted: list = field(default_factory=list)             # 이번 차례에 대화에 넘긴 채팅(``bot_chatted``)
     refused: str = ""                    # 고르신 PC 의 대화를 프로그램이 안 이은 까닭 — 다음 말과 함께 대화에 댄다
-    unposted: list[str] = field(default_factory=list)       # 대화의 앞 답 가운데 방에 제대로 못 선 것(``bot_voice`` 의 갈래) — 대화는 모르니 다음 말과 함께 댄다
+    unposted: list[str] = field(default_factory=list)       # 앞 답 뒤에 방에서 있었던 일 — 제대로 못 선 것(``bot_voice`` 의 갈래)이나 프로그램이 이어 적은 말. 대화는 모르니 다음 말과 함께 댄다
+    errand: str = ""                     # 챙기는 봇이 넘긴 일이 있으면 그 일의 열쇠(``bot_charge_book``) — 대화가 전하는 결과가 어느 일의 것인지 이것이 가른다
     # ── 방 ──
     since: float = 0.0                   # 이 뒤의 글만 이 방의 말이다(밀리초)
     last: float = field(default_factory=time.time)

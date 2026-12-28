@@ -69,6 +69,7 @@ KEY_REFUSED = 401                  # 서버가 「저쪽이 키 · 토큰을 안
 MAYBE_KEY_REFUSED = (403, 500)     # 한도 · 정책의 거절이 다른 까닭과 섞여 오는 상태 — 서버의 말로만 갈린다
 NO_SUCH_DOOR = 404                 # 그 문이 아직 없는 서버가 내는 상태
 REQUEST_TIMEOUT_S = 1800           # 렌더 · 고치기 한 문의 상한 — 서버가 게이트웨이를 기다리는 시한(ATELIER_TIMEOUT_S)보다 길게
+READING_TIMEOUT_S = 60             # 늘 떠 있는 읽는 손의 한 번 — 문서 하나가 오가는 데 넉넉하고, 매달린 연결에 하루를 안 잃는다
 HTML_SUFFIX, PDF_SUFFIX = ".html", ".pdf"   # 판이 서버에 선 두 꼴 — PDF 는 장표 판만 낸다
 PROBE_TIMEOUT_S = 3                # 떠 있나만 묻는 한 번의 상한 — 떠 있는 서버는 /api/status 를 곧바로 답한다
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")   # 이 PC 를 가리키는 서버 주소 — 그 서버는 `serve` 가 띄울 수 있다
@@ -149,8 +150,8 @@ class Door:
         self._status = None
         self._screen = None
 
-    def send(self, method: str, path: str, body=None, *, creds=True, raw=False):
-        """문 하나를 두드려 답 JSON(``raw`` 면 바이트)을 낸다 — ``creds`` 면 자격 머리를 싣는다. 거절 · 못 닿음 · JSON 아님은 `Stop`."""
+    def send(self, method: str, path: str, body=None, *, creds=True, raw=False, within: float = REQUEST_TIMEOUT_S):
+        """문 하나를 ``within`` 초 안에 두드려 답 JSON(``raw`` 면 바이트)을 낸다 — ``creds`` 면 자격 머리를 싣는다. 거절 · 못 닿음 · JSON 아님은 `Stop`."""
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(self.base + path, data=data, method=method)
         if data is not None:
@@ -159,7 +160,7 @@ class Door:
             for name, value in self.heads().items():
                 req.add_header(name, value)
         try:
-            with self.opener.open(req, timeout=REQUEST_TIMEOUT_S) as res:
+            with self.opener.open(req, timeout=within) as res:
                 payload = res.read()
         except urllib.error.HTTPError as exc:
             try:
@@ -238,6 +239,18 @@ class Door:
         """`GET /api/designs` — 사람 앞에 설 디자인 줄(slug · description · fits …). 지참 MD 칸(custom)은 뺀다."""
         return [d for d in self.send("GET", "/api/designs", creds=False) if not d.get("custom")]
 
+    def reading_next(self) -> dict:
+        """`POST /api/pc/next` — 이 PC 가 읽을 문서(`job` — 없으면 None)와 다시 물을 때까지 쉴 초(`wait`)."""
+        return self.send("POST", "/api/pc/next", {}, creds=False, within=READING_TIMEOUT_S)
+
+    def reading_beat(self) -> None:
+        """`POST /api/pc/beat` — 아직 읽는 중이다."""
+        self.send("POST", "/api/pc/beat", {}, creds=False, within=READING_TIMEOUT_S)
+
+    def reading_done(self, number: int, answer: dict) -> bool:
+        """`POST /api/pc/done` — 읽은 것을 돌려준다. 기다리던 화면이 떠났으면 거짓."""
+        return bool(self.send("POST", "/api/pc/done", {"id": number, "answer": answer}, creds=False, within=READING_TIMEOUT_S).get("kept"))
+
     def docs(self, *, owned: bool = True) -> list[dict]:
         """`GET /api/docs` — 문서함의 이름표 줄(id · title · design · mode · versions · deletable · private), 최신이 앞.
 
@@ -264,6 +277,16 @@ class Door:
         except Stop as exc:
             if getattr(exc.__cause__, "code", 0) == NO_SUCH_DOOR:
                 return {}
+            raise
+
+    def reader_kit(self) -> bytes:
+        """`GET /api/pcread` — 잠긴 문서를 이 PC 에서 읽을 코드의 꾸러미(zip 바이트). 그 문이 없는 옛 서버면 `Stop`(서버)."""
+        try:
+            return self.send("GET", "/api/pcread", creds=False, raw=True)
+        except Stop as exc:
+            if getattr(exc.__cause__, "code", 0) == NO_SUCH_DOOR:
+                raise Stop(EXIT_FAIL, f"서버 {self.base} 가 옛 판이라 잠긴 문서를 읽을 코드를 못 받았다",
+                           "아뜰리에 서버를 새 판으로 다시 띄운 뒤 부른다. 문서는 서버로 안 갔다") from exc
             raise
 
     def keep(self, doc: str, text: str) -> dict:

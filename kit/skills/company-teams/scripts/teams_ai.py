@@ -12,8 +12,9 @@
     python -X utf8 -I teams_ai.py ai <copilot | api>                   # 쓰는 AI 를 바꾼다 — 일일 보고도 함께 바뀐다
     python -X utf8 -I teams_ai.py tune "<글>"                          # 봇을 내 식으로 — 켠 데 모두에 다음 물음부터 선다. 빈 글이면 기본으로
     python -X utf8 -I teams_ai.py desk [<방 열쇠 | 나>]                # 방에서 하던 마지막 일감 대화를 이 PC 에 연다
-    python -X utf8 -I teams_ai.py icon [<그린 SVG>]                    # 봇의 아이콘을 만든다 — 안 주면 기본 그림이다
-    python -X utf8 -I teams_ai.py face [--off]                         # 봇의 이름과 아이콘을 회사 Teams 에 등록하고 방에 붙이는 화면을 연다 · 걷는다
+    python -X utf8 -I teams_ai.py icon [<그린 SVG>] [--bot <이름>]      # 봇의 아이콘을 만든다 — 안 주면 기본 그림이다
+    python -X utf8 -I teams_ai.py face [--bot <이름>] [--room <방 열쇠> …] [--off [--anyway]]   # 봇의 이름과 아이콘을 회사 Teams 에 등록하고 고른 방에 붙인다 · 떼고 걷는다
+    python -X utf8 -I teams_ai.py bot [make | stand | rest | rename | drop] …     # 정해진 일만 하는 봇을 따로 만들고 다룬다(``bot_clerk_make``) — 안 주면 만든 봇들을 보인다
     python -X utf8 -I teams_ai.py status                               # 켠 데 · 손이 도는가 · 무엇으로 도나 · 지난 일
 
 - 부르는 사람은 이 PC 의 사용자 하나다 — 캐시가 「내가 보낸 글」이라 적은 줄만 읽고 남이 치는 ``!이름`` 은 지나친다. ``--everyone`` 으로 켠 방만 누구에게나
@@ -38,6 +39,9 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I 로 돌면 제 폴더가 찾는 자리에 없다
+import bot_charge_book as KB  # noqa: E402
+import bot_clerk_book as CB  # noqa: E402
+import bot_clerk_make as CM  # noqa: E402
 import bot_desk as DK  # noqa: E402
 import bot_face as F  # noqa: E402
 import bot_icon as I  # noqa: E402
@@ -119,15 +123,19 @@ def _cannot(got: AS.Settled, here: dict[str, AS.Side]) -> str:
     return " / ".join(side.why for side in here.values()) if got.how == AS.NONE else ""
 
 
+def _side(given: str) -> tuple[str, dict[str, AS.Side], AS.Settled]:
+    """(이번에 고르신 AI — 없으면 "", 이 PC 의 AI 들, 정해진 것)."""
+    here, kind = A.sides(), A.SIDES.get(given, "")
+    return kind, here, AS.Settled(kind, AS.CHOSEN) if kind else A.settle(here, W.wanted())
+
+
 def cmd_on(a) -> dict:
     if a.everyone and not a.room:
         raise R.Refused("누구나 부르게 하는 것은 방을 짚어야 한다 — 그 방의 열쇠를 함께 준다")
     cfg = S.config()
     conv, names = S.looked_up(a.room) if a.room else ("", [])
     alias, ask_name = _name(a.alias, conv, cfg, a.everyone)
-    here = A.sides()
-    kind = A.SIDES.get(a.ai, "")
-    got = AS.Settled(kind, AS.CHOSEN) if kind else A.settle(here, S.listening(cfg))
+    kind, here, got = _side(a.ai)
     if asks := [x for x in (ask_name, AS.question(here) if got.how == AS.ASK else "") if x]:
         raise Asks(asks, "" if alias else BW.setup())
     why = _cannot(got, here)
@@ -157,7 +165,7 @@ def cmd_off(a) -> dict:
         if conv not in cfg.get("rooms", {}):
             S.looked_up(conv)      # 없는 방이면 거절한다
     cfg = S.turn_off(conv)
-    on = S.listening(cfg)
+    on = W.wanted()
     if not on:
         V.take_down()
     alive = _stopped() if not on else W.watching()
@@ -178,7 +186,7 @@ def _stopped() -> bool:
 
 
 def cmd_restart(a) -> dict:
-    if not S.listening(S.config()):
+    if not W.wanted():
         raise R.Refused("켜져 있지 않다 — on 으로 켠다")
     changed = True
     if not W.watching():
@@ -191,7 +199,7 @@ def cmd_restart(a) -> dict:
 def cmd_adopt() -> int:
     """설치가 새 판을 놓은 뒤 부른다 — 켜 둔 봇을 새 판으로 바꿔 띄우고 끝 줄 하나(``[척척박사 — …]``)를 낸다. 켠 데가 없으면 아무 말도 없다. 지금 못 바꾸는
     것은 실패가 아니다: 하던 일을 끊지 않으려 남겨 둔 것이라 그렇다고 말한다."""
-    if not S.listening(S.config()):
+    if not W.wanted():
         return EXIT_OK
     out = cmd_restart(None)
     print(ADOPTED.format(said=(out.get("next") or "새 판으로 바꿔 듣는다") if out["watching"] else "다시 못 켰다 — 대화에서 「척척박사가 답을 안 해」라고 말씀하신다"))
@@ -215,28 +223,81 @@ def cmd_desk(a) -> dict:
     return {"ok": True, **DK.open_last(R.room_key(a.room) if a.room else None)}
 
 
+def _bot(name: str) -> tuple[str, str]:
+    """(그 봇의 id, 이름) — 안 주면 비서다."""
+    if not name:
+        return "", S.named(S.config())
+    clerk = CM.the(name)
+    return clerk.id, clerk.name
+
+
+def cmd_bot(a) -> dict:
+    if a.do == "make":
+        return CM.make(a.name, a.sheet.read_text(encoding="utf-8-sig"))
+    if a.do == "rest":
+        return _after(CM.rest(a.name, a.room))
+    if a.do == "rename":
+        return CM.rename(a.name, a.new)
+    if a.do == "drop":
+        return _after(CM.drop(a.name, a.anyway))
+    if a.do != "stand":
+        return {"ok": True, "bots": CM.shown(), "watching": W.watching()}
+    CM.the(a.name)
+    kind, here, got = _side(a.ai)
+    if got.how == AS.ASK:
+        raise Asks([AS.question(here)])
+    if why := _cannot(got, here):
+        raise Failed(why)
+    ready = G.check()
+    if ready.state != "ok":
+        raise R.Refused(f"안 세웠다 — {ready.say()}")
+    changed = {"changed": A.change(kind, here)} if kind else {}
+    AS.note(A.home(), got)
+    return {**CM.stand(a.name, a.room), "ai": AS.said(got, here), **changed, "watching": _started(), "wakes": _wakes()}
+
+
+def _after(out: dict) -> dict:
+    """봇이 쉬거나 없어진 뒤 — 들을 데가 하나도 안 남았으면 지켜보는 손과 다시 켜는 작업도 걷는다."""
+    if W.wanted():
+        return out
+    V.take_down()
+    return {**out, "watching": _stopped()}
+
+
 def cmd_icon(a) -> dict:
-    icons = I.draw(a.svg)
-    stays = "이미 등록한 봇의 아이콘은 그대로다 — 바꾸려면 face --off 뒤 face 를 다시 부른다" if F.shown() else "Teams 에는 face 로 등록할 때 붙는다"
+    bot, _ = _bot(a.bot)
+    icons = I.draw(a.svg, bot)
+    stays = "이미 등록한 봇의 아이콘은 그대로다 — 바꾸려면 face --off 뒤 face 를 다시 부른다" if F.shown(bot) else "Teams 에는 face 로 등록할 때 붙는다"
     return {"ok": True, "color": str(icons.color), "line": str(icons.line), "next": f"color 를 열어 보고 어색하면 고쳐 다시 부른다. 됐으면 사람에게 보인다. {stays}"}
 
 
 def cmd_face(a) -> dict:
+    bot, name = _bot(a.bot)
     if a.off:
-        F.drop()
-        return {"ok": True, "face": {}, "next": "봇을 붙여 둔 방에서는 사람이 Teams 의 그 방 앱 목록에서 지운다"}
-    name = S.named(S.config())
+        left = F.drop(bot, a.anyway)
+        if left and not a.anyway:
+            return {"ok": False, "error": "다 못 떼어 등록을 그대로 두었다 — 등록을 먼저 걷으면 남은 봇을 다시 뗄 길이 없다", "face": F.shown(bot), "left": left,
+                    "next": "left 의 방은 사람이 Teams 의 그 방 참여자에서 봇을 빼고(깐 앱이 남았으면 Teams 의 앱에서 제거한다) face --off 를 다시 부른다. 그대로 남겨도 된다고 하시면 --anyway 를 붙인다"}
+        return {"ok": True, "face": {}, **({"left": left} if left else {})}
     if not name:
         raise R.Refused("봇의 이름이 아직 없다 — 먼저 on 으로 켜고 이름을 정한다")
-    icons = I.drawn()
+    icons = I.drawn(bot)
     if not icons:
         raise R.Refused(f"봇의 아이콘이 아직 없다 — {DRAW.format(name=name)}. 그 뒤 face 를 다시 부른다")
-    return {"ok": True, "face": F.make(name, icons),
-            "next": "Teams 에 뜬 화면에서 사람이 봇을 붙일 방을 고른다(추가 단추 옆의 화살표 → 채팅에 추가). 방의 답은 아직 켠 분 이름으로 나간다"}
+    convs = [S.looked_up(room)[0] for room in a.room]
+    got = F.make(bot, name, icons, convs)
+    missed = {**got.get("not_attached", {}), **got.get("unsure", {})}
+    return {"ok": True, "face": got,
+            "next": ("못 붙인 방과 까닭을 전한다. " if missed else "")
+            + "붙인 방의 답은 이제 봇의 이름과 아이콘으로 선다(파일을 붙인 답은 켠 분 이름). 안 붙인 방은 켠 분 이름으로 답한다 — 더 붙이려면 face --room"}
 
 
 def _mode(row: dict) -> str:
     return "업무 모드(부른 말과 답장만 듣는다)" if row["handed"] else "업무 모드로 할지 여쭌 참" if row["asking"] == MODE else "업무 모드"
+
+
+CHARGED = {KB.NEW: "허락을 여쭐 참", KB.ASKED: "허락을 기다린다", KB.ON: "챙기는 중", KB.CLOSING: "인사까지 하고 맺는 참"}
+JOB_CHARS = 60
 
 
 def cmd_status(a) -> dict:
@@ -247,9 +308,10 @@ def cmd_status(a) -> dict:
         tail = []
     working = [f"{S.called_room(conv)} — {_mode(row)}{f', {Q.name(Q.Seat(row['tool'], row['model']))}' if row['tool'] else ''}{', 일하는 중' if row['now'] else ''}"
                for conv, row in B.rows().items() if row["on"]]
-    return {"ok": True, "watching": W.watching(), "wakes": V.hung(), "name": S.named(cfg), **A.now(), "working": working,
+    charged = [f"{c.who} 님({c.room}) — {c.sheet['job'][:JOB_CHARS]} · {CHARGED[c.state]}{' · 여쭙고 답을 기다린다' if c.live and c.asked else ''}{' · 연습' if c.sheet['practice'] else ''}" for c in KB.Book().all() if not (c.over or c.bot)]
+    return {"ok": True, "watching": W.watching(), "wakes": V.hung(), "name": S.named(cfg), **A.now(), "working": working, "charged": charged,
             "everywhere": cfg.get("all"), "rooms": cfg.get("rooms", {}),
-            "mine": cfg.get("mine", ""), "rules": cfg.get("rules", {}), "face": F.shown(), "login_needed": G.login_needed(), "log": tail}
+            "mine": cfg.get("mine", ""), "rules": cfg.get("rules", {}), "face": F.shown(""), "bots": CM.shown(), "login_needed": G.login_needed(), "log": tail}
 
 
 def cmd_wake(a) -> dict:
@@ -258,7 +320,7 @@ def cmd_wake(a) -> dict:
         print(V.task_xml())
         return {"ok": True}
     cfg = S.config()
-    if not S.listening(cfg):
+    if not W.wanted():
         V.take_down()
         return {"ok": True, "watching": False}
     watching = _started()
@@ -270,7 +332,7 @@ def cmd_wake(a) -> dict:
         if why == LOGIN_OFF:             # 기다린다고 안 풀린다
             break
         time.sleep(BACK_EACH_S)
-    V.tell(CANNOT_BACK.format(name=S.named(cfg), why=why))
+    V.tell(CANNOT_BACK.format(name=S.named(cfg) or " · ".join(x.name for x in CB.every()), why=why))
     return {"ok": False, "error": why}
 
 
@@ -308,8 +370,31 @@ def parser() -> argparse.ArgumentParser:
     desk.add_argument("room", nargs="?", help="그 방의 것 — 안 주면 가장 나중 것")
     icon = sub.add_parser("icon", help="봇의 아이콘을 만든다 — 모델이 그린 SVG 를 Teams 가 받는 그림 둘로 뽑는다")
     icon.add_argument("svg", nargs="?", type=pathlib.Path, help="그린 SVG 파일 — 안 주면 기본 그림")
-    face = sub.add_parser("face", help="봇의 이름과 아이콘을 회사 Teams 에 등록하고 방에 붙이는 화면을 연다 — 브라우저에 로그인이 한 번 뜬다")
-    face.add_argument("--off", action="store_true", help="등록한 앱 · 봇 · 비밀 키를 걷는다")
+    face = sub.add_parser("face", help="봇의 이름과 아이콘을 회사 Teams 에 등록하고 고른 방에 붙인다 — 처음 등록할 때 브라우저에 로그인이 한 번 뜬다")
+    for one in (icon, face):
+        one.add_argument("--bot", default="", help="따로 만든 봇의 이름 — 안 주면 비서(척척박사)다")
+    face.add_argument("--room", action="append", default=[], help="붙일 방 — rooms 가 낸 room(열쇠). 여럿이면 거듭 준다. 이미 붙인 방은 건너뛴다")
+    face.add_argument("--off", action="store_true", help="붙인 방에서 떼고 등록한 앱 · 봇 · 비밀 키를 걷는다 — 못 뗀 방이 있으면 등록은 둔다")
+    face.add_argument("--anyway", action="store_true", help="(--off 와 함께) 못 뗀 방이 있어도 등록을 걷는다")
+    bot = sub.add_parser("bot", help="정해진 일만 하는 봇을 따로 만들고 다룬다 — 하위 명령을 안 주면 만든 봇들을 보인다")
+    bot.set_defaults(do="")
+    does = bot.add_subparsers(dest="do")
+    make = does.add_parser("make", help="한 장으로 봇을 만든다 — 있는 이름이면 그 봇의 한 장을 바꾼다")
+    make.add_argument("name", help="봇의 이름 — 띄어쓰기 없는 한 낱말")
+    make.add_argument("sheet", type=pathlib.Path, help="하는 일의 한 장을 적은 글 파일")
+    stand = does.add_parser("stand", help="방에 세우고 깨운다 — 방을 안 주면 있던 방에서 깨운다")
+    stand.add_argument("name")
+    stand.add_argument("--room", action="append", default=[], help="세울 방 — rooms 가 낸 room(열쇠). 여럿이면 거듭 준다")
+    stand.add_argument("--ai", choices=sorted(A.SIDES), help="여쭤서 고르신 AI — on 의 것과 같다")
+    rest = does.add_parser("rest", help="쉬게 한다 — 방을 주면 그 방에서만 뺀다")
+    rest.add_argument("name")
+    rest.add_argument("--room", default="")
+    rename = does.add_parser("rename", help="이름을 바꾼다")
+    rename.add_argument("name")
+    rename.add_argument("new")
+    drop = does.add_parser("drop", help="등록까지 걷고 지운다")
+    drop.add_argument("name")
+    drop.add_argument("--anyway", action="store_true", help="못 뗀 방이 있어도 지운다")
     sub.add_parser("status", help="켠 데 · 손이 도는가 · 무엇으로 도나 · 지난 일")
     sub.add_parser("watch", help="(on 이 띄운다) 새 글을 지켜본다")
     wake = sub.add_parser("wake", help="(로그인할 때 작업이 부른다) 켜 두었으면 다시 띄운다")
@@ -323,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
         return W.watch()
     if a.cmd == "adopt":
         return cmd_adopt()
-    run = {"on": cmd_on, "off": cmd_off, "restart": cmd_restart, "ai": cmd_ai, "tune": cmd_tune, "desk": cmd_desk, "icon": cmd_icon, "face": cmd_face, "status": cmd_status, "wake": cmd_wake}[a.cmd]
+    run = {"on": cmd_on, "off": cmd_off, "restart": cmd_restart, "ai": cmd_ai, "tune": cmd_tune, "desk": cmd_desk, "icon": cmd_icon, "bot": cmd_bot, "face": cmd_face, "status": cmd_status, "wake": cmd_wake}[a.cmd]
     try:
         out = run(a)
     except (R.Refused, Failed) as e:

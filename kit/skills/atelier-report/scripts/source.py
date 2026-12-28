@@ -2,7 +2,8 @@
 
 - 원문 — 글 파일의 그림 줄 ``![캡션](경로)`` 이 이 PC 의 파일이면 그 자리에 박는다(경로는 원문 파일의 폴더에서 푼다 · 바깥 주소는
   글자 그대로). ``.html`` · ``.htm`` 은 갈아입히기라 통짜로 싣고, 추천은 보이는 글자(``visible_text``)만 본다
-- 첨부 — 파일마다 원본 바이트를 서버의 ``files[]`` 한 칸으로 싣는다. 갈래(인라인 · 그림 · 잠김 …)는 서버가 매긴다
+- 첨부 — 파일마다 원본 바이트를 서버의 ``files[]`` 한 칸으로 싣는다. 갈래(인라인 · 그림 …)는 서버가 매긴다. 잠긴(DRM) 문서만 원본 대신
+  이 PC 에서 읽은 글과 그림을 싣는다(읽는 손은 부르는 쪽이 넘긴다 — ``locked.read``)
 - 받은 판 — ``<임시 폴더>/OUT_ROOT/<문서>-v<N>.html`` · 장표 판은 곁에 ``.pdf``
 """
 
@@ -15,8 +16,10 @@ import os
 import pathlib
 import re
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 
+from locked import is_locked
 from stop import EXIT_CONFIG, Stop
 
 OUT_ROOT = "atelier-report"        # 받은 HTML 의 자리 — 임시 폴더 아래
@@ -103,16 +106,23 @@ def visible_text(source: str) -> str:
     return re.sub(r"[ \t]*\n\s*", "\n", re.sub(r"[ \t]+", " ", html.unescape(bare))).strip()
 
 
-def attachments(paths: list[str]) -> list[dict]:
-    """첨부 파일들을 서버의 ``files[]`` 칸(name · type · data(base64) · bytes)으로 — 없는 파일이 있으면 `Stop`(설정)."""
-    files = []
+def attachments(paths: list[str], read_locked: Callable[[list[pathlib.Path]], list[dict]]) -> list[dict]:
+    """첨부 파일들을 서버의 ``files[]`` 칸(name · type · data(base64) · bytes)으로 — 없는 파일이 있으면 `Stop`(설정).
+
+    잠긴 문서의 칸은 ``read_locked`` 가 한 번에 읽어 온 글 · 그림이고 ``data`` 가 빈다. ``inspected`` 는 서버가 원본에서 다시 안 뽑게 하는 표다."""
+    files, locked = [], {}
     for word in paths:
         path = pathlib.Path(word).expanduser()
         if not path.is_file():
             raise Stop(EXIT_CONFIG, f"첨부 파일이 없다: {path}", "경로를 바로잡아 다시 준다")
         raw = path.read_bytes()
+        if is_locked(raw):
+            locked[len(files)] = path
         files.append({"name": path.name, "type": mimetypes.guess_type(path.name)[0] or "application/octet-stream",
                       "data": base64.b64encode(raw).decode("ascii"), "bytes": len(raw)})
+    if locked:
+        for at, row in zip(locked, read_locked(list(locked.values())), strict=True):
+            files[at] |= {"data": "", "text": row["text"], "figures": row["figures"], "inspected": True}
     return files
 
 

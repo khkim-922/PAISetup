@@ -2,9 +2,9 @@
 
 부르는 꼴::
 
-    lock(secret)        # 잠가 둔다
-    secret = unlock()   # 잠근 키 — 없거나 이 사용자가 못 풀면 ""
-    drop()              # 지운다
+    lock(secret, bot)        # 잠가 둔다 — ``bot`` 은 전용 봇의 id, 비서면 ""
+    secret = unlock(bot)     # 잠근 키 — 없거나 이 사용자가 못 풀면 ""
+    drop(bot)                # 지운다
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import ctypes
 import pathlib
 from ctypes import wintypes
 
+import bot_settings as S
 import teams_graph as G
 
 FILE = "face-key.bin"
@@ -37,20 +38,20 @@ def _through(call: str, data: bytes) -> bytes:
         free(got.data)
 
 
-def _file() -> pathlib.Path:
-    return G.home() / FILE
+def _file(bot: str) -> pathlib.Path:
+    return G.home() / S.of_bot(bot, FILE)
 
 
-def lock(secret: str) -> None:
-    _file().write_bytes(_through("CryptProtectData", secret.encode("utf-8")))
+def lock(secret: str, bot: str) -> None:
+    _file(bot).write_bytes(_through("CryptProtectData", secret.encode("utf-8")))
 
 
-def unlock() -> str:
+def unlock(bot: str) -> str:
     try:
-        return _through("CryptUnprotectData", _file().read_bytes()).decode("utf-8")
+        return _through("CryptUnprotectData", _file(bot).read_bytes()).decode("utf-8")
     except OSError:                    # 없거나, 다른 윈도 사용자가 잠근 것이다
         return ""
 
 
-def drop() -> None:
-    _file().unlink(missing_ok=True)
+def drop(bot: str) -> None:
+    _file(bot).unlink(missing_ok=True)

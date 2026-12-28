@@ -3,10 +3,11 @@
 부르는 꼴::
 
     book = Book()
-    link = book.add(Link(…)) · book.get(id) · book.all() · book.drop(link)
-    book.write(link, 칸=값, …)                 # 부탁의 칸을 고쳐 적는다
+    link = book.add(Link(…))                   # 나머지는 ``bot_rows`` 의 장부다
     book.put(link, what, text, files)          # 상대에게 보낼 것 하나 — 상태를 보내면 부탁도 그 상태가 된다. 파일은 이때 떠 둔다(보내기 전에 바뀌거나 지워져도 된다)
     item = book.next(link) · book.done(link)   # 받아 둔 것 가운데 맨 앞 것 · 그것을 다 봤다
+    book.tells(link, what, text)               # 상대가 보낸 것처럼 이 PC 가 스스로 세우는 것 — 함께 하는 일이 끝나 더는 안 오갈 부탁을 맺는다
+    book.favors()                              # 부탁들 — 함께 하는 일의 줄은 뺀다
 
 나르는 쪽(``bot_link_wire``)이 부르는 것::
 
@@ -14,29 +15,32 @@
     book.passed(id, n) · book.takes(id, items)           # 상대가 ``n`` 째까지 받았다 · 온 것을 차례대로 받는다(새것이 있었나)
     book.path(id, n, i, out)                             # 그 파일이 머무는 자리
 
-보내는 것(item)은 ``{n, what, text, files}`` 고 ``what`` 은 ``MESSAGE`` 이거나 부탁의 상태다. 상태의 이름은 A2A(Agent2Agent) 규격의 것이다.
+보내는 것(item)은 ``{n, what, text, files}`` 고 ``what`` 은 부탁의 상태이거나 ``MESSAGE`` 다. 상태의 이름은 A2A(Agent2Agent) 규격의 것이다. 함께 하는 일(``bot_job``)은 리더와 한 분 사이에 이 줄 하나를
+오래 두고 쓰며, 거기 오가는 것은 ``what`` 이 따로다.
 """
 
 from __future__ import annotations
 
+import contextlib
 import pathlib
 import shutil
-import threading
 import time
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import dataclass, field
 from typing import Any
 
-import bot_settings as S
 import teams_graph as G
+from bot_rows import Rows
 
-FILE, FOLDER = "links.json", "links"
+FOLDER = "links"
 KEPT_S = 3 * 24 * 60 * 60      # 답이 없는 부탁을 들고 있는 끝(초)
 MESSAGE = "message"                                              # 부탁하는 쪽의 말 — 부탁이거나 되물은 것의 답
 SUBMITTED, WORKING, BACK = "submitted", "working", "input-required"      # 허락을 기다린다 · 하는 중이다 · 부탁한 쪽에 되물었다
 COMPLETED, REJECTED, FAILED, CANCELED = "completed", "rejected", "failed", "canceled"
 OVER = {COMPLETED, REJECTED, FAILED, CANCELED}
 NEW, PENDING = "new", "pending"                                  # 상대에게 아직 안 닿았다 · 받는 쪽만 — 허락을 여쭐 차례를 기다린다
+STATES = {SUBMITTED, WORKING, BACK, *OVER}
+INVITE, PEOPLE, SAME, FILE, CARRY, LEAD, NO_LEAD = "invite", "people", "same", "file", "carry", "lead", "no-lead"      # 함께 하는 일의 줄로만 오간다 — 함께 하자 · 누가 있나 · 두 쪽이 이미 같은 파일 · 파일 하나 · 실려 가는 부탁 · 리더를 맡아 달라 · 못 맡는다
 Item = dict[str, Any]
 
 
@@ -56,7 +60,20 @@ class Link:
     at: float = field(default_factory=time.time)
     ended: float = 0.0
     asked: int = 0                      # 허락을 여쭌 글의 id
-    backs: int = 0                      # 되물은 수 — 되물었으면 부탁을 하는 대화가 서 있다
+    backs: int = 0                      # 되물은 수
+    stood: bool = False                 # 부탁을 하는 대화가 서 있나 — 다음 말은 그 대화를 잇는다
+    asking: str = ""                    # 켠 사람에게 여쭐 말 가운데 아직 안 선 것 — 이대로 다시 뜨면 다시 여쭙는다
+    owner_asked: int = 0                # 켠 사람의 답을 기다리는 글의 id
+    told: list[int] = field(default_factory=list)      # 받는 쪽만 — 이 부탁으로 켠 사람에게 여쭌 글들의 id
+    job: str = ""                       # 함께 하는 일(``bot_job``)의 id — 그 일의 줄이거나, 그 일에 드는 부탁이다
+    rides: bool = False                 # 그 일에 드는 부탁이다 — 두 PC 사이에 제 줄이 없고 그 일의 줄에 실려 간다
+    rode: int = 0                       # 실려 간 끝 — 어디까지 실었나
+    acked: int = 0                      # 실어 알린 끝 — 상대의 것을 어디까지 받았다고 알렸나
+    again: bool = False                 # 이미 함께 하시던 분을 다시 잇는 줄이다 — 다시 안 여쭙는다
+    gives: list[list[str]] = field(default_factory=list)      # (맡은 일이 건 것) 부탁과 함께 건넨 (자리, 보일 이름)들 — 고쳐 다시 걸 때 따라간다
+    charge: str = ""                    # 부탁한 쪽만 — 대화가 아니라 맡은 일(``bot_charge``)이 건 것이면 그 일의 id
+    extra: list[str] = field(default_factory=list)      # 받는 쪽만 — 켠 사람이 이 부탁에 덧붙이신, 아직 대화가 안 읽은 말
+    moved: float = 0.0                  # 상태가 바뀌었거나 켠 사람에게 여쭌 때 — 기다림의 끝을 여기서 센다
     silent: bool = False                # 아직 답이 없다고 알렸나
     door: list | None = None            # 상대의 [주소들, 포트]
     door_at: float = 0.0                # 그것을 적은 글의 때(밀리초) — 다시 뜨면 묵은 글도 다시 온다
@@ -71,49 +88,34 @@ class Link:
     def over(self) -> bool:
         return self.state in OVER
 
+    @property
+    def hub(self) -> bool:
+        """부탁이 아니라 함께 하는 일의 줄인가."""
+        return bool(self.job) and not self.rides
 
-class Book:
-    def __init__(self) -> None:
-        self._held = threading.RLock()
-        names = {f.name for f in fields(Link)}
-        self._links = {k: Link(**{n: v for n, v in row.items() if n in names}) for k, row in S.load(FILE, {}).items()}
+    @property
+    def unleft(self) -> bool:
+        """(받는 쪽) 켠 사람이 아직 허락하지 않았나 — 허락에 앞서 되물으시고 상대의 답을 기다리는 동안도 그렇다."""
+        return self.state in (PENDING, SUBMITTED) or self.state == BACK and not self.stood
 
-    def save(self) -> None:
-        with self._held:
-            try:
-                S.save(FILE, {k: asdict(x) for k, x in self._links.items()})
-            except OSError as e:                       # 도는 동안의 참은 메모리가 든다
-                S.note(f"link book {type(e).__name__}")
+    @property
+    def since(self) -> float:
+        return max(self.at, self.moved)
 
-    def add(self, link: Link) -> Link:
-        with self._held:
-            self._links[link.id] = link
-            self.save()
-        return link
+    @property
+    def waits_owner(self) -> bool:
+        return bool(self.asking or self.owner_asked)
 
-    def get(self, id: str) -> Link | None:
-        return self._links.get(id)
 
-    def all(self) -> list[Link]:
-        with self._held:
-            return list(self._links.values())
+class Book(Rows[Link]):
+    file, row = "links.json", Link
 
     def drop(self, link: Link) -> None:
-        with self._held:
-            self._links.pop(link.id, None)
-            self.save()
+        super().drop(link)
         shutil.rmtree(G.home() / FOLDER / link.id, ignore_errors=True)
 
-    def write(self, link: Link, **how: object) -> None:
-        """끝난 부탁의 상태는 다시 안 바뀐다."""
-        with self._held:
-            if link.over:
-                how.pop("state", None)
-            for key, value in how.items():
-                setattr(link, key, value)
-            if link.over and not link.ended:
-                link.ended = time.time()
-            self.save()
+    def favors(self) -> list[Link]:
+        return [x for x in self.all() if not x.hub]
 
     # ── 보낼 것과 받은 것 ──────────────────────────────────────────────────
 
@@ -125,7 +127,7 @@ class Book:
                 shutil.copyfile(path, self.path(link.id, n, i, out=True))
             link.sent = n
             link.out.append({"n": n, "what": what, "text": text, "files": [p.name for p in files]})
-            self.write(link, **({} if what == MESSAGE else {"state": what}))
+            self.write(link, **({"state": what, "moved": time.time()} if what in STATES else {}))
 
     def next(self, link: Link) -> Item | None:
         with self._held:
@@ -136,24 +138,46 @@ class Book:
             link.came.pop(0)
             self.save()
 
+    def joined(self, link: Link) -> str | None:
+        """받은 것 둘째를 첫째에 잇는다 — 그 글을 내고, 함께 온 파일은 첫째의 것이 된다. 아직 안 왔으면 None."""
+        with self._held:
+            if len(link.came) < 2:
+                return None
+            first, more = link.came[:2]
+            for i, name in enumerate(more["files"]):
+                self.path(link.id, more["n"], i, out=False).replace(self.path(link.id, first["n"], len(first["files"]), out=False))
+                first["files"].append(name)
+            link.came.pop(1)                 # 다 옮긴 뒤에 뺀다 — 옮기다 막히면 다음 판에 다시 한다
+            self.save()
+            return more["text"]
+
+    def tells(self, link: Link, what: str, text: str) -> None:
+        with self._held:
+            link.came.append({"n": 0, "what": what, "text": text, "files": [], "placed": []})
+            self.save()
+
     # ── 나르는 쪽 ─────────────────────────────────────────────────────────
 
     def unsent(self, id: str) -> list[Item]:
         with self._held:
-            return [dict(x) for x in self._links[id].out]
+            return [dict(x) for x in self._rows[id].out]
 
     def passed(self, id: str, n: int) -> None:
         with self._held:
-            link = self._links[id]
-            left = [x for x in link.out if x["n"] > n]
-            if len(left) != len(link.out):
-                link.out = left
+            link = self._rows[id]
+            gone = [x for x in link.out if x["n"] <= n]
+            if gone:
+                link.out = [x for x in link.out if x["n"] > n]
                 self.save()
+            for x in gone if link.hub else []:       # 오래 가는 줄이라 건너간 파일을 그때 치운다
+                for i in range(len(x["files"])):
+                    with contextlib.suppress(OSError):
+                        self.path(id, x["n"], i, out=True).unlink(missing_ok=True)
 
     def takes(self, id: str, items: list[Item]) -> bool:
         """앞의 것이 빠졌거나 파일이 다 안 왔으면 거기서 멈춘다 — 상대가 다시 보낸다."""
         with self._held:
-            link, before = self._links[id], self._links[id].got
+            link, before = self._rows[id], self._rows[id].got
             for x in items:
                 item = {"n": int(x["n"]), "what": str(x["what"]), "text": str(x["text"]), "files": [str(f) for f in x["files"]], "placed": []}
                 if item["n"] == link.got + 1 and all(self.path(id, item["n"], i, out=False).is_file() for i in range(len(item["files"]))):

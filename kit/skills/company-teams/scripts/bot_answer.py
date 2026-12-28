@@ -18,7 +18,7 @@ from collections.abc import Callable
 
 import teams_cache as T
 import teams_rooms as R
-from bot_marks import ORIGINAL_CHARS, by_bot, called
+from bot_marks import ORIGINAL_CHARS, by_bot, called, of_errand
 from teams_shelf import shelf
 
 Ask = Callable[[str], str]
@@ -47,7 +47,7 @@ REPLY_ASK = "이 글에 답해 줘"     # 답장에 별명만 쳤을 때의 요�
 NOT_FOUND = "답장을 건 원글이 이 PC 의 Teams 캐시에 없어 못 읽었습니다. 질문을 적어 다시 불러 주세요."
 FILES = "[붙은 파일: {names} — 여기서는 파일을 못 연다. 그 내용을 물었으면 파일을 여는 부탁으로 본다]"
 NO_WORDS = "답장을 건 원글에 글자가 없어(그림) 못 읽었습니다. 질문을 적어 다시 불러 주세요."
-WHICH = "어느 글을 말하는지 못 가렸습니다. 그 글에 답장을 걸고 !{alias} 로 불러 주세요."
+WHICH = "어느 글을 말씀하시는지 찾지 못했습니다. 「!{alias} 어제 김민수 님이 올린 일정 글」처럼 누가 언제 쓴 무슨 글인지 조금만 더 적어 주세요."
 NO_TALK = "이 PC 의 Teams 가 받아 둔 이 방의 글이 없어 답하지 못했습니다."
 
 
@@ -63,9 +63,9 @@ def newest(among: list[T.Message], most: int) -> tuple[str, T.Message | None]:
 
 
 def said_in_room(m: T.Message, names: list[str], messages: list[T.Message], days: int) -> list[T.Message]:
-    """부른 글까지 ``days`` 일 동안 이 방에서 사람이 한 말 — 봇의 답은 뺀다."""
+    """부른 글까지 ``days`` 일 동안 이 방에서 오간 말 — 이 봇의 가벼운 답은 뺀다: 대화가 이미 안다. 맡은 일로 올린 글은 든다."""
     since = m.at - days * 86400 * 1000
-    return [x for x in R.texts(messages) if x.conv == m.conv and since <= x.at <= m.at and not by_bot(x.text, names)]
+    return [x for x in R.texts(messages) if x.conv == m.conv and since <= x.at <= m.at and (of_errand(x.text) or not by_bot(x.text, names))]
 
 
 def recent(m: T.Message, names: list[str], messages: list[T.Message], most: int = RECENT, days: int = RECENT_DAYS) -> list[T.Message]:

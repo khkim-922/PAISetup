@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import time
 from typing import NamedTuple
 
 
@@ -35,6 +36,8 @@ TALL_DECK = re.compile(r"""<html\b[^>]*\sdata-deck-page\s*=\s*["']?tall\b""", re
 ANSWER_S = 10        # 지면을 기다린 뒤 나머지 명령이 다 답하는 데 넉넉한 틈 — 넘으면 지면의 스크립트가 탭을 붙든 것이다
 SCALE = 2            # 점은 두 배로 촘촘히 찍는다 — 배율을 키운 화면에서도 글자가 안 흐리다
 SETTLE_S = 0.4       # 다 온 뒤 늦은 스타일이 자리 잡는 틈
+STILL_S = 2          # 움직이는 지면이 멎기를 기다리는 시한 — 쉼 없이 움직이는 지면은 여기서 찍는다
+END_SPAN = (0.5, 1.4)    # 웹 그림의 아래 끝을 고르는 폭(화면 높이의 몇 배) — 이 안에 끊기는 것 없는 자리가 없으면 화면 높이에서 자른다
 
 # 글을 넣고 다 올 때까지 기다리는 한 걸음 — 다 왔으면 참, 시한을 넘기면 거짓. 다 왔나는 글을 넣기 시작한 뒤 단 load 로 듣는다 —
 # readyState 는 바깥 스타일이 오는 중에도 complete 이고, 먼저 단 손은 document.open 이 걷는다. 글꼴은 자리를 잡으며 부르기 시작해 남은
@@ -50,6 +53,59 @@ _LOAD = """(async html => {
   await new Promise(done => setTimeout(done, %d));
   return whole;
 })(%s)"""
+
+# ``%d`` 까지 한 번 내려갔다 온다 — 스크롤해야 나타나는 것이 빈 자리로 안 찍힌다
+_WAKE = """(async far => {
+  for (const y of [far - innerHeight, 0]) {
+    scrollTo({top: y, left: 0, behavior: "instant"});
+    await new Promise(done => setTimeout(done, 60));
+  }
+})(%d)"""
+
+# 화면 아래쪽에 붙박인 띠를 감춘다 — 화면 높이와 다른 데서 끝나는 그림에서는 글 한가운데를 덮는다. svg 의 속은 그림의 내용이라 안 본다
+_HIDE_BAR = """(() => {
+  const walk = e => {
+    const s = getComputedStyle(e);
+    if (s.display === "none" || e.matches("svg")) return;
+    if (s.position !== "fixed") { for (const c of e.children) walk(c); return; }
+    if (e.getBoundingClientRect().top > innerHeight / 2) e.style.setProperty("visibility", "hidden", "important");
+  };
+  walk(document.body);
+})()"""
+
+# 지면에 놓인 것의 세로 자리(px) — ``things`` 는 가운데서 끊기면 안 되는 것(글줄 · 카드 · 표 · 그림)의 [위, 아래], ``edges`` 는 폭을 다
+# 채운 바탕의 위 · 아래 끝(단락의 가장자리라 끊기는 것이 아니다), ``titles`` 는 제목의 아래 끝이다
+_LAYOUT = """(() => {
+  const W = innerWidth, H = innerHeight, things = [], edges = [], titles = [];
+  const add = r => { if (r.width > 0 && r.height > 0) things.push([r.top, r.bottom]); };
+  const boxed = s => s.backgroundColor !== "rgba(0, 0, 0, 0)" || s.backgroundImage !== "none" || s.boxShadow !== "none"
+    || parseFloat(s.borderBottomWidth) > 0;
+  const words = (e, r) => {
+    for (const n of e.childNodes) if (n.nodeType === 3 && n.data.trim()) {
+      const lines = document.createRange(); lines.selectNodeContents(n);
+      if (r.height <= H / 2) add(r); else for (const line of lines.getClientRects()) add(line);
+    }
+  };
+  const walk = e => {
+    const s = getComputedStyle(e), r = e.getBoundingClientRect(), wide = r.width >= W * 0.95;
+    if (s.position === "fixed" || s.display === "none") return;
+    if (e.checkVisibility({opacityProperty: true, visibilityProperty: true})) {
+      if (e.matches("img, svg, canvas, video, table, iframe")) {
+        if (wide && s.position === "absolute") return;
+        add(r);
+        if (!e.matches("table")) return;
+      }
+      if (e.matches("h1, h2, h3, h4, h5, h6")) titles.push(r.bottom);
+      if (boxed(s) && wide) edges.push(r.top, r.bottom);
+      else if (boxed(s) && r.height <= H) add(r);
+      words(e, r);
+    }
+    for (const c of e.children) walk(c);
+  };
+  walk(document.body);
+  return {things, edges, titles};
+})()"""
+BREATH = 32          # 마지막 것 아래에 남기는 숨(px) — 제목이 이 안에 있으면 제목 바로 뒤다
 
 
 def view_of(form: str, html: str) -> View:
@@ -74,4 +130,45 @@ def shoot(send, form: str, html: str) -> bytes:
                                      "returnByValue": True, "timeout": view.wait_s * 1000})
     if said.get("result", {}).get("value") is not True:
         raise TimeoutError("지면이 시한 안에 다 안 왔다")
-    return base64.b64decode(send("Page.captureScreenshot", {"format": "png"})["data"])
+    return _still(send, view.width, _end(send, view) if form == "web" else view.height)
+
+
+def _end(send, view: View) -> int:
+    """웹 그림의 아래 끝(px)을 지면에서 재어 낸다 — 지면이 답을 안 주면 화면 높이다. 재기 전에 지면을 깨우고 아래 띠를 감춘다."""
+    low, high = (round(view.height * share) for share in END_SPAN)
+    send("Runtime.evaluate", {"expression": _WAKE % high, "awaitPromise": True})
+    send("Runtime.evaluate", {"expression": _HIDE_BAR})
+    said = send("Runtime.evaluate", {"expression": _LAYOUT, "returnByValue": True})
+    layout = said.get("result", {}).get("value")
+    return _clean_cut(layout, view.height, low, high) if layout else view.height
+
+
+def _clean_cut(layout: dict, want: int, low: int, high: int) -> int:
+    """``low`` ~ ``high`` 에서 아무것도 안 끊기는 자리 가운데 ``want`` 에 가장 가까운 것 — 없으면 ``want``. ``layout`` 은 ``_LAYOUT`` 의 답이다.
+    빈 띠마다 단락의 가장자리를 먼저 고르고, 제목 바로 뒤의 빈 띠에서는 안 끝낸다 — 제목만 덩그러니 남는다."""
+    spots = []
+    for top, bottom in _gaps(layout["things"], high):
+        if any(top - BREATH < y <= top + 1 for y in layout["titles"]):
+            continue
+        edges = [y for y in layout["edges"] if max(top, low) <= y <= bottom]
+        spots += edges or [max(top + min(BREATH, (bottom - top) / 2), low if bottom >= low else 0)]
+    return int(min((y for y in spots if low <= y <= high), key=lambda y: abs(y - want), default=want) + 0.5)
+
+
+def _gaps(things: list, high: int) -> list[tuple[float, float]]:
+    """맨 위부터 ``high`` 까지에서 아무것도 안 놓인 띠들의 (위, 아래)."""
+    gaps, end = [], 0
+    for top, bottom in sorted(thing for thing in things if thing[0] < high):
+        if top > end + 1:
+            gaps.append((end, top))
+        end = max(end, bottom)
+    return [*gaps, (end, high)] if end < high else gaps
+
+
+def _still(send, width: int, height: int) -> bytes:
+    """맨 위부터 ``height`` 까지의 PNG — 잇달아 찍은 두 장이 같으면 멎은 것이다. 끝내 안 멎으면 ``STILL_S`` 에 찍힌 것을 낸다."""
+    shot = {"format": "png", "captureBeyondViewport": True, "clip": {"x": 0, "y": 0, "width": width, "height": height, "scale": 1}}
+    until, last, data = time.monotonic() + STILL_S, None, send("Page.captureScreenshot", shot)["data"]
+    while data != last and time.monotonic() < until:
+        last, data = data, send("Page.captureScreenshot", shot)["data"]
+    return base64.b64decode(data)

@@ -265,7 +265,7 @@ def carried(found: dict, apart: bool, without: list[str]) -> tuple[dict, list[st
 
 
 def lost_figures(sent: int, raw: bytes) -> int:
-    """원문에 박아 보낸 그림 가운데 받은 판에 안 앉은 수 — 모델이 자리 줄을 지우면 아뜰리에는 그 그림을 아무 데도 안 놓는다."""
+    """원문과 잠긴 첨부에서 보낸 그림(``sent``) 가운데 받은 판에 안 앉은 수 — 모델이 자리 줄을 지우면 아뜰리에는 그 그림을 아무 데도 안 놓는다."""
     return max(sent - len(set(SEATED_FIGURE.findall(raw))), 0)
 
 

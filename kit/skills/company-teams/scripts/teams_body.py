@@ -200,6 +200,11 @@ def short_name(name: str) -> str:
     return re.split(r"[\s(_/\[]", name, maxsplit=1)[0]
 
 
+def called_name(name: str) -> str:
+    """사람이나 모델이 적은 「@홍길동 과장님」이든 앱의 온 이름이든 → 「홍길동」."""
+    return short_name(name.strip().lstrip("@")).removesuffix("님")
+
+
 def _callable(people: dict[str, str]) -> dict[str, tuple[str, str]]:
     """사람이 부를 이름 → (온 이름, id), 긴 이름부터. 「홍길동(HONG)_과장」 은 홍길동으로도 부른다 — 둘에 걸리는 부름은 뺀다."""
     calls: dict[str, set[tuple[str, str]]] = {}

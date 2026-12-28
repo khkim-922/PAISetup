@@ -86,7 +86,7 @@ def _bare(m: T.Message, order: O.Order, work, left: bool, names: list[str]) -> s
         return OTHER
     if work and m.conv == R.SELF_CHAT or (work or left) and _answers_work(m, names):
         return OURS if work else BACK
-    return HINT if work and work.run and order.kind == O.STOP else OTHER
+    return HINT if work and (work.run and order.kind == O.STOP or order.kind == O.END) else OTHER
 
 
 def _answers_work(m: T.Message, names: list[str]) -> bool:

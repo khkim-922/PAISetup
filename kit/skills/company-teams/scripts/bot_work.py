@@ -11,10 +11,12 @@
     desk.came_late(m)           # 프로그램이 꺼져 있던 동안의 글이 이제 온 것
     desk.tick()                 # 지켜보는 판마다 — 하는 중이라는 알림 · 끈 방 · 오래 말 없는 방
     desk.quiet()                # 하는 일도 기다리는 말도 아직 못 올린 답도 없나
+    tidied(m)                   # 「나에게 채팅」에서 봇을 부르신 듯한 글을 부르는 꼴로 — 듣기 전에 한 번 한다
     desk.close()                # 하던 일을 멈추고 남은 말을 올린 뒤 돌아온다
 
 켠 사람이 친 말만 넘긴다 — 남의 글, 봇의 글, 이 손이 보낸 글(``teams_send.by_hand``)은 아니다. 앞의 일이 도는 동안 온 말은 줄을 서고, 그 말이 도는 일을 두고 한 말인지 뜻으로 가려
-(``bot_work_sense``) 멈추거나 · 어디까지 됐는지 대거나 · 그대로 줄에 둔다. 한 말에 둘이 들었으면 둘 다 한 번씩 한다.
+(``bot_work_sense``) 멈추거나 · 어디까지 됐는지 대거나 · 그대로 줄에 둔다. 한 말에 둘이 들었으면 둘 다 한 번씩 한다. 다른 분과 말을 주고받으며 챙기는 일(``bot_charge``)은
+방의 이 대화와 따로 선다. 켠 사람의 말이 그런 일에 하신 것인지는 귀(``bot_owner_ear``)가 먼저 가른다.
 
 조각마다 일 하나다 — 방 하나의 지금 ``bot_work_room`` · 방의 표와 줄 ``bot_work_floor`` · 대화를 여는 것 ``bot_work_open`` · 무엇으로 할지 여쭙는 것 ``bot_work_asking`` · 말 하나를 하는 것
 ``bot_work_turn`` · 방을 지켜보는 것 ``bot_work_keep`` · 꺼졌다 뜬 뒤 ``bot_work_back`` · 짧은 말의 뜻 ``bot_work_orders`` · 한 차례를 돌리는 것 ``bot_work_run`` · 어느 도구인가 ``bot_work_tool`` · 방에 하는 말 ``bot_work_words`` · 올리는 것
@@ -24,9 +26,13 @@
 from __future__ import annotations
 
 import functools
+import time
 from collections.abc import Callable
 from dataclasses import replace
+from pathlib import Path
 
+import bot_clerk_book as B
+import bot_link_words as LW
 import bot_marks as M
 import bot_settings as S
 import bot_work_ear as E
@@ -37,9 +43,13 @@ import bot_work_sense as C
 import bot_work_told as A
 import bot_work_words as W
 import teams_cache as T
+import teams_rooms as R
+import teams_send as D
+from bot_charge import Charges
 from bot_lines import Lines
 from bot_link import Links
 from bot_link_book import Link
+from bot_owner_ear import Ear
 from bot_work_asking import Asking, menu
 from bot_work_back import Back
 from bot_work_floor import Floor, posted_in
@@ -50,6 +60,8 @@ from bot_work_sense import Heard
 from bot_work_turn import Turns
 from teams_shelf import shelf
 
+ANSWERS_IN_MS = 10 * 60 * 1000      # 봇이 되물은 뒤 이 안에 그냥 적은 말은 그 답이다
+
 
 class Desk:
     def __init__(self, state: dict, heard: float = 0, pass_on: Callable[[T.Message], None] = lambda m: None) -> None:
@@ -58,9 +70,11 @@ class Desk:
         self._lines, self._voice = self._floor.lines, self._floor.voice
         self._asking, self._pass_on = Asking(self._floor), self._to_light(pass_on)
         self._opening = Opening(self._floor, self._asking, self._pass_on)
-        self._links = Links(self._floor, self._from_bot)
-        Turns(self._floor, self._asking, self._pass_on, self._links.ask)
-        self._back = Back(self._floor, self._asking, heard)
+        self._links = Links(self._floor, self._from_bot, lambda: self._ear.settled())
+        self._charges = Charges(self._floor, self._links, self._pass_on, lambda: self._ear.settled(), self._from_charge)
+        self._ear = Ear(self._floor, lambda: [*self._charges.open(), *self._links.open()], self._beyond)
+        Turns(self._floor, self._asking, self._pass_on, self._links.ask, self._charges.take, self._links.known)
+        self._back = Back(self._floor, self._asking, heard, self._ear.claims)
         self.short_gap, self._keeping = self._back.short_gap, Keeping(self._floor, self._back)
         self._back.take_over()
 
@@ -76,8 +90,12 @@ class Desk:
     # ── 듣기 ──────────────────────────────────────────────────────────────
 
     def takes(self, m: T.Message, waited: bool = False) -> bool:
-        if self._links.takes(m):
+        if self._links.takes(m) or self._charges.takes(m) or self._ear.takes(m):
             return True
+        return self._here(m, waited)
+
+    def _here(self, m: T.Message, waited: bool = False) -> bool:
+        """챙기는 일도 봇끼리의 부탁도 아닌 말 — 이 방의 대화가 맡을 것이면 참."""
         room = S.room_of(S.config(), m.conv)
         if not room:
             return False
@@ -85,7 +103,7 @@ class Desk:
             work = self._rooms.get(m.conv)
             came, (what, order, m, bare, loose) = m, self._floor.heard(m, room, work)
             if bare and not waited and self._senses.busy(m.conv):      # 앞의 글이 업무 모드를 부른 것인지 읽는 중이다 — 다 읽은 뒤에 듣는다
-                self._senses.put(m.conv, functools.partial(self.takes, came, waited=True))
+                self._senses.put(m.conv, functools.partial(self._here, came, waited=True))
                 return True
             if what == E.OTHER:
                 return False
@@ -103,25 +121,34 @@ class Desk:
             return True
 
     def came_late(self, m: T.Message) -> None:
-        """꺼져 있던 동안의 글 — 다른 분의 봇과 하는 일은 늦게 와도 그대로 잇는다."""
-        if not self._links.takes(m):
+        """꺼져 있던 동안의 글 — 다른 분의 봇과 하는 일과 챙기는 일은 늦게 와도 그대로 잇는다."""
+        if not (self._links.takes(m) or self._charges.takes(m) or self._ear.takes(m, late=True)):
             self._back.came_late(m)
 
+    def _beyond(self, m: T.Message, late: bool) -> None:
+        """귀가 읽어 보니 걸려 있는 일에 하신 말이 아니다 — 읽기 전에 갔을 길로 보낸다."""
+        if late:
+            self._back.came_late(m)
+        elif not self._here(m) and M.CALL in m.own:
+            S.answered(self._floor.state, m.cmid)
+            self._pass_on(m)
+
     def tick(self) -> None:
+        self._ear.tick()
         self._keeping.tick()
         self._links.tick()
+        self._charges.tick()
 
     def takes_now(self, m: T.Message) -> bool:
         """기다리는 동안 지우셨거나 고치셨으면 그대로 따른다."""
-        return self.takes(_latest(m))
+        return self._here(_latest(m))
 
     def hand(self, m: T.Message) -> None:
         """부르는 말만 떼고 친 그대로 넘긴다. 가르는 동안 지우셨거나 그 방을 끄셨으면 안 하고, 고치셨으면 고친 말로 한다."""
         m = _latest(m)
         if m.deleted or not S.room_of(S.config(), m.conv):
             return
-        said = M.called(m.words, S.alias_of(m.conv))
-        m = replace(m, words=m.words if said is None else said)
+        m = replace(m, words=M.bare(m.words, [S.alias_of(m.conv)]))
         with self._held:
             self._hand(m, O.RESUME if O.BACK.fullmatch(m.own) else "")
 
@@ -133,8 +160,11 @@ class Desk:
             return self._queue(work, m, bare=bare, notes=notes)
         self._queue(self._open(Work(m.conv, since=m.at, handed=True), how, m), m, late=False, bare=bare, notes=notes)
 
-    def _from_bot(self, link: Link, note: str) -> bool | None:
-        """다른 분의 봇이 보낸 것을, 그 부탁을 건 대화에 그때 시키신 말과 함께 넘긴다 — 그 방이 일하거나 여쭙는 중이면 None(줄에 세우면 앞의 일이 멈출 때 함께 버려진다), 그 대화를 이미 끝내셨으면 거짓."""
+    def _from_bot(self, link: Link, what: str, text: str, paths: list[Path]) -> bool | None:
+        """다른 분의 봇이 보낸 것을, 그 부탁을 건 쪽에 넘긴다 — 맡은 일이 건 것이면 그 일에, 대화가 건 것이면 그 대화에 그때 시키신 말과 함께 넘긴다 — 그 방이 일하거나 여쭙는 중이면 None(줄에 세우면 앞의 일이 멈출 때 함께 버려진다), 그 대화를 이미 끝내셨으면 거짓."""
+        if link.charge:
+            return self._charges.from_bot(link.charge, what, text, paths)
+        note = LW.came(link.who, link.words, what, text, paths)
         with self._held:
             work = self._rooms.get(link.conv)
             if self._floor.busy(link.conv):
@@ -147,12 +177,29 @@ class Desk:
                 if row is None or row["over"] or row["session"] != link.session:
                     return False
                 work = self._open(Work(link.conv, since=m.at, handed=True), O.RESUME, m)
-            said = M.called(m.words, S.alias_of(link.conv))
-            m = replace(m, words=m.words if said is None else said, cmid=f"{m.cmid}/{link.id}/{link.got}")
-            work.waiting.append(Said(m, late=False, state=READY, notes=(note,)))
-            self._floor.save(work)
-            self._floor.next(work)
-            return True
+            m = replace(m, words=M.bare(m.words, [S.alias_of(link.conv)]), cmid=f"{m.cmid}/{link.id}/{link.got}")
+            return self._ready(work, m, note)
+
+    def _from_charge(self, errand: str, job: str, note: str) -> bool | None:
+        """켠 사람이 하라고 하신, 챙기는 일(``errand``)의 할 것을 「나에게 채팅」의 대화에 넘긴다 — 대화가 없으면 연다. 그 방이 일하거나 여쭙는 중이면 None, 그 방에 봇이 꺼져 있으면 거짓."""
+        with self._held:
+            work = self._rooms.get(R.SELF_CHAT)
+            if self._floor.busy(R.SELF_CHAT) or self._floor.asks(R.SELF_CHAT) or work and work.ending:
+                return None
+            if not S.room_of(S.config(), R.SELF_CHAT):
+                return False
+            now = int(time.time() * 1000)
+            m = T.Message(R.SELF_CHAT, f"{errand}/{now}", now, "", "", "", job, job, 0, "", False, now, mine=True)      # 방에 선 글이 아니다 — 하신 「응」을 옮기면 그 대화가 앞에 여쭌 것의 답으로 읽는다
+            work = work or self._open(Work(R.SELF_CHAT, since=now, handed=True), "", m)
+            work.errand = errand
+            return self._ready(work, m, note)
+
+    def _ready(self, work: Work, m: T.Message, note: str) -> bool:
+        """읽을 것 없이 바로 할 말 — 프로그램이 넘기는 일이다."""
+        work.waiting.append(Said(m, late=False, state=READY, notes=(note,)))
+        self._floor.save(work)
+        self._floor.next(work)
+        return True
 
     def _open(self, work: Work, how: str, m: T.Message, loose: bool = False) -> Work:
         self._rooms[work.conv] = work
@@ -292,14 +339,16 @@ class Desk:
 
     def quiet(self) -> bool:
         with self._held:
-            return self._voice.quiet() and self._links.quiet() and not any(w.run or any(x.state != HELD for x in w.waiting) or w.ending or not w.tool for w in self._rooms.values())
+            return self._voice.quiet() and self._ear.quiet() and self._links.quiet() and self._charges.quiet() and not any(w.run or any(x.state != HELD for x in w.waiting) or w.ending or not w.tool for w in self._rooms.values())
 
     def close(self, again: bool = False) -> None:
         """``again`` 이면 곧 새 판이 이어 받는다 — 방을 업무 모드로 둔 채 말없이 나온다."""
         with self._held:
             for work in [] if again else list(self._rooms.values()):
                 self._floor.leave(work, off(work))
+        self._ear.close()
         self._links.close()
+        self._charges.close(again)
         self._senses.close()
         self._lines.close()
         self._voice.close()
@@ -307,6 +356,25 @@ class Desk:
 
 def _latest(m: T.Message) -> T.Message:
     try:
-        return next((x for x in shelf.read().messages if x.conv == m.conv and x.cmid == m.cmid and x.version >= m.version), m)
+        return tidied(next((x for x in shelf.read().messages if x.conv == m.conv and x.cmid == m.cmid and x.version >= m.version), m))
     except T.CacheError:
         return m
+
+
+def tidied(m: T.Message) -> T.Message:
+    """「나에게 채팅」에서 봇을 부르신 듯한 글을 부르는 꼴로 고친다 — 느낌표를 빼셨거나 한 글자를 틀리셨거나, 봇이 방금 되물은 것에 그냥 답하셨다. 봇 말고는 읽을 이가 없는 방이라 그렇게 읽어도 된다."""
+    alias = S.alias_of(m.conv)
+    names = [*S.names_of(m.conv, alias), *(name for clerk in B.every() for name in clerk.names)]
+    if m.conv != R.SELF_CHAT or not m.mine or m.deleted or D.by_hand(m.id) or not m.own.strip() or M.any_bot(m.own) or any(M.called(m.own, name) is not None for name in names):
+        return m
+    exact = next((name for name in names if M.typed(m.own, name) is not None and m.own.lstrip("! ").startswith(name)), None)
+    name = exact or (alias if M.typed(m.own, alias) is not None else "")
+    if name:
+        return replace(m, words=f"{M.CALL}{name} {M.typed(m.words.strip(), name) or ''}".rstrip())
+    return replace(m, words=f"{M.CALL}{alias} {m.words}") if not m.own.startswith(M.CALL) and not m.quoted and _just_asked(m) else m
+
+
+def _just_asked(m: T.Message) -> bool:
+    """바로 앞의 글이 가벼운 답이고 물으며 맺었나."""
+    before = max((x for i, x in posted_in(m.conv).items() if i < m.id), key=lambda x: x.id, default=None)
+    return bool(before and M.CHATTING.partition("}")[2] in before.own.partition("\n")[0] and M.any_bot(before.own) and W.asks(before.own) and m.at - before.at < ANSWERS_IN_MS)

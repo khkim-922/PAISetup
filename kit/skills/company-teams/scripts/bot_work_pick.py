@@ -4,6 +4,7 @@
 
     pick = pick_of(said)                      # 고른 것(``Pick``) — 그런 말이 아니면 None
     agrees(said) · declines(said)             # 여쭌 말에 「응」인가 · 「아니」인가
+    of_sending(said)                          # 「보내 드릴까요」에 그 말로 하신 답(「보내」 · 「보내지 마」)을 위의 둘이 아는 말로
     cued(said)                                # 고르는 말이 섞였을 수 있나 — 참이면 ``bot_work_sense`` 가 뜻으로 가른다
     answers(said) · vague(pick)               # 여쭌 말의 답인가 · 모델이 아니라 하던 일에 한 말일 수도 있는 것인가(「더 좋은 걸로」 · 「원래대로」)
     word = spoken(model)                      # 사람이 부르는 이름 — 「오푸스」 · 「솔(gpt-6.1-sol)」. 모르는 것이면 받은 그대로
@@ -47,7 +48,11 @@ def _either(table: dict[str, str]) -> str:
 PICK = re.compile(rf"{LEAD}(?:{_either(APPS)})?(?:의|에서)?(?:(?:{_either(MODEL)})|(?P<whole>{WHOLE}))?(?:모델)?(?:으로|로|을|를)?{DO}")
 CUE = re.compile("|".join([*APPS.values(), *(v for k, v in FAMILIES.items() if k != "sol"), r"솔(?:로|$)|\bsol\b", *(MODEL[k] for k in (*TIERS, BETTER, LIGHTER, LIGHTEST, BACK)), WHOLE, "모델"]))
 YES = re.compile(rf"(?:(?:응|웅|어|네|넵|넹|넷|예|그래|그럼|좋아|좋지|좋습니다|맞아|ㅇㅇ|ㅇㅋ|ㅇ|오케이|오키|ok|okay|yes|고고|ㄱ+|이대로|그대로|그래도|그렇게|그걸로|이걸로|바로|얼른|시작|진행|부탁|해|가|하){END})+")
-NO = re.compile(r"(?:음|그냥)*(?:(?:아니야?|아냐|아니요|아니오|아뇨|ㄴㄴ|노|no|취소|됐어|됐다|관둘래|관두자|안할래|안해|하지마|하지말자|나중에|다음에)(?:해|해줘|해주세요|요|할게요?|하자)?)+")
+NO = re.compile(r"(?:음|그냥)*(?:(?:아니야?|아냐|아니요|아니오|아뇨|ㄴㄴ|노|no|취소|됐어|됐다|관둘래|관두자|안할래|안해|하지마|하지말자|냅둬|놔둬|나중에|다음에)(?:해|해줘|해주세요|요|할게요?|하자)?)+")
+
+
+KEEP = re.compile(r"보내지\s*(?:마|말)\S*(?:\s*(?:줘|주세요))?|안\s*(?:돼|됩니다|보내)\S*")
+SEND = re.compile(r"(?:찾아\s*)?보내\s*(?:줘|주세요|주시면\s*됩니다|드려|드리세요|도\s*(?:돼|됩니다|좋습니다|좋아))요?|(?:찾아\s*)?보내(?:요|라)?(?=[\s.!~]|$)")
 
 
 class Pick(NamedTuple):
@@ -74,6 +79,10 @@ def agrees(said: str) -> bool:
 
 def declines(said: str) -> bool:
     return bool(NO.fullmatch(_bare(said)))
+
+
+def of_sending(said: str) -> str:
+    return SEND.sub("해 줘", KEEP.sub("하지 마", said))
 
 
 def answers(said: str) -> bool:

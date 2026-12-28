@@ -17,6 +17,7 @@ from typing import Any
 
 import bot_answer as A
 import bot_chatted as C
+import bot_send as W
 import bot_settings as S
 import bot_surprise as V
 import bot_talk as K
@@ -34,6 +35,7 @@ from teams_shelf import shelf
 SURPRISE_SHARE = 1 / 10       # 답을 보낸 뒤 돌발 한마디가 나오는 몫
 SURPRISE_LEAST = 10           # 그간 글이 이보다 적으면 사람과 방을 두고 말하지 않고 엉뚱한 짓만 한다
 NOT_HERE = "여기서는 하지 못하는 일입니다."
+HERE = "네, 무엇을 도와드릴까요? 「!{alias} 내일 일정 알려 줘」처럼 이름 뒤에 이어 적어 주시면 됩니다."
 NO_CACHE = "이 PC 의 Teams 캐시를 못 읽어 답하지 못했습니다. 다시 불러 주세요."
 
 
@@ -42,11 +44,10 @@ class ItIsWork(Exception):
 
 
 def question_in(m: T.Message, room: dict | None, since: float, done: list[str]) -> str | None:
-    """이 글이 지금 답할 물음이면 별명 뒤의 말(답장에 별명만 쳤으면 ""), 아니면 None."""
+    """이 글이 지금 답할 물음이면 별명 뒤의 말(별명만 쳤으면 ""), 아니면 None."""
     if not room or not (m.mine or room.get("everyone")) or m.deleted or m.at < max(since, room.get("since", 0)) or m.cmid in done:
         return None
-    question = called(m.own, room["alias"])
-    return question if question or m.quoted else None
+    return called(m.own, room["alias"])
 
 
 def ask(m: T.Message, alias: str, prompt: str) -> str:
@@ -95,13 +96,13 @@ def settle(m: T.Message, room: dict, before: dict[str, str | bool], wishes: dict
 
 def answer_one(m: T.Message, question: str, room: dict) -> bool:
     """물음 하나에 답해 보낸다 — AI 의 답이 갔고 방이 아직 켜져 있으면 참. 켠 사람의 일감이면 ``ItIsWork``."""
-    if G.login_needed():      # 붙어 보면 로그인 창이 뜬다 — 사람이 login 으로 이을 때까지 안 붙는다
+    if W.needs_login(m.conv):      # 붙어 보면 로그인 창이 뜬다 — 사람이 login 으로 이을 때까지 안 붙는다
         note(f"{m.cmid} skipped login_needed")
         return False
     alias, answered, wishes = room["alias"], False, {}
     before = S.settings(m.conv, room)
     try:
-        body, reply_to = A.compose(m, question, S.names_of(m.conv, alias), functools.partial(ask, m, alias))
+        body, reply_to = A.compose(m, question, S.names_of(m.conv, alias), functools.partial(ask, m, alias)) if question or m.quoted else (HERE.format(alias=alias), 0)
         body, wishes = N.taken(body)
         if wishes:
             body = "\n".join(filter(None, (body, granted(m, room, wishes))))
@@ -164,7 +165,7 @@ def passed(m: T.Message, state: dict, hand: Callable[[T.Message], None]) -> None
     """업무 모드가 받았다가 물음이나 방의 설정이라 돌려준 글 — 이미 받은 말로 적혀 있다."""
     room = S.room_of(S.config(), m.conv)
     if room and not m.deleted:
-        reply(m, called(m.own, room["alias"]) or m.own, room, state, hand)
+        reply(m, called(m.words, room["alias"]) or m.own, room, state, hand)
 
 
 def reply(m: T.Message, question: str, room: dict, state: dict, hand: Callable[[T.Message], None]) -> None:
