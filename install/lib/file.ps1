@@ -334,6 +334,18 @@ function ConvertTo-PlainJson($Value, [string]$Pad = '') {
   return "{`n" + (@($items) -join ",`n") + "`n$Pad}"
 }
 
+# 걷은 우리 훅의 등록 — 배포가 한때 저장소 설정(`.claude/settings.json`)에 뿌렸고 지금 씨앗은 그 훅을 안 거는 명령 글이다. 훅 파일은 저장소에 남아 있고
+#   우리 표지를 단 적이 없는 것도 있어, 우리 것인지는 이 글로만 가른다 — 글이 한 자라도 다르면 사람의 등록이다.
+# 씨앗에서 훅의 등록을 걷으면 그 훅이 쓴 글을 다 여기 더한다 — 배포본 검사(claude-config `scripts/check-dist-hook-handoff.ps1`)가 그 파일의 이력과
+#   견준다. 씨앗이 아직 거는 훅의 옛 꼴은 넣지 않는다 — 지우기만 하는 판(`-RetiredOnly`)이 그 훅을 꺼 버린다.
+function Get-RetiredHookCmds {
+  @('. "$CLAUDE_PROJECT_DIR/.claude/hooks/gate-bypass-ask.sh"'
+    '"$CLAUDE_PROJECT_DIR/.claude/hooks/gate-bypass-ask.sh"'
+    '"$CLAUDE_PROJECT_DIR/.claude/hooks/bash-backslash-deny.sh"'
+    '"$CLAUDE_PROJECT_DIR/.claude/hooks/utf8-bom.sh"'
+    '$CLAUDE_PROJECT_DIR/.claude/hooks/utf8-bom.sh')
+}
+
 # 저장소 설정(`.claude/settings.json`)에서 우리 항목만 홈 씨앗의 지금 판으로 맞춘다( 「저장소 설정」). 그 파일은 사람이 많이
 #   고친다 — 우리 항목 밖의 키 · 값 · 훅은 안 건드린다:
 #   · 엄격한 JSON 만 고친다 — Claude Code 는 엄격하지 않은 파일(작은따옴표 · 앞의 0 · 꼬리 쉼표 · 주석)을 통째로 안 읽는데, PowerShell 5.1 의
@@ -343,7 +355,8 @@ function ConvertTo-PlainJson($Value, [string]$Pad = '') {
 #     안 고친다 — PowerShell 의 표는 그 둘을 한 이름으로 다뤄 엉뚱한 키에 쓴다. 한 표에 대소문자만 다른 두 키가 함께 서면(`hooks` 와 `Hooks`)
 #     PowerShell 5.1 의 `ConvertFrom-Json` 이 던져 못 고친다 — 그 말이 두 키 이름을 댄다. `env` 안의 키만은 대소문자를 안 가린다 — 윈도의
 #     환경 변수 이름이 그렇다(사람의 `pythonutf8` 은 같은 변수다)
-#   · 우리 항목 — 훅 명령 객체의 명령이 홈 씨앗 저장소 설정의 등록 명령과 글이 같은 것, 또는 앞의 점(`. `) · 따옴표를 벗기면
+#   · 우리 항목 — 훅 명령 객체의 명령이 홈 씨앗 저장소 설정의 등록 명령이나 걷은 우리 훅의 등록(`Get-RetiredHookCmds`)과 글이 같은 것, 또는 앞의
+#     점(`. `) · 따옴표를 벗기면
 #     `$CLAUDE_PROJECT_DIR/.claude/hooks/<이름>` 이고 그 이름이 홈 씨앗이 싣는 훅(`<씨앗>/.claude/hooks/` 의 파일)이거나 · 저장소에 그 파일이 없거나(걷은 우리 훅의 남은 등록 — Dropped 에 댄다) · 저장소의
 #     그 파일이 우리 표지를 든 것. 그 파일이 있고 표지가 없으면 그 사람의 훅이라 말없이 둔다. 이름에 경로에 못 쓰는 글자가
 #     들면 파일일 수 없어 우리 것이 아니다
@@ -353,8 +366,9 @@ function ConvertTo-PlainJson($Value, [string]$Pad = '') {
 #   · `permissions` 와 그 밖의 키는 안 본다 — 우리 것과 사람 것을 가를 길이 없다
 # 쓸 글은 위 꼴(`ConvertTo-PlainJson`)로 다시 짓고, 원래 파일의 줄끝 · BOM 을 따른다. 뜻이 안 바뀌면(맞춘 뒤의 글과 맞추기 전 글을 같은 꼴로
 #   지어 견준다) 안 쓴다.
-# 내는 것 — @{ Ok; Changed; Bytes; Why; Fix; Dropped }. 못 고치면 Ok 가 거짓이고 안 쓴다 — Why · Fix 가 그 까닭과 길이다
-function Merge-RepoSettings([string]$Path, [string]$SeedPath, [string]$Repo, [string]$SeedHooks) {
+# `-RetiredOnly` — 걷은 우리 훅의 등록만 걷는다. 씨앗을 안 읽고 아무것도 더하지 않는다.
+# 내는 것 — @{ Ok; Changed; Bytes; Why; Fix; Dropped }. Dropped 는 걷은 우리 훅의 등록 가운데 지운 것의 훅 이름이다. 못 고치면 Ok 가 거짓이고 안 쓴다 — Why · Fix 가 그 까닭과 길이다
+function Merge-RepoSettings([string]$Path, [string]$SeedPath, [string]$Repo, [string]$SeedHooks, [switch]$RetiredOnly) {
   $res = @{ Ok = $false; Changed = $false; Bytes = $null; Why = ''; Fix = ''; Dropped = @() }
   $jsonFix = '그 파일을 엄격한 JSON 으로 바로잡은 뒤(편집기가 문법 오류 자리를 짚는다) 설치를 다시 누른다 — 그 사이 그 파일은 그대로다'
   # 엄격한 JSON 인데 꼴이 다른 것 — 편집기는 짚을 오류가 없다
@@ -393,7 +407,8 @@ function Merge-RepoSettings([string]$Path, [string]$SeedPath, [string]$Repo, [st
   foreach ($k in @('hooks', 'env')) { $tw = & $twinOf $obj $k; if ($tw) { return (& $refuse "키 $tw 가 우리 키 $k 와 대소문자만 달라" (& $caseFix $k)) } }
   $hooksProp = & $propOf $obj 'hooks'
   if ($hooksProp -and $hooksProp.Value -isnot $pso) { return (& $refuse 'hooks 가 표가 아니라' $shapeFix) }
-  $seedObj = [IO.File]::ReadAllText($SeedPath) | ConvertFrom-Json
+  $seedObj = if ($RetiredOnly) { [pscustomobject]@{} } else { [IO.File]::ReadAllText($SeedPath) | ConvertFrom-Json }
+  $retired = @(Get-RetiredHookCmds)
   if ($hooksProp) {
     foreach ($sev in @($seedObj.hooks.PSObject.Properties)) { $tw = & $twinOf $hooksProp.Value $sev.Name; if ($tw) { return (& $refuse "hooks.$tw 가 이벤트 $($sev.Name) 와 대소문자만 달라" (& $caseFix $sev.Name)) } }
     foreach ($ev in @($hooksProp.Value.PSObject.Properties)) { if ($ev.Value -isnot [System.Collections.IList]) { return (& $refuse "hooks.$($ev.Name) 가 목록이 아니라" $shapeFix) } }
@@ -401,7 +416,7 @@ function Merge-RepoSettings([string]$Path, [string]$SeedPath, [string]$Repo, [st
   $envProp = & $propOf $obj 'env'
   if ($envProp -and $envProp.Value -isnot $pso) { return (& $refuse 'env 가 표가 아니라' $shapeFix) }
   $before = ConvertTo-PlainJson $obj
-  $shipped = @(Get-ChildItem -LiteralPath $SeedHooks -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+  $shipped = if ($RetiredOnly) { @() } else { @(Get-ChildItem -LiteralPath $SeedHooks -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) }
   # 씨앗이 등록한 명령 — 글이 같으면 꼴을 안 묻고 우리 것이다. 지금 판의 꼴을 씨앗 파일 하나가 들어, 씨앗이 등록 꼴을 바꿔도 이미 지금
   #   판인 등록을 사람 것으로 두고 씨앗의 것을 또 더하지 않는다
   $seedCmds = @(foreach ($sev in @($seedObj.hooks.PSObject.Properties)) { foreach ($sg in @($sev.Value)) { foreach ($sh in @($sg.hooks)) { if ($sh.command) { [string]$sh.command } } } })
@@ -425,7 +440,12 @@ function Merge-RepoSettings([string]$Path, [string]$SeedPath, [string]$Repo, [st
             $cp = if ($h -is $pso) { & $propOf $h 'command' } else { $null }
             if ($cp -and $seedCmds -ccontains [string]$cp.Value) { $removed = $true; continue }
             $n = if ($cp) { & $nameOf $cp.Value } else { '' }
-            if ($n) {
+            if ($cp -and $retired -ccontains [string]$cp.Value) {
+              $removed = $true
+              if ($res.Dropped -notcontains $n) { $res.Dropped += $n }
+              continue
+            }
+            if ($n -and -not $RetiredOnly) {
               $file = Join-Path $Repo ".claude\hooks\$n"
               $gone = -not (Test-Path -LiteralPath $file -PathType Leaf)
               if (($shipped -contains $n) -or $gone -or (Test-OurMark $file ".claude/hooks/$n")) {
@@ -516,7 +536,7 @@ function Test-OurMark([string]$Path, [string]$Rel) {
 #   SettingsNote; Dropped; Blocked }:
 #   Fix — 손으로 고치는 길 한 줄. 설정 저장소 꼴만 여기서 짓고, 형제 꼴은 갈기(`Invoke-HookRefresh`)나 작업 루트 훑기가 그 결과대로 짓는다
 #   그 밖은 비어 나온다. 갈기와 넘길 자리를 고르는 줄이 채운다 — 쓴 파일 · 그 가운데 덮은 파일 · 우리 항목만 고친 파일 · 우리 표지가 없어 둔
-#     파일 · 저장소 설정을 못 고친 까닭 · 저장소 설정에서 걷은 파일 없는 우리 꼴 등록 · 설정 저장소 때문에 못 넘기는 까닭
+#     파일 · 저장소 설정을 못 고친 까닭 · 저장소 설정에서 지운, 걷은 우리 훅의 등록 · 설정 저장소 때문에 못 넘기는 까닭
 function Get-SessionHookGen([string]$Repo) {
   $hooks = Join-Path $Repo '.claude\hooks'
   $hook = Join-Path $hooks 'session-start.sh'
@@ -588,10 +608,11 @@ function Get-OutsideHop([string]$Root, [string]$Path) {
 #   없을 때).
 # 훅(`.claude/hooks/session-start.sh`)은 맨 뒤에 쓴다 — 쓰다 지면 기존 훅이 남아 다음 실행이 다시 기존 설치기 세대로 읽고 이어 간다. 먼저 쓴 것은
 #   씨앗과 같아 그때 건너뛴다.
+# `-RetiredOnly` — 저장소 설정 하나에서 걷은 우리 훅의 등록만 걷는다. 안 쓰는 자리는 위와 같다.
 # 내는 것 — @{ Ok; Why; Fix; Files; Overwrote; Edited; Kept; SettingsNote; Dropped }. Files 는 쓴 파일(저장소 상대 경로) · Overwrote 는 그
-#   가운데 있던 파일을 덮은 것 · Edited 는 우리 항목만 고친 것(저장소 설정) · Dropped 는 저장소 설정에서 걷은 파일 없는 우리 꼴 등록 — 쓰다 졌으면
+#   가운데 있던 파일을 덮은 것 · Edited 는 우리 항목만 고친 것(저장소 설정) · Dropped 는 저장소 설정에서 지운, 걷은 우리 훅의 등록 — 쓰다 졌으면
 #   그때까지 쓴 것
-function Update-OurRepoFiles([string]$Repo, [string]$Seed) {
+function Update-OurRepoFiles([string]$Repo, [string]$Seed, [switch]$RetiredOnly) {
   $out = @{ Ok = $false; Why = ''; Fix = ''; Files = @(); Overwrote = @(); Edited = @(); Kept = @(); SettingsNote = ''; Dropped = @() }
   $hookRel = '.claude/hooks/session-start.sh'
   $again = '설치를 다시 누른다'
@@ -610,7 +631,8 @@ function Update-OurRepoFiles([string]$Repo, [string]$Seed) {
       return $out
     }
     $todo = @(); $present = @()
-    foreach ($rel in @(Get-Content -LiteralPath $conf -Encoding UTF8 | ForEach-Object { ($_ -replace '#.*$', '').Trim() } | Where-Object { $_ })) {
+    $rels = if ($RetiredOnly) { @('.claude/settings.json') } else { @(Get-Content -LiteralPath $conf -Encoding UTF8 | ForEach-Object { ($_ -replace '#.*$', '').Trim() } | Where-Object { $_ }) }
+    foreach ($rel in $rels) {
       $from = Join-Path $Seed ($rel -replace '/', '\')
       if (-not (Test-Path -LiteralPath $from -PathType Leaf)) { continue }
       $to = Join-Path $root ($rel -replace '/', '\')
@@ -624,7 +646,7 @@ function Update-OurRepoFiles([string]$Repo, [string]$Seed) {
       if ($has) { $present += @{ Rel = $rel; From = $from; To = $to } }
       if ($has -and (Get-FileHash -LiteralPath $from).Hash -eq (Get-FileHash -LiteralPath $to).Hash) { continue }
       if ($has -and $rel -eq '.claude/settings.json') {
-        $m = Merge-RepoSettings $to $from $root (Join-Path $Seed '.claude\hooks')
+        $m = Merge-RepoSettings $to $from $root (Join-Path $Seed '.claude\hooks') -RetiredOnly:$RetiredOnly
         $out.Dropped = @($m.Dropped)
         if (-not $m.Ok) { $out.SettingsNote = "$($m.Why) · 고치는 길: $($m.Fix)"; continue }
         if ($m.Changed) { $todo += @{ Rel = $rel; To = $to; Has = $true; Bytes = $m.Bytes } }
@@ -737,7 +759,7 @@ function Write-RefreshLine([hashtable]$g) {
   $added = @($g.Refreshed | Where-Object { $changed -notcontains $_ })
   $parts = @("우리 파일을 지금 판으로 갈았다 — $($g.Repo)")
   if ($g.Overwrote.Count) { $parts += "덮은 것: $($g.Overwrote -join ' · ')" }
-  if ($g.Edited.Count) { $parts += "우리 항목만 고쳤다: $($g.Edited -join ' · ')$(if ($g.Dropped.Count) { " (파일이 없는 우리 훅 등록을 걷었다: $($g.Dropped -join ' · '))" })" }
+  if ($g.Edited.Count) { $parts += "우리 항목만 고쳤다: $($g.Edited -join ' · ')$(if ($g.Dropped.Count) { " (걷은 우리 훅의 등록을 지웠다: $($g.Dropped -join ' · '))" })" }
   if ($added.Count) { $parts += "새로 둔 것: $($added -join ' · ')" }
   if ($g.Kept.Count) { $parts += "우리 표지가 없어 둔 것: $($g.Kept -join ' · ')" }
   if ($changed.Count) { $parts += "바뀐 파일 하나 보기 git -C `"$($g.Repo)`" diff -- <파일> · 되돌리기 git -C `"$($g.Repo)`" checkout -- <파일>" }
@@ -754,19 +776,46 @@ function Write-HookNotice([hashtable]$o, [string]$Head) {
   if ($o.Fix) { Write-Host "     고치는 길: $($o.Fix)" }
 }
 
-# 작업 루트를 훑는다 — 바로 아래 저장소 가운데 칸에서 받지 않은 것의 기존 사본을 다룬다.
+# 저장소 설정에 남은 걷은 우리 훅의 등록을 지운다 — 세션 훅의 세대와 상관없이. 남으면 Copilot 이 그 등록을 PowerShell 로 돌려 지고, 지면 모든 셸 호출을
+#   막는다. 쓰기의 지킴은 `Update-OurRepoFiles` 가 든다.
+# 받는 것 — 저장소 · 홈 씨앗 · 안 고칠 까닭(비면 고친다)
+# 내는 것 — 그런 등록이 없으면 `$null`. 있으면 @{ Repo; Names; Cleared; Why; Fix } — 못 지웠으면 Why · Fix 가 까닭과 손으로 지우는 길이다
+function Clear-RetiredHookRegs([string]$Repo, [string]$Seed, [string]$Hold) {
+  $path = Join-Path $Repo '.claude\settings.json'
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+  $r = @{ Repo = $Repo; Names = @(); Cleared = $false; Why = $Hold; Fix = '' }
+  try {
+    $raw = [IO.File]::ReadAllText($path)
+    $cmds = @(Get-RetiredHookCmds | Where-Object { $raw.Contains((ConvertTo-PlainJson $_)) })
+    if (-not $cmds.Count) { return $null }
+    $r.Names = @($cmds | ForEach-Object { ($_ -split '/')[-1].Trim('"') } | Select-Object -Unique)
+    $r.Fix = "$path 의 hooks 에서 명령이 다음과 같은 항목을 지운다(그 묶음에 다른 훅이 없으면 묶음째) — $($cmds -join ' 또는 ')"
+    $m = Merge-RepoSettings $path '' $Repo '' -RetiredOnly
+    if ($m.Ok -and -not $m.Changed) { return $null }
+    if ($Hold) { return $r }
+    $u = Update-OurRepoFiles $Repo $Seed -RetiredOnly
+    $r.Cleared = [bool]$u.Files.Count
+    $r.Why = if ($m.Ok) { $u.Why } else { $m.Why }
+  } catch { $r.Why = "저장소 설정을 못 읽었다 — $($_.Exception.Message)" }
+  return $r
+}
+
+# 작업 루트를 훑는다 — 바로 아래 저장소의 기존 사본과, 걷은 우리 훅의 남은 등록을 다룬다. 칸에서 받은 것의 기존 사본은 부르는 쪽이 이미 다뤘다.
 #   칸에 저장소를 안 넣은 동료도 기존 설치 · 배포가 놓은 우리 훅을 작업 저장소에 든다. 작업 루트는 칸의 저장소를 받는 그
 #   자리(`$configRepoRoot`)다 — 배포가 형제를 두는 자리(`ROOT`)와 찾는 자가 형제를 보는 자리가 그 바로 아래다.
 #   · 형제 꼴 기존 사본 — 제작자 칸을 켰으면 칸에서 받은 것과 같은 지킴으로 간다(`Invoke-HookRefresh`). 끄면 알리기만 한다
 #   · 작업 루트 밖으로 이어진 갈래(정션 · 링크 폴더)인 아이 — 그 너머에 안 쓰고 알린다(`Get-OutsideHop` 과 같은 까닭 — 쓰면 작업 루트 밖에 앉는다)
 #   · 설정 저장소 꼴 기존 사본 — 안 쓰고 알린다
 #   · 넘기지 않는다 — 그 사람이 그 저장소의 훅에 설치를 맡긴 적이 없다
-#   우리 것이 아니거나 지금 판이면 말없이 지나간다. 갈래는 끝까지 따라가 실제 자리로 견준다 — 칸에서 받은 저장소나 앞서 본 아이를 다른 이름으로
+#   · 우리 것이 아니거나 지금 판 — 걷은 우리 훅의 등록만 지운다(`Clear-RetiredHookRegs` · 칸에서 받은 저장소도). 제작자 칸을 껐거나(칸에서 받은
+#     저장소는 빼고) · 설정 저장소 꼴이거나 · 작업 루트 밖이면 알리기만 한다. 그런 등록이 없으면 말없이 지나간다
+#   갈래는 끝까지 따라가 실제 자리로 견준다 — 칸에서 받은 저장소나 앞서 본 아이를 다른 이름으로
 #   가리키는 갈래는 두 번 안 본다(진짜 폴더를 먼저 본다).
-# 받는 것 — 작업 루트 · 칸에서 받은 저장소(그 자리에서 이미 다뤘다 — 두 번 안 본다) · 제작자 칸을 켰나 · 홈 씨앗
-# 내는 것 — 찾은 기존 사본의 가른 표 목록. 간 것은 「갈았다」 줄(`Write-RefreshLine`), 못 간 것 · 알릴 것은 `Write-HookNotice` 로 그 자리에서 낸다
+# 받는 것 — 작업 루트 · 칸에서 받은 저장소(기존 사본은 두 번 안 본다) · 제작자 칸을 켰나 · 홈 씨앗
+# 내는 것 — 찾은 기존 사본의 가른 표 목록. 간 것은 「갈았다」 줄(`Write-RefreshLine`), 못 간 것 · 알릴 것은 `Write-HookNotice` 로 그 자리에서 낸다.
+#   남은 등록은 목록에 안 들고 줄로만 낸다
 function Invoke-WorkRootScan([string]$Root, [string[]]$Handled, [bool]$CreatorOn, [string]$Seed) {
-  $found = @()
+  $found = @(); $regs = @()
   if (-not (Test-Path -LiteralPath $Root -PathType Container)) { return , $found }
   $rootFull = [IO.Path]::GetFullPath($Root).TrimEnd('\')
   # 실제 자리 — 갈래를 끝까지 따라간 전체 경로. 끝을 못 풀면 빈 글
@@ -781,18 +830,28 @@ function Invoke-WorkRootScan([string]$Root, [string[]]$Handled, [bool]$CreatorOn
       $cur = [IO.Path]::GetFullPath($tg).TrimEnd('\')
     }
     return '' }
-  $seen = @($Handled | Where-Object { $_ } | ForEach-Object { & $realOf $_ } | Where-Object { $_ })
+  $seen = @()
+  $given = @($Handled | Where-Object { $_ } | ForEach-Object { & $realOf $_ } | Where-Object { $_ })
   $kids = @(Get-ChildItem -LiteralPath $Root -Directory -Force -ErrorAction SilentlyContinue |
             Sort-Object -Property @{ Expression = { [bool]($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } }, Name)
   foreach ($d in $kids) {
     $real = & $realOf $d.FullName
     if ($real -and $seen -contains $real) { continue }
     if ($real) { $seen += $real }
+    $isGiven = $real -and $given -contains $real
+    $away = if ($real -and $real.StartsWith("$rootFull\", [StringComparison]::OrdinalIgnoreCase)) { '' }
+            else { "이 자리는 작업 루트 밖($(if ($real) { $real } else { '끝을 못 푼 갈래' }))으로 이어진 갈래라 설치가 그 너머에 안 쓴다" }
     $g = Get-SessionHookGen $d.FullName
-    if (-not $g -or -not $g.Ours -or $g.Current) { continue }
+    if (-not $g -or -not $g.Ours -or $g.Current) {
+      $hold = if ($away) { $away } elseif ($g -and $g.Shape -eq 'config') { '설정 저장소 꼴이라 설치기가 안 고친다' }
+              elseif (-not $CreatorOn -and -not $isGiven) { '제작자 칸을 꺼 두어 안 고쳤다' } else { '' }
+      $regs += @(Clear-RetiredHookRegs $d.FullName $Seed $hold | Where-Object { $_ })
+      continue
+    }
+    if ($isGiven) { continue }
     if ($g.Shape -eq 'sibling') {
-      if (-not ($real -and $real.StartsWith("$rootFull\", [StringComparison]::OrdinalIgnoreCase))) {
-        $g.Why = "$($g.Why) · 이 자리는 작업 루트 밖($(if ($real) { $real } else { '끝을 못 푼 갈래' }))으로 이어진 갈래라 설치가 그 너머에 안 쓴다"
+      if ($away) {
+        $g.Why = "$($g.Why) · $away"
         $g.Fix = '그 저장소를 작업 루트 안으로 옮기면 다음 설치가 같은 지킴으로 간다 · 이 훅을 안 쓰면 그 저장소의 .claude/hooks/session-start.sh 와 .claude/settings.json 의 SessionStart 줄을 걷는다'
       } elseif ($CreatorOn) { Invoke-HookRefresh $g $Seed }
       else { $g.Fix = '제작자 칸을 켜고 설치를 다시 누르면 설치가 같은 지킴으로 지금 판으로 간다 · 그 저장소에서 이 훅을 안 쓰면 .claude/hooks/session-start.sh 와 .claude/settings.json 의 SessionStart 줄을 걷는다' }
@@ -801,6 +860,11 @@ function Invoke-WorkRootScan([string]$Root, [string[]]$Handled, [bool]$CreatorOn
   }
   foreach ($g in @($found | Where-Object { $_.Refreshed.Count -and $_.Current })) { Write-RefreshLine $g }
   foreach ($o in @($found | Where-Object { -not $_.Current })) { Write-HookNotice $o '작업 루트의 이전 버전 훅 — 입력하지 않은 저장소' }
+  foreach ($r in $regs) {
+    if (-not $r.Cleared) { Write-HookNotice $r "걷은 우리 훅의 등록이 남았다($($r.Names -join ' · ')) — Copilot 의 셸이 막힐 수 있다"; continue }
+    $at = "git -C `"$($r.Repo)`""
+    Write-Host "  걷은 우리 훅의 등록을 지웠다($($r.Names -join ' · ')) — $($r.Repo) · 바뀐 것 보기 $at diff -- .claude/settings.json · 되돌리기 $at checkout -- .claude/settings.json · 그 저장소에서 보고 커밋한다" -ForegroundColor Green
+  }
   return , $found
 }
 
