@@ -17,6 +17,7 @@ from datetime import datetime
 import teams_cache as T
 
 SELF_CHAT = "48:notes"     # 나 자신과의 채팅 — 방 레코드가 없다
+APP_PREFIX = "48:"        # 앱이 제 일에 쓰는 자리의 머리 — 임시저장함(48:drafts) · 멘션 · 알림. 사람이 말하는 방은 SELF_CHAT 하나다
 SELF_WORD = "나"           # 사람이 그 방을 부르는 말
 SYSTEM_PREFIX = "ThreadActivity/"   # 사람 · 주제 바뀜 같은 방 알림 — 글 줄에 안 싣는다
 CALL_PREFIX = "Event/"     # 통화 · 회의의 시작과 끝 — 글자가 없으면 올린 것이 아니다
@@ -64,6 +65,11 @@ def kind_of(conv: str, thread: str) -> str:
 
 def room_key(room: str) -> str:
     return SELF_CHAT if room == SELF_WORD else room
+
+
+def spoken_in(conv: str) -> bool:
+    """사람이 말하는 방인가 — 앱이 제 일에 쓰는 자리면 거짓. 임시저장함에는 입력칸에 치다 만 글이 내가 보낸 글과 같은 꼴로 선다."""
+    return conv == SELF_CHAT or not conv.startswith(APP_PREFIX)
 
 
 def title_names(room: T.Room) -> set[str]:

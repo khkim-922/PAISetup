@@ -6,8 +6,9 @@
     heard.what · heard.order · heard.m · heard.bare · heard.loose      # 아래의 갈래 · 짧은 말이면 그 뜻 · 부르는 말을 뗀 글 · 부르지 않고 적었나 · 부르는 말이 가운데에 섰나
 
 사용자가 친 말만 일이 된다. 부르지 않고 적은 말을 어디까지 듣나는 방이 어떻게 열렸나로 갈린다.
-- 업무 모드 — 사용자가 켰으니 그 방에 적는 말을 다 듣는다
-- 맡은 일(``work.handed``) — 척척박사가 알아서 넘긴 것이라, 방 사람에게 하는 말이 섞인다. 부른 말과 이 일의 글에 건 답장만 듣는다. 혼자 보는 방에는 섞일 사람이 없어 그냥 적은 말도 듣는다
+- 켠 방 — 사용자가 켰으니 그 방에 적는 말을 다 듣는다
+- 맡은 일(``work.handed``) — 채팅하다 넘어온 것이라, 방 사람에게 하는 말이 섞인다. 부른 말과 이 일의 글에 건 답장만 듣는다. 혼자 보는 방에는 섞일 사람이 없어 그냥 적은 말도 듣는다
+이름을 부른 말은 어느 쪽이든 방을 맡은 대화가 다 받는다 — 가벼운 답이 가운데서 가르면 대화가 둘로 끊긴다. 시작할지 여쭌 참은 아직 맡기 전이라, 그 물음의 답만 받는다.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ import bot_work_pick as P
 import teams_cache as T
 import teams_rooms as R
 import teams_send as D
+from bot_answer import REPLY_ASK
+from bot_work_room import MODE
 from teams_shelf import shelf
 
 OTHER, AGAIN, BEGIN, OURS, HAND, BACK, HINT = "other", "again", "begin", "ours", "hand", "back", "hint"
@@ -44,7 +47,7 @@ def meant(m: T.Message, room: dict, work, done: list[str], left: bool = False) -
     begins = order.kind == O.START and called is not None
     loose = bool(called and not order.kind and m.mine and (work is None or work.handed) and O.named_in(called))
     names = S.names_of(m.conv, alias)
-    said = replace(m, words=order.first if begins else m.words if called is None else called)
+    said = replace(m, words=order.first if begins else m.words if called is None else called or (REPLY_ASK if m.quoted else ""))
 
     def it_is(what: str, bare: bool = False) -> Meant:
         return Meant(what, order, said, bare, loose)
@@ -66,10 +69,14 @@ def meant(m: T.Message, room: dict, work, done: list[str], left: bool = False) -
 
 
 def _called(m: T.Message, order: O.Order, work, left: bool, names: list[str]) -> str:
-    """이름을 부른 말 — 또렷한 것만 여기서 듣고, 나머지는 가벼운 답이 물음인지 일감인지 가른다."""
-    if work and (order.kind in SHORT or P.pick_of(order.first) or work.asking and (work.handed or P.answers(order.first) or P.cued(order.first))):
+    """이름을 부른 말 — 방을 맡은 대화가 없으면 또렷한 것만 여기서 듣고, 나머지는 가벼운 답이 물음인지 일감인지 가른다."""
+    if work and not (order.kind or order.first or m.quoted or m.files or m.pictured):      # 이름만 불렀다
+        return OTHER
+    if work and (order.kind in SHORT or work.ending):      # 끝내기로 한 방의 새 물음은 채팅 모드의 것이다
+        return OURS if order.kind in SHORT else HAND if m.files else OTHER
+    if work and (work.asking != MODE or P.pick_of(order.first) or P.answers(order.first) or P.cued(order.first)):
         return OURS
-    if (left or work and work.handed) and _answers_work(m, names):
+    if left and _answers_work(m, names):
         return BACK
     return HAND if m.files or order.kind == O.STATUS and not m.quoted else OTHER
 

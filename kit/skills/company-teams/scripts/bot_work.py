@@ -1,11 +1,12 @@
 """일감 대화를 쥔 방들 — 켠 사람이 그 방에 적는 말을 친 그대로 정식 명령줄 대화(Claude Code · Copilot CLI · Codex)에 차례로 넘기고, 온 답을 그대로 방에 올린다.
-일하는 법도 답의 꼴도 여기서 정하지 않는다 — 그 대화가 든다. 방은 두 길로 열린다: 사용자가 켠 업무 모드와, 척척박사가 일감이라 넘긴 맡은 일(``handed``)이다. 대화 하나를
-차례로 돌리는 몸은 같고, 어느 말을 듣나(``bot_work_ear``)와 방에 하는 말이 다르다. 여기는 온 글을 듣고 짧은 말(멈춰 · 끝 · 어디까지)을 따른다.
+일하는 법도 답의 꼴도 여기서 정하지 않는다 — 그 대화가 든다. 방은 두 길로 업무 모드가 된다: 사용자가 켜거나, 채팅하다 적은 일감을 가벼운 답이 넘긴다(맡은 일, ``handed``). 대화 하나를
+차례로 돌리는 몸은 같고, 부르지 않고 적은 말을 듣나(``bot_work_ear``)와 방에 하는 말이 다르다. 방을 맡은 동안 켠 사람이 부른 말은 다 여기로 온다. 여기는 온 글을 듣고 짧은 말(멈춰 · 끝 · 어디까지)을 따른다.
 
 부르는 꼴::
 
     desk = Desk(state, heard, pass_on)      # 앞 판이 업무 모드로 두고 멈춘 방을 이어 받는다 — ``heard`` 는 앞 판이 어디까지 들었나(밀리초), ``pass_on(m)`` 은 가벼운 답에 넘기는 손
     desk.takes(m)               # 새 글 하나 — 업무 모드가 맡았으면 참. 곧 돌아온다
+    desk.takes_now(m)           # 가벼운 답의 줄에서 기다린 글 — 그 사이 업무 모드가 된 방이면 맡는다
     desk.hand(m)                # 가벼운 답이 일감이라고 가른, 켠 사람의 글 — 친 말 그대로 넘긴다
     desk.came_late(m)           # 프로그램이 꺼져 있던 동안의 글이 이제 온 것
     desk.tick()                 # 지켜보는 판마다 — 하는 중이라는 알림 · 끈 방 · 오래 말 없는 방
@@ -33,15 +34,18 @@ import bot_work_orders as O
 import bot_work_run as X
 import bot_work_seats as Q
 import bot_work_sense as C
+import bot_work_told as A
 import bot_work_words as W
 import teams_cache as T
 from bot_lines import Lines
+from bot_link import Links
+from bot_link_book import Link
 from bot_work_asking import Asking, menu
 from bot_work_back import Back
-from bot_work_floor import Floor
+from bot_work_floor import Floor, posted_in
 from bot_work_keep import Keeping, off, progress
 from bot_work_open import Opening
-from bot_work_room import HELD, Said, Work
+from bot_work_room import HELD, READY, Said, Work
 from bot_work_sense import Heard
 from bot_work_turn import Turns
 from teams_shelf import shelf
@@ -52,17 +56,28 @@ class Desk:
         self._floor, self._senses = Floor(state), Lines(S.note)
         self._held, self._rooms, self._book = self._floor.held, self._floor.rooms, self._floor.book
         self._lines, self._voice = self._floor.lines, self._floor.voice
-        self._asking, self._pass_on = Asking(self._floor), lambda m: pass_on(_latest(m))      # 부르는 말까지 적으신 그대로 넘긴다
+        self._asking, self._pass_on = Asking(self._floor), self._to_light(pass_on)
         self._opening = Opening(self._floor, self._asking, self._pass_on)
-        Turns(self._floor, self._asking)
+        self._links = Links(self._floor, self._from_bot)
+        Turns(self._floor, self._asking, self._pass_on, self._links.ask)
         self._back = Back(self._floor, self._asking, heard)
-        self.short_gap, self.came_late = self._back.short_gap, self._back.came_late
-        self.tick = Keeping(self._floor, self._back).tick
+        self.short_gap, self._keeping = self._back.short_gap, Keeping(self._floor, self._back)
         self._back.take_over()
+
+    def _to_light(self, pass_on: Callable[[T.Message], None]) -> Callable[[T.Message], None]:
+        """가벼운 답에 넘기는 손 — 부르는 말까지 적으신 그대로. 거기서 일감이라고 되돌아올 수 있어 넘긴 글을 적어 둔다."""
+        self._passed: set[str] = set()
+
+        def passing(m: T.Message) -> None:
+            self._passed.add(m.cmid)
+            pass_on(_latest(m))
+        return passing
 
     # ── 듣기 ──────────────────────────────────────────────────────────────
 
     def takes(self, m: T.Message, waited: bool = False) -> bool:
+        if self._links.takes(m):
+            return True
         room = S.room_of(S.config(), m.conv)
         if not room:
             return False
@@ -87,6 +102,19 @@ class Desk:
                 self._order(work, m, order.kind, bare)
             return True
 
+    def came_late(self, m: T.Message) -> None:
+        """꺼져 있던 동안의 글 — 다른 분의 봇과 하는 일은 늦게 와도 그대로 잇는다."""
+        if not self._links.takes(m):
+            self._back.came_late(m)
+
+    def tick(self) -> None:
+        self._keeping.tick()
+        self._links.tick()
+
+    def takes_now(self, m: T.Message) -> bool:
+        """기다리는 동안 지우셨거나 고치셨으면 그대로 따른다."""
+        return self.takes(_latest(m))
+
     def hand(self, m: T.Message) -> None:
         """부르는 말만 떼고 친 그대로 넘긴다. 가르는 동안 지우셨거나 그 방을 끄셨으면 안 하고, 고치셨으면 고친 말로 한다."""
         m = _latest(m)
@@ -99,10 +127,32 @@ class Desk:
 
     def _hand(self, m: T.Message, how: str, bare: bool = False) -> None:
         """이 방이 맡은 일이 있으면 그 줄에, 없으면 대화를 하나 열어 넘긴다 — ``how`` 가 RESUME 이면 이 방에서 앞서 하던 대화로."""
+        notes = (A.NOT_SETTING,) if m.cmid in self._passed else ()
         if work := self._rooms.get(m.conv):
             work.ending = False
-            return self._queue(work, m, bare=bare)
-        self._queue(self._open(Work(m.conv, since=m.at, handed=True), how, m), m, late=False, bare=bare)
+            return self._queue(work, m, bare=bare, notes=notes)
+        self._queue(self._open(Work(m.conv, since=m.at, handed=True), how, m), m, late=False, bare=bare, notes=notes)
+
+    def _from_bot(self, link: Link, note: str) -> bool | None:
+        """다른 분의 봇이 보낸 것을, 그 부탁을 건 대화에 그때 시키신 말과 함께 넘긴다 — 그 방이 일하거나 여쭙는 중이면 None(줄에 세우면 앞의 일이 멈출 때 함께 버려진다), 그 대화를 이미 끝내셨으면 거짓."""
+        with self._held:
+            work = self._rooms.get(link.conv)
+            if self._floor.busy(link.conv):
+                return None
+            m = posted_in(link.conv).get(link.m)
+            if m is None or work and work.ending or not S.room_of(S.config(), link.conv):
+                return False
+            if work is None:
+                row = next(iter(self._book.earlier(link.conv)), None)
+                if row is None or row["over"] or row["session"] != link.session:
+                    return False
+                work = self._open(Work(link.conv, since=m.at, handed=True), O.RESUME, m)
+            said = M.called(m.words, S.alias_of(link.conv))
+            m = replace(m, words=m.words if said is None else said, cmid=f"{m.cmid}/{link.id}/{link.got}")
+            work.waiting.append(Said(m, late=False, state=READY, notes=(note,)))
+            self._floor.save(work)
+            self._floor.next(work)
+            return True
 
     def _open(self, work: Work, how: str, m: T.Message, loose: bool = False) -> Work:
         self._rooms[work.conv] = work
@@ -112,7 +162,7 @@ class Desk:
     def _start(self, work: Work | None, m: T.Message, how: str, loose: bool = False, read: bool = False) -> None:
         """업무 모드를 부른 글 — 함께 적은 일이나 붙인 파일이 있으면 그것부터 줄에 세운다. 맡은 일이 있던 방이면 그 대화 그대로 업무 모드가 된다. ``read`` 는 묻기만 한 말이 아닌 줄 이미 아나."""
         if not m.mine:
-            return self._voice.say(m.conv, W.ONLY_OWNER.format(alias=S.alias_of(m.conv)), m.id)
+            return self._voice.say(m.conv, W.ONLY_OWNER.format(alias=S.alias_of(m.conv)), m.id, of_work=False)
         if work and how == O.NEW and not (work.run or work.waiting or work.ending):      # 켜 둔 채 새 대화를 청했다
             self._book.end(work.conv)
             work.release()
@@ -174,10 +224,10 @@ class Desk:
 
     # ── 줄에 세우기 ────────────────────────────────────────────────────────
 
-    def _queue(self, work: Work, m: T.Message, late: bool | None = None, bare: bool = False, calls: bool = False) -> None:
+    def _queue(self, work: Work, m: T.Message, late: bool | None = None, bare: bool = False, calls: bool = False, notes: tuple[str, ...] = ()) -> None:
         """일이 도는 동안 온 말이면 뜻을 가린 뒤에 받았다고 한다 — 그 사이 제 차례가 오면 말하지 않는다."""
         busy, work.fresh = bool(work.run or work.waiting) and not work.asking, False
-        work.waiting.append(Said(m, busy if late is None else late, bare, calls))
+        work.waiting.append(Said(m, busy if late is None else late, bare, calls, notes=notes))
         self._floor.save(work)
         if work.run and m.words:
             self._senses.put(work.conv, functools.partial(self._sensed, work, m, work.now.cmid))
@@ -242,13 +292,14 @@ class Desk:
 
     def quiet(self) -> bool:
         with self._held:
-            return self._voice.quiet() and not any(w.run or any(x.state != HELD for x in w.waiting) or w.ending or not w.tool for w in self._rooms.values())
+            return self._voice.quiet() and self._links.quiet() and not any(w.run or any(x.state != HELD for x in w.waiting) or w.ending or not w.tool for w in self._rooms.values())
 
     def close(self, again: bool = False) -> None:
         """``again`` 이면 곧 새 판이 이어 받는다 — 방을 업무 모드로 둔 채 말없이 나온다."""
         with self._held:
             for work in [] if again else list(self._rooms.values()):
                 self._floor.leave(work, off(work))
+        self._links.close()
         self._senses.close()
         self._lines.close()
         self._voice.close()

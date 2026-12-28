@@ -246,10 +246,10 @@ def found(asked: list[str], out: pathlib.Path) -> tuple[int, str, list[dict] | N
 
 
 def me() -> dict:
-    """나 — 주소록의 이름과 메일 주소. 못 찾으면 빈 것."""
+    """나 — 주소록의 이름 · 메일 주소 · 부서. 못 찾으면 빈 것."""
     with tempfile.TemporaryDirectory(prefix="brief-me-") as out:
         *_, people = found(["--me"], pathlib.Path(out))
-    return {k: str(people[0].get(k) or "") for k in ("name", "email")} if people and len(people) == 1 else {}
+    return {k: str(people[0].get(k) or "") for k in ("name", "email", "dept")} if people and len(people) == 1 else {}
 
 
 def listed_people(addresses: list[str], elsewhere: list[str]) -> tuple[set[str], set[str]]:

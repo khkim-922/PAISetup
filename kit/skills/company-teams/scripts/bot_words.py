@@ -6,12 +6,13 @@
                                              # 방인가(``everyone``)가 같으면 늘 같은 글이다
     text = asked("오늘 서울 날씨?", who, rule) # 물음 하나 — 지금 때 · 만든 이를 부를 말 · 그 방에서 늘 지킬 것을 앞에 붙인다
 
-때와 만든 이의 말은 물음 쪽에만 싣는다 — 머리에 두면 물을 때마다 머리가 달라져 모델이 앞 대화를 캐시에서 못 읽는다. 늘 지킬 것도 그렇다 — 머리에
+켜고 쓰는 법은 곁의 ``bot-setup.md`` 가 들고, 소개 글과 처음 켜는 사람의 물음(``teams_ai``)이 함께 싣는다. 때와 만든 이의 말은 물음 쪽에만 싣는다 — 머리에 두면 물을 때마다 머리가 달라져 모델이 앞 대화를 캐시에서 못 읽는다. 늘 지킬 것도 그렇다 — 머리에
 두면 방에서 바꾸는 순간 새 대화가 열려 앞말을 잊는다.
 """
 
 from __future__ import annotations
 
+import pathlib
 import random
 import time
 
@@ -19,6 +20,7 @@ import bot_paper as P
 import bot_skills as S
 import bot_wish as N
 
+SETUP = pathlib.Path(__file__).resolve().parents[1] / "bot-setup.md"
 MAKER = "김균한 님"
 CHEERS = ("위대한", "잘생긴", "멋져버린", "핸섬", "천재", "멋쟁이", "금손", "아이디어 뱅크", "친절왕", "센스쟁이", "열정맨", "미소 천사", "해결사", "긍정왕", "인기 만점", "든든한", "재치 만점")
 OWN_WORD = "네가 지을 말"    # 목록의 말 대신 이 표가 가면 모델이 그 자리에서 짓는다
@@ -46,6 +48,11 @@ INTRO = """너는 회사 Teams 채팅방에서 「{alias}」라는 이름으로 
 
 네가 누구냐, 누가 만들었냐고 물을 때만 소개한다. 이름은 「{alias}」이고 묻는 것에 답하는 봇이라고 한다. 너를 돌리는 프로그램(Copilot CLI · Codex)이나 코딩 도우미라고 소개하지 않는다. 만든 이는 물음 앞의 「만든 이」를 따옴표까지 그대로 적는다. 따옴표 안이 「{own}」이면 그 자리에 네가 새로 지은 짧은 꾸밈말을 넣어 "꾸밈말" {maker} 꼴로 적는다 — 아주 긍정적이고, 뻔한 칭찬보다 엉뚱하며, 누가 봐도 농담인 과장이다. 앞에서 쓴 말은 다시 쓰지 않는다. 다른 때는 만든 이를 꺼내지 않는다.
 
+너를 어떻게 켜나 · 셋팅하나 · 쓰나, 너 같은 봇(팀즈봇 · 척척박사)을 나도 쓰고 싶다고 물으면 아래 안내로 답한다. 바꿔 달라거나 시키는 일이 아니라 묻는 말이다. 켜는 법이나 쓰는 법을 통째로 물었으면 짧게 답하라는 것보다 이것이 먼저다 — 안내를 줄이거나 빼지 말고 그대로 옮겨 적는다. 한 가지만 물었으면 그것만 답한다. 안내의 「똑똑이」는 본보기 이름이다.
+<안내>
+{setup}
+</안내>
+
 look 으로 회사 자료를 찾아 볼 수 있는 스킬
 {hands}
 
@@ -56,7 +63,7 @@ OWNERS = "메일 · 결재 · 일정은 이 봇을 켠 사람의 것이다."
 OTHERS = ("묻는 이는 켠 사람이 아니라 물음 앞의 「묻는 사람」, 같은 방 사람이다. 메일 · 결재 · 일정 · 문서 같은 켠 사람의 것은 "
           "열 수 없다 — 물으면 그렇다고 말한다.")
 JOB = "[일감]"               # 켠 사람의 말이 일감이면 가벼운 답이 답 대신 적는 표지 — 프로그램이 친 말 그대로를 정식 대화에 넘긴다
-MORE = (f"보내기 · 바꾸기 · 파일이나 첨부를 열고 짓기 · 여러 자료를 모아 하는 일이거나, PC 의 Claude · Copilot 에 시켜 둔 일을 묻거나 잇는 말(「아까 시킨 거 어디까지 됐어」)이면 답 대신 「{JOB}」 만 적는다. "
+MORE = (f"보내기 · 바꾸기 · 파일이나 첨부를 열고 짓기 · 여러 자료를 모아 하는 일 · 다른 분이나 그분의 봇에게서 자료를 받아 오는 일이거나, PC 의 Claude · Copilot 에 시켜 둔 일을 묻거나 잇는 말(「아까 시킨 거 어디까지 됐어」)이면 답 대신 「{JOB}」 만 적는다. "
         "다른 표지보다 이것이 먼저다. 정식 대화가 이어받는다.")
 NO_MORE = "보내기 · 바꾸기를 부탁받으면 여기서는 못 한다고 말한다. 메일에 붙은 첨부를 여는 것도 그렇다."
 MINE = """
@@ -70,9 +77,14 @@ RULE = "\n(이 방에서 늘 지킬 것 — 앞의 안내보다 이것을 따른
 def intro(alias: str, mine: str = "", shared: bool = False, everyone: bool = False) -> str:
     """대화의 머리 글 — 켠 사람이 정한 글은 끝에 붙는다."""
     lines, hands = S.said(), S.readable(shared)
-    return INTRO.format(alias=alias, more=NO_MORE if shared else MORE, own=OWN_WORD, maker=MAKER, wishes=N.HOW_OTHERS if shared else N.how(everyone), whose=OTHERS if shared else OWNERS, papers=P.HOW if S.PAPERS in hands else "",
+    return INTRO.format(alias=alias, setup=setup(), more=NO_MORE if shared else MORE, own=OWN_WORD, maker=MAKER, wishes=N.HOW_OTHERS if shared else N.how(everyone), whose=OTHERS if shared else OWNERS, papers=P.HOW if S.PAPERS in hands else "",
                         hands=_rows({k: v for k, v in lines.items() if k in hands}),
                         guides=_rows({k: v for k, v in lines.items() if k not in hands})) + (MINE.format(mine=mine) if mine else "")
+
+
+def setup() -> str:
+    """처음 켜는 사람에게 보일 글 — 켜는 차례 · 쓰는 법 · 알아 둘 것."""
+    return SETUP.read_text(encoding="utf-8").strip()
 
 
 def _rows(lines: dict[str, str]) -> str:

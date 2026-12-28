@@ -17,7 +17,7 @@ description: "사내 전자전표 시스템(eacc)에서 전표를 찾고, 전표
 V="<이 스킬>/scripts/voucher.py"
 python -X utf8 -I "$V" find --text 행거 --site 세종캠퍼스 --posted-from 2026-11-01 --posted-to 2026-11-30   # 화면 상세 검색의 칸을 아무 조합으로 — 칸은 find --help
 python -X utf8 -I "$V" find --dept <부서> --posted-from 2026-01-01 --posted-to 2026-12-31 --out <파일.json>   # 걸린 전표 전부와 상태마다의 합
-python -X utf8 -I "$V" show 1900992705 1900992706                           # 전표마다 줄 · 결재 라인 · 첨부 이름
+python -X utf8 -I "$V" show 1900992705 1900992706                           # 전표마다 줄 · 결재 라인 · 전표내역 · 첨부 이름
 python -X utf8 -I "$V" save 1900992705 1900992706 --out <폴더>              # 첨부를 다 받는다
 ```
 

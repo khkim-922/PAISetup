@@ -652,6 +652,68 @@ install_global() {
   rm -f "$_gl" "$_gq"
 }
 
+# ── 세션의 python3 — 리눅스는 전역 선언(`probe = python-version`)의 판을 기계 파이썬으로 세운다 ──────────────
+#    설치기가 안 도는 자리(클라우드 컨테이너)라 이 걸음이 든다 — 윈도우는 설치기가 같은 선언에서 winget id 를 지어 깐다.
+#    uv 의 `--default` 가 `~/.local/bin` 에 `python3` · `python` 링크를 세우고 시스템 파이썬은 그대로 둔다. 판을 올리면
+#    전역 지문이 바뀌어 다음 세션이 이 걸음을 다시 돈다.
+#    재는 자리는 `~/.local/bin/python3` 다 — 도구 셸은 그 폴더가 PATH 맨 앞이라(`wire_python_path` 곁말) 거기 선 것이
+#    세션의 python3 다. 그 자리의 꼴로 가른다:
+#      비었다          PATH 의 python3 이 그 판이면 둔다 · 아니면 uv 로 세운다
+#      uv 의 링크다    그 판이면 둔다 · 아니면 uv 로 다시 세운다
+#      그 밖의 것이다  안 건드리고 그렇다고 한 줄 낸다 — 저장소 venv 감싸개면 그 자리의 python3 는 그 venv 이고 venv 의
+#                      판은 「파이썬 축」이 맞춘다. uv 는 제가 안 세운 파일을 안 덮고 경고만 남긴 채 0 으로 끝나므로,
+#                      불러도 같은 거절이 매번 되풀이될 뿐이다
+#    전역 선언만 읽는다 — 저장소 선언이 이기는 것은 그 저장소의 venv 까지고, 기계에 하나인 python3 는 전역 판을 따른다.
+#    진 것은 까닭을 달고 꺼진 검사로 센다 — `PY3_WHY` 를 진단 단계가 「세션의 python3」 줄로 내고, `--install` 의 종료코드가
+#    그 수에서 나온다(`--check` 는 이 걸음을 안 돈다). 저장소를 안 드는 갈래는 진단에 안 가므로 `GDOWN` 이 같은 몫을 든다.
+#    ⚠ `install_global` 앞에서 부른다 — 전역 파이썬 패키지(`pip-user`)는 `PC_PY` 의 자리에 깔리고 그 이름은 부를 때마다
+#      PATH 에서 풀린다. 뒤에서 판을 갈면 옛 판에 깐 것이 새 판에서 다 안 닿는다. 그래서 잰 그 자리를 `PC_PY` 로 굳힌다.
+#    ⚠ uv 가 아직 없으면 여기서 전역 선언의 [uv] 를 먼저 깐다 — 그 도구를 까는 `install_global` 은 이 걸음 뒤다.
+#    ⚠ uv 의 자리를 못 읽은 링크(`uv_link` 의 2)는 「uv 것이 아니다」로 안 보고 다시 세우는 쪽으로 간다 — 모르는 것을 둘
+#      쪽으로 읽으면 틀린 판이 소리 없이 남는다.
+session_python3() {  # 읽는 값 `GCONF` · `GFAILS` · 고치는 값 `PC_PY` · `PY3_WHY` · `GDOWN`
+  _gpv=''; _gpn=''
+  for _rpn in $(decl_sections "$GCONF"); do
+    [ "$(decl_get "$GCONF" "$_rpn" probe)" = python-version ] || continue
+    _gpv="$(decl_get "$GCONF" "$_rpn" probe-target)"; _gpn="$_rpn"
+  done
+  _gl3="$HOME/.local/bin/python3"
+  if [ "$(ver_num "$_gpv")" -eq 0 ]; then
+    echo "  · python3 — 전역 선언에 판 일치 절(probe = python-version)이 없어 세션의 python3 를 안 맞춘다"
+  elif { [ -e "$_gl3" ] || [ -L "$_gl3" ]; } && { _ul=0; uv_link "$_gl3" || _ul=$?; [ "$_ul" -eq 1 ]; }; then
+    printf '  · %s — %s 가 uv 의 링크가 아니라(저장소 venv 감싸개 등) 기계 파이썬을 안 건드린다 · 그 자리는 지금 %s\n' \
+      "$_gpn" "$_gl3" "$("$_gl3" -V 2>&1 | tail -1)"
+  else
+    _gt0=$SECONDS
+    _gpc=python3; { [ -e "$_gl3" ] || [ -L "$_gl3" ]; } && _gpc="$_gl3"
+    if [ "$(py_num "$_gpc")" = "$(ver_num "$_gpv")" ]; then
+      printf '  ✅ %s — 세션의 python3 가 선언한 판(%s)이다 (전역) (%s초)\n' "$_gpn" "$_gpv" "$((SECONDS - _gt0))"
+    else
+      _savefails="$FAILS"; FAILS="$GFAILS"; TRY_LAST=''
+      # 이 자리의 사유는 안 적는다 — 지면 바로 뒤의 `install_global` 이 다시 깔며 제 이름으로 적는다
+      command -v uv >/dev/null 2>&1 || FAILS=/dev/null install_tool "$GCONF" uv || true
+      if ! command -v uv >/dev/null 2>&1; then
+        nogo "$_gpn" "uv 가 없어 python3 를 $_gpv 로 못 세운다 — 전역 선언의 [uv] 가 서야 한다" || true
+      elif uv_fresh && try "$_gpn" uv python install "$_gpv" --default; then
+        hash -r   # 맨 이름 `python3` 가 방금 세운 링크로 풀리게 — 이 셸이 기억한 옛 자리를 버린다(`wire_python_path` 곁말)
+        _gpc=python3; { [ -e "$_gl3" ] || [ -L "$_gl3" ]; } && _gpc="$_gl3"
+        [ "$(py_num "$_gpc")" = "$(ver_num "$_gpv")" ] ||
+          nogo "$_gpn" "uv 가 0 으로 끝났는데 세션의 python3 가 그 판이 아니다 — uv 끝 줄: ${TRY_LAST:-없음}" || true
+      fi
+      FAILS="$_savefails"
+      _gpw="$(awk -F'\t' -v k="$_gpn" '$1==k{print $2; exit}' "$GFAILS" 2>/dev/null)"
+      if [ -z "$_gpw" ]; then
+        printf '  ✅ %s — 세션의 python3 를 선언한 판(%s)으로 세웠다 (전역) (%s초)\n' "$_gpn" "$_gpv" "$((SECONDS - _gt0))"
+      else
+        PY3_WHY="선언한 판($_gpv)이 아니다 · 지금 $("$_gpc" -V 2>&1 | tail -1) · 설치 실패: $_gpw"
+        printf '  ❌ %s — 세션의 python3 가 %s (%s초)\n' "$_gpn" "$PY3_WHY" "$((SECONDS - _gt0))"
+        GDOWN=$((GDOWN + 1))
+      fi
+    fi
+    PC_PY="$_gpc"
+  fi
+}
+
 # 설치 걸음의 손 — 아래 손가락들(try · nogo · 도구 · 묶음 · 배선 · 전역)을 차례로 엮는다. 차례는 코드가 보인다.
 install_step() {
 
@@ -889,67 +951,12 @@ install_step() {
   GDOWN=0
   if [ -n "$DO_GLOBAL" ]; then
     echo "전역: 전역형 도구 — 기계에 한 번 깐다 · 깔리는 자리는 저장소가 아니라 홈이다 ($(home_hook_root) 에 붙은 저장소의 선언까지 합친다)"
+    [ "$OS" != linux ] || session_python3
     # 전역 갈래의 실패는 기계 한 자리에 적는다 — `try`·`nogo` 가 보는 이름을 그 동안만 바꾼다
     _savefails="$FAILS"; FAILS="$GFAILS"
     install_global
     wire_node_home
     FAILS="$_savefails"
-  fi
-
-  # ── 세션의 python3 — 리눅스는 전역 선언(`probe = python-version`)의 판을 기계 파이썬으로 세운다 ──────────────
-  #    설치기가 안 도는 자리(클라우드 컨테이너)라 이 걸음이 든다 — 윈도우는 설치기가 같은 선언에서 winget id 를 지어 깐다.
-  #    uv 의 `--default` 가 `~/.local/bin` 에 `python3` · `python` 링크를 세우고 시스템 파이썬은 그대로 둔다. 판을 올리면
-  #    전역 지문이 바뀌어 다음 세션이 이 걸음을 다시 돈다.
-  #    재는 자리는 `~/.local/bin/python3` 다 — 도구 셸은 그 폴더가 PATH 맨 앞이라(`wire_python_path` 곁말) 거기 선 것이
-  #    세션의 python3 다. 그 자리의 꼴로 가른다:
-  #      비었다          PATH 의 python3 이 그 판이면 둔다 · 아니면 uv 로 세운다
-  #      uv 의 링크다    그 판이면 둔다 · 아니면 uv 로 다시 세운다
-  #      그 밖의 것이다  안 건드리고 그렇다고 한 줄 낸다 — 저장소 venv 감싸개면 그 자리의 python3 는 그 venv 이고 venv 의
-  #                      판은 「파이썬 축」이 맞춘다. uv 는 제가 안 세운 파일을 안 덮고 경고만 남긴 채 0 으로 끝나므로,
-  #                      불러도 같은 거절이 매번 되풀이될 뿐이다
-  #    전역 선언만 읽는다 — 저장소 선언이 이기는 것은 그 저장소의 venv 까지고, 기계에 하나인 python3 는 전역 판을 따른다.
-  #    진 것은 까닭을 달고 꺼진 검사로 센다 — `PY3_WHY` 를 진단 단계가 「세션의 python3」 줄로 내고, `--install` 의 종료코드가
-  #    그 수에서 나온다(`--check` 는 이 걸음을 안 돈다). 저장소를 안 드는 갈래는 진단에 안 가므로 `GDOWN` 이 같은 몫을 든다.
-  #    ⚠ uv 의 자리를 못 읽은 링크(`uv_link` 의 2)는 「uv 것이 아니다」로 안 보고 다시 세우는 쪽으로 간다 — 모르는 것을 둘
-  #      쪽으로 읽으면 틀린 판이 소리 없이 남는다.
-  if [ -n "$DO_GLOBAL" ] && [ "$OS" = linux ]; then
-    _gpv=''; _gpn=''
-    for _rpn in $(decl_sections "$GCONF"); do
-      [ "$(decl_get "$GCONF" "$_rpn" probe)" = python-version ] || continue
-      _gpv="$(decl_get "$GCONF" "$_rpn" probe-target)"; _gpn="$_rpn"
-    done
-    _gl3="$HOME/.local/bin/python3"
-    if [ "$(ver_num "$_gpv")" -eq 0 ]; then
-      echo "  · python3 — 전역 선언에 판 일치 절(probe = python-version)이 없어 세션의 python3 를 안 맞춘다"
-    elif { [ -e "$_gl3" ] || [ -L "$_gl3" ]; } && { _ul=0; uv_link "$_gl3" || _ul=$?; [ "$_ul" -eq 1 ]; }; then
-      printf '  · %s — %s 가 uv 의 링크가 아니라(저장소 venv 감싸개 등) 기계 파이썬을 안 건드린다 · 그 자리는 지금 %s\n' \
-        "$_gpn" "$_gl3" "$("$_gl3" -V 2>&1 | tail -1)"
-    else
-      _gt0=$SECONDS
-      _gpc=python3; { [ -e "$_gl3" ] || [ -L "$_gl3" ]; } && _gpc="$_gl3"
-      if [ "$(py_num "$_gpc")" = "$(ver_num "$_gpv")" ]; then
-        printf '  ✅ %s — 세션의 python3 가 선언한 판(%s)이다 (전역) (%s초)\n' "$_gpn" "$_gpv" "$((SECONDS - _gt0))"
-      else
-        _savefails="$FAILS"; FAILS="$GFAILS"; TRY_LAST=''
-        if ! command -v uv >/dev/null 2>&1; then
-          nogo "$_gpn" "uv 가 없어 python3 를 $_gpv 로 못 세운다 — 전역 선언의 [uv] 가 서야 한다" || true
-        elif uv_fresh && try "$_gpn" uv python install "$_gpv" --default; then
-          hash -r   # 맨 이름 `python3` 가 방금 세운 링크로 풀리게 — 이 셸이 기억한 옛 자리를 버린다(`wire_python_path` 곁말)
-          _gpc=python3; { [ -e "$_gl3" ] || [ -L "$_gl3" ]; } && _gpc="$_gl3"
-          [ "$(py_num "$_gpc")" = "$(ver_num "$_gpv")" ] ||
-            nogo "$_gpn" "uv 가 0 으로 끝났는데 세션의 python3 가 그 판이 아니다 — uv 끝 줄: ${TRY_LAST:-없음}" || true
-        fi
-        FAILS="$_savefails"
-        _gpw="$(awk -F'\t' -v k="$_gpn" '$1==k{print $2; exit}' "$GFAILS" 2>/dev/null)"
-        if [ -z "$_gpw" ]; then
-          printf '  ✅ %s — 세션의 python3 를 선언한 판(%s)으로 세웠다 (전역) (%s초)\n' "$_gpn" "$_gpv" "$((SECONDS - _gt0))"
-        else
-          PY3_WHY="선언한 판($_gpv)이 아니다 · 지금 $("$_gpc" -V 2>&1 | tail -1) · 설치 실패: $_gpw"
-          printf '  ❌ %s — 세션의 python3 가 %s (%s초)\n' "$_gpn" "$PY3_WHY" "$((SECONDS - _gt0))"
-          GDOWN=$((GDOWN + 1))
-        fi
-      fi
-    fi
   fi
 
   # ── 저장소 배선 — 깔지 않는다. 잇기만 한다 ────────────────────────

@@ -13,12 +13,10 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import msvcrt
 import pathlib
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
 
 import bot_light as L
 import bot_settings as S
@@ -38,6 +36,7 @@ AFTER_ERROR_S = 15
 HEARD_EACH_S = 20           # 어디까지 들었나를 적는 틈
 LATE_S = 60                 # 휴대폰에서 적은 글이 이 PC 의 앱에 닿기까지 늦는 몫 — 다시 뜬 손이 이만큼 앞에서부터 본다(이미 들은 글은 안 듣는다)
 HEARD, RUNNING, ANEW = "heard.json", "watch.json", "anew.json"      # 어디까지 들었나 · 도는 손이 뜬 때 · 바꿔 뜨라고 한 때
+LOCK = "watch.lock"          # 지켜보는 손은 하나다
 
 
 def listen(messages: list[T.Message], since: float, state: dict, lines: Lines, desk: Desk) -> None:
@@ -48,29 +47,18 @@ def listen(messages: list[T.Message], since: float, state: dict, lines: Lines, d
         if m.at < since:
             desk.came_late(m)
         elif not desk.takes(m) and m.own.startswith(CALL):
-            lines.put(m.conv, functools.partial(L.turn, m, since, state, desk.hand))
+            lines.put(m.conv, functools.partial(_answer, m, since, state, desk))
         messages.pop(0)
 
 
-@contextlib.contextmanager
-def _only_one() -> Iterator[bool]:
-    """지켜보는 손은 하나 — 잠금 파일을 쥐면 참, 이미 쥔 손이 있으면 거짓."""
-    with open(G.home() / "watch.lock", "a+b") as f:
-        f.seek(0)
-        try:
-            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-        except OSError:
-            yield False
-            return
-        try:
-            yield True
-        finally:
-            f.seek(0)
-            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+def _answer(m: T.Message, since: float, state: dict, desk: Desk) -> None:
+    """줄에서 기다리는 사이 앞의 말로 업무 모드가 방을 맡았으면 그쪽에 하는 말이다."""
+    if not desk.takes_now(m):
+        L.turn(m, since, state, desk.hand)
 
 
 def watching() -> bool:
-    with _only_one() as free:
+    with S.only_one(LOCK) as free:
         return not free
 
 
@@ -132,7 +120,7 @@ def _watch(lines: Lines) -> bool:
 
 
 def watch() -> int:
-    with _only_one() as free:
+    with S.only_one(LOCK) as free:
         if not free:
             return 0
         note("watch start")

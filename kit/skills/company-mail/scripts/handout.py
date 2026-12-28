@@ -31,5 +31,6 @@ HANDED_OUT = {
     "mailer.py": ("Failure", "MailConfigError", "MailError", "MailRefused", "failure", "send", "settings"),
     "letter.py": ("pack",),
     "first_picture.py": ("limit_s", "shoot"),
+    "quiet_edge.py": ("NoEdge", "tab"),
     "draft_send.js": ("rebody",),
 }

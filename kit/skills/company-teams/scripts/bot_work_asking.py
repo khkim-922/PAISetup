@@ -26,6 +26,7 @@ import functools
 import time
 from collections import deque
 
+import bot_chatted as CH
 import bot_run as B
 import bot_settings as S
 import bot_work_pick as I
@@ -72,7 +73,7 @@ class Asking:
         what, thrown = work.answered(), work.drop()
         if what == MODE:
             self._floor.close_out(work)
-            return self._floor.say(work, W.not_started(S.alias_of(work.conv), Q.examples(work.seat)) + W.dropped(thrown))
+            return self._floor.say_chat(work, W.not_started(S.alias_of(work.conv), Q.examples(work.seat)) + W.dropped(thrown))
         self._floor.save(work)
         self._floor.say(work, W.NOT_DONE + ("" if ending else W.FROM_NEXT.format(by=I.by(Q.name(work.seat)))) + W.dropped(thrown))
         if ending:
@@ -81,8 +82,9 @@ class Asking:
     def begun(self, work: Work, resumed: float, earlier: float, picked: str) -> None:
         S.note(f"work open {work.tool} {work.model or '-'} {work.session}")
         work.greeted = work.handed
-        self._floor.say(work, W.handed(work.tool, picked, resumed, bool(work.halted), work.alone, S.alias_of(work.conv)) if work.handed
-                        else W.begun(picked or Q.name(work.seat), resumed, earlier, bool(work.halted), self._floor.how(work)))
+        chatted = bool(CH.untold(work.conv))
+        self._floor.say(work, W.handed(work.tool, picked, resumed, chatted, bool(work.halted), work.alone, S.alias_of(work.conv)) if work.handed
+                        else W.begun(picked or Q.name(work.seat), resumed, earlier, chatted, bool(work.halted), self._floor.how(work)))
 
     def let_go(self, work: Work) -> None:
         """아직 안 읽은 말은 제 차례에 읽는다 — 거기에도 고르는 말이 있을 수 있다."""

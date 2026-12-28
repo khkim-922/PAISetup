@@ -62,8 +62,9 @@ class Back:
                 floor.save(work)
             else:
                 floor.book.leave(conv)
-            if room and (cut or any(left) or not work.handed and not (self.short_gap and stays)):      # 켜지 않고 맡긴 일은 끊기거나 빠뜨린 것이 있을 때만 말한다
-                floor.say(work, W.back(*left, stays, S.alias_of(conv), work.call if work.handed else None), row["now"] if cut else 0)
+            if room and (cut or any(left) or not stays or not work.handed and not self.short_gap):      # 그대로 선 맡은 일은 끊기거나 빠뜨린 것이 있을 때만 말한다
+                told = W.back(*left, stays, S.alias_of(conv), work.call if work.handed else None)
+                floor.say(work, told, row["now"] if cut else 0) if stays else floor.say_chat(work, told)
 
     def _stood(self, conv: str, row: Row, posted: dict[int, T.Message]) -> Work:
         """끝낸 대화의 줄이 남았으면 새 대화를 여는 도중에 끊긴 것이라 새 대화로 선다."""

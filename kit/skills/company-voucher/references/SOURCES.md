@@ -16,7 +16,13 @@
   조건 없이 부르면 30 만 건 남짓이 걸린다
 - 증빙유형(`doc_name`) — 0 법인카드 · 1 세금계산서 · 2 일반비용 · 3 지로/종이 · 4 역발행 · 5 ERP전표 · 6 지불전표 · 7 후정발행 · 8 관세.
   화면의 간단 검색은 1 ~ 8 만 주어 법인카드 전표가 안 걸린다 — 손은 0 까지 준다
-- 결재 상세(`monitoring_detail.action?appno=`)는 HTML 조각이다 — 결재 라인 표(구분 · 상태 · 이름 · 부서 · 직책 · 결재시간 · 숨은 사번)와 전표내역
+- 결재 상세(`monitoring_detail.action?appno=`)는 HTML 조각이다 — 결재 라인 표(구분 · 상태 · 이름 · 부서 · 직책 · 결재시간 · 숨은 사번)와 전표내역 표
+  (`id="gwpostingHder"`). 전표내역의 열은 증빙유형마다 다르다 — 세금계산서 · 일반비용 · 지로/종이는 증빙구분 · 전표번호 · 상세 · 계정 · 코스트센터 ·
+  오더번호 · WBS · 자산 · 총액(부가세) · 파일, 법인카드는 여기서 자산이 빠지고, ERP전표는 증빙구분 · 전표번호 · 요약(단추) · 상세 · 계정 · 적요 ·
+  총액(부가세) · 파일이다
+- 목록 줄에는 화면 열의 값이 더 있다 — 기산일 `NEWKO` · 지급조건 `HKONT1` · 부대비용 `ADDEXP2` · 세금코드 `MWSKZ_00` · 사업장 `BUPLA_TEXT` · 사업영역
+  `DEPTFULLNAME` · 결재문서 총액 `TOTALAMOUNT` · 건수 `TOTALGROUP` · 확인자 `CHECKER_NAME` · 계좌변경 여부 `BILFEE`
+- 화면의 「중복의심 전표 목록」은 `getMonitoringDuplicatedList.action` 을 부르는데 그 주소가 404 라 손에 싣지 않는다
 - 첨부 목록(`getAttatchFilePaths.action?erpbill=`)은 `[[<BILL_NDX>-<DOC_NAME>-<전표번호>, 파일 이름, …]]` 이고, 받기는
   `Fdownload.action?Fileload=<그 열쇠>&filename=<이름>` 이 `application/download` 로 파일 바이트를 낸다(PDF · PNG 를 받아 열었다)
 - 화면은 결재 · 반려 · 확인 표시 · 검색 설정 저장 주소도 부른다(`approvalDocument` · `rejectDocument` · `insertBillAdminCheck` ·
@@ -36,5 +42,7 @@
 - 모니터링 권한이 없는 사람의 목록이 무엇을 내나(빈 목록인가 · 제 전표만인가)
 - 화면이 한 쪽에 청하는 줄 수(`showCount` 의 기본값)와, 더 크게 청하면 서버가 몇 줄까지 주나 — 지금의 30 줄(`voucher.MOST`) · 100 줄
   (`voucher.PAGE`)은 우리가 정한 값이다. 서버가 덜 줘 줄이 빠지면 `find --out` 의 답이 `short` 로 말한다
-- 한 해를 거는 조회 하나가 걸리는 시간 — 물음 하나의 끝(`voucher.SPAN_DAYS`)은 한 해로 정해 두었다
+- 한 해를 거는 조회 하나가 걸리는 시간 — 물음 하나의 끝(`voucher.SPAN_DAYS`)은 한 해로 정해 두었다. 부서 · 사업장으로 좁힌 조회가 전사 조회보다
+  정말 가벼운가도 함께 잰다 — 좁히는 칸이 없는 물음의 끝(`voucher.WIDE_DAYS`)은 그렇다고 보고 우리가 정한 값이다
+- 목록 줄의 부서(`DEPTNAME`)를 그대로 `--dept` 에 주면 걸리나 — `find` 의 0 건 답이 부서명을 찾는 길로 이것을 댄다
 - 외화 전표의 총액(`WRBTR1`)이 원화인가 — 아니면 `find` 의 `sums` 가 통화가 다른 금액을 함께 더한다

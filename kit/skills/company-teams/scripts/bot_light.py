@@ -16,6 +16,7 @@ from collections.abc import Callable
 from typing import Any
 
 import bot_answer as A
+import bot_chatted as C
 import bot_settings as S
 import bot_surprise as V
 import bot_talk as K
@@ -27,13 +28,11 @@ from bot_post import WENT, deliver, post_answer, signed
 from bot_settings import note
 from bot_talk import Failed
 from bot_words import JOB
-from bot_work_book import at_work, rows
+from bot_work_book import at_work
 from teams_shelf import shelf
 
 SURPRISE_SHARE = 1 / 10       # 답을 보낸 뒤 돌발 한마디가 나오는 몫
 SURPRISE_LEAST = 10           # 그간 글이 이보다 적으면 사람과 방을 두고 말하지 않고 엉뚱한 짓만 한다
-DOING = "[이 방에서 정식 대화가 맡아 하는 일: 「{asked}」 — 거기에 하는 말이거나 그 물음의 답이면 " + JOB + "]\n\n"
-DOING_CHARS = 80
 NOT_HERE = "여기서는 하지 못하는 일입니다."
 NO_CACHE = "이 PC 의 Teams 캐시를 못 읽어 답하지 못했습니다. 다시 불러 주세요."
 
@@ -53,20 +52,12 @@ def question_in(m: T.Message, room: dict | None, since: float, done: list[str]) 
 def ask(m: T.Message, alias: str, prompt: str) -> str:
     """그 방의 대화에 프롬프트 하나를 묻고 답 글을 낸다 — 무엇을 열어 보나는 방이 아니라 물은 사람이 가른다. 못 물었으면 ``Failed``."""
     who = "" if m.mine else m.sender.split("(")[0].strip() or "이름 모를 분"
-    said = _ask(m.conv, alias, (_doing(m.conv) if m.mine else "") + prompt, shared=not m.mine, who=who)
+    said = _ask(m.conv, alias, prompt, shared=not m.mine, who=who)
     if not alone(said, JOB):
         return said
     if m.mine:
         raise ItIsWork
     return said.replace(JOB, "").strip() or NOT_HERE
-
-
-def _doing(conv: str) -> str:
-    """이 방에 정식 대화가 맡은 일이 있으면 그것 — 「응」 한마디가 어디로 갈 말인지 알게 한다."""
-    row = rows().get(conv, {})
-    job = row.get("job") if row.get("on") else 0
-    asked = next((x.own for x in shelf.read().messages if x.conv == conv and x.id == job), "") if job else ""
-    return DOING.format(asked=asked[:DOING_CHARS]) if asked else ""
 
 
 def _ask(conv: str, alias: str, prompt: str, **asker: Any) -> str:
@@ -125,6 +116,8 @@ def answer_one(m: T.Message, question: str, room: dict) -> bool:
         reply_to = reply_to or m.id
     got = post_answer(m, room["alias"], body, reply_to)
     settle(m, room, before, wishes, got.state)
+    if m.mine and answered and not wishes and got.state in WENT:
+        C.keep(m.conv, m.id, int(got.id) if got.id.isdigit() else 0)
     note(f"{m.cmid} {got.state}{f' {got.got.status}' if got.got.status else ''}{' reply' if reply_to else ''}")
     return answered and got.state == "sent" and bool(room)
 
@@ -152,7 +145,10 @@ def surprise(m: T.Message, room: dict, state: dict) -> None:
     if V.QUIET in body:
         note(f"{m.cmid} surprise quiet")
         return
-    note(f"{m.cmid} surprise {deliver(m.conv, signed(m.conv, alias, body), 0).state}")
+    if at_work(m.conv):       # 짓는 사이 업무 모드로 넘어갔다 — 거기에는 농담을 안 한다
+        note(f"{m.cmid} surprise at work")
+        return
+    note(f"{m.cmid} surprise {deliver(m.conv, signed(alias, body), 0).state}")
 
 
 def turn(m: T.Message, since: float, state: dict, hand: Callable[[T.Message], None]) -> None:
@@ -165,7 +161,7 @@ def turn(m: T.Message, since: float, state: dict, hand: Callable[[T.Message], No
 
 
 def passed(m: T.Message, state: dict, hand: Callable[[T.Message], None]) -> None:
-    """업무 모드가 받았다가 물음이라 돌려준 글 — 이미 받은 말로 적혀 있다."""
+    """업무 모드가 받았다가 물음이나 방의 설정이라 돌려준 글 — 이미 받은 말로 적혀 있다."""
     room = S.room_of(S.config(), m.conv)
     if room and not m.deleted:
         reply(m, called(m.own, room["alias"]) or m.own, room, state, hand)

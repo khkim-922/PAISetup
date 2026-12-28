@@ -22,7 +22,7 @@
 set -u
 VERSION=0.9.132
 # 재 보고 안 쓰기로 한 판 — 까닭은 references/SOURCES.md 「판 고르기」. `--check` 는 PyPI 최신이 이 가운데 있으면 새 판으로 안 센다
-SKIPPED="0.9.124 0.9.133 0.9.134"
+SKIPPED="0.9.124 0.9.133 0.9.134 0.9.136"
 
 case "${1:-}" in
   ''|-h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;

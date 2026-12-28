@@ -9,6 +9,7 @@
     floor.save(work)                      # 그 방의 지금을 장부에 적는다 — 이미 놓은 방이면 안 적는다
     floor.later(work, do, …)              # 그 방의 줄 끝에 세운다 — 제 차례에 ``do(work, …)`` 를 부른다
     floor.next(work, n)                   # 줄에 선 말 ``n`` 개를 차례로 하게 한다
+    floor.busy(conv)                      # 그 방의 대화가 일하거나 여쭙는 중인가
     floor.scene(work)                     # 이 방에 이제 온 말이 어떤 자리에 온 것인가 — 그 뜻을 읽을 때 댄다
     floor.heard(m, room, work)            # 새 글이 이 방의 일에 무엇인가(``bot_work_ear``)
     posted_in(conv) · told_earlier(conv, rows)      # 그 방에 서 있는 글 · 앞 대화들이 언제까지 무슨 일이었나
@@ -59,8 +60,17 @@ class Floor:
         """아직 그 방이 이 일을 쥐고 있나."""
         return self.rooms.get(work.conv) is work
 
+    def busy(self, conv: str) -> bool:
+        """그 방의 일감 대화가 일하는 중이거나, 줄에 선 말이 있거나, 무엇을 여쭙는 중인가."""
+        work = self.rooms.get(conv)
+        return bool(work and (work.run or work.waiting or work.asking))
+
     def say(self, work: Work, text: str, reply_to: int = 0, went: Landed | None = None) -> None:
         self.voice.say(work.conv, text, reply_to, went=went)
+
+    def say_chat(self, work: Work, text: str) -> None:
+        """방이 업무 모드를 나온 뒤에 하는 말 — 채팅 모드의 표를 단다."""
+        self.voice.say(work.conv, text, of_work=False)
 
     def ask(self, work: Work, text: str, reply_to: int = 0, went: Landed | None = None) -> None:
         """물음이 들었을 수 있는 말 — 그냥 적은 대답을 안 듣는 방이면 대답하는 법을 단다."""
@@ -100,7 +110,7 @@ class Floor:
     # ── 맺고 놓기 ────────────────────────────────────────────────────────
 
     def finish(self, work: Work) -> None:
-        work.ending, work.bowed = True, False
+        work.ending = True
         if work.run or work.waiting:
             self.say(work, W.HANDED_ENDING.format(call=work.call) if work.handed else W.ENDING)
         self.later(work, self.end)
@@ -115,8 +125,8 @@ class Floor:
         work.release()
         S.note("work end")
         if work.handed:
-            return self.say(work, W.HANDED_OVER) if not work.bowed else None      # 대화가 제 인사로 맺었으면 덧붙이지 않는다
-        self.say(work, W.OVER_NOW + (W.AT_DESK.format(tool=work.tool) if work.opened and work.alone else ""))
+            return self.say_chat(work, W.OVER_NOW)
+        self.say_chat(work, W.OVER_NOW + (W.AT_DESK.format(tool=work.tool) if work.opened and work.alone else ""))
         if work.opened and not work.alone and self.book.once(work.conv, DESK_TOLD):
             self.voice.say(R.SELF_CHAT, W.AT_DESK_OF.format(room=S.called_room(work.conv), tool=work.tool), of_work=False)
 
@@ -129,7 +139,7 @@ class Floor:
         work.release()
         S.note(f"work left {'busy' if busy else 'idle'}")
         if told := W.left(said, busy, work.drop()):
-            self.say(work, told)
+            self.say_chat(work, told)
 
     def unopen(self, work: Work) -> None:
         """열려던 방을 없던 일로 한다 — 앞서 하던 대화의 줄은 그대로 남는다."""

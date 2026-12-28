@@ -19,7 +19,7 @@ from follow import follow_switch
 
 CHOICES_FILE = "daily-brief-choices.json"      # 사용자 폴더 안
 CHORES, REPLIES, DIGGING, NEWS = "chores", "replies", "digging", "news"
-NEWS_FILE = "daily-brief-news.json"            # 사용자 폴더 안 — 뉴스 서버에 마지막으로 알린 것 {"mail", "on", "first": 처음 알린 날} · 받았다는 답을 못 들었으면 `on` 이 없다
+NEWS_FILE = "daily-brief-news.json"            # 사용자 폴더 안 — 뉴스 서버에 마지막으로 알린 것 {"mail", "name", "dept", "on", "first": 처음 알린 날} · 받았다는 답을 못 들었으면 `on` 이 없다
 NEWS_PENDING = ". 아직 뉴스 서버에 못 알려 다음 보고 때 다시 알립니다."
 MAIL_WAY = "mail_way"                            # 고름 파일에서 이메일 보고의 차례의 칸 — {"on": WAYS 의 열쇠, "chosen": 고르신 때}
 DAY, AREA, PERSON = "day", "area", "person"

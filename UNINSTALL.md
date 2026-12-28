@@ -151,8 +151,11 @@ Unregister-ScheduledTask -TaskPath '\mail-secretary\' -TaskName daily-brief -Con
 Unregister-ScheduledTask -TaskPath '\' -TaskName company-teams-bot -Confirm:$false -ErrorAction SilentlyContinue
 ```
 
-봇의 설정과 기록(부르는 이름 · 켠 방 · 답한 때 · 업무 모드의 대화 번호 — 채팅 글은 없다)은 `%LOCALAPPDATA%\company-teams-ai` 에, D 드라이브로 옮긴 사내 PC 는
+봇의 설정과 기록(부르는 이름 · 켠 방 · 답한 때 · 업무 모드의 대화 번호 · 다른 분의 봇과 주고받은 부탁의 글과 파일 · 봇의 아이콘 그림 — 방의 채팅 글은 없다)은 `%LOCALAPPDATA%\company-teams-ai` 에, D 드라이브로 옮긴 사내 PC 는
 `D:\paisetup-data\company-teams-ai` 에 남는다. PC 를 반납할 때는 지운다. 업무 모드로 나눈 말은 Claude · Copilot 이 제 대화 기록에 둔다.
+
+봇의 이름과 아이콘을 등록했으면 회사 계정과 Teams 에 앱이 남는다. 이 폴더를 지우기 전에 AI 에게 「봇 이름과 아이콘 걷어 줘」라고 하면 앱 · 봇 · 비밀 키가 함께 지워진다. 폴더를 먼저 지웠으면
+[Teams 개발자 포털](https://dev.teams.microsoft.com)의 Apps 와 Bot management 에서, 회사 계정 쪽은 [Entra 앱 등록](https://entra.microsoft.com)에서 손으로 지운다.
 
 ### 회사 스킬이 D 드라이브에 둔 데이터
 

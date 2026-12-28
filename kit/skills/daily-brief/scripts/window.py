@@ -106,12 +106,15 @@ def write_pair(folder: pathlib.Path, now: dt.datetime, page: str, text: str) -> 
     return out, kept
 
 
-def open_report(uri: str, folder: pathlib.Path) -> str:
-    """보고 창을 로그인 Edge 의 새 탭에, 안 되면 기본 브라우저로 띄우고 어디에 띄웠나를 한 줄로 낸다.
+def open_report(out: pathlib.Path, folder: pathlib.Path) -> str:
+    """보고 창을 로그인 Edge 의 새 탭에, 안 되면 기본 브라우저로 띄우고 어디에 띄웠나를 한 줄로 낸다. 새 탭이 서면 같은 날 먼저 지은 창은 닫는다(`edge.close_older`).
     로그인 Edge 가 먼저다 — 메일 링크가 같은 세션에서 열려야 로그인 창이 안 뜬다. 그 Edge 로 연 창이면 누름을 바로 거두는 손을 늘 곁에 띄운다(`presses.start_hand`) — 보고 시각을 처음 거는
     누름은 아직 시계가 없는 PC 의 것이라 이 손만 받는다."""
-    if E.open_tab(uri):
-        return W.IN_EDGE.format(said=W.HAND_SAID[presses.start_hand(folder)])
+    uri = out.resolve().as_uri()
+    tab = E.open_tab(uri)
+    if tab is not None:
+        older = W.older_said(*E.close_older(tab, out.name)) if tab else ""
+        return W.IN_EDGE.format(older=older, said=W.HAND_SAID[presses.start_hand(folder)])
     if webbrowser.open(uri):
         return W.IN_BROWSER
     return W.NOWHERE
@@ -200,7 +203,7 @@ def build_main(args: argparse.Namespace) -> int:
         return EXIT_FAIL
     ends = missing_ends(rep)
     cli.say([*warned, *W.warn_lines(rep, ink, sections, url_count(text), ends)])
-    shown = W.NOT_OPENED if args.no_open else open_report(out.resolve().as_uri(), folder)
+    shown = W.NOT_OPENED if args.no_open else open_report(out, folder)
     cli.say(W.end_lines(out, kept, sections, lines, ink, shown, ends, bool(args.mailbox.strip())))
     return EXIT_OK
 

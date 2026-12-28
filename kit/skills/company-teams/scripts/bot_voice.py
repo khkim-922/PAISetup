@@ -4,7 +4,7 @@
 부르는 꼴::
 
     voice = Voice()
-    voice.say(conv, text, reply_to)       # 그 방의 말 줄 끝에 세우고 바로 돌아온다. ``of_work=False`` 면 다른 방의 일을 알리는 글이다 — 맡은 일의 표를 안 단다.
+    voice.say(conv, text, reply_to)       # 그 방의 말 줄 끝에 세우고 바로 돌아온다. ``of_work=False`` 면 채팅 모드의 표를 단다 — 방이 업무 모드를 나온 뒤에 하는 말이다.
                                           # ``went(ids, wrong)`` 를 주면 올린 뒤에 그 글들의 id 와 제대로 못 선 것의 갈래(``FILES`` · ``POST`` · ``MAYBE``)를 넘긴다 — 갔는지 모르는 글의 id 는 없다
     voice.say_if_idle(conv, text)         # 앞의 말이 밀려 있으면 안 하는 말(하는 중이라는 알림)
     voice.busy(conv)                      # 그 방에 아직 못 올린 말이 있나
@@ -89,7 +89,7 @@ class Voice:
         wrong = []
         if why := _unsendable(files):
             text, files, wrong = _with_paths(text, why, files), [], [FILES]
-        *before, last = _numbered(conv, alias, text, of_work)
+        *before, last = _numbered(alias, text, of_work)
         states = {self._send(conv, piece, 0 if n else reply_to, ids) for n, piece in enumerate(before)}
         reply_to = 0 if before else reply_to
         states.add(self._send_files(conv, last, reply_to, files, ids, wrong) if files else self._send(conv, last, reply_to, ids))
@@ -98,7 +98,7 @@ class Voice:
             went(ids, wrong)
         for seen, said in ((NOT_WENT, UNPOSTED), ({"unknown"}, UNSURE)):
             if states & seen:
-                self._send(conv, headed(conv, alias, said, of_work), 0, [])
+                self._send(conv, headed(alias, said, of_work), 0, [])
 
     def _send(self, conv: str, text: str, reply_to: int, ids: list[int]) -> str:
         """글 하나를 보내고 그 상태를 낸다(간 글의 id 는 ``ids`` 에 더한다) — ``WAITS`` 이면 갈 때까지 기다린다. 답은 여기에만 있다."""
@@ -133,10 +133,10 @@ def _sent(conv: str, text: str, reply_to: int, ids: list[int], files: list[File]
         return "broken"
 
 
-def _numbered(conv: str, alias: str, text: str, of_work: bool) -> list[str]:
+def _numbered(alias: str, text: str, of_work: bool) -> list[str]:
     """방에 올릴 글들 — 하나면 그대로, 여럿이면 몇째인지 단다."""
     pieces = parts(text)
-    return [headed(conv, alias, f"({n}/{len(pieces)})\n{piece}" if len(pieces) > 1 else piece, of_work) for n, piece in enumerate(pieces, 1)]
+    return [headed(alias, f"({n}/{len(pieces)})\n{piece}" if len(pieces) > 1 else piece, of_work) for n, piece in enumerate(pieces, 1)]
 
 
 def _with_paths(text: str, why: str, files: list[File]) -> str:

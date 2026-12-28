@@ -12,6 +12,8 @@
     python -X utf8 -I teams_ai.py ai <copilot | api>                   # 쓰는 AI 를 바꾼다 — 일일 보고도 함께 바뀐다
     python -X utf8 -I teams_ai.py tune "<글>"                          # 봇을 내 식으로 — 켠 데 모두에 다음 물음부터 선다. 빈 글이면 기본으로
     python -X utf8 -I teams_ai.py desk [<방 열쇠 | 나>]                # 방에서 하던 마지막 일감 대화를 이 PC 에 연다
+    python -X utf8 -I teams_ai.py icon [<그린 SVG>]                    # 봇의 아이콘을 만든다 — 안 주면 기본 그림이다
+    python -X utf8 -I teams_ai.py face [--off]                         # 봇의 이름과 아이콘을 회사 Teams 에 등록하고 방에 붙이는 화면을 연다 · 걷는다
     python -X utf8 -I teams_ai.py status                               # 켠 데 · 손이 도는가 · 무엇으로 도나 · 지난 일
 
 - 부르는 사람은 이 PC 의 사용자 하나다 — 캐시가 「내가 보낸 글」이라 적은 줄만 읽고 남이 치는 ``!이름`` 은 지나친다. ``--everyone`` 으로 켠 방만 누구에게나
@@ -24,7 +26,7 @@
   PC 를 다시 켜면 다시 뜨게 하는 작업은 ``bot_wake`` 가 든다
 - 보내기는 공식 API 로 한다(``teams_send``) — 갔는지 모르는 글은 다시 안 보낸다. 로그인이 끊기면 손은 다시 붙지 않고 기다리며 ``status`` 의
   ``login_needed`` 가 참이 된다 — 사람이 ``company_teams.py login`` 으로 잇는다
-- 남기는 것은 설정 · 답한 글의 id · 방마다 쓴 돌발 한마디의 꼴 · 때와 상태 · 쓴 토큰이다 — 주고받은 글이 사는 자리는 ``bot_room`` 이 든다
+- 남기는 것은 설정 · 답한 글의 id · 채팅 모드에서 오간 말의 id · 방마다 쓴 돌발 한마디의 꼴 · 때와 상태 · 쓴 토큰이다 — 주고받은 글이 사는 자리는 ``bot_room`` 이 든다
 """
 
 from __future__ import annotations
@@ -37,12 +39,15 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I 로 돌면 제 폴더가 찾는 자리에 없다
 import bot_desk as DK  # noqa: E402
+import bot_face as F  # noqa: E402
+import bot_icon as I  # noqa: E402
 import bot_settings as S  # noqa: E402
 import bot_side as A  # noqa: E402
 import bot_talk as K  # noqa: E402
 import bot_wake as V  # noqa: E402
 import bot_watch as W  # noqa: E402
 import bot_wish as N  # noqa: E402
+import bot_words as BW  # noqa: E402
 import bot_work_book as B  # noqa: E402
 import bot_work_seats as Q  # noqa: E402
 import teams_cache as T  # noqa: E402
@@ -57,6 +62,7 @@ START_S, STOP_S = 10, 15    # 지켜보는 손이 뜨기 · 멈추기를 기다�
 BACK_TRIES, BACK_EACH_S = 10, 60      # 로그인한 뒤 회사 망과 앱이 서기를 기다리며 다시 해 보는 수와 틈
 NAME_ASK = "봇을 무엇이라고 부를까요? 방에서 「!이름 질문」으로 부르십니다. 같은 방에 봇을 켠 분이 또 있으면 이름이 달라야 섞이지 않습니다"
 TAKEN_ASK = "「{name}」은 {who}의 봇이 이미 쓰는 이름입니다. 같은 이름이면 부르실 때 둘이 함께 답합니다. 다른 이름을 하나 정해 주세요"
+DRAW = "「{name}」에 어울리는 아이콘을 bot.md 의 「아이콘을 그린다」대로 지금 그려 icon 으로 만들고 사람에게 보인다"
 NO_WAKE = "PC 를 다시 켜면 저절로 안 켜진다 — 작업 스케줄러가 받지 않았다({why}). 그때는 다시 켜 달라고 하셔야 한다"
 ADOPTED = "[척척박사 — {said}]"
 CANNOT_BACK = ("Teams 봇 「{name}」을 다시 켰지만 지금은 답할 수 없습니다.\n\n{why}\n\n이 PC 의 Claude 나 Copilot 대화창에서 「척척박사가 답을 안 해」라고 말씀하시면 고치는 "
@@ -65,11 +71,11 @@ LOGIN_OFF = "회사 Teams 로그인이 풀렸습니다. 대화창에서 「Teams
 
 
 class Asks(R.Refused):
-    """여쭐 것이 있어 안 켰다 — ``ask`` 는 사람에게 할 물음들."""
+    """여쭐 것이 있어 안 켰다 — ``ask`` 는 사람에게 할 물음들, ``guide`` 는 처음 켜는 사람에게 먼저 보일 글."""
 
-    def __init__(self, ask: list[str]) -> None:
+    def __init__(self, ask: list[str], guide: str = "") -> None:
         super().__init__("안 켰다 — 여쭐 것이 있다")
-        self.ask = ask
+        self.ask, self.guide = ask, guide
 
 
 def _started() -> bool:
@@ -123,7 +129,7 @@ def cmd_on(a) -> dict:
     kind = A.SIDES.get(a.ai, "")
     got = AS.Settled(kind, AS.CHOSEN) if kind else A.settle(here, S.listening(cfg))
     if asks := [x for x in (ask_name, AS.question(here) if got.how == AS.ASK else "") if x]:
-        raise Asks(asks)
+        raise Asks(asks, "" if alias else BW.setup())
     why = _cannot(got, here)
     if why and not (S.listening(cfg) and got.kind and here[got.kind].blocked):      # 이미 켜진 봇이면 방의 설정은 받는다 — 지금 답만 안 온다
         raise Failed(why)
@@ -132,10 +138,12 @@ def cmd_on(a) -> dict:
         raise R.Refused(f"안 켰다 — {ready.say()}")
     changed = {"changed": A.change(kind, here)} if kind else {}
     AS.note(A.home(), got)
+    before = S.named(cfg)
     cfg = S.turn_on(conv, names, W.from_now(), alias, calm=a.calm, everyone=a.everyone)
     watching = _started()
+    draw = {} if S.named(cfg) == before and I.drawn() else {"draw": DRAW.format(name=S.named(cfg))}
     return {"ok": True, "room": conv or "모든 대화", "to": names, "name": alias, "off": S.off_rooms(cfg), "ai": AS.said(got, here), **({"warning": f"지금은 답하지 못한다 — {why}"} if why else {}), **changed, **A.now(),
-            "watching": watching, "wakes": _wakes(),
+            "watching": watching, "wakes": _wakes(), **draw,
             "next": f"{'그 방에' if conv else '어느 대화에서든'} 「!{alias} 질문」을 치거나 어느 글에 답장을 걸고 「!{alias}」를 치면 답한다"}
 
 
@@ -207,8 +215,28 @@ def cmd_desk(a) -> dict:
     return {"ok": True, **DK.open_last(R.room_key(a.room) if a.room else None)}
 
 
+def cmd_icon(a) -> dict:
+    icons = I.draw(a.svg)
+    stays = "이미 등록한 봇의 아이콘은 그대로다 — 바꾸려면 face --off 뒤 face 를 다시 부른다" if F.shown() else "Teams 에는 face 로 등록할 때 붙는다"
+    return {"ok": True, "color": str(icons.color), "line": str(icons.line), "next": f"color 를 열어 보고 어색하면 고쳐 다시 부른다. 됐으면 사람에게 보인다. {stays}"}
+
+
+def cmd_face(a) -> dict:
+    if a.off:
+        F.drop()
+        return {"ok": True, "face": {}, "next": "봇을 붙여 둔 방에서는 사람이 Teams 의 그 방 앱 목록에서 지운다"}
+    name = S.named(S.config())
+    if not name:
+        raise R.Refused("봇의 이름이 아직 없다 — 먼저 on 으로 켜고 이름을 정한다")
+    icons = I.drawn()
+    if not icons:
+        raise R.Refused(f"봇의 아이콘이 아직 없다 — {DRAW.format(name=name)}. 그 뒤 face 를 다시 부른다")
+    return {"ok": True, "face": F.make(name, icons),
+            "next": "Teams 에 뜬 화면에서 사람이 봇을 붙일 방을 고른다(추가 단추 옆의 화살표 → 채팅에 추가). 방의 답은 아직 켠 분 이름으로 나간다"}
+
+
 def _mode(row: dict) -> str:
-    return "맡은 일" if row["handed"] else "업무 모드로 할지 여쭌 참" if row["asking"] == MODE else "업무 모드"
+    return "업무 모드(부른 말과 답장만 듣는다)" if row["handed"] else "업무 모드로 할지 여쭌 참" if row["asking"] == MODE else "업무 모드"
 
 
 def cmd_status(a) -> dict:
@@ -221,7 +249,7 @@ def cmd_status(a) -> dict:
                for conv, row in B.rows().items() if row["on"]]
     return {"ok": True, "watching": W.watching(), "wakes": V.hung(), "name": S.named(cfg), **A.now(), "working": working,
             "everywhere": cfg.get("all"), "rooms": cfg.get("rooms", {}),
-            "mine": cfg.get("mine", ""), "rules": cfg.get("rules", {}), "login_needed": G.login_needed(), "log": tail}
+            "mine": cfg.get("mine", ""), "rules": cfg.get("rules", {}), "face": F.shown(), "login_needed": G.login_needed(), "log": tail}
 
 
 def cmd_wake(a) -> dict:
@@ -278,6 +306,10 @@ def parser() -> argparse.ArgumentParser:
     tune.add_argument("text", help="정할 글 전부 — 앞에 정한 것을 갈아 끼운다. 빈 글이면 기본으로")
     desk = sub.add_parser("desk", help="방에서 하던 마지막 일감 대화를 이 PC 에 연다")
     desk.add_argument("room", nargs="?", help="그 방의 것 — 안 주면 가장 나중 것")
+    icon = sub.add_parser("icon", help="봇의 아이콘을 만든다 — 모델이 그린 SVG 를 Teams 가 받는 그림 둘로 뽑는다")
+    icon.add_argument("svg", nargs="?", type=pathlib.Path, help="그린 SVG 파일 — 안 주면 기본 그림")
+    face = sub.add_parser("face", help="봇의 이름과 아이콘을 회사 Teams 에 등록하고 방에 붙이는 화면을 연다 — 브라우저에 로그인이 한 번 뜬다")
+    face.add_argument("--off", action="store_true", help="등록한 앱 · 봇 · 비밀 키를 걷는다")
     sub.add_parser("status", help="켠 데 · 손이 도는가 · 무엇으로 도나 · 지난 일")
     sub.add_parser("watch", help="(on 이 띄운다) 새 글을 지켜본다")
     wake = sub.add_parser("wake", help="(로그인할 때 작업이 부른다) 켜 두었으면 다시 띄운다")
@@ -291,11 +323,14 @@ def main(argv: list[str] | None = None) -> int:
         return W.watch()
     if a.cmd == "adopt":
         return cmd_adopt()
-    run = {"on": cmd_on, "off": cmd_off, "restart": cmd_restart, "ai": cmd_ai, "tune": cmd_tune, "desk": cmd_desk, "status": cmd_status, "wake": cmd_wake}[a.cmd]
+    run = {"on": cmd_on, "off": cmd_off, "restart": cmd_restart, "ai": cmd_ai, "tune": cmd_tune, "desk": cmd_desk, "icon": cmd_icon, "face": cmd_face, "status": cmd_status, "wake": cmd_wake}[a.cmd]
     try:
         out = run(a)
     except (R.Refused, Failed) as e:
-        ask = {"ask": e.ask, "next": "이 물음을 한 번에 여쭙고, 답을 --alias · --ai 로 주어 다시 부른다"} if isinstance(e, Asks) else {}
+        ask = {}
+        if isinstance(e, Asks):
+            first = {"guide": e.guide} if e.guide else {}
+            ask = {**first, "ask": e.ask, "next": f"{'guide 를 줄이지 말고 통째로 보인 뒤 ' if first else ''}이 물음을 한 번에 여쭙고, 답을 --alias · --ai 로 주어 다시 부른다"}
         print(json.dumps({"ok": False, "error": f"{e} {getattr(e, 'detail', '')}".strip(), **ask}, ensure_ascii=False))
         return EXIT_ARGS
     except T.CacheError as e:

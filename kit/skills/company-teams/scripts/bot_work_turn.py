@@ -2,7 +2,8 @@
 
 부르는 꼴::
 
-    turns = Turns(floor, asking)      # 줄이 부를 손으로 저를 건다(``floor.turn``)
+    turns = Turns(floor, asking, pass_on, ask_bot)      # 줄이 부를 손으로 저를 건다(``floor.turn``). ``pass_on(m)`` 은 방의 설정을 두고 한 말을 가벼운 답에, ``ask_bot`` 은
+                                      # 대화가 적은 부탁을 다른 분의 봇에 넘기는 손(``bot_link.Links.ask``)
     turns.take(work)                  # 기다리는 말 하나
 
 - 도중에 멈춘 일이 있는 방(``halted``)의 다음 말은 보기만 하는 차례로 넘긴다 — 어디까지 됐는지 묻는 말에 멈춘 일이 이어지면, 되돌릴 수 없는 일을 사람이 막은 뒤에 하게 된다.
@@ -10,7 +11,8 @@
 - PC 의 창에서 하던 대화를 이을 때는 늘 복제한 것에 넘긴다 — 한 대화에 두 자리가 적으면 엉킨다. 창이 아직 그 일을 하는 중이면 그렇다고 알리고, 사용자가 그래도
   이으라고 다시 말한 뒤에만 복제한다
 - 넘기기 전에 받은 말로 적는다. 프로그램이 죽었다 살아나도 넘긴 말은 다시 넘기지 않는다(``bot_work_back``)
-- 대화가 답 대신 돌려준 표지는 방에 놓지 않고 따른다 — 누가 할지를 두고 한 말이라면 다시 읽어 줄의 맨 앞에 세우고, 방의 다른 글을 짚은 말이라면 그 글들과 함께 다시 준다
+- 대화가 답 대신 돌려준 표지는 방에 놓지 않고 따른다 — 누가 할지를 두고 한 말이라면 다시 읽어 줄의 맨 앞에 세우고, 방의 다른 글을 짚은 말이라면 그 글들과 함께 다시 주고, 봇의 이름이나 끄기 같은 방의 설정이라면 그것을 바꾸는 가벼운 답에 넘긴다
+- 채팅하다 넘어온 뒤의 첫 말에는 그동안 봇과 오간 말을 함께 싣는다 — 사용자에게는 한 대화다
 - 앞 답의 파일이나 글이 방에 못 섰으면 다음 말과 함께 대화에 댄다 — 대화는 올렸다고 알고 있다
 - 앱을 옮긴 뒤의 첫 말에는 그동안 방에서 오간 말을 함께 싣는다. 넘길 글의 꼴은 ``bot_work_told`` 가 든다
 """
@@ -24,6 +26,8 @@ import time
 from collections import deque
 from collections.abc import Callable
 
+import bot_chatted as CH
+import bot_link_words as LW
 import bot_marks as M
 import bot_run as B
 import bot_settings as S
@@ -39,6 +43,7 @@ import bot_work_tool as K
 import bot_work_words as W
 import teams_cache as T
 import teams_send as D
+from bot_link_ask import Favor, favors_in
 from bot_voice import Landed, given
 from bot_work_asking import Asking, menu
 from bot_work_floor import Floor, posted_in, told_earlier
@@ -50,12 +55,12 @@ from asks import work_value  # 일일 보고의 자리는 bot_skills 가 sys.pat
 WARNED_S = 30 * 60            # 하는 중인 창이라고 알린 말이 서는 동안 — 그 뒤에는 창이 다른 일을 하고 있을 수 있어 다시 알린다
 ASKER, ANSWER = "사용자", "답"
 POSTS = 30                    # 방의 다른 글을 짚으셨을 때 함께 싣는 글의 수 — 가장 새것부터 센다
-TALK_CHARS = 1500             # 앱을 옮길 때 함께 싣는 글 하나의 끝
+TALK_CHARS = 1500             # 앱을 옮기거나 채팅하다 넘어올 때 함께 싣는 글 하나의 끝
 
 
 class Turns:
-    def __init__(self, floor: Floor, asking: Asking) -> None:
-        self._floor, self._asking = floor, asking
+    def __init__(self, floor: Floor, asking: Asking, pass_on: Callable[[T.Message], None], ask_bot: Callable[[str, str, T.Message, Favor], str]) -> None:
+        self._floor, self._asking, self._pass_on, self._ask_bot = floor, asking, pass_on, ask_bot
         floor.turn = self.take
 
     # ── 말 하나 ─────────────────────────────────────────────────────────────
@@ -97,7 +102,7 @@ class Turns:
                 return
             work.waiting.remove(said)
             work.now, work.told, work.greeted, work.run, work.looks = m, float(work.greeted), False, X.Run(TOOLS[work.tool]), bool(work.halted)
-            work.just, opened = "", work.opened
+            work.just, work.chatted, opened = "", [], work.opened
             self._floor.save(work)
         try:
             if work.at_desk:
@@ -139,7 +144,7 @@ class Turns:
             text = A.alone(text)
         if work.rejoined:
             text = A.rejoined(A.beside(text, told_earlier(work.conv, work.earlier)) if work.earlier else text)
-        return A.handed(text, said.bare, work.alone) if work.handed else text
+        return A.bare(text, work.alone) if work.handed and said.bare else text
 
     def _text(self, work: Work, said: Said) -> str:
         """친 말 그대로에, 그 말만으로는 안 보이는 사실만 붙인다."""
@@ -160,26 +165,39 @@ class Turns:
             held = {*knows, *(i for ids, *_ in work.talk for i in ids)}
         posted, names = posted_in(work.conv), S.names_of(work.conv, S.alias_of(work.conv))
         talk += [(i, ANSWER if M.by_bot(posted[i].own, names) else ASKER, posted[i].words) for i in work.done if i not in held and i in posted]
-        lines = [f"- {who}: {words[:TALK_CHARS]}" for _, who, words in sorted(talk, key=lambda x: x[0])]
+        lines = _lines(sorted(talk, key=lambda x: x[0]))
         record = TOOLS[was].record(session) if session else None
         return A.moved(text, was, lines, record.as_posix() if record else "")
+
+    def _chat(self, conv: str) -> tuple[list[CH.Pair], list[tuple[int, str, str]]]:
+        """채팅 모드에서 오간, 대화가 아직 모르는 말 — 장부의 짝과 (글의 id, 누가, 글)."""
+        pairs, posted, names = CH.untold(conv), posted_in(conv), S.names_of(conv, S.alias_of(conv))
+        return pairs, [(i, who, M.bare(posted[i].words, names)) for asked, answered, _ in pairs for i, who in ((asked, ASKER), (answered, ANSWER)) if i in posted]
 
     # ── 넘기고 받기 ───────────────────────────────────────────────────────────
 
     def _go(self, work: Work, text: str, answered: Callable[[str], None], look: bool = False) -> X.End:
         """대화에 글 하나를 넘긴다 — 막 복제한 대화의 첫 글이면 그렇다는 것과 이 방에서 앞서 적으신 말을 함께 싣는다."""
         source, voice = "" if work.opened else work.source, self._floor.voice
+        pairs, chat = self._chat(work.conv)
         with self._floor.held:
             wrong = list(work.unposted)
             last = next(((ids, words) for ids, who, words in reversed(work.talk) if who == ANSWER), ([], ""))
         if going := [A.GOING] if not last[0] and given(last[1])[1] and voice.busy(work.conv) else []:
             S.note("work told file still going")
         text = A.unposted(text, [*wrong, *going]) if wrong or going else text
+        text = A.chatted(text, _lines(chat)) if chat else text
         end = work.run.go(work.session, not work.opened, A.copied(text, list(work.words)) if source else text, _folder(work.folder), answered, look, source, work.model,
                           functools.partial(self._named_by_tool, work))
         work.opened = work.opened or end.opened
         if work.opened and end.how not in (X.REFUSED, X.NO_SESSION):      # 안 열렸으면 다음 말과 함께 다시 싣는다
             work.moved, work.rejoined, work.refused, work.unposted = None, False, "", work.unposted[len(wrong):]
+            if chat:
+                CH.told(work.conv, pairs)
+                with self._floor.held:
+                    known = {i for ids, *_ in work.talk for i in ids}
+                    work.chatted = [*work.chatted, *pairs]
+                    work.talk.extend(([i], who, words) for i, who, words in chat if i not in known)
         return end
 
     def _named_by_tool(self, work: Work, session: str) -> None:
@@ -196,6 +214,8 @@ class Turns:
         end = self._go(work, A.looking(text, work.halted, work.missed), got.append, look=True)
         if end.how == X.DONE and any(map(A.chooses, got)):
             return self._to_choice(work, said, end)
+        if end.how == X.DONE and any(map(A.sets, got)):
+            return self._to_settings(work, said, end)
         if end.how == X.DONE and any(map(A.points, got)):
             text, got = self._with_room(said), []
             end = self._go(work, A.looking(text, work.halted, work.missed), got.append, look=True)
@@ -236,6 +256,8 @@ class Turns:
             work.job = before
             if A.chooses(marks[-1]):
                 return self._to_choice(work, said, end)
+            if A.sets(marks[-1]):
+                return self._to_settings(work, said, end)
             if not shown:
                 return self._do(work, said, self._with_room(said), moved, shown=True)
             self._answered(work, m, marks[-1])
@@ -266,6 +288,14 @@ class Turns:
             self._floor.later(work, self._floor.end)
         return end
 
+    def _to_settings(self, work: Work, said: Said, end: X.End) -> X.End:
+        """방의 설정을 두고 한 말이라고 돌려줬다 — 그것을 바꾸는 가벼운 답에 넘긴다. 거기서 설정이 아니라고 되돌아온 말이면 무엇을 바꿀지 여쭌다."""
+        if A.NOT_SETTING in said.notes:
+            self._floor.say(work, W.WHICH_SETTING)
+        else:
+            self._pass_on(said.m)
+        return end
+
     def _with_room(self, said: Said) -> str:
         """같은 말에 이 방에 최근 선 글을 함께 싣는다 — 봇이 올린 글은 대화가 이미 안다."""
         conv, names = said.m.conv, S.names_of(said.m.conv, S.alias_of(said.m.conv))
@@ -286,13 +316,15 @@ class Turns:
 
     def _answered(self, work: Work, m: T.Message, said: str) -> None:
         said, over = A.over(A.unmarked(said))
-        work.replied = said
+        said, favors = favors_in(said)
+        told = [LW.HALTED] if favors and work.halted else [x for f in favors if (x := self._ask_bot(work.conv, work.session, m, f))]
+        work.replied = said = "\n\n".join(filter(None, (said, *told)))
         with self._floor.held:
             among = bool(work.waiting)
             if over and not among and not work.ending:
-                work.ending = work.bowed = True
+                work.ending = True
                 self._floor.later(work, self._floor.end)
-        if said or not over:
+        if said or not (over or favors):
             self._floor.ask(work, said or W.NO_ANSWER.format(asked=W.short(m.words)), m.id if among else 0, went=self._keep(work, work.tool, ANSWER, said))
 
     def _keep(self, work: Work, tool: str, who: str, words: str) -> Landed:
@@ -341,6 +373,8 @@ class Turns:
         try:
             TOOLS[tool].ready()
             switch()
+            CH.put_back(work.conv, work.chatted)
+            work.chatted = []
         except B.Failed as e:
             S.note(f"work cannot copy {e.detail}")
             work.refused = A.CANNOT_COPY
@@ -371,6 +405,12 @@ class Turns:
         """이 방의 대화를 자리에서 여셨던 것 — 거기서 모델을 바꾸셨을 수 있어 그 창의 기록에서 읽는다. 그 뒤에 방에서 고르셨으면 고르신 대로다."""
         window = None if work.trail else P.find(work.session)
         self._copy(work, work.tool, work.session, work.folder, window.model if window else work.model)
+
+
+
+def _lines(talk: list[tuple]) -> list[str]:
+    """오간 말을 대화에 실을 꼴로 — (언제, 누가, 글)마다 한 줄."""
+    return [f"- {who}: {words[:TALK_CHARS]}" for _, who, words in talk]
 
 
 def _learn(seat: Q.Seat, end: X.End, answered: bool) -> None:

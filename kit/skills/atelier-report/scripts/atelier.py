@@ -27,6 +27,7 @@ from stop import EXIT_CONFIG, EXIT_OK, Stop  # noqa: E402
 NO_OPEN = "--no-open"             # 판이 서도 고치기 화면을 안 띄운다 — 보는 사람이 없거나 바로 이어 고칠 판이라 끝 판만 띄울 때
 # 명령 줄에 싣는 제목에서 비슷한 꼴로 바꾸는 따옴표 — PowerShell 은 굽은 홑따옴표에서도 글을 닫고, 겹따옴표는 프로그램에 넘기다 흘린다
 SHELL_QUOTES = str.maketrans({**dict.fromkeys("'‘’‚‛", "′"), '"': "″"})
+SHARE_ALL, SHARE_ME = "all", "me"   # 문서를 누가 보나 — 화면의 「모두에게」 · 「나만」
 SAME_SHOWN = 5                     # 지난 글과 같은 꼴이라는 까닭으로 대는 같은 줄의 수 — 화면과 같다
 DESIGN_LINE = 90                   # designs 가 설명에서 싣는 글자 수 — 한 줄에 서게
 PAGE_WORDS = {resolve.PAGE_ASKED: "", resolve.PAGE_BY_ADVICE: "(추천이 골랐다)", resolve.PAGE_FALLBACK: "(추천이 지면을 안 짚었다)",
@@ -75,6 +76,8 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("--attach", action="append", default=[], metavar="파일",
                    help="원문 첨부(엑셀 · PPT · PDF · 그림) — 여럿이면 되풀이한다. 갈래는 서버가 매긴다")
     q.add_argument("--no-emoji", action="store_true", help="이모지 층을 싣지 않는다")
+    q.add_argument("--share", default=SHARE_ALL, choices=(SHARE_ALL, SHARE_ME),
+                   help="지은 문서를 누가 보나 — all 모두에게(동료의 문서함에도 선다) · me 나만(관리자에게는 보인다)")
     add_like(q)
     q.add_argument("--without", action="append", default=[], metavar="열쇠",
                    help="지난번부터 이어 온 말 가운데 이번에 뺄 것 — about 이 낸 줄의 첫 칸. 여럿이면 되풀이한다")
@@ -110,6 +113,10 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("doc", nargs="?", default="", help="문서 이름 — 비우면 첫 화면")
     q = sub.add_parser("serve", help="이 PC 의 아뜰리에 서버를 띄운다 — 떠 있으면 그렇다고만")
     q.set_defaults(fn=cmd_serve)
+    q = sub.add_parser("share", help="지은 문서를 나만 보게 내리거나 다시 모두에게 연다 — 지은 사람만 된다")
+    q.set_defaults(fn=cmd_share)
+    q.add_argument("doc", help="문서 이름")
+    q.add_argument("who", choices=(SHARE_ALL, SHARE_ME), help="all 모두에게 · me 나만(관리자에게는 보인다)")
     q = sub.add_parser("discard", help="서버에서 문서를 지운다 — 열쇠 없이는 미리 보기와 열쇠만 낸다")
     q.set_defaults(fn=cmd_discard)
     q.add_argument("doc", help="문서 이름")
@@ -149,14 +156,15 @@ def cmd_docs(args, door: doors.Door) -> None:
     own, others = resolve.mine(rows)
     for r in own:
         print(f"{r.get('id')} — {r.get('title') or '(제목 없음)'} · {r.get('design')} · {r.get('mode')} · "
-              f"판 {len(r.get('versions') or [])} · {str(r.get('created') or '')[:16]}")
+              f"판 {len(r.get('versions') or [])} · {str(r.get('created') or '')[:16]}{' · 나만' if r.get('private') else ''}")
     print(f"다음: 문서 하나의 판 줄은 docs <문서> · 받기는 fetch <문서> [--version N]"
           f"(내 문서 {len(own)} 개 · 남의 문서 {others} 개는 안 싣는다)")
 
 
 def say_versions(row: dict) -> None:
     """문서 하나의 판 줄 — 번호 · 시각 · 무엇을 고친 판인가(걷힌 판은 그렇다고)."""
-    print(f"문서 {row.get('id')} — {row.get('title') or '(제목 없음)'} · {row.get('design')} · {row.get('mode')}")
+    print(f"문서 {row.get('id')} — {row.get('title') or '(제목 없음)'} · {row.get('design')} · {row.get('mode')}"
+          + (" · 나만" if row.get("private") else ""))
     for v in row.get("versions") or []:
         what = "걷혔다" if v.get("removed") else (v.get("note") or v.get("patch_note") or "지은 판")
         print(f"  v{v.get('n')} · {str(v.get('created') or '')[:16]} · {' '.join(str(what).split())[:DESIGN_LINE]}")
@@ -242,12 +250,16 @@ def cmd_make(args, door: doors.Door) -> None:
     print(f"2/3 렌더 — 모드 {mode}{PAGE_WORDS[how]}" + (" · 갈아입히기" if src.redress else "")
           + (f" · 다이얼 {dial}" if dial else "") + (" · 이모지 끔" if args.no_emoji else "")
           + (f" · 그림 {len(src.images)} 장({', '.join(src.images)})" if src.images else "")
-          + (f" · 첨부 {len(files)} 개" if files else "") + (f" · 요청 「{extra}」" if extra else ""), flush=True)
+          + (f" · 첨부 {len(files)} 개" if files else "") + (" · 나만" if args.share == SHARE_ME else "")
+          + (f" · 요청 「{extra}」" if extra else ""), flush=True)
     if kept_words:
         print(f"   지난번부터 이어 온 말 {len(kept_words)} 개를 함께 보낸다 — " + " · ".join(f"「{w}」" for w in kept_words), flush=True)
     landed = door.render(src.text, design, mode, extra=extra, emoji=not args.no_emoji,
-                         redress=src.redress, dial=dial, files=files, again=again)
+                         redress=src.redress, dial=dial, files=files, again=again,
+                         private=args.share == SHARE_ME, origins=(args.from_doc,) if args.from_doc else ())
     doc, version = landed.doc, landed.version
+    if args.share == SHARE_ME:
+        keep_private(door, doc)
     print("3/3 자체 점검", flush=True)
     try:
         version = door.selfcheck(doc) or version
@@ -260,15 +272,26 @@ def cmd_make(args, door: doors.Door) -> None:
     say_next(doc, kept, opened, lost=resolve.lost_figures(len(src.images), kept.raw))
 
 
+def keep_private(door: doors.Door, doc: str) -> None:
+    """방금 지은 문서를 비공개로 못 박는다. ⚠ 렌더의 `private` 칸을 모르는 옛 서버는 그 칸을 말없이 흘려 모두에게 세운다 — 답만 봐서는
+    모르니 비공개 문을 한 번 더 밟고, 못 밟았으면 보일 수 있다고 말하며 `Stop`."""
+    try:
+        door.share(doc, True)
+    except Stop as exc:
+        raise Stop(exc.code, f"문서 {doc} 를 지었는데 비공개로 못 내렸다 — 지금 동료에게 보일 수 있다. {exc}",
+                   f'사람에게 그렇게 말하고, share "{doc}" {SHARE_ME} 로 다시 내리거나 discard "{doc}" 로 지울지 묻는다') from exc
+
+
 def make_source(args, door: doors.Door) -> source.Source:
     """렌더에 실을 원문 — 원문 파일이면 그 파일, ``--from-doc`` 이면 그 문서의 판(``--from-version`` · 없으면 최신)을 갈아입히기 원문으로."""
     if args.source_file:
         if args.from_version is not None:
             raise Stop(EXIT_CONFIG, "--from-version 은 --from-doc 과만 쓴다", "판을 고르려면 --from-doc <문서> 를 함께 준다")
         return source.read_source(args.source_file)
-    version = resolve.version_of(resolve.doc_row(door.docs(), args.from_doc), args.from_version)
+    row = resolve.doc_row(door.docs(), args.from_doc)
+    version = resolve.version_of(row, args.from_version)
     print(f"0/3 원문 — 문서 {args.from_doc} 의 v{version}", flush=True)
-    return source.html_source(door.page(args.from_doc, version).decode("utf-8"))
+    return source.html_source(door.page(args.from_doc, version, private=bool(row.get("private"))).decode("utf-8"))
 
 
 def pick_design(word: str, src: source.Source, door: doors.Door, extra: str) -> tuple[str, str]:
@@ -285,12 +308,13 @@ def pick_design(word: str, src: source.Source, door: doors.Door, extra: str) -> 
 
 
 class Kept(NamedTuple):
-    """이 PC 에 받아 둔 판 하나 — HTML 경로 · 그 바이트 · 문서 제목 · 형태(메일 손의 낱말 — ``mail`` · ``web`` · ``deck``), 장표 판이면 PDF
-    경로(못 받았으면 None 과 까닭)."""
+    """이 PC 에 받아 둔 판 하나 — HTML 경로 · 그 바이트 · 문서 제목 · 형태(메일 손의 낱말 — ``mail`` · ``web`` · ``deck``) · 비공개 문서인가,
+    장표 판이면 PDF 경로(못 받았으면 None 과 까닭)."""
     path: pathlib.Path
     raw: bytes
     title: str
     form: str
+    private: bool = False
     pdf: pathlib.Path | None = None
     pdf_why: str = ""
 
@@ -298,13 +322,13 @@ class Kept(NamedTuple):
 def keep_version(door: doors.Door, row: dict, version: int) -> Kept:
     """문서함 줄(``row``)의 판 하나를 서버에서 받아 이 PC 의 파일로 남긴다. 장표 판은 서버가 찍은 PDF 도 곁에 받는다 — 못 찍었으면
     HTML 만 남기고 까닭을 든다(장표 HTML 은 브라우저에서 한 장씩 넘겨 보인다)."""
-    doc = row["id"]
-    raw = door.page(doc, version)
-    kept = Kept(source.keep_html(doc, version, raw), raw, row.get("title") or "", page_form(row.get("mode") or ""))
+    doc, private = row["id"], bool(row.get("private"))
+    raw = door.page(doc, version, private=private)
+    kept = Kept(source.keep_html(doc, version, raw), raw, row.get("title") or "", page_form(row.get("mode") or ""), private)
     if kept.form != resolve.DECK_MODE:
         return kept
     try:
-        return kept._replace(pdf=source.keep_html(doc, version, door.pdf(doc, version), doors.PDF_SUFFIX))
+        return kept._replace(pdf=source.keep_html(doc, version, door.pdf(doc, version, private=private), doors.PDF_SUFFIX))
     except Stop as exc:
         return kept._replace(pdf_why=str(exc))
 
@@ -317,9 +341,11 @@ def page_form(mode: str) -> str:
 
 
 def say_kept(door: doors.Door, doc: str, version: int, kept: Kept) -> None:
-    """받은 판의 자리 줄 — HTML · 화면, 장표 판이면 PDF(못 받았으면 그 까닭)."""
+    """받은 판의 자리 줄 — HTML · 화면, 비공개면 누가 보나, 장표 판이면 PDF(못 받았으면 그 까닭)."""
     print(f"HTML: {kept.path}")
     print(f"화면: {door.base}{door.page_path(doc, version)}")
+    if kept.private:
+        print("공개: 나만 — 화면 주소를 남에게 건네도 안 열린다(관리자에게는 보인다)")
     if kept.pdf:
         print(f"PDF: {kept.pdf}")
     elif kept.pdf_why:
@@ -430,8 +456,11 @@ def cmd_autofix(args, door: doors.Door) -> None:
 
 def cmd_fetch(args, door: doors.Door) -> None:
     """판 받기 손 — 판 번호(안 주면 최신)를 골라 받고, 시키면 브라우저로 띄우고, 메일 손으로 넘기는 줄을 낸다.
-    모델을 안 부르고 내 것도 안 가른다 — 목록 · 판 · PDF 를 다 키 없이 받는다."""
-    row = resolve.doc_row(door.docs(owned=False), args.doc)
+    모델을 안 부르고 내 것도 안 가른다 — 목록 · 판 · PDF 를 다 키 없이 받고, 그 목록에 없을 때만 내 비공개 문서인지 키로 다시 묻는다."""
+    rows = door.docs(owned=False)
+    if all(r.get("id") != args.doc for r in rows):
+        rows = door.docs()
+    row = resolve.doc_row(rows, args.doc)
     version = resolve.version_of(row, args.version)
     kept = keep_version(door, row, version)
     print(f"받았다: 문서 {args.doc} · 판 {version}")
@@ -486,6 +515,17 @@ def open_screen(door: doors.Door, doc: str) -> bool:
     if not opened:
         print(f"이 주소를 {ttl} 초 안에 브라우저로 연다(한 번만 열린다): {url}")
     return opened
+
+
+def cmd_share(args, door: doors.Door) -> None:
+    """공개 바꾸기 손 — 내 문서를 나만 보게 내리거나 모두에게 연다."""
+    doc = resolve.doc_row(door.docs(), args.doc)["id"]
+    door.share(doc, args.who == SHARE_ME)
+    if args.who == SHARE_ME:
+        print(f"나만 본다: 문서 {doc} — 동료의 문서함에서 내려갔고 화면 주소도 남에게 안 열린다(관리자에게는 보인다)")
+    else:
+        print(f"모두에게 보인다: 문서 {doc} — 동료의 문서함에도 선다")
+    print(f'다음: 사람에게 그렇게 알린다 · 되돌리려면 share "{doc}" {SHARE_ALL if args.who == SHARE_ME else SHARE_ME}')
 
 
 def cmd_discard(args, door: doors.Door) -> None:

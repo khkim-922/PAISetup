@@ -88,19 +88,19 @@ class Work:
     missed: list[str] = field(default_factory=list)         # 꺼져 있던 동안 온, 하지 않은 말
     words: deque[str] = field(default_factory=functools.partial(deque, maxlen=WORDS_KEPT))
     warned: tuple[str, float] = ("", 0.0)      # 하는 중이라 안 이었다고 알린 창의 열쇠와 그때(초)
+    chatted: list = field(default_factory=list)             # 이번 차례에 대화에 넘긴 채팅(``bot_chatted``)
     refused: str = ""                    # 고르신 PC 의 대화를 프로그램이 안 이은 까닭 — 다음 말과 함께 대화에 댄다
     unposted: list[str] = field(default_factory=list)       # 대화의 앞 답 가운데 방에 제대로 못 선 것(``bot_voice`` 의 갈래) — 대화는 모르니 다음 말과 함께 댄다
     # ── 방 ──
     since: float = 0.0                   # 이 뒤의 글만 이 방의 말이다(밀리초)
     last: float = field(default_factory=time.time)
-    handed: bool = False                 # 업무 모드를 켜지 않고 맡긴 일인가
+    handed: bool = False                 # 업무 모드를 켜지 않고, 채팅하다 넘어온 일인가
     earlier: list[Row] = field(default_factory=list)        # 이 방에서 앞서 하던 대화들, 새것부터 — 「이어서」라고 하시면 그리로 간다
     fresh: bool = True                   # 아직 맡기신 말이 없나
     asking: str = ""                     # 무엇으로 할지 여쭌 참이면 무엇을 여쭸나(``MODE`` · ``ONE`` · ``WHICH``)
     asked: int = 0                       # 그 물음이 방에 선 글의 id — 아직이거나 섰는지 모르면 0
     wish: Seat | None = None             # 고르셨는데 오늘 안 되던 것이라, 그래도 해 볼지 여쭌 참이면 그것
     ending: bool = False
-    bowed: bool = False                  # 대화가 스스로 맺는 인사를 하고 끝내나
     # ── 줄과 차례 ──
     waiting: deque[Said] = field(default_factory=deque)
     now: T.Message | None = None

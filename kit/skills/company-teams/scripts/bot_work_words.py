@@ -10,8 +10,8 @@
     not_started(alias, examples)                         # 시작하지 않았다 — 다시 부르는 법과 함께
     choices(offers, name, examples, asking) · cannot_pick(why, offers, name, examples, asking)      # 무엇을 고를 수 있나 · 고르신 것으로는 못 한다
     switched(name, moved, same, first, back)             # 다른 것으로 바꿨다 — ``moved`` 는 함께 전할 말이 있나, ``same`` 은 같은 앱인가, ``first`` 는 「원래대로」가 돌아갈 것, ``back`` 은 그 말씀으로 되돌린 것인가
-    when(at) · begun(name, resumed, earlier, halted, how)      # 사람이 읽는 때 · 업무 모드에 들었다 — ``how`` 는 이 방에서 처음이면 쓰는 법(``how(tool, alone)``)
-    handed(tool, name, resumed, halted, alone, alias)    # 업무 모드를 켜지 않고 일감을 넘겼다 — ``resumed`` 는 이어 가는 대화의 마지막 때, ``name`` 은 따로 고르셨을 때만
+    when(at) · begun(name, resumed, earlier, chatted, halted, how)      # 사람이 읽는 때 · 업무 모드에 들었다 — ``how`` 는 이 방에서 처음이면 쓰는 법(``how(tool, alone)``)
+    handed(tool, name, resumed, chatted, halted, alone, alias)    # 채팅하다 업무 모드로 넘어왔다 — ``chatted`` 는 함께 전할 채팅이 있나 — ``resumed`` 는 이어 가는 대화의 마지막 때, ``name`` 은 따로 고르셨을 때만
     asking(said, alias)                                  # 여럿이 있는 방에서 묻는 답 — 대답하는 법을 단다
     copied(tool, where, size) · still_there(title, waits, call)      # 창의 대화를 복제해 잇는다 · 하는 중인 창이라 아직 안 이었다
     still(asked, seconds, doing, answered, waiting)      # 어디까지 됐나
@@ -50,7 +50,7 @@ NOT_STARTED = "업무 모드를 시작하지 않았습니다. 시작하시려면
 NOT_STARTED_OTHERS = ", 다른 것으로 하시려면 「!{alias} 업무 모드 {example}」"
 NOT_DONE, FROM_NEXT = "알겠습니다. 하지 않겠습니다.", " 다음 말씀부터는 {by} 합니다."
 ASKED, ASKED_STILL = "{by} 할까요?", "오늘 안 됐는데 그래도 {by} 할까요?"      # 여쭌 것을 읽는 쪽에 한 줄로 대는 말
-ABOUT = "업무 모드는 이 방에 적으시는 말씀을 이 PC 의 {tool} 에게 그대로 넘겨 일을 시키고, 답을 이 방에 올리는 것입니다. 하던 일은 「멈춰」로 멈추고, 「끝」이라고 적으시면 끝납니다."
+ABOUT = "업무 모드는 이 방에 적으시는 말씀을 이 PC 의 {tool} 에게 그대로 넘겨 일을 시키고, 답을 이 방에 올리는 것입니다. 하던 일은 「멈춰」로 멈추고, 「끝」이라고 적으시면 채팅 모드로 돌아갑니다."
 ONLY_OWNER = "이 방의 업무 모드는 저를 켠 분만 쓰실 수 있습니다. 궁금하신 것은 「!{alias} …」라고 적어 주시면 답해 드립니다."
 UNCLEAR = ("{asked} — 모델을 바꾸라는 말씀인지, 하던 일을 고치라는 말씀인지 몰라 아직 아무것도 하지 않았습니다. 어느 쪽인가요? 모델이면 「오푸스로」처럼 이름을, 일이면 무엇을 어떻게 할지 적어 주세요.")
 GOES = "{by} 하겠습니다."
@@ -67,9 +67,10 @@ PUT_BACK = "\n다음 말씀부터는 앞에서 되던 {by} 합니다."
 CANNOT_RESUME = "이 방에서 하던 대화는 지금 이을 수 없습니다. {why}."
 NOT_ASKED_BACK = "{hours}시간 동안 답이 없어 업무 모드를 시작하지 않았습니다."
 OR_CALL = "\n「!{alias} 업무 모드 {example}」라고 부르시면 그것으로 합니다."
-BEGUN = "업무 모드입니다. {by} 합니다. {which}"
-HOW = (" 이제 이 방에 적으시는 말이 그대로 이 PC 의 {tool} 에게 가고, 답이 이 방에 올라옵니다. 이 방의 제 글 앞에 「업무 모드」가 붙어 있는 동안은 켜져 "
-         "있는 것입니다.\n- 「멈춰」 하던 일을 멈춥니다\n- 「끝」 업무 모드를 끝냅니다\n- 「더 좋은 걸로」 · 「더 싼 걸로」 · 「원래대로」처럼 적으시면 도중에도 바꿉니다")
+BEGUN = "업무 모드로 전환했습니다. {by} 합니다. {which}"
+CHATTED = " 채팅하시던 내용도 함께 전합니다."
+HOW = (" 이제 이 방에 적으시는 말이 그대로 이 PC 의 {tool} 에게 가고, 답이 이 방에 올라옵니다. 이 방의 제 글 앞에는 지금이 「업무 모드」인지 「채팅 모드」인지 "
+         "붙습니다.\n- 「멈춰」 하던 일을 멈춥니다\n- 「끝」 채팅 모드로 돌아갑니다\n- 「더 좋은 걸로」 · 「더 싼 걸로」 · 「원래대로」처럼 적으시면 도중에도 바꿉니다")
 FRESH = "새 대화로 시작합니다."
 FRESH_BUT = "새 대화로 시작합니다. {when}에 끝내신 대화를 이으시려면 「아까 하던 거 이어서」라고 적어 주세요."
 RESUMED = "{when}에 이 방에서 하던 대화를 이어 갑니다."
@@ -78,11 +79,11 @@ HALTED_STILL = "\n그때 하던 일은 멈춰 있고, 이어서 하라고 하실
 WATCHED = "\n이 방 분들도 답을 봅니다."
 ALREADY = "이미 업무 모드입니다. 하실 말씀을 그냥 적으시면 됩니다."
 CANNOT = "업무 모드로 못 들어갔습니다. {why}."
-KEPT = "하시던 일을 그대로 이어 갑니다."
-HANDED = "이 PC 의 {tool} 에게 하신 말씀을 그대로 전했습니다.{which} 답은 이 방에 올라옵니다."
+KEPT = "이미 업무 모드입니다. {by} 하시던 일을 그대로 이어 가고, 이제 부르지 않고 적으시는 말씀도 듣습니다."
+HANDED = "업무 모드로 전환했습니다. 이 PC 의 {tool} 에게 전했습니다.{which}"
 HANDED_RESUMED = " {when}에 하던 대화로 이어 갑니다."
-HANDED_ALONE = "\n더 하실 말씀은 그냥 이어서 적으시면 되고, 「멈춰」라고 하시면 멈춥니다."
-HANDED_AMONG = "\n더 하실 말씀은 제 글에 답장으로 적거나 「!{alias}」로 불러 주세요. 멈추려면 「!{alias} 멈춰」입니다. 방 분들과 나누시는 말씀은 일로 받지 않습니다."
+HANDED_ALONE = "\n이어서 그냥 적으시면 됩니다. 「멈춰」면 하던 일을 멈추고, 「끝」이면 채팅 모드로 돌아갑니다."
+HANDED_AMONG = "\n이어서 하실 말씀은 「!{alias} …」로 부르거나 이 글에 답장으로 적어 주세요. 「!{alias} 멈춰」면 멈추고, 「!{alias} 끝」이면 채팅 모드로 돌아갑니다. 방 분들과 나누시는 말씀은 일로 받지 않습니다."
 ASK_BACK = "\n(대답은 이 글에 답장으로 적어 주세요. 「!{alias} …」도 됩니다)"
 CALL_ME = "하던 일을 멈추라는 말씀이시면 「!{alias} 멈춰」라고 적어 주세요."
 HANDED_CANNOT = "일감이라 이 PC 의 정식 대화에 넘기려 했는데 못 넘겼습니다. {why}."
@@ -98,10 +99,9 @@ STILL_NEXT = ("\n그 창에서 하는 일은 여기서 멈추거나 바꿀 수 �
 NO_WINDOW = "이으려던 PC 의 대화를 찾지 못했습니다. 어떤 일이었는지 다시 말씀해 주세요."
 UNCOPIED = "자리에서 여신 대화를 복제하지 못해 하지 않았습니다. {why}. 새 대화로 맡기시려면 「{call}끝」이라고 적으신 뒤 다시 시켜 주세요."
 CANNOT_COPY = "PC 의 대화를 복제하지 못해 잇지 않았습니다. {why}."
-DESK_NOW = "자리에서 이 대화를 여셔서 업무 모드를 끝냈습니다."
+DESK_NOW = "자리에서 이 대화를 여셔서, 이 방은 채팅 모드로 돌아왔습니다."
 HANDED_NOTHING = "지금 하고 있는 일은 없습니다."
-HANDED_ENDING = "맡기신 일을 마치면 여기서 맺겠습니다. 지금 그만두시려면 「{call}멈춰」라고 적어 주세요."
-HANDED_OVER = "여기까지로 맺었습니다. 다음 일은 다시 불러 맡기시면 됩니다."
+HANDED_ENDING = "맡기신 일을 마치면 채팅 모드로 돌아가겠습니다. 지금 그만두시려면 「{call}멈춰」라고 적어 주세요."
 HANDED_UNSURE = "\n지금 하는 일을 멈추라는 말씀이었으면 「{call}멈춰」라고 적어 주세요."
 TAKEN = "받았습니다. {asked} — 하는 중입니다."
 LOOKING = "받았습니다. {asked} — 확인하는 중입니다."
@@ -120,20 +120,22 @@ FAILED = "{asked} — 마치지 못했습니다. {why}.\n어디까지 됐는지 
 NO_ANSWER = "{asked} — 답 없이 끝났습니다. 어디까지 됐는지 물어보시면 확인하겠습니다."
 TOO_LONG = "{asked} — {minutes}분이 넘어 멈췄습니다. 이미 한 것은 그대로입니다."
 LOST = "{asked} — 앞의 대화를 찾지 못해 하지 않았습니다. 다시 적어 주시면 새 대화로 합니다."
-ENDING = "맡기신 일을 다 마치면 업무 모드를 끝내겠습니다. 지금 그만두시려면 「멈춰」라고 적어 주세요."
-OVER_NOW = "업무 모드를 끝냈습니다."
+ENDING = "맡기신 일을 다 마치면 채팅 모드로 돌아가겠습니다. 지금 그만두시려면 「멈춰」라고 적어 주세요."
+OVER_NOW = "채팅 모드로 돌아왔습니다."
 AT_DESK = "\n자리에 오셔서 이으시려면 " + SAY_AT_DESK + " 말씀하시면 됩니다."
 AT_DESK_OF = "{room}에서 하시던 일을 자리에서 이으시려면 " + SAY_AT_DESK + " 말씀하시면 됩니다."
 AGAIN = " 이어서 하시려면 「!{alias} 업무 모드」라고 불러 주세요."
-IDLE = "{hours}시간 동안 말씀이 없어 업무 모드를 끝냈습니다." + AGAIN
+AGAIN_REPLY = " 이어서 하시려면 앞의 업무 모드 글에 답장으로 적어 주세요."
+IDLE = "{hours}시간 동안 말씀이 없어 채팅 모드로 돌아왔습니다." + AGAIN
+HANDED_IDLE = "{hours}시간 동안 말씀이 없어 채팅 모드로 돌아왔습니다." + AGAIN_REPLY
 BOT_OFF = "척척박사가 꺼져 업무 모드를 끝냈습니다."
 HANDED_OFF = "척척박사가 꺼졌습니다."
 BOT_OFF_BUSY = " 하던 일은 도중에 멈췄고 이미 한 것은 그대로입니다."
 BACK = "PC 의 척척박사가 멈췄다 다시 켜졌습니다."
-STAYS, OVER_BY_THEN = " 업무 모드는 그대로 켜져 있습니다.", " 그 사이 오래 지나 업무 모드는 끝냈습니다." + AGAIN
+STAYS, OVER_BY_THEN = " 업무 모드는 그대로 켜져 있습니다.", " 그 사이 오래 지나 채팅 모드로 돌아왔습니다." + AGAIN
 CUT = "- {asked} — 하던 도중에 끊겨 어디까지 됐는지 모릅니다"
 MISSED = "- {asked} — 하지 않았습니다"
-HANDED_BY_THEN = " 그 사이 오래 지나 맡으셨던 일은 놓아두었습니다. 이어서 하시려면 이 글에 답장으로 적어 주세요."
+HANDED_BY_THEN = " 그 사이 오래 지나 채팅 모드로 돌아왔습니다." + AGAIN_REPLY
 NOTHING_MISSED = "\n그 사이 적으신 말씀은 없습니다."
 BACK_NEXT = "\n아무것도 저절로 다시 하지 않습니다. 「{call}이어서 해 줘」라고 하시거나, 하실 것만 다시 적어 주세요."
 LATER = "척척박사가 꺼져 있던 동안 적으신 말씀이 이제 도착했습니다.\n{lines}"
@@ -141,6 +143,7 @@ UNNAMED = "- 적으신 말 {n}개를 하지 않았습니다(PC 의 Teams 에서 
 ENDING_SOON = "{asked} — 업무 모드를 끝내는 중이라 하지 않습니다." + AGAIN
 EDITED = "이 일은 고치시기 전의 말씀으로 이미 하고 있습니다. 멈추려면 「{call}멈춰」라고 적어 주시고, 더하실 것은 새로 적어 주세요."
 DELETED = "이 말씀으로 이미 일하고 있습니다. 그만두시려면 「{call}멈춰」라고 적어 주세요."
+WHICH_SETTING = "이 방에서 무엇을 바꾸실지 알아듣지 못했습니다. 「이제 똑똑이라고 부를게」 · 「갑자기 농담하지 마」 · 「앞으로 짧게 답해」 · 「이 방에서 꺼 줘」처럼 적어 주세요."
 UNREADABLE = "글자가 없는 글이라(그림 · 이모티콘) 읽지 못했습니다. 하실 말씀을 글로 적어 주세요."
 
 
@@ -210,15 +213,15 @@ def how(tool: str, alone: bool) -> str:
     return HOW.format(tool=tool) + ("" if alone else WATCHED)
 
 
-def begun(name: str, resumed: float, earlier: float, halted: bool, how: str) -> str:
+def begun(name: str, resumed: float, earlier: float, chatted: bool, halted: bool, how: str) -> str:
     """``resumed`` 는 이어 가는 대화의, ``earlier`` 는 이으실 수 있는 끝낸 대화의 마지막 때(초) — 없으면 0."""
     which = RESUMED.format(when=when(resumed)) if resumed else FRESH_BUT.format(when=when(earlier)) if earlier else FRESH
-    return BEGUN.format(by=by(name), which=which) + how + (HALTED_STILL if halted else "")
+    return BEGUN.format(by=by(name), which=which) + (CHATTED if chatted else "") + how + (HALTED_STILL if halted else "")
 
 
-def handed(tool: str, name: str, resumed: float, halted: bool, alone: bool, alias: str) -> str:
+def handed(tool: str, name: str, resumed: float, chatted: bool, halted: bool, alone: bool, alias: str) -> str:
     which = HANDED_RESUMED.format(when=when(resumed)) if resumed else ""
-    which += f" {GOES.format(by=by(name))}" if name else ""
+    which += (f" {GOES.format(by=by(name))}" if name else "") + (CHATTED if chatted else "")
     return HANDED.format(tool=tool, which=which) + (HANDED_ALONE if alone else HANDED_AMONG.format(alias=alias)) + (HALTED_STILL if halted else "")
 
 
@@ -255,7 +258,7 @@ def cannot(why: str, handed: bool, alias: str, other: str, thrown: list[str]) ->
 
 def kept(name: str, how: str) -> str:
     """맡은 일이 있던 방에서 업무 모드를 켰다."""
-    return BEGUN.format(by=by(name), which=KEPT) + how
+    return KEPT.format(by=by(name)) + how
 
 
 def for_long(seconds: float) -> str:
@@ -302,7 +305,7 @@ def left(why: str, busy: bool, thrown: list[str]) -> str:
 def back(cut: str | None, missed: list[str], unnamed: int, stays: bool, alias: str, call: str | None = None) -> str:
     """``call`` 은 맡은 일에 말하려면 앞에 붙일 부르는 말 — 업무 모드였으면 None. ``cut`` 은 도중에 끊긴 말(없으면 None), ``missed`` 는 하지 않은 말들, ``unnamed`` 는 글을 못 찾은 그런 말의 수."""
     lines = [*([CUT.format(asked=short(cut))] if cut is not None else []), *_listed(missed, MISSED), *([UNNAMED.format(n=unnamed)] if unnamed else [])]
-    now = ("" if stays else HANDED_BY_THEN) if call is not None else STAYS if stays else OVER_BY_THEN.format(alias=alias)
+    now = STAYS if stays else OVER_BY_THEN.format(alias=alias) if call is None else HANDED_BY_THEN
     return (BACK + now + ("\n" + "\n".join(lines) if lines else NOTHING_MISSED)
             + (BACK_NEXT.format(call=call or "") if lines and stays else ""))
 

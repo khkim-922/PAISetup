@@ -41,7 +41,7 @@ class Keeping:
                 elif work.run and not work.run.answers:
                     self._reassure(work, work.run.seconds())
                 elif not work.run and (not work.waiting or work.asking) and not work.ending and time.time() - work.last > IDLE_S:
-                    self._floor.leave(work, "" if work.handed else (W.NOT_ASKED_BACK if work.asking == MODE else W.IDLE).format(hours=IDLE_S // 3600, alias=S.alias_of(work.conv)))
+                    self._floor.leave(work, (W.NOT_ASKED_BACK if work.asking == MODE else W.HANDED_IDLE if work.handed else W.IDLE).format(hours=IDLE_S // 3600, alias=S.alias_of(work.conv)))
 
     def _to_desk(self, conv: str) -> None:
         """자리에서 이 방의 대화를 열려고 한다 — 쉬고 있으면 내어 주고, 일하는 중이거나 끝내는 중이면 둔다(여는 쪽이 못 연다고 말한다)."""
@@ -49,7 +49,7 @@ class Keeping:
         if work and (work.run or work.waiting or work.ending or not work.tool):
             return
         if work:
-            self._floor.leave(work, "" if work.handed else W.DESK_NOW)
+            self._floor.leave(work, W.DESK_NOW)
         self._floor.book.opened_at_desk(conv)
 
     def _reassure(self, work: Work, spent: float) -> None:

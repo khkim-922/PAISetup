@@ -239,10 +239,11 @@ class Door:
         return [d for d in self.send("GET", "/api/designs", creds=False) if not d.get("custom")]
 
     def docs(self, *, owned: bool = True) -> list[dict]:
-        """`GET /api/docs` — 문서함의 이름표 줄(id · title · design · mode · versions · deletable), 최신이 앞.
+        """`GET /api/docs` — 문서함의 이름표 줄(id · title · design · mode · versions · deletable · private), 최신이 앞.
 
         ``owned`` 면 자격 머리를 싣는다 — 서버가 `deletable`(이 자격이 지은 문서인가)을 실어 온 키의 지문으로 가른다.
-        내 것을 가를 일이 없는 부름(받기)은 ``owned=False`` 로 키 없이 읽는다 — 그때 `deletable` 은 늘 거짓이다."""
+        내 것을 가를 일이 없는 부름(받기)은 ``owned=False`` 로 키 없이 읽는다 — 그때 `deletable` 은 늘 거짓이고 비공개 문서는
+        목록에 없다."""
         return self.send("GET", "/api/docs", creds=owned)
 
     def advise(self, source: str, extra: str = "") -> str:
@@ -270,13 +271,15 @@ class Door:
         return self.send("POST", "/api/again/keep", {"doc": doc, "text": text, "was": text})["kind"]
 
     def render(self, source: str, design: str, mode: str, *, extra: str = "", emoji: bool = True,
-               redress: bool = False, dial: str = "", files: list | None = None, again: dict | None = None) -> Landed:
+               redress: bool = False, dial: str = "", files: list | None = None, again: dict | None = None,
+               private: bool = False, origins: tuple[str, ...] = ()) -> Landed:
         """`POST /api/render` — 새 문서의 첫 판을 짓고 그 착지를 낸다.
 
         문서 대신 말이 오면(되물음 · 끊김) 그 말을 든 `Stop`(서버), 드라이런으로 서면 `Stop`(설정). ``dial`` 이 빈 글자면 칸을
-        안 실어 서버가 모드 기본값을 세운다. ``again`` 은 함께 갈 남긴 말의 칸(`resolve.carried`)이다."""
+        안 실어 서버가 모드 기본값을 세운다. ``again`` 은 함께 갈 남긴 말의 칸(`resolve.carried`)이다. ``private`` 면 나만 보는 문서로
+        세우고, ``origins`` 는 원문이 온 문서들이다 — 그 가운데 비공개가 있으면 서버가 새 문서도 비공개로 세운다."""
         body = {**(again or {}), "source": source, "design": design, "mode": mode, "extra": extra,
-                "files": files or [], "emoji": emoji, "redress": redress}
+                "files": files or [], "emoji": emoji, "redress": redress, "private": private, "from": list(origins)}
         if dial:
             body["transform_dial"] = dial
         answer = self.send("POST", "/api/render", body)
@@ -346,18 +349,25 @@ class Door:
         """`POST /api/doc/discard` — 문서를 통째로 걷는다(되돌릴 수 없다). 내 것이 아니면 서버가 403 으로 거절한다."""
         return self.send("POST", "/api/doc/discard", {"doc": doc})
 
+    def share(self, doc: str, private: bool) -> None:
+        """`POST /api/doc/private` — 내 문서를 나만 보게 내리거나(``private``) 모두에게 연다. 이미 그 상태여도 된다. 지은 자격이 아니면
+        서버가 403 으로 거절한다."""
+        self.send("POST", "/api/doc/private", {"doc": doc, "private": private})
+
     def handoff(self, doc: str) -> tuple[str, int]:
         """`POST /api/handoff` — 그 문서(비면 자격만)와 이 자격을 한 번만 받히는 넘김 표의 (온 주소, 받힐 수 있는 초)."""
         ticket = self.send("POST", "/api/handoff", {"doc": doc})
         return self.base + ticket["url"], int(ticket.get("ttl") or 0)
 
-    def page(self, doc: str, version: int) -> bytes:
-        """`GET /out/<문서>/v<N>.html` — 그 판의 HTML 바이트. 장표 판은 서버가 넘기는 틀을 붙여 낸다."""
-        return self.send("GET", self.page_path(doc, version), creds=False, raw=True)
+    def page(self, doc: str, version: int, *, private: bool = False) -> bytes:
+        """`GET /out/<문서>/v<N>.html` — 그 판의 HTML 바이트. 장표 판은 서버가 넘기는 틀을 붙여 낸다. 비공개 문서(``private``)는 자격
+        머리를 실어야 열린다 — 안 실으면 없는 문서(404)다."""
+        return self.send("GET", self.page_path(doc, version), creds=private, raw=True)
 
-    def pdf(self, doc: str, version: int) -> bytes:
-        """`GET /out/<문서>/v<N>.pdf` — 장표 판을 서버가 장마다 한 쪽으로 찍은 A4 PDF 바이트. 못 찍으면 `Stop`(서버의 503 까닭)."""
-        return self.send("GET", self.page_path(doc, version, PDF_SUFFIX), creds=False, raw=True)
+    def pdf(self, doc: str, version: int, *, private: bool = False) -> bytes:
+        """`GET /out/<문서>/v<N>.pdf` — 장표 판을 서버가 장마다 한 쪽으로 찍은 A4 PDF 바이트. 못 찍으면 `Stop`(서버의 503 까닭).
+        ``private`` 는 `page` 와 같다."""
+        return self.send("GET", self.page_path(doc, version, PDF_SUFFIX), creds=private, raw=True)
 
     def page_path(self, doc: str, version: int, suffix: str = HTML_SUFFIX) -> str:
         """그 판이 서버에 선 길 — 받기와 사람에게 보일 화면 주소가 같은 길이다."""

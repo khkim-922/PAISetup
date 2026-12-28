@@ -102,7 +102,7 @@ class Opening:
         if not state:
             work.put(now, heard=heard._replace(back=0))
         elif heard.job or heard.unsure:
-            work.put(now, state=state, notes=(A.PICKED,) if heard.chooses else ())
+            work.put(now, state=state, notes=(*now.notes, A.PICKED) if heard.chooses else now.notes)
         else:
             work.waiting.remove(now)
 
@@ -113,7 +113,7 @@ class Opening:
             self._floor.unopen(work)
         S.note(f"work cannot open {e} {e.detail}")
         others = [app for app, _, down in Q.offers() if not down]
-        self._floor.say(work, W.cannot(str(e), work.handed, S.alias_of(work.conv), I.by(I.app_word(others[0])) if others else "", thrown))
+        self._floor.say_chat(work, W.cannot(str(e), work.handed, S.alias_of(work.conv), I.by(I.app_word(others[0])) if others else "", thrown))
 
 
 def _settled(heard: Heard, usual: Seat | None) -> tuple[Heard, Seat | None, str]:

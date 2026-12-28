@@ -9,6 +9,7 @@
     answered(state, cmid)                   # 답한 글로 적는다
     name = alias_of(conv)                   # 그 방에서 부르는 이름
     who = namesake(name, conv)              # 그 방에서 같은 이름으로 답하는 남의 봇 — 없으면 ""
+    with only_one("….lock") as free:         # 두 프로세스가 함께 못 하는 일 — 못 쥐었으면 거짓
     note("…")                               # 지난 일 한 줄 — 주고받은 글은 안 적는다
 
 방마다의 줄(``bot_lines``)이 함께 돈다 — 읽고 고쳐 쓰는 일은 ``HELD`` 를 쥐고 한다.
@@ -20,10 +21,11 @@ from __future__ import annotations
 
 import contextlib
 import json
+import msvcrt
 import os
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import bot_wish as N
@@ -64,6 +66,23 @@ def save(name: str, value: dict) -> None:
         _unlocked(lambda: os.replace(tmp, G.home() / name))
 
 
+@contextlib.contextmanager
+def only_one(lock: str) -> Iterator[bool]:
+    """이 일을 하는 프로세스는 하나 — 그 이름의 잠금 파일을 쥐면 참, 이미 쥔 쪽이 있으면 거짓."""
+    with open(G.home() / lock, "a+b") as f:
+        f.seek(0)
+        try:
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 def config() -> dict:
     """켠 데와 맞춘 것 — 켠 적이 없으면 빈 것."""
     return load(CONFIG, {})
@@ -82,7 +101,9 @@ def answered(state: dict, cmid: str) -> None:
 
 
 def room_of(cfg: dict, conv: str) -> dict | None:
-    """그 방의 설정(사본) — 따로 정한 방이면 그것, 아니면 모든 대화에 켠 것. 안 켰거나 끈 방이면 None."""
+    """그 방의 설정(사본) — 따로 정한 방이면 그것, 아니면 모든 대화에 켠 것. 안 켰거나 끈 방이거나 사람이 말하는 방이 아니면 None."""
+    if not R.spoken_in(conv):
+        return None
     room = cfg.get("rooms", {}).get(conv) or cfg.get("all")
     return dict(room) if room and not room.get("off") else None
 

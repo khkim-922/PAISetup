@@ -1,7 +1,7 @@
 """보낼 글 하나를 Teams 가 받는 본문으로 짓는다 — 사람의 글 · 답장 · 척척박사의 답이 다 이 한 자리를 지난다. 파일도 망도 안 연다.
 
 부르는 꼴 — ``made = body_of(글, {이름: 회사 계정 id})``. 내는 것은 ``Body(html, mentions, unnamed)`` 다: ``mentions`` 는 진짜 언급이 된
-사람들, ``unnamed`` 는 id 를 몰라 글자로만 간 「@이름」이다.
+사람들, ``unnamed`` 는 id 를 몰라 글자로만 간 「@이름」이다. ``short_name(온 이름)`` 은 사람이 부르는 짧은 이름이다.
 
 알아보는 마크다운은 굵게 · 목록(「- 」 와 「1.」) · 표 · 제목 · 인용(「> 」) · 구분선(「---」) · [제목](주소) · 코드다. 나머지 글자는 친 그대로 보인다.
 ⚠ 마크다운처럼 생긴 보통 글자(가린 이름 김** · 별표 각주 · #513 · 나 홀로 선 1. · 경로)는 안 건드린다 — 하나라도 어긋나면 그 자리는 글자로 둔다
@@ -195,11 +195,16 @@ class _Said:
         return f'<at id="{number}">{html.escape(call, quote=False)}</at>'
 
 
+def short_name(name: str) -> str:
+    """앱의 온 이름 「홍길동(HONG)_과장_부서」 → 사람이 부르는 「홍길동」."""
+    return re.split(r"[\s(_/\[]", name, maxsplit=1)[0]
+
+
 def _callable(people: dict[str, str]) -> dict[str, tuple[str, str]]:
     """사람이 부를 이름 → (온 이름, id), 긴 이름부터. 「홍길동(HONG)_과장」 은 홍길동으로도 부른다 — 둘에 걸리는 부름은 뺀다."""
     calls: dict[str, set[tuple[str, str]]] = {}
     for name, who in people.items():
-        for call in {name, re.split(r"[\s(_/\[]", name, maxsplit=1)[0]} - {""}:
+        for call in {name, short_name(name)} - {""}:
             calls.setdefault(call, set()).add((name, who))
     return {call: next(iter(found)) for call, found in sorted(calls.items(), key=lambda x: -len(x[0])) if len({w for _, w in found}) == 1}
 

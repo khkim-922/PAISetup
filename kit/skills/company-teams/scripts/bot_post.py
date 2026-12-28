@@ -1,8 +1,8 @@
-"""봇의 글을 방에 보내는 손 — 앞에 별명 표를 달고(업무 모드이거나 맡은 일의 글이면 그렇다고 함께), 확실히 안 간 글만 다시 보낸다. 무엇을 말하나는 부르는 쪽이, 보내는 길은 ``teams_send`` 가 든다.
+"""봇의 글을 방에 보내는 손 — 앞에 별명과 모드의 표를 달고, 확실히 안 간 글만 다시 보낸다. 무엇을 말하나는 부르는 쪽이, 보내는 길은 ``teams_send`` 가 든다.
 
 부르는 꼴::
 
-    got = deliver(conv, signed(conv, alias, body), reply_to)      # ``Sent`` — 갔는지 모르는 글은 다시 안 보낸다
+    got = deliver(conv, signed(alias, body), reply_to)      # ``Sent`` — 갔는지 모르는 글은 다시 안 보낸다
     got = post_answer(m, alias, body, reply_to)     # 답에 든 문서함 표지까지 붙여 물은 방에
 """
 
@@ -17,9 +17,9 @@ import teams_cache as T
 import teams_graph as G
 import teams_rooms as R
 import teams_send as D
-from bot_marks import HANDED, HEAD, WORKING
+from bot_marks import CHATTING, WORKING
 from bot_settings import note
-from bot_work_book import rows
+from bot_work_book import at_work
 from teams_shelf import shelf
 
 DELIVER_S = 600             # 답을 못 보내면 이 동안 다시 해 본다
@@ -43,17 +43,14 @@ def chat_text(answer: str) -> str:
     return (kept if len(kept) > ANSWER_CHARS // 2 else s[:ANSWER_CHARS]) + "\n…(줄임)"
 
 
-def signed(conv: str, alias: str, body: str) -> str:
+def signed(alias: str, body: str, of_work: bool = False) -> str:
     """방에 보낼 가벼운 답 — 채팅의 꼴로 고르고 표를 단다."""
-    return headed(conv, alias, chat_text(body))
+    return headed(alias, chat_text(body), of_work)
 
 
-def headed(conv: str, alias: str, text: str, of_work: bool = False) -> str:
-    """방에 보낼 봇의 글 — 앞에 표를 단다. ``of_work`` 면 일감 대화의 글이다: 켜지 않고 맡긴 일이면 놓아둔 뒤에 가도 그 표를 달아, 거기에 건 답장을 알아듣는다. 표 · 목록으로
-    시작하는 글은 다음 줄에서 시작해야 그 꼴로 선다."""
-    row = rows().get(conv, {})
-    head = HANDED if of_work and row.get("handed") else WORKING if row.get("on") and not row.get("handed") else HEAD
-    return f"{head.format(alias=alias)}{chr(10) if BLOCK.match(text) else ' '}{text}"
+def headed(alias: str, text: str, of_work: bool) -> str:
+    """방에 보낼 봇의 글 — 앞에 표를 단다. ``of_work`` 면 업무 모드의 글이다. 표 · 목록으로 시작하는 글은 다음 줄에서 시작해야 그 꼴로 선다."""
+    return f"{(WORKING if of_work else CHATTING).format(alias=alias)}{chr(10) if BLOCK.match(text) else ' '}{text}"
 
 
 def _named_in(conv: str) -> dict[str, str]:
@@ -76,17 +73,19 @@ def deliver(conv: str, text: str, reply_to: int, papers: P.Brought = P.Brought([
 
 
 def post_answer(m: T.Message, alias: str, body: str, reply_to: int) -> D.Sent:
-    """답을 물은 방에 보낸다 — 문서함 문서를 붙이라는 표지는 켠 사람의 물음에서만 듣는다. 파일이 막히면 링크로 바꿔 보낸다."""
+    """답을 물은 방에 보낸다 — 문서함 문서를 붙이라는 표지는 켠 사람의 물음에서만 듣는다. 파일이 막히면 링크로 바꿔 보낸다. 업무 모드가
+    맡은 방에서 켠 사람에게 하는 답(방의 설정)이면 그 모드의 표를 단다."""
+    of_work = m.mine and at_work(m.conv)
     body, papers = P.taken(body)
     if papers and K.PAPERS not in K.readable(shared=not m.mine):
         papers = []
     with_papers = P.brought(papers)
     try:
-        got = deliver(m.conv, signed(m.conv, alias, "\n".join((body, *with_papers.said))), reply_to, with_papers)
+        got = deliver(m.conv, signed(alias, "\n".join((body, *with_papers.said)), of_work), reply_to, with_papers)
     except R.Refused as e:                # 비었거나 너무 큰 문서
         got = D.Sent(G.Outcome("refused", str(e)), m.conv)
     if with_papers.files and got.state not in WENT:
         note(f"{m.cmid} file {got.state} {got.got.why}")
         with_links = P.links_of(papers)
-        got = deliver(m.conv, signed(m.conv, alias, "\n".join((body, NO_FILE, *with_links.said))), reply_to, with_links)
+        got = deliver(m.conv, signed(alias, "\n".join((body, NO_FILE, *with_links.said)), of_work), reply_to, with_links)
     return got

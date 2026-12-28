@@ -338,7 +338,7 @@ def linked(folder: pathlib.Path, b: B.Bundle, refs: list[str]) -> None:
 def shown(out: pathlib.Path) -> str:
     """지은 한 장을 띄운다 — 메일 링크가 열리는 로그인된 Edge 가 먼저다."""
     uri = out.resolve().as_uri()
-    return "화면에 띄웠다" if edge.open_tab(uri) or webbrowser.open(uri) else "화면에는 못 띄웠다 — 아래 자리를 열어 보시라고 말씀드린다"
+    return "화면에 띄웠다" if edge.open_tab(uri) is not None or webbrowser.open(uri) else "화면에는 못 띄웠다 — 아래 자리를 열어 보시라고 말씀드린다"
 
 
 # ── 입구 ────────────────────────────────────────────────────────────────────

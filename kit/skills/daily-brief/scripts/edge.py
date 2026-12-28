@@ -26,7 +26,7 @@ import urllib.parse
 import brief_const as C
 import clock as T
 import proc_base as P
-from brief_files import is_window
+from brief_files import is_window, made_of
 
 EP_PLACES = pathlib.Path(__file__).resolve().parents[2] / "ep-login" / "scripts" / "places.json"   # 형제 스킬 ep-login 이 내준 값 파일 — 읽기만 한다
 EP_PORT_WINDOW = EP_PLACES.with_name("port_window.js")   # 형제 스킬 ep-login 의 손 — 로그인 Edge 에 사람의 평소 Edge 로그인을 빌려 준다
@@ -53,6 +53,9 @@ SWAP_WRITE = ("(function (k, was, now) { if (localStorage.getItem(k) !== was) re
               "(%s, %s, %s)")
 # ↑ 누름을 맡는 쓰기 — 창이 그 사이 맺었으면 안 맡는다(맺은 누름을 손이 하면 「못 열었다 · 못 맡김」 뒤에 일이 된다)
 WHERE_EXPR = "location.protocol"
+TYPING_EXPR = '!!(document.getElementById("ask-in") || {}).value || document.activeElement.matches("input[type=text], textarea")'
+# ↑ 「비서에게 부탁하기」에 남은 글이나 커서가 선 글 칸 — 보내시기 전의 글은 저장소에 안 남아 창을 닫으면 사라진다
+USED_KEYS = [C.RUN_PREFIX, C.TASK_PREFIX, C.PICK_PREFIX, C.CAL_PREFIX]   # 끝이 그 창에만 서는 칸 — 메일 · 결재 창 · 대화를 연 누름은 열리면 끝이라 안 든다
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"   # RFC 6455 의 고정값 — 손잡기 답을 재는 데 쓴다
 BROWSER_PATH = re.compile(r"^ws://[^/]+(/devtools/browser/[A-Za-z0-9._-]+)$")
 
@@ -251,14 +254,20 @@ def lend() -> None:
         subprocess.run([node, str(EP_PORT_WINDOW)], env=env, capture_output=True, timeout=LEND_TIMEOUT_S, check=False, **P.quiet())
 
 
-def open_tab(uri: str) -> bool:
-    """보고 창을 로그인 Edge 의 새 탭에 연다 — 열었나. 먼저 평소 Edge 의 로그인을 그 Edge 에 빌려 준다(`lend`). 주소 꼬리(`VIA_EDGE`)를
-    달아, 누르신 표시가 거둬지는 창에서만 단추가 선다. 포트가 닫혔거나 답이 오류면 False — 부르는 쪽이 기본 브라우저로 간다."""
+def open_tab(uri: str) -> str | None:
+    """보고 창을 로그인 Edge 의 새 탭에 연다 — 연 탭의 번호(Edge 가 안 댔으면 빈 글), 못 열었으면 None. 먼저 평소 Edge 의 로그인을
+    그 Edge 에 빌려 준다(`lend`). 주소 꼬리(`VIA_EDGE`)를 달아, 누르신 표시가 거둬지는 창에서만 단추가 선다. 포트가 닫혔거나 답이 오류면 None — 부르는 쪽이 기본 브라우저로 간다."""
     lend()
     try:
-        return asked("PUT", "/json/new?" + uri + "?" + C.VIA_EDGE, port(), EDGE_TIMEOUT_S)[0] == 200   # 새 Chromium 은 PUT 만 받는다
+        status, body = asked("PUT", "/json/new?" + uri + "?" + C.VIA_EDGE, port(), EDGE_TIMEOUT_S)   # 새 Chromium 은 PUT 만 받는다
     except (OSError, http.client.HTTPException, ValueError):
-        return False
+        return None
+    if status != 200:
+        return None
+    try:
+        return str(json.loads(body).get("id") or "")
+    except ValueError:
+        return ""
 
 
 # ── 보고 창 — 붙은 탭 하나와 그 저장소 ───────────────────────────────────────────
@@ -277,6 +286,14 @@ class Tab:
             return self.cdp.evaluate(self.session, WHERE_EXPR) == "file:"
         except EdgeGone:
             return False
+
+    def stand(self) -> None:
+        """file: 문서가 서기를 기다린다 — `LOAD_WAIT_S` 안에 안 서면 EdgeGone."""
+        end = time.monotonic() + LOAD_WAIT_S
+        while not self.filed():
+            if time.monotonic() > end:
+                raise EdgeGone("보고 창이 file: 문서로 안 섰다")
+            time.sleep(LOAD_STEP_S)
 
     def read(self, prefixes: list[str]) -> list:
         """저장소의 (열쇠, 값) 가운데 열쇠가 `prefixes` 의 하나로 시작하는 것. 답이 JSON 글이 아니면 EdgeGone."""
@@ -323,11 +340,7 @@ def page(cdp: Cdp, fallback: pathlib.Path | None) -> Tab:
         target = made = cdp.call("Target.createTarget", {"url": fallback.resolve().as_uri(), "background": True})["targetId"]
     try:
         tab = Tab(cdp, target, made)
-        end = time.monotonic() + LOAD_WAIT_S
-        while not tab.filed():
-            if time.monotonic() > end:
-                raise EdgeGone("보고 창이 file: 문서로 안 섰다")
-            time.sleep(LOAD_STEP_S)
+        tab.stand()
     except EdgeGone:
         if made is not None:
             with contextlib.suppress(EdgeGone):
@@ -347,6 +360,45 @@ def brief_tabs(cdp: Cdp) -> list[tuple[str, str]]:
         if is_window(name):
             out.append((t["targetId"], name))
     return out
+
+
+def close_older(target: str, name: str) -> tuple[int, int]:
+    """막 연 보고 창(탭 `target` · 파일 이름 `name`)이 선 뒤에 같은 날 먼저 지은 보고 창의 탭을 닫는다 — (닫은 수, 둔 수). 쓰시던 창은 둔다. 새 창이
+    안 섰거나 Edge 에 못 닿으면 더 닫지 않는다."""
+    closed = kept = 0
+    with contextlib.suppress(EdgeGone), connected() as cdp:
+        older = [(t, was) for t, was in brief_tabs(cdp) if t != target and replaced(was, name)]
+        if older:
+            new = Tab(cdp, target)
+            new.stand()
+            rows = new.read(USED_KEYS)              # 저장소가 창끼리 하나라 새 창에서 읽는다 — 뒤에 잠든 탭은 답이 늦다
+            for tab, was in older:
+                if used(rows, was) or typing(cdp, tab):
+                    kept += 1
+                    continue
+                cdp.call("Target.closeTarget", {"targetId": tab})
+                closed += 1
+    return closed, kept
+
+
+def replaced(was: str, name: str) -> bool:
+    """창 `was` 를 창 `name` 이 갈음하나 — 같은 날 먼저(같은 분에 다시 지으면 이름이 같다) 지은 창이다."""
+    old, new = made_of(was), made_of(name)
+    return old.date() == new.date() and old <= new
+
+
+def used(rows: list, name: str) -> bool:
+    """그 창에서 맡기거나 고르신 것이 저장소에 남았나 — 그 끝은 그 창에만 선다. 일마다의 표시(「끝난 일」 따위)는 메일 번호로 남아 새 창에도 선다."""
+    own = tuple(f"{p}{name}/" for p in (C.TASK_PREFIX, C.PICK_PREFIX))
+    return any(key.startswith(own) for key, _ in rows) or any(v.get("brief") == name for _, v in cells(rows, "").values())
+
+
+def typing(cdp: Cdp, target: str) -> bool:
+    """그 창에 아직 안 보내신 글이 있나 — 못 물었으면 있다고 본다."""
+    try:
+        return cdp.evaluate(Tab(cdp, target).session, TYPING_EXPR) is not False
+    except EdgeGone:
+        return True
 
 
 def listening(timeout: float = EDGE_TIMEOUT_S) -> bool:

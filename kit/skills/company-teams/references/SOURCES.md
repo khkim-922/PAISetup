@@ -114,6 +114,8 @@
 
 - `msteams:/l/chat/<방 열쇠>/conversations` 로 그 방이 열리고 입력칸에 포커스가 선다. 창 제목은 `채팅 | <방 이름> | Microsoft Teams` 꼴이다
 - 「나에게 채팅」의 방 열쇠는 `48:notes` 이고 방 레코드가 없다. 창 제목은 `채팅 | <내 이름>(나) | Microsoft Teams` 꼴이다
+- 캐시에는 방이 아닌 `48:` 자리도 있다 — `48:drafts` · `48:mentions` · `48:notifications` · `48:threads` · `48:calllogs`. `48:drafts` 에는 입력칸에
+  치다 만 글이 토막마다 내가 보낸 글(`isSentByCurrentUser`)로 선다. 거기로는 글을 못 올린다(나머지 넷의 글이 어떤 꼴인지는 안 쟀다)
 - 창 제목의 이름과 캐시의 이름은 빈칸 수가 다를 수 있다
 - 입력칸은 UI Automation 의 Edit 이고 `AutomationId` 가 `new-message-` 로 시작한다. 비어 있으면 TextPattern 이 안내 글(칸의 이름)을 낸다
 - UIA 의 `SetFocus` 는 입력칸이 키보드 포커스를 가졌다고 답해도 편집기에 캐럿을 두지 않을 때가 있다 — 그때는 글자 메시지 · 타건이 다
@@ -197,6 +199,35 @@
 - 회사 Copilot 의 대화가 목록에 서고, 복제(`sessions.fork`)가 되고, 복제한 대화를 회사 모델이 잇나
 - 큰 대화를 복제해 이을 때 첫 답까지 몇 초이고, 게이트웨이의 문맥 한도에 걸리지 않나
 - 회사의 가벼운 답 모델이 일감에 표지를 제대로 적나(아래 재기는 대역으로 했다)
+
+다른 분의 봇에게 부탁하기 — 집 PC 한 대에 봇 둘을 세워 잰 것과 회사에서 볼 것:
+
+- 부탁의 상태 이름(`submitted` · `working` · `input-required` · `completed` · `rejected` · `failed` · `canceled`)은 A2A 1.0 의 것이다(<https://a2a-protocol.org/latest/specification/>). 전송은 파이썬 표준 라이브러리의 HTTP 다
+- 이 PC 안에서 부탁부터 답까지 1 초 안에 건너간다(가짜 명령줄 · 가짜 보내기). 바로 잇기 · 거꾸로 잇기 · 되묻기 · 거두기 · 멈추기 · 꺼졌다 켜지기가 다 선다
+- 실물 Claude(소넷)에 `work-seat.md` 를 실어 말 넷을 한 번씩 주니, 받아 오라는 말에만 부탁 줄을 적고 보내 달라는 말과 어디 있느냐는 말에는 안 적었다
+- 회사에서 볼 것: 동료 PC 끼리 서로 붙나 — 안 되면 `log` 의 `link` 줄에 `favor` 는 섰는데 허락을 여쭙는 글이 안 선다
+- 회사에서 볼 것: 창 없이 도는 봇이 처음 포트를 열 때 윈도가 「허용」을 묻나, 사람이 자리에 없어 못 누르면 거꾸로 잇기로 이어지나
+- 회사에서 볼 것: 보안 문서(DRM)로 감긴 파일이 받은 PC 에서 열리나
+
+## 봇의 이름과 아이콘 — 등록하는 길
+
+- 등록은 Microsoft 의 [Teams Developer CLI](https://learn.microsoft.com/en-us/microsoftteams/platform/reference/teams-developer-cli/app)(`@microsoft/teams.cli` 3.1.0, MIT)가 든 부품으로 한다. `teams app create` 를 통째로 안 부르는 까닭은 둘이다 — 가운데서
+  멈추면 다시 부를 때 앱이 하나 더 생기고, 지우는 명령이 없다
+- 지우는 주소 `DELETE /api/appdefinitions/<앱>` · `/api/botframework/<봇>` 은 Microsoft 365 Agents Toolkit 의
+  [`teamsDevPortalClient.ts`](https://github.com/OfficeDev/microsoft-365-agents-toolkit/blob/dev/packages/fx-core/src/client/teamsDevPortalClient.ts) 에서, `applications(appId='…')` 는 [Graph 문서](https://learn.microsoft.com/en-us/graph/api/application-delete)에서 왔다
+- CLI 가 부르는 `@azure/msal-node` 5.x 에는 로그인 값이 새는 취약점(GHSA-xcx6-jx8p-x3h5)이 있어 7.1 이상으로 갈아 끼운다. 7.2.5 로 로그인 화면이 뜨는 데까지 봤다. CLI 가 스스로 7.1 이상을 부르면 `bot_face_run.py` 의 `overrides` 를 걷는다
+- CLI 의 `keytar` 는 설치 스크립트가 GitHub 에서 받는 부품이 있어야 선다. 로그인을 한 프로세스 안에서 끝내 그것 없이 돈다
+- 앱 파일의 그림은 색 192 × 192 와, 흰 선 · 투명 바탕의 32 × 32 둘이다([앱 아이콘](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/build-and-test/apps-package#app-icons)). 그림은 켠 사람 PC 의 모델이 SVG 로 그리고 창 없는 Edge 가 뽑는다
+- 채널(`team`) 범위는 안 넣는다 — 봇이 듣는 데는 1:1 과 단체방이다
+- 집 PC 에서는 서버와 로그인을 가짜로 세워, 걸음마다 멈춘 뒤 잇기 · 키 기한 뒤 키만 새로 받기 · 걷기를 봤다
+
+회사에서 볼 것:
+
+- 회사 계정이 이 CLI 의 로그인과 앱 등록 · 키 만들기 권한을 받나 — 안 되면 `face` 의 `error` 에 `AADSTS…` 가 선다
+- 키의 기한이 두 해로 받아지나 — 회사 정책이 더 짧게 정해 두었으면 키 걸음에서 까닭과 함께 멈춘다
+- 이름을 지은 뒤 그 PC 의 AI(Copilot)가 아이콘까지 그려 보이나 — 안 나오면 `icon` 의 `error` 를 본다
+- 등록한 뒤 뜨는 화면에서 단체방과 1:1 방을 고를 수 있나
+- `face --off` 뒤 개발자 포털에서 앱과 봇이 사라지나
 
 ## PC 의 창에 시켜 둔 일 — 어디에 적히고 어떻게 잇나
 
