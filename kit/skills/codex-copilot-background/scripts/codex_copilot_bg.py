@@ -1,5 +1,5 @@
-"""Codex 에게 일을 맡기고, Codex 가 한도면 자리 값이 허락할 때 Copilot 이 받는다 — 맡기는 쪽(Claude · agy)이 백그라운드
-Bash 에서 `pythonw` 로 부른다.
+"""Codex 에게 일을 맡기고, Codex 가 한도면 자리 값이 허락할 때 Copilot 에게 넘겨 답을 파일로 받는다 — 누구부터 부르나, 읽기 · 고치기 · 리뷰마다 무슨 도구와 권한을 여나, Codex 의 모델과 웹 검색, 무엇을 한도로 보고 넘기나가 여기서
+정해진다. 맡기는 쪽(Claude · agy)이 백그라운드 Bash 에서 `pythonw` 로 부른다.
 
     pythonw codex_copilot_bg.py --prompt-file <파일> --out <답 파일> --cwd <작업 자리> [--write | --review [대상]]
                                 [--agent codex|copilot] [--resume <쪽>:<id>] [--model <이름>] [--timeout <초>]
@@ -23,7 +23,7 @@ try:
 except ImportError:   # 3.10 이하 — 설정을 못 읽으니 Codex 레인에 압축 문턱을 안 건다(`codex_compact`)
     tomllib = None
 
-AGENTS = ('codex', 'copilot')   # 차례 — 1번 · 2번
+AGENTS = ('codex', 'copilot')   # 자리 값이 없을 때 일을 받는 차례 — 1번 · 2번
 EXIT = {'ok': 0, 'failed': 1, 'quota': 2, 'empty': 2, 'timeout': 3, 'usage': 4}
 FOOTER = '[cc-bg]'
 # 갈래 낱말의 뜻 — `--help` 의 종료 코드 표가 `EXIT` 의 이름마다 단다. 갈래 낱말은 끝 줄의 첫 낱말이기도 하다
@@ -53,7 +53,7 @@ CODEX_COMPACT_KEY = 'model_auto_compact_token_limit'
 # Copilot 이 배경 압축을 여는 문턱 — 창에 대한 비율만 받는다. 러너는 레인이 뜰 모델의 창을 모르니, 레인이 흔히 받는 백만 토큰 급
 #   창에 맞춘 비율로 싣는다 — 창이 작은 모델로 뜨면 레인 문턱보다 일찍 압축한다
 COPILOT_COMPACT_ENV = 'COPILOT_BACKGROUND_COMPACTION_THRESHOLD'
-COPILOT_LANE_WINDOW = 1000000
+COPILOT_LANE_WINDOW = 1000000  # Copilot 의 압축 문턱을 비율로 바꿀 때 잡는 창의 크기(토큰)
 RECEIVER = '받는 쪽이'   # 이어 묻기 값을 못 싣는 까닭에 설 받는 쪽의 이름
 
 # 자리 값의 이름과 받는 값 — 받는 값은 Codex 설정의 낱말 그대로다(`web_search`).
@@ -89,7 +89,7 @@ REVIEW_TARGET_RE = re.compile(r'uncommitted|(base|commit):([A-Za-z0-9._/@^~][A-Z
 REVIEW_TARGETS = {'uncommitted': 'Review the uncommitted changes: staged, unstaged and untracked.',
                   'base': 'Review the changes this branch would merge into `{ref}` (diff against `git merge-base HEAD {ref}`).',
                   'commit': 'Review the changes introduced by commit `{ref}`.'}
-DEFAULT_REVIEW_TARGET = 'uncommitted'
+DEFAULT_REVIEW_TARGET = 'uncommitted'  # 대상을 안 준 리뷰가 보는 것
 # 리뷰 모드에서 프롬프트 앞에 얹는 머리 — 쪽마다 제 공식 리뷰를 부른다. Codex 는 리뷰 스킬을 이름으로, Copilot 은 `/review` 가
 # 부르는 내장 에이전트(`code-review`)를 `task` 도구로
 REVIEW_CALL = {'codex': '$review-agent ',
@@ -111,7 +111,7 @@ REVIEW_AGENT_NAME = 'code-review'              # 끝 줄 `reviewer=` 가 찾는 
 REVIEW_GIT = ['git', '--no-pager', '-c', 'core.quotePath=false', '-c', 'core.fsmonitor=false']
 REVIEW_GIT_DIFF = ['--no-ext-diff', '--no-textconv', '--no-color']
 REVIEW_GIT_ENV = {'GIT_OPTIONAL_LOCKS': '0', 'GIT_PAGER': 'cat', 'GIT_NO_LAZY_FETCH': '1', 'GIT_TERMINAL_PROMPT': '0'}
-REVIEW_GIT_TIMEOUT_SEC = 300                   # diff 를 뽑는 git 한 번의 끝
+REVIEW_GIT_TIMEOUT_SEC = 300                   # 리뷰할 diff 를 뽑는 git 한 번의 시한(초)
 REVIEW_DIFF_PREFIX = 'cc-bg-review-'           # diff 를 두는 이 실행만의 임시 폴더 — 작업 자리 밖이고 끝나면 지운다
 # Copilot 은 세션의 임시 파일을 실행마다 비우고, 경로 검사에서 그 폴더를 빼기 위해 TEMP · TMP · TMPDIR 을 이 자리로 돌린다
 COPILOT_WRITE_TMP_PREFIX = 'cc-bg-write-'

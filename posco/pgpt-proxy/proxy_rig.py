@@ -32,6 +32,8 @@ from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 PROXY_FILE = "opus5_proxy.py"
+# 프록시를 띄우는 파이썬 — 윈도의 가상환경 python.exe 는 진짜 파이썬을 자식으로 띄우는 껍데기라, 그것으로 띄우면 띄운 pid 와 프록시가 대는 pid 가 다르다
+PYTHON = getattr(sys, "_base_executable", None) or sys.executable
 CLI_MESSAGES_PATH = "/gpgpta01-gpt/v1/messages?beta=true"   # Claude Code 가 사내 PC 에서 메시지를 보내는 경로 — 쿼리까지가 실물이다
 # 클라이언트가 레인의 요청에 싣는 머리 이름 — 실물(Claude Code 의 요청)에서 잰 값이다. 프록시의 상수에서 읽어 오면 그 상수가
 # 틀려도 초록이다

@@ -3,7 +3,7 @@
 //
 // 내주는 것: say(o) 표준 출력에 JSON 한 줄 · stopWith(why) 사람에게 할 말을 든 오류 · until(초, 물음) · openRoom(화면 함수) ·
 //   ready(page) 방 목록이 서기를 기다린다 · session(helpers, work) 표준 입력의 일로 한 판을 돈다 · finish(돌림, 실패를 답으로)
-// 화면에서 잰 것은 references/SOURCES.md 「지우기 — 웹 Teams」 · 「봇을 방에 붙이기 — 웹 Teams」 가 든다.
+// 화면에서 잰 것은 references/SOURCES.md 「지우기 — 웹 Teams」 · 「에이전트를 방에 붙이기 — 웹 Teams」 가 든다.
 'use strict';
 const net = require('net');
 const { execFileSync } = require('child_process');

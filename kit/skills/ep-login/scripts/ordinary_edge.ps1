@@ -1,6 +1,6 @@
-﻿# 사람의 평소 Edge(디버깅 포트 없음)를 윈도 UI 자동화로 보는 눈과 누르는 손 — 입구(ep_login.js)만 부른다. 무엇을 누를지는 입구가 가린다
-# (회사 자리 값 ep_places.js 의 epConfirm). 여기는 본 것을 알리고 시킨 단추 하나를 누르는 일, 그리고 입구가 열쇠로 짚은 EP 탭 하나를 닫는 일만 든다 —
-# 쿠키에는 손대지 않는다. EP 탭이 창의 마지막 탭이면 그 창도 함께 닫힌다 — 죽은 EP 탭 하나만 든 창은 쓸모가 없다.
+﻿# 사람의 평소 Edge 창을 바깥에서 보고, 시킨 확인 창 단추 하나나 EP 탭 하나만 누른다 — 어느 탭을 EP 화면으로 알아보나, 탭 이름의 꼬리(메모리 사용량)와 막 연 탭의 임시 이름을 어떻게 거르나, 탭을 닫은 뒤 사람의 앞 탭을 도로 세우기가 여기 있다.
+# 무엇을 누를지는 입구가 가린다 (회사 자리 값 ep_places.js 의 epConfirm). 여기는 본 것을 알리고 시킨 단추 하나를 누르는 일, 그리고 입구가 열쇠로 짚은 EP 탭 하나를 닫는 일만 든다 — 쿠키에는 손대지 않는다. EP 탭이 창의 마지막 탭이면
+# 그 창도 함께 닫힌다 — 죽은 EP 탭 하나만 든 창은 쓸모가 없다.
 #
 # 부르는 꼴:
 #     powershell -NoProfile -ExecutionPolicy Bypass -File ordinary_edge.ps1
@@ -15,7 +15,8 @@
 #   tabs      → 창마다 앞 탭의 주소(주소창)와 모든 탭의 제목(탭 줄)을 읽어, EP 에 맞는 수만 JSON 한 줄로 낸다:
 #               {"browsers":브라우저 프로세스 수,"windows":창 수,"unread":탭 줄도 주소창도 안 읽힌 Edge 창 수,"portal":앞 탭이 포털 호스트인 창 수,
 #                "login":앞 탭이 로그인 화면 호스트인 창 수,"titled":제목이 포털 제목인 탭 수,
-#                "committed":앞 탭이 포털 호스트이고 그 탭에 화면이 섰다는 증거가 있는 창 수}
+#                "committed":앞 탭이 포털 호스트이고 그 탭에 화면이 섰다는 증거가 있는 창 수,
+#                "credential":Edge 가 아이디 · 비밀번호를 묻는 자격 증명 창이 뜬 창 수}
 #               증거는 둘 중 하나다 — 이 눈이 사는 동안 그 탭(UI 자동화의 RuntimeId 로 가린다)의 주소창에 로그인 화면 호스트를 봤다 · 그 탭의 이름이
 #               첫 화면이 안 온 탭의 자리 이름($Placeholders 와 이 눈이 배운 것)이 아니다. 이름이 비었거나 앞 탭을 못 찾으면 증거가 아니다.
 #               배우기 — 주소창이 포털에 머문 채 그 탭의 이름이 바뀌면 바뀌기 전 이름은 자리 이름이었다(바뀐 뒤 이름이 자리 이름이면 안 배운다).
@@ -157,11 +158,12 @@ function Committed($tabs, [string]$kind) {
 
 # 탭 줄과 주소창을 세어 낸다 — 둘 다 안 잡히는 창은 unread 로 센다(그 창은 못 본 것이지 포털이 없는 것이 아니다)
 function Tabs($ids) {
-    $count = @{ browsers = @($ids).Count; windows = 0; unread = 0; portal = 0; login = 0; titled = 0; committed = 0; addressed = 0; holding = 0 }
+    $count = @{ browsers = @($ids).Count; windows = 0; unread = 0; portal = 0; login = 0; titled = 0; committed = 0; credential = 0; addressed = 0; holding = 0 }
     foreach ($top in (Windows $ids)) {
         try {
             $count.windows++
             $strip = Strip $top
+            if ($strip.credential) { $count.credential++ }
             if ($strip.addressed) { $count.addressed++; if ($strip.holding) { $count.holding++ } }
             if (-not $strip.read) { $count.unread++; continue }
             # 제목은 통째로 같아야 센다 — 일부만 견주면 포털 제목을 든 다른 화면(로그인 화면 따위)의 탭도 포털로 센다
@@ -176,16 +178,23 @@ function Tabs($ids) {
 # 창 하나의 탭 줄 · 주소창 — 브라우저 칸(창 바로 아래의 BrowserRootView)에서 찾는다: 창에서 한 번에 찾으면 탭이 그린 화면
 # (Chrome_RenderWidgetHostHWND)이 창 아래 여럿 선 뒤로는 브라우저 칸 아래를 안 훑어 탭 줄 · 주소창을 놓친다(references/SOURCES.md 「잰 것」).
 # 페이지 안은 안 훑는다. 내는 것: @{ tabs = 탭들; host = 주소창의 호스트 종류('portal' · 'login' · ''); read = 탭 줄이나 주소창이 잡혔나;
-# addressed = 주소창의 글을 읽었나; holding = 그 글에 $AddressHas 가 드나 }
+# addressed = 주소창의 글을 읽었나; holding = 그 글에 $AddressHas 가 드나; credential = Edge 의 자격 증명 창이 떴나 }
+# 자격 증명 창은 꼴이 둘이다 — 통합 인증(Negotiate · NTLM)의 물음은 윈도의 「Windows 보안」 창이 Edge 창 바로 아래에 서고(그 창의 프로세스는
+# Edge 가 아니다), Basic 의 물음은 브라우저 칸 안의 LoginView 라 그동안 주소창이 안 잡힌다(references/SOURCES.md 「잰 것」). 적힌 글은 안 읽는다
 function Strip($top) {
-    $roots = @(); $child = $RawWalker.GetFirstChild($top)
-    while ($child) { if ($child.Current.ClassName -eq 'BrowserRootView') { $roots += $child }; $child = $RawWalker.GetNextSibling($child) }
+    $roots = @(); $credential = $false; $child = $RawWalker.GetFirstChild($top)
+    while ($child) {
+        $class = $child.Current.ClassName
+        if ($class -eq 'BrowserRootView') { $roots += $child } elseif ($class -eq 'Credential Dialog Xaml Host') { $credential = $true }
+        $child = $RawWalker.GetNextSibling($child)
+    }
     if (-not $roots.Count) { $roots = @($top) }
     $tabs = @(); $omnibox = $null
     foreach ($root in $roots) {
         $tabs += @($root.FindAll($Scope::Descendants, (Cond $AE::ControlTypeProperty $Kind::TabItem)))
         if (-not $omnibox) { $omnibox = $root.FindFirst($Scope::Descendants, (Cond $AE::ClassNameProperty 'OmniboxViewViews')) }
     }
+    if (-not $omnibox) { foreach ($root in $roots) { if ($root.FindFirst($Scope::Descendants, (Cond $AE::ClassNameProperty 'LoginView'))) { $credential = $true } } }
     $kind = ''; $addressed = $false; $holding = $false
     if ($omnibox) {
         $address = ''
@@ -194,7 +203,7 @@ function Strip($top) {
         if ($h -and $PortalHosts -contains $h) { $kind = 'portal' } elseif ($h -and $LoginHosts -contains $h) { $kind = 'login' }
         $holding = [bool]$AddressHas -and ([string]$address).ToLower().Contains($AddressHas)
     }
-    @{ tabs = $tabs; host = $kind; read = ($tabs.Count -gt 0 -or [bool]$omnibox); addressed = $addressed; holding = $holding }
+    @{ tabs = $tabs; host = $kind; read = ($tabs.Count -gt 0 -or [bool]$omnibox); addressed = $addressed; holding = $holding; credential = $credential }
 }
 
 # 탭의 열쇠만 — 모든 탭

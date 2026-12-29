@@ -6,6 +6,7 @@
 
 가르는 차례 — SPDX 식이면 낱낱의 이름을 ScanCode 분류에 대고, ``OR`` 로 이어졌으면 가장 너그러운 것을, 아니면 가장 엄한 것을 고른다.
 SPDX 가 아닌 문구는 흔한 별칭 → SPDX 이름 → 낱말(``LIC_WORDS``) 차례로 대 본다. 회사 사용은 상업적 사용이라 비상용 전용은 유료와 같은 무게다.
+유료 · 비상용이 낱말로만 짚혔으면 ``unknown`` 이다 — 「GPL or commercial license」 처럼 무료로 쓸 수 있는 글에도 그 낱말이 들어, 글을 읽어야 가린다.
 """
 
 from __future__ import annotations
@@ -142,7 +143,10 @@ def classify(texts: list[str], db: dict[str, str]) -> dict:
         return {"class": LIC_UNKNOWN, "parts": []}
     known = [p for p in parts if p["class"] != LIC_UNKNOWN] or parts
     # 여러 칸이 같은 라이선스를 달리 적은 것이다 — 갈린 칸 가운데 가장 엄한 것을 고른다
-    return {
-        "class": max((p["class"] for p in known), key=STRICTNESS.index),
-        "parts": parts,
-    }
+    # 유료 · 비상용은 이름으로 짚힌 칸이 있어야 정해지고, 낱말로만 짚힌 칸은 「못 가림」으로 센다
+    charged = (LIC_NONCOMMERCIAL, LIC_PAID)
+    classes = [
+        LIC_UNKNOWN if p["class"] in charged and not p["spdx"] else p["class"]
+        for p in known
+    ]
+    return {"class": max(classes, key=STRICTNESS.index), "parts": parts}

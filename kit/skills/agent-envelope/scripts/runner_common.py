@@ -1,9 +1,5 @@
-"""맡기기 러너 넷(agy-background · codex-copilot-background · claude-background · claude-lane)이 함께 쓰는 바탕 — 러너마다 같은 사실을
-한 번 셈하는 자리다: 같이 받는 인자와 그 약속(프롬프트 파일 · 작업 자리 · 붙인 파일) · 부르는 법이 틀린 판의 끝 줄 · 띄울 머리
-찾기(npm 셔틀) · 띄워 기다리기 · 날 출력 풀기 · Claude CLI 의 결과 꼴 · 답 파일 쓰기 · 끝 줄과 함께 쓰는 칸 · 도움말의 함께 쓰는
-문단 · git 에 줄 환경 · stderr 곁 파일의 확장자 · 레인의 압축 문턱과 자리 값 · agy 의 사용자 에이전트 자리 · 이 PC 의 로컬 추론 서버를 띄우고 그림 앱과 GPU 를 비켜 주는 일과 그 판의 갱신 확인(셸 레인 · 조회 · 홈 훅이 쓰고
-러너 셋은 안 쓴다) · 프록시에 기다림 알리기. 띄우는 명령 · 그 러너만의 갈래 · 끝 줄의 칸 표 · 종료 코드 표는 러너가 든다. 러너가 여기서 싣는 이름은 곁의
-``handout.py`` 한 자리에 적힌다.
+"""맡기기 러너 넷이 어느 도구에 맡기든 똑같이 하는 것을 정한다 — 기본 시간 한도와 넘겼을 때 끊기, 받는 프롬프트 파일의 인코딩, 답 파일과 끝 줄의 꼴, 레인이 압축하는 문턱, Claude 의 한도로 보는 문구, 로컬 서버를 띄우고 재우고 그림 앱과 GPU 를
+비켜 쓰는 때가 여기서 정해진다. 러너 넷은 agy-background · codex-copilot-background · claude-background · claude-lane 이다. 러너가 여기서 싣는 이름은 곁의 ``handout.py`` 한 자리에 적힌다.
 
 부르는 꼴 — 러너는 스킬 홈에 이 스킬과 나란히 깔린다::
 
@@ -28,6 +24,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -40,16 +37,17 @@ from typing import NamedTuple
 from urllib.parse import urlsplit
 
 CREATE_NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
-DEFAULT_TIMEOUT_SEC = 1800      # 기본 한도 — 짧은 일도 그대로 둔다(끝나는 대로 돌아온다)
+DEFAULT_TIMEOUT_SEC = 1800      # 맡긴 일 한 번의 기본 시간 한도(초) — 짧은 일도 그대로 둔다(끝나는 대로 돌아온다)
 POLL_SEC = 2                    # 두 확인(tick) 사이 최대 간격 — 기다림의 끝은 자식 프로세스의 상태에서 보고, 이건 그 사이 한도일 뿐
-STDERR_TAIL_CHARS = 2000        # 실패 때 답 파일에 옮기는 stderr 꼬리
+PS_TIMEOUT_SEC = 10             # 끊을 자식을 `ps` 에 묻는 끝(윈도 밖)
+STDERR_TAIL_CHARS = 2000        # 실패했을 때 답 파일에 옮기는 오류 출력 끝의 글자 수
 # stderr 곁 파일의 확장자 — 러너가 답 파일 이름과 제 머리 뒤에 붙인다. .md 로 둔다 — 회사 PC 의 Fasoo 가 .txt 를 감싸 러너가
 # 제 꼬리를 못 읽는다(.md · .json 은 평문으로 남는다)
 ERR_EXT = '.stderr.md'
 # 맡긴 레인이 스스로 압축하는 문턱(토큰) — 메인 세션은 큰 창을 그대로 쓰고 레인만 이 근처에서 압축해, 한 판이 창 끝까지 불어
 #   한 번에 수십만 토큰을 다시 읽히지 않게 한다. 러너마다 그 도구의 손잡이로 싣는다. 하네스 서브에이전트는 설정 저장소 루트
 #   `agents/general-purpose.md` 머리말의 `autoCompactWindow` 가 같은 값을 든다 — 바꿀 때 둘을 함께 고친다
-LANE_COMPACT_TOKENS = 400000
+LANE_COMPACT_TOKENS = 400000  # 맡긴 레인이 스스로 압축하는 문턱(토큰)
 # 자리 값 — 설치기가 심는다(`inside` 사내 · `outside` 사외). 도구의 창이 자리마다 달라 문턱을 걸지 가르는 러너가 읽는다
 SITE_ENV = 'PAISETUP_SITE'
 SITE_INSIDE = 'inside'
@@ -66,7 +64,7 @@ LANE_ENV = 'PAISETUP_LANE'
 CLAUDE_COMPACT_ENV = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'
 # 한도 · 과부하의 꼴 — 결과의 `api_error_status`(429 · 529)나 문구. 다른 실패와 갈라야 「잠시 뒤 다시」와 「고칠 것」이 갈린다
 CLAUDE_QUOTA_STATUS = (429, 529)
-CLAUDE_QUOTA_RE = re.compile(r'usage limit|rate[_ ]limit|overloaded|\b429\b|\b529\b', re.I)
+CLAUDE_QUOTA_RE = re.compile(r'usage limit|credit balance|rate[_ ]limit|overloaded|\b429\b|\b529\b', re.I)
 CLAUDE_MODEL_RE = re.compile(r'[A-Za-z0-9._:/\[\]-]+')   # `--model` 값의 꼴 — 따옴표 · 공백을 막는다
 # 프롬프트를 표준 입력으로 받아 날 출력을 한 줄에 JSON 하나로 내게 하는 깃발 — `claude_result` 가 읽는 꼴이 이 깃발에 매인다
 CLAUDE_STREAM_ARGS = ('-p', '--output-format', 'stream-json', '--verbose')
@@ -121,10 +119,10 @@ CODEX_WEB_SEARCH_ENV = 'CC_BG_CODEX_WEB_SEARCH'
 CODEX_WEB_OFF = 'disabled'
 LOCAL_MODELS_PATH = '/v1/models'
 LOCAL_WINDOW_KEY = 'n_ctx'      # 모델 목록의 meta 가 서버의 문맥 크기를 드는 열쇠(llama-server)
-LOCAL_PROBE_SEC = 2             # 떠 있나 묻기의 끝 — 안 뜬 서버는 바로 거절하고, 적재 중인 서버는 이 안에 답을 못 낸다
+LOCAL_PROBE_SEC = 2             # 로컬 서버에 떠 있나 묻는 시한(초) — 안 뜬 서버는 바로 거절하고, 적재 중인 서버는 이 안에 답을 못 낸다
 # 포트를 누가 받나 묻기의 끝 — 듣는 포트는 앱이 바빠도 커널이 바로 받는다. ⚠ 윈도는 닫힌 루프백 포트의 거절을 다시 두드린 뒤 2초쯤에야
 #   알려, 이 끝이 없으면 안 뜬 서버를 묻는 한 번이 그만큼 든다
-PORT_PROBE_SEC = 0.3
+PORT_PROBE_SEC = 0.3  # 포트를 누가 쥐었나 묻는 시한(초)
 PORT_POLL_SEC = 0.2             # 끝낸 프로세스가 포트를 놓았나 보는 간격
 # 서버가 안 떴으면 local 레인이 띄운다 — 무엇을 어떤 설정으로 띄우나는 이 PC 의 로컬 모델 집에 둔 설정 파일 한 자리가 든다.
 # ⚠ 집은 AppData 밖이어야 한다 — 패키지로 깔린 앱(Claude 데스크톱)이 띄운 셸이 AppData 에 쓴 파일은 그 앱 전용 폴더로 돌려져 다른
@@ -137,16 +135,16 @@ LOCAL_SETTINGS_SHAPE = '`exe = <서버 실행 파일>` · `args = <서버 인자
 LOCAL_PROFILE_FILE = 'server.{}.conf'
 LOCAL_PROFILE_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,31}')
 LOCAL_USERS = 'server-users'    # 도는 local 레인마다 러너 pid 이름의 파일(안은 레인 이름 한 줄) — 판을 바꾸려고 서버를 내리기 전에 남이 쓰는 중인가를 본다
-LOCAL_STOP_SEC = 30             # 판을 바꿀 때 내린 서버가 포트를 놓기를 기다리는 끝
+LOCAL_STOP_SEC = 30             # 서버 판을 바꾸거나 그림 앱을 내릴 때 포트를 놓기를 기다리는 시한(초)
 # 프로세스가 살았나 묻기 — 윈도는 열쇠만 받아 종료 값을 읽는다
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 STILL_ACTIVE = 259
 LOCAL_LOG = 'llama-server.log'
 LOCAL_LOCK = 'server-start.lock'  # 서버를 띄우는 러너가 홀로 쥐는 잠금 파일 — 집에 둔다
-LOCAL_START_SEC = 300           # 띄운 서버가 모델을 다 올리기를 기다리는 끝 — 넘으면 서버를 두고 거절한다
+LOCAL_START_SEC = 300           # 띄운 로컬 서버가 모델을 다 올리기를 기다리는 시한(초) — 넘으면 서버를 두고 거절한다
 # 이만큼 요청이 없으면 서버가 잠들어 모델을 내리고 GPU 메모리를 놓는다 — 프로세스와 모델 목록은 남아 조회는 안 깨우고, 다음 요청이
 # 모델을 다시 올린다(몇 초). 설정 파일의 args 앞에 붙여, 설정에 같은 깃발을 적으면 그 값이 이긴다
-LOCAL_IDLE_SEC = 600
+LOCAL_IDLE_SEC = 600  # 로컬 서버가 요청 없이 쉬다 잠들어 GPU 를 놓기까지(초)
 LOCAL_IDLE_FLAG = '--sleep-idle-seconds'
 # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP — 숨은 콘솔과 제 프로세스 묶음으로 떼어 띄워, 부른 쪽이 끝나도 서버는 산다.
 # ⚠ DETACHED_PROCESS(콘솔 없음)를 쓰지 않는다 — 띄운 것이 콘솔 프로그램을 또 띄우면(가상환경 python.exe 는 진짜 파이썬을 자식으로
@@ -158,8 +156,8 @@ LOCAL_SLOTS_PATH = '/slots'     # 슬롯마다 처리 중인가 — `LOCAL_BUSY_
 LOCAL_BUSY_KEY = 'is_processing'
 # 표지 없는 사용을 알아보는 창 — 한 번 찍은 「처리 중 아님」은 레인이 도구를 부르는 사이의 틈일 수 있어, 이 창 안에서 여러 번 묻고 하나라도
 # 처리 중이면 쓰는 중으로 본다. 틈은 보통 몇 초라 6 초 · 5 번(1.5 초 간격)이면 틈 하나를 넘기고, 놀고 있는 서버를 띄울 때 드는 값도 6 초에 그친다
-LOCAL_BUSY_WINDOW_SEC = 6
-LOCAL_BUSY_SAMPLES = 5
+LOCAL_BUSY_WINDOW_SEC = 6  # 표지 없이 쓰이는 로컬 서버를 알아보려고 지켜보는 시간(초)
+LOCAL_BUSY_SAMPLES = 5  # 그 시간 안에 서버에 묻는 횟수
 # 카드별 메모리 — 윈도 카운터 `\GPU Adapter Memory(<카드>)\<칸>`. 칸 이름은 카운터 경로의 끝 마디를 소문자로 읽은 것이다
 CARD_COUNTER = r'\GPU Adapter Memory(*)\{}'
 # 프로세스가 카드마다 둔 전용 몫 — 인스턴스는 `pid_<pid>_<카드>`. pid 는 아래 대본이 포트를 쥔 프로세스(`$c`)에서 채운다
@@ -172,8 +170,8 @@ CARD_SCRIPT = ('$c=Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAc
 CARD_DEDICATED = 'dedicated usage'
 CARD_SHARED = 'shared usage'
 GB = 10 ** 9                    # 카드 메모리를 찍는 단위
-CARD_SPILL_BYTES = 10 ** 8      # 0.1 GB — 공유 몫이 이를 넘으면 넘침이다 — 막 뜬 서버가 두는 공유 몫보다 크고, 넘친 판의 공유 몫보다 한참 작다
-CARD_READ_SEC = 30              # 카운터 읽기의 끝 — 파워셸이 뜨고 카운터를 여는 데 1 초 남짓이다
+CARD_SPILL_BYTES = 10 ** 8      # 카드가 시스템 RAM 으로 넘긴 몫을 넘침으로 보는 크기(바이트) — 공유 몫이 이를 넘으면 넘침이다 — 막 뜬 서버가 두는 공유 몫보다 크고, 넘친 판의 공유 몫보다 한참 작다
+CARD_READ_SEC = 30              # 카드 메모리를 읽는 시한(초) — 파워셸이 뜨고 카운터를 여는 데 1 초 남짓이다
 # ── 갱신 확인 ── 판의 서버 빌드와 `-hf` 가중치가 상류보다 뒤졌나(`local_update`). 받거나 바꾸지는 않는다 — 판에 적은 잰 속도는 한 빌드 ·
 #   한 가중치의 것이라, 바꾸기는 사람이 받고 견준 뒤 판을 고친다
 # 빌드 릴리스는 `b<번호>` 태그로 서고 사전 릴리스로 올라온다 — `releases/latest` 는 판 번호 릴리스(`v1.2.0`)를 가리켜 빌드 번호가 아니다.
@@ -188,8 +186,8 @@ HF_TREE_URL = 'https://huggingface.co/api/models/{}/tree/{}?recursive=true'   # 
 HF_REF = 'main'                 # `-hf` 가 따라가는 가지 — 캐시의 `refs/main` 이 받아 둔 커밋을 든다
 # 묻는 답을 집의 이 파일에 12 시간 둔다 — GitHub 은 로그인 없이 시간당 60 번이다. 못 받은 답은 안 둔다(다음 판이 다시 묻는다)
 UPDATE_CACHE = 'update-check.json'
-UPDATE_CACHE_SEC = 12 * 3600
-UPDATE_SEC = 6                  # 확인 전체의 끝 — 레인 띄우기를 이보다 늦추지 않는다. 캐시가 빈 판도 묻기 셋이 2 초 남짓이다
+UPDATE_CACHE_SEC = 12 * 3600  # 서버 빌드 · 가중치의 갱신 확인 답을 다시 쓰는 시간(초)
+UPDATE_SEC = 6                  # 갱신 확인 전체의 시한(초) — 레인 띄우기를 이보다 늦추지 않는다. 캐시가 빈 판도 묻기 셋이 2 초 남짓이다
 UPDATE_ASK_SEC = 3              # 바깥에 한 번 묻는 끝
 UPDATE_VERSION_SEC = 5          # `--version` 의 끝 — 장치를 안 열어 0.1 초 안에 끝난다
 # ── 그림 앱 ── 같은 GPU 에 띄우는 ComfyUI. 둘을 함께 올리면 VRAM 이 넘쳐, 한쪽이 GPU 를 쓰기 전에 다른 쪽을 내린다(`yield_comfy` ·
@@ -198,7 +196,7 @@ COMFY_URL = 'http://127.0.0.1:8188'
 COMFY_QUEUE_PATH = '/queue'     # 도는 일(`queue_running`) · 기다리는 일(`queue_pending`)
 COMFY_ENTRY = 'main.py'         # ComfyUI 프로세스 명령줄의 진입 파일 — 포트를 쥔 프로세스가 그림 앱인가를 가른다
 WAIT_PATH = '/runner-wait'      # 프록시의 로컬 문 — 상류로 안 넘긴다. 옛 프록시는 403 으로 답해 아무 일도 없다
-WAIT_EVERY_SEC = 60             # 알리는 간격 — 프록시의 데우기 간격(270초)보다 짧으면 러너가 도는 동안 횟수가 안 찬다
+WAIT_EVERY_SEC = 60             # 부른 대화가 기다린다고 프록시에 알리는 간격(초) — 프록시의 데우기 간격(270초)보다 짧으면 러너가 도는 동안 횟수가 안 찬다
 WAIT_TIMEOUT_SEC = 0.5          # 알림 한 번의 끝 — 곁 스레드에서만 기다려 러너를 안 늦춘다
 # 부른 레인 찾기 — 그 세션의 레인 기록(`projects/*/<세션>/subagents/agent-<레인>.jsonl`, 이어 묻기 값 훅과 같은 자리)에서
 # 끝 조각만 읽는다. 러너를 띄운 도구 호출은 기록의 끝에 있다
@@ -436,24 +434,31 @@ def watch(cmd, cwd, env, raw_path, err_path, timeout, stdin_text=None, tick=None
     러너의 판정이다), `timeout` 초를 넘겨 끊었으면 'timeout', 못 띄웠으면 'spawn'(stderr 글 자리에 까닭)이다.
     `stdin_text` 를 주면 UTF-8(BOM 없이)로 표준 입력에 싣고 안 주면 표준 입력을 닫아 띄운다. `tick` 을 주면 도는 동안 볼 때마다
     불러, 그것이 갈래를 내는 순간 끊고 그 갈래를 낸다. 답은 파이프가 아니라 `raw_path` · `err_path` 파일로 받는다 — 파이프를 안
-    비운 채 기다리면 큰 답에서 멈추고, stderr 가 같은 파일에 섞이면 그 한 줄이 날 출력을 깨뜨린다. 날 출력은 부른 쪽이 푼다."""
+    비운 채 기다리면 큰 답에서 멈추고, stderr 가 같은 파일에 섞이면 그 한 줄이 날 출력을 깨뜨린다. 날 출력은 부른 쪽이 푼다.
+    윈도 밖에서는 받는 쪽을 제 프로세스 묶음으로 띄운다 — 끊을 때 묶음째 끊고, 러너가 끊기면(`ended_by_signal`) 받는 쪽도 함께 끊는다."""
     started = time.monotonic()
     status = None
     with open(raw_path, 'wb') as raw, open(err_path, 'wb') as err, stdin_of(stdin_text) as stdin:
         try:
-            proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=stdin, stdout=raw, stderr=err, creationflags=CREATE_NO_WINDOW)
+            proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=stdin, stdout=raw, stderr=err, creationflags=CREATE_NO_WINDOW,
+                                    start_new_session=os.name != 'nt')
         except OSError as e:
             return 'spawn', None, str(e)
-        while proc.poll() is None:
-            hit = tick() if tick else None
-            if hit or time.monotonic() > started + timeout:
+        try:
+            while proc.poll() is None:
+                hit = tick() if tick else None
+                if hit or time.monotonic() > started + timeout:
+                    kill_tree(proc)
+                    status = hit or 'timeout'
+                    break
+                try:
+                    proc.wait(timeout=POLL_SEC)   # 기다림의 끝은 받는 쪽의 상태 — 끝나는 순간 깨어난다
+                except subprocess.TimeoutExpired:
+                    pass                          # 아직 산다 — POLL_SEC 뒤에 tick 와 한도를 다시 본다
+        except BaseException:
+            if os.name != 'nt':   # 제 묶음으로 떠서 러너가 받은 신호를 못 받는다 — 두면 홀로 남아 돈다
                 kill_tree(proc)
-                status = hit or 'timeout'
-                break
-            try:
-                proc.wait(timeout=POLL_SEC)   # 기다림의 끝은 받는 쪽의 상태 — 끝나는 순간 깨어난다
-            except subprocess.TimeoutExpired:
-                pass                          # 아직 산다 — POLL_SEC 뒤에 tick 와 한도를 다시 본다
+            raise
     with open(err_path, encoding='utf-8', errors='replace') as f:
         err_text = f.read()
     return status, proc.returncode, err_text
@@ -511,13 +516,59 @@ def taskkill_tree(pid):
     subprocess.run(['taskkill', '/T', '/F', '/PID', str(pid)], capture_output=True, creationflags=CREATE_NO_WINDOW)
 
 
+def descendants(pid):
+    """윈도 밖에서 프로세스 `pid` 밑의 자식 · 손자 pid 들 — `ps` 에 묻는다. 못 물으면 빈 목록."""
+    try:
+        rows = subprocess.run(['ps', '-A', '-o', 'pid=,ppid='], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                              timeout=PS_TIMEOUT_SEC).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return []
+    children = {}
+    for row in rows:
+        child, parent = map(int, row.split())
+        children.setdefault(parent, []).append(child)
+    found, todo = [], [pid]
+    while todo:
+        below = children.get(todo.pop(), [])
+        found += below
+        todo += below
+    return found
+
+
 def kill_tree(proc):
-    """띄운 프로세스와 그 밑 자식까지 같이 끊는다 — 머리만 끊으면 자식이 남는다."""
+    """띄운 프로세스와 그 밑 자식까지 같이 끊는다 — 머리만 끊으면 자식이 남는다. 윈도 밖에서는 `watch` 가 띄운 프로세스 묶음과, 그 밑에서
+    제 묶음을 따로 세운 자식(받는 쪽이 도구로 띄운 셸)을 끊는다."""
     if os.name == 'nt':
         taskkill_tree(proc.pid)
-    else:
+    elif proc.poll() is None:   # 거둔 pid 는 남의 것일 수 있다
+        below = descendants(proc.pid)   # 머리를 끊은 뒤에는 누구의 자식이었는지 안 남는다
+        with contextlib.suppress(OSError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        for pid in below:
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
         proc.kill()
     proc.wait()
+
+
+@contextlib.contextmanager
+def ended_by_signal():
+    """윈도 밖에서 이 러너를 끊는 신호(SIGTERM · SIGHUP)를 SystemExit 으로 바꾼다 — 받는 쪽을 끊고 임시 파일(키가 든 설정 사본)과 로컬 서버의
+    표지를 걷는 `finally` 들이 돈다. 이미 무시하거나 남이 받는 신호는 그대로 두고, 주 스레드가 아니면 아무것도 안 한다. 윈도에는 이 길이
+    없다 — 셸이 프로세스를 끊으면 러너에게 알림이 안 온다."""
+    def stop(number, _frame):
+        raise SystemExit(128 + number)
+
+    taken = []
+    if os.name != 'nt' and threading.current_thread() is threading.main_thread():
+        taken = [s for s in (signal.SIGTERM, signal.SIGHUP) if signal.getsignal(s) == signal.SIG_DFL]
+    for s in taken:
+        signal.signal(s, stop)
+    try:
+        yield
+    finally:
+        for s in taken:
+            signal.signal(s, signal.SIG_DFL)
 
 
 def read_jsonl(path):
@@ -720,7 +771,7 @@ class LocalSettings(NamedTuple):
 
 def local_settings(home=LOCAL_HOME, name=None):
     """로컬 모델 집의 서버 판(`LocalSettings`) — `name` 이 없으면 기본 판(`LOCAL_SETTINGS`), 있으면 `server.<name>.conf`. 파일이 없으면
-    None, 이름 · 꼴이 틀리면 Refused. 경로는 집 기준 그대로다. `env = 이름=값 …` 줄은 없어도 된다 — 서버 런타임이 깃발이 아니라
+    None, 이름 · 꼴이 틀리거나 파일을 못 읽으면 Refused. 경로는 집 기준 그대로다. `env = 이름=값 …` 줄은 없어도 된다 — 서버 런타임이 깃발이 아니라
     환경으로 받는 값(보일 GPU 따위)이 든다."""
     if name and not LOCAL_PROFILE_RE.fullmatch(name):
         raise Refused(f'서버 판 이름 {name!r} — 영숫자로 열고 영숫자 · _ · - 만(32 자까지)')
@@ -728,16 +779,22 @@ def local_settings(home=LOCAL_HOME, name=None):
     if not os.path.isfile(path):
         return None
     cells = {}
-    with open(path, encoding='utf-8-sig') as f:
-        for line in f:
-            t = line.strip()
-            if t and not t.startswith('#'):
-                key, sep, value = t.partition('=')
-                if sep:
-                    cells[key.strip()] = value.strip()
+    try:
+        with open(path, encoding='utf-8-sig') as f:
+            for line in f:
+                t = line.strip()
+                if t and not t.startswith('#'):
+                    key, sep, value = t.partition('=')
+                    if sep:
+                        cells[key.strip()] = value.strip()
+    except (OSError, UnicodeDecodeError) as e:
+        raise Refused(f'{path} 를 못 읽었다(UTF-8 로 저장한다) — {e}') from e
     if not cells.get('exe'):
         raise Refused(f'{path} 에 exe = <서버 실행 파일> 줄이 없다')
-    args = [a.strip('"') for a in shlex.split(cells.get('args', ''), posix=False)]
+    try:
+        args = [a.strip('"') for a in shlex.split(cells.get('args', ''), posix=False)]
+    except ValueError as e:
+        raise Refused(f'{path} 의 args 줄을 낱말로 못 갈랐다(따옴표가 안 닫혔나) — {e}') from e
     env = {}
     for pair in cells.get('env', '').split():
         key, sep, value = pair.partition('=')
@@ -749,7 +806,7 @@ def local_settings(home=LOCAL_HOME, name=None):
 
 
 def local_profiles(home=LOCAL_HOME):
-    """집에 둔 서버 판 전부 — 기본 판이 먼저, 그 뒤 다른 판은 이름 차례. 꼴이 틀린 판은 뺀다(조회가 부를 때 한 판 때문에 다 지지 않게)."""
+    """집에 둔 서버 판 전부 — 기본 판이 먼저, 그 뒤 다른 판은 이름 차례. 꼴이 틀리거나 못 읽는 판은 뺀다(조회가 부를 때 한 판 때문에 다 지지 않게)."""
     names = [''] + sorted(os.path.basename(p)[len('server.'):-len('.conf')]
                           for p in glob.glob(os.path.join(glob.escape(home), LOCAL_PROFILE_FILE.format('*'))))
     found = []
@@ -889,24 +946,33 @@ def holders_phrase(holders, now=None):
 def local_lane_hold(home=LOCAL_HOME, lane='', url=LOCAL_URL, fetch=None):
     """이 러너가 로컬 서버를 쓰는 동안 집의 `LOCAL_USERS` 에 제 pid 이름의 파일(안은 레인 이름 `lane` 한 줄)을 둔다 — 다른 판을 띄우려는
     러너가 서버를 내리지 않게, 그리고 조회가 누가 쓰나를 찍게. 러너가 죽어 파일이 남아도 그 pid 가 죽어 있어 안 막는다. 다른 러너가 이미
-    쓰는 중이면 파일을 두기 전에 Refused — 서버는 한 번에 하나만 받는다. 표지가 없어도 서버가 처리 중이면(`local_busy`) 표지 없이
-    쓰는 쪽이 있는 것이라 Refused. 러너 밖에서 로컬 서버를 쓰는 스크립트도 이 함수를 쥐고 돈다 — 도는 레인이 있으면 비켜 간다."""
-    holders = local_holders(home)
+    쓰는 중이면 파일을 두기 전에 Refused — 서버는 한 번에 하나만 받는다. 표지가 있나 보기와 두기는 집의 잠금(`local_start_lock`) 안에서
+    한 번에 한다 — 함께 뜬 러너 둘이 서로를 못 보고 다 두지 않게. 표지를 둔 뒤 서버를 지켜본다 — 표지가 없던 서버가 처리 중이면
+    (`local_busy`) 표지 없이 쓰는 쪽이 있는 것이라 표지를 걷고 Refused. 러너 밖에서 로컬 서버를 쓰는 스크립트도 이 함수를 쥐고 돈다 — 도는 레인이 있으면 비켜 간다."""
     folder = os.path.join(home, LOCAL_USERS)
-    if not holders and local_busy(url, fetch):
-        raise Refused('로컬 서버가 표지 없이 쓰이는 중이다(처리 중인 슬롯이 있는데 쓰는 레인 표지가 없다 — 러너 밖의 앱이나 스크립트) — 그쪽이 끝나기를 '
-                      '기다리거나 이 심부름을 다른 줄로 보낸다')
-    if holders:
-        marks = ', '.join(os.path.abspath(os.path.join(folder, str(h.pid))) for h in holders)
-        raise Refused(f'로컬 서버는 {holders_phrase(holders)}가 쓰는 중이다 — 한 번에 레인 하나다. 끝난 뒤 다시 띄우거나 이 심부름을 다른 줄로 보낸다 '
-                      f'그 레인이 이미 끝났는데 남은 표지면 지운다: {marks}')
-    os.makedirs(folder, exist_ok=True)
     mine = os.path.join(folder, str(os.getpid()))
-    write(mine, lane)
+    refuse_held(home)   # 잠금을 기다리기 전에 — 쓰는 레인이 서버를 띄우는 동안은 그 레인이 잠금을 쥐고 있다
+    os.makedirs(folder, exist_ok=True)
+    with local_start_lock(home, time.monotonic() + LOCAL_START_SEC):
+        refuse_held(home)
+        write(mine, lane)
     try:
+        if local_busy(url, fetch):
+            raise Refused('로컬 서버가 표지 없이 쓰이는 중이다(처리 중인 슬롯이 있는데 쓰는 레인 표지가 없다 — 러너 밖의 앱이나 스크립트) — 그쪽이 끝나기를 '
+                          '기다리거나 이 심부름을 다른 줄로 보낸다')
         yield
     finally:
         remove(mine)
+
+
+def refuse_held(home):
+    """다른 러너가 로컬 서버를 쓰는 중이면 그 레인과 표지를 대는 Refused — 아니면 아무것도 안 한다."""
+    holders = local_holders(home)
+    if holders:
+        folder = os.path.join(home, LOCAL_USERS)
+        marks = ', '.join(os.path.abspath(os.path.join(folder, str(h.pid))) for h in holders)
+        raise Refused(f'로컬 서버는 {holders_phrase(holders)}가 쓰는 중이다 — 한 번에 레인 하나다. 끝난 뒤 다시 띄우거나 이 심부름을 다른 줄로 보낸다 '
+                      f'그 레인이 이미 끝났는데 남은 표지면 지운다: {marks}')
 
 
 def stop_local_server(home, pid, parts, deadline):
@@ -1427,7 +1493,7 @@ def main(build_parser, help_epilog, run, footer, exit_codes, echo=False):
             leave(out, bare_footer(footer, 'usage', f'인자가 틀렸다 — {e}') + '\n')
         return exit_codes['usage']
     try:
-        with waiting_notice(getattr(a, 'out', None)):
+        with ended_by_signal(), waiting_notice(getattr(a, 'out', None)):
             common_args(ap, a)
             return run(a)
     except Halt as e:

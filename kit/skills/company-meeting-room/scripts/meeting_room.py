@@ -1,5 +1,5 @@
-"""회의실 예약 스킬의 얇은 명령 — 곁의 손(``mrs.py``)으로 회의실 · 빈 곳 · 예약 현황 · 내 예약을 보고, 예약 한 건을 넣고 · 고치고 ·
-본떠 넣고 · 취소한다.
+"""비는 회의실 · 그날 현황 · 내 예약 · 즐겨찾기와 참석자 그룹을 보이고, 예약을 넣고 고치고 취소하는 판을 짓는다 — 한 번에 싣는 회의실 수, 막는 까닭(지난 시각 · 겹침 · 남의 예약 …)과 알릴 것, 참석자 더하고 빼기, 업무일 반복의 회차 수, 끝난
+뒤 하는 말이 여기서 정해지고, 앱에 묻고 보내는 것은 `mrs` 가 한다.
 
 부르는 꼴::
 
@@ -39,20 +39,22 @@ if str(EP_LOGIN_SCRIPTS) not in sys.path:
 import ep_command
 from ep_command import (DAY_HELP, EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_STALE, EXIT_TOOL, OUT_BYTES, SEOUL as KST, STAMP_HELP, WEEKDAYS, Change, NotYet,
                         STALE, Start, Stop, day_of, gaps_of, given, stamp, stamp_of)
+from ep_session import squash  # noqa: E402 — 이름을 견주기 꼴로 누른다
 
-MINE_DAYS = 14                            # mine 의 기본 구간 — 오늘부터 두 주
+MINE_DAYS = 14                            # 내 예약을 기본으로 보이는 날 수 — 오늘까지 쳐서 두 주
 MOST_ROOMS = 60                           # rooms 답에 싣는 회의실 수 — count 는 다 센 수다
 MOST_FREE = 40                            # free 답에 싣는 빈 회의실 수
 ROOM_GAPS_ONLY = ("gaps 는 방이 비는 때뿐이다 — 사용자 본인과 참석자의 일정은 이 손이 안 본다. 때를 고르려면 스킬 company-calendar 의 "
-                  "show <날> --who <참석자> --free <분> --hours <구간>(본인 일정도 함께 센다)의 비는 때와 견줘 둘 다 비는 때를 고른다")
+                  "show <날> --people-file <주소록이 쓴 people.json> --free <분> --hours <구간>(본인 일정도 함께 센다)의 비는 때와 견줘 둘 다 비는 때를 고른다")
 MOST_GRID = 30                            # day 답에 싣는 회의실 수 — 한 회의실의 그날 예약이 한 묶음이다
+MOST_PLACES = 80                          # 걸린 회의실이 없을 때 보이는 자리(지역 · 건물 · 층) 수
 MOST_CANDIDATES = 15                      # 회의실이 여럿 걸릴 때 message 에 보이는 후보 수
 LIVE = ("confirmed", "pending_approval")  # 회의실을 쥔 예약의 상태 — cancelled · rejected 는 비운 것이다
 STATUS_WORDS = {"confirmed": "확정", "pending_approval": "승인 대기", "cancelled": "취소됨", "rejected": "거절됨"}
 INDENT = 1
 TEAMS_FIELDS = {"link": "join_url", "meeting_id": "meeting_id", "passcode": "meeting_password"}   # 답의 이름 → 예약 줄 teams_meeting 의 칸
 SERIES_ID = "recurring_id"                # 반복의 회차를 묶는 칸
-MOST_OCCURRENCES = 120                    # 반복 미리 보기가 회차마다 겹침을 보는 수 — 넘으면 막고 끝 날을 당기라 한다
+MOST_OCCURRENCES = 120                    # 반복 예약 하나가 가질 수 있는 회차 수의 끝 — 넘으면 막고 끝 날을 당기라 한다
 UNKNOWN_NEXT = ("회의 참석자는 사람 한 명씩이다 — 부서 주소(dept_…)면 스킬 company-directory 의 find --dept <부서> --out <폴더> 로 부서원 주소 파일을 받아 "
                 "--to-file · --add-to-file 로 주고, 사외 주소는 여기서 넣지 않는다")
 SCREEN = "https://mrs.posco.net/scheduler"   # 사람이 쓰는 회의실 예약 화면 — 아직 없는 손가락을 거기서 하시라 권한다
@@ -109,7 +111,7 @@ CHANGES = {
 ON_SCREEN = f"사람에게 회의실 예약 화면({SCREEN})에서 하시라 권한다"
 NOT_YET = {
     "repeat": NotYet("주기를 고른 반복(매주 · 격주 · 매달)", "회의실 예약 앱의 반복은 업무일마다 하나뿐이다 — 날마다면 --until 로 넣는다. "
-                     f"주기가 있으면 {ON_SCREEN.replace('사람에게 ', '')}", (("--repeat", {"metavar": "주기"}),)),
+                     f"주기가 있으면 한 회차씩 잡을지 회의실 예약 화면({SCREEN})에서 하실지 사람에게 여쭌다", (("--repeat", {"metavar": "주기"}),)),
     "rooms": NotYet("여러 회의실 묶어 잡기", f"--room 은 한 곳만 받는다. {ON_SCREEN} — 한 곳씩 따로 잡으면 참석자에게 안내가 따로 간다",
                     again="room"),
     "approve": NotYet("승인하기 · 승인 요청 보기", ON_SCREEN),
@@ -153,6 +155,8 @@ STATE_WORDS = {
               + HOLD_BOOKING,
     "pending": "넣었지만 이 회의실은 승인이 필요해 「승인 대기」입니다 — 승인되면 확정됩니다",
     "updated": "고쳤습니다(다시 읽어 확인했습니다). 참석자께는 바뀐 안내가 갑니다",
+    "unchanged": "고치기가 들어가지 않았습니다 — 앱의 답이 오기 전에 끊겼고, 내 예약에서 다시 읽으니 고치기 앞 그대로입니다. 다음: 조금 뒤 mine 으로 한 번 더 "
+                 "읽고, 그대로면 사람에게 이르고 preview 부터 다시 한다",
     "cancelled": "취소했습니다(내 예약에서 사라진 것을 확인했습니다). 참석자께는 취소 안내가 갑니다. 회사 일정의 Teams 일정함의 "
                  "「[회의실 예약]」 줄도 함께 사라진다 — 일정 손으로 따로 지우거나 확인하지 않는다",
     "gone": "내 예약에 그 예약이 없습니다 — 이미 취소됐거나 id 가 틀렸습니다. 다음: mine 으로 내 예약을 읽어 보인다",
@@ -300,11 +304,18 @@ def room_row(room: dict, places: Places) -> dict:
 
 
 def find_rooms(rooms: list, places: Places, word) -> list:
-    """이름 · 지역 · 건물 · 층에 낱말이 다 든 회의실 — 낱말은 문자열이나 그 목록이다."""
-    keys = (" ".join(word) if isinstance(word, (list, tuple)) else (word or "")).lower().split()
+    """이름 · 지역 · 건물 · 층에 낱말이 다 든 회의실 — 낱말은 문자열이나 그 목록이고, 띄어쓰기는 안 가린다."""
+    keys = [squash(k) for k in (" ".join(word) if isinstance(word, (list, tuple)) else (word or "")).split()]
     if not keys:
         return rooms
-    return [r for r in rooms if all(k in f"{places.of(r)} {r['name']}".lower() for k in keys)]
+    return [r for r in rooms if all(k in squash(f"{places.of(r)} {r['name']}") for k in keys)]
+
+
+def no_match(rooms: list, places: Places, word) -> str:
+    """낱말에 걸린 회의실이 없다는 말 — 다 찼다는 말과 갈리게, 있는 자리들을 함께 대어 부르는 쪽이 뜻으로 고르게 한다."""
+    where = list(dict.fromkeys(filter(None, map(places.of, rooms))))
+    rest = f" · 그 밖 {len(where) - MOST_PLACES} 곳" if len(where) > MOST_PLACES else ""
+    return NO_MATCH.format(word=" ".join(word) if isinstance(word, (list, tuple)) else word, places=" · ".join(where[:MOST_PLACES]) + rest)
 
 
 def one_room(rooms: list, places: Places, word: str) -> dict:
@@ -314,7 +325,7 @@ def one_room(rooms: list, places: Places, word: str) -> dict:
     if len(got) == 1:
         return got[0]
     if not got:
-        raise Stop(EXIT_ARGS, "args", f"「{word}」에 걸리는 회의실이 없다. 다음: rooms 로 찾아 보인다")
+        raise Stop(EXIT_ARGS, "args", f"「{word}」에 걸리는 회의실이 없다. 다음: rooms 에 더 짧은 말을 주어 찾거나, rooms 만 불러 있는 이름 가운데 뜻이 맞는 곳을 고른다")
     named = [r for r in got if r["name"] == word]
     if len(named) == 1:
         return named[0]
@@ -678,6 +689,8 @@ ROOM_FULL = "{name}: 정원 {capacity} 명인데 참석자가 주관자 포함 {
 ROOM_TEAMS = "{name}: 이 회의실 정책으로 Teams 회의 링크가 저절로 붙는다"
 CLASH = "그 시각에 이미 예약이 있다 — {when} 「{title}」({who})"
 CLASH_MINE = " — 내가 주관한 예약이다. 시한 뒤 같은 넣기를 다시 부른 판이면 앞 부름이 이미 넣었다 — 다시 넣지 말고 mine 으로 읽어 보인다"
+PARTLY = ("반복 {n} 회차 가운데 {made} 회차는 이미 내 예약에 있고 {missing} 은 없어 넣지 않았습니다. 앞 부름이 넣은 반복에서 앱이 공휴일이라 뺀 날인지 "
+          "빠진 회차인지는 이 손이 모릅니다. 다음: 답의 preview 와 없는 날을 사람에게 보인다 — 공휴일이면 이미 다 든 것이고, 아니면 그 날만 따로 잡을지 여쭌다")
 APPROVAL_ANY = "승인이 필요한 회의실이 들었다 — 넣으면 「승인 대기」로 들어간다"
 NO_ATTENDEES = "참석자가 없다 — 회의실만 잡히고 누구에게도 안내가 안 간다"
 UNMEASURED_CHANGE = "{what} 바꾸기는 " + UNMEASURED + " — 고친 뒤 다시 읽어 그대로 섰는지 보고, 아니면 「확인 못 했다」로 낸다"
@@ -704,10 +717,11 @@ def plan(app, args, me: dict, now: datetime, asked: "Asked") -> dict:
     notes += more_notes
     editing = start_id(args, start, ("booking",))   # 고치는 그 한 건 — 겹침과 앱의 미리 검사가 저 자신을 뺀다
     clash = []
-    already = []
+    already, missing = [], []
     if e > s and start != "series":   # 반복 전체는 시각 · 회의실을 안 바꿔 새 겹침이 없다
         clash = clashes(app, room_ids, s, e, days, editing, {x["id"] for x in rows})
-        already = already_booked(clash, me["id"], title, spans_of(s, e, days), room_ids) if start not in IN_PLACE else []
+        if start not in IN_PLACE:
+            already, missing = already_booked(clash, me["id"], title, spans_of(s, e, days), room_ids, room_names(rooms))
         blocks += clash_blocks(clash, me["id"])
         if not blocks:
             more_blocks, more_notes = app_check(app, room_ids, s, e, editing, approval_noted)
@@ -716,7 +730,8 @@ def plan(app, args, me: dict, now: datetime, asked: "Asked") -> dict:
     notes += late_notes(args, start, attendees)
     body = plan_body(me, start, base, rows, days, room_ids, title, note, s, e, attendees)
     view = plan_view(me, start, base, rows, days, places, by_id, room_ids, title, note, s, e, attendees, blocks, notes, body)
-    view["already"] = already
+    view["already"], view["missing"] = already, missing
+    view["before"] = rows or ([base] if base else [])
     view["key"] = ep_command.fingerprint([start, body, sorted(x["id"] + x.get("updated_at", "") for x in clash),
                                           (base or {}).get("updated_at"), [x["id"] + x.get("updated_at", "") for x in rows]])
     return view
@@ -833,14 +848,21 @@ def clashes(app, room_ids: list, s: datetime, e: datetime, days: list, editing: 
             and set(x.get("room_ids", [])) & set(room_ids) and any(overlaps(x, a, b) for a, b in spans)]
 
 
-def already_booked(clash: list, me_id: str, title: str, spans: list, room_ids: list) -> list:
-    """넣을 것이 이미 섰나 — 회차(``spans``)마다 내가 주관한 겹친 예약이 같은 회의실 · 시작 · 끝 · 제목으로 있으면 그 예약 줄들
-    (``booking_row`` · 회차 차례), 하나라도 없으면 빈 목록. 시한에 걸린 넣기를 같은 확인으로 다시 부른 판이다 — 앞 부름이 넣은 예약이 겹침에 들어 판(열쇠)이 달라진다."""
+def room_names(rooms: list) -> dict:
+    """회의실 id → 이름 — 예약 조회의 줄에는 회의실 이름이 없어 목록에서 잇는다."""
+    return {r["id"]: r["name"] for r in rooms}
+
+
+def already_booked(clash: list, me_id: str, title: str, spans: list, room_ids: list, names: dict) -> tuple[list, list]:
+    """넣을 것이 이미 섰나 — (이미 선 예약 줄들, 일부만 섰을 때 없는 회차의 날들). 회차(``spans``)마다 내가 주관한 겹친 예약이 같은 회의실 · 시작 · 끝 ·
+    제목으로 있으면 그 줄들(``booking_row`` · 회차 차례)이고, 하나라도 없으면 줄은 비고 없는 날을 댄다(하나도 없으면 둘 다 빈다). 시한에 걸린 넣기를 같은 확인으로 다시 부른 판이다 — 앞 부름이 넣은 예약이 겹침에 들어 판(열쇠)이 달라진다."""
     def same(x, a, b) -> bool:
         return (mine_to_change(x, me_id) and (x.get("title") or "").strip() == title and sorted(x.get("room_ids") or []) == sorted(room_ids)
                 and parse_app(x["start_time"]) == a and parse_app(x["end_time"]) == b)
     got = [next((x for x in clash if same(x, a, b)), None) for a, b in spans]
-    return [booking_row(x, me_id) for x in got] if all(got) else []
+    if all(got):
+        return [booking_row(x, me_id, names) for x in got], []
+    return [], [f"{a:%m월 %d일}({WEEKDAYS[a.weekday()]})" for x, (a, _) in zip(got, spans) if x is None] if any(got) else []
 
 
 def clash_blocks(clash: list, me_id: str) -> list:
@@ -904,8 +926,8 @@ def plan_view(me: dict, start: str, base: dict | None, rows: list, days: list, p
 
 
 def shown(p: dict) -> dict:
-    """사람에게 보일 판 — 앱에 보낼 몸통(``body``)은 뺀다."""
-    return {k: v for k, v in p.items() if k != "body" and v not in (None, [], "")}
+    """사람에게 보일 판 — 앱에 보낼 몸통(``body``)과 손 안에서만 쓰는 칸(고치기 앞의 줄 ``before`` · 이미 선 반복에서 없는 날 ``missing``)은 뺀다."""
+    return {k: v for k, v in p.items() if k not in ("body", "before", "missing") and v not in (None, [], "")}
 
 
 def fit(out: dict, key: str, group: str, more: str, **said) -> dict:
@@ -927,7 +949,7 @@ def free_span(args) -> tuple[datetime, datetime]:
 def mine_days(args, today: date) -> tuple[date, date]:
     """mine 의 첫날 · 끝날 — 첫날을 안 주면 오늘, 끝날을 안 주면 첫날부터 ``MINE_DAYS`` 날. 끝날이 첫날보다 앞이면 Stop(인자)."""
     first = day_of(args.first, today)
-    last = day_of(args.last, today) if args.last else first + timedelta(days=MINE_DAYS)
+    last = day_of(args.last, today) if args.last else first + timedelta(days=MINE_DAYS - 1)
     if last < first:
         raise Stop(EXIT_ARGS, "args", f"끝날({last})이 첫날({first})보다 앞이다. 다음: mine <첫날> <끝날> 차례로 준다")
     return first, last
@@ -1125,9 +1147,16 @@ PREF_PLANS = {"favorite": favorite_plan, "unfavorite": favorite_plan, "save_grou
 
 # ── 읽기 ────────────────────────────────────────────────────────────────
 NOT_IN_LIST = "(목록에 없는 회의실)"
+NO_MATCH = ("「{word}」 에 글자가 맞는 회의실이 없다 — 비었나는 아직 안 봤다. 다음: 있는 자리 가운데 뜻이 맞는 말로 다시 부른다(「3층」 이 「3F」 로 "
+            "적혔을 수 있다): {places}")
+NO_FAVORITE_HERE = "걸린 회의실 {n} 곳 가운데 즐겨찾는 곳이 없다. 다음: --favorites 를 빼고 다시 부른다"
+NONE_FITS = "걸린 회의실 {n} 곳 가운데 내가 예약할 수 있고 {people} 명이 드는 곳이 없다(정원이 가장 큰 곳 {top} 명). 다음: --people 을 줄이거나 --where 를 넓힌다"
+NONE_MINE = "걸린 회의실 {n} 곳 가운데 내가 예약할 수 있는 곳이 없다. 다음: --where 를 넓혀 다시 본다"
+ROOMS_CUT = "다음: 뒤의 회의실은 안 실었다 — 낱말을 좁혀(지역 · 건물 · 층 · 이름) 다시 부른다"
 FREE_ROOMS_CUT = "다음: 뒤의 회의실은 안 실었다 — --where 낱말을 좁혀 다시 부른다"
+FREE_PAST = "지난 시각이라 잡을 수 있는 회의실이 없다. 다음: --start 를 지금 뒤로 주어 다시 본다"
 DAY_ROOMS_CUT = "다음: 뒤의 회의실은 안 실었다 — 낱말을 좁혀(지역 · 건물 · 층 · 이름) 다시 부른다"
-DAY_NONE = "「{words}」에 걸리는 회의실이 없다(날은 --date 로 준다). 다음: rooms 로 찾아 보인다"
+DAY_NONE = "(날은 낱말이 아니라 --date 로 준다)"
 MINE_CUT = "다음: {cut} 부터는 안 실었다 — mine {cut} {last} 로 이어 본다"
 
 
@@ -1150,12 +1179,19 @@ def prefs_of(app, args, now: datetime) -> dict:
 def rooms_of(app, args, now: datetime) -> dict:
     """rooms 의 답 — 낱말이 다 든 회의실(즐겨찾기만도)."""
     rooms, places = room_book(app)
-    picked, note = favorites_only(app, args, find_rooms(rooms, places, args.word))
-    got = [room_row(r, places) for r in picked]
-    out = {"count": len(got), "rooms": got[:MOST_ROOMS], "cut": len(got) > MOST_ROOMS}
+    named = find_rooms(rooms, places, args.word)
+    picked, note = favorites_only(app, args, named)
+    out = first_rooms([room_row(r, places) for r in picked], MOST_ROOMS, ROOMS_CUT)
     if note:
         out["note"] = note
+    if not picked:
+        out["word"] = NO_FAVORITE_HERE.format(n=len(named)) if named else no_match(rooms, places, args.word)
     return out
+
+
+def first_rooms(rows: list, most: int, more: str) -> dict:
+    """회의실 줄의 답 — 다 센 수와 앞의 ``most`` 줄. 뒤를 덜었으면 이어 볼 길(``more``)을 단다."""
+    return {"count": len(rows), "rooms": rows[:most], "cut": len(rows) > most, **({"more": more} if len(rows) > most else {})}
 
 
 def free_rooms(app, args, now: datetime, span: tuple[datetime, datetime]) -> dict:
@@ -1164,11 +1200,14 @@ def free_rooms(app, args, now: datetime, span: tuple[datetime, datetime]) -> dic
     me = app.me()
     start, end = span
     rooms, places = room_book(app)
-    picked, note = favorites_only(app, args, find_rooms(rooms, places, args.where))
+    named = find_rooms(rooms, places, args.where)
+    picked, note = favorites_only(app, args, named)
     cand = candidate_rooms(picked, places, me, args.people)
+    why = "" if cand else no_match(rooms, places, args.where) if not named else no_candidate(named, picked, args.people)
     booked = live_within(app, utc(start), utc(end), start, end)
-    out = room_gaps(args, cand, booked, places, start, end, now) if args.minutes else whole_free(cand, booked, places, start, end)
-    return fit(free_said(out, note, args.minutes), "rooms", "id", FREE_ROOMS_CUT)
+    past = end <= now if args.minutes else start < now      # 내내 빈 곳은 시작이 지났으면 못 잡는다(판의 PAST_TIME 과 같은 가름)
+    out = room_gaps(args, cand, booked, places, start, end, now) if args.minutes else whole_free([] if past else cand, booked, places, start, end)
+    return fit(free_said(out, note, args.minutes, past, why), "rooms", "id", FREE_ROOMS_CUT)
 
 
 def candidate_rooms(picked: list, places: Places, me: dict, people: int | None) -> list:
@@ -1177,13 +1216,22 @@ def candidate_rooms(picked: list, places: Places, me: dict, people: int | None) 
             and (not people or (r.get("capacity") or 0) >= people)]
 
 
-def free_said(out: dict, note: str, minutes: int | None) -> dict:
-    """빈 방의 답에 덧말을 단다 — 즐겨찾기가 비어 전부에서 찾았으면 그 말(``note``), 하나도 없으면 넓힐 길(없다로 끝내지 않는다 —
+def no_candidate(named: list, picked: list, people: int | None) -> str:
+    """낱말에 걸린 회의실은 있는데 빈 방을 볼 후보가 없는 까닭 — 즐겨찾기 밖 · 인원이 안 든다 · 내가 못 잡는다."""
+    if not picked:
+        return NO_FAVORITE_HERE.format(n=len(named))
+    if people:
+        return NONE_FITS.format(n=len(picked), people=people, top=max(r.get("capacity") or 0 for r in picked))
+    return NONE_MINE.format(n=len(picked))
+
+
+def free_said(out: dict, note: str, minutes: int | None, past: bool, why: str) -> dict:
+    """빈 방의 답에 덧말을 단다 — 즐겨찾기가 비어 전부에서 찾았으면 그 말(``note``), 하나도 없으면 후보가 없던 까닭(``why``) · 지난 시각이라는 말 · 넓힐 길(없다로 끝내지 않는다 —
     비는 곳을 짓지 않는다)."""
     if note:
         out["note"] = note
     if not out["count"]:
-        out["word"] = free_none_word(minutes)
+        out["word"] = why or FREE_PAST if why or past else free_none_word(minutes)
     return out
 
 
@@ -1191,7 +1239,7 @@ def whole_free(cand: list, booked: list, places: Places, start: datetime, end: d
     """구간 내내 빈 회의실의 답."""
     busy = {rid for x in booked for rid in x.get("room_ids", [])}
     free = [room_row(r, places) for r in cand if r["id"] not in busy]
-    return {"when": when(start, end), "count": len(free), "rooms": free[:MOST_FREE], "cut": len(free) > MOST_FREE}
+    return {"when": when(start, end), **first_rooms(free, MOST_FREE, FREE_ROOMS_CUT)}
 
 
 def room_gaps(args, cand: list, booked: list, places: Places, start: datetime, end: datetime, now: datetime) -> dict:
@@ -1204,8 +1252,7 @@ def room_gaps(args, cand: list, booked: list, places: Places, start: datetime, e
         if gaps:
             rows.append({**room_row(r, places), "gaps": [{"start": stamp(a), "end": stamp(b), "when": when(a, b)} for a, b in gaps]})
     rows.sort(key=lambda x: (x["gaps"][0]["start"], x["name"]))
-    return {"within": when(start, end), "minutes": args.minutes, "count": len(rows), "rooms": rows[:MOST_FREE],
-            "cut": len(rows) > MOST_FREE, "word": ROOM_GAPS_ONLY}
+    return {"within": when(start, end), "minutes": args.minutes, **first_rooms(rows, MOST_FREE, FREE_ROOMS_CUT), "word": ROOM_GAPS_ONLY}
 
 
 def free_none_word(minutes: int | None) -> str:
@@ -1219,14 +1266,14 @@ def day_grid(app, args, now: datetime, d: date) -> dict:
     me = app.me()
     rooms, places = room_book(app)
     hit = day_rooms(rooms, places, args.words)
-    return fit(day_answer(d, hit, day_bookings(app, d), places, me), "rooms", "id", DAY_ROOMS_CUT)
+    return fit(day_answer(d, hit, day_bookings(app, d), places, me, room_names(rooms)), "rooms", "id", DAY_ROOMS_CUT)
 
 
 def day_rooms(rooms: list, places: Places, words: list) -> list:
     """현황을 볼 회의실 — 낱말이 다 든 곳. 하나도 안 걸리면 Stop(인자)."""
     hit = find_rooms(rooms, places, words)
     if not hit:
-        raise Stop(EXIT_ARGS, "args", DAY_NONE.format(words=" ".join(words)))
+        raise Stop(EXIT_ARGS, "args", no_match(rooms, places, words) + DAY_NONE)
     return hit
 
 
@@ -1235,17 +1282,18 @@ def day_bookings(app, d: date) -> list:
     return sorted(live_within(app, *day_span(d, d), *day_bounds(d, d)), key=lambda x: x["start_time"])
 
 
-def day_answer(d: date, hit: list, booked: list, places: Places, me: dict) -> dict:
+def day_answer(d: date, hit: list, booked: list, places: Places, me: dict, names: dict) -> dict:
     """현황의 답 — 그날 · 걸린 회의실 수 · 회의실마다 그 방의 예약 묶음(앞의 ``MOST_GRID`` 곳만 싣는다)."""
-    grid = [{**room_row(r, places), "bookings": [day_cell(x, r, me) for x in booked if r["id"] in x.get("room_ids", [])]}
+    grid = [{**room_row(r, places), "bookings": [day_cell(x, names, me) for x in booked if r["id"] in x.get("room_ids", [])]}
             for r in hit[:MOST_GRID]]
-    return {"day": d.isoformat(), "weekday": WEEKDAYS[d.weekday()], "count": len(hit), "rooms": grid, "cut": len(hit) > MOST_GRID}
+    return {"day": d.isoformat(), "weekday": WEEKDAYS[d.weekday()], "count": len(hit), "rooms": grid, "cut": len(hit) > MOST_GRID,
+            **({"more": DAY_ROOMS_CUT} if len(hit) > MOST_GRID else {})}
 
 
-def day_cell(x: dict, r: dict, me: dict) -> dict:
+def day_cell(x: dict, names: dict, me: dict) -> dict:
     """현황의 예약 한 칸 — 내가 주관한 줄만 참석자 · 취소 key 를 싣는다(취소 확인에 참석자를 보인다)."""
     own = mine_to_change(x, me["id"])
-    return booking_row(x, me["id"], {r["id"]: r["name"]}, people=own, keyed=own)
+    return booking_row(x, me["id"], names, people=own, keyed=own)
 
 
 def mine_of(app, args, now: datetime, days: tuple[date, date]) -> dict:
@@ -1352,14 +1400,47 @@ def write(app, mrs, args, me: dict, now: datetime, asked: "Asked") -> dict:
     if p["already"]:                     # 열쇠보다 먼저 — 앞 부름이 넣은 그 예약이 겹침에 들어 판이 달라졌어도 이미 든 그 예약이다
         return already_answer(p["already"])
     if shown_changed(p["key"], args.confirm):
-        return word_answer(STALE, preview=shown(p))
+        answer = word_answer(STALE, preview=shown(p))
+        if p["missing"]:                 # 공휴일과 빠진 회차를 못 가른다 — 멈추되 무엇이 있고 없나를 말한다
+            n = len(p["occurrences"])
+            answer.update(state_word=PARTLY.format(n=n, made=n - len(p["missing"]), missing=" · ".join(p["missing"])), missing=p["missing"])
+        return answer
     if not p["ok"]:
         return word_answer("blocked", blocks=p["blocks"])
     held = start_id(args, start, IN_PLACE)
     got = sent(mrs, lambda: send(app, start, held, p["body"]))
     if got is CUT:
-        return settle(reread(app, held), start, me, held, p["body"]["room_ids"])
+        return cut_answer(reread(app, held), start, me, held, p) if held else settle(None, start, me, None)
     return sent_answer(app, start, me, held, p, got)
+
+
+def cut_answer(mine: list | None, start: str, me: dict, held: str, p: dict) -> dict:
+    """답 전에 끊긴 고치기의 답 — 다시 읽은 내 예약(``mine`` — 못 읽었으면 None)이 바란 대로면 고침, 고치기 앞 그대로면 안 들어감, 그 밖은 모름."""
+    state = after_write(lambda: cut_state(mine, start, p["before"], p["body"]), "unsure")
+    back = mine_row(mine, held) if mine is not None else None
+    more = {"booking": booking_row(back, me["id"])} if back else {}
+    return word_answer(state, **more, **({"series": {"count": len(p["before"])}} if start == "series" else {}))
+
+
+def cut_state(mine: list | None, start: str, before: list, body: dict) -> str:
+    """고치기 앞의 줄들(``before`` — 한 건이면 하나 · 반복 전체면 회차 모두)과 다시 읽은 줄들을 견준 끝 낱말. 한 건은 회의실 · 시각까지 보낸 몸통과,
+    반복 전체는 회차마다 제 회의실 · 시각에 보낸 제목 · 설명 · 참석자가 섰나를 본다."""
+    if mine is None:
+        return "unsure"
+    now = series_rows(mine, before[0]) if start == "series" else [x for x in [mine_row(mine, before[0]["id"])] if x]
+    if [row_key(x) for x in now] == [row_key(x) for x in before]:
+        return "unchanged"
+    said = (body["title"].strip(), body["user_description"] or "", sorted(a["email"].casefold() for a in body["attendees"]))
+    sent_at = (parse_app(body["start_time"]), parse_app(body["end_time"]), sorted(body["room_ids"]))
+    want = [(x["id"], *(held_at(x) if start == "series" else sent_at), *said) for x in before]
+    have = [(x["id"], *held_at(x), (x.get("title") or "").strip(), x.get("user_description") or "",
+             sorted(a["email"].casefold() for a in kept_attendees(x))) for x in now]
+    return "updated" if have == want else "unsure"
+
+
+def held_at(r: dict) -> tuple:
+    """예약 줄의 시작 · 끝 · 회의실."""
+    return parse_app(r["start_time"]), parse_app(r["end_time"]), sorted(r.get("room_ids") or [])
 
 
 def send(app, start: str, held: str | None, body: dict):

@@ -1,4 +1,5 @@
-"""이 PC 재기 — 여기가 어느 자리이고 얼마나 나를 수 있나를 한 줄로 낸다. 재는 손은 이 파일 하나다.
+"""세션을 시작할 때 이 PC 가 어느 자리(사내 · 사외 · VDI · 리모트)이고 코어와 남은 메모리가 얼마인지 한 줄로 알린다 — VDI 의 홈이 로그오프하면 사라지나와, 일을 몇이나 나란히 돌릴지는 이 수로 정하라는 말이 여기서 정해진다. 재는 손은 이 파일
+하나다.
 
     python machine.py        # 세션 시작 줄 — 자리 · 논리 코어 · 메모리(잰 때와 함께) · 나란히 돌릴 일을 정하는 법
 
@@ -18,7 +19,7 @@ GB = 2 ** 30
 UNMEASURED = '못 쟀다'
 
 # 홈 폴더가 이번 로그온에 섰다고 보는 폭(초) — 프로필은 로그온 시각의 앞뒤로 선다. 배포본 설치기의 `Test-FreshProfile` 과 같은 폭이다
-FRESH_HOME_SECONDS = 15 * 60
+FRESH_HOME_SECONDS = 15 * 60  # 홈이 이번 로그온에 새로 섰다고 보는 폭(초)
 # Horizon 이 VDI 세션에 남기는 자취 — 접속한 쪽의 값(이름의 앞토막)과 VDI 쪽 에이전트의 열쇠. 접속하는 쪽 PC 에는 곁의 `Client` 열쇠만 선다
 HORIZON_SESSION_KEY = 'Volatile Environment'
 HORIZON_SESSION_PREFIX = 'ViewClient_'

@@ -5,6 +5,10 @@ description: 다른 에이전트(Claude 서브에이전트 · `claude -p` 레인
 
 # 에이전트에게 일을 맡긴다
 
+<!-- drawn:fix-line · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
+> 고치는 일 — 이 스킬의 동작을 고치거나 코드를 찾는 일이면 `scripts/README.md` 한 장만 읽는다. 글을 고칠 일인지 코드를 고칠 일인지, 어느 파일의 어느 값인지가 거기서 정해진다
+<!-- /drawn:fix-line -->
+
 받는 쪽(이하 **레인**)은 Claude 서브에이전트든 agy · Codex 든 부모가 써 준 작업 지시서(이하 **봉투**)만 받는다.
 
 ## 원칙 셋

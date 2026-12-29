@@ -1,8 +1,6 @@
 ﻿<#
-    drm-office-read 입히는 손의 장 갈아 끼우기(swap · 파워포인트) — 고친 평문 덱의 장 하나로 열린 덱의 그 장만 갈고, 그 장 제 바탕을 되살린다.
-    차트 자료 · 그림 · 장 안 짜임처럼 조각 바꾸기로 못 고치는 장을 평문 덱에서 고친 뒤 그 장만 들이는 길이다.
-    함수와 값만 든다.
-    앞에 실릴 조각: office-values.ps1 · putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · putback-ppt.ps1.
+    덱의 장 하나를 고친 평문 덱의 장으로 간다(`swap`) — 옛 장에 칠한 바탕을 새 장에 되살리고, 번호와 함께 준 글이 그 장에만 나오지 않으면 갈지 않으며, 이미 간 장은 장에 남긴 태그로 알아본다. 차트 자료 · 그림 · 장 안 짜임처럼 조각 바꾸기로 못
+    고치는 장을 평문 덱에서 고친 뒤 그 장만 들이는 길이다. 함수와 값만 든다. 앞에 실릴 조각: office-values.ps1 · putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · putback-ppt.ps1.
 
     ops — {"swap": [{"slide": 갈 장, "text": "그 장의 글 조각", "from": 평문 덱 경로, "from_slide": 그 덱의 장 | 없음(= slide)}…]}
       - 장 번호는 읽은 글의 「장 N」 이다. ``text`` 는 갈 장에만 나오는 글 조각(빈칸 수는 너그럽게 · 노트까지)이다 — 번호가 밀렸거나
@@ -11,7 +9,7 @@
         노트 · 숨김 · 전환을 든다. 들이기는 장에 칠한 바탕을 떨군다 — 옛 장의 바탕을 새 장에 다시 입힌다: 마스터를 따르면 따르게, 한 색이면
         그 색으로, 그 밖(그라데이션 · 무늬 · 그림 · 질감)은 옛 장의 바탕만 그림으로 떠 입힌다. 「배경 그래픽 숨기기」도 옛 장대로다
       - 다 들인 뒤 새 장마다 그 표(Get-SlideMark)가 평문 덱 장의 것과 같나 · 바탕이 옛 장대로인가를 재고, 어긋나면 들인 장을 걷고 멈춘다.
-        옛 장 지우기는 맨 끝이다
+        옛 장 지우기는 맨 끝이다. 다른 장에서 옛 장으로 가던 링크는 옛 장과 함께 끊긴다 — 그 장들을 결과의 where 에 댄다
       - 다시 부름 — 간 장에는 평문 덱 파일의 지문과 장 번호를 장 태그로 남긴다. 갈 장이 이미 같은 태그를 들었으면 이미 든 것이다(글이 같아도
         차트 자료 · 그림만 고친 장은 태그로만 가려진다). 하나라도 있으면 아무것도 안 갈고 「이미 들었다」로 거절하고 아직 안 든 장을 댄다
       - 못 고칠 까닭: 번호 · 빈 표지 · 같은 장 두 번 · 평문 덱이 없거나 덱이 아니다(문서 없이), 장이 덱 · 평문 덱
@@ -26,6 +24,8 @@ $SWAP_SHOT_PX_PER_PT = 2                   # 바탕을 그림으로 뜰 때 포�
 $SWAP_SHOT_NAME = 'swap-background.png'    # 뜬 바탕 그림의 임시 이름(확장자가 꼴을 정한다)
 $SWAP_TAG = 'DRM_OFFICE_READ_SWAP'         # 간 장에 남기는 장 태그 — 값은 평문 덱 파일의 지문 / 장 번호(다시 부름을 가린다)
 $SWAP_BACKGROUND_WORDS = @{ master = '바탕은 마스터를 따른다'; solid = '칠한 색 바탕을 되살렸다'; picture = '바탕을 그림으로 떠 되살렸다' }
+# 간 장으로 가던 다른 장의 링크 — {0} 그 링크가 놓인 장 번호들
+$SWAP_LINKS_CUT = ' · 장 {0} 에서 이 장으로 가던 링크가 끊겼다: 사람이 창에서 새 장으로 다시 건다'
 $SWAP_UNDO_WORDS = @{ Restored = '들인 장을 걷어 옛 판으로 되돌렸다'; Stuck = '들인 장을 다 못 걷었다. 창의 덱에 새 장이 든 채다' }
 
 # ── ops — 읽기 · 문서 없이 가리기 ──────────────────────────────────────────────────────────
@@ -185,6 +185,7 @@ function Write-Swaps($Document, $Plan, $Run) {
        ``Run.State`` 를 세운다. 저장은 안 한다 #>
     $clean = Test-Clean $Document
     $before = (Get-SlideOrder $Document) -join ','
+    $links = @(Find-SlideLinks $Document @($Plan | ForEach-Object { $_.Id }))   # 새 장을 들이기 전에 센다 — 장 번호가 안 밀린 판이다
     $Run.State.window = $WINDOW_TOUCHED
     $added = New-Object System.Collections.ArrayList
     try {
@@ -213,7 +214,9 @@ function Write-Swaps($Document, $Plan, $Run) {
     foreach ($step in $Plan) {
         $Run.State.reached = "$($step.Where) — 옛 장을 지우는 중"
         $Document.Slides.FindBySlideID($step.Id).Delete()
-        [void]$Run.Applied.Add(@{ op = 'swap'; where = "$($step.Where) — $($SWAP_BACKGROUND_WORDS[$step.Background])" })
+        $from = @($links | Where-Object { $_.To -eq $step.Id } | ForEach-Object { $_.On } | Select-Object -Unique)
+        $cut = if ($from.Count) { $SWAP_LINKS_CUT -f ($from -join ' · ') } else { '' }
+        [void]$Run.Applied.Add(@{ op = 'swap'; where = "$($step.Where) — $($SWAP_BACKGROUND_WORDS[$step.Background])$cut" })
     }
     return ''
 }

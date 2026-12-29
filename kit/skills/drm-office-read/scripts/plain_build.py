@@ -1,4 +1,5 @@
-"""벗기는 손의 짓는 손 — 앱이 메모리로 내준 것(워드 Flat OPC · 엑셀 칸 JSON)을 공식 안내가 읽는 평문 패키지(.docx · .xlsx)로 짓는다.
+"""앱에서 받은 것으로 감기지 않은 .docx · .xlsx 를 짓는다 — 엑셀의 수식 · 셈한 값 · 서식 · 병합 · 메모 · 숨김 · 이름 가운데 무엇을 싣고, 어떤 수식을 값으로만 두나가 여기서 정해지며, 그 파일에서 읽을 글을 짓는 것은
+`plain_text` 가 한다. 바깥은 받은 일감 파일과 낼 파일뿐이고 앱 · 망에는 안 닿는다.
 
 부르는 꼴::
 
@@ -26,14 +27,15 @@
     {"sheets": [{"name", "state": "visible|hidden|veryHidden",
                  "blocks": [{"origin": [행, 열], "formulas": [[…]], "values": [[…]], "xml": Value(11) 글}],
                  "comments": [{"row", "col", "text", "author"}], "filter": A1 주소 | null}],
-     "names": [{"name", "refers_to", "sheet": 시트 이름 | null}], "plan": 창 계획(plain_text.py)}
+     "names": [{"name", "refers_to", "sheet": 시트 이름 | null}], "date1904": 날짜의 기준이 1904 인가, "plan": 창 계획(plain_text.py)}
 
 덩이(``blocks``)는 시트에서 받은 창 하나다 — 큰 시트의 앞 행 · 고른 범위만 받는 판이 있어 A1 에서 안 시작할 수 있고, 덩이 안의 자리는 다
 ``origin`` 기준이다(``Value(11)`` 의 칸 자리는 받은 범위의 첫 칸 기준이다). 수식은 ``formulas`` 격자(``Range.Formula`` — 다른 시트를
 가리키는 수식도 글자 그대로 온다)에서, 값은 ``values``(``Value2``)에서, 병합 · 숨긴 행과 열 · 칸 서식 · 배열 수식의 자리 · 수식 칸 값의
 꼴은 ``xml``(``Range.Value(11)`` — SpreadsheetML 2003)에서 받는다. 그 덩이는 곁의 ``xl_xmlss.py`` 가 푼다(씨앗
 ``seeds/office/xl_xmlss.py`` 의 빌린 사본 — 내장 서식의 이름도 거기서 코드로 바뀐다). openpyxl 은 수식과 값을 함께 못 쓰므로, 지은 시트 XML 의
-수식 칸 ``<v>`` 에 엑셀이 셈한 값을 끼운다.
+수식 칸 ``<v>`` 에 엑셀이 셈한 값을 끼운다. 칸 · 메모의 글에 든 제어 글자(다른 프로그램에서 붙여 넣은 칸에 남는 세로 탭 따위)는 걷고 싣는다 —
+XML 이 못 싣는 글자라, 안 걷으면 그 칸 하나에 통합 문서 전부를 못 짓는다.
 """
 import io
 import json
@@ -80,13 +82,21 @@ def build_docx(src: Path, out: Path) -> None:
 
 MAIN_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
-# 지은 시트 XML 의 수식 칸 — 값 자리가 빈 꼴. ⚠ 글자 묶음은 ``[^<]*`` 로 쓴다 — ``.*?`` 는 수만 행에서 되짚기로 몇십 분을 돈다
-FORMULA_CELL = re.compile(r'<c r="([A-Z]+[0-9]+)"([^>]*)><f([^>]*)>([^<]*)</f><v></v></c>')
+# XML 이 못 싣는 글자 — 엑셀 칸에는 들 수 있다
+NO_XML_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+# 지은 시트 XML 의 수식 칸 — 값 자리가 빈 꼴(openpyxl 은 lxml 이 있으면 ``<v></v>`` · 없으면 ``<v />`` 로 쓴다).
+# ⚠ 글자 묶음은 ``[^<]*`` 로 쓴다 — ``.*?`` 는 수만 행에서 되짚기로 몇십 분을 돈다
+FORMULA_CELL = re.compile(r'<c r="([A-Z]+[0-9]+)"([^>]*)><f([^>]*)>([^<]*)</f><v ?(?:/>|></v>)</c>')
 SHEET_STATES = ("visible", "hidden", "veryHidden")
 # 수식 · 이름이 가리키는 시트 — 「'시트 이름'!」 · 「시트!」
 SHEET_REF = re.compile(r"""(?:'((?:[^']|'')+)'|([^\s'!=(),:;+\-*/&^<>{}\[\]"]+))!""")
 # 새 함수의 파일 꼴 머리 — 엑셀은 화면에 안 보이지만 파일에는 이 머리를 단다
 NEW_FUNCTION_PREFIX = "_xlfn."
+
+
+def xml_safe(value):
+    """글이면 XML 이 못 싣는 제어 글자를 걷은 글, 글이 아니면 그대로."""
+    return NO_XML_CHARS.sub("", value) if isinstance(value, str) else value
 
 
 def is_formula(text) -> bool:
@@ -98,18 +108,21 @@ def file_formula(text: str) -> str | None:
     """엑셀이 화면 꼴로 준 수식(``Range.Formula``)을 파일 꼴로 — 대괄호가 든 수식(표 참조 ``Table1[@Qty]`` · 다른 통합 문서 참조
     ``[B.xlsx]S!A1``)은 None 이다: 파일 꼴은 표 정의 · 바깥 연결 파트를 따로 들어, 글만 실으면 엑셀이 고칠 파일로 열고 다시 셈하면 값이
     깨진다 — 그 칸은 셈한 값만 싣는다. openpyxl 이 모르는 함수(2010 뒤의 새 함수 — XLOOKUP · CONCAT …)에는 파일 꼴의 머리 ``_xlfn.`` 을
-    단다 — 안 달면 다시 셈할 때 「#NAME?」 이다."""
+    단다 — 안 달면 다시 셈할 때 「#NAME?」 이다. openpyxl 이 못 푸는 수식(넘친 범위 ``A1#`` 따위)도 None 이다 — 셈한 값만 싣는다."""
     if "[" in text:
         return None
-    from openpyxl.formula.tokenizer import Tokenizer
+    from openpyxl.formula.tokenizer import Tokenizer, TokenizerError
     from openpyxl.utils import FORMULAE
 
-    tokens = Tokenizer(text)
+    try:
+        tokens = Tokenizer(text)
+    except TokenizerError:
+        return None
     for item in tokens.items:
         if item.type == "FUNC" and item.subtype == "OPEN":
-            name = item.value[:-1]
+            start, colon, name = item.value[:-1].rpartition(":")      # 「A1:INDEX(」 는 한 덩이로 온다 — 함수 이름은 끝 조각이다
             if name.upper() not in FORMULAE and not name.startswith("_xl"):
-                item.value = NEW_FUNCTION_PREFIX + item.value
+                item.value = f"{start}{colon}{NEW_FUNCTION_PREFIX}{name}("
     return tokens.render()
 
 
@@ -131,7 +144,8 @@ def put_block(ws, block: dict) -> tuple[dict, dict]:
     for i, row in enumerate(values):
         for k, value in enumerate(row):
             r, c = r0 + i, c0 + k
-            shown = formulas[i][k] if i < len(formulas) and k < len(formulas[i]) else None
+            value = xml_safe(value)
+            shown = xml_safe(formulas[i][k]) if i < len(formulas) and k < len(formulas[i]) else None
             formula = file_formula(shown) if is_formula(shown) and (r, c) not in array_rest else None
             error = (r, c) in shape["errors"]
             cell = ws.cell(row=r, column=c)
@@ -180,7 +194,7 @@ def finish_sheet(ws, sheet: dict, shapes: list[dict]) -> None:
     from openpyxl.utils import get_column_letter
 
     for item in sheet.get("comments") or []:
-        ws.cell(row=item["row"], column=item["col"]).comment = Comment(item.get("text") or "", item.get("author") or "")
+        ws.cell(row=item["row"], column=item["col"]).comment = Comment(xml_safe(item.get("text") or ""), xml_safe(item.get("author") or ""))
     for r1, c1, r2, c2 in lone_merges(m for shape in shapes for m in shape["merges"]):
         ws.merge_cells(start_row=r1, start_column=c1, end_row=r2, end_column=c2)
     for r in sorted(set().union(*(shape["hidden_rows"] for shape in shapes))):
@@ -269,10 +283,13 @@ def build_xlsx(shape: dict, out: Path, *, need_grid: bool = True) -> bool:
     짓는다(읽을 글 · 구조 한 장은 목차만으로 선다). 내는 것: 지었나."""
     try:
         from openpyxl import Workbook
+        from openpyxl.utils.datetime import CALENDAR_MAC_1904
     except ImportError:
         raise BuildFailed("openpyxl 이 없다 — python -m pip install openpyxl") from None
     wb = Workbook()
     wb.remove(wb.active)
+    if shape.get("date1904"):
+        wb.epoch = CALENDAR_MAC_1904              # 날짜 칸은 일련번호로 온다 — 기준을 안 옮기면 네 해 하루 이르게 읽힌다
     cached_by_sheet, sheets = {}, {}
     for sheet in shape.get("sheets") or []:
         ws, cached = build_sheet(wb, sheet)
@@ -350,10 +367,13 @@ def parse_args(argv):
 
 
 def listed_table_pages(listed: Path | None) -> list[int]:
-    """표 쪽 번호(``--table-pages``)를 안 준 ``tables`` 판이 표 목록을 든 글(``--pages-from``)에서 잇는 표마다의 쪽 — 글이 없으면 빈 것."""
-    if listed is None or not listed.is_file():
+    """표 쪽 번호(``--table-pages``)를 안 준 ``tables`` 판이 표 목록을 든 글(``--pages-from``)에서 잇는 표마다의 쪽 — 글이 없거나 못 읽으면 빈 것."""
+    if listed is None:
         return []
-    return plain_text.listed_pages(listed.read_text(encoding="utf-8-sig")) or []
+    try:
+        return plain_text.listed_pages(listed.read_text(encoding="utf-8-sig")) or []
+    except (OSError, UnicodeDecodeError):
+        return []
 
 
 def main(argv) -> int:

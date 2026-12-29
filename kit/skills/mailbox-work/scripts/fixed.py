@@ -1,5 +1,5 @@
-"""사용자가 직접 고치신 값을 들고(`work-fixed.json`) 업무 파일의 글에 얹는다(`laid`) — 부를 호칭 · 윗분 같은 「사용자」 줄과 「업무」 갈래의 이름. 업무 파악이 그 뒤 무엇을 달리 읽어도 쓰는 손이
-이 값을 다시 얹어, 고치신 값이 늘 이긴다.
+"""사용자가 직접 고치신 호칭 · 윗분 · 업무 이름이 그 뒤의 어떤 업무 파악보다 이기게 한다 — 고치신 값을 따로 적어 두었다가(`work-fixed.json`) 업무 파일을 쓸 때마다 다시 얹고, 업무 이름을 바꾸기 · 합치기 · 빼기 · 되살리기와 줄 끝의
+「직접 고치심」 표가 여기서 정해진다.
 
     {"format": 1, "user": {"부를 호칭": {"value": "상무님", "at": "2026-12-25"}},
      "areas": [{"was": "대외", "now": "", "line": "- 대외 — 포럼 · 강연", "at": "2026-12-25"}]}
@@ -18,9 +18,11 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # 곁의 바탕 — `-I` 로 돌아도 싣는다
 from store_base import Unreadable, read_json, write_text  # noqa: E402
-from work_facts import AREA_ROW, AREA_TAG, AREAS, DATES, DONE, FIXED_FILE, OPEN, TASKS, USER, USER_ROW  # noqa: E402
+from work_facts import AREA_ROW, AREA_TAG, AREAS, BOSS, CALL, DATES, DONE, FIXED_FILE, OPEN, REPORTS, TASKS, USER, USER_ROW  # noqa: E402
 
 TAGGED = (TASKS, DATES, DONE, OPEN)            # 일마다 갈래를 다는 절
+KNOWN = ("이름", "주소", "직급", "직책", "부서", CALL, BOSS, REPORTS)   # 업무 파일에 아직 없어도 고치실 수 있는 「사용자」 줄 — lane.md 「업무 파일」이 든다
+SPLIT = (CALL, BOSS, REPORTS)                  # 뒤에 「 · <갈래>」가 붙기도 하는 줄
 NOTE = " (직접 고치심 · {at})"                    # 고치신 줄 끝의 표 — 업무 파악은 이 줄을 고치지 않는다
 OWN = r" \(직접 고치심 · [^()]*\)$"
 HEAD = re.compile(r"^##\s+(?P<name>.*?)\s*(?:\(.*)?$")
@@ -43,8 +45,12 @@ def write(folder: pathlib.Path, fixed: dict) -> None:
 
 # ── 고친다 ───────────────────────────────────────────────────────────────────
 
-def set_user(fixed: dict, label: str, value: str) -> None:
-    """「사용자」의 한 줄을 고치신 값으로 — 빈 값이면 고치신 것을 거두고 다음 업무 파악이 다시 짓는다."""
+def set_user(fixed: dict, text: str, label: str, value: str) -> None:
+    """「사용자」의 한 줄을 고치신 값으로 — 빈 값이면 고치신 것을 거두고 다음 업무 파악이 다시 짓는다. 업무 파일에 있는 줄도 아는 이름(`KNOWN`)도 아니면
+    `NoSuch` — 받으면 옛 줄이 그대로 남고 다른 이름의 줄이 하나 더 선다."""
+    have = [m["label"] for row in rows_of(text, USER) for m in [re.match(USER_ROW, row)] if m]
+    if label not in (*have, *KNOWN, *fixed["user"]) and not label.startswith(tuple(f"{x} · " for x in SPLIT)):
+        raise NoSuch(" · ".join(f"「{x}」" for x in dict.fromkeys([*have, *KNOWN])))
     if value:
         fixed["user"][label] = {"value": value, "at": f"{dt.date.today():%Y-%m-%d}"}
     else:

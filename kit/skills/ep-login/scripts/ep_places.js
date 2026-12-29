@@ -1,5 +1,5 @@
-// 회사 자리 값과 로그인 화면의 자 — 사내 주소 · 로그인 화면 호스트 · 시한을 환경값과 기본값에서 한 자리로 내고, 그 값으로 로그인 화면과
-// 받을 확인 창을 가린다. 입구(ep_login.js) · 받는 손(edge_session.js) · Edge 줄(edge_cdp.js)이 싣는다 — 두 손이 같은 자로 가린다.
+// 사내 주소(EP 포털 · 회사 로그인 · 문서함 넘김)와 로그인 시한을 정한다 — 사람의 로그인 · 자동 로그인 · 서버의 답 하나를 몇 초 기다리나의 기본값과 그것을 바꾸는 환경변수, 로그인 화면인가 · 「확인」으로 받을 창인가를 가르는 법이 여기 있고, 서버
+// 이름과 포트는 곁의 `places.json` 이 든다. 입구(ep_login.js) · 받는 손(edge_session.js) · Edge 줄(edge_cdp.js)이 싣는다 — 두 손이 같은 자로 가린다.
 //
 // 부르는 꼴:
 //   const { settings, onLoginScreen, epConfirm } = require('./ep_places.js');
@@ -58,6 +58,8 @@ function settings() {
     loginMs: seconds('SESSION_LOGIN_WAIT_SECONDS', 300) * 1000,   // 입구가 로그인 탭을 지켜보는 시한
     fallbackMs: seconds('SESSION_FALLBACK_SECONDS', 8) * 1000,    // 입구가 입력 칸 있는 로그인 화면에 이만큼 머물면 통합 인증이 안 선 것으로 본다
     ordinaryMs: seconds('SESSION_ORDINARY_SECONDS', 30) * 1000,   // 입구가 평소 Edge 에 EP 포털을 열고 확인 창을 기다리는 틈 — 통합 인증의 넘김과 넘어간 화면이 설 틈
+    answerMs: seconds('SESSION_ANSWER_SECONDS', 40) * 1000,       // 메일 서버가 답이 없을 때 입구가 창을 안 띄운 채 다시 받아 보는 시한 — 막 붙은 VPN · 느린 첫 답
+    flushMs: seconds('SESSION_FLUSH_SECONDS', 35) * 1000,         // 평소 Edge 의 로그인이 막 선 뒤 그 쿠키가 디스크에 내려오기를 기다리는 시한 — Chromium 은 바뀐 쿠키를 30 초마다 모아 쓴다
     ssoMs: seconds('SESSION_SSO_SECONDS', 30) * 1000,             // 로그인 탭이 회사 SSO 주소에서 이만큼 못 넘으면(입력 칸이 안 보여도) SSO 가 안 선 것으로 본다
   };
 }

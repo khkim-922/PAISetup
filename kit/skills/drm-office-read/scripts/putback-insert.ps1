@@ -1,23 +1,20 @@
 ﻿<#
-    drm-office-read 입히는 손의 끼워 넣기(insert) — 넣을 자리 가리기 · 평문 파일 들이기 · 앞 부름이 이미 넣었나 · 엑셀 통합 문서 이름의
-    다른 뜻을 든다. 입히는 손은 putback-patch.ps1 의 Invoke-Patch 다(조각 바꾸기와 함께 입힌다).
-    함수와 값만 든다.
-    앞에 실릴 조각: putback-base.ps1 · excel-extent.ps1 · 그 앱의 바탕(putback-<앱>.ps1).
+    평문 파일의 장 · 시트 · 본문을 끼워 넣는다(`insert`) — 덱과 엑셀은 준 번호 뒤(안 주면 끝)에, 워드는 본문 끝에만 넣고, 같은 내용이 그 자리에 이미 들었거나 엑셀의 같은 이름이 다른 범위를 가리키면 멈춘다. 입히는 손은
+    putback-patch.ps1 의 Invoke-Patch 다(조각 바꾸기와 함께 입힌다). 함수와 값만 든다. 앞에 실릴 조각: putback-base.ps1 · excel-extent.ps1 · 그 앱의 바탕(putback-<앱>.ps1).
 
     ops — {"insert": [평문 파일 경로…], "after": 장 · 시트 번호 | null}
       - 평문 파일을 열린 문서로 옮긴다. 파워포인트는 그 덱의 장 모두를 ``after`` 장 뒤에(없으면 끝에, 옮긴 장은 받는 덱의
         디자인을 따른다), 엑셀은 시트 모두를 ``after`` 시트 뒤에(0 이면 맨 앞 · 숨긴 시트는 숨긴 채 · 들인 차트 · 수식은 이 통합 문서
         안을 가리킨다. 이름이 같은 시트가 있으면 들인 시트가 「이름 (2)」 로 선다. 넣을 파일의 통합 문서 이름이 이 통합 문서에 다른 뜻으로 있으면 손대기
         전에 멈춘다 — 들이면 이 통합 문서의 뜻이 남아 그 이름을 쓰는 들인 수식이 말없이 다른 범위를 셈한다),
-        워드는 본문 끝에(``after`` 를 안 받는다)
+        워드는 본문 끝에(``after`` 를 안 받는다. 넣은 글에 제목 문단이 있으면 목차를 새로 고친다)
       - 다시 부름 — 내용(장의 도형 수와 글 · 시트의 이름과 수식 글 — 같은 파일의 시트를 가리키는 자리는 앱이 겹친 이름을 「이름 (2)」 로
         세워도 같은 것으로 본다 · 문단 경계에 선 본문 글)이 앞 부름이 넣었을 자리(after 뒤 · 문서 끝)에 그대로 있는 넣을 파일은 이미 든 것이다
-      - 못 고칠 까닭: 넣을 파일이 없다 · 비었다 · 그 앱의 꼴이 아니다 · after 만 왔다 · after 가 0 보다 작다 · 워드에 after(문서 없이),
-        넣을 자리 밖 · 엑셀 구조 보호 · 엑셀 통합 문서 이름의 다른 뜻(문서 안)
+      - 못 고칠 까닭: 넣을 파일이 없다 · 비었다 · 그 앱의 꼴이 아니다 · after 만 왔다 · after 가 0 부터의 번호가 아니다 · 워드에 after(문서 없이),
+        넣을 자리 밖 · 엑셀 구조 보호 · 엑셀 날짜의 기준(1900 · 1904)이 다르다 · 엑셀 통합 문서 이름의 다른 뜻(문서 안)
 #>
 
 $INSERT_FILE_TERMS = @('넣을', '넣는다')   # 까닭 글이 넣을 파일을 이르는 말 — (파일 앞, 받는 꼴의 끝)
-$WD_COLLAPSE_END = 0
 
 # ── ops — 읽기 · 문서 없이 가리기 ──────────────────────────────────────────────────────────
 
@@ -33,7 +30,7 @@ function Get-InsertRefusal($Ops, [string]$Kind) {
     if ($why) { return $why }
     if ($null -ne $Ops.After) {
         if (-not $Ops.Insert.Count) { return 'after 는 insert 와 함께만 준다' }
-        if ([int]$Ops.After -lt 0) { return 'after 는 0(맨 앞)부터다' }
+        if (-not (Test-OpsNumber $Ops.After 0)) { return "after 「$($Ops.After)」 는 장 · 시트 번호가 아니다 — 시트 이름이 아니라 몇째인가를 0(맨 앞)부터의 수로 준다" }
         if ($Kind -eq 'Word') { return '워드는 본문 끝에만 넣는다 — after 를 빼고 준다' }
     }
     return $null
@@ -76,10 +73,26 @@ function Add-FromFile($Application, $Document, [string]$File, $Read, [ref]$After
             if (([string]$Document.Paragraphs.Last.Range.Text).TrimEnd("`r")) { $Document.Content.InsertParagraphAfter() }
             $end = $Document.Content
             $end.Collapse($WD_COLLAPSE_END)
+            $from = [int]$Document.Content.End - 1
             $end.InsertFile($File)
-            return '본문 끝'
+            if (-not [int]$Document.TablesOfContents.Count) { return '본문 끝' }
+            # 개요 수준이 다 본문인 글이면 목차에 들 제목이 없다(섞이면 앱은 다른 수를 준다) — 사람이 손본 목차를 안 건드린다
+            if ([int]$Document.Range($from, [int]$Document.Content.End).ParagraphFormat.OutlineLevel -eq $WD_OUTLINE_BODY) { return '본문 끝' }
+            Update-WordContents $Document
+            return '본문 끝 · 목차를 새로 고쳤다'
         }
     }
+}
+
+function Get-InsertDateRefusal($Document, $Files, $Reads) {
+    <# 엑셀 끼워 넣기 — 넣을 파일들(``Files`` — 읽은 판은 ``Reads``) 가운데 날짜의 기준이 이 문서와 다른 것이 있으면 까닭(글자), 없으면 $null
+       (Get-DateBaseRefusal). 못 연 파일은 건너뛴다 — 들이는 걸음이 같은 까닭으로 멈춘다. 문서를 안 건드린다 #>
+    foreach ($file in $Files) {
+        if (-not $Reads[$file]) { continue }
+        $why = Get-DateBaseRefusal $Document $Reads[$file].Date1904 (Get-FileLabel $INSERT_FILE_TERMS[0] $file)
+        if ($why) { return $why }
+    }
+    return $null
 }
 
 function Get-InsertNameRefusal($Document, $Files, $Reads) {
@@ -243,15 +256,16 @@ function Find-BodyTail([string]$Body, $UnitLists) {
 }
 
 function Open-InsertSource($Application, [string]$File) {
-    <# 넣을 파일을 임시 사본으로 한 번 열어 이 판이 그 파일에서 쓰는 것을 함께 낸다 — @{ Units(Get-InsertUnits); Names(엑셀 — 통합 문서
-       이름의 뜻 · Get-NameMeanings); Template(엑셀 — 들일 서식 파일 판 · Save-ShownTemplate) }. 못 열면 $null 이다(들이는 걸음이 다시 열어
+    <# 넣을 파일을 임시 사본으로 한 번 열어 이 판이 그 파일에서 쓰는 것을 함께 낸다 — @{ Units(Get-InsertUnits); Date1904(엑셀 — 날짜의 기준이 1904 인가);
+       Names(엑셀 — 통합 문서 이름의 뜻 · Get-NameMeanings); Template(엑셀 — 들일 서식 파일 판 · Save-ShownTemplate) }. 못 열면 $null 이다(들이는 걸음이 다시 열어
        같은 까닭으로 멈춘다). 차례가 뜻이다 — 낱을 받고 서식 파일 판을 저장한 뒤에야 이름의 뜻을 묻는다(묻기가 사본의 시트 이름을 바꾼다).
        서식 파일 판의 임시 파일은 부르는 쪽이 걷는다(Close-InsertSources) #>
     $source = $null
     try { $source = Open-SourceCopy $Application $File } catch { return $null }
     try {
-        $read = @{ Units = (Get-InsertUnits $source); Names = @(); Template = $null }
+        $read = @{ Units = (Get-InsertUnits $source); Names = @(); Template = $null; Date1904 = $false }
         if ($App -eq 'Excel') {
+            $read.Date1904 = [bool]$source.Book.Date1904
             $read.Template = Save-ShownTemplate $source.Book $File
             $read.Names = @(Get-NameMeanings $source.Book $true)
         }

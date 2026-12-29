@@ -1,8 +1,6 @@
 ﻿<#
-    drm-office-read 입히는 손의 워드 바탕 — 워드 문서의 글 자리(이야기마다 · 목차 밖)와 그 자리에 조각 쓰기 · 본문 글 · 목차 새로 고치기, 그리고
-    워드의 짜임을 고치는 바꿀 것(표 행 · 본문 · 표 칸)이 함께 쓰는 실행 취소 묶음 · 사진 · 손대기 전 거절 · 셈 필드를 든다.
-    함수와 값만 든다.
-    앞에 실릴 조각: putback-ops.ps1 · putback-base.ps1.
+    워드를 고치는 손들이 함께 쓰는 판정을 든다 — 어느 글까지 찾나(본문 · 각주 · 글상자 · 머리글까지, 목차 글은 뺀다), 언제 목차를 새로 고치나, 표 행 · 본문 · 칸을 고칠 때 변경 내용 추적이 켜졌으면 멈추고 어긋나면 실행 취소로 되돌리기가 여기서
+    정해진다. 함수와 값만 든다. 앞에 실릴 조각: putback-ops.ps1 · putback-base.ps1.
 
     목차 — 목차 필드의 글은 제목을 되풀이한 것이라 조각을 세는 자리에서 뺀다(안 빼면 목차가 있는 문서의 제목은 늘 두 번 나온다). 대신 글을 바꾼
     손이 목차를 새로 고친다(Update-WordContents) — 바뀐 제목 · 밀린 쪽 번호가 목차에 선다.
@@ -12,6 +10,7 @@
 #>
 
 $WD_FIND_STOP = 0
+$WD_COLLAPSE_END = 0
 $STORY_WORD = @{ 1 = '본문'; 2 = '각주'; 3 = '미주'; 4 = '메모'; 5 = '글상자'; 6 = '머리글'; 7 = '머리글'; 8 = '바닥글'; 9 = '바닥글';
                  10 = '머리글'; 11 = '바닥글' }
 $WD_MAIN_STORY = 1                   # StoryType — 본문(wdMainTextStory)
@@ -63,11 +62,16 @@ function Update-WordContents($Document) {
 
 function Find-WordHit($Spot, [System.Text.RegularExpressions.Match]$Hit) {
     <# 자리(``Spot``)에 맞은 조각의 범위 — 이야기 글의 자리와 Range 의 자리는 필드 · 숨은 글에서 어긋나, 맞은 글 그대로를 그 자리 안에서
-       찾아 간다. 워드 찾기는 ^ 를 특수 글자(^p 따위)로 읽는다 — ^^ 로 풀어 글자 그대로 찾는다. 못 찾으면 던진다 #>
+       찾아 간다. 같은 글이 그 앞에 있으면(이미 새 글 안에 든 자리) 그 수만큼 건넌다. 워드 찾기는 ^ 를 특수 글자(^p 따위)로 읽는다 —
+       ^^ 로 풀어 글자 그대로 찾는다. 못 찾으면 던진다 #>
     $found = $Spot.Range.Duplicate
     $found.Find.ClearFormatting()
-    if (-not $found.Find.Execute(($Hit.Value -replace '\^', '^^'), $true, $false, $false, $false, $false, $true, $WD_FIND_STOP)) {
-        throw "워드가 맞은 글을 다시 못 찾았다: $($Hit.Value)"
+    $ahead = [regex]::Matches($Hit.Result('$`'), [regex]::Escape($Hit.Value)).Count   # 맞은 자리 앞의 글에 같은 글이 몇 번 있나
+    for ($i = 0; $i -le $ahead; $i++) {
+        if ($i) { $found.Collapse($WD_COLLAPSE_END) }
+        if (-not $found.Find.Execute(($Hit.Value -replace '\^', '^^'), $true, $false, $false, $false, $false, $true, $WD_FIND_STOP)) {
+            throw "워드가 맞은 글을 다시 못 찾았다: $($Hit.Value)"
+        }
     }
     return $found
 }

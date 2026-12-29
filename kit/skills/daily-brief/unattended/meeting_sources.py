@@ -1,6 +1,6 @@
-"""회의 하나에 걸린 자료를 회사 손에서 모으고(`gather` → `Source` 들) — 메일 · 거기 붙은 첨부 · 그 회의의 채팅방 · 문서함에서 제목이 걸린 문서 — 회의 이름이 안 걸린 것은 다른 말로 더
-찾는다(`found_by`). 다 읽기만 한다. 지난번 회의부터 보고, 이 회의의 메일이 적을 때만 더 거슬러 간다(`reach_of`). 자료마다 번호가 붙고, 지은 한 장은 그 번호로 근거를 댄다. 이름만 겹치는 다른 회의의 메일이 섞이므로 메일마다 왜 걸렸나(`why`)를 함께 적어, 어느 것이 이 회의의 것인지는 읽는 쪽이 가른다.
-"""
+"""회의 한 장의 자료를 메일 · 첨부 · 회의 채팅방 · 문서함에서 모은다 — 지난번 회의부터 보다가 이 회의의 메일이 적으면 어디까지 더 거슬러 가나, 메일을 몇 통까지 글로 읽고 몇 통은 제목만 대나, 어느 메일을 이 회의의 것으로 보나가 여기서 정해진다. 다
+읽기만 한다. 지난번 회의부터 보고, 이 회의의 메일이 적을 때만 더 거슬러 간다(`reach_of`). 자료마다 번호가 붙고, 지은 한 장은 그 번호로 근거를 댄다. 이름만 겹치는 다른 회의의 메일이 섞이므로 메일마다 왜 걸렸나(`why`)를 함께 적어, 어느 것이
+이 회의의 것인지는 읽는 쪽이 가른다."""
 
 from __future__ import annotations
 
@@ -25,14 +25,14 @@ from secretary_base import decode
 CHAT = SKILLS / "company-teams" / "scripts" / "company_teams.py"
 MAIL, FILE, TALK, SHELVED, EVENT, BEFORE, WEB = "M", "F", "C", "D", "E", "P", "W"   # 번호의 머리 — 메일 · 첨부 · 채팅 · 문서함 · 일정 · 지난번에 지은 한 장 · 회사 밖의 쪽
 AT_ONCE = 4                                     # 한 자리에서 회사 손을 함께 부르는 수
-READ_MOST, HEADS_MOST, TITLES_MOST = 18, 90, 4   # 글까지 펴는 메일 · 제목만 대는 메일 · 따로 찾는 낱말의 수
+READ_MOST, HEADS_MOST, TITLES_MOST = 18, 90, 4   # 글까지 펴는 메일의 수 · 제목만 대는 메일의 수 · 메일함에서 찾는 말의 수
 LIST_MOST = 300                                  # 지난번 뒤로 오간 메일에서 훑는 줄의 수
 OPEN_MOST = 6                                    # 첨부까지 받는 메일의 수 — 나머지는 이름만 대고 `more` 가 받는다
 PLAIN = (".md", ".txt", ".csv")                   # 원본이 곧 글인 꼴
 BY_EYE = "(그림 · PDF — 이 파일을 열어 읽는다: "     # 글이 없어 코드가 맞대지 못하는 자료의 머리
 NEAR = dt.timedelta(days=14)                      # 지난번 회의를 모를 때 온 메일을 다 훑는 폭
 STEPS = tuple(dt.timedelta(days=n) for n in (91, 182, 365))   # 거슬러 가는 걸음 — 지난번 회의를 모르면 첫 걸음부터 본다
-ENOUGH = 4                                       # 제목까지 이 회의의 것인 메일이 이만큼이면 더 안 거슬러 간다 — 지난번의 결과와 그 뒤에 오간 것이 서는 수
+ENOUGH = 4                                       # 더 안 거슬러 가도 되는, 제목까지 이 회의의 것인 메일의 수 — 지난번의 결과와 그 뒤에 오간 것이 서는 수
 FOUND_MOST = 100                                 # 낱말 하나로 찾는 메일의 수 — 메일 손이 칸(제목 · 본문)마다 받는 한 쪽이라, 이보다 적게 오면 그 폭의 것은 다 온 것이다
 PAGES_MOST = 4                                   # 흔한 말의 묵은 메일을 찾아 넘기는 쪽의 수
 WORD_MOST = 12                                   # `find` 의 말 하나가 새로 대는 메일 · 문서의 수
@@ -323,6 +323,7 @@ def chats(m: Meeting, since: dt.date) -> tuple[list[Source], list[str], list[str
     rooms = got.get("rooms") or []
     unseen = [f"이름이 비슷한 채팅방 {got['count'] - len(rooms)}곳은 이름도 못 봤습니다"] if got["count"] > len(rooms) else []
     read = [room_said(r, since) for r in rooms if recurs(r["topic"], m.title)]
+    unseen += [] if read else ["회의 이름과 같은 이름의 채팅방을 못 찾았습니다 — 다른 이름의 방에서 나눈 말은 여기 없습니다"]
     return [s for s, _ in read], [bare(r["topic"]) for r in rooms if not recurs(r["topic"], m.title)], [*unseen, *(x for _, lost in read for x in lost)]
 
 

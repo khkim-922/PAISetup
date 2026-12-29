@@ -1,7 +1,6 @@
 ﻿<#
-    drm-office-read 입히는 손의 시트 복사(sheet_copy · 엑셀) — 통합 문서 안의 시트 하나를 꾸밈째 본떠 새 이름의 시트로 세운다(지난달 → 이번 달).
-    함수와 값만 든다.
-    앞에 실릴 조각: office-values.ps1 · putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · excel-extent.ps1 · putback-excel.ps1.
+    엑셀 시트 하나를 꾸밈째 본떠 새 이름으로 세운다(`sheet_copy` · 지난달 → 이번 달) — 새 시트의 수식이 아직 읽는 다른 시트와 새로 선 이름을 결과에 대고, 다른 시트의 합계가 두 번 셈하게 되거나 바깥 연결이 서면 새 시트를 걷고 멈춘다. 앞에 실릴
+    조각: office-values.ps1 · putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · excel-extent.ps1 · putback-excel.ps1.
 
     ops — {"sheet_copy": {"from": 본뜰 시트, "name": 새 시트 이름, "after": 그 시트 뒤에 세운다(없으면 from 뒤)} | null}
       - from 시트를 앱의 시트 복사로 본뜬다 — 서식 · 열 너비 · 병합 · 입력 규칙 · 조건부 서식 · 차트(계열은 새 시트를 가리킨다) ·

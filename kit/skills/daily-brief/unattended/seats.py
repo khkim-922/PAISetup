@@ -1,6 +1,4 @@
-"""회의를 잡는 줄(회의실 · Teams)의 참석자가 그때 정말 되나 대 본다 — 결재에 선 휴가와 공유받은 일정, 「된다」를 뒤집을 수 있는 두 곳을 다 보고(`check`). 휴가인 분이 있으면 그 단추를
-떼고 대화로 다시 잡는 줄로 바꾸며, 겹친 일정과 못 본 분은 카드에 이름으로 적는다. 일정은 읽기만 한다.
-"""
+"""회의를 잡는 줄의 참석자가 그때 되시나 본다 — 휴가인 분이 있으면 단추를 떼고 때를 다시 찾는 줄로 바꾸며, 다른 일정과 겹치는 분 · 비어 있는 분 · 일정이 공유되지 않았거나 주소록에서 못 가려 못 본 분을 카드에 이름으로 적는다. 일정은 읽기만 한다."""
 
 from __future__ import annotations
 
@@ -15,7 +13,7 @@ from gathered import Ahead
 from mail_lines import bare
 from task_kinds import DO_FIELD, TALK_FIELD
 
-Calendars = Callable[[list[str], str], tuple[list[dict], list[str], list[str]]]
+Calendars = Callable[[dict[str, str], str], tuple[list[dict], list[str], list[str], list[str]]]   # (주소 → 이름, 날) → (일정들, 본 분, 공유 안 된 분, 못 가린 분)
 
 
 def check(rows: list[str], ahead: Ahead, calendars: Calendars) -> list[str]:
@@ -34,7 +32,8 @@ def check(rows: list[str], ahead: Ahead, calendars: Calendars) -> list[str]:
 
 def check_one(rows: list[str], i: int, t: Task, ahead: Ahead, calendars: Calendars, points: list[str]) -> list[str]:
     """회의 하나 — 휴가면 단추를 떼고, 겹치면 적고, 어디를 봤고 누구를 못 봤는지 카드에 달 말로 `points` 에 더한다."""
-    people = [p.untitled for p in t.row.persons(t.cells)]
+    asked = {p.address: p.untitled for p in t.row.persons(t.cells)}
+    people = list(asked.values())
     start, end = put_moment(t.cells.start), put_moment(t.cells.end)
     off = [f"{n} 님({why})" for n in people if (why := ahead.leave_of(n, start, end))]
     if mine := ahead.my_leave(start, end):
@@ -44,20 +43,21 @@ def check_one(rows: list[str], i: int, t: Task, ahead: Ahead, calendars: Calenda
         points.append(f"{when(start)}에는 잡지 않았습니다 — 그때 휴가인 분이 있습니다: {' · '.join(off)}")
         return [f"경고: 회의 「{t.cells.title}」 — 휴가인 분이 있는 때에 섰다({' · '.join(off)}) — 단추를 뗐다. 모두 되는 때를 다시 찾아 그 줄을 고친 글로 이 명령을 한 번 더 부른다"]
     try:
-        events, seen, unseen = calendars(people, f"{start:%Y-%m-%d}")
+        events, seen, unseen, lost = calendars(asked, f"{start:%Y-%m-%d}")
     except cli.Stop as stop:
         points.append(f"참석하실 분들의 일정은 못 봤습니다({stop.line}) — 결재에 선 휴가만 봤습니다" if not ahead.away_why else "참석하실 분들의 일정과 휴가를 못 봤습니다 — 되시는지 먼저 물어보세요")
         return []
     busy = [f"{e['calendar']} 님({clock(e)} {e.get('title') or '비공개 일정'})" for e in events
             if e.get("calendar") in people and overlaps(e, start, end) and bare(str(e.get("title") or "")) != bare(t.cells.title)]
-    points.append(looked(seen, unseen, busy, ahead))
+    points.append(looked(seen, unseen, lost, busy, ahead))
     return [f"경고: 회의 「{t.cells.title}」 — 그때 다른 일정이 있는 분이 있다({' · '.join(busy)}). 모두 되는 때가 있으면 그 줄을 고친 글로 이 명령을 한 번 더 부르고, 없으면 그대로 둔다"] if busy else []
 
 
-def looked(seen: list[str], unseen: list[str], busy: list[str], ahead: Ahead) -> str:
+def looked(seen: list[str], unseen: list[str], lost: list[str], busy: list[str], ahead: Ahead) -> str:
     """참석자의 때를 어디서 봤나 — 겹친 분 · 본 데 · 못 본 분을 한 점으로."""
     out = [f"그때 다른 일정이 있는 분 — {' · '.join(busy)}"] if busy else [f"{' · '.join(seen)} 님은 그때 비어 있습니다"] if seen else []
     out += [f"{' · '.join(unseen)} 님은 일정이 공유되지 않아 못 봤습니다"] if unseen else []
+    out += [f"{' · '.join(lost)} 님은 회사 주소록에서 한 분으로 못 가려 일정을 못 봤습니다"] if lost else []
     out += ["결재에 선 휴가는 읽지 못했습니다" if ahead.away_why else "내가 승인한 휴가에는 걸리는 분이 없습니다"]
     return ". ".join(out)
 

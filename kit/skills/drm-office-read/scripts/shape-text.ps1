@@ -1,8 +1,7 @@
 ﻿<#
-    drm-office-read 의 짓기 — 앱에서 받은 값을 읽을 글(「## 목차」 표와 꼴마다의 본문)로 짓는 조각을 든다: 워드 구조 한 장의 목차 · 덱의 목차와
-    장 글 · 판독 글. 워드 · 엑셀의 본문은 벗긴 평문 파일에서 plain_text.py 가 짓는다. 바깥이 없어 앱 없이 돈다. 실어도 아무것도 안 돈다.
-    싣개 office-read.ps1 이 싣는다. 글은 부르는 쪽의 StringBuilder 에 줄로 더한다 — 줄 끝은 AppendLine 의 것이다. 어떤 꼴이 어떤 쓰임에
-    맞나는 여기서 안 가른다 — 무엇을 받아 어느 꼴로 볼지는 모델이 부름으로 정한다.
+    덱의 목차와 장 글(자리 꼬리표 · 표 줄 · 차트 표 · 장마다 끝에 붙는 발표자 노트), 워드 구조 한 장의 목차, 스캔본 판독 글을 AI 가 읽을 글로 적는 꼴을 정한다 — 워드 · 엑셀의 본문은 벗긴 파일에서 `plain_text` 가 짓는다. 바깥이 없어 앱 없이 돈다. 실어도
+    아무것도 안 돈다. 싣개 office-read.ps1 이 싣는다. 글은 부르는 쪽의 StringBuilder 에 줄로 더한다 — 줄 끝은 AppendLine 의 것이다. 어떤 꼴이 어떤 쓰임에 맞나는 여기서 안 가른다 — 무엇을 받아 어느 꼴로 볼지는 모델이 부름으로
+    정한다.
 #>
 
 # 목차 · 표의 칸 글에 든 | 를 \| 로 적는다 — 칸을 가르지 않게. 말
@@ -41,7 +40,7 @@ function Add-WordOutline {
 }
 
 function Add-ScanText {
-    <# 판독한 쪽들(@{ Page; Text; Shot })을 「## 목차」 한 줄 · 판독 글이라는 줄과 쪽마다 「### 쪽 N」 · 그 쪽 그림의 이름 · 판독 글로 잇는다.
+    <# 판독한 쪽들(@{ Page; Text; Shot; Notes })을 「## 목차」 한 줄 · 판독 글이라는 줄과 쪽마다 「### 쪽 N」 · 그 쪽 그림의 이름 · 받다 난 경고 · 판독 글로 잇는다.
        쪽 번호는 PDF 자신의 쪽이다(Acrobat 이 그 쪽을 그렸다). 그림 이름은 폴더 없이 적는다 — 폴더는 부름의 끝 줄이 이른다. 말 #>
     param([System.Text.StringBuilder]$Out, $Parts, [int[]]$Pages)
     [void]$Out.AppendLine("$OUTLINE_HEAD — 판독 쪽 $($Pages -join ', ')")
@@ -50,12 +49,13 @@ function Add-ScanText {
     foreach ($part in $Parts) {
         [void]$Out.AppendLine("${PART_HEAD}쪽 $($part.Page)")
         [void]$Out.AppendLine(($SCAN_SHOT_LINE -f $part.Shot))
+        foreach ($note in @($part.Notes | Where-Object { $_ })) { [void]$Out.AppendLine(($SCAN_NOTE_LINE -f $note)) }
         if ($part.Text) { [void]$Out.AppendLine($part.Text) }
     }
 }
 
 function Add-PptOutline {
-    <# 파워포인트 구조 한 장(장 번호 · 제목)을 「## 목차」 표(장 · 제목 · 읽은 것)로 짓는다 — 제목 안 줄 나눔은 빈칸으로. -TitlesOnly 면
+    <# 파워포인트 구조 한 장(장 번호 · 제목)을 「## 목차」 표(장 · 제목 · 읽은 것)로 짓는다 — 제목 안 줄 나눔은 빈칸으로, 숨긴 장은 꼬리표를 단다. -TitlesOnly 면
        장 글을 안 받은 부름이라 읽은 것이 「제목만」이다. 말 #>
     param([System.Text.StringBuilder]$Out, [int]$Count, $Titles, [int[]]$Slides = @(), [switch]$TitlesOnly)
     [void]$Out.AppendLine("$OUTLINE_HEAD — 장 $Count 장")
@@ -64,7 +64,8 @@ function Add-PptOutline {
     foreach ($t in $Titles) {
         $title = Format-PptBreaks $t.Title ' '
         $state = if ($TitlesOnly) { '제목만' } elseif (Test-Picked -Picked $Slides -Item $t.Index) { '읽음' } else { '안 고름' }
-        [void]$Out.AppendLine("| $($t.Index) | $(Format-OutlineCell $title.Trim()) | $state |")
+        $hidden = if ($t.Hidden) { $PPT_HIDDEN_TAG } else { '' }
+        [void]$Out.AppendLine("| $($t.Index) | $(Format-OutlineCell $title.Trim())$hidden | $state |")
     }
     [void]$Out.AppendLine('')
 }
@@ -76,26 +77,32 @@ function Format-PptChartTitle([string]$Title) {
 }
 
 function Format-PptChartRows {
-    <# 받은 차트 값(Get-PptChartData)을 표 줄로 — 머리 줄은 항목(가로축), 줄마다 계열 이름과 값. 말 #>
+    <# 받은 차트 값(Get-PptChartData)을 표 줄로 — 머리 줄은 항목(가로축 · 첫 계열의 것), 줄마다 계열 이름과 값. 산점도 · 거품에서 X 가 첫
+       계열과 다른 계열은 그 X 를 값 줄 바로 위에 따로 적는다 — 안 적으면 값이 남의 X 에 붙는다. 거품이면 크기를 안 실었다고 끝에 이른다. 말 #>
     param($Data)
     $rows = @()
     $rows += '| 계열 | ' + (($Data.Cats | ForEach-Object { Format-OutlineCell ([string]$_) }) -join ' | ') + ' |'
     $rows += '|---|' + ('---|' * [Math]::Max(1, $Data.Cats.Count))
+    $shared = @($Data.Cats | ForEach-Object { [string]$_ }) -join "`n"
     foreach ($s in $Data.Series) {
+        if ($null -ne $s.X -and (@($s.X | ForEach-Object { [string]$_ }) -join "`n") -cne $shared) {
+            $rows += "| $(Format-OutlineCell ($PPT_SERIES_X -f $s.Name)) | " + (@($s.X | ForEach-Object { Format-OutlineCell ([string]$_) }) -join ' | ') + ' |'
+        }
         $cells = $s.Values | ForEach-Object { if ($_ -is [double]) { $_.ToString('R', $INV) } else { [string]$_ } }
         $rows += "| $(Format-OutlineCell $s.Name) | " + ($cells -join ' | ') + ' |'
     }
+    if ($Data.Bubble) { $rows += $PPT_BUBBLE_NOTE }
     return $rows
 }
 
 function Add-PptSlidesText {
-    <# 받은 장들(Get-PptSlideContent)을 글로 짓는다 — 자리 꼬리표 설명 한 줄 뒤 장마다 「### 장 N」, 항목마다 [위 · 왼] 꼬리표를 앞세운
+    <# 받은 장들(Get-PptSlideContent)을 글로 짓는다 — 자리 꼬리표 설명 한 줄 뒤 장마다 「### 장 N」(숨긴 장은 꼬리표를 단다), 항목마다 [위 · 왼] 꼬리표를 앞세운
        글 줄 · 표(「[위 · 왼] 표 K」 — K 는 그 장의 표를 자리 차례로 센 번호 · 행마다 한 줄, 칸이 다 빈 행도 · 끝까지 못 읽은 표는 진 자리
        한 줄) · 차트 줄, 끝에 노트 줄. 값을 못 꺼낸 차트(ChartNoValues)는 줄을 안 세운다(글 밖에 센다). 말 #>
     param([System.Text.StringBuilder]$Out, $Slides)
     [void]$Out.AppendLine($PPT_SEAT_LEGEND)
     foreach ($slide in $Slides) {
-        [void]$Out.AppendLine("${PART_HEAD}장 $($slide.Index)")
+        [void]$Out.AppendLine("${PART_HEAD}장 $($slide.Index)$(if ($slide.Hidden) { $PPT_HIDDEN_TAG })")
         $tableNo = 0
         foreach ($item in $slide.Items) {
             $tag = $PPT_SEAT_TAG -f $item.Top, $item.Left
@@ -107,7 +114,7 @@ function Add-PptSlidesText {
                     $tableNo++
                     [void]$Out.AppendLine(($PPT_TABLE_HEAD -f $tag, $tableNo))
                     foreach ($row in $item.Rows) {
-                        $rowCells = @(foreach ($cell in $row) { Format-PptBreaks $cell $CELL_BREAK })
+                        $rowCells = @(foreach ($cell in $row) { Format-OutlineCell (Format-PptBreaks $cell $CELL_BREAK) })
                         [void]$Out.AppendLine('| ' + ($rowCells -join ' | ') + ' |')
                     }
                     if ($item.Cut) { [void]$Out.AppendLine(($PPT_TABLE_CUT -f $item.Cut.Row, $item.Cut.Col, $item.Cut.Reason)) }

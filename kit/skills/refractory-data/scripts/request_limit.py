@@ -1,5 +1,5 @@
-"""운영 서버로 보내는 읽기의 끝 — 읽기 한 판(``Turn``)이 보내기 전에 끝을 묻고, 보낸 요청을 세고, 끝나면 창 기록을 실제 수로 고친다. 품질관리와
-MES 가 같은 몸을 쓰고, 끝의 값은 서버마다 한 벌(``QM`` · ``MES``)이다. 망에 닿지 않는다.
+"""운영 서버로 보내는 읽기의 끝 — 서버마다(``QM`` · ``MES``) 한 번에 받는 날 수와 몇 분 안에 받는 양을 정하고, 넘으면 보내기 전에 멈추고, 여러 묶음을 차례로 받는다. 품질관리와 MES 가 같은 몸을 쓰고, 끝의 값은 서버마다 한
+벌(``QM`` · ``MES``)이다. 망에 닿지 않는다.
 
 부르는 꼴::
 
@@ -53,7 +53,7 @@ GUIDE = ("이 손은 운영 서버에 한 판의 끝을 넘겨 보내지 않고,
          "안의 기간으로 되면 --from · --to 를 좁혀 다시 부르고, 그보다 긴 기간이 꼭 필요하면 그 화면에서 직접 내려받거나 전산실에 자료를 요청하라고 안내한다")
 BEYOND = "받지 않았다 — {what}: 요청 {reads} 번 · {days}로 한 판의 끝(요청 {most_reads} 번 · {most_days} 날)을 넘는다. " + GUIDE
 WHOLE_WORDS = "전체 기간(시작일 · 종료일이 비었거나 「처음부터」 · 「끝까지」인 값이다 — 두 칸에 한 판의 끝 안의 날을 넣는다)"
-REACHED = "{what} — 요청 {sent} 번을 보내 한 판의 끝(요청 {most} 번)에 이르러 멈췄다{resume}. " + GUIDE
+REACHED = "{what} — 요청 {sent} 번을 보내 한 판의 끝(요청 {most} 번)에 이르러 멈췄다. " + GUIDE
 WINDOW_FULL = ("받지 않았다 — 지난 {window} 분에 이 서버로 요청 {spent} 번 · 이 원장에서 {spent_days} 날을 받아, 이번 {reads} 번 · {days} 날을 더하면 "
                "{window} 분의 끝(서버에 요청 {most} 번 · 원장마다 {most_days} 날)을 넘는다. 다음: 사용자에게 그것을 말한다 — 약 {wait} 분 뒤에야 보낼 수 있다. "
                "기다렸다가 스스로 이어 받지 않는다(사용자가 그때 다시 시키면 받는다)")
@@ -81,11 +81,10 @@ class Turn:
     보낸 수로 고친다 — 도중에 멈춘 판이 안 보낸 몫으로 창을 막지 않게, 미리 못 센 요청(열쇠마다 · 다시 보낸 것)까지 들게. 시한을 넘기거나
     사람이 끊어 답을 못 받고 나가면 그 묶음의 날만 안 끝난 줄로 따로 남는다 — 서버는 그 조회를 끝까지 셈한다.
     ``limit`` 은 그 서버의 끝, ``what`` 은 사람에게 댈 이름, ``key`` 는 날을 함께 셀 원장(서비스)이다. ``spans`` 는 받을 기간들이고, 기간을 모르는 읽기만 ``days`` 로 날 수를
-    준다. ``resume`` 은 보내다가 한 판의 끝에 이른 말에 덧붙이는 글이다."""
+    준다."""
 
-    def __init__(self, path: pathlib.Path, limit: Limit, what: str, key: str, reads: int, spans: list[tuple[str, str]], days: int | None = None,
-                 resume: str = ""):
-        self.path, self.limit, self.what, self.resume = path, limit, what, resume
+    def __init__(self, path: pathlib.Path, limit: Limit, what: str, key: str, reads: int, spans: list[tuple[str, str]], days: int | None = None):
+        self.path, self.limit, self.what = path, limit, what
         self.spans, self.days = spans, covered(spans) if days is None else days
         self.sent, self.key = 0, key
         self.last = None           # 여러 묶음이면(each) 마지막에 보낸 묶음 — None 이면 판 전체가 한 묶음이다
@@ -94,7 +93,7 @@ class Turn:
     def count(self) -> None:
         """요청 하나를 보내기 직전에 센다 — 한 판의 요청 끝에 이르렀으면 ``Held`` 이고 그 요청은 안 보낸다."""
         if self.sent >= MAX_READS:
-            raise Held(REACHED.format(what=self.what, sent=self.sent, most=MAX_READS, resume=self.resume), beyond=True)
+            raise Held(REACHED.format(what=self.what, sent=self.sent, most=MAX_READS), beyond=True)
         self.sent += 1
 
     def each(self, plan: list[tuple[str, str]], one) -> list:

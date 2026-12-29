@@ -1,4 +1,5 @@
-"""BI-Matrix 보고서 데이터를 받아 이 PC 의 원장에 쌓고 골라 보고, 보고서에 없는 SAP 테이블은 SELECT 하나로 서버에 바로 묻는다.
+"""BI-Matrix 명령(reports · fetch · query · lines · sql …)의 몸 — 보고서를 찾고, 답에 싣는 줄 수와 빠진 달 · 어디까지 받았나를 이르는 말, 전표 줄 합이 원장과 맞나의 판정을 정하고, 받기 · 쌓기는 곁의 조각에
+맡긴다.
 
 부르는 꼴 · 명령마다의 인자 · 종료 값은 ``--help`` 가 낸다. 이 머리말은 고치는 사람이 읽는 계약만 든다.
 
@@ -37,7 +38,7 @@ from bim_ledger import ledger_path  # noqa: E402
 
 EXITS = {EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION}
 CATALOG_CONN = "MTXRPTY"                      # BI-Matrix 저장소(보고서 목록)의 연결 코드
-MOST_ROWS = 60
+MOST_ROWS = 60                                # query · sql 의 답에 싣는 줄 수(--most) — 전표 줄은 lines 의 --most 가 따로 든다
 SAP_ABSENT = "BSEG · BSIK · BSAK · BSET · ACDOCA"   # 분석계(「MES분석시스템」)에 옮겨 오지 않은 SAP 테이블 — references/SOURCES.md 에 잰 것
 GL_LINES = "CSAP.FAGLFLEXA"                    # 총계정원장 줄 — 손익센터 · 사업영역 · 세그먼트가 서고 코스트센터는 비었다
 VOUCHER_TABLES = " · ".join(f"CSAP.{t}" for t in bim_sap.TABLES)   # 전표 줄이 드는 테이블 — sql 의 help · 거절 말이 함께 싣는다
@@ -97,9 +98,9 @@ def _want(args) -> bim_sap.Want:
 
 
 def _rows_out(out: dict, columns: list, rows: list, start: int, most: int) -> dict:
-    """줄을 답 크기에 맞춰 싣는다 — 줄은 열 이름 → 값. 덜 실었으면 몇 줄 가운데 몇 줄인지와, 실린 줄만으로 그래프 · 합계를 내지 말라는
+    """줄을 답 크기에 맞춰 싣는다 — 줄은 열 이름 → 값(겹친 이름은 뒤에 번호). 덜 실었으면 몇 줄 가운데 몇 줄인지와, 실린 줄만으로 그래프 · 합계를 내지 말라는
     말을 단다."""
-    out["columns"] = columns
+    out["columns"] = columns = ep_command.unique_columns(columns)
     where = "전부는 file 의 표에 있다" if "file" in out else "전부는 --out <파일.json|파일.md>"
     return ep_command.fit_rows(out, "rows", [dict(zip(columns, r)) for r in rows], start, most,
                                lambda n: ledger_core.partial(len(rows), n, f"{where} · 이어 보기는 --start {n}"), ep_command.OUT_BYTES)
@@ -128,7 +129,11 @@ def do_reports(args, bim) -> dict:
     """보고서 이름에 낱말이 든 것 — 코드 · 이름 · 폴더 · 고친 때."""
     table = bim.select(CATALOG_CONN, "SELECT REPORT_CODE, REPORT_NAME, FOLDER_CODE, MODIFY_DATE FROM MTX_REPORT"
                                      f" WHERE REPORT_NAME LIKE {bim_sql.literal('%' + args.find + '%')} ORDER BY REPORT_NAME")
-    return _rows_out({"count": len(table["rows"])}, ["code", "name", "folder", "modified"], table["rows"], args.start, args.most)
+    out = {"count": len(table["rows"])}
+    if not table["rows"]:
+        out["next"] = (f"보고서 이름에 「{args.find}」 글자가 띄어쓰기까지 그대로 든 것이 없다 — 보고서가 없다는 뜻이 아니다. 더 짧은 낱말 하나로 "
+                       "다시 찾거나, reports \"\" 로 전부 받아 이름을 읽고 고른다")
+    return _rows_out(out, ["code", "name", "folder", "modified"], table["rows"], args.start, args.most)
 
 
 def do_report(args, bim) -> dict:
@@ -288,11 +293,16 @@ def do_lines(args, bim, want: bim_sap.Want) -> dict:
         out["expect"], out["gap"] = args.expect, gap
         out["note"] = ("원장의 합과 맞다 — 이 줄들이 그 숫자다" if abs(gap) < 1 else
                        "원장의 합과 다르다 — 원장 보고서가 다르게 센 것(배부 · 조정 · 다른 계정 묶음)이 있다. 그렇다고 사용자에게 말하고 줄을 근거로 쓰지 않는다")
-    out["next"] = ("그 조건의 전표 줄이 없다 — 흔히 배부만으로 선 숫자다(보고서가 스스로 센 몫)" if not out["count"] else
+    out["next"] = (f"적요(text)에 「{want.text}」 글자가 그대로 든 줄이 없다 — 전표가 없다는 뜻이 아니다. 다르게 적혔거나 전표 머리 적요에만 있을 수 "
+                   "있다. 다음: --text 를 빼고 같은 조건의 줄을 받아 text · header_text 를 읽고 고른다" if want.text and not out["count"] else
+                   "그 조건의 전표 줄이 없다 — 흔히 배부만으로 선 숫자다(보고서가 스스로 센 몫)" if not out["count"] else
                    "전자전표로 올라온 전표(eacc)는 스킬 company-voucher 의 show <전표번호> 가 결재 흐름 · 첨부를 낸다" if any(r.get("eacc") for r in out["rows"]) else
                    "이 줄들은 전자전표를 거치지 않은 전표다 — 적요(text) · 배정(assignment)이 근거다")
-    return ep_command.fit_rows(out, "rows", out["rows"], 0, len(out["rows"]),
-                               lambda n: f"금액 큰 차례 {n} 줄까지 실었다 — 나머지는 --center · --text 로 좁히거나 달을 나눠 부른다", ep_command.OUT_BYTES)
+    more = "{0} 줄 가운데 금액 큰 차례 {1} 줄만 실었다(total 은 전부의 합) — 나머지는 --most 를 올리거나 --center · --text 로 좁히거나 달을 나눠 부른다".format
+    ep_command.fit_rows(out, "rows", out["rows"], 0, len(out["rows"]), lambda n: more(out["count"], n), ep_command.OUT_BYTES)
+    if out["count"] > len(out["rows"]):   # 서버가 --most 에서 끊은 줄은 받은 줄만 보는 fit_rows 가 모른다
+        out["more"] = more(out["count"], len(out["rows"]))
+    return out
 
 
 def _sql_args(args) -> None:
@@ -310,12 +320,17 @@ def _sql_args(args) -> None:
 def do_sql(args, bim, _checked=None) -> dict:
     """SELECT 하나를 연결 하나(기본은 SAP 테이블이 읽히는 「MES분석시스템」)로 서버에 보낸다 — 보고서 · 원장에 없는 테이블의 건수 · 합계를
     묻는 자리다. ``--out`` 이 없으면 ``SQL_CAP`` 줄까지만 받아 답 크기에 맞춰 싣고, 있으면 전부 받아 표 파일로 쓴다. 늘 ``SELECT * FROM (…)`` 로 감싸
-    보내 SELECT 가 아닌 글은 서버가 문법으로 거절한다. 서버가 거절하면 그 말이 도구 오류로 온다."""
+    보내 SELECT 가 아닌 글은 서버가 문법으로 거절한다. 서버가 거절하면 그 말이 도구 오류로 온다. 끊긴 세션 · 줄 밀림 · 시한 넘김은 거절이 아니라
+    그대로 올린다."""
     sql = args.sql.strip().rstrip(";")
     capped = not args.out
     try:
         table = bim.select(args.conn, f"SELECT * FROM ({sql})" + (f" WHERE ROWNUM <= {SQL_CAP + 1}" if capped else ""))
+    except (bim_session.SessionExpired, bim_session.SessionMissing, bim_session.ep_session.ServerBusy):
+        raise                                                # SQL 의 탓이 아니다 — 끊긴 세션은 세션 바퀴가 다시 받아 한 번 더 돌고, 줄 밀림은 제 말을 든다
     except bim_session.AppError as exc:
+        if bim_session.ep_session.slow(exc):                 # 시한을 넘긴 조회 — 고쳐 다시 보내라고 하면 짐이 곱이 된다
+            raise
         raise Stop(EXIT_TOOL, "tool", f"{exc} {_refused(bim, args.conn, sql)}") from exc
     columns, rows = table["columns"], table["rows"]
     out = {"connection": args.conn}
@@ -446,6 +461,9 @@ def do_query(args) -> dict:
     if unclosed:
         out["unclosed"] = unclosed
         _add_next(out, _unclosed_note(sorted({m for ms in unclosed.values() for m in ms})))
+    if not missing and "empty" not in out and len(rows) < 2 and not any(v for row in rows for v in row):   # 0 줄이거나, 빈 합 · 0 건 한 줄
+        _add_next(out, "0 · 빈 답은 조건에 맞는 줄이 없어서일 수 있다 — 값이 조건의 글자와 다르게 적히면 안 걸린다(「AA0001 : 임원-CEO」 처럼 코드와 이름이 붙은 열이 있다)."
+                       " 없다고 답하기 전에 SELECT DISTINCT <그 열> 로 실제 값을 보고 그 값으로 다시 고른다")
     if args.out:
         _table_file(out, args.out, columns, rows)
     return _rows_out(out, columns, rows, args.start, args.most)
@@ -602,7 +620,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--out", metavar="파일.md", help="쓸 자리(없으면 스킬의 references/LEDGERS.md)")
     p = sub.add_parser("load", help="파일 원장에 CSV 한 장을 넣는다 — 계획 · 목표처럼 BI-Matrix 밖의 숫자 · 서버에 안 간다")
     p.add_argument("ledger", help="파일 원장 이름(원장 정의에 source = \"file\")")
-    p.add_argument("--file", required=True, metavar="표.csv", help="UTF-8 CSV — 첫 줄이 열 이름, 달은 _month 열(YYYYMM)이나 --month")
+    p.add_argument("--file", required=True, metavar="표.csv", help="UTF-8 CSV — 첫 줄이 열 이름, 달은 _month 열(202705 · 2027-05 · 2027년 5월)이나 --month")
     p.add_argument("--month", metavar="YYYY-MM", help="CSV 에 _month 열이 없을 때 줄 전부의 달")
     p = sub.add_parser("export", help="원장 하나를 폴더에 내보낸다 — 달마다 <YYYYMM>.json.gz(기간 없는 원장은 <원장>.json.gz) · 서버에 안 간다")
     p.add_argument("ledger", help="원장 이름")

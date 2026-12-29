@@ -1,8 +1,6 @@
 ﻿<#
-    drm-office-read 의 그림 판독 — Windows 내장 판독기(Windows.Media.Ocr)로 그림 파일 하나의 글을 줄마다 받는다.
-    바깥은 WinRT 판독 엔진 하나다. 따로 깔 것이 없고(Windows 10 이상) 언어는 그 PC 의 Windows 언어 팩이 정한다.
-    실어도 아무것도 안 돈다 — 엔진은 처음 판독할 때 한 번 세운다(판독을 안 부르는 판이 WinRT 를 싣는 값을 안 치른다).
-    싣개 office-read.ps1 이 싣는다.
+    그림 한 장의 글을 Windows 에 든 한국어 판독기로 줄마다 읽는다 — 판독기가 이 PC 에 없거나, 시한을 넘기거나, 그림이 너무 크면 까닭을 대며 멈춘다. 바깥은 WinRT 판독 엔진 하나다. 따로 깔 것이 없고(Windows 10 이상) 언어는 그 PC 의
+    Windows 언어 팩이 정한다. 실어도 아무것도 안 돈다 — 엔진은 처음 판독할 때 한 번 세운다(판독을 안 부르는 판이 WinRT 를 싣는 값을 안 치른다). 싣개 office-read.ps1 이 싣는다.
 #>
 
 $script:OcrEngine = $null

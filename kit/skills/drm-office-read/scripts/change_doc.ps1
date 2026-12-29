@@ -1,6 +1,6 @@
 ﻿<#
-    바꿀 것(ops)을 오피스 문서 하나에 입히고 저장한다 — 조각 바꾸기 · 끼워 넣기 · 갈아 끼우기부터 행 · 칸 · 장 · 시트 · 본문 한 절을 자리로
-    골라 고치는 것까지, 바꿀 것은 표(값 파일 putback.json 의 ops — putback-ops.ps1 이 싣는다)가 든다. 감긴 문서도 오피스 창 안에서 고쳐 저장하면 감긴 채 남는다.
+    감긴 워드 · 엑셀 · 파워포인트 파일 하나에 바꿀 것을 입혀 저장한다 — 어느 창에서 고치고 언제 닫나, 사람의 저장 안 한 고침 · 읽기 전용 · 보호된 문서 · 문서함에서 받은 파일이면 손대기 전에 멈추기, 함께 못 주는 바꿀 것, 거절하거나 멈춘 뒤에 이를
+    말이 여기서 정해지고, 바꿀 것마다의 고침은 `putback-` 로 시작하는 곁 파일이 한다. 감긴 문서도 오피스 창 안에서 고쳐 저장하면 감긴 채 남는다.
 
     부르는 꼴:
         powershell -NoProfile -File change_doc.ps1 -Path <파일> -App Word|Excel|PPT -Ops <JSON 파일>
@@ -12,7 +12,8 @@
       - 기다림(기본 · 문서함) — 다른 손이 그 파일을 창에 띄우는 중이다. 떠 있는 앱에서 전체 경로가 같은 문서를 ``WaitSeconds`` 안에
         찾아 그 창에서 고치고 저장한다. 창은 닫지 않는다(문서함은 올리기가 닫는다)
       - ``-Open``(로컬 파일) — 한 번 찾아 열린 창이 있으면 그 창에서(사람의 저장 안 한 고침이 있으면 손대기 전에 멈춘다), 없으면 숨은
-        앱을 띄워 쓰기로 열고 고쳐 저장한 뒤 닫는다. 사람의 다른 문서와 앱은 그대로 둔다(office-session.ps1 의 규칙). 문서함 에이전트가 받은
+        앱을 띄워 쓰기로 열고 고쳐 저장한 뒤 닫는다. 사람의 다른 문서와 앱은 그대로 둔다(office-session.ps1 의 규칙). 띄운 워드 ·
+        엑셀이 여는 · 고치는 사이 서면 멈춤 지킴이 그 앱을 끊고 디스크의 파일은 그대로다(찾은 창 · 파워포인트 · 저장은 지키지 않는다). 문서함 에이전트가 받은
         파일 · 입힐 수 없는 꼴(PDF 따위) · 그 앱의 꼴이 아닌 파일은 받지 않는다
       - ``-CheckOnly`` — 문서 없이 가릴 못 할 까닭(아래 ops 의 꼴 · 그 앱이 받는가)만 가려 done · refused 로 끝난다. 앱을 띄우는 조각은
         안 싣는다
@@ -28,12 +29,13 @@
 
     내는 것: 표준 출력에 JSON 한 줄({"found":…,"opened":…,"applied":[{"op":…,"where":…}…],"saved":…,"why":…}, 문서를 고르고 고치다
     멈췄으면(stopped) 어느 바꿀 것이든 "state":{"reached":어디까지 갔나의 글,"window":창의 상태}, 이미 들어 거절했으면
-    "already":[{"op":…,"where":…}…], 거절 · 멈춤이면 "next":사람 말로 그대로 전할 다음 걸음 한 줄). ``opened`` 는 이
+    "already":[{"op":…,"where":…}…], 거절 · 멈춤이면 "next":다음 걸음 한 줄 — 거절이면 부른 모델이 할 일, 멈춤이면 사람에게
+    알릴 것과 물을 것). ``opened`` 는 이
     손이 문서를 제가 열었나(-Open 에서 열린 창이 없던 판)다. applied · already 의 줄마다의 칸은 바꿀 것마다의 파일 머리가 든다.
     종료 값과 창 상태 낱말은 곁의 값 파일 putback.json 의 열쇠로 이른다 — done 고치고 저장했다 · not_found 시한 안에 그 문서가 안 떴다 ·
     refused 못 고칠 까닭이 있어 **아무것도 안 고쳤다**(why — 문서를 찾기 전의 까닭이면 found 가 거짓이다) · stopped 고치다 멈췄다(applied
     까지 고쳤고 저장하지 않았다 — 찾은 창이면 그 판이 창에 떠 있고, 제가 연 문서면 저장 없이 닫아 디스크의 판이 그대로다). 창 상태는
-    untouched(안 건드렸다) · touched(옛 것과 새 것이 섞였다) · restored(옛 판으로 되돌렸다) · rebuilt(다 갈아 끼우고 저장만 못 했다)다.
+    untouched(안 건드렸다) · touched(옛 것과 새 것이 섞였다) · restored(옛 판으로 되돌렸다) · rebuilt(다 고치거나 갈아 끼우고 저장만 못 했다)다.
 
     못 고칠 까닭(ops 의 꼴 · 읽기 전용 · 구조나 보호로 잠긴 문서 · 이미 든 것 · 바꿀 것마다 문서 안에서 아는 것)을 다 가린 뒤에야
     문서를 건드린다 — 반쯤 고친 판을 안 남긴다. 저장은 다 된 뒤 끝에 한 번이다. 찾는 손 · 사람의 앱과 문서의 규칙과 끝내기 · 끝 정리는
@@ -70,6 +72,8 @@ $PUT_BACK_ECM_REFUSAL = ('문서함(ECM) 에이전트가 받은 파일이다 —
 $WD_NO_PROTECTION = -1
 # 손이 다르면서 어느 줄도 홀로 오는 말을 안 든 바꿀 것끼리 — {0} 바꿀 것 이름들
 $PUT_BACK_APART = '{0} 는 한 부름에 함께 못 준다 — 따로 부른다'
+# 띄운 앱이 고치는 사이 끝났는데 손이 오류 없이 돌아왔다(Invoke-OwnAppStep) — 끝난 앱은 속성을 빈 값으로 줘, 그 위의 답은 문서를 본 답이 아니다
+$PUT_BACK_APP_GONE = '띄운 앱이 고치는 사이 끝났다(멈춰 끊었거나 스스로 꺼졌다)'
 # 결과 줄의 next(Get-NextStep) — 거절 · 제가 연 문서의 멈춤 · 찾은 창의 멈춤(창 상태 낱말마다)
 $PUT_BACK_NEXT_REFUSED = '아무것도 안 고쳤다 — why 의 까닭을 풀어 다시 부른다(사람이 정할 것이면 사람에게 묻는다)'
 $PUT_BACK_NEXT_ALREADY = '앞 부름이 이미 입혔다 — 같은 부름을 다시 하지 않는다(why 가 아직 안 든 것을 대면 그것만 다시 부른다)'
@@ -78,7 +82,7 @@ $PUT_BACK_NEXT_WINDOW = @{
     $WINDOW_UNTOUCHED = '문서를 건드리기 전에 멈췄다 — 창의 판은 그대로다. 사람에게 까닭을 알리고 다시 부를지 묻는다'
     $WINDOW_TOUCHED   = '창에 옛 것과 새 것이 섞인 판이 저장 안 된 채 있다 — 사람에게 알리고 그 창의 판을 어떻게 할지(닫을지 · 직접 고칠지) 묻는다'
     $WINDOW_RESTORED  = '창의 판은 옛 판으로 되돌렸다(저장 안 한 고침은 없다) — 사람에게 까닭을 알리고 다시 부를지 묻는다'
-    $WINDOW_REBUILT   = '창에 다 갈아 끼운 새 판이 저장 안 된 채 있다 — 사람에게 알리고 그 판을 어떻게 할지(저장할지 · 버릴지) 묻는다'
+    $WINDOW_REBUILT   = '창에 다 고친 새 판이 저장 안 된 채 있다 — 사람에게 알리고 그 판을 어떻게 할지(저장할지 · 버릴지) 묻는다'
 }
 # ops 파일을 못 읽었다 — 안 가리면 PowerShell 오류와 종료 1 로 끝나 결과 줄 · 다음 걸음이 없다. {0} 파일 · {1} 그 까닭
 $PUT_BACK_UNREADABLE_OPS = 'ops 파일을 못 읽었다: {0} — {1}. 파일이 있고 JSON 개체 하나인지 · 열쇠가 대소문자만 달라 겹치지 않는지 본다'
@@ -95,9 +99,8 @@ function Write-Result([bool]$Found, $Applied, [bool]$Saved, [string]$Why, $State
 }
 
 function Get-NextStep([int]$Code, $State, [bool]$Opened, [int]$Already = 0) {
-    <# 결과 줄의 next — 모델이 사람 말로 그대로 전할 다음 걸음 한 줄. 거절은 why 의 까닭을 풀어 다시 부르되, 이미 든 것($Already)이 있는 거절은 앞 부름이
-       입힌 판이라 같은 부름을 되풀이하지 않는다. 멈춤은 사람에게 알리고 창의 판을 어떻게 할지
-       묻는다 — 제가 연 문서면 저장 없이 닫았고, 찾은 창이면 창 상태 낱말($WINDOW_*)마다 창에 무엇이 남았나가 다르다. 그 밖의 종료는 빈 글자 #>
+    <# 결과 줄의 next — 다음 걸음 한 줄. 거절은 부른 모델이 할 일이다(why 의 까닭을 풀어 다시 부른다) — 이미 든 것($Already)이 있는 거절은 앞 부름이
+       입힌 판이라 같은 부름을 되풀이하지 않는다. 멈춤은 사람에게 알리고 창의 판을 어떻게 할지 묻는다 — 제가 연 문서면 저장 없이 닫았고, 찾은 창이면 창 상태 낱말($WINDOW_*)마다 창에 무엇이 남았나가 다르다. 그 밖의 종료는 빈 글자 #>
     if ($Code -eq $EXIT_REFUSED) { if ($Already) { return $PUT_BACK_NEXT_ALREADY }; return $PUT_BACK_NEXT_REFUSED }
     if ($Code -ne $EXIT_STOPPED) { return '' }
     if ($Opened) { return $PUT_BACK_NEXT_CLOSED }
@@ -232,17 +235,30 @@ function Open-WritableDocument {
     return (Open-OwnedDocument -Kind $Kind -Collection $documents -Open $open)
 }
 
+function Invoke-OwnAppStep([hashtable]$Spawned, [string]$Kind, [scriptblock]$Step) {
+    <# 제가 띄운 앱(띄움 기록 ``Spawned``)에 거는 걸음 하나를 멈춤 지킴(Invoke-WithStallGuard) 안에서 돌려 낸 것을 낸다 — 숨은 앱은 사람이 못 누르는
+       창에 서면 오류 없이 매달린다. 걸음 사이에 앱이 끝났으면 걸음이 오류 없이 돌아왔어도 던진다 — 끝난 앱의 빈 속성에서 지은 거절을 답으로 안 낸다.
+       지키지 않고 그냥 돌리는 것 — 파워포인트(인스턴스가 하나라 그 사이 사람이 연 덱도 띄운 앱 안에 든다 — 끊으면 함께 사라진다) · 띄운 프로세스를 못 가린 앱.
+       -Job 은 안 준다 — 지킴은 그 사이 새로 뜬 PDF 변환 엔진을 Job 에 넣는데, 입히는 손은 PDF 를 안 열어 그 엔진은 사람의 워드 것이다.
+       ⚠ 저장은 이것으로 감싸지 않는다 — 저장하는 앱을 끊으면 디스크의 파일이 반쯤 쓰인 채 남을 수 있다 #>
+    $ownPid = if ($Kind -eq 'PPT') { 0 } else { Get-SpawnedPid -SpawnedPids $Spawned -AppName $Kind }
+    if (-not $ownPid) { return (& $Step) }
+    $answer = Invoke-WithStallGuard -AppPid $ownPid -Body $Step
+    if (-not (Get-SpawnedPid -SpawnedPids $Spawned -AppName $Kind)) { throw $PUT_BACK_APP_GONE }
+    return $answer
+}
+
 function Select-PutBackTarget([string]$Path, [string]$Kind, [bool]$Open, [int]$WaitSeconds) {
     <# 입힐 문서 — @{ Kind; Application; Document; Run(제가 열었으면 @{ Session; Spawned; Job; Path } · 찾은 창이면 $null) }, 못 찾으면 $null.
-       기다림 판은 열린 그 문서를 시한 안에 찾는다. -Open 판은 한 번 찾아 있으면 그 창, 없으면 숨은 앱을 띄워(New-OfficeApp) 쓰기로 연다
-       — 열다 지면 띄운 앱을 끝내고 던진다 #>
+       기다림 판은 열린 그 문서를 시한 안에 찾는다. -Open 판은 한 번 찾아 있으면 그 창, 없으면 숨은 앱을 띄워(New-OfficeApp) 쓰기로 연다(Invoke-OwnAppStep)
+       — 열다 지거나 서면 띄운 앱을 끝내고 던진다 #>
     $found = Find-OpenDocument -Kind $Kind -Path $Path -WaitSeconds $(if ($Open) { 0 } else { $WaitSeconds })
     if ($null -ne $found) { return @{ Kind = $Kind; Application = $found.Application; Document = $found.Document; Run = $null } }
     if (-not $Open) { return $null }
     $spawned = @{}
     $job = New-OfficeJob
     $application = New-OfficeApp -AppName $Kind -SpawnedPids ([ref]$spawned) -Job $job
-    try { $session = Open-WritableDocument -App $application -Kind $Kind -LiteralPath $Path }
+    try { $session = Invoke-OwnAppStep $spawned $Kind { Open-WritableDocument -App $application -Kind $Kind -LiteralPath $Path } }
     catch {
         Close-OfficeRun -AppByName @{ $Kind = $application } -SpawnedPids $spawned -Job $job -Paths @($Path)
         throw
@@ -319,11 +335,19 @@ $opened = $null -ne $target.Run -and $target.Run.Session.Owned
 $run = @{ Applied = New-Object System.Collections.ArrayList; Already = New-Object System.Collections.ArrayList
           State = @{ reached = ''; window = $WINDOW_UNTOUCHED } }
 $code, $why, $saved = $EXIT_DONE, '', $false
+$putStep = {
+    $refusal = Get-DocumentRefusal $target.Document ($Open -and -not $opened)
+    if ($refusal) { $refusal } else { Invoke-PutBack $target.Application $target.Document $opsSelection $spec $run }
+}
 try {
-    $why = Get-DocumentRefusal $target.Document ($Open -and -not $opened)
-    if (-not $why) { $why = Invoke-PutBack $target.Application $target.Document $opsSelection $spec $run }
+    $why = if ($null -eq $target.Run) { & $putStep } else { Invoke-OwnAppStep $target.Run.Spawned $target.Kind $putStep }
     if ($why) { $code = $EXIT_REFUSED }
-    elseif ($run.Applied.Count -or -not (Test-Clean $target.Document)) { $target.Document.Save(); $saved = $true }
+    elseif ($run.Applied.Count -or -not (Test-Clean $target.Document)) {
+        # 손이 다 고치고 돌아왔다 — 저장이 져도 섞인 판이 아니다
+        if ($run.Applied.Count -and $run.State.window -ne $WINDOW_REBUILT) { $run.State.window = $WINDOW_REBUILT; $run.State.reached = '다 고치고 저장하는 중' }
+        $target.Document.Save()
+        $saved = $true
+    }
 } catch {
     $code, $why = $EXIT_STOPPED, ('고치다 멈췄다: ' + $_.Exception.Message)
 } finally {

@@ -1,4 +1,5 @@
-"""보고 시각표 파일 — 사용자 폴더의 `daily-brief-schedule.json` 을 쓰는 한 자리와 사람 없는 실행이 읽는 길. 칸의 뜻은 `references/DESIGN-unattended.md` 「정한 시각의 보고」가 든다.
+"""보고 시각표 파일을 쓰고 읽는다 — 보고 시각 · 띄울 앱 · 이메일 보고와 문서함 읽기의 켜짐이 여기 적히고, 시각을 바꾸면 걸린 시계도 그 시각에 맞추며, 보고를 내리면 두 스위치도 함께 사라진다. 파일은 사용자 폴더의
+`daily-brief-schedule.json` 이고 쓰는 자리는 여기 하나다.
 
     setting, problem = load(folder)              # 안 걸었으면 (None, ""), 못 읽으면 (None, 까닭)
     followed = hang(folder, times, cli) · take_down(folder)   # 걸고 · 내리고, 걸린 시계도 그 시각에 맞춘다

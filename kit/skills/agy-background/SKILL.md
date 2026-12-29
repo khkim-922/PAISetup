@@ -6,6 +6,10 @@ disable-model-invocation: true
 
 # agy 에게 맡긴다
 
+<!-- drawn:fix-line · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
+> 고치는 일 — 이 스킬의 동작을 고치거나 코드를 찾는 일이면 `scripts/README.md` 한 장만 읽는다. 글을 고칠 일인지 코드를 고칠 일인지, 어느 파일의 어느 값인지가 거기서 정해진다
+<!-- /drawn:fix-line -->
+
 ## 부르는 꼴
 
 프롬프트를 파일로 쓰고 래퍼 하나로 띄운다. 인자 · 모델 고르기와 넘김 · 끝 줄의 칸 · 종료 값 · 이어 묻기는 `--help` 가 든다:
@@ -13,7 +17,8 @@ disable-model-invocation: true
     python "<이 스킬 폴더>/scripts/agy_bg.py" --help
 
 - **Claude 에서는** Bash 를 `run_in_background: true` 로 부르고 `pythonw` 로 띄운다 — 다른 것으로 감싸면 창이 뜬다. 끝 알림 뒤
-  `--out` 을 읽는다. 윈도 밖에서는 `python3`
+  `--out` 을 읽는다. 윈도 밖에서는 `python3`.
+  배경 셸의 시간 한도는 가장 길게(`timeout: 7200000`) 준다 — 기본 한도에서 셸이 끊기면 러너도 함께 끝나 답 파일에 끝 줄이 안 남는다.
 - **Codex 에서는** 콘솔 있는 `python` 으로 부르고 끝날 때까지 기다리되 **샌드박스 밖에서 돌린다** — 셸 호출에
   `sandbox_permissions: "require_escalated"` 와 허락을 묻는 한 줄(`justification`)을 싣는다. 샌드박스 안은 망이 닫혀 agy 가 첫
   요청에서 지고, 승인 정책이 `never` 인 자리(`codex exec` 기본)에서는 이 길이 없다

@@ -103,13 +103,18 @@
 
 ## 회사에서 잴 것 — 찾기 · 권한
 
+- 전사 검색이 0 건일 때 답에 `gsa_data_key` 가 오나 — 없는 낱말로 한 번 찾아 답의 칸을 본다. 손은 `gsa_error_key` 만 빈 채로 온 답을 0 건으로,
+  두 칸이 다 없거나 `MB_RTN_VALUE` 가 참이 아닌 답을 거절로 읽는다(`_answer_search`)
+- 받은 파일 이름에 문서 열쇠가 안 든 문서가 있나 — 이름에 `/` · `&` 가 든 문서, 한글 · 옛 꼴 문서를 `read` 로 받아 받는 자리의 이름을 열기
+  답의 `MS_FILE_NAME` 과 견준다. 손은 그런 파일을 보기에서만, 새로 선 것이 하나뿐일 때만 받는다(`keyless`)
+- 「보기(최신버전)」 걸음만 거절되고 판 이력은 읽히는 문서가 있나 — 있으면 `edit` 가 판 이력의 `CURRENT` 줄로 지금 판을 가린다
 - 전사 검색 줄의 `ECM_MODIFY_DATE` 와 목록 줄의 고친 날이 늘 같은가 — 검색엔진은 등록 뒤 곧바로 걸렸다(잰 한 판)
 - 태그로 전사 검색(`ecmtaglist`) · 결재 문서 거르기(`approval`) — 칸은 아래 「읽기지만 안 지은 것」 줄에 있다. 안 보냈다
 - 권한 사람 줄의 `MS_EMAIL_ID` 가 메일 ID(@ 앞)만 드나 — 손은 ID · 온 주소를 다 받아 견준다
 - `link` 가 열쇠만으로 지은 링크(아래 「URL 복사」의 꼴)가 회사 Edge 에서 열리나 — 16진 글자의 대소문자 · 화면이 내는 링크와 글자째
   같은가를 화면의 「URL 복사」 한 번과 견준다. 그 링크가 다음 판이 오른 뒤에도 문서를 여나(지금 판을 여나 · 그 판을 여나)
 - 「보기(최신버전)」 걸음(`OpenContents-service&view=true&…&MS_CURRENT_YN=T`)이 활용 건수의 열람을 하나 올리나 — `read` · `open` ·
-  `checkin` · `link` 가 그 걸음으로 지금 판을 묻는다. `versions --more` 의 열람 수로는 못 잰다: 소유자의 문서에서 그 걸음 세 번 앞뒤도,
+  `edit` · `checkin` · `link` · `mail-attach` · `latest` · `versions` 가 그 걸음으로 지금 판을 묻는다. `versions --more` 의 열람 수로는 못 잰다: 소유자의 문서에서 그 걸음 세 번 앞뒤도,
   `read` · `open` 으로 받은 뒤에도 0 이었다(아래 「지난 판 열쇠로 읽기 · 띄우기」). 소유자가 아닌 사람의 문서 · 다른 자리의 기록으로 잰다
 
 ## 회사에서 잰 것 — 화면에 있는데 손가락이 없던 것 (2026-11-19)
@@ -134,6 +139,9 @@
   이력에 한 줄(같은 등급 → 같은 등급)을 남겼다
 - **우클릭 메뉴(지금 할 수 있는 것)** — `POST ajaxAction.do?ServiceName=GetContextMenu-service&isHTML=T` 몸 `formId=F_LIST_MYDOC&
   itemObjIds=<열쇠>&IsChorme=T` → `ML_MENU_LIST[{MS_DD_VALUE, MB_IS_ENABLED}]`. 조회다. 잠긴 판에는 편집 꺼짐 · 편집완료 · 편집취소 켜짐
+- **편집 잠금** — 속성 화면의 권한 칸 주소(`roleAssignEdit.jsp?…`)가 `lockStatus` 와 `lockOwnerName` 을 싣는다. 편집으로 잠긴 문서가
+  `lockStatus=F` 에 `lockOwnerName` 만 찬 꼴로 왔다(2026-12-28 회사 PC · 안 잠긴 문서는 그 칸이 빈다). 그래서 둘 가운데 하나라도 잠김을
+  이르면 잠긴 것으로 본다(`PropertyPage.locked`). 안 잰 것 — `lockStatus=T` 가 어느 때 오나
 - **잠근 이가 나인가** — `CheckOutCheckIn-service&checkuser=true&MS_OBJECT_ID=` → `MS_IS_CHECKOUT_EQUAL` T|F. 안 잠긴 문서도 F
 - **편집취소** — 화면의 차례는 서버 걸음 `CheckOutCheckIn-service&cancelcheckout=true&MS_OBJECT_ID=`(성공 답 · `MS_CHECKOUT_PATH` ·
   `MS_CANCEL_CHECKOUT_FOLDER`)과 에이전트 웹소켓 한 줄 `cancelcheckout␈<열쇠>` 다. **잠금을 푸는 것은 에이전트 줄이다** — 서버 걸음만
@@ -318,7 +326,7 @@
 - 편집 열기는 `CheckOutCheckIn-service&checkout=true&MS_OBJECT_ID=<16 hex>` 가 서버에서 잠그고 같은 세 값을 준다(`MB_RTN_VALUE`
   가 참이면 실패 코드가 같이 와도 선다). 줄의 셋째 값이 `EDIT_NOCHECKIN` 이면 에이전트가 `CHECKOUT` 아래에 받아 읽기 쓰기로
   연다. 받은 이름은 `<이름>_<문서 열쇠>_<계정>.<꼴>` 이다 — `checkin_document` 가 이름 속 열쇠로 그 문서를 알아본다.
-  받을 때는 이름을 짓지 않고 새로 생긴 파일을 집는다(xlsx 로 쟀다 · docx · pptx 는 안 쟀다)
+  받을 때는 이름을 짓지 않고, 새로 생긴 파일 가운데 이름에 그 문서 열쇠가 든 것을 집는다(xlsx 로 쟀다 · docx · pptx 는 안 쟀다)
 - 편집완료 창은 고친 문서를 저장해 닫으면 뜬다(저장과 닫기를 한 손이 이어 한 판) — 같은 앱에 사람의 다른 문서가 남아 앱이 떠 있어도
   뜬다. 고친 것 없이 닫으면 창 없이 잠금만 풀린다. 창 속은 웹 화면이고 판 라디오
   `choice_version` 의 기본은 지금 판(덮어쓰기)이다 — 지금 판보다 큰 값이 꼭 하나일 때만 그것을 고르고, 아니면 아무것도 안 누른다. 수정 내용 칸은 `version_desc` · 저장은 그 화면의

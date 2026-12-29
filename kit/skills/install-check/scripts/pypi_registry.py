@@ -2,7 +2,8 @@
 
 부르는 꼴 — ``facts(name, version)``. ``version`` 이 비면 최신 판으로 푼다.
 내는 것 — 사실 사전(``collect.gather`` 가 ``facts`` 칸에 싣는다). 프로젝트가 없으면(악성으로 내려간 것도 여기다) ``status`` 에 ``missing``.
-던지는 것 — ``net.Unreached``(PyPI 에 못 닿음). 프로젝트 상태 · 내려받기는 따로 묻고, 못 닿으면 그 칸만 비운다.
+던지는 것 — ``net.Unreached``(PyPI 에 못 닿음). 프로젝트 상태 · 내려받기는 따로 묻고, 못 닿으면 그 칸만 비우고 ``missed`` 에 적는다
+(``coverage`` 의 줄이 된다).
 
 압축본은 wheel 을 고른다 — sdist 는 설치할 때 ``setup.py`` 를 돌리므로, wheel 이 없으면 sdist 를 고르되 ``sdist_only`` 로 알린다.
 """
@@ -39,21 +40,23 @@ def _license(info: dict) -> list[str]:
     return found
 
 
-def _project_status(name: str) -> str | None:
+def _project_status(name: str, missed: list) -> str | None:
     try:
         simple = get_json(
             PYPI_SIMPLE.format(name=name), "PyPI simple", accept=PYPI_SIMPLE_ACCEPT
         )
-    except Unreached:
+    except Unreached as error:
+        missed.append(error.line())
         return None
     status = (simple or {}).get("project-status") or {}
     return status.get("status")
 
 
-def _weekly_downloads(name: str) -> int | None:
+def _weekly_downloads(name: str, missed: list) -> int | None:
     try:
         recent = get_json(PYPISTATS_RECENT.format(name=name), "pypistats")
-    except Unreached:
+    except Unreached as error:
+        missed.append(error.line())
         return None
     return ((recent or {}).get("data") or {}).get("last_week")
 
@@ -118,10 +121,10 @@ def facts(name: str, version: str | None) -> dict:
         for f in files_
         if f.get("upload_time_iso_8601")
     )
-    status = []
+    status, missed = [], []
     if any(f.get("yanked") for f in files):
         status.append("yanked")
-    project_status = _project_status(name)
+    project_status = _project_status(name, missed)
     if project_status and project_status != "active":
         status.append(project_status)
     artifact, sdist_only = _artifact(files)
@@ -139,10 +142,11 @@ def facts(name: str, version: str | None) -> dict:
         "first_published": every_upload[0] if every_upload else None,
         "latest_published": latest_uploads[0] if latest_uploads else None,
         "maintainers": None,
-        "weekly_downloads": _weekly_downloads(name),
+        "weekly_downloads": _weekly_downloads(name, missed),
         "install_scripts": {},
         "provenance": None,
         "status": status,
+        "missed": missed,
         "repo": repo,
         "description": info.get("summary"),
         "known_vulnerabilities": len(release.get("vulnerabilities") or []),

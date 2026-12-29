@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    DRM 환경에서 슬라이드를 화면 캡처로 취득한다 — 육안 QA 용.
+    덱의 고른 장(안 주면 첫 장)을 슬라이드쇼로 띄워 지면만 화면에서 찍는다 — 쇼 창이 앞으로 안 나오면 엉뚱한 창을 찍지 않고 멈추고, 장마다 그림이 멎기를 얼마나 기다리나, 앞서 찍은 장을 다시 쓰나가 여기서 정해진다.
 
 .DESCRIPTION
     슬라이드쇼로 화면에 띄우고 `Graphics.CopyFromScreen()` 으로 화면 버퍼를 읽어 지면만 집고, 줄인 WebP 로 낸다(못 줄이면 PNG).
@@ -73,24 +73,28 @@ public class Fg {
 [void][Fg]::SetProcessDPIAware()
 
 # 쇼 창을 기다리는 횟수와 틈(ms) — 바로 물으면 null 이 온다
-$SHOW_WAIT_TRIES = 25
-$SHOW_WAIT_MS = 300
+$SHOW_WAIT_TRIES = 25  # 슬라이드쇼 창이 뜨기를 다시 묻는 횟수
+$SHOW_WAIT_MS = 300  # 슬라이드쇼 창을 다시 묻기까지의 틈(ms)
 # 쇼 창을 앞으로 올려 보는 횟수와 걸음 사이의 틈(ms) — Alt 로 전경 잠금을 푼 뒤 · 앞으로 올린 뒤 · 올라왔나를 다시 보는 틈
-$FRONT_TRIES = 6
+$FRONT_TRIES = 6  # 쇼 창을 앞으로 올려 보는 횟수(다 해도 안 올라오면 찍지 않고 멈춘다)
 $ALT_SETTLE_MS = 250
 $ACTIVATE_SETTLE_MS = 350
 $FRONT_POLL_MS = 50
 # 장 그림을 집는 틈(ms) · 그림이 그대로여야 멎은 것으로 보는 동안(ms — 느린 넘기기 효과는 한 틈 사이에 거의 안 바뀌어, 한 틈의 견줌으로는
 # 효과 가운데를 멎은 것으로 읽는다) · 한 색으로 볼 밝기 폭(0~255 — 그려지기 전의 빈 쇼 창은 한 색이다). 멎었다고 볼 차는 Acrobat 쪽 받기(acrobat-pages.ps1)의 $SHOT_STILL_DIFF
-$DRAWN_POLL_MS = 150
-$DRAWN_STILL_MS = 600
+$DRAWN_POLL_MS = 150  # 장이 다 그려졌나를 다시 보는 틈(ms)
+$DRAWN_STILL_MS = 600  # 그림이 이만큼 그대로면 다 그려진 것으로 보고 찍는다(ms)
 $BLANK_SPREAD = 4
 # 쇼 포인터 꼴 — 늘 숨김(ppSlideShowPointerAlwaysHidden)
 $PP_POINTER_HIDDEN = 3
-# 장 그림의 이름 — 남기는 판에서 긴 변을 줬을 때만 그 값을 단다(안 준 판은 줄이는 손의 기본 눈금이라 달 값이 없다)
+# 장 그림의 이름 — 꼬리는 남기는 판에만 단다: 애니메이션을 끄고 찍은 장의 표지($SHOWN_TAG)와, 긴 변을 줬으면 그 값(안 준 판은 줄이는 손의 기본
+# 눈금이라 달 값이 없다)
 $SLIDE_NAME = 'slide-{0}{1}'
-# 그 장으로 남긴 것 전부 — 긴 변을 안 준 판(slide-<장>.webp)과 준 판(slide-<장>.e<긴 변>.webp). 다른 장 · 그림만 뜬 것은 안 걸린다
-$KEPT_SLIDE_PATTERN = '^' + ($SLIDE_NAME -f '{0}', '(\.e\d+)?') + [regex]::Escape($KEPT_SHOT_EXT) + '$'
+# 눌러야 나타나는 글 · 그림까지 다 나타난 채 찍은 장의 표지 — 남긴 그림은 이 표지가 있는 것만 답으로 쓴다. 표지가 없는 그림(사람이 열어 둔 덱을 찍은 것
+# 따위)은 무엇이 빠졌는지 모른다
+$SHOWN_TAG = '.shown'
+# 그 장으로 남긴 것 전부 — 표지가 있든 없든, 긴 변을 안 준 판(slide-<장>.shown.webp)과 준 판(slide-<장>.shown.e<긴 변>.webp). 다른 장 · 그림만 뜬 것은 안 걸린다
+$KEPT_SLIDE_PATTERN = '^' + ($SLIDE_NAME -f '{0}', ('({0})?(\.e\d+)?' -f [regex]::Escape($SHOWN_TAG))) + [regex]::Escape($KEPT_SHOT_EXT) + '$'
 
 # ── 말 ─────────────────────────────────────────────────────────────────
 $NO_SLIDES = 'Slides 에 슬라이드 번호가 없다'
@@ -102,10 +106,11 @@ $SHOW_COUNT_UNKNOWN = '못 읽음'
 $NO_ERROR = '없음'
 $CLIP_WHOLE_SCREEN = '지면 치수를 못 읽어 화면을 통째로 찍는다 ({0}x{1}) — 띠까지 값을 문다'
 $CLIP_PAGE_ONLY = '  지면만 집는다 — {0}x{1} @ {2},{3}   (화면 {4}x{5} · 띠 {6:N0}%)'
+$ANIMATION_KEPT = '사람이 열어 둔 덱이라 그 덱의 애니메이션 설정을 안 바꿨다 — 눌러야 나타나는 글 · 그림은 빠진 채 찍힌다. 다음 부름은 이 그림으로 답하지 않는다. 다 보이게 찍으려면 덱을 닫고 다시 부른다'
 $SHOW_NOT_FRONT = '슬라이드쇼 창이 전경으로 오지 않았다 — 다른 창이 찍힐 자리라 멈춘다'
 
 # ── 남긴 장 그림 ────────────────────────────────────────────────────────
-# 남긴 글자 곁의 폴더(Get-KeptShotDir)에 「slide-<장>.webp」(-MaxEdge 를 준 판은 「slide-<장>.e<긴 변>.webp」)가 있는 장은 안 찍는다.
+# 남긴 글자 곁의 폴더(Get-KeptShotDir)에 「slide-<장>.shown.webp」(-MaxEdge 를 준 판은 「slide-<장>.shown.e<긴 변>.webp」)가 있는 장은 안 찍는다.
 # PNG 로 남은 장(줄이기가 졌다)은 남긴 것으로 치지 않는다 — 다시 찍어 줄이기를 한 번 더 해 본다
 
 function Assert-SlidesGiven([int[]]$Slides) {
@@ -118,25 +123,26 @@ function Get-KeptSlidesMatch([int[]]$Slides) {
     return ((@($Slides | ForEach-Object { '(?:' + ($KEPT_SLIDE_PATTERN -f $_) + ')' })) -join '|')
 }
 
-function Get-SlideEdgeTag {
-    <# 장 그림 이름의 긴 변 꼬리 — 남기는 판에서 긴 변을 줬을 때만 「.e<긴 변>」. 셈 #>
-    param([string]$KeepDir, [int]$MaxEdge)
-    if ($KeepDir) { return (Format-EdgeTag -MaxEdge $MaxEdge) }
-    return ''
+function Get-SlideTag {
+    <# 장 그림 이름의 꼬리 — 남기는 판이면 다 나타난 채 찍은 표지($SHOWN_TAG)와, 긴 변을 줬을 때 「.e<긴 변>」. -Shown 이 거짓이면(사람이 열어 둔
+       덱이라 애니메이션을 못 껐다) 표지를 뺀다. 남기지 않는 판은 빈 글. 셈 #>
+    param([string]$KeepDir, [int]$MaxEdge, [bool]$Shown = $true)
+    if (-not $KeepDir) { return '' }
+    return "$(if ($Shown) { $SHOWN_TAG })$(Format-EdgeTag -MaxEdge $MaxEdge)"
 }
 
-function Get-SlideStem([int]$N, [string]$EdgeTag) {
+function Get-SlideStem([int]$N, [string]$Tag) {
     <# 장 그림의 이름(확장자 없이). 셈 #>
-    return ($SLIDE_NAME -f $N, $EdgeTag)
+    return ($SLIDE_NAME -f $N, $Tag)
 }
 
 function Find-KeptSlides {
-    <# 남긴 자리에 WebP 로 남은 장을 찾는다 — 내는 것: 장 번호 → 그림 경로 해시(남기지 않는 판은 빈 해시). 남긴 자리 #>
-    param([string]$KeepDir, [int[]]$Slides, [string]$EdgeTag)
+    <# 남긴 자리에 그 꼬리(-Tag — Get-SlideTag)의 WebP 로 남은 장을 찾는다 — 내는 것: 장 번호 → 그림 경로 해시(남기지 않는 판은 빈 해시). 남긴 자리 #>
+    param([string]$KeepDir, [int[]]$Slides, [string]$Tag)
     $found = @{}
     if (-not $KeepDir) { return $found }
     foreach ($n in $Slides) {
-        $keptShot = Join-Path $KeepDir ((Get-SlideStem $n $EdgeTag) + $KEPT_SHOT_EXT)
+        $keptShot = Join-Path $KeepDir ((Get-SlideStem $n $Tag) + $KEPT_SHOT_EXT)
         if (Test-Path -LiteralPath $keptShot) { $found[$n] = $keptShot }
     }
     return $found
@@ -177,9 +183,11 @@ function Set-ShotResults {
 
 function Start-SlideShow {
     <# 발표자 보기를 끄고 쇼를 띄운다 — 모니터가 둘이면 파워포인트가 발표자 보기를 띄워 이 창에는 잘린 슬라이드와 다음 장 미리보기가
-       찍히므로 쇼를 띄우기 전에 끈다. 파워포인트 #>
-    param($Pres)
+       찍히므로 쇼를 띄우기 전에 끈다. 애니메이션도 끈다 — 장으로 바로 넘기면 누르기 전의 상태라, 눌러야 나타나는 글 · 그림이 빠진 채 찍힌다.
+       이 판이 연 덱(-Owned)만이다: 그 설정은 덱에 남아 사람의 덱을 고친 것이 된다(그 판은 그렇다고 경고한다). 파워포인트 #>
+    param($Pres, [bool]$Owned)
     $Pres.SlideShowSettings.ShowPresenterView = 0
+    if ($Owned) { $Pres.SlideShowSettings.ShowWithAnimation = 0 } else { Write-Warning $ANIMATION_KEPT }
     $Pres.SlideShowSettings.Run() | Out-Null
 }
 
@@ -353,9 +361,9 @@ function New-ShellKeys {
     return (New-Object -ComObject WScript.Shell)
 }
 
-function Get-SlidePngPath([string]$OutRoot, [int]$N, [string]$EdgeTag) {
+function Get-SlidePngPath([string]$OutRoot, [int]$N, [string]$Tag) {
     <# 찍은 장을 쓸 PNG 경로 — 줄인 뒤 같은 이름의 WebP 가 남는다. 셈 #>
-    return (Join-Path $OutRoot ((Get-SlideStem $N $EdgeTag) + '.png'))
+    return (Join-Path $OutRoot ((Get-SlideStem $N $Tag) + '.png'))
 }
 
 function Close-SlideShow {
@@ -372,7 +380,7 @@ function Invoke-SlideShots {
        「그런 장이 없다」로 던진다) → 쇼 띄우기 → 쇼 창 기다리기 → 포인터 숨기기 → 지면 자리 셈과 그 말 → 장마다(넘기기 → 다 그린 그림 받기 → 쓰기) → 끝 정리.
        띄우고 여는 것을 장들을 찍은 것을 모두 멈춤 지킴(Invoke-WithStallGuard — -AppPid 는 이 판이 띄운 그 앱)이 감싼다: 앱은 못 여는 파일에서
        오류 없이 몇 분을 서 있다. 화면을 가져간다. 내는 것: @{ N = 장 번호; Png } 들 #>
-    param([string]$Full, [int[]]$Shoot, [string]$OutRoot, [string]$EdgeTag, [int]$Wait, [hashtable]$SpawnedPids, [IntPtr]$Job)
+    param([string]$Full, [int[]]$Shoot, [string]$OutRoot, [string]$KeepDir, [int]$MaxEdge, [int]$Wait, [hashtable]$SpawnedPids, [IntPtr]$Job)
     $ws = $null
     $ppt = $null
     $session = $null
@@ -392,7 +400,8 @@ function Invoke-SlideShots {
             $pres = $Run.Session.Document
             # 쇼를 띄우기 전에 장 번호를 덱에 댄다 — 범위 밖 번호는 쇼의 넘기기에서 날 COM 오류로 지고 앞서 찍은 장까지 버려진다
             Assert-PickInRange -Picked $Shoot -Count ([int]$pres.Slides.Count) -Unit '장'
-            Start-SlideShow -Pres $pres
+            Start-SlideShow -Pres $pres -Owned $Run.Session.Owned
+            $tag = Get-SlideTag -KeepDir $KeepDir -MaxEdge $MaxEdge -Shown $Run.Session.Owned
             $Run.Show = Wait-SlideShowWindow -Pres $pres -Ppt $ppt
             Hide-ShowPointer -Show $Run.Show
             $screen = Get-PrimaryScreen
@@ -407,7 +416,7 @@ function Invoke-SlideShots {
                 }
                 Select-ShowSlide -Show $Run.Show -N $n
                 $shot = Get-SlideShot -Ws $ws -Show $Run.Show -ShowHandle $showHandle -AppPid $appPid -Rect $clip.Rect -Wait $Wait -Before $Run.Last
-                $png = Get-SlidePngPath -OutRoot $OutRoot -N $n -EdgeTag $EdgeTag
+                $png = Get-SlidePngPath -OutRoot $OutRoot -N $n -Tag $tag
                 $shot.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
                 if ($Run.Last) { $Run.Last.Dispose() }
                 $Run.Last = $shot
@@ -437,8 +446,7 @@ if ($NoKeep) {
 } else {
     $keepDir = Open-DocKeepDir -LiteralPath $full -Failed $KEEP_DIR_FAILED
 }
-$edgeTag = Get-SlideEdgeTag -KeepDir $keepDir -MaxEdge $MaxEdge
-$result = Find-KeptSlides -KeepDir $keepDir -Slides $slideList -EdgeTag $edgeTag   # 장 번호 → 낼 그림
+$result = Find-KeptSlides -KeepDir $keepDir -Slides $slideList -Tag (Get-SlideTag -KeepDir $keepDir -MaxEdge $MaxEdge)   # 장 번호 → 낼 그림
 $keptCount = $result.Count
 $toShoot = @(Select-SlidesToShoot -Slides $slideList -Result $result)
 if ($toShoot.Count -eq 0) {
@@ -454,7 +462,7 @@ $outRoot = Open-ShotOutDir -KeepDir $keepDir -OutDir $OutDir -Sub $SHOT_TEMP_SLI
 # New-OfficeApp 이 여기 적어 끝에서 그 앱을 안 끈다
 $spawnedPids = @{}
 $officeJob = New-OfficeJob
-$made = @(Invoke-SlideShots -Full $full -Shoot $toShoot -OutRoot $outRoot -EdgeTag $edgeTag -Wait $Wait -SpawnedPids $spawnedPids -Job $officeJob)
+$made = @(Invoke-SlideShots -Full $full -Shoot $toShoot -OutRoot $outRoot -KeepDir $keepDir -MaxEdge $MaxEdge -Wait $Wait -SpawnedPids $spawnedPids -Job $officeJob)
 
 # 찍은 장을 한 번에 줄인다 — 못 줄인 장은 PNG 로 나가고 남긴 것으로 안 친다(위 「남긴 장 그림」)
 $converted = Convert-ShotsToWebp -Png @($made | ForEach-Object { $_.Png }) -MaxEdge $MaxEdge

@@ -22,7 +22,7 @@
 꼴이 바뀌면 이 절과 `scripts/agenda_shapes.py`(잰 꼴의 상수)를 함께 고친다.
 
 - 일정은 메일함 밖의 따로 선 앱이다 — `http://pcfca0N.posco.net/02/cal/calperson<NN>.nsf`. 서버 · 번호가 사람마다 다르다 — 손은 잰
-  기본(`DEFAULT_APP_URL`)으로 일정함 목록을 물어 내 줄의 서버 · DB 로 옮긴다(아래 줄). 목록이 안 읽히는 사람은 Edge 에서 메일 →
+  기본(`DEFAULT_APP_URL`)으로 일정함 목록을 물어 내 줄의 서버 · DB 로 옮긴다(아래 줄 — 받은 주소 · 남긴 주소도 같다). 목록이 안 읽히는 사람은 Edge 에서 메일 →
   일정을 열어 주소창에서 받는다
 - 일정함 목록은 묻는 DB 가 아니라 세션 주인을 따라 답한다 — 내 줄(`kind=PEO`)이 `calhost`(호스트 이름 · `pcfca03.posco.net` 꼴) ·
   `caldbpath`(`02/cal/calperson32.nsf` 꼴) · `caldbserver` 를 든다. 남의 일정 DB(`pcfca01` 의 다른 번호)로 물어도 내 줄이 왔다. 서버는
@@ -168,6 +168,8 @@
   지금 손은 제목 · 장소 · 시각만 고친다
 - 알림 걸기 — 상세 화면의 `reminders="email^30,popup^10"` · `reminders_mail` · `reminders_pop`(분)이 서는지 — 울리는 것은 그 시각이 와야 잰다
 - 반복 넣기 · 회차 지우기 — 위 「반복 넣기 · 지우기」의 칸으로 시험 반복 하나를 넣고 `deleteType=current` 가 그 회차만 걷는지
+- 장소를 안 주고 넣은 일정의 장소 칸 — 손은 등록 화면이 채워 온 `EventArea` 를 그대로 보내고 미리 보기에는 장소가 없다. 회사 PC 에서 장소
+  없이 하나 넣어 `event <id>` 의 장소가 차 있으면 그 값을 미리 보기에 싣는다
 - 회사의 근무 시간 · 점심 시간 — 모두 비는 때(`show --free`)의 기본 구간(`WORK_HOURS`)은 짐작이고 점심을 안 뺀다
 - 여러 날 하루 종일 · 여러 날 일정의 줄 꼴(위 「안 잰 것」) — 재 오면 모두 비는 때의 `busy_of` 가 짐작(`assumed`) 없이 센다
 - 거절한 초대가 내 일정 줄에 남는지와 그 `attRsponseStatus` 값 — 지금은 줄에 선 초대를 다 바쁜 때로 센다

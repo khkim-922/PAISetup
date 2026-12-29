@@ -1,4 +1,4 @@
-"""훑기 한 판 — 뿌리를 받아 고른 축마다 언어별로 누가 재나를 대고 그 셈의 줄을 내고, 그 축에 심은 대조를 돌려 CONTROL 줄을 낸다.
+"""훑기 한 판의 입구 — 고른 축을 하나씩 차례로 돌려 언어별로 누가 재나 · 찾은 것 · 심은 대조의 줄을 찍는다.
 
     python -X utf8 -I sweep.py <뿌리> [--axis <축> ...] [--refs <참조 나무 뿌리>] [--allow <허용 목록 파일> ...] [--specimens]
     python -X utf8 -I sweep.py --self-check [--axis <축> ...]
@@ -33,7 +33,7 @@ import top_flow  # noqa: E402
 from rules import AXES  # noqa: E402
 from sweep_base import Field  # noqa: E402
 
-# 축마다 붙는 우리 더하기 손가락 — 표준이 없는 자리의 몫이다(까닭은 스킬 글 「기계 훑기 — 축마다 누가 재나」)
+# 축마다 붙는 우리 더하기 손가락 — 표준이 없는 자리의 몫이다(까닭은 ``references/SOURCES.md`` 의 손가락 표)
 ADDS: dict[str, tuple[ModuleType, ...]] = {
     "copies": (same_bodies,), "top_flow": (top_flow,), "cycles": (loads,), "handout": (handout_names,), "entries": (entries,),
     "start_guards": (start_guards,), "history": (history,), "mirrors": (mirrors,),

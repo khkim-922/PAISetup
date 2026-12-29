@@ -45,8 +45,9 @@
   문서를 지은 자격이나 관리자(서버 PC 앞)에게만 연다
 - 잠긴 문서를 읽는 코드 — `GET /api/pcread` 의 꾸러미와 그 답의 꼴(atelier `app/pcread.py` 머리말). 봉투를 알아보는 머리 바이트
   (`locked.HEAD`)는 atelier `app/readspec.py` 의 `DRM_HEAD` 의 손사본이다 — Fasoo 가 정한 값이라 아뜰리에가 바꾸지 않는다
-- 화면에 붙인 잠긴 문서를 건네받는 문(`/api/pc/next` · `/api/pc/beat` · `/api/pc/done`) — atelier `docs/reference/http-api.md` §5. 읽는 중을 알리는
+- 화면에 붙인 잠긴 문서와 고칠 지면을 건네받는 문(`/api/pc/next` · `/api/pc/beat` · `/api/pc/done`) — atelier `docs/reference/http-api.md` §5. 하는 중을 알리는
   간격(`pc_reader.BEAT_S`)은 저쪽 `config.PC_GONE_S` 보다 넉넉히 짧아야 한다 — 손으로 따라간다
+- 지면을 찍는 코드 — 같은 꾸러미의 입구 `app.pcshot`(atelier `app/pcshot.py` 머리말). 그 코드가 부르는 파이썬 패키지의 이름(`eye.PARTS`)은 손으로 따라간다
 - 넘김 표 문(`/api/handoff` · `/api/handoff/take`) — atelier `docs/reference/http-api.md` §5
 
 ## 회사에서 잴 것

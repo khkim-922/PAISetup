@@ -1,4 +1,4 @@
-"""아뜰리에 서버의 문 — 문 하나에 조각 하나로, 자격 머리를 실어 두드리고 답을 낸다.
+"""아뜰리에 서버의 주소와 쓸 모델(회사 GPT · Copilot · 내 키)과 그 키를 정해 추천 · 렌더 · 고치기 · 문서함을 부르고, 키가 없거나 거절되거나 서버에 못 닿으면 다른 모델로 넘어가지 않고 까닭과 바꾸는 법을 들어 멈춘다.
 
 서버는 ``URL_ENV`` · 없으면 ``DEFAULT_URL`` 이다. 갈래 · 모델은 ``PROVIDER_ENV`` · ``MODEL_ENV`` 로 바꾸고, 비우면 ``PROVIDER`` ·
 ``MODEL`` 이다 — Copilot 앱이 불렀거나(``in_copilot``) 회사 키 없이 Copilot 토큰(``COPILOT_KEY_ENVS`` 차례)이 든 자리는 ``COPILOT_PROVIDER``
@@ -22,9 +22,10 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
+from atelier_host import ATELIER_HOST
 from stop import EXIT_CONFIG, EXIT_FAIL, Stop
 
-DEFAULT_URL = "http://192.168.221.83:8765"   # 사내 아뜰리에 서버
+DEFAULT_URL = f"{ATELIER_HOST}:8765"   # 사내 아뜰리에 서버
 URL_ENV = "ATELIER_URL"
 KEY_ENV = "ANTHROPIC_AUTH_TOKEN"   # 설치가 까는 회사 게이트웨이 키 — 아뜰리에의 회사 묶음(회사 Claude · 회사 GPT)이 같은 키를 받는다
 GOOGLE_KEY_ENV = "GOOGLE_API_KEY"   # 「내 키로 Gemini」 갈래의 구글 키 — ⚠ `GEMINI_API_KEY` 는 사내 Gemini CLI 가 회사 키를 심는 이름이라 안 읽는다(서버의 구글 묶음도 같다)
@@ -50,7 +51,7 @@ COPILOT_PROVIDER = "copilot"       # 아뜰리에의 「내 Copilot 구독」 �
 # 이 스크립트를 부른 앱의 표지 — 앱이 제가 띄운 명령에 심는 환경값이다. 데스크톱 앱도 Copilot CLI 와 같은 런타임으로 명령을 띄운다
 COPILOT_MARKS = ("COPILOT_AGENT_SESSION_ID", "COPILOT_CLI")
 OTHER_APP_MARKS = ("CLAUDECODE", "CODEX_THREAD_ID")   # Claude Code · Codex
-MODEL = "gpt-6.1-sol"              # 그 갈래에서 빠른 쪽 — 화면의 알아서 만들기보다 빨리 돌리려는 판
+MODEL = "gpt-6.1-sol"              # 모델을 안 짚었을 때 회사 GPT 로 쓰는 모델 — 화면의 알아서 만들기보다 빨리 돌리려는 판
 PROVIDER_ENV = "ATELIER_REPORT_PROVIDER"   # 서버의 `ATELIER_PROVIDER`(제 기본 갈래)와 이름을 가른다 — 같은 PC 에서 서버를 띄우면 그 값을 서버도 읽는다
 MODEL_ENV = "ATELIER_REPORT_MODEL"
 # 키 묶음 → 그 키가 없거나 거절됐을 때 사람에게 건넬 다음 걸음
@@ -69,7 +70,7 @@ KEY_REFUSED = 401                  # 서버가 「저쪽이 키 · 토큰을 안
 MAYBE_KEY_REFUSED = (403, 500)     # 한도 · 정책의 거절이 다른 까닭과 섞여 오는 상태 — 서버의 말로만 갈린다
 NO_SUCH_DOOR = 404                 # 그 문이 아직 없는 서버가 내는 상태
 REQUEST_TIMEOUT_S = 1800           # 렌더 · 고치기 한 문의 상한 — 서버가 게이트웨이를 기다리는 시한(ATELIER_TIMEOUT_S)보다 길게
-READING_TIMEOUT_S = 60             # 늘 떠 있는 읽는 손의 한 번 — 문서 하나가 오가는 데 넉넉하고, 매달린 연결에 하루를 안 잃는다
+READING_TIMEOUT_S = 60             # 늘 떠 있는 손(`pc_reader`)이 서버에 한 번 묻고 답을 기다리는 시한(초) — 문서 하나가 오가는 데 넉넉하고, 매달린 연결에 하루를 안 잃는다
 HTML_SUFFIX, PDF_SUFFIX = ".html", ".pdf"   # 판이 서버에 선 두 꼴 — PDF 는 장표 판만 낸다
 PROBE_TIMEOUT_S = 3                # 떠 있나만 묻는 한 번의 상한 — 떠 있는 서버는 /api/status 를 곧바로 답한다
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")   # 이 PC 를 가리키는 서버 주소 — 그 서버는 `serve` 가 띄울 수 있다
@@ -239,16 +240,16 @@ class Door:
         """`GET /api/designs` — 사람 앞에 설 디자인 줄(slug · description · fits …). 지참 MD 칸(custom)은 뺀다."""
         return [d for d in self.send("GET", "/api/designs", creds=False) if not d.get("custom")]
 
-    def reading_next(self) -> dict:
-        """`POST /api/pc/next` — 이 PC 가 읽을 문서(`job` — 없으면 None)와 다시 물을 때까지 쉴 초(`wait`)."""
-        return self.send("POST", "/api/pc/next", {}, creds=False, within=READING_TIMEOUT_S)
+    def reading_next(self, eye: bool) -> dict:
+        """`POST /api/pc/next` — 이 PC 의 일감(`job` — 없으면 None)과 다시 물을 때까지 쉴 초(`wait`). ``eye`` 는 지면을 찍을 수 있나다."""
+        return self.send("POST", "/api/pc/next", {"eye": eye}, creds=False, within=READING_TIMEOUT_S)
 
     def reading_beat(self) -> None:
-        """`POST /api/pc/beat` — 아직 읽는 중이다."""
+        """`POST /api/pc/beat` — 아직 하는 중이다."""
         self.send("POST", "/api/pc/beat", {}, creds=False, within=READING_TIMEOUT_S)
 
     def reading_done(self, number: int, answer: dict) -> bool:
-        """`POST /api/pc/done` — 읽은 것을 돌려준다. 기다리던 화면이 떠났으면 거짓."""
+        """`POST /api/pc/done` — 읽거나 찍은 것을 돌려준다. 기다리던 쪽이 떠났으면 거짓."""
         return bool(self.send("POST", "/api/pc/done", {"id": number, "answer": answer}, creds=False, within=READING_TIMEOUT_S).get("kept"))
 
     def docs(self, *, owned: bool = True) -> list[dict]:

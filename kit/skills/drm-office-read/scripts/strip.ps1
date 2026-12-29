@@ -1,9 +1,8 @@
 ﻿<#
-    drm-office-read 의 벗기기 — 열린 앱에서 감긴 문서를 메모리로 받아 공식 안내가 읽는 평문 파일(.docx · .xlsx · .pptx)로 짓고, 워드 · 엑셀은
-    그 파일에서 읽을 글도 짓는다. 저장하지 않는다 — 오피스로 저장한 파일은 다시 감기고 워드 저장은 매달린다. 메모리의 문 셋: 워드 · PDF 는
-    WordOpenXML 속성(Flat OPC — 쪽 고름이면 그 쪽 범위의 것), 덱은 장째 복사한 클립보드의 발표 패키지, 엑셀은 시트마다 고른 창의 Formula ·
-    Value2 격자와 Value(11) 를 받아 짓는 손(plain_build.py)이 짓는다. 큰 시트에서 받을 창은 받기 전에 엑셀에게 정한다(시트 창 짓기).
-    바깥은 열린 앱 하나와 짓는 손(파이썬)이다. 실어도 아무것도 안 돈다. 싣개 office-read.ps1 이 싣는다.
+    열린 앱에서 감긴 문서를 메모리로 받아 감기지 않은 .docx · .xlsx · .pptx 로 내린다 — 큰 엑셀에서 어느 행 · 어느 범위까지 받나, 파일에 못 실은 차트 · 그림의 수, 덱을 복사하는 사이 다른 복사가 끼면 멈추기가 여기서 정해지고, 파일과 글을
+    짓는 것은 `plain_build` · `plain_text` 가 한다. 저장하지 않는다 — 오피스로 저장한 파일은 다시 감기고 워드 저장은 매달린다. 메모리의 문 셋: 워드 · PDF 는 WordOpenXML 속성(Flat OPC — 쪽 고름이면 그 쪽 범위의
+    것), 덱은 장째 복사한 클립보드의 발표 패키지, 엑셀은 시트마다 고른 창의 Formula · Value2 격자와 Value(11) 를 받아 짓는 손(plain_build.py)이 짓는다. 큰 시트에서 받을 창은 받기 전에 엑셀에게 정한다(시트 창 짓기). 바깥은
+    열린 앱 하나와 짓는 손(파이썬)이다. 실어도 아무것도 안 돈다. 싣개 office-read.ps1 이 싣는다.
 #>
 
 function Save-PlainFile {
@@ -302,10 +301,13 @@ function Get-PlainDropped {
 }
 
 function Join-PlainBookJson {
-    <# 시트마다의 칸 JSON 과 고른 시트의 정의된 이름(Get-PlainNames) · 창 계획을 짓는 손이 읽는 한 글로 잇는다. 조회(통합 문서) #>
+    <# 시트마다의 칸 JSON 과 고른 시트의 정의된 이름(Get-PlainNames) · 날짜의 기준(1904 인가 — 날짜 칸은 일련번호로 와 기준이 있어야 선다) ·
+       창 계획을 짓는 손이 읽는 한 글로 잇는다. 조회(통합 문서) #>
     param($Book, $Parts, [string]$Plan)
     $names = Get-PlainNames -Book $Book -Sheets @($Parts | ForEach-Object { $_.Name })
-    return '{"sheets": [' + (@($Parts | ForEach-Object { $_.Json }) -join ",`n") + '], "names": ' + $names + ', "plan": ' + $Plan + "}`n"
+    $date1904 = if ($Book.Date1904) { 'true' } else { 'false' }
+    return '{"sheets": [' + (@($Parts | ForEach-Object { $_.Json }) -join ",`n") + '], "names": ' + $names + ', "date1904": ' + $date1904 +
+           ', "plan": ' + $Plan + "}`n"
 }
 
 function Get-PlainSheetRows {

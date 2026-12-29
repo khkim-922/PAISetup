@@ -1,4 +1,4 @@
-"""바깥 원천에 HTTP 로 묻는 한 자리 — 답을 JSON 이나 바이트로 내고, 못 닿으면 형 있는 예외로 알린다.
+"""바깥 원천에 HTTP 로 묻는 한 자리 — 답을 JSON 이나 바이트로 내고, 못 닿거나 요청이 많다고 막히면 다시 묻지 않고 형 있는 예외로 알린다.
 
 부르는 꼴 — ``get_json(url, source)`` · ``post_json(url, body, source)`` · ``get_bytes(url, source)``.
 내는 것 — 답 본문. **404 는 ``None``** 이다(원천이 「그런 것은 없다」고 답했다). 망 · 시한 · 5xx · 깨진 본문은 ``Unreached`` 를
@@ -32,6 +32,10 @@ class Unreached(Exception):
         super().__init__(f"{source}: {reason}")
         self.source = source
         self.reason = reason
+
+    def line(self) -> dict:
+        """이 원천을 못 쟀다는 줄 — ``collect`` 의 ``coverage`` 에 선다."""
+        return {"source": self.source, "ok": False, "reason": self.reason}
 
 
 class TooLarge(Exception):

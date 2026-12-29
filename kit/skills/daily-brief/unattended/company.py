@@ -1,6 +1,5 @@
-"""이 스킬이 읽으려고 부르는 회사 손 — 메일(`letter_of` → `Letter`) · 문서함(`ecm_text`) · 감긴 문서(`drm_text`) · 결재의 휴가(`leaves`) · 내 일정(`my_events`) ·
-주소록의 분들(`me` · `listed_people` · `identities`) · 그분들의 하루(`calendars`). 다 읽기만 한다. 손을 못 띄웠거나 세션이 없으면 까닭을 든 `cli.Stop` 이다.
-"""
+"""보고가 회사의 메일 · 문서함 · 감긴 문서 · 결재의 휴가 · 내 일정 · 주소록 · 다른 분의 일정을 읽을 때 부르는 길 — 저마다 몇 초까지 기다리나, 문서를 못 열었을 때 어떤 까닭(로그인 · 여는 앱이 없음 · 시한)으로 말하나가 여기서 정해진다. 다
+읽기만 한다. 손을 못 띄웠거나 세션이 없으면 까닭을 든 `cli.Stop` 이다. 손을 못 띄웠거나 세션이 없으면 까닭을 든 `cli.Stop` 이다."""
 
 from __future__ import annotations
 
@@ -31,15 +30,16 @@ IDENTITY = DIRECTORY.with_name("identity.py")
 CALENDAR = SKILLS / "company-calendar" / "scripts" / "company_calendar.py"
 DRM = SKILLS / "drm-office-read" / "scripts" / "read-drm.ps1"
 DRM_VALUES = "handler.json"                    # 감긴 문서 손이 내준 값 — 부르는 머리(`call`)와 받는 확장자(`handler`)
-MAIL_S, ECM_S, DRM_S, READ_S, RULES_S = 120, 240, 240, 60, 300   # 사규 목록을 새로 받으면 회사에서 100초 가까이 든다 · 손 한 번의 시한(초) — 문서함은 회사에서 한 장에 40–50초 든다
+MAIL_S, ECM_S, DRM_S, READ_S, RULES_S = 120, 240, 240, 60, 300   # 회사 손 한 번의 시한(초): 메일 · 문서함 · 감긴 문서 · 일정과 주소록과 결재 · 사규 — 문서함은 회사에서 한 장에 40–50초 든다
 LOST_NAMED = 3                                 # 못 읽은 휴가 결재 가운데 제목을 대는 수
 NO_TIME = "시간이 모자랐습니다"
 NO_BODY = "(본문 없음)"
 PAGES_MOST = 20                                # 긴 메일을 나눠 받는 걸음의 한도
 NO_LOGIN = "사내 로그인이 없어 문서함에서 못 열었다"   # 로그인이 서면 다시 열 까닭의 머리
-EXIT_SESSION = 3
+EXIT_SESSION = 3  # 사내 세션이 없을 때 회사 손의 종료 값
 TURN_LOCK, TURN_S = "daily-brief-office.lock", 300   # 오피스로 여는 차례의 잠금 · 차례를 기다리는 한도(초)
 PEOPLE_FILE = "people.json"                    # 주소록 손이 `--out` 폴더에 쓰는 사람 파일
+WHO_KEYS = ("name", "dept", "grade")            # 일정 손의 답에 선 분을 주소록의 분에 잇는 칸
 NO_JOB = "일반"                                 # 직책을 안 맡은 분의 직책 칸
 STANDS = "섰다"                                 # 주소 하나가 한 분으로 선 신원의 상태
 NEEDS_APP = re.compile(r"(?P<ext>\.\w+) 파일 하나를 오른쪽 단추로 눌러.*?에서 (?:(?P<name>.+?) 을\(를\)|앱을) 고르고")   # 문서함 손이 기본 앱을 못 정했을 때 대는 길
@@ -288,27 +288,37 @@ def identities(addresses: list[str]) -> dict[str, dict]:
     return {a.casefold(): one for a, one in people.items() if isinstance(one, dict) and one.get("state") == STANDS}
 
 
-def calendars(names: list[str], day: str, until: float) -> tuple[list[dict], list[str], list[str]]:
-    """그날 그분들의 일정 — (공유받은 일정들, 일정을 본 분들, 못 본 분들). 이름은 주소록에서 한 분으로 서야 한다 — 안 선 분도, 시각을 못 읽은
-    일정이 있는 분도 못 본 분이다. 답이 커서 잘렸으면(`more`) 그날이 통째로 빠졌을 수 있어 분들을 반씩 나눠 `until` 까지 다시 본다."""
+def calendars(asked: dict[str, str], day: str, until: float) -> tuple[list[dict], list[str], list[str], list[str]]:
+    """그날 그분들의 일정 — (공유받은 일정들, 일정을 본 분들, 공유받지 않아 못 본 분들, 주소록에서 한 분으로 안 서 못 본 분들). `asked` 는 카드가 든 주소 → 그분을 부르는
+    이름이고, 내는 이름과 일정의 `calendar` 도 그 이름이다. 이름이 아니라 주소로 묻는다 — 이름은 한 분만 안 서도 주소록 손이 아무도 안 내지만, 주소는 선 분만 낸다. 시각을 못 읽은
+    일정이 있는 분은 못 본 분이다. 답이 커서 잘렸으면(`more`) 그날이 통째로 빠졌을 수 있어 분들을 반씩 나눠 `until` 까지 다시 본다."""
     if time.monotonic() >= until:
         raise cli.Stop(NO_TIME)
+    name_of = {a.casefold(): n for a, n in asked.items()}
     with tempfile.TemporaryDirectory(prefix="brief-seats-") as tmp:
         out = pathlib.Path(tmp)
-        code, said, people = found(["--name", ",".join(names)], out)
+        (out / "주소.txt").write_text("\n".join(name_of) + "\n", encoding="utf-8")
+        code, said, people = found(["--from-file", str(out / "주소.txt")], out / "book")
         if code == EXIT_SESSION:
             raise cli.Stop(cli.person_said(said), EXIT_SESSION)
-        if people is None:
-            answered(CALENDAR, ["show", day, day])      # 회사에 닿지 못한 것이면 그 까닭으로 멈춘다 — 안 그러면 「공유되지 않아 못 봤다」가 거짓으로 선다
-            return [], [], names
-        got = answered(CALENDAR, ["show", day, day, "--people-file", str(out / PEOPLE_FILE)])
+        stood = {str(p.get("email") or "").casefold() for p in people or []} & set(name_of)
+        lost = [n for a, n in name_of.items() if a not in stood]
+        if not stood:
+            answered(CALENDAR, ["show", day, day])      # 회사에 닿지 못한 것이면 그 까닭으로 멈춘다 — 안 그러면 「못 가렸다」가 거짓으로 선다
+            return [], [], [], lost
+        got = answered(CALENDAR, ["show", day, day, "--people-file", str(out / "book" / PEOPLE_FILE)])
     if got.get("more"):
-        if len(names) == 1:
-            raise cli.Stop(f"{names[0]} 님의 일정이 많아 다 읽지 못했습니다")
-        half = len(names) // 2
-        return tuple(a + b for a, b in zip(calendars(names[:half], day, until), calendars(names[half:], day, until), strict=True))
+        if len(stood) == 1:
+            raise cli.Stop(f"{name_of[next(iter(stood))]} 님의 일정이 많아 다 읽지 못했습니다")
+        rows = [(a, n) for a, n in name_of.items() if a in stood]
+        half = len(rows) // 2
+        events, seen, unseen, more_lost = (a + b for a, b in zip(calendars(dict(rows[:half]), day, until), calendars(dict(rows[half:]), day, until), strict=True))
+        return events, seen, unseen, lost + more_lost
     shown = (got.get("people") or {}).get("seen") or []
     unread = {r["calendar"] for r in got.get("unread_rows") or []}
-    unsure = {p["name"] for p in shown if p.get("calendar") in unread}      # 한 분이 일정함을 둘 공유하기도 한다
-    seen = [p["name"] for p in shown if p["name"] not in unsure]
-    return list(got.get("shared") or []), seen, [n for n in names if n not in seen]
+    who = {tuple(str(p.get(k) or "") for k in WHO_KEYS): str(p.get("email") or "").casefold() for p in people or []}      # 일정 손의 답에는 주소가 없다
+    book_of = {p.get("calendar"): who.get(tuple(str(p.get(k) or "") for k in WHO_KEYS), "") for p in shown}
+    unsure = {a for book, a in book_of.items() if book in unread}      # 한 분이 일정함을 둘 공유하기도 한다
+    seen = [a for a in name_of if a in book_of.values() and a not in unsure]
+    events = [{**e, "calendar": name_of.get(book_of.get(e.get("calendar"), ""), e.get("calendar"))} for e in got.get("shared") or []]
+    return events, [name_of[a] for a in seen], [n for a, n in name_of.items() if a in stood and a not in seen], lost

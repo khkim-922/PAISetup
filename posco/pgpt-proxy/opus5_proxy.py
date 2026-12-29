@@ -127,7 +127,7 @@ LANE_REPORT_TOOL = "SubagentHandback"
 # 맡기기 러너(claude-background)가 띄운 `claude -p` 의 요청에만 서는 머리 — 러너가 `ANTHROPIC_CUSTOM_HEADERS` 로 싣고, 클라이언트는
 # 그 머리를 그 대화와 그 레인의 모든 요청에 싣는다. 그 대화는 레인처럼 도구 결과를 기다릴 때만 담는다(`cache_warm_holds`)
 RUNNER_HEADER = "x-agent-runner"
-# 그 머리의 값 끝에 이 표가 서면 사람이 이어 말하는 대화다(Teams 로 일을 맡는 척척박사) — 말마다 `claude -p` 가 떴다 꺼지지만 답을 읽은
+# 그 머리의 값 끝에 이 표가 서면 사람이 이어 말하는 대화다(Teams 로 일을 맡는 나의 에이전트) — 말마다 `claude -p` 가 떴다 꺼지지만 답을 읽은
 # 사람이 돌아온다. 사람의 창처럼 답한 뒤에도 담고, 끝난 프로세스를 닫힌 창으로 치지 않는다. 맺으면 `RUNNER_WAIT_PATH` 로 알려 온다
 RUNNER_RETURNS = "; returns"
 # 러너가 도는 동안 「이 세션(의 이 레인)이 나를 기다린다」를 알려 오는 로컬 문 — 상류로 안 넘긴다. 몸은 {"session", "lane"} 이고,

@@ -1,5 +1,5 @@
-// 세션 파일의 자리와 꼴 — 받는 손(edge_session.js)이 쓰고, Edge 줄(edge_cdp.js)과 입구(ep_login.js)가 그 파일이 적어 둔 칸을 읽는다. node 손들이
-// 같은 자리 · 같은 열쇠를 보게 하는 한 자리다. 파이썬 쪽은 ep_session.session_path 가 같은 차례(MAILBOX_COOKIES → places.json)로 따로 든다 — node 를 못 싣는다.
+// 세션 파일이 이 PC 의 어디에 서고 쿠키 말고 무엇(받은 Edge 의 포트 · 그 사람의 메일 서버)을 함께 적나를 정한다 — 자리는 `MAILBOX_COOKIES`, 없으면 `places.json` 의 기본 자리다. node 손들이 같은 자리 · 같은 열쇠를
+// 보게 하는 한 자리다. 파이썬 쪽은 ep_session.session_path 가 같은 차례(MAILBOX_COOKIES → places.json)로 따로 든다 — node 를 못 싣는다.
 //
 // 내는 것
 //   sessionPath(arg) — 세션 파일의 절대 경로: 준 자리 → 환경변수 MAILBOX_COOKIES → places.json 의 기본 자리(앞의 ~ 는 홈). 파일이 있는지는 안 본다

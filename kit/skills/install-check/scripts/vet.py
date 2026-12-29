@@ -1,4 +1,4 @@
-"""설치 전 점검의 입구 — 대상마다 사실을 모아(``collect``) 파일로 남기고, 그 파일에서 신호를 뽑아(``signals``) 사람이 읽을 줄로 낸다.
+"""설치 전 점검의 입구 — 대상을 하나씩 차례로 재어(``collect``) 사실 파일로 남기고, 그 파일에서 신호를 뽑아(``signals``) 사람이 읽을 줄로 찍는다.
 
 부르는 꼴 — ``python -X utf8 -I vet.py <대상> [<대상> …]``. 대상의 꼴은 ``targets.parse`` 머리말 · ``--help``.
 내는 것 — 표준 출력에 대상마다 바탕 판정 · 라이선스 갈래 · 신호 · 못 잰 원천 · 사실 파일 경로, 끝 줄은 늘 「다음: …」.
@@ -25,6 +25,7 @@ sys.path.insert(0, str(HERE))  # -I 로 띄우면 곁의 조각이 경로에 없
 import collect  # noqa: E402
 import signals  # noqa: E402
 from consts import (
+    KIND_UNREAD,
     LIC_COPYLEFT,
     LIC_FREE,
     LIC_NONCOMMERCIAL,
@@ -75,8 +76,10 @@ def _lines(
     named = ", ".join(p["text"] for p in lic.get("parts") or []) or "표기 없음"
     lines = [
         f"== [{index}] {label} — 바탕 판정: {VERDICT_WORDS[verdict]}",
-        f"라이선스: {named} → {LICENSE_WORDS.get(lic.get('class'), lic.get('class'))}",
     ]
+    if target["kind"] != KIND_UNREAD:
+        klass = LICENSE_WORDS.get(lic.get("class"), lic.get("class"))
+        lines.append(f"라이선스: {named} → {klass}")
     lines += [f"  · {note}" for note in target.get("notes") or []]
     order = (SIG_BLOCK, SIG_CHECK, SIG_INFO)
     for s in sorted(found, key=lambda s: order.index(s["level"])):
@@ -118,13 +121,11 @@ def main(argv: list[str]) -> int:
         print(f"대상을 못 읽었다: {error}")
         print("다음: 대상에 종류 머리를 달아 다시 부른다 — 꼴은 --help")
         return EXIT_ARGS
-    if not any(targets for targets, _ in parsed):
-        print(
-            "댄 목록 파일에서 패키지를 하나도 못 읽었다 — 의존성이 비었거나 옛 꼴 잠금 파일이다"
-        )
-        print(
-            "다음: 잠금 파일 대신 package.json 을 대거나 패키지를 종류 머리로 하나씩 대어 다시 부른다"
-        )
+    empty = [text for text, (found, _) in zip(args.targets, parsed) if not found]
+    if empty:
+        print(f"목록 파일에 패키지가 하나도 없다: {', '.join(empty)}")
+    if len(empty) == len(parsed):
+        print("다음: 맞는 파일인지 보고, 패키지를 종류 머리로 하나씩 대어 다시 부른다")
         return EXIT_ARGS
     base = pathlib.Path(tempfile.gettempdir()) / RUN_ROOT
     base.mkdir(parents=True, exist_ok=True)
@@ -134,10 +135,11 @@ def main(argv: list[str]) -> int:
     )
     license_db = load_db()
     index, any_measured = 0, False
+    askable = any(t.kind != KIND_UNREAD for targets, _ in parsed for t in targets)
     for targets, nested in parsed:
         for position, target in enumerate(targets):
             index += 1
-            # 잠금 파일의 간접 의존성은 목록의 첫 대상에만 실어 한 번만 묻는다
+            # 잠금 파일의 간접 의존성은 목록의 첫 대상(잴 수 있는 것이 앞에 선다)에만 실어 한 번만 묻는다
             run_dir = run_root / str(index)
             try:
                 gathered = collect.gather(
@@ -169,7 +171,7 @@ def main(argv: list[str]) -> int:
         print(
             "라이선스 분류 목록(ScanCode LicenseDB)을 못 받아 SPDX 이름을 못 갈랐다 — 라이선스 갈래는 이름을 보고 직접 가린다"
         )
-    if not any_measured:
+    if askable and not any_measured:
         print("어느 원천에도 못 닿았다 — 망이 막혔거나 차단 장비가 그 주소를 막는다")
         print(
             "다음: 사람에게 「점검 원천에 못 닿아 아무것도 못 쟀다」고 말하고, 판정을 내지 않는다"

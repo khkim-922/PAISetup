@@ -1,7 +1,6 @@
 ﻿<#
-    drm-office-read 입히는 손의 장 짜임(slides · 파워포인트) — 있는 장을 본떠 새 장을 세우고(clone), 장을 옮기고(move), 장을 지운다(drop).
-    함수와 값만 든다.
-    앞에 실릴 조각: office-values.ps1 · putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · putback-ppt.ps1.
+    덱의 장을 본뜨고(clone) · 옮기고(move) · 지운다(drop)(`slides`) — 번호와 함께 준 글이 그 장에만 나올 때만 손대고, 남는 장의 링크가 지울 장을 가리키면 멈추며, 본뜬 장에 바꿀 글과 고친 뒤 장 차례가 어긋나면 되돌리기가 여기서
+    정해진다. 앞에 실릴 조각: office-values.ps1 · putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · putback-ppt.ps1.
 
     ops — {"slides": {"clone": [{"like": 본뜰 장, "text": "그 장의 글 조각", "after": 그 장 뒤에 세운다, "replace": [{"old", "new"}…]}…],
                       "move": [{"slide": 옮길 장, "text": "…", "after": 그 장 뒤로}…], "drop": [{"slide": 지울 장, "text": "…"}…]}}
@@ -144,10 +143,15 @@ function Get-CloneTexts($Texts, $Pieces) {
     return , $out
 }
 
-function Test-SameTexts($A, $B) {
-    <# 두 글 열이 같은가(차례 · 대소문자까지). 셈 #>
+function Test-SameTexts($A, $B, $Spots, $Pieces = @()) {
+    <# 두 글 열이 같은가(차례 · 대소문자까지) — ``Spots``(그 글 열의 자리들 — Get-SlideSpots)에서 장이 선 자리 따라 글이 달라지는 자리(Shifting)는 안
+       견준다. 다만 조각(``Pieces`` — Get-ClonePieces)을 입힌 자리면 견준다. 셈 #>
+    $touched = @($Pieces | ForEach-Object { $_.Index })
     if (@($A).Count -ne @($B).Count) { return $false }
-    for ($i = 0; $i -lt @($A).Count; $i++) { if ([string]@($A)[$i] -cne [string]@($B)[$i]) { return $false } }
+    for ($i = 0; $i -lt @($A).Count; $i++) {
+        if ($Spots[$i].Shifting -and $touched -notcontains $i) { continue }
+        if ([string]@($A)[$i] -cne [string]@($B)[$i]) { return $false }
+    }
     return $true
 }
 
@@ -189,7 +193,7 @@ function Test-SlidesDone($Deck, $Spec) {
                 if (@(Find-GuardSlides $Deck.Texts $item.Text) -notcontains $like) { return $null }
                 $pieces = Get-ClonePieces $Deck.Spots[$like - 1] $Deck.Texts[$like - 1] $item.Replace $like
                 if ($pieces -is [string]) { return $null }
-                if (-not (Test-SameTexts $Deck.Texts[$at - 1] (Get-CloneTexts $Deck.Texts[$like - 1] $pieces))) { return $null }
+                if (-not (Test-SameTexts $Deck.Texts[$at - 1] (Get-CloneTexts $Deck.Texts[$like - 1] $pieces) $Deck.Spots[$like - 1] $pieces)) { return $null }
             }
         }
     }
@@ -218,22 +222,14 @@ function Get-SlidesGuardRefusal($Deck, $Spec) {
 }
 
 function Get-DropLinkRefusal($Document, $Spec, $Ids) {
-    <# 남는 장의 링크(Hyperlinks — 장 안 이동은 SubAddress 가 「장 ID,번호,제목」)가 지울 장을 가리키면 그 까닭(글자), 아니면 $null. ``Ids`` 는 장
+    <# 남는 장의 링크(Find-SlideLinks)가 지울 장을 가리키면 그 까닭(글자), 아니면 $null. ``Ids`` 는 장
        차례대로 장 ID. 문서를 안 건드린다 #>
     $drops = @{}
     foreach ($item in $Spec.Drop) { $drops[[int]$Ids[[int]$item.Slide - 1]] = $item }
-    foreach ($slide in $Document.Slides) {
-        if ($drops.ContainsKey([int]$slide.SlideID)) { continue }
-        foreach ($link in $slide.Hyperlinks) {
-            $sub = ''
-            try { $sub = [string]$link.SubAddress } catch { }
-            if ($sub -match '^(\d+),' -and $drops.ContainsKey([int]$Matches[1])) {
-                $item = $drops[[int]$Matches[1]]
-                return "장 $($slide.SlideIndex) 의 링크가 지울 장 $($item.Slide) 「$($item.Text)」 을 가리킨다 — 지우면 링크가 끊긴다. 사람이 링크를 고친 뒤 다시 부른다"
-            }
-        }
-    }
-    return $null
+    $hit = @(Find-SlideLinks $Document @($drops.Keys)) | Select-Object -First 1
+    if ($null -eq $hit) { return $null }
+    $item = $drops[$hit.To]
+    return "장 $($hit.On) 의 링크가 지울 장 $($item.Slide) 「$($item.Text)」 을 가리킨다 — 지우면 링크가 끊긴다. 사람이 링크를 고친 뒤 다시 부른다"
 }
 
 # ── 손 ──────────────────────────────────────────────────────────────────────────────────
@@ -280,10 +276,10 @@ function Add-Clone($Document, $Spec, $Step, $Real, $Deck, $Pieces) {
     $spots = Get-SlideSpots $new ''
     if ($spots.Count -ne $Deck.Spots[$like - 1].Count) { throw "본뜬 장의 글 자리 수($($spots.Count))가 본뜰 장 $like 의 것($($Deck.Spots[$like - 1].Count))과 다르다" }
     foreach ($p in $Pieces) { Set-PptPiece $spots[$p.Index] $p.Hit $p.New }
-    if (-not (Test-SameTexts (Get-SlideTexts $Document.Slides.FindBySlideID($Real[$Step.Like])) $Deck.Texts[$like - 1])) {
+    if (-not (Test-SameTexts (Get-SlideTexts $Document.Slides.FindBySlideID($Real[$Step.Like])) $Deck.Texts[$like - 1] $Deck.Spots[$like - 1])) {
         throw "본뜰 장 $like 의 글이 바뀌었다 — 조각이 본뜬 장 밖에 닿았다"
     }
-    if (-not (Test-SameTexts (Get-SlideTexts $new) (Get-CloneTexts $Deck.Texts[$like - 1] $Pieces))) { throw "본뜬 장의 글이 본뜰 장 $like 에 조각을 입힌 글과 다르다" }
+    if (-not (Test-SameTexts (Get-SlideTexts $new) (Get-CloneTexts $Deck.Texts[$like - 1] $Pieces) $Deck.Spots[$like - 1] $Pieces)) { throw "본뜬 장의 글이 본뜰 장 $like 에 조각을 입힌 글과 다르다" }
 }
 
 function Assert-SlidesState($Document, $Spec, $Order, $Real) {

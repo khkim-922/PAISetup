@@ -1,9 +1,12 @@
-"""받는 손(``edge_session.js``)을 파이썬에서 부르고 그 손이 남긴 세션 파일을 읽는 한 자리 — 사내 앱 스킬의 얇은 명령과 앱
-손이 이 폴더를 ``sys.path`` 에 넣고 싣는다. 손 돌리기(``attach`` · ``session_first``) · 세션 파일 → 쿠키 통(``load_jar``) · 프록시
-없이 리다이렉트를 안 따르는 ``opener`` · 앱 손의 예외 셋(``AppError`` · ``SessionMissing`` · ``SessionExpired``) · 앱 요청 하나가 못 선 까닭(넘김 · 거절 · HTTP 오류 · 못 닿음)을 그 앱의 예외와 말로 옮기기(``app_answer`` · 말의 표 ``Refusals``) · SSO 넘김 화면의 숨은 칸(``sso_form`` · 받기와 끊긴 세션 가름까지 ``sso_fields``) · 제 앱 쿠키를 홈에 받아 두는 앱 손의 바탕(``AppSession``) · 이름 견주기 꼴(``squash``) · node 손 돌리기
-(``run_hand``) · 이 로그온에 평소 EP 로그인이 섰나(``ordinary_login`` — 아무것도 안 연다) · 평소 Edge 창의 앞 탭 주소에 글자 하나가 든 창 수(``ordinary_fronts`` — 수만 받는다) · 사람에게 주소 하나 띄우기(``open_for_person`` — 세션이 사는 포트 Edge, 없으면 평소 Edge) · 회사 자리 값(``places.json`` → ``DOMINO_SERVER`` · ``ECM_URL`` · ``ECM_MAIN_PAGE`` · ``SSO_PAGES`` · ``SSO_HANDOVER``) · 서버마다 요청의 줄(``Pace`` — 자리 수 · 기다림 · 간격은 곁의 ``server_pace.toml``) · 대화에 내는
-답 하나의 크기(``OUT_BYTES``)를 든다. 얇은 명령의 뼈대는 곁의 ``ep_command.py`` 가 든다. 파일부터 도는 바퀴 · 리다이렉트를 안
-따르는 까닭 · 쿠키 통이 무엇을 싣나는 ``references/DESIGN.md`` 가 든다.
+"""회사 스킬이 사내 서버에 묻는 길을 댄다 — 있는 세션 파일로 먼저 묻고 거절되면 새로 받아 한 번 더 하기, 세션을 받는 시한, 한 서버에 한꺼번에 보내는 수와 쉬는 사이를 지키기(값은 `server_pace.toml`), 서버가 거절 · 끊김 · 시한 넘김
+가운데 무엇인지 가르기, 답 하나의 크기가 여기 있고, 사람에게 하는 다음 걸음의 말은 `ep_command` 가 든다. 사내 앱 스킬의 얇은 명령과 앱 손이 이 폴더를 ``sys.path`` 에 넣고 싣는다. 손 돌리기(``attach`` ·
+``session_first``) · 세션 파일 → 쿠키 통(``load_jar``) · 프록시 없이 리다이렉트를 안 따르는 ``opener`` · 앱 손의 예외 셋(``AppError`` · ``SessionMissing`` · ``SessionExpired``) ·
+앱 요청 하나가 못 선 까닭(넘김 · 거절 · HTTP 오류 · 못 닿음)을 그 앱의 예외와 말로 옮기기(``app_answer`` · 말의 표 ``Refusals``) · SSO 넘김 화면의 숨은 칸(``sso_form`` · 받기와 끊긴 세션 가름까지
+``sso_fields``) · 제 앱 쿠키를 홈에 받아 두는 앱 손의 바탕(``AppSession``) · 이름 견주기 꼴(``squash``) · node 손 돌리기 (``run_hand``) · 이 로그온에 평소 EP 로그인이
+섰나(``ordinary_login`` — 아무것도 안 연다) · 평소 Edge 창의 앞 탭 주소에 글자 하나가 든 창 수(``ordinary_fronts`` — 수만 받는다) · 사람에게 주소 하나 띄우기(``open_for_person`` — 세션이 사는 포트
+Edge, 없으면 평소 Edge) · 회사 자리 값(``places.json`` → ``DOMINO_SERVER`` · ``ECM_URL`` · ``ECM_MAIN_PAGE`` · ``SSO_PAGES`` · ``SSO_HANDOVER``) · 서버마다 요청의
+줄(``Pace`` — 자리 수 · 기다림 · 간격은 곁의 ``server_pace.toml``) · 대화에 내는 답 하나의 크기(``OUT_BYTES``)를 든다. 얇은 명령의 뼈대는 곁의 ``ep_command.py`` 가 든다. 파일부터 도는 바퀴 · 리다이렉트를
+안 따르는 까닭 · 쿠키 통이 무엇을 싣나는 ``references/DESIGN.md`` 가 든다.
 
 어떻게 부르나::
 
@@ -70,6 +73,8 @@ HAND_ENV = "EP_SESSION_HAND"
 # 받는 손이 평소 Edge 쿠키로 못 선 까닭 줄의 머리 — 그 손의 줄(``const ORDINARY_FELL``)에서 읽는다(옮겨 적으면 한쪽만 바뀐 날 까닭 줄을 말없이 놓친다).
 # 싣는 때가 아니라 쓸 때 읽는다(``ordinary_fell``) — 손이 없거나 그 줄이 바뀐 판에 이 모듈을 싣는 회사 손이 다 죽지 않게
 FELL_IN_HAND = re.compile(r"^const ORDINARY_FELL = '([^']+)';", re.MULTILINE)
+UNREAD = "못 읽었다("   # 그 까닭 줄이 「평소 Edge 의 쿠키를 못 읽었다」임을 대는 글 — 원본 ep_exit.js 의 SAID.UNREAD 의 거울(함께 고친다)
+STEP_MARK = "다음: "   # 손의 말이 제 다음 걸음을 든다는 표 — 그 뒤에 다른 걸음을 덧붙이지 않는다
 # 회사 자리 값 — 받는 손(edge_session.js)과 같은 파일을 읽는다. 형제 스킬의 파이썬 손은 아래 이름으로 받는다
 PLACES_FILE = "places.json"
 PLACES = json.loads(pathlib.Path(__file__).resolve().with_name(PLACES_FILE).read_text(encoding="utf-8"))
@@ -82,10 +87,10 @@ HANDOVER_TIMEOUT_SECONDS = 60                      # ``AppSession`` 이 SSO 넘�
 APP_SESSION_FILE = "session.json"                  # ``AppSession`` 이 홈 아래 앱 폴더에 받아 두는 {cookies, user, at}
 PROXIES = {}                                       # opener 들이 쓰는 프록시 — 없다. 사내 앱은 PC 의 프록시 설정을 안 거친다
 OK, TOOL, NO_EDGE, NOT_LOGGED_IN, ECM_HANDOFF = 0, 1, 2, 3, 4   # 받는 손의 종료 값 — 원본 ep_exit.js 의 EXIT 를 손으로 든 거울(node 를 못 싣는다 · 함께 고친다)
-TIMEOUT_SECONDS = 180                              # ECM 넘김(열두 걸음 · 걸음마다 5 초)까지 든다
+TIMEOUT_SECONDS = 180                              # 세션 받기 한 판을 기다리는 시한(초)
 # 사내 앱 스킬의 얇은 명령이 대화에 내는 답 하나의 크기(바이트) — 대화 도구가 긴 출력을 잘라 싣는 한도 아래에 둔다. 넘친 답은
 # 종료 0 이라 아무도 모른다(한도와 까닭은 references/DESIGN.md 「답 하나의 크기」)
-OUT_BYTES = 24000
+OUT_BYTES = 24000  # 명령의 답 하나가 넘지 않는 크기(바이트)
 SQUASHED = re.compile(r"[\s·ㆍ()\[\]]+")            # 이름을 견줄 때 안 보는 글자 — 빈칸 · 가운뎃점(두 꼴) · 둥근 괄호 · 대괄호
 INPUT_TAG = re.compile(r"<input[^>]*>", re.IGNORECASE)
 INPUT_NAME = re.compile(r'name\s*=\s*["\']([^"\']+)', re.IGNORECASE)
@@ -209,14 +214,14 @@ def _put_cookies(jar: http.cookiejar.CookieJar, items) -> http.cookiejar.CookieJ
 
 def keep(path: pathlib.Path, data: dict) -> str:
     """``data`` 를 JSON 으로 ``path`` 에 남긴다 — 곁의 임시 파일에 다 쓴 뒤 바꿔 끼워, 도중에 죽어도 반쯤 쓴 파일이 안 남는다.
-    내는 것은 못 남긴 까닭이다(남겼으면 빈 글자). 못 남겨도(권한 · 디스크 · 다른 프로세스가 그 파일을 쥠) 예외를 안 올린다 —
+    내는 것은 못 남긴 까닭이다(남겼으면 빈 글자). 못 남겨도(권한 · 디스크 · 다른 프로세스가 그 파일을 쥠 · UTF-8 로 못 쓰는 글자) 예외를 안 올린다 —
     받아 둔 것은 다음 판을 빠르게 할 뿐이라, 못 남겼다고 방금 받은 답을 잃으면 안 된다."""
     temp = path.with_suffix(f".{os.getpid()}.tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         temp.replace(path)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         try:
             temp.unlink(missing_ok=True)           # 못 바꿔 끼운 임시 파일을 남기지 않는다
         except OSError:
@@ -383,19 +388,31 @@ class Pace:
         return f
 
     @staticmethod
-    def _record(f) -> tuple[float, float]:
-        """그 자리의 앞 요청의 (답이 온 때 · 걸린 초) — 첫 바이트(잠금 자리) 뒤에 든다. 없거나 못 읽으면 (0, 0)."""
+    def _write(f, ended: float, took: float) -> None:
+        """쥔 자리에 앞 요청의 (답이 온 때 · 걸린 초)를 적는다 — 첫 바이트(잠금 자리) 뒤에."""
+        f.seek(1)
+        f.truncate()
+        f.write(f"{ended:.3f} {took:.3f}".encode("ascii"))
+        f.flush()
+
+    def _record(self, f) -> tuple[float, float]:
+        """그 자리의 앞 요청의 (답이 온 때 · 걸린 초) — 첫 바이트(잠금 자리) 뒤에 든다. 없거나 못 읽으면 (0, 0). 적힌 때가 앞날이면(PC 의 시계가
+        뒤로 갔다) 지금으로 고쳐 적고 낸다 — 그때까지 쉬면 그 서버의 명령이 다 멈추고, 안 고쳐 적으면 볼 때마다 다시 「방금」이 된다."""
         f.seek(1)
         try:
-            ended, took = f.read().decode("ascii").split()
-            return float(ended), float(took)
+            ended, took = map(float, f.read().decode("ascii").split())
         except (ValueError, UnicodeDecodeError):
             return 0.0, 0.0
+        now = time.time()
+        if ended > now + 1:
+            ended, took = now, max(took, 0.0)
+            self._write(f, ended, took)
+        return ended, took
 
     def __enter__(self):
         held_since = None                                # 남이 자리를 다 쥔 채 이어진 때 — 자리가 한 번이라도 비면 다시 잰다
         if self.slots > 1:                               # 이 명령의 앞 답 뒤 쉼 — 자리를 안 쥔 채 쉰다(한 자리 줄은 자리 기록이 곧 이것이다)
-            time.sleep(max(0.0, self._due(*self.mine) - time.time()))
+            time.sleep(max(0.0, min(self._due(*self.mine) - time.time(), self._due(0.0, self.mine[1]))))   # 시계가 뒤로 가도 쉼 하나까지만
         while True:
             soonest, free = None, False
             for slot in range(self.slots):
@@ -428,11 +445,8 @@ class Pace:
     def __exit__(self, *exc) -> None:
         now = time.time()
         try:
-            self.file.seek(1)
-            self.file.truncate()
             self.mine = (now, now - self.began)
-            self.file.write(f"{now:.3f} {now - self.began:.3f}".encode("ascii"))
-            self.file.flush()
+            self._write(self.file, *self.mine)
         finally:
             self.file.close()                            # 닫으면 잠금이 풀린다
             self.file = None
@@ -767,7 +781,7 @@ RECORD_TIMEOUT_SECONDS = 2 * EYE_START_S + 2 * EYE_LOOK_S
 
 # ── 사람에게 주소 하나 띄우기 — 빌려 주는 손 ────────────────────────────────────
 OPENER = pathlib.Path(__file__).resolve().with_name("person_open.js")
-OPEN_TIMEOUT_SECONDS = 20                          # node 가 Edge 에 붙거나 떼어 띄우는 한 판 — 띄운 뒤는 기다리지 않는다
+OPEN_TIMEOUT_SECONDS = 20                          # 사람에게 주소를 띄우는 한 판의 시한(초) — 띄운 뒤는 기다리지 않는다
 OPENED_IN_SESSION, OPENED_IN_ORDINARY = "session", "ordinary"   # 어디에 열었나 — person_open.js 의 「opened …」 끝 낱말. 닫힌 둘
 
 

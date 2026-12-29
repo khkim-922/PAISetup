@@ -1,11 +1,11 @@
-"""Teams 방에 글 하나를 보낸다 — 사람의 글 · 인용 답장 · 척척박사의 답이 다 이 손을 지난다. 글은 ``teams_body`` 가 짓고, 요청은
+"""Teams 방에 글 하나를 보낸다 — 사람의 글 · 인용 답장 · Teams 에이전트의 답이 다 이 손을 지난다. 글은 ``teams_body`` 가 짓고, 요청은
 ``teams_graph.Line`` 이 내고, 파일은 ``teams_files`` 가 올린다.
 
 부르는 꼴 — ``send(방 열쇠, 글, 원글 id, files=[(경로, 보일 이름)], links=[(제목, 주소)], people={이름: id})``. 방이 아직 없는 사람이면 방 열쇠 대신
-``first=<그분의 회사 메일>`` 을 준다(1:1 방을 연다). 내는 것은 ``Sent`` 고 ``state`` 는 ``teams_graph`` 의 낱말이다.
+``first=<그분의 회사 메일>`` 을 준다(1:1 방을 연다). ``opened(회사 메일)`` 은 글 없이 그 방만 열고, ``lifted(방 열쇠, files)`` 는 글 없이 파일만 올려 방 사람에게 연다. 내는 것은 ``Sent`` 고 ``state`` 는 ``teams_graph`` 의 낱말이다.
 
 - 그림(PNG · JPEG · GIF)은 ``PICTURES_MOST`` 까지 글 안에, 나머지는 내 OneDrive 에 올려 글에 붙인다
-- 보낸 글의 id 를 적어 둔다(``by_hand``) — 척척박사가 제가 보낸 글을 사람의 말로 안 듣게
+- 보낸 글의 id 를 적어 둔다(``by_hand``) — Teams 에이전트가 제가 보낸 글을 사람의 말로 안 듣게
 - 글은 파일이 다 오르고 열린 뒤에 딱 한 번 청한다 — 그 앞에서 멈추면 안 간 것이고, ``files`` 가 그때까지 올라간 것을 든다
 """
 
@@ -109,6 +109,13 @@ def open_chat(line: Line, email: str) -> tuple[Outcome, str]:
     return got, got.body.get("id", "")
 
 
+def opened(email: str) -> tuple[Outcome, str]:
+    """글 없이 1:1 방만 연다 — 이미 있으면 서버가 그 방을 낸다."""
+    with Line("send", "new-chat") as line:
+        got, conv = open_chat(line, email)
+    return (Outcome("broken", "연 방의 열쇠가 답에 없다") if got.state == "sent" and not conv else got), conv
+
+
 def _raised(line: Line, conv: str, files: list[tuple[pathlib.Path, str]]) -> tuple[Outcome, list[F.Up], str]:
     """파일을 다 올려 방 사람에게 연다 — (마지막 결과, 올라간 것, 누가 여나)."""
     ups: list[F.Up] = []
@@ -129,13 +136,20 @@ def _raised(line: Line, conv: str, files: list[tuple[pathlib.Path, str]]) -> tup
     return got, ups, " · ".join(dict.fromkeys(opens))
 
 
+def lifted(conv: str, files: list[tuple[pathlib.Path, str]]) -> tuple[Outcome, tuple[F.Up, ...]]:
+    """글 없이 파일만 올려 방 사람에게 연다 — 글은 부르는 쪽이 링크로 건넨다."""
+    with Line("send", "files", answer_s=ANSWER_S + sum(path.stat().st_size for path, _ in files) // UP_BYTES_S) as line:
+        got, ups, _ = _raised(line, conv, files)
+    return _not_yet(got), tuple(ups)
+
+
 def _not_yet(got: Outcome) -> Outcome:
     """글을 청하기 전의 답 — 앞 걸음이 됐는지 몰라도 글은 확실히 안 갔다."""
     return got._replace(state="broken") if got.state == "unknown" else got
 
 
 def remember(message: str) -> None:
-    """보낸 글의 id 를 적는다 — 캐시에는 사람이 친 글과 똑같이 「내가 보낸 글」로, 봇의 이름으로 올린 것은 남의 글로 선다. 글은 안 적는다."""
+    """보낸 글의 id 를 적는다 — 캐시에는 사람이 친 글과 똑같이 「내가 보낸 글」로, 에이전트의 이름으로 올린 것은 남의 글로 선다. 글은 안 적는다."""
     book = G.home() / SENT_BOOK
     with contextlib.suppress(OSError):
         if book.is_file() and book.stat().st_size > SENT_BYTES:
@@ -145,7 +159,7 @@ def remember(message: str) -> None:
 
 
 def by_hand(message: int) -> bool:
-    """사람이 친 것이 아니라 이 손(채팅 명령 · 봇)이 보낸 글인가."""
+    """사람이 친 것이 아니라 이 손(채팅 명령 · 에이전트)이 보낸 글인가."""
     try:
         return str(message) in (G.home() / SENT_BOOK).read_text(encoding="ascii").split()
     except OSError:

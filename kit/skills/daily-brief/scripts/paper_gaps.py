@@ -1,4 +1,4 @@
-"""지은 검토서가 약속(`unattended/review.md` 「검토서의 꼴」)에서 벗어난 데를 찾아 고칠 말로 낸다. 두 눈의 글(`EYES`)만 읽는다."""
+"""검토서가 너무 길거나 약속에서 벗어났나를 잰다 — 펴지 않고 서는 글의 길이, 절마다 짚는 수, 빠진 근거 줄과 「물으실 말」, 두 눈(반대하는 눈 · 편드는 눈)이 찾았는데 안 실린 것을 고칠 말로 낸다. 두 눈의 글(`EYES`)만 읽는다."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ from paper_points import ALSO, ASK, GROUNDS, HOLD, KNOW, LEFT, RANGE, SEEN, THEN
 
 EYES = ("반대하는 눈.md", "편드는 눈.md")          # 두 눈이 제 글을 적어 두는 이름 — 자료 묶음의 「글」 폴더
 FOUND = re.compile(r"^[\s>|*#-]*([RS]\d+)\b", re.M)   # 눈의 글에서 발견 하나가 서는 줄
-MOST = {TURN: 1, HOLD: 1, ALSO: 3}                # 절마다 서는 수 — 넘치면 읽는 분이 무엇이 먼저인지 다시 가르셔야 한다
+MOST = {TURN: 1, HOLD: 1, ALSO: 3}                # 검토서의 절마다 짚을 수 있는 가장 많은 수 — 넘치면 읽는 분이 무엇이 먼저인지 다시 가르셔야 한다
 PER_DECISION = (TURN, HOLD)                       # 정하실 것이 둘이면 결정마다 따로 세는 절
 DECISION = re.compile(r"^\[([^\[\]]+)\]")          # 제목 머리의 결정 이름 — 「[감산 승인] …」
-STANDING_AIM, STANDING_MAX = 700, 800                # 펴지 않고 서는 글(빈칸 빼고)의 겨냥과 끝 — 몇 자 넘친 것으로 다시 쓰게 하지 않는다
+STANDING_AIM, STANDING_MAX = 700, 800                # 검토서에서 펴지 않고 서는 글자 수(빈칸 빼고)의 겨냥과 끝 — 몇 자 넘친 것으로 다시 쓰게 하지 않는다
 STANDING_MORE = 350                               # 정하실 것이 하나 늘 때마다 느는 글
 
 

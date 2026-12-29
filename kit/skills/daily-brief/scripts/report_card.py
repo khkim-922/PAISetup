@@ -1,6 +1,5 @@
-"""올라온 보고의 카드에서 비서가 짚은 것을 읽어 HTML 로 세운다(`doubts_part` · `reads_part`). 대 본 말을 짓는 손(`unattended/doubts.py`)이 이 파일의 꼴(`sum_words` · `pair_words`)로 적고, 그 꼴이
-아닌 줄은 적힌 글 그대로 선다. 파일 · 망에 닿지 않는다.
-"""
+"""올라온 보고의 카드에 「안 맞는 자리 · 적힌 것 · 대 보면 · 왜 보셔야 하나」 표와 그 밑의 「달라진 것」 · 「반대로 보면」 · 「물으실 것」을 그린다 — 정말 안 맞나는 여기서 안 재고 `unattended/doubts.py` 가 댄다. 파일 · 망에
+닿지 않는다."""
 
 from __future__ import annotations
 

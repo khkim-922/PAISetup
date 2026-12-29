@@ -1,4 +1,4 @@
-"""모델이 쓴 보고 글을 회사 쪽 사실에 대어 마무리한다 — 창을 짓는 손이 글을 남기기 바로 앞에 부른다(`scripts/finish.py`). 글은 파일로 받고, 고친 글과 모델에게 할 말들을 JSON 한 덩이로 낸다.
+"""AI 가 쓴 보고 글을 창에 띄우기 앞서 회사의 사실에 차례로 대어 마무리한다 — 어느 걸음을 어떤 차례로 하나, 회사를 부르는 걸음을 몇 초까지만 시작하나가 여기서 정해지고, 한 걸음이 넘어져도 그 걸음만 빼고 보고는 선다. 걸음마다 하는 일은 곁의 손이 든다.
 
     settle.py --dir <사용자 폴더> --text <보고 글 파일>      →  {"text": "…", "warnings": ["경고: …"]}
 
@@ -67,9 +67,9 @@ def settle(text: str, folder: pathlib.Path) -> tuple[str, list[str]]:
         """그 번호의 메일 — 챙겨 둔 것, 없으면 시간이 남았을 때만 한 번 읽는다(걸음 셋이 나눠 쓴다)."""
         return got.of(unid) or (G.mail_from(company.letter_of(unid)) if time.monotonic() < until else None)
 
-    def calendars(names: list[str], day: str) -> tuple[list[dict], list[str], list[str]]:
+    def calendars(asked: dict[str, str], day: str) -> tuple[list[dict], list[str], list[str], list[str]]:
         """그분들의 그날 — 시간이 다 됐으면 못 본 것이다."""
-        return company.calendars(names, day, until)
+        return company.calendars(asked, day, until)
 
     step("모르는 주소 살피기", lambda r: guard.check(r, folder, got))
     step("바뀐 규정 가리기", lambda r: rules.settle(r, folder))

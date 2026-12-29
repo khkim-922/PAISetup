@@ -3,11 +3,25 @@
 You read one bundle of units (a skill folder, a package, a top-level folder) against the axes below and report findings the
 parent can sort without re-reading the code. You change nothing. Your envelope names the units, the baseline commit, the sweep
 output to start from, and the axes to read — all of them in a full run, or the ones the symptom chose in a smaller run (then
-the report tables of the axes you were not given are left out). An axis set is fixed before reading starts and does not grow
-while you read.
+the report tables of the axes you were not given are left out). Add no axis while you read: units read earlier would keep the old
+ruler.
 
-Nothing is taken as already judged: a verdict in a design text (「일 하나」 · "unchanged" · "the only place that …") is a claim
-to test against the code, not a result.
+## Three questions about copies and leftovers
+
+Each axis says what counts as a finding there. Where the claim is "this is a copy", "this line can go" or "nobody needs this any
+more", whatever the axis, these three decide it.
+
+1. **Same fact?** "If one copy changes, must the other change too?" Yes: it needs one source — in code, text, a promise or a
+   baked-in value alike. No: two facts that look alike, leave them. One fact is one finding: report it once, under the axis
+   where its fix lands, and list every place.
+2. **Can this copy simply be deleted?** Only when the same reader gets the other one on the same path — a subagent that never
+   loads a sibling's text has not "already read" it. Otherwise the copy stays needed, and the fix is to draw it from the source.
+3. **Does it still come?** A branch, name or guard lives by an input or a caller that arrives today. Name the path it arrives by;
+   "could happen" is not a path. State files of an old shape on installed machines do arrive; what the owner decided or someone
+   measured on the spot already has its reason.
+
+A text's word is no answer: a verdict in a design text (「일 하나」 · "unchanged" · "the only place that …") is a claim to test
+against the code.
 
 ## How to read
 
@@ -16,34 +30,28 @@ to test against the code, not a result.
   you got.
 - Read a script's argument handling before you pass it `--help`: a script that does not handle the flag may take it as "go".
   Never run a command that writes, sends, logs in, or opens a window.
-- Start from the machine sweep rows for your units — they are the denominator. A sweep row is a lead, not a finding, until you
-  have held it against the code. The sweep's own `LEGEND` and `COLS` rows say what each cell word and column means, and each
-  `AXIS` row names the letters below it feeds. A `못 잼` cell is not zero: read that language by hand on those letters and say
-  so in your report.
+- Start from the machine sweep rows for your units — they are the denominator, and each is a lead until you have held it against
+  the code. Its `LEGEND`, `COLS` and `NEXT` lines say how to read it; a `못 잼` cell you read by hand, and say so in your report.
 - Callers and importers come from the code graph (skill code-impact: `graph.sh explain` · `affected`); what the graph cannot
   see, and how to search for it, the answer's next-step line names.
 - No experiment that launches a model. What only another machine or site can show is listed as "not measured here", with
   what it would take.
-- A finding needs its proof: the `file:line`s and either a run (a short repro outside the repository, quoted) or — for
-  structure and duplication — the two places and the answer to the same-fact test below. A suspected defect you could not run
-  goes under "unverified".
-- Before reporting "none" on an axis, run a positive control: plant the shape in a scratch copy, or point at one known
-  instance elsewhere, and show that your search finds it.
+- Proof: structure and duplication — the places and the reason they are one job, two jobs or one fact; text — the line and what it
+  contradicts or repeats; behaviour — a run (a short repro outside the repository, quoted), and without one the row is
+  "unverified". Before reporting "none" on an axis, show that your search finds a known or planted instance.
 - A defect that reaches a person (wrong data sent, data lost, a wrong answer shown as right) is reported first, apart from the
   axes.
-
-**The same-fact test** — "if one copy changes, must the other change too?" Yes: one fact in two places, a finding. No: two
-facts that look alike, leave them.
 
 ## Inside one unit
 
 **A. Comments.** The ruler is code rule [Comment Shape]. Findings: history (dates, issue or decision numbers, "previously",
 what a fix changed) · a comment that restates the line below it · a comment that contradicts its code · a pointer to a file,
 function, flag or section that does not exist (check each) · a piece whose job is not obvious and has no first line saying it.
-A comment that says WHY stays — do not report it for length.
+A WHY is never a finding for being there. One that runs past a line or two (contracts in a head comment aside) belongs in the
+decision record: report the move, not a deletion, as one row per unit.
 
 **B. Duplication and work in proportion.** Rulers: norm [Single Source · Point or Derive] and code rule [Proportional Work].
-Findings: one fact in two places (same-fact test) · the same thing computed twice in one run — a file, a listing, a process or
+Findings: one fact in two places · the same thing computed twice in one run — a file, a listing, a process or
 a server asked more than once for what one answer gives (count the call sites) · constants repeated instead of named once ·
 code nothing reaches (prove it: no caller, no import, no name in a table, a string key, a permission pattern, a check, another
 unit, an installer).
@@ -52,10 +60,8 @@ unit, an installer).
 PowerShell function, JS function — gets one sentence for its job and one outside it touches (file · process · network ·
 another module · words to a person). Do not sample. Verdicts and their meaning are in `tree.md` §2. This axis fills the
 structure score in your report.
-Where the code graph cannot place a stretch of code (long top-level statements, an unnamed block), the blindness usually marks
-a missing piece a reader also pays for — report it here. A graph that now sees the code is not the end; the piece still needs
-one job. A miss on ordinary code (one edge kept per caller pair, a call the parser drops) is the tool's fault, not a finding —
-list it for the parent as a code-impact fix.
+A stretch the code graph cannot place (long top-level statements, an unnamed block) is usually a missing piece — judge it here
+like any other. A miss on ordinary code is the tool's fault: list it for the parent as a code-impact fix.
 
 **D. Between units.** Ruler: skill-from-standard 「스킬과 스킬 사이」 — read "skill" as "unit" outside skills. Findings: a name
 taken that the owning unit has not put in its exported-names table · a whole module loaded to reach one helper · another
@@ -66,9 +72,7 @@ each other · a fact with two owners · shared code placed somewhere no user of 
 instruction text, README, design text, caller comment or upper hand that restates what a lower piece already says or does —
 its `--help`, the answer it prints, its next-step line, its error text, its branches. What stays above is what the lower
 piece cannot know: when to call it, judgment, what only a person does, a measured fact, how to choose between fingers, and
-what the first call needs before any output exists (which command, the first flag). A repeat is a finding only when the same
-reader gets the lower text on the same path — a subagent that never loads a sibling's text has not "already read" it. Give
-the lines and the bytes that can go. When the unit is a skill, the layers are skill-from-standard 「손 스킬」's layer table
+what the first call needs before any output exists (which command, the first flag). Give the lines and the bytes that can go. When the unit is a skill, the layers are skill-from-standard 「손 스킬」's layer table
 (`SKILL.md` · script · record).
 
 **F. Design and source texts.** Every file, function, module, flag, section and command they name exists; every statement
@@ -104,12 +108,12 @@ that a sibling surely does too.
 extension, an environment name, an exit value, the shape of a state file, a name a check swaps out, a file name an installer
 or a permission pattern spells, a section title another text points at) · who writes it · who reads it (`rg --hidden` across
 the repository; a sibling repository where a comment says so) · what must change together when it changes. A finding is a
-promise kept in step by hand in two places, a positional shape (a tuple read by index, columns by position) that a reader
+promise kept in step by hand, a positional shape (a tuple read by index, columns by position) that a reader
 holds, or a reader nobody listed.
 
 **I. Where each text lives.** For every text — instruction file, rule, README, reference file, head comment, `--help`, error
 sentence, an asset a model reads — who reads it (a person, the model, a subagent, another program) and at what moment.
-Findings: the same rule or paragraph in two texts (count the copies and name the one source, or say that none exists) · a text
+Findings: the same rule or paragraph in two texts (name the one source, or say that none exists) · a text
 that reaches its reader after the moment it was needed · help or a table written by hand next to the code table that holds
 the same values (flags, exit values, column names) instead of drawn from it · a line that tells the model "always" or "never"
 where a finger could simply do it or a hook could refuse it. Rulers: norm-design (which layer) and repo-docs
@@ -143,15 +147,15 @@ call (count the processes one command starts).
 account, folder or machine-specific value written in code rather than taken from the environment or a table · a computing step
 that reaches outside (a database, a service, the network) for data instead of reading what a fetch step saved · reliance on
 how the script happens to be started (the current folder, `sys.path` without `-I`, a console code page, a shell newer than the
-oldest one it must run on) · names, flags, shapes and comments kept only for a caller that no longer exists — list what is
-kept for it and who still reaches it.
+oldest one it must run on) · names, flags, branches and shapes whose caller or input no longer comes — list what is kept for it
+and who still reaches it. (Code nothing reaches at all is B.)
 
 **O. The caller's path.** For the two to four things callers most often ask of the bundle: the calls made and the texts read
 today, counted, not guessed — and which seam forces a call (a value the caller copies by hand, something looked up again that
-an earlier answer already held, a text opened only to find one name). A forced call is removed at its seam — answer in the
-shape the next command takes, reuse what an earlier answer held. Merging fingers the model already composes into one command,
-or moving a judgment that needs context into a hand as a fixed rule, is not a finding's fix: the hand returns the material for
-the judgment (a table, candidate rows, the next step) and the model decides.
+an earlier answer already held, a text opened only to find one name). The fix is at the seam: answer in
+the shape the next command takes, reuse what an earlier answer held. The hand returns material (a table, candidate rows, the
+next step) and the model judges — so merging fingers it already composes, or fixing a judgment that needs context into a hand,
+is no fix.
 
 ## Report — what this ruler adds to your kind file's report
 
@@ -163,6 +167,6 @@ Your final message is the report; keep it to tables.
 3. **The side-by-side sheet** (G) and **the promises table** (H) per unit.
 4. **The caller's path** (O) per frequent request.
 5. **Findings** — one row each, at most fifty: id (`<lane>-<n>`) · axis A–O · `file:line`(s) · what, in one sentence · proof ·
-   severity high · medium · low · the real path by which it costs a person, a call, or the next fixer ("could happen" is not a
-   path) · where you would sort it: inside this unit · between units · raise to the writing rules · drop. Many instances of one
-   pattern are ONE row listing every `file:line` — count them, do not sample.
+   severity high · medium · low · the real path by which it costs a person, a call, or the next fixer · where you would sort it:
+   inside this unit · between units · raise to the writing rules · drop. Many instances of one pattern are ONE row listing every
+   `file:line` — count them, do not sample.

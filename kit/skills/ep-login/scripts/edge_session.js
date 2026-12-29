@@ -1,15 +1,18 @@
-// 쓰는 사람의 Edge 에서 사내 세션(메일 · 일정 · 다른 Domino 앱 · ECM)의 쿠키를 받아 세션 파일로 남긴다 — 사내 앱 스킬의 손이
-// 그 파일을 읽는다. 새로 로그인하지 않고 창 · 탭을 열지 않는다(`--ecm-tab` 만 탭 하나를 잠깐 연다). 몇 번을 불러도 같다.
-// 첫 출처는 사람의 평소 Edge 가 디스크에 남긴 쿠키다(ordinary_jar.js — 포트 없이 · 그 Edge 에 아무것도 안 되쓴다). 그것으로 꼭 서야 하는
-// 앱이 다 서지 않을 때만 디버깅 포트를 연 Edge 에 붙어 받는다 — 떨어진 까닭은 표준 오류의 「평소 Edge 쿠키로 못 섰다 — …」 한 줄이다.
+// 사람이 이미 로그인해 둔 Edge 에서 창 없이 사내 쿠키를 받아 세션 파일로 쓴다 — 평소 Edge 를 먼저, 안 되면 포트를 연 Edge 를 보고, 메일 · 문서함이 정말 서나를 어떻게 가르나, 문서함으로 넘어가는 화면을 몇 걸음까지 따라가나, 어떤 쿠키를 남기나, 못 섰을 때의
+// 종료 값과 까닭이 여기서 정해진다. 새로 로그인하지 않고 창 · 탭을 열지 않는다(`--ecm-tab` 만 탭 하나를 잠깐 연다). 몇 번을 불러도 같다. 첫 출처는 사람의 평소 Edge 가 디스크에 남긴 쿠키다(ordinary_jar.js — 포트 없이 · 그
+// Edge 에 아무것도 안 되쓴다). 그것으로 꼭 서야 하는 앱이 다 서지 않을 때만 디버깅 포트를 연 Edge 에 붙어 받는다 — 떨어진 까닭은 표준 오류의 「평소 Edge 쿠키로 못 섰다 — …」 한 줄이다.
 //
 // 부르는 꼴:
-//     node edge_session.js [세션 파일] [domino] [ecm] [--ecm-tab]
+//     node edge_session.js [세션 파일] [domino] [ecm] [--ecm-tab] [--lent] [--skip-ordinary]
 //   세션 파일 — 안 주면 MAILBOX_COOKIES, 그것도 없으면 places.json 의 기본 자리(홈). 부르는 쪽은 인자 없이 부르고 종료 0 의
 //     끝 줄에서 경로를 읽는다. git 저장소 안의 자리는 거절한다(종료 1).
 //   domino · ecm — 이번에 꼭 서야 하는 앱. 안 주면 domino 다. ECM 세션은 `ecm` 을 준 판에서만 받는다.
 //   --ecm-tab — 조용한 ECM 받기가 안 설 때만 쓰는 갈래. 사람의 Edge 에 뒤쪽 탭 하나를 열어 SSO 넘김을 거치고 닫는다 — 사람이
 //     아는 자리(입구 ep_login.js)에서만 준다.
+//   --lent — --ecm-tab 과 함께. 붙을 Edge 가 평소 Edge 의 로그인을 빌려 쓰는 판이다 — 넘김이 로그인 화면에 닿으면 탭을 안 열고 3 으로 끝난다. 그 탭은
+//     통합 인증으로 스스로 새로 로그인해 빌려 준 사람의 로그인을 끊는다.
+//   --skip-ordinary — 평소 Edge 의 쿠키를 안 보고 포트 Edge 부터 본다. 로그인 뒤 받기를 되풀이하는 입구만 준다 — 되풀이마다 쿠키 저장소를
+//     떠내지 않게.
 //
 // 환경변수 — 다 없어도 된다. 이름 · 기본값 · 뜻은 회사 자리 값(ep_places.js 의 settings) 한 자리가 든다.
 //
@@ -20,9 +23,11 @@
 //   2 Edge 에 못 붙었고 남은 파일로도 안 섰다. 남은 파일이 있으면 그 절대 경로를 끝 줄로 낸다 — 부르는 쪽이 한 번 써 보고 서버가
 //     안 받을 때만 ep-login 을 가리킨다
 //   3 붙었지만 꼭 서야 하는 앱이 로그인이 안 됐다(ECM 넘김이 로그인 화면에서 멈춘 판도). 파일은 안 고친다
-//   4 붙었고 로그인은 섰는데 ECM 만 못 받았다 — 다시 로그인할 일이 아니다. 파일은 안 고친다
-//   1 그 밖 — 설정(주소 · 인자 · 저장소 안의 자리) · Node 판 · 도구 고장
-//   종료 2 · 3 · 4 는 표준 오류의 끝에 「다음: …」 한 줄을 낸다(1 은 까닭만). 이 값의 뜻을 바꾸면 스킬 ep-login 과 부르는 스킬들을
+//   4 로그인은 섰는데(붙은 Edge · 평소 Edge · 남은 파일) ECM 만 못 받았다 — 다시 로그인할 일이 아니다. 파일은 안 고친다. 평소 Edge 의 로그인으로 난 4 는
+//     입구가 IPC 로 부른 판이면 넘김이 새로 받은 쿠키까지 든 통을 그 줄로 낸다({ jar }) — 입구가 그것을 포트 창에 넣는다
+//   1 그 밖 — 설정(주소 · 인자 · 저장소 안의 자리) · Node 판 · 도구 고장 · 메일 서버가 답하지 않아(시한 · 못 닿음) 로그인이 끊겼는지
+//     모른다(로그인 전으로 안 낸다. 남은 파일이 있으면 2 로 그 경로를 내고 같은 까닭을 싣는다)
+//   종료 2 · 3 · 4 와 서버가 답이 없던 1 은 표준 오류의 끝에 「다음: …」 한 줄을 낸다(그 밖의 1 은 까닭만). 이 값의 뜻을 바꾸면 스킬 ep-login 과 부르는 스킬들을
 //   같은 판에 고친다.
 // 어느 Edge 에 붙나 · 어떻게 붙나 · ECM 넘김 따라가기 · 무엇을 파일에 남기나는 references/DESIGN.md 가 든다.
 //
@@ -41,7 +46,7 @@ const https = require('https');
 const { settings, onLoginScreen } = require('./ep_places.js');
 const { version, portsToSee } = require('./edge_process.js');
 const { sleep, edgeLine } = require('./edge_cdp.js');
-const { EXIT, Exit, needNode } = require('./ep_exit.js');
+const { EXIT, SAID, Exit, needNode } = require('./ep_exit.js');
 // 세션 파일의 자리와 꼴(받은 Edge 의 포트 칸까지)은 Edge 줄(edge_cdp.js)과 함께 보는 바탕이다
 const { sessionPath, sessionState, HOME_FORM } = require('./session_file.js');
 // 평소 Edge 의 쿠키 통 — 세션의 첫 출처
@@ -60,10 +65,10 @@ const HANDOFF_WORD = { [FOLLOW.END]: '넘김 화면을 따라가지 못했다', 
   [FOLLOW.NO_ANSWER]: '서버가 답하지 않았다', [FOLLOW.HOPS]: '넘김이 걸음 상한을 넘었다' };
 const OPEN_MS = 5000;                // 브라우저 자리 웹소켓이 열리는 시한
 const CALL_MS = 10000;               // CDP 부름 하나의 시한
-const POLL_MS = 1000;                // --ecm-tab 이 선 것을 다시 보는 사이
+const POLL_MS = 1000;                 // 문서함 넘김에 연 탭이 섰나 다시 보는 사이(ms)
 const CLOSE_ROUNDS = 2;              // --ecm-tab 의 탭 닫기를 되풀이하는 수
 const CLOSE_MS = 3000;               // 닫은 탭이 사라지기를 기다리는 시한(한 번마다)
-const CLOSE_POLL_MS = 200;
+const CLOSE_POLL_MS = 200;            // 닫은 탭이 사라졌나 다시 보는 사이(ms)
 const LINE = edgeLine({ fail: EXIT.TOOL, noEdge: EXIT.NO_EDGE, seconds: CALL_MS / 1000 });   // 브라우저 자리의 CDP 한 줄
 
 // ── 쿠키 ─────────────────────────────────────────────────────────────────
@@ -237,7 +242,10 @@ async function follow(cfg, jar, changed, start, goal = null) {
     const host = new URL(req.url).hostname.toLowerCase();
     if (!under(host, cfg.domain) && !cfg.loginHosts.includes(host)) return FOLLOW.OUTSIDE;
     const page = await send(cfg, jar, changed, req);
-    if (!page) return FOLLOW.NO_ANSWER;
+    // 답이 없어도 넘어가던 곳이 로그인 화면이면 로그인 전이다 — 앞 서버가 이미 로그인하라고 보냈다(ADFS 의 인증서를 이 손이 못 믿는 PC 도 여기 든다)
+    if (!page) return onLoginScreen(req.url, cfg) ? FOLLOW.LOGIN : FOLLOW.NO_ANSWER;
+    // 바쁜 서버(5xx)도 답이 없는 것이다 — 메일의 확인 주소만은 서나를 묻는 자리(dominoStands)가 읽는다
+    if (page.status >= 500 && req.url !== dominoUrl(cfg)) return onLoginScreen(req.url, cfg) ? FOLLOW.LOGIN : FOLLOW.NO_ANSWER;
     if (page.status >= 300 && page.status < 400 && page.location) {
       req = { method: 'GET', url: new URL(page.location, page.url).href, referer: req.referer };
       continue;
@@ -262,12 +270,21 @@ function listUrl(cfg) {
 }
 
 // Domino — 메일함 주소가 있으면 목록 하나(문서는 안 연다 · 여는 순간 그 메일이 읽음이 된다), 없으면 서버의 세션 확인.
-// 끊긴 세션은 200 에 SSO 로 보내는 HTML 이라 상태 코드가 아니라 답의 꼴로 가린다
+// 끊긴 세션은 200 에 SSO 로 보내는 HTML 이라 상태 코드가 아니라 답의 꼴로 가린다. 바쁜 답(5xx) · 빈 답은 끊긴 증거가 아니라 첫 화면에 한 번 더
+// 묻는다(rootLost). 내는 것: 섰다 true · 안 섰다 false · 답이 없어 모른다 null
 const dominoUrl = cfg => cfg.mailbox ? listUrl(cfg) : cfg.domino + SESSION_CHECK;
 async function dominoStands(cfg, jar, changed) {
   const page = await send(cfg, jar, changed, { url: dominoUrl(cfg) });
-  if (!page || page.status !== 200) return false;
+  if (!page) return null;
+  if (page.status >= 500 || (page.status === 200 && !page.body.trim())) return await rootLost(cfg, jar) ? false : null;
+  if (page.status !== 200) return false;
   return cfg.mailbox ? /xml/i.test(page.type) : /"status"\s*:\s*"login"/.test(page.body);
+}
+
+// 메일 서버 첫 화면이 끊긴 세션의 꼴인가 — 메일 파일 줄이 없는 화면이다. 첫 화면도 답이 없거나 · 바쁘거나 · 비었으면 거짓(모른다)
+async function rootLost(cfg, jar) {
+  const page = await send(cfg, jar, [], { url: `${cfg.domino}/` });
+  return Boolean(page && page.status === 200 && page.body.trim() && !MAILFILE_IN_ROOT.test(page.body));
 }
 
 // 그 세션에 로그인한 사람의 메일 파일이 사는 서버(호스트) — 메일 서버 첫 화면이 대는 값이다. 산 첫 화면이 아니거나(끊긴 세션 · 답 없음) 서버를
@@ -279,11 +296,11 @@ async function mailHome(cfg, jar, changed) {
   return host && HOME_FORM.test(host[1]) ? host[1].toLowerCase() : null;
 }
 
-// ECM — 메인 화면. 세션이 없으면 302 → /ECM/logout.jsp 다
+// ECM — 메인 화면. 세션이 없으면 302 → /ECM/logout.jsp 다. 내는 것은 dominoStands 와 같다
 async function ecmStands(cfg, jar, changed) {
   if (!jar.some(c => sentTo(c, new URL(cfg.ecm)))) return false;
   const page = await send(cfg, jar, changed, { url: cfg.ecm });
-  return Boolean(page && page.status === 200 && /html/i.test(page.type));
+  return page && page.status < 500 ? page.status === 200 && /html/i.test(page.type) : null;
 }
 
 // SSO 넘김이 가리킬 ECM 첫 화면 — 메인을 가리키면 곧장 logout 으로 튕기고, 첫 화면(<맥락 경로>/index.jsp)이 세션을 세운다.
@@ -296,12 +313,26 @@ const APP_STEPS = {
   ecm: { stands: ecmStands, start: ecmStart, goal: cfg => new URL(cfg.ecm) },
 };
 
-// 앱 하나를 세운다 — 쿠키 통으로 서나 보고, 안 서면 그 앱의 넘김을 따라간 뒤 다시 본다. 내는 것: [섰나, 따라가다 멈춘 까닭('' 이면 안 따라갔다)]
+// 앱 하나를 세운다 — 쿠키 통으로 서나 보고, 안 서면 그 앱의 넘김을 따라간 뒤 다시 본다. 내는 것: [섰나(true · false · 답이 없어 모른다 null),
+// 따라가다 멈춘 까닭('' 이면 안 따라갔다)] — 넘기던 서버(SSO)가 답이 없던 판 · 메일의 넘김이 제자리를 도는 판(첫 화면도 끊겼다고 안 할 때)도 null 이고,
+// 로그인 화면에 닿은 판은 그 앱이 답이 없어도 false 다
 async function standUp(cfg, app, jar, changed) {
   const step = APP_STEPS[app];
   if (await step.stands(cfg, jar, changed)) return [true, ''];
   const why = await follow(cfg, jar, changed, step.start(cfg), step.goal(cfg));
-  return [await step.stands(cfg, jar, changed), why];
+  const stood = await step.stands(cfg, jar, changed);
+  if (stood) return [true, why];
+  if (why === FOLLOW.LOGIN) return [false, why];
+  const loops = app === 'domino' && why === FOLLOW.HOPS && !await rootLost(cfg, jar);
+  return [stood === null || why === FOLLOW.NO_ANSWER || loops ? null : false, why];
+}
+
+// 앱(missing)이 안 선 쿠키 통의 EP 로그인이 사나 — 한 앱이라도 로그인 화면에 닿았으면 끊긴 것(false)이고, 아니면 메일이 가린다: 섰다 true(ECM
+// 넘김만 안 된 것이다) · 안 섰다 false · 답이 없어 모른다 null. 메일을 안 받는 부름이면 여기서 한 번 묻는다. 끊긴 것이 확정된 판만 입구가 스스로
+// 로그인 창을 띄운다 — 모르는 판에 띄우면 사람의 산 로그인을 끊고, 끊긴 판에 안 띄우면 사람이 로그인할 자리가 없다
+async function loginAlive(cfg, missing, stood, stop, jar, changed) {
+  if (missing.some(app => stop[app] === FOLLOW.LOGIN)) return false;
+  return 'domino' in stood ? stood.domino : (await standUp(cfg, 'domino', jar, changed))[0];
 }
 
 // ── Edge 의 브라우저 자리 ────────────────────────────────────────────────────
@@ -355,9 +386,11 @@ function write(file, cookies, cfg, port, home) {
 // ── 갈래 ─────────────────────────────────────────────────────────────────
 
 function parseArgs(argv) {
-  const opts = { file: null, apps: [], ecmTab: false };
+  const opts = { file: null, apps: [], ecmTab: false, lent: false, skipOrdinary: false };
   for (const arg of argv) {
     if (arg === '--ecm-tab') opts.ecmTab = true;
+    else if (arg === '--lent') opts.lent = true;
+    else if (arg === '--skip-ordinary') opts.skipOrdinary = true;
     else if (APPS.includes(arg)) opts.apps.push(arg);
     else if (arg.startsWith('--')) throw new Exit(EXIT.TOOL, `모르는 선택: ${arg}`);
     else if (!opts.file) opts.file = arg;
@@ -369,48 +402,75 @@ function parseArgs(argv) {
 const say = line => console.log(line);
 const label = { domino: 'Domino(메일 · 일정)', ecm: 'ECM' };
 
-// 받기 — 평소 Edge 의 쿠키로 먼저 서 보고, 안 서면 볼 포트의 Edge 에 차례로 붙어 거두고, 붙을 Edge 가 없으면 남은 파일로 선다. 내는 것: EXIT.OK · 안 서면 Exit
+// 받기 — 평소 Edge 의 쿠키로 먼저 서 보고, 안 서면 볼 포트의 Edge 에 차례로 붙어 거두고, 붙을 Edge 가 없으면 남은 파일로 선다. 내는 것: EXIT.OK · 안 서면 Exit.
+// 평소 Edge 의 로그인이 살았거나 살았는지 모르는 판(fromOrdinary 의 end)은 끝내 못 서도 로그인 전(2 · 3)으로 안 낸다 — 그 값에 입구가 띄우는
+// 로그인 창이 사람의 로그인을 끊는다. 평소 Edge 의 로그인이 산 판은 포트 Edge 의 ECM 만 못 받은 4 도 그 end 로 낸다 — 입구가 그 로그인을 포트
+// 창에 빌려 준 뒤 탭 갈래를 돈다
 async function attach(cfg, opts, file, needed) {
-  if (await fromOrdinary(cfg, file, needed)) return EXIT.OK;
+  const ordinary = opts.skipOrdinary ? { stood: false, end: null } : await fromOrdinary(cfg, file, needed);
+  if (ordinary.stood) return EXIT.OK;
   const ports = portsToSee(cfg);
-  const got = await harvestEach(cfg, opts, file, needed, ports);
+  let got;
+  try { got = await harvestEach(cfg, opts, file, needed, ports); } catch (error) {
+    if (ordinary.end && error instanceof Exit && (error.code === EXIT.NOT_LOGGED_IN || (error.code === EXIT.ECM_HANDOFF && ordinary.end.code === EXIT.ECM_HANDOFF))) throw ordinary.end;
+    throw error;
+  }
   if (got !== null) return got;
-  return leftoverEnd(await leftover(cfg, file, needed), file, ports);
+  return leftoverEnd(await leftover(cfg, file, needed), file, ports, ordinary.end);
 }
 
 // 평소 Edge 의 쿠키로 선다 — 사람이 평소 Edge 에서 한 로그인을 그대로 쓴다(새로 로그인하지 않아 사람의 화면을 안 끊는다). 꼭 서야 하는 앱이 다
-// 서면 파일을 쓰고 true. 못 읽었거나 · 회사 쿠키가 없거나 · 앱이 안 섰으면 그 까닭을 표준 오류 한 줄(ORDINARY_FELL)로 알리고 false — 부른 쪽이 포트 Edge 로 잇는다.
+// 서면 파일을 쓴다. 못 읽었거나 · 회사 쿠키가 없거나 · 앱이 안 섰으면 그 까닭을 표준 오류 한 줄(ORDINARY_FELL)로 알린다 — 부른 쪽이 포트 Edge 로 잇는다.
+// 내는 것: { stood 섰나, end 그 로그인이 안 끊겼을 수 있는 판의 끝(Exit · ordinaryStanding 이 든다) — 아니면 null }.
 // 평소 Edge 에는 아무것도 되쓰지 않고, 파일에 포트를 안 적는다 — 그 세션이 사는 포트 Edge 가 없다
 async function fromOrdinary(cfg, file, needed) {
   const got = await ordinaryStanding(cfg, needed);
-  if (!got.jar) { fell(got.why); return false; }
+  if (!got.jar) { fell(got.why); return { stood: false, end: got.end || null }; }
   const { jar } = got;
   const home = await mailHome(cfg, jar, []);
   say(`평소 Edge 의 로그인으로 섰다 — ${needed.map(a => label[a]).join(' · ')}`);
   sayKept(write(file, jar, cfg, null, home));
   say(file);
-  return true;
+  return { stood: true, end: null };
 }
 
 // 평소 Edge 의 쿠키 통이 꼭 서야 하는 앱을 다 세우나 — 내는 것: { jar } (선 통 · 문서함의 남은 세션 쿠키를 뺐고 넘김이 세운 쿠키가 들었다)
-// · { why } (못 읽었다 · 회사 쿠키가 없다 · 앱이 안 선다 — 사람이 읽는 한 줄). 평소 Edge 에는 아무것도 되쓰지 않는다. 받는 손과 포트 창에 쿠키를
+// · { why, end } (why 못 읽었다 · 회사 쿠키가 없다 · 앱이 안 선다 — 사람이 읽는 한 줄 · end 는 로그인이 끊긴 것이 아닌 두 판에만: 메일 서버가 답이
+// 없어 모른다 · 메일은 섰는데 ECM 만 안 선다(넘김을 못 따라갔다 · 문서함이나 SSO 가 답이 없다) — loginAlive). 평소 Edge 에는 아무것도 되쓰지 않는다. 받는 손과 포트 창에 쿠키를
 // 빌려 주는 손(port_window.js)이 같은 자로 가린다
 async function ordinaryStanding(cfg, needed) {
   let jar;
   try { jar = ordinaryJar(cfg); } catch (error) {
     if (!(error instanceof JarError)) throw error;
-    return { why: `못 읽었다(${error.why}) — ${error.message}` };
+    return { why: `${SAID.UNREAD}${error.why}) — ${error.message}` };
   }
   if (!jar.length) return { why: '회사 쿠키가 없다 — 평소 Edge 에서 EP 에 로그인하지 않았다' };
-  const stood = {};
+  const stood = {}, stop = {};
   for (const app of APPS.filter(a => needed.includes(a))) {
     if (app === 'ecm' && !await ecmStands(cfg, jar, [])) dropStaleEcm(cfg, jar);
-    [stood[app]] = await standUp(cfg, app, jar, []);
+    [stood[app], stop[app]] = await standUp(cfg, app, jar, []);
   }
   const missing = missingApps(needed, stood);
-  if (missing.length) return { why: `${missing.map(a => label[a]).join(' · ')} 이(가) 안 선다 — 평소 Edge 의 로그인이 끊겼다` };
-  return { jar };
+  if (!missing.length) return { jar };
+  const lead = `${missing.map(a => label[a]).join(' · ')} 이(가) 안 선다 — `;
+  const alive = await loginAlive(cfg, missing, stood, stop, jar, []);
+  if (alive === null) return { why: `${lead}서버가 답하지 않아 평소 Edge 의 로그인이 사는지 모른다`, end: unanswered(stood) };
+  if (alive) return { why: `${lead}로그인은 섰는데 ECM 넘김을 화면 없이 못 따라갔다`, end: borrowedEnd(stop.ecm, jar) };
+  return { why: `${lead}평소 Edge 의 로그인이 끊겼다` };
 }
+
+// 답이 없어 로그인이 사는지 모르는 끝의 까닭 — 입구(ep_login.js)가 이 말(SAID.UNANSWERED)로 스스로 로그인 창을 띄울지를 가린다
+const UNSURE_WHY = '로그인이 끊겼는지 모른다. 사내망 밖이거나, 그 서버가 느리거나 멈췄거나 바쁘거나(HTTP 5xx · 빈 답), 그 서버가 브라우저로만 닿는 PC 다';
+// 메일 서버가 답하지 않은 판의 멈춤 — 로그인 전이 아니다. stood 는 앱마다 섰나(답이 없던 앱을 함께 댄다)
+const unanswered = stood => new Exit(EXIT.TOOL, `${SAID.UNANSWERED}(${APPS.filter(a => a === 'domino' || stood[a] === null).map(a => label[a]).join(' · ')}) — ${UNSURE_WHY}. ` +
+  '다음: 사내망 안이면 스킬 ep-login 의 입구(login.sh)를 부른다 — 창을 안 띄운 채 잠깐 다시 받아 보고, 그래도 답이 없으면 사람이 로그인 창을 고를 길을 댄다');
+const isUnanswered = error => error instanceof Exit && error.message.includes(SAID.UNANSWERED);
+
+// 평소 Edge 의 로그인으로 메일은 섰는데 ECM 넘김만 못 따라간 끝의 까닭과 「다음」
+const borrowedHandoff = why => `${SAID.BORROWED}(${HANDOFF_WORD[why] || why}). 다음: 스킬 ep-login 의 입구(login.sh ecm)가 그 로그인을 포트 창에 빌려 주고 탭 하나를 잠깐 열어 받는다`;
+
+// 그 끝 — 넘김이 새로 받은 쿠키까지 든 통(jar)을 단다. SSO 는 넘길 때마다 토큰을 갈 수 있어, 디스크의 쿠키를 다시 떠내 빌려 주면 옛 토큰이 실린다
+const borrowedEnd = (why, jar) => Object.assign(new Exit(EXIT.ECM_HANDOFF, borrowedHandoff(why)), { jar });
 
 // 평소 Edge 쿠키로 못 선 까닭 한 줄 — 표준 오류에 낸다(표준 출력의 끝 줄은 세션 파일 경로만 든다). 입구가 포트 Edge 로 떨어진 까닭을 이 줄에서 읽는다
 const ORDINARY_FELL = '평소 Edge 쿠키로 못 섰다 —';
@@ -427,9 +487,9 @@ function dropStaleEcm(cfg, jar) {
 }
 
 // 볼 포트마다 붙어 거둔다 — 꼭 서야 하는 앱이 다 선 첫 Edge 의 답(EXIT.OK)을 낸다. 붙은 Edge 가 다 안 섰으면 처음 붙은 Edge 의 멈춤을
-// 던지고(사람이 평소 쓰는 창이 먼저다), 붙은 Edge 가 없으면 null
+// 던지고(사람이 평소 쓰는 창이 먼저다 · 그것이 로그인 전이고 다른 Edge 에서 서버가 답이 없었으면 답이 없던 쪽), 붙은 Edge 가 없으면 null
 async function harvestEach(cfg, opts, file, needed, ports) {
-  let attached = 0, first = null;
+  let attached = 0, first = null, silent = null;
   for (const port of ports) {
     const browser = await browserTarget({ ...cfg, port });
     if (!browser) continue;
@@ -437,25 +497,28 @@ async function harvestEach(cfg, opts, file, needed, ports) {
       // --ecm-tab 은 처음 붙은 Edge 에서만 연다 — 사람이 그 탭을 보는 한 자리여야 한다
       return await harvest(cfg, { ...opts, ecmTab: opts.ecmTab && attached === 0 }, file, needed, browser, port);
     } catch (error) {
-      if (!(error instanceof Exit) || ![EXIT.NOT_LOGGED_IN, EXIT.ECM_HANDOFF].includes(error.code)) throw error;
+      if (isUnanswered(error)) silent = silent || error;
+      else if (!(error instanceof Exit) || ![EXIT.NOT_LOGGED_IN, EXIT.ECM_HANDOFF].includes(error.code)) throw error;
       first = first || error;
     } finally {
       attached += 1;
       browser.close();                               // 브라우저 자리의 연결만 끊는다 — Edge 와 그 세션은 산다
     }
   }
-  if (first) throw first;
+  if (first) throw silent && first.code === EXIT.NOT_LOGGED_IN ? silent : first;
   return null;
 }
 
-// 남은 세션 파일의 상태 — 닫힌 셋
+// 남은 세션 파일의 상태 — 닫힌 다섯
 const LEFTOVER = {
   ALIVE: 'alive',          // 꼭 서야 하는 앱이 다 그 파일로 선다
-  DEAD: 'dead',            // 파일은 있는데 안 선다(못 읽었거나 서버가 안 받았다 · 답이 없었다)
+  DEAD: 'dead',            // 파일은 있는데 안 선다(못 읽었거나 서버가 안 받았다)
+  ECM_SILENT: 'ecm-silent',   // 그 파일로 메일은 서는데 문서함 서버만 답이 없다
+  UNSURE: 'unsure',        // 파일은 있는데 서버가 답이 없어 사는지 모른다
   NONE: 'none',            // 파일이 없다
 };
 
-// 쿠키 통으로 꼭 서야 하는 앱이 다 서나 — 앞 앱이 안 서면 뒤 앱은 안 묻는다. 통은 안 고친다
+// 쿠키 통으로 꼭 서야 하는 앱이 다 서나 — 앞 앱이 안 서면 뒤 앱은 안 묻는다. 통은 안 고친다. 답이 없어 모르면 null
 async function jarStands(cfg, jar, needed) {
   const scratch = [];
   let alive = true;
@@ -463,26 +526,43 @@ async function jarStands(cfg, jar, needed) {
   return alive;
 }
 
-// 남은 세션 파일의 상태를 가린다 — 읽고 · 서나 묻고 · 없으면 있나를 본다. 파일은 안 고친다
+// 남은 세션 파일의 상태를 가린다 — 읽고 · 서나 묻고 · 없으면 있나를 본다. 파일은 안 고친다. ECM 을 받는 부름에 답이 없으면 메일에 묻는다 —
+// 메일이 안 받는 파일이면 그 로그인이 끊긴 것이고, 받으면 문서함만 답이 없는 것이다
 async function leftover(cfg, file, needed) {
   const jar = readFileJar(file);
-  if (jar && jar.length && await jarStands(cfg, jar, needed)) return LEFTOVER.ALIVE;
-  return fs.existsSync(file) ? LEFTOVER.DEAD : LEFTOVER.NONE;
+  let stood = Boolean(jar && jar.length) && await jarStands(cfg, jar, needed);
+  if (stood === null && needed.includes('ecm')) {
+    const mail = await dominoStands(cfg, jar, []);
+    if (mail) return LEFTOVER.ECM_SILENT;
+    if (mail === false) stood = false;
+  }
+  if (stood) return LEFTOVER.ALIVE;
+  return !fs.existsSync(file) ? LEFTOVER.NONE : stood === null ? LEFTOVER.UNSURE : LEFTOVER.DEAD;
 }
 
 // 남은 파일의 상태를 이 손의 끝으로 옮긴다 — 산 파일은 그 경로로 0, 아니면 2. 남은 파일이 있으면 그 경로를 끝 줄로 낸다 — 이 손이 그
-// 파일을 못 가렸어도(서버가 답을 안 줬다) 부르는 쪽이 한 번 써 보고, 서버가 안 받을 때만 스킬 ep-login 을 가리킨다
-function leftoverEnd(state, file, ports) {
+// 파일을 못 가렸어도(서버가 답을 안 줬다) 부르는 쪽이 한 번 써 보고, 서버가 안 받을 때만 스킬 ep-login 을 가리킨다. ordinary 는 평소 Edge 의
+// 로그인이 살았거나 모르는 판의 끝(fromOrdinary 의 end) — ECM 만 못 받은 4 와, 써 볼 파일이 없는 판은 그것으로 끝난다.
+// 그 파일로 메일은 서는데 문서함만 답이 없으면 다시 로그인할 일이 아니라 4 다
+function leftoverEnd(state, file, ports, ordinary) {
   if (state === LEFTOVER.ALIVE) { say(SAID_LEFTOVER_ALIVE); say(file); return EXIT.OK; }
-  if (state === LEFTOVER.DEAD) say(file);
-  throw new Exit(EXIT.NO_EDGE, NO_EDGE_SAID(state, ports));
+  if (ordinary && (ordinary.code === EXIT.ECM_HANDOFF || state === LEFTOVER.NONE)) throw ordinary;
+  if (state === LEFTOVER.ECM_SILENT) throw new Exit(EXIT.ECM_HANDOFF, ECM_SILENT_SAID);
+  if (state !== LEFTOVER.NONE) say(file);
+  throw new Exit(EXIT.NO_EDGE, state === LEFTOVER.UNSURE || ordinary ? UNSURE_SAID : NO_EDGE_SAID(state, ports));
 }
 
 const SAID_LEFTOVER_ALIVE = 'Edge 에 못 붙었지만 남은 세션 파일이 아직 산다';
 // Edge 에 못 붙은 끝의 까닭과 「다음」 — 남은 파일이 있었으면 그것으로도 안 섰다고 덧붙인다
 const NO_EDGE_SAID = (state, ports) => `Edge 에 못 붙었다 — 127.0.0.1:${ports.join(' · ')} 에 디버깅 포트가 없다` +
-  (state === LEFTOVER.DEAD ? '(남은 세션 파일로도 확인이 안 섰다 — 서버가 안 받았거나 답이 없었다 · 둘은 못 가르니 「거절됐다」고 말하지 않는다)' : '') +
+  (state === LEFTOVER.DEAD ? '(남은 세션 파일로도 확인이 안 섰다)' : '') +
   '. 다음: 사내망 안인지 먼저 본다(밖이면 Edge 를 띄워도 안 선다) — 안이면 스킬 ep-login 의 입구(login.sh)가 ep-login 용 Edge 창 하나를 포트와 로그인 탭으로 띄운다(사람의 Edge 는 그대로 둔다)';
+
+// 서버가 답이 없어 남은 파일(이나 평소 Edge 의 로그인)이 사는지 모르는 끝
+const UNSURE_SAID = `${SAID.UNANSWERED} — 남은 세션 파일이나 평소 Edge 의 ${UNSURE_WHY}. 다음: 끝 줄의 파일을 한 번 써 본다`;
+
+// 남은 파일로 메일은 서는데 문서함 서버만 답이 없는 끝
+const ECM_SILENT_SAID = `${SAID.ECM_SILENT} — 다시 로그인할 일이 아니다. 다음: 잠시 뒤 다시 부른다`;
 
 // 붙은 Edge 하나에서 거둔다 — 쿠키를 받아 꼭 서야 하는 앱을 세우고, 바뀐 쿠키를 되쓰고, 앱마다의 말 뒤에 끝 상태대로 파일을 쓰거나
 // 멈춘다(Exit 3 · 4)
@@ -496,45 +576,54 @@ async function harvest(cfg, opts, file, needed, browser, port) {
   for (const app of APPS.filter(a => needed.includes(a))) [stood[app], why[app]] = await standUp(cfg, app, jar, changed);
   const home = await mailHome(cfg, jar, changed);
   if (changed.length) await putCookies(browser, changed);
-  if (wantsEcmTab(needed, stood, opts)) stood.ecm = await ecmTab(cfg, browser, jar);
-  const states = appStates(needed, stood, why.ecm, opts.ecmTab);
+  const tabbed = wantsEcmTab(needed, stood, why, opts);
+  if (tabbed) stood.ecm = await ecmTab(cfg, browser, jar);
+  const states = appStates(needed, stood, why.ecm, tabbed);
   sayApps(states);
   const missing = missingApps(needed, stood);
-  const end = harvestEnd(missing, why.ecm);
-  if (end !== EXIT.OK) throw new Exit(end, notStood(end, missing, states.ecm));
+  if (missing.length) {
+    const end = await missingEnd(cfg, opts, browser, jar, missing, stood, why);
+    if (end === null) throw unanswered(stood);
+    throw new Exit(end, notStood(end, missing, states.ecm));
+  }
   sayKept(write(file, jar, cfg, port, home));
   say(file);                                         // 끝 줄 — 부르는 쪽이 이 경로를 읽는다
   return EXIT.OK;
 }
 
-// ECM 을 탭 갈래로 한 번 더 받나 — 꼭 서야 하는데 조용히 안 섰고, 부른 쪽이 탭을 허락했다(--ecm-tab)
-const wantsEcmTab = (needed, stood, opts) => needed.includes('ecm') && !stood.ecm && opts.ecmTab;
+// ECM 을 탭 갈래로 한 번 더 받나 — 꼭 서야 하는데 조용히 안 섰고, 부른 쪽이 탭을 허락했다(--ecm-tab). 빌린 로그인(--lent)의
+// 넘김이 로그인 화면에 닿았으면 안 연다 — 그 탭이 새로 로그인하면 빌려 준 사람의 로그인이 끊긴다
+const wantsEcmTab = (needed, stood, why, opts) => needed.includes('ecm') && !stood.ecm && opts.ecmTab && !(opts.lent && why.ecm === FOLLOW.LOGIN);
 
 // 꼭 서야 하는데 안 선 앱 — 부른 쪽이 준 차례로
 const missingApps = (needed, stood) => needed.filter(app => !stood[app]);
 
-// 거둔 Edge 의 끝 상태 — 섰다(OK) · ECM 만 안 섰고 넘김이 로그인 화면에 안 닿았다(ECM_HANDOFF — 로그인은 섰다. 3 으로 내면 부르는 쪽이
-// 사람에게 다시 로그인을 청한다) · 그 밖에 안 선 앱이 있다(NOT_LOGGED_IN)
-function harvestEnd(missing, ecmWhy) {
-  if (!missing.length) return EXIT.OK;
-  return missing.length === 1 && missing[0] === 'ecm' && ecmWhy !== FOLLOW.LOGIN ? EXIT.ECM_HANDOFF : EXIT.NOT_LOGGED_IN;
+// 꼭 서야 하는 앱이 안 선 Edge 의 끝 — 로그인은 섰는데 ECM 만 안 섰다(ECM_HANDOFF — 3 으로 내면 부르는 쪽이 사람에게 다시 로그인을 청한다) ·
+// 로그인이 끊겼다(NOT_LOGGED_IN) · 메일 서버가 답이 없어 모른다(null). ECM 만 받는 부름의 넘김이 로그인 화면에 안 닿았으면 먼저 4 로 내 탭 갈래를
+// 돌게 한다 — 브라우저는 이 손이 못 닿는 SSO 에도 닿는다. 탭으로도 안 선 뒤에야 메일에 물어 로그인 전인 창과 가른다
+async function missingEnd(cfg, opts, browser, jar, missing, stood, why) {
+  if (!('domino' in stood) && !opts.ecmTab && why.ecm !== FOLLOW.LOGIN) return EXIT.ECM_HANDOFF;
+  const changed = [];
+  const alive = await loginAlive(cfg, missing, stood, why, jar, changed);
+  if (changed.length) await putCookies(browser, changed);
+  return alive === null ? null : alive ? EXIT.ECM_HANDOFF : EXIT.NOT_LOGGED_IN;
 }
 
-// 앱 하나의 상태 — STOOD 섰다 · LOST 로그인이 안 됐다(domino) · TAB 탭으로도 안 섰다(ecm) · UNKNOWN 까닭을 모른다. ecm 은 그 밖에 따라가다
+// 앱 하나의 상태 — STOOD 섰다 · LOST 로그인이 안 됐다(domino) · SILENT 서버가 답이 없어 모른다(domino) · TAB 탭으로도 안 섰다(ecm) · UNKNOWN 까닭을 모른다. ecm 은 그 밖에 따라가다
 // 멈춘 까닭(FOLLOW 의 글자)을 상태로 든다
-const APP_STATE = { STOOD: 'stood', LOST: 'lost', TAB: 'tab', UNKNOWN: '?' };
+const APP_STATE = { STOOD: 'stood', LOST: 'lost', SILENT: 'silent', TAB: 'tab', UNKNOWN: '?' };
 
 // 꼭 서야 하는 앱마다의 상태를 가린다 — 안 받은 앱은 없다
 function appStates(needed, stood, ecmWhy, ecmTab) {
   const states = {};
-  if (needed.includes('domino')) states.domino = stood.domino ? APP_STATE.STOOD : APP_STATE.LOST;
+  if (needed.includes('domino')) states.domino = stood.domino ? APP_STATE.STOOD : stood.domino === null ? APP_STATE.SILENT : APP_STATE.LOST;
   if (needed.includes('ecm')) states.ecm = stood.ecm ? APP_STATE.STOOD : ecmTab ? APP_STATE.TAB : ecmWhy || APP_STATE.UNKNOWN;
   return states;
 }
 
 // 앱마다 섰나를 한 줄씩 알린다 — 꼭 서야 하는 앱만, APPS 의 차례로
 function sayApps(states) {
-  if (states.domino) say(`${label.domino} — ${states.domino === APP_STATE.STOOD ? '섰다' : '로그인이 안 됐다'}`);
+  if (states.domino) say(`${label.domino} — ${states.domino === APP_STATE.STOOD ? '섰다' : states.domino === APP_STATE.SILENT ? '서버가 답하지 않았다' : '로그인이 안 됐다'}`);
   if (states.ecm) say(`ECM — ${states.ecm === APP_STATE.STOOD ? '섰다' : `못 받았다(${states.ecm === APP_STATE.TAB ? '탭으로도 안 섰다' : states.ecm})`}`);
 }
 
@@ -613,9 +702,11 @@ async function main(argv) {
 if (require.main === module) {
   main(process.argv.slice(2)).then(code => process.exit(code), error => {
     console.error(error.message);
-    process.exit(error instanceof Exit ? error.code : EXIT.TOOL);
+    const end = () => process.exit(error instanceof Exit ? error.code : EXIT.TOOL);
+    if (error.jar && process.send) process.send({ jar: error.jar }, end);   // 입구에만 — 쿠키는 디스크 · 표준 출력에 안 남긴다
+    else end();
   });
 }
 
-// 남길 쿠키의 자 — 검사(check_session.js)가 표로 잰다 · 평소 Edge 쿠키 통의 자와 쿠키 꼴 옮기기 — 포트 창에 빌려 주는 손이 쓴다
-module.exports = { keep, ordinaryStanding, jarStands, dropStaleEcm, fromCdp, toCdp };
+// 남길 쿠키의 자 — 검사(check_session.js)가 표로 잰다 · 평소 Edge 쿠키로 못 선 까닭 줄의 머리 — 입구가 경과로 낸다 · 평소 Edge 쿠키 통의 자와 쿠키 꼴 옮기기 — 포트 창에 빌려 주는 손이 쓴다
+module.exports = { keep, ORDINARY_FELL, ordinaryStanding, jarStands, dropStaleEcm, fromCdp, toCdp };

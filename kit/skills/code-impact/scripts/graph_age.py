@@ -1,4 +1,4 @@
-"""코드 그래프가 지금 나무보다 낡았나 — update 가 그래프를 맞춘 나무의 상태를 적어 두고, 지금 나무에 대어 한 줄로 댄다.
+"""코드 그래프가 지금 나무보다 낡았으면 바뀐 파일의 수와 이름을 들어 update 하라는 한 줄을 내고, 맞으면 아무 말도 안 한다 — update 때마다 그때의 나무 상태를 적어 두고 견준다.
 
     python -X utf8 -I graph_age.py <graphify-out/graph.json>            낡았나를 댄다
     python -X utf8 -I graph_age.py --begin <graphify-out/graph.json>    update 가 graphify 를 띄우기 직전에 지금 나무의 상태를 잡아 둔다

@@ -602,7 +602,7 @@ $UninstallAsk = @(
   @{ Key = 'mail'; Label = '메일 비서의 예약 작업과 기록'; Doc = @('메일 비서가 건 작업과 그 기록'); Why = 'PC 를 넘길 때는 지우세요'
      Tasks = @(@{ Path = $SecretaryTaskPath; Name = $ScanTaskLeaf }, @{ Path = $SecretaryTaskPath; Name = $ClockTaskLeaf })
      Dirs = @((Join-Path $env:LOCALAPPDATA 'mail-secretary'), [IO.Path]::Combine($DataRootDrive, $DataRootLeaf, 'mail-secretary')) }
-  @{ Key = 'teams-bot'; Label = 'Teams 봇 척척박사의 작업과 기록'; Doc = @('Teams 봇의 작업과 기록'); Why = 'PC 를 넘길 때는 지우세요'
+  @{ Key = 'teams-bot'; Label = '나의 Teams 에이전트의 작업과 기록'; Doc = @('Teams 에이전트의 작업과 기록'); Why = 'PC 를 넘길 때는 지우세요'
      Tasks = @(@{ Path = '\'; Name = 'company-teams-bot' })
      Dirs = @((Join-Path $env:LOCALAPPDATA 'company-teams-ai'), [IO.Path]::Combine($DataRootDrive, $DataRootLeaf, 'company-teams-ai')) }
   @{ Key = 'texts'; Label = '문서에서 뽑은 글과 이미지 문의 기록'; Doc = @('그림 문의 기록', '읽어 둔 글자'); Why = 'PC 를 넘길 때는 지우세요'

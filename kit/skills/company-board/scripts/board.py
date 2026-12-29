@@ -1,4 +1,5 @@
-"""게시판 스킬의 얇은 명령 — 곁의 손(``xclick.py`` 읽기 · ``draft_board.js`` 짓기)으로 사내 게시판을 찾고 읽고, 글을 임시저장한다.
+"""게시판 명령(list · search · read · save …)의 몸 — 인자를 가리고, 답에 실을 글 수 · 본문 · 의견 · 첨부를 정하고, 저장할 글(평문은 HTML 로 · 베껴 올 글)을 지어 곁의 손(``xclick.py`` 읽기 ·
+``draft_board.js`` 짓기)에 넘긴다.
 
 부르는 꼴 · 명령마다의 인자 · 답의 칸 · 종료 값은 ``--help`` 가 낸다 — 그 글은 이 파일의 표(``READS`` · ``WRITE_STARTS`` ·
 ``WRITE_CHANGES`` · ``NOT_HERE`` · ``EXITS``)와 argparse 에서 서고, 이 머리말은 고치는 사람이 읽는 계약만 든다.
@@ -461,13 +462,20 @@ def next_page(total: int, page: int) -> int | None:
     return page + 1 if page and total > page * LIST_COUNT else None
 
 
+NONE_FOUND = ("그 말이 든 글이 안 걸렸다 — 다른 말로 적혔거나, 글이 그림으로 올라와 낱말에 안 걸렸을 수 있다. 다음: 더 짧은 말 · 다른 말로 다시 찾고, 그래도 없으면 "
+              "list <게시판> 으로 새 글의 제목을 읽고 뜻으로 고른다")   # 낱말로 찾아 0 건일 때
+
+
 def cmd_list(app, args, scope: ListScope) -> dict:
     """목록 · 찾기 손 — 게시판 고르기 → 앱 묻기 → 이름 댈 나무 → 고정 공지 가르기 → 머리 → 쪽."""
     boards, where, kept = pick_board(app, scope.board)
     got = app.articles(**list_ask(scope, where, args.page))
     boards = naming_tree(app, boards, kept, got["rows"])
     rows, pinned = split_pinned(scope, got["rows"], args.page)
-    return page_rows(list_head(scope, where, got["total"], args.page, pinned), rows, board_names(boards), next_page(got["total"], args.page))
+    head = list_head(scope, where, got["total"], args.page, pinned)
+    if scope.words and not got["total"]:
+        head["word"] = NONE_FOUND
+    return page_rows(head, rows, board_names(boards), next_page(got["total"], args.page))
 
 
 def read_head(args, a: dict, page, files: list, notes: list, text_file: pathlib.Path) -> dict:

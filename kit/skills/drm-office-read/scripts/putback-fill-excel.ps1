@@ -1,9 +1,7 @@
 ﻿<#
-    drm-office-read 입히는 손의 범위 붓기(fill · 엑셀) — 평문 통합 문서의 한 범위에서 값 · 수식만 열린 시트의 꾸민 영역에 붓는다. 칸의 꾸밈 ·
-    병합 · 입력 규칙 · 조건부 서식과 시트의 차트 · 피벗은 사람이 꾸민 그대로다 — 다달이 자료를 새로 채우는 보고서의 길이다. 셈은 평문 파일에서
-    공식 안내로 하고, 이 손은 그 결과를 범위째 붓기만 한다.
-    함수와 값만 든다.
-    앞에 실릴 조각: putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · excel-extent.ps1 · putback-excel.ps1.
+    평문 통합 문서의 한 범위에서 값 · 수식만 엑셀 보고서의 꾸민 영역에 붓는다(`fill`) — 자료가 길면 영역 안에서 행을 늘리고 짧으면 남는 행의 값을 비우며, 사람의 수식 칸을 덮거나 수가 글로 들었으면 붓기 전에 거절하고, 부은 뒤 오류 값이 서거나 입력
+    규칙에 어긋나면 되돌린다. 칸의 꾸밈 · 병합 · 입력 규칙 · 조건부 서식과 시트의 차트 · 피벗은 사람이 꾸민 그대로다 — 다달이 자료를 새로 채우는 보고서의 길이다. 셈은 평문 파일에서 공식 안내로 하고, 이 손은 그 결과를 범위째 붓기만 한다. 함수와 값만
+    든다. 앞에 실릴 조각: putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · excel-extent.ps1 · putback-excel.ps1.
 
     ops — {"fill": {"sheet": 시트 이름, "area": 꾸민 영역, "from": 평문 파일, "from_sheet": 평문의 시트, "range": 평문의 범위} | null}
       보기: {"sheet": "보고", "area": "B5:G104", "from": "C:/작업/11월.xlsx", "range": "A2:F121"}
@@ -17,10 +15,11 @@
       - 영역의 수식 칸에 값이나 빈 칸을 부으면 사람이 꾸민 셈이 말없이 지워지므로 손대기 전에 거절한다 — 그 열은 평문 범위에서 빼고 앞뒤로 나눠
         붓거나, 평문에 같은 수식을 지어 붓는다
       - 부은 뒤 셈하는 자리를 잰다(cells 와 같다) — 값이 바뀐 수식 칸과 원본이 부은 행을 품는 피벗을 결과에 싣고, 부은 수식 칸이 오류 값을 내거나
-        다른 수식 칸에 새 오류 값이 서거나 부은 칸이 입력 규칙에 어긋나면 넣은 행을 걷고 영역을 옛 값으로 되돌린 뒤 거절한다
+        다른 수식 칸에 새 오류 값이 서거나(행을 넣기 전과 견준다) 부은 칸이 입력 규칙에 어긋나면 넣은 행을 걷고 영역을 옛 값으로 되돌린 뒤 거절한다
       - 다시 부름 — 영역 왼쪽 위부터 범위가 그대로 들었고 남는 영역 행에 값이 없으면 「이미 들었다」로 거절한다(늘린 판을 또 늘리지 않는다)
       - 못 고칠 까닭: 시트 이름 · 영역 · 범위의 꼴 · 열 수가 다르다 · 한 행 영역을 늘려야 한다 · 평문 파일이 없다 ·
-        엑셀 꼴이 아니다(문서 없이), 시트가 없다 · 평문 파일을 못 연다 · 평문 시트가 없거나 여럿인데 안 줬다 · 범위가 비었다 · 평문 칸의 오류 값 ·
+        엑셀 꼴이 아니다(문서 없이), 시트가 없다 · 평문 파일을 못 연다 · 날짜의 기준(1900 ·
+        1904)이 다르다 · 평문 시트가 없거나 여럿인데 안 줬다 · 범위가 비었다 · 평문 칸의 오류 값 ·
         앱이 수로 읽는 글 · 범위 밖(다른 시트 · 절대 참조 · 범위 밖 칸)을 읽는 수식 · 수식 칸을 덮는다 · 영역 전체(비울 남는 행까지)에 바탕의 칸
         거절(병합 꼬리 · 범위 밖으로 걸친 병합 · 잠긴 칸 · 필터로 숨은 행 · 배열 수식 · 피벗 · 텍스트 칸에 줄 수식 · 표 안 수식) · 늘릴 때 시트 보호 · 필터 · 넣을 자리를 가로지르는 병합 · 여러 행 병합의 본보기 · 앱이 행을 못 넣는다(문서 안)
 #>
@@ -28,7 +27,6 @@
 $FILL_ADDRESS = '^([A-Z]{1,3})([1-9][0-9]{0,6}):([A-Z]{1,3})([1-9][0-9]{0,6})$'   # area · range — 「B5:G104」 꼴(대문자로 읽는다)
 $FILL_FILE_TERMS = @('부을', '받는다')   # 까닭 글이 붓을 평문 파일을 이르는 말 — (파일 앞, 받는 꼴의 끝)
 $FILL_UNDO_WORDS = @{ Restored = '영역을 붓기 전으로 되돌렸다'; Stuck = '영역을 다 못 되돌렸다. 창의 시트에 반쯤 부은 영역이 든 채다' }
-$FILL_DIGIT = '\d'                       # 수로 읽힐 수 있는 글 — 숫자가 하나도 없는 글은 앱이 수로 안 읽는다
 $XL_CELL_TYPE_CONSTANTS = 2              # SpecialCells — 수식이 아닌 값 칸
 # 수식의 R1C1 참조 하나 — r · c 는 행 · 열 몫(없으면 통째), ro · co 는 [상대] · 절대 번호 · 빈 글(같은 행 · 열). 함수 이름(ROUND · COUNT) ·
 # 이름(Rate)은 바로 뒤의 글자 · 「(」 로 걸러진다
@@ -201,12 +199,12 @@ function Get-PourContent($Sheet, $From, $Range) {
             $at = [string]$From.Cells.Item($Range.Top + $r - 1, $Range.Left + $c - 1).Address($false, $false)
             if ($v -is [int]) { return "$label $at 이 오류 값 칸이다 — 평문에서 셈을 고쳐 값을 넣은 뒤 다시 부른다" }
             if ($v.StartsWith($XL_TEXT_MARK)) { $content.Value[$r, $c] = $v.Substring($XL_TEXT_MARK.Length); continue }
-            if ($v -notmatch $FILL_DIGIT) { continue }
             $number = ConvertFrom-ShownNumber $Sheet $v
             # 칸의 글 표(앱이 저장한 「'」)는 수로 읽히는 글에만 묻는다 — 칸마다 묻는 값을 줄인다
             if ($null -ne $number -and [string]$From.Cells.Item($Range.Top + $r - 1, $Range.Left + $c - 1).PrefixCharacter -ne $XL_TEXT_MARK) {
-                return "$label $at 의 글 「$v」 를 엑셀은 수 $number 로 읽는다 — 글로 들면 합계가 그 칸을 말없이 빼고 센다. 평문에 수로 넣거나, 글로 " +
-                       "두려면 「$XL_TEXT_MARK$v」 처럼 머리에 「$XL_TEXT_MARK」 를 붙여 넣는다"
+                $mark = "「$XL_TEXT_MARK$v」 처럼 머리에 「$XL_TEXT_MARK」 를 붙여 넣는다"
+                if ($v.Trim() -match $XL_CODE_TEXT) { return "$label $at 의 글 「$v」 를 엑셀은 수 $number 로 읽는다 — 수로 들면 글자를 잃는 번호다. $mark" }
+                return "$label $at 의 글 「$v」 를 엑셀은 수 $number 로 읽는다 — 글로 들면 합계가 그 칸을 말없이 빼고 센다. 평문에 수로 넣거나, 글로 두려면 $mark"
             }
         }
     }
@@ -411,17 +409,21 @@ function Set-Fill($Document, $Plan, $Progress) {
     $why = Get-PivotRefusal $Document ([string]$sheet.Name) @(@{ Top = $box.Top; Bottom = $box.Bottom })
     if ($why) { return @{ Why = $why } }
     $clean = Test-Clean $Document
+    $added = @{ Sheet = $sheet; At = $Plan.At; N = $Plan.Add }
     if ($Plan.Add) {
-        $why = Add-SheetRows @{ Sheet = $sheet; At = $Plan.At; N = $Plan.Add }
-        if ($why) { return @{ Why = $why } }
+        try { $old = Get-FormulaValues $Document } catch { if ($clean) { $Document.Saved = $true }; throw }   # 셈시키면 앱이 문서를 고친 판으로 칠 수 있다
+        $why = Add-SheetRows $added
+        if ($why) { if ($clean) { $Document.Saved = $true }; return @{ Why = $why } }
     }
     $Progress.reached = "$where 을 붓는 중"
     $done = Invoke-MeasuredEdit $Document $clean $Progress {
         if ($Plan.Add) { Copy-LikeBlock $Plan }
         $probe = @{ Before = (Get-FormulaValues $Document); Base = (Get-FormulaValues $Document) }
         Write-Fill $Plan
-        $reach = Get-EditReach $Document $probe (Get-FormulaValues $Document) { param($cell) Test-InBox $box $sheet.Name $cell }
+        $after = Get-FormulaValues $Document
+        $reach = Get-EditReach $Document $probe $after { param($cell) Test-InBox $box $sheet.Name $cell }
         $problems = @(Get-FillProblems $Plan) + $reach.Problems
+        if ($Plan.Add -and -not $problems.Count) { $problems = @(Get-GrownProblems $Document $old $after $added) }
         if ($problems.Count) { return @{ Why = $problems -join ' · ' } }
         # 손대기 전에 같은 피벗을 물어 이미 걸렀다 — 여기서 던지면 부은 판을 되돌린다
         return @{ Counted = $reach.Moved + @(Get-PivotsOver $Document ([string]$sheet.Name) @(@{ Top = $box.Top; Bottom = $box.Bottom })) }
@@ -433,13 +435,15 @@ function Set-Fill($Document, $Plan, $Progress) {
 }
 
 function Set-FillFromFile($Application, $Document, $Fill, $Progress) {
-    <# 범위 붓기(``Fill`` — Read-FillSpec 의 Fill) — 평문 파일을 임시 사본으로 열어(Open-SourceCopy) 계획을 짓고(Get-FillPlan) 이미 들었나를 본 뒤
-       (Test-FillIn) 붓고(Set-Fill) 사본을 닫는다. @{ Where; Counted } · @{ Why(못 할 까닭 — 문서를 안 건드렸거나 되돌렸다); Already } 를 낸다.
+    <# 범위 붓기(``Fill`` — Read-FillSpec 의 Fill) — 평문 파일을 임시 사본으로 열어(Open-SourceCopy) 날짜의 기준을 가리고 계획을
+       짓고(Get-FillPlan) 이미 들었나를 본 뒤(Test-FillIn) 붓고(Set-Fill) 사본을 닫는다. @{ Where; Counted } · @{ Why(못 할 까닭 — 문서를 안 건드렸거나 되돌렸다); Already } 를 낸다.
        붓다 멈추면 던진다 #>
     $source = $null
     # 평문 파일을 못 여는 것은 문서를 건드리기 전이라 거절이다
     try { $source = Open-SourceCopy $Application $Fill.From } catch { return @{ Why = ($SOURCE_COPY_UNOPENED + $_.Exception.Message) } }
     try {
+        $why = Get-DateBaseRefusal $Document $source.Book.Date1904 (Get-FileLabel $FILL_FILE_TERMS[0] $Fill.From)
+        if ($why) { return @{ Why = $why } }
         $plan = Get-FillPlan $Document $Fill $source
         if ($plan -is [string]) { return @{ Why = $plan } }
         if (Test-FillIn $plan) {

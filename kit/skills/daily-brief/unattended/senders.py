@@ -1,5 +1,5 @@
-"""메일을 보낸 주소가 아는 주소인가를 사실로 가른다(`judge`) — 회사 주소록 · 사람찾기에 있거나, 사용자가 그 주소로 보내신 적이 있거나, 창에서 아는 분이라고 누르신(`trust`) 주소면 아는 주소다. 모르는 주소의 첨부는 아무도 받지 않고,
-그 메일에 기댄 카드에는 회사 주소가 아니라는 사실이 코드로 선다.
+"""메일을 보낸 주소가 아는 주소인가를 가린다 — 주소록에 있거나, 메일을 보내신 적이 있거나, 아는 분으로 해 두셨으면 알고, 회사 주소를 닮은 바깥 주소는 모른다고 하며, 모르는 주소의 첨부를 안 연 까닭과 카드에 설 주의의 말이 여기 있다. 이름은 안 본다 —
+누구나 아무 이름으로 보낸다. 모르는 주소의 첨부는 아무도 받지 않고, 그 메일에 기댄 카드에는 회사 주소가 아니라는 사실이 코드로 선다.
 
     known(judge(폴더, ["이름 <주소>"])["주소"])        # 첨부를 받아도 되나 — 받는 손(`ahead` · `material` · `coded`)이 받기 바로 앞에 묻는다
     strange(폴더)                                    # 요즘 모르는 주소에서 온 메일들 — 번호 → 주소 · 이름 · 제목 · 사이
@@ -57,8 +57,8 @@ def judge(folder: pathlib.Path, senders: list[str], mine: str = "") -> dict[str,
         kept["outside"] |= {a: f"{T.seoul_now():%Y-%m-%d}" for a in out if not asked_lately(kept, a)}
         look_sent(kept)
         S.write_json(folder / RECORD, kept)
-    own = domain(mine or me().get("email", "")) if out else ""
-    unsure = {a: WROTE if a in kept["wrote"] else UNSURE for a in unheard}
+    own = domain(mine or me().get("email", "")) if out or unheard else ""
+    unsure = {a: tie(a, own, True, False) if own and a in kept["wrote"] else UNSURE for a in unheard}      # 주소록이 답을 안 줘도 회사 주소를 닮은 바깥 주소는 가린다
     return {"": UNSURE} | unsure | {a: BOOK if a in book else tie(a, own, a in kept["wrote"], a in kept[TRUSTED]) for a in addresses if a not in unheard}
 
 

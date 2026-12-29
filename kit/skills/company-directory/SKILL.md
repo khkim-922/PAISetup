@@ -5,6 +5,10 @@ description: "사내 주소록 · 조직도와 그룹사 사람찾기에서 사�
 
 # 사람은 주소록에서 한 번 찾아 파일로 넘긴다
 
+<!-- drawn:fix-line · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
+> 고치는 일 — 이 스킬의 동작을 고치거나 코드를 찾는 일이면 `scripts/README.md` 한 장만 읽는다. 글을 고칠 일인지 코드를 고칠 일인지, 어느 파일의 어느 값인지가 거기서 정해진다
+<!-- /drawn:fix-line -->
+
 <!-- drawn:head · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 > 회사 일 — 손대기 전에 회사 일 지도 `<이 스킬>/../company-work/MAP.md` 를 읽고 그 차례대로 간다(company-work 는 같은 스킬 자리에 선 이 스킬의 형제 폴더다)
 !`python -X utf8 -I "${CLAUDE_SKILL_DIR}/../company-work/scripts/now.py" who 2>/dev/null`
@@ -42,8 +46,9 @@ python -X utf8 -I "<이 스킬>/scripts/directory.py" find --finder "담당업�
 ## 보낸 사람 신원 — 코드가 짓고 모델은 읽는다
 
 메일 보낸 분의 회사 · 부서 경로 · 직급 · 직책 · 담당업무는 `identity.py` 가 짓는다(메일함 스캔이 메일마다 붙인다 — 붙은 신원이 있으면 다시 찾지
-않는다). 대화에서 한 주소를 물으면 `python -X utf8 -I "<이 스킬>/scripts/identity.py" show <주소> …`, 미리 받는 조직도(나의 회사 ·
-포스코홀딩스)를 새로 받으라 하시면 `pull`. 「여럿」 은 한 주소를 여럿이 쓰는 것이라 고르지 않고 그대로 말하고, 담당업무는 사람이 적은 글이라 낡았을 수
+않는다). 대화에서 한 주소를 물으면 `python -X utf8 -I "<이 스킬>/scripts/identity.py" show <주소> …` 다. 여기 신원은 관리자가
+조직도 판을 바꾼 뒤에만 다시 받는다(`pull` 도 그때만 받는다) — 새로 받으라 하시거나 방금 바뀐 인사면 `directory.py find --name <주소>` 가 지금 값을
+낸다. 「여럿」 은 한 주소를 여럿이 쓰는 것이라 고르지 않고 그대로 말하고, 담당업무는 사람이 적은 글이라 낡았을 수
 있다고 읽는다. 칸의 뜻은 `references/DESIGN.md` 「신원 한 줄의 꼴」.
 
 ## 고르는 것은 사람이다

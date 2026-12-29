@@ -1,6 +1,5 @@
-"""사용자 앞으로 온 메일과 첨부가 보고에서 말없이 빠졌나 셈한다(`count`) — 보고 어디에도 링크로 안 선 메일과 끝내 못 연 첨부를 「이 보고가 본 데」에 이름으로 적고, 모델에게는 올리거나 까닭을 대라고 한다.
-챙겨 둔 것(`gathered.Ahead`)과 보고 글만 견준다 — 파일 · 망에 닿지 않는다.
-"""
+"""사용자 앞으로 온 메일과 첨부가 보고에서 말없이 빠졌나 세어 「이 보고가 본 데」에 올리지 않은 메일 · 연 첨부의 수 · 못 연 첨부와 까닭 · 훑고 넘긴 메일의 이름을 적고, 못 연 첨부에 기댄 카드에는 메일 글만 보고 적었다고 덧붙인다. 챙겨 둔 것과 보고
+글만 견준다 — 파일 · 망에 닿지 않는다. 챙겨 둔 것(`gathered.Ahead`)과 보고 글만 견준다 — 파일 · 망에 닿지 않는다."""
 
 from __future__ import annotations
 
@@ -21,7 +20,7 @@ LEAVES_LOST = "휴가 결재를 다 읽지 못했습니다"
 WAIT_POINT = "첨부 「{name}」 — 아직 여는 중이라 메일 글만 보고 적었습니다. 기한이나 숫자가 그 안에서 바뀌었을 수 있습니다"
 SHUT_POINT = "첨부 「{name}」 — 못 열어 메일 글만 보고 적었습니다. 기한이나 숫자가 그 안에서 바뀌었을 수 있으니 먼저 열어 봐 주세요"
 TOLD_POINT = re.compile(r"^\s*- 첨부 「.+」 — (?:아직 여는 중이라|못 열어) 메일 글만 보고 적었습니다")
-TITLE_MOST, PASSED_MOST, SHORT_MOST = 40, 40, 80                 # 제목의 글자 · 이름을 대는 훑고 넘긴 메일
+TITLE_MOST, PASSED_MOST, SHORT_MOST = 40, 40, 80                 # 제목의 글자 · 이름을 대는 훑고 넘긴 메일의 수 · 못 연 까닭의 글자
 
 
 def count(rows: list[str], ahead: Ahead, odd: dict[str, dict], made_by: str = "", rules: str = "", settled: frozenset[str] = frozenset()) -> list[str]:

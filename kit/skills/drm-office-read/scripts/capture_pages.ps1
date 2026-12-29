@@ -1,6 +1,7 @@
 ﻿<#
 .SYNOPSIS
-    DRM 환경에서 Word 문서와 PDF의 페이지를, 엑셀 통합문서의 차트·그림·도형을 그림(줄인 WebP)으로 꺼낸다.
+    워드 · PDF 의 쪽, 워드의 표, 엑셀의 시트 · 차트 · 그림 · 도형을 그림 파일로 뜬다 — 엑셀 시트가 몇 행 · 몇 열을 넘으면 안 뜨나, 숨긴 것과 못 뜬 것을 뭐라고 알리나, 같은 부름이면 앞서 뜬 그림으로 답하기가 여기서 정해지고, PDF 의 쪽은
+    `acrobat-pages` 가, 덱의 장은 `capture_slides` 가 받는다.
 
 .DESCRIPTION
     워드 · PDF 는 쪽마다, 엑셀은 시트 탭 차례대로 시트째 차트 · 시트 사용 영역 · 시트 위 도형마다, 워드의 표는 표마다 한 장을 떠서
@@ -65,8 +66,8 @@ $KIND_WORD = @{ Chart = '차트'; Picture = '그림'; Shape = '도형' }
 $XL_SCREEN = 1         # CopyPicture Appearance — 화면에 보이는 대로
 $XL_PICTURE = -4147    # CopyPicture Format — 벡터 그림(EMF)
 $MSO_COMMENT = 4       # Shape.Type — 메모는 그림이 아니라 글이다
-$SHEET_PICTURE_MAX_ROWS = 200   # 사용 영역이 이보다 크면 한 장에 담긴 글자가 못 읽을 만큼 작아진다 — 값은 상류를 따랐다
-$SHEET_PICTURE_MAX_COLS = 40
+$SHEET_PICTURE_MAX_ROWS = 200   # 엑셀 시트를 한 장으로 뜨는 행 수의 한도(넘으면 글자가 못 읽을 만큼 작아져 안 뜨고 알린다) — 값은 상류를 따랐다
+$SHEET_PICTURE_MAX_COLS = 40  # 엑셀 시트를 한 장으로 뜨는 열 수의 한도(넘으면 안 뜨고 알린다)
 $WD_COLLAPSE_START = 1          # Range.Collapse — 표가 시작하는 자리로 접는다
 $WD_PRINT_VIEW = 3              # View.Type — 인쇄 모양(wdPrintView). 쪽 그림은 이 모양에서 쪽마다 선다
 $MSO_CHART = 3
@@ -75,7 +76,7 @@ $MSO_PICTURE = 13
 $PNG_HEAD = [byte[]](0x89, 0x50, 0x4E, 0x47)   # PNG 파일의 머리 바이트 — 쓴 그림이 PNG 인가를 본다
 # 복사한 그림(EMF)이 클립보드에 오르기를 기다리는 한도와 틈(ms) — 앱은 복사한 것을 늦게 올리기도 한다. 한도까지 안 오르면 그 그림은
 # 「클립보드가 비었다」로 건너뛴다(DRM 이 복사를 막는 PC 는 그림마다 이만큼 기다린다)
-$CLIP_WAIT_MS = 2000
+$CLIP_WAIT_MS = 2000  # 복사한 그림이 클립보드에 오르기를 기다리는 한도(ms · 넘으면 그 그림을 건너뛴다)
 $CLIP_POLL_MS = 100
 # 남긴 그림의 기록 한 장 — 첫 줄이 요약, 그 뒤가 그림 이름(탭 뒤에 딱지)과 이 머리로 시작하는 그 판의 경고다
 $SHOT_WARNING = '!'

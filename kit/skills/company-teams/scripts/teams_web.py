@@ -1,9 +1,9 @@
-"""웹 Teams 에서 내 글 하나를 지운다 — ``teams_web.js`` 를 한 번 부르고, 띄운 Edge 가 남지 않게 거둔다.
+"""웹 Teams 에서 내 글 하나를 지운다 — 방을 열어 누르는 것은 ``teams_web.js``, 창을 띄워 방을 찾는 바탕은 ``teams_web_page.js`` 다(뜰 때 최근 방이 저절로 열려 그 방의 새 글이 읽음이 될 수 있다). 여기는 그것을 한 번 부르고 띄운 Edge 를 거둔다.
 Edge 프로필은 자료 폴더의 하나를 두고 쓴다 — 한 번 로그인한 뒤로는 그 로그인을 그대로 쓴다.
 
 부르는 꼴 — ``delete(방 열쇠, 방 이름들, 나에게 채팅인가, 글 id, 글자)``. 내는 것은 ``Outcome(deleted, why)`` 다: 참은 지워진 것을 봤다,
 거짓은 삭제를 안 눌렀다, ``None`` 은 눌렀는데 결과를 못 봤다. 사람의 확인을 받는 일은 부르는 쪽(``company_teams.cmd_delete``)이 한다.
-웹 Teams 를 다루는 다른 손(``bot_face_web``)은 ``run`` 으로 제 스크립트를 같은 꼴로 돌린다.
+웹 Teams 를 다루는 다른 손(``agent_face_web``)은 ``run`` 으로 제 스크립트를 같은 꼴로 돌린다.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from typing import NamedTuple
 
 import teams_graph as G
 
+ELSEWHERE = "다른 웹 Teams 일이 끝나지 않아 못 돌았다"      # 잠깐 뒤면 된다
 SCRIPT = pathlib.Path(__file__).resolve().parent / "teams_web.js"
 URL = "https://teams.microsoft.com/v2/"
 PROFILE = "web-edge"                    # 자료 폴더에 두고 쓰는 Edge 프로필
@@ -72,7 +73,7 @@ def run(script: pathlib.Path, job: dict, seconds: float) -> tuple[list[dict], st
     with open(G.home() / f"{PROFILE}.lock", "a+b") as lock:
         lock.seek(0)
         if not _hold(lock, seconds):
-            return [], " · 다른 웹 Teams 일이 끝나지 않아 못 돌았다"
+            return [], f" · {ELSEWHERE}"
         try:
             return _run(script, {"url": URL, "profile": str(profile), **job}, seconds), ""
         finally:

@@ -1,6 +1,6 @@
 ﻿<#
-    ECM 에이전트가 띄운 오피스 문서 하나를 닫는다 — 그 경로의 문서만 닫고, 그 앱에 남은 문서가 없을 때만 앱을 끈다. 저장은 하지 않는다
-    (편집의 고침은 change_doc.ps1 이 앞서 저장한다).
+    읽거나 고쳐 올리느라 띄운 워드 · 엑셀 · 파워포인트 문서 하나만 닫는다 — 올리기와 편집취소 앞에서는 저장 안 된 고침이 있으면 닫지 않고 멈추고, 그 앱에 사람의 다른 문서가 남아 있으면 앱은 끄지 않으며, pdf 탭은 `close_acrobat.ps1` 이
+    닫는다. 저장은 하지 않는다 (편집의 고침은 change_doc.ps1 이 앞서 저장한다).
 
     부르는 꼴:
         powershell -NoProfile -File close_view.ps1 -Path <받은 파일> -App Word|Excel|PPT [-WaitSeconds 30]

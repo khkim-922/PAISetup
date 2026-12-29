@@ -1,8 +1,6 @@
 ﻿<#
-    drm-office-read 의 내려놓기 바탕 — 남긴 글자 · 문서 자리의 재료(구조 한 장 · 고른 글 · 평문 파일)와 놓인 것 세기 · 남긴 그림의 자리와
-    지문, 그림을 놓을 임시 자리 · -OutDir 로 베끼기, 뜬 그림 줄이기를 든다.
-    제 값(남긴 글자 · 문서 자리 · 고름 열쇠 · 남긴 그림 · 그림 줄이기의 값과 말)을 머리에 든다. 실어도 아무것도 안 돈다. 싣개 office-read.ps1 과
-    그림 뜨는 입구 둘이 바탕(office-base.ps1) 다음에 싣는다.
+    읽은 글 · 벗긴 파일 · 뜬 그림을 어느 폴더에 어떤 이름으로 남기고, 파일이 바뀌었으면 다시 읽고 그대로면 앱 없이 남긴 것으로 답하나를 가른다 — 뜬 그림을 줄이는 걸음도 여기 있고, 긴 변의 기본은 설정 저장소의 `seeds/check` 가 정한다. 제
+    값(남긴 글자 · 문서 자리 · 고름 열쇠 · 남긴 그림 · 그림 줄이기의 값과 말)을 머리에 든다. 실어도 아무것도 안 돈다. 싣개 office-read.ps1 과 그림 뜨는 입구 둘이 바탕(office-base.ps1) 다음에 싣는다.
 #>
 
 # ── 값 — 남긴 글자의 자리 · 꼴 ──────────────────────────────────────────────────────────
@@ -27,12 +25,12 @@ $PLACE_PLAIN = 'plain'
 # 고름 열쇠 — 고름이 없는 부름의 낱말 · 파일 이름에 싣는 고름 글의 한도 · 뒤에 붙이는 고름 글 지문(SHA-256)의 앞 몇 자. 지문이 고름
 # 글 그대로를 재므로, 파일 이름에 못 드는 글자를 바꿔 적거나 잘라도 다른 고름이 같은 이름으로 서지 않는다
 $PICK_KEY_ALL = 'all'
-$PICK_KEY_CHARS = 60
+$PICK_KEY_CHARS = 60  # 남긴 파일 이름에 싣는 고른 것(시트 · 쪽 · 범위)의 글자 수
 $PICK_KEY_PRINT_CHARS = 8
 
 # 줄이는 손에 한 번에 넘기는 그림 이름 글자 수의 한도 — 명령 줄 하나는 cmd 를 거치면 8,191 자까지다(python 이 .cmd · .bat 껍데기로
 # 깔린 PC 가 그렇다 · 바로 뜨는 exe 는 32,767 자). 줄이는 손의 경로와 인자 몫을 남긴 값이고, 그림이 많아 넘으면 묶음을 나눠 부른다
-$SHRINK_ARGS_MAX_CHARS = 6000
+$SHRINK_ARGS_MAX_CHARS = 6000  # 한 번에 줄이는 그림 이름을 다 합친 글자 수의 한도(넘으면 나눠 부른다)
 # 줄이는 손의 홈 자리(씨앗) — 찾는 자리이자 못 찾았을 때 대는 자리다
 $SHRINK_HOME_SEED = '.claude/seeds/check/_check/_shrink.py'
 # 그림 줄이기의 경고 — 줄이는 손이 없다 · 앞서 남은 WebP 를 못 지웠다({0} 까닭 · {1} 그 WebP) · 줄이는 손을 못 띄웠다({0} 까닭) ·
@@ -103,16 +101,31 @@ function Write-KeptFile {
 }
 
 function Find-KeptText {
-    # 그 지문으로 남긴 글자 → @{ Path; Line(읽을 때의 한 줄); Text } — 없거나 못 쓰는 것이면(Read-KeptFile) $null. 조회(남긴 자리).
+    # 그 지문으로 남긴 글자 가운데 쓸 수 있는 첫째(이름 차례) → @{ Path; Line(읽을 때의 한 줄); Text } — 없거나 못 쓰는 것이면(Read-KeptFile) $null. 조회(남긴 자리).
     # 던지지 않는다 — 부르는 쪽은 앱으로 읽으면 된다
     param([Parameter(Mandatory = $true)][string]$Print, [string]$Name = '')
     try {
         $dir = Get-KeptTextDir
         if (-not (Test-Path -LiteralPath $dir -PathType Container)) { return $null }
-        $hit = Get-ChildItem -LiteralPath $dir -File -Filter "*.$Print$KEPT_TEXT_EXT" -ErrorAction Stop | Sort-Object Name | Select-Object -First 1
-        if (-not $hit) { return $null }
-        return (Read-KeptFile -Path $hit.FullName -Name $Name)
+        # 이름만 바뀐 문서는 같은 지문의 글이 이름마다 쌓인다 — 첫째가 옛 꼴이어도 지금 꼴의 글이 곁에 있으면 그것을 낸다
+        foreach ($hit in @(Get-ChildItem -LiteralPath $dir -File -Filter "*.$Print$KEPT_TEXT_EXT" -ErrorAction Stop | Sort-Object Name)) {
+            $kept = Read-KeptFile -Path $hit.FullName -Name $Name
+            if ($null -ne $kept) { return $kept }
+        }
+        return $null
     } catch { return $null }
+}
+
+function Find-KeptListing {
+    <# 표마다의 쪽을 이을 온 판 글의 경로 — 답으로 쓸 수 있는 글(Find-KeptText), 없으면 같은 지문으로 가장 나중에 남긴 글, 그것도 없으면 빈 글자.
+       앞 판의 꼴이라 답으로 못 쓰는 글도 같은 바이트의 문서에서 나왔으니 표 목록의 쪽은 맞다 — 목록이 없거나 표 수가 다르면 짓는 손이 「?」 로
+       둔다. 조회(남긴 자리) #>
+    param([string]$Print, [string]$Name)
+    $kept = Find-KeptText -Print $Print -Name $Name
+    if ($null -ne $kept) { return $kept.Path }
+    $latest = Get-ChildItem -LiteralPath (Get-KeptTextDir) -File -Filter "*.$Print$KEPT_TEXT_EXT" -ErrorAction SilentlyContinue |
+              Sort-Object LastWriteTime | Select-Object -Last 1
+    return [string]$latest.FullName
 }
 
 function Save-KeptText {
@@ -210,11 +223,11 @@ function Find-LaidSides {
 
 function Get-PlaceHoldings {
     <# 문서 하나의 자리에 무엇이 놓였나 — 폴더의 파일 이름과 곁의 온 판 글을 보고 센다(따로 적은 기록이 없다). 조회(남긴 자리).
-       내는 것: @{ Dir; Whole = 온 판 글 경로 · 없으면 $null; Outline = 구조 한 장의 파일 이름 · 없으면 $null; Reads; Plain(평문 파일);
+       내는 것: @{ Dir; Whole = 지금 꼴의 온 판 글 경로 · 없으면 $null; Outline = 구조 한 장의 파일 이름 · 없으면 $null; Reads; Plain(평문 파일);
        Pictures(남긴 그림으로 치는 것 — Test-KeptShotName) } #>
     param([string]$Name, [string]$Print)
     $dir = Get-KeptShotDir -Name $Name -Print $Print
-    $whole = Find-KeptText -Print $Print
+    $whole = Find-KeptText -Print $Print -Name $Name
     $files = @()
     try { if (Test-Path -LiteralPath $dir -PathType Container) { $files = @(Get-ChildItem -LiteralPath $dir -File -ErrorAction Stop | ForEach-Object { $_.Name }) } } catch { }
     $outline = Get-LaidName -Stem $PLACE_OUTLINE

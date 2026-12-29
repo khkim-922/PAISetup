@@ -1,5 +1,5 @@
-"""보고 띄우기 — 사람 없는 보고의 명령줄(claude · copilot) · 열린 명령(권한) · 부탁 글을 짓고, 떼어 띄운 뒤 기다리지 않는다. 띄운 명령줄에 무엇을
-여나는 `references/DESIGN-unattended.md` 「정한 시각의 보고」가 든다.
+"""정한 시각의 보고를 사람 없이 띄운다 — AI 에게 주는 부탁 글 · 부를 수 있는 명령과 막은 명령 · 문서함을 막나 · 메일 글 버릇과 맡길 일의 거리로 무엇을 싣나가 여기서 정해지고, Copilot 이 모델을 거절하면 다음 모델로 다시 띄운다. 띄운 뒤
+기다리지 않는다. 띄운 명령줄에 무엇을 여나는 `references/DESIGN-unattended.md` 「정한 시각의 보고」가 든다.
 
     line, settings, prompt = plan(setting, cli, hand, folder)     # 띄우기와 `--dry-run` 이 같은 것을 쓴다
     launched = launch(setting, hand, folder, at, slot, skipped)   # {at, pid, born, log} 이나 {at, error}

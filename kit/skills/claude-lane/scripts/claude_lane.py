@@ -1,4 +1,5 @@
-"""셸과 제 격리 워크트리를 가진 헤드리스 Claude 레인(`claude -p`)을 띄우고, 끝나면 보고 · 비용 · 인증 · 거절 · 이어 묻기 값을 거둔다.
+"""셸로 검사를 돌리고 커밋까지 하는 Claude 레인을 제 작업 트리에서 띄우고 보고 · 비용 · 커밋 수를 거둔다 — 구독 · API 크레딧 · 로컬 서버 가운데 무엇으로 치르나, 지출 상한과 시간 한도, push 막음, 로컬 레인에 여는 도구와 미리 허락하는
+명령, 끝난 레인을 대화째나 새 대화로 잇기가 여기서 정해진다.
 
     python claude_lane.py --name <이름> --prompt-file <봉투> --out <보고 파일> --cwd <저장소>
                           [--base <가지>] [--billing subscription|api|local] [--server <판>] [--key-env <환경변수 이름>] [--max-budget-usd <USD>]
@@ -79,13 +80,25 @@ LOCAL_LANE_RULE = (
 # local 레인에 싣는 기본 도구 — 도구 찾기를 꺼 실린 도구는 설명이 다 창에 들어가고, 다른 도구 · MCP 를 다 실으면 대화를 시작하기도
 #   전에 창이 크게 빈다. 그래서 파일 읽고 쓰기 · 셸 · 스킬만 싣고 MCP 는 안 붙인다(`--strict-mcp-config`). PowerShell 은 셸이 부를 수 있고,
 #   서브에이전트(Agent)는 서버가 요청을 하나씩만 받아 레인 안에서 띄울 자리가 없다
-LOCAL_TOOLS = ('Read', 'Edit', 'Write', 'Bash', 'Glob', 'Grep', 'Skill')
+LOCAL_TOOLS = ('Read', 'Edit', 'Write', 'Bash', 'Glob', 'Grep', 'Skill')  # 로컬 레인에 여는 도구
 # local 레인에 미리 허락하는 셸 명령 — 자동 모드는 허락 규칙에 걸리지 않는 셸 명령마다 안전 분류기를 부르는데, local 레인의 분류기는
-#   같은 로컬 서버로 대화의 상당 몫을 새로 셈해 부름마다 몇십 초가 든다. 읽기만 하는 명령과 트리 안에만 남는 git 만 연다 — 지우기 ·
-#   옮기기 · 스크립트 실행 · `find`(`-delete` · `-exec`) · `xargs` · `awk` · `git remote`(설정을 바꾸는 하위 명령이 같은 앞머리) 는
-#   분류기에 둔다. 커밋(`add` · `commit`)은 레인 가지에만 남아 연다. push 막음(`PUSH_BAN`)은 그대로 이긴다. 작업 트리 안으로의 `cd` 와 출력 돌리기는 CLI 가 스스로 허락한다
-LOCAL_SAFE_SHELL = ('ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'rg', 'grep', 'sed -n', 'sort', 'uniq', 'cut', 'diff', 'echo')
-LOCAL_SAFE_GIT = ('status', 'log', 'diff', 'show', 'ls-files', 'rev-parse', 'branch', 'blame', 'check-ignore', 'add', 'commit')
+#   같은 로컬 서버로 대화의 상당 몫을 새로 셈해 부름마다 몇십 초가 든다. 뒤에 무엇이 붙어도 읽기만 하는 명령과 트리 안에만 남는 git 만 앞머리로 연다 —
+#   지우기 · 옮기기 · 스크립트 실행 · `find`(`-delete` · `-exec`) · `xargs` · `awk` · `git remote`(설정을 바꾸는 하위 명령이 같은 앞머리) 는
+#   분류기에 둔다. ⚠ 읽는 명령도 인자로 아무 데나 쓰거나 다른 프로그램을 띄우는 것은 앞머리로 열지 않는다 — `git diff` · `log` · `show` ·
+#   `blame` 의 `--output=<파일>`, `git branch -D`(가지는 작업 트리가 다 함께 쓴다), `sort -o`, `uniq <입력> <출력>`, `sed` 의 `w` · `-i`,
+#   `rg --pre`. 흔한 꼴만 글자 그대로 열고(`LOCAL_SAFE_FORMS`), git 보기에는 `--` 뒤의 경로를 더 받는다(`LOCAL_GIT_VIEWS` — `--` 뒤는
+#   깃발로 안 읽힌다). 그 밖의 꼴은 CLI 가 스스로 읽기로 가르거나 분류기를 거친다. `git -C <자리>` 도 앞머리로 안 연다 — 레인은 제 트리에서
+#   돌고, 그 꼴은 본 사본에 커밋하는 길이다. 커밋(`add` · `commit`)은 레인 가지에만 남아 연다. push 막음(`PUSH_BAN`)은 그대로 이긴다. 작업 트리 안으로의 `cd` 와 출력 돌리기는 CLI 가 스스로 허락한다
+LOCAL_SAFE_SHELL = ('ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'grep', 'cut', 'diff', 'echo')  # 로컬 레인에 미리 허락하는 셸 명령
+LOCAL_SAFE_GIT = ('status', 'ls-files', 'rev-parse', 'check-ignore', 'add', 'commit')  # 로컬 레인에 미리 허락하는 git 명령
+LOCAL_SAFE_FORMS = ('sort', 'sort -u', 'sort -n', 'sort -r', 'sort -rn', 'sort -nr', 'uniq', 'uniq -c', 'uniq -d',
+                    'git branch', 'git branch -a', 'git branch -r', 'git branch -v', 'git branch -vv', 'git branch --list',
+                    'git branch --show-current')
+LOCAL_GIT_VIEWS = ('git diff', 'git diff HEAD', 'git diff --stat', 'git diff --stat HEAD', 'git diff --name-only', 'git diff --name-status',
+                   'git diff --cached', 'git diff --staged', 'git diff --cached --stat', 'git diff --cached --name-only',
+                   'git log', 'git log -1', 'git log --stat -1', 'git log --oneline', 'git log --oneline -1', 'git log --oneline -3',
+                   'git log --oneline -5', 'git log --oneline -10', 'git log --oneline -20', 'git show', 'git show HEAD', 'git show --stat',
+                   'git show --stat HEAD', 'git show --name-only HEAD')
 # gh 는 읽기 하위 명령만 — gh 는 사용자의 GitHub 로그인으로 돌아 쓰기 하위 명령(코멘트 · 닫기 · 병합 · 지우기)이 사용자 이름으로 바깥 상태를
 #   바꾸고, 트리 밖 상태는 부모가 바꾼다. `gh api` 는 `-f` 하나로 쓰기가 되어 분류기에 둔다
 LOCAL_SAFE_GH = ('issue view', 'issue list', 'pr view', 'pr list', 'pr diff', 'pr checks', 'repo view', 'run view', 'run list',
@@ -93,15 +106,15 @@ LOCAL_SAFE_GH = ('issue view', 'issue list', 'pr view', 'pr list', 'pr diff', 'p
 # local 레인의 출력 몫(토큰) — CLI 는 창에서 이 몫을 떼어 두고 프롬프트가 나머지를 넘으면 안 보낸다. 정해 두어야 인계 훅이 같은 천장을 센다.
 #   한 응답이 긴 생각과 큰 글을 함께 내면 이 몫에 닿아 잘리고 그 응답의 도구 부름을 잃으니 잰 최대보다 넉넉히 두고(`DESIGN.md` 「잰 것」),
 #   작은 창에서는 창의 4분의 1 로 줄인다(`LOCAL_OUTPUT_SHARE`)
-LOCAL_OUTPUT_TOKENS = 48000
-LOCAL_OUTPUT_SHARE = 4
+LOCAL_OUTPUT_TOKENS = 48000  # 로컬 레인이 한 응답에 낼 수 있는 몫(토큰)
+LOCAL_OUTPUT_SHARE = 4  # 작은 창에서 그 몫을 창의 몇 분의 1 로 줄이나
 # 추론 깊이 — Claude CLI `--effort` 가 받는 낱말 그대로(`claude --help`). 안 주면 안 넘겨 CLI 가 사용자 설정을 따른다
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 KEY_VAR = 'ANTHROPIC_API_KEY'          # Claude CLI 가 API 키로 읽는 이름 — api 결제는 이 이름에만, 레인 프로세스에만 싣는다
 KEY_ENV_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 # api 결제의 키가 든 환경변수 — `--key-env` 를 안 주면 이 이름이다. 설정 저장소 `secrets.env` 의 Claude API 크레딧 키 줄이 진본이고,
 #   설치가 그 줄을 사용자 환경변수로 심는다. 이름을 바꾸면 그 줄과 함께 바꾼다
-DEFAULT_KEY_ENV = 'CLAUDE_CREDIT_API_KEY'
+DEFAULT_KEY_ENV = 'CLAUDE_CREDIT_API_KEY'  # API 결제의 키를 읽는 환경변수 이름
 # 요청이 Anthropic 으로 바로 가는 주소의 호스트 끝 — 이 길(또는 주소가 없을 때)에 선 `KEY_VAR` 는 Console 키다. 게이트웨이 자리의
 #   `KEY_VAR` 는 그 게이트웨이의 키라 구독 결제에서도 둔다
 DIRECT_HOST_SUFFIX = 'anthropic.com'
@@ -113,11 +126,12 @@ def git_rules(sub):
 
 # push 막음 — 트리 밖으로 나가는 상태는 부모가 바꾼다
 PUSH_BAN = ['--disallowedTools', *git_rules('push')]
-# 시간 한도 — Claude 부모의 배경 셸 한도(2 시간)보다 짧게 둬, 셸이 끊기 전에 러너가 레인을 끊고 끝 줄을 남긴다
-LANE_TIMEOUT_SEC = 7000
+# 시간 한도 — 레인을 띄운 때부터 센다. 그 앞에 로컬 서버를 기다리는 몫(`common.LOCAL_START_SEC` 300 초)을 더해도 Claude 부모의 배경 셸 한도
+# (2 시간)보다 짧게 둬, 셸이 끊기 전에 러너가 레인을 끊고 끝 줄을 남긴다
+LANE_TIMEOUT_SEC = 6800  # 레인 한 판의 기본 시간 한도(초)
 BUDGET_RE = re.compile(r'[0-9]+(\.[0-9]+)?')
 BUDGET_SUBTYPE = 'error_max_budget_usd'   # 상한에 닿은 결과의 subtype
-GIT_TIMEOUT_SEC = 60
+GIT_TIMEOUT_SEC = 60  # 트리를 세우고 살피는 git 한 번의 시한(초)
 # 곁 파일 — 답 파일 이름 뒤에 붙는다(stderr 는 바탕의 `ERR_EXT`)
 RAW_SUFFIX, RESULT_SUFFIX = '.jsonl', '.result.json'
 
@@ -289,10 +303,10 @@ def local_argv():
 
 
 def local_allowed():
-    """local 레인의 허락 규칙 — `LOCAL_SAFE_SHELL` · `LOCAL_SAFE_GIT`(`git_rules` 의 네 꼴) · `LOCAL_SAFE_GH` · 웹 손(`WEB_SEARCH`)."""
-    out = [f'Bash({c}:*)' for c in LOCAL_SAFE_SHELL]
-    for g in LOCAL_SAFE_GIT:
-        out += git_rules(g)
+    """local 레인의 허락 규칙 — 앞머리로 여는 `LOCAL_SAFE_SHELL` · `LOCAL_SAFE_GIT` · `LOCAL_SAFE_GH` · 웹 손(`WEB_SEARCH`)과, 글자 그대로만
+    여는 `LOCAL_SAFE_FORMS` · `LOCAL_GIT_VIEWS`(뒤에 `-- <경로>` 가 붙은 꼴까지)."""
+    out = [f'Bash({c}:*)' for c in (*LOCAL_SAFE_SHELL, *(f'git {g}' for g in LOCAL_SAFE_GIT))]
+    out += [f'Bash({c})' for c in (*LOCAL_SAFE_FORMS, *LOCAL_GIT_VIEWS)] + [f'Bash({c} -- *)' for c in LOCAL_GIT_VIEWS]
     return out + [f'Bash(gh {g}:*)' for g in LOCAL_SAFE_GH] + [f'Bash({WEB_SEARCH}:*)']
 
 
@@ -371,6 +385,9 @@ def handoff_prompt(record, note, facts=''):
              '이어 고친다. 인계가 끝냈다고 한 일과 다시 읽지 않아도 된다고 한 결론은 되풀이하지 않고, 원본은 옮겨 적을 줄을 확인할 때만 '
              '다시 연다. 보고는 처음 맡긴 일이 바라는 꼴로 낸다.',
              '## 처음 맡긴 일', record['envelope'].strip(), '## 앞 레인의 인계', record['last_report'].strip()]
+    if record.get('unreported'):
+        parts.append('이 인계 뒤에 한 판이 더 돌다 보고 없이 끊겼다 — 그 판이 한 것은 인계에 없다. 인계의 걸음을 밟기 전에 아래 트리의 사실과 파일에서 '
+                     '이미 된 것을 가려, 된 걸음은 되풀이하지 않는다.')
     if facts.strip():
         parts += ['## 트리의 사실', facts.strip()]
     if note.strip():
@@ -395,11 +412,13 @@ def resumable(main, name, need_session=True):
 
 def inherited(a, record, name):
     """이 판의 값 — 준 인자가 이기고, 안 준 것은 앞 판 기록(새 레인이면 빈 기록)을 물려받는다. 키 환경변수 이름은 api 결제에서만
-    물려받고, 어디에도 없으면 설치가 심는 이름(`DEFAULT_KEY_ENV`)이다."""
+    물려받고, 어디에도 없으면 설치가 심는 이름(`DEFAULT_KEY_ENV`)이다. 모델은 결제가 그대로일 때만 물려받는다 — 로컬 서버의 모델 이름과
+    Claude 의 모델 이름은 서로의 자리에 없다."""
     billing = a.billing or record.get('billing') or BILLINGS[0]
     budget = a.max_budget_usd or record.get('budget')
+    model = a.model or (record.get('model') if billing == record.get('billing') else None)
     return {'name': name, 'billing': billing, 'key_env': (a.key_env or record.get('key_env') or DEFAULT_KEY_ENV) if billing == 'api' else None,
-            'budget': budget and str(budget), 'model': a.model or record.get('model'), 'effort': a.effort or record.get('effort'),
+            'budget': budget and str(budget), 'model': model, 'effort': a.effort or record.get('effort'),
             'server': (a.server or record.get('server')) if billing == 'local' else None}
 
 
@@ -474,11 +493,16 @@ def prepare(a, stack):
 
 
 def close_record(tree, record, session, out, report):
-    """끝난 판을 기록에 적는다 — 도는 동안의 표를 걷고, 대화 id(있으면) · 이 판의 보고 파일 · 보고 글(인계로 이을 재료)을 남긴다."""
+    """끝난 판을 기록에 적는다 — 도는 동안의 표를 걷고, 대화 id(있으면) · 이 판의 보고 파일 · 보고 글(인계로 이을 재료)을 남긴다. 보고 없이
+    끝난 판(시간 초과 따위)은 앞 판의 보고를 두고 그렇다는 표(`unreported`)만 단다 — 이을 재료를 빈 글로 덮지 않는다."""
     record.pop('pid', None)
     if session:
         record['session'] = session
-    record['last_report'] = report
+    if report.strip():
+        record['last_report'] = report
+        record.pop('unreported', None)
+    else:
+        record['unreported'] = True
     record.setdefault('runs', []).append(out)
     save_record(tree, record)
 
@@ -600,7 +624,8 @@ def run(a):
         judged, reason = judge(result, rc, err_text, record['billing'], record['name'])
         status = waited or judged
         session = result['session'] or result['started_session']   # 결과 없이 끊긴 판도 시작 줄의 id 로 잇는다
-        close_record(tree, record, session, out, result['text'])
+        # 오류로 끝난 판의 글은 CLI 의 오류 말이다 — 앞 판의 보고가 있으면 그것을 덮지 않는다
+        close_record(tree, record, session, out, '' if result['is_error'] and record.get('last_report') else result['text'])
         commits, dirty = tree_state(tree, record['base_sha'])
         # local 결제의 비용 칸은 비운다 — CLI 는 모르는 모델 이름에도 어떤 단가를 대어 셈해, 치르지 않은 돈이 찍힌다
         cost = None if record['billing'] == 'local' else result['cost']
@@ -684,6 +709,7 @@ def help_epilog():
         f'                      서버 판 견주기(글 쓰기 · 초안 받아들임 · 긴 읽기 · 카드 메모리)는 {BENCH.name} --help.',
         f'                      도구는 {" · ".join(LOCAL_TOOLS)} 만 싣고 MCP 는 안 붙인다 — 실린 도구의 설명이 다 창에 든다.',
         f'                      읽기만 하는 셸 명령({" · ".join(LOCAL_SAFE_SHELL)}) · git {" · ".join(LOCAL_SAFE_GIT)} ·',
+        '                      git diff · log · show · branch 와 sort · uniq 의 흔한 읽기 꼴(뒤에 다른 깃발이 안 붙은 것) ·',
         f'                      gh {" · ".join(LOCAL_SAFE_GH)} · 웹 손(web_search.py) 은 미리 허락해',
         '                      안전 분류기를 안 거친다 — local 레인의 분류기는 같은 로컬 서버로 부름마다 몇십 초가 든다.',
         '                      웹: 내장 웹 검색이 안 서서 프롬프트 끝의 약속이 웹 손(web_search.py — Tavily, 키는 환경변수',
@@ -697,7 +723,7 @@ def help_epilog():
                             more=['  --out 의 끝 줄 앞은 레인의 마지막 말(보고)이다.']),
         '',
         '이어 묻기: --resume <이름> --prompt-file <이어 줄 말> --out <새 보고 파일> --cwd <저장소>. 같은 트리에서 대화 id 로 잇고,',
-        '  결제 · 키 환경변수 이름 · 상한 · 모델 · 추론 깊이는 앞 판 기록을 물려받는다(주면 이긴다). 트리를 거두면 기록도 함께 걷혀 못 잇는다.',
+        '  결제 · 키 환경변수 이름 · 상한 · 모델 · 추론 깊이는 앞 판 기록을 물려받는다(주면 이긴다 · 결제를 바꾸면 모델은 안 물려받는다). 트리를 거두면 기록도 함께 걷혀 못 잇는다.',
         '',
         *common.prompt_help(),
         '',

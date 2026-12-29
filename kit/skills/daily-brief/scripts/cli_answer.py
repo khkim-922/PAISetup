@@ -1,6 +1,5 @@
-"""Copilot CLI 가 이 PC 에서 대답하나 — 찾기만이 아니라 한 번 띄워 본다. PATH 에서 찾은 copilot 이 진짜라는 보장이 없다: VS Code 는 진짜를 찾아 넘겨
-주는 발판(`bin/copilot-shim/copilot.exe`)을 PATH 에 싣고, 진짜가 없으면 그 발판은 터미널이 아닌 자리에서 「못 찾았다」로 끝난다.
-"""
+"""PATH 에서 찾은 Copilot CLI 를 한 번 띄워 정말 대답하는 것만 쓰게 한다 — 시한까지 안 끝나면 늦게 뜨는 것으로 보고 있는 것으로 친다. PATH 에서 찾은 copilot 이 진짜라는 보장이 없다: VS Code 는 진짜를 찾아 넘겨 주는
+발판(`bin/copilot-shim/copilot.exe`)을 PATH 에 싣고, 진짜가 없으면 그 발판은 터미널이 아닌 자리에서 「못 찾았다」로 끝난다."""
 
 from __future__ import annotations
 

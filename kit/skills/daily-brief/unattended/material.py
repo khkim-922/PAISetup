@@ -1,6 +1,5 @@
-"""올라온 보고 하나의 자료를 한 묶음으로 챙긴다 — 그 메일의 글 · 첨부의 원본과 푼 글(칸 주소가 든다) · 관련 메일 · 같은 이름의 지난번 보고를 사용자 폴더의
-`reports/<묶음 이름>/` 에 두고, 처음 읽는 쪽이 여는 한 장(`자료.md`)을 짓는다. 아침 보고가 가볍게 읽을 때 · 검토를 맡은 실행 · 같이 파고드는 대화가 같은 묶음을 읽어
-아무도 다시 찾지 않는다. 메일은 읽기만 한다(읽음도 그대로다).
+"""올라온 보고를 검토할 자료를 한 묶음으로 챙긴다 — 보고 메일 · 첨부 · 관련 메일에 같은 이름의 지난번 보고와 고쳐 올리기 전의 판을 찾아 넣고, 못 찾았거나 다른 분의 것이면 그렇다고 적으며, 검토와 대화가 첫머리에 읽는 안내 글과 카드에 설 두 단추의 줄을
+짓는다. 사용자 폴더의 `reports/<묶음 이름>/` 에 두고, 메일은 읽기만 한다(읽음도 그대로다). 아침 보고가 가볍게 읽을 때 · 검토를 맡은 실행 · 같이 파고드는 대화가 같은 묶음을 읽어 아무도 다시 찾지 않는다. 메일은 읽기만 한다(읽음도 그대로다).
 
     material.py --dir <사용자 폴더> [--no-ecm] keep --mail <메일 번호> [--only] [--related <메일 번호> …]
 
@@ -40,7 +39,9 @@ from task_kinds import DIVE, MAT_MARK, REVIEW
 from waited import NOW, held, waited
 
 SHELF, SHEET, RECORD = MAT_SHELF, MAT_SHEET, "bundle.json"
-SAME_MOST = 100                                  # 지난번 보고를 찾을 때 받는 줄의 수 — 메일 손의 한 쪽이다
+NEAR_MOST = 3                                    # 이름이 조금 다른 것을 댈 수
+SAME_MOST = 100                                  # 지난번 보고를 찾을 때 받는 메일의 수 — 메일 손의 한 쪽이다
+SENT_FILES = "보내신 메일이라 첨부를 못 봤다 — 메일 손은 보낸 메일의 첨부를 못 연다"
 MAT_ID = re.compile(rf"^{ID_SHAPE}$")
 AGAIN = dt.timedelta(days=21)                    # 고쳐 다시 올린 것으로 보는 사이 — 해마다 · 달마다 같은 차수로 오는 보고와 갈린다
 BRACKET = re.compile(r"[\[(][^\])]*[\])]")
@@ -122,12 +123,15 @@ def keep(folder: pathlib.Path, unid: str, related: list[str], *, ecm: bool, look
 
 
 def gather(folder: pathlib.Path, unid: str, *, ecm: bool) -> Bundle:
-    """메일 한 통과 첨부를 받아 새 묶음으로."""
+    """메일 한 통과 첨부를 받아 새 묶음으로 — 보내신 메일이면 첨부는 못 봤다고만 적는다(첨부를 청하면 메일 손이 멈춰 묶음째 못 선다)."""
     got = letter_of(unid)
     b = Bundle(id=f"{re.sub(r'[^0-9]', '', got.at[:10]) or f'{T.wall_now():%Y%m%d}'}-{unid[:8].lower()}", mail=unid, title=got.title or "제목 없음",
                sender=got.sender, at=got.at, made=T.stamp(T.seoul_now()))
     place = shelf(folder) / b.id
     b.letter = write_text(place, "보고 메일", letter_text(got))
+    if not got.sender:
+        b.docs = [Doc("첨부", why=SENT_FILES)]
+        return b
     how = SD.knows(folder, got.sender)
     b.docs = (opened_ahead(folder, place, unid, ecm) or take_attachments(place, unid, ecm=ecm)) if SD.known(how) else [Doc(n, why=SD.SHUT[how]) for n in got.files]
     return b
@@ -219,7 +223,11 @@ def look_behind(folder: pathlib.Path, b: Bundle, *, ecm: bool) -> None:
     b.no_previous = f"메일함에서 제목에 「{core(b.title)}」 이 든 메일을 새것 {SAME_MOST}통까지 봤는데, 이보다 앞선 때의 것으로 같은 이름에 문서를 붙여 올린 것이 없었다"
     stopped = ""
     try:
-        before = found_before(b) | before
+        found, near = found_before(b)
+        before = found | before
+        if near:
+            b.no_previous += (". 제목이 조금 다른 것은 있다: " + " · ".join(f"{x.at} 「{x.title}」 · {x.who} · {x.unid}" for x in near)
+                              + " — 같은 보고를 이어 낸 것이면 `keep --mail <그 번호> --only` 로 펴서 견준다")
     except cli.Stop as stop:
         stopped = b.no_previous = f"메일함을 찾다가 멈췄다: {stop.line}"
     take_editions(folder, b, before, stopped, ecm=ecm)
@@ -257,11 +265,12 @@ def editions(folder: pathlib.Path, b: Bundle) -> list[Bundle]:
     return [x for mat in b.earlier if (x := load(folder, mat))]
 
 
-def found_before(b: Bundle) -> dict[str, Sent]:
-    """메일함에서 같은 이름의 제목으로 이 보고보다 먼저 온 메일 — 번호 → 그 메일. 첨부 없는 답장은 뺀다."""
+def found_before(b: Bundle) -> tuple[dict[str, Sent], list[Sent]]:
+    """메일함에서 이 보고보다 먼저 온 메일 — (같은 이름의 것: 번호 → 그 메일, 찾은 말은 들었는데 이름이 조금 다른 새것 몇). 첨부 없는 답장은 뺀다."""
     got = mail_answer(["search", core(b.title), "--field", "subject", "--until", b.at[:10], "--in", "all", "--count", str(SAME_MOST)])
     at = {m["unid"].upper(): m["date"][:16] for m in got["mails"]}
-    return {r.unid: Sent(r.unid, at[r.unid], r.who, r.title) for r in rows_of(got) if r.attached and r.unid != b.mail and at[r.unid] and at[r.unid] < b.at and series(r.title) == series(b.title)}
+    earlier = [Sent(r.unid, at[r.unid], r.who, r.title) for r in rows_of(got) if r.attached and r.unid != b.mail and at[r.unid] and at[r.unid] < b.at]
+    return {x.unid: x for x in earlier if series(x.title) == series(b.title)}, [x for x in earlier if series(x.title) != series(b.title)][:NEAR_MOST]
 
 
 # ── 여는 한 장 ───────────────────────────────────────────────────────────────

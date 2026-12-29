@@ -1,4 +1,5 @@
-"""사규 스킬의 얇은 명령 — 곁의 손(``cbsop.py``)으로 사규관리 앱의 목록을 받아 두고, 거기서 찾고, 앱에 검색하고, 한 건을 읽는다.
+"""사규 명령(find · tree · recent · search · read · refresh)의 답을 짓는다 — 받아 둔 목록을 며칠마다 새로 받나, 한 답에 몇 줄 · 몇 글자를 싣나, 말 · 범주 · 기간으로 거르는 법과 줄의 차례, 낱말이 든 대목의 둘레를
+얼마나 보이나, 막힌 문서 · 0 건일 때의 말이 여기서 정해지고, 앱에 묻는 것은 `cbsop` 이 한다.
 
 부르는 꼴 · 명령마다의 인자 · 답의 칸 · 종료 값은 ``--help`` 가 낸다 — 그 글은 이 파일의 표(``reads`` · ``NOT_HERE`` · ``EXITS`` · 짝의
 표 ``VIEW_PAIRS``)와 argparse 에서 서고, 이 머리말은 고치는 사람이 읽는 계약만 든다.
@@ -26,6 +27,7 @@ from __future__ import annotations
 import argparse
 import os
 import pathlib
+import re
 import sys
 import tempfile
 import time
@@ -35,7 +37,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 EP_LOGIN_SCRIPTS = HERE.parents[1] / "ep-login" / "scripts"   # 형제 스킬 — 스킬 홈에 나란히 깔린다
 MAIL_SCRIPTS = HERE.parents[1] / "company-mail" / "scripts"    # 형제 스킬 — 본문을 푸는 손(``visible``) · 본문 그림을 받는 손(``body_images``)이 사는 자리
 IMAGES_ROOT = "company-regulation"   # read --images 가 그림을 받는 자리 — 임시 폴더 아래 <processIdx>
-INDEX_DAYS = 30                # 받아 둔 목록을 다시 안 받고 쓰는 날 — 사규는 드물게 바뀌고 다시 받기는 오래 걸린다. 그 사이는 refresh
+INDEX_DAYS = 30                # 받아 둔 목록을 다시 안 받고 쓰는 기간(일) — 사규는 드물게 바뀌고 다시 받기는 오래 걸린다. 그 사이는 refresh
 APP_HAND = "cbsop"                # 앱 손 모듈의 이름 — 이 파일 곁(``app_hand`` · 입구의 ``finish`` 가 이 이름으로 싣는다)
 INDEX_DIR = ".company-regulation"   # 받아 둔 목록의 자리 — 홈 아래(임시 폴더는 정리 도구가 지운다)
 DATA_ROOT_DIR = "company-regulation"      # 데이터 뿌리(설치기가 심는다 — ep-login 의 data_root) 아래 받아 둔 목록의 자리 이름
@@ -45,15 +47,15 @@ PATH_SEP = " > "               # 받아 둔 줄의 경로 칸을 잇는 자리 �
 MOST_FIND = 40                 # find · tree 답에 싣는 줄 수 — count 는 다 센 수다
 MOST_SEARCH = 60               # search 답에 싣는 줄 수
 MOST_RECENT = 80               # recent 답에 싣는 줄 수
-READ_FIRST = 4000              # 낱말 없는 read 가 싣는 본문 글자 수 — 본문이 이 안이면 통째로 오고, 넘으면 앞 이만큼과 읽는 길이 온다
+READ_FIRST = 4000              # 낱말도 --max 도 없는 read 가 싣는 본문 글자 수 — 본문이 이 안이면 통째로 오고, 넘으면 앞 이만큼과 읽는 길이 온다
 READ_MAX = 20000               # read 가 한 번에 내는 본문 글자 수의 위 — 한글 본문은 OUT_BYTES 가 먼저 끊는다
 GREP_AROUND = 2                # --grep 이 걸린 줄의 앞뒤로 함께 내는 줄 수 — 짧은 줄(표의 행 · 항목)만
 GREP_AROUND_CHARS = 200        # 앞 · 뒤로 함께 내는 줄의 글자 수 합 — 긴 문단이 이웃이면 걸린 줄만 낸다
 CHANGES_BYTES = 8000           # 짧은 문서의 답에 바뀐 자리(changes)를 함께 실을 때 내주는 몫 — 넘는 항목은 수만 센다
 CHANGES_SLACK = 1000           # --changes 답에서 바뀐 자리 몫을 셀 때 머리 밖에 남겨 두는 바이트 — grep · count · note · changes_more 가 든다
 CHANGE_SIDE = 1200             # 바뀐 자리 한쪽(전 · 후)의 글자 수 — 넘으면 자르고 온 길이를 적는다
-RECENT_DAYS = 30
-RECENT_FRESH_DAYS = 1          # recent 는 이보다 오래된 목록이면 먼저 새로 받는다 — 받아 둔 뒤에 시행된 것을 못 본다
+RECENT_DAYS = 30  # recent 에 날을 안 주면 보는 기간(일)
+RECENT_FRESH_DAYS = 1          # recent 와 --days 를 준 find 가 이보다(일) 오래된 목록이면 먼저 새로 받는다 — 받아 둔 뒤에 시행된 것을 못 본다
 APP_DATE = "%Y.%m.%d"          # 앱이 시행일을 적는 꼴
 GONE_SINCE = "2000.01.01"      # 폐지 문서를 받는 기간의 첫날 — 앱의 「최근 변경된 표준」 은 기간을 꼭 받는다(빈 날이면 JSON 이 아니다). 앱의 폐지 기록 전부가 이 뒤다
 GONE_STATE = "삭제"            # 그 화면의 상태 칸 — 폐지(삭제)된 표준
@@ -62,12 +64,18 @@ SEARCH_HIT_PREFIX = "searchMenuInList"   # 통합 검색 답에서 범주마다�
 INDEX_ONLY = ("find", "tree", "recent")   # 받아 둔 목록이 서 있으면 앱을 안 부르는 명령
 FRESH_ONLY = ("recent",)       # 늘 RECENT_FRESH_DAYS 안의 목록을 쓰는 명령 — find 는 --days 를 받았을 때만 그렇다
 NO_CHANGE_HIT = "다음: 낱말을 짧게 바꿔 다시 찾거나, --changes 만으로 바뀐 자리를 다 본다"   # 낱말로 거른 바뀐 자리가 0 건일 때
-CHANGES_LEFT = "바뀐 자리 {} 건은 못 실었다 — 사규 화면에서 본다"                       # 답의 크기에 못 실은 바뀐 자리
+CHANGES_LEFT = "바뀐 자리 {} 건은 못 실었다 — 다음: --changes --grep <낱말> 로 좁혀 본다. 통째로는 사규 화면에서 본다"                       # 답의 크기에 못 실은 바뀐 자리
 GREP_MORE = "다음: --grep {} --from {} 로 남은 대목을 본다"                       # 답의 크기에 못 실은 대목이 있을 때
 GREP_NONE = ("다음: 「규정에 없다」로 답하기 전에 — 규정은 다른 낱말로 적었을 수 있다. 낱말을 짧게 · 다른 말로 바꿔 다시 찾고"
              "(「숙박비」 → 「숙박」 · 「여비」), 그래도 없으면 --from 0 부터 more 를 따라 본문을 다 읽은 뒤에 말한다")   # 낱말이 든 줄이 없을 때
+SEARCH_NONE = ("다음: 「규정에 없다」로 답하기 전에 — 앱은 준 말이 이어진 그대로 든 것만 찾는다. 낱말 하나로 줄이고 다른 말로도 바꿔 찾고(「경조 휴가 일수」 → 「경조」 · "
+               "「특별휴가」){body}, 그래도 없으면 tree 로 범주를 훑어 맞을 만한 문서를 읽는다")   # 앱 검색이 0 건일 때
 GONE_HINT = " · 같은 조건에 폐지된 문서 {} 건이 걸린다 — --abolished 로 본다"   # 공개된 문서에 0 건인 find 의 next 뒤에
 UNKEPT = "받은 목록을 PC 에 못 남겼다({}) — 다음 판도 목록을 새로 받는다(1 분 남짓)"
+EMPTY_LIST = ("사규 앱이 문서 목록을 빈 채로 냈다(맨 위 범주 {} 개 · 문서 0 건) — 받아 둔 목록은 안 바꿨다. 다음: 「그런 규정이 없다」로 답하지 않는다. "
+              "조금 뒤 refresh 로 다시 받고, 또 비면 사람에게 사규 화면이 열리는지 보시라고 한다")
+EMPTY_MENU = "범주 「{}」 가 빈 채로 왔다 — 이 목록에 0 건이어도 그 범주에 문서가 없다는 뜻이 아니다. 다음: refresh 로 다시 받는다"
+COMING = "시행 예정"                # 시행일이 아직 안 온 문서의 줄에 다는 state
 TREE_NONE = "「{}」에 걸리는 칸이 없다 — 다음: 경로 없이 tree 로 범주 이름을 본다"
 NEXT_READ = "다음: 물음에 낱말이 있으면 --grep <낱말 …> 로 그 대목만 · 통째로는 more 의 --from 을 따라 끝까지 읽는다"
 NEXT_CHANGES = " · 바뀐 자리는 --changes"   # 긴 본문의 첫 답에 바뀐 자리가 있으면 NEXT_READ 뒤에 붙는다
@@ -105,7 +113,7 @@ PAIR_TAIL = {   # 한 짝에만 맞는 까닭 · 다음 길 — 안 서는 짝�
     ("--grep", "--max"): "대목은 답의 크기까지 다 온다. 다음: --max 를 빼고 부른다",
 }
 PAIR_WHY = {("--images", "--rev"): "--images 는 지금 판의 그림만 받는다 — 지난 판의 그림은 사규 화면의 개정이력에서 본다"}   # 짝마다 따로 드는 말 전체 — 안 서는 짝의 말을 통째로 바꾼다(짝의 차례는 안 가린다)
-USED_DAYS = 30                 # search --used 의 기본 기간 — 화면 「최근 사용 표준」 이 처음 여는 기간과 같다
+USED_DAYS = 30                 # search --used 에 날을 안 주면 보는 기간(일) — 화면 「최근 사용 표준」 이 처음 여는 기간과 같다
 
 
 if str(EP_LOGIN_SCRIPTS) not in sys.path:
@@ -116,6 +124,10 @@ from ep_session import squash  # noqa: E402 — 견주기 꼴: 빈칸 · 가운�
 from data_root import data_home  # noqa: E402
 
 OUT_BYTES = ep_command.OUT_BYTES   # 답 하나(JSON)의 크기 — 수가 사는 자리와 까닭은 형제 스킬 ep-login 의 ep_session
+
+
+# 바뀐 자리의 글을 HTML 로 풀 표지 — 닫는 태그 · 주석 · 흔한 태그 · 속성을 든 태그. 하나도 없는 글의 「<」 는 부등호다
+MARKUP = re.compile(r"</[a-z]|<!|<(?:p|br|div|span|b|i|u|s|font|table|tr|td|li|ul|ol|img|strong|em|sub|sup|hr)\s*/?>|<[a-z][^<>]*(?:=|\bhidden\b)[^<>]*>", re.I)
 
 
 # ── 받아 둔 목록 ─────────────────────────────────────────────────────────
@@ -165,24 +177,31 @@ def gone_of(raw: dict) -> dict:
 
 
 def build_index(app) -> dict:
-    """앱의 전체 목록(공개된 문서) — rows, 폐지된 문서 — gone. 전체 목록에는 폐지 문서가 안 든다(``references/SOURCES.md``)."""
+    """앱의 전체 목록(공개된 문서) — rows, 폐지된 문서 — gone. 전체 목록에는 폐지 문서가 안 든다(``references/SOURCES.md``). 문서가 하나도 안 오면
+    Stop(도구)이다 — 남기면 며칠이고 0 건으로 답한다. 빈 채로 온 범주의 이름은 ``empty`` 에 든다."""
     menus = app.menus()
-    rows, seen = [], set()
+    rows, seen, empty = [], set(), []
     for m in menus:
-        for raw in app.all_in(m["menuIdx"]):
+        got = app.all_in(m["menuIdx"])
+        if not got:
+            empty.append(m["menuName"])
+        for raw in got:
             if is_folder(raw) or raw.get("processIdx") in seen:
                 continue
             seen.add(raw.get("processIdx"))
             rows.append(row_of(raw))
+    if not rows:
+        raise Stop(ep_command.EXIT_TOOL, "tool", EMPTY_LIST.format(len(menus)))
     gone = [gone_of(raw) for raw in app.changed(GONE_SINCE, date.today().strftime(APP_DATE), GONE_STATE)
             if raw.get("processIdx") not in seen]
-    return {"format": INDEX_FORMAT, "stamp": time.time(), "menus": [m["menuName"] for m in menus], "rows": rows, "gone": gone}
+    return {"format": INDEX_FORMAT, "stamp": time.time(), "menus": [m["menuName"] for m in menus], "rows": rows, "gone": gone,
+            **({"empty": empty} if empty else {})}
 
 
 def cached_index() -> dict | None:
-    """INDEX_DAYS 안에 받은 같은 꼴의 목록 — 없거나 낡았거나 깨졌으면 None."""
+    """INDEX_DAYS 안에 받은 같은 꼴의 목록 — 없거나 낡았거나 깨졌거나 문서가 하나도 없으면 None."""
     got = ep_command.kept(index_path(), INDEX_FORMAT, INDEX_DAYS)
-    return got[0] if got and isinstance(got[0].get("rows"), list) and isinstance(got[0].get("gone"), list) else None
+    return got[0] if got and got[0].get("rows") and isinstance(got[0]["rows"], list) and isinstance(got[0].get("gone"), list) else None
 
 
 def stamp_word(index: dict) -> str:
@@ -238,6 +257,13 @@ def plain(fragment: str | None, numbered: bool = True) -> str:
     return reader().body(fragment, numbered=numbered).text
 
 
+def change_text(said: str | None) -> str:
+    """바뀐 자리 한쪽(전 · 후) → 읽을 글자. 앱은 이 칸을 HTML 이 아니라 글자로 낸다 — 태그가 없는 글이면 「<」 를 부등호로 남긴다. HTML 로 풀면
+    「압력 <P1 이하이면 …」 의 뒤가 태그로 읽혀 말없이 사라진다."""
+    said = said or ""
+    return plain(said if MARKUP.search(said) else said.replace("<", "&lt;"), False)
+
+
 def app_hand():
     """사규 앱의 손(``APP_HAND``) — 앱에 묻는 모듈 하나. 이 파일의 코드가 그 모듈을 찾는 길은 이 한 자리다."""
     return load(APP_HAND, HERE)
@@ -271,7 +297,7 @@ def changes_hit(got: dict, keys: list) -> list:
     kind. 열쇠가 없으면 다."""
     rows = []
     for c in tobe_of(got):
-        before, after = plain(c.get("oldContent"), False), plain(c.get("toContent"), False)
+        before, after = change_text(c.get("oldContent")), change_text(c.get("toContent"))
         if keys and not any(k in squash(f"{c.get('note') or ''}|{before}|{after}") for k in keys):
             continue
         one = {"why": c.get("note"), "before": clip(before, CHANGE_SIDE), "after": clip(after, CHANGE_SIDE)}
@@ -349,11 +375,12 @@ def widened(lines: list, i: int) -> tuple[int, int]:
 
 
 def table_top(lines: list, i: int, first: int, table_sep: str) -> int | None:
-    """걸린 줄 i 가 표의 행이면 그 표의 첫 행 — 대목 안에 이미 들었거나 표의 행이 아니면 None."""
+    """걸린 줄 i 가 표의 행이면 그 표의 첫 행 — 대목 안에 이미 들었거나 표의 행이 아니면 None. 한 표의 행은 줄이 바로 이어진다 — 사이에 빈 줄이
+    있으면 다른 표다."""
     if table_sep not in lines[i][1]:
         return None
     top = i
-    while top > 0 and table_sep in lines[top - 1][1]:
+    while top > 0 and table_sep in lines[top - 1][1] and lines[top - 1][0] + len(lines[top - 1][1]) + 1 == lines[top][0]:
         top -= 1
     top = top if top < first else None
     return top
@@ -437,7 +464,7 @@ def find(head: dict, index: dict, args) -> dict:
     keys = keys_of(args.words)
     since = None if args.days is None else since_of(args.days)
     hit = ordered(matched(rows, args, keys, since), keys, since is not None)
-    out = page(head if since is None else {**head, "since": since}, hit, args.start, args.most)
+    out = page(head if since is None else {**head, "since": since}, with_coming(hit, args.abolished), args.start, args.most)
     if not hit:
         out["next"] = find_hint(args, keys, since, category_state(rows, args.inside), gone_left(gone, args, keys, since), True)
     return out
@@ -449,6 +476,13 @@ def matched(rows: list, args, keys: list, since: str | None) -> list:
     if since is not None:
         scoped = [r for r in scoped if (r["enforcementDate"] or "") >= since]
     return [r for r in scoped if all(k in squash("|".join(str(r.get(c) or "") for c in FIND_KEYS)) for k in keys)]
+
+
+def with_coming(rows: list, abolished: bool) -> list:
+    """시행일이 아직 안 온 문서의 줄에 ``state``(시행 예정)를 단다 — 「요즘 바뀐 것」 에 예고가 이미 시행된 것처럼 섞이지 않게. 폐지 문서의 날은
+    시행일이 아니라 안 본다."""
+    today = date.today().strftime(APP_DATE)
+    return rows if abolished else [{**r, "state": COMING} if (r["enforcementDate"] or "") > today else r for r in rows]
 
 
 def newest_first(rows: list) -> list:
@@ -654,7 +688,7 @@ def page_of(src: dict | None):
 
 
 def brief_of(head: dict, info: dict, one: dict | None, page_) -> dict:
-    """본문 쪽 보기의 머리 — 고른 판 · 그 시행일 · 등급에, 본문이 있으면 글자 수 · 그림 수 · 숨긴 덩이 수, 지난 판이면 지금 판."""
+    """본문 쪽 보기의 머리 — 고른 판 · 그 시행일 · 등급에, 본문이 있으면 글자 수 · 그림 수 · 링크 수 · 숨긴 덩이 수, 지난 판이면 지금 판."""
     brief = {**head, "rev": one.get("version") if one else info.get("version"),
              "enforced": one.get("enforcementDate") if one else info.get("enforcementDate"),
              "security": info.get("securityGradeName")}
@@ -664,6 +698,8 @@ def brief_of(head: dict, info: dict, one: dict | None, page_) -> dict:
         brief["current_rev"] = info.get("version")
     if page_ and page_.images:
         brief["images_count"] = len(page_.images)
+    if page_ and page_.links:
+        brief["links_count"] = len(page_.links)
     if page_ and page_.hidden:
         brief["hidden"] = page_.hidden
     return brief
@@ -743,7 +779,7 @@ def first_view(app, args, brief: dict, info: dict, got: dict, body: str) -> dict
     else:
         with_changes(out, got, CHANGES_BYTES)
     out["from"] = 0
-    ep_command.fit_text(out, "text", body, 0, min(read_most(args), READ_FIRST), more_text, OUT_BYTES)
+    ep_command.fit_text(out, "text", body, 0, min(read_most(args), READ_FIRST if args.max is None else READ_MAX), more_text, OUT_BYTES)
     return out
 
 
@@ -774,12 +810,14 @@ def read(app, args) -> dict:
 
 
 def index_head(index: dict, fresh: bool, unkept: str, args) -> dict:
-    """목록 명령의 답 머리 — 받은 때 · 방금 받았나 · 전체 수, 폐지 문서를 거르는 판이면 그 수, 목록을 못 남겼으면 그 말."""
+    """목록 명령의 답 머리 — 받은 때 · 방금 받았나 · 전체 수, 폐지 문서를 거르는 판이면 그 수, 빈 채로 온 범주가 있거나 목록을 못 남겼으면 그 말."""
     head = {"index_at": stamp_word(index), "fresh": fresh, "total": len(index["rows"])}
     if args.command != "tree" and getattr(args, "abolished", False):
         head["abolished"] = len(index["gone"])        # 거른 것이 폐지 문서다 — total 은 공개된 문서의 수 그대로
-    if unkept:
-        head["index_note"] = UNKEPT.format(unkept)
+    notes = [EMPTY_MENU.format(" · ".join(index["empty"]))] if index.get("empty") else []
+    notes += [UNKEPT.format(unkept)] if unkept else []
+    if notes:
+        head["index_note"] = " / ".join(notes)
     return head
 
 
@@ -820,7 +858,7 @@ def recent(head: dict, index: dict, args) -> dict:
     since = since_of(args.days)
     rows = pool(index, args)
     hit = newest_first(matched(rows, args, [], since))
-    out = page({**head, "since": since}, hit, args.start, args.most)
+    out = page({**head, "since": since}, with_coming(hit, args.abolished), args.start, args.most)
     if not hit:
         out["next"] = find_hint(args, [], since, category_state(rows, args.inside), 0, False)
     return out
@@ -861,6 +899,8 @@ def search(app, args) -> dict:
     hits = search_rows(got)
     out = page({"fields": fields, **({"in": menu["menuName"]} if menu else {})}, hits, args.start, args.most)
     out["count"] = got.get("searchListCnt", len(hits))
+    if not hits and args.start == 0:
+        out["next"] = SEARCH_NONE.format(body="" if args.body else " · --body 로 본문까지 보고")
     return out
 
 
@@ -947,8 +987,8 @@ def reads(images: int) -> dict:
     """명령마다 (한 줄 — 맨 위 --help 의 지도와 명령 목록, 그 명령의 --help 에 덧붙는 설명 · 답의 칸). --help 는 이 표와 argparse 에서만 선다.
     ``images`` 는 --images 가 받는 장 수의 위."""
     rows = "답: index_at(목록을 받은 때) · fresh(이 판에 새로 받았나) · total(목록 전체 건수) · count(걸린 건수) · from · rows(줄마다 processIdx · " \
-           "processName · enforcementDate · hname(담당) · deptnm(부서) · version · path · 있으면 number(표준번호) · valid_to(인증서 유효기간 끝)) · " \
-           "more(다음 --from)"
+           "processName · enforcementDate · hname(담당) · deptnm(부서) · version · path · 있으면 number(표준번호) · valid_to(인증서 유효기간 끝) · state(시행일이 아직 안 온 문서면 「시행 예정」)) · " \
+           "more(다음 --from) · 있으면 index_note(빈 채로 온 범주 · 목록을 못 남긴 까닭)"
     return {
         "find": ("받아 둔 목록에서 찾기 — 말 × 범주(어느 깊이든) × 기간을 아무 조합으로 한 부름에(하나는 준다)",
                  "말은 표준명 · 경로 · 담당 · 부서 · 표준번호에 다 든 것이다 — 사람의 말에서 제목에 들 낱말을 짧게 뽑는다(「해외 출장 숙박비」 → 출장). "
@@ -985,7 +1025,8 @@ def reads(images: int) -> dict:
                  "company-directory 의 find --name <hname>, 동명이인이면 deptnm 으로 고른다) · reviewer · approver · last_change · related(화면 「관련표준」 — 줄마다 processIdx · name · menu · deptnm) · files · "
                  "number(표준번호) · valid(인증서의 유효기간 — 시작 ~ 끝) · text · from · more · next. --grep 은 hits(대목마다 at — 그 자리부터 --from 으로 둘레를 더 읽는다 · text) · count, --changes 는 "
                  "changes(why · before · after) · changes_more, 긴 문서의 첫 답은 changes_count. 본문은 글자만이다 — 표는 한 행 한 줄 · 칸 사이 「 | 」 · 합친 칸은 자리마다 같은 "
-                 "글자, 그림은 「[그림 N]」(images_count 가 그 수). 사람 눈에 안 보이게 감춘 글은 걷히고 그 덩이 수가 hidden 이다. "
+                 "글자, 그림은 「[그림 N]」(images_count 가 그 수), 취소선이 그인 글은 「[지움: …]」. 링크는 글자만 오고 주소는 안 온다(links_count 가 그 수 — 주소는 사규 "
+                 "화면에서 본다). 사람 눈에 안 보이게 감춘 글은 걷히고 그 덩이 수가 hidden 이다. "
                  f"--images 는 앞 {images} 장까지 받아 images(no · path · 안 받은 그림은 "
                  "skipped)를 낸다"),
         "refresh": ("목록을 지금 다시 받는다 — 1 분 넘게 걸린다. 「방금 올라온 것」이 안 나올 때만",
@@ -1056,7 +1097,7 @@ def parser() -> argparse.ArgumentParser:
     d.add_argument("idx", type=int, metavar="processIdx", help="find · tree · recent · search 줄의 processIdx")
     d.add_argument("--from", dest="start", type=int, default=None, metavar="N",
                    help="본문을 N 째 글자부터 — more 가 댄다")
-    d.add_argument("--max", type=int, default=None, metavar="N", help=f"본문을 읽는 판의 글자 수 위(기본 {READ_MAX})")
+    d.add_argument("--max", type=int, default=None, metavar="N", help=f"한 번에 싣는 본문 글자 수의 위(기본 — 첫 답 {READ_FIRST} · --from 이나 --rev 로 읽는 판 {READ_MAX})")
     d.add_argument("--grep", nargs="+", metavar="낱말",
                    help=f"그 낱말(하나라도)이 든 대목만 — 걸린 줄과 앞뒤의 짧은 줄 {GREP_AROUND} 줄까지, 표의 행이면 그 표의 첫 행도 함께")
     d.add_argument("--changes", action="store_true", help="최근 개정의 바뀐 자리")

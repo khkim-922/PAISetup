@@ -1,5 +1,5 @@
-"""이 PC 에서 어느 쪽 AI 로 할 수 있나를 재고 하나로 정한다 — Copilot 인가 API(회사 PC 면 회사 키의 Claude · Codex, 밖이면 쓰시는 Claude)인가. 일일 보고의 첫
-설정과 Teams 봇 척척박사(company-teams)가 함께 쓴다: 고름은 하나고(`app_choice`), 먼저 켜는 쪽이 재고, 둘 다 되면 여쭙는다.
+"""이 PC 에서 Copilot 과 Claude(회사 PC 면 회사 API) 가운데 되는 쪽을 재어 하나로 정하고, 둘 다 되면 어느 쪽으로 할지 여쭙는 말과 안 되는 까닭 · 누구의 사용량으로 하는지의 말을 짓는다. 일일 보고의 첫 설정과 나의 Teams
+에이전트(company-teams)가 함께 쓴다.
 
     here = sides(home)                            # {갈래: Side(되나 · 안 되는 까닭 · 누구의 사용량)}
     got = settle(home, here, before="")       # Settled(갈래, 어떻게) — 아무것도 안 적는다. `before` 는 전부터 쓰던 갈래
@@ -25,12 +25,12 @@ from brief_schedule import cli_of, load
 from proc_base import quiet
 
 COPILOT_LOGIN = "config.json"
-STATUS_S = 20
+STATUS_S = 20  # Claude 에 로그인됐나 묻는 시한(초)
 CHOSEN, KEPT, ONLY, ASK, NONE = "chosen", "kept", "only", "ask", "none"      # 고르신 것 · 전부터 쓰던 것 · 이것만 된다 · 여쭤야 한다 · 되는 것이 없다
 OTHER = {C.CLI_COPILOT: C.CLI_CLAUDE, C.CLI_CLAUDE: C.CLI_COPILOT}
 HOW = {CHOSEN: "고르신 {name} 입니다", KEPT: "쓰시던 {name} 입니다", ONLY: "{name} 입니다(이 PC 에 갖춰진 것이 그것뿐입니다)"}
 COPILOT_PAYS = "쓰시는 Copilot 계정의 AI 크레딧"
-BOTH = "일일 보고와 척척박사가 같은 것을 씁니다. 한쪽에서 바꾸시면 둘 다 바뀝니다"
+BOTH = "일일 보고와 Teams 에이전트가 같은 것을 씁니다. 한쪽에서 바꾸시면 둘 다 바뀝니다"
 QUESTION = "AI 를 어느 쪽으로 할까요? 이 PC 에서는 {copilot}({copilot_pays}) · {api}({api_pays}) 둘 다 됩니다. " + BOTH
 MOVE = "{gone} 쪽은 지금 못 씁니다. {why}. {left}({pays}) 쪽으로 할까요? " + BOTH
 

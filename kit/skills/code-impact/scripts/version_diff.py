@@ -1,4 +1,4 @@
-"""graphify 두 판이 같은 나무에서 지은 그래프의 부름 간선을 견준다 — 판을 올리기 전에 새 판이 잃는 부름을 댄다.
+"""graphify 판을 올리기 전에 묶은 판과 새 판이 같은 나무에서 지은 그래프를 견줘, 새 판이 잃은 부름의 수와 견본을 대고 새로 선 부름은 수만 댄다.
 
 부르는 꼴: python -X utf8 -I version_diff.py <묶은 판 graph.json> <새 판 graph.json> <묶은 판> <새 판>
 내는 것:   잃은 부름 · 새로 선 부름의 수와 잃은 것의 견본. 종료 0 잃은 부름 없음 · 1 잃은 부름 있음 · 2 못 읽었다
@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))   # -I 로 돌면 이 �
 
 from graph_shape import CALL_RELATIONS  # noqa: E402
 
-SAMPLE = 15
+SAMPLE = 15  # 잃은 부름을 이름까지 보이는 수
 
 
 def call_edges(path: str) -> set:

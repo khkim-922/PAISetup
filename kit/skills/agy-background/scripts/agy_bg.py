@@ -1,10 +1,12 @@
-"""agy 에게 일을 맡기고 답을 파일로 받는다 — 맡기는 쪽(Claude · Codex)이 백그라운드 Bash 에서 `pythonw` 로 부른다.
+"""제미나이(agy)에게 일을 맡기고 답을 파일로 받는다 — 어느 모델부터 부르나, 무엇을 한도 · 과부하로 보고 다음 모델로 넘기나, API 키로 띄울 때 우리 규범 · 스킬 · 훅을 어떻게 싣나, 언제 답이 다 왔다고 보나가 여기서 정해지고, 권한은 묻지 않으며
+작업 자리 밖에 쓰는 것도 안 막는다. 맡기는 쪽(Claude · Codex)이 백그라운드 Bash 에서 `pythonw` 로 부른다.
 
     pythonw agy_bg.py --prompt-file <파일> --out <답 파일> --cwd <작업 자리> [--model <이름>] [--timeout <초>]
                       [--conversation <id>]
 
 내는 것 — 답과 맨 끝 줄 `[agy-bg] …` 을 `--out` 파일에 쓴다(어느 갈래로 끝나든). 끝 줄의 칸 · 종료 코드 · 인자의 뜻은 `--help`
-가 든다(표준 출력에 찍는 것은 그것뿐이다). 한도나 과부하면 다음 후보 모델로 다시 띄운다(`candidates`).
+가 든다(표준 출력에 찍는 것은 그것뿐이다). 한도나 과부하면 다음 후보 모델로 다시 띄운다(`candidates`) —
+이어 묻기는 그 대화가 있는 홈의 후보로만 넘어간다(`same_home`).
 왜 `pythonw` 인가 · 로그를 훑는 까닭 · `api:` 후보의 가짜 홈은 `references/DESIGN.md` 가 든다.
 """
 import json
@@ -26,7 +28,7 @@ UNAVAILABLE_RE = re.compile(r'UNAVAILABLE \(code 503\)|"error_code":\s*503')
 RECOVERED_RE = re.compile(r'API error \(attempt \d+\): UNAVAILABLE \(code 503\)')
 AGY_ERROR = 'AGY_ERROR'
 # 넘어가는 갈래 — 이 둘은 다음 후보로 다시 띄운다. 나머지(실패 · 빈 답 · 시간 초과)는 모델 탓이 아니라 멈춘다.
-FAILOVER = ('quota', 'overload')
+FAILOVER = ('quota', 'overload')  # 다음 모델로 넘어가는 갈래
 API_PREFIX = 'api:'                          # 이 머리를 단 후보는 API 키 방식으로 띄운다
 API_SETTINGS = {'modelProvider': 'gemini'}   # agy 가 로그인 없이 API 키로 서는 설정 — agy 체인지로그
 # agy 제 한도가 차면 종료 코드 0 · status SUCCESS · 빈 답으로 끝나고, 까닭은 stderr 한 줄에만 남는다.
@@ -36,7 +38,7 @@ PRINT_TIMEOUT_RE = re.compile(r'\[agy\] print timeout')
 AGY_COMPACT_ENV = 'AGY_CLI_AUTO_COMPACT_OVERRIDE'
 KILL_GRACE_SEC = 15         # agy 제 한도(--print-timeout) 뒤에 기다려 주는 여유
 LOG_CARRY_CHARS = 200       # 읽기 경계에 걸친 패턴을 놓치지 않게 남기는 꼬리
-MAX_PROMPT_CHARS = 30000    # 윈도 명령줄 한도(32,767자) 안에 인자 전체가 들게 남긴다
+MAX_PROMPT_CHARS = 30000    # 맡길 프롬프트의 글자 한도(윈도 명령줄에 들어야 한다)
 EXIT = {'ok': 0, 'failed': 1, 'quota': 2, 'overload': 2, 'empty': 2, 'timeout': 3, 'usage': 4}
 # 갈래 낱말의 뜻 — `--help` 의 종료 코드 표가 `EXIT` 의 이름마다 단다. 갈래 낱말은 끝 줄의 첫 낱말이기도 하다
 STATUS_WORDS = {'ok': '답이 다 왔다(과부하를 만났어도 agy 가 다시 걸어 다 냈으면 이것이다)',
@@ -284,6 +286,13 @@ def candidates(model, has_key):
     return out or [None]
 
 
+def same_home(models):
+    """이어 물을 때의 후보 — 첫 후보와 같은 홈(로그인 · API 키 방식)으로 뜨는 것만. 대화는 그것이 돈 홈에만 있어, 다른 방식으로 넘기면
+    앞 맥락이 없다."""
+    by_key = [bool(m and m.startswith(API_PREFIX)) for m in models]
+    return [m for m, key in zip(models, by_key) if key == by_key[0]]
+
+
 def launch(model):
     """후보 하나를 띄울 꼴 — (agy 에 줄 모델 이름, 환경, agy 가 볼 홈). 환경은 이 러너의 것에 레인의 표지(`common.LANE_ENV`)와,
     사내 자리면 레인의 압축 문턱(`AGY_COMPACT_ENV` — 이미 선 값은 사람이 고른 것이라 둔다)을 싣는다 — 받는 agy 의 우리 훅(셸 실수 문 · 리뷰 지적 알림 — `agy-hooks.py`)이 그 값으로 레인을 안다. `api:` 후보는 API 홈을
@@ -375,6 +384,7 @@ def help_epilog():
         '',
         '이어 묻기: 끝 줄 `conversation=<id>` 의 값을 그대로 --conversation 으로 주고, 칸 뒤의 `함께 --model …` 도 다시 준다(api: 후보로',
         '  돈 대화를 같은 방식으로 잇는다). `conversation=-` 는 대화가 안 남았다는 뜻이다 — 새로 맡긴다.',
+        '  한도 · 과부하에서는 그 대화가 있는 방식(로그인 · API 키)의 후보로만 넘어가고, 더 없으면 그 갈래로 멈춘다.',
         '',
         *common.prompt_help('agy 의 명령줄에 싣는다', more=[
             f'  프롬프트는 명령줄로 가므로 {MAX_PROMPT_CHARS}자를 넘으면 `usage` 다 — 큰 자료는 경로를 주고 agy 가 읽게 한다.']),
@@ -411,10 +421,12 @@ def footer_cells(status, rc, elapsed, res, model, home, tried, log):
 def run(a):
     check_args(a)
     # 프롬프트는 명령줄로 간다 — UTF-8 로 옮기는 일은 파이썬이 한다. 받는 agy 는 작업 자리 밖 경로도 스스로 열어 붙인 파일은 안 싣는다.
-    log, raw_path, err_path = a.out + '.agy.log', a.out + '.raw.json', a.out + common.ERR_EXT
+    # 로그는 `--cwd` 에서 도는 agy 가 쓴다 — 러너가 훑을 자리와 같게 절대 경로로 준다
+    log, raw_path, err_path = os.path.abspath(a.out + '.agy.log'), a.out + '.raw.json', a.out + common.ERR_EXT
     started = time.monotonic()
+    models = candidates(a.model, bool(api_key()))
     status, rc, res, raw_text, err_text, model, home, tried = candidate_loop(
-        a, candidates(a.model, bool(api_key())), log, raw_path, err_path)
+        a, same_home(models) if a.conversation else models, log, raw_path, err_path)
     elapsed = int(time.monotonic() - started)
     answer = res.get('response') or ''
     footer = common.footer_line(FOOTER, FOOTER_FIELDS, status, footer_cells(status, rc, elapsed, res, model, home, tried, log))

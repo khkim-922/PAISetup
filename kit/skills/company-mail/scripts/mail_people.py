@@ -1,4 +1,5 @@
-"""받는 사람 잇기 — 주소를 주소록의 꼭 한 사람으로 잇는 자 · 배포그룹 하나 고르기 · 사람 한 줄의 꼴과 받는 사람 칸의 이름.
+"""받는 사람으로 준 주소를 주소록의 꼭 한 사람으로, 배포그룹 이름을 그룹 하나로 잇는다 — 퇴직자 · 둘 넘게 걸린 주소를 안 싣고, 이름이 겹친 그룹이면 갈래를 붙여 달라는 말, 사람 한 줄에 서는 칸, 명단에서 몇 명까지 이름을 보이나가 여기서 정해진다.
+주소록 찾기(company-directory)와 임시메일이 이 한 자를 쓴다 — 찾기가 낸 주소를 저장이 다른 사람으로 세우지 않는다.
 
 부르는 꼴::
 
@@ -23,7 +24,7 @@ import inbox
 import mail_kept
 import mail_open
 import ep_session
-from ep_command import PEOPLE_FIELDS
+from ep_command import PEOPLE_FIELDS, notes_key
 
 SHOWN = 40                    # 명단에서 이름을 보이는 수 — 넘으면 수만 댄다(명단은 --list · 파일). 받는 사람 한 칸 · 함께 받은 사람도 같은 수다
 # 받는 사람 칸 → 사람 말 — 칸 값과 그 차례는 사람 파일의 꼴을 든 한 자리(형제 스킬 ep-login 의 PEOPLE_FIELDS)가 든다
@@ -45,6 +46,15 @@ def person_line(p, dept: bool = True) -> str:
 def can_receive(p) -> bool:
     """주소록의 한 사람이 받는 사람으로 서나 — 메일 주소와 Notes 이름이 다 있어야 한다(웹메일 화면은 받는 사람을 Notes 이름으로 다시 연다)."""
     return bool(p.email and p.notes)
+
+
+def one_each(people) -> list:
+    """주소록의 줄들 → 서로 다른 사람들 — 겸직한 사람은 부서마다 한 줄씩 온다. Notes 이름이 같을 때만 한 사람으로 보고 첫 줄을 남긴다(주소는
+    여럿이 함께 쓸 수 있다)."""
+    seen: dict = {}
+    for p in people:
+        seen.setdefault(notes_key(p.notes) or id(p), p)
+    return list(seen.values())
 
 
 def chart_book(chart) -> dict:
@@ -76,7 +86,7 @@ def address_people(box, mails: list[str], company: str, book: dict) -> dict:
         asked = dict(zip(unknown, pool.map(ask, unknown)))
     found = {}
     for a in mails:
-        people = book.get(a.casefold()) or asked.get(a, [])
+        people = one_each(book.get(a.casefold()) or asked.get(a, []))
         found[a] = people[0] if len(people) == 1 and can_receive(people[0]) else None
     return found
 
@@ -86,7 +96,7 @@ def owner(box, mailbox_url: str, company: str):
     hit = mail_open.MAILFILE_NUMBER.search(mailbox_url)
     if not hit:
         return None
-    people = [p for p in box.find_exact(hit.group(1), company) if p.empno.strip() == hit.group(1) and p.email and not p.retired]
+    people = one_each(p for p in box.find_exact(hit.group(1), company) if p.empno.strip() == hit.group(1) and p.email and not p.retired)
     return people[0] if len(people) == 1 else None
 
 

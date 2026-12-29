@@ -2,7 +2,7 @@
 
 부르는 꼴 — ``facts(name, version)``. ``version`` 이 비었거나 배포 꼬리표(``latest`` 따위)면 그 꼬리표의 판으로 푼다.
 내는 것 — 사실 사전(``collect.gather`` 가 ``facts`` 칸에 싣는다). 패키지가 레지스트리에 없으면 ``status`` 에 ``missing`` 을 단 사전이다.
-던지는 것 — ``net.Unreached``(레지스트리에 못 닿음). 내려받기 수는 따로 묻고, 못 닿으면 그 칸만 ``None`` 이다.
+던지는 것 — ``net.Unreached``(레지스트리에 못 닿음). 내려받기 수는 따로 묻고, 못 닿으면 그 칸만 ``None`` 이고 ``missed`` 에 적는다(``coverage`` 의 줄이 된다).
 """
 
 from __future__ import annotations
@@ -48,10 +48,11 @@ def _repo(meta: dict) -> str | None:
     return str(url) if url else None
 
 
-def _weekly_downloads(name: str) -> int | None:
+def _weekly_downloads(name: str, missed: list) -> int | None:
     try:
         answer = get_json(NPM_DOWNLOADS.format(name=name), "npm downloads")
-    except Unreached:
+    except Unreached as error:
+        missed.append(error.line())
         return None
     return answer.get("downloads") if answer else None
 
@@ -77,6 +78,7 @@ def facts(name: str, version: str | None) -> dict:
         _hooks((packument.get("versions") or {}).get(previous, {})) if previous else {}
     )
     dist = meta.get("dist") or {}
+    missed: list[dict] = []
     return {
         "name": name,
         "requested_version": version,
@@ -88,7 +90,7 @@ def facts(name: str, version: str | None) -> dict:
         "first_published": times.get("created"),
         "latest_published": times.get(tags.get("latest", "")),
         "maintainers": len(packument.get("maintainers") or []),
-        "weekly_downloads": _weekly_downloads(name),
+        "weekly_downloads": _weekly_downloads(name, missed),
         "install_scripts": _hooks(meta),
         "new_install_scripts": sorted(set(_hooks(meta)) - set(previous_hooks))
         if previous
@@ -97,6 +99,7 @@ def facts(name: str, version: str | None) -> dict:
         "provenance": bool(dist.get("attestations")),
         "deprecated_reason": meta.get("deprecated"),
         "status": status,
+        "missed": missed,
         "repo": _repo(meta) or _repo(packument),
         "description": packument.get("description"),
         "artifact": {

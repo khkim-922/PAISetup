@@ -43,7 +43,7 @@ CONNECT_S = 30             # 조용히 붙기 — 모듈 싣기까지 몇 초면
 LOGIN_S = 280              # 사람이 로그인 창에서 고르고 치는 동안
 ANSWER_S = 60              # 요청 하나의 답 — 큰 파일을 싣는 줄은 부르는 쪽이 늘린다
 SLACK_S = 15               # 셸이 제 시한에 걸려 그 말을 낼 틈
-CONNECTED, SENDING = "connected", "sending"   # teams_graph.ps1 이 내는 표지 줄
+SENDING = "sending"        # teams_graph.ps1 이 요청을 내기 직전에 내는 표지 줄
 MODULE = "Microsoft.Graph.Authentication"
 SAID = {
     "ok": "Teams 보내기에 붙었다",
@@ -77,7 +77,7 @@ class Outcome(NamedTuple):
 # ── 로그인 표지 · 허락의 기록 ───────────────────────────────────────────────
 
 def home() -> pathlib.Path:
-    """보내기 로그인의 표지가 사는 폴더 — 척척박사의 자료도 여기 있다."""
+    """보내기 로그인의 표지가 사는 폴더 — Teams 에이전트의 자료도 여기 있다."""
     local = pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home())
     d = data_home("company-teams-ai", local / "company-teams-ai")
     d.mkdir(parents=True, exist_ok=True)

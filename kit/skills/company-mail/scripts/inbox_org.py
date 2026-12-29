@@ -1,6 +1,4 @@
-"""사내 주소록 · 조직도 · 배포그룹 — 메일함이 아니라 같은 서버의 ``profile.nsf`` · ``lib_f.nsf`` 에 묻는 읽기 길이다(쓰는 쪽의 반이
-형제 스킬 company-directory 다).
-"""
+"""주소록 · 조직도 · 배포그룹에 묻는다 — 우리 회사에 없으면 그룹사까지 한 번 더 찾고, 부서 나무를 끝까지 펼쳐 부서마다의 사람을 받아 오며, 누구를 고르고 어떻게 보이나는 스킬 company-directory 가 정한다."""
 
 from __future__ import annotations
 

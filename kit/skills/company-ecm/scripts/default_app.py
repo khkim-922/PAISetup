@@ -1,4 +1,5 @@
-"""확장자의 기본 앱(Windows 「항상 이 앱 사용」)을 보고, 비어 있을 때만 깔린 앱으로 채우는 손 — 표준 라이브러리만 쓰는 파일 하나.
+"""받은 문서를 열 기본 앱(Windows 「항상 이 앱 사용」)이 정해져 있나 보고, 비어 있을 때만 깔린 오피스 · Acrobat 으로 채운다 — 확장자마다 어느 앱으로 채우나, 언제 사람에게 직접 고르시라고 멈추고 뭐라고 말하나, 새 앱 알림 창을 어떻게 막나가
+여기서 정해진다. 바깥: 이 PC 의 레지스트리(쓰는 사람의 기본 앱 값) — 표준 라이브러리만 쓴다.
 
 ECM 에이전트는 받은 파일을 그 확장자의 기본 앱으로 연다 — 기본 앱이 없으면 Windows 가 고르는 창만 띄우고 파일은 안 열린다.
 **이미 고른 값은 덮지 않는다** — 쓰는 사람이 고른 앱이다. Windows 가 받아 주는 값의 꼴과 출처는 ``references/SOURCES.md``
@@ -52,8 +53,8 @@ PROGIDS = {
 EXPERIENCE_MARK = "User Choice set via Windows User Experience"
 EXPERIENCE_FALLBACK = EXPERIENCE_MARK + " {D18B6DD5-6124-4341-9318-804003BAFA0B}"
 MINUTE_TICKS = 60 * 10_000_000            # FILETIME 은 100 ns 단위다
-LATE_SECOND = 57                           # 이 초를 넘겼으면 다음 분까지 기다렸다 쓴다 — 쓰는 사이 분이 넘어가지 않게
-WRITE_TRIES = 3
+LATE_SECOND = 57                           # 기본 앱을 적기 전에 다음 분까지 기다리는 초 — 쓰는 사이 분이 넘어가지 않게
+WRITE_TRIES = 3  # 기본 앱 값을 고쳐 적는 횟수
 
 U32 = 0xFFFFFFFF
 ASSOCSTR_PROGID = 20
@@ -420,7 +421,9 @@ def _ensure_choice(ext: str, base: str) -> Ensured:
         return Ensured(now.progid, False)
     progid = pick_progid(ext)
     if not progid:
-        raise DefaultAppNeeded(f"{ext} 파일을 열 앱이 정해져 있지 않고, 이 손이 고를 앱도 이 PC 에 없다 — 탐색기에서 {by_hand(ext)}")
+        resolved = resolved_progid(ext)
+        opens = f"(Windows 가 지금 여는 앱: {app_name(resolved)})" if resolved else ""
+        raise DefaultAppNeeded(f"{ext} 파일에 사람이 고른 기본 앱이 없고{opens}, 이 손이 대신 골라 적을 앱도 없다 — 탐색기에서 {by_hand(ext)}")
     name = app_name(progid)
     check = preflight()
     if check.algorithm_differs:

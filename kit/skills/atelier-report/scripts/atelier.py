@@ -1,4 +1,5 @@
-"""아뜰리에 손의 명령 — 사람의 동작 하나에 명령 하나로, 곁의 손가락(문 · 파일 · 사람 말 가리기)을 엮어 사내 아뜰리에로 보고를 짓고 고친다.
+"""아뜰리에로 보고를 짓고 · 고치고 · 받고 · 화면에 열고 · 지우는 명령마다의 차례를 이끌고, 진행 줄 · 받은 판의 경로 · 메일로 보내는 명령 · 「다음:」 줄의 말을 짓는다 — 서버를 부르는 것은 `door`, 사람 말을 이름과 번호로 가리는 것은
+`resolve` 다.
 
     python -X utf8 -I atelier.py <command> …   # 명령과 인자는 --help(`parser` 가 원본)
 
@@ -30,7 +31,7 @@ NO_OPEN = "--no-open"             # 판이 서도 고치기 화면을 안 띄운
 SHELL_QUOTES = str.maketrans({**dict.fromkeys("'‘’‚‛", "′"), '"': "″"})
 SHARE_ALL, SHARE_ME = "all", "me"   # 문서를 누가 보나 — 화면의 「모두에게」 · 「나만」
 SAME_SHOWN = 5                     # 지난 글과 같은 꼴이라는 까닭으로 대는 같은 줄의 수 — 화면과 같다
-DESIGN_LINE = 90                   # designs 가 설명에서 싣는 글자 수 — 한 줄에 서게
+NOTE_LINE = 90                     # 판 줄이 고친 말에서 싣는 글자 수 — 한 줄에 서게
 PAGE_WORDS = {resolve.PAGE_ASKED: "", resolve.PAGE_BY_ADVICE: "(추천이 골랐다)", resolve.PAGE_FALLBACK: "(추천이 지면을 안 짚었다)",
               resolve.PAGE_NAMED: "(디자인을 짚어 추천을 안 받았다 — 웹페이지로)"}
 
@@ -138,12 +139,11 @@ def add_like(q: argparse.ArgumentParser) -> None:
 
 
 def cmd_designs(args, door: doors.Door) -> None:
-    """디자인 목록 손 — 서버의 디자인 줄을 slug · 어울림 · 설명 앞머리 한 줄씩."""
+    """디자인 목록 손 — 서버의 디자인 줄을 slug · 어울림 · 설명 한 줄씩. 모델이 이 글로 디자인을 골라 설명은 안 자른다."""
     rows = door.designs()
     for d in rows:
         about = " ".join(str(d.get("description") or "").split())
-        print(f"{d.get('slug')} — 어울림: {d.get('fits') or '-'} · {about[:DESIGN_LINE]}"
-              + ("…" if len(about) > DESIGN_LINE else ""))
+        print(f"{d.get('slug')} — 어울림: {d.get('fits') or '-'} · {about}")
     print(f"다음: 사람 말에 맞는 slug 하나를 골라 make --design <slug> 로 짓는다 — 둘 이상이 맞으면 그 줄들을 사람에게 보이고 고르게 한다"
           f"(디자인 {len(rows)} 개)")
 
@@ -168,7 +168,7 @@ def say_versions(row: dict) -> None:
           + (" · 나만" if row.get("private") else ""))
     for v in row.get("versions") or []:
         what = "걷혔다" if v.get("removed") else (v.get("note") or v.get("patch_note") or "지은 판")
-        print(f"  v{v.get('n')} · {str(v.get('created') or '')[:16]} · {' '.join(str(what).split())[:DESIGN_LINE]}")
+        print(f"  v{v.get('n')} · {str(v.get('created') or '')[:16]} · {' '.join(str(what).split())[:NOTE_LINE]}")
     print(f"다음: 판 하나를 받으려면 fetch \"{row.get('id')}\" --version <N>")
 
 
@@ -266,7 +266,7 @@ def cmd_make(args, door: doors.Door) -> None:
         version = door.selfcheck(doc) or version
     except Stop as exc:
         print(f"   자체 점검을 건너뛰었다 — {exc}", flush=True)
-    print(f"지었다: 문서 {doc} · 판 {version}", flush=True)     # 받기 앞이다 — 받다가 멈춰도 다시 짓지 않고 이 문서에서 잇는다
+    print(f"지었다: 문서 {doc} · 판 {version}" + (" · 상한에 걸려 잘렸다" if landed.cut else ""), flush=True)     # 받기 앞이다 — 받다가 멈춰도 다시 짓지 않고 이 문서에서 잇는다
     kept = keep_version(door, resolve.doc_row(door.docs(), doc), version)
     say_kept(door, doc, version, kept)
     opened = not args.no_open and show_version(door, doc)

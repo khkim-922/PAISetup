@@ -1,9 +1,7 @@
 ﻿<#
-    엑셀 시트의 바탕 — 자료 범위(A1 부터 마지막 칸까지) · 시트 보이기 상태 읽기(Get-ExcelSheetVisible · Test-ExcelSheetHidden)와, 엑셀
-    칸을 읽는 씨앗 조각 싣기. 벗기는 손(strip.ps1)과 입히는 손(change_doc.ps1 — 제가 문서를 안 여는 판에도 싣는다)이 함께 쓴다. 실어도
-    아무것도 안 돈다 — 점 소싱은 선다. 다만 Test-ExcelSheetHidden 은 부를 때 값 자리의 $XL_SHEET_VISIBLE 을 읽으므로, office-values.ps1
-    을 먼저 실어야 한다(입구 · 싣개 둘이 그렇다). 마지막 칸 찾기(Get-SheetLastCell)는 씨앗의 빌린 사본 excel-last-cell.ps1, 칸이 있는
-    시트인가(Test-ExcelGridSheet) · 범위의 칸 격자(Get-CellGrid — 1×1 함정)는 씨앗의 빌린 사본 excel-grid.ps1 이고 여기서 싣는다.
+    엑셀 시트에서 어디까지가 자료인가(A1 부터 값 · 수식이 든 마지막 칸까지 — 서식만 든 빈 칸은 안 센다)와 숨긴 시트인가를 열린 엑셀에 묻는다 — 못 물으면 「비었다」가 아니라 못 셌다고 돌려준다. 실어도 아무것도 안 돈다 — 점 소싱은 선다. 다만
+    Test-ExcelSheetHidden 은 부를 때 값 자리의 $XL_SHEET_VISIBLE 을 읽으므로, office-values.ps1 을 먼저 실어야 한다(입구 · 싣개 둘이 그렇다). 마지막 칸 찾기(Get-SheetLastCell)는 씨앗의 빌린 사본
+    excel-last-cell.ps1, 칸이 있는 시트인가(Test-ExcelGridSheet) · 범위의 칸 격자(Get-CellGrid — 1×1 함정)는 씨앗의 빌린 사본 excel-grid.ps1 이고 여기서 싣는다.
 #>
 
 . (Join-Path $PSScriptRoot 'excel-last-cell.ps1')

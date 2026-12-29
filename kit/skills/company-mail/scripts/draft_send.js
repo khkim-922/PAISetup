@@ -1,8 +1,7 @@
-// 임시보관함의 메일 한 통을 웹메일 화면 그대로 보내는 손 — 쓰는 사람의 Edge(디버깅 포트)에 붙어 그 메일의 편집 화면에서 웹메일의
-// [보내기]를 누른다. 그래서 웹메일이 보내기 전에 하는 정책 · 첨부 확인을 다 거치고 보낸편지함에 남는다.
+// 쓰는 사람의 Edge 에서 웹메일 편집 화면을 열어 답장 · 전달 · 재사용 · 임시메일을 고쳐 [임시저장]하고, 확인한 판 그대로일 때만 [보내기]를 누르고, 편집 창을 띄워 둔다 — 화면을 몇 초 기다리나, 웹메일의 어떤 물음에 「예」 하나, 글 일부만 바꾸고 끼우고 빼면서 나머지 서식을 지키는 법과 편집기가 버리는 표 서식을 되다는 때, 멈춘 까닭의 말이 여기서 정해지고, 새 메일 저장은 `inbox_drafts` 가 한다. 웹메일의 단추를 누르는 것이라, 웹메일이 보내기 전에 하는 정책 · 첨부 확인을 다 거치고 보낸편지함에 남는다.
 //
 // 부르는 꼴
-//   node draft_send.js inspect <unid>                 그 메일의 지금 판(받는 사람 · 제목 · 첨부 · 본문 HTML)과 확인 열쇠를 낸다
+//   node draft_send.js inspect <unid>                 그 메일의 지금 판(받는 사람 · 제목 · 첨부 · 본문 HTML) · 메일속성(예약발송 따위)과 확인 열쇠를 낸다
 //   node draft_send.js send <unid> --confirm <열쇠>    지금 판의 열쇠가 같을 때만 보낸다
 //   node draft_send.js edit <unid> --start reply|all|forward|reuse|draft --ops <JSON 파일>
 //                                                     출발 화면 하나를 열고 ops 의 바꿀 것을 아무 조합으로 한 번에 넣어 [임시저장]만
@@ -34,7 +33,7 @@
 //   ⚠ 열린 화면을 두고 따로 열어 저장하면 열린 화면의 다음 저장이 새 임시메일로 갈라진다(저장 번호가 어긋난다) — 따로 열지 않는다.
 //
 // 무엇을 내나
-//   표준 출력에 JSON 한 줄 — inspect {where, state, token} · send {pressed, where, asked, …} · edit {unid, start, where, asked, state, token} ·
+//   표준 출력에 JSON 한 줄 — inspect {where, state, options, token} · send {pressed, where, asked, …} · edit {unid, start, where, asked, state, options, token} ·
 //   show {unid, where}. 실패는 {error, …}. send 의 0 은 「발송 확인에 예 하고 저장 답이
 //   왔다」까지다 — 나갔나는 부르는 쪽이 보낸편지함 · 임시보관함으로 가린다. 종료 값 0 됐다 · 1 도구 · 화면 오류 · 2 그 메일을 못
 //   찾았다 · 3 Edge 에 못 붙었다(스킬 ep-login) · 4 열쇠가 지금 판과 다르다(안 보냈다) · 5 웹메일이 다른 물음을 띄웠다(안 보냈다) ·
@@ -51,7 +50,8 @@ const editorUrl = (unid) => `${SERVER}${DB}/0/${unid}?EditDocument&type=EditMode
 const READY_SECONDS = 60;          // 편집 화면이 다 서기를 기다리는 시한 — 편집기 · 첨부 칸이 늦게 선다
 const SEND_SECONDS = 120;          // 보내기를 누른 뒤 저장 답을 기다리는 시한 — 첨부 확인이 든다
 const TOKEN_LENGTH = 12;
-// 웹메일이 보내기 전에 묻는 확인 — 이 꼴만 「예」 한다. 앞에 「첨부 없음」 안내 줄이 붙을 수 있다. 다른 물음은 다 「아니오」 하고 멈춘다
+// 웹메일이 보내기 전에 묻는 확인 — 이 꼴만 「예」 한다. 앞에 「첨부 없음」 안내 줄이 붙을 수 있다. 다른 물음이 먼저 뜨면 그것도, 뒤따라온 이
+// 확인도 「아니오」 하고 멈춘다
 const SEND_CONFIRM = /^(첨부 문서가 없는 메일 입니다\.\s*)?메일을 발송 하시겠습니까\?\s*$/;
 // 임시저장이 끝나면 화면이 묻는 것 — 「아니오」 하면 창이 닫힌다. 저장 전에 뜬 다른 물음은 다 「아니오」 하고 멈춘다
 const SAVED_ASK = /^임시저장이 완료되었습니다/;
@@ -111,9 +111,22 @@ async function findOpenEditor(cdp, unid) {
     '세운다. 어느 화면도 안 건드렸다');
 }
 
-// 열린 화면이 없으면 최소화한 새 창 하나에 연다 — 쓰는 사람의 창 위로 안 뜬다. ``url`` 을 주면 그 주소(답장 · 전달 화면)를 연다
+// 열린 화면이 없으면 최소화한 새 창 하나에 연다 — 쓰는 사람의 창 위로 안 뜬다. ``url`` 을 주면 그 주소(답장 · 전달 화면)를 연다. 열다 멈추면 그 창을
+// 닫고 멈춘다 — 접힌 채 남은 창이 뒤늦게 서면 웹메일이 저절로 저장해 안 시킨 임시메일이 설 수 있다
 async function openEditor(cdp, unid, url = editorUrl(unid)) {
   const {targetId} = await cdp.send('Target.createTarget', {url: 'about:blank', newWindow: true, background: true});
+  return await orClose(cdp, targetId, () => loadEditor(cdp, targetId, url));
+}
+
+// 제가 연 창에서 하는 일 하나 — 멈추면 그 창을 닫고 그 까닭 그대로 올린다
+async function orClose(cdp, targetId, work) {
+  try { return await work(); } catch (e) {
+    await cdp.send('Target.closeTarget', {targetId}).catch(() => {});
+    throw e;
+  }
+}
+
+async function loadEditor(cdp, targetId, url) {
   try {
     const {windowId} = await cdp.send('Browser.getWindowForTarget', {targetId});
     await cdp.send('Browser.setWindowBounds', {windowId, bounds: {windowState: 'minimized'}});
@@ -163,12 +176,14 @@ async function readState(ev) {
 // 본문 안 그림 주소의 문서 번호(…nsf/0/<unid>/Body/…)는 열쇠에서 뺀다 — 서명 그림은 저장 전엔 서명 문서를, 저장 뒤엔 새
 // 임시메일 자신을 가리켜, 빼지 않으면 답장 저장(edit)이 낸 열쇠가 사람이 본 것과 같은 판에서도 늘 어긋난다
 const IN_DOC = /(\.nsf\/0\/)[0-9a-f]{32}(?=\/)/gi;
-const tokenOf = s => crypto.createHash('sha256')
-  .update(JSON.stringify([s.subject, s.to, s.cc, s.bcc, s.files, s.body.replace(IN_DOC, '$1-')])).digest('hex').slice(0, TOKEN_LENGTH);
+// ``options`` 는 메일속성(OPTIONS_NOW)이다 — 예약발송 · 전달불가를 확인 뒤에 바꾼 판이 옛 열쇠로 나가지 않게 함께 덮는다
+const tokenOf = (s, options) => crypto.createHash('sha256')
+  .update(JSON.stringify([s.subject, s.to, s.cc, s.bcc, s.files, s.body.replace(IN_DOC, '$1-'),
+    options.urgent, options.no_forward, options.one_by_one, options.send_at])).digest('hex').slice(0, TOKEN_LENGTH);
 
 // ── 보내기 ─────────────────────────────────────────────────────────────────
 
-// [보내기]를 누르고 발송 확인만 「예」 한다 — 그 **앞에** 뜬 다른 물음은 「아니오」 하고 멈춘다(안 나간다). 확인 뒤에 뜬 것은
+// [보내기]를 누르고 발송 확인만 「예」 한다 — 그 **앞에** 다른 물음 · 알림이 떴으면 그것도 발송 확인도 「아니오」 하고 멈춘다(안 나간다). 확인 뒤에 뜬 것은
 // 「예」 하고 글만 든다 — 이미 나갔을 수 있어 「안 보냈다」고 하지 않는다. 저장 답이 오면 물음들의 글을 낸다
 async function pressSend(cdp, ed, ev, unid) {
   const asked = [];
@@ -177,8 +192,8 @@ async function pressSend(cdp, ed, ev, unid) {
     if (m.sessionId !== ed.sessionId) return;
     if (m.method === 'Page.javascriptDialogOpening') {
       const isSend = m.params.type === 'confirm' && SEND_CONFIRM.test(m.params.message);
-      const ok = isSend || confirmed;
-      if (isSend) confirmed = true;
+      const ok = confirmed || (isSend && asked.every(a => a.accepted));
+      if (ok) confirmed = true;
       asked.push({message: m.params.message, accepted: ok, after: !isSend && ok});
       cdp.send('Page.handleJavaScriptDialog', {accept: ok}, ed.sessionId).catch(() => {});
     }
@@ -207,12 +222,14 @@ async function openReplyEditor(cdp, unid, type) {
   const url = `${SERVER}${DB}/process_doc?openagent&action=${type}&forward_deny_type=&forward_deny_fromname=&unid=${unid}`
     + '&lang=kor&callfrom=&imapuser=0&owner=&timezone=+540&opentype=popup';
   const ed = await openEditor(cdp, unid, url);
-  const frame = await waitFor(READY_SECONDS, async () => {
-    const {frameTree} = await cdp.send('Page.getFrameTree', {}, ed.sessionId);
-    return /\?editdocument/i.test(frameTree.frame.url) && frameTree.frame;
+  return await orClose(cdp, ed.targetId, async () => {
+    const frame = await waitFor(READY_SECONDS, async () => {
+      const {frameTree} = await cdp.send('Page.getFrameTree', {}, ed.sessionId);
+      return /\?editdocument/i.test(frameTree.frame.url) && frameTree.frame;
+    });
+    if (frame) return {...ed, frameId: frame.id};
+    throw fail(EXIT.MISSING, `[${type}] 화면이 ${READY_SECONDS} 초 안에 안 열렸다 — 원래 메일이 없거나 웹메일이 거절했다: ${unid}`);
   });
-  if (frame) return {...ed, frameId: frame.id};
-  throw fail(EXIT.MISSING, `[${type}] 화면이 ${READY_SECONDS} 초 안에 안 열렸다 — 원래 메일이 없거나 웹메일이 거절했다: ${unid}`);
 }
 
 // 받는 사람 칸들에 사내 주소록의 사람 · 부서를 넣는 식 — ``pairs`` 는 [칸 id, 주소] 들, ``clear`` 는 넣기 전에 비울 칸 id 들,
@@ -296,13 +313,6 @@ function rebody(html, spec) {
     if (!span) return {why: `「${from}」 이 서식 경계(굵게 · 색 · 링크)를 걸쳐 있다 — 경계 안의 더 짧은 조각을 준다`};
     return {node: span[0], index: m.index - span[1], length: m[0].length, at: m.index};
   };
-  // 조각 하나를 바꾼다 — 못 바꾸면 그 까닭, 바꿨으면 null
-  const swap = (from, to) => {
-    const {node, index, length, why} = find(from);
-    if (why) return why;
-    node.data = node.data.slice(0, index) + String(to) + node.data.slice(index + length);
-    return null;
-  };
   // 마디를 품은 가장 가까운 블록 — 웹메일 편집기는 글을 span 으로 싸서, 서식 마디가 아니라 문단이 자리다
   const BLOCK = /^(P|DIV|LI|TD|TH|H[1-6]|BLOCKQUOTE|PRE|TABLE|UL|OL)$/;
   const blockOf = node => {
@@ -375,11 +385,17 @@ function rebody(html, spec) {
     const old = next && spec.addPrefix && String(next.id).startsWith(spec.addPrefix) && !cutOff(next) ? next : null;
     spots.push([el, piece, old]);
   }
+  const swaps = [];
   for (const [from, to] of spec.swaps || []) {
     const hit = find(from);
-    if (!hit.why && cutOff(hit.node)) return {why: `「${from}」 이 뺄 자리 안에 있다 — 바꿀 조각을 뺄 자리 밖에서 준다`};
-    const why = swap(from, to);
-    if (why) return {why};
+    if (hit.why) return {why: hit.why};
+    if (cutOff(hit.node)) return {why: `「${from}」 이 뺄 자리 안에 있다 — 바꿀 조각을 뺄 자리 밖에서 준다`};
+    if (swaps.some(s => s.at < hit.at + hit.length && hit.at < s.at + s.length)) return {why: `「${from}」 이 다른 바꿀 조각과 겹친다 — 한 조각으로 합쳐 준다`};
+    swaps.push({...hit, to});
+  }
+  // 뒤의 조각부터 바꾼다 — 앞에서 바꾼 글이 뒤 조각의 자리를 옮기거나, 바꾼 글에서 다음 조각을 찾지 않게
+  for (const {node, index, length, to} of swaps.sort((a, b) => b.at - a.at)) {
+    node.data = node.data.slice(0, index) + String(to) + node.data.slice(index + length);
   }
   for (const el of cuts) el.remove();
   // 끼운 덩이에는 표지(ADD 머리)를 단다 — 같은 자리에 다시 끼우면 덧붙지 않고 그 덩이를 간다
@@ -514,7 +530,7 @@ const CHECK_OPTIONS = options => `(function(){
   return '';
 })()`;
 
-// 편집 화면의 메일속성 — 저장한 판을 보일 때 쓴다
+// 편집 화면의 메일속성 — 저장한 판 · 보낼 판을 보일 때 쓰고, 확인 열쇠에 든다
 const OPTIONS_NOW = `JSON.stringify({urgent: $('#important_check').is(':checked'), no_forward: $('#notforward').is(':checked'),
   one_by_one: $('#OnePost').is(':checked'),
   send_at: $('#chbox_reservation').is(':checked') ? ($('[name=SDay]').val() + ' ' + $('#shour').val() + ':' + $('#smin').val()) : ''})`;
@@ -637,7 +653,7 @@ async function editDraft(cdp, unid, rest) {
     const optionsNow = JSON.parse(await ev(OPTIONS_NOW));
     const asked = await pressSave(cdp, ed, ev, !ed.opened);
     return {unid: draft, start: name, where: ed.opened ? '새 창(최소화)' : '쓰는 사람이 연 화면', asked, state, options: optionsNow,
-            token: tokenOf(state)};
+            token: tokenOf(state, optionsNow)};
   } catch (e) {
     if (touched) e.message += ' — 쓰는 사람이 연 편집 화면에 반쯤 고친 판이 남았다. 그 화면에서 보고 되돌리거나 저장한다';
     throw e;
@@ -684,8 +700,9 @@ async function main() {
     const state = await readState(ev).catch(e => {
       throw e.code === EXIT.FAIL && ed.opened ? fail(EXIT.MISSING, `임시보관함에 이 메일이 없거나 열리지 않는다: ${unid}`) : e;
     });
-    const token = tokenOf(state);
-    if (verb === 'inspect') return {where, state, token};
+    const options = JSON.parse(await ev(OPTIONS_NOW));
+    const token = tokenOf(state, options);
+    if (verb === 'inspect') return {where, state, options, token};
     if (token !== confirm) throw fail(EXIT.STALE, '확인 열쇠가 지금 판과 다르다 — 확인한 뒤 바뀌었다. 안 보냈다');
     const asked = await pressSend(cdp, ed, ev, unid);
     return {pressed: true, where, asked, subject: state.subject, to: state.to.length, cc: state.cc.length, bcc: state.bcc.length};

@@ -15,6 +15,7 @@
             안 잰 것을 드러낸다(없으면 ``식별자 모양은 없다``)
   numbers — 박힌 수치(``12개``)와 날짜(``2026-12``)가 든 줄을 ``<파일>:<줄>: <줄 글>`` 로
   refs    — 번호 참조(``3번`` · ``§2`` · ``항목 4`` 따위)가 든 줄을 ``<파일>:<줄>: <줄 글>`` 로
+            numbers · refs 는 끝 줄에 걸린 줄의 수와 본 꼴 · 안 본 꼴을 낸다
   links · spans 는 MISS 가 하나라도 있으면 마지막 줄 ``다음: …`` 이 MISS 를 가르는 법을 댄다
 종료 — 0 훑었다(찾은 것은 오류가 아니다) · 2 부분 명령이나 인자가 틀렸다 · 없는 뿌리나 못 읽는 문서가 있다
 (표준 오류에 ``<준 인자>: …`` 한 줄, 표준 출력은 비운다).
@@ -25,14 +26,16 @@ import argparse
 import os
 import re
 import sys
+import urllib.parse
 
 EXIT_OK, EXIT_ARGS = 0, 2
 SKIP_DIRS = (".git", "node_modules")
 LINK = re.compile(r"\]\(([^)]+)\)")
+LINK_DEST = re.compile(r"""^\s*(?:<([^>]*)>|(.*?))(?:\s+(?:"[^"]*"|'[^']*'))?\s*$""")   # 꺾쇠로 싼 대상 · 뒤에 붙인 제목
 FENCE = re.compile(r"^\s*(```|~~~)")
 SPAN = re.compile(r"`([^`\n]+)`")
-PATH_CHARS = re.compile(r"^[A-Za-z0-9_./-]+$")
-EXT_END = re.compile(r"\.[a-z]{2,4}$")
+PATH_CHARS = re.compile(r"^[\w./-]+$")   # 한글 경로도 든다
+EXT_END = re.compile(r"\.[a-z][a-z0-9]{1,3}$")   # .ps1 처럼 숫자가 든 것까지
 IDENT_SHAPES = (
     re.compile(r"_"),
     re.compile(r"\w\.\w"),
@@ -44,6 +47,8 @@ NUMBER_PATTERNS = (
     re.compile(r"[0-9]+(장|개|건|종|줄)"),
     re.compile(r"20[0-9]{2}-[0-9]{2}(-[0-9]{2})?( 기준| 현재)?"),
 )
+LOOKED_NUMBERS = "본 꼴은 숫자 + 장 · 개 · 건 · 종 · 줄과 2026-12 꼴의 날짜뿐이다. 명 · % · 곳 · 초 같은 다른 단위와 한글로 적은 수는 안 봤다 — 문서를 읽으며 따로 가른다"
+LOOKED_REFS = "본 꼴은 「3번 · 3부터 · 3단계 · §3 · 항목 3」뿐이다. 「표 3 · 3장 · 결정 0012」 같은 다른 꼴은 안 봤다 — 문서를 읽으며 따로 가른다"
 REF_PATTERN = re.compile(r"[0-9]번|[0-9]부터|[0-9]단계|§[0-9]|항목 [0-9]")
 SAMPLE_COUNT = 3
 LONG_PATH_PREFIX = "\\\\?\\"
@@ -122,7 +127,8 @@ def link_targets(path: str) -> list[tuple[int, str]]:
         for match in LINK.finditer(line):
             if any(start <= match.start() < end for start, end in spans):
                 continue
-            target = match.group(1).split("#", 1)[0]
+            dest = LINK_DEST.match(match.group(1))
+            target = (dest[1] or dest[2] or "").split("#", 1)[0]
             if target:
                 targets.append((number, target))
     return targets
@@ -137,7 +143,7 @@ def cmd_links(args: argparse.Namespace) -> None:
         for number, target in link_targets(path):
             if target.startswith(SKIPPED_LINK_PREFIXES):
                 external += 1
-            elif not path_exists(os.path.join(folder, target)):
+            elif not any(path_exists(os.path.join(folder, t)) for t in (target, urllib.parse.unquote(target))):
                 missing += 1
                 print(f"MISS {path}:{number} -> {target}")
     print(
@@ -168,19 +174,22 @@ def cmd_spans(args: argparse.Namespace) -> None:
         print(MISS_NEXT)
 
 
-def print_matching_lines(docs: list[str], patterns: tuple[re.Pattern, ...]) -> None:
+def print_matching_lines(docs: list[str], patterns: tuple[re.Pattern, ...], looked: str) -> None:
+    found = 0
     for path, lines in read_docs(docs):
         for number, line in enumerate(lines, 1):
             if any(pattern.search(line) for pattern in patterns):
+                found += 1
                 print(f"{path}:{number}: {line}")
+    print(f"걸린 줄 {found} — {looked}")
 
 
 def cmd_numbers(args: argparse.Namespace) -> None:
-    print_matching_lines(args.docs, NUMBER_PATTERNS)
+    print_matching_lines(args.docs, NUMBER_PATTERNS, LOOKED_NUMBERS)
 
 
 def cmd_refs(args: argparse.Namespace) -> None:
-    print_matching_lines([args.doc], (REF_PATTERN,))
+    print_matching_lines([args.doc], (REF_PATTERN,), LOOKED_REFS)
 
 
 def parser() -> argparse.ArgumentParser:

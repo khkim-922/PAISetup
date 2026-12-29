@@ -1,8 +1,7 @@
-"""local 레인의 도구 막음 — 레인이 도구를 부르기 전마다(PreToolUse 훅) 두 가지를 가른다. 하나는 창 끝의 인계다: 로컬 추론 서버에
-지금 문맥이 얼마나 찼나를 묻고, 창 끝이 가까워지면 두 단으로 막는다. 정리 단에서는 새 재료를 끌어오는 도구만 막아 레인이 아는 것을
-트리에 남기게 하고, 인계 단에서는 모든 도구를 막아 마지막 말(보고나 인계)만 남긴다. 다른 하나는 게이트 파일이다: 커밋 게이트의
-몸통 · 선언(`.githooks/` · `gates.conf`)을 짚는 부름은 창이 얼마나 찼든 막는다(`gate_file`). 그리고 그림 파일을 여는 Read 는
-서버가 그림을 못 읽는 판이면 막는다(`image_read`).
+"""로컬 모델 레인이 도구를 쓰기 전마다 막을지 가른다 — 문맥 창이 차 가면 먼저 읽기를 막아 초안을 남기게 하고 끝에서는 다 막아 인계를 쓰게 하며, 큰 파일을 줄 범위 없이 열기 · 커밋 게이트 파일 · 서버가 못 읽는 그림도 막고, 창의 어디서 막나와 막을 때
+레인에 하는 말이 여기 있다. 레인이 도구를 부르기 전마다 뜨는 훅(PreToolUse)이고, 띄우고 잇는 것은 `claude_lane.py` 가 하며, 여기서 막는 것은 셋이다. 하나는 창 끝의 인계다: 로컬 추론 서버에 지금 문맥이 얼마나 찼나를 묻고, 창 끝이
+가까워지면 두 단으로 막는다. 정리 단에서는 새 재료를 끌어오는 도구만 막아 레인이 아는 것을 트리에 남기게 하고, 인계 단에서는 모든 도구를 막아 마지막 말(보고나 인계)만 남긴다. 다른 하나는 게이트 파일이다: 커밋 게이트의 몸통 · 선언(`.githooks/` ·
+`gates.conf`)을 짚는 부름은 창이 얼마나 찼든 막는다(`gate_file`). 그리고 그림 파일을 여는 Read 는 서버가 그림을 못 읽는 판이면 막는다(`image_read`).
 
     python lane_handoff.py < <훅 입력 JSON>
 
@@ -57,7 +56,7 @@ from pathlib import Path
 EVENT = 'PreToolUse'
 BASE_URL_ENV = 'ANTHROPIC_BASE_URL'   # 러너가 local 레인의 환경에 서버 주소로 싣는 이름(`runner_common.BASE_URL_ENV`) — 훅은 가볍게 떠야 해 바탕을 안 싣고, 셸 레인 검사가 둘이 같은지 잰다
 SLOTS_PATH = '/slots'
-SLOTS_TIMEOUT_SEC = 2
+SLOTS_TIMEOUT_SEC = 2  # 서버에 창과 찬 양을 묻는 시한(초)
 # 문맥 크기는 레인 자신의 대화 기록(훅 입력의 `transcript_path`)에서, 이 부름이 든 응답의 사용량으로 읽는다 — 서버 칸(`/slots`)의 값은
 #   자동 모드의 안전 분류기가 같은 서버 · 같은 칸으로 보낸 요청이 덮어, 레인 대화의 절반 크기로 읽히기도 한다. 칸은 창 크기와, 기록에서
 #   못 찾을 때 물러설 값으로만 쓴다
@@ -70,12 +69,12 @@ OUTPUT_ENV = 'CLAUDE_CODE_MAX_OUTPUT_TOKENS'
 # 인계 단의 여유(토큰) — 쓰기는 그 결과의 어림까지 더해 천장에서 이 여유 안에 들면 막는다. 요청마다 CLI 가 덧붙이는 짧은 알림의
 #   몫이다. 마지막 말을 쓸 몫은 CLI 가 출력 몫으로 따로 떼어 두니 여기 안 든다 — 이 여유를 크게 잡으면 아는 것을 쓰는 응답(긴 생각 +
 #   쓸 글) 하나가 천장 한참 앞에서 막힌다
-EDGE_RESERVE = 3000
+EDGE_RESERVE = 3000  # 모든 도구를 막는 자리와 창의 천장 사이에 두는 여유(토큰)
 # 정리 단의 몫(토큰) — 읽기를 멈춘 뒤 아는 것을 산출물 초안으로 쓰는 몫(잰 값은 `references/DESIGN.md` 「잰 것」).
 #   쓸 몫은 읽은 만큼이라 작은 천장에서는 천장의 `SAVE_SHARE` 분의 1 로 준다 — 고정 몫이면 작은 창에서 읽을 자리가 안 남아, 잇는 판이
 #   제 초안을 읽고 나면 원본 하나도 못 읽고 멈추기를 되풀이한다
-SAVE_RESERVE = 50000
-SAVE_SHARE = 4
+SAVE_RESERVE = 50000  # 읽기를 멈춘 뒤 초안을 쓰게 남기는 몫(토큰)
+SAVE_SHARE = 4  # 작은 창에서 그 몫을 천장의 몇 분의 1 로 줄이나
 SAVE_TOOLS = ('Write', 'Edit')         # 정리 단에 여는 도구 — 셸은 `git` 명령만 따로 연다(`git_only`)
 SHELL_TOOL = 'Bash'
 # 셸 명령의 첫 줄을 따옴표 밖의 이 기호에서 마디로 갈라 마디마다 본다 — 둘째 줄부터는 here-doc 본문일 수 있어 안 본다
@@ -85,7 +84,7 @@ SHELL_OPS = ';&|'
 REDIRECT_RE = re.compile(r'\d*>&\d+|&>>?')
 # 정리 단에 여는 git 명령 — 상태 보기와 파일 옮기기 · 지우기. `show` 와 내용을 내는 `diff` · `log` 는 파일 내용을 통째로 끌어올 수 있어 안 연다 —
 #   `log` 는 한 줄 꼴(`SAVE_LOG_FLAG`)에 내용 깃발이 없을 때만, `diff` 는 이름 · 통계만 내는 깃발(`SAVE_DIFF_FLAGS`)이 있을 때만 연다
-SAVE_GIT = ('status', 'rm', 'mv')
+SAVE_GIT = ('status', 'rm', 'mv')  # 읽기를 막은 뒤에도 여는 git 명령
 SAVE_LOG_FLAG = '--oneline'
 CONTENT_FLAGS = ('-p', '-u', '--patch')
 SAVE_DIFF_FLAGS = ('--stat', '--shortstat', '--name-only', '--name-status')
@@ -108,7 +107,7 @@ READ_MAX_TOKENS = 25000      # CLI 의 Read 가 한 번에 내는 상한 — 넘
 BIG_READ_SHARE = 16          # 줄 범위 없이 여는 Read 가 천장의 이 분의 1 을 넘으면 막는다 — 큰 파일 몇 장을 통째로 읽은 판이 인계로 끊겼다
 OTHER_TOKENS = 2000          # 크기를 미리 모르는 부름(셸 · 찾기)의 어림
 PENDING_DIR = 'claude-lane-handoff'   # 시스템 임시 자리 밑
-LOCK_WAIT_SEC = 1.0          # 함께 뜬 훅끼리 쌓인 어림 파일을 차례로 쓰는 잠금의 기다림 — 못 쥐면 어림 없이 가른다
+LOCK_WAIT_SEC = 1.0          # 함께 뜬 훅끼리 차례를 기다리는 시간(초) — 못 쥐면 어림 없이 가른다
 
 
 def server_json(path, url=None):

@@ -1,7 +1,6 @@
 ﻿<#
-    drm-office-read 입히는 손의 행 더하기(rows · 워드) — 표 목록 번호로 고른 워드 표에 본보기 행을 본뜬 행을 넣고 값을 쓴다.
-    함수와 값만 든다.
-    앞에 실릴 조각: putback-ops.ps1 · putback-base.ps1 · putback-word.ps1 · word-tables.ps1.
+    워드 표에 본보기 행을 본뜬 행을 넣고 값을 쓴다(`rows`) — 합계 필드가 새 행을 셈하게 되나를 먼저 재어, 셈하지 말라고 했는데 셈하면 넣지 않고 멈추고, 셈해도 된다고 했으면 그 합계를 새로 고친다. 함수와 값만 든다. 앞에 실릴 조각:
+    putback-ops.ps1 · putback-base.ps1 · putback-word.ps1 · word-tables.ps1.
 
     ops — {"rows": {"table": 표 목록 번호, "like": 본보기 행, "after": 그 행 뒤에 넣는다, "values": [{열: 값…}…], "count": "out" | "in"} | null}
       - 표 번호는 통째로 읽은 글의 「## 표 목록」 번호, 행은 머리 행부터 1, 열은 읽은 표 격자의 열(1 부터)이다. ``after`` 행
@@ -10,7 +9,8 @@
       - 넣은 뒤 새 행을 셈하는 자리를 잰다 — 새 행 밖의 셈 필드(= SUM(ABOVE) 따위)를 새 행이 빈 판 · 시험 값 판 · 진짜 값 판에서 새로 고쳐
         결과가 바뀌는 필드를 센다(그 잼은 실행 취소로 흔적 없이 걷는다). 워드의 셈 필드는 행을 넣어도 안 바뀌다가 다음 갱신(F9 · 인쇄)에
         말없이 새 행을 셈한다. ``count`` 가 out(기본 — 예시 행이 합계에 셈해지지 않는다)인데 셈하는 자리가 있으면 아무것도 안 넣고 그 자리를
-        대며 거절한다. in 이면 넣고 그 셈 필드를 새로 고쳐 결과에 싣는다
+        대며 거절한다. in 이면 넣고 그 셈 필드를 새로 고쳐 결과에 싣는다 — in 인데 셈하는 자리가 없으면
+        (범위 밖 · 합계가 셈 필드가 아니라 친 글이다) 아무것도 안 넣고 거절한다
       - 다시 부름 — 넣을 자리 바로 밑의 행들이 이미 그 값을 들었으면 「이미 들었다」로 거절한다
       - 못 고칠 까닭: 번호 · 값의 꼴 · count(문서 없이), 변경 내용 추적 · 사용자 지정 실행 취소 기록 중 · 표가
         없다 · 행 밖 · 본보기 행이 비었다 · 머리 반복 행이다 · 세로로 합친 칸에 닿는다 · 칸 안에 표 · 내용 컨트롤 · 그림이 들었다 · 넣을 자리가
@@ -32,8 +32,9 @@ function Read-WordRowsSpec($Raw) {
     $Rows = $Raw.rows
     if ($null -eq $Rows) { return @{ WordRows = $null } }
     $values = ConvertTo-OpsLines $Rows.values
-    $count = if ($null -eq $Rows.count) { $ROWS_COUNT_OUT } else { [string]$Rows.count }
-    return @{ WordRows = @{ Table = $Rows.table; Like = $Rows.like; After = $Rows.after; Lines = $values; Counting = $count; Sheet = $Rows.sheet } }
+    $count = $Rows.PSObject.Properties['count'].Value   # PowerShell 7 은 열쇠가 없는 개체의 .count 에도 1 을 낸다
+    if ($null -eq $count) { $count = $ROWS_COUNT_OUT }
+    return @{ WordRows = @{ Table = $Rows.table; Like = $Rows.like; After = $Rows.after; Lines = $values; Counting = [string]$count; Sheet = $Rows.sheet } }
 }
 
 function Get-WordRowsRefusal($Ops, [string]$Kind) {
@@ -191,7 +192,7 @@ function Measure-WordRowsCounters($Application, $Document, $Plan, $Lines, $Shot,
 
 function Invoke-WordRows($Application, $Document, $Ops, $Run) {
     <# 바꿀 것 표의 손(계약은 putback-ops.ps1 머리) — 거절을 다 가리고(Get-WordEditRefusal · Get-WordRowsPlan · Test-WordRowsIn) 셈하는 자리를
-       잰 뒤(Measure-WordRowsCounters — 흔적 없이), 셈하지 말라는데 셈하는 자리가 있으면 아무것도 안 넣고 거절한다. 아니면 한 실행 취소 묶음
+       잰 뒤(Measure-WordRowsCounters — 흔적 없이), 셈하지 말라는데 셈하는 자리가 있거나 셈하라는데 없으면 아무것도 안 넣고 거절한다. 아니면 한 실행 취소 묶음
        안에서 행을 넣고 값을 쓴다(in 이면 셈 필드를 새로 고친다). 고친 것 한 줄을 ``Run.Applied`` 에, 이미 든 행이면 ``Run.Already`` 에 더한다 #>
     $why = Get-WordEditRefusal $Application $Document
     if ($why) { return $why }
@@ -208,6 +209,10 @@ function Invoke-WordRows($Application, $Document, $Ops, $Run) {
     if ($rows.Counting -eq $ROWS_COUNT_OUT -and $measured.Indices.Count) {
         return "새 행을 셈하는 자리가 있다 — $counted. 넣으면 다음 필드 갱신(F9 · 인쇄)에 예시 행이 합계에 셈해진다. 합계 범위 밖을 after 로 " +
                '주거나(합계 행 아래 · 다른 표), 셈해도 되면 count 를 in 으로 다시 부른다. 아무것도 안 고쳤다'
+    }
+    if ($rows.Counting -eq $ROWS_COUNT_IN -and -not $measured.Indices.Count) {
+        return 'count 를 in 으로 줬는데 새 행을 셈하는 필드가 없다 — 합계에 들 행이면 합계 행 바로 앞 행까지를 after 로 준다. 합계가 셈 필드가 아니라 친 글이면 ' +
+               'count 를 빼고 넣은 뒤 합계 칸을 cell 로 고친다. 아무것도 안 고쳤다'
     }
     $Run.State.window = $WINDOW_TOUCHED
     $Run.State.reached = "$($plan.Where) 을 넣는 중"

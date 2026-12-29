@@ -1,4 +1,4 @@
-"""사용자 폴더의 파일을 읽고 바꿔 끼우는 한 자리 — 없음 · 읽음 · 못 읽음을 가른다.
+"""사용자 폴더의 파일을 없다 · 읽었다 · 못 읽었다로 갈라 읽고, 쓸 때는 다 쓴 뒤 바꿔 끼워 쓰다 만 파일이 안 남게 하며, 남이 쥔 순간이면 잠깐씩 기다려 다시 해 본다.
 
     data = read_bytes(path)            # 없으면 None · 못 읽으면 Unreadable
     data = read_json(path)             # 없으면 None · 못 읽거나 JSON 사전이 아니면 Unreadable
@@ -21,7 +21,7 @@ import time
 from brief_files import TEXT_SUFFIX, is_window
 
 REPLACE_TRIES = 5                  # 바꿔 끼우는 순간의 PermissionError 를 다시 해 보는 수
-REPLACE_WAIT_S = 0.05              # 그 사이 — 바꿔 끼우기는 몇 밀리초라 넉넉하다
+REPLACE_WAIT_S = 0.05              # 다시 해 보기 전에 기다리는 초 — 바꿔 끼우기는 몇 밀리초라 넉넉하다
 
 
 class Unreadable(Exception):

@@ -1,7 +1,6 @@
 ﻿<#
-    drm-office-read 의 스캔본 쪽 판독 — 감긴 PDF 의 고른 쪽을 바탕의 Acrobat 쪽 받기(acrobat-pages.ps1)로 받아 판독 글로 잇는 손을 든다.
-    판독은 ocr-image.ps1 이 든다. 실어도 아무것도 안 돈다. 싣개 office-read.ps1 이 Acrobat 쪽 받기 · 판독 다음에 싣는다.
-    왜 이 길인가 · 깨지기 쉬운 자리는 references/DESIGN.md 「스캔본 쪽 판독」이 든다.
+    글자 층이 없는 스캔본 PDF 의 고른 쪽을 그림으로 받아 판독하고 그 쪽 그림과 함께 글로 낸다 — 쪽 그림은 `acrobat-pages`, 판독은 `ocr-image`, 글의 꼴은 `shape-text` 가 맡고 여기는 그 차례를 잇는다. 판독은
+    ocr-image.ps1 이 든다. 실어도 아무것도 안 돈다. 싣개 office-read.ps1 이 Acrobat 쪽 받기 · 판독 다음에 싣는다. 왜 이 길인가 · 깨지기 쉬운 자리는 references/DESIGN.md 「스캔본 쪽 판독」이 든다.
 #>
 
 function New-ScanSession {

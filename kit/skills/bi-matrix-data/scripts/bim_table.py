@@ -1,6 +1,5 @@
-"""SAP 원본 테이블 원장 — 원장 정의의 ``source = "table"`` 한 벌과 서버가 내는 테이블 구조(``ALL_TAB_COLUMNS`` ⋈ SAP 사전 ``DD03L``)로 받는
-판을 세운다. 판의 꼴은 보고서 원장의 ``bim_fetch.Plan`` 과 같아 ``bim_fetch.fetch`` 가 그대로 받는다(나눠 받기 · 이어 받기 · 바뀐 달만 다시
-받기). 서버가 거절한 SELECT 를 같은 구조로 진단한다.
+"""SAP 원본 테이블 원장 — 원장 정의의 ``source = "table"`` 한 벌과 서버가 내는 테이블 구조(칸 이름 · 꼴 · 설명 — ``ALL_TAB_COLUMNS`` ⋈ SAP 사전 ``DD03L``)로 받는 판을 세운다. 판의 꼴은 보고서 원장의
+``bim_fetch.Plan`` 과 같아 ``bim_fetch.fetch`` 가 그대로 받는다(나눠 받기 · 이어 받기 · 바뀐 달만 다시 받기). 서버가 거절한 SELECT 를 같은 구조로 진단한다.
 
 부르는 꼴::
 

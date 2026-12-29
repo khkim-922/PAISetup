@@ -1,17 +1,16 @@
 ﻿<#
-    drm-office-read 입히는 손의 파워포인트 바탕 — 장의 글 자리 받기(낱 도형 · 표 칸 · 노트) · 그 자리에 조각 쓰기 · 장 하나의 표(이미
-    들었나를 견줄 것) · 장마다 글과 표지 조각 찾기 · 장 안 표 고르기와 칸 쓰기 · 표가 장 밖으로 넘치나 재기를 든다. 파워포인트의 바꿀 것이 함께 빌린다.
-    함수와 값만 든다. 낱 도형 훑기 · 표 번호 · 노트 자리(ppt-shapes.ps1)와 덮인 칸 규칙(씨앗 office-ppt-table.ps1)을 여기서 싣는다.
-    앞에 실릴 조각: office-values.ps1 · putback-ops.ps1 · putback-base.ps1 · office-session.ps1.
+    덱을 고치는 손들이 함께 쓰는 판정을 든다 — 어느 글까지 찾나(글 상자 · 표 칸 · 노트까지, 차트 · SmartArt 는 못 본다), 번호로 준 장이 맞는 장인가, 장 안 몇째 표인가, 고친 표가 장 밖으로 넘치거나 밑의 도형을 덮었나가 여기서 정해진다.
+    파워포인트의 바꿀 것이 함께 빌린다. 함수와 값만 든다. 낱 도형 훑기 · 표 번호 · 노트 자리(ppt-shapes.ps1)와 덮인 칸 규칙(씨앗 office-ppt-table.ps1)을 여기서 싣는다. 앞에 실릴 조각: office-values.ps1 ·
+    putback-ops.ps1 · putback-base.ps1 · office-session.ps1.
 #>
 
 . (Join-Path $PSScriptRoot 'office-ppt-table.ps1')
 . (Join-Path $PSScriptRoot 'ppt-shapes.ps1')
 
 # 표 밑이 장 밑 · 도형 위를 넘었다고 보는 허용 차(pt) — 글 높이의 셈이 반올림으로 흔들리는 만큼
-$PPT_FIT_SLACK_PT = 0.5
+$PPT_FIT_SLACK_PT = 0.5  # 표 밑이 장 밑 · 도형 위를 이만큼 넘으면 넘쳤다고 본다(pt)
 # 표가 넘치거나 도형을 덮는 말에 도형 글을 몇 자까지 적나
-$PPT_SHAPE_WORD_MAX = 20
+$PPT_SHAPE_WORD_MAX = 20  # 표가 덮은 도형을 댈 때 그 도형의 글을 몇 자까지 적나
 $PPT_PT_FORMAT = '{0:0.#}'       # 말에 적는 포인트 값의 꼴
 
 # ── 글 자리 — 낱 도형 · 표 칸 · 노트 ─────────────────────────────────────────────────────────
@@ -49,14 +48,24 @@ function Add-TableSpots($Shape, [string]$Where, $Out) {
 }
 
 function Get-SlideSpots($Slide, [string]$Where) {
-    <# 장 하나의 글 자리(ArrayList) — 낱 도형(묶음 · 묶음 든 자리표시자 안까지) 다음에 발표자 노트. 노트 쪽을 못 물으면 못 본 자리로 센다 #>
+    <# 장 하나의 글 자리(ArrayList) — 낱 도형(묶음 · 묶음 든 자리표시자 안까지) 다음에 발표자 노트. 노트 쪽을 못 물으면 못 본 자리로 센다. 날짜 ·
+       바닥글 · 장 번호 자리표시자의 자리는 ``Shifting`` 을 참으로 단다 — 장이 선 자리 · 날마다 글이 달라, 두 장의 글을 견주는 손이 뺀다 #>
     $out = New-Object System.Collections.ArrayList
-    foreach ($leaf in (Get-PptLeafShapes -Shapes $Slide.Shapes)) { Add-ShapeSpots $leaf $Where $out }
+    foreach ($leaf in (Get-PptLeafShapes -Shapes $Slide.Shapes)) {
+        $from = $out.Count
+        Add-ShapeSpots $leaf $Where $out
+        if ($out.Count -gt $from -and (Test-ShiftingHolder $leaf)) { for ($i = $from; $i -lt $out.Count; $i++) { $out[$i].Shifting = $true } }
+    }
     try {
         $notes = Get-PptNotesBody $Slide
         if ($null -ne $notes -and $notes.HasTextFrame -eq $MSO_TRUE) { [void]$out.Add(@{ Where = "$Where 노트"; Range = $notes.TextFrame.TextRange }) }
     } catch { $script:UnseenSpots++ }
     return , $out
+}
+
+function Test-ShiftingHolder($Shape) {
+    <# 도형이 날짜 · 바닥글 · 장 번호 자리표시자($PPT_NOT_TITLE)인가 — 못 물으면 아니다 #>
+    try { return $Shape.Type -eq $MSO_PLACEHOLDER -and $PPT_NOT_TITLE -contains [int]$Shape.PlaceholderFormat.Type } catch { return $false }
 }
 
 function Get-PptSpots($Document) {
@@ -78,9 +87,7 @@ function Get-SlideMark($Slide) {
     $spots = New-Object System.Collections.ArrayList
     $count = 0
     foreach ($shape in $Slide.Shapes) {
-        $kind = 0
-        try { if ($shape.Type -eq $MSO_PLACEHOLDER) { $kind = [int]$shape.PlaceholderFormat.Type } } catch { }
-        if ($PPT_NOT_TITLE -contains $kind) { continue }
+        if (Test-ShiftingHolder $shape) { continue }
         $count++
         foreach ($leaf in (Get-PptLeafShapes -Shapes @($shape))) { Add-ShapeSpots $leaf '' $spots }
     }
@@ -121,6 +128,19 @@ function Get-GuardMiss($On, [int]$Slide, [string]$Text) {
 function Get-SlideOrder($Document) {
     <# 덱의 장 ID 차례 — 장이 밀려도 ID 는 그대로라, 고치기 전 · 고친 뒤 · 되돌린 뒤의 차례를 견주는 자다 #>
     return @(foreach ($slide in $Document.Slides) { [int]$slide.SlideID })
+}
+
+function Find-SlideLinks($Document, $Ids) {
+    <# 덱의 장 안 이동 링크(Hyperlinks — SubAddress 가 「장 ID,번호,제목」) 가운데 ``Ids``(장 ID 들)의 장을 가리키는 것마다 @{ On(링크가 놓인 장 번호);
+       To(가리키는 장 ID) } — 가리켜지는 그 장들에 놓인 링크는 뺀다. 문서를 안 건드린다 #>
+    foreach ($slide in $Document.Slides) {
+        if ($Ids -contains [int]$slide.SlideID) { continue }
+        foreach ($link in $slide.Hyperlinks) {
+            $sub = ''
+            try { $sub = [string]$link.SubAddress } catch { }
+            if ($sub -match '^(\d+),' -and $Ids -contains [int]$Matches[1]) { @{ On = [int]$slide.SlideIndex; To = [int]$Matches[1] } }
+        }
+    }
 }
 
 # ── 장 안 표 — 고르기 · 덮인 칸 · 칸 글 ───────────────────────────────────────────────────────

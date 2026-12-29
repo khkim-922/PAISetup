@@ -1,4 +1,4 @@
-"""캐시에서 푼 글을 방과 사람의 말로 가린다 — 채팅 명령(``company_teams``)과 척척박사가 함께 쓴다. 파일도 망도 안 연다.
+"""캐시에서 푼 글을 방과 사람의 말로 가린다 — 채팅 명령(``company_teams``)과 Teams 에이전트가 함께 쓴다. 파일도 망도 안 연다.
 
 부르는 꼴::
 
@@ -53,6 +53,22 @@ def shown(ms: list[T.Message]) -> list[T.Message]:
 def wordless(ms: list[T.Message]) -> list[T.Message]:
     """그 가운데 보일 것이 없는 글 — 그림이거나, 이름을 못 읽은 파일이다."""
     return [m for m in posted(ms) if not m.text and not m.files]
+
+
+def _bare(text: str) -> str:
+    return "".join(text.split()).lower()
+
+
+def has(text: str, word: str) -> bool:
+    """``text`` 에 ``word`` 가 드나 — 띄어쓰기와 대소문자는 안 가리고, ``워크샵|워크숍|MT`` 처럼 ``|`` 로 이은 것은 하나만 들면 된다. 빈 말은 어디에나 든다."""
+    ways, text = [w for w in map(_bare, word.split("|")) if w], _bare(text)
+    return not ways or any(w in text for w in ways)
+
+
+def worded(m: T.Message, words: list[str]) -> bool:
+    """글자와 붙은 파일의 이름에 ``words`` 가 다 드나."""
+    said = "\n".join((m.text, *(name for name, _ in m.files)))
+    return all(has(said, w) for w in words)
 
 
 def kind_of(conv: str, thread: str) -> str:

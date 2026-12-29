@@ -1,6 +1,5 @@
-"""메일 한 장의 꾸밈 — 빛깔은 보고 창의 틀에서 읽고, 메일 프로그램마다 되는 꼴로만 짓는다: 꾸밈은 요소마다의 `style`, 칸은 표. 스크립트 · 그림 · 바깥 글꼴 · `<style>` 은 쓰지 않는다(열어
-고치는 순간 걷는 메일 프로그램이 있다). 창의 틀 말고는 파일 · 망에 닿지 않는다.
-"""
+"""이메일 보고의 생김새를 정한다 — 글자 크기 · 빛깔 · 카드의 폭 · 가는 줄 · 하루의 막대 · 접어 둔 묶음 · 조심하실 것의 면이고, 빛깔과 글꼴은 보고 창의 틀(`assets/report.html`)에서 읽어 창을 바꾸면 함께 바뀐다. 메일 프로그램마다
+되는 꼴로만 짓는다 — 꾸밈은 요소마다의 `style`, 칸은 표다."""
 
 from __future__ import annotations
 
@@ -17,7 +16,7 @@ HEAD, HEAD_INK, HEAD_SOFT = (TONES[x] for x in ("head", "head-ink", "head-soft")
 MAIN, PICK, HOT, HOT_BG = (TONES[x] for x in ("main", "pick", "hot-head", "hot-bg"))                      # 머리와 정하실 것 · 그 면 · 급하거나 조심하실 것 · 그 면
 FONT = "font-family:" + ",".join(x.strip() for x in re.search(r"\bbody\s*\{[^}]*?font:[^\"]*([^;]+);", WINDOW)[1].replace('"', "").split(",")[-3:])   # 창의 글꼴 가운데 윈도우가 드는 끝의 셋 — 칸마다 다시 적혀 메일의 크기가 되니 따옴표를 뺀다
 CARD_WIDTH, INNER = 840, "92%"                    # 카드의 폭 · 그 안에서 글이 차지하는 몫 — 좁은 화면에서는 둘레가 함께 준다
-OUTER_PAD = "20px 0 28px"
+OUTER_PAD = "20px 0 28px"  # 메일 카드 바깥의 빈자리(위 · 좌우 · 아래)
 TABLE = 'cellpadding="0" cellspacing="0" border="0" role="presentation"'
 HIDDEN = f"display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:{HEAD}"
 # 글의 꼴 — 이름마다 (요소, 꾸밈)

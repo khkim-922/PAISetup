@@ -1,14 +1,14 @@
 ﻿<#
-    drm-office-read 입히는 손의 행 지우기(drop_rows · 엑셀) — 시트의 행을 표지(그 행이 든 값)로 확인하고 지운다.
-    함수와 값만 든다.
-    앞에 실릴 조각: office-values.ps1 · putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · excel-extent.ps1 · putback-excel.ps1.
+    엑셀 행을 지운다(`drop_rows`) — 행 번호와 함께 준 그 행의 값이 시트에서 꼭 그 행 하나에만 맞을 때만 지우고, 번호가 밀렸거나 여러 행에 맞거나 병합이 지울 행의 경계에 걸치면 아무것도 안 지운다. 함수와 값만 든다. 앞에 실릴 조각:
+    office-values.ps1 · putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · excel-extent.ps1 · putback-excel.ps1. 지우기의 재기는
+    putback-dropbase-excel.ps1.
 
     ops — {"drop_rows": {"sheet": 시트 이름, "rows": {행 번호: {열 글자: 값…}…}} | null}   보기: {"sheet": "과제", "rows": {"5": {"A": "예시"}}}
       - 행마다 표지(그 행의 몇 칸이 든 값 — 글은 읽기가 보인 글 그대로, 수 칸은 수나 화면 꼴)를 준다. 표지는 시트에서 꼭 그 행 하나에만
         맞아야 한다 — 행 번호가 밀린 낡은 읽기 · 다시 부름이 다른 행을 지우지 않게. 맞으면 그 행들을 통째로 지운다(아래 행이 올라오고 수식 ·
         범위는 앱이 줄인다)
-      - 지우기 전에 통합 문서를 메모리에 복사해(파일로 안 남는다) 거기서 먼저 지워 보고, 수식 · 이름이 #REF! 가 되면(지울 행의 칸을 콕 집어
-        읽는 수식 — 범위는 줄어 안 깨진다) 그 자리를 대며 거절한다
+      - 지우기 전에 통합 문서를 메모리에 복사해(파일로 안 남는다) 거기서 먼저 지워 보고, 수식 · 이름 · 입력 규칙 · 조건부 서식 · 차트가
+        참조를 잃으면(지울 행의 칸을 콕 집어 읽는 자리 — 범위는 줄어 안 깨진다) 그 자리를 대며 거절한다
       - 다시 부름 — 앞 부름이 지운 행의 표지는 시트에 없다. 그것을 「이미 지웠다」로 가를 길이 없어 「없다」로 거절하고 아무것도 안 지운다
       - 못 고칠 까닭: 시트 이름 · 행 번호 · 표지의 꼴(문서 없이), 시트가 없다 · 보호 · 자동 필터 · 자료 끝 밖 ·
         표지가 없다 · 다른 행에 있다 · 여러 행에 맞는다 · 병합이 지울 행의 경계를 가로지른다 · 지우면 #REF! 가 선다 · 앱이 그 행을 못
@@ -16,8 +16,6 @@
 #>
 
 $DROP_ROW = '^[1-9][0-9]{0,6}$'                   # rows 의 열쇠 — 행 번호
-$XL_ROW_MAX = 1048576
-$REF_BROKEN = '#REF!'                             # 앱이 잃은 참조를 적는 글
 
 # ── ops — 읽기 · 문서 없이 가리기 ──────────────────────────────────────────────────────────
 
@@ -167,53 +165,6 @@ function Get-DropPlan($Document, $Drop) {
     return @{ Sheet = $sheet; Blocks = $blocks; Rows = @($rows | Sort-Object -Unique) }
 }
 
-# ── 깨짐 재기 — 메모리의 사본에서 먼저 지워 본다 ─────────────────────────────────────────────
-
-function Get-RefBreaks($Book) {
-    <# 통합 문서에서 잃은 참조를 든 자리 — 「시트」 탭 「행」 탭 「열」(수식 글에 $REF_BROKEN 이 든 칸) · 「이름」 탭 「이름」(가리키는 글에 든
-       통합 문서 이름) → 참. 시트마다 자료 범위의 수식 글을 한 번에 읽는다 #>
-    $out = @{}
-    foreach ($ws in @($Book.Worksheets)) {
-        $data = Get-SheetDataRange $ws   # 쓰인 범위는 서식이 끌린 시트에서 자료의 수천 배다 — 자료 범위(A1 부터)만 읽는다
-        if ($null -eq $data) { continue }
-        $formulas = Get-CellGrid $data 'Formula'
-        for ($r = 1; $r -le $formulas.GetLength(0); $r++) {
-            for ($c = 1; $c -le $formulas.GetLength(1); $c++) {
-                $text = [string]$formulas[$r, $c]
-                if ($text.StartsWith('=') -and $text.Contains($REF_BROKEN)) { $out[(Get-CellKey $ws.Name $r $c)] = $true }
-            }
-        }
-    }
-    foreach ($n in @($Book.Names)) { if (([string]$n.RefersTo).Contains($REF_BROKEN)) { $out["이름`t$($n.Name)"] = $true } }
-    return $out
-}
-
-function Get-RowBeforeDrop([int]$Row, $Dropped) {
-    <# 지운 뒤의 행 번호 → 지우기 전의 행 번호 — 지운 행(``Dropped`` — 오름차순)마다 그 행이 앞에 있었으면 하나씩 민다. 셈 #>
-    foreach ($d in $Dropped) { if ($d -le $Row) { $Row++ } }
-    return $Row
-}
-
-function Get-BreakWords($Document, [string]$SheetName, $Before, $After, $Dropped) {
-    <# 사본에서 지운 뒤 새로 선 깨짐(``After`` 에 있고 지우기 전 자리로 옮긴 열쇠가 ``Before`` 에 없는 것) — 이 문서의 자리 글(「시트!A1」 ·
-       「이름 X」)들. 지운 시트의 칸은 지우기 전의 행으로 되돌려 이른다 #>
-    foreach ($key in $After.Keys) {
-        $parts = $key -split "`t"
-        if ($parts.Count -eq 2) { if (-not $Before.ContainsKey($key)) { "이름 $($parts[1])" }; continue }
-        $row = if ($parts[0] -eq $SheetName) { Get-RowBeforeDrop ([int]$parts[1]) $Dropped } else { [int]$parts[1] }
-        if ($Before.ContainsKey((Get-CellKey $parts[0] $row $parts[2]))) { continue }
-        "$($parts[0])!$([string]$Document.Worksheets.Item($parts[0]).Cells.Item($row, [int]$parts[2]).Address($false, $false))"
-    }
-}
-
-function Get-AddedBook($Application, [scriptblock]$Add) {
-    <# ``Add`` 를 부르고 그 사이 새로 선 통합 문서를 낸다(없으면 $null) — 이름으로 가린다(사람의 다른 통합 문서는 그대로 있다) #>
-    $before = @{}
-    foreach ($b in @($Application.Workbooks)) { $before[[string]$b.Name] = $true }
-    [void](& $Add)
-    return (@($Application.Workbooks) | Where-Object { -not $before.ContainsKey([string]$_.Name) } | Select-Object -First 1)
-}
-
 function Remove-RowBlocks($Sheet, $Blocks) {
     <# 행 토막들(@{ Top; Bottom })을 아래 토막부터 지운다 — 위 토막의 행 번호가 안 밀린다. 사본에서 깨짐을 잴 때와 문서에서 지울 때가 같은 차례여야 잰 것이 맞다 #>
     foreach ($b in @($Blocks | Sort-Object { $_.Top } -Descending)) {
@@ -221,50 +172,11 @@ function Remove-RowBlocks($Sheet, $Blocks) {
     }
 }
 
-function Measure-DropBreaks($Application, $Document, $Plan, $Progress) {
-    <# 지울 행(``Plan`` — Get-DropPlan)을 지우면 새로 서는 깨짐 — @{ Breaks(자리 글들) }, 못 쟀으면 까닭(글자). 통합 문서의 시트를 다 새 통합
-       문서로 복사해(메모리 · 저장 안 한다) 거기서 아래 토막부터 지우고 견준 뒤 사본을 닫는다. ⚠ 앱은 아주 숨긴 시트를 복사에서 빠뜨린다 —
-       잠시 숨김으로 바꿔 복사하고 되돌린다(그 사이만 ``Progress`` 가 섞인 창이고, 되돌리면 손 안 댄 창이다). 되돌리지 못하면 던진다 #>
-    $clean = Test-Clean $Document
-    $veiled = @(@($Document.Worksheets) | Where-Object { [int]$_.Visible -eq $XL_SHEET_VERY_HIDDEN })
-    $screen = $Application.ScreenUpdating
-    $copy = $null
-    $name = [string]$Plan.Sheet.Name
-    try {
-        if ($veiled.Count) {
-            $Progress.window = $WINDOW_TOUCHED
-            $Progress.reached = "지울 행의 깨짐을 재려고 아주 숨긴 시트 $($veiled.Count) 개를 잠시 숨김으로 바꾼 판"
-            foreach ($s in $veiled) { $s.Visible = $XL_SHEET_HIDDEN }
-        }
-        $Application.ScreenUpdating = $false
-        $copy = Get-AddedBook $Application { $Document.Sheets.Copy() }
-        if ($null -eq $copy) { return '엑셀이 통합 문서의 사본을 안 지었다' }
-        $before = Get-RefBreaks $copy
-        $sheet = $copy.Worksheets.Item($name)
-        Remove-RowBlocks $sheet $Plan.Blocks
-        return @{ Breaks = @(Get-BreakWords $Document $name $before (Get-RefBreaks $copy) $Plan.Rows) }
-    } catch {
-        return "지울 행을 통합 문서의 사본에서 먼저 지워 보다 졌다: $($_.Exception.Message)"
-    } finally {
-        if ($null -ne $copy) { try { $copy.Saved = $true; $copy.Close($false) } catch { } }
-        foreach ($s in $veiled) { try { $s.Visible = $XL_SHEET_VERY_HIDDEN } catch { } }
-        $Application.ScreenUpdating = $screen
-        try { [void]$Document.Activate() } catch { }   # 사본이 앞 창이 됐다 — 사람의 창이면 그 문서를 다시 앞에 세운다
-        if (@($veiled | Where-Object { [int]$_.Visible -ne $XL_SHEET_VERY_HIDDEN }).Count) {
-            throw "아주 숨긴 시트를 되돌리지 못했다 — 창의 통합 문서에 숨김으로 보이는 시트가 남았다"
-        }
-        $Progress.window = $WINDOW_UNTOUCHED
-        $Progress.reached = ''
-        if ($clean) { $Document.Saved = $true }   # 보임을 되돌린 판은 재기 전과 같다
-    }
-}
-
 # ── 지우기 ──────────────────────────────────────────────────────────────────────────────
 
 function Remove-MarkedRows($Application, $Document, $Drop, $Progress) {
     <# 행 지우기(``Drop`` — Read-DropRowsSpec 의 DropRows) — @{ Where; Counted(원본이 지운 행을 품던 피벗 글들) } 를 내고, 못 할 까닭이 있으면
-       @{ Why }. 까닭과 사본의 깨짐을 다 가린 뒤에야 아래 토막부터 지운다. 지운 뒤 이 문서의 잃은 참조가 늘었으면 던진다(지운 행은 앱이
-       되돌리지 못해 창은 섞인 채다) — ``Progress``(@{ reached; window })에 어디까지 갔나와 창의 상태를 남긴다. 저장은 안 한다 #>
+       @{ Why }. 재고 지우고 다시 재는 차례 · 던지는 때는 Invoke-MeasuredDrop 이 든다. 저장은 안 한다 #>
     $plan = Get-DropPlan $Document $Drop
     if ($plan -is [string]) { return @{ Why = $plan } }
     $name = [string]$plan.Sheet.Name
@@ -272,18 +184,10 @@ function Remove-MarkedRows($Application, $Document, $Drop, $Progress) {
     $pivots = @()
     $why = Get-PivotRefusal $Document $name $plan.Blocks ([ref]$pivots)
     if ($why) { return @{ Why = $why } }
-    $probe = Measure-DropBreaks $Application $Document $plan $Progress
-    if ($probe -is [string]) { return @{ Why = "$probe — 지우면 무엇이 깨지나를 못 재 아무것도 안 지웠다" } }
-    if ($probe.Breaks.Count) {
-        return @{ Why = "$where 을 지우면 $(Format-ShownList $probe.Breaks '곳') 이 $REF_BROKEN 가 된다 — 지울 행의 칸을 콕 집어 읽는 수식 · 이름이다. 그 수식을 먼저 고치거나 " +
-                        '사람이 창에서 지운다. 아무것도 안 지웠다' }
-    }
-    $before = (Get-RefBreaks $Document).Count
-    $Progress.window = $WINDOW_TOUCHED
-    $Progress.reached = "$where 을 지우는 중"
-    Remove-RowBlocks $plan.Sheet $plan.Blocks
-    $after = (Get-RefBreaks $Document).Count
-    if ($after -gt $before) { throw "$where 을 지운 뒤 $REF_BROKEN 가 $($after - $before) 곳 섰다 — 사본에서 잰 것과 다르다. 지운 행은 앱이 되돌리지 못한다" }
+    $target = @{ Object = "$where 을"; Unit = '행'; Gone = '지운 행은'; Sheet = $name; Rows = $plan.Rows
+                 Loss = "참조를 잃는($REF_BROKEN)"; Reader = '지울 행의 칸을 콕 집어 읽는 자리다' }
+    $why = Invoke-MeasuredDrop $Application $Document $Progress $target { param($Book) Remove-RowBlocks $Book.Worksheets.Item($name) $plan.Blocks }
+    if ($why) { return @{ Why = $why } }
     $stale = if ($pivots.Count) { " — $(@($pivots) -join ' · ') 은 새로 고치기 전에는 지운 행을 센다" } else { '' }
-    return @{ Where = "$where 을 지웠다$stale"; Counted = @($pivots) }
+    return @{ Where = "$where 을 지웠다$stale$(Get-UnreadRulesWord $Document)"; Counted = @($pivots) }
 }

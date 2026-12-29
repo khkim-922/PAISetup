@@ -1,11 +1,8 @@
 ﻿<#
-    drm-office-read 의 Acrobat 쪽 받기 — 감긴 PDF 의 고른 쪽을 이 판이 따로 띄운 Acrobat(Reader) 창에 그려 쪽만 잘라 PNG 로 받는 손
-    (Save-AcrobatPages)과 그 손가락, 창 · 그림 C# 형(DrmScan.Win · DrmScan.Img — 두 그림의 차 · 한 색인가 · 쪽 자리)을 든다.
-    판독 손(read-scan.ps1)과 그림 뜨는 입구 둘(capture_pages.ps1 의 PDF 쪽 · capture_slides.ps1 의 그림 견줌)이 함께 빌린다 — 제 값을 머리에 든다.
-    바깥은 이 판이 /n 으로 띄운 Acrobat 프로세스 나무와 그 창이다 — 사람이 연 Acrobat 창은 안 건드린다.
-    실어도 아무것도 안 돈다 — 형은 처음 부를 때(Initialize-ScanTypes) 한 번 짓는다.
-    앞 조각에서 읽는 이름: 바탕(office-base.ps1)이 싣는 씨앗 office-job.ps1 의 [DrmRead.Job](띄운 Acrobat 을 판의 Job 에 넣는다).
-    왜 이 길인가 · 깨지기 쉬운 자리는 references/DESIGN.md 「스캔본 쪽 판독」이 든다.
+    감긴 PDF 의 고른 쪽을 따로 띄운 Acrobat 창에 그려 쪽만 잘라 그림으로 받는다 — 뜨기 · 응답 · 그리기를 몇 초씩 기다리나, 쪽이 통째로 드는 확대, 쪽 일부만 받혔다 · 그런 쪽이 없다는 말이 여기서 정해지고, 그림의 글을 읽는 것은
+    `ocr-image` 가 한다. 판독 손(read-scan.ps1)과 그림 뜨는 입구 둘(capture_pages.ps1 의 PDF 쪽 · capture_slides.ps1 의 그림 견줌)이 함께 빌린다 — 제 값을 머리에 든다. 바깥은 이 판이 /n 으로 띄운
+    Acrobat 프로세스 나무와 그 창이다 — 사람이 연 Acrobat 창은 안 건드린다. 실어도 아무것도 안 돈다 — 형은 처음 부를 때(Initialize-ScanTypes) 한 번 짓는다. 앞 조각에서 읽는 이름: 바탕(office-base.ps1)이 싣는 씨앗
+    office-job.ps1 의 [DrmRead.Job](띄운 Acrobat 을 판의 Job 에 넣는다). 왜 이 길인가 · 깨지기 쉬운 자리는 references/DESIGN.md 「스캔본 쪽 판독」이 든다.
 #>
 
 # ── 값 — Acrobat 창 · 기다림 · 쪽 자르기 ──────────────────────────────────────────────────────
@@ -25,10 +22,10 @@ $ACROBAT_OPEN_ARGS = '/n /A "{0}" "{1}"'
 $ACROBAT_OPEN_PAGE = 'page={0}'
 $ACROBAT_OPEN_PAGE_ZOOM = 'page={0}&zoom={1}'
 # 기다림의 한도(초) — 감긴 큰 파일은 Fasoo 가 풀고 첫 쪽을 그리는 데 오래 걸린다. 쪽을 그리는 동안과 띄운 뒤 한 번 Acrobat 은 한동안 메시지를 안 받는다
-$ACROBAT_OPEN_SEC = 180
-$ACROBAT_BUSY_SEC = 120
-$ACROBAT_SETTLE_SEC = 30
-$ACROBAT_EXIT_SEC = 60
+$ACROBAT_OPEN_SEC = 180  # 감긴 PDF 가 Acrobat 에 열리기를 기다리는 한도(초)
+$ACROBAT_BUSY_SEC = 120  # Acrobat 이 응답하지 않을 때 기다리는 한도(초)
+$ACROBAT_SETTLE_SEC = 30  # 쪽이 넘어가고 그림이 멎기를 기다리는 한도(초)
+$ACROBAT_EXIT_SEC = 60  # 띄운 Acrobat 이 꺼지기를 기다리는 한도(초)
 $ACROBAT_RESEND_SEC = 5
 # 응답을 묻는 한 번의 한도 · 다시 보는 틈(ms)
 $ACROBAT_PING_MS = 1000
@@ -46,11 +43,11 @@ $SW_SHOWNOACTIVATE = 4
 $VK_END = 0x23
 # 확대율 — 재는 확대(차례로 써서 쪽이 통째로 든 첫 확대에서 쪽 크기를 픽셀로 잰다) · 쓸 수 있는 폭
 $SCAN_PROBE_ZOOMS = @(50, 25)
-$SCAN_ZOOM_MIN = 10
-$SCAN_ZOOM_MAX = 400
+$SCAN_ZOOM_MIN = 10  # 쪽을 창에 맞출 때 쓰는 확대율의 아래 끝(%)
+$SCAN_ZOOM_MAX = 400  # 쪽을 창에 맞출 때 쓰는 확대율의 위 끝(%)
 # 쪽을 맞출 때 문서 칸 아래에 남기는 띠(96 dpi 기준 픽셀 · 화면 배율만큼 늘린다)와 둘레 여백 — 떠 있는 Acrobat 도구 막대가 문서 칸 아래를
 # 덮는 판이 있어, 쪽 끝이 그 밑에 깔리면 끝 줄이 깨진다
-$SCAN_BOTTOM_BAND_PX = 96
+$SCAN_BOTTOM_BAND_PX = 96  # 쪽 끝 줄이 Acrobat 도구 막대에 안 가리게 아래에 비우는 픽셀(배율 100% 기준)
 $SCAN_EDGE_PX = 16
 # 쪽 자르기 — 바탕 줄로 볼 밝기 폭 · 바탕 색과 같다고 볼 차 · 종이처럼 흰 바탕은 바탕으로 안 친다(쪽 안 여백을 잘못 본 것이다)
 $SCAN_BG_SPREAD = 6
@@ -665,14 +662,15 @@ function Measure-FitZoom {
 
 function Save-ScanPage {
     <# 보기에 선 쪽 하나를 받는 걸음을 엮는다 — 쪽 확인 → 멎은 그림 → 쪽 자르기 → -Dir 의 -Name(PNG)으로 쓰기. 쪽 일부만 받혔거나 그림이 한
-       색이면 경고한다(판독 글은 그대로 낸다 — 무엇이 빠졌나는 쪽 그림이 보인다). 창 · 파일. 내는 것: PNG 경로 #>
-    param([IntPtr]$Frame, [int]$Page, [string]$Dir, [string]$Name)
+       색이면 경고하고 그 말을 -Notes(목록)에도 더한다(판독 글은 그대로 낸다 — 무엇이 빠졌나는 쪽 그림이 보인다). 창 · 파일. 내는 것: PNG 경로 #>
+    param([IntPtr]$Frame, [int]$Page, [string]$Dir, [string]$Name, [System.Collections.Generic.List[string]]$Notes)
     Confirm-ViewPage -Frame $Frame -Page $Page
     $shot = Wait-ScanSettled -Frame $Frame
     try { $crop = Get-PageCrop -Frame $Frame -Bitmap $shot } finally { $shot.Dispose() }
     try {
-        if (-not $crop.Whole) { Write-Warning ($SCAN_PAGE_PARTIAL -f $Page) }
-        if ([DrmScan.Img]::Flat($crop.Bitmap, $SCAN_BG_SPREAD)) { Write-Warning ($SCAN_BLANK_SHOT -f $Page) }
+        $said = @($(if (-not $crop.Whole) { $SCAN_PAGE_PARTIAL -f $Page }), $(if ([DrmScan.Img]::Flat($crop.Bitmap, $SCAN_BG_SPREAD)) { $SCAN_BLANK_SHOT -f $Page }) |
+                  Where-Object { $_ })
+        foreach ($note in $said) { Write-Warning $note; if ($null -ne $Notes) { $Notes.Add($note) } }
         $png = Join-Path $Dir $Name
         $crop.Bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
         return $png
@@ -702,7 +700,7 @@ function Save-AcrobatPages {
        골랐으면 쪽 수) → 쪽마다(그 쪽 · 맞춤 확대에 서기 → 받기) → 닫기. 칸이 없는 새 화면은 띄움이 쪽 수 + 1 번이다(첫 띄움이 곧 재는 판이고,
        맞춤 확대로 서는 첫 쪽에서 한 번 · 그 뒤 쪽마다 한 번). 받는 것: -Session(New-AcrobatSession) -LiteralPath -Pages(준 차례 · 비면 다) -Dir(없으면 짓는다)
        -NameFormat(쪽 그림 이름 — {0} 쪽 번호 · {1} -Tag). 쪽 번호는 PDF 자신의 쪽이다. 띄운 Acrobat 은 무슨 일이 있어도 닫는다. 없는 쪽은
-       Acrobat 의 알림 글로 던진다. 창 · 파일. 내는 것: @{ Page; Png } 들(쪽 차례) #>
+       Acrobat 의 알림 글로 던진다. 창 · 파일. 내는 것: @{ Page; Png; Notes = 그 쪽을 받다 난 경고들 } 들(쪽 차례) #>
     param($Session, [string]$LiteralPath, [int[]]$Pages = @(), [string]$Dir, [string]$NameFormat, [string]$Tag = '')
     [void](New-Item -ItemType Directory -Path $Dir -Force)
     $first = if ($Pages.Count) { $Pages[0] } else { 1 }
@@ -714,7 +712,8 @@ function Save-AcrobatPages {
         if ($Pages.Count -eq 0) { $Pages = @(1..(Get-ViewPageCount -View $seat.View)) }
         foreach ($page in $Pages) {
             $seat.View = Set-ViewState -View $seat.View -Session $Session -LiteralPath $LiteralPath -Page $page -Zoom $zoom
-            @{ Page = $page; Png = (Save-ScanPage -Frame $seat.View.Frame -Page $page -Dir $Dir -Name ($NameFormat -f $page, $Tag)) }
+            $notes = New-Object System.Collections.Generic.List[string]
+            @{ Page = $page; Png = (Save-ScanPage -Frame $seat.View.Frame -Page $page -Dir $Dir -Name ($NameFormat -f $page, $Tag) -Notes $notes); Notes = $notes }
         }
     } finally {
         Close-AcrobatView -View $seat.View

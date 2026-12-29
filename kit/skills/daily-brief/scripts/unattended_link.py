@@ -1,8 +1,5 @@
-"""사람 없는 실행 이음 — 같은 스킬의 `unattended/` 입구 명령(`handed.py start · show · list` · `clock.py away · window-times … --chosen-at`)의
-인자를 짓고 그 끝 줄 · JSON 을 읽는 창 곁의 유일한 자리. 프로그램은 띄우지 않는다 — 부르는 쪽이 준 `call`(`call_hand.run_unattended` —
-`call(인자, 시한) -> (종료 값, 표준 출력)` · 인자의 첫 칸이 입구의 이름) 하나로 부른다. 명령 · 입력 · 답의 계약은 `references/DESIGN-unattended.md`
-「사람 없는 실행의 문」 표가 원본이다.
-"""
+"""맡긴 일과 보고 시각 · 스위치의 고름을 뒤에서 도는 프로그램에 넘기는 명령과 그 답을 기다리는 시한을 정하고, 답을 맡았다 · 못 맡는다고 했다 · 못 띄웠다 · 모른다로 가른다. 프로그램은 띄우지 않는다 — 부르는 쪽이 준 `call` 하나로 부른다. 명령 ·
+입력 · 답의 계약은 `references/DESIGN-unattended.md` 「사람 없는 실행의 문」 표가 원본이다."""
 
 from __future__ import annotations
 

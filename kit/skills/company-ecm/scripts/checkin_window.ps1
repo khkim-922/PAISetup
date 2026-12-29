@@ -1,5 +1,6 @@
 ﻿<#
-    ECM 에이전트의 「편집완료」 창에서 다음 판을 고르고 수정 내용을 적어 올린다 — 편집으로 연 문서를 저장하고 오피스를 끝낸 뒤에 부른다.
+    고친 문서를 닫으면 뜨는 「편집완료」 창을 기다려, 늘 다음 판을 고르고 수정 내용을 적어 저장을 누른다 — 다음 판이 꼭 하나로 안 가려지면 아무것도 안 누르고, 문서를 닫는 일은 앞서 `close_view.ps1` 이, 판이 올랐나 보고 사람에게 말하는 일은
+    `ecm.py` 가 한다.
 
     부르는 꼴:
         powershell -NoProfile -File checkin_window.ps1 -ObjectId <16 hex> -Desc <수정 내용> -Current <지금 판>
@@ -138,7 +139,7 @@ function Send-Checkin($Window, $Next, $DescBox) {
        보내고 거짓, 보냈으면 참 #>
     $Next.click()
     if (-not $Next.checked) { return $false }
-    $DescBox.value = $Desc
+    $DescBox.value = $Desc.Trim()   # 줄표로 시작하는 글은 부르는 쪽이 앞에 빈칸을 두고 넘긴다
     $Window.parentWindow.execScript($SAVE_CALL, 'JavaScript')
     return $true
 }

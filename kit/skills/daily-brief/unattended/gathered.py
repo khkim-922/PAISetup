@@ -1,6 +1,5 @@
-"""보고를 짓기 앞서 챙긴 것의 꼴과 그 기록 — 앞으로 온 메일(`Mail`)과 거기 붙은 첨부(`Paper`), 결재에 선 휴가, 나(`Ahead`). 챙기는 판은 `ahead` 가 돌리고,
-자료를 묶는 손(`material`)과 보고를 마무리하는 걸음들(`settle`)이 여기서 읽는다. 그때 누가 쉬시나도 여기에 묻는다(`Ahead.my_leave` · `Ahead.leave_of`).
-"""
+"""보고를 짓기 앞서 챙긴 메일 · 첨부 · 휴가를 적어 두고 꺼내 준다 — 어떤 메일을 「사용자께 온 말」로 치나(받는 사람 칸 · 사람이 보냄 · 스무 분 미만) · 한 판에 메일 몇 통까지 읽나 · 챙긴 것을 몇 시간까지 믿나 · 그때가 휴가인가가 여기서
+정해진다. 챙기는 일은 `ahead` 가 한다. 그때 누가 쉬시나도 여기에 묻는다(`Ahead.my_leave` · `Ahead.leave_of`)."""
 
 from __future__ import annotations
 
@@ -19,7 +18,7 @@ from senders import name_of
 
 SHELF, RECORD = "ahead", "ahead.json"            # 사용자 폴더 안의 자리 · 챙긴 것의 기록
 TO_ME = "받는 사람"                              # 메일 손이 대는 받으신 칸 — 참조 · 배포 목록과 가른다
-MANY = 20                                       # 이만큼 넘게 함께 받은 메일은 알림이다 — 사용자께 온 말로 안 센다
+MANY = 20                                       # 이만큼 이상이 함께 받은 메일은 알림이다 — 사용자께 온 말로 안 센다
 MAILS_MOST = 120                                # 한 판에 읽는 메일
 TEXT_MOST = 20000                               # 메일 하나에서 남기는 글자
 GOOD_FOR = dt.timedelta(hours=6)                # 챙긴 것을 보고의 마무리가 믿는 동안

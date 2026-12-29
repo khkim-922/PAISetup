@@ -75,8 +75,8 @@ def run_pair() -> tuple[int, int, object]:
                PGPT_PROXY_PORT=str(proxy_port), PYTHONUTF8="1")
     quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     work = proxy_rig.proxy_copy("pgpt-pair-check-")
-    mock = subprocess.Popen([sys.executable, str(HERE / "mock_gateway.py"), str(mock_port)], **quiet)
-    proxy = subprocess.Popen([sys.executable, str(work / proxy_rig.PROXY_FILE)], env=env, **quiet)
+    mock = subprocess.Popen([proxy_rig.PYTHON, str(HERE / "mock_gateway.py"), str(mock_port)], **quiet)
+    proxy = subprocess.Popen([proxy_rig.PYTHON, str(work / proxy_rig.PROXY_FILE)], env=env, **quiet)
     try:
         _wait_port(mock_port)
         _wait_health(proxy_port, proxy.pid)

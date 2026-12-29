@@ -6,6 +6,10 @@ disable-model-invocation: true
 
 # Codex · Copilot 에게 맡긴다 — 기본은 읽기, 쓰기는 봉투의 소유 자리 안에서
 
+<!-- drawn:fix-line · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
+> 고치는 일 — 이 스킬의 동작을 고치거나 코드를 찾는 일이면 `scripts/README.md` 한 장만 읽는다. 글을 고칠 일인지 코드를 고칠 일인지, 어느 파일의 어느 값인지가 거기서 정해진다
+<!-- /drawn:fix-line -->
+
 ## 부르는 꼴
 
 프롬프트를 파일로 쓰고 래퍼 하나로 띄운다. 인자 · 모드 셋 · 누가 받나의 차례 · 자리 값 · 끝 줄의 칸 · 종료 값 · 이어 묻기는
@@ -14,7 +18,8 @@ disable-model-invocation: true
     python "<이 스킬 폴더>/scripts/codex_copilot_bg.py" --help
 
 - **Claude 에서는** Bash 를 `run_in_background: true` 로 부르고 `pythonw` 로 띄운다 — 창 없이 돈다. 끝 알림 뒤 `--out` 을 읽는다.
-  윈도 밖에서는 `python3`
+  윈도 밖에서는 `python3`.
+  배경 셸의 시간 한도는 가장 길게(`timeout: 7200000`) 준다 — 기본 한도에서 셸이 끊기면 러너도 함께 끝나 답 파일에 끝 줄이 안 남는다.
 - **agy 에서는** 콘솔 있는 `python` 으로 부르고 끝날 때까지 기다린다. 명령의 기다림(`WaitMsBeforeAsync`)은 `--timeout` 보다 길게
   주고, 뒤로 넘어가면 끝난 뒤 `--out` 을 읽는다. 승인 건너뛰기 없이 뜬 헤드리스 agy(`agy -p`)는 이 명령을 자동 거절한다 —
   권한 설정을 고쳐 뚫지 말고 거절됐다고 알리고 멈춘다

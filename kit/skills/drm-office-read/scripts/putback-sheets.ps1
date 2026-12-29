@@ -1,22 +1,24 @@
 ﻿<#
-    drm-office-read 입히는 손의 시트 갈아 끼우기(sheets · 엑셀만) — 시트는 그대로 두어 다른 시트의 수식 · 이름과 피벗이 계속 가리키게,
-    이름이 같은 시트의 내용만 평문 통합 문서의 것으로 갈아 끼운다.
-    함수와 값만 든다.
-    앞에 실릴 조각: office-values.ps1 · putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · excel-extent.ps1 · putback-excel.ps1.
+    엑셀 시트는 그대로 두고 이름이 같은 시트의 내용만 평문 통합 문서의 것으로 간다(`sheets`) — 그 시트를 읽는 피벗의 원본을 새 끝 행까지 다시 걸고, 입력 규칙 · 조건부 서식을 잃게 되면 사람의 답을 받기 전에는 멈추며, 피벗이나 표가 놓인 시트는 받지
+    않는다. 함수와 값만 든다. 앞에 실릴 조각: office-values.ps1 · putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · excel-extent.ps1 · putback-excel.ps1.
 
     ops — {"sheets": 평문 파일 경로 | null, "drop_design": 참 · 거짓}
       - 평문 통합 문서의 시트마다 이름이 같은 시트의 **내용**을 갈아 끼운다 — 시트는 그대로 두어 다른
         시트의 수식 · 이름이 계속 가리킨다. 그 시트를 원본으로 쓰는 피벗은 원본을 같은 열 · 새 끝 행까지 다시 걸어 새로 고친다. 자동
         필터는 풀고 갈아 끼운 뒤 조건 없이 다시 건다. 새로 고친 피벗이 이웃 칸을 덮거나 오류 칸이 새로 나면 옛 판으로 되돌리고 멈춘다.
         새 파일의 통합 문서 이름이 이 통합 문서에 다른 뜻으로 있으면 손대기 전에 멈춘다(옮긴 수식이 이 통합 문서의 뜻을 셈한다).
-        갈 시트에 입력 규칙 · 조건부 서식이 있으면 ``drop_design`` 이 참일 때만 갈아 끼운다 — 칸을 비우고 옮겨 그것들과 칸 꾸밈이 새 파일의
-        것이 된다. 시트 위 차트는 남지만 계열은 옛 범위 그대로다(새 행을 안 따라간다)
+        갈 시트에 메모 · 입력 규칙 · 조건부 서식이 있으면 ``drop_design`` 이 참일 때만 갈아 끼운다 — 칸을 비우고 옮겨 그것들과 칸 꾸밈이 새
+        파일의 것이 된다. 시트 위 차트는 남지만 계열은 옛 범위 그대로다(새 행을 안 따라간다). 그 시트를 범위로 읽는 다른 시트의 수식 · 이름 ·
+        차트도 옛 범위 그대로다 — 자료 끝 행이 늘었으면 그것을 결과의 where 에 붙인다
       - 못 고칠 까닭: 시트를 갈아 끼울 파일이 없다 · 비었다 · 엑셀 꼴이 아니다(문서 없이), 엑셀 구조 보호 · 새
-        파일을 못 연다 · 차트 시트 · 없는 시트 · 보호 · 피벗이 놓인 시트 · 표가 든 시트 · 피벗 원본 · 머리 · 이름의 다른 뜻 · 사라질 꾸밈(문서 안)
+        파일을 못 연다 · 날짜의 기준(1900 · 1904)이 다르다 ·
+        차트 시트 · 없는 시트 · 보호 · 피벗이 놓인 시트 · 표가 든 시트 · 피벗 원본 · 머리 · 이름의 다른 뜻 · 사라질 꾸밈(문서 안)
 #>
 
 $SHEETS_FILE_TERMS = @('시트를 갈아 끼울', '받는다')   # 까닭 글이 시트를 갈아 끼울 파일을 이르는 말 — (파일 앞, 받는 꼴의 끝)
-# 갈 시트에 사람이 꾸민 입력 규칙 · 조건부 서식이 있을 때 — {0} 그 꾸밈(Get-DesignLoss). 칸을 다 비우고 새 파일의 칸을 옮겨 그것들이 사라진다
+# 새 시트의 끝 행이 늘었을 때 결과에 붙는 말 — {0} 시트마다 「이름 옛 끝 행 → 새 끝 행」
+$SHEETS_GREW = ' · 자료 끝 행이 늘었다({0}) — 그 시트를 옛 끝 행까지만 읽는 다른 시트의 수식 · 이름 · 차트는 새 행을 안 셈한다. 합계 범위를 확인해 cells 로 고친다'
+# 갈 시트에 사람의 메모 · 입력 규칙 · 조건부 서식이 있을 때 — {0} 그 꾸밈(Get-DesignLoss). 칸을 다 비우고 새 파일의 칸을 옮겨 그것들이 사라진다
 $SHEETS_DESIGN_LOSS = '시트 내용을 갈아 끼우면 사람이 꾸민 {0} 가 사라진다(칸을 비우고 새 파일의 칸을 옮긴다) — 자료만 새로 채우려면 fill 로 꾸민 ' +
                       '영역에 값 · 수식만 붓는다(꾸밈이 그대로 남는다). 새 모양을 받아들인다고 사람이 답했으면 drop_design 을 참으로 다시 부른다'
 
@@ -271,7 +273,8 @@ function Get-PivotShots($Groups) {
 
 function Set-SheetsFromPlan($Document, $Targets, $Groups, $Shots, $Progress) {
     <# 계획(시트 대상 ``Targets`` · 피벗 묶음 ``Groups`` · 떠 둔 피벗 둘레 ``Shots``)의 시트마다 내용을 갈아 끼우고 피벗 원본을 다시 걸어 새로
-       고친다. 피벗이 이웃 칸을 덮었거나 오류 칸을 새로 냈으면 옛 판으로 되돌리고 던진다. 무엇을 바꿨나 한 줄을 낸다 #>
+       고친다. 피벗이 이웃 칸을 덮었거나 오류 칸을 새로 냈으면 옛 판으로 되돌리고 던진다. 무엇을 바꿨나 한 줄(자료 끝 행이
+       는 시트까지)을 낸다 #>
     $aside = New-AsidePrefix
     $done = New-Object System.Collections.ArrayList
     $pivots = @($Groups | ForEach-Object { $_.Tables }).Count
@@ -307,9 +310,10 @@ function Set-SheetsFromPlan($Document, $Targets, $Groups, $Shots, $Progress) {
     $Progress.reached = "시트 $($done.Count) 개를 갈아 끼우고 피벗 $pivots 개를 새로 고쳤다"
     $shown = @($done | Where-Object { $_.Sheet.Visible -eq $XL_SHEET_VISIBLE } | Select-Object -First 1)
     if ($shown.Count) { [void]$shown[0].Sheet.Activate() }   # 숨긴 데이터 시트는 활성으로 못 세운다
+    $grew = @($done | Where-Object { $_.LastRow -gt $_.OldLast } | ForEach-Object { "「$($_.Name)」 $($_.OldLast) → $($_.LastRow)" })
     $filtered = @($done | Where-Object { $_.Filter }).Count
     return "시트 $($done.Count) 개($(@($done | ForEach-Object { $_.Name }) -join ' · ')) · 피벗 $pivots 개의 원본을 새 끝 행까지 다시 걸었다" +
-           $(if ($filtered) { " · 자동 필터는 조건 없이 다시 걸었다" } else { '' })
+           $(if ($filtered) { " · 자동 필터는 조건 없이 다시 걸었다" } else { '' }) + $(if ($grew.Count) { $SHEETS_GREW -f ($grew -join ' · ') } else { '' })
 }
 
 function Set-SheetsFromFile($Application, $Document, [string]$File, $Progress, [bool]$DropDesign) {
@@ -321,6 +325,8 @@ function Set-SheetsFromFile($Application, $Document, [string]$File, $Progress, [
     # 새 파일을 못 여는 것은 문서를 건드리기 전이라 거절이다 — 던지면 몸이 「고치다 멈췄다」로 올려 부르는 쪽이 창의 판을 의심한다
     try { $source = Open-SourceCopy $Application $File } catch { return @{ Why = ($SOURCE_COPY_UNOPENED + $_.Exception.Message) } }
     try {
+        $why = Get-DateBaseRefusal $Document $source.Book.Date1904 (Get-FileLabel $SHEETS_FILE_TERMS[0] $File)
+        if ($why) { return @{ Why = $why } }
         $targets = Get-SheetTargets $Document $source.Book
         if ($targets -is [string]) { return @{ Why = $targets } }
         $groups = Get-PivotGroups $Document $targets

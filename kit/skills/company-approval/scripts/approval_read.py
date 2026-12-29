@@ -1,4 +1,5 @@
-"""전자결재 스킬의 읽기 손 — forms · form · box · read. 결재 앱에 묻기만 하고 아무것도 바꾸지 않는다.
+"""양식 목록 · 양식 틀 · 결재함의 줄 · 문서 한 건을 어떤 칸으로 보이나를 정한다 — 상태의 말, 결재선과 의견 · 참조 · 배포 · 관련 문서, 첨부는 이름과 크기까지(받지 않는다), 감춘 글을 걷은 본문을 한 번에 몇 글자까지 싣나가 여기 있고, 휴가는
+`approval_leave` 가 뽑는다. 결재 앱에 묻기만 하고 아무것도 바꾸지 않는다.
 
 부르는 꼴 — 입구(approval.py)가 ``run(app, args, start)`` 하나를 부른다: app 은 세션을 쥔 ``iams.App``, args 는 입구의 argparse 값,
 start 는 읽기라 None. 답은 dict(JSON 하나로 찍힌다). 멈출 때는 ``ep_command.Stop``.
@@ -13,7 +14,8 @@ start 는 읽기라 None. 답은 dict(JSON 하나로 찍힌다). 멈출 때는 `
 - 본문 — 문서 화면의 ``FORM_TYPE`` 이 가른다. HTML · MIME 은 ``selectApprDetails`` 의 ``contents`` 가 본문 HTML 이라 형제 스킬
   company-mail 의 ``visible`` 이 글자로 푼다(숨긴 글은 걷고 그 수를 ``hidden`` 에). AI(SR 같은 시스템 연계 문서)는 ``contents`` 가 XML 자료라
   칸마다 「이름: 값」 한 줄로 푼다 — 앱의 AI 보기 화면은 글을 스크립트로 그려, 받은 HTML 에는 글이 없다
-- 첨부는 이름 · 크기까지 — 받지 않는다
+- 첨부는 이름 · 크기까지 — 받지 않는다. 첨부가 있으면 답의 ``next`` 가 창에서 여는 길을 댄다
+- 의견 · 자료의 칸 — 남이 쓴 값의 꺾쇠는 HTML 태그일 때만 푼다. 「<kim@posco.com>」 같은 꺾쇠 글은 글이다(``words_kept``)
 - 내는 것 — 답 하나가 ``OUT_BYTES`` 를 안 넘는다. 넘으면 줄 · 본문을 덜고 ``more`` 가 이어 읽는 인자를 댄다
 """
 
@@ -23,6 +25,7 @@ import json
 import pathlib
 import re
 from datetime import date
+from html.parser import HTMLParser
 
 import ep_command  # 입구가 ep-login 의 자리를 sys.path 에 넣었다
 from ep_command import EXIT_ARGS, OUT_BYTES, Stop
@@ -38,7 +41,16 @@ FORM_ID = re.compile(r"[0-9A-Za-z_]+")                         # 양식 id 의 �
 READ_FIRST = 6000                  # read 가 한 번에 싣는 본문 글자 수의 위 — 한글 본문은 OUT_BYTES 가 먼저 끊는다
 HIDDEN_XML = ("_IP",)              # AI 자료에서 안 내는 칸 이름의 끝 — 사람 PC 의 주소
 AI_TYPE = "AI"                     # 시스템 연계 문서의 양식 꼴 — contents 가 XML 자료
-HTML_VALUE = re.compile(r"<[a-zA-Z][^>]*>")   # 남이 쓴 값이 HTML 조각인가
+HTML_VALUE = re.compile(r"<(?:[a-zA-Z]|!--)[^>]*>")   # 남이 쓴 값이 HTML 조각인가
+# HTML 의 태그 이름 — 이 밖의 이름을 단 꺾쇠(메일 주소 · 낱말)는 글이다. 이름에 앞가지가 붙은 것은 오피스가 다는 태그다
+HTML_TAGS = frozenset("""a abbr acronym address applet area article aside audio b base basefont bdi bdo bgsound big blink blockquote body br button
+    canvas caption center cite code col colgroup data datalist dd del details dfn dialog dir div dl dt em embed fieldset figcaption figure font
+    footer form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i iframe image img input ins isindex kbd keygen label layer legend li
+    link listing main map mark marquee math menu menuitem meta meter nav nobr noembed noframes noscript object ol optgroup option output p param
+    picture plaintext portal pre progress q rb rp rt rtc ruby s samp script search section select slot small source span strike strong style sub
+    summary sup svg table tbody td template textarea tfoot th thead time title tr track tt u ul var video wbr xml xmp""".split())
+OFFICE_TAG = re.compile(r"(?:o|v|w|m|x|st1):[a-z]\w*")
+HIDING = frozenset({"style", "hidden", "bgcolor"})   # 이 속성을 단 꺾쇠는 이름을 몰라도 태그다 — 글로 두면 브라우저가 숨기는 글이 답에 선다
 CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.S)
 # 줄에 상태 말(RESULT_STATUS_NM)이 없는 함(결재완료함 · 기안 함)의 상태 코드 → 말 — 말을 싣는 함의 답이 든 짝 그대로. 표에 없는 코드는 그대로 낸다
 STATE_WORD = {"APPROVED": "결재승인", "CANCELED": "결재취소", "RETURNED": "결재반려", "REMOVED": "폐기", "SAVED": "저장완료",
@@ -62,6 +74,9 @@ def box_line(box: dict, row: dict) -> dict:
     return {k: v for k, v in line.items() if v not in (None, "")}
 
 
+SISTERS = (("sent", "sent-done", "sent-stopped"), ("progress", "done", "stopped"))   # 한 문서가 옮겨 다니는 함들 — 내가 올린 것 · 내가 거친 것(결재할 차례인 함은 비면 정말 없는 것이라 안 든다)
+
+
 def box(app, args) -> dict:
     """box — 함 하나의 줄. 표에서 함을 고르고 → 기간 · 조회 칸 → 거래 하나 → 줄 꼴 → 답 크기에 맞춘다."""
     one = table.BOXES[args.box]
@@ -71,10 +86,25 @@ def box(app, args) -> dict:
     for word, day in zip(("since", "until"), span or ()):
         if day:
             out[word] = day.isoformat()
+    if not rows and (hint := empty_next(args.box, span, args.words)):
+        out["next"] = hint
     again = again_args(args.box, span, args.words)
     start = max(0, args.start or 0)
     return ep_command.fit_rows(out, "rows", rows, start, max(0, len(rows) - start), lambda end: f"다음: box {again} --from {end} 로 이어 본다",
                                OUT_BYTES, indent=table.INDENT)
+
+
+def empty_next(name: str, span, words: str | None) -> str:
+    """0 건일 때의 다음 걸음 — 건 것(제목 말 · 기간)과 같은 문서가 설 수 있는 곁 함만 든다. 거른 것이 없고 곁 함도 없으면 빈 글자."""
+    steps = []
+    if words:
+        steps.append("제목은 글자가 맞아야 걸린다 — 더 짧은 말 · 다른 말로 바꾸거나 --subject 를 빼고 줄을 읽어 고른다")
+    if span:
+        lo, hi = span
+        steps.append(f"본 기간은 {lo or '처음'} ~ {hi or '오늘'} 뿐이다 — --since · --until 로 앞 기간을 본다(한 번에 {iams.BOX_MONTHS} 달까지)")
+    if sisters := next((g for g in SISTERS if name in g), ()):
+        steps.append("같은 문서가 다른 함에 있을 수 있다 — " + " · ".join(f"{s}({table.BOXES[s]['word']})" for s in sisters if s != name))
+    return "다음: 「없다」로 답하기 전에 — " + " · ".join(steps) if steps else ""
 
 
 def again_args(name: str, span, words: str | None) -> str:
@@ -225,13 +255,40 @@ def ai_text(xml: str) -> tuple[str, int]:
     return "\n".join(lines).strip(), hidden
 
 
+class TagNames(HTMLParser):
+    """값에 든 여는 꺾쇠의 이름 — 태그(``tags``)와 태그가 아닌 글(``words``). ``visible`` 과 같은 해석기라 이름을 같게 끊는다."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.tags, self.words = set(), set()
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        """여는 꺾쇠 하나 — 이름과 속성으로 태그인가 글인가를 가른다."""
+        known = tag in HTML_TAGS or OFFICE_TAG.fullmatch(tag) or any(k in HIDING for k, _ in attrs)
+        (self.tags if known else self.words).add(tag)
+
+
+def words_kept(value: str) -> str:
+    """태그가 아닌 꺾쇠(「<kim@posco.com>」)의 「<」 를 ``&lt;`` 로 바꾼 값 — HTML 풀이가 그 글을 안 버린다. ``<style>`` 이 든 값은 그대로 둔다 —
+    아무 이름이나 숨길 수 있다."""
+    seen = TagNames()
+    seen.feed(value)
+    seen.close()
+    words = seen.words - seen.tags
+    if not words or "style" in seen.tags:
+        return value
+    return re.sub(rf"<(?=/?(?:{'|'.join(map(re.escape, words))})[\s/>])", "&lt;", value, flags=re.I)
+
+
 def plain_value(text: str | None) -> tuple[str, int]:
-    """남이 쓴 값 하나(XML 자료의 칸 · 결재 의견) → (보이는 글, 숨긴 덩이 수). HTML 조각이면 ``visible`` 이 풀고, 아니면 보이지 않는 문자만 걷는다."""
-    value = (text or "").strip()
+    """남이 쓴 값 하나(XML 자료의 칸 · 결재 의견) → (보이는 글, 숨긴 덩이 수). HTML 조각이면 ``visible`` 이 풀고, 아니면 보이지 않는 문자만 걷는다.
+    태그가 아닌 꺾쇠 글은 어느 쪽에서도 남는다(``words_kept``)."""
+    raw = (text or "").strip()
+    value = words_kept(raw)
     if HTML_VALUE.search(value):
         got = reader().body(value)
         return got.text.strip(), got.hidden
-    return reader().invisible(value)[0].strip(), 0
+    return reader().invisible(raw)[0].strip(), 0
 
 
 def body_of(form_type: str | None, contents: str | None):
@@ -293,6 +350,8 @@ def read(app, args) -> dict:
         out["hidden"] = hidden
     out["length"] = len(text)
     out["next"] = f"다음: 결재 · 반려 · 상신은 open {iams.key_of(key)} 로 그 문서 창을 띄워 사람이 누른다"
+    if out.get("attach"):
+        out["next"] += ". 첨부는 이름 · 크기까지만 읽었다 — 내용은 그 창에서 사람이 파일을 열어 본다"
     start = max(0, args.start or 0)
     ep_command.fit_text(out, "body", text, start, READ_FIRST, lambda end: f"다음: read {args.doc} --from {end} 로 본문을 이어 읽는다",
                         OUT_BYTES, indent=table.INDENT)

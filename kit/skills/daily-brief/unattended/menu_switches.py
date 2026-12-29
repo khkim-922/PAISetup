@@ -1,5 +1,5 @@
-"""보고 창 메뉴의 스위치 셋 — 「이메일 보고」 · 「문서함 읽기」 · 「Copilot 으로 하기」를 켜고 끈다. 보고 창의 누름(창 곁의 손 · 시계 판)과
-대화(`clock.py away · ecm · copilot`)가 함께 쓰는 한 자리다. 나중의 말씀이 이긴다(`follow.follow_switch`).
+"""보고 창 메뉴의 스위치 셋 「이메일 보고」 · 「문서함 읽기」 · 「Copilot 으로 하기」를 켜고 끄고(꺼 두면 다음 보고부터 안 한다) 그 답의 말을 짓는다 — 이메일 보고는 주소록에서 본인 주소를 못 받으면, 앱은 이 PC 에서 안 돌면 안 바꾸고 까닭을 댄다. 보고 창의 누름(창 곁의 손
+· 시계 판)과 대화(`clock.py away · ecm · copilot`)가 함께 쓰는 한 자리다. 나중의 말씀이 이긴다(`follow.follow_switch`).
 
     said, refused = apply_away(folder, on, chosen, hand)   # 켤 때 본인 주소를 주소록에서 받는다
     said, refused = apply_ecm(folder, on, chosen)          # 읽는 자는 `state.ecm_from` 하나다
@@ -126,8 +126,8 @@ def app_of(on: bool) -> str:
 
 
 def apply_app(folder: pathlib.Path, on: bool, chosen: datetime, works: bool = False) -> tuple[str, bool]:
-    """일일 보고와 척척박사가 쓸 앱을 바꾼다. 그 앱의 명령줄이 이 PC 에서 안 돌면 안 바꾼다 — 고르신 앱은 못 띄워도 다른 앱으로 안 넘겨, 바꾸면 아침 보고가
-    안 선다. `works` 는 부르는 쪽이 그쪽으로 된다고 이미 잰 것이다(봇은 API 쪽을 Codex 로도 쓴다)."""
+    """일일 보고와 Teams 에이전트가 쓸 앱을 바꾼다. 그 앱의 명령줄이 이 PC 에서 안 돌면 안 바꾼다 — 고르신 앱은 못 띄워도 다른 앱으로 안 넘겨, 바꾸면 아침 보고가
+    안 선다. `works` 는 부르는 쪽이 그쪽으로 된다고 이미 잰 것이다(에이전트는 API 쪽을 Codex 로도 쓴다)."""
     held_on = AC.wanted(folder).kind == C.CLI_COPILOT
     now = f"지금은 {C.APP_BY[app_of(held_on)]} 합니다"
 
@@ -144,5 +144,5 @@ def apply_app(folder: pathlib.Path, on: bool, chosen: datetime, works: bool = Fa
         return ""
 
     def done(now_on: bool) -> str:
-        return f"{C.APP_BY[app_of(now_on)]} 바꿨습니다 — 다음 아침 보고 · 바로 맡길 일 · 부탁하기부터고, Teams 의 척척박사도 함께 바뀝니다"
+        return f"{C.APP_BY[app_of(now_on)]} 바꿨습니다 — 다음 아침 보고 · 바로 맡길 일 · 부탁하기부터고, Teams 에이전트도 함께 바뀝니다"
     return follow_switch(AC.choice(folder), on, chosen, held_on=held_on, now=now, done=done, write=write, extra=missing)

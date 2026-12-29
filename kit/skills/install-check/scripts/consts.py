@@ -1,4 +1,4 @@
-"""설치 전 점검이 쓰는 이름 붙은 값 — 원천 주소 · 시한 · 문턱 · 낱말을 한 자리에 둔다.
+"""설치 전 점검이 쓰는 이름 붙은 값 — 원천 주소 · 시한 · 문턱 · 높은 취약점 등급 · 흔한 라이선스 이름의 다른 표기 · 의심 낱말을 한 자리에 둔다.
 
 부르는 꼴 — ``from consts import …``. 값만 들고 아무것도 부르지 않는다.
 """
@@ -41,7 +41,7 @@ HTTP_TIMEOUT = (
 USER_AGENT = "install-check/1"
 ARTIFACT_MAX_BYTES = (
     200 * 1024 * 1024
-)  # 이보다 큰 압축본은 받지 않고 「안 받음 — 크기」로 적는다
+)  # 이보다 큰 압축본은 받지 않는다 — 「안 받음」과 그 크기를 적는다
 
 # ── 캐시 ──
 CACHE_DIR = ".install-check"  # 홈 아래 — 라이선스 분류 목록을 받아 둔다
@@ -55,6 +55,9 @@ KIND_VSCODE = "vscode"
 KIND_WINGET = "winget"
 KIND_GITHUB = "github"
 KIND_FILE = "file"
+KIND_UNREAD = (
+    "못 잰 것"  # 목록 파일이 대는데 재지 못한 줄 — 사람이 대는 종류(KINDS)가 아니다
+)
 KINDS = (KIND_NPM, KIND_PYPI, KIND_VSCODE, KIND_WINGET, KIND_GITHUB, KIND_FILE)
 OSV_ECOSYSTEM = {KIND_NPM: "npm", KIND_PYPI: "PyPI"}
 DEPSDEV_SYSTEM = {KIND_NPM: "npm", KIND_PYPI: "pypi"}
@@ -79,7 +82,7 @@ SCANCODE_CATEGORY = {
     "CLA": LIC_UNKNOWN,
     "Unstated License": LIC_UNKNOWN,
 }
-# 자유 문구에서 갈래를 짚는 낱말 — 앞의 갈래가 이긴다(「free for non-commercial」은 비상용)
+# 자유 문구에서 갈래를 짚는 낱말 — 앞의 갈래가 이긴다(「free for non-commercial」은 비상용). 유료 · 비상용은 낱말만으로 정하지 않고 「못 가림」으로 낸다
 LIC_WORDS = (
     (
         LIC_NONCOMMERCIAL,
@@ -157,17 +160,19 @@ STALE_DAYS = 2 * 365  # 마지막 판이 이보다 오래면 「손 놓은 듯�
 LOW_WEEKLY_DOWNLOADS = (
     100  # npm 주간 · PyPI 최근 한 주 내려받기가 이보다 적으면 「쓰는 사람이 드묾」
 )
-LOW_VSCODE_INSTALLS = 1000
+LOW_VSCODE_INSTALLS = (
+    1000  # VS Code 확장의 설치 수가 이보다 적으면 「쓰는 사람이 드묾」
+)
 LOW_SCORECARD = 4.0  # OpenSSF Scorecard 가 이보다 낮으면 참고로 올린다
 HIGH_SEVERITIES = ("CRITICAL", "HIGH")
 MALICIOUS_CWE = "CWE-506"  # 악성 코드 — GitHub 권고가 악성 판에 다는 약점 번호
-MALICIOUS_PREFIX = "MAL-"
+MALICIOUS_PREFIX = "MAL-"  # OpenSSF 악성 패키지 목록이 OSV 에 다는 번호 머리
 # 악성 권고의 제목 낱말 — GitHub 권고는 악성 판에 「Embedded Malicious Code」 꼴 제목을 달고 약점 번호를 안 다는 때가 있다
 MALICIOUS_WORDS = (
     "malicious code",
     "embedded malware",
     "malware",
-)  # OpenSSF 악성 패키지 목록이 OSV 에 다는 번호 머리
+)
 # 레지스트리에서 받아 깔 때 도는 훅 — prepare 는 git 의존성 · 로컬 설치에서만 돈다
 NPM_INSTALL_HOOKS = ("preinstall", "install", "postinstall")
 # 패키지 글 안에서 AI 에게 하는 말로 보이는 낱말 — 보이면 위험 신호로 올린다

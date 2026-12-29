@@ -1,4 +1,4 @@
-"""보고 창의 「본 것과 못 본 것」 한 장을 짓는다(`record_sheet`) — 소식이 아니라 보고 자신의 기록이라 탭에 안 서고 창 오른쪽 위의 단추로 열린다. 파일 · 망에 닿지 않는다."""
+"""오른쪽 위 단추로 여는 「본 것과 못 본 것」 한 장을 그린다 — 이 보고가 어디까지 봤나의 표, 머리에 안 선 덧붙인 말과 알림, 「끝났다고 하신 것」과 「다시 열기」 단추, 언제 지은 보고인가가 선다. 파일 · 망에 닿지 않는다."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from render_ink import Ink
 SEEN_GROUP, SEEN_TITLE, MORE_TITLE = END_SECTIONS[0], "본 것과 못 본 것", "덧붙인 말"
 MADE_HEAD, MADE_WORDS, NONE_WORDS = "언제 본 것인가", "{day} {at:%H:%M} 에 지은 보고입니다.", "없음"
 SEEN_HEAD = ("본 데", "본 것")
-NAME_MAX = 12                                     # 「이름 — 글」로 적은 문단에서 이름으로 읽는 길이
+NAME_MAX = 12                                     # 줄표로 가른 문단에서 앞의 글을 이름으로 읽는 가장 긴 글자 수
 
 
 def words_of(items: list[Item]) -> list[str]:

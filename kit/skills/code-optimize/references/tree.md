@@ -14,7 +14,8 @@ one sentence per piece, its purpose first.
    lines do which job.
 3. **Write each piece** in the form of §2.
 4. **Write the promises table** — text, file names, patterns and fields the graph cannot see, by writer and reader (the
-   skeleton's outside-the-graph lines and `rg --hidden -w`).
+   skeleton's outside-the-graph lines and `rg --hidden -w`). When your envelope hands you a reading lane's report, its promises,
+   caller's path and findings are your start: check the rows your tree leans on against the code, do not build the tables again — nor when you filled axis H yourself.
 5. **Draw the goal tree** — the same form with the marks of §4.
 6. **Write what stays and what you could not decide.**
 
@@ -48,20 +49,18 @@ that fits the stop rules well enough for others to copy).
 
 ## 3. Rulers — splitting and stopping
 
-1. **One job** — a piece holds what changes together, so the next change touches one piece (code rule [Hands and Fingers]).
-   Write its job in one sentence: if the sentence needs "and", or two parts of the body change for different reasons, they
-   are two jobs — split. Cut only at a seam: each new piece is named by what it does, not as a part or a "helper".
-2. **One outside** — stop when one job touches one outside. Several outsides of the same kind count as one.
-3. **Pass-through goes** — a wrapper that only re-raises one exception or adds one phrase is removed.
-4. **Merge before you split** — the same judgment or the same write in two places is one, by the same-fact test ("if one copy
-   changes, must the other change too?"); different frames over one fact keep their frames and share the fact.
-5. **Count apart from words** — a piece that computes a state and a piece that turns that state into words are two; the word
-   piece takes the state and reads no file or process. More condition branches than answers is the sign that a "compute the
-   state once" finger is missing (code rule [State Over Event]).
-6. **What two hands borrow lives in the base** — under neither hand.
-7. **Files come last** — once the tree stands, bundle each hand (or the base) into a file; a file name in the tree is an example.
-8. **Depth** — keep the surface shallow (the layers a caller reads and calls: instruction text → command, a unit calling a
-   unit); split the inside until each piece is one job. No numeric limits.
+1. **A piece holds what changes together**, so the next change touches one piece (code rule [Hands and Fingers]). Write its job
+   in one sentence: if the sentence needs "and", or two parts of the body change for different reasons, they are two jobs —
+   split. Computing a state and putting that state into words are the commonest such pair: the word piece takes the state and
+   reads no file or process. Cut only at a seam: each new piece is named by what it does, not as a part or a "helper".
+2. **Every layer adds something of its own.** Stop splitting when one job touches one outside (several of the same kind count as
+   one); a wrapper that only passes on, re-raises or adds a phrase goes. What a caller reads and calls stays shallow (instruction
+   text → command, a unit calling a unit) because each layer there costs a reading; the inside goes as deep as rule 1 asks. No
+   numeric limits.
+3. **One fact has one place** — "if one copy changes, must the other change too?" Yes: merge before you split, and what two hands
+   borrow lives in the base, under neither. Different frames over one fact keep their frames and share the fact. More condition
+   branches than answers means the finger that computes the state once is missing (code rule [State Over Event]).
+4. **Files come last** — once the tree stands, bundle each hand (or the base) into a file; a file name in the tree is an example.
 
 ## 4. Marks — the goal tree
 
@@ -76,13 +75,13 @@ that fits the stop rules well enough for others to copy).
 | **keep** | untouched |
 | **candidate** | a split or a new unit worth considering — not decided; give the reason and what it costs |
 
-When marks clash on one piece — "keep" on the piece, and "merge" · "new finger" · "the only place" on a job it does — the mark
-that names one copy wins; "keep" covers the rest of the piece.
+A mark belongs to a job, not to a piece: "keep" on a piece covers the jobs no other mark names.
 
 ## 5. The tree document
 
-A full run writes all eight parts. A small run writes only the goal tree's changed pieces with their marks and evidence (part 3)
-and what stays (part 7); a middle run adds the texts (part 4) and what subtracts (part 6).
+A full run writes all eight parts. A smaller run writes the goal tree's changed pieces (part 3), what subtracts (part 6) and what
+stays (part 7) — the texts (part 4) and the caller's path (part 5) when the symptom is there, and part 8 whenever something is
+undecided or unverified.
 
 1. **One line** — what this unit does for the one who calls it.
 2. **Tree as it stands** — §2 pieces with verdicts, from entries down. Spend words where the verdict is not "one job": a subtree
@@ -90,16 +89,19 @@ and what stays (part 7); a middle run adds the texts (part 4) and what subtracts
    on, sit in the wrong place, or hold a fact that lives in two places.
 3. **Goal tree** — §4 marks, one sentence per changed piece, each with its evidence (sweep row, search, or the two places). A
    finding you could not hold against the code goes under "unverified" in part 8, not on the tree.
-4. **Texts** — the instruction text and each reference text the caller is told to open, in groups of lines with bytes: **keep**
-   (what the code cannot know: when to call · judgment · what only a person does · measured facts · how to choose) · **drop — a
-   lower layer already says it** (name the help text, answer or next-step line, and that the same reader gets it on the same
-   path) · **tail** (a reason, repeat or caveat hanging after what the line had to say) · **belongs to the bundle** (text that
-   is no unit's job — it goes to the place the whole bundle reads, rebuilt there in order, not pasted).
+4. **Texts** — the instruction text, each reference text the caller is told to open, and every text the code hands to another
+   model (a system prompt, a delegation sheet, a classifier's guide — a file or a string in the code), in groups of lines with
+   bytes. A line stays when its reader can get what it says nowhere else on the same path: when to call · judgment · what only a
+   person does · measured facts · how to choose. Verdicts: **keep** · **drop** — name who already says or does it: a lower layer
+   (help text, answer, next-step line) or the code (it fills in what is left out, checks or strips it, says it at the moment it
+   matters, or holds the names and numbers the line copies) · **tail** — what hangs after the line has said its
+   thing: a repeat goes, a reason or caveat goes only when it is held elsewhere or measured · **measure** — the model probably does it unasked; name the question that would show it, the parent runs it and only the
+   result drops the line · **bundle** — no unit's job; name the place the whole bundle reads, where it is rebuilt in order, not
+   pasted.
 5. **The caller's path** — for the two to four most frequent requests: calls made and texts read now, and after the goal tree.
    Count, do not guess.
-6. **What subtracts** — code lines, text bytes and calls per item of 3 and 4, with how you counted (an estimate says so). A
-   change that adds lines is allowed only where it removes more elsewhere — say where. Splitting is not such a change — it
-   buys a seam, not fewer lines; count it apart (the skill's 「끝은 줄었나다」).
+6. **What subtracts** — code lines, text bytes and calls per item of 3 and 4, with how you counted (an estimate says so). Lines a
+   split adds are counted apart: a split buys a seam, not fewer lines. Any other added line names the place that loses more.
 7. **What stays** — names others read: commands, flags, exit values, line heads, file fields, state words — each with its
    reader (`rg --hidden` across the repository, the checks, an installer in a sibling repository).
 8. **What you could not decide** — where the rulers do not decide, with your reading. These go to the parent, not the person.

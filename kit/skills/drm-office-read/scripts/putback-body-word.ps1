@@ -1,8 +1,6 @@
 ﻿<#
-    drm-office-read 입히는 손의 본문 한 절(body · 워드) — 본문에 꼭 한 번 나오는 글 조각을 자리로 삼아, 그 문단 뒤에 평문 파일을 넣거나 두 조각
-    문단 사이의 구간을 평문 파일로 갈아 끼우거나 지운다. 자리 밖의 본문 · 머리글 · 구역 설정은 그대로 둔다.
-    함수와 값만 든다.
-    앞에 실릴 조각: putback-ops.ps1 · putback-base.ps1 · putback-word.ps1 · word-tables.ps1.
+    워드 본문의 한 절을 고친다(`body`) — 꼭 한 번 나오는 글 조각의 문단 뒤에 평문 파일을 넣거나, 두 조각 문단 사이를 평문 파일로 갈거나 지운 뒤 목차를 새로 고치고, 조각이 표 안이거나 그 사이에 구역 나눔 · 메모 · 다른 곳이 가리키는 책갈피가 있으면
+    손대지 않고 멈춘다. 자리 밖의 본문 · 머리글 · 구역 설정은 그대로 둔다. 함수와 값만 든다. 앞에 실릴 조각: putback-ops.ps1 · putback-base.ps1 · putback-word.ps1 · word-tables.ps1.
 
     ops — {"body": {"after": 자리 조각, "file": 평문 .docx}} 또는 {"body": {"from": 자리 조각, "to": 자리 조각, "file": 평문 .docx | null}}
       - 자리 조각은 조각 바꾸기의 옛 조각처럼 맞춘다(화면에 보이는 글자 · 빈칸 수는 너그럽게 · 한 문단 안) — 문서 전체(목차 글은
@@ -166,6 +164,15 @@ function Test-BodyIn($Document, $Plan, $Source) {
     return $between -ceq $Source.Text
 }
 
+function Remove-BodyRange($Document, $Plan) {
+    <# 두 자리 문단 사이를 걷는다. ⚠ 구간이 표와 꼭 같으면 워드는 칸의 글만 비우고 표 틀을 둔다 — 남은 표는 표째 지우고, 그래도 남으면 던진다 #>
+    [void]$Plan.Between.Delete()
+    $rest = $Document.Range([int]$Plan.From.Para.End, [int]$Plan.To.Para.Start)
+    for ($i = [int]$rest.Tables.Count; $i -ge 1; $i--) { [void]$rest.Tables.Item($i).Delete() }
+    $left = [int]$Document.Range([int]$Plan.From.Para.End, [int]$Plan.To.Para.Start).Tables.Count
+    if ($left) { throw "두 자리 사이의 표 $left 개를 못 걷었다" }
+}
+
 function Add-BodyFile($Document, $Anchor, [string]$File, $Source) {
     <# 자리 문단(``Anchor`` — 범위) 바로 뒤에 넣는 파일을 들이고 짜임을 잰다 — 자리 문단의 끝 표지 바로 앞에서 문단을 갈라 그 사이에 파일을
        넣고, 남은 빈 문단(자리 문단의 옛 끝 표지)을 걷는다. 자리 문단 끝에 바로 넣으면 뒤따르는 표의 첫 칸에 든다. 잰 짜임(표 수 · 넣은 첫
@@ -219,7 +226,7 @@ function Invoke-Body($Application, $Document, $Ops, $Run) {
     $Run.State.reached = "$($plan.Where) 을 고치는 중"
     $taken = if ($plan.To) { [int]$plan.Between.Paragraphs.Count * [int]($plan.Between.End -gt $plan.Between.Start) } else { 0 }
     Invoke-WordRecord $Application $Document '본문 한 절' $shot $Run.State {
-        if ($plan.To -and [int]$plan.Between.End -gt [int]$plan.Between.Start) { [void]$plan.Between.Delete() }
+        if ($plan.To -and [int]$plan.Between.End -gt [int]$plan.Between.Start) { Remove-BodyRange $Document $plan }
         if ($source) { Add-BodyFile $Document $plan.From.Para $file $source }
         Update-WordContents $Document
     }

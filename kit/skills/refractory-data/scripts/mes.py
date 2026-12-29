@@ -1,4 +1,5 @@
-"""내화물 MES 의 손 — 화면이 서버에 보내는 요청(``xplatform.mvc``)을 그대로 보내 읽고 쓴다. 브라우저도 실행기도 안 띄운다.
+"""내화물 MES 에 묻고 쓰는 손과 그 명령 — 로그인하고 끊긴 세션을 다시 잇고, 메뉴를 찾고, 화면이 서버에 보내는 요청(``xplatform.mvc``)을 그대로 보내 읽고, 등록 · 수정은 미리 보기에서 받은 열쇠가 있어야 보낸다. 브라우저도 실행기도 안
+띄운다.
 
 부르는 꼴 · 명령마다의 인자 · 종료 값은 ``--help`` 가 낸다. 이 머리말은 고치는 사람이 읽는 계약만 든다.
 
@@ -212,7 +213,7 @@ def folders_of(rows: list) -> dict:
 
 
 # ── 명령 ────────────────────────────────────────────────────────────────
-NOW_FIRST = "늘 전체 기간으로 묻는 현황 화면이면 그 원장의 지금 읽기로 읽는다 — ledgers <화면번호> 로 원장을 찾아 now <원장>"   # 한 판의 날 끝에 걸린 읽기 call 이 덧붙이는 길 — 15 분의 끝에 걸렸으면 기다리는 것이 길이라 안 붙인다
+NOW_FIRST = "늘 전체 기간으로 묻는 현황 화면이면 그 원장의 지금 읽기로 읽는다 — ledgers <화면번호> 로 원장을 찾아 now <원장>"   # 한 판의 날 끝에 걸린 읽기 call 이 덧붙이는 길 — 몇 분 안의 끝(창)에 걸렸으면 기다리는 것이 길이라 안 붙인다
 PREVIEW = "preview"    # 쓰기를 미리 보인 답의 state
 SENT = "sent"
 SENDING = "sending"    # 보내기 직전에 남기는 열쇠의 끝 — 답을 받으면 SENT 로 바꾼다. 이대로 남은 열쇠는 들어갔는지 모르는 쓰기다
@@ -275,7 +276,11 @@ def do_menu(args, mes: Mes) -> dict:
     if args.find:
         word = ep_session.squash(args.find)
         rows = [r for r in rows if word in ep_session.squash(r["name"] + r["path"]) or word in r["screen"]]
-    return ep_command.fit_rows({"count": len(rows)}, "rows", rows, args.start, args.most, lambda n: f"--start {n} 로 이어 본다", ep_command.OUT_BYTES)
+    out = {"count": len(rows)}
+    if not rows:
+        out["next"] = (f"메뉴 이름 · 경로 · 화면 번호에 「{args.find}」 글자가 이어진 것이 없다(빈칸은 안 가린다) — 화면이 없다는 뜻이 아니다. 더 짧은 낱말 "
+                       "하나로 다시 찾거나, 낱말 없이 menu 로 전부 받아 이름을 읽고 고른다")
+    return ep_command.fit_rows(out, "rows", rows, args.start, args.most, lambda n: f"--start {n} 로 이어 본다", ep_command.OUT_BYTES)
 
 
 def do_screen(args, mes: Mes) -> dict:
@@ -482,12 +487,12 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--to", dest="end", metavar="YYYYMMDD", help=f"없으면 --from 하루. 한 판은 요청 {request_limit.MAX_READS} 번 · {request_limit.MES.days} 날까지 — 넘으면 안 보낸다")
     p = sub.add_parser("now", help="지금 읽기 — snapshot 원장 하나의 지금 모습을 원장에 안 남기고 낸다")
     p.add_argument("ledger")
-    p.add_argument("--where", action="append", metavar="열=값", help="받은 줄을 이 PC 에서 거른다 — 여러 번")
+    p.add_argument("--where", action="append", metavar="열=값", help="받은 줄에서 그 열의 글자가 그대로 같은 줄만 — 여러 번 · 하나도 없으면 안 거르고 열의 값을 함께 낸다")
     p.add_argument("--keep", action="store_true", help="오늘의 모습으로 원장에도 남긴다(fetch 와 같다)")
     p.add_argument("--out", metavar="파일.json|파일.md", help="줄 전부를 파일로")
     p.add_argument("--most", type=int, default=ledger_cli.MOST_ROWS, help="답에 싣는 줄 수")
     p = ledger_cli.add_period(sub, request_limit.MES, "(서버가 기간을 묶어 낸다) — dated 원장만")
-    p.add_argument("--where", action="append", metavar="열=값", help="받은 줄을 이 PC 에서 거른다 — 여러 번")
+    p.add_argument("--where", action="append", metavar="열=값", help="받은 줄에서 그 열의 글자가 그대로 같은 줄만 — 여러 번 · 하나도 없으면 안 거르고 열의 값을 함께 낸다")
     ledger_cli.add_reading(sub, "mes.py")
     p = sub.add_parser("export", help="원장 하나를 폴더에 — 프로젝트 저장소에 커밋할 영속 사본(폴더에 든 날과 합친다)")
     p.add_argument("ledger")
@@ -512,9 +517,11 @@ def main(argv=None) -> int:
     args = parser().parse_args(argv)
     if args.command in OFFLINE:
         return ep_command.finish(lambda app: OFFLINE[args.command](args), "mes", HERE, args_errors=ARGS_ERRORS)
-    return ep_command.finish(lambda app: ep_command.guarded_session(args, GUARDS, lambda a, f, *held: HANDS[a.command](a, app.Mes(f), *held),
-                                                                    (app.SessionExpired, app.SessionMissing), (), local=app.sent_before),
-                             "mes", HERE, stale=ep_command.STALE, args_errors=ARGS_ERRORS)
+    def work(app):
+        return ep_command.guarded_session(args, GUARDS, lambda a, f, *held: HANDS[a.command](a, app.Mes(f), *held),
+                                          (app.SessionExpired, app.SessionMissing), (), local=app.sent_before)
+    return ep_command.finish(lambda app: ledger_cli.kept(mes_book.ledger_path(), args, lambda: work(app)), "mes", HERE,
+                             stale=ep_command.STALE, args_errors=ARGS_ERRORS)
 
 
 if __name__ == "__main__":

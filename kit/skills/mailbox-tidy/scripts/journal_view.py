@@ -1,4 +1,4 @@
-"""기록 손의 셈 — 읽어 온 기록 · 안 · 잡아 둔 바꿈에서 명령마다 가를 상태를 낸다. 파일 · 표준 입출력에는 닿지 않는다.
+"""기록 손의 판정 — 정리안의 조각을 받나(번호 차례), 보여 드린 안과 지금 메일함이 다른가, 남은 안과 지난 기록 가운데 무엇을 보이나, 되돌리는 차례를 어떻게 묶나를 가른다. 파일 · 표준 입출력에는 닿지 않는다.
 
 사람에게 할 글은 짓지 않는다 — 상태의 이름(`journal_const.py`)과 값을 내고, 글은 `journal_words.py` 가 짓는다. 값에 드는 다음 걸음의
 명령 줄은 `hand_line.py` 로 짓는다. 조각 차례를 어긴 것은 `hand_answer.py` 의 답 판정처럼 까닭의 이름과 값을 든 `Refused` 로 올린다.
@@ -215,14 +215,12 @@ def latest_rows(prows: Sequence[dict[str, Any]]) -> dict[int, dict[int, dict[str
     return last
 
 
-def plans_left(prows: Sequence[dict[str, Any]], rows: Sequence[dict[str, Any]], most: int) -> list[dict[str, Any]]:
-    """안 바꾼 조각이 남은 안들(새것부터 · `most` 개까지 — 0 이면 다) — 안마다 {plan, first(처음 적은 때), total, pieces[(번호, 남은 조각, 뺀 통 수, 미리 보기
+def plans_left(prows: Sequence[dict[str, Any]], rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """안 바꾼 조각이 남은 안들(새것부터) — 안마다 {plan, first(처음 적은 때), total, pieces[(번호, 남은 조각, 뺀 통 수, 미리 보기
     명령 · 규칙 조각은 None)]}. 뺀 통 수는 (그 뒤 바꾼 기록 번호 차례대로, 모두 몇 통). 남은 조각에는 원래 자리마다의 수도 붙는다."""
     last = latest_rows(prows)
     blocks: list[dict[str, Any]] = []
     for plan in sorted(last, reverse=True):
-        if most and len(blocks) >= most:
-            break
         pieces = last[plan]
         left = []
         for n in sorted(pieces):

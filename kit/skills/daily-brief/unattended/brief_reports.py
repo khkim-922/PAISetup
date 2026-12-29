@@ -1,4 +1,4 @@
-"""보고가 섰나 · 끝났나 — 칸의 보고 글을 찾고, 그 칸이 띄운 보고가 끝났나와 남긴 글을 가른다. 바깥은 사용자 폴더의 보고 글 · 띄운 보고의
+"""정한 시각의 보고 글이 섰나, 시계가 띄운 보고가 아직 도나 끝났나를 사용자 폴더의 글과 실행 기록으로 가린다 — 대화에서 지은 보고도 그 시각의 보고로 치고, 끝났는데 글이 없으면 글 없이 끝난 것으로 본다. 바깥은 사용자 폴더의 보고 글 · 띄운 보고의
 기록(`daily-brief-launch.json`) · 출력(`daily-brief-launch.log`)이다.
 
     made = reports(folder, day, times, order, at, now)   # 그 칸의 보고 글(대화에서 지은 것도)
@@ -20,7 +20,7 @@ from cli import end_line
 from proc_life import process_alive
 from store_base import held_since
 
-LOG_TAIL_CHARS = 200                                 # status 가 띄운 보고의 출력에서 옮겨 보이는 끝 줄의 글자 수
+LOG_TAIL_CHARS = 200                                 # status 가 옮겨 보이는 띄운 보고의 출력 끝 줄의 글자 수
 
 
 def made_between(folder: pathlib.Path, cover: datetime, end: datetime) -> list[pathlib.Path]:

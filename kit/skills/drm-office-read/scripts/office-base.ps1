@@ -1,12 +1,10 @@
 ﻿<#
-    drm-office-read 의 바탕 — 확장자 표 · 파일 머리 읽기 · 문서함 문 · 번호 고름 · 글 밖 셈을 든다. 엑셀 시트의 보이기 상태 읽기는
-    엑셀 시트의 바탕(excel-extent.ps1)이 들고 여기서 싣는다.
-    앱 띄우기 · Job · 멈춤 지킴 · 클립보드 한 판은 씨앗의 빌린 사본(office-launch.ps1 · office-job.ps1 · office-stall.ps1 ·
-    office-clipboard.ps1)을 여기서 싣고, 열기 · 끝내기 · 끝 정리는 세션 조각(office-session.ps1)이 싣는다.
-    실으면 곁의 값 파일 handler.json 에서 확장자 표를, answer.json 에서 답의 꼴을 읽고(못 읽거나 비면 던진다) Job · 창 C# 형을 한 번
-    짓는 것 말고는 아무것도 안 돈다 — 클립보드의 C# 형은 처음 부를 때 짓는다. 값 자리의 $XL_SHEET_VISIBLE 을 부를 때 읽는
-    Test-ExcelSheetHidden 은 excel-extent.ps1 든 것이므로, office-values.ps1 을 먼저 실어야 한다(입구 둘이 그렇다).
-    싣개 office-read.ps1 이 값 자리 다음에 싣고, 그림 뜨는 입구 둘(capture_pages.ps1 · capture_slides.ps1)과 입히는 손의 -Open(change_doc.ps1)도 싣는다.
+    어느 확장자를 어느 앱으로 여나를 싣고, 등급 확인 없이 문서함에서 받은 파일을 막고, 쪽 · 장 번호와 시트 · 범위 고름을 풀어 틀리면 그 낱말과 있는 것을 대며 멈춘다 — 확장자의 앱은 `handler.json`, 말의 글은 `office-values` ·
+    `read-values` 가 든다. 엑셀 시트의 보이기 상태 읽기는 엑셀 시트의 바탕(excel-extent.ps1)이 들고 여기서 싣는다. 앱 띄우기 · Job · 멈춤 지킴 · 클립보드 한 판은 씨앗의 빌린 사본(office-launch.ps1 ·
+    office-job.ps1 · office-stall.ps1 · office-clipboard.ps1)을 여기서 싣고, 열기 · 끝내기 · 끝 정리는 세션 조각(office-session.ps1)이 싣는다. 실으면 곁의 값 파일 handler.json 에서 확장자
+    표를, answer.json 에서 답의 꼴을 읽고(못 읽거나 비면 던진다) Job · 창 C# 형을 한 번 짓는 것 말고는 아무것도 안 돈다 — 클립보드의 C# 형은 처음 부를 때 짓는다. 값 자리의 $XL_SHEET_VISIBLE 을 부를 때 읽는
+    Test-ExcelSheetHidden 은 excel-extent.ps1 든 것이므로, office-values.ps1 을 먼저 실어야 한다(입구 둘이 그렇다). 싣개 office-read.ps1 이 값 자리 다음에 싣고, 그림 뜨는 입구
+    둘(capture_pages.ps1 · capture_slides.ps1)과 입히는 손의 -Open(change_doc.ps1)도 싣는다.
 #>
 
 # 띄우기 · Job · 멈춤 지킴 · 클립보드 한 판(그림 뜨기와 덱 벗기기가 함께 쓴다) — 씨앗의 빌린 사본이다(진본 seeds/office/). 실으면 Job · 창

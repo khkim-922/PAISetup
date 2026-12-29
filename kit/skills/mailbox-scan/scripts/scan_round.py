@@ -1,8 +1,9 @@
-"""스캔 한 판 — 잠금 쥐기 → 판 준비 → (세션을 기다리는 주기면 판 맺기로) 판 하기 → 판 맺기.
+"""메일함을 한 판 다시 읽는 차례를 정한다 — 앞 판이 돌면 건너뛰거나 기다리고, 처음 보거나 바뀐 상자는 옛 메일까지 끝까지 · 그대로인 상자는 최근 메일만 읽고, 시간이 넘거나 세션이 끊기면 다 본 상자까지 남겨 다음 판이 잇고, 끊긴 세션을 언제 다시 두드리나 · 오래된 기록을 언제
+접나를 가르며, 그 날수 · 시간은 `scan_const` 가 든다.
 
     code = cmd_run(args)                           # `scan.py run` — 종료 값(0 됐다 · 1 멈췄다)
 
-판 하나만 돈다 — 잠금을 못 쥐면 그 판은 건너뛴다. `--wait 초` 를 주면 앞 판의 잠금이 풀리기를 그 초 안에서 기다렸다 돌고, 시한이 지나면 건너뛴다.
+세션을 기다리는 주기는 판을 안 맺는다 — 한 줄만 찍고 끝나 판 기록에도 안 남는다. 판 하나만 돈다 — 잠금을 못 쥐면 그 판은 건너뛴다. `--wait 초` 를 주면 앞 판의 잠금이 풀리기를 그 초 안에서 기다렸다 돌고, 시한이 지나면 건너뛴다.
 
 판 하기는 상자마다 머리(통 수 · 맨 위 메일)를 받고, 머리가 지난 모습과 같은 상자는 최근 메일(`RECENT_DAYS`)만 다시 읽어 옛 메일은 지난 모습에서
 싣고, 머리가 다른 상자 · 지난 모습이 없는 상자 · `--full` 은 끝까지 읽어, 메일함 한 모습을 지난 모습과 견준다. 손의 읽는 명령만 부른다 — 메일함 · 본문 · 모델에 안 닿는다. 왜 이 꼴인가는
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import secrets
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -109,11 +111,13 @@ def cmd_run(args) -> int:
 
 
 def play(args, folder: pathlib.Path, at: datetime, lock: st.Lock, cleared: dict[str, Any] | None, waited_s: int) -> int:
-    """판 하나를 엮는다 — 지금 모습 · 손을 갖추고, 세션을 기다리는 주기면 판 없이 맺고, 아니면 판을 하고 맺는다. 종료 값을 낸다."""
+    """판 하나를 엮는다 — 지금 모습 · 손을 갖추고, 세션을 기다리는 주기면 한 줄만 찍고 끝내고(판 기록에도 안 남는다), 아니면 판을 하고
+    맺는다. 종료 값을 낸다."""
     state, notes = ready_state(folder, cleared, waited_s)
     try:
         hand = H.find_hand(args.hand)
     except H.HandMissing as exc:
+        state.pop("session", None)
         return finish(folder, lock, state, at, Ended("-", HAND_MISSING, info={"note": str(exc)}), None, notes)
     go, lost_at, next_try = session_back(state, hand, at, args.now)
     if not go:
@@ -170,16 +174,17 @@ def ready_state(folder: pathlib.Path, cleared: dict[str, Any] | None, waited_s: 
 
 
 def session_back(state: dict[str, Any], hand: pathlib.Path | None, at: datetime, now_flag: bool) -> tuple[bool, datetime | None, datetime | None]:
-    """세션이 끊긴 뒤 이번 주기에 두드려도 되나 — (돈다, 끊긴 때, 다음 두드림). 세션 파일이 끊긴 뒤 새로 쓰였거나 다음 두드림 때가 왔거나
-    `--now` 면 돈다."""
+    """세션이 끊긴 뒤 이번 주기에 두드려도 되나 — (돈다, 끊긴 때, 다음 두드림). 세션 파일이 마지막 두드림 뒤 새로 쓰였거나 다음 두드림 때가
+    왔거나 `--now` 면 돈다."""
     lost = state.get("session")
     if not lost:
         return True, None, None
     lost_at, next_try = tm.parse(lost.get("lost_at")), tm.parse(lost.get("next_try"))
+    knocked = tm.parse(lost.get("tried_at")) or lost_at   # 끊긴 때(처음)에 대면, 다시 로그인한 뒤 또 끊긴 세션을 주기마다 두드린다
     path = SL.session_file(hand) if hand else None
-    # 수정 시각은 끊긴 때의 정밀도(초 — tm.stamp)로 내려 견준다. 소수까지 견주면 끊긴 같은 초에 쓰인 옛 세션 파일이 「뒤에 새로 쓰였다」로 읽혀 끊긴 세션을 또 두드린다
+    # 수정 시각은 두드린 때의 정밀도(초 — tm.stamp)로 내려 견준다. 소수까지 견주면 두드린 같은 초에 쓰인 옛 세션 파일이 「뒤에 새로 쓰였다」로 읽혀 끊긴 세션을 또 두드린다
     try:
-        relogged = path is not None and lost_at is not None and int(path.stat().st_mtime) > lost_at.timestamp()
+        relogged = path is not None and knocked is not None and int(path.stat().st_mtime) > knocked.timestamp()
     except OSError:
         relogged = False
     if now_flag or relogged or next_try is None or at >= next_try:
@@ -190,7 +195,8 @@ def session_back(state: dict[str, Any], hand: pathlib.Path | None, at: datetime,
 # ── 판 하기 ─────────────────────────────────────────────────────────────────────
 
 def sweep(run: Run, state: dict[str, Any], folder: pathlib.Path, at: datetime, args) -> Ended:
-    """판을 돌리고 손을 거둔 뒤, 손이 멈춘 까닭을 끝 낱말로 바꾼다. 다 봤으면 세션 기다림을 걷고 본 때를 적는다."""
+    """판을 돌리고 손을 거둔 뒤, 손이 멈춘 까닭을 끝 낱말로 바꾼다. 손이 세션 없음 밖의 답을 낸 판은 세션 기다림을
+    걷는다 — 남기면 읽는 명령이 멈춘 까닭을 옛 세션 끊김으로 댄다. 다 봤으면 본 때를 적는다."""
     mode = FULL
     try:
         try:
@@ -201,8 +207,10 @@ def sweep(run: Run, state: dict[str, Any], folder: pathlib.Path, at: datetime, a
         mark_session_lost(state, at, str(exc))
         return Ended(mode, SESSION, info={"said": str(exc)})
     except HandFailed as exc:
+        state.pop("session", None)
         return Ended(mode, HAND_ERROR, info={"said": str(exc)})
     except HA.ShapeError as exc:
+        state.pop("session", None)
         return Ended(mode, SHAPE, info={"note": str(exc)})
     settle(state, outcome, at)
     return Ended(mode, outcome, events, {**info, **identity_info(state, run.hand_path, at)})
@@ -223,12 +231,12 @@ def settle(state: dict[str, Any], outcome: str, at: datetime) -> None:
 
 
 def mark_session_lost(state: dict[str, Any], at: datetime, said: str) -> None:
-    """끊긴 세션을 적는다 — 다음 두드림 때를 두 배씩(상한까지) 늘린다."""
+    """끊긴 세션을 적는다 — 처음 끊긴 때와 이번에 두드린 때, 두 배씩(상한까지) 늘린 다음 두드림 때."""
     old = state.get("session") or {}
     step = int(old.get("step", 0)) + 1
     wait = min(C.BACKOFF_FIRST_MIN * 2 ** (step - 1), C.BACKOFF_MAX_MIN)
-    state["session"] = {"lost_at": old.get("lost_at") or tm.stamp(at), "next_try": tm.stamp(at + timedelta(minutes=wait)), "step": step,
-                        "said": said}
+    state["session"] = {"lost_at": old.get("lost_at") or tm.stamp(at), "tried_at": tm.stamp(at),
+                        "next_try": tm.stamp(at + timedelta(minutes=wait)), "step": step, "said": said}
 
 
 def add_new(state: dict[str, Any], mails: Iterable[dict[str, Any]], at: datetime, journal: D.Journal) -> list[dict[str, Any]]:
@@ -371,19 +379,22 @@ def recent_mails(run: Run, edge: str) -> dict[str, dict[str, Any]] | None:
 def walk_boxes(run: Run, frame: Frame, state: dict[str, Any], done: dict[str, Any], edge: str, whole: bool) -> list[dict[str, str]]:
     """다 본 상자(`done`)를 건너 상자마다 읽어 `done` 에 더한다 — 머리가 지난 모습과 같은 상자는 `edge` 뒤의 최근 메일(한 목록 `recent_mails` —
     못 받으면 상자마다 최근 쪽)만 읽고 옛 메일은 지난 모습에서 싣고(`carried`), 다른 상자와 `whole` 이면 끝까지 읽는다. 판의 시간 상한을
-    넘으면 남은 상자는 덜 본 자리다. 내는 것 — 덜 본 자리. 부작용 — `done` 의 상자마다 머리(total · top)와 다시 읽은 폭(`reread` — recent ·
+    넘으면 남은 상자는 덜 본 자리다. 머리가 바뀐 상자를 먼저 읽는다 — 가장 먼저 읽은 상자에서 없어진 메일만 이번 판에 「사라짐」으로 서기
+    때문이다(`D.compare`). 내는 것 — 덜 본 자리. 부작용 — `done` 의 상자마다 머리(total · top)와 다시 읽은 폭(`reread` — recent ·
     whole)을 적는다."""
     short: list[dict[str, str]] = []
     picture = state.get("picture")
     unsure = {D.box_key(*D.place(m)) for m in (state.get("mails") or {}).values() if m.get("missing_since")}   # 확인 중인 메일은 끝까지 읽어야 가른다
     steady = {D.box_key(b, p) for b, p in frame.boxes
               if not whole and D.box_key(b, p) not in unsure and unchanged(picture, D.box_key(b, p), frame.heads.get(D.box_key(b, p)))}
-    read_at = tm.stamp(tm.now())
-    shared = recent_mails(run, edge) if steady - set(done) else None
-    for box, path in frame.boxes:
+    shared, asked, read_at = None, False, ""
+    for box, path in sorted(frame.boxes, key=lambda b: D.box_key(*b) in steady):
         key = D.box_key(box, path)
         if key in done:
             continue
+        if key in steady and not asked:
+            read_at, asked = tm.stamp(tm.now()), True
+            shared = recent_mails(run, edge)
         if run.over_budget():
             short.append({"box": key, "why": "budget"})
             continue
@@ -423,14 +434,18 @@ def one_picture(done: dict[str, Any], boxes: list[tuple[str, str]]) -> tuple[dic
     return read_at, seen
 
 
-def resume(folder: pathlib.Path, at: datetime, folders: list[str]) -> tuple[dict[str, Any], str]:
-    """이어 볼 상자들 — 다 못 본 판이 남긴 다 본 상자. 폴더 목록이 그 사이 바뀌었으면 버리고 처음부터 본다. 내는 것 — (다 본 상자, 판 메모)."""
+def resume(folder: pathlib.Path, at: datetime, frame: Frame, whole: bool) -> tuple[dict[str, Any], str]:
+    """이어 볼 상자들 — 다 못 본 판이 남긴 다 본 상자 가운데, 남긴 뒤 머리(통 수 · 맨 위 메일)가 그대로인 것. 머리가 달라졌거나 못 견주면 그 사이
+    온 메일이 빠지지 않게 다시 읽고, `whole` 이면 최근만 읽어 둔 상자도 다시 읽는다. 폴더 목록이 그 사이 바뀌었으면 다 버리고 처음부터 본다.
+    내는 것 — (다 본 상자, 판 메모)."""
     pending = load_pending(folder, at)
     note = []
-    if pending and pending.get("folders") != folders:
+    if pending and pending.get("folders") != frame.folders:
         pending = None
         note.append("폴더 목록이 바뀌어 이어 보던 판을 버리고 처음부터 봤다")
-    return dict((pending or {}).get("boxes") or {}), " · ".join(note)
+    kept = {k: v for k, v in ((pending or {}).get("boxes") or {}).items()
+            if unchanged(pending, k, frame.heads.get(k)) and (not whole or v.get("reread") == "whole")}
+    return kept, " · ".join(note)
 
 
 def compare_picture(state: dict[str, Any], picture: dict[str, Any] | None, frame: Frame, seen: dict[str, dict[str, Any]],
@@ -451,14 +466,16 @@ def compare_picture(state: dict[str, Any], picture: dict[str, Any] | None, frame
 
 
 def new_picture(state: dict[str, Any], frame: Frame, read_at: dict[str, str], done: dict[str, Any], at: datetime) -> None:
-    """다 본 판의 새 지금 모습 — 메일함의 그림(때 · 폴더 · 규칙 · 상자마다 읽은 때와 머리) · 다 본 때를 적는다."""
+    """다 본 판의 새 지금 모습 — 메일함의 그림(때 · 폴더 · 규칙 · 상자마다 읽은 때와 머리) · 다 본 때를 적는다. 다 본 때는
+    앞 판에서 이어 받은 상자를 읽은 때까지 쳐 가장 이른 때다 — 읽는 쪽이 이 때 뒤의 틈을 손으로 잇는다."""
+    looked = min(tm.stamp(at), *read_at.values())
     state["picture"] = {"started": min(read_at.values()), "ended": tm.stamp(tm.now()), "folders": frame.folders, "rules": frame.rules,
                         "rules_read": frame.rules_read,
                         "boxes": {k: {"read_at": done[k]["read_at"], "unfilled": done[k].get("unfilled", 0),
                                       **{f: done[k][f] for f in ("total", "top") if f in done[k]}} for k in read_at}}
     state.pop("cursor", None)
-    state["last_full_done"] = tm.stamp(at)
-    state["last_new_done"] = tm.stamp(at)
+    state["last_full_done"] = looked
+    state["last_new_done"] = looked
 
 
 def run_full(run: Run, state: dict[str, Any], folder: pathlib.Path, at: datetime, whole: bool) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
@@ -469,7 +486,7 @@ def run_full(run: Run, state: dict[str, Any], folder: pathlib.Path, at: datetime
     frame = mailbox_frame(run, state)
     heads_s = round(time.monotonic() - began, 1)
     picture = state.get("picture")
-    done, note = resume(folder, at, frame.folders)
+    done, note = resume(folder, at, frame, whole)
     began = time.monotonic()
     try:
         short = walk_boxes(run, frame, state, done, recent_edge(at), whole)
@@ -522,7 +539,8 @@ def round_record(at: datetime, ended: Ended, run: Run | None, notes: list[str], 
 
 def save_round(folder: pathlib.Path, state: dict[str, Any], record: dict[str, Any], events: list[dict[str, Any]], at: datetime) -> None:
     """판을 쓴다 — 바뀜마다 판의 때를 달고, 지금 모습에 마지막 판을 적고, 바뀜 → 접기 → 지금 모습 → 판 기록 차례로 쓴다. 지금 모습을 못
-    바꿔 끼우면 판 기록의 끝을 그것으로 바꾼다."""
+    바꿔 끼우면 판 기록의 끝을 그것으로 바꾼다. 바뀜을 먼저 쓰는 것은 그 사이 멈춰도 바뀜을 잃지 않게 하려는 것이고, 그렇게 남은 바뀜은 다음 판이
+    걷고 다시 적는다(`drop_unsettled`)."""
     for e in events:
         e["run"] = record["started"]
     state["last_run"] = {k: record[k] for k in ("started", "ended", "mode", "outcome") if k in record}
@@ -530,12 +548,31 @@ def save_round(folder: pathlib.Path, state: dict[str, Any], record: dict[str, An
         if k in record:
             state["last_run"][k] = record[k]
     try:
+        if record["outcome"] in (DONE, FIRST, PARTIAL):   # 메일을 견준 판만 — 멈춘 판은 그 바뀜을 다시 못 낸다
+            drop_unsettled(folder, state)
+            if state.get("generation"):
+                events = [{**e, "base": state["generation"]} for e in events]
+            state["generation"] = secrets.token_hex(8)
         st.append(folder / C.EVENTS_FILE, events)
         compact(folder, state, at)
         st.write_json(folder / C.STATE_FILE, state)
     except st.SwapFailed as exc:
         record["outcome"], record["note"] = SWAP, str(exc)
     st.append(folder / C.RUNS_FILE, [record])
+
+
+def drop_unsettled(folder: pathlib.Path, state: dict[str, Any]) -> None:
+    """바뀜은 적었는데 지금 모습을 못 바꿔 끼운 판의 바뀜을 걷는다 — 이번 판이 같은 옛 모습과 다시 견주어 그 바뀜을 또 낸다. 그런 바뀜은 견준 지금
+    모습의 표(`base`)가 아직 그대로인 줄이다 — 바꿔 끼운 판은 표(`generation`)를 새로 짓는다."""
+    if not state.get("generation"):
+        return
+    try:
+        rows, _ = st.read_jsonl(folder / C.EVENTS_FILE)
+    except st.Unreadable:
+        return                               # 못 읽은 기록은 새로 쓰지 않는다 — 두 번 적히는 쪽이 기록을 잃는 쪽보다 가볍다
+    kept = [r for r in rows if r.get("base") != state["generation"]]
+    if len(kept) != len(rows):
+        st.rewrite_jsonl(folder / C.EVENTS_FILE, kept)
 
 
 def compact(folder: pathlib.Path, state: dict[str, Any], at: datetime) -> None:

@@ -1,6 +1,5 @@
-"""시계의 작업 스케줄러 손 — 작업 하나(`TASK_NAME`)가 보고 시각마다 하루 한 번과 로그온할 때 `clock.py tick` 을 창 없이(pythonw) 부르게 정의를
-짓고, 보고 시각표가 바뀌면 걸린 시계를 따라 고친다. 작업의 틀과 schtasks 를 띄우고 푸는 몸은 `task_base` 가
-든다. 왜 되풀이하지 않나는 `references/DESIGN-unattended.md` 「정한 시각의 보고」가 든다.
+"""윈도 작업 스케줄러가 언제 시계를 깨우나를 정한다 — 보고 시각마다 하루 한 번 · 로그온한 뒤 한 번 · 로그인을 돌려줄 때 한 번이고, 보고 시각이 바뀌면 걸린 작업도 고치되 손으로 고친 작업은 안 건드린다. 작업의 틀과 schtasks 를 띄우고 푸는 몸은
+`task_base` 가 든다. 왜 되풀이하지 않나는 `references/DESIGN-unattended.md` 「정한 시각의 보고」가 든다.
 
     xml = task_xml(times=["07:30"], home=경로, hand=경로, enabled=참)   # 등록할 정의(UTF-16 으로 쓴다)
     held, said = hung() · line = follow(home, times)                    # 걸린 시계를 읽는다 · 그 시각으로 다시 건다

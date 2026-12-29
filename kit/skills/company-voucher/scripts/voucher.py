@@ -1,4 +1,4 @@
-"""전자전표 스킬의 얇은 명령 — 곁의 손(``eacc.py``)으로 전자전표 모니터링에서 전표를 찾고, 한 건의 결재 흐름 · 첨부를 보고, 첨부를 받는다.
+"""전자전표 명령(find · show · save)의 몸 — 찾는 기간과 건수를 가리고, 답에 어느 칸(결재 시각 · 적요 · 금액)을 실을지와 첨부를 어느 폴더에 남길지를 정하고, 서버에는 곁의 ``eacc.py`` 로 묻는다.
 
 부르는 꼴 · 인자 · 종료 값은 ``--help`` 가 낸다. 짜임 — ``main`` 이 세션 전 거름(``GUARDS``)의 값을 세션 한 판(``ep_command.guarded_session``) 안에서 명령의 손(``HANDS``)에
 넘긴다. ``find`` 는 거르는 칸을 한 해씩 끊은 물음들(``pieces_of``)로 목록을 모아(``gather``) 줄로 고르고(``row_of``), ``show`` 는 전표마다의
@@ -377,11 +377,11 @@ def card(app, bill: str, raw: dict) -> dict:
 
 def save_files(app, files: list, folder: pathlib.Path) -> list:
     """첨부를 받아 폴더에 쓴다 — 한 건마다 ``{"path": 절대 경로}``, DRM 으로 감긴 파일이면 ``note`` 가 읽는 길을 이른다(company-mail 의
-    ``attachments.keep``). 저장 이름은 같은 곳의 ``attachments.file_names`` 가 가른다: 같은 이름이 둘이거나 그 폴더에 있던 파일과 겹치면 번호를
-    앞에 붙여 하나도 안 덮는다."""
+    ``attachments.keep``). 저장 이름은 같은 곳의 ``attachments.file_names`` 가 가른다: 같은 이름이 둘이면 번호를 앞에 붙인다. 그 폴더에 있던
+    파일은 ``keep`` 이 안 덮는다 — 같은 파일이면 그대로 쓰고 다르면 「이름 (2)」 로 남긴다."""
     attachments = ep_command.load("attachments", MAIL_SCRIPTS)
     folder.mkdir(parents=True, exist_ok=True)
-    names = attachments.file_names({no: f["name"] for no, f in enumerate(files, 1)}, reserved=tuple(p.name for p in folder.iterdir()))
+    names = attachments.file_names({no: f["name"] for no, f in enumerate(files, 1)})
     rows = []
     for no, f in enumerate(files, 1):
         path, note = attachments.keep(folder, names[no], f["name"], app.file(f["key"], f["name"]))

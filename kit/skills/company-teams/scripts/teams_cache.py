@@ -56,6 +56,7 @@ class Message:
     by: str = ""         # 보낸 사람의 회사 계정 id — 앱이 안 적었으면 빈 글자
     pictured: bool = False                    # 보낸 사람이 붙인 그림이 있다 — 그림은 못 읽는다
     files: tuple[tuple[str, str], ...] = ()   # 붙은 파일마다 (이름, 링크) — 앱이 적은 꼴을 못 알아보면 비어 있다
+    boxed: str = ""                           # 답장 상자 말고 함께 든 상자의 글 — 전달하거나 따온 남의 글
 
     @property
     def own(self) -> str:
@@ -261,6 +262,7 @@ def number_field(v: bytes, key: bytes) -> float | None:
 TAG = re.compile(r"<[^>]+>")
 SPACE = re.compile(r"\s+")
 QUOTE = re.compile(r"<blockquote\b[^>]*>(?:(?!<blockquote\b).)*?</blockquote>", re.S | re.I)   # 가장 안쪽 인용 하나
+QUOTES = re.compile(r"<blockquote\b.*(?:</blockquote>|$)", re.S | re.I)      # 첫 인용의 머리부터 끝 인용의 꼬리까지
 QUOTE_OPEN = re.compile(r"<blockquote\b.*", re.S | re.I)                                       # 안 닫힌 인용 — 끝까지 인용으로 친다
 WRITTEN = (                                    # 꾸밈을 글자로 — 이 차례다. 나머지 꾸밈은 벗긴다
     (SPACE, " "),
@@ -281,7 +283,7 @@ def plain(body: str) -> str:
 
 
 def own_part(body: str) -> str:
-    """이 글에서 보낸 사람의 몫만 — 답장 · 전달 · 따옴 상자를 다 뗀다. 남의 말이 여기 섞이면 남이 부른 것에 봇이 움직인다."""
+    """이 글에서 보낸 사람의 몫만 — 답장 · 전달 · 따옴 상자를 다 뗀다. 남의 말이 여기 섞이면 남이 부른 것에 에이전트가 움직인다."""
     n = 1
     while n:
         body, n = QUOTE.subn(" ", body)
@@ -343,7 +345,7 @@ def message_of(v: bytes) -> Message | None:
         return None
     body = text_field(v, b"content") or ""
     said, quoted, preview = split_reply(body)
-    own = own_part(body)
+    own, boxes = own_part(body), QUOTES.search(said)
     return Message(
         conv=conv,
         cmid=text_field(v, MESSAGE_KEY) or str(at),
@@ -361,6 +363,7 @@ def message_of(v: bytes) -> Message | None:
         by=person_of(v),
         pictured=bool(PICTURE.search(own)),
         files=files_of(v),
+        boxed=as_typed(boxes[0]) if boxes else "",
     )
 
 

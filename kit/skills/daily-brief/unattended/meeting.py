@@ -1,5 +1,6 @@
-"""회의 직전에 읽는 한 장 — 그 회의에 걸린 것을 메일 · 일정 · 채팅 · 문서함에서 한 번에 찾아 자료 한 장으로 묶고(`keep`), 이름이 안 걸린 것을 다른 말로 더 찾고(`find`) 회사 밖의 쪽을
-열고(`web`) 드는 것을 펴고(`more`), 지은 글을 그 자료에 맞대어 읽으실 한 장(HTML)으로 만든다(`page`). 어떻게 짓나는 곁의 `meeting.md` 가 든다. 사람이 청하거나 누를 때만 돈다. 메일 · 일정은 읽기만 하고 아무에게도 안 보낸다.
+"""회의 한 장을 짓는 명령 — 어느 회의인지 못 정하면 고르실 것을 대고, 자료를 묶고, 다른 말로 더 찾고, 회사 밖의 쪽을 열고, 번호로 짚은 메일 · 문서를 펴고, 지은 글에 고칠 것이 없으면 HTML 한 장으로 저장해 띄운다. 저마다의 일은
+`meeting_find`(회의 찾기) · `meeting_sources`(자료 모으기) · `meeting_gaps`(맞대기) · `meeting_page`(그리기)가 든다. 메일 · 일정은 읽기만 하고 아무에게도 안 보낸다. 사람이 청하거나 누를 때만 돈다. 메일
+· 일정은 읽기만 하고 아무에게도 안 보낸다.
 
     meeting.py [--dir 폴더] keep [회의 이름의 낱말 …] [--day YYYY-MM-DD] [--at HH:MM] [--unlisted]
     meeting.py [--dir 폴더] find <묶음> <말> [<말> …] [--until YYYY-MM-DD]
@@ -43,7 +44,7 @@ from secretary_base import home, utf8_out
 from senders import name_of
 from waited import NOW, held, mark, waited
 
-DAYS = {"오늘": 0, "내일": 1, "모레": 2}
+DAYS = {"오늘": 0, "내일": 1, "모레": 2}  # 날을 부르는 말이 오늘에서 며칠 뒤인가
 LOOK_S = 60.0                                   # 그날 일정을 이어 읽는 한도
 EYES = ("전제.md", "곁.md")                       # 두 눈이 찾은 것을 적는 자리 — `meeting-premise.md` · `meeting-beside.md` 가 이 이름을 댄다
 LINK_S = 15.0                                   # 문서함 문서의 보기 링크 하나를 기다리는 한도

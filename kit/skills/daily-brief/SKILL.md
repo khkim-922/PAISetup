@@ -5,6 +5,10 @@ description: "사내 메일과 일정에서 지금 보실 것을 골라 까닭�
 
 # 지금 보실 것을 보고한다
 
+<!-- drawn:fix-line · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
+> 고치는 일 — 이 스킬의 동작을 고치거나 코드를 찾는 일이면 `scripts/README.md` 한 장만 읽는다. 글을 고칠 일인지 코드를 고칠 일인지, 어느 파일의 어느 값인지가 거기서 정해진다
+<!-- /drawn:fix-line -->
+
 <!-- drawn:head · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
 > 회사 일 — 손대기 전에 회사 일 지도 `<이 스킬>/../company-work/MAP.md` 를 읽고 그 차례대로 간다(company-work 는 같은 스킬 자리에 선 이 스킬의 형제 폴더다)
 !`python -X utf8 -I "${CLAUDE_SKILL_DIR}/../company-work/scripts/now.py" who 2>/dev/null`
@@ -64,7 +68,7 @@ mailbox-work 의 [「비서 셋」](../mailbox-work/SKILL.md#비서-셋--업무-
 - **보고 시각 · 시계 · 이메일 보고 · 문서함 읽기 · 쓰는 앱을 바꾸시는 말** — 「보고 시각 바꿔 줘 · 점심에도 보고해 줘」는 바꾼 시각표 전부로 `at HH:MM [HH:MM …]` ·
   「아침 보고 내려 줘 · 보고 그만 받을래」는 `off` · 「시계도 꺼 줘」는 `unregister` · 「보고 메일로도 보내 줘 · 그만」은 `away on|off` ·
   「아침 보고에서 문서함 첨부는 열지 마 · 문서함도 읽어 줘」는 `ecm off|on` ·
-  「보고는 Copilot 으로 해 줘 · Claude 로 해 줘 · 회사 API 로 해 줘 · 한도가 찼으니 다른 앱으로 해 줘」는 `copilot on|off` 이다(Teams 의 척척박사도 함께 바뀐다) — 다 `python -X utf8 -I "<이 스킬>/unattended/clock.py"` 의 하위 명령이고,
+  「보고는 Copilot 으로 해 줘 · Claude 로 해 줘 · 회사 API 로 해 줘 · 한도가 찼으니 다른 앱으로 해 줘」는 `copilot on|off` 이다(Teams 에이전트도 함께 바뀐다) — 다 `python -X utf8 -I "<이 스킬>/unattended/clock.py"` 의 하위 명령이고,
   부르고 끝 줄을 전한다. 대화에서 시각을 처음 거는 것은 `first-setup.md` 의 차례다(보고 창의 「보고 맞추기」에서 직접 거시기도 한다). 보고 시각을 걸거나 바꾼
   명령은 나온 줄을 다 전한다 — 비서의 로그인이 끊는 화면이 그 첫 줄에 선다. 보고 시각을 거는 것이 곧 그 로그인과 돌려주기라 따로 여쭙지 않는다
 - **「그 약속 넣어 줘」 · 「3일 3시로 넣어 줘」** — 카드가 「그 사이 바뀌어 넣지 않았습니다」 · 「확인하지 못했습니다」 · 「시각이 없어 넣지

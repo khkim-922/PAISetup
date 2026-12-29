@@ -13,6 +13,8 @@
 $PROCESS_OF = @{ 'Word' = 'WINWORD'; 'Excel' = 'EXCEL'; 'PPT' = 'POWERPNT' }
 
 $XL_NO_LINK_UPDATE = 0             # 엑셀 열기 — 바깥 연결을 새로 고치지 않는다
+$OLE_MAGIC = 'D0-CF-11-E0-A1-B1-1A-E1'   # OLE 복합 문서의 첫 8 바이트
+$PPT_NO_PASSWORD = ':: :: '        # 파워포인트가 경로 뒤에서 받는 「::문서 암호::쓰기 암호」 — 둘 다 빈칸 하나라 암호 걸린 덱이 곧 진다
 
 # 오피스 사용자 설정의 뿌리 — 아래에 판(16.0 따위)마다 앱의 옵션 · 복구 기록이 산다
 $OFFICE_USER_ROOT = 'HKCU:\Software\Microsoft\Office'

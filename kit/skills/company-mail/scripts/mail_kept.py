@@ -1,4 +1,4 @@
-"""받아 두는 것 — 받아 둔 것의 자리 · 주소록의 회사 값 · 회사 값마다 받아 둔 조직도(읽기 · 새로 받기 · 남기기).
+"""이 PC 에 받아 두는 조직도 · 쓰는 사람의 회사 값의 자리를 정하고 조직도를 언제 다시 받나를 가른다 — `ORG_EDITION` 이 바뀌면 PC 마다 한 번 새로 받고, 그 사이에는 받아 둔 옛 조직도로 받는 사람을 잇는다.
 
 부르는 꼴::
 
@@ -35,9 +35,10 @@ import inbox
 
 DEFAULT_COMPANY = "poscochem(02)"   # 쓰는 사람의 회사를 아직 모를 때의 회사 값 — 조직도 고름 상자의 값(메일함마다 다르다)
 MY_COMPANY_FILE = "my-company.json"   # 알아 둔 쓰는 사람의 회사 값 — 형제 스킬 company-directory 의 identity.py 가 알아 적고, 여기는 읽는다
-MY_COMPANY_FORMAT = 1         # 그 파일의 꼴 번호
+MY_COMPANY_FORMAT = 1         # 알아 둔 쓰는 사람의 회사 파일의 꼴 번호
 ORG_EDITION = "2026-12-16"    # 조직도 판(YYYY-MM-DD — 값이 달라지기만 하면 된다) — 다시 받으라는 신호. 관리자는 서버의 조직도가 새로 선 것을 본 뒤 이 글자만 바꿔 릴리스로 내고,
-                              # 조직도는 각 PC 가 서버에서 받는다. PC 마다 판이 바뀐 뒤 처음 쓸 때 한 번 받고 이 값이 같은 동안 다시 안 받는다. 그 사이에 새로 받으려면 --fresh
+                              # 조직도는 각 PC 가 서버에서 받는다. PC 마다 판이 바뀐 뒤 처음 쓸 때 한 번 받고 이 값이 같은 동안 다시 안 받는다. 그 사이에 조직도를
+                              # 새로 받으려면 찾기의 --fresh — 같은 글자로 낡음을 가르는 주소록 스킬의 신원 표(identity.py)와 알아 둔 회사는 --fresh 를 안 탄다
 NO_EXPIRY = float("inf")      # ep_command.kept 의 쓰는 날 — 받아 둔 판의 낡음은 날이 아니라 ORG_EDITION 이 가른다
 ORG_CACHE_DIR = ".company-mail"   # 받아 둔 조직도 · 메일함 주소의 자리 — 홈 아래(임시 폴더는 정리 도구가 지운다)
 DATA_ROOT_DIR = "company-mail"         # 데이터 뿌리(설치기가 심는다 — ep-login 의 data_root) 아래 받아 둔 자리 이름 — 홈 아래 ``ORG_CACHE_DIR`` 의 점 없는 이름

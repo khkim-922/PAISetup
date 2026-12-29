@@ -1,6 +1,5 @@
-// 평소 Edge 의 로그인을 읽는 바탕 — 이 윈도 로그온의 열쇠와 세 기록(평소 걸음을 해 봤다 · 평소 로그인이 섰다 · SSO 가 안 선다), 평소 Edge 를 보는 눈과 그 가름,
-// 그리고 그것들로 「이 로그온에 평소 EP 로그인이 한 번 섰나」를 아무것도 안 열고 가리는 답(ordinaryLogin), 평소 Edge 에 주소 하나를 여는 손(openOrdinary).
-// 입구(ep_login.js)와 그 답을 빌려 주는 문(ordinary_status.js) · 사람에게 주소를 띄우는 문(person_open.js)이 싣는다.
+// 이 윈도 로그온에 사람이 평소 Edge 에서 EP 에 로그인했나의 답을 낸다 — 이 PC 에 남기는 기록(해 봤다 · 섰다 · 자동 로그인이 안 선다 · 연 탭 · 배운 탭 제목)의 자리와 읽는 법, 탭을 몇 번 보고 믿나, 평소 Edge 에 주소를 여는 법이
+// 여기 있고, 그 답으로 무엇을 하나는 `ep_login.js` 가 정한다.
 //
 // 내는 것
 //   logonKey() · readMark() · writeMark(key) · readStood() · writeStood(key) · readNoSso() · writeNoSso(key) — 로그온 열쇠와 세 기록(평소 걸음을
@@ -40,7 +39,7 @@ const EYE_GAP_MS = 300;               // 평소 Edge 의 물음 창을 다시 �
 
 const LOOK_TRIES = 3;                 // 평소 Edge 의 탭을 못 읽었을 때 다시 읽는 수 — 물음 창이 잠깐 떠 탭 줄을 가린 판을 넘긴다
 
-const LOOK_GAP_MS = 700;              // 그 다시 읽는 사이
+const LOOK_GAP_MS = 700;              // 평소 Edge 의 탭을 못 읽었을 때 다시 읽기까지 쉬는 사이(ms)
 
 const STEADY = 3;                     // 「EP 포털 탭이 있다」를 믿기까지 잇달아 같아야 하는 읽기 수 — 한 번 본 것은 넘어가는 중일 수 있다
 

@@ -1,0 +1,63 @@
+"""에이전트가 방에서 처음 말할 때 누구의 에이전트인지 밝히는 한 줄 — 사람이 읽고, 다른 분의 에이전트도 이 줄로 누구의 에이전트인지 안다.
+
+부르는 꼴::
+
+    text = introduced(bot, conv, text)   # 그 방에서 처음이면 앞의 표 뒤에 소개를 넣은 글, 아니면 그대로
+    met(bot, conv)                       # 소개가 그 방에 섰다고 적는다
+    spoke(bot, conv)                     # 이 방에서 소개한 적이 있나
+    whose(messages)                      # {글을 보낸 에이전트: 켠 사람의 이름} — ``sender_of(m)`` 이 열쇠다
+"""
+
+from __future__ import annotations
+
+import re
+
+import agent_connector as C
+import agent_marks as M
+import agent_settings as S
+import teams_cache as T
+from teams_body import called_name
+from teams_shelf import shelf
+
+MET = "met.json"      # 소개한 방 → 그때의 앱 번호(등록 전이면 이름). 등록하거나 이름이 바뀌면 다시 소개한다
+LINE = "안녕하세요. {owner} 님의 Teams 에이전트 {name}입니다."
+SAID = re.compile(re.escape(LINE).replace(r"\{owner\}", r"(.{1,60}?)").replace(r"\{name\}", r".{1,60}?"))
+
+
+def _name(bot: str, conv: str) -> str:
+    return C.face_name(bot) or S.alias_of(conv)
+
+
+def _as(bot: str, conv: str) -> str:
+    return C.app_of(bot) or _name(bot, conv)
+
+
+def owner_name() -> str:
+    try:
+        return next((called_name(m.sender) for m in reversed(shelf.read().messages) if m.mine and m.sender), "")
+    except T.CacheError:
+        return ""
+
+
+def spoke(bot: str, conv: str) -> bool:
+    return S.load(S.of_bot(bot, MET), {}).get(conv) == _as(bot, conv)
+
+
+def introduced(bot: str, conv: str, text: str) -> str:
+    if spoke(bot, conv) or not (owner := owner_name()):
+        return text
+    head, mark, said = text.partition("]") if M.any_bot(text) else ("", "", text)
+    return f"{head}{mark} {LINE.format(owner=owner, name=_name(bot, conv))}\n{said.lstrip()}".lstrip()
+
+
+def met(bot: str, conv: str) -> None:
+    with S.HELD:
+        S.save(S.of_bot(bot, MET), {**S.load(S.of_bot(bot, MET), {}), conv: _as(bot, conv)})
+
+
+def sender_of(m: T.Message) -> str:
+    return m.by or m.sender
+
+
+def whose(messages: list[T.Message]) -> dict[str, str]:
+    return {sender_of(m): said[1] for m in messages if not m.mine and M.any_bot(m.own) and (said := SAID.search(m.own))}

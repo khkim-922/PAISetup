@@ -1,6 +1,6 @@
 ﻿<#
-    ECM 에이전트가 Adobe Reader · Acrobat 에 띄운 pdf 들을 닫는다 — 앞 탭이 모델이 연 탭인 동안 그 탭을 닫고, 사람의 탭이 앞에 서면
-    멈추며, 남은 탭이 없을 때만 앱을 끈다.
+    읽느라 Adobe Reader · Acrobat 에 띄운 pdf 탭을 앞에 있는 동안만 Ctrl+W 로 닫는다 — 사람의 탭이 앞에 서면 안 건드리고 남겨 두었다가 다음에 닫고, 남은 탭이 없으면 앱도 끄며, 새로 선 탭 가운데 어느 것을 이번 pdf 로 보나와 키를
+    몇 번까지 다시 보내나가 여기서 정해진다.
 
     부르는 꼴:
         powershell -NoProfile -File close_acrobat.ps1 -Peek [-ProcessNames AcroRd32,Acrobat]
@@ -14,7 +14,8 @@
     ``-Peek`` 은 받기 전에 부른다 — 떠 있는 Reader 의 인스턴스 · 탭 자리들(쉼표로 잇는다) · 앞 탭 제목을 「인스턴스|자리들|제목」 한 줄로
     내고 끝난다(Reader 가 없으면 「0:0||」 · 그때는 무거운 형 짓기를 안 한다). 그 줄을 닫을 때 ``-Before`` 로 넘기면, 같은 인스턴스에
     받기 전에 없던 탭 하나가 앞에 서거나 Reader 가 새로 떠 탭이 서는 순간을 이번 파일의 탭으로 받는다 — 앞 탭이 바뀐 것만 보면 사람이 그
-    사이 누른 제 탭을 이번 파일로 받는다. ``-Before`` 가 없으면 앞 제목이 파일 이름이 될 때만 받는다.
+    사이 누른 제 탭을 이번 파일로 받는다. 앞 제목이 파일 이름이어도 받기 전부터 있던 탭이면 안 받는다(같은 문서를 사람이 열어 두었을 수
+    있다). ``-Before`` 가 없으면 앞 제목이 파일 이름이 될 때만 받는다.
 
     ``-Names`` 는 모델이 연 탭들(장부 — close.json 의 ``name_sep`` 로 잇는다)이고, ``-Instance`` 는 그 장부가 묶인 Reader 인스턴스(PID 와 시작 시각의
     FILETIME)다. 떠 있는 Reader 가 그 인스턴스가 아니면 장부는 버리고 이번 탭만 모델 것으로 센다 — 장부는 부르는 쪽(ecm.py)이 들고, 이
@@ -61,7 +62,7 @@ Remove-Variable CLOSE
 $VIEW_SEP = "`t"                               # 탭 하나 안에서 제목과 탭 자리를 가르는 글자 — 창 제목에 안 든다
 $NO_READER = '0:0'                             # Reader 가 없을 때 내는 인스턴스 열쇠 — 실제 인스턴스 열쇠와 안 겹친다
 $POLL_MS = 500
-$SETTLE_MS = 2000                              # 창 닫기 뒤 앱이 끝날 때까지의 한 눈금
+$SETTLE_MS = 2000                              # 빈 Reader 를 끈 뒤 다 꺼지기를 보는 눈금(ms · 다섯 배까지 기다린다)
 $KEY_WAIT_MS = 10000                           # Ctrl+W 하나 뒤 탭이 줄 때까지 · 키를 보내기 전 Reader 가 답할 때까지 — 큰 pdf 를 그리는 동안 늦다
 $KEY_TRIES = 3                                 # Reader 가 답하는데 탭이 안 줄면 같은 앞 탭에 키를 다시 보내는 횟수(탭 수로 잴 때만)
 $ANSWER_MS = 1000                              # Reader 가 메시지 하나에 답하기를 기다리는 시한 — 넘기면 멈춘 것으로 친다
@@ -147,12 +148,13 @@ function Get-InstanceKey($Reader) {
 }
 
 function Get-FrontName($Reader) {
-    <# 앞 탭의 제목 — 창 제목에 문서 이름이 없으면(탭 0) 빈 글자 #>
+    <# 앞 탭의 제목 — 창 제목에 문서 이름이 없으면(탭 0) 빈 글자. 장부의 탭들을 잇는 글자($NAME_SEP)가 제목에 들면 빈칸으로 바꾼다 —
+       장부의 제목도 견줄 앞 탭도 다 이 함수에서 나와 같은 꼴로 견준다 #>
     $Reader.Refresh()
     $title = [string]$Reader.MainWindowTitle
     $at = $title.LastIndexOf($TITLE_TAIL)
     if ($at -lt 0) { return '' }
-    return $title.Substring(0, $at)
+    return $title.Substring(0, $at).Replace($NAME_SEP, ' ')
 }
 
 function Get-Views($Reader) {
@@ -194,7 +196,7 @@ function Test-Answers($Reader) {
 }
 
 function Wait-ForTab([string]$Name, [string]$Before, [datetime]$Deadline) {
-    <# 에이전트가 띄운 이번 파일의 탭이 앞에 설 때까지 기다린다 — 앞 제목이 파일 이름이거나, ``-Before`` 를 받았으면 새로 뜬 Reader 에
+    <# 에이전트가 띄운 이번 파일의 탭이 앞에 설 때까지 기다린다 — 앞 제목이 파일 이름이거나(``-Before`` 때 있던 탭은 뺀다), ``-Before`` 를 받았으면 새로 뜬 Reader 에
        탭이 섰거나 같은 인스턴스에 받기 전에 없던 탭 하나가 앞에 섰을 때다(앞 탭의 자리를 못 가리는 앱이면 탭이 하나 늘고 앞 제목이
        바뀌었을 때). (Reader, 받은 앞 탭)을 내고, 시한이 끝나면 (마지막에 본 Reader 또는 $null, $null)을 낸다 #>
     $beforeKey, $beforeViews, $beforeTitle = if ($Before) { $Before -split [regex]::Escape($NAME_SEP), 3 } else { '', '', '' }
@@ -204,7 +206,9 @@ function Wait-ForTab([string]$Name, [string]$Before, [datetime]$Deadline) {
         $seen = Find-ReaderInstance
         if ($seen) {
             $front = Get-Front $seen
-            if ($front.Title -eq $Name) { return $seen, $front }
+            # 받기 전부터 있던 탭 — 이름이 같아도 이번 파일이 아니다(탭 자리를 못 가리는 앱이면 View 가 0 이라 안 걸린다)
+            $old = $front.View -and $known -contains $front.View -and (Get-InstanceKey $seen) -eq $beforeKey
+            if ($front.Title -eq $Name -and -not $old) { return $seen, $front }
             if ($Before -and $front.Title) {
                 if ((Get-InstanceKey $seen) -ne $beforeKey) { return $seen, $front }
                 $views = Get-Views $seen

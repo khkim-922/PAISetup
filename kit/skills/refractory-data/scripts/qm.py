@@ -1,5 +1,5 @@
-"""품질관리(QM · ``qm.poscochemtech.com``) 검사실적의 손 — 화면 서비스로 받아 이 PC 의 원장(SQLite 한 파일)에 날 단위로 쌓고, SQL 로 골라
-JSON · MD 로 꺼낸다. 로그인이 없다 — 품질관리는 세션 없이 읽기를 받는다.
+"""품질관리(QM · ``qm.poscochemtech.com``) 검사실적의 명령 — 화면 서비스로 받아 이 PC 의 원장(SQLite 한 파일)에 날 단위로 쌓고, SQL 로 골라 JSON · MD 로 꺼내고, 로트마다의 공정 추적(``lot_trace``)을
+다시 짓는다. 로그인이 없다 — 품질관리는 세션 없이 읽기를 받는다.
 
 부르는 꼴 · 명령마다의 인자 · 종료 값은 ``--help`` 가 낸다. 이 머리말은 고치는 사람이 읽는 계약만 든다.
 
@@ -274,7 +274,7 @@ def main(argv=None) -> int:
     """명령 하나 — JSON 답 하나와 종료 값."""
     ep_command.utf8_out()
     args = parser().parse_args(argv)
-    return ep_command.finish(lambda app: HANDS[args.command](args), "qm", HERE,
+    return ep_command.finish(lambda app: ledger_cli.kept(ledger_path(), args, lambda: HANDS[args.command](args)), "qm", HERE,
                              app_error="QmError", args_errors=("BadLedger", "Busy"))
 
 

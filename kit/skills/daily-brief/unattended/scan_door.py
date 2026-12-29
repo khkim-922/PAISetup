@@ -1,5 +1,5 @@
-"""스캔 이음 — 형제 스킬 mailbox-scan 의 두 문(`scan.py status --json` · `scan.py run --now --wait`)을 부르고 그 답을 읽는 한 자리. 문의 칸과 뜻은
-그 스킬의 설계 「status --json · run --wait」이 든다. 사용자 폴더(스캔이 내준 답)와 회사 메일 손(형제 폴더)의 자리도 여기서 정한다.
+"""보고를 띄우기 앞에 메일함 스캔을 「지금 한 판」 청하고 그 판이 돌았나 · 사내 세션이 살았나의 답을 받는다 — 앞 판이 안 끝났나 · 멈췄나 · 못 불렀나를 가르고, 사용자 폴더와 회사 메일 손이 어디 있나도 여기서 찾는다. 사용자 폴더(스캔이 내준 답)와
+회사 메일 손(형제 폴더)의 자리도 여기서 정한다.
 
     home = home_of(args.dir) · hand, missing = mail_hand(args.hand)
     answer, missed = ask_round(hand, since)     # 「지금 한 판」을 청해 그 판의 세션 답 — 안 돌았으면 (None, 까닭)"""

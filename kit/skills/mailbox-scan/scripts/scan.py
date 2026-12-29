@@ -1,5 +1,5 @@
-"""메일함 스캔 — 회사 메일 손을 명령으로 불러 메일함의 지금을 사용자 폴더에 쌓는다. 판은 일일 보고의 시계가 보고 시각에 청하거나 대화가
-돌린다.
+"""메일함을 지금 한 판 다시 읽기(`run`)와 마지막 판 보기(`status`)의 명령을 받아 나누고 도움말을 낸다 — 한 판을 도는 차례는 `scan_round`, 마지막 판의 줄은 `scan_status` 가 들고, 쌓인 메일을 읽어 보이는 명령은
+`reader` 다. 판은 일일 보고의 시계가 보고 시각에 청하거나 대화가 돌린다.
 
     python -X utf8 -I scan.py run [--full] [--now] [--hand <mail.py>] [--wait 초]
     python -X utf8 -I scan.py status [--json]

@@ -53,7 +53,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 | VS Code | VS Code | 다른 작업에도 쓰는 편집기입니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | GitHub CLI | GitHub CLI | 다른 작업에도 쓸 수 있습니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | 메일 비서의 예약 작업과 기록 | 예약 작업 \mail-secretary\mailbox-scan · 예약 작업 \mail-secretary\daily-brief · ~\AppData\Local\mail-secretary · D:\paisetup-data\mail-secretary | PC 를 넘길 때는 지우세요 | [메일 비서가 건 작업과 그 기록](#메일-비서가-건-작업과-그-기록) |
-| Teams 봇 척척박사의 작업과 기록 | 예약 작업 \company-teams-bot · ~\AppData\Local\company-teams-ai · D:\paisetup-data\company-teams-ai | PC 를 넘길 때는 지우세요 | [Teams 봇의 작업과 기록](#teams-봇의-작업과-기록) |
+| 나의 Teams 에이전트의 작업과 기록 | 예약 작업 \company-teams-bot · ~\AppData\Local\company-teams-ai · D:\paisetup-data\company-teams-ai | PC 를 넘길 때는 지우세요 | [Teams 에이전트의 작업과 기록](#teams-에이전트의-작업과-기록) |
 | 문서에서 뽑은 글과 이미지 문의 기록 | ~\.drm-read-text · ~\.company-ecm-text · ~\.image-gate · D:\paisetup-data\drm-office-read · D:\paisetup-data\company-ecm | PC 를 넘길 때는 지우세요 | [그림 문의 기록](#그림-문의-기록) · [읽어 둔 글자](#읽어-둔-글자) |
 | 암호화해 둔 회사 API 키 | ~\AppData\Local\Claude Code Setup\company-key.dpapi | PC 를 넘길 때는 지우세요 | [사외에서 다시 누르면](#사외에서-다시-누르면) |
 
@@ -152,19 +152,19 @@ Unregister-ScheduledTask -TaskPath '\mail-secretary\' -TaskName daily-brief -Con
 보고 창에서 맡긴 일이 쓴 파일은 작업 폴더(`~/repos/work`)의 `handed` 아래에 남는다. 메일의 제목 · 보낸 분 · 요약이 들었으니 PC 를 반납할
 때는 둘 다 지운다 — 걷어내기에서 이 칸을 고르면 이음과 D 의 비서 폴더를 함께 지운다.
 
-### Teams 봇의 작업과 기록
+### Teams 에이전트의 작업과 기록
 
-대화에서 Teams 봇 척척박사를 켜게 했으면 작업 스케줄러에 company-teams-bot 이 서서, 로그인할 때 봇을 다시 띄운다. 설치가 아니라 봇이 건 것이라 설치를 다시 눌러도 안
-걷힌다 — 스킬을 지우기 전에 AI 에게 「척척박사 꺼 줘」라고 하면 봇이 멈추고 이 작업도 지워진다. 스킬이 이미 없으면 아래 명령으로 지운다.
+대화에서 나의 Teams 에이전트를 켜게 했으면 작업 스케줄러에 company-teams-bot 이 서서, 로그인할 때 에이전트를 다시 띄운다. 설치가 아니라 에이전트가 건 것이라 설치를 다시 눌러도 안
+걷힌다 — 스킬을 지우기 전에 AI 에게 「Teams 에이전트 꺼 줘」라고 하면 에이전트가 멈추고 이 작업도 지워진다. 스킬이 이미 없으면 아래 명령으로 지운다.
 
 ```powershell
 Unregister-ScheduledTask -TaskPath '\' -TaskName company-teams-bot -Confirm:$false -ErrorAction SilentlyContinue
 ```
 
-봇의 설정과 기록(부르는 이름 · 켠 방 · 답한 때 · 업무 모드의 대화 번호 · 다른 분의 봇과 주고받은 부탁의 글과 파일 · 여럿이 함께 하는 일의 한 장과 함께 하는 분 · 맡기신 일의 한 장과 그 일로 여쭙고 답하신 말 · 봇의 아이콘 그림 · 웹 Teams 의 로그인 — 방의 채팅 글은 없다)은 `%LOCALAPPDATA%\company-teams-ai` 에, D 드라이브로 옮긴 사내 PC 는
+에이전트의 설정과 기록(부르는 이름 · 켠 방 · 답한 때 · 업무 모드의 대화 번호 · 다른 분의 에이전트와 주고받은 부탁의 글과 파일 · 여럿이 함께 하는 일의 한 장과 함께 하는 분 · 맡기신 일의 한 장과 그 일로 여쭙고 답하신 말 · 에이전트의 아이콘 그림 · 웹 Teams 의 로그인 — 방의 채팅 글은 없다)은 `%LOCALAPPDATA%\company-teams-ai` 에, D 드라이브로 옮긴 사내 PC 는
 `D:\paisetup-data\company-teams-ai` 에 남는다. PC 를 반납할 때는 지운다. 업무 모드로 나눈 말은 Claude · Copilot 이 제 대화 기록에 둔다. 다른 분께 받은 파일과 함께 쓰던 폴더는 작업 폴더의 `함께` 에 남는다.
 
-봇의 이름과 아이콘을 등록했으면 회사 계정과 Teams 에 앱이 남는다. 이 폴더를 지우기 전에 AI 에게 「봇 이름과 아이콘 걷어 줘」라고 하면 붙인 방에서 봇을 빼고 앱 · 봇 · 비밀 키를 함께 지운다. 폴더를 먼저 지웠으면
+에이전트의 이름과 아이콘을 등록했으면 회사 계정과 Teams 에 앱이 남는다. 이 폴더를 지우기 전에 AI 에게 「에이전트 이름과 아이콘 걷어 줘」라고 하면 붙인 방에서 에이전트를 빼고 앱 · 에이전트 · 비밀 키를 함께 지운다. 폴더를 먼저 지웠으면
 [Teams 개발자 포털](https://dev.teams.microsoft.com)의 Apps 와 Bot management 에서, 회사 계정 쪽은 [Entra 앱 등록](https://entra.microsoft.com)에서 손으로 지운다.
 
 ### 회사 스킬이 D 드라이브에 둔 데이터

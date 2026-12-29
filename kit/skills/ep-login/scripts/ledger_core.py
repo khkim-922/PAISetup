@@ -1,5 +1,5 @@
-"""원장 바탕 — 받은 표를 이 PC 의 SQLite 한 파일에 기간 칸(달 · 날) 단위로 쌓는 손들이 함께 쓰는 조각: 원장 이름의 꼴 · 원장마다의 잠금 ·
-쓰기 연결 · 읽기 전용 연결 · SELECT 하나 · 받아 둔 열 · 받은 기록 · SQL 이 짚은 기간과 그 기간의 안 받은 칸 · 큰 받기를 보내기 전에 멈추는 말. 망에 닿지 않는다.
+"""회사 숫자(SAP · MES · 품질)를 이 PC 에 쌓아 두고 다시 묻는 바탕이다 — 물은 기간에 안 받은 달 · 날을 가려내기, 같은 원장을 둘이 함께 못 받게 잠그기, 큰 받기를 보내기 전에 멈추고 묻는 시간의 문턱과 그 말이 여기 있고, 무엇을 어떻게
+받나는 그 숫자의 스킬이 정한다. 망에 닿지 않는다.
 
 부르는 꼴::
 
@@ -26,12 +26,18 @@ import os
 import pathlib
 import re
 import sqlite3
+import urllib.parse
 from typing import Callable, NamedTuple
 
 SAFE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")     # 원장 이름 — 밑줄로 시작하는 이름은 기록표(_months · _days) 자리라 안 받는다
 NAME = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
 QUOTED = re.compile(r"'(?:[^']|'')*'")
 OPERATOR = r"(?:[<>]=?|==?)"
+SELECT = re.compile(r"\bSELECT\b", re.IGNORECASE)
+PLAIN = re.compile(r"\bFROM\s+([^,()]+?)\s+WHERE\s+(.*)$", re.IGNORECASE | re.DOTALL)   # 표 하나와 WHERE — 이은 표 · 부질의는 안 맞는다
+UNSAFE = re.compile(r"--|/\*|\b(?:JOIN|CASE|UNION|INTERSECT|EXCEPT)\b", re.IGNORECASE)   # 주석 · 이은 표 · 갈래가 든 SQL 은 WHERE 의 짜임을 글로 안 가른다
+AFTER_WHERE = re.compile(r"\b(?:GROUP|ORDER|HAVING|LIMIT|WINDOW)\b|;", re.IGNORECASE)
+MARKED = re.compile(r"\x00(\d+)\x00")   # 견준 자리를 갈아 둔 표 — 몇째 자리인가
 COMPARE = re.compile(OPERATOR)   # 기간 견줌 하나 안의 견줌 — 없으면 BETWEEN · IN 이다
 LOCK_SUFFIX = ".lock"     # 원장 파일 곁의 원장마다의 잠금 — ``<파일>.<원장>.lock``
 BUSY_WAIT = 600           # 쓰기 연결이 다른 원장의 받기가 한 칸을 바꿔 끼우는 동안 기다리는 초 — 큰 칸 하나를 넣는 거래보다 넉넉히
@@ -117,8 +123,9 @@ class Writer:
 
 @contextlib.contextmanager
 def read_only(path: pathlib.Path):
-    """원장 파일의 읽기 전용 연결 — 원장을 바꾸는 문은 SQLite 가 거절한다(``sqlite3.Error``). 블록을 나가면 닫는다."""
-    ro = sqlite3.connect(f"file:{pathlib.Path(path).as_posix()}?mode=ro", uri=True)
+    """원장 파일의 읽기 전용 연결 — 원장을 바꾸는 문은 SQLite 가 거절한다(``sqlite3.Error``). 블록을 나가면 닫는다. 연결의 주소는 URI 라 폴더
+    이름의 「#」 · 「%」 · 「?」 를 싸서 준다."""
+    ro = sqlite3.connect(f"file:{urllib.parse.quote(pathlib.Path(path).as_posix(), safe='/:')}?mode=ro", uri=True)
     try:
         yield ro
     finally:
@@ -154,51 +161,107 @@ def _terms(period: Period) -> re.Pattern:
                       rf"|{v}\s*{OPERATOR}\s*{col}", re.IGNORECASE)
 
 
-def asked_period(sql: str, period: Period) -> tuple[str | None, str | None]:
-    """SQL 이 기간 열을 견준 값이 막은 기간의 (처음, 끝) — 막지 않은 쪽은 None 이다. 같다 · BETWEEN · IN 은 두 쪽을 다 막고, 크고 작다는
+def _asked(sql: str, period: Period) -> list[tuple[str | None, str | None, list[str] | None]]:
+    """SQL 이 기간 열을 견준 자리마다 막은 (처음, 끝, 짚은 칸들) — 막지 않은 쪽은 None 이다. 같다 · BETWEEN · IN 은 두 쪽을 다 막고, 크고 작다는
     값이 앞이어도(「'202510' <= _month」) 그 방향 한쪽만 막는다 — 등호 없는 견줌은 그 칸을 빼고 한 칸 안쪽이다. LIKE 의 앞 글자는 그 글자가
-    덮는 처음 ~ 끝을 막는다."""
-    lows, highs = [], []
+    덮는 처음 ~ 끝을 막는다. 짚은 칸들은 같다 · IN 에만 있다."""
+    out: list[tuple[str | None, str | None, list[str] | None]] = []
     for term in _terms(period).finditer(sql):
         text = term.group(0)
         like = re.search(r"LIKE\s*'(\d+)%'", text, re.IGNORECASE)
         if like:
             if (span := period.prefix(like.group(1))) is not None:
-                lows.append(span[0])
-                highs.append(span[1])
+                out.append((*span, None))
             continue
         values = [v for v in period.literal.findall(text) if period.valid(v)]
         if not values:
             continue
         op = COMPARE.search(text)
         if op is None or op.group(0).startswith("="):
-            lows.append(min(values))
-            highs.append(max(values))
+            between = op is None and re.search(r"\bBETWEEN\b", text, re.IGNORECASE)
+            out.append((min(values), max(values), None if between else values))
             continue
         inward = 0 if op.group(0).endswith("=") else 1
         if (op.group(0)[0] == ">") != text.startswith("'"):
-            lows.append(period.shift(values[0], inward))
+            out.append((period.shift(values[0], inward), None, None))
         else:
-            highs.append(period.shift(values[0], -inward))
-    return (min(lows) if lows else None, max(highs) if highs else None)
+            out.append((None, period.shift(values[0], -inward), None))
+    return out
+
+
+def asked_period(sql: str, period: Period) -> tuple[str | None, str | None]:
+    """SQL 이 기간 열을 견준 값이 막은 기간의 (처음, 끝) — 막지 않은 쪽은 None 이다(견준 자리마다의 막음은 ``_asked``)."""
+    asked = _asked(sql, period)
+    return min((a for a, _, _ in asked if a is not None), default=None), max((b for _, b, _ in asked if b is not None), default=None)
+
+
+def _split(text: str, word: str) -> list[str]:
+    """괄호 밖의 ``word``(AND · OR)로 가른 조각."""
+    parts, depth, start = [], 0, 0
+    for m in re.finditer(rf"[()]|\b{word}\b", text, re.IGNORECASE):
+        if m.group(0) in "()":
+            depth += 1 if m.group(0) == "(" else -1
+        elif depth == 0:
+            parts.append(text[start:m.start()])
+            start = m.end()
+    return [*parts, text[start:]]
+
+
+def _bound(text: str, cells: list[set | None]) -> set | None:
+    """WHERE 의 조건 하나가 줄을 가두는 칸 — 못 가두면 None. OR 은 두 쪽을 다 가둘 때만 그 칸을 모은 것이고, AND 는 가두는 쪽들이 함께 드는
+    칸이다. 견준 자리 하나만 든 조각이 바탕이라, NOT 이 붙었거나 다른 셈에 든 견줌은 가두지 않는 것으로 읽는다."""
+    if len(any_of := _split(text, "OR")) > 1:
+        got = [_bound(part, cells) for part in any_of]
+        return None if None in got else set().union(*got)
+    if len(all_of := _split(text, "AND")) > 1:
+        got = [b for part in all_of if (b := _bound(part, cells)) is not None]
+        return set.intersection(*got) if got else None
+    text = text.strip()
+    if text.startswith("(") and text.endswith(")"):
+        return _bound(text[1:-1], cells)
+    one = MARKED.fullmatch(text)
+    return cells[int(one.group(1))] if one else None
+
+
+def _picked(sql: str, period: Period) -> list[str] | None:
+    """SQL 이 짚은 칸 — 표 하나를 읽는 SELECT 하나의 WHERE 가 줄을 두 쪽 다 막은 견줌(같다 · IN · BETWEEN · LIKE)의 칸 안에 가두면 그 칸들이라,
+    띄엄띄엄 고른 사이의 칸은 안 든다. 가두는지 글로 못 가르면(크고 작다만 있다 · NOT · 다른 조건과의 OR · CASE · 부질의 · 이은 표) None —
+    처음 ~ 끝(``asked_period``)으로 센다. 넓게 세면 안 받은 칸을 한 번 더 말할 뿐이지만 좁게 세면 덜 찬 합을 찬 것으로 낸다."""
+    cells: list[set | None] = []
+
+    def mark(term: re.Match) -> str:
+        asked = _asked(term.group(0), period)
+        a, b, picks = asked[0] if asked else (None, None, None)
+        cells.append(None if a is None or b is None else set(period.span(a, b) if picks is None else picks))
+        return f"\x00{len(cells) - 1}\x00"
+
+    text = re.sub(r'"[^"]*"', '""', QUOTED.sub("''", _terms(period).sub(mark, sql)))
+    plain = PLAIN.search(text)
+    if not plain or UNSAFE.search(text) or len(SELECT.findall(text)) != 1:
+        return None
+    got = _bound(AFTER_WHERE.split(plain.group(2))[0], cells)
+    return None if got is None else sorted(got)
 
 
 def coverage(path: pathlib.Path, sql: str, period: Period, skip: frozenset = frozenset(), until: str | None = None) -> dict:
     """SQL 이 짚은 원장마다 그 기간의 (안 받은 칸, 받아 둔 칸) — 원장 → (안 받은 칸 목록, 받아 둔 칸 목록). 기간은 SQL 이 막은 처음 ~
-    끝(``asked_period``)이고, 막지 않은 처음은 그 원장에 받아 둔 처음 칸, 막지 않은 끝은 ``until``(없으면 받아 둔 끝 칸)이다. ``until`` 뒤의
+    끝(``asked_period`` — WHERE 가 줄을 짚은 칸 안에 가두면 그 칸만 · ``_picked``)이고, 막지 않은 처음은 그 원장에 받아 둔 처음 칸, 막지 않은 끝은 ``until``(없으면 받아 둔 끝 칸)이다. ``until`` 뒤의
     칸은 아직 받을 수 없어 안 센다. 받은 칸이 없는 원장과 ``skip`` 칸(기간 없는 원장의 한 칸)은 안 싣는다. 안 받은 칸은 원장에 줄이 없어
-    합에서 조용히 빠진다 — 부르는 쪽이 사람에게 말하거나 받게 한다."""
+    합에서 조용히 빠진다 — 부르는 쪽이 사람에게 말하거나 받게 한다. 원장 이름은 SQLite 처럼 대소문자를 안 가리고, 답의 열쇠는 받아 둔 이름이다."""
     low, high = asked_period(sql, period)
+    picked = _picked(sql, period)
     got: dict[str, set] = {}
     with read_only(path) as ro:
         for r in records(ro, period):
             got.setdefault(r["ledger"], set()).add(r[period.key])
     out = {}
-    for ledger in dict.fromkeys(NAME.findall(QUOTED.sub("''", sql))):   # 따옴표 안의 글(「ledger = 'product'」)은 원장을 짚지 않는다
+    known = {ledger.lower(): ledger for ledger in got}
+    for name in dict.fromkeys(n.lower() for n in NAME.findall(QUOTED.sub("''", sql))):   # 따옴표 안의 글(「ledger = 'product'」)은 원장을 짚지 않는다
+        ledger = known.get(name, name)
         have = got.get(ledger, set()) - skip
         if have:
             end = min(high or until or max(have), until) if until else (high or max(have))
-            span = period.span(low or min(have), end)
+            span = period.span(low or min(have), end) if picked is None else [c for c in picked if until is None or c <= until]
             out[ledger] = ([c for c in span if c not in have], [c for c in span if c in have])
     return out
 

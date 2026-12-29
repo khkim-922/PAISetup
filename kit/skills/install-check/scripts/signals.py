@@ -1,11 +1,14 @@
-"""모은 사실(``collect.gather`` 의 사전)에서 고정 규칙으로 신호를 뽑고, 신호로 바탕 판정을 낸다 — 셈하는 손가락이라 바깥에 안 닿는다.
+"""모은 사실(``collect.gather`` 의 사전)을 정한 규칙으로 판정한다 — 취약점 등급 · 공개된 때 · 서명 · 게시자 · 라이선스마다 몇 줄로 말하고 막음 · 확인 · 참고 가운데 무엇인지와 그 문장을 짓고, 그 신호만으로 바탕 판정을 낸다. 바깥에 안 닿는다.
 
 부르는 꼴 — ``extract(gathered, today)`` · ``baseline(signals)``.
 내는 것 — 신호 ``[{"level": block|check|info, "axis": company|security, "code", "text"}]`` 와 바탕 판정(``block`` · ``check`` · ``ok``).
 바탕 판정은 규칙이 본 데까지다 — 웹의 사고 보도 · 약관 · 설치 스크립트 본문은 모델이 읽고 판정을 올리거나 내린다.
 
-축이 둘이다 — ``company`` 는 회사 기준(유료 · 비상용 전용이면 깔 수 없다), ``security`` 는 보안 소견이다. 데이터가 없는 칸은 신호를
-내지 않는다 — 못 잰 것은 ``coverage`` 가 따로 든다.
+못 잰 것이 있으면 바탕 판정은 ``ok`` 가 아니다 — 그 답이 판정을 올릴 수 있던 원천(``UNMEASURED``) · 서명 · 실패한 Defender 검사 · 등급을 못 받은 취약점 · 목록의
+못 잰 줄은 「확인」 신호를 낸다.
+
+축이 둘이다 — ``company`` 는 회사 기준(유료 · 비상용 전용이면 깔 수 없다), ``security`` 는 보안 소견이다. 원천이 그런 칸을 안 주면
+신호를 내지 않는다.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ from datetime import datetime, timezone
 from consts import (
     HIGH_SEVERITIES,
     KIND_FILE,
+    KIND_GITHUB,
     KIND_WINGET,
     LIC_COPYLEFT,
     LIC_NONCOMMERCIAL,
@@ -29,6 +33,7 @@ from consts import (
     SIG_INFO,
     STALE_DAYS,
 )
+from targets import within
 
 COMPANY, SECURITY = "company", "security"
 PAID_PRICING = ("Trial", "Paid")
@@ -57,6 +62,15 @@ STATUS_RULES = {
     ),
     "fork": (SIG_INFO, "다른 저장소의 포크다 — 원본이 따로 있나 본다"),
     "unreached": (SIG_CHECK, "원천에 못 닿아 기본 사실을 못 받았다"),
+    "unread": (SIG_CHECK, "목록에 있는데 재지 못했다 — 무엇이 깔리는지 모른다"),
+}
+# 못 닿으면 판정을 올릴 답을 놓치는 원천(``coverage`` 의 이름) → 그래서 모르는 것. 참고만 내는 Scorecard, 비면 「못 가림」이 되는
+# 라이선스 원천, 그것만으로 위험을 못 가르는 내려받기 수(요청이 많으면 자주 막힌다)는 안 든다 — 「못 잰 원천」 줄이 댄다
+UNMEASURED = {
+    "OSV": "알려진 취약점 · 악성 판정이 있는지 모른다",
+    "deps.dev graph": "함께 깔리는 의존성의 취약점을 모른다",
+    "artifact download": "설치 때 도는 글 · 서명 · Defender 를 안 쟀다",
+    "PyPI simple": "PyPI 가 격리한 프로젝트인지 모른다",
 }
 NOT_FOUND = {
     "missing",
@@ -64,6 +78,7 @@ NOT_FOUND = {
     "unpublished",
     "parent-id",
     "unreached",
+    "unread",
     "security-holder",
 }
 SIGNATURE_BLOCK = ("HashMismatch",)
@@ -133,6 +148,57 @@ def _license(lic: dict, facts: dict) -> list[dict]:
     return found
 
 
+def _unmeasured(gathered: dict) -> list[dict]:
+    """못 잰 원천과, 목록이 댄 범위 밖의 판을 잰 것."""
+    found = [
+        _signal(
+            SIG_CHECK,
+            SECURITY,
+            "unmeasured",
+            f"{line['source']} 를 못 쟀다({line['reason']}) — {UNMEASURED[line['source']]}",
+        )
+        for line in gathered.get("coverage") or []
+        if not line["ok"] and line["source"] in UNMEASURED
+    ]
+    wanted = gathered["target"].get("wanted")
+    version = (gathered.get("facts") or {}).get("version")
+    if wanted and version and not within(wanted, version):
+        found.append(
+            _signal(
+                SIG_CHECK,
+                SECURITY,
+                "other-version",
+                f"목록이 대는 범위는 「{wanted}」 인데 잰 것은 최신 판 {version} 이다 — 깔릴 판을 못 쟀으니 그 판을 대어 다시 잰다",
+            )
+        )
+    return found
+
+
+def _unasked(gathered: dict) -> list[dict]:
+    """이 종류라서 아예 안 물은 것 — 원천이 안 드는 종류라 「못 잰 원천」 줄에도 안 선다."""
+    kind = gathered["target"]["kind"]
+    found = []
+    if kind in (KIND_FILE, KIND_GITHUB, KIND_WINGET):
+        found.append(
+            _signal(
+                SIG_INFO,
+                SECURITY,
+                "vulns-not-asked",
+                f"알려진 취약점은 안 물었다(취약점 목록 OSV 는 이 종류({kind})를 이름으로 안 든다) — 취약점이 없다는 뜻이 아니다. 웹에서 「이름 판 CVE」 로 찾아 판정에 넣는다",
+            )
+        )
+    if kind == KIND_GITHUB:
+        found.append(
+            _signal(
+                SIG_INFO,
+                SECURITY,
+                "files-not-checked",
+                "저장소의 사실만 봤다 — 받을 파일의 서명 · 해시 · Defender 는 안 쟀다. 사람이 파일을 받았으면 그 경로를 대어 다시 잰다",
+            )
+        )
+    return found
+
+
 def _vulns(gathered: dict) -> list[dict]:
     found = []
     target = (gathered["target"]["name"] or "").lower()
@@ -166,11 +232,22 @@ def _vulns(gathered: dict) -> list[dict]:
                         f"{v['severity']} 취약점 {v['id']} — {where}: {v['summary'] or ''}{fix}",
                     )
                 )
-        minor = [
-            v["id"]
+        rest = [
+            v
             for v in entry["vulns"]
             if not v["malicious"] and v["severity"] not in HIGH_SEVERITIES
         ]
+        minor = [v["id"] for v in rest if v["severity"]]
+        unrated = [v["id"] for v in rest if not v["severity"]]
+        if unrated:
+            found.append(
+                _signal(
+                    SIG_CHECK,
+                    SECURITY,
+                    "vuln-unrated",
+                    f"등급을 못 받은 취약점 {len(unrated)} 건 — {where}: {', '.join(unrated)} — osv.dev/<번호> 에서 심한지 본다",
+                )
+            )
         if minor:
             found.append(
                 _signal(
@@ -389,6 +466,15 @@ def _local(art: dict | None, local: dict | None, is_installer: bool) -> list[dic
             found.append(
                 _signal(SIG_INFO, SECURITY, "signed", f"서명자: {sig.get('signer')}")
             )
+        elif status not in SIGNATURE_CHECK:
+            found.append(
+                _signal(
+                    SIG_CHECK,
+                    SECURITY,
+                    "signature-unmeasured",
+                    f"디지털 서명을 못 쟀다: {sig.get('message') or status}",
+                )
+            )
     defender = local.get("defender") or {}
     if defender.get("verdict") == "threat":
         found.append(
@@ -404,9 +490,11 @@ def _local(art: dict | None, local: dict | None, is_installer: bool) -> list[dic
             _signal(SIG_INFO, SECURITY, "defender-clean", "Defender 검사: 위협 없음")
         )
     elif defender.get("verdict") in ("error", "unavailable"):
+        # 다른 백신이 맡은 PC 에서는 늘 안 돈다 — 그것까지 확인으로 올리면 그 PC 의 답이 다 「확인 필요」가 된다
+        failed = defender["verdict"] == "error"
         found.append(
             _signal(
-                SIG_INFO,
+                SIG_CHECK if failed else SIG_INFO,
                 SECURITY,
                 "defender-unmeasured",
                 f"Defender 검사를 못 했다: {defender.get('detail')}",
@@ -427,6 +515,8 @@ def extract(gathered: dict, today: datetime | None = None) -> list[dict]:
         not set(facts.get("status") or []) & NOT_FOUND
     ):  # 대상이 없으면 라이선스를 물을 것도 없다
         found += _license(gathered.get("license") or {}, facts)
+        found += _unasked(gathered)
+    found += _unmeasured(gathered)
     found += _vulns(gathered)
     found += _reputation(facts, gathered.get("scorecard"), today)
     found += _install_time(facts, gathered.get("artifact"))

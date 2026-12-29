@@ -1,4 +1,4 @@
-﻿#region 메일 비서 작업 다시 겨누기 — 걸린 일일 보고 시계 · 켜 둔 Teams 봇 · 아뜰리에 읽는 손이 업데이트 뒤에도 지금 판 스킬로 돌게 한다
+﻿#region 메일 비서 작업 다시 겨누기 — 걸린 일일 보고 시계 · 켜 둔 Teams 에이전트 · 아뜰리에 읽는 손이 업데이트 뒤에도 지금 판 스킬로 돌게 한다
 
 # 메일 비서가 거는 작업은 일일 보고 시계 하나다. 그 시계(`\mail-secretary\daily-brief`)는
 #   걸 때 한 홈의 입구와 회사 메일 손의 절대 경로를 명령줄에 굳혀, 그 홈이 이번 판을 못 받았거나 걷혔으면 기존 코드를 부르거나 아무것도 못 부른
@@ -8,8 +8,8 @@
 # ⚠ **한 홈에서만 부른다** — 홈마다 부르면 홈끼리 서로 제 쪽으로 시계를 다시 겨눈다.
 # ⚠ **홈에 깔린 사본을 부른다 — 짐의 사본이 아니다.** `adopt` 는 제 곁의 입구 · 손을 「이 홈」으로 본다 — 짐의 사본을 부르면 작업을 짐
 #   자리로 겨눈다. 부르는 자리는 「설정 저장소」 걸음 끝이다 — 개인 층이 홈에 마지막으로 놓은 뒤라야 이번 판의 사본이다.
-# Teams 봇(company-teams 의 척척박사)도 같은 까닭으로 같은 문을 부른다 — 켜 둔 봇은 뜬 때의 코드로 계속 돌고, 로그인할 때 봇을 다시 띄우는 작업도 한
-#   홈의 경로를 굳혀 든다. `teams_ai.py adopt` 가 켜 둔 봇만 하던 일을 마치는 대로 새 판으로 바꿔 띄우고 작업을 이 홈으로 건다. 켠 적이 없으면 끝 줄이 없다.
+# 나의 Teams 에이전트(company-teams)도 같은 까닭으로 같은 문을 부른다 — 켜 둔 에이전트는 뜬 때의 코드로 계속 돌고, 로그인할 때 다시 띄우는 작업도 한
+#   홈의 경로를 굳혀 든다. `teams_ai.py adopt` 가 켜 둔 에이전트만 하던 일을 마치는 대로 새 판으로 바꿔 띄우고 작업을 이 홈으로 건다. 켠 적이 없으면 끝 줄이 없다.
 # 아뜰리에 읽는 손(atelier-report — 화면에 붙인 잠긴 문서를 이 PC 의 오피스로 읽는다)도 같은 문이다. 사람이 켜는 것이 아니라 스킬이 깔린 PC 면
 #   선다 — `pc_reader.py adopt` 가 작업을 걸고 바로 띄운다. 작업 스케줄러에서 꺼 둔 것은 그쪽이 안 건드린다.
 
@@ -75,16 +75,16 @@ function Invoke-SecretaryAdopt {
   if (-not $home_ -and -not $bot -and -not $reader) { return }
   $py = Measure-Runs 'python' '--version'
   if ($py -eq 'unmeasured') {
-    Add-UnmeasuredStep '메일 비서 작업' 'python --version' '걸린 일일 보고 시계 · 켜 둔 Teams 봇 · 아뜰리에 읽는 손을 이번 판으로 바꾸지 않음'
+    Add-UnmeasuredStep '메일 비서 작업' 'python --version' '걸린 일일 보고 시계 · 켜 둔 Teams 에이전트 · 아뜰리에 읽는 손을 이번 판으로 바꾸지 않음'
     return
   }
   if ($py -ne 'yes') {
-    Write-Host '  ! 메일 비서 작업 — python 이 실행되지 않아 시계 · Teams 봇 · 아뜰리에 읽는 손을 이번 판으로 바꾸지 못함' -ForegroundColor Red
+    Write-Host '  ! 메일 비서 작업 — python 이 실행되지 않아 시계 · Teams 에이전트 · 아뜰리에 읽는 손을 이번 판으로 바꾸지 못함' -ForegroundColor Red
     $Fails.Add('메일 비서 작업 (python 없음)')
     return
   }
   if ($home_) { Invoke-SecretaryDoor '일일 보고 시계' (Join-Path $home_.Skills $ClockEntry) '시계' ($home_.Who -join ' · ') '이번 판 스킬로 다시 겨누지 못함' }
-  if ($bot) { Invoke-SecretaryDoor 'Teams 봇 척척박사' (Join-Path $bot.Skills $BotEntry) '척척박사' ($bot.Who -join ' · ') '이번 판으로 다시 켜지 못함' }
+  if ($bot) { Invoke-SecretaryDoor '나의 Teams 에이전트' (Join-Path $bot.Skills $BotEntry) 'Teams 에이전트' ($bot.Who -join ' · ') '이번 판으로 다시 켜지 못함' }
   if ($reader) { Invoke-SecretaryDoor '아뜰리에 읽는 손' (Join-Path $reader.Skills $ReaderEntry) '읽는 손' ($reader.Who -join ' · ') '로그인하면 뜨는 작업을 걸지 못함' }
 }
 

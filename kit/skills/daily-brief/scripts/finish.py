@@ -1,7 +1,6 @@
-"""보고 글을 남기기 전에 코드가 든 값으로 마무리한다(`finish`) — 창을 여는 손(`window.py`)이 창을 짓기 전에 부르고, 창과 남는 보고 글이 마무리한
-이 글 하나에서 선다. 차례 — 지난 글의 기록 절을 잇는다 · 회사 쪽 사실에 대어 고친다(`unattended/settle.py`) · 「일정 넣기」 줄에 열쇠를 단다 ·
-「끝난 일」 기준을 남긴다. 무엇을 지키고 왜 그런가는 `references/DESIGN-report.md` 「보고 글을 마무리한다」가 든다.
-"""
+"""보고 창을 그리기 직전에 보고 글을 마무리한다 — 지난 보고의 「끝났다고 하신 것」을 잇고, 회사 쪽 사실에 대어 고치고, 넣으실 약속마다 일정을 미리 보아 「그 시각은 비어 있습니다」 · 「겹치는 일정」을 적고 넣기 단추가 설 열쇠를 단다. 창을 여는
+`window.py` 가 부르고, 창과 남는 보고 글이 마무리한 이 글 하나에서 선다. 차례 — 지난 글의 기록 절을 잇는다 · 회사 쪽 사실에 대어 고친다(`unattended/settle.py`) · 「일정 넣기」 줄에 열쇠를 단다 · 「끝난 일」 기준을 남긴다.
+무엇을 지키고 왜 그런가는 `references/DESIGN-report.md` 「보고 글을 마무리한다」가 든다."""
 
 from __future__ import annotations
 
@@ -27,13 +26,14 @@ import records as R
 import store as S
 
 NOW_FREE = "그 시각은 비어 있습니다"
+NOW_UNREAD = "그 시각에 겹치는 일정은 안 보이지만, 시각을 못 읽은 일정이 있어 비었는지는 모릅니다"
 NOW_CLASH = "그 시각에 겹치는 일정 — {clash}"
 NOW_ALREADY = "같은 일정이 이미 있어 넣지 않습니다"
 NOW_UNSEEN = "일정을 확인하지 못해 이 창에서는 넣지 않습니다 — 대화에서 「그 약속 넣어 줘」 하시면 넣습니다"
 
 
 SETTLE = "settle.py"                            # 보고 글을 회사 쪽 사실에 대는 손 — `unattended/` 에 산다
-SETTLE_TIMEOUT_S = 300                         # 그 손 한 번의 시한 — 새 일은 첫 1분에만 시작하고, 넣기 하나가 가장 오래 걸려도(`put_press.CALENDAR_TIMEOUT_S`) 안에 끝난다
+SETTLE_TIMEOUT_S = 300                         # 보고 글을 회사 쪽 사실에 대 보기를 기다리는 시한(초) — 새 일은 첫 1분에만 시작하고, 넣기 하나가 가장 오래 걸려도(`put_press.CALENDAR_TIMEOUT_S`) 안에 끝난다
 SETTLE_LOST = "경고: 보고를 회사 쪽 사실에 대 보지 못했다 — 저절로 넣은 약속이 있을 수 있으니 `chores.py --dir <사용자 폴더> show` 로 보고, 있으면 글 첫머리에 적어 다시 짓는다"
 
 
@@ -169,7 +169,7 @@ def sub_row(row: str, words: str) -> str:
     return row[:len(row) - len(row.lstrip())] + "- " + words
 
 
-NOW_HEADS = (NOW_FREE, NOW_CLASH.split("{", 1)[0], NOW_ALREADY, NOW_UNSEEN)
+NOW_HEADS = (NOW_FREE, NOW_UNREAD, NOW_CLASH.split("{", 1)[0], NOW_ALREADY, NOW_UNSEEN)
 
 
 def card_start(rows: list[str], i: int) -> int:
@@ -197,8 +197,8 @@ def put_row(row: str) -> tuple[Put | None, str]:
 
 
 def now_words(answer: dict) -> str:
-    """미리 보기 판의 그 시각 — 겹치는 일정이 없으면 「비어 있습니다」, 있으면 「HH:MM–HH:MM 제목」을 잇는다."""
+    """미리 보기 판의 그 시각 — 겹치는 일정이 없으면 「비어 있습니다」(시각을 못 읽은 일정이 있으면 그렇다고), 있으면 「HH:MM–HH:MM 제목」을 잇는다."""
     clash = [c for c in answer.get("clash") or [] if isinstance(c, dict) and c.get("title")]
     if not clash:
-        return NOW_FREE
+        return NOW_UNREAD if answer.get("unread_rows") else NOW_FREE
     return NOW_CLASH.format(clash=" · ".join(f"{c.get('when') or ''} {plain(str(c['title']))}".strip() for c in clash))

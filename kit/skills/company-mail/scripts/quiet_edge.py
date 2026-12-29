@@ -1,4 +1,5 @@
-"""창 없는 Edge 하나를 잠깐 띄워 그 탭의 줄을 빌려준다 — 사람의 Edge · 로그인 · 프로필에는 안 닿는다.
+"""창 없는 Edge 를 빈 프로필로 잠깐 띄워 탭 하나를 빌려주고 끝나면 지운다 — 메일의 첫 그림과 Teams 봇 아이콘을 뽑을 때 쓰이며, Edge 를 어디서 찾나 · 어떤 꼴로 띄우나 · 안 끝나면 언제 끄나가 여기서 정해지고, 무엇을 찍고 모두 몇 초
+기다리나는 부르는 쪽이 정한다. 사람의 Edge · 로그인 · 프로필에는 안 닿는다.
 
 부르는 꼴::
 
@@ -28,7 +29,7 @@ import time
 
 EDGE_FILE = pathlib.Path("Microsoft", "Edge", "Application", "msedge.exe")
 EDGE_ARGS = ("--headless=new", "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check", "--disable-sync", "about:blank")
-END_WAIT_S = 2       # 끝내라고 한 뒤 스스로 끝나기를 기다리는 시한 — 넘기면 끈다. 빈 임시 프로필이라 꺼도 잃을 것이 없다
+END_WAIT_S = 2       # 끝내라고 한 뒤 스스로 끝나기를 기다리는 시한(초) — 넘기면 끈다. 빈 임시 프로필이라 꺼도 잃을 것이 없다
 
 
 class NoEdge(Exception):

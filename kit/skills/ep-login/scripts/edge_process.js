@@ -1,5 +1,5 @@
-// Edge 프로세스와 그 디버깅 포트 — 깔린 Edge 를 찾고, 디버깅 포트를 연 Edge 를 찾고, 그 포트의 HTTP 자리(버전 · 탭 목록 · 새 탭 · 닫기)에 묻는다. 입구(ep_login.js)와 받는 손(edge_session.js)이 같은 차례로 본다.
-// Edge 줄(edge_cdp.js)은 사내 세션이 사는 Edge 의 포트(sessionPort)를 여기서 받는다.
+// Edge 를 어디서 찾고 어떤 깃발로 띄우며 어느 포트를 먼저 보나를 정한다 — 포트가 열리기를 몇 초 기다리나, 세션이 사는 Edge 를 어떻게 가리나, 탭 목록 · 새 탭 · 탭 닫기가 여기 있고, 열린 화면 안에서 주고받는 말은 `edge_cdp.js` 가
+// 든다. 입구(ep_login.js)와 받는 손(edge_session.js)이 같은 차례로 본다. Edge 줄(edge_cdp.js)은 사내 세션이 사는 Edge 의 포트(sessionPort)를 여기서 받는다.
 //
 // 내는 것
 //   findEdge() — msedge.exe 의 경로 · 못 찾으면 ""
@@ -24,7 +24,7 @@ const TAB_LIST_MS = 10000;           // 탭 목록(/json/list) 답 하나의 시
                                      // 돌려주기가 닫을 탭을 0 으로 센다 — 바쁜 PC 의 산 창이 답하기에 넉넉하게 두고, 넘으면 「못 읽었다」로 낸다
 const EDGE_BROWSER = /^Edg\//;       // /json/version 의 Browser 가 Edge 인 꼴 — 적힌 포트를 그 사이 다른 Chromium 이 쥐었으면 그 포트를 안 쓴다
 const PORT_MS = 15000;               // 띄운 뒤 포트가 열리기를 기다리는 시한
-const PORT_POLL_MS = 500;
+const PORT_POLL_MS = 500;             // 띄운 Edge 의 포트가 열렸나 다시 보는 사이(ms)
 const BLANK = 'about:blank';         // 띄운 창의 첫 탭 — 열 주소는 붙은 뒤에 연다(로그인 탭 · 쿠키를 먼저 넣는 창)
 const FIND_MS = 5000;                // 디버깅 포트를 연 Edge 찾기(debugPorts 의 PowerShell 한 번)의 시한
 const CANDIDATES = [                 // Edge 가 깔리는 자리 — 시스템 설치(32 · 64 비트)가 먼저, 사용자 설치가 끝

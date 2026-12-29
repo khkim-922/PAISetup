@@ -1,4 +1,5 @@
-"""Claude 에게 일을 맡기고 답을 파일로 받는다 — 맡기는 쪽(Codex · agy)이 콘솔 있는 `python` 으로 부르고 끝날 때까지 기다린다.
+"""Codex 나 agy 가 Claude 에게 일을 맡기고 답을 파일로 받는다 — 읽기만 · 작업 자리 안만 고치기 · 리뷰의 세 모드에서 무슨 도구를 여나, 홈 규범과 사용자 설정을 얼마나 싣나, 도구가 거절되면 실패로 치나가 여기서 정해지고, 셸로 검사 ·
+커밋까지 하는 레인은 여기가 아니라 `claude_lane` 이 띄운다. 맡기는 쪽이 콘솔 있는 `python` 으로 부르고 끝날 때까지 기다린다.
 
     python claude_bg.py --prompt-file <파일> --out <답 파일> --cwd <작업 자리> [--write | --review [대상]]
                         [--resume <id>] [--model <이름>] [--timeout <초>] [--max-findings <n>]
@@ -23,7 +24,7 @@ STATUS_WORDS = {'ok': '답이 왔다', 'failed': '실패했다(러너가 멈춘 
                 'usage': '부르는 법이 틀렸다(인자 · 작업 자리 · 프롬프트 파일의 인코딩) 또는 Claude CLI 가 없다'}
 READ_TOOLS = 'Read,Glob,Grep,WebFetch,WebSearch'   # 읽기 · 찾기 · 웹 읽기 — 셸 · 쓰기는 모델이 아예 못 본다
 WRITE_TOOLS = ('Edit', 'Write')                   # 고치기 레인에 더 보이는 것 — 셸은 끝내 안 연다
-WRITE_SCOPE = './**'                              # 허락은 작업 자리 안만 — 띄우는 자리(`--cwd`) 기준이다
+WRITE_SCOPE = './**'                              # 고치기 레인이 고칠 수 있는 자리 — 띄우는 자리(`--cwd`) 기준이다
 NO_HOOKS = {'disableAllHooks': True}
 # 홈 규범 — 사용자 설정을 설정 원천으로 안 실으면 홈 CLAUDE.md 도 함께 꺼져, 래퍼가 그 글의 `@경로` 를 풀어 시스템 프롬프트에
 # 덧붙인다(까닭은 references/DESIGN.md 「홈 규범」)
@@ -35,7 +36,7 @@ NO_SETTING_SOURCES = ['--setting-sources', '']   # 사용자 설정을 설정 �
 NO_SKILLS = '--disable-slash-commands'   # 리뷰 모드 밖에서는 스킬을 끈다
 # 리뷰 모드(`--review`) — 내장 리뷰 스킬과 그 등급. 등급은 후보마다 검증 에이전트를 띄우는 가장 낮은 것이다
 REVIEW_COMMAND = '/code-review'
-REVIEW_LEVEL = 'medium'
+REVIEW_LEVEL = 'medium'  # 내장 리뷰를 부르는 등급
 # 리뷰 모드에 더 보이는 것 — git 읽기용 셸 · 검증 에이전트. ⚠ 셸에 허락 규칙을 걸지 않는다 — `Bash(git diff:*)` 같은 접두
 # 허락은 `git diff --output=<파일>` 같은 쓰기 꼴까지 연다(안 걸면 Claude Code 가 읽기로 가르는 명령만 선다)
 REVIEW_TOOLS = ('Bash', 'Agent')
@@ -69,7 +70,7 @@ FOOTER_FIELDS = (
     ('tools', '쓴 도구와 횟수 `<이름>:<수>`(쉼표로 여럿), 없으면 `-` — 읽기 · 검색이 없는 답은 기억으로 낸 것이다'),
     ('denied', '거절된 도구 호출 `<이름>:<수>` — 리뷰 모드에서 답이 온 때만(울타리가 한 일이라 실패로 안 친다)'),
     common.shared_field('tokens'),
-    ('resume', '이어 묻기 값 `<id>` — 대화 기록이 실제로 남았을 때만, 고치기 레인이면 `함께 --write` 가 뒤에. 아니면 `-` 와 까닭'),
+    ('resume', '이어 묻기 값 `<id>` — 대화 기록이 실제로 남았을 때만, 모델을 골랐거나 고치기 레인이면 `함께 --model … --write` 가 뒤에. 아니면 `-` 와 까닭'),
     common.shared_field('raw'),
     common.shared_field('log'),
 )
@@ -225,8 +226,8 @@ def run_once(cmd_head, a):
     None). 못 띄웠으면 Refused. 넘긴 설정 · 시스템 프롬프트 파일은 끝나면 지우고, 날 출력 · stderr 는 `ok` 가 아닐 때만 남긴다.
     프롬프트는 바로 싣는다 — 받는 Claude 는 작업 자리 밖 경로도 스스로 열어, 붙인 파일(`a.attached`)은 안 싣는다."""
     raw_path, err_path = f'{a.out}.claude.jsonl', f'{a.out}.claude{common.ERR_EXT}'
-    settings_path = f'{a.out}.claude.settings.json'
-    system_path = os.path.abspath(f'{a.out}.claude.system.md')   # 받는 쪽은 `--cwd` 에서 돌아 절대 경로로 준다
+    # 받는 쪽은 `--cwd` 에서 돌아 넘길 파일은 절대 경로로 준다
+    settings_path, system_path = os.path.abspath(f'{a.out}.claude.settings.json'), os.path.abspath(f'{a.out}.claude.system.md')
     review = a.review is not None
     try:
         has_system, norms_n = system_prompt_file(system_path, a.prompt if review else None)
@@ -255,7 +256,7 @@ def footer_cells(a, ran, elapsed):
              'mode': common.mode_cell(a.write, a.review is not None), 'norms': f'norms={ran["norms"] or "-"}', 'model': f'model={result["model"]}',
              'tools': f'tools={common.counted(ran["tools"]) or "-"}',
              'resume': common.resume_cell('resume', result['session'], ran['log'], transcripts_dir(), RECEIVER,
-                                          ['--write'] if a.write else ())}
+                                          [*(['--model', a.model] if a.model else []), *(['--write'] if a.write else [])])}
     if ok and ran['denied']:
         cells['denied'] = f'denied={ran["denied"]}'   # 리뷰 모드의 거절 — `judge`
     return cells
@@ -292,7 +293,8 @@ def help_epilog():
         '',
         *common.footer_help(FOOTER, FOOTER_FIELDS),
         '',
-        '이어 묻기: 끝 줄 `resume=<id>` 의 값을 그대로 --resume 으로 주고, 칸 뒤의 `함께 --write` 도 다시 준다(빠뜨리면 읽기 레인으로 잇는다).',
+        '이어 묻기: 끝 줄 `resume=<id>` 의 값을 그대로 --resume 으로 주고, 칸 뒤의 `함께 …` 깃발(--model · --write)도 다시 준다',
+        '  — 빠뜨리면 사용자 설정의 모델 · 읽기 레인으로 잇는다.',
         '  `resume=-` 는 대화 기록이 안 남았다는 뜻이다 — 새로 맡긴다.',
         '',
         *common.prompt_help(more=[

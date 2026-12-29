@@ -1,8 +1,6 @@
 ﻿<#
-    drm-office-read 입히는 손의 칸 쓰기(cells · 엑셀) — 시트의 칸을 주소로 골라 값 · 수식을 쓰거나 비운다. 칸의 꾸밈(서식 · 표시 형식 · 입력
-    규칙 · 병합)은 그대로다.
-    함수와 값만 든다.
-    앞에 실릴 조각: putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · putback-excel.ps1.
+    엑셀 칸을 주소로 골라 값 · 수식을 쓰거나 비운다(`cells`) — 수로 읽히는 글(「1,500」)은 쓰기 전에 거절하고, 쓴 뒤 오류 값이 서거나 입력 규칙에 어긋나면 옛 값으로 되돌리며, 값이 바뀐 다른 수식 칸과 피벗을 결과에 댄다. 칸의 꾸밈(서식 · 표시
+    형식 · 입력 규칙 · 병합)은 그대로다. 함수와 값만 든다. 앞에 실릴 조각: putback-ops.ps1 · putback-base.ps1 · office-session.ps1 · putback-excel.ps1.
 
     ops — {"cells": {"sheet": 시트 이름, "set": {칸 주소: 값…}} | null}   보기: {"sheet": "과제", "set": {"B5": 120, "C7": "=SUM(C2:C6)", "D9": null}}
       - set 의 칸마다 값을 쓴다 — 수 · 참거짓은 그대로, null · 빈 글은 비움, ``=`` 로 시작하면 영어 함수 이름 · A1 꼴의 수식, 글은
@@ -64,19 +62,13 @@ function Get-CellsPlan($Document, $Cells) {
         $cell = $null
         try { $cell = $sheet.Range($address) } catch { }
         if ($null -eq $cell) { return "칸 주소 「$address」 를 엑셀이 모른다 — 시트 끝(XFD1048576) 안의 주소를 준다" }
-        $value = $Cells.Set[$address]
-        $literal = $value -is [string] -and $value.StartsWith($XL_TEXT_MARK)
-        if ($literal) { $value = $value.Substring($XL_TEXT_MARK.Length) }
+        $given = ConvertTo-CellInput $Cells.Set[$address]
+        $value, $literal = $given.Value, $given.Literal
         $formula = -not $literal -and $value -is [string] -and $value.StartsWith('=')
         $why = Get-RangeRefusal $sheet ([int]$cell.Row) ([int]$cell.Column) 1 1 { $true } { $formula }.GetNewClosure()
         if ($why) { return $why }
-        if (-not $literal -and $value -is [string] -and -not $value.StartsWith('=')) {
-            $number = ConvertFrom-ShownNumber $sheet $value
-            if ($null -ne $number) {
-                return "$address 에 준 글 「$value」 를 엑셀은 수 $number 로 읽는다 — 글로 들면 합계가 그 칸을 말없이 빼고 센다. 수로 쓰려면 " +
-                       "따옴표 없는 수 $number 를(칸의 표시 형식대로 보인다), 글로 두려면 「$XL_TEXT_MARK$value」 처럼 머리에 「$XL_TEXT_MARK」 를 붙여 준다"
-            }
-        }
+        $why = Get-NumberTextRefusal $sheet $given "$address 에"
+        if ($why) { return $why }
         [void]$spots.Add(@{ Address = $address; Cell = $cell; Value = $value; Literal = $literal })
     }
     $name = [string]$sheet.Name
@@ -115,32 +107,11 @@ function Restore-Cells($Saved) {
     return $ok
 }
 
-function Write-CellValues($Spots) {
-    <# 칸마다 값을 쓴다(Set-CellTo) — 앱이 쓰기를 막으면(수식 꼴이 틀렸다 따위) 그 까닭 하나(글자)를 내고 멈춘다. 다 쓰면 아무것도 안 낸다 #>
-    foreach ($spot in $Spots) {
-        try {
-            # 「'」 로 밝힌 글은 「=」 로 시작해도 글이다 — 칸 쓰기 손(Set-CellTo)은 「=」 글을 수식으로 쓴다
-            if ($spot.Literal) { $spot.Cell.Value2 = $XL_TEXT_MARK + $spot.Value } else { Set-CellTo $spot.Cell $spot.Value }
-        }
-        catch { return "$($spot.Address) 에 「$($spot.Value)」 를 엑셀이 안 받았다: $($_.Exception.Message)" }
-    }
-}
-
 function Get-WrittenKeys($Plan) {
     <# 쓴 칸들의 열쇠 — Get-FormulaValues 의 꼴(「시트」 탭 「행」 탭 「열」) → 참 #>
     $keys = @{}
     foreach ($spot in $Plan.Spots) { $keys[(Get-CellKey $Plan.Sheet.Name $spot.Cell.Row $spot.Cell.Column)] = $true }
     return $keys
-}
-
-function Get-CellsProblems($Written) {
-    <# 쓴 칸(``Written`` — 이 부름이 값을 바꾼 칸)을 되돌릴 까닭들(글자) — 오류 값 · 입력 규칙 어긋남. 없으면 빈 모음 #>
-    foreach ($spot in $Written) {
-        if ($spot.Cell.HasFormula -and $spot.Cell.Value2 -is [int]) { "$($spot.Address) 의 수식이 오류 값 $([string]$spot.Cell.Text) 를 낸다" }
-        if ($null -ne $spot.Value) {
-            if (-not (Test-CellValid $spot.Cell)) { "$($spot.Address) 의 값 「$($spot.Value)」 이 그 칸의 입력 규칙에 안 맞는다" }
-        }
-    }
 }
 
 function Set-Cells($Document, $Cells, $Progress) {

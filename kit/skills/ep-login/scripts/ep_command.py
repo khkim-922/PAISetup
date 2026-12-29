@@ -1,8 +1,6 @@
-"""사내 앱 스킬의 얇은 명령이 함께 쓰는 뼈대 — 명령을 멈추는 꼴 · 종료 값 · 답을 JSON 하나로 내는 끝 · 세션 앞 거름 뒤 세션 한 판 · 답 크기에 본문 · 줄 목록 · 줄 무리 맞추기 ·
-받아 둔 파일 · 엑셀이 여는 CSV · 날 말(오늘 · 내일 · 모레) · 요일 말에 돌려주는 날짜 표 · 서울 시각과 날짜의 꼴(「<날 말> HH:MM」 도) · 모델이 쓴 글 파일 · 스킬의 글 한 장(설치된 사본이면 --out 으로만) · 사람 파일(한 손이 찾은 사람을 다음 손이 받는 people.json) ·
-주소 · 사람 글 파일의 줄과 주소 칸 나누기 · 종료 값의 뜻 · 빈 틈 셈(바쁜 구간 사이의 비는 때) · 손가락의 표(한 건을 다루는 손 — 일정 · 회의실 — 의 출발 · 바꿀 것 · 아직 없는 손가락 칸과 그 인자 · 거름 · 지도 줄 · 확인 열쇠 · 끝 낱말의 답) · 입구의 글 층(UTF-8). 사내 앱 스킬의 얇은 명령이
-이 폴더를 ``sys.path`` 에 넣고 싣는다 — 내주는 이름은 곁의 ``handout.py`` 가, 누가 무엇을 싣나는 싣는 스킬마다의 ``references/DESIGN.md`` 지도가 든다. 앱 손(서버를 묻는 쪽)이 쓰는 것 — 세션 파일 · opener · SSO 넘김 칸 · 이름 누르기 · node 손
-돌리기 — 은 곁의 ``ep_session.py`` 가 든다. 새 사내 앱 스킬은 제 서버를 묻는 앱 손과 제 명령만 짓고 나머지는 여기서 부른다.
+"""회사 스킬의 명령이 똑같이 쓰는 답과 멈춤의 꼴을 정한다 — 종료 값의 뜻과 「세션이 끊겼다 · 서버가 느리다」 뒤의 다음 걸음, 긴 답을 어디서 자르나, 받는 날 말(오늘 · 내일 · 모레)과 시각, 요일을 말했을 때 돌려주는 날짜 표, 사람 파일의 칸, 받아
+둔 파일을 며칠 쓰나, 표 파일의 꼴(.json · .md), 비는 때의 셈, 확인 열쇠가 여기 있다. 내주는 이름은 곁의 ``handout.py`` 가, 누가 무엇을 싣나는 싣는 스킬마다의 ``references/DESIGN.md`` 지도가 든다. 앱 손(서버를 묻는
+쪽)이 쓰는 것 — 세션 파일 · opener · SSO 넘김 칸 · 이름 누르기 · node 손 돌리기 — 은 곁의 ``ep_session.py`` 가 든다. 새 사내 앱 스킬은 제 서버를 묻는 앱 손과 제 명령만 짓고 나머지는 여기서 부른다.
 
 부르는 꼴::
 
@@ -86,28 +84,30 @@ EXIT_MEANINGS = {
 }
 SAID_JSON = "0 이 아니면 답의 message 가 까닭과 「다음: …」 을 든다"
 STALE = "moved"         # 「보여 드린 뒤 달라졌다」의 끝 낱말 — 한 건을 바꾸는 손(일정 · 회의실)의 답 state. finish(stale=) 가 종료 4 로 옮긴다
-# 끊긴 세션의 다음 걸음 둘 — 스킬 ep-login 의 글을 안 열어도 서게 입구의 명령(이 폴더의 절대 경로)과 시한을 함께 댄다. 어느 쪽을 내나는
-# ``next_ep_login`` 이 이 로그온의 평소 로그인 기록으로 가른다. 하위 에이전트 · 사람 없는 실행의 멈춤이 맨 앞이다 — 같은 줄을 받는 그쪽이 뒤의
+# 끊긴 세션의 다음 걸음 셋 — 스킬 ep-login 의 글을 안 열어도 서게 입구의 명령(이 폴더의 절대 경로)과 시한을 함께 댄다. 어느 쪽을 내나는
+# ``next_ep_login`` 이 받는 손의 까닭과 이 로그온의 평소 로그인 기록으로 가른다. 하위 에이전트 · 사람 없는 실행의 멈춤이 맨 앞이다 — 같은 줄을 받는 그쪽이 뒤의
 # 명령부터 치지 않게
 UNATTENDED_STOP = "다음: 하위 에이전트와 사람 없는 실행은 로그인하지 않고 여기서 멈춰 돌려준다"
 LOGIN_ENTRY = (HERE / "login.sh").as_posix()
 # 평소 로그인 기록이 없는 로그온 — 입구가 로그인 창을 띄워 사람의 사내 화면을 끊을 수 있어 먼저 알린다
-NEXT_EP_LOGIN = (f"{UNATTENDED_STOP}. 대화면 사람에게 먼저 알린다 — 평소 Edge 에서 EP 에 "
-                 "로그인해 두셨으면 그 로그인을 빌려 창 없이 선다. 아니면 EP 로그인 창이 "
-                 "뜰 수 있고(자동 로그인이 안 되는 VDI 면 평소 Edge 가 작은 창으로 아이디 · 비밀번호를 물을 때 회사 메일 주소와 비밀번호를 넣는다 · "
-                 "SSO 가 안 서는 PC 면 평소 Edge 의 EP 탭에서 먼저, 그 창에서 한 번 더 친다), 로그인하면 이미 띄워 두신 사내 메일 · 일정 화면과 EP "
+BORROW_LEAD = "평소 Edge 에서 EP 에 로그인해 두셨으면 그 로그인을 빌려 창 없이 선다. 아니면 EP 로그인 창이 뜰 수 있고"
+NEXT_EP_LOGIN = (f"{UNATTENDED_STOP}. 대화면 사람에게 먼저 알린다 — {BORROW_LEAD}(자동 로그인이 안 되는 VDI 면 평소 Edge 가 작은 창으로 아이디 · 비밀번호를 물을 때 회사 메일 주소와 비밀번호를 넣는다 · "
+                 "평소 Edge 에 EP 탭이 열리면 거기서 한 번 로그인하면 된다 — 입구가 그 로그인을 빌린다 · 그 로그인을 못 읽는 PC 만 이어 뜨는 EP 로그인 창에서 한 번 더 친다), 로그인하면 이미 띄워 두신 사내 메일 · 일정 화면과 EP "
                  "포털이 눌러도 안 되게 끊긴다(EP 포털에서 앱을 새로 못 띄운다 · 「EP 돌려줘」 하시면 돌린다). 그 뒤 Git Bash 에서 "
-                 f'bash "{LOGIN_ENTRY}" 로 사내 세션을 세우고(문서함 일이면 끝에 ecm · 로그인을 지켜보느라 1 분 남짓 '
-                 "걸리니 셸 시한을 길게 주거나 배경으로 띄운다) 같은 명령을 다시 부른다")
+                 f'bash "{LOGIN_ENTRY}" 로 사내 세션을 세우고(문서함 일이면 끝에 ecm · 로그인을 지켜보느라 1 분 남짓, '
+                 "사람이 아이디를 치는 PC 는 십 분까지 걸리니 배경으로 띄우거나 셸 시한을 그만큼 준다) 같은 명령을 다시 부른다")
+# 받는 손이 평소 Edge 의 쿠키를 못 읽은 PC — 평소 로그인이 섰어도 빌리지 못해 입구의 창이 그 로그인을 끊는다. 기록과 상관없이 먼저 알린다
+NEXT_EP_LOGIN_UNREAD = NEXT_EP_LOGIN.replace(BORROW_LEAD, "이 PC 에서 평소 Edge 의 로그인을 못 읽어 빌리지 못했다. 평소 Edge 에 로그인해 두셨어도 "
+                                                          "EP 로그인 창이 뜰 수 있고")
 # 평소 로그인이 선 기록이 있는 로그온 — 입구가 그 로그인을 빌려 창 없이 서니 묻지 않는다. 그 로그인이 그 사이 끊겼으면 사람의 사내 화면도
 # 이미 끊겨 있어, 입구가 띄우는 로그인 창이 더 끊을 것이 없다
 NEXT_EP_LOGIN_STOOD = (f"{UNATTENDED_STOP}. 대화면 사람에게 묻지 않는다 — 이 윈도 로그온에 평소 Edge 의 EP 로그인이 선 기록이 있어 입구가 "
                        "그 로그인을 빌려 창 없이 선다(아무것도 안 열고 안 끊는다). 바로 Git Bash 에서 "
-                       f'bash "{LOGIN_ENTRY}" 로 사내 세션을 세우고(문서함 일이면 끝에 ecm · 셸 시한을 길게 주거나 배경으로 띄운다) 같은 '
+                       f'bash "{LOGIN_ENTRY}" 로 사내 세션을 세우고(문서함 일이면 끝에 ecm · 사람이 아이디를 치게 되면 십 분까지 걸리니 배경으로 띄우거나 셸 시한을 그만큼 준다) 같은 '
                        "명령을 다시 부른다. 그 사이 평소 로그인이 끊겼으면 입구가 EP 로그인 창을 띄운다 — 그 창이 뜨면 거기서 로그인하시라고 "
                        "이른다(자동 로그인이 안 되는 VDI 면 회사 메일 주소와 비밀번호). 입구가 0 이 아닌 값으로 끝나면 그 끝 줄의 「다음」을 따른다")
-# 받는 손이 로그인은 세웠는데 ECM 넘김을 화면 없이 못 따라간 판(종료 ECM_HANDOFF)의 말 — 다시 로그인할 일이 아니다
-ECM_HANDOFF_WORD = "EP 로그인은 섰는데 받는 손이 ECM 넘김을 화면 없이 못 따라갔다 — 다시 로그인할 일은 아니다(스킬 ep-login 이 탭 하나를 잠깐 연다)"
+# 받는 손이 로그인은 세웠는데 ECM 만 못 받은 판(종료 ECM_HANDOFF — 넘김을 못 따라갔다 · 문서함만 답이 없다)의 말 — 다시 로그인할 일이 아니다
+ECM_HANDOFF_WORD = "EP 로그인은 섰는데 받는 손이 문서함(ECM) 세션을 화면 없이 못 받았다 — 다시 로그인할 일은 아니다(스킬 ep-login 이 다시 받아 보거나 탭 하나를 잠깐 연다)"
 OUT_BYTES = ep_session.OUT_BYTES                   # 답 하나(JSON)의 크기 — 수가 사는 자리와 까닭은 ep_session
 DAY_SECONDS = 86400
 
@@ -133,8 +133,9 @@ def load(name: str, where: pathlib.Path):
 
 def answer_bytes(out: dict, indent: int | None = None) -> bytes:
     """답 하나가 표준 출력에 쓰일 바이트 — JSON(``indent`` 의 꼴) · UTF-8 · 줄 끝은 LF, 끝에 줄바꿈 하나. ``size`` 가 세고 ``print_answer`` 가 쓰는
-    한 자리다 — 인터프리터의 깃발(``-X utf8`` 없는 ``-I`` 는 cp949)과 윈도 글 모드(LF → CRLF)에 안 맡긴다."""
-    return (json.dumps(out, ensure_ascii=False, indent=indent) + "\n").encode("utf-8")
+    한 자리다 — 인터프리터의 깃발(``-X utf8`` 없는 ``-I`` 는 cp949)과 윈도 글 모드(LF → CRLF)에 안 맡긴다. 짝 잃은 서로게이트(서버가 이모지를
+    반쪽에서 자른 글)는 「?」 로 바꿔 쓴다 — 글자 하나에 답 전부를 잃지 않게."""
+    return (json.dumps(out, ensure_ascii=False, indent=indent) + "\n").encode("utf-8", "replace")
 
 
 def utf8_out() -> None:
@@ -174,10 +175,13 @@ def add_command(sub, name: str, line: str, more: str, **extra) -> argparse.Argum
 def next_ep_login() -> str:
     """끊긴 세션의 다음 걸음 — 멈춘 말을 짓는 자리에서 부른다. 이 로그온에 평소 EP 로그인이 선 기록이 있으면(``ep_session.ordinary_login``
     의 기록만 — 눈을 안 띄운다) 묻지 않고 입구를 부르는 걸음(``NEXT_EP_LOGIN_STOOD``), 기록이 없거나 못 가렸으면 사람에게 먼저 알리는
-    걸음(``NEXT_EP_LOGIN``)이다. 이 프로세스의 받는 손이 평소 Edge 쿠키로 못 섰으면 그 까닭 줄(``ep_session.last_fell``)을 걸음 앞에
+    걸음(``NEXT_EP_LOGIN``)이다. 받는 손이 평소 Edge 의 쿠키를 못 읽었으면(``ep_session.UNREAD``) 기록이 있어도 먼저 알리는 걸음
+    (``NEXT_EP_LOGIN_UNREAD``)이다 — 끊긴 것이 아니라 못 빌린 것이라, 입구의 창이 산 로그인을 끊는다. 이 프로세스의 받는 손이 평소 Edge 쿠키로 못 섰으면 그 까닭 줄(``ep_session.last_fell``)을 걸음 앞에
     싣는다 — 다시 나면 그 줄로 까닭을 가른다. 사람 없는 실행도 같은 글을 받는다(맨 앞 줄이 그쪽의 멈춤이다)."""
     step = NEXT_EP_LOGIN_STOOD if _logon_stood() else NEXT_EP_LOGIN
     fell = ep_session.last_fell().rstrip(". ")
+    if ep_session.UNREAD in fell:
+        step = NEXT_EP_LOGIN_UNREAD
     return f"{fell}. {step}" if fell else step
 
 
@@ -190,10 +194,11 @@ def _logon_stood() -> bool:
 
 def no_session(got) -> Stop:
     """받는 손이 못 선 까닭(``ep_session.NoSession`` 의 ``got``)을 종료 값으로 옮긴다 — 남은 파일 없는 2 와 3, ECM 넘김을
-    못 따라간 4 는 ep-login(종료 3), 1 과 경로 없는 0 은 도구 고장이다. 도구 고장의 말은 그렇다고 댄다 — 사람이 로그인을 다시 하러 가지 않게. 이 사실의 말은 이 한
+    못 따라간 4 는 ep-login(종료 3), 1 과 경로 없는 0 은 도구 고장이다. 도구 고장의 말은 그렇다고 댄다 — 사람이 로그인을 다시 하러 가지 않게.
+    메일 서버가 답이 없던 1 은 손의 말이 제 「다음」(입구로 가는 길)을 들어, 사람 없는 쪽의 멈춤만 앞에 달아 싣는다. 이 사실의 말은 이 한
     자리이고, 이 멈춤을 제 꼴로 옮기는 손(회사 메일 · 주소록)도 이 말을 받는다."""
     if got.code in (ep_session.NO_EDGE, ep_session.NOT_LOGGED_IN):
-        why = "Edge 에 붙지 못했고 앞서 받은 세션도 없다" if got.code == ep_session.NO_EDGE else "Edge 가 사내 로그인 전이다"
+        why = "Edge 에 붙지 못했고 앞서 받은 세션도 없다(사내망 밖이면 로그인해도 안 서니 그것부터 본다)" if got.code == ep_session.NO_EDGE else "Edge 가 사내 로그인 전이다"
         return Stop(EXIT_SESSION, "session", f"사내 세션이 없다 — {why}. {next_ep_login()}", stepped=True)
     if got.code == ep_session.ECM_HANDOFF:   # ecm 을 준 부름에서만 난다 — 로그인은 섰다
         return Stop(EXIT_SESSION, "session", f"{ECM_HANDOFF_WORD}. {next_ep_login()}", stepped=True)
@@ -201,6 +206,9 @@ def no_session(got) -> Stop:
         return Stop(EXIT_TOOL, "tool", f"세션 손이 0 으로 끝났는데 끝 줄에 세션 파일의 절대 경로가 없다(도구 고장). {NEXT_TOOL}",
                     stepped=True)
     tail = (got.said.splitlines() or [""])[-1]
+    if ep_session.STEP_MARK in tail:
+        step = tail.replace(ep_session.STEP_MARK, f"{UNATTENDED_STOP}. 대화면 ", 1)
+        return Stop(EXIT_TOOL, "tool", f"사내 세션을 못 받았다 — {step}", stepped=True)
     return Stop(EXIT_TOOL, "tool", f"세션 손이 종료 {got.code} 로 졌다(도구 고장) — {tail}. {NEXT_TOOL}", stepped=True)
 
 
@@ -378,10 +386,24 @@ def refuse_table_kind(path) -> None:
                                       " 엑셀로 볼 표는 .json 으로 받아 스킬 report-plan 의 엑셀 안내로 짓는다")
 
 
+def unique_columns(columns) -> list:
+    """겹친 열 이름에 번호를 붙인 열 이름 목록 — 뒤의 것이 「amt_2」 · 「amt_3」 이 된다(그 이름이 이미 있으면 다음 번호). 줄을 {열: 값} 으로 짓는
+    자리마다 먼저 댄다 — 안 그러면 뒤 열의 값이 앞 열을 말없이 덮는다."""
+    taken, out = set(columns), []
+    for name in columns:
+        fresh, n = name, 1
+        while fresh in out:
+            n += 1
+            fresh = f"{name}_{n}" if f"{name}_{n}" not in taken else fresh
+        out.append(fresh)
+    return out
+
+
 def table_file(path, columns: list, rows, title: str = "") -> str:
     """표 하나를 ``.json``(줄마다 {열: 값}) 이나 ``.md``(표 하나 · ``title`` 은 머리 주석)로 쓰고 그 경로 글자를 낸다. 줄은 ``columns`` 차례의
-    값 목록이고 None 은 빈 칸이다. 폴더가 없으면 짓는다. 다른 확장자면 ``refuse_table_kind`` 의 Stop(인자) — 엑셀로 볼 표는 스킬 report-plan 의 엑셀 안내가 짓는다."""
+    값 목록이고 None 은 빈 칸이다. 겹친 열 이름은 ``unique_columns`` 로 가른다. 폴더가 없으면 짓는다. 다른 확장자면 ``refuse_table_kind`` 의 Stop(인자) — 엑셀로 볼 표는 스킬 report-plan 의 엑셀 안내가 짓는다."""
     refuse_table_kind(path)
+    columns = unique_columns(columns)
     p = pathlib.Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     if p.suffix.lower() == ".json":
@@ -390,7 +412,7 @@ def table_file(path, columns: list, rows, title: str = "") -> str:
         cell = lambda v: "" if v is None else str(v).replace("|", "\\|").replace("\n", " ")   # noqa: E731
         lines = ([f"<!-- {title} -->"] if title else []) + ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
         body = "\n".join(lines + ["| " + " | ".join(cell(v) for v in r) + " |" for r in rows]) + "\n"
-    p.write_text(body, encoding="utf-8", newline="\n")
+    p.write_text(body, encoding="utf-8", errors="replace", newline="\n")   # 짝 잃은 서로게이트는 답(answer_bytes)처럼 바꿔 쓴다
     return str(p)
 
 
@@ -450,7 +472,7 @@ def write_doc(target: pathlib.Path, text: str) -> None:
 # email, 문서함은 name + mail_id, 일정은 notes(그 사람의 공유 일정함). 파일의 꼴(꼴 번호 · 칸과 그 차례)은 이 자리가 들고, 쓰는 주소록이
 # 여기서 받아 사람마다 PEOPLE_KEYS 의 차례로 쓴다 — 칸을 바꾸면 꼴 번호를 올리고, 읽는 쪽은 같은 번호만 읽는다
 PEOPLE_FLAG = "--people-file"
-PEOPLE_FORMAT = 1
+PEOPLE_FORMAT = 1  # 사람 파일의 꼴 번호 — 칸을 바꾸면 올린다
 PEOPLE_KEYS = ("name", "email", "mail_id", "empno", "dept", "dept_code", "grade", "job_title", "is_boss", "notes", "field")
 PEOPLE_TEXT = tuple(k for k in PEOPLE_KEYS if k != "is_boss")   # 글자인 칸 — is_boss 만 참 · 거짓이라 people_of 가 따로 읽는다
 PEOPLE_FIELDS = ("to", "cc", "bcc")

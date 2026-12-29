@@ -1,8 +1,7 @@
-// 사람에게 주소 하나를 띄우는 문 — 사내 세션이 사는 포트 Edge 가 떠 있으면 그 Edge 의 새 창에, 없으면 평소 Edge 에 연다. 다른 스킬의 손(결재 문서
-// 창 띄우기)이 ep_session.open_for_person 을 거쳐 부른다.
-// 세션 파일이 평소 Edge 의 로그인으로 섰으면(포트 칸이 없다) 포트 Edge 를 안 보고 평소 Edge 에 연다. 포트 Edge 가 떠 있나는 Edge 줄(edge_cdp.js 의 devtools)이 가린다 — 이 문은 그 답(noEdge)을 받아 주소 하나만 띄우는 손의 몫대로 평소 Edge 로
-// 물러난다(포트 Edge 가 먼저인 까닭과 두 몫은 그 함수의 머리말). 평소 Edge 는 바탕 ordinary_logon.js 의 openOrdinary 로 연다(입구가 EP 포털을 여는
-// 길과 같다 · 떠 있는 평소 Edge 의 새 탭 · 없으면 평소 프로필로 뜬다). 아무것도 안 누르고 탭 · 쿠키를 안 읽는다.
+// 사람에게 사내 주소 하나를 띄운다 — 세션이 별도 Edge 창에 살면 그 Edge 의 새 창에, 평소 Edge 의 로그인으로 섰거나 별도 창이 없으면 평소 Edge 에 열고, 열기만 하고 아무것도 안 누른다. 다른 스킬의 손(결재 문서 창 띄우기)이
+// ep_session.open_for_person 을 거쳐 부른다. 세션 파일이 평소 Edge 의 로그인으로 섰으면(포트 칸이 없다) 포트 Edge 를 안 보고 평소 Edge 에 연다. 포트 Edge 가 떠 있나는 Edge 줄(edge_cdp.js 의
+// devtools)이 가린다 — 이 문은 그 답(noEdge)을 받아 주소 하나만 띄우는 손의 몫대로 평소 Edge 로 물러난다(포트 Edge 가 먼저인 까닭과 두 몫은 그 함수의 머리말). 평소 Edge 는 바탕 ordinary_logon.js 의
+// openOrdinary 로 연다(입구가 EP 포털을 여는 길과 같다 · 떠 있는 평소 Edge 의 새 탭 · 없으면 평소 프로필로 뜬다). 아무것도 안 누르고 탭 · 쿠키를 안 읽는다.
 //
 // 부르는 꼴:
 //     node person_open.js <주소>

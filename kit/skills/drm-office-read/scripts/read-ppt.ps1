@@ -1,8 +1,7 @@
 ﻿<#
-    drm-office-read 의 파워포인트 읽기 — 구조 묻기(장 수 · 장 제목) · 고른 장의 도형 받기와, 그것을 짓기와 엮는 읽기 손(읽을 글 · 구조 한
-    장)을 든다.
-    바깥은 열린 덱 하나다. 실어도 아무것도 안 돈다. 싣개 office-read.ps1 이 싣는다. 표 칸 받기(Get-PptTableCells)는 씨앗의 빌린 사본
-    office-ppt-table.ps1, 낱 도형 훑기(Get-PptLeafShapes · Get-PptSeatedShapes)는 홀로 서는 조각 ppt-shapes.ps1 이고 둘 다 여기서 싣는다.
+    덱에서 장 제목 · 글 상자 · 표 · 차트 값 · 발표자 노트를 장에 놓인 차례대로 받아 온다 — 제목 칸이 없는 장의 제목 고르기, 값을 못 꺼낸 차트와 글 없는 그림을 몇 개 빠졌다고 세나가 여기서 정해지고, 글로 적는 꼴은 `shape-text` 가 든다.
+    바깥은 열린 덱 하나다. 실어도 아무것도 안 돈다. 싣개 office-read.ps1 이 싣는다. 표 칸 받기(Get-PptTableCells)는 씨앗의 빌린 사본 office-ppt-table.ps1, 낱 도형 훑기(Get-PptLeafShapes ·
+    Get-PptSeatedShapes)는 홀로 서는 조각 ppt-shapes.ps1 이고 둘 다 여기서 싣는다.
 #>
 
 . (Join-Path $PSScriptRoot 'office-ppt-table.ps1')
@@ -33,9 +32,22 @@ function Get-PptSlideCount {
 }
 
 function Get-PptSlideTitles {
-    <# 장마다 번호와 제목(Get-PptSlideTitle)을 묻는다. 조회(덱). 내는 것: 장마다 [pscustomobject]@{ Index; Title } #>
+    <# 장마다 번호 · 제목(Get-PptSlideTitle) · 숨긴 장인가를 묻는다. 조회(덱). 내는 것: 장마다 [pscustomobject]@{ Index; Title; Hidden } #>
     param($Pres)
-    foreach ($slide in $Pres.Slides) { [pscustomobject]@{ Index = $slide.SlideIndex; Title = (Get-PptSlideTitle $slide) } }
+    foreach ($slide in $Pres.Slides) { [pscustomobject]@{ Index = $slide.SlideIndex; Title = (Get-PptSlideTitle $slide); Hidden = (Test-PptSlideHidden $slide) } }
+}
+
+function Test-PptSlideHidden($Slide) {
+    <# 쇼에서 건너뛰는 숨긴 장인가 — 못 물으면 거짓. 조회(덱) #>
+    try { return [bool]$Slide.SlideShowTransition.Hidden } catch { return $false }
+}
+
+function Add-PptComments {
+    <# 고른 장(비면 전부)의 검토 의견 수를 글 밖(-Into)의 comments 에 더한다 — 의견의 글은 안 받는다. 조회(덱) #>
+    param([hashtable]$Into, $Pres, [int[]]$Slides = @())
+    foreach ($slide in $Pres.Slides) {
+        if (Test-Picked -Picked $Slides -Item $slide.SlideIndex) { Add-Count $Into 'comments' { $slide.Comments.Count } }
+    }
 }
 
 function Get-PptChartTitleText {
@@ -48,7 +60,8 @@ function Get-PptChartTitleText {
 function Get-PptChartData {
     <# 차트의 계열마다 이름과 값 배열, 항목(가로축) 배열과 제목을 받는다 — 값은 계열마다 배열로 한 번에(XValues · Values). 값을 한 계열도
        못 받았거나(깨진 외부 연결 · 값을 안 주는 차트) 못 읽으면 $null — 그 차트는 글 밖에 세여 그림으로 뜬다. 조회(차트).
-       차트 데이터 통합문서(ChartData.Activate)는 엑셀을 띄우므로 안 쓴다. 내는 것: @{ Cats; Series = @(@{ Name; Values }); Title } #>
+       차트 데이터 통합문서(ChartData.Activate)는 엑셀을 띄우므로 안 쓴다. 산점도 · 거품은 계열마다 X 가 다를 수 있어 그 계열의 것(X)도 받는다.
+       내는 것: @{ Cats; Series = @(@{ Name; Values; X(산점도 · 거품의 계열만) }); Title; Bubble = 거품 차트인가 } #>
     param($Chart)
     try {
         # 계열은 번호로 받는다 — SeriesCollection() 을 foreach 로 돌면 PowerShell 이 빈 열로 받는다
@@ -56,15 +69,20 @@ function Get-PptChartData {
         if (-not $series.Count) { return $null }
         $cats = @(); try { $cats = @($series[0].XValues) } catch { }
         $got = 0
+        $bubble = $false
         $list = @()
         foreach ($s in $series) {
             $vals = @(); try { $vals = @($s.Values) } catch { }
             if ($vals.Count) { $got++ }
-            $list += @{ Name = [string]$s.Name; Values = $vals }
+            $one = @{ Name = [string]$s.Name; Values = $vals }
+            $type = 0; try { $type = [int]$s.ChartType } catch { }
+            if ($PPT_XY_TYPES -contains $type) { try { $one.X = @($s.XValues) } catch { } }
+            if ($PPT_BUBBLE_TYPES -contains $type) { $bubble = $true }
+            $list += $one
         }
         if (-not $got) { return $null }
     } catch { return $null }
-    return @{ Cats = $cats; Series = $list; Title = (Get-PptChartTitleText $Chart) }
+    return @{ Cats = $cats; Series = $list; Title = (Get-PptChartTitleText $Chart); Bubble = $bubble }
 }
 
 function Get-PptNotes($Slide) {
@@ -99,7 +117,7 @@ function Get-PptShapeHas {
 
 function Get-PptSlideContent {
     <# 고른 장마다 낱 도형을 자리 차례로 세워 글 · 표 칸 · 차트 값을 항목으로, 노트를 날글로 받는다(고름이 비면 전부). 조회(덱).
-       내는 것: 장마다 [pscustomobject]@{ Index; Items = 항목 @{ Kind = Text | Table | Chart | ChartNoValues; Top; Left; Text | Rows | Data } 들;
+       내는 것: 장마다 [pscustomobject]@{ Index; Hidden = 숨긴 장인가; Items = 항목 @{ Kind = Text | Table | Chart | ChartNoValues; Top; Left; Text | Rows | Data } 들;
        Bare = 글 · 표 · 차트가 없는 낱 도형 수; Notes } #>
     param($Pres, [int[]]$Slides = @())
     foreach ($slide in $Pres.Slides) {
@@ -119,7 +137,7 @@ function Get-PptSlideContent {
             if ($has.Chart) { $items.Add((New-PptChartItem -Chart $shape.Chart -Top $seat.Top -Left $seat.Left)) }
             if ($has.Bare) { $bare++ }   # 글 · 표 · 차트가 없는 낱 도형 — 그림 · 도형이라 글 밖에 센다
         }
-        [pscustomobject]@{ Index = $slide.SlideIndex; Items = $items; Bare = $bare; Notes = (Get-PptNotes $slide) }
+        [pscustomobject]@{ Index = $slide.SlideIndex; Hidden = (Test-PptSlideHidden $slide); Items = $items; Bare = $bare; Notes = (Get-PptNotes $slide) }
     }
 }
 
@@ -141,7 +159,7 @@ function Measure-PptReadVisual {
 
 function Read-WithPPT {
     <# 파워포인트 문서 하나를 읽는 걸음을 엮는다 — 열기 → 장 수 → 고른 장 확인 → 장 제목 목차 짓기 → 고른 장 받기 → 글 짓기 → 글 밖
-       셈 → 닫기. 받는 것: -App -LiteralPath [-Slides 읽을 장 번호 — 비면 전부 · 범위 밖이면 장 수를 대며 던진다].
+       셈(검토 의견 수까지) → 닫기. 받는 것: -App -LiteralPath [-Slides 읽을 장 번호 — 비면 전부 · 범위 밖이면 장 수를 대며 던진다].
        내는 것: @{ Text; Visual(고른 장이면 그 장들의 것); Slides = 장 수 } #>
     param($App, [string]$LiteralPath, [int[]]$Slides = @())
     # 사람이 같은 파일을 열어 두었으면 그 발표를 돌려받는다 — 읽기만 하고 닫지 않는다(office-session.ps1)
@@ -154,7 +172,9 @@ function Read-WithPPT {
         Add-PptOutline -Out $out -Count $count -Titles @(Get-PptSlideTitles -Pres $pres) -Slides $Slides
         $content = @(Get-PptSlideContent -Pres $pres -Slides $Slides)
         Add-PptSlidesText -Out $out -Slides $content
-        return @{ Text = $out.ToString(); Visual = (Measure-PptReadVisual -Slides $content); Slides = $count }
+        $visual = Measure-PptReadVisual -Slides $content
+        Add-PptComments -Into $visual -Pres $pres -Slides $Slides
+        return @{ Text = $out.ToString(); Visual = $visual; Slides = $count }
     } finally {
         Close-OwnedDocument $session
     }
@@ -171,7 +191,9 @@ function Read-PptOutline {
         $count = Get-PptSlideCount -Pres $pres
         $out = [System.Text.StringBuilder]::new()
         Add-PptOutline -Out $out -Count $count -Titles @(Get-PptSlideTitles -Pres $pres) -TitlesOnly
-        return @{ Text = $out.ToString(); Visual = (Measure-PptVisual $pres); Slides = $count }
+        $visual = Measure-PptVisual $pres
+        Add-PptComments -Into $visual -Pres $pres
+        return @{ Text = $out.ToString(); Visual = $visual; Slides = $count }
     } finally {
         Close-OwnedDocument $session
     }

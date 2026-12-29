@@ -1,4 +1,4 @@
-"""이 PC 의 파일 — 원문 글 · 그림 · 첨부를 서버가 받는 꼴로 읽고, 서버가 지은 판을 임시 폴더에 쓴다.
+"""보고의 원문 글 · 그 안의 그림 · 첨부를 이 PC 에서 읽어 서버가 받는 꼴로 바꾸고, 서버가 지은 판을 임시 폴더에 파일로 남긴다 — 파일이 없거나 그림으로 실을 수 없는 꼴이면 멈춘다.
 
 - 원문 — 글 파일의 그림 줄 ``![캡션](경로)`` 이 이 PC 의 파일이면 그 자리에 박는다(경로는 원문 파일의 폴더에서 푼다 · 바깥 주소는
   글자 그대로). ``.html`` · ``.htm`` 은 갈아입히기라 통짜로 싣고, 추천은 보이는 글자(``visible_text``)만 본다
@@ -18,6 +18,7 @@ import re
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 
 from locked import is_locked
 from stop import EXIT_CONFIG, Stop
@@ -54,7 +55,7 @@ def read_source(path_word: str) -> Source:
     path = pathlib.Path(path_word).expanduser()
     if not path.is_file():
         raise Stop(EXIT_CONFIG, f"원문 파일이 없다: {path}", "보고 글을 UTF-8 글 파일로 쓰고 그 경로를 준다")
-    text = path.read_text(encoding="utf-8").strip()
+    text = decoded(path).strip()
     if not text:
         raise Stop(EXIT_CONFIG, "원문이 비었다", "보고 글을 채운다")
     if path.suffix.lower() in REDRESS_SUFFIXES:
@@ -62,6 +63,17 @@ def read_source(path_word: str) -> Source:
     # 추천은 글만 보고 고른다 — 박은 판은 렌더에만 싣는다(추천 문은 그림을 안 접어 base64 가 글자로 간다)
     with_images, images = embed_images(text, path.parent)
     return Source(with_images, text, tuple(images), False)
+
+
+def decoded(path: pathlib.Path) -> str:
+    """글 파일의 글자 — UTF-8(BOM 이 있어도), 아니면 옛 한글 꼴(cp949). 메모장 · 옛 시스템이 내보낸 HTML 이 그 꼴이다. 둘 다 아니면 `Stop`(설정)."""
+    raw = path.read_bytes()
+    for code in ("utf-8-sig", "cp949"):
+        try:
+            return raw.decode(code)
+        except UnicodeDecodeError:
+            continue
+    raise Stop(EXIT_CONFIG, f"원문을 글자로 못 읽었다(UTF-8 도 옛 한글 꼴도 아니다): {path}", "그 파일을 UTF-8 로 다시 저장해 그 경로를 준다")
 
 
 def html_source(text: str) -> Source:
@@ -128,13 +140,24 @@ def attachments(paths: list[str], read_locked: Callable[[list[pathlib.Path]], li
 
 def keep_html(doc: str, version: int, raw: bytes, suffix: str = ".html") -> pathlib.Path:
     """판 바이트를 임시 폴더의 ``OUT_ROOT/<문서>-v<N><suffix>`` 로 쓰고 그 경로를 낸다 — 문서 이름의 파일 이름에 못 쓰는 글자는 「_」.
-    장표 판의 PDF 도 같은 자리에 ``.pdf`` 로 앉는다."""
+    장표 판의 PDF 도 같은 자리에 ``.pdf`` 로 앉는다. 그 자리의 HTML 이 받은 것과 다르면(사람이 손으로 고쳤다) 먼저 곁으로 옮긴다(`set_aside`)."""
     folder = pathlib.Path(tempfile.gettempdir()) / OUT_ROOT
     folder.mkdir(parents=True, exist_ok=True)
     safe = re.sub(r'[\\/:*?"<>|\s]+', "_", doc).strip("_") or "doc"
     path = folder / f"{safe}-v{version}{suffix}"
+    if suffix == ".html":
+        set_aside(path, raw)
     path.write_bytes(raw)
     return path
+
+
+def set_aside(path: pathlib.Path, raw: bytes) -> None:
+    """그 자리의 파일이 새로 쓸 바이트와 다르면 고친 때를 단 이름으로 곁에 옮기고 그 자리를 한 줄로 댄다 — 손으로 고친 것이 말없이 덮이지 않게."""
+    if not path.is_file() or path.read_bytes() == raw:
+        return
+    aside = path.with_name(f"{path.stem}-앞의것-{datetime.fromtimestamp(path.stat().st_mtime):%m%d-%H%M%S}{path.suffix}")
+    path.replace(aside)
+    print(f"그 자리의 HTML 이 서버의 판과 달라 옮겨 두었다: {aside}", flush=True)
 
 
 def outside() -> bool:

@@ -55,7 +55,8 @@ if [ "$found" = 1 ] && ! awk '
         if (sup != "") st = st " → " sup
         printf "| [%s](%s) | %s | %s | %s |\n", num, file, ttl, st, dt
     }
-    FNR == 1 { flush(); file = FILENAME; sub(/.*[\/\\]/, "", file); fm = 0; num = ttl = st = dt = sup = "" }
+    FNR == 1 { flush(); file = FILENAME; sub(/.*[\/\\]/, "", file); fm = 0; num = ttl = st = dt = sup = ""
+               sub(/^\357\273\277/, "") }          # PowerShell 5.1 이 붙인 BOM — 두면 머리를 못 알아봐 색인에서 말없이 빠진다
     fm >= 2 { next }                                   # 머리 뒤 본문은 안 읽는다
     /^---[[:space:]]*$/ { fm++; next }
     fm != 1 { next }

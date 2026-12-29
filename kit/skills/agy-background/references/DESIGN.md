@@ -36,7 +36,7 @@ API 키 방식은 꼴이 달라 로그에 `Error 429 …`, stderr 에 `"error_co
 그 후보는 **조용히 건너뛴다** — 키 없는 PC 는 로그인 방식 후보만으로 그대로 돈다. 대가 둘:
 agy 가 띄우는 명령 가운데 `USERPROFILE` 로 홈을 찾는 것(node · python)은 가짜 홈을 본다 — `HOME` 은
 진짜 홈으로 두어 git 은 신원을 안 잃는다. 대화도 그 홈에 쌓여, 이어 물을 때는 `--model "api:…"` 로
-같은 방식을 준다.
+같은 방식을 준다. 이어 묻다 한도에 걸려도 다른 방식의 후보로는 안 넘어간다 — 그 홈에는 앞 대화가 없다.
 **가짜 홈은 `%LOCALAPPDATA%\agy-bg\api-home` 에 둔다** — 그 방식의 대화가 거기 쌓여 다음 실행에서도 이어 물을 수 있어야
 하고, 임시 폴더는 청소된다. 부른 쪽의 샌드박스(Codex `workspace-write`)는 그 자리에 못 쓰게 하지만, 같은 샌드박스는 진짜
 홈(`~/.gemini`)도 막아 로그인 방식 agy 도 대화를 못 남긴다(agy 로그에 「Failed to save message … Access is denied」 가 남는다) — 한

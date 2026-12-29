@@ -1,5 +1,5 @@
-// 이 윈도 로그온에 평소 EP 로그인이 한 번 섰나를 묻는 문 — 아무것도 안 열고 안 쓴다. 다른 스킬의 손(문서함 손이 PC 의 문서함 에이전트를
-// 부르기 전)이 ep_session.ordinary_login 을 거쳐 부른다. 판정은 바탕 ordinary_logon.js 의 ordinaryLogin 한 자리다.
+// 이 로그온에 평소 EP 로그인이 섰나를 한 낱말(섰다 · 해 봤다 · 없다 · 모른다)로 답하는 명령이다 — 창을 안 열고, `--record` 면 기록만 읽으며, 가르는 법은 `ordinary_logon.js` 가 정한다. 다른 스킬의 손(문서함 손이 PC 의
+// 문서함 에이전트를 부르기 전)이 ep_session.ordinary_login 을 거쳐 부른다. 판정은 바탕 ordinary_logon.js 의 ordinaryLogin 한 자리다.
 //
 // 부르는 꼴:
 //     node ordinary_status.js [--record]

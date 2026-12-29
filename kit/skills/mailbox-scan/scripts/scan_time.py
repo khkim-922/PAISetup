@@ -1,5 +1,5 @@
-"""스캔의 시각 — 저장은 UTC ISO 8601(사전순이 시간순이다), 보이기는 서울(+09:00 고정 — `zoneinfo` 는 윈도에서 `tzdata` 가 따로 들어
-안 쓴다). 파일 · 프로세스에 안 닿는다.
+"""스캔이 적는 때와 보이는 때를 맞춘다 — 파일에는 UTC 로 적고 사람에게는 서울 시각으로 보이며, 메일에 찍힌 때(초까지 · 분까지)는 서울 시각으로 읽는다. 저장한 글자는 사전순이 시간순이고, 서울은 +09:00 고정이며(`zoneinfo` 는 윈도에서
+`tzdata` 가 따로 들어 안 쓴다), 파일 · 프로세스에 안 닿는다.
 
     import scan_time as tm
     tm.stamp(tm.now()) · tm.parse(text) · tm.seoul(t) · tm.mail_time(date) · tm.KST

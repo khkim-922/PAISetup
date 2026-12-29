@@ -2,8 +2,8 @@
 
 부르는 꼴 — ``version_info(kind, name, version)`` · ``dependencies(kind, name, version)``.
 내는 것 — ``version_info`` 는 ``{"licenses": [SPDX…], "slsa": bool, "deprecated": bool}`` 이나 None(deps.dev 가 그 판을 모름).
-``dependencies`` 는 ``[(name, version, relation), …]``(자기 자신은 뺀다) 이나 None(그래프를 못 풀었다 — 「없다」가 아니다).
-던지는 것 — ``net.Unreached``(deps.dev 에 못 닿음).
+``dependencies`` 는 ``[(name, version, relation), …]``(자기 자신은 뺀다).
+던지는 것 — ``net.Unreached``(deps.dev 에 못 닿음 · 그 판의 그래프가 아직 없음 — 의존성이 「없다」가 아니라 못 쟀다).
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 import urllib.parse
 
 from consts import DEPSDEV_DEPS, DEPSDEV_SYSTEM, DEPSDEV_VERSION
-from net import get_json
+from net import Unreached, get_json
 
 SOURCE = "deps.dev"
 SELF = "SELF"
@@ -36,12 +36,10 @@ def version_info(kind: str, name: str, version: str) -> dict | None:
     }
 
 
-def dependencies(
-    kind: str, name: str, version: str
-) -> list[tuple[str, str, str]] | None:
+def dependencies(kind: str, name: str, version: str) -> list[tuple[str, str, str]]:
     graph = get_json(_url(DEPSDEV_DEPS, kind, name, version), SOURCE)
     if graph is None:
-        return None
+        raise Unreached(SOURCE, "그 판의 의존성 그래프가 아직 없다")
     return [
         (n["versionKey"]["name"], n["versionKey"]["version"], n.get("relation", ""))
         for n in graph.get("nodes") or []

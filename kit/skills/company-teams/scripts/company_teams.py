@@ -1,4 +1,4 @@
-"""Teams 채팅 손의 명령 — 이 PC 의 Teams 앱이 받아 둔 채팅을 읽고, 방에 글을 보내고 · 답장을 달고 · 내 글을 지우고 · 입력칸에 넣어 둔다.
+"""Teams 채팅 손의 명령 — 이 PC 의 Teams 앱이 받아 둔 채팅을 찾고 · 읽고, 붙은 파일을 받고, 방에 글을 보내고 · 답장을 달고 · 지울 글을 보인 뒤 지우고 · 입력칸에 넣어 둔다.
 
 부르는 꼴::
 
@@ -40,19 +40,20 @@ from collections import defaultdict
 from datetime import datetime
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I 로 돌면 제 폴더가 찾는 자리에 없다
-import bot_connector as C  # noqa: E402
+import agent_connector as C  # noqa: E402
 import teams_cache as T  # noqa: E402
 import teams_ecm as E  # noqa: E402
 import teams_files as F  # noqa: E402
 import teams_graph as G  # noqa: E402
 import teams_send as S  # noqa: E402
 import teams_web as W  # noqa: E402
-from bot_clerk_book import every as clerks  # noqa: E402
-from bot_marks import by_bot  # noqa: E402
+from agent_clerk_book import every as clerks  # noqa: E402
+from agent_marks import by_bot  # noqa: E402
+from agent_settings import with_name  # noqa: E402
 from teams_shelf import shelf  # noqa: E402
 from ep_command import Stop, add_people_file, distinct, people_of, text_file  # noqa: E402
 from ep_session import OUT_BYTES  # noqa: E402 — 형제 ep-login 의 자리는 teams_graph 가 sys.path 에 넣었다
-from teams_rooms import NO_ROOM, ROOM_AGAIN, SELF_CHAT, Refused, ids_in, kind_of, no_room, people_in, posted, room_key, shown, stamp, title_names, wordless  # noqa: E402
+from teams_rooms import has, worded, NO_ROOM, ROOM_AGAIN, SELF_CHAT, Refused, ids_in, kind_of, no_room, people_in, posted, room_key, shown, stamp, title_names, wordless  # noqa: E402
 
 MOST_ROOMS = 60            # rooms 가 싣는 방 수
 MOST_MEMBERS = 12          # 방 하나에 싣는 참여자 수 — 큰 회의방이 답을 다 먹지 않게(넘으면 members_total)
@@ -62,9 +63,10 @@ TAIL_ROOM = 600            # fit 뒤에 붙는 칸(dropped · more · no_text ·
 DOCUMENT_NEXT = (". 문서함 문서는 권한이 있는 분만 연다 — documents 의 readers 에 받는 분(이나 그분의 부서)이 없으면 못 여실 수 있다고 알리고 읽기 권한을 "
                  "드릴지 묻는다(스킬 company-ecm 의 preview-access)")
 FIRST_NEXT = ". 그 방이 rooms 에 뜨기 전에 이분께 더 보낼 때도 같은 --people-file 로 부른다(같은 방으로 간다)"
-NO_ROOMS = ("걸린 방이 없다 — 조건을 넓히거나 낱말을 바꾼다. 아직 방이 없는 분께 처음 보내는 것이면 주소록(company-directory)의 find --out 이 쓴 "
+NO_ROOMS = ("그 글자가 든 방이 없다 — 다르게 적혔을 수 있어 recent 에 최근 방부터 실었다. 이름과 사람을 보고 고른다. 거기에도 없고 처음 보내는 분이면 주소록(company-directory)의 find --out 이 쓴 "
             "people.json 을 send --people-file 로 준다")
-LINE_CHARS = 600           # 한 줄 글의 위 — 긴 붙여넣기 한 줄이 답을 다 먹지 않게
+LINE_CHARS = 4000          # 글 하나의 위 — 긴 붙여넣기 하나가 답을 다 먹지 않게. 답 전체는 ``fit`` 이 ``OUT_BYTES`` 로 막는다
+WHY_CHARS = 600            # 창을 다루다 멈춘 까닭의 위
 QUOTE_CHARS = 120          # 답장 줄에 싣는 원글의 위 — 어느 글에 단 답장인지 알아볼 만큼
 KEY_CHARS = 8              # 지우기 확인 열쇠의 길이
 EXIT_OK, EXIT_ARGS, EXIT_CACHE, EXIT_UNDONE = 0, 2, 4, 5
@@ -118,7 +120,7 @@ def _fail(code: int, why: str) -> int:
 
 
 def cut(text: str, most: int) -> str:
-    return text if len(text) <= most else text[:most] + " …(줄임)"
+    return text if len(text) <= most else f"{text[:most]} …(뒤 {len(text) - most}자 줄임 — 통째로는 Teams 에서 본다)"
 
 
 def line(m: T.Message, originals: dict[tuple[str, int], T.Message]) -> dict:
@@ -182,26 +184,22 @@ def room_table(ms: list[T.Message], rooms: dict[str, T.Room]) -> list[dict]:
     return table
 
 
-def matches(row: dict, word: str | None, field: str) -> bool:
-    if not word:
-        return True
-    hay = " ".join(row[field]) if isinstance(row[field], list) else row[field]
-    return word.lower() in hay.lower()
-
-
 def cmd_rooms(a, ms, rooms) -> dict:
     table = room_table(ms, rooms)
     if a.days:
         since = stamp((time.time() - a.days * 86400) * 1000)
         table = [r for r in table if r["last"] >= since]
-    table = [r for r in table if matches(r, a.who, "members") and matches(r, a.topic, "topic")]
-    out = {"ok": True, "count": len(table), "rooms": [{**r, **_members(r["members"])} for r in table[:MOST_ROOMS]],
-           "next": "방 하나는 read <room>" if table else NO_ROOMS}
-    return fit(out, "rooms", newest_first=True)
+    hits = [r for r in table if (not a.who or any(has(name, a.who) for name in r["members"])) and has(r["topic"], a.topic or "")]
+    key = "rooms" if hits or not table else "recent"      # 안 걸렸을 때의 최근 방은 걸린 방과 다른 칸에 둔다
+    out = fit({"ok": True, "count": len(hits), "rooms": [], key: [{**r, **_members(r["members"])} for r in (hits or table)[:MOST_ROOMS]],
+               "next": "방 하나는 read <room>" if hits else NO_ROOMS if table else "그 사이에 글이 온 방이 이 PC 의 캐시에 없다 — --days 를 넓히거나 뺀다"}, key, newest_first=True)
+    if len(hits or table) > len(out[key]):
+        out["more"] = f"{len(hits or table)} 곳 가운데 가장 나중 글이 온 {len(out[key])} 곳만 실었다 — 나머지는 --who · --topic 으로 좁힌다"
+    return out
 
 
 def within(a, rs: list[T.Message]) -> list[T.Message]:
-    """read 가 받은 기간(``--from`` · ``--to`` · ``--before``)에 드는 글."""
+    """read · find 가 받은 기간(``--from`` · ``--to`` · ``--before``)에 드는 글."""
     if a.since:
         rs = [m for m in rs if m.at >= day(a.since)]
     if a.until:
@@ -241,35 +239,33 @@ def cmd_read(a, ms, rooms) -> dict:
         oldest = rs[len(rs) - kept].at if kept else rs[-1].at
         out["more"] = more(a, total - kept, oldest)
         bare = [m for m in bare if m.at >= oldest]          # 그 앞의 것은 more 를 따른 판이 댄다
+    if not total and not bare:
+        ours = posted(here)
+        out["next"] = (f"그 기간의 글이 이 PC 의 캐시에 없다 — 이 방에서 가진 글은 {stamp(ours[0].at)} ~ {stamp(ours[-1].at)} 의 것이다. 그 앞의 때면 앱이 안 받은 것일 수 있어 "
+                       "말이 없었다고 하지 않는다. 기간을 고쳐 다시 읽는다") if ours else "이 PC 의 캐시에 이 방의 글이 없다 — 앱이 안 받은 것이라 말이 없었다는 뜻이 아니다"
     if bare:
         out["no_text"] = f"이 사이에 글자 없는 글이 {len(bare)} 개 더 있다(그림 · 파일일 수 있다) — 무엇인지는 Teams 에서 봐야 안다"
     return out
 
 
-def said_in(m: T.Message) -> str:
-    """find 가 낱말을 찾는 글 — 글자와 붙은 파일의 이름."""
-    return "\n".join((m.text, *(name for name, _ in m.files))).lower()
-
-
 def cmd_find(a, ms, rooms) -> dict:
-    words = [w.lower() for w in a.words]
-    rs = shown(ms)
+    rs = within(a, shown(ms))
     if a.days:
         since = (time.time() - a.days * 86400) * 1000
         rs = [m for m in rs if m.at >= since]
     if a.who:
-        rs = [m for m in rs if a.who.lower() in m.sender.lower()]
-    hits = [m for m in rs if all(w in said_in(m) for w in words)]
+        rs = [m for m in rs if has(m.sender, a.who)]
+    hits = [m for m in rs if worded(m, a.words)]
     total = len(hits)
     hits = hits[-MOST_FIND:]
     originals = by_id(ms)
     out = {"ok": True, "count": total,
-           "lines": [{"room": m.conv, "topic": (rooms.get(m.conv) or T.Room(m.conv, "", [])).topic, **line(m, originals)} for m in hits]}
+           "lines": [{"room": m.conv, "topic": (rooms.get(m.conv) or T.Room(m.conv, "", [])).topic, **line(m, originals)} for m in hits],
+           "next": f"{'글자가 맞은 줄만이다 — 같은 뜻을 다르게 적은 글은 빠졌다. 빠짐없이 모아야 하면' if total else '그 글자가 든 줄이 없다 —'} 뜻이 같은 다른 말을 | 로 이어 다시 찾거나"
+                   "(\"워크샵|워크숍|MT\"), 있을 만한 방을 rooms 로 골라 read 로 기간을 읽고 뜻으로 고른다"}
     out = fit(out, "lines")
-    if total > len(out["lines"]):
-        out["more"] = "가장 나중 것부터 실었다 — 앞의 것은 낱말을 좁히거나 --days 를 준다"
-    if not total:
-        out["next"] = "걸린 줄이 없다 — 낱말을 줄이거나 바꾼다(띄어쓰기 · 줄임말)"
+    if (left := total - len(out["lines"])) and out["lines"]:
+        out["more"] = f'앞에 {left} 줄이 더 있다 — 같은 부름에 --before "{stamp_exact(hits[-len(out["lines"])].at)}" 를 주어 그 앞을 잇는다'
     return out
 
 
@@ -315,7 +311,7 @@ def run_window(conv: str, names: list[str], text: str, files: list[str]) -> tupl
     except subprocess.TimeoutExpired:
         return "", "시간 안에 안 끝났다 — 입력칸을 눈으로 확인한다"
     status = (run.stdout.split() or [""])[-1]
-    return status, f"창을 다루다 멈췄다 — 입력칸을 눈으로 확인한다: {run.stderr.strip()[:LINE_CHARS]}"
+    return status, f"창을 다루다 멈췄다 — 입력칸을 눈으로 확인한다: {run.stderr.strip()[:WHY_CHARS]}"
 
 
 # ── 보내기 · 답장 · 지우기 ──────────────────────────────────────────────────
@@ -431,17 +427,17 @@ def cmd_delete(a, ms, rooms) -> dict:
 
 
 def _bot_of(m: T.Message) -> str | None:
-    """내 봇이 제 이름으로 올린 글이면 그 봇의 id(비서는 "") — 아니면 None."""
+    """내 에이전트가 제 이름으로 올린 글이면 그 에이전트의 id(비서는 "") — 아니면 None."""
     if m.mine or not S.by_hand(m.id):
         return None
-    return next((x.id for x in clerks() if C.attached(x.id, m.conv) and by_bot(m.own, x.names)), "" if C.attached("", m.conv) else None)
+    return next((x.id for x in clerks() if C.attached(x.id, m.conv) and by_bot(with_name(m), x.names)), "" if C.attached("", m.conv) else None)
 
 
 def _by_bot(bot: str, conv: str, message: int) -> W.Outcome:
-    """내 봇이 제 이름으로 올린 글을 봇의 자격으로 지운다."""
+    """내 에이전트가 제 이름으로 올린 글을 에이전트의 자격으로 지운다."""
     got = C.remove(bot, conv, message)
     deleted = done(got.state)
-    return W.Outcome(deleted, "지웠다 — 봇 서버가 받았다" if deleted else f"봇의 글을 {'지웠는지 모른다' if deleted is None else '못 지웠다'} — {got.why}")
+    return W.Outcome(deleted, "지웠다 — 봇 서버가 받았다" if deleted else f"에이전트의 글을 {'지웠는지 모른다' if deleted is None else '못 지웠다'} — {got.why}")
 
 
 def cmd_fetch(a, ms, rooms) -> dict:
@@ -495,9 +491,12 @@ def parser() -> argparse.ArgumentParser:
     d.add_argument("--last", type=int, help="마지막 이 수만큼")
     d.add_argument("--before", help="이 때 앞의 줄만 — 답의 more 가 준 값을 그대로 준다")
     f = sub.add_parser("find", help="낱말이 다 든 글 줄 — 방을 가리지 않는다")
-    f.add_argument("words", nargs="+", help="다 들어야 하는 낱말")
+    f.add_argument("words", nargs="+", help="다 들어야 하는 낱말 — 뜻이 같은 말은 | 로 잇는다(\"워크샵|워크숍|MT\"). 띄어쓰기는 안 가린다")
     f.add_argument("--who", help="보낸 사람 이름에 이 말이 든 줄만")
     f.add_argument("--days", type=int, help="이 날 수 안의 줄만")
+    f.add_argument("--from", dest="since", help="이 날부터(YYYY-MM-DD)")
+    f.add_argument("--to", dest="until", help="이 날까지(YYYY-MM-DD)")
+    f.add_argument("--before", help="이 때 앞의 줄만 — 답의 more 가 준 값을 그대로 준다")
     t = sub.add_parser("fetch", help="글에 붙은 파일을 이 PC 로 받는다")
     t.add_argument("room", help="rooms 가 낸 room(열쇠) · 나(나에게 채팅)")
     t.add_argument("message", help="read · find 가 낸 그 글의 id")

@@ -1,4 +1,5 @@
-"""벗기는 손의 글 짓기 — 벗긴 평문 파일에서 부르는 쪽이 받는 읽을 글(``.md``)을 짓는다.
+"""벗긴 워드 · 엑셀 파일을 AI 가 읽을 글로 바꾼다 — 엑셀의 목차 · 표 줄 · 숨긴 행과 열 · 메모 · 같은 줄 접기, 워드의 표 목록 · 표 자리 꼬리표 · 고른 표의 꼴, 표를 글 끝에 다 실을 만큼 작은 문서인가가 여기서 정해지고, 칸의 날짜 · 쉼표
+· 백분율은 `xl_shown` 이 화면 글자로 쓴다. 바깥은 벗긴 파일과 pandoc 하나다.
 
 코드를 못 돌리는 부르는 쪽(사람 없는 아침 보고 · 문서함 ``read``)은 감긴 문서의 글을 이 손을 거쳐서만 받는다 — 그 글을
 평문 파일 곁에서 함께 낸다. 워드 · PDF 는 공식 안내의 명령(``pandoc -t markdown``) 그대로(겉 표만 꼬리표로 · 받은 표는 ``-t json`` 의
@@ -60,6 +61,10 @@ HIDDEN_ROW_TAG = " (숨긴 행)"
 HIDDEN_COLS_LINE = "숨긴 열 — {0}"
 HIDDEN_COL_WORD = "{0}(표의 {1} 째 칸)"
 NOTE_LINE = "메모 — {0}: {1}"
+# 엑셀이 글 파일(.csv)을 열며 바꾸는 것 — 바뀐 값이 읽을 글과 곁의 평문 .xlsx 에 그대로 실린다
+CSV_SUFFIX = ".csv"
+CSV_NOTE = ("⚠ .csv 를 엑셀이 연 값이다 — 앞자리 0 이 빠지고, 긴 번호의 끝이 0 이 되고, 「1-2」 같은 글이 날짜가 됐을 수 있다. 자재 번호 · 전표 번호 · "
+            "계좌처럼 글자 그대로여야 하는 값은 이 글로 답하지 않는다(감기지 않은 .csv 면 그 파일을 글로 바로 읽는다)")
 PARTIAL_NOTE = ("다 못 읽은 시트가 {0} 장이다 — 한 부름의 칸 한도({1})를 넘었다. 넘친 시트의 뒤는 그 자리만 -Range \"<시트>!<A1 주소>\""
                 "(위 범위 안에서)로 받고, 셈할 값은 -Plain 의 평문 .xlsx 를 xlsx 안내로 읽는다(칸 한도 없이 다 온다 · 이 부름은 앞 행만 "
                 "받아 평문 파일을 안 놓았다). 고르기 전에 이 목차와 앞 행으로 무엇이 필요한가부터 정한다")
@@ -126,9 +131,9 @@ DOC_PART = "word/document.xml"
 # pandoc 에 넘기기 전 표 자리에 두는 낱말 — 글에 안 나올 꼴(영문 대문자 · 숫자만이라 pandoc 이 안 바꿔 적는다). 짓고 나서 꼬리표로 바꾼다
 TABLE_TOKEN = "QZDRMTABLE{0:05d}QZ"
 TOKEN_RE = re.compile(r"QZDRMTABLE(\d{5})QZ")
-LEAD_CHARS = 40                     # 표 목록의 앞 글 — 바로 앞 문단의 첫 낱말들을 이만큼까지
+LEAD_CHARS = 40                     # 표 목록의 「앞 글」 칸에 싣는 글자 수 — 바로 앞 문단의 첫 낱말들을 이만큼까지
 # 표를 다 합친 글이 이만큼 이하면 글 끝 「## 표」 절에 표를 다 싣는다 — 작은 문서는 한 판에 끝나고, 꼬리표만 보고 표를 건너뛰지 않는다
-TABLES_INLINE_CHARS = 12000
+TABLES_INLINE_CHARS = 12000  # 표를 다 합쳐 이 글자 수 이하면 글 끝에 표를 다 싣는다(넘으면 고른 표만 따로 받는다)
 MERGED_LEFT = "←"                   # 왼쪽 칸과 합친 칸(가로 병합이 덮은 자리)
 MERGED_UP = "↑"                     # 위 칸과 합친 칸(세로 병합이 덮은 자리)
 # 말
@@ -146,6 +151,10 @@ TABLE_LEAD_TAIL = " · 앞 글 「{0}」"
 FIRST_ROW_WORD = "(첫 행) "
 PAGE_UNKNOWN = "?"
 MERGE_NOTE = f"({MERGED_LEFT} 는 왼쪽 칸과, {MERGED_UP} 는 위 칸과 합친 칸이다 · 칸 안 줄 나눔은 {CELL_BREAK})"
+CELL_FOOTNOTE = " (각주: {0})"
+# 쪽의 머리글 · 바닥글 — pandoc 은 안 싣는데 표준서 · 양식의 문서번호 · 개정 · 등급이 거기 산다
+MARGINS_SECTION = "## 머리글 · 바닥글 — 쪽마다 되풀이되는 글(같은 줄은 한 번만 실었다 · 쪽 번호는 한 쪽의 값이다)"
+MARGINS_FAILED = "(머리글 · 바닥글을 못 읽었다 — {0}. 문서번호 · 개정 · 등급이 거기 있을 수 있으니 쪽 그림으로 본다)"
 EMPTY_TABLE = "(빈 표 — pandoc 이 칸을 못 읽었다)"
 PICK_HEAD = "{0} — 고른 표 {1} · 표 {2} 개 가운데"
 NO_SUCH_TABLE = "표 {0} 가 없다 — 이 문서{1}의 표는 {2}"
@@ -279,6 +288,63 @@ def cell_escape(text: str) -> str:
     return text.replace("|", "\\|")
 
 
+RELS_PART, SETTINGS_PART = "word/_rels/document.xml.rels", "word/settings.xml"
+REL_ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+
+
+def margin_lines(node) -> list[str]:
+    """머리글 · 바닥글 한 벌의 줄 — 문단마다 한 줄(글상자 안의 문단도), 표는 행마다 칸을 「 | 」 로 잇는다. 갈음 판은 건넌다."""
+    lines = []
+    for child in node:
+        if child.tag == _w("tr"):
+            cells = [" ".join(margin_lines([cell])) for cell in row_cells(child)]
+            lines.append(" | ".join(cell for cell in cells if cell))
+        elif child.tag in SKIP_TEXT and child.tag != _w("txbxContent"):
+            continue
+        else:
+            if child.tag == _w("p"):
+                lines.append(squeeze(run_text(child)))
+            lines += margin_lines(child)
+    return [line for line in lines if line]
+
+
+def shown_margins(docx: Path) -> list[str]:
+    """패키지의 구역들이 쪽에 보이는 머리글 · 바닥글의 줄 — 첫 쪽 · 짝수 쪽의 것은 그 설정이 켜진 때만(꺼진 뒤에도 파일에는 옛 글이 남는다).
+    제 것을 안 든 구역은 앞 구역의 것을 잇는다."""
+    lines, held = [], {}
+    with zipfile.ZipFile(docx) as z:
+        names = set(z.namelist())
+        if RELS_PART not in names:
+            return []
+        target = {rel.get("Id"): rel.get("Target") for rel in ET.fromstring(z.read(RELS_PART))}
+        even = SETTINGS_PART in names and turned_on(ET.fromstring(z.read(SETTINGS_PART)).find(_w("evenAndOddHeaders")))
+        body = ET.fromstring(z.read(DOC_PART))
+        former = {id(section) for change in body.iter(_w("sectPrChange")) for section in change}   # 바꾸기 전 설정의 기록
+        for section in body.iter(_w("sectPr")):
+            if id(section) in former:
+                continue
+            on = {"default": True, "first": turned_on(section.find(_w("titlePg"))), "even": even}
+            held |= {(ref.tag, ref.get(_w("type"), "default")): target.get(ref.get(REL_ID)) for ref in section
+                     if ref.tag in (_w("headerReference"), _w("footerReference"))}
+            for (_, kind), part in held.items():
+                if part and on.get(kind):
+                    lines += margin_lines(ET.fromstring(z.read(part.lstrip("/") if part.startswith("/") else f"word/{part}")))
+    return lines
+
+
+def turned_on(flag) -> bool:
+    return flag is not None and flag.get(_w("val"), "1") not in ("0", "false", "off")
+
+
+def margins_text(parts: list[tuple[int | None, Path]]) -> str:
+    """읽을 글 끝에 붙이는 머리글 · 바닥글 절 — 없으면 빈 글이고, 못 읽으면 그 까닭 한 줄이다(그것으로 본문을 잃지 않는다)."""
+    try:
+        lines = dict.fromkeys(line for _, docx in parts for line in shown_margins(docx))
+    except Exception as exc:  # noqa: BLE001 — 덧붙인 걸음이다
+        return "\n" + MARGINS_FAILED.format(f"{type(exc).__name__}: {exc}") + "\n"
+    return "\n".join(["", MARGINS_SECTION, "", *(f"- {line}" for line in lines)]) + "\n" if lines else ""
+
+
 class WordPart:
     """벗긴 워드 패키지 하나 — 본문 글과 그 겉 표들. ``page`` 는 쪽 고름의 쪽(통째면 None), ``table_pages`` 는 워드가 센 겉 표마다의 쪽."""
 
@@ -357,7 +423,9 @@ def inline_text(items) -> str:
             out.append(mark + inline_text(content[1]) + mark)
         elif kind in ("Span", "Link", "Cite"):
             out.append(inline_text(content[1]))
-        # Image · Note 은 칸 값이 아니다 — 그림은 그림 뜨기의 몫, 각주는 본문 글이 싣는다
+        elif kind == "Note":                     # 표를 꼬리표로 바꾼 본문에는 표 안의 각주가 안 남는다 — 그 칸에 싣는다
+            out.append(CELL_FOOTNOTE.format(" ".join(block_lines(content))))
+        # Image 는 칸 값이 아니다 — 그림 뜨기의 몫이다
     return "".join(out)
 
 
@@ -524,7 +592,13 @@ def load_parts(parts: list[tuple[int | None, Path]], table_pages: list[int] | No
 
 
 def word_text(parts: list[tuple[int | None, Path]], table_pages: list[int] | None = None) -> tuple[str, dict]:
-    """벗긴 워드 패키지들의 읽을 글과 셈 ``{"tables": 겉 표 수, "inline": 표를 글 끝에 다 실었나}``.
+    """본문의 글(``body_text``) 끝에 쪽의 머리글 · 바닥글(``margins_text``)을 붙인 읽을 글과 본문의 셈."""
+    text, facts = body_text(parts, table_pages)
+    return text + margins_text(parts), facts
+
+
+def body_text(parts: list[tuple[int | None, Path]], table_pages: list[int] | None = None) -> tuple[str, dict]:
+    """벗긴 워드 패키지들의 본문 글과 셈 ``{"tables": 겉 표 수, "inline": 표를 글 끝에 다 실었나}``.
 
     겉 표가 없으면 pandoc 글 그대로다. 있으면 「## 표 목록」(표마다 번호 · 쪽 · 앞 글 · 행 × 열) → 본문(표 자리는 꼬리표 한 줄 · 쪽 고름이면
     쪽마다 「### 쪽 N」) → 표를 다 합친 어림 크기가 ``TABLES_INLINE_CHARS`` 이하면 「## 표」 절에 표를 다 싣는다. ``table_pages`` 는 통째 판에서
@@ -538,7 +612,7 @@ def word_text(parts: list[tuple[int | None, Path]], table_pages: list[int] | Non
 
 
 def staged_text(parts: list[tuple[int | None, Path]], table_pages: list[int] | None = None) -> tuple[str, dict]:
-    """``word_text`` 의 표를 가른 글 — 지면 던진다(까닭은 ``word_text`` 가 글에 단다)."""
+    """``body_text`` 의 표를 가른 글 — 지면 던진다(까닭은 ``body_text`` 가 글에 단다)."""
     loaded = load_parts(parts, table_pages)
     numbered = number_tables(loaded)
     if not numbered:
@@ -586,9 +660,9 @@ def picked_tables_text(parts: list[tuple[int | None, Path]], picks: list[int], h
 # ── 엑셀 — 칸마다 엑셀 화면의 글자로 쓴 표 줄 ──────────────────────────────────────────────────────
 
 def cell_text(value, fmt: str) -> str:
-    """칸 하나를 사람이 엑셀 화면에서 본 글로 — 서식 엔진(``xl_shown.shown``)이 짓고, 글 안 줄 나눔만 ``CELL_BREAK`` 로 바꾼다(안 바꾸면
-    표 줄 하나가 두 줄로 갈려 뒤 칸이 다음 행으로 읽힌다). 빈 칸은 빈 글이다."""
-    return re.sub(r"\r\n|\r|\n", CELL_BREAK, xl_shown.shown(value, fmt))
+    """칸 하나를 사람이 엑셀 화면에서 본 글로 — 서식 엔진(``xl_shown.shown``)이 짓고, 글 안 줄 나눔을 ``CELL_BREAK`` 로 · 글 안의 | 를 \\| 로
+    바꾼다(안 바꾸면 표 줄 하나가 두 줄로 갈려 뒤 칸이 다음 행으로 읽히거나, 뒤 칸이 한 열씩 밀린다). 빈 칸은 빈 글이다."""
+    return cell_escape(re.sub(r"\r\n|\r|\n", CELL_BREAK, xl_shown.shown(value, fmt)))
 
 
 def sheet_state(sheet: dict, slices: list[dict]) -> str:
@@ -700,11 +774,36 @@ def row_lines(ws, window: dict) -> list[str]:
     return lines + ([REPEAT_NOTE.format(repeat)] if repeat else [])
 
 
+def noted_cells(ws) -> list:
+    """시트에서 메모가 달린 칸 — 행 · 열 차례. 있는 칸만 훑는다(자료에서 먼 칸에 메모 하나가 달려도 빈 칸을 짓지 않는다)."""
+    return [cell for _, cell in sorted(ws._cells.items()) if cell.comment is not None]
+
+
+def note_line(cell) -> str:
+    return NOTE_LINE.format(cell.coordinate, re.sub(r"\r\n|\r|\n", CELL_BREAK, cell.comment.text.strip()))
+
+
 def note_lines(ws, window: dict) -> list[str]:
-    """창의 받은 행 안 칸 메모마다 한 줄 「메모 — 칸: 글」."""
+    """창의 칸 메모마다 한 줄 「메모 — 칸: 글」 — 범위 조각이면 받은 칸의 것, 통째 창이면 받은 행의 것에 자료 바깥(오른쪽 열 · 다 받은 판의
+    아래 행)의 칸에 단 것까지다. 자료 범위는 값이 든 칸까지라 빈 칸에 단 메모는 그 밖에 선다."""
     r0, c0 = window["row0"], window["col0"]
-    cells = (ws.cell(row=r, column=c) for r in range(r0, r0 + window["take"]) for c in range(c0, c0 + window["cols"]))
-    return [NOTE_LINE.format(cell.coordinate, re.sub(r"\r\n|\r|\n", CELL_BREAK, cell.comment.text.strip())) for cell in cells if cell.comment is not None]
+    last_row, last_col = r0 + window["take"] - 1, c0 + window["cols"] - 1
+    if not window["range"]:
+        last_col = float("inf")
+        if window["take"] >= window["rows"]:
+            last_row = float("inf")
+    return [note_line(cell) for cell in noted_cells(ws) if r0 <= cell.row <= last_row and c0 <= cell.column <= last_col]
+
+
+def empty_sheet_notes(wb, plan: dict) -> list[str]:
+    """값이 하나도 없는 시트의 메모 — 창이 없어 창마다의 글에 안 나온다. 메모가 든 시트마다 시트 머리와 메모 줄."""
+    lines = []
+    for sheet in plan["sheets"]:
+        if sheet["grid"] and not sheet["rows"] and sheet["name"] in wb.sheetnames:
+            notes = [note_line(cell) for cell in noted_cells(wb[sheet["name"]])]
+            if notes:
+                lines += ["", PART_HEAD + SHEET_HEAD.format(sheet["name"]), *notes]
+    return lines
 
 
 def window_lines(ws, name: str, window: dict) -> list[str]:
@@ -713,17 +812,19 @@ def window_lines(ws, name: str, window: dict) -> list[str]:
 
 
 def sheet_text(xlsx: Path, plan: dict) -> tuple[str, dict]:
-    """벗긴 통합 문서의 읽을 글을 엮는다 — 「## 목차」 표 → 목차 밑 안내 → 받을 차례(read_order)대로 창마다의 글. 내는 것: (글,
-    {"sheets", "partial"})."""
+    """벗긴 통합 문서의 읽을 글을 엮는다 — 「## 목차」 표 → (원본이 .csv 면 바뀌었을 값의 안내) → 목차 밑 안내 → 받을 차례(read_order)대로
+    창마다의 글 → 값 없는 시트의 메모. 원본의 꼴은 벗긴 파일의 이름(「<원본 이름>.xlsx」)으로 안다. 내는 것: (글, {"sheets", "partial"})."""
     from openpyxl import load_workbook
 
     order = read_order(plan)
     windows = [(name, w) for name, w in order if w["take"]]
     partial = partial_count(plan, order)
-    lines = outline_lines(plan, OUTLINE_HEAD) + lead_lines(plan, partial)
-    if windows:
+    csv = ["", CSV_NOTE] if xlsx.stem.lower().endswith(CSV_SUFFIX) else []
+    lines = outline_lines(plan, OUTLINE_HEAD) + csv + lead_lines(plan, partial)
+    if xlsx.is_file():                            # 칸 시트가 하나도 없으면 안 지었다 — 글은 목차만이다
         xl_shown.teach_openpyxl()                 # 열기 전에 — 날짜 판정이 열 때 칸 값의 갈래(날짜인가)를 굳힌다
         wb = load_workbook(xlsx, data_only=True)
         for name, window in windows:
             lines += window_lines(wb[name], name, window)
+        lines += empty_sheet_notes(wb, plan)
     return "\n".join(lines) + "\n", {"sheets": len(plan["sheets"]), "partial": partial}

@@ -1,4 +1,5 @@
-"""메일함 스캔의 이름 붙은 값 — 자리 · 파일 이름 · 상한 · 주기. 스캔 스크립트가 다 여기서 읽는다.
+"""메일함 스캔의 날수 · 시간과 파일 이름을 모아 둔다 — 판마다 다시 읽는 최근 메일의 폭 · 기록과 사라진 메일을 기억하는 날 · 신원 묻기의 시한 · 세션이 끊긴 뒤 다시 두드리는 간격 · 다 못 본 판을 잇는 기한 · 남은 잠금을 푸는 때가 여기 있고, 한
+판의 시간 상한은 `proc_base`, 회사 메일을 한 번 부르는 시한은 `hand_facts` 가 든다.
 
 값마다 곁주석이 까닭을 든다. 한 판의 요청 수 · 걸린 시간에 기대는 값은 회사 판에서 다시 맞춘다.
 """
@@ -46,7 +47,7 @@ IDENTITY_SCRIPT = ("scripts", "identity.py")
 IDENTITY_ENV = "MAILBOX_SCAN_IDENTITY"
 IDENTITY_FORMAT = 1      # 신원 명령 답의 꼴 번호 — 그 명령의 `IDENTITY_FORMAT` 과 같아야 읽는다(다르면 신원을 안 붙이고 판 기록에 적는다). 답의
                          # 상태 낱말(섰다 · 여럿 · 없음 · 모름)은 그 꼴의 일부다 — 원본은 그 스킬 references/DESIGN.md 「신원 한 줄의 꼴」
-IDENTITY_PULL_TIMEOUT_S = 150   # 미리 받기(`pull --unattended` — 한 번에 한 회사, 큰 쪽이 십수 초)의 시한 — 조직도 판(다시 받기 신호)이 바뀐 뒤의 판만 받는다
+IDENTITY_PULL_TIMEOUT_S = 150   # 조직도를 미리 받는 신원 명령(`pull --unattended`)을 끊는 시한(초) — 한 번에 한 회사(큰 쪽이 십수 초)를 받고, 조직도 판이 바뀐 뒤의 판만 받는다
 IDENTITY_TIMEOUT_S = 120 # 신원 명령 한 번의 시한 — 넘으면 이번 판은 신원을 안 고치고 판은 그대로 맺는다
 UNKNOWN_IDENTITY = "모름"   # 신원 명령이 아직 못 지은 신원의 상태 — 다음 판이 다시 묻는다
 
@@ -70,7 +71,7 @@ RECENT_DAYS = 3          # 판마다 머리가 같은 상자에서도 다시 읽
 
 # ── 주기 · 상한 — 회사에서 한 판의 값을 재면 고친다 ───────────────────────────────────────────
 from proc_base import SCAN_RUN_BUDGET_S as RUN_BUDGET_S  # noqa: E402 — 한 판이 손을 부르는 시간의 상한(값의 자리는 프로세스 바탕 — 일일 보고의 시계도 그 값을 읽는다)
-LOCK_STALE_S = RUN_BUDGET_S + HAND_TIMEOUT_S + IDENTITY_TIMEOUT_S + IDENTITY_PULL_TIMEOUT_S + 60   # 이보다 오래된 잠금은 잠 · 꺼짐 · 멈춘 판이
+LOCK_STALE_S = RUN_BUDGET_S + HAND_TIMEOUT_S + IDENTITY_TIMEOUT_S + IDENTITY_PULL_TIMEOUT_S + 60   # 이만큼(초) 지난 잠금은 버려진 것으로 보고 풀고 돈다 — 잠 · 꺼짐 · 멈춘 판이
                          # 남긴 것이다 — 풀고 돈다. 판은 손의 상한 뒤에 신원 명령 둘을 잠금을 쥔 채 부른다
 LOCK_WAIT_POLL_S = 2     # `run --wait` 가 도는 판의 잠금을 다시 쥐어 보는 사이(초) — 판은 몇 분이 들어 이 사이는 조금 늦음으로만 보인다. 사이마다
                          # 잠들어 기다려 CPU 를 안 쓴다
@@ -80,7 +81,7 @@ BACKOFF_MAX_MIN = 240    # 다시 두드리는 간격의 상한 — 밤새 SSO �
 RETAIN_DAYS = 14         # 새 메일 · 바뀜 · 판의 기록을 두는 날 — 일일 보고(하루 · 주말)와 업무 파악 갱신(한 주)이 읽는 폭보다 넉넉히
 
 # ── 정리 신호의 재료 — `reader.py signals` 가 판 기록에서 받은편지함의 흐름을 짚는 때(시간 전). 셈만 내고 가르지 않는다 ───────────
-SIGNAL_SPANS_H = (24, 7 * 24)   # 하루쯤 전 · 이레쯤 전 — 판 기록(RETAIN_DAYS)이 가장 긴 것보다 넉넉해야 닿는다
+SIGNAL_SPANS_H = (24, 7 * 24)   # 정리를 권할지 볼 때 받은편지함의 수를 견주는 지난 때(시간 전) — 판 기록(RETAIN_DAYS)이 가장 긴 것보다 넉넉해야 닿는다
 GONE_KEEP_DAYS = 30      # 사라진 메일을 기억하는 날 — 그 안에 다시 나타나면 「새 메일」이 아니라 「다시 나타남」이다
 COMPACT_EVERY_H = 24     # 오래된 기록을 접는 주기
 

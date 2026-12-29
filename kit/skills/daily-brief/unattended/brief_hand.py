@@ -1,5 +1,5 @@
-"""입구 brief-hand — 사람 없이 도는 Copilot 이 부르는 유일한 셸 명령. 받은 명령줄을 권한 파일의 열린 · 막은 꼴(`Bash(…)` — Claude 가 `--settings` 로
-받는 것과 같은 파일)에 대어 맞는 것만 셸 없이 돌린다.
+"""Copilot 으로 짓는 사람 없는 보고가 부르는 명령을 하나씩 거른다 — 권한 파일의 열린 꼴에 맞고 막은 꼴에 안 맞는 것만 돌리고, 아니면 돌리지 않았다는 말과 종료 값 126 으로 막는다. 입구 이름은 brief-hand 이고, 권한 파일은 Claude 가
+`--settings` 로 받는 것과 같은 파일이다.
 
     python -X utf8 -I brief_hand.py --policy <권한 파일> [--check] <명령> <인자> …
 

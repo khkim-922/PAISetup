@@ -1,6 +1,5 @@
-"""비서가 여쭙지 않고 내 일정에 넣어 둔 것을 보고 글에서 읽는다(`kept_of` → `Kept`). 글의 원본은 `KEPT_SECTION` 절이고 `unattended/chores.py` 가
-`KEY_ROW` 꼴로 적는다. 파일 · 망에 닿지 않는다.
-"""
+"""비서가 여쭙지 않고 내 일정에 넣어 둔 약속들을 보고 글의 「알아서 해 둔 것」 절에서 읽는다 — 이름 · 넣은 까닭 · 시작과, 「일정에서 빼기」 단추가 설 열쇠까지이고 화면은 `frame_kept` 가 그린다. 절은 `unattended/chores.py` 가
+`KEY_ROW` 꼴로 적는다. 파일 · 망에 닿지 않는다."""
 
 from __future__ import annotations
 

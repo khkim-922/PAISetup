@@ -1,4 +1,5 @@
-"""자바스크립트 · HTML 의 부름 — 곁의 ``js_reader.py`` 가 읽은 사실로, 이름 하나가 그 자리에서 가리키는 정의를 페이지 단위로 고른다.
+"""자바스크립트 · HTML 에서 부른 이름이 어느 함수를 가리키는지 페이지에 함께 실린 스크립트를 보고 정하고, 화면 검사가 부르는 이름과 fetch 의 경로가 닿는 서버 함수까지 잇는다 — 하나로 못 정하면 잇지 않고, 소스를 읽어 주는 것은 `js_reader`
+다.
 
 채움 손(``graph_fill.py``)이 부른다. 읽기는 graphify 의 환경(``tree_sitter`` · ``tree_sitter_javascript``)에서 돈다 — 판은 곁의
 ``graph.sh`` 의 ``VERSION`` 한 자리를 읽는다.
@@ -51,7 +52,7 @@ READER = HERE / "js_reader.py"
 GRAPH_SH = HERE / "graph.sh"
 JS_EXTS = (".js", ".mjs", ".cjs")
 HTML_EXTS = (".html", ".htm")
-TIMEOUT = 300
+TIMEOUT = 300  # 자바스크립트 읽기 한 번의 시한(초)
 CALL, PASS, CHECK, REPLACE, DOOR = "javascript", "argument", "check", "check-replace", "door"   # 꼴 — 채움 손이 간선 관계로 옮긴다
 WIRING, TABLE = "wiring", "table"
 FN_KINDS = ("function", "class", "var", "let", "const")

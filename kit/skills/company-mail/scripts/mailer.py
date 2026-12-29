@@ -1,7 +1,5 @@
-"""사내 메일 중계로 메일 한 통을 보내고, 못 보냈으면 어떤 실패인지 가른다 — 표준 라이브러리만 쓰는 파일 하나.
-본인에게 가는 메일의 손이다 — 사람 없이 도는 코드(일일 보고의 자리 밖 보내기 ``away_sender`` · 다른 스킬의 자동화) · 아뜰리에 앱의
-「내 메일로 보내기」 · 이 스킬의 ``mail.py to-me``. 남에게 가는 메일은 웹메일 화면의 [보내기]로만 나간다(``draft_send.js``).
-중계는 로그인이 없어, EP 세션이 끊겨 웹메일을 못 쓰는 때에도 나간다.
+"""웹메일을 거치지 않고 사내 중계로 메일을 바로 보낸다 — 중계의 이름 · 포트와 기다리는 시간, 암호화가 안 서면 평문으로 보내나, 한 사람이라도 거절되면 실패로 치기, 못 보낸 까닭의 갈래와 이미 갔을 수 있나가 여기서 정해지며, 본인에게 보낼 때만 쓴다.
+로그인이 없어 세션이 끊긴 때에도 나간다. 남에게 가는 메일은 웹메일 화면의 [보내기]로만 나간다(`draft_send.js`). 표준 라이브러리만 쓴다.
 
 무엇을 하나
     HTML · 평문 메일을 사내 중계(SMTP)로 보낸다. 기본값과 난간은 기본 중계에서 잰 동작이라 환경변수를 하나도 안 줘도
@@ -52,8 +50,8 @@ from email.utils import formatdate, make_msgid, parseaddr
 from typing import NamedTuple
 
 DEFAULT_HOST = "antispam.posco.net"
-DEFAULT_PORT = 25
-DEFAULT_TIMEOUT = 60.0
+DEFAULT_PORT = 25  # 중계의 포트
+DEFAULT_TIMEOUT = 60.0  # 중계에 잇고 답을 기다리는 시한(초)
 # HTML 메일의 평문 짝 — HTML 을 못 그리는 클라이언트가 이 줄을 보여 준다
 HTML_ONLY_NOTE = "본 메일은 HTML 형식입니다."
 
@@ -76,11 +74,12 @@ class MailConfigError(MailError):
 
 
 class MailRefused(MailError):
-    """중계가 수신자를 거절했다. `refused` 가 {주소: (코드, 응답)} 이다."""
+    """중계가 수신자를 거절했다. `refused` 가 {주소: (코드, 응답)} 이다. ``partly`` 면 나머지 수신자에게는 이미 갔다."""
 
-    def __init__(self, message: str, refused: dict):
+    def __init__(self, message: str, refused: dict, *, partly: bool = False):
         super().__init__(message)
         self.refused = refused
+        self.partly = partly
 
 
 class Failure(NamedTuple):
@@ -247,12 +246,13 @@ def _deliver(message: EmailMessage, sender: str, envelope: list[str],
     try:
         if config.tls != "off":
             server = _secure(server, config)
+        partly = True
         try:
             refused = server.sendmail(sender, envelope, message.as_bytes())
         except smtplib.SMTPRecipientsRefused as exc:
-            refused = exc.recipients
+            refused, partly = exc.recipients, False
         if refused:     # 일부만 거절되면 smtplib 은 예외 없이 목록만 낸다 — 성공으로 세면 누군가 조용히 못 받는다
-            raise MailRefused(f"받기를 거절한 수신자가 있다: {refused}", refused)
+            raise MailRefused(f"받기를 거절한 수신자가 있다: {refused}", refused, partly=partly)
     finally:
         _close(server)
 
@@ -333,7 +333,8 @@ def _what(exc: BaseException) -> tuple[str, str]:
     """예외 → (갈래, 무슨 일이었나). 답 번호가 400 번대면 잠깐 안 받는 것이다."""
     if isinstance(exc, MailRefused):
         code = max((c for c, _ in exc.refused.values()), default=0)
-        return ADDRESS if code >= 500 else BUSY, "사내 메일 중계가 받는 사람을 거절했다"
+        return ADDRESS if code >= 500 else BUSY, ("사내 메일 중계가 받는 사람 가운데 일부를 거절했다 — 나머지 분께는 갔다" if exc.partly
+                                                  else "사내 메일 중계가 받는 사람을 거절했다")
     if isinstance(exc, MailConfigError):
         return CONFIG, "메일 보내기 설정(MAIL_*)이 틀렸다"
     if isinstance(exc, smtplib.SMTPResponseException):
@@ -361,8 +362,10 @@ def _answered(exc: smtplib.SMTPResponseException) -> str:
 
 
 def _perhaps_taken(exc: BaseException) -> bool:
-    """중계가 이미 받았을 수 있는 실패인가 — 글을 넘기는 걸음(``smtplib.SMTP.data``) 안에서 거절 답 없이 진 것만 그렇다. 거절 답이
-    왔으면 안 받은 것이고, 그 걸음 앞에서 진 것은 안 간 것이다."""
+    """중계가 이미 받았을 수 있는 실패인가 — 글을 넘기는 걸음(``smtplib.SMTP.data``) 안에서 거절 답 없이 진 것과, 받는 사람 일부만
+    거절한 것이다. 모두에게 거절 답이 왔으면 안 받은 것이고, 그 걸음 앞에서 진 것은 안 간 것이다."""
+    if isinstance(exc, MailRefused):
+        return exc.partly
     if isinstance(exc, smtplib.SMTPResponseException):
         return False
     return any(frame.f_code is smtplib.SMTP.data.__code__ for frame, _ in traceback.walk_tb(exc.__traceback__))

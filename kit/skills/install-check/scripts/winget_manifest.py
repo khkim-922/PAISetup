@@ -1,4 +1,4 @@
-"""winget 패키지 하나의 사실을 공개 매니페스트 저장소(microsoft/winget-pkgs)에서 받는다 — 게시자 · 라이선스 문구 · 설치 파일 주소와 SHA256.
+"""winget 패키지 하나의 사실을 공개 매니페스트 저장소(microsoft/winget-pkgs)에서 받는다 — 댄 판이나 가장 높은 판을 골라 게시자 · 라이선스 문구 · 설치 파일 주소와 SHA256 을 읽는다.
 
 부르는 꼴 — ``facts("게시자.이름", version)``. ``version`` 이 비면 저장소에 선 가장 높은 판이다.
 내는 것 — 사실 사전(``collect.gather`` 가 ``facts`` 칸에 싣는다). 그 아이디가 저장소에 없으면 ``status`` 에 ``missing``.

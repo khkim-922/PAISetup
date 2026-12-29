@@ -1,6 +1,5 @@
-"""일정을 바꾸는 손 셋(``register`` · ``edit`` · ``delete``)과 그 손가락. 넣기 · 고치기는 명령의 판이 같은 판에서 가린 것(값 · 이미 있나 ·
-겹침 · 보인 뒤 바뀌었나 · 고치지 않는 까닭)을 받아 폼 열기 · 보내기 · 다시 읽기만 하고, 지우기는 보인 손잡이로 그 줄을 다시 찾아 가린 뒤
-지운다. 바깥: 일정 앱(망) — 읽는 손의 세션을 쓴다."""
+"""일정 한 건을 회사 앱에 넣고 고치고 지우는 요청을 보내고 다시 읽어 됐나 · 모르나를 가린다 — 참석자 칸을 비우기, 시작만 옮기면 길이 지키기, 보인 뒤 바뀐 줄 · 참석자가 든 일정을 안 건드리기가 여기 있고, 넣을 판 · 고칠 판과 사람에게 할 말은
+`company_calendar` 가 짓는다. 바깥: 일정 앱(망) — 읽는 손의 세션을 쓴다."""
 
 from __future__ import annotations
 
@@ -11,7 +10,7 @@ from agenda_shapes import (ADDED, ALL_DAY_RULE, AMP_TOKEN, Added, Book, CALLBACK
                            ChangeRefused, Detail, DELETED, DELETE_FIXED, DELETE_PATH, EDITED, Edited, Event, FORM_NEEDS, FORM_PATH,
                            FORM_VALUE, FormChanged, GONE, GUEST_FIELDS, KEEP_ALL_DAY, KEEP_GUESTS, KEEP_NO_DOC, KST, LANG, MOVE_PATH,
                            PRIVATE, Removed, SAVE_PATH, SAVE_PREV_PATH, STAMP_FORM, Seen, SessionExpired, UNSURE, VISIBILITY, Want,
-                           clean_title, event_ident, event_key, event_mark, event_ref, kst_day, same_event)
+                           clean_title, event_ident, event_key, event_mark, event_ref, kst_day, same_event, whole_title)
 from agenda_shapes import _aware, ep_session, log
 from agenda_rows import _Form, _jsonp
 from agenda_reader import Reader
@@ -160,8 +159,9 @@ def new_times(hit: Event, change: Change) -> tuple[datetime, datetime]:
 
 
 def new_title(hit: Event, change: Change) -> str:
-    """고친 뒤의 제목 — 안 바꾸면 지금 제목(회사 일정에 남는 꼴)."""
-    return clean_title(hit.title) if change.title is None else change.title
+    """고친 뒤의 제목 — 안 바꾸면 지금 제목 원문이다. [저장]은 장소만 고쳐도 제목을 함께 보내, 자른 꼴을 보내면 긴 제목의 뒤가 사라진다.
+    준 제목이 지금 제목의 다듬은 꼴과 같아도 안 바꾸는 것이다."""
+    return hit.title if change.title in (None, clean_title(hit.title)) else change.title
 
 
 def edit_values(hit: Event, doc: Detail, change: Change) -> tuple[str, str]:
@@ -184,7 +184,7 @@ def send_edit(r: Reader, book: Book, hit: Event, doc: Detail, change: Change, ti
     져도 올리지 않는다(서버가 받았는지 모른다 · 끝은 다시 읽어 정한다)."""
     notice = False
     try:
-        if title != clean_title(hit.title) or place != doc.place:
+        if title != hit.title or place != doc.place:
             got = _agent(r, SAVE_PREV_PATH, [
                 ("calendarId", book.calendar_id), ("eventId", hit.event_id), ("subject", title.replace("&", AMP_TOKEN)),
                 ("eventarea", place.replace("&", AMP_TOKEN)), ("updatetype", "current"), ("cdate", ""),
@@ -213,7 +213,7 @@ def edited_after(r: Reader, book: Book, seen: Seen, hit: Event, title: str, plac
     except CalendarError as exc:
         log.warning("일정 고치기 — 다시 읽기가 졌다(%s) · 고쳤는지 모른다", type(exc).__name__)
         return Edited(UNSURE, None, None, notice)
-    ok = (after is not None and clean_title(after.title) == title and place_now == place
+    ok = (after is not None and whole_title(after.title) == whole_title(title) and place_now == place
           and after.start == start and after.end == end)
     return Edited(EDITED if ok else UNSURE, after, place_now, notice)
 

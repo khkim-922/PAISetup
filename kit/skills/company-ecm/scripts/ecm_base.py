@@ -1,4 +1,5 @@
-"""문서함 손의 바탕 — 서버 · 에이전트 · 패스 · 명령이 함께 기대는 이름 붙은 값 · 예외 · 기록의 꼴과 서버 없이 값을 가리는 손가락을 든다.
+"""문서함 일이 몇 초씩 기다리고 한 번에 몇 건을 보이나, 어떤 꼴의 문서를 읽고 고쳐 올리나, 보안등급 · 공개의 짝과 AI 로 보내기 전에 여쭙는 등급과 그 말, 여기서 안 하는 일의 목록을 정하고, 찾을 말 · 등록할 이름 · 문서와 폴더의 열쇠를 서버에 묻기
+전에 가려 막는다. 회사 문서함 앱의 주소 · 칸 이름 · 잰 꼴도 여기 있다.
 
 값은 회사 ECM 화면에서 잰 꼴 그대로다(``references/SOURCES.md`` 「사내 ECM 에서 잰 것」). 형제 스킬 ep-login 의 ``ep_command`` ·
 ``ep_session``(종료 값 표 · ECM 주소) 과 drm-office-read 가 내준 값 파일(받는 자리 · 확장자 표 · 읽는 손의 답의 꼴), 곁의 닫는 손과
@@ -7,6 +8,7 @@
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import html
 import json
@@ -87,10 +89,12 @@ try:
 except KeyError as _missing:
     raise ImportError(f"입힐 확장자 {_missing} 의 앱이 읽는 손의 표(handler.json)에 없다 — 스킬 drm-office-read 를 다시 깐다") from _missing
 
-HTTP_TIMEOUT = 30.0
+HTTP_TIMEOUT = 30.0  # 문서함 서버에 묻기 하나의 시한(초)
 AGENT_TIMEOUT = 60.0      # 에이전트가 OK 를 낼 때까지(받기 밖의 줄)
-RECEIVE_QUIET = 30.0      # 받기 줄 — 받는 자리의 새 파일이 이만큼 안 커지면 OK 를 그만 기다린다 — 서버가 첫 바이트를 내기까지의 틈보다 길어야 한다(references/SOURCES.md 의 ``RECEIVE_QUIET`` 줄)
+UPLOAD_SLOWEST = 1_000_000   # 새 문서 올림 줄이 기다릴 가장 느린 속도(초당 바이트) — 파일 크기를 이것으로 나눈 만큼 AGENT_TIMEOUT 에 더 기다린다. 올림 속도는 안 쟀다 — 받기에서 잰 속도(초당 6~12 MB)보다 넉넉히 낮춘 값이다
+RECEIVE_QUIET = 30.0      # 받는 파일이 이만큼 안 커지면 받기를 그만 기다리는 시간(초) — 받는 자리의 새 파일이 이만큼 안 커지면 OK 를 그만 기다린다 — 서버가 첫 바이트를 내기까지의 틈보다 길어야 한다(references/SOURCES.md 의 ``RECEIVE_QUIET`` 줄)
 FILE_TIMEOUT = 120.0      # OK 뒤 받은 파일이 다 생길 때까지
+NAME_QUIET = 3.0          # OK 뒤 이름으로 못 가리는 파일만 서서 이만큼 그대로면 이 문서의 파일이 더 안 온다고 본다 — 에이전트는 다 쓴 뒤에 OK 를 낸다
 WINDOW_WAIT = 30.0        # 받은 파일을 띄운 창이 오피스에 잡힐 때까지
 CHECKIN_WAIT = 60.0       # 오피스가 끝난 뒤 에이전트의 편집완료 창이 뜰 때까지
 CHECKIN_ATTACH_TRIES = 4  # 편집완료 창의 칸을 못 읽었을 때 새 프로세스로 다시 붙는 판 수(첫 판 포함)
@@ -99,12 +103,13 @@ UNCHANGED_WAIT = 3.0      # 오피스가 끝난 뒤 고친 것 없는 판의 잠
 CANCEL_WAIT = 10.0        # 편집취소를 보낸 뒤 잠금이 풀리기를 보는 시한
 CANCEL_FIND_WAIT = 3.0    # 편집취소 앞에서 편집 창을 찾는 시한 — 창이 없으면 바로 넘어간다
 VERSION_WAIT = 60.0       # 편집완료를 누른 뒤 문서 정보의 최종 버전이 바뀔 때까지
-VERSION_POLL = 3.0
+VERSION_POLL = 3.0  # 판이 올랐나 다시 보는 틈(초)
 FIND_ONLY_DESC = "find-only"   # 찾기만 할 때의 자리 글 — 「-」 하나는 PowerShell 이 인자 이름으로 읽어 부름이 진다
-READ_TIMEOUT = 600.0      # 읽는 손 한 판
-CHANGE_TIMEOUT = 300.0    # 고치는 손 한 판 — 문서를 찾는 시한 뒤에 더한다(큰 덱 · 시트를 옮기는 데 든다)
-CHECK_TIMEOUT = 60.0      # 입히는 손이 바꿀 것만 가리는 한 판 — 문서를 안 연다
-POLL = 0.5
+POWERSHELL_DASHES = ("-", "–", "—", "―")   # powershell -File 은 이 글자로 시작하는 값이 인자 이름의 앞머리와 같거나 「:」 가 들었거나 줄표뿐이면 값이 아니라 인자 이름으로 읽는다(5.1 에서 쟀다)
+READ_TIMEOUT = 600.0      # 문서 하나에서 글자를 뽑는 시한(초)
+CHANGE_TIMEOUT = 300.0    # 열린 문서를 고치는 시한(초) — 문서를 찾는 시한 뒤에 더한다(큰 덱 · 시트를 옮기는 데 든다)
+CHECK_TIMEOUT = 60.0      # 고치기 전에 바꿀 것만 가리는 시한(초) — 문서를 안 연다
+POLL = 0.5  # 받은 파일 · 잠금이 바뀌었나 다시 보는 틈(초)
 
 # 명령줄의 종료 값 — 사내 앱 명령이 함께 쓰는 한 표(ep_command)를 그대로 쓴다. 뜻은 머리말 「무엇을 내나」
 EXIT_OK, EXIT_FAIL, EXIT_ARGS, EXIT_SESSION = ep_command.EXIT_OK, ep_command.EXIT_TOOL, ep_command.EXIT_ARGS, ep_command.EXIT_SESSION
@@ -127,7 +132,7 @@ OWN_CABINET = re.compile(r"\bs_UserDeptCabinetId\s*=\s*'(cab[0-9a-f]+)'", re.IGN
 CABINET_KIND = {"MENU_DEPT": "부서", "MENU_PROJECT": "프로젝트"}
 CABINET_ID = re.compile(r"^cab[0-9A-Fa-f]+$")
 PROPERTY_VERSION = "최종 버전"
-# 문서 정보 화면이 권한 칸 주소에 싣는 잠금 상태 — 편집으로 잠겼으면 T. 고친 것 없이 닫으면 에이전트가 편집완료 창 없이 바로 푼다
+# 속성 화면이 권한 칸 주소에 싣는 잠금 상태 — ⚠ 편집으로 잠긴 문서도 F 를 싣기도 한다. 잠겼나는 잠근 이 칸까지 보는 PropertyPage.locked 가 가린다
 PROPERTY_LOCK = re.compile(r"[?&;]lockStatus=([TF])\b")
 # 에이전트가 받은 파일 이름에 붙이는 꼬리 — <이름>_<문서 열쇠>_<사람 열쇠>.<확장자>. 사람에게 보일 때는 뗀다
 AGENT_FILE_SUFFIX = re.compile(r"_[0-9A-Fa-f]{16}_[^_]+(?=\.[^.]+$)")
@@ -165,16 +170,16 @@ HISTORY_QUERY = {"ServiceName": "DocPropertyHtml-service", "history": "true", "p
 SECURITY_LOG_QUERY = {"ServiceName": "DocPropertyHtml-service", "security": "true", "pageType": "user"}   # + ECM_DOC_ID · isIncludeCntQry · pageNumber · docCntPerPage
 USE_QUERY = {"ServiceName": "DocPropertyHtml-service", "useinfo": "true", "pageType": "user"}            # + ECM_DOC_ID
 SCREEN_NO_DUE = "0001/01/01"            # 속성 화면이 완료예정일 없음으로 드는 값 — 저장 몸도 그대로 싣는다
-TAG_MAX = 10                             # 화면의 태그 칸 — 10 개까지 · 한글 · 영문 · 숫자만
+TAG_MAX = 10                             # 태그의 개수 한도(회사 화면이 정함) — 10 개까지 · 한글 · 영문 · 숫자만
 TAG_WORD = re.compile(r"^[가-힣a-zA-Z0-9]+$")
-HISTORY_PER_PAGE, HISTORY_PER_PAGE_MAX = 10, 100   # 판 이력 한 쪽 — 화면의 기본 10
+HISTORY_PER_PAGE, HISTORY_PER_PAGE_MAX = 10, 100   # 판 이력 한 쪽에 보이는 판 수와 그 상한 — 화면의 기본 10
 USE_WORDS = (("ECM_VIEW", "열람"), ("ECM_ATTACH", "첨부"), ("ECM_COPY", "복사"), ("ECM_RECOMMEND", "추천"))
 # 전사 검색 — 화면이 짓는 posmeta 칸 그대로(searchProperty_both.jsp). 이 손이 채우는 칸만 값이 들고 나머지는 빈 글자다
 SEARCH_FIELDS = ("reqsysid", "adv_search_type", "subject", "subject_operator", "allintext", "ecmtaglist", "ecmtaglist_operator",
                  "owner", "creator", "udaterange", "cdaterange", "format", "approval", "security", "docbox", "folderbox", "sort",
                  "subfolder_yn")
 SEARCH_COMPANY, SEARCH_MINE = "company", "mine"     # 전사 — docbox 빈 글자 · 내 문서함들 — 메인 화면의 s_deptCabinets 그대로
-SEARCH_PER_PAGE_MAX = 100
+SEARCH_PER_PAGE_MAX = 100  # 찾기 한 쪽에 받을 수 있는 건수의 상한
 SEARCH_DATE_FIELDS = {"modified": "udaterange", "registered": "cdaterange"}
 SEARCH_WORD_BAD = re.compile(r'["\\{}]')            # 화면은 posmeta 를 글자 이어 붙이기로 짓는다 — 이 글자가 들면 꼴이 깨진다
 SIX_DIGIT_WORD = re.compile(r"^\d{6}$")             # 낱째 여섯 자리 숫자 낱말 — 서버가 NO_PRIVATE 로 거절한다(이름에서 짐작: 개인정보 거르개 · 네 자리는 받는다)
@@ -229,8 +234,8 @@ SECURITY_FIELD, OPEN_FIELD = "ecm_security_level", "ecm_open_flag"   # 속성 �
 DOC_TYPE_GENERAL = "1"                  # 화면의 「컨텐츠 등록」이 기본으로 두는 문서 유형
 DOC_STATUS_DRAFT = "0"
 NO_DUE_DATE = "0001-01-01"
-TITLE_MAX = 125                         # 화면의 addFile 이 거는 한도 — 이름은 확장자를 빼고, 바이트는 한글을 3 으로 센다
-TITLE_BYTES_MAX = 250
+TITLE_MAX = 125                         # 등록할 이름의 글자 수 한도(회사 화면이 정함) — 이름은 확장자를 빼고, 바이트는 한글을 3 으로 센다
+TITLE_BYTES_MAX = 250  # 등록할 이름의 바이트 한도(한글은 3 으로 센다 · 회사 화면이 정함)
 TITLE_BAD = re.compile(r'[\\/:*?"<>|`%#\'‘’＇｀´′]')   # 화면이 막는 글자 + # (서버가 등록 때 말없이 뗀다)
 SERVER_NAME = re.compile(r"^[/\w.\-]+$")   # 에이전트가 준 서버 임시 자리 · 파일 이름의 글자 — 몸의 칸을 가르는 & · = · + · % 가 없게
 # 권한 — 속성 화면의 저장 하나(ModifyDocProperty-service)와 그 화면 · 권한 iframe 이 묻는 json.do 읽기들
@@ -251,7 +256,7 @@ ROLE_ORDER = "WRCAIDSV"                                      # 화면의 getTabP
 PERSON_ID = re.compile(r"^usr[0-9A-Fa-f]+$")
 COMPANY_ID = re.compile(r"^com[0-9A-Fa-f]+$")
 DEPT_CODE = re.compile(r"^[A-Z][0-9A-Z]{4,9}$")
-NAME_MIN = 2                                                 # 화면의 checkValue — 검색어는 두 글자부터
+NAME_MIN = 2                                                 # 사람 · 부서 · 폴더 찾기를 받는 가장 짧은 이름(글자 · 회사 화면이 정함) — 검색어는 두 글자부터
 # 저장 몸 — (보낼 칸, 속성 화면의 숨은 칸). 화면의 getDocInfoData 차례 그대로이고 값은 그 화면이 든 값이다. 이름 둘만 encodeURIComponent 한다
 SAVE_FROM_PAGE = (("sViewStatus", "sViewStatus"), ("MS_ORI_DOC_TITLE", "MS_ORI_DOC_TITLE"),
                   ("MS_ORI_SECURITY_LEVEL", "MS_ORI_SECURITY_LEVEL"), ("MS_ORI_RETENTION_PERIOD", "MS_ORI_RETENTION_PERIOD"),
@@ -277,7 +282,7 @@ SAVE_OPTIONAL = ("ecm_security_approve",)
 # 이 손이 잰 문서의 꼴 — 이 값이 아니면 화면이 다른 칸 · 다른 차례를 더하므로 보내기 전에 멈춘다
 MEASURED_PAGE = {"sViewStatus": "EDIT", "isChangeOwner": "F", "MS_NEW_OWNER": "", "ecm_workflow_Process": "F"}
 MEASURED_VARS = {"sIsDocTypeCore": "F", "s_IsUseRai": "F"}
-MEASURED_FRAME = {"sIsDocTypeProtected": "F", "lockStatus": "F"}
+MEASURED_FRAME = {"sIsDocTypeProtected": "F"}
 UNMEASURED_CHECKS = ("id_setAutoGrant", "id_AiExclusionFlag")   # 화면에 이 체크 칸이 서면 그 값을 싣는다 — 안 쟀다
 RAW_BAD = re.compile(r"[&%+]")                              # 화면은 이 칸들을 인코딩 없이 이어 붙인다 — 이 글자가 들면 칸이 갈린다
 ELEMENT_ID = re.compile(r"<[a-z]+\b[^>]*?\bid\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
@@ -288,8 +293,9 @@ LIST_DEFAULTS = {"isHTML": "T", "formId": MY_DOCS, "wfStatusType": "", "fileType
                  "sortDirection": "desc"}
 DEFAULT_PERIOD = "6M"
 # 화면 기간 필터의 값 그대로 — 밖의 값은 거절되거나 거절 없이 틀린 목록이 온다
-PERIODS = ("1M", "6M", "12M", "24M", "36M", "60M", "ALL")
-DEFAULT_PER_PAGE = 15
+PERIOD_ALL = "ALL"
+PERIODS = ("1M", "6M", "12M", "24M", "36M", "60M", PERIOD_ALL)
+DEFAULT_PER_PAGE = 15  # 목록과 찾기가 한 쪽에 보이는 건수(회사 화면의 기본과 같다)
 # 이 손이 안 하는 것 — 열쇠 → 사람에게 할 말(어디서 하나). 멈추는 말과 --help 의 지도가 이 표 하나를 읽는다. 안 잰 화면 동작이
 # 회사에서 잰 꼴이 되면 그 줄을 걷고 손가락 하나(표의 한 줄과 그 일을 하는 손)를 더한다
 NOT_HERE = {
@@ -589,10 +595,11 @@ class Organ:
 
 
 class PropertyPage:
-    """문서의 속성 화면 — 저장 몸이 실을 숨은 칸(``inputs``), 화면 스크립트의 갈래 값(``vars``), 권한 iframe 주소의 갈래 값(``frame``)."""
+    """문서의 속성 화면 — 저장 몸이 실을 숨은 칸(``inputs``), 화면 스크립트의 갈래 값(``vars``), 권한 iframe 주소의 갈래 값(``frame``),
+    그 화면이 실은 잠금 글자(``lock_flag`` — T · F · 못 읽으면 빈 글자)."""
 
-    def __init__(self, inputs: dict, vars_: dict, frame: dict):
-        self.inputs, self.vars, self.frame = inputs, vars_, frame
+    def __init__(self, inputs: dict, vars_: dict, frame: dict, lock_flag: str):
+        self.inputs, self.vars, self.frame, self.lock_flag = inputs, vars_, frame, lock_flag
 
     @classmethod
     def parse(cls, page: str) -> "PropertyPage":
@@ -617,7 +624,18 @@ class PropertyPage:
         frame_match = ROLE_FRAME.search(page)
         frame = dict(urllib.parse.parse_qsl(html.unescape(frame_match.group(1)), keep_blank_values=True)) if frame_match else {}
         ids = set(ELEMENT_ID.findall(page))
-        return cls(inputs, {**vars_, "__ids__": ids}, frame)
+        lock = PROPERTY_LOCK.search(page)
+        return cls(inputs, {**vars_, "__ids__": ids}, frame, lock.group(1) if lock else "")
+
+    def lock_owner(self) -> str:
+        """편집으로 잠근 이 — 안 잠긴 문서는 빈 글자."""
+        return self.frame.get("lockOwnerName", "").strip()
+
+    def locked(self) -> bool | None:
+        """편집으로 잠겼나 — 못 읽으면 None. 잠금 글자가 F 여도 잠근 이 칸이 차면 잠긴 것이다(안 잠긴 문서는 그 칸이 빈다)."""
+        if not self.lock_flag:
+            return None
+        return self.lock_flag == "T" or bool(self.lock_owner())
 
     def value(self, field: str) -> str:
         """저장 몸에 실을 숨은 칸 하나의 값 — 없어도 되는 칸이 없으면 화면이 싣는 ``ABSENT_FIELD``, 그 밖의 칸이 없으면 ``EcmError``."""
@@ -645,7 +663,7 @@ class PropertyPage:
     def unmeasured(self) -> str:
         """이 손이 잰 문서의 꼴이 아니면 그 까닭 — 맞으면 빈 글자. 어긋난 자리는 ``unmeasured_part`` 가, 말은 ``unmeasured_reason`` 이 든다."""
         part = self.unmeasured_part()
-        return unmeasured_reason(part, self.frame.get("lockOwnerName", "")) if part else ""
+        return unmeasured_reason(part, self.lock_owner()) if part else ""
 
     def unmeasured_part(self) -> tuple[str, str, object] | None:
         """이 손이 잰 꼴과 어긋난 첫 자리 — (어디: frame · page · vars · check, 칸, 그 값) 또는 None. 권한 칸이 없으면 ("frame", "", "")."""
@@ -656,6 +674,8 @@ class PropertyPage:
             for field, want in measured.items():
                 if have.get(field) != want:
                     return (where, field, have.get(field))
+        if self.locked() is not False:
+            return ("frame", "lockStatus", self.lock_flag)
         for element in UNMEASURED_CHECKS:
             if self.has_element(element):
                 return ("check", element, "")
@@ -708,7 +728,7 @@ class ReadResult:
     text: str
     summary: str           # 읽는 손이 낸 한 줄 — 글자 수 · 「글 밖」 셈
     opened: Opened
-    window: str            # closed · not-found · not-front · not-office
+    window: str            # closed · not-found · not-front · not-office — pdf 창을 못 닫았으면 그 까닭의 글(ecm.window_word)
     plain: dict = dc_field(default_factory=dict)   # 글 곁의 평문 파일 — 받은 파일 이름 뒤 꼬리 → 바이트(워드 · 엑셀)
     shots: dict = dc_field(default_factory=dict)   # 판독한 쪽 그림 — 이름 → 바이트(판독을 부른 고름만)
 
@@ -779,8 +799,16 @@ def six_digit_words(query: SearchQuery) -> list[str]:
     return [w for w in (*query.title.split(), *query.text.split()) if SIX_DIGIT_WORD.match(w)]
 
 
+def real_date(text: str) -> bool:
+    """YYYY-MM-DD 꼴이고 달력에 있는 날인가 — 2026-02-30 은 거짓이다."""
+    try:
+        return bool(DATE_TEXT.match(text)) and bool(datetime.date.fromisoformat(text))
+    except ValueError:
+        return False
+
+
 def check_search(query: SearchQuery) -> SearchQuery:
-    """전사 검색의 칸을 서버 없이 가린다 — 못 쓸 값이면 ``ArgsError``. 다 빈 판 · 꼴이 깨지는 글자 · 여섯 자리 낱말 · 날짜 꼴 · 등급 · 범위."""
+    """전사 검색의 칸을 서버 없이 가린다 — 못 쓸 값이면 ``ArgsError``. 다 빈 판 · 꼴이 깨지는 글자 · 여섯 자리 낱말 · 없는 날짜 · 거꾸로 선 기간 · 등급 · 범위."""
     words = {"제목": query.title, "본문": query.text, "소유자": query.owner, "등록자": query.creator, "꼴": query.file_ext}
     if not any(v.strip() for v in (query.title, query.text, query.owner, query.creator)):
         raise ArgsError("찾을 것(문서 이름 낱말 · --text · --owner · --creator)을 하나는 준다 — 다 비우면 전사의 모든 문서가 온다")
@@ -790,10 +818,12 @@ def check_search(query: SearchQuery) -> SearchQuery:
     if six_digit_words(query):
         raise ArgsError(SIX_DIGIT_SAID)
     for when in (query.since, query.until):
-        if when and not DATE_TEXT.match(when):
-            raise ArgsError(f"날짜는 YYYY-MM-DD 꼴이다: {when!r}")
+        if when and not real_date(when):
+            raise ArgsError(f"날짜는 달력에 있는 날을 YYYY-MM-DD 꼴로 준다: {when!r}")
     if bool(query.since) != bool(query.until):
         raise ArgsError("기간은 --since 와 --until 을 함께 준다(화면도 한쪽만은 안 거른다)")
+    if query.since > query.until:
+        raise ArgsError(f"기간이 거꾸로다: --since {query.since} 가 --until {query.until} 보다 뒤다")
     if query.date_field not in SEARCH_DATE_FIELDS:
         raise ArgsError(f"기간의 기준은 {' · '.join(SEARCH_DATE_FIELDS)} 다")
     if query.scope not in (SEARCH_COMPANY, SEARCH_MINE):

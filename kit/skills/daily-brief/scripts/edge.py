@@ -1,5 +1,5 @@
-"""로그인 Edge 의 열린 보고 창과 주고받는다 — 디버깅 포트에 새 탭을 열고, CDP 웹소켓 하나로 열린 보고 창에 붙어 그 창의 저장소(localStorage)를 읽고
-쓴다. 부르는 곳은 늘 이 PC 의 디버깅 포트(`brief_const.EDGE_HOST`)다 — 메일함에 닿지 않는다.
+"""로그인 Edge 에 보고 창을 새 탭으로 열고, 같은 날 먼저 지은 창은 쓰시던 것이 아니면 닫고, 열린 창에 남은 누름과 표시를 읽어 오고 답을 그 창에 적는다 — 누름마다 무엇을 하나는 `presses` 와 그 곁 파일이 정한다. 부르는 곳은 늘 이 PC 의
+디버깅 포트(`brief_const.EDGE_HOST`)다 — 메일함에 닿지 않는다.
 
 창의 저장소는 file: 창끼리 하나다(Chromium) — 어느 보고 창에 붙어도 같은 칸을 읽는다.
 """
@@ -30,12 +30,12 @@ from brief_files import is_window, made_of
 
 EP_PLACES = pathlib.Path(__file__).resolve().parents[2] / "ep-login" / "scripts" / "places.json"   # 형제 스킬 ep-login 이 내준 값 파일 — 읽기만 한다
 EP_PORT_WINDOW = EP_PLACES.with_name("port_window.js")   # 형제 스킬 ep-login 의 손 — 로그인 Edge 에 사람의 평소 Edge 로그인을 빌려 준다
-TIMEOUT_S = 5                                    # 명령 하나의 답을 기다리는 끝 — 페이지가 바쁘면(문서를 싣는 동안) 식은 이보다 오래 막힌다
+TIMEOUT_S = 5                                    # Edge 에 보낸 명령 하나의 답을 기다리는 시한(초) — 페이지가 바쁘면(문서를 싣는 동안) 식은 이보다 오래 막힌다
 EVENTS_KEPT = 256                                # 명령의 답을 기다리는 사이 온 사건을 들고 있는 수 — 영역을 안 켜도 Target 사건은 오니 오래된 것부터 버린다
 LEND_TIMEOUT_S = 60                              # 빌려 주기 한 판의 시한 — 쿠키 떠내기 · 메일 확인 · 창 띄우기가 몇 초에서 열몇 초다
 EDGE_TIMEOUT_S = 2                               # 새 탭을 청하는 한 번의 시한 — 못 받으면 기본 브라우저로 간다
 LOAD_WAIT_S = 3                                  # 뒤 탭으로 연 보고 창이 file: 문서가 되기를 기다리는 끝
-LOAD_STEP_S = 0.1
+LOAD_STEP_S = 0.1  # 그 창이 섰나를 다시 보는 사이(초)
 SEEN_S = 0.5                                     # 한 걸음 안에서 창을 읽은 답을 다시 쓰는 사이 — 창 곁의 손의 걸음(1초)보다 짧다
 
 # 창의 localStorage 를 읽고 쓰는 식 — 창에서 받은 글로 식을 짓지 않는다. 쓰는 식은 이 손이 지은 JSON 한 덩이만 인자로 받는다

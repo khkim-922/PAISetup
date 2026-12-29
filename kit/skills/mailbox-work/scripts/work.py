@@ -1,12 +1,13 @@
-"""업무 파일(work.md)의 자리를 대고, 받은 글로 그 파일을 바꿔 쓴다 — 업무 파악 스킬의 쓰는 손. 메일함에는 닿지 않는다.
+"""업무 파일(work.md)을 쓰고 고치는 명령을 받는다 — 받은 글로 통째로 바꿔 쓰되 앞 판의 절이나 일이 빠졌으면 안 쓰고 되묻고, 답하신 말씀(`answers`)과 고치신 호칭 · 윗분 · 업무 이름(`fixed`)을 얹으며, 메일함을 어느 때까지 읽은
+파악인가 · 이번에 채울 빈 줄 · 명령마다 돌려주는 말이 여기서 정해진다. 메일함에는 닿지 않는다.
 
     python -X utf8 -I work.py where                 사용자 폴더 · 업무 파일의 자리 · 있나 · 마지막으로 쓴 때
     python -X utf8 -I work.py where --json          코드가 읽을 한 줄 — {"folder": 사용자 폴더, "work_file": 업무 파일의 자리, "seen": 메일함을
                                                     어느 때까지 읽었나(「YYYY-MM-DD HH:MM」 — 파일이 없거나 못 읽어 내면 빈 글)}
     python -X utf8 -I work.py write [--in <파일>] [--gone <번호> …]   받은 글 전부로 업무 파일을 바꿔 쓴다(없으면 표준 입력)
-    python -X utf8 -I work.py answer "<어느 줄>" "<답>"   「열린 것」(거기 없으면 「일」)의 그 줄 밑에 사용자의 말씀을 적는다 — 어느 줄은 메일
+    python -X utf8 -I work.py answer "<어느 줄>" "<답>"   「열린 것」(거기 없으면 「일」 · 「끝난 일」 차례)의 그 줄 밑에 사용자의 말씀을 적는다 — 어느 줄은 메일
                                                     번호나 그 줄에만 있는 말, 답이 빈 글이면 적은 것을 거둔다
-    python -X utf8 -I work.py fix "<칸>" "<값>"     「사용자」의 한 줄을 사용자가 정하신 값으로 — 값이 빈 글이면 고치신 것을 거둔다
+    python -X utf8 -I work.py fix "<칸>" "<값>"     「사용자」의 한 줄을 사용자가 정하신 값으로 — 값이 빈 글이면 고치신 것을 거둔다. 없는 칸이면 있는 것을 댄다
     python -X utf8 -I work.py fix --area "<이름>" "<새 이름>"   업무 갈래의 이름을 바꾼다 — 있는 이름이면 합치고, 빈 글이면 빼고, 뺀 갈래에 제 이름을 주면 되살린다
 
 받는 것 — `write` 의 글은 업무 파일 전부다(UTF-8 · BOM 있는 UTF-16 · cp949). 절(`## ` 머리)의 이름과 차례는 `lane.md` 「업무 파일」이 든다.
@@ -19,7 +20,7 @@
     * 사용자가 직접 고치신 값(`fixed.py` 가 드는 `work-fixed.json`)은 받은 글이 달라도 그 값으로 쓴다
     * 업무 파일과 고치신 값의 파일, 그 임시 파일만 쓴다
 
-종료 값 — 0 됐다 · 1 안 썼다(빈 글 · 절이나 일이 빠졌다 · 그 줄을 못 가렸다 · 못 썼다 — 나온 말이 다음 걸음을 댄다) · 2 인자가 틀렸다.
+종료 값 — 0 됐다 · 1 안 썼다(빈 글 · 절이나 일이 빠졌다 · 그 줄이나 칸을 못 가렸다 · 못 읽었다 · 못 썼다 — 나온 말이 다음 걸음을 댄다) · 2 인자가 틀렸다.
 """
 
 from __future__ import annotations
@@ -49,6 +50,7 @@ GAPS = " 이번에 채울 것 — {what}."
 NO_AREAS = "「업무」가 아직 갈래의 줄이 아니다. lane.md 「업무 파일」의 꼴로 가르고 산 일과 날짜의 줄마다 단다"
 NO_LABEL = "「사용자」에 {names} 줄이 없다. 찾아 적는다"
 WHERE_NONE = "[업무 파일 — 아직 없다({path}) · 사용자 폴더 {folder}. 다음: 처음 파악으로 짓고 write 로 쓴다]"
+WHERE_UNREAD = "[업무 파일 — 있는데 못 읽었다({why}): {path} · 사용자 폴더 {folder}. 다음: 그 파일을 쥔 프로그램이 놓은 뒤 다시 부른다 — 처음 파악으로 새로 짓지 않는다]"
 WROTE = "[업무 파일 — 적었다: {path} · 절 {n}개{fresh}{kept}]"
 EMPTY = "[업무 파일 — 쓰지 않았다: 받은 글이 비었거나 절 머리(「## 」)가 하나도 없다. 앞 판은 그대로다. 다음: 업무 파일 전부를 다시 준다]"
 DROPPED = ("[업무 파일 — 쓰지 않았다: 앞 판의 절이 받은 글에 없다 — {names}. 앞 판은 그대로다. 다음: 그 절을 넣어 다시 준다 — 비울 절은 머리를 "
@@ -59,12 +61,14 @@ LOST_TASKS = ("[업무 파일 — 쓰지 않았다: 앞 판 「일」의 메일 
 LOST_ROW = "- {title} — 없는 번호 {unid}"
 ANSWERED = "[업무 파일 — 적었다: 「{section}」의 「{title}」 → {words}. 다음 업무 파악이 그 말씀대로 형편을 고친다]"
 UNANSWERED = "[업무 파일 — 거뒀다: 「{section}」의 「{title}」에 적은 말씀을 걷었다]"
+UNANSWERED_NONE = "[업무 파일 — 걷을 것이 없다: 「{section}」의 「{title}」에 적은 말씀이 없다]"
 ANSWER_NONE = "[업무 파일 — 안 적었다: 업무 파일이 아직 없다. 다음: 그 말씀을 이 대화에서 쓰고, 처음 파악을 하실 때 함께 넘긴다]"
 ANSWER_LOST = "[업무 파일 — 안 적었다: 「{which}」 줄이 {how}. 다음: 아래에서 그 줄의 메일 번호나 그 줄에만 있는 말로 다시 부른다]"
 FAILED = "[업무 파일 — 못 썼다: {why}. 앞 판은 그대로다]"
 FIXED = "[업무 파일 — 고쳤다: {what}. 업무 파악을 다시 해도 이 값이 이긴다]"
 FIX_NONE = "[업무 파일 — 안 고쳤다: 업무 파일이 아직 없다. 다음: 처음 파악을 하고 다시 한다]"
 FIX_NO_AREA = "[업무 파일 — 안 고쳤다: 그 이름의 업무가 없다. 있는 것 — {names}]"
+FIX_NO_LABEL = "[업무 파일 — 안 고쳤다: 「사용자」에 「{name}」 줄이 없다. 고칠 수 있는 것 — {names}]"
 KEPT_NOTE = " · 직접 고치신 값 {n}개를 지켰다"
 NO_INPUT = "[업무 파일 — 쓰지 않았다: 글을 못 읽었다({why})]"
 FRESH_NOTE = " · 처음 지었다"
@@ -239,9 +243,13 @@ def wrote_line(path: pathlib.Path, n: int, fresh: bool, kept: int) -> str:
 # ── 명령 손 ──────────────────────────────────────────────────────────────────
 
 def cmd_where(args, folder: pathlib.Path) -> int:
-    """자리 대기 — 업무 파일의 자리를 한 줄(또는 코드가 읽을 JSON)로 낸다."""
+    """자리 대기 — 업무 파일의 자리를 한 줄(또는 코드가 읽을 JSON)로 낸다. 있는데 못 읽으면 그렇다고 대고 1(JSON 은 때만 비운다)."""
     path = folder / WORK_FILE
-    print(where_json(folder, path) if args.json else where_line(folder, path, written_at(path)))
+    try:
+        print(where_json(folder, path) if args.json else where_line(folder, path, written_at(path)))
+    except OSError as exc:
+        print(WHERE_UNREAD.format(why=error_word(exc), path=path, folder=folder))
+        return EXIT_REFUSED
     return EXIT_OK
 
 
@@ -257,7 +265,11 @@ def cmd_write(args, folder: pathlib.Path) -> int:
         print(EMPTY)
         return EXIT_REFUSED
     path = folder / WORK_FILE
-    old_text = old_version(path)
+    try:
+        old_text = old_version(path)
+    except OSError as exc:                # 앞 판과 못 견주면 쓰지 않는다
+        print(failed_line(exc))
+        return EXIT_REFUSED
     lost = lost_sections(old_text, new) if old_text is not None else []
     if lost:
         print(dropped_line(lost))
@@ -277,7 +289,7 @@ def cmd_write(args, folder: pathlib.Path) -> int:
 
 
 def cmd_fix(args, folder: pathlib.Path) -> int:
-    """고치기 — 사용자가 정하신 값을 적고 업무 파일에 얹는다. 업무 파일이나 그 갈래가 없으면 아무것도 안 바꾸고 1."""
+    """고치기 — 사용자가 정하신 값을 적고 업무 파일에 얹는다. 업무 파일이나 그 갈래 · 그 줄이 없으면 아무것도 안 바꾸고 1."""
     path, value = folder / WORK_FILE, " ".join(args.value.split())
     try:
         text = old_version(path)
@@ -288,11 +300,11 @@ def cmd_fix(args, folder: pathlib.Path) -> int:
         if args.area:
             F.set_area(own, text, args.name, value)
         else:
-            F.set_user(own, args.name, value)
+            F.set_user(own, text, args.name, value)
         F.write(folder, own)                        # 고치신 값이 먼저다 — 업무 파일을 못 바꿔도 다음 쓰기가 얹는다
         replace_with(path, F.laid(lf_lines(text), own))
     except F.NoSuch as exc:
-        print(FIX_NO_AREA.format(names=exc))
+        print(FIX_NO_AREA.format(names=exc) if args.area else FIX_NO_LABEL.format(name=args.name, names=exc))
         return EXIT_REFUSED
     except (OSError, F.Unreadable) as exc:
         print(failed_line(exc))
@@ -309,7 +321,8 @@ def cmd_answer(args, folder: pathlib.Path) -> int:
         if text is None:
             print(ANSWER_NONE)
             return EXIT_REFUSED
-        new, section, title = A.answered(lf_lines(text), args.which, words, f"{datetime.now():%Y-%m-%d}")
+        old = lf_lines(text)
+        new, section, title = A.answered(old, args.which, words, f"{datetime.now():%Y-%m-%d}")
         replace_with(path, new)
     except A.NotOne as exc:
         print("\n".join([ANSWER_LOST.format(which=args.which, how=f"{exc.found}개다" if exc.found else "없다"), *exc.rows]))
@@ -317,7 +330,8 @@ def cmd_answer(args, folder: pathlib.Path) -> int:
     except OSError as exc:
         print(failed_line(exc))
         return EXIT_REFUSED
-    print(ANSWERED.format(section=section, title=title, words=words) if words else UNANSWERED.format(section=section, title=title))
+    taken = UNANSWERED if new.rstrip("\n") != old.rstrip("\n") else UNANSWERED_NONE
+    print(ANSWERED.format(section=section, title=title, words=words) if words else taken.format(section=section, title=title))
     return EXIT_OK
 
 
@@ -331,7 +345,7 @@ def parser() -> argparse.ArgumentParser:
     w = sub.add_parser("write", help="받은 글 전부로 업무 파일을 바꿔 쓴다 — 앞 판의 절이나 일이 빠졌거나 빈 글이면 안 쓴다")
     w.add_argument("--in", dest="infile", help="표준 입력 대신 읽을 파일")
     w.add_argument("--gone", nargs="+", action="extend", default=[], metavar="번호", help="앞 판 「일」에서 정말 뺄 메일 번호 — 안 대고 빠진 번호가 있으면 되묻는다")
-    a = sub.add_parser("answer", help="「열린 것」이나 「일」의 한 줄에 사용자의 말씀을 적는다 — 형편은 다음 업무 파악이 고친다")
+    a = sub.add_parser("answer", help="「열린 것」 · 「일」 · 「끝난 일」의 한 줄에 사용자의 말씀을 적는다 — 형편은 다음 업무 파악이 고친다")
     a.add_argument("which", help="그 줄의 메일 번호(32자리)나 그 줄에만 있는 말")
     a.add_argument("words", help="사용자의 말씀 — 빈 글이면 적은 것을 거둔다")
     f = sub.add_parser("fix", help="사용자가 정하신 값을 적는다 — 그 뒤 업무 파악이 달리 읽어도 이 값이 이긴다")

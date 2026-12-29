@@ -1,5 +1,5 @@
-"""첨부 가름 — 받은 첨부 하나를 어떤 이름으로 남기고 무엇으로 읽으라고 이르나를 가른다. 이 스킬의 명령(``mail.py``)이 부르고, 다른
-스킬은 내준 이름(``handout.py``)으로 싣는다. 서버에 묻지 않는다 — 바이트는 부르는 쪽이 받아 넘긴다. 표준 라이브러리만 쓴다.
+"""받은 첨부(메일 · 게시글 · 전표)를 어떤 이름으로 남기고 그 파일을 무엇으로 읽으라고 말하나를 정한다 — 못 쓰는 글자 바꾸기, 받는 폴더에 같은 이름이 있으면 덮지 않고 「이름 (2)」로 남기기, DRM 에 감긴 파일 · 빈 파일 · 풀 길이 없는 한글을 알아보는 법과 그 말이 여기
+있고, 어느 폴더에 받나는 부르는 명령이 정한다. 이 스킬의 명령(``mail.py``)이 부르고, 다른 스킬은 내준 이름(``handout.py``)으로 싣는다. 서버에 묻지 않는다 — 바이트는 부르는 쪽이 받아 넘긴다. 표준 라이브러리만 쓴다.
 
 부르는 꼴::
 
@@ -9,6 +9,8 @@
 
 ``file_names`` 는 이번에 받는 것만이 아니라 파일로 남길 첨부 **전부**를 받는다 — 그래야 몇 번을 골라 받든 같은 이름으로 남는다. 이름이
 겹치거나(윈도처럼 대소문자 · 끝의 점과 빈칸을 안 가린다) ``reserved`` 와 겹치면 모든 첨부에 「<번호>-」 를 붙이고, 아니면 ``safe_name`` 그대로다.
+``keep`` 은 그 자리에 이미 있는 파일을 안 덮는다 — 바이트가 같으면 그 파일을 그대로 쓰고, 다르면 「이름 (2).pdf」 처럼 번호를 붙여 새로 남긴다. 그래서
+남긴 자리는 준 이름이 아니라 ``keep`` 이 낸 경로다.
 
 ``note`` 는 빈 글자(머리로 못 가르는 꼴) · 0 바이트다(꼴과 상관없다) · 평문이다 · DRM 에 감겼다(읽는 손이 받는다 · 감긴 한글 · 읽는 손이 안 받는 꼴 · 읽는 손이 곁에 없다)
 가운데 하나다. 읽는 손이 받는 꼴은 형제 스킬 drm-office-read 가 내주는 값(``scripts/handler.json`` 의 ``handler``)을 그 자리에서 읽는다 —
@@ -28,6 +30,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 
 # PLAIN_HEAD_EXTS 의 확장자인데 이 머리로 시작하지 않으면 DRM 에 감긴 것이다
 PLAIN_HEADS = (b"%PDF", b"PK\x03\x04", b"\xd0\xcf\x11\xe0", b"{\\rtf")
+DRM_MARK = b"DRMONE"                                  # DRM 봉투의 머리에 서는 글자 — 앞 DRM_HEAD 바이트 안에 있으면 어느 확장자든 감긴 것이다
+DRM_HEAD = 16
 # 감겼나를 머리로 가를 수 있는 확장자 — 읽는 손이 받는 꼴의 표가 아니다(그 표는 READER_TABLE)
 PLAIN_HEAD_EXTS = frozenset({"pdf", "doc", "docx", "docm", "rtf", "xls", "xlsx", "xlsm", "ppt", "pptx", "pptm", "hwp", "hwpx"})
 # 감긴 한글 — DRM 은 문서를 여는 앱이 푸는데 읽는 손은 오피스 앱만 태워, 한글은 풀 길이 없다
@@ -71,10 +75,13 @@ def ext_of(name: str) -> str:
 
 
 def wrapped(name: str, data: bytes) -> bool | None:
-    """감겼으면 참 · 평문이면 거짓, 머리로 못 가르는 확장자면 None."""
+    """감겼으면 참 · 평문이면 거짓, 머리로 못 가르는 확장자면 None. 태그로 시작하는 오피스 파일(웹에서 받은 HTML 꼴 `.xls` · XML 로 저장한 `.doc`)은
+    평문이다."""
+    if DRM_MARK in data[:DRM_HEAD]:
+        return True
     if ext_of(name) not in PLAIN_HEAD_EXTS:
         return None
-    return not data.startswith(PLAIN_HEADS)
+    return not data.startswith(PLAIN_HEADS) and not data.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"<")
 
 
 def reader_exts() -> frozenset[str] | None:
@@ -119,8 +126,22 @@ def note(name: str, data: bytes, path: pathlib.Path | None = None) -> str:
 
 
 def keep(out_dir: pathlib.Path, file_name: str, name: str, data: bytes) -> tuple[pathlib.Path, str]:
-    """첨부 하나를 ``out_dir / file_name`` 에 남기고(폴더가 없으면 만든다) (경로, ``note``)를 낸다. 확장자는 서버가 준 ``name`` 에서 읽는다."""
+    """첨부 하나를 ``out_dir / file_name`` 에 남기고(폴더가 없으면 만든다) (남긴 경로, ``note``)를 낸다. 그 자리에 다른 파일이 있으면 안 덮고 번호를
+    붙인 이름으로 남긴다. 확장자는 서버가 준 ``name`` 에서 읽는다."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / file_name
+    path, given, no = out_dir / file_name, pathlib.PurePath(file_name), 1
+    while path.exists():
+        if _holds(path, data):
+            return path, note(name, data, path)
+        no += 1
+        path = out_dir / f"{given.stem} ({no}){given.suffix}"
     path.write_bytes(data)
     return path, note(name, data, path)
+
+
+def _holds(path: pathlib.Path, data: bytes) -> bool:
+    """그 자리의 파일이 바로 이 바이트인가 — 폴더이거나 못 읽으면 아니다."""
+    try:
+        return path.is_file() and path.stat().st_size == len(data) and path.read_bytes() == data
+    except OSError:
+        return False

@@ -1,4 +1,4 @@
-"""보기 — `scan.py status` 의 손. 지금 모습에서 마지막 판을 읽어 사람의 줄이나 프로그램이 읽는 한 줄로 낸다.
+"""마지막 스캔 판이 언제 돌아 어떻게 끝났나를 한 줄로 보이고, 일일 보고의 시계에는 같은 것을 사내 세션이 살아 있었나까지 JSON 한 줄로 낸다 — 멈춘 까닭 · 덜 본 자리 · 최근 판들의 값까지 보이는 것은 `reader` 의 status 다.
 
     cmd_status(args)   # 종료 값은 늘 0
 
@@ -51,10 +51,10 @@ def last_run_record(state: dict[str, object] | None) -> dict[str, object] | None
 
 
 def read_state() -> tuple[dict[str, object] | None, str]:
-    """지금 모습 — (읽은 것 · 없으면 None, 못 읽었으면 그 말)."""
+    """지금 모습 — (읽은 것 · 없으면 None, 못 읽었거나 깨졌으면 그 말)."""
     try:
-        state, _ = st.load_state(st.scan_dir())
-        return state, ""
+        state, broken = st.load_state(st.scan_dir())
+        return state, f"[스캔 — ⚠ {broken} · 지금 모습을 못 보였다. 다음: scan.py run --now 로 한 판을 돌리면 메일함에서 다시 짓는다]" if broken else ""
     except st.Unreadable as exc:
         return None, f"[스캔 — ⚠ {exc} · 지금 모습을 못 보였다. 다시 물으면 읽는다]"
 

@@ -1,5 +1,5 @@
-"""「보고 맞추기」에서 고치신 값 하나를 업무 파일에 적는다 — 호칭 · 올리는 자리 · 업무의 갈래는 적으신 그대로, 윗분은 회사 주소록에서 한 분으로 서야 적는다. 아는 분으로 해 두신 주소는 보낸 주소 기록에 적는다(`senders.trust`). 적는 것은 스킬 mailbox-work 의 `work.py fix` 이고, 그 뒤 업무
-파악이 달리 읽어도 이 값이 이긴다.
+"""「보고 맞추기」에서 고치신 호칭 · 올리는 자리 · 업무 묶음의 이름 · 윗분 · 아는 분 주소 하나를 적고 그 답을 짓는다 — 윗분은 주소록에서 한 분으로 서야 적고, 같은 이름이 여럿이면 고르시게 한다. 업무 파일에 적는 것은 스킬 mailbox-work 의
+`work.py fix` 다. 아는 분으로 해 두신 주소는 보낸 주소 기록에 적는다(`senders.trust`). 적는 것은 스킬 mailbox-work 의 `work.py fix` 이고, 그 뒤 업무 파악이 달리 읽어도 이 값이 이긴다.
 
     python -X utf8 -I known_fix.py <user|area|from> --name=<칸이나 갈래의 이름 · 주소> --value=<새 값 · 아는 분이면 아무 글, 거두면 빈 글> --dir <사용자 폴더>
 
@@ -25,7 +25,7 @@ from secretary_base import utf8_out
 from work_facts import BOSS
 
 WORK = company.SKILLS / "mailbox-work" / "scripts" / "work.py"
-WORK_S = 30
+WORK_S = 30  # 업무 파일에 적는 손 한 번의 시한(초)
 PICK = re.compile(r'→ 고르면 --name "(?P<value>[^"\n]+)"')   # 주소록 손이 동명이인마다 내준 다시 부를 꼴 — 「한승우[양극재사업팀]」
 NEXT = "다음 보고부터"
 SAID = {"user": "{name}: {value}. " + NEXT + " 이대로 합니다", "area": "「{name}」의 일들은 " + NEXT + " 「{value}」에 묶입니다"}

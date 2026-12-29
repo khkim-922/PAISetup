@@ -1,5 +1,4 @@
-"""보고 창 머리의 「비서에게 부탁하기」 — 친 말을 채운 대화를 그 사람이 쓰는 앱에 연다: VS Code 의 작업 폴더 창의 Claude Code, Copilot 앱, 그 앱이
-없으면 새 콘솔 창의 Copilot CLI. 창 곁의 손(`presses.collect_ask`)이 부탁을 거둬 `take` 를 부르고 끝을 그 창에 돌려 적는다.
+"""창 머리의 「비서에게 부탁하기」에 치신 말을 쓰시는 앱(VS Code 의 Claude Code · Copilot 앱 · Copilot CLI)에 새 대화나 이어 갈 대화로 열어 입력 칸에 채우고, 어디에 열렸나나 못 연 까닭을 창에 적을 말로 짓는다.
 
 모델은 이 길에 없다 — 친 말을 읽어 무엇을 가르지 않고, 정해 둔 주소 둘(`LINK_HEAD` · `APP_LINK_HEAD`)만 연다. 말은 입력 칸에 채워질 뿐 보내지지
 않는다. 채워 두는 길이 없는 Copilot CLI 만 바로 시작한다.
@@ -42,7 +41,7 @@ HANDLER_KEY, APP_HANDLER_KEY = r"vscode\shell\open\command", r"ghapp\shell\open\
 WORK_ENV = "PAISETUP_WORK"                     # 작업 폴더 — 설치기가 사용자 환경값으로 심는다
 EXT_ENV = "VSCODE_EXTENSIONS"                  # VS Code 가 확장 자리로 먼저 읽는 값
 ASK_DIR = ".brief-asks"                        # 작업 폴더 안 — 부탁에 딸린 근거와 자리 한 장씩(그 대화가 읽는다)
-URL_MOST = 32_000                              # 여는 주소의 끝 — Windows 명령 줄 한도(32,767)가 자다. 넘기면 주소가 끝까지 안 간다
+URL_MOST = 32_000                              # 여는 주소의 길이 한도(글자) — Windows 명령 줄 한도(32,767)가 자다. 넘기면 주소가 끝까지 안 간다
 STEP_S = 0.05                                  # 작업 폴더 창이 맨 위에 섰나를 다시 보는 사이
 BACK_SAID = "(보고 창에서 보낸 부탁입니다. 근거와 자료는 이 파일에 모아 두었습니다 — {path})"   # 채운 말 뒤에 서는 한 줄 — 비서만 볼 것은 다 그 파일이 든다
 # Copilot 에 보내는 한 줄 — 부탁 글은 파일로 주고 인자에는 이 한 줄만 싣는다(머리말의 ⚠). 자리에 이 글자가 들면 cmd.exe 가 다시 읽어 안 띄운다

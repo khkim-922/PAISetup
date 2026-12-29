@@ -1,11 +1,8 @@
 ﻿<#
-    drm-office-read 의 열린 문서 찾기 — 떠 있는 앱에서 열린 문서 하나를 전체 경로로 찾는 손(입히는 손 · company-ecm 의 닫는 손이 쓴다)과,
-    사람이 열어 둔 오피스와 문서를 건드리지 않는 씨앗 조각(열기 · 끝내기 · 끝 정리)을 싣는 자리다. 찾기의 값은 이 머리가 든다.
-    점 소싱으로 싣는다:  . (Join-Path $PSScriptRoot 'office-session.ps1') — 값 자리(office-values.ps1)는 함수를 부르기 전에 실려 있으면 된다.
-    함수만 들고 실어도 아무것도 안 돈다 — 창을 훑는 C# 형은 찾기를 처음 부를 때 짓는다. 왜 이 규칙인가는 `references/DESIGN.md`
-    「사람의 앱과 문서」가 든다.
-    사람의 문서 세기 · 끝내기(office-end.ps1) · 새로 연 문서인가를 든 열기(office-open.ps1) · 끝 정리(office-tidy.ps1)는 씨앗의 빌린
-    사본이고 여기서 싣는다 — 셋 다 함수만 들어 C# 형을 안 짓는다.
+    고치거나 닫을 문서를 지금 떠 있는 오피스에서 전체 경로로 찾는다 — 앱이 바빠 못 보면 「안 열려 있다」가 아니라 모른다고 멈춘다. 찾기의 값은 이 머리가 든다. 점 소싱으로 싣는다: . (Join-Path $PSScriptRoot
+    'office-session.ps1') — 값 자리(office-values.ps1)는 함수를 부르기 전에 실려 있으면 된다. 함수만 들고 실어도 아무것도 안 돈다 — 창을 훑는 C# 형은 찾기를 처음 부를 때 짓는다. 왜 이 규칙인가는
+    `references/DESIGN.md` 「사람의 앱과 문서」가 든다. 사람의 문서 세기 · 끝내기(office-end.ps1) · 새로 연 문서인가를 든 열기(office-open.ps1) · 끝 정리(office-tidy.ps1)는 씨앗의 빌린 사본이고 여기서
+    싣는다 — 셋 다 함수만 들어 C# 형을 안 짓는다.
 #>
 
 . (Join-Path $PSScriptRoot 'office-end.ps1')
@@ -15,7 +12,7 @@
 # 앱의 맨 위 창 class → 그 안의 문서 칸 창 class. 문서 칸에서 받는 개체가 그 앱의 창 개체다(.Application 이 앱)
 $OFFICE_WINDOW_CLASS = @{ 'Word' = @('OpusApp', '_WwG'); 'Excel' = @('XLMAIN', 'EXCEL7'); 'PPT' = @('PPTFrameClass', 'mdiClass') }
 # 열린 문서를 시한 안에 다시 찾는 틈(ms) — 받은 파일을 띄우는 앱이 아직 문서 목록을 못 세운 동안
-$OFFICE_FIND_POLL_MS = 500
+$OFFICE_FIND_POLL_MS = 500  # 열린 문서를 다시 찾아보기까지의 틈(ms)
 # 시한 끝의 마지막 판에 떠 있는 앱의 문서 목록을 못 받았다 — 「없다」가 아니라 「모른다」다. {0} 앱 · {1} 앱의 까닭
 $OFFICE_FIND_UNREAD = ('떠 있는 {0} 의 문서 목록을 시한 안에 못 받아 그 문서가 열렸는지 모른다 — 앱이 바쁘다(칸을 고치는 중이거나 대화 ' +
                        '상자가 떠 있다). 그 앱의 일이 끝난 뒤 다시 부른다: {1}')

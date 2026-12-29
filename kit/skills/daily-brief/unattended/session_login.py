@@ -1,5 +1,5 @@
-"""사내 세션 — 살았나를 회사 메일 손에 한 번 묻고, 형제 스킬 ep-login 의 입구를 사람 없는 꼴로 부르고, 다 쓴 로그인을 그 입구의 돌려주는 문으로
-사람에게 돌려준다. 언제 로그인하고 언제 안 하나는 `references/DESIGN-unattended.md` 「정한 시각의 보고」가 든다.
+"""사내 로그인이 살아 있나 묻고, 사람 없이 로그인하고, 평소 Edge 로 돌려주는 일을 한 번씩 한다 — 못 하면 까닭 한 줄을 내고, 로그인 손이 한 말 전부를 그날의 로그 파일에 남기며, 언제 할지는 `clock_round` 와 `loan` 이 정한다. 언제
+로그인하고 언제 안 하나는 `references/DESIGN-unattended.md` 「정한 시각의 보고」가 든다.
 
     got = look(hand)                    # LIVE · LOST · ERROR
     signed = sign_in(hand, at)          # {at, ok: True, ordinary?} 나 {at, ok: False, said} — ordinary 는 사람의 평소 Edge 로그인으로 선 것

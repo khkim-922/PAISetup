@@ -206,7 +206,7 @@ def main() -> int:
                PGPT_PROXY_EXECUTION_LIMIT_SEC="0.5", PGPT_PROXY_EXECUTION_LIMIT_MARGIN_SEC="0.2",
                # 머리 기다림 한도는 제 손잡이다 — 가짜 게이트웨이가 머리를 늦추는 2초보다 짧게 둔다.
                PGPT_PROXY_HEAD_WAIT_LIMIT_SEC="0.7")
-    proc = subprocess.Popen([sys.executable, str(work / "opus5_proxy.py")], env=env)
+    proc = subprocess.Popen([proxy_rig.PYTHON, str(work / "opus5_proxy.py")], env=env)
     try:
         for _ in range(50):
             try:

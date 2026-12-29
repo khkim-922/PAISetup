@@ -1,5 +1,4 @@
-"""메일함에서 바꾼 것을 적어 두고, 되돌릴 차례를 낸다 — 회사 메일 스킬의 미리 보기와 실행이 `--json` 으로 낸 답을 받는다. 메일함에는
-닿지 않는다.
+"""메일 정리 기록의 명령(show · hold · done · plans · log · undo …) — 인자를 가리고, 회사 메일 스킬의 미리 보기와 실행이 `--json` 으로 낸 답을 받아 적어 두고, 되돌릴 차례를 낸다. 메일함에는 닿지 않는다.
 
     <미리 보기 --json> | python -X utf8 journal.py show <종류> --piece <n> [--why <무리 · 까닭>] [--to <폴더>]   안의 조각 n 으로 적고 보인다
     python -X utf8 journal.py shown                     적어 둔 안 — show 가 보인 줄을 조각마다 그대로(읽기만)
@@ -52,7 +51,7 @@ from journal_view import (check_piece_order, is_first_piece, shown_piece, chain_
 from secretary_base import home, read_given, utf8_out  # noqa: E402
 from journal_words import (HELD_SAME, NO_HELD, NO_HELD_DROP, SHOWN_EMPTY, STALE_DONE, UNDO_FOOT,  # noqa: E402
                            UNDO_HEAD, bad_lines, chain_word, difference_lines, dropped, held_lines, mail_lines, mails_head, mismatch,
-                           no_entry, none_logged, not_held, not_shown, piece_from, plans_lines, row_line, shown_lines, shown_list_lines, shown_none,
+                           no_entry, none_logged, not_held, not_shown, older_left, piece_from, plans_lines, row_line, shown_lines, shown_list_lines, shown_none,
                            superseded, undo_notes, undo_step_line, wrote_line)
 
 
@@ -95,7 +94,9 @@ def cmd_shown(args: Any, folder: pathlib.Path) -> int:
 def cmd_plans(args: Any, folder: pathlib.Path) -> int:
     """남은 안 — 안마다 아직 안 바꾼 조각과 그 미리 보기 명령을 낸다."""
     rows, _ = entries(folder)
-    say(plans_lines(plans_left(plan_rows(folder), rows, args.most)))
+    left = plans_left(plan_rows(folder), rows)
+    shown = left[:args.most] if args.most else left
+    say([*plans_lines(shown), *older_left(len(left) - len(shown), "안")])
     return EXIT_OK
 
 
@@ -173,7 +174,9 @@ def cmd_log(args: Any, folder: pathlib.Path) -> int:
     rows, bad = entries_with_held(folder)
     say(bad_lines(bad))
     say(none_logged(rows))
-    say(row_line(e, ending(e), counted(e), chain_word(*chain_of(rows, e["id"]))) for e in log_slice(rows, args.most))
+    shown = log_slice(rows, args.most)
+    say(row_line(e, ending(e), counted(e), chain_word(*chain_of(rows, e["id"]))) for e in shown)
+    say(older_left(len(rows) - len(shown), "기록"))
     return EXIT_OK
 
 

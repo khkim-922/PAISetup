@@ -1,5 +1,5 @@
-"""로컬 서버 판 재기 — 서버 판 하나, 또는 그 판에서 값 하나만 바꾼 판들을 차례로 띄워 글 쓰기 속도 · 초안 받아들임 · 긴 읽기 속도 ·
-카드 메모리를 재고 표 한 장으로 낸다. llama.cpp 판이나 로컬 모델을 바꿀 때 판 파일 머리말의 잰 값을 다시 내는 자리다.
+"""로컬 서버의 판이나 값을 바꿔 가며 띄워 어느 것이 빠른가를 잰다 — 글 쓰기 · 긴 읽기 속도 · 초안 받아들임 · 카드 메모리를 표 한 장으로 내고, 무슨 글로 몇 바퀴 재나가 여기서 정해지며, 이긴 값을 판 파일에 옮기는 것은 사람이 한다. llama.cpp
+판이나 로컬 모델을 바꿀 때 판 파일 머리말의 잰 값을 다시 내는 자리다.
 
     python -X utf8 local_bench.py [--server NAME]                         # 그 판 한 줄 — 안 주면 떠 있는 판, 안 떴으면 기본 판
     python -X utf8 local_bench.py [--server NAME] --vary <깃발> <값> …    # 기준 · 값마다 · 기준 차례로 띄워 재고, 판 그대로 되돌린다
@@ -32,16 +32,16 @@ from runner_common import Refused  # noqa: E402
 BENCH_LANE = 'local-bench'       # 쓰는 중 표지에 적는 이름 — 조회 · 다른 러너가 누가 쓰나를 이 이름으로 찍는다
 VARY_FLAG = '--vary'
 HOLD_WAIT_SEC = 30               # 도는 레인의 끝을 다시 묻는 간격
-ASK_TIMEOUT_SEC = 1800           # 요청 한 번의 끝 — 긴 읽기가 몇십 초, 적재 직후는 더 걸린다
+ASK_TIMEOUT_SEC = 1800           # 서버에 한 번 묻고 답을 기다리는 시한(초) — 긴 읽기가 몇십 초, 적재 직후는 더 걸린다
 CHAT_PATH = '/v1/chat/completions'
-WRITE_ROUNDS = 2
-WRITE_TOKENS = 700
-READ_TOKENS = 120
+WRITE_ROUNDS = 2  # 글 쓰기를 재는 바퀴 수
+WRITE_TOKENS = 700  # 글 쓰기 한 번에 내게 하는 토큰 수
+READ_TOKENS = 120  # 긴 읽기 뒤에 내게 하는 토큰 수
 HERE = Path(__file__).resolve().parent
 CODE_SOURCE = HERE / 'lane_handoff.py'
-CODE_CHARS = 12000
+CODE_CHARS = 12000  # 코드 고치기에 읽히는 글자 수
 LONG_SOURCE = Path(common.__file__)   # 긴 읽기의 글 — 이 PC 어디서나 이 스킬과 함께 깔린다
-LONG_CHARS = 90000
+LONG_CHARS = 90000  # 긴 읽기에 읽히는 글자 수
 WRITE_PROMPTS = {
     'code': '{code}\n\nRewrite the function that decides whether a Read call is too big so it also returns the share of the '
             'ceiling it would use. Give the full new function and a unit test for it.',
@@ -54,8 +54,8 @@ READ_QUESTION = '\n\nIn three sentences, what does this file do?'
 CLOUD_MODEL_PREFIX = 'claude'
 MADE_MODEL_PREFIX = '<'
 CONTEXT_KEYS = ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')
-PEAK_MARKS = (128_000, 256_000, 384_000, 512_000)
-PEAK_ROWS = 15
+PEAK_MARKS = (128_000, 256_000, 384_000, 512_000)  # 가장 컸던 문맥을 세는 눈금(토큰)
+PEAK_ROWS = 15  # 가장 컸던 문맥 표에 싣는 세션 수
 
 
 def say(text):

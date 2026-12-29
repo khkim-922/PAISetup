@@ -1,4 +1,5 @@
-"""그룹사 사람찾기 앱(findpeople)의 손 — 사내 세션으로 앱에 들어가 사람을 찾고 한 사람의 상세를 읽는다. 읽기만 한다.
+"""그룹사 사람찾기 앱에 들어가 담당업무 · 이름 · 조직 · 전화로 사람을 찾고 한 사람의 상세를 읽는다 — 찾을 수 있는 갈래, 앱이 안 받는 말, 한 번 묻고 기다리는 시간, 답이 클 때 어디까지 읽나가 여기 있고, 어느 회사를 찾고 그 사람을 어떻게 보이고
+넘기나는 `directory` 가 정한다. 읽기만 한다 — 앱의 문자 · 메일 · 전화 걸기 · 등록 화면은 부르지 않는다.
 
 부르는 꼴::
 
@@ -43,7 +44,7 @@ AUTH = APP + "s35050f001.do?event=auth"
 SSO_PAGE = (os.environ.get("FINDPEOPLE_SSO_PAGE", ep_session.SSO_HANDOVER)
             + "?redir_url=" + urllib.parse.quote(AUTH, safe=""))
 FIRST, SEARCH, DETAIL = APP + "s35050f020.do", APP + "s35050f030.do", APP + "s35050f050.do"
-TIMEOUT = 60                  # 묻기 하나의 시한 — 수천 줄 답도 받는 몫(잰 값은 ``SOURCES.md``)
+TIMEOUT = 60                  # 사람찾기 앱에 묻기 하나의 시한(초) — 수천 줄 답도 받는 몫(잰 값은 ``SOURCES.md``)
 MOST_BYTES = 1_500_000        # 찾기 답을 이만큼까지만 읽는다 — 쪽 나누기가 없어 흔한 말은 수천 줄이 한 몸으로 온다
 # 사람찾기 앱이 요청을 못 받은 꼴마다의 말 — 넘김은 끊긴 세션, 거절 · 못 닿음은 앱 오류(``ep_session.app_answer``)
 REFUSALS = ep_session.Refusals(moved="사람찾기 앱이 다른 곳으로 보냈다({location}) — 사내 세션이 끊겼다", http="사람찾기 앱이 {code} 로 거절했다",

@@ -1,6 +1,6 @@
-"""사람의 로그인을 돌려준다 — 이 PC 의 프로그램이 사람 없이 세운 사내 로그인은 사람의 평소 Edge 의 EP 포털을 끊는다. 다 쓰면 형제 스킬 ep-login 의
-돌려주는 문을 한 번 부른다(`session_login.give_back`). 빌린 로그인은 둘이다 — 시계가 보고 시각에 끊긴 세션 위에서 세운 것(그날 장부)과, 돌려준 날 보고
-창의 단추가 잠깐 다시 세운 것(빌림 파일 `LOAN_FILE`). 시계 판 · 창 곁의 손 · 맡긴 일의 지킴이가 함께 불러도 OS 잠금 아래에서 한 번이다.
+"""보고나 창의 단추가 사람 없이 한 사내 로그인을 언제 평소 Edge 로 돌려주나를 정한다 — 쓰는 일이 다 끝나면 곧 돌려주고, 돌려준 뒤 누르신 단추에는 잠깐 다시 로그인하며, 결재 창이면 돌려주기를 미루고, 못 돌려주면 몇 분 뒤 다시 해 보고 상태에 그렇다고
+적는다. 실제로 로그인하고 돌려주는 문은 `session_login` 이 부른다. 다 쓰면 형제 스킬 ep-login 의 돌려주는 문을 한 번 부른다(`session_login.give_back`). 빌린 로그인은 둘이다 — 시계가 보고 시각에 끊긴 세션 위에서 세운
+것(그날 장부)과, 돌려준 날 보고 창의 단추가 잠깐 다시 세운 것(빌림 파일 `LOAN_FILE`). 시계 판 · 창 곁의 손 · 맡긴 일의 지킴이가 함께 불러도 OS 잠금 아래에서 한 번이다.
 
     line = give_back_step(day, folder, hand, at)         # 시계 판 끝
     wake_after(folder, hand, day, times, launched, at)   # 보고를 띄운 판 — 그 끝에 시계 판 한 번을 부를 지킴이
@@ -36,7 +36,7 @@ from session_login import LOST, give_back, look, sign_in
 GIVEN = "given"            # 보고 앞 로그인 기록에 다는 돌려준 끝(빌림 파일의 `given` 한 줄) — 단 기록은 다시 안 돌려준다
 PUT, APPR, RUN = "put", "appr", "run"
 WHYS = (PUT, APPR, RUN)           # 세션을 쓰는 단추의 일 — 일정에 넣기 · 결재 창 열기 · 맡기기
-GIVE_BACK_TRIES = 2                    # 돌려주는 문이 맺지 못하고 진 것을 그날 다시 해 보는 수의 끝 — 그 뒤로는 status 가 「EP 돌려줘」를 댄다
+GIVE_BACK_TRIES = 2                    # 못 돌려준 로그인을 그날 해 보는 횟수의 끝 — 그 뒤로는 status 가 「EP 돌려줘」를 댄다
 BUTTON = "button"                      # 돌려준 끝의 `of` — 보고 창의 단추가 빌린 로그인
 LENT, NOT_LENT, RELEASED = "[보고 창 — 산 세션에서 한다]", "[보고 창 — 사내 세션이 없어 빌리지 않았다]", "[보고 창 — 놓았다]"
 CLOSED = re.compile(r"^given-back closed=(\d+)\b")   # 돌려주는 문의 끝 줄에서 닫은 EP 탭의 수(그 문이 낸 합의 칸)

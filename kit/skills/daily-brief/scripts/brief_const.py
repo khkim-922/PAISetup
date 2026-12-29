@@ -1,4 +1,4 @@
-"""일일 보고의 창 · 창 곁의 손 · 형제 스킬과의 이음이 함께 쓰는 이름 붙은 값 — 저장 열쇠 · 시한 · 파일 이름 꼴 · Edge 이름.
+"""보고 창과 창 곁에서 누름을 거두는 프로그램이 함께 쓰는 값이 여기서 정해진다 — 누름을 기다리다 「못 열었다」 · 「못 맡김」으로 맺는 시한, 로그인을 기다리는 시한, 파일 이름, 부탁을 못 열 때와 보고 시각이 너무 붙을 때의 말, 창 저장소의 열쇠다.
 
 값만 든다 — 셈 · 읽기는 그 값을 쓰는 조각이 든다. 한 조각만 쓰는 값은 그 조각 곁에 둔다.
 """
@@ -29,7 +29,7 @@ ECM_KEY = "brief-ecm"                          # 「문서함 읽기」 — 받�
 COPILOT_KEY = "brief-copilot"                  # 「Copilot 으로 하기」 — 받는 길은 「이메일 보고」와 같다
 CHOICE_PREFIX = "brief-choice:"                # 켜고 끄는 기능(`choices.FEATURES`)과 이메일 보고의 차례(`choices.MAIL_WAY`) — 손이나 시계 판이 그 자리에서 적는다
 FIX_PREFIX = "brief-fix:"                      # 고치신 값 — 「user:<칸>」 · 「area:<갈래>」마다. known_fix.py 가 업무 파일에 적는다
-FIX_MAX = 80                                   # 그 값의 글자 수
+FIX_MAX = 80                                   # 「보고 맞추기」에서 고치신 호칭 · 갈래 값 하나의 글자 수
 RUN_PREFIX = "brief-run:"                      # 맡길 일의 누름 하나 — <창 이름>~<누른 때(ms)>. 누름과 결과의 칸은 DESIGN-window 「맡길 일」의 표가 원본이다
 TASK_PREFIX = "brief-task:"                    # 일 하나의 결과 — <창 이름>/<일의 번호>
 PICK_PREFIX = "brief-pick:"                    # 창에서 고르신 말 — <창 이름>/<일의 번호> · ask-<일의 닻> · sent-<일의 닻>. 창만 쓰고 읽는다(누름이 싣고 간다)
@@ -40,13 +40,13 @@ HAND_KEY = "brief-hand"                        # 창 곁의 손이 살아 있다
 
 # ── 창과 손이 서로 기다리는 시한
 
-HAND_BEAT_S = 5                                # 손이 숨 표를 적는 사이
+HAND_BEAT_S = 5                                # 창 곁의 손이 살아 있다고 적는 사이(초)
 HAND_STALE_S = 3 * HAND_BEAT_S                 # 숨 표가 이만큼 넘게 없으면 창은 손이 없다고 본다
 ASK_TAKE_S = 3 * HAND_BEAT_S                   # 누른 뒤 이 안에 손이 안 거두면 창이 「못 열었다」로 맺고, 손도 그보다 늦은 것은 안 연다
-RUN_TAKE_S = ASK_TAKE_S                        # 맡길 일의 누름도 같다 — 「못 맡김」으로 맺는다
-APPR_OPEN_S = 120                              # 결재 손 open 한 번 — 세션을 받고 결재함 둘을 훑은 뒤 탭을 연다. 창은 이만큼에 ASK_TAKE_S 를 더해 기다린다
-MAIL_OPEN_S = 60                               # 메일 한 통을 여는 한 판 — 세션 묻기(30초)와 Edge 띄우기(20초)를 덮는다. 창이 기다리는 셈은 결재와 같다
-ASK_OPEN_CEILING_S = 30                        # 손이 작업 폴더 창이 서기를 기다리는 천장 — 정한 시간으로 기다리지 않고 그 상태를 본다
+RUN_TAKE_S = ASK_TAKE_S                        # 맡기기를 누른 뒤 이 안에 손이 안 거두면 「못 맡김」으로 맺는다(초)
+APPR_OPEN_S = 120                              # 결재 창 하나가 열리기를 기다리는 시한(초) — 세션을 받고 결재함 둘을 훑은 뒤 탭을 연다. 창은 이만큼에 ASK_TAKE_S 를 더해 기다린다
+MAIL_OPEN_S = 60                               # 메일 한 통이 열리기를 기다리는 시한(초) — 세션 묻기(30초)와 Edge 띄우기(20초)를 덮는다. 창이 기다리는 셈은 결재와 같다
+ASK_OPEN_CEILING_S = 30                        # 부탁을 열 작업 폴더 창이 서기를 기다리는 가장 긴 시간(초) — 정한 시간으로 기다리지 않고 그 상태를 본다
 
 # ── 창에 돌려 적는 말과 꼴
 
@@ -99,9 +99,11 @@ UNATTENDED_DIR, CLOCK_ENTRY, HANDED_ENTRY = "unattended", "clock.py", "handed.py
 SCHEDULE_FILE, DAY_FILE, CLOCK_AT = "daily-brief-schedule.json", "daily-brief-day.json", "clock_at"   # 보고 시각표 · 그날 장부 · 그 안의 마지막 판 때
 # 사람의 로그인 돌려주기(DESIGN-unattended 「사람의 로그인을 돌려준다」)
 APPR_HOLD_MIN = 10         # 보고 창이 띄운 결재 창이 그 세션을 더 쥐는 때(분) — 사람이 그 창에서 누른다
-LOGIN_TIMEOUT_S = 240      # 로그인 입구 한 번 — 입구의 두 걸음(1분씩)과 창 · 포트가 서는 틈보다 넉넉히. 넘기면 끝말 없이 끊겨 까닭을 못 댄다
-GIVE_BACK_TIMEOUT_S = 180  # 돌려주는 문 한 번 — 평소 Edge 에 로그인을 열고(30초) 탭을 닫는 틈보다 넉넉히
-LEND_CALL_S = GIVE_BACK_TIMEOUT_S + LOGIN_TIMEOUT_S + 60   # `clock.py lend · release` 한 번 — 잠금 기다림(돌려주는 문 한 번)과 입구 한 번
+# 사내 로그인 한 번을 기다리는 시한(초) — 사람 없는 입구의 가장 긴 길보다 넉넉히(걸음마다 평소 Edge 의 쿠키를 다시 떠내는 틈이 든다): 답 없는 서버를 다시 받기
+# 120 · 평소 Edge 걸음 45 · 그 쿠키를 기다리다 또 답이 없는 받기 155 · 포트 창 로그인과 끝 받기 115 · 뒤치레 20. 넘기면 끝말 없이 끊겨 까닭을 못 댄다
+LOGIN_TIMEOUT_S = 480
+GIVE_BACK_TIMEOUT_S = 180  # 사람의 로그인을 돌려주기 한 번을 기다리는 시한(초) — 평소 Edge 에 로그인을 열고(30초) 탭을 닫는 틈보다 넉넉히
+LEND_CALL_S = GIVE_BACK_TIMEOUT_S + LOGIN_TIMEOUT_S + 60   # 로그인을 빌리고 돌려주는 명령 한 번을 기다리는 시한(초) — 잠금 기다림(돌려주는 문 한 번)과 입구 한 번
 CUT_SCREENS = "평소 Edge 에 띄워 두신 메일 · 일정 화면과 EP 포털"   # 비서의 로그인이 사람 쪽에서 끊는 화면 — 뒤에 「이 끊겨」를 잇는다. 비서 쪽 세션이 끊기는 것과 다르다
 
 # 손 명령(window.py · ticks.py · prefs.py)의 종료 값 — 틀린 인자는 argparse 의 2. 3(Edge 에 못 닿았다)은 사람 없는 실행과 lane.md 가 읽는다

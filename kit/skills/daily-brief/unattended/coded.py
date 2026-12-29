@@ -1,5 +1,5 @@
-"""값이 다 찬 맡긴 일 하나를 모델 없이 끝낸다 — 회사 손을 바로 불러 회의실을 잡고 · 답장 · 전달 · 새 메일을 임시보관함에 두고 · Teams 회의 예약 창을 채워 띄운다(`do`).
-맡긴 일의 지킴이(`handed.py`)가 모델을 띄우기 전에 부른다.
+"""맡기신 일 가운데 값이 다 찬 것을 AI 없이 끝낸다 — 회의실을 잡고, 답장 · 전달 · 새 메일을 임시보관함에 두고, Teams 회의 예약 창을 띄우며, 이미 답하셨거나 새 메일이 왔으면 멈추고, 끝난 카드에 설 말(받는 분 · 붙임 · 못 넣은 사외 분)을
+짓는다. 적힌 대로 못 끝내면 바꾸기 전에 멈춰 모델에게 넘기고, 됐는지 모르면 다시 부르지 않는다.
 
     end = do(deed, body, places, calling)       # {state, said, facts, more} — 그 카드에 설 끝
 
@@ -33,7 +33,7 @@ from gathered import DECOR
 from mail_lines import bare, rows_of
 from task_kinds import NO_FILES, ROOM_TITLE, ROOM_WAITS
 
-CALL_S = C.HAND_TIMEOUT_S                      # 회사 손 한 번의 시한
+CALL_S = C.HAND_TIMEOUT_S                      # 회사 손 한 번의 시한(초)
 LETTER_MOST = 120                              # 끝난 카드에 옮겨 보일 글의 글자 — 글은 임시보관함에 그대로 있다
 UNMEASURED = "보내시기 전에 첨부가 제대로 붙었는지 한 번 봐 주세요"
 NOTES_NAME = re.compile(r"^CN=([^/]+)/")        # 웹메일의 편집 화면이 드는 사람 이름
@@ -242,9 +242,12 @@ def fetched(f: dict[str, str], at: pathlib.Path, places: dict[str, pathlib.Path]
     code, got = looked(places.get("mail"), ["attachment", f["mail"], "--save", str(files.index(f["name"]) + 1), "--out", str(at), "--json"])
     if got.get("keys"):
         return ["--attach-ecm", got["keys"][0]["key"].lower()]
-    if code != C.HAND_EXIT_OK or not (at / f["name"]).is_file():
+    path = pathlib.Path((got.get("saved") or [{"path": at / f["name"]}])[0]["path"])      # 남긴 이름은 메일 손이 정한다 — 겹치는 이름 앞에 번호를 붙인다
+    if code != C.HAND_EXIT_OK or not path.is_file():
         raise Left(f"「{f['name']}」 첨부를 받지 못해 붙이지 않았다 — {why_of(got, code)}")
-    return ["--attach", str(at / f["name"])]
+    if path.name != f["name"]:                       # 받는 분께는 본디 이름으로 간다 — 제 폴더라 번호를 떼도 겹치지 않는다
+        path = path.replace(path.with_name(path.name.removeprefix(f"{files.index(f['name']) + 1}-")))
+    return ["--attach", str(path)]
 
 
 # ── 임시보관함에 두고 그 판을 읽는다 ──

@@ -2,6 +2,7 @@
 
 부르는 꼴 — ``sha256(path)`` · ``signature(path)`` · ``defender(path)``.
 내는 것 — ``signature`` 는 ``{"status", "signer", "issuer", "not_after", "timestamped"}`` 이나 None(서명을 다는 꼴의 파일이 아님).
+재지 못했으면(윈도가 아니다 · 시한을 넘겼다) ``status`` 가 ``unavailable`` 이고 ``message`` 가 까닭이다.
 ``defender`` 는 ``{"verdict": clean|threat|error|unavailable, "mode", "detail"}`` — Defender 가 돌지 않으면
 검사 없이 ``unavailable``, 검사가 실패하면 ``error`` 다(실패도 종료 2 로 와 ``threat`` 와 갈리지 않는다).
 부작용 — 없다. Defender 는 ``-DisableRemediation`` 으로 돌려 찾아도 지우거나 격리하지 않는다(관리자 권한 없이 돈다).
@@ -55,16 +56,24 @@ def sha256(path: str) -> str:
 def _powershell(
     command: str, env_path: str | None = None
 ) -> subprocess.CompletedProcess:
+    """PowerShell 한 줄을 돌린 끝 — 시한을 넘기거나 못 띄우면 출력이 비고 ``stderr`` 가 까닭인 실패로 낸다(그 칸만 못 잰 것이 되게)."""
     env = dict(os.environ, INSTALL_CHECK_PATH=env_path or "")
-    return subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
-        capture_output=True,
-        text=True,
-        timeout=PS_TIMEOUT,
-        env=env,
-        encoding=CONSOLE_ENCODING,
-        errors="replace",
-    )
+    args = ["powershell", "-NoProfile", "-NonInteractive", "-Command", command]
+    try:
+        return subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            timeout=PS_TIMEOUT,
+            env=env,
+            encoding=CONSOLE_ENCODING,
+            errors="replace",
+        )
+    except subprocess.TimeoutExpired:
+        why = f"{PS_TIMEOUT}초 안에 안 끝났다"
+    except OSError as error:
+        why = f"PowerShell 을 못 띄웠다: {error}"
+    return subprocess.CompletedProcess(args, 1, "", why)
 
 
 def signature(path: str) -> dict | None:
@@ -139,6 +148,8 @@ def defender(path: str) -> dict:
             "mode": mode,
             "detail": f"{DEFENDER_TIMEOUT}초 안에 안 끝났다",
         }
+    except OSError as error:
+        return {"verdict": "error", "mode": mode, "detail": f"못 띄웠다: {error}"}
     lines = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
     detail = "\n".join(lines[-DETAIL_LINES:])
     if done.returncode == DEFENDER_CLEAN:

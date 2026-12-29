@@ -1,5 +1,5 @@
-"""정한 시각의 시계 — 일일 보고를 정한 시각마다 사람 없이 띄우고, 보고 창에서 고르신 것 · 누르신 「일정에 넣기」를 받는 작업과 그 시각표를
-걸고 · 보이고 · 내린다. 사람 없는 실행의 입구 하나다 — 어느 모듈도 이 파일을 싣지 않는다.
+"""보고 예약의 명령 — 시각 걸기 · 바꾸기 · 내리기, 이메일 보고 · 문서함 읽기 · Copilot 켜고 끄기, 지금 상태 보기, 로그인 빌리기와 놓기 — 를 받아 나누고 도움말을 내며, 하는 일은 `clock_setup` 과 `loan` 이 든다. 사람 없는
+실행의 입구 하나다 — 어느 모듈도 이 파일을 싣지 않는다.
 
     python -X utf8 -I clock.py <명령> [--dir <사용자 폴더>] …        # 명령과 인자는 `--help` 가 든다
     python -X utf8 -I clock.py tick --dir <사용자 폴더> --hand <mail.py> [--after <pid> [--born <뜬 때>]]   # 작업 스케줄러와 지킴이가 부른다
@@ -58,8 +58,8 @@ def parser() -> argparse.ArgumentParser:
     o.add_argument("--dry-run", action="store_true")
     switches = [sub.add_parser(name, help=words) for name, words in (
         ("away", "이메일 보고를 켜고 끈다 — 켜면 사람 없이 띄운 보고를 칸마다 한 통 본인 주소(켤 때 주소록의 「나」)로 보낸다"),
-        ("ecm", "문서함 읽기를 켜고 끈다 — 켜면 아침 보고가 중요한 일의 문서함 첨부를 연다(기본은 꺼짐)"),
-        ("copilot", "쓰는 앱을 바꾼다 — 켜면 아침 보고 · 바로 맡길 일 · 부탁하기 · Teams 의 척척박사를 Copilot 으로, 끄면 Claude(회사 PC 면 회사 API)로 한다"))]
+        ("ecm", "문서함 읽기를 켜고 끈다 — 켜면 정한 시각의 보고가 중요한 일의 문서함 첨부를 연다(기본은 꺼짐)"),
+        ("copilot", "쓰는 앱을 바꾼다 — 켜면 아침 보고 · 바로 맡길 일 · 부탁하기 · Teams 에이전트를 Copilot 으로, 끄면 Claude(회사 PC 면 회사 API)로 한다"))]
     for w in switches:
         w.add_argument("switch", choices=("on", "off"))
         w.add_argument_group(cli.DOORS_TITLE, "창 곁의 손(presses.py)이 보고 창의 누름을 넘길 때 쓴다 — 끝 줄 하나(그 창에 적을 말)와 종료 값으로 답한다"

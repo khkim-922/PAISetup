@@ -1,4 +1,5 @@
-"""날 원장 — 화면 서비스로 받은 표를 이 PC 의 SQLite 한 파일에 날 단위로 쌓는다. 품질관리(``qm.sqlite``)와 MES(``mes.sqlite``)가 같은 꼴로 쓴다. 망에 닿지 않는다.
+"""날 원장 — 화면 서비스로 받은 표를 이 PC 의 SQLite 한 파일에 날 단위로 쌓으며, 어느 날을 다시 받나 · 열마다 글자인가 수인가 · 그 날을 어떻게 바꿔 끼우나를 정한다. 품질관리(``qm.sqlite``)와 MES(``mes.sqlite``)가 같은
+꼴로 쓴다. 망에 닿지 않는다.
 
 부르는 꼴::
 
@@ -210,10 +211,10 @@ def query(path: pathlib.Path, sql: str) -> tuple[list[str], list]:
 
 def unseen(conn: sqlite3.Connection, sql: str | None = None) -> list[str]:
     """받은 날은 있는데 표가 아직 없는 원장 — 받은 날이 다 0 줄이다(``put`` 이 열도 줄도 없는 날은 「받았다 · 0 줄」로만 남긴다). ``sql`` 을
-    주면 그 SQL 이 짚은 원장만이다(따옴표 안의 글은 안 짚는다 — ``ledger_core.coverage`` 와 같은 규칙)."""
+    주면 그 SQL 이 짚은 원장만이다(따옴표 안의 글은 안 짚고 대소문자를 안 가린다 — ``ledger_core.coverage`` 와 같은 규칙)."""
     tables = {name for (name,) in conn.execute("SELECT name FROM sqlite_master")}
-    picked = set(ledger_core.NAME.findall(ledger_core.QUOTED.sub("''", sql))) if sql is not None else None
-    return [ledger for ledger in dict.fromkeys(r["ledger"] for r in days(conn)) if ledger not in tables and (picked is None or ledger in picked)]
+    picked = {name.lower() for name in ledger_core.NAME.findall(ledger_core.QUOTED.sub("''", sql))} if sql is not None else None
+    return [ledger for ledger in dict.fromkeys(r["ledger"] for r in days(conn)) if ledger not in tables and (picked is None or ledger.lower() in picked)]
 
 
 def days(conn: sqlite3.Connection, ledger: str | None = None) -> list[dict]:

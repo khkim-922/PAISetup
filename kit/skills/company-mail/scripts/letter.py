@@ -1,4 +1,5 @@
-"""아뜰리에가 지은 지면 한 장을 메일 한 통으로 꾸린다 — 형태가 무엇을 본문에 싣고 무엇을 붙이나를 정한다. 보내지도 찍지도 않는다.
+"""아뜰리에 지면을 내 메일로 보낼 때 무엇이 본문이고 무엇이 첨부인가를 정한다 — 문서는 지면이 곧 본문, 웹페이지와 장표는 파일로 붙고 본문에는 제목 · 여는 법 한 줄 · 첫 그림이 서며, 붙는 파일의 이름도 여기서 짓고, 보내는 것은 `mailer` 가 한다.
+아뜰리에 앱의 [내 메일로]와 `to-me` 가 함께 쓴다. 보내지도 찍지도 않는다.
 
 부르는 꼴::
 
@@ -22,7 +23,7 @@ PICTURE_NAME = "first.png"
 # 붙은 파일의 확장자 → 그것을 여는 법 한 줄
 OPENING = {".pdf": "붙인 PDF 파일을 열어 보세요.", ".html": "붙인 HTML 파일을 내려받아 열면 브라우저에 보입니다."}
 _NAME_BAD = re.compile(r'[\\/:*?"<>|]+')
-_NAME_MAX = 100
+_NAME_MAX = 100  # 붙이는 파일 이름의 글자 수 끝
 
 
 def pack(form: str, title: str, html: str, *, pdf: bytes | None = None, with_file: bool = False, picture: bytes | None = None) -> dict:

@@ -1,4 +1,5 @@
-"""메일을 번호(unid)로 찾는 자리 — 받은편지함 · 폴더 · 임시보관함 · 보낸편지함의 보기를 훑어 목록 줄을 내고, 폴더 줄의 빈 칸은 모든편지함에서 채운다.
+"""번호로 준 메일이 어느 상자에 있나 찾는다 — 받은편지함 · 폴더 · 임시보관함 · 보낸편지함을 어떤 차례로 어디까지 훑나(휴지통은 안 본다), 「못 찾았다」 「그런 폴더가 없다」는 말, 폴더 메일의 비어 있는 보낸 분 주소를 모든편지함에서 몇 줄까지 뒤져
+채우나가 여기서 정해진다.
 
 부르는 꼴::
 
@@ -130,6 +131,7 @@ def sweep_views(box, inbox, wanted: list[str], views: tuple, scan: int) -> tuple
     """
     left = set(wanted)
     got: dict = {}
+    scan = min(scan, inbox.VIEW_PAGE_MOST)   # 서버가 한 번에 내는 줄의 위 — 넘게 청하면 잘린 줄과 다음 판(scan + 1 부터) 사이가 빈다
 
     def fetchers(place) -> list:
         """찾을 자리 하나의 보기들 — 하나는 (count, start) → 줄. 폴더 모두면 폴더 나무를 묻고, 쓰는 사람의 폴더 경로면 그 폴더(``user_folder``)."""
@@ -227,6 +229,11 @@ class AllMail:
                 self.missed.add(unid)
             out.append(e)
         return out
+
+    def addresses(self, wanted: dict) -> dict:
+        """메일들(unid(대문자) → 시각 ``YYYYMMDDTHHMMSS``)의 보낸 분 주소 — unid → 주소. 모든편지함에서 못 찾은 메일은 빠진다."""
+        self._reach(wanted)
+        return {u: self.marks[u].sender.addr for u in wanted if u in self.marks and self.marks[u].sender.addr}
 
     def _reach(self, wanted: dict) -> None:
         """찾는 줄(unid → 시각)이 받은 줄에 아직 없고 더 옛 쪽에 있을 수 있는 동안 모든편지함을 다음 쪽까지 받는다."""

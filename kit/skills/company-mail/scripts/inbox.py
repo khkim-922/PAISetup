@@ -1,5 +1,5 @@
-"""사내 메일함(Lotus Notes · HCL Domino 웹메일)을 읽는 손과, 메일함을 바꾸는 이름 붙은 손들. 표준 라이브러리와 형제 스킬 ep-login 의
-``ep_session``(세션 파일 → 쿠키 통) · ``ep_command``(Notes 이름의 견줄 꼴 ``notes_key``)만 쓴다.
+"""메일 서버에 묻고 받은 답을 푸는 바탕이다 — 한 번 묻고 기다리는 시간, 읽음을 안 바꾸는 것으로 잰 주소만 묻는 울타리, 세션이 끊겼나를 가르는 법, 첨부 개수와 크기의 끝, 직급을 등급으로 바꾸는 표, 보낸 사람 · 받는 사람 · 첨부 이름 · 문서함 쪽지를
+푸는 법이 여기 있고, 일마다의 요청은 곁의 `inbox_` 파일이 한다. 주소 · 칸 이름은 회사에서 잰 꼴이라 회사 PC 에서 다시 재기 전에는 안 바꾼다(`references/SOURCES.md`).
 
 무엇을 하나
     읽기 길 — 받은편지함 · 폴더 · 보낸편지함 · 임시보관함 · 휴지통의 목록, 모든편지함의 받는 꼴 · 중요도, 받는 사람 목록, 검색, 본문 ·
@@ -34,6 +34,7 @@
 from __future__ import annotations
 
 import html
+import http.client
 import json
 import logging
 import pathlib
@@ -53,8 +54,8 @@ if str(EP_LOGIN_SCRIPTS) not in sys.path:
 import ep_session  # noqa: E402 — 형제 스킬의 자리를 넣은 뒤에 싣는다
 from ep_command import notes_key  # noqa: E402 — Notes 이름의 견줄 꼴
 
-DEFAULT_TIMEOUT = 30.0
-HTTP_NOT_SERVED = 501             # 본문 주소에 이 답을 내는 메일이 있다 — 「본문 없음」으로 받는다
+DEFAULT_TIMEOUT = 30.0  # 메일 서버에 한 번 묻고 기다리는 시한(초)
+HTTP_NOT_SERVED = 501             # 서버가 본문을 안 주는 메일의 답 번호 — 「본문 없음」으로 받는다
 VIEW_PAGE_MOST = 1000             # 보기 한 번(``?ReadViewEntries``)이 내는 줄의 위 — 서버가 count 를 여기서 자른다. 끝까지 훑는 쪽은 이만큼씩 받는다
 
 # 보기 이름(받은편지함 · 보낸편지함 · 받는 사람 목록 · 모든편지함)
@@ -73,7 +74,7 @@ SEARCH_AGENT = "ag_detail_search_mailbox"
 SEARCH_SCOPES = ("all", "inbox", "sent", "draft", "star", "unread", "trash")
 SEARCH_SLOTS = {"subject": "ssbj", "body": "sbdy", "attachment": "satt"}   # 제목 · 본문 · 첨부 이름 → 검색 손의 칸
 SEARCH_FIELDS = tuple(SEARCH_SLOTS)
-SEARCH_PAGE_MOST = 100
+SEARCH_PAGE_MOST = 100  # 웹메일 검색이 한 쪽에 내는 줄의 끝
 # 메일 서버 첫 화면 — 세션에 로그인한 사람의 메일 파일이 사는 서버(호스트)와 그 경로를 든다(그 화면이 받은편지함으로 넘기는
 # 스크립트의 값). 메일 파일은 클러스터의 어느 한 서버에만 있어, 물은 서버가 아니라 이 호스트에 경로를 붙여야 열린다
 MAILFILE_IN_ROOT = re.compile(r'var\s+mailfile\s*=\s*"([^"]+\.nsf)"', re.IGNORECASE)
@@ -154,6 +155,8 @@ MARKS_AS_READ = re.compile(r"[?&](opendocument|editdocument)\b", re.IGNORECASE)
 CHANGES_MAILBOX = re.compile(r"[?&](opendocument|editdocument)\b|/ag_read_cancel\b|/agt_mail_folder_save\b|/folder2\b"
                              r"|/trashdoc\b|/delete_view\b|/mailrule\b|/memo\b|/xam_upload\b"
                              r"|/mailreturn\b|/fmlistaction\b|/resendform\b", re.IGNORECASE)
+# 첨부 주소 끝의 파일 이름 — 메일이 쓴 글자라 위 주소 꼴과 견주지 않는다(``Memo.docx`` 가 쓰기 화면의 주소로 읽힌다). 빗금이 든 끝은 이름이 아니다
+FILE_NAME_TAIL = re.compile(r"(?<=/\$FILE/)[^/?#]+$", re.IGNORECASE)
 
 # 폴더 나무 — 웹메일 화면이 폴더 고름 상자를 채우는 보기(JSON). 열은 경로 · 폴더 열쇠 · 부모 열쇠
 FOLDER_TREE_VIEW = "fdd_folder_fullpath"
@@ -173,10 +176,11 @@ TRASH_VIEW = "XML_Trash"                         # 휴지통 보기 — 보내�
 # 웹메일 화면 스크립트 fmmail_new.js 의 doc_sushin_mailReturn · doc_resendForm 과 같은 꼴만 보낸다
 RECEIPT_VIEW = "ReturnCheck_DocID_SC"
 RECEIPT_UNREAD, RECEIPT_READ = "unread", "read"   # $96 — 기계가 읽는 상태(그 밖에 return · 빈 글자 따위)
-RECEIPT_PAGE = 1000
+RECEIPT_PAGE = 1000  # 수신상태를 한 번에 받는 줄 수
 RECALL_AGENT = "mailreturn"        # 전체 회수 — GET ?openagent&type=all
 LIST_ACTION_FORM = "fmListAction"  # 선택 회수 — POST Action=mailreturn · UNIDs=<받는 사람 줄 docid;…>
 RESEND_FORM = "resendForm"         # 재발송 — POST action=all|select · sendtolist=<Notes 이름;…>
+RESEND_DONE = "mail_resend_complete"   # 재발송이 된 답의 낱말 — 그 밖의 답은 나갔는지 모르는 것이다
 READ_RECALL_AGENT = "agGetAddCode_readreturn"   # 읽은 메일도 회수하나(회사 설정 Y · N) — 화면이 회수 칸을 켜는 자
 
 # 메일 규칙(받은 · 보낸 메일을 서버가 스스로 옮기는 기준) — 목록 보기 · 규칙 문서 · 저장 폼(fmmailrule.js)
@@ -192,7 +196,7 @@ SAVE_AGENT_DRAFT = "wSave"                          # 저장 칸 SaveAgent 의 �
 UPLOAD_DB = "upload/fileupload{digit}.nsf"          # 첨부 업로드 DB — 쓰는 사람 사번 끝자리로 나뉜다
 UPLOAD_AGENT = "xam_upload?open"
 DRAFT_ATTACH_MOST = 20                              # 쓰기 화면의 첨부 개수 상한(attach_limit_count)
-DRAFT_ATTACH_BIG = 20 * 1024 * 1024                 # 이보다 크면 웹메일이 대용량 전환한다(BigFileUserTransSize) — 임시저장은 대용량을 안 든다
+DRAFT_ATTACH_BIG = 20 * 1024 * 1024                 # 첨부 하나의 크기 끝(바이트) — 임시저장은 대용량을 안 든다
 DRAFT_UPLOAD_TIMEOUT = 180.0                        # 첨부 하나를 올리는 시한 — 대용량 상한(DRAFT_ATTACH_BIG) 안쪽 파일을 넉넉히 덮는다
 # 메일속성 — 쓰기 화면의 체크 칸이 저장에 싣는 칸과 켠 값(saveDoc). 끈 값은 빈 글자, 긴급만 끈 값이 「2」다
 DRAFT_URGENT = ("Importance", "1", "2")             # 긴급메일 — (칸, 켠 값, 끈 값)
@@ -231,6 +235,10 @@ class SessionMissing(MailboxConfigError):
 
 class SessionExpired(MailboxError):
     """세션이 끊겼다 — 다시 로그인해 쿠키 파일을 새로 남긴다(스킬 ep-login)."""
+
+
+class DraftUnsure(MailboxError):
+    """임시저장을 보냈는데 섰는지 못 가렸다 — 다시 저장하면 임시메일이 하나 더 설 수 있다. 임시보관함을 먼저 본다."""
 
 
 class DirectoryGap(MailboxError):
@@ -439,7 +447,7 @@ def refuse_draft(to: list, files: list) -> None:
         raise MailboxConfigError(f"첨부가 {len(files)} 개다 — 웹메일은 {DRAFT_ATTACH_MOST} 개까지 든다")
     big = [f.name for f in files if len(f.data) > DRAFT_ATTACH_BIG]
     if big:
-        raise MailboxConfigError(f"대용량 첨부는 임시저장이 안 든다(웹메일이 지운다): {', '.join(big)} — 웹메일에서 붙인다")
+        raise MailboxConfigError(f"대용량 첨부는 임시저장이 안 든다(하나에 {DRAFT_ATTACH_BIG >> 20}MB 까지 — 넘으면 웹메일이 지운다): {', '.join(big)} — 웹메일에서 붙인다")
 
 
 def refuse_off_step(page: str, send_at: str) -> None:
@@ -591,6 +599,8 @@ def open_url(opener, url: str | urllib.request.Request, timeout: float) -> tuple
         raise MailboxError(f"메일 서버가 HTTP {exc.code} 를 냈다: {url}") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise MailboxError(f"메일 서버에 못 닿았다: {exc}") from exc
+    except http.client.HTTPException as exc:
+        raise MailboxError(f"메일 서버의 답이 도중에 끊겼다: {type(exc).__name__}") from exc
 
 
 class MailSession:
@@ -631,7 +641,7 @@ class MailSession:
         url = self.server + path
         if MARKS_AS_READ.search(path):
             raise ChangeRefused(f"읽음 표시를 바꾸는 주소라 묻지 않는다: {url}")
-        if CHANGES_MAILBOX.search(path):
+        if CHANGES_MAILBOX.search(FILE_NAME_TAIL.sub("", path)):
             raise ChangeRefused(f"메일함을 바꾸는 주소라 묻지 않는다: {url}")
         if not any(p.match(path) for p in self._read_only):
             raise ChangeRefused(f"읽기 전용으로 잰 주소 꼴이 아니라 묻지 않는다: {url}")
@@ -1198,7 +1208,7 @@ def parse_save_answer(text: str) -> dict:
     """저장 답 → 칸들. 답은 JSON 비슷한 글이라(``message_func`` 칸에 함수가 든다) ``result`` · ``unid`` 만 뽑는다."""
     result = re.search(r'"result"\s*:\s*(true|false)', text)
     if not result:
-        raise MailboxError(f"임시저장 답의 꼴이 아니다: {text.strip()[:80]!r}")
+        raise DraftUnsure(f"임시저장 답의 꼴이 아니다: {text.strip()[:80]!r}")
     if result.group(1) != "true":
         message = re.search(r'"message"\s*:\s*"([^"]*)"', text)
         raise MailboxError("메일함이 임시저장을 안 받았다" + (f": {message.group(1)}" if message else ""))
@@ -1274,10 +1284,11 @@ def json_answer(text: str, what: str, unread: str):
 
 def _looks_like_login(text: str) -> bool:
     """끊긴 세션이 200 으로 준 SSO 화면인가 — 인증 쿠키를 지우거나 SSO 로그인으로 보내는 스크립트로 가른다. 낱말
-    「swpsso」만으로는 안 가른다 — 본문에 SSO 주소를 적은 사내 안내를 끊긴 세션으로 읽는다."""
-    return "EP_CERTIFY" in text or bool(_LOGIN_JUMP.search(text))
+    「swpsso」 · 「EP_CERTIFY」만으로는 안 가른다 — 본문에 그 말을 적은 사내 안내를 끊긴 세션으로 읽는다."""
+    return any("EP_CERTIFY" in script for script in _SCRIPT.findall(text)) or bool(_LOGIN_JUMP.search(text))
 
 
+_SCRIPT = re.compile(r"<script\b[^>]*>(.*?)(?:</script\s*>|\Z)", re.IGNORECASE | re.DOTALL)
 _LOGIN_JUMP = re.compile(r"location(?:\.href)?\s*=\s*[\"'][^\"']*swpsso[^\"']*login", re.IGNORECASE)
 
 

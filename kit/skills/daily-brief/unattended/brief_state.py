@@ -1,5 +1,5 @@
-"""칸의 상태 — 그날 칸 하나가 지금 어느 상태인가를 한 번 셈한다. 띄울 때인가 · 건너뛴 칸 · status 의 한 시각이 다 이 셈 위에서 가른다. 상태의 이름과
-그릇은 `brief_kinds` 가, 사람 말은 `brief_words` 가 든다.
+"""보고 시각 하나가 지금 어느 상태인가를 셈한다 — 띄울 때인가 · 왜 건너뛰었나 · 사내 세션을 다시 물을 때인가 · 스스로 로그인할 차례인가 · 메일을 또 보내나 · 다음 보고가 말해야 할 못 지은 보고 · 못 나간 이메일 보고가 무엇인가를 가르고, 그 말은 `brief_words` 가
+짓는다. 띄울 때인가 · 건너뛴 칸 · status 의 한 시각이 다 이 셈 위에서 가른다. 상태의 이름과 그릇은 `brief_kinds` 가, 사람 말은 `brief_words` 가 든다.
 
     v = slot_state(day, times, order, ref, now, setting, folder)   # Slot
     told = untold(folder, day, times, at, now, setting)            # 마지막 보고 뒤 아직 말하지 않은 칸 · 못 간 메일"""

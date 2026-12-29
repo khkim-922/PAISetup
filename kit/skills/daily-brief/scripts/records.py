@@ -1,7 +1,4 @@
-"""사용자 폴더의 기록 셋을 읽고 쓰는 한 자리 — 넣은 누름(열쇠마다 끝) · 맡긴 일(누름마다 넘긴 판과 일마다의 끝) · 보고 글이 지어질 때의 「끝난 일」
-기준. 읽는 셋은 없으면 빈 기록, 있는데 못 읽거나 꼴이 아니면 `Unreadable` 이다 — 못 읽은 기록 위에 쓰면 「넣는 중」 · 「넣음」 · 맡긴 판을 잃어
-같은 일정을 또 넣고 같은 일을 다시 넘긴다. 쓰는 셋은 오래된 줄을 걷고, 못 쓰면 OSError 를 올린다.
-"""
+"""일정에 넣은 누름 · 맡긴 일 · 보고를 지을 때의 「끝난 일」 기준을 사용자 폴더의 기록에 적고 읽으며, 며칠이나 몇 판까지 두나를 정한다. 쓰는 셋은 오래된 줄을 걷고, 못 쓰면 OSError 를 올린다."""
 
 from __future__ import annotations
 
@@ -13,7 +10,7 @@ import store as S
 
 LEDGER_FILE = "daily-brief-entries.json"       # 넣은 누름의 기록
 LEDGER_LOCK = "daily-brief-entries.lock"       # 그 기록을 고치는 손 하나 — OS 잠금이라 손이 죽으면 OS 가 푼다
-LEDGER_KEEP_DAYS = 30                          # 창이 날을 건너 열려 있어도 그 안의 누름은 한 번을 지킨다
+LEDGER_KEEP_DAYS = 30                          # 「일정에 넣기」 기록을 두는 날 — 창이 날을 건너 열려 있어도 그 안의 누름은 한 번을 지킨다
 # 넣은 누름의 끝 — 기록의 `state` 와 창에 돌려 적는 칸의 낱말
 ADDED, ALREADY, MOVED, UNSURE, PAST, SESSION, FAILED, ENTERING = "added", "already", "moved", "unsure", "past", "session", "failed", "entering"
 UNDONE = "undone"                               # 저절로 넣은 것을 도로 지우셨다 — 다시 넣지 않는다

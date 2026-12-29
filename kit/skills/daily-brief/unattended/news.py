@@ -1,4 +1,5 @@
-"""「뉴스 브리핑 받기」의 고름을 본인의 메일 · 이름 · 부서와 함께 세계 뉴스 브리핑을 내는 사내 서버에 알린다. 고름이 마지막으로 알린 것(`choices.NEWS_FILE`)과 다를 때만 알리고(이름을 아직 못 알렸으면 같아도 알린다), 못 알리면 다음 보고를 마무리할 때(`settle.py`) 다시 알린다.
+"""「뉴스 브리핑 받기」를 켜고 끄신 것을 본인 메일 · 이름 · 부서와 함께 사내 뉴스 서버에 알린다 — 못 알리면 다음 보고 때 다시 알리고, 고르신 적 없이 처음 알린 날의 보고에는 메일로 보내 드린다는 한 줄을 맨 앞에 세운다. 고름이 마지막으로 알린
+것(`choices.NEWS_FILE`)과 다를 때만 알리고(이름을 아직 못 알렸으면 같아도 알린다), 못 알리면 다음 보고를 마무리할 때(`settle.py`) 다시 알린다.
 
     news.py --dir <사용자 폴더>
 
@@ -13,7 +14,6 @@ import datetime as dt
 import json
 import os
 import pathlib
-import re
 import sys
 import time
 import urllib.error
@@ -25,12 +25,11 @@ import choices as CH
 import cli
 import company
 import store as S
+from atelier_host import ATELIER_HOST
 from secretary_base import utf8_out
 
 URL_ENV = "INTELLIGENCE_URL"                     # 다른 서버로 알릴 때(시험장은 닫힌 문)
-ATELIER_DOOR = company.SKILLS / "atelier-report" / "scripts" / "door.py"   # 뉴스 서버는 아뜰리에 서버와 한 PC 에 산다 — 그 PC 의 주소는 이 파일이 든다
-ATELIER_HOST = re.compile(r'^DEFAULT_URL = "(?P<host>http://[^":/]+)', re.MULTILINE)
-PORT, SUBSCRIBE = 8766, "/api/subscription"
+PORT, SUBSCRIBE = 8766, "/api/subscription"  # 뉴스 서버의 포트 · 구독을 받는 주소
 ASK_S = 3                                        # 서버 한 번의 시한 — 보고가 이것을 오래 기다리지 않는다
 TOLD, KEPT = "뉴스 브리핑 서버에 알렸습니다", "뉴스 브리핑 서버가 벌써 아는 대로입니다"
 NOT_TOLD = "뉴스 브리핑 서버에는 아직 못 알렸습니다({why}). 다음 보고 때 다시 알립니다"
@@ -38,16 +37,8 @@ FIRST_LINE = "세계 뉴스 브리핑도 나올 때마다 본인 메일로 보�
 
 
 def server() -> str:
-    """뉴스 서버의 주소 — 모르면 `cli.Stop`."""
-    if said := os.environ.get(URL_ENV):
-        return said.rstrip("/")
-    try:
-        found = ATELIER_HOST.search(ATELIER_DOOR.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        found = None
-    if not found:
-        raise cli.Stop("서버 주소를 못 찾았습니다")
-    return f"{found['host']}:{PORT}"
+    """뉴스 서버의 주소 — 환경값으로 겨눴으면 그 자리다."""
+    return (os.environ.get(URL_ENV) or f"{ATELIER_HOST}:{PORT}").rstrip("/")
 
 
 def send(url: str, who: dict[str, str], on: bool) -> None:

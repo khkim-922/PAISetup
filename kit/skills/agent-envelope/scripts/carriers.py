@@ -1,4 +1,5 @@
-"""맡길 곳 조회 — 이 자리에서 어느 도구가 어느 무게를 지나를 맡기기 모델 표에서 찍는다.
+"""일을 맡기기 전에 지금 이 PC · 이 자리에서 누구에게 맡길 수 있나를 찍는다 — 도구마다 깊은 판단 · 심부름의 모델, 띄우는 러너와 열 글, 셸과 울타리, 리뷰 부르는 법, 로컬 서버가 비었나, 레인을 몇이나 함께 둘까를 대며, 모델 이름은
+`models.conf` 가 정하고 여기는 고르는 안내의 말을 짓는다.
 
     python carriers.py [--site inside|outside] [--table <models.conf>]
 
@@ -43,7 +44,7 @@ COPILOT = 'copilot'
 # 찾기만으로 「있다」가 안 서는 명령 — VS Code 가 PATH 에 싣는 copilot 은 진짜 Copilot CLI 를 찾아 넘기는 발판이라, 진짜가 없으면 띄워도
 #   「못 찾았다」로 끝난다. 이 명령은 `--version` 에 종료 0 으로 대답해야 있다고 본다
 ANSWER_NEEDED = (COPILOT,)
-ANSWER_TIMEOUT_S = 30   # 그 대답을 기다리는 시한 — npm 판은 node 를 띄워 첫 판이 느리다
+ANSWER_TIMEOUT_S = 30   # copilot 이 `--version` 에 대답하기를 기다리는 시한(초) — npm 판은 node 를 띄워 첫 판이 느리다
 COPILOT_AGENTS = {'deep': 'general-purpose', 'errand': 'explore·general-purpose'}
 # 고르기에 드는 차이 둘 — 셸(제 주장을 재 볼 손)과 울타리(상태 변화를 막는 것). 띄우는 법 · 플래그 · 한도는 러너 스킬이 든다
 FENCE = {'claude': '같은 앱의 서브에이전트: 셸 ○ · 격리 워크트리 · 세션의 한도를 같이 쓴다 · 세션의 도구와 승인을 물려받는 것은 같은 앱의 서브에이전트뿐이라(Copilot 이면 copilot 줄) '

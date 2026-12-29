@@ -1,4 +1,5 @@
-"""사내 사규관리 앱(cbsop)의 손 — EP 세션으로 앱에 들어가, 범주 · 전체 목록 · 검색 · 문서 한 건을 읽는다. 읽기만 한다.
+"""사규관리 앱에 사내 세션으로 들어가 묻는다 — 한 번 묻고 기다리는 시간, 화면에 먼저 묻지 않고 여는 보안등급, 본문 그림으로 받는 주소의 꼴, 세션이 끊겼거나 앱이 거절했을 때의 말이 여기 있고, 사람에게 보일 답은 `regulation` 이 짓는다. 읽기만
+하고, 화면이 남기는 열람 기록 주소(`insertSopConnHis.do`)는 부르지 않는다.
 
 부르는 꼴::
 
@@ -41,8 +42,8 @@ from ep_session import AppError, SessionExpired, SessionMissing  # noqa: E402
 APP_ROOT = os.environ.get("CBSOP_ROOT", "https://cbsop.poscofuturem.com").rstrip("/")
 SSO_PAGE = os.environ.get("CBSOP_SSO_PAGE", f"{ep_session.SSO_HANDOVER}?redir_url=" + urllib.parse.quote(APP_ROOT, safe=""))
 LANDING = "/main/main.do"          # 들어가기가 선 302 의 자리
-TIMEOUT = 60                       # 묻기 하나의 시한 — 큰 범주의 전체 목록이 수십 초 걸린다(잰 값은 ``references/SOURCES.md``)
-SEARCH_TIMEOUT = 180               # 본문 검색의 시한 — 흔한 낱말이면 수십 초 걸려 목록보다 넉넉히 둔다
+TIMEOUT = 60                       # 앱에 한 번 묻고 기다리는 시한(초) — 큰 범주의 전체 목록이 수십 초 걸린다(잰 값은 ``references/SOURCES.md``)
+SEARCH_TIMEOUT = 180               # 본문까지 찾는 검색의 시한(초) — 흔한 낱말이면 수십 초 걸려 목록보다 넉넉히 둔다
 EP_KEY = re.compile(r"encodeURIComponent\('([^']+)'\)")
 SCREEN_DOC = "/main/goProcessInfoPop.do"   # 사람이 문서를 여는 화면 창 — 등급 문서를 읽기 전에 그 창이 여나를 본다(``screen_allows``)
 SCREEN_DENIED = "권한이 없습니다"            # 그 창이 막을 때 내는 스크립트의 말

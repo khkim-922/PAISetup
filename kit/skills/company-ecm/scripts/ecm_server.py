@@ -1,6 +1,6 @@
-"""ECM 서버 하나와 주고받는 손 — 요청마다 서버에 닿기 전에 잰 꼴에 대어 막고(읽기 ``guard`` · 바꾸는 GET ``_guard_edit`` · POST
-``POST_SHAPES``), 보내고, 답을 푼다. 값과 기록의 꼴은 바탕(``ecm_base``)이 든다.
-"""
+"""문서함 서버에 목록 · 찾기 · 문서 정보 · 판 이력 · 폴더 · 사람과 부서를 묻고, 편집 잠금 · 새 문서 등록 · 권한과 속성 저장 · 메일에 붙일 쪽지를 청해 답을 읽어 낸다 — 어떤 요청까지 보내도 되나, 이름으로 준 문서함과 폴더를 어떻게 고르나,
+서버의 거절을 뭐라고 말하나가 여기서 정해진다. 바깥: ECM 서버(망) — 잰 꼴 밖의 요청은 서버에 닿기 전에 막는다(읽기 ``guard`` · 바꾸는 GET ``_guard_edit`` · POST ``POST_SHAPES`` · 메일 쪽지
+``mail_attach_shape``). 값과 기록의 꼴은 바탕(``ecm_base``)이 든다."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from ecm_base import (AGENT_SYSTEM, AJAX, LINK_PAGE, ArgsError, BOXES, CABINET_I
     Folder, Grant, HISTORY_PER_PAGE, HISTORY_PER_PAGE_MAX, HISTORY_QUERY, HTTP_TIMEOUT, Hit, JSON_READ, LIST_DEFAULTS, MAIL_ATTACH_SERVICE, MAIL_DRAFT_FLAG, MAIL_NOTE_FIXED,
     MAIL_NOTE_FLAG, MAIL_NOTE_PATH, MAIL_SYSTEM_GROUP, MAIL_SYSTEM_POSCO, MAIL_SYSTEM_POSCO_COMPANIES, MAIN_PAGE, MY_DOCS,
     NAME_MIN, NOTICE_WORDS, NO_DUE_DATE, NotFound, OBJECT_ID, ORGAN_FIND, ORGAN_QUERY, ORGAN_SUBS, ORGAN_USERS, OWN_CABINET, Organ, PEOPLE_QUERY,
-    PERIODS, PERSONAL_OPTION, PERSON_ID, PROPERTY_LOCK, PROPERTY_PAGE, PROPERTY_QUERY, PROPERTY_SAVE_QUERY, PROPERTY_VERSION, Person,
+    PERIODS, PERSONAL_OPTION, PERSON_ID, PROPERTY_PAGE, PROPERTY_QUERY, PROPERTY_SAVE_QUERY, PROPERTY_VERSION, Person,
     PropChange, PropertyPage, RAW_BAD, READS, READ_FORMS, REGISTER_QUERY, REGISTER_ROW, REGISTER_SERVICE, ROLE_ORDER, ROLE_QUERY, Refused,
     SAVE_ENCODED, SAVE_FROM_PAGE, SAVE_TAIL_FROM_PAGE, SAVE_WORKFLOW_FROM_PAGE, SCREEN_NO_DUE, SEARCH_DATE_FIELDS, SEARCH_FIELDS,
     SEARCH_MINE, SEARCH_QUERY, SECURITY_FIELD, SECURITY_LOG_QUERY, SECURITY_PAIRS, SERVER_NAME, SORTS, SearchQuery, Security,
@@ -40,6 +40,10 @@ def cookie_header(session_file: pathlib.Path, url: str) -> str:
     request = urllib.request.Request(url)
     ep_session.load_jar(session_file, missing=SessionMissing).add_cookie_header(request)
     return request.get_header("Cookie") or ""
+
+
+class SeveralFolders(ArgsError):
+    """폴더 경로의 한 층에 같은 이름이 여럿이다 — 없는 것과 달리 어느 폴더인지 못 가린다."""
 
 
 class Ecm:
@@ -190,18 +194,47 @@ class Ecm:
 
     def resolve_folder(self, cabinet: str, path_text: str) -> tuple[tuple[str, ...], Folder]:
         """폴더 경로(「이름 > 이름」 — 화면의 꼴)를 한 층씩 꼭 맞는 이름으로 따라가 (이름 경로, Folder) 를 낸다. 경로 첫 마디가 그
-        문서함 이름이면 뗀다(목록 줄 · 속성 화면의 폴더 칸은 문서함 이름부터 든다). 한 층에 같은 이름이 둘이거나 없으면 ``EcmError``."""
+        문서함 이름이면 뗀다(목록 줄 · 속성 화면의 폴더 칸은 문서함 이름부터 든다). 첫 층에 문서함과 이름이 같은 폴더가 있으면 첫 마디가
+        그 폴더일 수도 있어 두 뜻을 다 따라가고, 둘 다 서면 고르지 않는다. 한 층에 같은 이름이 둘이거나 없으면 ``ArgsError``."""
         parts = [p.strip() for p in path_text.split(FOLDER_SEP) if p.strip()]
         own = self.cabinet_name(cabinet)
-        if parts and own and parts[0] == own:
+        top = self.folders(cabinet) if parts else []
+        led = bool(parts and own and parts[0] == own)   # 첫 마디가 문서함 이름이다
+        if led and any(f.name == own for f in top):
+            return self._folder_of_two_meanings(cabinet, parts, top)
+        if led:
             parts = parts[1:]
         if not parts:
             raise ArgsError(f"폴더 경로가 비었다 — 「이름 {FOLDER_SEP} 이름」 꼴로 준다")
-        layer, here, folder = self.folders(cabinet), (), None
+        return self._follow_folders(cabinet, parts, top)
+
+    def _folder_of_two_meanings(self, cabinet: str, parts: list[str], top: list[Folder]) -> tuple[tuple[str, ...], Folder]:
+        """첫 마디가 문서함 이름이면서 첫 층 폴더의 이름이기도 한 경로를 두 뜻으로 따라가, 하나만 서면 그것을 낸다 — 둘 다 서면 엉뚱한
+        폴더에 올리지 않게 두 폴더의 열쇠를 대며 ``ArgsError``."""
+        found, missed = [], None
+        for names in (parts, parts[1:]):
+            if not names:
+                continue
+            try:
+                found.append(self._follow_folders(cabinet, names, top))
+            except SeveralFolders:
+                raise
+            except ArgsError as exc:
+                missed = missed or exc
+        if not found:
+            raise missed
+        if len(found) > 1:
+            raise ArgsError(f"「{path_word(parts)}」 의 첫 마디가 문서함 이름이면서 그 안 폴더의 이름이라 폴더 둘에 걸린다 — 고르지 않는다. 열쇠"
+                            "(--folder)로 준다:\n" + "\n".join(f"  {path_word(path)} · 열쇠 {f.id}" for path, f in found))
+        return found[0]
+
+    def _follow_folders(self, cabinet: str, parts: list[str], layer: list[Folder]) -> tuple[tuple[str, ...], Folder]:
+        """문서함의 첫 층(``layer``)부터 이름 마디를 한 층씩 꼭 맞는 폴더 하나로 따라간다 — 한 층에 없거나 둘이면 ``ArgsError``."""
+        here, folder = (), None
         for i, part in enumerate(parts):
             hit = [f for f in layer if f.name == part]
             if len(hit) != 1:
-                raise ArgsError(folder_miss_word(here + (part,), len(hit), layer))
+                raise (SeveralFolders if hit else ArgsError)(folder_miss_word(here + (part,), len(hit), layer))
             folder, here = hit[0], here + (part,)
             if i + 1 < len(parts):
                 layer = self.folders(cabinet, folder.id) if folder.has_sub else []
@@ -292,12 +325,11 @@ class Ecm:
         """속성 화면을 한 번 읽어 판 · 잠금 · 보안등급 · 이름을 낸다 — 늘 새로 읽는다(판을 올린 뒤 바뀌기를 보는 자리가 부른다).
         등급 칸을 못 읽으면 ``security`` 가 None 이다 — 그 판정은 ``security`` · ``check_readable`` 이 든다."""
         raw, page = self._property(object_id)
-        lock = PROPERTY_LOCK.search(raw)
         security = page.security()
         title = page.inputs.get("MS_DOC_TITLE", "").strip()
         ext = page.inputs.get("MS_DOC_EXTENSION", "").strip()
-        return DocState(property_value(raw, PROPERTY_VERSION), None if not lock else lock.group(1) == "T",
-                        page.frame.get("lockOwnerName", ""), security, f"{title}.{ext}" if title and ext else title)
+        return DocState(property_value(raw, PROPERTY_VERSION), page.locked(), page.lock_owner(), security,
+                        f"{title}.{ext}" if title and ext else title)
 
     def _property(self, object_id: str) -> tuple[str, "PropertyPage"]:
         """속성 화면 HTML 과 그 판 — 없는 열쇠면 ``NotFound``. 실물은 없는 열쇠 · 볼 권한이 없는 문서에도 같은 화면을 내되 문서 열쇠
@@ -308,7 +340,7 @@ class Ecm:
         keys = [page.inputs[f] for f in ("MS_OBJECT_ID", "MS_DOC_ID") if f in page.inputs]
         if keys and not any(k.strip() for k in keys):
             raise NotFound(f"{object_id} 는 문서함에 없다 — 열쇠가 틀렸거나 그 문서를 볼 권한이 없다. 열쇠를 다시 확인한다"
-                           "(메일 첨부면 company-mail 의 attachment --save 가 낸 열쇠, 찾기면 find · list 의 열쇠)")
+                           "(메일 첨부면 company-mail 의 attachment --save 가 낸 열쇠, 찾기면 search · list 의 열쇠)")
         return raw, page
 
     def _property_page(self, object_id: str) -> str:
@@ -423,33 +455,38 @@ class Ecm:
         return self._history_total(key, per_page), self._history_page(key, page, per_page)
 
     def _history_total(self, key: str, per_page: int) -> int:
-        """판 이력의 건수 읽기 — 그 문서의 모든 판의 수(못 읽으면 0)."""
-        head = self._json({**HISTORY_QUERY, "R_OBJECT_ID": key, "isIncludeCntQry": "T", "pageNumber": "0", "docCntPerPage": str(per_page)})
-        return int((head or [{}])[0].get("MI_COUNT") or 0) if isinstance(head, list) else 0
+        """판 이력의 건수 읽기 — 그 문서의 모든 판의 수. 답이 목록이 아니면(거절) ``EcmError``."""
+        rows = self._rows({**HISTORY_QUERY, "R_OBJECT_ID": key, "isIncludeCntQry": "T", "pageNumber": "0", "docCntPerPage": str(per_page)},
+                          "판 이력의 건수 읽기")
+        return int(rows[0].get("MI_COUNT") or 0) if rows and isinstance(rows[0], dict) else 0
 
     def _history_page(self, key: str, page: int, per_page: int) -> list["Version"]:
         """판 이력의 한 쪽 읽기 — 새 판부터. 답이 목록이 아니면 ``EcmError``."""
-        rows = self._json({**HISTORY_QUERY, "R_OBJECT_ID": key, "isIncludeCntQry": "F", "pageNumber": str(page),
-                           "docCntPerPage": str(per_page)}) or []
-        if not isinstance(rows, list):
-            raise EcmError(f"판 이력의 답이 목록이 아니다: {str(rows)[:200]}")
+        rows = self._rows({**HISTORY_QUERY, "R_OBJECT_ID": key, "isIncludeCntQry": "F", "pageNumber": str(page),
+                           "docCntPerPage": str(per_page)}, "판 이력 읽기")
         return [Version(str(r.get("MS_OBJECT_ID", "")), str(r.get("MS_VERSION_LABEL", "")), r.get("MS_IS_CURRENT") == "CURRENT",
                         str(r.get("MS_CREATOR_NAME", "")), str(r.get("MS_CREATOR_DEPT_NAME", "")),
                         str(r.get("MS_CREATION_DATE", "")), urllib.parse.unquote(str(r.get("MS_VERSION_DESC") or "")).strip(),
                         str(r.get("MS_CONTENT_SIZE", ""))) for r in rows if isinstance(r, dict)]
 
+    def current_in_history(self, object_id: str) -> str:
+        """판 이력이 지금 판(CURRENT)이라 한 줄의 문서 열쇠 — 그 줄이 하나가 아니거나 열쇠가 없으면 빈 글자. ``current_key`` 가 지는 문서의
+        둘째 길이다."""
+        found = [v.object_id for v in self._history_page(self.doc_key(object_id), 1, HISTORY_PER_PAGE_MAX) if v.current]
+        return found[0] if len(found) == 1 and OBJECT_ID.match(found[0]) else ""
+
     def security_log(self, object_id: str, doc_key: str = "") -> list[tuple[str, str, str, str]]:
         """보안등급 변경 이력 — (때, 바꾼 이, 앞 등급 이름, 뒤 등급 이름). 「변경이력」 탭의 보안등급 표와 같은 읽기."""
         key = doc_key or self.doc_key(object_id)
-        rows = self._json({**SECURITY_LOG_QUERY, "ECM_DOC_ID": key, "isIncludeCntQry": "F", "pageNumber": "1",
-                           "docCntPerPage": str(HISTORY_PER_PAGE_MAX)}) or []
+        rows = self._rows({**SECURITY_LOG_QUERY, "ECM_DOC_ID": key, "isIncludeCntQry": "F", "pageNumber": "1",
+                           "docCntPerPage": str(HISTORY_PER_PAGE_MAX)}, "보안등급 변경 이력 읽기")
         return [(str(r.get("MS_EVENT_DATE", "")), str(r.get("MS_USER_INFO", "")), str(r.get("MS_BEFORE_VALUE_DD", "")),
                  str(r.get("MS_AFTER_VALUE_DD", ""))) for r in rows if isinstance(r, dict)]
 
     def use_counts(self, object_id: str, doc_key: str = "") -> dict:
         """활용 건수 — 「활용」 탭의 첨부 · 열람 · 복사 · 추천 수."""
-        rows = self._json({**USE_QUERY, "ECM_DOC_ID": doc_key or self.doc_key(object_id)}) or [{}]
-        row = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else {}
+        rows = self._rows({**USE_QUERY, "ECM_DOC_ID": doc_key or self.doc_key(object_id)}, "활용 건수 읽기")
+        row = rows[0] if rows and isinstance(rows[0], dict) else {}
         return {word: row.get(field, "?") for field, word in USE_WORDS}
 
     def menu(self, object_id: str) -> list[tuple[str, bool]]:
@@ -490,16 +527,19 @@ class Ecm:
                 for r in rows if isinstance(r, dict) and FOLDER_ID.match(str(r.get("MS_OBJECT_ID", "")))
                 and CABINET_ID.match(str(r.get("MS_CABINET_ID", "")))]
 
+    def my_docbox(self) -> str:
+        """메인 화면이 든 내 문서함 목록(``s_deptCabinets``) 그대로 — 전사 검색의 문서함 칸에 싣는다. 부서 · 프로젝트 문서함이 없는 사람은 빈
+        글자이고, 서버는 빈 칸을 「전사」로 읽는다(그 말은 ``cmd_search`` 가 한다)."""
+        found = DEPT_CABINETS.search(self._main_page())
+        if not found:
+            raise EcmError("메인 화면에서 내 문서함 목록(s_deptCabinets)을 못 읽었다 — ECM 화면이 바뀌었을 수 있다")
+        return found.group(1)
+
     def search_all(self, query: "SearchQuery", *, page: int = 1, per_page: int = DEFAULT_PER_PAGE) -> tuple[int, list["Hit"]]:
         """전사 검색 · 본문 검색 — 상세검색의 검색엔진 요청(``getDocListEcmEsSearch``) 하나. (모두 몇 건, 이 쪽의 줄). 내가 볼 수
         있는 문서만 온다."""
         check_search_page(page, per_page)
-        docbox = ""
-        if query.scope == SEARCH_MINE:
-            found = DEPT_CABINETS.search(self._main_page())
-            if not found:
-                raise EcmError("메인 화면에서 내 문서함 목록(s_deptCabinets)을 못 읽었다 — ECM 화면이 바뀌었을 수 있다")
-            docbox = found.group(1)
+        docbox = self.my_docbox() if query.scope == SEARCH_MINE else ""
         body = search_body(query, docbox, page, per_page)
         data = _answer_search(*self._post(SEARCH_QUERY, body))
         return parse_hits(data)
@@ -510,6 +550,16 @@ class Ecm:
         """``json.do`` 읽기 하나 — 답은 앞에 빈 줄이 붙은 JSON 배열(없으면 ``null``)이다."""
         return json_answer(*self._fetch(f"{self.server}{self.context}{JSON_READ}?{urllib.parse.urlencode(query)}"), "ECM 의 답",
                            blank=None)
+
+    def _rows(self, query: dict, what: str) -> list:
+        """``json.do`` 읽기 하나의 줄들 — 답이 ``null`` 이면 빈 목록이다. 목록도 ``null`` 도 아닌 답은 서버가 거절한 것이라 ``EcmError`` —
+        빈 목록으로 읽으면 「없다」가 된다."""
+        rows = self._json(query)
+        if rows is None:
+            return []
+        if not isinstance(rows, list):
+            raise EcmError(f"{what}의 답이 목록이 아니다 — ECM 이 거절했을 수 있다: {str(rows)[:200]}")
+        return rows
 
     def company(self) -> str:
         """그 사람의 회사 열쇠(``com…``) — 메인 화면이 든다. 사람 · 조직 찾기가 싣는다."""
@@ -560,14 +610,15 @@ class Ecm:
                       str(r.get("MS_EMPLOYEE_NUMBER", ""))) for r in rows if isinstance(r, dict)]
 
     def favorites(self, object_id: str, doc_key: str = "") -> str:
-        """그 문서가 든 즐겨찾기 폴더 — 화면이 저장 몸의 ``favFolderList`` 에 쉼표로 이어 싣는다."""
-        rows = self._json({**FAVORITE_QUERY, "ECM_DOC_ID": doc_key or self.doc_key(object_id)}) or []
+        """그 문서가 든 즐겨찾기 폴더 — 화면이 저장 몸의 ``favFolderList`` 에 쉼표로 이어 싣는다. 못 읽은 것을 빈 글자로 내지 않는다 — 그대로
+        저장하면 걸려 있던 즐겨찾기를 뺀 몸이 간다."""
+        rows = self._rows({**FAVORITE_QUERY, "ECM_DOC_ID": doc_key or self.doc_key(object_id)}, "즐겨찾기 읽기(저장 앞 — 아직 아무것도 안 보냈다)")
         return ",".join(str(r.get("MS_FAV_FOLDER_ID", "")) for r in rows if isinstance(r, dict) and r.get("MS_FAV_FOLDER_ID"))
 
     def people(self, name: str, company: str) -> list["Person"]:
         """이름(일부)으로 사람을 찾는다 — 권한 화면의 성명 탭과 같은 요청. 메일 ID · 사번으로는 안 찾는다(서버가 이름만 본다)."""
         name = search_name(name, PERSON_NAME_SHORT)
-        rows = self._json({**PEOPLE_QUERY, "companyId": company, "value": name}) or []
+        rows = self._rows({**PEOPLE_QUERY, "companyId": company, "value": name}, "사람 찾기")
         return [Person(str(r.get("MS_OBJECT_ID", "")), str(r.get("MS_NAME", "")), str(r.get("MS_DEPT_INFO", "")),
                        str(r.get("MS_DEPT", "")), str(r.get("MS_EMAIL_ID", "")), str(r.get("MS_EMPLOYEE_NUMBER", "")))
                 for r in rows if isinstance(r, dict) and PERSON_ID.match(str(r.get("MS_OBJECT_ID", "")))]
@@ -575,21 +626,21 @@ class Ecm:
     def organs(self, name: str, company: str) -> list["Organ"]:
         """부서 이름(일부)으로 부서를 찾는다 — 권한 화면의 조직 탭 찾기."""
         name = search_name(name, ORGAN_NAME_SHORT)
-        rows = self._json({**ORGAN_QUERY, "companyId": company, **ORGAN_FIND,
-                           "value": name}) or []
+        rows = self._rows({**ORGAN_QUERY, "companyId": company, **ORGAN_FIND,
+                           "value": name}, "부서 찾기")
         return [_organ(r) for r in rows if isinstance(r, dict) and DEPT_CODE.match(str(r.get("MS_OBJECT_ID", "")))]
 
     def sub_organs(self, code: str, company: str) -> list["Organ"]:
         """그 부서 바로 아래 부서."""
-        rows = self._json({**ORGAN_QUERY, "companyId": company, **ORGAN_SUBS,
-                           "deptId": _dept_code(code)}) or []
+        rows = self._rows({**ORGAN_QUERY, "companyId": company, **ORGAN_SUBS,
+                           "deptId": _dept_code(code)}, "아래 부서 찾기")
         return [_organ(r) for r in rows if isinstance(r, dict) and DEPT_CODE.match(str(r.get("MS_OBJECT_ID", "")))]
 
     def members(self, code: str, company: str) -> list["Person"]:
         """그 부서에 바로 든 사람 — 화면이 조직을 칸에 옮길 때 펼치는 그 명단."""
         code = _dept_code(code)
-        rows = self._json({**ORGAN_QUERY, "companyId": company, **ORGAN_USERS,
-                           "deptId": code}) or []
+        rows = self._rows({**ORGAN_QUERY, "companyId": company, **ORGAN_USERS,
+                           "deptId": code}, "부서원 찾기")
         return [Person(str(r.get("MS_OBJECT_ID", "")), str(r.get("MS_NAME", "")),
                        str(r.get("MS_COMPANY_NAME", "")).split(" - ")[0].strip(), str(r.get("ECM_DEPT_CODE", "") or code),
                        str(r.get("MS_EMAIL_ID", "")), str(r.get("MS_EMPLOYEE_NUMBER", "")), str(r.get("MS_POSITION_NAME", "")))
@@ -899,7 +950,9 @@ def _mail_answer(body: bytes, kind: str, what: str) -> dict:
 
 
 def _answer_search(body: bytes, kind: str) -> dict:
-    """검색 답 — ``MB_RTN_VALUE`` 가 없고 ``gsa_error_key`` 가 까닭을 든다(빈 글자면 됐다)."""
+    """검색 답 — ``MB_RTN_VALUE`` 가 없고 ``gsa_error_key`` 가 까닭을 든다(빈 글자면 됐다). ``MB_RTN_VALUE`` 가 와서 참이 아니거나, 까닭 칸과
+    결과 칸(``gsa_data_key``)이 둘 다 없는 답은 거절이다 — 0 건으로 풀면 「없다」로 읽힌다. 까닭 칸만 빈 채로 온 답은 0 건이다(0 건일 때
+    결과 칸이 오나는 안 쟀다 — references/SOURCES.md 「회사에서 잴 것」)."""
     data = json_answer(body, kind, "검색 답")
     if not isinstance(data, dict):
         raise EcmError("검색 답이 JSON 객체가 아니다")
@@ -908,6 +961,9 @@ def _answer_search(body: bytes, kind: str) -> dict:
         raise EcmError("검색 시스템 사용 권한이 없다고 ECM 이 답했다 — 사람이 ECM 화면의 검색에서 찾는다", stepped=True)
     if error:
         raise EcmError(f"검색 시스템이 거절했다: {error}")
+    if data.get("MB_RTN_VALUE", True) not in (True, "true") or not {"gsa_data_key", "gsa_error_key"} & data.keys():
+        said = f"{data.get('MS_MSG_CODE', '')} {data.get('MS_MSG_DESC', '')}".strip()
+        raise EcmError(f"검색을 못 했다 — 찾지 못한 것이 아니라 ECM 이 거절한 것이다: {said or str(data)[:200]}")
     return data
 
 

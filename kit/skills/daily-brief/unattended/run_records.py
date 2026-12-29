@@ -1,5 +1,5 @@
-"""맡긴 판의 기록 — 사용자 폴더의 `daily-brief-handed/<판>/` 하나를 짓고 · 고치고 · 걷고, 그 판이 지금 어떤가를 낸다. 칸의 뜻은
-`references/DESIGN-unattended.md` 「맡긴 일의 파일과 기록」 표가 든다.
+"""맡기신 일 한 판의 기록을 적고 읽는다 — 언제 맡겼고 지금 도나 끝났나 멈췄나를 가리고, 끝을 못 적고 죽은 판을 알아보며, 끝난 판과 그 파일을 며칠 뒤에 걷나가 여기서 정해진다. 파일은 사용자 폴더의 `daily-brief-handed/<판>/` 이다. 칸의
+뜻은 `references/DESIGN-unattended.md` 「맡긴 일의 파일과 기록」 표가 든다.
 
     run_id = open_run(home, handed, place, cells) · rec = update_run(home, run_id, {"end": …})   # 쓰는 것은 start 와 그 판의 지킴이뿐이다
     rec = record(home, run_id) · recs = alive_runs(home)                                            # 내보일 기록 — 아무것도 안 쓴다
@@ -26,9 +26,9 @@ FORMAT = 1                                   # 기록의 꼴 번호 — 칸의 �
 FILES_DIR = "handed"                         # 작업 폴더 안 — 판마다 그 실행이 쓰는 파일(메일 본문 따위)의 자리
 RUN_FILE, TASKS_FILE = "run.json", "tasks.json"
 ERR_FILE = "claude-stderr.log"               # 띄운 명령줄의 오류 출력
-# 끝이 안 적힌 판이 이보다 오래됐으면 지킴이 번호를 남이 받았어도 죽은 것으로 본다 — 지킴이의 가장 긴 판: 띄우기 전 · 잇기 전 · 맺기 전의 세션
-# 보기 셋과 모델의 천장, 출력 거두기
-STALE_S = CEILING_S + 3 * C.HAND_TIMEOUT_S + 120
+# 끝이 안 적힌 판이 이보다 오래됐으면 지킴이 번호를 남이 받았어도 죽은 것으로 본다 — 지킴이의 가장 긴 판: 로그인 빌리기, 띄우기 전 ·
+# 잇기 전 · 맺기 전의 세션 보기 셋과 모델의 천장, 출력 거두기
+STALE_S = CEILING_S + C.LEND_CALL_S + 3 * C.HAND_TIMEOUT_S + 120  # 끝이 안 적힌 판을 죽은 것으로 보는 시간(초)
 START_GRACE_S = 120                          # 지킴이가 제 번호를 적기 전의 틈 — 이 안에는 번호가 없어도 도는 판이다
 KEEP_DAYS = 30                               # 끝난 판을 두는 날 — Claude Code 가 세션을 두는 기본(cleanupPeriodDays)과 같다. 넘으면 이어 갈 대화가 없다
 TAIL_CHARS = 400                             # 죽은 판의 출력에서 옮겨 두는 끝 글자 수

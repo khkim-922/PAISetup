@@ -1,4 +1,5 @@
-"""폴더 하나를 첨부할 zip 으로 — 잡동사니 · 비밀 파일은 빼고, 뺀 것을 까닭과 함께 낸다(``draft --attach-zip``).
+"""첨부할 폴더 하나를 zip 으로 묶는다 — 어떤 이름의 폴더 · 파일을 잡동사니나 비밀로 보고 빼나의 목록과 뺀 까닭의 말, 못 읽는 파일이 있거나 zip 이 너무 클 때 멈추는 말이 여기 있고, 몇 MB 까지인가와 실은 것 · 뺀 것을 몇 줄 보이나는 부르는
+`mail` 이 정한다.
 
 가름은 이름으로만 한다 — 파일 속은 안 본다. 넓게 빼는 쪽이 낫다: 잘못 뺀 것은 「뺐다」 줄을 보고 ``--attach`` 로 더하면 되지만,
 잘못 실린 비밀은 나간 메일에서 못 거둔다.
@@ -10,6 +11,7 @@ import fnmatch
 import os
 import pathlib
 import stat
+import unicodedata
 import zipfile
 from typing import NamedTuple
 
@@ -17,8 +19,9 @@ VCS = "버전 관리 폴더"
 JUNK = "만들면 다시 서는 것 · 잡동사니"
 SECRET = "비밀일 수 있는 이름"
 LINK = "바로가기 — 따라가지 않는다"
+EMPTY = "빈 폴더 — 실을 파일이 없다"
 
-# 이름은 소문자로 견준다
+# 이름은 소문자로 견준다. 「비번」 은 낱말 머리에서만 본다 — 「장비번호」 에도 든다
 SKIP_DIRS = {
     **dict.fromkeys((".git", ".svn", ".hg"), VCS),
     **dict.fromkeys(("__pycache__", "node_modules", ".venv", "venv", ".pytest_cache", ".mypy_cache", ".ruff_cache", "graphify-out"), JUNK),
@@ -30,7 +33,8 @@ SECRET_FILES = (
     "settings.local.json", "local.settings.json", ".mcp.json", "*.tfstate", "*.tfstate.*", "*.tfvars",
     "*.pem", "*.key", "*.pfx", "*.p12", "*.ppk", "*.kdbx", "*.jks", "*.keystore",                           # 열쇠 · 인증서 · 암호 금고
     "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", "*serviceaccount*.json", "*service[-_]account*.json",
-    "token.txt", "apikey*.txt", "api[-_]key*.txt", "password*.txt", "passwords.*",
+    "token.txt", "apikey*.txt", "api[-_ ]key*.txt", "*password*", "*passwd*",
+    "*비밀번호*", "*패스워드*", "비번*", "*[-_ ]비번*", "*암호*", "*계정정보*", "*계정 정보*", "*공인인증서*", "*공동인증서*", "*금융인증서*",
     "*session*.json", "*cookie*.json", "*cookie*.txt", "cookies", "cookies.*", "storage*state*.json", "*.har",  # 로그인 세션
     "*credential*.json", "credentials", "credentials.*", "secret.*", "secrets.*", "*[-_]secret*", "token.json",
     "tokens.json", "*[-_]token.json", "auth.json",
@@ -55,7 +59,7 @@ def is_link(path: str) -> bool:
 
 def why_left_out(name: str) -> str:
     """파일 이름 → 빼는 까닭. 싣는 파일이면 빈 글."""
-    low = name.casefold()
+    low = unicodedata.normalize("NFC", name).casefold()   # 맥에서 온 한글 이름은 자모로 풀려 있다
     if any(fnmatch.fnmatchcase(low, p) for p in SECRET_FILES):
         return SECRET
     return JUNK if any(fnmatch.fnmatchcase(low, p) for p in JUNK_FILES) else ""
@@ -79,6 +83,8 @@ def pack(folder: pathlib.Path, into: pathlib.Path, most_bytes: int) -> Packed:
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as box:
         for root, dirs, names in os.walk(folder, onerror=unreadable):
             below = pathlib.Path(root).relative_to(folder)
+            if not dirs and not names and below.parts:
+                left.append((f"{below.as_posix()}/", EMPTY))
             kept = []
             for name in sorted(dirs):
                 why = SKIP_DIRS.get(name.casefold()) or (LINK if is_link(os.path.join(root, name)) else "")

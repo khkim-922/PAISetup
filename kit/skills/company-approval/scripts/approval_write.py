@@ -1,5 +1,5 @@
-"""전자결재 스킬의 쓰기 손 — preview · save · discard. 출발 하나(새 문서 · 지난 문서 다시 쓰기 · 임시저장)의 화면 씨앗을 읽고, 바꿀 것을
-넣은 판을 지어 보이고(열쇠), 보인 판 그대로일 때만 임시저장한 뒤 임시저장 목록에서 다시 읽어 맺는다. 상신 · 승인 · 반려는 없다.
+"""결재를 새 양식 · 지난 문서 · 임시저장에서 지어 미리 보이고, 보인 그대로일 때만 임시저장하거나 지운다 — 결재선의 검토 · 협조 · 합의 차례, 저장을 막는 까닭(자가결재 · 직급 · 결재자 수 · 퇴직자 · 빈 제목), 미리 보기에 싣는 것, 저장이 안
+섰거나 모를 때의 말과 뒤처리가 여기서 정해진다. 상신 · 승인 · 반려는 없다.
 
 부르는 꼴 — 입구(approval.py)가 ``run(app, args, start)`` 하나를 부른다: app 은 세션을 쥔 ``iams.App``, args 는 입구의 argparse 값,
 start 는 표에 대 본 출발(``STARTS`` 의 열쇠). 답은 dict(JSON 하나로 찍힌다). 멈출 때는 ``ep_command.Stop``.
@@ -12,7 +12,7 @@ start 는 표에 대 본 출발(``STARTS`` 의 열쇠). 답은 dict(JSON 하나�
 
 - 문서 열쇠 — 받는 것(--from · --draft · --link)도 내는 것(답의 ``id`` · ``next``)도 box 줄의 id 꼴(``APPR_DOC_ID.OVN.AVN.APVN``) 하나다
 - 같은 확인 열쇠(save 의 ``--confirm``)로 다시 불린 save 는 앱에 두 번 저장하지 않는다 — 열쇠가 무엇을 했나를 이 PC 의 기록(``approval_made``)이
-  든다. discard 도 그 기록에 든 임시저장(이 스킬이 처음 세운 것)만 지운다
+  든다. 섰는지 모르는 save 도 남겨 같은 열쇠로 다시 안 보내고, 같은 열쇠에 다른 값이 오면 멈춘다(종료 4). discard 도 그 기록에 든 임시저장(이 스킬이 처음 세운 것)만 지운다
 - 다단결재 여부(결재자 여럿을 받나)는 그 양식의 새 문서 창에서 읽는다 — 출발이 무엇이든 같은 자리라 미리 보기와 저장의 열쇠가 같다.
   지난 문서의 보기 창은 그 값을 안 든다
 
@@ -40,6 +40,7 @@ USER = "/iams/commonSearch/userDAO/selectUser.ex"                    # 결재선
 USER_DEPT = "A100_01"              # 결재선 지정 창의 검색 조건이 심는 DEPT_CODE 그대로 — 사람의 부서와 상관없이 이 값이다
 DISCARD = "/iams/comx/documentService/disuse2.ex"                    # 임시저장함의 [삭제] — 문서 창의 폐기(disuse.ex)와 다르다
 DRAFT_BOX = table.BOXES["drafts"]   # 임시저장 함 — 그 목록의 거래 · 칸과 고치는 창
+REUSABLE = ("APPROVED", "RETURNED", "CANCELED")                    # 다시 쓰는 문서의 상태 — 완료 · 반려 · 취소
 NO_REUSE_FORMS = ("IA025", "IA40", "IA024", "IA100")              # 화면이 [재사용]을 막는 보안 양식
 TYPE_NAMES = {"REQUEST": "요청", "APPROVAL": "결재", "CONFIRM": "검토", "COOPERATION": "협조", "AGREEMENT": "합의", "REFERENCE": "참조"}
 PLAIN_RSP = ("외주직", "PCP", "일반/파견운전직", "Senior PCP", "계약직", "Cheif PCP", "외주")   # 화면이 직책 「일반」 으로 읽는 직책
@@ -51,12 +52,18 @@ STATE_WORDS = {
     "saved": "임시저장했습니다(임시저장 목록에서 다시 읽어 확인했습니다). 상신은 사람이 그 문서 창에서 누른다",
     "discarded": "임시저장을 지웠습니다(임시저장 목록에서 사라진 것을 확인했습니다)",
     "gone": "그 문서가 없습니다 — id 가 틀렸거나 이미 지워졌습니다. 다음: box drafts 로 임시저장 목록을 읽어 보인다",
+    "no_form": "그 양식의 새 문서 창이 없습니다 — 양식 id 가 틀렸거나 이 사람이 못 쓰는 양식입니다. 다음: forms 의 id 를 다시 본다",
     "moved": "보여 드린 뒤 그 사이에 바뀐 것이 있어 하지 않았습니다",
     "unsure": "됐는지 확인하지 못했습니다. 다음: 다시 부르지 말고 box drafts 로 읽어 보인다",
+    "unsure_key": "같은 key 의 앞 save 가 섰는지 확인하지 못해 다시 저장하지 않았습니다",
     "refused": "결재 앱이 임시저장을 받지 않았습니다(아무것도 안 섰다) — 답의 blocks 가 앱의 말이다. 고칠 값을 받아 preview 부터 다시 한다",
     "already": "이 판은 같은 key 의 앞 save 가 이미 임시저장했습니다(임시저장 목록에서 그 문서를 확인했습니다) — 다시 저장하지 않았습니다",
     "not_made": "이 스킬이 이 PC 에서 세운 임시저장이 아니라 지우지 않았습니다 — 사람이 쓴 임시저장일 수 있다. 지우려면 사람이 그 문서 창에서 지운다",
 }
+
+
+UNSURE_NEXT = ("다음: box drafts 의 줄에서 같은 제목 · 때의 임시저장이 있나 보고, 있으면 read 로 본문을 견줘 사람에게 보인다. 없으면 안 선 것이다 — 사람에게 "
+               "이르고, 다시 저장하자고 하시면 제목이나 본문을 고쳐 preview 부터 한다(같은 값은 같은 key 라 다시 안 보낸다)")
 
 
 def opt(args, name: str):
@@ -89,7 +96,7 @@ def opened(app, args, start: str, *, making: bool, row: dict | None = None) -> s
     if not making:
         return view
     old = iams.doc_row(view)
-    if old is None or reuse_blocks(old):
+    if old is None or not_ended(old) or reuse_blocks(old):
         return view if old is not None else None        # 막힌 문서는 [재사용] 창을 안 연다 — 판이 막는 까닭을 댄다
     return app.page(iams.at(iams.CANCELLED_REUSE_DOC if old.get("RESULT_STATUS") == "CANCELED" else iams.REUSE_DOC, key))
 
@@ -256,6 +263,7 @@ NO_SUBJECT = "제목이 비었다 — --subject 로 준다"
 ALONE = "결재자가 없다 — 이대로 임시저장은 되지만 상신하려면 문서 창에서 결재자를 더하거나 --approvers 로 준다"
 REUSE_BLOCKED = "이 양식({form})은 앱이 [재사용]을 막는다(보안부서 검토 양식) — 정보보호업무플랫폼에서 새로 쓴다"
 SAVE_UNMEASURED = "「{word}」의 임시저장은 " + table.UNMEASURED + " — 저장한 뒤 read 로 그대로 섰는지 본다"
+NOT_ENDED = "결재가 끝나지 않은 문서다(상태 {state}) — 다시 쓰기는 완료 · 반려 · 취소 문서만 받는다. 임시저장이면 --draft 로 고친다"
 SYSTEM_DOC = "시스템 연계문서는 재사용할 수 없다 — 그 업무 시스템에서 다시 올린다"
 
 
@@ -336,6 +344,12 @@ def line_blocks(line: list, refs: list, cascade: bool, job: str) -> tuple[list, 
     return blocks, ([ALONE] if len(line) < 2 else [])
 
 
+def not_ended(old: dict) -> list:
+    """지난 문서(``--from`` 의 보기 창 씨앗)가 끝난 문서인가 — 완료 · 반려 · 취소가 아니면 막는 까닭. 상태를 못 읽은 문서도 막는다."""
+    state = old.get("RESULT_STATUS")
+    return [] if state in REUSABLE else [NOT_ENDED.format(state=old.get("RESULT_STATUS_NM") or state or "모름")]
+
+
 def reuse_blocks(seed: dict) -> list:
     """지난 문서를 다시 쓸 수 있나 — 화면의 [재사용]이 막는 문서."""
     if seed.get("APPR_CLASS") == "SYSTEM":
@@ -385,7 +399,10 @@ def page_seed(app, page: str | None) -> tuple[dict, dict, str] | None:
 def rebuilt_parts(app, args, start: str, seed: dict, det: dict, me: str) -> Parts:
     """세부의 결재선 · 참조 · 관련 문서 · 배포처에 받은 바꿀 것(결재선 · 합의 · 참조 · 관련 문서 · 지난 문서의 배포처 거르기)을 넣은 줄들과 그
     사이에 난 막는 까닭 · 알릴 것."""
-    blocks, notes = (reuse_blocks(seed) if start == "reuse" else []), unmeasured_notes(args, start)
+    blocks, notes = [], unmeasured_notes(args, start)
+    if start == "reuse":
+        same = iams.key_of(seed) == iams.key_of(iams.doc_of(opt(args, "from"), "--from"))   # [재사용] 창의 씨앗은 새 임시저장이라 상태를 안 본다
+        blocks = (not_ended(seed) if same else []) + reuse_blocks(seed)
     line = [dict(r) for r in det.get("apprLineList") or []]
     if line and (opt(args, "approvers") or opt(args, "agree") or start == "reuse"):
         line, more_blocks, more_notes = new_line(app, args, line, me, fresh_requester=start == "reuse")
@@ -417,9 +434,11 @@ def doc_row_of(args, seed: dict, det: dict, parts: Parts) -> tuple[dict, str]:
 
 
 def add_blocks(app, start: str, page: str | None, seed: dict, doc: dict, parts: Parts) -> None:
-    """보낼 문서가 화면의 규칙에 걸리면 막는 까닭에 더한다 — 제목이 빈 문서 · 결재선(``line_blocks`` · 결재선이 빈 것). 결재선 규칙이 낸 알릴 것도 더한다."""
+    """보낼 문서가 화면의 규칙에 걸리면 막는 까닭에 더한다 — 제목이 빈 문서 · 결재선(``line_blocks`` · 결재선이 빈 것). 빈 본문과 결재선 규칙이 낸 알릴 것도 더한다."""
     if not doc["SUBJECT"]:
         parts.blocks.append(NO_SUBJECT)
+    if not body_text(doc["CONTENTS"]) and "<img" not in doc["CONTENTS"].lower():
+        parts.notes.append("본문이 비었다 — 채울 글이 있으면 --body-file 로 준다")
     if parts.line:
         more_blocks, more_notes = line_blocks(parts.line, parts.refs, cascade_for(app, seed, start, page),
                                               str(seed.get("LEGACY_JOB_NAME_KR") or seed.get("LEGACY_JOB_ID")))
@@ -470,7 +489,7 @@ def plan(app, args, start: str, page: str | None) -> dict:
     """출발의 화면(``opened`` 가 연 것)에 바꿀 것을 넣은 문서 한 건의 꼴 · 막는 까닭 · 알릴 것 · 열쇠, 그리고 앱에 보낼 짐(``payload``).
     바꾸지 않는다. 손가락을 차례로 엮을 뿐이다 — 씨앗 읽기 → 줄들 다시 짓기 → 보낼 문서 → 막는 까닭 · 알릴 것 더하기 → 짐 → 보일 판."""
     got = page_seed(app, page)
-    if got is None:
+    if got is None or (start == "new" and not got[0].get("FORM_ID")):   # 양식 칸이 빈 새 문서 창은 없는 양식이다(form 과 같은 가름)
         return {"state": "gone"}
     seed, det, me = got
     parts = rebuilt_parts(app, args, start, seed, det, me)
@@ -580,31 +599,53 @@ def run(app, args, start) -> dict:
         return discard(app, args)
     if args.command == "preview":
         p = plan(app, args, start, opened(app, args, start, making=False))
-        return gone() if p["state"] == "gone" else shown(p)
+        return gone(start) if p["state"] == "gone" else shown(p)
     return save(app, args, start)
 
 
 def save(app, args, start) -> dict:
-    """save — 같은 확인 열쇠의 앞 save 가 세운 임시저장이 아직 목록에 있으면 앱에 아무것도 안 하고 그 답(``again``). 아니면 짓고
-    저장하고(``saving``), 맺었으면 세운 문서를 이 PC 의 기록에 단다."""
-    earlier = again(app, args.confirm)
+    """save — 같은 확인 열쇠의 앞 save 가 세운 임시저장이 아직 목록에 있거나 앞 save 가 섰는지 모르면 앱에 아무것도 안 하고 그 답(``again``).
+    아니면 짓고 저장하고(``saving``), 맺었거나 섰는지 모르면 이 PC 의 기록에 단다."""
+    earlier = again(app, args, start)
     if earlier:
         return earlier
     out = saving(app, args, start)
-    if out.get("state") == "saved":
+    if out.get("state") in ("saved", "unsure"):
         draft = iams.key_of(iams.doc_of(opt(args, "draft"), "--draft")) if start == "draft" else None
-        approval_made.settle(args.confirm, [out["id"]], made=draft is None or approval_made.doc_id(out["id"]) != approval_made.doc_id(draft))
+        ids = [out["id"]] if out.get("id") else []
+        approval_made.settle(args.confirm, ids, made=all(draft is None or approval_made.doc_id(i) != approval_made.doc_id(draft) for i in ids),
+                             asked=asked_of(args, start), unsure={k: out[k] for k in ("id", "made") if k in out} if out["state"] == "unsure" else None)
     return out
 
 
-def again(app, key: str) -> dict | None:
-    """같은 확인 열쇠의 앞 save 가 맺은 문서가 지금 임시저장 목록에 있으면 「이미 저장했다」의 답. 없으면 None — 새로 저장한다(맺은 문서를
-    사람이 상신했거나 지웠으면 같은 판도 새 부탁이다)."""
-    entry = approval_made.entry(key)
+def asked_of(args, start: str) -> str | None:
+    """이 부름이 받은 값들의 해시 — 출발과 바꿀 것. 파일로 받은 것은 경로가 아니라 든 글 · 사람으로 짓는다. 파일을 못 읽으면 None."""
+    try:
+        people = {n: [p.empno or p.label() for p in ep_command.people_of(opt(args, n))] for n in ("approvers", "agree", "refs")}
+        body = ep_command.text_file(opt(args, "body_file")) if opt(args, "body_file") else None
+    except Stop:
+        return None
+    return ep_command.fingerprint([start, source_of(args, start), people, body, *(opt(args, n) for n in ("subject", "link", "grade", "private", "keep"))])
+
+
+def again(app, args, start: str) -> dict | None:
+    """같은 확인 열쇠의 앞 save 가 맺은 문서가 지금 임시저장 목록에 있으면 「이미 저장했다」의 답. 앞 save 가 섰는지 모르면 다시 보내지 않고
+    가리는 길을 댄다. 둘 다 아니면 None — 새로 저장한다(맺은 문서를 사람이 상신했거나 지웠으면 같은 판도 새 부탁이다). 이번에 받은 값이 앞
+    save 의 값과 다르면 지금 값의 판을 지어 견주고, 그 판의 열쇠도 다르면 종료 4 로 멈춘다 — 바꾼 값을 말없이 버리지 않는다."""
+    entry = approval_made.entry(args.confirm)
     if entry is None:
         return None
+    asked = asked_of(args, start)
+    if asked is None or asked != entry.get("asked"):
+        p = plan(app, args, start, opened(app, args, start, making=False))
+        if p["state"] == "gone":
+            return gone(start)
+        if p["key"] != args.confirm:
+            raise stale(p, "")
     wanted = {approval_made.doc_id(i) for i in entry.get("ids") or ()}
     found = sorted(k for k in map(iams.key_of, draft_rows(app)) if k and approval_made.doc_id(k) in wanted)
+    if not found and entry.get("unsure") is not None:
+        return {"state": "unsure", "state_word": STATE_WORDS["unsure_key"], **entry["unsure"], "next": UNSURE_NEXT}
     if not found:
         return None
     return {"state": "already", "state_word": STATE_WORDS["already"], "id": found[0], **({"made": found} if len(found) > 1 else {}),
@@ -623,7 +664,7 @@ def saving(app, args, start) -> dict:
         made, unknown = made_by(before, app, page, source)
         p = plan(app, args, start, page)
         if p["state"] == "gone":
-            return {**gone(), **undo_made(app, made, unknown)}
+            return {**gone(start), **undo_made(app, made, unknown)}
         if p["key"] != args.confirm:
             swept = True
             raise stale(p, undo_made(app, made, unknown).get("cleanup", ""))
@@ -688,9 +729,9 @@ def stale(p: dict, cleanup: str) -> Stop:
                                      "사람에게 보이고 「네」 를 받은 뒤 그 key 로 부른다", stepped=True)
 
 
-def gone() -> dict:
-    """그 문서가 없다는 답."""
-    return {"state": "gone", "state_word": STATE_WORDS["gone"]}
+def gone(start: str = "draft") -> dict:
+    """출발이 없다는 답 — 새 문서면 양식이, 그 밖은 문서가 없다."""
+    return {"state": "gone", "state_word": STATE_WORDS["no_form" if start == "new" else "gone"]}
 
 
 def discard(app, args) -> dict:

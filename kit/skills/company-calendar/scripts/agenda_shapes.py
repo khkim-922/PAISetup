@@ -1,4 +1,5 @@
-"""일정 손의 바탕 — 이름 붙은 값 · 예외 · 시각 · 꼴(일정함 · 일정 줄 · 넣을 것 · 손잡이 · 한 건 · 끝)과 시각 말. 바깥에 닿지 않는다.
+"""제목 · 설명 · 장소를 몇 글자에서 자르나, 일정 앱을 몇 초 기다리나, 같은 일정인가, 참석 답 전인가, 지우거나 고치지 않는 일정은 무엇인가(받은 초대 · 회의 · 반복 · 공유 …)를 정한다 — 일정 앱의 기본 주소와 요청 주소도 여기 있고, 그 까닭을
+사람에게 하는 말은 `company_calendar` 가 든다. 바깥에 닿지 않는다. 일정 손의 모듈은 다 이 모듈부터 싣는다(형제 스킬 ep-login 의 자리를 여기서 넣는다).
 
 형제 스킬 ep-login 의 자리를 ``sys.path`` 에 넣고 ``ep_command`` · ``ep_session`` 을 싣는 것도 여기다 — 일정 손의 모듈은 다 이 모듈부터 싣는다.
 """
@@ -26,7 +27,7 @@ log = logging.getLogger(LOGGER)
 
 # ── 이름 붙은 값 ────────────────────────────────────────────────────────────────────────────────────
 KST = ep_command.SEOUL                     # 서울 시간대 — 회의실 손과 주고받는 꼴이라 한 벌(ep_command)이다
-TIMEOUT_SECONDS = 30.0
+TIMEOUT_SECONDS = 30.0  # 일정 앱에 묻기 하나의 시한(초)
 TITLE_MOST = 60                     # 회사 일정에 넣는 제목의 상한 — 넘치면 자른다
 NOTE_MOST = 80                      # 설명 칸에 넣는 글의 상한
 PLACE_MOST = 60                     # 장소 칸에 넣는 글의 상한(화면 칸은 200 자 — 대화가 넣는 장소는 짧다)
@@ -131,8 +132,11 @@ class FormChanged(CalendarError):
 
 
 def clock_span(a: datetime, b: datetime) -> str:
-    """두 시각의 서울 벽시계 「HH:MM–HH:MM」."""
-    return f"{a.astimezone(KST):%H:%M}–{b.astimezone(KST):%H:%M}"
+    """두 시각의 서울 벽시계 「HH:MM–HH:MM」 — 날이 다르면 앞뒤에 날과 요일을 단다(「2026-11-09(월) 14:00 – 2026-11-11(수) 16:00」)."""
+    a, b = a.astimezone(KST), b.astimezone(KST)
+    if a.date() == b.date():
+        return f"{a:%H:%M}–{b:%H:%M}"
+    return " – ".join(f"{t:%Y-%m-%d}({ep_command.WEEKDAYS[t.weekday()]}) {t:%H:%M}" for t in (a, b))
 
 
 def kst(text: str) -> datetime:
@@ -231,9 +235,10 @@ class Event:
         return self.start < end and start < self.end
 
     def when(self) -> str:
-        """「10:00–11:00」 · 「하루 종일」 — 서울 시각."""
+        """「10:00–11:00」 · 「하루 종일」 — 서울 시각. 여러 날에 걸치면 첫날과 끝날도 든다(하루 종일은 「하루 종일(첫날 ~ 끝날)」)."""
         if self.all_day:
-            return "하루 종일"
+            last = kst_day(self.end - timedelta(seconds=1))      # 다음 날 0 시에 끝나는 꼴이면 그 날은 안 든다
+            return f"하루 종일({self.day} ~ {last})" if last > self.day else "하루 종일"
         return clock_span(self.start, self.end)
 
 
@@ -346,8 +351,8 @@ def event_mark(e: Event) -> str:
     return hashlib.sha256(f"{clean_title(e.title)}|{_stamp(e.start)}|{_stamp(e.end)}".encode()).hexdigest()[:REF_LENGTH]
 
 
-def _clean(text: str, most: int) -> str:
-    """글을 회사 일정에 남는 꼴로 — 보이지 않는 글자를 걷고 빈칸을 하나로, ``most`` 에서 자른다."""
+def _clean(text: str, most: int | None) -> str:
+    """글을 회사 일정에 남는 꼴로 — 보이지 않는 글자를 걷고 빈칸을 하나로, ``most`` 에서 자른다(None 이면 안 자른다)."""
     text = "".join(ch for ch in unicodedata.normalize("NFC", text or "") if unicodedata.category(ch)[0] != "C")
     return re.sub(r"\s+", " ", text).strip()[:most]
 
@@ -357,9 +362,20 @@ def clean_title(text: str) -> str:
     return _clean(text, TITLE_MOST)
 
 
+def whole_title(text: str) -> str:
+    """제목 — 같은 거름에 안 자른 꼴. 일정 앱에 이미 선 긴 제목이 그대로인지 견준다."""
+    return _clean(text, None)
+
+
 def clean_note(text: str) -> str:
     """설명 칸 — 제목과 같은 거름에 ``NOTE_MOST`` 상한."""
     return _clean(text, NOTE_MOST)
+
+
+def cut_fields(title: str | None, place: str | None, note: str | None) -> tuple[tuple[str, int], ...]:
+    """받은 글 가운데 상한에서 잘리는 칸 (칸 이름, 상한) — 안 준 칸(None)은 안 본다."""
+    given = (("제목", title, TITLE_MOST), ("장소", place, PLACE_MOST), ("설명", note, NOTE_MOST))
+    return tuple((name, most) for name, text, most in given if len(_clean(text or "", None)) > most)
 
 
 def same_event(e: Event, w: Want) -> bool:

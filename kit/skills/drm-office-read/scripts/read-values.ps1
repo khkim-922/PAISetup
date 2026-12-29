@@ -1,7 +1,6 @@
 ﻿<#
-    drm-office-read 의 읽기 · 벗기기 · 판독 값 자리 — 읽는 조각(shape-text · read-word · read-ppt · strip · ocr-image · read-scan)과 읽는
-    입구(read-drm.ps1)만 쓰는 값 · 말을 든다. 계산 아닌 값이고 바깥에 안 닿는다.
-    싣개 office-read.ps1 이 값 자리(office-values.ps1) 다음에 싣는다.
+    읽기 한 번에 엑셀 몇 칸까지 받나, 넘친 시트와 구조 한 장에 앞 몇 행을 보이나, 목차에 드는 워드 머리말의 깊이와 길이, 판독 언어와 시한, 고른 것이 틀렸거나 못 벗겼을 때의 말을 정한다. 계산 아닌 값이고 바깥에 안 닿는다. 싣개 office-read.ps1
+    이 값 자리(office-values.ps1) 다음에 싣는다.
 #>
 
 # ── 읽기 · 목차 · 덱 글 ─────────────────────────────────────────────────────────────────
@@ -11,22 +10,22 @@ $XL_ERROR_TEXT = @{ -2146826288 = '#NULL!'; -2146826281 = '#DIV/0!'; -2146826273
                     -2146826259 = '#NAME?'; -2146826252 = '#NUM!'; -2146826246 = '#N/A' }
 # 엑셀 — 읽을 글의 한 부름이 벗기는 칸 수의 기본 한도. 칸을 받고 짓고 글로 바꾸는 값이 칸 수에 비례해, 이 수가 한 부름의 길이를
 # 정한다(부르는 손의 시한 안에 끝나는 크기). 넘친 시트는 앞 행만 벗겨 읽고 목차가 그렇다고 이른다
-$XL_READ_CELLS_MAX = 200000
+$XL_READ_CELLS_MAX = 200000  # 엑셀을 한 번 읽을 때 받는 칸 수의 한도(넘친 시트는 앞 행만 읽고 목차가 알린다)
 # 칸 한도 없음 — -MaxCells 0 과 같은 값. 벗기기(-Plain)는 늘 이것으로 벗긴다(앞만 실은 평문 파일은 통째로 읽혀 합이 조용히 틀린다)
 $XL_CELLS_NO_LIMIT = 0
 # 넘친 시트도 적어도 이만큼의 앞 행은 읽는다 — 머리 줄과 자료의 꼴을 보고 무엇을 고를지 정하게
-$XL_PEEK_ROWS = 20
+$XL_PEEK_ROWS = 20  # 칸 한도를 넘친 시트도 적어도 읽는 앞 행 수
 # Range.Value 의 인자(xlRangeValueXMLSpreadsheet) — 범위의 XML 스프레드시트 덩이. 칸마다 저장된 서식 코드 · 병합 · 숨김이 든다(한 번의
 # 물음). Range.NumberFormat 은 한국어 엑셀에서 저장된 코드가 아니라 화면 꼴(「G/표준」 · 「[빨강]」)을 준다. 덩이가 내장 서식을 이름으로
 # 적는 것은 짓는 손(plain_build.py)이 씨앗 사본 xl_xmlss.py 로 코드로 바꾼다
 $XL_RANGE_VALUE_XMLSS = 11
 # 구조 한 장(-Outline)에 칸 시트마다 싣는 앞 행 수 — 제목 줄 · 빈 줄 · 머리 줄 뒤에 자료 몇 줄이 보여 머리 줄이 어디고 자료인가
 # 양식인가를 가를 만큼이다. 시트 크기와 무관한 작은 값이라 시트가 많은 통합문서에서도 구조 한 장이 대화에 실을 크기로 남는다
-$XL_OUTLINE_ROWS = 8
+$XL_OUTLINE_ROWS = 8  # 구조 한 장에서 시트마다 보이는 앞 행 수
 # 워드 — 목차에 드는 머리말의 깊이(개요 수준 1 ~ 이 값). 그보다 깊은 머리말은 본문으로 읽힌다
-$WORD_HEAD_DEPTH = 3
+$WORD_HEAD_DEPTH = 3  # 목차에 드는 워드 머리말의 깊이(개요 수준 1 부터 이 값까지)
 # 목차 한 줄에 싣는 머리말의 글자 수
-$WORD_HEAD_CHARS = 60
+$WORD_HEAD_CHARS = 60  # 목차 한 줄에 싣는 머리말의 글자 수
 # GoTo · ComputeStatistics 의 인자 — 쪽으로 가기(wdGoToPage · wdGoToAbsolute) · 쪽 수(wdStatisticPages). 그 자리의 쪽 번호는 값 자리의 $WD_PAGE_NUMBER
 $WD_GOTO_PAGE = 1
 $WD_GOTO_ABSOLUTE = 1
@@ -47,6 +46,14 @@ $PPT_TABLE_HEAD = '{0} 표 {1}'
 $PPT_BREAKS = @([string][char]13, [string][char]11)
 # 대체 제목을 고를 때 두 글 도형의 위가 같다고 보는 허용 차(pt) — 같으면 왼쪽 것을 고른다
 $PPT_TITLE_SAME_PT = 0.5
+# 차트 — 계열마다 제 X 를 드는 꼴(산점도 다섯 · 거품 둘 — xlXYScatter… · xlBubble…)과 그 가운데 거품. 그 밖의 꼴은 첫 계열의 항목이 가로축이다
+$PPT_XY_TYPES = @(-4169, 72, 73, 74, 75, 15, 87)
+$PPT_BUBBLE_TYPES = @(15, 87)
+# X 가 첫 계열과 다른 계열의 X 줄 머리({0} 계열 이름 — 그 계열의 값 줄 바로 위에 선다) · 거품 차트 밑의 줄
+$PPT_SERIES_X = '{0} · X'
+$PPT_BUBBLE_NOTE = '(거품 차트다 — 거품 크기는 안 실었다. 크기는 capture_slides.ps1 로 그 장을 본다)'
+# 숨긴 장(쇼에서 건너뛰는 장)의 꼬리 — 목차의 제목 칸과 장 머리
+$PPT_HIDDEN_TAG = ' (숨김)'
 # 노트 줄의 머리
 $PPT_NOTES_TAG = '[노트]'
 # 표 칸을 읽다 진 자리(씨앗 Get-PptTableCells 의 Cut) — 그 위 행까지만 글에 들고 표는 글 밖에 센다. {0} 행 · {1} 열 · {2} 앱의 까닭
@@ -83,7 +90,7 @@ $PLAIN_BUILD_MARK_CHARS = 8
 $PLAIN_WORK_EXT = '.work'
 # 덱을 장째 복사한 클립보드의 발표 패키지 형식 · 그 형식이 올라오기를 기다리는 한도와 틈(ms)
 $PPT_SLIDES_FORMAT = 'PowerPoint 14.0 Slides Package'
-$PPT_CLIP_WAIT_MS = 10000
+$PPT_CLIP_WAIT_MS = 10000  # 덱을 벗길 때 복사한 장이 클립보드에 오르기를 기다리는 한도(ms)
 $PPT_CLIP_POLL_MS = 200
 # zip 패키지(pptx · docx · xlsx)의 머리 글자 — 받은 발표 패키지가 패키지인가
 $ZIP_HEAD = 'PK'
@@ -108,7 +115,7 @@ $PLAIN_TEMP_SUB = 'drm-read'
 $SCAN_APP = 'Acrobat'
 # 판독기 — 언어 · 남기지 않는 판의 임시 하위 폴더
 $OCR_LANG = 'ko'
-$OCR_WAIT_MS = 60000
+$OCR_WAIT_MS = 60000  # 그림 한 장의 판독을 기다리는 한도(ms)
 $SCAN_TEMP_SUB = 'drm-scan'
 # 판독 부름의 고름 글 꼬리 — 같은 쪽의 워드 읽기와 재료가 안 섞인다
 $PICK_OCR = 'ocr'
@@ -116,6 +123,8 @@ $PICK_OCR = 'ocr'
 $SCAN_NOTE = ('판독 글이다 — Acrobat 창에 그린 쪽을 Windows 내장 판독기로 읽었다. 닮은 글자 · 고유명사 · 가운뎃점이 틀리고 표는 행이 ' +
               '아니라 열 차례로 올 수 있다 — 수치 · 고유명사 · 표는 쪽 그림과 대조한다')
 $SCAN_SHOT_LINE = '(쪽 그림 {0})'
+# 받다 난 경고(쪽 일부만 받혔다 · 한 색이다)를 그 쪽 글에 싣는 줄 — 화면의 경고는 글만 받는 쪽 · 놓인 글로 답하는 부름에 안 간다
+$SCAN_NOTE_LINE = '(⚠ {0})'
 $SCAN_SHOTS_LINE = '쪽 그림 — {0} ({1})'
 $SCAN_NO_OCR = '이 PC 의 Windows 판독기에 한국어({0})가 없다 — 있는 언어: {1}. 설정 → 시간 및 언어 → 언어에서 한국어를 더하면 선다'
 $SCAN_NEEDS_PAGES = '-Ocr 은 고른 쪽만 판독한다 — -Pages "<쪽>,<쪽>" 와 함께 준다(무엇이 든지 몰라 다 판독하는 길은 없다 — 쪽은 사람에게 묻는다)'

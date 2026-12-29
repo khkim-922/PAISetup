@@ -1,4 +1,4 @@
-"""기록 손이 사람에게 하는 말 — 셈이 낸 상태 · 기록 한 줄을 받아 글로만 옮긴다. 파일 · 프로세스 · 표준 입출력에는 닿지 않는다.
+"""기록 손이 사람에게 하는 말 — 판정이 낸 상태 · 기록 한 줄 · 멈춘 까닭 · 보여 드린 것과 다른 메일을 글로 옮긴다. 파일 · 프로세스 · 표준 입출력에는 닿지 않는다.
 
 말 틀은 다 여기 이름으로 산다 — 멈춘 까닭의 문장도 까닭의 이름으로 여기서 고른다(`WHY_FORMS`). 이 모듈은 이름 붙은 값(`journal_const.py`)만 싣는다.
 """
@@ -82,6 +82,7 @@ PLANS_FOOT = ("[기록 — 안 바꾼 조각은 확인받은 안이 아니라 �
 PLANS_EMPTY = "[기록 — 안 바꾼 조각이 남은 안이 없다. 다음: 메일함에서 안을 새로 짓는다]"
 
 LOG_EMPTY = "바꾼 것의 기록이 없다"
+OLDER_LEFT = "[기록 — 더 앞의 {what} {count}개는 안 보였다. 다음: 다 보려면 같은 명령에 --most 0]"
 LOG_BAD = "[기록 — 기록 파일의 {n}번째 줄을 못 읽어 건너뛰었다]"
 LOG_ROW = "[기록 {id}] {when} · {what} · {outcome}{chain}"
 LOG_HELD = "결과 모름(잡아 둔 채 — 실행의 글이 안 왔다. 실행했는지는 미리 보기가 보인다)"
@@ -142,7 +143,6 @@ CHAIN_ARROW = " → "
 CHAIN_LINK = "{id}({word})"
 LIST_SEP = " · "
 UNID_SEP = " "
-BAD_SEP, BAD_MOST = ", ", 3                # 메일 번호가 아닌 것을 댈 때 — 앞의 몇 개만 쉼표로 잇는다
 
 DIFF_FORMS = {c.DIFF_IS_KIND: DIFF_KIND, c.DIFF_IS_TARGET: DIFF_TARGET, c.DIFF_IS_ADDED: DIFF_ADDED, c.DIFF_IS_GONE: DIFF_GONE,
               c.DIFF_IS_MOVED: DIFF_PLACE, c.DIFF_IS_PATH: DIFF_PATH, c.DIFF_IS_RULE: DIFF_RULE}
@@ -294,6 +294,11 @@ def plans_lines(blocks: Sequence[dict[str, Any]]) -> list[str]:
     return [*out, PLANS_FOOT] if out else [PLANS_EMPTY]
 
 
+def older_left(count: int, what: str) -> list[str]:
+    """보인 것보다 앞선 안 · 기록이 남았다는 말 한 줄과 다 보는 길 — 안 남았으면 빈 목록."""
+    return [OLDER_LEFT.format(what=what, count=count)] if count > 0 else []
+
+
 def none_logged(rows: Sequence[Any]) -> list[str]:
     """기록이 하나도 없다는 말 한 줄 — 기록이 있으면 빈 목록."""
     return [] if rows else [LOG_EMPTY]
@@ -341,9 +346,8 @@ def undo_step_line(step: str, values: dict[str, Any]) -> str:
 
 
 def why_word(stop: c.Why) -> str:
-    """멈춘 까닭을 사람 말로 — 까닭의 이름으로 틀을 고르고 그 값(메일 번호가 아닌 것은 앞의 몇 개만 이어서)을 채운다."""
-    words = {**stop.values, "bad": BAD_SEP.join(stop.values.get("bad", ())[:BAD_MOST])}
-    return WHY_FORMS[stop.reason].format(**words)
+    """멈춘 까닭을 사람 말로 — 까닭의 이름으로 틀을 고르고 그 값을 채운다."""
+    return WHY_FORMS[stop.reason].format(**stop.values)
 
 
 def not_shown(stop: c.Refused) -> list[str]:

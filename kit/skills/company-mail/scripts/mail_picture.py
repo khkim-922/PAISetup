@@ -1,4 +1,4 @@
-"""메일에 서는 첫 그림 — 지면을 찍어 파일로 남기고, 글 아래 세우고, 저장한 메일에 온전히 섰나 본다.
+"""아뜰리에 지면의 첫 그림을 글 아래 세우고, 저장한 메일에서 그림이 깨졌나를 보아 알린다 — 못 찍었을 때 그림 없이 잇기, 깨졌을 때의 다음 걸음, 찍은 파일을 열어 보라는 말이 여기 있고, 무엇을 얼마나 크게 찍나는 `first_picture` 가 정한다.
 
 부르는 꼴::
 
@@ -6,7 +6,8 @@
     body = mail_picture.below(body, "web", title, html, png)   # 글 바로 아래 세운 HTML
     mail_picture.say_landed(box, inbox, unid, png, new=True)   # 저장한 뒤 — 온전한가를 말한다
 
-그림은 덤이라 어느 걸음에서 져도 메일을 막지 않는다 — 진 것을 말하고 잇는다. 끊긴 세션만 그대로 오른다. 어떻게 찍나는 ``first_picture`` 가,
+그림은 덤이라 어느 걸음에서 져도 메일을 막지 않는다 — 진 것을 말하고 잇는다. 끊긴 세션도 그렇다 — 확인은 저장한 뒤라, 멈추면 같은
+메일을 다시 저장하게 된다. 어떻게 찍나는 ``first_picture`` 가,
 어느 폴더에 남기고 언제 부르나는 명령(``mail.py``)이 든다.
 """
 
@@ -73,7 +74,7 @@ def landed(box, inbox, unid: str, png: bytes) -> tuple[bool | None, str]:
     """저장한 본문의 그림을 받아 보낸 ``png`` 가 그 안에 온전히 있나 — (참 · 거짓 · 못 가렸으면 None, 못 가린 까닭). 크기가 같고 끝까지 있으면
     그 그림이다. 본문에 ``data:`` 로 남은 그림은 서버가 조각으로 안 뗀 것이라 온전하지 않다."""
     def asked(ask):
-        return body_images.refusing(ask, through=(inbox.SessionExpired,), refuse=(inbox.MailboxError,))
+        return body_images.refusing(ask, through=(), refuse=(inbox.MailboxError,))
     try:
         sources = visible.parse(asked(box.body)(unid) or "").images
     except body_images.Refused as exc:

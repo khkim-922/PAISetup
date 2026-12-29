@@ -1,5 +1,5 @@
-"""MES 원장 · 메뉴 나무의 명령 — ``mes.py`` 의 tree · ledgers · fetch · now · query · status · catalog · export · import 의 몸. 망에 닿는 것은 넘겨받은 둘뿐이다 —
-세션 ``Mes`` 로는 읽기(``Mes.read``)만 보내고, ``do_tree`` 는 화면 파일 받기(``fetch``)로 화면 파일을 받는다.
+"""MES 명령 가운데 원장과 메뉴 나무(tree · ledgers · fetch · now · query · status · catalog · export · import)의 몸 — 원장을 채우고, 서버의 지금 값과 기간을 한 번에 물은 합을 바로 내고, 화면
+파일로 메뉴 글을 짓는다. 망에 닿는 것은 넘겨받은 둘뿐이다 — 세션 ``Mes`` 로는 읽기(``Mes.read``)만 보내고, ``do_tree`` 는 화면 파일 받기(``fetch``)로 화면 파일을 받는다.
 
 부르는 꼴::
 
@@ -40,7 +40,6 @@ FORMS_DIR = "forms"          # 원장 폴더(day_ledger.home) 아래 MES 화면 
 SHOWS = "원장 이름 · 화면 · 갈래"   # ledgers 가 내는 것 — 없는 원장 이름의 다음 말(spec_of · status)
 SLOW_STOP = ("MES 가 시한 안에 답하지 않아 받기를 멈췄다. 다음: 다시 보내지 않는다(끊어도 서버는 그 조회를 끝까지 짓는다). 사람에게 알리고, 답 머리가 "
              "안 왔으면 그 원장 정의의 wait(답 머리를 기다리는 초)를 늘리거나 받는 범위를 줄이자고 묻는다")
-SLOW_RESUME = " — 앞서 받은 묶음은 원장에 남아 남은 날부터 잇는다"   # 날마다 쌓는 원장의 받기만 이어 받는다
 
 
 def ledger_path() -> pathlib.Path:
@@ -64,7 +63,7 @@ def _reader(mes, spec: dict, turn: request_limit.Turn):
             got = mes.read(service, params, wait=spec.get("wait"), turn=turn)
         except AppError as exc:
             if ep_session.slow(exc):
-                raise Stop(EXIT_TOOL, "tool", f"{exc}. {SLOW_STOP}{turn.resume}", stepped=True) from exc
+                raise Stop(EXIT_TOOL, "tool", f"{exc}. {SLOW_STOP}", stepped=True) from exc
             raise
         if not xplatform.ok(got):
             why = xplatform.refusal(got)
@@ -85,7 +84,7 @@ def fill(db: Ledger, name: str, spec: dict, read, turn: request_limit.Turn, firs
 
 def do_fetch(args, mes) -> dict:
     """원장 하나를 채운다 — snapshot 은 오늘의 모습 한 벌(오늘을 바꿔 끼운다), dated 는 ``--from`` ~ ``--to`` 의 안 받은 날과 ``again`` 안의 날을
-    ``chunk`` 날씩. 묶음마다 받아 바로 쌓아, 도중에 멈춰도 받은 묶음은 남는다."""
+    ``chunk`` 날씩. 묶음마다 받아 바로 쌓아, 도중에 멈춰도 받은 묶음은 남는다 — 멈춘 말에 그 날을 다는 것은 명령의 끝이다(``ledger_cli.kept``)."""
     spec, today = spec_of(args.ledger), ledger_cli.today(args)
     first, last = ledger_cli.period_args(args)
     if spec["kind"] == "dated" and not first:
@@ -96,7 +95,7 @@ def do_fetch(args, mes) -> dict:
     with Ledger(path, args.ledger) as db:
         days = mes_ledger.to_fetch(spec, first or today, last or today, today, {r["day"] for r in day_ledger.days(db.db, args.ledger)})
         plan = day_ledger.runs(days, spec.get("chunk", 1))
-        held, turn = _ask(args, spec, len(plan), plan, SLOW_RESUME if spec["kind"] == "dated" else "")
+        held, turn = _ask(args, spec, len(plan), plan)
         if held:
             return held
         with turn:
@@ -117,10 +116,10 @@ def do_sample(args, mes) -> dict:
     return ledger_cli.sample(fetch, args.ledger, spec["kind"], ledger_cli.today(args))
 
 
-def _ask(args, spec: dict, times: int, spans: list, resume: str = "") -> tuple[dict | None, request_limit.Turn | None]:
+def _ask(args, spec: dict, times: int, spans: list) -> tuple[dict | None, request_limit.Turn | None]:
     """받기 앞에 끝을 묻는다 — ``ledger_cli.ask`` 에 사람에게 댈 이 원장의 이름과, ``times`` 묶음이 보낼 요청 수(``mes_ledger.reads``)를 준다."""
     what = f"운영 MES 원장 {args.ledger}" + ("(열쇠마다 본 읽기를 더 보내 요청은 이보다 많다)" if spec.get("keys") else "")
-    return ledger_cli.ask(ledger_path(), request_limit.MES, what, args.ledger, mes_ledger.reads(spec, times), spans, resume)
+    return ledger_cli.ask(ledger_path(), request_limit.MES, what, args.ledger, mes_ledger.reads(spec, times), spans)
 
 
 def do_now(args, mes) -> dict:
@@ -162,10 +161,18 @@ def _once(args, mes, spec: dict, first: str, last: str, more: str, keep: bool) -
     if keep:
         with Ledger(ledger_path(), args.ledger) as db:
             db.put(args.ledger, first, got["columns"], got["types"], got["rows"])
-    rows = _where({**got, "rows": got["rows"] + got["stray"]}, wanted, args.ledger)
+    every = got["rows"] + got["stray"]
+    rows = _where({**got, "rows": every}, wanted, args.ledger)
     head = {"ledger": args.ledger, "menu": spec["menu"], **({"from": first, "to": last} if first != last else {}),
             "at": time.strftime("%Y-%m-%d %H:%M"), "seconds": round(time.time() - start, 1), "calls": turn.sent,
             **({"kept": str(ledger_path())} if keep else {})}
+    if every and not rows:   # 서버를 다시 읽지 않고 고르게, 받은 줄과 물은 열의 값을 낸다
+        rows = every
+        head["matched"] = 0
+        head["values"] = {k: sorted({str(r.get(k)) for r in every})[:args.most] for k in wanted}
+        head["next"] = (f"--where 와 글자가 그대로 같은 줄이 없어 받은 {len(every)} 줄을 거르지 않고 낸다 — 자료가 없다는 뜻이 아니고, 이 줄들이 물은 "
+                        f"것도 아니다. values(그 열에 든 값 — 많으면 앞 {args.most} 개)에서 사람이 말한 것을 찾아 그 줄만 답에 쓴다"
+                        + (" · --out 파일도 거르지 않은 줄이다" if args.out else ""))
     return ledger_cli.once_answer(args, head, got["columns"], rows, more)
 
 
@@ -211,16 +218,18 @@ def do_import(args) -> dict:
 
 def do_ledgers(args) -> dict:
     """원장 정의 — 이름 · 화면 · 갈래 · 동작 · ``period`` 가 조건 묶음마다 보낼 읽기 수. 낱말(``find``)을 주면 그 낱말이 이름 · 메뉴 · 화면
-    번호에 든 원장만(``ledger_cli.matching``). 서버에 안 간다."""
+    번호에 든 원장만(``ledger_cli.matching``), 하나도 안 걸리면 전부. 서버에 안 간다."""
     got = specs()
-    names = ledger_cli.matching(got, args.find) if getattr(args, "find", None) else list(got)
+    found = ledger_cli.matching(got, args.find) if getattr(args, "find", None) else list(got)
+    names = found or list(got)
     out = {"ledgers": {k: {"menu": got[k]["menu"], "screen": got[k]["screen"], "kind": got[k]["kind"],
                            "service": f"{got[k]['service']}&{got[k]['action']}",
                            **({"period_reads": mes_ledger.reads(got[k], 1)} if got[k]["kind"] == "dated" else {})} for k in names},
            "next": "snapshot 원장은 now <원장>(지금 읽기) · fetch <원장>(오늘의 모습을 쌓기), dated 원장은 period <원장> --from "
                    "YYYYMMDD --to YYYYMMDD(기간 한 판) 또는 fetch(날마다 쌓기) — period_reads 는 한 판이 보낼 서버 요청 수"}
-    if not names:
-        out["next"] = f"{args.find} 이 든 원장이 없다 — 낱말 없이 ledgers 로 전부 보거나, 원장 없는 화면은 menu {args.find} 로 찾는다"
+    if not found:
+        out["next"] = (f"「{args.find}」 글자가 든 원장이 없어 전부를 낸다 — menu(메뉴 이름)를 읽고 뜻이 맞는 원장을 고른다. 맞는 것이 없으면 "
+                       "원장 없는 화면을 menu <더 짧은 낱말> 로 찾는다. " + out["next"])
     return out
 
 

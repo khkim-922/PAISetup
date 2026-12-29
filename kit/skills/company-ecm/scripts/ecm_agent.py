@@ -1,5 +1,5 @@
-"""PC 의 ECM 에이전트와 주고받는 손 — 웹소켓 한 줄로 받기 · 편집취소 · 올림을 맡기고 받은 파일이 다 쓰이기를 기다린다.
-"""
+"""이 PC 의 문서함 에이전트에게 문서 받아 띄우기 · 편집취소 · 새 파일 올리기를 시킨다 — 받는 파일이 커지는 동안은 더 기다리고 멈추면 그만두기, 새로 선 파일 가운데 어느 것을 그 문서로 치나, 에이전트가 말이 없을 때 이르는 말이 여기서 정해지고,
+기다리는 초는 `ecm_base` 가 든다. 바깥: 이 PC 의 에이전트(웹소켓)와 그 받는 자리 — 문서함 서버에는 안 닿는다."""
 
 from __future__ import annotations
 
@@ -8,15 +8,17 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import socket
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 
 from ecm_base import (AGENT_ACTION_EDIT, AGENT_ACTION_VIEW, AGENT_CANCEL, AGENT_FIELD_SEPARATOR, AGENT_OK, AGENT_SYSTEM, AGENT_TIMEOUT,
-    AGENT_UPLOAD, AgentDown, AgentError, AgentTimeout, ArgsError, CHECKOUT_FOLDER, EcmError, OFFICE_BY_EXT, DEFAULT_AGENT, DEFAULT_DOCS_ROOT, FILE_TIMEOUT, LOCK_PREFIX, POLL, RECEIVE_QUIET, REGISTER_ROW, Ticket,
-    VIEW_FOLDER, WS_GUID, _object_id, agent_docs_root)
+    AGENT_UPLOAD, AgentDown, AgentError, AgentTimeout, ArgsError, CHECKOUT_FOLDER, EcmError, OFFICE_BY_EXT, DEFAULT_AGENT, DEFAULT_DOCS_ROOT, FILE_TIMEOUT, LOCK_PREFIX, NAME_QUIET, POLL, RECEIVE_QUIET, REGISTER_ROW, Ticket,
+    UPLOAD_SLOWEST, VIEW_FOLDER, WS_GUID, _object_id, agent_docs_root)
 
 
 def _ws_frame(payload: bytes, opcode: int) -> bytes:
@@ -159,6 +161,37 @@ def no_answer_word(exc: AgentError, action: str) -> str:
     return f"{exc} — {again}"
 
 
+def same_letters(name: str) -> str:
+    """파일 이름을 견줄 꼴로 — 한글을 모아 쓴 꼴(NFC) · 소문자. 서버가 준 이름과 디스크에 선 이름은 같은 글자를 달리 적을 수 있다."""
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+def received_for(files, ticket: Ticket) -> list[pathlib.Path]:
+    """받는 자리에 선 파일들 가운데 이 표의 문서인 것 — 이름이 표의 파일 이름과 같거나(``same_letters``) 그 문서 열쇠가 든 것(이름이 같은
+    것이 앞). 사람이 문서함 화면에서 그 사이 연 문서도 같은 자리에 서서, 새로 선 것만으로는 이 부름의 것이라 못 한다."""
+    want = same_letters(ticket.file_name)
+    mine = [f for f in files if same_letters(f.name) == want or ticket.object_id.lower() in f.name.lower()]
+    return sorted(mine, key=lambda f: (same_letters(f.name) != want, f.name))
+
+
+KEY_IN_NAME = re.compile(r"(?<![0-9a-f])[0-9a-f]{16}(?![0-9a-f])")   # 파일 이름(소문자)에 든 문서 열쇠
+
+
+def keyless(files, ticket: Ticket) -> list[pathlib.Path]:
+    """받는 자리에 선 파일들 가운데 어느 문서의 것인지 이름이 말하지 않는 것 — 다른 문서의 열쇠가 없고(표의 이름에 든 16 자리는 다른 문서로
+    안 친다) 확장자가 표와 같다. 에이전트가 이름의 글자를 바꿔 적었으면(「/」 → 「_」 · 붙은 「(1)」) 이 문서의 파일이 여기 든다."""
+    ext, own = pathlib.PurePath(same_letters(ticket.file_name)).suffix, set(KEY_IN_NAME.findall(ticket.file_name.lower()))
+    return sorted(f for f in files if f.suffix.casefold() == ext and not set(KEY_IN_NAME.findall(f.name.lower())) - own)
+
+
+def size_now(path: pathlib.Path) -> int:
+    """디스크의 그 파일 크기 — 못 재면 -1."""
+    try:
+        return path.stat().st_size
+    except OSError:
+        return -1
+
+
 def checkout_file(path: pathlib.Path, object_id: str, docs_root=None) -> pathlib.Path:
     """에이전트가 그 문서를 편집으로 받은 파일인가 — 받는 자리의 층(``Agent.received`` 가 훑는 <계정>\\<폴더>\\<시각 번호>\\<파일>)에서
     폴더가 ``CHECKOUT_FOLDER`` 이고 이름에 그 문서 열쇠가 든 파일. 아니면 ``ArgsError``, 오피스 꼴이 아니면 ``EcmError``. 편집 패스는
@@ -218,14 +251,14 @@ class Agent:
 
         에이전트는 파일을 다 쓴 뒤에 OK 를 낸다 — 큰 파일은 받는 데 1 분을 넘긴다(references/SOURCES.md 의 ``RECEIVE_QUIET`` 줄). 그래서 OK 를
         ``RECEIVE_QUIET`` 씩 기다리되 그동안 받는 자리의 새 파일이 커졌으면 한 번 더 기다린다.
-        에이전트가 끝내 말이 없으면 무응답이다 — 아무 파일도 안 섰으면 메일 첨부의 머리 열쇠가 흔한 까닭이라 그 길을 이르고, 파일이
+        에이전트가 끝내 말이 없으면 무응답이다 — 이 문서의 파일이 안 섰으면 메일 첨부의 머리 열쇠가 흔한 까닭이라 그 길을 이르고, 파일이
         섰으면 그 파일은 받다 멈춘 것일 수 있어(다 받은 크기를 이 손은 모른다) 읽지 않고 그렇게 이른다."""
         line = download_line(ticket, action)
         before = self.received(folder)
         try:
             answer = ws_exchange(self.url, line, timeout=RECEIVE_QUIET, keep_waiting=self._growing(folder, before))
         except AgentTimeout as exc:
-            landed = sorted(self.received(folder) - before)
+            landed = received_for(self.received(folder) - before, ticket)
             if not landed:
                 raise AgentError(no_answer_word(exc, action), stepped=True) from exc
             raise AgentError(f"{exc} — 받는 자리에 {landed[0].name} 이 섰지만 에이전트가 받기를 끝냈다고 하지 않아 다 받은 파일인지 모른다"
@@ -251,23 +284,31 @@ class Agent:
         return grew
 
     def _wait_received(self, folder: str, before: set[pathlib.Path], ticket: Ticket, file_timeout: float) -> pathlib.Path:
-        """``folder`` 아래 ``before`` 에 없던 받은 파일이 생겨 크기가 두 번 같게 볼 때까지 기다려 그 경로를 낸다 — 시한을 넘기면
-        ``AgentError``. 이름이 표의 파일 이름과 같은 것을 먼저 고른다."""
-        deadline = time.monotonic() + file_timeout
-        last: tuple[pathlib.Path, int] | None = None
+        """``folder`` 아래 ``before`` 에 없던 이 문서의 파일(``received_for``)이 생겨 크기가 두 번 같게 볼 때까지 기다려 그 경로를 낸다 —
+        시한을 넘기면 ``AgentError``. 다른 문서의 파일만 섰으면 그것을 집지 않고 이름을 댄다.
+
+        이 문서의 것은 없고 이름으로 못 가리는 파일(``keyless``)만 서서 ``NAME_QUIET`` 동안 그대로면 시한을 다 안 기다린다 — 보기는 그 사이
+        새로 선 파일이 그것 하나뿐일 때 받고, 여럿이면 멈춘다. 편집은 하나여도 안 받는다 — 고치기 · 올리기 · 편집취소가 다 이름 속 열쇠로
+        그 문서를 알아봐, 받아도 못 올리고 남의 문서면 그 문서를 고친다."""
+        deadline, quiet = time.monotonic() + file_timeout, min(NAME_QUIET, file_timeout / 2)
+        last, since = [], time.monotonic()
         while time.monotonic() < deadline:
-            fresh = sorted(self.received(folder) - before, key=lambda f: (f.name != ticket.file_name, f.name))
-            if fresh:
-                target = fresh[0]
-                try:
-                    size = target.stat().st_size
-                except OSError:
-                    size = -1
-                if size > 0 and last == (target, size):
-                    return target
-                last = (target, size)
+            fresh = self.received(folder) - before
+            mine = received_for(fresh, ticket)
+            seen = [(f, size_now(f)) for f in mine[:1] or sorted(fresh)]
+            if not seen or seen != last or any(size <= 0 for _, size in seen):
+                last, since = seen, time.monotonic()
+            elif mine:
+                return mine[0]
+            elif time.monotonic() - since >= quiet and (loose := keyless(fresh, ticket)):
+                if folder == VIEW_FOLDER and len(fresh) == 1:
+                    return loose[0]
+                raise AgentError(f"ECM 에이전트가 OK 를 냈는데 받는 자리에 선 {', '.join(sorted(f.name for f in fresh))} 에 이 문서의 열쇠가 든 "
+                                 "이름이 없어, 이 문서의 파일인지 못 가려 안 썼다 — 떠 있는 그 창은 사람이 보고 닫는다")
             time.sleep(POLL)
-        raise AgentError(f"ECM 에이전트가 OK 를 냈는데 {file_timeout:.0f} 초 안에 {self.docs_root} 아래 {folder} 에 받은 파일이 안 생겼다")
+        others = ", ".join(sorted(f.name for f in self.received(folder) - before))
+        raise AgentError(f"ECM 에이전트가 OK 를 냈는데 {file_timeout:.0f} 초 안에 {self.docs_root} 아래 {folder} 에 이 문서의 받은 파일이 안 생겼다"
+                         + (f"(그 사이 선 {others} 은 이름에 이 문서의 열쇠가 없어 안 썼다)" if others else ""))
 
     def download_view(self, ticket: Ticket, *, file_timeout: float = FILE_TIMEOUT) -> pathlib.Path:
         """보기로 받는다 — 읽기 전용으로 뜬다."""
@@ -284,11 +325,13 @@ class Agent:
 
     def upload_new(self, path: pathlib.Path) -> tuple[str, str]:
         """새 문서로 올릴 파일을 서버 임시 자리에 올린다 — 화면의 등록 저장이 먼저 부르는 줄. (서버 자리, 서버 파일 이름)을 낸다.
-        로컬 파일은 지우지 않는다(화면은 설정에 따라 지운다 — 이 손은 그 걸음을 안 한다)."""
+        로컬 파일은 지우지 않는다(화면은 설정에 따라 지운다 — 이 손은 그 걸음을 안 한다). 답은 파일 크기에 맞춰 기다린다
+        (``UPLOAD_SLOWEST``) — 에이전트는 올리기를 끝낸 뒤에 답한다."""
         text = str(path)
         if any(ch < " " or ch == "|" for ch in text):
             raise AgentError("올릴 파일 경로에 제어 글자나 「|」가 들어 에이전트에 보내지 않는다")
-        answer = ws_exchange(self.url, AGENT_UPLOAD + AGENT_FIELD_SEPARATOR + REGISTER_ROW + "|" + text)
+        answer = ws_exchange(self.url, AGENT_UPLOAD + AGENT_FIELD_SEPARATOR + REGISTER_ROW + "|" + text,
+                             timeout=AGENT_TIMEOUT + path.stat().st_size / UPLOAD_SLOWEST)
         try:
             got = json.loads(answer)
         except json.JSONDecodeError as exc:

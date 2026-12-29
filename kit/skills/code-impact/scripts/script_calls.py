@@ -1,4 +1,4 @@
-"""파워셸 · 셸 파일의 부름 사실 — 함수 정의 · 이름으로 부른 명령 · 파일 싣기를 줄 번호째 읽고, 부름마다 그 이름이 가리키는 정의를 고른다.
+"""파워셸 · 셸 스크립트에서 부른 이름이 어느 파일의 어느 함수인지 같은 파일 · 함께 실린 파일의 차례로 찾아 정하고, 하나로 못 정하면 잇지 않는다 — 셸은 여기서 읽고 파워셸은 `ps_reader.ps1` 이 읽어 준다.
 
 채움 손(``graph_fill.py``)이 부른다. 파워셸은 PowerShell 자신의 구문 나무(곁의 ``ps_reader.ps1``)로, 셸은 따옴표 · 주석 · here-doc 을
 가린 글에서 명령 자리의 낱말로 읽는다 — graphify 의 셸 읽기(tree-sitter-bash)는 몇 꼴(``${x%]}`` 따위)에서 오류를 내고 그 뒤 수백 줄의
@@ -29,7 +29,7 @@ import subprocess
 PS_EXTS = (".ps1", ".psm1")
 SH_EXTS = (".sh", ".bash")
 PS_READER = pathlib.Path(__file__).resolve().parent / "ps_reader.ps1"
-PS_TIMEOUT = 300
+PS_TIMEOUT = 300  # 파워셸 파일들을 읽는 한 번의 시한(초)
 SH_NAME = r"[A-Za-z_][\w-]*"
 SH_DEF = re.compile(rf"(?m)^[ \t]*(?:function[ \t]+(?P<a>{SH_NAME})[ \t]*(?:\([ \t]*\))?|(?P<b>{SH_NAME})[ \t]*\([ \t]*\))[ \t]*(?:\n[ \t]*)?(?P<open>[{{(])")
 SH_LOAD = re.compile(r"(?:^\s*|[;&|]\s*|\b(?:then|do|else)\s+)(?:\.|source)\s+(?P<path>\S+)")

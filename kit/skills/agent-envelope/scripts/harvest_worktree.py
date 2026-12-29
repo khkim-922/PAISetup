@@ -1,4 +1,4 @@
-"""레인 작업 트리 거두기 — 레인의 커밋은 커밋째 본 사본에 얹고, 커밋 안 한 파일은 복사하며, 본 사본도 그 사이 바꾼 것은 손에 남긴다.
+"""끝난 레인의 작업 트리를 본 사본에 거둔다 — 커밋은 하나씩 그대로 얹고 커밋 안 한 파일은 복사하며, 충돌한 커밋은 되물리고 본 사본도 바꾼 파일은 그대로 남겨 다음에 할 일을 대고, 레인의 인계 초안은 빼며, 남은 것이 없을 때만 트리와 가지를 걷는다.
 
     python harvest_worktree.py <트리> [--into <본 사본>] [--merge] [--dry-run] [--remove [--force]]
 
@@ -6,6 +6,7 @@
   1. 트리의 출발점(본 사본 HEAD 와의 공통 조상)을 잡고, 본 사본이 그 사이 바꾼 파일을 센다 — 출발점 뒤의 커밋과 지금 작업 사본의 변경
   2. 레인이 커밋한 것 가운데 본 사본에 같은 고침이 아직 없는 커밋을 오래된 것부터 본 사본 HEAD 위에 하나씩 얹는다(`git cherry-pick`).
      못 얹은 커밋(충돌 · 본 사본의 커밋 안 한 변경과 겹침)은 그 얹기를 되물려 본 사본을 얹기 전 꼴로 두고, 거기서 멈춘다 — 종료 1.
+     본 사본에 담아 둔(staged) 변경이 있으면 시작하지 않고 멈춘다 — 얹어 보지도 않은 커밋이라 `--force` 로도 안 걷는다.
      이미 든 고침은 「같다」로 둔다(두 번째 부름 · 손으로 얹은 뒤).
      충돌이 다 생성기가 짓는 자리(뽑은 자리)에만 있으면 멈추지 않고 푼다 — 저장소 선언(`.githooks/gates.conf`)의 [drawn] 절이
      생성기를 댈 때만이다. 충돌한 덩어리를 본 사본 쪽으로 · 레인 쪽으로 각각 풀어 둘 다 그 생성기로 다시 그리고, 둘이 같으면(생성기가
@@ -16,16 +17,17 @@
          redraw = <뽑은 자리를 다시 그리는 명령>
          check = <그 생성기의 검사 — 0 이 맞다>
      명령은 셸 없이 낱말로 갈라 저장소 뿌리에서 띄우고(따옴표는 셸처럼 · `#` 부터는 주석), 첫 낱말이 `python` 이면 이 손을 띄운 해석기로 띄운다
-  3. 레인이 커밋 안 한 파일 — 레인의 인계 초안(이름에 인계 표지 · 본 사본에 없는 파일)은 안 옮기고 그렇다고 댄다. 본 사본과 이미
-     같으면 「같다」로 두고, 겹치지 않으면 바이트 그대로 복사하고(레인이 지운 것은 지운다) 해시로 같음을 본다. 겹친 파일은 손대지 않고 양쪽을 볼 명령을 댄다 — 어떻게 얹나는 사람의 판단이다.
+  3. 레인이 커밋 안 한 파일 — 레인의 인계 초안(`HANDOFF-<꼬리>.md` 꼴 · 본 사본에 없는 파일)은 안 옮기고 그렇다고 대며 손에 남은 것으로
+     센다(커밋에 든 초안도 같다). 본 사본과 이미 같으면 「같다」로 두고, 겹치지 않으면 바이트 그대로 실행 비트까지 복사하고(레인이 지운
+     것은 지운다) 해시로 같음을 본다. 겹친 파일은 손대지 않고 양쪽을 볼 명령을 댄다 — 어떻게 얹나는 사람의 판단이다.
      `--merge` 면 겹친 파일 가운데 양쪽이 고치기만 한 것을 파일마다 3-way 로 얹는다(`git merge-file` — 출발점 판이 바탕). 충돌이
      난 파일은 표식을 남긴 채 손에 남긴다. 본 사본에 커밋 안 한 변경이 있는 파일과 더하기 · 지우기가 엇갈린 파일은 안 얹는다
   4. 복사한 글 파일에서 충돌 표식(`<<<<<<<` 로 열리고 `=======` · `>>>>>>>` 가 따르는 것)을 찾는다
-  5. `--remove` 면 못 얹은 커밋 · 겹침 · 어긋남 · 표식이 없을 때만 트리와 그 브랜치를 걷는다. 손으로 얹은 뒤에는 `--force` 를 같이
-     준다 — 얹었는지는 기계가 못 가른다. 잠긴 트리(레인이 도는 중)는 `--force` 로도 안 걷고 말한다.
+  5. `--remove` 면 못 얹은 커밋 · 겹침 · 어긋남 · 표식 · 안 실은 인계 초안이 없을 때만 트리와 그 브랜치를 걷는다. 손으로 얹거나 초안을
+     본 뒤에는 `--force` 를 같이 준다 — 얹었는지 · 봤는지는 기계가 못 가른다. 잠긴 트리(레인이 도는 중)는 `--force` 로도 안 걷고 말한다.
      `--into` 없는 `--remove` 는 첫 worktree 에 얹을 레인 커밋이 다른 worktree 하나에 이미 다 들었으면 그 worktree 를 본 사본으로
      잡는다 — 다른 사본에 거둔 레인을 걷기만 하는 부름이다. 거두기의 끝 줄은 본 사본을 `--into` 로 박은 걷기 명령을 댄다
-종료 — 0 다 거뒀다 · 1 손에 남은 것이 있다(못 얹은 커밋 · 겹침 · 해시 어긋남 · 충돌 표식 · 잠긴 트리) · 2 못 쟀다(트리가 아니다 ·
+종료 — 0 다 거뒀다 · 1 손에 남은 것이 있다(못 얹은 커밋 · 겹침 · 인계 초안 · 해시 어긋남 · 충돌 표식 · 잠긴 트리) · 2 못 쟀다(트리가 아니다 ·
   git 이 졌다) · 4 부르는 법이 틀렸다
 안 하는 것 — 레인 가지의 병합 커밋은 안 얹는다 · 본 사본을 밀지 않는다.
 커밋은 커밋째 · 파일은 바이트 복사인 까닭 · 임시 커밋 없이 파일마다 합치는 까닭 · 뽑은 자리 충돌을 두 쪽 다 다시 그려 가르는 까닭은
@@ -52,6 +54,9 @@ MARK_OPEN, MARK_MID, MARK_CLOSE = '<<<<<<< ', '=======', '>>>>>>> '
 TEXT_SCAN_MAX = 4 * 1024 * 1024   # 충돌 표식을 찾을 글 파일의 크기 한도 — 그보다 크면 안 본다고 말한다
 HARNESS_TREES = '/'.join(common.HARNESS_TREES) + '/'   # 본 사본의 변경을 셀 때 뺀다(다른 레인의 트리다)
 NUL = chr(0)
+# 레인의 인계 초안 파일 이름 — 표지로 여는 글 파일만이다(`HANDOFF.md` · `HANDOFF-lane-3.md`). 이름 가운데 그 낱말이 든 코드 · 글은 산출물이다
+DRAFT_RE = re.compile(re.escape(common.HANDOFF_MARK) + r'([-_. ].*)?\.(md|txt)')
+EXEC_BIT = stat.S_IXUSR   # git 이 싣는 실행 비트는 임자 것 하나다
 COMMIT_RE = re.compile(r'[0-9a-f]{40}|[0-9a-f]{64}')   # 커밋 해시(SHA-1 · SHA-256)
 MERGE_CONFLICTS_MAX = 127   # `git merge-file` 이 충돌 수로 내는 끝값 — 충돌 수는 127 에서 잘리고, 오류(-1)는 종료 값으로 255 가 된다
 # 저장소 선언 — 게이트 씨앗이 저장소마다 읽는 자리다. 거두기는 그 가운데 생성기를 대는 절 하나만 읽는다(머리말 차례 2)
@@ -62,7 +67,7 @@ PYTHON_WORD = 'python'   # 선언의 명령이 이 낱말로 열리면 이 손�
 REGULAR_MODES = ('100644', '100755')   # 다시 그려 풀 수 있는 파일 — 보통 파일(실행 비트는 세 판이 같아야 한다)
 STAGES = (2, 1, 3)   # `git merge-file` 이 받는 차례 — 본 사본(2) · 바탕(1) · 레인(3)
 SIDES = ('--ours', '--theirs')   # 충돌한 덩어리를 푸는 두 쪽 — 앞이 본 사본 쪽이고, 담는 것은 그쪽이다
-CONFLICT_SHOWN = 3   # 까닭에 이름을 댈 파일 수 — 그 위는 수로만 댄다
+CONFLICT_SHOWN = 3   # 못 얹은 까닭에 이름을 대는 파일의 수 — 그 위는 수로만 댄다
 
 
 class GitFailed(Exception):
@@ -145,9 +150,16 @@ def lane_commits(main, main_head, tree_head):
 
 
 def is_draft(main, path):
-    """레인의 인계 초안인가 — 이름에 인계 표지(`common.HANDOFF_MARK`)를 들고 본 사본 HEAD 에 없는 파일이다. 레인이 창이 차기 전에 트리에
-    남긴 앎이라 본 사본의 몫이 아니다. 본 사본이 이미 든 같은 이름은 초안이 아니다."""
-    return common.HANDOFF_MARK in Path(path).name.upper() and git_run(main, 'cat-file', '-e', f'HEAD:{path}').returncode != 0
+    """레인의 인계 초안인가 — 이름이 초안 꼴(`DRAFT_RE`)이고 본 사본 HEAD 에 없는 파일이다. 레인이 창이 차기 전에 트리에 남긴 앎이라 본
+    사본의 몫이 아니다. 본 사본이 이미 든 같은 이름은 초안이 아니다. 안 실은 초안은 손에 남은 것으로 센다(`left_drafts`)."""
+    return DRAFT_RE.fullmatch(Path(path).name) is not None and git_run(main, 'cat-file', '-e', f'HEAD:{path}').returncode != 0
+
+
+def left_drafts(seat, lane):
+    """본 사본에 안 실은 인계 초안들 — 레인의 커밋이나 작업 변경(`lane`)에 들고 트리에 아직 있는 것. 트리를 걷으면 함께 사라진다."""
+    main, tree = seat['main'], seat['tree']
+    committed = zsplit(git(main, 'diff', '--name-only', '--no-renames', '-z', seat['base'], seat['tree_head']))
+    return sorted(p for p in {*committed, *lane} if is_draft(main, p) and (tree / p).is_file())
 
 
 def drafts_of(main, commit):
@@ -156,10 +168,18 @@ def drafts_of(main, commit):
     return [n for n in names if is_draft(main, n)], names
 
 
+def has_staged(main):
+    """본 사본에 담아 둔(staged) 변경이 있나."""
+    return git_run(main, 'diff', '--cached', '--quiet').returncode != 0
+
+
 def carry_without(main, commit, drafts, subject, tell):
     """초안과 섞인 레인 커밋을 초안을 뺀 채 얹는다 — ('carried' | 'same' | 'stuck', 까닭). 얹기를 커밋 없이 연 뒤 초안 자리를 색인 ·
     작업 사본에서 걷고(초안이 앞 커밋에 있어 본 사본에 없으면 그 자리의 충돌도 이것으로 풀린다) 남은 충돌이 없으면 같은 메시지로
-    커밋한다 — 본 사본의 커밋 훅이 돈다. 다른 충돌이 남으면 되물려 얹기 전 꼴로 둔다."""
+    커밋한다 — 본 사본의 커밋 훅이 돈다. 다른 충돌이 남으면 되물려 얹기 전 꼴로 둔다. 본 사본에 담아 둔 변경이 있으면 시작하지 않는다 —
+    여느 `git cherry-pick` 은 스스로 거절하지만 `--no-commit` 은 안 거절해, 부모의 고침이 레인 커밋에 섞이거나 되물릴 때 지워진다."""
+    if has_staged(main):
+        return 'stuck', '본 사본에 담아 둔(staged) 변경이 있다'
     p = git_run(main, 'cherry-pick', '--no-commit', commit)
     why = (p.stderr or p.stdout).decode('utf-8', 'replace').strip().splitlines()
     why = why[0] if why else 'git cherry-pick 이 졌다'
@@ -403,6 +423,18 @@ def entry_of(blocks, tree):
     return None
 
 
+def same_exec(src, dst):
+    """두 파일의 실행 비트가 같나 — 윈도에는 실행 비트가 없어 늘 같다."""
+    return os.name == 'nt' or not (src.stat().st_mode ^ dst.stat().st_mode) & EXEC_BIT
+
+
+def copy_exec(src, dst):
+    """`src` 의 실행 비트를 `dst` 에 옮긴다 — 켤 때는 읽을 수 있는 자리(임자 · 묶음 · 남)에만 켠다. 다른 권한은 그대로 둔다."""
+    if not same_exec(src, dst):
+        mode = stat.S_IMODE(dst.stat().st_mode)
+        dst.chmod(mode | (mode & 0o444) >> 2 if src.stat().st_mode & EXEC_BIT else mode & ~0o111)
+
+
 def sha(path):
     h = hashlib.sha256()
     with open(path, 'rb') as f:
@@ -460,8 +492,10 @@ SAY = {
     'markers-unread': '· 충돌 표식을 안 봤다  {path} (글이 아니거나 크다)', 'markers': '⚠ 충돌 표식  {path}:{detail}',
     'dry-remove': '(dry-run) 걷기는 안 한다', 'blocked': '걷지 않는다 — 손에 남은 것이 {detail} 이다',
     'blocked-overlaps': '걷지 않는다 — 손에 남은 것이 {detail} 이다 (겹친 파일을 손으로 얹었으면 --force)',
+    'blocked-drafts': '걷지 않는다 — 손에 남은 것이 {detail} 이다 (안 실은 인계 초안 {path} — 초안을 다 봤고 겹친 파일도 손으로 얹었으면 --force)',
     'forced-stuck': '못 얹은 커밋 {detail} 은 손으로 얹은 것으로 보고 걷는다(--force)',
     'forced-overlaps': '겹침 {detail} 은 손으로 얹은 것으로 보고 걷는다(--force)',
+    'forced-drafts': '안 실은 인계 초안 {path} 은 다 본 것으로 보고 트리와 함께 걷는다(--force)',
     'locked': '걷지 않는다 — 트리가 잠겨 있다(레인이 아직 도는가). 끝났으면: git -C "{main}" worktree unlock "{tree}"',
     'not-listed': '✗ 본 사본의 worktree 목록에 이 트리가 없다 — 손으로 본다: git -C "{main}" worktree list',
     'removed': '걷음  {tree}', 'branch-kept': '브랜치 {path} 는 다른 트리가 쓰고 있어 둔다', 'branch-removed': '브랜치 {path} 걷음',
@@ -572,7 +606,7 @@ def carry_commits(main, todo, dry, drawn, tell):
 
 def move_files(seat, lane, moved, moved_dirs, dry):
     """레인이 커밋 안 한 파일을 옮긴다 → 상태 줄들. 이미 같은 것은 둔다 · 본 사본도 바꾼 것은 겹침으로 둔다 · 지운 것은 지운다 ·
-    나머지는 바이트째 복사하고 해시로 본다(파일마다 원본 해시는 한 번). dry-run 은 안 바꾼다."""
+    나머지는 바이트째 실행 비트까지 복사하고 해시로 본다(파일마다 원본 해시는 한 번). dry-run 은 안 바꾼다."""
     tree, main, said = seat['tree'], seat['main'], []
     for path in sorted(lane):
         kind, src, dst = lane[path], tree / path, main / path
@@ -581,7 +615,7 @@ def move_files(seat, lane, moved, moved_dirs, dry):
             said.append(('gone', path, ''))
             continue
         src_sha = sha(src) if kind != 'D' and src.is_file() and dst.is_file() else None
-        if src_sha and src_sha == sha(dst):
+        if src_sha and src_sha == sha(dst) and same_exec(src, dst):
             said.append(('same-file', path, ''))
             continue
         if path in moved or any(path.startswith(d) for d in moved_dirs):
@@ -600,6 +634,7 @@ def move_files(seat, lane, moved, moved_dirs, dry):
             continue
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dst)
+        copy_exec(src, dst)
         said.append(('copied' if (src_sha or sha(src)) == sha(dst) else 'copied-differs', path, ''))
     return said
 
@@ -611,6 +646,8 @@ def merge_overlaps(seat, overlaps, lane, moved, dry):
         src, dst = tree / path, main / path
         if lane[path] != 'M' or path not in moved or not (src.is_file() and dst.is_file()):
             said.append(('merge-shape', path, ''))
+        elif not same_exec(src, dst):
+            said.append(('merge-refused', path, '실행 비트가 두 쪽에서 다르다 — 어느 쪽이 맞나는 손으로 정한다'))
         elif dry:
             said.append(('dry-merge', path, ''))
         else:
@@ -671,15 +708,17 @@ def unlink_modules(tree):
         top.rmdir()
 
 
-def take_down(seat, pending, overlaps, stuck, force):
-    """트리와 그 브랜치를 걷는다 → 상태 줄들. 손에 남은 것이 있으면 안 걷고, 목록에서 사라졌거나 잠긴 트리(레인이 도는 중)는 `--force`
+def take_down(seat, pending, overlaps, drafts, stuck, force):
+    """트리와 그 브랜치를 걷는다 → 상태 줄들. 손에 남은 것(안 실은 인계 초안 `drafts` 도)이 있으면 안 걷고, 목록에서 사라졌거나 잠긴 트리(레인이 도는 중)는 `--force`
     로도 안 걷는다(`not-listed` · `locked` — 부른 쪽이 그것을 남은 것으로 센다). 브랜치는 다른 트리가 쓰지 않을 때만 걷는다. 잠금과 쓰임은
     걷기 바로 앞에 worktree 목록을 다시 읽어 본다 — 얹고 옮기는 사이 레인이 트리를 잠갔을 수 있다."""
     main, tree, branch = seat['main'], seat['tree'], seat['branch']
-    blockers = pending + ([] if force else overlaps)
+    blockers = pending + ([] if force else overlaps + drafts)
     if blockers:
-        return [('blocked-overlaps' if overlaps else 'blocked', '', len(blockers))]
+        return [('blocked-drafts', named(drafts), len(blockers)) if drafts and not force
+                else ('blocked-overlaps' if overlaps else 'blocked', '', len(blockers))]
     said = ([('forced-stuck', '', len(stuck))] if stuck else []) + ([('forced-overlaps', '', len(overlaps))] if overlaps else [])
+    said += [('forced-drafts', named(drafts), '')] if drafts else []
     blocks = worktree_blocks(main)
     entry = entry_of(blocks, tree)
     if entry is None:
@@ -723,8 +762,11 @@ def header_line(seat, todo):
             + (f' (출발점에서 {seat["ahead"]} 커밋 앞)' if seat['ahead'] != '0' else '') + (f' · 얹을 레인 커밋 {len(todo)}' if todo else ''))
 
 
-def stuck_line(count, head):
-    """못 얹은 커밋에서 멈춘 판의 말 — 남은 수와 다음 걸음(본 사본 HEAD 위로 다시 세우게 한다)."""
+def stuck_line(count, head, staged):
+    """못 얹은 커밋에서 멈춘 판의 말 — 남은 수와 다음 걸음(본 사본 HEAD 위로 다시 세우게 한다 · 본 사본에 담아 둔 변경이 있으면 그것부터)."""
+    if staged:
+        return (f'남은 것 — 못 얹은 커밋 {count}. 본 사본에 담아 둔(staged) 변경이 있어 얹지 않았고 커밋 안 한 파일은 안 옮겼다.\n'
+                '다음: 그 변경을 커밋하거나 `git restore --staged` 로 내린 뒤 다시 거둔다')
     return (f'남은 것 — 못 얹은 커밋 {count}. 이 부름이 연 얹기는 되물렸고 커밋 안 한 파일은 안 옮겼다.\n'
             f'다음: 그 레인에 이어 물어 제 가지를 본 사본 HEAD({head}) 위로 다시 세우게(rebase) 한 뒤 '
             f'다시 거둔다. 손으로 얹었으면 다시 부른다 — 이미 든 고침은 「같다」로 센다')
@@ -737,11 +779,13 @@ def remove_command(seat, merge, force):
                        *(['--merge'] if merge else []), '--remove', *(['--force'] if force else [])])
 
 
-def closing_lines(left, dry, remove, carried, seat, merge):
+def closing_lines(left, drafts, dry, remove, carried, seat, merge):
     """끝 말 — 남은 것이 있으면 그 수와 다음 걸음, 없으면 다 거뒀다(또는 dry-run) · 커밋을 얹었으면 얹은 나무를 재라는 말. 걷는 걸음은
     그대로 칠 명령(`remove_command`)으로 댄다."""
     if left:
-        return [f'남은 것 {len(left)} — 겹친 파일은 손으로 얹고, 다 얹으면 트리를 걷는다: {remove_command(seat, merge, True)}']
+        steps = [f'안 실은 인계 초안({named(drafts)})은 열어 보고'] if drafts else []
+        steps += ['겹친 파일은 손으로 얹고, 다 얹으면'] if len(left) > len(drafts) else ['다 봤으면']
+        return [f'남은 것 {len(left)} — {", ".join(steps)} 트리를 걷는다: {remove_command(seat, merge, True)}']
     lines = ['dry-run — 아무것도 바꾸지 않았다'] if dry else ([] if remove else [f'다 거뒀다 — 트리는 이것으로 걷는다: {remove_command(seat, merge, False)}'])
     return lines + (['다음: 레인들을 다 얹은 뒤 얹은 나무를 한 번 잰다 — 레인의 게이트는 제 트리만 쟀다'] if carried else [])
 
@@ -768,6 +812,7 @@ def run(a):
     tree, main, tag = seat['tree'], seat['main'], DRY_TAG if a.dry_run else ''
     lane = worktree_changes(tree)
     loose = sorted(path for path, kind in lane.items() if kind != 'D' and is_draft(main, path))
+    held = left_drafts(seat, lane)
     lane = {path: kind for path, kind in lane.items() if path not in loose}
     moved, moved_dirs = moved_in_main(main, seat['base'], seat['main_head'])
     todo, drafts = carryable(main, seat['main_head'], seat['tree_head'])
@@ -781,8 +826,9 @@ def run(a):
     if unused:
         print(say(seat, tag, ('decl-unused', '', unused)))
     stuck, carried = carry_commits(main, todo, a.dry_run, drawn, lambda row: print(say(seat, tag, row), flush=True))
-    if stuck and not (a.remove and a.force):
-        print(stuck_line(len(stuck), short_head(main)))
+    staged = bool(stuck) and has_staged(main)
+    if stuck and (staged or not (a.remove and a.force)):
+        print(stuck_line(len(stuck), short_head(main), staged))
         return 1
     if not lane and not todo:
         print('레인이 손댄 것이 없다')
@@ -798,11 +844,11 @@ def run(a):
     said += rows
     pending, overlaps = words_of(said, PENDING_WORDS), overlaps_of(said)
     if a.remove:
-        rows = [('dry-remove', '', '')] if a.dry_run else take_down(seat, pending, overlaps, stuck, a.force)
+        rows = [('dry-remove', '', '')] if a.dry_run else take_down(seat, pending, overlaps, held, stuck, a.force)
         show(say(seat, tag, row) for row in rows)
         pending += [TAKE_DOWN_LEFT[word] for word, _, _ in rows if word in TAKE_DOWN_LEFT]
-    left = pending + ([] if (a.remove and a.force) else overlaps)
-    show(closing_lines(left, a.dry_run, a.remove, carried, seat, a.merge))
+    left = pending + ([] if (a.remove and a.force) else overlaps + held)
+    show(closing_lines(left, held, a.dry_run, a.remove, carried, seat, a.merge))
     return 1 if left else 0
 
 
@@ -814,7 +860,7 @@ def main():
     ap.add_argument('--merge', action='store_true', help='겹친 파일 가운데 양쪽이 고치기만 한 것을 파일마다 3-way 로 얹는다(git merge-file)')
     ap.add_argument('--dry-run', action='store_true', help='무엇을 할지만 찍고 아무것도 안 바꾼다')
     ap.add_argument('--remove', action='store_true', help='다 거뒀으면 트리와 그 브랜치를 걷는다')
-    ap.add_argument('--force', action='store_true', help='--remove 와 함께 — 겹친 파일을 손으로 얹었으면 겹침이 남아도 걷는다')
+    ap.add_argument('--force', action='store_true', help='--remove 와 함께 — 겹친 파일을 손으로 얹었고 인계 초안을 다 봤으면 그것이 남아도 걷는다')
     try:
         a = ap.parse_args()
     except SystemExit as e:

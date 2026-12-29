@@ -1,4 +1,5 @@
-"""보낸 사람 신원 — 주소 하나 → 그 사람의 신원 한 줄(이름 · 회사 · 부서 경로 · 직급 · 직책 · 장 · 사번 · 근무지 · 담당업무)을 코드가 짓는 손.
+"""메일 보낸 분의 주소로 회사 · 부서 경로 · 직급 · 직책 · 담당업무를 지어 적어 둔다 — 한 번에 서버에 묻는 주소 수, 여럿이 쓰는 주소와 못 찾은 주소의 말, 어느 회사 조직도를 미리 받나, 쓰는 사람의 회사와 업무 묶음(설치기가 부서 스킬을 놓는
+근거)을 가리는 법과 그 답을 며칠 믿나가 여기서 정해진다. 읽기만 하고, 전화 · 휴대 전화 · 사진은 어디에도 안 쓴다.
 
 부르는 꼴::
 
@@ -18,7 +19,8 @@
 
 내는 것 — ``lookup`` 은 ``{"format", "session", "asked", "people": {주소(소문자): 신원}}``. 신원의 칸은 ``references/DESIGN.md`` 「신원 한
 줄의 꼴」 이 든다.
-종료 값 — 0 냈다 · 1 ``pull`` 이 회사 하나를 못 받았다(받은 것은 받았다) · 세션 받는 손이 고장났다 · 2 인자가 틀렸다 · 3 사내 세션이 없다 · 끊겼다(그때도 ``lookup`` 은 표로 선 신원을 다 내고 나머지는 「모름」 이다).
+종료 값 — 0 냈다 · 1 ``pull`` 이 회사 하나를 못 받았다(받은 것은 받았다) · 세션 받는 손이 고장났다 · 2 인자나 메일함 주소가 틀렸다 · 3 사내 세션이 없다 · 끊겼다(2 · 3 에도 ``lookup`` 은 표로 선 신원을 다 내고
+나머지는 「모름」 이다).
 ``lookup`` 은 세션 파일을 있는 그대로만 쓴다(로그인 손을 안 띄운다) — 사람 없이 도는 쪽이 부르는 문이다. ``show`` · ``pull`` 은 대화에서
 부르는 문이라 세션이 끊겼으면 다른 사내 앱 명령처럼 다시 받는다.
 읽기만 한다 — 주소록 · 메일함을 안 바꾸고, 사람찾기의 보내기 · 문자 · 알림 주소를 안 부른다. 전화 · 휴대 전화 · 사진은 어디에도 안 쓴다.
@@ -164,7 +166,8 @@ def one_person(people) -> list:
 
 class Book:
     """한 부름이 쥐는 것 — 메일함(처음 물을 때 연다) · 고름마다 맨 위 회사 · 받은 나무 · 사람찾기 앱 · 서버에 물은 주소 수.
-    ``live`` 가 거짓이면(세션이 끊겼다) 더 묻지 않는다."""
+    ``live`` 가 거짓이면(세션이 끊겼거나 메일함을 못 열었다) 더 묻지 않는다. ``stop`` 은 세션이 아닌 까닭(메일함 주소가 틀렸다 …)으로 못 연
+    멈춤이다."""
 
     def __init__(self, session_file, most: int):
         self.session_file, self.most = session_file, most
@@ -176,6 +179,7 @@ class Book:
         self.renewed: set = set()
         self.asked = 0
         self.live = True
+        self.stop: Stop | None = None
         self.finder_down = False         # 사람찾기에 못 들어갔다 — 이 부름에서는 다시 안 들어가 본다(주소마다 SSO 를 두드리지 않게)
         self.lock = threading.RLock()   # 주소를 함께 물을 때 나무 · 맨 위 회사 · 셈 · 메일함 · 앱을 한 번만 세운다
 
@@ -354,8 +358,10 @@ def identities(book: Book, addrs: list[str]) -> dict:
             return None
         try:
             return {**build(book, addr, index, outside), "at": now}
-        except (inbox.SessionExpired, findpeople.SessionExpired, Stop):
+        except (inbox.SessionExpired, findpeople.SessionExpired):
             book.live = False
+        except Stop as stop:
+            book.live, book.stop = False, book.stop if stop.code == EXIT_SESSION else stop
         except (inbox.MailboxError, findpeople.AppError, OSError, ValueError):
             pass
         return None
@@ -634,16 +640,25 @@ def cmd_lookup(args) -> int:
     book.live = book.session_file is not None
     people = identities(book, ep_command.text_lines(sys.stdin.read()))   # 한 줄에 하나 — 글 파일의 줄 꼴
     print(json.dumps({"format": IDENTITY_FORMAT, "session": book.live, "asked": book.asked, "people": people}, ensure_ascii=False))
-    return EXIT_OK if book.live or all(v["state"] != UNKNOWN for v in people.values()) else EXIT_SESSION
+    if book.live or all(v["state"] != UNKNOWN for v in people.values()):
+        return EXIT_OK
+    if book.stop is not None:
+        print(book.stop.said(), file=sys.stderr)   # 표준 출력은 JSON 한 장이다
+        return book.stop.code
+    return EXIT_SESSION
 
 
 def cmd_show(args) -> int:
-    """show — 준 주소들의 신원을 한 줄씩. 세션이 끊겼으면 다시 받는다."""
+    """show — 준 주소들의 신원을 한 줄씩. 세션이 끊겼으면 다시 받는다. 주소가 아닌 값이 하나라도 있으면 아무것도 안 묻고 멈춘다."""
+    if odd := [a for a in args.addr if "@" not in a]:
+        print(f"주소가 아니다: {' · '.join(odd)}. 다음: 이름 · 사번은 directory.py find --name 으로 찾고, 여기에는 메일 주소만 준다")
+        return EXIT_ARGS
+
     def once(session_file):
         book = Book(session_file, args.most)
         got = identities(book, args.addr)
         if not book.live:
-            raise inbox.SessionExpired("사내 세션이 끊겼다")
+            raise book.stop or inbox.SessionExpired("사내 세션이 끊겼다")
         for v in got.values():
             print(identity_line(v))
     ep_session.session_first(once, expired=(inbox.SessionExpired, findpeople.SessionExpired))
@@ -659,6 +674,10 @@ def cmd_units(args) -> int:
     return EXIT_SESSION if got == UNITS_UNKNOWN else EXIT_OK
 
 
+PULLED_NONE = ("없음 — 새로 받을 조직도가 없다(관리자가 조직도 판을 바꾼 뒤에만 다시 받는다). 방금 바뀐 인사는 directory.py find --name <주소> 로 "
+               "본다")
+
+
 def cmd_pull(args) -> int:
     """pull — 사람까지 미리 받는 판 가운데 낡은 것을 받는다. ``--unattended`` 면 세션 파일을 있는 그대로만 쓰고(로그인 손을 안 띄운다),
     아니면 세션이 끊겼을 때 다시 받는다."""
@@ -668,7 +687,7 @@ def cmd_pull(args) -> int:
         book = Book(session_file, 0)
         learn_company(book)
         done, failed[:] = pull(book, PULL_UNATTENDED_MOST if args.unattended else None)
-        print("받았다: " + (" · ".join(f"{c}({t})" for t, c in done) if done else "없음"))
+        print("받았다: " + (" · ".join(f"{c}({t})" for t, c in done) if done else "없음" if failed else PULLED_NONE))
         for tree, company, why in failed:
             print(f"못 받았다: {company}({tree}) — {why}")
     if args.unattended and not (read_note(kept_number()).asked and my_company()):

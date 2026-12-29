@@ -1,5 +1,5 @@
-"""시계와 보고 시각표를 걸고 · 바꾸고 · 보이고 · 내리는 `clock.py` 의 명령들 — 명령마다 `cmd_…(args, home)` 하나이고 종료 값은 0 됐다 · 1 멈췄다(끝
-줄이 다음 걸음을 말한다)다.
+"""보고 예약의 명령마다 할 일을 한다 — 시각과 띄울 앱을 재어 작업 스케줄러와 시각표에 걸고(말한 시각만 남기고 앞의 시각표를 통째로 바꾼다), 바꾸고, 내리고, 이메일 보고 · 문서함 읽기 · 쓰는 AI 를 켜고 끄고, 창에서 처음 고르신 시각을 걸고, 상태를 보이고, 설치 뒤 시계를 이 홈으로 옮기며 그때마다
+끝 줄을 말한다. 명령마다 `cmd_…(args, home)` 하나이고 종료 값은 0 됐다 · 1 멈췄다(끝 줄이 다음 걸음을 말한다)다.
 
 ⚠ `--chosen-at` 을 준 `away` · `ecm` · `copilot` 과 `window-times` 의 끝 줄 하나는 보고 창에 그대로 선다(`scripts/presses.py` 가 옮긴다). 누가 부르고
 프로그램이 무엇을 읽나는 `references/DESIGN-unattended.md` 「사람 없는 실행의 문」 표가 든다."""
@@ -39,6 +39,7 @@ import window_link as W
 
 BUILDING, MISSED = "building", "missed"                             # `status --json` 이 내는 열쇠 — 형제 스킬(company-work 의 now.py)이 읽는 계약
 UNSAVED = "[보고 예약 — 걸지 않았다: {why}. 다음: {retry}]"
+NOT_TAKEN_DOWN = "[보고 예약 — 내리지 못했다: 보고 시각표를 다른 손이 쥐고 있다({why}). 보고는 걸린 그대로다. 다음: 잠시 뒤 같은 명령을 다시 준다]"
 SCHEDULE_UNREAD = "걸려 있던 보고 시각표를 그 순간 못 읽었다({why})"
 TASK_REFUSED = "[예약 — 작업 스케줄러가 거절했다: {why}]"
 NO_CLI = ("띄울 명령줄을 못 찾았다{where} — Claude Code(claude)도 GitHub Copilot CLI(copilot)도 없다. 정한 시각의 보고는 그 가운데 하나로 "
@@ -192,7 +193,11 @@ def cmd_off(args, home: pathlib.Path) -> int:
     if args.dry_run:
         print("[보고 예약 — 내리지 않고 보이기만 한다]")
         return EXIT_OK
-    followed = S.take_down(home)
+    try:
+        followed = S.take_down(home)
+    except st.Unreadable as exc:
+        print(NOT_TAKEN_DOWN.format(why=exc))
+        return EXIT_STOPPED
     print("[보고 예약 — 걸려 있지 않았다]" if followed is None else f"[보고 예약 — 내렸다]{followed}{W.tell_window(home)}")
     return EXIT_OK
 
@@ -232,15 +237,15 @@ def cmd_away(args, home: pathlib.Path) -> int:
 def cmd_ecm(args, home: pathlib.Path) -> int:
     """문서함 읽기를 켜고 끈다(`switch_command` · `menu_switches.apply_ecm`)."""
     on = args.switch == "on"
-    return switch_command(args, home, "문서함 읽기", "켜면 아침 보고가 중요한 일의 문서함 첨부를 열어 요지를 단다" if on else
+    return switch_command(args, home, "문서함 읽기", "켜면 정한 시각의 보고가 중요한 일의 문서함 첨부를 열어 요지를 단다" if on else
                           "끄면 아침 보고에서 문서함 손을 통째로 막는다 — 문서함에 있는 첨부는 안 열고 카드에 못 열었다고 적는다. 대화로 부른 보고는 그대로 연다",
                           lambda chosen: M.apply_ecm(home, on, chosen))
 
 
 def cmd_copilot(args, home: pathlib.Path) -> int:
-    """일일 보고와 척척박사가 쓸 앱을 고른다 — 켜면 Copilot, 끄면 Claude(`switch_command` · `menu_switches.apply_app`)."""
+    """일일 보고와 Teams 에이전트가 쓸 앱을 고른다 — 켜면 Copilot, 끄면 Claude(`switch_command` · `menu_switches.apply_app`)."""
     on = args.switch == "on"
-    return switch_command(args, home, "쓰는 앱", f"아침 보고 · 바로 맡길 일 · 부탁하기 · Teams 의 척척박사를 {C.APP_BY[M.app_of(on)]} 한다",
+    return switch_command(args, home, "쓰는 앱", f"아침 보고 · 바로 맡길 일 · 부탁하기 · Teams 에이전트를 {C.APP_BY[M.app_of(on)]} 한다",
                           lambda chosen: M.apply_app(home, on, chosen))
 
 
@@ -430,7 +435,11 @@ def cmd_unregister(args, home: pathlib.Path) -> int:
     if args.dry_run:
         print(f"[예약 — 끄지 않고 보이기만 한다. 끄면: {shown(TB.delete_command(T.TASK_NAME))} · 보고 예약도 내린다]")
         return EXIT_OK
-    brief = " · 보고 예약도 내렸다" if S.clear(home) else ""
+    try:
+        brief = " · 보고 예약도 내렸다" if S.clear(home) else ""
+    except st.Unreadable as exc:
+        print(NOT_TAKEN_DOWN.format(why=exc))
+        return EXIT_STOPPED
     TB.ask(TB.delete_command(T.GIVE_BACK_TASK_NAME))   # 돌려줄 때에 깨는 한 번만의 작업 — 없으면 그뿐이다(돌고 나면 저절로 지워진다)
     done = TB.ask(TB.delete_command(T.TASK_NAME))
     if done.code != 0:

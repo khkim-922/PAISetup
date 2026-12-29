@@ -6,6 +6,10 @@ disable-model-invocation: true
 
 # Claude 에게 맡긴다 — 쓰기는 작업 자리 안만
 
+<!-- drawn:fix-line · 손으로 고치지 않는다 — scripts/skill-map.py 가 짓는다 -->
+> 고치는 일 — 이 스킬의 동작을 고치거나 코드를 찾는 일이면 `scripts/README.md` 한 장만 읽는다. 글을 고칠 일인지 코드를 고칠 일인지, 어느 파일의 어느 값인지가 거기서 정해진다
+<!-- /drawn:fix-line -->
+
 Codex 나 agy 가 Claude 를 부를 때의 러너다(Claude 안에서는 Agent 도구가 그 자리다). 권한은 부를 때 일에 맞춰 고르고(모드는
 `--help`), 고치기 레인의 작업 자리는 따로 세워 준다 — 본 트리를 주면 그 트리를 고친다.
 

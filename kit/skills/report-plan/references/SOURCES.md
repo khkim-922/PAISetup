@@ -30,6 +30,8 @@
 | `assets/outside-eye.md` | 우리가 지었다 — 파고들 때만 세우는 셋째 눈이 읽는 지시 |
 | `assets/steelman.md` | `red-team.md` 의 거울 — 뼈대 · 지킴 · 돌려줄 꼴이 같고, 렌즈 다섯(이름 · 기능 문장)과 등급 · 응축(Keystone · Reinforcement Hint)을 받침 쪽으로 뒤집었다. 렌즈마다 R 과 S 가 맞서게 하려는 짝이다 |
 
+지시서 넷(`outside` · `outside-eye` · `red-team` · `steelman`)은 일일 보고의 검토(daily-brief `unattended/review.md`)도 이름으로 연다 — 이름을 바꾸거나 합치면 그 글도 함께 고친다.
+
 원문에서 다듬은 자리 — 렌즈 이름 · 렌즈의 기능 문장 · 위로 금지 · 쓰는 자리의 맥락 · 인용이 앞서는 발견의 차례는 원문 글
 그대로 둔다. 바꾼 것은 아래뿐이다.
 

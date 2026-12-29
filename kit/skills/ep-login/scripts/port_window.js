@@ -1,10 +1,8 @@
-// 포트 창(디버깅 포트를 연 ep-login 의 Edge)에 사람의 평소 Edge 로그인을 빌려 준다 — 평소 Edge 가 디스크에 남긴 회사 쿠키가 메일에 서면 그
-// 쿠키를 포트 창에 넣고, 포트 창이 없으면 로그인 없이 창 없이 띄운 뒤 넣는다(창은 붙는 손이 제 것을 연다). 화면을 움직이는 손(메일 보내기 · 게시판 글쓰기)과 보고 창이
-// 새 로그인 없이 사람의 세션 위에서 돈다 — 평소 Edge 와 포트 창이 같은 쿠키를 함께 써도 사람의 메일은 산다(SOURCES 「잰 것」).
-// 평소 Edge 에는 아무것도 되쓰지 않고, 포트 창이 스스로 로그인하지 않는다.
+// 메일 보내기 · 게시판 글쓰기 · 보고 창이 쓰는 별도 Edge 창에 사람의 평소 로그인을 넣어 준다 — 그 창이 제 로그인으로 살아 있으면 안 건드리고, 창이 없으면 띄우며, 평소 로그인으로 메일이 안 서면 넣지 않고 그 까닭을 낸다.
 //
 // 부르는 꼴
 //   const { lend } = require('./port_window.js');  const got = await lend();   // { port, launched } · 못 빌렸으면 { why }
+//     lend(cfg, jar) — 메일에 이미 선 평소 Edge 의 쿠키 통을 쥔 쪽(입구 — 문서함 넘김이 새로 받은 쿠키가 들었다)은 그것을 준다
 //   node port_window.js                                                       // 파이썬 손(일일 보고)이 부른다
 //     종료 0 — 표준 출력의 끝 줄이 포트 창의 포트 · 2 — 못 빌렸다(평소 쿠키가 안 선다 · Edge 가 없다 · 포트가 안 열렸다), 까닭은 표준 오류 한 줄 · 1 도구 고장
 //
@@ -19,17 +17,21 @@ const LEND_APPS = ['domino'];        // 빌려 줄 만한가를 가르는 앱 �
 const LENT = { OK: 0, TOOL: 1, NOT_LENT: 2 };
 
 // 빌려 준다 — 포트 창이 떠 있고 그 쿠키로 메일이 서면 그대로 둔다(빌려 준 뒤 다시 부른 판 · 평소 쿠키를 다시 안 떠낸다). 아니면 평소 Edge 의
-// 쿠키가 메일에 서는지 보고, 서면 포트 창(없으면 띄운다)에 넣는다. 내는 것: { port, launched, lent } · 못 빌렸으면 { why }(사람이 읽는 한 줄 —
+// 쿠키가 메일에 서는지 보고, 서면 포트 창(없으면 띄운다)에 넣는다. 통(jar)을 받은 판은 두 물음을 건너뛰고 그 통을 넣는다 — 메일이 사는 포트 창도 SSO 토큰은
+// 낡았을 수 있다. 내는 것: { port, launched, lent } · 못 빌렸으면 { why }(사람이 읽는 한 줄 —
 // 포트 창은 그대로다). 도구 고장(CDP 가 오류로 답했다)은 던진다
-async function lend(cfg = settings()) {
+async function lend(cfg = settings(), jar = null) {
   // 받는 손을 늦게 싣는다 — 받는 손 · Edge 줄이 이 파일을 부르는 쪽이라 맨 위에서 실으면 서로를 반쯤 실린 채 받는다
   const { ordinaryStanding, jarStands, dropStaleEcm, fromCdp, toCdp } = require('./edge_session.js');
   const port = await sessionPort(cfg, recordedPort(sessionPath()));
   let answer = await version(port);
   if (answer && !answer.webSocketDebuggerUrl) return { why: `포트 ${port} 가 브라우저 자리를 안 낸다 — 빌리기 전의 길로 간다` };
-  if (answer && await portStands(cfg, answer.webSocketDebuggerUrl, jarStands, fromCdp)) return { port, launched: false, lent: false };
-  const got = await ordinaryStanding(cfg, LEND_APPS);
-  if (!got.jar) return { why: `평소 Edge 의 로그인을 못 빌렸다 — ${got.why}` };
+  if (!jar) {
+    if (answer && await portStands(cfg, answer.webSocketDebuggerUrl, jarStands, fromCdp)) return { port, launched: false, lent: false };
+    const got = await ordinaryStanding(cfg, LEND_APPS);
+    if (!got.jar) return { why: `평소 Edge 의 로그인을 못 빌렸다 — ${got.why}` };
+    jar = got.jar;
+  }
   let launched = false;
   if (!answer) {
     const exe = findEdge();
@@ -40,8 +42,8 @@ async function lend(cfg = settings()) {
     launched = true;
   }
   if (!answer || !answer.webSocketDebuggerUrl) return { why: `포트 ${port} 가 브라우저 자리를 안 낸다 — 빌리기 전의 길로 간다` };
-  dropStaleEcm(cfg, got.jar);     // 사람의 Edge 에 남은 문서함 세션 쿠키는 서버가 버린 것일 수 있다 — 실으면 그 창의 SSO 넘김이 logout 으로 튕긴다
-  await browserCall(answer.webSocketDebuggerUrl, 'Storage.setCookies', { cookies: got.jar.map(toCdp) });
+  dropStaleEcm(cfg, jar);     // 사람의 Edge 에 남은 문서함 세션 쿠키는 서버가 버린 것일 수 있다 — 실으면 그 창의 SSO 넘김이 logout 으로 튕긴다
+  await browserCall(answer.webSocketDebuggerUrl, 'Storage.setCookies', { cookies: jar.map(toCdp) });
   return { port, launched, lent: true };
 }
 
@@ -53,7 +55,7 @@ async function portStands(cfg, wsUrl, jarStands, fromCdp) {
 }
 
 // 브라우저 자리에 부름 하나를 보내고 답의 result 를 낸다 — 한 번 묻고 닫는다. Edge 가 오류로 답하거나 · 시한 · 줄이 끊기면 던진다
-const CALL_MS = 15000;
+const CALL_MS = 15000;                // 별도 Edge 창에 보낸 부름 하나의 시한(ms)
 function browserCall(wsUrl, method, params = {}) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(wsUrl);

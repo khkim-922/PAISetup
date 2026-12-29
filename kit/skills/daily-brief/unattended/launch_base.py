@@ -1,5 +1,5 @@
-"""뒤에 사는 명령줄(claude · copilot)을 띄우는 바탕 — 앱을 고르고 · 모델의 단계를 내리고 · 환경을 손질하고 · Copilot 의 입구 이름표를
-짓는다. 보고 띄우기 · 맡긴 일 · 시계 걸기가 함께 쓴다.
+"""보고와 맡긴 일을 어느 앱(Claude · Copilot)의 어느 모델로 띄우나를 정한다 — 고르신 앱이 없으면 다른 앱으로 안 넘기고 못 띄운다고 하며, Copilot 이 그 모델을 안 열면 한 단계씩 내려가고, Copilot 이 부를 명령의 입구를 깐다. 보고
+띄우기 · 맡긴 일 · 시계 걸기가 함께 쓴다.
 
     cli = pick_cli(given, saved, want) · cli, ok = line_now(folder, saved)
     got, tries = step_down(model_tries(run, cli), start, refused)
@@ -29,9 +29,10 @@ from secretary_base import skills_root
 
 T = TypeVar("T")
 MODEL_TABLE = skills_root(pathlib.Path(__file__).resolve()) / "agent-envelope" / "scripts" / "model_table.py"   # 맡기기 모델 표를 읽는 자
-MODEL_TABLE_S = 20
+MODEL_TABLE_S = 20  # 모델 표를 읽는 시한(초)
 FUSION_NAME, SESSION_REFUSED = "Copilot Fusion", "Failed to initialize session"   # 단계를 거느린 이름 · 대화를 못 세웠다는 Copilot 의 첫마디
 TIER_OFF = r"auto preference .{0,60}is disabled"      # 있던 대화를 이을 때 막힌 단계를 대면 첫마디 대신 이 말이 온다(정규식 · 대소문자 안 가림)
+MODEL_OFF = r'\bmodel "[^"\n]+"[^\n]{0,60} is not available'      # 이름으로 댄 모델을 이 계정에 안 열 때의 말
 CLI_HELP = ("띄울 {kind} 의 자리 — 둘 다 없으면 쓰시는 앱, 걸어 둔 것, PATH 의 claude, copilot 차례로 찾는다. 어느 앱으로 할지는 "
             "clock.py copilot on|off 가 바꾼다")
 
@@ -116,16 +117,16 @@ class Line(NamedTuple):
 
 
 def model_tries(run: str, cli: Cli) -> list[list[str]]:
-    """그 실행(`C.WEIGHTS` 의 이름)의 모델을 대는 인자를 시도할 차례. Copilot 은 정한 단계부터 한 단계씩 내려가고 끝은 빈 목록(그분이 정해 두신 대로)이다 —
-    요금제나 조직이 막은 단계는 띄워 봐야 안다(`tier_refused`). 단계 인자를 모르는 옛 판이면 빈 목록 하나다."""
+    """그 실행(`C.WEIGHTS` 의 이름)의 모델을 대는 인자를 시도할 차례. Copilot 은 정한 단계부터 한 단계씩 내려가고 끝은 빈 목록(그분이 정해 두신 대로)이다.
+    표가 단계가 아니라 모델 이름을 들면 그 이름 다음이 가장 낮은 단계다. 요금제나 조직이 막은 것은 띄워 봐야 안다(`tier_refused`). 단계 인자를 모르는 옛 판이면 단계를 뺀다."""
     want = _model(run, cli.kind)
     if not want:                            # 표를 못 읽는 PC(손으로 고치다 틀렸다) — 보고가 안 서는 것보다 그분이 정해 두신 모델이 낫다
         return [[]]
     if cli.kind != C.CLI_COPILOT:
         return [["--model", want]]
-    if not knows_tiers(cli.path):
-        return [[]]
-    return [*(["--model", "auto", "--fusion-tier", t] for t in C.FUSION_TIERS[C.FUSION_TIERS.index(want):]), []]
+    named, first = ([], want) if want in C.FUSION_TIERS else ([["--model", want]], C.FUSION_TIERS[-1])
+    tiers = C.FUSION_TIERS[C.FUSION_TIERS.index(first):] if knows_tiers(cli.path) else ()
+    return [*named, *(["--model", "auto", "--fusion-tier", t] for t in tiers), []]
 
 
 def _model(run: str, kind: str) -> str:
@@ -150,8 +151,8 @@ def knows_tiers(copilot: pathlib.Path) -> bool:
 
 
 def tier_refused(said: str) -> bool:
-    """Copilot 이 그 단계를 이 계정에 안 연다고 했나 — 대화를 세우기 전의 거절이라 아무것도 안 했고, 다른 단계로 다시 띄워도 두 번 하는 일이 없다."""
-    return SESSION_REFUSED in said or bool(re.search(TIER_OFF, said, re.I | re.S))
+    """Copilot 이 그 모델이나 단계를 이 계정에 안 연다고 했나 — 대화를 세우기 전의 거절이라 아무것도 안 했고, 다른 단계로 다시 띄워도 두 번 하는 일이 없다."""
+    return SESSION_REFUSED in said or bool(re.search(f"{TIER_OFF}|{MODEL_OFF}", said, re.I | re.S))
 
 
 def step_down(tries: list[list[str]], start: Callable[[list[str]], T], refused: Callable[[T], bool]) -> tuple[T, list[list[str]]]:

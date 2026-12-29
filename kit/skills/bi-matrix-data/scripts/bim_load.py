@@ -1,5 +1,4 @@
-"""파일 원장의 표 하나를 읽는다 — BI-Matrix 를 거치지 않은 숫자(계획 · 목표처럼 문서에 든 것)를 CSV 한 장에서 달마다 가른 줄로 낸다.
-망 · 원장에 닿지 않는다.
+"""파일 원장의 표 하나를 읽는다 — BI-Matrix 를 거치지 않은 숫자(계획 · 목표처럼 문서에 든 것)의 CSV 한 장에서 달 표기 · 콤마 든 금액 · 빈 칸을 알아보고 달마다 가른 줄로 낸다. 망 · 원장에 닿지 않는다.
 
 부르는 꼴::
 
@@ -21,7 +20,9 @@ import re
 from dataclasses import dataclass, field
 
 MONTH_COLUMN = "_month"
-MONTH_VALUE = re.compile(r"^\s*(\d{4})\D?(\d{1,2})(?:\D.*)?$")   # 「202701」 · 「2027-01」 · 「2027.1」 · 「2027-01-31」
+MONTH_VALUE = re.compile(r"\s*(\d{4})\s*(?P<sep>[-./_년]?)\s*(\d{1,2})\s*(?:월\s*(?:\d{1,2}\s*일)?|(?P=sep)(?<=[-./])\s*\d{1,2}\.?(?:[\sT].*)?|\.0?)?\s*")
+# 「202701」 · 「2027-01」 · 「2027. 1.」 · 「2027년 1월」 · 「2027년 1월 31일」 · 「2027-01-31 00:00:00」. 뒤에 다른 말이 붙으면 달이 아니다 — 「2027 1분기」 ·
+# 「2027.1-3」을 1 월로 읽으면 분기 · 기간의 숫자가 한 달에 앉는다
 NUMBER = re.compile(r"^\s*[-+]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?\s*$")
 CODE = re.compile(r"^\s*0\d")   # 앞이 0 인 수 — 코드다
 EMPTY = {"", "-"}                # 빈 칸 — 엑셀은 회계 서식의 0 을 「-」 로 내보낸다
@@ -39,10 +40,10 @@ class Table:
 
 
 def _month(text: str, where: str) -> str:
-    m = MONTH_VALUE.match(text or "")
-    if not m or not 1 <= int(m.group(2)) <= 12:
-        raise BadTable(f"{where} 의 {MONTH_COLUMN} 값 {text!r} 가 달이 아니다 — YYYYMM · YYYY-MM 꼴로 쓴다")
-    return f"{m.group(1)}{int(m.group(2)):02d}"
+    m = MONTH_VALUE.fullmatch(text or "")
+    if not m or not 1 <= int(m.group(3)) <= 12:
+        raise BadTable(f"{where} 의 {MONTH_COLUMN} 값 {text!r} 가 달이 아니다 — 한 달을 YYYYMM · YYYY-MM · 「YYYY년 M월」 꼴로 쓴다")
+    return f"{m.group(1)}{int(m.group(3)):02d}"
 
 
 def _kind(name: str, values: list) -> str:

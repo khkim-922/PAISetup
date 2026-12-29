@@ -1,5 +1,5 @@
-"""전자결재 스킬의 휴가 읽기 손 — leaves. HR(노무) 근태 결재에서 휴가를 칸으로 낸다 — 내가 올린 것은 내 휴가, ``--passed`` 면 남이 올려
-내가 거친 것(직책자가 승인한 휴가)이다. 결재 앱에 묻기만 한다.
+"""결재가 끝난 근태 결재에서 휴가를 날 · 종류 · 종일/오전/오후 · 시간 · 쓴 연차 일수로 뽑는다 — 내 휴가와 내가 승인한 휴가를 가르고 취소된 휴가를 빼며, 어느 근태를 휴가로 치나 · 몇 달 앞 결재까지 보나 · 못 푼 결재를 어떻게 알리나가 여기서
+정해진다. 결재 앱에 묻기만 한다.
 
 부르는 꼴 — 입구(approval.py)가 ``run(app, args, start)`` 하나를 부른다: app 은 세션을 쥔 ``iams.App``, args 는 입구의 argparse 값(``since`` · ``until`` · ``passed``),
 start 는 None. 답은 dict(JSON 하나로 찍힌다). 멈출 때는 ``ep_command.Stop``.
@@ -14,11 +14,13 @@ start 는 None. 답은 dict(JSON 하나로 찍힌다). 멈출 때는 ``ep_comman
 - 근태 결재는 HR 시스템 연계 문서다 — 본문(``contents``)의 ``DS_HEADER`` 가 신청 · 취소(``REQUEST_TYPE``)를, ``DS_DUTYREQWITH_LIST`` 의 줄이
   날(``DATE_FROM`` · ``DATE_TO``) · 근태 이름(``DUTYCD_DISP``) · 시간 휴가의 때(``ATTEND_TIME`` ~ ``LEAVE_TIME``) · 하루의 앞뒤
   (``ST_END_DISP`` 시작 · 종료) · 쓴 연차 일수(``WORKDAY_COUNT``)를 든다(출처 글 「근태 결재」)
+- 함의 줄이 드는 때(``APPR_DT``)는 올린 때가 아니라 결재일이다 — 거슬러 보는 기간과 취소의 차례가 이것을 쓴다
 - 칸이 빠진 문서는 지어내지 않는다 — ``unread`` 에 까닭과 함께 서고, 그 답을 읽는 쪽은 쉬는 날을 짐작하지 않는다
 """
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 
 import ep_command
@@ -36,7 +38,8 @@ CANCEL = "CANCEL"                  # DS_HEADER 의 REQUEST_TYPE — 앞서 낸 �
 CANCEL_JOB = "NH64"                # 취소 업무(JOBS 의 「연차휴가 취소」) — 머리 칸이 빠져도 취소로 가린다
 PART = {"시작": "오전", "종료": "오후"}   # 시간 휴가가 하루의 앞(출근부터) · 뒤(퇴근까지) 가운데 어디인가
 DAY_HOURS = 8                      # 하루 근무 시간 — 근태 자료의 WORKDAY_COUNT2(쉬는 시간) 가 이보다 짧은 하루짜리는 종일이 아니다
-LOOK_MONTHS = iams.BOX_MONTHS      # 올린 때로 거슬러 보는 기간 — 앱이 한 번에 묻는 가장 긴 기간
+DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")   # 근태 자료의 날 꼴 — date.fromisoformat 은 다른 ISO 꼴(20260819 · 2026-W34-3)도 받는다
+LOOK_MONTHS = iams.BOX_MONTHS      # 결재일로 거슬러 보는 기간 — 앱이 한 번에 묻는 가장 긴 기간
 
 
 def asked(app, name: str, lo: date, hi: date) -> list[dict]:
@@ -55,8 +58,10 @@ def sets(contents: str) -> dict[str, list[dict]]:
 
 def day_of(text: str | None) -> date | None:
     """근태 자료의 날 — YYYY-MM-DD 만 받는다(잰 꼴). 아니면 None — 글자로 견주면 다른 꼴의 날이 조용히 앞뒤가 뒤바뀐다."""
+    if not DAY.fullmatch(text or ""):
+        return None
     try:
-        return date.fromisoformat(text or "")
+        return date.fromisoformat(text)
     except ValueError:
         return None
 
@@ -97,14 +102,19 @@ def same(leave: dict) -> tuple:
     return leave.get("empno"), leave["from"], leave["to"], leave["kind"], leave.get("hours")
 
 
-def cancelled(leaves: list[dict], cancels: list[dict]) -> list[dict]:
-    """끝난 취소는 같은 휴가를 지운다. 취소 하나는 휴가 하나만 거둔다 — 같은 날 다시 낸 휴가(취소보다 뒤에 올린 것)는 남는다."""
-    kept = sorted(leaves, key=lambda x: x["asked"])
-    for c in sorted(cancels, key=lambda x: x["asked"]):
-        hit = next((x for x in kept if same(x) == same(c) and x["asked"] <= c["asked"]), None)
+def cancelled(leaves: list[dict], cancels: list[dict]) -> tuple[list[dict], list[dict]]:
+    """끝난 취소는 같은 휴가를 지운다. 취소 하나는 휴가 하나만 거둔다 — 같은 날 다시 낸 휴가(취소보다 뒤에 결재가 끝난 것)는 남는다.
+    내는 것 — (남은 휴가, 꼭 같은 휴가를 못 찾았는데 그 사람의 남은 휴가와 날이 겹치는 취소). 뒤의 것은 일부만 거둔 취소일 수 있어 지우지도
+    숨기지도 않는다."""
+    kept, loose = sorted(leaves, key=lambda x: x["approved"]), []
+    for c in sorted(cancels, key=lambda x: x["approved"]):
+        hit = next((x for x in kept if same(x) == same(c) and x["approved"] <= c["approved"]), None)
         if hit is not None:
             kept.remove(hit)
-    return kept
+        else:
+            loose.append(c)
+    return kept, [c for c in loose if any(x.get("empno") == c.get("empno") and x["approved"] <= c["approved"]
+                                          and day_of(x["from"]) <= day_of(c["to"]) and day_of(c["from"]) <= day_of(x["to"]) for x in kept)]
 
 
 def leaves(app, args) -> dict:
@@ -127,20 +137,25 @@ def leaves(app, args) -> dict:
             continue
         kind, rows = got
         for one in rows:
-            one.update({"id": ident, "asked": row.get("APPR_DT") or ""})
+            one.update({"id": ident, "approved": row.get("APPR_DT") or ""})
             (cancels if kind == CANCEL else found).append(one)
-    kept = [x for x in cancelled(found, cancels) if day_of(x["to"]) >= since and (until is None or day_of(x["from"]) <= until)]
+    left, loose = cancelled(found, cancels)
+    kept = [x for x in left if day_of(x["to"]) >= since and (until is None or day_of(x["from"]) <= until)]
     kept.sort(key=lambda x: (x["from"], x.get("who") or "", x.get("hours") or ""))
     whose = "남이 올려 내가 거친" if passed else "내가 올린"
-    out = {"since": since.isoformat(), "looked": f"{whose} HR(노무) 근태 결재 — 결재가 끝난 것, {lo.isoformat()} ~ {today.isoformat()} 에 올린 것",
+    out = {"since": since.isoformat(), "looked": f"{whose} HR(노무) 근태 결재 — 결재가 끝난 것, 결재일이 {lo.isoformat()} ~ {today.isoformat()} 인 것",
            "count": len(kept)}
     if until:
         out["until"] = until.isoformat()
     if since < lo:
-        out["word"] = f"{lo.isoformat()} 앞에 올린 결재는 안 봤다 — 그 앞에 올린 휴가는 이 답에 없다"
+        out["word"] = f"{lo.isoformat()} 앞에 끝난 결재는 안 봤다 — 결재가 그 앞에 끝난 휴가는 이 답에 없다"
     if unread:
         out["unread"] = unread
         out["unread_word"] = f"근태 결재 {len(unread)} 건을 못 풀었다 — 그 결재의 휴가는 이 답에 없다. 쉬는 날을 짐작하지 않는다"
+    if loose:
+        out["cancels_unmatched"] = loose
+        out["cancels_unmatched_word"] = (f"휴가와 날이 겹치지만 칸이 꼭 같지는 않은 취소 {len(loose)} 건 — 휴가의 일부만 거뒀을 수 있어 그 휴가를 "
+                                         "안 지웠다. 그 취소 결재를 read 로 열어 보고 말한다")
     start = max(0, getattr(args, "start", 0) or 0)
     again = " ".join(["leaves", *(["--passed"] if passed else []), f"--since {since.isoformat()}", *([f"--until {until.isoformat()}"] if until else [])])
     return ep_command.fit_rows(out, "leaves", kept, start, max(0, len(kept) - start), lambda end: f"다음: {again} --from {end} 로 이어 본다",

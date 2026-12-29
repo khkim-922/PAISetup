@@ -28,6 +28,7 @@ from consts import (
     KIND_GITHUB,
     KIND_NPM,
     KIND_PYPI,
+    KIND_UNREAD,
     KIND_VSCODE,
     KIND_WINGET,
     OSV_ECOSYSTEM,
@@ -36,7 +37,7 @@ from licenses import classify, names_in_text
 from net import TooLarge, Unreached, get_bytes
 from targets import Target
 
-LICENSE_TEXT_LIMIT = 3000
+LICENSE_TITLE_SPAN = 3000  # 라이선스 표제를 찾는 앞 글자 수 — 뒤에는 함께 든 다른 부품의 라이선스 글이 온다
 OSV_VSCODE = "VSCode"
 UNPACK_DIR = "unpacked"  # 이 판의 폴더 안 — 사람이 댄 파일 곁에는 아무것도 풀지 않는다
 TEXTS_SUFFIX = (
@@ -54,7 +55,7 @@ class Ledger:
         try:
             value = fn()
         except Unreached as error:
-            self.lines.append({"source": source, "ok": False, "reason": error.reason})
+            self.lines.append({**error.line(), "source": source})
             return None
         except TooLarge as error:
             self.lines.append(
@@ -81,8 +82,12 @@ def _registry(target: Target, ledger: Ledger) -> dict:
     }
     if target.kind == KIND_FILE:
         return {"name": target.name, "status": [], "artifact": None}
+    if target.kind == KIND_UNREAD:  # 까닭은 대상의 notes 가 든다 — 물을 원천이 없다
+        return {"name": target.name, "status": ["unread"]}
     source, hand = hands[target.kind]
-    return ledger.run(source, hand) or {"name": target.name, "status": ["unreached"]}
+    facts = ledger.run(source, hand) or {"name": target.name, "status": ["unreached"]}
+    ledger.lines += facts.pop("missed", [])
+    return facts
 
 
 def _license_text(url: str | None, ledger: Ledger) -> str | None:
@@ -91,7 +96,7 @@ def _license_text(url: str | None, ledger: Ledger) -> str | None:
     body = ledger.run(
         "license text", lambda: get_bytes(url, "license text", ARTIFACT_MAX_BYTES)
     )
-    return body.decode("utf-8", "replace")[:LICENSE_TEXT_LIMIT] if body else None
+    return body.decode("utf-8", "replace") if body else None
 
 
 def _osv_keys(
@@ -192,7 +197,9 @@ def gather(
         if license_texts or target.kind != KIND_VSCODE
         else _license_text(facts.get("license_url"), ledger)
     )
-    license_texts = license_texts or names_in_text(license_text)
+    license_texts = license_texts or names_in_text(
+        (license_text or "")[:LICENSE_TITLE_SPAN]
+    )
     keys = _osv_keys(target, facts, deps, nested)
     vulns = ledger.run("OSV", lambda: osv.lookup(keys)) if keys else None
     card = (
@@ -207,6 +214,7 @@ def gather(
             "name": target.name,
             "requested_version": target.version,
             "notes": target.notes,
+            "wanted": target.wanted,
         },
         "facts": facts,
         "provenance_depsdev": (deps_info or {}).get("slsa"),

@@ -1,12 +1,9 @@
 ﻿<#
-    drm-office-read 입히는 손의 세 앱 바탕 — 조각 맞추기(조각마다 꼭 한 자리 · 한 칸 · 한 글 상자에 조각 하나) · 조각과 평문 파일의 꼴
-    가리기 · 평문 파일의 임시 사본 열기를 든다. 세 앱의 바꿀 것 여럿이 함께 빌린다(조각 바꾸기 · 끼워 넣기 · 갈아 끼우기 둘 · 장의 표 ·
-    장 짜임의 본뜬 장 조각 · 워드 본문 한 절의 자리 조각). 손이 함께 쓰는 ops 읽기 · 거절 말 · 답 싣기(Add-HandAnswer · ConvertTo-Ops* ·
-    Test-Ops* · Get-Rows*Refusal · Get-GuardShapeRefusal · Get-CountersWord · Format-ShownList · New-AlreadyAnswer)과 고치다 멈추면 되돌린다는 약속
-    (Invoke-MeasuredEdit · Invoke-WithUndo)도 여기 든다.
-    함수와 값만 든다 — 실어도 값 넣기 말고는 아무것도 안 돈다.
-    앞에 실릴 조각: putback-ops.ps1 · 세션 조각 office-session.ps1(문서를 고르는 판 — 앱을 여는 손가락 Open-SourceCopy · Close-SourceCopy 는 그 판에만 불린다).
-    입구의 $App(이 판의 앱)을 읽는다.
+    세 앱에 같은 규칙을 든다 — 글 조각이 문서에 꼭 한 번 나오나와 없거나 여러 번일 때의 말, 빈칸을 어디까지 같게 보나, 같은 부름을 다시 받으면 하는 「이미 들었다」, 고치다 어긋나면 되돌리고 하는 말, 넣을 평문 파일의 꼴, 결과에 자리를 몇 곳까지 대나가
+    여기서 정해진다. 세 앱의 바꿀 것 여럿이 함께 빌린다(조각 바꾸기 · 끼워 넣기 · 갈아 끼우기 둘 · 장의 표 · 장 짜임의 본뜬 장 조각 · 워드 본문 한 절의 자리 조각). 손이 함께 쓰는 ops 읽기 · 거절 말 · 답 싣기(Add-HandAnswer ·
+    ConvertTo-Ops* · Test-Ops* · Get-Rows*Refusal · Get-GuardShapeRefusal · Get-CountersWord · Format-ShownList · New-AlreadyAnswer)과 고치다 멈추면 되돌린다는 약속
+    (Invoke-MeasuredEdit · Invoke-WithUndo)도 여기 든다. 함수와 값만 든다 — 실어도 값 넣기 말고는 아무것도 안 돈다. 앞에 실릴 조각: putback-ops.ps1 · 세션 조각 office-session.ps1(문서를 고르는 판 —
+    앱을 여는 손가락 Open-SourceCopy · Close-SourceCopy 는 그 판에만 불린다). 입구의 $App(이 판의 앱)을 읽는다.
 #>
 
 $PIECE_SPACE = '[ \t\u00A0\u3000]+'   # 조각 안의 빈칸 한 무리(빈칸 · 탭 · 줄 안 빈칸 · 전각 빈칸) — 화면에 보이는 빈칸의 수 · 꼴이 달라도 맞춘다(줄은 안 건넌다)
@@ -15,12 +12,15 @@ $WORD_FIND_MAX = 255                # 워드 찾기가 받는 글자 수 — 조
 $SOURCE_COPY_PREFIX = 'put-source-'    # 새 통합 문서를 여는 임시 사본의 이름 머리
 $UnseenSpots = 0          # 글을 못 읽은 자리의 수 — 자리를 훑는 손(Add-ShapeSpots · 앱의 Get-*Spots · Get-Text)이 이 범위에 더한다
 $XL_COLUMN = '^[A-Z]{1,3}$'   # 엑셀 열 글자 — A1 주소의 열 몫
+$XL_ROW_MAX = 1048576          # 엑셀 시트의 행 수
 $COUNTERS_SHOWN_MAX = 8       # 목록(셈하는 자리 따위)을 말에 몇 개까지 적나 — 넘으면 수만 붙인다
 $ROWS_COUNT_IN, $ROWS_COUNT_OUT = 'in', 'out'   # rows 의 count — 셈하는 자리를 결과에 싣나(in) · 있으면 넣은 행을 걷고 거절하나(out — 기본)
 $ROWS_ALREADY_ADVICE = '같은 행을 한 벌 더 넣으려면 그 행 뒤를 after 로 준다'   # 이미 든 행 더하기(엑셀 · 워드)에 이르는 길
 $CELL_TEXT_REFUSAL = 'cell 의 text 는 글이나 수다 — 칸을 비우려면 빈 글("")을 준다'   # 표 칸 쓰기(워드 · 파워포인트)
 # 평문 파일(임시 사본)을 오피스가 못 열었을 때의 말 머리 — 뒤에 앱의 까닭을 붙인다
 $SOURCE_COPY_UNOPENED = '그 파일을 오피스가 못 열었다: '
+# 워드에서 맞은 글이 서로 걸친 조각 둘(「가나」 · 「나다」) — {0} · {1} 조각, {2} 자리
+$PIECES_OVERLAP = '조각 「{0}」 와 「{1}」 가 {2} 에서 서로 걸친 자리에 맞는다 — 앞 조각을 바꾸면 뒤 조각이 사라진다. 둘을 한 조각으로 잇거나 한 부름에 하나씩 준다'
 # 엑셀 칸 · 파워포인트 글 상자 하나에 조각 둘 — {0} · {1} 조각, {2} 자리
 $PIECES_SHARE_SPOT = '조각 「{0}」 와 「{1}」 가 한 자리({2})에 든다 — 한 칸 · 한 글 상자에는 한 부름에 조각 하나씩 준다(앞 조각을 입힌 뒤 다시 부른다)'
 
@@ -183,7 +183,7 @@ function ConvertTo-WrittenText([string]$New) {
 }
 
 function Find-PieceSpots($Spots, $Texts, [string]$Old, [string]$New) {
-    <# 조각 하나가 자리마다(-Texts 는 -Spots 의 한 번 읽은 글) 어디 맞나 — @{ Hits(@{ Spot; Hit } 들); InNew(새 글 안에만 든 자리);
+    <# 조각 하나가 자리마다(-Texts 는 -Spots 의 한 번 읽은 글) 어디 맞나 — @{ Hits(@{ Spot; Hit; At(자리의 차례) } 들); InNew(새 글 안에만 든 자리);
        NewAt(새 글이 있는 자리); Written(새 글의 무늬 — 지우는 조각이면 빈 글) }. 새 글 안에 든 옛 조각(새 글이 옛 조각을 품는 짝)은 이미
        바뀐 자리라 Hits 에 안 센다 #>
     $pattern = Get-Pattern $Old
@@ -200,7 +200,7 @@ function Find-PieceSpots($Spots, $Texts, [string]$Old, [string]$New) {
         foreach ($m in [regex]::Matches($Texts[$i], $pattern)) {
             if ($whole -and $m.Length -ne $Texts[$i].Length) { $partNumber += "$($spot.Where)($($Texts[$i]))"; continue }
             if (@($covers | Where-Object { $_.Index -le $m.Index -and $_.Index + $_.Length -ge $m.Index + $m.Length }).Count) { $inNew += $spot.Where; continue }
-            $hits += @{ Spot = $spot; Hit = $m }
+            $hits += @{ Spot = $spot; Hit = $m; At = $i }
         }
     }
     return @{ Hits = $hits; InNew = $inNew; NewAt = $newAt; Written = $written; PartNumber = $partNumber }
@@ -232,11 +232,12 @@ function Get-PieceRefusal([string]$Old, [string]$New, $Found) {
 }
 
 function Find-Pieces($Spots, $Replace, $Texts = $null) {
-    <# 바꿀 조각마다 꼭 한 자리 — @{ Spot; Hit; New; Old; Already } 들. 조각마다 맞는 자리를 찾고(Find-PieceSpots) 옛 조각이 새 글 안에만
+    <# 바꿀 조각마다 꼭 한 자리 — @{ Spot; Hit; At(자리의 차례); New; Old; Already } 들. 조각마다 맞는 자리를 찾고(Find-PieceSpots) 옛 조각이 새 글 안에만
        있으면 이미 든 조각이다(Already 참 · Where 는 그 자리) — 같은 부름을 다시 받은 판이다. 그 밖에 꼭 한 자리가 아니거나 수식 칸이면 그
        까닭(글자 — Get-PieceRefusal)을 낸다. 자리마다 글은 한 번만 읽는다(조각마다 다시 읽으면 앱을 그만큼 더 오가고, 못 읽은 자리의 수가
        부풀어 센다) — ``Texts`` 를 주면 부르는 쪽이 이미 읽은 그 글을 쓴다. 그래서 엑셀 칸 · 파워포인트 글 상자 하나에 든 조각 둘은 입히는
-       손이 거절한다(Get-SharedSpotRefusal). 워드는 조각마다 그 이야기 안에서 맞은 글을 다시 찾아 간다(Set-WordPiece) #>
+       손이 거절한다(Get-SharedSpotRefusal). 워드는 조각마다 그 이야기 안에서 맞은 글을 다시 찾아 가(Set-WordPiece), 서로 걸친 두 조각만
+       거절한다 #>
     $plan = @()
     $texts = @(if ($null -ne $Texts) { $Texts } else { foreach ($spot in $Spots) { Get-Text $spot } })
     foreach ($pair in $Replace) {
@@ -248,21 +249,22 @@ function Find-Pieces($Spots, $Replace, $Texts = $null) {
         }
         $why = Get-PieceRefusal -Old $old -New $new -Found $found
         if ($why) { return $why }
-        $plan += @{ Spot = $found.Hits[0].Spot; Hit = $found.Hits[0].Hit; New = $new; Old = $old; Already = $false }
+        $plan += @{ Spot = $found.Hits[0].Spot; Hit = $found.Hits[0].Hit; At = $found.Hits[0].At; New = $new; Old = $old; Already = $false }
     }
     return , $plan
 }
 
 function Get-SharedSpotRefusal($Plan) {
     <# 엑셀 칸 · 파워포인트 글 상자 하나에 입힐 조각이 둘 이상이면 그 까닭(글자), 아니면 $null — 그 둘은 처음 읽은 글로 칸을 다시 짓거나(엑셀)
-       처음 글의 자리 번호로 고쳐(파워포인트), 둘째 조각이 첫 조각의 고침을 지운다(Find-Pieces 머리). 워드는 조각마다 다시 찾아 가 안 본다 #>
-    if ($App -eq 'Word') { return $null }
+       처음 글의 자리 번호로 고쳐(파워포인트), 둘째 조각이 첫 조각의 고침을 지운다(Find-Pieces 머리). 워드는 조각마다 다시 찾아 가, 맞은
+       글이 서로 걸친 둘만 거절한다 #>
     $placed = @($Plan | Where-Object { -not $_.Already })
     for ($i = 0; $i -lt $placed.Count; $i++) {
         for ($j = $i + 1; $j -lt $placed.Count; $j++) {
-            if ([object]::ReferenceEquals($placed[$i].Spot, $placed[$j].Spot)) {
-                return ($PIECES_SHARE_SPOT -f $placed[$i].Old, $placed[$j].Old, $placed[$i].Spot.Where)
-            }
+            if (-not [object]::ReferenceEquals($placed[$i].Spot, $placed[$j].Spot)) { continue }
+            if ($App -ne 'Word') { return ($PIECES_SHARE_SPOT -f $placed[$i].Old, $placed[$j].Old, $placed[$i].Spot.Where) }
+            $a, $b = $placed[$i].Hit, $placed[$j].Hit
+            if ($a.Index -lt $b.Index + $b.Length -and $b.Index -lt $a.Index + $a.Length) { return ($PIECES_OVERLAP -f $placed[$i].Old, $placed[$j].Old, $placed[$i].Spot.Where) }
         }
     }
     return $null
@@ -271,13 +273,14 @@ function Get-SharedSpotRefusal($Plan) {
 # ── 문서 없이 가리기 — 조각 · 평문 파일의 꼴 ─────────────────────────────────────────────
 
 function Get-PieceShapeRefusal($Pairs, [string]$Kind) {
-    <# 조각 짝들(``Pairs`` — @{old; new} 들)을 문서 없이 가린 못 할 까닭(글자) — 없으면 $null. 비었나 · 줄바꿈 · 같은 글 · 워드 찾기 글자 수 ·
-       조각끼리 겹침을 본다 #>
+    <# 조각 짝들(``Pairs`` — @{old; new} 들)을 문서 없이 가린 못 할 까닭(글자) — 없으면 $null. 비었나 · 줄바꿈 · 새 글(new)이 왔나
+       (빈 글은 지우기다) · 같은 글 · 워드 찾기 글자 수 · 조각끼리 겹침을 본다 #>
     $olds = @($Pairs | ForEach-Object { ([string]$_.old).Trim() })
     $news = @($Pairs | ForEach-Object { [string]$_.new })
     for ($i = 0; $i -lt $olds.Count; $i++) {
         if (-not $olds[$i]) { return '바꿀 조각이 비었다' }
         if ($olds[$i] -match $PIECE_LINE_BREAK) { return "「$($olds[$i])」 에 줄바꿈이 들었다 — 한 문단 · 한 칸 안의 조각을 준다(문단마다 따로 준다)" }
+        if ($null -eq @($Pairs)[$i].new) { return "「$($olds[$i])」 를 바꿀 새 글(new)이 없다 — 열쇠 이름을 본다. 조각을 지우려면 new 를 빈 글("""")로 준다" }
         if ($olds[$i] -ceq $news[$i]) { return "「$($olds[$i])」 를 같은 글로 바꾸라고 했다" }
         if ($Kind -eq 'Word' -and $olds[$i].Length -gt $WORD_FIND_MAX) { return "워드는 $WORD_FIND_MAX 자가 넘는 조각을 못 찾는다 — 더 짧은 조각을 준다" }
     }

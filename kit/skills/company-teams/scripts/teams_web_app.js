@@ -1,14 +1,14 @@
-// 웹 Teams 에서 봇 앱을 올려 방에 붙이고, 방에서 떼고, 깐 앱을 지운다 — 두고 쓰는 프로필의 Edge 를 접어 띄워 사람의 화면을 안 건드린다.
-// 부르는 쪽은 bot_face_web.py 하나다.
+// 웹 Teams 에서 에이전트 앱을 올려 방에 붙이고, 방에서 떼고, 깐 앱을 지운다 — 두고 쓰는 프로필의 Edge 를 접어 띄워 사람의 화면을 안 건드린다.
+// 부르는 쪽은 agent_face_web.py 하나다.
 //
 // 받는 것(표준 입력, JSON): url · profile · seconds(이 판의 시한) 는 부르는 쪽이 얹는다. 그 위에 할 일 하나
-//   {do: "attach", zip 앱 꾸러미, name 봇 이름, rooms: [{conv, search 고르는 창의 검색말, row 고를 줄의 글}]}
+//   {do: "attach", zip 앱 꾸러미, name 에이전트 이름, rooms: [{conv, search 고르는 창의 검색말, row 고를 줄의 글, person 1:1 방인가, crowd 이름 없는 방의 사람들}]}
 //   {do: "detach", name, rooms: [{conv, names 방을 알아볼 이름들}]}
 //   {do: "uninstall", name}
 // 내는 것(표준 출력, 한 줄에 JSON 하나): {edge: pid} · 방마다 {room, done: true | false | null, why} · 끝에 {end: true, why}.
 //   false 는 누르지 않았다, null 은 눌렀다 — 방에 붙었나 · 빠졌나는 부르는 쪽이 서버에 묻는다. 못 뗀 화면이면 marks 에 그 화면의 표지(data-tid)를 싣는다. 지우기는 room 대신
 //   app 이름을 낸다
-// 화면에서 잰 것과 안 잰 것은 references/SOURCES.md 「봇을 방에 붙이기 — 웹 Teams」 가 든다.
+// 화면에서 잰 것과 안 잰 것은 references/SOURCES.md 「에이전트를 방에 붙이기 — 웹 Teams」 가 든다.
 'use strict';
 const { say, until, sleep, ready, openRoom, session, finish } = require('./teams_web_page.js');
 
@@ -51,14 +51,24 @@ function afterUpload({ tid, dialog }) {
   return { said: dialog() };
 }
 
-// 고르는 창에서 글이 row 와 같은 줄 하나를 고른다 — 걸린 줄 수를 낸다
-function pickRow({ all, tidy }, row) {
-  const hits = all('[role="dialog"] li').filter(l => tidy(l.textContent) === row);
+// 고르는 창에서 글이 row 와 같은 줄 하나를 고른다 — 걸린 줄 수를 낸다. 사람의 줄은 온 이름 뒤에 직함 · 부서가 이어 설 수 있어, 같은 줄이 없으면 그 이름으로 시작하는 줄을 본다.
+// 이름 뒤가 쉼표면 여러 사람의 방이다
+// 이름 없는 방은 사람들의 이름이 줄지어 선다 — 줄의 이름이 저마다 그 방의 다른 사람이고 수까지 맞을 때만 그 방이다. 넘친 사람은 「+2」 · 「외 2명」 으로 선다
+function pickRow({ all, tidy }, row, person, crowd) {
+  const lines = all('[role="dialog"] li');
+  const isCrowd = text => {
+    const more = text.match(/[,\s]*(?:\+|외\s*)(\d+)\s*명?$/), left = [...crowd];
+    const names = (more ? text.slice(0, more.index) : text).split(/\s*[,·]\s*/).filter(Boolean);
+    const known = names.every(n => { const at = left.findIndex(x => x === n || x.split('(')[0].trim() === n.split('(')[0].trim()); return at >= 0 && left.splice(at, 1); });
+    return known && names.length > 0 && left.length === (more ? Number(more[1]) : 0);
+  };
+  const same = lines.filter(l => crowd ? isCrowd(tidy(l.textContent)) : tidy(l.textContent) === row);
+  const hits = same.length || !person ? same : lines.filter(l => tidy(l.textContent).startsWith(row) && !/^\s*[,·]/.test(tidy(l.textContent).slice(row.length)));
   if (hits.length === 1) (hits[0].querySelector('input') || hits[0]).click();
   return hits.length;
 }
 
-// 방의 참여자를 편다 — 머리의 참여자 단추, 없으면 「채팅 정보」 칸의 봇 탭. 봇의 줄을 볼 자리가 섰으면 참
+// 방의 참여자를 편다 — 머리의 참여자 단추, 없으면 「채팅 정보」 칸의 에이전트 탭. 에이전트의 줄을 볼 자리가 섰으면 참
 function openBots({ all, tid, tidy }) {
   const old = tid('chat-header-participant-list');
   if (old.length === 1) { old[0].click(); return true; }
@@ -69,7 +79,7 @@ function openBots({ all, tid, tidy }) {
   return false;
 }
 
-// 봇의 줄마다 「제거」 단추 — 그 이름으로 시작하는 줄 안의 것만 본다. 하나고 click 이면 누른다. {줄 수, 단추 수}
+// 에이전트의 줄마다 「제거」 단추 — 그 이름으로 시작하는 줄 안의 것만 본다. 하나고 click 이면 누른다. {줄 수, 단추 수}
 function pressRemove({ all, tidy }, name, click) {
   const lines = all('[role="menuitem"], [role="listitem"], [role="treeitem"], [role="option"], [role="row"], li').filter((e, _, among) => !among.some(x => x !== e && e.contains(x)));
   const rows = lines.filter(e => tidy(e.textContent).startsWith(name));
@@ -84,7 +94,7 @@ function pressRemove({ all, tidy }, name, click) {
     while (!own(box).length && box.parentElement && lines.filter(e => box.parentElement.contains(e)).length === 1) box = box.parentElement;
     return own(box);
   };
-  const buttons = [...new Set(rows.flatMap(near))];      // 방 목록에 선 봇과의 1:1 방도 이름은 같다 — 단추가 있는 줄이 참여자다
+  const buttons = [...new Set(rows.flatMap(near))];      // 방 목록에 선 에이전트와의 1:1 방도 이름은 같다 — 단추가 있는 줄이 참여자다
   if (buttons.length === 1 && click) buttons[0].click();
   return { rows: rows.length, buttons: buttons.length };
 }
@@ -164,11 +174,11 @@ async function attachOne(page, job, room) {
   if (why) return { done: false, why };
   if (!await page.run(({ tid, type }, word) => { const i = tid('contextless-config-picker-search-input')[0]; if (!i) return false; type(i, word); return true; }, room.search)) return { done: false, why: '고르는 창의 검색칸이 없다' };
   await sleep(SEARCH_MS);
-  const hits = await page.run(pickRow, room.row);
+  const hits = await page.run(pickRow, room.row, !!room.person, room.crowd || null);
   if (hits !== 1) return { done: false, why: hits ? `고르는 창에 「${room.row}」 줄이 ${hits} 개라 못 가렸다` : `고르는 창에 「${room.row}」 줄이 없다` };
   if (!await step(page, ({ press }) => press('go'))) return { done: false, why: '「이동」 단추를 못 눌렀다' };
   await sleep(SEARCH_MS);            // 누른 것이 서버에 가기 전에 다시 싣지 않는다
-  return { done: null, why: '「이동」 을 눌렀지만 그 방에 봇이 선 것을 못 봤다 — Teams 에서 그 방의 참여자를 본다' };
+  return { done: null, why: '「이동」 을 눌렀지만 그 방에 에이전트가 선 것을 못 봤다 — Teams 에서 그 방의 참여자를 본다' };
 }
 
 async function detachOne(page, job, room) {
@@ -176,8 +186,8 @@ async function detachOne(page, job, room) {
   if (lost) return { done: false, why: lost, marks: await page.run(marks) };
   let got = { rows: 0, buttons: 0 };
   await until(STEP_SECONDS, async () => (got = await page.run(pressRemove, job.name, false)).buttons === 1);
-  if (got.buttons !== 1) return { done: false, why: got.rows ? `봇의 줄에서 「제거」 단추를 못 가렸다(단추 ${got.buttons} 개)` : `참여자에 「${job.name}」 으로 시작하는 줄이 없다`, marks: await page.run(marks) };
-  if ((await page.run(pressRemove, job.name, true)).buttons !== 1) return { done: false, why: '봇의 줄이 그 사이 바뀌었다' };
+  if (got.buttons !== 1) return { done: false, why: got.rows ? `에이전트의 줄에서 「제거」 단추를 못 가렸다(단추 ${got.buttons} 개)` : `참여자에 「${job.name}」 으로 시작하는 줄이 없다`, marks: await page.run(marks) };
+  if ((await page.run(pressRemove, job.name, true)).buttons !== 1) return { done: false, why: '에이전트의 줄이 그 사이 바뀌었다' };
   if (!await step(page, ({ press }) => press('remove-user-confirm-btn'))) return { done: null, why: '「제거」 확인 단추를 못 눌렀다', marks: await page.run(marks) };
   await sleep(SEARCH_MS);
   return { done: null, why: '「제거」 를 눌렀지만 그 방에서 빠진 것을 못 봤다' };

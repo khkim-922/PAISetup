@@ -1,4 +1,4 @@
-"""원장 숫자에서 전표로 내려간다 — 계정 · 코스트센터 · 달로 SAP 계정별 전표 줄(BSIS · BSAS)을 골라, 금액 큰 차례의 줄과 다 더한 합을 낸다.
+"""원장 숫자에서 전표로 내려간다 — 계정 · 코스트센터 · 달로 SAP 계정별 전표 줄(BSIS · BSAS)을 골라 정한 칸만 금액 큰 차례로 내고, 큰 전표 테이블을 기간 없이 읽는 SQL 은 막는다.
 
 부르는 꼴::
 
@@ -33,7 +33,6 @@ TABLES = ("BSIS", "BSAS")                         # 계정별 전표 줄 — 미
 BIG_TABLES = ("BKPF", *TABLES, "FAGLFLEXA", "MSEG", "COEP", "CE11000")   # 해마다 수백만 줄이 쌓이는 전표 테이블(회계 · 재고 이동 · 원가 · 손익 분석) — 기간 조건 없이 sql 로 보내지 않는다
 PERIOD_COLUMNS = ("BUDAT", "BLDAT", "CPUDT", "GJAHR", "MONAT", "RYEAR", "POPER", "BUDAT_MKPF", "CPUDT_MKPF", "MJAHR", "PERIO", "PERDE")   # 그 테이블들의 기간 열 — 하나라도 견줘야 보낸다
 NUMBER_COLUMNS = ("BELNR", "MBLNR", "MATNR", "EBELN", "AUFNR", "OBJNR", "ARTNR")   # 그 테이블들에서 몇 줄만 짚는 번호 — 전표 · 자재 전표 · 자재 · 구매오더 · 오더 · 원가 오브젝트 · 손익 분석의 자재
-SQL_WORD = re.compile(r"[A-Z_][A-Z0-9_]*")
 SQL_NOISE = re.compile(r"'(?:[^']|'')*'|--[^\n]*|/\*.*?\*/", re.S)    # 글자 값 · 주석 — 테이블 · 열 이름이 아니다
 SQL_TABLE = re.compile(r"\b(?:FROM|JOIN)\s+(?:[A-Z_][A-Z0-9_]*\.)?([A-Z_][A-Z0-9_]*)")       # FROM · JOIN 뒤의 테이블 이름
 VALUE = r"\s*(?:\(\s*)?(?:[A-Z_]+\s*\(\s*)*(?:['\d]|(?:SELECT|SYSDATE|DATE)\b)"   # 값의 첫머리 — 글자 · 숫자 · 오늘(함수로 싼 것도) · 안쪽 SELECT. 테이블을 잇는 「A.MATNR = B.MATNR」 은 값이 아니다

@@ -1,6 +1,5 @@
-"""메일 한 통의 첨부를 받아(`received`) 글로 푼다 — 여기서 바로 풀리는 것(`quick`)과, 형제 손을 거쳐 오래 걸리는 것(`slow` — 문서함 문서 · 감긴 문서).
-푼 글은 준 폴더의 `글/` 에, 받은 원본은 `원본/` 에 둔다. 보고를 짓기 앞서 챙기는 판(`ahead`)과 올라온 보고의 자료를 묶는 손(`material`)이 함께 쓴다.
-"""
+"""메일의 첨부를 받아 읽을 글로 바꾼다 — 바로 풀리는 파일과 오래 걸리는 것(문서함 문서 · 감긴 문서)을 가르고, PDF · 그림 · 텍스트는 풀지 않고 원본을 그대로 읽게 하며, 오피스 문서를 푸는 것은 `office_text` 가 한다. 푼 글은 준 폴더의
+`글/` 에, 받은 원본은 `원본/` 에 둔다. 보고를 짓기 앞서 챙기는 판(`ahead`)과 올라온 보고의 자료를 묶는 손(`material`)이 함께 쓴다."""
 
 from __future__ import annotations
 
@@ -27,11 +26,12 @@ class Doc:
 
 
 def received(place: pathlib.Path, unid: str) -> tuple[list[pathlib.Path], list[tuple[str, str]]]:
-    """메일의 첨부를 받는다 — (바로 붙은 파일들, 문서함 것의 (이름, 열쇠)들). 문서는 아직 안 연다."""
+    """메일의 첨부를 받는다 — (바로 붙은 파일들, 문서함 것의 (이름, 열쇠)들). 문서는 아직 안 연다. 파일은 이번에 남긴 자리만 읽는다 — 폴더에는 전에
+    받은 같은 첨부가 다른 이름으로 남아 있을 수 있다."""
     here = place / ORIGINALS
     here.mkdir(parents=True, exist_ok=True)
-    keys = mail_answer(["attachment", unid, "--save", "all", "--out", str(here)])["keys"]
-    return sorted(f for f in here.iterdir() if f.is_file()), [(k["name"], k["key"]) for k in keys]
+    got = mail_answer(["attachment", unid, "--save", "all", "--out", str(here)])
+    return sorted({here / pathlib.PurePath(f["path"]).name for f in got["saved"]}), [(k["name"], k["key"]) for k in got["keys"]]
 
 
 def quick(place: pathlib.Path, path: pathlib.Path) -> Doc | None:

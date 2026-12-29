@@ -1,6 +1,5 @@
-"""곁의 손(형제 스킬의 회사 손 · 같은 스킬의 사람 없는 실행)을 부르고 끝까지 기다린다 — 기다리는 사이에도 창 곁의 손의 돌봄(`ticker`)을 부른다. 돌려준 사내 로그인을
-잠깐 빌려 다시 해 보는 판(`Borrow`)도 여기 산다. 창에 닿지 않는다.
-"""
+"""일정 넣기 · 뉴스 알리기 · 시계 명령처럼 다른 프로그램이 하는 일을 불러 끝나거나 시한을 넘길 때까지 기다리고, 사내 로그인이 없어 못 했으면 돌려준 로그인을 한 번만 빌려 다시 해 본다. 기다리는 사이에도 창 곁의 손의 돌봄(`ticker`)을 부른다.
+돌려준 사내 로그인을 잠깐 빌려 다시 해 보는 판(`Borrow`)도 여기 산다. 창에 닿지 않는다."""
 
 from __future__ import annotations
 
@@ -18,7 +17,7 @@ import unattended_link as L
 from records import SESSION
 
 UNATTENDED = pathlib.Path(__file__).resolve().parent.parent / C.UNATTENDED_DIR   # 같은 스킬의 사람 없는 실행
-WAIT_STEP_S = 0.5                              # 다른 프로그램의 끝을 기다리는 동안 숨 표 · 맡긴 일을 돌보는 사이
+WAIT_STEP_S = 0.5                              # 다른 프로그램의 끝을 기다리는 동안 숨 표와 맡긴 일을 돌보는 사이(초)
 NEWS_HAND, NEWS_S = "news.py", 90                # 뉴스 서버에 알리는 손과 한 번의 시한 — 처음이면 주소록에 본인 주소를 묻는다
 NEWS_LOST = "뉴스 브리핑 서버에 알렸는지 확인하지 못했습니다. 다음 보고 때 다시 알립니다"
 SESSION_ERROR = "session"                      # 회사 손의 멈춤 답(ep-login 바탕)이 대는 `error` 갈래 — 세션 없음

@@ -1,5 +1,5 @@
-"""코드 그래프 채우기 — graphify 가 지은 graph.json 에 파이썬 · 파워셸 · 셸 · 자바스크립트 부름 가운데 빠진 것을 더하고, 지역 이름이나
-  같은 이름의 남의 함수로 읽은 부름을 걷는다.
+"""graphify 가 지은 그래프에 빠진 부름(파이썬 · 파워셸 · 셸 · 자바스크립트)을 더하고 이름만 같아 잘못 이은 부름을 걷으며, affected 의 답에 채운 줄의 표시와 같은 파일의 다른 부름 줄을 단다 — 파이썬은 여기서 가리고, 스크립트는
+`script_calls` · `js_calls` 가 가린다.
 
     python -X utf8 -I graph_fill.py fill <graphify-out/graph.json>
     python -X utf8 -I graph_fill.py mark <graphify-out/graph.json>  < graphify affected 의 출력

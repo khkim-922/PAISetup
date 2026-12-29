@@ -1,7 +1,5 @@
-"""보고 글의 절을 가리고 고친다 — 머리가 그 절을 이르나(`names_section` · `starts_named`) · 절 머리의 종류(`section_kind` · `is_meetings`) · 창에 안
-세울 기록 절(`is_empty_done`) · 창에 서는 줄의 차례(`report_items`) · 빠진 끝의 절(`missing_ends`), 글 줄에서 절의 자리(`section_span`) ·
-줄(`section_rows`) · 기록 절 고치기(`fold`). 파일 · 망에 닿지 않는다. 꼴의 원본은 스킬 폴더의 `lane.md` 「보고 글의 꼴」 · 「남긴다」다.
-"""
+"""보고 글의 절을 이름으로 알아본다 — 「여쭐 것」 · 회의 · 소식의 묶음과 차례 · 「끝났다고 하신 것」 · 「이 보고가 본 데」를 가리고, 끝의 기록 절에 줄을 더하거나 걷으며 빠진 끝의 절을 찾는다. 꼴의 원본은 스킬 폴더의 `lane.md` 「보고 글의
+꼴」 · 「남긴다」다."""
 
 from __future__ import annotations
 

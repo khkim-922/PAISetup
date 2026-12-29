@@ -1,4 +1,4 @@
-﻿# 사람의 평소 Edge 프로필에서 쿠키 저장소를 떠내고 그 암호 키를 푼다 — 쿠키를 읽는 손(ordinary_jar.js)만 부른다. 쿠키 값은 안 읽는다.
+﻿# 사람의 평소 Edge 의 쿠키 파일을 떠내고 그 암호 열쇠를 푼다 — Edge 가 떠 있어 잠겼을 때만 윈도 스냅샷을 하나 만들었다 지우며, 관리자 권한이 없거나 보안 제품이 막아 못 떠낸 까닭의 말이 여기서 나온다. 쿠키 값은 안 읽는다.
 #
 # 부르는 꼴:
 #     powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ordinary_jar.ps1 <프로필 폴더> <떠낼 자리>

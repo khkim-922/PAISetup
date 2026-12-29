@@ -1,8 +1,6 @@
 ﻿<#
-    drm-office-read 입히는 손의 엑셀 바탕 — 칸의 글 자리(수 칸은 화면 꼴) · 칸 쓰기 · 셈하는 자리(수식 칸 값의 사진 · 피벗 원본) · 통합 문서
-    이름 · 평문 통합 문서의 시트 들이기와 비키기 · 손대기 전 가드(구조 보호 · 시트 잠금 · 물음 창)를 든다. 엑셀의 바꿀 것 둘 넘게가 함께 빌린다.
-    함수와 값만 든다.
-    앞에 실릴 조각: office-values.ps1 · putback-base.ps1 · office-session.ps1 · excel-extent.ps1.
+    엑셀을 고치는 손들이 함께 쓰는 판정을 든다 — 칸의 글을 화면에 보이는 꼴로 찾고 쓰기, 보호 · 병합 · 필터 · 배열 수식 · 피벗 · 표에 걸린 칸을 거절하는 말, 고친 뒤 값이 바뀐 수식 칸 찾기, 갈아 끼우면 잃을 꾸밈으로 무엇을 세나, 같은 이름이 다른
+    범위를 가리키나가 여기서 정해진다. 엑셀의 바꿀 것 둘 넘게가 함께 빌린다. 함수와 값만 든다. 앞에 실릴 조각: office-values.ps1 · putback-base.ps1 · office-session.ps1 · excel-extent.ps1.
 #>
 
 $XL_LINK_EXCEL = 1                 # 엑셀 연결 갈래 — 통합 문서
@@ -13,16 +11,31 @@ $RUN_MARK_LENGTH = 6               # 비킨 이름에 붙이는 판 표의 길�
 $PIVOT_SOURCE = "^(?:'((?:[^']|'')+)'|([^'!\[\]]+))!(?:R(\d+)C(\d+):R(\d+)C(\d+)|C(\d+):C(\d+))$"
 $XL_TEXT_FORMAT = '@'              # Range.NumberFormat — 텍스트 칸(여기 쓴 「=」 글은 수식이 안 된다)
 $XL_TEXT_MARK = "'"                # 글의 머리에 붙이면 앱이 수로 읽는 글도 글로 둔다 — 엑셀에 칠 때와 같은 표
+$XL_CODE_TEXT = '^0\d+$|^\d{16,}$'    # 수로 읽히지만 수로 들면 글자를 잃는 번호(숫자만인 글) — 앞자리 0 · 엑셀의 열다섯 자리를 넘는 것. 「09:30」 · 「05-12-19」 는 시각 · 날짜다
+$XL_DIGIT = '\d'                    # 숫자가 하나도 없는 글은 앱이 수로 안 읽는다 — 묻지 않는다
+$XL_FONT_FACTS = 'Name', 'Size', 'Bold', 'Italic', 'Underline', 'Strikethrough', 'Color', 'Superscript', 'Subscript'   # 칸 안 일부만 다르면 앱이 빈 값(DBNull)을 주는 글꼴 속성
 $XL_EVALUATE_MAX = 255             # 시트에 묻는 식(Evaluate)이 받는 글자 수
 $SHOWN_NARROW = '^#+$'             # 열이 좁아 수가 안 들어간 칸의 화면 글
 $XL_CELL_TYPE_FORMULAS = -4123     # SpecialCells — 수식 칸
 $XL_CELL_TYPE_ALL_VALIDATION = -4174   # SpecialCells — 입력 규칙이 걸린 칸
+$XL_CELL_TYPE_SAME_VALIDATION = -4175  # SpecialCells — 그 칸과 같은 입력 규칙이 걸린 칸
 $XL_SHIFT_DOWN = -4121
+$MSO_CHART, $MSO_COMMENT, $MSO_FORM_CONTROL = 3, 4, 8   # Shape.Type — 차트 · 칸 메모 · 양식 컨트롤(단추 · 목록)
 $XL_FORMAT_FROM_LEFT_OR_ABOVE = 0  # 넣은 행이 위 행의 서식을 받는다 — 곧 본보기 행으로 덮는다
 $XL_ERROR_MARK = '#오류 '          # 수식 칸 값 사진(Get-FormulaValues)에서 오류 값의 머리 — 같은 수와 안 섞인다
 # 수 칸에 맞은 조각의 새 글을 앱이 수로 못 읽을 때 — 글로 쓰면 그 칸이 말없이 글 칸이 된다. {0} 칸 자리, {1} 새 글
 $NUMBER_CELL_UNREAD = '수 칸 {0} 의 새 글 「{1}」 을 엑셀이 수로 못 읽는다 — 글로 쓰면 그 칸이 합계 · 정렬에서 빠진다. ' +
                       '수로 읽히는 꼴(1,500 · 2026-12-19 · 15%)로 주거나, 글로 두려면 cells 로 머리에 「''」 를 붙여 쓴다'
+# 바꾼 새 글이 수로 읽히는데 칸에는 글로 남았을 때 결과의 자리에 붙는 말 — 뒤는 표시 형식이 텍스트가 아닌 칸에만 붙인다
+$NUMBER_KEPT_AS_TEXT = ' — 글로 든 칸이라 새 값도 글이다(합계가 빼고 센다)'
+$NUMBER_KEPT_WAY = '. 수로 세려면 cells 로 따옴표 없는 수를 쓴다'
+$XL_BASE_WORDS = @{ $true = '1904'; $false = '1900' }   # Workbook.Date1904 → 날짜의 기준
+# 평문 파일과 이 통합 문서의 날짜 기준이 다를 때 — {0} 그 파일, {1} 그 파일의 기준, {2} 이 통합 문서의 기준, {3} openpyxl 의 기준 이름
+$DATE_BASE_DIFFERS = '{0} 의 날짜 기준은 {1} 년인데 이 통합 문서는 {2} 년이다 — 엑셀의 날짜는 그 기준부터 센 수라, 그대로 들이면 날짜가 네 해 하루 어긋난 채 ' +
+                     '말없이 선다. 평문 파일을 {2} 년 기준으로 다시 지어 부른다: openpyxl 로 그 파일을 열어 wb.epoch = {3}(openpyxl.utils.datetime)를 세우고 ' +
+                     '저장하면 날짜 칸이 그 기준의 수로 옮는다(pandas 로 지을 때는 engine="openpyxl" 을 준 ' +
+                     'ExcelWriter 의 book.epoch — 다른 engine 은 그 값을 말없이 흘린다)'
+$XL_EPOCH_NAMES = @{ $true = 'CALENDAR_MAC_1904'; $false = 'CALENDAR_WINDOWS_1900' }
 
 # 원본을 모르는 피벗이 고칠 자리를 읽을 수 있나를 못 가릴 때 — 고치는 손가락 모두가 손대기 전에 같은 말로 거절한다. {0} 은 앱이 못 준 것
 $PIVOT_UNKNOWN_REFUSAL = '{0} — 고칠 자리를 그 피벗이 읽나를 못 가려 아무것도 안 고쳤다'
@@ -41,6 +54,9 @@ function Get-ExcelSpots($Document) {
         $formulas = Get-CellGrid $range 'Formula'
         $stored = Get-CellGrid $range 'Value2'
         $rows, $cols = $formulas.GetLength(0), $formulas.GetLength(1)
+        # 시트 이름 · 칸 주소를 칸마다 앱에 묻지 않는다 — 글자가 든 칸이 수만이면 그 물음이 이 훑기의 거의 전부다
+        $head = [string]$sheet.Name + '!'
+        $letters = @('') + @(for ($c = 1; $c -le $cols; $c++) { ConvertTo-ColumnLetters $c })
         $isNumber = [Array]::CreateInstance([bool], [int[]]@($rows, $cols), [int[]]@(1, 1))
         for ($r = 1; $r -le $rows; $r++) {
             for ($c = 1; $c -le $cols; $c++) {
@@ -57,12 +73,23 @@ function Get-ExcelSpots($Document) {
                 $number = $isNumber[$r, $c]
                 $text = if ($number) { $shown["$r,$c"] } else { $value }
                 if (-not $text) { continue }
-                [void]$out.Add(@{ Where = $sheet.Name + '!' + $sheet.Cells.Item($r, $c).Address($false, $false);
+                [void]$out.Add(@{ Where = $head + $letters[$c] + $r;
                                   Sheet = $sheet; Row = $r; Col = $c; Text = $text; Formula = $value.StartsWith('='); Number = $number })
             }
         }
     }
     return , $out
+}
+
+function ConvertTo-ColumnLetters([int]$Col) {
+    <# 열 번호 → 열 글자(1 → A · 27 → AA). 셈 #>
+    $text = ''
+    while ($Col -gt 0) {
+        $rest = ($Col - 1) % 26
+        $text = [string][char](65 + $rest) + $text
+        $Col = ($Col - 1 - $rest) / 26
+    }
+    return $text
 }
 
 function Test-StoredNumber($Value) {
@@ -115,9 +142,10 @@ function Get-CellShown($Cell) {
 
 function ConvertFrom-ShownNumber($Sheet, [string]$Text) {
     <# 사람이 칸에 친 것처럼 앱이 글을 수로 읽으면 그 수(Double), 못 읽으면 $null — 「1,500」 · 「2026-12-19」 · 「20%」 · 「₩1,500」 을 앱의
-       읽기 규칙(이 PC 의 지역 설정)으로 푼다. 시트에 「--"글"」 을 묻기만 해 문서를 안 건드린다 #>
+       읽기 규칙(이 PC 의 지역 설정)으로 푼다. 숫자가 없는 글은 묻지 않는다. 시트에 「--"글"」 을 묻기만 해 문서를 안 건드린다 #>
+    if ($Text -notmatch $XL_DIGIT) { return $null }
     $ask = '--"' + $Text.Trim().Replace('"', '""') + '"'
-    if (-not $Text.Trim() -or $ask.Length -gt $XL_EVALUATE_MAX) { return $null }
+    if ($ask.Length -gt $XL_EVALUATE_MAX) { return $null }
     $got = $Sheet.Evaluate($ask)
     if ($got -is [double]) { return $got }
     return $null
@@ -133,8 +161,9 @@ function Get-ExcelPieceRefusal($Plan) {
 }
 
 function Set-ExcelPiece($Spot, [System.Text.RegularExpressions.Match]$Hit, [string]$New) {
-    <# 엑셀 칸 자리에 맞은 조각을 새 글로 쓴다. 글 칸은 처음 읽은 칸 글로 칸을 다시 짓고(사람이 칸에 친 것과 같다), 수 칸(조각이 화면 꼴
-       통째다)은 새 글을 앱이 수로 읽은 값을 써 표시 형식을 그대로 둔다. 앱이 수로 못 읽는 새 글은 손대기 전에 Get-ExcelPieceRefusal 이
+    <# 엑셀 칸 자리에 맞은 조각을 새 글로 쓴다. 글 칸은 처음 읽은 칸 글로 칸을 다시 짓고(사람이 칸에 친 것과 같다 — 다만 글로 남아야 할
+       글(Test-StaysText)은 머리 「'」 로 글로 둔다), 칸 안의 일부만 꾸민 글이었으면
+       그 꾸밈을 잃었다고, 번호가 아닌 수가 글로 남았으면 합계가 뺀다고 ``Spot.Note`` 에 적는다. 수 칸(조각이 화면 꼴 통째다)은 새 글을 앱이 수로 읽은 값을 써 표시 형식을 그대로 둔다. 앱이 수로 못 읽는 새 글은 손대기 전에 Get-ExcelPieceRefusal 이
        가렸다 — 그래도 못 읽으면 칸을 안 건드리고 던진다 #>
     $cell = $Spot.Sheet.Cells.Item($Spot.Row, $Spot.Col)
     if ($Spot.Number) {
@@ -143,7 +172,21 @@ function Set-ExcelPiece($Spot, [System.Text.RegularExpressions.Match]$Hit, [stri
         $cell.Value2 = [double]$number
         return
     }
-    $cell.Formula = $Spot.Text.Substring(0, $Hit.Index) + $New + $Spot.Text.Substring($Hit.Index + $Hit.Length)
+    if (@($XL_FONT_FACTS | Where-Object { $cell.Font.$_ -is [DBNull] }).Count) { $Spot.Note = ' — 칸 안의 일부만 꾸민 글꼴 · 색은 사라지고 칸이 한 꼴이 됐다' }
+    $text = $Spot.Text.Substring(0, $Hit.Index) + $New + $Spot.Text.Substring($Hit.Index + $Hit.Length)
+    if (Test-StaysText $Spot.Sheet $cell $Spot.Text $text) { $cell.Value2 = $XL_TEXT_MARK + $text } else { $cell.Formula = $text }
+    if ($text.Trim() -notmatch $XL_CODE_TEXT -and $cell.Value2 -is [string] -and $null -ne (ConvertFrom-ShownNumber $Spot.Sheet $text)) {
+        $Spot.Note = [string]$Spot.Note + $NUMBER_KEPT_AS_TEXT + $(if ($cell.NumberFormat -eq $XL_TEXT_FORMAT) { '' } else { $NUMBER_KEPT_WAY })
+    }
+}
+
+function Test-StaysText($Sheet, $Cell, [string]$Old, [string]$New) {
+    <# 글 칸(``Old`` 를 글로 들었다)에 다시 쓸 글(``New``)을 머리 「'」 로 글로 두어야 하나 — 그냥 쓰면 앱이 사람이 친 것처럼 읽어 다른 것이 되는
+       글이다: 옛 글도 수로 읽히는데 글로 든 칸(「2026-11」 → 「2026-12」 가 날짜가 된다), 앞자리 0 · 긴 번호($XL_CODE_TEXT), 「- 납기」 처럼 수식으로
+       읽히는 머리. 글이던 칸이 수가 되는 고침(「미정」 → 「1,500」)은 사람이 친 것처럼 수로 든다. 텍스트 칸은 그냥 써도 글이다 #>
+    if ($Cell.NumberFormat -eq $XL_TEXT_FORMAT) { return $false }
+    if ($null -eq (ConvertFrom-ShownNumber $Sheet $New)) { return $New -match '^[-+@]' }
+    return ($New.Trim() -match $XL_CODE_TEXT) -or ($null -ne (ConvertFrom-ShownNumber $Sheet $Old))
 }
 
 # ── 손대기 전 가드 ──────────────────────────────────────────────────────────────────────
@@ -153,6 +196,14 @@ function Get-StructureRefusal($Document) {
        부른다 — 다른 거절보다 앞이어야 같은 문서에 같은 말이 난다 #>
     if ($Document.ProtectStructure) { return '통합 문서의 구조가 보호돼 시트를 걷고 들일 수 없다 — 사람이 보호를 풀거나 창에서 고친다' }
     return $null
+}
+
+function Get-DateBaseRefusal($Document, $Come1904, [string]$Label) {
+    <# 평문 파일(``Label`` — 까닭 글이 이르는 말)의 날짜 기준(``Come1904`` — 그 통합 문서의 Date1904)이 이 통합 문서와 다르면 까닭(글자), 같으면 $null.
+       칸 · 시트를 옮기는 앱은 날짜를 새 기준으로 안 고친다. 평문의 수가 날짜인가는 받는 칸의 표시 형식까지 봐야 갈려, 날짜 칸이 안 보여도 거절한다 #>
+    $come, $have = [bool]$Come1904, [bool]$Document.Date1904
+    if ($come -eq $have) { return $null }
+    return ($DATE_BASE_DIFFERS -f $Label, $XL_BASE_WORDS[$come], $XL_BASE_WORDS[$have], $XL_EPOCH_NAMES[$have])
 }
 
 function Invoke-ExcelQuiet($Application, [scriptblock]$Step) {
@@ -230,6 +281,48 @@ function Set-CellTo($Cell, $Value) {
 function Clear-CellContent($Cell) {
     <# 칸의 값만 비운다(서식은 남는다). ⚠ 병합의 첫 칸 하나만 비우면 앱이 던진다 — 병합이면 병합 전체를 비운다 #>
     if ($Cell.MergeCells) { [void]$Cell.MergeArea.ClearContents() } else { [void]$Cell.ClearContents() }
+}
+
+function ConvertTo-CellInput($Value) {
+    <# ops 가 칸에 주는 값 → @{ Value(머리의 「'」 를 뗀 것); Literal(그 「'」 가 있었나 — 있으면 「=」 로 시작해도 글이다) }. 셈 #>
+    $literal = $Value -is [string] -and $Value.StartsWith($XL_TEXT_MARK)
+    return @{ Value = $(if ($literal) { $Value.Substring($XL_TEXT_MARK.Length) } else { $Value }); Literal = $literal }
+}
+
+function Get-NumberTextRefusal($Sheet, $Given, [string]$Where) {
+    <# 칸에 줄 값(``Given`` — ConvertTo-CellInput)이 앱이 수로 읽는 글이면 그 까닭(글자), 아니면 $null. ``Where`` 는 까닭 머리의 자리(「B5 에」)다. 수로 들면
+       글자를 잃는 번호($XL_CODE_TEXT)에는 글로 두는 길만 댄다. 문서를 안 건드린다 #>
+    $value = $Given.Value
+    if ($Given.Literal -or $value -isnot [string] -or $value.StartsWith('=')) { return $null }
+    $number = ConvertFrom-ShownNumber $Sheet $value
+    if ($null -eq $number) { return $null }
+    if ($value.Trim() -match $XL_CODE_TEXT) {
+        return "$Where 준 글 「$value」 를 엑셀은 수 $number 로 읽는다 — 수로 들면 앞자리 0 이나 열다섯 자리 뒤 숫자를 잃는 번호다. " +
+               "「$XL_TEXT_MARK$value」 처럼 머리에 「$XL_TEXT_MARK」 를 붙여 글로 준다"
+    }
+    return "$Where 준 글 「$value」 를 엑셀은 수 $number 로 읽는다 — 글로 들면 합계가 그 칸을 말없이 빼고 센다. 수로 쓰려면 " +
+           "따옴표 없는 수 $number 를(칸의 표시 형식대로 보인다), 글로 두려면 「$XL_TEXT_MARK$value」 처럼 머리에 「$XL_TEXT_MARK」 를 붙여 준다"
+}
+
+function Write-CellValues($Spots) {
+    <# 칸마다 값을 쓴다(Set-CellTo) — 앱이 쓰기를 막으면(수식 꼴이 틀렸다 따위) 그 까닭 하나(글자)를 내고 멈춘다. 다 쓰면 아무것도 안 낸다 #>
+    foreach ($spot in $Spots) {
+        try {
+            # 「'」 로 밝힌 글은 「=」 로 시작해도 글이다 — 칸 쓰기 손(Set-CellTo)은 「=」 글을 수식으로 쓴다
+            if ($spot.Literal) { $spot.Cell.Value2 = $XL_TEXT_MARK + $spot.Value } else { Set-CellTo $spot.Cell $spot.Value }
+        }
+        catch { return "$($spot.Address) 에 「$($spot.Value)」 를 엑셀이 안 받았다: $($_.Exception.Message)" }
+    }
+}
+
+function Get-CellsProblems($Written) {
+    <# 쓴 칸(``Written`` — 이 부름이 값을 바꾼 칸)을 되돌릴 까닭들(글자) — 오류 값 · 입력 규칙 어긋남. 없으면 빈 모음 #>
+    foreach ($spot in $Written) {
+        if ($spot.Cell.HasFormula -and $spot.Cell.Value2 -is [int]) { "$($spot.Address) 의 수식이 오류 값 $([string]$spot.Cell.Text) 를 낸다" }
+        if ($null -ne $spot.Value) {
+            if (-not (Test-CellValid $spot.Cell)) { "$($spot.Address) 의 값 「$($spot.Value)」 이 그 칸의 입력 규칙에 안 맞는다" }
+        }
+    }
 }
 
 function Get-TextFormatRefusal($Cell, [string]$Lead = '') {
@@ -399,6 +492,26 @@ function Get-EditReach($Document, $Probe, $After, [scriptblock]$IsMine) {
     return @{ Problems = $problems; Moved = @(Get-CellWords $Document $cells) }
 }
 
+function Get-GrownProblems($Document, $Old, $After, $Plan) {
+    <# 행을 넣은 고침이 새로 오류 값으로 만든 수식 칸을 대는 까닭 — 없으면 아무것도 안 낸다. ``Old`` 는 행을 넣기 **전**의 사진, ``After`` 는 다 고친 뒤의
+       사진(Get-FormulaValues), ``Plan`` 은 넣은 자리(@{ Sheet; At; N })다 — 넣은 행 밑의 칸은 넣은 수만큼 올려 견준다. 넣은 뒤에 뜬 바탕 사진과
+       견주면(Get-EditReach) 본뜬 수식이 빈 칸을 읽어 낸 오류와 그것을 더한 합계의 오류가 바탕에 이미 들어 안 걸린다. 넣은 행의 칸은 안 센다 #>
+    $name = [string]$Plan.Sheet.Name
+    $broken = @(foreach ($key in $After.Keys) {
+        if (-not ([string]$After[$key]).StartsWith($XL_ERROR_MARK)) { continue }
+        $ws, $r, $c = $key -split "`t"
+        $was = [int]$r
+        if ($ws -eq $name -and $was -ge $Plan.At) {
+            if ($was -lt $Plan.At + $Plan.N) { continue }
+            $was -= $Plan.N
+        }
+        if (([string]$Old[(Get-CellKey $ws $was $c)]).StartsWith($XL_ERROR_MARK)) { continue }
+        @{ Sheet = $ws; Row = [int]$r; Col = [int]$c }
+    })
+    if (-not $broken.Count) { return }
+    "행을 넣은 뒤 다른 수식 칸이 오류 값이 됐다 — $(Format-ShownList @(Get-CellWords $Document $broken) '곳'). 넣은 행에 본뜬 수식이 빈 칸을 읽어 난 오류면 그 칸의 값을 함께 준다"
+}
+
 function Get-CellWords($Document, $Cells) {
     <# 칸들(@{ Sheet; Row; Col } 들)을 「시트!A1」 글들로 — 시트 · 행 · 열 차례 #>
     @($Cells | Sort-Object { $_.Sheet }, { $_.Row }, { $_.Col } | ForEach-Object {
@@ -406,11 +519,12 @@ function Get-CellWords($Document, $Cells) {
     })
 }
 
-function Get-PivotsOver($Document, [string]$Sheet, $Spans) {
+function Get-PivotsOver($Document, [string]$Sheet, $Spans, $Skip = @()) {
     <# 원본이 시트 ``Sheet`` 의 ``Spans``(@{ Top; Bottom } 들 — 행 묶음) 가운데 하나를 품는 피벗들 — 묶음 차례마다 「피벗 「이름」(놓인 시트)」 글들(여러
        묶음에 걸리면 되풀이). 피벗은 새로 고칠 때에야 값이 바뀌어 수식 값 견주기에 안 걸린다 — 원본 범위로 가린다. 피벗마다 원본을 한 번만 묻는다.
-       원본을 모르는 피벗은 던진다(Get-PivotSourceText) #>
+       원본을 모르는 피벗은 던진다(Get-PivotSourceText). ``Skip``(시트 이름들)에 놓인 피벗은 안 묻는다 — 그 시트와 함께 사라질 피벗이다 #>
     $pivots = @(foreach ($p in @(Get-AllPivots $Document)) {
+        if ($Skip -contains $p.Sheet) { continue }
         $text = Get-PivotSourceText $p.Table $p.Sheet
         if (-not $text) { continue }
         $rows = Get-SourceRows $Document $text
@@ -424,10 +538,10 @@ function Get-PivotsOver($Document, [string]$Sheet, $Spans) {
     }
 }
 
-function Get-PivotRefusal($Document, [string]$Sheet, $Spans, [ref]$Found) {
+function Get-PivotRefusal($Document, [string]$Sheet, $Spans, [ref]$Found, $Skip = @()) {
     <# 손대기 전의 길목 — 고칠 행 묶음(``Spans``)을 읽는 피벗을 묻다가 원본을 모르는 피벗이 던지면 거절하는 글($PIVOT_UNKNOWN_REFUSAL), 아니면
-       $null. 읽는 피벗 글들은 ``Found`` 에 싣는다(안 받으면 버린다). 문서를 안 건드린다 #>
-    try { $words = @(Get-PivotsOver $Document $Sheet $Spans) | Select-Object -Unique }
+       $null. 읽는 피벗 글들은 ``Found`` 에 싣는다(안 받으면 버린다). ``Skip`` 은 Get-PivotsOver 의 것이다. 문서를 안 건드린다 #>
+    try { $words = @(Get-PivotsOver $Document $Sheet $Spans $Skip) | Select-Object -Unique }
     catch { return ($PIVOT_UNKNOWN_REFUSAL -f $_.Exception.Message) }
     if ($null -ne $Found) { $Found.Value = @($words) }
     return $null
@@ -436,18 +550,23 @@ function Get-PivotRefusal($Document, [string]$Sheet, $Spans, [ref]$Found) {
 # ── 갈아 끼우면 사라질 꾸밈 ──────────────────────────────────────────────────────────────────
 
 function Get-DesignLoss($Document, $Names, [bool]$Objects) {
-    <# 시트들(``Names`` — 이름들, $null 이면 모든 워크시트와 차트 시트)을 갈면 사라질 사람의 꾸밈 — 「차트 N 개(시트 …)」 · 「표 N 개(…)」
-       (``Objects`` 면 — 시트째 걷는 판) · 「입력 규칙(…)」 · 「조건부 서식(…)」 글들, 없으면 빈 모음. 입력 규칙은 걸린 칸을 앱에 묻는다
+    <# 시트들(``Names`` — 이름들, $null 이면 모든 워크시트와 차트 시트)을 갈면 사라질 사람의 꾸밈 — 「차트 N 개(시트 …)」 · 「표 N 개(…)」 ·
+       「그림 · 도형 N 개(…)」(``Objects`` 면 — 시트째 걷는 판) · 「메모 N 개(…)」 · 「입력 규칙(…)」 · 「조건부 서식(…)」 글들, 없으면 빈 모음. 입력 규칙은 걸린 칸을 앱에 묻는다
        (SpecialCells — 없으면 던진다). ⚠ 보호된 시트는 그 물음 자체를 앱이 거절해 「없다」와 못 가른다 — 있다고 본다(꾸밈을 말없이 잃지
        않게). 문서를 안 건드린다 #>
-    $found = [ordered]@{ '차트' = @{}; '표' = @{}; '입력 규칙' = @{}; '조건부 서식' = @{} }
+    $found = [ordered]@{ '차트' = @{}; '표' = @{}; '그림 · 도형' = @{}; '메모' = @{}; '입력 규칙' = @{}; '조건부 서식' = @{} }
     $sheets = if ($null -eq $Names) { @($Document.Worksheets) } else { @($Names | ForEach-Object { $Document.Worksheets.Item($_) }) }
     foreach ($ws in $sheets) {
         $name = [string]$ws.Name
         if ($Objects) {
             if ($ws.ChartObjects().Count) { $found['차트'][$name] = [int]$ws.ChartObjects().Count }
             if ($ws.ListObjects.Count) { $found['표'][$name] = [int]$ws.ListObjects.Count }
+            $drawn = @(@($ws.Shapes) | Where-Object { Test-DrawnShape $_ }).Count
+            if ($drawn) { $found['그림 · 도형'][$name] = $drawn }
         }
+        # 답글이 달리는 메모는 옛 메모 모음에 안 들고 따로 있다 — 그 모음이 없는 옛 엑셀은 빈 값을 준다
+        $notes = [int]$ws.Comments.Count + [int]$ws.CommentsThreaded.Count
+        if ($notes) { $found['메모'][$name] = $notes }
         $rules = $false
         try { $rules = $null -ne $ws.Cells.SpecialCells($XL_CELL_TYPE_ALL_VALIDATION) } catch { $rules = [bool]$ws.ProtectContents }
         if ($rules) { $found['입력 규칙'][$name] = 1 }
@@ -458,9 +577,18 @@ function Get-DesignLoss($Document, $Names, [bool]$Objects) {
         $at = $found[$kind]
         if (-not $at.Count) { continue }
         $count = ($at.Values | Measure-Object -Sum).Sum
-        $label = if ($kind -eq '차트' -or $kind -eq '표') { "$kind $count 개" } else { $kind }
+        $label = if ($kind -eq '입력 규칙' -or $kind -eq '조건부 서식') { $kind } else { "$kind $count 개" }
         "$label($(@($at.Keys) -join ' · '))"
     }
+}
+
+function Test-DrawnShape($Shape) {
+    <# 시트의 도형 하나가 사람이 놓은 그림 · 도형 · 단추인가 — 차트 · 칸 메모는 따로 세어 빼고, 앱이 필터 · 드롭다운에 세우는 목록 컨트롤(놓인 칸이
+       없다)도 뺀다 #>
+    $kind = [int]$Shape.Type
+    if ($kind -eq $MSO_CHART -or $kind -eq $MSO_COMMENT) { return $false }
+    if ($kind -ne $MSO_FORM_CONTROL) { return $true }
+    try { return $null -ne $Shape.TopLeftCell } catch { return $false }
 }
 
 # ── 피벗 원본 ──────────────────────────────────────────────────────────────────────────

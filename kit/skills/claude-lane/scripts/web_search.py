@@ -1,5 +1,5 @@
-"""local 레인이 웹을 찾고(search) 주소를 아는 페이지의 본문을 읽는다(extract) — Tavily REST API 로, 키는 환경변수 `TAVILY_API_KEY`
-에서 읽고 어디에도 안 찍는다.
+"""로컬 모델 레인이 셸로 웹을 검색하고 페이지 본문을 읽는다 — 검색 결과를 몇 건 · 요지를 몇 글자까지 보이나, 본문을 몇 글자에서 자르나, 키가 없거나 실패하면 레인에게 무엇을 하라고 하나가 여기서 정해진다. Tavily REST API 로 부르고, 키는
+환경변수 `TAVILY_API_KEY` 에서 읽어 어디에도 안 찍는다.
 
     python -X utf8 web_search.py search "<검색어>" [--max-results N] [--depth basic|advanced]
     python -X utf8 web_search.py extract <주소> [--max-chars N]
@@ -20,8 +20,8 @@ import urllib.request
 
 KEY_ENV = 'TAVILY_API_KEY'
 API = 'https://api.tavily.com'
-TIMEOUT_SEC = 60
-DEFAULT_MAX_CHARS = 20000
+TIMEOUT_SEC = 60  # 웹 요청 한 번의 시한(초)
+DEFAULT_MAX_CHARS = 20000  # 페이지 본문을 자르는 글자 수
 
 
 def call(path, body, key):

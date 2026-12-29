@@ -1,4 +1,4 @@
-"""사내 회의실 예약 앱(MRS)의 손 — 출입증을 받고, 회의실 · 예약 · 사람 목록을 읽고, 예약 한 건을 넣고 · 고치고 · 지운다.
+"""회의실 예약 앱에 로그인해 묻고 보낸다 — 한 번 묻고 기다리는 시간, 로그인이 안 되면 몇 번 해 보나, 앱이 거절했거나 못 닿았거나 세션이 끊겼을 때의 말이 여기 있고, 겹침 · 지난 시각처럼 막을 것은 `meeting_room` 이 가린다.
 
 부르는 꼴::
 
@@ -38,9 +38,9 @@ import ep_session  # noqa: E402 — 형제 스킬의 자리를 넣은 뒤에 싣
 
 BASE = os.environ.get("MRS_BASE", "https://mrs.posco.net/api/")
 SSO_PAGE = os.environ.get("MRS_SSO_PAGE", f"{ep_session.SSO_PAGES}/redirect.jsp?redir_url=https://mrs.posco.net/api/auth/sso/posco")
-TIMEOUT = 30
+TIMEOUT = 30  # 묻기 하나의 시한(초)
 MOST_SAID = 600         # 앱의 거절 말에서 읽는 바이트 — 사람에게 전할 한두 줄이면 된다
-LOGIN_TRIES = 2          # SSO_VALIDATION_FAILED 뒤 같은 세션으로 한 번 더 — 그래도 지면 받는 손을 다시 부를 자리다
+LOGIN_TRIES = 2          # 로그인이 안 될 때 같은 세션으로 해 보는 횟수 — 그래도 지면 받는 손을 다시 부를 자리다
 UNREACHED = "회의실 예약 앱에 못 닿았다: {exc}"
 
 

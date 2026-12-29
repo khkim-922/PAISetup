@@ -1,4 +1,5 @@
-﻿# DRM 감긴 문서에서 글자를 뽑는다 — Fasoo 에이전트가 도는 PC 의 오피스를 태워서.
+﻿# 감긴 워드 · 엑셀 · 파워포인트 · PDF 를 받아 구조 한 장 · 읽을 글 · 고른 시트 · 범위 · 장 · 쪽 · 표 · 벗긴 파일 · 스캔본 판독 글을 낸다 — 어느 깃발을 함께 줄 수 있나, 화면에 몇 글자까지 보이나, 못 읽은 파일에 무엇을 하라고
+# 이르나가 여기서 정해지고, 앱에서 받는 일은 `strip` · `read-ppt` · `read-scan` 이 한다.
 #
 #     powershell -NoProfile -File read-drm.ps1 -Path <파일 · 폴더>… [-OutDir <폴더>] [-Preview N] [-NoKeep] [-EcmGated]
 #         [-Sheets "<시트>/<시트>"] [-Range "<시트>!<A1 주소>/…"] [-Slides "<장>,<장>"] [-Pages "<쪽>,<쪽>"] [-Tables "<표>,<표>"] [-MaxCells N] [-Outline]
@@ -18,11 +19,12 @@
 
 [CmdletBinding()]
 param(
-    # 읽을 파일들. 폴더를 주면 그 안의 지원 확장자를 전부 훑는다. 여럿은 이어 적거나(-File 의 남은 인자를 다 받는다) 쉼표로 잇는다.
+    # 읽을 파일들. 폴더를 주면 바로 그 안의 지원 확장자를 다 훑는다(하위 폴더는 안 들어간다 — 안 읽은 것은 한 줄로 이른다). 여럿은 이어 적거나(-File 의 남은 인자를 다 받는다) 쉼표로 잇는다.
     [Parameter(Mandatory = $true, Position = 0, ValueFromRemainingArguments = $true)]
     [string[]]$Path,
 
-    # 뽑은 글자를 넣을 폴더. 생략하면 화면으로만 낸다.
+    # 뽑은 글자를 넣을 폴더. 생략하면 화면으로만 낸다. 한 부름에 이름이 같은 파일이 여럿이면 둘째부터 「이름 (2)」 로 놓고 그렇다고 이른다.
+    # 판독(-Ocr)한 PDF 가 여럿이면 쪽 그림은 그 이름의 하위 폴더 「이름.scan」 에 따로 놓는다.
     [string]$OutDir,
 
     # 화면에 낼 때 파일마다 보여줄 글자 수 — 안 주면 고른 부름은 고른 것(목차 뒤 본문)을 $PICK_PREVIEW_CHARS 자까지, 온 판은 맨 앞
@@ -102,19 +104,23 @@ if ($flagLike.Count) { Write-Error ($UNKNOWN_FLAG -f ($flagLike -join ', ')); ex
 $FILE_HEAD_SHOWN = 8
 $PLAIN_HEADS = @('%PDF', $ZIP_HEAD, '{\rt')
 $OLE_HEAD = [byte[]](0xD0, 0xCF)
+# 글 파일(.csv)은 정해진 머리가 없다 — Fasoo 표지가 보일 때만 감긴 것이다
+$TEXT_EXT = '.csv'
+$WRAPPED_MARK = 'DRMONE'
 
 # ── 말 — 화면 줄의 글 ─────────────────────────────────────────────────────
 # 부품이 센 「글 밖」의 영어 열쇠 → 화면의 한국어. 파워포인트는 그림과 도형을 안 갈라 하나로 센다
-$VISUAL_WORD = @{ tables = '표'; images = '그림'; shapes = '도형'; formulas = '수식'; charts = '차트'; fields = '필드' }
-$VISUAL_WORD_PPT = @{ images = '그림·도형' }
+$VISUAL_WORD = @{ tables = '표'; images = '그림'; shapes = '도형'; formulas = '수식'; charts = '차트'; fields = '필드'
+                 comments = '메모'; revisions = '고친 흔적' }
+$VISUAL_WORD_PPT = @{ images = '그림·도형'; comments = '의견' }
 # 고른 부름의 「글 밖」 이 무엇의 셈인가 — 고른 것의 셈이다(꼴마다 고르는 단위)
 $VISUAL_SCOPE = @{ Word = '고른 쪽'; PPT = '고른 장'; Excel = '고른 시트' }
 # 묻다 진 셈($VISUAL_UNCOUNTED) 자리의 말 — 0 이 아니라 모른다는 것이다(그림으로 본다)
 $VISUAL_UNCOUNTED_WORD = '못 셌다'
 # 화면에 내는 글의 크기 — 온 판의 앞부분은 무엇이 왔나를 보는 눈짓이라 짧고, 고른 부름은 사람이 바로 그것을 물었으므로 고른 것을 다 보일
 # 만큼이다(도구 출력 한 판에 실을 크기). 넘으면 줄 끝에서 자르고 자른 자리에 온 글의 파일을 댄다. -Preview 를 주면 둘 다 그 값이다
-$PREVIEW_CHARS = 300
-$PICK_PREVIEW_CHARS = 6000
+$PREVIEW_CHARS = 300  # 통째로 읽을 때 화면에 보이는 앞 글자 수(온 글은 파일에 있다)
+$PICK_PREVIEW_CHARS = 6000  # 시트 · 쪽 · 장 · 범위를 골라 읽을 때 화면에 보이는 글자 수
 $PREVIEW_INDENT = '    '
 # 자른 자리의 줄 — {0} 보인 글자 · {1} 온 글의 글자 · {2} 온 글이 놓인 파일. 놓인 파일이 없는 판(-NoKeep 에 -OutDir 없이)은 받을 길을 댄다
 $PREVIEW_CUT = '…(글자 {1} 가운데 앞 {0} 자만 보였다 — 온 글은 {2})'
@@ -129,8 +135,18 @@ $FAILURE_HINT = @{
     AppGone = (' — 앱이 이 파일을 다루다 끝났다(권한 탓이 아니다). 한 번 더 부르고, 또 지면 PDF 는 capture_pages.ps1 · -Ocr 의 ' +
                'Acrobat 길로 받는다')
 }
+# 판독한 PDF 가 여럿인 부름에서 파일마다의 쪽 그림 폴더 — -OutDir 아래 「이름$SCAN_DIR_TAIL」
+$SCAN_DIR_TAIL = '.scan'
 # 바이트는 있는데 글이 빈 문서에 붙이는 말 — 스캔본인지는 쪽 하나의 그림으로 가리고, 어느 쪽에 무엇이 있나는 다 떠야 알 수 있어 사람에게 묻는다
 $EMPTY_WORD = '글이 비었다 — PDF 면 쪽 하나의 그림(capture_pages.ps1 -Pages "1")으로 스캔본인지 보고, 스캔본이면 사람에게 볼 쪽을 물어 그 쪽만 -Pages "<쪽>" -Ocr 로 판독한다(문서함은 read --pages --ocr)'
+# 엑셀이 연 .csv 의 머리 줄 꼬리 — 엑셀이 열면서 글을 수 · 날짜로 바꾼다(읽을 글의 안내는 plain_text.py 의 CSV_NOTE)
+$CSV_TAIL = ' · ⚠ 엑셀이 연 .csv 다(앞자리 0 · 긴 번호 · 날짜를 닮은 글이 바뀌었을 수 있다)'
+# 준 폴더에서 안 읽은 것 — {0} 폴더 · {1} 안 읽은 것들
+$FOLDER_LEFT = '안 읽은 것 — {0} 의 {1}'
+$FOLDER_LEFT_DIRS = '하위 폴더 {0}'
+$FOLDER_LEFT_FILES = '받는 꼴이 아닌 파일 {0}({1})'
+# 한 부름에 이름이 같은 파일이 여럿일 때 — {0} 원본 경로 · {1} -OutDir 에 놓는 이름
+$OUT_RENAMED = '이름이 같은 파일이 앞에 있다 — {0} 의 것은 -OutDir 에 「{1}」 이름으로 놓는다'
 $NO_TARGETS = '읽을 파일이 없다.'
 # 끝 셈의 남긴 자리 줄 꼬리 — 앱으로 읽은 판과, 남긴 글자로만 답하고 끝난 판
 $HINT_REUSE = '같은 파일을 다시 읽으면 앱을 안 띄우고 이 글자로 답한다'
@@ -295,6 +311,7 @@ function Format-HeadLine {
        손의 한 줄로 받는 표지다. -Tail 을 주면 글 밖 · 목차 꼬리를 읽은 것($Read)에서 짓지 않고 그 글을 쓴다(놓인 글로 답하는 부름). 말 #>
     param([string]$Mark, [string]$Name, [string]$AppName, [long]$Bytes, [string]$Text, $Read, [string]$Head, [bool]$Picked = $false, [string]$Tail = $null)
     if (-not $Tail) { $Tail = "$(Format-Visual -Counts $Read.Visual -AppName $AppName -Picked $Picked)$(Format-Outline -Read $Read -AppName $AppName)" }
+    if (Test-TextFile -LiteralPath $Name) { $Tail += $CSV_TAIL }
     "[$Mark] $Name — $AppName · $(Format-Kb $Bytes) KB · 글자 $($Text.Length)$Tail · 머리 [$Head]"
 }
 
@@ -574,6 +591,55 @@ function Get-FolderTargets {
     Get-ChildItem -LiteralPath $Folder -File | Where-Object { $null -ne (Get-ExtensionApp -LiteralPath $_.FullName) } | ForEach-Object { $_.FullName }
 }
 
+function Format-FolderLeftLine {
+    <# 준 폴더에서 안 읽은 것 한 줄 — 하위 폴더 수 · 받는 꼴이 아닌 파일 수와 그 확장자. 없으면 안 낸다. 조회(파일) · 말 #>
+    param([string]$Folder)
+    $dirs = @(Get-ChildItem -LiteralPath $Folder -Directory).Count
+    $files = @(Get-ChildItem -LiteralPath $Folder -File | Where-Object { $null -eq (Get-ExtensionApp -LiteralPath $_.FullName) })
+    $parts = @()
+    if ($dirs) { $parts += $FOLDER_LEFT_DIRS -f $dirs }
+    if ($files.Count) { $parts += $FOLDER_LEFT_FILES -f $files.Count, (@($files | ForEach-Object { $_.Extension.ToLower() } | Sort-Object -Unique) -join ' · ') }
+    if ($parts.Count) { $FOLDER_LEFT -f $Folder, ($parts -join ' · ') }
+}
+
+function Get-OutNames {
+    <# 파일마다 -OutDir 에 놓을 이름(경로 → 이름) — 그 파일의 이름이고, 다른 폴더의 같은 이름이 앞에 있으면 확장자 앞에 「 (2)」 부터 단다(안 달면
+       뒤 파일의 글 · 평문 파일이 앞 파일의 것을 덮는다). 셈 #>
+    param($Files)
+    $names = @{}
+    $used = @{}
+    foreach ($file in @($Files)) {
+        if ($names.ContainsKey($file)) { continue }
+        $name = [System.IO.Path]::GetFileName($file)
+        for ($n = 2; $used.ContainsKey($name); $n++) {
+            $name = "$([System.IO.Path]::GetFileNameWithoutExtension($file)) ($n)$([System.IO.Path]::GetExtension($file))"
+        }
+        $used[$name] = $true
+        $names[$file] = $name
+    }
+    return $names
+}
+
+function Get-OutName([string]$File) {
+    <# 이 파일을 -OutDir 에 놓을 이름 — 입구가 지은 표($OUT_NAMES)에 없으면 파일 이름. 셈 #>
+    if ($OUT_NAMES -and $OUT_NAMES.ContainsKey($File)) { return $OUT_NAMES[$File] }
+    return [System.IO.Path]::GetFileName($File)
+}
+
+function Write-RenamedLines {
+    <# -OutDir 에 제 이름으로 못 놓는 파일마다 한 줄. 말 #>
+    param($Files)
+    foreach ($file in @($Files | Select-Object -Unique)) {
+        $name = Get-OutName $file
+        if ($name -ne [System.IO.Path]::GetFileName($file)) { $OUT_RENAMED -f $file, $name }
+    }
+}
+
+function Test-TextFile([string]$LiteralPath) {
+    <# 글 파일(.csv)인가 — 확장자로 본다. 셈 #>
+    return ([System.IO.Path]::GetExtension($LiteralPath) -eq $TEXT_EXT)
+}
+
 function Get-FileHead {
     <# 파일 머리 $FILE_HEAD_SHOWN 바이트를 눈으로 읽을 꼴로 — 찍히는 ASCII 밖은 「.」. DRM 이 감쌌으면 `. DRMONE` 처럼 나온다. 조회(파일) #>
     param([string]$LiteralPath)
@@ -587,8 +653,9 @@ function Get-FileHead {
 
 function Test-PlainFormat {
     <# 감기지 않은 원래 꼴인가 — 머리가 원래 꼴의 머리($PLAIN_HEADS · $OLE_HEAD) 가운데 하나다. 감겼으면 $false — 그때만 이 부품이 값을
-       낸다. 조회(파일) #>
+       낸다. 글 파일(.csv)은 정해진 머리가 없어 Fasoo 표지가 없으면 원래 꼴이다. 조회(파일) #>
     param([string]$LiteralPath)
+    if (Test-TextFile -LiteralPath $LiteralPath) { return (-not (Get-FileHead -LiteralPath $LiteralPath).Contains($WRAPPED_MARK)) }
     $longest = ($PLAIN_HEADS | Measure-Object -Property Length -Maximum).Maximum
     $bytes = Read-HeadBytes $LiteralPath $longest
     if ($bytes.Length -lt $longest) { return $false }              # 가장 긴 머리보다 짧은 파일은 어느 꼴도 아니다
@@ -633,10 +700,14 @@ function Group-ReadTargets {
 
 function Get-ScanShotDir {
     <# 판독한 쪽 그림을 둘 폴더 — 문서 자리에 남기는 부름이면(-Keep.Place · 지문이 있다) 그 문서의 자리, 아니면 -OutDir, 그것도 없으면 임시
-       자리(Get-TempShotDir). 짓지는 않는다. 셈(남긴 자리 · 시계) #>
-    param([string]$Name, [string]$Print, $Keep, [string]$OutDir)
+       자리(Get-TempShotDir). 쪽 그림의 이름은 쪽 번호뿐이라, 한 부름의 파일($OUT_NAMES)이 여럿이면 -OutDir 아래 파일마다의 하위 폴더
+       (Get-OutName 의 이름 + $SCAN_DIR_TAIL)로 가른다 — 한 폴더에 두면 뒤 파일의 쪽이 앞 파일의 쪽을 덮는다. 짓지는 않는다. 셈(남긴 자리 · 시계) #>
+    param([string]$File, [string]$Name, [string]$Print, $Keep, [string]$OutDir)
     if ($Keep.Place -and $Print) { return (Get-KeptShotDir -Name $Name -Print $Print) }
-    if ($OutDir) { return $OutDir }
+    if ($OutDir) {
+        if ($OUT_NAMES -and $OUT_NAMES.Count -gt 1) { return (Join-Path $OutDir ((Get-OutName $File) + $SCAN_DIR_TAIL)) }
+        return $OutDir
+    }
     return (Get-TempShotDir -Sub $SCAN_TEMP_SUB -Stem ([IO.Path]::GetFileNameWithoutExtension($Name)))
 }
 
@@ -722,7 +793,7 @@ function Write-ReadLaying {
             [void](Save-PlacedText -Dir $placeDir -Stem $Stem -Line $Line -Source $File -Text $Text)
         } catch { $placeDir = ''; Format-SaveFailedLine $_.Exception.Message }
     }
-    if (@($Files).Count) { Write-ReadPlain -Files $Files -Name $Name -OutDir $OutDir -PlaceDir $placeDir -SideStem $SideStem -TempDir $TempDir }
+    if (@($Files).Count) { Write-ReadPlain -Files $Files -Name (Get-OutName $File) -OutDir $OutDir -PlaceDir $placeDir -SideStem $SideStem -TempDir $TempDir }
     if ($Cut) { $PLAIN_NOT_LAID }
 }
 
@@ -753,12 +824,12 @@ function Write-KeptSave {
 }
 
 function Add-ReadTargets {
-    <# 준 경로를 읽을 파일로 모아 -Into 에 더한다 — 폴더는 받는 확장자만 훑고, 없는 경로는 실패 줄 하나로 센다(경고만 하고 넘기면 나머지를
+    <# 준 경로를 읽을 파일로 모아 -Into 에 더한다 — 폴더는 받는 확장자만 훑고 안 읽은 것을 한 줄로 이르며, 없는 경로는 실패 줄 하나로 센다(경고만 하고 넘기면 나머지를
        읽은 판이 종료 0 으로 끝나 다 읽은 것으로 보인다) #>
     param([string[]]$Paths, $Into, $Tally)
     foreach ($item in $Paths) {
         switch (Get-PathKind -Item $item) {
-            'Folder' { foreach ($file in @(Get-FolderTargets -Folder $item)) { $Into.Add($file) } }
+            'Folder' { foreach ($file in @(Get-FolderTargets -Folder $item)) { $Into.Add($file) }; Format-FolderLeftLine -Folder $item }
             'File' { $Into.Add((Resolve-Path -LiteralPath $item).Path) }
             default { Format-MissingPathLine $item; $Tally.Failed++ }
         }
@@ -821,8 +892,8 @@ function Write-KeptAnswer {
     param([string]$File, $Kept, $Sides, [string]$OutDir, [int]$Preview, $Shape, $Tally, $Laid, [hashtable]$CallText)
     $name = [System.IO.Path]::GetFileName($File)
     Format-KeptAnswerLines -Name $name -Kept $Kept
-    Write-LaidPlainAnswer -Files $Sides -Name $name -OutDir $OutDir
-    Write-ReadText -Text $Kept.Text -Name $name -OutDir $OutDir -Preview $Preview -Shape $Shape -Saved $Kept.Path
+    Write-LaidPlainAnswer -Files $Sides -Name (Get-OutName $File) -OutDir $OutDir
+    Write-ReadText -Text $Kept.Text -Name (Get-OutName $File) -OutDir $OutDir -Preview $Preview -Shape $Shape -Saved $Kept.Path
     Complete-FileAnswer -Tally $Tally -Laid $Laid -CallText $CallText -File $File -TextPath $Kept.Path -Count Kept
 }
 
@@ -856,8 +927,8 @@ function Write-LaidTablesAnswer {
     param([string]$File, [string]$Print, $Sides, $Picks, [string]$Stem, [string]$OutDir, [int]$Preview, $Shape, $Tally, $Laid, [hashtable]$CallText)
     $name = [System.IO.Path]::GetFileName($File)
     $mark = Get-FileMark $File
-    $whole = if (-not $Picks.Pages.Count) { Find-KeptText -Print $Print -Name $File }
-    $listed = if ($whole) { $whole.Path } else { '' }
+    # 쪽 고름은 고른 쪽이 곧 표의 쪽이라 온 판 글을 안 본다
+    $listed = if ($Picks.Pages.Count) { '' } else { Find-KeptListing -Print $Print -Name $File }
     try { $got = Read-LaidTables -Files @($Sides | ForEach-Object { $_.Path }) -Tables $Picks.Tables -Pages $Picks.Pages -ListedFrom $listed }
     catch {
         Format-ReadFailedLine -Mark $mark -Name $name -AppName 'Word' -Message $_.Exception.Message
@@ -870,8 +941,8 @@ function Write-LaidTablesAnswer {
     $saved = ''
     try { $saved = Save-PlacedText -Dir (Get-KeptShotDir -Name $name -Print $Print) -Stem $Stem -Line $line -Source $File -Text $got.Text }
     catch { Format-SaveFailedLine $_.Exception.Message }
-    Write-LaidPlainAnswer -Files $Sides -Name $name -OutDir $OutDir
-    Write-ReadText -Text $got.Text -Name $name -OutDir $OutDir -Preview $Preview -Shape $Shape -Saved $saved
+    Write-LaidPlainAnswer -Files $Sides -Name (Get-OutName $File) -OutDir $OutDir
+    Write-ReadText -Text $got.Text -Name (Get-OutName $File) -OutDir $OutDir -Preview $Preview -Shape $Shape -Saved $saved
     Complete-FileAnswer -Tally $Tally -Laid $Laid -CallText $CallText -File $File -TextPath $saved -Count Kept
 }
 
@@ -970,7 +1041,7 @@ function Read-OneFile {
     $mark = Format-WrapMark -Plain $plain
     try {
         $shotDir = ''
-        if ($Mode -eq 'Scan') { $shotDir = Get-ScanShotDir -Name $name -Print $KeptPrint[$File] -Keep $Keep -OutDir $OutDir }
+        if ($Mode -eq 'Scan') { $shotDir = Get-ScanShotDir -File $File -Name $name -Print $KeptPrint[$File] -Keep $Keep -OutDir $OutDir }
         $body = { Invoke-AppRead -App $App -AppName $AppName -File $File -Picks $Picks -Mode $Mode -ShotDir $shotDir }
         $read = Invoke-WithStallGuard -AppPid $AppPid -Job $Job -Body $body
         $text = [string]$read.Text
@@ -981,7 +1052,7 @@ function Read-OneFile {
         Write-ReadLaying -File $File -Name $name -Print $KeptPrint[$File] -Keep $Keep -Stem $Stem -SideStem $SideStem -Line $line -Text $text `
                          -OutDir $OutDir -Files @($read.Files | Where-Object { $_ }) -TempDir ([string]$read.TempDir) -Cut ([bool]$read.Cut)
         $saved = Get-CallTextPath -Name $name -Print $KeptPrint[$File] -Keep $Keep -Stem $Stem
-        Write-ReadText -Text $text -Name $name -OutDir $OutDir -Preview $Preview -Shape $Shape -Saved $saved
+        Write-ReadText -Text $text -Name (Get-OutName $File) -OutDir $OutDir -Preview $Preview -Shape $Shape -Saved $saved
         Complete-FileAnswer -Tally $Tally -Laid $Laid -CallText $CallText -File $File -TextPath $saved -Count Done -Placed $KeptPrint.ContainsKey($File)
     } catch {
         Format-ReadFailedLine -Mark $mark -Name $name -AppName $AppName -Message $_.Exception.Message -Failure (Get-OpenFailure $_) -Wrapped (-not $plain)
@@ -996,7 +1067,8 @@ function Resolve-KeepPlan {
     $keep = Get-KeepPlan -NoKeep $NoKeep -Picked $Picked -Mode $Mode
     if (Test-Keeping $keep) {
         $keepError = New-KeepDir -Path $KeepDir
-        if ($keepError) { Format-KeepDirFailedLine $keepError; $keep = Get-KeepPlan -NoKeep $true -Picked $Picked -Mode $Mode }
+        # 화면으로 바로 낸다 — 이 함수의 답(계획)에 섞이면 부르는 쪽이 그 줄을 함께 받아 삼킨다
+        if ($keepError) { Write-Host (Format-KeepDirFailedLine $keepError); $keep = Get-KeepPlan -NoKeep $true -Picked $Picked -Mode $Mode }
     }
     return $keep
 }
@@ -1037,6 +1109,8 @@ $tally = New-ReadTally
 $readable = [System.Collections.Generic.List[string]]::new()
 Select-ReadTargets -Paths $Path -Into $readable -Gated $EcmGated -Picks $picks -Mode $mode -Tally $tally
 New-OutDir -OutDir $OutDir
+$OUT_NAMES = Get-OutNames -Files $readable
+if ($OutDir) { Write-RenamedLines -Files $readable }
 
 $keepDir = Get-KeptTextDir
 $keep = Resolve-KeepPlan -NoKeep $NoKeep -Picked $picks.Picked -Mode $mode -KeepDir $keepDir

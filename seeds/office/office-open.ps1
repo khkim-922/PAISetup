@@ -107,15 +107,31 @@ function Initialize-WordPdfQuiet {
 }
 
 function Open-ReadOnlyBook {
-    <# 통합문서를 읽기 전용으로 연다 — 경로 · UpdateLinks=0 · ReadOnly=$true. 엑셀 #>
+    <# 통합문서를 읽기 전용으로 연다 — 경로 · UpdateLinks=0 · ReadOnly=$true · 빈 암호 둘(문서 · 쓰기). 엑셀.
+       ⚠ 빈 암호를 주는 까닭은 워드와 같다(Open-ReadOnlyWord) — 안 주면 암호 걸린 통합문서가 숨은 엑셀에 암호 창을 띄우고 멈춤 지킴이 끊을
+         때까지 매달린다. 암호 없는 문서 · 쓰기 암호만 걸린 문서 · 사람이 암호를 넣어 이미 연 문서는 그대로 열린다 #>
     param($App, [string]$LiteralPath)
-    return (Open-ReadDocument -Kind 'Excel' -Collection $App.Workbooks -Open { $App.Workbooks.Open($LiteralPath, $XL_NO_LINK_UPDATE, $true) })
+    $open = { $App.Workbooks.Open($LiteralPath, $XL_NO_LINK_UPDATE, $true, [Type]::Missing, '', '') }
+    return (Open-ReadDocument -Kind 'Excel' -Collection $App.Workbooks -Open $open)
+}
+
+function Test-OleFile([string]$LiteralPath) {
+    <# 그 파일이 OLE 복합 문서로 시작하나 — 암호 걸린 .pptx 와 옛 .ppt 의 꼴이다(암호 없는 .pptx 는 ZIP, 문서 보안이 감싼 것은 제 머리로
+       시작한다). 못 읽으면 거짓. 조회(파일 앞 8 바이트) #>
+    try {
+        $stream = [IO.File]::Open($LiteralPath, 'Open', 'Read', 'ReadWrite, Delete')
+        try { $head = New-Object byte[] 8; $read = $stream.Read($head, 0, 8) } finally { $stream.Dispose() }
+        return ($read -eq 8 -and [BitConverter]::ToString($head) -eq $OLE_MAGIC)
+    } catch { return $false }
 }
 
 function Open-ReadOnlyDeck {
-    <# 덱을 읽기 전용으로 연다 — 경로 · ReadOnly=$true · Untitled=$false · WithWindow(쇼를 띄울 때만 창과 함께). 파워포인트 #>
+    <# 덱을 읽기 전용으로 연다 — 경로 · ReadOnly=$true · Untitled=$false · WithWindow(쇼를 띄울 때만 창과 함께). 파워포인트.
+       ⚠ 파워포인트의 열기에는 암호 인자가 없어, 암호가 걸렸을 수 있는 파일(Test-OleFile)만 경로 뒤에 틀린 암호를 붙여($PPT_NO_PASSWORD) 암호
+         창을 띄우지 않고 곧 지게 한다. 암호 없는 옛 .ppt 와 사람이 이미 연 덱은 그 꼬리가 있어도 그대로 열린다 #>
     param($App, [string]$LiteralPath, [bool]$WithWindow = $false)
-    return (Open-ReadDocument -Kind 'PPT' -Collection $App.Presentations -Open { $App.Presentations.Open($LiteralPath, $true, $false, $WithWindow) })
+    $name = if (Test-OleFile $LiteralPath) { $LiteralPath + $PPT_NO_PASSWORD } else { $LiteralPath }
+    return (Open-ReadDocument -Kind 'PPT' -Collection $App.Presentations -Open { $App.Presentations.Open($name, $true, $false, $WithWindow) })
 }
 
 function Open-OwnedDocument {
