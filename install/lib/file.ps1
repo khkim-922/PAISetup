@@ -987,6 +987,36 @@ function Get-AssetFiles([string]$Dir) {
   return $out
 }
 
+# 저장소의 한 폴더에서 git 이 추적하는 파일 — 그 폴더 기준 상대 자리(`\` 로)의 목록. git 이 답을 못 내면 `$null` 이다(빈 목록과 다르다).
+#   설정 저장소가 든 자리의 원본은 이것이다 — 그 폴더에는 git 이 무시하는 런타임 기록(`posco/pgpt-proxy/proxy.log`)도 산다. 「공용 자산」
+#   걸음의 채우기와 끝 검증이 같이 쓴다.
+function Get-TrackedFiles([string]$Dir) {
+  $tracked = $null
+  $saveOut = [Console]::OutputEncoding
+  try {
+    [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
+    try { $tracked = @(& git -C $Dir -c core.quotepath=false ls-files 2>$null) } catch { $tracked = $null }
+    if ($null -ne $tracked -and $LASTEXITCODE -ne 0) { $tracked = $null }
+  } catch { $tracked = $null } finally { [Console]::OutputEncoding = $saveOut }
+  if ($null -eq $tracked) { return $null }
+  return ,@($tracked | Where-Object { $_ } | ForEach-Object { $_.Replace('/', '\') })
+}
+
+# 원본의 파일 가운데 그 자리에 없는 것만 채운다 — 있는 파일은 바이트가 달라도 안 건드린다(고친 사람의 것이거나 도는 프록시가 쓰는 것이다).
+#   받는 것: 원본 폴더 · 채울 자리 · 상대 자리 목록. 내는 것: 채운 수. 복사가 지면 던진다.
+function Copy-MissingFiles([string]$From, [string]$To, [string[]]$Files) {
+  $n = 0
+  foreach ($f in $Files) {
+    $src = Join-Path $From $f; $dst = Join-Path $To $f
+    if ((Test-Path -LiteralPath $dst) -or -not (Test-Path -LiteralPath $src -PathType Leaf)) { continue }
+    $dir = Split-Path -Parent $dst
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null }
+    Copy-Item -LiteralPath $src -Destination $dst -ErrorAction Stop
+    $n++
+  }
+  return $n
+}
+
 # 놓은 자리가 원본과 같은가 — 원본의 파일마다 그 자리에 바이트까지 같은 파일이 있나(모자람 · 다름), 그 자리에만 있는 파일(여분)이 있나.
 #   여분은 `-ExtraOk` 면 판정에 안 든다 — 남이 쓰는 파일이 같이 사는 자리(사내 환경 문서)다. 내는 것 — @{ Ok; Say(어긋난 것을 짧게) }.
 #   `-Only` 를 주면 원본은 그 상대 자리의 파일뿐이다 — 원본 폴더에 원본이 아닌 파일(git 이 무시하는 런타임 기록)이 같이 사는 자리다.

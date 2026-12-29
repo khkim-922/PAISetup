@@ -24,6 +24,7 @@ from brief_const import CLI_CLAUDE, CLI_COPILOT, FOR_TASKS
 from launch_base import SESSION_REFUSED, TIER_OFF, Cli, Line
 
 NAME, KIND = COPILOT, CLI_COPILOT
+SQUEEZE = ""
 LOOK = ("--available-tools", "view", "glob", "rg", "--disable-builtin-mcps")
 JUDGE = ("--available-tools", "view", "--disable-builtin-mcps", "--no-custom-instructions")
 NO_SESSION = re.compile(r"\b(?:no|unknown|could not find|cannot find)\b(?: \w+){0,2} session|\bsession\b.{0,60}\bnot found", re.I)
@@ -75,6 +76,10 @@ def env(given: dict[str, str]) -> dict[str, str]:
 
 def over(session: str, given: dict[str, str]) -> None:
     """맺은 대화라고 알릴 곳이 없다 — 회사 프록시를 안 지난다."""
+
+
+def squeeze(session: str, model: list[str], _cwd: pathlib.Path, env: dict[str, str]) -> None:
+    agent_copilot_server.squeeze(session, env, model[model.index("--model") + 1] if model else "")
 
 
 def record(session: str) -> pathlib.Path | None:

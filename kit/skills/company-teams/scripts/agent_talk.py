@@ -5,6 +5,7 @@
     who = ready()                                              # {"ai", "model", "via"} — 못 물으면 까닭을 든 Failed
     text = ask(base, note, room, alias, prompt, mine, rule, shared=…, everyone=…, who=…)   # 답 글. ``base`` 는 에이전트의 자료 폴더, ``note`` 는 기록 한 줄을 쓰는 손
     text = once(base, note, room, intro, prompt, only)         # 이어 가지 않는 물음 하나 — 소개 글을 부르는 쪽이 주고, 회사 자료는 ``only`` 의 스킬만 연다
+    squeeze(base, note, room)                                  # 그 방의 쉬는 대화(``resting``)를 요약해 둔다 — 그 방의 줄에서 부른다
     sweep(base, off)                                           # 끈 방(``off``)과 수명이 지난 대화를 지운다 — 지켜보는 판마다
     close(base)                                                # 다 지운다 — 지켜보는 손이 뜰 때와 멈출 때, 그 손이 안 도는데 방을 끌 때
 
@@ -24,11 +25,13 @@ from collections.abc import Callable, Iterable
 from types import ModuleType
 
 import agent_codex
+import agent_codex_server
 import agent_copilot
+import agent_copilot_server
 import agent_room as R
 import agent_words as W
 from agent_model import deep, light
-from agent_room import close, sweep  # noqa: F401 — 부르는 쪽은 이 손 하나만 싣는다
+from agent_room import close, resting, sweep  # noqa: F401 — 부르는 쪽은 이 손 하나만 싣는다
 from agent_run import Answer, Failed, Unclear
 from app_choice import wanted  # 일일 보고의 자리는 agent_skills 가 sys.path 에 넣었다
 from brief_const import CLI_COPILOT
@@ -87,6 +90,24 @@ def once(base: pathlib.Path, note: Note, room: str, intro: str, prompt: str, onl
         except OSError as e:
             raise Failed("에이전트의 자료 폴더나 로그인 파일을 못 다뤘습니다", f"{type(e).__name__} {e}") from None
     raise failed
+
+
+def squeeze(base: pathlib.Path, note: Note, room: str) -> None:
+    """못 하면 기록만 남긴다 — 그 대화는 요약 없이 제 수명까지 간다."""
+    for talk in R.rested(base, room):
+        began, done, used, told = time.monotonic(), False, None, ""
+        try:
+            ai = _ai()
+            if ai.NAME == talk.ai:                      # 앱을 바꾸셨으면 다시 안 이을 대화다
+                ai.ready()
+                with ai.lent(talk.folder) as env:
+                    used = agent_codex_server.squeeze(talk.session, talk.folder / ai.WORK, env) if ai is agent_codex else agent_copilot_server.squeeze(talk.session, env, agent_copilot.light())
+                done = True
+        except (Failed, OSError) as e:
+            told = f" {e} {getattr(e, 'detail', '')}".rstrip()
+        finally:
+            R.squeezed(talk, done, used)
+        note(f"{talk.ai} 쉬는 대화 요약 {'했다' if done else '못 했다'} {time.monotonic() - began:.0f}초{told}")
 
 
 def _turn(ai: ModuleType, talk: R.Talk, intro: str, shared: bool, text: str, note: Note, how: str, only: Iterable[str] | None = None, model: str = "", room: str = "") -> str:

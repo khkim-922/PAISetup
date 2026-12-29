@@ -114,6 +114,8 @@ NESTED_ENV = ("CLAUDECODE",)              # 띄울 때 걷는 변수 — 있으�
 # 요청이 루프백 프록시를 지날 때만 싣는 머리 — 프록시가 사람의 대화와 갈라 답하고 끝난 보고를 더 안 데운다. 머리 이름은 프록시(posco/pgpt-proxy/
 # opus5_proxy.py)의 `RUNNER_HEADER` 와 같아야 한다(손으로 따라간다). 값은 안 가린다
 CUSTOM_HEADERS_ENV, BASE_URL_ENV = "ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_BASE_URL"
+# 설치기가 사용자 환경값에 심는 회사 연결 — 띄울 때 레지스트리에서 다시 읽는다. 설치 전에 뜬 손(Teams 에이전트 따위)은 옛 환경을 들고 있어 키 없이 띄운다
+GATEWAY_ENV = (BASE_URL_ENV, "ANTHROPIC_AUTH_TOKEN")
 RUNNER_HEADER, RUNNER_HEADER_VALUE = "x-agent-runner", "daily-brief"
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 

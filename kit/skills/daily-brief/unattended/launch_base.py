@@ -23,7 +23,7 @@ from urllib.parse import urlsplit
 import brief_const as B
 import proc_base as P
 import unattended_const as C
-from app_choice import Want, site, wanted
+from app_choice import Want, site, user_env, wanted
 from cli_answer import answers
 from secretary_base import skills_root
 
@@ -218,10 +218,13 @@ def _loopback_proxy(env: dict[str, str]) -> bool:
 
 
 def child_env(env: dict[str, str], kind: str, runner: str = C.RUNNER_HEADER_VALUE) -> dict[str, str]:
-    """띄울 명령줄(`kind`)의 환경 — 겹친 세션의 표지와, Copilot 이면 저장된 로그인을 가리는 값을 걷는다. 루프백 프록시를 지날 때만 띄운 쪽(`runner`)의
-    표 머리를 이미 든 머리 줄 곁에 더한다."""
+    """띄울 명령줄(`kind`)의 환경 — 겹친 세션의 표지와, Copilot 이면 저장된 로그인을 가리는 값을 걷는다. 회사 연결(`GATEWAY_ENV`)은 사용자 환경값이
+    진본이라 거기서 다시 읽고, 없으면 `env` 의 값을 둔다. 루프백 프록시를 지날 때만 띄운 쪽(`runner`)의 표 머리를 이미 든 머리 줄 곁에 더한다."""
     drop = (*C.NESTED_ENV, *(C.COPILOT_DROP_ENV if kind == C.CLI_COPILOT else ()))
     out = {k: v for k, v in env.items() if k not in drop}
+    for name in C.GATEWAY_ENV:
+        if value := user_env(name, out.get(name, "")):
+            out[name] = value
     if _loopback_proxy(out):
         lines = [line for line in (out.get(C.CUSTOM_HEADERS_ENV) or "").splitlines()
                  if line.strip() and line.split(":", 1)[0].strip().lower() != C.RUNNER_HEADER]

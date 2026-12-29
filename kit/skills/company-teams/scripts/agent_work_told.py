@@ -8,6 +8,7 @@
     text = looking(text, halted, missed)          # 멈춘 일이 있어 보기만 하는 차례의 글 — ``halted`` 는 어떻게 멈췄나(``WHY`` 의 열쇠), ``missed`` 는 하지 않은 말들
     text = bare(text, alone) · copied(text, words) · beside(text, earlier) · refused(text, state)      # 켜지 않고 맡긴 방에 부르지 않고 적은 말 · 창의 대화를 복제해 잇는 첫 말 · 이 방의 앞 대화가
                                                # 따로 있을 때 · 하는 중인 창이라 프로그램이 안 이었을 때
+    text = squeezed(text, said)                # 요약해 둔 대화에 처음 넘기는 말 — 방에 올린 마지막 답(``said``)을 그대로 함께 싣는다
     text = moved(text, was, lines, record)     # 사용자가 다른 앱으로 바꾼 뒤의 첫 말 — 그동안 방에서 오간 말과 앞 대화의 기록 자리를 함께 싣는다
     text = chatted(text, lines)                # 채팅하다 넘어온 말 — 그동안 에이전트와 오간 말을 함께 싣는다
     text = noted(text, notes)                  # 이 말에 붙은 사실들 — ``ALONE`` 혼자 보는 방에서 연 대화의 첫 말 · ``REJOINED`` 앞서 하던 대화로 돌아온 뒤의 첫 말 · ``GOING_ON`` 보기만 하던 말을 도구와 함께 다시 줄 때 · ``PICKED`` 일을 시키며 앱이나 모델도 고르신 말 · ``UNCLEAR`` 뜻을 여쭌 앞의 말에 하신 답 · ``NOT_CHOICE`` 고르는 말이라고 돌려줬는데 다시 읽어도 아닌 말 · ``NOT_SETTING`` 방의 설정이라고 돌려줬는데 아닌 말
@@ -70,6 +71,8 @@ MOVED = ("(사용자가 이 방의 일을 {was} 의 대화에서 이 대화로 �
 RECORD = " 거기서 한 일의 기록은 {path} 에 있다."
 
 ALONE = "(사용자 혼자 보는 방이다.)"
+SQUEEZED = "(쉬는 동안 프로그램이 앞의 대화를 요약해 두었다."
+LAST = " 요약에서 빠졌을 수 있어, 네가 방에 마지막으로 올린 답을 그대로 싣는다. 아래의 말은 이 답을 보고 한 말이다.)\n\n[마지막 답]\n{said}\n[마지막 답 끝]"
 REJOINED = "(이 방에서 앞서 하던 이 대화를 사용자가 다시 이었다. 「하던 것」은 여기서 하던 일이다.)"
 UNCLEAR = "(앞서 「{words}」라고 적으셔서 무엇을 두고 한 말인지 여쭈었다. 아래의 말이 그 답이다.)"
 PICKED = "(아래 말에 든 앱 · 모델 이야기는 프로그램이 이미 따랐다.)"
@@ -116,6 +119,11 @@ def bare(text: str, alone: bool) -> str:
 
 def chatted(text: str, lines: list[str]) -> str:
     return f"{CHATTED.format(lines=chr(10).join(lines))}\n\n{text}"
+
+
+def squeezed(text: str, said: str) -> str:
+    """``said`` 는 방에 올린 마지막 답 — 모르면 ""."""
+    return f"{SQUEEZED + LAST.format(said=said) if said else SQUEEZED + ')'}\n\n{text}"
 
 
 def copied(text: str, words: list[str]) -> str:

@@ -8,6 +8,7 @@
     usual(cli) · model_args(model) · model_of(session)       # 늘 쓰는 모델의 인자(시도할 차례) · 고른 모델의 인자 · 그 대화가 쓰는 모델(모르면 "")
     model = pick(want, now) · offers()   # 고르신 말에 맞는 모델(없으면 Failed) — 가벼운 쪽은 한 단계씩이다 · 고를 수 있는 것
     got = Reader().heard(event)          # 사건 하나를 ``Heard`` 로 · 프로그램이 끝나면 ``ended(code)``
+    SQUEEZE · squeeze(session, model, cwd, env)      # 대화를 요약해 두라는 말 · 그런 말이 없는 명령줄(``SQUEEZE`` 가 빈 도구)이 대신 드는 손. ``model`` 은 모델의 인자
     REFUSED · NO_SESSION · REASONS       # 그 모델을 안 내준다 · 그 대화가 없다 · 그 밖의 아는 까닭
 
 자리에서 쓰는 설정(규범 · 스킬 · 훅 · 허락) 그대로 뜬다 — 같은 허락으로 띄우는 깃발은 일일 보고의 ``talk_line`` 이 든다. 여기서 빼는 것은 앱의 물음 창(AskUserQuestion)
@@ -36,6 +37,7 @@ from brief_const import CLI_CLAUDE, FOR_TASKS
 from launch_base import Cli, Line
 
 NAME, KIND = CLAUDE, CLI_CLAUDE
+SQUEEZE = "/compact"      # 대화를 요약해 두라는 말 — 여느 말처럼 한 차례로 넘긴다
 LOOK = ("--tools", "Read,Glob,Grep", "--strict-mcp-config")       # 보기만 하는 차례 — 읽고 찾는 도구만 있다. 바꾸는 도구도 MCP 도 없다
 JUDGE = ("--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence")      # 말뜻 하나를 가르는 판 — 규범도 도구도 기록도 없다
 MODELS = tuple(family for family, app in HOME.items() if app == CLAUDE)      # 명령줄이 받는 별칭, 높은 것부터 — 가리키는 판은 Claude 가 정한다

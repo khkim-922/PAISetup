@@ -3,6 +3,7 @@
     who = ready()                         # 물을 수 있나 — 없으면 까닭을 든 Failed. 로그인한 회사 계정을 낸다
     prepare(folder, intro, shared, only, model)        # 새 대화의 홈 — 소개 글(에이전트) · 도구(``only`` 면 그 스킬만)
     answer = call(folder, session, text, before, model)   # ``session`` 이 비면 새 대화. ``model`` 을 대면 가벼운 모델 대신 그것으로 더 깊이 생각한다
+    with lent(folder) as env: …           # 그 대화의 홈으로 띄울 환경
 
 싣는 것은 소개 글 · 웹 찾기 · 도구 ``look`` 셋이다. 규범 · 지시 글 · 스킬 · 훅 · 다른 MCP 는 홈이 달라 안 실린다. 묻는 곳은 회사 계정(로그인 이름에
 ``_`` 가 든 것)뿐이다 — 환경의 GitHub 토큰은 로그인을 이기므로 뺀다. 로그인이 든 설정 파일은 부르는 동안만 빌리고, 대화는 GitHub 으로 안 올린다.
@@ -10,6 +11,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
@@ -17,7 +19,7 @@ import re
 import shutil
 import subprocess
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 
 import agent_run as B
 from agent_model import light
@@ -74,14 +76,20 @@ def prepare(folder: pathlib.Path, intro: str, shared: bool = False, only: Iterab
     (folder / "mcp-config.json").write_text(json.dumps({"mcpServers": {SERVER: tool}}, ensure_ascii=False), encoding="utf-8")
 
 
+@contextlib.contextmanager
+def lent(folder: pathlib.Path) -> Iterator[dict[str, str]]:
+    """그 대화의 홈으로 띄울 환경 — 그동안만 로그인이 든 설정 파일을 빌려 둔다."""
+    with borrowed(user_home() / LOGIN, folder / LOGIN):
+        yield B.child_env(COPILOT_HOME=str(folder))
+
+
 def call(folder: pathlib.Path, session: str, text: str, before: B.Used, model: str = "") -> B.Answer:
     """물음 하나 — ``before`` 는 이 대화가 앞에서 쓴 합이다."""
     session = session or str(uuid.uuid4())
     usage = folder / USAGE
     usage.unlink(missing_ok=True)
     cmd = [*command(), *FLAGS, "--reasoning-effort", DEEPER if model else EFFORT, "--model", model or light(), "--session-id", session]
-    env = B.child_env(COPILOT_HOME=str(folder))
-    with borrowed(user_home() / LOGIN, folder / LOGIN):
+    with lent(folder) as env:
         done = B.run([*cmd, USAGE_FLAG, str(usage)], text, folder / WORK, env, B.ASK_S)
         if done.returncode and "unknown option" in done.stderr and USAGE_FLAG in done.stderr:   # 토큰을 못 적는 옛 판 — 답은 받는다
             done = B.run(cmd, text, folder / WORK, env, B.ASK_S)

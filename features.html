@@ -551,7 +551,7 @@ footer .w{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 40p
 <section class="two"><h2 class="h2">알아 두실 것</h2><div class="body"><div class="fold">
 <details><summary>답은 에이전트의 이름으로 올라갑니다</summary><div><p>「에이전트 이름과 아이콘 붙여 줘」로 한 번 등록하시면 어느 방에서나 에이전트의 이름과 아이콘으로 말합니다. 처음 말하는 방에는 스스로 들어가고, 방에 추가됐다는 알림이 뜨며 그 첫 답은 몇 분 늦습니다. 처음 말할 때 누구의 에이전트인지 밝힙니다. 들어가지 못한 방에는 켜신 분 이름으로 대신 말하지 않고, 까닭을 켜신 분께만 알려 드립니다.</p><p>그 방에 계신 분이 모두 보십니다. 내 메일과 일정에서 찾은 답도 마찬가지입니다. 처음에는 켜신 분이 부르실 때만 답합니다.</p></div></details>
 <details><summary>PC가 켜져 있어야 합니다</summary><div><p>회사 PC와 Teams 앱이 켜져 있어야 하고, PC가 절전에 들면 듣지 못합니다. PC를 다시 켜시거나 새 버전이 깔려도 Teams 에이전트는 저절로 다시 켜집니다.</p></div></details>
-<details><summary>업무 모드를 끝내시려면</summary><div><p>「잠깐 멈춰 봐」, 「얼마나 됐어?」, 「이제 끝내자」처럼 평소 말로 적으시면 알아듣습니다. 세 시간 동안 말씀이 없으면 저절로 채팅 모드로 돌아오고, 방에 알려 드립니다.</p><p>자리에 돌아오셔서 PC의 AI에게 「Teams 에이전트에서 하던 일 이어서 하자」 하시면 그 대화가 PC에 열립니다.</p></div></details>
+<details><summary>업무 모드를 끝내시려면</summary><div><p>「잠깐 멈춰 봐」, 「얼마나 됐어?」, 「이제 끝내자」처럼 평소 말로 적으시면 알아듣습니다. 여덟 시간 동안 말씀이 없으면 저절로 채팅 모드로 돌아오고, 방에 알려 드립니다.</p><p>자리에 돌아오셔서 PC의 AI에게 「Teams 에이전트에서 하던 일 이어서 하자」 하시면 그 대화가 PC에 열립니다.</p></div></details>
 </div></div></section>
 <p class="more">이 페이지에 나온 것이 어떤 이름으로 깔리는지는 <a href="#names">설치되는 것 전부</a>에 있습니다.</p></div>
 <nav class="next" style="--ntint:var(--t-report)" aria-label="다음"><div class="w"><a href="#report"><span><small>다음</small><b>보고서 만들기</b></span><svg class="ar" aria-hidden="true"><use href="#i-ar"/></svg></a></div></nav>
@@ -871,6 +871,11 @@ footer .w{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 40p
 <footer><div class="w"><p>설치가 끝까지 되지 않으면 설치 창의 「Claude 에게 맡기기」를 누르시면 됩니다. 그 밖에 막히거나 바라시는 것은 설치 창의 「변경 내역」이 여는 페이지에서 Issues 탭에 남겨 주세요. 공개된 곳이라 회사 문서와 키, 사내 주소는 적지 않습니다.</p><p>제작 · 김균한 <a href="mailto:kh.kim@poscofuturem.com">kh.kim@poscofuturem.com</a></p></div></footer></article>
 <article class="view" id="new" data-title="이번 버전에서 달라진 것"><div class="top plain" style="--tint:var(--t-new)"><div class="w"><p class="eyebrow">이번 버전에서 달라진 것</p><h1 tabindex="-1">아침 보고가 달라지고<br>Teams 에이전트가 생겼습니다</h1><p class="lead">4.0.0부터 아침 보고가 답장과 일정까지 챙기고, Teams에서 나만의 에이전트를 부르실 수 있습니다. 고친 문제는 설치 창의 「변경 내역」에 있습니다.</p></div></div>
 <div class="w">
+<section class="two"><h2 class="h2">4.3.1에서 달라진 것</h2><div class="body"><ul class="gets">
+<li><h3>걷어내시면 켜 둔 Teams 에이전트도 꺼집니다 <span class="s in">회사 PC</span> <a class="to" href="#phone">Teams 에이전트</a></h3><p>따로 고르지 않으셔도 끄고 지웁니다. 에이전트의 설정과 기록은 고르셨을 때만 지웁니다.</p></li>
+<li><h3>쉬었다 이어서 말씀하셔도 됩니다 <span class="s in">회사 PC</span> <a class="to" href="#phone">Teams 에이전트</a></h3><p>15분 동안 말씀이 없으면 나눈 이야기를 요약해 두고, 여덟 시간까지 이어서 답합니다. 업무 모드도 여덟 시간 동안 끝나지 않습니다. 요약에서 빠진 것은 다시 말씀해 주세요.</p></li>
+<li><h3>회사 코딩 기준을 늘 최신판으로 봅니다 <span class="s in">회사 PC</span></h3><p>회사 방식으로 배포할 앱을 지을 때 회사 GitLab의 원본을 받아 엽니다. 원본에 닿지 않으면 받아 둔 것을 쓰고, 오래됐을 수 있다고 알려 드립니다.</p></li>
+</ul></div></section>
 <section class="two"><h2 class="h2">4.3.0에서 달라진 것</h2><div class="body"><ul class="gets">
 <li><h3>에이전트가 어느 방에서나 제 이름으로 말합니다 <span class="s in">회사 PC</span> <a class="to" href="#phone">Teams 에이전트</a></h3><p>이름과 아이콘을 한 번 등록하시면, 처음 말하는 방에도 스스로 들어가고, 누구의 에이전트인지 먼저 밝힙니다. 방에는 추가됐다는 알림이 뜹니다.</p></li>
 <li><h3>처음 말을 거는 분과의 일도 맡깁니다 <span class="s in">회사 PC</span> <a class="to" href="#phone">Teams 에이전트</a></h3><p>1:1 채팅이 없던 분이면 새로 열어 말을 걸고, 답이 오면 이어서 챙깁니다.</p></li>

@@ -31,7 +31,8 @@ LEAVE = "leave.json"          # 자리에서 열려는 방들 — 여는 명령�
 KEPT = 3
 Row = dict[str, Any]
 EMPTY: Row = {"on": False, "over": False, "tool": "", "session": "", "opened": False, "last": 0.0, "now": 0, "job": 0, "waiting": [], "halted": "", "since": 0.0, "earlier": [],
-              "folder": "", "handed": False, "at_desk": False, "model": "", "source": "", "asking": "", "asked": 0, "wish": None, "first": None, "trail": [], "away": {}, "done": [], "moved": None, "unposted": [], "noted": [], "errand": ""}
+              "folder": "", "handed": False, "at_desk": False, "model": "", "source": "", "asking": "", "asked": 0, "wish": None, "first": None, "trail": [], "away": {}, "done": [], "moved": None, "unposted": [], "noted": [], "errand": "",
+              "squeezed": ""}
 
 
 class Book:

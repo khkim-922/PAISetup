@@ -7,8 +7,8 @@
 # ⚠ **설정 저장소가 미는 자리에서는 비켜선다.** 그 저장소의 배포(`deploy.ps1`)와 세션 훅이 `deploy.seeds.conf` 에 적힌 폴더를 저장소
 #   최신판으로 같은 자리에 민다 — 둘 다 깔면 이 칸이 릴리스 판으로 되돌리고 저쪽이 다시 미는 일이 자동 실행마다 되풀이되어, 매번
 #   「덮어씀」과 백업 폴더가 쌓이고 판 줄(`seeds/.version`)이 튄다. 무엇을 미나는 저장소의 선언(`deploy.seeds.conf` — 배포 · 세션 훅이
-#   같은 줄을 읽는다)을 읽는다 — 목록을 따로 들면 저쪽이 폴더를 더하거나 뺀 날 조용히 어긋난다. 홈 자리가 비었으면 비켜서지 않는다 —
-#   우리가 깔고, 뒤따르는 배포가 새 판으로 덮는다. 비켜선 자리에서 원본이 걷은 파일을 걷는 손은 저쪽 배포다(`deploy.ps1` 씨앗 칸).
+#   같은 줄을 읽는다)을 읽는다 — 목록을 따로 들면 저쪽이 폴더를 더하거나 뺀 날 조용히 어긋난다. 홈에 없는 파일은 짐이 아니라 그
+#   저장소의 것으로 채운다 — 끝 검증이 그 저장소와 견주고, 저장소를 안 받은 판에는 뒤에서 덮어 줄 배포가 없다. 비켜선 자리에서 원본이 걷은 파일을 걷는 손은 저쪽 배포다(`deploy.ps1` 씨앗 칸).
 # ⚠ **`posco` 는 거울이 아니라 장부로 맞춘다** . 그 자리에는 남의 파일이 같이 산다 — 프록시가 제 곁에
 #   `opus5_proxy.pid` 와 `proxy.log` 를 쓰고, 시험이 제 결과를 쓴다. 거울로 걷으면 그 파일을 지운다. 그래서 덮어 깔고, 우리가 놓았다고
 #   장부에 적은 파일 가운데 원본에서 빠진 것만 걷는다(`Sync-AssetLedger`).
@@ -40,11 +40,19 @@ foreach ($a in $envAssets) {
   if (-not (Test-Path -LiteralPath $a.From)) { Write-Host "  $($a.Name) — 이 폴더에 없음"; continue }
   $a.Rel = $a.To.Substring($homeDir.Length).TrimStart('\')
   $owner = $ownedHome[$a.Rel]
-  if ($owner -and @(Get-ChildItem -LiteralPath $a.To -Recurse -File -ErrorAction SilentlyContinue).Count) {
+  $ownFiles = if ($owner) { Get-TrackedFiles (Join-Path $owner $a.Rel) }
+  # 추적 파일을 못 물었는데 홈도 비었으면 짐으로 깐다 — 빈 채로 두면 이 씨앗을 읽는 뒤 걸음이 멎는다
+  if ($owner -and ($ownFiles -or @(Get-ChildItem -LiteralPath $a.To -Recurse -File -ErrorAction SilentlyContinue).Count)) {
     $a.Owner = $owner
     # 장부의 그 자리 줄은 걷는다 — 그 자리는 이제 저쪽이 미는 판이라, 줄을 두면 임자가 사라진 뒤의 판이 저쪽이 고친 파일을 사람 것으로 읽는다
     if ($a.Ledger) { $null = Sync-AssetLedger $a -Drop }
-    Write-Host "  $($a.Name) — 건너뜀 (설정 저장소에서 관리)" -ForegroundColor Green
+    try {
+      $filled = Copy-MissingFiles (Join-Path $owner $a.Rel) $a.To $ownFiles
+      Write-Host "  $($a.Name) — $(if ($filled) { "없던 파일 ${filled}개를 설정 저장소에서 채움" } else { '건너뜀 (설정 저장소에서 관리)' })" -ForegroundColor Green
+    } catch {
+      Write-Host "  ! $($a.Name) — 없는 파일을 설정 저장소에서 채우지 못함: $(Say-Why $_)" -ForegroundColor Red
+      $Fails.Add("$($a.Name) (설정 저장소에서 채우기)")
+    }
     Write-Host "     $owner"
     continue
   }

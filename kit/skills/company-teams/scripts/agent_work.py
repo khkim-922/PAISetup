@@ -348,7 +348,7 @@ class Desk:
 
     def quiet(self) -> bool:
         with self._held:
-            return self._voice.quiet() and self._ear.quiet() and self._links.quiet() and self._charges.quiet() and not any(w.run or any(x.state != HELD for x in w.waiting) or w.ending or not w.tool for w in self._rooms.values())
+            return self._voice.quiet() and self._ear.quiet() and self._links.quiet() and self._charges.quiet() and not any(w.run or w.squeezing or any(x.state != HELD for x in w.waiting) or w.ending or not w.tool for w in self._rooms.values())
 
     def close(self, again: bool = False) -> None:
         """``again`` 이면 곧 새 판이 이어 받는다 — 방을 업무 모드로 둔 채 말없이 나온다."""

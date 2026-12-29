@@ -39,11 +39,12 @@ from agent_work_seats import Seat
 from agent_work_sense import Heard
 
 MODE, ONE, WHICH = "mode", "one", "which"      # 여쭌 것 — 업무 모드를 이대로 시작할까 · 들고 있는 일을 이것으로 할까 · 든 말의 맨 앞 것이 모델을 두고 한 말인가 일을 두고 한 말인가
+ASKED, SQUEEZED = "asked", "squeezed"      # 쉬는 대화를 요약하라고 시켰다(못 했어도 다음 차례까지 다시 안 한다) · 요약돼 있다
 HELD, READY = "held", "ready"      # 줄에 선 말 — 여쭌 것의 답을 기다린다 · 무엇으로 할지 정해졌다
 WORDS_KEPT = 6                # 창의 대화를 복제해 이을 때 함께 넘기는, 이 방에서 앞서 적으신 말
 TALK_KEPT = 40                # 앱을 옮길 때 함께 싣는, 이 일로 오간 글의 수
 # 장부에 그대로 적는 칸 — 대화를 따라다니는 것(앞서 하던 대화로 돌아가면 함께 온다)과 방에 붙은 것
-OF_TALK = ("tool", "session", "folder", "model", "at_desk", "source", "first", "trail", "away", "done", "moved", "unposted", "errand")
+OF_TALK = ("tool", "session", "folder", "model", "at_desk", "source", "first", "trail", "away", "done", "moved", "unposted", "errand", "squeezed")
 OF_ROOM = ("last", "since", "earlier", "handed", "asking", "asked", "wish")
 
 
@@ -92,6 +93,7 @@ class Work:
     refused: str = ""                    # 고르신 PC 의 대화를 프로그램이 안 이은 까닭 — 다음 말과 함께 대화에 댄다
     unposted: list[str] = field(default_factory=list)       # 앞 답 뒤에 방에서 있었던 일 — 제대로 못 선 것(``agent_voice`` 의 갈래)이나 프로그램이 이어 적은 말. 대화는 모르니 다음 말과 함께 댄다
     errand: str = ""                     # 챙기는 에이전트가 넘긴 일이 있으면 그 일의 열쇠(``agent_charge_book``) — 대화가 전하는 결과가 어느 일의 것인지 이것이 가른다
+    squeezed: str = ""                   # 마지막 차례 뒤에 요약했나(``ASKED`` · ``SQUEEZED``) — 다음 말이 대화에 닿으면 비운다
     # ── 방 ──
     since: float = 0.0                   # 이 뒤의 글만 이 방의 말이다(밀리초)
     last: float = field(default_factory=time.time)
@@ -107,6 +109,7 @@ class Work:
     now: T.Message | None = None
     job: T.Message | None = None         # 마지막으로 시킨 일 — 「이어서 해 줘」로 하는 일은 이 이름으로 댄다
     run: X.Run | None = None
+    squeezing: X.Run | None = None       # 지금 대화를 요약하는 중이면 그 실행 — 차례가 아니라 방에는 일하는 것으로 안 보인다
     looks: bool = False                  # 이번 차례가 보기만 하는가
     told: float = 0.0                    # 이번 차례에서 마지막으로 하는 중이라 말한 때(초) — 0 이면 아직
     greeted: bool = False                # 막 넘겼다고 말했나 — 받았다는 말을 겹쳐 하지 않는다
@@ -205,18 +208,20 @@ class Work:
         """지금 앱의 대화를 두고 ``tool`` 의 대화로 간다 — 전에 두고 온 것이 있으면 그것으로. 그 대화가 모르는 말은 다음 말과 함께 싣는다(``moved``)."""
         came = [self.tool, self.session] if self.opened else (self.moved or [self.tool, ""])[:2]
         if self.opened:
-            self.away[self.tool] = {"session": self.session, "folder": self.folder, "at_desk": self.at_desk, "knows": list(self.done)}
+            self.away[self.tool] = {"session": self.session, "folder": self.folder, "at_desk": self.at_desk, "knows": list(self.done), "squeezed": self.squeezed}
             self.release()
         kept = self.away.pop(tool, None)
         knows = kept["knows"] if kept else []
         self.session, self.opened, self.source = kept["session"] if kept else str(uuid.uuid4()), bool(kept), ""
         self.folder, self.at_desk = (kept["folder"], kept["at_desk"]) if kept else (self.folder, False)
+        self.squeezed = kept.get("squeezed", "") if kept else ""
         self.moved = [*came, knows] if came[0] != tool and set(self.done) - set(knows) else None
 
     def copy(self, session: str, tool: str, source: str, folder: str, model: str) -> None:
         """``session`` 은 그 도구가 복제에 줄 번호. 복제는 첫 말과 함께 선다 — 원래 기록에는 아무것도 안 적는다. 다른 창의 대화로 바꿨으면 「원래대로」는 이제 그 창이 쓰던 것이다."""
         was = self.session
         self.tool, self.session, self.source, self.folder, self.model, self.opened, self.at_desk = tool, session, source, folder, model, False, False
+        self.squeezed = ""
         if source not in ("", was):
             self.first, self.trail, self.moved, self.unposted = self.seat, [], None, []
 
@@ -228,7 +233,7 @@ class Work:
 
     def forget(self) -> None:
         """도구가 못 찾는 대화다 — 새 대화로 시작하게 한다."""
-        self.session, self.opened, self.halted, self.source, self.folder = str(uuid.uuid4()), False, "", "", ""
+        self.session, self.opened, self.halted, self.source, self.folder, self.squeezed = str(uuid.uuid4()), False, "", "", "", ""
         self.model = "" if self.model == WR.AS_WAS else self.model
 
     def release(self) -> None:

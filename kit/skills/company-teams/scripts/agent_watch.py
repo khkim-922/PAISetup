@@ -122,6 +122,9 @@ def _watch(lines: Lines) -> bool:
     while not again and wanted():
         cfg = S.config()
         K.sweep(G.home(), S.off_rooms(cfg))
+        for conv in K.resting(G.home()):
+            if not lines.busy(conv):
+                lines.put(conv, functools.partial(K.squeeze, G.home(), note, conv))
         try:
             looked = time.time()
             new += shelf.heard()

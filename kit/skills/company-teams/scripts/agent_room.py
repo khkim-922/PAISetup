@@ -6,6 +6,8 @@
     talk = live(base, room, shared, ai, intro)  # ``shared`` 면 나머지 사람의 대화. 이을 대화 — 없거나, 수명이 지났거나, 너무 길어졌거나, 다른 AI · 소개 글이면 지우고 None
     talk = fresh(base, room, shared, ai, intro) # 새 대화의 빈 폴더
     keep(talk)                                  # 답이 온 뒤 기록을 쓴다 — 기록이 있는 폴더만 이을 대화다
+    rooms = resting(base)                       # 요약해 둘 대화가 있는 방들 — ``REST_S`` 동안 물음이 없었다
+    for talk in rested(base, room): …; squeezed(talk, done, used)      # 그 방의 그런 대화들을 쥐고 내고, 요약했나를 적는다 — 요약한 것은 ``SQUEEZED_LIFE_S`` 까지 잇는다
     drop(talk.folder) · sweep(base, off) · close(base)     # 하나를 지운다 · 끈 방과 수명이 지난 것을 지운다 · 다 지운다
     with borrowed(source, target, give_back=True): …      # 로그인 파일을 부르는 동안만 폴더에 둔다
 
@@ -31,12 +33,15 @@ from dataclasses import asdict, dataclass, field
 from agent_run import Used
 
 LIFE_S = 30 * 60        # 마지막 답 뒤 대화를 잇는 끝 — 모델 쪽이 앞 대화를 캐시에 들고 있는 동안이다. 지나면 이어도 처음부터 다시 읽는 값을 치른다
+REST_S = 15 * 60        # 마지막 답 뒤 이만큼 말이 없으면 대화를 요약해 둔다(업무 모드도 같다) — 캐시가 식기 전이라야 앞 대화를 싸게 읽어 줄인다
+SQUEEZED_LIFE_S = 8 * 60 * 60      # 요약해 둔 대화를 잇는 끝 — 짧아서 식은 뒤에 읽어도 싸다. 어제 한 이야기가 오늘 물음에 섞이지 않을 만큼이다
 SIZE_MOST = 60_000      # 모델을 한 번 부를 때 들어가는 대화의 토큰이 이보다 크면 다음 물음은 새 대화다 — 캐시로 읽어도 그 값이 새로 여는 값과 맞먹는다
 FOLDER = "talk"         # 대화 폴더들이 서는 자리(에이전트의 자료 폴더 아래)
 RECORD = "talk.json"
 OWNER, OTHERS = "own", "all"      # 누구의 대화인가 — 폴더 이름에 든다
 LOGIN_FILES = ("auth.json", "config.json")   # 폴더를 다 못 지워도 이 둘은 먼저 지운다
 _ASKING: set[pathlib.Path] = set()           # 지금 묻고 있는 대화의 폴더 — 받은 때(``live`` · ``fresh``)부터 적거나 지울 때까지
+_ROOMS: dict[str, str] = {}                  # 방의 지문 → 방 열쇠. 폴더는 지문만 들고, 산 대화는 다 이 프로세스가 열었다(지켜보는 손이 뜰 때 앞의 것을 지운다)
 _HELD = threading.Lock()
 
 
@@ -50,6 +55,7 @@ class Talk:
     used: Used = field(default_factory=Used)
     size: int = 0
     last: float = 0.0
+    squeezed: bool | None = None      # 마지막 답 뒤에 요약했나 — 아직 안 해 봤으면 None, 못 했으면 거짓(다음 답까지 다시 안 한다)
 
 
 def _mark(text: str) -> str:
@@ -81,7 +87,7 @@ def _asking(folder: pathlib.Path, on: bool = True) -> None:
 
 
 def _over(talk: Talk) -> bool:
-    return not 0 <= time.time() - talk.last < LIFE_S
+    return not 0 <= time.time() - talk.last < (SQUEEZED_LIFE_S if talk.squeezed else LIFE_S)
 
 
 def live(base: pathlib.Path, room: str, shared: bool, ai: str, intro: str) -> Talk | None:
@@ -99,15 +105,43 @@ def live(base: pathlib.Path, room: str, shared: bool, ai: str, intro: str) -> Ta
 
 def fresh(base: pathlib.Path, room: str, shared: bool, ai: str, intro: str) -> Talk:
     """새 대화의 빈 폴더 — 이름이 대화마다 달라, 앞 대화의 덜 지워진 파일과 섞이지 않는다."""
+    _ROOMS[_mark(room)] = room
     folder = base / FOLDER / f"{_head(room, shared)}{uuid.uuid4().hex[:12]}"
     _asking(folder)
     folder.mkdir(parents=True)
     return Talk(folder, ai, _mark(intro))
 
 
+def _due(folder: pathlib.Path) -> Talk | None:
+    talk = _read(folder)
+    return talk if talk and talk.session and talk.squeezed is None and time.time() - talk.last > REST_S and not _over(talk) else None
+
+
+def resting(base: pathlib.Path) -> set[str]:
+    return {_ROOMS[mark] for f in _folders(base) if (mark := f.name.partition("-")[0]) in _ROOMS and _due(f)}
+
+
+def rested(base: pathlib.Path, room: str) -> Iterator[Talk]:
+    for folder in _folders(base, f"{_mark(room)}-"):
+        if talk := _due(folder):
+            _asking(folder)
+            yield talk
+
+
+def squeezed(talk: Talk, done: bool, used: Used | None = None) -> None:
+    """``used`` 는 요약에 쓴 것까지 이 대화가 쓴 토큰의 합 — 모르면 None. 마지막 답의 때는 그대로 둔다."""
+    talk.squeezed, talk.used, talk.size = done, used or talk.used, 0 if done else talk.size
+    _write(talk)
+
+
 def keep(talk: Talk) -> None:
-    """마지막 때를 지금으로 적어 기록을 쓴다. 못 써도 넘어간다(그 사이 방을 꺼 폴더가 지워졌을 수 있다) — 받은 답은 방에 가야 한다."""
-    talk.last = time.time()
+    """마지막 때를 지금으로 적어 기록을 쓴다."""
+    talk.last, talk.squeezed = time.time(), None
+    _write(talk)
+
+
+def _write(talk: Talk) -> None:
+    """못 써도 넘어간다(그 사이 방을 꺼 폴더가 지워졌을 수 있다) — 받은 답은 방에 가야 한다."""
     got = {k: v for k, v in asdict(talk).items() if k != "folder"}
     with contextlib.suppress(OSError):
         (talk.folder / RECORD).write_text(json.dumps(got, ensure_ascii=False), encoding="utf-8")

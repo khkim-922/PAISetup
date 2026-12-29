@@ -4,6 +4,7 @@
     who = ready()                         # 물을 수 있나 — 없으면 까닭을 든 Failed. 답할 때 쓰는 연결 이름을 낸다
     prepare(folder, intro, shared, only, model)        # 새 대화의 홈 — 설정 · 소개 글 · 도구(``only`` 면 그 스킬만) · 줄인 모델 정보. ``model`` 을 대면 가벼운 모델 대신 그것으로 더 깊이 생각한다
     answer = call(folder, session, text, before, model)   # ``session`` 이 비면 새 대화
+    with lent(folder) as env: …           # 그 대화의 홈으로 띄울 환경
 
 싣는 것은 소개 글 · 웹 찾기 · 도구 ``look`` 셋이다. 사용자의 Codex 설정에서는 연결(어디로 · 어느 환경 변수의 열쇠로)과 윈도 샌드박스만 옮겨 온다 — 규범 ·
 훅 · 스킬 · 다른 MCP 는 홈이 달라 안 실린다. 열쇠 값은 파일에 안 쓰고 띄우는 자식의 환경에만 넣는다. 열쇠 없이 ChatGPT 로그인으로 쓰는 PC 에서는 그
@@ -21,7 +22,7 @@ import shutil
 import subprocess
 import threading
 import tomllib
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 import agent_run as B
@@ -189,14 +190,21 @@ def prepare(folder: pathlib.Path, intro: str, shared: bool = False, only: Iterab
 _LOGIN_HELD = threading.Lock()      # 로그인 파일의 새로 받기 열쇠는 한 번 쓰면 죽는다 — 두 방이 함께 빌리면 뒤엣것이 거절된다
 
 
-def call(folder: pathlib.Path, session: str, text: str, before: B.Used, model: str = "") -> B.Answer:
-    """물음 하나 — ``before`` 는 이 대화가 앞에서 쓴 합이다."""
+@contextlib.contextmanager
+def lent(folder: pathlib.Path) -> Iterator[dict[str, str]]:
+    """그 대화의 홈으로 띄울 환경 — 로그인으로 쓰는 PC 면 그동안만 로그인 파일을 빌려 둔다."""
     _, link = link_of(user_settings())
     login = user_home() / LOGIN
     lends = not link.get("env_key") and login.is_file()
-    cmd = [*command(), "exec", *(["resume"] if session else []), "--json", "--skip-git-repo-check", *([session] if session else []), "-"]
     with _LOGIN_HELD if lends else contextlib.nullcontext(), borrowed(login, folder / LOGIN, give_back=True) if lends else contextlib.nullcontext():
-        done = B.run(cmd, text, folder / WORK, env(B.child_env(CODEX_HOME=str(folder)), link), B.ASK_S)
+        yield env(B.child_env(CODEX_HOME=str(folder)), link)
+
+
+def call(folder: pathlib.Path, session: str, text: str, before: B.Used, model: str = "") -> B.Answer:
+    """물음 하나 — ``before`` 는 이 대화가 앞에서 쓴 합이다."""
+    cmd = [*command(), "exec", *(["resume"] if session else []), "--json", "--skip-git-repo-check", *([session] if session else []), "-"]
+    with lent(folder) as given:
+        done = B.run(cmd, text, folder / WORK, given, B.ASK_S)
     return _answer(done, before, model or light())
 
 

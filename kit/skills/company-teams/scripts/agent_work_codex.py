@@ -15,6 +15,7 @@ import re
 from typing import Any
 
 import agent_codex
+import agent_codex_server
 import agent_run as B
 from agent_model import table
 from agent_work_heard import Heard, stage
@@ -23,6 +24,7 @@ from agent_work_seat import seat
 from launch_base import Cli, Line  # 일일 보고의 자리는 agent_skills 가 sys.path 에 넣었다
 
 NAME, KIND = CODEX, "codex"
+SQUEEZE = ""
 JSON = ("--json", "--skip-git-repo-check")
 CLOSED = {"sandbox_mode": "read-only", "approval_policy": "never", "features.apps": False, "features.plugins": False}      # 읽고 찾기만 — 넓혀 달라고 청하지도 못한다
 JUDGED = {"project_doc_max_bytes": 0, "features.shell_tool": False, "features.unified_exec": False, "features.hooks": False, "model_reasoning_effort": "low"}
@@ -91,6 +93,10 @@ def env(given: dict[str, str]) -> dict[str, str]:
 
 def over(session: str, given: dict[str, str]) -> None:
     """맺은 대화라고 알릴 곳이 없다."""
+
+
+def squeeze(session: str, model: list[str], cwd: pathlib.Path, env: dict[str, str]) -> None:
+    agent_codex_server.squeeze(session, cwd, env, model[-1] if model else "")
 
 
 def record(session: str) -> pathlib.Path | None:

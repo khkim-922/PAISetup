@@ -2429,19 +2429,13 @@ foreach ($a in $envAssets) {
   #   같은 이름 파일은 도는 프록시가 따로 덧쓴다. 작업 나무 전부와 견주면 그 한 파일로 판마다 [X] 다. git 이 답을 못 내면 못 잰 것이다.
   if ($owner) {
     $ownDir = Join-Path $owner $assetRel
-    $tracked = $null
-    $saveOut = [Console]::OutputEncoding
-    try {
-      [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
-      try { $tracked = @(& git -C $ownDir -c core.quotepath=false ls-files 2>$null) } catch { $tracked = $null }
-      if ($null -ne $tracked -and $LASTEXITCODE -ne 0) { $tracked = $null }
-    } catch { $tracked = $null } finally { [Console]::OutputEncoding = $saveOut }
+    $tracked = Get-TrackedFiles $ownDir
     if ($null -eq $tracked) {
       Add-Check @{ Name = "$($a.Name) (설정 저장소에서 관리 · $owner)"; State = 'unmeasured'; Probe = "git -C `"$ownDir`" ls-files"
                     Why = '추적 파일 목록을 내지 못해' }
       continue
     }
-    $cmp = Compare-AssetTree $ownDir $a.To -ExtraOk -Only @($tracked | Where-Object { $_ } | ForEach-Object { $_.Replace('/', '\') })
+    $cmp = Compare-AssetTree $ownDir $a.To -ExtraOk -Only $tracked
     Add-Check (New-AssetRow "$($a.Name) (설정 저장소에서 관리 · 원본 파일 $($cmp.N)개$(if ($cmp.Say) { ' · ' + $cmp.Say }) · $owner)" $cmp.Ok $cmp.Bad $cmp.Unread)
     continue
   }

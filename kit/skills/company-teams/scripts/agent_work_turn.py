@@ -14,6 +14,7 @@
 - 대화가 답 대신 돌려준 표지는 방에 놓지 않고 따른다 — 누가 할지를 두고 한 말이라면 다시 읽어 줄의 맨 앞에 세우고, 방의 다른 글을 짚은 말이라면 그 글들과 함께 다시 주고, 에이전트의 이름이나 끄기 같은 방의 설정이라면 그것을 바꾸는 가벼운 답에 넘긴다
 - 채팅하다 넘어온 뒤의 첫 말에는 그동안 에이전트와 오간 말을 함께 싣는다 — 사용자에게는 한 대화다
 - 앞 답의 파일이나 글이 방에 못 섰으면 다음 말과 함께 대화에 댄다 — 대화는 올렸다고 알고 있다
+- 쉬는 동안 요약해 둔 대화(``agent_work_squeeze``)의 첫 말에는 방에 올린 마지막 답을 그대로 싣는다 — 「응 보내」가 요약이 흘린 것을 두고 한 승낙이 되지 않게
 - 앱을 옮긴 뒤의 첫 말에는 그동안 방에서 오간 말을 함께 싣는다. 넘길 글의 꼴은 ``agent_work_told`` 가 든다
 """
 
@@ -50,7 +51,7 @@ from agent_posts import cut
 from agent_voice import Landed, given
 from agent_work_asking import Asking, menu
 from agent_work_floor import Floor, posted_in, told_earlier
-from agent_work_room import HELD, READY, TALK_KEPT, WORDS_KEPT, Said, Work
+from agent_work_room import HELD, READY, SQUEEZED, TALK_KEPT, WORDS_KEPT, Said, Work
 from agent_work_sense import Heard
 from agent_work_tool import TOOLS
 from asks import work_value  # 일일 보고의 자리는 agent_skills 가 sys.path 에 넣었다
@@ -174,6 +175,11 @@ class Turns:
         record = TOOLS[was].record(session) if session else None
         return A.moved(text, was, lines, record.as_posix() if record else "")
 
+    def _last_answer(self, work: Work) -> str:
+        """방에 서 있는 이 일의 마지막 답 — 프로그램이 다시 뜨면 들고 있던 답이 없다."""
+        posted, names = posted_in(work.conv), S.names_of(work.conv, S.alias_of(work.conv))
+        return next((M.bare(posted[i].words, names) for i in sorted(work.done, reverse=True) if i in posted and M.by_bot(S.with_name(posted[i]), names)), "")
+
     def _chat(self, conv: str) -> tuple[list[CH.Pair], list[tuple[int, str, str]]]:
         """채팅 모드에서 오간, 대화가 아직 모르는 말 — 장부의 짝과 (글의 id, 누가, 글)."""
         pairs, posted, names = CH.untold(conv), posted_in(conv), S.names_of(conv, S.alias_of(conv))
@@ -193,11 +199,13 @@ class Turns:
         text = A.unposted(text, [*wrong, *going]) if wrong or going else text
         text = A.chatted(text, _lines(chat)) if chat else text
         text = A.noted(text, (shared,)) if (shared := self._shared()) else text
-        end = work.run.go(work.session, not work.opened, A.copied(text, list(work.words)) if source else text, _folder(work.folder), answered, look, source, work.model,
+        if work.squeezed == SQUEEZED:      # 자리를 알리는 글을 첫 말에 실은 대화는 요약이 그 글을 흘렸을 수 있다
+            text = TOOLS[work.tool].opening(True) + A.squeezed(text, work.replied or self._last_answer(work))
+        end = work.run.go(work.session, not work.opened, A.copied(text, list(work.words)) if source else text, folder_for(work.folder), answered, look, source, work.model,
                           functools.partial(self._named_by_tool, work))
         work.opened = work.opened or end.opened
         if work.opened and end.how not in (X.REFUSED, X.NO_SESSION):      # 안 열렸으면 다음 말과 함께 다시 싣는다
-            work.moved, work.rejoined, work.refused, work.unposted = None, False, "", work.unposted[len(wrong):]
+            work.moved, work.rejoined, work.refused, work.squeezed, work.unposted = None, False, "", "", work.unposted[len(wrong):]
             if chat:
                 CH.told(work.conv, pairs)
                 with self._floor.held:
@@ -458,6 +466,6 @@ def _botless(conv: str, said: str) -> list[str]:
     return [f.who + (f"({' · '.join(near)})" if (near := like(conv, f.who)) else "") for f in favors_in(wishes_in(said)[0])[1] if not (f.withdraws or f.job or has_bot(conv, f.who))]
 
 
-def _folder(given: str = "") -> pathlib.Path:
+def folder_for(given: str = "") -> pathlib.Path:
     """일하는 자리 — 창에서 복제한 대화면 그 창의 폴더(``given``), 아니거나 없어졌으면 자리에서 쓰는 작업 폴더, 그것도 없으면 사용자의 홈."""
     return pathlib.Path(given) if given and pathlib.Path(given).is_dir() else K.folder_of(work_value())

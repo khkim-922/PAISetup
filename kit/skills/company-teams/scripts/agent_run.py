@@ -19,6 +19,7 @@ from dataclasses import astuple, dataclass
 from typing import Any
 
 ASK_S = 7 * 60       # 물음 하나의 시한 — 가장 느린 회사 손 한 번(일일 보고의 손 시한)에 웹 몇 번과 정리할 틈을 더한 것이다
+SQUEEZE_MOST_S = 3 * 60      # 쉬는 대화를 요약하는 끝 — 그동안 그 방에 온 말이 기다린다
 KILLED_S = 10        # 끊은 뒤 출력을 거두며 기다리는 끝
 TOKENS = ("GH_TOKEN", "GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN")   # 이 값이 있으면 Copilot 이 로그인한 회사 계정 대신 그 토큰의 계정으로 묻는다
 DETAIL_CHARS = 200

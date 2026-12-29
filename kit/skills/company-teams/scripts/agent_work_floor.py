@@ -44,7 +44,7 @@ from agent_work_pick import by
 from agent_work_room import HELD, MODE, WHICH, Work
 from teams_shelf import shelf
 
-IDLE_S = 3 * 60 * 60          # 말 없이 이만큼 지나면 끝낸다 — 잊고 둔 방에서 동료에게 한 말을 일로 받지 않게
+IDLE_S = 8 * 60 * 60          # 말 없이 이만큼 지나면 끝낸다 — 잊고 둔 방에서 동료에게 한 말을 일로 받지 않게
 
 
 MODE_TOLD, DESK_TOLD = "mode", "desk"      # 방마다 한 번만 적는 것 — 업무 모드를 쓰는 법 · 자리에서 잇는 법
@@ -152,6 +152,8 @@ class Floor:
         busy = work.run is not None
         if work.run:
             work.run.stop(X.OFF)
+        if work.squeezing:
+            work.squeezing.stop(X.OFF)
         work.release()
         S.note(f"work left {'busy' if busy else 'idle'}")
         if told := W.left(said, busy, work.drop()):
