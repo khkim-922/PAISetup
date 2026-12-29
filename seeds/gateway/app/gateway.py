@@ -126,8 +126,8 @@ OUTPUT_128K_BETA = "output-128k-2025-02-19"        # 128K 출력 상한을 여�
 
 ANTHROPIC_VERSION = "2023-06-01"   # Claude-Posco.setting.md 「Headers」 표의 `anthropic-version` 기본값
 
-# --- 회사 방식 배포(SR → 회사 GitLab → CI/CD)가 CI 변수로 심는 이름. 이름은 회사 기준 씨앗
-# `seeds/vibecoding/` 의 `docs/references/futurem-adapters.md`(llm_gateway 절)가 정했고, 등록은
+# --- 회사 방식 배포(SR → 회사 GitLab → CI/CD)가 CI 변수로 심는 이름. 이름은 회사 기준 원본(GitLab)의
+# `docs/references/futurem-adapters.md`(llm_gateway 절)가 정했고, 등록은
 # `docs/guides/futurem-deploy.md`(SR 절)가 운영팀에 청하라 한다.
 # ⚠ **접두어를 안 붙인다** — 이름을 정하는 쪽이 회사라 운영팀이 심는 글자 그대로 읽어야 닿는다.
 COMPANY_URL_ENV = "AI_GW_URL"

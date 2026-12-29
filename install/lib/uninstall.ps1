@@ -169,7 +169,22 @@ function Remove-WingetPackage([string]$Label, [string]$Id) {
   } finally { Remove-Item -LiteralPath $log, "$log.err" -ErrorAction SilentlyContinue }
 }
 
-# 물어서 걷는 것 한 줄을 걷는다 — 사람이 고른 열쇠의 줄만 부른다. 한 줄의 갈래마다 걷고, 진 것은 그 줄의 빨간 줄 · `$Fails` 다.
+# 떠 있는 파이썬 손을 자식까지 끈다 — 받는 것: 화면 이름 · 명령줄의 정규식. 떠 있지 않으면 말이 없다. 다시 재어 남았거나 목록을 못 읽었으면
+#   빨간 줄 · `$Fails` 다. 그 손이 쥔 폴더는 윈도가 못 지우게 막으므로 스킬 · 기록 폴더를 걷기 전에 부른다.
+function Stop-ResidentProcs([string]$Label, [string]$Like) {
+  $find = { @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' or Name='python.exe'" -OperationTimeoutSec 10 -ErrorAction Stop | Where-Object { [string]$_.CommandLine -match $Like }) }
+  try {
+    $up = @(& $find)
+    if (-not $up.Count) { return }
+    foreach ($p in $up) { $null = Stop-HolderTree $p }
+    $left = @(& $find)
+  } catch { Write-Host "  ! $Label — 떠 있는지 확인하지 못함: $(Say-Why $_)" -ForegroundColor Red; $script:Fails.Add("$Label (끄지 못함)"); return }
+  if (-not $left.Count) { Write-Host "  $Label — 끔" -ForegroundColor Green; return }
+  Write-Host "  ! $Label — 끄지 못함 (작업 관리자에서 끝낸 뒤 걷어내기를 다시 누르세요: PID $(@($left | ForEach-Object { $_.ProcessId }) -join ' · '))" -ForegroundColor Red
+  $script:Fails.Add("$Label (끄지 못함)")
+}
+
+# 걷어내기 표의 한 줄을 걷는다 — 물어서 걷는 줄은 사람이 고른 열쇠만, 늘 걷는 줄은 작업이 든 것만 부른다. 한 줄의 갈래마다 걷고, 진 것은 그 줄의 빨간 줄 · `$Fails` 다.
 function Invoke-UninstallAsk($Item) {
   Write-Host ''
   Write-Host "  $($Item.Label)" -ForegroundColor Cyan
@@ -224,6 +239,7 @@ function Invoke-UninstallAsk($Item) {
       }
     } catch { Write-Host "  ! 작업 $($t.Path)$($t.Name) — 등록 해제 실패: $(Say-Why $_)" -ForegroundColor Red; $script:Fails.Add("작업 $($t.Name) (해제 실패)") }
   }
+  foreach ($l in @($Item.Procs | Where-Object { $_ })) { Stop-ResidentProcs $Item.Label $l }   # 작업을 지운 뒤 · 폴더를 지우기 전
   foreach ($d in @($Item.Dirs | Where-Object { $_ })) { $null = Remove-OwnedDir $d $Item.Label }
   foreach ($f in @($Item.Files | Where-Object { $_ })) {
     if (-not (Test-Path -LiteralPath $f)) { continue }

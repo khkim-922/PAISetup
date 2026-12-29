@@ -808,7 +808,6 @@ Claude 를 고르면 예전 설치가 Anthropic 공식 마켓플레이스(GitHub
 | `~/.claude/seeds/check/` | 검사 견본이고, 새 프로젝트의 `_check/` 가 이것을 복사해 출발한다 |
 | `~/.claude/seeds/office/` | 잠긴 오피스 손의 공용 진본이고(워드 Flat OPC 되감기 · 오피스 COM 띄우기 · 멈춤 지킴 · 끝내기 · 엑셀 마지막 칸), 스킬 drm-office-read 가 곁말 든 사본으로 받는다 |
 | `~/.claude/seeds/config-repo/` | 설정 저장소 견본이고, 그대로 돌아가는 한 벌이 다 들어 있다 |
-| `~/.claude/seeds/vibecoding/` | 회사가 쓴 사내 FastAPI 코딩 기준이고, 들머리는 그 안의 `SEED.md` 다 |
 
 - 검사 견본에는 판정을 내는 공용 부품 · 종료 코드 약속을 검사하는 도구 · 어느 저장소에서나 도는 커밋 게이트가 들어 있다. 복사해 간
   사본에는 원본을 가리키는 설명이 붙고, 원본이 바뀌면 `borrowed_check.py --receive` 로 다시 받는다

@@ -563,10 +563,15 @@ function Get-RunStages([string]$Bundle) {
 #   · 남긴다(`$UninstallKeep`) — 사용자가 남기라 한 것 · 다른 프로그램이 쓰는 것 · 누가 넣었는지 못 가리는 것 · 사람의 작업
 # 아뜰리에 읽는 손이 작업 스케줄러에 거는 작업 — 스킬 atelier-report 의 `pc_reader.py` 가 같은 이름으로 건다
 $ReaderTaskLeaf = 'atelier-pc-reader'
+# 나의 Teams 에이전트가 거는 작업과 떠 있는 프로세스의 명령줄 — 스킬 company-teams 의 `agent_wake.py`(작업 이름) · `agent_watch.py`(띄우는 명령줄)와 짝이다
+$BotTaskLeaf = 'company-teams-bot'
+$BotProcLike = 'company-teams[\\/]scripts[\\/]teams_ai\.py"?\s+(watch|wake)\b'
 $UninstallAlways = @(
   @{ Label = '자동 업데이트 작업'; Doc = @('자동 실행 작업'); What = "작업 스케줄러에 등록한 $AutoRunTaskName · $AutoRunNightTaskName · $CopilotTrayTaskName 작업" }
   @{ Label = '아뜰리에 읽는 손'; Doc = @('아뜰리에 읽는 손'); What = "작업 스케줄러에 등록한 $ReaderTaskLeaf 작업과 그 기록 — 아뜰리에 화면에 붙인 잠긴 문서를 이 PC 에서 읽던 것입니다"
      Tasks = @(@{ Path = '\'; Name = $ReaderTaskLeaf }); Dirs = @((Join-Path $env:LOCALAPPDATA $ReaderTaskLeaf)) }
+  @{ Label = '나의 Teams 에이전트'; Doc = @('Teams 에이전트의 작업과 기록'); What = "켜 둔 에이전트를 끄고 작업 스케줄러에 등록한 $BotTaskLeaf 작업을 지웁니다 — 설정과 기록은 골랐을 때만 지웁니다"
+     Tasks = @(@{ Path = '\'; Name = $BotTaskLeaf }); Procs = @($BotProcLike) }
   @{ Label = '회사 게이트웨이 연결'; Doc = @('사용자 환경변수', '프록시 감시 작업', 'Codex 와 안티그래비티의 회사 설정'); What = '게이트웨이 주소와 API 키, 로컬 프록시, Codex · Antigravity 의 회사 설정' }
   @{ Label = '설치가 넣은 설정 값'; Doc = @('사용자 환경변수', 'Claude 홈 설정', 'agy 맡기기 값', 'Codex 와 Copilot 맡기기 값'); What = '환경변수와 Claude 설정(settings.json)에 넣은 값 — 설치 뒤 직접 바꾼 값은 그대로 둡니다' }
   @{ Label = '도구에 넣은 규범 · 스킬'; Doc = @('제작자 칸이 놓은 것', '칸 없이 깔린 스킬', '안티그래비티의 훅', '안티그래비티의 리뷰 에이전트', 'Copilot 의 훅과 스킬 설명 한도', 'Codex 훅', '브라우저 MCP', '자동 승인'); What = 'Claude · Codex · agy · Copilot 에 넣은 규범 · 룰 · 에이전트 · 스킬 · 훅, 브라우저 MCP 등록, 자동 승인 설정' }
@@ -602,8 +607,7 @@ $UninstallAsk = @(
   @{ Key = 'mail'; Label = '메일 비서의 예약 작업과 기록'; Doc = @('메일 비서가 건 작업과 그 기록'); Why = 'PC 를 넘길 때는 지우세요'
      Tasks = @(@{ Path = $SecretaryTaskPath; Name = $ScanTaskLeaf }, @{ Path = $SecretaryTaskPath; Name = $ClockTaskLeaf })
      Dirs = @((Join-Path $env:LOCALAPPDATA 'mail-secretary'), [IO.Path]::Combine($DataRootDrive, $DataRootLeaf, 'mail-secretary')) }
-  @{ Key = 'teams-bot'; Label = '나의 Teams 에이전트의 작업과 기록'; Doc = @('Teams 에이전트의 작업과 기록'); Why = 'PC 를 넘길 때는 지우세요'
-     Tasks = @(@{ Path = '\'; Name = 'company-teams-bot' })
+  @{ Key = 'teams-bot'; Label = '나의 Teams 에이전트의 설정과 기록'; Doc = @('Teams 에이전트의 작업과 기록'); Why = '남기면 다시 설치할 때 켜 둔 그대로 이어집니다. PC 를 넘길 때는 지우세요'
      Dirs = @((Join-Path $env:LOCALAPPDATA 'company-teams-ai'), [IO.Path]::Combine($DataRootDrive, $DataRootLeaf, 'company-teams-ai')) }
   @{ Key = 'texts'; Label = '문서에서 뽑은 글과 이미지 문의 기록'; Doc = @('그림 문의 기록', '읽어 둔 글자'); Why = 'PC 를 넘길 때는 지우세요'
      Dirs = @((Join-Path $env:USERPROFILE '.drm-read-text'), (Join-Path $env:USERPROFILE '.company-ecm-text'), (Join-Path $env:USERPROFILE '.image-gate'),

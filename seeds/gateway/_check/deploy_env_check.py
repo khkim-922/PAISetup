@@ -59,7 +59,7 @@ try:
 except Missing as why:
     raise Unmeasured(f"⚠ 손잡이 이름을 못 지었다 — {why}") from why
 
-# 회사가 정한 이름 — 회사 기준 씨앗 `seeds/vibecoding/` 의 `docs/references/futurem-adapters.md`
+# 회사가 정한 이름 — 회사 기준 원본(GitLab)의 `docs/references/futurem-adapters.md`
 # (`llm_gateway.py` 절). 배관의 상수가 아니라 이 글자를 쓴다 — 머리말의 「기대값은 회사 문서에서」.
 COMPANY_URL = "AI_GW_URL"
 COMPANY_TOKEN = "AI_GW_TOKEN"

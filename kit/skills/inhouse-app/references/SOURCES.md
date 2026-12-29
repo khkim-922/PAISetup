@@ -4,6 +4,6 @@
 
 ## 안 묶은 까닭
 
-- **회사 코딩 기준** — 원문은 씨앗 `seeds/vibecoding/` 이 바이트 그대로 든다. `references/` 에 또 두면 사본이다
+- **회사 코딩 기준** — 원문은 회사 GitLab 이 들고, 스킬이 쓰는 순간 `scripts/standard.sh` 로 이 PC 의 캐시에 받아 연다. `references/` 에 또 두면 사본이다
 
 이 판의 근거 조사는 설정 저장소 `docs/research/2026-09-28-company-standard/` 가 든다.

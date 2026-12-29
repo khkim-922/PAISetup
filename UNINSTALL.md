@@ -33,6 +33,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 |---|---|---|
 | 자동 업데이트 작업 | 작업 스케줄러에 등록한 PAISetup-AutoRun · PAISetup-AutoRun-Night · PAISetup-CopilotTray 작업 | [자동 실행 작업](#자동-실행-작업) |
 | 아뜰리에 읽는 손 | 작업 스케줄러에 등록한 atelier-pc-reader 작업과 그 기록 — 아뜰리에 화면에 붙인 잠긴 문서를 이 PC 에서 읽던 것입니다 | [아뜰리에 읽는 손](#아뜰리에-읽는-손) |
+| 나의 Teams 에이전트 | 켜 둔 에이전트를 끄고 작업 스케줄러에 등록한 company-teams-bot 작업을 지웁니다 — 설정과 기록은 골랐을 때만 지웁니다 | [Teams 에이전트의 작업과 기록](#teams-에이전트의-작업과-기록) |
 | 회사 게이트웨이 연결 | 게이트웨이 주소와 API 키, 로컬 프록시, Codex · Antigravity 의 회사 설정 | [사용자 환경변수](#사용자-환경변수) · [프록시 감시 작업](#프록시-감시-작업) · [Codex 와 안티그래비티의 회사 설정](#codex-와-안티그래비티의-회사-설정) |
 | 설치가 넣은 설정 값 | 환경변수와 Claude 설정(settings.json)에 넣은 값 — 설치 뒤 직접 바꾼 값은 그대로 둡니다 | [사용자 환경변수](#사용자-환경변수) · [Claude 홈 설정](#claude-홈-설정) · [agy 맡기기 값](#agy-맡기기-값) · [Codex 와 Copilot 맡기기 값](#codex-와-copilot-맡기기-값) |
 | 도구에 넣은 규범 · 스킬 | Claude · Codex · agy · Copilot 에 넣은 규범 · 룰 · 에이전트 · 스킬 · 훅, 브라우저 MCP 등록, 자동 승인 설정 | [제작자 칸이 놓은 것](#제작자-칸이-놓은-것) · [칸 없이 깔린 스킬](#칸-없이-깔린-스킬) · [안티그래비티의 훅](#안티그래비티의-훅) · [안티그래비티의 리뷰 에이전트](#안티그래비티의-리뷰-에이전트) · [Copilot 의 훅과 스킬 설명 한도](#copilot-의-훅과-스킬-설명-한도) · [Codex 훅](#codex-훅) · [브라우저 MCP](#브라우저-mcp) · [자동 승인](#자동-승인) |
@@ -53,7 +54,7 @@ PC 를 반납하거나 부서를 옮기거나 회사 게이트웨이를 떠나 �
 | VS Code | VS Code | 다른 작업에도 쓰는 편집기입니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | GitHub CLI | GitHub CLI | 다른 작업에도 쓸 수 있습니다 | [남겨도 되는 것](#남겨도-되는-것) |
 | 메일 비서의 예약 작업과 기록 | 예약 작업 \mail-secretary\mailbox-scan · 예약 작업 \mail-secretary\daily-brief · ~\AppData\Local\mail-secretary · D:\paisetup-data\mail-secretary | PC 를 넘길 때는 지우세요 | [메일 비서가 건 작업과 그 기록](#메일-비서가-건-작업과-그-기록) |
-| 나의 Teams 에이전트의 작업과 기록 | 예약 작업 \company-teams-bot · ~\AppData\Local\company-teams-ai · D:\paisetup-data\company-teams-ai | PC 를 넘길 때는 지우세요 | [Teams 에이전트의 작업과 기록](#teams-에이전트의-작업과-기록) |
+| 나의 Teams 에이전트의 설정과 기록 | ~\AppData\Local\company-teams-ai · D:\paisetup-data\company-teams-ai | 남기면 다시 설치할 때 켜 둔 그대로 이어집니다. PC 를 넘길 때는 지우세요 | [Teams 에이전트의 작업과 기록](#teams-에이전트의-작업과-기록) |
 | 문서에서 뽑은 글과 이미지 문의 기록 | ~\.drm-read-text · ~\.company-ecm-text · ~\.image-gate · D:\paisetup-data\drm-office-read · D:\paisetup-data\company-ecm | PC 를 넘길 때는 지우세요 | [그림 문의 기록](#그림-문의-기록) · [읽어 둔 글자](#읽어-둔-글자) |
 | 암호화해 둔 회사 API 키 | ~\AppData\Local\Claude Code Setup\company-key.dpapi | PC 를 넘길 때는 지우세요 | [사외에서 다시 누르면](#사외에서-다시-누르면) |
 
@@ -154,15 +155,15 @@ Unregister-ScheduledTask -TaskPath '\mail-secretary\' -TaskName daily-brief -Con
 
 ### Teams 에이전트의 작업과 기록
 
-대화에서 나의 Teams 에이전트를 켜게 했으면 작업 스케줄러에 company-teams-bot 이 서서, 로그인할 때 에이전트를 다시 띄운다. 설치가 아니라 에이전트가 건 것이라 설치를 다시 눌러도 안
-걷힌다 — 스킬을 지우기 전에 AI 에게 「Teams 에이전트 꺼 줘」라고 하면 에이전트가 멈추고 이 작업도 지워진다. 스킬이 이미 없으면 아래 명령으로 지운다.
+대화에서 나의 Teams 에이전트를 켜게 했으면 작업 스케줄러에 company-teams-bot 이 서서, 로그인할 때 에이전트를 다시 띄운다. 걷어내기는 떠 있는 에이전트를 끄고 이 작업을 지운다 —
+답하던 중이면 그 답은 끊긴다. 걷어내기 없이 손으로 지울 때는 AI 에게 「Teams 에이전트 꺼 줘」라고 하면 에이전트가 멈추고 이 작업도 지워진다. 스킬이 이미 없으면 아래 명령으로 지운다.
 
 ```powershell
 Unregister-ScheduledTask -TaskPath '\' -TaskName company-teams-bot -Confirm:$false -ErrorAction SilentlyContinue
 ```
 
 에이전트의 설정과 기록(부르는 이름 · 켠 방 · 답한 때 · 업무 모드의 대화 번호 · 다른 분의 에이전트와 주고받은 부탁의 글과 파일 · 여럿이 함께 하는 일의 한 장과 함께 하는 분 · 맡기신 일의 한 장과 그 일로 여쭙고 답하신 말 · 에이전트의 아이콘 그림 · 웹 Teams 의 로그인 — 방의 채팅 글은 없다)은 `%LOCALAPPDATA%\company-teams-ai` 에, D 드라이브로 옮긴 사내 PC 는
-`D:\paisetup-data\company-teams-ai` 에 남는다. PC 를 반납할 때는 지운다. 업무 모드로 나눈 말은 Claude · Copilot 이 제 대화 기록에 둔다. 다른 분께 받은 파일과 함께 쓰던 폴더는 작업 폴더의 `함께` 에 남는다.
+`D:\paisetup-data\company-teams-ai` 에 남는다. 남겨 두면 다시 설치할 때 켜 둔 그대로 이어지고, PC 를 반납할 때는 지운다. 업무 모드로 나눈 말은 Claude · Copilot 이 제 대화 기록에 둔다. 다른 분께 받은 파일과 함께 쓰던 폴더는 작업 폴더의 `함께` 에 남는다.
 
 에이전트의 이름과 아이콘을 등록했으면 회사 계정과 Teams 에 앱이 남는다. 이 폴더를 지우기 전에 AI 에게 「에이전트 이름과 아이콘 걷어 줘」라고 하면 붙인 방에서 에이전트를 빼고 앱 · 에이전트 · 비밀 키를 함께 지운다. 폴더를 먼저 지웠으면
 [Teams 개발자 포털](https://dev.teams.microsoft.com)의 Apps 와 Bot management 에서, 회사 계정 쪽은 [Entra 앱 등록](https://entra.microsoft.com)에서 손으로 지운다.

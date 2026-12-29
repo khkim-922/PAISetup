@@ -76,7 +76,8 @@ def start() -> None:
     """떼어 띄운다 — 켜 달라고 한 대화나 작업이 끝나도 산다. 창 없는 파이썬에서 불려도 콘솔 파이썬으로 띄운다: 답하는 AI 의 도구가 이 파이썬으로 뜬다."""
     console = pathlib.Path(sys.executable).with_name("python.exe")
     cmd = [str(console if console.is_file() else sys.executable), "-X", "utf8", "-I", str(pathlib.Path(__file__).resolve().with_name("teams_ai.py")), "watch"]
-    failed = start_detached(lambda kw: subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, **kw))
+    failed = start_detached(lambda kw: subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
+                                                        cwd=pathlib.Path.home(), **kw))      # 떠 있는 동안 쥐는 폴더다 — 스킬 폴더면 설치와 걷어내기가 못 지운다
     if failed is not None:
         raise failed
 

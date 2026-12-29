@@ -70,7 +70,7 @@ function Invoke-SecretaryAdopt {
   # 어느 홈에도 안 남았으면(사외로 바꾼 판이 스킬을 걷었다) 작업도 걷는다 — 두면 없는 파일을 몇 분마다 부른다
   $readerStays = @($FreeSkillHomes.Values | Where-Object { $_.Place -and (Test-Path -LiteralPath (Join-Path $_.Place.Skills $ReaderEntry) -PathType Leaf) }).Count
   if (-not $readerStays -and (Get-ScheduledTask -TaskPath '\' -TaskName $ReaderTaskLeaf -ErrorAction SilentlyContinue)) {
-    foreach ($item in @($UninstallAlways | Where-Object { $_.Tasks })) { Invoke-UninstallAsk $item }
+    foreach ($item in @($UninstallAlways | Where-Object { @($_.Tasks | ForEach-Object { $_.Name }) -contains $ReaderTaskLeaf })) { Invoke-UninstallAsk $item }
   }
   if (-not $home_ -and -not $bot -and -not $reader) { return }
   $py = Measure-Runs 'python' '--version'

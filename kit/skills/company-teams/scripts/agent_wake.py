@@ -34,7 +34,7 @@ def task_xml() -> str:
     user = escape(TB.user_id())
     return CLOCK_DEFINITION.format(description=escape(DESCRIPTION), triggers=LOGON_TRIGGER.format(user=user, logon_delay=TB.LOGON_DELAY_MIN), user=user,
                                    limit=LIMIT_MIN, pythonw=escape(str(TB.windowless_python())), arguments=escape(f'-X utf8 -I "{ENTRY}" wake'),
-                                   workdir=escape(str(ENTRY.parent)), enabled="true")
+                                   workdir=escape(str(pathlib.Path.home())), enabled="true")
 
 
 def hang() -> str:

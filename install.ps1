@@ -1013,7 +1013,7 @@ if ($Uninstalling) {
   $arGone = @(Remove-AutoRunTasks)
   if ($arGone.Count) { Write-Host "  자동 실행 작업 — 등록 해제함 ($($arGone -join ' · '))" -ForegroundColor Green }
   else { Write-Host '  자동 실행 작업 — 등록되어 있지 않음' }
-  # 스킬이 건 작업 — 스킬 파일이 걷히면 떠 있던 손은 스스로 물러난다
+  # 스킬이 건 작업과 떠 있는 손 — 스킬 폴더를 걷기 전에 끈다. 아뜰리에 읽는 손은 스킬 파일이 걷히면 스스로 물러난다
   foreach ($item in @($UninstallAlways | Where-Object { $_.Tasks })) { Invoke-UninstallAsk $item }
 }
 

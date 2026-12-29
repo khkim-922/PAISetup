@@ -193,7 +193,7 @@ python -X utf8 _check/probe_words_check.py   # 끝점에 못 닿았을 때 그 �
 ## 회사 방식으로 배포할 때
 
 운영팀 SR → 회사 GitLab → CI/CD 로 띄우는 앱은 운영팀이 CI 변수로 게이트웨이 주소와 앱 토큰을
-심는다. 이름은 회사 기준(`seeds/vibecoding/docs/references/futurem-adapters.md` 의 llm_gateway 절)이
+심는다. 이름은 회사 기준(원본 GitLab 의 `docs/references/futurem-adapters.md` llm_gateway 절)이
 정했고, 배관이 그 글자 그대로 읽는다.
 
 | 이름 | 하는 일 | 비면 |
@@ -208,7 +208,7 @@ python -X utf8 _check/probe_words_check.py   # 끝점에 못 닿았을 때 그 �
 내린 요청과 `{ENV_PREFIX}_DRY_RUN=1` 은 그대로 드라이런이다.
 
 SR 을 낼 때 두 이름을 앱 전용 CI 변수로 함께 청한다. 값은 채팅 · 코드 · README · 커밋 어디에도
-안 적는다(`seeds/vibecoding/docs/guides/futurem-deploy.md` 의 SR 절).
+안 적는다(회사 기준 원본의 `docs/guides/futurem-deploy.md` SR 절).
 
 회사 기준은 LLM 호출을 `adapters/llm_gateway.py` 의 `complete()` 하나로 모으라 한다. 그 꼴이
 필요하면 이 배관을 `adapters/` 밑으로 옮기고 그 위에 얇은 `complete()` 를 짓는다 — 배관을 그
