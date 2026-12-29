@@ -3,7 +3,7 @@
 
 부르는 꼴::
 
-    charges = Charges(floor, links, pass_on, settled, to_desk)      # ``to_desk(id, job, note)`` 는 업무 대화에 할 일을 넘기는 손(참 · 넘길 수 없으면 거짓 · 그 방이 일하거나 답을 기다리면 None). ``pass_on(m)`` 은 이 일의 말이 아닌 것을 이어 받는 손, ``settled()`` 는 켠 사람의 말을 귀가 다 읽을 때까지 기다린다. ``links`` 는 에이전트끼리의 손(``agent_link``) — 상대도 에이전트를 켜 두셨으면 방 대신 그 길로 주고받는다
+    charges = Charges(floor, links, settled, to_desk)      # ``to_desk(id, job, note)`` 는 업무 대화에 할 일을 넘기는 손(참 · 넘길 수 없으면 거짓 · 그 방이 일하거나 답을 기다리면 None). ``settled()`` 는 켠 사람의 말을 대화가 다 읽을 때까지 기다린다. ``links`` 는 에이전트끼리의 손(``agent_link``) — 상대도 에이전트를 켜 두셨으면 방 대신 그 길로 주고받는다
     told = charges.take(conv, wish, errand)      # 대화가 적은 맡기기나 전하기(``agent_charge_sheet.Wish``)를 받는다 — ``errand`` 는 그 대화가 쥔 일의 열쇠. 맡긴 방에 할 말(없으면 "")
     charges.takes(m)                     # 새 글 하나 — 상대가 이 에이전트를 부른 글이면 참
     charges.open()                       # 켠 사람이 두고 말씀하실 수 있는 일들(``agent_owner_ear.Open``) — 어느 일에 하신 말인지는 귀가 가른다
@@ -64,7 +64,8 @@ from teams_body import called_name
 
 SETTLE_S = 20                  # 방의 말이 이만큼 멎은 뒤에 본다 — 이어 적는 말의 가운데에 끼어들지 않게
 LANDS_S = 10                   # 방금 올린 글이 이 PC 의 캐시에 서기를 기다린다 — 제가 한 말을 모르고 또 하지 않게
-LINGER_S = 5 * 60              # 인사까지 한 뒤 이만큼 답할 말이 없으면 맺는다
+LINGER_S = 5 * 60              # 인사까지 한 뒤 이만큼 답할 말이 없으면 마쳤다고 알린다
+LISTENS_S = 24 * 60 * 60       # 마쳤다고 알린 뒤에도 이만큼은 상대의 말을 듣는다 — 인사 뒤에 생각난 것을 물으시기도 한다
 NUDGE_S = 2 * 24 * 60 * 60     # 상대의 말이 이만큼 없으면 한 번 챙긴다
 AGAIN_S = 10 * 60              # AI 나 보내기가 안 된 뒤 다시 해 보는 틈
 MOST_SAID = 20                 # 한 일에서 이만큼 올렸는데 안 끝났으면 계속할지 여쭙는다
@@ -81,8 +82,8 @@ class NoSend(Exception):
 
 
 class Charges:
-    def __init__(self, floor: Floor, links: Links, pass_on: Callable[[T.Message], None], settled: Callable[[], None], to_desk: Callable[[str, str, str], bool | None]) -> None:
-        self._links, self._pass_on, self._settled, self._to_desk = links, pass_on, settled, to_desk
+    def __init__(self, floor: Floor, links: Links, settled: Callable[[], None], to_desk: Callable[[str, str, str], bool | None]) -> None:
+        self._links, self._settled, self._to_desk = links, settled, to_desk
         self._floor, self._voice, self._book, self._lines = floor, floor.voice, Book(), Lines(S.note)
         self._stirred: dict[str, float] = {}      # 방에 말이 선 때 — 볼 것이 있을 수 있다
         self._after: dict[str, float] = {}        # 이때까지는 안 해 본다
@@ -123,10 +124,11 @@ class Charges:
         if not S.room_of(S.config(), at):
             return W.CANNOT.format(who=who, why=W.ROOM_OFF.format(room=room))
         here = [x for x in self._book.all() if x.conv == at and not (x.over or x.bot)]
-        if any(x.live for x in here):
+        if any(_holds_room(x) for x in here):
             return W.CANNOT.format(who=who, why=W.BUSY_ROOM.format(room=room, home=called()))
         for old in here:                       # 아직 허락 전인 한 장은 새것이 대신한다
-            self._book.write(old, state=K.REFUSED)
+            if not old.live:
+                self._book.write(old, state=K.REFUSED)
         charge = self._book.add(Charge(uuid.uuid4().hex, at, room, who, sheet._asdict(), most=MOST_SAID))
         S.note(f"charge asked {charge.id[:8]}")
         return "" if conv == R.SELF_CHAT else W.ASKING.format(home=called())
@@ -186,8 +188,6 @@ class Charges:
     def _heard(self, charge: Charge, said: Order) -> None:
         if said.what == H.HOW:
             self._tell(charge, E.progress(charge))
-        elif charge.over and said.what == H.DO:      # 끝난 일을 두고 새로 시키신 말이다
-            self._pass_on(said.m)
         elif charge.over:
             self._tell(charge, W.IS_OVER)
         elif charge.bot and said.what == H.REAL:
@@ -213,9 +213,12 @@ class Charges:
             return
         if C.passed(A.sheet_of(charge).until):
             return self._finish(charge, K.EXPIRED, W.NOT_BEGUN.format(who=charge.who))
-        if any(x.live and not x.bot and x.conv == charge.conv for x in self._book.all()):
+        there = [x for x in self._book.all() if x.live and not x.bot and x.conv == charge.conv]
+        if any(map(_holds_room, there)):
             return self._tell(charge, W.CANNOT.format(who=charge.who, why=W.BUSY_ROOM.format(room=charge.room, home=called())))
         now = m.quoted == charge.asked if m.quoted else 0 < charge.asked < m.id
+        for old in there if now else []:       # 마치고 듣기만 하던 일은 새 일에 자리를 내준다
+            self._finish(old, K.DONE, "")
         self._book.write(charge, state=K.ON if now else K.NEW, asked=0, last=time.time())
         if now and C.waits(A.sheet_of(charge)):
             self._tell(charge, E.progress(charge))
@@ -241,7 +244,7 @@ class Charges:
             elif self._lines.busy(charge.id):
                 continue
             elif not speaker(charge).on:
-                self._finish(charge, K.STOPPED, "" if charge.bot else W.STOPPED_OFF.format(who=charge.who, room=charge.room))
+                self._turned_off(charge)
             elif charge.state == K.NEW:
                 if not self._floor.busy(R.SELF_CHAT):      # 그 방의 대화가 여쭙는 참이면 「응」이 어느 것의 답인지 모른다
                     self._ask_leave(charge)
@@ -250,8 +253,14 @@ class Charges:
                     self._finish(charge, K.EXPIRED, W.NOT_BEGUN.format(who=charge.who))
             elif charge.doing and self._floor.errand(R.SELF_CHAT) != charge.id:
                 self._lost(charge)
+            elif self._waits_word(charge):
+                continue
             elif not agent_send.needs_login(charge.conv, charge.bot) and (do := self._due(charge)):
                 self._lines.put(charge.id, do)
+
+    def _waits_word(self, charge: Charge) -> bool:
+        """켠 사람의 말을 끝내 못 읽어 다음 말씀을 기다리나 — 전용 에이전트의 건은 켠 사람의 말로 안 움직인다."""
+        return not charge.bot and self._floor.waits_word(charge.conv)
 
     def _receive(self) -> None:
         """전용 에이전트가 선 방에 온 말로 건을 연다 — 새 말이 왔거나 에이전트가 바뀐 판에만 방을 본다."""
@@ -293,6 +302,8 @@ class Charges:
             return functools.partial(self._close_up, charge) if now - charge.last >= LINGER_S else None
         if charge.bot:
             return self._due_quiet(charge, now)
+        if charge.state == K.WAITING:
+            return functools.partial(self._finish, charge, K.DONE, "") if now - charge.last >= LISTENS_S else None
         if C.passed(A.sheet_of(charge).until):
             return functools.partial(turn, W.LATE)
         waits = now - charge.last >= NUDGE_S and not (charge.nudged or charge.asked or charge.sheet["practice"])
@@ -305,10 +316,11 @@ class Charges:
         return functools.partial(self._look_issues, charge) if charge.issues and now - self._looked.get(charge.id, 0) >= LOOK_EACH_S else None
 
     def _close_up(self, charge: Charge) -> None:
-        if charge.issues:
-            self._book.write(charge, state=K.WAITING)
-        else:
-            self._finish(charge, K.DONE, "" if charge.bot else W.DONE.format(who=charge.who, text=charge.report))
+        if charge.bot and not charge.issues:
+            return self._finish(charge, K.DONE, "")
+        self._book.write(charge, state=K.WAITING)
+        if not charge.bot:
+            self._tell(charge, W.DONE.format(who=charge.who, text=charge.report))
 
     def _look_issues(self, charge: Charge) -> None:
         self._looked[charge.id] = time.time()
@@ -322,7 +334,7 @@ class Charges:
 
     def _start(self, charge: Charge) -> None:
         self._settled()                            # 「응」에 이어 말리셨을 수 있다 — 나간 글은 못 거둔다
-        if charge.state != K.ON:
+        if charge.state != K.ON or self._waits_word(charge):
             return
         if charge.sheet["practice"]:
             self._book.write(charge, began=int(time.time() * 1000))
@@ -419,7 +431,7 @@ class Charges:
             if not happened:
                 return self._folded(charge)
             open_issues = I.open_ones(charge.sheet["repo"]) if charge.bot and charge.sheet["repo"] else []
-            turn = A.answered(charge, scene, happened + (W.CLOSING if charge.state == K.CLOSING else "") + (_may_amend() if happened == W.OWNER_SAID and not charge.bot else ""), open_issues, CF.texts(scene.files))
+            turn = A.answered(charge, scene, happened + _besides(charge, happened == W.OWNER_SAID), open_issues, CF.texts(scene.files))
             if charge.over or self._moved_on(charge, scene, happened, owner):
                 return
         except (Failed, T.CacheError, I.NoIssue) as e:
@@ -465,7 +477,7 @@ class Charges:
         self._settled()                            # 방금 하신 말이 이 일을 멈추거나 바꾸시는 말일 수 있다
         if not self._wanted(charge):
             return True
-        if (charge.unread, charge.began) != owner:
+        if (charge.unread, charge.began) != owner or self._waits_word(charge):
             self._stirred[charge.id] = time.time()
             return True
         now = L.looked(charge, speaker(charge).names)
@@ -572,7 +584,7 @@ class Charges:
                 self._tell(charge, W.WOULD_SAY.format(room=charge.room, text=turn.room))
         if turn.tell:
             self._tell(charge, W.TELL.format(who=whom(charge), text=turn.tell))
-        if turn.over and not turn.do:
+        if turn.over and not turn.do and not (charge.state == K.WAITING and not turn.room):      # 다 된 것이 그대로면 마쳤다고 또 알리지 않는다
             self._book.write(charge, state=K.CLOSING, report=turn.over, last=time.time())
         elif charge.state in (K.CLOSING, K.WAITING) and (turn.room or turn.ask or turn.do):      # 다 된 줄 알았는데 아니었다
             self._book.write(charge, state=K.ON)
@@ -631,6 +643,9 @@ class Charges:
             if told:                    # 전용 에이전트의 건은 맺을 때마다 알리지 않는다
                 self._tell(charge, told)
 
+    def _turned_off(self, charge: Charge) -> None:
+        self._finish(charge, K.STOPPED, "" if charge.bot or charge.state == K.WAITING else W.STOPPED_OFF.format(who=charge.who, room=charge.room))
+
     def _ask(self, charge: Charge, text: str) -> None:
         """답을 기다리는 말 — 챙기는 중이면 그 답을 읽을 AI 도 무엇을 여쭸는지 알게 적어 둔다."""
         if charge.live:
@@ -655,12 +670,17 @@ class Charges:
     def close(self, again: bool) -> None:
         """``again`` 이 아니면 에이전트를 다 끄신 것이다 — 뒤에 다시 켜셔도 그때의 허락으로 말하지 않는다."""
         for charge in [] if again else self._book.all():
-            self._finish(charge, K.STOPPED, "" if charge.bot else W.STOPPED_OFF.format(who=charge.who, room=charge.room))
+            self._turned_off(charge)
         self._lines.close()
 
 
 def _with(handled: list[int], ids: tuple[int, ...]) -> list[int]:
     return list(dict.fromkeys([*handled, *ids]))[-KEPT_HANDLED:]
+
+
+def _holds_room(charge: Charge) -> bool:
+    """그 방에서 새 일을 못 맡게 하나 — 마쳤다고 알리고 듣기만 하는 일은 자리를 내준다."""
+    return charge.live and charge.state != K.WAITING
 
 
 def _placed(conv: str, who: str, sheet: C.Sheet) -> tuple[str, str, str]:
@@ -676,6 +696,13 @@ def _sendable(sheet: C.Sheet) -> C.Sheet:
     if why := unsendable(files):
         raise NoSend(W.NO_FILE.format(why=why))
     return sheet
+
+
+def _besides(charge: Charge, by_owner: bool) -> str:
+    """무슨 일이 있었나에 덧붙일 것 — 다 된 뒤에 온 말이면 조용한 쪽을 고르게 한다. 켠 사람이 하신 말이면 그대로 따를 일이라 안 붙인다."""
+    if by_owner:
+        return "" if charge.bot else _may_amend()
+    return W.CLOSING if charge.state == K.CLOSING or charge.state == K.WAITING and not charge.bot else ""
 
 
 def _may_amend() -> str:

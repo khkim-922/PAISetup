@@ -55,6 +55,8 @@ class Back:
                 self._still_asking(work, row, room, posted)
                 continue
             left = self._undone(work, row, room, posted)
+            if any(i in posted for i in (row["now"], *row["waiting"])):
+                floor.missed(conv)
             cut = left.cut is not None
             stays = bool(room) and row["tool"] in TOOLS and (cut or lately)
             if stays:
@@ -83,7 +85,7 @@ class Back:
         if not self.short_gap:
             held += [m for m in _in_order(posted.values()) if m not in held and self._take_unheard(m, room, work)]
         said = [floor.heard(m, room, work).m for m in held]
-        work.waiting = deque(Said(m, late=False, state=HELD) for m in said if (m.words or m.attached) and not I.answers(m.words))
+        work.waiting = deque(Said(m, late=False, state=HELD, typed=time.time()) for m in said if (m.words or m.attached) and not I.answers(m.words))
         floor.save(work)
         if not self.short_gap:
             floor.later(work, self._asking.ask, work.asking, W.BACK)

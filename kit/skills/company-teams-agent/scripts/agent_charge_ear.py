@@ -28,7 +28,7 @@ from agent_work_words import short, when
 
 def of_charge(charge: Charge, hear: Callable[[Order], None]) -> Open:
     quiet = charge.over or bool(charge.bot) and not charge.asked      # 전용 에이전트의 건은 여쭌 것이 있을 때만 켠 사람의 일이다
-    return Open(charge.id, W.NAME.format(who=whom(charge), job=charge.sheet["job"]), _state(charge), hear, charge.conv, charge.asked, told=tuple(charge.told), over=quiet, here_only=True, bot=charge.bot, since=since(charge.at, charge.told))
+    return Open(charge.id, W.NAME.format(who=whom(charge), job=charge.sheet["job"]), _state(charge), hear, charge.conv, charge.asked, told=tuple(charge.told), over=quiet, rests=_rests(charge), reads=charge.live and bool(charge.began) and not charge.bot, here_only=True, bot=charge.bot, since=since(charge.at, charge.told))
 
 
 def of_clerk(clerk: Clerk, hear: Callable[[Order], None]) -> Open:
@@ -41,8 +41,14 @@ def _state(charge: Charge) -> str:
     if not charge.live:
         return W.WAITS_LEAVE
     if not charge.began:
-        return W.WAITS_SEND
-    return (W.IN_PRACTICE + ". " if charge.sheet["practice"] else "") + (W.WAITS_WORD if charge.asked else W.AT_WORK if charge.doing else W.IS_CLOSING if charge.state == K.CLOSING else W.IS_TALKING)
+        return W.WAITS_SEND.format(at=f"{W.at(charge.sheet['send'])}에" if charge.sheet["send"] else "곧")
+    last = spoke(charge)
+    went = W.IN_PRACTICE + ". " if charge.sheet["practice"] else W.WENT.format(at=when(charge.began / 1000), last=W.SPOKE.format(at=when(last.at / 1000)) if last else W.NOT_SPOKE)
+    return went + (W.WAITS_WORD if charge.asked else W.AT_WORK if charge.doing else W.IS_CLOSING if _rests(charge) else W.IS_TALKING)
+
+
+def _rests(charge: Charge) -> bool:
+    return charge.state in (K.CLOSING, K.WAITING) and not (charge.asked or charge.bot)
 
 
 def spoke(charge: Charge) -> T.Message | None:
@@ -59,7 +65,7 @@ def progress(charge: Charge) -> str:
         return W.GOES_AT.format(who=charge.who, at=W.at(charge.sheet["send"])) if charge.sheet["send"] else W.GOES_SOON.format(who=charge.who)
     last = spoke(charge)
     return " ".join([W.IN_PRACTICE_SO if charge.sheet["practice"] else W.SENT_AT.format(who=whom(charge), at=when(charge.began / 1000), how=W.BY_BOT if charge.link else ""),
-                     W.LAST_WORD.format(at=when(last.at / 1000), words=short(last.words)) if last else W.NO_WORD, *([W.I_WAIT] if charge.asked else []), *([W.DESK_WORKS] if charge.doing else [])])
+                     W.LAST_WORD.format(at=when(last.at / 1000), words=short(last.words)) if last else W.NO_WORD, *([W.I_WAIT] if charge.asked else []), *([W.DESK_WORKS] if charge.doing else []), *([W.IS_DONE_SO] if _rests(charge) else [])])
 
 
 def calls(m: T.Message, charges: list[Charge]) -> bool:

@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import NamedTuple
 
-START, END, STOP, STATUS, RESUME, NEW = "start", "end", "stop", "status", "resume", "new"
+START, END, STOP, STATUS, RESUME, NEW, GOES_ON = "start", "end", "stop", "status", "resume", "new", "goes on"      # 끝의 것은 청하지 않으셔도 말없이 앞의 대화로 잇는다
 TAIL = r"[\s.!~?]*"
 POLITE = r"\s?(?:줘|주세요|해|해 ?(?:줘|주세요)|하자|자|요)?"
 AGAIN = {"이어서": RESUME, "이어": RESUME, "계속": RESUME, "새로": NEW, "다시": "", "또": ""}      # 부르는 말에 붙는 것 — 「다시」는 일이 아니라 다시 부른다는 말이다

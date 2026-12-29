@@ -57,6 +57,7 @@ class Said(NamedTuple):
     state: str = ""                      # ``HELD`` · ``READY`` — 아직 안 읽었으면 ""
     heard: Heard | None = None           # 앞의 일이 도는 동안 이미 읽었으면 그 뜻
     spared: bool = False                 # 앞의 일을 멈추며 대신 시키신 말이거나 고르기만 하신 말 — 멈출 때 안 버린다
+    typed: float = 0.0                   # 켠 사람이 적은 말이면 들은 때(초) — 0 이면 프로그램이 넘긴 일이다
     notes: tuple[str, ...] = ()          # 이 말만으로는 안 보이는, 앞에 붙일 사실(``agent_work_told``)
 
 
@@ -94,6 +95,8 @@ class Work:
     unposted: list[str] = field(default_factory=list)       # 앞 답 뒤에 방에서 있었던 일 — 제대로 못 선 것(``agent_voice`` 의 갈래)이나 프로그램이 이어 적은 말. 대화는 모르니 다음 말과 함께 댄다
     errand: str = ""                     # 챙기는 에이전트가 넘긴 일이 있으면 그 일의 열쇠(``agent_charge_book``) — 대화가 전하는 결과가 어느 일의 것인지 이것이 가른다
     squeezed: str = ""                   # 마지막 차례 뒤에 요약했나(``ASKED`` · ``SQUEEZED``) — 다음 말이 대화에 닿으면 비운다
+    board: tuple[str, str] = ("", "")    # (대화의 번호, 거기에 마지막으로 알린 맡겨 둔 일의 쪽지 — ``agent_work_board``)
+    rows: list[str] = field(default_factory=list)           # 그 쪽지의 줄마다 그 일의 열쇠
     # ── 방 ──
     since: float = 0.0                   # 이 뒤의 글만 이 방의 말이다(밀리초)
     last: float = field(default_factory=time.time)
@@ -107,6 +110,7 @@ class Work:
     # ── 줄과 차례 ──
     waiting: deque[Said] = field(default_factory=deque)
     now: T.Message | None = None
+    said: Said | None = None             # 지금 하는 것을 줄에 섰던 그대로
     job: T.Message | None = None         # 마지막으로 시킨 일 — 「이어서 해 줘」로 하는 일은 이 이름으로 댄다
     run: X.Run | None = None
     squeezing: X.Run | None = None       # 지금 대화를 요약하는 중이면 그 실행 — 차례가 아니라 방에는 일하는 것으로 안 보인다

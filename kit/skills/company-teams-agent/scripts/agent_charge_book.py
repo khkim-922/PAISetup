@@ -18,8 +18,8 @@ from agent_rows import Rows
 
 KEPT_S = 3 * 24 * 60 * 60      # 끝난 일을 들고 있는 끝(초) — 그 일의 글에 답장하시면 끝났다고 알린다
 NEW, ASKED = "new", "asked"                      # 허락을 여쭐 차례를 기다린다 · 여쭙고 「응」을 기다린다
-ON, CLOSING = "on", "closing"                    # 챙기는 중이다 · 다 풀려 인사까지 했고, 더 하실 말씀이 있나 잠깐 듣는다
-WAITING = "waiting"                              # (전용 에이전트) 더 할 말은 없고, 올린 이슈가 닫히면 알려 드리려고 기다린다
+ON, CLOSING = "on", "closing"                    # 챙기는 중이다 · 다 풀려 인사까지 했고, 더 하실 말씀이 있나 잠깐 듣고 켠 사람에게 알린다
+WAITING = "waiting"                              # 더 할 말은 없지만 기다린다 — 마쳤다고 알린 뒤에 오는 말을. 전용 에이전트는 올린 이슈가 닫히기를
 DONE, REFUSED, STOPPED, EXPIRED = "done", "refused", "stopped", "expired"
 OVER = {DONE, REFUSED, STOPPED, EXPIRED}
 

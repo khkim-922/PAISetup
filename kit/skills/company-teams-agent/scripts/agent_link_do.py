@@ -2,7 +2,7 @@
 
 부르는 꼴::
 
-    doer = Doer(book, floor, settled, scope)      # ``scope(link)`` 는 함께 하는 일에 드는 부탁이면 켠 사람이 미리 허락한 범위(대화에 넘길 글), 아니면 "" — 범위가 있으면 다시 안 여쭙는다. ``settled()`` 는 켠 사람의 말을 귀가 다 읽을 때까지 기다린다. 방의 업무 모드가 무엇을 하는 중이거나 여쭙는 중이면(``floor.busy``) 기다린다 — 물음 둘이 겹치면 「응」이 어느 것의 답인지 모른다
+    doer = Doer(book, floor, settled, scope)      # ``scope(link)`` 는 함께 하는 일에 드는 부탁이면 켠 사람이 미리 허락한 범위(대화에 넘길 글), 아니면 "" — 범위가 있으면 다시 안 여쭙는다. ``settled()`` 는 켠 사람의 말을 대화가 다 읽을 때까지 기다린다. 방의 업무 모드가 무엇을 하는 중이거나 여쭙는 중이면(``floor.busy``) 기다린다 — 물음 둘이 겹치면 「응」이 어느 것의 답인지 모른다
     doer.recover()                        # 프로그램이 다시 떴다 — 도중에 끊긴 것은 다시 하지 않고 그렇다고 알린다
     doer.tick(link)                       # 온 것을 보고, 제 차례면 허락을 여쭌다
     doer.open()                           # 켠 사람이 두고 말씀하실 수 있는 부탁들(``agent_owner_ear.Open``) — 어느 것에 하신 말인지는 귀가 가른다
@@ -111,7 +111,7 @@ class Doer:
 
     def open(self) -> list[Open]:
         return [Open(x.id, W.NAME_FAVOR.format(who=x.who, words=short(x.words)), W.WAITS_WORD if x.waits_owner else W.STATES[x.state], functools.partial(self._heard, x), x.conv,
-                     x.owner_asked or (x.asked if x.unleft else 0), R.SELF_CHAT if x.owner_asked else x.conv, tuple(x.told), does=frozenset(H.WHATS.values()), since=H.since(x.at, x.told))
+                     x.owner_asked or (x.asked if x.unleft else 0), R.SELF_CHAT if x.owner_asked else x.conv, tuple(x.told), does=H.ALL, since=H.since(x.at, x.told))
                 for x in self._book.favors() if not x.asks and not x.over and x.state != K.NEW]
 
     def _heard(self, link: Link, said: Order) -> None:
@@ -207,7 +207,7 @@ class Doer:
         back, text, paths = _answer(said)
         if not text and not paths:
             return self._failed(link, W.EMPTY)
-        if M.alone(said, W.OWNER_MARK):
+        if M.alone(said, W.OWNER_MARK) or self._floor.waits_word(link.conv):      # 끝내 못 읽은 말씀이 있으면 이 부탁을 말리셨을 수 있다
             return self._ask_owner(link, text)
         try:
             if back and link.backs < MOST_BACKS:

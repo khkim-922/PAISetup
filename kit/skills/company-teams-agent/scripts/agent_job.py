@@ -137,7 +137,7 @@ class Jobs:
                 self._yes(job)
         elif said.what == H.DO:                        # 고칠 것이 붙은 허락이다 — 들은 대로 할지 한 번 더 여쭌다
             self._book.write(job, extra=[*job.extra, said.words], asked=0)
-        elif not job.live or said.what == H.STOP and (job.question == J.END or "".join(job.name.split()) in "".join(said.words.split())):
+        elif not job.live or said.what == H.STOP and (job.question == J.END or said.named and job.question != J.LEAD or "".join(job.name.split()) in "".join(said.words.split())):
             self._say(job, self._quit(job))
         elif job.question:
             self._declined(job)

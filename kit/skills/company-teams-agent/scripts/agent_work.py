@@ -16,7 +16,7 @@
 
 켠 사람이 친 말만 넘긴다 — 남의 글, 에이전트의 글, 이 손이 보낸 글(``teams_send.by_hand``)은 아니다. 앞의 일이 도는 동안 온 말은 줄을 서고, 그 말이 도는 일을 두고 한 말인지 뜻으로 가려
 (``agent_work_sense``) 멈추거나 · 어디까지 됐는지 대거나 · 그대로 줄에 둔다. 한 말에 둘이 들었으면 둘 다 한 번씩 한다. 다른 분과 말을 주고받으며 챙기는 일(``agent_charge``)은
-방의 이 대화와 따로 선다. 켠 사람의 말이 그런 일에 하신 것인지는 귀(``agent_owner_ear``)가 먼저 가른다.
+방의 이 대화와 따로 선다. 또렷한 짧은 말이 그런 일에 하신 것이면 귀(``agent_owner_ear``)가 먼저 받고, 나머지는 이 대화가 읽어 표지로 전한다.
 
 조각마다 일 하나다 — 방 하나의 지금 ``agent_work_room`` · 방의 표와 줄 ``agent_work_floor`` · 대화를 여는 것 ``agent_work_open`` · 무엇으로 할지 여쭙는 것 ``agent_work_asking`` · 말 하나를 하는 것
 ``agent_work_turn`` · 방을 지켜보는 것 ``agent_work_keep`` · 꺼졌다 뜬 뒤 ``agent_work_back`` · 짧은 말의 뜻 ``agent_work_orders`` · 한 차례를 돌리는 것 ``agent_work_run`` · 어느 도구인가 ``agent_work_tool`` · 방에 하는 말 ``agent_work_words`` · 올리는 것
@@ -50,7 +50,8 @@ from agent_home import learned, rooms_of
 from agent_lines import Lines
 from agent_link import Links
 from agent_link_book import Link
-from agent_owner_ear import Ear
+from agent_owner_ear import HEARD, REST, Ear, Taken
+from agent_voice import Landed
 from agent_work_asking import Asking, menu
 from agent_work_back import Back
 from agent_work_floor import Floor, posted_in
@@ -72,9 +73,9 @@ class Desk:
         self._asking, self._pass_on = Asking(self._floor), self._to_light(pass_on)
         self._opening = Opening(self._floor, self._asking, self._pass_on)
         self._links = Links(self._floor, self._from_bot, lambda: self._ear.settled())
-        self._charges = Charges(self._floor, self._links, self._pass_on, lambda: self._ear.settled(), self._from_charge)
-        self._ear = Ear(self._floor, lambda: [*self._charges.open(), *self._links.open()], self._beyond)
-        Turns(self._floor, self._asking, self._pass_on, self._links.ask, self._charges.take, self._links.known)
+        self._charges = Charges(self._floor, self._links, lambda: self._ear.settled(), self._from_charge)
+        self._ear = Ear(self._floor, lambda: [*self._charges.open(), *self._links.open()])
+        Turns(self._floor, self._asking, self._pass_on, self._links.ask, self._charges.take, self._links.known, self._ear)
         self._back = Back(self._floor, self._asking, heard, self._ear.claims)
         self.short_gap, self._keeping = self._back.short_gap, Keeping(self._floor, self._back)
         self._back.take_over()
@@ -91,9 +92,16 @@ class Desk:
     # ── 듣기 ──────────────────────────────────────────────────────────────
 
     def takes(self, m: T.Message, waited: bool = False) -> bool:
-        if self._links.takes(m) or self._charges.takes(m) or self._ear.takes(m):
+        if self._links.takes(m) or self._charges.takes(m):
             return True
-        return self._here(m, waited)
+        taken = self._ear.takes(m)
+        if taken is None:
+            return self._here(m, waited)
+        if taken.how == REST:
+            S.answered(self._floor.state, m.cmid)
+            if not self.takes(rest := _as_called(m, taken.words)):
+                self._pass_on(rest)
+        return taken.how in (HEARD, REST) or self._to_talk(m, taken)
 
     def _here(self, m: T.Message, waited: bool = False) -> bool:
         """챙기는 일도 에이전트끼리의 부탁도 아닌 말 — 이 방의 대화가 맡을 것이면 참."""
@@ -123,16 +131,27 @@ class Desk:
 
     def came_late(self, m: T.Message) -> None:
         """꺼져 있던 동안의 글 — 다른 분의 에이전트와 하는 일과 챙기는 일은 늦게 와도 그대로 잇는다."""
-        if not (self._links.takes(m) or self._charges.takes(m) or self._ear.takes(m, late=True)):
+        if self._links.takes(m) or self._charges.takes(m):
+            return
+        taken = self._ear.takes(m)
+        if taken is None or taken.how == REST:
             self._back.came_late(m)
+        elif taken.how != HEARD:
+            self._to_talk(m, taken, () if taken.anchored else (A.WHILE_OFF,))
 
-    def _beyond(self, m: T.Message, late: bool) -> None:
-        """귀가 읽어 보니 걸려 있는 일에 하신 말이 아니다 — 읽기 전에 갔을 길로 보낸다."""
-        if late:
-            self._back.came_late(m)
-        elif not self._here(m) and M.CALL in m.own:
+    def _to_talk(self, m: T.Message, taken: Taken, notes: tuple[str, ...] = ()) -> bool:
+        """맡겨 둔 일을 두고 하신 말일 수 있다 — 그 방의 대화가 읽는다. 대화가 없으면 앞서 하던 것을 말없이 이어 연다. 그 방에 에이전트가 꺼져 있으면 그 일의 손이 바로 듣는다."""
+        room = S.room_of(S.config(), m.conv)
+        if not room or m.at < room.get("since", 0):
+            return self._ear.straight(m)
+        order = O.order_of(taken.words).kind
+        with self._held:
+            which = not self._floor.busy(m.conv) and (order == O.STOP or order == O.END and not self._floor.in_work(m.conv))      # 하던 일이 없는데 멈추라고 하셨다 — 맡겨 둔 어느 일인지 대화가 여쭌다
+            if not (which or notes) and self._here(m):
+                return True
             S.answered(self._floor.state, m.cmid)
-            self._pass_on(m)
+            self._hand(replace(m, words=taken.words), O.GOES_ON, taken.bare, notes)
+        return True
 
     def tick(self) -> None:
         self._ear.tick()
@@ -140,9 +159,9 @@ class Desk:
         self._links.tick()
         self._charges.tick()
 
-    def tell(self, text: str) -> None:
+    def tell(self, text: str, went: Landed | None = None) -> None:
         """켠 사람에게만 하는 말."""
-        self._voice.say(R.SELF_CHAT, text, of_work=False)
+        self._voice.say(R.SELF_CHAT, text, of_work=False, went=went)
 
     def takes_now(self, m: T.Message) -> bool:
         """기다리는 동안 지우셨거나 고치셨으면 그대로 따른다."""
@@ -157,9 +176,9 @@ class Desk:
         with self._held:
             self._hand(m, O.RESUME if O.BACK.fullmatch(m.own) else "")
 
-    def _hand(self, m: T.Message, how: str, bare: bool = False) -> None:
-        """이 방이 맡은 일이 있으면 그 줄에, 없으면 대화를 하나 열어 넘긴다 — ``how`` 가 RESUME 이면 이 방에서 앞서 하던 대화로."""
-        notes = (A.NOT_SETTING,) if m.cmid in self._passed else ()
+    def _hand(self, m: T.Message, how: str, bare: bool = False, notes: tuple[str, ...] = ()) -> None:
+        """이 방이 맡은 일이 있으면 그 줄에, 없으면 대화를 하나 열어 넘긴다 — ``how`` 가 RESUME · GOES_ON 이면 이 방에서 앞서 하던 대화로."""
+        notes = (*notes, A.NOT_SETTING) if m.cmid in self._passed else notes
         if work := self._rooms.get(m.conv):
             work.ending = False
             return self._queue(work, m, bare=bare, notes=notes)
@@ -275,7 +294,7 @@ class Desk:
         """하던 일을 자식까지 끊는다 — 도는 일이 없으면(막 시작하려던 참이면) 기다리던 말만 버린다."""
         if work.run:
             return work.run.stop(X.STOPPED)
-        self._floor.say(work, (W.HANDED_NOTHING if work.handed else W.NOTHING) + W.dropped(work.drop()))
+        self._floor.say(work, (W.HANDED_NOTHING if work.handed else W.NOTHING) + W.dropped(self._floor.throw(work)))
         self._floor.save(work)
 
     # ── 줄에 세우기 ────────────────────────────────────────────────────────
@@ -283,7 +302,7 @@ class Desk:
     def _queue(self, work: Work, m: T.Message, late: bool | None = None, bare: bool = False, calls: bool = False, notes: tuple[str, ...] = ()) -> None:
         """일이 도는 동안 온 말이면 뜻을 가린 뒤에 받았다고 한다 — 그 사이 제 차례가 오면 말하지 않는다."""
         busy, work.fresh = bool(work.run or work.waiting) and not work.asking, False
-        work.waiting.append(Said(m, busy if late is None else late, bare, calls, notes=notes))
+        work.waiting.append(Said(m, busy if late is None else late, bare, calls, typed=time.time(), notes=notes))
         self._floor.save(work)
         if work.run and m.words:
             self._senses.put(work.conv, functools.partial(self._sensed, work, m, work.now.cmid))
@@ -355,12 +374,19 @@ class Desk:
         with self._held:
             for work in [] if again else list(self._rooms.values()):
                 self._floor.leave(work, off(work))
-        self._ear.close()
+            if not again:                          # 맡은 일도 함께 끝나니 다음 말씀을 기다릴 것이 없다
+                self._floor.forget(set(self._floor.unread))
+        self._lines.close()
+        self._ear.tick()                           # 켠 사람이 하신 말을 대화가 전하자마자 꺼진다 — 그 일의 장부에는 적힌다
         self._links.close()
         self._charges.close(again)
         self._senses.close()
-        self._lines.close()
         self._voice.close()
+
+
+def _as_called(m: T.Message, words: str) -> T.Message:
+    """그 글의 ``words`` 를 그 방의 에이전트를 부르며 적으신 새 말로."""
+    return replace(m, words=f"{M.CALL}{S.alias_of(m.conv)} {words}", cmid=f"{m.cmid}/rest", quoted=0)
 
 
 def _latest(m: T.Message) -> T.Message:

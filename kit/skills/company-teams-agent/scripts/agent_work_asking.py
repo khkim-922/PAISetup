@@ -276,7 +276,9 @@ class Asking:
             self._hold_all(work)
             return self.ask(work, ONE, lead)
         with floor.held:
-            work.halted, thrown = work.halted or X.FAILED, work.drop()
+            if said.typed:
+                floor.missed(work.conv)
+            work.halted, thrown = work.halted or X.FAILED, floor.throw(work)
             floor.save(work)
         floor.say(work, lead + W.PUT_BACK.format(by=I.by(Q.name(work.seat))) + W.UNTIL.format(call=work.call) + W.dropped(thrown))
 

@@ -69,9 +69,13 @@ def note(what: str) -> None:
 
 def answered(state: dict, cmid: str) -> None:
     with HELD:
-        done = (state["done"] + [cmid])[-KEEP_DONE:]
-        save("state.json", {**state, "done": done})
-        state["done"] = done                 # 적힌 뒤에야 답한 글이다 — 못 적었으면 부르는 쪽이 다시 한다
+        keep(state, done=(state["done"] + [cmid])[-KEEP_DONE:])
+
+
+def keep(state: dict, **now: object) -> None:
+    with HELD:
+        save("state.json", {**state, **now})
+        state.update(now)                    # 적힌 뒤에야 그런 것이다 — 못 적었으면 부르는 쪽이 다시 한다
 
 
 def room_of(cfg: dict, conv: str) -> dict | None:

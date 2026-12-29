@@ -14,6 +14,7 @@
     floor.heard(m, room, work)            # 새 글이 이 방의 일에 무엇인가(``agent_work_ear``)
     posted_in(conv) · told_earlier(conv, rows)      # 그 방에 서 있는 글 · 앞 대화들이 언제까지 무슨 일이었나
     floor.finish(work) · floor.leave(work, said) · floor.close_out(work) · floor.unopen(work)      # 앞의 일을 마치면 맺는다 · 하던 일을 끊고 놓는다 · 시작하지 않고 놓는다 · 열려던 것을 없던 일로
+    floor.missed(conv) · floor.read(conv, at) · floor.waits_word(conv) · floor.throw(work)      # 켠 사람의 말을 끝내 못 읽었다 · 말을 읽었다 · 다음 말을 기다려야 하는 일인가 · 일이 안 돼 줄의 말을 버린다
     floor.gone(row) · floor.gone_back(work, row)      # 앞 대화로 못 가면 그 까닭 · 갔다고 방에 할 말
     floor.back_to(work, row)              # 이 방에서 앞서 하던 대화로 돌아간다
 
@@ -24,6 +25,7 @@ from __future__ import annotations
 
 import functools
 import threading
+import time
 from collections.abc import Callable
 
 import agent_run as B
@@ -44,6 +46,7 @@ from agent_work_pick import by
 from agent_work_room import HELD, MODE, WHICH, Work
 from teams_shelf import shelf
 
+READ_S = 90                   # 대화가 말 하나를 읽기를 기다리는 끝(초) — 시키신 일이 오래 걸리면 그 말은 이미 읽은 것으로 본다
 IDLE_S = 8 * 60 * 60          # 말 없이 이만큼 지나면 끝낸다 — 잊고 둔 방에서 동료에게 한 말을 일로 받지 않게
 
 
@@ -123,6 +126,48 @@ class Floor:
     def heard(self, m: T.Message, room: dict, work: Work | None) -> E.Meant:
         return E.meant(m, room, work, self.state["done"], work is None and self.book.left(m.conv))
 
+    # ── 못 읽은 말 ───────────────────────────────────────────────────────
+
+    @property
+    def unread(self) -> dict[str, int | None]:
+        """켠 사람이 적으신 말을 끝내 못 읽은 방마다, 그렇다고 알린 글의 id(아직이면 None) — 다시 떠도 남는다."""
+        return self.state.get("unread", {})
+
+    def missed(self, conv: str) -> None:
+        """맡겨 둔 일을 멈추는 말이었을 수 있어, 알린 뒤에 하신 말을 읽을 때까지 그 일은 상대에게 아무것도 안 보낸다."""
+        with self.held:
+            S.keep(self.state, unread={**self.unread, conv: None})
+
+    def told_missed(self, conv: str, at: int) -> None:
+        with self.held:
+            if conv in self.unread:
+                S.keep(self.state, unread={**self.unread, conv: at})
+
+    def read(self, conv: str, at: int) -> None:
+        """켠 사람의 글(``at`` — 그 id)을 읽었다 — 켠 사람만 보는 방의 말은 어느 방의 일에나 하신 말이다."""
+        with self.held:
+            self.forget({x for x, told in self.unread.items() if told is not None and told < at and conv in (x, R.SELF_CHAT)})
+
+    def forget(self, rooms: set[str]) -> None:
+        with self.held:
+            if rooms & self.unread.keys():
+                S.keep(self.state, unread={x: told for x, told in self.unread.items() if x not in rooms})
+
+    def held_long(self, conv: str) -> bool:
+        """여쭌 것의 답을 기다리느라 못 읽고 있는 말이 그 방에 오래 있나."""
+        work = self.rooms.get(conv)
+        return bool(work) and any(x.typed and x.state == HELD and time.time() - x.typed >= READ_S for x in list(work.waiting))
+
+    def waits_word(self, conv: str) -> bool:
+        """이 방에서 하는 일이 켠 사람의 다음 말을 기다려야 하나."""
+        return any(x in self.unread or self.held_long(x) for x in {R.SELF_CHAT, conv})
+
+    def throw(self, work: Work, spare: bool = False) -> list[str]:
+        """켠 사람의 뜻이 아니라 일이 안 돼 줄의 말을 버린다(``Work.drop``)."""
+        if any(x.typed and not (spare and x.spared) for x in work.waiting):
+            self.missed(work.conv)
+        return work.drop(spare)
+
     # ── 맺고 놓기 ────────────────────────────────────────────────────────
 
     def finish(self, work: Work) -> None:
@@ -156,7 +201,7 @@ class Floor:
             work.squeezing.stop(X.OFF)
         work.release()
         S.note(f"work left {'busy' if busy else 'idle'}")
-        if told := W.left(said, busy, work.drop()):
+        if told := W.left(said, busy, self.throw(work)):
             self.say_chat(work, told)
 
     def unopen(self, work: Work) -> None:

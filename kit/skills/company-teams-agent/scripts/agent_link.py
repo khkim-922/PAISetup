@@ -3,7 +3,7 @@
 
 부르는 꼴::
 
-    links = Links(floor, hear, settled)          # ``hear`` 는 ``agent_link_ask`` 의 것, ``settled()`` 는 켠 사람의 말을 귀가 다 읽을 때까지 기다린다
+    links = Links(floor, hear, settled)          # ``hear`` 는 ``agent_link_ask`` 의 것, ``settled()`` 는 켠 사람의 말을 대화가 다 읽을 때까지 기다린다
     links.begin(charge, room, who, words, files) # 맡은 일을 그분의 에이전트에게 건다 — ``Link``, 그분이 에이전트를 안 켜셨으면 None
     links.silent(id) · links.asked_back(id)      # 건 지 한참인데 그 에이전트가 안 이어졌나 · 그 에이전트가 되묻고 기다리나
     links.hears(id)                              # 지금 한 말이 그 에이전트에게 가나 — 되묻고 기다리거나, 허락 전이라 고쳐 걸 수 있다

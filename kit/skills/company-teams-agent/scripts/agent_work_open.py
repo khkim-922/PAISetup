@@ -52,7 +52,7 @@ class Opening:
             self._floor.back_to(work, row)
             self._opener_stays(work, opener, heard, state="" if heard.chooses else READY)
             self._floor.save(work)
-        self._asking.begun(work, row["last"], 0, "")
+        self._asking.begun(work, 0 if how == O.GOES_ON else row["last"], 0, "")
 
     def _called_off(self, work: Work, heard: Heard, loose: bool) -> bool:
         """업무 모드를 두고 묻기만 하셨으면 열던 방을 거둔다 — 거뒀으면 참. 그 사이 다른 말도 적으셨으면 일로 본다. 부르는 말이 가운데에 선 글은 뜻을 못 물었을 때도 물음으로 둔다."""
@@ -64,7 +64,7 @@ class Opening:
 
     def _goes_on(self, work: Work, how: str, usual: Seat | None, earlier: list[Row]) -> Row | None:
         """이을 앞 대화의 줄 — 새로 시작할 것이면 None. 이으라고 하신 것이면 어느 앱의 것이든, 저절로 이을 때는 이 PC 가 쓰는 앱으로 시작한 것만."""
-        if how == O.RESUME:
+        if how in (O.RESUME, O.GOES_ON):
             return next(iter(earlier), None)
         goes = how != O.NEW and not work.handed and usual and self._floor.book.resumable(work.conv, usual.tool)
         return earlier[0] if goes else None
@@ -109,7 +109,7 @@ class Opening:
     def _cannot(self, work: Work, e: B.Failed) -> None:
         """이 PC 가 쓰는 앱을 못 띄운다 — 다른 앱이 되면 그것을 고르는 말을 함께 댄다."""
         with self._floor.held:
-            thrown = work.drop()
+            thrown = self._floor.throw(work)
             self._floor.unopen(work)
         S.note(f"work cannot open {e} {e.detail}")
         others = [app for app, _, down in Q.offers() if not down]

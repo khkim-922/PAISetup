@@ -20,6 +20,7 @@ import time
 
 import agent_clerk_book as B
 import agent_home
+import agent_intro as N
 import agent_light as L
 import agent_settings as S
 import agent_talk as K
@@ -109,6 +110,14 @@ def _ask_to_register(desk: Desk) -> None:
         S.save(TOLD, {"at": time.time()})
 
 
+def _greet(desk: Desk) -> bool:
+    """켠 사람과의 1:1 방에 처음 인사한다 — 할 인사가 있었으면 참. 못 올렸으면 다음에 뜰 때 다시 한다."""
+    if hello := N.hello():
+        conv = agent_home.home()
+        desk.tell(hello, lambda ids, _wrong: N.met("", conv) if ids else None)
+    return bool(hello)
+
+
 def _watch(lines: Lines) -> bool:
     """켠 데가 없어지면 거짓, 바꿔 뜨라는 말을 들어 비켰으면 참."""
     started, state = from_now(), S.load("state.json", {"done": []})
@@ -121,7 +130,7 @@ def _watch(lines: Lines) -> bool:
     desk = Desk(state, heard, lambda m: lines.put(m.conv, functools.partial(L.passed, m, state, desk.hand)))
     since = heard if desk.short_gap else started
     _ask_to_register(desk)
-    mingle = Mingle(lines)
+    mingle, greeted = Mingle(lines), False
     new: list[T.Message] = []
     saved, again = 0.0, False
     while not again and wanted():
@@ -138,6 +147,7 @@ def _watch(lines: Lines) -> bool:
             listen(new, since, state, lines, desk)
             desk.tick()
             mingle.tick(cfg)
+            greeted = greeted or _greet(desk)      # 1:1 방은 도는 동안에 등록하셔도 생긴다
             if looked - saved > HEARD_EACH_S:
                 S.save(HEARD, {"at": (looked - LATE_S) * 1000})
                 saved = looked
