@@ -12,9 +12,9 @@ from dataclasses import asdict, dataclass, field
 import cli
 import clock as T
 import store as S
-from company import Letter, leaves, me
+from company import NO_LOGIN, Letter, leaves, me
 from opened import ECM_SHUT, Doc
-from senders import name_of
+from senders import SHUT, name_of
 
 SHELF, RECORD = "ahead", "ahead.json"            # 사용자 폴더 안의 자리 · 챙긴 것의 기록
 TO_ME = "받는 사람"                              # 메일 손이 대는 받으신 칸 — 참조 · 배포 목록과 가른다
@@ -134,11 +134,17 @@ def place_of(folder: pathlib.Path, unid: str) -> pathlib.Path:
     return folder / SHELF / unid[:8].lower()
 
 
+def may_open_now(why: str, ecm: bool) -> bool:
+    """그때는 못 열었어도 지금은 열릴 수 있는 까닭인가 — 모르던 주소 · 꺼 두신 문서함 · 없던 로그인은 그사이 바뀐다."""
+    return why in SHUT.values() or (ecm and why.startswith((ECM_SHUT, NO_LOGIN)))
+
+
 def opened_ahead(folder: pathlib.Path, place: pathlib.Path, unid: str, ecm: bool) -> list[Doc]:
-    """먼저 열어 둔 그 메일의 첨부를 `place` 로 옮겨 온다 — 문서함 문서를 두 번 열지 않게. 다 열리지 않았으면 빈 목록(받는 쪽이 새로 연다)."""
+    """먼저 열어 둔 그 메일의 첨부를 `place` 로 옮겨 온다 — 문서함 문서를 두 번 열지 않게. 다 열리지 않았거나, 지난 보고에서 넘어와 이미 본 첨부를 뗀 메일이면
+    빈 목록(받는 쪽이 새로 연다)."""
     a = load(folder)
     m = a.of(unid) if a else None
-    if m is None or not m.docs or any(d.waits or (ecm and d.why == ECM_SHUT) for d in m.docs):
+    if m is None or m.late or not m.docs or any(d.waits or may_open_now(d.why, ecm) for d in m.docs):
         return []
     src = place_of(folder, unid)
     try:

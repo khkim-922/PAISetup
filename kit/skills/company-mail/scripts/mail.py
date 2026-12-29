@@ -54,7 +54,7 @@ EP_LOGIN_SCRIPTS = HERE.parents[1] / "ep-login" / "scripts"   # 형제 스킬 �
 if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(EP_LOGIN_SCRIPTS))   # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
 import ep_command as EP_COMMAND                # 사내 앱 명령의 한 바닥 — 종료 값 · 서울 시각 · 글 파일 읽기
-from ep_command import EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_STALE, EXIT_TOOL, Change
+from ep_command import EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_STALE, EXIT_TOOL, Change, MapHelp
 EXIT_FAIL, EXIT_CONFIG = EXIT_TOOL, EXIT_ARGS   # 이 명령이 쓰는 이름 — 값은 사내 앱 명령의 종료 값 한 표(ep_command)가 든다
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))               # 곁의 조각 — ``-I`` 로 돌면 이 폴더도 ``sys.path`` 에 없다
@@ -92,7 +92,7 @@ class Start:
     word: str        # 사람 말
     screen: str      # 그 화면이 무엇을 채우나 — --help 의 지도
     takes: str       # 받는 unid 의 말 — 빈 글자면 unid 를 안 받는다
-    unmeasured: str = ""     # 이 출발에서 회사 화면으로 아직 안 돌려 본 몫 — --help 가 「회사에서 안 쟀다」 로 낸다
+    unmeasured: str = ""     # 이 출발에서 회사 화면으로 아직 안 돌려 본 몫 — 그 출발로 지은 판이 「회사에서 안 쟀다」 로 낸다
 
 
 # 임시메일 짓기의 손가락 — 출발 하나 × 바꿀 것 아무 조합 → 임시저장. 손가락을 더하거나 빼는 일은 이 두 표의 줄과 그 일을 하는 손 하나다
@@ -121,46 +121,48 @@ def _flags(*dests: str) -> tuple:
 
 
 DRAFT_CHANGES = {
-    "subject": Change(_flags("subject"), tuple(DRAFT_STARTS), "제목 — 이 글로 간다. 답장 셋은 화면이 붙인 Re: · Fwd: 까지 갈린다"),
+    "subject": Change(_flags("subject"), tuple(DRAFT_STARTS), "제목 — 이 글로 간다. 화면이 붙인 Re: · Fwd: 까지 갈린다"),
     "body": Change(_flags("body_file", "html_file"), tuple(DRAFT_STARTS),
-                   "글 — 새 메일은 본문, 답장 셋은 서명 · 인용 위에, 재사용은 옮긴 본문 맨 앞에 넣고, 임시메일은 넣은 글의 자리를 통째로 간다"),
+                   "글 — UTF-8 평문(줄바꿈만 살린다)이나 HTML(그대로). 답장 셋은 서명 · 인용 위에, 재사용은 옮긴 본문 맨 앞에 넣고, "
+                   "임시메일은 넣은 글의 자리를 통째로 간다"),
     "picture": Change(_flags("picture"), tuple(DRAFT_STARTS),
-                      "첫 그림 — 아뜰리에 웹페이지(web)의 첫 화면 · 장표(deck)의 첫 장을 찍어 준 글 바로 아래 세운다. 파일은 --attach 로 함께 붙인다",
+                      "첫 그림 — 아뜰리에 웹페이지 · 장표의 첫 화면을 찍어 글 바로 아래 세운다. 파일은 --attach 로 함께 붙인다",
                       unmeasured=tuple(DRAFT_STARTS)),
     "swap": Change(_flags("swap", "swap_file"), ON_SCREEN,
-                   "글 일부 — 본문 글자에 꼭 한 번 나오는 조각만 바꾼다. 서명 · 인용 · 서식 · 그림은 그대로다",
+                   "글 일부 — 본문에 보이는 글자 그대로 꼭 한 번 나오는 조각만 바꾼다. 조각이 길거나 따옴표가 들면 UTF-8 파일 둘로",
                    "새 메일은 글 전체를 --body-file · --html-file 로 준다"),
     "insert": Change(_flags("insert_after"), ON_SCREEN,
-                     "끼우기 — 본문 글자에 꼭 한 번 나오는 조각(몇째를 주면 그 번째)이 든 문단 바로 뒤에 HTML 조각 파일을 넣는다. 같은 자리에 "
-                     "다시 끼우면 앞서 끼운 덩이를 간다. 사람이 쓴 본문 · 서명 · 인용 · 그림 · 첨부는 그대로다",
+                     "끼우기 — 조각이 든 문단 바로 뒤에 HTML 을 넣는다. 조각이 여러 번 나오면 몇째를 준다. 같은 자리에 다시 끼우면 앞서 끼운 "
+                     "덩이를 간다",
                      "새 메일은 글 전체를 --body-file · --html-file 로 준다", unmeasured=("reply", "all", "forward", "reuse")),
     "cut": Change(_flags("cut"), ON_SCREEN,
-                  "빼기 — 시작 조각(몇째를 주면 그 번째)이 든 문단부터 그 뒤 처음 나오는 끝 조각이 든 문단까지 뺀다. 나머지는 그대로다",
+                  "빼기 — 시작 조각이 든 문단부터 그 뒤 처음 나오는 끝 조각이 든 문단까지",
                   "새 메일은 글 전체를 --body-file · --html-file 로 준다", unmeasured=("reply", "all", "forward", "reuse")),
     "people": Change(_flags("to", "to_file", "cc", "cc_file", "bcc", "bcc_file"), tuple(DRAFT_STARTS),
-                     "받는 사람 — 받는 사람 · 참조 · 숨은참조 칸에 더한다. 사내 주소록의 사람과 조직도의 부서 주소만 든다"),
+                     "받는 사람 — 그 칸에 더한다(쉼표로 여럿 · 파일은 한 줄에 하나). 사내 주소록의 사람과 조직도의 부서 주소만 든다"),
     "replace": Change(_flags("replace"), ON_SCREEN, "칸 갈기 — 그 칸을 먼저 비우고 준 사람들로. 사람을 안 주면 비우기만 한다",
                       "새 메일의 칸은 처음부터 비어 있다 — 사람만 준다"),
-    "attach": Change(_flags("attach"), tuple(DRAFT_STARTS), "첨부 — 파일을 붙인다. 대용량(20MB 넘음)은 웹메일 임시저장이 안 든다",
+    "attach": Change(_flags("attach"), tuple(DRAFT_STARTS), "첨부 — 20MB 까지",
                      unmeasured=("all", "forward", "reuse")),
     "attach_zip": Change(_flags("attach_zip"), tuple(DRAFT_STARTS),
-                         "폴더 압축 첨부 — 폴더 하나를 zip 으로 묶어 붙인다. 버전 관리 · 캐시 폴더와 비밀일 수 있는 이름(.env · 열쇠 · "
-                         "쿠키 · 세션 파일)은 빼고 뺀 것을 낸다. zip 이 20MB 를 넘으면 멈춘다", unmeasured=("all", "forward", "reuse")),
+                         "폴더 압축 첨부 — zip 으로 묶어 붙인다. 캐시 · 버전 관리 · 비밀일 수 있는 이름은 빼고 뺀 것을 낸다", unmeasured=("all", "forward", "reuse")),
     "attach_ecm": Change(_flags("attach_ecm"), tuple(DRAFT_STARTS),
-                         "문서함 첨부 — 문서함 문서의 지금 판을 가리키는 쪽지(「이름(확장자_NKB).html」)를 붙인다. 웹메일 [추가]의 「컨텐츠 "
-                         "첨부」 창에서 고른 것과 같다. 쪽지는 스킬 company-ecm 의 mail-attach 가 짓는다",
+                         "문서함(ECM) 첨부 — 문서 열쇠(16 자리)로 웹메일 「컨텐츠 첨부」 와 같은 쪽지를 붙인다. 지난 판 열쇠를 줘도 지금 판이 "
+                         "간다 — 지난 메일의 쪽지를 다시 쓰거나 PC 로 받아 --attach 하면 옛 판 · 문서함 밖 사본이 간다",
                          unmeasured=("reply", "all", "forward", "reuse", "draft")),
-    "detach": Change(_flags("detach"), ON_SCREEN, "첨부 빼기 — 저장된 첨부를 이름으로 뺀다(그 이름이 꼭 하나일 때만)",
+    "detach": Change(_flags("detach"), ON_SCREEN, "첨부 빼기 — 저장된 판의 첨부 이름 그대로(그 이름이 꼭 하나일 때만)",
                      "새 메일에는 뺄 첨부가 없다 — 붙일 것만 --attach 로 준다", unmeasured=("reply", "all", "forward", "reuse")),
     "group": Change(_flags("to_group", "cc_group", "bcc_group"), tuple(DRAFT_STARTS),
-                    "배포그룹 — 배포그룹(직책 · 직급 · 지역) 하나를 그룹째 그 칸에 넣는다(웹메일 고름 창의 [배포그룹] 탭과 같다 · 보내는 순간의 "
-                    "구성원에게 간다). 갈래가 겹치면 「직책:팀장」 꼴 · 구성원을 사람으로 풀어 거르려면 " + DIRECTORY_FIND + " --group"),
+                    "배포그룹 — 직책 · 직급 · 지역 그룹 하나를 그룹째 넣는다(보내는 순간의 구성원에게 간다). 갈래가 겹치면 「직책:팀장」 꼴 · "
+                    "구성원을 사람으로 풀어 거르려면 " + DIRECTORY_FIND + " --group"),
     "options": Change(_flags("urgent", "no_forward", "one_by_one", "send_at"), tuple(DRAFT_STARTS),
-                      "메일속성 — 쓰기 화면의 체크 칸. --urgent 긴급메일 · --no-forward 전달불가 · --one-by-one 한명씩 발송 · "
-                      "--send-at 「YYYY-MM-DD HH:MM」 예약발송(분은 화면의 분 눈금에 맞춘다 · off 면 예약을 푼다). 끄려면 --no-urgent · "
-                      "--forward-ok · --all-at-once. 안 준 칸은 화면 그대로다"),
+                      "메일속성 — 긴급메일 · 전달불가 · 한명씩 발송 · 예약발송([보내기] 뒤 그 시각에 나간다 · 분은 화면의 분 눈금 · off 면 "
+                      "푼다). 끄려면 --no-urgent · --forward-ok · --all-at-once. 사람이 말할 때만 준다 — 안 준 칸은 화면 그대로다"),
 }
-UNMEASURED_WORD = "회사에서 안 쟀다"   # 회사 화면으로 아직 안 돌려 본 손가락의 표지 — --help 의 지도와 그 손가락을 쓴 판이 같은 말로 낸다
+# 고른 출발에 없는 손가락의 걸음 — 저장만 된 메일을 부탁받은 메일인 양 대신 보내지 않게 한다
+OTHER_WAY_NEXT = ("다음: 그 길로 다시 짓는다. 부탁받은 메일과 달라지는 것(인용 · 받는 사람 · 첨부)이 있으면 저장한 판과 함께 말한다 — "
+                  "그것을 대신 보내는 것은 사람이 시킬 때만이다")
+UNMEASURED_WORD = "회사에서 안 쟀다"   # 회사 화면으로 아직 안 돌려 본 손가락의 표지 — 그 손가락을 쓴 판이 낸다
 # 넣은 글을 감싼 div 의 id 머리 — 임시메일 고치기에서 화면 손(draft_send.js)이 이 자리만 갈아 끼운다. 그 손이 든 줄에서 읽는다 —
 # 옮겨 적으면 한쪽만 바뀐 날 새 메일의 글을 못 고친다
 TEXT_MARK_IN_HAND = re.compile(r"^const TEXT_MARK\s*=\s*'([^']+)'", re.MULTILINE)
@@ -2336,20 +2338,28 @@ def draft_unids(box) -> set[str]:
 
 # ── 임시메일 짓기 — 출발 하나 × 바꿀 것 아무 조합 → 임시저장(DRAFT_STARTS · DRAFT_CHANGES) ──────────────
 
-def draft_map() -> str:
-    """--help 의 지도 — 두 표에서 짓는다. 출발마다 받는 unid, 바꿀 것마다 인자와 받는 출발."""
-    lines = ["출발 — 웹메일의 화면 하나다", *(f"  {k:<8} {s.word} · {s.screen}" + (f" — unid: {s.takes}" if s.takes else "")
-                                         + (f"\n           {UNMEASURED_WORD}: {s.unmeasured}" if s.unmeasured else "")
-                                         for k, s in DRAFT_STARTS.items()),
-             "", "바꿀 것 — 한 번의 부름에 아무 조합이나 준다. 괄호는 받는 출발", ]
+def flag_forms(q: argparse.ArgumentParser) -> dict[str, str]:
+    """깃발 → 지도에 설 꼴(깃발 · 받는 값 · 여러 번이면 「…」) — ``q`` 에 단 인자 정의에서 읽는다."""
+    forms = {}
+    for a in q._actions:
+        value = " ".join(f"<{m}>" for m in ((a.metavar,) if isinstance(a.metavar, str) else a.metavar or ()))
+        for flag in a.option_strings:
+            forms[flag] = f"{flag} {value}".rstrip() + (" …" if isinstance(a, argparse._AppendAction) else "")
+    return forms
+
+
+def draft_map(forms: dict[str, str]) -> str:
+    """--help 의 지도 — 두 표와 인자의 꼴(``flag_forms``)에서 짓는다. 출발마다 받는 unid, 바꿀 것마다 인자와 안 받는 출발."""
+    lines = ["출발 — 사람이 웹메일에서 누를 화면 하나다", *(f"  {k:<8} {s.word} · {s.screen}" + (f" — unid: {s.takes}" if s.takes else "")
+                                              for k, s in DRAFT_STARTS.items()),
+             "", "바꿀 것 — 한 번의 부름에 아무 조합이나 준다. 「…」 는 여러 번 줄 수 있다"]
     for c in DRAFT_CHANGES.values():
-        lines.append(f"  {' · '.join(f for f, _ in c.flags)}")
-        lines.append(f"      {c.word} ({' · '.join(c.starts)})")
-        if c.unmeasured:
-            lines.append(f"      {UNMEASURED_WORD}: {' · '.join(c.unmeasured)}")
-    lines += ["", f"「{UNMEASURED_WORD}」 는 회사 웹메일 화면에서 아직 한 번도 돌려 보지 않은 몫이다 — 집의 대역으로만 섰다. 쓰면 저장한 판을 "
-                  "사람에게 꼭 보인다",
-              "", "끝은 늘 임시저장이다 — 안 나간다. 보내기는 preview-send → send-draft 로 따로 한다. --preview 는 저장 없이 보이기만 한다"]
+        lines.append(f"  {' · '.join(forms[f] for f, _ in c.flags)}")
+        lines.append(f"      {c.word}" + (f" ({' · '.join(absent)} 에는 없다)" if (absent := [k for k in DRAFT_STARTS if k not in c.starts]) else ""))
+    lines += ["", "그 밖", "  --preview  저장하지 않고 보이기만 — 사람이 저장 전에 보고 싶어 할 때만",
+              "  --folder <경로>  원래 메일이 든 폴더 — 없으면 받은편지함 · 폴더 · 보낸편지함을 차례로 찾는다(--scan <줄 수> 로 첫 판을 늘린다)",
+              f"  --company <회사 값>  주소록의 회사 · {JSON_FLAG}  코드가 읽을 꼴",
+              "", "끝은 늘 임시저장이다 — 안 나간다. 보내기는 preview-send → send-draft 로 따로 한다"]
     return "\n".join(lines)
 
 
@@ -2396,7 +2406,7 @@ def check_draft_args(args) -> None:
     for k in given:
         c = DRAFT_CHANGES[k]
         if args.start not in c.starts:
-            raise Stop(EXIT_CONFIG, f"{start.word}에는 「{c.word.split(' — ')[0]}」 손가락이 없다 — {c.elsewhere}")
+            raise Stop(EXIT_CONFIG, f"{start.word}에는 「{c.word.split(' — ')[0]}」 손가락이 없다 — {c.elsewhere}\n{OTHER_WAY_NEXT}", stepped=True)
     if args.subject is not None and not args.subject.strip():
         raise Stop(EXIT_CONFIG, "제목을 비울 수 없다")
     if args.start == "draft" and not given:
@@ -2714,6 +2724,8 @@ def word_screen_next(answer: dict, unid: str) -> list[str]:
             "같은 임시메일을 고친다(새로 저장하면 하나 더 선다). 사람이 그 창에서 직접 보내도 된다."]
 
 
+ZIP_NEXT = ("  가름은 이름만 본다 — 「뺐다」 줄은 저장한 판과 함께 사람에게 보이고 꼭 실어야 할 것만 확인받아 --attach 로 더한다. 「실었다」 줄에 비밀 같은 "
+            "것이 보이면 보내기 전에 짚는다")
 ZIP_SHOWN = 30   # --attach-zip 이 싣고 뺀 것을 줄로 보이는 수 — 넘으면 남은 수만 낸다
 
 
@@ -2747,6 +2759,7 @@ def zip_folders(args, work: pathlib.Path) -> list[str]:
         print(f"폴더 압축: {folder} → {name} · 파일 {len(packed.files)} 개 · {packed.path.stat().st_size:,} bytes")
         show_capped("실었다", packed.files)
         show_capped("뺐다", [f"{rel} — {why}" for rel, why in packed.left])
+        print(ZIP_NEXT)
         out.append(str(packed.path))
     return out
 
@@ -4225,48 +4238,41 @@ def parser() -> argparse.ArgumentParser:
     q = one("attachment", cmd_attachment)
     q.add_argument("--save", default=None, help="받을 첨부 번호나 all")
     q.add_argument("--out", default=None, help="받을 폴더 — 없으면 임시 폴더 아래")
-    q = sub.add_parser("draft", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=draft_map(),
+    # 인자의 말은 지도(draft_map)가 든다 — 여기는 꼴만 정하고 help 를 달지 않는다
+    q = sub.add_parser("draft", formatter_class=MapHelp, usage="mail.py draft <출발> [<unid>] [바꿀 것 …]",
                        description="임시메일을 짓는다 — 출발 하나에 바꿀 것 아무 조합을 한 번에 얹어 임시보관함에 저장한다(안 나간다)")
     q.set_defaults(fn=cmd_draft, check=check_draft_args)
-    q.add_argument(JSON_FLAG, action="store_true", help=JSON_HELP)
-    q.add_argument("start", choices=tuple(DRAFT_STARTS), help="출발 — 아래 지도")
-    q.add_argument("unid", nargs="?", default="", help="원래 메일(reply · all · forward · reuse) · 임시메일(draft)의 unid — new 는 안 받는다")
-    q.add_argument("--subject", default=None, help="제목")
+    q.add_argument(JSON_FLAG, action="store_true")
+    q.add_argument("start", choices=tuple(DRAFT_STARTS))
+    q.add_argument("unid", nargs="?", default="")
+    q.add_argument("--subject", default=None, metavar="제목")
     way = q.add_mutually_exclusive_group()
-    way.add_argument("--body-file", help="글(UTF-8 평문) — 줄바꿈만 살려 싼다")
-    way.add_argument("--html-file", help="글(UTF-8 HTML) — 그대로 싣는다")
-    q.add_argument("--picture", nargs=2, metavar=("형태", "HTML파일"),
-                   help=f"아뜰리에 지면의 첫 그림을 글 아래 세운다 — 형태는 {' · '.join(FIRST_PICTURE.VIEWS)}")
-    q.add_argument("--swap", nargs=2, action="append", metavar=("옛조각", "새조각"),
-                   help="본문 글자에 꼭 한 번 나오는 조각을 바꾼다(여러 번) — 화면에 보이는 글자 그대로, 서식 경계 안에서")
-    q.add_argument("--swap-file", nargs=2, action="append", metavar=("옛파일", "새파일"), help="조각이 길거나 따옴표가 들 때 — UTF-8 파일 둘")
-    q.add_argument("--insert-after", nargs="+", action="append", metavar="조각·HTML파일·[몇째]",
-                   help="조각이 든 문단 바로 뒤에 HTML 조각 파일을 끼운다(여러 번) — 같은 자리에 다시 끼우면 그 덩이를 간다")
-    q.add_argument("--cut", nargs="+", action="append", metavar="시작조각·끝조각·[몇째]",
-                   help="시작 조각이 든 문단부터 그 뒤 끝 조각이 든 문단까지 뺀다(여러 번)")
-    for field, word in FIELD_WORDS_PEOPLE.items():
-        q.add_argument(f"--{field}", action="append", help=f"{word}에 더할 주소(여러 번 · 쉼표로 여럿)")
-        q.add_argument(f"--{field}-file", action="append", help=f"{word} 주소 파일 — 한 줄에 하나(# 뒤는 버린다)")
-    q.add_argument("--replace", action="append", choices=tuple(FIELD_WORDS_PEOPLE), help="그 칸을 먼저 비운다(여러 번) — 준 사람만 남는다")
-    q.add_argument("--attach", action="append", help="붙일 파일(여러 번)")
-    q.add_argument("--attach-zip", action="append", metavar="폴더",
-                   help="폴더를 zip 으로 묶어 붙인다(여러 번) — 캐시 · 버전 관리 · 비밀일 수 있는 파일은 빼고 뺀 것을 낸다")
-    q.add_argument("--attach-ecm", action="append", metavar="문서열쇠",
-                   help="문서함(ECM) 문서를 문서함 첨부로 붙인다(여러 번) — 16 자리 열쇠. 지난 판 열쇠면 지금 판을 붙인다")
-    q.add_argument("--detach", action="append", metavar="첨부이름", help="뺄 첨부의 이름(여러 번) — 저장된 판의 첨부 이름 그대로")
-    for field, word in FIELD_WORDS_PEOPLE.items():
-        q.add_argument(f"--{field}-group", action="append", metavar="[갈래:]이름",
-                       help=f"{word}에 배포그룹 하나를 그룹째 넣는다(여러 번) — 갈래가 겹치면 「직책:팀장」 꼴")
+    way.add_argument("--body-file", metavar="평문파일")
+    way.add_argument("--html-file", metavar="HTML파일")
+    q.add_argument("--picture", nargs=2, metavar=("|".join(FIRST_PICTURE.VIEWS), "HTML파일"))
+    q.add_argument("--swap", nargs=2, action="append", metavar=("옛조각", "새조각"))
+    q.add_argument("--swap-file", nargs=2, action="append", metavar=("옛파일", "새파일"))
+    q.add_argument("--insert-after", nargs="+", action="append", metavar=("조각", "HTML파일 [몇째]"))
+    q.add_argument("--cut", nargs="+", action="append", metavar=("시작조각", "끝조각 [몇째]"))
+    for field in FIELD_WORDS_PEOPLE:
+        q.add_argument(f"--{field}", action="append", metavar="주소")
+        q.add_argument(f"--{field}-file", action="append", metavar="파일")
+        q.add_argument(f"--{field}-group", action="append", metavar="[갈래:]이름")
+    q.add_argument("--replace", action="append", choices=tuple(FIELD_WORDS_PEOPLE), metavar="|".join(FIELD_WORDS_PEOPLE))
+    q.add_argument("--attach", action="append", metavar="파일")
+    q.add_argument("--attach-zip", action="append", metavar="폴더")
+    q.add_argument("--attach-ecm", action="append", metavar="문서열쇠")
+    q.add_argument("--detach", action="append", metavar="첨부이름")
     for k, (on, off) in OPTION_FLAGS.items():
         pick = q.add_mutually_exclusive_group()
-        pick.add_argument(on, dest=k, action="store_const", const=True, default=None, help=f"메일속성 {OPTION_WORDS[k]}{object_particle(OPTION_WORDS[k])} 켠다")
-        pick.add_argument(off, dest=k, action="store_const", const=False, help=f"메일속성 {OPTION_WORDS[k]}{object_particle(OPTION_WORDS[k])} 끈다")
-    q.add_argument("--send-at", default=None, metavar="YYYY-MM-DD HH:MM",
-                   help=f"예약발송 시각 — 저장만 하고 [보내기] 뒤 그 시각에 나간다. {SEND_AT_OFF} 면 예약을 푼다")
-    q.add_argument("--company", default="", help="주소록의 회사 값")
-    q.add_argument("--folder", default=None, help="원래 메일이 든 폴더 경로 — 없으면 받은편지함 · 폴더 · 보낸편지함을 차례로 찾는다")
-    q.add_argument("--scan", type=int, default=DEFAULT_SCAN, help=SCAN_HELP)
-    q.add_argument("--preview", action="store_true", help="저장하지 않고 보이기만 — 사람이 저장 전에 보고 싶어 할 때만")
+        pick.add_argument(on, dest=k, action="store_const", const=True, default=None)
+        pick.add_argument(off, dest=k, action="store_const", const=False)
+    q.add_argument("--send-at", default=None, metavar="YYYY-MM-DD HH:MM")
+    q.add_argument("--company", default="")
+    q.add_argument("--folder", default=None)
+    q.add_argument("--scan", type=int, default=DEFAULT_SCAN)
+    q.add_argument("--preview", action="store_true")
+    q.epilog = draft_map(flag_forms(q))
     q = one("to-me", cmd_to_me, mail=False)
     q.set_defaults(check=check_to_me_args)
     q.add_argument("--subject", required=True, help="제목 — 붙는 파일의 이름도 이것으로 선다")

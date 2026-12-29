@@ -112,7 +112,7 @@ def lines(folder: pathlib.Path, going: bool) -> list[str]:
     out = [f"오늘 앞 보고에 적은 규정 {again}건은 저절로 다시 선다 — 쓰지 않는다"] if again else []
     if not new:
         return [*out, "새로 바뀐 규정은 없다"]
-    return [*out, f"새로 바뀐 규정 {len(new)}건 — 하시는 일에 닿는 것만 「규정」에 이름 그대로 적는다(lane.md 「규정」). 나머지는 창을 짓는 스크립트가 한 줄에 모은다:",
+    return [*out, f"새로 바뀐 규정 {len(new)}건 — 하시는 일에 닿는 것만 「규정」에 이름 그대로 적는다. 나머지는 창을 짓는 스크립트가 한 줄에 모은다:",
             *(f"- {r['name']} · {'폐지' if r['gone'] else r['rev'] + '판'} · {r['at']} · {r['path']} · {r['dept']}" + (f" · `{r['text']}`" if r["text"] else "") for r in new)]
 
 

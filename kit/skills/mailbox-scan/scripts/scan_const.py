@@ -6,11 +6,6 @@
 
 from __future__ import annotations
 
-import pathlib
-
-SCRIPT_DIR = pathlib.Path(__file__).resolve().parent   # 이 스킬의 스크립트 자리
-SCAN_ENTRY = "scan.py"                                  # 명령 입구 — 일일 보고의 시계 · 대화가 이 파일을 부른다
-
 # ── 자리 — 사용자 폴더(메일 비서 넷이 함께 쓰는 자리 — 곁의 `secretary_base.home`) 안의 스캔 자리와 그 파일 ──────────
 SCAN_DIR = "mailbox-scan"                # 사용자 폴더 안의 스캔 자리 — 이 스킬의 파일은 다 여기 산다
 STATE_FILE = "state.json"                # 메일함의 지금 모습 한 장 · 이음점 · 세션 상태 — 새 파일에 다 쓴 뒤 바꿔 끼운다

@@ -148,7 +148,7 @@ def do_report(args, bim) -> dict:
         sets.append({"name": d["name"], "connection": d["connection"], "connection_name": d["connection_name"], "columns": d["columns"],
                      "sql_chars": len(d["sql"]), "conditions": {n: saved.get(n) for n in names}})
     out = {"code": book["code"], "name": book["name"], "datasets": sets, "choices": bim_book.choices(cells, book["names"]),
-           "next": f"원장으로 받으려면 {bim_fetch.local_path()} 에 [ledger.<이름>] 한 벌을 더한다 — 칸은 스킬의 ledgers.toml 머리가 든다"}
+           "next": f"원장으로 받으려면 {bim_fetch.local_path()} 에 [ledger.<이름>] 한 벌을 더한다 — 걸음과 조건 값을 고르는 법은 스킬의 references/add-ledger.md 가 든다"}
     if args.sql:
         out["files"] = _write_sqls(args.sql, book["datasets"])
     return out

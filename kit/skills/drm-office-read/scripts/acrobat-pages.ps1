@@ -61,7 +61,7 @@ $SHOT_STILL_DIFF = 0.3
 # 말
 $SCAN_NO_ACROBAT = 'Acrobat(Reader) 실행 파일을 못 찾았다 — 스캔본 판독은 Acrobat 창에 그린 쪽을 받는다. 찾아본 곳: {0}'
 $SCAN_OPEN_TIMEOUT = 'Acrobat 문서 창이 {0} 초 안에 안 섰다{1}'
-$SCAN_DIALOG = 'Acrobat 이 알림 창을 띄웠다(닫았다): {0} — 없는 쪽을 골랐으면 쪽 번호를 PDF 의 쪽 수 안에서 다시 고른다'
+$SCAN_DIALOG = 'Acrobat 이 알림 창을 띄웠다(닫았다): {0} — 대개 없는 쪽이다. 쪽 수는 사람이 Acrobat 에서 본 「N / 전체」 로 다시 묻는다'
 $SCAN_BUSY = 'Acrobat 창이 {0} 초 동안 응답하지 않는다'
 $SCAN_NO_VIEW = 'Acrobat 창에 문서 칸({0})이 없다'
 $SCAN_CAPTURE_FAILED = 'Acrobat 창을 그림으로 못 받았다: {0}'

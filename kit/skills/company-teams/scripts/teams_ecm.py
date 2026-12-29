@@ -49,6 +49,6 @@ def readers_of(key: str) -> list[str]:
     return [line.strip() for line in _said("access", key).splitlines() if line.strip()]
 
 
-def file_of(key: str, ai_ok: bool = False) -> tuple[str, str]:
+def file_of(key: str, ai_ok: bool) -> tuple[str, str]:
     got = _asked("read", key, "--as-file", *(["--ai-ok"] if ai_ok else []))
     return got["path"], got["name"] or pathlib.Path(got["path"]).name

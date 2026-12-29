@@ -54,10 +54,10 @@ def warn_lines(rep: Report, ink: Ink, sections: int, urls: int, ends: list[str])
                           + " / ".join(ink.letter_gaps)),
         (ink.tops > 1, f"경고: 「{TOP_MARK}」이 붙은 「{TALK_FIELD}」이 {ink.tops}곳이라 부탁 칸에 아무것도 안 올렸다 — 보고 하나에 하나만 붙인다"),
         (ink.no_day, "경고: 제목 밑에 「시간표: <날>」 줄이 없어 그 밑의 「일정:」 · 「마감:」 · 「쉬는 날:」 · 「안내:」 줄이 머리의 다섯 날에 하나도 안 서고, 첫날이 일정을 못 읽었다고 말한다"
-                     "(lane.md 「시간표의 꼴」) — 일정을 읽었으면 그 줄을 넣어 다시 짓는다"),
+                     "(lane.md 「보고 글의 꼴」) — 일정을 읽었으면 그 줄을 넣어 다시 짓는다"),
         (ink.bad_slots, f"경고: 「시간표:」 {len(ink.bad_slots)}곳(제목 밑의 일정 · 마감 · 쉬는 날 줄도)의 꼴이 틀려 그 때를 못 읽었다 — 카드의 칸이면 그 일이 기한 · 시각 없이 서고, 제목 밑의 줄이면 머리의 다섯 날에서 "
-                        "빠진다(「시간표: <날>」 줄이면 제목 밑의 줄이 다 빠진다 · lane.md 「시간표의 꼴」): " + " / ".join(ink.bad_slots)),
-        (ink.bad_sheets, f"경고: 카드 한 장의 줄 {len(ink.bad_sheets)}곳의 꼴이 틀려 제자리에 안 세웠다(lane.md 「카드 한 장의 줄」) — " + " / ".join(ink.bad_sheets)),
+                        "빠진다(「시간표: <날>」 줄이면 제목 밑의 줄이 다 빠진다 · lane.md 「보고 글의 꼴」): " + " / ".join(ink.bad_slots)),
+        (ink.bad_sheets, f"경고: 카드 한 장의 줄 {len(ink.bad_sheets)}곳의 꼴이 틀려 제자리에 안 세웠다(lane.md 「보고 글의 꼴」) — " + " / ".join(ink.bad_sheets)),
         (ink.bad_people, f"경고: 사람을 댄 칸 {len(ink.bad_people)}곳의 꼴이 틀려 목록의 「사람」 · 「조직」 묶음에서 그 칸의 분이 빠지거나 누구 차례인지가 안 선다 — 사람마다 「[이름 직함](person:<주소>)」 를 「 · 」로 "
                          "잇는다(lane.md 「보고 글의 꼴」): " + " / ".join(ink.bad_people)),
     ]
@@ -69,7 +69,7 @@ def end_lines(out: pathlib.Path, kept: pathlib.Path, sections: int, lines: int, 
     puts = f" · 맡길 일 {ink.tasks}" if ink.tasks else ""
     got = [f"보고 창을 지었다: {out} · 남긴 보고 글: {kept} — 절 {sections} · 줄 {lines} · 메일 링크 {ink.links}{puts} · {shown}"]
     if ends:
-        got.append(f"다음: 남긴 보고 글 끝에 {' · '.join(f'「## {e}」' for e in ends)} 절을 더한다(파일을 쓸 도구가 없는 실행이면 그 절을 넣은 글로 다시 부른다) — 다음 보고가 그 글에서 어디부터 읽을지와 "
+        got.append(f"다음: 보고 글 끝에 {' · '.join(f'「## {e}」' for e in ends)} 절을 더해 다시 부른다 — 다음 보고가 그 글에서 어디부터 읽을지와 "
                    "다시 올리지 않을 것을 찾는다")
     if ink.unlinked:
         why = "메일함 주소가 없어" if not mailbox_given else "메일함 주소가 꼴(http(s)://<호스트>/…/<이름>.nsf)에 안 맞아"

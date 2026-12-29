@@ -1,13 +1,14 @@
-"""맡긴 일과 Teams 에이전트의 업무 모드를 사람이 여는 대화와 같은 허락으로 창 없이 띄우고 이어 가게 한다 — 한 판을 얼마나 돌면 끊나, 끊을 때 딸린 프로그램까지 함께 끝내나, VS Code 의 세션 목록에 서게 하나가 여기서 정해진다. 허락은 사람이 그
-도구에 정해 둔 것 그대로다 — 여기서 넓히지도 좁히지도 않는다. 일의 글도 답도 여기는 모른다.
+"""맡긴 일과 Teams 에이전트의 파견을 사람이 여는 대화와 같은 허락으로 창 없이 띄우고 이어 가게 한다 — 한 판을 얼마나 돌면 끊나, 끊을 때 딸린 프로그램까지 함께 끝내나, VS Code 의 세션 목록에 서게 하나가 여기서 정해진다. 허락은 사람이 그
+도구에 정해 둔 것이고, 하나하나 물으시게 정해 둔 Copilot 만 이미 「네」를 하신 일에 그 일의 허락을 준다. 일의 글도 답도 여기는 모른다.
 
     cli, want = choose(home, given)                       # 띄울 명령줄(못 찾으면 None)과 쓰시는 앱
     args = base_args(kind) · resumed_args(kind, session)  # 대화와 같은 허락으로 띄우는 깃발 · 그 세션을 잇는 인자
+    args = unasked(kind)                                  # 이미 「네」를 하신 일의 허락
     tries = tries_of(run, cli)                            # 모델을 대는 인자의 차례(`launch_base.step_down` 이 앞에서부터 쓴다)
     env = talk_env(dict(os.environ), kind, "daily-brief")   # 자식의 환경 — 끝은 띄운 쪽의 이름
     job = Job() · job.hold_self() · proc = job.open(cmd, cwd, env) · job.kill() · job.free()
 
-허락은 사람이 그 도구에 정해 둔 것 그대로다 — 여기서 넓히지도 좁히지도 않는다. Claude 는 설정이 그대로 실리고, Copilot 은 `-p` 꼴의 실행에 그 설정을 안
+Claude 는 설정이 그대로 실리고, Copilot 은 `-p` 꼴의 실행에 그 설정을 안
 먹여 같은 뜻의 깃발로 옮긴다.
 """
 
@@ -33,8 +34,12 @@ CEILING_S = 90 * 60  # 한 판을 멈춘 것으로 보고 끊는 시간(초)
 # `sdk-*` 가 아닌 값이면 목록에 든다 — 띄운 이를 그대로 댄다. 우회다: 이 환경값은 Claude Code 문서에 없고 CLI · 확장 2.1.330 에서 잰 꼴이다.
 # 확장이 `-p` 세션을 목록에 넣거나 문서가 사람이 이을 세션을 적는 길을 내면 걷는다
 ENTRYPOINT_ENV = "CLAUDE_CODE_ENTRYPOINT"
+# Claude Code 는 도구만 이어 부르면 「무엇을 하는지 몇 마디 하고 이어 가라」는 알림을 대화에 끼운다. 지켜보는 사람이 없는 판에서 모델이 그 몇 마디로
+# 판을 맺으면 답 대신 그것이 나간다 — 안 닿을 값으로 둔다. 우회다: 문서에 없는 환경값이고 CLI 2.1.358 에서 잰 꼴이다. 문서가 끄는 길을 내면 걷는다
+NO_REMINDER = {"CLAUDE_CODE_SILENT_TURN_REMINDER_TURNS": "1000000", "CLAUDE_CODE_SILENT_TURN_REMINDER_SECONDS": "1000000"}
 BASE = {C.CLI_CLAUDE: ("-p", "--output-format", "stream-json", "--verbose"), C.CLI_COPILOT: ("--no-ask-user", "--output-format", "json")}
 COPILOT_OPEN = "--allow-all"                 # 사람이 Copilot 의 대화에 정해 둔 「묻지 않고 다 한다」의 깃발
+COPILOT_AGREED = ("--allow-tool", "shell", "write", "--allow-all-paths", "--allow-all-urls")   # 하나하나 물으시게 정해 둔 PC 에서 「네」를 이미 받은 일의 깃발 — 답할 사람이 없는 실행은 묻는 자리에서 다 거절된다
 EXTENDED_LIMIT, KILL_ON_CLOSE = 9, 0x2000    # JobObjectExtendedLimitInformation · JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE — 마지막 손잡이가 닫히면 묶음 안을 다 끝낸다
 SUSPENDED = 0x4                              # CREATE_SUSPENDED — 묶음에 들기 전에 자식을 낳지 않게 멈춘 채 띄운다
 
@@ -48,6 +53,11 @@ def choose(home: pathlib.Path, given: dict[str, str | None] | None = None) -> tu
 def base_args(kind: str) -> list[str]:
     """그 명령줄을 대화와 같은 허락으로 창 없이 띄우는 깃발."""
     return [*BASE[kind], *([COPILOT_OPEN] if kind == C.CLI_COPILOT and copilot_open() else [])]
+
+
+def unasked(kind: str) -> list[str]:
+    """이미 「네」를 하신 일(걸어 두신 보고 · 눌러 맡기신 일)을 물을 사람 없이 띄울 때 Copilot 에 주는 허락 — claude 는 설정으로 받아 빈 목록이다."""
+    return [] if kind != C.CLI_COPILOT else [COPILOT_OPEN] if copilot_open() else [*COPILOT_AGREED]
 
 
 def resumed_args(kind: str, session: str) -> list[str]:
@@ -66,8 +76,8 @@ def _tries(run: str, cli: LB.Cli, _changed: int) -> list[list[str]]:
 
 
 def talk_env(env: dict[str, str], kind: str, caller: str) -> dict[str, str]:
-    """띄울 명령줄(`kind`)의 환경 — 보고의 실행과 같은 손질에 물려받았을 표지(`asks.CARRIED_MARKS`)를 더 걷고, 띄운 쪽(`caller`)의 이름을 남긴다."""
-    return {**{k: v for k, v in LB.child_env(env, kind, caller).items() if k.upper() not in CARRIED_MARKS}, ENTRYPOINT_ENV: f"{caller}-handed"}
+    """띄울 명령줄(`kind`)의 환경 — 보고의 실행과 같은 손질에 물려받았을 표지(`asks.CARRIED_MARKS`)를 더 걷고, 띄운 쪽(`caller`)의 이름을 남기고, 앱의 중간 알림을 끈다."""
+    return {**{k: v for k, v in LB.child_env(env, kind, caller).items() if k.upper() not in CARRIED_MARKS}, ENTRYPOINT_ENV: f"{caller}-handed", **NO_REMINDER}
 
 
 class Job:

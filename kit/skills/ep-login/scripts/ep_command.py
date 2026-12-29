@@ -849,6 +849,19 @@ def refuse_missing(args, changes: dict, start: str, word: str, have=lambda c: Fa
 NOT_YET_HEAD = "아직 없는 손가락 (인자를 주면 세션 전에 사람이 어디서 하나를 대며 종료 2 로 멈춘다)"   # --help 지도의 그 절 머리
 
 
+class MapHelp(argparse.RawDescriptionHelpFormatter):
+    """--help 에서 argparse 의 인자 목록을 뺀다 — 인자는 지도(epilog)가 한 번만 든다."""
+
+    def add_argument(self, action):
+        """인자 줄을 안 싣는다."""
+
+
+def start_usage(starts, value: str) -> str:
+    """쓰임 줄의 출발 자리 — ``starts``(``Start`` 들) 가운데 값을 받는 출발의 인자와 그 값의 꼴(``value``). 새로 짓는 출발은 인자가 없어 대괄호로 묶는다."""
+    takes = " | ".join(f"{s.takes} {value}" for s in starts if s.takes)
+    return f"[{takes}] " if takes else ""
+
+
 def map_head(thing: str) -> str:
     """--help 지도의 첫 줄 — 한 건을 다루는 손(``thing`` — 일정 · 예약 · 문서)의 출발 × 바꿀 것 × 끝."""
     return f"지도 — 출발 하나 × 바꿀 것 아무 조합 × 끝 하나. 한 번 부름이 {thing} 한 건을 한 번 다룬다"

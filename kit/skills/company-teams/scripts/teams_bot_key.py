@@ -2,7 +2,7 @@
 
 부르는 꼴::
 
-    lock(secret, bot)        # 잠가 둔다 — ``bot`` 은 전용 에이전트의 id, 비서면 ""
+    lock(secret, bot)        # 잠가 둔다 — ``bot`` 은 따로 등록한 에이전트의 id, 나의 에이전트면 ""
     secret = unlock(bot)     # 잠근 키 — 없거나 이 사용자가 못 풀면 ""
     drop(bot)                # 지운다
 """

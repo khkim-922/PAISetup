@@ -10,9 +10,8 @@
     why = enter(bot, conv)   # 이미 등록한 에이전트를 방 하나에 붙인다 — 붙었으면 "", 아니면 까닭
     left(bot, conv)          # 에이전트가 그 방에 없다고 서버가 말했다 — 붙인 방에서 뺀다
     got = shown(bot)         # 지금 등록된 것 — 없거나 덜 됐으면 {}
-    begun(bot)               # 걷을 것이 남았나 — 하다 멈춘 등록도 든다
 
-``bot`` 은 전용 에이전트의 id(``agent_clerk_book``)이고, 비서(나의 에이전트)면 "" 이다. 장부 · 키 · 꾸러미가 에이전트마다 따로 선다.
+``bot`` 은 따로 등록한 에이전트의 id 이고, 나의 에이전트면 "" 이다. 장부 · 키 · 꾸러미가 에이전트마다 따로 선다.
 
 못 했으면 Failed 가 까닭을 들고, 다른 자리에서 이미 하는 중이면 Refused 다. 비밀 키는 ``teams_bot_key`` 가 잠가 두고, 여기서 내는 값에는 안 든다.
 앱을 등록하고 · 깔고 · 깔린 앱을 새 판으로 갈고 · 지우는 일은 서버에 바로 하고(``agent_face.mjs``), 방에 붙이고 떼는 일은 회사 계정이 받는 권한으로 되는 서버의 길이 없어 ``agent_face_web`` 이 웹 Teams 에서 한다.
@@ -33,7 +32,6 @@ import agent_face_web as WEB
 import agent_icon as I
 import agent_section as L
 import agent_settings as S
-import agent_words as W
 import teams_bot as C
 import teams_bot_key as Y
 import teams_graph as G
@@ -43,7 +41,7 @@ from teams_bot import BOOK
 from teams_folder import of_bot
 
 # 장부(BOOK)의 칸 — clientId · teamsAppId · bot · until(키가 끝나는 때) · link(다 된 등록에만 선다) · rooms(에이전트가 있거나 있을 수 있는 방)
-# 등록한 앱의 것: name · card(앱 카드의 「만든 사람」 — ``agent_words.MAKER_CARD``) · icon(그림 둘의 표지) · version(꾸러미의 판)
+# 등록한 앱의 것: name · card(앱 카드의 「만든 사람」 — ``MAKER_CARD``) · icon(그림 둘의 표지) · version(꾸러미의 판)
 # 켠 사람의 Teams 에 깔린 앱의 것: uploaded(깔려 있거나 있을 수 있다) · installed(깔린 것을 본 판 — version 과 다르면 아직 옛 앱이다)
 # · worn(Teams 화면에 선 옛 이름 — 이름을 바꿨는데 깔린 앱이 갈린 것을 아직 못 봤을 때만 선다)
 # 방에 붙인 앱의 것: fitted({방: {version, name}} — 그 방에 붙인 꾸러미의 판과 이름) · off(``refit`` 이 떼고 아직 못 붙인 방 — rooms 에는 안 든다)
@@ -73,6 +71,10 @@ REFIT_S = 240               # 이만큼 지나면 다음 방을 안 뗀다 — �
 OUT = "방에서 뗐지만 다시 못 붙여 지금은 그 방에 없다 — face 를 다시 부르면 이어서 붙인다"
 SEEN_TRIES, SEEN_S = 10, 3      # 붙이거나 뗀 것이 방의 참여자에 서기까지
 CUT = "등록하다 끊겼습니다(로그인을 기다리다 시간이 지났을 수 있습니다)" + AGAIN
+MAKER_NAME, MAKER_COMPANY = "김균한", "포스코퓨처엠"     # 이 스킬을 만든 사람 — 누가 켠 에이전트든 같다
+MAKER_CHAT = "https://teams.microsoft.com/l/chat/0/0?users=kh.kim%40poscofuturem.com"      # 누르면 만든 사람과의 Teams 채팅이 열린다
+# 에이전트 앱 카드의 「만든 사람」(manifest 의 developer) — manifest 는 세 주소 다 https 를 받고, 카드를 본 사람이 물을 곳은 만든 사람이다
+MAKER_CARD = {"name": f"{MAKER_NAME} ({MAKER_COMPANY})", "websiteUrl": MAKER_CHAT, "privacyUrl": MAKER_CHAT, "termsOfUseUrl": MAKER_CHAT}
 
 
 def _load(bot: str) -> dict:
@@ -145,7 +147,7 @@ def _bumped(version: str) -> str:
 def _updated(bot: str, book: dict, name: str, icons: I.Icons) -> str:
     """다 된 등록을 지금의 이름 · 아이콘 · 카드로 맞추고 깔린 앱도 그 판으로 간다 — 다 맞으면 "", 깔린 앱이 갈린 것을 못 읽었으면 그 까닭.
     ⚠ 판을 먼저 적는다 — 덮기가 서버에서는 되고 답만 못 받았어도 다음 판이 같은 판을 다른 꾸러미로 올리지 않는다."""
-    want = {"name": name, "card": W.MAKER_CARD, "icon": _mark(icons)}
+    want = {"name": name, "card": MAKER_CARD, "icon": _mark(icons)}
     changed = any(book.get(k) != v for k, v in want.items())
     if not changed and book.get("installed") == book.get("version", FIRST):
         return ""
@@ -205,7 +207,7 @@ def make(bot: str, name: str, icons: I.Icons, convs: list[str]) -> dict:
     book, said = _load(bot), {}
     if not (book.get("link") and _key_stands(bot, book)):
         if not book.get("clientId"):
-            book.update(name=name, card=W.MAKER_CARD, icon=_mark(icons))            # 이미 선 앱은 그때의 이름 · 카드로 잇는다
+            book.update(name=name, card=MAKER_CARD, icon=_mark(icons))            # 이미 선 앱은 그때의 이름 · 카드로 잇는다
         said = _run(bot, {"do": "make", **_face(book, icons),
               "clientId": book.get("clientId", ""), "teamsAppId": book.get("teamsAppId", ""), "key": _key_stands(bot, book), "bot": book.get("bot", False)}, book, "done")
     stale = said["stale"]["why"][:DETAIL_CHARS] if "stale" in said else _updated(bot, book, name, icons)        # 막 깔다 못 깐 것을 곧바로 또 깔지 않는다
@@ -331,11 +333,6 @@ def drop(bot: str, anyway: bool = False) -> dict[str, str]:
     (G.home() / of_bot(bot, ZIP)).unlink(missing_ok=True)
     _save(bot, {})
     return left
-
-
-def begun(bot: str) -> bool:
-    book = _load(bot)
-    return bool(book.get("clientId") or book.get("rooms") or book.get("uploaded"))
 
 
 def shown(bot: str) -> dict[str, str]:

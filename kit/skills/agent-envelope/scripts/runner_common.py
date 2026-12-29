@@ -295,6 +295,10 @@ def read_prompt(path, what='프롬프트 파일'):
                       f'PowerShell 5.1 이면 `Set-Content -Encoding utf8` 로 쓴다: {path}')
 
 
+# 봉투가 레인에게 스킬을 대는 줄(`assets/envelope.md`) — 다음 칸이나 빈 줄까지가 한 줄이다
+ENVELOPE_KINDS = re.compile(r'^- Kinds of work:[ \t]*(.+(?:\n(?![-#]|[ \t]*$).+)*)', re.M)
+
+
 def base_parser(description, cwd_help, attach_note=ATTACH_NOT_CARRIED, cwd_is_dir=True):
     """러너 넷이 같이 받는 인자 다섯(`-h` · `--prompt-file` · `--out` · `--cwd` · `--attach`)을 단 인자 가르개 — 나머지 인자는 러너가
     제 차례로 잇는다(`--timeout` 도 러너마다 뜻 · 자리가 달라 러너가 단다). `attach_note` 는 그 러너가 붙인 파일을 누구에게 싣나를
@@ -307,6 +311,30 @@ def base_parser(description, cwd_help, attach_note=ATTACH_NOT_CARRIED, cwd_is_di
     ap.add_argument('--cwd', required=True, metavar='DIR', help=cwd_help)
     ap.add_argument('--attach', action='append', default=[], metavar='FILE', help=f'{ATTACH_HELP} {attach_note}')
     return ap
+
+
+def skills_option(ap):
+    """받는 쪽이 실을 스킬을 고르는 인자 — 받는 러너는 `skills_asked` 로 읽는다. 안 주면 그 러너가 여느 때 싣는 대로다."""
+    ap.add_argument('--skills', default='', metavar='WHICH', help='받는 쪽이 실을 스킬 — envelope(봉투의 「Kinds of work」 줄에 고른 것만) · none · all · 일의 성격이나 스킬 이름을 「·」 로 이어. '
+                                                                  '안 주면 이 러너가 여느 때 싣는 대로다. 받는 쪽이 못 고르면 안 띄우고 그렇다고 한다')
+
+
+def skills_asked(given, prompt):
+    """`--skills` 의 값 → 조건(`launch_options` 의 ALL · NONE · only(…)), 안 줬으면 None. 봉투에 그 줄이 없거나 모르는 말이 있으면 Refused."""
+    from launch_options import ALL, NONE, only      # 훅은 이 파일 하나만 싣는다 — 곁의 파일은 쓰는 자리에서 부른다
+    from skill_kinds import UNKNOWN, chosen, menu, words
+    given = given.strip()
+    if given == 'envelope':
+        found = ENVELOPE_KINDS.search(prompt)
+        if not found:
+            raise Refused('--skills envelope — 봉투에 「Kinds of work」 줄이 없다')
+        given = ' '.join(found[1].split())
+    if given in ('', ALL, NONE):
+        return given or None
+    names, unknown = chosen(words(given))
+    if unknown:
+        raise Refused(f'--skills — {UNKNOWN.format(words=", ".join(unknown))}\n{menu()}')
+    return only(*sorted(names))
 
 
 def common_args(ap, a):

@@ -53,10 +53,9 @@ PowerShell 조각은 모듈이 아니라 점 소싱이다 — 받는 쪽의 범�
 
 씨앗 안에는 검사가 없다 — 받는 쪽 검사가 사본을 싣고 문다. 스킬 쪽은:
 
-- `_check/skills/drm-office-read/check_strip.py` 「워드 되감기」 — 워드가 실제로 낸 Flat OPC 셋을 되감는다. 같은 검사의 「멈춤
-  지킴」(띄운 판 · 붙은 판) · 「멈춤 판정」 · 「여는 실패」가 `office-stall.ps1` · `office-open.ps1` 을 대역 프로세스로 잰다.
-  `--office` 의 「벗기기 실물」이 진짜 오피스로 덱 벗기기의 클립보드 한 판(`office-clipboard.ps1`)과 엑셀 벗기기의 칸 격자
-  (`excel-grid.ps1`)를 지난다
+- `_check/skills/drm-office-read/check_strip.py` — 「멈춤 지킴」(띄운 판 · 붙은 판) · 「멈춤 판정」 · 「여는 실패」가 `office-stall.ps1` ·
+  `office-open.ps1` 을 대역 프로세스로 재고, 「엑셀 읽을 글」 · 「엑셀 날짜 칸」이 서식 엔진(`xl_shown.py`)을 잰다. `--office` 의 「사람의
+  오피스 옵션」이 진짜 오피스로 덱 벗기기의 클립보드 한 판(`office-clipboard.ps1`)과 엑셀 벗기기의 칸 격자(`excel-grid.ps1`)를 지난다
 - `scripts/check-office-end.ps1` — 끝내기(`office-end.ps1` · `office-launch.ps1` · `office-job.ps1`)가 사람의 앱 · 문서를 살려 두나를
   오피스 없이 잰다. 물림은 `scripts/mutate-office-end.sh`
 - `_check/skills/drm-office-read/check_excel_extent.py` — 마지막 칸(`excel-last-cell.ps1`)이 숨은 끝 행 · 끌린 쓰인 범위에서 자료의 끝을

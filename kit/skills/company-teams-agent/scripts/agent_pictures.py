@@ -1,11 +1,10 @@
-"""물음 하나에 건넬 그림을 고르고 꺼내 둔다 — 부른 글과 답장을 건 원글에 붙은 그림만이다. 채팅 모드와 업무 모드가 함께 쓴다. 앞서 오간 글의 그림은 싣지 않는다.
+"""답할 글에 붙은 그림을 꺼내 파견의 폴더에 놓는다.
 
 부르는 꼴::
 
-    with held() as shown:                    # 이 물음 동안만 — 나올 때 꺼낸 그림을 지운다. AI 는 받은 그림을 제 대화 기록에 적어 두어, 이은 물음에서도 본다
-        lines = shown.marks(m)               # 그 글의 그림을 꺼내고 그 자리에 적을 줄들을 낸다 — 꺼낸 것은 번호나 자리(``by_path``), 못 꺼낸 것은 까닭. 같은 글을 또 물으면 같은 줄이다
-        shown.paths                          # 꺼낸 그림의 파일들 — 줄의 번호 차례다
-        shown.missed                         # 못 꺼낸 그림이 있으면 사람에게 할 말, 없으면 ""
+    shown = Shown(folder)
+    lines = shown.marks(m)               # 그 글의 그림을 꺼내고 그 자리에 적을 줄들을 낸다 — 꺼낸 것은 파일의 자리, 못 꺼낸 것은 까닭
+    shown.paths                          # 꺼낸 그림의 파일들 — 줄의 번호 차례다
 
 막 올린 그림은 Teams 앱이 아직 안 받았을 수 있어 ``WAIT_S`` 까지 기다린다. 그래도 없으면 없는 채로 묻되 그렇다고 적는다 — 그림이 왔다는 것만 알고 까닭을 모르는 모델은
 내용을 지어낸다.
@@ -13,21 +12,16 @@
 
 from __future__ import annotations
 
-import contextlib
 import pathlib
 import time
-from collections.abc import Iterator
 
 import agent_posts as P
-import agent_room as R
 import teams_cache as T
-import teams_graph as G
 import agent_picture_cache as S
 from teams_shelf import shelf
 
 MOST = 4                      # 물음 하나에 건네는 그림의 위 — 한 장이 글 수백 자에서 천 자 값이다
 WAIT_S, EVERY_S = 8.0, 2.0    # 아직 없는 그림을 기다리는 끝(물음 하나에 한 번) · 다시 보는 사이
-SHOWN = "[그림 {n} — 함께 붙였다. 직접 보고 답한다]"
 PLACED = "[그림 {n} — {path}]"
 MISSED = "[그림 — 못 봤다. {why} 그림의 내용은 짐작해 적지 말고, 못 본 까닭을 답에 적는다]"
 MORE = "[그림 {n}장 더 — 한 번에 {most}장까지라 못 봤다. 답에 그렇다고 적는다]"
@@ -36,17 +30,12 @@ WHY = {S.NOT_YET: "이 PC 의 Teams 앱에 그 그림이 아직 없습니다. PC
 
 
 class Shown:
-    def __init__(self, folder: pathlib.Path, by_path: bool) -> None:
+    def __init__(self, folder: pathlib.Path) -> None:
         self.paths: list[pathlib.Path] = []
-        self.missed = ""
-        self._folder, self._by_path = folder, by_path
-        self._told: dict[str, list[str]] = {}
-        self._until = 0.0
+        self._folder, self._until = folder, 0.0
 
     def marks(self, m: T.Message) -> list[str]:
-        if m.cmid not in self._told:
-            self._told[m.cmid] = self._read(m) if m.pictures else [P.PICTURED] if m.pictured else []
-        return self._told[m.cmid]
+        return self._read(m) if m.pictures else [P.PICTURED] if m.pictured else []
 
     def _read(self, m: T.Message) -> list[str]:
         room = MOST - len(self.paths)
@@ -76,20 +65,9 @@ class Shown:
             except OSError:                    # 디스크가 찼거나 백신이 막았다
                 state = S.UNREADABLE
         if state != S.GOT:
-            self.missed = WHY[state]
-            return MISSED.format(why=self.missed)
+            return MISSED.format(why=WHY[state])
         self.paths.append(path)
-        return (PLACED if self._by_path else SHOWN).format(n=n, path=path)
-
-
-@contextlib.contextmanager
-def held(by_path: bool = False) -> Iterator[Shown]:
-    """``by_path`` 면 줄에 번호와 함께 파일의 자리를 적는다 — 파일을 여는 도구가 있는 대화의 꼴이다."""
-    folder = R.aside(G.home())
-    try:
-        yield Shown(folder, by_path)
-    finally:
-        R.drop(folder)
+        return PLACED.format(n=n, path=path)
 
 
 def _latest(m: T.Message) -> T.Message:

@@ -20,7 +20,7 @@ from job_words import hour_words, start_words
 from render_ink import SHOW_IN, SHOW_OUT, Ink, appt
 
 DUE_NAME = "{name} 기한"
-DUE_TITLE = "기한 · "                             # 청받은 기한을 일정에 넣는 카드의 제목 꼴 — 스킬 폴더의 lane.md 「무엇이 내 약속인가」
+DUE_TITLE = "기한 · "                             # 청받은 기한을 일정에 넣는 카드의 제목 꼴 — 스킬 폴더의 `features/promises.md`
 EVENT_SAID, EVENT_NOW, EVENT_CUT = "내 일정에 든 약속입니다.", "예정된 약속", "일정에서 뺐습니다. 다시 넣지 않습니다."
 ALONE = " 이 보고의 다른 일에는 이 약속의 이름이 없습니다."
 MINE = "내 일정"

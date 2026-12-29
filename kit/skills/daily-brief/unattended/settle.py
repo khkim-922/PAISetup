@@ -25,6 +25,8 @@ import choices as CH
 import chores
 import cli
 import company
+import desk
+import desk_words
 import digging
 import faces
 import gathered as G
@@ -84,6 +86,7 @@ def settle(text: str, folder: pathlib.Path) -> tuple[str, list[str]]:
         step("소개 세우기", lambda r: None if section_span(r, INTRO_SECTION)[0] is not None else R.head_section(r, INTRO_SECTION, CH.intro_rows()))
     step("빠진 일정 채우기", lambda r: chores.fill_days(r, until))
     step("못 읽은 휴가 대기", lambda r: accounts.tell_unread(r, accounts.LEAVES_LOST, got.away_why, "여기 안 적힌 휴가가 있을 수 있습니다"))
+    step("어디까지 봤나 적기", lambda r: accounts.looked(r, got, desk_words.sights(desk.seen(folder))))
     step("빠진 메일 세기", lambda r: accounts.count(r, got, senders.strange(folder), made_by(folder), rules.sight(folder), chores.settled(folder)))
     step("바깥 주소를 글자로", lambda r: guard.dull(r, got))
     step("뉴스 브리핑 알리기", lambda r: news.tend(r, folder, until))

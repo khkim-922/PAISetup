@@ -6,7 +6,6 @@
     conv = home()              # 켠 사람에게 하는 말이 실제로 설 방 — 1:1 방이 아직 없으면 「나에게 채팅」. 망을 안 쓴다
     called()                   # 사람에게 말할 그 방의 이름
     rooms_of(conv)             # 그 방의 글이 서 있는 방들 — 「나에게 채팅」이면 둘이다
-    conv = stands_in(m)        # 그 글이 실제로 서 있는 방
     learned(conv)              # 에이전트와의 1:1 방인가 — 처음 본 방이면 적는다
     owner()                    # 켠 사람의 회사 계정 id — 캐시에 제 글이 없거나 못 읽었으면 ""
     blocked(bot)               # Teams 가 그 에이전트와의 1:1 방을 막아 두었나 — 치는 중 표시를 보내 본다. 방이 없거나 못 물었으면 거짓
@@ -33,15 +32,6 @@ def called() -> str:
 
 def rooms_of(conv: str) -> set[str]:
     return {conv, home()} if conv == R.SELF_CHAT else {conv}
-
-
-def stands_in(m: T.Message) -> str:
-    if m.conv != R.SELF_CHAT or (there := home()) == R.SELF_CHAT:
-        return m.conv
-    try:
-        return there if any(x.conv == there and x.cmid == m.cmid for x in shelf.read().messages) else m.conv
-    except T.CacheError:
-        return m.conv
 
 
 def learned(conv: str) -> bool:

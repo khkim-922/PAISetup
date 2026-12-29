@@ -20,7 +20,7 @@ from pathlib import Path
 
 try:
     import tomllib
-except ImportError:   # 3.10 이하 — 설정을 못 읽으니 Codex 레인에 압축 문턱을 안 건다(`codex_compact`)
+except ImportError:   # 3.10 이하 — 설정을 못 읽으니 Codex 레인에 압축 문턱을 안 걸고 MCP 도 못 끈다(`codex_settings`)
     tomllib = None
 
 AGENTS = ('codex', 'copilot')   # 자리 값이 없을 때 일을 받는 차례 — 1번 · 2번
@@ -38,10 +38,8 @@ NPM_PACKAGE = {'codex': ('@openai', 'codex'), 'copilot': ('@github', 'copilot')}
 # U+2019 · ASCII 로 갈려 그 뒤부터 문다. 마지막 둘은 API 키 방식 · 일반 429 를 재시도하다 다 쓴 꼴이다.
 CODEX_QUOTA_RE = re.compile(r'hit your usage limit|Quota exceeded\. Check your plan|Selected model is at capacity|'
                             r'exceeded retry limit, last status: 429|rate limit exceeded')
-# Codex 는 사용자 권한으로 띄우되 앱 · 플러그인 · MCP 를 끄고 승인을 `never` 로 박는다(references/DESIGN.md).
-CODEX_ARGS = ['-c', 'sandbox_mode="danger-full-access"', '-c', 'approval_policy="never"',
-              '-c', 'features.apps=false', '-c', 'features.plugins=false',
-              '-c', 'mcp_servers={}', '--skip-git-repo-check', '--json']
+# Codex 에 레인의 조건(`lane_options`) 말고 더 거는 것
+CODEX_ARGS = ['--skip-git-repo-check', '--json']
 # 이어 묻기가 서는 대화 기록의 자리 — (홈 변수 · 그 변수가 없을 때의 홈 · 홈 아래 폴더 · 파일 이름 꼴). Codex 는
 # `sessions/<년>/<월>/<일>/rollout-<시각>-<id>.jsonl`, Copilot 은 `session-state/<id>/`
 STORE = {'codex': ('CODEX_HOME', '.codex', ('sessions', '*', '*', '*'), 'rollout-*-{id}.jsonl'),
@@ -50,6 +48,7 @@ STORE = {'codex': ('CODEX_HOME', '.codex', ('sessions', '*', '*', '*'), 'rollout
 CODEX_CONFIG = 'config.toml'
 CODEX_WINDOW_KEY = 'model_context_window'
 CODEX_COMPACT_KEY = 'model_auto_compact_token_limit'
+CODEX_MCP_KEY = 'mcp_servers'   # 이어 둔 MCP — 표를 비워 덮는 것으로는 안 꺼져, 이름을 읽어 하나씩 끈다
 # Copilot 이 배경 압축을 여는 문턱 — 창에 대한 비율만 받는다. 러너는 레인이 뜰 모델의 창을 모르니, 레인이 흔히 받는 백만 토큰 급
 #   창에 맞춘 비율로 싣는다 — 창이 작은 모델로 뜨면 레인 문턱보다 일찍 압축한다
 COPILOT_COMPACT_ENV = 'COPILOT_BACKGROUND_COMPACTION_THRESHOLD'
@@ -71,19 +70,13 @@ CALLER_COPILOT_SAY = '부른 쪽이 Copilot 세션이다 — Copilot 이 부른 
 # Copilot 이 한도로 멈춘 꼴 — `session.error` 의 `errorType`(quota · 402 / rate_limit · 429). 종료 코드는 0 으로
 # 끝난 기록도 있어 그것보다 이 이벤트를 먼저 본다.
 COPILOT_QUOTA_TYPES = ('quota', 'rate_limit')
-COPILOT_TOOLS = ('view', 'web_fetch', 'glob', 'rg')   # 읽기 · 웹 읽기만 — 셸 · 쓰기는 모델이 아예 못 본다
-# 고치기 레인에 더 보이는 편집 · 셸 도구 — 편집 넷은 Copilot 이 「edit」 갈래로 묶는 것(모델 계열마다 받는 것이 다르다),
-# 셸 열은 윈도(PowerShell)와 그 밖의 자리(bash)의 실행 · 입출력 · 멈춤 · 목록 도구다
-COPILOT_EDIT_TOOLS = ('apply_patch', 'create', 'edit', 'str_replace_editor')
-COPILOT_SHELL_TOOLS = (
-    'powershell', 'write_powershell', 'read_powershell', 'stop_powershell', 'list_powershell',
-    'bash', 'write_bash', 'read_bash', 'stop_bash', 'list_bash',
-)
-COPILOT_ARGS = ['--allow-tool=web_fetch', '--allow-all-urls', '--no-ask-user', '--output-format', 'json']
-# 고치기 레인의 권한 · 울타리 — 쓰기와 셸 명령을 묻지 않고 허락하되 `git push` 만 막고(deny 는 allow 를 이긴다), 편집 도구의
-# 경로 검사에서는 시스템 임시 폴더를 뺀다. 경로 검사를 끄는 깃발(`--allow-all-paths` · `--allow-all` · `--yolo`)과 `--add-dir` 은
-# 싣지 않는다. 셸은 사용자 권한으로 도므로 고치기 레인의 울타리는 부모가 세운 격리 작업 자리와 봉투의 소유권이다(references/DESIGN.md)
-COPILOT_WRITE = ['--allow-tool=write', '--allow-tool=shell', '--deny-tool=shell(git push)', '--disallow-temp-dir']
+# Copilot 에 보일 도구의 갈래 — 이름은 `launch_options.COPILOT_TOOLS` 가 든다. 읽기 레인은 읽기 · 웹 읽기만이라 셸 · 쓰기는 모델이 아예 못 본다
+READ_GROUPS, WRITE_GROUPS, REVIEW_GROUPS = ('read', 'web'), ('edit', 'shell'), ('agent',)
+COPILOT_ARGS = ['--no-ask-user', '--output-format', 'json']
+# 고치기 레인은 쓰기와 셸 명령을 묻지 않고 허락하되 `git push` 만 막고, 편집 도구의 경로 검사에서 시스템 임시 폴더를 뺀다. 경로 검사를 끄는
+# 깃발(`--allow-all-paths` · `--allow-all` · `--yolo`)과 `--add-dir` 은 싣지 않는다. 셸은 사용자 권한으로 도므로 고치기 레인의 울타리는 부모가
+# 세운 격리 작업 자리와 봉투의 소유권이다(references/DESIGN.md)
+COPILOT_WRITE = ['--disallow-temp-dir']
 # 리뷰 모드(`--review`)의 대상 — 값 꼴과 리뷰어에게 줄 한 줄. 문장은 `codex exec review` 의 세 대상과 같은 뜻이다.
 REVIEW_TARGET_RE = re.compile(r'uncommitted|(base|commit):([A-Za-z0-9._/@^~][A-Za-z0-9._/@^~-]*)')   # `-` 머리는 git 깃발이 된다
 REVIEW_TARGETS = {'uncommitted': 'Review the uncommitted changes: staged, unstaged and untracked.',
@@ -102,9 +95,8 @@ REVIEW_DIFF_SAY = ('This session has no shell, so git cannot run here. The runne
                    'yourself) and have it read the diff with the view tool (in ranges if it is long) and the changed files in '
                    'the working directory. Findings cite line numbers of the changed files themselves (the new side of each '
                    'hunk, or the file as viewed), never line positions inside the diff file.')
-# Copilot 리뷰 레인 — 읽기 레인 도구에 하위 에이전트(`task` · 그 답을 읽는 `read_agent`)만 더 보인다. 셸 · 편집 도구는 안
+# Copilot 리뷰 레인 — 읽기 레인 도구에 하위 에이전트(`REVIEW_GROUPS` — `task` · 그 답을 읽는 `read_agent`)만 더 보인다. 셸 · 편집 도구는 안
 # 보이고, 하위 에이전트도 이 도구만 받는다(Copilot CLI 1.0.114 실측) — 리뷰어가 작업 자리를 고칠 길이 도구째 없다
-COPILOT_REVIEW_TOOLS = COPILOT_TOOLS + ('task', 'read_agent')
 REVIEW_AGENT_NAME = 'code-review'              # 끝 줄 `reviewer=` 가 찾는 하위 에이전트 이름(`subagent.completed` 의 `agentName`)
 # 러너가 diff 를 뽑는 git — 페이저 · 바깥 diff 도구 · 글 바꾸기(textconv) · 파일 감시(fsmonitor)를 끄고, 색인을 다시 안 쓰고
 # (`GIT_OPTIONAL_LOCKS`), 부분 클론이 객체를 받아 오지 않게 한다(`GIT_NO_LAZY_FETCH`). 파일 이름은 그대로(`core.quotePath`)
@@ -133,6 +125,7 @@ GH_LOGIN_ENV_SAY = '(환경변수 토큰 {names} 이 선 셸에서는 gh 가 로
 # 적힌다.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent-envelope' / 'scripts'))
 import runner_common as common
+from launch_options import ALL, NONE, Conditions, options
 from runner_common import CREATE_NO_WINDOW, DEFAULT_TIMEOUT_SEC, STDERR_TAIL_CHARS, Refused
 
 # 웹 검색의 자리 값 — 이름과 끄는 값은 바탕이 든다(조회가 같은 값을 읽어 고르는 자리에 찍는다)
@@ -253,19 +246,23 @@ def codex_config(knobs, model=''):
     return out
 
 
-def codex_compact(env):
-    """레인에 걸 Codex 자동 압축 문턱(토큰) 또는 None(안 건다). 그 홈(`CODEX_HOME` · 없으면 홈 아래)의 설정이 창을 레인 문턱
-    (`common.LANE_COMPACT_TOKENS`)보다 크게 적었고 제 문턱이 없거나 그보다 클 때만 레인 문턱을 낸다. 창을 안 적은 설정은 Codex 가
-    모델에 맞춰 창을 잡아 크기를 모르고, 창보다 큰 문턱은 압축이 안 걸려 레인이 창 끝에서 멈춘다. 설정이 없거나 못 읽으면 None."""
+def codex_settings(env):
+    """그 홈(`CODEX_HOME` · 없으면 홈 아래)의 Codex 설정. 없거나 못 읽으면 빈 표."""
     if tomllib is None:
-        return None
+        return {}
     var, default_home = STORE['codex'][0], STORE['codex'][1]
     home = env.get(var) or os.path.join(os.path.expanduser('~'), default_home)
     try:
-        with open(os.path.join(home, CODEX_CONFIG), 'rb') as f:
-            conf = tomllib.load(f)
-    except (OSError, tomllib.TOMLDecodeError):
-        return None
+        with open(os.path.join(home, CODEX_CONFIG), encoding='utf-8-sig') as f:
+            return tomllib.loads(f.read())
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return {}
+
+
+def codex_compact(conf):
+    """레인에 걸 Codex 자동 압축 문턱(토큰) 또는 None(안 건다). 설정(`codex_settings`)이 창을 레인 문턱
+    (`common.LANE_COMPACT_TOKENS`)보다 크게 적었고 제 문턱이 없거나 그보다 클 때만 레인 문턱을 낸다. 창을 안 적은 설정은 Codex 가
+    모델에 맞춰 창을 잡아 크기를 모르고, 창보다 큰 문턱은 압축이 안 걸려 레인이 창 끝에서 멈춘다."""
     lane = common.LANE_COMPACT_TOKENS
     window, limit = conf.get(CODEX_WINDOW_KEY), conf.get(CODEX_COMPACT_KEY)
     if not isinstance(window, int) or window <= lane:
@@ -277,18 +274,27 @@ def codex_compact(env):
 
 def argv(agent, resume, knobs, write=False, model='', review=False):
     """머리 뒤에 붙일 인자 — 프롬프트는 안 싣는다(표준 입력). 이어 물을 때도 고치기 레인이면 `--write` 를 다시 준다.
-    `model` 은 `--model` 로 받은 이름이고 Codex 에만 간다. `review` 면 Copilot 은 리뷰 레인 도구(`COPILOT_REVIEW_TOOLS`)로 뜬다.
+    `model` 은 `--model` 로 받은 이름이고 Codex 에만 간다. `review` 면 Copilot 은 리뷰 레인 도구(`REVIEW_GROUPS`)로 뜬다.
     Codex 의 리뷰 모드는 읽기 레인 인자 그대로다 — 리뷰는 프롬프트 머리(`review_head`)가 부른다."""
+    skills = knobs.get('skills')
     if agent == 'codex':
-        tail = [*CODEX_ARGS, *codex_config(knobs, model)]
+        tail = [*lane_options(agent, skills=skills, mcp=knobs.get('mcp', ())).args, *CODEX_ARGS, *codex_config(knobs, model)]
         if resume:
             return ['exec', 'resume', *tail, resume, '-']
         return ['exec', *tail, '-']
     if review:
-        return ['--available-tools', *COPILOT_REVIEW_TOOLS, *COPILOT_ARGS]
-    tools = COPILOT_TOOLS + (COPILOT_EDIT_TOOLS + COPILOT_SHELL_TOOLS if write else ())
-    return (['--available-tools', *tools, *COPILOT_ARGS, *(COPILOT_WRITE if write else [])]
-            + ([f'--resume={resume}'] if resume else []))
+        return [*lane_options(agent, review=True, skills=skills).args, *COPILOT_ARGS]
+    return [*lane_options(agent, write, skills=skills).args, *COPILOT_ARGS, *(COPILOT_WRITE if write else []), *([f'--resume={resume}'] if resume else [])]
+
+
+def lane_options(agent, write=False, review=False, skills=None, mcp=()):
+    """이 레인에 거는 조건을 바탕(`launch_options`)이 옮긴 것. Codex 는 사용자 권한으로 띄우되 앱 · 플러그인 · MCP 를 끄고 승인을 `never` 로 박는다.
+    `mcp` 는 Codex 에 이어 둔 MCP 의 이름들이다. `skills` 를 안 주면 Codex 는 제 스킬을 다 싣고 Copilot 은 스킬 도구가 없다."""
+    if agent == 'codex':
+        return options('codex', Conditions(fenced=True, mcp=False, skills=skills or ALL), mcp_names=mcp)
+    more = ('skill',) if skills not in (None, NONE) else ()
+    return options('copilot', Conditions(fenced=True, read=(), write=None if write else (), commands=None if write else (), banned=('push',) if write else (),
+                                         skills=skills or ALL, tools=READ_GROUPS + (REVIEW_GROUPS if review else WRITE_GROUPS if write else ()) + more))
 
 
 def review_head(agent, target, diff_path=None):
@@ -514,6 +520,7 @@ def build_parser():
                             '띄울 작업 자리 — 없는 폴더면 안 띄운다. --write 가 고치는 범위이기도 하다',
                             '그 글은 작업 자리 밖을 못 여는 Copilot 과 셸로 읽은 한국어가 깨지는 윈도의 Codex 에게 프롬프트 앞에 '
                             '싣는다 — 그 밖의 Codex 는 경로를 스스로 연다')
+    common.skills_option(ap)
     ap.add_argument('--timeout', type=int, default=DEFAULT_TIMEOUT_SEC, metavar='SEC',
                     help=f'한 쪽을 한 번 띄우는 시간 한도(초). 기본 {DEFAULT_TIMEOUT_SEC}')
     ap.add_argument('--agent', choices=AGENTS, help='처음부터 이 쪽에 맡긴다(안 주면 차례대로). 차례에 없는 쪽은 안 띄운다')
@@ -565,12 +572,13 @@ def help_epilog():
 
 
 def check_args(a):
-    """이 러너의 인자 꼴 — 자리 값과 Codex 레인의 압축 문턱(`a.knobs` 에 둔다) · 모델 이름 · 리뷰 모드 인자. 틀리면 Refused."""
+    """이 러너의 인자 꼴 — 자리 값과 Codex 레인의 압축 문턱 · 실을 스킬(`a.knobs` 에 둔다) · 모델 이름 · 리뷰 모드 인자. 틀리면 Refused."""
     a.knobs, bad = read_knobs(os.environ)
     if bad:
         raise Refused(f'자리 값이 틀렸다 — {bad}')
-    a.knobs['compact'] = codex_compact(os.environ)
-    a.model = a.model.strip()
+    conf = codex_settings(os.environ)
+    a.knobs['compact'], a.knobs['mcp'] = codex_compact(conf), tuple(conf.get(CODEX_MCP_KEY) or ())
+    a.model, a.knobs['skills'] = a.model.strip(), common.skills_asked(a.skills, a.prompt)
     if model_problem(a.model):
         raise Refused(f'--model {a.model!r} — {model_problem(a.model)}')
     if a.review is not None:
@@ -653,6 +661,8 @@ def run(a):
     check_args(a)
     caller_copilot = bool(os.environ.get(COPILOT_CALLER_ENV))
     order, resume = turn_order(a, caller_copilot)
+    if cannot := [say for agent in order for say in lane_options(agent, a.write, a.review is not None, a.knobs['skills']).unheld]:
+        raise Refused(' · '.join(cannot))
     started = time.monotonic()
     ran, tried = agent_loop(order, a, resume)
     elapsed = int(time.monotonic() - started)

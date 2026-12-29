@@ -1,4 +1,4 @@
-"""agy(Antigravity CLI) 훅 어댑터 — PowerShell UTF-8 BOM 보정 · 셸 실수 문 · 알림 셋을 agy 의 꼴로 건넨다.
+"""agy(Antigravity CLI) 훅 어댑터 — PowerShell UTF-8 BOM 보정 · 셸 실수 문 · 리뷰 지적 알림을 agy 의 꼴로 건넨다.
 
     python -X utf8 agy-hooks.py notes         < PostToolUse 입력    (matcher 쓰기 도구 · 하위 에이전트 — 쓰기 도구에는 BOM 보정도)
     python -X utf8 agy-hooks.py shell-slip    < PreToolUse 입력     (matcher 셸)
@@ -14,7 +14,7 @@
     `multi_replace_file_content` 의 `TargetFile`. agy 의 matcher 는 지금 이름에만 맞고 옛 이름을 새 이름으로 옮겨 읽지
     않아(문서) 둘 다 건다 — 회사 agy 의 판을 모른다
   · 셸 — `run_command` 의 `CommandLine`(기록 · 문서). 윈도에서는 PowerShell 문법이다(기록의 `Get-ChildItem` · `$LASTEXITCODE` · `;`)
-  · 하위 에이전트 — `invoke_subagent`. 기록은 `Prompt` · `Role` · `TypeName` 을 인자에 바로 두고, 문서는 그 셋(과 `Workspace`)을 든
+  · 하위 에이전트 — `invoke_subagent`. 기록은 `TypeName` 을 인자에 바로 두고, 문서는 그것을 든
     표의 목록을 `Subagents` 에 둔다 — 둘 다 받는다. 도구 결과(`result`)에 띄운 하위 에이전트의 `"conversationId": "<id>"` 가 선다(기록)
   · 리뷰 — 우리가 까는 agy 리뷰 에이전트(`agy-agents/agents/change-review.md`)를 `TypeName` `change-review` 로 띄운다(기록). 띄우기는
     바로 돌아오고, 지적은 도구 결과가 아니라 그 하위 에이전트가 보낸 메시지로 온다 — 기록에 `SYSTEM_MESSAGE` 줄로
@@ -26,23 +26,19 @@
   · 셸 실수 문 — `shell-slip.py` 의 `judge` 를 윈도에서는 PowerShell 문법으로 부른다. 레인이면 레인의 판으로 가른다: 레인 러너가
     띄운 agy(레인 표지 환경값 — `is_lane`)이거나, agy 하위 에이전트의 부름(입력의 `rootConversationId` 가 제 `conversationId` 와
     다르다 — 몸통이 읽는 서브에이전트 표지 열쇠로 옮겨 넘긴다)
-  · 알림 셋 — 글과 거는 판정은 `note-hooks.py` 가 Claude 껍데기를 불러 낸다:
-      검사 남기기 — 쓰기 도구가 쓴 경로가 검사 파일 꼴이면
-      봉투 꼬리 — `invoke_subagent` 의 프롬프트가 봉투 종류 파일을 안 가리키면(리뷰 에이전트는 빼고). 종류 파일은 agy 의 스킬 홈
-        (`~/.gemini/config/skills/` — 갈 곳 표 `route skills agy`)에서 찾는다
-      리뷰 지적 — `change-review` 로 띄운 하위 에이전트가 메시지를 보내 왔으면
+  · 리뷰 지적 알림 — `change-review` 로 띄운 하위 에이전트가 메시지를 보내 왔으면. 글과 거는 판정은 `note-hooks.py` 가 Claude 껍데기를
+    불러 낸다
 
 **모델에게 말이 닿는 자리.** PreToolUse 는 결정(`decision`)과 까닭(`reason` — 「agent or you」에게 보인다)을 받는다. PostToolUse 는
 덧말 칸이 없고 도구 결과를 통째로 갈음하는 `overwriteResult`(CLI 1.5.21 · 앱 2.38 부터)만 있다. 모델을 부르기 전마다 도는
 PreInvocation 의 `injectSteps` 는 판과 관계없이 닿는다 — 기록에서 도구 결과 바로 뒤 같은 턴 안에 낸 덧말이 선 것을 봤다
-(`EPHEMERAL_MESSAGE` 가 `GENERIC` 도구 결과 다음 · 모델 응답 앞). 그래서 알림 셋은 다 이 길이다:
-  · PostToolUse(`notes`)가 그 순간을 대화(`conversationId`)마다 임시 폴더의 줄 파일에 적어 두고, 다음 PreInvocation 이 한 번 싣고
-    지운다. 같은 글은 한 번만 싣는다(나란히 돈 쓰기 둘). 리뷰는 띄운 하위 에이전트 id 를 적어 두고, PreInvocation 이 기록 꼬리
-    (`transcriptPath`)에서 그 id 가 보낸 `SYSTEM_MESSAGE` 를 찾은 판에 싣는다 — 못 찾으면 id 를 다시 적어 다음 판을 기다린다
+(`EPHEMERAL_MESSAGE` 가 `GENERIC` 도구 결과 다음 · 모델 응답 앞). 그래서 알림은 이 길이다:
+  · PostToolUse(`notes`)가 띄운 리뷰 하위 에이전트의 id 를 대화(`conversationId`)마다 임시 폴더의 줄 파일에 적어 두고, 다음
+    PreInvocation 이 기록 꼬리(`transcriptPath`)에서 그 id 가 보낸 `SYSTEM_MESSAGE` 를 찾은 판에 한 번 싣고 지운다 — 못 찾으면 id 를
+    다시 적어 다음 판을 기다린다
   · 늦음 — PreInvocation 이 도구 뒤 같은 턴에 돌면(위 기록) 도구 결과 바로 다음 모델 부름에 닿는다. 사람의 다음 말에만 돈다면
     한 박자 늦다. 리뷰 메시지가 기록에 적히기 전에 PreInvocation 이 돌면 그다음 부름에 닿는다
-  · `overwriteResult` 로 결과 뒤에 붙이는 길은 안 쓴다 — 판이 낮은 agy 에서는 조용히 버려지고, 리뷰 지적은 도구 결과로 오지 않아
-    그 길로는 못 닿는다. 한 길로 셋을 다 싣는다
+  · `overwriteResult` 로 결과 뒤에 붙이는 길은 안 쓴다 — 리뷰 지적은 도구 결과로 오지 않아 그 길로는 못 닿는다
   ⚠ 하위 에이전트가 끝나기 전에 길잡이를 묻는 메시지를 보내도 리뷰 지적이 붙는다 — 그 메시지의 꼴을 가를 기록이 없다.
 **PreInvocation 은 한 손이 한 덩이로 낸다** — 항목 둘이 낸 `injectSteps` 가 합쳐지나를 문서가 안 적는다(PostToolUse 의
 `overwriteResult` 는 마지막 것만 이긴다). 실는 꼴은 기록에서 닿은 것을 본 `ephemeralMessage` 다(문서는 이제 `systemMessage` 를
@@ -87,16 +83,13 @@ SHELL_TOOL = 'run_command'
 SHELL_KEY = 'CommandLine'
 SUBAGENT_TOOL = 'invoke_subagent'
 SPECS_KEY = 'Subagents'               # 문서의 꼴 — 표의 목록
-PROMPT_KEY = 'Prompt'
 TYPE_KEY = 'TypeName'
 REVIEW_TYPE = 'change-review'         # 우리가 까는 agy 리뷰 에이전트의 이름(agy-agents/agents/change-review.md)
 SUBAGENT_ID = re.compile(r'"conversationId":\s*"([0-9A-Za-z-]+)"')   # 띄운 결과에 선 하위 에이전트 id
 SYSTEM_MESSAGE = 'SYSTEM_MESSAGE'
 REVIEW_SCAN_LINES = 200               # 리뷰 메시지를 찾는 기록 꼬리 — 모델 부름마다 보니 몇 걸음 안에 선다
-SKILL_HOME = ('.gemini', 'config')    # agy 스킬 홈(`skills/`)의 부모 — 갈 곳 표 `route skills agy`
 PENDING_SUBDIR = 'agy-pending-notes'  # 미룬 알림을 대화마다 적어 둘 폴더 — 시스템 임시 폴더 밑
-HOOK_TIMEOUT = 10                  # 초 — agy 의 기본은 30. 다 파일 머리 · 꼬리만 읽는다
-NOTES_TIMEOUT = 30                 # 초 — 알림 항목은 껍데기를 bash 로 띄운다(하나에 5 초 시한 · 하위 에이전트 여럿이면 차례로). agy 의 기본값
+HOOK_TIMEOUT = 10                  # 초 — agy 의 기본은 30. 파일 머리 · 꼬리만 읽고, 껍데기는 리뷰 메시지가 온 판에 하나만 띄운다
 NAME_PREFIX = 'paisetup-'          # 우리 항목의 이름 머리 — 이 머리가 아닌 이름은 안 건드린다
 BACKUP_SUFFIX = '.before-paisetup-'
 RETIRED_MODES = ('drm-guide', 'utf8-bom', 'context-alert')   # 더는 안 거는 갈래 — 옛 배선이 남은 홈에서 `install` 이 걷고, 걷기 전에 불리면 아무것도 안 하고 0 이다
@@ -106,7 +99,7 @@ ENABLED_KEY = 'enabled'
 DUE_EVENT = 'PreInvocation'
 SHELL_SLIP_BODY = 'shell-slip.py'   # 셸 판정 · 레인 표지의 진본(`judge` · `is_lane`)
 BOM_BODY = 'codex-safety-hooks.py'  # BOM 찍기의 진본(`add_bom`)
-NOTES_BODY = 'note-hooks.py'        # 알림 셋의 손
+NOTES_BODY = 'note-hooks.py'        # 리뷰 지적 알림의 손
 TAIL_MAX_BYTES = 64 << 20   # 기록 꼬리를 거꾸로 읽는 한도 — 사람이 붙인 첨부 한 줄이 MB 단위다
 TAIL_CHUNK = 1 << 20
 
@@ -162,19 +155,12 @@ def conversation(data):
     return cid if isinstance(cid, str) and cid else ''
 
 
-def subagent_specs(args):
-    """`invoke_subagent` 인자 → [(유형, 프롬프트)]. 기록의 꼴(인자에 바로)과 문서의 꼴(`Subagents` 목록)을 받고, 어느 표든 두 칸이
-    글이 아니면 None — 모르는 꼴이라 아무것도 안 낸다."""
+def subagent_kinds(args):
+    """`invoke_subagent` 인자 → 띄운 유형들. 기록의 꼴(인자에 바로)과 문서의 꼴(`Subagents` 목록)을 받고, 어느 표든 유형이 글이
+    아니면 [] — 모르는 꼴이라 아무것도 안 낸다."""
     specs = args.get(SPECS_KEY) if SPECS_KEY in args else [args]
-    if not isinstance(specs, list) or not specs:
-        return None
-    out = []
-    for s in specs:
-        kind, prompt = (s.get(TYPE_KEY), s.get(PROMPT_KEY)) if isinstance(s, dict) else (None, None)
-        if not isinstance(kind, str) or not isinstance(prompt, str):
-            return None
-        out.append((kind, prompt))
-    return out
+    kinds = [s.get(TYPE_KEY) if isinstance(s, dict) else None for s in specs] if isinstance(specs, list) else []
+    return kinds if all(isinstance(k, str) for k in kinds) else []
 
 
 # ── 미룬 알림 — 대화마다 줄 파일 하나 ────────────────────────────────────────────────
@@ -184,7 +170,7 @@ def pending_path(cid):
 
 
 def put_pending(cid, items):
-    """미룬 것들({'note': 글} · {'review': 하위 에이전트 id})을 그 대화의 줄 파일 끝에 붙인다 — 나란히 돈 도구 훅이 겹쳐도
+    """미룬 것들({'review': 하위 에이전트 id})을 그 대화의 줄 파일 끝에 붙인다 — 나란히 돈 도구 훅이 겹쳐도
     줄 하나씩 붙는다."""
     path = pending_path(cid)
     if not path or not items:
@@ -268,25 +254,17 @@ def reviewers_spoke(transcript, ids):
     return found
 
 
-def review_due(data, waiting):
-    """기다리던 리뷰들(하위 에이전트 id) 가운데 메시지가 온 것을 가려 → (실을 글 목록, 아직 기다리는 id 들)."""
+def review_due(data):
+    """기다리던 리뷰(하위 에이전트 id) 가운데 메시지가 온 것이 있으면 다음 모델 부름에 실을 리뷰 지적 알림, 없으면 ''. 아직 메시지가
+    안 온 리뷰는 다시 적어 둔다."""
+    cid = conversation(data)
+    waiting = [i['review'] for i in take_pending(cid) if isinstance(i.get('review'), str) and i['review']]
+    if not waiting:
+        return ''
     tp = os.path.expanduser(str(data.get('transcriptPath') or ''))
     spoke = guarded('review-scan', reviewers_spoke, tp, waiting, failed=set())
-    text = guarded('review-fix-note', lambda: load('note_hooks', NOTES_BODY).review_fix(), failed='') if spoke else ''
-    return ([text] if text else []), [i for i in dict.fromkeys(waiting) if i not in spoke]
-
-
-def due_notes(data):
-    """다음 모델 부름에 실을 미룬 알림 글들 — 차례대로 · 같은 글은 한 번. 아직 메시지가 안 온 리뷰는 다시 적어 둔다."""
-    cid = conversation(data)
-    items = take_pending(cid)
-    notes = [i['note'] for i in items if isinstance(i.get('note'), str) and i['note']]
-    waiting = [i['review'] for i in items if isinstance(i.get('review'), str) and i['review']]
-    if waiting:
-        texts, still_waiting = review_due(data, waiting)
-        notes += texts
-        put_pending(cid, [{'review': i} for i in still_waiting])
-    return list(dict.fromkeys(notes))
+    put_pending(cid, [{'review': i} for i in dict.fromkeys(waiting) if i not in spoke])
+    return guarded('review-fix-note', lambda: load('note_hooks', NOTES_BODY).review_fix(), failed='') if spoke else ''
 
 
 # ── 훅 갈래 ──────────────────────────────────────────────────────────────────────
@@ -296,53 +274,21 @@ def utf8_bom(name, args, data):
         load('codex_safety_hooks', BOM_BODY).add_bom(p, base_dir(data))
 
 
-def write_notes(name, args, data):
-    """쓰기 도구가 쓴 경로가 검사 파일 꼴이면 검사 남기기 알림 → 미룰 것들."""
-    paths = written_paths(name, args)
-    text = guarded('keep-check-note', lambda: load('note_hooks', NOTES_BODY).keep_check(paths, base_dir(data)),
-                   failed='') if paths else ''
-    return [{'note': text}] if text else []
-
-
-def review_ids(specs, data):
-    """리뷰로 띄운 하위 에이전트들의 id — 결과의 id 와 띄운 표를 차례로 맞출 수 있을 때만."""
+def review_ids(kinds, data):
+    """리뷰로 띄운 하위 에이전트들의 id — 결과의 id 와 띄운 유형을 차례로 맞출 수 있을 때만."""
     ids = SUBAGENT_ID.findall(str(data.get('result') or ''))
-    reviews = [n for n, (kind, _) in enumerate(specs) if kind == REVIEW_TYPE]
-    return [ids[n] for n in reviews] if len(ids) == len(specs) else []
-
-
-def envelope_note(specs):
-    """리뷰가 아닌 띄우기들의 봉투 꼬리 알림 글 — 글은 띄우기마다 같아, 하나가 서면 나머지 껍데기는 안 띄운다(띄우기마다 bash 하나)."""
-    home = os.path.join(os.path.expanduser('~'), *SKILL_HOME)
-    for kind, prompt in specs:
-        if kind != REVIEW_TYPE:
-            text = guarded('envelope-tail-note', lambda p=prompt: load('note_hooks', NOTES_BODY).envelope_tail(p, home),
-                           failed='')
-            if text:
-                return text
-    return ''
-
-
-def subagent_notes(args, data):
-    """`invoke_subagent` → 미룰 것들 — 리뷰로 띄운 하위 에이전트마다 id, 봉투 꼬리 알림 글 하나."""
-    specs = subagent_specs(args) or []
-    text = envelope_note(specs)
-    return [{'review': i} for i in review_ids(specs, data)] + ([{'note': text}] if text else [])
+    return [i for i, kind in zip(ids, kinds) if kind == REVIEW_TYPE] if len(ids) == len(kinds) else []
 
 
 def notes(data):
-    """PostToolUse — 쓰기 도구가 쓴 파일에 BOM 을 찍고, 알림 셋의 순간을 적어 둔다(머리말 「모델에게 말이 닿는 자리」). 둘은 따로
-    감싸 하나가 져도 다른 하나는 선다. 알림은 도구가 진 판(`error`)이면 그 순간이 아니다."""
+    """PostToolUse — 쓰기 도구가 쓴 파일에 BOM 을 찍고, 띄운 리뷰를 적어 둔다(머리말 「모델에게 말이 닿는 자리」). 도구가 진
+    판(`error`)이면 적을 리뷰가 없다."""
     name, args = tool_call(data)
     if name in WRITE_TOOLS:
         guarded('utf8-bom', utf8_bom, name, args, data)
     cid = conversation(data)
-    if not cid or data.get('error'):
-        return {}
-    if name in WRITE_TOOLS:
-        put_pending(cid, write_notes(name, args, data))
-    elif name == SUBAGENT_TOOL:
-        put_pending(cid, subagent_notes(args, data))
+    if name == SUBAGENT_TOOL and cid and not data.get('error'):
+        put_pending(cid, [{'review': i} for i in review_ids(subagent_kinds(args), data)])
     return {}
 
 
@@ -360,9 +306,9 @@ def shell_slip(data):
 
 
 def pre_invocation(data):
-    """PreInvocation — 미룬 알림을 한 덩이 `injectSteps` 로(머리말 「PreInvocation 은 한 손이」)."""
-    lines = due_notes(data)
-    return {'injectSteps': [{'ephemeralMessage': x} for x in lines]} if lines else {}
+    """PreInvocation — 미룬 알림을 `injectSteps` 로(머리말 「PreInvocation 은 한 손이」)."""
+    text = review_due(data)
+    return {'injectSteps': [{'ephemeralMessage': text}]} if text else {}
 
 
 HOOKS = {'notes': notes, 'shell-slip': shell_slip, 'due-notes': pre_invocation}   # 갈래 → 손
@@ -411,12 +357,12 @@ def command(mode):
 def wanted():
     """우리 항목 — 이름 → agy 훅 설정. matcher 는 정규식이라 `^…$` 로 묶어 이름이 닮은 도구에 안 걸리게 한다.
     PreInvocation 은 matcher 를 안 받아 처리기를 이벤트 밑에 바로 둔다(agy 문서 「Hooks」의 꼴)."""
-    def handler(mode, timeout=HOOK_TIMEOUT):
-        return {'type': 'command', 'command': command(mode), 'timeout': timeout}
+    def handler(mode):
+        return {'type': 'command', 'command': command(mode), 'timeout': HOOK_TIMEOUT}
 
-    def entry(event, tools, mode, timeout=HOOK_TIMEOUT):
-        return {event: [{'matcher': '^(%s)$' % '|'.join(tools), 'hooks': [handler(mode, timeout)]}]}
-    return {NAME_PREFIX + 'notes': entry('PostToolUse', WRITE_TOOLS + (SUBAGENT_TOOL,), 'notes', NOTES_TIMEOUT),
+    def entry(event, tools, mode):
+        return {event: [{'matcher': '^(%s)$' % '|'.join(tools), 'hooks': [handler(mode)]}]}
+    return {NAME_PREFIX + 'notes': entry('PostToolUse', WRITE_TOOLS + (SUBAGENT_TOOL,), 'notes'),
             NAME_PREFIX + 'shell-slip': entry('PreToolUse', (SHELL_TOOL,), 'shell-slip'),
             NAME_PREFIX + 'due-notes': {DUE_EVENT: [handler('due-notes')]}}
 

@@ -22,24 +22,21 @@ STATUS_WORDS = {'ok': '답이 왔다', 'failed': '실패했다(러너가 멈춘 
                 'denied': '거절된 도구 호출이 있다(리뷰 모드 밖) — 답이 그 도구 없이 지어졌다', 'quota': '한도 · 과부하',
                 'empty': '빈 답', 'timeout': '시간 초과',
                 'usage': '부르는 법이 틀렸다(인자 · 작업 자리 · 프롬프트 파일의 인코딩) 또는 Claude CLI 가 없다'}
-READ_TOOLS = 'Read,Glob,Grep,WebFetch,WebSearch'   # 읽기 · 찾기 · 웹 읽기 — 셸 · 쓰기는 모델이 아예 못 본다
-WRITE_TOOLS = ('Edit', 'Write')                   # 고치기 레인에 더 보이는 것 — 셸은 끝내 안 연다
-WRITE_SCOPE = './**'                              # 고치기 레인이 고칠 수 있는 자리 — 띄우는 자리(`--cwd`) 기준이다
-NO_HOOKS = {'disableAllHooks': True}
+# 보일 도구의 갈래 — 이름은 `launch_options.CLAUDE_TOOLS` 가 든다
+READ_TOOLS = ('read', 'web')                      # 읽기 · 찾기 · 웹 읽기 — 셸 · 쓰기는 모델이 아예 못 본다
+WRITE_TOOLS = ('edit',)                           # 고치기 레인에 더 보이는 것 — 셸은 끝내 안 연다
+WRITE_SCOPE = ('.',)                              # 고치기 레인이 고칠 수 있는 자리 — 띄우는 자리(`--cwd`)다
 # 홈 규범 — 사용자 설정을 설정 원천으로 안 실으면 홈 CLAUDE.md 도 함께 꺼져, 래퍼가 그 글의 `@경로` 를 풀어 시스템 프롬프트에
 # 덧붙인다(까닭은 references/DESIGN.md 「홈 규범」)
 NORMS_FILE = 'CLAUDE.md'
 IMPORT_DEPTH = 5                                               # `@경로` 를 따라 들어가는 깊이 — 하네스의 한도와 같다
 IMPORT_TOKEN = re.compile(r'(?<![\w`])@(~?[^\s`()\[\]<>]+)')   # 줄 어디서든 `@경로` — 글자 · 백틱 바로 뒤의 @(메일 · 코드)는 아니다
-CLAUDE_ARGS = ['--strict-mcp-config', '--permission-mode', 'dontAsk']   # 스트림 깃발(바탕의 `CLAUDE_STREAM_ARGS`) 뒤에 선다
-NO_SETTING_SOURCES = ['--setting-sources', '']   # 사용자 설정을 설정 원천으로 안 싣는다 — 넘길 것은 `settings_copy` 가 쓴 파일뿐이다
-NO_SKILLS = '--disable-slash-commands'   # 리뷰 모드 밖에서는 스킬을 끈다
 # 리뷰 모드(`--review`) — 내장 리뷰 스킬과 그 등급. 등급은 후보마다 검증 에이전트를 띄우는 가장 낮은 것이다
 REVIEW_COMMAND = '/code-review'
 REVIEW_LEVEL = 'medium'  # 내장 리뷰를 부르는 등급
 # 리뷰 모드에 더 보이는 것 — git 읽기용 셸 · 검증 에이전트. ⚠ 셸에 허락 규칙을 걸지 않는다 — `Bash(git diff:*)` 같은 접두
 # 허락은 `git diff --output=<파일>` 같은 쓰기 꼴까지 연다(안 걸면 Claude Code 가 읽기로 가르는 명령만 선다)
-REVIEW_TOOLS = ('Bash', 'Agent')
+REVIEW_TOOLS = ('shell', 'agent')
 # 대상 칸 — 깃발 꼴(`--fix` · `--comment` …)과 등급 이름(`ultra` …)은 그 스킬이 대상이 아니라 다른 뜻으로 읽는다
 REVIEW_TARGET_RE = re.compile(r'[^\s-]\S*')
 REVIEW_LEVEL_NAMES = ('low', 'medium', 'high', 'xhigh', 'max', 'ultra')
@@ -57,6 +54,7 @@ RECEIVER = '받는 Claude 가'   # 이어 묻기 값을 못 싣는 까닭에 설
 # 적힌다.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent-envelope' / 'scripts'))
 import runner_common as common
+from launch_options import ALL, CLAUDE_TOOLS, NONE, Conditions, options
 from runner_common import DEFAULT_TIMEOUT_SEC
 
 
@@ -87,35 +85,23 @@ def head():
     return common.claude_head()
 
 
-def tool_args(write, review=False):
-    """보일 도구와 미리 허락한 도구. 고치기 레인이면 편집 도구를 더하되 허락은 작업 자리 안으로 가둔다. 리뷰 모드면 셸 ·
-    `Agent` 를 더하되 셸에는 허락 규칙을 안 건다(`REVIEW_TOOLS`)."""
-    if review:
-        return ['--tools', ','.join([READ_TOOLS, *REVIEW_TOOLS]), '--allowedTools', ','.join([READ_TOOLS, 'Agent'])]
-    if not write:
-        return ['--tools', READ_TOOLS, '--allowedTools', READ_TOOLS]
-    shown = ','.join([READ_TOOLS, *WRITE_TOOLS])
-    allowed = ','.join([READ_TOOLS, *(f'{t}({WRITE_SCOPE})' for t in WRITE_TOOLS)])
-    return ['--tools', shown, '--allowedTools', allowed]
+def lane_options(write, review=False, skills=None, cwd='.'):
+    """이 레인에 거는 조건을 바탕(`launch_options`)이 옮긴 것. 고치기 레인이면 편집 도구를 더하되 허락은 작업 자리 안으로 가둔다. 리뷰 모드면
+    내장 리뷰 스킬을 두고 셸 · `Agent` 를 더하되 셸에는 허락 규칙을 안 건다(`REVIEW_TOOLS`).
+    레인의 울타리는 러너가 건 허락이 다여야 한다(`sealed`) — 사람의 허락 규칙이 서면 리뷰 모드의 셸(이슈 닫기 · 다른 레인 띄우기)과 고치기
+    레인의 편집(작업 자리 밖)이 묻지 않고 선다. 자리 값(`env` · 모델)과 막는 규칙은 그대로 간다. 홈 규범은 러너가 싣는다(`norms_text`).
+    스킬을 고르면(`skills`) 스킬이 사는 설정 원천을 읽어야 해 `sealed` 를 풀고, 거기 선 허락 규칙은 바탕이 `cwd` 에서 찾아 하나씩 막는다."""
+    chosen = skills not in (None, NONE)
+    tools = READ_TOOLS + (REVIEW_TOOLS if review else WRITE_TOOLS if write else ()) + (('skill',) if chosen else ())
+    return options('claude', Conditions(norms=not chosen, skills=skills if chosen else ALL if review else NONE, fenced=True, write=WRITE_SCOPE if write else (), commands=(),
+                                        tools=tools, mcp=False, sealed=not chosen), cwd)
 
 
-def settings_copy(dest):
-    """받는 Claude 에 넘길 설정 파일을 `dest` 에 쓴다 — 사용자 설정에서 허락 규칙(`permissions.allow`)만 빼고 훅을 끈 것이다.
-    레인의 울타리는 래퍼가 건 허락이 다여야 한다 — 사람의 허락 규칙이 서면 리뷰 모드의 셸(이슈 닫기 · 다른 레인 띄우기)과 고치기
-    레인의 편집(작업 자리 밖)이 묻지 않고 선다. 자리 값(`env` · 모델)과 막는 규칙은 그대로 간다. 사용자 설정은 띄울 때마다 다시
-    읽는다 — 사본을 안 든다.
-    ⚠ 설정을 명령줄에 JSON 으로 싣지 않는다 — `env` 에 키가 든 설정이면 그 키가 같은 사용자의 모든 프로세스 목록에 보이고,
-    명령줄 한도(32767 자)도 넘을 수 있다. `dest` 는 부르는 쪽(`run_once`)이 끝나면 지운다."""
-    path = os.path.join(common.config_dir(), 'settings.json')
-    try:
-        with open(path, encoding='utf-8-sig') as f:
-            settings = json.load(f)
-    except FileNotFoundError:
-        settings = {}
-    permissions = dict(settings.get('permissions') or {})
-    permissions.pop('allow', None)
+def write_settings(dest, settings):
+    """받는 Claude 에 넘길 설정을 `dest` 에 쓴다. ⚠ 명령줄에 JSON 으로 싣지 않는다 — `env` 에 키가 든 설정이면 그 키가 같은 사용자의 모든
+    프로세스 목록에 보이고, 명령줄 한도(32767 자)도 넘을 수 있다. `dest` 는 부르는 쪽(`run_once`)이 끝나면 지운다."""
     with open(dest, 'w', encoding='utf-8') as f:
-        json.dump({**settings, 'permissions': permissions, **NO_HOOKS}, f)
+        json.dump(settings, f)
 
 
 def review_command(target, max_findings):
@@ -174,12 +160,11 @@ def system_prompt_file(dest, envelope):
     return bool(parts), norms_n
 
 
-def argv(model, resume, write=False, review=False, system_file=None, settings_file=None):
+def argv(model, resume, write=False, review=False, system_file=None, settings_file=None, lane=None):
     """머리 뒤에 붙일 인자 — 프롬프트는 안 싣는다(표준 입력). 이어 물을 때도 고치기 레인이면 `--write` 를 다시 준다.
     `review` 면 리뷰 모드로 띄운다. `system_file` 은 시스템 프롬프트에 덧붙일 파일(홈 규범 · 리뷰 모드의 봉투), `settings_file` 은
-    넘길 설정 파일(`settings_copy` 가 쓴 것)의 경로다."""
-    out = ([*common.CLAUDE_STREAM_ARGS, *CLAUDE_ARGS, *NO_SETTING_SOURCES, '--settings', settings_file]
-           + ([] if review else [NO_SKILLS]) + tool_args(write, review))
+    넘길 설정 파일(`write_settings` 가 쓴 것)의 경로다."""
+    out = [*common.CLAUDE_STREAM_ARGS, *(lane or lane_options(write, review)).args, '--settings', settings_file]
     if system_file:
         out += ['--append-system-prompt-file', system_file]
     if model:
@@ -229,13 +214,16 @@ def run_once(cmd_head, a):
     # 받는 쪽은 `--cwd` 에서 돌아 넘길 파일은 절대 경로로 준다
     settings_path, system_path = os.path.abspath(f'{a.out}.claude.settings.json'), os.path.abspath(f'{a.out}.claude.system.md')
     review = a.review is not None
+    lane = lane_options(a.write, review, a.skills, a.cwd)
+    if lane.unheld:
+        raise common.Refused(' · '.join(lane.unheld))
     try:
         has_system, norms_n = system_prompt_file(system_path, a.prompt if review else None)
-        settings_copy(settings_path)
+        write_settings(settings_path, lane.settings)
         waited, rc, err_text = common.watch(
-            cmd_head + argv(a.model, a.resume, a.write, review, system_path if has_system else None, settings_path),
+            cmd_head + argv(a.model, a.resume, a.write, review, system_path if has_system else None, settings_path, lane),
             a.cwd, child_env(os.environ), raw_path, err_path, a.timeout,
-            stdin_text=review_command(a.review, a.max_findings) if review else a.prompt)
+            stdin_text=review_command(a.review, a.max_findings) if review else lane.stdin(a.prompt))
     finally:
         common.remove(settings_path, system_path)
     if waited == 'spawn':
@@ -265,6 +253,7 @@ def footer_cells(a, ran, elapsed):
 def build_parser():
     ap = common.base_parser('Claude 에게 일을 맡기고, 답과 끝 줄을 --out 파일로 받는다. 기본은 읽기만 한다.',
                             '받는 Claude 를 띄울 작업 자리 — 없는 폴더면 안 띄운다. --write 가 고치는 범위이기도 하다')
+    common.skills_option(ap)
     ap.add_argument('--timeout', type=int, default=DEFAULT_TIMEOUT_SEC, metavar='SEC', help=f'시간 한도(초). 기본 {DEFAULT_TIMEOUT_SEC}')
     ap.add_argument('--model', metavar='NAME', help='받는 Claude 의 모델. 안 주면 사용자 설정의 모델로 뜬다')
     ap.add_argument('--resume', metavar='ID', help='이어 묻기 — 끝 줄 resume= 의 값을 그대로')
@@ -275,17 +264,21 @@ def build_parser():
     return ap
 
 
+def tool_names(groups):
+    return ' · '.join(name for group in groups for name in CLAUDE_TOOLS[group])
+
+
 def help_epilog():
     """`--help` 의 아래쪽 — 모드 · 끝 줄 · 이어 묻기 · 프롬프트 파일 · 종료 코드. 끝 줄 칸은 `FOOTER_FIELDS` 에서, 종료 코드는
     `EXIT` 에서 짓는다."""
     return '\n'.join([
         '모드(끝 줄 mode= 에 적힌다):',
-        f'  read(기본)       읽기만 한다 — 보이는 도구가 {READ_TOOLS.replace(",", " · ")} 뿐이고 셸 · 쓰기 도구는 모델이 아예 못 본다.',
+        f'  read(기본)       읽기만 한다 — 보이는 도구가 {tool_names(READ_TOOLS)} 뿐이고 셸 · 쓰기 도구는 모델이 아예 못 본다.',
         '                   MCP 서버 · 스킬 · 훅은 끄고, 사용자 설정의 허락 규칙은 안 넘긴다. 목록 밖 호출은 묻지 않고 거절되며, 거절이 있으면 실패다.',
         '                   홈 규범(CLAUDE.md 와 `@경로` 가져오기)은 래퍼가 풀어 시스템 프롬프트로 싣는다(끝 줄 norms=) — 세 레인이 다 그렇다.',
-        f'  --write          고치기 레인 — 편집 도구({" · ".join(WRITE_TOOLS)})를 더 보이되 허락은 작업 자리 안({WRITE_SCOPE})만이다. 셸은 끝내 안 연다.',
+        f'  --write          고치기 레인 — 편집 도구({tool_names(WRITE_TOOLS)})를 더 보이되 허락은 작업 자리 안만이다. 셸은 끝내 안 연다.',
         '                   이어 물을 때도 다시 준다(안 주면 읽기 레인으로 이어진다).',
-        f'  --review [대상]  리뷰 — 내장 리뷰 스킬({REVIEW_COMMAND} {REVIEW_LEVEL})을 켜고 셸 · 검증 에이전트({" · ".join(REVIEW_TOOLS)})를 더 보인다.',
+        f'  --review [대상]  리뷰 — 내장 리뷰 스킬({REVIEW_COMMAND} {REVIEW_LEVEL})을 켜고 셸 · 검증 에이전트({tool_names(REVIEW_TOOLS)})를 더 보인다.',
         '                   셸은 Claude Code 가 읽기로 가르는 명령(git diff · git log · cat · grep 같은)만 서고 코드 돌리기 · 파일로 내보내기는 거절된다.',
         '                   그 거절은 울타리가 한 일이라 실패로 안 치고 끝 줄 denied= 로 남는다. 프롬프트 파일은 봉투로 홈 규범 뒤에 이어 시스템 프롬프트에 덧붙는다.',
         f'                   대상은 <pr#> · <가지> · <경로> 하나(깃발 꼴 · 등급 이름 {" · ".join(REVIEW_LEVEL_NAMES)} 는 안 받는다).',
@@ -309,6 +302,8 @@ def review_problem(a):
     """리뷰 모드 인자가 틀린 까닭 — 없으면 None."""
     if a.review is None:
         return '--max-findings 는 --review 와 같이 준다' if a.max_findings else None
+    if a.skills:
+        return '--skills 는 --review 와 같이 못 준다 — 리뷰는 내장 리뷰 스킬을 부르는 판이다'
     if a.write or a.resume:
         return '--review 는 --write · --resume 과 같이 못 준다 — 리뷰는 읽기만 하는 새 대화다'
     if a.review and (not REVIEW_TARGET_RE.fullmatch(a.review) or a.review.lower() in REVIEW_LEVEL_NAMES):
@@ -321,6 +316,7 @@ def review_problem(a):
 def check_args(a):
     """이 러너의 인자 꼴 — 모델 이름과 리뷰 모드 인자. 틀리면 Refused."""
     common.check_claude_model(a.model)
+    a.skills = common.skills_asked(a.skills, a.prompt)
     bad = review_problem(a)
     if bad:
         raise common.Refused(bad)

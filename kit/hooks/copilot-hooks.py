@@ -1,4 +1,4 @@
-"""GitHub Copilot CLI 훅 어댑터 — 셸 실수 문 · PowerShell UTF-8 BOM 보정 · 알림 셋 · 홈 세션 시작을 Copilot 의 꼴로 건넨다.
+"""GitHub Copilot CLI 훅 어댑터 — 셸 실수 문 · PowerShell UTF-8 BOM 보정 · 리뷰 지적 알림 · 홈 세션 시작을 Copilot 의 꼴로 건넨다.
 
     <cmd.exe> /d /c if exist <이 파일> if exist <해석기> <해석기> -X utf8 <이 파일> <갈래> || exit 0     (Copilot 이 띄우는 꼴)
       갈래 session-start      < sessionStart 입력           (세션 시작 · timeout 600초)
@@ -59,9 +59,8 @@ PATCH_TOOL = 'apply_patch'          # 인자가 패치 글 하나
 PATH_WRITE_TOOLS = ('create', 'edit')
 PATH_KEY = 'path'
 COMMAND_KEY = 'command'
-TASK_TOOL = 'task'                  # 하위 에이전트 — 인자 `agent_type` · `prompt`
+TASK_TOOL = 'task'                  # 하위 에이전트 — 인자 `agent_type`
 TASK_AGENT_KEY = 'agent_type'
-TASK_PROMPT_KEY = 'prompt'
 REVIEW_AGENT = 'code-review'        # 내장 리뷰 에이전트
 PRE_TOOLS = (SHELL_TOOL,)
 POST_TOOLS = (PATCH_TOOL,) + PATH_WRITE_TOOLS + (EDITOR_TOOL, TASK_TOOL)
@@ -69,7 +68,7 @@ POST_TOOLS = (PATCH_TOOL,) + PATH_WRITE_TOOLS + (EDITOR_TOOL, TASK_TOOL)
 # 몸통 — 이 파일 곁에 같이 실린다
 SHELL_SLIP_BODY = 'shell-slip.py'
 BOM_BODY = 'codex-safety-hooks.py'
-NOTES_BODY = 'note-hooks.py'         # 알림 셋 · Git bash 찾기
+NOTES_BODY = 'note-hooks.py'         # 리뷰 지적 알림 · Git bash 찾기
 AGY_ADAPTER = 'agy-hooks.py'         # `short_path` 의 진본
 MERGER_FILE = 'codex-hook-install.py'   # 원본을 떠 두고 고쳐 쓰며 `BACKUP=` 줄을 내는 손(`write_reporting`)의 진본 — 곁에 같이 실린다
 SHELL_DIALECT_TOOL = 'PowerShell'    # 셸 실수 문의 도구 이름 — 그 문법으로 가른다
@@ -249,15 +248,9 @@ def add_boms(paths, cwd):
 
 
 def task_note(args):
-    """`task` 띄우기에 붙일 알림 — 리뷰 에이전트면 리뷰 지적(일을 맡긴 봉투가 아니라 리뷰를 받은 자리다), 아니면 봉투 꼬리(종류
-    파일은 Copilot 의 스킬 홈에서 찾는다). 인자가 아는 꼴이 아니면 ''."""
-    if not isinstance(args, dict):
-        return ''
-    agent, prompt = args.get(TASK_AGENT_KEY), args.get(TASK_PROMPT_KEY)
-    if not isinstance(agent, str) or not isinstance(prompt, str):
-        return ''
-    notes = load('note_hooks', NOTES_BODY)
-    return notes.review_fix() if agent == REVIEW_AGENT else notes.envelope_tail(prompt, copilot_home())
+    """`task` 가 내장 리뷰 에이전트를 돌린 것이면 리뷰 지적 알림, 아니면 ''."""
+    reviewed = isinstance(args, dict) and args.get(TASK_AGENT_KEY) == REVIEW_AGENT
+    return load('note_hooks', NOTES_BODY).review_fix() if reviewed else ''
 
 
 # ── 훅 셋 ────────────────────────────────────────────────────────────────────────
@@ -289,17 +282,16 @@ def pre_tool(data):
 
 
 def post_tool(data):
-    """postToolUse — 쓰기는 고친 PowerShell 파일에 BOM 과 검사 남기기 알림, `task` 는 봉투 꼬리나 리뷰 지적 알림. 알림이 있으면
+    """postToolUse — 쓰기는 고친 PowerShell 파일에 BOM, 내장 리뷰 에이전트의 `task` 는 리뷰 지적 알림. 알림이 있으면
     맨 위 `additionalContext` 한 덩이."""
     name, args = tool_call(data)
     if name == TASK_TOOL:
         return added_context(guarded('task-note', task_note, args, failed=''))
     cwd = session_cwd(data)
     paths = guarded('written-paths', written_paths, name, args, failed=[])
-    if not paths:
-        return ''
-    guarded('utf8-bom', add_boms, paths, cwd, failed=None)
-    return added_context(guarded('keep-check-note', lambda: load('note_hooks', NOTES_BODY).keep_check(paths, cwd), failed=''))
+    if paths:
+        guarded('utf8-bom', add_boms, paths, cwd, failed=None)
+    return ''
 
 
 HOOKS = {'session-start': session_start, 'pre-tool': pre_tool, 'post-tool': post_tool}   # 갈래 → 손

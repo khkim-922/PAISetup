@@ -10,12 +10,12 @@
 [hooks]
 UserPromptSubmit = []
 PreToolUse = [
-  { matcher = "^Bash$|spawn_agent$", hooks = [
-    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py pre-tool ; exit 0", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py\" pre-tool ; exit 0", async = false, timeout = 10, statusMessage = "셸 실수 · 봉투 알림 확인 중" },
+  { matcher = "^Bash$", hooks = [
+    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py pre-tool ; exit 0", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py\" pre-tool ; exit 0", async = false, timeout = 10, statusMessage = "셸 실수 확인 중" },
   ] },
 ]
 PostToolUse = [
   { matcher = "apply_patch|functions.apply_patch|^Bash$", hooks = [
-    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py post-tool ; exit 0", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py\" post-tool ; exit 0", async = false, timeout = 10, statusMessage = "PowerShell UTF-8 BOM · 검사 · 리뷰 알림 확인 중" },
+    { type = "command", command = "python -X utf8 ~/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py post-tool ; exit 0", commandWindows = "python -X utf8 \"$env:USERPROFILE/.claude/seeds/config-repo/.claude/hooks/codex-safety-hooks.py\" post-tool ; exit 0", async = false, timeout = 10, statusMessage = "PowerShell UTF-8 BOM · 리뷰 알림 확인 중" },
   ] },
 ]

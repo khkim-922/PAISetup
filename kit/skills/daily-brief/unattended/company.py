@@ -1,5 +1,5 @@
-"""보고가 회사의 메일 · 문서함 · 감긴 문서 · 결재의 휴가 · 내 일정 · 주소록 · 다른 분의 일정을 읽을 때 부르는 길 — 저마다 몇 초까지 기다리나, 문서를 못 열었을 때 어떤 까닭(로그인 · 여는 앱이 없음 · 시한)으로 말하나가 여기서 정해진다. 다
-읽기만 한다. 손을 못 띄웠거나 세션이 없으면 까닭을 든 `cli.Stop` 이다. 손을 못 띄웠거나 세션이 없으면 까닭을 든 `cli.Stop` 이다."""
+"""보고가 회사의 메일 · 문서함 · 감긴 문서 · 결재의 휴가 · 내 일정 · 주소록 · 사규 · 다른 분의 일정을 읽을 때 부르는 길 — 저마다 몇 초까지 기다리나, 문서를 못 열었을 때 어떤 까닭(로그인 · 여는 앱이 없음 · 시한)으로 말하나가 여기서 정해진다. 다
+읽기만 한다. 손을 못 띄웠거나 세션이 없으면 까닭을 든 `cli.Stop` 이다."""
 
 from __future__ import annotations
 
@@ -28,6 +28,8 @@ REGULATION = SKILLS / "company-regulation" / "scripts" / "regulation.py"
 DIRECTORY = SKILLS / "company-directory" / "scripts" / "directory.py"
 IDENTITY = DIRECTORY.with_name("identity.py")
 CALENDAR = SKILLS / "company-calendar" / "scripts" / "company_calendar.py"
+ROOMS = SKILLS / "company-meeting-room" / "scripts" / "meeting_room.py"
+SCAN_READER = SKILLS / "mailbox-scan" / "scripts" / "reader.py"
 DRM = SKILLS / "drm-office-read" / "scripts" / "read-drm.ps1"
 DRM_VALUES = "handler.json"                    # 감긴 문서 손이 내준 값 — 부르는 머리(`call`)와 받는 확장자(`handler`)
 MAIL_S, ECM_S, DRM_S, READ_S, RULES_S = 120, 240, 240, 60, 300   # 회사 손 한 번의 시한(초): 메일 · 문서함 · 감긴 문서 · 일정과 주소록과 결재 · 사규 — 문서함은 회사에서 한 장에 40–50초 든다
@@ -49,6 +51,8 @@ MAIL_BODY = "--- 본문 시작"                     # 메일 손이 읽은 메�
 SENT_TO = re.compile(r"^(?:받는 사람|참조|숨은참조) \d+ 명.*:\n(?P<rows>(?: +\d+\. .*\n)+)(?P<cut> +… )?", re.M)   # 보낸 메일의 받는 칸 하나 — 앞의 분들만 보였으면 `cut`
 ONE_PERSON = re.compile(r"^(?!.*\(조직\) · ).+ · \S+@\S+$")   # 받는 이 한 줄이 사람 하나인가 — 조직은 표지가 붙고, 배포그룹처럼 여럿인 것은 주소가 없다
 ECM_FILE = re.compile(r"파일에 있다: (?P<path>.+?) — 머리")
+SHELF_LINE = re.compile(r"^\s*\d+\.\s+(?P<name>.+?) · 올린 이 (?P<who>.+?) · (?:.*\b고침 (?P<day>\S+).*?)?.*\bid (?P<key>[0-9a-f]{16})\b", re.M)
+LINK_S = 15                                    # 문서함 문서의 보기 링크 하나를 기다리는 한도(초)
 
 
 class NoSession(O.CannotRead):
@@ -180,6 +184,22 @@ def ecm_text(key: str) -> str:
     return pathlib.Path(kept["path"]).read_text(encoding="utf-8-sig", errors="replace")
 
 
+def shelf_found(args: list[str]) -> list[dict]:
+    """문서함 찾기 한 번이 낸 문서들(name · who 올린 분 · day 고친 날 · key 열쇠) — 안 연다. 못 찾아보았으면 그 까닭으로 멈춘다."""
+    code, out = hand(ECM, ["search", *args], ECM_S)
+    if code:
+        raise cli.Stop(cli.person_said(cli.end_line(out)) or f"종료 {code}")
+    return [m.groupdict() for m in SHELF_LINE.finditer(out)]
+
+
+def shelf_link(key: str) -> str:
+    """문서함 문서의 보기 링크 — 못 지으면 빈 글이다."""
+    code, out = hand(ECM, ["link", key, "--json"], LINK_S)     # 사람에게 하는 말 뒤의 끝 줄이 JSON 이다
+    with contextlib.suppress(ValueError, AttributeError):
+        return "" if code else str(json.loads(cli.end_line(out)).get("link") or "")
+    return ""
+
+
 # ── 사람의 때 ────────────────────────────────────────────────────────────────
 
 def answered(script: pathlib.Path, args: list[str], timeout: float = READ_S) -> dict:
@@ -199,41 +219,59 @@ def regulation_answer(args: list[str]) -> dict:
     return answered(REGULATION, args, RULES_S)
 
 
-def leaves(since: str, mine: bool) -> tuple[list[dict], str]:
-    """결재가 끝난 휴가 — (내 것이거나(`mine`) 내가 승인한 남의 것, 못 읽은 결재가 있으면 그 말). 줄마다 who · from · to · part(종일 · 오전 · 오후) · hours.
-    답이 커서 뒤가 잘렸으면(`more`) 이어 읽는다."""
+def paged(asked: list[str], key: str) -> tuple[list[dict], dict]:
+    """결재 손이 나눠 낸 줄(`key`)을 끝까지 — (줄 전부, 마지막 답)."""
     rows: list[dict] = []
     while True:
-        got = answered(APPROVAL, ["leaves", *([] if mine else ["--passed"]), "--since", since, *(["--from", str(len(rows))] if rows else [])])
-        rows += (page := got.get("leaves") or [])
+        got = answered(APPROVAL, [*asked, *(["--from", str(len(rows))] if rows else [])])
+        rows += (page := got.get(key) or [])
         if not (page and got.get("more")):
-            break
+            return rows, got
+
+
+def leaves(since: str, mine: bool) -> tuple[list[dict], str]:
+    """결재가 끝난 휴가 — (내 것이거나(`mine`) 내가 승인한 남의 것, 못 읽은 결재가 있으면 그 말). 줄마다 who · from · to · part(종일 · 오전 · 오후) · hours."""
+    rows, got = paged(["leaves", *([] if mine else ["--passed"]), "--since", since], "leaves")
     lost = [f"「{x.get('subject') or '제목 없음'}」" for x in got.get("unread") or []]
     return rows, f"{'내 것' if mine else '승인하신 것'} {len(lost)}건 {' · '.join(lost[:LOST_NAMED])}{' 따위' if len(lost) > LOST_NAMED else ''}" if lost else ""
 
 
-def my_events(first: dt.date, last: dt.date, until: float) -> tuple[list[dict], str]:
-    """그 사이 내 일정함 전부의 일정 — (일정들, 못 읽은 것이 있으면 그 말). 답이 커서 뒤 날이 잘렸으면(`more`) 실린 마지막 날의 다음 날부터 `until` 까지
-    이어 읽는다. 이어 읽다 멈추면 읽은 데까지와 그 까닭을 낸다."""
-    events: list[dict] = []
-    lost: dict[str, None] = {}
+def calendar_answers(first: dt.date, last: dt.date, until: float) -> tuple[list[dict], str]:
+    """그 사이 일정 손의 답들 — 답이 커서 뒤 날이 잘렸으면(`more`) 실린 마지막 날의 다음 날부터 `until` 까지 이어 받는다. 이어 받다 멈추면 받은 데까지와 그 까닭."""
+    got: list[dict] = []
     while True:
         try:
-            got = answered(CALENDAR, ["show", str(first), str(last)])
+            got.append(answered(CALENDAR, ["show", str(first), str(last)]))
         except cli.Stop as stop:
-            if not events:
+            if not got:
                 raise
-            return events, " · ".join([*lost, stop.line])
-        page = got.get("events") or []
-        events += [e for e in page if e not in events]      # 여러 날에 걸친 일정은 이어 읽은 답에도 또 온다
-        lost.update(dict.fromkeys(f"「{x['calendar']}」 일정함을 못 읽었습니다" for x in got.get("shared_failed") or []))
-        lost.update(dict.fromkeys(f"「{x['calendar']}」 일정함에 시각을 못 읽은 일정이 있습니다" for x in got.get("unread_rows") or []))
-        if not got.get("more"):
-            return events, " · ".join(lost)
-        upto = max((dt.date.fromisoformat(e["day"]) for e in page), default=dt.date.min)
+            return got, stop.line
+        if not got[-1].get("more"):
+            return got, ""
+        upto = max((dt.date.fromisoformat(e["day"]) for e in got[-1].get("events") or []), default=dt.date.min)
         if upto < first or time.monotonic() >= until:
-            return events, " · ".join([*lost, "하루의 일정이 많습니다" if upto < first else NO_TIME])
+            return got, "하루의 일정이 많습니다" if upto < first else NO_TIME
         first = upto + dt.timedelta(days=1)
+
+
+def my_events(first: dt.date, last: dt.date, until: float) -> tuple[list[dict], str]:
+    """그 사이 내 일정함 전부의 일정 — (일정들, 못 읽은 것이 있으면 그 말)."""
+    return events_in(*calendar_answers(first, last, until))
+
+
+def events_in(answers: list[dict], cut: str) -> tuple[list[dict], str]:
+    """일정 손의 답들에 든 일정과 못 읽은 것의 말 — `cut` 은 다 못 받은 까닭."""
+    events: list[dict] = []
+    for got in answers:
+        events += [e for e in got.get("events") or [] if e not in events]      # 여러 날에 걸친 일정은 이어 받은 답에도 또 온다
+    lost = [*(f"「{x['calendar']}」 일정함을 못 읽었습니다" for got in answers for x in got.get("shared_failed") or []),
+            *(f"「{x['calendar']}」 일정함에 시각을 못 읽은 일정이 있습니다" for got in answers for x in got.get("unread_rows") or [])]
+    return events, " · ".join(filter(None, (*dict.fromkeys(lost), cut)))
+
+
+def holidays_in(answers: list[dict]) -> tuple[dict[str, str], str]:
+    """일정 손의 답들에 든 공휴일(날 → 이름)과 못 읽은 까닭."""
+    return {h["day"]: h["name"] for got in answers for h in got.get("holidays") or []}, next((got["holidays_failed"] for got in answers if got.get("holidays_failed")), "")
 
 
 def found(asked: list[str], out: pathlib.Path) -> tuple[int, str, list[dict] | None]:

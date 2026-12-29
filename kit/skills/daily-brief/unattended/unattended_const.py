@@ -1,4 +1,4 @@
-"""사람 없는 보고와 맡긴 일이 쓰는 값을 모아 둔다 — 기본 보고 시각, 사내 세션을 몇 분까지 기다리나, 보고 시각끼리 띄울 틈, 멈춘 보고로 보는 시간, 메일 · 스캔 · 로그인의 시한, 보고에 여는 명령과 막는 명령, Copilot 모델의 단계와 파일 이름이
+"""사람 없는 보고와 맡긴 일이 쓰는 값을 모아 둔다 — 기본 보고 시각, 사내 세션을 몇 분까지 기다리나, 보고 시각끼리 띄울 틈, 멈춘 보고로 보는 시간, 메일 · 스캔 · 로그인의 시한, 보고에서 막는 명령, Copilot 모델의 단계와 파일 이름이
 여기 있다. 다른 자리가 원본인 값(회사 메일 손의 사실 `hand_facts` · 창과 함께 쓰는 값 `brief_const`)은 거기서 싣는다."""
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ EXIT_OK, EXIT_STOPPED = 0, 1                  # 시계 명령의 종료 값 — 
 CLOCK_LOCK_FILE = "daily-brief-clock.lock"
 CLOCK_XML_FILE = "daily-brief-clock.xml"      # 작업 스케줄러에 건 시계 정의의 사본
 LAUNCH_FILE = "daily-brief-launch.json"       # 띄운 보고 하나 — 끝났나는 `brief_reports.run_end` 가 가른다
-LAUNCH_SETTINGS_FILE = "daily-brief-launch-settings.json"   # 띄울 때마다 짓는 권한(열린 · 막은 명령)
+LAUNCH_SETTINGS_FILE = "daily-brief-launch-settings.json"   # 띄울 때마다 짓는 권한(묻지 않고 쓸 도구 · 막은 명령)
 LAUNCH_PROMPT_FILE = "daily-brief-launch-prompt.txt"        # 부탁 글 — 표준 입력으로 준다(명령줄에 한글 · 따옴표를 안 싣는다)
 LAUNCH_LOG_FILE = "daily-brief-launch.log"                  # 마지막으로 띄운 보고의 출력
 LOGIN_LOG_FILE = "daily-brief-login.log"                    # 그날 부른 로그인 입구의 말 전부 — 날이 바뀌면 새로 쓴다
@@ -32,9 +32,6 @@ GIVE_BACK_TASK_XML = "daily-brief-give-back.xml"            # 돌려줄 때에 �
 AWAY_SENDING_FILE = "daily-brief-away-sending.json"         # 중계를 부르기 전에 굳히는 「보내는 중」 표지
 AWAY_TEMP_PREFIX = "daily-brief-away-me-"                   # 주소록 손이 「나」를 쓰는 임시 폴더의 머리
 HANDED_DIR = "daily-brief-handed"             # 맡긴 판의 폴더 — 판마다 하나
-HAND_GATE_DIR = "daily-brief-hand"            # 입구의 이름표를 두는 폴더 — PATH 맨 앞에 선다. 권한 파일은 이 폴더의 부모에서 읽는다: 모델이 바꿀
-                                              # 환경값을 거치지 않게
-HAND_POLICY_FILE = "daily-brief-hand-policy.json"           # 맡긴 판의 입구가 읽는 권한
 
 # ── 검사가 바깥에 안 닿게 할 때만 주는 환경값 ────────────────────────────────────────────────────────
 BRIEF_UNTIL_ENV = "MAILBOX_SCAN_BRIEF_UNTIL"  # 기다림의 끝(서울 시각 하나) — 하루 어느 때에 돌아도 같은 판을 잰다
@@ -102,14 +99,8 @@ CLI_NAMES = {CLI_CLAUDE: CLAUDE_NAMES, CLI_COPILOT: COPILOT_NAMES}
 WEIGHTS = {FOR_REPORT: "errand", FOR_TASKS: "errand", FOR_REVIEW: "deep", FOR_MEETING: "deep"}
 FUSION_TIERS = ("max", "high", "standard")      # Copilot 의 모델 자리에 서는 Copilot Fusion 의 단계 — 거절되면 한 단계씩 내려간다
 REPORT_TIER = "high"      # Copilot 으로 짓는 보고만 표의 심부름 단계보다 높다 — 밖을 안 바꿔, 높은 단계가 초안을 버리고 다시 지어도 남는 일이 없다
-CLAUDE_TOOLS = "Bash,Read,Glob,Grep"      # 쓰기 도구를 안 준다 — 업무 파일은 그 손으로만 쓴다: 파일 도구로 쓰면 그 손의 절 지킴을 건너뛴다
-COPILOT_QUIET = ("--no-ask-user", "--no-custom-instructions", "--disable-builtin-mcps")
-COPILOT_TOOLS = ("view", "glob", "rg", "powershell", "read_powershell", "write_powershell", "stop_powershell", "list_powershell",
-                 "bash", "read_bash", "write_bash", "stop_bash", "list_bash")
-COPILOT_EDIT_TOOLS = ("apply_patch", "create", "edit", "str_replace_editor")   # 맡긴 일에만 더한다 — 쓰기는 그 판의 파일 자리 안만이다
-# Copilot 의 셸 규칙은 명령 이름 단위라 「이 스크립트 · 이 인자만」을 못 건다 — 입구 한 이름만 열고, 입구가 받은 명령을 권한 파일에 댄다
-HAND_GATE, HAND_GATE_SCRIPT = "brief-hand", "brief_hand.py"
-COPILOT_GATE_RULE = f"shell({HAND_GATE}:*)"
+SHELLS = ("Bash", "PowerShell")            # 막는 줄을 걸 Claude 의 셸 도구
+REPORT_TOOLS = (*SHELLS, "Read", "Glob", "Grep", "Write", "Edit", "Skill")   # 하나하나 물으시게 정해 둔 PC 에서도 보고가 서게 미리 여는 도구 — 다 여신 PC 에서는 바뀌는 것이 없다
 NESTED_ENV = ("CLAUDECODE",)              # 띄울 때 걷는 변수 — 있으면 claude 가 겹친 세션이라며 안 뜬다
 # 요청이 루프백 프록시를 지날 때만 싣는 머리 — 프록시가 사람의 대화와 갈라 답하고 끝난 보고를 더 안 데운다. 머리 이름은 프록시(posco/pgpt-proxy/
 # opus5_proxy.py)의 `RUNNER_HEADER` 와 같아야 한다(손으로 따라간다). 값은 안 가린다
@@ -119,44 +110,29 @@ GATEWAY_ENV = (BASE_URL_ENV, "ANTHROPIC_AUTH_TOKEN")
 RUNNER_HEADER, RUNNER_HEADER_VALUE = "x-agent-runner", "daily-brief"
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 
-# ── 띄운 보고에 여는 읽기 — 권한 규칙의 꼴이다: 끝의 「 *」는 그 뒤에 무엇이 와도 된다. 이은 명령(「;」 · 「&&」 · 「|」)은 따로 대어 막힌다 ────
-MAIL_READS = ("session *", "folders *", "rules *", "list *", "read *", "read-many *", "summary *", "search *")
-MAIL_ATTACHMENT = "*mail.py* attachment *"      # 모델에게는 어느 판에서나 막는다 — 보낸 주소를 가려 본 손(`ahead` · `material`)만 첨부를 받는다
-DIRECTORY_READS = ("find *",)
-IDENTITY_READS = ("lookup *",)                  # 로그인 손을 안 띄운다(그 손 머리말) — show · pull 은 대화의 문이다
-APPROVAL_READS = ("box *", "read *", "leaves *")
-CALENDAR_READS = ("show *", "calendars *", "event *", "preview *")   # preview 는 카드의 값과 열쇠만 낸다 — 넣기는 사람이 누른 뒤 창 곁의 손이 한다
-ECM_READS = ("read *", "search *")
-MEETING_READS = ("mine *", "free *", "rooms *")
-
-# ── 막는 명령 — 사용자 설정의 allow 가 함께 실려도 막는다(deny 가 앞선다): 바꾸는 · 내보내는 · 파일을 쓰는 · 사람의 화면에 창을 띄우는 명령,
-# Teams 와 그 에이전트(채팅은 사람이 시킬 때만 읽는다), EP 로그인, 밖으로 나가거나 무엇이든 돌리는 프로그램, MCP ─────────────────────────────
-# 문서함 손에서 `read` · `search` 밖의 바꾸는 것 — 원본은 그 손 ecm.py 의 FINGERS · PASSES 이고, 다 막히나는 check_clock.py 「띄운 것」이 거기서 뽑아 견준다
+# ── 사람 없는 보고에서 막는 명령 — 누르신 적 없이 밖으로 나가거나 회사 자료를 바꾸면 못 되돌린다. 나머지는 대화와 같다: 사람의 설정이 무엇을 열어 두었든 막는 줄이 앞선다 ─────
+MAIL_ATTACHMENT = "*mail.py* attachment *"      # 맡긴 일에서도 막는다 — 보낸 주소를 가려 본 손(`ahead` · `material`)만 첨부를 받는다
+# 문서함 손의 바꾸는 명령 — 원본은 그 손 ecm.py 의 FINGERS · PASSES 이고, 다 막히나는 check_clock_decisions.py 가 거기서 뽑아 견준다
 ECM_BLOCKED = ("mail-attach", "open", "edit", "change", "preview-checkin", "checkin", "cancel-edit", "preview-register", "register",
                "preview-access", "apply-access", "preview-props", "apply-props")
 ECM_DENY_ALL = "Bash(*company_ecm.py*)"         # 문서함 읽기를 꺼 두셨을 때 더한다
-# ⚠ 열린 읽기의 깃발이 파일을 쓰면(`read --images` · `find --out`) 열린 꼴에 맞으므로 따로 막는다. 읽는 손의 `-Plain` 은 클립보드를 거쳐 사람이 복사해 둔
-#   것을 지운다
-# ⚠ 일정 손의 바꾸는 명령은 스크립트 이름 바로 뒤로만 막는다 — 열린 `preview` 는 메일의 제목 · 곳을 인자로 받아, 글자만 보면 「credit · address」가 든
-#   미리 보기가 막혀 그 약속의 카드가 말없이 안 선다
-# ⚠ PowerShell 은 통째로 막지 않는다 — 막는 줄이 앞서 열린 감긴 문서 읽기(read-drm.ps1)까지 막힌다. 아무 글이나 돌리는 꼴만 막는다
-BRIEF_DENY = ("Bash(*mail.py* draft *)", "Bash(*mail.py*send-draft*)", "Bash(*mail.py* to-me *)", "Bash(*mail.py*apply-*)",
-              "Bash(*mail.py*preview-*)", f"Bash({MAIL_ATTACHMENT})", "Bash(*mail.py*--images*)",
-              "Bash(*directory.py*--out*)",
-              *(f"Bash(*company_calendar.py{q} {c}*)" for c in ("add", "delete", "edit", "remember", "teams-meeting") for q in ('"', "")),
-              "Bash(*meeting_room.py*book*)", "Bash(*meeting_room.py*change*)", "Bash(*meeting_room.py*cancel*)",
-              "Bash(*meeting_room.py*preview*)", "Bash(*meeting_room.py*pref*)",
-              *(f"Bash(*approval.py{q} {c}*)" for c in ("open", "save", "discard", "preview", "form", "forms") for q in ('"', "")),
-              *(f"Bash(*identity.py{q} {c}*)" for c in ("show", "pull") for q in ('"', "")),
-              *(f"Bash(*company_ecm.py{q} {c}*)" for c in ECM_BLOCKED for q in ('"', "")),
-              "Bash(*company_ecm.py*--ai-ok*)", "Bash(*company_ecm.py*--allow-picker*)",
-              "Bash(*company-ecm/scripts/ecm*)", "Bash(*company-ecm/scripts/*.ps1*)", "Bash(*company-ecm/scripts/default_app*)",
-              "Bash(*read-drm.ps1*-OutDir*)", "Bash(*read-drm.ps1*-Plain*)", "Bash(*drm-office-read/scripts/change_doc.ps1*)",
-              "Bash(*ep-login/scripts*)", "Bash(*edge_session.js*)", "Bash(*ep_login.js*)",
-              "Bash(*company-teams/scripts*)", "Bash(*company-teams-agent/scripts*)", "Bash(*company_teams.py*)", "Bash(*teams_cache*)", "Bash(*teams_ai.py*)",
-              "Bash(gh *)", "Bash(git *)", "Bash(curl *)", "Bash(wget *)", "Bash(node *)", "Bash(npx *)",
-              "Bash(powershell*-c *)", "Bash(powershell*-Command*)", "Bash(powershell*-EncodedCommand*)", "Bash(powershell*-enc *)",
-              "Bash(powershell*-ec *)", "Bash(pwsh*)", "Bash(cmd*)", "Bash(claude*)", "Bash(schtasks*)", "mcp__*")
+# 손마다 밖으로 보내거나 회사 자료를 바꾸는 명령 — 손들의 `MUTATING` 이 원본이고, 다 막히나는 check_clock_decisions.py 가 거기서 뽑아 견준다
+# ⚠ 스크립트 이름 바로 뒤의 명령으로만 막는다 — 인자에는 메일의 제목 · 곳이 실려, 글자만 보면 「credit · address」가 든 읽기가 막힌다. 끝에 빈칸을 둔 이름은 더 긴 읽기(`prefs`)와 갈린다
+CHANGES = {"company_calendar.py": ("add", "delete", "edit", "remember", "teams-meeting"),
+           "meeting_room.py": ("book", "change", "cancel", "preview", "pref "),
+           "approval.py": ("open", "save", "discard", "preview", "form", "forms"),
+           "company_ecm.py": ECM_BLOCKED, "board.py": ("save",), "atelier.py": ("make", "keep", "fix", "autofix", "share", "discard")}
+# 사람 없는 보고가 돌리지 않는 명령 — 밖을 바꾸는 것과, 보낸 주소를 안 가리고 첨부를 받는 것
+OUTSIDE_DENY = ("Bash(*mail.py* draft *)", "Bash(*mail.py*send-draft*)", "Bash(*mail.py* to-me *)", "Bash(*mail.py*apply-*)",
+                "Bash(*mail.py*preview-*)", f"Bash({MAIL_ATTACHMENT})",
+                *(f"Bash(*{hand}{q} {c}*)" for hand, names in CHANGES.items() for c in names for q in ('"', "")),
+                "Bash(*company_ecm.py*--ai-ok*)", "Bash(*company-ecm/scripts/ecm*)", "Bash(*company-ecm/scripts/*.ps1*)",
+                "Bash(*company_teams.py*)", "Bash(*teams_ai.py*)")
+# 다른 방에 보낸 에이전트(`brief_hand`)가 더 막는 깃발 — 읽는 명령에 붙어 파일을 쓰거나, 사람의 화면에 창을 띄우거나, 사람이 복사해 둔 것을 지운다
+# ⚠ 회의실 줄은 그 에이전트가 글자 그대로 골라 여는 줄이라(`dispatch_hands.BOOKS`) 앞뒤를 안 붙인 이 꼴이어야 한다
+BRIEF_DENY = (*(d for d in OUTSIDE_DENY if "meeting_room.py" not in d), *(f"Bash(*meeting_room.py*{c.strip()}*)" for c in CHANGES["meeting_room.py"]),
+              "Bash(*mail.py*--images*)", "Bash(*directory.py*--out*)", "Bash(*company_ecm.py*--allow-picker*)",
+              "Bash(*read-drm.ps1*-OutDir*)", "Bash(*read-drm.ps1*-Plain*)")
 
 # 작업 스케줄러가 시계 판 하나를 끊는 시한(분) — 판의 가장 긴 길을 다 더하고 5분을 얹는다: 제 일을 맺기 전에 안 끊긴다
 CLOCK_TIME_LIMIT_MIN = -(-(AWAY_LATEST_S + AWAY_SHEET_TIMEOUT_S + AWAY_SEND_TIMEOUT_S + LOGIN_TIMEOUT_S + BRIEF_PICKS_SHARE_S  # 작업 스케줄러가 시계 판 하나를 끊는 시한(분)

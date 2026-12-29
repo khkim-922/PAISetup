@@ -1,5 +1,5 @@
-"""사용자 앞으로 온 메일과 첨부가 보고에서 말없이 빠졌나 세어 「이 보고가 본 데」에 올리지 않은 메일 · 연 첨부의 수 · 못 연 첨부와 까닭 · 훑고 넘긴 메일의 이름을 적고, 못 연 첨부에 기댄 카드에는 메일 글만 보고 적었다고 덧붙인다. 챙겨 둔 것과 보고
-글만 견준다 — 파일 · 망에 닿지 않는다. 챙겨 둔 것(`gathered.Ahead`)과 보고 글만 견준다 — 파일 · 망에 닿지 않는다."""
+"""사용자 앞으로 온 메일과 첨부가 보고에서 말없이 빠졌나 세어 「이 보고가 본 데」에 올리지 않은 메일 · 연 첨부의 수 · 못 연 첨부와 까닭 · 훑고 넘긴 메일의 이름을 적고, 못 연 첨부에 기댄 카드에는 메일 글만 보고 적었다고 덧붙인다. 메일 · 결재 · 일정을 어디까지 봤나도 그 절에 적는다. 챙겨 둔 것(`gathered.Ahead` · `desk_words.sights`)과 보고
+글만 견준다 — 파일 · 망에 닿지 않는다."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from senders import SHUT
 SEEN = END_SECTIONS[0]
 LEFT_HEAD, SHUT_HEAD, READ_HEAD, WAIT_HEAD, RULES_HEAD = "올리지 않은 메일", "열지 않은 첨부", "연 첨부", "아직 여는 중인 첨부", "바뀐 규정은"
 BY_HEAD = "지은 모델"
+MAILS_HEAD, NOT_YET = "메일", "챙기다가 멈췄습니다"
+MAILS_LOST = " — 읽지 못한 메일이 있습니다"
 LEAVES_LOST = "휴가 결재를 다 읽지 못했습니다"
 # 카드에 서는 말 — 못 연 첨부 안에서 날이나 숫자가 바뀌어 있어도 이 보고는 모른다
 WAIT_POINT = "첨부 「{name}」 — 아직 여는 중이라 메일 글만 보고 적었습니다. 기한이나 숫자가 그 안에서 바뀌었을 수 있습니다"
@@ -43,6 +45,27 @@ def count(rows: list[str], ahead: Ahead, odd: dict[str, dict], made_by: str = ""
     said = [f"경고: 사용자 앞으로 온 메일 {len(left)}통이 보고에 없다 — " + " · ".join(f"{m.who} 「{title(m)}」 {m.unid}" for m in left)
             + ". 챙기실 것이 있으면 카드로 올리고, 아니면 왜 안 올렸는지 한 줄로 적은 글로 이 명령을 한 번 더 부른다"] if left else []
     return said
+
+
+def looked(rows: list[str], ahead: Ahead, sights: list[tuple[str, str, bool]]) -> None:
+    """메일 · 결재 · 일정을 어디까지 봤나를 「이 보고가 본 데」의 첫 갈래들로 적는다 — 0 이어도 선다: 줄이 빠지면 「없다」와 「못 봤다」가 겉으로 같다. 모델이 적은 같은 갈래의 줄은 새것으로 바꾸되, 챙길 때 못 본 것을 모델이
+    뒤에 읽고 적었으면 그 줄을 둔다. 챙긴 적이 없는 글(대화에서 바로 쓴 것)은 그대로 둔다. `rows` 를 고친다."""
+    start, end = section_span(rows, SEEN)
+    if start is None or not ahead.started:
+        return
+    count = f"{ahead.since} 뒤에 온 메일 {len([m for m in ahead.mails if not m.late])}통을 읽었습니다"
+    lost = bool(ahead.why or ahead.skipped)
+    mail = [(MAILS_HEAD, (count + MAILS_LOST * lost) if ahead.read else f"못 봄 — {ahead.why or NOT_YET}", ahead.read and not lost)]
+    told = rows[start + 1:end]
+    lines = []
+    for head, words, whole in [*mail, *sights]:
+        mine = [r for r in told if re.match(rf"- \**{re.escape(head)}\**\s*(?::|—)", r)]
+        lines += mine if mine and not whole else [f"- {head}: {words}"]
+        told = [r for r in told if r not in mine]
+    first = next((i for i, r in enumerate(told) if r.startswith("- ")), len(told))
+    while first and not told[first - 1].strip():
+        first -= 1
+    rows[start + 1:end] = [*told[:first], *lines, *told[first:]]
 
 
 def passed(rows: list[str], ahead: Ahead) -> None:

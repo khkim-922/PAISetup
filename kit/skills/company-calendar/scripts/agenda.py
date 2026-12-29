@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from agenda_shapes import (  # noqa: F401
     APP_URL, CHANGED, DEFAULT_APP_URL, DELETED, FORM_NEEDS, GONE, KEEP_ALL_DAY, KEEP_GUESTS, KEEP_INVITE, KEEP_LOCKED, KEEP_MEETING,
-    KEEP_REPEAT, KEEP_SHARED, KST, PRIVATE, RESPONSE_PENDING, UNSURE, VISIBILITY, CalendarConfigError, CalendarError, Change,
+    KEEP_REPEAT, KEEP_SHARED, KST, PRIVATE, UNSURE, VISIBILITY, CalendarConfigError, CalendarError, Change,
     ChangeRefused, Detail, Event, FormChanged, Seen, SessionExpired, SessionMissing, Want, clean_title, clock_span, cut_fields, event_key,
     kst, kst_day, same_event, whole_days,
 )

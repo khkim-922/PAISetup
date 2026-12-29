@@ -244,7 +244,7 @@ def meeting_task(cells: Cells, tid: str, **of) -> Task:
 
 
 def with_reply(tasks: list[Task]) -> list[Task]:
-    """같은 카드에 써 둔 답장이 있으면 검토의 줄에 그 글을 싣는다 — 검토는 그 답장의 물음을 고쳐 돌려준다(unattended/review.md)."""
+    """같은 카드에 써 둔 답장이 있으면 검토의 줄에 그 글을 싣는다 — 검토(스킬 report-review)는 그 답장의 물음을 고쳐 돌려준다."""
     reply = next((t for t in tasks if t.row is REPLY and t.letter), None)
     if reply is None:
         return tasks

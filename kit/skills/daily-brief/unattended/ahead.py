@@ -1,4 +1,4 @@
-"""보고를 짓는 동안 곁에서 지난 보고 뒤 온 메일의 글 · 첨부 · 결재에 선 휴가 · 바뀐 규정을 먼저 챙긴다 — 메일을 몇 통까지 어느 날부터 읽나 · 어느 첨부를 급하다고 먼저 여나 · 한 판에 몇 장까지 열고 얼마나 기다리나 · 메일 한 통을 몇 글자까지
+"""보고를 짓는 동안 곁에서 지난 보고 뒤 온 메일의 글 · 첨부 · 결재에 선 휴가 · 바뀐 규정과 날마다 보는 자리(결재함 · 임시보관함 · 일정 · 회의실 · 윗분의 일정 — `desk`)를 먼저 챙긴다 — 메일을 몇 통까지 어느 날부터 읽나 · 어느 첨부를 급하다고 먼저 여나 · 한 판에 몇 장까지 열고 얼마나 기다리나 · 메일 한 통을 몇 글자까지
 보이나가 여기서 정해진다. 메일은 읽기만 한다(읽음도 그대로다).
 
     ahead.py --dir <사용자 폴더> [--no-ecm] run       챙긴다 — 이미 도는 판이 있으면 그만둔다
@@ -28,13 +28,15 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "scripts"), str(HERE)]   # 같은 스킬의 바탕(scripts/)을 먼저 · 곁의 모듈 — `-I` 로 돌아도 싣는다
 import cli
 import clock as T
+import desk
+import desk_words
 import opened as OP
 import proc_base as P
 import rules as RU
 import senders as SD
 from brief_const import SEOUL
 from brief_files import kept_briefs, made_of
-from company import EXIT_SESSION, NoSession, letter_of, mail_answer, me
+from company import CALENDAR, DIRECTORY, EXIT_SESSION, MAIL, ROOMS, NoSession, letter_of, mail_answer, me
 from detach import start_detached
 from gathered import DECOR, MAILS_MOST, SHELF, Ahead, Mail, Paper, load, mail_from, place_of, save, span
 from mail_lines import rows_of
@@ -43,6 +45,7 @@ from oslock import OsLock
 from said_when import days_in, own_words
 from secretary_base import home, utf8_out
 
+HANDS_HEAD = "카드의 값은 이 명령이 낸다(다른 스킬 글을 열지 않는다):"
 LOCK = "ahead.lock"                             # 도는 판 하나 — 챙긴 것 곁에 선다
 SOON = dt.timedelta(days=4)                      # 메일에 적힌 날이 이 안이면 기한이 가까운 메일이다
 ASKS = re.compile(r"부탁드|부탁합|요청드|요청합|바랍니다|주세요|주십시오|주시기|여쭙|필요합니다|요청\s*$|please\s+\w+|could you|\?\s*$", re.I | re.M)   # 무엇을 정하거나 답하거나 내 달라는 말
@@ -84,16 +87,17 @@ def since_of(folder: pathlib.Path) -> dt.datetime:
 # ── 챙긴다 ───────────────────────────────────────────────────────────────────
 
 def run(folder: pathlib.Path, *, ecm: bool) -> Ahead | None:
-    """한 판 — 휴가 → 메일의 머리와 글 → 바로 열리는 첨부 → 오래 걸리는 첨부(급한 것부터 한 장씩). 걸음마다 적어 두어 도중에 끊겨도 된 데까지 읽힌다. 규정은 그 곁에서 본다. 다른 판이 돌고 있으면 None."""
+    """한 판 — 휴가 → 메일의 머리와 글 → 바로 열리는 첨부 → 오래 걸리는 첨부(급한 것부터 한 장씩). 걸음마다 적어 두어 도중에 끊겨도 된 데까지 읽힌다. 규정은 그 곁에서 본다. 결재함 · 일정 · 회의실도 그렇다. 다른 판이 돌고 있으면 None."""
     (folder / SHELF).mkdir(parents=True, exist_ok=True)
     lock = OsLock(folder / SHELF / LOCK)
     if not lock.take():
         return None
     held = {m.unid: m for m in (load(folder) or Ahead()).mails if not m.late}
     a = Ahead(since=f"{since_of(folder):%Y-%m-%d %H:%M}", started=T.stamp(T.seoul_now()), mails=carried(folder), mine_why=NOT_YET, away_why=NOT_YET)
-    beside = threading.Thread(target=RU.look, args=(folder,))
+    beside = [threading.Thread(target=RU.look, args=(folder,)), threading.Thread(target=desk.look, args=(folder, since_of(folder)))]
     try:
-        beside.start()
+        for side in beside:
+            side.start()
         tidy(folder)
         save(folder, a)
         a.take_leaves()
@@ -112,7 +116,8 @@ def run(folder: pathlib.Path, *, ecm: bool) -> Ahead | None:
         save(folder, a)
         return a
     finally:
-        beside.join()
+        for side in beside:
+            side.join()
         lock.release()
 
 
@@ -262,16 +267,27 @@ def recent(a: Ahead) -> bool:
 # ── 보인다 ───────────────────────────────────────────────────────────────────
 
 def show(folder: pathlib.Path, wait: float = WAIT_S) -> list[str]:
-    """모델이 읽을 줄 — 앞으로 온 메일마다 한 줄, 첨부마다 읽을 자리나 못 연 까닭, 휴가. 급한 첨부가 아직이면 `wait` 초까지 기다린다."""
-    until = time.monotonic() + wait
-    while (going := running(folder)) and time.monotonic() < until and not (ready(load(folder)) and RU.seen(folder)):
-        time.sleep(STEP_S)
+    """모델이 읽을 줄 — 앞으로 온 메일마다 한 줄, 첨부마다 읽을 자리나 못 연 까닭, 휴가, 날마다 보는 자리. 급한 첨부가 아직이면 `wait` 초까지 기다린다."""
+    going = waited(folder, wait)
     a = load(folder)
     if a is None:
         return [NOTHING]
+    return [*mails_said(a, SD.strange(folder), going), *away_lines(a), *desk_words.lines(folder, desk.seen(folder), a.mine_away, going), *RU.lines(folder, going),
+            *hands(), *undone_lines(a, going)]
+
+
+def waited(folder: pathlib.Path, wait: float) -> bool:
+    """급한 첨부 · 규정 · 날마다 보는 자리가 다 설 때까지 `wait` 초 안에서 기다린다 — 그러고도 아직 챙기는 중인가."""
+    until = time.monotonic() + wait
+    while (going := running(folder)) and time.monotonic() < until and not (ready(load(folder)) and RU.seen(folder) and desk.seen(folder).get("done")):
+        time.sleep(STEP_S)
+    return going
+
+
+def mails_said(a: Ahead, odd: dict[str, dict], going: bool) -> list[str]:
+    """메일의 세 무리 — 이번에 온 것 · 지난 보고가 첨부를 못 본 것 · 모르는 주소(`odd`)에서 온 그 밖의 것."""
     mine = [m for m in a.mails if m.mine and not m.late]
     out = [f"{a.since} 부터 사용자 앞으로 온 메일 {len(mine)}통이다. 통마다 보고에 링크로 서거나, 안 올린 까닭과 함께 「이 보고가 본 데」에 서야 한다:"]
-    odd = SD.strange(folder)
     for m in mine:
         out += mail_lines(m, going, f" · ⚠ {odd[m.unid]['address']} — {SD.FACTS[odd[m.unid]['how']]}" if m.unid in odd else "")
     late = [m for m in a.mails if m.late]
@@ -282,8 +298,16 @@ def show(folder: pathlib.Path, wait: float = WAIT_S) -> list[str]:
     if others := [m for u, m in odd.items() if u not in {x.unid for x in mine}]:
         out.append("그 밖에 모르는 주소에서 온 메일 — 첨부를 안 열었다:")
         out += [f"- {m['at']} · {m['name']} <{m['address']}> · {m['title']} — {SD.FACTS[m['how']]}" for m in others]
-    out += away_lines(a) + RU.lines(folder, going)
-    return out + undone_lines(a, going)
+    return out
+
+
+def hands() -> list[str]:
+    """카드의 값을 받는 명령들 — 다 읽기이거나 미리 보기다."""
+    run = lambda script, rest: f'    python -X utf8 -I "{script.as_posix()}" {rest}'   # noqa: E731
+    return [HANDS_HEAD, run(MAIL, "read <메일 번호>"),
+            run(ROOMS, 'free --start "<날> 14:00" --end "<날> 15:00" --people <인원>') + "      # 빈 회의실과 그 id · 늘 잡으시던 방은 mine <지난 날> <오늘>",
+            run(CALENDAR, 'preview --title "<제목>" --start "<날> 15:00" --end "<날> 16:00"') + "      # 「일정 넣기」의 값 — 답 그대로 옮긴다 · 기한은 --due <날>",
+            run(DIRECTORY, 'find --name "<이름>[<부서>]"') + "      # 사람의 주소 · 직책 · 근무지"]
 
 
 def texts(folder: pathlib.Path, wait: float = WAIT_S) -> list[str]:

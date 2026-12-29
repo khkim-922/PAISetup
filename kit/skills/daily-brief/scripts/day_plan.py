@@ -1,5 +1,5 @@
 """보고 글에 적힌 일하는 시간 · 점심 · 쉬는 날 · 마감 · 앞날의 일정과 할 일마다의 걸리는 시간을 읽어, 그날 할 일이 비는 시간을 몇 분 넘치나 셈한다 — 안 적혔을 때의 근무 시간 · 점심과 해마다 쉬는 공휴일이 여기서 정해진다. 시각은 그날 자정에서 센
-분이다. 꼴의 원본은 `lane.md` 「시간표의 꼴」이다. 파일 · 망에 닿지 않는다."""
+분이다. 꼴의 원본은 `lane.md` 「보고 글의 꼴」이다. 파일 · 망에 닿지 않는다."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ MEET, WORK, ASK = "회의", "할 일", "물음"        # 카드의 「시간표:
 OPTIONAL = "안 가셔도 되는 자리"                 # 회의 칸 끝의 표 — 비는 시간을 막지 않는다
 WORK_HOURS, LUNCH_HOURS = (8 * 60, 18 * 60), (12 * 60, 13 * 60)   # 「시간표:」 줄이 안 적었을 때의 일하는 시간 · 점심
 DAY_MIN = 24 * 60
-# 해마다 같은 날 쉬는 공휴일 — 일정 손이 공휴일을 못 냈거나 보고 글이 빠뜨려도 앞날의 띠와 겹침이 안다. 음력 명절과 대체 공휴일은 글의 「쉬는 날:」 줄이 든다
+# 해마다 같은 날 쉬는 공휴일 — 일정 손이 공휴일을 못 냈거나 보고 글이 빠뜨려도 앞날의 띠와 겹침, 모델이 받는 쉬는 날이 안다. 음력 명절과 대체 공휴일은 글의 「쉬는 날:」 줄이 든다
 YEARLY_OFF = {(1, 1): "신정", (3, 1): "삼일절", (5, 5): "어린이날", (6, 6): "현충일", (8, 15): "광복절", (10, 3): "개천절", (10, 9): "한글날", (12, 25): "성탄절"}  # 해마다 같은 날 쉬는 공휴일(음력 명절 · 대체 공휴일은 없다)
 DAY_LINE = re.compile(rf"^{SLOT_FIELD}\s*[:：]\s*(?P<rest>\S.*)$")
 UNREAD = re.compile(r"^못 읽음\s*[—–-]\s*(?P<why>\S.*)$")
@@ -109,6 +109,14 @@ class Gap:
         return self.end - self.start - self.used
 
 
+# ── 달력 ────────────────────────────────────────────────────────────────────
+
+def yearly_off(first: dt.date, last: dt.date) -> dict[str, str]:
+    """두 날 사이(둘 다 든다)의 해마다 같은 공휴일 — 날과 이름."""
+    days = (first + dt.timedelta(days=n) for n in range((last - first).days + 1))
+    return {str(day): YEARLY_OFF[day.month, day.day] for day in days if (day.month, day.day) in YEARLY_OFF}
+
+
 # ── 적힌 글 → 값 ────────────────────────────────────────────────────────────
 
 def moment_of(text: str) -> tuple[dt.datetime | None, bool]:
@@ -125,6 +133,12 @@ def moment(text: str) -> dt.datetime | None:
     """「YYYY-MM-DD HH:MM」 → 시각. 꼴이 아니면 None."""
     at, timed = moment_of(text)
     return at if timed else None
+
+
+def due_of(text: str) -> dt.datetime | None:
+    """기한의 「YYYY-MM-DD[ HH:MM]」 → 시각 — 날만 적은 기한은 그날 일이 끝나는 때까지다. 꼴이 아니면 None."""
+    at, timed = moment_of(text)
+    return at if at is None or timed else at + dt.timedelta(minutes=WORK_HOURS[1])
 
 
 def moments(a: str, b: str) -> tuple[dt.datetime, dt.datetime] | None:
@@ -233,7 +247,7 @@ def slot_value(value: str) -> Slot | None:
         return Slot(MEET, *span, optional=flag) if span and (flag or len(cells) == 2) else None
     if kind == WORK and len(cells) in (1, 2):
         n, due = MINUTES.match(cells[0]), DUE.match(cells[1]) if len(cells) == 2 else None
-        at = moment(due.group("at")) if due else None
+        at = due_of(due.group("at")) if due else None
         minutes = int(n.group("h") or 0) * 60 + int(n.group("n") or 0) if n else 0
         return Slot(WORK, minutes=minutes, due=at) if minutes and (at or len(cells) == 1) else None
     if kind == ASK and len(cells) == 1 and moment(cells[0]):

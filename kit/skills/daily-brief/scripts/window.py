@@ -28,7 +28,6 @@ import edge as E
 import finish as F
 import folk
 import open_press
-import parts
 import prefs_file as P
 import presses
 import store as S
@@ -181,14 +180,9 @@ def told_rows(brief: pathlib.Path) -> list[str]:
 
 
 def build_main(args: argparse.Namespace) -> int:
-    """창 짓기 — 받은 글(나눠 받으면 다 모일 때까지 기다린다) → 제목 · 폴더 → 마무리 → 그리기 → 두 파일 → 경고 → 띄우기 → 끝 줄. 멈추면 그 까닭 한 줄과 종료 1."""
+    """창 짓기 — 받은 글 → 제목 · 폴더 → 마무리 → 그리기 → 두 파일 → 경고 → 띄우기 → 끝 줄. 멈추면 그 까닭 한 줄과 종료 1."""
     try:
         text, folder = received(args.src), folder_of(args.dir)
-        if args.part or args.again:
-            text, more = parts.taken(folder, text, args.part, args.again)
-            if more:
-                cli.say([more])
-                return EXIT_OK
         titled(text, W.NO_TITLE)
         now = T.wall_now()   # ⚠ 마무리가 남기는 「끝난 일」 기준의 열쇠와 파일 이름이 한 시각에서 나온다 — 어긋나면 다음 보고가 기준을 못 찾는다
         text, warned = F.finish(text, folder, now)
@@ -213,13 +207,11 @@ def parser() -> argparse.ArgumentParser:
     """인자 — 모델의 길(짓기)과 프로그램이 부르는 문(`--sheet` · `--slot` · `--latest`)을 `--help` 의 다른 절에 두고, 끝에 맡길 일의 꼴을 단다."""
     kinds = "\n".join([KINDS_HEAD.format(field=DO_FIELD, span=" · ".join(SPAN_SHAPES)), *(f"  - {k.shape()}" for k in NAMED.values())])
     ap = argparse.ArgumentParser(description="보고 글(md)을 보고 창의 틀에 채워 그날의 HTML 로 남기고, 그 글을 곁에 같은 이름의 .md 로 남기고, "
-                                             "띄운다. 글의 꼴은 스킬 폴더의 lane.md 「보고 글의 꼴」 · 「남긴다」가 든다.",
+                                             "띄운다. 글의 꼴은 스킬 폴더의 lane.md 「보고 글의 꼴」이 든다.",
                                  epilog=kinds, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dir", required=True, action=cli.Once, help="그날의 HTML 과 보고 글을 남길 폴더 — 업무 파일(work.md)이 있는 사용자 폴더(한 번만)")
     ap.add_argument("--mailbox", default="", help="회사 메일 스킬 session 이 낸 메일함 주소 http(s)://<호스트>/…/<이름>.nsf")
     ap.add_argument("--in", dest="src", default="", help="보고 글 파일 — 없으면 표준 입력")
-    ap.add_argument("--part", default="", metavar="몇째/모두 몇", help="긴 보고 글을 나눠 준다 — 1/3 · 2/3 · 3/3 의 차례로. 마지막 조각에 창이 선다")
-    ap.add_argument("--again", default=0, type=int, metavar="몇째", help="나눠 준 글에서 그 조각만 바꿔 다시 짓는다")
     ap.add_argument("--no-open", action="store_true", help="짓기만 하고 브라우저로 띄우지 않는다")
     doors = ap.add_argument_group(cli.DOORS_TITLE, cli.DOORS_NOTE)
     doors.add_argument("--sheet", metavar="보고 글", help="창 대신 그 보고 글(--dir 안의 이름)에서 메일 한 장을 지어 JSON 으로 낸다 — 이메일 보고(시계 판이 부른다)")

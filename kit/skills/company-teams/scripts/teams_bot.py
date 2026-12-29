@@ -13,9 +13,8 @@
     gone(got)                        # 서버가 「에이전트가 그 방에 없다」며 거절한 답인가
     conv = open_own(bot, owner)      # 켠 사람(회사 계정 id)과 에이전트의 1:1 방 — 없으면 연다. 못 열었으면 ""
     inside(bot, conv)                # 에이전트가 지금 그 방의 참여자인가 — 서버에 묻는다. 못 물었으면 None
-    member_ids(bot, conv)            # 그 방 사람의 회사 계정 id → 봇 서버가 쓰는 id. 못 물었으면 {}
 
-``bot`` 은 전용 에이전트의 id(스킬 company-teams-agent 의 ``agent_clerk_book``)이고, 비서(나의 에이전트)면 "" 이다.
+``bot`` 은 따로 등록한 에이전트의 id 이고, 나의 에이전트면 "" 이다.
 ``state`` 는 ``teams_graph`` 의 낱말 그대로다 — ``unknown`` 이면 갔는지 모르니 다시 보내지 않는다. 비밀 키와 받은 토큰은 찍지도 적지도 않는다.
 """
 
@@ -94,12 +93,12 @@ def _rest(e: urllib.error.HTTPError) -> bytes:
 
 
 def _read(raw: bytes) -> dict:
-    """서버의 답 — 됐나는 상태 값이 말하므로, 못 읽는 글은 빈 답으로 둔다. 줄지어 온 답은 ``rows`` 에 든다."""
+    """서버의 답 — 됐나는 상태 값이 말하므로, 못 읽는 글은 빈 답으로 둔다."""
     try:
         got = json.loads(raw)
     except ValueError:
         return {}
-    return got if isinstance(got, dict) else {"rows": got}
+    return got if isinstance(got, dict) else {}
 
 
 def _refused(status: int, body: dict) -> Outcome:
@@ -198,8 +197,3 @@ def _names(bot: str, conv: str) -> tuple[str, ...]:
 def inside(bot: str, conv: str) -> bool | None:
     got = _ask(bot, "GET", conv, "members")
     return True if got.state == "sent" else False if got.body.get("code") in AWAY else None
-
-
-def member_ids(bot: str, conv: str) -> dict[str, str]:
-    rows = _ask(bot, "GET", conv, "members").body.get("rows", [])
-    return {who.lower(): row["id"] for row in rows if (who := row.get("objectId") or row.get("aadObjectId")) and row.get("id")}

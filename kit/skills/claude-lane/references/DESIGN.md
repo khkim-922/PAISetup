@@ -16,7 +16,7 @@ Codex · agy 레인은 다른 모델이다. 이 러너는 셸을 여는 대신 �
   (Claude Code 2.1.330).
 - **묻는 창은 아무도 안 받는다(`--permission-prompts none`)** — `-p` 에는 답할 사람이 없다. 묻게 될 호출은 레인을 멈춰 세우지 않고
   거절돼 결과의 `permission_denials` 에 남는다(끝 줄 `denied=`).
-- **push 막음(`--disallowedTools` — 막는 명령 꼴 넷은 상수 `PUSH_BAN`)** — 트리 밖으로
+- **push 막음(`--disallowedTools` — 막는 명령 꼴 넷은 `launch_options.git_rules`)** — 트리 밖으로
   나가는 상태는 부모가 바꾼다. 봉투의 레인 규칙도 같은 말을 하지만 규칙은 부탁이고 이 깃발은 울타리다. 깃발 글자의 함정은 그 상수의
   주석이 든다. 다른 꼴(`git -c <값> push` ·
   `git --git-dir=<자리> push`)은 이 깃발에 안 걸려 봉투의 규칙이 든다.

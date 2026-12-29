@@ -24,8 +24,8 @@
 내장 서식을 이름으로 적었으면 `format_code` 도 부른다: 그 이름을 풀 openpyxl 내장 표가 한국어 판이라야 해서다. 덧칠은 openpyxl 모듈
 상태(내장 서식 표 · 접는 표 · 날짜 판정)를 이 프로세스에서 바꾼다.
 
-무는 검사 — claude-config `_check/skills/drm-office-read/check_strip.py` 「엑셀 짓기」 · 「엑셀 날짜 칸」 · 「엑셀 물려받은 서식」(엑셀이
-낸 덩이 · 그 꼴로 지은 덩이가 입력이다 · 스킬 사본을 싣는다) · 아뜰리에 `_check/xlsx_com_check.py`(아뜰리에가 받은 사본을 싣는 날부터).
+무는 검사 — claude-config `_check/skills/drm-office-read/check_strip.py` 「엑셀 짓기」 · 「엑셀 날짜 칸」(스킬 사본을 싣는다)
+· 아뜰리에 `_check/xlsx_com_check.py`(아뜰리에가 받은 사본을 싣는 날부터).
 """
 import re
 import xml.etree.ElementTree as ET

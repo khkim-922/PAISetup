@@ -9,15 +9,15 @@
 """
 
 HANDED_OUT = {
-    "teams_body.py": ("Body", "body_of", "called_name"),
-    "teams_bot.py": ("BOOK", "app_of", "attached", "blocked", "face_name", "gone", "inside", "member_ids", "open_own", "own_chat", "post"),
+    "teams_body.py": ("body_of", "called_name"),
+    "teams_bot.py": ("BOOK", "app_of", "attached", "blocked", "face_name", "gone", "inside", "open_own", "own_chat", "post"),
     "teams_bot_key.py": ("drop", "lock", "unlock"),
     "teams_cache.py": ("Cache", "CacheError", "Message", "Room"),
     "teams_files.py": ("Up", "fetch"),
-    "teams_folder.py": ("HELD", "load", "of_bot", "save"),
+    "teams_folder.py": ("HELD", "load", "of_bot", "save", "unlocked"),
     "teams_graph.py": ("Line", "Outcome", "check", "home", "login", "login_needed", "unasked"),
-    "teams_rooms.py": ("NO_ROOM", "ONE_TO_ONE", "Refused", "SELF_CHAT", "has", "ids_in", "kind_of", "people_in", "posted", "room_key", "shown",
-                       "spoken_in", "stamp", "title_names", "worded", "wordless"),
+    "teams_rooms.py": ("NO_ROOM", "ONE_TO_ONE", "Refused", "SELF_CHAT", "ids_in", "kind_of", "people_in", "room_key", "shown", "spoken_in",
+                       "stamp", "title_names"),
     "teams_send.py": ("Sent", "by_hand", "cargo", "lifted", "message_of", "opened", "remember", "send"),
     "teams_shelf.py": ("cache_dir", "shelf"),
     "teams_web.py": ("ELSEWHERE", "run"),

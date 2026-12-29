@@ -2,7 +2,7 @@
 
 부르는 꼴::
 
-    got = send(conv, text, reply_to, files=…, links=…, people=…, bot=…, wanted=…)      # ``teams_send.Sent``. ``bot`` 은 전용 에이전트의 id, 비서면 "". ``wanted()`` 가 거짓이면 들어간 뒤라도 안 올린다. ``tell=False`` 면 못 올린 것을 부르는 쪽이 켠 사람에게 말한다
+    got = send(conv, text, reply_to, files=…, bot=…, wanted=…)      # ``teams_send.Sent``. ``bot`` 은 따로 등록한 에이전트의 id, 나의 에이전트면 "". ``wanted()`` 가 거짓이면 들어간 뒤라도 안 올린다
     needs_login(conv, bot)      # 켠 사람의 로그인을 이어야 이 방에 글이 가나 — 등록한 에이전트는 제 자격으로 올린다
 
 등록한 에이전트는 켠 사람의 이름으로 돌아가지 않는다 — 못 올린 글은 까닭과 함께 켠 사람에게만 알린다. 켠 사람의 이름을 쓰는 자리는 둘이다: 아직 등록하지 않았거나, 에이전트와의 1:1 방이 아직 없어 「나에게 채팅」에
@@ -22,7 +22,6 @@ import agent_intro as N
 import agent_marks as M
 import agent_settings as S
 import agent_stand as J
-import teams_body as B
 import teams_bot as C
 import teams_cache as T
 import teams_files as F
@@ -44,7 +43,7 @@ _FIRST = threading.Lock()      # 한 방에서 두 줄이 함께 처음 말하�
 _LIFTED: dict[tuple, F.Up] = {}      # (방, 파일, 고친 때, 크기) → 이미 올린 것
 
 
-def needs_login(conv: str, bot: str = "") -> bool:
+def needs_login(conv: str, bot: str) -> bool:
     return G.login_needed() and (not C.face_name(bot) or _there(bot, conv) == R.SELF_CHAT)
 
 
@@ -60,10 +59,8 @@ def _original(conv: str, message: int) -> T.Message | None:
         return None
 
 
-def _as_bot(bot: str, conv: str, text: str, reply_to: int, links, people: dict[str, str] | None, pictures=()) -> D.Sent:
-    body = B.body_of(M.unnamed(text), people)
-    ids = C.member_ids(bot, conv) if body.mentions else {}
-    got = C.post(bot, conv, A.activity_of(body, links, _original(conv, reply_to), ids, pictures))
+def _as_bot(bot: str, conv: str, text: str, reply_to: int, links=(), pictures=()) -> D.Sent:
+    got = C.post(bot, conv, A.activity_of(M.unnamed(text), links, _original(conv, reply_to), pictures))
     message = str(got.body.get("id") or "") if got.state == "sent" else ""
     if message:
         D.remember(message)
@@ -86,7 +83,7 @@ def _lifted(conv: str, files: list[tuple]) -> tuple[tuple[F.Up, ...], G.Outcome 
     return tuple(_LIFTED[key(path)] for path, _ in files), None
 
 
-def _post(bot: str, conv: str, text: str, reply_to: int, files, links, people) -> D.Sent:
+def _post(bot: str, conv: str, text: str, reply_to: int, files) -> D.Sent:
     pictures, attached = D.cargo(files) if files else ([], [])
     inside = [x for x in pictures if x[0].stat().st_size <= PICTURE_BYTES]
     for shown in (inside, []) if inside else ([],):      # 그림이 든 글을 서버가 안 받으면 링크로 건넨다
@@ -94,7 +91,7 @@ def _post(bot: str, conv: str, text: str, reply_to: int, files, links, people) -
         ups, stop = _lifted(conv, apart) if apart else ((), None)
         if stop:
             return D.Sent(stop, conv, files=ups)
-        got = _as_bot(bot, conv, text, reply_to, [*links, *((up.name, up.link) for up in ups)], people, shown)._replace(files=ups)
+        got = _as_bot(bot, conv, text, reply_to, [(up.name, up.link) for up in ups], shown)._replace(files=ups)
         if got.state != "refused" or C.gone(got.got):
             break
     return got
@@ -103,27 +100,25 @@ def _post(bot: str, conv: str, text: str, reply_to: int, files, links, people) -
 def _tell_owner(bot: str, conv: str, text: str, why: str) -> None:
     """못 올린 글을 켠 사람에게 건넨다 — 켠 사람과의 1:1 방마저 막혔으면 「나에게 채팅」에 켠 사람의 이름으로 적는다. 켠 사람만 보는 방이고, 안 적으면 아무도 모른다."""
     home = H.home()
-    said = f"{M.CHATTING.format(alias=S.alias_of(R.SELF_CHAT))} {NOT_POSTED.format(room=S.called_room(conv) if conv != home else H.called(), why=why.rstrip('.'), text=M.bare(text, [S.alias_of(conv)]))}"
+    said = f"{M.HEAD.format(alias=S.alias_of(R.SELF_CHAT))} {NOT_POSTED.format(room=S.called_room(conv) if conv != home else H.called(), why=why.rstrip('.'), text=M.bare(text))}"
     with contextlib.suppress(OSError, R.Refused):      # 알림이 안 가도 부르는 쪽은 결과를 받는다
-        if (home in (conv, R.SELF_CHAT) or _as_bot("", home, said, 0, (), None).state not in WENT) and not G.login_needed():
+        if (home in (conv, R.SELF_CHAT) or _as_bot("", home, said, 0).state not in WENT) and not G.login_needed():
             D.send(R.SELF_CHAT, said)
 
 
-def send(conv: str, text: str, reply_to: int = 0, *, files=(), links=(), people: dict[str, str] | None = None, bot: str = "", wanted: Callable[[], bool] = lambda: True,
-         tell: bool = True) -> D.Sent:
+def send(conv: str, text: str, reply_to: int, *, files, bot: str, wanted: Callable[[], bool]) -> D.Sent:
     conv = _there(bot, conv)
     if not C.face_name(bot) or conv == R.SELF_CHAT:
         if G.login_needed():      # 붙어 보면 로그인 창이 뜬다
             return D.Sent(LOGIN, conv)
-        return _introducing(bot, conv, text, lambda said: D.send(conv, said, reply_to, files=files, links=links, people=people))
-    got = _standing(bot, conv, text, wanted, lambda said: _post(bot, conv, said, reply_to, files, links, people))
+        return _introducing(bot, conv, text, lambda said: D.send(conv, said, reply_to, files=files))
+    got = _standing(bot, conv, text, wanted, lambda said: _post(bot, conv, said, reply_to, files))
     if got.state in WENT | LATER | {DROPPED}:
         return got
     note(f"face post {got.state} {got.got.why}")
     if files or reply_to and got.state != SHUT:      # 부르는 쪽이 파일이나 답장을 빼고 다시 올린다
         return got
-    if tell:
-        _tell_owner(bot, conv, text, BLOCKED if C.blocked(got.got) else got.got.why or got.state)
+    _tell_owner(bot, conv, text, BLOCKED if C.blocked(got.got) else got.got.why or got.state)
     return got._replace(got=got.got._replace(state=SHUT))
 
 

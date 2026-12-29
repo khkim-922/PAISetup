@@ -80,7 +80,7 @@ LOCAL_LANE_RULE = (
 # local 레인에 싣는 기본 도구 — 도구 찾기를 꺼 실린 도구는 설명이 다 창에 들어가고, 다른 도구 · MCP 를 다 실으면 대화를 시작하기도
 #   전에 창이 크게 빈다. 그래서 파일 읽고 쓰기 · 셸 · 스킬만 싣고 MCP 는 안 붙인다(`--strict-mcp-config`). PowerShell 은 셸이 부를 수 있고,
 #   서브에이전트(Agent)는 서버가 요청을 하나씩만 받아 레인 안에서 띄울 자리가 없다
-LOCAL_TOOLS = ('Read', 'Edit', 'Write', 'Bash', 'Glob', 'Grep', 'Skill')  # 로컬 레인에 여는 도구
+LOCAL_TOOLS = ('read', 'edit', 'shell', 'skill')  # 로컬 레인에 여는 도구의 갈래 — 이름은 `launch_options.CLAUDE_TOOLS`
 # local 레인에 미리 허락하는 셸 명령 — 자동 모드는 허락 규칙에 걸리지 않는 셸 명령마다 안전 분류기를 부르는데, local 레인의 분류기는
 #   같은 로컬 서버로 대화의 상당 몫을 새로 셈해 부름마다 몇십 초가 든다. 뒤에 무엇이 붙어도 읽기만 하는 명령과 트리 안에만 남는 git 만 앞머리로 연다 —
 #   지우기 · 옮기기 · 스크립트 실행 · `find`(`-delete` · `-exec`) · `xargs` · `awk` · `git remote`(설정을 바꾸는 하위 명령이 같은 앞머리) 는
@@ -88,7 +88,7 @@ LOCAL_TOOLS = ('Read', 'Edit', 'Write', 'Bash', 'Glob', 'Grep', 'Skill')  # 로�
 #   `blame` 의 `--output=<파일>`, `git branch -D`(가지는 작업 트리가 다 함께 쓴다), `sort -o`, `uniq <입력> <출력>`, `sed` 의 `w` · `-i`,
 #   `rg --pre`. 흔한 꼴만 글자 그대로 열고(`LOCAL_SAFE_FORMS`), git 보기에는 `--` 뒤의 경로를 더 받는다(`LOCAL_GIT_VIEWS` — `--` 뒤는
 #   깃발로 안 읽힌다). 그 밖의 꼴은 CLI 가 스스로 읽기로 가르거나 분류기를 거친다. `git -C <자리>` 도 앞머리로 안 연다 — 레인은 제 트리에서
-#   돌고, 그 꼴은 본 사본에 커밋하는 길이다. 커밋(`add` · `commit`)은 레인 가지에만 남아 연다. push 막음(`PUSH_BAN`)은 그대로 이긴다. 작업 트리 안으로의 `cd` 와 출력 돌리기는 CLI 가 스스로 허락한다
+#   돌고, 그 꼴은 본 사본에 커밋하는 길이다. 커밋(`add` · `commit`)은 레인 가지에만 남아 연다. push 막음(`lane_options`)은 그대로 이긴다. 작업 트리 안으로의 `cd` 와 출력 돌리기는 CLI 가 스스로 허락한다
 LOCAL_SAFE_SHELL = ('ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'grep', 'cut', 'diff', 'echo')  # 로컬 레인에 미리 허락하는 셸 명령
 LOCAL_SAFE_GIT = ('status', 'ls-files', 'rev-parse', 'check-ignore', 'add', 'commit')  # 로컬 레인에 미리 허락하는 git 명령
 LOCAL_SAFE_FORMS = ('sort', 'sort -u', 'sort -n', 'sort -r', 'sort -rn', 'sort -nr', 'uniq', 'uniq -c', 'uniq -d',
@@ -118,14 +118,6 @@ DEFAULT_KEY_ENV = 'CLAUDE_CREDIT_API_KEY'  # API 결제의 키를 읽는 환경�
 # 요청이 Anthropic 으로 바로 가는 주소의 호스트 끝 — 이 길(또는 주소가 없을 때)에 선 `KEY_VAR` 는 Console 키다. 게이트웨이 자리의
 #   `KEY_VAR` 는 그 게이트웨이의 키라 구독 결제에서도 둔다
 DIRECT_HOST_SUFFIX = 'anthropic.com'
-def git_rules(sub):
-    """git 하위 명령 `sub` 의 허락 · 막음 규칙 네 꼴 — 맨 꼴과 `git -C <자리>` 꼴. 가운데 `*` 뒤에는 `:*` 가 안 먹어(`git -C . push <원격>` 이
-    섰다) 빈칸 `*` 로 잇는다. `git * push*` 처럼 넓히면 메시지에 그 낱말이 든 커밋까지 걸려 쓰지 않는다."""
-    return [f'Bash(git {sub}:*)', f'Bash(git {sub})', f'Bash(git -C * {sub} *)', f'Bash(git -C * {sub})']
-
-
-# push 막음 — 트리 밖으로 나가는 상태는 부모가 바꾼다
-PUSH_BAN = ['--disallowedTools', *git_rules('push')]
 # 시간 한도 — 레인을 띄운 때부터 센다. 그 앞에 로컬 서버를 기다리는 몫(`common.LOCAL_START_SEC` 300 초)을 더해도 Claude 부모의 배경 셸 한도
 # (2 시간)보다 짧게 둬, 셸이 끊기 전에 러너가 레인을 끊고 끝 줄을 남긴다
 LANE_TIMEOUT_SEC = 6800  # 레인 한 판의 기본 시간 한도(초)
@@ -140,6 +132,7 @@ RAW_SUFFIX, RESULT_SUFFIX = '.jsonl', '.result.json'
 # 적힌다.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent-envelope' / 'scripts'))
 import runner_common as common
+from launch_options import ALL, CLAUDE_TOOLS, Conditions, git_rules, only, options
 from runner_common import Refused
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lane_handoff import BYTES_PER_TOKEN, EVENT as HOOK_EVENT, OUTPUT_ENV, big_read_at, ceiling, save_at  # noqa: E402
@@ -297,9 +290,16 @@ def handoff_settings():
 
 
 def local_argv():
-    """local 레인에만 붙일 인자 — 인계 훅 설정 · 기본 도구(`LOCAL_TOOLS`) · MCP 안 붙이기 · 미리 허락하는 셸 명령(`local_allowed`)."""
-    return ['--settings', handoff_settings(), '--tools', ','.join(LOCAL_TOOLS), '--strict-mcp-config',
-            '--allowedTools', *local_allowed()]
+    """local 레인에만 붙일 인자 — 인계 훅 설정 · 미리 허락하는 셸 명령(`local_allowed`)."""
+    return ['--settings', handoff_settings(), '--allowedTools', *local_allowed()]
+
+
+def lane_options(local, skills=ALL):
+    """레인에 거는 조건 — push 를 막는다(트리 밖으로 나가는 상태는 부모가 바꾼다). local 레인은 기본 도구(`LOCAL_TOOLS`)만 싣고 MCP 를 안 붙인다.
+    `skills` 는 실을 스킬이고, 기록에서 되읽은 목록 꼴도 받는다."""
+    if not isinstance(skills, str):
+        skills = only(*skills[1])
+    return options('claude', Conditions(banned=('push',), tools=LOCAL_TOOLS if local else None, mcp=not local, skills=skills))
 
 
 def local_allowed():
@@ -310,10 +310,10 @@ def local_allowed():
     return out + [f'Bash(gh {g}:*)' for g in LOCAL_SAFE_GH] + [f'Bash({WEB_SEARCH}:*)']
 
 
-def lane_argv(name, model, effort, budget, session, extra=()):
+def lane_argv(name, model, effort, budget, session, local=False, skills=ALL):
     """머리 뒤에 붙일 인자 — 프롬프트는 안 싣는다(표준 입력). 피어 세션 이름은 트리 폴더 이름과 같다. 빈 값은 그 깃발을 안 싣는다.
-    `extra` 는 결제마다 더 붙일 인자(local 의 `local_argv`)다."""
-    out = [*CLAUDE_ARGS, *PUSH_BAN, '--name', TREE_PREFIX + name, *extra]
+    `local` 이면 로컬 레인의 인자(`local_argv`)를 더한다."""
+    out = [*CLAUDE_ARGS, *lane_options(local, skills).args, '--name', TREE_PREFIX + name, *(local_argv() if local else ())]
     if model:
         out += ['--model', model]
     if effort:
@@ -418,7 +418,7 @@ def inherited(a, record, name):
     budget = a.max_budget_usd or record.get('budget')
     model = a.model or (record.get('model') if billing == record.get('billing') else None)
     return {'name': name, 'billing': billing, 'key_env': (a.key_env or record.get('key_env') or DEFAULT_KEY_ENV) if billing == 'api' else None,
-            'budget': budget and str(budget), 'model': model, 'effort': a.effort or record.get('effort'),
+            'budget': budget and str(budget), 'model': model, 'skills': common.skills_asked(a.skills, a.prompt) or record.get('skills') or ALL, 'effort': a.effort or record.get('effort'),
             'server': (a.server or record.get('server')) if billing == 'local' else None}
 
 
@@ -617,8 +617,8 @@ def run(a):
         started = time.monotonic()
         cmd = head + lane_argv(record['name'], record['model'], effort, record['budget'],
                                record.get('session') if a.resume else None,
-                               local_argv() if record['billing'] == 'local' else ())
-        waited, rc, err_text = launch(cmd, tree, env, prompt, out, a.timeout)
+                               record['billing'] == 'local', record['skills'])
+        waited, rc, err_text = launch(cmd, tree, env, lane_options(False, record['skills']).stdin(prompt), out, a.timeout)
         elapsed = int(time.monotonic() - started)
         result = common.claude_result(common.read_jsonl(out + RAW_SUFFIX))
         judged, reason = judge(result, rc, err_text, record['billing'], record['name'])
@@ -664,6 +664,7 @@ def build_parser():
     ap.add_argument('--model', metavar='NAME', help='레인의 모델 — 무게마다의 이름은 carriers.py 가 찍는다')
     ap.add_argument('--effort', choices=EFFORTS, metavar='LEVEL',
                     help=f'레인의 추론 깊이 — {" · ".join(EFFORTS)}. 안 주면 안 넘겨 Claude CLI 가 사용자 설정을 따른다')
+    common.skills_option(ap)
     ap.add_argument('--timeout', type=int, default=LANE_TIMEOUT_SEC, metavar='SEC', help=f'시간 한도(초). 기본 {LANE_TIMEOUT_SEC}')
     return ap
 
@@ -675,7 +676,7 @@ def help_epilog():
         '레인:',
         f'  본 사본의 --base 에서 트리 {"/".join(common.HARNESS_TREES)}/{TREE_PREFIX}<이름> 과 가지 {BRANCH_PREFIX}<이름> 을 세우고 그 트리에서 claude -p 를 띄운다.',
         '  권한은 자동 모드(분류기가 가르고 .claude/ 아래 편집도 선다) · 묻는 창은 아무도 안 받아 묻는 대신 거절된다(끝 줄 denied=).',
-        f'  셸 · 편집 · 스킬 · 홈 규범 · 사용자 설정 · 훅은 대화형 세션과 같이 실린다. {" ".join(PUSH_BAN[1:])} 는 막는다 — 트리 밖으로 나가는 상태는 부모 몫이다.',
+        f'  셸 · 편집 · 스킬 · 홈 규범 · 사용자 설정 · 훅은 대화형 세션과 같이 실린다. {" ".join(git_rules("push"))} 는 막는다 — 트리 밖으로 나가는 상태는 부모 몫이다.',
         '  표준 출력: 띄우자마자 시작 줄(트리 · 가지 · 피어 세션 이름), 끝나면 끝 줄. 도는 레인에는 말을 보탤 수 없다 — SendMessage 는',
         '  받기가 보류된 채 만료된다. 봉투나 원본이 바뀌었으면 레인을 멈추고 고친 봉투로 다시 띄운다.',
         '',
@@ -707,7 +708,7 @@ def help_epilog():
         ' 알릴 것이 있으면 시작 줄 뒤의 갱신 줄과 끝 줄',
         '                      update= 로 낸다. 받거나 바꾸지는 않는다 — 판의 잰 속도는 한 빌드 · 한 가중치의 것이다.',
         f'                      서버 판 견주기(글 쓰기 · 초안 받아들임 · 긴 읽기 · 카드 메모리)는 {BENCH.name} --help.',
-        f'                      도구는 {" · ".join(LOCAL_TOOLS)} 만 싣고 MCP 는 안 붙인다 — 실린 도구의 설명이 다 창에 든다.',
+        f'                      도구는 {" · ".join(name for group in LOCAL_TOOLS for name in CLAUDE_TOOLS[group])} 만 싣고 MCP 는 안 붙인다 — 실린 도구의 설명이 다 창에 든다.',
         f'                      읽기만 하는 셸 명령({" · ".join(LOCAL_SAFE_SHELL)}) · git {" · ".join(LOCAL_SAFE_GIT)} ·',
         '                      git diff · log · show · branch 와 sort · uniq 의 흔한 읽기 꼴(뒤에 다른 깃발이 안 붙은 것) ·',
         f'                      gh {" · ".join(LOCAL_SAFE_GH)} · 웹 손(web_search.py) 은 미리 허락해',

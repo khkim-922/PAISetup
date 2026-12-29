@@ -61,6 +61,9 @@ HIDDEN_ROW_TAG = " (숨긴 행)"
 HIDDEN_COLS_LINE = "숨긴 열 — {0}"
 HIDDEN_COL_WORD = "{0}(표의 {1} 째 칸)"
 NOTE_LINE = "메모 — {0}: {1}"
+# 표 줄의 칸을 읽는 법 — 칸을 받은 글에만 선다
+CELLS_NOTE = ("줄마다 시트의 한 행이고 첫 줄이 머리인지는 안 가렸다. 칸은 엑셀 화면에 보이는 글자다(반올림 · 천 단위 쉼표) — 셈할 값은 평문 .xlsx 로 "
+              "받는다. 칸 안 줄 나눔은 {0}, 칸 안의 | 는 \\| 로 적었다")
 # 엑셀이 글 파일(.csv)을 열며 바꾸는 것 — 바뀐 값이 읽을 글과 곁의 평문 .xlsx 에 그대로 실린다
 CSV_SUFFIX = ".csv"
 CSV_NOTE = ("⚠ .csv 를 엑셀이 연 값이다 — 앞자리 0 이 빠지고, 긴 번호의 끝이 0 이 되고, 「1-2」 같은 글이 날짜가 됐을 수 있다. 자재 번호 · 전표 번호 · "
@@ -141,6 +144,7 @@ TABLE_LIST_HEAD = "## 표 목록 — 표 {0} 개 · 본문의 표 자리는 「[
 TABLE_LIST_ALL = " · 표는 글 끝 「## 표」 절에 다 실었다"
 TABLE_LIST_PICK = (" · 표는 이 글에 안 실었다 — 같은 부름에 -Tables \"N\"(여럿은 \"N,M\")을 더해 받는다(앞서 놓인 평문에서 받아 "
                    "앱을 안 띄운다 · 문서함은 그 손의 표 고름)")
+TABLE_LIST_SPLIT = " · 고른 쪽마다 따로 받아, 두 쪽에 걸친 표는 쪽마다 따로 선다"
 TABLE_LIST_COLS = ("| 표 | 쪽 | 앞 글 | 행 × 열 |", "|---|---|---|---|")
 TABLE_LIST_ROW = "| {0} | {1} | {2} | {3} × {4} |"
 TABLE_LIST_FAILED = "(표 목록을 못 지었다 — {0}. 표는 본문에 그대로 둔다)"
@@ -542,7 +546,8 @@ def render_tables(numbered: list[tuple[int, WordPart, int]], work: Path, with_le
 
 
 def list_lines(numbered, staged_note: str) -> list[str]:
-    lines = [TABLE_LIST_HEAD.format(len(numbered)) + staged_note, *TABLE_LIST_COLS]
+    split = TABLE_LIST_SPLIT if len({part.page for _, part, _ in numbered}) > 1 else ""
+    lines = [TABLE_LIST_HEAD.format(len(numbered)) + staged_note + split, *TABLE_LIST_COLS]
     for n, part, k in numbered:
         facts = part.tables[k]
         lines.append(TABLE_LIST_ROW.format(n, facts["page"], cell_escape(lead_words(facts["lead"])), facts["rows"], facts["cols"]))
@@ -812,7 +817,7 @@ def window_lines(ws, name: str, window: dict) -> list[str]:
 
 
 def sheet_text(xlsx: Path, plan: dict) -> tuple[str, dict]:
-    """벗긴 통합 문서의 읽을 글을 엮는다 — 「## 목차」 표 → (원본이 .csv 면 바뀌었을 값의 안내) → 목차 밑 안내 → 받을 차례(read_order)대로
+    """벗긴 통합 문서의 읽을 글을 엮는다 — 「## 목차」 표 → (원본이 .csv 면 바뀌었을 값의 안내) → 목차 밑 안내 → 칸을 읽는 법 → 받을 차례(read_order)대로
     창마다의 글 → 값 없는 시트의 메모. 원본의 꼴은 벗긴 파일의 이름(「<원본 이름>.xlsx」)으로 안다. 내는 것: (글, {"sheets", "partial"})."""
     from openpyxl import load_workbook
 
@@ -820,7 +825,8 @@ def sheet_text(xlsx: Path, plan: dict) -> tuple[str, dict]:
     windows = [(name, w) for name, w in order if w["take"]]
     partial = partial_count(plan, order)
     csv = ["", CSV_NOTE] if xlsx.stem.lower().endswith(CSV_SUFFIX) else []
-    lines = outline_lines(plan, OUTLINE_HEAD) + csv + lead_lines(plan, partial)
+    cells = ["", CELLS_NOTE.format(CELL_BREAK)] if windows else []
+    lines = outline_lines(plan, OUTLINE_HEAD) + csv + lead_lines(plan, partial) + cells
     if xlsx.is_file():                            # 칸 시트가 하나도 없으면 안 지었다 — 글은 목차만이다
         xl_shown.teach_openpyxl()                 # 열기 전에 — 날짜 판정이 열 때 칸 값의 갈래(날짜인가)를 굳힌다
         wb = load_workbook(xlsx, data_only=True)

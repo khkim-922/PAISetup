@@ -38,11 +38,11 @@ OURS=""
 HEAD_REMOTE="$(git ls-remote "$REMOTE" HEAD 2>/dev/null | awk '{print $1; exit}')"
 if [ -z "$HEAD_REMOTE" ]; then
     if [ -n "$OURS" ]; then
-        say "! 원본에 못 닿았다 — 받아 둔 판($OURS)을 쓴다. 원본이 그 뒤로 바뀌었을 수 있다"
+        say "! 원본에 못 닿았다 — 받아 둔 판($OURS)을 쓴다. 다음: 원본이 그 뒤로 바뀌었을 수 있다고 사용자에게 말하고 잇는다"
         emit "$CACHE"
         exit 3
     fi
-    say "✗ 원본에 못 닿았고 받아 둔 판도 없다 — 사내망에서 다시 부른다"
+    say "✗ 원본에 못 닿았고 받아 둔 판도 없다. 다음: 사내망에서 다시 부르자고 말하고, 기준 없이 짓지 않는다"
     exit 2
 fi
 

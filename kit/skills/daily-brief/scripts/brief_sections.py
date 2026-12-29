@@ -1,5 +1,5 @@
 """보고 글의 절을 이름으로 알아본다 — 「여쭐 것」 · 회의 · 소식의 묶음과 차례 · 「끝났다고 하신 것」 · 「이 보고가 본 데」를 가리고, 끝의 기록 절에 줄을 더하거나 걷으며 빠진 끝의 절을 찾는다. 꼴의 원본은 스킬 폴더의 `lane.md` 「보고 글의
-꼴」 · 「남긴다」다."""
+꼴」이다."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import re
 from brief_inline import LABEL, SECTION_KIND, first_unid, plain
 from brief_text import HEADING, Report, Section
 
-# 끝의 두 절 — 다음 보고가 남은 글에서 어디부터 읽을지와 다시 올리지 않을 것을 찾는 자리(`lane.md` 「남긴다」). 머리가 이 말로 시작하면 그 절이다
+# 끝의 두 절 — 다음 보고가 남은 글에서 어디부터 읽을지와 다시 올리지 않을 것을 찾는 자리(`lane.md` 「이 보고가 본 데」). 머리가 이 말로 시작하면 그 절이다
 END_SECTIONS = ("이 보고가 본 데", "끝났다고 하신 것")
 DONE_SECTION = END_SECTIONS[1]
 # 끝나지 않았다고 되돌리신 일 — 있을 때만 서는 끝의 절. 다음 업무 파악이 이 절로 「끝난 일」에서 그 일을 다시 연다

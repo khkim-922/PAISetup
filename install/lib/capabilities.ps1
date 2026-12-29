@@ -96,7 +96,7 @@ function Invoke-Plant([string]$Bash, [string]$Root) {
 #   크면 본 것이다(기존 기록에 큰 판의 수 하나만 있으면 그 판의 .0 으로 읽는다). 열지 못했으면 안 적는다 — 다음 설치가 다시 연다. 못 읽는 기록은 없는 것으로
 #   본다. 파일 이름(`features.major`)은 호환 기록을 읽는 데 쓰인다.
 # 내는 것 — 한 낱말: opened · seen · nopage · failed · nover. 화면 줄은 부르는 쪽이 든다.
-$FeaturesRenewed = [version]'4.0'   # 모두에게 한 번 보일 페이지 · 영상이 선 판 — 이 앞 판만 본 PC 는 한 번 더 연다
+$FeaturesRenewed = [version]'4.4'   # 모두에게 한 번 보일 페이지 · 영상이 선 판 — 이 앞 판만 본 PC 는 한 번 더 연다
 function Open-FeaturesOnce([string]$Version, [string]$Record, [string]$Page) {
   if ($Version -notmatch '^(\d+)\.(\d+)') { return 'nover' }
   $now = [version]"$($Matches[1]).$($Matches[2])"

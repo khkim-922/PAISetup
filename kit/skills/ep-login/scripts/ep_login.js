@@ -23,7 +23,7 @@
 //   받을 확인 창도 거기의 onLoginScreen · epConfirm 이 가린다 — 받는 손과 같은 자다. EP_ORDINARY_PROFILE 은 평소 Edge 대신 볼 프로필 폴더를(받는 손이 쿠키를 떠낼
 //   프로필은 EP_ORDINARY_JAR 가 따로 가리킬 수 있다 — ordinary_jar.js),
 //   EP_LOGON_KEY 는 이 윈도 로그온의 열쇠(logonKey)를 그 값으로 둔다(ordinary_logon.js) — 가짜 SSO 로 재는 검사(설정 저장소
-//   _check/skills/ep-login/check_session.js)가 사람의 Edge 대신 버리는 프로필을 보고, 로그온마다의 차례를 탐색기가 없는 자리(CI 러너)에서도 같은 열쇠로 잰다.
+//   _check/skills/ep-login/)가 사람의 Edge 대신 버리는 프로필을 보고, 로그온마다의 차례를 탐색기가 없는 자리(CI 러너)에서도 같은 열쇠로 잰다.
 //
 // 프로그램이 부르는 문 — 대화의 모델은 안 부른다:
 //     node ep_login.js domino --unattended

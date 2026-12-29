@@ -103,9 +103,8 @@ from ecm_base import (ACCESS_OF_WORD, ACCESS_ROLES, ACROBAT, ACROBAT_CLOSE_SCRIP
     FOLDER_NAME_SHORT, grants_key, level_name, ORGAN_NAME_SHORT, outside_roles, path_word, real_date, refuse_box_with_place, PERSON_NAME_SHORT,
     search_name, spec_kind, token, url_from_env, SPEC_CODE, SPEC_ORGAN,
     SPEC_PERSON, DocState, Folder, Hit, Ticket, Version, NO_INSTANCE, READER_LEDGER, READER_NAME_SEP, VIEW_FOLDER)
-# 검사(check_ecm)가 이 모듈 이름으로 읽는 값
-from ecm_base import (AJAX as AJAX, CONTEXT_QUERY as CONTEXT_QUERY, FOLDER_FIND_QUERY as FOLDER_FIND_QUERY, JSON_READ as JSON_READ,
-    Refused as Refused, SEARCH_QUERY as SEARCH_QUERY, session_path as session_path)
+from ecm_base import Refused
+from ecm_base import session_path as session_path   # 검사(check_ecm)가 이 모듈 이름으로 읽는다
 from ecm_server import Ecm, page_tags, property_save_body
 from ecm_agent import Agent, checkout_file, received_for
 import ep_command  # noqa: E402
@@ -3362,15 +3361,13 @@ ARGS = {
     "ai_ok": ((AI_OK_FLAG,), dict(action="store_true", help=AI_OK_HELP)),
     "as_file": (("--as-file",), dict(action="store_true",
                                      help="짧은 문서도 글자를 대화에 싣지 않고 남긴 파일의 경로만 낸다 — 긴 문서는 이 깃발 없이도 그렇게 된다")),
-    "sheets": (("--sheets",), dict(default="", help="엑셀에서 읽을 시트 — 이름을 / 로 잇는다(목차의 이름 그대로 · 줄표로 시작하는 이름은 --sheets=-이름). 먼저 read 로 글 맨 위 「목차」를 보고 고른다")),
-    "pages": (("--pages",), dict(default="", help="워드 · PDF 에서 읽을 쪽 번호 — 쉼표로 잇는다. 먼저 read 로 「목차」(쪽 · 머리말)를 보고 고른다")),
-    "tables": (("--tables",), dict(default="", help="워드 · PDF 에서 받을 표 번호 — 쉼표로 잇는다. 먼저 read 로 글 앞 「표 목록」(쪽 · 앞 글 · 행 × 열)을 "
-                                                   "보고 고른다. 앞 읽기가 남긴 평문이 있으면 문서를 다시 받지 않고 거기서 받는다")),
+    "sheets": (("--sheets",), dict(default="", help="엑셀에서 읽을 시트 — 이름을 / 로 잇는다(목차의 이름 그대로 · 줄표로 시작하는 이름은 --sheets=-이름)")),
+    "pages": (("--pages",), dict(default="", help="워드 · PDF 에서 읽을 쪽 번호 — 쉼표로 잇는다")),
+    "tables": (("--tables",), dict(default="", help="워드 · PDF 에서 받을 표 번호 — 쉼표로 잇는다. 앞 읽기가 남긴 평문이 있으면 문서를 다시 받지 않고 거기서 받는다")),
     "max_cells": (("--max-cells",), dict(type=int, default=None, help="엑셀 한 부름이 읽을 글로 받는 칸 수의 한도(0 은 한도 없음) — 넘친 "
                                                                        "시트의 뒤는 --range 로 그 자리만 받는다. 넘친 부름은 평문 .xlsx 를 안 남긴다")),
-    "slides": (("--slides",), dict(default="", help="파워포인트에서 읽을 장 번호 — 쉼표로 잇는다. 먼저 read 로 「목차」를 보고 고른다")),
-    "range": (("--range",), dict(default="", help="엑셀 시트 안에서 읽을 범위 — 「시트!A1 주소」(보기 Data!A100:J200 · Data!5:20), 여럿은 / 로 "
-                                                 "잇는다. 목차의 범위 안에서 고른다(넘친 자리는 잘라 받는다)")),
+    "slides": (("--slides",), dict(default="", help="파워포인트에서 읽을 장 번호 — 쉼표로 잇는다")),
+    "range": (("--range",), dict(default="", help="엑셀 시트 안에서 읽을 범위 — 「시트!A1 주소」(보기 Data!A100:J200 · Data!5:20), 여럿은 / 로 잇는다")),
     "outline": (("--outline",), dict(action="store_true", help="구조만 받는다 — 엑셀은 목차와 시트마다 앞 몇 행, 파워포인트는 장 제목, "
                                                                "워드 · PDF 는 쪽 수와 머리말. 다른 고름과 함께 주지 않는다")),
     "ocr": (("--ocr",), dict(action="store_true", help="스캔본 PDF 의 고른 쪽(--pages 와 함께)을 판독한다 — 글이 빈 PDF 가 스캔본일 때만. "
@@ -3380,28 +3377,19 @@ ARGS = {
     "this_version": ((THIS_VERSION_FLAG,), dict(action="store_true",
                                                help="받은 열쇠가 지난 판이어도 그 판을 읽는다(open 은 띄운다) — 안 주면 지금 판이다. 사람이 그 지난 판을 짚었을 때만(versions 의 id 따위)")),
     "path": (("path",), dict(help="edit 가 낸 받은 파일")),
+    # 바꿀 것의 인자 — 그 말은 EDIT_CHANGES 가 들고 편집 명령의 --help 가 changes_map 으로 한 번 편다
     "replace": (("--replace",), dict(nargs=2, action="append", default=[], metavar=("옛조각", "새조각"),
-                                     help="문서 글자에 꼭 한 번 나오는 조각을 바꾼다(여러 번)")),
+                                     help=argparse.SUPPRESS)),
     "replace_file": (("--replace-file",), dict(nargs=2, action="append", default=[], metavar=("옛파일", "새파일"),
-                                               help="조각이 길거나 따옴표가 들 때 — UTF-8 파일 둘")),
+                                               help=argparse.SUPPRESS)),
     "insert_from": (("--insert-from",), dict(action="append", default=[], metavar="파일",
-                                             help="평문 파일(대화에서 지은 덱 · 통합 문서 · 문서)을 열린 문서로 옮긴다(여러 번 · 준 차례로)")),
-    "after": (("--after",), dict(type=int, default=None, help="파워포인트 장 · 엑셀 시트 번호 — 그 뒤에 넣는다(0 은 맨 앞 · 안 주면 끝)")),
-    "rebuild_from": (("--rebuild-from",), dict(default=None, metavar="파일",
-                                               help="열린 문서의 내용을 이 평문 파일(자료로 다시 지은 덱 · 통합 문서 · 문서)의 것으로 통째로 "
-                                                    f"갈아 끼운다 — {alone_word('rebuild')}. 엑셀에 피벗이 있으면 멈춘다")),
-    "drop_pivots": (("--drop-pivots",), dict(action="store_true",
-                                             help="--rebuild-from 이 엑셀의 피벗을 버려도 된다 — 사람이 그렇게 답한 뒤에만 준다")),
-    "drop_design": (("--drop-design",), dict(action="store_true",
-                                             help="--rebuild-from · --sheets-from 이 엑셀에서 사람이 꾸민 차트 · 표 · 그림 · 도형 · 메모 · 입력 규칙 · 조건부 서식을 버려도 "
-                                                  "된다 — 손이 잃을 것을 대며 멈춘 뒤, 사람이 새 모양을 받아들인다고 답했을 때만 준다")),
-    "sheets_from": (("--sheets-from",), dict(default=None, metavar="파일",
-                                             help="엑셀 — 이 평문 통합 문서의 시트마다 이름이 같은 시트의 내용만 갈아 끼운다. 시트는 그대로라 "
-                                                  "다른 시트의 수식 · 피벗이 계속 가리키고, 그 시트를 원본으로 쓰는 피벗은 같은 열 · 새 끝 행까지 "
-                                                  f"다시 걸어 새로 고친다 — {alone_word('sheets')}")),
-    "ops": (("--ops",), dict(default=None, metavar="파일",
-                             help="입히는 손의 바꿀 것(행 더하기 · 칸 쓰기 · 범위 붓기 · 행 지우기 · 시트 복사 · 장 짜임 · 장 갈기 · 본문 한 절)을 UTF-8 JSON "
-                                  f"개체 하나로 준다 — 열쇠가 바꿀 것이다. 앱마다 받는 바꿀 것과 꼴을 든 파일은 아래 「--ops 의 바꿀 것」. {JSON_OPS_ALONE}")),
+                                             help=argparse.SUPPRESS)),
+    "after": (("--after",), dict(type=int, default=None, metavar="번호", help=argparse.SUPPRESS)),
+    "rebuild_from": (("--rebuild-from",), dict(default=None, metavar="파일", help=argparse.SUPPRESS)),
+    "drop_pivots": (("--drop-pivots",), dict(action="store_true", help=argparse.SUPPRESS)),
+    "drop_design": (("--drop-design",), dict(action="store_true", help=argparse.SUPPRESS)),
+    "sheets_from": (("--sheets-from",), dict(default=None, metavar="파일", help=argparse.SUPPRESS)),
+    "ops": (("--ops",), dict(default=None, metavar="파일", help=argparse.SUPPRESS)),
     "desc_opt": (("--desc",), dict(default="", help="수정 내용 — 주면 고친 뒤 올리기 미리 보기와 확인 열쇠까지 낸다")),
     "desc": (("--desc",), dict(required=True, help="수정 내용 — 편집완료 창의 글칸 · 동료가 판 이력에서 읽을 한 줄")),
     "confirm_checkin": (("--confirm",), dict(required=True, help="preview-checkin(또는 --desc 를 준 edit · change)이 낸 확인 열쇠")),
@@ -3440,15 +3428,16 @@ ARGS = {
 
 EDIT_CHANGES = {
     "replace": Change(("replace", "replace_file"),
-                      "글 일부 — 문서 글자에 꼭 한 번 나오는 조각만(한 문단 · 한 칸 안, 빈칸 수는 너그럽게). 바꾼 글은 그 자리의 서식을 "
-                      "따른다. 엑셀은 수식 칸을 안 고친다", unmeasured=("Word",)),
+                      "글 일부 — 문서 글자에 꼭 한 번 나오는 조각만(한 문단 · 한 칸 안, 빈칸 수는 너그럽게). 조각이 길거나 따옴표가 들면 UTF-8 "
+                      "파일 둘로. 바꾼 글은 그 자리의 서식을 따른다. 엑셀은 수식 칸을 안 고친다", unmeasured=("Word",)),
     "insert": Change(("insert_from", "after"),
-                     "끼워 넣기 — 평문 파일의 장(파워포인트) · 시트(엑셀)를 --after 뒤에, 본문(워드)을 끝에 옮긴다. 옮긴 장은 받는 덱의 "
-                     "디자인을 따른다", unmeasured=("Word",)),
+                     "끼워 넣기 — 평문 파일의 장(파워포인트) · 시트(엑셀)를 --after 의 뒤(0 은 맨 앞 · 안 주면 끝)에, 본문(워드)을 끝에 "
+                     "옮긴다. 옮긴 장은 받는 덱의 디자인을 따른다", unmeasured=("Word",)),
     "rebuild": Change(("rebuild_from", "drop_pivots", "drop_design"),
                       "갈아 끼우기 — 평문 파일 하나의 시트(엑셀 · 시트 사이 수식과 이름은 이 문서 안을 가리킨다) · 장(파워포인트 · "
                       f"받는 덱의 마스터와 장 크기를 입는다) · 본문(워드)으로 옛 내용을 통째로 바꾼다. {alone_word('rebuild')} · 멈추면 저장하지 않는다. "
-                      "엑셀에 피벗이 있으면 --drop-pivots 없이, 차트 · 표 · 그림 · 도형 · 메모 · 입력 규칙 · 조건부 서식이 있으면 --drop-design 없이는 멈춘다",
+                      "엑셀에 피벗이 있으면 --drop-pivots 없이, 차트 · 표 · 그림 · 도형 · 메모 · 입력 규칙 · 조건부 서식이 있으면 --drop-design 없이는 "
+                      "멈춘다 — 둘 다 손이 잃을 것을 대며 멈춘 뒤, 사람이 잃어도 된다고 답했을 때만 준다",
                       unmeasured=("Word",)),
     "sheets": Change(("sheets_from",),
                      "시트 갈아 끼우기 — 평문 통합 문서의 시트마다 이름이 같은 시트의 내용만 바꾼다. 피벗 · 다른 시트의 수식은 남고, 그 "
@@ -3456,7 +3445,7 @@ EDIT_CHANGES = {
                      "이웃 칸을 덮거나 오류 칸이 새로 나면 옛 판으로 되돌린다. 그 시트에 메모 · 입력 규칙 · 조건부 서식이 있으면 --drop-design "
                      f"없이는 멈춘다. {alone_word('sheets')}"),
     "--ops": Change(("ops",),
-                    "입히는 손의 바꿀 것 하나를 ops JSON 개체로 — 자리를 골라 그 자리만 고치고, 못 할 것은 손대기 전에 거절하고, 같은 부름을 "
+                    "입히는 손의 바꿀 것 하나를 ops JSON 개체(UTF-8 파일)로 — 자리를 골라 그 자리만 고치고, 못 할 것은 손대기 전에 거절하고, 같은 부름을 "
                     "두 번 받아도 한 번만 든다. 앱마다 받는 것은 아래 줄, 값의 꼴 · 다시 부름 · 못 고칠 까닭은 drm-office-read scripts/ 의 "
                     f"그 파일 머리. {JSON_OPS_ALONE}", unmeasured=("Word",)),
 }
@@ -3490,9 +3479,27 @@ def table_ops_lines() -> list[str]:
     return lines
 
 
+def change_forms(change: "Change") -> str:
+    """바꿀 것 하나의 깃발들과 받는 값 — ``ARGS`` 의 꼴에서 읽는다. 여러 번 줄 수 있으면 「…」."""
+    forms = []
+    for (flag, *_), kw in (ARGS[a] for a in change.flags):
+        value = kw.get("metavar") or ()
+        forms.append(" ".join([flag, *(f"<{v}>" for v in ((value,) if isinstance(value, str) else value))])
+                     + (" …" if kw.get("action") == "append" else ""))
+    return " · ".join(forms)
+
+
+def changes_map() -> str:
+    """편집 명령의 --help 끝 — 바꿀 것마다 깃발과 하는 일, --ops 의 바꿀 것, 안 잰 앱."""
+    lines = ["바꿀 것 — 「…」 는 여러 번 줄 수 있다"]
+    for key, c in EDIT_CHANGES.items():
+        lines += [f"  {key}: {change_forms(c)}", f"      {c.word}"]
+    return "\n".join([*lines, *table_ops_lines(), *([f"⚠ {unmeasured_word()}"] if unmeasured_word() else [])])
+
+
 def unmeasured_word() -> str:
-    """안 잰 앱의 바꿀 것을 한 줄로 — 표의 unmeasured 칸에서 짓는다(--ops 줄은 그 앱의 --ops 바꿀 것을 다 낸다). 없으면 빈 글자. --help 의
-    지도와 편집 명령의 --help 가 낸다."""
+    """안 잰 앱의 바꿀 것을 한 줄로 — 표의 unmeasured 칸에서 짓는다(--ops 줄은 그 앱의 --ops 바꿀 것을 다 낸다). 없으면 빈 글자. 편집
+    명령의 --help 가 낸다."""
     by_app: dict[str, list[str]] = {}
     for key, c in EDIT_CHANGES.items():
         for app in c.unmeasured:
@@ -3535,7 +3542,8 @@ FINGERS = {
     "who": Finger("문서", "ECM 이 아는 사람 · 부서 — 권한에 줄 사람을 고른다", ("query",), cmd_who),
     "open": Finger("보기", "문서를 받아 화면에 띄운다(창이 남는다 · 사람이 보는 창이라 등급 문을 안 지난다 — 글자 · 그림은 read 로)",
                    ("object_id", "allow_picker", "this_version"), cmd_open, agent=True),
-    "read": Finger("보기", "문서를 받아 글자를 뽑고 창을 닫는다 — 글자는 문서 열쇠로 남고, 같은 열쇠는 남긴 글자로 답한다",
+    "read": Finger("보기", "문서를 받아 글자를 뽑고 창을 닫는다 — 글자는 문서 열쇠로 남고, 같은 열쇠는 남긴 글자로 답한다. 고름(시트 · 범위 "
+                   "· 장 · 쪽 · 표)은 먼저 고름 없이나 --outline 으로 읽어 글 맨 위 「목차」 · 「표 목록」에서 고른다",
                    ("object_id", "allow_picker", "ai_ok", "as_file", "fresh", "this_version", "sheets", "slides", "pages", "tables", "max_cells", "range", "outline",
                     "ocr", "json"), cmd_read, agent=lambda a: prechecked(a, read_route).needs_agent,
                    check=read_route),
@@ -3570,17 +3578,14 @@ FINGERS = {
 
 
 def help_map() -> str:
-    """--help 의 지도 — 패스마다 출발 → 손가락 → 끝 · 지키는 선, 편집 패스의 바꿀 것, 안 하는 것, 종료 값. 표에서 짓는다."""
+    """--help 의 지도 — 패스마다 출발 → 손가락 → 끝 · 지키는 선, 편집 패스의 바꿀 것 이름, 안 하는 것, 종료 값. 표에서 짓는다."""
     lines = ["할 수 있는 것의 지도 — 패스(사람이 화면 하나를 열고 칸을 바꾸고 끝 단추를 누르는 단위)마다 출발 → 손가락 → 끝.",
              "되돌리기 어려운 끝(등록 · 판 올리기 · 권한 · 속성 저장)은 미리 보기가 낸 확인 열쇠로만 간다. 인자는 <명령> --help."]
     for name, ps in PASSES.items():
         lines.append(f"\n{name} — 출발: {ps.start} · 끝: {ps.end}" + (f"\n  지키는 선: {ps.guard}" if ps.guard else ""))
         lines += [f"  {cmd:<17}{f.word}" for cmd, f in FINGERS.items() if f.pass_name == name]
         if name == "편집":
-            lines += [f"  바꿀 것 {key:<9}{c.word}" for key, c in EDIT_CHANGES.items()]
-            lines += table_ops_lines()
-            if unmeasured_word():
-                lines.append(f"  ⚠ {unmeasured_word()}")
+            lines.append(f"  바꿀 것: {' · '.join(EDIT_CHANGES)} — 무엇을 하고 어떤 값을 받나는 edit --help")
     lines.append("\n안 하는 것 — 사람이 화면에서 한다")
     lines += [f"  {w}" for w in NOT_HERE.values()]
     lines.append("\n" + EXITS)
@@ -3595,8 +3600,7 @@ def parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True, metavar="<명령>")   # 명령마다의 줄은 지도(help_map)가 한 번 낸다
     for name, finger in FINGERS.items():
         changes_here = any(a in EDIT_CHANGE_ARGS for a in finger.args)
-        epilog = "\n".join([*table_ops_lines(), *([f"⚠ {unmeasured_word()}"] if unmeasured_word() else [])]) if changes_here else None
-        q = sub.add_parser(name, description=f"{finger.pass_name} — {finger.word}", epilog=epilog,
+        q = sub.add_parser(name, description=f"{finger.pass_name} — {finger.word}", epilog=changes_map() if changes_here else None,
                            formatter_class=argparse.RawDescriptionHelpFormatter)
         for key in finger.args:
             flags, kw = ARGS[key]

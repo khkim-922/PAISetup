@@ -1,8 +1,7 @@
-"""Copilot CLI 에 대화의 기록을 두고 한 가지를 묻거나 시킨다 — SDK 가 쓰는 공식 길(``--headless --stdio``, JSON-RPC)로 잠깐 띄워 답을 받고 끈다.
+"""Copilot CLI 에 고를 수 있는 모델을 묻고, 쉬는 대화를 요약해 둔다 — SDK 가 쓰는 공식 길(``--headless --stdio``, JSON-RPC)로 잠깐 띄워 답을 받고 끈다.
 
-    got = ask("sessions.checkInUse", {"sessionIds": […]})      # 그 답(``result``) — 못 띄우거나 거절하면 Failed
-    session = fork(session)                                    # 그 대화를 복제한 새 번호 — 원래 기록의 말은 그대로다
-    squeeze(session, env, model)                                      # 그 대화를 요약해 둔다 — 못 하면 Failed. 이것만 모델을 부른다. ``env`` 의 ``COPILOT_HOME`` 이 그 대화가 사는 홈이다
+    got = ask("models.list", {})                                # 그 답(``result``) — 못 띄우거나 거절하면 Failed
+    squeeze(session, env, model)                                      # 그 대화를 요약해 둔다 — 못 하면 Failed. 이것만 모델을 부른다
 
 이 이름들은 Copilot 이 「시험 중」이라 적어 둔 것이라(1.0.129 의 ``api.schema.json``) 판이 바뀌면 없어질 수 있다 — 그때는 못 한다고 말한다.
 """
@@ -20,7 +19,7 @@ from agent_copilot import command
 
 FLAGS = ("--headless", "--no-auto-update", "--stdio")
 ANSWER_S = 60      # Copilot 의 답 하나를 기다리는 끝
-CANNOT = "이 PC 의 Copilot 이 그 대화를 다루지 못했습니다"
+CANNOT = "이 PC 의 Copilot 이 시킨 것을 하지 못했습니다"
 
 
 def ask(method: str, given: dict[str, Any]) -> dict[str, Any]:
@@ -52,13 +51,6 @@ def _asked(steps: list[tuple[str, dict[str, Any]]], env: dict[str, str], seconds
     finally:
         late.cancel()
         B.end_tree(proc)
-
-
-def fork(session: str) -> str:
-    got = str(ask("sessions.fork", {"sessionId": session}).get("sessionId") or "")
-    if not got:
-        raise B.Failed(CANNOT, "새 번호가 안 왔다")
-    return got
 
 
 def squeeze(session: str, env: dict[str, str], model: str) -> None:

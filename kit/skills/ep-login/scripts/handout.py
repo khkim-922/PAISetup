@@ -14,12 +14,12 @@
 
 HANDED_OUT = {
     "ep_command.py": ("Again", "Change", "DATE_FORM", "DAY_HELP", "DAY_SECONDS", "EXIT_ARGS", "EXIT_CLASSIFIED", "EXIT_DEFAULT_APP", "EXIT_OK",
-                      "EXIT_SESSION", "EXIT_STALE", "EXIT_TOOL", "EXIT_URL", "LINE_COMMENT", "MARK_NEED", "MARK_NONE", "MARK_TAKES", "MARK_UNMEASURED", "NEXT_TOOL", "NotYet", "OUT_BYTES", "PEOPLE_FIELDS", "PEOPLE_FLAG",
+                      "EXIT_SESSION", "EXIT_STALE", "EXIT_TOOL", "EXIT_URL", "LINE_COMMENT", "MapHelp", "MARK_NEED", "MARK_NONE", "MARK_TAKES", "MARK_UNMEASURED", "NEXT_TOOL", "NotYet", "OUT_BYTES", "PEOPLE_FIELDS", "PEOPLE_FLAG",
                       "PEOPLE_FORMAT", "PEOPLE_HELP", "PEOPLE_KEYS", "SEOUL", "STALE", "STAMP_FORM", "STAMP_HELP", "Start", "Stop", "TABLE_KINDS", "WEEKDAYS", "WEEKEND",
                       "NOT_YET_HEAD", "add_command", "add_people_file", "add_table_args", "change_lines", "changes_head", "date_of", "day_of", "distinct", "doc_target", "exit_legend", "fingerprint", "finish", "fit_end",
                       "fit_groups", "fit_rows", "fit_text", "flag_dest", "gaps_of", "given", "guarded_session", "keep", "kept", "load", "map_head", "next_ep_login", "no_session", "not_yet_lines", "notes_key", "numbered_lines", "ep_session",
                       "people_mails", "people_of", "pick_start", "print_answer", "refuse_end", "refuse_foreign", "refuse_missing", "refuse_not_yet", "refuse_table_kind", "size",
-                      "split_addresses", "stamp", "stamp_of", "table_file", "text_file", "text_lines", "today_word", "utf8_out", "weekday_help", "when_help",
+                      "split_addresses", "stamp", "stamp_of", "start_usage", "table_file", "text_file", "text_lines", "today_word", "utf8_out", "weekday_help", "when_help",
                       "unique_columns", "word_answer", "write_doc", "refuse_shrinking", "Person.label"),
     "ep_session.py": ("AppError", "AppSession", "Pace", "DOMINO_SERVER", "ECM_MAIN_PAGE", "ECM_URL", "FORM_TYPE", "NoNode",
                       "NoSession", "NotOpened", "NotSeen", "OPENED_IN_ORDINARY", "OPENED_IN_SESSION", "ORDINARY_MISSING", "ORDINARY_STOOD", "OUT_BYTES", "PLAIN_UA", "Redirected", "Refusals", "SSO_FIELDS", "SSO_HANDOVER", "SSO_PAGES", "SessionExpired",

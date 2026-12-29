@@ -435,7 +435,7 @@ def table_rows(data: bytes) -> list[Row]:
     return rows
 
 
-def log_rows(data: bytes, start: int = 0) -> tuple[list[Row], int]:
+def log_rows(data: bytes, start: int) -> tuple[list[Row], int]:
     """로그의 ``start`` 자리부터를 푼 줄들과, 다 온 묶음의 끝 자리 — 다음에는 거기서부터 읽는다. 못 푸는 묶음은 건너뛴다 —
     거기서 멈추면 그 뒤의 글을 영영 못 듣는다."""
     rows: list[Row] = []

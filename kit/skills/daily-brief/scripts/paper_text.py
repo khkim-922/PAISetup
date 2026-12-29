@@ -67,6 +67,17 @@ def kind_of(line: str) -> str:
     return "head" if HEAD.match(line) else "row" if ROW.match(line) else "point" if POINT.match(line) else "para"
 
 
+def fold(top: str, mark: str, why: str) -> str:
+    """접힌 한 칸 — 화면의 접는 자리는 다 이 꼴이다. 접을 것이 없으면 글만 선다."""
+    small = f" <small>{mark}</small>" if mark else ""
+    return f'<details><summary>{top}{small}</summary><div class="why">{why}</div></details>' if why else f"<p>{top}{small}</p>"
+
+
+def row(name: str, inner: str, css: str = "") -> str:
+    """이름 하나와 그 내용 — 화면의 한 칸. 내용이 없으면 안 선다."""
+    return f'<section class="row {css}"><h2>{words(name)}</h2><div>{inner}</div></section>' if inner else ""
+
+
 def framed(title: str, body: str) -> str:
     """여는 HTML 한 장 — 검토서와 회의 한 장이 함께 쓰는 틀에 탭의 이름과 내용을 채운다."""
     return (ASSETS / "paper.html").read_text(encoding="utf-8").replace("$title", html.escape(title, quote=True)).replace("$body", body)

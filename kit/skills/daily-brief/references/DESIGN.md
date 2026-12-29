@@ -6,7 +6,7 @@
 고칠 자리의 글 하나만 더 연다:
 
 - **`DESIGN-window.md`** — 누르신 표시 · 한 틀 · 보고 맞추기 · 일정에 넣기 · 맡길 일 · 비서에게 부탁하기 · 사람별 · 결재 창 열기 · 창 곁의 손
-- **`DESIGN-report.md`** — 보고를 짓고 창을 연다 · 보고 맞춤 · 소식 · 여쭙지 않고 해 둔 일은 머리의 한 줄에 선다 · 모르는 주소에서 온 것 · 긴 보고 글은 나눠 받는다 · 비서가 아는 사용자
+- **`DESIGN-report.md`** — 보고를 짓고 창을 연다 · 보고 맞춤 · 소식 · 여쭙지 않고 해 둔 일은 머리의 한 줄에 선다 · 모르는 주소에서 온 것 · 비서가 아는 사용자
 - **`DESIGN-mail.md`** — 메일 한 장
 - **`DESIGN-unattended.md`** — 정한 시각의 보고 · 시각표와 칸 · 언제 띄우나 · 사내 세션과 스스로 로그인 · 사람의 로그인을 돌려준다 · 띄운 명령줄 · 보고 창에서 고르신 것을 받는다 · 이메일 보고 · 시계를 이 홈으로 겨누기 · 맡긴 일의 실행 · 사람 없는 실행의 문
 - **`../scripts/README.md`** — 고칠 파일을 찾는 지도. 코드에서 뽑는다
@@ -60,7 +60,7 @@
 ## 싣는 방향
 
 두 폴더는 울타리가 다르다. `scripts/` 는 메일에서 온 글을 품은 창을 다루는 손이라 표준 라이브러리와 제 폴더만 싣고 정해 둔 명령줄 몇만
-띄운다(검사 `check_window.py` 의 「홀로 선다」). `unattended/` 는 claude 를 띄우고 · 사내 중계로 본인 메일을 보내고 · 작업 스케줄러를 걸고 ·
+띄운다. `unattended/` 는 claude 를 띄우고 · 사내 중계로 본인 메일을 보내고 · 작업 스케줄러를 걸고 ·
 로그인 입구를 부른다 — 그 몫을 `scripts/` 에 섞으면 창의 울타리에 구멍이 뚫린다.
 
 - **아래 층은 위 층을 모른다** — 조각끼리 고리가 없고, 모듈 머리에서 싣는다. 함수 안에서 싣는 것은 OS 에 매인 모듈(윈도 API · 잠금) · 형제 스킬에서
@@ -107,7 +107,7 @@
 | 입구 명령의 꼴 · 내는 것 · 종료 값 | `window.py` · `ticks.py` · `prefs.py` 머리말 | 이 스킬의 `SKILL.md` · `lane.md` · `first-setup.md`(`prefs.py decline`) |
 | 사람 없는 실행의 입구(`clock.py` · `handed.py`)의 부르는 쪽 · 프로그램이 읽는 꼴 · 종료 값의 뜻 | `DESIGN-unattended.md` 「사람 없는 실행의 문」 — 명령마다 부르는 꼴 · 사람이 읽는 끝 줄은 두 입구의 머리말과 코드 | 이 스킬의 `SKILL.md` · `first-setup.md` · 설치(`adopt`) · `presses.py` · `unattended_link.py` |
 | 시계가 쓰는 창 이음 — 프로세스로 부르는 문(`window.py --sheet` · `ticks.py --presses`)과 함수로 부르는 것(누름 종류 표의 네 줄 `presses.TIMES` · `AWAY` · `ECM` · `APP`, 창의 알림 `state.sync`) | `ticks.py` · `window.py` · `presses.py` 머리말 — `--presses` 끝 줄의 머리는 `brief_const.ROUND_HEAD`, 알린 말은 `state.SYNCED` | 이 스킬 `unattended/` 의 `window_link.py`(프로세스 · 알림) · `clock_round.window_choices`(네 줄) |
-| 사람 없는 보고에 열린 명령의 꼴 · 그 판만의 경계 | 이 스킬 `unattended/` 의 `claude_launch.commands` · 띄울 때의 부탁 글(`claude_launch.PROMPT`) | 띄운 claude — 그 판에만 실리는 글이라 걸음 글(`lane.md`)에 두지 않는다 |
+| 사람 없는 보고에서 막는 명령 · 그 판만의 경계 | 이 스킬 `unattended/` 의 `unattended_const.OUTSIDE_DENY` · 띄울 때의 부탁 글(`claude_launch.PROMPT`) | 띄운 claude — 그 판에만 실리는 글이라 걸음 글(`lane.md`)에 두지 않는다 |
 | 맡긴 일의 명령 · 입력 · 기록 | `DESIGN-unattended.md` 의 `handed.py` 표와 「맡긴 일의 파일과 기록」 | `runs.py` |
 | 보고 시각표 · 규칙의 수 · 「이메일 보고」(`away`) · 「문서함 읽기」(`ecm` — 아침 보고에만 · 칸이 없으면 끔 · 읽는 자는 `state.ecm_from` 하나) · 쓰는 앱(읽는 자는 `app_choice.wanted` 하나) | 이 스킬 `unattended/`(시각표 파일 `daily-brief-schedule.json` · 앱 파일 `daily-brief-app.json` 과 `clock.py` 명령) | `state.py`(읽기만) · 창 |
 | 창 · 손이 사람에게 하는 말 | `report.js` · `render.py` · `render_*.py` · `frame_*.py` 의 이름 붙은 글 · `put_press.WORDS` · `asks.WORDS` · `runs.CANNOT` · `window_words.py` · `report_reads.py` · `ticks.py` · `prefs.py` 의 이름 붙은 글 | 사람 |

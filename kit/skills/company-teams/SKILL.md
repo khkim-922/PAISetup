@@ -1,6 +1,9 @@
 ---
 name: company-teams
 description: "사내 Teams 채팅을 찾고 읽거나, 글 · 파일 · 문서함 문서를 보내고 · 답장하고 · 올린 글을 지울 때 부른다 — 사람이 대화에서 콕 집어 시킬 때만이다. 「○○ 님이랑 그 얘기 어디까지 했지」 · 「그 방에 올라온 엑셀 봐 줘」 · 「○○ 님한테 이 파일 팀즈로 보내 줘」 · 「그 메일 요약해서 팀즈로 보내 줘」 · 「그 질문에 답장 달아 줘」 · 「Teams 로그인 이어 줘」."
+metadata:
+  work-kinds: 회사 · 채팅
+  needs-skills: ep-login · company-directory
 ---
 
 # Teams 채팅은 사람이 시킬 때만 다룬다

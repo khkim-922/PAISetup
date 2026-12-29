@@ -5,7 +5,7 @@
 # 부르는 꼴:
 #     powershell -NoProfile -ExecutionPolicy Bypass -File ordinary_edge.ps1
 #   환경변수 EP_ORDINARY_PROFILE — 볼 Edge 의 프로필 폴더. 안 주면 사람의 평소 Edge(--user-data-dir 없이 뜬 브라우저 프로세스 — 입구가 주소를
-#     넘기면 탭이 열리는 그 Edge)다. 프로필을 주는 것은 가짜 SSO 로 재는 검사(설정 저장소 _check/skills/ep-login/check_session.js)가 버리는 프로필을 볼 때뿐이다.
+#     넘기면 탭이 열리는 그 Edge)다. 프로필을 주는 것은 가짜 SSO 로 재는 검사(설정 저장소 _check/skills/ep-login/)가 버리는 프로필을 볼 때뿐이다.
 #
 # 주고받는 꼴 — 뜨면 먼저 준비 줄 {"ready":true} 하나를 낸다(UI 자동화를 다 실었다 — 부르는 쪽은 이 줄까지를 뜨는 시간으로, 그 뒤만 보기의
 #   시간으로 잰다). 그 뒤 표준 입력의 한 줄마다 한 번 본다:

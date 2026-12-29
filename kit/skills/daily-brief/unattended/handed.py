@@ -18,7 +18,6 @@ import functools
 import json
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 import threading
@@ -29,8 +28,6 @@ from typing import Any
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "scripts"), str(HERE)]   # 같은 스킬의 바탕(scripts/)을 먼저 · 곁의 모듈 — `-I` 로 돌아도 싣는다
 from secretary_base import utf8_out
-from app_choice import copilot_open
-from brief_hand import EXIT_REFUSED, REFUSED_HEAD
 import asks as A  # 작업 폴더 읽기 · 걷는 표지는 보고 창의 여는 손과 한 벌이다
 import claude_launch as L
 import coded as K
@@ -58,13 +55,6 @@ PROMPT_FILE, RESUME_FILE, WATCH_LOG = "prompt.txt", "prompt-resume.txt", "watch.
 PROMPT_TEXT = HERE / "handed-run.md"         # 실행이 받는 글의 틀 — 사람이 읽고 고치는 자리
 # 대화와 같은 판(`talk_line`)에서 막는 것은 하나 — 메일 손으로 첨부를 바로 받는 부름. 첨부는 보낸 주소를 가려 보는 손(`material.py`)으로만 받는다
 NO_ATTACHMENT = (f"--disallowedTools=Bash({C.MAIL_ATTACHMENT}),PowerShell({C.MAIL_ATTACHMENT})",)
-# Copilot 의 꼴(그 밖의 PC) — 사람의 설정(지시 글 · 스킬)은 싣되, 묻지 않고(-p 와 같다) 흐름을 JSON 줄로 낸다. 도구는 읽기 · 셸 · 편집만 보이고, 셸은
-# 입구 한 이름만 · 쓰기는 그 판의 파일 자리(띄우는 폴더) 안만 허락한다 — 임시 폴더도 뺀다. 세션은 남긴다(이어 가기)
-COPILOT_ARGS = (*TL.BASE[C.CLI_COPILOT], "--available-tools", *C.COPILOT_TOOLS, *C.COPILOT_EDIT_TOOLS,
-                "--allow-tool", C.COPILOT_GATE_RULE, "--allow-tool", "write", "--disallow-temp-dir")
-# ⚠ Copilot 의 편집 도구는 띄운 폴더와 `--add-dir` 로 더한 폴더에 다 쓴다 — 손 스킬 폴더를 더하면 입구가 「아무 인자나」로 연 손(scripts)
-#   자체를 고칠 수 있다. 그래서 스킬 글은 판 폴더의 이 자리에 사본(SKILL.md · references)으로 떠서 그것만 더한다
-DOCS_DIR = "skills"
 
 MARK_NOTES = {UNKNOWN: "바꾸는 부름을 했는데 됐는지 모를 때"}
 EXIT_OK, EXIT_ARGS, EXIT_CANNOT = 0, 2, 5
@@ -191,22 +181,7 @@ BODY_FILE = "body-{n}.txt"                      # 메일의 글 한 편 — 그 
 MARK_LINES = "\n".join(f"[일 1 · {word}]" + (f"   ← {MARK_NOTES[state]}" if state in MARK_NOTES else "") for word, state in MARK_WORDS.items())
 
 
-COPILOT_CALLS = """
-## 회사 손을 부르는 법
-
-이 실행의 셸에서 열린 명령은 입구 {gate} 뒤에 회사 손을 붙인 것뿐입니다 — 손마다 아래 머리를 경로와 따옴표까지 그대로 쓰고, 「…」 자리에 그 스킬 글이 적은 인자를 둡니다. {gate} 로 시작하지 않는 명령은 막혀 있습니다. 손을 부르는 꼴과 인자는 각 스킬의 글({skills})이 듭니다 — 스킬 글의 명령 머리(python -X utf8 -I "<이 스킬>/scripts/…")는 아래 머리로 바꿔 씁니다.
-{commands}
-글을 표준 입력으로 줘야 하는 자리(heredoc)는 PowerShell 의 here-string 을 파이프로 줍니다 — 첫 줄 「@'」와 끝 줄 「'@」 사이에 글을 두고, 끝 줄 뒤에 「 | {gate} <머리> …」를 붙입니다. 한 부름에는 {gate} 하나만 둡니다 — 「;」 · 「&&」 · 「|」 로 다른 명령을 잇지 않습니다. 「{refused}」(종료 값 {code})는 머리가 위와 달랐다는 뜻입니다 — 위 머리 그대로 다시 부릅니다. 파일(메일 본문 따위)은 편집 도구로 위 파일 자리에 씁니다 — 쓰기는 그 자리 안만 됩니다. 스킬 글은 읽기 전용 사본입니다.
-"""
-
-
-def copilot_calls(opened: list[str], skills: list[pathlib.Path]) -> str:
-    """Copilot 판의 실행이 받는 글에 더하는 절 — `opened` 는 권한 파일의 열린 꼴이다."""
-    return COPILOT_CALLS.format(gate=C.HAND_GATE, refused=REFUSED_HEAD, code=EXIT_REFUSED, skills=" · ".join(f"{d.as_posix()}/SKILL.md" for d in skills) or "회사 메일 스킬 company-mail",
-                                commands="\n".join(f"- {C.HAND_GATE} {c.replace(' *', ' …')}" for c in opened))
-
-
-def prompt_of(tasks: list[dict[str, Any]], left: dict[int, str], files: pathlib.Path, made: pathlib.Path, home: pathlib.Path, calls: str = "") -> str:
+def prompt_of(tasks: list[dict[str, Any]], left: dict[int, str], files: pathlib.Path, made: pathlib.Path, home: pathlib.Path) -> str:
     """실행이 받는 글 — 틀(`PROMPT_TEXT`)의 자리를 채운다. `left` 는 모델이 할 일(번호 → 여기까지 해 본 것)이고 그 차례로 싣는다. 번호는 맡긴 일의 번호
     그대로고 값은 손대지 않는다."""
     blocks = "\n".join(TASK_BLOCK.format(n=n, kind=t["kind"], line=t["line"], title=t["card"]["title"],
@@ -216,11 +191,11 @@ def prompt_of(tasks: list[dict[str, Any]], left: dict[int, str], files: pathlib.
                                          lines="\n".join(f"  > {x}" for x in t["card"]["lines"]) or "  > (없음)")
                        for n, t in ((n, tasks[n - 1]) for n in left))
     text = PROMPT_TEXT.read_text(encoding="utf-8")
-    material = L.material_command(home, True).removesuffix("*") + "keep --only --mail <메일 번호>"
+    material = L.material_command(home) + " keep --only --mail <메일 번호>"
     # 맡긴 일이 맨 끝이다 — 카드의 글에 든 「{…}」을 또 채우지 않는다
     for key, value in (("{count}", str(len(left))), ("{files}", files.as_posix()), ("{made}", made.as_posix()),
                        ("{now}", tm.seoul(tm.utc_now(), "%Y-%m-%d %H:%M")), ("{marks}", MARK_LINES), ("{close}", CLOSE_WORD),
-                       ("{next}", NEXT_WORD), ("{material}", material), ("{calls}", calls), ("{tasks}", blocks)):
+                       ("{next}", NEXT_WORD), ("{material}", material), ("{tasks}", blocks)):
         text = text.replace(key, value)
     return text
 
@@ -351,34 +326,11 @@ def run_cli(rec: dict[str, Any]) -> LB.Cli:
     return LB.Cli(rec["cli"], pathlib.Path(rec["program"]))
 
 
-def skill_docs(skills: list[pathlib.Path], dest: pathlib.Path) -> list[pathlib.Path]:
-    """손 스킬의 글(SKILL.md · references)을 `dest` 아래 스킬 이름 폴더로 새로 뜬다(`DOCS_DIR` 의 까닭). 내는 것 — 뜬 폴더들."""
-    got = []
-    for d in skills:
-        to = dest / d.name
-        shutil.rmtree(to, ignore_errors=True)
-        to.mkdir(parents=True)
-        if (d / "SKILL.md").is_file():
-            shutil.copy2(d / "SKILL.md", to / "SKILL.md")
-        if (d / "references").is_dir():
-            shutil.copytree(d / "references", to / "references")
-        got.append(to)
-    return got
-
-
-def runner(home: pathlib.Path, here: pathlib.Path, rec: dict[str, Any], hand: pathlib.Path) -> tuple[LB.Line, dict[str, str], str, str]:
-    """그 판을 띄울 (모델 자리만 빈 명령줄, 환경, 받는 글에 더할 절, 띄울 폴더). Claude 와, 대화를 다 허락해 두신 Copilot 은 작업 폴더에서 대화와 같은
-    허락으로 띄운다. 그 밖의 Copilot 은 회사 손을 「아무 인자나」로 연 권한 파일 · 입구 이름표 · 스킬 글 사본을 판 폴더(`here`)에 짓고 그 판의 파일
-    자리(`files`)에서 띄운다 — 쓰기가 그 자리에 갇힌다."""
+def runner(rec: dict[str, Any]) -> tuple[LB.Line, dict[str, str]]:
+    """그 판을 띄울 (모델 자리만 빈 명령줄, 환경) — 누르신 것이 승인이라 대화에서 「네」까지 받은 것과 같은 허락으로 띄운다."""
     cli = run_cli(rec)
-    env = TL.talk_env(dict(os.environ), cli.kind, C.RUNNER_HEADER_VALUE)
-    if cli.kind != C.CLI_COPILOT or copilot_open():
-        return LB.Line([str(cli.path), *TL.base_args(cli.kind), *(() if cli.kind == C.CLI_COPILOT else NO_ATTACHMENT)], []), env, "", rec["work"]
-    p = L.places(hand, home)
-    opened, docs = L.hand_commands(p), skill_docs(L.skill_dirs(p), here / DOCS_DIR)
-    st.write_json(here / C.HAND_POLICY_FILE, {"permissions": {"allow": [f"Bash({c})" for c in opened], "deny": [f"Bash({C.MAIL_ATTACHMENT})"]}})
-    return (LB.Line([str(cli.path), *COPILOT_ARGS], ["--add-dir", str(here / DOCS_DIR), "--add-dir", str(pathlib.Path(rec["work"]) / MADE_DIR)]),
-            LB.gate_env(env, LB.write_gate(here, C.HAND_POLICY_FILE)), copilot_calls(opened, docs), rec["files"])
+    flags = [*TL.BASE[cli.kind], *TL.unasked(cli.kind)] if cli.kind == C.CLI_COPILOT else [*TL.base_args(cli.kind), *NO_ATTACHMENT]
+    return LB.Line([str(cli.path), *flags], []), TL.talk_env(dict(os.environ), cli.kind, C.RUNNER_HEADER_VALUE)
 
 
 def converse(home: pathlib.Path, run_id: str, rec: dict[str, Any], hand: pathlib.Path, tasks: list[dict[str, Any]],
@@ -407,14 +359,14 @@ def stretch(home: pathlib.Path, run_id: str, rec: dict[str, Any], hand: pathlib.
     마친 실행은 하다 만 일이 없고 사내 세션이 살았을 때만 같은 세션을 `RESUME_MOST` 번까지 잇는다. 내는 것은 `converse` 와 같다."""
     here, files, cli = run_dir(home, run_id), pathlib.Path(rec["files"]), run_cli(rec)
     tries, resumed, given_path = LB.model_tries(run, cli), 0, here / PROMPT_FILE
-    line, env, calls, cwd = runner(home, here, rec, hand)
-    given_path.write_text(prompt_of(tasks, left, files, pathlib.Path(rec["work"]) / MADE_DIR, home, calls), encoding="utf-8")
+    line, env = runner(rec)
+    given_path.write_text(prompt_of(tasks, left, files, pathlib.Path(rec["work"]) / MADE_DIR, home), encoding="utf-8")
 
     def start(model: list[str]) -> tuple[int, str | None, bool]:
         """그 모델로 한 번 — (종료 값, 끝, 이 계정에 안 여는 단계인가)."""
         cmd = [*line.with_model(model), *(TL.resumed_args(cli.kind, session) if session else [])]
         before = err_size(here)
-        code, end = run_once(home, run_id, cmd, cwd, env, given_path, TL.CEILING_S - (datetime.now() - began).total_seconds(), resumed, LB.model_word(model))
+        code, end = run_once(home, run_id, cmd, rec["work"], env, given_path, TL.CEILING_S - (datetime.now() - began).total_seconds(), resumed, LB.model_word(model))
         return code, end, code != 0 and LB.tier_refused(err_since(here, before))
     while True:
         (code, end, _), tries = LB.step_down(tries, start, lambda got: got[2])

@@ -98,12 +98,18 @@ def _copilot(home: pathlib.Path) -> Side:
 
 
 def copilot_account() -> str:
-    """Copilot CLI 에 로그인한 계정 — 안 했거나 못 읽으면 "". 설정 파일의 `//` 줄은 덜고 읽는다."""
+    """Copilot CLI 가 지금 쓰는 계정 — 로그인을 안 했거나 못 읽으면 ""."""
+    return (copilot_config().get("lastLoggedInUser") or {}).get("login") or ""
+
+
+def copilot_config() -> dict:
+    """Copilot CLI 가 로그인을 적어 두는 설정 파일 — 없거나 못 읽으면 빈 것. `//` 줄은 덜고 읽는다."""
     try:
         text = (copilot_home() / COPILOT_LOGIN).read_text(encoding="utf-8-sig")
-        return (json.loads("\n".join(x for x in text.splitlines() if not x.lstrip().startswith("//"))).get("lastLoggedInUser") or {}).get("login") or ""
-    except (OSError, ValueError, AttributeError):
-        return ""
+        got = json.loads("\n".join(x for x in text.splitlines() if not x.lstrip().startswith("//")))
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def sides(home: pathlib.Path) -> dict[str, Side]:

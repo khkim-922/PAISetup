@@ -52,8 +52,7 @@
   데이터 시트 수식이 그 파일의 다른 시트를 가리키면 옮긴 뒤 임시 사본으로의 연결이 섰고, 손이 멈춰 옛 판으로 되돌린 창을 저장한 파일에는
   바깥 연결이 없었다
 - 이 PC 의 워드는 COM 저장이 멈춰 고치는 손의 워드 갈래(조각 바꾸기 · 본문 끝 끼워 넣기 · 갈아 끼우기의 저장)를 안 쟀다
-- 이 PC 에서 `New-Object -ComObject PowerPoint.Application` 은 `CO_E_SERVER_EXEC_FAILURE` 로 지고 창 없는 프로세스가 남았다 — 시험
-  덱은 python-pptx 로 짓는다(검사의 `_make_decks`)
+- 이 PC 에서 `New-Object -ComObject PowerPoint.Application` 은 `CO_E_SERVER_EXEC_FAILURE` 로 지고 창 없는 프로세스가 남았다
 
 ## 회사에서 잰 것 — 시트 갈아 끼우기 (2026-12-04)
 
@@ -423,6 +422,6 @@
   같은 이름으로 띄워, 창 닫기만 보내면 멈춘 창 프로세스와 곁 프로세스가 남는다. 이 PC 는 pdf 기본 앱(`UserChoice`)이 비어
   `HKCR\.pdf` 의 `Acrobat.Document.DC` 로만 열렸다. 기본 앱을 Acrobat 으로 고르고(`UserChoiceLatest` `Acrobat.Document.DC`) 생성형 AI 기능까지
   끈 뒤에도 같은 멈춤이 났다(2026-12-07 · 네 판) — 기본 앱 · AI 요약 띠는 원인이 아니다. 회사 PC 의 Reader DC 32-bit(`AcroRd32.exe`)와 다른
-  프로그램이라, 진짜 Acrobat 닫기 판정은 그 Reader 를 계약 프로그램으로 재고 다른 프로그램에서는 안 잰다(`check_ecm.py` 의 `CONTRACT_PDF_APP`)
+  프로그램이다
 - 받은 파일을 셸로 다시 열면 떠 있는 Reader 에 파일을 넘기는 길이 DDE 라 Reader 가 「Acrobat failed to send a DDE command」 오류 창을
   띄우고 멈췄다

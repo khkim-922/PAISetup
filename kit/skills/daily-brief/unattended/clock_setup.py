@@ -46,7 +46,7 @@ NO_CLI = ("띄울 명령줄을 못 찾았다{where} — Claude Code(claude)도 G
           "띄운다 — VS Code 확장만 깐 PC 면 확장 폴더의 resources/native-binary/claude.exe 를 --claude 로, Copilot CLI 는 그 자리를 --copilot 으로 준다")
 APP_NONE = "⚠ 지금은 이 AI 로 보고가 서지 않는다 — {why}"
 APP_ASK = "[쓰는 AI — 여쭤야 한다: {question} — 고르신 대로 clock.py copilot on(Copilot) · off(그 밖)를 부른 뒤 이 명령을 다시 준다]"
-REQUESTS = "  Copilot 으로 띄운다 — 보고 한 번마다 쓰시는 Copilot 의 AI 크레딧이 든다(날마다 보고 시각마다 한 번)"
+REQUESTS = "  Copilot 으로 띄운다 — 보고 한 번마다 쓰시는 Copilot 의 AI 크레딧이 든다(날마다 보고 시각마다 한 번). Copilot 은 보내기 · 일정 · 결재 같은 바꾸는 명령을 앱이 막아 주지 못해, 하지 말라는 말로만 지킨다"
 CLOCK_MISSING = "  ⚠ 시계가 안 걸려 있어 이 보고는 안 뜬다. 다음: clock.py register"
 ADOPT_SKIPPED = {"unchosen": "[시계 — 걸 것이 없다: 시계가 안 걸려 있고 보고 시각표도 없다]",
                  "present": "[시계 — 이미 걸려 있다]",
@@ -128,16 +128,16 @@ def set_line(times: list[str], cli: LB.Cli) -> str:
 
 
 def show_brief_plan(home: pathlib.Path, times: list[str], cli: LB.Cli, hand: pathlib.Path | None) -> None:
-    """걸면 띄울 것 — 명령 · 보고 시각의 로그인 명령 · 열린 명령 · 막은 명령(`--dry-run`). Copilot 이면 열린 명령은 입구가 거르는 꼴이다."""
+    """걸면 띄울 것 — 명령 · 보고 시각의 로그인 명령 · 막은 명령(`--dry-run`)."""
     cli, _ = LB.line_now(home, cli)
-    line, settings, _ = L.plan({"times": times}, cli, hand, home)
+    line, settings, _ = L.plan({"times": times}, cli, home)
     cmd = line.with_model(LB.model_tries(C.FOR_REPORT, cli)[0])
     print(f"[보고 예약 — {BW.window_words(BS.windows(times, tm.utc_now()))} 띄운다({BW.LOGIN_WORDS}): {shown(cmd)} < {home / C.LAUNCH_PROMPT_FILE}]")
     print("  보고 시각의 로그인: " + (shown(login) if (login := SL.login_command(hand)) else BW.LOGIN_MISSING))
-    print("  열린 명령: " + " | ".join(settings["permissions"]["allow"]))
-    print("  막은 명령: " + " | ".join(settings["permissions"]["deny"]))
     if cli.kind == C.CLI_COPILOT:
         print(REQUESTS)
+    else:
+        print("  막은 명령: " + " | ".join(settings["permissions"]["deny"]))
 
 
 def app_for(home: pathlib.Path, args) -> tuple[dict[str, str | None], bool]:

@@ -162,8 +162,8 @@ Unregister-ScheduledTask -TaskPath '\mail-secretary\' -TaskName daily-brief -Con
 Unregister-ScheduledTask -TaskPath '\' -TaskName company-teams-bot -Confirm:$false -ErrorAction SilentlyContinue
 ```
 
-에이전트의 설정과 기록(부르는 이름 · 켠 방 · 답한 때 · 업무 모드의 대화 번호 · 다른 분의 에이전트와 주고받은 부탁의 글과 파일 · 여럿이 함께 하는 일의 한 장과 함께 하는 분 · 맡기신 일의 한 장과 그 일로 여쭙고 답하신 말 · 에이전트의 아이콘 그림 · 웹 Teams 의 로그인 — 방의 채팅 글은 없다)은 `%LOCALAPPDATA%\company-teams-ai` 에, D 드라이브로 옮긴 사내 PC 는
-`D:\paisetup-data\company-teams-ai` 에 남는다. 남겨 두면 다시 설치할 때 켜 둔 그대로 이어지고, PC 를 반납할 때는 지운다. 업무 모드로 나눈 말은 Claude · Copilot 이 제 대화 기록에 둔다. 다른 분께 받은 파일과 함께 쓰던 폴더는 작업 폴더의 `함께` 에 남는다.
+에이전트의 설정과 기록(부르는 이름 · 켠 방 · 답한 때 · 방마다 보낸 에이전트의 파견서와 대화 번호 · 여쭌 말과 전한 말 · 아직 못 올린 글 · 방에서 받은 파일과 그림 · 새 대화에 넘긴 글 · 에이전트의 아이콘 그림 · 웹 Teams 의 로그인)은 `%LOCALAPPDATA%\company-teams-ai` 에, D 드라이브로 옮긴 사내 PC 는
+`D:\paisetup-data\company-teams-ai` 에 남는다. 남겨 두면 다시 설치할 때 켜 둔 그대로 이어지고, PC 를 반납할 때는 지운다. 에이전트와 나눈 말과 그때 읽은 방의 글은 Claude · Copilot · Codex 가 제 대화 기록에 둔다.
 
 에이전트의 이름과 아이콘을 등록했으면 회사 계정과 Teams 에 앱이 남는다. 이 폴더를 지우기 전에 AI 에게 「에이전트 이름과 아이콘 걷어 줘」라고 하면 붙인 방에서 에이전트를 빼고 앱 · 에이전트 · 비밀 키를 함께 지운다. 폴더를 먼저 지웠으면
 [Teams 개발자 포털](https://dev.teams.microsoft.com)의 Apps 와 Bot management 에서, 회사 계정 쪽은 [Entra 앱 등록](https://entra.microsoft.com)에서 손으로 지운다.
@@ -213,8 +213,8 @@ Remove-Item -LiteralPath 'D:\paisetup-data' -Recurse -Force
 
 | `hooks` 의 이벤트 | 지울 줄 |
 |---|---|
-| `PreToolUse` | `shell-slip` · `lane-resume` |
-| `PostToolUse` | `utf8-bom` |
+| `PreToolUse` | `shell-slip` · `lane-resume` · `lane-launch` |
+| `PostToolUse` | `utf8-bom` · `review-fix-note` |
 | `UserPromptSubmit` | `stall-note` |
 
 ### 워드의 PDF 변환 안내

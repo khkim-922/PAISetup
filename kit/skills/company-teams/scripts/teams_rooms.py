@@ -4,7 +4,7 @@
 
     conv, names = people_in("나", messages, rooms)   # (방 열쇠, 사람이 알아볼 그 방의 이름) — 캐시에 없는 방이면 Refused
     conv = room_key(room)                            # 사람이 부른 말을 방 열쇠로
-    here = posted(messages)                          # 사람이 올린 글 — 글자가 든 것은 texts, 파일 이름까지 보일 수 있는 것은 shown, 나머지는 wordless
+    here = posted(messages)                          # 사람이 올린 글 — 글자나 파일 이름을 보일 수 있는 것은 shown, 나머지는 wordless
     ids = ids_in(conv, messages, rooms)              # 그 방 사람의 이름 → 회사 계정 id
     when = stamp(message.at)                         # 앱 화면과 같은, 이 PC 의 시각
 """
@@ -40,10 +40,6 @@ def stamp(ms: float) -> str:
 def posted(ms: list[T.Message]) -> list[T.Message]:
     """사람이 올려 지금도 서 있는 글 — 글자가 없는 그림 · 파일도 든다."""
     return [m for m in ms if not m.deleted and not m.kind.startswith(SYSTEM_PREFIX) and (m.text or not m.kind.startswith(CALL_PREFIX))]
-
-
-def texts(ms: list[T.Message]) -> list[T.Message]:
-    return [m for m in posted(ms) if m.text]
 
 
 def shown(ms: list[T.Message]) -> list[T.Message]:

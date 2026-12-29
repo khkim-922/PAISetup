@@ -1,6 +1,8 @@
 ---
 name: memory-stocktake
 description: "메모리 폴더(홈 `~/.claude/projects/<슬러그>/memory/` · 저장소 `memory/<이름>/`)를 통째로 훑어 걷고 · 옮기고 · 제 층으로 올릴 때 부른다 — 목차에 끝난 인계가 둘 넘게 보이거나, 세션 훅이 목차 한도를 알리거나, 메모리를 쓰려는데 같은 뿌리의 장이 이미 둘일 때. 사용자 말로는 「메모리 정리」 · 「메모리 쌓였다」 · 「기억 좀 치우자」. 한 줄의 층은 norm-design 이, 인계 한 장은 session-handover 가 든다."
+metadata:
+  work-kinds: 지시 글
 ---
 
 # 메모리를 통째로 훑는다

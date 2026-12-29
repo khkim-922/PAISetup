@@ -1,20 +1,17 @@
-"""보고와 맡긴 일을 어느 앱(Claude · Copilot)의 어느 모델로 띄우나를 정한다 — 고르신 앱이 없으면 다른 앱으로 안 넘기고 못 띄운다고 하며, Copilot 이 그 모델을 안 열면 한 단계씩 내려가고, Copilot 이 부를 명령의 입구를 깐다. 보고
+"""보고와 맡긴 일을 어느 앱(Claude · Copilot)의 어느 모델로 띄우나를 정한다 — 고르신 앱이 없으면 다른 앱으로 안 넘기고 못 띄운다고 하며, Copilot 이 그 모델을 안 열면 한 단계씩 내려간다. 보고
 띄우기 · 맡긴 일 · 시계 걸기가 함께 쓴다.
 
     cli = pick_cli(given, saved, want) · cli, ok = line_now(folder, saved)
     got, tries = step_down(model_tries(run, cli), start, refused)
-    env = gate_env(child_env(dict(os.environ), kind), write_gate(folder, policy_name))"""
+    env = child_env(dict(os.environ), kind)"""
 
 from __future__ import annotations
 
 import argparse
-import os
 import pathlib
 import re
-import shlex
 import shutil
 import subprocess
-import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import NamedTuple, TypeVar
@@ -168,43 +165,6 @@ def step_down(tries: list[list[str]], start: Callable[[list[str]], T], refused: 
 def model_word(args: list[str]) -> str:
     """띄운 모델의 이름 — claude 는 모델, Copilot 은 「Copilot Fusion 단계」, 안 댔으면 빈 글."""
     return f"{FUSION_NAME} {args[-1]}" if "--fusion-tier" in args else args[-1] if args else ""
-
-
-def gate_python() -> str:
-    """입구를 돌릴 파이썬 — 창 없는 판(pythonw)이면 곁의 python 이다. 입구는 셸에 출력을 돌려줘야 한다."""
-    exe = pathlib.Path(sys.executable)
-    console = exe.with_name("python.exe")
-    return str(console) if exe.name.lower() == "pythonw.exe" and console.is_file() else str(exe)
-
-
-def write_gate(folder: pathlib.Path, policy_name: str) -> pathlib.Path:
-    """입구의 이름표를 `folder/HAND_GATE_DIR` 에 새로 쓰고 그 폴더를 낸다. 권한 파일의 자리는 이름표가 제 자리에서 짓는다 — 모델이 바꿀 환경값을 안 거친다.
-    ⚠ Windows 의 이름표는 .ps1 이다 — .cmd 는 cmd.exe 가 인자를 한 번 더 읽어, 빈칸 없는 인자에 든 `&` · `|` 가 입구를 거치지 않은 명령이 된다.
-    ⚠ 그 안에서 파이프와 콘솔을 UTF-8 로 세운다 — PowerShell 5.1 은 파이프로 넘기는 글을 ASCII 로 바꿔 한글이 깨진다."""
-    here = folder / C.HAND_GATE_DIR
-    here.mkdir(parents=True, exist_ok=True)
-    gate = pathlib.Path(__file__).resolve().with_name(C.HAND_GATE_SCRIPT)
-    if sys.platform == "win32":
-        def ps(text: str) -> str:
-            return "'" + text.replace("'", "''") + "'"
-        body = ("$OutputEncoding = [System.Text.UTF8Encoding]::new($false)\r\n"
-                "try { [Console]::OutputEncoding = $OutputEncoding } catch {}\r\n"
-                f"$input | & {ps(gate_python())} -X utf8 -I {ps(str(gate))} --policy (Join-Path $PSScriptRoot {ps('..\\' + policy_name)}) @args\r\n"
-                "exit $LASTEXITCODE\r\n")
-        (here / f"{C.HAND_GATE}.ps1").write_bytes(b"\xef\xbb\xbf" + body.encode("utf-8"))
-    else:
-        body = (f'#!/bin/sh\nexec {shlex.quote(gate_python())} -X utf8 -I {shlex.quote(str(gate))} '
-                f'--policy "$(dirname "$0")/../{policy_name}" "$@"\n')
-        shim = here / C.HAND_GATE
-        shim.write_text(body, encoding="utf-8")
-        shim.chmod(0o755)
-    return here
-
-
-def gate_env(env: dict[str, str], gate_dir: pathlib.Path) -> dict[str, str]:
-    """입구의 이름표 폴더를 PATH 맨 앞에 둔 환경 — 셸이 「brief-hand」를 그 이름표로 찾는다."""
-    key = next((k for k in env if k.upper() == "PATH"), "PATH")
-    return {**env, key: os.pathsep.join([str(gate_dir), *([env[key]] if env.get(key) else [])])}
 
 
 def _loopback_proxy(env: dict[str, str]) -> bool:

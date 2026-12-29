@@ -1,27 +1,55 @@
-"""Copilot 으로 짓는 사람 없는 보고가 부르는 명령을 하나씩 거른다 — 권한 파일의 열린 꼴에 맞고 막은 꼴에 안 맞는 것만 돌리고, 아니면 돌리지 않았다는 말과 종료 값 126 으로 막는다. 입구 이름은 brief-hand 이고, 권한 파일은 Claude 가
-`--settings` 로 받는 것과 같은 파일이다.
+"""Teams 의 다른 방에 보낸 에이전트에게 열어 줄 수 있는 회사 스킬의 읽는 명령을 표로 들고, 부르려는 명령이 연 꼴에 맞고 막은 꼴에 안 맞는지 가른다. 나의 Teams 에이전트
+(company-teams-agent)만 쓴다: 정한 시각의 보고와 맡긴 일은 사람이 건 자기 일이라 대화와 같은 허락으로 돈다.
 
-    python -X utf8 -I brief_hand.py --policy <권한 파일> [--check] <명령> <인자> …
-
-이름표(`brief-hand.ps1` · `brief-hand`)가 `--policy` 를 앞에 붙여 부른다 — 모델이 붙인 `--policy` 는 명령의 일부가 되어 안 맞는다.
-`--check` 는 돌리지 않고 판정만 낸다(열림 0 · 막힘 1).
-종료 값 — 돌린 명령의 종료 값 · 막혔으면 126 · 권한 파일을 못 읽었으면 125 · 열린 명령을 띄우지 못했으면 127."""
+    opens = commands(places)                 # 열린 꼴 — 끝의 「 *」는 뒤에 인자가 온다
+    ok = allowed(["python", …], policy)      # policy 는 {"permissions": {"allow": ["Bash(…)"], "deny": […]}}
+"""
 
 from __future__ import annotations
 
 import fnmatch
 import json
-import subprocess
-import sys
+import pathlib
 
-EXIT_REFUSED, EXIT_NO_POLICY, EXIT_NOT_FOUND = 126, 125, 127
+import unattended_const as C
+
 RULE_HEAD, RULE_TAIL = "Bash(", ")"
 ANY_TAIL = " *"                          # 열린 꼴 끝의 「 *」 — 뒤에 인자가 와도 되고, 명령만 써도 된다(Claude 의 권한 규칙과 같은 뜻)
 QUOTED_IF = (" ", "\t", "/", "\\")       # 이 글자가 든 낱말은 따옴표에 싸서 잰다 — 열린 꼴은 경로를 「"C:/…"」 꼴로 싸 둔다
-REFUSED_HEAD = "brief-hand: 이 명령은 열린 꼴이 아니라 돌리지 않았다"   # 이 말의 머리와 `EXIT_REFUSED` 를 Copilot 의 부탁 글 둘이 댄다
-REFUSED = (REFUSED_HEAD + " — 부탁 글의 열린 명령 꼴 그대로(경로 · 따옴표까지) 「brief-hand」 뒤에 "
-           "적고, 다른 명령을 잇지 않는다: {text}")
+# 손의 자리 이름 → 읽는 명령. 감긴 문서를 읽는 손 `drm` 은 PowerShell 이라 따로 선다(`drm_command`)
+READS = {"mail": ("session *", "folders *", "rules *", "list *", "read *", "read-many *", "summary *", "search *"),
+         "directory": ("find *",),
+         "calendar": ("show *", "calendars *", "event *", "preview *"),      # preview 는 값과 열쇠만 낸다 — 일정은 안 바뀐다
+         "meeting": ("mine *", "free *", "rooms *"),
+         "identity": ("lookup *",),                                          # show · pull 은 로그인 손을 띄운다
+         "approval": ("box *", "read *", "leaves *"),
+         "ecm": ("read *", "search *")}
 
+
+# ── 읽는 명령의 표 ───────────────────────────────────────────────────────────
+
+def run(script: pathlib.Path) -> str:
+    """그 파이썬 스크립트를 부르는 명령의 머리. 경로는 「C:/…」 꼴로 따옴표에 싼다 — Git Bash 와 파이썬이 함께 읽는다."""
+    return f'python -X utf8 -I "{script.as_posix()}"'
+
+
+def shown_head(skill: pathlib.Path) -> str:
+    """감긴 문서를 읽는 스킬이 내준 부르는 머리(`DRM_VALUES` 의 `call`) — 모델이 그 스킬 글대로 칠 꼴이다. 못 읽으면 빈 글자(그 명령을 안 연다)."""
+    try:
+        head = json.loads((skill / pathlib.Path(*C.DRM_VALUES)).read_text(encoding="utf-8-sig")).get("call")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return " ".join(head) if isinstance(head, list) and all(isinstance(w, str) for w in head) else ""
+
+
+def commands(p: dict[str, pathlib.Path]) -> list[str]:
+    """그 자리들(`claude_launch.places`)에서 여는 읽는 명령."""
+    got = [f"{run(p[name])} {r}" for name, reads in READS.items() if name in p for r in reads]
+    head = shown_head(p["drm_skill"]) if "drm" in p else ""
+    return [*got, *([f'{head} "{p["drm"].as_posix()}" *'] if head else []), f"{run(p['reader'])} *"]
+
+
+# ── 대는 자 ─────────────────────────────────────────────────────────────────
 
 def rules(policy: dict, key: str) -> list[str]:
     """권한 파일의 한 갈래(allow · deny)에서 `Bash(…)` 의 안쪽만."""
@@ -49,36 +77,3 @@ def allowed(tokens: list[str], policy: dict) -> bool:
     if any(fnmatch.fnmatchcase(t, d) for d in rules(policy, "deny") for t in (quoted, plain)):
         return False
     return any(opened(quoted, a) for a in rules(policy, "allow"))
-
-
-def main(argv: list[str]) -> int:
-    if len(argv) < 2 or argv[0] != "--policy":
-        print("brief-hand: --policy <권한 파일> 이 맨 앞에 없다", file=sys.stderr)
-        return EXIT_NO_POLICY
-    try:
-        with open(argv[1], encoding="utf-8-sig") as f:
-            policy = json.load(f)
-        if not isinstance(policy, dict):
-            raise ValueError("꼴")
-    except (OSError, ValueError) as exc:
-        print(f"brief-hand: 권한 파일을 못 읽었다 — {exc}", file=sys.stderr)
-        return EXIT_NO_POLICY
-    rest = argv[2:]
-    check = bool(rest) and rest[0] == "--check"
-    tokens = rest[1:] if check else rest
-    ok = allowed(tokens, policy)
-    if check:
-        return 0 if ok else 1
-    if not ok:
-        print(REFUSED.format(text=rendered(tokens)[0]), file=sys.stderr)
-        return EXIT_REFUSED
-    sys.stdout.flush()
-    try:
-        return subprocess.run(tokens, check=False).returncode
-    except OSError as exc:
-        print(f"brief-hand: {tokens[0]} 을 띄우지 못했다 — {exc}", file=sys.stderr)
-        return EXIT_NOT_FOUND
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

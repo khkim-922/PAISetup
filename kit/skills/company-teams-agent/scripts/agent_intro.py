@@ -1,4 +1,4 @@
-"""에이전트가 방에서 처음 말할 때 누구의 에이전트인지 밝히는 한 줄 — 사람이 읽고, 다른 분의 에이전트도 이 줄로 누구의 에이전트인지 안다.
+"""에이전트가 처음 하는 말 — 방에서 처음 말할 때 누구의 에이전트인지 밝히는 한 줄과, 켠 사람과의 1:1 방에 서는 첫 인사.
 
 부르는 꼴::
 
@@ -6,12 +6,10 @@
     met(bot, conv)                       # 소개가 그 방에 섰다고 적는다
     spoke(bot, conv)                     # 이 방에서 소개한 적이 있나
     text = hello()                       # 켠 사람과의 1:1 방에 처음 하는 인사 — 부르는 법을 든다. 이미 했거나 켠 사람의 이름을 아직 모르면 ""
-    whose(messages)                      # {글을 보낸 에이전트: 켠 사람의 이름} — ``sender_of(m)`` 이 열쇠다
+    name = owner_name()                  # 두 말에 들어가는 켠 사람의 이름 — 모르면 ""
 """
 
 from __future__ import annotations
-
-import re
 
 import agent_home as H
 import agent_marks as M
@@ -27,13 +25,10 @@ MET = "met.json"      # 소개한 방 → 그때의 앱 번호(등록 전이면 
 LINE = "안녕하세요. {owner} 님의 Teams 에이전트 {name}입니다."
 HELLO = LINE + """
 
-- **이 방**에서는 그냥 적으시면 됩니다.
-- **다른 방**에서는 「!{name} 내일 일정 뭐야」처럼 느낌표와 이름으로 불러 주세요.
-- **일 시키기:** 「견적 비교표 만들어 줘」
-- **다른 분께 맡기기:** 「김민수 님께 자료 받아서 챙겨 줘」. 보내기 전에 여기서 먼저 여쭙니다.
-- 부르지 않아도 끼어들게 하시려면 그 방에서 「!{name} 자유롭게 끼어들어」
-- 더 궁금하시면 「어떻게 써?」라고 물어보세요."""
-SAID = re.compile(re.escape(LINE).replace(r"\{owner\}", r"(.{1,60}?)").replace(r"\{name\}", r".{1,60}?"))
+- **여기서는** 그냥 적으시면 됩니다. 이 PC 의 AI 에게 시키신 것처럼 찾고, 만들고, 보냅니다.
+- **다른 방에 보내기:** 「노무 문의 방에 안내 에이전트 보내서 사규 폴더 보고 답하게 해 줘」. 조건을 바꾸거나 거두는 것도 여기서 말로 하시면 됩니다.
+- **다른 방에서 부르기:** 「!{name} 이 얘기 정리해 줘」
+- 보낸 에이전트가 막히면 여기서 여쭙니다. 하던 것을 끊으시려면 그 방에 「멈춰」라고 적어 주세요."""
 
 
 def _name(bot: str, conv: str) -> str:
@@ -71,11 +66,3 @@ def hello() -> str:
 def met(bot: str, conv: str) -> None:
     with S.HELD:
         S.save(of_bot(bot, MET), {**S.load(of_bot(bot, MET), {}), conv: _as(bot, conv)})
-
-
-def sender_of(m: T.Message) -> str:
-    return m.by or m.sender
-
-
-def whose(messages: list[T.Message]) -> dict[str, str]:
-    return {sender_of(m): said[1] for m in messages if not m.mine and M.any_bot(m.own) and (said := SAID.search(m.own))}

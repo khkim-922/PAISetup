@@ -35,13 +35,5 @@ your whole contract.
   the source next to it), **one row per finding outside your ownership with the command that reproduces it on the tree**,
   plus anything else the parent should read before accepting. The report is the one text
   sure to be in front of the parent at harvest — the skill may not be reopened then.
-- Below that table, print this line verbatim as the report's last line — it is the parent's gauge, carried by the report
-  because nothing else is open at harvest: `Parent — before you take this report in, open the agent-envelope skill's assets/harvest.md: what you check with
-  your own eyes, the order of review and acceptance, and how the tree is carried are there. The lane's review table is its own sorting: re-judge only what it dropped at
-  medium or above. Every finding not yet sorted (a review lane's, or one outside the lane's ownership) you sort before fixing
-  anything, one row each: made by this change or pre-existing · severity · real path · verdict (fix · issue · drop) — the ruler
-  for the verdict is norm-review-fix; a finding outside ownership has its real path read first, and only one with a path is
-  reproduced here, then handed to the lane that holds that place or to the finder with its ownership
-  widened — an issue only when no lane can take it now, with its measuring command (issue-write §4); not
-  reproduced → 「확인 안 됨」, never a fact. A row the lane left for the owner to decide you decide yourself, with your own opinion;
-  raise to the owner only what only the owner knows (value · taste · scope), with one recommendation.`
+- Below that table, print this line verbatim as the report's last line:
+  `Parent — open the agent-envelope skill's assets/harvest.md before you take this report in.`

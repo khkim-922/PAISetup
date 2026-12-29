@@ -1,0 +1,97 @@
+"""파견의 글을 제 방에, 여쭘과 알림을 지휘소에 올린다 — 올리기 전에 적어 두어, 로그인이 끊긴 채 PC 가 꺼져도 다음 판이 올린다.
+
+부르는 꼴::
+
+    post = Post()               # 앞 판이 못 올린 글을 마저 올린다
+    post.say(sheet, text, reply_to)      # 그 파견의 방에 — 연습이면 지휘소에
+    post.ask(sheet, text)                # 지휘소에 여쭌다. 선 글의 id 를 장부에 적어, 답장이 어느 여쭘의 것인지 안다
+    post.call(conv, text)                # 안 보낸 방에서 부른 말을 지휘소에 한 번 여쭌다
+    post.tell(text, went)                # 지휘소에 하는 프로그램의 말
+    post.busy_with(sheet, doing)         # 앞의 말이 밀려 있지 않으면, 하고 있다고 그 방에 한마디
+    post.quiet() · post.close()          # 못 올린 말이 없나 · 한 번씩 올려 보고 끝낸다
+"""
+
+from __future__ import annotations
+
+import functools
+import uuid
+from typing import Any
+
+import dispatch_book as B
+import teams_rooms as R
+from agent_voice import Landed, Voice, last_at
+from dispatch_sheet import Sheet
+from teams_bot import face_name
+
+ASKS = "{name} · 「{room}」에서 여쭙니다.\n{text}"
+PRACTICE = "(연습 — 「{room}」에 올릴 {name}의 글입니다)\n{text}"
+SLOW = "하고 있습니다 — {doing}. 끝나면 여기에 올립니다."
+
+
+def _signed(sheet: Sheet, text: str) -> str:
+    """다른 이름의 얼굴로 올리는 글이면 앞에 제 이름을 적는다."""
+    face = face_name(sheet.bot if sheet.conv != R.SELF_CHAT else "")
+    return f"**{sheet.name}** — {text}" if face and face != sheet.name else text
+
+
+class Post:
+    def __init__(self) -> None:
+        self._voice = Voice()
+        for sheet in B.every():
+            for post in B.State.of(sheet.id).unsaid:
+                self._put(sheet, post)
+
+    def say(self, sheet: Sheet, text: str, reply_to: int = 0) -> None:
+        if sheet.rehearsal:
+            return self._keep(sheet, R.SELF_CHAT, PRACTICE.format(name=sheet.name, room=sheet.room, text=text))
+        self._keep(sheet, sheet.conv, _signed(sheet, text), reply_to)
+
+    def ask(self, sheet: Sheet, text: str) -> None:
+        key = uuid.uuid4().hex
+        with B.edit(sheet.id) as state:
+            state.asks.append({"key": key, "id": 0, "text": text})
+        self._keep(sheet, R.SELF_CHAT, ASKS.format(name=sheet.name, room=sheet.room, text=text), ask=key)
+
+    def call(self, conv: str, text: str) -> None:
+        with B.edit(B.HUB) as state:
+            if any(x.get("conv") == conv for x in state.asks):
+                return
+            state.asks.append({"key": conv, "id": 0, "conv": conv, "text": ""})
+        self.tell(text, functools.partial(self._stood, B.HUB, conv))
+
+    def tell(self, text: str, went: Landed | None = None) -> None:
+        self._voice.say(R.SELF_CHAT, text, went=went)
+
+    def busy_with(self, sheet: Sheet, doing: str) -> None:
+        self._voice.say_if_idle(sheet.conv, _signed(sheet, SLOW.format(doing=doing)), name=sheet.name, bot=sheet.bot)
+
+    def quiet(self) -> bool:
+        return self._voice.quiet()
+
+    def close(self) -> None:
+        self._voice.close()
+
+    def _keep(self, sheet: Sheet, conv: str, text: str, reply_to: int = 0, ask: str = "") -> None:
+        post = {"key": uuid.uuid4().hex, "conv": conv, "text": text, "reply_to": reply_to, "ask": ask}
+        with B.edit(sheet.id) as state:
+            state.unsaid.append(post)
+        self._put(sheet, post)
+
+    def _put(self, sheet: Sheet, post: dict[str, Any]) -> None:
+        own = post["conv"] != R.SELF_CHAT
+        self._voice.say(post["conv"], post["text"], post["reply_to"], went=functools.partial(self._went, sheet.id, post),
+                        name=sheet.name if not post["ask"] and not sheet.rehearsal else "", bot=sheet.bot if own else "",
+                        wanted=lambda: any(x["key"] == post["key"] for x in B.State.of(sheet.id).unsaid))
+
+    def _went(self, id: str, post: dict[str, Any], ids: list[int], wrong: list[str]) -> None:
+        if not ids and self._voice.closing():
+            return
+        with B.edit(id) as state:
+            state.unsaid = [x for x in state.unsaid if x["key"] != post["key"]]
+            state.posts += [] if post["ask"] else ids
+        if post["ask"]:
+            self._stood(id, post["ask"], ids, wrong)
+
+    def _stood(self, id: str, key: str, ids: list[int], wrong: list[str]) -> None:
+        with B.edit(id) as state:
+            state.asks = [{**x, "id": last_at(ids, wrong)} if x["key"] == key else x for x in state.asks]

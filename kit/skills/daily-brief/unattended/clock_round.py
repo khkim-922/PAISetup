@@ -114,7 +114,7 @@ def brief_step(day: dict[str, Any], folder: pathlib.Path, hand: pathlib.Path, at
     slot["tries"].append({"at": tm.utc_stamp(tm.utc_now()), "session": evidence})
     if evidence != LIVE:
         return waiting_line(t, end, at, evidence, signed)
-    slot["launched"] = launch(setting, hand, folder, at, t, told_lines(folder, day, setting["times"], at, setting))
+    slot["launched"] = launch(setting, folder, at, t, told_lines(folder, day, setting["times"], at, setting))
     wake_after(folder, hand, day, setting["times"], slot["launched"], at)
     return launched_line(t, slot["launched"], was, signed)
 

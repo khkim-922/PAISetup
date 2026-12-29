@@ -83,10 +83,10 @@
 ## 돌려 보기
 
 ```bash
-python -X utf8 -I _check/skills/ep-login/check_ep_session.py        # 푸시 문의 판 — ep_session.py 의 바퀴 · 고르는 일(닫을 탭 · 로그인 차례 · 누를 창 · 탭 이름 · 종료 값)을 대역으로 · 창 없는 Edge 하나에 붙기 한 판
-python -X utf8 -I _check/skills/ep-login/check_ep_session.py --teeth   # 밤 판 — 위에 흐름 전체(평소 Edge 대역 · UI 자동화 · 입구가 띄우는 창)와 물림을 더한다
-node _check/skills/ep-login/check_fast.js [<폴더>] [--only <글>]   # 고르는 일만 — 몇 초, Edge 를 안 띄운다
-node _check/skills/ep-login/check_session.js [<폴더>]   # 흐름 전체만 — 검사가 띄운 Edge(임시 프로필 · 평소 Edge 의 대역은 화면 밖에 창으로 내내 뜨고, 입구 판정 둘이 창을 잠깐 띄운다)
+python -X utf8 -I _check/skills/ep-login/check_ep_session.py        # 푸시 문의 판 — 바꾸는 일의 차례 · 서버의 줄 · 고르는 일을 대역으로, 창 없는 Edge 하나에 붙기 한 판
+python -X utf8 -I _check/skills/ep-login/check_ep_session.py --teeth   # 밤 판 — 회사 SSO 가 아이디를 묻는 판과 물림을 더한다
+node _check/skills/ep-login/check_fast.js [<폴더>] [--only <글>]   # 고르는 일만(닫을 탭 · 로그인 차례 · 누를 창 · 종료 값) — 몇 초, Edge 를 안 띄운다
+node _check/skills/ep-login/check_session.js [<폴더>]   # 진짜 Edge 가 드는 판만 — 검사가 띄운 창 없는 Edge(임시 프로필) 하나
 ```
 
 검사는 설정 저장소에 있다 — 깔린 스킬 폴더에는 없다. 설정 저장소 루트에서 돌린다. 끝 줄이 「통과 N/N」이면 선 것이다. 쓰는 사람의 Edge 에는 붙지 않고 127.0.0.1 · localhost 밖으로 안 나간다. Node 22 이상 · Edge 가

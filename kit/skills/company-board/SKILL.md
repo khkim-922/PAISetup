@@ -1,6 +1,9 @@
 ---
 name: company-board
 description: "사내 게시판(Posco Family — 업무공지 · 회의안내 · 인사동정 · 식단 · 경조사 따위)의 글을 찾고 읽고 첨부를 받을 때, 글을 임시저장해 사람이 [등록]하게 띄울 때 부른다 — 「이번 주 식단 뭐야」 · 「요즘 올라온 업무공지 보여 줘」 · 「이 내용 게시판에 올려 줘」. 사규 · 지침은 company-regulation 이다."
+metadata:
+  work-kinds: 회사 · 사내 소식
+  needs-skills: ep-login
 ---
 
 # 게시판은 찾기를 넓게, 쓰기는 임시저장까지

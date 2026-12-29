@@ -95,7 +95,7 @@ def message_of(body: B.Body, links=(), pictures=(), ups=()) -> dict:
     return message
 
 
-def request_of(conv: str, message: dict, reply_to: int = 0) -> tuple[str, dict]:
+def request_of(conv: str, message: dict, reply_to: int) -> tuple[str, dict]:
     path = f"{G.room_path(conv)}/messages"
     return (path + "/replyWithQuote", {"messageIds": [str(reply_to)], "replyMessage": message}) if reply_to else (path, message)
 

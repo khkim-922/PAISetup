@@ -25,7 +25,7 @@ $DataTasksOffLeaf  = '.paisetup-tasks-off'
 $DataMovePendingLeaf = '.paisetup-data-pending'
 $LedgerEntry       = 'bi-matrix-data\scripts\bim.py'
 # 데이터 자리를 쓰는 스킬 — 이 스킬의 스크립트를 명령줄에 든 프로세스가 돌면 옮기지 않는다
-$DataSkillDirs     = @('bi-matrix-data', 'mailbox-scan', 'mailbox-tidy', 'mailbox-work', 'daily-brief', 'company-work',
+$DataSkillDirs     = @('bi-matrix-data', 'mailbox-scan', 'mailbox-tidy', 'mailbox-work', 'daily-brief', 'meeting-brief', 'report-review', 'company-work',
                        'ep-login', 'company-mail', 'company-regulation', 'company-board', 'company-ecm', 'drm-office-read')
 
 # 옮길 자리 — 이름(뿌리 아래 폴더 — 스킬이 읽는 이름) · 옛 자리 · 그 스킬의 자리를 사람이 따로 정하는 환경 변수(서 있으면 그 자리는 안

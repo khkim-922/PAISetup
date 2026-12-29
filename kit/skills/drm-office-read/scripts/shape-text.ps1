@@ -96,11 +96,13 @@ function Format-PptChartRows {
 }
 
 function Add-PptSlidesText {
-    <# 받은 장들(Get-PptSlideContent)을 글로 짓는다 — 자리 꼬리표 설명 한 줄 뒤 장마다 「### 장 N」(숨긴 장은 꼬리표를 단다), 항목마다 [위 · 왼] 꼬리표를 앞세운
+    <# 받은 장들(Get-PptSlideContent)을 글로 짓는다 — 자리 꼬리표 설명 한 줄(표 · 줄이 나뉜 노트가 들었으면 그 줄의 설명도) 뒤 장마다 「### 장 N」(숨긴 장은 꼬리표를 단다), 항목마다 [위 · 왼] 꼬리표를 앞세운
        글 줄 · 표(「[위 · 왼] 표 K」 — K 는 그 장의 표를 자리 차례로 센 번호 · 행마다 한 줄, 칸이 다 빈 행도 · 끝까지 못 읽은 표는 진 자리
        한 줄) · 차트 줄, 끝에 노트 줄. 값을 못 꺼낸 차트(ChartNoValues)는 줄을 안 세운다(글 밖에 센다). 말 #>
     param([System.Text.StringBuilder]$Out, $Slides)
     [void]$Out.AppendLine($PPT_SEAT_LEGEND)
+    if (@($Slides | ForEach-Object { $_.Items } | Where-Object { $_.Kind -eq 'Table' }).Count) { [void]$Out.AppendLine(($PPT_TABLE_LEGEND -f $CELL_BREAK)) }
+    if (@($Slides | Where-Object { (Format-PptBreaks $_.Notes $PPT_NOTES_BREAK) -ne $_.Notes }).Count) { [void]$Out.AppendLine(($PPT_NOTES_LEGEND -f $PPT_NOTES_TAG, $PPT_NOTES_BREAK)) }
     foreach ($slide in $Slides) {
         [void]$Out.AppendLine("${PART_HEAD}장 $($slide.Index)$(if ($slide.Hidden) { $PPT_HIDDEN_TAG })")
         $tableNo = 0
@@ -125,7 +127,7 @@ function Add-PptSlidesText {
                 }
             }
         }
-        $notes = Format-PptBreaks $slide.Notes ' / '
+        $notes = Format-PptBreaks $slide.Notes $PPT_NOTES_BREAK
         if ($notes) { [void]$Out.AppendLine("$PPT_NOTES_TAG $notes") }
     }
 }

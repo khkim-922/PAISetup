@@ -651,8 +651,7 @@ Claude 를 고르면 아래 훅이 홈 설정에 등록된다.
 | 머리 없이 선 요청 알림 | 사내에서 요청 하나가 게이트웨이의 첫 바이트 없이 30 초 넘게 섰다가 끊겼으면, 다음에 글을 보낼 때 그 사실을 모델 곁에 한 줄 붙인다 |
 | 이어 묻기 값 | 캐시가 식은 큰 배경 레인에 `SendMessage` 로 이어 물으면 첫 번은 막고, 얼마나 식었고 다시 읽힐 맥락이 얼마인지를 사유로 보인다. 같은 메시지를 그대로 다시 보내면 통과한다 |
 | 리뷰 지적의 자 | `/code-review` 가 지적을 내면 그 결과 곁에, 지적을 고칠지 · 버릴지 · 이슈로 돌릴지 가르는 자가 스킬 `norm-review-fix` 에 있다는 한 줄을 붙이고, 막지는 않는다 |
-| 봉투 꼬리 알림 | 레인을 띄우는 `Agent` 호출의 지시서가 `agent-envelope` 의 종류 파일(보고 꼬리를 레인에 닿게 하는 계약 파일)을 가리키지 않으면, 띄운 결과 곁에 그 사실과 거둘 때 쓸 자(`norm-review-fix`)를 한 줄 붙이고, 막지는 않는다. 종류 파일을 가리키는 지시서인데 `model` 인자가 없는 띄우기는 막는다 — 인자가 없으면 레인이 띄우는 세션의 모델로 뜬다 |
-| 검사 남기기 알림 | 검사 파일 꼴(`test_*.py` · `tests/` · `_check/` · `check-*` · `gates.d/` 따위)의 경로에 `Write` · `Edit` 가 돌면, 그 검사를 영구히 남길지는 스킬 `check-design` 이 가른다는 한 줄을 결과 곁에 붙이고, 막지는 않는다 |
+| 레인 띄우기 문 | 레인을 띄우는 `Agent` 호출의 지시서가 `agent-envelope` 의 종류 파일(레인이 지킬 계약 파일)을 가리키는데 `model` 인자가 없으면 막는다 — 인자가 없으면 레인이 띄우는 세션의 모델로 뜬다. 격리 워크트리로 띄우는데 이 저장소에 밀지 않은 커밋이 있으면 그 수를 한 줄 붙이고, 막지는 않는다 — 그 커밋은 레인의 트리에 없다 |
 
 - PowerShell UTF-8 BOM 보정은 `.ps1` · `.psm1` · `.psd1` 을 쓸 때만 뜬다 —
   회사 PC 에서는 훅 하나를 띄우는 데 0.3 초쯤 들어, 할 일이 없는 도구 호출에는 안 띄운다
@@ -681,7 +680,7 @@ Codex 를 고르면 자리와 관계없이 우리 훅이 `~/.codex/config.toml` 
 |---|---|
 | PowerShell UTF-8 BOM 보정 | Claude 의 같은 훅과 같은 일 |
 | 셸 실수 문 | 이름 · 창 제목으로 프로그램을 끄는 명령과 상태를 바꾸는 스크립트의 출력을 앞만 읽고 끊는 명령을 막는다 |
-| 검사 남기기 · 봉투 꼬리 · 리뷰 지적 알림 | Claude 의 같은 알림을 그 순간 결과 곁에 붙인다 — 검사 파일 꼴을 `apply_patch` 로 쓸 때 · 하위 에이전트(`spawn_agent`)를 띄울 때(Codex 가 프롬프트를 암호로 실어 못 읽으면 「안 가리켰으면」 조건을 단 글) · 메인 세션이 셸로 부른 리뷰 러너(`--review`)가 끝날 때. Codex 의 `/review` 는 도구 부름이 아니라 거기에는 안 붙는다 |
+| 리뷰 지적 알림 | Claude 의 같은 알림을 그 순간 결과 곁에 붙인다 — 메인 세션이 셸로 부른 리뷰 러너(`--review`)가 끝날 때. Codex 의 `/review` 는 도구 부름이 아니라 거기에는 안 붙는다 |
 
 - 막고 알리는 판정은 Claude 훅의 것을 그대로 불러 쓰고, 꼴만 Codex 에 맞춘다. 훅이 지거나 파일이 없어도 Codex 의 호출은 막지 않는다
 - 사람의 다른 Codex 설정을 두고 병합한다. 훅 파일은 설정 저장소 견본 폴더에서 온다
@@ -705,7 +704,7 @@ Codex 를 고르면 자리와 관계없이 우리 훅이 `~/.codex/config.toml` 
 | 홈 세션 시작 | 세션을 연 폴더에 자체 `.claude/settings.json` 등록이 없으면 신뢰한 저장소(그 파일이 없는 저장소나 저장소 밖이면 신뢰 목록의 설정 저장소)의 `session-start.sh` 를 돌리고 출력을 `additionalContext` 로 건넨다 |
 | 셸 실수 문 | 이름 · 창 제목으로 프로그램을 끄는 명령과 상태를 바꾸는 스크립트의 출력을 앞만 읽고 끊는 명령을 막는다 — Copilot 의 셸(PowerShell) 문법으로 가른다 |
 | PowerShell UTF-8 BOM 보정 | 고친 PowerShell 파일에 BOM 을 단다 |
-| 검사 남기기 · 봉투 꼬리 · 리뷰 지적 알림 | Claude 의 같은 알림을 도구가 돈 뒤 결과 곁에 붙인다 — 검사 파일 꼴의 경로를 쓸 때 · `task` 로 하위 에이전트를 띄울 때 · 내장 리뷰 에이전트(`code-review`)가 돌 때. 레인 러너가 띄운 세션에는 리뷰 지적 알림을 안 붙인다 |
+| 리뷰 지적 알림 | Claude 의 같은 알림을 도구가 돈 뒤 결과 곁에 붙인다 — 내장 리뷰 에이전트(`code-review`)가 돌 때. 레인 러너가 띄운 세션에는 안 붙인다 |
 
 - 대화형 Copilot 에서 「묻기」는 사람에게 묻고, autopilot · `-p` 에서는 Copilot 이 막기로 바꿔 까닭이 모델에 닿는다
 - `COPILOT_HOME` 이 서면 훅은 그 안의 `settings.json` 에 선다. 스킬은 늘 `~/.copilot/skills/` 다
@@ -857,7 +856,7 @@ Claude 를 고르면 예전 설치가 Anthropic 공식 마켓플레이스(GitHub
 | `company-mail` · `company-directory` · `company-calendar` · `company-ecm` · `company-meeting-room` · `company-regulation` · `company-board` · `company-approval` · `company-voucher` · `company-teams` · `company-teams-agent` | 사내 메일함 · 주소록 · 일정 · 문서함(ECM) · 회의실 예약 · 사규 · 게시판 · 전자결재 · 전자전표 · Teams 채팅을 대화로 다룬다(Teams 채팅은 이 PC 의 Teams 앱이 받아 둔 것을 사람이 시킬 때만 읽고, 시킨 글을 파일 · 그림과 함께 보내고 · 답장하고 · 내 글을 지우며, 켜 두면 어느 방에서든 켠 사람이 부를 때 Teams 에이전트가 답하고 맡긴 일을 한다 · 주소록이 찾은 사람은 사람 파일로 다른 손에 그대로 넘어간다 · 사규는 찾고 읽기만 · 게시판 글은 임시저장까지 하고 등록은 사람이 화면에서 · 결재는 결재함 · 문서를 읽고 결재 문서를 임시저장까지 쓰며 상신 · 결재 · 반려는 띄운 결재 창에서 사람이 누른다 · 전표는 전표번호로 결재 흐름 · 첨부를 읽고 받기만) — 보내기 · 넣기 · 고치기 · 지우기는 그 한 건을 사람이 대화에서 확인한 뒤에만 한다 |
 | `ep-login` | 위 사내 앱 스킬이 빌려 쓰는 사내 세션을 받아 둔다 — 사람의 Edge 는 그대로 두고 따로 띄운 Edge 창에서 로그인한다 — 그 스킬들이 이 스킬의 세션 손을 불러 쓰므로 다 함께 깔린다 |
 | `company-work` | 회사 일의 바탕 — 사용자의 말이 오늘 보고 · 굴러가는 일에 기댈 때 사내 세션 · 메일함 주소 · 사용자 폴더 · 오늘 보고 · 업무 파일을 한 번에 받는다(메일함 · 일정 · 비서의 파일은 안 바꾼다) — 위 메일 스킬과 아래 메일 비서의 파일을 읽으므로 그 묶음과 함께 깔린다 |
-| `daily-brief` · `mailbox-work` · `mailbox-scan` · `mailbox-tidy` | 메일 비서 — 사내 메일과 일정에서 지금 보실 것을 골라 보고 창으로 띄우고, 메일함만 보고 업무를 파악해 업무 파일에 적어 날마다 이어 고치고, 보고 시각과 대화에서 메일함을 읽어 쌓아 두고(메일함은 안 바꾼다), 정리가 필요해 보일 때 메일함을 한 안으로 정리하고 되돌린다 — 위 메일 · 일정 스킬을 불러 쓰므로 그 묶음과 함께 깔린다 |
+| `daily-brief` · `meeting-brief` · `report-review` · `mailbox-work` · `mailbox-scan` · `mailbox-tidy` | 메일 비서 — 사내 메일과 일정에서 지금 보실 것을 골라 보고 창으로 띄우고, 회의 하나를 알고 들어가실 한 장과 올라온 보고의 검토서를 짓고, 메일함만 보고 업무를 파악해 업무 파일에 적어 날마다 이어 고치고, 보고 시각과 대화에서 메일함을 읽어 쌓아 두고(메일함은 안 바꾼다), 정리가 필요해 보일 때 메일함을 한 안으로 정리하고 되돌린다 — 위 메일 · 일정 스킬을 불러 쓰므로 그 묶음과 함께 깔린다 |
 | `refractory-data` | 내화물 MES 의 실적 · 재고 · 기준과 품질관리 검사실적을 받아 이 PC 의 원장에 쌓고 골라 보고, 한 로트의 생산과 검사를 이어 본다 — 사내에서, [소속](#소속으로-갈리는-스킬)이 맞는 사람에게만 깔린다 |
 | `bi-matrix-data` · `atelier-report` | SAP(BI-Matrix)의 데이터를 받아 이 PC 의 원장에 쌓고 골라 보고, 글을 사내 아뜰리에 서버로 보내 HTML 보고서로 지어 메일 본문이나 첨부로 싣는다 — 사내 세션 손을 빌려 위 묶음과 함께 사내에서만 깔린다 |
 | `agent-envelope` | 다른 에이전트에게 일을 맡길 때 누구에게 맡길지 고르고 작업 지시서를 짓는 맡기기 스킬의 앞문이다 |
@@ -880,7 +879,7 @@ Copilot 을 빼고 Codex 에게만 맡긴다. `claude-lane` 하나는 받는 쪽
 | 스킬 | Claude 홈 `~/.claude/skills/` | Codex 홈 `~/.agents/skills/` | agy 홈 `~/.gemini/config/skills/` | Copilot 홈 `~/.copilot/skills/` |
 |---|---|---|---|---|
 | `inhouse-app` · `agent-envelope` · `report-plan` · `deck-build` · `data-analysis` · `work-plugins` | Claude 를 고르면 | Codex 를 고르면 | 안티그래비티를 고르면 | Copilot 을 고르면 |
-| 사내 앱 묶음(`company-*` · `ep-login` · 메일 비서 `daily-brief` · `mailbox-work` · `mailbox-scan` · `mailbox-tidy`)과 `drm-office-read` | 사내에서 Claude 를 고르면 | 사내에서 Codex 를 고르면 | 사내에서 안티그래비티를 고르면 | 사내에서 Copilot 을 고르면 |
+| 사내 앱 묶음(`company-*` · `ep-login` · 메일 비서 `daily-brief` · `meeting-brief` · `report-review` · `mailbox-work` · `mailbox-scan` · `mailbox-tidy`)과 `drm-office-read` | 사내에서 Claude 를 고르면 | 사내에서 Codex 를 고르면 | 사내에서 안티그래비티를 고르면 | 사내에서 Copilot 을 고르면 |
 | `agy-background` | Claude 와 안티그래비티를 같이 고르면 | Codex 와 안티그래비티를 같이 고르면 | — | Copilot 과 안티그래비티를 같이 고르면 |
 | `codex-copilot-background` | Claude 와 Codex 를 같이 고르면 | — | 안티그래비티와 Codex 를 같이 고르면 | Copilot 과 Codex 를 같이 고르면 |
 | `claude-background` | — | Claude 와 Codex 를 같이 고르면 | Claude 와 안티그래비티를 같이 고르면 | Claude 와 Copilot 을 같이 고르면 |
@@ -945,7 +944,7 @@ Copilot 을 빼고 Codex 에게만 맡긴다. `claude-lane` 하나는 받는 쪽
 | 무엇 | 어디에 |
 |---|---|
 | 스킬 — 위 표의 agy 홈 줄 | `~/.gemini/config/skills/` — agy 가 목록 없이 싣는 기본 스킬 자리이자, agy 가 스킬 본문을 열 수 있는 유일한 설정 폴더다 |
-| 훅 | `~/.gemini/config/hooks.json` 의 `paisetup-notes`(BOM 보정과 알림 셋) · `paisetup-shell-slip` · `paisetup-due-notes`(적어 둔 알림을 다음에 모델을 부를 때 붙인다) 항목이다 |
+| 훅 | `~/.gemini/config/hooks.json` 의 `paisetup-notes`(BOM 보정과 리뷰 적어 두기) · `paisetup-shell-slip` · `paisetup-due-notes`(적어 둔 알림을 다음에 모델을 부를 때 붙인다) 항목이다 |
 | 리뷰 에이전트 `change-review` | `~/.gemini/config/agents/change-review.md` — agy 가 제 고침을 이 이름으로 불러 리뷰받는다. 읽기만 하고, 그 고침이 만든 결함만 꼬리표 셋(이 고침이 만들었나 · 심각도 · 닿는 길)을 달아 낸다 |
 | Python | 훅이 돌아서, 개발 도구를 빼도 깐다 |
 
@@ -953,7 +952,7 @@ Copilot 을 빼고 Codex 에게만 맡긴다. `claude-lane` 하나는 받는 쪽
 |---|---|
 | PowerShell UTF-8 BOM 보정 | agy 가 `.ps1` · `.psm1` · `.psd1` 을 쓰면 BOM 을 붙인다 |
 | 셸 실수 문 | agy 의 셸(`run_command`)이 이름 · 창 제목으로 프로그램을 끄거나, 상태를 바꾸는 스크립트의 출력을 앞만 읽고 끊으면 막는다 |
-| 검사 남기기 · 봉투 꼬리 · 리뷰 지적 알림 | Claude 의 같은 알림을 그 순간 — 검사 파일 꼴을 쓸 때 · 하위 에이전트를 띄울 때 · 리뷰 에이전트 `change-review` 가 결과를 낼 때 — 적어 두었다가 다음에 모델을 부를 때 한 번 붙인다. agy 는 도구 뒤 훅에서 모델에 말을 못 붙여서다 |
+| 리뷰 지적 알림 | Claude 의 같은 알림을, 리뷰 에이전트 `change-review` 가 결과를 내면 다음에 모델을 부를 때 한 번 붙인다. agy 는 도구 뒤 훅에서 모델에 말을 못 붙여서다 |
 
 - `~/.gemini/config/hooks.json` 에서 사람이 넣은 다른 항목은 두고, 고치기 전 파일은 곁에 `hooks.json.before-paisetup-<시각>` 으로
   떠 둔다

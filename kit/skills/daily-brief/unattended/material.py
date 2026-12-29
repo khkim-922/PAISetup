@@ -1,5 +1,5 @@
 """올라온 보고를 검토할 자료를 한 묶음으로 챙긴다 — 보고 메일 · 첨부 · 관련 메일에 같은 이름의 지난번 보고와 고쳐 올리기 전의 판을 찾아 넣고, 못 찾았거나 다른 분의 것이면 그렇다고 적으며, 검토와 대화가 첫머리에 읽는 안내 글과 카드에 설 두 단추의 줄을
-짓는다. 사용자 폴더의 `reports/<묶음 이름>/` 에 두고, 메일은 읽기만 한다(읽음도 그대로다). 아침 보고가 가볍게 읽을 때 · 검토를 맡은 실행 · 같이 파고드는 대화가 같은 묶음을 읽어 아무도 다시 찾지 않는다. 메일은 읽기만 한다(읽음도 그대로다).
+짓는다. 사용자 폴더의 `reports/<묶음 이름>/` 에 두고, 메일은 읽기만 한다(읽음도 그대로다). 아침 보고가 가볍게 읽을 때 · 검토를 맡은 실행 · 같이 파고드는 대화가 같은 묶음을 읽어 아무도 다시 찾지 않는다.
 
     material.py --dir <사용자 폴더> [--no-ecm] keep --mail <메일 번호> [--only] [--related <메일 번호> …]
 
@@ -23,6 +23,7 @@ sys.path[:0] = [str(HERE.parent / "scripts"), str(HERE)]   # 같은 스킬의 �
 import app_choice
 import cli
 import clock as T
+import letter_files as LF
 import opened as OP
 import senders as SD
 import store as S
@@ -30,9 +31,7 @@ from brief_const import MAT_ID as ID_SHAPE, MAT_SHEET, MAT_SHELF
 from brief_inline import UNID
 from brief_put import PUT_SPLIT
 from company import NO_LOGIN, Letter, letter_of, mail_answer
-from gathered import opened_ahead
 from mail_lines import ANSWERS, rows_of
-from office_text import CannotRead
 from opened import Doc, write_text
 from secretary_base import home, utf8_out
 from task_kinds import DIVE, MAT_MARK, REVIEW
@@ -96,7 +95,7 @@ def load(folder: pathlib.Path, mat: str) -> Bundle | None:
     """남겨 둔 묶음 — 없거나 꼴이 아니면 None."""
     try:
         got = S.read_json(shelf(folder) / mat / RECORD) if MAT_ID.match(mat) else None
-        return None if got is None else Bundle(**{**got, "docs": [Doc(**d) for d in got["docs"]], "related": [Doc(**d) for d in got["related"]]})
+        return None if got is None else Bundle(**{**got, "docs": [LF.File(**d) for d in got["docs"]], "related": [Doc(**d) for d in got["related"]]})
     except (S.Unreadable, TypeError, KeyError):
         return None
 
@@ -112,9 +111,9 @@ def keep(folder: pathlib.Path, unid: str, related: list[str], *, ecm: bool, look
     known = next((b for p in shelf(folder).glob(f"*-{unid[:8].lower()}") if (b := load(folder, p.name)) and b.mail == unid), None)
     b = known or gather(folder, unid, ecm=ecm)
     place = shelf(folder) / b.id
-    if (ecm and any(d.why.startswith((OP.ECM_SHUT, NO_LOGIN)) for d in b.docs)) or (any(d.why in SD.SHUT.values() for d in b.docs) and SD.known(SD.knows(folder, b.sender))):
+    if (ecm and any(d.why.startswith((OP.ECM_SHUT, NO_LOGIN)) for d in b.docs)) or (any(d.why in SD.SHUT.values() for d in b.docs) and not LF.refused(folder, [b.sender])[0]):
         # 그때는 못 열던 묶음 — 문서함 읽기를 켜셨거나 로그인이 섰거나 그분께 메일을 보내신 뒤 처음 부를 때 연다
-        b.docs = take_attachments(place, unid, ecm=ecm)
+        b.docs = LF.taken(folder, place, unid, ecm=ecm)
     b.related += [related_doc(folder, b, r) for r in related if r not in {d.name[-32:] for d in b.related} and r != unid]
     if look_back and (not b.previous or b.unread or (last := load(folder, b.previous)) is None or last.unread):
         look_behind(folder, b, ecm=ecm)
@@ -132,35 +131,14 @@ def gather(folder: pathlib.Path, unid: str, *, ecm: bool) -> Bundle:
     if not got.sender:
         b.docs = [Doc("첨부", why=SENT_FILES)]
         return b
-    how = SD.knows(folder, got.sender)
-    b.docs = (opened_ahead(folder, place, unid, ecm) or take_attachments(place, unid, ecm=ecm)) if SD.known(how) else [Doc(n, why=SD.SHUT[how]) for n in got.files]
+    why = LF.refused(folder, [got.sender])[0]
+    b.docs = [Doc(n, why=why) for n in got.files] if why else LF.taken(folder, place, unid, ecm=ecm)
     return b
 
 
 def letter_text(got: Letter) -> str:
     """메일 한 통을 글 한 장으로 — 머리와 본문."""
     return "\n".join([f"제목: {got.title}", f"보낸 분: {got.sender or '사용자(보내신 메일)'}", f"날짜: {got.at}", *([f"첨부: {' · '.join(got.files)}"] if got.files else []), "", got.text]) + "\n"
-
-
-def take_attachments(place: pathlib.Path, unid: str, *, ecm: bool) -> list[Doc]:
-    """메일의 첨부 전부 — 바로 붙은 것은 원본을 받아 풀고, 문서함 것은 열쇠로 한 장씩 연다(`ecm` 이 거짓이면 까닭만 남긴다)."""
-    files, keys = OP.received(place, unid)
-    return [opened_doc(place, f) for f in files] + [
-        tried(place, Doc(n), k) if ecm else Doc(n, why=OP.ECM_SHUT) for n, k in keys]
-
-
-def opened_doc(place: pathlib.Path, path: pathlib.Path) -> Doc:
-    """원본 자리의 파일 하나를 푼 것."""
-    return OP.quick(place, path) or tried(place, Doc(path.name, original=path.relative_to(place).as_posix()))
-
-
-def tried(place: pathlib.Path, doc: Doc, key: str = "") -> Doc:
-    """오래 걸리는 첨부 하나를 푼다 — 못 풀면 까닭이 든다."""
-    try:
-        doc.text = OP.slow(place, doc.name, key)
-    except (CannotRead, OSError) as exc:
-        doc.why = str(exc)
-    return doc
 
 
 def related_doc(folder: pathlib.Path, b: Bundle, unid: str) -> Doc:
@@ -356,18 +334,24 @@ def unid_of(raw: str) -> str:
     return raw.upper()
 
 
-def main(argv: list[str] | None = None) -> int:
-    """`keep` 을 부르고 끝을 말한다."""
-    utf8_out()
+def parser() -> argparse.ArgumentParser:
+    """명령의 꼴."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dir", action=cli.Once, metavar="폴더", help="사용자 폴더")
     ap.add_argument("--no-ecm", action="store_true", help="문서함에 있는 첨부는 안 연다")
-    ap.add_argument("verb", choices=("keep",))
-    ap.add_argument("--mail", required=True, type=unid_of, metavar="메일 번호", help="그 보고 메일")
-    ap.add_argument("--related", nargs="+", default=[], type=unid_of, metavar="메일 번호", help="그 보고와 얽힌 메일")
-    ap.add_argument("--only", action="store_true", help="그 메일의 첨부만 — 지난번 보고는 안 찾는다")
-    ap.add_argument(NOW, action="store_true", help=argparse.SUPPRESS)   # 떼어 띄운 일꾼 — 끝까지 기다리지 않는 입구가 붙인다
-    args = ap.parse_args(argv)
+    sub = ap.add_subparsers(dest="verb", required=True)
+    k = sub.add_parser("keep", help="보고 메일 하나의 자료를 한 묶음으로", allow_abbrev=False)
+    k.add_argument("--mail", required=True, type=unid_of, metavar="메일 번호", help="그 보고 메일")
+    k.add_argument("--related", nargs="+", default=[], type=unid_of, metavar="메일 번호", help="그 보고와 얽힌 메일")
+    k.add_argument("--only", action="store_true", help="그 메일의 첨부만 — 지난번 보고는 안 찾는다")
+    k.add_argument(NOW, action="store_true", help=argparse.SUPPRESS)   # 떼어 띄운 일꾼 — 끝까지 기다리지 않는 입구가 붙인다
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`keep` 을 부르고 끝을 말한다."""
+    utf8_out()
+    args = parser().parse_args(argv)
     folder = pathlib.Path(args.dir) if args.dir else home()
     try:
         return do_keep(folder, args) if args.now else waited(lock_of(folder, args.mail), HERE / "material.py", sys.argv[1:] if argv is None else argv)

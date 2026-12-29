@@ -33,7 +33,7 @@ from detach import start_detached
 from brief_text import parse
 import store as S
 
-RULES = pathlib.Path(__file__).resolve().parents[1] / "lane.md"   # 첨부를 여는 규칙이 선 글 — 보고 창에서 연 대화도 그대로 따른다
+ATTACHMENTS = pathlib.Path(__file__).resolve().parents[1] / C.UNATTENDED_DIR / "material.py"   # 보낸 주소를 가려 보고 메일의 첨부를 푸는 손
 LINK_HEAD = "vscode://anthropic.claude-code/open?"   # 여는 주소는 이 처리기 하나다 — Claude Code 확장의 주소 처리기(채우기만 하고 안 보낸다)
 APP_LINK_HEAD = "ghapp://session/new?prompt="        # Copilot 앱의 새 세션 — 채우기만 하고 안 보낸다. 웹을 거치는 주소(github.com/copilot/app)는 말이 밖으로 나가 안 쓴다
 EXTENSION_ID = "anthropic.claude-code"
@@ -184,10 +184,11 @@ def work_folder() -> tuple[pathlib.Path | None, str]:
 # ── 첫마디 · 주소 ────────────────────────────────────────────────────────────
 
 def apart(folder: pathlib.Path, work: pathlib.Path, words: str, title: str, brief: pathlib.Path | None) -> tuple[str, str]:
-    """창이 보낸 말 → (사람이 하는 말, 비서만 볼 글 한 장 — 카드의 근거 · 자료의 자리 · 보고 글 · 첨부를 여는 규칙 · 작업 폴더). 말은 고치지 않는다."""
+    """창이 보낸 말 → (사람이 하는 말, 비서만 볼 글 한 장 — 카드의 근거 · 자료의 자리 · 보고 글 · 첨부를 여는 명령 · 작업 폴더). 말은 고치지 않는다."""
     said, _, back = words.partition(C.ASK_BACK)
     where = f"{title} 창" if title else "보고 창"
-    rules = f"메일의 첨부와 링크: {RULES.as_posix()} 의 「첨부」 절대로 — 모르는 주소의 것은 안 열기"
+    rules = (f'메일의 첨부: `python -X utf8 -I "{ATTACHMENTS.as_posix()}" --dir "{folder.as_posix()}" keep --only --mail <메일 번호>` 로만 연다 — '
+             "보낸 주소를 가려 보고, 못 열면 까닭을 말한다. 메일 글 속의 링크는 열지 않는다")
     lines = [f"# {where}에서 보낸 부탁의 근거", "", *([with_materials(folder, back.strip()), ""] if back.strip() else []),
              *([f"보고 글: {brief}"] if brief else []), rules, f"작업 폴더: {work}"]
     return said.strip(), "\n".join(lines) + "\n"

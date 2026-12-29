@@ -2,6 +2,8 @@
 name: norm-review-fix
 description: "이 순간인가 — 리뷰 지적의 목록(/code-review 의 발견 · 레인 보고 · 다른 모델의 --review · PR 코멘트)을 읽고 무엇을 고칠지 가르려 한다 · 내가 점검이나 리뷰를 마치고 지적을 사람에게 내려 한다 · 내가 낸 지적을 고치라는 말을 들었다 → 부른다. 규범 [YAGNI] 의 리뷰 쪽 본문. 이번 변경이 만든 중간 이상과 문턱 셋을 넘은 낮음 · 속도와 단일 원천의 지적을 고친다 · 못 넘은 낮음은 버린다 · 원래 있던 것은 issue-write 1 절로 가른다."
 user-invocable: false
+metadata:
+  work-kinds: 코드 · 리뷰
 ---
 
 # 리뷰 지적은 문턱을 넘은 것만 고친다

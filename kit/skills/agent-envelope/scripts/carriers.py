@@ -1,19 +1,22 @@
-"""일을 맡기기 전에 지금 이 PC · 이 자리에서 누구에게 맡길 수 있나를 찍는다 — 도구마다 깊은 판단 · 심부름의 모델, 띄우는 러너와 열 글, 셸과 울타리, 리뷰 부르는 법, 로컬 서버가 비었나, 레인을 몇이나 함께 둘까를 대며, 모델 이름은
+"""일을 맡기기 전에 지금 이 PC · 이 자리에서 누구에게 맡길 수 있나를 찍고, 도구 이름을 주면 그 도구의 셸과 울타리 · 리뷰 부르는 법을 찍는다 — 도구마다 깊은 판단 · 심부름의 모델, 띄우는 러너와 열 글, 먼저 받는 일, 로컬 서버가 비었나, 레인을 몇이나 함께 둘까를 대며, 모델 이름은
 `models.conf` 가 정하고 여기는 고르는 안내의 말을 짓는다.
 
-    python carriers.py [--site inside|outside] [--table <models.conf>]
+    python carriers.py [--site inside|outside] [--table <models.conf>]      고르는 데 드는 것
+    python carriers.py <도구> [<도구> …] [--site inside|outside]             고른 도구로 봉투를 쓰는 데 드는 것
 
 읽는 것 — 이 스킬 폴더의 `models.conf` 와 사용자 환경변수 `PAISETUP_SITE`(설치기가 심는다. `--site` 가 이긴다), 그리고 로컬 추론
   서버의 모델 목록(떠 있나 · 무엇을 띄웠나).
-내는 것 — 도구마다 한 줄: deep 모델 · errand 모델 · 그 도구의 러너 스킬이 깔린 자리, 러너를 여는 법(`RUNNER_RULE`), 그리고 도구마다
-  셸과 울타리 · 그 도구가 먼저 받는 일(고르기에 드는 차이 — FENCE)과 리뷰를 부르는 법(이 PC · 이 자리에서 되는 것만 —
-  `review_lines`). 도구의 명령(`CLIS`)을 이 PC 에서 못 띄우면(`present` — copilot 은 대답까지 해야 한다) 그 러너 칸에 그렇다고 단다. 표 밑에 copilot 한 줄이 더 선다 — 표의 제 줄은
-  창 없이 띄우는 판의 단계라, 맡길 때는 제 내장 에이전트 종류(`COPILOT_AGENTS`)와 claude 줄의 모델 가문으로 무게를 진다. 칸이 `-` 면 그 도구는
-  이 자리에서 그 무게를 못 진다(표에 줄이 없다). 「도구 기본」은 표가 `-` 로 두어 도구 제 설정의 모델로 뜨는 칸이다.
+내는 것(이름 없이) — 도구마다 한 줄: deep 모델 · errand 모델 · 그 도구의 러너 스킬이 깔린 자리. 그 밑에 러너를 여는 법(`RUNNER_RULE`)과
+  그 도구가 먼저 받는 일(`takes_line`). 도구의 명령(`CLIS`)을 이 PC 에서 못 띄우면(`present` — copilot 은 대답까지 해야 한다) 그
+  러너 칸에 그렇다고 단다. 표 밑에 copilot 한 줄이 더 선다 — 표의 제 줄은 창 없이 띄우는 판의 단계라, 맡길 때는 제 내장 에이전트
+  종류(`COPILOT_AGENTS`)와 claude 줄의 모델 가문으로 무게를 진다. 칸이 `-` 면 그 도구는 이 자리에서 그 무게를 못 진다(표에
+  줄이 없다). 「도구 기본」은 표가 `-` 로 두어 도구 제 설정의 모델로 뜨는 칸이다.
   자리를 모르면 두 자리에 다 있는 칸만 남기고 그렇다고 말한다 — 모를 때 넓게 남기면 그 자리에서 무게를 못 지는 칸을 고르게 된다.
-  맨 뒤에는 자리와 무관한 둘 — 이 PC 한 줄(논리 코어 수 · 메모리 — `machine_line`)과 이 저장소가 upstream 보다 앞선 커밋
+  그 뒤에는 자리와 무관한 둘 — 이 PC 한 줄(논리 코어 수 · 메모리 — `machine_line`)과 이 저장소가 upstream 보다 앞선 커밋
   수(앞선 것이 있을 때만 — `ahead_line`).
-종료 — 0 찍었다 · 2 표를 못 읽었다(꼴에 안 맞는 줄은 번호와 까닭을 댄다) · 4 부르는 법이 틀렸다.
+내는 것(이름을 주면) — 도구마다 두 줄: 셸과 울타리(`FENCE`) · 리뷰를 부르는 법(이 PC · 이 자리에서 되는 것만 — `review_text`).
+  표도 서버도 안 읽는다.
+종료 — 0 찍었다 · 2 표를 못 읽었다(꼴에 안 맞는 줄은 번호와 까닭을 댄다) · 4 부르는 법이 틀렸다(모르는 도구 이름이면 아는 이름을 댄다).
 
 표를 읽고 그 꼴을 재는 것은 곁의 `model_table.py` 다.
 """
@@ -46,23 +49,27 @@ COPILOT = 'copilot'
 ANSWER_NEEDED = (COPILOT,)
 ANSWER_TIMEOUT_S = 30   # copilot 이 `--version` 에 대답하기를 기다리는 시한(초) — npm 판은 node 를 띄워 첫 판이 느리다
 COPILOT_AGENTS = {'deep': 'general-purpose', 'errand': 'explore·general-purpose'}
-# 고르기에 드는 차이 둘 — 셸(제 주장을 재 볼 손)과 울타리(상태 변화를 막는 것). 띄우는 법 · 플래그 · 한도는 러너 스킬이 든다
-FENCE = {'claude': '같은 앱의 서브에이전트: 셸 ○ · 격리 워크트리 · 세션의 한도를 같이 쓴다 · 세션의 도구와 승인을 물려받는 것은 같은 앱의 서브에이전트뿐이라(Copilot 이면 copilot 줄) '
-                   '이 PC 의 실물(앱 · 홈 · 설정 · 세션 도구)을 만지는 일과 맡기는 앱이 부르는 모델로 할 일은 여기로 준다. '
+# 고르기에 드는 것 — 그 도구가 먼저 받는 일. 여기 없는 도구는 표의 모델과 러너 칸만으로 고른다(local 의 몫은 `LOCAL_ERRAND`)
+TAKES = {'claude': '이 PC 의 실물(앱 · 홈 · 설정 · 세션 도구)을 만지는 일과 맡기는 앱이 부르는 모델로 할 일은 같은 앱의 서브에이전트로 — 세션의 도구와 승인을 '
+                   '물려받는 것은 그것뿐이다(Copilot 이면 copilot 줄). '
+                   f'셸 · 커밋이 드는 레인을 서브에이전트가 못 질 때(맡기는 쪽이 Codex · agy · Copilot), 결제를 API 크레딧으로 돌리거나 맡기는 '
+                   f'세션의 한도를 비워 둘 때는 -p 레인({CLAUDE_LANE})으로',
+         'agy': '웹이 드는 조사 — 검색이 모델에 붙어 있다'}
+# Codex 의 웹 — 자리 값이 웹을 끈 자리에서만 고르는 줄에 선다(그 자리의 Codex 에 웹이 드는 조사를 안 주게)
+CODEX_WEB_OFF_TEXT = f'웹 ×({common.CODEX_WEB_SEARCH_ENV}={common.CODEX_WEB_OFF}) — 웹이 드는 조사는 다른 줄로'
+# 고른 도구로 봉투를 쓰는 데 드는 것 — 셸(제 주장을 재 볼 손)과 울타리(상태 변화를 막는 것). 띄우는 법 · 플래그 · 한도는 러너 스킬이 든다
+FENCE = {'claude': '같은 앱의 서브에이전트: 셸 ○ · 격리 워크트리 · 세션의 한도를 같이 쓴다. '
                    '러너(claude-background): 셸 × · 허락 + 작업 자리. '
-                   f'-p 레인({CLAUDE_LANE}): 셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음 · 결제는 구독이나 API 키 — 셸 · 커밋이 드는 '
-                   '레인을 서브에이전트가 못 질 때(맡기는 쪽이 Codex · agy · Copilot), 결제를 API 크레딧으로 돌리거나 맡기는 세션의 한도를 비워 둘 때',
-         'agy': '셸 ○ · 묻지 않고 작업 자리 밖에도 쓴다 — 막는 울타리가 없다(작업 자리는 출발점) · 검색이 모델에 붙어 있어 웹이 드는 '
-                '조사는 여기가 먼저 받는다',
-          'codex': '셸 ○ · 사용자 권한(고치기 레인은 부모가 만든 격리 작업 자리와 봉투의 소유권이 울타리). Copilot 이 받으면 고치기 레인은 셸 ○ · '
+                   f'-p 레인({CLAUDE_LANE}): 셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음 · 결제는 구독이나 API 키',
+         'agy': '셸 ○ · 묻지 않고 작업 자리 밖에도 쓴다 — 막는 울타리가 없다(작업 자리는 출발점)',
+         'codex': '셸 ○ · 사용자 권한(고치기 레인은 부모가 만든 격리 작업 자리와 봉투의 소유권이 울타리). Copilot 이 받으면 고치기 레인은 셸 ○ · '
                   'push 막음 · 같은 울타리, 읽기 · 리뷰 레인은 셸 ×',
-         'local': f'{CLAUDE_LANE} 과 같은 울타리(셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음) · 한도도 비용도 없다 — 묻지 않고 준다',
+         'local': f'{CLAUDE_LANE} 과 같다 — 셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음',
          COPILOT: '같은 앱의 서브에이전트(`task` 도구 · `agent_type`): 셸 ○ · 부모 세션의 권한을 그대로 받고 못 넓힌다 · `task` 에는 격리 '
                   '인자가 없다 — 고치는 레인을 병렬로 주려면 부모가 `git worktree add` 로 레인마다 자리를 만들어 봉투에 적는다(편집 · 명령은 그 '
                   '아래 절대 경로로) · 고치는 레인은 무게와 상관없이 general-purpose 다(explore 는 못 고친다) · `model` 인자를 늘 준다 · '
                   'explore · code-review 는 저장소 지시 글을 안 받으니 봉투가 다 든다'}
-# Codex 의 웹 — 자리 값이 웹을 끈 자리에서만 울타리 줄에 덧붙인다(그 자리의 Codex 에 웹이 드는 조사를 안 주게)
-CODEX_WEB_OFF_TEXT = f' · 웹 ×({common.CODEX_WEB_SEARCH_ENV}={common.CODEX_WEB_OFF}) — 웹이 드는 조사는 다른 줄로'
+NEXT_LINE = '다음: 봉투를 쓰기 전에 고른 도구의 이름을 주어 다시 부른다(여럿이면 함께) — 그 도구의 셸 · 울타리와 리뷰 부르는 법: python carriers.py <도구>'
 # 러너를 여는 법 — 받는 쪽이 러너로 정해진 맡기기만 지나는 글이라, 모든 맡기기가 읽는 스킬 본문이 아니라 러너 칸 곁에 찍는다
 RUNNER_RULE = ('맡길 곳이 다른 도구나 -p 레인이면 사람에게 묻거나 봉투를 쓰기 전에 위 러너 칸의 「열 글」부터 읽고 그대로 띄우고 거둔다 — '
                '띄우는 꼴과 사람만 하는 일이 거기 있다. 러너는 스킬 목록에 안 떠 스킬 도구로 부르지 않고 그 파일을 읽는다(Claude Code 는 러너 '
@@ -76,7 +83,7 @@ REVIEW_CLAUDE = '같은 앱이면 `/code-review`(레인이 제 트리를 리뷰�
 REVIEW_CODEX = {'inside': 'Codex 레인이 `--review` 로 제 변경을 직접 리뷰한다',
                 'outside': 'Codex 레인이 `--review` 로 제 변경을 리뷰하고 한도면 Copilot 의 내장 리뷰 에이전트가 받는다',
                 None: 'Codex 레인이 `--review` 로 제 변경을 리뷰한다(사외는 한도면 Copilot 의 내장 리뷰 에이전트가 받는다)'}
-REVIEW_COPILOT_SESSION = 'copilot: `task` 도구의 agent_type `code-review`(`model` 은 deep 칸) — `/review` 는 사람이 치는 명령이다'
+REVIEW_COPILOT_SESSION = '`task` 도구의 agent_type `code-review`(`model` 은 deep 칸) — `/review` 는 사람이 치는 명령이다'
 # agy 는 내장 리뷰가 없어 우리가 놓은 사용자 에이전트로 리뷰한다 — 그 파일이 이 PC 의 agy 홈에 놓였을 때만 된다
 AGY_REVIEW_AGENT = 'change-review'
 # 러너 스킬이 깔리는 자리 — 설치기의 갈 곳 표(tool-homes.conf)가 맡기기 러너를 놓는 스킬 홈과, 이 스킬 곁(저장소의 스킬 폴더)
@@ -98,10 +105,11 @@ def runner_homes(name, here):
     return found
 
 
-def fence_text(tool):
-    """도구 `tool` 의 셸 · 울타리 칸 — `FENCE` 의 것에, Codex 면 자리 값이 웹을 껐을 때 `CODEX_WEB_OFF_TEXT` 를 덧붙인다."""
-    off = tool == 'codex' and os.environ.get(common.CODEX_WEB_SEARCH_ENV, '').strip() == common.CODEX_WEB_OFF
-    return FENCE[tool] + (CODEX_WEB_OFF_TEXT if off else '')
+def takes_line():
+    """도구마다 먼저 받는 일 한 줄 — `TAKES` 의 것에, 자리 값이 Codex 의 웹을 껐으면 `CODEX_WEB_OFF_TEXT` 를 더한다."""
+    codex_off = os.environ.get(common.CODEX_WEB_SEARCH_ENV, '').strip() == common.CODEX_WEB_OFF
+    takes = TAKES | ({'codex': CODEX_WEB_OFF_TEXT} if codex_off else {})
+    return '먼저 받는 일 — ' + ' / '.join(f'{tool}: {text}' for tool, text in takes.items())
 
 
 def shown(model):
@@ -115,14 +123,15 @@ def has_review_agent(home=None):
     return (Path(home or os.path.expanduser('~')).joinpath(*common.AGY_AGENTS) / f'{AGY_REVIEW_AGENT}.md').is_file()
 
 
-def review_lines(site, has_agent):
-    """도구마다 리뷰를 부르는 법 — 이 PC(`has_agent` — agy 홈에 리뷰 에이전트가 있나)와 이 자리(`site` — 모르면 None)에서 되는 것만.
+def review_text(tool, site, has_agent):
+    """그 도구의 리뷰를 부르는 법 — 이 PC(`has_agent` — agy 홈에 리뷰 에이전트가 있나)와 이 자리(`site` — 모르면 None)에서 되는 것만.
     리뷰 기능이 없는 도구는 그렇다고 적는다 — 그 도구의 리뷰만 봉투로 맡긴다."""
-    agy = (f'리뷰 에이전트 `{AGY_REVIEW_AGENT}` 를 이름으로 부르게 한다' if has_agent
-           else f'리뷰 기능 없음(리뷰 에이전트 `{AGY_REVIEW_AGENT}` 가 이 PC 의 agy 홈에 없다) — 리뷰는 봉투로 맡긴다')
-    return [f'claude: {REVIEW_CLAUDE}', f'agy: {agy}',
-            f'codex: {RUNNER["codex"]} `--review [대상]` — {REVIEW_CODEX[site]}', REVIEW_COPILOT_SESSION,
-            'local: 레인 안에서 리뷰하지 않는다 — 한 창에 짓기와 리뷰가 다 안 든다. 부모 몫이다']
+    return {'claude': REVIEW_CLAUDE,
+            'agy': (f'리뷰 에이전트 `{AGY_REVIEW_AGENT}` 를 이름으로 부르게 한다' if has_agent
+                    else f'리뷰 기능 없음(리뷰 에이전트 `{AGY_REVIEW_AGENT}` 가 이 PC 의 agy 홈에 없다) — 리뷰는 봉투로 맡긴다'),
+            'codex': f'{RUNNER["codex"]} `--review [대상]` — {REVIEW_CODEX[site]}',
+            COPILOT: REVIEW_COPILOT_SESSION,
+            'local': '레인 안에서 리뷰하지 않는다 — 한 창에 짓기와 리뷰가 다 안 든다. 부모 몫이다'}[tool]
 
 
 def pick_site(given):
@@ -150,7 +159,7 @@ def runner_places(tool, here):
 # 로컬에 맡기는 일 — 서버 하나가 레인 하나를 차례로 받아, 뒤의 일이 그 결과를 기다리면 그만큼 멈춘다. 한 봉투의 크기는 러너가 든다
 # 받아들이기가 기계로 끝나야 하는 까닭 — 생각을 끈 판은 봉투의 글자는 해내도 고침이 닿는 자리를 안 찾아, 짓지 않은 눈을 붙이면 그
 # 값이 로컬로 아낀 값을 넘는다. 이 칸은 로컬 서버가 있는 PC 에서만 찍혀 로컬을 안 쓰는 맡기기에는 안 실린다.
-LOCAL_ERRAND = (' · 남은 일이 그 결과를 기다리지 않고 다 됐나를 검사 · 개수로 재는 심부름을 하나씩 준다 — 고침이 닿는 자리를'
+LOCAL_ERRAND = (' · 한도도 비용도 없어 묻지 않고 준다 · 남은 일이 그 결과를 기다리지 않고 다 됐나를 검사 · 개수로 재는 심부름을 하나씩 준다 — 고침이 닿는 자리를'
                 ' 찾아야 하는 일(짜임 바꾸기 따위)은 판이 맞아도 다음 줄로 간다')
 
 
@@ -251,9 +260,9 @@ def ahead_line():
     return f'이 저장소 — 로컬이 원격보다 {count} 커밋 앞섰다: 하네스의 격리 워크트리는 원격에서 뜨니 레인이 기댈 커밋이면 먼저 민다'
 
 
-def report(site, unknown, rows, has_agent, served):
-    """찍을 줄들 — 자리 줄 · 도구마다 무게 둘과 러너 칸(`tool_rows` 의 것 · 로컬 서버가 띄운 모델 `served`) · 셸과 울타리 · 리뷰 ·
-    이 PC(`machine_line`) · 안 민 커밋(`ahead_line` — 있을 때만)."""
+def choose_lines(site, unknown, rows, served):
+    """맡길 곳을 고르는 데 드는 줄들 — 자리 줄 · 도구마다 무게 둘과 러너 칸(`tool_rows` 의 것 · 로컬 서버가 띄운 모델 `served`) · 러너를 여는
+    법 · 먼저 받는 일 · 이 PC(`machine_line`) · 안 민 커밋(`ahead_line` — 있을 때만) · 다음 부름."""
     lines = [f'· PAISETUP_SITE={unknown} 는 모르는 자리다 — 두 자리의 교집합으로 본다'] if unknown else []
     lines.append(f'자리 {site} (PAISETUP_SITE)' if site else '자리를 모른다 — 두 자리에 다 있는 칸만 남겼다. 설치기가 PAISETUP_SITE 를 심는다')
     lines.append(f'{"도구":<8}{"deep":<34}{"errand":<34}러너')
@@ -262,23 +271,35 @@ def report(site, unknown, rows, has_agent, served):
     lines.append(copilot_row(*next((deep, errand) for tool, deep, errand, _ in rows if tool == 'claude')))
     lines.append('칸이 - 면 그 도구는 이 자리에서 그 무게를 못 진다. 넘길 차례(fallback)는 러너가 스스로 따른다.')
     lines.append('러너 — ' + RUNNER_RULE)
-    lines.append('셸 · 울타리 — ' + ' / '.join(f'{tool}: {fence_text(tool)}' for tool in (*RUNNER, COPILOT)))
-    lines.append('리뷰 — ' + ' / '.join(review_lines(site, has_agent)))
-    for line in (machine_line(), ahead_line()):
-        if line:
-            lines.append(line)
-    return lines
+    lines.append(takes_line())
+    lines += [line for line in (machine_line(), ahead_line()) if line]
+    return [*lines, NEXT_LINE]
+
+
+def tool_lines(tools, site, has_agent):
+    """고른 도구로 봉투를 쓰는 데 드는 줄들 — 도구마다 셸 · 울타리와 리뷰 부르는 법."""
+    return [line for tool in dict.fromkeys(tools)
+            for line in (f'[{tool}] 셸 · 울타리 — {FENCE[tool]}', f'[{tool}] 리뷰 — {review_text(tool, site, has_agent)}')]
 
 
 def main():
     common.utf8_stdout()
-    ap = argparse.ArgumentParser(add_help=True, description='이 자리에서 어느 도구가 어느 무게를 지나를 맡기기 모델 표에서 찍는다')
+    ap = argparse.ArgumentParser(add_help=True, description='이 자리에서 어느 도구가 어느 무게를 지나를 맡기기 모델 표에서 찍고, 도구 이름을 주면 그 도구의 셸 · 울타리와 리뷰 부르는 법을 찍는다')
+    ap.add_argument('tool', nargs='*', help=f'고른 도구 — {" · ".join(FENCE)}. 없으면 고르는 데 드는 표')
     ap.add_argument('--site', choices=SITES, help='자리 — 없으면 PAISETUP_SITE, 그것도 없으면 두 자리의 교집합')
     ap.add_argument('--table', help='모델 표 — 없으면 이 스킬 폴더의 models.conf')
     try:
         a = ap.parse_args()
     except SystemExit as e:
         return 0 if e.code == 0 else 4
+    strange = [t for t in a.tool if t not in FENCE]
+    if strange:
+        print(f'✗ 모르는 도구다 — {" · ".join(strange)}. 아는 이름: {" · ".join(FENCE)}')
+        return 4
+    site, unknown = pick_site(a.site)
+    if a.tool:
+        print('\n'.join(tool_lines(a.tool, site, has_review_agent())))
+        return 0
     here = Path(__file__).resolve().parent.parent
     table = Path(a.table) if a.table else TABLE
     try:
@@ -286,8 +307,7 @@ def main():
     except BadTable as e:
         print(f'✗ 맡기기 모델 표를 버렸다 — {e} ({table})')
         return 2
-    site, unknown = pick_site(a.site)
-    print('\n'.join(report(site, unknown, tool_rows(cell, site, here), has_review_agent(), common.local_model())))
+    print('\n'.join(choose_lines(site, unknown, tool_rows(cell, site, here), common.local_model())))
     return 0
 
 

@@ -86,7 +86,9 @@ MODE=auto
 ASKED=""   # 인자로 명시된 갈래 — auto 가 지문 어긋남으로 install 이 되는 것과 가른다
 PLANT_ROOT=""   # `--plant` 가 받은 작업 루트 — 아래에서 `pwd` 꼴로 굳혀 SIBLING_BASE 가 된다
 case "${1:-}" in
-  '')               ;;   # 인자 없음 — 세션(auto)
+  # 인자 없음 — 세션(auto). 프로그램이 일을 맡겨 띄운 판(`*-handed` — 띄우는 손이 다는 이름)은 아무것도 안 한다: 같은 대화를
+  #   말마다 다시 띄워, 당김과 진단이 그때마다 돌고 그 줄이 대화에 쌓인다. 이 PC 를 맞추는 일은 사람이 여는 세션이 한다
+  '')               case "${CLAUDE_CODE_ENTRYPOINT:-}" in *-handed) exit 0 ;; esac ;;
   --check)          MODE=check ;;
   --needs-install)  MODE=needs-install ;;
   --install)        MODE=install; ASKED=install ;;
@@ -807,12 +809,28 @@ write_seed_version() {
   fi
 }
 
+renew_teams_agent() {
+  # 켜 둔 Teams 에이전트를 방금 놓은 스킬로 바꿔 띄운다 — 도는 에이전트는 뜬 때의 코드로 돌면서 글은 폴더에서 읽어, 스킬이 바뀐 채
+  #   두면 둘이 어긋난다. 읽는 값 HOME_SYNC · PC_WIDE_FAIL · PUSH_ONLY(바뀐 경로 — 비면 통째 판이다) · 늘 0.
+  # 켜 두었나 · 하던 일을 마치고 바꾸는 일은 부르는 명령(`adopt`)이 든다. 새로 뜰 때까지 기다리는 명령이라 배경에 두고, 훅의 파이프는
+  #   다 뗀다(`install_bg` 와 같은 까닭).
+  _tae="$HOME/.claude/skills/company-teams-agent/scripts/teams_ai.py"
+  [ "$HOME_SYNC" = push ] && [ -z "$PC_WIDE_FAIL" ] && [ -f "$_tae" ] || return 0
+  case "$PUSH_ONLY" in
+    ''|*"$_NL.claude/skills/"*) ;;
+    *) return 0 ;;
+  esac
+  ( "$PY_CMD" -X utf8 -I "$_tae" adopt ) >/dev/null 2>&1 </dev/null &
+  return 0
+}
+
 deploy_home_norms() {
   # 홈 밀기 — 읽는 값 CONFIG_ROOT · HOME_SYNC · PUSH_ONLY · 쓰는 값 HOME_STALE · HOME_UNMEASURED(견주기 판 · 못 잰 것과 그 까닭 —
   #   부르는 쪽이 비워 두고 부른다) · PC_WIDE_FAIL · 늘 0.
   # 규범 · 룰 · 에이전트 · 스킬 — 설정 저장소마다 손을 부른다. 씨앗에서 만든 동료 저장소도 그 갈 곳 표로 제 것을 댄다.
   #   아래 씨앗 칸의 문과 무관하다.
   [ -n "$CONFIG_ROOT" ] && tool_homes
+  renew_teams_agent
   # ⚠ 씨앗 칸의 문은 「이 저장소가 홈 씨앗의 원본인가」 — 뿌리에 `deploy.seeds.conf` 가 있나다. 그 선언은 씨앗에 안
   #   실리는 제작자 저장소의 것이라 씨앗으로 만든 동료 저장소에는 없다. 그 PC 의 홈 씨앗은 설치기가 짐에서 깐 것이고
   #   판 줄도 설치기가 적은 그대로여야 한다 — 문 없이 돌면 밀 목록이 없는데도 판 줄을 동료 저장소의 커밋으로 덮는다.

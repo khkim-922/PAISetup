@@ -113,6 +113,11 @@ $WRAPPED_MARK = 'DRMONE'
 $VISUAL_WORD = @{ tables = '표'; images = '그림'; shapes = '도형'; formulas = '수식'; charts = '차트'; fields = '필드'
                  comments = '메모'; revisions = '고친 흔적' }
 $VISUAL_WORD_PPT = @{ images = '그림·도형'; comments = '의견' }
+# 「글 밖」 이 섰을 때의 다음 걸음 — 앱마다 그림을 뜨는 명령과, 그림에 안 보일 수 있는 것(메모 · 고친 흔적 · 의견)을 받는 길. 센 것에 맞는 말만 붙인다
+$VISUAL_SHOT_NEXT = @{ Word = '그림은 capture_pages.ps1 로 뜬다(차트 · 표 안 그림은 글에 자리 표시도 없다)'; PPT = '그림은 capture_slides.ps1 로 뜬다' }
+$VISUAL_NOTE_NEXT = @{ Word = '메모 · 고친 흔적은 평문 .docx 를 pandoc --track-changes=all -t markdown 으로 읽는다'
+                       PPT = '의견의 글은 못 읽어 그 수를 사람에게 이른다' }
+$VISUAL_NOTE_KEYS = @('comments', 'revisions')
 # 고른 부름의 「글 밖」 이 무엇의 셈인가 — 고른 것의 셈이다(꼴마다 고르는 단위)
 $VISUAL_SCOPE = @{ Word = '고른 쪽'; PPT = '고른 장'; Excel = '고른 시트' }
 # 묻다 진 셈($VISUAL_UNCOUNTED) 자리의 말 — 0 이 아니라 모른다는 것이다(그림으로 본다)
@@ -125,9 +130,12 @@ $PREVIEW_INDENT = '    '
 # 자른 자리의 줄 — {0} 보인 글자 · {1} 온 글의 글자 · {2} 온 글이 놓인 파일. 놓인 파일이 없는 판(-NoKeep 에 -OutDir 없이)은 받을 길을 댄다
 $PREVIEW_CUT = '…(글자 {1} 가운데 앞 {0} 자만 보였다 — 온 글은 {2})'
 $PREVIEW_CUT_NOWHERE = '…(글자 {1} 가운데 앞 {0} 자만 보였다 — 이 부름은 글을 남기지 않았다. 온 글은 -OutDir <폴더> 로 받는다)'
-# 읽다 진 실패의 갈래(바탕의 Get-OpenFailure) → 실패 줄에 붙이는 다음 걸음. 「못 열었다」는 감긴 파일에만 붙인다 — 평문 파일을 못 연 것은
+# 워드가 PDF 의 복사 금지 권한으로 거절한 꼴(COM HResult 0x800A1401) — 감기지 않은 PDF 도 같게 진다. 오류 글이 아니라 이 값으로 가른다
+$WORD_PDF_LOCKED_HRESULT = -2146823167
+# 읽다 진 실패의 갈래(Get-ReadFailure) → 실패 줄에 붙이는 다음 걸음. 「못 열었다」는 감긴 파일에만 붙인다 — 평문 파일을 못 연 것은
 # 파일이 깨진 것이다. 멈춤 · 앱 끝남은 권한 탓이 아니라 그 파일에서 앱이 선 것이라 Acrobat 길(쪽 그림 · 판독)을 댄다
 $FAILURE_HINT = @{
+    Locked = (' — DRM 이 아니라 PDF 자신이 복사를 막아 둔 것이다. 다른 길로 뚫지 않고 사람에게 「복사를 막아 둔 PDF 라 못 읽었다」 고 이른다')
     Unopened = (' — 감긴 파일을 앱이 못 열었다: 대개 이 PC 에 Fasoo 에이전트가 없어서다(회사 PC 에서 읽는다). 에이전트가 도는 PC 에서도 ' +
                 '지면 파일이 깨진 것이라 원본 시스템에서 다시 받고, git 저장소 안이면 커밋된 판(git show HEAD:<경로>)이 평문인지 본다')
     Stalled = (' — 앱이 이 파일에서 멈춰 끊었다(권한 탓이 아니다). PDF 면 쪽 그림은 capture_pages.ps1 -Pages "1", 글은 ' +
@@ -205,7 +213,7 @@ $PLAIN_CHART_SHEETS = '차트 시트'
 
 function Format-Visual {
     <# 부품이 센 「글 밖」을 머리 줄 꼬리 한 줄로 — 영어 열쇠를 한국어로 옮겨 이름 차례로 잇는다(묻다 진 셈은 「못 셌다」). 고른
-       부름(-Picked)이면 고른 것의 셈이라 「글 밖(고른 쪽)」 처럼 그 단위를 붙인다. 0 이면 빈 글이다(부를 것이 없다). 말 #>
+       부름(-Picked)이면 고른 것의 셈이라 「글 밖(고른 쪽)」 처럼 그 단위를 붙이고, 끝에 다음 걸음(Format-VisualNext)을 단다. 0 이면 빈 글이다(부를 것이 없다). 말 #>
     param([hashtable]$Counts, [string]$AppName, [bool]$Picked = $false)
     if (-not $Counts -or $Counts.Count -eq 0) { return '' }
     $words = @{}
@@ -215,7 +223,17 @@ function Format-Visual {
         $words[$word] = $Counts[$key]
     }
     $scope = if ($Picked) { "($($VISUAL_SCOPE[$AppName]))" } else { '' }
-    return " · 글 밖$scope " + (Format-CountWords $words)
+    return " · 글 밖$scope " + (Format-CountWords $words) + (Format-VisualNext -Counts $Counts -AppName $AppName)
+}
+
+function Format-VisualNext([hashtable]$Counts, [string]$AppName) {
+    <# 「글 밖」 뒤에 붙는 다음 걸음 — 그림 · 도형 · 차트가 섰으면 뜨는 명령, 메모 · 고친 흔적 · 의견이 섰으면 그것을 받는 길. 말 #>
+    $next = @()
+    if (@($Counts.Keys | Where-Object { $VISUAL_NOTE_KEYS -notcontains $_ }).Count) { $next += $VISUAL_SHOT_NEXT[$AppName] }
+    if (@($Counts.Keys | Where-Object { $VISUAL_NOTE_KEYS -contains $_ }).Count) { $next += $VISUAL_NOTE_NEXT[$AppName] }
+    $next = @($next | Where-Object { $_ })
+    if ($next.Count) { return " — $($next -join ' · ')" }
+    return ''
 }
 
 function Format-CountWords([hashtable]$Words) {
@@ -349,9 +367,15 @@ function Format-UnreadableLine([string]$File) {
     "$UNREADABLE_HEAD $([System.IO.Path]::GetFileName($File)) — 실패: 읽는 손이 받는 확장자가 아니다($suffixWord) · 받는 것: $(($HANDLER.Keys | Sort-Object) -join ' ')"
 }
 
+function Get-ReadFailure($ErrorRecord) {
+    <# 읽다 진 실패의 갈래 낱말 — PDF 가 복사를 막아 둔 거절(감싼 안쪽까지의 HResult)이면 Locked, 그 밖은 바탕의 Get-OpenFailure 낱말. 셈 #>
+    for ($e = $ErrorRecord.Exception; $e; $e = $e.InnerException) { if ($e.HResult -eq $WORD_PDF_LOCKED_HRESULT) { return 'Locked' } }
+    return (Get-OpenFailure $ErrorRecord)
+}
+
 function Format-ReadFailedLine([string]$Mark, [string]$Name, [string]$AppName, [string]$Message, [string]$Failure = 'Other', [bool]$Wrapped = $false) {
-    <# 앱으로 읽다 진 파일의 실패 줄 — 실패를 삼키지 않는다(어느 파일이 왜 안 됐는지가 다음 판단의 근거다). 실패의 갈래(-Failure — 바탕의
-       Get-OpenFailure 낱말)가 대개 무슨 뜻이고 다음에 무엇을 하나를 붙인다 — 「못 열었다」는 감긴 파일(-Wrapped)에만. 말 #>
+    <# 앱으로 읽다 진 파일의 실패 줄 — 실패를 삼키지 않는다(어느 파일이 왜 안 됐는지가 다음 판단의 근거다). 실패의 갈래(-Failure —
+       Get-ReadFailure 낱말)가 대개 무슨 뜻이고 다음에 무엇을 하나를 붙인다 — 「못 열었다」는 감긴 파일(-Wrapped)에만. 말 #>
     $hint = ''
     if ($FAILURE_HINT.ContainsKey($Failure) -and ($Failure -ne 'Unopened' -or $Wrapped)) { $hint = $FAILURE_HINT[$Failure] }
     "[$Mark] $Name — 실패($AppName): $Message$hint"
@@ -1028,7 +1052,7 @@ function Invoke-AppRead {
 function Read-OneFile {
     <# 파일 하나를 읽는 걸음을 엮는다 — 머리 바이트 · 감겼나 → (판독이면 쪽 그림 자리) → 갈래와 꼴에 맞는 읽기 손 → 머리 줄 → (판독이면 쪽
        그림 자리 줄) → 내려놓기 → 글 내기(놓인 파일을 댄다).
-       못 읽으면 실패 줄 하나(실패의 갈래 — Get-OpenFailure — 에 맞는 다음 걸음을 붙인다). 세 앱 모두 멈춤 지킴(Invoke-WithStallGuard —
+       못 읽으면 실패 줄 하나(실패의 갈래 — Get-ReadFailure — 에 맞는 다음 걸음을 붙인다). 세 앱 모두 멈춤 지킴(Invoke-WithStallGuard —
        -AppPid 는 이 판이 띄운 그 앱 · 0 이면 그 판에 새로 뜬 PDF 엔진만 지킨다)이 감싼다: 앱은 못 여는 파일에서 오류 없이 몇 분을 서 있다. 셈은 -Tally 에, 내려놓은 파일은 -Laid 에,
        이 부름의 글 파일은 -CallText 에 둔다. 머리 바이트 · 감겼나는 실패 줄의 딱지로도 쓰여 읽기의 try 밖이다 #>
     param($App, [string]$AppName, [string]$File, $Picks, [string]$Mode, $Shape, [string]$Stem, [string]$SideStem, $Keep, [hashtable]$KeptPrint,
@@ -1055,7 +1079,7 @@ function Read-OneFile {
         Write-ReadText -Text $text -Name (Get-OutName $File) -OutDir $OutDir -Preview $Preview -Shape $Shape -Saved $saved
         Complete-FileAnswer -Tally $Tally -Laid $Laid -CallText $CallText -File $File -TextPath $saved -Count Done -Placed $KeptPrint.ContainsKey($File)
     } catch {
-        Format-ReadFailedLine -Mark $mark -Name $name -AppName $AppName -Message $_.Exception.Message -Failure (Get-OpenFailure $_) -Wrapped (-not $plain)
+        Format-ReadFailedLine -Mark $mark -Name $name -AppName $AppName -Message $_.Exception.Message -Failure (Get-ReadFailure $_) -Wrapped (-not $plain)
         $Tally.Failed++
     }
 }

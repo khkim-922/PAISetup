@@ -8,8 +8,7 @@
   `app/office_com.py` 가 싣는다). 둘 다 `borrowed_check` 가 낡음을 잰다. 실패는 이 파일의 예외 하나(`FlatOpcFailed`)로만 나가고,
   받는 쪽이 제 낱말로 싼다(`BuildFailed` · `ComFailed`) — 여기서 앱 모듈을 import 하면 한 벌이 두 자리에서 못 선다.
 
-무는 검사 — claude-config `_check/skills/drm-office-read/check_strip.py` 「워드 되감기」(스킬 사본을 싣는다 · 워드가 실제로
-낸 Flat OPC 셋이 입력이다) · 아뜰리에 `_check/pack_check.py` §11(평범한 검체를 규격대로 폈다 되감는다).
+무는 검사 — 아뜰리에 `_check/pack_check.py` §11(평범한 검체를 규격대로 폈다 되감는다).
 """
 import base64
 import io

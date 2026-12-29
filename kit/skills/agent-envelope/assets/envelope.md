@@ -33,25 +33,17 @@ whether its receiver gets their text ahead of the prompt or reads the path.>
 - Ours: <the one or two things that make it ours, if the owner named any — else "find one and propose it in the report">
 - Kind: <common | build | restructure | acceptance — the file the first line points at. For acceptance, fill "Acceptance"
   below instead of Task to Materials>
-- Done is judged by: <acceptance lane — whenever anything a person sees or does changes (SKILL.md §3) | structure reader —
-  whenever code is restructured: Kind restructure, and the lane closes the reader itself | checks only — nothing a person
-  sees or does changes and no code structure changes | the owner's eye on drafts — then drafts come before the engine>
+- Done is judged by: <acceptance lane | structure reader | checks only — which one: SKILL.md §3 | the owner's eye on drafts —
+  the draft lane that goes before the engine, SKILL.md §1>
 - Weight: <deep — name the judgment the lane must make that this envelope leaves open | errand — the envelope has decided
   what, where and how it is measured, even when the lane builds new files (SKILL.md §1 「무게」)>
-- Review: <triage — the lane asks the three questions of rule [Review Triage] when its change is done (its kind file carries
-  them) | yes — you already asked those questions for this work; name the one that decided | no — the reason, by the same
-  rule. Parent: "it edits code" is not a reason — a review finds something whenever it is asked; what decides is whether it
-  sees what the maker could not. For triage or yes, write here the call of this harness's own review feature from the 「리뷰」
-  line of `carriers.py`, as that line gives it. Whoever decides, the lane runs the review itself — except where that line
-  gives the review to the parent; then write "no in-lane review: the parent runs its own harness's review feature on this tree after harvest">
-- Carrier · model: <e.g. Claude subagent · sonnet | agy | Codex --write. Parent: this field is text the lane reads — it
-  sets nothing. The model is set by the launch itself: the `model` argument of the launch call (Claude `Agent` · Copilot
-  `task`), or the runner's `--model`.
-  A launch without it falls silently to a default you did not pick (a subagent takes the launching session's model; a
-  runner's `--help` names its own) — take the model from the weight's line of
-  `carriers.py` and pass it every time, also when it is the session's own model. Run `carriers.py` again as you fill
-  this — its lines are the state right now (which server is up, what each line is for); which line takes this errand, and
-  when to ask the user first: SKILL.md §1 「맡길 곳」>
+- Review: <triage — the lane decides when its change is done, by the three questions in `lanes/build.md` 「Review」 | yes · no —
+  you already asked them for this work; name the one that decided ("it edits code" is not one). For triage or yes, write here
+  the call from the 「리뷰」 line of `carriers.py <tool>`. Where that line gives the review to the parent, write "no in-lane
+  review: the parent runs its own harness's review feature on this tree after harvest">
+- Carrier · model: <e.g. Claude subagent · sonnet | agy | Codex --write — chosen by SKILL.md §1 「맡길 곳」. The lane only reads
+  this field: the launch sets the model, by the `model` argument of the launch call or the runner's `--model`.
+  Pass it every time — without it the lane silently starts on a default you did not pick>
 
 ## Ownership (writing lanes only — SKILL.md §1 「소유」)
 - Files or areas you may edit: <paths>
@@ -69,10 +61,8 @@ whether its receiver gets their text ahead of the prompt or reads the path.>
   here as a path with the tree it measured: a lane re-runs whatever it is not handed>
 - Tools you have: <shell · edit · probes — whatever the work needs to test its own claims. A lane without hands reports guesses as findings; what the fence blocks is state change outside ownership, never writing itself. If the repository's gate runner stamps the tree, name it here (seed runner: `--run-gates --only <name>`) — a check file called directly leaves no stamp and the push re-measures>
 - Work directory: <path> — it is the fence; nothing outside it changes
-- Skills to name (the lane gets its rulers only through this envelope): <norm-design when the lane edits norms, rules,
-  skills or memory · check-design when it edits code or checks · the review-fix ruler (norm-review-fix — the skill the
-  report's last line names) when it reviews its own commits · borrow-spec-as-pair when it carries another repository's spec
-  here · adr-and-source-together when it leans a verdict on a decision record — or "none">
+- Kinds of work: <every kind this lane does, `·` between them, or "none" — `scripts/skill_kinds.py` prints the kinds with
+  their skills, and `--skills envelope` loads exactly those>
 
 ## Acceptance (Kind acceptance only — in place of Task to Materials)
 <Parent: this lane sits in the owner's seat. It gets the finished form and the running product, nothing else. Do not paste
