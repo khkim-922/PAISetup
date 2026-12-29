@@ -1,6 +1,6 @@
 ﻿# Microsoft Graph 에 한 번 붙어 받은 요청을 차례로 낸다. 부르는 쪽은 teams_graph.py 하나다 — 시한도 그쪽이 재고 이 프로세스를 끝낸다.
 # 부르는 꼴: teams_graph.ps1 check | login | run <권한,권한> [답을 기다릴 초]   (Windows PowerShell 5.1 · 모듈 Microsoft.Graph.Authentication)
-# 받는 것(run 의 표준 입력, ASCII 줄): 요청마다 JSON 한 줄 {method, path(v1.0 아래), body(참이면 본문이 다음 줄 하나로 온다), send(보낼 파일), save(받을 자리)}.
+# 받는 것(run 의 표준 입력, ASCII 줄): 요청마다 JSON 한 줄 {method, path(v1.0 아래 — beta/ 로 시작하면 beta 의 것), body(참이면 본문이 다음 줄 하나로 온다), send(보낼 파일), save(받을 자리)}.
 #   본문을 따로 받는 것은 이 셸의 JSON 풀이가 큰 글(그림)을 못 받아서다. 입력이 닫히면 끝난다
 # 내는 것(표준 출력, UTF-8 줄): 붙으면 connected 와 {state: ok, account, tenant} · 요청마다 내기 직전에 sending 과 JSON 한 줄 {state, …}
 #   state — module(모듈이 없다) · login(못 붙었다) · broken(보내기 전에 깨졌다) · http(답이 왔다 — status · body 는 서버의 글 그대로) ·
@@ -13,7 +13,7 @@ $ProgressPreference = 'SilentlyContinue'
 $WarningPreference = 'SilentlyContinue'      # 경고도 표준 출력에 섞인다
 $Module = if ($env:TEAMS_GRAPH_MODULE) { $env:TEAMS_GRAPH_MODULE } else { 'Microsoft.Graph.Authentication' }   # 시험장은 대역 모듈의 자리를 준다
 $Scopes = $Wanted -split ','
-$Root = 'https://graph.microsoft.com/v1.0/'
+$Server = 'https://graph.microsoft.com/'
 # 서버에 붙기도 전에 진 까닭 — 이 상태만 「안 갔다」고 말할 수 있다
 $NotReached = 'NameResolutionFailure', 'ProxyNameResolutionFailure', 'ConnectFailure', 'TrustFailure', 'SecureChannelFailure'
 $Out = [Console]::OpenStandardOutput()
@@ -45,7 +45,8 @@ function Save-Content($Answer, [string]$Path) {
 
 # 요청 하나 — 답의 표를 낸다
 function Send-Request($Job, [string]$Body) {
-  $ask = @{ Method = $Job.method; Uri = $Root + $Job.path; SkipHttpErrorCheck = $true; OutputType = 'HttpResponseMessage' }
+  $path = if ($Job.path.StartsWith('beta/')) { $Job.path } else { 'v1.0/' + $Job.path }
+  $ask = @{ Method = $Job.method; Uri = $Server + $path; SkipHttpErrorCheck = $true; OutputType = 'HttpResponseMessage' }
   if ($Job.body) { $ask.Body = $Body; $ask.ContentType = 'application/json' }
   # ⚠ 모듈은 파일 자리를 와일드카드로 푼다 — [보고] 같은 이름은 감싸야 그 파일로 읽는다
   if ($Job.send) { $ask.InputFilePath = [WildcardPattern]::Escape($Job.send); $ask.ContentType = 'application/octet-stream' }

@@ -11,7 +11,7 @@
     python -X utf8 -I company_teams.py reply <방 | 나> <글 id> [글] …            # 그 글을 인용한 답장
     python -X utf8 -I company_teams.py draft <방> [글] [--file 파일 …]           # 입력칸에 넣기만 — 전송은 사람이
     python -X utf8 -I company_teams.py delete <방 | 나> <글 id> [--confirm 열쇠]  # 열쇠 없이 부르면 지울 글을 보이기만 한다
-    python -X utf8 -I company_teams.py login [--for files | new-chat]            # 회사 계정 로그인 · 허락 창을 띄운다
+    python -X utf8 -I company_teams.py login [--for files | new-chat | sections]            # 회사 계정 로그인 · 허락 창을 띄운다
 
 내는 것 — 표준 출력에 JSON 하나(``OUT_BYTES`` 를 안 넘는다 · 넘치면 오래된 줄부터 덜고 ``more`` 에 이어 읽는 길을 댄다). 앱이 밖으로
 싸 둔 큰 값(아주 긴 글)은 안 풀고 ``unread_values`` 에 그 수를 댄다.
@@ -20,7 +20,7 @@
 
 - 원천은 곁의 ``teams_cache`` 하나고 방과 글 줄은 ``teams_rooms`` 가 가린다 — 캐시는 ``teams_shelf`` 가 읽는다. 풀어낸 글을 파일로 남기지 않는다
 - 사람 없는 판(일일 보고 · 메일함 스캔)의 AI 는 이 명령을 못 부른다 — 그 판의 막는 줄이 이 파일 이름을 통째로 막는다. 회의 장을 짓는 프로그램만 그 회의 방의 ``rooms`` · ``read`` 를 부른다
-- 보내기 · 답장은 ``teams_send``(공식 API), 받기는 ``teams_files``, 문서함 문서는 ``teams_ecm``, 지우기는 ``teams_web``(접어 둔 Edge 의 웹 Teams), 입력칸에 넣기는 ``teams_draft.ps1``(앱 창)이 한다
+- 보내기 · 답장은 ``teams_send``(공식 API), 받기는 ``teams_files``, 문서함 문서는 ``teams_ecm``, 지우기는 ``teams_web``(접어 둔 Edge 의 웹 Teams), 내 에이전트가 올린 글이면 ``teams_bot``(봇 서버), 입력칸에 넣기는 ``teams_draft.ps1``(앱 창)이 한다
 - 방 열쇠(``room``)는 Teams 의 대화 id 다
 """
 
@@ -40,16 +40,13 @@ from collections import defaultdict
 from datetime import datetime
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I 로 돌면 제 폴더가 찾는 자리에 없다
-import agent_connector as C  # noqa: E402
+import teams_bot as C  # noqa: E402
 import teams_cache as T  # noqa: E402
 import teams_ecm as E  # noqa: E402
 import teams_files as F  # noqa: E402
 import teams_graph as G  # noqa: E402
 import teams_send as S  # noqa: E402
 import teams_web as W  # noqa: E402
-from agent_clerk_book import every as clerks  # noqa: E402
-from agent_marks import by_bot  # noqa: E402
-from agent_settings import with_name  # noqa: E402
 from teams_shelf import shelf  # noqa: E402
 from ep_command import Stop, add_people_file, distinct, people_of, text_file  # noqa: E402
 from ep_session import OUT_BYTES  # noqa: E402 — 형제 ep-login 의 자리는 teams_graph 가 sys.path 에 넣었다
@@ -74,6 +71,7 @@ OTHER_WAY = {              # 회사가 그 허락을 안 줄 때 — teams_graph
     "files": "회사가 이 허락을 안 주면 — PC 의 파일은 draft <방> <글> --file 로 그 방 입력칸에 붙여 넣어 둔다(Teams 창이 앞으로 나오니 먼저 사람에게 "
              "묻는다 · Enter 는 사람이). 문서함 문서는 --ecm 으로 링크를 보낸다",
     "new-chat": "회사가 이 허락을 안 주면 — 사람이 Teams 에서 그분께 먼저 한마디 보내 방을 열고, 그 방에 다시 부른다",
+    "sections": "회사가 이 허락을 안 주면 — 사람이 Teams 채팅 목록에서 그 채팅을 우클릭해 고정한다",
 }
 SAVE_ROOT = pathlib.Path(tempfile.gettempdir()) / "paisetup-teams-files"     # fetch 가 받는 자리 — 글마다 폴더 하나
 NOT_A_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -412,8 +410,8 @@ def delete_key(m: T.Message) -> str:
 def cmd_delete(a, ms, rooms) -> dict:
     conv, to = people_in(a.room, ms, rooms)
     m = message_at(conv, a.message, ms)
-    bot = _bot_of(m)
-    if not m.mine and bot is None:
+    by_bot = not m.mine and S.by_hand(m.id) and bool(C.here(conv))      # 내 에이전트가 제 이름으로 올린 글이다
+    if not m.mine and not by_bot:
         raise Refused(f"내가 보낸 글이 아니다({m.sender}) — 내 글만 지운다")
     seen = {"room": conv, "to": to, "message": line(m, by_id(ms))}
     if a.confirm is None:
@@ -421,21 +419,14 @@ def cmd_delete(a, ms, rooms) -> dict:
                 "next": "아직 안 지웠다 — 이 글을 사람에게 그대로 보이고 「지워」를 받으면 같은 명령에 --confirm <confirm 값> 을 붙인다"}
     if a.confirm != delete_key(m):
         raise Refused("확인 열쇠가 이 글과 다르다 — 그 사이 글이 고쳐졌거나 다른 글의 열쇠다. --confirm 없이 다시 불러 사람에게 보인다")
-    got = _by_bot(bot, conv, m.id) if bot is not None else W.delete(conv, [m.sender] if conv == SELF_CHAT else to, conv == SELF_CHAT, m.id, m.text or m.files[0][0])
+    got = _by_bot(m) if by_bot else W.delete(conv, [m.sender] if conv == SELF_CHAT else to, conv == SELF_CHAT, m.id, m.text or m.files[0][0])
     return {"ok": got.deleted is True, "deleted": got.deleted, **seen,
             "next" if got.deleted else "error": got.why + (". 글에 붙였던 파일은 내 OneDrive 에 그대로 남아 있다" if got.deleted else "")}
 
 
-def _bot_of(m: T.Message) -> str | None:
-    """내 에이전트가 제 이름으로 올린 글이면 그 에이전트의 id(비서는 "") — 아니면 None."""
-    if m.mine or not S.by_hand(m.id):
-        return None
-    return next((x.id for x in clerks() if C.attached(x.id, m.conv) and by_bot(with_name(m), x.names)), "" if C.attached("", m.conv) else None)
-
-
-def _by_bot(bot: str, conv: str, message: int) -> W.Outcome:
+def _by_bot(m: T.Message) -> W.Outcome:
     """내 에이전트가 제 이름으로 올린 글을 에이전트의 자격으로 지운다."""
-    got = C.remove(bot, conv, message)
+    got = C.take_down(m.conv, m.id, m.sender)
     deleted = done(got.state)
     return W.Outcome(deleted, "지웠다 — 봇 서버가 받았다" if deleted else f"에이전트의 글을 {'지웠는지 모른다' if deleted is None else '못 지웠다'} — {got.why}")
 
@@ -523,7 +514,7 @@ def parser() -> argparse.ArgumentParser:
         if name == "send":
             add_people_file(w, "방이 아직 없는 분께 처음 보낼 때 방 대신 준다")
     g = sub.add_parser("login", help="회사 계정의 로그인 · 허락 창을 띄우고 사람이 끝내기를 기다린다(5 분까지)")
-    g.add_argument("--for", dest="ability", choices=tuple(G.ABILITIES), default="send", help="send 글 보내기(기본) · files 파일 붙이기와 받기 · new-chat 새 1:1 방")
+    g.add_argument("--for", dest="ability", choices=tuple(G.ABILITIES), default="send", help="send 글 보내기(기본) · files 파일 붙이기와 받기 · new-chat 새 1:1 방 · sections 채팅 목록의 구역")
     return p
 
 

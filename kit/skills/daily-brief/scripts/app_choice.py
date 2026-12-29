@@ -2,8 +2,8 @@
 다시 가른다 — 시각표에 적힌 명령줄은 걸 때의 바탕일 뿐이라, 사람이 앱을 옮기면 따라간다.
 
 차례 — 사람이 고르신 것 · 회사 PC 에서 설치 때 Copilot 을 고르고 로그인까지 마쳤으면 Copilot · 처음 켤 때 되는 것이 하나라 정해진 것(`found`) ·
-Copilot 으로 걸어 둔 시각표. 파일과 환경값만 본다 — 그 앱이 이 PC 에서 도나는 띄우는 쪽과 첫 설정(`unattended/app_sides`)이 잰다. Teams 에이전트
-Teams 에이전트(company-teams)도 이 고름을 따른다.
+Copilot 으로 걸어 둔 시각표. 파일과 환경값만 본다 — 그 앱이 이 PC 에서 도나는 띄우는 쪽과 첫 설정(`unattended/app_sides`)이 잰다. Teams
+에이전트(company-teams-agent)도 이 고름을 따른다.
 """
 
 from __future__ import annotations

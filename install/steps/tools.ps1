@@ -68,6 +68,7 @@ if (-not $toolHomesOn -and $toolHomesProbe -ne 'unmeasured') {
 # ⚠ **손 다음에 돈다** — 칸은 설치 창이 바꾸므로 넘겨받기가 이 한 판 안에서 끝난다: 끈 홈은 손이 제 것을 걷은 뒤 여기서
 #   칸 없이 까는 것을 깔고, 켠 홈은 손이 이 걸음의 사본을 처음 만남으로 받아 그 기록을 옮긴다.
 foreach ($t in $FreeSkillHomes.Keys) { Install-FreeSkills $t }
+if (-not $Uninstalling -and $toolHomesPython) { Invoke-MovedBotAdopt }     # 옛 자리에서 도는 Teams 에이전트 — 스킬을 놓은 바로 뒤라야 한다
 
 # ── 걷힌 회사 기준 룰을 홈에서 걷는다 ─────────────────────────────────────────
 # 회사 코딩 기준은 스킬 `inhouse-app` 이 든다.

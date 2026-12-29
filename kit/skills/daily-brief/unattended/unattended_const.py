@@ -153,7 +153,7 @@ BRIEF_DENY = ("Bash(*mail.py* draft *)", "Bash(*mail.py*send-draft*)", "Bash(*ma
               "Bash(*company-ecm/scripts/ecm*)", "Bash(*company-ecm/scripts/*.ps1*)", "Bash(*company-ecm/scripts/default_app*)",
               "Bash(*read-drm.ps1*-OutDir*)", "Bash(*read-drm.ps1*-Plain*)", "Bash(*drm-office-read/scripts/change_doc.ps1*)",
               "Bash(*ep-login/scripts*)", "Bash(*edge_session.js*)", "Bash(*ep_login.js*)",
-              "Bash(*company-teams/scripts*)", "Bash(*company_teams.py*)", "Bash(*teams_cache*)", "Bash(*teams_ai.py*)",
+              "Bash(*company-teams/scripts*)", "Bash(*company-teams-agent/scripts*)", "Bash(*company_teams.py*)", "Bash(*teams_cache*)", "Bash(*teams_ai.py*)",
               "Bash(gh *)", "Bash(git *)", "Bash(curl *)", "Bash(wget *)", "Bash(node *)", "Bash(npx *)",
               "Bash(powershell*-c *)", "Bash(powershell*-Command*)", "Bash(powershell*-EncodedCommand*)", "Bash(powershell*-enc *)",
               "Bash(powershell*-ec *)", "Bash(pwsh*)", "Bash(cmd*)", "Bash(claude*)", "Bash(schtasks*)", "mcp__*")

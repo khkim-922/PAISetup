@@ -1,0 +1,25 @@
+"""채팅 손의 코드에서 다른 스킬(나의 Teams 에이전트)이 실어 쓰는 이름을 파일마다 적은 표로, 여기 적힌 이름이나 그 꼴을 바꾸면 그 스킬도 같은 판에 고쳐야 한다.
+
+다른 스킬은 이 스킬의 코드에서 여기 적힌 이름만 싣는다 — 파일을 통째로 실어 그 안의 다른 하나를 꺼내 쓰지 않는다. 이름을 더하거나 빼거나
+꼴(받는 것 · 내는 것)을 바꾸면 그 이름을 싣는 스킬을 같은 판에 고친다. 이 스킬의 명령은 이름이 아니라 명령으로 내준다 — 그 꼴은
+``company_teams.py --help`` 가 든다. 이 파일은 표만 든다 — 아무 코드도 싣지 않고 아무 명령 · 검사도 이 파일을 싣지 않는다.
+
+받는 쪽은 스킬 company-teams-agent 하나다 — 캐시를 읽고, 방에 올리고, 등록한 에이전트의 이름으로 봇 서버에 묻고, 접은 Edge 로 웹 Teams 를 여는
+손을 에이전트가 제 몸으로 다시 들지 않고 여기 것을 쓴다. 거꾸로 이 스킬은 에이전트의 코드를 싣지 않는다.
+"""
+
+HANDED_OUT = {
+    "teams_body.py": ("Body", "body_of", "called_name"),
+    "teams_bot.py": ("BOOK", "app_of", "attached", "blocked", "face_name", "gone", "inside", "member_ids", "open_own", "own_chat", "post"),
+    "teams_bot_key.py": ("drop", "lock", "unlock"),
+    "teams_cache.py": ("Cache", "CacheError", "Message", "Room"),
+    "teams_files.py": ("Up", "fetch"),
+    "teams_folder.py": ("HELD", "load", "of_bot", "save"),
+    "teams_graph.py": ("Line", "Outcome", "check", "home", "login", "login_needed", "unasked"),
+    "teams_rooms.py": ("NO_ROOM", "ONE_TO_ONE", "Refused", "SELF_CHAT", "has", "ids_in", "kind_of", "people_in", "posted", "room_key", "shown",
+                       "spoken_in", "stamp", "title_names", "worded", "wordless"),
+    "teams_send.py": ("Sent", "by_hand", "cargo", "lifted", "message_of", "opened", "remember", "send"),
+    "teams_shelf.py": ("cache_dir", "shelf"),
+    "teams_web.py": ("ELSEWHERE", "run"),
+    "teams_web_page.js": ("finish", "openRoom", "ready", "say", "session", "sleep", "until"),
+}

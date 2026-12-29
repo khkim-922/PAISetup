@@ -1,9 +1,9 @@
 // 두고 쓰는 프로필의 Edge 를 접어 띄워 웹 Teams 한 화면을 열고, 받은 일을 그 화면에 돌린 뒤 Edge 를 닫는다 — 웹 Teams 를 다루는 손
-// (teams_web.js · teams_web_app.js)이 함께 쓰는 바탕이다. 사람의 Edge · 앞 창 · 키보드를 안 건드린다.
+// (teams_web.js · 스킬 company-teams-agent 의 agent_face_web.js)이 함께 쓰는 바탕이다. 사람의 Edge · 앞 창 · 키보드를 안 건드린다.
 //
 // 내주는 것: say(o) 표준 출력에 JSON 한 줄 · stopWith(why) 사람에게 할 말을 든 오류 · until(초, 물음) · openRoom(화면 함수) ·
-//   ready(page) 방 목록이 서기를 기다린다 · session(helpers, work) 표준 입력의 일로 한 판을 돈다 · finish(돌림, 실패를 답으로)
-// 화면에서 잰 것은 references/SOURCES.md 「지우기 — 웹 Teams」 · 「에이전트를 방에 붙이기 — 웹 Teams」 가 든다.
+//   ready(page) 방 목록이 서기를 기다린다 · sleep(밀리초) · session(helpers, work) 표준 입력의 일로 한 판을 돈다 · finish(돌림, 실패를 답으로)
+// 화면에서 잰 것은 references/SOURCES.md 「지우기 — 웹 Teams」 가 든다.
 'use strict';
 const net = require('net');
 const { execFileSync } = require('child_process');
@@ -44,9 +44,8 @@ const freePort = () => new Promise((ok, no) => {
 
 // 접은 창 하나에 웹 Teams 를 연다 — 화면 안에서 함수를 돌리는 손 · 다시 싣기 · 그 화면에 CDP 를 부르는 손을 낸다
 async function openPage(cdp, url, helpers) {
-  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank', newWindow: true, background: true });
-  const { windowId } = await cdp.send('Browser.getWindowForTarget', { targetId });
-  await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
+  // ⚠ 처음부터 접어서 만든다 — 만든 뒤에 접거나 자리(left · top)를 함께 주면 보통 창이 사람 화면에 잠깐 선다. 숨긴 화면(hidden)은 그리기가 안 돌아 못 쓴다
+  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank', newWindow: true, background: true, windowState: 'minimized' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
   await cdp.send('Page.enable', {}, sessionId);
   // 접은 창은 그리기가 멎어 넘기기 · 늦게 싣기가 안 돈다 — 화면에만 「보고 있다」로 알리고, 진짜 포커스는 안 옮긴다

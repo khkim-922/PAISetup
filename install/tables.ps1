@@ -563,9 +563,11 @@ function Get-RunStages([string]$Bundle) {
 #   · 남긴다(`$UninstallKeep`) — 사용자가 남기라 한 것 · 다른 프로그램이 쓰는 것 · 누가 넣었는지 못 가리는 것 · 사람의 작업
 # 아뜰리에 읽는 손이 작업 스케줄러에 거는 작업 — 스킬 atelier-report 의 `pc_reader.py` 가 같은 이름으로 건다
 $ReaderTaskLeaf = 'atelier-pc-reader'
-# 나의 Teams 에이전트가 거는 작업과 떠 있는 프로세스의 명령줄 — 스킬 company-teams 의 `agent_wake.py`(작업 이름) · `agent_watch.py`(띄우는 명령줄)와 짝이다
+# 나의 Teams 에이전트가 거는 작업과 떠 있는 프로세스의 명령줄 — 스킬 company-teams-agent 의 `agent_wake.py`(작업 이름) · `agent_watch.py`(띄우는 명령줄)와 짝이다.
+#   에이전트가 스킬 company-teams 안에 있던 판(4.3.1 이하)이 띄운 것도 찾는다 — 못 찾으면 걷어내기 뒤에도 옛 에이전트가 산다
 $BotTaskLeaf = 'company-teams-bot'
-$BotProcLike = 'company-teams[\\/]scripts[\\/]teams_ai\.py"?\s+(watch|wake)\b'
+$BotOldProcLike = 'company-teams[\\/]scripts[\\/]teams_ai\.py"?\s+(watch|wake)\b'
+$BotProcLike = 'company-teams(-agent)?[\\/]scripts[\\/]teams_ai\.py"?\s+(watch|wake)\b'
 $UninstallAlways = @(
   @{ Label = '자동 업데이트 작업'; Doc = @('자동 실행 작업'); What = "작업 스케줄러에 등록한 $AutoRunTaskName · $AutoRunNightTaskName · $CopilotTrayTaskName 작업" }
   @{ Label = '아뜰리에 읽는 손'; Doc = @('아뜰리에 읽는 손'); What = "작업 스케줄러에 등록한 $ReaderTaskLeaf 작업과 그 기록 — 아뜰리에 화면에 붙인 잠긴 문서를 이 PC 에서 읽던 것입니다"

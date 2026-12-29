@@ -54,14 +54,20 @@ class Message:
     version: float
     mine: bool = False   # 이 PC 의 사용자가 보낸 글 — 앱이 그 레코드에 적은 표지
     by: str = ""         # 보낸 사람의 회사 계정 id — 앱이 안 적었으면 빈 글자
-    pictured: bool = False                    # 보낸 사람이 붙인 그림이 있다 — 그림은 못 읽는다
+    pictured: bool = False                    # 보낸 사람이 붙인 그림이 있다 — 스티커 · 움직이는 그림도 든다
     files: tuple[tuple[str, str], ...] = ()   # 붙은 파일마다 (이름, 링크) — 앱이 적은 꼴을 못 알아보면 비어 있다
     boxed: str = ""                           # 답장 상자 말고 함께 든 상자의 글 — 전달하거나 따온 남의 글
+    pictures: tuple[str, ...] = ()            # 붙인 그림마다 화면 캐시에서 찾을 id(그림을 꺼내는 것은 스킬 company-teams-agent 의 ``agent_picture_cache``) — 아직 보내는 중이면 빈 글자, 스티커 · 움직이는 그림은 없다
 
     @property
     def own(self) -> str:
         """``words`` 를 한 줄로."""
         return SPACE.sub(" ", self.words).strip()
+
+    @property
+    def attached(self) -> bool:
+        """친 말 말고 AI 가 열어 볼 것(파일 · 그림)이 붙었나 — 스티커 · 움직이는 그림은 아니다."""
+        return bool(self.files or self.pictures)
 
     @property
     def id(self) -> int:
@@ -272,6 +278,7 @@ WRITTEN = (                                    # 꾸밈을 글자로 — 이 차
     (re.compile(r" ?(?:<br ?/?>|</(?:p|div|li|tr|pre|h[1-6])>) ?", re.I), "\n"),
     (re.compile(r" ?</t[dh]> ?", re.I), "\t"))
 PICTURE = re.compile(r"<img\b(?![^>]*schema\.skype\.com/Emoji)", re.I)
+ATTACHED = re.compile(r"""<img\b(?![^>]*schema\.skype\.com/Emoji)[^>]*?\bsrc=["'](?:blob:|[^"']*/objects/([\w.-]+)/)""", re.I)      # 붙인 그림 — 보내는 동안은 ``blob:`` 이다가 보관소의 주소로 바뀐다
 BEFORE_CALL = re.compile("^[\\s\u2600-\u27bf\ufe0f\u200d\U0001f000-\U0001faff]+(?=!\\w)")      # 부르는 말 앞의 이모티콘 — 따옴표나 글머리표 뒤의 것은 부른 말이 아니라 보기다
 REPLY = re.compile(r"""<blockquote\b(?=[^>]*\bitemtype=["']http://schema\.skype\.com/Reply["'])[^>]*?\bitemid=["'](\d+)["'][^>]*>(.*?)(?:</blockquote>|$)""",
                    re.S | re.I)
@@ -364,6 +371,7 @@ def message_of(v: bytes) -> Message | None:
         pictured=bool(PICTURE.search(own)),
         files=files_of(v),
         boxed=as_typed(boxes[0]) if boxes else "",
+        pictures=tuple(m[1] or "" for m in ATTACHED.finditer(own)),
     )
 
 

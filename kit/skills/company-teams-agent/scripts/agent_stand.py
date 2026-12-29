@@ -1,0 +1,87 @@
+"""에이전트가 말할 방에 제 이름으로 서게 한다 — 아직 그 방에 없으면 말하기 전에 스스로 들어간다. 어떻게 들어가나는 ``agent_face`` 가, 무엇을 올리나는 ``agent_send`` 가 든다.
+
+부르는 꼴::
+
+    got = stand(bot, conv)       # 그 방에 선다 — 이미 섰으면 바로, 처음이면 몇 분 걸린다. ``Outcome`` 의 state 는 there(섰다) · busy(잠깐 뒤면 될 수 있다) · shut(못 들어간다 · 까닭은 why)
+    again(bot, conv)             # 못 들어간 것도 들어간 것도 잊는다 — 다음 말은 다시 들어가 본다
+
+``bot`` 은 전용 에이전트의 id, 비서면 "" 이다. 화면에서 못 들어간 방은 ``AGAIN_S`` 동안 다시 해 보지 않는다. 다른 자리에서 등록하는 중이거나 캐시를 못 읽은 것은 그때뿐이라 busy 다.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+import agent_face as F
+import agent_face_web as WEB
+import agent_settings as S
+import teams_bot as C
+import teams_cache as T
+import teams_graph as G
+from agent_run import Failed
+from teams_rooms import Refused
+from teams_shelf import shelf
+from teams_web import ELSEWHERE
+
+AGAIN_S = 30 * 60             # 못 들어간 방에 다시 들어가 보는 틈
+LANDS_S, LOOK_S = 60, 3       # 방금 연 방이 이 PC 의 캐시에 서기를 기다리는 끝과 틈
+UNNAMED = "에이전트의 이름과 아이콘을 아직 회사 Teams 에 등록하지 않았습니다"
+NOT_LANDED = "새로 연 방이 이 PC 의 Teams 에 아직 안 보입니다"
+THERE = G.Outcome("there")
+_ONE = threading.Lock()       # 웹 Teams 는 한 번에 한 방만 다룬다
+_MISSED: dict[tuple[str, str], tuple[str, float]] = {}      # (에이전트, 방) → (못 들어간 까닭, 그때)
+
+
+def _known(bot: str, conv: str) -> G.Outcome | None:
+    """화면을 안 띄우고 아는 것 — 들어가 봐야 알면 None."""
+    if C.attached(bot, conv):
+        return THERE
+    if not C.face_name(bot):
+        return G.Outcome("shut", UNNAMED)
+    why, when = _MISSED.get((bot, conv), ("", 0.0))
+    if not why or time.time() - when > AGAIN_S:
+        why = WEB.shut(conv)
+    return G.Outcome("shut", why) if why else None
+
+
+def stand(bot: str, conv: str) -> G.Outcome:
+    try:
+        if got := _known(bot, conv):
+            return got
+        with _ONE:
+            if got := _known(bot, conv):      # 기다리는 사이 다른 줄이 들어갔거나 못 들어갔다
+                return got
+            got = _entered(bot, conv)
+    except (Refused, OSError, T.CacheError) as e:
+        got = G.Outcome("busy", str(e) or type(e).__name__)
+    S.note(f"stand {got.state} {got.why[:80]}".rstrip())
+    return got
+
+
+def _entered(bot: str, conv: str) -> G.Outcome:
+    if not _landed(conv):
+        return G.Outcome("shut", NOT_LANDED)
+    try:
+        why = F.enter(bot, conv)
+    except Failed as e:
+        why = str(e)
+    if ELSEWHERE in why:
+        return G.Outcome("busy", why)
+    if why:
+        _MISSED[bot, conv] = why, time.time()
+    return G.Outcome("shut", why) if why else THERE
+
+
+def again(bot: str, conv: str) -> None:
+    _MISSED.pop((bot, conv), None)
+    F.left(bot, conv)
+
+
+def _landed(conv: str) -> bool:
+    end = time.monotonic() + LANDS_S
+    while conv not in shelf.read().rooms:
+        if time.monotonic() > end:
+            return False
+        time.sleep(LOOK_S)
+    return True

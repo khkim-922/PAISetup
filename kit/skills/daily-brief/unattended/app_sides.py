@@ -1,5 +1,5 @@
 """이 PC 에서 Copilot 과 Claude(회사 PC 면 회사 API) 가운데 되는 쪽을 재어 하나로 정하고, 둘 다 되면 어느 쪽으로 할지 여쭙는 말과 안 되는 까닭 · 누구의 사용량으로 하는지의 말을 짓는다. 일일 보고의 첫 설정과 나의 Teams
-에이전트(company-teams)가 함께 쓴다.
+에이전트(company-teams-agent)가 함께 쓴다.
 
     here = sides(home)                            # {갈래: Side(되나 · 안 되는 까닭 · 누구의 사용량)}
     got = settle(home, here, before="")       # Settled(갈래, 어떻게) — 아무것도 안 적는다. `before` 는 전부터 쓰던 갈래

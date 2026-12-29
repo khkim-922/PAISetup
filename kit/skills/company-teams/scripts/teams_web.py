@@ -3,7 +3,7 @@ Edge 프로필은 자료 폴더의 하나를 두고 쓴다 — 한 번 로그인
 
 부르는 꼴 — ``delete(방 열쇠, 방 이름들, 나에게 채팅인가, 글 id, 글자)``. 내는 것은 ``Outcome(deleted, why)`` 다: 참은 지워진 것을 봤다,
 거짓은 삭제를 안 눌렀다, ``None`` 은 눌렀는데 결과를 못 봤다. 사람의 확인을 받는 일은 부르는 쪽(``company_teams.cmd_delete``)이 한다.
-웹 Teams 를 다루는 다른 손(``agent_face_web``)은 ``run`` 으로 제 스크립트를 같은 꼴로 돌린다.
+웹 Teams 를 다루는 다른 손(스킬 company-teams-agent 의 ``agent_face_web``)은 ``run`` 으로 제 스크립트를 같은 꼴로 돌린다.
 """
 
 from __future__ import annotations
@@ -13,10 +13,13 @@ import msvcrt
 import pathlib
 import shutil
 import subprocess
+import threading
 import time
+from collections.abc import Iterable
 from typing import NamedTuple
 
 import teams_graph as G
+from teams_unseen import keep_unseen
 
 ELSEWHERE = "다른 웹 Teams 일이 끝나지 않아 못 돌았다"      # 잠깐 뒤면 된다
 SCRIPT = pathlib.Path(__file__).resolve().parent / "teams_web.js"
@@ -49,19 +52,34 @@ def _hold(lock, seconds: float) -> bool:
             time.sleep(LOCK_WAIT_S)
 
 
+def _listen(lines: Iterable[bytes], said: list[dict], over: threading.Event) -> None:
+    """낸 줄을 ``said`` 에 모은다 — Edge 를 띄웠다는 줄이 오면 그때부터 그 창을 감춘다."""
+    for line in filter(bytes.strip, lines):
+        said.append(json.loads(line))
+        if "edge" in said[-1]:
+            threading.Thread(target=keep_unseen, args=(said[-1]["edge"], over), daemon=True).start()
+
+
 def _run(script: pathlib.Path, job: dict, seconds: float) -> list[dict]:
-    """한 번 띄워 낸 JSON 줄들 — 시한을 넘기면 node 와 그것이 띄운 Edge 를 끝낸다."""
+    """한 번 띄워 낸 JSON 줄들 — 도는 동안 Edge 의 창을 감추고, 시한을 넘기면 node 와 그것이 띄운 Edge 를 끝낸다."""
     proc = subprocess.Popen(["node", str(script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             creationflags=subprocess.CREATE_NO_WINDOW)
+    said, over = [], threading.Event()
+    listening = threading.Thread(target=_listen, args=(proc.stdout, said, over), daemon=True)
+    listening.start()
     try:
-        out, _ = proc.communicate(json.dumps(job).encode(), timeout=seconds)
-        return [json.loads(x) for x in out.splitlines() if x.strip()]
+        with proc.stdin:
+            proc.stdin.write(json.dumps(job).encode())
+        proc.wait(seconds)
+        listening.join()
     except subprocess.TimeoutExpired:
         proc.kill()
-        said = [json.loads(x) for x in proc.communicate()[0].splitlines() if x.strip()]
+        listening.join()
         for pid in (x["edge"] for x in said if "edge" in x):
             _kill_tree(pid)
-        return said
+    finally:
+        over.set()
+    return said
 
 
 def run(script: pathlib.Path, job: dict, seconds: float) -> tuple[list[dict], str] | None:
