@@ -23,11 +23,6 @@ $envAssets = @(
   #   만드는 골든이 이것이다. 켜는 칸으로 두면 안 켠 사람은 그 칸을 채울 길을 못 찾는다.
   @{ From = Join-Path $Here 'seeds\config-repo'; To = $ConfigSeedHome; Mirror = $true
      Name = '설정 저장소 씨앗'; Desc = '「설정 저장소」 항목에 쓸 저장소를 만드는 기본 틀' }
-  # 회사가 쓴 사내 FastAPI 코딩 기준 — 스킬 `inhouse-app`(제작자 칸을 켠 사람)이 이 자리의 장을 연다.
-  # 스킬을 안 켠 사람에게도 깐다 — 사내 환경 문서(`posco/README.md`)와 이 씨앗의 `SEED.md` 가 이 자리를 가리키므로, 그 좌표가
-  #   가리킬 자리가 홈에 서야 한다.
-  @{ From = Join-Path $Here 'seeds\vibecoding'; To = Join-Path $homeDir 'seeds\vibecoding'; Mirror = $true
-     Name = '사내 코딩 기준 씨앗'; Desc = '사내 앱을 회사 방식으로 배포할 때 스킬 inhouse-app 이 참고하는 회사 기준 문서 — 시작은 SEED.md' }
   # 사내 메일을 보내고 읽는 손은 씨앗이 아니라 스킬 company-mail 의 `scripts/` 가 든다 — 스킬 짐으로 깔린다.
 )
 # ── 홈 씨앗의 임자 — 찾는 자 하나가 정한다 (`Get-OwnedHome`) ──────────────────────────────────

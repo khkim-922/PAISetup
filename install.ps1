@@ -1215,7 +1215,7 @@ function Build-FreeSkillTable {
 $FreeSkills = [ordered]@{
   # 회사 DRM 이 감싼 오피스 · PDF 를 읽는다 — 회사 PC 의 Fasoo 에이전트가 있어야 풀어, 사외에서는 짐의 갈 곳 표 `inside` 줄로 빠진다
   'drm-office-read'          = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
-  # 사내 앱 · 게이트웨이 · 회사 코딩 기준(씨앗 vibecoding)
+  # 사내 앱 · 게이트웨이 · 회사 코딩 기준(스킬이 쓰는 순간 원본 GitLab 에서 받는다)
   'inhouse-app'              = @{ Claude = $hostClaude; Codex = $hostCodex; Agy = $hostAgy; Copilot = $hostCopilot }
   # 사내 앱(메일 · 주소록 · 일정 · 문서함 · 회의실 · 사규 · 게시판 · 전자결재 · 전자전표 · Teams 채팅)을 대화로 다룬다 — 이들이 형제 폴더 ep-login 의 세션 손을 불러 쓰고 메일 손은 주소록 손을 불러 쓰므로 다 한
   #   묶음으로 같은 홈에 선다. 사내(게이트웨이에 닿는 자리 `$inside`)에서만 깐다 — 사외에서는 사내 앱 화면이 안 열려 쓸 데가 없고,
