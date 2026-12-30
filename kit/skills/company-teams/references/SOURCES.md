@@ -162,7 +162,7 @@
   `<RecordingStorage type="MeetingOrganizerOneDrive">` 와 `<item type="…" uri="…">` 다섯을 든다 — `amsVideo` · `amsTranscript` ·
   `rosterevents`(`https://<지역>.asyncgw.teams.microsoft.com/v1/objects/<id>/views/…`) · `onedriveForBusinessVideo` ·
   `onedriveForBusinessTranscript`
-- 전사를 켠 글(`RichText/Media_CallTranscript`)의 `content` 는 이스케이프된 JSON 이고 `callId` · `meetingOrganizerId`(`8:orgid:<주최자 oid>`) ·
+- 전사를 켠 글(`RichText/Media_CallTranscript`)의 `content` 는 따옴표마다 백슬래시가 붙은 JSON(`{\"scopeId\":\"…\"`)이고 `callId` · `meetingOrganizerId`(`8:orgid:<주최자 oid>`) ·
   `storageId`(`<주최자 oid>@<테넌트>`) · `iCalUid` 를 든다 — 주최자의 oid 가 드는 글은 이것이다. 녹화 글의 통화 열쇠는 `<Id type="callId" value="…">`,
   상태는 `<RecordingStatus status="…" code="…">` 다. `SessionEndReason` 은 `Success` 에서도 `SessionStillOngoing` 으로 서서 끝 판정에 못 쓴다
 - 같은 방에서 나갔다 다시 회의를 열면 `callStarted` · `callEnded` · 녹화 글 한 벌이 새 `callId` 로 또 선다(방 열쇠 · `iCalUid` 는 같다). 회의 하나를

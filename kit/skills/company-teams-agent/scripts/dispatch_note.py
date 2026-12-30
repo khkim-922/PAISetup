@@ -33,7 +33,6 @@ class Note:
     moved: bool = False                      # 방을 옮겼다
     taken: bool = False                      # 켠 사람이 하던 대화를 자리에서 이어 간다
     stop: bool = False                       # 거둔다
-    passed_over: str = ""                    # 그 방에서 부른 말은 그냥 두라고 하셨다
 
 
 def hand(id: str, **given: Any) -> None:
@@ -65,10 +64,8 @@ def applied(state: B.State, note: Note) -> None:
 
 
 def _answer(state: B.State, note: Note) -> str:
-    """열린 여쭘에 온 답 — 답이 되면 여쭘을 닫는다. 지휘소의 여쭘은 안 보낸 방에서 부른 말이라, 두라고 하신 방의 것만 닫는다."""
-    if note.passed_over:
-        state.asks = [x for x in state.asks if x.get("conv") != note.passed_over]
-    if not (note.changed or note.words or note.refused) or not any(not x.get("conv") for x in state.asks):
+    """열린 여쭘에 온 답 — 답이 되면 여쭘을 닫는다."""
+    if not (state.asks and (note.changed or note.words or note.refused)):
         return ""
-    state.asks = [x for x in state.asks if x.get("conv")]
+    state.asks = []
     return REFUSED if note.refused else GRANTED if note.changed else ""

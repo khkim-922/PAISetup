@@ -123,8 +123,8 @@ def _hear_recording(call: Call, m: T.Message) -> None:
 
 
 def _begun(m: T.Message) -> dict:
-    """전사를 켠 글의 칸들 — 본문이 HTML 로 싸인 JSON 이다."""
-    return json.loads(html.unescape(m.raw))
+    """전사를 켠 글의 칸들 — 본문은 JSON 을 한 번 더 글자열로 적은 속이라 따옴표마다 ``\\`` 가 붙어 있다."""
+    return json.loads(json.loads(f'"{m.raw}"'))
 
 
 def _hear_transcript(call: Call, m: T.Message, me: set[str]) -> None:

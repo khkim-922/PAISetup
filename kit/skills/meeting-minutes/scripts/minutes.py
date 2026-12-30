@@ -64,13 +64,15 @@ def gather(room: str, calls: Sequence[str] = ()) -> Made:
     import minutes_meeting as M                  # 회사와 Teams 를 싣는 조각이라 드는 판에만 싣는다
     from teams_shelf import shelf
     cache = shelf.read()
+    if not (here := cache.rooms.get(room)) or not here.topic:
+        raise Stop("이 PC 의 Teams 에 그 회의방의 이름이 아직 없다 — Teams 에서 그 방을 한 번 연 뒤 다시 한다")
     held = M.calls_of(cache, room, list(calls))
     lines = M.said_in(cache, held)
     if not lines:
         raise Stop("전사에 말이 하나도 없다 — 회의록을 지을 것이 없다")
-    meeting, unseen = M.meeting_of(cache.rooms[room].topic, held)
+    meeting, unseen = M.meeting_of(here, held)
     sources, lost = M.sources_of(meeting)
-    return Made(folder := M.shelf(meeting), build(folder, M.record(meeting), lines, sources), len(sources), [x for x in (unseen, *lost) if x])
+    return Made(folder := M.shelf(meeting), build(folder, M.record(meeting), lines, sources), len(sources), [*unseen, *lost])
 
 
 def build(folder: pathlib.Path, meeting: dict, lines: list[Line], sources: list[dict]) -> Board:

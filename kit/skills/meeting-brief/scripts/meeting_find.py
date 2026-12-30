@@ -172,6 +172,11 @@ def detailed(m: Meeting) -> Meeting:
     return m
 
 
+def unlisted(m: Meeting) -> str:
+    """누구를 부르셨는지 일정에서 못 읽었으면 그 말 — Teams 로만 잡은 회의는 일정 줄에 번호가 없어 열 수 없다."""
+    return "" if m.ids or m.people else "이 회의에 부르신 분들이 회사 일정에 안 적혀 있습니다"
+
+
 # ── 어느 회의인가 ────────────────────────────────────────────────────────────
 
 def chosen(meetings: list[Meeting], at: str, words: str) -> list[Meeting]:
@@ -224,7 +229,7 @@ def the_one(day: dt.date, at: str, words: str, now: str, until: float) -> tuple[
         return None, got or [*coming(day, at, words, until), *today], lost
     rest = [m for m in today if m is not got[0] and not (recurs(m.title, got[0].title) and overlap(m, got[0]))]     # 앞을 넉넉히 잡은 회의실 예약은 이 회의다
     try:
-        return detailed(got[0]), rest, lost
+        return detailed(got[0]), rest, " · ".join(filter(None, (lost, unlisted(got[0]))))
     except cli.Stop as stop:
         return got[0], rest, " · ".join(filter(None, (lost, f"이 회의의 모이는 분과 적힌 글을 못 봤습니다{aside(stop.line)}")))
 

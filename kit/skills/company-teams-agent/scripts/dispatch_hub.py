@@ -25,6 +25,6 @@ def settle() -> None:
                 state.since = B.heard_from()
             B.write(weighed(Sheet(B.HUB, name, HERE, R.SELF_CHAT, role=DOES, listens=OWNER), HEAVY), PROGRAM, "지휘소를 세웠다")
         elif (was := B.one(B.HUB).name) != name:
-            for sheet in B.every():      # 켠 사람이 방에서 불러 선 파견도 새 이름으로 듣는다
+            for sheet in B.every():      # 나의 에이전트를 그 이름으로 보낸 파견도 새 이름으로 듣는다
                 if sheet.id == B.HUB or sheet.name == was and not sheet.bot and sheet.state != BACK:
                     B.write(replace(sheet, name=name), PROGRAM, f"이름을 {name} 으로 맞췄다")

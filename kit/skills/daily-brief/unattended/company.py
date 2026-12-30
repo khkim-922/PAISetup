@@ -283,6 +283,22 @@ def found(asked: list[str], out: pathlib.Path) -> tuple[int, str, list[dict] | N
         return code, said, None
 
 
+def addresses(people: set[tuple[str, str]]) -> dict[str, str]:
+    """이름과 부서가 한 분으로 서는 분의 메일 주소 — 「이름|부서」 → 주소. 우리 회사 주소록에 없으면 그룹사까지 드는 사람찾기에서 찾는다. 못 가린 분은 빠진다.
+    주소록 손은 한 분이라도 못 가리면 아무도 안 내, 한 분씩 묻는다."""
+    out = {}
+    with tempfile.TemporaryDirectory(prefix="brief-people-") as tmp:
+        for i, (name, dept) in enumerate(sorted(people)):
+            place = pathlib.Path(tmp) / str(i)
+            *_, got = found(["--name", f"{name}[{dept}]" if dept else name], place / "book")
+            if not got and dept:                     # 부서를 모르면 이름만 같은 다른 회사 분을 못 가른다
+                *_, wide = found(["--finder", f"이름:{name}"], place / "finder")
+                got = [p for p in wide or [] if p["name"] == name and p["dept"].split()[-1:] == dept.split()[-1:]]
+            if got and len(got) == 1 and got[0].get("email"):
+                out[f"{name}|{dept}"] = got[0]["email"]
+    return out
+
+
 def me() -> dict:
     """나 — 주소록의 이름 · 메일 주소 · 부서. 못 찾으면 빈 것."""
     with tempfile.TemporaryDirectory(prefix="brief-me-") as out:

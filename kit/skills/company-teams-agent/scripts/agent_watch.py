@@ -19,6 +19,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 
 import agent_home
 import agent_intro as N
@@ -43,6 +44,7 @@ from teams_shelf import shelf
 
 POLL_S = 2                  # 새 글을 보는 틈
 AFTER_ERROR_S = 15
+WRONG = (OSError, T.CacheError, ValueError, LookupError)      # 글 하나 · 잠긴 파일 하나로 지켜보기를 끝내지 않는다
 HEARD_EACH_S = 20           # 어디까지 들었나를 적는 틈
 LATE_S = 60                 # 휴대폰에서 적은 글이 이 PC 의 앱에 닿기까지 늦는 몫 — 다시 뜬 손이 이만큼 앞에서부터 본다(이미 들은 글은 안 듣는다)
 RUNNING, ANEW = "watch.json", "anew.json"      # 도는 손이 뜬 때 · 바꿔 뜨라고 한 때
@@ -142,6 +144,14 @@ def _missed(since: float) -> list[T.Message]:
     return []
 
 
+def _apart(tick: Callable[[], None]) -> None:
+    """회의의 손들은 서로도 채팅의 답도 안 막는다 — 하나가 틀어져도 나머지는 돈다."""
+    try:
+        tick()
+    except WRONG as e:
+        note(f"watch error {type(e).__name__}: {str(e)[:200]}")
+
+
 def _watch() -> bool:
     """켠 데가 없어지면 거짓, 바꿔 뜨라는 말을 들어 비켰으면 참."""
     heard = S.load(B.HEARD, {}).get("at", 0)
@@ -164,15 +174,14 @@ def _watch() -> bool:
                 desk.takes(new[0])
                 new.pop(0)
             desk.tick()
-            minutes.tick()
-            recorder.tick()
-            early.tick(recorder.meetings)
+            for tick in (minutes.tick, recorder.tick, lambda: early.tick(recorder.meetings)):
+                _apart(tick)
             greeted = greeted or _greet(desk)      # 1:1 방은 도는 동안에도 생긴다
             if looked - saved > HEARD_EACH_S:
                 S.save(B.HEARD, {"at": (looked - LATE_S) * 1000})
                 saved = looked
             again = _asked() > 0 and desk.quiet() and minutes.quiet() and recorder.quiet() and early.quiet()
-        except (OSError, T.CacheError, ValueError, IndexError) as e:
+        except WRONG as e:
             note(f"watch error {type(e).__name__}: {str(e)[:200]}")
             time.sleep(AFTER_ERROR_S)
         time.sleep(POLL_S)

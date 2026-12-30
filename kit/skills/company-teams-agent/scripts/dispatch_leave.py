@@ -11,17 +11,15 @@
 
 from __future__ import annotations
 
-import agent_settings as S
 import agent_stand as J
 import dispatch_book as B
 import teams_graph as G
 from dispatch_sheet import BACK, SEP, Sheet
 
 DONE = "그 방에서는 이제 답하지 않는다"
-GOES = f"{DONE}. 에이전트의 앱은 몇 분 안에 그 방에서 나간다(방에 알림이 설 수 있다). 못 나가면 켠 사람과의 1:1 채팅에 까닭이 선다. 켠 사람이 거기서 「!{{alias}}」 으로 부르시면 다시 들어와 답한다"
+GOES = f"{DONE}. 에이전트의 앱은 몇 분 안에 그 방에서 나간다(방에 알림이 설 수 있다). 못 나가면 켠 사람과의 1:1 채팅에 까닭이 선다."
 STAYS = "에이전트의 앱은 그 방에 남는다 — {why}"
 OTHERS = "{others} 도 거기서 같은 앱으로 일한다. 방에서도 빼시려면 그것까지 거둔다"
-TURNED_ON = "에이전트를 켜 둔 방으로 적혀 있다. 방에서도 빼시려면 Teams 의 그 방 참여자에서 에이전트를 제거하신다"
 
 
 def stays(sheet: Sheet) -> str:
@@ -30,13 +28,13 @@ def stays(sheet: Sheet) -> str:
     others = [x for x in B.every() if x.id != sheet.id and (x.bot, x.conv) == (sheet.bot, sheet.conv) and x.state != BACK]
     if others:
         return OTHERS.format(others=SEP.join(f"「{x.name}」({x.id})" for x in others))
-    return TURNED_ON if not sheet.bot and S.turned_on(sheet.conv) else ""
+    return ""
 
 
 def said(sheet: Sheet) -> str:
     if not J.there(sheet.bot, sheet.conv):
         return DONE
-    return STAYS.format(why=why) if (why := stays(sheet)) else GOES.format(alias=S.alias_of(sheet.conv))
+    return STAYS.format(why=why) if (why := stays(sheet)) else GOES
 
 
 def leave(sheet: Sheet) -> G.Outcome:

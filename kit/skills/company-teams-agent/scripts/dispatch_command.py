@@ -61,7 +61,6 @@ MOVED = "다음 차례부터 이대로 한다{once}{woke}{cannot}"
 ONCE, WOKE, STILL = " — 그 한 차례가 끝나면 저절로 되돌아간다", ". 바로 이어서 한다", ". 지금 이어서 하게 하려면 tell 로 말을 건넨다"
 TOLD, CLOSED = "전했다. 답은 그 방에 선다", "안 된다고 전했다. 그것 없이 할 수 있는 데까지 한다"
 NOT_RUN = "이 대화의 기록에 모델과 노력 정도가 아직 없다 — 말을 한 번 주고받은 뒤에 다시 본다"
-LEFT = "다시 안 여쭌다. 그 방에서 또 부르면 새로 여쭌다"
 KEPT = "안 합친 고침이 `kept` 에 남아 있다. 합칠지 버릴지 여쭙는다 — 합치기와 push 는 켠 사람의 「네」 뒤에 여기서 한다"
 PASSES = ". 하던 대화는 이번 차례가 끝나면 이어받을 글을 써 두고 끝나고, 다음 말부터 새 대화가 한다"
 MEANWHILE = "고치는 사이에 이 파견서가 바뀌어 안 고쳤다 — 같은 명령을 다시 부른다"
@@ -93,7 +92,7 @@ def fill(p: argparse.ArgumentParser) -> None:
     change = named("change", "조건을 바꾼다 — 권한을 더하고 빼는 것도 이것이다", True)
     change.add_argument("--once", action="store_true", help="다음 한 차례만 — 끝나면 저절로 되돌아간다")
     named("tell", "말을 전하거나 일을 시킨다").add_argument("words")
-    named("close", "여쭌 것을 안 된다고 하거나, 아무도 안 보낸 방에서 부른 말을 두고 넘긴다 — 이름 자리에 그 방의 이름을 댄다")
+    named("close", "여쭌 것을 안 된다고 한다")
     named("renew", "새 대화로 넘긴다 — 하던 대화가 이어받을 글을 써 두고 끝난다. 앱이나 모델을 바꾸면 저절로 이렇게 된다")
     named("recall", "거둔다 — 도는 일은 끊는다")
     named("show", "파견서 한 장을 통째로 보고, 마지막 차례가 실제로 돈 앱 · 모델 · 노력 정도(ran)를 본다")
@@ -216,7 +215,7 @@ def _as_asked(sheet: Sheet, a: argparse.Namespace) -> Sheet:
 def _room_on(conv: str, room: str) -> None:
     """파견이 서는 방은 켜 둔다 — 안 켠 방의 글은 지켜보는 손이 안 듣는다."""
     if S.room_of(S.config(), conv) is None:
-        S.turn_on(conv, [room], S.alias_of(conv), sent=True)
+        S.turn_on(conv, [room], S.alias_of(conv))
 
 
 def _told(sheet: Sheet, cannot: list[str]) -> dict:
@@ -279,10 +278,6 @@ def _tell(a: argparse.Namespace, by: str) -> dict:
 
 
 def _close(a: argparse.Namespace, by: str) -> dict:
-    waits = [x["conv"] for x in B.State.of(B.HUB).asks if x.get("conv") and a.name.removesuffix("방").strip() in (x["conv"], S.called_room(x["conv"]).removesuffix("방").strip())]
-    if waits and not by:
-        N.hand(B.HUB, passed_over=waits[0])
-        return {"next": LEFT}
     sheet = _the(a.name, by)
     if not B.State.of(sheet.id).asks:
         raise Bad(f"「{sheet.name}」이 여쭤 둔 것이 없다")
@@ -331,7 +326,7 @@ def listed() -> list[dict]:
         if x.state == BACK:
             continue
         state, cells = B.State.of(x.id), shown(x)
-        rest = {"여쭌 것": [ask["text"] or S.called_room(ask["conv"]) for ask in state.asks], "안 합친 고침": _left(x)}
+        rest = {"여쭌 것": [ask["text"] for ask in state.asks], "안 합친 고침": _left(x)}
         got.append({"id": x.id, **{k: cells[k] for k in B.PAGE_CELLS if cells[k] != NOTHING}, "지금 답하는 중": state.running, **{k: v for k, v in rest.items() if v}})
     return got
 

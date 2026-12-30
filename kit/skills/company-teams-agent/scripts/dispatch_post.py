@@ -5,7 +5,6 @@
     post = Post()               # 앞 판이 못 올린 글을 마저 올린다
     post.say(sheet, text, reply_to)      # 그 파견의 방에 — 연습이면 지휘소에
     post.ask(sheet, text)                # 지휘소에 여쭌다. 선 글의 id 를 장부에 적어, 답장이 어느 여쭘의 것인지 안다
-    post.call(conv, text)                # 안 보낸 방에서 부른 말을 지휘소에 한 번 여쭌다
     post.tell(text, went)                # 지휘소에 하는 프로그램의 말
     post.busy_with(sheet, doing)         # 앞의 말이 밀려 있지 않으면, 하고 있다고 그 방에 한마디
     post.quiet() · post.close()          # 못 올린 말이 없나 · 한 번씩 올려 보고 끝낸다
@@ -43,8 +42,8 @@ def _signed(sheet: Sheet, text: str) -> str:
 class Post:
     def __init__(self) -> None:
         self._voice = Voice()
-        with B.edit(B.HUB) as state:      # 안 보낸 방의 여쭘은 글을 안 남긴다 — 못 올린 채 꺼졌으면 걷어야 그 방에서 다시 부를 때 여쭌다
-            state.asks = [x for x in state.asks if x["id"] or "conv" not in x]
+        with B.edit(B.HUB) as state:      # 안 보낸 방에서 부른 말도 여쭙던 판이 남긴 것 — 답할 데가 없어 늘 열린 채로 선다
+            state.asks = [x for x in state.asks if "conv" not in x]
         for sheet in B.every():
             for post in B.State.of(sheet.id).unsaid:
                 self._put(sheet, post)
@@ -59,13 +58,6 @@ class Post:
         with B.edit(sheet.id) as state:
             state.asks.append({"key": key, "id": 0, "text": text})
         self._keep(sheet, R.SELF_CHAT, ASKS.format(name=sheet.name, room=sheet.room, text=text), ask=key)
-
-    def call(self, conv: str, text: str) -> None:
-        with B.edit(B.HUB) as state:
-            if any(x.get("conv") == conv for x in state.asks):
-                return
-            state.asks.append({"key": conv, "id": 0, "conv": conv, "text": ""})
-        self.tell(text, functools.partial(self._stood, B.HUB, conv))
 
     def tell(self, text: str, went: Landed | None = None) -> None:
         self._voice.say(R.SELF_CHAT, text, went=went)

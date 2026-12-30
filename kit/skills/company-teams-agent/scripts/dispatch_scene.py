@@ -2,7 +2,7 @@
 
 부르는 꼴::
 
-    room = room_at(m, conv)                      # ``dispatch_route.Room`` — 듣지 않는 방이면 None
+    room = room_at(m, conv)                      # ``dispatch_route.Room`` — 파견이 간 방만 듣는다. 아니면 None 이고, 거기 글은 아무 대화에도 안 간다
     stands(sheet, cfg)                           # 그 방에서 듣고 있나 — 켠 사람이 끈 방이면 거짓
     crowd(conv) · said(conv)                     # 여럿이 말하는 방인가 · 그 방에서 사람들이 한 말의 (선 때(초), 누가)
     got = scene(sheet, state, due, new)          # ``Scene`` — ``due`` 는 답할 글의 id 들, ``new`` 면 새 대화라 앞의 글도 싣는다
@@ -74,7 +74,7 @@ def room_at(m: T.Message, conv: str) -> Q.Room | None:
         return None
     cfg = S.config()
     sheets = [x for x in B.every() if x.conv == conv and x.state == WORKING and stands(x, cfg)]
-    if not sheets and S.room_of(cfg, conv) is None:
+    if not sheets:
         return None
     posts = {post: x.id for x in sheets for post in B.State.of(x.id).posts}
     talking = Q.talks_with([x for x in _here(conv) if x.at < m.at], sheets, posts) if m.mine and not m.quoted and conv != R.SELF_CHAT else ""

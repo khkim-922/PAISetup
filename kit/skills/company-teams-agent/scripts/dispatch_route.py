@@ -4,7 +4,6 @@
 
     who = speaker(m, sheet)                     # MINE · MAKER · AGENT · OTHER — 이 PC 의 손이 켠 사람의 계정으로 올린 글인가는 부르는 쪽이 가른다(``Room.ours``)
     goes = goes_to(m, room)                     # ``Go(sheet, now)`` 들 — ``now`` 는 저를 부른 말이라 기다리지 않는다
-    calls_no_one(m, room)                       # 켠 사람의 에이전트를 불렀는데 받을 파견이 없는 글인가
     talks_with(before, sheets, posts)           # 켠 사람이 부르지 않고 이어 말해도 받을 파견의 id — 없으면 ""
     halts(m, room)                              # 「멈춰」 한마디로 멈출 파견들
 
@@ -89,13 +88,6 @@ def talks_with(before: list[T.Message], sheets: list[Sheet], posts: dict[int, st
         if not (x.mine or from_agent(x)):
             return ""
     return ""
-
-
-def calls_no_one(m: T.Message, room: Room) -> bool:
-    """켠 사람의 에이전트를 불렀는데 들을 파견이 없다 — 다른 분은 느낌표까지 적어야 부른 것이다: 읽고 가를 대화가 아직 없다."""
-    if room.ours or m.deleted or from_agent(m) or goes_to(m, room):
-        return False
-    return any(_names(m, name) if m.mine else M.called(m.own, name) is not None for name in (room.alias, *(x.name for x in room.sheets)))
 
 
 def halts(m: T.Message, room: Room) -> list[Sheet]:

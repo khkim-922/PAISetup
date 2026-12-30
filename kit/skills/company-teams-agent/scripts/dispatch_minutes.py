@@ -55,7 +55,7 @@ TOLD_LOST = "「{title}」 회의가 끝났지만 회의록을 지을 수 없어
 TOLD_UNSENT = "「{title}」 회의록을 보내지 못했습니다. {why}"
 TOLD_UNSURE = "「{title}」 회의록 메일이 나갔는지 확실하지 않습니다. 두 번 가지 않게 다시 보내지 않으니 보낸편지함을 봐 주세요. {why}"
 MADE = "\n지은 것: {folder}"
-UNREACHED = "메일 주소를 모르는 분이 있어 아무께도 안 보냈습니다: {names}"
+LEFT_OUT = "\n메일 주소를 못 찾아 빼고 보낸 분: {names}"
 CUT = "보내는 도중에 에이전트가 꺼졌습니다."
 STOPPED = "그만두라고 하셔서 멈췄습니다."
 
@@ -162,8 +162,6 @@ class Minutes:
 
     def _sends(self, key: str, ask: dict, made: N.Made) -> None:
         mail = N.render(made.folder)
-        if mail.unreached:
-            raise Failed(UNREACHED.format(names=" · ".join(mail.unreached)))
         unid = L.drafted(mail)
         confirm = L.matched(unid, mail)
         if not any(_due(call, late=True) for call in _calls(ask, shelf.read())):
@@ -172,7 +170,8 @@ class Minutes:
         L.send(unid, confirm)
         B.put(B.MAILS, key, state=B.SENT)
         self._voice.say(ask["room"], SENT.format(n=len(mail.to)), alone=True)
-        self._tells(TOLD_SENT.format(title=title(ask["room"]), n=len(mail.to), subject=mail.subject) + A.unseen(made.lost))
+        left = LEFT_OUT.format(names=" · ".join(mail.unreached)) if mail.unreached else ""
+        self._tells(TOLD_SENT.format(title=title(ask["room"]), n=len(mail.to), subject=mail.subject) + left + A.unseen(made.lost))
 
     def _brings(self, key: str, since: float) -> None:
         """켠 사람만 받겠다고 하신 회의 — 1:1 에만 드린다."""

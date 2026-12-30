@@ -66,12 +66,13 @@ GUIDE = pathlib.Path(__file__).resolve().parents[1] / "agent-setup.md"      # �
 EXIT_OK, EXIT_STOPPED, EXIT_ARGS, EXIT_CACHE = 0, 1, 2, 4   # 됐다 · 손이 안 섰다 · 인자가 틀렸거나 못 켰거나 여쭐 것이 있다 · 캐시를 못 읽었다
 START_S, STOP_S = 10, 15    # 지켜보는 손이 뜨기 · 멈추기를 기다리는 끝 — 묻는 도중이면 더 걸려 기다리지 않고 그렇다고 말한다
 BACK_TRIES, BACK_EACH_S = 10, 60      # 로그인한 뒤 회사 망과 앱이 서기를 기다리며 다시 해 보는 수와 틈
-NAME_ASK = "에이전트를 무엇이라고 부를까요? 방에서 「!이름 할 말」로 부르십니다. 같은 방에 에이전트를 켠 분이 또 있으면 이름이 달라야 섞이지 않습니다"
+NAME_ASK = "에이전트를 무엇이라고 부를까요? 보내 두신 방에서 「!이름 할 말」로 부르십니다. 같은 방에 에이전트를 켠 분이 또 있으면 이름이 달라야 섞이지 않습니다"
 STYLE_ASK = "말투나 성격을 정해 두시겠어요? 예: 「친구처럼 편한 반말로」 · 「짧고 차분하게」 · 「나를 대장님이라고 불러 줘」. 안 정하셔도 되고, 언제든 방에서 말로 바꾸실 수 있습니다"
 TAKEN_ASK = "「{name}」은 {who}의 에이전트가 이미 쓰는 이름입니다. 같은 이름이면 부르실 때 둘이 함께 답합니다. 다른 이름을 하나 정해 주세요"
 DRAW = "「{name}」에 어울리는 아이콘을 agent-face.md 의 「아이콘을 그린다」대로 지금 그려 icon 으로 만들고 사람에게 보인 뒤, 같은 글의 「등록한다」로 잇는다 — 등록해야 에이전트가 제 이름으로 말한다"
 NO_WAKE = "PC 를 다시 켜면 저절로 안 켜진다 — 작업 스케줄러가 받지 않았다({why}). 그때는 다시 켜 달라고 하셔야 한다"
-HOW = "에이전트와의 1:1 채팅에서는 그냥 적으시고, 다른 방에서는 「!{name} 할 말」로 부르시면 된다"
+HOW = "에이전트와의 1:1 채팅에 그냥 적으시면 된다. 다른 방은 거기서 보내신 곳만 듣고, 그 방에서는 「!{name} 할 말」로 부르신다"
+ONLY_SENT = "방에서는 보낸 에이전트만 듣는다 — 보내려면 dispatch send 다. on 에 방을 대는 것은 off 로 끈 방을 다시 켤 때뿐이다"
 LEFT = "이름과 아이콘을 회사 Teams 에 등록해야 듣기 시작한다. agent-face.md 의 「{step}」부터 그대로 잇는다"
 STEPS = ("아이콘을 그린다", "이름과 아이콘을 등록한다")      # agent-face.md 의 제목
 SENDS = ". 다른 방에 에이전트를 보내는 것도 거기서 말로 하시면 된다 — 여기서 하라고 하시면 dispatch send 를 부른다"
@@ -152,6 +153,8 @@ def _side(given: str) -> tuple[str, dict[str, AS.Side], AS.Settled]:
 def cmd_on(a) -> dict:
     cfg = S.config()
     conv, names = S.looked_up(a.room) if a.room else ("", [])
+    if conv and conv not in S.off_rooms(cfg):
+        raise R.Refused(ONLY_SENT)
     alias, ask_name = _name(a.alias, conv, cfg)
     kind, here, got = _side(a.ai)
     ask_style = STYLE_ASK if not S.named(cfg) and a.style is None else ""      # 처음 켤 때 한 번만
@@ -172,7 +175,7 @@ def cmd_on(a) -> dict:
     left = _left()
     runs = {"watching": False} if left else {"watching": _started(), "wakes": _wakes()}
     draw = {} if S.named(cfg) == before and I.drawn() else {"draw": DRAW.format(name=S.named(cfg))}
-    return {"ok": True, "room": conv or "모든 대화", "to": names, "name": alias, "off": S.off_rooms(cfg), "ai": AS.said(got, here), **({"warning": f"지금은 답하지 못한다 — {why}"} if why else {}), **changed,
+    return {"ok": True, **({"room": conv} if conv else {}), "to": names, "name": alias, "off": S.off_rooms(cfg), "ai": AS.said(got, here), **({"warning": f"지금은 답하지 못한다 — {why}"} if why else {}), **changed,
             **runs, **draw, "next": f"아직 안 켜졌다 — {left}" if left else HOW.format(name=alias) + SENDS}
 
 
@@ -181,8 +184,7 @@ def cmd_off(a) -> dict:
     if conv:
         cfg = S.config()
         if not S.room_of(cfg, conv):
-            on = " · ".join(f"{' '.join(r['names'])}({c})" for c, r in cfg.get("rooms", {}).items() if not r.get("off"))
-            raise R.Refused(f"그 방에는 켜져 있지 않아 끈 것이 없다 — 켜진 방: {on or '없다'}")
+            raise R.Refused("그 방은 이미 꺼져 있다")
         if conv not in cfg.get("rooms", {}):
             S.looked_up(conv)      # 없는 방이면 거절한다
     cfg = S.turn_off(conv)
@@ -194,8 +196,7 @@ def cmd_off(a) -> dict:
     if not (on or alive):
         S.save(B.HEARD, {})      # 다시 켜면 그 사이의 글은 안 듣는다
     still = {"next": "손이 답하던 중이라 아직 안 멈췄다 — status 의 watching 이 거짓이 된 뒤에 on 한다"} if alive and not on else {}
-    return {"ok": True, "everywhere": bool(cfg.get("all")), "rooms": [c for c, r in cfg["rooms"].items() if not r.get("off")],
-            "off": S.off_rooms(cfg), "watching": alive, **({"rests": rests} if rests else {}), **still}
+    return {"ok": True, "off": S.off_rooms(cfg), "watching": alive, **({"rests": rests} if rests else {}), **still}
 
 
 def _all_rest() -> list[str]:
@@ -378,7 +379,7 @@ def cmd_status(a) -> dict:
     except FileNotFoundError:
         tail = []
     return {"ok": True, "watching": W.watching(), "wakes": V.hung(), "name": S.named(cfg), "ai": A.now(), "dispatches": DC.listed(),
-            "everywhere": cfg.get("all"), "rooms": cfg.get("rooms", {}), "mine": cfg.get("mine", ""), "face": F.shown(""), **_parked(), "login_needed": G.login_needed(), "log": tail}
+            "off": S.off_rooms(cfg), "mine": cfg.get("mine", ""), "face": F.shown(""), **_parked(), "login_needed": G.login_needed(), "log": tail}
 
 
 def cmd_wake(a) -> dict:
@@ -419,12 +420,12 @@ def _why_not() -> str:
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="teams_ai.py", description="Teams 방에서 답하고 일하는 나의 에이전트를 켜고 맞추고, 방마다 보내고 거둔다")
     sub = p.add_subparsers(dest="cmd", required=True)
-    on = sub.add_parser("on", help="모든 대화에, 또는 방 하나에 켜고 지켜보는 손을 띄운다")
-    on.add_argument("room", nargs="?", help="그 방만 따로 정할 때 — rooms 가 낸 room(열쇠) 또는 나(에이전트와의 1:1 채팅). 안 주면 모든 대화")
+    on = sub.add_parser("on", help="에이전트를 켠다 — 켠 사람과의 1:1 채팅과, 에이전트를 보낸 방만 듣는다")
+    on.add_argument("room", nargs="?", help="off 로 끈 방을 다시 켤 때만 — rooms 가 낸 room(열쇠) 또는 나(에이전트와의 1:1 채팅)")
     on.add_argument("--alias", default="", help="부르는 이름 — !이름 할 말. 처음 켤 때는 사람이 정한 것을 준다. 안 주면 쓰던 이름이다")
     on.add_argument("--style", help="여쭤서 정하신 말투 · 성격 — 모든 방에 선다. 안 정하셨으면 빈 글. 안 주면 정해 둔 것 그대로다")
     on.add_argument("--ai", choices=sorted(A.SIDES), help="여쭤서 고르신 AI — 일일 보고도 함께 바뀐다. 안 주면 정해 둔 것이다")
-    off = sub.add_parser("off", help="방을 끈다 — 방을 안 주면 모두")
+    off = sub.add_parser("off", help="방을 안 주면 다 끈다. 주면 그 방만 — 보낸 에이전트가 거기서 안 듣고, 그 방의 회의에는 회의록도 안 여쭌다")
     off.add_argument("room", nargs="?")
     sub.add_parser("restart", help="지켜보는 손을 새 판으로 바꿔 띄운다 — 설정은 그대로다. 하던 일이 곧 안 끝나면 끊고, 끊긴 차례는 새 판이 다시 한다. 스킬을 새 판으로 바꾼 뒤에 부른다")
     sub.add_parser("adopt", help="(설치와 세션 시작 훅이 부른다) 켜 두었으면 하던 일을 마치는 대로 새 판으로 바꾸고 끝 줄 하나를 낸다")

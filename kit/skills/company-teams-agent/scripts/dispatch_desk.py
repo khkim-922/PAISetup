@@ -33,19 +33,17 @@ import dispatch_words as W
 import teams_cache as T
 import teams_rooms as R
 from agent_home import learned
-from agent_intro import owner_name
 from agent_lines import Lines
 from agent_run import Failed
 from agent_voice import FILE
 from dispatch_app import TOOLS, over
 from dispatch_place import NoPlace, Place, cleared, handed
 from dispatch_post import Post
-from dispatch_sheet import BACK, HEAVY, MINE, MINGLES, OWNER, PROGRAM, WORKING, Sheet, shown, weighed, with_cells
+from dispatch_sheet import BACK, MINGLES, OWNER, PROGRAM, WORKING, Sheet, shown, with_cells
 
 SPLIT_S = 5                   # 1:1 방과 맡은 일로 온 말은 이만큼만 기다린다 — 나눠 적는 다음 글을 함께 받되, 물은 분을 오래 세워 두지 않는다
 LEAVE_S = 120                 # 방에서 못 나왔으면 다시 해 보는 틈
 SLOW_S = 90                   # 켠 사람이 시킨 차례가 이보다 길면 하고 있다고 한 번 알린다
-NO_ONE = "「{room}」에서 {who} 님이 저를 부르셨습니다: 「{words}」\n그 방에 에이전트를 보낼까요? 맡길 일을 말씀해 주시면 보내고, 두라고 하시면 가만히 있겠습니다."
 ENDED = "{name} · 「{room}」의 일을 마치고 돌아왔습니다.{report}{kept}{stays}"
 STAYS = "\n에이전트는 그 방에 남아 있습니다: {why}"
 STUCK = "{name} · 「{room}」에서 거뒀는데 에이전트가 방에서 나왔는지 확인하지 못했습니다. {why}\n그 방에 아직 보이면 Teams 의 참여자 목록에서 제거하실 수 있습니다."
@@ -55,8 +53,6 @@ ILL_HERE = "지금은 답을 못 냈습니다. {why}"
 BROKEN = "파견서를 못 읽어 그 에이전트가 멈춰 있습니다({why}): {path}"
 NOT_HANDED = "(붙이려던 파일은 이 방에 열어 두지 않은 자리에 있어 안 붙였습니다)"
 STOPPED = "멈췄습니다."
-CALLED_HERE = "{owner} 님이 이 방에서 부르셔서 그 일을 한다"
-TALKED = ". {owner} 님과 1:1 채팅에서 하던 말의 기록: {path}"
 ASKED_BY = "{name} · 「{room}」에서 여쭈었다: {text}"
 SAID_THERE = "\n그 방에 적힌 말:\n{words}"
 LATER = "later"               # 글을 못 읽었다 — 다음 판에 다시 한다
@@ -108,8 +104,6 @@ class Desk:
         elif goes := Q.goes_to(m, room):
             for sheet, now in goes:
                 self._due(sheet.id, m, now)
-        elif Q.calls_no_one(m, room):
-            self._uncalled(m, conv, room.alias)
         else:
             return
         S.answered(self._state, m.cmid)
@@ -137,24 +131,11 @@ class Desk:
         self._stop(id, X.OFF)
         B.forget(id, ended)
 
-    def _uncalled(self, m: T.Message, conv: str, alias: str) -> None:
-        """받을 파견이 없는 부름 — 켠 사람이면 그 자리에서 보내고, 다른 분이면 지휘소에 한 번 여쭌다."""
-        if not m.mine:
-            return self._post.call(conv, NO_ONE.format(room=S.called_room(conv), who=V.called(m), words=m.own[:200]))
-        owner, hub = owner_name(), B.State.of(B.HUB)
-        record = TOOLS[hub.app].record(hub.session) if hub.session else None
-        role = CALLED_HERE.format(owner=owner) + (TALKED.format(owner=owner, path=record.as_posix()) if record else "")
-        with B.writing():
-            sheet = weighed(Sheet(B.fresh(alias), alias, S.called_room(conv), conv, role=role, listens=OWNER), HEAVY)
-            B.write(sheet, MINE, "방에서 부르셔서 보냈다")
-        self._due(sheet.id, m, True)
-
     # ── 때 ───────────────────────────────────────────────────────────────
 
     def tick(self) -> None:
         self._tell_broken()
         cfg, sheets = S.config(), B.every()
-        self._answer_calls(sheets)
         for sheet in sheets:
             self._notes(sheet)
             if sheet.state != WORKING or not V.stands(sheet, cfg):
@@ -192,13 +173,6 @@ class Desk:
             if self._broken.get(path) != why:
                 self.tell(BROKEN.format(path=path, why=why))
         self._broken = now
-
-    def _answer_calls(self, sheets: list[Sheet]) -> None:
-        """안 보낸 방에서 부른 말의 여쭘은 그 방에 파견이 서면 답이 된 것이다 — 누가 어떻게 보냈든."""
-        there = {x.conv for x in sheets if x.id != B.HUB and x.state != BACK}
-        if any(x.get("conv") in there for x in B.State.of(B.HUB).asks):
-            with B.edit(B.HUB) as state:
-                state.asks = [x for x in state.asks if x.get("conv") not in there]
 
     def _notes(self, sheet: Sheet) -> None:
         """파견서를 고친 쪽지는 파견서와 한 잠금 안에서 적혀, 여기서도 그 잠금을 쥐고 읽는다."""

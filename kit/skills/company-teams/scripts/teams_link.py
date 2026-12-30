@@ -1,7 +1,7 @@
 """일정에 선 Teams 회의 한 건을 제목 · 시작 · 끝으로 가리켜, 그 회의의 방 열쇠와 참가 링크를 찾는다 — 이 PC 의 캐시에 방 기록이 섰으면 거기서, 아니면 웹 Teams 의 일정 화면에서 읽는다. 제목과 시각을 그 화면이 적는 꼴(「2026. 12. 30.」 · 「오전 10:00」)로 옮기는 것과, 그 화면(월 ~ 금)에 안 서는 회의를 가르는 것도 여기서 정해진다.
 
 부르는 꼴 — ``fix(회의, 할 일, …)`` 는 가리킨 회의를 웹 Teams 에서 읽거나 고치거나 취소한다(``teams_web.fix_meeting`` — 4 분까지 든다). ``why(그 답)`` 은 방 열쇠나 링크를 못 얻은
-까닭이다. ``ahead(날 수)`` 는 오늘부터 그날까지의 앞둔 회의들(주최자 이름과 함께)이고, ``room_of(제목, 시작, 끝, Exchange id)`` 는 내 회의 한 건의 (방 열쇠, 못 찾은 까닭)이다. 시각은 서울 벽시계다.
+까닭이다. ``ahead(날 수)`` 는 지금 하고 있거나 그날까지 앞둔 회의들(주최자 이름과 함께)이고, ``room_of(제목, 시작, 끝, Exchange id)`` 는 내 회의 한 건의 (방 열쇠, 못 찾은 까닭)이다. 시각은 서울 벽시계다.
 """
 
 from __future__ import annotations
@@ -58,13 +58,13 @@ def fix(was: Meeting, act: str, *, mark: str = "", note: str = "", to: Meeting |
 
 
 def ahead(days: int) -> tuple[list[Ahead], str]:
-    """(지금부터 ``days`` 날 안에 시작하는 회의들, 못 읽은 까닭) — 남이 연 회의와 Teams 가 아닌 일정도 든다."""
+    """(지금 하고 있거나 ``days`` 날 안에 시작하는 회의들, 못 읽은 까닭) — 남이 연 회의와 Teams 가 아닌 일정도 든다."""
     now = datetime.now()
     until = now + timedelta(days=days)
     got = W.fix_meeting({"act": "list", "days": [now.date().isoformat(), until.date().isoformat()]})
     if got["state"] != "listed":
         return [], got["why"]
-    seen = [m for card in got["cards"] if (m := _read(card)) and now < m.start < until]
+    seen = [m for card in got["cards"] if (m := _read(card)) and now < m.end and m.start < until]
     return sorted(set(seen), key=lambda m: m.start), ""
 
 

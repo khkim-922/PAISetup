@@ -146,26 +146,19 @@ def _own_room(cfg: dict, conv: str) -> dict | None:
     return room
 
 
-def turn_on(conv: str, names: list[str], alias: str, sent: bool = False) -> dict:
-    """그 방(빈 글이면 모든 대화)에 켠다 — 그 자리에 있던 설정을 간다. 모든 대화의 이름과 처음 지은 이름은 에이전트의 이름으로 적는다.
-    ``sent`` 는 파견을 보내느라 켠 방이다. 남은 설정을 낸다."""
+def turn_on(conv: str, names: list[str], alias: str) -> dict:
+    """그 방(빈 글이면 모든 대화)에 켠다 — 그 자리에 있던 설정을 간다. 모든 대화의 이름과 처음 지은 이름은 에이전트의 이름으로 적는다. 남은 설정을 낸다."""
     with HELD:
         cfg = config()
         cfg["name"] = alias if not conv else named(cfg) or alias
         rooms = cfg.setdefault("rooms", {})
         room = {"alias": alias}
         if conv:
-            rooms[conv] = {**room, "names": names, **({"sent": True} if sent else {})}
+            rooms[conv] = {**room, "names": names}
         else:
             cfg["all"] = room
         save(CONFIG, cfg)
     return cfg
-
-
-def turned_on(conv: str) -> bool:
-    """켠 사람이 그 방을 짚어 켜 두었나 — 모든 대화에 켠 것과 파견을 보내느라 켠 것은 아니다."""
-    room = config().get("rooms", {}).get(conv, {})
-    return bool(room) and not room.get("off") and not room.get("sent")
 
 
 def tune(mine: str) -> None:

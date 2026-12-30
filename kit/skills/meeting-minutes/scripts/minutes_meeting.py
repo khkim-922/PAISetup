@@ -1,9 +1,8 @@
-"""회의 방 하나에서 회의록의 재료를 열쇠로 이어 모은다 — 방 열쇠로 통화를, 통화로 전사와 들어온 분과 그동안의 채팅을, 이름과 부서로 주소를 얻는다. 일정에 같은 이름의 회의가 그날 하나 서 있으면 부르신 분과 못 들어온 분까지 든다. 회사에서 읽기만 한다."""
+"""회의 방 하나에서 회의록의 재료를 열쇠로 이어 모은다 — 방 열쇠로 통화를, 통화로 전사와 들어온 분과 그동안의 채팅을, 이름과 부서로 주소를 얻는다. 못 들어온 분은 일정에서, 일정이 모르면 회의 방의 명단에서 든다. 회사에서 읽기만 한다."""
 
 from __future__ import annotations
 
 import pathlib
-import tempfile
 import time
 from datetime import datetime
 
@@ -16,12 +15,13 @@ import teams_calls as K
 import teams_rooms as R
 import teams_transcript as TR
 from cli import Stop
-from company import found, identities, me, title_of
+from company import addresses, identities, me, title_of
 from minutes_board import Line
 from secretary_base import home
 from teams_body import called_name
-from teams_cache import Cache
+from teams_cache import Cache, Room
 
+FROM_ROOM = " — 회의 채팅방에 계신 분 가운데 주소록에서 찾은 분을 더했으니, 빠진 분이 있을 수 있습니다"
 LOOK_S = 60.0                                    # 그날 일정을 이어 읽는 한도(초)
 
 
@@ -51,26 +51,26 @@ def said_in(cache: Cache, calls: list[K.Call]) -> list[Line]:
     return V.lined([(began(c), g.cues) for c, g in zip(calls, got, strict=True)], chat)
 
 
-def meeting_of(title: str, calls: list[K.Call]) -> tuple[F.Meeting, str]:
-    """그 회의와 못 본 것의 말 — 모이는 분은 일정에 선 분들과 통화에 들어온 분들이다."""
+def meeting_of(room: Room, calls: list[K.Call]) -> tuple[F.Meeting, list[str]]:
+    """그 회의와 못 본 것의 말들 — 모이는 분은 일정에 선 분들과 통화에 들어온 분들이다. 일정이 부르신 분을 모르면 회의 방에 계신 분 가운데 주소록에 서는 분을 더한다."""
     first, came = calls[0].started or began(calls[0]), {called_name(p.name): p.name for c in calls for p in c.people}
     rows, lost = F.stands(first.date(), first.date(), time.monotonic() + LOOK_S)
-    same = [m for m in rows if F.flat(m.title) == F.flat(title)]
-    m = F.detailed(same[0]) if len(same) == 1 else F.Meeting(F.bare(title), f"{first:%Y-%m-%d %H:%M}", f"{calls[-1].ended:%Y-%m-%d %H:%M}")
-    known = {p["name"] for p in m.people}
+    same = [m for m in rows if F.flat(m.title) == F.flat(room.topic)]
+    m = F.detailed(same[0]) if len(same) == 1 else F.Meeting(F.bare(room.topic), f"{first:%Y-%m-%d %H:%M}", f"{calls[-1].ended:%Y-%m-%d %H:%M}")
+    unlisted, known = F.unlisted(m), {p["name"] for p in m.people}
     m.people += [{"name": name, "email": ""} for name in [*came, m.organizer] if name and name not in known]
-    addresses = addressed({p["name"]: came.get(p["name"], "") for p in m.people if not p["email"]})
-    m.people = [{**p, "email": p["email"] or addresses.get(p["name"], "")} for p in m.people]
-    return m, lost
+    here = {called_name(x): x for x in room.members} if unlisted else {}
+    reached = addressed({p["name"]: came.get(p["name"], "") for p in m.people if not p["email"]} | {name: whole for name, whole in here.items() if name not in came})
+    m.people = [{**p, "email": p["email"] or reached.get(p["name"], "")} for p in m.people]
+    m.people += [{"name": name, "email": reached[name]} for name in here if name in reached and name not in {p["name"] for p in m.people}]
+    return m, [x for x in (lost, unlisted and unlisted + FROM_ROOM) if x]
 
 
 def addressed(shown: dict[str, str]) -> dict[str, str]:
     """이름 → 주소. `shown` 은 이름 → Teams 표시 이름 「홍길동(HONG)_차장_○○본부 ○○그룹」이고, 거기 적힌 부서로 이름이 같은 분들을 가른다. 한 분으로 안 서면 빠진다."""
-    depts = {name: whole.split("_")[2].split() if whole.count("_") > 1 else [] for name, whole in shown.items()}
-    asked = [f"{name}[{dept[-1]}]" if dept else name for name, dept in depts.items()]
-    with tempfile.TemporaryDirectory(prefix="minutes-people-") as out:
-        *_, people = found([x for one in asked for x in ("--name", one)], pathlib.Path(out)) if asked else (None,)
-    return {p["name"]: p["email"] for p in people or []}
+    asked = {name: "".join(whole.split("_")[2].split()[-1:]) if whole.count("_") > 1 else "" for name, whole in shown.items()}
+    got = addresses(set(asked.items()))
+    return {name: got[key] for name, dept in asked.items() if (key := f"{name}|{dept}") in got}
 
 
 def shelf(m: F.Meeting) -> pathlib.Path:

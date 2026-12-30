@@ -80,7 +80,7 @@ def _ruled(role: str, rule: str) -> str:
 
 
 def _rooms() -> list[Moved]:
-    """따로 맞춘 것도 하던 대화도 없는 방은 안 세운다 — 켠 사람이 부르면 그때 선다."""
+    """따로 맞춘 것도 하던 대화도 없는 방은 안 세운다 — 켠 사람이 1:1 채팅에서 보내라고 하면 그때 선다."""
     cfg, work, got = S.config(), S.load(WORK, {}), []
     rules = cfg.get("rules", {})
     for conv in dict.fromkeys([*cfg.get("rooms", {}), *rules, *work]):

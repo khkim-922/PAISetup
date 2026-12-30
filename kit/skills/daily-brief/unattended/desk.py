@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import datetime as dt
 import pathlib
-import tempfile
 import time
 from collections.abc import Callable
 from typing import Any
@@ -20,7 +19,7 @@ import cli
 import clock as T
 import known
 import store as S
-from company import APPROVAL, CALENDAR, READ_S, ROOMS, SCAN_READER, answered, calendar_answers, events_in, found, hand, holidays_in, mail_answer, paged
+from company import APPROVAL, CALENDAR, READ_S, ROOMS, SCAN_READER, addresses, answered, calendar_answers, events_in, hand, holidays_in, mail_answer, paged
 from day_plan import yearly_off
 from gathered import SHELF
 from work_facts import BOSS
@@ -29,6 +28,7 @@ RECORD = "desk.json"                             # 챙긴 것 곁에 선다
 PAPERS, UNSENT, WEEK, BOSSES, TIDY = "papers", "unsent", "week", "bosses", "tidy"
 BOXES = {"todo": (), "sent": (), "sent-stopped": ("--since",), "drafts": ()}   # 함마다 지난 보고의 날을 받나
 OPENED = ("todo", "sent", "sent-stopped")        # 문서를 열어 보는 함 — 임시저장은 이름이면 된다
+NO_KEY = "Teams 로만 잡은 회의라 회사 일정에 참석자와 곳이 없습니다"
 OPEN_MOST = 15                                   # 한 함에서 여는 문서 · 하루에 여는 회의
 WEEK_DAYS = dt.timedelta(days=7)
 WEEK_S = 180.0                                   # 일정이 많아 나눠 받는 동안의 한도(초)
@@ -95,17 +95,6 @@ def named_in(row: dict) -> list[dict]:
     return [{"name": row["who"], "dept": row.get("dept")}, *(row.get("line") or [])] if row.get("who") else row.get("line") or []
 
 
-def addresses(people: set[tuple[str, str]]) -> dict[str, str]:
-    """이름과 부서가 주소록에 한 분으로 서는 분의 메일 주소 — 「이름|부서」 → 주소. 못 가린 분은 빠진다."""
-    out = {}
-    with tempfile.TemporaryDirectory(prefix="brief-paper-") as tmp:
-        for i, (name, dept) in enumerate(sorted(people)):
-            *_, got = found(["--name", f"{name}[{dept}]" if dept else name], pathlib.Path(tmp) / str(i))
-            if got and len(got) == 1 and got[0].get("email"):
-                out[f"{name}|{dept}"] = got[0]["email"]
-    return out
-
-
 # ── 아직 안 나간 메일 · 일정 · 윗분 · 정리 ──────────────────────────────────────────
 
 def unsent() -> dict:
@@ -122,7 +111,7 @@ def week(today: dt.date, since: dt.date) -> dict:
     days = {str(today), next_open(today, off)}
     near = [e for e in events if on_days(e, days)]
     for e in near[:OPEN_MOST]:
-        e["more"] = tried(lambda e=e: answered(CALENDAR, ["event", e["id"]])) if e.get("id") else {}
+        e["more"] = tried(lambda e=e: answered(CALENDAR, ["event", e["id"]])) if e.get("id") else {} if e.get("room_booking") else {"why": NO_KEY}
     rooms = tried(lambda: {"rows": answered(ROOMS, ["mine", min(days), max(days)]).get("bookings") or []})
     return {"events": events, "lost": lost, "off": off, "off_why": off_why, "days": sorted(days), "rooms": rooms}
 
