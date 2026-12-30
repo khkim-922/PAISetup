@@ -4,6 +4,7 @@ description: "Claude 에게 일을 맡기고 답을 받을 때 부른다 — Cod
 disable-model-invocation: true
 metadata:
   work-kinds: 맡기기
+  needs-skills: agent-envelope
 ---
 
 # Claude 에게 맡긴다 — 쓰기는 작업 자리 안만

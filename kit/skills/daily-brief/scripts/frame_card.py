@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass, replace
 
 from areas import FIELD as AREA_FIELD
-from brief_cards import WAIT_ME, WAIT_THEM, WORK_FIELD, card_head, item_title
+from brief_cards import APPT_FIELD, SETTLED_FIELD, WAIT_ME, WAIT_THEM, WORK_FIELD, card_head, item_title
 from brief_inline import APPROVAL, APPROVAL_ID, INLINE, LABEL, OVER, PILL, UNID, UNID_HEX, readable
 from brief_sections import CLOSED_SECTION, HEAD_SECTIONS, NEWS_SECTION, NOTICE_HEAD, RECORD_SECTIONS, is_asks, is_meetings, names_section
 from brief_sheet import Question, Sheet
@@ -21,7 +21,7 @@ TABS = TODO, WAITS, MEETS, NEWS = "하실 일", "기다리는 답", "회의", NE
 JOB_SECTION, WAIT_SECTIONS = "하실 것", (WAITS, "답을 기다리")   # 기다리는 줄의 절은 모델이 이름을 조금 달리 적어도 그 탭이다
 JOB_ROW, ASK_ROW = "job", "ask"                  # 절의 줄이 무엇인가 — 할 일 · 물음. 회의와 알림이면 빈 글
 ASK_NAME, NO_ANSWER = "여쭐 것", "답이 없으시면"
-SEATED = (WAIT_ME, WAIT_THEM, WORK_FIELD, NO_ANSWER, AREA_FIELD)   # 제자리가 따로 있는 칸
+SEATED = (WAIT_ME, WAIT_THEM, WORK_FIELD, APPT_FIELD, SETTLED_FIELD, NO_ANSWER, AREA_FIELD)   # 제자리가 따로 있는 칸
 TITLE_MAX, CUT = 40, "…"                          # 머리 없이 적힌 줄을 이름으로 줄이는 길이
 SENTENCE_END = re.compile(r"(?<=[다요까])[.?]\s+")
 LINK = rf"\[{LABEL}*\]\((?:mail:{UNID_HEX}|approval:{APPROVAL_ID})\)"

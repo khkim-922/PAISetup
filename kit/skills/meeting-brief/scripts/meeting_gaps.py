@@ -1,4 +1,4 @@
-"""지은 회의 한 장에서 고칠 데를 잡아낸다 — 근거에 없는 숫자나 따온 글, 안 맞는 셈, 근거를 안 단 줄, 이래라저래라 하는 말, 말없이 빠진 메일을 짚고, 절마다 몇 개까지 · 한 장이 몇 글자까지인가를 정한다. 파일 · 망에 닿지 않는다."""
+"""지은 회의 한 장에서 고칠 데를 잡아낸다 — 근거에 없는 숫자나 따온 글, 안 맞는 셈, 근거를 안 단 줄을 짚고, 절마다 몇 개까지 · 한 장이 몇 글자까지인가를 정한다. 파일 · 망에 닿지 않는다."""
 
 from __future__ import annotations
 
@@ -10,13 +10,11 @@ from doubts import MADE_UP, NUMBER, SCALE_WORDS, SCALES, found, lines_of, meet, 
 from meeting_bundle import Bundle
 from meeting_draft import DEEPER, GONE, LEFT, MORE, NONE, QUIET, READING, SETTLES, SHOWN, STUCK, THINK, TRAP, WAY, Item, Line, Page
 from meeting_find import day_said
-from meeting_sources import MAIL
 
 MOST = {WAY: 7, STUCK: 3, TRAP: 3, QUIET: 4, MORE: 3, THINK: 3, GONE: 4}   # 절마다 서는 수 — 넘치면 읽는 분이 무엇이 먼저인지 다시 가르셔야 한다
 GROUNDED = (WAY, STUCK, TRAP, QUIET, MORE)        # 사실을 말하는 절 — 짚은 것마다 근거가 선다
 AIM, TOP = 1100, 1400                            # 펴지 않고 서는 글(빈칸 빼고)의 겨냥과 끝
-TOLD = re.compile(r"[가-힣]*(?:십시오|하세요|시면 됩니다|시면 좋|셔야 (?:합|하)|시는 (?:것이|게|편이|쪽이)|권합니다|권해 드|추천합|추천드)[가-힣]*")   # 읽는 분께 시키거나 권하는 말
-OURS = (READING, SETTLES, DEEPER, "")            # 비서의 줄 — 그 밖의 이름이 붙은 줄은 그분의 말이라, 그분이 권하고 시킨 것을 그대로 옮긴다
+OURS = (READING, SETTLES, DEEPER, "")            # 비서의 줄 — 그 밖의 이름이 붙은 줄은 그분의 말이고, 그 이름도 화면에 선다
 CLOCK = re.compile(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)")
 SMALL = re.compile(r"^(?:[1-9]|1[0-2])$")          # 단위 없이 선 작은 수 — 「1안」 · 「둘 가운데 2」 같은 차례의 말이다
 SCALED = re.compile(rf"({NUMBER.pattern})\s*({SCALE_WORDS})")
@@ -41,8 +39,8 @@ def gaps(b: Bundle, p: Page) -> list[str]:
     """고칠 데 — 빈 목록이면 다 맞다."""
     spots = standing_on(p)
     known = Known(b, spots)
-    return list(dict.fromkeys([*misshapen(p), *steering(p), *([sized(p)] if standing(p) > TOP else []), *(x for name in p.parts if name in GROUNDED for x in unfounded(name, p.parts[name])),
-                               *(x for s in spots for x in known.wrong(s)), *silent(b, p)]))
+    return list(dict.fromkeys([*misshapen(p), *([sized(p)] if standing(p) > TOP else []), *(x for name in p.parts if name in GROUNDED for x in unfounded(name, p.parts[name])),
+                               *(x for s in spots for x in known.wrong(s))]))
 
 
 def misshapen(p: Page) -> list[str]:
@@ -54,11 +52,6 @@ def misshapen(p: Page) -> list[str]:
         out.append(f"「{TRAP}」 절이 없다 — 맞대어 보고 없었으면 「- {NONE}: 무엇과 무엇을 맞대어 봤나」 한 줄을 둔다")
     out += [f"{TRAP} 「{short(x.head.text)}」 에 「{SETTLES}」 줄이 없다 — 무엇이 있으면 알 수 있는지 적는다. 알 길이 없으면 함정이 아니다" for x in p.parts.get(TRAP, []) if not x.none() and not x.of(SETTLES)]
     return out + [f"{name} 「{short(x.head.text)}」 이 어느 것에 딸린 줄인지 모른다 — 「### 」 머리 아래에 둔다" for name, items in p.parts.items() for x in items if x.head.named()[0] in (READING, SETTLES, DEEPER)]
-
-
-def steering(p: Page) -> list[str]:
-    """읽는 분께 시키거나 권하는 비서의 말."""
-    return [f"{name or '한마디'} 「{short(x.text)}」 의 「{m[0]}」 — 읽는 분께 시키거나 권하는 말이다. 사실이나 해석으로 고친다" for name, x in ours(p) if (m := TOLD.search(QUOTED.sub("", x.text)))]
 
 
 def sized(p: Page) -> str:
@@ -92,11 +85,6 @@ def standing_on(p: Page) -> list[Spot]:
     return out
 
 
-def ours(p: Page) -> list[tuple[str, Line]]:
-    """(절, 비서의 글로 선 줄) 전부 — 저마다의 말과 「싣지 않은 것」은 뺀다."""
-    return [("", x) for x in (p.title, *p.top)] + [(name, v) for name, items in p.parts.items() if name != LEFT for x in items for v in (x.head, *x.said, *(v for k, v in x.subs if k in OURS))]
-
-
 def standing(p: Page) -> int:
     """펴지 않고 서는 글자 수 — 빈칸을 뺀다. 「자세히」와 「싣지 않은 것」은 접힌다."""
     lines = [p.title, *p.top]
@@ -110,13 +98,6 @@ def standing(p: Page) -> int:
 def unfounded(name: str, items: list[Item]) -> list[str]:
     """근거를 안 단 짚은 것 — 놓치기 쉬운 것이 없다는 줄은 근거가 없는 것이 맞다."""
     return [f"{name} {f'「{short(x.head.text)}」' if x.head.text else '표'} 에 근거가 없다 — 줄 끝에 {{M3}} 꼴로 자료의 번호를 단다" for x in items if not (x.refs() or x.none())]
-
-
-def silent(b: Bundle, p: Page) -> list[str]:
-    """본 폭 안에서 회의 이름이 제목에 걸렸는데 싣지도 뺐다고 하지도 않은 메일 — 그 앞의 것은 골라 읽는 것이라, 몇 통을 읽었나만 한 장이 댄다."""
-    used = p.refs()
-    gone = [s for s in b.kind(MAIL) if s.named and s.text and not (s.day and s.day < b.since) and s.id not in used]
-    return [f"회의 이름이 걸린 메일이 어디에도 없다 — {' · '.join(f'{s.id}({s.label})' for s in gone)}. 근거로 달거나, 「{LEFT}」 에 까닭과 함께 적는다(남에게 보이면 안 되는 것이면 까닭 없이 번호만 — 화면에 안 선다)"] if gone else []
 
 
 def short(text: str) -> str:

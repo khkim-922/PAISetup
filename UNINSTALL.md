@@ -209,12 +209,12 @@ Remove-Item -LiteralPath 'D:\paisetup-data' -Recurse -Force
   `pythonw` 러너 줄 — 과 그 기록 파일
 - `hooks` 의 `SessionStart` 에서 `command` 에 `/*/.claude/hooks/session-start.sh` 가 든 우리 항목 하나 — 설치가 매번 다시 심고,
   설치 창에서 무엇을 빼도 안 걷힌다
-- `hooks` 의 우리 훅 줄 — 아래 표. 한 훅이 거름(`if`)마다 줄을 따로 세우므로(`utf8-bom`) 이름이 든 줄을 다 지운다. 이 줄들은 설치 창에서 Claude 를 빼고 한 번 더 누르면 놓는 프로그램이 우리 것만 걷는다
+- `hooks` 의 우리 훅 줄 — 아래 표. 한 훅이 거름(`if`)마다 줄을 따로 세우므로(`utf8-bom` · `shell-slip`) 이름이 든 줄을 다 지운다. 이 줄들은 설치 창에서 Claude 를 빼고 한 번 더 누르면 놓는 프로그램이 우리 것만 걷는다
 
 | `hooks` 의 이벤트 | 지울 줄 |
 |---|---|
 | `PreToolUse` | `shell-slip` · `lane-resume` · `lane-launch` |
-| `PostToolUse` | `utf8-bom` · `review-fix-note` |
+| `PostToolUse` | `shell-slip` · `utf8-bom` · `review-fix-note` |
 | `UserPromptSubmit` | `stall-note` |
 
 ### 워드의 PDF 변환 안내

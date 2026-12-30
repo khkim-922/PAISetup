@@ -446,7 +446,8 @@ Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 �
   앱을 누르면 창이 열린다. 언제 뜨고 어떻게 끄나는 [로그온할 때와 밤마다 혼자 도는 것](#로그온할-때와-밤마다-혼자-도는-것)이 든다
 - Codex · Antigravity · Copilot 데스크탑에는 설정 저장소들을 프로젝트로 미리 더해 둔다. 앱이 떠 있었으면 다음 설치가 더하고, 사람이
   목록에서 뺀 것은 다시 안 넣는다. Copilot 은 저장소 신뢰와 계정까지 함께 심는다 — 저장소가 제 앱 설정 · 훅 · 확장(`.github/` 의
-  `github-app.yml` · `copilot-desktop.yml` · `hooks` · `extensions`)을 들면 그 신뢰는 앱에서 사람이 확인한다. 앱을 한 번도 안 연 PC 면 첫 실행 뒤의 다음 설치가 더한다
+  `github-app.yml` · `copilot-desktop.yml` · `hooks` · `extensions`)을 들면 그 신뢰는 앱에서 사람이 확인한다. 앱을 한 번도 안 연 PC 면 첫 실행 뒤의 다음 설치가 더한다.
+  git 저장소가 아닌 작업 폴더(`~/repos/work`)는 Copilot 에 일반 폴더로 더해, 세션이 그 폴더에서 바로 일한다
 
 ## 개발 도구
 

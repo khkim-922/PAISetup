@@ -3,7 +3,8 @@
 어느 원장을 받을지 · 받은 원장을 무엇으로 잇고 가를지 고를 때 앞에서부터 읽는다 — 메뉴 지도에서 후보 원장을 좁히고, 가르거나 이을
 열이 정해졌으면 「열 → 원장」에서 그 열이 실제로 이어지는 원장을 찾고, 고른 원장만 「원장 자세히」에서 값 · 열을 본다. 받는 시간은
 이 원장을 받은 PC 에서 6 달을 한 번에 받은 판의 시간이고(기간 없는 원장은 한 번 받는 시간), 줄 수는 원장 파일 크기의 어림이다. 받은 달 ·
-줄 수 · 값 보기는 이 글을 지은 PC 가 받은 것이다 — 이 PC 의 것은 `status` 가 낸다. 이 글은 `bim.py catalog` 가 받아 둔 원장에서 짓는다 — 손으로 고치지 않는다.
+줄 수 · 값 보기는 이 글을 지은 PC 가 받은 것이다 — 이 PC 의 것은 `status` 가 낸다. 「가르는 열」에는 가장 나중 달에 값이 하나뿐인 열이
+빠져 있다 — 찾는 열이 안 보이면 받아 둔 원장의 열을 다 내는 `status <원장>` 으로 본다. 이 글은 `bim.py catalog` 가 받아 둔 원장에서 짓는다 — 손으로 고치지 않는다.
 
 **보고서 원장부터 고른다.** 《원본》 원장은 SAP 테이블 하나를 줄 그대로 받는 원장이라 보고서에 없는 칸(재고 유형 · 발주 잔량 · 약속 납기 ·
 검사 결정)의 자리다. 같은 물음을 보고서 원장이 들면 그쪽을 쓴다.
@@ -97,7 +98,9 @@
 
 여러 원장에 같은 이름으로 서는 가르는 열이다. 값은 원장마다 「AA0001 : 임원-CEO」 · 「AA0001」 · 「(B100) 내화물」 처럼 꼴이
 달라, 잇거나 견줄 때는 앞의 코드(괄호 안 · 첫 빈칸이나 쌍점 앞)로 맞춘다. 맞는 몫은 그 원장과 기준 원장 가운데 코드가 적은 쪽의 코드가 다른 쪽에도 있는 몫이다 —
-「잇는다」는 90% 이상, 「일부만」은 50% 이상이고, 그 아래는 같은 이름의 다른 값이라 잇지 않는다.
+「잇는다」는 90% 이상, 「일부만」은 50% 이상, 「다른 값」은 그 아래다. 「다른 값」은 가장 나중 달의 코드가 절반도 안 겹친다는
+것뿐이다 — 뜻이 다른 열도, 다루는 범위나 코드를 적는 꼴만 다른 같은 열도 그렇게 선다. 이을 일이면 두 원장의 「범위」와 값 몇 개를 견줘 본
+뒤 정한다 — 안 맞는 줄은 이어도 조용히 빠진다. 코드가 3 개가 안 되는 열과 90% 이상 맞는 원장이 없는 열은 여기 안 싣는다.
 
 - **`사업영역`** — 기준 `fin_bs`(16 코드)
   - 잇는다: `pl_center` · `sales_customer` · `sales_chem` · `cost_mfg` · `cost_raw` · `cost_proc` · `cost_sga` · `inv_flow` · `buy_raw` · `buy_stock` · `buy_expense` · `buy_outsource_yield` · `ref_order` · `ref_material` · `ref_cost_center` · `prod_byproduct` · `prod_cathode_mes` · `prod_utilization` · `prod_cost_center` · `prod_input_yield` · `order_transfer` · `order_byproduct` · `order_idle` · `order_capital_dev` · `order_capital_inv` · `asset_depreciation` · `inv_ending` · `inv_other_out` · `inv_other_out_writeoff` · `inv_in_transit` · `inv_cost_component` · `invval_semi_progress` · `invval_separate` · `invval_group_unit_cost` · `fin_pl` · `fin_pl_business`

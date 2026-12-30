@@ -6,6 +6,7 @@
     goes = goes_to(m, room)                     # ``Go(sheet, now)`` 들 — ``now`` 는 저를 부른 말이라 기다리지 않는다
     talks_with(before, sheets, posts)           # 켠 사람이 부르지 않고 이어 말해도 받을 파견의 id — 없으면 ""
     halts(m, room)                              # 「멈춰」 한마디로 멈출 파견들
+    approver_of(m, room)                        # 켠 사람이 부르거나 답장하거나 이어서 말한 그 파견, 아니면 None — 승인은 이 말로만 받는다
 
 보낸 이는 앱이 글에 적어 둔 계정으로 가른다 — 글의 말로는 안 가른다. 에이전트의 글만 앞의 표로도 안다: 등록 없이 켠 사람의 계정으로 말하던 옛 판의 글이 남아 있다.
 """
@@ -24,7 +25,7 @@ TRIM = " \t\r\n.!~?"
 
 
 class Room(NamedTuple):
-    sheets: list[Sheet]                   # 이 방에서 일하는 파견
+    sheets: list[Sheet]                   # 이 방에서 일하거나 승인을 기다리는 파견
     alias: str                            # 켠 사람의 에이전트를 부르는 이름
     ours: bool = False                    # 이 PC 의 손이 올린 글인가
     replies: str = ""                     # 답장을 건 글을 올린 파견의 id
@@ -60,16 +61,21 @@ def _hears(m: T.Message, sheet: Sheet, who: str) -> bool:
     return who in (MINE, MAKER) or sheet.listens != OWNER
 
 
+def _marked(m: T.Message, room: Room) -> list[Sheet]:
+    """1:1 방에서 맡긴 대화를 부른 말인가 — 느낌표까지 적어야 한다: 이름이 다루는 자료라 「견적은 어떻게 됐어」 도 이름으로 시작한다. 그 대화의 글에 단 답장도 지휘소가 듣는다: 일하는 중이면 마칠 때까지 못 답한다."""
+    return [x for x in room.sheets if M.called(M.bare(m.own), x.name) is not None]
+
+
 def _called(m: T.Message, room: Room) -> list[Sheet]:
     if named := [x for x in room.sheets if _names(m, x.name)]:
-        return named
+        return [x for x in named if M.called(m.own, x.name, unmarked=True) is not None] or named      # 한 글자만 다른 이름이 곁에 있으면 바로 부른 쪽이다
     return [x for x in room.sheets if x.id == room.replies and speaker(m, x) != AGENT]
 
 
 def goes_to(m: T.Message, room: Room) -> list[Go]:
     if room.ours or m.deleted or not (m.own.strip() or m.attached or m.boxed):
         return []
-    if called := _called(m, room):
+    if called := _marked(m, room) if room.command else _called(m, room):
         return [Go(x, True) for x in called if _hears(m, x, speaker(m, x))]
     if room.command:
         return [Go(x, True) for x in room.sheets if x.id == room.command and m.mine]
@@ -88,6 +94,10 @@ def talks_with(before: list[T.Message], sheets: list[Sheet], posts: dict[int, st
         if not (x.mine or from_agent(x)):
             return ""
     return ""
+
+
+def approver_of(m: T.Message, room: Room) -> Sheet | None:
+    return next((x.sheet for x in goes_to(m, room) if x.now), None) if m.mine else None
 
 
 def halts(m: T.Message, room: Room) -> list[Sheet]:

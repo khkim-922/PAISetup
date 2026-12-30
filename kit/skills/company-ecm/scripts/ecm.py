@@ -98,7 +98,7 @@ from ecm_base import (ACCESS_OF_WORD, ACCESS_ROLES, ACROBAT, ACROBAT_CLOSE_SCRIP
     NOT_HERE, OBJECT_ID, OFFICE_BY_EXT, OFFICE_OF_PROGID, Opened, Organ, PERIODS, PERIOD_ALL, POLL, POWERSHELL_DASHES, Person, PUT_BACK_OPS, PUT_BACK_WINDOW,
     PropChange, PropertyPage, READER_GATE_FLAG, RebuildStopped, READER_SUFFIXES, READ_TIMEOUT, ReadError, ReadResult, Registered, SCREEN_NO_DUE, SEARCH_COMPANY,
     SEARCH_DATE_FIELDS, SEARCH_MINE, SEARCH_NO_PRIVATE, SECURITY_PAIRS, SIX_DIGIT_SAID, SORTS, SearchQuery, Security, SecurityUnread, SessionExpired, SessionMissing, Stale,
-    HandAnswer, TAG_MAX, TAG_WORD, READER_UNREADABLE, PLAIN_EXT, PLAIN_PAGE_TAG, SCAN_SHOT_GLOB, OUTLINE_HEAD, TEXT_FORMAT, KEPT_FORMAT_WORD, TABLES_BUILDER, TEXT_DIR, TEXT_DIR_ENV, DATA_ROOT_DIR, TEXT_EXT, TEXT_SPLIT, UNCHANGED_WAIT, VERSION_POLL, VERSION_WAIT, WINDOW_WAIT,
+    HandAnswer, TAG_MAX, TAG_WORD, READER_UNREADABLE, PLAIN_EXT, PLAIN_PAGE_TAG, SCAN_SHOT_GLOB, OUTLINE_HEAD, TEXT_FORMAT, KEPT_FORMAT_WORD, TABLES_BUILDER, TEXT_EXT, TEXT_SPLIT, UNCHANGED_WAIT, VERSION_POLL, VERSION_WAIT, WINDOW_WAIT,
     _object_id, cabinet_key, powershell, run_hand, check_person_spec, check_search, check_search_page, check_title, folder_key,
     FOLDER_NAME_SHORT, grants_key, level_name, ORGAN_NAME_SHORT, outside_roles, path_word, real_date, refuse_box_with_place, PERSON_NAME_SHORT,
     search_name, spec_kind, token, url_from_env, SPEC_CODE, SPEC_ORGAN,
@@ -109,7 +109,7 @@ from ecm_server import Ecm, page_tags, property_save_body
 from ecm_agent import Agent, checkout_file, received_for
 import ep_command  # noqa: E402
 import ep_session  # noqa: E402
-from data_root import data_home  # noqa: E402
+from kept_papers import text_dir  # noqa: E402
 
 
 # ── 열기 · 닫기 · 읽기 ────────────────────────────────────────────────────
@@ -1554,12 +1554,6 @@ def pick_args(sheets: str = "", slides: str = "", max_cells: int | None = None, 
     return out
 
 
-def text_dir() -> pathlib.Path:
-    """read 가 뽑은 글자를 남기는 자리 — 환경변수 ``ECM_TEXT_DIR`` 이 이기고, 없으면 데이터 뿌리의 ``DATA_ROOT_DIR``, 뿌리도 없으면 ``TEXT_DIR``."""
-    own = os.environ.get(TEXT_DIR_ENV, "").strip()
-    return pathlib.Path(own).expanduser() if own else data_home(DATA_ROOT_DIR, pathlib.Path(TEXT_DIR).expanduser())
-
-
 PICKED_WORD = ".picked"   # 고른 읽기(--sheets · --slides)가 남기는 장의 꼬리 — 뒤에 고름 지문(``picked_suffix``)이 붙어 고름마다 한 장이다
 PICK_PRINT_CHARS = 8      # 고른 읽기(시트 · 쪽)로 남긴 파일 이름 끝에 붙는 지문의 글자 수 — 읽는 손에 넘길 고름 인자(SHA-256)의 앞 몇 자
 
@@ -1844,10 +1838,10 @@ def docs_head(count: int, page: int, per_page: int, period: str) -> str:
     return f"이 쪽 {count} 줄 (쪽 {page} · {period_word(period)}) — 모두 몇 건인지는 같은 거르기로 count 가 센다"
 
 
-def _print_docs(docs: list[Doc], head: str, where: str = "내 문서함", *, mixed: bool = False, folder: str = "") -> None:
-    """목록 한 쪽의 말 — 머리(자리 · 문서함 안 폴더 ``folder`` · 건수 ``head`` — ``docs_head``)와 줄마다 한 줄. ``mixed`` 면(여러 문서함이 섞인
+def _print_docs(docs: list[Doc], head: str, where: str = "내 문서함", *, mixed: bool = False) -> None:
+    """목록 한 쪽의 말 — 머리(자리 ``where`` · 건수 ``head`` — ``docs_head``)와 줄마다 한 줄. ``mixed`` 면(여러 문서함이 섞인
     왼쪽 메뉴의 목록) 줄마다 그 문서가 든 문서함을 댄다."""
-    print(f"{where}{f' · 폴더 {folder}' if folder else ''} — {head}")
+    print(f"{where} — {head}")
     for i, d in enumerate(docs, 1):
         bits = [f"{d.name}" + (f".{d.ext}" if d.ext and not d.name.lower().endswith("." + d.ext.lower()) else ""),
                 f"크기 {d.size}" if d.size else "", f"고침 {d.modified}" if d.modified else "",
@@ -2018,14 +2012,20 @@ def cabinet_words(cabinets: list[Cabinet]) -> None:
         print(f"{c.name} · {c.kind}{' · 내 부서' if c.own else ''} · 열쇠 {c.key}")
 
 
+def cabinet_label(cabinet: Cabinet) -> str:
+    """어느 문서함을 봤나의 말 — 이름의 한 조각으로도 문서함이 풀리니 풀린 이름을 댄다. 열쇠로 준 문서함은 이름을 모른다."""
+    return f"문서함 {cabinet.key}" + (f" 「{cabinet.name}」" if cabinet.name else "")
+
+
 def cmd_folders(args, ecm: Ecm) -> int:
     """문서함의 폴더 한 층을, ``--find`` 면 나무 전체에서 이름으로 찾은 폴더를 말한다."""
-    cabinet = ecm.cabinet_of(args.cabinet).key
+    found = ecm.cabinet_of(args.cabinet)
+    print(cabinet_label(found))
     if args.find:
-        hits, near = ecm.match_folders(cabinet, args.find)
-        found_folder_words(args.find, cabinet, hits, near)
+        hits, near = ecm.match_folders(found.key, args.find)
+        found_folder_words(args.find, found.key, hits, near)
         return EXIT_OK
-    folder_layer_words(ecm.folders(cabinet, args.parent))
+    folder_layer_words(ecm.folders(found.key, args.parent))
     return EXIT_OK
 
 
@@ -2053,17 +2053,18 @@ CABINET_ALL = "all"       # --cabinet 의 「모든 문서함」 — 한 요청�
 CABINET_ALL_MAX = 20      # all 이 묻는 문서함의 상한(내 문서함 빼고) — 제 부서가 맨 앞이다. 넘는 문서함은 이름을 대고 안 묻는다
 
 
-def _places(ecm: Ecm, cabinet: str) -> tuple[list[tuple[str, str]], list[Cabinet]]:
-    """--cabinet 값 → ([(문서함 열쇠 · 내 문서함은 빈 글자, 목록의 머리)], 상한을 넘어 안 물은 문서함). 열쇠로 준 문서함의 머리는
-    「문서함 <열쇠>」 그대로이고, 이름 · all 로 푼 문서함은 머리에 이름을 붙인다."""
+def _places(ecm: Ecm, cabinet: str, folder: str) -> tuple[list[tuple[str, str]], list[Cabinet]]:
+    """--cabinet · --folder 값 → ([(문서함 열쇠 · 내 문서함은 빈 글자, 목록의 머리)], 상한을 넘어 안 물은 문서함). 머리는 ``cabinet_label`` 이고,
+    문서함 안 폴더면 서버가 아래 폴더를 안 센다는 것과 아래를 보는 명령을 댄다 — 0 건을 「그 폴더에 없다」로 읽지 않게."""
     if not cabinet:
         return [("", "내 문서함")], []
     if cabinet == CABINET_ALL:
         every = ecm.cabinets()
         asked = every[:CABINET_ALL_MAX]
-        return [("", "내 문서함")] + [(c.key, f"문서함 {c.key} 「{c.name}」") for c in asked], every[CABINET_ALL_MAX:]
+        return [("", "내 문서함")] + [(c.key, cabinet_label(c)) for c in asked], every[CABINET_ALL_MAX:]
     found = ecm.cabinet_of(cabinet)
-    return [(found.key, f"문서함 {found.key}" + (f" 「{found.name}」" if found.name else ""))], []
+    inside = f" · 폴더 {folder}(바로 든 문서만 — 아래 폴더는 folders {found.key} --parent {folder})" if folder else ""
+    return [(found.key, cabinet_label(found) + inside)], []
 
 
 def _tell_skipped(skipped: list[Cabinet], to=None) -> None:
@@ -2080,7 +2081,7 @@ def _list_kwargs(args) -> dict:
 
 def cmd_list(args, ecm: Ecm) -> int:
     """문서함마다(또는 왼쪽 메뉴의 목록) 한 쪽을 받아 말이나 JSON 줄로 내고, 안 물은 문서함을 댄다."""
-    places, skipped = _places(ecm, args.cabinet) if not args.box else ([("", BOXES[args.box][1])], [])
+    places, skipped = _places(ecm, args.cabinet, args.folder) if not args.box else ([("", BOXES[args.box][1])], [])
     for key, where in places:
         docs = ecm.list(page=args.page, per_page=args.per_page, cabinet=key, sort=args.sort, direction=args.direction,
                         **_list_kwargs(args))
@@ -2089,16 +2090,17 @@ def cmd_list(args, ecm: Ecm) -> int:
             json_lines_words(docs, key if args.cabinet == CABINET_ALL else None)
             print(f"{where} — {head}", file=sys.stderr)
         else:
-            _print_docs(docs, head, where, mixed=bool(args.box), folder=args.folder if key else "")
+            _print_docs(docs, head, where, mixed=bool(args.box))
     _tell_skipped(skipped, sys.stderr if args.json else None)   # JSON 줄을 읽는 손에 사람 말이 안 섞이게
     return EXIT_OK
 
 
 def cmd_count(args, ecm: Ecm) -> int:
     """문서함 하나(또는 왼쪽 메뉴의 목록)의 건수를, all 이면 문서함마다의 건수와 합을 말한다."""
-    places, skipped = _places(ecm, args.cabinet) if not args.box else ([("", BOXES[args.box][1])], [])
+    places, skipped = _places(ecm, args.cabinet, args.folder) if not args.box else ([("", BOXES[args.box][1])], [])
     if args.cabinet != CABINET_ALL:
-        count_words(ecm.count(cabinet=places[0][0], **_list_kwargs(args)), args.period)
+        [(key, where)] = places
+        count_words(where, ecm.count(cabinet=key, **_list_kwargs(args)), args.period)
         return EXIT_OK
     counts = []
     for key, where in places:   # 한 곳씩 세는 대로 말한다 — 뒤의 문서함에서 멈춰도 앞서 센 줄은 남는다
@@ -2115,9 +2117,9 @@ def json_lines_words(docs: list[Doc], cabinet: str | None) -> None:
         print(doc_json(d, cabinet))
 
 
-def count_words(n: int, period: str) -> None:
-    """문서함 하나의 건수와 센 기간 — 기간을 안 대면 기본 기간의 수가 문서함 전부의 수로 읽힌다."""
-    print(f"{n} 건 ({period_word(period)}{'' if period == PERIOD_ALL else ' — 문서함 전부는 --period ALL'})")
+def count_words(where: str, n: int, period: str) -> None:
+    """어디를 셌나 · 그 건수 · 센 기간 — 기간을 안 대면 기본 기간의 수가 문서함 전부의 수로 읽힌다."""
+    print(f"{where} — {n} 건 ({period_word(period)}{'' if period == PERIOD_ALL else ' — 전 기간은 --period ALL'})")
 
 
 def count_line_words(where: str, n: int) -> None:
@@ -2127,7 +2129,7 @@ def count_line_words(where: str, n: int) -> None:
 
 def count_total_words(total: int, period: str) -> None:
     """건수의 합과 센 기간 한 줄."""
-    print(f"합 {total} 건 ({period_word(period)}{'' if period == PERIOD_ALL else ' — 문서함 전부는 --period ALL'})")
+    print(f"합 {total} 건 ({period_word(period)}{'' if period == PERIOD_ALL else ' — 전 기간은 --period ALL'})")
 
 
 def doc_json(doc: Doc, cabinet: str | None) -> str:

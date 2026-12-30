@@ -40,7 +40,10 @@ def main(argv=None) -> int:
     """명령 하나를 풀어 그 손을 부르고, 멈추면 「못 했다:」 · 「다음:」 두 줄과 그 종료 값을 낸다."""
     args = parser().parse_args(argv)
     try:
-        args.fn(args, doors.from_env())
+        door = doors.from_env()
+        if getattr(args, "within", None):
+            door.within(args.within)
+        args.fn(args, door)
     except Stop as exc:
         print(f"못 했다: {exc}")
         print(f"다음: {exc.next_step}")
@@ -85,6 +88,7 @@ def parser() -> argparse.ArgumentParser:
                    help="지난번부터 이어 온 말 가운데 이번에 뺄 것 — about 이 낸 줄의 첫 칸. 여럿이면 되풀이한다")
     q.add_argument("--apart", action="store_true", help="서버가 같은 꼴로 짚은 지난 글과 다른 글이다 — 남긴 말을 안 싣는다")
     add_no_open(q)
+    add_within(q)
     q = sub.add_parser("keep", help="「다음에도 이렇게」 — 그 문서에서 한 말을 같은 꼴의 다음 글에도 서게 남긴다(모델 없음)")
     q.set_defaults(fn=cmd_keep)
     q.add_argument("doc", help="그 말을 한 문서 이름")
@@ -101,6 +105,7 @@ def parser() -> argparse.ArgumentParser:
                    help="--ask 에 실을 바뀐 원문(글 · 엑셀 · PPT · PDF)이나 그림 — 여럿이면 되풀이한다. 그림은 파일@after=<그 판의 블록 하나에만 든 글자> "
                         "로 그 블록 뒤에 앉히고, 자리를 안 주면 서버가 정한다")
     add_no_open(q)
+    add_within(q)
     q = sub.add_parser("autofix", help="알아서 고치기 — 행방 판정 → 지면 그림 → 고치기를 서버가 한 흐름으로 돌린다")
     q.set_defaults(fn=cmd_autofix)
     q.add_argument("doc", help="고칠 문서 이름")
@@ -130,6 +135,12 @@ def add_no_open(q: argparse.ArgumentParser) -> None:
     """판을 세우는 명령에 화면을 안 띄우는 깃발을 단다."""
     q.add_argument(NO_OPEN, action="store_true",
                    help="새 판의 고치기 화면을 브라우저로 안 띄운다 — 보는 사람이 없거나, 바로 autofix · fix 로 이어 고칠 때")
+
+
+def add_within(q: argparse.ArgumentParser) -> None:
+    """몇 분 도는 명령에 통틀어 기다릴 시한을 단다."""
+    q.add_argument("--within", type=int, default=None, metavar="초",
+                   help="통틀어 이만큼만 기다리고 못 지었으면 멈춘다 — 끝나기를 앞에서 기다리는 자리에서 준다. 안 주면 서버가 끝낼 때까지다")
 
 
 def add_like(q: argparse.ArgumentParser) -> None:

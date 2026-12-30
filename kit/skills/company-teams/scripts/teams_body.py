@@ -136,7 +136,8 @@ class _Said:
         end = at + 2
         while end < len(lines) and "|" in lines[end]:
             end += 1
-        rows = [_cells(line)[:len(head)] for line in lines[at + 2:end]]
+        last = len(head) - 1                         # 칸이 머리보다 많은 줄은 남는 글을 마지막 칸에 잇는다
+        rows = [[*cells[:last], " | ".join(cells[last:])] for cells in map(_cells, lines[at + 2:end])]
         made = [[f"<strong>{self.inline(c)}</strong>" if c else "" for c in head],
                 *([self.inline(c) for c in row] + [""] * (len(head) - len(row)) for row in rows)]
         body = "".join("<tr>" + "".join(f"<td>{c or '&nbsp;'}</td>" for c in row) + "</tr>" for row in made)

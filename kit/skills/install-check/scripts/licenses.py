@@ -4,7 +4,7 @@
 내는 것 — ``classify`` 는 ``{"class": LIC_*, "parts": [{"text", "spdx", "category", "class"}, …]}``. 목록을 못 받았으면 ``load_db`` 는
 빈 사전을 내고, 그때 SPDX 이름은 모두 ``unknown`` 으로 가른다(낱말로 짚히는 문구만 갈린다).
 
-가르는 차례 — SPDX 식이면 낱낱의 이름을 ScanCode 분류에 대고, ``OR`` 로 이어졌으면 가장 너그러운 것을, 아니면 가장 엄한 것을 고른다.
+가르는 차례 — SPDX 식이면 낱낱의 이름을 ScanCode 분류에 대고, ``OR`` 로만 이어졌으면 가장 너그러운 것을, 아니면 가장 엄한 것을 고른다.
 SPDX 가 아닌 문구는 흔한 별칭 → SPDX 이름 → 낱말(``LIC_WORDS``) 차례로 대 본다. 회사 사용은 상업적 사용이라 비상용 전용은 유료와 같은 무게다.
 유료 · 비상용이 낱말로만 짚혔으면 ``unknown`` 이다 — 「GPL or commercial license」 처럼 무료로 쓸 수 있는 글에도 그 낱말이 들어, 글을 읽어야 가린다.
 """
@@ -20,7 +20,6 @@ import time
 from consts import (
     CACHE_DIR,
     LIC_ALIASES,
-    LIC_TITLES,
     LIC_COPYLEFT,
     LIC_FREE,
     LIC_NONCOMMERCIAL,
@@ -108,30 +107,19 @@ def _part(text: str, db: dict[str, str]) -> dict:
 
 
 def _expression(text: str, db: dict[str, str]) -> dict:
-    """SPDX 식 하나 — 낱낱의 이름을 가르고 OR 면 너그러운 쪽, 아니면 엄한 쪽."""
+    """SPDX 식 하나 — 낱낱의 이름을 가르고 OR 뿐이면 너그러운 쪽, 아니면 엄한 쪽(AND 로 묶인 것은 골라 뺄 수 없다)."""
     tokens = [t for t in SPDX_TOKEN.findall(text) if t.upper() not in SPDX_OPERATORS]
     if len(tokens) <= 1 or not all(t.lower() in db for t in tokens):
         return _part(text, db)
     classes = [SCANCODE_CATEGORY.get(db[t.lower()], LIC_UNKNOWN) for t in tokens]
-    pick = min if " OR " in f" {text.upper()} " else max
+    words = text.upper().split()
+    pick = min if "OR" in words and "AND" not in words else max
     return {
         "text": text,
         "spdx": text,
         "category": None,
         "class": pick(classes, key=STRICTNESS.index),
     }
-
-
-def names_in_text(text: str | None) -> list[str]:
-    """라이선스 전문에서 표제로 짚히는 SPDX 이름 — 첫 표제 하나만(인용된 다른 라이선스에 끌려가지 않게)."""
-    if not text:
-        return []
-    hits = [
-        (match.start(), spdx)
-        for pattern, spdx in LIC_TITLES
-        if (match := re.search(pattern, text, re.IGNORECASE))
-    ]
-    return [min(hits)[1]] if hits else []
 
 
 def classify(texts: list[str], db: dict[str, str]) -> dict:

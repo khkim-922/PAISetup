@@ -1238,7 +1238,8 @@ def link_split(book: dict, rows) -> tuple[list, list]:
 
 def finder_picks(run, field: str, rows) -> tuple[list, list]:
     """사람찾기 줄 → (주소록의 한 사람으로 선 Pick 들, 안 선 줄들) — 메일 주소로 잇는다(받아 둔 조직도 · 주소록, ``people_of``). 그룹사 사람은
-    주소록의 그룹사 고름(``org_family``)이 안다. Pick 은 그 줄을 쥔다(상세는 그 줄의 회사 · 직번으로 묻는다)."""
+    주소록의 그룹사 고름(``org_family``)이 안다. Pick 은 그 줄을 쥔다(상세는 그 줄의 회사 · 직번으로 묻는다). 담당 업무는 사람찾기의 글을 든다 —
+    찾은 까닭이 그 글이라, 주소록의 칸(비었거나 앞 조각뿐일 수 있다)을 들면 명단과 ``--match`` 에서 까닭이 사라진다."""
     mails = [r.email for r in rows if r.email]
     people = run.people_of(mails) if mails else {}
     picks, lost = [], []
@@ -1247,7 +1248,7 @@ def finder_picks(run, field: str, rows) -> tuple[list, list]:
         if person is None:
             lost.append(r)
         else:
-            picks.append(Pick(field, person, found=r))
+            picks.append(Pick(field, dataclasses.replace(person, duty=r.duty or person.duty), found=r))
     return picks, lost
 
 

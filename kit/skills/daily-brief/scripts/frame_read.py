@@ -105,4 +105,4 @@ def read(rep: Report, ink: Ink, now: dt.datetime) -> Reading:
     ties = tied(places, cards, kept_of(rep), day, now.date(), ink)
     over = overflow(day, [c.slot for c in cards if c.slot], now)
     big, lead, rest = headline_of(rep.sections[0].blocks, rep.title or "")
-    return Reading(rep, ink, now, day, places, ties, strip_days(day, now.date(), ties.timed, ties.dues, over), big.removesuffix("."), lead, rest, lead_of(big, places))
+    return Reading(rep, ink, now, day, places, ties, strip_days(day, now.date(), ties.timed, ties.dues, over), big.removesuffix("."), lead, rest, lead_of(places))

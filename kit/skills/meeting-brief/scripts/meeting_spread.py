@@ -37,5 +37,5 @@ def read_mail(folder: pathlib.Path, place: pathlib.Path, b: Bundle, s: MS.Source
         s.lost = got
         return [s]
     row = Row(s.key, got.at[:10], s.who or name_of(got.sender), got.title, not got.sender, False, bool(got.files))
-    vars(s).update({**vars(MS.mail_source(s.id, got, row, MS.aim_of(b.meeting, b.me.get("name", "")))), "early": s.early})
+    vars(s).update(vars(MS.mail_source(s.id, got, row, MS.aim_of(b.meeting, b.me.get("name", "")))))
     return [s, *b.attach(s.id, MS.attachments(folder, place, [(s, got)]))]

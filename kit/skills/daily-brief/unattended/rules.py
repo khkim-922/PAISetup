@@ -1,10 +1,10 @@
-"""바뀐 사규와 회사 소식지를 보고에 한 번만 알린다 — 규정을 하루 한 번 며칠 거슬러 보나, 안 고른 규정을 한 줄에 몇 개까지 이름 대나, 「읽어 둘 만한 것」을 몇 통까지 싣나가 여기서 정해지고, 처음 본 날에는 아무것도 안 알린다. 소식지에서 고른 읽을거리도
+"""바뀐 사규와 회사 소식지를 보고에 한 번만 알린다 — 규정을 하루 한 번 며칠 거슬러 보나, 안 고른 규정을 한 줄에 몇 개까지 이름 대나가 여기서 정해지고, 처음 본 날에는 아무것도 안 알린다. 소식지에서 고른 읽을거리도
 같은 기록으로 한 번만 선다.
 
     look(folder)                그날의 첫 보고가 챙길 때 한 번 — 받아 둔 목록에서 시행일이 최근인 것과 폐지된 것, 아직 안 알린 것마다의 바뀐 자리(글 파일)
     lines(folder)               모델이 읽을 줄 — 아직 안 알린 것. 모델에게 보인 것만 알린 것이 될 수 있다
     settle(rows, folder)        보고 글의 「규정」 — 보인 것이 아닌 줄은 빼고, 안 적힌 것은 한 줄에 모으고, 알린 날을 적는다
-    letters(rows, folder, a)    보고 글의 「읽어 둘 만한 것」 — 회사가 보낸 소식지이고 처음 알리는 것 두 통까지
+    letters(rows, folder, a)    보고 글의 「읽어 둘 만한 것」 — 회사가 보낸 소식지이고 처음 알리는 것만
 
 처음 본 날에는 그때까지의 것을 다 아는 것으로 치고 아무것도 안 알린다. 못 본 날에는 아무것도 알린 것이 되지 않는다. 같은 날 보고를 다시 지으면 그날 알린 것이 그대로 다시 선다.
 """
@@ -12,14 +12,16 @@
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import pathlib
+from collections.abc import Callable, Collection
 
 import card_rows as R
 import cli
 import clock as T
 import senders as SD
 import store as S
-from brief_inline import first_unid, readable
+from brief_inline import first_unid, mails_in, readable
 from brief_sections import READS, RULES
 from company import regulation_answer
 from gathered import SHELF
@@ -27,7 +29,6 @@ from gathered import SHELF
 LOOK, TEXTS, TOLD = "rules.json", "rules", "daily-brief-told.json"   # 본 것(모델에게 보인 것은 `shown` 칸) · 바뀐 자리의 글(이상 챙겨 두는 자리) · 알린 것(사용자 폴더)
 BACK_DAYS = 30                                   # 지난번 본 날보다 이만큼 더 거슬러 본다 — 시행일이 지나서 오른 것을 놓치지 않게
 PAGES_MOST, OPEN_MOST, NAMES_MOST = 20, 30, 8    # 목록을 넘기는 걸음 · 바뀐 자리를 열어 보는 규정 · 한 줄에 이름을 대는 규정
-READS_MOST = 2                                   # 한 보고에 서는 읽을거리
 FIRST_DAY = "처음"                               # 이 기능이 처음 본 날에 벌써 있던 것의 표지
 NO_TABLE = "이 문서에는 전후대비표가 없다 — 무엇이 바뀌었는지는 개정 내용의 말까지만 안다"
 REST = "- **그 밖에 바뀐 규정 {n}건** — {names}"
@@ -138,10 +139,11 @@ def settle(rows: list[str], folder: pathlib.Path) -> list[str]:
     fresh = {r["key"]: r for r in got["rows"] if r["key"] in got["shown"] and r["key"] not in told["rules"]} if ready else {}
     kept = kept_today(told)
     offered = {r["name"]: r["key"] for r in [*fresh.values(), *kept.get("offered", [])]}
-    said = drop(rows, RULES, lambda words: not any(squash(n) in squash(words) for n in offered), "새로 바뀐 규정이 아니라")
-    put_back(rows, RULES, kept.get(RULES, []))
-    named = "\n".join("\n".join(rows[a:b]) for a, b in R.group_items(rows, RULES))
-    rest = [n for n in offered if squash(n) not in squash(named)]
+    named = functools.partial(names_in, list(offered))
+    said = drop(rows, RULES, lambda words: not named(words), f"새로 바뀐 규정의 이름이 그대로 안 들어 있어({some(list(offered)) or '새로 바뀐 것이 없다'})")
+    put_back(rows, RULES, kept.get(RULES, []), named)
+    there = named(written(rows, RULES))
+    rest = [n for n in offered if n not in there]
     if offered:
         told["rules"] |= dict.fromkeys(fresh, today())
         keep_today(told, RULES, [rows[a:b] for a, b in R.group_items(rows, RULES)])
@@ -150,22 +152,34 @@ def settle(rows: list[str], folder: pathlib.Path) -> list[str]:
         told["looked"] = today()
         S.write_json(folder / TOLD, told)
     if rest:
-        R.add_items(rows, RULES, [[REST.format(n=len(rest), names=" · ".join(rest[:NAMES_MOST]) + (f" 밖에 {len(rest) - NAMES_MOST}건" if len(rest) > NAMES_MOST else ""))]])
+        R.add_items(rows, RULES, [[REST.format(n=len(rest), names=some(rest))]])
     return said
 
 
+def names_in(names: list[str], words: str) -> set[str]:
+    """그 글에 이름 그대로 선 규정들 — 긴 이름부터 짚어, 「○○규정 시행세칙」만 적은 줄을 「○○규정」도 적은 것으로 안 센다."""
+    left, out = squash(words), set()
+    for n in sorted(names, key=len, reverse=True):
+        if n and squash(n) in left:
+            out.add(n)
+            left = left.replace(squash(n), "\n")
+    return out
+
+
+def some(names: list[str]) -> str:
+    """이름들 — `NAMES_MOST` 까지 대고 나머지는 수로."""
+    return " · ".join(names[:NAMES_MOST]) + (f" 밖에 {len(names) - NAMES_MOST}건" if len(names) > NAMES_MOST else "")
+
+
 def letters(rows: list[str], folder: pathlib.Path, ahead) -> list[str]:
-    """「읽어 둘 만한 것」에 회사가 보낸 소식지만, 처음 알리는 것만, 두 줄까지 남긴다. `rows` 를 고친다. `ahead` 는 챙겨 둔 메일들(`gathered.Ahead`)이다."""
+    """「읽어 둘 만한 것」에 회사가 보낸 소식지만, 처음 알리는 것만 남긴다 — 몇을 고르나는 모델이 정한다. `rows` 를 고친다. `ahead` 는 챙겨 둔 메일들(`gathered.Ahead`)이다."""
     told = told_of(folder)
     linked = {u for a, b in R.group_items(rows, READS) if (u := first_unid("\n".join(rows[a:b])))}
     good = {u for u in linked if told["letters"].get(u) == today()}
     good |= from_company(folder, [m for m in map(ahead.of, linked - set(told["letters"])) if m], ahead.me.get("email", ""))
     said = drop(rows, READS, lambda words: first_unid(words) not in good, "회사가 보낸 새 소식지의 메일이 아니라")
-    put_back(rows, READS, kept_today(told).get(READS, []))
-    items = R.group_items(rows, READS)
-    for a, b in reversed(items[READS_MOST:]):
-        del rows[a:b]
-    items = [rows[a:b] for a, b in items[:READS_MOST]]
+    put_back(rows, READS, kept_today(told).get(READS, []), mails_in)
+    items = [rows[a:b] for a, b in R.group_items(rows, READS)]
     if not items:
         return said
     told["letters"] |= {first_unid("\n".join(x)): today() for x in items}
@@ -193,15 +207,15 @@ def drop(rows: list[str], group: str, wrong, why: str) -> list[str]:
     return said
 
 
-def put_back(rows: list[str], group: str, items: list[list[str]]) -> None:
-    """오늘 앞 보고에 세운 줄 가운데 이번 글에 없는 것을 되돌린다 — 굵은 머리가 같으면 있는 것이다."""
-    now = "\n".join("\n".join(rows[a:b]) for a, b in R.group_items(rows, group))
-    R.add_items(rows, group, [x for x in items if head(x[0]) not in now])
+def put_back(rows: list[str], group: str, items: list[list[str]], marks: Callable[[str], Collection[str]]) -> None:
+    """오늘 앞 보고에 세운 줄 가운데 이번 글에 없는 것을 되돌린다 — `marks`(글이 든 규정의 이름 · 메일의 번호)가 하나라도 이미 섰으면 말이 달라도 있는 것이다."""
+    now = set(marks(written(rows, group)))
+    R.add_items(rows, group, [x for x in items if now.isdisjoint(marks("\n".join(x)))])
 
 
-def head(row: str) -> str:
-    """줄을 알아보는 앞머리 — 굵은 머리, 없으면 그 줄."""
-    return row.split("**")[1] if row.count("**") >= 2 else row
+def written(rows: list[str], group: str) -> str:
+    """그 묶음에 지금 선 글."""
+    return "\n".join("\n".join(rows[a:b]) for a, b in R.group_items(rows, group))
 
 
 # ── 기록 ────────────────────────────────────────────────────────────────────

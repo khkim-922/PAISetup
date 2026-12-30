@@ -11,7 +11,7 @@ from meeting_sources import BEFORE, EVENT, FILE, MAIL, MET, SHELVED, Source
 
 @dataclass
 class Bundle:
-    """한 회의의 자료 — 묶음 이름 · 회의 · 사용자({name, email}) · 자료들 · 못 본 것의 말 · 이름이 비슷한 다른 채팅방 · 챙긴 때 · 메일과 채팅을 본 첫날(YYYY-MM-DD) · 왜 거기부터 봤나의 말 · 메일함 주소 · 부를 이름표(이름 → 「이름 직책」) · 부서(이름 → 부서) · 같은 때에 겹친 일정의 말."""
+    """한 회의의 자료 — 묶음 이름 · 회의 · 사용자({name, email}) · 자료들 · 못 본 것의 말 · 이름이 비슷한 다른 채팅방 · 챙긴 때 · 메일함을 언제까지 봤나(못 봤으면 빈 글) · 메일함 주소 · 부를 이름표(주소 → 「이름 직책」) · 부서(주소 → 부서) · 같은 때에 겹친 일정의 말."""
     id: str
     meeting: Meeting
     me: dict
@@ -19,8 +19,7 @@ class Bundle:
     lost: list[str]
     rooms: list[str]
     made: str
-    since: str
-    span: str
+    seen: str = ""
     mailbox: str = ""
     called: dict[str, str] = field(default_factory=dict)
     depts: dict[str, str] = field(default_factory=dict)
@@ -46,7 +45,7 @@ class Bundle:
         return list({s.id: s for s in out}.values())
 
     def docs(self) -> list[Source]:
-        """첨부와 문서함 문서 — 한 문서가 메일에도 붙어 오고 문서함에도 있으면 하나로 센다. 연 쪽, 아직 열 수 있는 쪽의 차례로 남는다."""
+        """첨부와 문서함 문서 — 한 문서(`same_doc`)가 메일에도 붙어 오고 문서함에도 있으면 하나로 센다. 연 쪽, 아직 열 수 있는 쪽의 차례로 남는다."""
         out: list[Source] = []
         for s in sorted((*self.kind(FILE), *self.kind(SHELVED)), key=lambda s: (not s.text, not s.waits)):
             if not any(same_doc(x, s) for x in out):
@@ -82,25 +81,23 @@ class Bundle:
                 fresh.append(s)
         return out + (self.attach(fresh[0].of, fresh) if fresh else [])
 
-    def older(self) -> list[Source]:
-        """본 폭의 앞에 온 이 회의의 메일 — 다른 말로 더 찾은 것은 안 든다."""
-        return [s for s in self.kind(MAIL) if s.early]
-
-    def call(self, name: str) -> str:
-        """그분을 부르는 말 — 주소록의 직책까지."""
-        return self.called.get(name, name)
+    def call(self, name: str, address: str = "") -> str:
+        """그분을 부르는 말 — 주소록의 직책까지. 주소를 모르면(부르신 분은 예약에 이름만 온다) 이 회의에 모이는 분에서, 거기 없으면 찾아 둔 분 모두에서 이름으로 찾고, 그 이름이 여럿이면 다 댄다."""
+        seats = [address] if address else [p["email"] for p in self.meeting.people if p["name"] == name and p.get("email")]
+        said = [self.called.get(a.casefold(), name) for a in seats] or [x for x in self.called.values() if x == name or x.startswith(f"{name} ")]
+        return " 또는 ".join(dict.fromkeys(said)) or name
 
     def about(self, s: Source) -> list[str]:
         """메일을 보낸 분의 직책 · 부서와, 이 회의의 것인지를 가를 사실의 줄들."""
-        dept = f" · {self.depts[s.who]}" if self.depts.get(s.who) else ""
-        return ([f"- 보낸 분: {self.call(s.who)}{dept}"] if s.address and s.who in self.called else []) + s.whose()
+        dept = f" · {self.depts[s.address]}" if self.depts.get(s.address) else ""
+        return ([f"- 보낸 분: {self.called[s.address]}{dept}"] if s.address in self.called else []) + s.whose()
 
 
 def same_doc(one: Source, other: Source) -> bool:
-    """한 문서인가 — 문서함의 열쇠가 같거나, 열쇠 없이 붙어 온 첨부와 문서함 문서의 이름이 같고 둘 다 열어 본 글이 다르지 않다. 이름만 같은 첨부 둘은 다른 문서일 수 있다(주간 보고)."""
+    """한 문서인가 — 문서함의 열쇠가 같거나, 첨부와 문서함 문서의 이름이 같고 둘 다 열어 본 글이 같다. 이름만 같으면 고친 판이거나 다른 문서일 수 있다."""
     kinds = {one.kind, other.kind}
-    differ = one.text and other.text and told(one.text) != told(other.text)
-    return kinds <= {FILE, SHELVED} and (bool(one.key) and one.key == other.key or kinds == {FILE, SHELVED} and one.label == other.label and not differ)
+    alike = one.label == other.label and one.text and other.text and told(one.text) == told(other.text)
+    return kinds <= {FILE, SHELVED} and (bool(one.key) and one.key == other.key or kinds == {FILE, SHELVED} and bool(alike))
 
 
 def told(text: str) -> str:
@@ -132,7 +129,6 @@ def carried(old: list[Source], fresh: list[Source]) -> list[Source]:
         was = held.pop(mark, None)
         ids[s.id] = was.id if was else next_id([*old, *out], s.kind)
         if was and was.text and not s.text:
-            was.early = s.early
             out.append(was)
         else:
             s.id, s.of = ids[s.id], ids.get(s.of, s.of)

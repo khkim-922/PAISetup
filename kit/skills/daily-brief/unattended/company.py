@@ -52,6 +52,7 @@ SENT_TO = re.compile(r"^(?:받는 사람|참조|숨은참조) \d+ 명.*:\n(?P<ro
 ONE_PERSON = re.compile(r"^(?!.*\(조직\) · ).+ · \S+@\S+$")   # 받는 이 한 줄이 사람 하나인가 — 조직은 표지가 붙고, 배포그룹처럼 여럿인 것은 주소가 없다
 ECM_FILE = re.compile(r"파일에 있다: (?P<path>.+?) — 머리")
 SHELF_LINE = re.compile(r"^\s*\d+\.\s+(?P<name>.+?) · 올린 이 (?P<who>.+?) · (?:.*\b고침 (?P<day>\S+).*?)?.*\bid (?P<key>[0-9a-f]{16})\b", re.M)
+SHELF_HEAD = re.compile(r"^(?P<where>\S.*?)에서 (?P<count>\d+) 건 — 쪽 ", re.M)
 LINK_S = 15                                    # 문서함 문서의 보기 링크 하나를 기다리는 한도(초)
 
 
@@ -184,12 +185,14 @@ def ecm_text(key: str) -> str:
     return pathlib.Path(kept["path"]).read_text(encoding="utf-8-sig", errors="replace")
 
 
-def shelf_found(args: list[str]) -> list[dict]:
-    """문서함 찾기 한 번이 낸 문서들(name · who 올린 분 · day 고친 날 · key 열쇠) — 안 연다. 못 찾아보았으면 그 까닭으로 멈춘다."""
+def shelf_found(args: list[str]) -> tuple[list[dict], int, str]:
+    """문서함 찾기 한 번이 낸 문서들(name · who 올린 분 · day 고친 날 · key 열쇠) · 걸린 것이 다 몇 건인가 · 어디를 찾았나 — 안 연다. 못 찾아보았으면 그 까닭으로 멈춘다."""
     code, out = hand(ECM, ["search", *args], ECM_S)
     if code:
         raise cli.Stop(cli.person_said(cli.end_line(out)) or f"종료 {code}")
-    return [m.groupdict() for m in SHELF_LINE.finditer(out)]
+    if (head := SHELF_HEAD.search(out)) is None:
+        raise cli.Stop("문서함 찾기의 답을 못 읽었습니다")
+    return [m.groupdict() for m in SHELF_LINE.finditer(out)], int(head["count"]), head["where"]
 
 
 def shelf_link(key: str) -> str:

@@ -9,6 +9,8 @@ SENT_BOX, DRAFT_BOX = "sent", "drafts"           # 메일이 선 자리를 메�
 ANSWERS = r"(?:RE|FW|FWD|회신|답장|전달)\s*:"     # 답장 · 전달이 제목 앞에 붙이는 머리
 ANSWER_HEAD = re.compile(rf"^\s*{ANSWERS}\s*", re.I)
 
+QUOTED = re.compile(r"^\s*(?:-{2,}\s*(?:원본|원문|Original|Forwarded|전달)|(?:From|보낸\s*(?:사람|분)|발신)\s*:|>|_{5,})", re.I | re.M)   # 딸려 온 앞 메일이 시작하는 줄
+
 
 @dataclass(frozen=True)
 class Row:
@@ -33,3 +35,9 @@ def bare(title: str) -> str:
     while (cut := ANSWER_HEAD.sub("", title)) != title:
         title = cut
     return " ".join(title.split())
+
+
+def own_words(body: str) -> str:
+    """보낸 분이 이번에 쓰신 글만 — 아래에 딸려 온 앞 메일은 뗀다."""
+    cut = QUOTED.search(body)
+    return body[:cut.start()] if cut else body

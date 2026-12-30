@@ -3,10 +3,10 @@
 부르는 꼴::
 
     run = Run(tool)                                    # ``tool`` 은 ``dispatch_app.TOOLS`` 가운데 하나
-    end = run.launch(line, tries, given, cwd, env, new, answered, named, pictures)      # 끝날 때까지 돈다 — ``tries`` 는 모델을 대는 인자의 차례, ``given`` 은 표준 입력으로 줄 글.
-                                                       # 답마다 ``answered(글)`` 을, 도구가 대화의 번호를 지어 댈 때 ``named(번호)`` 를 부른다
+    end = run.launch(line, tries, given, cwd, env, new, answered, named, pictures, midway)      # 끝날 때까지 돈다 — ``tries`` 는 모델을 대는 인자의 차례, ``given`` 은 표준 입력으로 줄 글.
+                                                       # 답마다 ``answered(글)`` 을, 도구가 대화의 번호를 지어 댈 때 ``named(번호)`` 를, 일하는 도중에 한 말마다 ``midway(글)`` 를 부른다
     run.stop(STOPPED)                                  # 다른 스레드에서 — 곧 ``launch`` 가 그 까닭으로 돌아온다
-    run.seconds() · run.doing · run.answers · run.touched      # 도는 동안 — 지난 초 · 지금 하는 일 · 낸 답의 수 · 도구를 하나라도 썼나
+    run.seconds() · run.doing · run.since · run.answers · run.touched      # 도는 동안 — 지난 초 · 지금 하는 일 · 그것을 시작한 때(초) · 낸 답의 수 · 도구를 하나라도 썼나
 """
 
 from __future__ import annotations
@@ -41,7 +41,8 @@ class End(NamedTuple):
 
 class Run:
     def __init__(self, tool: ModuleType) -> None:
-        self.doing, self.answers, self.touched, self.stopping = "", 0, False, ""      # 끝의 것은 멈추라고 받은 까닭 — 아직이면 ""
+        self.doing, self.since, self.answers, self.touched, self.stopping = "", 0.0, 0, False, ""      # 끝의 것은 멈추라고 받은 까닭 — 아직이면 ""
+        self._said = ""                # 대화가 한 말 — 뒤에 도구를 쓰면 도중의 말이고, 아니면 끝 글이다
         self._began = time.monotonic()
         self.tool, self._held = tool, threading.Lock()
         self._job: Job | None = None
@@ -57,15 +58,16 @@ class Run:
                 self._job.kill()
 
     def launch(self, line: Line, tries: list[list[str]], given: bytes, cwd: pathlib.Path, env: dict[str, str], new: bool, answered: Callable[[str], None],
-               named: Callable[[str], None], pictures: Sequence[pathlib.Path]) -> End:
+               named: Callable[[str], None], pictures: Sequence[pathlib.Path], midway: Callable[[str], None] = lambda _: None) -> End:
         """모델의 단계를 이 계정에 안 열면 다음 단계로 다시 띄운다 — 대화가 서기 전의 거절이라 두 번 하는 일이 없다."""
         line, self._pictured = line._replace(before=[*line.before, *self.tool.attached(pictures)]), bool(pictures)
 
         def start(model: list[str]) -> End:
-            return self._once(line.with_model(model), given, cwd, env, new, answered, named)
+            return self._once(line.with_model(model), given, cwd, env, new, answered, named, midway)
         return step_down(tries, start, lambda end: end.how == REFUSED)[0]
 
-    def _once(self, cmd: list[str], given: bytes, cwd: pathlib.Path, env: dict[str, str], new: bool, answered: Callable[[str], None], named: Callable[[str], None]) -> End:
+    def _once(self, cmd: list[str], given: bytes, cwd: pathlib.Path, env: dict[str, str], new: bool, answered: Callable[[str], None], named: Callable[[str], None],
+              midway: Callable[[str], None]) -> End:
         with self._held:
             if self.stopping:
                 return End(self.stopping)
@@ -79,14 +81,14 @@ class Run:
         except OSError:
             pass                      # 읽기 전에 끝났다 — 까닭은 낸 줄에 있다
         try:
-            return self._follow(proc, rows, new, answered, named)
+            return self._follow(proc, rows, new, answered, named, midway)
         finally:
             with self._held:
                 self._job = None
             job.free()
 
     def _follow(self, proc: subprocess.Popen[bytes], rows: queue.Queue[str | None], new: bool, answered: Callable[[str], None],
-                named: Callable[[str], None]) -> End:
+                named: Callable[[str], None], midway: Callable[[str], None]) -> End:
         reader, told, opened, wrong = self.tool.Reader(self._pictured), deque(maxlen=TOLD_LINES), False, ""
         before = self.answers
         for row in self._until_over(proc, rows):
@@ -98,6 +100,7 @@ class Run:
                 if got.session:
                     named(got.session)
                 opened, wrong = True, self._take(got, wrong, answered)
+                self._passes(got, midway)
         code = proc.wait()
         if not self.stopping and not wrong and self.answers == before:
             wrong = self._take(reader.ended(code), wrong, answered)
@@ -121,11 +124,19 @@ class Run:
 
     def _take(self, got: Heard, wrong: str, answered: Callable[[str], None]) -> str:
         """읽은 것 하나를 넘기고, 이때까지의 못 마친 까닭을 낸다 — 뒤에 답이 오면 앞의 까닭은 지나간 것이다."""
-        self.doing, self.touched = got.doing or self.doing, self.touched or bool(got.doing)
+        if got.doing:
+            self.doing, self.since, self.touched = got.doing, time.time(), True
         if got.answer is not None:
             self.answers, self.doing, wrong = self.answers + 1, "", ""
             answered(got.answer)
         return got.failed or wrong
+
+    def _passes(self, got: Heard, midway: Callable[[str], None]) -> None:
+        """말한 뒤에 도구를 썼으면 도중의 말이다 — 끝 글은 뒤에 도구가 없어 여기로 안 간다."""
+        self._said = "" if got.answer is not None else "\n".join(filter(None, (self._said, got.said)))
+        if got.doing and self._said:
+            midway(self._said)
+            self._said = ""
 
     def _end(self, told: str, opened: bool, new: bool) -> End:
         if self.stopping or not told:

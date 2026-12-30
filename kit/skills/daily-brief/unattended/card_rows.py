@@ -10,7 +10,8 @@ from brief_cards import SLOT_FIELD, fact_of
 from brief_sections import CLOSED_SECTION, END_SECTIONS, HEAD_SECTIONS, NEWS_GROUPS, NEWS_SECTION, OLD_NEWS, RECORD_SECTIONS, names_section, section_span
 from brief_tasks import TASK_FIELDS
 from brief_text import BULLET, HEADING, LETTER, NUMBERED, SUB
-from day_plan import MARK_LINE
+from day_names import same_name
+from day_plan import MARK_LINE, apart
 
 ASK_FIELD = "여쭘"                              # 카드의 물음 칸 — 답을 고르셔야 하는 일이다
 NOT_CARDS = (*RECORD_SECTIONS, CLOSED_SECTION, *HEAD_SECTIONS, NEWS_SECTION, OLD_NEWS)   # 점 줄이 카드가 아닌 절
@@ -117,12 +118,18 @@ def head_section(rows: list[str], title: str, lines: list[str]) -> None:
     rows[at:at] = [f"## {title}", *lines, ""]
 
 
+def day_cells(row: str) -> tuple[str, str]:
+    """날 줄 하나의 (머리와 첫 때, 이름) — 이름 뒤에 단 메일 링크는 뺀다."""
+    cells = [c.strip() for c in apart(row)[0].split("|")]
+    return cells[0], cells[-1]
+
+
 def add_day(rows: list[str], line: str) -> int:
-    """제목 밑의 날 줄(「일정:」 · 「마감:」) 하나를 있는 날 줄들의 끝에 더한다 — 는 줄의 수. 같은 때의 줄이 이미 있거나 날 줄이 하나도 없는 글이면 안 더한다."""
+    """제목 밑의 날 줄(「일정:」 · 「마감:」) 하나를 있는 날 줄들의 끝에 더한다 — 는 줄의 수. 때와 이름이 같은 줄이 이미 있거나 날 줄이 하나도 없는 글이면 안 더한다."""
     head = next((i for i, r in enumerate(rows) if r.startswith("## ")), len(rows))
     marks = [i for i in range(head) if MARK_LINE.match(rows[i]) or rows[i].startswith(SLOT_FIELD)]
-    there = any(r.split("|")[0].strip() == line.split("|")[0].strip() for r in rows[:head])
-    if there or not marks:
+    when, name = day_cells(line)
+    if not marks or any(day_cells(rows[i])[0] == when and same_name(day_cells(rows[i])[1], name) for i in marks):
         return 0
     rows.insert(marks[-1] + 1, line)
     return 1

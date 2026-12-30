@@ -1,10 +1,10 @@
-"""첨부로 온 엑셀 · 워드 · 파워포인트를 AI 가 읽을 글로 푼다 — 엑셀은 칸 주소와 화면에 보이는 숫자 꼴 · 식까지, 워드는 문단과 표, 파워포인트는 장마다의 글과 발표자 메모를 내고, 큰 시트는 앞만 풀며, 그림 · 차트는 몇 개인지만 댄다. 준 파일
+"""첨부로 온 엑셀 · 워드 · 파워포인트를 AI 가 읽을 글로 푼다 — 엑셀은 칸 주소와 화면에 보이는 숫자 꼴 · 식까지, 워드는 문단과 표, 파워포인트는 장마다의 글과 발표자 메모를 내고, 큰 시트는 앞만 풀며, 그림 · 차트 · 칸이나 글에 단 메모는 몇 개인지만 댄다. 준 파일
 하나만 읽고 아무것도 안 쓴다.
 
     text = read(path)        # 받는 꼴이 아니거나 감긴(DRM) 파일이면 `CannotRead` — 부르는 쪽이 감긴 문서를 읽는 손으로 넘긴다
 
 엑셀의 숫자는 그 칸이 화면에 보이는 꼴(천 단위 · 소수 자리 · 백분율 · 날짜)로 낸다 — 사람이 보고서에서 보는 숫자와 같은 글자라야 짚은 자리를 사람이 찾는다. 셈이
-든 칸은 「{=식}」을 달아, 손으로 친 합계와 셈한 합계를 읽는 쪽이 가른다. 그림 · 차트로만 있는 숫자는 못 푼다 — 몇 개가 남았는지 머리에 댄다.
+든 칸은 「{=식}」을 달아, 손으로 친 합계와 셈한 합계를 읽는 쪽이 가른다. 그림 · 차트 · 메모에만 있는 것은 못 푼다 — 몇 개가 남았는지 머리에 댄다.
 """
 
 from __future__ import annotations
@@ -88,12 +88,13 @@ def links_of(z: zipfile.ZipFile, name: str) -> dict[str, str]:
 
 
 def pictures(z: zipfile.ZipFile, root: str) -> str:
-    """글로 못 옮긴 그림 · 차트가 몇인가 한 줄 — 없으면 빈 글."""
+    """글로 못 옮긴 그림 · 차트 · 메모(칸이나 글 곁에 단 말)가 몇인가 한 줄 — 없으면 빈 글."""
     names = z.namelist()
+    notes = sum(len(deep(part(z, n), "comment")) + len(deep(part(z, n), "cm")) for n in names if re.match(rf"{root}/comments[^/]*(/[^/]+)?\.xml$", n))
     shots = sum(n.startswith(f"{root}/media/") for n in names)
     charts = sum(bool(re.match(rf"{root}/charts/chart\d+\.xml$", n)) for n in names)
-    said = " · ".join(filter(None, (f"그림 {shots}개" if shots else "", f"차트 {charts}개" if charts else "")))
-    return f"(글로 못 옮긴 것 — {said}. 거기에만 있는 숫자는 이 글에 없다)\n" if said else ""
+    said = " · ".join(filter(None, (f"그림 {shots}개" if shots else "", f"차트 {charts}개" if charts else "", f"메모 {notes}개" if notes else "")))
+    return f"(글로 못 옮긴 것 — {said}. 거기에만 있는 말과 숫자는 이 글에 없다)\n" if said else ""
 
 
 # ── 엑셀 ────────────────────────────────────────────────────────────────────

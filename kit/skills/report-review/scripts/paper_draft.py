@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import re
 
-from paper_text import BOLD, HEAD, POINT, Group, groups
+from paper_text import BOLD, HEAD, NAMED, POINT, Group, groups
 
 TURN, HOLD, WAYS, ALSO, KNOW, RANGE, LEFT = ("결정이 갈리는 곳", "결정을 받치는 곳", "이렇게 정하실 수 있습니다", "함께 물으실 것", "알고 계실 것", "대 본 것과 못 본 것",
                                                "싣지 않은 것")
@@ -90,6 +90,12 @@ def named(r: Review) -> tuple[str, str]:
     first = next((" ".join(lines) for kind, lines in r.top if kind == "para"), "")
     name, _, rest = first.partition(" · ")
     return name, rest
+
+
+def to_lay(text: str) -> str:
+    """한 장에 앉힐 글 — 맞춰 보는 표시와 싣지 않은 것을 걷고, 종이에서 못 누르는 링크는 이름만 남긴다."""
+    kept = re.sub(rf"^##\s+{LEFT}\s*$.*?(?=^#{{1,2}}\s|\Z)", "", SEEN.sub("", text), flags=re.M | re.S)
+    return NAMED.sub(r"\1", kept).strip() + "\n"
 
 
 def bare(text: str) -> str:

@@ -18,7 +18,7 @@ READS)에서 낸다. ``--url`` 이 없으면 ``CALENDAR_URL`` → 남긴 주소 
 사람에게 안 보인다) · ``pending``(참석 답을 안 한 받은 초대) · ``keep`` 이 차면 지우지 않는 줄이고 ``keep_word`` 가 사람에게 할 말이다 ·
 기본 밖 내 일정함 · 공유 줄은 ``calendar``(어느 일정함) · 공유 줄은 ``private``(일정함을 가진 사람이 비공개로 든 것). 시각을 못 읽어
 뺀 줄이 있으면 show · preview · find 가 ``unread_rows``(일정함 · 줄 수)를 단다. ``word`` 는 이 답에 실제로 선 칸의 뜻과 못 읽은 것만 말한다(``read_word``). ``--free`` 를 주면 show 가 ``free`` 를 더 낸다 — 읽은 일정함 전부가
-그 분 이상 함께 비는 때(``slots``)와 시각을 짐작해 센 줄(``assumed``) · 일정함을 못 본 사람(``unseen``) · 사람에게 할 말(``word``).
+그 분 이상 함께 비는 때(``slots``)와 짐작해 센 줄(``assumed``) · 일정함을 못 본 사람(``unseen``) · 사람에게 할 말(``word``).
 어느 줄을 어떻게 세나는 ``free_of``. ``--people-file`` 을 주면 show 가 ``people``(그 일정함으로 본 사람 ``seen`` · 공유받지 않아 못 본
 사람 ``unseen`` · 할 말)을 더 낸다 — 사람을 일정함에 잇는 법은 ``people_books``. preview 는 ``state``(ready · already) · ``key`` 와 상한에서 잘린 칸의 말 ``cut`` 을, 넣기 · 지우기는 ``state`` 와 사람에게 할 말 · 다음 걸음이 든
 ``state_word`` 를 낸다. teams-meeting 은 ``--window`` 면 창만 띄우고 세션 없이 돈다(일정 앱에 안 닿는다) — ``state``(opened) · 연 주소(``link``) · 채운 칸(``form``) ·
@@ -851,9 +851,9 @@ def free_window(args) -> tuple[time, time] | None:
 
 
 def busy_of(agenda, e) -> tuple[tuple[datetime, datetime] | None, str]:
-    """일정 줄 하나를 모두 비는 때의 셈에 어떻게 넣나 — (바쁜 구간이나 None, 시각을 짐작했으면 그 까닭). 줄이 실제로 드는 것만
+    """일정 줄 하나를 모두 비는 때의 셈에 어떻게 넣나 — (바쁜 구간이나 None, 짐작해 셌으면 그 까닭). 줄이 실제로 드는 것만
     쓴다(``references/SOURCES.md``): 시각이 온 줄은 그 시각대로 — 참석 답 전 초대 · Teams · 비공개로 든 남의 일정(제목 · 시각이 그대로
-    온다)도 바쁘다. 하루 종일 · 여러 날 줄의 꼴은 안 쟀다 — 그날(들) · 시작부터 끝까지 내내 바쁜 것으로 세고 까닭을 단다. 끝이 시작과
+    온다)도 바쁘다. 하루 종일 · 여러 날 줄은 그날(들) · 시작부터 끝까지 내내 바쁜 것으로 세고 까닭을 단다. 끝이 시작과
     같은 줄은 길이를 몰라 안 세고 까닭을 단다 — 셈에서 말없이 빠지지 않게."""
     if e.all_day:
         first, last = agenda.kst_day(e.start), agenda.kst_day(e.end)
@@ -861,8 +861,8 @@ def busy_of(agenda, e) -> tuple[tuple[datetime, datetime] | None, str]:
             last -= timedelta(days=1)                      # 다음 날 0 시에 끝나는 꼴 — 그 날은 안 든다
         last = max(first, last)
         span = (datetime.combine(first, time(0), agenda.KST), datetime.combine(last + timedelta(days=1), time(0), agenda.KST))
-        if first == last:                                  # 하루짜리는 그날 00:00:30 ~ 23:59:59 로 온다(회사에서 잼) — 그날 내내 바쁘다
-            return span, ""
+        if first == last:
+            return span, "하루 종일 일정이다 — 자리를 비우는 일인지 표시일 뿐인지는 줄에 없다. 그날 내내 바쁜 것으로 셌다"
         return span, f"여러 날 하루 종일 일정이다 — 줄의 꼴을 {UNMEASURED}. 그날들 내내 바쁜 것으로 셌다"
     if e.end <= e.start:
         return None, "끝이 시작과 같은 줄이다 — 길이를 몰라 바쁜 때로 안 셌다"
@@ -927,7 +927,7 @@ def narrower_than_work(hours: tuple[time, time]) -> bool:
 
 
 def busy_spans(agenda, events: list) -> tuple[list, list]:
-    """줄마다의 바쁜 구간(``busy_of``)과 시각을 짐작한 줄 (줄, 구간, 까닭) — 셈에 넣을 것과 사람에게 달 것."""
+    """줄마다의 바쁜 구간(``busy_of``)과 짐작해 센 줄 (줄, 구간, 까닭) — 셈에 넣을 것과 사람에게 달 것."""
     spans, doubt = [], []
     for e in events:
         span, why = busy_of(agenda, e)
@@ -1006,7 +1006,7 @@ def free_word(counted: list, hours: str, minutes: int, slots: int, nearby: int, 
     if unread:
         said.append("시각을 못 읽어 뺀 줄이 있다(unread_rows) — 그 일정함에 셈에 없는 일정이 있을 수 있다고 말한다.")
     if assumed:
-        said.append("assumed 의 줄은 시각을 짐작해 셌다 — 그 줄과 까닭을 함께 말하고 사람이 바로잡게 한다.")
+        said.append("assumed 의 줄은 바쁜 때를 짐작해 셌다 — 그 줄과 까닭을 함께 말하고 사람이 바로잡게 한다.")
     if slots or nearby:
         said.append("다음: 사람에게 고르게 하고, 고른 때의 start · end 로 회의실을 찾는다(스킬 company-meeting-room 의 free --start --end).")
     return " ".join(said)

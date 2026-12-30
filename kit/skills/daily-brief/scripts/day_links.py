@@ -1,4 +1,4 @@
-"""약속의 장에 「겹치는 약속이 있습니다」 · 「참석하실지 아직 답하지 않으셨습니다」 · 쉬는 날이라는 말과 그 약속 전까지 하실 일로 가는 길을 달고, 오늘의 한마디를 누르면 갈 일과 다섯 날 뒤의 마감이 설 일을 고른다. 파일 · 망에 닿지 않는다."""
+"""약속의 장에 「겹치는 약속이 있습니다」 · 「참석하실지 아직 답하지 않으셨습니다」 · 쉬는 날이라는 말과 그 약속에 걸린 일로 가는 길을 달고, 오늘의 한마디를 누르면 갈 일과 다섯 날 뒤의 마감이 설 일을 고른다. 어느 일이 어느 약속에 걸렸나는 그 일의 카드가 적은 「걸린 약속」만 따르고, 낱말로 짐작하지 않는다. 파일 · 망에 닿지 않는다."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import datetime as dt
 import re
 from html import escape as esc
 
+from brief_cards import APPT_FIELD
 from brief_inline import readable
 from clock import day_words
 from day_plan import Day
@@ -20,32 +21,15 @@ CLASH, UNANSWERED = "겹치는 약속이 있습니다 —", "참석하실지 아
 NOT_IN = " 아직 일정에 없음"
 NONE_LEFT = f'<span class="none-left">{NO_CHECK}</span>'   # 겹치던 약속을 빼시면 그 말 대신 선다(`report.html` 의 `.clash`)
 BEFORE, ABOUT = "이 약속 전까지 하실 일", "이 약속과 이어진 일"
-NO_ANSWER = re.compile(r"참석\s*(?:여부\s*)?(?:답|회신|응답)\s*(?:전|안)|미회신|미응답")   # 일정 이름에 단 표시
+NO_ANSWER = "참석 답 전"                           # 답하지 않으신 초대에 일정 손이 다는 표지 — 모델이 그대로 옮긴다
 TOLD_CLASH = re.compile(r"그 시각에 겹치는 일정 — [^<]*?\.(?=\s|$)")
 STEP_DAY = re.compile(r"(\d{1,2})/(\d{1,2})$")
-WORD = re.compile(r"[0-9A-Za-z가-힣]+")
-ENDINGS = 2                                       # 낱말 끝에서 떼어 볼 토씨의 길이 — 「결정을」은 「결정」이다
-NAME_MIN = 5                                      # 다른 글에서 찾아 볼 만큼 긴 약속의 이름(부호 · 빈칸을 걷은 글자 수)
-MEETING_WORDS = {"회의", "교육", "준비", "미팅", "보고", "점검"}   # 어느 약속에나 붙는 말 — 이 말로 끝나는 두 낱말은 이름을 가리키지 못한다
 
 
-def stems(word: str) -> list[str]:
-    """낱말과, 끝의 토씨를 떼어 본 낱말들 — 두 글자까지만 줄인다. 숫자가 든 낱말은 그대로다."""
-    cut = 0 if any(c.isdigit() for c in word) else ENDINGS
-    return [word[:len(word) - n] for n in range(cut + 1) if len(word) - n >= 2]
-
-
-def lead_of(big: str, places: list[Place]) -> str:
-    """오늘의 한마디(`big`)가 말하는 일의 장 — 그 낱말이 이름과 글에 가장 많이 든 「하실 일」. 여러 일에 두루 든 낱말은 가볍게 친다. 비기거나 하나도 안 들면 가장 먼저 적은 일, 하실 일이 없으면
-    빈 글."""
-    mine = sorted((p for p in places if p.tab == TODO and p.count and not p.gone), key=lambda p: int(p.id[1:]))
-    texts = {p.id: readable(p.card.words()) for p in mine}
-    score = dict.fromkeys((p.id for p in mine), 0.0)
-    for word in dict.fromkeys(WORD.findall(readable(big))):
-        hits = {p.id: 2 if any(s in p.name for s in stems(word)) else 1 for p in mine if any(s in p.name or s in texts[p.id] for s in stems(word))}
-        for at, weight in hits.items():
-            score[at] += weight / len(hits)
-    return max(mine, key=lambda p: score[p.id]).id if mine else ""
+def lead_of(places: list[Place]) -> str:
+    """오늘의 한마디가 말하는 일의 장 — 한마디는 맨 앞 카드의 일을 쓰는 글이라, 가장 먼저 적은 「하실 일」이다. 없으면 빈 글."""
+    mine = [p.id for p in places if p.tab == TODO and p.count and not p.gone]
+    return min(mine, key=lambda at: int(at[1:]), default="")
 
 
 def jump(at: str, words: str) -> str:
@@ -60,21 +44,28 @@ def clash_part(x: Timed, others: list[Timed]) -> str:
     return f'<span class="clash"{appt(x.appt, "" if x.new else SHOW_IN)}>{CLASH} {rows}</span>' if rows else ""
 
 
-def called(name: str) -> re.Pattern[str] | None:
-    """약속의 이름을 다른 글에서 찾아 볼 꼴 — 괄호를 걷은 이름 전체와, 이어진 두 낱말(「경영회의 사전 리뷰」를 글은 「사전 리뷰」라고 부른다). 찾아 볼 만한 말이 없으면 None."""
-    words = WORD.findall(re.sub(r"\([^)]*\)", "", name))
-    pairs = [(a, b) for a, b in zip(words, words[1:], strict=False) if min(len(a), len(b)) >= 2 and b not in MEETING_WORDS]
-    ways = [r"\W*".join(ws) for ws in ([words] if len("".join(words)) >= NAME_MIN else []) + pairs]
-    return re.compile(rf"(?<!\w)(?:{'|'.join(ways)})") if ways else None
+def flat(name: str) -> str:
+    """약속의 이름을 견줄 꼴 — 빈칸과 부호를 걷는다."""
+    return re.sub(r"[\W_]+", "", readable(name).replace(NO_ANSWER, "")).casefold()
+
+
+def tied_to(p: Place) -> set[str]:
+    """그 일의 카드가 적은 「걸린 약속」의 이름들."""
+    return {flat(v) for k, v in p.card.facts if k == APPT_FIELD} if p.card else set()
 
 
 def linked(x: Timed, places: list[Place]) -> str:
-    """그 약속에 걸린 일들 — 그 이름을 적은 일, 그리고 약속과 같은 낱말이 이름에 들고 기한이 그 시작인 일. 기한만 같은 일은 딴 일이다. 없으면 빈 글."""
-    mine = [p for p in places if p.tab in (TODO, WAITS) and p.id != x.job and not p.gone]
-    name, words = called(x.words), [s for w in WORD.findall(x.words) if w not in MEETING_WORDS for s in stems(w)]
-    near = [p for p in mine if name and p.card and name.search(readable(p.card.words())) or p.due_at == x.start and any(s in p.name for s in words)]
-    before, about = [p for p in near if p.due_at == x.start], [p for p in near if p.due_at != x.start]
+    """그 약속에 걸렸다고 적은 일들 — 기한이 그 시작이거나 그 앞이면 약속 전까지 하실 일이다. 없으면 빈 글."""
+    near = [p for p in places if p.tab in (TODO, WAITS) and p.id != x.job and not p.gone and flat(x.words) in tied_to(p)]
+    before = [p for p in near if p.due_at and p.due_at <= x.start]
+    about = [p for p in near if p not in before]
     return "".join(f'<p class="linked"><b>{head}</b>{"".join(jump(p.id, p.name) for p in ps)}</p>' for head, ps in ((BEFORE, before), (ABOUT, about)) if ps)
+
+
+def lost_ties(places: list[Place], timed: list[Timed]) -> list[str]:
+    """「걸린 약속」에 적었는데 이 보고에 그 이름의 약속이 없는 것 — 「일 — 적은 이름」."""
+    names = {flat(x.words) for x in timed}
+    return [f"「{p.name}」 {v}" for p in places if p.card for k, v in p.card.facts if k == APPT_FIELD and flat(v) not in names]
 
 
 def without_clash(told: str, names: list[str]) -> str:
@@ -90,7 +81,7 @@ def link_up(places: list[Place], timed: list[Timed], day: Day) -> None:
         if p is None or p.tab != MEETS and not x.new:
             continue
         others, off = clashing(x, timed), day.off(x.start.date())
-        notes = [clash_part(x, others), UNANSWERED if NO_ANSWER.search(f"{x.words} {p.name}") else "", HOLIDAY.format(name=esc(off)) if off and off not in x.words else ""]
+        notes = [clash_part(x, others), UNANSWERED if NO_ANSWER in f"{x.words} {p.name}" else "", HOLIDAY.format(name=esc(off)) if off and off not in x.words else ""]
         told = "" if p.checks == NO_CHECK else p.checks
         if notes[0]:                                   # 마무리하는 손이 적어 둔 같은 겹침의 글 — 눌러 갈 수 있는 말이 그 자리에 선다
             told = without_clash(told, [esc(y.words) for y in others])

@@ -2240,7 +2240,7 @@
     }
 
     // ── 탭과 한마디 ── 남은 수가 탭에 서고, 하실 일을 다 치우시면 한마디가 그렇다고 바뀐다. 되돌리시면 보고의 말로 돌아온다
-    var title = document.querySelector("h1"), words = Array.from(title.childNodes), leads = all(".lead"), TODO = "0";
+    var title = document.querySelector("h1"), words = Array.from(title.childNodes), leads = all(".lead:not(.notice)"), TODO = "0";
 
     function tallyWords(mine) {
       var n = function () { var hows = Array.from(arguments); return mine.filter(function (u) { return hows.indexOf(u.now.how || "") >= 0; }).length; };

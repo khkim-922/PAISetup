@@ -29,16 +29,11 @@ blockfile 의 꼴 — 버리는 프로필의 창 없는 Edge 159 가 쓴 폴더�
 ## 에이전트가 부르는 명령줄 — 가짜 서버에 대고 받은 요청에서 잰 것(Codex CLI 0.180.0 · Copilot CLI 1.0.129)
 
 - Codex 의 `turn.completed` 토큰은 대화 처음부터의 합이다 — 이번 물음의 몫은 앞 합과의 차다. Copilot 의 `--usage-output-file` 도 같다
-- Codex 의 코드 실행 · 파일 고치기 · 다른 에이전트 · 그림 보기 도구는 깃발로 안 꺼지고 모델 정보에서 나온다 — `model_catalog_json` 에 그 칸을 던
-  사본을 주면 빠진다. 남는 것은 MCP 자료를 읽는 도구 셋 · 웹 찾기 · 붙인 MCP 도구다
 - 그림 — Codex 는 `-i <파일>`(새 대화 · `resume` · `fork`), Copilot 은 `--attachment <파일>`(새 대화 · `--session-id` 로 이은 대화)이 그림을 요청 본문에 싣는다. `-i` 는 뒤의 말을 다 그림으로
   삼켜 깃발이 뒤따라야 한다. 이은 물음은 앞의 그림을 대화 기록에서 다시 싣는다 — 파일은 지워도 된다
-- Codex 의 모델 정보에서 `input_modalities` 를 글로 깎으면 그림 자리에 `image content omitted because you do not support image input` 이 간다. 안 깎아도 파일을 여는 도구는 안 생긴다
 - Copilot 은 그림을 받는 모델이면 넘기는 글에 「images and they have been attached」를 더하고 `user.message` 사건에도 적는다. 그림을 안 받는다고 댄 모델이면 안 더한다
 - Claude 는 글에 적힌 자리를 Read 로 연다. 허락을 묻는 설정에서는 작업 폴더 밖이라 거절되고, `--add-dir <폴더>` 를 주면 읽는다(실물 답으로 잼). 이은 대화는 파일을 지운 뒤에도 그림을 안다
-- Codex 는 띄운 MCP 서버에 `env_vars` 로 이름을 댄 환경 변수만 더 주고, Copilot 은 제 환경을 통째로 준다
 - `CODEX_API_KEY` 가 환경에 있으면 Codex 는 로그인 파일 대신 그 열쇠로 묻는다
-- MCP 서버가 안 뜨면 둘 다 그 도구 없이 답을 낸다
 - 없는 모델을 대면 Copilot 은 `Model "…" is not available.` 로, 없는 대화를 이으면 Codex 는 `no rollout found` 로 끝난다
 
 ## 대화마다 조건을 거는 법 — 앱의 옵션
@@ -182,6 +177,10 @@ Graph 로 방에 앱을 넣고 · 빼고 · 새 판으로 올리는 길(`chats/<
 
 사람끼리의 1:1 방에도 `groupChat` 범위의 앱을 더할 수 있고, 더한 뒤에도 그 방은 1:1 이다([Microsoft Q&A](https://learn.microsoft.com/en-us/answers/questions/1856327/why-is-groupchat-for-bots-scopes-required-for-addi)).
 
+켠 사람과의 1:1 방 — 등록할 때 Graph 의 [깔린 앱의 채팅](https://learn.microsoft.com/en-us/graph/api/userscopeteamsappinstallation-get-chat?view=graph-rest-1.0)(`installedApps/<깔린 앱>/chat`)이 방 열쇠를 댄다. 위임 권한은 깔린 판을 읽는 것과 같은
+`TeamsAppInstallation.ReadForUser` 다. 열쇠에 든 두 id 가운데 어느 것이 앞에 서는지는 문서에 없어, 서버가 못 댔으면 두 가지를 다 물어본다. 앱이 켠 사람에게 깔려 있으면 사람이 먼저 말을 안 걸어도 에이전트가 방을 열고 글을 올린다
+([먼저 보내기](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/conversations/send-proactive-messages)) — 안 깔려 있으면 403 `ForbiddenOperationException` 이다. 방을 여는 요청의 답은 `a:` 로 시작하는 다른 번호라 방 열쇠로 못 쓴다.
+
 채팅 목록에 두기 — [구역 API](https://learn.microsoft.com/en-us/graph/api/resources/teamworksection?view=graph-rest-beta)(beta)로 사람이 만든 구역에 방을 넣고 뺀다. 위임 권한 `TeamworkSection.ReadWrite` 는
 문서로는 관리자 승인이 안 든다. Teams 가 든 구역(`systemDefined`)은 담긴 방을 내지 않고 거기 넣는 길도 없다. 「즐겨찾기」는 사람이 만든 구역(`userDefined` · 이름 `Favorites` · id 가 `~Favorites` 로 끝난다)으로 서서 거기 넣고, 없을 때만 「내 에이전트」 구역을 짓는다. 회사에서 쟀다(2026-12-29): 방 하나는 구역 하나에만 든다 — 다른 구역에 넣으면 앞 구역에서 빠진다. 서버에 넣은 뒤 Teams 화면에는 조금 뒤에 선다. 맨 왼쪽 앱 막대에 고정하는 공개 API 는 못 찾았다 — 관리자의
 [앱 설정 정책](https://learn.microsoft.com/en-us/microsoftteams/teams-app-setup-policies)이나 사람의 우클릭이다.
@@ -191,7 +190,7 @@ Graph 로 방에 앱을 넣고 · 빼고 · 새 판으로 올리는 길(`chats/<
 - 회사가 `TeamworkSection.ReadWrite` 의 본인 동의를 열어 두었나 · 에이전트와의 1:1 방이 구역에 드나 — `face --pin` 의 답과 `log` 의 `section` 줄이 말한다
 - 옛 판을 먼저 지우고 새 판을 까는 차례로 1:1 이 안 막히나 — 막히면 `face` 의 답에 `blocked` 가 선다. 치는 중 표시(`typing`)도 막힌 채팅에서 거절되나를 함께 본다
 - 등록하며 깐 앱에 같은 꾸러미를 방에 붙이며 또 올리면 앱이 둘 서나
-- 막 등록해 깐 앱의 1:1 방이 `face` 한 번 안에 서나 — 안 서면 답의 `pinned` 가 비고 까닭이 선다
+- 막 등록해 깐 앱의 1:1 방이 `face` 한 번 안에 서고 인사가 오나 — 안 서면 답의 `pinned` 가 비고, `log` 의 `face nochat` · `home not yet` 줄에 서버가 댄 까닭이 선다
 - 1:1 방이 고르는 칸에 어떤 글로 서나 — 온 이름과 같은 줄, 없으면 그 이름으로 시작하는 하나뿐인 줄을 고른다. 못 고르면 `log` 의 `stand` 줄과 켠 사람과의 방에 까닭이 선다
 - 글이 아직 없는 새 1:1 방이 고르는 칸과 이 PC 의 캐시에 서나 — 안 서면 보내지 않고 까닭을 알린다. 그 방에 켠 사람의 글이 한 줄 선 뒤 다시 허락하면 들어가 본다
 - 에이전트가 든 1:1 방의 레코드에 참여자가 어떻게 서나 — 에이전트의 이름은 빼고 본다
@@ -224,14 +223,8 @@ Graph 로 방에 앱을 넣고 · 빼고 · 새 판으로 올리는 길(`chats/<
   `entrypoint` 다. 제목(`ai-title` · `custom-title`)은 끝 32 KB 안에 거듭 적힌다. 파일이 수백 MB 이기도 해 앞뒤만 읽는다 — 목록에 0.2 초쯤 든다
 - **끊긴 판의 꼴** — 창에서 멈추면 `[Request interrupted by user…]` 가 사람의 말 자리에 표 없이 적히고(116 줄 다), 한도 · 오류로 끊긴 판은 `isApiErrorMessage` 가 선 답으로 적히는데 `stop_reason` 은
   끝맺은 답과 같고 쓴 토큰은 0 이다(29 줄 다). Copilot 은 `session.error` · `abort` 사건이다(<https://github.com/github/copilot-sdk> 의 `session-events.ts`)
-- **떠 있는 창** `~/.claude/sessions/<프로세스>.json` 의 `status`(`busy` · `waiting` · `idle`)와 `waitingFor` — `claude agents --json` 이 내는 것과 같은 값이다(<https://code.claude.com/docs/en/agent-view>). 그 명령은
-  여기서 44 초가 걸려 파일을 바로 읽는다
-- **창에 말 보내기** — 같은 파일의 `name` 이 하네스의 세션 보내기(`SendMessage`)가 받는 이름이다. 기록의 제목(`custom-title` · `ai-title`)과 갈린다: 이 PC 의 떠 있는 창 다섯 가운데 하나가 달랐고, 그 이름을 닫힌 대화가 제목으로 들고 있었다. `claude -p` 로 띄운 대화도 보낼 수 있고 받은 쪽에 `<cross-session-message>` 로 닿는다. 한가한 창은 기록의 `user` 줄(`origin.kind` 가 `peer`)로, 하는 중인 창은
-  `attachment` 줄로 읽는다. 받는 창의 허락 모드가 다르면(`default` 와 `bypassPermissions`) 기록에 안 서고 창에 붙잡힌다. 말을 넣는 데 4 ~ 6 초, 하이쿠로는 한 번에 0.001 달러쯤이었다
 - **Copilot 의 기록** `~/.copilot/session-state/<번호>/` 의 `events.jsonl` · `workspace.yaml` — 명령줄과 VS Code 의 지금 Copilot 채팅(`vscode-agent-host`)이 함께 쓴다. 옛 채팅 칸은
   `%APPDATA%/Code/User/workspaceStorage/*/chatSessions/` 에 다른 꼴로 적힌다. 창이 쥐고 있나는 `sessions.checkInUse` 가 답한다
-- **복제** — Claude 는 `--resume <번호> --fork-session --session-id <새 번호>` 다. 다른 폴더와 git 워크트리에서도 되고 원래 기록의 해시가 안 바뀐다. Copilot 은 깃발이 없고 `--headless --stdio` 의 `sessions.fork`
-  (JSON-RPC, 「시험 중」 표시)로 1 초에 됐다 — 이어서 물으면 앞의 말을 알고 원래 `events.jsonl` 의 해시가 안 바뀐다. Copilot 은 가짜 모델에 물려 쟀다
 - **이은 대화에는 새 시스템 글이 안 먹는다** — `--append-system-prompt-file` 없이 연 대화를 그 깃발을 달아 잇거나 복제하면 그 글을 모른다. 달고 연 대화는 이은 뒤에도 안다.
 
 ## 안 잰 것

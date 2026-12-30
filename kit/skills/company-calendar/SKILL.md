@@ -2,7 +2,7 @@
 name: company-calendar
 description: "사내 일정(내 일정함)을 보고 · 찾고, 일정 한 건을 넣고 · 고치고 · 지울 때 부른다 — 「내일 일정 보여 줘」 · 「그 회의 어디서 해 · 누가 와」 · 「금요일 3시에 일정 넣어 줘」. 공유받은 동료 일정함과 함께 다 비는 때 · 공휴일을 볼 때도 여기다. 회의실 없는 Teams 영상 회의(「○○ 님들과 영상 회의 잡아 줘」 · 「그 회의 4시로 옮겨 줘 · 취소해 줘」)도 여기다. 회의실 예약은 company-meeting-room 이고, 잡은 예약은 일정에 저절로 든다."
 metadata:
-  work-kinds: 회사 · 일정
+  work-kinds: 회사 · 일정 · 회의
   needs-skills: ep-login · company-directory · company-teams
   reads-mine: 일정
 ---

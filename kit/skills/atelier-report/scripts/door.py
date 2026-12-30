@@ -17,6 +17,7 @@ import html
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -71,6 +72,7 @@ MAYBE_KEY_REFUSED = (403, 500)     # 한도 · 정책의 거절이 다른 까닭
 NO_SUCH_DOOR = 404                 # 그 문이 아직 없는 서버가 내는 상태
 REQUEST_TIMEOUT_S = 1800           # 렌더 · 고치기 한 문의 상한 — 서버가 게이트웨이를 기다리는 시한(ATELIER_TIMEOUT_S)보다 길게
 READING_TIMEOUT_S = 60             # 늘 떠 있는 손(`pc_reader`)이 서버에 한 번 묻고 답을 기다리는 시한(초) — 문서 하나가 오가는 데 넉넉하고, 매달린 연결에 하루를 안 잃는다
+LAST_CALLS_S = 30                  # 명령의 시한(`Door.within`)이 다 된 뒤에도 부름 하나에 주는 초 — 자체 점검이 시한을 다 써도 지어 둔 판은 받는다
 HTML_SUFFIX, PDF_SUFFIX = ".html", ".pdf"   # 판이 서버에 선 두 꼴 — PDF 는 장표 판만 낸다
 PROBE_TIMEOUT_S = 3                # 떠 있나만 묻는 한 번의 상한 — 떠 있는 서버는 /api/status 를 곧바로 답한다
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")   # 이 PC 를 가리키는 서버 주소 — 그 서버는 `serve` 가 띄울 수 있다
@@ -150,9 +152,16 @@ class Door:
         self._key_env = self._key_group = ""   # 실은 키가 든 환경값 이름과 그 키 묶음 — 키 없는 갈래면 빈 글자
         self._status = None
         self._screen = None
+        self._until = None   # 이 때까지만 기다린다(`within`) — 없으면 문마다의 시한뿐이다
+
+    def within(self, seconds: float) -> None:
+        """지금부터 이 명령의 부름을 통틀어 ``seconds`` 초까지만 기다린다."""
+        self._until = time.monotonic() + seconds
 
     def send(self, method: str, path: str, body=None, *, creds=True, raw=False, within: float = REQUEST_TIMEOUT_S):
         """문 하나를 ``within`` 초 안에 두드려 답 JSON(``raw`` 면 바이트)을 낸다 — ``creds`` 면 자격 머리를 싣는다. 거절 · 못 닿음 · JSON 아님은 `Stop`."""
+        if self._until is not None:
+            within = min(within, max(LAST_CALLS_S, self._until - time.monotonic()))
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(self.base + path, data=data, method=method)
         if data is not None:

@@ -462,7 +462,8 @@ def next_page(total: int, page: int) -> int | None:
     return page + 1 if page and total > page * LIST_COUNT else None
 
 
-NONE_FOUND = ("그 말이 든 글이 안 걸렸다 — 다른 말로 적혔거나, 글이 그림으로 올라와 낱말에 안 걸렸을 수 있다. 다음: 더 짧은 말 · 다른 말로 다시 찾고, 그래도 없으면 "
+NONE_FOUND = ("그 말이 든 글이 안 걸렸다 — 다른 말로 적혔거나, 글이 그림으로 올라와 낱말에 안 걸렸을 수 있다. 다음: pinned_notices 가 있으면 "
+              "그 제목부터 본다(고정 공지는 그 말이 들었는지 안 가린 것이다). 거기도 없으면 더 짧은 말 · 다른 말로 다시 찾고, 그래도 없으면 "
               "list <게시판> 으로 새 글의 제목을 읽고 뜻으로 고른다")   # 낱말로 찾아 0 건일 때
 
 
@@ -489,25 +490,28 @@ def read_head(args, a: dict, page, files: list, notes: list, text_file: pathlib.
     return out
 
 
-def read_tail(app, args, comments: int, srcs: list) -> dict:
-    """본문 뒤에 실을 칸 손 — 의견이 있으면 읽는 길, 그림이 있으면 받은 그림(``--images``)이나 그 수를 알리는 말."""
+def read_tail(app, args, comments: int, srcs: list, links: str) -> dict:
+    """본문 뒤에 실을 칸 손 — 의견이 있으면 읽는 길, 그림이 있으면 받은 그림(``--images``)이나 그 수를 알리는 말, 링크가 있으면 그렇다는 말(``links``)."""
     tail = {"comments_next": COMMENTS_NEXT.format(comments, args.id, args.board)} if comments else {}
     if srcs and args.images:
         tail["images"] = save_images(app, args.id, srcs)
     elif srcs:
         tail["note"] = IMAGES_NOTE.format(len(srcs))
-    return tail
+    return {**tail, "links_note": links} if links and not args.links else tail
 
 
 def cmd_read(app, args) -> dict:
-    """글 한 건 손 — 글 묻기 → 본문 풀기 → 첨부 목록 → 글 파일 남기기 → 머리 → 의견 · 그림 칸 → 답 한도에 본문 맞추기."""
+    """글 한 건 손 — 글 묻기 → 본문 풀기 → 첨부 목록 → 글 파일 남기기 → 머리 → 의견 · 그림 칸 → 답 한도에 본문 맞추기. ``--links`` 면
+    본문 자리(``body``)에 본문의 링크(``links``)가 선다."""
     a = app.article(args.board, args.id)
-    page = load("visible", MAIL_SCRIPTS).body(a["html"])   # 보이는 글자와 그림 주소 — 글자의 [그림 N] 이 주소들의 N 번째다
+    visible = load("visible", MAIL_SCRIPTS)
+    page = visible.body(a["html"])   # 보이는 글자와 그림 주소 — 글자의 [그림 N] 이 주소들의 N 번째다
     files = app.files(args.id)
     text_file = keep_file(args.id, SAVED_TEXT_FILE, page.text)
     out = read_head(args, a, page, files, file_notes(files), text_file)
-    tail = read_tail(app, args, a["comments"]["total"], list(page.images))   # 본문을 맞출 때 그 몫을 먼저 뺀다
-    ep_command.fit_text(out, "body", page.text, args.start, READ_MAX, lambda end: f"--from {end}", OUT_BYTES - size(tail))
+    tail = read_tail(app, args, a["comments"]["total"], list(page.images), visible.link_note(page.links, a["link"]))   # 본문을 맞출 때 그 몫을 먼저 뺀다
+    key, text = ("links", "\n".join(visible.link_rows(page.links, a["link"]))) if args.links else ("body", page.text)
+    ep_command.fit_text(out, key, text, args.start, READ_MAX, lambda end: f"--from {end}", OUT_BYTES - size(tail))
     out.update(tail)
     return out
 
@@ -515,18 +519,22 @@ def cmd_read(app, args) -> dict:
 COMMENT_MAX = 200                 # comments 가 한 번에 싣는 의견 수 — 넘으면 답 한도가 먼저 끊는다
 
 
-def comment_row(row: dict) -> dict:
-    """의견 한 줄 — 남이 쓴 글(``html``)을 company-mail 의 ``visible`` 이 푼 ``text`` 로 바꾼다. 걷은 숨긴 덩이가 있으면 그 수를 ``hidden`` 에 싣는다."""
-    got = load("visible", MAIL_SCRIPTS).body(row["html"])
-    return {"who": row["who"], "at": row["at"], "text": got.text.strip(), **({"hidden": got.hidden} if got.hidden else {}),
+def comment_row(row: dict, base: str) -> dict:
+    """의견 한 줄 — 남이 쓴 글(``html``)을 company-mail 의 ``visible`` 이 푼 ``text`` 로 바꾼다. 걷은 숨긴 덩이가 있으면 그 수를 ``hidden`` 에, 걸린
+    링크가 있으면 그 줄들을 ``links`` 에 싣는다(짧은 주소는 글의 주소 ``base`` 에 댄다)."""
+    visible = load("visible", MAIL_SCRIPTS)
+    got = visible.body(row["html"])
+    links = visible.link_rows(got.links, base)
+    return {"who": row["who"], "at": row["at"], "text": got.text.strip(), **({"hidden": got.hidden} if got.hidden else {}), **({"links": links} if links else {}),
             **{k: v for k, v in row.items() if k not in ("who", "at", "html")}}
 
 
 def cmd_comments(app, args) -> dict:
     """글의 의견 — 글 화면(viewArticle · 조회수를 안 올린다)에 함께 오는 칸을 푼다. 새 요청이 없다."""
-    said = app.article(args.board, args.id)["comments"]
+    a = app.article(args.board, args.id)
+    said = a["comments"]
     out = {"id": args.id, "board": args.board, "total": said["total"]}
-    return ep_command.fit_rows(out, "rows", [comment_row(r) for r in said["rows"]], args.skip, COMMENT_MAX, lambda end: f"--skip {end}", OUT_BYTES)
+    return ep_command.fit_rows(out, "rows", [comment_row(r, a.get("link", "")) for r in said["rows"]], args.skip, COMMENT_MAX, lambda end: f"--skip {end}", OUT_BYTES)
 
 
 def cmd_readers(app, args) -> dict:
@@ -823,18 +831,19 @@ READS = {
     "search": ("낱말 찾기 — 기본 칸은 제목 · 내용 · 작성자 · 첨부 이름 넷(칸끼리는 「또는」)",
                f"답: list 와 같다 — total · rows(한 쪽 {LIST_COUNT} 줄) · next · more · words · fields. pinned_notices 는 쪽마다 맨 위에 고정된 "
                "공지라 찾은 것이 아니다 — 낱말이 든 고정 공지는 rows 에 안 드니 그 id 로 read 한다"),
-    "read": ("글 한 건 — 본문 글자 · 첨부 목록(조회수를 안 올린다). --images 면 본문 그림 파일",
+    "read": ("글 한 건 — 본문 글자 · 첨부 목록(조회수를 안 올린다). --images 면 본문 그림 파일, --links 면 본문 대신 링크의 주소",
              f"답: title · writer · posted · period · attachments(no · name, 문서함 쪽지면 ecm) · body(한 번에 {READ_MAX} 자까지 · 줄 끝에서 "
              "끊는다) · more(다음 --from) · link(화면 「URL복사」 와 같은 바로가기 — 메일 · 대화에 그대로 붙인다) · "
              "text_file(본문 글자 전부 — 긴 글은 이 파일을 나눠 읽어도 된다) · chars. 사람 눈에 안 보이게 감춘 글은 "
              "걷히고 그 덩이 수가 hidden 이다. 그림 자리는 「[그림 N]」 이고, 그림이 있으면 note 가 그 수를 든다. --images 면 images — 줄마다 no(「[그림 "
              "N]」 의 N) · path(큰 그림은 줄여 받는다 · note 가 서면 못 줄인 것), 안 받은 그림은 skipped 에 까닭(게시판 밖 · 아이콘 · 못 읽는 꼴), "
-             "같은 그림은 same_as"),
+             "같은 그림은 same_as. 글에는 링크의 주소를 안 적는다 — 있으면 links_note 가 그 수와 여는 곳을 들고, --links 면 body 대신 "
+             "links(줄마다 글 — 주소)가 온다"),
     "attachment": ("첨부 목록 · 받기 — 문서함(ECM) 쪽지는 파일 대신 문서 열쇠",
                    f"답: --save 없이는 attachments(no · name · bytes · ecm). --save 면 saved — 파일은 path · bytes(DRM 이면 note 가 다음 손을 "
                    f"말한다), 문서함 쪽지는 ecm_key(스킬 company-ecm 의 read 로 연다). --out 을 안 주면 임시 폴더 아래 {SAVE_ROOT}/<글 id> 에 받는다"),
     "comments": ("글의 의견(댓글) — 글 화면에 함께 오는 칸(조회수를 안 올린다)",
-                 f"답: total · rows(줄마다 who(이름 · 직함 / 부서 — 화면 글자) · at · text, 숨긴 글을 걷었으면 hidden(걷은 덩이 수), 남의 의견에 단 답글이면 reply, 말머리가 있으면 kind) · "
+                 f"답: total · rows(줄마다 who(이름 · 직함 / 부서 — 화면 글자) · at · text, 숨긴 글을 걷었으면 hidden(걷은 덩이 수), 링크가 있으면 links(글 — 주소), 남의 의견에 단 답글이면 reply, 말머리가 있으면 kind) · "
                  f"more(다음 --skip). 한 번에 {COMMENT_MAX} 건까지"),
     "readers": ("글의 열람내역 — 누가 언제 읽었나(화면의 조회수 링크). 여는 것으로 내 읽음 · 조회수는 안 바뀐다",
                 f"답: total · page · rows(한 쪽 {READER_COUNT} 줄 — at · name · dept · title) · next(다음 --page). 사번은 안 싣는다"),
@@ -926,6 +935,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--board", required=True, metavar="게시판_id", help="게시판 id — 목록 줄의 board, 없으면 답 머리의 board_id")
     r.add_argument("--from", dest="start", type=int, default=0, metavar="N", help="본문을 N 째 글자부터 — 답의 more 가 댄다(기본 0)")
     r.add_argument("--images", action="store_true", help="본문 그림을 파일로 받아 낸다 — 그림뿐인 공지 · 식단이 흔하다")
+    r.add_argument("--links", action="store_true", help="본문 대신 본문에 걸린 링크를 한 줄에 하나씩(글 — 주소) 낸다")
     a = command("attachment")
     a.add_argument("id", metavar="글_id", help="목록 줄의 id")
     a.add_argument("--save", metavar="번호|all", help="받을 첨부 — attachments 의 no 하나나 all. 안 주면 목록만")

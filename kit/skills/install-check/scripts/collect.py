@@ -33,11 +33,10 @@ from consts import (
     KIND_WINGET,
     OSV_ECOSYSTEM,
 )
-from licenses import classify, names_in_text
+from licenses import classify
 from net import TooLarge, Unreached, get_bytes
 from targets import Target
 
-LICENSE_TITLE_SPAN = 3000  # 라이선스 표제를 찾는 앞 글자 수 — 뒤에는 함께 든 다른 부품의 라이선스 글이 온다
 OSV_VSCODE = "VSCode"
 UNPACK_DIR = "unpacked"  # 이 판의 폴더 안 — 사람이 댄 파일 곁에는 아무것도 풀지 않는다
 TEXTS_SUFFIX = (
@@ -196,9 +195,6 @@ def gather(
         None
         if license_texts or target.kind != KIND_VSCODE
         else _license_text(facts.get("license_url"), ledger)
-    )
-    license_texts = license_texts or names_in_text(
-        (license_text or "")[:LICENSE_TITLE_SPAN]
     )
     keys = _osv_keys(target, facts, deps, nested)
     vulns = ledger.run("OSV", lambda: osv.lookup(keys)) if keys else None

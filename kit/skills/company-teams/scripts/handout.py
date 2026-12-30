@@ -8,12 +8,12 @@
 여는 손을 에이전트가 제 몸으로 다시 들지 않고 여기 것을 쓴다. 스킬 company-calendar 는 Teams 회의 창을 웹 Teams 에서 보내는 손(``teams_web`` 의
 ``send_meeting``)과 보낸 회의를 읽고 고치고 취소하는 손(``teams_link``), 사람의
 화면에 창을 띄우는 손(``teams_open``)을 쓴다. 회의를 잡는 두 스킬(company-calendar · company-meeting-room)은 잡은 자리에서 자동 기록을 켜는 걸음(``teams_record``)을 함께 쓴다. 스킬 meeting-minutes 는
-방의 통화(``teams_calls``)와 채팅(``teams_rooms`` 의 ``shown``)을 읽고 전사를 받는 손(``teams_transcript`` 의 ``fetch``)을 쓴다. 거꾸로 이 스킬은 받는 쪽의 코드를 싣지 않는다.
+방의 통화(``teams_calls``)와 채팅(``teams_rooms`` 의 ``by_people``)을 읽어 에이전트와 같은 꼴의 글로 옮기고(``teams_posts`` 의 ``told``) 전사를 받는 손(``teams_transcript`` 의 ``fetch``)을 쓴다. 거꾸로 이 스킬은 받는 쪽의 코드를 싣지 않는다.
 """
 
 HANDED_OUT = {
     "teams_body.py": ("body_of", "called_name"),
-    "teams_bot.py": ("BOOK", "app_of", "attached", "blocked", "face_name", "gone", "inside", "open_own", "own_chat", "post"),
+    "teams_bot.py": ("BOOK", "app_of", "attached", "blocked", "face_name", "gone", "inside", "open_own", "own_chat", "post", "registrant"),
     "teams_bot_key.py": ("drop", "lock", "unlock"),
     "teams_cache.py": ("Cache", "CacheError", "Message", "Room"),
     "teams_calls.py": ("KST", "LATE_S", "Call", "Person", "calls_in"),
@@ -21,9 +21,10 @@ HANDED_OUT = {
     "teams_folder.py": ("HELD", "load", "of_bot", "save", "unlocked"),
     "teams_link.py": ("Ahead", "ahead", "clock", "fix", "room_of", "why"),
     "teams_open.py": ("open_uri",),
+    "teams_posts.py": ("BOXED", "PICTURED", "PREVIEW_CHARS", "REPLIES", "cut", "row", "told"),
     "teams_record.py": ("failed", "plan", "settle", "settled", "settled_at", "skip", "turn_on"),
     "teams_graph.py": ("Line", "Outcome", "check", "home", "login", "login_needed", "unasked"),
-    "teams_rooms.py": ("NO_ROOM", "ONE_TO_ONE", "Refused", "SELF_CHAT", "ids_in", "kind_of", "people_in", "room_key", "shown", "spoken_in",
+    "teams_rooms.py": ("NO_ROOM", "ONE_TO_ONE", "Refused", "SELF_CHAT", "by_people", "ids_in", "kind_of", "people_in", "room_key", "shown", "spoken_in",
                        "stamp", "title_names"),
     "teams_send.py": ("Sent", "by_hand", "cargo", "lifted", "message_of", "opened", "remember", "send"),
     "teams_shelf.py": ("cache_dir", "shelf"),

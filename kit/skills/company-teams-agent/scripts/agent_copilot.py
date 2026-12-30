@@ -2,7 +2,6 @@
 
     company_account()                     # 회사 계정으로 로그인해 두었나 — 아니면 까닭을 든 Failed
     turn_to_company()                     # 사용자의 Copilot 이 회사 계정으로 돌게 한다
-    showed(event)                         # 붙인 그림을 모델에 실었다는 사건인가
     [*command(), …]                       # 부르는 머리
 
 묻는 곳은 회사 계정(로그인 이름에 ``_`` 가 든 것)뿐이다 — 개인 계정을 쓰고 있어도 회사 계정이 함께 로그인돼 있으면 그리로 바꾼다.
@@ -13,19 +12,10 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-import re
 import shutil
-from collections.abc import Iterable
 
 import agent_run as B
 from app_sides import copilot_account, copilot_config  # 일일 보고의 자리는 agent_beside 가 sys.path 에 넣었다
-
-TO_MODEL = "images and they have been attached"      # 그림을 받는 모델에 그림을 실을 때 Copilot 이 넘기는 글에 스스로 더하는 말
-NOT_SEEN = "이 PC 의 Copilot 이 그림을 모델에 건네지 않아 못 봤습니다. 그림의 내용을 글로 적어 주시면 그것으로 답하겠습니다"
-REASONS = ((re.compile(r"model.{0,80}(not available|not supported|unavailable|not enabled)", re.I | re.S),
-            "이 Copilot 계정에서는 에이전트가 쓰는 모델을 쓸 수 없습니다"),
-           (re.compile(r"quota|usage limit|rate limit|limit exceeded|\b429\b", re.I), "Copilot 사용 한도가 차서 지금은 답할 수 없습니다"),
-           (re.compile(r"no authentication|not logged in|\b401\b|unauthorized", re.I), "Copilot 로그인이 풀렸습니다. 방에서는 못 하고, 자리에서 PC 에 copilot login 을 쳐 다시 로그인하셔야 합니다"))
 
 
 def user_home() -> pathlib.Path:
@@ -67,13 +57,3 @@ def turn_to_company() -> None:
         raise B.Failed("Copilot 을 회사 계정으로 바꾸지 못했습니다. 자리에서 Copilot 을 열어 /user switch 로 회사 계정을 골라 주세요", type(e).__name__) from None
     finally:
         swap.unlink(missing_ok=True)
-
-
-def attached(pictures: Iterable[pathlib.Path]) -> list[str]:
-    """물음에 그림을 붙이는 인자."""
-    return [arg for path in pictures for arg in ("--attachment", str(path))]
-
-
-def showed(event: dict) -> bool:
-    """그림을 모델에 실었다고 Copilot 이 적은 사건인가. ⚠ 답만 봐서는 그림을 보고 한 말인지 지어낸 말인지 모른다 — 붙인 물음에 이 사건이 없으면 못 본 것으로 친다. 그 말의 꼴이 바뀌면 못 봤다고 하는 쪽으로 틀린다."""
-    return event.get("type") == "user.message" and TO_MODEL in str((event.get("data") or {}).get("transformedContent") or "")

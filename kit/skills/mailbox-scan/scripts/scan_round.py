@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import pathlib
 import secrets
+import sqlite3
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -22,6 +23,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import hand_answer as HA
+import kept_letters
 import scan_const as C
 import scan_diff as D
 import scan_hand as H
@@ -576,7 +578,7 @@ def drop_unsettled(folder: pathlib.Path, state: dict[str, Any]) -> None:
 
 
 def compact(folder: pathlib.Path, state: dict[str, Any], at: datetime) -> None:
-    """오래된 새 메일 · 바뀜 · 판 기록을 접고 사라진 메일의 기억을 덜어 낸다 — 하루에 한 번. 지금 모습은 늘 한 장이다."""
+    """오래된 새 메일 · 바뀜 · 판 기록을 접고, 지금 모습에 없는 메일의 남긴 본문을 걷고, 사라진 메일의 기억을 덜어 낸다 — 하루에 한 번. 지금 모습은 늘 한 장이다."""
     last = tm.parse(state.get("compacted"))
     if last is not None and at - last < timedelta(hours=C.COMPACT_EVERY_H):
         return
@@ -591,6 +593,10 @@ def compact(folder: pathlib.Path, state: dict[str, Any], at: datetime) -> None:
             st.rewrite_jsonl(folder / name, kept)
     gone_edge = tm.stamp(at - timedelta(days=C.GONE_KEEP_DAYS))
     state["gone"] = {u: g for u, g in (state.get("gone") or {}).items() if str(g.get("at") or "") >= gone_edge}
+    try:
+        kept_letters.keep_only(state["mails"])
+    except (sqlite3.Error, OSError):
+        pass                                 # 못 걷은 본문은 다음에 접을 때 다시 걷는다 — 스캔은 그대로 맺는다
     state["compacted"] = tm.stamp(at)
 
 

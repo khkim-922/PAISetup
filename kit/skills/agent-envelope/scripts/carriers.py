@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import machine   # noqa: E402 — 이 PC 의 코어 · 메모리
 import runner_common as common   # noqa: E402 — 표준 출력의 인코딩 · agy 에이전트 자리
 from model_table import NONE, SITES, TABLE, BadTable, read_table   # noqa: E402
+from skill_kinds import HOW, menu   # noqa: E402
 
 # 셸 · 제 격리 워크트리가 드는 레인을 `claude -p` 로 띄우는 러너 — 어느 도구가 맡기든 받는 쪽은 Claude 다
 CLAUDE_LANE = 'claude-lane'
@@ -50,14 +51,16 @@ ANSWER_NEEDED = (COPILOT,)
 ANSWER_TIMEOUT_S = 30   # copilot 이 `--version` 에 대답하기를 기다리는 시한(초) — npm 판은 node 를 띄워 첫 판이 느리다
 COPILOT_AGENTS = {'deep': 'general-purpose', 'errand': 'explore·general-purpose'}
 # 고르기에 드는 것 — 그 도구가 먼저 받는 일. 여기 없는 도구는 표의 모델과 러너 칸만으로 고른다(local 의 몫은 `LOCAL_ERRAND`)
-TAKES = {'claude': '이 PC 의 실물(앱 · 홈 · 설정 · 세션 도구)을 만지는 일과 맡기는 앱이 부르는 모델로 할 일은 같은 앱의 서브에이전트로 — 세션의 도구와 승인을 '
-                   '물려받는 것은 그것뿐이다(Copilot 이면 copilot 줄). '
-                   f'셸 · 커밋이 드는 레인을 서브에이전트가 못 질 때(맡기는 쪽이 Codex · agy · Copilot), 결제를 API 크레딧으로 돌리거나 맡기는 '
-                   f'세션의 한도를 비워 둘 때는 -p 레인({CLAUDE_LANE})으로',
+TAKES = {'claude': '같은 앱이면 둘 가운데 일을 보고 고른다. 서브에이전트 — 세션의 도구와 승인을 물려받아 이 PC 의 실물(앱 · 홈 · 설정 · 세션 도구)을 만질 수 있고, '
+                   '규범 · 스킬 · 도구를 통째로 싣고 떠 시작 값이 크다(Copilot 이면 copilot 줄). '
+                   f'-p 레인({CLAUDE_LANE}) — 그 일에 드는 스킬(`--skills`)과 도구(`--tools`)만 골라 실어 가볍게 뜨고, 세션의 도구는 못 쓴다. '
+                   '결제를 레인마다 고르고(`--billing`) 멈춘 레인도 다른 결제로 잇는다(`--resume`). 맡기는 쪽이 Codex · agy · Copilot 이면 셸 · 커밋이 드는 레인은 이쪽이다',
          'agy': '웹이 드는 조사 — 검색이 모델에 붙어 있다'}
 # Codex 의 웹 — 자리 값이 웹을 끈 자리에서만 고르는 줄에 선다(그 자리의 Codex 에 웹이 드는 조사를 안 주게)
 CODEX_WEB_OFF_TEXT = f'웹 ×({common.CODEX_WEB_SEARCH_ENV}={common.CODEX_WEB_OFF}) — 웹이 드는 조사는 다른 줄로'
 # 고른 도구로 봉투를 쓰는 데 드는 것 — 셸(제 주장을 재 볼 손)과 울타리(상태 변화를 막는 것). 띄우는 법 · 플래그 · 한도는 러너 스킬이 든다
+TOOLS_WEIGHT = ('안 고르면 앱의 나머지 도구까지 다 실려, 규범 · 룰 · 스킬보다 큰 몫이 시작 값에 붙는다. 갈리면 넉넉히 넣는다 — 갈래를 이름으로 대기만 하면 '
+                '여럿이어도 그 몫은 안 붙고, 「-」 로 빼기만 하면 붙는다')
 FENCE = {'claude': '같은 앱의 서브에이전트: 셸 ○ · 격리 워크트리 · 세션의 한도를 같이 쓴다. '
                    '러너(claude-background): 셸 × · 허락 + 작업 자리. '
                    f'-p 레인({CLAUDE_LANE}): 셸 ○ · 제 격리 워크트리 · 자동 모드 · push 막음 · 결제는 구독이나 API 키',
@@ -69,12 +72,12 @@ FENCE = {'claude': '같은 앱의 서브에이전트: 셸 ○ · 격리 워크�
                   '인자가 없다 — 고치는 레인을 병렬로 주려면 부모가 `git worktree add` 로 레인마다 자리를 만들어 봉투에 적는다(편집 · 명령은 그 '
                   '아래 절대 경로로) · 고치는 레인은 무게와 상관없이 general-purpose 다(explore 는 못 고친다) · `model` 인자를 늘 준다 · '
                   'explore · code-review 는 저장소 지시 글을 안 받으니 봉투가 다 든다'}
-NEXT_LINE = '다음: 봉투를 쓰기 전에 고른 도구의 이름을 주어 다시 부른다(여럿이면 함께) — 그 도구의 셸 · 울타리와 리뷰 부르는 법: python carriers.py <도구>'
+NEXT_LINE = '다음: 위 명령으로 띄우는 -p 레인이면 바로 봉투를 쓴다. 그 밖은 봉투를 쓰기 전에 고른 도구의 이름을 주어 다시 부른다(여럿이면 함께) — 그 도구의 셸 · 울타리와 리뷰 부르는 법: python carriers.py <도구>'
 # 러너를 여는 법 — 받는 쪽이 러너로 정해진 맡기기만 지나는 글이라, 모든 맡기기가 읽는 스킬 본문이 아니라 러너 칸 곁에 찍는다
-RUNNER_RULE = ('맡길 곳이 다른 도구나 -p 레인이면 사람에게 묻거나 봉투를 쓰기 전에 위 러너 칸의 「열 글」부터 읽고 그대로 띄우고 거둔다 — '
+RUNNER_RULE = ('맡길 곳이 다른 도구면 사람에게 묻거나 봉투를 쓰기 전에 위 러너 칸의 「열 글」부터 읽고 그대로 띄우고 거둔다 — '
                '띄우는 꼴과 사람만 하는 일이 거기 있다. 러너는 스킬 목록에 안 떠 스킬 도구로 부르지 않고 그 파일을 읽는다(Claude Code 는 러너 '
                '호출을 거절하며 다른 길로 대신하지 말라고 답해, 그 답을 따르면 맡기기가 멈춘다). 맡기는 도구 제 러너는 제 홈에 없다 — 저에게는 '
-               '러너가 아니라 같은 앱의 서브에이전트(Claude 의 Agent · Copilot 의 task)로 맡긴다')
+               f'같은 앱의 서브에이전트(Claude 의 Agent · Copilot 의 task)로 맡기고, Claude 는 {CLAUDE_LANE} 도 고를 수 있다')
 # 이 PC 가 한 번에 받는 레인 — 코어 수를 찍는 줄에 붙여, 그 수를 읽는 자리에서 그 수로 무엇을 가르나를 함께 본다
 MACHINE_RULE = ('검사를 돌리는 레인은 코어 수 안에서만 동시에 두고 넘치는 것은 물결로 나눠 앞 물결을 거둔 뒤 띄운다(포화는 거짓 빨강으로 '
                 '돌아온다). 레인의 커밋 게이트도 그 검사라, 게이트가 분 단위인 저장소에서는 커밋이 겹치지 않게 물결을 나눈다')
@@ -217,7 +220,7 @@ def runner_text(tool, places, served):
     if tool == 'local':
         return f'{CLAUDE_LANE} --billing local{where(CLAUDE_LANE, "(없음)")} · {local_text(served)}'
     if tool == 'claude':
-        return (f'같은 앱이면 서브에이전트(Agent) · 밖에서는 {RUNNER[tool]}{where(RUNNER[tool], "(없음)")}'
+        return (f'같은 앱이면 서브에이전트(Agent)나 셸 레인 · 밖에서는 {RUNNER[tool]}{where(RUNNER[tool], "(없음)")}'
                 f' · 셸 레인 {CLAUDE_LANE}{where(CLAUDE_LANE, "(없음)")}{absent_text(tool)}')
     return RUNNER[tool] + where(RUNNER[tool], '(없음 — 이 자리에서 못 띄운다)') + absent_text(tool)
 
@@ -260,9 +263,22 @@ def ahead_line():
     return f'이 저장소 — 로컬이 원격보다 {count} 커밋 앞섰다: 하네스의 격리 워크트리는 원격에서 뜨니 레인이 기댈 커밋이면 먼저 민다'
 
 
+def lane_lines(errand):
+    """-p 레인을 이 출력만으로 띄우는 데 드는 줄들 — 띄우는 명령 · 고를 도구 · 고를 스킬. 부모의 긴 대화에서는 조회를 한 번 더 부르는 값이
+    레인에서 아끼는 값만 해, 여기 다 싣는다. 이 자리에 그 러너가 없거나 심부름 모델이 없으면 빈 목록."""
+    runner = Path(__file__).resolve().parents[2] / CLAUDE_LANE / 'scripts' / 'claude_lane.py'
+    if not errand or not runner.is_file():
+        return []
+    return [f'-p 레인을 띄우는 명령(배경 셸 · 시한은 가장 길게) — 이 줄로 바로 띄운다(깊은 일이면 모델만 deep 으로). 셸이 있고 제 격리 워크트리에서 돌고 push 는 막힌다. {CLAUDE_LANE} 의 글과 `--help` 는 API · local 결제나 이어 묻기 때만 연다:',
+            f'  python -X utf8 "{runner.as_posix()}" --name <레인 이름> --prompt-file <봉투> --out <답 파일> --cwd <고칠 저장소> --model {errand} --skills envelope --tools "<갈래 · 갈래>"',
+            f'  도구(--tools) — {common.tools_menu()}. {TOOLS_WEIGHT}',
+            '  메모리 목차는 안 실린다(규범은 실린다) — 네가 보고 있는 메모리 가운데 그 일에 드는 것만 봉투의 Materials 에 파일로 댄다.',
+            '  스킬(봉투의 「Kinds of work」 줄) —', *(f'    {line}' for line in (*menu().splitlines(), HOW))]
+
+
 def choose_lines(site, unknown, rows, served):
     """맡길 곳을 고르는 데 드는 줄들 — 자리 줄 · 도구마다 무게 둘과 러너 칸(`tool_rows` 의 것 · 로컬 서버가 띄운 모델 `served`) · 러너를 여는
-    법 · 먼저 받는 일 · 이 PC(`machine_line`) · 안 민 커밋(`ahead_line` — 있을 때만) · 다음 부름."""
+    법 · 먼저 받는 일 · -p 레인(`lane_lines`) · 이 PC(`machine_line`) · 안 민 커밋(`ahead_line` — 있을 때만) · 다음 부름."""
     lines = [f'· PAISETUP_SITE={unknown} 는 모르는 자리다 — 두 자리의 교집합으로 본다'] if unknown else []
     lines.append(f'자리 {site} (PAISETUP_SITE)' if site else '자리를 모른다 — 두 자리에 다 있는 칸만 남겼다. 설치기가 PAISETUP_SITE 를 심는다')
     lines.append(f'{"도구":<8}{"deep":<34}{"errand":<34}러너')
@@ -272,6 +288,7 @@ def choose_lines(site, unknown, rows, served):
     lines.append('칸이 - 면 그 도구는 이 자리에서 그 무게를 못 진다. 넘길 차례(fallback)는 러너가 스스로 따른다.')
     lines.append('러너 — ' + RUNNER_RULE)
     lines.append(takes_line())
+    lines += lane_lines(next(errand for tool, _, errand, _ in rows if tool == 'claude'))
     lines += [line for line in (machine_line(), ahead_line()) if line]
     return [*lines, NEXT_LINE]
 

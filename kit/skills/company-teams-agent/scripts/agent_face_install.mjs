@@ -4,6 +4,7 @@
 //   user 는 켠 사람의 회사 계정 id, call(url, {token, absentOk, …fetch 의 칸}) 은 답을 내거나 던지는 부름(absentOk 면 404 도 답이다), titles() · graph() 는 그 서비스의 토큰을, own() 은 제 Teams 의 앱을 지우는 토큰을 낸다
 //   await mine.versions()          깔린 앱의 판들 — 안 깔렸으면 []
 //   await mine.renew(zip, want)    깔린 것을 지우고 그 판을 깐다 — 깔린 판이 want 하나인 것을 읽고서야 돌아온다
+//   await mine.chat()              켠 사람과 에이전트의 1:1 방 열쇠
 //   await mine.remove()            지운다 — 안 깔린 것을 읽고서야 돌아온다
 // 못 했거나 됐는지 못 읽었으면 까닭을 들고 던진다.
 //
@@ -14,6 +15,7 @@ export const TITLES = 'https://titles.prod.mos.microsoft.com';
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const TAKEN_TRIES = 36, TAKEN_MS = 5000;         // 올린 꾸러미를 서버가 다 들이기까지
 const SEEN_TRIES = 20, SEEN_MS = 3000;           // 깔거나 지운 것이 깔린 앱 목록에 서기까지
+const CHAT_TRIES = 5;                            // 막 깐 앱의 1:1 방이 서기까지 — 틈은 SEEN_MS 다. 안 서면 부르는 쪽이 에이전트의 자격으로 연다
 
 const rest = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -67,6 +69,14 @@ export function installer({ clientId, user, call, titles, graph, own }) {
     if (!await until(SEEN_TRIES, SEEN_MS, async () => (now = await versions()).length > 0 && now.every((x) => x === want))) throw new Error(`올린 판은 ${want} 인데 깔린 판은 아직 ${now.join(' · ') || '없다'}`);
   }
 
+  async function chat() {
+    const [app] = await installs();
+    if (!app) throw new Error('깔린 앱 목록에 없다');
+    let got;
+    if (!await until(CHAT_TRIES, SEEN_MS, async () => (got = await call(`${mineAt}/${encodeURIComponent(app.id)}/chat`, { token: await graph(), absentOk: true })).ok)) throw new Error('1:1 방이 아직 안 섰다');
+    return (await got.json()).id;
+  }
+
   async function remove() {
     const ask = await server();
     const { acquisition } = await (await ask('/catalog/v1/users/titles/launchInfo', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -78,5 +88,5 @@ export function installer({ clientId, user, call, titles, graph, own }) {
     if (!await until(SEEN_TRIES, SEEN_MS, async () => !(await versions()).length)) throw new Error('지웠는데 깔린 앱 목록에 아직 있다');
   }
 
-  return { versions, renew, remove };
+  return { versions, renew, chat, remove };
 }

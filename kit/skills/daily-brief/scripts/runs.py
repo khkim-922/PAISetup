@@ -25,7 +25,7 @@ import unattended_link as L
 import store as S
 from brief_files import is_window, with_materials
 from brief_sheet import OPTION_MAX
-from brief_letter import own_words, promises_file
+from brief_letter import own_words
 from brief_tasks import Task, edited, tasks_of
 from task_kinds import ROOM, ROOM_NONE, ROOM_UNSURE, ROOM_WAITING, ROOM_WAITS, UNBOOKED, VIA_RUN, read_only
 from records import (ENDED, RUNNING, RUNS_KEEP_DAYS, STARTING, Unreadable, live, read_runs, task_outcome,
@@ -222,13 +222,10 @@ def launch(folder: pathlib.Path, key: str, entry: dict, go: list[Task], call) ->
 
 
 def deed_of(t: Task) -> dict | None:
-    """그 일을 모델 없이 끝낼 값 — 모델이 할 일이 남았으면 None: 물음에 답을 적으셨다(글을 그 답에 맞춰 다시 쓴다) · 메일의 글이 없다 · 글은 무엇을
-    붙였다고 하는데 붙임이 안 적혔다. 직접 고치신 글은 그대로 나가니 첫째와 셋째를 안 본다."""
+    """그 일을 모델 없이 끝낼 값 — 모델이 할 일이 남았으면 None: 물음에 답을 적으셨다(글을 그 답에 맞춰 다시 쓴다. 직접 고치신 글은 그대로 나간다) · 메일의 글이 없다."""
     if t.asked and not t.own:
         return None
     if t.row.letter and not t.body:
-        return None
-    if t.row.letter and not t.own and promises_file(t.body) and not (t.cells.files or t.row.carries):
         return None
     return t.deed
 

@@ -312,7 +312,7 @@ BAD = Kind("", VIA_NONE, "{written}")            # 꼴이 틀린 칸 — 적힌 
 # 올라온 보고의 카드에만 — 자료를 다 챙겨 둔 보고라 어느 쪽이든 다시 안 찾는다.
 REVIEW = Kind("검토 맡기기", VIA_RUN, "「{title}」 — 반대로도 편들어도 따져 검토서 한 장으로", cells=(("title", ""), ("mat", MAT_MARK)), field=REVIEW_FIELD,
               values=((VALUE_JOB, "「{title}」 — 양쪽에서 따져 검토서를 짓는다"), (VALUE_MAT, "{mat}"), (VALUE_HOW, REVIEW_SKILL)),
-              cons="반대하는 눈과 편드는 눈으로 따진 검토서 한 장 — 보통 5~10분, 아무에게도 안 나갑니다",
+              cons="반대하는 눈과 편드는 눈으로 따진 검토서 한 장 — 보통 10~15분, 내 메일로도 오고 다른 분께는 안 나갑니다",
               short="검토서", ready="검토를 맡기실 수 있습니다", go="검토 맡기기", head="검토서를 지었습니다", beside=True, read_only=True, run=FOR_REVIEW, labels=("결론", "검토서"), back="검토서 읽기")
 DIVE = Kind("같이 파고들기", VIA_TALK, "{say}", cells=(("say", ""), ("mat", MAT_MARK)), field=DIVE_FIELD, topped=True, values=((VALUE_MAT, "{mat}"),),
             ready="같이 파고드실 보고입니다", go="대화로 열기",
@@ -320,7 +320,7 @@ DIVE = Kind("같이 파고들기", VIA_TALK, "{say}", cells=(("say", ""), ("mat"
 # 회의의 카드마다 코드가 세운다(`brief_tasks.meeting_task`) — 보고를 짓는 모델은 안 적으니 칸 이름이 없고, 자료는 누르신 뒤에 모은다
 MEETING = Kind("회의 한 장", VIA_RUN, "「{title}」 — 들어가시기 전에 읽으실 한 장으로", cells=(*SPAN, ("title", "")), field="",
                values=((VALUE_JOB, "「{title}」 회의에 들어가시기 전에 읽으실 한 장을 짓는다"), WHEN, (VALUE_HOW, MEETING_SKILL)),
-               cons="여기까지 온 길 · 아직 문제인 것 · 놓치기 쉬운 것을 한 장으로 — 보통 5분, 아무에게도 안 나갑니다",
+               cons="여기까지 온 길 · 아직 문제인 것 · 놓치기 쉬운 것을 한 장으로 — 보통 10분, 내 메일로도 오고 다른 분께는 안 나갑니다",
                short="회의 한 장", ready="회의 한 장을 맡기실 수 있습니다", go="회의 한 장 만들기", head="회의 한 장을 지었습니다", beside=True, read_only=True, run=FOR_MEETING,
                labels=("한마디", "회의 한 장"), back="회의 한 장 읽기")
 

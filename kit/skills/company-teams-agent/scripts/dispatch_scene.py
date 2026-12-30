@@ -2,7 +2,8 @@
 
 부르는 꼴::
 
-    room = room_at(m, conv)                      # ``dispatch_route.Room`` — 파견이 간 방만 듣는다. 아니면 None 이고, 거기 글은 아무 대화에도 안 간다
+    room = room_at(m, conv)                      # ``dispatch_route.Room`` — 파견이 일하거나 승인을 기다리는 방이다. 아니면 None
+    name, bot = summoned(m, conv)                # 켠 사람이 제 계정으로 적은 「!이름 소환」 이면 그 에이전트, 아니면 None — 안 보낸 방에서 듣는 것은 이것뿐이다. ``bot`` 은 나의 에이전트면 ""
     stands(sheet, cfg)                           # 그 방에서 듣고 있나 — 켠 사람이 끈 방이면 거짓
     crowd(conv) · said(conv)                     # 여럿이 말하는 방인가 · 그 방에서 사람들이 한 말의 (선 때(초), 누가)
     got = scene(sheet, state, due, new)          # ``Scene`` — ``due`` 는 답할 글의 id 들, ``new`` 면 새 대화라 앞의 글도 싣는다
@@ -15,24 +16,25 @@ from dataclasses import replace
 from typing import NamedTuple
 
 import agent_marks as M
-import agent_posts as P
 import agent_settings as S
 import dispatch_book as B
 import dispatch_route as Q
 import teams_cache as T
+import teams_posts as P
 import teams_rooms as R
 import teams_send as D
 from agent_home import stands_in
 from agent_intro import owner_name
 from dispatch_files import placed
 from dispatch_place import GOT
-from dispatch_sheet import PROGRAM, WORKING, Sheet
+from dispatch_sheet import OFFERED, PROGRAM, WORKING, Sheet
 from teams_body import called_name
 from teams_shelf import shelf
 
 ORIGINAL_CHARS = 4000         # 답할 글과 그 글에 옮겨 온 글의 끝
 BEFORE = 20                   # 새 대화에 싣는 앞 글의 수
 ROW_CHARS, ALL_CHARS = 1500, 8000      # 함께 싣는 글 하나의 끝 · 그 합의 끝 — 답할 글은 여기 안 든다
+LEFT_OUT = "(이보다 앞의 못 본 글 {n}개는 여기 싣지 않았다)"
 ME = "너"
 ANSWERS = "({name}의 여쭘에 단 답장) "
 
@@ -58,7 +60,7 @@ def stands(sheet: Sheet, cfg: dict) -> bool:
 
 def _here(conv: str) -> list[T.Message]:
     there = stands_in(conv)
-    return sorted((m for m in R.shown(shelf.read().messages) if m.conv == there), key=lambda m: m.at)
+    return sorted((m for m in R.by_people(shelf.read().messages) if m.conv == there), key=lambda m: m.at)
 
 
 def crowd(conv: str) -> bool:
@@ -69,37 +71,64 @@ def said(conv: str) -> list[tuple[float, str]]:
     return [(m.at / 1000, m.by or m.sender) for m in _here(conv) if not Q.from_agent(m)]
 
 
+def summoned(m: T.Message, conv: str) -> tuple[str, str] | None:
+    if not m.mine or m.deleted or conv == R.SELF_CHAT or Q.from_agent(m) or D.by_hand(m.id) or not R.spoken_in(conv):
+        return None
+    faces = {**{x.name: x.bot for x in B.every()}, S.alias_of(conv): ""}      # 거둔 것도 이름으로 다시 부르신다
+    return next(((name, bot) for name, bot in faces.items() if M.summons(m.own, name)), None)
+
+
 def room_at(m: T.Message, conv: str) -> Q.Room | None:
     if m.conv == R.SELF_CHAT:             # 켠 사람의 메모다 — 에이전트는 못 들어가는 방이고, 시키는 말은 1:1 방에서 듣는다
         return None
     cfg = S.config()
-    sheets = [x for x in B.every() if x.conv == conv and x.state == WORKING and stands(x, cfg)]
+    sheets = [x for x in B.every() if x.conv == conv and x.state in (WORKING, OFFERED) and stands(x, cfg)]
     if not sheets:
         return None
     posts = {post: x.id for x in sheets for post in B.State.of(x.id).posts}
-    talking = Q.talks_with([x for x in _here(conv) if x.at < m.at], sheets, posts) if m.mine and not m.quoted and conv != R.SELF_CHAT else ""
+    working = [x for x in sheets if x.state == WORKING]      # 승인은 부르거나 답장한 말로만 받는다 — 옆 분께 하신 「좋아요」 가 허락이 되지 않는다
+    theirs = {post: id for post, id in posts.items() if any(x.id == id for x in working)}
+    talking = Q.talks_with([x for x in _here(conv) if x.at < m.at], working, theirs) if m.mine and not m.quoted and conv != R.SELF_CHAT else ""
     return Q.Room(sheets, S.alias_of(conv), D.by_hand(m.id), posts.get(m.quoted, ""), talking, B.HUB if conv == R.SELF_CHAT else "")
 
 
+class Picked(NamedTuple):
+    """이번 차례가 볼 것."""
+    here: list[T.Message]             # 그 방의 글 전부 — 선 차례대로
+    whose: dict[int, Sheet]           # 파견이 올린 글 → 그 파견
+    asked: dict[int, Sheet]           # 여쭌 글 → 여쭌 파견
+    fresh: list[T.Message]            # 이 대화가 못 본 글
+    among: list[T.Message]            # 곁에 실어 볼 글 — 못 본 글과, 요약한 뒤면 너의 마지막 답
+    answers: list[T.Message]          # 답할 글
+
+
 def scene(sheet: Sheet, state: B.State, due: list[int], new: bool) -> Scene:
+    got = _picked(sheet, state, due, new)
+    files = {m.id: placed(m, B.folder(sheet.id) / GOT) for m in got.answers}
+    by, words = _allowed(got.answers, sheet, got.whose)
+    last = got.answers[-1] if got.answers and crowd(sheet.conv) else None
+    return Scene("\n".join(_rows(got, sheet, {id: lines for id, (lines, _) in files.items()})), tuple(x for _, pictures in files.values() for x in pictures),
+                 max([state.seen, *(int(m.at) for m in (*got.among, *got.answers))]), last.id if last else 0, by, words)
+
+
+def _picked(sheet: Sheet, state: B.State, due: list[int], new: bool) -> Picked:
     here, sheets = _here(sheet.conv), B.every()
     whose = {post: x for x in sheets for post in B.State.of(x.id).posts}
     asked = {ask["id"]: x for x in sheets for ask in B.State.of(x.id).asks if ask["id"] and x.id != B.HUB}
     past = [m for m in here if m.id not in asked and not (m.id in whose and whose[m.id].id == sheet.id and not new)]
-    among = past[-BEFORE:] if new else [m for m in past if m.at > state.seen]
+    fresh = past if new else [m for m in past if m.at > state.seen]
+    among = fresh[-BEFORE:] if new else fresh
     if state.rested == B.RESTED and not new:      # 요약이 흘렸을 수 있다 — 너의 마지막 답은 그대로 다시 싣는다
         among = [*[m for m in here if m.id in whose and whose[m.id].id == sheet.id][-1:], *among]
-    answers = [m for m in here if m.id in due]
-    beside = _beside([x for x in among if x.id not in due], sheet, whose)
-    pictures: list[pathlib.Path] = []
-    for m in answers:
-        lines, shown = placed(m, B.folder(sheet.id) / GOT)
-        pictures += shown
-        beside[m.id] = _to_answer(m, sheet, whose, asked, lines)
-    by, words = _allowed(answers, sheet, whose)
-    last = answers[-1] if answers and crowd(sheet.conv) else None
-    return Scene("\n".join(beside[m.id] for m in here if m.id in beside), tuple(pictures), max([state.seen, *(int(m.at) for m in (*among, *answers))]),
-                 last.id if last else 0, by, words)
+    return Picked(here, whose, asked, fresh, among, [m for m in here if m.id in due])
+
+
+def _rows(got: Picked, sheet: Sheet, files: dict[int, list[str]]) -> list[str]:
+    """``files`` 는 답할 글 → 거기 붙은 그림과 파일을 어디에 두었나."""
+    beside = _beside([m for m in got.among if m.id not in files], sheet, got.whose)
+    left = sum(m.id not in beside and m.id not in files for m in got.fresh)
+    rows = beside | {m.id: _to_answer(m, sheet, got.whose, got.asked, files[m.id]) for m in got.answers}
+    return [*([LEFT_OUT.format(n=left)] if left else []), *(rows[m.id] for m in got.here if m.id in rows)]
 
 
 def _beside(among: list[T.Message], sheet: Sheet, whose: dict[int, Sheet]) -> dict[int, str]:

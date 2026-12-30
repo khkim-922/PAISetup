@@ -1,4 +1,4 @@
-"""미리 써 둔 답장 · 새 메일의 글을 읽어 고르실 말의 자리를 채우고, 덜 고르셨거나 표시가 깨졌거나 너무 긴 글은 안 보내게 막으며, 카드에 근거가 없는 수와 무엇을 붙였다고 하는 말을 찾아낸다. 꼴의 원본은 스킬 폴더의 `features/replies.md`
+"""미리 써 둔 답장 · 새 메일의 글을 읽어 고르실 말의 자리를 채우고, 덜 고르셨거나 표시가 깨졌거나 너무 긴 글은 안 보내게 막으며, 카드에 근거가 없는 수를 찾아낸다. 꼴의 원본은 스킬 폴더의 `features/replies.md`
 「글」이다.
 
 정하실 말의 꼴 — `{?짐작|다른 말|…}` 은 비서의 짐작이 먼저 서는 자리, `{?|말|말}` 은 근거가 없어 사람이 골라야 하는 자리다.
@@ -16,7 +16,6 @@ PICK_MAX = 200                                  # 메일의 글에서 고르시�
 FILL_OPEN = "위에서 고르신 말"                   # 아직 안 고르신 자리에 서는 말 — 고치신 글에 이것이 남았으면 다 안 정하신 글이다
 OWN_MAX = 20000                                 # 창에서 직접 고치신 메일 글 한 편의 글자 수 — 넘으면 글이 아니다
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
-PROMISED = re.compile(r"(?<!주신 )(?<!하신 )(?:(?:첨부|동봉)(?:해|하여|로)?\s*(?:드리|드립|보내|보냅|보냈|합니다|했습니다|하였습니다|하오니)|붙임\s*(?:과|와|자료|파일)|(?:첨부|붙임|동봉)\S*\s*참[조고])")   # 붙인 것이 있다고 하는 말
 AFTERNOON = re.compile(r"\b(1[3-9]|2[0-3]):\d\d")   # 근거의 「14:00」 은 글의 「2시」 와 같은 수다
 
 
@@ -83,15 +82,17 @@ def own_words(words: object) -> str | None:
     return text if 0 < len(text) <= OWN_MAX and CHOICE_OPEN not in text and FILL_OPEN not in text else None
 
 
+WEEKDAY = re.compile(r"\([월화수목금토일]\)")
+
+
 def bare(text: str) -> str:
-    """견줄 꼴 — 글자와 수만."""
-    return "".join(re.findall(r"[0-9A-Za-z가-힣]", text)).casefold()
+    """견줄 꼴 — 글자와 수만. 괄호 속 요일은 걷고, 수 안의 점(「1.5억」)은 둔다."""
+    return "".join(re.findall(r"[0-9A-Za-z가-힣]|(?<=\d)\.(?=\d)", WEEKDAY.sub("", text))).casefold()
 
 
 def same_word(a: str, b: str) -> bool:
-    """같은 답인가 — 수가 같거나(「28일 11시」 · 「28일(월) 11시」), 한쪽이 다른 쪽을 품었다(「받겠습니다」 · 「그 안을 받겠습니다」)."""
-    one, two = bare(a), bare(b)
-    return bool(one and two) and (one in two or two in one or numbers_in(a) == numbers_in(b) != set())
+    """같은 답인가 — 요일 · 문장 부호 · 빈칸만 달라야 같다(「28일 11시」 · 「28일(월) 11시」). 한쪽이 다른 쪽을 품은 것은 반대말이기도 하다(「받겠습니다」 · 「못 받겠습니다」)."""
+    return bare(a) == bare(b) != ""
 
 
 def same_question(options: tuple[str, ...], choice: Choice) -> bool:
@@ -103,11 +104,6 @@ def same_question(options: tuple[str, ...], choice: Choice) -> bool:
 def numbers_in(text: str) -> set[float]:
     """글에 선 수들 — 쉼표를 걷은 값."""
     return {float(x.replace(",", "")) for x in NUMBER.findall(text)}
-
-
-def promises_file(text: str) -> bool:
-    """글이 무엇을 붙였다고 하나 — 받은 첨부를 가리키는 말(「첨부해 주신 자료」)은 아니다."""
-    return PROMISED.search(text) is not None
 
 
 def unseen_numbers(letter: Letter, card: str) -> list[str]:

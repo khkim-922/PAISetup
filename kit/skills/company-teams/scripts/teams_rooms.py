@@ -4,7 +4,8 @@
 
     conv, names = people_in("나", messages, rooms)   # (방 열쇠, 사람이 알아볼 그 방의 이름) — 캐시에 없는 방이면 Refused
     conv = room_key(room)                            # 사람이 부른 말을 방 열쇠로
-    here = posted(messages)                          # 사람이 올린 글 — 글자나 파일 이름을 보일 수 있는 것은 shown, 나머지는 wordless
+    here = posted(messages)                          # 방에 지금 서 있는 것 — Teams 가 남긴 통화 기록도 든다. 어느 방이 있나는 이것으로 본다
+    said = by_people(messages)                       # 그 가운데 사람이 올린 글 — 글자나 파일 이름을 보일 수 있는 것은 shown, 나머지는 wordless
     ids = ids_in(conv, messages, rooms)              # 그 방 사람의 이름 → 회사 계정 id
     when = stamp(message.at)                         # 앱 화면과 같은, 이 PC 의 시각
 """
@@ -38,17 +39,22 @@ def stamp(ms: float) -> str:
 
 
 def posted(ms: list[T.Message]) -> list[T.Message]:
-    """사람이 올려 지금도 서 있는 글 — 글자가 없는 그림 · 파일도 든다."""
+    """지금 방에 서 있는 것 — 사람이 올린 글과, 통화 · 녹화 · 전사가 남긴 기록. 아무도 말하지 않은 회의의 방은 기록으로만 선다."""
     return [m for m in ms if not m.deleted and not m.kind.startswith(SYSTEM_PREFIX) and (m.text or not m.kind.startswith(CALL_PREFIX))]
 
 
+def by_people(ms: list[T.Message]) -> list[T.Message]:
+    """사람이 올린 글 — 글자가 없는 그림 · 파일도 든다. 통화 기록은 ``teams_calls`` 가 읽는다."""
+    return [m for m in posted(ms) if not m.raw]
+
+
 def shown(ms: list[T.Message]) -> list[T.Message]:
-    return [m for m in posted(ms) if m.text or m.files]
+    return [m for m in by_people(ms) if m.text or m.files]
 
 
 def wordless(ms: list[T.Message]) -> list[T.Message]:
-    """그 가운데 보일 것이 없는 글 — 그림이거나, 이름을 못 읽은 파일이다."""
-    return [m for m in posted(ms) if not m.text and not m.files]
+    """사람이 올린 글 가운데 보일 것이 없는 것 — 그림이거나, 이름을 못 읽은 파일이다."""
+    return [m for m in by_people(ms) if not m.text and not m.files]
 
 
 def _bare(text: str) -> str:

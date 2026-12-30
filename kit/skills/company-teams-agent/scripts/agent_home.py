@@ -8,18 +8,25 @@
     called()                   # 사람에게 말할 그 방의 이름
     stands_in(conv)            # 그 열쇠의 글이 실제로 서 있는 방
     learned(conv)              # 에이전트와의 1:1 방인가 — 처음 본 방이면 적는다
-    owner()                    # 켠 사람의 회사 계정 id — 캐시에 제 글이 없거나 못 읽었으면 ""
+    owner(bot)                 # 켠 사람의 회사 계정 id — 등록할 때 로그인한 계정이고, 장부에 없으면 캐시의 제 글에서 읽는다. 둘 다 없으면 ""
+    got = chat(bot, wait_s)    # 켠 사람과 그 에이전트의 1:1 방(``teams_graph.Outcome``) — state 가 there 면 body["id"] 가 열쇠, 아니면 why 가 까닭이다. 없으면 열고 wait_s 초까지 서기를 기다린다. 망을 쓴다
     blocked(bot)               # Teams 가 그 에이전트와의 1:1 방을 막아 두었나 — 치는 중 표시를 보내 본다. 방이 없거나 못 물었으면 거짓
-    settle()                   # 그 1:1 방을 찾거나 열어 적는다 — 망을 쓴다. 등록한 뒤와 지켜보는 손이 뜰 때 부른다
+    Opener().tick()            # 1:1 방이 아직 없으면 연다 — 지켜보는 손이 판마다 부르고, 안 될수록 드물게 해 본다
 """
 
 from __future__ import annotations
+
+import time
 
 import agent_settings as S
 import teams_bot as C
 import teams_cache as T
 import teams_rooms as R
+from teams_graph import Outcome
 from teams_shelf import shelf
+
+SEEN_S = 3                                  # 연 방이 섰나를 다시 묻는 틈
+FIRST_GAP_S, LAST_GAP_S = 30, 3600          # 못 연 방을 다시 여는 틈 — 안 될 때마다 두 배로 는다
 
 
 def registered() -> bool:
@@ -47,7 +54,9 @@ def learned(conv: str) -> bool:
     return True
 
 
-def owner() -> str:
+def owner(bot: str = "") -> str:
+    if who := C.registrant(bot).get("id"):
+        return who
     try:
         return next((m.by for m in reversed(shelf.read().messages) if m.mine and m.by), "")
     except T.CacheError:
@@ -55,14 +64,28 @@ def owner() -> str:
 
 
 def blocked(bot: str) -> bool:
-    who = owner()
-    conv = C.open_own(bot, who) if who else ""
-    return bool(conv) and C.blocked(C.post(bot, conv, {"type": "typing"}))
+    got = chat(bot)
+    return got.state == "there" and C.blocked(C.post(bot, got.body["id"], {"type": "typing"}))
 
 
-def settle() -> None:
-    if not registered() or home() != R.SELF_CHAT:
-        return
-    who = owner()
-    conv = C.open_own("", who) if who else ""
-    S.note(f"home {'ok' if conv and learned(conv) else 'not yet'}")
+def chat(bot: str, wait_s: float = 0) -> Outcome:
+    if not bot and (conv := home()) != R.SELF_CHAT:
+        return Outcome("there", body={"id": conv})
+    end = time.monotonic() + wait_s
+    while (got := C.open_own(bot, owner(bot))).state != "there" and time.monotonic() < end:
+        time.sleep(SEEN_S)
+    if got.state == "there" and not bot:
+        learned(got.body["id"])
+    S.note("home ok" if got.state == "there" else f"home not yet {got.state} {got.why}")
+    return got
+
+
+class Opener:
+    def __init__(self) -> None:
+        self._next, self._gap = 0.0, FIRST_GAP_S
+
+    def tick(self) -> None:
+        if time.monotonic() < self._next or home() != R.SELF_CHAT:
+            return
+        chat("")
+        self._next, self._gap = time.monotonic() + self._gap, min(self._gap * 2, LAST_GAP_S)

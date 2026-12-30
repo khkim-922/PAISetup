@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+import contextlib
+
 import agent_home as H
 import agent_settings as S
 import teams_bot as C
@@ -26,19 +28,16 @@ HELLO = LINE + """
 
 - **여기서는** 그냥 적으시면 됩니다. 이 PC 의 AI 에게 시키신 것처럼 찾고, 만들고, 보냅니다.
 - **다른 방에 보내기:** 「노무 문의 방에 안내 에이전트 보내서 사규 폴더 보고 답하게 해 줘」. 조건을 바꾸거나 거두는 것도 여기서 말로 하시면 됩니다.
-- 제가 듣는 것은 이 채팅과, 여기서 보내신 방뿐입니다. 보내신 방에서는 「!{name} 이 얘기 정리해 줘」처럼 부르시면 됩니다.
+- **그 방에서 바로 부르기:** 아무 방에나 「!{name} 소환」이라고 적으시면 들어가서 무엇을 할지 여쭙니다.
+- 그 밖에 제가 듣는 것은 이 채팅과 보내신 방뿐입니다. 보내신 방에서는 「!{name} 이 얘기 정리해 줘」처럼 부르시면 됩니다.
 - 보낸 에이전트가 막히면 여기서 여쭙니다. 하던 것을 끊으시려면 그 방에 「멈춰」라고 적어 주세요."""
 
 
-def _name(bot: str, conv: str) -> str:
-    return C.face_name(bot) or S.alias_of(conv)
-
-
 def owner_name() -> str:
-    try:
-        return next((called_name(m.sender) for m in reversed(shelf.read().messages) if m.mine and m.sender), "")
-    except T.CacheError:
-        return ""
+    with contextlib.suppress(T.CacheError):
+        if name := next((called_name(m.sender) for m in reversed(shelf.read().messages) if m.mine and m.sender), ""):
+            return name
+    return called_name(C.registrant("").get("name", ""))      # 이 PC 에 제 글이 아직 없어도 인사는 한다
 
 
 def spoke(bot: str, conv: str) -> bool:
@@ -48,7 +47,7 @@ def spoke(bot: str, conv: str) -> bool:
 def introduced(bot: str, conv: str, text: str) -> str:
     if spoke(bot, conv) or not (owner := owner_name()):
         return text
-    return f"{LINE.format(owner=owner, name=_name(bot, conv))}\n{text}"
+    return f"{LINE.format(owner=owner, name=C.face_name(bot))}\n{text}"
 
 
 def hello() -> str:

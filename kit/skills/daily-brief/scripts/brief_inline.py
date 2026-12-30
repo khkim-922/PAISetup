@@ -16,7 +16,6 @@ NUMBER_LINK = re.compile(rf"\[\s*({UNID_HEX})?\s*\]\(mail:({UNID_HEX})\)")   # �
 UNID_ONLY_LINK = "메일"                         # 그 링크가 서는 글
 APPROVAL = re.compile(rf"^{APPROVAL_ID}$")
 OVER = re.compile(r"\{!([^{}\n]{1,40})\}")         # 붉은 표지(기한 지남 · 반려) — 사람별의 그 일 곁에도 단다
-OVERDUE = "지남"                                 # 그 가운데 기한이 지났다고 말하는 것이 드는 글
 PILL = re.compile(r"\{!?([^{}\n]{1,40})\}")        # 표지 하나 — 붉은 것이든 회색이든
 
 # 링크 글의 한 글자 — 대괄호 밖의 글자, 또는 속에 대괄호가 없는 대괄호 한 묶음. 메일 · 사람 · 방 · 절 링크가 다 이 꼴로 글을 읽는다

@@ -7,7 +7,7 @@ import hashlib
 import pathlib
 import re
 from collections.abc import Iterator
-from dataclasses import asdict
+from dataclasses import asdict, fields
 
 import cli
 import store as S
@@ -18,7 +18,7 @@ from meeting_sources import BEFORE, MAIL, MET, Source
 from waited import held
 
 SHELF, RECORD, SHEET, DRAFT = "meetings", "meeting.json", "자료.md", "회의 한 장.md"
-AGAINST = "맞댈 글.md"
+AGAINST, TO_LAY = "맞댈 글.md", "앉힐 글.md"
 MINUTES, MINUTES_TEXT, MINUTES_PAGE = "회의록", "회의록.md", "minutes.html"      # 스킬 meeting-minutes 가 그 회의의 회의록을 두는 폴더 · 점검을 지난 회의록의 글 · 그 메일 본문
 ID = re.compile(r"^\d{8}-\d{4}-[0-9a-f]{6}$")
 
@@ -37,9 +37,14 @@ def load(folder: pathlib.Path, key: str) -> Bundle | None:
     """남겨 둔 묶음 — 없거나 꼴이 아니면 None."""
     try:
         got = S.read_json(place_of(folder, key) / RECORD) if ID.match(key) else None
-        return None if got is None else Bundle(**{**got, "meeting": Meeting(**got["meeting"]), "sources": [Source(**s) for s in got["sources"]]})
+        return None if got is None else Bundle(**{**known(Bundle, got), "meeting": Meeting(**got["meeting"]), "sources": [Source(**known(Source, s)) for s in got["sources"]]})
     except (S.Unreadable, TypeError, KeyError):
         return None
+
+
+def known(kind: type, cells: dict) -> dict:
+    """그 갈래가 아는 칸만 — 앞선 판이 남긴 묶음도 읽혀, 지어 둔 글이 댄 번호가 이어진다."""
+    return {k: v for k, v in cells.items() if k in {f.name for f in fields(kind)}}
 
 
 def save(folder: pathlib.Path, b: Bundle) -> pathlib.Path:

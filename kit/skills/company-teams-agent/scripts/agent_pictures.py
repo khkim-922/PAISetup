@@ -15,8 +15,8 @@ from __future__ import annotations
 import pathlib
 import time
 
-import agent_posts as P
 import teams_cache as T
+import teams_posts as P
 import agent_picture_cache as S
 from teams_shelf import shelf
 

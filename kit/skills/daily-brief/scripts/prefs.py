@@ -44,7 +44,7 @@ NO_TITLE = "이름 없는 일"
 WHERE_TALK = "대화에서"
 UNID32 = re.compile(UNID_HEX)
 MARK_OF = {"done": MARK_DONE, "reopen": MARK_OPEN}      # 동사 → 창의 표시
-MAIL_HELP = "그 일의 메일 번호(32자리) — 보고 줄의 「일:」 칸, 없으면 그 줄의 첫 메일 링크"
+MAIL_HELP = "그 일의 메일 번호(32자리) — 보고 줄의 「일:」 칸, 없으면 그 줄에 하나뿐인 메일 링크"
 
 
 # ── 동사 — 동사마다 맞춤을 고치고 한 일의 말을 낸다(못 하면 `cli.Stop`) ─────────────────────

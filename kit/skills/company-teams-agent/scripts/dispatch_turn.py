@@ -3,7 +3,7 @@
 부르는 꼴::
 
     got = ready(sheet, state)                    # ``Ready`` — 앱 · 자리 · 조건 · 새 대화인가. 못 띄우면 까닭을 든 ``Failed`` 나 ``NoPlace``
-    end = go(sheet, state, got, doing, text, pictures, by, answered, named)      # 끝날 때까지 돈다. ``doing`` 은 ``dispatch_run.Run`` — 밖에서 멈춘다
+    end = go(sheet, state, got, doing, text, pictures, by, answered, named, midway)      # 끝날 때까지 돈다. ``doing`` 은 ``dispatch_run.Run`` — 밖에서 멈춘다
     end, said = aside(sheet, state, doing, text, most)      # 하던 대화에 방에 안 서는 말 하나 — ``most`` 초를 넘으면 끊는다
 
 자식의 환경에 어느 파견의 차례이고 누구의 말로 열렸는지를 적는다(``WHO`` · ``BY`` — 켠 사람이면 ``dispatch_book.BY_OWNER``, 제작자면 그 계정). 파견 명령(``dispatch_command``)이 그것으로 가르고, 비었으면 거절한다.
@@ -52,7 +52,9 @@ def ready(sheet: Sheet, state: B.State) -> Ready:
 
 def seat_of(sheet: Sheet, got: Ready) -> str:
     owner, mine = owner_name() or MINE, S.config().get("mine", "")
-    return _by_name(D.commander(sheet, owner, DISPATCH, mine) if sheet.id == B.HUB else D.seat(sheet, owner, _stands(sheet, got), opened(sheet, got.terms), mine))
+    if sheet.id == B.HUB:
+        return _by_name(D.commander(sheet, owner, DISPATCH, mine))
+    return _by_name(D.seat(sheet, owner, _stands(sheet, got), opened(sheet, got.terms), mine, D.HELPER if B.helps(sheet) else D.ROLE))
 
 
 def _stands(sheet: Sheet, got: Ready) -> dict[str, str]:
@@ -73,7 +75,7 @@ def moved(changed: dict[str, str], sheet: Sheet, got: Ready) -> list[str]:
 
 
 def go(sheet: Sheet, state: B.State, got: Ready, doing: Run, text: str, pictures: Sequence[pathlib.Path], by: str, answered: Callable[[str], None],
-       named: Callable[[str], None]) -> End:
+       named: Callable[[str], None], midway: Callable[[str], None] = lambda _: None) -> End:
     seat, at = seat_of(sheet, got), B.folder(sheet.id) / SEAT
     at.write_text(seat, encoding="utf-8", newline="\n")
     session = str(uuid.uuid4()) if got.new else state.session
@@ -84,7 +86,7 @@ def go(sheet: Sheet, state: B.State, got: Ready, doing: Run, text: str, pictures
         G.placed(got.terms.gate)
     env = {**got.terms.env(W.env(got.tool)), WHO: sheet.id, BY: by}
     given = got.terms.options.stdin((got.tool.opens(seat) if got.new else "") + text)
-    return doing.launch(line, W.tries(got.tool, cli, sheet.model, sheet.effort), given.encode("utf-8"), got.place.cwd, env, got.new, answered, named, pictures)
+    return doing.launch(line, W.tries(got.tool, cli, sheet.model, sheet.effort), given.encode("utf-8"), got.place.cwd, env, got.new, answered, named, pictures, midway)
 
 
 def aside(sheet: Sheet, state: B.State, doing: Run, text: str, most: float) -> tuple[End, str]:

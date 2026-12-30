@@ -1,4 +1,4 @@
-"""다 지은 회의 한 장을 화면으로 그린다 — 절마다 어떤 모양으로 서나, 해석과 「자세히」의 모양, 표, 근거 링크를 몇 개까지 펴고 몇 통부터 한 이름으로 접나가 여기서 정해진다. 쓰는 약속은
+"""다 지은 회의 한 장을 화면으로 그리고, 아뜰리에가 종이 한 장에 앉힐 글로 바꾼다 — 절마다 어떤 모양으로 서나, 해석과 「자세히」의 모양, 표, 근거 링크를 몇 개까지 펴고 몇 통부터 한 이름으로 접나가 여기서 정해진다. 쓰는 약속은
 `SKILL.md` 「한 장의 꼴」이 든다. 겉은 검토서와 같은 틀(스킬 daily-brief 의 `paper_text`)이다. 근거의 번호(`{M3 F1}`)는 사람이 부르는 이름과 여는 길로 바꿔 세우고, 확인한 범위는 글이 아니라 묶음의 기록에서 짓는다."""
 
 from __future__ import annotations
@@ -13,16 +13,17 @@ from html import escape
 from letter_files import for_reader
 from mail_lines import bare as bare_subject
 from meeting_bundle import Bundle
-from meeting_draft import DEEPER, GONE, LEFT, MORE, QUIET, READING, SETTLES, SHOWN, STUCK, THINK, TRAP, WAY, Item, Line, Page, line_of
+from meeting_draft import DEEPER, GONE, LEFT, MORE, QUIET, READING, REFS, SETTLES, SHOWN, STUCK, THINK, TRAP, WAY, Item, Line, Page, line_of
 from meeting_find import DATED, day_said, heard
 from meeting_sources import BESIDE, EVENT, FILE, MAIL, MET, TALK, WEB, Source, day_word
-from paper_text import fold, framed, row, table, words
+from paper_text import HEAD, fold, framed, kind_of, row, table, words
 from render_base import mail_url
 
 MAILS = "메일"                                    # 제목이 저마다 다른 메일을 접은 이름
 LINKS_MOST, SAME_LEAST = 6, 3                    # 한 줄에 풀어 세우는 근거의 수 · 넘쳤을 때 한 이름으로 접는 같은 제목의 메일의 수
 PACKS = itertools.count(1)                       # 접은 근거마다의 번호 — 같은 메일들을 두 번 대도 제 목록을 연다
-KIND = "회의 한 장"
+SHORT_MOST = 2                                   # 종이의 한 줄에 풀어 세우는 근거의 수 — 거기서는 눌러 열 것이 없어 누구의 언제 말인가만 선다
+KIND, SCOPE = "회의 한 장", "확인한 범위"
 SIGNED = str.maketrans({"-": "−", "*": "×", "/": "÷"})   # 화면에 서는 셈의 부호
 
 
@@ -133,42 +134,45 @@ def weighed(b: Bundle, items: list[Item]) -> str:
 DRAWS = {WAY: turns, STUCK: weighed, TRAP: weighed, QUIET: listed, MORE: weighed, THINK: listed, GONE: listed}
 
 
-def header(b: Bundle) -> str:
-    """머리 — 회의의 이름 · 때와 곳 · 같은 때에 겹친 일정 · 모이는 분들."""
+def seats(b: Bundle) -> list[str]:
+    """회의의 이름 아래 설 줄들 — 때와 곳 · 같은 때에 겹친 일정 · 모이는 분들."""
     m = b.meeting
-    others = [b.call(p["name"]) for p in m.people if p["name"] not in (b.me.get("name"), m.organizer)]
+    others = [b.call(p["name"], p.get("email", "")) for p in m.people if p["name"] not in (b.me.get("name"), m.organizer)]
     host = f"{b.call(m.organizer)}(부르신 분)" if m.organizer and m.organizer != b.me.get("name") else ""
     who = " · ".join(filter(None, [host, *others[:8]])) + (f" 외 {len(others) - 8}분" if len(others) > 8 else "")
-    rows = filter(None, (" · ".join(filter(None, (day_said(m), m.place))), " · ".join(b.clash), who))
-    return f"<header><p>{KIND}</p><h1>{escape(m.title)}</h1>{''.join(f'<p>{escape(x)}</p>' for x in rows)}</header>"
+    return [x for x in (" · ".join(filter(None, (day_said(m), m.place))), " · ".join(b.clash), who) if x]
+
+
+def header(b: Bundle) -> str:
+    """머리 — 회의의 이름과 그 아래 줄들."""
+    return f"<header><p>{KIND}</p><h1>{escape(b.meeting.title)}</h1>{''.join(f'<p>{escape(x)}</p>' for x in seats(b))}</header>"
 
 
 def scope(b: Bundle, p: Page) -> str:
-    """확인한 범위 — 언제 · 무엇을 봤고 무엇을 못 봤고 무엇을 뺐나. 묶음의 기록에서 짓는다. 번호뿐인 「싣지 않은 것」은 적으면 안 되는 자료라 화면에 안 선다."""
+    """확인한 범위 — 무엇을 보고 못 봤고 무엇을 뺐나. 번호뿐인 「싣지 않은 것」은 적으면 안 되는 자료라 화면에 안 선다."""
     left = [x for x in p.parts.get(LEFT, []) if not x.head.bare()]
-    rows = [b.span, reached(b), f"본 것 — {looked(b)}", f"못 연 것 — {shut}" if (shut := unopened(b, p.hidden())) else "", *map(heard, b.lost), f"이름이 비슷한 다른 채팅방은 읽지 않았습니다 — {' · '.join(b.rooms)}" if b.rooms else ""]
-    return "".join(f"<p>{escape(x)}</p>" for x in rows if x) + (f"<p><b class=\"tag\">{LEFT}</b></p>" + "".join(f"<p>{told(b, x.head)}</p>" for x in left) if left else "")
+    return "".join(f"<p>{escape(x)}</p>" for x in scoped(b, p)) + (f"<p><b class=\"tag\">{LEFT}</b></p>" + "".join(f"<p>{told(b, x.head)}</p>" for x in left) if left else "")
 
 
-def read_early(b: Bundle) -> list[Source]:
-    """본 폭의 앞에서 골라 읽은 메일들."""
-    return [s for s in b.kind(MAIL) if s.text and s.day and s.day < b.since]
+def scoped(b: Bundle, p: Page) -> list[str]:
+    """무엇을 봤고 무엇을 못 봤나의 줄들 — 묶음의 기록에서 짓는다."""
+    rows = [f"본 것 — {looked(b)}", f"못 연 것 — {shut}" if (shut := unopened(b, p.hidden())) else "", *map(heard, b.lost), f"이름이 비슷한 다른 채팅방은 읽지 않았습니다 — {' · '.join(b.rooms)}" if b.rooms else ""]
+    return [x for x in rows if x]
 
 
-def reached(b: Bundle) -> str:
-    """본 폭의 앞에서 무엇을 골라 읽었나 — 이 회의의 메일은 수와 폭을 대고, 다른 말로 찾아 읽은 것은 따로 센다."""
-    read = read_early(b)
-    days = sorted(s.day for s in read if s.early)
-    first, last = (day_word(dt.date.fromisoformat(x)) for x in (days[0], days[-1])) if days else ("", "")
-    return " · ".join(filter(None, (f"그 앞에 오간 이 회의의 메일은 {len(days)}통을 골라 읽었습니다({first}{f'~{last}' if last != first else ''})" if days else "",
-                                    f"다른 말로 찾은 그 앞의 메일을 {len(read) - len(days)}통 {'더 ' if days else ''}읽었습니다" if len(read) > len(days) else "")))
+def built_from(b: Bundle) -> str:
+    """언제까지 온 무엇으로 지었나 — 한 구절."""
+    upto = f"{day_word(dt.date.fromisoformat(b.seen[:10]))} {b.seen[11:]}까지 온 메일과 " if b.seen else ""
+    return f"{upto}일정 · 문서로 지었습니다"
 
 
 def looked(b: Bundle) -> str:
     """본 것을 갈래마다 센 말. 제목만 본 문서는 수만 댄다 — 다른 일의 문서 이름을 회의에 들고 들어가실 까닭이 없다."""
     mails, docs, past, web, met = b.kind(MAIL), b.docs(), sum(1 for s in b.kind(EVENT)[1:] if s.head != BESIDE), len(b.kind(WEB)), len(b.kind(MET))
     heads, read, waits = sum(1 for s in mails if not s.text and not s.lost), sum(1 for s in docs if s.text), sum(1 for s in docs if s.waits)
-    return " · ".join(filter(None, (f"메일 {sum(1 for s in mails if s.text)}통의 글", f"제목만 본 메일 {heads}통" if heads else "", f"문서 {read}건의 글" if read else "", f"제목만 본 문서 {waits}건" if waits else "",
+    days = sorted(s.day for s in mails if s.text and s.day)
+    reach = "~".join(dict.fromkeys(day_word(dt.date.fromisoformat(x)) for x in (days[0], days[-1]))) if days else ""
+    return " · ".join(filter(None, (f"메일 {sum(1 for s in mails if s.text)}통의 글{f'({reach})' if reach else ''}", f"제목만 본 메일 {heads}통" if heads else "", f"문서 {read}건의 글" if read else "", f"제목만 본 문서 {waits}건" if waits else "",
                                    f"지난 회의록 {met}건" if met else "", "회의 채팅방" if any(s.text for s in b.kind(TALK)) else "", f"지난 일정 {past}건" if past > 0 else "", f"회사 밖의 쪽 {web}곳" if web else "")))
 
 
@@ -186,10 +190,42 @@ def body(b: Bundle, p: Page) -> str:
     """`<main>` 안의 HTML."""
     first = f'<p class="verdict">{words(p.title.text)}{cited(b, p.title)}</p>' + "".join(f"<p>{told(b, x)}</p>" for x in p.top)
     out = [header(b), row("한마디로", first), *(row(n, DRAWS[n](b, p.parts[n]), "turn" if n in (STUCK, TRAP) else "") for n in SHOWN if p.parts.get(n)),
-           row("확인한 범위", fold(f"{day_word(dt.date.fromisoformat(b.since))}부터 {day_word(dt.date.fromisoformat(b.made[:10]))} {b.made[11:]}까지 온 메일과 일정 · 문서로 지었습니다{' — 그 앞의 메일은 골라 읽었습니다' if read_early(b) else ''}", "", scope(b, p)))]
+           row(SCOPE, fold(built_from(b), "", scope(b, p)))]
     return '<article class="points meeting">\n' + "\n".join(x for x in out if x) + "\n</article>"
 
 
 def page(b: Bundle, p: Page) -> str:
     """여는 HTML 한 장."""
     return framed(f"{b.meeting.title} — {KIND}", body(b, p))
+
+
+# ── 앉힐 글 ─────────────────────────────────────────────────────────────────
+
+def to_lay(b: Bundle, p: Page, text: str) -> str:
+    """아뜰리에가 한 장에 앉힐 글 — 지은 글 그대로에 회의의 머리 줄을 세우고, 근거의 번호를 짧은 말(「노은채 12/24」)로 바꾼다. 표의 근거는 표 아래 한 줄에 모으고, 싣지 않은 것은 걷고, 확인한 범위를 끝에 단다."""
+    out, under_table, shown = [], [], True
+    for raw in [*text.splitlines(), ""]:
+        kind = kind_of(raw)
+        level, name = HEAD.match(raw).groups() if kind == "head" else ("", "")
+        shown = name.strip() != LEFT if level in ("#", "##") else shown
+        if under_table and kind != "row":
+            out += ["", f"표의 근거{short(b, under_table)}", ""]
+            under_table = []
+        if not shown:
+            continue
+        if kind == "row":
+            under_table.append(line_of(raw))
+            out.append(REFS.sub("", raw))
+        else:
+            out.append(REFS.sub("", raw).rstrip() + ("" if level == "#" else short(b, [line_of(raw)])))
+        if level == "#":                         # 한마디의 근거는 본문이 든다
+            out += ["", " · ".join([b.meeting.title, *seats(b)]), ""]
+    return "\n".join([*out, f"## {SCOPE}", *(f"- {x}" for x in (built_from(b), *scoped(b, p)))]) + "\n"
+
+
+def short(b: Bundle, lines: list[Line]) -> str:
+    """줄들의 근거를 종이에 설 짧은 말로 — `SHORT_MOST` 를 넘으면 나머지는 수만 대고, 셈한 수면 그 식까지 댄다. 근거가 없으면 빈 글."""
+    names = list(dict.fromkeys(s.label for x in lines for r in x.refs if (s := b.of(r))))
+    more = f" 외 {len(names) - SHORT_MOST}건" if len(names) > SHORT_MOST else ""
+    said = [*filter(None, [" · ".join(names[:SHORT_MOST]) + more]), *dict.fromkeys(s.translate(SIGNED) for x in lines for s in x.sums)]
+    return f" ({' · '.join(said)})" if said else ""

@@ -24,7 +24,7 @@ from agent_run import Failed
 from dispatch_place import Place
 from dispatch_sheet import APPS, AS_OWNER, CALLED, EMPTY, HELPERS, ISSUES, LIGHT, MINE, NONE, OTHERS, OWNER, SEP, SHELL, WEB, Sheet
 from launch_options import ALL, Conditions, Options, Skills, but, only, options
-from skill_kinds import UNKNOWN, chosen, menu, picks, table, told
+from skill_kinds import DROP, UNKNOWN, chosen, menu, picks, table, told
 from teams_rooms import SELF_CHAT
 
 GIT_OPENED = ("status", "diff", "log", "show", "add", "commit")      # 제 워크트리에서 여는 것
@@ -83,6 +83,7 @@ def _skills(sheet: Sheet) -> Skills:
         return sheet.skills
     kind, words = sheet.skills
     names, unknown = chosen(words)
+    unknown += [w for w in words if w.startswith(DROP)]      # 파견서는 빼는 말을 「빼고 다」 로 따로 적는다
     if unknown:
         raise Failed(f"{UNKNOWN.format(words=SEP.join(unknown))}\n{menu()}")
     if kind == "only":

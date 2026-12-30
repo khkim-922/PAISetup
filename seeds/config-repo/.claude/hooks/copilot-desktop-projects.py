@@ -9,6 +9,9 @@
 `project_trust_revisions`)로 나뉘어 서고, 사이드바 차례(`app_state` 의 `project-order`)가 있으면 그 끝에 붙는다. 실행 가능한
 저장소 설정이 없고 미래 설정 신뢰가 선 저장소는 Copilot 의 빈 설정 해시로 현재 trust grant 도 심는다.
 
+**git 저장소가 아닌 뿌리는 폴더(`container_kind` = `folder`)로 심는다.** 앱은 `repository` 로 선 자리에 `.git` 이 없으면 세션을 안
+연다. 그렇게 선 줄은 폴더로 고친다. 거꾸로 폴더가 나중에 저장소가 되면 앱이 스스로 저장소로 올려, 여기서 안 한다.
+
 **안 쓰는 것.**
   - 앱이 떠 있을 때(`GitHub Copilot\\github.exe`) · 떠 있나를 못 가렸을 때 · 윈도 밖
   - `data.db` 가 아직 없을 때(없는 DB 를 새로 짓지 않는다 — 앱 첫 실행 뒤 다음 설치가 심는다)
@@ -40,6 +43,7 @@ DEFAULT_GITHUB_HOST = 'github.com'
 DEFAULT_BRANCH = 'main'
 FILE_URI_PREFIX = 'file:///'
 PROJECT_ORDER_KEY = 'project-order'
+KIND_REPOSITORY, KIND_FOLDER = 'repository', 'folder'
 
 REQUIRED_SCHEMA = {
     'projects': {'id', 'name', 'main_repo_path'},
@@ -64,7 +68,7 @@ REPOSITORY_CONFIG_PATHS = (
 )
 
 CD_HAVE, CD_NOW, CD_GONE = 'listed', 'listed-now', 'removed-by-user'
-CD_REPAIRED, CD_CONFIG = 'trust-now', 'config-untrusted'
+CD_REPAIRED, CD_CONFIG, CD_FOLDER = 'trust-now', 'config-untrusted', 'folder-now'
 CD_OFF, CD_ABSENT, CD_RUNNING = 'not-windows', 'copilot-absent', 'app-running'
 CD_UNKNOWN, CD_RECORD, CD_SCHEMA = 'running-unknown', 'record-unreadable', 'schema-mismatch'
 
@@ -130,6 +134,11 @@ def resolve_git_dir(root):
             if first.lower().startswith('gitdir:'):
                 return os.path.normpath(os.path.join(root, first[7:].strip()))
     return dot_git
+
+
+def container_kind(root):
+    """앱의 프로젝트 종류 — `.git`(폴더 · 작업 트리 파일)이 있으면 저장소, 없으면 폴더."""
+    return KIND_REPOSITORY if os.path.exists(os.path.join(root, '.git')) else KIND_FOLDER
 
 
 def origin_remote(git_dir):
@@ -205,7 +214,7 @@ def read_accounts(con):
 
 def read_existing_projects(con, pcols):
     """`{disk_key: row_dict}` — 이미 등록된 프로젝트."""
-    wanted = [c for c in ('id', 'main_repo_path', 'github_account_id', 'github_account_source',
+    wanted = [c for c in ('id', 'main_repo_path', 'container_kind', 'github_account_id', 'github_account_source',
                           'copilot_account_id', 'copilot_account_source') if c in pcols]
     out = {}
     for row in con.execute(f"SELECT {', '.join(wanted)} FROM projects"):
@@ -240,7 +249,7 @@ def insert_project(con, pcols, root, accounts, now_iso):
     values = {
         'id': pid,
         'name': os.path.basename(root),
-        'container_kind': 'repository',
+        'container_kind': container_kind(root),
         'main_repo_path': root,
         'default_branch': default_branch(git_dir),
         'github_owner': owner,
@@ -307,6 +316,14 @@ def trust_current_empty_config(con, schema, project_id, root, now_iso):
     return cursor.rowcount == 1
 
 
+def demote_to_folder(con, rec, root):
+    """저장소로 선 줄의 자리에 `.git` 이 없으면 폴더로 고친다. 내는 것: 고쳤나."""
+    if rec.get('container_kind') != KIND_REPOSITORY or container_kind(root) != KIND_FOLDER:
+        return False
+    con.execute('UPDATE projects SET container_kind = ? WHERE id = ?', (KIND_FOLDER, rec['id']))
+    return True
+
+
 def sync_existing_accounts(con, pcols, rec, root, accounts):
     """이미 등록된 저장소의 `auto` 계정 칸이 비었거나 원격 owner 계정과 어긋나면 보정한다 — `user` 지정은 건드리지 않는다."""
     if not {'github_account_id', 'github_account_source'}.issubset(pcols):
@@ -358,6 +375,7 @@ def plant_copilot_projects(paths, home=None, running=copilot_running):
     """받은 저장소 뿌리를 Copilot 데스크탑 DB(`data.db`)에 등록 · 신뢰 · 계정 매핑한다.
     내는 것: `((이름, 상태) 목록, 미룬 까닭 또는 None)`.
     상태 = CD_HAVE(이미 등록됨) · CD_NOW(이번에 등록 · 신뢰) · CD_REPAIRED(등록은 있었고 현재 신뢰 보완) ·
+    CD_FOLDER(저장소로 서 있던 git 아닌 폴더를 폴더로 고침) ·
     CD_CONFIG(실행 가능한 저장소 설정이 있어 현재 신뢰는 앱의 확인을 둠) · CD_GONE(등록됐다가 사람이 뺌 — 다시 안 넣음).
     미룬 까닭 = CD_OFF · CD_ABSENT · CD_RUNNING · CD_UNKNOWN · CD_RECORD · CD_SCHEMA.
     DB 열기/쓰기가 실패하면 ERROR=copilot-db 의 `Stop`."""
@@ -392,9 +410,11 @@ def plant_copilot_projects(paths, home=None, running=copilot_running):
                             state = CD_CONFIG
                     elif state == CD_HAVE:
                         sync_existing_accounts(con, schema['projects'], existing[key], root, accounts)
-                        if trust_current_empty_config(
-                            con, schema, existing[key]['id'], root, now_iso,
-                        ):
+                        demoted = demote_to_folder(con, existing[key], root)
+                        trusted = trust_current_empty_config(con, schema, existing[key]['id'], root, now_iso)
+                        if demoted:
+                            state = CD_FOLDER
+                        elif trusted:
                             state = CD_REPAIRED
                         elif has_repository_config(root) and current_trust_gap(
                             con, schema, existing[key]['id'],

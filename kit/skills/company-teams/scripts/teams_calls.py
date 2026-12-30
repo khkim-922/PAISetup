@@ -3,7 +3,7 @@
 부르는 꼴::
 
     calls = calls_in(conv, shelf.read().messages)    # 그 방의 Call 들, 먼저 연 통화부터 — 통화 글이 없으면 빈 목록
-    call.state                                       # ready 전사를 받을 수 있다 · running 아직 회의 중 · off 전사를 안 켰다 · pending 아직 안 섰다
+    call.state                                       # ready 전사를 받을 수 있다 · running 아직 회의 중 · off 전사를 켰다는 글이 캐시에 없다 · pending 아직 안 섰다
 
 원천은 앱이 방에 남기는 글 셋이다 — ``Event/Call``(시작 · 끝) · ``RichText/Media_CallTranscript``(전사를 켰다) · ``RichText/Media_CallRecording``(기록이 돈다 · 섰다).
 꼴은 references/SOURCES.md 「회의 — 옵션 화면과 통화 글」 이 든다.

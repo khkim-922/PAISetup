@@ -2,7 +2,7 @@
 name: company-meeting-room
 description: "사내 회의실 예약 앱(MRS)에서 비는 회의실 · 예약 현황 · 내 예약을 보고, 예약을 넣고 · 고치고 · 취소할 때 부른다 — 「내일 3시에 회의실 잡아 줘」 · 「이 메일 받은 사람들로 회의 잡아 줘」 · 「그 예약 4시로 옮겨 줘」 · 「김과장도 넣어 줘」. 예약을 넣거나 바꾸면 참석자에게 회의 안내 메일이 간다. 회의실 없이 내 일정에만 남기는 일은 company-calendar 다."
 metadata:
-  work-kinds: 회사 · 일정
+  work-kinds: 회사 · 일정 · 회의
   needs-skills: ep-login · company-directory · company-teams
 ---
 

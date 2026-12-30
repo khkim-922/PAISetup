@@ -7,13 +7,16 @@
     post.ask(sheet, text)                # 지휘소에 여쭌다. 선 글의 id 를 장부에 적어, 답장이 어느 여쭘의 것인지 안다
     post.tell(text, went)                # 지휘소에 하는 프로그램의 말
     post.busy_with(sheet, doing)         # 앞의 말이 밀려 있지 않으면, 하고 있다고 그 방에 한마디
+    post.midway(sheet, text, wanted)     # 일하는 도중의 한마디를 그 방에 — 못 올려도 일은 가고, ``wanted()`` 가 거짓이 되면 버린다
     post.quiet() · post.close()          # 못 올린 말이 없나 · 한 번씩 올려 보고 끝낸다
 """
 
 from __future__ import annotations
 
 import functools
+import time
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 import dispatch_book as B
@@ -56,7 +59,7 @@ class Post:
     def ask(self, sheet: Sheet, text: str) -> None:
         key = uuid.uuid4().hex
         with B.edit(sheet.id) as state:
-            state.asks.append({"key": key, "id": 0, "text": text})
+            state.asks.append({"key": key, "id": 0, "text": text, "at": time.time()})
         self._keep(sheet, R.SELF_CHAT, ASKS.format(name=sheet.name, room=sheet.room, text=text), ask=key)
 
     def tell(self, text: str, went: Landed | None = None) -> None:
@@ -64,6 +67,13 @@ class Post:
 
     def busy_with(self, sheet: Sheet, doing: str) -> None:
         self._voice.say_if_idle(sheet.conv, _signed(sheet, SLOW.format(doing=doing)), bot=_face(sheet))
+
+    def midway(self, sheet: Sheet, text: str, wanted: Callable[[], bool]) -> None:
+        self._voice.say(sheet.conv, _signed(sheet, text), went=functools.partial(self._stands, sheet.id), bot=_face(sheet), wanted=wanted, alone=True)
+
+    def _stands(self, id: str, ids: list[int], _wrong: list[str]) -> None:
+        with B.edit(id) as state:
+            state.posts += ids
 
     def quiet(self) -> bool:
         return self._voice.quiet()

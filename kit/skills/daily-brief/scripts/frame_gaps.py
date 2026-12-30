@@ -1,15 +1,16 @@
-"""보고를 지은 모델에게 고치라고 할 것을 줄마다 찾는다 — 꼴이 틀린 맡길 일 · 사람 칸 · 경위 줄, 글이 없는 답장, 카드에 안 달린 답할 메일, 근거가 안 보이는 수, 깨진 고르실 말이고 경고의 말은 `window_words` 가 짓는다."""
+"""보고를 지은 모델에게 고치라고 할 것을 줄마다 찾는다 — 꼴이 틀린 맡길 일 · 사람 칸 · 경위 줄, 글이 없는 답장, 카드에 안 달린 답할 메일, 근거가 안 보이는 수, 깨진 고르실 말, 메일로 온 기한인데 누가 기다리는지 안 적힌 카드, 메일이 여럿인데 어느 메일의 일인지 안 적힌 카드이고 경고의 말은 `window_words` 가 짓는다."""
 
 from __future__ import annotations
 
-from brief_cards import WAIT_ME, WAIT_THEM, card_name
-from brief_inline import mails_in, plain
+from brief_cards import WAIT_ME, WAIT_THEM, card_name, item_key
+from brief_inline import mails_in, plain, readable
 from brief_letter import letter_of, unseen_numbers
 from brief_people import people_in
+from brief_sections import PASSED, names_section
 from brief_sheet import TABLE, said_lines, split_fields
 from brief_tasks import ROW_BAD, Task, row_shape, task_cells
 from brief_text import Item
-from frame_card import Card
+from frame_card import ASK_ROW, TODO, Card
 from render_ink import Ink
 from task_kinds import MEETING
 
@@ -20,6 +21,10 @@ def note(c: Card, ink: Ink) -> None:
     ink.bad_tasks += [f"{t.field}: {t.written}" for t in c.tasks if row_shape(t, None) == ROW_BAD]
     ink.bad_people += [f"{label}: {value}" for label, value in c.facts if label in (WAIT_ME, WAIT_THEM) and people_in(value) is None]
     ink.letter_gaps += letter_gaps(c.item, c.tasks)
+    if c.tab == TODO and c.slot and c.slot.due and mails_in(c.words()) and not {WAIT_ME, WAIT_THEM} & c.names():
+        ink.no_wait.append(f"「{c.name}」")
+    if c.kind != ASK_ROW and not names_section(c.sub, PASSED) and item_key(c.item) is None and mails_in(c.words()):   # 물음은 여러 일에 걸치기도 하고, 훑고 넘긴 줄에는 이을 것이 없다
+        ink.no_work.append(f"「{readable(c.name)}」")
     ink.tasks += sum(t.row is not MEETING for t in c.runs)
 
 

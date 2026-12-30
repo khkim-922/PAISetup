@@ -9,6 +9,7 @@
     model = pick(want) · efforts(model)  # 파견서에 적힌 말에 맞는 모델(없으면 Failed) · 그 모델에서 고를 수 있는 노력 정도
     got = Reader(pictured).heard(event)  # 사건 하나를 ``Heard`` 로 · 프로그램이 끝나면 ``ended(code)``. ``pictured`` 는 이 차례에 그림을 붙였나
     SQUEEZE · squeeze(session, model, cwd, env)      # 대화를 요약해 두라는 말 · 그런 말이 없는 명령줄(``SQUEEZE`` 가 빈 도구)이 대신 드는 손. ``model`` 은 모델의 인자
+    ran(row)                             # 기록의 한 줄이 이 도구의 답이면 그 답을 낸 (모델, 노력 정도)
     REFUSED · NO_SESSION · REASONS       # 그 모델을 안 내준다 · 그 대화가 없다 · 그 밖의 아는 까닭
 
 같은 허락으로 띄우는 깃발은 일일 보고의 ``talk_line`` 이 든다. 앱의 물음 창(AskUserQuestion)은 뺀다 — 화면 없는 판에는 그 답을 줄 사람이 없다.
@@ -25,8 +26,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import agent_run as B
-from agent_codex import SPENT
-from dispatch_heard import Heard, stage
+from dispatch_heard import SPENT, Heard, stage
 from dispatch_model import EFFORTS
 import talk_line as TL  # 일일 보고의 자리는 agent_beside 가 sys.path 에 넣었다
 import unattended_const as C
@@ -138,9 +138,9 @@ class Reader:
             return Heard(failed=told) if e.get("is_error") else Heard(answer=told)
         if e.get("type") == "assistant" and not e.get("parent_tool_use_id"):
             parts = (e.get("message") or {}).get("content") or []
-            for c in reversed(parts):
-                if c.get("type") == "tool_use":
-                    return Heard(doing=stage(str(c.get("name") or ""), c.get("input")))
+            used = [c for c in parts if c.get("type") == "tool_use"]
+            return Heard(doing=stage(str(used[-1].get("name") or ""), used[-1].get("input")) if used else "",
+                         said="\n".join(str(c.get("text") or "") for c in parts if c.get("type") == "text"))
         return Heard()
 
     def ended(self, code: int) -> Heard:

@@ -3,7 +3,8 @@
 
 부르는 꼴::
 
-    said = hang()            # 작업을 건다 — 걸렸으면 "", 아니면 못 건 까닭
+    why = hang()             # 작업을 건다 — 걸렸으면 "", 아니면 못 건 까닭
+    text = said(why)         # 다시 켠 뒤 저절로 듣나를 사람에게 전할 말
     take_down()              # 지운다 — 없으면 아무 일도 없다
     hung()                   # 걸려 있나
     text = task_xml()        # 걸 정의 — 걸지 않고 볼 때
@@ -27,6 +28,7 @@ ENTRY = pathlib.Path(__file__).resolve().with_name("teams_ai.py")
 XML = "wake-task.xml"
 LIMIT_MIN = 24 * 60                      # 못 켠 까닭을 띄운 창이 닫히기를 기다리는 끝
 TITLE = "나의 Teams 에이전트"
+NO_WAKE = "PC 를 다시 켜면 저절로 안 켜진다 — 작업 스케줄러가 받지 않았다({why}). 그때는 다시 켜 달라고 하셔야 한다"
 WARN = 0x30 | 0x1000 | 0x10000           # MB_ICONWARNING · MB_SYSTEMMODAL(맨 앞) · MB_SETFOREGROUND
 
 
@@ -35,6 +37,10 @@ def task_xml() -> str:
     return CLOCK_DEFINITION.format(description=escape(DESCRIPTION), triggers=LOGON_TRIGGER.format(user=user, logon_delay=TB.LOGON_DELAY_MIN), user=user,
                                    limit=LIMIT_MIN, pythonw=escape(str(TB.windowless_python())), arguments=escape(f'-X utf8 -I "{ENTRY}" wake'),
                                    workdir=escape(str(pathlib.Path.home())), enabled="true")
+
+
+def said(why: str) -> str:
+    return NO_WAKE.format(why=why) if why else "PC 를 다시 켜고 로그인하면 저절로 다시 듣는다"
 
 
 def hang() -> str:

@@ -96,7 +96,7 @@ def tail_of(x: Timed) -> str:
 
 
 def day_lines(day: Day, date: dt.date, timed: list[Timed], dues: list[Due], over: int) -> list[Line]:
-    """그날의 줄들 — 쉬는 날의 이름 · 때가 든 것(시작의 차례) · 마감과 기한 · 넘친 할 일. 쉬는 날에 걸린 것은 겹친다고 선다. 같은 글은 한 번만 선다."""
+    """그날의 줄들 — 쉬는 날의 이름 · 때가 든 것(시작의 차례) · 마감과 기한 · 넘친 할 일. 쉬는 날에 걸린 것은 겹친다고 선다. 같은 글은 한 번만 서고, 기한은 일마다 선다."""
     off = day.off(date)
     out = [Line(off or OFF_WORD)] if off is not None and date.weekday() < 5 or off else []
     for x in sorted((x for x in timed if minutes_on(date, x)), key=lambda x: x.start):
@@ -106,9 +106,9 @@ def day_lines(day: Day, date: dt.date, timed: list[Timed], dues: list[Due], over
     if date == day.date:
         out += [Line(OVERFLOW.format(length=length_words(over)), True)] if over else []
         out += [Line(UNREAD.format(why=day.unread), True)] if day.unread else []
-    once: dict[tuple[str, str], Line] = {}
+    once: dict[tuple[str, str, str], Line] = {}
     for x in out:
-        once.setdefault((x.words, x.tail), x)
+        once.setdefault((x.words, x.tail, x.job if x.due else ""), x)
     return list(once.values())
 
 

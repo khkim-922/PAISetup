@@ -75,6 +75,7 @@ SEARCH_SCOPES = ("all", "inbox", "sent", "draft", "star", "unread", "trash")
 SEARCH_SLOTS = {"subject": "ssbj", "body": "sbdy", "attachment": "satt"}   # 제목 · 본문 · 첨부 이름 → 검색 손의 칸
 SEARCH_FIELDS = tuple(SEARCH_SLOTS)
 SEARCH_PAGE_MOST = 100  # 웹메일 검색이 한 쪽에 내는 줄의 끝
+SEARCH_TOTAL_MOST = 500 # 웹메일 검색이 세고 내는 메일의 끝 — 흔한 말이면 이보다 옛 메일은 어느 쪽에도 안 온다
 # 메일 서버 첫 화면 — 세션에 로그인한 사람의 메일 파일이 사는 서버(호스트)와 그 경로를 든다(그 화면이 받은편지함으로 넘기는
 # 스크립트의 값). 메일 파일은 클러스터의 어느 한 서버에만 있어, 물은 서버가 아니라 이 호스트에 경로를 붙여야 열린다
 MAILFILE_IN_ROOT = re.compile(r'var\s+mailfile\s*=\s*"([^"]+\.nsf)"', re.IGNORECASE)

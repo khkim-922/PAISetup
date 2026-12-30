@@ -3,11 +3,11 @@
 부르는 꼴 — ``fetch(artifact, into)`` 로 받아 해시를 대 보고, ``inspect(path, kind, work_dir)`` 로 ``work_dir`` 에 풀어 읽는다. 푼 폴더를 지우기
 앞에 ``keep_texts(found, work_dir, kept)`` 가 설치 때 도는 글이 있는 압축본의 글 파일을 남긴다.
 내는 것 — ``fetch`` 는 ``{"file", "bytes", "hash_ok"}``(``hash_ok`` 는 원천이 단 해시와 같나 · 해시가 없으면 None).
-``inspect`` 는 ``{"install_texts", "manifest_hooks", "pth_files", "binaries", "injection_hits", "unpack_error", "vanished"}`` —
+``inspect`` 는 ``{"install_texts", "manifest_hooks", "pth_files", "binaries", "unpack_error", "vanished"}`` —
 못 풀었거나 푼 것을 못 읽은 압축본은 ``unpack_error`` 에 까닭을 적고 거기까지 본 것만 든다(남이 지은 압축본이 점검을 죽이지 못하게).
 던지는 것 — ``net.Unreached`` · ``net.TooLarge``(받지 못함).
 
-⚠ 받은 것은 남이 지은 데이터다 — 풀 때 바깥 경로로 새는 항목은 버리고(``tarfile`` 의 data 거름 · zip 은 경로를 대 본다), 아무것도
+⚠ 받은 것은 남이 지은 데이터다 — 바깥 경로로 새는 항목은 안 풀고(``tarfile`` 의 data 거름 · zip 은 경로를 대 본다) 그렇다고 알리며, 아무것도
 실행하지 않는다. 설치 스크립트가 부르는 파일은 글로만 읽는다.
 """
 
@@ -21,12 +21,11 @@ import re
 import tarfile
 import zipfile
 
-from consts import ARTIFACT_MAX_BYTES, NPM_INSTALL_HOOKS, PROMPT_INJECTION_WORDS
+from consts import ARTIFACT_MAX_BYTES, NPM_INSTALL_HOOKS
 from net import Unreached, get_bytes
 
 SOURCE = "artifact download"
 TEXT_LIMIT = 4000  # 설치 때 도는 글 하나를 모델에게 넘기는 길이
-SCAN_TEXT_MAX = 1024 * 1024  # 이보다 큰 파일은 AI 에게 하는 말을 찾지 않는다
 BINARY_SNIFF = (
     8192  # 머리의 이만큼에 NUL 바이트가 있으면 글 파일이 아니다(git 의 가름과 같다)
 )
@@ -45,7 +44,7 @@ BINARY_SUFFIXES = (
     ".vbs",
 )
 SCRIPT_FILE = re.compile(r"([\w./\\-]+\.(?:js|cjs|mjs|py|sh|ps1|bat|cmd))")
-TEXT_SUFFIXES = (
+READ_SUFFIXES = (
     ".md",
     ".txt",
     ".json",
@@ -59,8 +58,6 @@ TEXT_SUFFIXES = (
     ".yml",
     ".yaml",
     ".html",
-)
-READ_SUFFIXES = TEXT_SUFFIXES + (
     ".sh",
     ".ps1",
     ".bat",
@@ -100,23 +97,28 @@ def fetch(artifact: dict, into: pathlib.Path) -> dict:
     return {"file": str(path), "bytes": len(body), "hash_ok": _hash_ok(body, artifact)}
 
 
-def _unpack(path: pathlib.Path, out: pathlib.Path) -> pathlib.Path | None:
-    """tar · zip 꼴(vsix · wheel 포함)을 ``out`` 에 푼다 — 파일이 아니거나 다른 꼴이면 None."""
+def _unpack(path: pathlib.Path, out: pathlib.Path) -> int | None:
+    """tar · zip 꼴(vsix · wheel 포함)을 ``out`` 에 푼다 — 내는 것은 ``MAX_MEMBERS`` 를 넘어 안 푼 항목 수. 파일이 아니거나 다른 꼴이면
+    None. 바깥 경로로 새는 항목을 만나면 거기서 멈춰 던진다(tar 는 ``tarfile`` 이, zip 은 여기서)."""
     if not path.is_file():
         return None
     if tarfile.is_tarfile(path):
         with tarfile.open(path) as archive:
-            members = archive.getmembers()[:MAX_MEMBERS]
-            archive.extractall(out, members=members, filter="data")
-        return out
+            members = archive.getmembers()
+            archive.extractall(out, members=members[:MAX_MEMBERS], filter="data")
+        return max(0, len(members) - MAX_MEMBERS)
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as archive:
             root = out.resolve()
-            for info in archive.infolist()[:MAX_MEMBERS]:
+            members = archive.infolist()
+            for info in members[:MAX_MEMBERS]:
                 target = (out / info.filename).resolve()
-                if root in target.parents or target == root:
-                    archive.extract(info, out)
-        return out
+                if root not in target.parents and target != root:
+                    raise ValueError(
+                        f"바깥 경로로 새는 항목이 들었다 — {info.filename}"
+                    )
+                archive.extract(info, out)
+        return max(0, len(members) - MAX_MEMBERS)
     return None
 
 
@@ -177,14 +179,17 @@ def inspect(path: str, kind: str, work_dir: pathlib.Path) -> dict:
         "install_texts": [],
         "pth_files": [],
         "binaries": [],
-        "injection_hits": [],
         "unpack_error": None,
         "vanished": [],
     }
     try:
-        root = _unpack(pathlib.Path(path), work_dir)
-        if root is not None:
-            _look(root, kind, found)
+        left = _unpack(pathlib.Path(path), work_dir)
+        if left is not None:
+            _look(work_dir, kind, found)
+        if left:
+            found["unpack_error"] = (
+                f"항목이 {MAX_MEMBERS:,} 개를 넘어 {left:,} 개는 안 풀었다"
+            )
     except (
         tarfile.TarError,
         zipfile.BadZipFile,
@@ -197,7 +202,7 @@ def inspect(path: str, kind: str, work_dir: pathlib.Path) -> dict:
 
 
 def _look(root: pathlib.Path, kind: str, found: dict) -> None:
-    """푼 폴더에서 설치 때 도는 글 · 실행 파일 · AI 에게 하는 말을 찾아 ``found`` 의 칸을 채운다."""
+    """푼 폴더에서 설치 때 도는 글 · 실행 파일을 찾아 ``found`` 의 칸을 채운다."""
     files = [f for f in root.rglob("*") if f.is_file()]
     if kind == "npm-tgz":
         found["manifest_hooks"], found["install_texts"] = _npm_hooks(root)
@@ -215,14 +220,3 @@ def _look(root: pathlib.Path, kind: str, found: dict) -> None:
     found["binaries"] = sorted(
         str(f.relative_to(root)) for f in files if f.suffix.lower() in BINARY_SUFFIXES
     )
-    for file in files:
-        if (
-            file.suffix.lower() in TEXT_SUFFIXES
-            and file.stat().st_size <= SCAN_TEXT_MAX
-        ):
-            lowered = file.read_text(encoding="utf-8", errors="replace").lower()
-            hits = [w for w in PROMPT_INJECTION_WORDS if w in lowered]
-            if hits:
-                found["injection_hits"].append(
-                    {"file": str(file.relative_to(root)), "words": hits}
-                )

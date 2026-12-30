@@ -11,7 +11,8 @@
     app_of(bot)                      # 등록한 앱 번호 — 다시 등록하면 달라진다. 등록 전이면 ""
     blocked(got)                     # 서버가 「켠 사람이 이 에이전트를 막았거나 앱을 지웠다」며 거절한 답인가 — 화면에는 안 막힌 것으로 보일 수 있다
     gone(got)                        # 서버가 「에이전트가 그 방에 없다」며 거절한 답인가
-    conv = open_own(bot, owner)      # 켠 사람(회사 계정 id)과 에이전트의 1:1 방 — 없으면 연다. 못 열었으면 ""
+    got = open_own(bot, owner)       # 켠 사람(회사 계정 id)과 에이전트의 1:1 방 — 없으면 열어 달라고 한다. state 가 ``there`` 면 ``body["id"]`` 가 방 열쇠, 아니면 why 가 까닭이다
+    who = registrant(bot)            # 등록할 때 로그인한 회사 계정 ``{"id", "name"}`` — 장부에 없으면 {}
     inside(bot, conv)                # 에이전트가 지금 그 방의 참여자인가 — 서버에 묻는다. 못 물었으면 None
 
 ``bot`` 은 따로 등록한 에이전트의 id 이고, 나의 에이전트면 "" 이다.
@@ -34,7 +35,7 @@ import teams_graph as G
 from teams_graph import WHY_CHARS, Outcome
 from teams_rooms import ONE_TO_ONE
 
-BOOK = "face.json"            # 등록한 에이전트의 장부 — 등록하는 쪽(스킬 company-teams-agent 의 ``agent_face``)이 적고 여기서는 읽는다: link · clientId · rooms · name · worn · fitted
+BOOK = "face.json"            # 등록한 에이전트의 장부 — 등록하는 쪽(스킬 company-teams-agent 의 ``agent_face``)이 적고 여기서는 읽는다: link · clientId · rooms · name · worn · fitted · owner · chat
 SERVER = "https://smba.trafficmanager.net/apac/v3/conversations"
 TOKEN = "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"      # 이 회사 전용 앱이라 회사의 주소에서만 받는다
 SCOPE = "https://api.botframework.com/.default"
@@ -153,20 +154,38 @@ def gone(got: Outcome) -> bool:
     return got.body.get("code") in AWAY
 
 
-def open_own(bot: str, owner: str) -> str:
-    """1:1 방의 열쇠는 두 id 를 차례로 이은 것이다. 켠 사람이 에이전트를 아직 안 눌러 봤으면 방이 없어 에이전트가 연다."""
+def registrant(bot: str) -> dict:
+    return D.load(D.of_bot(bot, BOOK), {}).get("owner", {})
+
+
+def _own_keys(book: dict, owner: str) -> list[str]:
+    """1:1 방의 열쇠일 수 있는 것 — 등록할 때 서버가 댄 것이 있으면 그것뿐이다. 없으면 두 id 를 이은 두 가지다: 어느 id 가 앞에 서는지는 정해진 문서가 없다."""
+    chat, app = book.get("chat", ""), book.get("clientId", "").lower()
+    return [chat] if _own_chat(book, chat) else [f"19:{a}_{b}@unq.gbl.spaces" for a, b in ((app, owner.lower()), (owner.lower(), app))]
+
+
+def _own_there(bot: str, keys: list[str]) -> Outcome:
+    for conv in keys:
+        if (got := _members(bot, conv)).state == "sent":
+            return Outcome("there", body={"id": conv})
+    return got
+
+
+def open_own(bot: str, owner: str) -> Outcome:
+    """켠 사람이 에이전트를 아직 안 눌러 봤으면 방이 없어 에이전트가 연다. 연 방은 조금 뒤에 서기도 한다 — 기다렸다 다시 부르는 것은 부르는 쪽이 한다."""
+    if not owner:
+        return Outcome("broken", "켠 사람의 회사 계정을 아직 모른다")
     book = D.load(D.of_bot(bot, BOOK), {})
-    app = book.get("clientId", "")
-    conv = f"19:{'_'.join(sorted((owner.lower(), app.lower())))}@unq.gbl.spaces"
-    if inside(bot, conv):
-        return conv
-    token, _ = _token(bot)
+    app, keys = book.get("clientId", ""), _own_keys(book, owner)
+    if (got := _own_there(bot, keys)).state == "there":
+        return got
+    token, why = _token(bot)
     if not token:
-        return ""
+        return why
     tenant = urllib.parse.parse_qs(urllib.parse.urlsplit(book.get("link", "")).query).get("appTenantId", [""])[0]
     made = {"isGroup": False, "bot": {"id": f"28:{app}"}, "members": [{"id": owner}], "tenantId": tenant, "channelData": {"tenant": {"id": tenant}}}
-    _asked(urllib.request.Request(SERVER, json.dumps(made).encode(), method="POST", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}))
-    return conv if inside(bot, conv) else ""
+    asked = _asked(urllib.request.Request(SERVER, json.dumps(made).encode(), method="POST", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}))
+    return _own_there(bot, keys) if asked.state == "sent" else asked
 
 
 def post(bot: str, conv: str, activity: dict) -> Outcome:
@@ -194,6 +213,10 @@ def _names(bot: str, conv: str) -> tuple[str, ...]:
     return tuple(filter(None, (book.get("name"), book.get("worn"), book.get("fitted", {}).get(conv, {}).get("name"))))
 
 
+def _members(bot: str, conv: str) -> Outcome:
+    return _ask(bot, "GET", conv, "members")
+
+
 def inside(bot: str, conv: str) -> bool | None:
-    got = _ask(bot, "GET", conv, "members")
+    got = _members(bot, conv)
     return True if got.state == "sent" else False if got.body.get("code") in AWAY else None

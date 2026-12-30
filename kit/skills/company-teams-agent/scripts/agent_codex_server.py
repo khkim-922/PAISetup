@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import pathlib
 import subprocess
-import threading
 from typing import Any, TextIO
 
 import agent_run as B
@@ -20,24 +19,12 @@ CANNOT = "이 PC 의 Codex 가 그 대화를 요약하지 못했습니다"
 
 def squeeze(session: str, cwd: pathlib.Path, env: dict[str, str], model: str) -> None:
     """``model`` 이 비면 사용자의 Codex 설정에 든 모델로 한다."""
-    try:
-        proc = subprocess.Popen([*command(), "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=cwd, env=env,
-                                encoding="utf-8", errors="replace", creationflags=subprocess.CREATE_NO_WINDOW)
-    except OSError as e:
-        raise B.Failed(CANNOT, f"{type(e).__name__} {e}") from None
-    late = threading.Timer(B.SQUEEZE_MOST_S, B.end_tree, (proc,))
-    late.start()
-    try:
+    with B.talking([*command(), "app-server"], CANNOT, cwd, env, B.SQUEEZE_MOST_S, encoding="utf-8", errors="replace") as proc:
         _ask(proc, 0, "initialize", WHO)
         _send(proc, {"method": "initialized"})
         _ask(proc, 1, "thread/resume", {"threadId": session, "excludeTurns": True, **({"model": model} if model else {})})
         _send(proc, {"id": 2, "method": "thread/compact/start", "params": {"threadId": session}})
         _over(proc.stdout)
-    except (OSError, ValueError) as e:
-        raise B.Failed(CANNOT, f"{type(e).__name__} {e}") from None
-    finally:
-        late.cancel()
-        B.end_tree(proc)
 
 
 def _send(proc: subprocess.Popen[str], said: dict[str, Any]) -> None:

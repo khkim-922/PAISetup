@@ -59,7 +59,7 @@ import teams_web as W  # noqa: E402
 from teams_shelf import shelf  # noqa: E402
 from ep_command import EXIT_SESSION, STAMP_HELP, Stop, add_people_file, distinct, people_of, stamp_of, text_file  # noqa: E402
 from ep_session import OUT_BYTES  # noqa: E402 — 형제 ep-login 의 자리는 teams_graph 가 sys.path 에 넣었다
-from teams_rooms import has, worded, NO_ROOM, ROOM_AGAIN, SELF_CHAT, Refused, ids_in, kind_of, no_room, people_in, posted, room_key, shown, stamp, title_names, wordless  # noqa: E402
+from teams_rooms import has, worded, NO_ROOM, ROOM_AGAIN, SELF_CHAT, Refused, by_people, ids_in, kind_of, no_room, people_in, posted, room_key, shown, stamp, title_names, wordless  # noqa: E402
 
 MOST_ROOMS = 60            # rooms 가 싣는 방 수
 MOST_PEOPLE = 60           # 통화 하나에 싣는 참석자 수 — 오래 머문 분부터(넘으면 people_total)
@@ -135,6 +135,8 @@ def line(m: T.Message, originals: dict[tuple[str, int], T.Message]) -> dict:
     out = {"id": str(m.id), "at": stamp(m.at), "who": m.sender, "text": cut(m.text, LINE_CHARS)}
     if m.files:
         out["files"] = [{"name": name, "link": link} for name, link in m.files]
+    if m.pictured:
+        out["pictured"] = True
     if m.mine:
         out["mine"] = True
     if m.quoted:
@@ -178,16 +180,16 @@ def room_table(ms: list[T.Message], rooms: dict[str, T.Room]) -> list[dict]:
         r = rooms.get(conv)
         thread = next((m.thread for m in rs if m.thread), "")
         people = sorted({m.sender for m in rs if m.sender})
-        said = len(shown(rs))
+        bare = len(wordless(rs))
         table.append({
             "room": conv,
             "kind": kind_of(conv, thread),
             "topic": r.topic if r else "",
             "members": r.members if r and r.members else people,
-            "count": said,
+            "count": len(shown(rs)),
             "first": stamp(rs[0].at),
             "last": stamp(rs[-1].at),
-            **({"no_text": len(rs) - said} if said < len(rs) else {}),      # 글자도 파일 이름도 못 읽은 글의 수
+            **({"no_text": bare} if bare else {}),      # 글자도 파일 이름도 못 읽은 글의 수
         })
     return table
 
@@ -233,7 +235,7 @@ def cmd_read(a, ms, rooms) -> dict:
     conv = room_key(a.room)
     here = [m for m in ms if m.conv == conv]
     rs, bare = shown(here), wordless(here)
-    if not rs and not bare and conv not in rooms:
+    if not posted(here) and conv not in rooms:
         return {"ok": False, "error": NO_ROOM.format(room=conv), "next": ROOM_AGAIN}
     rs, bare = within(a, rs), within(a, bare)
     total, rs = len(rs), last_ones(a, rs)
@@ -248,7 +250,7 @@ def cmd_read(a, ms, rooms) -> dict:
         out["more"] = more(a, total - kept, oldest)
         bare = [m for m in bare if m.at >= oldest]          # 그 앞의 것은 more 를 따른 판이 댄다
     if not total and not bare:
-        ours = posted(here)
+        ours = by_people(here)
         out["next"] = (f"그 기간의 글이 이 PC 의 캐시에 없다 — 이 방에서 가진 글은 {stamp(ours[0].at)} ~ {stamp(ours[-1].at)} 의 것이다. 그 앞의 때면 앱이 안 받은 것일 수 있어 "
                        "말이 없었다고 하지 않는다. 기간을 고쳐 다시 읽는다") if ours else "이 PC 의 캐시에 이 방의 글이 없다 — 앱이 안 받은 것이라 말이 없었다는 뜻이 아니다"
     if bare:

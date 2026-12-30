@@ -1,11 +1,11 @@
-"""때가 정해진 내 약속과 기한을 여쭙지 않고 내 일정에 넣어 보고 첫머리에 알리고, 누르시면 도로 뺀다 — 겹치는 일정 · 내 휴가 · 여러 분께 돌린 메일 · 앞뒤 두 주의 같은 이름이면 안 넣고 까닭을 카드에 남기며, 일정함에 있는데 다섯 날에 빠진 약속은
-채운다. 일정함에 이미 있는데 보고의 날 줄에서 빠진 약속은 채운다(`fill_days`). 사람의 고름 「잔일 알아서 해 두기」가 켜져 있고 그 소개를 받으신 뒤에만 넣는다(그 가름은 `choices.enters`, 부르는 쪽은 `settle.py`).
+"""때가 정해진 내 약속과 기한을 여쭙지 않고 내 일정에 넣어 보고 첫머리에 알리고, 누르시면 도로 뺀다 — 겹치는 일정 · 내 휴가 · 여러 분께 돌린 메일 · 앞뒤 두 주의 같은 이름이면 안 넣고 까닭을 카드에 남긴다.
+일정함에 있는데 보고의 날 줄에 없는 일정은 목록으로만 대고, 적을지는 모델이 정한다(`missing_days`). 사람의 고름 「잔일 알아서 해 두기」가 켜져 있고 그 소개를 받으신 뒤에만 넣는다(그 가름은 `choices.enters`, 부르는 쪽은 `settle.py`).
 
     chores.py --dir <사용자 폴더> show          저절로 넣은 것들 — 열쇠 · 때 · 제목 · 지금 모습
     chores.py --dir <사용자 폴더> undo <열쇠>    그 하나를 일정에서 지운다 — 저절로 넣었거나 보고 창에서 눌러 넣으신 것만. 지운 것은 저절로 다시 넣지 않는다
 
-넣어도 되나는 모델의 말로 안 정한다 — 카드가 든 가장 늦은 메일의 글이 그 날과 시각을 정말 정해 두었고(`said_when`), 아는 주소에서 내 앞으로 온 메일이거나 내가 보낸 메일이고, 겹치는 일정도
-내 휴가도 없고(휴가 결재와 일정함을 다 읽었을 때만 없는 것이다), 같은 것을 전에 넣은 적이 없고, 같은 이름의 일정이 앞뒤 두 주 안에 없어야 한다(옮겨진 약속이 두 벌로 선다). 하나라도 아니면 카드에 까닭과 함께 남아 한 번 누르시면 들어간다. 늘 비공개로 넣는다 — 다른 분께는 바쁜 때로만 보인다.
+때가 정해진 약속인가는 보고를 쓰는 모델이 메일을 읽고 정해, 그 카드에 정해졌다고 읽은 메일의 글을 그대로 적는다(「정해진 때」 칸). 코드는 사실만 댄다 — 그 글이 카드가 든 가장 늦은 메일에 정말 있고, 아는 주소에서 내 앞으로 온 메일이거나 내가 보낸 메일이고,
+겹치는 일정도 내 휴가도 없고(휴가 결재와 일정함을 다 읽었을 때만 없는 것이다), 같은 것을 전에 넣은 적이 없고, 같은 이름의 일정이 앞뒤 두 주 안에 없어야 한다(옮겨진 약속이 두 벌로 선다). 하나라도 아니면 카드에 남고 사람이 누른다.
 종료 값 — 0 · 1 못 지웠다 · 2 인자 · 3 사내 세션이 없다.
 """
 
@@ -28,9 +28,9 @@ import card_rows as R
 import cli
 import clock as T
 import records as L
-import said_when as W
 import senders as SD
 from accounts import tell_unread, title
+from brief_cards import SETTLED_FIELD
 from brief_inline import mails_in
 from brief_kept import KEY_ROW
 from brief_sections import KEPT_SECTION
@@ -39,7 +39,7 @@ from company import CALENDAR, EXIT_SESSION, NO_TIME, hand, my_events
 from day_plan import DUE_LINE, EVENT_LINE
 from finish import ALREADY, READY, preview_end, put_row
 from gathered import MANY, TO_ME, Ahead, Mail
-from mail_lines import bare
+from mail_lines import bare, own_words
 from oslock import OsLock
 from put_press import UNDO_LOST, outcome, run_calendar
 from secretary_base import home, utf8_out
@@ -52,8 +52,6 @@ KIN_DAYS = dt.timedelta(days=14)                 # 옮겨진 약속은 앞뒤 �
 KIN_NAME = 4                                     # 한쪽이 다른 쪽에 든 이름도 같은 이름으로 볼 가장 짧은 글자 수
 DAYS_SHOWN = (1, 7)                              # 날 줄이 드는 날 — 내일부터 이레(근무일 다섯이 든다)
 TAG = re.compile(r"^(?:\[[^\]]*\]\s*)+")         # 일정 이름 앞에 회사 화면이 붙인 표 — 「[회의실 예약]」
-OFF = re.compile(r"취소|거절|옮겨|옮긴|옮겼|cancell?ed|declined", re.I)   # 제 날에 안 설 약속이라고 적은 말
-REST = re.compile(r"휴가|연차")
 DAYS_LOST = "일정함을 다 읽지 못했습니다"   # 「이 보고가 본 데」에 서는 줄의 머리
 UNSURE_SAID = "저절로 넣다가 들어갔는지 확인하지 못했습니다 — 일정에서 먼저 봐 주세요"
 Calendar = Callable[..., tuple[int | None, dict]]
@@ -96,7 +94,7 @@ def tend(rows: list[str], folder: pathlib.Path, ahead: Ahead, mail_of: Callable[
 
 
 def settle(rows: list[str], card: R.Card, i: int, put: Put, folder: pathlib.Path, ahead: Ahead, mail_of, until: float, calendar: Calendar) -> tuple[list[str] | None, str]:
-    """「일정 넣기」 하나의 끝 — (첫머리에 설 줄(전에 처리한 것이면 빈 것), "") 이면 카드에서 뺀다 · (None, 까닭) 이면 카드에 남는다."""
+    """「일정 넣기」 하나의 끝 — (첫머리에 설 줄(사용자가 지우신 것이면 빈 것), "") 이면 카드에서 뺀다 · (None, 까닭) 이면 카드에 남는다."""
     ledger = L.read_ledger(folder)
     if known := seen_before(ledger, put, mails_in("\n".join(rows[card.at:card.end]))):
         return again(known, put, calendar)
@@ -104,7 +102,7 @@ def settle(rows: list[str], card: R.Card, i: int, put: Put, folder: pathlib.Path
     if mail is not None and not SD.known(how := SD.hows(folder, [mail])[mail.unid]):
         mail, why = None, SD.FACTS[how]
     if mail is None:
-        return None, f"여쭙는 까닭 — {why}"
+        return None, f"여쭙는 까닭 — {why}" if why else ""
     mine = dataclasses.replace(put, private=True, place=put.place if put.place and "".join(put.place.split()) in "".join(mail.text.split()) else "")
     code, answer = calendar(mine, True)
     state, key = preview_end(code, answer)
@@ -112,7 +110,7 @@ def settle(rows: list[str], card: R.Card, i: int, put: Put, folder: pathlib.Path
         return None, ""                             # 겹침 · 이미 있음 · 못 봄은 뒤의 걸음(`finish.stamp_puts`)이 카드에 적는다
     if kin := kin_of(put, until):
         return None, f"여쭙는 까닭 — {kin}"
-    return enter(folder, dataclasses.replace(mine, key=key), mail, calendar)
+    return enter(folder, dataclasses.replace(mine, key=key), mail, said_time(rows, card), calendar)
 
 
 def name_key(name: str) -> str:
@@ -120,30 +118,29 @@ def name_key(name: str) -> str:
     return re.sub(r"[\W_]+", "", re.sub(r"\([^)]*\)", "", name.removeprefix(DAY_HEADS[0]).removeprefix(DAY_HEADS[1]))).casefold()
 
 
-def fill_days(rows: list[str], until: float) -> list[str]:
-    """내일부터의 내 일정 가운데 날 줄에 안 선 약속을 「일정:」 줄로 채운다(모델에게 할 말을 낸다) — 빠지면 창의 다섯 날이 빈 때로 보여 그 위에 약속을 잡으시게 된다. 그날의 어느 줄이든 그 이름을
-    들었으면 선 것이고, 휴가는 「쉬는 날:」 줄이 들며, 취소됐다고 적은 약속은 안 채운다. 일정함을 다 못 읽었으면 읽은 만큼 채우고 그렇다고 보고에 적는다."""
+def missing_days(rows: list[str], until: float) -> list[str]:
+    """내일부터의 내 일정 가운데 날 줄에 안 선 것을 모델에게 댄다 — 빠지면 창의 다섯 날이 빈 때로 보여 그 위에 약속을 잡으시게 된다. 일부러 뺐나 빠뜨렸나는 모델이 정한다.
+    일정함을 다 못 읽었으면 읽은 만큼 대고 그렇다고 보고에 적는다."""
     today = T.seoul_now().date()
     try:
         events, why = my_events(*(today + dt.timedelta(days=n) for n in DAYS_SHOWN), until) if time.monotonic() < until else ([], NO_TIME)
     except cli.Stop as stop:
         events, why = [], stop.line
     tell_unread(rows, DAYS_LOST, why, "다섯 날에 빠진 약속이 있을 수 있습니다")
-    added = [x for x in unlisted(rows, events) if R.add_day(rows, f"{EVENT_LINE}: {x[0]} | {x[1]} | {x[2]}")]
     said = [f"경고: 일정함을 다 못 읽었다({why}) — 「일정:」 줄에 없는 때를 비었다고 말하지 않는다"] if why else []
-    if added:
-        said.append(f"경고: 일정함에 있는데 「일정:」 줄에 없던 약속을 채웠다 — {' · '.join(f'{a[5:]} {n}' for a, _, n in added)}. 취소됐거나 거절하신 것이면 카드에 그렇다고 적은 글로 한 번 더 부른다")
+    if left := unlisted(rows, events):
+        said.append(f"경고: 일정함에 있는데 이 글의 그날 줄에 없다 — {' / '.join(left)}. 그날 서는 것이면 이 줄을 제목 밑에 옮기고, 취소됐거나 거절하신 것처럼 일부러 뺀 것이면 그대로 둔다")
     return said
 
 
-def unlisted(rows: list[str], events: list[dict]) -> list[tuple[str, str, str]]:
-    """보고의 그날 줄에 안 선 약속 — (시작, 끝, 이름). 날 줄의 다른 머리 · 휴가 · 취소된 것은 안 센다."""
+def unlisted(rows: list[str], events: list[dict]) -> list[str]:
+    """보고의 그날 줄에 이름이 안 선 일정마다 「일정:」 줄 — 비서가 넣은 기한 · 안내의 머리를 단 것은 안 센다."""
     left, flat = [], [(r, re.sub(r"[\W_]+", "", r).casefold()) for r in rows]
     for e in events:
         name = " ".join(TAG.sub("", str(e.get("title") or "")).replace("|", " ").split())
-        there = [r for r, letters in flat if name_key(name) in letters]
-        if name_key(name) and not name.startswith(DAY_HEADS) and not REST.search(name) and not OFF.search(e["title"]) and not any(e["day"] in r or OFF.search(r) for r in there):
-            left.append((e["start"], e["end"], name))
+        key = name_key(name)
+        if key and not name.startswith(DAY_HEADS) and not any(e["day"] in r and key in letters for r, letters in flat):
+            left.append(f"{EVENT_LINE}: {e['start']} | {e['end']} | {name}")
     return left
 
 
@@ -176,22 +173,30 @@ def seen_before(ledger: dict, put: Put, unids: list[str]) -> tuple[str, dict] | 
 
 
 def again(known: tuple[str, dict], put: Put, calendar: Calendar) -> tuple[list[str] | None, str]:
-    """전에 넣은 것이 또 카드에 섰다 — 방금 넣은 것이면 첫머리에 다시 대고, 전에 말씀드렸거나 사용자가 지우셨으면 조용히 뺀다. 됐는지 몰랐던 것은 카드에 남긴다."""
+    """전에 넣은 것이 또 카드에 섰다 — 방금 넣은 것이면 첫머리에 다시 대고, 사용자가 지우셨으면 조용히 뺀다. 전에 말씀드린 것과 됐는지 몰랐던 것은 카드에 남긴다 — 새 소식이 있어 다시 섰을 수 있다."""
     key, row = known
     if put.title.startswith(DAY_HEADS) and row.get("title") != put.title and row["state"] in (L.ADDED, L.UNDONE):   # 한 메일이 같은 날까지의 일을 둘 청하기도 한다
         return None, f"여쭙는 까닭 — 같은 메일의 같은 날로 「{row['title']}」을 {'넣어 두었습니다' if row['state'] == L.ADDED else '넣었다가 빼셨습니다'}. 다른 일이면 눌러 넣어 주세요"
     if row["state"] in (L.UNSURE, L.ENTERING):
         return None, UNSURE_SAID
-    if row["state"] not in (L.ADDED, L.UNDONE):
-        return None, ""
+    if row["state"] == L.UNDONE:
+        return [], ""
     at = T.parse(row.get("at"))
     fresh = row["state"] == L.ADDED and at is not None and T.seoul_now() - at < FRESH and preview_end(*calendar(put, True))[0] == ALREADY
-    return ([row["line"], KEY_ROW.format(key=key, start=row["start"])] if fresh else []), ""
+    return ([row["line"], KEY_ROW.format(key=key, start=row["start"])] if fresh else None), ""
+
+
+def said_time(rows: list[str], card: R.Card) -> str:
+    """카드의 「정해진 때」에 적힌 메일의 글 — 없으면 빈 글."""
+    return next((v.strip(" 「」\"“”") for _, k, v in R.facts(rows, card) if k == SETTLED_FIELD), "")
 
 
 def grounds(rows: list[str], card: R.Card, put: Put, ahead: Ahead, mail_of) -> tuple[Mail | None, str]:
     """그 약속이 기댄 메일 — 넣어도 될 만큼 정해졌으면 (그 메일, ""), 아니면 (None, 까닭)."""
     start, end = put_moment(put.start), put_moment(put.end)
+    said = said_time(rows, card)
+    if not flat(said):
+        return None, ""                             # 모델이 정해진 때로 안 읽었다 — 누르시면 들어간다
     if start <= T.seoul_now():
         return None, "시작 시각이 지났습니다"
     if any(label == R.ASK_FIELD for _, label, _ in R.facts(rows, card)):
@@ -210,12 +215,26 @@ def grounds(rows: list[str], card: R.Card, put: Put, ahead: Ahead, mail_of) -> t
         return None, "써 두신 글입니다 — 보내셨는지 확인하지 못했습니다"
     if mail.sender and (mail.role != TO_ME or mail.people is None or len(mail.people) >= MANY):
         return None, "여러 분께 돌린 메일이거나 참조로 받으신 메일입니다"
-    came = dt.date.fromisoformat(mail.at[:10])
-    if put.title.startswith(DAY_HEADS) and end - start == DAY_SPAN:
-        why = W.unsettled_day(mail.text, mail.title, came, start.date())
-    else:
-        why = W.unsettled(mail.text, mail.title, came, start.replace(tzinfo=None), end.replace(tzinfo=None))
-    return (None, why) if why else (mail, "")
+    if flat(said) not in flat(f"{mail.title} {own_words(mail.text)}"):
+        return None, "정해졌다고 적은 글을 그 메일에서 찾지 못했습니다"
+    if start.day not in numbers(said) or not (put.title.startswith(DAY_HEADS) or tells_hour(said, start)):
+        return None, "정해졌다고 적은 글에 이 날짜와 시각이 보이지 않습니다"
+    return mail, ""
+
+
+def numbers(words: str) -> set[int]:
+    """글에 선 수들."""
+    return {int(n) for n in re.findall(r"\d+", words)}
+
+
+def tells_hour(words: str, at: dt.datetime) -> bool:
+    """그 시(24시 꼴이든 12시 꼴이든)가 글에 있나."""
+    return bool({at.hour, (at.hour - 1) % 12 + 1} & numbers(words))
+
+
+def flat(words: str) -> str:
+    """글을 견줄 꼴 — 빈칸과 부호를 걷는다."""
+    return re.sub(r"[\W_]+", "", words).casefold()
 
 
 def settled(folder: pathlib.Path) -> frozenset[str]:
@@ -223,10 +242,10 @@ def settled(folder: pathlib.Path) -> frozenset[str]:
     return frozenset(r["mail"] for r in L.read_ledger(folder).values() if isinstance(r, dict) and r.get("auto") and r.get("mail") and r.get("state") in (L.ADDED, L.UNDONE))
 
 
-def enter(folder: pathlib.Path, put: Put, mail: Mail, calendar: Calendar) -> tuple[list[str] | None, str]:
+def enter(folder: pathlib.Path, put: Put, mail: Mail, said: str, calendar: Calendar) -> tuple[list[str] | None, str]:
     """넣는다 — 「넣는 중」을 먼저 적고 한 번만 부른다. 들어갔는지 모르면 다시 부르지 않고 카드에 그렇다고 남긴다."""
     row = {"state": L.ENTERING, "said": "", "at": T.stamp(T.seoul_now()), "title": put.title, "start": put.start, "end": put.end,
-           "auto": True, "mail": mail.unid, "handle": "", "line": line_of(put, mail)}
+           "auto": True, "mail": mail.unid, "handle": "", "line": line_of(put, mail, said)}
     with ledger_held(folder) as ledger:
         if ledger is None:
             return None, ""
@@ -256,16 +275,15 @@ def ledger_held(folder: pathlib.Path) -> Iterator[dict | None]:
         lock.release()
 
 
-def line_of(put: Put, mail: Mail) -> str:
-    """첫머리의 한 줄 — 무엇을 언제 넣었나와 까닭, 그 메일."""
-    day = put.title.startswith(DAY_HEADS)
+def line_of(put: Put, mail: Mail, said: str) -> str:
+    """첫머리의 한 줄 — 무엇을 언제 넣었나와, 때가 정해졌다고 읽은 그 메일의 글(`said`)."""
+    day, quote = put.title.startswith(DAY_HEADS), " ".join(re.sub(r"[`\[\]{}*|「」]", " ", said).split())
     when = span_words(put.start, put.end)
+    guessed = "" if tells_hour(said, put_moment(put.end)) else f". 끝나는 시각은 그 글에 없어 {put.end[11:16]}까지로 잡았습니다"
     who = f"{mail.who} 님 메일" if mail.sender else "보내신 메일"
     source = f"[{mail.who + ' ' if mail.sender else ''}「{title(mail)}」](mail:{mail.unid})"
-    end = put_moment(put.end)
-    guessed = "" if (end.hour, end.minute) in W.clocks(mail.text) or W.lengths(mail.text) else ". 끝나는 때는 메일에 없어 한 시간으로 잡았습니다"
-    return (f"- **{put.title}** — {when.split(' ')[0]} {when.split(' ')[1]}에 표시해 두었습니다. {who}에 그 날로 적혀 있습니다 {source}" if day else
-            f"- **{put.title}** — {when} 일정에 넣었습니다. {who}에 때가 정해져 있고 그 시각이 비어 있었습니다{guessed} {source}")
+    return (f"- **{put.title}** — {when.split(' ')[0]} {when.split(' ')[1]}에 표시해 두었습니다. {who}에 「{quote}」라고 적혀 있습니다 {source}" if day else
+            f"- **{put.title}** — {when} 일정에 넣었습니다. {who}에 「{quote}」라고 적혀 있고 그 시각이 비어 있었습니다{guessed} {source}")
 
 
 # ── 되돌린다 ──────────────────────────────────────────────────────────────────

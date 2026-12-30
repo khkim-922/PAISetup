@@ -66,14 +66,14 @@ def paper(box: str, row: dict, books: dict, since: str) -> list[str]:
     head = f"- [{plain(row.get('subject'))}](approval:{row.get('id')}) · {row.get('when')}"
     if box == "drafts":
         return [head + fresh(str(row.get("when") or ""), since)]
-    if row.get("unread"):
-        return [f"{head} · 문서를 못 열었다: {row['unread']}"]
     line = row.get("line") or []
     if box == "todo":
         head += f" · 올린 분 {person(row.get('who'), row.get('dept'), '', books)}" + (f" · {row['as']}" if row.get("as") else "")
     elif box == "sent":
         turn = next((p for p in line[1:] if not p.get("when")), None)
         head += f" · 아직 결재 전 {person(turn['name'], turn.get('dept'), turn.get('title'), books)}" if turn else ""
+    if row.get("unread"):
+        return [f"{head} · 문서를 못 봤다: {row['unread']}"]
     said = [f"    {p['name']} {p.get('title') or ''} 의견({p.get('state') or '결재'}): {cut(p['opinion'], SAID_MOST)}" for p in line if p.get("opinion")]
     files = [str(f.get("name") if isinstance(f, dict) else f) for f in row.get("attach") or []]
     body = [f"    본문: {cut(row['body'], BODY_MOST)}"] if box == "todo" and row.get("body") else []
@@ -87,8 +87,10 @@ def person(name: str | None, dept: str | None, title: str | None, books: dict) -
 
 
 def unsent(got: dict, since: str) -> list[str]:
-    """임시보관함의 메일."""
-    return group(UNSENT_HEAD, [f"- [임시보관함 「{plain(m.get('subject'))}」](mail:{m.get('unid')}) · {str(m.get('date'))[:16]}{fresh(str(m.get('date') or ''), since)}" for m in (got.get("mails") or [])[:DRAFTS_MOST]])
+    """임시보관함의 메일 — `DRAFTS_MOST` 통까지 대고, 남은 것은 몇 통인지 댄다."""
+    mails = got.get("mails") or []
+    more = [f"- 그 앞의 {len(mails) - DRAFTS_MOST}통{'과 더 옛 것' if len(mails) >= D.DRAFTS_SEEN else ''}은 여기 안 댔다"] if len(mails) > DRAFTS_MOST else []
+    return group(UNSENT_HEAD, [f"- [임시보관함 「{plain(m.get('subject'))}」](mail:{m.get('unid')}) · {str(m.get('date'))[:16]}{fresh(str(m.get('date') or ''), since)}" for m in mails[:DRAFTS_MOST]] + more)
 
 
 def fresh(when: str, since: str) -> str:
@@ -116,7 +118,7 @@ def week(got: dict, leaves: list[dict], since: str) -> list[str]:
     lost = [f"일정을 다 못 읽었다: {x} — 없는 때를 비었다고 말하지 않는다" for x in (got["lost"], got["off_why"]) if x]
     return [*group(ENDED_HEAD.format(meetings=meetings), [f"- {e['start']} · {e['title']}" for e in ended]),
             *group(NEAR_HEAD.format(meetings=meetings), [x for e in near for x in meeting(e, got["rooms"])]),
-            *group(WEEK_HEAD, [x for e in after for x in (f"일정: {e['start']} | {e['end']} | {plain(e['title'])}", *(["    참석 답 전이시다"] if e.get("pending") else []))]),
+            *group(WEEK_HEAD, [x for e in after for x in (f"일정: {e['start']} | {e['end']} | {plain(e['title'])}" + (" (참석 답 전)" if e.get("pending") else ""),)]),
             *group(OFF_HEAD, [*half_days(leaves), *days_off(leave_days(leaves) | got["off"], days[0])]), *lost]
 
 
@@ -189,9 +191,9 @@ def last_open(day: str, off: dict[str, str]) -> dt.date:
 # ── 윗분 · 정리 ────────────────────────────────────────────────
 
 def bosses(got: dict) -> list[str]:
-    """윗분마다 오늘 · 내일의 일정."""
+    """윗분마다 오늘 · 내일의 일정 — 못 본 분은 그렇다고."""
     rows = [f"- {b['who']} · {e['start']} – {e['end']} · {'비공개' if e.get('private') else e.get('title')}{' · 종일' if e.get('all_day') else ''}" for b in got.get("seen") or [] for e in b["events"]]
-    return group(BOSS_HEAD, rows)
+    return group(BOSS_HEAD, rows) + group("윗분의 자리를 못 본 분 — 비었다고 말하지 않는다:", [f"- {x}" for x in got.get("shut") or []])
 
 
 def tidy(folder: pathlib.Path, got: dict) -> list[str]:
@@ -215,7 +217,7 @@ def seen_papers(got: dict | None) -> tuple[str, bool]:
         return f"못 봄 — {(got or {}).get('why') or NOT_YET}", False
     n = {box: len(rows) for box, rows in got["boxes"].items()}
     unread = sum(bool(r.get("unread")) for rows in got["boxes"].values() for r in rows)
-    return f"결재하실 것 {n['todo']} · 올리신 것 {n['sent']} · 되돌아온 것 {n['sent-stopped']} · 임시저장 {n['drafts']}" + (f" — {unread}건은 문서를 못 열었습니다" if unread else ""), not unread
+    return f"결재하실 것 {n['todo']} · 올리신 것 {n['sent']} · 되돌아온 것 {n['sent-stopped']} · 임시저장 {n['drafts']}" + (f" — {unread}건은 문서를 못 봤습니다" if unread else ""), not unread
 
 
 def seen_week(got: dict | None) -> tuple[str, bool]:
@@ -223,7 +225,8 @@ def seen_week(got: dict | None) -> tuple[str, bool]:
     if got is None or got.get("why"):
         return f"못 봄 — {(got or {}).get('why') or NOT_YET}", False
     first, last = (D.T.day_words(dt.date.fromisoformat(x)) for x in (got["days"][0], str(dt.date.fromisoformat(got["days"][0]) + D.WEEK_DAYS)))
-    lost = " · ".join(filter(None, (got["lost"], got["off_why"] and "공휴일을 못 읽었습니다", got["rooms"].get("why") and "회의실 예약을 못 읽었습니다")))
+    blind = sum((e.get("more") or {}).get("why") not in (None, "", D.NO_KEY) for e in got["events"])
+    lost = " · ".join(filter(None, (got["lost"], blind and f"회의 {blind}건은 참석자와 곳을 못 봤습니다", got["off_why"] and "공휴일을 못 읽었습니다", got["rooms"].get("why") and "회의실 예약을 못 읽었습니다")))
     return f"{first}–{last} 일정과 회의실 예약" + (f" — {lost}" if lost else ""), not lost
 
 

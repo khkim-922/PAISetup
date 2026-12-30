@@ -9,7 +9,6 @@
                                           # ``wanted()`` 가 거짓이 되면 아직 못 올린 글을 버린다 — 멈추라거나 끈 뒤에 가는 글이 없게
                                           # ``alone`` 이면 못 올렸거나 갔는지 모를 때도 그 방에 그렇다는 말을 더하지 않는다 — 대화의 답이 아니라 다시 말해 달라고 할 것이 없는 글
     voice.say_if_idle(conv, text)         # 앞의 말이 밀려 있으면 안 하는 말(하는 중이라는 알림)
-    voice.busy(conv)                      # 그 방에 아직 못 올린 말이 있나
     voice.quiet()                         # 아직 못 올린 말이 없나
     voice.closing()                       # 나가는 중이라 못 올린 말을 두고 가나
     voice.close()                         # 남은 말을 한 번씩 올려 보고 끝낸다
@@ -67,11 +66,8 @@ class Voice:
         self._lines.put(conv, functools.partial(self._post, conv, text, reply_to, went, bot, wanted, alone))
 
     def say_if_idle(self, conv: str, text: str, **how: Any) -> None:
-        if not self.busy(conv):
+        if not self._lines.busy(conv):
             self.say(conv, text, **how)
-
-    def busy(self, conv: str) -> bool:
-        return self._lines.busy(conv)
 
     def quiet(self) -> bool:
         return self._lines.quiet()

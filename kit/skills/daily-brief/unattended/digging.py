@@ -45,7 +45,7 @@ def missing(rows: list[str], i: int, label: str, value: str, folder: pathlib.Pat
 
 
 def weigh(rows: list[str], i: int, value: str, text: str) -> list[str]:
-    """「안 맞음」 하나 — 자료로 다시 셈해 안 맞으면 확인한 말로 바꾸고, 맞거나 자료에 없는 말이면 뺀다. 댈 자료가 없는 카드(메일끼리 견준 것)면 표에 안 세우고 카드의 점으로 옮긴다."""
+    """「안 맞음」 하나 — 자료로 다시 셈해 안 맞으면 확인한 말로 바꾸고, 맞거나 자료에 없는 말이면 뺀다. 반올림 탓일 수 있으면 두고 그렇다고 말한다. 댈 자료가 없는 카드(메일끼리 견준 것)면 표에 안 세우고 카드의 점으로 옮긴다."""
     if PUT_SPLIT not in value:                     # 앞서 확인해 바꿔 둔 줄이 다시 왔다
         return []
     if not text:
@@ -56,4 +56,4 @@ def weigh(rows: list[str], i: int, value: str, text: str) -> list[str]:
         R.drop_row(rows, i)
         return [f"경고: 「안 맞음」 하나를 뺐다({why}) — {value[:80]}"]
     rows[i] = rows[i][:rows[i].index(DOUBT_FIELD)] + f"{DOUBT_FIELD}: {words}"
-    return []
+    return [f"경고: 「안 맞음」 하나가 반올림 탓일 수 있다({why}) — {value[:80]}. 사람 · 건수처럼 딱 떨어지는 수면 그대로 두고, 반올림된 수면 그 줄을 뺀다"] if why else []

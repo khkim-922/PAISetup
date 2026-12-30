@@ -31,6 +31,7 @@ import digging
 import faces
 import gathered as G
 import guard
+import material
 import news
 import outgoing
 import rules
@@ -52,6 +53,7 @@ def settle(text: str, folder: pathlib.Path) -> tuple[str, list[str]]:
     until = time.monotonic() + START_BY_S
     rows, warns = text.split("\n"), []
     got = G.now_or_fresh(folder)
+    material.fill(folder, got)
 
     def step(name: str, work: Callable[[list[str]], list[str] | None]) -> None:
         """한 걸음 — 넘어지면 그 걸음이 고친 것을 버리고 그렇다고 댄다."""
@@ -84,7 +86,7 @@ def settle(text: str, folder: pathlib.Path) -> tuple[str, list[str]]:
         step("정해진 약속 넣기", lambda r: chores.tend(r, folder, got, mail_of, until))
     elif CH.introduces(folder):
         step("소개 세우기", lambda r: None if section_span(r, INTRO_SECTION)[0] is not None else R.head_section(r, INTRO_SECTION, CH.intro_rows()))
-    step("빠진 일정 채우기", lambda r: chores.fill_days(r, until))
+    step("빠진 일정 대기", lambda r: chores.missing_days(r, until))
     step("못 읽은 휴가 대기", lambda r: accounts.tell_unread(r, accounts.LEAVES_LOST, got.away_why, "여기 안 적힌 휴가가 있을 수 있습니다"))
     step("어디까지 봤나 적기", lambda r: accounts.looked(r, got, desk_words.sights(desk.seen(folder))))
     step("빠진 메일 세기", lambda r: accounts.count(r, got, senders.strange(folder), made_by(folder), rules.sight(folder), chores.settled(folder)))

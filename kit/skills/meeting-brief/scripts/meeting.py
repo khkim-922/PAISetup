@@ -1,11 +1,11 @@
-"""회의 한 장을 짓는 명령 — 어느 회의인지 못 정하면 고르실 것을 대고, 자료를 묶고, 다른 말로 더 찾고, 회사 밖의 쪽을 열고, 번호로 짚은 메일 · 문서를 펴고, 지은 글에 고칠 것이 없으면 HTML 한 장으로 저장해 띄운다. 여기는 그 차례와 할 말만 들고, 저마다의
+"""회의 한 장을 짓는 명령 — 어느 회의인지 못 정하면 고르실 것을 대고, 자료를 묶고, 다른 말로 더 찾고, 회사 밖의 쪽을 열고, 번호로 짚은 메일 · 문서를 펴고, 지은 글에 고칠 것이 없으면 한 장으로 앉힐 글을 내주고, 앉힌 한 장을 저장해 띄운다. 여기는 그 차례와 할 말만 들고, 저마다의
 일은 곁의 `meeting_*` 가 하나씩 든다(지도는 곁의 `README.md`). 메일 · 일정은 읽기만 하고 아무에게도 안 보낸다.
 
     meeting.py [--dir 폴더] keep [회의 이름의 낱말 …] [--day YYYY-MM-DD] [--at HH:MM] [--unlisted]
-    meeting.py [--dir 폴더] find <묶음> <말> [<말> …] [--until YYYY-MM-DD]
+    meeting.py [--dir 폴더] find <묶음> [<말> …] [--from 이름|주소] [--since YYYY-MM-DD] [--until YYYY-MM-DD]
     meeting.py [--dir 폴더] web <묶음> <주소 …> [--name 부를 이름 …]
     meeting.py [--dir 폴더] more <묶음> <번호> [<번호> …]
-    meeting.py [--dir 폴더] page <묶음> [--draft 글.md] [--open]
+    meeting.py [--dir 폴더] page <묶음> [--draft 글.md] [--laid 앉힌.pdf | --ours] [--open]
 
 `--dir` 은 사용자 폴더다 — 없으면 이 PC 의 그 자리라 일일 보고를 안 쓰시는 분도 그대로 된다. 종료 값 — 0 · 1 못 했다(회의가 하나로 안 섰다 · 고칠 것이 남았다) · 2 인자 · 3 사내 세션이 없다.
 """
@@ -35,19 +35,23 @@ import meeting_sources as MS
 import meeting_web as MW
 import store as S
 from brief_const import MADE_DIR, MEETING_TAIL
-from company import mail_answer, me
+from company import addresses, mail_answer, me
 from meeting_draft import GONE, TRAP, Page, line_of, read
 from meeting_gaps import gaps, sized
-from meeting_page import KIND, page
+from meeting_page import KIND, page, to_lay
 from meeting_spread import spread
 from secretary_base import home
+from show_page import FORMS
+from show_page import keep as put_down
 from show_page import show as put_up
 from waited import NOW, held, mark, waited
 
 DAYS = {"오늘": 0, "내일": 1, "모레": 2}  # 날을 부르는 말이 오늘에서 며칠 뒤인가
 LOOK_S = 60.0                                   # 그날 일정을 이어 읽는 한도
 GUIDES = HERE.parent / "assets"                  # 눈들이 읽는 글
+SAID_MOST = 9000                                 # `more` 가 바로 말하는 글자 — 대화 도구는 긴 출력의 앞만 싣는다. 넘치는 자료는 묶음의 글에서 읽는다
 EYES = {"전제.md": "premise.md", "곁.md": "beside.md"}   # 찾는 두 눈이 적는 자리와 저마다 읽는 글
+ONE_PAGE = HERE.parents[1] / "atelier-report" / "assets" / "one-page.md"   # 다 쓴 글을 한 장으로 앉히는 차례
 MATCH = "match.md"                               # 지은 글을 맞대는 눈이 읽는 글
 WORKERS = "일꾼"                                 # 묶음 안에서 떼어 띄운 손들의 잠금과 끝말이 서는 폴더
 UNSAFE = re.compile(r'[<>:"/\\|?*#%\s]+')          # 파일 이름과 창의 링크에 못 드는 글자
@@ -71,7 +75,7 @@ def pointed(args, now: str, until: float) -> tuple[F.Meeting, list[F.Meeting], s
     one, rows, lost = F.the_one(args.day, args.at or "", words, now, until)
     if one is None:
         later = bool(rows) and rows[0].start[:10] > str(args.day)
-        said = f"{args.day} 에는 말씀하신 회의가 안 보인다 — 맨 위가 그 뒤로 가장 가까운 것이다. 그 회의인지 여쭙고, 맞으시면 곁의 인자로 다시 부른다:" if later else "어느 회의인지 하나로 안 섰다 — 짐작하지 말고 아래에서 어느 회의인지 여쭙는다(그날의 일정이 아니면 날을 바꿔 다시 부른다):"
+        said = f"{args.day} 에는 말씀하신 회의가 안 보인다 — 맨 위가 그 뒤로 가장 가까운 것이다. 그 회의인지 여쭙고, 맞으시면 곁의 인자로 다시 부른다:" if later else "어느 회의인지 하나로 안 섰다 — 말씀하신 것이 아래의 하나로 갈리면 그 시각을 --at 으로 주어 다시 부르고, 둘 넘게 맞으면 짐작하지 말고 여쭙는다(그날의 일정이 아니면 날을 바꿔 다시 부른다):"
         raise cli.Stop("\n".join([said, *candidates(rows, args.day), *([lost] if lost else [])]))
     return one, rows, lost
 
@@ -82,18 +86,21 @@ def keep(folder: pathlib.Path, args) -> int:
     m, day, lost = pointed(args, now, time.monotonic() + LOOK_S)
     past, alike, unseen = F.kin(m, own.get("name", ""), now)
     place = SH.place_of(folder, SH.id_of(m))
-    sources, rooms, missed, reach = MS.gather(folder, place, m, past, own.get("name", ""))
-    b = B.Bundle(SH.id_of(m), m, own, [], [], rooms, now, str(reach.since), reach.said())
-    P.seated(b, P.met_people([m, *past, *alike], own) | P.senders(sources))
+    since = dt.date.fromisoformat(past[0].start[:10]) if past else dt.date.fromisoformat(m.start[:10]) - F.LOOK_BACK
+    sources, rooms, missed, seen = MS.gather(m, since)
+    b = B.Bundle(SH.id_of(m), m, own, [], [], rooms, now, seen)
     b.clash, b.lost = MS.clashes(m, day), [x for x in (lost, unseen, *missed) if x]
     before, old = SH.before(folder, past), SH.load(folder, b.id)
-    b.sources = B.carried(old.sources if old else [], [*MS.event_sources(m, past, alike, day, b.call), *([before] if before else []), *SH.minuted(folder, past), *sources])
+    kept = old.sources if old else []
+    P.seated(b, P.senders([*kept, *sources]) | P.met_people([m, *past, *alike], own))      # 메일에는 이름 대신 주소만 적힌 분이 있어, 일정에 적힌 이름이 앞선다
+    b.sources = B.carried(kept, [*MS.event_sources(m, past, alike, day, b.call), *([before] if before else []), *SH.minuted(folder, past), *sources])
     b.mailbox, _ = MS.tried("메일함의 주소를 못 봤습니다", lambda: str(mail_answer(["session"]).get("mailbox") or ""), "")     # 메일을 여는 링크를 짓는 값일 뿐이다 — 못 받으면 근거가 이름만으로 선다
     drop_eyes(place)
     path = SH.save(folder, b)
-    cli.say([f"챙겼다 — {m.title} · {F.day_said(m)} · 메일 {sum(1 for s in sources if s.kind == MS.MAIL and s.text)}통의 글 · {b.span}",
-             *(f"눈에게 줄 것: `{(GUIDES / guide).as_posix()}` 를 읽고 그대로 한다 · 묶음 {b.id} · 자료 `{path.as_posix()}` · 적을 자리 `{(place / name).as_posix()}`" for name, guide in EYES.items()),
-             f"다음: `{path.as_posix()}` 를 통째로 읽는다. 더 찾을 것은 `find {b.id} <말 …>`(말마다 따로 찾는다 — 빈칸이 든 말은 따옴표로 묶는다), 펼 것은 `more {b.id} <번호 …>`, 다 지은 글은 `{(place / SH.DRAFT).as_posix()}` 에 쓰고 `page {b.id}`"])
+    cli.say([f"챙겼다 — {m.title} · {F.day_said(m)} · 제목에 회의 이름이 든 메일 {sum(1 for s in sources if s.kind == MS.MAIL)}통",
+             f"다음: `{path.as_posix()}` 를 통째로 읽고, 이 회의에 드는 메일을 골라 `more {b.id} <번호 …>` 로 한 번에 편다. 제목에 이름이 없는 것은 `find {b.id} <말 …> [--from 이름] [--since 날] [--until 날]`(말마다 따로 찾는다 — 빈칸이 든 말은 따옴표로 묶는다)로 더 찾는다. 편 글은 그 자료에 선다",
+             *(f"눈에게 줄 것(메일을 편 뒤에 세운다): `{(GUIDES / guide).as_posix()}` 를 읽고 그대로 한다 · 묶음 {b.id} · 자료 `{path.as_posix()}` · 적을 자리 `{(place / name).as_posix()}`" for name, guide in EYES.items()),
+             f"다 지은 글은 `{(place / SH.DRAFT).as_posix()}` 에 쓰고 `page {b.id}`"])
     return 0
 
 
@@ -112,19 +119,26 @@ def more(folder: pathlib.Path, key: str, keys: list[str]) -> int:
     b = SH.loaded(folder, key)
     if gone := [k for k in keys if b.of(k) is None]:
         raise cli.Stop(f"자료에 없는 번호다 — {' · '.join(gone)}", 2)
-    seen: list[MS.Source] = []
-    for k in dict.fromkeys(keys):
+
+    def one(k: str) -> list[MS.Source]:
         with held(place / WORKERS / f"{k}.lock"):
             b = SH.loaded(folder, key)
-            opened = bool(b.of(k).text)
+            if b.of(k).text:
+                return [b.of(k)]
             new = spread(folder, place, b, b.of(k))
-            if not opened:
-                with SH.changing(folder, key) as now:
-                    new = now.take(new)
-        seen += new
-    b = known_people(folder, key, P.senders(seen))
+            with SH.changing(folder, key) as now:
+                return now.take(new)
+    with ThreadPoolExecutor(MS.AT_ONCE) as pool:
+        seen = [s for new in pool.map(one, dict.fromkeys(keys)) for s in new]
+    b, room, left = known_people(folder, key, P.senders(seen)), SAID_MOST, []
     for s in seen:
-        cli.say([f"### {s.id} · {s.head or s.label}{s.came()}", *b.about(s), "", ST.body(s.text, ST.FILE_MOST, ST.whole_at(place, s.id)) or f"못 폈다 — {s.lost}", ""])
+        said = "\n".join([f"### {s.id} · {s.head or s.label}{s.came()}", *b.about(s), "", ST.body(s.text, ST.FILE_MOST, ST.whole_at(place, s.id)) or f"못 폈다 — {s.lost}", ""])
+        if len(said) > room and room < SAID_MOST:
+            left.append(s.id)
+            continue
+        room -= len(said)
+        cli.say([said])
+    cli.say([f"다음: {' · '.join(left)} 도 폈다 — 길어서 여기 안 실었다. `{(place / SH.SHEET).as_posix()}` 에서 읽는다"] if left else [])
     return 0
 
 
@@ -139,20 +153,24 @@ def known_people(folder: pathlib.Path, key: str, people: dict[str, str]) -> B.Bu
     return b
 
 
-def find(folder: pathlib.Path, key: str, words: list[str], until: str) -> int:
-    """말마다 메일과 문서함에서 찾아 번호를 달고 줄로 말한다 — 이미 든 것은 그 번호로 선다."""
+def find(folder: pathlib.Path, key: str, words: list[str], who: str, since: str, until: str) -> int:
+    """말마다 메일과 문서함에서(말 없이 `who` 만 주면 그분의 메일에서) 찾아 번호를 달고 줄로 말한다 — 이미 든 것은 그 번호로 선다."""
+    if not (words or who):
+        raise cli.Stop("찾을 말이나 --from 을 준다", 2)
+    words = words or [""]
+    ways = who if not who or "@" in who else "|".join([who, *addresses({(who, "")}).values()])     # 메일의 사람 칸에는 주소만 든 것도 있다
     with ThreadPoolExecutor(MS.AT_ONCE) as pool:
-        got = list(pool.map(lambda w: MS.found_by(w, until), words))
+        got = list(pool.map(lambda w: MS.found_by(w, ways, since, until), words))
     said = []
     with SH.changing(folder, key) as b:
-        for word, (found, lost) in zip(words, got, strict=True):
+        for word, (found, lost, where) in zip(words, got, strict=True):
             known = {s.key for s in b.sources}
             fits = MS.fitting(known, found)
             back, left = MS.next_until(known, found, fits), len(found) - len(fits)
             kept = b.add(fits)
-            said += [f"## 「{word}」 — {len(kept)}건" + (f"(메일 · 문서 {left}건은 안 실었다)" if left else "") + (f" — 말을 좁히거나, 더 묵은 메일이면 --until {back}" if back and (left or lost) else ""),
-                     *map(found_line, kept), *(f"- 못 본 것: {x} — 더 볼 것이면 다시 부르고, 끝내 못 보면 「{GONE}」에 적는다" for x in lost), ""]
-    cli.say([*said, f"다음: 드는 것만 `more {key} <번호 …>` 로 편다 — 편 것만 근거로 댄다"])
+            said += [f"## 「{word or who}」 — {len(kept)}건" + (f"(메일 · 문서 {left}건은 안 실었다)" if left else "") + (f" · 문서는 {where}에서 찾았다" if where else "") + (f" — 말을 좁히거나, 더 묵은 메일이면 --until {back}" if back and (left or lost) else ""),
+                     *map(found_line, kept), *(f"- 못 본 것: {x} — 더 볼 것이면 말을 좁혀 다시 부르고, 끝내 못 보면 「{GONE}」에 적는다" for x in lost), ""]
+    cli.say([*said, *(["- 이분께 보내신 메일은 제목과 맨 앞의 받는 분으로만 찾았다 — 더 있을 것 같으면 --from 을 빼고 말로 찾는다", ""] if who else []), f"다음: 드는 것만 `more {key} <번호 …>` 로 편다 — 편 것만 근거로 댄다"])
     return 0
 
 
@@ -204,9 +222,11 @@ def made_place(b: B.Bundle, place: pathlib.Path) -> pathlib.Path:
     return folder / f"{int(m.start[5:7])}월 {int(m.start[8:10])}일 {m.start[11:13]}시{m.start[14:]} {UNSAFE.sub(' ', m.title).strip()[:60]}{MEETING_TAIL}.html"
 
 
-def finish(folder: pathlib.Path, b: B.Bundle, draft: pathlib.Path | None, show: bool) -> int:
-    """지은 글을 자료에 맞대고, 고칠 것이 없으면 읽으실 한 장으로 만든다."""
-    place = SH.place_of(folder, b.id)
+def finish(folder: pathlib.Path, b: B.Bundle, args) -> int:
+    """지은 글을 자료에 맞대고, 고칠 것이 없으면 아뜰리에가 앉힐 글을 내준다. 앉힌 판(`--laid`)이나 우리 양식(`--ours`)이면 읽으실 한 장으로 둔다."""
+    place, draft, laid = SH.place_of(folder, b.id), args.draft, args.laid
+    if laid is not None and not (laid.is_file() and laid.suffix == FORMS[1]):
+        raise cli.Stop(f"앉힌 PDF 가 없다 — {laid.as_posix()}", 2)
     src = draft or place / SH.DRAFT
     if not src.is_file():
         raise cli.Stop(f"지은 글이 없다 — {src.as_posix()} 에 쓴 뒤 다시 부른다")
@@ -217,10 +237,16 @@ def finish(folder: pathlib.Path, b: B.Bundle, draft: pathlib.Path | None, show: 
         cli.say([*(f"고칠 것: {x}" for x in wrong), "고쳐 쓰고 이 명령을 다시 돌린다 — 아직 한 장이 안 섰다", *([size] if size not in wrong else []), against])
         return 1
     S.replace(place / SH.DRAFT, text.encode("utf-8"))
-    linked(folder, b, p.refs())
-    out = made_place(b, place)
-    S.replace(out, page(b, p).encode("utf-8"))
-    cli.say([f"한마디: {p.title.text}", *(f"{TRAP}: {x.head.text}" for x in p.parts[TRAP][:1] if not x.none()), put_up(out) if show else f"{KIND}: {out.as_posix()}", size, against])
+    if laid is None and not args.ours:
+        lay = to_lay(b, p, text)
+        S.replace(place / SH.TO_LAY, lay.encode("utf-8"))
+        cli.say([size, against, f"앉힐 글: {(place / SH.TO_LAY).as_posix()} — 빈칸 빼고 {len(''.join(lay.split()))}자",
+                 f"다음: 맞대는 눈까지 지났으면 `{ONE_PAGE.as_posix()}` 를 읽고 그대로 한 장으로 앉힌다"])
+        return 0
+    if args.ours:
+        linked(folder, b, p.refs())
+    out = put_down(made_place(b, place), *((page(b, p).encode("utf-8"), FORMS[0]) if args.ours else (laid.read_bytes(), laid.suffix)))
+    cli.say([f"한마디: {p.title.text}", *(f"{TRAP}: {x.head.text}" for x in p.parts[TRAP][:1] if not x.none()), put_up(out) if args.open else f"{KIND}: {out.as_posix()}"])
     return 0
 
 
@@ -273,21 +299,26 @@ def parser() -> argparse.ArgumentParser:
     r = sub.add_parser("more", help="번호로 짚은 메일 · 문서를 편다", allow_abbrev=False)
     r.add_argument("mat", help="묶음 이름")
     r.add_argument("keys", nargs="+", help="자료의 번호 — M15 F2 D1")
-    f = sub.add_parser("find", help="다른 말로 메일 · 문서함에서 더 찾아 번호를 단다", allow_abbrev=False)
+    f = sub.add_parser("find", help="다른 말이나 보낸 분으로 메일 · 문서함에서 더 찾아 번호를 단다", allow_abbrev=False)
     f.add_argument("mat", help="묶음 이름")
-    f.add_argument("words", nargs="+", help="찾을 말 — 말마다 따로 찾는다")
+    f.add_argument("words", nargs="*", help="찾을 말 — 말마다 따로 찾는다")
+    f.add_argument("--from", dest="who", default="", metavar="이름|주소", help="이분이 보낸 메일과 이분께 보낸 메일에서만 — 말 없이도 된다. 문서함은 안 본다")
+    f.add_argument("--since", type=day_of, metavar="YYYY-MM-DD", help="메일을 이 날부터로 끊는다")
     f.add_argument("--until", type=day_of, metavar="YYYY-MM-DD", help="메일을 이 날까지로 끊는다")
     w = sub.add_parser("web", help="회사 밖의 공개된 쪽들을 함께 열어 번호를 단다", allow_abbrev=False)
     w.add_argument("mat", help="묶음 이름")
     w.add_argument("urls", nargs="+", help="쪽의 주소")
     w.add_argument("--name", nargs="+", action="extend", default=[], help="화면에 부를 이름, 주소의 차례대로 — 「기관 — 글 이름」")
-    p = sub.add_parser("page", help="지은 글을 자료에 맞대고 읽으실 한 장으로 만든다", allow_abbrev=False)
+    p = sub.add_parser("page", help="지은 글을 자료에 맞대고, 앉힐 글을 내주거나 앉힌 한 장을 둔다", allow_abbrev=False)
     p.add_argument("mat", help="묶음 이름")
     p.add_argument("--draft", type=pathlib.Path, help="지은 글(.md) — 없으면 묶음의 자리")
-    p.add_argument("--open", action="store_true", help="다 되면 화면에 띄운다")
+    form = p.add_mutually_exclusive_group()
+    form.add_argument("--laid", type=pathlib.Path, metavar="PDF", help="아뜰리에가 앉힌 판을 회의 한 장으로 둔다")
+    form.add_argument("--ours", action="store_true", help="아뜰리에가 못 지었을 때 — 우리 양식으로 그린다")
+    p.add_argument("--open", action="store_true", help="둔 한 장을 화면에 띄운다")
     k.set_defaults(run=keep)
     r.set_defaults(run=lambda folder, args: more(folder, args.mat, args.keys))
-    f.set_defaults(run=lambda folder, args: find(folder, args.mat, args.words, str(args.until or "")))
+    f.set_defaults(run=lambda folder, args: find(folder, args.mat, args.words, args.who, str(args.since or ""), str(args.until or "")))
     w.set_defaults(run=lambda folder, args: web(folder, args.mat, args.urls, args.name))
     for one in (k, r, f, w):
         one.add_argument(NOW, action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
@@ -301,7 +332,7 @@ def run(folder: pathlib.Path, args, given: list[str]) -> int:
     else:
         b = SH.loaded(folder, args.mat)
         if args.verb == "page":
-            return finish(folder, b, args.draft, args.open)
+            return finish(folder, b, args)
         lock = SH.place_of(folder, b.id) / WORKERS / f"{mark(given)}.lock"
     if not args.now:
         return waited(lock, pathlib.Path(__file__).resolve(), given)

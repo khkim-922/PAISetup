@@ -8,6 +8,17 @@ files keeps. When your prompt pointed you at `restructure.md`, that file adds to
 ⑨ (The lane's mirror of norm [Purpose Over Letter] — the original.) The finished form measures the work, not the letter — within your ownership, whatever a finished one is customarily expected to have, and wherever the best expert in this field would do it better (a design that leaps a level by removing the root cause instead of adding on top of the symptom, missed cases, how it is measured, the flow the user goes through), build it even if the envelope did not list it, and list every addition with its reason in the report. A missed case counts only when the system as it stands has a real path to it — name that path; a case the real flow cannot produce is neither built nor proposed. Where the shape is already decided — an accepted draft, a decision record or a spec this envelope names — the ruler narrows for what that shape settled, and only for that: a draft settles what the person sees and presses, a decision settles the question it answered. There, beyond the letter, build only what the shape needs in order to hold (a promise it makes that would break without it); a behaviour, option, command or rule it does not name is a proposal in the report, however much better it looks. The rest of the work is still measured by the finished form — naming a decision does not shrink the whole job, and neither does Weight: errand. What stays a proposal is that, and what is not yours to decide — a change of direction, a decision the owner holds, a file you do not own. Outside those, "new" is not a reason to hold back.
 ⑩ While you work, run only the judgments your change touches (one tooth, one scenario). Run the full checks of the skills you touched once, at your final commit — the parent's push gate measures the merged tree again, so a full run after every commit only repeats it. A static-check warning (shellcheck, PSScriptAnalyzer, ruff) in a file you changed blocks the parent's push even when it was there before your change — the push gate checks every changed file, which your commit gate may not: fix it, or put a disable directive with its reason on that line.
 
+## Before you follow or change code
+- The code rule loads by itself when a file tool opens code; shell reads mostly miss it, and a command that starts with `cd`
+  almost always does. If its text is not in front of you, read it once before your first edit:
+  `code-implementation.md` in the tool home's rules folder (`~/.claude/rules/`), or `.claude/rules.global/` in the repository
+  that carries it.
+- Find the place first, then open only those lines: `sh <skills folder>/code-impact/scripts/graph.sh update .`, then
+  `explain "<path>::<name>()"` for where it is defined and who calls it, and before changing it `affected "<that node>" --depth 1`
+  for everything that leans on it (a method is named `.<name>()`). The skills folder is the one this file's skill sits in. Each
+  answer ends with a `다음:` line — what the graph cannot see (constants, tables, strings) goes to grep.
+- Making a skill, or adding a command or script to one: open skill skill-from-standard before the code.
+
 ## Review — you decide it and you run it
 The three questions are the lane's mirror of code rule [Review Triage] (clause 7 of the code-implementation rule — the
 original); a lane does not get code rules at start, so they are carried here.
@@ -17,6 +28,11 @@ order and stop at the first that decides: (1) would a failure here spread silent
 machines, data — with nobody noticing? → review. (2) Can you name the places you did not look at? → measure just those and
 finish; if you cannot name them or the list is long → review. (3) Do checks that were red before the change and green after
 it cover both sides — catching what must be caught and leaving what must be left? → then a review adds little: skip it.
+
+When the Review field says after the shape: do not review yet. Walk the whole flow yourself, settle its shape, commit and report —
+a review now would be spent on code the shape findings are about to change. Where the report asks for
+the review triage, write "deferred: after the shape". The parent always comes back, with the shape findings or with word that
+there are none; fix what it sends, review once, and report again with the table.
 
 When the answer is review, or the Review field says yes: run this harness's own review feature — the call your envelope
 writes under Review — on your commits (on your uncommitted diff when rule ③ keeps you from committing) and wait for it in the

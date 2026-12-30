@@ -32,6 +32,8 @@ NO_KEY = "Teams 로만 잡은 회의라 회사 일정에 참석자와 곳이 없
 OPEN_MOST = 15                                   # 한 함에서 여는 문서 · 하루에 여는 회의
 WEEK_DAYS = dt.timedelta(days=7)
 WEEK_S = 180.0                                   # 일정이 많아 나눠 받는 동안의 한도(초)
+NOT_OPENED = f"앞의 {OPEN_MOST}건까지만 연다"        # 그 뒤에 남은 문서 · 회의의 까닭
+DRAFTS_SEEN = 100                                # 임시보관함에서 훑는 메일 — 새것부터
 SATURDAY = 5
 
 
@@ -69,7 +71,7 @@ def papers(since: dt.datetime) -> dict:
     day = f"{since:%Y-%m-%d}"
     boxes = {name: paged(["box", name, *(x for flag in flags for x in (flag, day))], "rows")[0] for name, flags in BOXES.items()}
     boxes["sent-stopped"] = [r for r in boxes["sent-stopped"] if later(r.get("when"), since)]
-    rows = {name: [paper(r) if name in OPENED and i < OPEN_MOST else r for i, r in enumerate(got)] for name, got in boxes.items()}
+    rows = {name: [r if name not in OPENED else paper(r) if i < OPEN_MOST else r | {"unread": NOT_OPENED} for i, r in enumerate(got)] for name, got in boxes.items()}
     return {"boxes": rows, "people": addresses({(p["name"], p.get("dept") or "") for got in rows.values() for r in got for p in named_in(r)})}
 
 
@@ -99,7 +101,7 @@ def named_in(row: dict) -> list[dict]:
 
 def unsent() -> dict:
     """임시보관함의 메일 — 새것부터."""
-    return {"mails": mail_answer(["list", "--drafts"]).get("mails") or []}
+    return {"mails": mail_answer(["list", "--drafts", "--count", str(DRAFTS_SEEN)]).get("mails") or []}
 
 
 def week(today: dt.date, since: dt.date) -> dict:
@@ -110,8 +112,8 @@ def week(today: dt.date, since: dt.date) -> dict:
     off = yearly_off(first, last) | told
     days = {str(today), next_open(today, off)}
     near = [e for e in events if on_days(e, days)]
-    for e in near[:OPEN_MOST]:
-        e["more"] = tried(lambda e=e: answered(CALENDAR, ["event", e["id"]])) if e.get("id") else {} if e.get("room_booking") else {"why": NO_KEY}
+    for i, e in enumerate(near):
+        e["more"] = {"why": NOT_OPENED} if i >= OPEN_MOST else tried(lambda e=e: answered(CALENDAR, ["event", e["id"]])) if e.get("id") else {} if e.get("room_booking") else {"why": NO_KEY}
     rooms = tried(lambda: {"rows": answered(ROOMS, ["mine", min(days), max(days)]).get("bookings") or []})
     return {"events": events, "lost": lost, "off": off, "off_why": off_why, "days": sorted(days), "rooms": rooms}
 
@@ -138,8 +140,8 @@ def bosses(folder: pathlib.Path, today: dt.date) -> dict:
     out: dict[str, list] = {"seen": [], "shut": []}
     for said in dict.fromkeys(names):
         name = said.split()[0]
-        if sum(name in b for b in books) != 1:
-            out["shut"].append(f"{said} — 공유받은 일정함이 없습니다")
+        if len(his := [b for b in books if name in b]) != 1:
+            out["shut"].append(f"{said} — " + (f"그 이름의 일정함이 여럿이라 못 가렸습니다({' · '.join(his)})" if his else "공유받은 일정함이 없습니다"))
             continue
         got = answered(CALENDAR, ["show", str(today), str(today + dt.timedelta(days=1)), "--who", name])
         if got.get("shared_failed") or got.get("unread_rows") or got.get("more"):

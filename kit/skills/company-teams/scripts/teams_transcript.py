@@ -5,7 +5,7 @@
     call = teams_calls.calls_in(conv, messages)[-1]
     got = fetch(call)       # Got(state, why, path, cues) — state 가 ready 일 때만 path(받은 .vtt)와 cues(teams_vtt.Cue 들)가 선다
 
-``state`` — ready 받았다 · off 전사를 안 켠 회의 · running 아직 회의 중 · pending 끝났는데 아직 안 섰다 · not_organizer 주최자가 아니라 막혔다 · login 웹 Teams 로그인이
+``state`` — ready 받았다 · off 전사를 켰다는 글이 이 PC 의 캐시에 없다 · running 아직 회의 중 · pending 끝났는데 아직 안 섰다 · not_organizer 주최자가 아니라 막혔다 · login 웹 Teams 로그인이
 끊겼다 · stopped 그 밖의 까닭으로 멈췄다. ``why`` 는 사람에게 그대로 할 말이다.
 
 - 전사가 섰다는 글이 캐시에 있을 때만 웹 Teams 를 띄운다 — 아니면 통화 글만 보고 답한다
@@ -26,7 +26,7 @@ FOLDER = "transcripts"            # 자료 폴더에서 받은 전사가 서는 
 REFUSED = (401, 403)              # 그 자리가 이 계정에 안 내준다는 답
 WHY = {
     "running": "아직 끝나지 않은 회의입니다 — 회의가 끝나고 전사가 서면 받을 수 있습니다",
-    "off": "이 회의는 전사를 안 켰습니다 — 남은 전사가 없습니다. 다음 회의부터는 미리 자동 기록을 켜 두거나 회의 때 「대화 내용 기록 시작」을 눌러 주세요",
+    "off": "이 PC 의 Teams 에는 이 회의에서 전사를 켰다는 기록이 없습니다. 켜셨던 회의면 Teams 에서 그 회의 채팅방을 한 번 연 뒤 다시 시켜 주세요. 안 켜셨으면 남은 전사가 없습니다 — 다음 회의부터는 미리 자동 기록을 켜 두거나 회의 때 「대화 내용 기록 시작」을 눌러 주세요",
     "pending": "회의는 끝났는데 전사가 아직 안 섰습니다 — 끝나고 1 분 안팎이 듭니다. 잠시 뒤 다시 시켜 주세요",
     "late": "회의가 끝난 지 한참인데 전사가 섰다는 글이 이 PC 에 없습니다 — Teams 에서 그 회의 채팅의 「요약」 탭을 열어 대화 기록이 있는지 봐 주세요",
     "not_organizer": "이 회의의 주최자가 아니라 전사를 받을 수 없습니다 — 주최자{organizer}께 전사를 부탁해 주세요",

@@ -5,7 +5,8 @@
       - → 구매팀 정 차장이 하기로 했다 (말씀하심 · 2026-12-25)
 
 줄을 걷거나 형편을 고치지 않는다 — 그 말씀이 누구 차례를 바꾸나는 읽고 가를 일이라 다음 업무 파악의 몫이고(`lane.md` 「업무 파일」), 그때까지는 물음과 답이
-한자리에 서서 읽는 쪽이 둘을 함께 본다. 같은 줄에 다시 적으면 나중의 말씀이 앞엣것을 갈음한다.
+한자리에 서서 읽는 쪽이 둘을 함께 본다. 같은 줄에 다시 적으면 앞의 말씀 밑에 선다 — 덧붙인
+말씀인지 고치신 말씀인지는 읽는 쪽이 가르고, 어긋나면 아래가 이긴다. 빈 말씀은 다 걷는다.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from work_facts import DONE, OPEN, TASKS  # noqa: E402
 
 ROW = re.compile(r"^[-*+]\s+")                 # 절 안의 한 줄의 머리 — 들여 쓴 줄은 그 줄의 것이다
 MARK = "  - → {words} (말씀하심 · {day})"
-MARKED = re.compile(r"^\s+- → .*\(말씀하심 · \d{4}-\d{2}-\d{2}\)$")
+MARKED = re.compile(r"^\s+- → (?P<words>.*) \(말씀하심 · \d{4}-\d{2}-\d{2}\)$")
 TITLE_MOST = 90                                # 줄을 사람에게 댈 때의 길이
 ROWS_MOST = 20                                 # 못 가렸을 때 댈 줄의 수
 
@@ -55,8 +56,8 @@ def plain(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def answered(text: str, which: str, words: str, day: str) -> tuple[str, str, str]:
-    """`which` 가 짚는 줄에 말씀을 적은 글 — (고친 글, 그 절의 이름, 그 줄). 「열린 것」 · 「일」 · 「끝난 일」의 차례로 찾는다 — 답은 여쭌 줄에 서야
+def answered(text: str, which: str, words: str, day: str) -> tuple[str, str, str, int]:
+    """`which` 가 짚는 줄에 말씀을 적은 글 — (고친 글, 그 절의 이름, 그 줄, 그대로 남은 앞의 말씀 수). 「열린 것」 · 「일」 · 「끝난 일」의 차례로 찾는다 — 답은 여쭌 줄에 서야
     같은 것을 다시 안 여쭙고, 닫힌 일을 아직이라 하신 말씀은 그 일의 줄에 서야 다시 열린다. 하나로 안 서면 `NotOne`."""
     parts = blocks(text)
     for name in (OPEN, TASKS, DONE):
@@ -67,9 +68,10 @@ def answered(text: str, which: str, words: str, day: str) -> tuple[str, str, str
         if hits:
             start, end = hits[0]
             kept = [r for r in rows[start:end] if not MARKED.match(r)]
+            earlier = [r for r in rows[start:end] if words and (m := MARKED.match(r)) and m["words"] != words]
             head = title(rows[start])
-            rows[start:end] = kept + ([MARK.format(words=words, day=day)] if words else [])
-            return "\n".join(r for _, part in parts for r in part) + "\n", name, head
+            rows[start:end] = kept + earlier + ([MARK.format(words=words, day=day)] if words else [])
+            return "\n".join(r for _, part in parts for r in part) + "\n", name, head, len(earlier)
     raise NotOne(0, [x for name in (OPEN, TASKS) for rows in [next((r for n, r in parts if n == name), [])] for x in choices(name, rows, entries(rows))])
 
 

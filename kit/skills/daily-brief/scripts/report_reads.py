@@ -40,11 +40,10 @@ AHEAD_LINES = ["먼저 챙기는 중 — 지난 보고 뒤 온 메일의 글과 
                '    python -X utf8 -I "{ahead}" --dir "{home}" show']
 WORK_HEAD = "켜 두신 일 — 카드를 쓰기 전에 줄에 댄 글을 읽는다:"
 OFF_HEAD = "꺼 두신 일 — 하지 않는다:"
-CHORES_SAID = ("- {name}: 켬 — 「일정 넣기」 줄은 그대로 적는다. 날과 시각이 메일에 정해진 것은 창을 짓는 스크립트가 넣고 첫머리에 알리며 그 줄을 거둔다. "
+CHORES_SAID = ("- {name}: 켬 — 「일정 넣기」 줄은 그대로 적는다. 날과 시각이 메일에 정해졌다고 네가 읽은 것은 「정해진 때」 칸도 적는다(`features/promises.md`) — 그 칸이 선 것만 창을 짓는 스크립트가 넣고 첫머리에 알리며, 달리 맡길 일 · 여쭘 · 「시간표: 할 일」이 없으면 그 카드째 거둔다(적어 둔 점과 「확인하실 것」도 함께다). 들고 가시거나 준비하실 것이 있으면 「시간표: 할 일」로 적는다. "
                "그래서 제목 밑의 말에서 그 일을 「하실 일」로 부르지 않는다")
 CHORES_FIRST = "- {name}: 켬 — 이번 보고는 아무것도 저절로 넣지 않고, 다음부터 그렇게 한다는 소개를 창을 짓는 스크립트가 붙인다. 「일정 넣기」 줄은 그대로 적는다"
 RUN_WAITING = "기다림"                         # 판이 맺었는데 그 일의 칸이 없다
-FIRST_MAX = 80                                 # 맡기신 일마다 모델에게 댈 결과 첫 줄의 글자 수
 CAND_HEAD = ("메일로 끝난 것으로 볼 일의 후보 — 업무 파악이 지난 보고 뒤로 「끝난 일」에 옮긴 일이다. 끝이 메일이나 결재로 분명하면 다시 안 올리고, "
              "아니면 「지난 보고 뒤 끝난 것」에 근거와 함께 세운다:")
 CAND_NO_BASE = ("메일로 끝난 것으로 볼 일의 후보 — 지난 보고({name}) 지을 때의 「끝난 일」 기준이 기록에 없다. "
@@ -155,8 +154,8 @@ def put_words(rows: list[dict]) -> list[str]:
 # ── 맡긴 일 ────────────────────────────────────────────────────────────────
 
 def runs_since(folder: pathlib.Path, made: dt.datetime) -> list[tuple[str, str, str]]:
-    """맡긴 일의 기록 가운데 `made` 뒤에 맡은 누름의 일마다 (이름, 끝의 상태, 결과 첫 줄) — 같은 일은 가장 늦은 누름의 끝 하나. 끝이 아직
-    없으면 판이 도는 동안은 `CARD_DOING` 이다. 결과가 값뿐이면(회의실 따위) 그 값이 무엇을 했나를 첫 줄로 댄다."""
+    """맡긴 일의 기록 가운데 `made` 뒤에 맡은 누름의 일마다 (이름, 끝의 상태, 결과의 말) — 같은 일은 가장 늦은 누름의 끝 하나. 끝이 아직
+    없으면 판이 도는 동안은 `CARD_DOING` 이다. 결과가 값뿐이면(회의실 따위) 그 값이 무엇을 했나를 댄다."""
     since = T.stamp(made.astimezone())
     presses = R.read_runs(folder)
     rows, seen = [], set()
@@ -170,12 +169,13 @@ def runs_since(folder: pathlib.Path, made: dt.datetime) -> list[tuple[str, str, 
             got = R.task_outcome(presses, key, tid) or {}
             state = got.get("state") or (CARD_DOING if R.live(v) else "")
             facts = " · ".join(f"{f[0]} {f[1]}" for f in got.get("facts") or [] if isinstance(f, list) and len(f) == 2)
-            rows.append((name, state, " ".join(str(got.get("said") or facts).split())[:FIRST_MAX]))
+            said = " ".join(str(got.get("said") or facts).split())      # 결과의 꼴을 못 지킨 실행이면 쓴 글 전부가 온다
+            rows.append((name, state, said if len(said) <= C.SAID_MAX else said[:C.SAID_MAX] + "…"))
     return rows
 
 
 def run_words(rows: list[tuple[str, str, str]]) -> list[str]:
-    """일마다 「이름 — 끝 · 결과 첫 줄」. 없으면 빈 목록."""
+    """일마다 「이름 — 끝 · 결과의 말」. 없으면 빈 목록."""
     if not rows:
         return []
-    return [RUN_HEAD] + [f"- {name} — {RUN_WORDS.get(state, state or RUN_WAITING)}" + (f" · {first}" if first else "") for name, state, first in rows]
+    return [RUN_HEAD] + [f"- {name} — {RUN_WORDS.get(state, state or RUN_WAITING)}" + (f" · {said}" if said else "") for name, state, said in rows]

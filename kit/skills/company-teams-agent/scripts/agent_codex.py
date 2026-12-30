@@ -12,23 +12,15 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-import re
 import shutil
 import tomllib
-from collections.abc import Iterable
 from typing import Any
 
 import agent_run as B
-import gateway_ask as GA
 from app_choice import user_env  # 일일 보고의 자리는 agent_beside 가 sys.path 에 넣었다
 
 OWN_KEY = "CODEX_API_KEY"     # 이 값이 있으면 Codex 가 로그인 대신 그 열쇠의 계정으로 묻는다
 LOGIN = "auth.json"
-SPENT = (re.compile(GA.SPENT), "회사 API 의 이번 달 예산이 다 차서 지금은 답할 수 없습니다. Copilot 을 쓰시면 PC 의 대화창에서 「Teams 에이전트 Copilot 으로 바꿔 줘」라고 하시면 됩니다")
-REASONS = (SPENT,
-           (re.compile(r"usage limit|rate limit|quota|\b429\b", re.I), "Codex 사용 한도가 차서 지금은 답할 수 없습니다"),
-           (re.compile(r"\b401\b|unauthorized|not logged in", re.I), "Codex 로그인이나 회사 키가 거절됐습니다"),
-           (re.compile(r"connection refused|error sending request|stream disconnected", re.I), "Codex 연결이 안 됩니다. 회사 연결 프로그램이 켜져 있는지 봐 주세요"))
 
 
 def user_home() -> pathlib.Path:
@@ -93,8 +85,3 @@ def toml(value: Any) -> str:
     if isinstance(value, dict):
         return "{" + ", ".join(f"{json.dumps(k)} = {toml(v)}" for k, v in value.items()) + "}"
     return json.dumps(value, ensure_ascii=False)
-
-
-def attached(pictures: Iterable[pathlib.Path]) -> list[str]:
-    """물음에 그림을 붙이는 인자 — ⚠ ``-i`` 는 뒤에 오는 말을 다 그림으로 삼킨다. 이 뒤에는 깃발이 와야 한다."""
-    return [arg for path in pictures for arg in ("-i", str(path))]

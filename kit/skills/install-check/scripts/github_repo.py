@@ -2,7 +2,8 @@
 
 부르는 꼴 — ``facts("owner/repo")``.
 내는 것 — 사실 사전(``collect.gather`` 가 ``facts`` 칸에 싣는다). 저장소가 없거나 비공개면 ``status`` 에 ``missing``.
-던지는 것 — ``net.Unreached``(GitHub API 에 못 닿음 — 키 없이 시간당 60 번). 릴리스는 따로 묻고, 없으면 그 칸만 빈다.
+던지는 것 — ``net.Unreached``(GitHub API 에 못 닿음 — 키 없이 시간당 60 번). 릴리스는 따로 묻고, 못 닿으면 그 칸만 비우고
+``missed`` 에 적는다(``coverage`` 의 줄이 된다) — 릴리스가 없는 저장소와 갈린다.
 """
 
 from __future__ import annotations
@@ -16,10 +17,13 @@ NOASSERTION = (
 )
 
 
-def _release(owner: str, repo: str) -> dict | None:
+def _release(owner: str, repo: str, missed: list) -> dict | None:
     try:
-        release = get_json(GITHUB_LATEST_RELEASE.format(owner=owner, repo=repo), SOURCE)
-    except Unreached:
+        release = get_json(
+            GITHUB_LATEST_RELEASE.format(owner=owner, repo=repo), "GitHub release"
+        )
+    except Unreached as error:
+        missed.append(error.line())
         return None
     if not release:
         return None
@@ -44,7 +48,8 @@ def facts(slug: str) -> dict:
     if info is None:
         return {"name": slug, "status": ["missing"]}
     spdx = (info.get("license") or {}).get("spdx_id")
-    release = _release(owner, repo)
+    missed: list[dict] = []
+    release = _release(owner, repo, missed)
     status = ["archived"] if info.get("archived") else []
     if info.get("fork"):
         status.append("fork")
@@ -65,6 +70,7 @@ def facts(slug: str) -> dict:
         "latest_published": info.get("pushed_at"),
         "stars": info.get("stargazers_count"),
         "status": status,
+        "missed": missed,
         "repo": f"github.com/{slug}",
         "description": info.get("description"),
         "release_assets": release["assets"] if release else [],

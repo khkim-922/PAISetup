@@ -42,6 +42,7 @@ from teams_bot import BOOK
 from teams_folder import of_bot
 
 # 장부(BOOK)의 칸 — clientId · teamsAppId · bot · until(키가 끝나는 때) · link(다 된 등록에만 선다) · rooms(에이전트가 있거나 있을 수 있는 방)
+# 켠 사람의 것: owner(등록할 때 로그인한 회사 계정의 id 와 이름) · chat(에이전트와의 1:1 방 열쇠 — 서버가 댔을 때만 선다)
 # 등록한 앱의 것: name · card(앱 카드의 「만든 사람」 — ``MAKER_CARD``) · icon(그림 둘의 표지) · version(꾸러미의 판)
 # 켠 사람의 Teams 에 깔린 앱의 것: uploaded(깔려 있거나 있을 수 있다) · installed(깔린 것을 본 판 — version 과 다르면 아직 옛 앱이다)
 # · worn(Teams 화면에 선 옛 이름 — 이름을 바꿨는데 깔린 앱이 갈린 것을 아직 못 봤을 때만 선다)
@@ -50,7 +51,7 @@ LOCK = "face.lock"
 ZIP = "face.zip"              # 웹 Teams 에 올리는 앱 꾸러미 — 등록을 걷을 때 함께 지운다
 BUSY = "등록이나 걷기를 이미 하는 중이다 — 브라우저에 뜬 로그인을 마치고 끝나기를 기다린다"
 FIRST = "1.0.0"             # 처음 올리는 꾸러미의 판 — 카드를 고쳐 다시 올릴 때마다 끝 자리가 오른다
-KEPT = {"entra": ("clientId",), "app": ("teamsAppId",), "done": ("link",), "covered": ("name", "card", "icon"),
+KEPT = {"login": ("owner",), "chat": ("chat",), "entra": ("clientId",), "app": ("teamsAppId",), "done": ("link",), "covered": ("name", "card", "icon"),
         "installed": ("installed", "uploaded"), "stale": ("uploaded",)}         # 걸음마다 적어 둘 칸
 GONE = {"nobot": "bot", "noapp": "teamsAppId", "installed": "worn", "uninstalled": "uploaded", "dropping": "link"}      # 걸음마다 지울 칸 — 걷다 멈춘 것은 다 된 등록이 아니다
 STILL = ". 등록을 마치기 전까지는 에이전트가 이 이름으로 일하지 않습니다"
@@ -341,12 +342,11 @@ def drop(bot: str, anyway: bool = False) -> dict[str, str]:
     if left and not anyway:
         return left
     job = {"do": "drop", "clientId": book.get("clientId", ""), "teamsAppId": book.get("teamsAppId", "")}
-    if not job["clientId"] or "kept" in _run(bot, {**job, "uploaded": bool(book.get("uploaded"))}, book, "dropped", "kept"):
+    if job["clientId"] and "kept" in _run(bot, {**job, "uploaded": bool(book.get("uploaded"))}, book, "dropped", "kept"):
         left |= _uninstalled(bot, book)
         if left and not anyway:
             return left
-        if job["clientId"]:
-            _run(bot, job, book, "dropped")
+        _run(bot, job, book, "dropped")
     L.out(book.get("clientId", ""))
     Y.drop(bot)
     (G.home() / of_bot(bot, ZIP)).unlink(missing_ok=True)

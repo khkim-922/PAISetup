@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
 import subprocess
@@ -17,6 +18,7 @@ import proc_base as P
 import unattended_const as C
 from brief_kinds import SCAN_LATE, SCAN_STOPPED, SCAN_UNREACHED
 from cli import end_line
+from detach import start_detached
 
 SCAN = C.SKILLS_ROOT / C.SCAN_SKILL / pathlib.Path(*C.SCAN_SCRIPT)
 HAND = C.SKILLS_ROOT / C.HAND_SKILL / pathlib.Path(*C.HAND_SCRIPT)
@@ -68,6 +70,17 @@ def run_now(hand: pathlib.Path) -> int | None:
     except (subprocess.TimeoutExpired, OSError):
         return None
     return done.returncode
+
+
+def run_within(hand: pathlib.Path, seconds: float) -> None:
+    """스캔에 「지금 한 판」을 청하고 그 초까지만 기다린다 — 처음 읽는 메일함처럼 더 걸리는 판은 뒤에서 끝까지 돌아 다음에 읽힌다. 어디까지 쌓였나는 부른 쪽이 목록의 때로 안다."""
+    procs = []
+
+    def start(kw: dict[str, Any]) -> None:
+        procs.append(subprocess.Popen(P.python_argv(SCAN, "run", "--now", "--wait", str(int(seconds)), "--hand", str(hand)), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=P.utf8_env(), **kw))
+    if SCAN.is_file() and start_detached(start) is None:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            procs[-1].wait(seconds)
 
 
 def started_since(got: dict[str, Any] | None, since: datetime) -> dict[str, Any] | None:

@@ -23,9 +23,9 @@ def senders(sources: list[Source]) -> dict[str, str]:
 
 def seated(b: Bundle, people: dict[str, str]) -> None:
     """그분들(주소 → 이름)의 직책과 부서를 주소록에서 한 번에 찾아 묶음에 더한다 — 짓는 쪽이 누구인지를 짐작하지 않게. 못 찾은 분은 이름만으로 선다."""
-    asked = {a: name for a, name in people.items() if name not in b.called}
+    asked = {a: name for a, name in people.items() if a not in b.called}
     with contextlib.suppress(cli.Stop):
         got = identities(list(asked)) if asked else {}
-        for a, name in asked.items():                # 모이는 분이 앞선다 — 이름이 같은 다른 분의 직책이 덮지 않는다
-            if (one := got.get(a)) and name not in b.called:
-                b.called[name], b.depts[name] = f"{name} {title_of(one)}".strip(), str(one.get("dept") or "")
+        for a, name in asked.items():
+            if one := got.get(a):
+                b.called[a], b.depts[a] = f"{name} {title_of(one)}".strip(), str(one.get("dept") or "")

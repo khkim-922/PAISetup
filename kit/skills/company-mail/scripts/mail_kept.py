@@ -11,7 +11,7 @@
     mail_kept.cached_org(company, tree="org_family")                            # 다른 고름의 나무
     mail_kept.load_org(company, fresh, open_box, tree="org_family", people=False)   # 부서 나무만 받는 판
 
-자리는 ``MAIL_ORG_CACHE_DIR`` → ``PAISETUP_DATA_ROOT`` 뿌리의 ``company-mail`` → 홈 아래 ``ORG_CACHE_DIR`` 순이다 — 임시 폴더는 정리 도구가 지운다. 조직도는 회사
+자리는 곁의 `kept_letters` 가 정한다. 조직도는 회사
 값마다 한 파일(``org-<회사>.json`` · 꼴 번호 ``ORG_CACHE_FORMAT``)이고, 날로는 낡지 않는다 — 받은 때의 조직도 판이 지금 판(``ORG_EDITION``)과 다르면 다시
 받을 것이고, 새로 받을 때까지는 받아 둔 것을 그대로 읽는다. 나의 회사(``org``) 밖의 고름 나무는
 고름 · 회사마다 따로 한 파일(``org-<고름>-<회사>.json``)이고, 부서 나무만 받은 판은 곁의 파일(``….tree.json``)에 따로 산다 — 나무만 받은
@@ -30,8 +30,8 @@ import time
 
 import attachments
 import ep_command
-from data_root import data_home
 import inbox
+from kept_letters import cache_dir
 
 DEFAULT_COMPANY = "poscochem(02)"   # 쓰는 사람의 회사를 아직 모를 때의 회사 값 — 조직도 고름 상자의 값(메일함마다 다르다)
 MY_COMPANY_FILE = "my-company.json"   # 알아 둔 쓰는 사람의 회사 값 — 형제 스킬 company-directory 의 identity.py 가 알아 적고, 여기는 읽는다
@@ -40,8 +40,6 @@ ORG_EDITION = "2026-12-16"    # 조직도 판(YYYY-MM-DD — 값이 달라지기
                               # 조직도는 각 PC 가 서버에서 받는다. PC 마다 판이 바뀐 뒤 처음 쓸 때 한 번 받고 이 값이 같은 동안 다시 안 받는다. 그 사이에 조직도를
                               # 새로 받으려면 찾기의 --fresh — 같은 글자로 낡음을 가르는 주소록 스킬의 신원 표(identity.py)와 알아 둔 회사는 --fresh 를 안 탄다
 NO_EXPIRY = float("inf")      # ep_command.kept 의 쓰는 날 — 받아 둔 판의 낡음은 날이 아니라 ORG_EDITION 이 가른다
-ORG_CACHE_DIR = ".company-mail"   # 받아 둔 조직도 · 메일함 주소의 자리 — 홈 아래(임시 폴더는 정리 도구가 지운다)
-DATA_ROOT_DIR = "company-mail"         # 데이터 뿌리(설치기가 심는다 — ep-login 의 data_root) 아래 받아 둔 자리 이름 — 홈 아래 ``ORG_CACHE_DIR`` 의 점 없는 이름
 ORG_CACHE_FORMAT = 4          # 캐시 파일의 꼴 번호 — DirectoryPerson · Dept 칸이나 받아 두는 칸이 바뀌면 올린다
 ORG_CACHE_BLANK = ("user_id", "name_eng")   # 받아 둘 때 비우는 칸 — 받아 둔 판을 읽는 손이 안 쓰는 ID · 영문 이름(사번은 사람 파일 · 전화가 쓴다)
 FRESH_WORD = "방금"           # 이 판에 새로 받은 조직도의 「받은 시각」 — 받아 둔 판은 파일을 쓴 시각이다
@@ -49,15 +47,6 @@ STAMP_FORM = "%m-%d %H:%M"    # 받아 둔 판의 「받은 시각」 꼴 — �
 ORG_UNKEPT = "받은 조직도를 PC 에 못 남겼다(%s) — 다음 판도 조직도에서 새로 받는다"
 
 log = logging.getLogger("company-mail")
-
-
-def cache_dir() -> pathlib.Path:
-    """받아 둔 것(조직도 · 메일함 주소)의 자리 — ``MAIL_ORG_CACHE_DIR`` 이 있으면 그 폴더, 없으면 ``PAISETUP_DATA_ROOT``
-    뿌리의 ``company-mail``, 그것도 없으면 홈 아래 ``ORG_CACHE_DIR``."""
-    root = os.environ.get("MAIL_ORG_CACHE_DIR", "").strip()
-    if root:
-        return pathlib.Path(root)
-    return data_home(DATA_ROOT_DIR, pathlib.Path.home() / ORG_CACHE_DIR)
 
 
 def my_company() -> dict:

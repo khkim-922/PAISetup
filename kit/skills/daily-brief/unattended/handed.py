@@ -234,10 +234,10 @@ def watch(home: pathlib.Path, run_id: str) -> int:
     borrowed = False
     try:
         hand = pathlib.Path(rec["hand"])
-        lost = lost_now(home, run_id, hand)
+        lost = SL.look(hand) == SL.LOST
         # 쓴다고 적었나(산 세션 · 오늘 돌려준 로그인을 잠깐 빌림) — 못 적었으면(잠금 · 빌림 파일을 그 순간 못 다룸) 끝에 놓지도 않는다
-        borrowed = needs_company(home, run_id) and LN.lend(home, hand, tm.utc_now(), LN.RUN, TL.CEILING_S + C.LEND_CALL_S, lost)
-        if not borrowed and lost:
+        borrowed = LN.lend(home, hand, tm.utc_now(), LN.RUN, TL.CEILING_S + C.LEND_CALL_S, lost)
+        if not borrowed and lost and needs_company(home, run_id):
             update_run(home, run_id, {"end": LOGIN, "ended": stamp(), "said": "띄우기 전에 보니 사내 세션이 없어 실행을 띄우지 않았다"})
             return EXIT_OK
         update_run(home, run_id, finish(home, run_id, rec, hand))
@@ -255,7 +255,7 @@ def watch(home: pathlib.Path, run_id: str) -> int:
 
 
 def needs_company(home: pathlib.Path, run_id: str) -> bool:
-    """맡긴 일 가운데 사내 세션이 드는 것이 있나 — 검토는 챙겨 둔 자료만 읽어 로그인이 없어도 된다."""
+    """맡긴 일 가운데 사내 세션이 없으면 못 하는 것이 있나 — 검토는 챙겨 둔 자료로 짓고, 다 된 한 장을 메일로 드리는 데만 세션을 쓴다."""
     return any(t["run"] != FOR_REVIEW for t in read_tasks_of(run_dir(home, run_id))["tasks"])
 
 

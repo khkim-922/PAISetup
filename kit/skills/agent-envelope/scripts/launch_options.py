@@ -28,11 +28,16 @@ ALL, NONE = "all", "none"
 Skills = str | tuple[str, tuple[str, ...]]      # ALL · NONE · only(…) · but(…)
 
 # 도구의 갈래 → 앱마다의 이름. 앱이 새 도구를 들이면 여기만 는다
+MCP = "mcp"      # 도구의 갈래와 함께 고르는 말 — 이어 둔 외부 연결
+# 어떤 일에 어느 갈래가 드나 — 고르는 쪽이 보는 추천이다
+TOOL_USES = {"공통": ("read", "shell", "skill"), "고치기": ("edit",), "웹 조사": ("web",), "보고서": ("web", "edit", "agent"), "다시 나눠 맡기기": ("agent",), "외부 연결이 드는 일": (MCP,)}
 CLAUDE_TOOLS = {"read": ("Read", "Glob", "Grep"), "web": ("WebFetch", "WebSearch"), "edit": ("Edit", "Write"), "shell": ("Bash",), "agent": ("Agent",), "skill": ("Skill",)}
 COPILOT_TOOLS = {"read": ("view", "glob", "rg"), "web": ("web_fetch",), "edit": ("apply_patch", "create", "edit", "str_replace_editor"),
                  "shell": ("powershell", "write_powershell", "read_powershell", "stop_powershell", "list_powershell", "bash", "write_bash", "read_bash", "stop_bash", "list_bash"),
                  "agent": ("task", "read_agent"), "skill": ("skill",)}
+CLAUDE_TWINS = {"shell": ("PowerShell",), "edit": ("NotebookEdit",)}      # 앱이 스스로 싣는 같은 갈래의 도구 — 갈래째 뺄 때 함께 뺀다
 NORM_FILES = ["**/CLAUDE.md", "**/CLAUDE.local.md", "**/AGENTS.md", "**/.claude/rules/**"]
+MEMORY_FILES = ["**/memory/**/MEMORY.md"]        # 홈 CLAUDE.md 가 가져오는 메모리 목차
 CLAUDE_SETTINGS = "settings.json"
 SLASH_OFF = "--disable-slash-commands"          # 스킬을 다 뺀다 — ``/compact`` 같은 앱의 말도 함께 꺼진다
 COPILOT_OPEN_ENV = "COPILOT_ALLOW_ALL"          # 이 값이 서 있으면 Copilot 이 아래의 막음을 안 지킨다
@@ -60,12 +65,14 @@ def but(*names: str) -> Skills:
 @dataclass(frozen=True)
 class Conditions:
     norms: bool = True                          # 규범 · 룰 · 메모리
+    memory: bool = True                         # 메모리 목차 — 빼도 규범은 남는다. Claude 만 가른다
     skills: Skills = ALL
     fenced: bool = False                        # 아래 읽기 · 고치기 · 명령을 거나
     read: tuple[str, ...] | None = None
     write: tuple[str, ...] | None = None        # 「.」 은 일하는 자리
     commands: tuple[str, ...] | None = None     # 돌릴 명령의 꼴 — 끝의 「 *」 뒤에는 인자가 와도 된다
     tools: tuple[str, ...] | None = None        # 보일 도구의 갈래(``CLAUDE_TOOLS`` 의 이름)
+    hidden: tuple[str, ...] = ()                # 뺄 도구의 갈래 — 나머지는 앱이 싣는 대로 둔다. Claude 만 든다
     banned: tuple[str, ...] = ()                # 어떤 허락이 서도 막는 git 하위 명령
     closed: tuple[str, ...] = ()                # 연 꼴에 맞아도 막는 명령의 꼴 — 읽는 명령의 깃발 하나가 파일을 쓴다. Copilot 은 ``gate`` 의 입구가 막는다
     mcp: bool = True
@@ -96,8 +103,8 @@ def options(app: str, c: Conditions, cwd: str | Path = ".", *, gate: str = "", m
 
 
 def git_rules(sub: str) -> list[str]:
-    """git 하위 명령의 규칙 네 꼴 — 맨 꼴과 ``git -C <자리>`` 꼴. 가운데 ``*`` 뒤에는 ``:*`` 가 안 먹어 빈칸 ``*`` 로 잇고, ``git * push*`` 는 메시지에 그 낱말이 든 커밋까지 걸려 안 쓴다."""
-    return [f"Bash(git {sub}:*)", f"Bash(git {sub})", f"Bash(git -C * {sub} *)", f"Bash(git -C * {sub})"]
+    """git 하위 명령의 규칙을 두 셸마다 네 꼴 — 맨 꼴과 ``git -C <자리>`` 꼴. 가운데 ``*`` 뒤에는 ``:*`` 가 안 먹어 빈칸 ``*`` 로 잇고, ``git * push*`` 는 메시지에 그 낱말이 든 커밋까지 걸려 안 쓴다."""
+    return [f"{shell}(git {form})" for shell in ("Bash", "PowerShell") for form in (f"{sub}:*", sub, f"-C * {sub} *", f"-C * {sub}")]
 
 
 def _shown(tools: Iterable[str], names: dict[str, tuple[str, ...]]) -> list[str]:
@@ -125,9 +132,11 @@ def _claude(c: Conditions, cwd: Path) -> Options:
     _claude_skills(out, c.skills)
     if not c.norms:
         out.settings |= {"claudeMdExcludes": NORM_FILES, "autoMemoryEnabled": False}
+    elif not c.memory:
+        out.settings |= {"claudeMdExcludes": MEMORY_FILES, "autoMemoryEnabled": False}
     if c.tools is not None:
         out.args += ["--tools", ",".join(_shown(c.tools, CLAUDE_TOOLS))]
-    allowed, denied = _claude_allowed(c) if c.fenced else [], [*(rule for sub in c.banned for rule in git_rules(sub)), *(f"Bash({x})" for x in c.closed)]
+    allowed, denied = _claude_allowed(c) if c.fenced else [], [*(rule for sub in c.banned for rule in git_rules(sub)), *(f"Bash({x})" for x in c.closed), *(name for g in c.hidden for name in (*CLAUDE_TOOLS[g], *CLAUDE_TWINS.get(g, ())))]
     if c.fenced:
         out.args += [x for folder in dict.fromkeys((*(c.read or ()), *(c.write or ()))) if folder != "." for x in ("--add-dir", str(folder))]
         if not c.sealed:

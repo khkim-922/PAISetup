@@ -61,10 +61,12 @@ def _placed(line: G.Line, owner: str, conv: str, book: dict) -> tuple[G.Outcome,
 
 
 def put(bot: str, asked: bool = False) -> dict:
-    owner = H.owner()
-    conv = C.open_own(bot, owner) if owner else ""
-    if not conv:
-        return _none("에이전트와의 1:1 채팅이 아직 없어 채팅 목록의 구역에 못 넣었다 — Teams 에서 에이전트를 찾아 한마디 적으신 뒤 face --pin 을 부른다")
+    got = H.chat(bot)
+    if got.state != "there":
+        return _none(f"에이전트와의 1:1 채팅이 아직 안 열려 채팅 목록의 구역에 못 넣었다고 까닭과 함께 전한다: {got.why or got.state}. 답의 link 를 눌러 Teams 에서 에이전트를 여시고 한마디 적으시면 "
+                     "채팅이 열린다. 그 뒤 face --pin 을 부른다")
+    conv = got.body["id"]
+    owner = next(x for x in ONE_TO_ONE.fullmatch(conv).groups() if x != C.app_of(bot).lower())
     book = S.load(BOOK, {})
     if conv in book.get("rooms", []) and not asked:
         return {}

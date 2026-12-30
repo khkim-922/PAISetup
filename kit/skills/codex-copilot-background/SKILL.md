@@ -4,6 +4,7 @@ description: "Codex 에게 일을 맡기고 거둘 때 부른다 — Claude 에�
 disable-model-invocation: true
 metadata:
   work-kinds: 맡기기
+  needs-skills: agent-envelope
 ---
 
 # Codex · Copilot 에게 맡긴다 — 기본은 읽기, 쓰기는 봉투의 소유 자리 안에서

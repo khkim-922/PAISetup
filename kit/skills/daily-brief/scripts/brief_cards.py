@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import re
 
-from brief_inline import first_unid, readable
+from brief_inline import first_unid, mails_in, readable
 from brief_text import Item
 from report_card import FIELDS
 
 FACT = re.compile(r"^(?P<label>[^:：`*{}\[\]]{1,10}?)\s*[:：]\s+(?P<value>\S.*)$")   # 낱낱 끝의 「이름: 값」
 LEAD_BOLD = re.compile(r"^\*\*(?P<head>(?:(?!\*\*).)+)\*\*\s*(?:[—–-]+\s*)?(?P<rest>.*)$")
-# 카드 · 줄이 어느 일인가 — 이 이름의 칸에 단 메일 링크가 누름 단추의 열쇠다(업무 파일이 그 일을 연 메일). 칸이 없으면 줄의 첫 메일 링크다
+# 카드 · 줄이 어느 일인가 — 이 이름의 칸에 단 메일 링크가 누름 단추의 열쇠다(업무 파일이 그 일을 연 메일). 칸이 없으면 줄에 하나뿐인 메일이다
 WORK_FIELD = "일"
 # 사람별 — 줄 끝의 칸 가운데 이 두 이름이 사람을 댄다. 사람별은 주소로 묶는다 — 같은 분이 다른 글(직함 · 덧말)로 적혀도 한 줄이다
 WAIT_ME, WAIT_THEM = "기다리는 분", "답 주실 분"
-NAMED_FIELDS = (WORK_FIELD, WAIT_ME, WAIT_THEM, *FIELDS)
+APPT_FIELD = "걸린 약속"                           # 그 일이 어느 약속에 걸렸나 — 약속의 장이 이 일로 가는 길을 단다
+SETTLED_FIELD = "정해진 때"                       # 때가 정해졌다고 읽은 메일의 글 그대로 — 이 칸이 선 카드의 일정 넣기만 저절로 들어간다
+NAMED_FIELDS = (WORK_FIELD, APPT_FIELD, SETTLED_FIELD, WAIT_ME, WAIT_THEM, *FIELDS)
 SLOT_FIELD = "시간표"                             # 하루의 어디에 서나 — 읽기는 `day_plan` 가 든다. 카드에는 안 선다
 
 
@@ -62,8 +64,10 @@ def split_facts(subs: list[str]) -> tuple[list[str], list[tuple[str, str]]]:
 
 
 def item_key(it: Item) -> str | None:
-    """줄 · 카드가 어느 일인가 — 누름 단추의 열쇠 메일 번호(대문자). 「일: <메일 링크>」 칸의 메일, 없으면 줄의 첫 메일 링크. 번호가 없으면 None."""
+    """줄 · 카드가 어느 일인가 — 누름 단추의 열쇠 메일 번호(대문자). 「일: <메일 링크>」 칸의 메일, 없으면 줄에 하나뿐인 메일. 메일이 없거나
+    그 칸 없이 여럿이면 None — 어느 것이 그 일을 연 메일인지 모른다."""
     for name, value in filter(None, map(fact_of, it.subs)):
         if name == WORK_FIELD and first_unid(value):
             return first_unid(value)
-    return next(filter(None, (first_unid(s) for s in [it.text, *it.subs])), None)
+    mails = {u for s in [it.text, *it.subs] for u in mails_in(s)}
+    return mails.pop() if len(mails) == 1 else None

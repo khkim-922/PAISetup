@@ -5,7 +5,7 @@
 
     cfg = config()                          # 켠 데와 맞춘 것 · 그 밖의 파일은 load(이름, 빈 것) · save(이름, 값)
     room = room_of(cfg, conv)               # 그 방의 설정(사본) — 안 켰거나 끈 방이면 None
-    turn_on(conv, names, alias) · turn_off(conv)      # 켜고 끈다 — 방을 안 주면 모든 대화다
+    turn_on(conv, alias) · turn_off(conv)      # 켜고 끈다 — 방을 안 주면 모든 대화다
     minutes_on(cfg) · minutes(on)           # 끝난 회의의 회의록을 여쭙나 — 켜고 끈다
     answered(state, cmid)                   # 답한 글로 적는다
     name = alias_of(conv)                   # 그 방에서 부르는 이름
@@ -133,20 +133,7 @@ def looked_up(conv: str) -> tuple[str, list[str]]:
     return R.people_in(conv, cache.messages, cache.rooms)
 
 
-def _own_room(cfg: dict, conv: str) -> dict | None:
-    """그 방만의 설정을 ``cfg`` 에 세워 낸다 — 모든 대화의 것으로 듣던 방이면 그것을 뜨고 방 이름을 단다. 끈 방이면 None."""
-    room = room_of(cfg, conv)
-    if room is None:
-        return None
-    if "names" not in room:
-        room["names"] = []
-        with contextlib.suppress(R.Refused, T.CacheError):      # 이름은 status 에서 사람이 알아보라고 단다 — 못 읽어도 설정은 선다
-            room["names"] = looked_up(conv)[1]
-    cfg.setdefault("rooms", {})[conv] = room
-    return room
-
-
-def turn_on(conv: str, names: list[str], alias: str) -> dict:
+def turn_on(conv: str, alias: str) -> dict:
     """그 방(빈 글이면 모든 대화)에 켠다 — 그 자리에 있던 설정을 간다. 모든 대화의 이름과 처음 지은 이름은 에이전트의 이름으로 적는다. 남은 설정을 낸다."""
     with HELD:
         cfg = config()
@@ -154,7 +141,7 @@ def turn_on(conv: str, names: list[str], alias: str) -> dict:
         rooms = cfg.setdefault("rooms", {})
         room = {"alias": alias}
         if conv:
-            rooms[conv] = {**room, "names": names}
+            rooms[conv] = room
         else:
             cfg["all"] = room
         save(CONFIG, cfg)
@@ -182,7 +169,7 @@ def turn_off(conv: str | None) -> dict:
         cfg = config()
         if not conv:
             cfg.update(all=None, rooms={})
-        elif room := _own_room(cfg, conv):
-            room["off"] = True
+        elif room := room_of(cfg, conv):
+            cfg.setdefault("rooms", {})[conv] = {**room, "off": True}
         save(CONFIG, cfg)
     return cfg

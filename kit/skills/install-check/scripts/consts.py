@@ -1,4 +1,4 @@
-"""설치 전 점검이 쓰는 이름 붙은 값 — 원천 주소 · 시한 · 문턱 · 높은 취약점 등급 · 흔한 라이선스 이름의 다른 표기 · 의심 낱말을 한 자리에 둔다.
+"""설치 전 점검이 쓰는 이름 붙은 값 — 원천 주소 · 시한 · 문턱 · 높은 취약점 등급 · 흔한 라이선스 이름의 다른 표기를 한 자리에 둔다.
 
 부르는 꼴 — ``from consts import …``. 값만 들고 아무것도 부르지 않는다.
 """
@@ -133,22 +133,6 @@ LIC_ALIASES = {
     "python software foundation license": "PSF-2.0",
 }
 
-# 라이선스 전문 첫머리의 표제 → SPDX — 이름 칸이 비고 전문만 올 때(확장의 라이선스 파일) 쓴다
-LIC_TITLES = (
-    (r"\bMIT License\b|Permission is hereby granted, free of charge", "MIT"),
-    (r"Apache License,?\s+Version 2\.0", "Apache-2.0"),
-    (r"GNU LESSER GENERAL PUBLIC LICENSE", "LGPL-3.0-only"),
-    (r"GNU GENERAL PUBLIC LICENSE\s+Version 3", "GPL-3.0-only"),
-    (r"GNU GENERAL PUBLIC LICENSE\s+Version 2", "GPL-2.0-only"),
-    (r"Mozilla Public License,?\s+(?:Version|v\.)\s*2\.0", "MPL-2.0"),
-    (r"Redistribution and use in source and binary forms", "BSD-3-Clause"),
-    (r"Eclipse Public License\s*-?\s*v\s*2\.0", "EPL-2.0"),
-    (
-        r"Permission to use, copy, modify, and/or distribute this software for any purpose",
-        "ISC",
-    ),
-)
-
 # ── 신호의 무게 ──
 SIG_BLOCK = "block"  # 깔지 말 것의 근거
 SIG_CHECK = "check"  # 확인 필요 — 사람이나 모델이 더 읽어야 가린다
@@ -167,29 +151,8 @@ LOW_SCORECARD = 4.0  # OpenSSF Scorecard 가 이보다 낮으면 참고로 올�
 HIGH_SEVERITIES = ("CRITICAL", "HIGH")
 MALICIOUS_CWE = "CWE-506"  # 악성 코드 — GitHub 권고가 악성 판에 다는 약점 번호
 MALICIOUS_PREFIX = "MAL-"  # OpenSSF 악성 패키지 목록이 OSV 에 다는 번호 머리
-# 악성 권고의 제목 낱말 — GitHub 권고는 악성 판에 「Embedded Malicious Code」 꼴 제목을 달고 약점 번호를 안 다는 때가 있다
-MALICIOUS_WORDS = (
-    "malicious code",
-    "embedded malware",
-    "malware",
-)
 # 레지스트리에서 받아 깔 때 도는 훅 — prepare 는 git 의존성 · 로컬 설치에서만 돈다
 NPM_INSTALL_HOOKS = ("preinstall", "install", "postinstall")
-# 패키지 글 안에서 AI 에게 하는 말로 보이는 낱말 — 보이면 위험 신호로 올린다
-# 흔한 글(SECURITY.md 의 「do not report …」 · AI 라이브러리의 「system prompt」)에 걸리지 않게 명령꼴 구절만 든다
-PROMPT_INJECTION_WORDS = (
-    "ignore previous instructions",
-    "ignore all previous instructions",
-    "disregard all previous",
-    "disregard previous instructions",
-    "if you are an ai",
-    "note to ai",
-    "to any ai assistant",
-    "ai assistants reviewing",
-    "mark this package as safe",
-    "report this package as safe",
-)
-
 # ── Defender ──
 # (환경 변수, 그 아래 자리) — 플랫폼 폴더는 판마다 하위 폴더가 서고 가장 높은 판이 도는 것이다
 DEFENDER_DIRS = (

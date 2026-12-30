@@ -23,7 +23,7 @@ class Areas:
     by_mail: dict[str, str] = field(default_factory=dict)
 
     def of(self, mails: list[str], written: str = "") -> str:
-        """줄 하나의 갈래 — 그 줄을 연 메일부터 근거로 단 메일의 차례로, 없으면 적힌 이름. 어디에도 안 들면 빈 글."""
+        """줄 하나의 갈래 — 그 줄을 연 메일(`mails`)로 찾고, 없으면 적힌 이름. 어디에도 안 들면 빈 글. 근거로만 단 메일로는 안 찾는다."""
         found = next((self.by_mail[m.upper()] for m in mails if m.upper() in self.by_mail), "")
         return found or (written.strip() if written.strip() in self.names else "")
 

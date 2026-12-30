@@ -309,9 +309,6 @@ NOT_HERE = {
 }
 CANCEL_NEXT = ("사람이 그만두자고 하면 cancel-edit {object_id} 로 잠금을 푼다(편집 창의 고침은 버린다 — 저장 안 된 고침이 있으면 "
                "사람에게 확인한 뒤 --discard)")
-TEXT_DIR = "~/.company-ecm-text"       # read 가 뽑은 글자를 남기는 자리 — 홈 아래(저장소 밖 · 임시 폴더 정리에 안 걸린다)
-TEXT_DIR_ENV = "ECM_TEXT_DIR"
-DATA_ROOT_DIR = "company-ecm"   # 데이터 뿌리(설치기가 심는다 — ep-login 의 data_root) 아래 남긴 글자의 자리 이름
 KEPT_SOURCE_WORD = " · 받은 파일 "      # 남긴 글자의 머리 둘째 줄에서 받은 파일의 자리를 여는 말 — keep_text 가 쓰고 read_kept_file 이 읽는다
 KEPT_WHEN_WORD = " · 뽑은 때 "         # 같은 줄에서 그 자리를 닫는 말
 KEPT_FORMAT_WORD = " · 꼴 {0}"        # 같은 줄 끝 — 읽는 손의 글의 꼴의 판(TEXT_FORMAT). 받는 꼴의 글이 이 판이 아니면 낡은 것이라 다시 받는다

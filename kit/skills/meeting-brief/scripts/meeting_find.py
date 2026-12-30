@@ -20,9 +20,6 @@ ROOMS_STEP = dt.timedelta(days=31)              # 회의실 예약을 한 번에
 COMING = dt.timedelta(days=14)                   # 짚으신 회의가 그날 없을 때 앞으로 찾아보는 폭
 PAST_MOST, ALIKE_MOST = 6, 4                    # 자료에 싣는 지난 회의 · 이름이 비슷한 다른 회의의 수
 BOOKED = re.compile(r"^\s*(?:\[[^\]]*\]\s*)+")   # 「[회의실 예약] 제목」의 머리
-# 회의 이름에서 무슨 회의인지를 못 가르는 말 — 이것만 겹치면 다른 회의다
-COMMON = ("회의", "미팅", "주간", "월간", "월례", "분기", "정례", "정기", "검토", "보고", "논의", "협의", "점검", "공유", "공유회", "안건", "사전", "리뷰", "설명", "설명회", "간담회", "킥오프",
-          "준비", "관련", "전사", "본부", "대응", "건", "및", "차")
 OFF = ("취소됨", "거절됨")                        # 회의실 손이 비운 예약에 다는 말
 DATED = re.compile(r"\(\s*(?:\d{1,4}(?:[./-]\d{1,2}){1,2}\.?\s*)?[월화수목금토일]?\s*\)|\d{1,2}/\d{1,2}|\d+\s*(?:년도?|월|주차?|일|분기|차|회|호)(?![가-힣])|상반기|하반기")
 WEEKDAYS = "월화수목금토일"
@@ -76,26 +73,33 @@ def series(title: str) -> str:
 
 
 def recurs(one: str, other: str) -> bool:
-    """이어 열리는 한 회의의 이름인가 — 날과 차수만 다르면 그렇다. 가르는 낱말이 없는 이름끼리는 무엇마다 여는지까지 본다: 「12월 회의」는 「11월 회의」 · 「회의」와 한 회의고 「3분기 회의」와는 아니다."""
+    """이어 열리는 한 회의의 이름인가 — 날과 차수만 다르고, 무엇마다 여는지가 어긋나지 않으면 그렇다: 「12월 회의」는 「11월 회의」 · 「회의」와 한 회의고 「3분기 회의」와는 아니다."""
     if series(one) != series(other):
         return False
     mine, theirs = every(one), every(other)
-    return bool(key_words(one) or not mine or not theirs or mine & theirs)
+    return bool(not mine or not theirs or mine & theirs)
 
 
 def every(title: str) -> set[str]:
-    """무엇마다 여는 회의인가 — 이름에 선 「월 · 분기 · 차 · 주차 · 반기」. 날짜로 적힌 것(「12/28」 · 괄호 안)은 아니다."""
-    return {re.sub(r"[\d\s상하]", "", x) for x in DATED.findall(bare(title)) if not re.search(r"[(/]", x)}
+    """얼마 만에 여는 회의인가 — 이름에 선 「월 · 분기 · 주차 · 반기」. 날짜(「12/28」 · 「12월 28일」 · 괄호 안)와 차수(「3차」)는 언제 · 몇 번째인가이지 얼마 만인가가 아니다."""
+    said = re.sub(r"\d+\s*월\s*\d+\s*일", " ", bare(title))
+    return {a or b for a, b in re.findall(r"\d\s*(월|분기|주차)(?![가-힣])|[상하](반기)", said)}
 
 
 def asked(title: str) -> str:
-    """같은 회의를 제목으로 찾을 말 — 가르는 낱말의 첫째, 없으면 날과 차수를 걷은 이름."""
-    return next(iter(key_words(title)), "") or " ".join(DATED.sub(" ", bare(title)).split()) or title
+    """같은 이름을 제목에서 찾을 때 띄어쓰기를 안 보는 손(메일함 스캔 · 채팅방)에 줄 말 — 날 · 차수 · 부호로 끊긴 가장 긴 토막이다. 부호를 달리 적은 제목까지 받아 `holds` 로 가른다."""
+    return max((" ".join(x.split()) for x in re.split(rf"{DATED.pattern}|[^\w\s]", bare(title))), key=len) or title
 
 
-def key_words(title: str) -> list[str]:
-    """무슨 회의인지를 가르는 낱말 — 어느 회의에나 붙는 말(`COMMON`)과 한 글자는 뺀다."""
-    return [w for w in re.findall(r"[0-9A-Za-z가-힣&]+", DATED.sub(" ", bare(title))) if len(w) > 1 and w not in COMMON]
+def word_of(title: str) -> str:
+    """글자를 그대로 견주는 일정 찾기에 줄 말 — `asked` 의 가장 긴 낱말이다. 띄어쓰기를 달리 적은 같은 회의까지 받아 `recurs` · `holds` 로 가른다."""
+    return max(asked(title).split(), key=len)
+
+
+def holds(title: str, other: str) -> bool:
+    """`other` 에 이 회의의 이름이 들었나 — 날과 차수 · 띄어쓰기 · 부호는 안 본다. 날뿐인 이름이면 그대로 견준다."""
+    name = series(title).casefold()
+    return name in series(other).casefold() if name else flat(title) in flat(other)
 
 
 def shares(title: str, words: list[str]) -> list[str]:
@@ -187,7 +191,7 @@ def chosen(meetings: list[Meeting], at: str, words: str) -> list[Meeting]:
     if not said:
         return meetings
     same = [m for m in meetings if flat(m.title) == said]
-    named = key_words(words) or words.split()
+    named = words.split()
     return same or [m for m in meetings if len(shares(m.title, named)) == len(named)]
 
 
@@ -251,7 +255,7 @@ def around(m: Meeting) -> tuple[list[Meeting], list[str]]:
     rows: list[Meeting] = []
 
     def titled(since: dt.date) -> dict:
-        got = answered(CALENDAR, ["find", "--title", asked(m.title), "--from", str(since), "--to", str(last)])
+        got = answered(CALENDAR, ["find", "--title", word_of(m.title), "--from", str(since), "--to", str(last)])
         lost.extend(f"「{x['calendar']}」 일정함을 못 읽어 지난 회의가 더 있을 수 있습니다" for x in got.get("shared_failed") or [])
         return got
     for name, read in (("회의실 예약", lambda: booked(day - ROOMS_STEP, last)), ("지난 일정", lambda: [from_event(e) for e in whole(titled, "found", first)])):
@@ -272,12 +276,12 @@ def peopled(meetings: list[Meeting]) -> list[Meeting]:
 
 
 def kin(m: Meeting, own: str, now: str) -> tuple[list[Meeting], list[Meeting], str]:
-    """(지난번 같은 회의 — `now` 앞에 열린 것을 가까운 것부터, 이름이 비슷한 다른 회의, 못 본 것). 이름이 같아도 사용자(`own`) 말고 모이는 분이 하나도 안
+    """(지난번 같은 회의 — `now` 앞에 열린 것을 가까운 것부터, 제목에 이 이름이 든 다른 회의, 못 본 것). 이름이 같아도 사용자(`own`) 말고 모이는 분이 하나도 안
     겹치면 다른 회의다."""
     others, lost = around(m)
-    day, words, met = dt.date.fromisoformat(m.start[:10]), key_words(m.title), m.names() - {own}
+    day, met = dt.date.fromisoformat(m.start[:10]), m.names() - {own}
     same = peopled(sorted((x for x in others if recurs(x.title, m.title) and x.start < min(m.start, now)), key=lambda x: x.start, reverse=True)[:PAST_MOST])
-    named = sorted((x for x in others if not recurs(x.title, m.title) and shares(x.title, words)), key=lambda x: abs(dt.date.fromisoformat(x.start[:10]) - day), reverse=True)
+    named = sorted((x for x in others if not recurs(x.title, m.title) and holds(m.title, x.title)), key=lambda x: abs(dt.date.fromisoformat(x.start[:10]) - day), reverse=True)
     alike = peopled(list({series(x.title): x for x in named}.values())[-ALIKE_MOST:])     # 이름마다 이 회의에 가장 가까운 날의 것 하나
     apart = [x for x in same if met and x.names() - {own} and not x.names() & met]
     return [x for x in same if x not in apart], [*apart, *alike], " · ".join(lost)

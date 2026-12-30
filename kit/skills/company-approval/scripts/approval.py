@@ -107,6 +107,7 @@ def parser() -> argparse.ArgumentParser:
     r = sub.add_parser("read")
     r.add_argument("doc", metavar="문서", help="box 줄의 id")
     r.add_argument("--from", dest="start", type=int, default=0, metavar="N", help="본문을 N 째 글자부터(답의 more 가 댄다)")
+    r.add_argument("--links", action="store_true", help="본문 대신 본문에 걸린 링크를 한 줄에 하나씩(글 — 주소) 낸다")
     lv = sub.add_parser("leaves")
     lv.add_argument("--since", metavar="YYYY-MM-DD", help="이날 뒤로 걸린 휴가만 — 안 주면 오늘")
     lv.add_argument("--until", metavar="YYYY-MM-DD", help="이날 앞으로 걸린 휴가만 — 안 주면 끝 없이")

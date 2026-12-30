@@ -95,6 +95,7 @@ def drop_jobs(rows: list[str], guarded: set[str]) -> list[str]:
             continue
         for i, *_ in reversed(R.facts(rows, card)):
             if any(u in rows[i].upper() for u in guarded):
+                said.append(f"경고: 「{rows[i].strip()[:60]}」은 조심하실 메일에 기댄 줄이라 카드에서 이 줄만 뺐다 — 그 메일은 「{WARY}」에 말로만 적는다")
                 R.drop_row(rows, i)
     return said
 

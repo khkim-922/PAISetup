@@ -155,10 +155,10 @@ def holiday(m: Morning, date: dt.date) -> str:
 
 
 def far_lines(m: Morning, date: dt.date) -> list[Line]:
-    """다섯 날에 안 드는 하루에 걸린 것들 — 약속 · 마감 · 알아 두실 것 · 쉬시는 날."""
+    """다섯 날에 안 드는 하루에 걸린 것들 — 약속 · 마감 · 알아 두실 것 · 쉬시는 날. 같은 글은 한 번만 서고, 기한은 일마다 선다."""
     out = [Line(f"{start_words(x.start, x.end)} {x.words}", tail=tail_of(x) + holiday(m, date), job=x.job, at=x, span=minutes_on(date, x)) for x in m.ties.timed if x.start.date() == date]
-    out += [Line(x.words, job=x.job) for x in m.ties.dues if x.date == date] + [Line(x.words) for x in m.day.marks if x.off and x.date == date]
-    return list({x.words: x for x in out}.values())
+    out += [Line(x.words, job=x.job, due=not x.told) for x in m.ties.dues if x.date == date] + [Line(x.words) for x in m.day.marks if x.off and x.date == date]
+    return list({(x.words, x.job if x.due else ""): x for x in out}.values())
 
 
 def more_days(m: Morning) -> list[dt.date]:

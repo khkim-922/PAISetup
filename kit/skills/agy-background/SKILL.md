@@ -4,6 +4,7 @@ description: "agy(Antigravity CLI · 제미나이)에게 일을 맡기고 거둘
 disable-model-invocation: true
 metadata:
   work-kinds: 맡기기
+  needs-skills: agent-envelope
 ---
 
 # agy 에게 맡긴다

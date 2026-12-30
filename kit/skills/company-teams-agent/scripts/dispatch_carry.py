@@ -16,7 +16,7 @@ import agent_settings as S
 import dispatch_app as W
 import dispatch_book as B
 import teams_rooms as R
-from dispatch_sheet import APPS, CALLED, DESK, EVERYONE, HEAVY, ISSUES, LIGHT, MINGLES, NONE, OWNER, PROGRAM, RESTS, WEB, WORKING, Sheet, weighed
+from dispatch_sheet import APPS, CALLED, DESK, EVERYONE, HEAVY, ISSUES, LIGHT, NONE, OWNER, PROGRAM, RESTS, WEB, WORKING, Sheet, weighed
 from launch_options import only
 from skill_kinds import table
 
@@ -29,7 +29,7 @@ TALKED = "전에 켠 사람과 이 일로 오간 말:\n{notes}"
 Moved = tuple[Sheet, dict]      # 새 파견서와, 그 장부(``dispatch_book.State``)에 옮겨 적을 칸
 CLERKS, CHARGES, WORK = "clerks.json", "charges.json", "work.json"      # 만든 에이전트 · 맡긴 일 · 방에서 하던 대화
 AS_WAS = "-"                                                             # 그 대화가 고른 모델 그대로라는 옛 표
-LIVE, OVER = {"on", "closing", "waiting"}, {"done", "refused", "stopped", "expired"}      # 맡긴 일이 도는 중 · 끝남
+LIVE, OVER = {"on", "closing"}, {"done", "refused", "stopped", "expired"}      # 맡긴 일이 도는 중 · 끝남
 APP_OF = {tool.NAME: label for label, kind in APPS.items() for tool in W.TOOLS.values() if tool.KIND == kind}
 
 
@@ -53,7 +53,7 @@ def _hub() -> None:
     row = S.load(WORK, {}).get(R.SELF_CHAT)
     if held := _session(row):
         sheet = B.write(_as_worked(B.one(B.HUB), row), PROGRAM, WHY)
-        _kept(B.HUB, {**held, "model": sheet.model, "effort": sheet.effort})
+        _kept(B.HUB, {**held, "model": sheet.model})
 
 
 def _kept(id: str, given: dict) -> None:
@@ -71,7 +71,7 @@ def _as_worked(sheet: Sheet, row: dict) -> Sheet:
     """하던 대화를 그 앱 · 모델 · 폴더로 잇는다."""
     if not _session(row):
         return sheet
-    return replace(sheet, app=APP_OF[row["tool"]], model="" if row.get("model") == AS_WAS else row.get("model", ""), effort=row.get("effort", ""),
+    return replace(sheet, app=APP_OF[row["tool"]], model="" if row.get("model") == AS_WAS else row.get("model", ""),
                    place=row.get("folder", "").replace("\\", "/") or DESK)
 
 
@@ -88,8 +88,8 @@ def _rooms() -> list[Moved]:
         if room is None or conv == R.SELF_CHAT:
             continue
         sheet = Sheet("", room["alias"].replace(" ", ""), S.called_room(conv), conv)
-        if room.get("everyone") or room.get("free"):      # 다른 분의 말을 듣는 방에는 켠 사람의 자료를 열지 않는다
-            got.append((replace(weighed(sheet, LIGHT), role=_ruled(ANSWERS, rules.get(conv, "")), skills=only(*OPEN_TO_ALL), listens=MINGLES if room.get("free") else CALLED), {}))
+        if room.get("everyone"):      # 다른 분의 말을 듣는 방에는 켠 사람의 자료를 열지 않는다
+            got.append((replace(weighed(sheet, LIGHT), role=_ruled(ANSWERS, rules.get(conv, "")), skills=only(*OPEN_TO_ALL), listens=CALLED), {}))
         elif rules.get(conv) or _session(row):
             sheet = replace(weighed(sheet, HEAVY), role=_ruled(CALLED_IN, rules.get(conv, "")), listens=OWNER)
             got.append((_as_worked(sheet, row) if row else sheet, _session(row)))
@@ -128,5 +128,5 @@ def _charges() -> list[Moved]:
             continue
         given, notes = x["sheet"], "\n".join(f"{who}: {words}" for who, words in x.get("notes") or [])
         sheet = _lent(name, given, room=x["room"], conv=x["conv"], until=_until(given), state=WORKING if x["state"] in LIVE else RESTS)
-        got.append((replace(sheet, role=f"{x['who']} 님과: {sheet.role}"), {"told": [{"text": TALKED.format(notes=notes), "by": "", "wakes": False}] if notes else []}))
+        got.append((replace(sheet, role=f"{x['who']} 님과: {sheet.role}"), {"told": [{"text": TALKED.format(notes=notes), "by": "", "wakes": False, "stays": True}] if notes else []}))
     return got

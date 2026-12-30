@@ -8,8 +8,9 @@
 // developer 는 앱 카드의 「만든 사람」({name, websiteUrl, privacyUrl, termsOfUseUrl}) — 비우면 CLI 가 「Developer」 와 예시 주소를 넣는다.
 // version 은 manifest 의 판 — 이미 깐 앱은 더 높은 판이어야 새 꾸러미로 갈린다
 // 내는 것 — 표준 출력에 걸음마다 JSON 한 줄 {step, …}. 된 걸음은 되는 대로 낸다 — 뒤에서 멈춰도 부르는 쪽이 거기서 잇는다
-//   login {tenant, why} why 는 이 PC 의 윈도 로그인을 못 써서 브라우저에 물은 까닭 · entra {clientId} · key {secret, until} · app {teamsAppId} · bot · done {link} · dropping · nobot · noapp · dropped · zip {out} · failed {at, why}
+//   login {tenant, owner, why} owner 는 로그인한 계정의 {id, name}, why 는 이 PC 의 윈도 로그인을 못 써서 브라우저에 물은 까닭 · entra {clientId} · key {secret, until} · app {teamsAppId} · bot · done {link} · dropping · nobot · noapp · dropped · zip {out} · failed {at, why}
 //   covered {name, card, icon} 등록한 앱이 이 이름 · 카드 · 그림이 됐다 · installed {installed, uploaded} 깔린 앱이 그 판인 것을 읽었다 · stale {why, uploaded} 못 갈았거나 갈렸는지 못 읽었다
+//   chat {chat} 서버가 댄 켠 사람과 에이전트의 1:1 방 열쇠 · nochat {why} 못 받았다 — 등록은 그대로 된 것이다
 //   uninstalled 깐 앱을 지웠다 · kept {why} 못 지웠다
 // uploaded 는 켠 사람의 Teams 에 이 앱이 깔려 있거나 있을 수 있다는 표지, icon 은 그림이 바뀌었나를 부르는 쪽이 가리는 표지다
 // ⚠ key 줄에는 비밀 키가 그대로 든다 — 부르는 쪽은 잠가서만 남긴다. 로그인은 이 프로세스의 메모리에만 있다
@@ -40,6 +41,8 @@ const PAGE = '<!DOCTYPE html><meta charset="utf-8">';
 const say = (step, more = {}) => process.stdout.write(`${JSON.stringify({ step, ...more })}\n`);
 let at = 'login';
 
+const ownerOf = ({ localAccountId, name }) => ({ id: localAccountId, name: name ?? '' });
+
 async function signed(client, account) {
   const token = async (scopes) => (await client.acquireTokenSilent({ scopes, account })).accessToken;
   return { portal: await token(auth.teamsDevPortalScopes), graph: await token(auth.graphScopes), tenant: account.tenantId, user: account.localAccountId, token };
@@ -50,7 +53,8 @@ async function signed(client, account) {
 async function fromWindows({ constructor: Client }) {
   const { NativeBrokerPlugin } = await part('../../../@azure/msal-node-extensions/dist/broker/NativeBrokerPlugin.mjs');
   const client = new Client({ ...auth.msalConfig, auth: { ...auth.msalConfig.auth, authority: ORGANIZATIONS }, broker: { nativeBrokerPlugin: new NativeBrokerPlugin() } });
-  return signed(client, (await client.acquireTokenSilent({ scopes: auth.graphScopes, account: {} })).account);
+  const { account } = await client.acquireTokenSilent({ scopes: auth.graphScopes, account: {} });
+  return { ...await signed(client, account), owner: ownerOf(account) };
 }
 
 async function login() {
@@ -59,14 +63,14 @@ async function login() {
   let why;
   try {
     const who = await Promise.race([fromWindows(client), late]);
-    say('login', { tenant: who.tenant });
+    say('login', { tenant: who.tenant, owner: who.owner });
     return who;
   } catch (e) {
     why = String(e?.message ?? e);
   }
   const got = await client.acquireTokenInteractive({ scopes: auth.loginScopes, responseMode: 'form_post', openBrowser: openInBrowser,
     successTemplate: `${PAGE}<h2>로그인했습니다. 이 탭은 닫으셔도 됩니다.</h2>`, errorTemplate: `${PAGE}<h2>로그인하지 못했습니다.</h2>` });
-  say('login', { tenant: got.account.tenantId, why });
+  say('login', { tenant: got.account.tenantId, owner: ownerOf(got.account), why });
   at = 'allow';
   return signed(client, got.account);
 }
@@ -99,7 +103,7 @@ function packed({ clientId, name, color, outline, developer, version }) {
   const zip = new AdmZip(apps.createManifestZip({ botId: clientId, botName: name, scopes: SCOPES, developer: developer || undefined,
     colorIconBuffer: readFileSync(color), outlineIconBuffer: readFileSync(outline) }));
   const manifest = JSON.parse(zip.readAsText('manifest.json'));
-  zip.updateFile('manifest.json', Buffer.from(JSON.stringify({ ...manifest, version: version || manifest.version }, null, 2)));
+  zip.updateFile('manifest.json', Buffer.from(JSON.stringify({ ...manifest, version }, null, 2)));
   return zip.toBuffer();
 }
 
@@ -120,6 +124,12 @@ async function installed(job, zip, who) {
     say('installed', { installed: job.version, uploaded: true });
   } catch (e) {
     say('stale', { why: String(e?.message ?? e), uploaded: true });
+    return;
+  }
+  try {
+    say('chat', { chat: await app.chat() });
+  } catch (e) {
+    say('nochat', { why: String(e?.message ?? e) });
   }
 }
 

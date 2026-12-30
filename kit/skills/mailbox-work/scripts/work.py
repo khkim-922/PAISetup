@@ -59,7 +59,8 @@ LOST_TASKS = ("[업무 파일 — 쓰지 않았다: 앞 판 「일」의 메일 
               "합친 일이면 「끝난 일」이나 합친 덩이에 번호를 두어 다시 준다. 정말 뺄 일이면 write --gone <번호> … 로 대고, 무엇을 왜 뺐는지 "
               "「알릴 것」에 적는다]")
 LOST_ROW = "- {title} — 없는 번호 {unid}"
-ANSWERED = "[업무 파일 — 적었다: 「{section}」의 「{title}」 → {words}. 다음 업무 파악이 그 말씀대로 형편을 고친다]"
+ANSWERED = "[업무 파일 — 적었다: 「{section}」의 「{title}」 → {words}.{earlier} 다음 업무 파악이 그 말씀대로 형편을 고친다]"
+EARLIER = " 앞서 하신 말씀 {n}개는 그 위에 그대로 있다."
 UNANSWERED = "[업무 파일 — 거뒀다: 「{section}」의 「{title}」에 적은 말씀을 걷었다]"
 UNANSWERED_NONE = "[업무 파일 — 걷을 것이 없다: 「{section}」의 「{title}」에 적은 말씀이 없다]"
 ANSWER_NONE = "[업무 파일 — 안 적었다: 업무 파일이 아직 없다. 다음: 그 말씀을 이 대화에서 쓰고, 처음 파악을 하실 때 함께 넘긴다]"
@@ -140,14 +141,12 @@ def lost_tasks(old_text: str, text: str, gone: Sequence[str]) -> list[tuple[str,
 
 
 def seen_until(text: str, now: datetime) -> str:
-    """메일함을 어느 때까지 읽은 파악인가 — 「본 날 · 본 범위」의 「가장 늦은 메일」 뒤 그 줄에 처음 적힌 때. 그 말이 그 절에 없으면 거기 적힌 때 가운데 가장
-    늦은 것. 못 읽어 내면 빈 글 — 짐작한 때로 이으면 그 앞의 메일이 빠진 줄 아무도 모른다."""
+    """메일함을 어느 때까지 읽은 파악인가 — 「본 날 · 본 범위」의 「가장 늦은 메일」 뒤 그 줄에 처음 적힌 때. 그 절의 다른 때는 파악한 날이라 메일의 때로
+    읽지 않는다. 못 읽어 내면 빈 글 — 짐작한 때로 이으면 그 앞의 메일이 빠진 줄 아무도 모른다."""
     body = body_of(text, W.SEEN)
-    _, named, after = body.partition(LATEST_MAIL)
-    got = [at for m in MOMENT.finditer(after.split("\n", 1)[0] if named else body) if (at := moment(m, now)) and at <= now]
-    if not got:
-        return ""
-    return (got[0] if named else max(got)).strftime(WRITTEN_AT)
+    row = body.partition(LATEST_MAIL)[2].split("\n", 1)[0]
+    at = next((at for m in MOMENT.finditer(row) if (at := moment(m, now)) and at <= now), None)
+    return at.strftime(WRITTEN_AT) if at else ""
 
 
 def moment(m: re.Match, now: datetime) -> datetime | None:
@@ -322,7 +321,7 @@ def cmd_answer(args, folder: pathlib.Path) -> int:
             print(ANSWER_NONE)
             return EXIT_REFUSED
         old = lf_lines(text)
-        new, section, title = A.answered(old, args.which, words, f"{datetime.now():%Y-%m-%d}")
+        new, section, title, earlier = A.answered(old, args.which, words, f"{datetime.now():%Y-%m-%d}")
         replace_with(path, new)
     except A.NotOne as exc:
         print("\n".join([ANSWER_LOST.format(which=args.which, how=f"{exc.found}개다" if exc.found else "없다"), *exc.rows]))
@@ -331,7 +330,7 @@ def cmd_answer(args, folder: pathlib.Path) -> int:
         print(failed_line(exc))
         return EXIT_REFUSED
     taken = UNANSWERED if new.rstrip("\n") != old.rstrip("\n") else UNANSWERED_NONE
-    print(ANSWERED.format(section=section, title=title, words=words) if words else taken.format(section=section, title=title))
+    print(ANSWERED.format(section=section, title=title, words=words, earlier=EARLIER.format(n=earlier) if earlier else "") if words else taken.format(section=section, title=title))
     return EXIT_OK
 
 

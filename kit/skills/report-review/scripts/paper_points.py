@@ -19,9 +19,9 @@ def grounds(p: Point) -> str:
 
 
 def weighed(p: Point) -> str:
-    """걸리는 것 · 받치는 것 — 까닭까지 선다. 물으실 말은 한자리(`asks`)에 모인다."""
-    why = grounds(p)
-    return f'<h3>{words(p.head)}</h3>{said(p)}{fold("근거", p.doubt(), why) if why else ""}'
+    """걸리는 것 · 받치는 것 — 까닭까지 선다. 물으실 말은 한자리(`asks`)에 모이고, 물음이 없으면 어떤 답이면 어떻게가 여기 선다."""
+    why, then = grounds(p), "" if p.of(ASK) else lines_of(p, THEN, "then")
+    return f'<h3>{words(p.head)}</h3>{said(p)}{then}{fold("근거", p.doubt(), why) if why else ""}'
 
 
 def lines_of(p: Point, name: str, css: str) -> str:

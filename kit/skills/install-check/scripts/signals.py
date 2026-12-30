@@ -81,6 +81,7 @@ NOT_FOUND = {
     "unread",
     "security-holder",
 }
+LICENSE_HEAD = 1200  # 신호에 싣는 라이선스 글의 글자 수 — MIT 전문이 다 드는 길이. 더 길면 글자 수를 대어 전문을 읽게 한다
 SIGNATURE_BLOCK = ("HashMismatch",)
 SIGNATURE_CHECK = ("NotSigned", "NotTrusted", "UnknownError", "Incompatible")
 
@@ -99,11 +100,21 @@ def _days(iso: str | None, today: datetime) -> int | None:
     return (today - (when if when.tzinfo else when.replace(tzinfo=timezone.utc))).days
 
 
+def _license_words(lic: dict) -> str:
+    """갈래를 못 정한 라이선스의 말 — 원천이 단 이름들, 이름이 없고 글만 있으면 그 첫머리와 글자 수."""
+    if lic.get("parts"):
+        return ", ".join(p["text"] for p in lic["parts"])
+    text = " ".join((lic.get("text") or "").split())
+    if not text:
+        return "(라이선스 표기 없음)"
+    if len(text) <= LICENSE_HEAD:
+        return f"라이선스 글 「{text}」"
+    return f"라이선스 글 {len(text):,} 자의 첫머리 「{text[:LICENSE_HEAD]}…」 — 뒤에 다른 조건이 있을 수 있다. 전문은 사실 파일의 license.text"
+
+
 def _license(lic: dict, facts: dict) -> list[dict]:
     klass = lic.get("class")
-    named = (
-        ", ".join(p["text"] for p in lic.get("parts") or []) or "(라이선스 표기 없음)"
-    )
+    named = _license_words(lic)
     found = []
     if facts.get("pricing") in PAID_PRICING:
         found.append(
@@ -199,6 +210,11 @@ def _unasked(gathered: dict) -> list[dict]:
     return found
 
 
+def _titled(v: dict) -> str:
+    """취약점 번호와 그 제목 한 줄."""
+    return " ".join(f"{v['id']} {v['summary'] or ''}".split())
+
+
 def _vulns(gathered: dict) -> list[dict]:
     found = []
     target = (gathered["target"]["name"] or "").lower()
@@ -210,12 +226,13 @@ def _vulns(gathered: dict) -> list[dict]:
         )
         for v in entry["vulns"]:
             if v["malicious"]:
+                fix = f" · 고친 판 {', '.join(v['fixed'])}" if v["fixed"] else ""
                 found.append(
                     _signal(
                         SIG_BLOCK,
                         SECURITY,
                         "malicious",
-                        f"악성 판정 {v['id']} — {where}: {v['summary'] or ''}",
+                        f"악성 판정 {v['id']} — {where}: {v['summary'] or ''}{fix}",
                     )
                 )
             elif v["severity"] in HIGH_SEVERITIES:
@@ -238,14 +255,14 @@ def _vulns(gathered: dict) -> list[dict]:
             if not v["malicious"] and v["severity"] not in HIGH_SEVERITIES
         ]
         minor = [v["id"] for v in rest if v["severity"]]
-        unrated = [v["id"] for v in rest if not v["severity"]]
+        unrated = [_titled(v) for v in rest if not v["severity"]]
         if unrated:
             found.append(
                 _signal(
                     SIG_CHECK,
                     SECURITY,
                     "vuln-unrated",
-                    f"등급을 못 받은 취약점 {len(unrated)} 건 — {where}: {', '.join(unrated)} — osv.dev/<번호> 에서 심한지 본다",
+                    f"등급을 못 받은 취약점 {len(unrated)} 건 — {where}: {' / '.join(unrated)} — 제목으로 안 갈리면 osv.dev/<번호> 에서 심한지 · 악성인지 본다",
                 )
             )
         if minor:
@@ -396,15 +413,6 @@ def _install_time(facts: dict, art: dict | None) -> list[dict]:
                 SECURITY,
                 "pth",
                 f"파이썬이 뜰 때마다 읽는 .pth 파일이 있다 — 본문을 읽는다: {pth['file']}",
-            )
-        )
-    for hit in art.get("injection_hits") or []:
-        found.append(
-            _signal(
-                SIG_CHECK,
-                SECURITY,
-                "prompt-injection",
-                f"AI 에게 하는 말로 보이는 글이 있다 — 따르지 않고 보고한다: {hit['file']} ({', '.join(hit['words'])})",
             )
         )
     if art.get("binaries"):

@@ -129,8 +129,7 @@ def brought(key: str, run: Callable[[], Run]) -> tuple[str, str]:
         if got.state != "ready":
             raise Failed(got.why + (BEG.format(title=title(room)) if got.state in ("not_organizer", "pending") and not c.mine else ""))
     made = N.gather(room, calls=[c.id for c in calls])
-    if wrong := A.written(run(), made.folder):
-        raise Failed(A.WRONG.format(wrong="\n".join(f"- {x}" for x in wrong)))
+    A.written(run(), made.folder)
     return TOLD_GIVEN.format(title=title(room), text=N.plain(made.folder)) + A.unseen(made.lost), made.folder.as_posix()
 
 

@@ -2,14 +2,15 @@
 
 부르는 꼴::
 
-    sheets = every() · sheet = one(id)      # 거둔 것까지. 못 읽는 파견서는 ``broken`` 이 까닭을 낸다
+    sheets = every() · sheet = one(id)      # 거둔 것까지. 못 읽는 파견서의 까닭까지는 ``every_and_broken()``
     with writing():                          # 명령과 지켜보는 손은 다른 프로그램이다 — 파견서를 고치는 동안 쥔다
         id = fresh("안내이")                  # 새 파견의 폴더 이름
         write(sheet, "켠 사람", "보냈다")      # 파견서를 적고 바꾼 기록에 한 줄을 더한다
-    back(sheet, by, kept, why)               # 거뒀다고 적는다 — ``kept`` 는 안 합친 채 남긴 것
     state = State.of(id) · with edit(id) as state: …      # ``run.json`` — 파견을 세우는 쪽이 처음 한 번 적고, 그 뒤로는 지켜보는 손만 고친다. 다른 프로그램은 쪽지(``dispatch_note``)로 건넨다
     forget(id, posts)                        # 밀린 말과 못 올린 글(``posts`` 면 글은 둔다)을 버린다 — 끈 사이의 것이 다시 켠 뒤에 안 나가게
+    told_hub(text, by, wakes)                # 지휘소의 대화에 말을 건넨다 — 누구의 허락으로 읽나와, 그 말로 차례를 여나. 지켜보는 손만 부른다
     folder(id)                               # 그 파견의 폴더
+    helps(sheet)                             # 켠 사람과의 1:1 채팅의 대화가 맡겨, 마쳐도 남아 다음 일을 받는 대화인가
     heard_from()                             # 지켜보는 손이 여기까지 들었다(밀리초) — 안 돌고 있었으면 지금이다
 """
 
@@ -25,6 +26,7 @@ from typing import Any
 
 import agent_settings as S
 import teams_graph as G
+import teams_rooms as R
 from dispatch_sheet import BACK, CELLS, Bad, Sheet, read, shown, written
 from teams_folder import unlocked
 
@@ -35,7 +37,13 @@ BY_OWNER = "owner"                             # 켠 사람의 말로 연 차례
 RESTED, TRIED = "done", "tried"
 LOCK, TRIES, AGAIN_S = "dispatch.lock", 200, 0.05
 POSTS_KEPT = 400
+HELPERS_MOST = 4                          # 1:1 채팅의 대화가 맡겨 두는 대화의 끝 — 새로 맡기는 것을 막을 뿐, 무엇을 거둘지는 그 대화가 정한다
 LEAVES = 3                                # 거둔 뒤 방에서 나가 보는 수
+
+
+def known(shape: type, cells: dict[str, Any]) -> dict[str, Any]:
+    """옛 판이 남긴 파일에는 지금 없는 칸이 있다 — 그 칸만 버린다. 못 읽고 멈추면 파일이 남아 다시 켜도 거기서 멈춘다."""
+    return {k: v for k, v in cells.items() if k in {f.name for f in fields(shape)}}
 
 
 @dataclass
@@ -52,24 +60,32 @@ class State:
     since: int = 0                            # 이때(밀리초)부터의 글만 이 파견의 것이다
     seen: int = 0                             # 이 글까지 대화에 건넸다
     due: list[dict[str, Any]] = field(default_factory=list)      # 답할 글 — {id, now(기다리지 않고 바로), came(들은 때, 초)}
-    told: list[dict[str, Any]] = field(default_factory=list)     # 방에 없는 말 — {text, by(누구의 허락으로 명령하나 — ``BY_OWNER`` 나 제작자의 계정, 아무도 아니면 ""), wakes(이 말로 차례를 여나)}
+    told: list[dict[str, Any]] = field(default_factory=list)     # 방에 없는 말 — {text, by(누구의 허락으로 명령하나 — ``BY_OWNER`` 나 제작자의 계정, 아무도 아니면 ""), wakes(이 말로 차례를 여나), report(맡긴 일의 결과면 참), stays(읽힐 때까지 남는 앞의 사정이면 참 — 쉬거나 멈춰도 안 버린다)}
     changed: dict[str, str] = field(default_factory=dict)        # 다음 차례에 알릴 바뀐 칸 → 지금 글
     once: dict[str, list[str]] = field(default_factory=dict)     # 「이번만」 고친 칸 → [앞의 글, 고친 글]
-    asks: list[dict[str, Any]] = field(default_factory=list)     # 열린 여쭘 — {key, id, text, conv}. 지휘소의 것은 아무도 안 보낸 방(``conv``)에서 부른 말이다
+    asks: list[dict[str, Any]] = field(default_factory=list)     # 열린 여쭘 — {key, id, text, at(마지막으로 여쭌 때, 초)}
     posts: list[int] = field(default_factory=list)               # 이 파견이 올린 글
+    offered: bool = False                                        # 지금 조건의 승인을 방에 여쭈었나 — 파견서를 고치거나 못 올린 글을 버리면 다시 여쭌다
     unsaid: list[dict[str, Any]] = field(default_factory=list)   # 지었지만 아직 못 올린 글
     leaves: int = 0                                              # 거둬서 방에서 나갈 참이다 — 더 해 볼 수
     running: bool = False                                        # 차례가 도는 중 — 이대로 다시 뜨면 도중에 끊긴 것이다
+    began: float = 0.0                                           # 도는 차례가 시작한 때(초)
+    step: dict[str, Any] = field(default_factory=dict)           # 도는 차례가 지금 하는 일 — {what, since(초)}. 다른 프로그램이 현황에서 읽는다
+    jobs: list[str] = field(default_factory=list)                # 이 파견에 시킨 말 — 나중 것 몇
     talk: list[str] = field(default_factory=list)                # 가장 나중 차례가 돈 대화 — [앱, 번호]. ``session`` 은 차례가 끝나야 바뀐다
 
     @classmethod
     def of(cls, id: str) -> State:
-        names = {f.name for f in fields(cls)}
-        return cls(**{k: v for k, v in S.load(_at(id, RUN), {}).items() if k in names})
+        return cls(**known(cls, S.load(_at(id, RUN), {})))
 
     @property
     def waits(self) -> bool:
         return bool(self.due) or any(x["wakes"] for x in self.told)
+
+    @property
+    def asked_now(self) -> bool:
+        """가장 나중 차례가 여쭈었나 — 앞서 연 것을 다시 적은 것도 그렇다."""
+        return any(x.get("at", 0) >= self.began for x in self.asks)
 
 
 def _at(id: str, name: str) -> str:
@@ -96,19 +112,18 @@ def one(id: str) -> Sheet:
 
 
 def every() -> list[Sheet]:
-    return [x for x in map(_tried, _ids()) if isinstance(x, Sheet)]
+    return every_and_broken()[0]
 
 
-def broken() -> dict[str, str]:
-    """못 읽는 파견서의 자리 → 까닭 — 그 파견은 멈춰 있다."""
-    return {str(folder(id) / SHEET): str(got) for id in _ids() if isinstance(got := _tried(id), Bad)}
-
-
-def _tried(id: str) -> Sheet | Bad:
-    try:
-        return one(id)
-    except Bad as e:
-        return e
+def every_and_broken() -> tuple[list[Sheet], dict[str, str]]:
+    """(파견서들, 못 읽는 파견서의 자리 → 까닭) — 못 읽는 파견은 멈춰 있다."""
+    sheets, broken = [], {}
+    for id in _ids():
+        try:
+            sheets.append(one(id))
+        except Bad as e:
+            broken[str(folder(id) / SHEET)] = str(e)
+    return sheets, broken
 
 
 @contextlib.contextmanager
@@ -140,8 +155,9 @@ def write(sheet: Sheet, by: str, what: str) -> Sheet:
     return now
 
 
-def back(sheet: Sheet, by: str, kept: str, why: str = "") -> None:
-    write(replace(sheet, state=BACK), by, " — ".join(filter(None, ("거뒀다", why, f"안 합친 고침이 남았다: {kept}" if kept else ""))))
+def helps(sheet: Sheet) -> bool:
+    """자리로 가른다 — 1:1 채팅에는 켠 사람과 지휘소뿐이라, 거기 선 다른 파견은 다 지휘소가 맡긴 일이다."""
+    return sheet.conv == R.SELF_CHAT and sheet.id != HUB
 
 
 def heard_from() -> int:
@@ -167,8 +183,14 @@ def edit(id: str) -> Iterator[State]:
         S.save(_at(id, RUN), asdict(state))
 
 
+def told_hub(text: str, by: str, wakes: bool = True, **more: Any) -> None:
+    with edit(HUB) as state:
+        state.told.append({"text": text, "by": by, "wakes": wakes, **more})
+
+
 def forget(id: str, posts: bool = False) -> None:
     state = State.of(id)
-    if state.due or state.told or state.running or state.unsaid and not posts:
+    stays = [x for x in state.told if x.get("stays")]
+    if state.due or state.told != stays or state.running or state.offered or state.unsaid and not posts:
         with edit(id) as state:
-            state.due, state.told, state.unsaid, state.running = [], [], state.unsaid if posts else [], False
+            state.due, state.told, state.unsaid, state.running, state.offered = [], [x for x in state.told if x.get("stays")], state.unsaid if posts else [], False, False

@@ -10,7 +10,7 @@ from html import escape as esc
 
 from areas import FIELD as AREA_FIELD
 from brief_cards import WAIT_ME, WAIT_THEM, WORK_FIELD, card_head, item_key
-from brief_inline import OVER, OVERDUE, approvals_in, mails_in, readable
+from brief_inline import OVER, approvals_in, readable
 from brief_put import PUT_STAMP
 from brief_sections import CLOSED_SECTION, NOTICE_HEAD, OLD_NEWS, PASSED, WARY, names_section
 from brief_sheet import Sheet
@@ -27,12 +27,11 @@ NO_DUE = {TODO: "정해진 기한 없음", WAITS: "언제부터인지 안 적혔
 NOW_WORDS = {TODO: YOUR_TURN, WAITS: "답을 기다리는 중", MEETS: "예정된 회의", NEWS: "알려 드립니다"}
 WHO_HEAD, NOBODY = {WAIT_ME: "나를 기다리시는 분", WAIT_THEM: "답 주실 분"}, {TODO: "없음", WAITS: "안 적혔습니다"}
 WHO_FIELD = {TODO: WAIT_ME, WAITS: WAIT_THEM}
-SINCE, SINCE_TAIL, WAIT_TAIL, WAIT_STEP = re.compile(r"(\d{1,2}/\d{1,2})부터"), "{since}부터", "{since}부터 기다림", "기다리기 시작"
+SINCE = re.compile(r"(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}|(?:\d{1,2}월\s*)?\d{1,2}일)(?:\s*\([월화수목금토일]\))?\s*부터")
+SINCE_TAIL, WAIT_TAIL, WAIT_STEP = "{since}부터", "{since}부터 기다림", "기다리기 시작"
 TABLE_KEPT, OWN_JOB = "표 만들어 둠", "직접 하실 일"
 CLOSED_LINE, CLOSED_SUB = "끝난 것으로 봤습니다", "아니면 다시 여실 수 있습니다"
-ASKED_ON = re.compile(r"(\d{1,2}/\d{1,2})(?:에|에는)?\s[^.]{0,14}?(?:올리|올린|청하|요청|보내|보낸|여쭈|여쭌|부탁|상신)")   # 글로만 적은 청한 날 — 「12/22 올리신 품의」
 HEAD_DAY, FIRST_SAID = re.compile(r"^(\d{1,2})/(\d{1,2})(?!\d)[^·]{0,12}?(부터)?$"), "원래 {rest}"     # 머리에 적은 기한이나 시작의 날 · 당긴 기한 곁에 서는 말
-SOON = re.compile(r"(?P<day>오늘|내일)[^.,·]{0,14}?(?:까지|전|안|마감)")   # 날을 글로만 적은 기한 — 「내일 오전 발주 전」
 NO_CHECK, NO_MORE = "없음", "이 일에 더 적힌 것이 없습니다."
 PILL_MAX = 10                                     # 목록의 기한 칸에 서는 표지의 길이
 WIDE_TRAIL = 6                                    # 「지금까지」의 걸음이 한 줄에 나란히 서는 가장 많은 수 — 넘으면 위에서 아래로 선다
@@ -77,7 +76,7 @@ class Place:
     due_at: dt.datetime | None = None              # 기한의 때 — 그 시각에 시작하는 약속의 장이 이 일을 댄다
     ties: tuple[Tie, ...] = ()                     # 이 일에 걸린 분들 — 목록을 사람 · 조직으로 묶을 때 쓴다
     area: str = ""                                 # 업무의 갈래 — 어디에도 안 들면 빈 글
-    due_day: dt.date | None = None                 # 급한 차례를 세우는 날 — 걸린 날, 날을 글로만 적었으면 그 날
+    due_day: dt.date | None = None                 # 메일의 날짜별 차례를 세우는 날 — 걸린 날, 날을 글로만 적었으면 그 날
     near: bool = False                             # 오늘이나 내일까지인가 — 목록의 기한이 도드라진다
     card: Card | None = None                       # 이 자리가 나온 줄 — 다섯 날에서 새로 지은 장이면 없다
     gone: bool = False                             # 지난 보고 뒤 끝난 일인가 — 줄이 그인 채 목록 끝에 선다
@@ -128,51 +127,52 @@ class When:
 
 def when_of(c: Card, now: dt.datetime) -> When:
     """줄의 때를 적힌 칸에서 고른다 — 기한, 없으면 맡길 일 · 회의의 때, 없으면 「앞으로:」의 날(소식은 마지막 · 나머지는 첫 날), 없으면 물음의 때.
-    소식은 앞날이 없으면 「경위:」의 마지막 날이다. 기한을 안 적은 일은 붉은 표지가 지났다고 말할 때만 지난 것이다."""
+    소식은 앞날이 없으면 「경위:」의 마지막 날이다. 지났나는 「시간표:」의 기한으로만 안다."""
     tab, slot = c.tab, c.slot
     due, span = slot.due if slot else None, span_of(c.runs, slot)
     ahead = [s.at for s in c.sheet.ahead if s.at]
     past = [s.at for s in c.sheet.past if s.at] if tab == NEWS else []
     asked = slot.start if slot and slot.kind == ASK else None
     at = due or (span and span[0]) or (ahead and (ahead[-1] if tab == NEWS else ahead[0])) or asked or (past and past[-1]) or None
-    red = OVER.search(c.item.text)
-    late = tab == TODO and (due < now if due else bool(red and OVERDUE in red[1]))
+    late = tab == TODO and due is not None and due < now
     return When(due, at.date() if at else None, span, late or bool(due and due.date() == now.date()), late)
 
 
 def since_of(c: Card) -> str:
-    """언제부터 기다리시나 — 답 주실 분 곁의 「12/21부터」, 안 적혔으면 경위의 마지막 날, 그것도 없으면 글에 적힌 청한 날. 어디에도 없거나 기다리는 답이 아니면 빈 글."""
+    """언제부터 기다리시나 — 답 주실 분 곁의 「12/21부터」 · 「16일(수)부터」의 날을 적힌 그대로. 안 적혔거나 기다리는 답이 아니면 빈 글 — 경위의 날은 여쭌 날이 아닐 수 있다."""
     if c.tab != WAITS:
         return ""
-    found = next((m for k, v in c.facts if k == WAIT_THEM for m in [SINCE.search(v)] if m), None)
-    last = max((x.at for x in c.sheet.past if x.at), default=None)
-    asked = found or (None if last else ASKED_ON.search(readable(c.words())))
-    return asked.group(1) if asked else f"{last.month}/{last.day}" if last else ""
+    return next((m[1] for k, v in c.facts if k == WAIT_THEM for m in [SINCE.search(v)] if m), "")
 
 
 def column_words(c: Card, when: When, since: str, day: Day) -> str:
-    """목록의 기한 칸에 서는 말 — 짧은 표지, 기한, 걸린 날의 차례로."""
+    """목록의 기한 칸에 서는 말 — 기한, 짧은 표지, 걸린 날의 차례로."""
     if c.tab == WAITS:
         return SINCE_TAIL.format(since=since) if since else ""
     if c.tab == MEETS:
         return start_words(*when.span) if when.span else ""
-    if c.pill and len(c.pill) <= PILL_MAX:
-        return c.pill
     if when.deadline:
         return due_text(when.deadline, day)
+    if c.pill and len(c.pill) <= PILL_MAX:
+        return c.pill
     return "" if when.day is None else TODAY if day.today and when.day == day.date else day_words(when.day)
 
 
+def says_day(words: str, at: dt.datetime) -> bool:
+    """그 글이 그날을 「12/28」 꼴로 말하나 — 「1/2」 는 「1/25」 · 「11/2」 에 안 걸린다."""
+    return re.search(rf"(?<![\d/]){re.escape(day_words(at))}(?!\d)", words) is not None
+
+
 def line_words(c: Card, when: When, since: str, day: Day) -> str:
-    """이름 곁의 때 — 머리 뒤에 적은 글, 없으면 기한 · 물음의 때 · 표지, 그것도 없으면 정해진 것이 없다는 말. 머리에 적은 날이 기한과 다르면(휴가라 당긴 기한) 기한을 먼저 대고 적은 날은 원래의
-    것으로 곁에 둔다."""
+    """이름 곁의 때 — 머리 뒤에 적은 글, 없으면 기한의 날을 말하는 표지 · 기한 · 표지 · 물음의 때, 그것도 없으면 정해진 것이 없다는 말. 머리에 적은 날이 기한과 다르면(휴가라 당긴 기한)
+    기한을 먼저 대고 적은 날은 원래의 것으로 곁에 둔다."""
     tab, rest, pill = c.tab, c.line, "" if OVER.search(c.item.text) else c.pill
     if tab == WAITS and since:
         return WAIT_TAIL.format(since=since)
     written = HEAD_DAY.search(readable(rest)) if tab == TODO and when.deadline else None
     if written and (int(written[1]), int(written[2])) != (when.deadline.month, when.deadline.day):
         return f"{until_words(day, when.deadline, '까지')} · {rest if written[3] else FIRST_SAID.format(rest=rest)}"
-    if rest or pill:
+    if rest or pill and (not when.deadline or says_day(pill, when.deadline)):
         return rest or pill
     if when.deadline:
         return until_words(day, when.deadline, "까지")
@@ -244,24 +244,18 @@ def checks_of(c: Card, ink: Ink) -> str:
 
 # ── 줄 하나 → 자리 하나 ─────────────────────────────────────────────────────
 
-def badge_of(c: Card, line: str, ink: Ink) -> str:
-    """이름 곁의 때 뒤에 설 표지 — 그 글(`line`)이 벌써 말하면 빈 글이다. 붉지 않은 표지는 목록의 기한 칸에 섰어도 빈 글이다."""
+def badge_of(c: Card, when: When, line: str, ink: Ink) -> str:
+    """이름 곁의 때 뒤에 설 표지 — 그 글(`line`)이 벌써 말하면 빈 글이다. 붉지 않은 표지는 목록의 기한 칸에 섰어도 빈 글이다 — 기한이 있으면 그 칸은 기한이 든다."""
     red = OVER.search(c.item.text)
     if red:
         return "" if red.group(1).strip() in line else " " + ink.inline(red.group(0))
-    listed = c.tab == TODO and len(c.pill) <= PILL_MAX
+    listed = c.tab == TODO and not when.deadline and len(c.pill) <= PILL_MAX
     return "" if not c.pill or listed or c.pill in line else " " + ink.inline(f"{{{c.pill}}}")
 
 
 def cells_in(sheet: Sheet) -> list[str]:
     """만들어 둔 표들의 칸 — 숫자의 근거로 칸에 단 링크도 「원래 메일과 첨부」에 선다."""
     return [cell for t in sheet.tables for row in t.rows for cell in row]
-
-
-def soon_of(words: str, now: dt.datetime) -> dt.date | None:
-    """날을 글로만 적은 기한의 날 — 「내일 오전 발주 전」. 아니면 None."""
-    m = SOON.search(words)
-    return now.date() + dt.timedelta(days=m["day"] == "내일") if m else None
 
 
 def approval_of(c: Card) -> str:
@@ -294,20 +288,19 @@ def place_of(c: Card, day: Day, made_at: dt.datetime, ink: Ink) -> Place:
     when, since, title = when_of(c, made_at), since_of(c), ink.inline(c.name, links=False)
     said = line_words(c, when, since, day)
     optional = c.tab == MEETS and c.slot is not None and c.slot.optional
-    due_day = when.day or (soon_of(f"{c.pill} · {readable(c.line)}", made_at) if todo else None)
     decide = todo and not gone and must_decide(c, bool(main))
     first = next((PERSON_NOTE.sub("", readable(v)) for k, v in c.facts if k in WHO_HEAD), "")
-    mails = [x for x in [item_key(c.item), *mails_in(c.words())] if x]
+    key = item_key(c.item)
     return Place(
         id=c.id, card=c, tab=c.tab, group=plain_group(c), name=readable(c.name), title=title, due=column_words(c, when, since, day), hot=when.hot or over,
-        sub=CLOSED_SUB if gone else sub_words(c, title, first, bool(main), ink) or (OWN_JOB if todo and not decide else ""), decide=decide,
-        line=CLOSED_LINE if gone else ink.inline(said) + (f" · {OPTIONAL}" if optional else "") + badge_of(c, said, ink),
+        sub=(CLOSED_SUB if key else "") if gone else sub_words(c, title, first, bool(main), ink) or (OWN_JOB if todo and not decide else ""), decide=decide,
+        line=CLOSED_LINE if gone else ink.inline(said) + (f" · {OPTIONAL}" if optional else "") + badge_of(c, when, said, ink),
         who="" if gone else who_words(c, ink), steps=[] if gone else trail_of(c, when, since, day, made_at, ink),
         made=made_part(c, ink) or f'<p class="say">{NO_MORE}</p>', checks=checks_of(c, ink) or NO_CHECK, acts=acts_of(c, main, ink),
         count=not (gone or names_section(c.sub, PASSED)), gone=gone, late=when.late, day=when.day, span=when.span, optional=optional,
         puts=tuple(Appt(*at, t.put.title, t.put.key) for t in c.runs if t.put is not None for at in [stamps(t.put.start, t.put.end)] if at),
-        deadline=when.deadline.date() if when.deadline else None, due_at=when.deadline, ties=ties_of(c, ink), area=ink.areas.of(mails, dict(c.facts).get(AREA_FIELD, "")),
-        due_day=due_day, near=todo and due_day is not None and due_day <= max(made_at.date() + dt.timedelta(days=1), day.date))
+        deadline=when.deadline.date() if when.deadline else None, due_at=when.deadline, ties=ties_of(c, ink), area=ink.areas.of([key] if key else [], dict(c.facts).get(AREA_FIELD, "")),
+        due_day=when.day, near=todo and when.day is not None and when.day <= max(made_at.date() + dt.timedelta(days=1), day.date))
 
 
 # ── 보고 글 전체 ────────────────────────────────────────────────────────────

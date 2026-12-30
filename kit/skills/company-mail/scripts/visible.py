@@ -8,6 +8,7 @@
     v = visible.parse(html, tables=True)   # 표 꼴 — 표의 한 행이 한 줄이고 칸을 `TABLE_SEP` 로 가른다(게시글 · 사규 본문)
     v = visible.parse(html, tables=True, numbered=False)   # 그림을 번호 없는 「[그림]」 으로 — 받을 길이 없는 조각(사규의 바뀐 자리)
     v = visible.body(html)                 # 표 꼴로 풀고 글에서 보이지 않는 문자까지 걷은 것 — JSON 으로 답하는 명령의 본문
+    visible.link_note(v.links) · visible.link_rows(v.links)   # 「본문 링크 3개(어느 곳들)」 한 마디 · 링크마다 「글 — 주소」 한 줄
     text, n = visible.invisible(text)      # 폭 없는 문자 · 방향 뒤집기 · 태그 문자 · 제어 문자를 걷고 그 수
 
 `parse` 는 안 그리는 태그 · 주석 · 숨긴 요소 · 아주 작은 글자 · 바탕과 같은 색의 글을 걷는다. 그려진 화면이 아니라 마크업 · 스타일(요소의
@@ -20,21 +21,25 @@
 그라디언트의 색 가운데 하나에 묻히는 글은 「[바탕 그림 위: …]」 다. 체크 상자 · 고름 단추는 켜졌으면 ☑, 꺼졌으면 ☐ 다.
 
 `Visible` — `text` 는 그려진 꼴의 줄이고, 그림은 그 자리에 「[그림 N]」 으로 서며 주소는 `images` 의 N 번째다. `hidden` 은 걷은 숨긴 덩이의
-수, `comments` 는 걷은 주석의 글이다 — 주석을 숨긴 덩이로 셀지는 부르는 쪽이 가른다. `links` 는 보이는 링크의 주소다 — 글에는 안 적으니, 부르는
-쪽이 그 수나 주소를 댄다. 폭 없는 문자는 `parse` 가 안 걷는다 — HTML 아닌
+수, `comments` 는 걷은 주석의 글이다 — 주석을 숨긴 덩이로 셀지는 부르는 쪽이 가른다. `links` 는 보이는 링크의 (글, 주소)다 — 글에는 안 적으니
+부르는 쪽이 있다는 것과 주소를 댄다(`link_note` · `link_rows`). 폭 없는 문자는 `parse` 가 안 걷는다 — HTML 아닌
 글(제목 · 이름 · 평문)에도 들어 `invisible` 이 따로 걷는다.
 
-표 꼴(`tables=True`) — 표의 한 행이 한 줄이고 칸을 `TABLE_SEP` 로 가른다. 합친 칸은 차지한 자리마다 같은 글자를 되풀이하고 숨긴 칸은
-글자만 빠져, 줄마다 칸 수가 같다. 칸 안에 든 표는 행을 `ROW_SEP` 로 잇는다. `quotes` 는 표 꼴에 안 건다. 표준 라이브러리만 쓴다.
+표 꼴(`tables=True`) — 표의 한 행이 한 줄이고 칸을 `TABLE_SEP` 로 가른다. 합친 칸은 차지한 자리마다 같은 글자를 되풀이하고 빈 칸 · 숨긴 칸은
+글자만 빠져, 줄마다 칸 수가 같다. 칸 안에 든 표는 행을 `ROW_SEP` 로 잇는다. 글이 든 칸이 하나뿐이고(그림만 든 칸은 안 센다) 그 글이 여러 줄인 행은
+자료가 아니라 화면의 틀이라(뉴스레터 · 게시판 · 결재가 본문을 통째로 표 한 칸에 담는다) 그 칸의 줄을 그대로 낸다. 다만 그 칸이 행을 다 안 덮고, 다른 행이 여러
+칸을 채운 표면 자료다 — 빈 칸이 자리를 말한다. 줄을 가르는 태그가 하나도 없는 글은 원문의 줄바꿈을 지킨다. `quotes` 는 표 꼴에 안 건다. 표준 라이브러리만 쓴다.
 """
 
 from __future__ import annotations
 
 import colorsys
+import contextlib
 import functools
 import re
 import unicodedata
-from collections.abc import Iterator, Mapping
+import urllib.parse
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import NamedTuple
@@ -95,13 +100,24 @@ IMAGE_WORD = "그림"             # 글 안에서 그려지는 그림의 자리 
 QUOTE_MARK = "> "              # 인용 안의 줄 머리 — 인용을 경계로 읽는 쪽이 이 꼴(`>`)을 읽는다
 TABLE_SEP = " | "              # 표 꼴에서 한 행의 칸을 가르는 자리 — 표의 행인가를 이 글자로 가리는 쪽도 이 이름을 읽는다
 ROW_SEP = " / "                # 표 꼴에서 칸 안에 든 표의 행을 잇는 자리
+_IMAGE_ONLY = re.compile(rf"(?:\s*\[{IMAGE_WORD}(?: \d+)?\])*\s*")   # 그림만 든 칸 — 로고 · 여백이라 글이 든 칸으로 안 센다
+_LINE_TAGS = re.compile(r"<(?:br|hr|p|div|li|tr|table|h[1-6]|pre)\b", re.I)   # 줄을 가르는 태그 — 하나도 없으면 원문의 줄바꿈이 줄을 가른다
+_ROW_END = "\ufdd4"            # 칸 안에 든 표의 행 사이 — 바깥 행이 자료면 ``ROW_SEP``, 틀이면 줄바꿈이 된다(글에 못 드는 문자다)
 # 보이되 그대로 읽으면 틀리는 글의 표지 — 「[지움: …]」 꼴로 감싼다. 적을 때는 글에 못 드는 문자로 감싸 두었다가 끝에 바꾼다(``_spell``)
 _STRUCK, _ON_PICTURE = ("\ufdd0", "\ufdd1", "지움"), ("\ufdd2", "\ufdd3", "바탕 그림 위")
 _STRIKE_TAGS = frozenset({"s", "strike", "del"})
 CHECKED, UNCHECKED = "☑", "☐"  # 체크 상자 · 고름 단추의 켜짐 · 꺼짐
+_HOST = re.compile(r"(?:https?:[/\\]*|(?:[a-z][\w+.-]*:)?//)(?:[^/\\?#]*@)?([^/\\:?#]+)", re.I)   # 주소가 정말 여는 곳 — 「@」 앞은 이름이고, 브라우저는 「\」 를 「/」 로 읽는다
+HOSTS_NAMED = 3                # 링크의 한 마디가 이름을 대는 곳의 수
 _SPAN_MAX = 200                # colspan · rowspan 으로 받는 가장 큰 수 — 깨진 값이 한 줄을 끝없이 늘리지 않게
 # 표 꼴에서 앞뒤로 줄을 가르는 블록 — 줄만 긋는 것(br · hr)과 표의 뼈대(tr · table)는 그 꼴이 따로 다룬다
 _PARA_TAGS = _BLOCK_TAGS - {"br", "hr", "tr", "table"}
+
+
+class Link(NamedTuple):
+    """보이는 링크 하나 — 걸린 글(그림이면 그 자리의 「[그림 N]」)과 주소."""
+    words: str
+    url: str
 
 
 @dataclass(frozen=True)
@@ -111,7 +127,7 @@ class Visible:
     hidden: int = 0                       # 걷은 숨긴 덩이
     comments: tuple[str, ...] = ()        # 걷은 주석의 글(빈 주석 빼고)
     images: tuple[str, ...] = ()          # 그려지는 그림의 주소 — 본문 차례 · 글의 「[그림 N]」 의 N 번째(1 부터)
-    links: tuple[str, ...] = ()           # 보이는 링크의 주소 — 본문 차례. 글에는 안 적는다
+    links: tuple[Link, ...] = ()          # 보이는 링크 — 본문 차례. 글에는 안 적는다
 
 
 def _color(value: str) -> tuple[float, ...] | None:
@@ -396,12 +412,19 @@ def _span(raw) -> int:
         return 1
 
 
+def _one_line(cell: str) -> str:
+    """칸 하나의 글을 한 줄로 — 줄바꿈은 빈칸, 안에 든 표의 행 사이는 ``ROW_SEP``."""
+    return ROW_SEP.join(line for part in cell.split(_ROW_END) if (line := " ".join(part.split())))
+
+
 class _Table:
     """표 하나 — 행을 칸 목록으로 모아 한 줄씩 낸다. 합친 칸은 차지한 자리마다 같은 글자를 채운다(줄마다 열이 맞게)."""
 
     def __init__(self):
-        self.lines: list[str] = []
+        self.rows: list[tuple[str, list[str], bool]] = []   # 닫은 행 — (칸을 이은 한 줄, 틀이면 낼 줄들, 한 칸이 행을 다 덮나)
+        self.wide = False                             # 글이 든 칸이 둘이 넘는 행이 있나 — 자료의 표다
         self.row: list[str] | None = None
+        self.own: list[str] = []                      # 지금 행의 칸들이 든 글(줄 그대로) — 빈 칸과, 합쳐서 되풀이하는 자리는 뺀다
         self.in_cell = False
         self.carry: dict[int, tuple[int, str]] = {}   # 열 → (아래로 더 채울 행 수, 글자) — 세로로 합친 칸
 
@@ -417,14 +440,16 @@ class _Table:
         """칸 하나를 지금 행에 넣는다 — 가로로 합친 수만큼 되풀이하고, 세로로 합쳤으면 아래 행에 채울 글자로 남긴다."""
         if self.row is None:
             self.row = []
+        line = _one_line(text)
+        self.own += [text] if line else []
         for _ in range(colspan):
             self._fill()
             if rowspan > 1:
-                self.carry[len(self.row)] = (rowspan - 1, text)
-            self.row.append(text)
+                self.carry[len(self.row)] = (rowspan - 1, line)
+            self.row.append(line)
 
     def close_row(self) -> None:
-        """지금 행을 닫아 칸을 TABLE_SEP 로 이은 한 줄로 낸다 — 빈 행은 안 내고, 이 행이 안 닿은 세로 합친 칸도 한 행을 센다."""
+        """지금 행을 닫아 둔다 — 빈 행은 버리고, 이 행이 안 닿은 세로 합친 칸도 한 행을 센다."""
         if self.row is None:
             return
         self._fill()
@@ -433,8 +458,20 @@ class _Table:
             if left > 1:
                 self.carry[col] = (left - 1, text)
         if any(self.row):
-            self.lines.append(TABLE_SEP.join(self.row))
-        self.row = None
+            self.rows.append((TABLE_SEP.join(self.row), self.framed(), len({*self.row}) == 1))
+            self.wide |= sum(not _IMAGE_ONLY.fullmatch(text) for text in self.own) > 1
+        self.row, self.own = None, []
+
+    def framed(self) -> list[str]:
+        """지금 행이 화면의 틀일 수 있으면 그 안의 줄들 — 글이 든 칸이 하나뿐이고 그 글이 여러 줄이다. 아니면 빈 목록."""
+        if len({text for text in self.row if not _IMAGE_ONLY.fullmatch(text)}) != 1 or sum(not _IMAGE_ONLY.fullmatch(text) for text in self.own) != 1:
+            return []
+        lines = [line for text in self.own for line in text.replace(_ROW_END, "\n").strip().split("\n")]
+        return lines if len(lines) > len(self.own) else []
+
+    def lines(self) -> list[str]:
+        """표를 닫은 뒤의 줄들 — 자료의 행은 한 줄, 틀인 행은 그 칸의 줄들이다."""
+        return [line for row, inside, whole in self.rows for line in (inside if inside and (whole or not self.wide) else [row])]
 
 
 class _Box(NamedTuple):
@@ -486,6 +523,7 @@ class _Parser(HTMLParser):
         self.numbered = numbered
         self.parts: list[str] = []
         self.stack: list[_Box] = []
+        self.lined = False                                   # 원문의 줄바꿈이 줄을 가르나 — 줄을 가르는 태그가 없는 글이다
         self.opened = 0     # 연 요소의 수 — ``_Box.by`` 의 번호
         self.skip = 0
         self.head = 0       # 안 닫힌 `<head>` 의 수 — `</head>` 는 빼도 되는 태그라, `<body>` 가 오면 브라우저처럼 거기서 닫는다
@@ -498,16 +536,21 @@ class _Parser(HTMLParser):
         self._counted: set[int] = set()
         self.pre = 0
         self.images: list[str] = []
-        self.links: list[str] = []
+        self.links: list[tuple[list[str], str]] = []         # (걸린 글의 조각들, 주소)
+        self.anchor: list[str] | None = None                 # 지금 글이 걸린 링크의 조각들 — 링크 밖이면 None
 
     def _break(self) -> None:
         """블록 경계 — 글 없이 잇단 경계는 한 줄바꿈이다. 빈 블록(`<p>&nbsp;</p>`)만 빈 줄을 낸다 — 빈 줄이 문단을 가른다."""
-        j = len(self.parts) - 1
-        while j >= 0 and self.parts[j] != "\n" and not self.parts[j].strip(" \t\r\n"):
+        here = self._here()
+        j = len(here) - 1
+        while j >= 0 and here[j] != "\n" and not here[j].strip(" \t\r\n"):
             j -= 1          # 마크업 사이의 줄바꿈 · 빈칸은 글이 아니다 — `&nbsp;` 는 글이다
-        if j < 0 or self.parts[j] == "\n":
-            return
-        self.parts.append("\n")
+        if j >= 0 and here[j] != "\n":
+            here.append("\n")
+
+    def _here(self) -> list[str]:
+        """지금 글을 적는 통."""
+        return self.parts
 
     def _line_open(self) -> bool:
         """지금 쓰는 자리가 줄 머리인가 — 앞에 글 없이 줄바꿈(또는 문서 머리)만 있다."""
@@ -525,8 +568,6 @@ class _Parser(HTMLParser):
             self.parts.append("\n")
         elif tag in _BLOCK_TAGS:
             self._break()
-        if tag == "pre":
-            self.pre += 1
         if tag in ("td", "th"):
             self.parts.append(" ")
 
@@ -534,8 +575,6 @@ class _Parser(HTMLParser):
         """닫는 태그가 긋는 줄 경계."""
         if tag in _BLOCK_TAGS and tag != "br":
             self._break()
-        if tag == "pre":
-            self.pre = max(0, self.pre - 1)
 
     def _image(self, mark: str) -> None:
         """그려지는 그림의 자리 표지를 적는다."""
@@ -543,13 +582,16 @@ class _Parser(HTMLParser):
 
     def _text(self, data: str) -> None:
         """보이는 글 한 조각을 적는다."""
-        # 마크업 안의 줄바꿈은 그려지면 빈칸이다(`<pre>` 밖) — 안 그러면 `<br>` 뒤의 줄바꿈이 빈 줄로 서서 문단이 쪼개진다
-        data = data if self.pre or self._top().keeps else data.replace("\n", " ")
+        data = self._flowed(data)
         if self.quotes and data.strip() and any(box.tag == "blockquote" for box in self.stack):
             if self._line_open():
                 self.parts.append(QUOTE_MARK)
             data = data.replace("\n", "\n" + QUOTE_MARK)
         self.parts.append(data)
+
+    def _flowed(self, data: str) -> str:
+        """마크업 안의 줄바꿈을 그려지는 대로 — `<pre>` 밖이면 빈칸이다(줄을 가르는 태그가 없는 글은 그대로다). 안 그러면 문장이 원문의 줄 너비에서 끊긴다."""
+        return data if self.pre or self.lined or self._top().keeps else data.replace("\n", " ")
 
     def text(self) -> str:
         """다 읽은 뒤의 글 — 줄마다 겹친 빈칸을 하나로, 잇단 빈 줄을 하나로."""
@@ -630,12 +672,15 @@ class _Parser(HTMLParser):
             if self.stack:
                 self.stack.pop()
         self._open(tag, attrs)
+        self.pre += tag == "pre"
         # 그림의 숨김도 `<style>` 규칙과 제 `style` 을 함께 본다 — 제 `style` 만 보면 클래스로 숨긴 그림이 글에 서고 파일로 받아진다
         d = {**self._rules_for(tag, attrs), **_decls(attrs.get("style", ""))}
         up = self._top()
         hid = up.gone
         now_hidden = hid or _hard_hidden(d, attrs)
         box = self._box(tag, attrs, d, now_hidden, up)
+        if tag == "a":
+            self.anchor = None                            # 안 닫힌 앞 링크는 여기서 닫힌다
         if tag in ("img", "input", "a") and not self.skip and not now_hidden and not box.unseen:
             self._drawn(tag, attrs)
         if tag in _VOID_TAGS:
@@ -645,17 +690,20 @@ class _Parser(HTMLParser):
         self.stack.append(box)
 
     def _drawn(self, tag: str, attrs: Mapping[str, str]) -> None:
-        """보이는 그림 · 체크 상자 · 링크 하나 — 그림과 상자는 그 자리에 표지를 적고, 링크는 주소만 모은다(문서 안 자리 · 스크립트 링크는 빼고)."""
+        """보이는 그림 · 체크 상자 · 링크 하나 — 그림과 상자는 그 자리에 표지를 적고, 링크는 따로 모은다(문서 안 자리 · 스크립트 링크는 빼고)."""
         if tag == "img":
             src = attrs.get("src", "").strip()
             if src:
                 self.images.append(src)
-                self._image(f"[{IMAGE_WORD} {len(self.images)}]" if self.numbered else f"[{IMAGE_WORD}]")
+                self._image(mark := f"[{IMAGE_WORD} {len(self.images)}]" if self.numbered else f"[{IMAGE_WORD}]")
+                if self.anchor is not None:
+                    self.anchor.append(mark)
         elif tag == "input":
             if attrs.get("type", "").strip().lower() in ("checkbox", "radio"):
                 self._image(CHECKED if "checked" in attrs else UNCHECKED)
         elif (href := attrs.get("href", "").strip()) and not href.lower().startswith(("#", "javascript:")):
-            self.links.append(href)
+            self.anchor = []
+            self.links.append((self.anchor, href))
 
     def handle_startendtag(self, tag: str, attrs_list: list[tuple[str, str | None]]) -> None:
         """`<tag/>` 꼴 — 여는 태그로 받고, 브라우저가 그 자리에서 닫는 요소만 곧바로 닫는다."""
@@ -680,6 +728,8 @@ class _Parser(HTMLParser):
             self.skip = max(0, self.skip - 1)
             return
         self._close(tag)
+        self.anchor = None if tag == "a" else self.anchor
+        self.pre = max(0, self.pre - (tag == "pre"))
         if any(box.tag == tag for box in self.stack):
             while self.stack:
                 if self.stack.pop().tag == tag:
@@ -703,6 +753,8 @@ class _Parser(HTMLParser):
             elif data and not data.strip(" \t\r\n"):
                 self._text(" ")                           # 태그 사이의 빈칸 — 보이는 두 글 사이면 낱말을 가른다
             return
+        if self.anchor is not None:
+            self.anchor.append(data)
         for on, (head, tail, _) in ((_blends(box, any) and (box.picture or len(box.bg) > 1), _ON_PICTURE), (box.struck, _STRUCK)):
             if on:
                 data = re.sub(r"\S(?:[^\n]*\S)?", lambda m, head=head, tail=tail: head + m.group(0) + tail, data)
@@ -736,27 +788,26 @@ class _TableParser(_Parser):
         self.tables: list[_Table] = []                   # 열린 표 — 겹치면 여럿
         self.cells: list[tuple[list, int, int]] = []     # 열린 칸 — (글자 통, colspan, rowspan)
 
-    def _write(self, piece: str) -> None:
-        """글 조각을 열린 칸이 있으면 그 칸에, 없으면 본문에 적는다."""
-        (self.cells[-1][0] if self.cells else self.parts).append(piece)
+    def _here(self) -> list[str]:
+        """지금 글을 적는 통 — 열린 칸이 있으면 그 칸, 없으면 본문."""
+        return self.cells[-1][0] if self.cells else self.parts
 
     def _close_cell(self, table: _Table) -> None:
-        """열린 칸이 있으면 모은 글자를 한 줄로 접어 표에 넣고 닫는다."""
+        """열린 칸이 있으면 모은 글자를 표에 넣고 닫는다."""
         if table.in_cell:
             buf, colspan, rowspan = self.cells.pop()
-            table.cell(re.sub(r"\s+", " ", "".join(buf)).strip(), colspan, rowspan)
+            table.cell("".join(buf), colspan, rowspan)
             table.in_cell = False
 
     def _close_table(self) -> None:
-        """맨 안쪽 표를 닫아 그 줄들을 내놓는다 — 칸 안에 든 표면 ROW_SEP 로 이어 그 칸에, 아니면 본문에 줄로 적는다."""
+        """맨 안쪽 표를 닫아 그 줄들을 내놓는다 — 칸 안에 든 표면 그 칸에, 아니면 본문에 줄로 적는다."""
         table = self.tables[-1]
         self._close_cell(table)
         table.close_row()
         self.tables.pop()
-        if self.cells:                                   # 칸 안에 든 표 — 그 칸의 한 줄에 잇는다
-            self._write(" " + ROW_SEP.join(table.lines) + " ")
-        else:
-            self._write("\n" + "\n".join(table.lines) + "\n")
+        self._break()
+        self._here().append((_ROW_END if self.cells else "\n").join(table.lines()))
+        self._break()
 
     def _open(self, tag: str, attrs: Mapping[str, str]) -> None:
         """여는 태그가 표의 뼈대(표 · 행 · 칸)를 열거나 줄을 가른다 — 안 그리는 태그 안에서는 안 본다."""
@@ -773,8 +824,10 @@ class _TableParser(_Parser):
             self._close_cell(table)
             self.cells.append(([], _span(attrs.get("colspan")), _span(attrs.get("rowspan"))))
             table.in_cell = True
-        elif tag in _PARA_TAGS or tag in ("br", "hr", "tr", "td", "th"):
-            self._write("\n")
+        elif tag in ("br", "hr"):
+            self._here().append("\n")
+        elif tag in _PARA_TAGS or tag in ("tr", "td", "th"):
+            self._break()
 
     def _close(self, tag: str) -> None:
         """닫는 태그가 칸 · 행 · 표를 닫거나 줄을 가른다 — 안 그리는 태그 안에서는 안 본다."""
@@ -789,28 +842,28 @@ class _TableParser(_Parser):
         elif tag == "table" and table:
             self._close_table()
         elif tag in _PARA_TAGS:
-            self._write("\n")
+            self._break()
 
     def _image(self, mark: str) -> None:
         """그림 자리 표지를 앞뒤 빈칸과 함께 지금 칸이나 본문에 적는다."""
-        self._write(f" {mark} ")
+        self._here().append(f" {mark} ")
 
     def _text(self, data: str) -> None:
         """보이는 글 한 조각을 적는다 — 표 안 · 칸 밖의 글자(표 제목)는 표의 한 줄로 따로 세운다."""
-        data = data.replace("\xa0", " ")
+        data = self._flowed(data)
         table = self.tables[-1] if self.tables else None
         if table and not table.in_cell:                  # 표 안 · 칸 밖 — 태그 사이의 줄바꿈은 버리고 글자(표 제목)는 한 줄로
             word = re.sub(r"\s+", " ", data).strip()
             if word:
-                table.lines.append(word)
+                table.rows.append((word, [], True))
             return
-        self._write(data)
+        self._here().append(data)
 
     def text(self) -> str:
         """다 읽은 뒤의 표 꼴 글 — 안 닫힌 표를 모은 데까지 닫고, 줄마다 겹친 빈칸을 하나로, 잇단 빈 줄을 하나로."""
         while self.tables:                               # 안 닫힌 표 — 모은 데까지 낸다
             self._close_table()
-        lines = [re.sub(r"[ \t\r\f\v]+", " ", line).strip() for line in "".join(self.parts).split("\n")]
+        lines = [re.sub(r"[ \xa0\t\r\f\v]+", " ", line).strip() for line in "".join(self.parts).split("\n")]
         return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
@@ -818,12 +871,14 @@ def parse(html: str, *, quotes: bool = False, tables: bool = False, numbered: bo
     """HTML 한 편 → `Visible`(꼴은 머리말). `numbered` 가 거짓이면 그림 자리가 번호 없는 「[그림]」 이고 주소는 그대로 `images` 에 든다.
     예외를 안 올린다 — `html.parser` 가 넘어지면 받은 데까지 쓴다."""
     p = _TableParser(numbered) if tables else _Parser(quotes, numbered)
+    p.lined = not _LINE_TAGS.search(html or "")
     try:
         p.feed(html or "")
         p.close()
     except Exception:   # noqa: BLE001 — html.parser 는 거의 안 넘어지지만 넘어지면 받은 데까지 쓴다
         pass
-    return Visible(_spell(p.text()), p.hidden, tuple(p.comments), tuple(p.images), tuple(p.links))
+    links = tuple(Link(" ".join("".join(words).split()), url) for words, url in p.links)
+    return Visible(_spell(p.text()), p.hidden, tuple(p.comments), tuple(p.images), links)
 
 
 def body(html: str | None, *, numbered: bool = True) -> Visible:
@@ -831,6 +886,33 @@ def body(html: str | None, *, numbered: bool = True) -> Visible:
     글자 수는 이 글로 센다 — 그래야 답에 실린 글과 맞는다."""
     v = parse(html or "", tables=True, numbered=numbered)
     return Visible(invisible(v.text)[0], v.hidden, v.comments, v.images, v.links)
+
+
+def _linked(links: Iterable[Link], base: str) -> dict[str, str]:
+    """링크들 → {주소: 걸린 글} — 같은 주소는 한 번이고(글이 있는 쪽을 쓴다) 메일 · 전화 링크는 뺀다. 보이지 않는 문자는 걷는다."""
+    kept: dict[str, str] = {}
+    for words, url in links:
+        if url.lower().startswith(("mailto:", "tel:")):
+            continue
+        with contextlib.suppress(ValueError):             # 깨진 주소는 적힌 그대로 댄다
+            url = urllib.parse.urljoin(base, url) if base else url
+        url = invisible(re.sub(r"[\r\n\t]", "", url))[0]
+        kept[url] = kept.get(url) or invisible(words)[0]
+    return kept
+
+
+def link_rows(links: Iterable[Link], base: str = "") -> list[str]:
+    """링크마다 「글 — 주소」 한 줄 — 호스트 없는 주소는 ``base`` 에 댄다."""
+    return [f"{words} — {url}" if words and words != url else url for url, words in _linked(links, base).items()]
+
+
+def link_note(links: Iterable[Link], base: str = "") -> str:
+    """글에 링크가 있다는 한 마디 — 「본문 링크 3개(survey.example.com) — …」. 없으면 빈 글. 이 손을 부르는 읽기 명령은 다 ``--links`` 로 주소를 낸다."""
+    urls = _linked(links, base)
+    hosts = [*dict.fromkeys(m[1].lower() for u in urls if (m := _HOST.match(u)))]
+    more = f" 밖에 {len(hosts) - HOSTS_NAMED}곳" if len(hosts) > HOSTS_NAMED else ""
+    where = f"({' · '.join(hosts[:HOSTS_NAMED])}{more})" if hosts else ""
+    return f"본문 링크 {len(urls)}개{where} — 글에는 주소를 안 적었다. 주소는 같은 명령에 --links" if urls else ""
 
 
 def invisible(text: str) -> tuple[str, int]:

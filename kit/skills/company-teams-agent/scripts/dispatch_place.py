@@ -3,29 +3,35 @@
 부르는 꼴::
 
     place = ready(sheet)          # ``Place(cwd, reads)`` — 차례마다 부른다. 못 세우면 까닭을 든 ``NoPlace``
+    caught_up(sheet)              # 마치고 남은 대화가 다음 일을 시작할 때 — 앞의 고침이 다 합쳐졌으면 제 워크트리를 저장소의 마지막 커밋으로 옮긴다
     stands(sheet, place)          # 대화에 알릴 자리 — 파견서가 저장소로 적은 칸을 실제로 선 폴더로 바꾼 ``{칸: 글}``
     handed(sheet, place, path)    # 방에 붙여도 되는 파일인가
     why = unmerged(sheet)         # 그 저장소에 아직 안 합친 것 — 없으면 ""
+    why = unmerged_or_why(sheet)  # 위의 것이나, 저장소를 못 본 까닭 — 이것은 ``NoPlace`` 를 안 낸다
+    kept = unmerged_at(sheet)     # 안 합친 고침의 자리와 브랜치까지 든 말 — 없으면 ""
     may_leave(sheet, now)         # 일할 저장소를 바꿔도 되나 — 앞의 워크트리에 안 합친 고침이 있으면 ``NoPlace``
     kept = tree_cleared(sheet)    # 그 저장소의 워크트리와 브랜치를 걷는다. 안 합친 고침이 있으면 두고 그 자리를 낸다
-    kept = cleared(sheet)         # 거두는 파견의 자리를 다 걷는다 — 워크트리와 방에서 받은 파일
+    kept = recalled(sheet, by, why)      # 파견을 거둔다 — 자리(워크트리와 방에서 받은 파일)를 걷고 거뒀다고 적는다. 안 합친 고침이 있으면 두고 그 자리를 낸다
 
 읽을 저장소는 켠 사람이 쓰는 폴더를 그대로 열지 않는다 — 치다 만 고침이 답에 섞인다. 저장소마다 마지막 커밋을 꺼내 둔 폴더 하나를 파견들이 함께 읽고, 차례를 시작할 때 새로 맞춘다.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import os
 import pathlib
 import shutil
 import subprocess
 import threading
+from dataclasses import replace
 from typing import NamedTuple
 
 import dispatch_book as B
 import teams_graph as G
 from asks import work_value  # 일일 보고의 자리는 agent_beside 가 sys.path 에 넣었다
-from dispatch_sheet import DESK, EMPTY, REPO, SEP, Sheet
+from dispatch_sheet import BACK, DESK, EMPTY, REPO, SEP, Sheet
 from proc_base import quiet
 
 SHARED, NOWHERE, GOT, TREES, BRANCH = "_repos", "empty", "files", "trees", "teams/{id}"      # 함께 읽는 저장소들 · 빈 폴더 · 방에서 받은 그림과 파일 · 제 워크트리와 그 브랜치
@@ -113,6 +119,14 @@ def _own_tree(sheet: Sheet) -> pathlib.Path:
     return at
 
 
+def caught_up(sheet: Sheet) -> None:
+    at = _tree_at(sheet)
+    if sheet.tree and (at / ".git").exists():
+        with contextlib.suppress(NoPlace):            # 못 옮기면 있던 자리에서 한다 — 앞으로 감기만 해 커밋은 안 잃는다
+            if not unmerged(sheet):
+                _git(at, "-c", f"core.hooksPath={os.devnull}", "merge", "--ff-only", "--quiet", _git(sheet.tree, "rev-parse", "HEAD"))
+
+
 def stands(sheet: Sheet, place: Place) -> dict[str, str]:
     """대화에는 원본 저장소의 경로를 안 보인다 — 보면 거기로 가서 켠 사람의 폴더를 읽고 고친다."""
     got = {}
@@ -138,6 +152,22 @@ def unmerged(sheet: Sheet) -> str:
     return " · ".join(filter(None, (f"커밋 {ahead} 개" if ahead else "", f"커밋 안 한 파일 {dirty} 개" if dirty else "")))
 
 
+def unmerged_or_why(sheet: Sheet) -> str:
+    """``unmerged`` 의 것 — 저장소를 옮기거나 지우셔서 못 봤으면 그 까닭이다."""
+    try:
+        return unmerged(sheet)
+    except NoPlace as e:
+        return str(e)
+
+
+def unmerged_at(sheet: Sheet) -> str:
+    return _held(sheet, left) if (left := unmerged_or_why(sheet)) else ""
+
+
+def _held(sheet: Sheet, left: str) -> str:
+    return f"{_tree_at(sheet).as_posix()} (브랜치 {BRANCH.format(id=sheet.id)} · {left})"
+
+
 def tree_cleared(sheet: Sheet) -> str:
     at = _tree_at(sheet)
     if not sheet.tree or not (at / ".git").exists():
@@ -149,7 +179,7 @@ def tree_cleared(sheet: Sheet) -> str:
             return ""
     except NoPlace as e:                     # 못 본 것을 지우지 않는다
         left = str(e)
-    return f"{at.as_posix()} (브랜치 {BRANCH.format(id=sheet.id)} · {left})"
+    return _held(sheet, left)
 
 
 def may_leave(sheet: Sheet, now: Sheet) -> None:
@@ -157,7 +187,14 @@ def may_leave(sheet: Sheet, now: Sheet) -> None:
         raise NoPlace(STAYS.format(kept=f"{_tree_at(sheet).as_posix()} ({left})"))
 
 
-def cleared(sheet: Sheet) -> str:
+def recalled(sheet: Sheet, by: str, why: str = "") -> str:
+    with B.writing():
+        kept = _cleared(sheet)
+        B.write(replace(B.one(sheet.id), state=BACK), by, " — ".join(filter(None, ("거뒀다", why, f"안 합친 고침이 남았다: {kept}" if kept else ""))))
+    return kept
+
+
+def _cleared(sheet: Sheet) -> str:
     for got in (B.folder(sheet.id) / GOT).glob("[0-9]*"):            # 방에서 받은 그림과 파일은 글의 번호로 선 폴더에 있다 — 곁에 그 대화가 지은 것은 안 지운다
         shutil.rmtree(got, ignore_errors=True)
     return tree_cleared(sheet)

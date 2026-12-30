@@ -18,7 +18,7 @@ from typing import Any
 import agent_codex
 import agent_codex_server
 import agent_run as B
-from dispatch_heard import Heard, stage
+from dispatch_heard import SPENT, Heard, stage
 from dispatch_model import EFFORTS, newest, table
 from launch_base import Cli, Line  # 일일 보고의 자리는 agent_beside 가 sys.path 에 넣었다
 from launch_options import Options
@@ -27,10 +27,14 @@ NAME, KIND = "Codex", "codex"
 SQUEEZE = ""
 JSON = ("--json", "--skip-git-repo-check")
 WRITES, WRITES_IN = "workspace-write", "sandbox_workspace_write"
+UNLISTED = "이 PC 의 Codex 가 고를 수 있는 모델을 대 주지 않았습니다. 「gpt-」로 시작하는 모델 이름을 통째로 적어 주시면 그 이름으로 해 봅니다"
 LISTED_S = 30                 # 고를 수 있는 모델을 묻고 기다리는 끝
 NO_SESSION = re.compile(r"no rollout found", re.I)
 REFUSED = re.compile(r"\bmodel\b.{0,80}\b(?:does not exist|not supported|not found|not available)|model_not_found|do not have access to (?:it|the model)", re.I | re.S)
-REASONS = agent_codex.REASONS
+REASONS = (SPENT,
+           (re.compile(r"usage limit|rate limit|quota|\b429\b", re.I), "Codex 사용 한도가 차서 지금은 답할 수 없습니다"),
+           (re.compile(r"\b401\b|unauthorized|not logged in", re.I), "Codex 로그인이나 회사 키가 거절됐습니다"),
+           (re.compile(r"connection refused|error sending request|stream disconnected", re.I), "Codex 연결이 안 됩니다. 회사 연결 프로그램이 켜져 있는지 봐 주세요"))
 ITEMS = {"file_change": "edit", "web_search": "web_search", "collab_tool_call": "agent"}      # 한 일의 갈래 → ``dispatch_heard.KINDS`` 의 이름
 
 
@@ -66,7 +70,8 @@ def opens(_seat: str) -> str:
 
 
 def attached(pictures: Sequence[pathlib.Path]) -> list[str]:
-    return agent_codex.attached(pictures)
+    """⚠ ``-i`` 는 뒤에 오는 말을 다 그림으로 삼킨다. 이 뒤에는 깃발이 와야 한다."""
+    return [arg for path in pictures for arg in ("-i", str(path))]
 
 
 def at_desk(session: str) -> list[str]:
@@ -125,12 +130,12 @@ def pick(want: str) -> str:
 
 
 def _listed() -> list[str]:
-    """Codex 가 고르라고 보이는 모델. 못 물었으면 빈 것."""
+    """Codex 가 고르라고 보이는 모델. 못 물었으면 그렇다고 적은 Failed."""
     try:
         done = B.run([*agent_codex.command(), "debug", "models"], "", pathlib.Path.home(), B.child_env(), LISTED_S)
         return [m["slug"] for m in json.loads(done.stdout)["models"] if m.get("visibility") == "list"]
     except (B.Failed, ValueError, KeyError, TypeError):
-        return []
+        raise B.Failed(UNLISTED) from None
 
 
 class Reader:
@@ -149,7 +154,8 @@ class Reader:
         what = item.get("type")
         if kind == "item.completed" and what == "agent_message":
             self._said = str(item.get("text") or "")
-        elif kind == "item.started" and what in ("command_execution", "mcp_tool_call", *ITEMS):
+            return Heard(said=self._said)
+        if kind == "item.started" and what in ("command_execution", "mcp_tool_call", *ITEMS):
             return Heard(doing=stage(ITEMS.get(what) or str(item.get("tool") or ""), item.get("command") or item.get("arguments")))
         return Heard()
 

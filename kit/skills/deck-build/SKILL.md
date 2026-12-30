@@ -2,7 +2,7 @@
 name: deck-build
 description: 구성안이 선 보고를 슬라이드 덱(.pptx — 회사 양식이 기본)으로 구울 때 부른다 — 회사 양식 그림의 자리 · 한국어 줄바꿈 · 진본이 스크립트라는 것을 곁에 든 Anthropic 공식 pptx 안내 위에 얹는다. "이 구성으로 장표 만들어줘" · "회사 양식 덱으로 구워줘". 구성안이 아직 없는 「보고서 PPT 만들어줘」에는 부르지 않는다 — report-plan 이 먼저 구성안을 세운다.
 metadata:
-  work-kinds: 보고서
+  work-kinds: 보고서 · 오피스 파일
 ---
 
 # 보고 덱을 짓는다

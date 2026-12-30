@@ -1,9 +1,10 @@
 ---
 name: claude-lane
-description: "셸과 제 격리 워크트리를 가진 헤드리스 Claude 레인(`claude -p`)을 띄우고 거둘 때 부른다 — 검사를 돌리고 커밋까지 하는 레인을 Claude 에게 맡기면서 결제를 API 크레딧(Console 키)으로 돌리거나 맡기는 세션의 한도를 비워 둘 때, 심부름을 이 PC 의 로컬 추론 서버로 돌릴 때, 그리고 Codex · agy 가 셸이 드는 레인을 Claude 에게 맡길 때다. 맡길 봉투는 agent-envelope 로 짓는다. 「API 크레딧으로 레인 띄워」·「구독으로 레인 띄워」·「-p 레인」·「claude -p 로 돌려」."
+description: "셸과 제 격리 워크트리를 가진 헤드리스 Claude 레인(`claude -p`)을 띄우고 거둘 때 부른다 — 고른 스킬만 실어 가볍게 띄울 심부름, 검사를 돌리고 커밋까지 하는 레인을 Claude 에게 맡기면서 결제를 API 크레딧(Console 키)으로 돌리거나 맡기는 세션의 한도를 비워 둘 때, 심부름을 이 PC 의 로컬 추론 서버로 돌릴 때, 그리고 Codex · agy 가 셸이 드는 레인을 Claude 에게 맡길 때다. 맡길 봉투는 agent-envelope 로 짓는다. 「API 크레딧으로 레인 띄워」·「구독으로 레인 띄워」·「-p 레인」·「claude -p 로 돌려」."
 disable-model-invocation: true
 metadata:
   work-kinds: 맡기기
+  needs-skills: agent-envelope
 ---
 
 # 셸 있는 Claude 레인을 띄운다
@@ -16,7 +17,7 @@ metadata:
 
 ## 부르는 꼴
 
-봉투를 파일로 쓰고 래퍼 하나로 띄운다. 인자 · 결제 셋 · 끝 줄의 칸 · 종료 값 · 이어 묻기는 `--help` 가 든다:
+봉투를 파일로 쓰고 래퍼 하나로 띄운다. 구독으로 새로 띄우는 심부름이면 맡길 곳 조회(agent-envelope)가 찍은 명령으로 바로 띄우고 아래는 안 열어도 된다. 그 밖의 인자 · 결제 셋 · 끝 줄의 칸 · 종료 값 · 이어 묻기는 `--help` 가 든다:
 
     python "<이 스킬 폴더>/scripts/claude_lane.py" --help
 

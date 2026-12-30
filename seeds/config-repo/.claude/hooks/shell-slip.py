@@ -1,9 +1,11 @@
 """셸 실수 문의 몸통 — Bash · PowerShell 도구의 명령에서 비싼 실수 넷을 그 순간에 골라 막는다.
 
-부르는 꼴: 껍데기(`shell-slip.sh`)가 PreToolUse 입력 JSON 을 표준입력으로 넘긴다(낌새가 있을 때만).
+부르는 꼴: 껍데기(`shell-slip.sh`)가 훅 입력 JSON 을 표준입력으로 넘긴다(낌새가 있을 때만). 인자는 셋이다 — 아직 안 낸 덧말의
+  종류(`map,skill` · 비면 덧말을 안 본다) · 이 대화 · 레인의 이름 · 낸 표지를 적는 파일.
 내는 것: 걸리면 `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":…}}`
   한 덩이. 안 걸리면 아무것도 안 낸다. 묻는 답(`ask`)은 안 낸다 — 권한 모드가 bypass 여도 승인 창이 떠, 누를 사람이 없는 판이
   거기서 멈춘다. 막으면 까닭이 모델에 닿아 고쳐 친다.
+  안 막는 판에서 물은 덧말이 걸리면 `additionalContext` 한 덩이를 내고 그 종류의 표지를 파일에 적는다.
 종료 값: 0 — 냈거나 낼 것이 없다. 입력을 못 읽거나 가르다 지면 예외로 끝나고, 껍데기가 못 쟀다는 덧말을 내며 지나간다.
 
 거는 넷 — 무엇에 걸고 무엇을 두나. 커밋의 출력을 파이프로 넘기는 실수는 안 건다 — 두 달에 369 번 걸릴 물음은 소음이다.
@@ -23,6 +25,12 @@
   레인이 설치기를 돌리기(막는다) — 부른 쪽이 레인(훅 입력의 `agent_id` · 환경값 LANE_ENV)이고 INSTALLERS 가운데 하나를 실행한다.
     레인은 봉투의 「돌리지 말라」를 제 판단으로 넘고, 설치 · 걷어내기는 되돌릴 수 없는 이 PC 의 동작이다.
     둔다: install.ps1 -Describe · 설치기를 떼어 돌리는 검사 스크립트 · 설치기 글을 읽는 명령 · 부모 세션(사람)의 실제 설치.
+
+덧말 둘 — 스킬이 걸릴 순간을 사실로 댄다. 스킬 본문은 옮기지 않는다(요약이 붙으면 그 요약이 스킬을 대신한다).
+  map — 셸로 코드 파일을 읽는다: 읽는 명령(CODE_READERS)의 파일 인자가 코드 파일이다. 안 건다: 코드 파일을 돌리거나 담거나 쓰는 명령 ·
+    grep 의 찾는 말에만 든 파일 이름.
+  skill — 스킬 폴더에 새 `SKILL.md` 나 `scripts/` 의 스크립트가 선다: 셸 넘김 · tee 의 받는 파일이 아직 없거나, Write 가 새로 지었다.
+    못 본다: cp · mv · 파이썬이 쓴 파일 · 경로에 변수가 든 것.
 
 어떻게 읽나 — 따옴표 · heredoc · here-string · 묶음(`( )` · `{ }` · `$( )` · 백틱)을 아는 작은 가르개로 명령 글을 파이프 ·
 단 · 낱말로 가르고, 단마다 실제로 도는 명령을 앞붙이(sudo · env · xargs · & · .)를 걷고 고른다. 셸을 띄우는 명령
@@ -101,6 +109,23 @@ REDIRECT = re.compile(r'^(?:[0-9]|&)?>>?(.*)$')
 WHY_PS_WRITE = ('한글이 든 파워셸 스크립트(%s)를 셸 넘김으로 쓴다 — BOM 이 안 붙어 PowerShell 5.1 이 cp949 로 읽고 한글 · 따옴표가 깨진다. '
                 'BOM 은 Write · Edit 도구 뒤의 훅이 찍으니 그 도구로 쓴다. 길면 코드 룰 [Small Writes] 대로 뼈대를 먼저 Write 하고 '
                 'Edit 로 덩어리씩 덧붙인다 — 한 번에 크게 쓴 호출은 잘려 통째로 진다.')
+
+# 덧말(머리말 「덧말 둘」) — 확장자는 코드 룰이 걸리는 것 가운데 셸로 읽는 것이다. ⚠ 껍데기의 낌새 글롭이 이 셋을 다 덮어야 한다
+CODE_FILE = re.compile(r'\.(?:py|js|mjs|sh|ps1)$', re.I)
+CODE_READERS = {SH: ('cat', 'sed', 'head', 'tail', 'grep', 'rg'), PS: ('get-content', 'gc', 'cat', 'select-string', 'sls')}
+PATTERN_FIRST = ('grep', 'rg')                   # 첫 맨 인자가 찾는 말인 것 — `-e` · `-f` 로 준 판은 다 파일이다
+PATTERN_OPTS = ('-e', '-f', '--regexp', '--file')
+SKILL_FILE = re.compile(r'(?:^|/)skills/[^/]+/(?:SKILL\.md|scripts/.+\.(?:py|js|mjs|sh|ps1))$', re.I)
+CHANGE_DIR = ('cd', 'pushd', 'set-location', 'sl')
+MSYS_DRIVE = re.compile(r'^/([A-Za-z])(?=/|$)')  # Git Bash 의 드라이브 꼴 — /c/… 는 C:/… 다
+CODE_RULE = 'rules/code-implementation.md'       # Claude 홈 아래의 자리
+GIVEN_LIMIT = 16000                              # 낸 표지 파일의 글자 한도 — 넘으면 뒤 절반만 남긴다
+NOTE_MAP = ('이 %s에서 셸로 코드를 읽는 첫 자리다.%s 함수 · 클래스가 어디 정의되고 누가 부르나를 줄 번호로 먼저 잡는 길은 '
+            '스킬 code-impact 에 있다 — 본문은 이 줄에 옮기지 않았다.')
+NOTE_RULE = (' 코드 룰(%s)은 파일 도구가 코드를 열 때 실리는 글이라 셸 읽기로는 대개 안 실리고, cd 로 시작하는 명령이면 거의 안 실린다 — '
+             '앞에 그 글이 안 보이면 아직 안 실린 것이다.')
+NOTE_SKILL = ('이 %s에서 스킬 폴더에 새 파일(%s)이 서는 첫 자리다. 스킬을 새로 짓거나 명령 · 스크립트를 더하는 차례는 스킬 '
+              'skill-from-standard 에 있다 — 본문은 이 줄에 옮기지 않았다.')
 
 
 # ── 가르개 ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -789,15 +814,110 @@ def is_lane(hook_input, env):
     return bool(hook_input.get(LANE_INPUT_KEY)) or bool((env.get(LANE_ENV) or '').strip())
 
 
+# ── 덧말 ─────────────────────────────────────────────────────────────────────────────────────────────────
+def reads_code(seg, dialect):
+    """이 단이 코드 파일을 읽는 명령인가 — 읽는 명령의 파일 인자(넘김은 뺀다) 가운데 코드 파일이 있다."""
+    name, args = head_of(seg, dialect)
+    if name not in CODE_READERS.get(dialect, ()):
+        return False
+    args = without_redirects(args)
+    if name == 'sed' and any(a.startswith(('-i', '--in-place')) for a in args):
+        return False
+    if name in PATTERN_FIRST and not any(a.startswith(PATTERN_OPTS) for a in args):
+        first = next((i for i, a in enumerate(args) if not a.startswith('-')), len(args))
+        args = args[:first] + args[first + 1:]
+    return any(CODE_FILE.search(a) for a in args)
+
+
+def new_skill_file(command, dialect, cwd):
+    """셸 넘김 · tee 가 스킬 폴더에 새로 세우는 글 · 스크립트의 경로 — 없으면 None. 앞선 `cd` 를 따라 상대 경로를 푼다."""
+    for pipe, d in walk(command, dialect):
+        for seg in pipe:
+            name, args = head_of(seg, d)
+            place = next((a for a in without_redirects(args) if not a.startswith('-')), None) if name in CHANGE_DIR else None
+            if place:
+                cwd = os.path.join(cwd, local_path(place))
+            for target in files_written(seg, d):
+                path = os.path.normpath(os.path.join(cwd, local_path(target)))
+                if '$' not in path and GROUP not in path and SKILL_FILE.search(path.replace('\\', '/')) and not os.path.exists(path):
+                    return path
+    return None
+
+
+def local_path(text):
+    """셸이 적은 경로 → 이 해석기가 여는 경로 — 홈 표지(`~`)와 윈도의 Git Bash 드라이브 꼴을 푼다."""
+    return os.path.expanduser(MSYS_DRIVE.sub(r'\1:', text) if os.name == 'nt' else text)
+
+
+def map_note(hook_input, where):
+    """셸로 코드를 읽는 명령이면 코드 룰과 코드 지도의 덧말 — 아니면 ''. 룰은 이 PC 의 홈에 놓였을 때만 댄다."""
+    command = hook_input['tool_input'].get('command')
+    dialect = TOOL_DIALECT.get(hook_input.get('tool_name'), SH)
+    if not isinstance(command, str) or not any(reads_code(seg, d) for pipe, d in walk(command, dialect) for seg in pipe):
+        return ''
+    home = os.environ.get('CLAUDE_CONFIG_DIR') or os.path.expanduser('~/.claude')
+    rule = os.path.join(home, CODE_RULE).replace('\\', '/')
+    return NOTE_MAP % (where, NOTE_RULE % rule if os.path.isfile(rule) else '')
+
+
+def skill_note(hook_input, where):
+    """스킬 폴더에 새 글 · 스크립트가 서면 스킬 짓기의 덧말 — 아니면 ''. Write 가 새로 지었나는 껍데기가 도구의 답에서 보았다."""
+    tool_input = hook_input['tool_input']
+    if hook_input.get('tool_name') == 'Write':
+        path = str(tool_input.get('file_path') or '')
+        path = path if SKILL_FILE.search(path.replace('\\', '/')) else None
+    else:
+        path = new_skill_file(str(tool_input.get('command') or ''), TOOL_DIALECT.get(hook_input.get('tool_name'), SH),
+                              str(hook_input.get('cwd') or os.getcwd()))
+    return NOTE_SKILL % (where, os.path.basename(path)) if path else ''
+
+
+NOTES = {'map': map_note, 'skill': skill_note}   # 덧말의 종류 → 손
+
+
+def mark_given(path, marks):
+    """낸 표지를 한 줄 파일의 끝에 잇는다 — 한도를 넘으면 오래된 앞쪽을 버린다."""
+    with open(path, 'a', encoding='utf-8', newline='') as f:
+        f.write(''.join(' ' + m for m in marks))
+        size = f.tell()
+    if size > GIVEN_LIMIT:
+        with open(path, encoding='utf-8') as f:
+            kept = f.read()[-GIVEN_LIMIT // 2:].partition(' ')[2]
+        with open(path, 'w', encoding='utf-8', newline='') as f:
+            f.write(' ' + kept)
+
+
+def give_notes(hook_input, kinds, who, given):
+    """물은 종류 가운데 걸린 덧말을 한 글로 잇고 그 표지를 적는다 — 걸린 것이 없으면 ''. 표지를 못 적어도 '' 다: 한 번을 못 지키고,
+    덧말의 실패가 막는 문의 실패로 읽히면 안 된다."""
+    where = '레인' if is_lane(hook_input, os.environ) else '대화'
+    notes = [(k, NOTES[k](hook_input, where)) for k in kinds]
+    notes = [(k, text) for k, text in notes if text]
+    if notes:
+        try:
+            mark_given(given, ['%s:%s' % (who, k) for k, _ in notes])
+        except OSError:
+            return ''
+    return ' '.join(text for _, text in notes)
+
+
+def answer(event, **fields):
+    sys.stdout.write(json.dumps({'hookSpecificOutput': dict(hookEventName=event, **fields)}, ensure_ascii=False))
+
+
 def main():
+    kinds, who, given = (sys.argv[1:] + [''] * 3)[:3]
     hook_input = json.load(sys.stdin)
-    command = (hook_input.get('tool_input') or {}).get('command')
-    if not isinstance(command, str):
-        return 0
-    decision, why = judge(command, hook_input.get('tool_name') or '', is_lane(hook_input, os.environ))
-    if decision:
-        sys.stdout.write(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': decision,
-                                                            'permissionDecisionReason': why}}, ensure_ascii=False))
+    hook_input['tool_input'] = hook_input.get('tool_input') or {}
+    command = hook_input['tool_input'].get('command')
+    if isinstance(command, str):
+        decision, why = judge(command, hook_input.get('tool_name') or '', is_lane(hook_input, os.environ))
+        if decision:
+            answer('PreToolUse', permissionDecision=decision, permissionDecisionReason=why)
+            return 0
+    text = give_notes(hook_input, kinds.split(','), who, given) if kinds else ''
+    if text:
+        answer(hook_input['hook_event_name'], additionalContext=text)
     return 0
 
 

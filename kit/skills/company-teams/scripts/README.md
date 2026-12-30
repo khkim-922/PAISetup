@@ -20,6 +20,7 @@ company-calendar 다. 둘 다 이 폴더의 코드에서 `handout.py` 에 적힌
 | `teams_bot.py` | 등록한 에이전트의 자격으로 Microsoft 의 봇 서버(Bot Connector)에 묻고 올린다 — 에이전트가 든 방에 제 이름과 아이콘으로 글이 선다. | 봇 서버의 답을 기다리는 끝(`ANSWER_S`) · 토큰이 끝나기 이만큼 앞에서 새로 받는다(`EARLY_S`) |
 | `teams_bot_key.py` | 에이전트의 비밀 키를 이 PC 의 이 윈도 사용자만 풀 수 있게 잠가 둔다 — Teams 자료 폴더의 파일 하나를 만진다. | CRYPTPROTECT_UI_FORBIDDEN(`NO_WINDOW`) |
 | `teams_link.py` | 일정에 선 Teams 회의 한 건을 제목 · 시작 · 끝으로 가리켜, 그 회의의 방 열쇠와 참가 링크를 찾는다 — 이 PC 의 캐시에 방 기록이 섰으면 거기서, 아니면 웹 Teams 의 일정 화면에서 읽는다. | 웹 Teams 일정이 처음 여는 「작업 주」에 서는 날 수(월 ~ 금)(`WORK_DAYS`) |
+| `teams_posts.py` | 방에 선 글 하나를 모델이 읽을 한 줄로 짓는다. |  |
 | `teams_record.py` | 회의를 잡는 스킬이 그 자리에서 자동 기록을 켜는 걸음 — 잡기 전에 보일 줄과, 켠 뒤 답의 ``record`` 칸과 그 말이 여기 하나로 선다. | 이만큼 지났으면 다음 회차를 안 시작한다(`START_S`) |
 | `teams_send.py` | Teams 방에 글 하나를 보낸다 — 사람의 글 · 인용 답장 · Teams 에이전트의 답이 다 이 손을 지난다. | 글에 넣는 그림의 위(`PICTURES_MOST`) · 느린 사내망에서 올라가는 빠르기(`UP_BYTES_S`) |
 | `teams_transcript.py` | 통화 하나의 전사를 받아 이 PC 의 Teams 자료 폴더에 두고 말 조각으로 낸다 — 못 받았으면 왜 못 받았나와 사람이 할 일을 가른다. | 그 자리가 이 계정에 안 내준다는 답(`REFUSED`) |

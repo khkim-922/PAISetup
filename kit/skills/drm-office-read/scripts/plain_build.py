@@ -34,7 +34,8 @@
 가리키는 수식도 글자 그대로 온다)에서, 값은 ``values``(``Value2``)에서, 병합 · 숨긴 행과 열 · 칸 서식 · 배열 수식의 자리 · 수식 칸 값의
 꼴은 ``xml``(``Range.Value(11)`` — SpreadsheetML 2003)에서 받는다. 그 덩이는 곁의 ``xl_xmlss.py`` 가 푼다(씨앗
 ``seeds/office/xl_xmlss.py`` 의 빌린 사본 — 내장 서식의 이름도 거기서 코드로 바뀐다). openpyxl 은 수식과 값을 함께 못 쓰므로, 지은 시트 XML 의
-수식 칸 ``<v>`` 에 엑셀이 셈한 값을 끼운다. 칸 · 메모의 글에 든 제어 글자(다른 프로그램에서 붙여 넣은 칸에 남는 세로 탭 따위)는 걷고 싣는다 —
+수식 칸 ``<v>`` 에 엑셀이 셈한 값을 끼운다. 파일에 못 싣는 수식(``file_formula``)은 그 칸에 값만 두고 수식 글을 맨 뒤 시트
+「값만 실은 수식」에 적는다 — 그런 수식이 없으면 그 시트도 없다. 칸 · 메모의 글에 든 제어 글자(다른 프로그램에서 붙여 넣은 칸에 남는 세로 탭 따위)는 걷고 싣는다 —
 XML 이 못 싣는 글자라, 안 걷으면 그 칸 하나에 통합 문서 전부를 못 짓는다.
 """
 import io
@@ -92,6 +93,7 @@ SHEET_STATES = ("visible", "hidden", "veryHidden")
 SHEET_REF = re.compile(r"""(?:'((?:[^']|'')+)'|([^\s'!=(),:;+\-*/&^<>{}\[\]"]+))!""")
 # 새 함수의 파일 꼴 머리 — 엑셀은 화면에 안 보이지만 파일에는 이 머리를 단다
 NEW_FUNCTION_PREFIX = "_xlfn."
+VALUE_ONLY_SHEET = "값만 실은 수식"           # 같은 이름의 시트가 이미 있으면 openpyxl 이 뒤에 숫자를 단다
 
 
 def xml_safe(value):
@@ -126,9 +128,9 @@ def file_formula(text: str) -> str | None:
     return tokens.render()
 
 
-def put_block(ws, block: dict) -> tuple[dict, dict]:
+def put_block(ws, block: dict) -> tuple[dict, dict, dict]:
     """칸 JSON 의 덩이 하나를 시트의 그 자리(``origin``)에 싣고 (수식 칸마다 엑셀이 셈한 값과 오류 칸인가 {칸 주소: (값, 오류 칸인가)}, 덩이의
-    병합 · 숨김 · 배열 수식 자리)를 낸다. 수식은 ``=`` 로 시작하는 ``formulas`` 칸이다. 배열 수식은 왼쪽 위 칸에 자리째 싣고, 그 자리의 나머지
+    병합 · 숨김 · 배열 수식 자리, 값만 실은 수식 {(열, 행): 수식 글})을 낸다. 수식은 ``=`` 로 시작하는 ``formulas`` 칸이다. 배열 수식은 왼쪽 위 칸에 자리째 싣고, 그 자리의 나머지
     칸은 값만 싣는다(엑셀도 그렇다). 글 칸은 글로 못 박는다 — openpyxl 은 오류 이름을 닮은 글(``#N/A``)을 오류로 바꾸는데, Value(11) 가
     오류라 한 칸만 오류다."""
     from openpyxl.utils import get_column_letter
@@ -140,13 +142,16 @@ def put_block(ws, block: dict) -> tuple[dict, dict]:
     array_rest = set()
     for top, ((r1, c1), (r2, c2)) in shape["arrays"].items():
         array_rest.update((r, c) for r in range(r1, r2 + 1) for c in range(c1, c2 + 1) if (r, c) != top)
-    cached = {}
+    cached, value_only = {}, {}
     for i, row in enumerate(values):
         for k, value in enumerate(row):
             r, c = r0 + i, c0 + k
             value = xml_safe(value)
             shown = xml_safe(formulas[i][k]) if i < len(formulas) and k < len(formulas[i]) else None
-            formula = file_formula(shown) if is_formula(shown) and (r, c) not in array_rest else None
+            live = is_formula(shown) and (r, c) not in array_rest
+            formula = file_formula(shown) if live else None
+            if live and not formula:
+                value_only[(c, r)] = shown
             error = (r, c) in shape["errors"]
             cell = ws.cell(row=r, column=c)
             if formula:
@@ -162,20 +167,44 @@ def put_block(ws, block: dict) -> tuple[dict, dict]:
                     cell.data_type = "s"
             if (r, c) in shape["formats"]:
                 cell.number_format = shape["formats"][(r, c)]
-    return cached, shape
+    return cached, shape, value_only
 
 
 def build_sheet(wb, sheet: dict):
     """칸 JSON 의 시트 하나를 짓는 걸음을 엮는다 — 덩이마다 싣기(``put_block``) → 칸 밖의 것 달기(``finish_sheet``). 내는 것: (시트, 그 시트의
-    수식 칸마다 엑셀이 셈한 값과 오류 칸인가 — ``<v>`` 에 끼울 것)."""
+    수식 칸마다 엑셀이 셈한 값과 오류 칸인가 — ``<v>`` 에 끼울 것, 값만 실은 수식)."""
     ws = wb.create_sheet(sheet["name"])
-    cached, shapes = {}, []
+    cached, value_only, shapes = {}, {}, []
     for block in sheet.get("blocks") or []:
-        got, shape = put_block(ws, block)
+        got, shape, dropped = put_block(ws, block)
         cached.update(got)
+        value_only.update(dropped)
         shapes.append(shape)
     finish_sheet(ws, sheet, shapes)
-    return ws, cached
+    return ws, cached, value_only
+
+
+def list_value_only(wb, by_sheet: dict) -> None:
+    """값만 실은 수식을 맨 뒤 시트에 적는다 — 그 칸은 사람이 친 수와 안 갈려, 어디가 무엇으로 셈한 값인지 여기서 본다. 수식은 글로 못 박는다
+    (셈하는 수식으로 실으면 엑셀이 고칠 파일로 연다). 한 열에 잇달아 선 같은 수식은 한 줄로 묶는다 — 표의 열은 줄마다 같은 글이다."""
+    from openpyxl.utils import get_column_letter
+
+    runs = []                                     # [시트, 열, 첫 행, 끝 행, 수식 글]
+    for name, cells in by_sheet.items():
+        for (c, r), text in sorted(cells.items()):
+            if runs and runs[-1][:2] == [name, c] and runs[-1][3] == r - 1 and runs[-1][4] == text:
+                runs[-1][3] = r
+            else:
+                runs.append([name, c, r, r, text])
+    if not runs:
+        return
+    ws = wb.create_sheet(VALUE_ONLY_SHEET)
+    ws.append(["시트", "칸", "수식"])
+    for row, (name, c, first, last, text) in enumerate(runs, 2):
+        at = get_column_letter(c)
+        for col, said in enumerate((name, f"{at}{first}" + (f":{at}{last}" if last > first else ""), text), 1):
+            cell = ws.cell(row=row, column=col, value=said)
+            cell.data_type = "s"
 
 
 def lone_merges(merges) -> list[tuple]:
@@ -290,16 +319,17 @@ def build_xlsx(shape: dict, out: Path, *, need_grid: bool = True) -> bool:
     wb.remove(wb.active)
     if shape.get("date1904"):
         wb.epoch = CALENDAR_MAC_1904              # 날짜 칸은 일련번호로 온다 — 기준을 안 옮기면 네 해 하루 이르게 읽힌다
-    cached_by_sheet, sheets = {}, {}
+    cached_by_sheet, value_only, sheets = {}, {}, {}
     for sheet in shape.get("sheets") or []:
-        ws, cached = build_sheet(wb, sheet)
-        cached_by_sheet[ws.title], sheets[ws.title] = cached, ws
+        ws, cached, dropped = build_sheet(wb, sheet)
+        cached_by_sheet[ws.title], value_only[ws.title], sheets[ws.title] = cached, dropped, ws
     if not wb.worksheets:
         if not need_grid:
             return False
         raise BuildFailed("칸 시트가 하나도 없다 — 차트 시트뿐인 통합 문서는 그림으로 뜬다(capture_pages.ps1)")
     keep_one_visible(wb)
     add_names(wb, sheets, shape.get("names") or [])
+    list_value_only(wb, value_only)
     buf = io.BytesIO()
     wb.save(buf)
     write_atomic(out, put_cached_values(buf.getvalue(), cached_by_sheet))

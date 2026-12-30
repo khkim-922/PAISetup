@@ -1,17 +1,22 @@
-"""에이전트가 바깥 프로그램 하나를 띄워 끝까지 기다리는 바탕. 시한을 넘기면 그 밑 자식까지 함께 끊는다.
+"""에이전트가 바깥 프로그램 하나를 띄워 쓰는 바탕 — 끝까지 기다리거나, 띄워 둔 채 말을 주고받는다. 시한을 넘기면 그 밑 자식까지 함께 끊는다.
 
 부르는 꼴::
 
     done = run(cmd, text, cwd=folder, env=child_env(), seconds=30)   # 끝난 결과(종료 값 · 두 출력) — 못 띄우거나 시한을 넘기면 Failed
+    with talking(cmd, why, folder, env, seconds) as proc: …           # 두 관으로 말을 주고받는다 — 나갈 때 끊는다. 못 띄우거나 관이 끊기거나 온 말을 못 읽으면 ``why`` 를 든 Failed
 
 ``Failed`` 의 글은 채팅방에 그대로 가는 말이다 — 까닭 한 줄만 담고, 고칠 때 볼 자세한 것은 ``detail`` 에 둔다(기록에만 간다).
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
 import pathlib
 import subprocess
+import threading
+from collections.abc import Iterator
+from typing import Any
 
 SQUEEZE_MOST_S = 3 * 60      # 쉬는 대화를 요약하는 끝 — 그동안 그 방에 온 말이 기다린다
 CONTEXT_MOST = 200_000        # 대화가 커지는 끝(토큰) — 도구마다 제 손잡이로 이 앞에서 스스로 요약하고 이어 간다. 사용자가 자리에서 여는 창은 그 도구의 설정대로다
@@ -48,7 +53,25 @@ def run(cmd: list[str], text: str, cwd: pathlib.Path, env: dict[str, str], secon
     return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
-def end_tree(proc: subprocess.Popen[str]) -> None:
+@contextlib.contextmanager
+def talking(cmd: list[str], why: str, cwd: pathlib.Path, env: dict[str, str], seconds: float, **pipes: Any) -> Iterator[subprocess.Popen[Any]]:
+    """``pipes`` 는 관의 글자를 정한다(``encoding`` 따위) — 안 대면 바이트로 오간다."""
+    try:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=cwd, env=env, creationflags=subprocess.CREATE_NO_WINDOW, **pipes)
+    except OSError as e:
+        raise Failed(why, f"{type(e).__name__} {e}") from None
+    late = threading.Timer(seconds, end_tree, (proc,))
+    late.start()
+    try:
+        yield proc
+    except (OSError, ValueError) as e:
+        raise Failed(why, f"{type(e).__name__} {e}") from None
+    finally:
+        late.cancel()
+        end_tree(proc)
+
+
+def end_tree(proc: subprocess.Popen[Any]) -> None:
     """프로세스와 그 밑 자식까지 끊고 거둔다."""
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
     try:

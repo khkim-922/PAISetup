@@ -25,7 +25,7 @@ from launch_options import ALL, NONE, Skills, but, only
 
 LIGHT, HEAVY = "가벼움", "전부"
 WEIGHTS = {LIGHT: "하는 일과 방의 자료와 웹 검색 — 규범도 스킬도 없다. 더할 것은 칸으로 댄다", HEAVY: "켠 사람의 AI 그대로 — 규범 · 스킬 · 허락이 다 간다"}
-WORKING, RESTS, BACK = "일하는 중", "쉬는 중", "거둠"
+WORKING, OFFERED, RESTS, BACK = "일하는 중", "승인 기다림", "쉬는 중", "거둠"
 EVERYONE, MINGLES, OWNER, CALLED = "누구나", "자유대화", "켠 사람만", "부를 때만"
 HEARS_ALL = (EVERYONE, MINGLES)          # 부르지 않은 말도 누구의 것이나 듣는다
 MINE, PROGRAM = "켠 사람", "프로그램"      # 파견서를 고친 이
@@ -205,7 +205,8 @@ CELLS = (
     Cell("끝나는 때", "until", _said, _words, seat=True),
     Cell(MAKES, "maker", _said, _words, fixed="제작자는 `--maker <이름>` 으로 댄다"),
     Cell("연습", "rehearsal", *REHEARSES),
-    Cell("상태", "state", _said, _one_of(WORKING, RESTS, BACK), page=True),
+    Cell("상태", "state", _said, _one_of(WORKING, OFFERED, RESTS, BACK),
+         form=f"{WORKING} | {OFFERED} — 조건을 그 방에 올려 {MINE}의 승인을 여쭙고, 허락하기 전에는 아무 일도 안 한다 | {RESTS}", page=True),
 )
 BY_LABEL = {c.label: c for c in CELLS}
 KEY_CELLS = (Cell("방 열쇠", "conv", _said, _words), Cell("등록한 에이전트", "bot", _said, _words), Cell("제작자 계정", "maker_id", _said, _words))
@@ -214,8 +215,6 @@ WEIGHED = {LIGHT: {"norms": False, "skills": NONE, "place": EMPTY, "reads": (), 
 
 
 def weighed(sheet: Sheet, weight: str) -> Sheet:
-    if weight not in WEIGHED:
-        raise Bad(f"무게는 {SEP.join(WEIGHED)} 가운데 하나다")
     return replace(sheet, **WEIGHED[weight])
 
 

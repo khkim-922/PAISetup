@@ -21,6 +21,7 @@ start 는 읽기라 None. 답은 dict(JSON 하나로 찍힌다). 멈출 때는 `
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 import re
@@ -147,11 +148,12 @@ def seed_of(page: str, what: str) -> dict:
 
 def person(row: dict, name_keys, comment_key: str, when_key: str) -> dict:
     """결재선 · 참조의 한 사람 — 이름 · 부서 · 직책 · 구분 · 상태 · 때 · 의견 · 퇴직. 빈 칸은 안 싣는다. 의견은 남이 쓴 글이라 ``plain_value`` 가
-    푼다 — 걷은 숨긴 덩이는 ``hidden`` 칸이 센다."""
-    said, hidden = plain_value(row.get(comment_key))
+    푼다 — 걷은 숨긴 덩이는 ``hidden`` 칸이 세고, 걸린 링크는 ``links`` 가 든다."""
+    said = plain_value(row.get(comment_key))
     one = {"name": first(row, name_keys), "dept": row.get("DEPT_NAME_KR"), "title": first(row, ("JOB_RSP_NM_KR", "JOB_POSITION_NM_KR")),
-           "as": row.get("APPR_TYPE_NAME"), "state": row.get("APPR_STATUS_NAME"), "when": row.get(when_key), "opinion": said,
-           "retired": True if row.get("RETIRE_AT") == "YES" else None, "hidden": hidden or None}
+           "as": row.get("APPR_TYPE_NAME"), "state": row.get("APPR_STATUS_NAME"), "when": row.get(when_key), "opinion": said.text,
+           "retired": True if row.get("RETIRE_AT") == "YES" else None, "hidden": said.hidden or None,
+           "links": reader().link_rows(said.links) or None}
     return {k: v for k, v in one.items() if v not in (None, "")}
 
 
@@ -228,15 +230,14 @@ def head_of(seed: dict) -> dict:
     return {k: v for k, v in one.items() if v not in (None, "")}
 
 
-def ai_text(xml: str) -> tuple[str, int]:
-    """시스템 연계 문서의 XML 자료 → (「이름: 값」 줄, 숨긴 덩이 수). 값을 든 잎 칸마다 한 줄이고, 그 위 묶음(DS_…)이 바뀌면 머리 줄 하나 ·
+def ai_text(xml: str):
+    """시스템 연계 문서의 XML 자료 → ``visible.Visible``(글은 「이름: 값」 줄). 값을 든 잎 칸마다 한 줄이고, 그 위 묶음(DS_…)이 바뀌면 머리 줄 하나 ·
     같은 묶음의 줄(row)마다 빈 줄로 가른다(깊이는 안 가린다). PC 주소 칸은 안 낸다. 값은 ``plain_value`` 가 푼다. XML 이 깨졌으면 CDATA 를
     벗긴 글을 통째로 ``visible`` 이 푼다 — HTML 풀이는 CDATA 안의 글을 버린다."""
     root = iams.xml_root(xml)
     if root is None:
-        got = reader().body(CDATA.sub(lambda m: m.group(1), xml))
-        return got.text, got.hidden
-    lines, hidden, last_row, last_group = [], 0, None, None
+        return reader().body(f'<div style="white-space:pre-line">{CDATA.sub(lambda m: m.group(1), xml)}</div>')   # 칸마다의 줄바꿈이 줄을 가른다
+    lines, hidden, links, last_row, last_group = [], 0, (), None, None
     parents = {child: parent for parent in root.iter() for child in parent}
     for cell in root.iter():
         if len(cell) or cell is root:
@@ -248,11 +249,12 @@ def ai_text(xml: str) -> tuple[str, int]:
         elif row is not last_row and last_row is not None:
             lines.append("")
         last_row, last_group = row, group
-        value, got = plain_value(cell.text)
-        hidden += got
-        if value and not cell.tag.endswith(HIDDEN_XML):
-            lines.append(f"{cell.tag}: {value}")
-    return "\n".join(lines).strip(), hidden
+        got = plain_value(cell.text)
+        hidden += got.hidden
+        if got.text and not cell.tag.endswith(HIDDEN_XML):
+            lines.append(f"{cell.tag}: {got.text}")
+            links += got.links
+    return reader().Visible(reader().invisible("\n".join(lines).strip())[0], hidden, links=links)
 
 
 class TagNames(HTMLParser):
@@ -280,26 +282,22 @@ def words_kept(value: str) -> str:
     return re.sub(rf"<(?=/?(?:{'|'.join(map(re.escape, words))})[\s/>])", "&lt;", value, flags=re.I)
 
 
-def plain_value(text: str | None) -> tuple[str, int]:
-    """남이 쓴 값 하나(XML 자료의 칸 · 결재 의견) → (보이는 글, 숨긴 덩이 수). HTML 조각이면 ``visible`` 이 풀고, 아니면 보이지 않는 문자만 걷는다.
+def plain_value(text: str | None):
+    """남이 쓴 값 하나(XML 자료의 칸 · 결재 의견) → ``visible.Visible``(보이는 글 · 숨긴 덩이 수 · 링크). HTML 조각이면 ``visible`` 이 풀고, 아니면 보이지 않는 문자만 걷는다.
     태그가 아닌 꺾쇠 글은 어느 쪽에서도 남는다(``words_kept``)."""
     raw = (text or "").strip()
     value = words_kept(raw)
     if HTML_VALUE.search(value):
         got = reader().body(value)
-        return got.text.strip(), got.hidden
-    return reader().invisible(raw)[0].strip(), 0
+        return dataclasses.replace(got, text=got.text.strip())
+    return reader().Visible(reader().invisible(raw)[0].strip())
 
 
 def body_of(form_type: str | None, contents: str | None):
-    """본문 → (글자, 숨긴 덩이 수). HTML · MIME 은 ``visible`` 이 풀고, AI 는 XML 자료를 줄로 푼다. 비었으면 ("", 0)."""
-    if not contents or not contents.strip():
-        return "", 0
-    if form_type == AI_TYPE or contents.lstrip().startswith("<?xml"):
-        text, hidden = ai_text(contents)
-        return reader().invisible(text)[0], hidden
-    got = reader().body(contents)
-    return got.text, got.hidden
+    """본문 → ``visible.Visible``(글 · 숨긴 덩이 수 · 링크). HTML · MIME 은 ``visible`` 이 풀고, AI 는 XML 자료를 줄로 푼다."""
+    if form_type == AI_TYPE or (contents or "").lstrip().startswith("<?xml"):
+        return ai_text(contents or "")
+    return reader().body(contents)
 
 
 def attach_of(got: dict) -> list[dict]:
@@ -336,24 +334,28 @@ def related_of(got: dict) -> list[dict]:
 
 def read(app, args) -> dict:
     """read — 문서 하나. 보기 창 화면(_MENU_ACTION_ NONE — 단추를 안 세우는 보기)에서 머리 → 결재선 · 의견 · 참조 · 배포 · 첨부 · 관련 문서
-    · 본문(거래 하나) → 본문을 글자로 → 답 크기에 맞춘다."""
+    · 본문(거래 하나) → 본문을 글자로 → 답 크기에 맞춘다. ``--links`` 면 본문 자리(``body``)에 본문의 링크(``links``)가 선다."""
     key = iams.doc_of(args.doc)
     seed = seed_of(app.page(iams.at(iams.VIEW, key)), f"문서 {args.doc}")
     got = iams.details(app, seed)
-    text, hidden = body_of(seed.get("FORM_TYPE"), got.get("contents"))
+    page = body_of(seed.get("FORM_TYPE"), got.get("contents"))
     out = {**head_of(seed), "line": line_of(got), "refs": refs_of(got), "dist": dist_of(got), "attach": attach_of(got),
            "related": related_of(got)}
     out = {k: v for k, v in out.items() if v != []}
     if got.get("retireInfo"):
         out["warn"] = " ".join(got["retireInfo"].split())          # 결재선에 퇴직자 · 미사용자가 섰다는 앱의 말
-    if hidden:
-        out["hidden"] = hidden
-    out["length"] = len(text)
+    if page.hidden:
+        out["hidden"] = page.hidden
+    if page.links and not args.links:
+        out["links_note"] = reader().link_note(page.links)
+    out["length"] = len(page.text)
     out["next"] = f"다음: 결재 · 반려 · 상신은 open {iams.key_of(key)} 로 그 문서 창을 띄워 사람이 누른다"
     if out.get("attach"):
         out["next"] += ". 첨부는 이름 · 크기까지만 읽었다 — 내용은 그 창에서 사람이 파일을 열어 본다"
     start = max(0, args.start or 0)
-    ep_command.fit_text(out, "body", text, start, READ_FIRST, lambda end: f"다음: read {args.doc} --from {end} 로 본문을 이어 읽는다",
+    key, text = ("links", "\n".join(reader().link_rows(page.links))) if args.links else ("body", page.text)
+    more = f"read {args.doc}{' --links' if args.links else ''}"
+    ep_command.fit_text(out, key, text, start, READ_FIRST, lambda end: f"다음: {more} --from {end} 로 이어 읽는다",
                         OUT_BYTES, indent=table.INDENT)
     return out
 

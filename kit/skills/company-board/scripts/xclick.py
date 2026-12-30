@@ -122,10 +122,6 @@ PERIOD = re.compile(r'vsub_title"[^>]*>\s*게시기한\s*</td>\s*<td class="vsub
 STAMP = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d)&nbsp;\s*\|\s*조회수")
 SUBJECT = re.compile(r'<div class="top_subject"[^>]*>(.*?)</div>', re.S)
 CONTENT = re.compile(r'<div id="contentArea_[^"]+"[^>]*>(.*?)</div>\s*</td>\s*</tr>\s*</table>', re.S)
-# 본문 칸 안의 감싸개 — 글 화면이 본문을 담는 한 행 한 칸의 표다. 화면의 틀이라 벗긴다 — 두면 본문을 푸는 손이 글의 표를
-# 「칸 안에 든 표」로 읽어 표 전체를 한 줄로 잇는다
-WRAPPER = re.compile(r"\s*<table[^>]*table-layout:\s*auto[^>]*>\s*<tr[^>]*>\s*(?:<!--.*?-->\s*)*<td[^>]*min-height:\s*100px[^>]*>(.*)"
-                     r"</td>\s*</tr>\s*</table>\s*", re.S | re.I)
 
 
 COMMENT_COUNT = re.compile(r"<font style='color:#f26522'>\[(\d+)\]</font>")   # 목록 줄 제목 끝의 의견 수
@@ -273,13 +269,7 @@ def parse_article(page: str) -> dict:
         raise NotFound("글 화면에 본문 칸이 없다 — 게시판 id 와 글 id 가 맞는지 본다(목록 줄의 id 를 그대로 쓴다)")
     pick = lambda rx: text_of(rx.search(page).group(1)).lstrip(": ").strip() if rx.search(page) else ""   # noqa: E731
     return {"title": pick(SUBJECT), "writer": pick(WRITER), "posted": STAMP.search(page).group(1) if STAMP.search(page) else "",
-            "period": pick(PERIOD), "html": unwrap(body.group(1)), "comments": parse_comments(page)}
-
-
-def unwrap(content: str) -> str:
-    """본문 칸 → 글의 HTML. 칸 전체가 한 행 한 칸의 감싸개 표면 그 칸 안만 낸다(``WRAPPER``) — 한 겹만 벗긴다."""
-    wrapped = WRAPPER.fullmatch(content)
-    return wrapped.group(1) if wrapped else content
+            "period": pick(PERIOD), "html": body.group(1), "comments": parse_comments(page)}
 
 
 class App:

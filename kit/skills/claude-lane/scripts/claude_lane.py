@@ -132,7 +132,7 @@ RAW_SUFFIX, RESULT_SUFFIX = '.jsonl', '.result.json'
 # 적힌다.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent-envelope' / 'scripts'))
 import runner_common as common
-from launch_options import ALL, CLAUDE_TOOLS, Conditions, git_rules, only, options
+from launch_options import ALL, CLAUDE_TOOLS, MCP, NONE, Conditions, git_rules, only, options
 from runner_common import Refused
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lane_handoff import BYTES_PER_TOKEN, EVENT as HOOK_EVENT, OUTPUT_ENV, big_read_at, ceiling, save_at  # noqa: E402
@@ -283,23 +283,29 @@ def direct_to_anthropic(env):
 
 
 def handoff_settings():
-    """local 레인에만 얹는 설정(`--settings` 의 JSON 글) — 도구를 부르기 전마다 인계 훅을 띄운다. 훅은 러너와 같은 파이썬으로 뜬다.
+    """local 레인에만 얹는 설정 — 도구를 부르기 전마다 인계 훅을 띄운다. 훅은 러너와 같은 파이썬으로 뜬다.
     경로는 `/` 로 적는다 — 훅 명령은 셸이 읽어 `\\` 가 이스케이프로 먹힌다."""
     command = f'"{Path(sys.executable).as_posix()}" -X utf8 "{HANDOFF_HOOK.resolve().as_posix()}"'
-    return json.dumps({'hooks': {HOOK_EVENT: [{'hooks': [{'type': 'command', 'command': command}]}]}})
+    return {'hooks': {HOOK_EVENT: [{'hooks': [{'type': 'command', 'command': command}]}]}}
 
 
 def local_argv():
-    """local 레인에만 붙일 인자 — 인계 훅 설정 · 미리 허락하는 셸 명령(`local_allowed`)."""
-    return ['--settings', handoff_settings(), '--allowedTools', *local_allowed()]
+    """local 레인에만 붙일 인자 — 미리 허락하는 셸 명령(`local_allowed`)."""
+    return ['--allowedTools', *local_allowed()]
 
 
-def lane_options(local, skills=ALL):
+def lane_options(local, skills=ALL, tools=None):
     """레인에 거는 조건 — push 를 막는다(트리 밖으로 나가는 상태는 부모가 바꾼다). local 레인은 기본 도구(`LOCAL_TOOLS`)만 싣고 MCP 를 안 붙인다.
-    `skills` 는 실을 스킬이고, 기록에서 되읽은 목록 꼴도 받는다."""
+    `tools` 는 부르는 쪽이 고른 도구의 갈래(`tools_asked` 의 넣는 것 · 빼는 것)이고, 없으면 그 결제가 여느 때 싣는 대로다.
+    `skills` 는 실을 스킬이고, 기록에서 되읽은 목록 꼴도 받는다. 메모리 목차는 늘 뺀다 — 부모가 보고 있어 드는 것만 봉투로 준다."""
     if not isinstance(skills, str):
         skills = only(*skills[1])
-    return options('claude', Conditions(banned=('push',), tools=LOCAL_TOOLS if local else None, mcp=not local, skills=skills))
+    add, drop = tools or ((), ())
+    shown = add or ([g for g in LOCAL_TOOLS if g not in drop] if local else None)
+    return options('claude', Conditions(banned=('push',), tools=None if shown is None else tuple(g for g in shown if g != MCP),
+                                        hidden=() if shown is not None else tuple(g for g in drop if g != MCP),
+                                        mcp=MCP in add if add else not local and MCP not in drop, skills=skills,
+                                        memory=False))
 
 
 def local_allowed():
@@ -310,10 +316,12 @@ def local_allowed():
     return out + [f'Bash(gh {g}:*)' for g in LOCAL_SAFE_GH] + [f'Bash({WEB_SEARCH}:*)']
 
 
-def lane_argv(name, model, effort, budget, session, local=False, skills=ALL):
+def lane_argv(name, model, effort, budget, session, local=False, skills=ALL, tools=None):
     """머리 뒤에 붙일 인자 — 프롬프트는 안 싣는다(표준 입력). 피어 세션 이름은 트리 폴더 이름과 같다. 빈 값은 그 깃발을 안 싣는다.
     `local` 이면 로컬 레인의 인자(`local_argv`)를 더한다."""
-    out = [*CLAUDE_ARGS, *lane_options(local, skills).args, '--name', TREE_PREFIX + name, *(local_argv() if local else ())]
+    opts = lane_options(local, skills, tools)
+    settings = opts.settings | (handoff_settings() if local else {})
+    out = [*CLAUDE_ARGS, *opts.args, *(['--settings', json.dumps(settings)] if settings else []), '--name', TREE_PREFIX + name, *(local_argv() if local else ())]
     if model:
         out += ['--model', model]
     if effort:
@@ -417,8 +425,11 @@ def inherited(a, record, name):
     billing = a.billing or record.get('billing') or BILLINGS[0]
     budget = a.max_budget_usd or record.get('budget')
     model = a.model or (record.get('model') if billing == record.get('billing') else None)
+    tools = common.tools_asked(a.tools)
+    if tools is None and billing == record.get('billing'):
+        tools = record.get('tools')
     return {'name': name, 'billing': billing, 'key_env': (a.key_env or record.get('key_env') or DEFAULT_KEY_ENV) if billing == 'api' else None,
-            'budget': budget and str(budget), 'model': model, 'skills': common.skills_asked(a.skills, a.prompt) or record.get('skills') or ALL, 'effort': a.effort or record.get('effort'),
+            'budget': budget and str(budget), 'model': model, 'skills': common.skills_asked(a.skills, a.prompt) or record.get('skills') or ALL, 'tools': tools, 'effort': a.effort or record.get('effort'),
             'server': (a.server or record.get('server')) if billing == 'local' else None}
 
 
@@ -435,6 +446,9 @@ def check_values(values, a):
         raise Refused('api 결제는 --max-budget-usd <USD> 로 지출 상한을 준다 — 크레딧을 쓰는 판이라 상한은 부르는 쪽이 정한다')
     if budget and not BUDGET_RE.fullmatch(budget):
         raise Refused(f'--max-budget-usd {budget!r} — 0 보다 큰 수')
+    add, drop = values['tools'] or ((), ())
+    if values['skills'] not in (ALL, NONE) and (add and 'skill' not in add or 'skill' in drop):
+        raise Refused('--tools — 고른 스킬을 여는 갈래 skill 이 빠졌다. skill 을 넣거나 --skills none 으로 띄운다')
     common.check_claude_model(model)
     if a.timeout <= 0:
         raise Refused('--timeout 은 1 이상의 초')
@@ -617,7 +631,7 @@ def run(a):
         started = time.monotonic()
         cmd = head + lane_argv(record['name'], record['model'], effort, record['budget'],
                                record.get('session') if a.resume else None,
-                               record['billing'] == 'local', record['skills'])
+                               record['billing'] == 'local', record['skills'], record['tools'])
         waited, rc, err_text = launch(cmd, tree, env, lane_options(False, record['skills']).stdin(prompt), out, a.timeout)
         elapsed = int(time.monotonic() - started)
         result = common.claude_result(common.read_jsonl(out + RAW_SUFFIX))
@@ -665,6 +679,7 @@ def build_parser():
     ap.add_argument('--effort', choices=EFFORTS, metavar='LEVEL',
                     help=f'레인의 추론 깊이 — {" · ".join(EFFORTS)}. 안 주면 안 넘겨 Claude CLI 가 사용자 설정을 따른다')
     common.skills_option(ap)
+    ap.add_argument('--tools', default='', metavar='WHICH', help=f'레인이 실을 도구의 갈래를 「·」 로 이어 — {common.tools_menu()}. 앞에 「-」 를 붙이면 뺀다(하나만 뺄 때는 --tools=-mcp). 안 주면 앞 판이 고른 대로, 새 레인이면 여느 때 싣는 대로다(되돌리기는 all)')
     ap.add_argument('--timeout', type=int, default=LANE_TIMEOUT_SEC, metavar='SEC', help=f'시간 한도(초). 기본 {LANE_TIMEOUT_SEC}')
     return ap
 
@@ -676,7 +691,7 @@ def help_epilog():
         '레인:',
         f'  본 사본의 --base 에서 트리 {"/".join(common.HARNESS_TREES)}/{TREE_PREFIX}<이름> 과 가지 {BRANCH_PREFIX}<이름> 을 세우고 그 트리에서 claude -p 를 띄운다.',
         '  권한은 자동 모드(분류기가 가르고 .claude/ 아래 편집도 선다) · 묻는 창은 아무도 안 받아 묻는 대신 거절된다(끝 줄 denied=).',
-        f'  셸 · 편집 · 스킬 · 홈 규범 · 사용자 설정 · 훅은 대화형 세션과 같이 실린다. {" ".join(git_rules("push"))} 는 막는다 — 트리 밖으로 나가는 상태는 부모 몫이다.',
+        f'  셸 · 편집 · 스킬 · 홈 규범 · 사용자 설정 · 훅은 대화형 세션과 같이 실리고 메모리 목차는 빠진다(드는 것은 봉투에 적는다). 일에 드는 것만 --skills · --tools 로 고르면 그것만 싣고 가볍게 뜬다. {" ".join(git_rules("push"))} 는 막는다 — 트리 밖으로 나가는 상태는 부모 몫이다.',
         '  표준 출력: 띄우자마자 시작 줄(트리 · 가지 · 피어 세션 이름), 끝나면 끝 줄. 도는 레인에는 말을 보탤 수 없다 — SendMessage 는',
         '  받기가 보류된 채 만료된다. 봉투나 원본이 바뀌었으면 레인을 멈추고 고친 봉투로 다시 띄운다.',
         '',

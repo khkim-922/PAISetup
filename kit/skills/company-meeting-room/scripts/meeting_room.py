@@ -1270,17 +1270,18 @@ def free_rooms(app, args, now: datetime, span: tuple[datetime, datetime]) -> dic
 
 
 def candidate_rooms(picked: list, places: Places, me: dict, people: int | None) -> list:
-    """빈 방을 찾을 후보 — 고른 회의실 가운데 내가 예약할 수 있고(예약 가능 · 남의 회사가 막지 않음) 정원이 인원(주었으면)을 받는 곳."""
+    """빈 방을 찾을 후보 — 고른 회의실 가운데 내가 예약할 수 있고(예약 가능 · 남의 회사가 막지 않음) 정원이 인원(주었으면)보다 작지 않은
+    곳. 정원을 모르는 곳은 둔다 — 그 줄의 ``capacity`` 가 비어 있다."""
     return [r for r in picked if room_row(r, places)["bookable"] and not cross_company(r, places, me)
-            and (not people or (r.get("capacity") or 0) >= people)]
+            and (not people or not r.get("capacity") or r["capacity"] >= people)]
 
 
 def no_candidate(named: list, picked: list, people: int | None) -> str:
     """낱말에 걸린 회의실은 있는데 빈 방을 볼 후보가 없는 까닭 — 즐겨찾기 밖 · 인원이 안 든다 · 내가 못 잡는다."""
     if not picked:
         return NO_FAVORITE_HERE.format(n=len(named))
-    if people:
-        return NONE_FITS.format(n=len(picked), people=people, top=max(r.get("capacity") or 0 for r in picked))
+    if people and (known := [r["capacity"] for r in picked if r.get("capacity")]):
+        return NONE_FITS.format(n=len(picked), people=people, top=max(known))
     return NONE_MINE.format(n=len(picked))
 
 
@@ -1614,7 +1615,7 @@ def parser() -> argparse.ArgumentParser:
     f.add_argument("--end", required=True, help=STAMP_HELP)
     f.add_argument("--minutes", type=int, help="이만큼 넘게 비는 때를 그 구간 안에서 찾는다")
     f.add_argument("--where", nargs="*", help="회사 · 지역 · 건물 · 층 · 이름의 일부")
-    f.add_argument("--people", type=int, help="주관자 포함 인원 — 정원이 이보다 작은 곳은 뺀다")
+    f.add_argument("--people", type=int, help="주관자 포함 인원 — 정원이 이보다 작은 곳은 뺀다(정원을 모르는 곳은 capacity 가 빈 채로 둔다)")
     f.add_argument("--favorites", action="store_true", help="즐겨찾는 회의실만(즐겨찾기가 없으면 전부에서 찾고 note 로 말한다)")
     d = sub.add_parser("day")
     d.add_argument("words", nargs="*", help="지역 · 건물 · 층 · 이름의 일부(다 든 회의실들)")

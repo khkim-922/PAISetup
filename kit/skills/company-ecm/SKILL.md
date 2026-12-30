@@ -2,7 +2,7 @@
 name: company-ecm
 description: "사내 문서함(ECM)의 문서를 찾고 · 읽고, 고쳐 다음 판으로 올리거나 PC 의 파일을 새 문서로 올리고, 문서 권한을 사람 · 부서에 주고 거둘 때 부른다 — 「문서함의 그 보고서 읽어 줘」 · 「고쳐서 새 버전으로 올려 줘」 · 「○○ 님 편집 권한 줘」. 메일 · 게시판 첨부가 「이름(확장자_NKB).html」 꼴이거나 16 자리 문서 열쇠를 쥐었으면 이 스킬로 연다. 사람이 보는 대화에서 쓴다 — 일일 보고의 첨부 읽기만 예외다."
 metadata:
-  work-kinds: 회사 · 회사 문서
+  work-kinds: 회사 · 회사 문서 · 보고서
   needs-skills: ep-login · drm-office-read · company-directory
   reads-mine: 문서함
 ---

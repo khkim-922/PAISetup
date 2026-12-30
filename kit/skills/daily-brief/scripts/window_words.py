@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pathlib
 
+from brief_cards import APPT_FIELD, WAIT_ME, WORK_FIELD
 from brief_tasks import TOP_MARK
 from brief_text import Report
 from render_ink import Ink
@@ -60,6 +61,10 @@ def warn_lines(rep: Report, ink: Ink, sections: int, urls: int, ends: list[str])
         (ink.bad_sheets, f"경고: 카드 한 장의 줄 {len(ink.bad_sheets)}곳의 꼴이 틀려 제자리에 안 세웠다(lane.md 「보고 글의 꼴」) — " + " / ".join(ink.bad_sheets)),
         (ink.bad_people, f"경고: 사람을 댄 칸 {len(ink.bad_people)}곳의 꼴이 틀려 목록의 「사람」 · 「조직」 묶음에서 그 칸의 분이 빠지거나 누구 차례인지가 안 선다 — 사람마다 「[이름 직함](person:<주소>)」 를 「 · 」로 "
                          "잇는다(lane.md 「보고 글의 꼴」): " + " / ".join(ink.bad_people)),
+        (ink.no_wait, f"경고: 메일로 온 기한이 있는데 누가 기다리는지 안 적힌 카드 {len(ink.no_wait)}곳 — 그 메일을 보고 기다리는 분이 있으면 「{WAIT_ME}:」 칸에 적고, 없으면 그대로 둔다: " + " · ".join(ink.no_wait)),
+        (ink.no_work, f"경고: 메일이 여럿인데 어느 메일의 일인지 안 적힌 카드 {len(ink.no_work)}곳 — 「끝난 일」 같은 단추와 그 메일의 약속 · 업무가 이 카드에 안 이어진다. "
+                      f"그 일을 연 메일을 「{WORK_FIELD}:」 칸에 적는다: " + " · ".join(ink.no_work)),
+        (ink.lost_ties, f"경고: 「{APPT_FIELD}」 {len(ink.lost_ties)}곳의 이름이 이 보고의 약속에 없어 그 약속의 장에서 이 일로 갈 수 없다 — 회의 카드의 제목이나, 카드가 없으면 「일정:」 줄의 이름을 그대로 적는다: " + " · ".join(ink.lost_ties)),
     ]
     return [words for on, words in rows if on]
 

@@ -5,12 +5,13 @@
 ``fixed``(이 패키지에서 고친 판들). 같은 결함을 GHSA · PYSEC · CVE 가 겹쳐 내면 하나로 묶는다. 걸린 것이 없는 판은 빈 목록이다.
 던지는 것 — ``net.Unreached``(OSV 에 못 닿음). 세부를 못 받은 번호는 ``summary`` 를 비운 줄로 남긴다 — 번호가 걸렸다는 사실은 산다.
 
-악성 판정 — OpenSSF 악성 패키지 목록 번호(``MAL-``)이거나 약점 번호가 악성 코드(CWE-506)인 것.
+악성 판정 — OpenSSF 악성 패키지 목록 번호(``MAL-``)이거나 약점 번호가 악성 코드(CWE-506)인 것. 제목의 낱말로는 정하지 않는다 —
+「악성 코드를 돌리게 되는 취약점」 도 그 낱말을 써, 멀쩡한 패키지가 악성으로 선다. 번호 없는 악성 권고는 취약점 줄이 제목째 보인다.
 """
 
 from __future__ import annotations
 
-from consts import MALICIOUS_CWE, MALICIOUS_PREFIX, MALICIOUS_WORDS, OSV_BATCH, OSV_VULN
+from consts import MALICIOUS_CWE, MALICIOUS_PREFIX, OSV_BATCH, OSV_VULN
 from net import Unreached, get_json, post_json
 
 SOURCE = "OSV"
@@ -63,9 +64,7 @@ def _line(vuln_id: str, detail: dict | None, name: str) -> dict:
         "aliases": detail.get("aliases") or [],
         "severity": _severity(detail),
         "summary": detail.get("summary") or (detail.get("details") or "")[:200],
-        "malicious": vuln_id.startswith(MALICIOUS_PREFIX)
-        or MALICIOUS_CWE in cwes
-        or any(w in (detail.get("summary") or "").lower() for w in MALICIOUS_WORDS),
+        "malicious": vuln_id.startswith(MALICIOUS_PREFIX) or MALICIOUS_CWE in cwes,
         "fixed": _fixed(detail, name),
     }
 

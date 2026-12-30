@@ -27,7 +27,12 @@ SQUEEZE = ""
 NO_SESSION = re.compile(r"\b(?:no|unknown|could not find|cannot find)\b(?: \w+){0,2} session|\bsession\b.{0,60}\bnot found", re.I)
 # 이름으로 댄 모델 · 새 대화의 단계 · 이은 대화의 단계를 안 내줄 때의 말이 다 다르다
 REFUSED = re.compile(rf"\bmodel\b.{{0,80}}(?:not available|not supported|unavailable|not enabled)|does not support reasoning effort|{SESSION_REFUSED}|{TIER_OFF}", re.I | re.S)
-REASONS = agent_copilot.REASONS
+REASONS = ((re.compile(r"model.{0,80}(not available|not supported|unavailable|not enabled)", re.I | re.S),
+            "이 Copilot 계정에서는 에이전트가 쓰는 모델을 쓸 수 없습니다"),
+           (re.compile(r"quota|usage limit|rate limit|limit exceeded|\b429\b", re.I), "Copilot 사용 한도가 차서 지금은 답할 수 없습니다"),
+           (re.compile(r"no authentication|not logged in|\b401\b|unauthorized", re.I), "Copilot 로그인이 풀렸습니다. 방에서는 못 하고, 자리에서 PC 에 copilot login 을 쳐 다시 로그인하셔야 합니다"))
+TO_MODEL = "images and they have been attached"      # 그림을 받는 모델에 그림을 실을 때 Copilot 이 넘기는 글에 스스로 더하는 말
+NOT_SEEN = "이 PC 의 Copilot 이 그림을 모델에 건네지 않아 못 봤습니다. 그림의 내용을 글로 적어 주시면 그것으로 답하겠습니다"
 AUTO = "auto"
 TIERS = {"max": "가장 높은 단계", "high": "높은 단계", "standard": "기본 단계"}      # Copilot 이 모델을 스스로 고를 때의 단계
 WINDOW, SQUEEZE_AT_ENV = 272_000, "COPILOT_BACKGROUND_COMPACTION_THRESHOLD"      # 요약하는 때는 창의 몫으로만 받는다 — 창은 ``--context default`` 의 크기로 묶는다(더 작은 모델이면 그만큼 일찍 요약한다)
@@ -51,7 +56,7 @@ def opens(seat: str) -> str:
 
 
 def attached(pictures: Sequence[pathlib.Path]) -> list[str]:
-    return agent_copilot.attached(pictures)
+    return [arg for path in pictures for arg in ("--attachment", str(path))]
 
 
 def at_desk(session: str) -> list[str]:
@@ -162,6 +167,11 @@ def _names() -> list[str]:
     return LISTED.findall(said.partition("`model`:")[2].partition("\n  `")[0])
 
 
+def _showed(e: dict[str, Any]) -> bool:
+    """그림을 모델에 실었다고 Copilot 이 적은 사건인가. ⚠ 답만 봐서는 그림을 보고 한 말인지 지어낸 말인지 모른다 — 붙인 물음에 이 사건이 없으면 못 본 것으로 친다. 그 말의 꼴이 바뀌면 못 봤다고 하는 쪽으로 틀린다."""
+    return e.get("type") == "user.message" and TO_MODEL in str((e.get("data") or {}).get("transformedContent") or "")
+
+
 class Reader:
     def __init__(self, pictured: bool = False) -> None:
         self._said, self._wrong, self._unseen = "", "", pictured
@@ -171,16 +181,17 @@ class Reader:
         data = e.get("data") if isinstance(e.get("data"), dict) else {}
         if e.get("agentId"):
             return Heard()
-        self._unseen = self._unseen and not agent_copilot.showed(e)
+        self._unseen = self._unseen and not _showed(e)
         if e.get("type") == "session.error":
             self._wrong = str(data.get("message") or data.get("errorType") or "session.error")
         if e.get("type") == "tool.execution_start":
             return Heard(doing=stage(str(data.get("toolName") or ""), data.get("arguments")))
         if e.get("type") == "assistant.message" and str(data.get("content") or "").strip():
             self._said, self._wrong = data["content"], ""
+            return Heard(said=self._said)
         return Heard()
 
     def ended(self, code: int) -> Heard:
         if code or self._wrong:
             return Heard(failed=self._wrong or f"종료 값 {code}")
-        return Heard(answer=f"{self._said}\n\n({agent_copilot.NOT_SEEN})" if self._unseen else self._said)
+        return Heard(answer=f"{self._said}\n\n({NOT_SEEN})" if self._unseen else self._said)

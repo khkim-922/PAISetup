@@ -1,9 +1,10 @@
-"""지켜보는 손 — 새 글을 2 초마다 보고 파견들의 자리(``dispatch_desk``)와 회의록을 여쭙는 손(``dispatch_minutes``)에 넘긴다. PC 에 하나만 선다.
+"""지켜보는 손 — 새 글을 2 초마다 보고 파견들의 자리(``dispatch_desk``)에 넘긴다. 회의의 손들(``dispatch_minutes`` · ``dispatch_record`` · ``dispatch_early``)과 1:1 방을 여는 손도 판마다 한 번 부른다 — 볼 것은 저마다 읽는다. PC 에 하나만 선다.
 
 부르는 꼴::
 
     watch()                 # 켠 데가 없어질 때까지 돈다 — PC 에 하나만 선다
     start()                 # 그 손을 따로 띄운다
+    started() · stands()    # 안 돌면 띄우고 · 띄운 손이 서기를 기다리고 — 도는지를 낸다
     watching()              # 지금 도나 · on() 은 켜 두었나 · wanted() 는 돌아야 하나 — 켜 두고 이름과 아이콘까지 등록했을 때다
     anew(seconds)           # 도는 손에게 하던 일을 마치는 대로 새 판으로 바꿔 뜨라고 한다 — 방마다의 설정과 파견이 그대로 이어진다
     step_aside()            # 등록하지 않은 에이전트의 손을 멈추고 까닭을 켠 사람에게 알린다
@@ -42,6 +43,7 @@ from dispatch_sheet import WORKING
 from detach import start_detached  # 일일 보고의 자리는 agent_beside 가 sys.path 에 넣었다
 from teams_shelf import shelf
 
+START_S = 10                # 띄운 손이 서기를 기다리는 끝
 POLL_S = 2                  # 새 글을 보는 틈
 AFTER_ERROR_S = 15
 WRONG = (OSError, T.CacheError, ValueError, LookupError)      # 글 하나 · 잠긴 파일 하나로 지켜보기를 끝내지 않는다
@@ -77,6 +79,21 @@ def start() -> None:
                                                         cwd=pathlib.Path.home(), **kw))      # 떠 있는 동안 쥐는 폴더다 — 스킬 폴더면 설치와 걷어내기가 못 지운다
     if failed is not None:
         raise failed
+
+
+def started() -> bool:
+    """손이 안 돌면 띄우고, 도는지를 낸다."""
+    if not watching():
+        start()
+    return stands()
+
+
+def stands() -> bool:
+    """띄운 손이 서기를 기다리고, 섰는지를 낸다."""
+    end = time.monotonic() + START_S
+    while not (alive := watching()) and time.monotonic() < end:
+        time.sleep(0.5)
+    return alive
 
 
 def _from_now() -> float:
@@ -145,7 +162,7 @@ def _missed(since: float) -> list[T.Message]:
 
 
 def _apart(tick: Callable[[], None]) -> None:
-    """회의의 손들은 서로도 채팅의 답도 안 막는다 — 하나가 틀어져도 나머지는 돈다."""
+    """1:1 방을 여는 손과 회의의 손들은 서로도 채팅의 답도 안 막는다 — 하나가 틀어져도 나머지는 돈다."""
     try:
         tick()
     except WRONG as e:
@@ -163,8 +180,7 @@ def _watch() -> bool:
     dispatch_carry.carried()
     dispatch_shift.edition()
     S.save(RUNNING, {"started": time.time(), "pid": os.getpid()})
-    agent_home.settle()
-    desk, minutes, recorder, early = Desk(S.load("state.json", {"done": []})), Minutes(), Recorder(), Early()
+    desk, minutes, recorder, early, opener = Desk(S.load("state.json", {"done": []})), Minutes(), Recorder(), Early(), agent_home.Opener()
     new, saved, again, greeted = _missed(since), 0.0, False, False
     while not again and wanted():
         try:
@@ -174,7 +190,7 @@ def _watch() -> bool:
                 desk.takes(new[0])
                 new.pop(0)
             desk.tick()
-            for tick in (minutes.tick, recorder.tick, lambda: early.tick(recorder.meetings)):
+            for tick in (opener.tick, minutes.tick, recorder.tick, lambda: early.tick(recorder.meetings)):
                 _apart(tick)
             greeted = greeted or _greet(desk)      # 1:1 방은 도는 동안에도 생긴다
             if looked - saved > HEARD_EACH_S:
@@ -188,6 +204,7 @@ def _watch() -> bool:
     desk.close(again)
     minutes.close(again)
     recorder.close()
+    early.close()
     if not again:
         S.save(B.HEARD, {})                          # 껐다 다시 켜면 그 사이의 글은 안 듣는다
     return again

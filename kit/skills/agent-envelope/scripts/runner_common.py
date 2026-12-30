@@ -296,7 +296,7 @@ def read_prompt(path, what='프롬프트 파일'):
 
 
 # 봉투가 레인에게 스킬을 대는 줄(`assets/envelope.md`) — 다음 칸이나 빈 줄까지가 한 줄이다
-ENVELOPE_KINDS = re.compile(r'^- Kinds of work:[ \t]*(.+(?:\n(?![-#]|[ \t]*$).+)*)', re.M)
+ENVELOPE_KINDS = re.compile(r'^- Kinds of work:[ \t]*(.+(?:\n(?!- |#|[ \t]*$).+)*)', re.M)
 
 
 def base_parser(description, cwd_help, attach_note=ATTACH_NOT_CARRIED, cwd_is_dir=True):
@@ -315,14 +315,14 @@ def base_parser(description, cwd_help, attach_note=ATTACH_NOT_CARRIED, cwd_is_di
 
 def skills_option(ap):
     """받는 쪽이 실을 스킬을 고르는 인자 — 받는 러너는 `skills_asked` 로 읽는다. 안 주면 그 러너가 여느 때 싣는 대로다."""
-    ap.add_argument('--skills', default='', metavar='WHICH', help='받는 쪽이 실을 스킬 — envelope(봉투의 「Kinds of work」 줄에 고른 것만) · none · all · 일의 성격이나 스킬 이름을 「·」 로 이어. '
+    ap.add_argument('--skills', default='', metavar='WHICH', help='받는 쪽이 실을 스킬 — envelope(봉투의 「Kinds of work」 줄에 고른 것만) · none · all · 일의 성격이나 스킬 이름을 「·」 로 이어(앞에 「-」 를 붙이면 뺀다 — 하나만 뺄 때는 --skills=-이름). '
                                                                   '안 주면 이 러너가 여느 때 싣는 대로다. 받는 쪽이 못 고르면 안 띄우고 그렇다고 한다')
 
 
 def skills_asked(given, prompt):
     """`--skills` 의 값 → 조건(`launch_options` 의 ALL · NONE · only(…)), 안 줬으면 None. 봉투에 그 줄이 없거나 모르는 말이 있으면 Refused."""
     from launch_options import ALL, NONE, only      # 훅은 이 파일 하나만 싣는다 — 곁의 파일은 쓰는 자리에서 부른다
-    from skill_kinds import UNKNOWN, chosen, menu, words
+    from skill_kinds import UNKNOWN, loaded, menu, words
     given = given.strip()
     if given == 'envelope':
         found = ENVELOPE_KINDS.search(prompt)
@@ -331,10 +331,34 @@ def skills_asked(given, prompt):
         given = ' '.join(found[1].split())
     if given in ('', ALL, NONE):
         return given or None
-    names, unknown = chosen(words(given))
+    names, unknown = loaded(words(given))
     if unknown:
         raise Refused(f'--skills — {UNKNOWN.format(words=", ".join(unknown))}\n{menu()}')
     return only(*sorted(names))
+
+
+def tools_menu():
+    """일마다 드는 도구의 갈래와 그 이름들 — 고르는 쪽이 보는 추천. 넣고 빼는 것은 고르는 쪽이 정한다."""
+    from launch_options import CLAUDE_TOOLS, TOOL_USES
+    return ' / '.join(f'{use}: ' + ' · '.join(f'{g}({" ".join(CLAUDE_TOOLS[g])})' if g in CLAUDE_TOOLS else g for g in groups) for use, groups in TOOL_USES.items())
+
+
+def tools_asked(given):
+    """고른 갈래의 말을 (넣는 것, 빼는 것)으로, 안 줬으면 None. 빼는 것만 있으면 넣는 것이 비고, 그 레인이 여느 때 싣는 데서 뺀다.
+    「all」 은 둘 다 비어 여느 때대로다. 모르는 말이 있거나 다 빠지면 고를 것을 대며 Refused."""
+    from launch_options import ALL, CLAUDE_TOOLS, MCP
+    from skill_kinds import split, words
+    if not given.strip():
+        return None
+    if given.strip() == ALL:
+        return [], []
+    add, drop = split(words(given))
+    if unknown := [w for w in (*add, *drop) if w not in (*CLAUDE_TOOLS, MCP)]:
+        raise Refused(f'--tools — 이런 갈래는 없다: {", ".join(unknown)}. 고를 것 — {tools_menu()}')
+    left = [g for g in add if g not in drop]
+    if add and not left:
+        raise Refused(f'--tools — 고른 것이 다 빠졌다. 고를 것 — {tools_menu()}')
+    return left, [] if left else drop
 
 
 def common_args(ap, a):

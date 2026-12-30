@@ -1,5 +1,5 @@
-"""보고에 선 사람의 이름을 회사 주소록에 맞춘다 — 같은 분의 직책이 갈리지 않게 하나로 고치고, 기한이 있는데 기다리는 분이 안 적힌 일에는 그 메일을 보낸 분을 세우며, 창이 사람 · 조직으로 묶을 기록을 남긴다. 주소로만 묻고, 주소록을 못 봤으면 앞에 적어
-둔 것을 쓴다. 주소록을 못 봤으면 말없이 앞에 적어 둔 것을 쓴다."""
+"""보고에 선 사람의 이름을 회사 주소록에 맞춘다 — 사람 링크의 직책을 하나로 고치고, 문장에 다르게 적힌 직책은 모델에게 알리고, 창이 사람 · 조직으로 묶을 기록을 남긴다. 주소로만 묻고, 주소록을 못 봤으면 말없이 앞에 적어
+둔 것을 쓴다."""
 
 from __future__ import annotations
 
@@ -7,12 +7,10 @@ import pathlib
 import re
 from collections.abc import Callable
 
-import card_rows as R
 import cli
 import company
 import folk as K
 import senders as SD
-from brief_cards import WAIT_ME, WAIT_THEM
 from brief_inline import LABEL, PERSON_REF, mails_in
 from brief_sections import RECORD_SECTIONS, names_section
 from brief_text import HEADING
@@ -20,25 +18,20 @@ from gathered import MACHINE, Ahead, Mail
 
 LINKED = re.compile(rf"\[(?P<label>{LABEL}+)\]\(person:(?P<address>{PERSON_REF})\)")   # 사람 링크
 OWN = "나의 회사"                                 # 신원의 `branch` — 이때는 부서가, 다른 회사 분은 회사가 그분의 조직이다
-DUE = re.compile(r"\|\s*기한\s")                   # 「시간표: 할 일 | 약 30분 | 기한 …」 — 답을 기다리는 날이 있다
-WAIT_ROW = "{pad}- {field}: [{name}](person:{address})({day}부터)"
-PAIRS = (("가", "이"), ("는", "은"), ("를", "을"), ("와", "과"))   # 받침이 없을 때와 있을 때의 조사
-PARTICLE = "([" + "".join(x for p in PAIRS for x in p) + r"](?![가-힣]))?"
 READ_MOST = 12                                    # 챙겨 둔 것 밖에서 누가 보냈나 보려고 새로 읽을 메일의 수
 POLITE = "님"                                     # 이름 뒤의 이 말은 직책이 아니다 — 문장에서는 그대로 둔다
 
 MailOf = Callable[[str], Mail | None]
 
 
-def check(rows: list[str], folder: pathlib.Path, ahead: Ahead, mail_of: MailOf) -> None:
-    """보고 글을 고치고, 링크로 선 분들 · 메일을 보낸 분들 · 나를 물어 적는다."""
+def check(rows: list[str], folder: pathlib.Path, ahead: Ahead, mail_of: MailOf) -> list[str]:
+    """링크로 선 분들 · 메일을 보낸 분들 · 나를 주소록에 물어 적고, 사람 링크의 이름을 맞춘다. 내는 것은 모델에게 할 말."""
     me = ahead.me.get("email", "").casefold()
     mail_of = few(ahead, mail_of)
-    wait(rows, me, mail_of)
     wrote = writers(rows, me, mail_of)
     asked = sorted({m["address"].strip().casefold() for r in rows for m in LINKED.finditer(r)} | {a for a, _ in wrote.values()} | ({me} if me else set()))
     if not asked:
-        return
+        return []
     before = K.read(folder)
     try:
         got = company.identities(asked)
@@ -48,7 +41,7 @@ def check(rows: list[str], folder: pathlib.Path, ahead: Ahead, mail_of: MailOf) 
     now = K.Known(people, me or before.me, wrote)
     if now != before:
         K.write(folder, now)
-    call_same(rows, people)
+    return call_same(rows, people)
 
 
 def few(ahead: Ahead, mail_of: MailOf) -> MailOf:
@@ -73,20 +66,6 @@ def human(mail: Mail | None, me: str) -> str:
     """사람이 보낸 메일이면 그 주소 — 내가 보냈거나 기계가 보낸 것, 못 읽은 것이면 빈 글."""
     at = SD.address_of(mail.sender) if mail and mail.sender else ""
     return "" if not at or at == me or MACHINE.search(mail.sender) else at
-
-
-def wait(rows: list[str], me: str, mail_of: MailOf) -> None:
-    """누가 기다리는지 안 적힌 일 가운데 기한이 있고 메일이 나 앞으로 온 것이면, 그 메일을 보낸 분이 기다린다 — 처음 보는 주소라도 기다리는 분이다."""
-    for card in reversed(R.cards(rows)):
-        cells = R.facts(rows, card)
-        slot = next(((i, v) for i, k, v in cells if k == R.SLOT_FIELD and R.STANDS.match(v) and DUE.search(v)), None)
-        if slot is None or any(k in (WAIT_ME, WAIT_THEM) for _, k, _ in cells):
-            continue
-        mails = [m for u in mails_in("\n".join(rows[card.at:card.end])) if (m := mail_of(u)) and m.mine and human(m, me)]
-        if mails:
-            last = max(mails, key=lambda m: m.at)
-            row = rows[slot[0]]
-            rows.insert(slot[0], WAIT_ROW.format(pad=row[:len(row) - len(row.lstrip())], field=WAIT_ME, name=plain(last.who), address=human(last, me), day=f"{int(last.at[5:7])}/{int(last.at[8:10])}"))
 
 
 def plain(name: str) -> str:
@@ -119,30 +98,26 @@ def writers(rows: list[str], me: str, mail_of: MailOf) -> dict[str, tuple[str, s
     return out
 
 
-def call_same(rows: list[str], people: dict[str, K.Folk]) -> None:
-    """한 분의 직책이 보고 안에서 갈리지 않게 — 링크의 이름을 주소록의 「이름 직책」으로 쓰고, 문장에 적힌 다른 직책도 그것으로 고친다."""
-    wrong = {}
-    for m in (m for r in rows for m in LINKED.finditer(r)):
-        p = people.get(m["address"].strip().casefold())
-        name, _, title = m["label"].strip().partition(" ")
-        if p and p.title and name == p.name and title and " " not in title and title not in (p.title, POLITE):
-            wrong[f"{name} {title}"] = f"{p.name} {p.title}"
+def call_same(rows: list[str], people: dict[str, K.Folk]) -> list[str]:
+    """사람 링크의 이름을 그 주소로 물은 주소록의 「이름 직책」으로 쓰고, 문장에 다른 직책으로 남은 이름을 댄다. 문장의 이름은 주소가 없어 같은 이름의
+    다른 분일 수 있으니 고치지 않는다."""
+    other = {}
 
     def book(m: re.Match) -> str:
+        """링크 하나 — 주소록에 직책이 선 분이면 주소록의 이름으로."""
         p = people.get(m["address"].strip().casefold())
-        return f"[{p.name} {p.title}](person:{m['address']})" if p and p.title and m["label"].strip().split(" ")[0] == p.name else m[0]
+        name, _, title = m["label"].strip().partition(" ")
+        if not p or not p.title or name != p.name:
+            return m[0]
+        title = title.removesuffix(POLITE).strip()
+        if title and " " not in title and title != p.title:
+            other[f"{name} {title}"] = f"{p.name} {p.title}"
+        return f"[{p.name} {p.title}](person:{m['address']})"
 
-    for i, r in enumerate(rows):
-        r = LINKED.sub(book, r)
-        for old, new in wrong.items():
-            r = re.sub(re.escape(old) + PARTICLE, lambda m, a=old, b=new: b + fitted(m[1] or "", a, b), r)
-        rows[i] = r
-
-
-def fitted(particle: str, old: str, new: str) -> str:
-    """앞말이 `old` 에서 `new` 로 바뀐 뒤의 조사 — 「상무가」의 「가」는 「실장」 뒤에서 「이」다. 받침이 같으면 그대로다."""
-    ends = [(ord(x[-1]) - ord("가")) % 28 > 0 if "가" <= x[-1] <= "힣" else False for x in (old, new)]
-    return particle if ends[0] == ends[1] else next((p[ends[1]] for p in PAIRS if p[ends[0]] == particle), particle)
+    rows[:] = [LINKED.sub(book, r) for r in rows]
+    prose = LINKED.sub("", "\n".join(rows))
+    left = [f"「{old}」(주소록에는 「{new}」)" for old, new in other.items() if old in (prose.replace(new, "") if old in new else prose)]
+    return [f"알림: 사람 링크는 주소록의 직책으로 고쳤고, 문장에 다른 직책으로 남은 이름이 있다 — {' · '.join(left)}. 같은 분이면 그 문장도 고친다"] if left else []
 
 
 def folk_of(one: dict) -> K.Folk:

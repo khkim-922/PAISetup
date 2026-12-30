@@ -1,4 +1,4 @@
-"""보고 창 한 장을 HTML 로 엮는다 — 머리의 날 · 큰 한마디 · 덧말(길면 「본 것과 못 본 것」으로 보낸다) · 오른쪽 위 단추들을 그리고, 다섯 날 · 목록 · 내용 칸을 틀에 채우며, 창의 스크립트에 파이썬의 시한과 말을 넘긴다. 틀과 스크립트만 읽고
+"""보고 창 한 장을 HTML 로 엮는다 — 머리의 날 · 큰 한마디 · 덧말(목록 · 표는 「본 것과 못 본 것」으로 보낸다) · 오른쪽 위 단추들을 그리고, 다섯 날 · 목록 · 내용 칸을 틀에 채우며, 창의 스크립트에 파이썬의 시한과 말을 넘긴다. 틀과 스크립트만 읽고
 사용자 폴더 · 망에 닿지 않는다. 무엇을 지키고 왜 그런가는 `references/DESIGN-window.md` 가 든다."""
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from brief_sections import is_empty_done
 from brief_text import Block, Report
 from choices import FEATURES, MAIL_WAY, TOLD
 from day_names import date_line
-from day_links import far_dues, link_up
+from day_links import far_dues, link_up, lost_ties
 from frame_groups import BY_ORG, BY_PERSON, by_tab, by_tie
 from frame_kept import head_lines, kept_sheets
 from frame_made import ANSWER_GO, KEPT_AT, MARK_DONE_SAID, MARK_LATER_SAID, REOPEN_GO, UNDO
@@ -33,7 +33,6 @@ from task_kinds import MEETING, ROOM
 from work_facts import CALL
 
 SCRIPT = TEMPLATE.with_name("report.js")      # 창의 하나뿐인 스크립트. CSP 는 지을 때마다 이 글의 해시만 연다
-LEAD_MAX, NOTICE_MAX = 160, 160               # 한마디 밑에 바로 서는 덧말 · 알림의 길이 — 넘으면 「덧붙인 말」로
 
 
 def page_values() -> dict[str, object]:
@@ -68,19 +67,17 @@ def page_script() -> tuple[str, str]:
 # ── 머리 ──────────────────────────────────────────────────────────────────
 
 def head_parts(r: Reading, words: str) -> tuple[str, list[Block]]:
-    """(머리의 날 · 한마디 · 덧말, 머리에 안 선 나머지 글) — 긴 문단과 목록은 머리에 안 세운다. `data-made` 는 창의 스크립트가 이보다 먼저 거둔 표시를 이 창에서 안 쓰는 기준이다."""
+    """(머리의 날 · 한마디 · 덧말, 머리에 안 선 나머지 글) — 제목 밑의 문단에는 이 보고를 덜 믿게 하는 말이 들어 길어도 머리에 다 세우고, 목록 · 표만 안 세운다. `data-made` 는 창의 스크립트가 이보다 먼저 거둔 표시를 이 창에서 안 쓰는 기준이다."""
     ink = r.ink
-    paras = [r.lead, *(" ".join(b.lines) for b in r.rest if b.kind == "para")]
-    near = [x for n, x in enumerate(paras) if x and len(readable(x)) <= (NOTICE_MAX if n else LEAD_MAX)]
     ask = f'<button type="button" class="open-sheet" id="ask-open"{attr(sheet="ask")} aria-pressed="false">{RP.ASK_LABEL}</button>' if ink.ready else ""
     opens = lambda key, name: f'<button type="button" class="open-sheet"{attr(sheet=key)} aria-pressed="false">{name}</button>'  # noqa: E731
     top = (f'<p class="date"><span class="dateline"{attr(made=T.stamp(r.now.astimezone()))}>{html.escape(words)}</span>'
            f'<span class="tools">{opens("seen", SEEN_TITLE)}{ask}{opens("prefs", MENU_TITLE)}</span></p>')
-    lead = f'<p class="lead">{ink.inline(r.lead)}</p>' if r.lead in near else ""
-    notices = "".join(f'<p class="lead notice">{ink.inline(x)}</p>' for x in near if x != r.lead)
+    lead = f'<p class="lead">{ink.inline(r.lead)}</p>' if r.lead else ""
+    notices = "".join(f'<p class="lead notice">{ink.inline(" ".join(b.lines))}</p>' for b in r.rest if b.kind == "para")
     title = ink.inline(r.big, links=not r.main)
     title = f'<button type="button" class="to-lead"{attr(job=r.main)}>{title}</button>' if r.main else title
-    return f"{top}<h1>{title}</h1>{lead}{head_lines(r.rep, r.places)}{notices}", [Block("para", [x]) for x in paras if x and x not in near] + [b for b in r.rest if b.kind != "para"]
+    return f"{top}<h1>{title}</h1>{lead}{head_lines(r.rep, r.places)}{notices}", [b for b in r.rest if b.kind != "para"]
 
 
 # ── 창 전체 ────────────────────────────────────────────────────────────────
@@ -91,9 +88,10 @@ def build(rep: Report, ink: Ink, now: dt.datetime, state: dict, prefs: P.Prefs, 
     r = read(rep, ink, now)
     every, ties = r.every(), r.ties
     link_up(every, ties.timed, r.day)
+    ink.lost_ties = lost_ties(r.places, ties.timed)
     far_dues(r.places, ties.dues, r.day.date, r.days[-1].date)
     head, rest = head_parts(r, date_line(r.day, now))
-    tabs = by_tab(every, ties.timed, now.date(), r.main)
+    tabs = by_tab(every, ties.timed, now.date())
     shown = list({row.place.id: row.place for groups in tabs.values() for _, rows in groups for row in rows}.values())   # 약속이 든 일은 「회의」에도 선다
     known = {p.id: p for p in every}
     pane = (pane_part(shown) + "".join(day_sheet(d, known) for d in r.days) + record_sheet(rep, rest, now, ink) + kept_sheets(rep, r.places, ink) + RP.prefs_part(state, prefs, ink)

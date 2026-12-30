@@ -36,6 +36,9 @@ class Ink:
     named: dict = field(default_factory=dict)       # 이 보고가 링크로 단 분들의 이름 → 그분(`frame_people.named_people`)
     areas: Areas = field(default_factory=Areas)     # 업무 파일이 가른 업무의 갈래(`areas.read`)
     skin: type | None = None                        # 줄 안의 겉 — 안 주면 창의 겉(`WindowSkin`)
+    lost_ties: list = field(default_factory=list)  # 「걸린 약속」에 적었는데 보고에 없는 이름 — 끝 줄 앞에서 경고한다
+    no_wait: list = field(default_factory=list)  # 기한이 있는데 누구 차례인지 안 적힌 카드의 이름
+    no_work: list = field(default_factory=list)  # 메일이 여럿인데 어느 메일의 일인지 안 적힌 카드의 이름
     bad_people: list = field(default_factory=list)  # 꼴이 틀린 사람 칸 — 「이름: 값」 그대로(끝 줄 앞에서 경고한다)
 
     def mail(self, label_html: str, unid: str) -> str:

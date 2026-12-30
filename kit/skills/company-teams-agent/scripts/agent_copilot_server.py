@@ -10,8 +10,6 @@ from __future__ import annotations
 
 import json
 import pathlib
-import subprocess
-import threading
 from typing import Any, BinaryIO
 
 import agent_run as B
@@ -28,15 +26,8 @@ def ask(method: str, given: dict[str, Any]) -> dict[str, Any]:
 
 def _asked(steps: list[tuple[str, dict[str, Any]]], env: dict[str, str], seconds: float) -> list[dict[str, Any]]:
     """한 번 띄워 차례로 시키고 그 답들을 낸다 — 하나라도 거절하면 Failed."""
-    try:
-        proc = subprocess.Popen([*command(), *FLAGS], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=pathlib.Path.home(), env=env,
-                                creationflags=subprocess.CREATE_NO_WINDOW)
-    except OSError as e:
-        raise B.Failed(CANNOT, f"{type(e).__name__} {e}") from None
-    late = threading.Timer(seconds, B.end_tree, (proc,))
-    late.start()
     got = []
-    try:
+    with B.talking([*command(), *FLAGS], CANNOT, pathlib.Path.home(), env, seconds) as proc:
         for n, (name, params) in enumerate([("connect", {}), *steps]):
             body = json.dumps({"jsonrpc": "2.0", "id": n, "method": name, "params": params}).encode()
             proc.stdin.write(b"Content-Length: %d\r\n\r\n%b" % (len(body), body))
@@ -45,12 +36,7 @@ def _asked(steps: list[tuple[str, dict[str, Any]]], env: dict[str, str], seconds
             if not isinstance(answer.get("result"), dict):
                 raise B.Failed(CANNOT, str((answer.get("error") or {}).get("message") or "답 없이 끝났다"))
             got.append(answer["result"])
-        return got[1:]
-    except (OSError, ValueError) as e:
-        raise B.Failed(CANNOT, f"{type(e).__name__} {e}") from None
-    finally:
-        late.cancel()
-        B.end_tree(proc)
+    return got[1:]
 
 
 def squeeze(session: str, env: dict[str, str], model: str) -> None:

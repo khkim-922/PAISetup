@@ -5,7 +5,6 @@
     recorder = Recorder()
     recorder.tick()              # 지켜보는 판마다 — 곧 돌아온다. 웹 Teams 를 여는 일은 제 줄에서 돈다
     recorder.meetings            # 마지막으로 읽은, 내가 연, 하고 있거나 앞둔 회의들(``teams_link.Ahead``) — 제목에 ``NOT_WANTED`` 가 든 것은 빠진다
-    room_known(meeting)          # 그 회의의 방 열쇠 — 아직 못 읽었으면 ""
     recorder.quiet()
     recorder.close()             # 열던 화면은 기다리지 않는다 — 그 화면은 제 손으로 닫히고, 못 적은 회의는 다음에 다시 본다
 
@@ -27,7 +26,7 @@ import teams_web as W
 from agent_intro import owner_name
 from agent_lines import Lines
 from agent_voice import Voice, last_at
-from dispatch_minutes import NOT_WANTED
+from dispatch_minutes_calls import NOT_WANTED
 from dispatch_today import Today
 from teams_body import called_name
 
@@ -102,17 +101,9 @@ def _told(keys: list[str]) -> None:
         B.put(B.RECORDS, key, told=True)
 
 
-def _key(m: L.Ahead) -> str:
-    return f"{m.title} ({m.start:%Y-%m-%d %H:%M})"
-
-
-def room_known(m: L.Ahead) -> str:
-    return B.rows(B.RECORDS).get(_key(m), {}).get("room", "")
-
-
 def _turns_on(m: L.Ahead) -> bool:
     """그 회의를 다시 봐야 하나 — 방 열쇠를 못 읽었거나 켜다 만 것이다."""
-    key = _key(m)
+    key = B.key_of(m)
     row = B.rows(B.RECORDS).get(key, {})
     if "state" in row:
         return False

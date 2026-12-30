@@ -11,6 +11,7 @@ from brief_cards import item_key
 from brief_inline import mails_in
 from brief_kept import Kept, key_at
 from clock import day_words
+from day_names import same_name
 from day_plan import Day, Event, Mark, whole_days
 from frame_card import MEETS, TODO, Card
 from frame_items import Place, whole_span
@@ -22,7 +23,7 @@ from render_ink import SHOW_IN, SHOW_OUT, Ink, appt
 DUE_NAME = "{name} 기한"
 DUE_TITLE = "기한 · "                             # 청받은 기한을 일정에 넣는 카드의 제목 꼴 — 스킬 폴더의 `features/promises.md`
 EVENT_SAID, EVENT_NOW, EVENT_CUT = "내 일정에 든 약속입니다.", "예정된 약속", "일정에서 뺐습니다. 다시 넣지 않습니다."
-ALONE = " 이 보고의 다른 일에는 이 약속의 이름이 없습니다."
+ALONE = " 이 보고에 이 약속에 걸렸다고 적은 일은 없습니다."
 MINE = "내 일정"
 MARK_SAID, MARK_NOW = "이날이 마감입니다. 비서가 미리 만들어 둔 것은 없습니다.", "다가오는 마감"
 
@@ -67,17 +68,8 @@ def clashing(x: Timed, timed: list[Timed]) -> list[Timed]:
     return [y for y in timed if y.job != x.job and not whole_days(y.start, y.end) and y.start < x.end and x.start < y.end]
 
 
-def jobs_by_mail(cards: list[Card]) -> dict[str, str]:
-    """메일 번호 → 그 메일의 일이 선 장. 그 일을 연 메일이 먼저이고, 근거로만 단 메일은 그 메일을 연 일이 없을 때다."""
-    keyed = [(key.upper(), c.id) for c in cards for key in [item_key(c.item)] if key]
-    out: dict[str, str] = {}
-    for ref, job in [*keyed, *((ref, c.id) for c in cards for ref in mails_in(c.words()))]:
-        out.setdefault(ref, job)
-    return out
-
-
 def event_said(key: str, alone: bool = False) -> str:
-    """일정 하나의 장에 설 글 — 비서가 넣어 둔 것(`key`)이면 빼신 뒤의 말도, 이 약속의 이름을 적은 일이 없으면(`alone`) 그렇다는 말도 든다."""
+    """일정 하나의 장에 설 글 — 비서가 넣어 둔 것(`key`)이면 빼신 뒤의 말도, 이 약속에 걸렸다고 적은 일이 없으면(`alone`) 그렇다는 말도 든다."""
     return f'<p class="say"{appt(key, SHOW_IN)}>{EVENT_SAID}{ALONE if alone else ""}</p>' + (f'<p class="say"{appt(key, SHOW_OUT)} hidden>{EVENT_CUT}</p>' if key else "")
 
 
@@ -97,18 +89,18 @@ def mark_place(n: int, m: Mark, key: str, now: dt.date, ink: Ink) -> Place:
 
 
 def tied(places: list[Place], cards: list[Card], kept: list[Kept], day: Day, now: dt.date, ink: Ink) -> Ties:
-    """날에 걸린 것들과 저마다 여는 장. 때가 같은 회의와 일정은 한 번만 서고(넣으실 일정과 때가 같은 일정은 겹치는 약속이라 함께 선다), 기한을 알리는 일정과 「마감:」 줄은
+    """날에 걸린 것들과 저마다 여는 장. 때가 같고 이름이나 연 메일도 같은 회의와 일정은 한 번만 선다 — 때만 같으면 겹치는 약속이라 함께 선다. 기한을 알리는 일정과 「마감:」 줄은
     같은 날의 그 일의 기한과 같은 말이라 하나만 선다."""
-    by_mail, out = jobs_by_mail(cards), Ties()
+    opened = {c.id: key.upper() for c in cards if (key := item_key(c.item))}      # 일 → 그 일을 연 메일. 근거로만 단 메일은 안 잇는다 — 딴 일의 마감이 그 장으로 열린다
+    by_mail, out = {mail: job for job, mail in reversed(opened.items())}, Ties()
     job_of = lambda src: next((by_mail[ref] for ref in mails_in(src) if ref in by_mail), "")  # noqa: E731
     puts = [(p, x) for p in places for x in p.puts]
     alarms = [x for x in puts if x[1].words.startswith(DUE_TITLE)]
     meets = [Timed(*p.span, p.name, p.id, optional=p.optional) for p in places if p.span and p.tab == MEETS]
-    taken = {(x.start, x.end) for x in meets}
     for n, e in enumerate(day.events, 1):
-        if (e.start, e.end) in taken:
-            continue
         job, key = job_of(e.src), key_at(kept, e.start, e.words)
+        if any((x.start, x.end) == (e.start, e.end) and (same_name(x.words, e.words) or x in meets and opened.get(x.job) in mails_in(e.src)) for x in [*meets, *out.timed]):
+            continue
         out.alone += [] if job else [event_place(n, e, key, ink)]
         out.timed.append(Timed(e.start, e.end, e.words, job or f"e{n}", appt=key))
     out.timed = [*meets, *(Timed(x.start, x.end, x.words, p.id, new=True, appt=x.key) for p, x in puts if (p, x) not in alarms), *out.timed]
@@ -120,8 +112,9 @@ def tied(places: list[Place], cards: list[Card], kept: list[Kept], day: Day, now
         key = "" if job else key_at(kept, m.date, m.words)   # 카드가 드는 기한은 일정의 표시를 빼셔도 남는다
         out.alone += [] if job else [mark_place(n, m, key, now, ink)]
         out.dues.append(Due(m.date, m.words, job or f"m{n}", appt=key))
-    said = {(x.date, x.job) for x in out.dues}
+    said = {(x.date, x.job) for x in out.dues if not x.told}
     out.dues += [Due(p.deadline, DUE_NAME.format(name=p.name), p.id, name=p.name) for p in places if p.deadline and (p.deadline, p.id) not in said]
-    named = {p.deadline for p in places if p.deadline}
-    out.dues += [Due(x.start.date(), DUE_NAME.format(name=name), p.id, name=name) for p, x in alarms if x.start.date() not in named for name in [x.words.removeprefix(DUE_TITLE)]]
+    one_job = lambda p, name, q: p.id == q.id or opened.get(p.id, p.id) == opened.get(q.id) or same_name(name, q.name)  # noqa: E731
+    out.dues += [Due(x.start.date(), DUE_NAME.format(name=name), p.id, name=name) for p, x in alarms for name in [x.words.removeprefix(DUE_TITLE)]
+                 if not any(q.deadline == x.start.date() and one_job(p, name, q) for q in places)]
     return out

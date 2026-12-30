@@ -2,7 +2,8 @@
 
 부르는 꼴::
 
-    line = row(m, who, most)      # 언제 · 누가 · 무엇에 답장했나 · 글 · 함께 온 것
+    line = row(m, who, most)      # 언제 · 누가 · 그리고 told
+    text = told(m)                # 무엇에 답장했나 · 글 · 함께 온 것 — ``most`` 를 주면 글마다 그 글자 수까지
 """
 
 from __future__ import annotations
@@ -18,18 +19,22 @@ REPLIES = "「{preview}」에 답장: "
 PREVIEW_CHARS = 60
 
 
-def cut(text: str, most: int) -> str:
-    return text if len(text) <= most else f"{text[:most].rstrip()} …(뒤 {len(text) - most}자 줄임)"
+def cut(text: str, most: int | None) -> str:
+    return text if most is None or len(text) <= most else f"{text[:most].rstrip()} …(뒤 {len(text) - most}자 줄임)"
 
 
-def _beside(m: T.Message, most: int) -> list[str]:
+def _beside(m: T.Message, most: int | None) -> list[str]:
     """친 말 말고 함께 온 것의 줄들."""
     return [*([BOXED.format(text=cut(m.boxed, most))] if m.boxed else []), *([PICTURED] if m.pictured else []),
             *([NAMES.format(names=" · ".join(name for name, _ in m.files))] if m.files else [])]
 
 
-def row(m: T.Message, who: str, most: int) -> str:
+def told(m: T.Message, most: int | None = None) -> str:
     """글 하나는 한 줄이다 — 줄을 바꿔 적은 글이 남의 줄로 읽히지 않게."""
     said = " ".join(" ".join(filter(None, (cut(m.words, most), *_beside(m, most)))).split())
     preview = " ".join(m.preview.split())
-    return f"({R.stamp(m.at)} {who}) {REPLIES.format(preview=cut(preview, PREVIEW_CHARS)) if preview else ''}{said or UNREAD}"
+    return f"{REPLIES.format(preview=cut(preview, PREVIEW_CHARS)) if preview else ''}{said or UNREAD}"
+
+
+def row(m: T.Message, who: str, most: int) -> str:
+    return f"({R.stamp(m.at)} {who}) {told(m, most)}"

@@ -1,4 +1,4 @@
-"""보고를 짓기 앞서 챙긴 메일 · 첨부 · 휴가를 적어 두고 꺼내 준다 — 어떤 메일을 「사용자께 온 말」로 치나(받는 사람 칸 · 사람이 보냄 · 스무 분 미만) · 한 판에 메일 몇 통까지 읽나 · 챙긴 것을 몇 시간까지 믿나 · 그때가 휴가인가가 여기서
+"""보고를 짓기 앞서 챙긴 메일 · 첨부 · 휴가를 적어 두고 꺼내 준다 — 어떤 메일을 「사용자께 온 말」로 치나(받는 사람 칸) · 어떤 메일의 첨부를 미리 안 여나(스무 분 이상이 함께 받음 · 시스템이 보냄) · 한 판에 메일 몇 통까지 읽나 · 챙긴 것을 몇 시간까지 믿나 · 그때가 휴가인가가 여기서
 정해진다. 챙기는 일은 `ahead` 가 한다. 그때 누가 쉬시나도 여기에 묻는다(`Ahead.my_leave` · `Ahead.leave_of`)."""
 
 from __future__ import annotations
@@ -18,12 +18,13 @@ from senders import SHUT, name_of
 
 SHELF, RECORD = "ahead", "ahead.json"            # 사용자 폴더 안의 자리 · 챙긴 것의 기록
 TO_ME = "받는 사람"                              # 메일 손이 대는 받으신 칸 — 참조 · 배포 목록과 가른다
-MANY = 20                                       # 이만큼 이상이 함께 받은 메일은 알림이다 — 사용자께 온 말로 안 센다
+MANY = 20                                       # 이만큼 이상이 함께 받은 메일은 돌린 글이다 — 첨부를 미리 안 열고, 약속을 저절로 안 넣는다
 MAILS_MOST = 120                                # 한 판에 읽는 메일
 TEXT_MOST = 20000                               # 메일 하나에서 남기는 글자
 GOOD_FOR = dt.timedelta(hours=6)                # 챙긴 것을 보고의 마무리가 믿는 동안
 MACHINE = re.compile(r"no-?reply|do-?not-?reply|(?:^|[-._<])(?:notice|admin|system|newsletter|webmaster|mailer|alarm|security|help(?:desk)?)[-._]?[^@]*@", re.I)
-DECOR = re.compile(r"^image\d+\.\w+$|\.(?:ics|vcf)$", re.I)   # 서명 그림 · 초대 조각 — 읽을 첨부가 아니다
+DECOR = re.compile(r"^image\d{3}\.\w+$|\.(?:ics|vcf)$", re.I)   # Outlook 이 글 속 그림에 붙이는 이름(세 자리 수) · 초대 조각 — 읽을 첨부가 아니다. 휴대폰 사진은 `image0.jpeg` 꼴이라 첨부로 센다
+NOT_AHEAD = "여럿이 함께 받았거나 시스템이 보낸 메일이라 열지 않았습니다"   # 미리 안 여는 첨부의 까닭
 
 
 @dataclass
@@ -56,14 +57,24 @@ class Mail:
 
     @property
     def mine(self) -> bool:
-        """사용자께 온 말인가 — 받는 사람 칸으로 왔고, 사람이 보냈고, 여럿에게 돌린 알림이 아니다."""
-        return self.role == TO_ME and not MACHINE.search(self.sender) and len(self.people or ()) < MANY
+        """사용자께 온 말인가 — 받는 사람 칸으로 왔다. 함께 받은 분이 많아도 그렇다."""
+        return self.role == TO_ME
+
+    @property
+    def machine(self) -> bool:
+        """시스템의 주소에서 왔나 — 보고에 줄마다 설 일은 아니고, 안 선 것은 「훑고 넘긴 메일」이 이름을 댄다."""
+        return bool(MACHINE.search(self.sender))
+
+    @property
+    def spread(self) -> bool:
+        """돌린 글인가 — 시스템이 보냈거나 여럿이 함께 받았다. 첨부를 미리 안 연다."""
+        return self.machine or len(self.people or ()) >= MANY
 
 
 @dataclass
 class Ahead:
     """챙긴 것 — 어느 때부터 · 언제 시작했나 · 메일들 · 휴가와 그 가운데 못 읽은 것의 말(내 것 `mine_why` · 남의 것까지 `away_why`) · 나(이름 · 주소) ·
-    넘쳐 못 읽은 메일 수 · 못 챙긴 까닭 · 메일을 다 읽었나 · 다 됐나."""
+    넘쳐 못 읽은 메일 수 · 글을 못 읽은 메일의 번호 · 못 챙긴 까닭들 · 메일을 다 읽었나 · 다 됐나."""
     since: str = ""
     started: str = ""
     mails: list[Mail] = field(default_factory=list)
@@ -73,6 +84,7 @@ class Ahead:
     away_why: str = ""
     me: dict = field(default_factory=dict)
     skipped: int = 0
+    unread: list[str] = field(default_factory=list)
     why: str = ""
     read: bool = False                           # 메일의 글을 다 읽었나 — 첨부를 받기 전에 선다
     listed: bool = False                         # 메일을 다 읽고 첨부를 다 받았나 — 이때부터 무엇이 급한지 안다
@@ -81,6 +93,11 @@ class Ahead:
     def of(self, unid: str) -> Mail | None:
         """그 번호의 메일 — 안 챙겼으면 None."""
         return next((m for m in self.mails if m.unid == unid.upper()), None)
+
+    def stuck(self, why: str) -> None:
+        """못 챙긴 까닭 하나를 더한다 — 앞의 까닭을 안 덮고, 같은 까닭은 한 번만 선다."""
+        if why not in self.why:
+            self.why = " · ".join(filter(None, (self.why, why)))
 
     def take_leaves(self) -> None:
         """오늘부터 걸린 휴가를 읽는다 — 못 읽은 것이 하나라도 있으면 까닭을 남긴다(「휴가인 분이 없다」가 아니다). 내 것에서 멈췄으면 같은 앱인 남의 것도 안 묻는다."""
@@ -135,8 +152,8 @@ def place_of(folder: pathlib.Path, unid: str) -> pathlib.Path:
 
 
 def may_open_now(why: str, ecm: bool) -> bool:
-    """그때는 못 열었어도 지금은 열릴 수 있는 까닭인가 — 모르던 주소 · 꺼 두신 문서함 · 없던 로그인은 그사이 바뀐다."""
-    return why in SHUT.values() or (ecm and why.startswith((ECM_SHUT, NO_LOGIN)))
+    """그때는 못 열었어도 지금은 열릴 수 있는 까닭인가 — 모르던 주소 · 꺼 두신 문서함 · 없던 로그인은 그사이 바뀌고, 미리 안 연 것은 고르면 연다."""
+    return why in (*SHUT.values(), NOT_AHEAD) or (ecm and why.startswith((ECM_SHUT, NO_LOGIN)))
 
 
 def opened_ahead(folder: pathlib.Path, place: pathlib.Path, unid: str, ecm: bool) -> list[Doc]:

@@ -37,8 +37,9 @@ whether its receiver gets their text ahead of the prompt or reads the path.>
   the draft lane that goes before the engine, SKILL.md §1>
 - Weight: <deep — name the judgment the lane must make that this envelope leaves open | errand — the envelope has decided
   what, where and how it is measured, even when the lane builds new files (SKILL.md §1 「무게」)>
-- Review: <triage — the lane decides when its change is done, by the three questions in `lanes/build.md` 「Review」 | yes · no —
-  you already asked them for this work; name the one that decided ("it edits code" is not one). For triage or yes, write here
+- Review: <after the shape — what this lane builds is new to the person and an acceptance lane judges it (its Stage is
+  "new"): the shape is judged first, and the lane reviews once after that | triage — the lane decides when its change is done, by the three questions in `lanes/build.md` 「Review」 | yes · no —
+  you already asked them for this work; name the one that decided ("it edits code" is not one). For any of these but no, write here
   the call from the 「리뷰」 line of `carriers.py <tool>`. Where that line gives the review to the parent, write "no in-lane
   review: the parent runs its own harness's review feature on this tree after harvest">
 - Carrier · model: <e.g. Claude subagent · sonnet | agy | Codex --write — chosen by SKILL.md §1 「맡길 곳」. The lane only reads
@@ -61,8 +62,10 @@ whether its receiver gets their text ahead of the prompt or reads the path.>
   here as a path with the tree it measured: a lane re-runs whatever it is not handed>
 - Tools you have: <shell · edit · probes — whatever the work needs to test its own claims. A lane without hands reports guesses as findings; what the fence blocks is state change outside ownership, never writing itself. If the repository's gate runner stamps the tree, name it here (seed runner: `--run-gates --only <name>`) — a check file called directly leaves no stamp and the push re-measures>
 - Work directory: <path> — it is the fence; nothing outside it changes
-- Kinds of work: <every kind this lane does, `·` between them, or "none" — `scripts/skill_kinds.py` prints the kinds with
-  their skills, and `--skills envelope` loads exactly those>
+- Kinds of work: <every kind this lane does, `·` between them, or "none" — the lookup (`scripts/carriers.py`) prints
+  the kinds with their skills — choose from that output, no second lookup. Choose kinds first and
+  every kind the lane may touch: a skill you leave out is one the lane cannot use, and that costs more than one it does not
+  open. Then add a skill by name or drop one with a leading `-`. `--skills envelope` loads exactly what this line says>
 
 ## Acceptance (Kind acceptance only — in place of Task to Materials)
 <Parent: this lane sits in the owner's seat. It gets the finished form and the running product, nothing else. Do not paste
@@ -71,6 +74,8 @@ done looks there and nowhere else. When to launch it: SKILL.md §3. When again: 
 - Finished form: <the same one or two lines the build lanes got, verbatim — what the person sees and does when the whole
   work is done, at the level people customarily expect of a finished one>
 - The owner's own bar: <bar lines the owner set for this product, beyond the one in the kind file — or delete this line>
+- Stage: <new — nobody has used what was built yet, even when the product around it is old | in use — the person already works
+  with it and this work changed it. It sets what the lane looks at first; the lane cannot tell from the screen>
 - Reach it here: <URL, command to start it, or path — the lane starts it itself if it must>
 - Enter as: <the account or role the person would use — test values only, from the project's own seed or fixture files>
 - Tools you have: <browser · screen · shell — whatever using it as the owner takes>

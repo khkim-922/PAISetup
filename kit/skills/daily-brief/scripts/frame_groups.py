@@ -1,4 +1,4 @@
-"""왼쪽 목록을 묶는 법과 줄의 차례를 정한다 — 하실 일과 기다리는 답은 업무로 급한 것부터, 회의는 날로, 소식은 적힌 묶음으로 가르고, 「사람」 · 「조직」으로 바꿔 묶으며, 묶음의 머리를 세울 최소 줄 수와 이름을 몇 분까지 쓰나도 여기서 정한다. 묶는 법은
+"""왼쪽 목록을 묶는 법과 줄의 차례를 정한다 — 하실 일과 기다리는 답은 업무로 묶어 적힌 차례대로, 회의는 날로, 소식은 적힌 묶음으로 가르고, 「사람」 · 「조직」으로 바꿔 묶으며, 묶음의 머리를 세울 최소 줄 수와 이름을 몇 분까지 쓰나도 여기서 정한다. 묶는 법은
 차례와 둘째 줄의 앞머리만 바꾼다. 파일 · 망에 닿지 않는다."""
 
 from __future__ import annotations
@@ -73,15 +73,9 @@ def marked(p: Place, words: str) -> str:
 
 # ── 탭 안의 묶음 ───────────────────────────────────────────────────────────
 
-def urgency(p: Place, lead: str = "") -> tuple[int, dt.date]:
-    """급한 차례 — 오늘의 한마디가 말하는 일(`lead`), 기한이 지난 일, 날이 이른 일, 날이 없는 일, 벌써 끝난 일."""
-    return (3 if p.gone else -1 if p.id == lead else 0 if p.late else 1 if p.due_day else 2, p.due_day or dt.date.max)
-
-
-def by_area(places: list[Place], lead: str = "") -> list[Group]:
-    """업무의 갈래로 — 가장 급한 일이 든 갈래부터, 갈래 안에서도 급한 것부터. 갈래에 안 드는 일은 「그 밖의 일」, 지난 보고 뒤 끝난 것은 맨 끝이다. 줄이 적거나 갈래가 하나면 머리 없이 선다."""
-    order = sorted(places, key=lambda p: urgency(p, lead))
-    left, gone = [p for p in order if not p.gone], [p for p in order if p.gone]
+def by_area(places: list[Place]) -> list[Group]:
+    """업무의 갈래로 — 받은 차례가 곧 줄의 차례이고, 갈래는 먼저 나온 것부터다. 갈래에 안 드는 일은 「그 밖의 일」, 지난 보고 뒤 끝난 것은 맨 끝이다. 줄이 적거나 갈래가 하나면 머리 없이 선다."""
+    left, gone = [p for p in places if not p.gone], [p for p in places if p.gone]
     named = list(dict.fromkeys(p.area for p in left if p.area))
     heads = [*named, ""] if len(left) >= AREA_ROWS and len(named) >= AREA_MIN else []
     out = [(Head(name or OTHER_AREA, rest=not name, press=bool(name)), [plain_row(p) for p in left if p.area == name]) for name in heads] or [(Head(""), [plain_row(p) for p in left])]
@@ -103,12 +97,12 @@ def by_kind(places: list[Place]) -> list[Group]:
     return [(Head("" if x in (NEWS, PASSED) else x), [plain_row(p) for p in places if p.group == x]) for x in order]
 
 
-def by_tab(places: list[Place], timed: list[Timed], made: dt.date, lead: str = "") -> dict[str, list[Group]]:
-    """탭마다의 목록 — 하실 일과 기다리는 답은 업무의 갈래로, 회의는 날로(`timed` 가운데 다른 탭의 일이 든 약속까지), 소식은 적힌 묶음으로. `lead` 는 오늘의 한마디가 말하는 일의 장이다."""
+def by_tab(places: list[Place], timed: list[Timed], made: dt.date) -> dict[str, list[Group]]:
+    """탭마다의 목록 — 하실 일과 기다리는 답은 업무의 갈래로, 회의는 날로(`timed` 가운데 다른 탭의 일이 든 약속까지), 소식은 적힌 묶음으로."""
     mine = {tab: [p for p in places if p.tab == tab] for tab in TABS}
     known = {p.id: p for p in places}
     meets = [*map(plain_row, mine[MEETS]), *(meet_row(known[x.job], x) for x in timed if (p := known.get(x.job)) and p.tab != MEETS and (x.appt or not x.new))]
-    return {tab: by_area(ps, lead) if tab in (TODO, WAITS) else by_day(meets, made) if tab == MEETS else by_kind(ps) for tab, ps in mine.items()}
+    return {tab: by_area(ps) if tab in (TODO, WAITS) else by_day(meets, made) if tab == MEETS else by_kind(ps) for tab, ps in mine.items()}
 
 
 # ── 걸린 분으로 · 조직으로 ──────────────────────────────────────────────────

@@ -28,7 +28,7 @@ TITLE_MOST, PASSED_MOST, SHORT_MOST = 40, 40, 80                 # 제목의 글
 def count(rows: list[str], ahead: Ahead, odd: dict[str, dict], made_by: str = "", rules: str = "", settled: frozenset[str] = frozenset()) -> list[str]:
     """빠진 메일과 못 연 첨부, 무엇이 지었나(`made_by` — 알릴 것이 있을 때), 규정을 못 봤다는 말(`rules` — `RULES_HEAD` 로 시작한다)을 그 절에 적는다. 전에 저절로 일정에 넣어 끝난 메일(`settled`)은 빠진 것이 아니다. 모르는 주소의 메일(`odd` — `senders.strange`)은 링크 없이 주소로 댄다. `rows` 를 고친다. 모델에게 할 말들을 낸다."""
     text = "\n".join(rows)
-    left = [m for m in missing(text, ahead) if m.unid not in settled]
+    left, kin = ([m for m in some if m.unid not in settled] for some in missing(text, ahead))
     files = [(m, d) for m in ahead.mails if m.mine and not m.late for d in m.docs]
     waits = [(m, d) for m in ahead.mails if m.mine for d in m.docs if d.waits]
     shut = [(m, d) for m, d in files if not d.text and not d.waits]
@@ -44,6 +44,8 @@ def count(rows: list[str], ahead: Ahead, odd: dict[str, dict], made_by: str = ""
     passed(rows, ahead)
     said = [f"경고: 사용자 앞으로 온 메일 {len(left)}통이 보고에 없다 — " + " · ".join(f"{m.who} 「{title(m)}」 {m.unid}" for m in left)
             + ". 챙기실 것이 있으면 카드로 올리고, 아니면 왜 안 올렸는지 한 줄로 적은 글로 이 명령을 한 번 더 부른다"] if left else []
+    if kin:
+        said.append("알림: 같은 제목의 다른 메일만 보고에 섰다 — " + " · ".join(f"{m.at} {m.who} 「{title(m)}」 {m.unid}" for m in kin) + ". 여기서 바뀐 것(기한 · 숫자 · 답)이 그 카드에 들었나 본다")
     return said
 
 
@@ -85,11 +87,12 @@ def passed(rows: list[str], ahead: Ahead) -> None:
     R.add_items(rows, PASSED, [[f"- **{PASSED} {len(left)}통**" + (f" — {kinds}" if kinds else ""), *(f"  - {m.who} 「{title(m)}」" for m in left[:PASSED_MOST]), *more]])
 
 
-def missing(text: str, ahead: Ahead) -> list[Mail]:
-    """보고에 링크로 안 선 메일(지난 보고가 못 본 첨부가 이제 열린 메일도 센다) — 같은 제목으로 오간 다른 메일이 섰으면 그 이야기는 선 것이다."""
+def missing(text: str, ahead: Ahead) -> tuple[list[Mail], list[Mail]]:
+    """보고에 링크로 안 선 메일(지난 보고가 못 본 첨부가 이제 열린 메일도 센다) — (그 이야기가 아예 안 선 것, 같은 제목의 다른 메일만 선 것). 뒤엣것에 새 사실이 들었나는 모델이 읽는다. 시스템이 보낸 메일은 안 센다 — 결재 알림처럼 제 줄로 서거나, `passed` 가 이름을 댄다."""
     stood = {u.upper() for u in re.findall(UNID_HEX, text)}
     told = {bare(m.title) for m in ahead.mails if m.unid in stood}
-    return [m for m in ahead.mails if m.mine and (not m.late or any(d.text for d in m.docs)) and m.unid not in stood and bare(m.title) not in told]
+    out = [m for m in ahead.mails if m.mine and not m.machine and (not m.late or any(d.text for d in m.docs)) and m.unid not in stood]
+    return [m for m in out if bare(m.title) not in told], [m for m in out if bare(m.title) in told]
 
 
 def said_on_cards(rows: list[str], unseen: list[tuple[Mail, Paper, str]]) -> None:

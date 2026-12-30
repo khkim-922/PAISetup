@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pathlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import opened as OP
 import senders as SD
@@ -26,9 +26,11 @@ CLOSED = "열지 못했습니다"
 
 @dataclass
 class File(OP.Doc):
-    """첨부 하나 — `Doc` 의 칸에, 문서함 열쇠와 오래 걸려 아직 안 열었나(못 연 것이 아니다)."""
+    """첨부 하나 — `Doc` 의 칸에, 문서함 열쇠와 메일이 붙인 이름(파일로 남긴 이름이 다를 수 있다) · 묶음을 지은 뒤에 열었으면 그때 · 오래 걸려 아직 안 열었나(못 연 것이 아니다)."""
     key: str = ""
     waits: bool = False
+    raw: str = ""
+    opened: str = ""
 
 
 def refused(folder: pathlib.Path, senders: list[str]) -> list[str]:
@@ -43,7 +45,7 @@ def taken(folder: pathlib.Path, place: pathlib.Path, unid: str, *, ecm: bool = T
     if ahead := opened_ahead(folder, place, unid, ecm):
         return [File(**vars(d)) for d in ahead]
     paths, keys = OP.received(place, unid)
-    return [received(place, p, later) for p in paths] + [
+    return [replace(received(place, p, later), raw=raw) for p, raw in paths.items()] + [
         File(n, why=OP.ECM_SHUT) if not ecm else File(n, key=k, waits=True) if later else opened(place, n, k) for n, k in keys]
 
 

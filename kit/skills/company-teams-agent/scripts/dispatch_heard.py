@@ -3,8 +3,9 @@
 
 부르는 꼴::
 
-    Heard(answer="…")               # 방에 놓을 답 · Heard(doing="…") 지금 하는 일 · Heard(failed="…") 못 마친 까닭 · Heard(session="…") 도구가 지은 대화의 번호
+    Heard(answer="…")               # 방에 놓을 답 · Heard(said="…") 대화가 한 말(끝 글인지는 아직 모른다) · Heard(doing="…") 지금 하는 일 · Heard(failed="…") 못 마친 까닭 · Heard(session="…") 도구가 지은 대화의 번호
     stage(name, given)              # 부른 도구의 이름과 받은 값 → 「회사 메일을 다루는 중」
+    SPENT                           # 회사 API 의 이번 달 예산이 다 찼다 — 그것을 알아보는 꼴과 방에 할 말
 
 도구가 적어 온 설명은 안 쓴다 — 영어이거나 프로그램 이름이라 읽는 분께 뜻이 없다.
 """
@@ -15,6 +16,9 @@ import json
 import re
 from typing import Any, NamedTuple
 
+import gateway_ask as GA
+
+SPENT = (re.compile(GA.SPENT), "회사 API 의 이번 달 예산이 다 차서 지금은 답할 수 없습니다. Copilot 을 쓰시면 PC 의 대화창에서 「Teams 에이전트 Copilot 으로 바꿔 줘」라고 하시면 됩니다")
 SKILL = re.compile(r"skills[\\/]+([a-z0-9-]+)")
 # 회사 손 — 스킬의 폴더 이름 → 그 일. 표에 없는 스킬은 도구의 갈래(``KINDS``)로 말한다
 HANDS = {"company-mail": "회사 메일을 다루는 중", "mailbox-scan": "메일함을 살피는 중", "mailbox-work": "메일로 업무를 파악하는 중", "company-calendar": "일정을 다루는 중",
@@ -39,6 +43,7 @@ class Heard(NamedTuple):
     answer: str | None = None
     failed: str = ""
     session: str = ""
+    said: str = ""
 
 
 def stage(name: str, given: Any) -> str:
