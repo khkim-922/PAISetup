@@ -1,5 +1,5 @@
-"""일정 보기 · 찾기 · 넣기 · 고치기 · 지우기의 인자와 답을 짓는다 — 다 비는 때의 셈(근무 구간 · 주말 · 공휴일 · 하루 종일), 기한 알림의 길이와 자리, 겹침과 확인 열쇠, 찾는 기간, 막거나 끝난 뒤의 말, 아직 안 되는 것(반복 넣기 · 참석 답 · 알림)과 반복 · 초대를 안 지우는 까닭의 말, Teams 회의 예약 창에 채울 것이
-여기서 정해지고, 앱에 묻고 보내는 것은 `agenda_reader` · `agenda_changes` 가 한다.
+"""일정 보기 · 찾기 · 넣기 · 고치기 · 지우기의 인자와 답을 짓는다 — 다 비는 때의 셈(근무 구간 · 주말 · 공휴일 · 하루 종일), 기한 알림의 길이와 자리, 겹침과 확인 열쇠, 찾는 기간, 막거나 끝난 뒤의 말, 아직 안 되는 것(반복 넣기 · 참석 답 · 알림)과 반복 · 초대를 안 지우는 까닭의 말, Teams 회의 예약 창에 채울 것과 Teams 회의 보내기의 판과 열쇠가
+여기서 정해지고, 앱에 묻고 보내는 것은 `agenda_reader` · `agenda_changes` · company-teams 의 `teams_web` 이, 보낸 Teams 회의를 다시 읽고 고치고 취소하는 판은 `teams_change` 가, 자동 기록을 켜는 것은 company-teams 의 `teams_record` 가 한다.
 
 부르는 꼴 — 하위 명령 · 인자 · 종료 값의 지도는 ``python -X utf8 -I company_calendar.py --help`` 가 아래 표(STARTS · CHANGES · ENDS ·
 READS)에서 낸다. ``--url`` 이 없으면 ``CALENDAR_URL`` → 남긴 주소 → 잰 기본(``agenda.DEFAULT_APP_URL``)이고, 어느 주소로 서든 일정함 목록이 대는
@@ -21,8 +21,12 @@ READS)에서 낸다. ``--url`` 이 없으면 ``CALENDAR_URL`` → 남긴 주소 
 그 분 이상 함께 비는 때(``slots``)와 시각을 짐작해 센 줄(``assumed``) · 일정함을 못 본 사람(``unseen``) · 사람에게 할 말(``word``).
 어느 줄을 어떻게 세나는 ``free_of``. ``--people-file`` 을 주면 show 가 ``people``(그 일정함으로 본 사람 ``seen`` · 공유받지 않아 못 본
 사람 ``unseen`` · 할 말)을 더 낸다 — 사람을 일정함에 잇는 법은 ``people_books``. preview 는 ``state``(ready · already) · ``key`` 와 상한에서 잘린 칸의 말 ``cut`` 을, 넣기 · 지우기는 ``state`` 와 사람에게 할 말 · 다음 걸음이 든
-``state_word`` 를 낸다. teams-meeting 은 세션 없이 돈다(일정 앱에 안 닿는다) — ``state``(opened) · 연 주소(``link``) · 채운 칸(``form``) ·
-어디에 열었나(``where``) · ``state_word`` 를 낸다.
+``state_word`` 를 낸다. teams-meeting 은 ``--window`` 면 창만 띄우고 세션 없이 돈다(일정 앱에 안 닿는다) — ``state``(opened) · 연 주소(``link``) · 채운 칸(``form``) ·
+어디에 열었나(``where``) · ``state_word`` 를 낸다. 깃발이 없거나 ``--send`` 면 손이 그 창을 웹 Teams 에서 보낸다(형제 스킬 company-teams 의 ``teams_web.send_meeting``) —
+``state``(ready · sent · sent_unseen · already · moved · unsure) · 보낼 판(``form``) · 자동 기록을 켜나(``record_plan``) · ``key``(ready · moved)를 낸다. 회의가
+잡힌 답(sent · sent_unseen · already)은 Teams 가 든 칸(``teams`` — ``teams_change.read``)과 자동 기록의 끝(``record`` 의 state · say)을 싣는다. 보낼 때만 내 일정함을 읽어 세션을 쓴다.
+``--look`` · ``--change`` · ``--cancel`` 은 보낸 회의 한 건을 웹 Teams 의 일정 화면에서 다시 읽고 · 고치고 · 취소한다(``teams_link.fix``) — 일정 앱의 세션은 안 쓴다. 내는 것은
+``teams_change`` 의 머리말이 든다.
 """
 
 from __future__ import annotations
@@ -30,11 +34,14 @@ from __future__ import annotations
 import argparse
 import collections
 import functools
+import html
+import importlib
 import json
 import os
 import pathlib
 import re
 import sys
+import time as timer
 import urllib.parse
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
@@ -73,7 +80,6 @@ TEAMS_RELAY_HEAD = TEAMS_ORIGIN + "/dl/launcher/launcher.html?url="
 TEAMS_RELAY_PATH = "/_#"
 TEAMS_RELAY_TAIL = "&type=meeting&deeplinkId=" + "0" * 36 + "&directDl=true&msLaunch=true&enableMobilePage=true"
 TEAMS_URL_MOST = 8188                     # Teams 회의 창 주소의 글자 수 한도(넘으면 창을 안 연다)
-TEAMS_SINK_ENV = "TEAMS_LINK_SINK"        # 시험장이 채운다 — 차면 창을 안 열고 그 파일에 연 주소를 한 줄 적는다
 ADDRESS = re.compile(r"[^@\s,;<>\"'()]+@[^@\s,;<>\"'()]+\.[^@\s,;<>\"'().]+")   # 참석자 주소의 꼴(fullmatch) — 앞 · @ · 점 든 도메인
 
 
@@ -121,8 +127,8 @@ NOT_YET = {
     "remind": NotYet("알림(메일 · 팝업) 걸기", f"알림은 상세 화면에만 있고 회사에서 아직 안 쟀다(울리는 것은 그 시각이 와야 잰다). {ON_SCREEN}",
                      (("--remind", {"metavar": "분"}),)),
     "invite": NotYet("참석자 · 참조자 부르기 · 메일 알림", "이 손은 참석자 칸을 늘 비워 누구에게도 알림이 안 간다. 사람들과 만나는 회의는 스킬 company-meeting-room 으로 "
-                     "회의실과 함께 잡는다(참석자에게 안내가 간다). 회의실 없이 영상 회의로 부를 것이면 teams-meeting 으로 Teams 회의 예약 창을 "
-                     "채워 띄운다(보내기는 사람이 누른다)",
+                     "회의실과 함께 잡는다(참석자에게 안내가 간다). 회의실 없이 영상 회의로 부를 것이면 teams-meeting 으로 "
+                     "손이 초대를 보낸다",
                      (("--to", {"nargs": "*", "metavar": "메일"}),)),
     "shared": NotYet("공유받은 일정함에 넣기 · 지우기", f"공유받은 일정함은 읽기만 한다. {ON_SCREEN}", (("--who", {"action": "append", "metavar": "이름"}),)),
     "reply": NotYet("참석 답(수락 · 거절)", f"답하면 초대한 분께 알림이 가 회사에서 아직 안 쟀다. 초대 메일이나 {SCREEN}에서 사람이 한다"),
@@ -157,7 +163,7 @@ KEEP_WORDS = {
     "repeat": "반복 일정입니다 — 고치기 · 지우기가 그날 하나에만 드는지 아직 확인하지 않아 여기서는 하지 않습니다. 회사 일정 화면에서 해 주세요",
     "all_day": "하루 종일 일정입니다 — 시각을 옮기거나 시각 있는 일정으로 바꾸는 것은 여기서 하지 않습니다(제목 · 장소 고치기 · 지우기는 합니다). 회사 일정 화면에서 해 주세요",
     "locked": "고칠 수 있는 일정으로 읽히지 않았습니다 — 일정 앱이 막은 것인지 그 표시를 못 알아본 것인지 가리지 못해 여기서는 고치거나 지우지 않습니다. 회사 일정 화면에서 해 주세요",
-    "shared": "다른 일정함(공유받은 것 · Teams)의 일정입니다 — 여기서는 읽기만 합니다",
+    "shared": "다른 일정함(공유받은 것 · Teams)의 일정입니다 — 이 줄로는 읽기만 합니다. 직접 여신 Teams 영상 회의면 고치거나 취소해 드릴 수 있습니다",
     "no_doc": "일정 줄에 문서 열쇠가 없어 그 일정을 열어 보지 못했습니다 — 참석자가 있는지 몰라 여기서는 고치지 않습니다. 회사 일정 화면에서 고쳐 주세요",
     "guests": "참석자 · 참조자가 든 일정입니다 — 고치거나 지우면 그분들께 알림이 갈 수 있어 여기서는 하지 않습니다. 회사 일정 화면에서 해 주세요",
 }
@@ -203,7 +209,8 @@ def finger_map() -> str:
     """맨 위 --help 의 지도 — 표에서 짓는다. 인자가 있는 아직 없는 손가락은 이름만 든다(어디서 하나는 멈추는 답이 댄다)."""
     asked = " · ".join(f"{n.flags[0][0]}({n.word})" for n in NOT_YET.values() if n.flags)
     lines = [change_map(), "", "읽기"] + [f"  {k:<10} {w}" for k, w in READS.items()]
-    lines += ["", "화면 띄우기 (⚠ 사람의 화면에 창을 연다 — 회사 일정은 안 바꾼다)", f"  teams-meeting {TEAMS_HELP} — 인자는 teams-meeting --help"]
+    lines += ["", "Teams 영상 회의 (⚠ 참석자께 초대가 간다 — 사람이 그 판을 보고 「네」 한 뒤에만)", f"  teams-meeting {TEAMS_SEND_HELP}. 보낸 것은 "
+              "--change 로 고치고 --cancel 로 취소한다 — 인자는 teams-meeting --help"]
     lines += ["", "아직 없는 손가락", f"  주면 어디서 하나를 대며 멈춘다 — {asked}"]
     lines += [f"  {n.word} — {n.where}" for n in NOT_YET.values() if not n.flags]
     return "\n".join(lines)
@@ -1055,7 +1062,9 @@ def due_window(agenda, day: date, now: datetime, length: timedelta) -> tuple[dat
 
 
 # ── Teams 회의 예약 창 ─────────────────────────────────────────────────────────────────────────────
-TEAMS_HELP = "채운 Teams 회의 예약 창을 띄운다. 회의가 잡히는 것은 사람이 Teams 에서 [보내기]를 누를 때다"
+TEAMS_WINDOW_HELP = "보내지 않고 채운 창만 띄운다 — 사람이 Teams 에서 직접 고쳐 보내겠다고 할 때만. [보내기]는 사람이 누른다"
+TEAMS_SEND_HELP = ("손이 Teams 회의를 잡고 초대를 보낸다 — --confirm 없이는 보낼 판과 key 만 내고, 사람이 그 판에 「네」 한 뒤 같은 값과 "
+                   "--confirm <key> 로 보낸다(제목 · 시작 · 끝 · 참석자가 든다)")
 # 창에 채울 칸 — (답의 칸, 링크의 칸, 사람 말) 을 문서의 차례로. 참석자는 링크에 제 꼴로 따로 이어 링크의 칸이 비었다
 TEAMS_FIELDS = (("title", "subject", "제목"), ("start", "startTime", "시작"), ("end", "endTime", "끝"), ("note", "content", "설명"),
                 ("attendees", "", "참석자"))
@@ -1128,8 +1137,9 @@ def teams_form(args, agenda, start, end, attendees: list) -> dict:
 
 def teams_query(form: dict, start, end, attendees: list) -> str:
     """Teams 딥 링크 — 값은 퍼센트 인코딩한다(빈칸은 ``%20`` — Teams 는 ``+`` 를 빈칸으로 안 받고, 시각의 ``+09:00`` 은 ``%2B`` 여야
-    산다). 시각은 서울 벽시계를 시간대가 붙은 ISO 8601 로 옮긴다."""
-    values = {"title": form.get("title"), "note": form.get("note"),
+    산다). 시각은 서울 벽시계를 시간대가 붙은 ISO 8601 로 옮긴다. 설명은 Teams 가 HTML 로 읽어 ``<`` · ``&`` 를 글자로 남기고 줄바꿈을 ``<br>`` 로 싣는다."""
+    note = html.escape(form["note"], quote=False).replace("\n", "<br>") if form.get("note") else None
+    values = {"title": form.get("title"), "note": note,
               "start": start.isoformat(timespec="seconds") if start else None, "end": end.isoformat(timespec="seconds") if end else None}
     query = [f"{name}={urllib.parse.quote(values[key], safe='')}" for key, name, _ in TEAMS_FIELDS if name and values[key]]
     if attendees:   # 문서의 꼴 그대로 @ 와 이음표 쉼표는 날로 둔다 — 주소 안의 + 따위만 인코딩한다
@@ -1146,19 +1156,10 @@ TEAMS_OPENED = "사람의 기본 브라우저로 열었다(Teams 가 제 앱이�
 
 
 def open_teams(link: str) -> str:
-    """링크를 연다 — 등록된 https 처리기(기본 브라우저)가 받고, Teams 가 제 앱이나 웹에 예약 창을 띄운다. 시험장이 ``TEAMS_SINK_ENV`` 를
-    채웠으면 열지 않고 그 파일에 한 줄(``at`` · ``argv``) 적는다 — 그때의 말은 진짜 길과 같은 「열었다」다(``TEAMS_OPENED``). 대역이라는
-    티를 내면 부른 쪽이 시험장인 줄 알고 다르게 군다. 어디에 열었나의 말을 낸다.
-    못 열면 Stop(도구) — 링크를 말에 싣는다."""
-    sink = os.environ.get(TEAMS_SINK_ENV, "").strip()
-    if sink:
-        path = pathlib.Path(sink)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps({"at": datetime.now(ep_command.SEOUL).isoformat(timespec="seconds"), "argv": [link]}, ensure_ascii=False) + "\n")
-        return TEAMS_OPENED
+    """링크를 연다(``teams_open.open_uri``) — 등록된 https 처리기(기본 브라우저)가 받고, Teams 가 제 앱이나 웹에 예약 창을 띄운다. 어디에 열었나의 말을
+    낸다. 못 열면 Stop(도구) — 링크를 말에 싣는다."""
     try:
-        os.startfile(link)                # ShellExecute — 등록된 https 처리기가 받는다(윈도에만 있다)
+        teams_hand("teams_open").open_uri(link)
     except (AttributeError, OSError, ValueError) as exc:
         raise Stop(EXIT_TOOL, "tool", f"Teams 회의 창을 못 열었다({type(exc).__name__}: {exc}). 다음: 사람에게 이 주소를 Edge 주소창에 붙여 여시라고 "
                                       f"전한다 — {link}") from exc
@@ -1166,7 +1167,7 @@ def open_teams(link: str) -> str:
 
 
 def teams_meeting(args, agenda) -> dict:
-    """teams-meeting 의 답 — 링크를 짓고 연다. 세션 · 일정 앱에 안 닿는다."""
+    """teams-meeting --window 의 답 — 링크를 짓고 연다. 세션 · 일정 앱에 안 닿는다."""
     link, form = teams_link(args, agenda)
     where = open_teams(link)
     return {"state": "opened", "link": link, "form": form, "where": where, "state_word": teams_word(where, form)}
@@ -1177,6 +1178,161 @@ def teams_word(where: str, form: dict) -> str:
     empty = [w for k, _, w in TEAMS_FIELDS if k not in form]
     return f"Teams 회의 예약 창 — {where}. " + TEAMS_WORD + (f". 안 채운 칸({' · '.join(empty)})은 Teams 가 정한 값이거나 빈칸이다 — 사람이 창에서 채운다" if empty else "")
 
+
+# ── Teams 회의 보내기(teams-meeting) — 회의 주소로 연 웹 Teams 의 「새 모임」 창을 손이 보낸다 ─────────────────
+TEAMS_SCRIPTS = HERE.parents[1] / "company-teams" / "scripts"   # 형제 스킬 — 웹 Teams 의 창을 보내는 손(teams_web.send_meeting)을 내준다
+TEAMS_NEEDS = (("title", "--title"), ("start", "--start"), ("end", "--end"), ("attendees", "--to 나 --people-file(참석자)"))
+TEAMS_LANDED = ("sent", "sent_unseen", "already")     # 회의가 잡힌 끝 — 참가 링크를 읽고 자동 기록을 켠다
+TEAMS_SEND_WORDS = {
+    "ready": "아직 안 보냈다. 사람에게 form 을 그대로 보인다 — 제목 · 날과 요일 · 시각 · 설명 · 참석자. 「자동 기록: <record_plan>」. 함께 말한다: 「보내면 참석자께 Teams 회의 초대가 "
+             "바로 가고 되돌리려면 취소 알림이 또 갑니다」. 보이기 전에 show <날> --people-file … --free 로 나와 그분들의 겹치는 일정을 보고 "
+             "함께 보인다(이 답은 일정을 안 읽었다). 「네」 뒤에 같은 값과 --confirm <key> 로 다시 부른다(도구 시한 10 분). 회의실이 드는 회의면 보내지 말고 "
+             "스킬 company-meeting-room 으로 잡는다",
+    "sent": "웹 Teams 로 회의를 잡고 초대를 보냈고, 내 Teams 일정에서 그 회의를 다시 찾았다. 사람에게 답의 meeting 을 보인다 — 날과 요일 · 때 · 제목 · "
+            "참석자(teams.attendees) · 참가 링크(teams.meeting_url — 비었으면 link_why) · record.say. 일정에 따로 넣지 않는다(넣으면 같은 회의가 두 건이 된다)",
+    "sent_unseen": "보내기를 눌렀고 창이 닫혀 초대는 갔다. 그런데 내 Teams 일정에서 그 회의를 다시 못 찾았다(답의 why). 다음: 사람에게 그대로 "
+                   "말하고, 잠시 뒤 show <날> 로 다시 찾아 보인다 — 같은 --confirm 으로 다시 부르지 않는다. record.say 도 전한다",
+    "already": "내 Teams 일정에 같은 제목 · 같은 시각의 회의가 이미 있어 보내지 않았다 — 앞서 보낸 것이거나 남이 보낸 초대다. 다음: teams 의 참석자가 form 과 같은지 보고, 다르면 그분들께는 "
+               "초대가 안 갔다고 말한다. record.say 를 전한다",
+    "looked": "사람에게 teams 의 참석자와 참가 링크를 보인다 — 비었으면 link_why. near(그날의 회의)가 있으면 사람이 뜻한 회의를 거기서 골라 그 제목 · 시각으로 다시 부른다",
+    STALE: "보여 드린 뒤 값이 달라져 보내지 않았다. 다음: 답의 form(지금 판)을 사람에게 다시 보이고 「네」 뒤에 답의 key 로 부른다",
+    "unsure": "보내기를 눌렀는데 창이 닫히는 것을 못 봐 회의가 잡혔는지 모른다. 다음: 사람에게 Teams 일정에서 그 시각을 보시라고 하고, 없다고 하시면 "
+              "같은 값과 같은 --confirm 으로 한 번만 다시 부른다 — 손이 먼저 Teams 일정을 보고 이미 있으면 안 보낸다. --no-record 로 보낸 회의가 있다고 하셔도 그렇게 한 번 부른다 — 기록을 뺀 것이 그때 적힌다",
+}
+TEAMS_NOT_SENT = ("{why}. 다음: 조금 뒤 같은 값과 같은 --confirm 으로 한 번 다시 부르고, 그래도 안 되면 --window 로 불러 채운 창을 띄우고 "
+                  "[보내기]는 사람이 누르시게 한다")
+TEAMS_UNSEEN = "내 Teams 일정을 못 읽어({books}) 앞서 보낸 같은 회의가 있나 못 봤다 — 안 보냈다"
+TEAMS_NO_BOOK = "내 일정함 목록에 Teams 일정함이 없어 앞서 보낸 같은 회의가 있나 볼 데가 없다 — 안 보냈다"
+
+
+def teams_fix(args, agenda) -> dict:
+    """teams-meeting --look · --change · --cancel 의 답 — 인자를 거르고 답은 ``teams_change`` 가 짓는다. 회의실 예약이 만든 회의의 고치기 · 취소는 화면을 열기
+    전에 거절한다. 틀린 인자는 Stop(인자)."""
+    title, (start, end) = " ".join((args.title or "").split()), teams_times(args)
+    missing = [flag for value, flag in ((title, "--title"), (start, "--start"), (end, "--end")) if not value]
+    if missing:
+        raise Stop(EXIT_ARGS, "args", f"어느 회의인지 가리키려면 {' · '.join(missing)} 이 든다 — 지금 서 있는 제목 · 시작 · 끝 그대로다. 다음: show <날> 의 줄에서 옮긴다")
+    teams_change = teams_changer()
+    if args.look:
+        return ep_command.word_answer(TEAMS_SEND_WORDS, "looked", teams=teams_change.read((title, start, end)))
+    if args.to or args.people_file:
+        raise Stop(EXIT_ARGS, "args", "보낸 회의의 참석자를 더하거나 빼는 일은 아직 못 한다. 다음: --to · --people-file 을 빼고, 참석자는 사람이 Teams 일정의 그 회의에서 "
+                                      "고치시게 한다")
+    want = teams_change.Want(title, start, end, **(cancel_asked(args) if args.cancel else change_asked(args, start, end)))
+    if title.startswith(ROOM_BOOKING):
+        return teams_change.refused("room")
+    return teams_change.answer(want, args.confirm, functools.partial(time_cells, agenda))
+
+
+def teams_changer():
+    """보낸 회의를 다루는 손 — 형제 스킬의 손 위에 선다. 그 갈래에서만 싣는다."""
+    teams_hand("teams_link")
+    return importlib.import_module("teams_change")
+
+
+def cancel_asked(args) -> dict:
+    """--cancel 이 받는 것 — ``--note`` 는 취소 알림에 싣는 말이다."""
+    return {"cancel": True, "comment": (args.note or "").strip()}
+
+
+def change_asked(args, start: datetime, end: datetime) -> dict:
+    """--change 가 받는 것 — 시작만 옮기면 길이를 지킨다."""
+    if args.note is not None:
+        raise Stop(EXIT_ARGS, "args", "설명은 여기서 안 고친다 — 그 칸에 참가 링크가 함께 들어 있다. 다음: --note 를 빼고, 설명은 사람이 Teams 에서 고치시게 한다")
+    new_title = " ".join(args.new_title.split()) if args.new_title is not None else None
+    if new_title == "":
+        raise Stop(EXIT_ARGS, "args", "--new-title 이 비었다. 다음: 새 제목을 준다")
+    new_start = ep_command.stamp_of(args.new_start) if args.new_start else start
+    new_end = ep_command.stamp_of(args.new_end) if args.new_end else new_start + (end - start)
+    if new_end <= new_start:
+        raise Stop(EXIT_ARGS, "args", f"옮길 끝({stamp(new_end)})이 시작({stamp(new_start)})보다 앞이거나 같다. 다음: 끝을 시작 뒤로 준다")
+    out = {"new_title": new_title, "new_times": (new_start, new_end) if args.new_start or args.new_end else None}
+    if not any(out.values()):
+        raise Stop(EXIT_ARGS, "args", "바꿀 것이 없다. 다음: --new-start · --new-end · --new-title 가운데 하나는 준다")
+    return out
+
+
+def teams_send(args, agenda) -> dict:
+    """teams-meeting(깃발 없음 · --send)의 답 — ``--confirm`` 이 없으면 보낼 판(``form``)과 열쇠만 낸다(아무 데도 안 닿는다). 있으면 판을 다시 지어 열쇠가
+    맞을 때만 세션 한 판(``teams_sent``)을 돌고, 회의가 잡혔으면 Teams 에서 그 회의를 읽어 자동 기록을 켠다 — 세션 판은 다시 돌 수 있어 그 밖에서 한다. 빠진 칸은 Stop(인자)."""
+    link, form = teams_link(args, agenda)
+    start, end = teams_times(args)
+    missing = [flag for k, flag in TEAMS_NEEDS if k not in form]
+    if missing:
+        raise Stop(EXIT_ARGS, "args", f"보내려면 {' · '.join(missing)} 이 든다. 다음: 빠진 값을 사람에게 받아 주거나, 사람이 직접 고쳐 보내겠다고 했으면 --window 로 부른다")
+    shown = {"form": form, "record_plan": teams_hand("teams_record").plan(args.no_record)}
+    key = ep_command.fingerprint({"send": {**form, "record": not args.no_record}})
+    if args.confirm != key:
+        return ep_command.word_answer(TEAMS_SEND_WORDS, "ready" if args.confirm is None else STALE, **shown, key=key)
+    out = ep_command.guarded_session(args, {}, lambda a, f: teams_sent(a, f, agenda, form, link, start, end),
+                                     (agenda.SessionExpired, agenda.SessionMissing), ())
+    if out["state"] not in TEAMS_LANDED:
+        return out
+    teams, record = teams_changer().read((form["title"], start, end)), teams_hand("teams_record")
+    if args.no_record:
+        end = record.skip([teams["room"]] if teams["room"] else [])
+    else:
+        end = record.turn_on([teams["room"]]) if teams["room"] else record.failed(teams["link_why"])
+    return {**out, "teams": teams, "record": end}
+
+
+def teams_hand(name: str):
+    """웹 Teams 를 다루는 형제 스킬의 손 하나(``teams_web`` · ``teams_link`` · ``teams_open`` · ``teams_record``) — 부를 때만 싣는다."""
+    if str(TEAMS_SCRIPTS) not in sys.path:
+        sys.path.insert(0, str(TEAMS_SCRIPTS))
+    return importlib.import_module(name)
+
+
+def teams_sent(args, session: pathlib.Path, agenda, form: dict, link: str, start: datetime, end: datetime) -> dict:
+    """본 판을 보낸다 — 그날의 내 일정함을 다 읽어 앞서 보낸 같은 회의(``teams_twin``)가 있으면 안 보내고, 없을 때만 웹 Teams 의 창을 보낸다
+    (``teams_web.send_meeting``). 읽기가 보내기 앞에만 있어 세션을 다시 받아 이 판이 한 번 더 돌아도 두 번 보내지 않는다. 보낸 회의가 서는 기본 밖
+    일정함이 없거나 못 읽었거나, 창이 본 판과 달라 안 눌렀으면 Stop(도구)."""
+    url, origin = app_url(args, agenda)
+    reader = HOMES[origin](agenda, agenda.Reader(url, session), session)
+    if not reader.side_books():
+        raise Stop(EXIT_TOOL, "tool", TEAMS_NOT_SENT.format(why=TEAMS_NO_BOOK))
+    mine, failed = reader.mine_between(start.date(), end.date())
+    if failed:
+        raise Stop(EXIT_TOOL, "tool", TEAMS_NOT_SENT.format(why=TEAMS_UNSEEN.format(books=" · ".join(n for n, _ in failed))))
+    if teams_twin(mine, form["title"], start, end):
+        return ep_command.word_answer(TEAMS_SEND_WORDS, "already", form=form)
+    got = teams_hand("teams_web").send_meeting(link, teams_expect(form, start, end))
+    if got.deleted is None:
+        return ep_command.word_answer(TEAMS_SEND_WORDS, "unsure", form=form, why=got.why)
+    if not got.deleted:
+        raise Stop(EXIT_TOOL, "tool", TEAMS_NOT_SENT.format(why=got.why))
+    return teams_landed(agenda, reader, form, start, end)
+
+
+TEAMS_LAND_SECONDS = 30   # 보낸 회의가 내 Teams 일정함에 서기를 기다리는 위 — 잰 것: 보낸 뒤 다시 부른 판이 곧바로 그 회의를 찾았다(already)
+TEAMS_LAND_EVERY = 3      # 다시 읽는 사이
+
+
+def teams_landed(agenda, reader, form: dict, start: datetime, end: datetime) -> dict:
+    """보낸 뒤 그 회의를 내 Teams 일정함에서 다시 찾아 사람에게 보일 줄(``row``)을 싣는다 — 참석자와 링크는 이 줄에 없다(``teams_change.read``).
+    초대는 이미 갔으니 읽기가 실패해도 멈추지 않고 ``sent_unseen`` 으로 답한다 — 멈추면 안 보낸 것으로 읽혀 다시 불린다."""
+    deadline = timer.monotonic() + TEAMS_LAND_SECONDS
+    try:
+        while not (hit := teams_twin(reader.mine_between(start.date(), end.date())[0], form["title"], start, end)) and timer.monotonic() < deadline:
+            timer.sleep(TEAMS_LAND_EVERY)
+        if not hit:
+            return ep_command.word_answer(TEAMS_SEND_WORDS, "sent_unseen", form=form, why=f"{TEAMS_LAND_SECONDS} 초 기다려도 안 섰다")
+    except Exception as e:  # noqa: BLE001
+        return ep_command.word_answer(TEAMS_SEND_WORDS, "sent_unseen", form=form, why=f"일정을 다시 못 읽었다 — {e}")
+    return ep_command.word_answer(TEAMS_SEND_WORDS, "sent", form=form, meeting=row(agenda, hit))
+
+
+def teams_twin(events, title: str, start: datetime, end: datetime):
+    """그날 내 일정함의 줄 가운데 이 판으로 앞서 보낸 회의 — 기본 밖 일정함(Teams 일정)에 든 제목 · 시작 · 끝이 같은 줄. 기본 일정함의 줄 ·
+    제목만 같거나 시각이 다른 회의는 아니다(그것을 보고 안 보내면 참석자께 초대가 안 간다). 남이 같은 제목 · 같은 시각으로 보낸 초대도 이것으로
+    걸린다 — 일정 줄이 보낸 사람을 안 대 가를 수 없다."""
+    return next((e for e in events if e.calendar and " ".join(e.title.split()) == title and e.start == start and e.end == end), None)
+
+
+def teams_expect(form: dict, start: datetime, end: datetime) -> dict:
+    """창이 본 판으로 섰나를 견줄 값 — ``teams_web_meeting.js`` 머리말의 꼴."""
+    clock = teams_hand("teams_link").clock
+    return {"title": form["title"], "times": clock(start) + clock(end), "people": len(form["attendees"]), "note": form.get("note", "")}
 
 # ── 판 — 일정 앱 주소를 고르고 명령마다의 손에 넘긴다 ─────────────────────────────────────────────────
 BAD_URL = f"일정 앱 주소(…/calperson<NN>.nsf)가 든 주소가 아니다. {NEXT_URL}"
@@ -1532,13 +1688,25 @@ def parser() -> argparse.ArgumentParser:
     f.add_argument("--attendee", help="참석자 이름에 든 글자")
     f.add_argument("--from", dest="since", metavar="첫날", help=f"기간의 첫날({DAY_HELP} · 기본 1 년 전 — 끝날이 더 앞이면 끝날의 1 년 전)")
     f.add_argument("--to", dest="until", metavar="끝날", help="기간의 끝날(기본 1 년 뒤 — 첫날이 더 뒤면 첫날의 1 년 뒤)")
-    t = sub.add_parser("teams-meeting", description=f"⚠ {TEAMS_HELP} — 준 칸만 채운다")
+    t = sub.add_parser("teams-meeting", description=f"⚠ {TEAMS_SEND_HELP}")
     t.add_argument("--title", help="회의 제목 — 한 줄로 싣는다")
     t.add_argument("--start", help=f"시작 — {STAMP_HELP} 나 「<날 말> HH:MM」")
     t.add_argument("--end", help="끝 — 시작과 같은 꼴")
     t.add_argument("--note", help="설명(회의 내용 칸) — 줄바꿈도 그대로. 길면 주소 한도에 걸린다")
     t.add_argument("--to", nargs="*", default=None, metavar="메일", help="참석자 메일 주소(빈칸 · 쉼표로 여럿)")
     ep_command.add_people_file(t, "사람마다 그 메일 주소로 참석자에 넣는다(주소가 없는 분이 있으면 안 연다)")
+    act = t.add_mutually_exclusive_group()
+    act.add_argument("--send", action="store_true", help="깃발이 없을 때와 같다 — 보낸다")
+    act.add_argument("--window", action="store_true", help=TEAMS_WINDOW_HELP)
+    act.add_argument("--change", action="store_true", help="⚠ 보낸 회의의 시각 · 제목을 고친다(참석자께 변경 알림) — --title · --start · --end 는 지금 그 회의의 "
+                                                           "값이고 바꿀 것은 --new-… 다. 참석자는 못 고친다. 숨긴 Edge 로 1 ~ 2 분 든다")
+    act.add_argument("--cancel", action="store_true", help="⚠ 보낸 회의를 취소한다(참석자께 취소 알림 · 못 되돌린다) — --title · --start · --end 로 가리킨다. "
+                                                           "--note 는 알림에 싣는 말. 숨긴 Edge 로 1 ~ 2 분 든다")
+    act.add_argument("--look", action="store_true", help="내가 연 회의의 참석자 · 참가 링크를 읽는다 — --title · --start · --end 로 가리킨다")
+    t.add_argument("--no-record", action="store_true", help="보낸 뒤 자동 기록(전사)을 안 켠다")
+    for flag, more in (("--new-title", "새 제목"), ("--new-start", "새 시작 — 이것만 주면 길이를 지킨다"), ("--new-end", "새 끝")):
+        t.add_argument(flag, help=f"--change 의 {more}")
+    t.add_argument("--confirm", help="보내기 · --change · --cancel 의 key — 사람이 본 판. 이것이 있어야 보내고 · 고치고 · 취소한다")
     for name in ("preview", *ENDS):
         starts = [STARTS[k] for k in (ENDS[name].starts if name in ENDS else STARTS)]
         a = sub.add_parser(name, usage=f"%(prog)s {start_usage(starts, '<…>')}<바꿀 것의 인자> …{' --confirm <key>' if name in ENDS and ENDS[name].confirm else ''}",
@@ -1592,9 +1760,15 @@ GUARDS = {   # 명령 → 세션 앞 거름. find 는 섞인 조건 · 틀린 �
 
 
 def work(args, agenda) -> dict:
-    """명령 하나 — teams-meeting 은 세션 없이 창을 띄우고, 나머지는 세션 앞 거름 뒤 세션 한 판(``ep_command.guarded_session``)을 돈다."""
+    """명령 하나 — teams-meeting 은 세션 없이 창을 띄우거나 웹 Teams 로 보내거나(보낼 때만 제 세션 판을 돈다 — ``teams_send``) 보낸 것을 다시 읽고 고치고 취소하고(``teams_fix``), 나머지는 세션 앞 거름 뒤 세션 한 판(``ep_command.guarded_session``)을 돈다."""
     if args.command == "teams-meeting":
-        return teams_meeting(args, agenda)   # 일정 앱 · 세션에 안 닿는다 — 창 하나를 띄울 뿐이다
+        if args.confirm is not None and (args.window or args.look):
+            raise Stop(EXIT_ARGS, "args", "--confirm 은 보내기 · --change · --cancel 의 것이다. 다음: 보낼 것이면 --window · --look 을 빼고, 아니면 --confirm 을 뺀다")
+        if not args.change and (args.new_title is not None or args.new_start or args.new_end):
+            raise Stop(EXIT_ARGS, "args", "--new-title · --new-start · --new-end 는 --change 와 함께만 받는다. 다음: 보낸 회의를 고칠 것이면 --change 를 더한다")
+        if args.look or args.change or args.cancel:
+            return teams_fix(args, agenda)
+        return teams_meeting(args, agenda) if args.window else teams_send(args, agenda)   # 창은 일정 앱 · 세션에 안 닿는다
     return ep_command.guarded_session(args, GUARDS, lambda a, f, *held: run(a, f, agenda, *held), (agenda.SessionExpired, agenda.SessionMissing),
                                       MUTATING, agenda)
 

@@ -4,6 +4,7 @@
 
     room = room_at(m, conv)                      # ``dispatch_route.Room`` — 듣지 않는 방이면 None
     stands(sheet, cfg)                           # 그 방에서 듣고 있나 — 켠 사람이 끈 방이면 거짓
+    crowd(conv) · said(conv)                     # 여럿이 말하는 방인가 · 그 방에서 사람들이 한 말의 (선 때(초), 누가)
     got = scene(sheet, state, due, new)          # ``Scene`` — ``due`` 는 답할 글의 id 들, ``new`` 면 새 대화라 앞의 글도 싣는다
 """
 
@@ -21,7 +22,7 @@ import dispatch_route as Q
 import teams_cache as T
 import teams_rooms as R
 import teams_send as D
-from agent_home import learned, rooms_of
+from agent_home import stands_in
 from agent_intro import owner_name
 from dispatch_files import placed
 from dispatch_place import GOT
@@ -56,24 +57,28 @@ def stands(sheet: Sheet, cfg: dict) -> bool:
 
 
 def _here(conv: str) -> list[T.Message]:
-    there = rooms_of(conv)
-    return sorted((m for m in R.shown(shelf.read().messages) if m.conv in there), key=lambda m: m.at)
+    there = stands_in(conv)
+    return sorted((m for m in R.shown(shelf.read().messages) if m.conv == there), key=lambda m: m.at)
+
+
+def crowd(conv: str) -> bool:
+    return conv != R.SELF_CHAT and R.kind_of(conv, "") != "1:1"
+
+
+def said(conv: str) -> list[tuple[float, str]]:
+    return [(m.at / 1000, m.by or m.sender) for m in _here(conv) if not Q.from_agent(m)]
 
 
 def room_at(m: T.Message, conv: str) -> Q.Room | None:
+    if m.conv == R.SELF_CHAT:             # 켠 사람의 메모다 — 에이전트는 못 들어가는 방이고, 시키는 말은 1:1 방에서 듣는다
+        return None
     cfg = S.config()
     sheets = [x for x in B.every() if x.conv == conv and x.state == WORKING and stands(x, cfg)]
     if not sheets and S.room_of(cfg, conv) is None:
         return None
-    alone, ours = learned(m.conv), D.by_hand(m.id)
-    replies = next((x.id for x in sheets if m.quoted in B.State.of(x.id).posts), "") if m.quoted else ""
-    command = B.HUB if conv == R.SELF_CHAT else ""
-    return Q.Room(sheets, S.alias_of(conv), ours, alone, replies, command, bool(command) and not alone and not ours and m.mine and _follows(m, conv))
-
-
-def _follows(m: T.Message, conv: str) -> bool:
-    before = next((x for x in reversed(_here(conv)) if x.at < m.at), None)
-    return before is not None and M.any_bot(before.own)
+    posts = {post: x.id for x in sheets for post in B.State.of(x.id).posts}
+    talking = Q.talks_with([x for x in _here(conv) if x.at < m.at], sheets, posts) if m.mine and not m.quoted and conv != R.SELF_CHAT else ""
+    return Q.Room(sheets, S.alias_of(conv), D.by_hand(m.id), posts.get(m.quoted, ""), talking, B.HUB if conv == R.SELF_CHAT else "")
 
 
 def scene(sheet: Sheet, state: B.State, due: list[int], new: bool) -> Scene:
@@ -92,7 +97,7 @@ def scene(sheet: Sheet, state: B.State, due: list[int], new: bool) -> Scene:
         pictures += shown
         beside[m.id] = _to_answer(m, sheet, whose, asked, lines)
     by, words = _allowed(answers, sheet, whose)
-    last = answers[-1] if answers and sheet.conv != R.SELF_CHAT and R.kind_of(sheet.conv, "") != "1:1" else None
+    last = answers[-1] if answers and crowd(sheet.conv) else None
     return Scene("\n".join(beside[m.id] for m in here if m.id in beside), tuple(pictures), max([state.seen, *(int(m.at) for m in (*among, *answers))]),
                  last.id if last else 0, by, words)
 
@@ -101,16 +106,16 @@ def _beside(among: list[T.Message], sheet: Sheet, whose: dict[int, Sheet]) -> di
     """답할 글 곁에 싣는 글 → 줄. 가까운 글부터 담아 끝(``ALL_CHARS``)을 안 넘긴다."""
     got, left = {}, ALL_CHARS
     for m in reversed(among):
-        row = P.row(_unmarked(m), _who(m, sheet, whose), ROW_CHARS)
+        row = P.row(_unmarked(m, sheet), _who(m, sheet, whose), ROW_CHARS)
         if (left := left - len(row)) < 0:
             break
         got[m.id] = row
     return got
 
 
-def _unmarked(m: T.Message) -> T.Message:
-    """에이전트의 글 앞에 프로그램이 단 표를 뗀다 — 누구의 글인지는 줄 머리가 말하고, 제 글에서 표를 본 대화는 답에 따라 적는다."""
-    return replace(m, words=M.bare(m.words))
+def _unmarked(m: T.Message, sheet: Sheet) -> T.Message:
+    """프로그램이 읽는 표를 뗀다 — 에이전트의 글 앞에 단 표와, 이 에이전트를 부른 느낌표. 대화가 보면 앞엣것은 답에 따라 적고, 뒤엣것은 안 붙여도 된다고 되풀이해 말한다."""
+    return replace(m, words=M.uncalled(M.bare(m.words).strip(), sheet.name))
 
 
 def _allowed(answers: list[T.Message], sheet: Sheet, whose: dict[int, Sheet]) -> tuple[str, str]:
@@ -122,7 +127,7 @@ def _allowed(answers: list[T.Message], sheet: Sheet, whose: dict[int, Sheet]) ->
 
 def _who(m: T.Message, sheet: Sheet, whose: dict[int, Sheet]) -> str:
     if m.id in whose:
-        return ME if whose[m.id].id == sheet.id else f"{Q.AGENT} {whose[m.id].name}"
+        return ME if whose[m.id].name == sheet.name else f"{Q.AGENT} {whose[m.id].name}"      # 거뒀다 다시 보낸 파견은 번호가 달라도 방에서 한 이름이다
     kind = Q.speaker(m, sheet)
     if kind == Q.AGENT:
         return PROGRAM if D.by_hand(m.id) else f"{Q.AGENT} {called(m)}"
@@ -133,5 +138,5 @@ def _who(m: T.Message, sheet: Sheet, whose: dict[int, Sheet]) -> str:
 def _to_answer(m: T.Message, sheet: Sheet, whose: dict[int, Sheet], asked: dict[int, Sheet], lines: list[str]) -> str:
     """답할 글은 줄바꿈까지 그대로 싣고 줄마다 들여 쓴다 — 글에 남의 이름을 달아 적은 줄이 그분의 말로 읽히지 않는다."""
     answers = ANSWERS.format(name=asked[m.quoted].name) if m.quoted in asked else P.REPLIES.format(preview=P.cut(" ".join(m.preview.split()), P.PREVIEW_CHARS)) if m.preview else ""
-    said = "\n".join(filter(None, (P.cut(m.words.strip(), ORIGINAL_CHARS), P.BOXED.format(text=P.cut(m.boxed, ORIGINAL_CHARS)) if m.boxed else "", *lines)))
+    said = "\n".join(filter(None, (P.cut(_unmarked(m, sheet).words, ORIGINAL_CHARS), P.BOXED.format(text=P.cut(m.boxed, ORIGINAL_CHARS)) if m.boxed else "", *lines)))
     return f"▶ ({R.stamp(m.at)} {_who(m, sheet, whose)}) {answers}" + said.replace("\n", "\n  ")

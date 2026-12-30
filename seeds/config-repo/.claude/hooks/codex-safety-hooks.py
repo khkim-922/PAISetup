@@ -1,4 +1,4 @@
-r"""Codex 훅 어댑터 — 셸 실수 문 · PowerShell UTF-8 BOM 보정 · 리뷰 지적 알림을 Codex 의 꼴로 건넨다.
+r"""Codex 훅 어댑터 — 셸 실수 문 · 파이프의 한글 보정 · PowerShell UTF-8 BOM 보정 · 리뷰 지적 알림을 Codex 의 꼴로 건넨다.
 
     python -X utf8 codex-safety-hooks.py pre-tool    < PreToolUse 입력   (matcher 셸)
     python -X utf8 codex-safety-hooks.py post-tool   < PostToolUse 입력  (matcher apply_patch · 셸)
@@ -6,7 +6,7 @@ r"""Codex 훅 어댑터 — 셸 실수 문 · PowerShell UTF-8 BOM 보정 · 리
 
 **왜 어댑터인가.** 판정은 몸통의 것을 불러 쓰고 여기서는 꼴만 바꾼다. 셸 실수 문은
 `shell-slip.py` 의 `judge` · `is_lane`, 리뷰 지적 알림은 `note-hooks.py`(Claude 껍데기의 글을 그대로 낸다)다. agy · Copilot 어댑터도 이
-파일의 패치 경로 읽기(`patch_paths`)와 BOM 찍기(`add_bom`)를 부른다.
+파일의 패치 경로 읽기(`patch_paths`)와 BOM 찍기(`add_bom`)를, Copilot 어댑터는 파이프의 한글 보정(`utf8_pipe`)도 부른다.
 
 **입력 꼴** — Codex 문서 「Hooks」(<https://developers.openai.com/codex/hooks> → <https://learn.chatgpt.com/docs/hooks>)와 codex-rs
 원본(`core/src/tools/handlers/unified_exec/exec_command.rs` · `core/src/tools/registry.rs` · `core/src/tools/hook_names.rs`)이다.
@@ -22,16 +22,23 @@ r"""Codex 훅 어댑터 — 셸 실수 문 · PowerShell UTF-8 BOM 보정 · 리
 **말이 닿는 자리** — PreToolUse 의 막기(`permissionDecision: deny`)는 그 까닭이 「Command blocked by PreToolUse hook: <까닭>」으로
 모델에 닿고(`core/src/hook_runtime.rs`), PreToolUse · PostToolUse 의 `hookSpecificOutput.additionalContext` 는 개발자 덧말로
 모델에 닿는다(문서 · `hooks/src/events/pre_tool_use.rs` 의 `additional_contexts_for_model`). ⚠ Codex 의 PreToolUse 는 `ask` 를 안 받는다 — 받으면 훅을 실패로 치고 도구를 그냥 돌린다(문서 · 원본의
-`unsupported_permission_decision_fails_open`). 이 어댑터가 건네는 결정은 막기뿐이다.
+`unsupported_permission_decision_fails_open`). 고친 명령(`updatedInput`)은 `allow` 를 곁들여야 받는다 — 없으면 훅을 실패로 치고 원래
+명령을 돌린다. 그 `allow` 는 사람의 승인 · 샌드박스를 안 건너뛰고, `command` 밖의 인자(작업 폴더 따위)는 그대로 남는다.
 
 **싣는 것**
-  · pre-tool · 셸 — 셸 실수 문(레인이면 레인의 판)
+  · pre-tool · 셸 — 셸 실수 문(레인이면 레인의 판). 안 막는 명령에 파이프가 들면 한글이 안 깨지게 고친다
   · post-tool · 셸 — 끝난 명령이 리뷰 러너(`<누구>_bg.py … --review`)면 리뷰 지적 알림 — 그 출력이 리뷰 지적이다. Codex 는 셸의
     PostToolUse 를 명령이 끝난 때 한 번 낸다: 그 자리에서 끝나면 그 호출에서, 오래 돌아 세션 번호로 넘어가면 끝을 본
     `write_stdin` 에서 처음 명령 글로(codex-rs `core/src/tools/handlers/unified_exec/write_stdin.rs` · `core/src/tools/context.rs`).
     그래서 PreToolUse 가 아니다 — 거기 붙이면 리뷰가 돌기 전에 닿는다
   · post-tool · 그 밖(`apply_patch`) — 고친 PowerShell 파일에 BOM 을 찍는다
   Codex 의 `/review` 와 리뷰 스킬은 도구 부름이 아니라 리뷰 지적이 오는 순간에 거는 훅이 없다 — 그 칸은 안 싣는다.
+
+**파이프의 한글.** Windows PowerShell 5.1 은 다른 프로그램의 표준 입력에 넘기는 글을 `$OutputEncoding`(기본 us-ascii)으로 지어 한글을
+말없이 `?` 로 바꾼다. 앱이 프로필 없이 띄우거나 읽는 쪽(`[Console]::OutputEncoding`)만 맞춰, 파이프가 든 명령 앞에 그 값을 맞추는
+한 줄을 붙인다.
+⚠ 그 한 줄에는 괄호를 안 쓴다 — Codex 모델은 셸로 bash 를 고를 수 있는데 훅 입력에는 그 이름이 없다. 괄호가 들면 bash 가 명령을
+  통째로 버리고, 없으면 모르는 명령 한 줄을 오류로 찍고 나머지를 돌린다.
 
 **BOM 보정.** Windows PowerShell 5.1 은 BOM 없는 스크립트를 시스템 ANSI 코드페이지로 읽어 한글이 깨진다. 패치 글의
 `*** Add File:` · `*** Update File:` · `*** Move to:` 줄에서 경로를 집어, 상대 경로는 입력의 `cwd` 기준으로 풀고
@@ -61,6 +68,12 @@ SHELL_TOOL = 'Bash'
 PATCH_TOOL = 'apply_patch'
 COMMAND_KEY = 'command'
 SHELL_DIALECT = 'PowerShell' if os.name == 'nt' else 'Bash'   # 셸 실수 문의 도구 이름 — 그 문법으로 가른다
+
+# 파이프의 한글(머리말)
+PIPE_ENCODING = '$OutputEncoding'
+PIPE_UTF8 = PIPE_ENCODING + ' = [IO.StreamWriter]::Null.Encoding; '   # BOM 없는 UTF-8 — 읽기 전용 샌드박스의 PowerShell(제한 모드)은 New-Object 로 못 짓는다
+# 명령의 맨 앞에만 서는 말 — 앞에 무엇을 붙이면 명령이 깨진다. 주석과 [CmdletBinding()] 은 그 앞에 올 수 있다
+HEAD_ONLY = re.compile(r'(?:\s|#[^\n]*\n|<#.*?#>|\[[^\]]*\])*(?:using|param|begin|process|end|dynamicparam|apply_patch)\b', re.I | re.S)
 
 # 리뷰 러너 — 맡기기 스킬의 `<누구>_bg.py` 가운데 `--review` 를 받는 것. 같은 이름 꼴 · 같은 깃발이면 새 러너도 걸린다
 REVIEW_RUNNER = re.compile(r'(?:^|[\s"\'\\/])[\w.-]*_bg\.py(?=$|[\s"\'])', re.I)
@@ -143,6 +156,13 @@ def shell_slip(command, data):
     return slip.judge(command, SHELL_DIALECT, lane=slip.is_lane(data, os.environ))
 
 
+def utf8_pipe(command):
+    """파이프가 든 PowerShell 명령 → 앞에 `PIPE_UTF8` 을 붙인 명령. 파이프가 없거나, 그 값을 스스로 맞추거나, 앞에 못 붙이는 명령이면 None."""
+    if '|' not in command or PIPE_ENCODING.lower() in command.lower() or HEAD_ONLY.match(command):
+        return None
+    return PIPE_UTF8 + command
+
+
 def review_run(command):
     """리뷰 러너를 `--review` 로 부르는 명령인가."""
     return bool(REVIEW_RUNNER.search(command) and REVIEW_FLAG.search(command))
@@ -161,13 +181,19 @@ def answer(event, decision=None, reason='', context=''):
 
 
 def pre_tool(data):
-    """PreToolUse — 셸 실수 문(막기)."""
+    """PreToolUse — 셸 실수 문이 막으면 그 까닭, 아니면 윈도에서 파이프의 한글을 지키게 고친 명령(없으면 아무것도 안 낸다)."""
     tool_input = data.get('tool_input')
     command = tool_input.get(COMMAND_KEY) if str(data.get('tool_name') or '') == SHELL_TOOL and isinstance(tool_input, dict) else None
     if not isinstance(command, str) or not command:
         return ''
     decision, why = guarded('shell-slip', shell_slip, command, data, failed=(None, ''))
-    return answer('PreToolUse', 'deny', why) if decision == 'deny' else ''
+    if decision == 'deny':
+        return answer('PreToolUse', 'deny', why)
+    fixed = utf8_pipe(command) if SHELL_DIALECT == 'PowerShell' else None
+    if not fixed:
+        return ''
+    return json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow',
+                                              'updatedInput': {**tool_input, COMMAND_KEY: fixed}}})
 
 
 def review_note(data):

@@ -247,6 +247,9 @@
   - **게이트웨이는 `POST /v1/messages/count_tokens` 를 404(`E006`)로 되돌린다** — 같은 로그. Claude Code 는
     「count unavailable, estimating locally」로 넘어가 해는 없다. 게이트웨이 팀 보고에 얹을 한 줄. 프록시 너머의 Claude Code 는
     이 404 를 게이트웨이가 아니라 프록시에게서 받는다(`pgpt-proxy/README.md` 쓰임 표의 토큰 세기 칸)
+  - ⚠ **회사 문서가 「기본 추천」으로 드는 `gemini-2.5-flash` 는 우리 회사 코드(02)에서 안 돈다** — 직결로 `P002 모델을 찾을 수
+    없습니다` 이고 `gemini-2.5-flash-lite` 도 같다(실측 2026-10-30). `Gemini-Posco.setting.md` 의 예시 코드를 그대로 베끼면 여기서 걸린다.
+    같은 날 `gemini-3-flash-preview` · `gemini-3.1-flash-lite` · `gemini-3.1-pro-preview` · `gemini-3.5-flash` 는 200 으로 답했다
   - **Gemini 길(`/v1beta`)의 답은 Gemini API(AI Studio) 꼴이다 — Vertex AI 꼴이 아니다(회사 실측 2026-10-30 · #226 ⑯).** 맨 위 칸이
     candidates · modelVersion · responseId · usageMetadata 넷이고 usageMetadata 에 serviceTier · thoughtsTokenCount 가 실린다.
     Vertex 의 답에 서는 createTime · usageMetadata.trafficType 은 없다 — 이 길의 답을 견줄 공개 문서는 Gemini API 의 것이다

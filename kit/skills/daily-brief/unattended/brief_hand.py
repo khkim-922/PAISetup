@@ -1,52 +1,25 @@
-"""Teams 의 다른 방에 보낸 에이전트에게 열어 줄 수 있는 회사 스킬의 읽는 명령을 표로 들고, 부르려는 명령이 연 꼴에 맞고 막은 꼴에 안 맞는지 가른다. 나의 Teams 에이전트
-(company-teams-agent)만 쓴다: 정한 시각의 보고와 맡긴 일은 사람이 건 자기 일이라 대화와 같은 허락으로 돈다.
+"""회사 스킬의 명령을 부르는 머리를 짓고, 부르려는 명령이 연 꼴에 맞고 막은 꼴에 안 맞는지 가른다. 무엇을 여나는 나의 Teams 에이전트(company-teams-agent)의 ``dispatch_terms`` 가 든다:
+정한 시각의 보고와 맡긴 일은 사람이 건 자기 일이라 대화와 같은 허락으로 돈다.
 
-    opens = commands(places)                 # 열린 꼴 — 끝의 「 *」는 뒤에 인자가 온다
-    ok = allowed(["python", …], policy)      # policy 는 {"permissions": {"allow": ["Bash(…)"], "deny": […]}}
+    head = run(script)                       # 「python -X utf8 -I "C:/…"」
+    ok = allowed(["python", …], policy)      # policy 는 {"permissions": {"allow": ["Bash(…)"], "deny": […]}}. 꼴 끝의 「 *」는 뒤에 인자가 온다
 """
 
 from __future__ import annotations
 
 import fnmatch
-import json
 import pathlib
-
-import unattended_const as C
 
 RULE_HEAD, RULE_TAIL = "Bash(", ")"
 ANY_TAIL = " *"                          # 열린 꼴 끝의 「 *」 — 뒤에 인자가 와도 되고, 명령만 써도 된다(Claude 의 권한 규칙과 같은 뜻)
 QUOTED_IF = (" ", "\t", "/", "\\")       # 이 글자가 든 낱말은 따옴표에 싸서 잰다 — 열린 꼴은 경로를 「"C:/…"」 꼴로 싸 둔다
-# 손의 자리 이름 → 읽는 명령. 감긴 문서를 읽는 손 `drm` 은 PowerShell 이라 따로 선다(`drm_command`)
-READS = {"mail": ("session *", "folders *", "rules *", "list *", "read *", "read-many *", "summary *", "search *"),
-         "directory": ("find *",),
-         "calendar": ("show *", "calendars *", "event *", "preview *"),      # preview 는 값과 열쇠만 낸다 — 일정은 안 바뀐다
-         "meeting": ("mine *", "free *", "rooms *"),
-         "identity": ("lookup *",),                                          # show · pull 은 로그인 손을 띄운다
-         "approval": ("box *", "read *", "leaves *"),
-         "ecm": ("read *", "search *")}
 
 
-# ── 읽는 명령의 표 ───────────────────────────────────────────────────────────
+# ── 부르는 머리 ───────────────────────────────────────────────────────────
 
 def run(script: pathlib.Path) -> str:
     """그 파이썬 스크립트를 부르는 명령의 머리. 경로는 「C:/…」 꼴로 따옴표에 싼다 — Git Bash 와 파이썬이 함께 읽는다."""
     return f'python -X utf8 -I "{script.as_posix()}"'
-
-
-def shown_head(skill: pathlib.Path) -> str:
-    """감긴 문서를 읽는 스킬이 내준 부르는 머리(`DRM_VALUES` 의 `call`) — 모델이 그 스킬 글대로 칠 꼴이다. 못 읽으면 빈 글자(그 명령을 안 연다)."""
-    try:
-        head = json.loads((skill / pathlib.Path(*C.DRM_VALUES)).read_text(encoding="utf-8-sig")).get("call")
-    except (OSError, ValueError, AttributeError):
-        return ""
-    return " ".join(head) if isinstance(head, list) and all(isinstance(w, str) for w in head) else ""
-
-
-def commands(p: dict[str, pathlib.Path]) -> list[str]:
-    """그 자리들(`claude_launch.places`)에서 여는 읽는 명령."""
-    got = [f"{run(p[name])} {r}" for name, reads in READS.items() if name in p for r in reads]
-    head = shown_head(p["drm_skill"]) if "drm" in p else ""
-    return [*got, *([f'{head} "{p["drm"].as_posix()}" *'] if head else []), f"{run(p['reader'])} *"]
 
 
 # ── 대는 자 ─────────────────────────────────────────────────────────────────

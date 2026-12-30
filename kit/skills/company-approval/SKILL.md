@@ -4,6 +4,7 @@ description: "사내 전자결재(IAMS)에서 결재할 문서 · 올린 결재 
 metadata:
   work-kinds: 회사 · 결재
   needs-skills: ep-login
+  reads-mine: 결재함
 ---
 
 # 결재는 읽기를 넓게, 쓰기는 임시저장과 창까지

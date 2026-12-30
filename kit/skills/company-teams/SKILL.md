@@ -1,9 +1,10 @@
 ---
 name: company-teams
-description: "사내 Teams 채팅을 찾고 읽거나, 글 · 파일 · 문서함 문서를 보내고 · 답장하고 · 올린 글을 지울 때 부른다 — 사람이 대화에서 콕 집어 시킬 때만이다. 「○○ 님이랑 그 얘기 어디까지 했지」 · 「그 방에 올라온 엑셀 봐 줘」 · 「○○ 님한테 이 파일 팀즈로 보내 줘」 · 「그 메일 요약해서 팀즈로 보내 줘」 · 「그 질문에 답장 달아 줘」 · 「Teams 로그인 이어 줘」."
+description: "사내 Teams 채팅을 찾고 읽거나, 글 · 파일 · 문서함 문서를 보내고 · 답장하고 · 올린 글을 지우거나, Teams 회의의 참가 화면을 띄우거나 자동 기록을 미리 켜거나, 끝난 회의에서 말로 오간 것(전사)을 받을 때 부른다 — 사람이 대화에서 콕 집어 시킬 때만이다. 「○○ 님이랑 그 얘기 어디까지 했지」 · 「그 방에 올라온 엑셀 봐 줘」 · 「○○ 님한테 이 파일 팀즈로 보내 줘」 · 「그 메일 요약해서 팀즈로 보내 줘」 · 「그 질문에 답장 달아 줘」 · 「회의 들어가자」 · 「내일 회의 자동 기록 켜 줘」 · 「아까 회의 전사 받아 줘」 · 「Teams 로그인 이어 줘」."
 metadata:
   work-kinds: 회사 · 채팅
   needs-skills: ep-login · company-directory
+  reads-mine: Teams 채팅
 ---
 
 # Teams 채팅은 사람이 시킬 때만 다룬다
@@ -20,7 +21,7 @@ metadata:
 채팅은 사용자의 개인 영역이다. **시킨 그 물음만큼만** 읽고, 읽은 글을 업무 파일 · 메모리에 옮겨 적지 않는다. 방에서 스스로 답하는 「나의 Teams 에이전트」(팀즈봇 · 척척박사)를 켜고 맞추는 일은 스킬 company-teams-agent 다.
 
 ```bash
-python -X utf8 -I "<이 스킬>/scripts/company_teams.py" <rooms | read | find | fetch | send | reply | delete | draft | login> …   # 인자는 --help
+python -X utf8 -I "<이 스킬>/scripts/company_teams.py" <rooms | read | find | fetch | send | reply | delete | draft | join | record-auto | calls | transcript | login> …   # 인자는 --help
 ```
 
 ## 찾는다
@@ -29,6 +30,15 @@ python -X utf8 -I "<이 스킬>/scripts/company_teams.py" <rooms | read | find |
 - 줄의 `files` 는 그 글에 올라온 파일이다 — `fetch <room> <글 id>` 로 받는다
 - 회의실 예약과 Teams 회의는 같은 제목의 회의방이 선다. 일정(company-calendar)이 낸 제목으로 `rooms --topic` 을 찾는다
 - 답할 때는 방과 시각을 대고, 물음 밖의 사적인 글은 말하지 않는다. 걸린 것이 없으면 「이 PC 의 캐시에는 없다」다 — 앱이 안 받은 옛 대화는 빠진다. `no_text` 와 종료 4(캐시를 못 읽었다)도 「없다」가 아니다
+
+## 회의에 들어가고, 자동 기록을 켜고, 끝난 회의의 전사를 받는다
+
+- `join <참가 링크>` 가 사람의 Teams 앱에 참가 화면을 띄운다. 링크를 모르면 일정(company-calendar)이 낸 그 줄의 제목 · 시작 · 끝을 준다(도구 시한 5 분)
+- `record-auto <회의 방의 room | 참가 링크>`(도구 시한 5 분) — 회의가 시작되면 대화 내용 기록(전사)이 저절로 돌게 회의 옵션을 켠다. 내가 주최한 회의만 되고, 영상 녹화는 켜지 않는다. 켜는 것만 한다 — 끄는 일은 사람이 Teams 의
+  그 회의 「회의 옵션」에서 한다
+- 회의 방은 `rooms --topic <회의 제목>` 으로 찾는다. `transcript <room>`(도구 시한 5 분)이 그 방의 가장 나중 통화에서 누가 언제 무슨 말을 했나를 낸다. 같은 방에서 여러 번 모였으면 `calls <room>` 으로 때를 보고
+  `--call` 로 고른다
+- 회의를 정리해 달라 · 회의록을 달라는 말이면 그 방 열쇠를 스킬 meeting-minutes 에 넘긴다 — 여기서 요약하지 않는다
 
 ## 보내고 · 답장하고 · 지운다
 

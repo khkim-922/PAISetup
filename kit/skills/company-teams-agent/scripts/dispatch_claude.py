@@ -5,7 +5,7 @@
     attached(pictures)                   # 글에 자리를 적어 둔 그림들을 보게 하는 인자
     at_desk(session)                     # 자리에서 그 대화를 여는 인자
     env(given) · over(session, given) · record(session)      # 자식의 환경 · 맺었다고 알리기 · 그 대화의 기록 파일
-    usual(cli) · model_args(model) · effort_args(effort)     # 늘 쓰는 모델의 인자(시도할 차례) · 파견서에 적힌 모델 · 노력 정도의 인자
+    usual(cli) · model_args(model) · effort_args(effort, args)     # 늘 쓰는 모델의 인자(시도할 차례) · 파견서에 적힌 모델 · 그 모델의 인자(``args``)에 붙일 노력 정도의 인자
     model = pick(want) · efforts(model)  # 파견서에 적힌 말에 맞는 모델(없으면 Failed) · 그 모델에서 고를 수 있는 노력 정도
     got = Reader(pictured).heard(event)  # 사건 하나를 ``Heard`` 로 · 프로그램이 끝나면 ``ended(code)``. ``pictured`` 는 이 차례에 그림을 붙였나
     SQUEEZE · squeeze(session, model, cwd, env)      # 대화를 요약해 두라는 말 · 그런 말이 없는 명령줄(``SQUEEZE`` 가 빈 도구)이 대신 드는 손. ``model`` 은 모델의 인자
@@ -108,8 +108,12 @@ def model_args(model: str) -> list[str]:
     return ["--model", model]
 
 
-def effort_args(effort: str) -> list[str]:
+def effort_args(effort: str, _model: list[str]) -> list[str]:
     return ["--effort", effort]
+
+
+def ran(e: dict[str, Any]) -> tuple[str, str] | None:
+    return (e["message"]["model"], e["effort"]) if e.get("type") == "assistant" and e.get("effort") and not e.get("isSidechain") else None
 
 
 def efforts(_model: str) -> list[str]:

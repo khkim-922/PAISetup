@@ -57,6 +57,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))                  # 파일 경로로 실려도 곁의 ep_session 을 찾는다
 import ep_session  # noqa: E402 — 이 폴더를 넣은 뒤에 싣는다
 
+WholeFlags = functools.partial(argparse.ArgumentParser, allow_abbrev=False)      # 하위 명령의 깃발을 줄여 못 쓰게 — ``add_subparsers(parser_class=…)``. 깃발의 이름으로 막는 쪽이 줄인 꼴(``--ou``)을 놓친다
 EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION = 0, 1, 2, 3
 # 명령이 더 두는 종료 값 — 사내 앱 명령마다 한 값은 한 뜻이라, 새 갈래는 여기서 빈 값을 골라 이름을 더한다(5 는 메일의 보내는 손이 쓴다)
 EXIT_STALE = 4          # 확인 열쇠가 지금과 다르다 — 미리 본 뒤 바뀌어 아무것도 안 바꿨다. 미리 보기를 다시 사람에게 보인다

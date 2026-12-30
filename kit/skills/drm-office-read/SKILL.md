@@ -3,6 +3,7 @@ name: drm-office-read
 description: "Fasoo DRM 이 감싼 오피스 · PDF 파일에서 글자 · 표 · 그림을 뽑을 때 부른다 — 파서가 「Data format error」 · 「형식이 잘못됐다」로 죽는데 오피스로는 열리는 파일이 그 자리다. 만든 덱(pptx)을 화면 그림으로 볼 때와, 내 PC 의 감긴 파일에 평문으로 지은 조각 · 장 · 시트를 입혀 감긴 채 고칠 때도 여기다. 문서함(ECM)의 문서는 company-ecm 에서 연다. 회사 PC(오피스 + Fasoo 에이전트)가 전제다."
 metadata:
   work-kinds: 회사 · 회사 문서
+  reads-mine: 이 PC 의 잠긴 문서
 ---
 
 # 감긴 파일은 파서가 아니라 앱이 연다

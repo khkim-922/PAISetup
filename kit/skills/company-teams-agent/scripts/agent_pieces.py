@@ -1,16 +1,14 @@
-"""에이전트의 글을 방에 올릴 꼴로 — 앞에 표를 달고, 길면 여러 글로 나눈다. 보내지 않는다.
+"""에이전트의 글을 방에 올릴 꼴로 — 길면 여러 글로 나누고, 누구의 말인지 앞에 단다. 보내지 않는다.
 
 부르는 꼴::
 
     pieces = numbered(text)              # 방에 올릴 글들 — 여럿이면 몇째인지 단다
-    said = headed(alias, piece)          # 앞에 표를 단 글
+    said = headed(who, text)             # 앞에 누구의 말인지 단 글
 """
 
 from __future__ import annotations
 
 import re
-
-from agent_marks import HEAD
 
 PART_CHARS = 4000        # 글 하나의 끝 — 휴대폰에서 한 글로 읽을 만하고 서버가 받는 크기에 넉넉히 든다
 FENCE = "```"
@@ -36,6 +34,6 @@ def numbered(text: str) -> list[str]:
     return [f"({n}/{len(pieces)})\n{piece}" for n, piece in enumerate(pieces, 1)] if len(pieces) > 1 else pieces
 
 
-def headed(alias: str, text: str) -> str:
+def headed(who: str, text: str) -> str:
     """표 · 목록으로 시작하는 글은 다음 줄에서 시작해야 그 꼴로 선다."""
-    return f"{HEAD.format(alias=alias)}{chr(10) if BLOCK.match(text) else ' '}{text}"
+    return f"{who}{chr(10) if BLOCK.match(text) else ' '}{text}"

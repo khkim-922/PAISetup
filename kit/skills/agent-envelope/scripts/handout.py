@@ -18,7 +18,7 @@ HANDED_OUT = {
                          "local_lane_hold", "local_port_taken", "local_settings", "local_start_lock", "local_update", "long_path", "loopback_proxy", "main", "mode_cell",
                          "notify_waiting", "npm_head", "pid_alive", "prompt_help", "read_jsonl", "remove", "resume_cell", "running_profile", "serve_settings", "shared_cells", "shared_field", "skills_asked", "skills_option", "tokens_text",
                          "trail", "utf8_stdout", "waiting_notice", "watch", "wrap_up", "write_answer", "yield_local_server"),
-    "skill_kinds.py": ("UNKNOWN", "chosen", "menu", "table"),
+    "skill_kinds.py": ("UNKNOWN", "chosen", "menu", "table", "told"),
 }
 
 GUIDES = (

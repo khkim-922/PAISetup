@@ -415,7 +415,7 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="voucher.py", description="사내 전자전표(eacc) 모니터링 — 전표를 찾고, 결재 흐름 · 첨부를 보고, 첨부를 받는다(읽기만)",
                                 epilog=ep_command.exit_legend((EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION)),
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = p.add_subparsers(dest="command", required=True, metavar="<명령>")
+    sub = p.add_subparsers(dest="command", required=True, metavar="<명령>", parser_class=ep_command.WholeFlags)
     f = sub.add_parser("find", help="모니터링 목록에서 찾는다 — 화면 상세 검색의 칸을 아무 조합으로 · 새 결재부터 · 기간을 안 주면 전기일로 지난 한 해와 앞날")
     for flag, _, _, line in FILTERS:
         f.add_argument(flag, metavar="값", help=line)

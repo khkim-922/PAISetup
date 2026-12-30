@@ -1,5 +1,5 @@
 """비는 회의실 · 그날 현황 · 내 예약 · 즐겨찾기와 참석자 그룹을 보이고, 예약을 넣고 고치고 취소하는 판을 짓는다 — 한 번에 싣는 회의실 수, 막는 까닭(지난 시각 · 겹침 · 남의 예약 …)과 알릴 것, 참석자 더하고 빼기, 업무일 반복의 회차 수, 끝난
-뒤 하는 말이 여기서 정해지고, 앱에 묻고 보내는 것은 `mrs` 가 한다.
+뒤 하는 말이 여기서 정해지고, 앱에 묻고 보내는 것은 `mrs` 가, Teams 자동 기록을 켜는 것은 company-teams 의 `teams_record` 가 한다.
 
 부르는 꼴::
 
@@ -18,7 +18,8 @@
 
 내는 것 — 표준 출력에 JSON 하나. 종료 값과 그 뜻은 맨 위 ``--help`` 의 범례(``EXITS`` — ``ep_command.exit_legend``)가 낸다.
 preview 는 ``state``(ready · blocked) · ``blocks``(못 하는 까닭) · ``notes``(할 수는 있으나 사람이 알아야 할 것) ·
-``key`` 를, 바꾸는 명령은 ``state`` 와 사람에게 할 말 · 다음 걸음이 든 ``state_word`` 를 낸다. 예약 줄의 ``attendees`` 는 이름과 메일
+``key`` 와, 넣을 회의에 Teams 링크가 붙으면 자동 기록을 켜나(``record_plan``)를, 바꾸는 명령은 ``state`` 와 사람에게 할 말 · 다음 걸음이 든 ``state_word`` 를,
+켰으면 그 끝(``record`` 의 state · say)을 낸다. 예약 줄의 ``attendees`` 는 이름과 메일
 주소, ``teams`` 는 Teams 링크 · 회의 ID · 암호(현황 ``day`` 의 남의 줄은 붙었다는 것만)다. 취소 ``key`` 는 내가 주관한 줄(mine ·
 day · preview 의 was · 넣기 · 고치기의 답)에만 선다.
 """
@@ -27,8 +28,10 @@ from __future__ import annotations
 
 import argparse
 import functools
+import importlib
 import pathlib
 import sys
+import time
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 
@@ -36,12 +39,15 @@ HERE = pathlib.Path(__file__).resolve().parent
 EP_LOGIN_SCRIPTS = HERE.parents[1] / "ep-login" / "scripts"   # 형제 스킬 — 스킬 홈에 나란히 깔린다
 if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(EP_LOGIN_SCRIPTS))   # ``-I`` 로 돌면 어느 폴더도 ``sys.path`` 에 없다
+TEAMS_SCRIPTS = HERE.parents[1] / "company-teams" / "scripts"   # 형제 스킬 — 자동 기록을 켜는 손
 import ep_command
 from ep_command import (DAY_HELP, EXIT_ARGS, EXIT_OK, EXIT_SESSION, EXIT_STALE, EXIT_TOOL, OUT_BYTES, SEOUL as KST, STAMP_HELP, WEEKDAYS, Change, MapHelp, NotYet,
                         STALE, Start, Stop, day_of, gaps_of, given, stamp, stamp_of, start_usage)
 from ep_session import squash  # noqa: E402 — 이름을 견주기 꼴로 누른다
 
 MINE_DAYS = 14                            # 내 예약을 기본으로 보이는 날 수 — 오늘까지 쳐서 두 주
+MOST_PAST = 31                            # mine 한 번이 받는 지난 날 수 — 지난 것은 회사 전체 예약에서 골라내 하루에도 수백 줄이다
+PAST_STEP = 7                             # 그 회사 전체 예약을 한 번에 받는 날 수
 MOST_ROOMS = 60                           # rooms 답에 싣는 회의실 수 — count 는 다 센 수다
 SLOT = timedelta(minutes=30)              # 회의실 앱의 칸 — 예약은 :00 · :30 에 서고 끝난다
 MOST_FREE = 40                            # free 답에 싣는 빈 회의실 수
@@ -127,7 +133,8 @@ READS = {
     "free": "그 시각에 빈 회의실 — --start · --end 내내 빈 곳과 다음 예약까지 비는 길이(free_for). --minutes <분> 이면 그 구간 안에서 그만큼 비는 곳과 때 · "
             "[--where <건물 · 층>] [--people <주관자 든 인원>] [--favorites]",
     "day": "예약 현황 — [낱말 …] [--date <날>] 에 걸린 회의실들의 그날 예약. 내가 주관한 줄에 참석자 · 취소 key",
-    "mine": "내 예약 — [첫날 [끝날]](기본 오늘부터 두 주) 내가 주관한 것과 나를 부른 것. 줄마다 Teams 링크 · 회의 ID · 암호, 내가 주관한 줄에 취소 key",
+    "mine": f"내 예약 — [첫날 [끝날]](기본 오늘부터 두 주 · 지난 날은 한 번에 {MOST_PAST} 날까지) 내가 주관한 것과 나를 부른 것. 줄마다 Teams 링크 · 회의 ID · 암호, "
+            "내가 주관한 줄에 취소 key — 지난 줄에는 key 가 없고 링크가 없을 수 있다",
     "prefs": "내 설정 — 즐겨찾는 회의실과 참석자 그룹(그룹마다 사람 이름 · 메일)",
 }
 # 내 설정 바꾸기 — 하나씩. 남에게 알림이 안 가지만 남이 든 그룹을 짓는 일이라 예약과 같은 열쇠로 지킨다
@@ -146,14 +153,16 @@ EXITS = ep_command.exit_legend((EXIT_OK, EXIT_TOOL, EXIT_ARGS, EXIT_SESSION, EXI
 
 # 바꾸는 명령의 끝 — 낱말 하나가 뜻 하나다
 HOLD_BOOKING = "다음: 이 줄의 id · key 를 들고 있다가 「방금 것 취소 · 시간 바꿔 줘」에 쓴다"   # 넣은 예약이 선 답의 다음 걸음
+SAY_RECORD = ". record 가 있으면 그 say 를 전한다"
+LINK_READS, LINK_EVERY = 3, 3        # 넣은 예약에 Teams 링크가 붙었나 읽는 횟수와 사이(초)
 STATE_WORDS = {
     "already": "이미 넣은 예약입니다 — 앞 부름이 넣었습니다(내 예약에서 같은 회의실 · 시각 · 제목을 읽었습니다). 다시 넣지 않았습니다. "
-               + HOLD_BOOKING,
+               + HOLD_BOOKING + ". 자동 기록은 이 부름이 안 켰다 — 앞 답을 못 봤고 켤 회의면 스킬 company-teams 의 record-auto 에 teams.link 를 준다",
     "booked": "예약했습니다(내 예약에서 다시 읽어 확인했습니다). 참석자께는 회의 안내가 회사 메일로 갑니다 — 조금 걸릴 수 있습니다. "
               "회사 일정의 Teams 일정함에도 「[회의실 예약] 제목」 줄이 저절로 든다 — 일정 손으로 따로 넣거나 확인하지 않는다. "
-              + HOLD_BOOKING,
-    "pending": "넣었지만 이 회의실은 승인이 필요해 「승인 대기」입니다 — 승인되면 확정됩니다",
-    "updated": "고쳤습니다(다시 읽어 확인했습니다). 참석자께는 바뀐 안내가 갑니다",
+              + HOLD_BOOKING + SAY_RECORD,
+    "pending": "넣었지만 이 회의실은 승인이 필요해 「승인 대기」입니다 — 승인되면 확정됩니다" + SAY_RECORD,
+    "updated": "고쳤습니다(다시 읽어 확인했습니다). 참석자께는 바뀐 안내가 갑니다" + SAY_RECORD,
     "unchanged": "고치기가 들어가지 않았습니다 — 앱의 답이 오기 전에 끊겼고, 내 예약에서 다시 읽으니 고치기 앞 그대로입니다. 다음: 조금 뒤 mine 으로 한 번 더 "
                  "읽고, 그대로면 사람에게 이르고 preview 부터 다시 한다",
     "cancelled": "취소했습니다(내 예약에서 사라진 것을 확인했습니다). 참석자께는 취소 안내가 갑니다. 회사 일정의 Teams 일정함의 "
@@ -754,10 +763,26 @@ def plan(app, args, me: dict, now: datetime, asked: "Asked") -> dict:
     body = plan_body(me, start, base, rows, days, room_ids, title, note, s, e, attendees)
     view = plan_view(me, start, base, rows, days, places, by_id, room_ids, title, note, s, e, attendees, blocks, notes, body)
     view["already"], view["missing"] = already, missing
+    if gains_teams(start, base, room_ids, by_id, places):
+        view["record_plan"] = teams_hand("teams_record").plan(args.no_record)
     view["before"] = rows or ([base] if base else [])
     view["key"] = ep_command.fingerprint([start, body, sorted(x["id"] + x.get("updated_at", "") for x in clash),
-                                          (base or {}).get("updated_at"), [x["id"] + x.get("updated_at", "") for x in rows]])
+                                          (base or {}).get("updated_at"), [x["id"] + x.get("updated_at", "") for x in rows], view.get("record_plan")])
     return view
+
+
+def gains_teams(start: str, base: dict | None, room_ids: list, by_id: dict, places: Places) -> bool:
+    """이 판으로 없던 Teams 회의가 서나 — 새 예약이나, 링크 없는 예약을 옮기는 고치기에서 회의실이 Teams 링크를 붙이는 곳일 때. 있던 회의의 자동 기록은 안 건드린다."""
+    if start in IN_PLACE and (start == "series" or teams_of(base)):
+        return False
+    return any(room_row(by_id[r], places)["teams_link"] for r in room_ids if r in by_id)
+
+
+def teams_hand(name: str):
+    """형제 스킬 company-teams 의 손 — Teams 회의가 서는 판에서만 싣는다."""
+    if str(TEAMS_SCRIPTS) not in sys.path:
+        sys.path.append(str(TEAMS_SCRIPTS))
+    return importlib.import_module(name)
 
 
 def room_book(app) -> tuple[list, Places]:
@@ -969,11 +994,14 @@ def free_span(args) -> tuple[datetime, datetime]:
 
 
 def mine_days(args, today: date) -> tuple[date, date]:
-    """mine 의 첫날 · 끝날 — 첫날을 안 주면 오늘, 끝날을 안 주면 첫날부터 ``MINE_DAYS`` 날. 끝날이 첫날보다 앞이면 Stop(인자)."""
+    """mine 의 첫날 · 끝날 — 첫날을 안 주면 오늘, 끝날을 안 주면 첫날부터 ``MINE_DAYS`` 날. 끝날이 첫날보다 앞이거나
+    지난 날이 ``MOST_PAST`` 를 넘으면 Stop(인자)."""
     first = day_of(args.first, today)
     last = day_of(args.last, today) if args.last else first + timedelta(days=MINE_DAYS - 1)
     if last < first:
         raise Stop(EXIT_ARGS, "args", f"끝날({last})이 첫날({first})보다 앞이다. 다음: mine <첫날> <끝날> 차례로 준다")
+    if (min(last, today - timedelta(days=1)) - first).days >= MOST_PAST:
+        raise Stop(EXIT_ARGS, "args", f"지난 날은 한 번에 {MOST_PAST} 날까지 읽는다. 다음: mine {first} {first + timedelta(days=MOST_PAST - 1)} 처럼 나눠 부른다")
     return first, last
 
 
@@ -1324,6 +1352,8 @@ def day_bookings(app, d: date) -> list:
 # 줄의 teams 칸이 비거나 참뿐일 때의 말 — 그런 줄이 답에 있을 때만 싣는다
 OTHERS_TEAMS = "teams 가 참뿐인 줄은 남의 예약이라 링크를 안 낸다 — 부름받은 회의면 mine 에 링크가 있다"
 NO_TEAMS = "teams 가 없는 줄은 Teams 링크가 안 붙은 회의다"
+PAST_ROWS = ("past 줄은 회사 전체 예약에서 찾은, 이미 시작했거나 지난 예약이다 — 앱이 Teams 링크를 안 줄 수 있어 teams 가 없어도 영상 회의였을 수 있다. "
+             "그 id 로는 고치기 · 취소 · --copy 가 안 된다 — 같은 회의를 또 잡으려면 그 줄의 회의실 · 제목 · 참석자로 새로 잡는다")
 
 
 def day_answer(d: date, hit: list, booked: list, places: Places, me: dict, names: dict) -> dict:
@@ -1346,21 +1376,48 @@ def mine_of(app, args, now: datetime, days: tuple[date, date]) -> dict:
     """mine 의 답 — 구간(``days`` — 세션 앞 거름 ``mine_days`` 가 가린 첫날 · 끝날) → 그 구간의 내 예약 → 답(내가 주관한 줄에 취소 key) → 답 크기."""
     me = app.me()
     first, last = days
-    out = mine_answer(now.date(), first, last, mine_within(app, first, last), me)
+    coming, past = mine_within(app, first, last), []
+    if first <= now.date():
+        seen = {x["id"] for x in coming}
+        past = [x for x in past_mine(app, first, min(last, now.date()), me) if x["id"] not in seen and parse_app(x["start_time"]) <= now]
+    out = mine_answer(now.date(), first, last, mine_rows(coming, past, me["id"], room_names(app.rooms()) if past else {}))
     return fit(out, "bookings", "day", MINE_CUT, last=last.isoformat())
 
 
 def mine_within(app, first: date, last: date) -> list:
-    """내 예약 가운데 첫날 ~ 끝날(서울)에 걸친 것 — 시작 차례로. 취소 · 거절된 줄도 든다(상태로 보인다)."""
+    """앱의 내 예약 가운데 첫날 ~ 끝날(서울)에 걸친 것. 취소 · 거절된 줄도 든다(상태로 보인다). ⚠ 이 목록에는 지난 예약이 안 든다."""
     lo, hi = day_bounds(first, last)
-    return sorted((x for x in app.mine() if overlaps(x, lo, hi)), key=lambda x: x["start_time"])
+    return [x for x in app.mine() if overlaps(x, lo, hi)]
 
 
-def mine_answer(today: date, first: date, last: date, rows: list, me: dict) -> dict:
-    """내 예약의 답 — 오늘 · 구간 · 예약 줄."""
-    bookings = [booking_row(x, me["id"]) for x in rows]
+def past_mine(app, first: date, last: date, me: dict) -> list:
+    """첫날 ~ 끝날의 회사 전체 예약에서 내가 주관했거나 불린 것 — ``PAST_STEP`` 날씩 받는다. 두 토막에 걸친 예약은 한 번만 낸다."""
+    lo, hi = day_bounds(first, last)
+    found, a = {}, first
+    while a <= last:
+        b = min(a + timedelta(days=PAST_STEP - 1), last)
+        found.update((x["id"], x) for x in app.between(*day_span(a, b)) if overlaps(x, lo, hi) and (mine_to_change(x, me["id"]) or invited(x, me)))
+        a = b + timedelta(days=1)
+    return list(found.values())
+
+
+def invited(r: dict, me: dict) -> bool:
+    """내가 그 예약의 참석자인가 — 앱의 사람 id 나 메일로 견준다."""
+    mail = (me.get("email") or "").casefold()
+    return any(a.get("employee_id") == me["id"] or (mail and a["email"].casefold() == mail) for a in kept_attendees(r))
+
+
+def mine_rows(coming: list, past: list, me_id: str, names: dict) -> list:
+    """내 예약의 줄들 — 시작 차례로. 지난 예약(``past``)은 고치고 취소할 것이 아니라 key 없이 ``past`` 를 달고, 회의실 이름을 ``names`` 에서 잇는다."""
+    rows = [booking_row(x, me_id) for x in coming] + [{**booking_row(x, me_id, names, keyed=False), "past": True} for x in past]
+    return sorted(rows, key=lambda b: b["start"])
+
+
+def mine_answer(today: date, first: date, last: date, bookings: list) -> dict:
+    """내 예약의 답 — 오늘 · 구간 · 예약 줄 · 링크가 없는 줄과 지난 줄의 뜻."""
+    words = [w for w, on in ((NO_TEAMS, any("teams" not in b and "past" not in b for b in bookings)), (PAST_ROWS, any("past" in b for b in bookings))) if on]
     return {"today": today.isoformat(), "today_weekday": WEEKDAYS[today.weekday()], "first": first.isoformat(), "last": last.isoformat(),
-            "bookings": bookings, **({"word": NO_TEAMS} if any("teams" not in b for b in bookings) else {})}
+            "bookings": bookings, **({"word": ". ".join(words)} if words else {})}
 
 
 READ_HANDS = {"prefs": prefs_of, "rooms": rooms_of, "free": free_rooms, "day": day_grid, "mine": mine_of}   # 읽는 명령 → 그 손
@@ -1458,7 +1515,23 @@ def write(app, mrs, args, me: dict, now: datetime, asked: "Asked") -> dict:
     got = sent(mrs, lambda: send(app, start, held, p["body"]))
     if got is CUT:
         return cut_answer(reread(app, held), start, me, held, p) if held else settle(None, start, me, None)
-    return sent_answer(app, start, me, held, p, got)
+    out, (_, first, made) = sent_answer(app, start, me, held, p, got), unwrapped(got)
+    return with_record(app, args, p, out, [x["id"] for x in made] if made else [first.get("id") or held])
+
+
+def with_record(app, args, p: dict, out: dict, ids: list) -> dict:
+    """Teams 회의가 새로 선 판이면 자동 기록을 켠(빼 달라 하셨으면 뺀) 끝을 단다. 링크는 넣은 직후에 늦게 붙을 수 있어 몇 번 다시 읽는다. ``ids`` 는 넣은 예약(반복이면 회차마다)이고, 회차들이
+    회의 하나를 함께 쓰면 한 번만 켠다."""
+    if "record_plan" not in p or out["state"] not in ("booked", "pending", "updated"):
+        return out
+    record = teams_hand("teams_record")
+    for again in range(LINK_READS):
+        time.sleep(LINK_EVERY if again else 0)
+        links = [link for r in after_write(app.mine, None) or () if r["id"] in ids and (link := teams_of(r).get("link"))]
+        if len(links) == len(ids):
+            links = list(dict.fromkeys(links))
+            return {**out, "record": record.skip(links) if args.no_record else record.turn_on(links)}
+    return {**out, "record": record.skip([]) if args.no_record else record.failed("예약에 Teams 링크가 아직 안 붙었습니다")}
 
 
 def cut_answer(mine: list | None, start: str, me: dict, held: str, p: dict) -> dict:
@@ -1566,6 +1639,8 @@ def parser() -> argparse.ArgumentParser:
         ep_command.add_table_args(a, STARTS, CHANGES if changing else None, NOT_YET if changing else None)
         if name != "preview":
             a.add_argument("--confirm", required=True, help=ENDS[name].key)
+        if changing:
+            a.add_argument("--no-record", action="store_true", help="새로 서는 Teams 회의의 자동 기록(전사)을 안 켠다")
     return p
 
 

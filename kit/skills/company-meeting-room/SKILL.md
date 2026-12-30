@@ -3,7 +3,7 @@ name: company-meeting-room
 description: "사내 회의실 예약 앱(MRS)에서 비는 회의실 · 예약 현황 · 내 예약을 보고, 예약을 넣고 · 고치고 · 취소할 때 부른다 — 「내일 3시에 회의실 잡아 줘」 · 「이 메일 받은 사람들로 회의 잡아 줘」 · 「그 예약 4시로 옮겨 줘」 · 「김과장도 넣어 줘」. 예약을 넣거나 바꾸면 참석자에게 회의 안내 메일이 간다. 회의실 없이 내 일정에만 남기는 일은 company-calendar 다."
 metadata:
   work-kinds: 회사 · 일정
-  needs-skills: ep-login · company-directory
+  needs-skills: ep-login · company-directory · company-teams
 ---
 
 # 회의실은 회의실 손으로 잡는다
@@ -40,7 +40,7 @@ python -X utf8 -I "$M" preview --room <free 의 id> --title "<제목>" --start "
 
 ```bash
 python -X utf8 -I "$M" free --start "<날> 13:00" --end "<날> 18:00" --minutes 60 --people 3   # 때가 뭉뚱그려졌으면 — 그 구간 안에서 60 분 넘게 비는 방과 비는 때
-python -X utf8 -I "$M" mine                                                             # 내 예약 — 줄마다 id · 취소 key · Teams 링크. 회의실 현황은 day <건물 · 이름>
+python -X utf8 -I "$M" mine                                                             # 내 예약 — 줄마다 id · 취소 key · Teams 링크. 지난 것은 mine <첫날> <끝날>. 회의실 현황은 day <건물 · 이름>
 python -X utf8 -I "$M" preview --id <mine 의 id> --start "내일 10:00"                 # 옮기기 · 사람 넣고 빼기 — 「네」 뒤 change …같은 값… --confirm <key>
 python -X utf8 -I "$M" preview --copy <mine 의 id> --start "<날> 15:00"               # 같은 사람들로 또 — 「네」 뒤 book
 python -X utf8 -I "$M" cancel --id <mine 의 id> --confirm <그 줄의 key>                # 취소 — 그 줄을 보이고 「네」 뒤에만
@@ -52,19 +52,21 @@ python -X utf8 -I "$M" --help                                                   
 - **어느 회의실인지는 네가 고른다** — 사람이 방을 안 짚었으면 그 시각에 빈 곳(`free`) 가운데 이 회의에 맞는 한 곳을 골라, 고른 까닭 한 줄과
   함께 보인다. 재료는 셋이다 — 지난 내 예약(`mine <지난 날> <오늘>` — 늘 잡던 건물 · 층), 나와 참석자의 근무지(스킬 company-directory 의
   사람 줄 · 나는 `--me`), 인원(`--people`). 근무지가 갈리면 모이는 회의인지 영상 회의인지부터 가른다 — 회의실 없이 하는 영상 회의면 방을 잡지
-  않고 스킬 company-calendar 의 `teams-meeting` 으로 채운 Teams 회의 예약 창을 띄운다. 재료로도 못 고를 때만 빈 곳을 보여 고르시게 한다
+  않고 스킬 company-calendar 의 `teams-meeting` 으로 넘긴다. 재료로도 못 고를 때만 빈 곳을 보여 고르시게 한다
 - **새로 잡는데 끝 시각을 사람이 안 말했으면** 메일의 말 · 같은 회의의 지난 예약에서 찾고, 없으면 한 시간으로 잡아 미리 보기를 보이며 끝은 그렇게
   잡았다고 말한다 — 따로 묻지 않는다. 그 판을 본 「네」가 확인이다
 - **참석자는 주소록으로 정한다** — 스킬 company-directory 의 `find … --out <폴더>` 가 이름(`--name`) · 부서(`--dept`) · 지난 메일의 받는
   사람(`--last <그 메일의 unid>`)으로 찾는다. 명단을 보이고, 그 끝 줄이 대는 파일을 다 그대로 준다(주소 파일은 `--to-file`, 사람 파일은
   `--people-file`). 잡아 둔 회의에는 더하고 뺄 사람만 준다. 「우리 팀으로」처럼 저장해 둔 그룹을 말하면 `--group <그룹 이름>` 이다
+- **새 예약에 Teams 회의가 서면 자동 기록도 켜진다**(도구 시한 10 분) — 「기록은 빼 줘」면 `preview` 부터 `--no-record`
+- **「회의 들어가자」** 는 스킬 company-teams 의 `join` 에 그 예약의 `teams.link`(`mine`)를 준다
 - **회의방에 올라온 말**은 스킬 company-teams 의 `rooms --topic` — 예약으로 선 회의방은 「[회의실 예약] 제목」 이름이다
 
 ## 넘지 않는 선 — 손이 지키고, 확인할 때 말로도 보인다
 
 - **넣기 · 고치기는 `preview` 로 보이고, 「네」 뒤에 같은 값과 그 `key` 로 `book` · `change`** 한다. 보일 것 — 날과 요일(반복이면
   `occurrences` 의 회차 날 전부 · 반복 전체면 `series` 의 회차 수와 날) · 시각 ·
-  회의실(회사 · 지역 건물 층) · 제목 · 참석자 전원 · `notes`. 고치기는 `was`(지금 꼴)와 바뀐 꼴을 나란히, 새로 안내가 갈 분(`joining`)과 취소
+  회의실(회사 · 지역 건물 층) · 제목 · 참석자 전원 · `notes` · `record_plan`. 고치기는 `was`(지금 꼴)와 바뀐 꼴을 나란히, 새로 안내가 갈 분(`joining`)과 취소
   안내가 갈 분(`leaving`)을 함께 보인다
 - **취소는 `mine` · `day` 가 보인 그 줄을** 날 · 시각 · 회의실 · 제목 · 참석자와 함께 보이고 「취소하면 참석자께 취소 안내가 갑니다」를 붙여
   묻는다. 「네」 뒤에 그 줄의 `key` 로 `cancel` 한다. 반복 전체 취소는 `preview --series` 의 회차를 다 보이고 묻는다

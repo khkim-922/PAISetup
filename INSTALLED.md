@@ -679,6 +679,7 @@ Codex 를 고르면 자리와 관계없이 우리 훅이 `~/.codex/config.toml` 
 | Codex 훅 | 하는 일 |
 |---|---|
 | PowerShell UTF-8 BOM 보정 | Claude 의 같은 훅과 같은 일 |
+| 파이프의 한글 보정 | 파이프가 든 PowerShell 명령 앞에 한 줄을 붙여, 다른 프로그램에 넘기는 한글이 `?` 로 바뀌지 않게 한다 — 윈도우 파워셸 5.1 의 기본값이 한글을 버린다. 사람의 승인은 그대로 묻는다 |
 | 셸 실수 문 | 이름 · 창 제목으로 프로그램을 끄는 명령과 상태를 바꾸는 스크립트의 출력을 앞만 읽고 끊는 명령을 막는다 |
 | 리뷰 지적 알림 | Claude 의 같은 알림을 그 순간 결과 곁에 붙인다 — 메인 세션이 셸로 부른 리뷰 러너(`--review`)가 끝날 때. Codex 의 `/review` 는 도구 부름이 아니라 거기에는 안 붙는다 |
 
@@ -704,6 +705,7 @@ Codex 를 고르면 자리와 관계없이 우리 훅이 `~/.codex/config.toml` 
 | 홈 세션 시작 | 세션을 연 폴더에 자체 `.claude/settings.json` 등록이 없으면 신뢰한 저장소(그 파일이 없는 저장소나 저장소 밖이면 신뢰 목록의 설정 저장소)의 `session-start.sh` 를 돌리고 출력을 `additionalContext` 로 건넨다 |
 | 셸 실수 문 | 이름 · 창 제목으로 프로그램을 끄는 명령과 상태를 바꾸는 스크립트의 출력을 앞만 읽고 끊는 명령을 막는다 — Copilot 의 셸(PowerShell) 문법으로 가른다 |
 | PowerShell UTF-8 BOM 보정 | 고친 PowerShell 파일에 BOM 을 단다 |
+| 파이프의 한글 보정 | 파이프가 든 PowerShell 명령 앞에 한 줄을 붙여, 다른 프로그램에 넘기는 한글이 `?` 로 바뀌지 않게 한다 — 윈도우 파워셸 5.1 의 기본값이 한글을 버린다. 사람의 승인은 그대로 묻는다 |
 | 리뷰 지적 알림 | Claude 의 같은 알림을 도구가 돈 뒤 결과 곁에 붙인다 — 내장 리뷰 에이전트(`code-review`)가 돌 때. 레인 러너가 띄운 세션에는 안 붙인다 |
 
 - 대화형 Copilot 에서 「묻기」는 사람에게 묻고, autopilot · `-p` 에서는 Copilot 이 막기로 바꿔 까닭이 모델에 닿는다
@@ -853,10 +855,10 @@ Claude 를 고르면 예전 설치가 Anthropic 공식 마켓플레이스(GitHub
 |---|---|
 | `drm-office-read` | 회사 DRM 이 감싼 오피스 · PDF 에서 글자를 뽑고, 페이지를 그림으로 떠서 표 · 배치를 본다 |
 | `inhouse-app` | 사내 시스템(LLM 게이트웨이 · SSO · 배포 · 회사 CA)에 붙는 코드의 개발 길을 고르게 돕는다 — 스킬로 끝내나 · 내 PC 도구냐 · 회사 방식 배포냐를 나란히 놓고, 고른 길의 사실이 든 자리로 보낸다. 회사 방식 배포는 이중 관리 · 권리를 먼저 짚고, 회사 코딩 기준이 틀리는 자리를 덮어쓴다 |
-| `company-mail` · `company-directory` · `company-calendar` · `company-ecm` · `company-meeting-room` · `company-regulation` · `company-board` · `company-approval` · `company-voucher` · `company-teams` · `company-teams-agent` | 사내 메일함 · 주소록 · 일정 · 문서함(ECM) · 회의실 예약 · 사규 · 게시판 · 전자결재 · 전자전표 · Teams 채팅을 대화로 다룬다(Teams 채팅은 이 PC 의 Teams 앱이 받아 둔 것을 사람이 시킬 때만 읽고, 시킨 글을 파일 · 그림과 함께 보내고 · 답장하고 · 내 글을 지우며, 켜 두면 어느 방에서든 켠 사람이 부를 때 Teams 에이전트가 답하고 맡긴 일을 한다 · 주소록이 찾은 사람은 사람 파일로 다른 손에 그대로 넘어간다 · 사규는 찾고 읽기만 · 게시판 글은 임시저장까지 하고 등록은 사람이 화면에서 · 결재는 결재함 · 문서를 읽고 결재 문서를 임시저장까지 쓰며 상신 · 결재 · 반려는 띄운 결재 창에서 사람이 누른다 · 전표는 전표번호로 결재 흐름 · 첨부를 읽고 받기만) — 보내기 · 넣기 · 고치기 · 지우기는 그 한 건을 사람이 대화에서 확인한 뒤에만 한다 |
+| `company-mail` · `company-directory` · `company-calendar` · `company-ecm` · `company-meeting-room` · `company-regulation` · `company-board` · `company-approval` · `company-voucher` · `company-teams` · `company-teams-agent` | 사내 메일함 · 주소록 · 일정 · 문서함(ECM) · 회의실 예약 · 사규 · 게시판 · 전자결재 · 전자전표 · Teams 채팅을 대화로 다룬다(Teams 채팅은 이 PC 의 Teams 앱이 받아 둔 것을 사람이 시킬 때만 읽고, 시킨 글을 파일 · 그림과 함께 보내고 · 답장하고 · 내 글을 지우며, 켜 두면 어느 방에서든 켠 사람이 부를 때 Teams 에이전트가 답하고 맡긴 일을 하고, 켠 사람이 연 앞 7일의 Teams 회의에 자동 기록을 켜고, 회의에 참석한 사람이 그러라고 하면 회의록을 초대받은 사람들께 켠 사람의 메일로 보낸다 · 주소록이 찾은 사람은 사람 파일로 다른 손에 그대로 넘어간다 · 사규는 찾고 읽기만 · 게시판 글은 임시저장까지 하고 등록은 사람이 화면에서 · 결재는 결재함 · 문서를 읽고 결재 문서를 임시저장까지 쓰며 상신 · 결재 · 반려는 띄운 결재 창에서 사람이 누른다 · 전표는 전표번호로 결재 흐름 · 첨부를 읽고 받기만) — 보내기 · 넣기 · 고치기 · 지우기는 그 한 건을 사람이 대화에서 확인한 뒤에만 한다 |
 | `ep-login` | 위 사내 앱 스킬이 빌려 쓰는 사내 세션을 받아 둔다 — 사람의 Edge 는 그대로 두고 따로 띄운 Edge 창에서 로그인한다 — 그 스킬들이 이 스킬의 세션 손을 불러 쓰므로 다 함께 깔린다 |
 | `company-work` | 회사 일의 바탕 — 사용자의 말이 오늘 보고 · 굴러가는 일에 기댈 때 사내 세션 · 메일함 주소 · 사용자 폴더 · 오늘 보고 · 업무 파일을 한 번에 받는다(메일함 · 일정 · 비서의 파일은 안 바꾼다) — 위 메일 스킬과 아래 메일 비서의 파일을 읽으므로 그 묶음과 함께 깔린다 |
-| `daily-brief` · `meeting-brief` · `report-review` · `mailbox-work` · `mailbox-scan` · `mailbox-tidy` | 메일 비서 — 사내 메일과 일정에서 지금 보실 것을 골라 보고 창으로 띄우고, 회의 하나를 알고 들어가실 한 장과 올라온 보고의 검토서를 짓고, 메일함만 보고 업무를 파악해 업무 파일에 적어 날마다 이어 고치고, 보고 시각과 대화에서 메일함을 읽어 쌓아 두고(메일함은 안 바꾼다), 정리가 필요해 보일 때 메일함을 한 안으로 정리하고 되돌린다 — 위 메일 · 일정 스킬을 불러 쓰므로 그 묶음과 함께 깔린다 |
+| `daily-brief` · `meeting-brief` · `meeting-minutes` · `report-review` · `mailbox-work` · `mailbox-scan` · `mailbox-tidy` | 메일 비서 — 사내 메일과 일정에서 지금 보실 것을 골라 보고 창으로 띄우고, 회의 하나를 알고 들어가실 한 장과 올라온 보고의 검토서와 끝난 회의의 회의록을 짓고, 메일함만 보고 업무를 파악해 업무 파일에 적어 날마다 이어 고치고, 보고 시각과 대화에서 메일함을 읽어 쌓아 두고(메일함은 안 바꾼다), 정리가 필요해 보일 때 메일함을 한 안으로 정리하고 되돌린다 — 위 메일 · 일정 스킬을 불러 쓰므로 그 묶음과 함께 깔린다 |
 | `refractory-data` | 내화물 MES 의 실적 · 재고 · 기준과 품질관리 검사실적을 받아 이 PC 의 원장에 쌓고 골라 보고, 한 로트의 생산과 검사를 이어 본다 — 사내에서, [소속](#소속으로-갈리는-스킬)이 맞는 사람에게만 깔린다 |
 | `bi-matrix-data` · `atelier-report` | SAP(BI-Matrix)의 데이터를 받아 이 PC 의 원장에 쌓고 골라 보고, 글을 사내 아뜰리에 서버로 보내 HTML 보고서로 지어 메일 본문이나 첨부로 싣는다 — 사내 세션 손을 빌려 위 묶음과 함께 사내에서만 깔린다 |
 | `agent-envelope` | 다른 에이전트에게 일을 맡길 때 누구에게 맡길지 고르고 작업 지시서를 짓는 맡기기 스킬의 앞문이다 |
@@ -879,7 +881,7 @@ Copilot 을 빼고 Codex 에게만 맡긴다. `claude-lane` 하나는 받는 쪽
 | 스킬 | Claude 홈 `~/.claude/skills/` | Codex 홈 `~/.agents/skills/` | agy 홈 `~/.gemini/config/skills/` | Copilot 홈 `~/.copilot/skills/` |
 |---|---|---|---|---|
 | `inhouse-app` · `agent-envelope` · `report-plan` · `deck-build` · `data-analysis` · `work-plugins` | Claude 를 고르면 | Codex 를 고르면 | 안티그래비티를 고르면 | Copilot 을 고르면 |
-| 사내 앱 묶음(`company-*` · `ep-login` · 메일 비서 `daily-brief` · `meeting-brief` · `report-review` · `mailbox-work` · `mailbox-scan` · `mailbox-tidy`)과 `drm-office-read` | 사내에서 Claude 를 고르면 | 사내에서 Codex 를 고르면 | 사내에서 안티그래비티를 고르면 | 사내에서 Copilot 을 고르면 |
+| 사내 앱 묶음(`company-*` · `ep-login` · 메일 비서 `daily-brief` · `meeting-brief` · `meeting-minutes` · `report-review` · `mailbox-work` · `mailbox-scan` · `mailbox-tidy`)과 `drm-office-read` | 사내에서 Claude 를 고르면 | 사내에서 Codex 를 고르면 | 사내에서 안티그래비티를 고르면 | 사내에서 Copilot 을 고르면 |
 | `agy-background` | Claude 와 안티그래비티를 같이 고르면 | Codex 와 안티그래비티를 같이 고르면 | — | Copilot 과 안티그래비티를 같이 고르면 |
 | `codex-copilot-background` | Claude 와 Codex 를 같이 고르면 | — | 안티그래비티와 Codex 를 같이 고르면 | Copilot 과 Codex 를 같이 고르면 |
 | `claude-background` | — | Claude 와 Codex 를 같이 고르면 | Claude 와 안티그래비티를 같이 고르면 | Claude 와 Copilot 을 같이 고르면 |

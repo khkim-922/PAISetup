@@ -21,7 +21,7 @@ import clock as tm
 import state as V
 from detach import detached
 from app_choice import wanted
-from brief_hand import commands, run, shown_head  # noqa: F401 — 앞뒤 둘은 Teams 에이전트가 이 이름으로 싣는다(`scripts/handout.py`)
+from brief_hand import run
 from brief_schedule import cli_of
 from launch_base import Cli, Line, child_env, model_tries, model_word, line_now, step_down, tier_refused
 from proc_life import process_born

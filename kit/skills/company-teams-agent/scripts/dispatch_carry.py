@@ -16,13 +16,15 @@ import agent_settings as S
 import dispatch_app as W
 import dispatch_book as B
 import teams_rooms as R
-from dispatch_hands import SHARED
-from dispatch_sheet import APPS, CALLED, DESK, EVERYONE, HEAVY, ISSUES, LIGHT, OWNER, PROGRAM, RESTS, WORKING, Sheet, weighed
+from dispatch_sheet import APPS, CALLED, DESK, EVERYONE, HEAVY, ISSUES, LIGHT, MINGLES, NONE, OWNER, PROGRAM, RESTS, WEB, WORKING, Sheet, weighed
+from launch_options import only
+from skill_kinds import table
 
 DONE = f"{B.HOME}/carried.json"
 WHY, TWIN = "쓰던 설정에서 옮겼다", " — 같은 방에 같은 이름의 맡긴 일이 있어 쉰다"
 ANSWERS, CALLED_IN = "방 사람의 물음에 답한다", "켠 사람이 이 방에서 시키는 일을 한다"
 NO_ROOM = "아직 없음"
+OPEN_TO_ALL = ("규정", "사람 찾기")      # 다른 분의 말을 듣던 방에 넣는 일의 성격 — 회사 사람이면 누구나 보는 것
 TALKED = "전에 켠 사람과 이 일로 오간 말:\n{notes}"
 Moved = tuple[Sheet, dict]      # 새 파견서와, 그 장부(``dispatch_book.State``)에 옮겨 적을 칸
 CLERKS, CHARGES, WORK = "clerks.json", "charges.json", "work.json"      # 만든 에이전트 · 맡긴 일 · 방에서 하던 대화
@@ -87,8 +89,7 @@ def _rooms() -> list[Moved]:
             continue
         sheet = Sheet("", room["alias"].replace(" ", ""), S.called_room(conv), conv)
         if room.get("everyone") or room.get("free"):      # 다른 분의 말을 듣는 방에는 켠 사람의 자료를 열지 않는다
-            hands = tuple(dict.fromkeys(skill for skill, _ in SHARED.values()))
-            got.append((replace(weighed(sheet, LIGHT), role=_ruled(ANSWERS, rules.get(conv, "")), hands=hands, listens=EVERYONE if room.get("free") else CALLED), {}))
+            got.append((replace(weighed(sheet, LIGHT), role=_ruled(ANSWERS, rules.get(conv, "")), skills=only(*OPEN_TO_ALL), listens=MINGLES if room.get("free") else CALLED), {}))
         elif rules.get(conv) or _session(row):
             sheet = replace(weighed(sheet, HEAVY), role=_ruled(CALLED_IN, rules.get(conv, "")), listens=OWNER)
             got.append((_as_worked(sheet, row) if row else sheet, _session(row)))
@@ -106,8 +107,8 @@ def _until(given: dict) -> str:
 
 def _lent(name: str, given: dict, **more: object) -> Sheet:
     """옛 한 장의 칸(``given``)을 파견서의 칸으로 — 방 사람의 말을 듣는 일이라 켠 사람의 것은 안 연다."""
-    return replace(weighed(Sheet("", name), LIGHT), role=_role(given), asks=given.get("ask", ""), hands=tuple(given.get("skills") or ()), listens=EVERYONE,
-                   tools=(f"{ISSUES} {given['repo']}",) if given.get("repo") else (), rehearsal=bool(given.get("practice")), **more)
+    return replace(weighed(Sheet("", name), LIGHT), role=_role(given), asks=given.get("ask", ""), skills=only(*names) if (names := [x for x in given.get("skills") or () if x in table()]) else NONE, listens=EVERYONE,
+                   tools=(WEB, *([f"{ISSUES} {given['repo']}"] if given.get("repo") else ())), rehearsal=bool(given.get("practice")), **more)
 
 
 def _clerks() -> list[Moved]:

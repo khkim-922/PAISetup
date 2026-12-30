@@ -15,7 +15,7 @@
 HANDED_OUT = {
     "ep_command.py": ("Again", "Change", "DATE_FORM", "DAY_HELP", "DAY_SECONDS", "EXIT_ARGS", "EXIT_CLASSIFIED", "EXIT_DEFAULT_APP", "EXIT_OK",
                       "EXIT_SESSION", "EXIT_STALE", "EXIT_TOOL", "EXIT_URL", "LINE_COMMENT", "MapHelp", "MARK_NEED", "MARK_NONE", "MARK_TAKES", "MARK_UNMEASURED", "NEXT_TOOL", "NotYet", "OUT_BYTES", "PEOPLE_FIELDS", "PEOPLE_FLAG",
-                      "PEOPLE_FORMAT", "PEOPLE_HELP", "PEOPLE_KEYS", "SEOUL", "STALE", "STAMP_FORM", "STAMP_HELP", "Start", "Stop", "TABLE_KINDS", "WEEKDAYS", "WEEKEND",
+                      "PEOPLE_FORMAT", "PEOPLE_HELP", "PEOPLE_KEYS", "SEOUL", "STALE", "STAMP_FORM", "STAMP_HELP", "Start", "Stop", "TABLE_KINDS", "WholeFlags", "WEEKDAYS", "WEEKEND",
                       "NOT_YET_HEAD", "add_command", "add_people_file", "add_table_args", "change_lines", "changes_head", "date_of", "day_of", "distinct", "doc_target", "exit_legend", "fingerprint", "finish", "fit_end",
                       "fit_groups", "fit_rows", "fit_text", "flag_dest", "gaps_of", "given", "guarded_session", "keep", "kept", "load", "map_head", "next_ep_login", "no_session", "not_yet_lines", "notes_key", "numbered_lines", "ep_session",
                       "people_mails", "people_of", "pick_start", "print_answer", "refuse_end", "refuse_foreign", "refuse_missing", "refuse_not_yet", "refuse_table_kind", "size",

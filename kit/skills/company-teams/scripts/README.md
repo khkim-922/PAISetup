@@ -7,8 +7,8 @@
 | `SKILL.md` | 보내기 · 지우기 전에 묻거나 보일까 · 찾은 것을 어떻게 답하나 · 문서함 문서를 링크로 보낼까 파일로 보낼까 |
 | `references/SOURCES.md` | (캐시 · Graph · 봇 서버 · 웹 Teams 에서 잰 사실과 아직 못 잰 것 — 「이게 되나」는 여기서 먼저 본다) |
 
-명령은 `company_teams.py` 로 들어온다. 방에서 스스로 답하는 「나의 Teams 에이전트」는 스킬 company-teams-agent 이고, 이 폴더의 코드에서 `handout.py` 에 적힌 이름만
-빌려 쓴다. 이 스킬은 에이전트의 코드를 싣지 않는다.
+명령은 `company_teams.py` 로 들어온다. 방에서 스스로 답하는 「나의 Teams 에이전트」는 스킬 company-teams-agent 이고, Teams 회의를 보내고 고치고 취소하는 것은 스킬
+company-calendar 다. 둘 다 이 폴더의 코드에서 `handout.py` 에 적힌 이름만 빌려 쓴다. 이 스킬은 그 스킬들의 코드를 싣지 않는다.
 
 ## 파일마다 맡은 일
 
@@ -16,26 +16,36 @@
 
 | 파일 | 맡은 일 | 여기서 바꾸는 값 |
 |---|---|---|
-| `company_teams.py` | Teams 채팅 손의 명령 — 이 PC 의 Teams 앱이 받아 둔 채팅을 찾고 · 읽고, 붙은 파일을 받고, 방에 글을 보내고 · 답장을 달고 · 지울 글을 보인 뒤 지우고 · 입력칸에 넣어 둔다. | rooms 가 싣는 방 수(`MOST_ROOMS`) · 방 하나에 싣는 참여자 수(`MOST_MEMBERS`) · read 가 기간 없이 싣는 마지막 줄 수(`READ_LAST`) · find 가 싣는 줄 수(`MOST_FIND`) · fit 뒤에 붙는 칸(dropped · more · no_text · unread_note)의 자리(`TAIL_ROOM`) · 글 하나의 위(`LINE_CHARS`) · 창을 다루다 멈춘 까닭의 위(`WHY_CHARS`) · 답장 줄에 싣는 원글의 위(`QUOTE_CHARS`) · 지우기 확인 열쇠의 길이(`KEY_CHARS`) · 창 · 입력칸 기다리기를 다 채워도 남는 위(`DRAFT_SECONDS`) · 큰 파일 하나를 받는 동안(`FETCH_S`) |
+| `company_teams.py` | Teams 채팅 손의 명령 — 이 PC 의 Teams 앱이 받아 둔 채팅을 찾고 · 읽고, 붙은 파일을 받고, 방에 글을 보내고 · 답장을 달고 · 지울 글을 보인 뒤 지우고 · 입력칸에 넣어 두고, 회의 방의 통화와 전사를 내고, 회의의 자동 기록을 켠다. | rooms 가 싣는 방 수(`MOST_ROOMS`) · 통화 하나에 싣는 참석자 수(`MOST_PEOPLE`) · 방 하나에 싣는 참여자 수(`MOST_MEMBERS`) · read 가 기간 없이 싣는 마지막 줄 수(`READ_LAST`) · find 가 싣는 줄 수(`MOST_FIND`) · fit 뒤에 붙는 칸(dropped · more · no_text · unread_note)의 자리(`TAIL_ROOM`) · 글 하나의 위(`LINE_CHARS`) · 창을 다루다 멈춘 까닭의 위(`WHY_CHARS`) · 답장 줄에 싣는 원글의 위(`QUOTE_CHARS`) · 지우기 확인 열쇠의 길이(`KEY_CHARS`) · 창 · 입력칸 기다리기를 다 채워도 남는 위(`DRAFT_SECONDS`) · 큰 파일 하나를 받는 동안(`FETCH_S`) |
 | `teams_bot.py` | 등록한 에이전트의 자격으로 Microsoft 의 봇 서버(Bot Connector)에 묻고 올린다 — 에이전트가 든 방에 제 이름과 아이콘으로 글이 선다. | 봇 서버의 답을 기다리는 끝(`ANSWER_S`) · 토큰이 끝나기 이만큼 앞에서 새로 받는다(`EARLY_S`) |
 | `teams_bot_key.py` | 에이전트의 비밀 키를 이 PC 의 이 윈도 사용자만 풀 수 있게 잠가 둔다 — Teams 자료 폴더의 파일 하나를 만진다. | CRYPTPROTECT_UI_FORBIDDEN(`NO_WINDOW`) |
+| `teams_link.py` | 일정에 선 Teams 회의 한 건을 제목 · 시작 · 끝으로 가리켜, 그 회의의 방 열쇠와 참가 링크를 찾는다 — 이 PC 의 캐시에 방 기록이 섰으면 거기서, 아니면 웹 Teams 의 일정 화면에서 읽는다. | 웹 Teams 일정이 처음 여는 「작업 주」에 서는 날 수(월 ~ 금)(`WORK_DAYS`) |
+| `teams_record.py` | 회의를 잡는 스킬이 그 자리에서 자동 기록을 켜는 걸음 — 잡기 전에 보일 줄과, 켠 뒤 답의 ``record`` 칸과 그 말이 여기 하나로 선다. | 이만큼 지났으면 다음 회차를 안 시작한다(`START_S`) |
 | `teams_send.py` | Teams 방에 글 하나를 보낸다 — 사람의 글 · 인용 답장 · Teams 에이전트의 답이 다 이 손을 지난다. | 글에 넣는 그림의 위(`PICTURES_MOST`) · 느린 사내망에서 올라가는 빠르기(`UP_BYTES_S`) |
+| `teams_transcript.py` | 통화 하나의 전사를 받아 이 PC 의 Teams 자료 폴더에 두고 말 조각으로 낸다 — 못 받았으면 왜 못 받았나와 사람이 할 일을 가른다. | 그 자리가 이 계정에 안 내준다는 답(`REFUSED`) |
+| `teams_calls.py` | 회의 방의 통화 글을 통화 하나씩으로 묶어 언제 시작하고 끝났나 · 누가 얼마나 있었나 · 전사가 섰나를 낸다. | 회의가 끝나고 이만큼 지나도 전사가 안 서면 기다릴 일이 아니다(`LATE_S`) |
 | `teams_ecm.py` | 문서함 문서의 보기 링크와 파일을 스킬 company-ecm 의 명령에서 받는다 — 문서는 열쇠로만 가리킨다. | 큰 문서를 받아 여는 데 몇 분이 든다(`HAND_S`) |
 | `teams_files.py` | 내 OneDrive 에 파일을 올려 그 방 사람에게 열어 주고(누가 열 수 있고 못 여는지의 말 ``opens`` 도 여기서 짓는다), 방에 올라온 파일을 받는다 — 붙은 줄(``teams_graph.Line``) 위에서 돈다. | 한 번에 올리는 길(PUT content)의 위(`MOST_BYTES`) |
 | `teams_folder.py` | Teams 자료 폴더(``teams_graph.home``)의 JSON 파일을 읽고 갈아 끼운다 — 채팅 손과 Teams 에이전트의 프로그램들이 한 폴더를 함께 쓴다. | 다른 프로세스가 그 순간 갈아 끼우거나 읽는 파일은 잠깐 뒤 풀린다(`TRIES` · `AGAIN_S`) |
 | `teams_rooms.py` | 캐시에서 푼 글을 방과 사람의 말로 가린다 — 채팅 명령(``company_teams``)과 Teams 에이전트가 함께 쓴다. |  |
 | `teams_shelf.py` | Teams 캐시에서 푼 것을 이 프로세스의 메모리에 들고 있다가, 다시 읽을 때 새로 선 것만 푼다. | 읽는 사이 앱이 파일을 갈아 끼우면 다시 읽는 수(`TRIES`) |
-| `teams_web.py` | 웹 Teams 에서 내 글 하나를 지운다 — 방을 열어 누르는 것은 ``teams_web.js``, 창을 띄워 방을 찾는 바탕은 ``teams_web_page.js`` 다(뜰 때 최근 방이 저절로 열려 그 방의 새 글이 읽음이 될 수 있다). 여기는 그것을 한 번 부르고 띄운 Edge 를 거둔다. | teams_web.js 의 TOTAL_SECONDS 에 Edge 를 닫는 틈을 더한 것보다 길다(`RUN_S`) |
-| `handout.py` | 채팅 손의 코드에서 다른 스킬(나의 Teams 에이전트)이 실어 쓰는 이름을 파일마다 적은 표로, 여기 적힌 이름이나 그 꼴을 바꾸면 그 스킬도 같은 판에 고쳐야 한다. |  |
+| `teams_web.py` | 웹 Teams 에서 내 글 하나를 지우고, 회의 주소로 연 「새 모임」 창을 보내고, 보낸 회의를 고치거나 취소하고, 끝난 회의의 전사를 받고, 회의의 자동 기록을 켠다 — 화면에서 누르는 것은 ``teams_web.js``(지우기) · ``teams_web_meeting.js``(회의 보내기) · ``teams_web_fix.js``(고치기 · 취소) · ``teams_web_transcript.js``(전사 받기) · ``teams_web_options.js``(자동 기록 켜기), 창을 띄워 방을 찾는 바탕은 ``teams_web_page.js`` 다(뜰 때 최근 방이 저절로 열려 그 방의 새 글이 읽음이 될 수 있다). 여기는 그것을 한 번 부르고 띄운 Edge 를 거둔다. | teams_web.js 의 TOTAL_SECONDS 에 Edge 를 닫는 틈을 더한 것보다 길다(`RUN_S`) |
+| `handout.py` | 채팅 손의 코드에서 다른 스킬(나의 Teams 에이전트 · 일정 · 회의실 · 회의록)이 실어 쓰는 이름을 파일마다 적은 표로, 여기 적힌 이름이나 그 꼴을 바꾸면 그 스킬도 같은 판에 고쳐야 한다. |  |
 | `teams_body.py` | 보낼 글 하나를 Teams 가 받는 본문으로 짓는다 — 사람의 글 · 답장 · Teams 에이전트의 답이 다 이 한 자리를 지난다. | 이만큼 들여 쓴 줄은 앞 항목에 딸린다(`INDENT`) |
 | `teams_cache.py` | Teams 앱(새 Teams · MSTeams 패키지)이 이 PC 에 받아 둔 채팅의 꼴 — 캐시 파일의 바이트를 메시지 줄과 방으로 푼다. | LevelDB 내부 열쇠의 꼬리(`TRAILER`) · 레코드 종류(`PUT`) · V8 이 두 바이트 글자를 짝수 자리에 맞추려 값 앞에 끼우는 바이트(`PADDING`) |
 | `teams_graph.py` | 공식 API(Microsoft Graph)에 붙어 요청을 내는 줄 하나 — 화면 · 키보드 · 마우스를 안 건드린다. | 조용히 붙기(`CONNECT_S`) · 사람이 로그인 창에서 고르고 치는 동안(`LOGIN_S`) · 요청 하나의 답(`ANSWER_S`) · 셸이 제 시한에 걸려 그 말을 낼 틈(`SLACK_S`) |
+| `teams_open.py` | 사람의 화면에 Teams 창을 띄운다 — 회의의 참가 화면을 데스크톱 Teams 앱에 여는 주소가 여기 한 자리에서 정해진다. |  |
 | `teams_unseen.py` | 이 PC 의 프로세스 하나가 여는 창을 뜨는 대로 감춘다 — 화면에도 작업 표시줄에도 안 선다. | 새 창을 다시 보는 틈(`LOOK_S`) · SW_HIDE(`HIDE`) |
+| `teams_vtt.py` | Teams 전사 파일(.vtt)의 글을 말 조각의 목록으로 읽는다 — 언제부터 언제까지 · 누가 · 무슨 말. 파일도 망도 안 연다. |  |
 | `teams_clip.ps1` | 클립보드에 파일을 얹었다가 있던 것을 돌려놓는다 — teams_draft.ps1 이 점으로 싣는다(. teams_clip.ps1). STA 셸에서만 돈다. |  |
 | `teams_draft.ps1` | Teams 방 하나의 입력칸에 글 · 파일을 넣는다. |  |
 | `teams_graph.ps1` | Microsoft Graph 에 한 번 붙어 받은 요청을 차례로 낸다. |  |
 | `teams_web.js` | 웹 Teams 에서 내가 보낸 글 하나를 지운다 — 두고 쓰는 프로필의 Edge 를 접어 띄워, 사람의 Edge · 앞 창 · 키보드를 안 건드린다. | 한 판의 위(`TOTAL_SECONDS`) · 방을 누른 뒤 그 방의 글이 서기까지(`ROOM_SECONDS`) · 누른 뒤 화면에서 글이 사라지기까지(`GONE_SECONDS`) · 옛 글을 찾아 위로 넘기는 위(`SCROLLS`) |
-| `teams_web_page.js` | 두고 쓰는 프로필의 Edge 를 접어 띄워 웹 Teams 한 화면을 열고, 받은 일을 그 화면에 돌린 뒤 Edge 를 닫는다 — 웹 Teams 를 다루는 손 (teams_web.js · 스킬 company-teams-agent 의 agent_face_web.js)이 함께 쓰는 바탕이다. | 로그인과 방 목록이 서기까지(`READY_SECONDS`) |
+| `teams_web_fix.js` | 웹 Teams 의 일정 화면에서 내가 보낸 회의 한 건을 찾아 편집 양식을 읽고, 사람이 본 판과 같을 때만 취소하거나 시각 · 제목을 고친다 — 두고 쓰는 프로필의 Edge 를 접어 띄워 사람의 Edge · 앞 창 · 키보드를 안 건드린다. | 한 판의 위(`TOTAL_SECONDS`) · 주를 연 뒤 그 주의 카드가 서기까지(`CARDS_SECONDS`) · 주를 넘긴 뒤 그 주의 카드로 갈리기까지(`WEEK_MS`) · 가리킨 주로 다시 넘겨 보는 위(`TURNS`) · 카드를 누른 뒤 미리 보기가 서기까지(`PEEK_SECONDS`) · 「편집」을 누른 뒤 양식이 서기까지(`FORM_SECONDS`) · 양식이 선 뒤 칸이 다 채워지기까지(`SETTLE_MS`) · 양식의 설명 · 미리 보기에 참가 링크가 서기까지(`LINK_SECONDS`) · 칸에 넣은 값이 서기까지(`FIELD_SECONDS`) · 취소 확인 창이 뜨기까지(`BOX_SECONDS`) · 누른 뒤 창이 닫히기까지(`GONE_SECONDS`) · 바꾼 것이 일정 화면에 서기까지(`LAND_SECONDS`) |
+| `teams_web_meeting.js` | 웹 Teams 의 「새 모임」 창을 회의 경로로 열어, 채워진 칸이 부른 쪽이 본 판과 같을 때만 보내기를 누른다 — 두고 쓰는 프로필의 Edge 를 접어 띄워 사람의 Edge · 앞 창 · 키보드를 안 건드린다. | 한 판의 위(`TOTAL_SECONDS`) · 경로를 바꾼 뒤 창이 서기까지(잰 것 1 초 안팎)(`FORM_SECONDS`) · 창이 선 뒤 참석자 · 설명이 다 채워지기까지(`SETTLE_MS`) · 누른 뒤 창이 닫히기까지(잰 것 1 초 안팎)(`GONE_SECONDS`) |
+| `teams_web_options.js` | 내가 주최한 Teams 회의 하나의 「회의 옵션」을 열어 자동 기록을 켜고, 옵션을 다시 열어 켜진 것을 본 뒤에만 켰다고 답한다 — 두고 쓰는 프로필의 Edge 를 접어 띄워 사람의 Edge · 앞 창 · 키보드를 안 건드린다. | 한 판의 위(`TOTAL_SECONDS`) · 옵션 주소로 간 뒤 화면이 서기까지(`OPEN_SECONDS`) · 화면이 선 뒤 칸이 서기까지(`FIELD_SECONDS`) · 칸의 글자가 이만큼 안 바뀌면 다 읽어 온 것이다(`SETTLE_MS`) · 누른 뒤 고를 줄 · 고른 값이 서기까지(`STEP_SECONDS`) · 저장을 누른 뒤 단추가 다시 잠기기까지(`SAVE_SECONDS`) |
+| `teams_web_page.js` | 두고 쓰는 프로필의 Edge 를 접어 띄워 웹 Teams 한 화면을 열고, 받은 일을 그 화면에 돌린 뒤 Edge 를 닫는다 — 웹 Teams 를 다루는 손 (teams_web.js · teams_web_meeting.js · teams_web_fix.js · teams_web_transcript.js · teams_web_options.js · 스킬 company-teams-agent 의 agent_face_web.js)이 함께 쓰는 바탕이다. | 로그인과 방 목록이 서기까지(`READY_SECONDS`) |
+| `teams_web_transcript.js` | 끝난 Teams 회의의 전사(.vtt) 글을 웹 Teams 화면 안에서 받는다 — 두고 쓰는 프로필의 Edge 를 접어 띄워 사람의 화면을 안 건드리고, 아무 탭도 안 누른다. | 한 판의 위(`TOTAL_SECONDS`) · 부름 하나의 답(`ANSWER_MS`) |
 
 **다른 스킬에서 빌려 쓰는 것** — 고칠 동작이 여기 있으면 그 스킬의 파일을 고친다. 빌려 쓰는 스킬이 다 함께 바뀐다
 

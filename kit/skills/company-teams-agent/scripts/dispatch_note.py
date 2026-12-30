@@ -53,7 +53,7 @@ def taken(id: str) -> Iterator[list[Note]]:
 
 def applied(state: B.State, note: Note) -> None:
     if note.stop:
-        state.unsaid = []
+        state.unsaid, state.leaves = [], B.LEAVES
     if note.taken:                           # 한 대화에 두 자리가 적으면 엉킨다
         state.session, state.passed = "", {}
     if note.moved:                           # 앞 방의 대화를 새 방에 안 가져간다

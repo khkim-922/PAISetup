@@ -4,6 +4,7 @@ description: "회사의 손익 · 원가 · 구매 · 재고 · 판매 숫자나
 metadata:
   work-kinds: 회사 · 숫자
   needs-skills: ep-login
+  reads-mine: BI 실적
 ---
 
 # SAP 데이터는 BI-Matrix 로 받는다 — 보고서가 든 SQL 을 클라이언트가 보내는 꼴 그대로 보내고, 고르기는 이 PC 의 원장에서 한다

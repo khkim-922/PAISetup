@@ -248,7 +248,7 @@ def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="qm.py", formatter_class=argparse.RawDescriptionHelpFormatter,
                                  description="품질관리 검사실적 — 원장에 받아 SQL 로 고른다. 로그인이 없다",
                                  epilog=ep_command.exit_legend(EXITS))
-    sub = ap.add_subparsers(dest="command", required=True)
+    sub = ap.add_subparsers(dest="command", required=True, parser_class=ep_command.WholeFlags)
     sub.add_parser("ledgers", help="원장 정의 — 원장 이름 · 메뉴 · 화면 서비스")
     p = sub.add_parser("fetch", help="원장 하나를 기간만큼 채운다 — 안 받은 날과 다시 받을 지난 날만 받는다")
     p.add_argument("ledger")

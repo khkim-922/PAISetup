@@ -61,7 +61,7 @@ def program(tool: ModuleType) -> LB.Cli:
 
 def tries(tool: ModuleType, cli: LB.Cli, model: str, effort: str = "") -> list[list[str]]:
     models = tool.usual(cli) if not model else [tool.model_args(model)]
-    return [[*args, *tool.effort_args(effort)] for args in models] if effort else models
+    return [[*args, *tool.effort_args(effort, args)] for args in models] if effort else models
 
 
 def env(tool: ModuleType) -> dict[str, str]:

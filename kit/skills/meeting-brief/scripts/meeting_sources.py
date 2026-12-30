@@ -21,7 +21,7 @@ from senders import address_of, name_of
 
 CHAT = pathlib.Path(__file__).resolve().parents[2] / "company-teams" / "scripts" / "company_teams.py"
 CHAT_S, NO_SESSION = 240, 3                      # 채팅 손 한 번의 시한(초) · 사내 로그인이 없을 때 회사 손이 내는 종료 값
-MAIL, FILE, TALK, SHELVED, EVENT, BEFORE, WEB = "M", "F", "C", "D", "E", "P", "W"   # 번호의 머리 — 메일 · 첨부 · 채팅 · 문서함 · 일정 · 지난번에 지은 한 장 · 회사 밖의 쪽
+MAIL, FILE, TALK, SHELVED, EVENT, BEFORE, WEB, MET = "M", "F", "C", "D", "E", "P", "W", "R"   # 번호의 머리 — 메일 · 첨부 · 채팅 · 문서함 · 일정 · 지난번에 지은 한 장 · 회사 밖의 쪽 · 지난 회의의 회의록
 AT_ONCE = 4                                     # 한 자리에서 회사 손을 함께 부르는 수
 READ_MOST, HEADS_MOST, TITLES_MOST = 18, 90, 4   # 글까지 펴는 메일의 수 · 제목만 대는 메일의 수 · 메일함에서 찾는 말의 수
 LIST_MOST = 300                                  # 지난번 뒤로 오간 메일에서 훑는 줄의 수

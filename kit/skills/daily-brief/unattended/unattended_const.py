@@ -90,7 +90,6 @@ MEETING_SKILL, MEETING_SCRIPT = "company-meeting-room", ("scripts", "meeting_roo
 REGULATION_SKILL, REGULATION_SCRIPT = "company-regulation", ("scripts", "regulation.py")   # 맡긴 일에만 연다 — 보고가 볼 규정은 `rules` 가 미리 챙긴다
 ECM_SKILL, ECM_SCRIPT = "company-ecm", ("scripts", "company_ecm.py")
 DRM_SKILL, DRM_SCRIPT = "drm-office-read", ("scripts", "read-drm.ps1")
-DRM_VALUES = ("scripts", "handler.json")   # 그 스킬이 내준 값 파일 — 열쇠 `call` 이 그 손을 부르는 머리다
 
 # ── 띄울 앱 — 어느 갈래인가는 `launch_base.pick_cli` 가 고른다 ─────────────────────────────────────────────
 CLAUDE_NAMES = ("claude.exe", "claude")   # 네이티브 판이 먼저, 없으면 npm 판의 claude.cmd(PATHEXT 가 붙인다)
@@ -128,12 +127,6 @@ OUTSIDE_DENY = ("Bash(*mail.py* draft *)", "Bash(*mail.py*send-draft*)", "Bash(*
                 *(f"Bash(*{hand}{q} {c}*)" for hand, names in CHANGES.items() for c in names for q in ('"', "")),
                 "Bash(*company_ecm.py*--ai-ok*)", "Bash(*company-ecm/scripts/ecm*)", "Bash(*company-ecm/scripts/*.ps1*)",
                 "Bash(*company_teams.py*)", "Bash(*teams_ai.py*)")
-# 다른 방에 보낸 에이전트(`brief_hand`)가 더 막는 깃발 — 읽는 명령에 붙어 파일을 쓰거나, 사람의 화면에 창을 띄우거나, 사람이 복사해 둔 것을 지운다
-# ⚠ 회의실 줄은 그 에이전트가 글자 그대로 골라 여는 줄이라(`dispatch_hands.BOOKS`) 앞뒤를 안 붙인 이 꼴이어야 한다
-BRIEF_DENY = (*(d for d in OUTSIDE_DENY if "meeting_room.py" not in d), *(f"Bash(*meeting_room.py*{c.strip()}*)" for c in CHANGES["meeting_room.py"]),
-              "Bash(*mail.py*--images*)", "Bash(*directory.py*--out*)", "Bash(*company_ecm.py*--allow-picker*)",
-              "Bash(*read-drm.ps1*-OutDir*)", "Bash(*read-drm.ps1*-Plain*)")
-
 # 작업 스케줄러가 시계 판 하나를 끊는 시한(분) — 판의 가장 긴 길을 다 더하고 5분을 얹는다: 제 일을 맺기 전에 안 끊긴다
 CLOCK_TIME_LIMIT_MIN = -(-(AWAY_LATEST_S + AWAY_SHEET_TIMEOUT_S + AWAY_SEND_TIMEOUT_S + LOGIN_TIMEOUT_S + BRIEF_PICKS_SHARE_S  # 작업 스케줄러가 시계 판 하나를 끊는 시한(분)
                            + SCAN_STATUS_TIMEOUT_S * 2 + SCAN_CALL_TIMEOUT_S + BRIEF_PRESSES_TIMEOUT_S

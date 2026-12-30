@@ -16,6 +16,7 @@ SKILLS = pathlib.Path(__file__).resolve().parents[2]
 CALENDAR = SKILLS / "company-calendar" / "scripts" / "company_calendar.py"
 ROOMS = SKILLS / "company-meeting-room" / "scripts" / "meeting_room.py"
 LOOK_BACK, LOOK_AHEAD = dt.timedelta(days=365), dt.timedelta(days=30)   # 같은 이름의 회의를 찾는 폭
+ROOMS_STEP = dt.timedelta(days=31)              # 회의실 예약을 한 번에 묻는 폭이자 거슬러 보는 폭 — 회의실 손이 지난 날을 이만큼까지만 받고, 회사 전체 예약에서 골라내 하루하루가 무겁다. 그 앞의 회의는 일정이 든다
 COMING = dt.timedelta(days=14)                   # 짚으신 회의가 그날 없을 때 앞으로 찾아보는 폭
 PAST_MOST, ALIKE_MOST = 6, 4                    # 자료에 싣는 지난 회의 · 이름이 비슷한 다른 회의의 수
 BOOKED = re.compile(r"^\s*(?:\[[^\]]*\]\s*)+")   # 「[회의실 예약] 제목」의 머리
@@ -154,7 +155,12 @@ def fill(one: Meeting, more: Meeting) -> None:
 
 def booked(first: dt.date, last: dt.date) -> list[Meeting]:
     """내가 열었거나 나를 부른 회의실 예약 — 취소 · 거절된 것은 없는 회의다."""
-    return [from_booking(b) for b in whole(lambda d: answered(ROOMS, ["mine", str(d), str(last)]), "bookings", first) if b.get("status") not in OFF]
+    rows: list[dict] = []
+    while first <= last:
+        upto = min(first + ROOMS_STEP - dt.timedelta(days=1), last)
+        rows += [x for x in whole(lambda d, upto=upto: answered(ROOMS, ["mine", str(d), str(upto)]), "bookings", first) if x not in rows]
+        first = upto + dt.timedelta(days=1)
+    return [from_booking(b) for b in rows if b.get("status") not in OFF]
 
 
 def detailed(m: Meeting) -> Meeting:
@@ -234,7 +240,7 @@ def overlap(m: Meeting, other: Meeting) -> int:
 # ── 지난번 · 이름이 비슷한 다른 회의 ─────────────────────────────────────────────
 
 def around(m: Meeting) -> tuple[list[Meeting], list[str]]:
-    """그 회의의 앞뒤(`LOOK_BACK` · `LOOK_AHEAD`)에 선 다른 회의들 — 회의실 예약 전부와 제목에 같은 말이 든 일정 — 과 못 본 것의 말."""
+    """그 회의의 앞뒤(`LOOK_BACK` · `LOOK_AHEAD`)에 선 다른 회의들 — 회의실 예약(`ROOMS_STEP` 앞부터) 전부와 제목에 같은 말이 든 일정 — 과 못 본 것의 말."""
     day, lost = dt.date.fromisoformat(m.start[:10]), []
     first, last = day - LOOK_BACK, day + LOOK_AHEAD
     rows: list[Meeting] = []
@@ -243,7 +249,7 @@ def around(m: Meeting) -> tuple[list[Meeting], list[str]]:
         got = answered(CALENDAR, ["find", "--title", asked(m.title), "--from", str(since), "--to", str(last)])
         lost.extend(f"「{x['calendar']}」 일정함을 못 읽어 지난 회의가 더 있을 수 있습니다" for x in got.get("shared_failed") or [])
         return got
-    for name, read in (("회의실 예약", lambda: booked(first, last)), ("지난 일정", lambda: [from_event(e) for e in whole(titled, "found", first)])):
+    for name, read in (("회의실 예약", lambda: booked(day - ROOMS_STEP, last)), ("지난 일정", lambda: [from_event(e) for e in whole(titled, "found", first)])):
         try:
             rows += read()
         except cli.Stop as stop:

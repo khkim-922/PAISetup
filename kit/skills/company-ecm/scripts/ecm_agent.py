@@ -16,7 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from ecm_base import (AGENT_ACTION_EDIT, AGENT_ACTION_VIEW, AGENT_CANCEL, AGENT_FIELD_SEPARATOR, AGENT_OK, AGENT_SYSTEM, AGENT_TIMEOUT,
+from ecm_base import (AGENT_ACTION_EDIT, AGENT_ACTION_VIEW, AGENT_CANCEL, AGENT_FIELD_SEPARATOR, AGENT_NO_USER, AGENT_OK, AGENT_SYSTEM, AGENT_TIMEOUT,
     AGENT_UPLOAD, AgentDown, AgentError, AgentTimeout, ArgsError, CHECKOUT_FOLDER, EcmError, OFFICE_BY_EXT, DEFAULT_AGENT, DEFAULT_DOCS_ROOT, FILE_TIMEOUT, LOCK_PREFIX, NAME_QUIET, POLL, RECEIVE_QUIET, REGISTER_ROW, Ticket,
     UPLOAD_SLOWEST, VIEW_FOLDER, WS_GUID, _object_id, agent_docs_root)
 
@@ -65,12 +65,15 @@ def ws_exchange(url: str, text: str, *, timeout: float = AGENT_TIMEOUT, keep_wai
         try:
             rest = ws_upgrade(sock, parts)
             sock.sendall(_ws_frame(text.encode("utf-8"), 0x1))
-            return ws_first_text(sock, _Reader(sock, rest, keep_waiting))
+            answer = ws_first_text(sock, _Reader(sock, rest, keep_waiting))
         except socket.timeout as exc:
             raise AgentTimeout(f"ECM 에이전트가 {timeout:.0f} 초 안에 답하지 않았다"
                                + (" — 그동안 받는 자리의 파일이 안 커졌다" if keep_waiting is not None else "")) from exc
         except OSError as exc:
             raise AgentError(f"ECM 에이전트와 주고받다 끊겼다: {exc}") from exc
+    if AGENT_NO_USER in answer:
+        raise AgentDown(f"ECM 에이전트에 EP 로그인의 사용자 정보가 없다(답: {bare(answer)[:200]})")
+    return answer
 
 
 def agent_socket(url: str, timeout: float) -> tuple[socket.socket, urllib.parse.SplitResult]:

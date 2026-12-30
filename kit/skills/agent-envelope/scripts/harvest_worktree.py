@@ -8,6 +8,7 @@
      못 얹은 커밋(충돌 · 본 사본의 커밋 안 한 변경과 겹침)은 그 얹기를 되물려 본 사본을 얹기 전 꼴로 두고, 거기서 멈춘다 — 종료 1.
      본 사본에 담아 둔(staged) 변경이 있으면 시작하지 않고 멈춘다 — 얹어 보지도 않은 커밋이라 `--force` 로도 안 걷는다.
      이미 든 고침은 「같다」로 둔다(두 번째 부름 · 손으로 얹은 뒤).
+     레인의 병합 커밋이 합치며 따로 고친 것은 하나씩 얹기에 안 실린다 — 볼 명령을 대고 겹친 파일처럼 손에 남은 것으로 센다
      충돌이 다 생성기가 짓는 자리(뽑은 자리)에만 있으면 멈추지 않고 푼다 — 저장소 선언(`.githooks/gates.conf`)의 [drawn] 절이
      생성기를 댈 때만이다. 충돌한 덩어리를 본 사본 쪽으로 · 레인 쪽으로 각각 풀어 둘 다 그 생성기로 다시 그리고, 둘이 같으면(생성기가
      짓는 자리뿐이다) 본 사본 쪽을 다시 그린 판을 담아 `git cherry-pick --continue` 로 얹는다 — 본 사본의 커밋 훅이 돈다. 다르거나,
@@ -147,6 +148,13 @@ def lane_commits(main, main_head, tree_head):
               '--format=%H %h %s', f'{main_head}...{tree_head}')
     rows = [line.split(' ', 1) for line in out.splitlines()]
     return [(row[0], row[1].rstrip()) for row in rows if len(row) == 2 and COMMIT_RE.fullmatch(row[0])]
+
+
+def lane_merges(main, main_head, tree_head):
+    """레인의 병합 커밋 가운데 저절로 합친 것과 다르게 고친 것(충돌 풀이 · 덧붙인 고침) — [(커밋, `<짧은 해시> <제목>`)]. 하나씩 얹기는 이것을 못 옮긴다."""
+    out = git(main, '-c', 'log.showSignature=false', 'log', '--reverse', '--merges', '--right-only', '--format=%H %h %s', f'{main_head}...{tree_head}')
+    rows = [tuple(line.split(' ', 1)) for line in out.splitlines() if COMMIT_RE.fullmatch(line.split(' ', 1)[0])]
+    return [row for row in rows if git(main, 'show', '--remerge-diff', '--format=', row[0]).strip()]
 
 
 def is_draft(main, path):
@@ -475,6 +483,7 @@ def moved_in_main(main, base, head):
 SAY = {
     'dry-carry': '{tag}커밋 얹음  {path}', 'carried': '커밋 얹음  {path}', 'same-commit': '같다  {path} (본 사본에 이미 든 고침이다)',
     'stuck': '✗ 커밋 못 얹음  {path} — {detail}',
+    'merge-own': '⚠ 병합 커밋이 따로 고친 것은 안 얹힌다  {path} — 보고 손으로 얹는다: git -C "{main}" show --remerge-diff {detail}',
     'draft': '안 얹음  {path} (레인의 인계 초안만 든 커밋이다 — 인계는 러너가 레인 보고로 다음 대화에 싣는다)',
     'draft-file': '안 옮김  {path} (레인의 인계 초안이다 — 인계는 러너가 레인 보고로 다음 대화에 싣는다)',
     'draft-cut': '· 초안을 빼고 얹는다  {path} — 뺀 것: {detail}. 본 사본의 커밋 훅을 지나 얹는다',
@@ -830,7 +839,9 @@ def run(a):
     if stuck and (staged or not (a.remove and a.force)):
         print(stuck_line(len(stuck), short_head(main), staged))
         return 1
-    if not lane and not todo:
+    merges = lane_merges(main, seat['main_head'], seat['tree_head'])
+    show(say(seat, tag, ('merge-own', subject, commit)) for commit, subject in merges)
+    if not lane and not todo and not merges:
         print('레인이 손댄 것이 없다')
 
     # 걸음마다 그 줄을 바로 찍는다 — 뒤 걸음의 git 이 져도 본 사본에 이미 한 일(복사 · 지움)의 기록이 남는다
@@ -842,7 +853,7 @@ def run(a):
     rows = scan_markers(main, words_of(said, COPIED_WORDS))
     show(say(seat, tag, row) for row in rows)
     said += rows
-    pending, overlaps = words_of(said, PENDING_WORDS), overlaps_of(said)
+    pending, overlaps = words_of(said, PENDING_WORDS), overlaps_of(said) + [subject for _, subject in merges]
     if a.remove:
         rows = [('dry-remove', '', '')] if a.dry_run else take_down(seat, pending, overlaps, held, stuck, a.force)
         show(say(seat, tag, row) for row in rows)

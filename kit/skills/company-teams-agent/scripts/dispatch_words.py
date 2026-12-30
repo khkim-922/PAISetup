@@ -3,7 +3,7 @@
 부르는 꼴::
 
     text = seat(sheet, owner, stands, commands, mine)      # 새 대화에 싣는 자리 글. ``stands`` 는 파견서의 말 대신 실제 경로로 적을 칸들. 지휘소의 대화면 ``commander(sheet, owner, command, mine)``. ``mine`` 은 켠 사람이 정한 말투와 성격
-    text = given(room, posts, told, changed, cut, passed)      # 이번 차례의 자료 — 대화가 스스로 못 보는 사실만
+    text = given(room, posts, told, changed, cut, passed, mingling)      # 이번 차례의 자료 — 대화가 스스로 못 보는 사실만. ``mingling`` 이면 부르지 않은 이야기에 낄지 보는 차례다
     said = parted(answer)                           # ``Said`` — 방에 올릴 글 · 여쭘들 · 맺는 말
 """
 
@@ -31,7 +31,9 @@ COMMANDER = f"""너는 {{owner}} 님의 AI 「{{name}}」이고, 여기는 {{own
 STYLED = "\n[켠 사람이 정한 말투와 성격 — 방에 하는 말에만 쓴다. 만드는 문서, 다른 분께 보낼 글, 사실과 숫자에는 안 쓴다]\n{mine}\n"
 OPENED = "열린 명령"
 NEW, TOLD, CHANGED = "[{room}에 온 글 — ▶ 가 답할 글이다]", "[전하는 말]", "[파견서가 바뀌었다 — 이대로 한다]"
-CUT = "[앞 차례가 도중에 끊겼다. 이미 한 일은 다시 하지 않는다]"
+MINGLING = f"[{{room}}에서 오간 글 — ▶ 가 새로 온 글이다. 너를 부른 말은 아니다. 너에게 하는 말이거나 네가 아는 것으로 풀리는 물음이면 짧게 답한다. 사람들끼리 잘 주고받는 이야기는 듣고만 있는다: [{QUIET}] 만 적는다]"
+CUT = "[앞 차례가 도중에 끊겼다. 이미 한 일은 다시 하지 않는다{record}]"
+CUT_RECORD = ". 그 차례의 기록 — 무엇을 했나 먼저 본다: {path}"
 
 
 class Said(NamedTuple):
@@ -54,10 +56,10 @@ def commander(sheet: Sheet, owner: str, command: str, mine: str) -> str:
     return COMMANDER.format(owner=owner, name=sheet.name, command=command) + _styled(mine)
 
 
-def given(room: str, posts: str, told: list[str], changed: list[str], cut: bool, passed: str) -> str:
-    """``passed`` 는 앞 대화가 넘긴 말 — 새 대화의 첫 차례에만 있다."""
-    return "\n\n".join(filter(None, (passed, CUT if cut else "", "\n".join([CHANGED, *changed]) if changed else "", "\n".join([TOLD, *told]) if told else "",
-                                     f"{NEW.format(room=room)}\n{posts}" if posts else "")))
+def given(room: str, posts: str, told: list[str], changed: list[str], cut: str, passed: str, mingling: bool) -> str:
+    """``cut`` 은 앞 차례가 끊겼다는 말, ``passed`` 는 앞 대화가 넘긴 말 — 새 대화의 첫 차례에만 있다."""
+    return "\n\n".join(filter(None, (passed, cut, "\n".join([CHANGED, *changed]) if changed else "", "\n".join([TOLD, *told]) if told else "",
+                                     f"{(MINGLING if mingling else NEW).format(room=room)}\n{posts}" if posts else "")))
 
 
 def parted(answer: str) -> Said:

@@ -1,6 +1,7 @@
 """고른 일의 성격(「메일」 · 「코드」 …)에 드는 스킬의 이름을 모은다 — 성격은 스킬마다 제 SKILL.md 머리말에 적어 둔 것이다.
 
     chosen(["메일", "문서", "norm-design"])   # ({스킬 이름들}, [어느 성격도 스킬도 아닌 말])
+    told(path)                                # 그 SKILL.md 머리말의 칸 {이름: 낱낱} — 「 · 」 로 가른 것
     menu()                                    # 고를 성격마다 한 줄 — 그 성격의 스킬들
     python -X utf8 -I skill_kinds.py [성격 …]  # 성격 없이 부르면 고를 것을, 대면 실릴 스킬을 찍는다. 모르는 말이 있으면 고를 것과 함께 2
 
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 SKILLS = Path(__file__).resolve().parents[2]
-TOLD = re.compile(r"^[ \t]+(work-kinds|needs-skills):[ \t]*(.+?)[ \t]*$", re.M)
+TOLD = re.compile(r"^[ \t]+([\w-]+):[ \t]*(.+?)[ \t]*$", re.M)
 SEP = "·"
 NO_KIND = "성격을 안 적은 스킬(이름으로 고른다)"
 UNKNOWN = "이런 성격도 스킬도 없다: {words}. 아래에서 고른다:"
@@ -29,13 +30,17 @@ class Told(NamedTuple):
     needs: tuple[str, ...]
 
 
+def told(path: Path) -> dict[str, tuple[str, ...]]:
+    head = path.read_text(encoding="utf-8-sig", errors="replace").partition("\n---")[0]
+    return {name: words(value) for name, value in TOLD.findall(head)}
+
+
 def table(root: Path = SKILLS) -> dict[str, Told]:
     """스킬 이름 → 제 머리말에 적은 것. 안 적은 칸은 빈 것이다."""
     out = {}
     for path in sorted(root.glob("*/SKILL.md")):
-        head = path.read_text(encoding="utf-8-sig").partition("\n---")[0]
-        told = {name: words(value) for name, value in TOLD.findall(head)}
-        out[path.parent.name] = Told(told.get("work-kinds", ()), told.get("needs-skills", ()))
+        cells = told(path)
+        out[path.parent.name] = Told(cells.get("work-kinds", ()), cells.get("needs-skills", ()))
     return out
 
 

@@ -4,6 +4,7 @@ description: "사내 문서함(ECM)의 문서를 찾고 · 읽고, 고쳐 다음
 metadata:
   work-kinds: 회사 · 회사 문서
   needs-skills: ep-login · drm-office-read · company-directory
+  reads-mine: 문서함
 ---
 
 # 사내 문서함에서 찾고 읽고 고치기

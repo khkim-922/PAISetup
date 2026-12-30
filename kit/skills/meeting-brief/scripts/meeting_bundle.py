@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 from meeting_find import Meeting
-from meeting_sources import BEFORE, EVENT, FILE, MAIL, SHELVED, Source
+from meeting_sources import BEFORE, EVENT, FILE, MAIL, MET, SHELVED, Source
 
 
 @dataclass
@@ -137,4 +137,4 @@ def carried(old: list[Source], fresh: list[Source]) -> list[Source]:
         else:
             s.id, s.of = ids[s.id], ids.get(s.of, s.of)
             out.append(s)
-    return out + [s for s in held.values() if s.kind not in (EVENT, BEFORE)]
+    return out + [s for s in held.values() if s.kind not in (EVENT, BEFORE, MET)]

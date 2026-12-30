@@ -11,7 +11,7 @@ from paper_text import HEAD, POINT, ROW, kind_of
 WAY, STUCK, TRAP, QUIET, MORE, THINK, GONE, LEFT = ("지나온 길", "아직 문제인 것", "놓치기 쉬운 것", "소식 없는 일", "더 볼 자료", "생각할 물음", "못 찾은 것", "싣지 않은 것")
 SHOWN = (WAY, STUCK, TRAP, QUIET, MORE, THINK, GONE)   # 화면에 서는 차례 — 글이 어떤 차례로 왔든 이 차례다
 READING, SETTLES, DEEPER, NONE = "해석", "풀리려면", "자세히", "없음"   # 비서가 맞대어 읽은 줄 · 무엇이 있으면 갈리나 · 접히는 줄 · 놓치기 쉬운 것이 없다는 줄. 그 밖의 이름은 그렇게 말한 쪽이다
-REF = r"[MFCDEPW]\d+"
+REF = r"[MFCDEPWR]\d+"
 REFS = re.compile(rf"\s*\{{(?P<refs>{REF}(?:[\s,·]+{REF})*)?\s*(?:셈\s+(?P<sum>[^{{}}]+))?\}}")
 LABEL = re.compile(r"^\**(?P<name>[^:：*]{1,24}?)\**\s*(?:(?<!\d)[:：]|[:：](?!\d))\**\s*(?P<said>.+)$")   # 「14:30」 의 쌍점은 이름을 안 연다
 NEXT_SUM = re.compile(r"[\s,·;]*셈\s+")          # 괄호 하나에 식이 여럿이면 식마다 앞에 선다

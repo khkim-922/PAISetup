@@ -21,11 +21,13 @@ from typing import Any, NamedTuple
 import agent_settings as S
 import dispatch_run as X
 import dispatch_book as B
+import dispatch_leave as E
 import dispatch_note as N
 import dispatch_rest as Z
 import dispatch_route as Q
 import dispatch_scene as V
 import dispatch_shift as H
+import dispatch_tempo as P
 import dispatch_turn as D
 import dispatch_words as W
 import teams_cache as T
@@ -38,12 +40,15 @@ from agent_voice import FILE
 from dispatch_app import TOOLS, over
 from dispatch_place import NoPlace, Place, cleared, handed
 from dispatch_post import Post
-from dispatch_sheet import BACK, HEAVY, MINE, OWNER, PROGRAM, WORKING, Sheet, shown, weighed, with_cells
+from dispatch_sheet import BACK, HEAVY, MINE, MINGLES, OWNER, PROGRAM, WORKING, Sheet, shown, weighed, with_cells
 
-QUIET_S = 15                  # 부르지 않은 말은 이만큼 잠잠해진 뒤에 답한다 — 한 말을 여러 글로 나눠 적는다
+SPLIT_S = 5                   # 1:1 방과 맡은 일로 온 말은 이만큼만 기다린다 — 나눠 적는 다음 글을 함께 받되, 물은 분을 오래 세워 두지 않는다
+LEAVE_S = 120                 # 방에서 못 나왔으면 다시 해 보는 틈
 SLOW_S = 90                   # 켠 사람이 시킨 차례가 이보다 길면 하고 있다고 한 번 알린다
 NO_ONE = "「{room}」에서 {who} 님이 저를 부르셨습니다: 「{words}」\n그 방에 에이전트를 보낼까요? 맡길 일을 말씀해 주시면 보내고, 두라고 하시면 가만히 있겠습니다."
-ENDED = "{name} · 「{room}」의 일을 마치고 돌아왔습니다.{report}{kept}"
+ENDED = "{name} · 「{room}」의 일을 마치고 돌아왔습니다.{report}{kept}{stays}"
+STAYS = "\n에이전트는 그 방에 남아 있습니다: {why}"
+STUCK = "{name} · 「{room}」에서 거뒀는데 에이전트가 방에서 나왔는지 확인하지 못했습니다. {why}\n그 방에 아직 보이면 Teams 의 참여자 목록에서 제거하실 수 있습니다."
 KEPT = "\n아직 안 합친 고침이 남아 있습니다: {kept}"
 ILL = "{name} · 「{room}」에서 답을 못 냈습니다. {why}"
 ILL_HERE = "지금은 답을 못 냈습니다. {why}"
@@ -81,7 +86,9 @@ class Desk:
     def __init__(self, state: dict) -> None:
         self._state, self._post, self._lines = state, Post(), Lines(S.note)
         self._held, self._doing, self._slow = threading.RLock(), {}, set()
+        self._kept: set[str] = set()        # 새 판으로 못 넘겨 하던 대화로 잇는 파견 — 다시 뜨면 다시 해 본다
         self._ill: dict[str, str] = {}      # 파견 → 마지막으로 알린 까닭 — 같은 까닭을 글마다 다시 알리지 않는다
+        self._leaving: dict[str, float] = {}      # 거둔 파견 → 방에서 나가 본 때
         self._broken: dict[str, str] = {}   # 못 읽는다고 알린 파견서의 자리 → 까닭
         self.tell = self._post.tell
 
@@ -131,7 +138,7 @@ class Desk:
         B.forget(id, ended)
 
     def _uncalled(self, m: T.Message, conv: str, alias: str) -> None:
-        """아무도 안 보낸 방에서 부른 말 — 켠 사람이면 그 자리에서 보내고, 다른 분이면 지휘소에 한 번 여쭌다."""
+        """받을 파견이 없는 부름 — 켠 사람이면 그 자리에서 보내고, 다른 분이면 지휘소에 한 번 여쭌다."""
         if not m.mine:
             return self._post.call(conv, NO_ONE.format(room=S.called_room(conv), who=V.called(m), words=m.own[:200]))
         owner, hub = owner_name(), B.State.of(B.HUB)
@@ -152,13 +159,29 @@ class Desk:
             self._notes(sheet)
             if sheet.state != WORKING or not V.stands(sheet, cfg):
                 self._dropped(sheet.id, sheet.state == BACK)
+                if sheet.state == BACK:
+                    self._leaves(sheet)
             elif not self._lines.busy(sheet.id):
                 self._open(sheet.id)
         self._tell_slow()
 
+    def _leaves(self, sheet: Sheet) -> None:
+        """거둔 파견은 하던 차례가 끝나고 끝 글이 다 오른 뒤에 방에서 나간다 — 먼저 나가면 그 글을 올리러 다시 들어간다."""
+        state = B.State.of(sheet.id)
+        if state.leaves and not state.unsaid and not self._lines.busy(sheet.id) and time.time() - self._leaving.get(sheet.id, 0) > LEAVE_S:
+            self._lines.put(sheet.id, functools.partial(self._leave, sheet))
+
+    def _leave(self, sheet: Sheet) -> None:
+        got = E.leave(sheet)
+        self._leaving[sheet.id] = time.time()
+        with B.edit(sheet.id) as state:
+            state.leaves = state.leaves - 1 if got.state == "busy" else 0
+        if got.state != "gone" and not state.leaves:
+            self.tell(STUCK.format(name=sheet.name, room=sheet.room, why=got.why))
+
     def _open(self, id: str) -> None:
         state = B.State.of(id)
-        if state.waits and _ripe(state) or state.renew and state.session:
+        if state.waits and _ripe(id, state) or state.renew and state.session:
             self._lines.put(id, functools.partial(self._turn, id))
         elif Z.due(state):
             self._lines.put(id, functools.partial(self._rest, id))
@@ -200,10 +223,11 @@ class Desk:
 
     def _turn(self, id: str) -> None:
         """차례 앞뒤로 넘길 때인가를 본다 — 도는 동안 바꾸셨으면 끝난 바로 뒤라야 앞의 캐시가 식기 전이다."""
-        self._pass_on(id)
+        if not self._pass_on(id):
+            return
         for _ in range(3):                          # 새 대화를 못 열면 하던 대화로, 앱이 그 대화를 잃었으면 새 대화로 한 번씩 더 한다
             state = B.State.of(id)
-            if not state.waits or not _ripe(state) or not self._again(id):
+            if not state.waits or not _ripe(id, state) or not self._again(id):
                 break
         self._pass_on(id)
 
@@ -220,19 +244,28 @@ class Desk:
             with self._held:
                 self._doing.pop(id, None)
 
-    def _pass_on(self, id: str) -> None:
+    def _pass_on(self, id: str) -> bool:
+        """넘길 때가 됐으면 이어받을 글을 받아 넘긴다 — 그 사이 멈추라고 하셨으면 거짓이다."""
         sheet, state = B.one(id), B.State.of(id)
-        if not H.due(sheet, state):
-            return
+        must = H.due(sheet, state)
+        if not must and (id in self._kept or not H.outdated(state)):
+            return True
         with self._running(id, TOOLS[state.app], False) as doing:
             passed = H.wrote(sheet, state, doing)
-        if doing.stopping == X.OFF:
-            return
+        if doing.stopping:
+            if doing.stopping == X.STOPPED:
+                self._post.say(sheet, STOPPED)
+            return False
+        if passed["why"] and not must:
+            self._kept.add(id)
+            S.note(f"dispatch {id} keep {passed['why']}")
+            return True
         with B.edit(id) as state:
             state.passed, state.renew = passed, False
         S.note(f"dispatch {id} pass {passed['why'] or 'done'}")
         if passed["why"]:
             self.tell(UNWRITTEN.format(name=sheet.name, room=sheet.room, why=passed["why"]))
+        return True
 
     def _rest(self, id: str) -> None:
         sheet, state = B.one(id), B.State.of(id)
@@ -265,13 +298,20 @@ class Desk:
         """(끝, 그 대화, 손을 하나라도 댔나) — 답은 나오는 대로 올린다."""
         got = D.ready(sheet, state)
         scene = V.scene(sheet, state, [x["id"] for x in batch.due], got.new)
-        text = W.given(sheet.room, scene.text, [x["text"] for x in batch.told], [] if got.new else D.moved(batch.changed, sheet, got), batch.cut,
-                       H.told(sheet, state.passed) if state.passed else "")
+        if mingling := _mingles(sheet) and not any(x["now"] for x in batch.due):
+            scene = scene._replace(reply_to=0)      # 여러 말을 모아 읽었다 — 끝 글이 답할 글이라는 법이 없다
+        text = W.given(sheet.room, scene.text, [x["text"] for x in batch.told], [] if got.new else D.moved(batch.changed, sheet, got), _cut(sheet, state, got.new) if batch.cut else "",
+                       H.told(sheet, state.passed) if state.passed else "", mingling)
         now, named = B.State.of(sheet.id), []
+
+        def opens(session: str) -> None:
+            named.append(session)
+            with B.edit(sheet.id) as state:
+                state.talk = [got.tool.NAME, session]
         if not (scene.text or batch.told) or not (now.due or now.told):      # 그 사이 지웠거나 멈추라고 했다
             return X.End(X.DONE), Opened(state.session, got.tool.NAME, scene.upto), False
         with self._running(sheet.id, got.tool, True) as doing:
-            end = D.go(sheet, state, got, doing, text, scene.pictures, batch.by or scene.by, functools.partial(self._answered, sheet, got.place, scene, ends), named.append)
+            end = D.go(sheet, state, got, doing, text, scene.pictures, batch.by or scene.by, functools.partial(self._answered, sheet, got.place, scene, ends), opens)
         return end, Opened((named or [state.session])[-1], got.tool.NAME, scene.upto), bool(doing.touched or doing.answers)
 
     def _stays(self, id: str, why: str) -> None:
@@ -283,6 +323,7 @@ class Desk:
                 B.write(old, PROGRAM, f"새 대화를 못 열어 하던 앱과 모델로 되돌렸다: {why}")
         with B.edit(id) as state:
             state.passed, state.running = {}, False
+        self._kept.add(id)
         self.tell(RETURNED.format(name=sheet.name, room=sheet.room, why=why))
 
     def _over(self, sheet: Sheet, end: X.End, batch: Batch, opened: Opened) -> None:
@@ -297,6 +338,7 @@ class Desk:
             old = (state.app, state.session) if state.passed else None
             _done(state, batch, opened.seen)
             if end.opened:
+                state.edition = state.edition if opened.session == state.session else H.edition()
                 state.session, state.app, state.model, state.effort, state.passed, state.last, state.rested = opened.session, opened.app, sheet.model, sheet.effort, {}, time.time(), ""
         if end.opened and old:
             over(TOOLS[old[0]], old[1])             # 데워 두던 앞 대화를 놓는다
@@ -351,7 +393,10 @@ class Desk:
         with B.writing():
             kept = cleared(sheet)
             B.back(B.one(sheet.id), sheet.name, kept, "끝나는 때가 됐다")
-        text = ENDED.format(name=sheet.name, room=sheet.room, report=f"\n{report}" if report else "", kept=KEPT.format(kept=kept) if kept else "")
+        with B.edit(sheet.id) as state:
+            state.leaves = B.LEAVES
+        why = E.stays(sheet)
+        text = ENDED.format(name=sheet.name, room=sheet.room, report=f"\n{report}" if report else "", kept=KEPT.format(kept=kept) if kept else "", stays=STAYS.format(why=why) if why else "")
         if sheet.listens != OWNER:
             return self.tell(text)
         with B.edit(B.HUB) as state:                # 켠 사람이 시킨 일이다 — 시킨 대화가 결과를 읽고 말씀드린다
@@ -372,8 +417,18 @@ class Desk:
         self._post.close()
 
 
-def _ripe(state: B.State) -> bool:
-    return any(x["wakes"] for x in state.told) or any(x["now"] for x in state.due) or time.time() - max(x["came"] for x in state.due) >= QUIET_S
+def _mingles(sheet: Sheet) -> bool:
+    """이야기의 속도에 맞춰 끼는 방인가 — 맡은 일이 있는 파견과 1:1 방은 온 말마다 답할 자리라 아니다."""
+    return sheet.listens == MINGLES and V.crowd(sheet.conv)
+
+
+def _ripe(id: str, state: B.State) -> bool:
+    if any(x["wakes"] for x in state.told) or any(x["now"] for x in state.due):
+        return True
+    sheet, silent = B.one(id), time.time() - max(x["came"] for x in state.due)
+    if _mingles(sheet):
+        return P.due(V.said(sheet.conv), min(x["id"] for x in state.due) / 1000, silent)
+    return silent >= SPLIT_S
 
 
 def _batch(state: B.State) -> Batch:
@@ -382,6 +437,12 @@ def _batch(state: B.State) -> Batch:
     told = [x for x in state.told if x["by"] in ("", first)]
     by = next((x["by"] for x in told if x["wakes"]), "")
     return Batch(list(state.due) if by in ("", B.BY_OWNER) else [], told, dict(state.changed), dict(state.once), by, state.running)
+
+
+def _cut(sheet: Sheet, state: B.State, new: bool) -> str:
+    """앞 차례가 끊겼다는 말 — 새 대화는 그 차례가 한 일을 모르니 기록의 자리를 함께 댄다."""
+    record = TOOLS[state.talk[0]].record(state.talk[1]) if new and state.talk and not sheet.fenced else None
+    return W.CUT.format(record=W.CUT_RECORD.format(path=record.as_posix()) if record else "")
 
 
 def _done(state: B.State, batch: Batch, seen: int) -> None:

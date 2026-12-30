@@ -18,20 +18,25 @@ import tomllib
 from dataclasses import replace
 
 import agent_settings as S
+import dispatch_app as W
 import dispatch_book as B
+import dispatch_leave as E
 import dispatch_note as N
 import dispatch_rooms as F
 import dispatch_shift as H
 import dispatch_terms as T
 import teams_rooms as R
+from agent_home import registered
 from agent_intro import owner_name
 from agent_run import Failed
 from dispatch_carry import carried
 from dispatch_hub import settle
+from dispatch_model import last_ran
 from dispatch_place import NoPlace, cleared, may_leave, ready, tree_cleared, unmerged
-from dispatch_sheet import AS_OWNER, BACK, CELLS, HEAVY, LIGHT, MINE, NOTHING, SEP, WEIGHTS, WORKING, Bad, Sheet, shown, weighed, with_cells
+from dispatch_sheet import AS_OWNER, BACK, CELLS, HEAVY, LIGHT, MAKES, MINE, NOTHING, SEP, WEIGHTS, WORKING, Bad, Sheet, differs, shown, weighed, with_cells
 from dispatch_turn import BY, WHO
 from dispatch_words import ASK
+from skill_kinds import menu
 from teams_body import called_name
 from teams_bot import face_name
 from teams_shelf import shelf
@@ -45,23 +50,26 @@ NOT_MAKER = "이 말을 한 제작자의 파견이 아니다 — 켠 사람께 �
 NO_SUCH = "「{name}」이라는 파견은 없다 — 있는 것: {names}"
 MANY = "「{name}」이 여럿이다. 방까지 대어 짚는다 — {names}"
 NOT_ON = "에이전트가 아직 꺼져 있다 — `teams_ai.py on` 으로 먼저 켠다"
+NOT_REGISTERED = "에이전트가 이름과 아이콘을 아직 등록하지 않아 멈춰 있다 — `teams_ai.py face` 로 먼저 등록한다"
 SAME = "「{room}」에는 「{name}」이 이미 있다 — 바꾸려면 change, 새로 보내려면 recall 을 먼저 한다"
 THEIRS = "「{name}」은 {who}의 에이전트가 쓰는 이름이다 — 다른 이름을 댄다"
 NO_MAKER = "「{room}」에서 「{name}」 님을 한 분으로 못 가렸다 — 그 방에서 말한 적이 있는 분의 온 이름을 댄다: {people}"
-SENT = "보냈다. 누구를 어디에 무슨 조건으로 보냈는지 두 줄 안으로 알린다{cannot}. 그 방에서 {how} 답한다"
-HOW = {"누구나": "누가 적어도", "켠 사람만": "켠 사람이 적으면", "부를 때만": "「!{name}」으로 부르거나 그 글에 답장하면"}
+SENT = "보냈다. 누구를 어디에 무슨 조건으로 보냈는지 두 줄 안으로 알린다{cannot}. 그 방에서 {how} 답하고, 켠 사람이 이어 하는 말은 다른 분이 말하기 전까지 부르지 않아도 듣는다"
+HOW = {"누구나": "누가 적어도", "자유대화": "이야기를 듣다가 할 말이 있으면", "켠 사람만": "켠 사람이 「!{name}」으로 부르면", "부를 때만": "「!{name}」으로 부르거나 그 글에 답장하면"}
 TELL_CANNOT = ". `cannot` 은 하나도 빼지 않고 그대로 전한다"
 MOVED = "다음 차례부터 이대로 한다{once}{woke}{cannot}"
 ONCE, WOKE, STILL = " — 그 한 차례가 끝나면 저절로 되돌아간다", ". 바로 이어서 한다", ". 지금 이어서 하게 하려면 tell 로 말을 건넨다"
 TOLD, CLOSED = "전했다. 답은 그 방에 선다", "안 된다고 전했다. 그것 없이 할 수 있는 데까지 한다"
+NOT_RUN = "이 대화의 기록에 모델과 노력 정도가 아직 없다 — 말을 한 번 주고받은 뒤에 다시 본다"
 LEFT = "다시 안 여쭌다. 그 방에서 또 부르면 새로 여쭌다"
-CALLED_BACK, KEPT = "거뒀다. 그 방에서는 이제 답하지 않는다", "안 합친 고침이 `kept` 에 남아 있다. 합칠지 버릴지 여쭙는다 — 합치기와 push 는 켠 사람의 「네」 뒤에 여기서 한다"
+KEPT = "안 합친 고침이 `kept` 에 남아 있다. 합칠지 버릴지 여쭙는다 — 합치기와 push 는 켠 사람의 「네」 뒤에 여기서 한다"
 PASSES = ". 하던 대화는 이번 차례가 끝나면 이어받을 글을 써 두고 끝나고, 다음 말부터 새 대화가 한다"
 MEANWHILE = "고치는 사이에 이 파견서가 바뀌어 안 고쳤다 — 같은 명령을 다시 부른다"
 SHIFTS = ("앱", "모델")
 UNSEEN = (*SHIFTS, "노력 정도")      # 바뀌어도 대화가 달리 할 것이 없는 칸
+NO_EFFORT = "모델을 앱이 스스로 고르는 동안에는 노력 정도를 못 정한다. 다음: 「모델=<opus 같은 가문이나 이름>」 을 함께 댄다"
 NOT_ONCE = "앱과 모델은 새 대화로 넘기며 바꾸는 것이라 「이번만」이 없다. 다음: --once 없이 바꾼다 — 다시 바꾸실 때까지 그대로다"
-STANDS = ". 등록한 이름과 아이콘은 그 방에 남아 있다 — 더 안 쓰시면 face --agent {name} --off 로 걷는다"
+STANDS = "등록한 이름과 아이콘은 그대로 있다 — 더 안 쓰시면 face --agent {name} --off 로 걷는다"
 CELL_HELP = f"「칸=값」. 목록인 칸은 「칸+=값」 · 「칸-=값」 으로 넣고 뺀다. 칸: {SEP.join(c.label + (f'({c.form})' if c.form else '') for c in CELLS if not c.fixed)}"
 
 
@@ -81,16 +89,16 @@ def fill(p: argparse.ArgumentParser) -> None:
         return one
     send = named("send", "방에 에이전트를 보낸다", True)
     send.add_argument("--as", dest="role", default="", help="역할 틀(roles) — 댄 칸이 틀을 이긴다")
-    send.add_argument("--weight", choices=WEIGHTS, help=f"{SEP.join(f'{k}({v})' for k, v in WEIGHTS.items())}. 안 대면 다른 분이 있는 방은 {LIGHT}, 여기는 {HEAVY}")
+    send.add_argument("--weight", choices=WEIGHTS, help=f"{SEP.join(f'{k}({v})' for k, v in WEIGHTS.items())}. 안 대면 켠 사람의 에이전트 이름으로 보낸 것과 여기는 {HEAVY}, 따로 이름을 준 것은 {LIGHT}")
     change = named("change", "조건을 바꾼다 — 권한을 더하고 빼는 것도 이것이다", True)
     change.add_argument("--once", action="store_true", help="다음 한 차례만 — 끝나면 저절로 되돌아간다")
     named("tell", "말을 전하거나 일을 시킨다").add_argument("words")
     named("close", "여쭌 것을 안 된다고 하거나, 아무도 안 보낸 방에서 부른 말을 두고 넘긴다 — 이름 자리에 그 방의 이름을 댄다")
     named("renew", "새 대화로 넘긴다 — 하던 대화가 이어받을 글을 써 두고 끝난다. 앱이나 모델을 바꾸면 저절로 이렇게 된다")
     named("recall", "거둔다 — 도는 일은 끊는다")
-    named("show", "파견서 한 장을 통째로 본다")
+    named("show", "파견서 한 장을 통째로 보고, 마지막 차례가 실제로 돈 앱 · 모델 · 노력 정도(ran)를 본다")
     sub.add_parser("list", help="어느 방에 누가 무슨 조건으로 가 있고 무엇을 여쭙고 있나")
-    sub.add_parser("roles", help="역할 틀과 그 칸")
+    sub.add_parser("roles", help="역할 틀과 그 칸 · 스킬 칸에 댈 일의 성격들")
 
 
 def run(a: argparse.Namespace) -> dict:
@@ -155,12 +163,12 @@ def _said(sheet: Sheet, by: str, words: str) -> str:
 # ── 보내기와 바꾸기 ───────────────────────────────────────────────────────────
 
 def _fits(sheet: Sheet) -> tuple[Sheet, list[str]]:
-    """(그 앱의 이름으로 고친 모델을 든 파견서, 못 거는 조건) — 자리를 세워 보고 옵션까지 지어 본다."""
+    """(그 앱의 이름으로 고친 모델이 든 파견서, 못 거는 조건 · 다른 분도 말을 거는 대화가 가진 것) — 자리를 세워 보고 옵션까지 지어 본다."""
     tool = T.tool_of(sheet)
     if sheet.model:
         sheet = replace(sheet, model=tool.pick(sheet.model))
     if sheet.effort and sheet.effort not in (can := tool.efforts(sheet.model)):
-        raise Bad(f"그 모델에서 고를 수 있는 노력 정도는 {SEP.join(can) or '없다'} 이다")
+        raise Bad(f"그 모델에서 고를 수 있는 노력 정도는 {SEP.join(can)} 이다" if can else NO_EFFORT)
     return sheet, T.cannot(sheet, tool, ready(sheet))
 
 
@@ -173,6 +181,8 @@ def _only(sheet: Sheet) -> None:
 def _send(a: argparse.Namespace, _by: str) -> dict:
     if not S.listening(S.config()):
         raise R.Refused(NOT_ON)
+    if not registered():
+        raise R.Refused(NOT_REGISTERED)
     if not (a.room or a.person):
         raise Bad("어느 방인지 --room 이나 --person 으로 댄다")
     sheet, _ = with_cells(Sheet(""), [f"이름={a.name.lstrip('!@')}"])
@@ -197,7 +207,7 @@ def _send(a: argparse.Namespace, _by: str) -> dict:
 def _as_asked(sheet: Sheet, a: argparse.Namespace) -> Sheet:
     """무게 → 역할 틀 → 댄 칸의 차례로 덮는다."""
     role = _role(a.role)
-    weight = a.weight or role.pop(WEIGHT, "") or (HEAVY if sheet.conv == R.SELF_CHAT else LIGHT)
+    weight = a.weight or role.pop(WEIGHT, "") or (HEAVY if sheet.conv == R.SELF_CHAT or sheet.name == S.alias_of(sheet.conv) else LIGHT)
     said = {WEIGHT, *(x.partition("=")[0].strip() for x in a.cells)}
     face = next((x.bot for x in B.every() if x.name == sheet.name and x.bot), "")      # 등록해 둔 이름이면 그 얼굴로 말한다
     return with_cells(replace(weighed(sheet, weight), bot=face), [*(f"{k}={v}" for k, v in role.items() if k not in said), *a.cells])[0]
@@ -206,7 +216,7 @@ def _as_asked(sheet: Sheet, a: argparse.Namespace) -> Sheet:
 def _room_on(conv: str, room: str) -> None:
     """파견이 서는 방은 켜 둔다 — 안 켠 방의 글은 지켜보는 손이 안 듣는다."""
     if S.room_of(S.config(), conv) is None:
-        S.turn_on(conv, [room], S.alias_of(conv))
+        S.turn_on(conv, [room], S.alias_of(conv), sent=True)
 
 
 def _told(sheet: Sheet, cannot: list[str]) -> dict:
@@ -229,6 +239,7 @@ def _change(a: argparse.Namespace, by: str) -> dict:
     if moved:
         sheet = replace(sheet, **dict(zip(("conv", "room"), _room_opened(a))))
     sheet, cannot = _fits(_made_by(sheet, a.maker) if a.maker else sheet)      # 잠그기 전에 — 큰 저장소를 꺼내는 데 몇 분이 걸린다
+    before = {cell: was for cell, was in differs(held, sheet).items() if cell in before}
     with B.writing():
         if B.one(held.id) != held:
             raise Bad(MEANWHILE)
@@ -237,7 +248,7 @@ def _change(a: argparse.Namespace, by: str) -> dict:
         now = shown(sheet)
         what = SEP.join(filter(None, (*(f"{cell} → {now[cell]}" for cell in before), f"방 → {sheet.room}" if moved else "", f"제작자 → {sheet.maker}" if a.maker else "")))
         shifts = H.due(sheet, B.State.of(held.id))
-        N.hand(held.id, words=_said(held, by, a.say) if a.say else "", renew=shifts, changed={cell: now[cell] for cell in before if cell not in UNSEEN}, moved=bool(moved), once={cell: [old, now[cell]] for cell, old in before.items()} if a.once else {})
+        N.hand(held.id, words=_said(held, by, a.say) if a.say else "", renew=shifts, changed={cell: now[cell] for cell in (*before, *([MAKES] if a.maker else [])) if cell not in UNSEEN}, moved=bool(moved), once={cell: [old, now[cell]] for cell, old in before.items()} if a.once else {})
         B.write(sheet, _speaker(held, by), f"{'이번만 ' if a.once else ''}{what or '그대로다'}")
     if sheet.tree != held.tree:
         tree_cleared(held)
@@ -299,12 +310,19 @@ def _recall(a: argparse.Namespace, _by: str) -> dict:
         kept = cleared(sheet)
         B.back(B.one(sheet.id), MINE, kept)
     face = STANDS.format(name=sheet.name) if face_name(sheet.bot) and sheet.bot and not any(x.bot == sheet.bot and x.state != BACK for x in B.every()) else ""
-    return {"id": sheet.id, **({"kept": kept} if kept else {}), "next": (KEPT if kept else CALLED_BACK) + face}
+    return {"id": sheet.id, **({"kept": kept} if kept else {}), "next": ". ".join(filter(None, ("거뒀다", E.said(sheet), KEPT if kept else "", face)))}
 
 
 def _show(a: argparse.Namespace, by: str) -> dict:
     sheet = _the(a.name, by)
-    return {"sheet": str(B.folder(sheet.id) / B.SHEET), "text": (B.folder(sheet.id) / B.SHEET).read_text(encoding="utf-8")}
+    return {"sheet": str(B.folder(sheet.id) / B.SHEET), "text": (B.folder(sheet.id) / B.SHEET).read_text(encoding="utf-8"), "ran": _ran(sheet)}
+
+
+def _ran(sheet: Sheet) -> dict[str, str] | str:
+    state = B.State.of(sheet.id)
+    tool = W.TOOLS.get(state.app)
+    got = last_ran(tool.record(state.session), tool.ran) if tool and state.session else None
+    return {"앱": state.app, "모델": got[0], "노력 정도": got[1]} if got else NOT_RUN
 
 
 def listed() -> list[dict]:
@@ -342,5 +360,5 @@ def _role(name: str) -> dict[str, str]:
 
 
 def _roles(_a: argparse.Namespace, _by: str) -> dict:
-    return {"roles": _roles_in(), "weights": WEIGHTS, "next": "맞는 틀이 없으면 --as 없이 「하는 일=…」 로 바로 적는다"}
+    return {"roles": _roles_in(), "weights": WEIGHTS, "skills": menu().splitlines(), "next": "맞는 틀이 없으면 --as 없이 「하는 일=…」 로 바로 적는다"}
 

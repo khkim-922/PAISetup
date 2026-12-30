@@ -24,9 +24,10 @@ from agent_marks import ONE_WORD, NOT_NAME
 from launch_options import ALL, NONE, Skills, but, only
 
 LIGHT, HEAVY = "가벼움", "전부"
-WEIGHTS = {LIGHT: "하는 일과 방의 자료만 — 규범도 스킬도 없다. 더할 것은 칸으로 댄다", HEAVY: "켠 사람의 AI 그대로 — 규범 · 스킬 · 허락이 다 간다"}
+WEIGHTS = {LIGHT: "하는 일과 방의 자료와 웹 검색 — 규범도 스킬도 없다. 더할 것은 칸으로 댄다", HEAVY: "켠 사람의 AI 그대로 — 규범 · 스킬 · 허락이 다 간다"}
 WORKING, RESTS, BACK = "일하는 중", "쉬는 중", "거둠"
-EVERYONE, OWNER, CALLED = "누구나", "켠 사람만", "부를 때만"
+EVERYONE, MINGLES, OWNER, CALLED = "누구나", "자유대화", "켠 사람만", "부를 때만"
+HEARS_ALL = (EVERYONE, MINGLES)          # 부르지 않은 말도 누구의 것이나 듣는다
 MINE, PROGRAM = "켠 사람", "프로그램"      # 파견서를 고친 이
 AS_OWNER = "켠 사람이 쓰는 대로"            # 읽기 · 고치기 · 명령을 가리지 않는다
 EMPTY, DESK = "빈 폴더", "켠 사람의 작업 폴더"
@@ -34,6 +35,8 @@ TREE, REPO = "워크트리", "저장소"           # 「워크트리 C:/repo」 
 WEB, HELPERS, SHELL, ISSUES = "웹", "하위 에이전트", "명령", "이슈"      # 「이슈 주인/저장소」 — 그 저장소의 이슈를 찾고 올린다
 APPS = {"Claude": "claude", "Copilot": "copilot", "Codex": "codex"}
 NOTHING, BUT = "없음", "빼고"
+JUDGED = f"맡은 일과 방의 이야기에 드는 것은 네가 판단해서 한다. {MINE}의 메일 · 일정 · 문서에서 읽은 것을 옮기는 일과 {MINE}의 이름으로 보내거나 바꾸는 일은, 여쭈어 보겠다고 말하고 여쭌다"
+ASKS_ALL = "답만 하고, 부탁은 다 여쭌다"
 SEP = " · "
 ISSUE = re.compile(rf"{ISSUES} [\w.-]+/[\w.-]+")
 CHANGE = re.compile(r"\s*([^=+\-]+?)\s*(\+=|-=|=)(.*)", re.S)
@@ -62,8 +65,8 @@ class Sheet:
     place: str = EMPTY
     reads: tuple[str, ...] | None = ()       # ``None`` 은 켠 사람이 쓰는 대로 — 그러면 고치기와 명령도 그렇다
     writes: tuple[str, ...] = ()
-    hands: tuple[str, ...] = ()
     tools: tuple[str, ...] = ()
+    others: str = JUDGED                     # 다른 분의 부탁을 어디까지 스스로 하나 — 앞의 칸은 앱의 옵션이 되고, 이 칸은 그 대화가 읽고 판단한다
     listens: str = CALLED
     until: str = ""
     maker: str = MINE
@@ -91,7 +94,7 @@ class Cell(NamedTuple):
     listed: bool = False
     fixed: str = ""                          # 말로 못 고치는 칸 — 대신 하는 법
     form: str = ""                           # 받는 값의 꼴 — 이름만 보고는 다르게 적어도 그대로 서는 칸만
-    seat: bool = False                       # 그 대화의 자리 글에 싣나 — 규범 · 스킬 · 앱은 앱이 이미 보인다
+    seat: bool = False                       # 그 대화의 자리 글에 싣나 — 규범과 앱은 그 대화가 이미 보고, 듣는 말은 프로그램이 가른다(보이면 부르는 법을 방에서 되풀이해 알려 준다)
     page: bool = False                       # 현황에 싣나
 
 
@@ -166,6 +169,10 @@ def _skills(text: str) -> Skills:
     return (but if dropped else only)(*_items(rest))
 
 
+def _others(text: str) -> str:
+    return {"": JUDGED, NOTHING: ASKS_ALL}.get(text.strip(), text.strip())
+
+
 def _tools(text: str) -> tuple[str, ...]:
     got = _items(text)
     for one in got:
@@ -174,6 +181,8 @@ def _tools(text: str) -> tuple[str, ...]:
     return got
 
 
+OTHERS, LISTENS, MAKES = "다른 분이 시키면", "듣는 말", "제작자"
+HANDS = "돌릴 회사 스킬"                      # 이 칸이 따로 선 파견서도 읽는다 — 「스킬」 에 합친다
 NORMS, REHEARSES = _yes("켠 사람의 것", NOTHING), _yes("예", "아니오")
 CELLS = (
     Cell("방", "room", _said, _words, fixed="방은 `--room <방>` 이나 `--person <이름>` 으로 옮긴다", seat=True, page=True),
@@ -185,21 +194,22 @@ CELLS = (
     Cell("하지 않는 일", "wont", _said, _words, seat=True),
     Cell("여쭐 것", "asks", _said, _words, seat=True),
     Cell("규범", "norms", *NORMS, page=True),
-    Cell("스킬", "skills", _skills_text, _skills, True, form=f"{HEAVY} | <스킬> · … | <스킬> {BUT} 다", page=True),
+    Cell("스킬", "skills", _skills_text, _skills, True, form=f"{HEAVY} | <일의 성격이나 스킬> · … | <일의 성격이나 스킬> {BUT} 다 — 고른 것은 읽고 돌리는 것까지 열린다. 성격은 roles 가 댄다", seat=True, page=True),
     Cell("일하는 자리", "place", _said, _place, form=f"{EMPTY} | {DESK} | {TREE} <고칠 저장소 폴더> — 제 브랜치에서 고치고 커밋한다 | <폴더>", seat=True),
     Cell("읽을 폴더", "reads", lambda x: AS_OWNER if x is None else _list(x), _read_from, True, form=f"<폴더> | {REPO} <폴더> — 마지막 커밋을 읽는다", seat=True, page=True),
     Cell("고칠 폴더", "writes", _list, lambda t: tuple(map(_folder, _items(t))), True, seat=True, page=True),
-    Cell("돌릴 회사 스킬", "hands", _list, _items, True, page=True),
     Cell("도구", "tools", _list, _tools, True, form=f"{WEB} | {HELPERS} | {SHELL} | {ISSUES} <주인/저장소>", seat=True, page=True),
-    Cell("듣는 말", "listens", _said, _one_of(EVERYONE, OWNER, CALLED), form=f"{EVERYONE} | {OWNER} | {CALLED}", seat=True, page=True),
+    Cell(OTHERS, "others", _said, _others, form="스스로 해도 되는 것과 여쭐 것을 말로 적는다", seat=True, page=True),
+    Cell(LISTENS, "listens", _said, _one_of(EVERYONE, MINGLES, OWNER, CALLED),
+         form=f"{EVERYONE} — 맡은 일로 온 말에 바로 답한다 | {MINGLES} — 단체방의 이야기를 듣다가 할 말이 있을 때만 낀다 | {OWNER} | {CALLED}", page=True),
     Cell("끝나는 때", "until", _said, _words, seat=True),
-    Cell("제작자", "maker", _said, _words, fixed="제작자는 `--maker <이름>` 으로 댄다"),
+    Cell(MAKES, "maker", _said, _words, fixed="제작자는 `--maker <이름>` 으로 댄다"),
     Cell("연습", "rehearsal", *REHEARSES),
     Cell("상태", "state", _said, _one_of(WORKING, RESTS, BACK), page=True),
 )
 BY_LABEL = {c.label: c for c in CELLS}
 KEY_CELLS = (Cell("방 열쇠", "conv", _said, _words), Cell("등록한 에이전트", "bot", _said, _words), Cell("제작자 계정", "maker_id", _said, _words))
-WEIGHED = {LIGHT: {"norms": False, "skills": NONE, "place": EMPTY, "reads": ()},
+WEIGHED = {LIGHT: {"norms": False, "skills": NONE, "place": EMPTY, "reads": (), "tools": (WEB,)},
            HEAVY: {"norms": True, "skills": ALL, "place": DESK, "reads": None}}
 
 
@@ -224,7 +234,12 @@ def with_cells(sheet: Sheet, changes: list[str]) -> tuple[Sheet, dict[str, str]]
             now = replace(now, **{cell.field: _moved(cell, getattr(now, cell.field), found[2], found[3])})
         except Bad as e:
             raise Bad(f"「{cell.label}」 — {e}") from None
-    return now, {c.label: c.text(getattr(sheet, c.field)) for c in CELLS if getattr(sheet, c.field) != getattr(now, c.field)}
+    return now, differs(sheet, now)
+
+
+def differs(was: Sheet, now: Sheet) -> dict[str, str]:
+    """바뀐 칸 {이름: 앞의 글}."""
+    return {c.label: c.text(getattr(was, c.field)) for c in CELLS if getattr(was, c.field) != getattr(now, c.field)}
 
 
 def _moved(cell: Cell, held: Any, how: str, text: str) -> Any:
@@ -264,8 +279,16 @@ def read(id: str, text: str) -> Sheet:
             got[label] += f"\n{line[2:]}"
         else:
             label = ""
-    try:
-        values = {c.field: c.value(got[c.label]) for c in (*CELLS, *KEY_CELLS)}
-    except KeyError as e:
-        raise Bad(f"「{e.args[0]}」 칸이 없다") from None
-    return Sheet(id=id, log=tuple(line[2:] for line in log.splitlines() if line.startswith("- ")), **values)
+    if missing := [c.label for c in (*CELLS, *KEY_CELLS) if c.label not in got and c.label != OTHERS]:
+        raise Bad(f"「{missing[0]}」 칸이 없다")
+    values = {c.field: c.value(got[c.label]) for c in (*CELLS, *KEY_CELLS) if c.label in got}
+    sheet = Sheet(id=id, log=tuple(line[2:] for line in log.splitlines() if line.startswith("- ")), **values)
+    hands = _items(got.get(HANDS, ""))
+    return replace(sheet, skills=_joined(sheet.skills, hands), others=ASKS_ALL) if hands else sheet      # 읽는 명령만 열어 보낸 파견이다 — 넓어진 만큼은 여쭙게 둔다
+
+
+def _joined(skills: Skills, hands: tuple[str, ...]) -> Skills:
+    """다 싣거나 몇 개만 뺀 파견서는 돌릴 스킬도 이미 든다."""
+    if skills == ALL or skills != NONE and skills[0] != "only":
+        return skills
+    return only(*dict.fromkeys((*(() if skills == NONE else skills[1]), *hands)))

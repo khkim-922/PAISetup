@@ -505,8 +505,10 @@ def edit_document(ecm: Ecm, agent: Agent, object_id: str, *, ai_ok: bool = False
         raise refused_checkout(ecm, object_id, exc) from exc
     try:
         path = agent.download_edit(locked)
+    except AgentDown as exc:   # 포트는 섰는데 EP 로그인이 없다 — 잠근 뒤에야 안다. 푸는 것도 에이전트라 로그인 뒤의 차례로 이른다
+        raise AgentDown(locked_without_login_word(exc, object_id), stepped=True) from exc
     except AgentError as exc:
-        raise type(exc)(locked_but_not_received_word(exc, object_id), stepped=True) from exc   # 못 닿음은 종료 3 의 갈래 그대로 올린다
+        raise type(exc)(locked_but_not_received_word(exc, object_id), stepped=True) from exc
     return Opened(path, locked, launched_app(ticket.ext, ensured.progid), ensured.written)
 
 
@@ -564,6 +566,13 @@ def already_editing_word(exc: Exception, object_id: str) -> str:
 def locked_but_not_received_word(exc: Exception, object_id: str) -> str:
     """잠근 뒤 받기가 안 섰을 때의 말 — 서버에서 잠겼으니 편집취소를 이른다."""
     return f"{exc} — 문서는 서버에서 잠겼다. {CANCEL_NEXT.format(object_id=object_id)}"
+
+
+def locked_without_login_word(exc: Exception, object_id: str) -> str:
+    """잠근 뒤 에이전트에 EP 로그인이 없다고 드러났을 때의 말 — 이 부름이 방금 건 잠금이라 버릴 고침이 없고, 안 풀면 같은 편집 열기가
+    「이미 편집으로 열었다」로 막힌다."""
+    return (f"{exc} — 문서는 이 부름이 방금 서버에서 잠갔고 고친 것은 없다. 아래 로그인이 선 뒤 cancel-edit {object_id} 로 이 잠금부터 풀고"
+            "(버릴 고침이 없어 묻지 않는다) 같은 명령을 부른다")
 
 
 DESC_EMPTY_PREVIEW = "동료가 판 이력에서 읽을 한 줄을 적는다"   # 수정 내용이 빈 판의 말 — 미리 보기
@@ -1470,6 +1479,15 @@ def extract_text(path: pathlib.Path, *, reader: pathlib.Path | None = None, pick
 AGENT_DENIED = ("액세스 권한이 없습니다", "access denied", "Access is denied")
 AGENT_DENIED_NEXT = ("다음: 평소 EP 로그인이 풀렸을 수 있다 — 사람에게 알리고 평소 Edge 에서 EP 에 다시 로그인한 뒤 같은 명령을 한 번 더 돌린다. "
                      "그래도 같은 말이면 그 문서의 열람 권한을 올린 이에게 묻게 한다")
+
+
+# 에이전트에 EP 로그인이 없는 멈춤(``AgentDown``)의 다음 걸음 — 그 로그인은 평소 Edge 의 EP 로그인만 세운다. 입구를 ecm 으로만 부르면 웹
+# 세션이 산 판에서 아무것도 안 열고 0 으로 끝나 같은 말이 되풀이된다. 이 차례로 선 판은 references/SOURCES.md 의 「8383 거절」 줄이 든다
+AGENT_LOGIN_NEXT = (f"{ep_command.UNATTENDED_STOP}. 대화면 사람에게 알리고 「네」를 받는다 — 이 PC 의 문서함 에이전트는 평소 Edge 에서 EP 에 다시 "
+                    "로그인해야 풀린다(문서함 세션만 다시 받아서는 안 풀린다). 그 로그인은 모델이 쓰던 메일 · 일정 세션을 끊고, 평소 Edge 에 "
+                    "열어 두신 EP 탭을 닫을 수 있다. 「네」면 Git Bash 에서 "
+                    f'bash "{ep_command.LOGIN_ENTRY}" --give-back 으로 평소 Edge 에 로그인을 열고(스스로 안 서면 사람이 그 탭에서 로그인한다), 선 뒤 '
+                    f'bash "{ep_command.LOGIN_ENTRY}" ecm 을 부르고 같은 명령을 다시 부른다. 그래도 같은 말이면 되풀이하지 않고 이 말을 사람에게 전한다')
 
 
 def reader_text_file(answer: HandAnswer, path: pathlib.Path, out_dir: pathlib.Path) -> tuple[pathlib.Path, str]:
@@ -3614,11 +3632,13 @@ STEP_MARK = "다음:"   # 멈춘 말이 제 다음 걸음을 든다는 낱말 �
 
 def exit_of(exc: BaseException) -> tuple[int, str]:
     """명령이 멈춘 까닭 → (종료 값, 표준 오류에 낼 말) — 뜻은 머리말 「무엇을 내나」. 세션이 없거나 끊긴 갈래의 다음 걸음은 바탕의 한 줄
-    (``next_ep_login``)을, 종료 1 가운데 제 걸음을 안 든 멈춤(``stepped`` 가 아니고 「다음:」 도 없다)에는 도구 고장의 걸음
+    (``next_ep_login``)을, 에이전트에 EP 로그인이 없는 갈래는 제 걸음(``AGENT_LOGIN_NEXT``)을, 종료 1 가운데 제 걸음을 안 든 멈춤(``stepped`` 가 아니고 「다음:」 도 없다)에는 도구 고장의 걸음
     (``NEXT_TOOL``)을 붙인다."""
     if isinstance(exc, default_app.DefaultAppNeeded):
         return EXIT_DEFAULT_APP, f"{exc}\n{DEFAULT_APP_NEXT}"
-    if isinstance(exc, (SessionMissing, SessionExpired, AgentDown)):
+    if isinstance(exc, AgentDown):
+        return EXIT_SESSION, f"{exc}. {AGENT_LOGIN_NEXT}"
+    if isinstance(exc, (SessionMissing, SessionExpired)):
         return EXIT_SESSION, f"{exc}. {ep_command.next_ep_login()}"
     code = next((code for kinds, code in (((Classified, SecurityUnread), EXIT_CLASSIFIED), ((Stale,), EXIT_STALE), ((ArgsError,), EXIT_ARGS))
                  if isinstance(exc, kinds)), EXIT_FAIL)
@@ -3644,11 +3664,14 @@ def checked_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def run(args: argparse.Namespace) -> int:
-    """가린 인자로 그 줄의 손을 부르고 멈춘 까닭을 종료 값으로 옮긴다 — 세션이 드는 줄이면 서버 하나를 세운다."""
+    """가린 인자로 그 줄의 손을 부르고 멈춘 까닭을 종료 값으로 옮긴다 — 세션이 드는 줄이면 서버 하나를 세운다. ``AgentDown`` 은 안 옮기고
+    올린다 — 여기서 종료 3 으로 내면 명령 틀의 바퀴가 웹 세션을 다시 받아 한 번 더 도는데, 에이전트의 로그인은 그것으로 안 선다."""
     finger = FINGERS[args.command]
     try:
         ecm = Ecm(url_from_env(), args.session) if finger.session else None   # 세션 파일을 안 줬으면 Ecm 이 ep-login 의 자리를 읽는다
         return finger.run(args, ecm)
+    except AgentDown:
+        raise
     except REPORTED as exc:
         return report(exc)
 
@@ -3662,6 +3685,8 @@ def main(argv: list[str] | None = None) -> int:
         return report(exc)
     try:
         return run(args)
+    except AgentDown as exc:
+        return report(exc)
     except OrdinaryMissing as exc:
         print(exc, file=sys.stderr)
         return EXIT_SESSION

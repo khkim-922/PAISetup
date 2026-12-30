@@ -14,11 +14,12 @@ import store as S
 from meeting_bundle import Bundle
 from meeting_find import Meeting, series
 from meeting_sheet import BODY_MOST, FILE_MOST, sheet, whole_at
-from meeting_sources import BEFORE, MAIL, Source
+from meeting_sources import BEFORE, MAIL, MET, Source
 from waited import held
 
 SHELF, RECORD, SHEET, DRAFT = "meetings", "meeting.json", "자료.md", "회의 한 장.md"
 AGAINST = "맞댈 글.md"
+MINUTES, MINUTES_TEXT, MINUTES_PAGE = "회의록", "회의록.md", "minutes.html"      # 스킬 meeting-minutes 가 그 회의의 회의록을 두는 폴더 · 점검을 지난 회의록의 글 · 그 메일 본문
 ID = re.compile(r"^\d{8}-\d{4}-[0-9a-f]{6}$")
 
 
@@ -57,6 +58,14 @@ def before(folder: pathlib.Path, past: list[Meeting]) -> Source | None:
     if last is None:
         return None
     return Source(f"{BEFORE}1", "지난번 한 장", last.read_text(encoding="utf-8-sig"), head="지난번 이 회의 전에 비서가 지어 드린 한 장 — 회의에서 정해진 것이 아니다")
+
+
+def minuted(folder: pathlib.Path, past: list[Meeting]) -> list[Source]:
+    """지난 회의들(`past`)의 회의록 — 참석자께 보낼 본문까지 선 것만 글로 있다."""
+    held = [(x, place_of(folder, id_of(x)) / MINUTES) for x in past]
+    return [Source(f"{MET}{n}", f"회의록 {int(x.start[5:7])}/{int(x.start[8:10])}", (at / MINUTES_TEXT).read_text(encoding="utf-8"), key=id_of(x), path=str(at / MINUTES_PAGE),
+                   head=f"{x.start[:10]} 회의의 회의록 — AI 가 회의 전사로 지어 줄마다 근거가 된 말의 때와 사람을 달았다")
+            for n, (x, at) in enumerate((r for r in held if (r[1] / MINUTES_TEXT).is_file()), 1)]
 
 
 def write_whole(b: Bundle, place: pathlib.Path) -> None:

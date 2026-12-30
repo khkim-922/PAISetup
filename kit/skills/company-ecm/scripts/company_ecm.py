@@ -67,6 +67,8 @@ def main(argv: list[str]) -> int:
         fell = ep.last_fell()
         print(f"{fell}\n{exc}" if fell and fell not in str(exc) else exc, file=sys.stderr)
         return ecm.EXIT_SESSION
+    except ecm.AgentDown as exc:         # 에이전트의 EP 로그인은 웹 세션을 다시 받아도 안 선다 — 받는 손을 다시 띄우지 않고 멈춘다
+        return ecm.report(exc)
     except ecm.OrdinaryMissing as exc:   # 지난 판을 지금 판으로 옮긴 read 가 새로 에이전트가 든다 — 받는 손을 다시 띄우지 않고 멈춘다
         print(exc, file=sys.stderr)
         return ecm.EXIT_SESSION

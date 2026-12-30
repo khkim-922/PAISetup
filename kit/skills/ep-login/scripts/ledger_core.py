@@ -123,9 +123,10 @@ class Writer:
 
 @contextlib.contextmanager
 def read_only(path: pathlib.Path):
-    """원장 파일의 읽기 전용 연결 — 원장을 바꾸는 문은 SQLite 가 거절한다(``sqlite3.Error``). 블록을 나가면 닫는다. 연결의 주소는 URI 라 폴더
+    """원장 파일의 읽기 전용 연결 — 원장을 바꾸는 문과 다른 파일을 짓는 문(``VACUUM INTO`` · ``ATTACH``)은 SQLite 가 거절한다(``sqlite3.Error``). 블록을 나가면 닫는다. 연결의 주소는 URI 라 폴더
     이름의 「#」 · 「%」 · 「?」 를 싸서 준다."""
     ro = sqlite3.connect(f"file:{urllib.parse.quote(pathlib.Path(path).as_posix(), safe='/:')}?mode=ro", uri=True)
+    ro.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)      # ``mode=ro`` 는 이 파일만 지킨다 — 붙이는 문은 새 파일을 짓는다
     try:
         yield ro
     finally:

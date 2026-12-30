@@ -4,13 +4,14 @@
 
     tool = tool_of(sheet)                     # 어느 앱인가 — 못 쓰면 까닭을 든 ``agent_run.Failed``
     terms = terms_of(sheet, tool, place)      # ``Terms`` — 옵션, 자식의 환경을 고치는 손
-    lines = cannot(sheet, tool, place)        # 못 거는 조건 — 한 줄에 하나. 재 보기만 한다
+    lines = cannot(sheet, tool, place)        # 못 거는 조건과, 다른 분도 말을 거는 대화가 가진 켠 사람의 것 — 한 줄에 하나. 재 보기만 한다
+    alone(sheet)                              # 켠 사람의 말만 듣나
     lines = opened(sheet, terms)              # 돌릴 수 있게 연 명령
 """
 
 from __future__ import annotations
 
-import re
+from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple
 
@@ -18,20 +19,29 @@ import agent_codex
 import dispatch_app as W
 import dispatch_book as B
 import dispatch_gate as G
-import dispatch_hands as H
+from agent_beside import SKILLS
 from agent_run import Failed
 from dispatch_place import Place
-from dispatch_sheet import APPS, AS_OWNER, HELPERS, ISSUES, NONE, OWNER, SEP, SHELL, WEB, Sheet
-from launch_options import Conditions, Options, Skills, but, only, options
-from skill_kinds import UNKNOWN, chosen, menu, picks, table
+from dispatch_sheet import APPS, AS_OWNER, CALLED, EMPTY, HELPERS, ISSUES, LIGHT, MINE, NONE, OTHERS, OWNER, SEP, SHELL, WEB, Sheet
+from launch_options import ALL, Conditions, Options, Skills, but, only, options
+from skill_kinds import UNKNOWN, chosen, menu, picks, table, told
+from teams_rooms import SELF_CHAT
 
 GIT_OPENED = ("status", "diff", "log", "show", "add", "commit")      # 제 워크트리에서 여는 것
 GIT_CLOSED = ("push", "merge")                                       # 켠 사람이 지휘소에서 한다
 GIT_REACHES = ("git * --no-index*", "git * --output*")               # 읽는 git 명령이 저장소 밖의 파일을 읽거나 쓰는 깃발
 GATE = "gate"
-SCRIPT = re.compile(r"[\w-]+\.(?:py|ps1)\b")
+RUNS = ("python", "powershell", "pwsh", "sh", "bash", "node")        # 스킬의 스크립트를 부르는 머리
+SKILL_RUN = 'python -X utf8 -I "<실은 스킬의 폴더>/scripts/…" … — 경로는 「/」 로 적는다. 스킬의 글이 시키는 다른 꼴도 된다'
+OWNS = "reads-mine"                                                  # 스킬이 제 머리말에 적는 칸 — 켠 사람의 권한으로 무엇을 읽나
 ISSUE_OPENED = ("list", "view", "create", "comment")
-NO_HAND = "스킬 {name} 에는 여기서 열 수 있는 명령이 없다"
+SHOWN = f"{{who}} 말을 거는 대화가 켠 사람의 권한으로 읽는다 — {{what}}. 무엇을 스스로 하고 무엇을 여쭐지는 「{OTHERS}」 의 글을 읽고 그 대화가 판단한다. 아예 못 읽게 하는 길: {{how}}"
+WHOLE = "켠 사람의 AI 가 읽는 것 모두"
+LESS = {True: "「스킬」 에서 뺀다", False: f"--weight {LIGHT} 으로 보내고 드는 것만 넣는다"}
+CALLERS = "그 방의 누구든 이름을 부르거나 답장해"
+ANYONE = "그 방의 누구든"
+MAKER = "제작자 {maker} 님이"
+TO_OWNER, NO_MAKER = f"「듣는 말={OWNER}」 으로 바꾼다", f"`--maker \"{MINE}\"` 으로 제작자를 거둔다"
 SHELL_WIDE = "「명령」을 열면 폴더 칸이 명령에는 안 걸린다 — 명령은 이 PC 의 어디든 읽고 고칠 수 있다"
 
 
@@ -52,12 +62,19 @@ def tool_of(sheet: Sheet) -> ModuleType:
     return tool
 
 
-def _hands(sheet: Sheet) -> tuple[list[str], list[str]]:
-    """(그 회사 스킬들의 명령, 열 수 있는 명령이 없는 스킬) — 누가 물어도 켠 사람의 것이 안 나가는 명령이 있는 스킬은 그것만 연다."""
-    if not sheet.hands:
-        return [], []
-    got = {**H.opened(), **H.opened(shared=True)}
-    return list(dict.fromkeys(c for x in sheet.hands for c in got.get(x, []))), [x for x in sheet.hands if not got.get(x)]
+def alone(sheet: Sheet) -> bool:
+    """켠 사람의 말만 듣나 — 제작자의 말은 「듣는 말」 이 무엇이든 듣고, 켠 사람과의 1:1 방에는 다른 분이 없다."""
+    return sheet.conv == SELF_CHAT or sheet.listens == OWNER and not sheet.maker_id
+
+
+def _shown(sheet: Sheet) -> list[str]:
+    """Codex 로 못 박은 파견은 가린 채로는 스킬의 명령을 못 돌려 나갈 것이 없다. 켠 사람의 앱을 따르는 파견은 지금 Codex 라도 말한다 — 앱이 바뀔 때는 조건을 다시 안 잰다."""
+    if alone(sheet) or sheet.fenced and APPS.get(sheet.app) == APPS["Codex"]:
+        return []
+    what = dict.fromkeys(x for name in _loaded(sheet) for x in told(SKILLS / name / "SKILL.md").get(OWNS, ())) if sheet.fenced else [WHOLE]
+    who = MAKER.format(maker=sheet.maker) if sheet.listens == OWNER else CALLERS if sheet.listens == CALLED else ANYONE
+    how = SEP.join(way for way, on in ((LESS[sheet.fenced], True), (TO_OWNER, sheet.listens != OWNER), (NO_MAKER, sheet.maker_id)) if on)
+    return [SHOWN.format(who=who, how=how, what=SEP.join(what))] if what else []
 
 
 def _skills(sheet: Sheet) -> Skills:
@@ -75,32 +92,49 @@ def _skills(sheet: Sheet) -> Skills:
     return but(*sorted(set(told) - chosen(set(told) - named)[0]))
 
 
+def _loaded(sheet: Sheet) -> list[str]:
+    """실은 스킬의 이름들."""
+    got, every = _skills(sheet), table()
+    if isinstance(got, str):
+        return list(every) if got == ALL else []
+    kind, names = got
+    return [name for name in every if (name in names) == (kind == "only")]
+
+
 def _commands(sheet: Sheet) -> list[str]:
-    got = [f"git {sub} *" for sub in GIT_OPENED] if sheet.tree else []
+    git = [f"git {sub} *" for sub in GIT_OPENED] if sheet.tree else []
     repos = [x.removeprefix(ISSUES).strip() for x in sheet.tools if x.startswith(f"{ISSUES} ")]
-    return [*got, *_hands(sheet)[0], *(f"gh issue {verb} --repo {repo} *" for repo in repos for verb in ISSUE_OPENED)]
+    return [*git, *(f"gh issue {verb} --repo {repo} *" for repo in repos for verb in ISSUE_OPENED)]
+
+
+def _skill_runs(sheet: Sheet) -> list[str]:
+    """실은 스킬의 스크립트를 부르는 꼴 — 스킬이 선 자리는 앱마다 달라 폴더의 이름으로 짚는다. Claude 의 규칙은 「\\」 로 적은 경로를 못 맞춰, 부르는 꼴(``SKILL_RUN``)이 「/」 를 시킨다."""
+    return [f"{run} *{name}{slash}scripts{slash}*" for name in _loaded(sheet) if any((SKILLS / name).glob("scripts/*")) for run in RUNS for slash in "/\\"]
 
 
 def _closed(commands: list[str]) -> list[str]:
-    """연 스크립트의 명령 가운데 막을 꼴 — 읽는 명령에 파일을 쓰는 깃발을 붙인 것이 여기서 걸린다."""
-    names = {name for c in commands for name in SCRIPT.findall(c)}
-    reaches = [*GIT_REACHES] if any(c.startswith("git ") for c in commands) else []
-    return [*reaches, *(rule for rule in H.CLOSED if names & set(SCRIPT.findall(rule)))]
+    return [*GIT_REACHES] if any(c.startswith("git ") for c in commands) else []
+
+
+def _homes(sheet: Sheet) -> tuple[str, ...]:
+    """스킬의 글을 읽을 폴더들 — SKILL.md 가 제 곁의 글과 다른 스킬의 글을 열라고 시킨다."""
+    roots = dict.fromkeys((SKILLS, *(Path.home() / home / "skills" for home in (".claude", ".copilot", ".agents"))))
+    return () if sheet.skills == NONE else tuple(root.as_posix() for root in roots if root.is_dir())
 
 
 def _conditions(sheet: Sheet, place: Place, commands: list[str]) -> Conditions:
     if not sheet.fenced:
         return Conditions(norms=sheet.norms, skills=_skills(sheet), banned=GIT_CLOSED if sheet.tree else ())
     shell = SHELL in sheet.tools
-    writes = (*sheet.writes, *((".",) if sheet.tree else ()))
+    writes = (*sheet.writes, *((".",) if sheet.tree or sheet.place == EMPTY else ()))      # 제 폴더에는 적는다 — 스킬에 넘길 글과 방에 붙일 파일을 거기 짓는다
     shown = [("read", True), ("web", WEB in sheet.tools), ("edit", bool(writes)), ("shell", shell or bool(commands)), ("agent", HELPERS in sheet.tools), ("skill", sheet.skills != NONE)]
-    return Conditions(norms=sheet.norms, skills=_skills(sheet), fenced=True, read=place.reads, write=writes, commands=None if shell else tuple(commands),
+    return Conditions(norms=sheet.norms, skills=_skills(sheet), fenced=True, read=(*place.reads, *_homes(sheet)), write=writes, commands=None if shell else tuple(commands),
                       tools=tuple(name for name, on in shown if on), banned=GIT_CLOSED if shell or sheet.tree else (), closed=tuple(_closed(commands)), mcp=False,
                       sealed=not sheet.norms and sheet.skills == NONE)
 
 
 def terms_of(sheet: Sheet, tool: ModuleType, place: Place) -> Terms:
-    commands = _commands(sheet)
+    commands = [*_commands(sheet), *_skill_runs(sheet)]
     gated = tool.KIND == APPS["Copilot"] and sheet.fenced and bool(commands) and SHELL not in sheet.tools
     names = agent_codex.user_settings().get("mcp_servers") or {} if tool.KIND == APPS["Codex"] else ()
     got = options(tool.KIND, _conditions(sheet, place, commands), place.cwd, gate=G.NAME if gated else "", mcp_names=names)
@@ -108,10 +142,10 @@ def terms_of(sheet: Sheet, tool: ModuleType, place: Place) -> Terms:
 
 
 def cannot(sheet: Sheet, tool: ModuleType, place: Place) -> list[str]:
-    return [*terms_of(sheet, tool, place).options.unheld, *(NO_HAND.format(name=x) for x in _hands(sheet)[1]), *([SHELL_WIDE] if sheet.fenced and SHELL in sheet.tools and (sheet.reads or sheet.writes or sheet.listens != OWNER) else [])]
+    return [*terms_of(sheet, tool, place).options.unheld, *_shown(sheet), *([SHELL_WIDE] if sheet.fenced and SHELL in sheet.tools and (sheet.reads or sheet.writes or sheet.listens != OWNER) else [])]
 
 
 def opened(sheet: Sheet, terms: Terms) -> list[str]:
     """돌릴 수 있게 연 명령을 부르는 꼴 — 앱은 무엇이 열렸는지 대화에 알리지 않는다."""
     head = f"{G.NAME} " if terms.gate else ""
-    return [head + c.replace(" *", " …") for c in _commands(sheet)] if sheet.fenced else []
+    return [head + c for c in (*(x.replace(" *", " …") for x in _commands(sheet)), *([SKILL_RUN] if _skill_runs(sheet) else []))] if sheet.fenced else []

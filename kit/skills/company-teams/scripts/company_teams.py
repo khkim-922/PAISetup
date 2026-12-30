@@ -1,4 +1,4 @@
-"""Teams 채팅 손의 명령 — 이 PC 의 Teams 앱이 받아 둔 채팅을 찾고 · 읽고, 붙은 파일을 받고, 방에 글을 보내고 · 답장을 달고 · 지울 글을 보인 뒤 지우고 · 입력칸에 넣어 둔다.
+"""Teams 채팅 손의 명령 — 이 PC 의 Teams 앱이 받아 둔 채팅을 찾고 · 읽고, 붙은 파일을 받고, 방에 글을 보내고 · 답장을 달고 · 지울 글을 보인 뒤 지우고 · 입력칸에 넣어 두고, 회의 방의 통화와 전사를 내고, 회의의 자동 기록을 켠다.
 
 부르는 꼴::
 
@@ -11,16 +11,21 @@
     python -X utf8 -I company_teams.py reply <방 | 나> <글 id> [글] …            # 그 글을 인용한 답장
     python -X utf8 -I company_teams.py draft <방> [글] [--file 파일 …]           # 입력칸에 넣기만 — 전송은 사람이
     python -X utf8 -I company_teams.py delete <방 | 나> <글 id> [--confirm 열쇠]  # 열쇠 없이 부르면 지울 글을 보이기만 한다
+    python -X utf8 -I company_teams.py calls <방>                                # 그 회의 방의 통화들 — 언제 · 누가 · 전사가 섰나
+    python -X utf8 -I company_teams.py transcript <방> [--call 통화 열쇠]         # 끝난 회의의 전사를 받는다 — 열쇠가 없으면 가장 나중 통화
+    python -X utf8 -I company_teams.py record-auto <방 | 참가 링크>               # 내가 주최한 회의의 자동 기록(전사)을 미리 켠다
+    python -X utf8 -I company_teams.py join <참가 링크>                           # 사람의 Teams 앱에 참가 화면을 띄운다 — 들어가는 단추는 사람이
+    python -X utf8 -I company_teams.py join --title <제목> --start <시작> --end <끝>   # 링크를 모르면 — 내 일정에 선 그 회의(남이 연 것도)
     python -X utf8 -I company_teams.py login [--for files | new-chat | sections]            # 회사 계정 로그인 · 허락 창을 띄운다
 
 내는 것 — 표준 출력에 JSON 하나(``OUT_BYTES`` 를 안 넘는다 · 넘치면 오래된 줄부터 덜고 ``more`` 에 이어 읽는 길을 댄다). 앱이 밖으로
 싸 둔 큰 값(아주 긴 글)은 안 풀고 ``unread_values`` 에 그 수를 댄다.
 종료 값 — 0 됐다 · 2 인자가 틀렸다 · 4 캐시를 못 읽었다(``teams_cache.CacheError`` — 0 건으로 넘기지 않는다) · 5 못 넣었다 · 못 보냈다 ·
-못 지웠다 · 못 받았다 · 됐는지 모른다. 문서함 문서에서 멈추면 문서함 손의 값 그대로다(3 로그인 · 7 사람에게 물을 등급). ``sent`` · ``deleted`` 가 참이면 됐다, 거짓이면 안 됐다, ``null`` 이면 모른다 — 모르는 판은 다시 부르지 않는다.
+못 지웠다 · 못 받았다 · 못 켰다 · 못 띄웠다 · 됐는지 모른다 · 3 웹 Teams 의 로그인이 끊겨 전사를 못 받았다 · 자동 기록을 못 켰다. 문서함 문서에서 멈추면 문서함 손의 값 그대로다(3 로그인 · 7 사람에게 물을 등급). ``sent`` · ``deleted`` 가 참이면 됐다, 거짓이면 안 됐다, ``null`` 이면 모른다 — 모르는 판은 다시 부르지 않는다.
 
-- 원천은 곁의 ``teams_cache`` 하나고 방과 글 줄은 ``teams_rooms`` 가 가린다 — 캐시는 ``teams_shelf`` 가 읽는다. 풀어낸 글을 파일로 남기지 않는다
+- 원천은 곁의 ``teams_cache`` 하나고 방과 글 줄은 ``teams_rooms`` 가 가린다 — 캐시는 ``teams_shelf`` 가 읽는다. 풀어낸 글을 파일로 남기지 않는다(받은 전사만 Teams 자료 폴더에 둔다)
 - 사람 없는 판(일일 보고 · 메일함 스캔)의 AI 는 이 명령을 못 부른다 — 그 판의 막는 줄이 이 파일 이름을 통째로 막는다. 회의 장을 짓는 프로그램만 그 회의 방의 ``rooms`` · ``read`` 를 부른다
-- 보내기 · 답장은 ``teams_send``(공식 API), 받기는 ``teams_files``, 문서함 문서는 ``teams_ecm``, 지우기는 ``teams_web``(접어 둔 Edge 의 웹 Teams), 내 에이전트가 올린 글이면 ``teams_bot``(봇 서버), 입력칸에 넣기는 ``teams_draft.ps1``(앱 창)이 한다
+- 보내기 · 답장은 ``teams_send``(공식 API), 받기는 ``teams_files``, 문서함 문서는 ``teams_ecm``, 통화는 ``teams_calls``, 전사는 ``teams_transcript``, 지우기는 ``teams_web``(접어 둔 Edge 의 웹 Teams — 자동 기록 켜기도), 내 에이전트가 올린 글이면 ``teams_bot``(봇 서버), 입력칸에 넣기는 ``teams_draft.ps1``(앱 창), 참가 화면은 ``teams_open``(앱 창 — 링크를 모르면 ``teams_link`` 가 웹 Teams 에서 찾는다)이 한다
 - 방 열쇠(``room``)는 Teams 의 대화 id 다
 """
 
@@ -36,23 +41,28 @@ import re
 import sys
 import tempfile
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I 로 돌면 제 폴더가 찾는 자리에 없다
 import teams_bot as C  # noqa: E402
 import teams_cache as T  # noqa: E402
+import teams_calls as K  # noqa: E402
 import teams_ecm as E  # noqa: E402
 import teams_files as F  # noqa: E402
 import teams_graph as G  # noqa: E402
+import teams_link as L  # noqa: E402
+import teams_open as O  # noqa: E402
 import teams_send as S  # noqa: E402
+import teams_transcript as R  # noqa: E402
 import teams_web as W  # noqa: E402
 from teams_shelf import shelf  # noqa: E402
-from ep_command import Stop, add_people_file, distinct, people_of, text_file  # noqa: E402
+from ep_command import EXIT_SESSION, STAMP_HELP, Stop, add_people_file, distinct, people_of, stamp_of, text_file  # noqa: E402
 from ep_session import OUT_BYTES  # noqa: E402 — 형제 ep-login 의 자리는 teams_graph 가 sys.path 에 넣었다
 from teams_rooms import has, worded, NO_ROOM, ROOM_AGAIN, SELF_CHAT, Refused, ids_in, kind_of, no_room, people_in, posted, room_key, shown, stamp, title_names, wordless  # noqa: E402
 
 MOST_ROOMS = 60            # rooms 가 싣는 방 수
+MOST_PEOPLE = 60           # 통화 하나에 싣는 참석자 수 — 오래 머문 분부터(넘으면 people_total)
 MOST_MEMBERS = 12          # 방 하나에 싣는 참여자 수 — 큰 회의방이 답을 다 먹지 않게(넘으면 members_total)
 READ_LAST = 80             # read 가 기간 없이 싣는 마지막 줄 수
 MOST_FIND = 60             # find 가 싣는 줄 수
@@ -462,6 +472,98 @@ def unused(path: pathlib.Path) -> pathlib.Path:
     return free
 
 
+# ── 회의의 통화와 전사 ──────────────────────────────────────────────────────
+
+NO_CALLS = "이 PC 의 캐시에 그 방의 통화 글이 없다 — 회의를 아직 안 열었거나, 회의 방이 아니거나, 앱이 안 받은 옛 회의다. 회의 방은 rooms --topic 으로 찾는다"
+
+TRANSCRIPT_NEXT = ("음성 인식이 적은 글이라 이름 · 숫자 · 회사 낱말이 틀렸을 수 있다. at 은 기록이 돌기 시작한 때(meeting.recorded)부터다. 채팅으로 쓴 말은 여기 없다 — "
+                   "read <room> 으로 그 회의 동안의 글을 함께 읽는다")
+NOT_A_JOIN = "Teams 참가 링크(…/l/meetup-join/… · …/meet/…)나 --title · --start · --end 셋을 준다"
+JOIN_ELSE = " — near(그날의 회의)에 사람이 뜻한 회의가 있으면 그 제목 · 시각으로 다시 부르고, 없으면 사람에게 초대 메일의 참가 링크를 받아 join <참가 링크> 로 부른다"
+JOIN_NEXT = "Teams 앱에 참가 화면을 띄우라고 넘겼다. 「지금 참가」는 사람이 누른다. 안 떴다고 하시면 meeting_url 을 드린다"
+
+
+def clock(at: datetime | None) -> str | None:
+    return at.strftime("%Y-%m-%d %H:%M:%S") if at else None
+
+
+def call_row(c: K.Call) -> dict:
+    people = sorted(c.people, key=lambda p: -p.seconds) if len(c.people) > MOST_PEOPLE else c.people
+    return {"call": c.id, "started": clock(c.started), "ended": clock(c.ended), "recorded": clock(c.recorded), "organizer": c.organizer, **({} if c.mine is None else {"mine": c.mine}),
+            "people": [{"name": p.name, "minutes": round(p.seconds / 60, 1)} for p in people[:MOST_PEOPLE]],
+            **({"people_total": len(people)} if len(people) > MOST_PEOPLE else {}), "transcript": c.state,
+            **({"auto": True} if c.auto else {})}
+
+
+def cmd_calls(a, ms, rooms) -> dict:
+    conv, names = people_in(a.room, ms, rooms)
+    calls = K.calls_in(conv, ms)
+    return fit({"ok": True, "room": conv, "topic": " · ".join(names), "count": len(calls), "calls": [call_row(c) for c in calls],
+                "next": "transcript 가 ready 인 통화의 전사는 transcript <room> --call <call> 이 받는다" if calls else NO_CALLS}, "calls")
+
+
+def cmd_transcript(a, ms, rooms) -> dict:
+    """끝난 통화 하나의 전사 — 받은 파일의 자리와 앞에서부터 답에 드는 만큼의 말."""
+    conv, _ = people_in(a.room, ms, rooms)
+    calls = K.calls_in(conv, ms)
+    if not calls:
+        raise Refused(NO_CALLS)
+    call = next((c for c in calls if c.id == a.call.lower()), None) if a.call else calls[-1]
+    if not call:
+        raise Refused(f"그 방에 그 통화가 없다: {a.call} — calls <방> 이 낸 call 을 준다")
+    got = R.fetch(call)
+    if got.state == "login":
+        raise Stop(EXIT_SESSION, "session", got.why)
+    row = {"room": conv, "meeting": call_row(call)}
+    if got.state != "ready":
+        others = [c.id for c in calls if c is not call and c.state == "ready"]
+        return {"ok": False, "state": got.state, "error": got.why, **row, **({"other_calls": others} if others else {})}
+    out = {"ok": True, **row, "path": str(got.path), "count": len(got.cues), "speakers": Counter(c.who for c in got.cues),
+           "lines": [{"at": f"{int(c.start) // 3600}:{int(c.start) // 60 % 60:02d}:{int(c.start) % 60:02d}", "who": c.who, "text": c.text} for c in got.cues],
+           "next": TRANSCRIPT_NEXT if got.cues else "전사는 섰는데 말한 것이 하나도 안 적혔다"}
+    out = fit(out, "lines", newest_first=True)
+    if out.get("dropped"):
+        out["more"] = "뒤의 말은 lines 에 안 실었다 — path 의 파일을 이어 읽는다"
+    return out
+
+
+def record_auto(meeting: str) -> dict:
+    """캐시를 앞서 안 읽는다 — 막 잡은 회의의 방은 이 PC 의 캐시에 아직 없다. 주최자가 아닌 회의만 캐시에서 주최자를 찾아 댄다."""
+    room, _ = W.meeting_of(meeting)
+    got = W.record_auto(meeting)
+    if got.state == "login":
+        raise Stop(EXIT_SESSION, "session", got.why)
+    who = f"(주최자: {name})" if got.state == "not_organizer" and (name := organizer_of(room)) else ""
+    return {"ok": got.ok, "state": got.state, "room": room, "next" if got.ok else "error": got.why + who}
+
+
+def join(a) -> dict:
+    """참가 화면까지만 띄운다 — 링크를 모르면 그 회의의 미리 보기에서 읽는다."""
+    link = a.link
+    if not link:
+        if not (a.title and a.start and a.end):
+            raise Refused(NOT_A_JOIN)
+        got = L.fix((a.title, stamp_of(a.start), stamp_of(a.end)), "peek")
+        link = got["meeting"]["meeting_url"] if got["state"] == "seen" else None
+        if not link:
+            return {"ok": False, "error": L.why(got) + JOIN_ELSE, "near": got.get("near", [])}
+    uri = O.join_uri(link)
+    if not uri:
+        raise Refused(NOT_A_JOIN)
+    try:
+        O.open_uri(uri)
+    except OSError as e:
+        return {"ok": False, "meeting_url": link, "error": f"Teams 앱에 참가 화면을 못 띄웠다({e}) — meeting_url 을 사람에게 드려 여시게 한다"}
+    return {"ok": True, "meeting_url": link, "next": JOIN_NEXT}
+
+
+def organizer_of(room: str) -> str:
+    try:
+        return next((c.organizer for c in reversed(K.calls_in(room, shelf.read().messages)) if c.organizer), "")
+    except T.CacheError:
+        return ""
+
+
 def login(ability: str) -> dict:
     got = G.login(ability)
     ok = got.state == "ok"
@@ -469,7 +571,7 @@ def login(ability: str) -> dict:
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="company_teams.py", description="이 PC 의 Teams 앱이 받아 둔 채팅을 읽고, 보내고 · 답장하고 · 내 글을 지운다")
+    p = argparse.ArgumentParser(prog="company_teams.py", description="이 PC 의 Teams 앱이 받아 둔 채팅을 읽고, 보내고 · 답장하고 · 내 글을 지우고, 끝난 회의의 전사를 받고, 회의의 자동 기록을 켜고, 참가 화면을 띄운다")
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("rooms", help="방 목록 — 가장 나중 글이 온 방부터")
     r.add_argument("--days", type=int, help="이 날 수 안에 글이 온 방만")
@@ -513,14 +615,27 @@ def parser() -> argparse.ArgumentParser:
             w.add_argument("--ai-ok", action="store_true", help="--ecm-file 이 등급에서 멈춘 뒤(종료 7) 사람이 된다고 했을 때만")
         if name == "send":
             add_people_file(w, "방이 아직 없는 분께 처음 보낼 때 방 대신 준다")
+    c = sub.add_parser("calls", help="회의 방의 통화들 — 언제 시작하고 끝났나 · 누가 얼마나 있었나 · 전사가 섰나")
+    s = sub.add_parser("transcript", help="끝난 회의의 전사(누가 언제 무슨 말을 했나)를 받는다 — 화면을 안 건드린다")
+    for w in (c, s):
+        w.add_argument("room", help="rooms 가 낸 회의 방의 room(열쇠)")
+    s.add_argument("--call", metavar="통화열쇠", help="calls 가 낸 call — 없으면 그 방의 가장 나중 통화")
+    m = sub.add_parser("record-auto", help="내가 주최한 회의의 자동 기록(전사)을 미리 켠다 — 화면을 안 건드린다")
+    m.add_argument("meeting", help="회의 방의 room(열쇠 19:meeting_…)이나 참가 링크")
+    j = sub.add_parser("join", help="⚠ 회의의 참가 화면을 사람의 Teams 앱에 띄운다 — 들어가는 단추는 사람이 누른다")
+    j.add_argument("link", nargs="?", help="Teams 참가 링크 — 회의실 예약이면 mine 의 teams.link")
+    j.add_argument("--title", help="링크를 모를 때 — 일정 줄의 제목 그대로(--start · --end 와 함께)")
+    j.add_argument("--start", help=f"그 줄의 시작 — {STAMP_HELP}")
+    j.add_argument("--end", help="그 줄의 끝")
     g = sub.add_parser("login", help="회사 계정의 로그인 · 허락 창을 띄우고 사람이 끝내기를 기다린다(5 분까지)")
     g.add_argument("--for", dest="ability", choices=tuple(G.ABILITIES), default="send", help="send 글 보내기(기본) · files 파일 붙이기와 받기 · new-chat 새 1:1 방 · sections 채팅 목록의 구역")
     return p
 
 
 COMMANDS = {"rooms": cmd_rooms, "read": cmd_read, "find": cmd_find, "fetch": cmd_fetch, "draft": cmd_draft, "send": cmd_post, "reply": cmd_post,
-            "delete": cmd_delete}
-ACTS = ("fetch", "draft", "send", "reply", "delete")   # 못 하면 종료 5 인 명령
+            "delete": cmd_delete, "calls": cmd_calls, "transcript": cmd_transcript}
+APART = {"login": lambda a: login(a.ability), "record-auto": lambda a: record_auto(a.meeting), "join": join}      # 캐시를 안 읽고 도는 명령
+ACTS = ("fetch", "draft", "send", "reply", "delete", "transcript")   # 못 하면 종료 5 인 명령
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -529,16 +644,15 @@ def main(argv: list[str] | None = None) -> int:
         a.room, a.text = None, a.room
     if a.cmd == "send" and bool(a.room) == bool(a.people_file):
         return _fail(EXIT_ARGS, "방과 --people-file 가운데 하나만 준다 — --people-file 은 방이 아직 없는 분에게 쓴다")
-    if a.cmd == "login":
-        out = login(a.ability)
-        print(json.dumps(out, ensure_ascii=False))
-        return EXIT_OK if out["ok"] else EXIT_UNDONE
     try:
+        if a.cmd in APART:
+            out = APART[a.cmd](a)
+            print(json.dumps(out, ensure_ascii=False))
+            return EXIT_OK if out["ok"] else EXIT_UNDONE
         cache = shelf.read()
+        out = COMMANDS[a.cmd](a, cache.messages, cache.rooms)
     except T.CacheError as e:
         return _fail(EXIT_CACHE, str(e))
-    try:
-        out = COMMANDS[a.cmd](a, cache.messages, cache.rooms)
     except Refused as e:
         return _fail(EXIT_ARGS, str(e))
     except Stop as e:

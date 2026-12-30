@@ -2,7 +2,8 @@
 
 부르는 꼴::
 
-    got = attach(zip, name, convs)   # Done(done=[된 방], failed={방: 안 누른 까닭}, unsure={방: 까닭}) — 누른 방은 다 unsure 다. 됐나는 부르는 쪽이 서버에 묻는다
+    got = attach(zip, name, convs)   # Done(done=[된 방], failed={방: 안 누른 까닭}, unsure={방: 까닭}, unopened) — 누른 방은 다 unsure 다. 됐나는 부르는 쪽이 서버에 묻는다.
+                                     # unopened 는 웹 Teams 화면이 안 열려 아무것도 안 누른 판이다(Edge 가 안 답했거나 방 목록이 안 섰거나 다른 판이 쥐고 있었다) — 다시 해도 겹치지 않는다
     got = detach(name, convs)        # 같은 꼴
     why = shut(conv)                 # 붙일 수 없는 방이면 그 까닭 — 붙일 만하거나 캐시에 아직 없는 방이면 ""
     got = uninstall(name)            # 같은 꼴 — 방 자리에 앱 이름이 들고, 지운 것을 화면에서 봤으면 done 이다
@@ -23,6 +24,7 @@ from teams_shelf import shelf
 
 SCRIPT = pathlib.Path(__file__).resolve().parent / "agent_face_web.js"
 START_S, ROOM_S, CLOSE_S = 90, 240, 30          # 화면이 서기까지 · 방 하나(다시 싣기와 올리기) · Edge 를 닫는 틈
+NOT_OPENED = "웹 Teams 화면을 열지 못했다"
 NO_NODE = "이 PC 에 Node 가 없다"
 CUT = "웹 Teams 를 다루다 멈췄다 — Teams 에서 그 방의 참여자를 본다"
 NOT_HERE = {
@@ -35,6 +37,7 @@ class Done(NamedTuple):
     done: list[str]
     failed: dict[str, str]
     unsure: dict[str, str]
+    unopened: bool = False
 
 
 def _picked(room: T.Room) -> dict | str:
@@ -90,10 +93,12 @@ def _ran(job: dict, rows: int, key: str, failed: dict[str, str], asked: list[str
         else:
             unsure[row[key]] = row["why"] + left
     end = next((x["why"] for x in said if x.get("end")), None)
-    for k in asked:                 # 낸 줄이 없는 방은 누르다 끊겼을 수 있다
+    unopened = not any("open" in x for x in said) or any(x.get("unopened") for x in said)
+    silent = failed if unopened else unsure      # 화면이 열린 뒤에 낸 줄이 없는 방은 누르다 끊겼을 수 있다
+    for k in asked:
         if k not in done and k not in failed and k not in unsure:
-            unsure[k] = (end or CUT) + left
-    return Done(done, failed, unsure)
+            silent[k] = (end or (NOT_OPENED if unopened else CUT)) + left
+    return Done(done, failed, unsure, unopened)
 
 
 def attach(zip_path: pathlib.Path, name: str, convs: list[str]) -> Done:

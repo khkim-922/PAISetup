@@ -583,7 +583,7 @@ def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="bim.py", formatter_class=argparse.RawDescriptionHelpFormatter,
                                  description="BI-Matrix 보고서 데이터를 받아 이 PC 의 원장에 쌓고 골라 본다",
                                  epilog=ep_command.exit_legend(EXITS, {EXIT_TOOL: TOOL_AGAIN}))
-    sub = ap.add_subparsers(dest="command", required=True)
+    sub = ap.add_subparsers(dest="command", required=True, parser_class=ep_command.WholeFlags)
     p = sub.add_parser("reports", help="보고서 이름의 낱말 → 보고서 코드")
     p.add_argument("find", help="보고서 이름의 낱말(「손익센터별」)")
     p = sub.add_parser("report", help="보고서 하나의 데이터셋 · 연결 · 조건 · 콤보 선택지")

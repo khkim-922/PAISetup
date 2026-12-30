@@ -27,9 +27,9 @@ import dispatch_words as D
 from agent_intro import owner_name
 from dispatch_run import TOO_LONG, End, Run
 from dispatch_place import Place, ready as place_of, stands
-from dispatch_sheet import MINE, Sheet
+from dispatch_sheet import LISTENS, MAKES, MINE, NOTHING, OTHERS, Sheet
 from launch_options import SLASH_OFF
-from dispatch_terms import Terms, opened, terms_of, tool_of
+from dispatch_terms import Terms, alone, opened, terms_of, tool_of
 
 WHO = "TEAMS_DISPATCH"
 BY = "TEAMS_DISPATCH_BY"
@@ -52,7 +52,11 @@ def ready(sheet: Sheet, state: B.State) -> Ready:
 
 def seat_of(sheet: Sheet, got: Ready) -> str:
     owner, mine = owner_name() or MINE, S.config().get("mine", "")
-    return _by_name(D.commander(sheet, owner, DISPATCH, mine) if sheet.id == B.HUB else D.seat(sheet, owner, stands(sheet, got.place), opened(sheet, got.terms), mine))
+    return _by_name(D.commander(sheet, owner, DISPATCH, mine) if sheet.id == B.HUB else D.seat(sheet, owner, _stands(sheet, got), opened(sheet, got.terms), mine))
+
+
+def _stands(sheet: Sheet, got: Ready) -> dict[str, str]:
+    return {**stands(sheet, got.place), **({OTHERS: NOTHING} if alone(sheet) else {})}
 
 
 def _by_name(text: str) -> str:
@@ -61,9 +65,11 @@ def _by_name(text: str) -> str:
 
 
 def moved(changed: dict[str, str], sheet: Sheet, got: Ready) -> list[str]:
-    """바뀐 칸을 알리는 줄들 — 자리는 실제로 선 폴더로."""
+    """바뀐 칸을 알리는 줄들 — 자리는 실제로 선 폴더로. 듣는 말은 자리 글에도 없어 안 알리고, 다른 분의 말도 듣게 됐으면 그 부탁을 어떻게 할지를 알린다."""
     real = stands(sheet, got.place)
-    return [_by_name(f"- {cell}: {real.get(cell, text)}") for cell, text in changed.items()]
+    if changed.keys() & {LISTENS, MAKES} and not alone(sheet):
+        changed = {**changed, OTHERS: sheet.others}
+    return [_by_name(f"- {cell}: {real.get(cell, text)}") for cell, text in changed.items() if cell != LISTENS]
 
 
 def go(sheet: Sheet, state: B.State, got: Ready, doing: Run, text: str, pictures: Sequence[pathlib.Path], by: str, answered: Callable[[str], None],

@@ -4,6 +4,7 @@ description: "사내 메일(웹메일)을 찾고 · 읽고 · 첨부를 받고, 
 metadata:
   work-kinds: 회사 · 메일
   needs-skills: ep-login · company-directory · drm-office-read
+  reads-mine: 메일
 ---
 
 # 사내 메일은 손을 부르는 명령으로 다룬다

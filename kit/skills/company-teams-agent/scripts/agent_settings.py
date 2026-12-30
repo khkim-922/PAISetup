@@ -6,6 +6,7 @@
     cfg = config()                          # 켠 데와 맞춘 것 · 그 밖의 파일은 load(이름, 빈 것) · save(이름, 값)
     room = room_of(cfg, conv)               # 그 방의 설정(사본) — 안 켰거나 끈 방이면 None
     turn_on(conv, names, alias) · turn_off(conv)      # 켜고 끈다 — 방을 안 주면 모든 대화다
+    minutes_on(cfg) · minutes(on)           # 끝난 회의의 회의록을 여쭙나 — 켜고 끈다
     answered(state, cmid)                   # 답한 글로 적는다
     name = alias_of(conv)                   # 그 방에서 부르는 이름
     who = namesake(name, conv)              # 그 방(빈 글이면 모든 방)에서 같은 이름으로 답하는 남의 에이전트 — 없으면 ""
@@ -108,8 +109,13 @@ def named(cfg: dict) -> str:
 def namesake(alias: str, conv: str) -> str:
     """같은 이름으로 답하는 남의 에이전트가 있으면 「누구(어느 방)」 — ``conv`` 가 "" 이면 모든 방에서 찾는다. 내 에이전트가 제 이름으로 올린 글도 남의 글로 적혀 있어 보낸 기록으로 가린다."""
     since = (time.time() - NAMESAKE_DAYS * 86400) * 1000
-    found = next((m for m in shelf.read().messages if not m.mine and m.at >= since and conv in ("", m.conv) and by_bot(with_mark(m.own, m.sender.split("(")[0].strip()), alias) and not D.by_hand(m.id)), None)
+    found = next((m for m in shelf.read().messages if not m.mine and m.at >= since and conv in ("", m.conv) and _speaks_as(m, alias) and not D.by_hand(m.id)), None)
     return f"{found.sender.split('(')[0].strip() or '이름 모를 분'}({called_room(found.conv)})" if found else ""
+
+
+def _speaks_as(m: T.Message, alias: str) -> bool:
+    sender = m.sender.split("(")[0].strip()
+    return not m.by and sender == alias or by_bot(with_mark(m.own, sender), alias)
 
 
 def called_room(conv: str) -> str:
@@ -140,26 +146,41 @@ def _own_room(cfg: dict, conv: str) -> dict | None:
     return room
 
 
-def turn_on(conv: str, names: list[str], alias: str) -> dict:
+def turn_on(conv: str, names: list[str], alias: str, sent: bool = False) -> dict:
     """그 방(빈 글이면 모든 대화)에 켠다 — 그 자리에 있던 설정을 간다. 모든 대화의 이름과 처음 지은 이름은 에이전트의 이름으로 적는다.
-    남은 설정을 낸다."""
+    ``sent`` 는 파견을 보내느라 켠 방이다. 남은 설정을 낸다."""
     with HELD:
         cfg = config()
         cfg["name"] = alias if not conv else named(cfg) or alias
         rooms = cfg.setdefault("rooms", {})
         room = {"alias": alias}
         if conv:
-            rooms[conv] = {**room, "names": names}
+            rooms[conv] = {**room, "names": names, **({"sent": True} if sent else {})}
         else:
             cfg["all"] = room
         save(CONFIG, cfg)
     return cfg
 
 
+def turned_on(conv: str) -> bool:
+    """켠 사람이 그 방을 짚어 켜 두었나 — 모든 대화에 켠 것과 파견을 보내느라 켠 것은 아니다."""
+    room = config().get("rooms", {}).get(conv, {})
+    return bool(room) and not room.get("off") and not room.get("sent")
+
+
 def tune(mine: str) -> None:
     """말투와 성격의 글을 갈아 끼운다."""
     with HELD:
         save(CONFIG, {**config(), "mine": mine})
+
+
+def minutes_on(cfg: dict) -> bool:
+    return cfg.get("minutes", True)
+
+
+def minutes(on: bool) -> None:
+    with HELD:
+        save(CONFIG, {**config(), "minutes": on})
 
 
 def turn_off(conv: str | None) -> dict:

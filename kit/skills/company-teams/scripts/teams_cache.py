@@ -12,7 +12,7 @@
 - 레코드 — LevelDB 열쇠마다 순번이 가장 큰 레코드 하나만 산다. 그것이 지우기면 그 열쇠는 없다(``gathered``) — 테이블 · 로그에 옛 판과
   앱이 지운 것이 함께 남는다
 - 메시지 — ``clientMessageId`` 를 든 값이 메시지 한 줄이다. 같은 메시지가 열쇠를 달리해 여러 벌 남아 (방, clientMessageId) 로 하나로
-  친다 — 판 번호(``version``)가 큰 판이 이긴다. 방 레코드(``rosterSummary``)는 마지막 글을 품어 메시지 칸도 들므로 방으로 먼저 가른다
+  친다 — 판 번호(``version``)가 큰 판이 이긴다. 방 레코드(``ROOM_KEYS``)는 마지막 글을 품어 메시지 칸도 들므로 방으로 먼저 가른다
 - 밖으로 싼 값 — 앱이 큰 값을 blob 폴더 · 압축으로 싸 둔 것(머리 ``WRAPPED``)은 풀지 않고 센다 — 부르는 쪽이 그 수를 사람에게 댄다
 - 남기지 않는다 — 풀어낸 글을 파일로 쓰지 않는다. 부르는 쪽이 받은 줄을 대화로만 낸다
 """
@@ -31,6 +31,7 @@ MESSAGE_KEY = b"clientMessageId"
 TRAILER = 8                       # LevelDB 내부 열쇠의 꼬리 — 순번 7 바이트와 종류 1 바이트
 PUT = 1                           # 레코드 종류 — 넣기(0 은 지우기)
 WRAPPED = b"\xff\x11"            # Blink 가 큰 값을 밖(blob 폴더) · 압축으로 싼 값의 머리 — 이 손은 풀지 않고 센다
+KEPT_RAW = ("Event/Call", "RichText/Media_Call")      # 통화의 시작 · 끝, 녹화, 전사 — 뜻이 글자가 아니라 꾸밈(칸 · 속성)에 든 글의 종류 머리
 PADDING = 0x00                    # V8 이 두 바이트 글자를 짝수 자리에 맞추려 값 앞에 끼우는 바이트
 
 
@@ -58,6 +59,7 @@ class Message:
     files: tuple[tuple[str, str], ...] = ()   # 붙은 파일마다 (이름, 링크) — 앱이 적은 꼴을 못 알아보면 비어 있다
     boxed: str = ""                           # 답장 상자 말고 함께 든 상자의 글 — 전달하거나 따온 남의 글
     pictures: tuple[str, ...] = ()            # 붙인 그림마다 화면 캐시에서 찾을 id(그림을 꺼내는 것은 스킬 company-teams-agent 의 ``agent_picture_cache``) — 아직 보내는 중이면 빈 글자, 스티커 · 움직이는 그림은 없다
+    raw: str = ""                             # 통화 글(``KEPT_RAW``)만 드는 본문 그대로 — 읽는 것은 ``teams_calls`` 다. 다른 글은 빈 글자다
 
     @property
     def own(self) -> str:
@@ -353,12 +355,13 @@ def message_of(v: bytes) -> Message | None:
     body = text_field(v, b"content") or ""
     said, quoted, preview = split_reply(body)
     own, boxes = own_part(body), QUOTES.search(said)
+    kind = text_field(v, b"messageType") or ""
     return Message(
         conv=conv,
         cmid=text_field(v, MESSAGE_KEY) or str(at),
         at=at,
         sender=text_field(v, b"imDisplayName") or "",
-        kind=text_field(v, b"messageType") or "",
+        kind=kind,
         thread=text_field(v, b"threadType") or "",
         text=plain(said),
         words=as_typed(own),
@@ -372,6 +375,7 @@ def message_of(v: bytes) -> Message | None:
         files=files_of(v),
         boxed=as_typed(boxes[0]) if boxes else "",
         pictures=tuple(m[1] or "" for m in ATTACHED.finditer(own)),
+        raw=body if kind.startswith(KEPT_RAW) else "",
     )
 
 
@@ -381,9 +385,10 @@ class Room:
     topic: str
     members: list[str]     # 캐시의 방 레코드에 든 참여자 이름 — 1:1 방은 상대 한 사람이다
     version: float = 0.0
+    exchange: str = ""     # 회의 방이면 그 회의의 Exchange 항목 id(``threadProperties.meeting``)
 
 
-ROOM_KEY = b"rosterSummary"      # 이 칸을 든 값이 방 레코드다
+ROOM_KEYS = (b"rosterSummary", b"memberInfoForConversation")   # 어느 하나를 든 값이 방 레코드다 — 상대가 먼저 연 1:1 방은 앞 칸 없이 뒤 칸만 들고 서기도 한다
 ROOM_ID = "19:"                   # 방 열쇠의 머리 — 레코드의 다른 id(사람 · 앱)와 가른다
 
 
@@ -398,12 +403,12 @@ def _all_texts(v: bytes, key: bytes) -> list[str]:
 
 
 def room_of(v: bytes) -> Room | None:
-    if ROOM_KEY not in v:
+    if not any(key in v for key in ROOM_KEYS):
         return None
     conv = next((x for x in _all_texts(v, b"id") if x.startswith(ROOM_ID)), None)
     if not conv:
         return None
-    return Room(conv=conv, topic=text_field(v, b"topic") or "", members=_all_texts(v, b"displayName"), version=_version(v))
+    return Room(conv=conv, topic=text_field(v, b"topic") or "", members=_all_texts(v, b"displayName"), version=_version(v), exchange=text_field(v, b"exchangeId") or "")
 
 
 Item = Message | Room | bytes | None                # 읽은 값 — ``WRAPPED`` 는 싸 둔 값, None 은 우리가 안 쓰는 값

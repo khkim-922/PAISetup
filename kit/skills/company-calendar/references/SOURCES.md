@@ -107,8 +107,77 @@
 - 보낸 회의가 Teams 일정과 회사 일정 화면에 함께 보인다는 것은 사용자의 말이다(Teams 로 넘어가는 시기라 기존 일정과 Teams 일정 둘이 있다).
   손이 읽는 Teams 일정함(`TeamsCalendar`)에 회의실 예약이 저절로 서는 것은 쟀지만(위 「사내 일정 앱에서 잰 것」), Teams 에서 바로 잡은 회의가
   거기 서는지는 안 쟀다 — 아래 「회사에서 잴 것」
-- 안 잰 것 — 로그인한 Teams 가 예약 창을 열고 칸을 채우는지(앱 · 웹 어느 쪽에 뜨나) · 참석자에 나를 넣으면 어떻게 되나 · 끝 없이 시작만 준
+- 안 잰 것 — 데스크톱 Teams 앱으로 열 때 칸이 채워지는지(웹은 아래 「Teams 회의 보내기」에서 쟀다) · 참석자에 나를 넣으면 어떻게 되나 · 끝 없이 시작만 준
   창의 끝 · 회사망(프록시)이 이 길이를 그대로 넘기나
+
+## Teams 회의 보내기 — 웹 Teams 에서 잰 것
+
+회사 PC 의 웹 Teams(Edge, 회사 계정 로그인)에서 잰 것(2026-12-30). 화면에서 누르는 꼴의 원본은 스킬 company-teams 의 `teams_web_meeting.js` 다.
+
+- 회의 주소(`teams.microsoft.com/l/meeting/new?…`)로 바로 가면 위의 런처가 `web+msteams:` 로 데스크톱 Teams 를 부른다. 손의 Edge 창을
+  접어 띄워도 「앱으로 열까」 물음은 사람 화면에 뜨고, 사람이 「항상 허용」에 체크하면 프로필(`Preferences` 의
+  `protocol_handler.allowed_origin_protocol_pairs`)에 남아 그 뒤로는 묻지 않고 데스크톱에 같은 「새 모임」 창이 선다(사용자가 겪었다)
+- 그래서 런처를 안 거친다 — `teams.microsoft.com/v2/` 를 열어 대화 목록이 선 뒤 `location.hash` 에 `#/l/meeting/new?<같은 칸>` 을 한 번
+  넣으면 칸이 채워진 창이 1 초 안팎에 선다. 첫 주소에 해시를 실으면 로그인 · MCAS 를 거치며 떨어진다. 이 길로 나에게 참석자를 넣어 보내기
+  직전까지 돌렸을 때 데스크톱에는 아무것도 안 떴다(사용자 확인)
+- 창의 칸 — 제목 `input[placeholder="제목 추가"]` · 날 `input[aria-label$="날짜"]`(「2026. 12. 31.」) · 시각 `input[aria-label$="시간"]`(「오전
+  12:30」 · 「오후 1:00」) · 참석자 `[data-tid="CalendarPersonaPill"]` 한 사람에 하나 · 설명 `[data-tid="ckeditor"]` · 보내기
+  `[data-tid="calv2-sf-send"]`
+- 설명은 HTML 로 읽힌다 — `<br>` 은 문단이 되고 겹친 빈칸은 하나로 접힌다. 그래서 `<` · `&` 를 문자 참조로 싣는다
+- [보내기]를 누르면 1 초 안팎에 창이 닫히고 확인 창은 없다. 보낸 회의는 회사 일정 앱의 「Teams 일정」 일정함에 공유 · 응답 대기로 선다 —
+  사용자의 승인을 받아 동료 한 분께 실제로 한 번 보내 쟀다
+- Graph(`POST /me/events` · 위임 `Calendars.ReadWrite`)는 회사 테넌트가 이 권한에 관리자 승인을 요구해 사용자 허락으로 못 선다 — 그래서 이 길을 버렸다
+- 손이 지은 판으로 끝까지 쟀다(2026-12-30, 사용자 승인으로 나에게만) — `--confirm` 이 `sent` 를 냈고, `show` 에 「Teams 일정」 한 건이
+  섰고, 같은 key 로 다시 부르자 `already` 로 멈췄다. 내가 보낸 회의도 그 줄은 `pending` 이 참 · `meeting` 이 거짓이라 `show` 가 내는
+  칸으로는 받은 초대와 안 갈린다(Teams 일정함 줄의 날 글에 초대한 사람 칸이 서는지는 안 열어 봤다) — 남의 같은 제목 · 같은 시각 초대를 보낸 것으로 읽는 위험은 그대로 둔다
+- 회사에서 잴 것 — 참석자 칩이 메일 주소를 대나(대면 수가 아니라 사람으로 견준다)
+
+## 보낸 Teams 회의 고치기 · 취소 — 웹 Teams 의 일정 화면에서 잰 것
+
+회사 PC 에서 끝 단추 앞까지 잰 것(2026-12-30 · #576). 화면에서 누르는 꼴의 원본은 스킬 company-teams 의 `teams_web_fix.js` 다.
+
+- 일정 화면은 `location.hash = '#/calendarv2'` 로만 열린다 — 앱 바의 「일정」은 `click()` 에도 마우스 사건에도 안 넘어간다. 처음 서는 것은 오늘이 든 작업 주(월 ~ 금)이고,
+  주 넘기기는 `calendar-goto-previousweek-button` · `calendar-goto-nextweek-button`, 오늘로는 `calendar-surface-today-button` 이다
+- 카드는 `div[data-testid="calendar-in-day-event-card"]`. `aria-label` 은 「[시험] 회의 보내기, 2026년 12월 31일 목요일 오후 2:00 ~ 오후 2:30, 위치: Microsoft Teams 모임,
+  주최: <이름>, 추가 옵션을 …」, `title` 은 「2026년 12월 31일 목요일 오후 2:00 -  오후 2:30」 줄 뒤에 제목이다. 이름 · 시각 사이에 빈칸이 둘 서는 자리가 있어 접어 견준다
+- 카드에 마우스 사건(`Input.dispatchMouseEvent`)을 한 번 주면 미리 보기(`role=dialog`)가 뜨고, 그 안의 「편집」(tid 없음)이 본문 판에 양식을 연다
+- 양식의 칸 — 제목(placeholder 「제목 추가」) · 「시작 날짜」 「시작 시간」 「종료 날짜」 「종료 시간」 ·
+  되풀이 `calv2-sf-recurrence` · 닫기 `calv2-sf-close` · 「모임 취소」 `calv2-sf-cancel-event`
+- 양식의 이름표(`[data-tid="CalendarPersonaPill"]`, `aria-label` 없음)는 네 자리에 선다 — 참석자 칸(`aria-haspopup="dialog"`) · 장소 칸(「Microsoft Teams 모임」, `aria-haspopup="false"`) ·
+  응답 추적 창 `calv2-sf-tracking-view` 안의 주최자(「… 주최자」)와 같은 참석자(3 초쯤 뒤에 선다). 참석자는 추적 창 밖의 `dialog` 인 것이다. 이름 뒤의 「약속 없음」 · 「알 수 없음」은
+  그 시각의 가용성이고 3 초쯤 뒤에 붙는다
+- 취소 — 누르면 「모임을 취소하시겠습니까?」 창(tid 없음)에 메모 칸(`textarea`)과 「모임 취소」가 선다. Escape 로 닫힌다
+- 고치기 — 손대기 전에는 보내는 단추가 없다. 「시작 시간」에 「오후 3:00」을 넣고 Enter 를 치면 끝이 길이를 지켜 따라 옮겨지고 「업데이트 보내기」
+  (`calv2-sf-send-updates`)가 선다. 안 보내고 Edge 를 닫으면 일정은 그대로다
+- 화면의 망 부름은 `fetch` · `XMLHttpRequest` 를 감싸도 안 잡힌다 — 화면을 안 거치는 길은 못 찾았다
+- 집 PC 에서 가짜 화면으로 잰 것 — 진짜 Edge 를 접어 띄워 취소 · 다른 주로 옮기기 · 남의 회의 · 같은 회의 둘 · 반복 · 보인 뒤 바뀐 판 · 안 듣는 칸 · 안 닫히는 창을 돌렸다
+- 이름표의 첫 줄은 이름뿐이다 — 취소 미리 보기를 두 번 불러 두 번 다 참석자 한 분 · 같은 확인 열쇠였고, 가용성은 안 붙었다(한 판 25 초)
+- 회사에서 잴 것 — 「모임 취소」 · 「업데이트 보내기」를 누른 뒤의 화면 · 주 넘기기 · 제목과 날짜 칸에 넣은 값이 서나 · 단건일 때 되풀이 칸의 글과 반복 회의의 카드 · 확인 창 ·
+  참석자 이름표를 더하고 지우는 걸음
+
+공식 API 로 하는 손은 커밋 `769943bf8` 에 다 지어져 있다(`teams_meetings.py` · 그 판의 `teams_change.py` · 허락 묶음 `calendar`). 회사 계정의 허락 창이 「관리자 승인 필요
+— Microsoft Graph Command Line Tools」로 막혀 걷었다(2026-12-30). 관리자가 위임 권한 `Calendars.ReadWrite` 를 승인하면 거기서 되살린다 — 화면을 안 열고, 참석자까지
+고치고, 됐나를 서버의 답으로 안다.
+
+## 보낸 Teams 회의의 참가 링크 · 방 열쇠 — 잰 것
+
+회사 PC 에서 잰 것(2026-12-30 · #589). 동료 한 분께 시험 회의를 `teams-meeting --send` 로 보내고 읽은 뒤 `--cancel` 로 걷었다.
+
+- **회사 일정 앱의 Teams 줄에는 링크가 없다** — 「Teams 일정」 일정함 줄은 `eventtype=TeamsEvent` 이고 `url` 이 OWA 주소
+  (`outlook.office365.com/owa/?itemid=<Exchange id>&exvsurl=1&path=/calendar/item`)다. 그래서 줄에서 뽑는 unid 가 비고
+  `vweventprev/<unid>` 의 `PcMeetingUrl` 길을 못 쓴다. `eventId` 는 Exchange 항목 id(`/` · `+` 대신 `_`)다
+- **웹 Teams 의 일정 화면이 링크를 든다** — 카드를 누른 미리 보기(5 초 안)에 짧은 참가 링크 `teams.microsoft.com/meet/<모임 ID>?p=<…>` 가
+  단추 글로 서고(`a[href]` 아님), 「편집」 양식의 설명(`[data-tid="ckeditor"]`)에는 `a[href]` 로 전체 `l/meetup-join/19%3ameeting_…%40thread.v2/0?context=…`
+  · `meetingOptions/?…&threadId=19_meeting_…@thread.v2`(옵션 링크는 `19:` 가 `19_` 다) · 모임 ID · 암호가 든다. 양식은 안 저장하고 닫았다
+- **방 열쇠와 Exchange id 가 한 기록에서 만난다** — 양식을 열 때 화면이 부르는 `api/chatsvc/kr/v1/threads/19:meeting_…@thread.v2`
+  (회사망에서는 `teams.cloud.microsoft.mcas.ms` 로 간다)의 답에 `meetingJoinUrl` 과 `exchangeId` 가 함께 들고, 그 `exchangeId` 가 회사 일정
+  앱 줄의 `eventId` 와 같았다. 이 답은 CDP 의 `Network.getResponseBody` 로 읽었다. 일정 화면이 처음 설 때의
+  부름 가운데 제목이 든 답은 없었다 — 일정 목록을 어디서 받는지는 못 찾았다
+- **데스크톱 Teams 캐시는 믿을 자리가 아니다** — 보낸 뒤 10 분 동안 그 회의의 방 기록이 캐시에 없다가, 웹 Teams 에서 그 회의를 연 그 초에
+  섰다. 앞서 보낸 회의도 방 기록이 보낸 지 1 시간 뒤에 섰다. 방 기록(`type=Meeting`)의 `threadProperties.meeting` 에는 `meetingJoinUrl` ·
+  `exchangeId` · `iCalUid` · 시작 · 끝이 든다. 일정 기록(`objectId` = Exchange id)은 데스크톱 앱의 일정 화면이 실은 회의만 있다
+- **손의 읽기(`--look`)가 진짜 양식에서 참가 링크와 방 열쇠를 낸다** — 일정 카드에는 모임 ID 라는 글이 없고, 미리 보기의 짧은 링크 `/meet/<숫자>` 의 숫자가 그것이다
+- 안 잰 것 — 보낸 바로 뒤 그 회의의 카드가 일정 화면에 서기까지(손은 한 번만 읽는다) · 남이 연 회의의 미리 보기에도 짧은 참가 링크가 서나(`join --title` 이 기댄다) · 웹 Teams 의 [보내기] 직후 그 화면의 답에 링크가 드는지(보내는 판에서 바로 받는 길) · Outlook 웹의 그 항목 화면
 
 ## 화면에 있는데 손가락이 없는 것 — 잰 것과 코드로 읽은 것
 

@@ -324,6 +324,7 @@ CHECKOUT_FOLDER = "CHECKOUT"
 AGENT_SYSTEM = "ECM"     # 에이전트 줄 · 보기 링크가 싣는 시스템 이름
 LINK_PAGE = "/swp_interface.jsp"   # 화면의 「URL 복사」 가 내는 보기 링크의 자리 — 잰 꼴(SOURCES 「URL 복사」)
 AGENT_OK = "OK"
+AGENT_NO_USER = "사용자 정보가 없습니다"   # 에이전트가 떠 있어도 EP 로그인이 빠지면 내는 답
 VIEW_FOLDER = "VIEW"
 LOCK_PREFIX = "~$"
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -376,8 +377,9 @@ class AgentTimeout(AgentError):
 
 
 class AgentDown(AgentError):
-    """ECM 에이전트의 포트를 듣는 것이 없다 — 트레이의 Rayful 이 떠 있어도 그 웹소켓은 EP 로그인과 함께 선다. 명령줄은
-    ``SessionMissing`` 과 같이 종료 3 과 EP 로그인 다음 걸음으로 낸다(``ecm.report``)."""
+    """ECM 에이전트에 EP 로그인이 없다 — 포트를 듣는 것이 없거나(트레이의 Rayful 이 떠 있어도 그 웹소켓은 EP 로그인과 함께 선다), 듣고는
+    있는데 사용자 정보가 없다고 답한다(``AGENT_NO_USER``). 명령줄은 종료 3 과 평소 Edge 에서 다시 로그인하는
+    다음 걸음(``ecm.AGENT_LOGIN_NEXT``)으로 낸다 — 웹 세션을 다시 받아서는 안 선다."""
 
 
 class RebuildStopped(EcmError):

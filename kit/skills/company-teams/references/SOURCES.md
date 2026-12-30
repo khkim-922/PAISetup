@@ -19,7 +19,7 @@
   `threadType`(`chat` · `meeting` · `space`) · `originalArrivalTime`(epoch 밀리초 double) · `imDisplayName`(보낸 사람) · `content`(HTML) ·
   `version`(밀리초 시각을 **글자**로) · `isSentByCurrentUser`(이 PC 의 사용자가 보낸 글이면 참 `T`)
 - 같은 메시지가 여러 테이블에 판마다 남는다 — 한 판에 메시지 레코드가 2 만 남짓, 그 가운데 글이 든 줄이 거의 전부였다
-- 방 레코드 — `rosterSummary` 를 든 값이다. 방 열쇠는 `19:` 로 시작하는 `id` 칸, 회의방 · 단체방 이름은 `topic`, 참여자 이름은 되풀이되는
+- 방 레코드 — `rosterSummary` 나 `memberInfoForConversation` 을 든 값이다(상대가 먼저 연 1:1 방은 뒤의 것만 들고 서기도 한다 — 메시지 레코드는 둘 다 안 든다). 방 열쇠는 `19:` 로 시작하는 `id` 칸, 회의방 · 단체방 이름은 `topic`, 참여자 이름은 되풀이되는
   `displayName` 이다. 1:1 방의 레코드는 상대 한 사람만 든다. 방 레코드가 없는 방(앱이 목록을 아직 안 받은 방)은 보낸 사람으로 참여자를 세운다
 - 방 열쇠 꼴 — 1:1 `19:<사람>_<사람>@unq.gbl.spaces` · 단체 `19:<…>@thread.v2` · 회의 `19:meeting_<…>@thread.v2`. Graph 의
   `/me/chats` 가 내는 `id` 와 같은 꼴이다
@@ -127,8 +127,73 @@
 - 글은 타건(`SendInput` 의 유니코드 키)이 아니라 입력칸 창에 글자 메시지(`WM_CHAR`)로 부친다 — 타건은 끝 바이트가 `0x54` 인 글자(더 ·
   커)가 키보드 훅을 지나며 `T` 로 깨졌다
 
+## 회의 — 옵션 화면과 통화 글
+
+회사 PC 에서 잰 것(옵션 화면은 내가 주최한 시험 회의 하나):
+
+- 회의 옵션 화면은 `https://teams.microsoft.com/meetingOptions/?organizerId=<주최자 oid>&tenantId=<테넌트>&threadId=<19:meeting_…@thread.v2>&messageId=0&language=ko-KR`
+  로 열린다. 웹 Teams 의 Edge 프로필로 열면 계정 고르기 화면(`login.microsoftonline.com`, `prompt=select_account`)이 한 번 서고, 계정 칸
+  `.table[data-test-id="<upn>"]` 을 누르면 `teams.microsoft.com.mcas.ms/meetingOptions/…` 로 선다
+- 내 oid · 테넌트는 웹 Teams 화면의 localStorage · sessionStorage 값 JSON 의 `"oid"` · `"tid"` 칸에 든다. 열쇠 이름의 GUID 짝(`<a>.<b>`)은
+  차례가 섞여 있어 그것으로 가리면 둘이 뒤바뀐다
+- organizerId 가 주최자의 것이 아니면 화면에 「모임 설정을 변경할 권한이 없습니다. 모든 변경 내용은 모임 이끌이에게 문의하세요.」만 선다(oid 와
+  테넌트를 뒤바꿔 넣어 봄)
+- 자동 녹음 · 전사 칸은 `#AutoRecordAndTranscribeMode`(`role="combobox"`, 이름 「자동으로 녹음/녹화 및 대화 내용 기록」, 탭 「녹음/녹화 및 대화 내용
+  기록」)이고 회색이 아니다. 누르면 `[role="option"]` 넷이 서고 `data-tid` 로 가른다 — `AutoRecordingAndTranscription`(녹음/녹화 및 대화 내용
+  기록) · `AutoTranscriptionOnly`(대화 내용 기록만) · `AutoRecordingOnly`(녹음만) · `Off`(꺼짐)
+- 저장은 글자가 「저장」인 `button` 이고 값을 바꾸기 전에는 `disabled` 다. 누르면 몇 초 안에 다시 `disabled` 로 돌아가고 알림 글은 안 선다.
+  화면을 다시 열면 고른 값이 남아 있다(꺼짐 → 대화 내용 기록만 → 꺼짐, 두 번 다)
+- 손(`teams_web_options.js`)은 이 화면을 지은 가짜(칸이 탭 안에 든 꼴 · 늦게 값이 바뀌는 꼴 · 회색 · 칸 없음 · 저장이 안 먹는 꼴 · 계정 고르기)에서
+  진짜 Edge 로 돌았다. 회사의 실물 화면에서는 아직 안 돌았다
+- 화면이 옵션을 읽는 요청은 `GET https://teams.microsoft.com/api/mt/apac/beta/meetings/v1/options/<테넌트>/<주최자 oid>/<19_meeting_…@thread.v2>/0/`
+  다(방 열쇠의 `:` 가 `_` 로 선다)
+- 같은 화면의 `#CopilotMode`(Copilot 허용)는 관리자가 잠가 회색이다
+- 통화 글(`Event/Call`)의 `content` 는 `<meetingDetails>` 안에 `organizerUpn` · `meetingType`(`Scheduled`) · `startTime` · `endTime`(UTC,
+  `MM/DD/YYYY HH:MM:SS`) · `iCalUid` · `hasEphemeralTranscript` · `isRecapEnabled` 를, 그 곁에 `callEventType`(`callStarted` …) · `callId` ·
+  `conversationStartTime` · `conversationUrl` · `partlist` 를 든다. 주최자는 UPN 으로만 서고 oid 칸은 없다
+- 회의실 예약(MRS)으로 잡은 회의의 주최자는 서비스 계정이 아니라 사람 계정이다 — 캐시에 남은 MRS 회의 다섯(2026-11 ~ 12)의 `organizerUpn`
+  이 모두 사람(셋)이었다. `meeting_room.py book` 으로 잡은 회의(2026-12-30)는 통화 글의 `organizerUpn` 이 예약한 사람이고, 그 사람이 옵션
+  화면에서 켠 자동 녹화가 돌았다. 참가 링크는 `book` 의 답 줄에 이미 선다
+- 옵션을 「녹음/녹화 및 대화 내용 기록」으로 켜 둔 회의는 첫 사람이 들어오자마자(예정 시각 전이어도) 녹화가 돈다 — `callStarted` 2 초 뒤
+  `RichText/Media_CallRecording` `status="Initial"` 이 `<RecordingInitiatorId … isAutoRecording="True">` 를 달고 서고, 같은 때
+  `RichText/Media_CallTranscript` 도 선다
+- 녹화 글은 `Initial`(code 0) → 회의가 끝나면 `ChunkFinished`(code 202) → `Success`(code 200) 차례로 선다. `callEnded` 에서 `Success` 까지
+  32 초(3 분 회의) · 64 초(2 분 회의)였다. `Success` 는 `<RecordingContent contentTypes="Recording+Transcript">` ·
+  `<RecordingStorage type="MeetingOrganizerOneDrive">` 와 `<item type="…" uri="…">` 다섯을 든다 — `amsVideo` · `amsTranscript` ·
+  `rosterevents`(`https://<지역>.asyncgw.teams.microsoft.com/v1/objects/<id>/views/…`) · `onedriveForBusinessVideo` ·
+  `onedriveForBusinessTranscript`
+- 전사를 켠 글(`RichText/Media_CallTranscript`)의 `content` 는 이스케이프된 JSON 이고 `callId` · `meetingOrganizerId`(`8:orgid:<주최자 oid>`) ·
+  `storageId`(`<주최자 oid>@<테넌트>`) · `iCalUid` 를 든다 — 주최자의 oid 가 드는 글은 이것이다. 녹화 글의 통화 열쇠는 `<Id type="callId" value="…">`,
+  상태는 `<RecordingStatus status="…" code="…">` 다. `SessionEndReason` 은 `Success` 에서도 `SessionStillOngoing` 으로 서서 끝 판정에 못 쓴다
+- 같은 방에서 나갔다 다시 회의를 열면 `callStarted` · `callEnded` · 녹화 글 한 벌이 새 `callId` 로 또 선다(방 열쇠 · `iCalUid` 는 같다). 회의 하나를
+  가리는 열쇠는 `callId` 다
+- `callEnded` 의 `partlist` 는 들어온 사람마다 `<part identity="8:orgid:<oid>">` 와 `displayName` · `duration`(초)을 들고, 녹화 봇이
+  `28:<id>`(`displayName` 빔)으로 한 줄 더 선다. 들어와 채팅만 한 사람도 여기 선다
+- 전사는 웹 Teams 화면(`https://teams.microsoft.com/v2/`) 안에서 `amsTranscript` 주소를 `fetch(url, {credentials: 'include'})` 로 부르면
+  `text/vtt` 로 온다. 큐마다 `<v <표시 이름>>…</v>` 로 말한 사람이 붙고(두 사람이 각자 마이크로 말한 회의에서 사람마다 갈렸다), 글은 라이브
+  캡션이 고쳐 쓴 마지막 꼴이다. 토큰을 따로 받아 `Authorization: skypetoken=…` 을 붙이면 오히려 401 이다. 채팅으로 쓴 말은 전사에 안 든다
+- `onedriveForBusinessTranscript` 주소는 `onedriveForBusinessVideo` 주소를 열어 선 SharePoint 화면(`*.sharepoint.com.mcas.ms`) 안에서
+  상대 경로로 `fetch` 하면 `text/vtt` 로 온다(`?format=…` 을 붙이면 400). 다만 큐 머리가 `<callLegId>/<n>-0` 이고 `<v …>` 가 없어 말한
+  사람을 모른다 — 전사는 `amsTranscript` 로 받는다
+
 ## 안 잰 것
 
+- 남이 연 회의의 전사(`amsTranscript`)를 이 계정이 받을 수 있는지, 주최자가 「요약」 탭에서 내려받은 .vtt 가 `teams_vtt.parse` 가 읽는 꼴인지
+- 일정 화면의 카드에 선 주최자 이름이 채팅의 내 표시 이름과 같은 말인지 · 진행 중이거나 반복인 회의의 카드 글이 잰 꼴과 같은지 — `teams_link.ahead` 가 이 글에서 때와 주최자를 읽고, 다르면 그 회의를 못 켠다
+- 반복 회의의 카드에서 「편집」을 누르면 한 회차와 전체 가운데 무엇을 고칠지 묻는지 — 물으면 편집 양식이 안 서서 방 열쇠를 못 얻는다
+- 참가 링크의 앞을 `msteams:` 로 바꾼 주소(`teams_open.py`)가 데스크톱 앱의 참가 화면을 여는지 — 긴 링크(`/l/meetup-join/…`)와 짧은 링크(`/meet/…?p=…`)로 저마다, 처음 부를 때 묻는 창이 서는지
+- 캐시의 방 기록에서 `threadProperties.meeting` 의 `exchangeId` 가 손이 읽는 꼴(풀린 칸)인지 — 못 읽으면 `teams_link.room_of` 는 웹 Teams 로 간다
+- 회의 옵션의 저장 요청 꼴 — 화면 안에서 `fetch` · `XMLHttpRequest` 를 감싸도 안 잡혔다
+- 옵션을 「대화 내용 기록만」으로 켠 회의에도 `Media_CallRecording` `Success` 와 `amsTranscript` 가 서는지 — 잰 것은 「녹음/녹화 및 대화 내용
+  기록」뿐이다
+- 30 분 넘는 회의에서 `callEnded` 뒤 `Success` 까지의 틈 · 셋 넘게 말한 회의의 화자 가름
+- 남이 주최한 회의의 옵션 화면이 무엇을 보이는지 — 손은 주최자 자리에 늘 내 계정을 넣고, 「권한이 없습니다」가 서면 주최자가 아니라고 읽는다
+- 옵션 화면을 연 처음에 자동 기록 칸이 바로 보이는지, 탭을 눌러야 서는지와 그 탭의 요소 꼴 — 손은 칸이 안 보이면 그 글자의 탭을 눌러 본다
+- 웹 Teams 의 storage 에 `"oid"` · `"tid"` 를 하나씩만 든 값이 내 계정의 것뿐인지 — 손은 처음 나온 짝을 내 계정으로 본다
+- 두고 쓰는 Edge 프로필(`web-edge`)의 로그인이 끊겼을 때 사람이 평소 Edge 에서 로그인하면 함께 풀리는지 — 손은 그렇게 하시라고 말한다. 새 프로필이 입력 없이 로그인된 것은 쟀다
+- 남이 주최한 회의의 `amsTranscript` 가 받히는지, 막히면 어떤 값(401 · 403)이 오는지 — 손은 그 둘을 「주최자가 아니라 막혔다」로 읽는다
+- 한 통화 안에서 기록을 껐다 다시 켜면 녹화 글과 전사가 몇 벌 서는지 — 손은 마지막 `Success` 글의 전사 하나를 받는다
+- 전사의 0 초가 어느 때인지 — 기록이 돌기 시작한 글(`Initial`)이 선 때로 본다
 - 보내기 로그인이 PC 를 다시 켠 뒤 · 며칠 뒤에도 창 없이 서는지 — 끊기면 손이 `login` 을 말한다
 - 「나에게 채팅」이 아닌 방에 보내기 · 남의 글에 답장 달기
 - 웹 Teams 에서 삭제를 누른 뒤의 흐름(확인 상자가 뜨나 · 지운 자리가 어떤 꼴로 남나) — 손은 「삭제」 단추 하나뿐인 상자만 누르고, 새로 연

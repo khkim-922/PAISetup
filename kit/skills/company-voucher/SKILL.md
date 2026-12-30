@@ -4,6 +4,7 @@ description: "사내 전자전표 시스템(eacc)에서 전표를 찾고, 전표
 metadata:
   work-kinds: 회사 · 결재 · 숫자
   needs-skills: ep-login
+  reads-mine: 전표
 ---
 
 # 전자전표는 전표번호로 잇는다

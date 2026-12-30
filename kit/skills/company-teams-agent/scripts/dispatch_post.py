@@ -19,6 +19,7 @@ from typing import Any
 
 import dispatch_book as B
 import teams_rooms as R
+from agent_pieces import headed
 from agent_voice import Landed, Voice, last_at
 from dispatch_sheet import Sheet
 from teams_bot import face_name
@@ -28,15 +29,22 @@ PRACTICE = "(연습 — 「{room}」에 올릴 {name}의 글입니다)\n{text}"
 SLOW = "하고 있습니다 — {doing}. 끝나면 여기에 올립니다."
 
 
+def _face(sheet: Sheet) -> str:
+    """이 파견의 글을 올릴 에이전트의 id — 제 이름과 아이콘을 등록한 파견이면 그것, 아니면 나의 에이전트("")다."""
+    return sheet.bot if sheet.conv != R.SELF_CHAT and face_name(sheet.bot) else ""
+
+
 def _signed(sheet: Sheet, text: str) -> str:
     """다른 이름의 얼굴로 올리는 글이면 앞에 제 이름을 적는다."""
-    face = face_name(sheet.bot if sheet.conv != R.SELF_CHAT else "")
-    return f"**{sheet.name}** — {text}" if face and face != sheet.name else text
+    face = face_name(_face(sheet))
+    return headed(f"**{sheet.name}** —", text) if face and face != sheet.name else text
 
 
 class Post:
     def __init__(self) -> None:
         self._voice = Voice()
+        with B.edit(B.HUB) as state:      # 안 보낸 방의 여쭘은 글을 안 남긴다 — 못 올린 채 꺼졌으면 걷어야 그 방에서 다시 부를 때 여쭌다
+            state.asks = [x for x in state.asks if x["id"] or "conv" not in x]
         for sheet in B.every():
             for post in B.State.of(sheet.id).unsaid:
                 self._put(sheet, post)
@@ -63,7 +71,7 @@ class Post:
         self._voice.say(R.SELF_CHAT, text, went=went)
 
     def busy_with(self, sheet: Sheet, doing: str) -> None:
-        self._voice.say_if_idle(sheet.conv, _signed(sheet, SLOW.format(doing=doing)), name=sheet.name, bot=sheet.bot)
+        self._voice.say_if_idle(sheet.conv, _signed(sheet, SLOW.format(doing=doing)), bot=_face(sheet))
 
     def quiet(self) -> bool:
         return self._voice.quiet()
@@ -80,7 +88,7 @@ class Post:
     def _put(self, sheet: Sheet, post: dict[str, Any]) -> None:
         own = post["conv"] != R.SELF_CHAT
         self._voice.say(post["conv"], post["text"], post["reply_to"], went=functools.partial(self._went, sheet.id, post),
-                        name=sheet.name if not post["ask"] and not sheet.rehearsal else "", bot=sheet.bot if own else "",
+                        bot=_face(sheet) if own else "",
                         wanted=lambda: any(x["key"] == post["key"] for x in B.State.of(sheet.id).unsaid))
 
     def _went(self, id: str, post: dict[str, Any], ids: list[int], wrong: list[str]) -> None:

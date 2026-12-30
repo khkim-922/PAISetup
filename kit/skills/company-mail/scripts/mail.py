@@ -2266,8 +2266,8 @@ SCREEN_KINDS = {
 }
 
 
-def screen_names(s: dict, inbox, got) -> dict:
-    """편집 화면 판의 칸마다 (사람 수, 앞 ``PEOPLE_SHOWN`` 명의 ``ScreenName``) — 열쇠(Notes 이름)를 받아 둔 조직도(``got`` — 없으면
+def screen_names(s: dict, got) -> dict:
+    """편집 화면 판의 칸마다 ``ScreenName`` 들 — 열쇠(Notes 이름)를 받아 둔 조직도(``got`` — 없으면
     None)의 사람 · 부서로 풀고, 배포그룹 열쇠는 그 꼴(``GROUP_KEY``)에서 이름과 갈래를 뽑는다."""
     known = {EP_COMMAND.notes_key(p.notes): p for p in (got[0].people() if got else ()) if p.notes}
     depts = got[0].depts if got else {}
@@ -2276,7 +2276,7 @@ def screen_names(s: dict, inbox, got) -> dict:
         p, d, g = known.get(EP_COMMAND.notes_key(notes)), depts.get(notes), GROUP_KEY.match(notes)
         return (ScreenName("person", (p.name, p.dept, p.email)) if p else ScreenName("dept", (d.name, d.email)) if d
                 else ScreenName("group", (g.group(2), g.group(1))) if g else ScreenName("key", (notes,)))
-    return {field: (len(s[field]), tuple(name(n) for n in s[field][:PEOPLE_SHOWN])) for field in FIELD_WORDS_PEOPLE}
+    return {field: tuple(name(n) for n in s[field]) for field in FIELD_WORDS_PEOPLE}
 
 
 def screen_files(s: dict) -> list[tuple[str, int]]:
@@ -2287,9 +2287,9 @@ def screen_files(s: dict) -> list[tuple[str, int]]:
 def show_draft_state(s: dict, inbox, company: str) -> dict:
     """편집 화면이 든 판 하나를 보인다 — 받는 사람 열쇠를 받아 둔 조직도로 풀고(``screen_names``) 글자를 뽑아(``body_view``) 판을
     말한다(``word_draft_state``). 내는 칸은 ``draft_fields`` 의 것이다."""
-    names, files = screen_names(s, inbox, mail_kept.cached_org(company)), screen_files(s)
+    names, files = screen_names(s, mail_kept.cached_org(company)), screen_files(s)
     word_draft_state(s, names, files, body_view(s["body"] or "").text)
-    return draft_fields(s["subject"], *([SCREEN_KINDS[n.kind](n.parts) for n in names[f][1]] for f in ("to", "cc")), [name for name, _ in files])
+    return draft_fields(s["subject"], *([SCREEN_KINDS[n.kind](n.parts) for n in names[f][:PEOPLE_SHOWN]] for f in ("to", "cc")), [name for name, _ in files])
 
 
 def draft_fields(subject: str, to: list[str], cc: list[str], files: list[str]) -> dict:
@@ -2302,9 +2302,8 @@ def word_draft_state(s: dict, names: dict, files: list, text: str) -> None:
     끊는다) · 첨부."""
     with counted() as head:
         for field, word in FIELD_WORDS_PEOPLE.items():
-            total, shown = names[field]
-            print(f"{word} {total} 명" + (":" if total else " — 없음"))
-            for i, n in enumerate(shown, 1):
+            print(f"{word} {len(names[field])} 명" + (":" if names[field] else " — 없음"))
+            for i, n in enumerate(names[field][:PEOPLE_SHOWN], 1):
                 print(f"  {i}. {SCREEN_KINDS[n.kind](n.parts)}")
             rest_of_people(s[field])
         print(f"제목: {s['subject']}")
@@ -2857,7 +2856,8 @@ def save_new(args, box, inbox, plan: dict) -> str:
 
 
 def cmd_preview_send(args, inbox):
-    """보낼 임시메일을 웹메일 편집 화면에서 지금 판 그대로 보이고 send-draft 에 줄 확인 열쇠를 낸다 — 안 보낸다."""
+    """보낼 임시메일을 웹메일 편집 화면에서 지금 판 그대로 보이고 send-draft 에 줄 확인 열쇠를 낸다 — 안 보낸다. ``--json`` 의 칸은 제목 · 확인 열쇠(``token``)와 칸마다의
+    주소 전부(``addresses`` — 조직도로 못 푼 열쇠는 열쇠 그대로)다."""
     box = open_mailbox(args, inbox)
     if not draft_in_box(box, args.unid):
         raise Stop(EXIT_CONFIG, f"임시보관함에 그 메일이 없다: {args.unid} — list --drafts 로 unid 를 다시 본다")
@@ -2869,6 +2869,8 @@ def cmd_preview_send(args, inbox):
     show_saved_options(answer.get("options") or {})
     print(f"확인 열쇠: {answer['token']}")
     print("사람이 이 판 그대로 보내자고 하면 send-draft · 같은 unid · --confirm <열쇠> 로 웹메일의 [보내기]를 누른다.")
+    everyone = screen_names(answer["state"], mail_kept.load_org(company_of(args), False, lambda: box))
+    return {"subject": answer["state"]["subject"], "addresses": {field: [n.parts[-1] for n in names] for field, names in everyone.items()}, "token": answer["token"]}
 
 
 @contextlib.contextmanager

@@ -1,9 +1,10 @@
 ---
 name: company-calendar
-description: "사내 일정(내 일정함)을 보고 · 찾고, 일정 한 건을 넣고 · 고치고 · 지울 때 부른다 — 「내일 일정 보여 줘」 · 「그 회의 어디서 해 · 누가 와」 · 「금요일 3시에 일정 넣어 줘」. 공유받은 동료 일정함과 함께 다 비는 때 · 공휴일을 볼 때도 여기다. 회의실 없는 Teams 영상 회의(「○○ 님들과 영상 회의 잡아 줘」)도 여기다. 회의실 예약은 company-meeting-room 이고, 잡은 예약은 일정에 저절로 든다."
+description: "사내 일정(내 일정함)을 보고 · 찾고, 일정 한 건을 넣고 · 고치고 · 지울 때 부른다 — 「내일 일정 보여 줘」 · 「그 회의 어디서 해 · 누가 와」 · 「금요일 3시에 일정 넣어 줘」. 공유받은 동료 일정함과 함께 다 비는 때 · 공휴일을 볼 때도 여기다. 회의실 없는 Teams 영상 회의(「○○ 님들과 영상 회의 잡아 줘」 · 「그 회의 4시로 옮겨 줘 · 취소해 줘」)도 여기다. 회의실 예약은 company-meeting-room 이고, 잡은 예약은 일정에 저절로 든다."
 metadata:
   work-kinds: 회사 · 일정
-  needs-skills: ep-login · company-directory
+  needs-skills: ep-login · company-directory · company-teams
+  reads-mine: 일정
 ---
 
 # 회사 일정은 일정 손으로 보고 · 넣고 · 지운다
@@ -33,7 +34,10 @@ python -X utf8 -I "$C" preview --title "<제목>" --start "<날> 15:00" --end "<
 python -X utf8 -I "$C" preview --title "<제목>" --due "<날>"                      # 「○일까지」 기한 알림 — 자리를 손이 찾는다 · add 는 답의 start · end 로
 python -X utf8 -I "$C" preview --handle <show 의 handle> --start "내일 10:00"       # 한 건 옮기기 — 「네」 뒤 edit …같은 값… --confirm <key>
 python -X utf8 -I "$C" delete --handle <show 의 handle>                             # 지우기 — 그 줄을 보이고 「네」 뒤에만
-python -X utf8 -I "$C" teams-meeting --title "<제목>" --start "<날> 15:00" --end "<날> 16:00" --people-file <people.json>   # 영상 회의 창 — 보내기는 사람이
+python -X utf8 -I "$C" teams-meeting --title "<제목>" --start "<날> 15:00" --end "<날> 16:00" --people-file <people.json>   # 영상 회의 — 손이 보낼 판 · key, 「네」 뒤 …같은 값… --confirm <key>
+python -X utf8 -I "$C" teams-meeting --window …같은 값…                         # 사람이 Teams 창을 바랄 때만 — 보내기는 사람이
+python -X utf8 -I "$C" teams-meeting --change --title "<지금 제목>" --start "<지금 시작>" --end "<지금 끝>" --new-start "<날> 16:00"   # 보낸 영상 회의 옮기기 — 제목은 --new-title
+python -X utf8 -I "$C" teams-meeting --cancel --title "<제목>" --start "<시작>" --end "<끝>"                  # 보낸 영상 회의 취소 — 둘 다 판 · key, 「네」 뒤 …같은 값… --confirm <key>
 python -X utf8 -I "$C" --help                                                      # 그 밖의 지도 — 장소 · 비공개 · 하루 종일 · 읽기의 인자 · 날짜 표
 ```
 
@@ -48,8 +52,14 @@ python -X utf8 -I "$C" --help                                                   
   하루 종일은 그 답에 `alongside` 가 없으니 맨 뒤 건으로 둔다
 - **사람은 다른 손이 찾은 파일로** 준다 — 주소록의 people.json 을 `--people-file` 에 그대로, 이름을 옮겨 적지 않는다
 - **남의 일정은 사람이 물을 때만 본다** — 한 분이면 `--who <이름의 일부>`, 팀 사람들까지면 `--shared`
-- **회의실 없는 영상 회의만 `teams-meeting`** 이다. 보내기는 사람이 Teams 에서 누르니 띄우기 전에 「네」를 받지 않는다. 회의실까지 드는
+- **회의실 없는 영상 회의는 `teams-meeting` 으로 손이 보내고 결과를 보인다** — 사람이 Teams 에 창이 뜨는 것을 번거로워한다. 사람이
+  「Teams 에서 내가 고쳐 보낼게」처럼 창을 바랄 때만 `--window` 로 창을 띄운다(이때는 띄우기 전에 「네」를 받지 않는다). 회의실까지 드는
   회의는 스킬 company-meeting-room 이다
+- **잡은 영상 회의에는 자동 기록이 켜진다** — 「기록은 빼 줘」면 `--no-record`
+- **「회의 들어가자」** 는 스킬 company-teams 의 `join` 이 참가 화면을 띄운다 — `show` 의 그 줄의 제목 · `start` · `end` 를 준다
+- **보낸 영상 회의는 `teams-meeting --look` · `--change` · `--cancel` 로** 읽고(참석자 · 참가 링크) 고치고 취소한다 — `show` 의 그 줄에는 `handle` 이 없어 `edit` · `delete` 는 안
+  듣는다. 가리키는 값은 그 줄의 제목 · `start` · `end` 그대로다. 숨긴 Edge 로 한 번에 1 ~ 2 분 드니 시한을 5 분으로 준다. 참석자를 더하거나 빼는 일은
+  손에 없다 — 사람이 Teams 에서 하시게 한다
 - **메일에 온 약속을 넣을 때** 무엇이 사람의 약속인가는 `references/mail-promises.md` 가 가른다
 - **회의방에 올라온 말**은 스킬 company-teams 의 `rooms --topic <제목의 낱말>` — 회의방은 일정과 같은 제목으로 선다
 
@@ -63,3 +73,7 @@ python -X utf8 -I "$C" --help                                                   
 - **고치기는 `preview --handle` 의 `was` · `becomes` · 새 시각의 `clash` 를 보이고, 「네」 뒤에 같은 값과 그 `key` 로 `edit`** 한다
 - **지우기는 `show` 가 보인 그 줄의 `handle` 로만** 한다. 날 · 시각 · 제목을 보이고 「지우면 되돌릴 수 없습니다」를 붙여 묻는다. 후보가
   둘 이상이면 고르게 묻는다
+- **Teams 회의 보내기는 `teams-meeting` 의 `form` · `record_plan` 과 `show <날> --people-file … --free` 의 겹침을 보이고, 「네」 뒤에 같은 값과 그 `key` 로
+  `--confirm`** 한다 — 보내면 참석자께 초대가 바로 가고, 거두려면 취소 알림이 또 간다
+- **보낸 Teams 회의 고치기 · 취소도 판을 보이고 「네」 뒤에 같은 값과 그 `key` 로 `--confirm`** 한다. 고치기는 `was` · `becomes` 와 `show <새 날>
+  --people-file … --free` 의 겹침, 「참석자께 변경 알림이 갑니다」, 취소는 그 회의와 「참석자께 취소 알림이 가고 되돌릴 수 없습니다」를 보인다

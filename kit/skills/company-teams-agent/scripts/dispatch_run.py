@@ -43,7 +43,7 @@ class Run:
     def __init__(self, tool: ModuleType) -> None:
         self.doing, self.answers, self.touched, self.stopping = "", 0, False, ""      # 끝의 것은 멈추라고 받은 까닭 — 아직이면 ""
         self._began = time.monotonic()
-        self._tool, self._held = tool, threading.Lock()
+        self.tool, self._held = tool, threading.Lock()
         self._job: Job | None = None
         self._pictured = False
 
@@ -59,7 +59,7 @@ class Run:
     def launch(self, line: Line, tries: list[list[str]], given: bytes, cwd: pathlib.Path, env: dict[str, str], new: bool, answered: Callable[[str], None],
                named: Callable[[str], None], pictures: Sequence[pathlib.Path]) -> End:
         """모델의 단계를 이 계정에 안 열면 다음 단계로 다시 띄운다 — 대화가 서기 전의 거절이라 두 번 하는 일이 없다."""
-        line, self._pictured = line._replace(before=[*line.before, *self._tool.attached(pictures)]), bool(pictures)
+        line, self._pictured = line._replace(before=[*line.before, *self.tool.attached(pictures)]), bool(pictures)
 
         def start(model: list[str]) -> End:
             return self._once(line.with_model(model), given, cwd, env, new, answered, named)
@@ -87,7 +87,7 @@ class Run:
 
     def _follow(self, proc: subprocess.Popen[bytes], rows: queue.Queue[str | None], new: bool, answered: Callable[[str], None],
                 named: Callable[[str], None]) -> End:
-        reader, told, opened, wrong = self._tool.Reader(self._pictured), deque(maxlen=TOLD_LINES), False, ""
+        reader, told, opened, wrong = self.tool.Reader(self._pictured), deque(maxlen=TOLD_LINES), False, ""
         before = self.answers
         for row in self._until_over(proc, rows):
             event = _event(row)
@@ -130,10 +130,10 @@ class Run:
     def _end(self, told: str, opened: bool, new: bool) -> End:
         if self.stopping or not told:
             return End(self.stopping or DONE, opened=opened)
-        if self._tool.REFUSED.search(told) and not self.touched:
+        if self.tool.REFUSED.search(told) and not self.touched:
             return End(REFUSED, told[:300], opened)
-        known = next((why for seen, why in self._tool.REASONS if seen.search(told)), "")
-        if not known and not new and self._tool.NO_SESSION.search(told):
+        known = next((why for seen, why in self.tool.REASONS if seen.search(told)), "")
+        if not known and not new and self.tool.NO_SESSION.search(told):
             return End(NO_SESSION)
         return End(FAILED, known or told[:300], opened)
 

@@ -101,8 +101,13 @@ def model_args(model: str) -> list[str]:
     return ["-m", model]
 
 
-def effort_args(effort: str) -> list[str]:
+def effort_args(effort: str, _model: list[str]) -> list[str]:
     return _set({"model_reasoning_effort": effort})
+
+
+def ran(e: dict[str, Any]) -> tuple[str, str] | None:
+    turn = e["payload"] if e.get("type") == "turn_context" else {}
+    return (turn.get("model") or "", turn["effort"]) if turn.get("effort") else None
 
 
 def efforts(_model: str) -> list[str]:

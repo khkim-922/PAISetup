@@ -7,7 +7,8 @@
                                           # 옛 판이 붙은 방은 old_rooms 로 내기만 한다. refit 이 떼고 못 붙인 방은 여기서도 이어서 붙인다
     got = refit(bot, icons, convs)        # 옛 판이 붙은 방(convs 를 주면 그 가운데)마다 떼고 곧바로 새 판을 붙인다 — 방 사람에게 나갔다 들어온 알림이 선다
     left = drop(bot, anyway)   # 붙인 방에서 떼고 깐 앱을 지운 뒤 등록한 앱 · 에이전트 · 키를 걷는다 — 못 걷은 것이 있으면 그것을 내고 등록은 둔다. anyway 면 두고 걷는다
-    why = enter(bot, conv)   # 이미 등록한 에이전트를 방 하나에 붙인다 — 붙었으면 "", 아니면 까닭
+    got = enter(bot, conv)   # 이미 등록한 에이전트를 방 하나에 붙인다 — ``Outcome`` 의 state 는 there(붙었다) · busy(웹 Teams 가 안 열려 아무것도 안 눌렀다) · shut(못 붙였다). 까닭은 why
+    got = leave(bot, conv)   # 방 하나에서 뗀다. 등록은 그대로다 — state 는 gone(빠졌다) · busy(웹 Teams 가 안 열려 아무것도 안 눌렀다) · shut(못 빠졌거나 모른다). 까닭은 why
     left(bot, conv)          # 에이전트가 그 방에 없다고 서버가 말했다 — 붙인 방에서 뺀다
     got = shown(bot)         # 지금 등록된 것 — 없거나 덜 됐으면 {}
 
@@ -52,7 +53,7 @@ FIRST = "1.0.0"             # 처음 올리는 꾸러미의 판 — 카드를 �
 KEPT = {"entra": ("clientId",), "app": ("teamsAppId",), "done": ("link",), "covered": ("name", "card", "icon"),
         "installed": ("installed", "uploaded"), "stale": ("uploaded",)}         # 걸음마다 적어 둘 칸
 GONE = {"nobot": "bot", "noapp": "teamsAppId", "installed": "worn", "uninstalled": "uploaded", "dropping": "link"}      # 걸음마다 지울 칸 — 걷다 멈춘 것은 다 된 등록이 아니다
-STILL = ". 등록하기 전까지는 답이 켠 분 이름으로 나갑니다"
+STILL = ". 등록을 마치기 전까지는 에이전트가 이 이름으로 일하지 않습니다"
 AGAIN = STILL + ". 다시 하시면 된 데까지는 두고 이어서 합니다"
 WHY = {                       # agent_face.mjs 의 failed.at 마다 사람에게 할 말
     "login": "회사 계정 로그인을 마치지 못했습니다" + AGAIN,
@@ -176,8 +177,8 @@ def _settled(bot: str, got: WEB.Done, there: bool) -> WEB.Done:
     return got._replace(done=done, unsure=unsure)
 
 
-def _attach(bot: str, book: dict, icons: I.Icons, convs: list[str]) -> dict:
-    """에이전트가 아직 없는 방에 붙이고 적는다 — 사람에게 보일 방 이름으로 붙인 · 못 붙인 · 됐는지 모르는 방을 낸다. 됐는지 모르는 방도 걷을 때 보게 rooms 에 든다."""
+def _attach(bot: str, book: dict, icons: I.Icons, convs: list[str]) -> WEB.Done:
+    """에이전트가 아직 없는 방에 붙이고 적는다 — 이미 있던 방도 붙은 방으로 낸다. 됐는지 모르는 방도 걷을 때 보게 rooms 에 든다."""
     convs = list(dict.fromkeys(convs))
     here = [c for c in convs if C.inside(bot, c)]
     want = [c for c in convs if c not in here]
@@ -197,9 +198,14 @@ def _attach(bot: str, book: dict, icons: I.Icons, convs: list[str]) -> dict:
         book["fitted"] = {**now.get("fitted", {}), **dict.fromkeys([*got.done, *(c for c in here if c in off)], {"version": book.get("version", FIRST), "name": book["name"]})}
         _save(bot, book)
     S.note(f"face attach {len(here)} there · {len(got.done)} ok · {len(got.failed)} failed · {len(got.unsure)} unsure")
+    return got._replace(done=[*here, *got.done])
+
+
+def _named(got: WEB.Done) -> dict:
+    """붙인 · 못 붙인 · 됐는지 모르는 방 — 사람에게 보일 방 이름으로."""
     named = S.called_room
-    return {"attached": [named(c) for c in (*here, *got.done)], "not_attached": {named(c): w for c, w in got.failed.items()},
-            "unsure": {named(c): w for c, w in got.unsure.items()}} if convs else {}
+    return {"attached": [named(c) for c in got.done], "not_attached": {named(c): w for c, w in got.failed.items()},
+            "unsure": {named(c): w for c, w in got.unsure.items()}}
 
 
 @_alone
@@ -211,8 +217,9 @@ def make(bot: str, name: str, icons: I.Icons, convs: list[str]) -> dict:
         said = _run(bot, {"do": "make", **_face(book, icons),
               "clientId": book.get("clientId", ""), "teamsAppId": book.get("teamsAppId", ""), "key": _key_stands(bot, book), "bot": book.get("bot", False)}, book, "done")
     stale = said["stale"]["why"][:DETAIL_CHARS] if "stale" in said else _updated(bot, book, name, icons)        # 막 깔다 못 깐 것을 곧바로 또 깔지 않는다
-    attached = _attach(bot, book, icons, [*convs, *book.get("off", [])])
-    return {**shown(bot), **attached, **({"not_updated": stale} if stale else {})}
+    convs = [*convs, *book.get("off", [])]
+    attached = _attach(bot, book, icons, convs)
+    return {**shown(bot), **(_named(attached) if convs else {}), **({"not_updated": stale} if stale else {})}
 
 
 def _old(book: dict) -> list[str]:
@@ -248,28 +255,39 @@ def _swapped(bot: str, icons: I.Icons, conv: str) -> str | None:
             return left(bot, conv)
         got = _parted(bot, book, [conv])
         if not got.done:
-            return {**got.failed, **got.unsure}[conv]
+            return _why(got, conv)
         book = _load(bot)
         book["rooms"], book["off"] = [c for c in book["rooms"] if c != conv], [*book.get("off", []), conv]
         _save(bot, book)
-    why = _unattached(_attach(bot, book, icons, [conv]))
-    return f"{OUT} — {why}" if why else ""
+    got = _attach(bot, book, icons, [conv])
+    return "" if got.done else f"{OUT} — {_why(got, conv)}"
 
 
-def _unattached(got: dict) -> str:
-    """방 하나를 붙인 답에서 못 붙인 까닭 — 붙었으면 ""."""
-    return "" if got["attached"] else next(iter({**got["not_attached"], **got["unsure"]}.values()))
+def _why(got: WEB.Done, conv: str) -> str:
+    return {**got.failed, **got.unsure}[conv]
 
 
 @_alone
-def enter(bot: str, conv: str) -> str:
+def enter(bot: str, conv: str) -> G.Outcome:
     icons = I.drawn(bot)
     if not icons and not (G.home() / of_bot(bot, ZIP)).exists():
-        return NO_ICON
+        return G.Outcome("shut", NO_ICON)
     got = _attach(bot, _load(bot), icons, [conv])
-    if got["unsure"]:      # 섰다고 적어 두면 다시 들어가 보지 않는다
+    if got.unsure:      # 섰다고 적어 두면 다시 들어가 보지 않는다
         left(bot, conv)
-    return _unattached(got)
+    return G.Outcome("there") if got.done else G.Outcome("busy" if got.unopened else "shut", _why(got, conv))
+
+
+@_alone
+def leave(bot: str, conv: str) -> G.Outcome:
+    if C.inside(bot, conv) is not False:      # 사람이 이미 뺀 방은 웹 Teams 를 안 띄운다
+        got = _parted(bot, _load(bot), [conv])
+        if got.unsure:      # 나갔는데 거기 있다고 적어 두면 다시 불러도 안 들어간다
+            left(bot, conv)
+        if not got.done:
+            return G.Outcome("busy" if got.unopened else "shut", _why(got, conv))
+    left(bot, conv)
+    return G.Outcome("gone")
 
 
 def left(bot: str, conv: str) -> None:
@@ -286,13 +304,14 @@ def _worn(book: dict) -> str:
 def _parted(bot: str, book: dict, convs: list[str]) -> WEB.Done:
     """방에서 뗀다 — 방마다 그 방에 선 이름으로 찾는다."""
     name = {c: book.get("fitted", {}).get(c, {}).get("name", _worn(book)) for c in convs}
-    done, failed, unsure = [], {}, {}
+    done, failed, unsure, unopened = [], {}, {}, False
     for worn in dict.fromkeys(name.values()):
         got = _settled(bot, WEB.detach(worn, [c for c in convs if name[c] == worn]), False)
         done += got.done
         failed |= got.failed
         unsure |= got.unsure
-    return WEB.Done(done, failed, unsure)
+        unopened |= got.unopened
+    return WEB.Done(done, failed, unsure, unopened)
 
 
 def _detached(bot: str, book: dict) -> dict[str, str]:

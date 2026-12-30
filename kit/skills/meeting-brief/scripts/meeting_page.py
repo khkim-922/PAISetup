@@ -15,7 +15,7 @@ from mail_lines import bare as bare_subject
 from meeting_bundle import Bundle
 from meeting_draft import DEEPER, GONE, LEFT, MORE, QUIET, READING, SETTLES, SHOWN, STUCK, THINK, TRAP, WAY, Item, Line, Page, line_of
 from meeting_find import DATED, day_said, heard
-from meeting_sources import BESIDE, EVENT, FILE, MAIL, TALK, WEB, Source, day_word
+from meeting_sources import BESIDE, EVENT, FILE, MAIL, MET, TALK, WEB, Source, day_word
 from paper_text import fold, framed, row, table, words
 from render_base import mail_url
 
@@ -35,10 +35,10 @@ def link(b: Bundle, s: Source) -> str:
 
 
 def opens(b: Bundle, s: Source) -> str:
-    """그 자료를 여는 길 — 메일은 웹메일, 받아 둔 첨부는 그 파일, 문서함 것은 보기 링크, 회사 밖의 쪽은 그 주소. 없으면 빈 글."""
+    """그 자료를 여는 길 — 메일은 웹메일, 받아 둔 첨부와 지난 회의록은 그 파일, 문서함 것은 보기 링크, 회사 밖의 쪽은 그 주소. 없으면 빈 글."""
     if s.link:
         return s.link
-    if s.kind == FILE and s.path and pathlib.Path(s.path).is_file():
+    if s.kind in (FILE, MET) and s.path and pathlib.Path(s.path).is_file():
         return pathlib.Path(s.path).resolve().as_uri()
     mail = s if s.kind == MAIL else b.of(s.of)
     return mail_url(b.mailbox, mail.key) if mail and b.mailbox else ""
@@ -166,10 +166,10 @@ def reached(b: Bundle) -> str:
 
 def looked(b: Bundle) -> str:
     """본 것을 갈래마다 센 말. 제목만 본 문서는 수만 댄다 — 다른 일의 문서 이름을 회의에 들고 들어가실 까닭이 없다."""
-    mails, docs, past, web = b.kind(MAIL), b.docs(), sum(1 for s in b.kind(EVENT)[1:] if s.head != BESIDE), len(b.kind(WEB))
+    mails, docs, past, web, met = b.kind(MAIL), b.docs(), sum(1 for s in b.kind(EVENT)[1:] if s.head != BESIDE), len(b.kind(WEB)), len(b.kind(MET))
     heads, read, waits = sum(1 for s in mails if not s.text and not s.lost), sum(1 for s in docs if s.text), sum(1 for s in docs if s.waits)
     return " · ".join(filter(None, (f"메일 {sum(1 for s in mails if s.text)}통의 글", f"제목만 본 메일 {heads}통" if heads else "", f"문서 {read}건의 글" if read else "", f"제목만 본 문서 {waits}건" if waits else "",
-                                   "회의 채팅방" if any(s.text for s in b.kind(TALK)) else "", f"지난 일정 {past}건" if past > 0 else "", f"회사 밖의 쪽 {web}곳" if web else "")))
+                                   f"지난 회의록 {met}건" if met else "", "회의 채팅방" if any(s.text for s in b.kind(TALK)) else "", f"지난 일정 {past}건" if past > 0 else "", f"회사 밖의 쪽 {web}곳" if web else "")))
 
 
 def unopened(b: Bundle, hidden: set[str]) -> str:

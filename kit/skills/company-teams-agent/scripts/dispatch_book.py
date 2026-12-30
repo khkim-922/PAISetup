@@ -35,6 +35,7 @@ BY_OWNER = "owner"                             # 켠 사람의 말로 연 차례
 RESTED, TRIED = "done", "tried"
 LOCK, TRIES, AGAIN_S = "dispatch.lock", 200, 0.05
 POSTS_KEPT = 400
+LEAVES = 3                                # 거둔 뒤 방에서 나가 보는 수
 
 
 @dataclass
@@ -43,6 +44,7 @@ class State:
     app: str = ""                             # 그 대화가 도는 앱 · 모델 · 노력 정도 — 뒤의 둘은 파견서에 적힌 그대로다. 앱이나 모델이 바뀌면 새 대화로 넘긴다(``dispatch_shift``)
     model: str = ""
     effort: str = ""
+    edition: str = ""                         # 그 대화를 연 스킬의 판(``dispatch_shift.edition``)
     last: float = 0.0                         # 마지막 차례가 끝난 때(초)
     rested: str = ""                          # 그 뒤에 요약했나 — ``RESTED`` 면 했고, ``TRIED`` 면 해 봤는데 못 했다
     renew: bool = False                       # 새 대화로 해 달라고 하셨다
@@ -56,7 +58,9 @@ class State:
     asks: list[dict[str, Any]] = field(default_factory=list)     # 열린 여쭘 — {key, id, text, conv}. 지휘소의 것은 아무도 안 보낸 방(``conv``)에서 부른 말이다
     posts: list[int] = field(default_factory=list)               # 이 파견이 올린 글
     unsaid: list[dict[str, Any]] = field(default_factory=list)   # 지었지만 아직 못 올린 글
+    leaves: int = 0                                              # 거둬서 방에서 나갈 참이다 — 더 해 볼 수
     running: bool = False                                        # 차례가 도는 중 — 이대로 다시 뜨면 도중에 끊긴 것이다
+    talk: list[str] = field(default_factory=list)                # 가장 나중 차례가 돈 대화 — [앱, 번호]. ``session`` 은 차례가 끝나야 바뀐다
 
     @classmethod
     def of(cls, id: str) -> State:

@@ -16,7 +16,7 @@ import agent_copilot
 import agent_copilot_server
 import agent_run as B
 from dispatch_heard import Heard, stage
-from dispatch_model import EFFORTS, newest
+from dispatch_model import EFFORTS, newest, table
 import talk_line as TL  # 일일 보고의 자리는 agent_beside 가 sys.path 에 넣었다
 from brief_const import CLI_COPILOT, FOR_TASKS
 from launch_base import SESSION_REFUSED, TIER_OFF, Cli, Line
@@ -89,12 +89,19 @@ def model_args(model: str) -> list[str]:
     return ["--model", AUTO, "--fusion-tier", model] if model in TIERS else ["--model", model]
 
 
-def effort_args(effort: str) -> list[str]:
-    return ["--reasoning-effort", effort]
+def effort_args(effort: str, model: list[str]) -> list[str]:
+    """Copilot 이 모델을 스스로 고르는 차례(``AUTO``)는 이 깃발을 받으면 통째로 거절하므로 빼고 띄운다."""
+    return [] if AUTO in model else ["--reasoning-effort", effort]
+
+
+def ran(e: dict[str, Any]) -> tuple[str, str] | None:
+    used = e["data"]["usage"] if e.get("type") == "session.usage_record" and not e.get("agentId") else {}
+    return (used.get("model") or "", used["reasoningEffort"]) if used.get("reasoningEffort") else None
 
 
 def efforts(model: str) -> list[str]:
     """Copilot 이 모델을 스스로 고르는 동안에는 이 깃발을 거절한다. 계정의 목록이 그 모델의 것을 대면 그것이고, 안 대면 해 봐야 안다."""
+    model = model or table(KIND, "errand")      # 안 댔으면 늘 쓰는 것 — 이 자리의 표가 이름을 들면 그 모델의 정도를 고를 수 있다
     if model in ("", AUTO, *TIERS):
         return []
     try:

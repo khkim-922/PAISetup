@@ -156,7 +156,7 @@ def room_deed(c, people) -> dict:
 
 
 def teams_deed(c, people) -> dict:
-    """Teams 회의 띄우기 — 두 시각 · 제목 · 참석자 · 안내."""
+    """Teams 회의 보내기 — 두 시각 · 제목 · 참석자 · 안내."""
     return {"hand": DEED_TEAMS, "start": c.start, "end": c.end, "title": c.title, "note": c.note, "people": people_given(people)}
 
 
@@ -290,16 +290,15 @@ ROOM = Kind("회의실 잡기", VIA_RUN, f"{{when}} · {{room_name}} · 「{{tit
             cells=(*SPAN, ("room", ""), ("title", ""), ("attend", ATTEND_MARK)), extra=(("maybe", MAYBE_MARK),), people="attend",
             values=(WHEN, (VALUE_ROOM, "{room}"), (VALUE_TITLE, "{title}"), (VALUE_ATTEND, "{attend}")),
             facts=((VALUE_WHEN, "{span}"), (VALUE_ROOM, "{room_name}"), (VALUE_TITLE, "{title}"), (VALUE_ATTEND, "{people}")),
-            cons="{who}께 회의 안내 메일이 회사 메일로 가고, 내 일정에는 「" + ROOM_TITLE + "」{ro} 저절로 듭니다", short="회의실", ready="회의실을 골라 뒀습니다", kept="회의실 고름", go="회의실 잡기", tells=True,
+            cons="{who}께 회의 안내 메일이 회사 메일로 가고, 내 일정에는 「" + ROOM_TITLE + "」{ro} 저절로 듭니다. Teams 회의가 함께 서면 자동 기록(전사)이 켜져 참석자께 알림이 뜹니다", short="회의실", ready="회의실을 골라 뒀습니다", kept="회의실 고름", go="회의실 잡기", tells=True,
             head="회의실을 잡았습니다", late="지난 회의라 잡지 않습니다", labels=("회의실", "때", "참석", "Teams", "내 일정"), dated=True, deed=room_deed)
-TEAMS = Kind("Teams 회의 띄우기", VIA_RUN, f"{{when}} · 「{{title}}」 · {ATTEND_MARK}{{people}}{{tail}}",
+TEAMS = Kind("Teams 회의 보내기", VIA_RUN, f"{{when}} · 「{{title}}」 · {ATTEND_MARK}{{people}}{{tail}}",
              cells=(*SPAN, ("title", ""), ("attend", ATTEND_MARK)), extra=(("note", NOTE_MARK), ("maybe", MAYBE_MARK)), people="attend",
              values=(WHEN, (VALUE_TITLE, "{title}"), (VALUE_ATTEND, "{attend}"), (VALUE_NOTE, "{note}")),
              facts=((VALUE_WHEN, "{span}"), (VALUE_TITLE, "{title}"), (VALUE_ATTEND, "{people}"), (VALUE_NOTE, "{note}")),
-             cons="제목 · 때 · 참석자를 채운 Teams 회의 예약 창을 띄웁니다 — [보내기]는 Teams 에서 직접 누르시고, 보내셔야 회의가 잡혀 초대가 가고 "
-                  "내 일정에 보입니다", short="Teams 회의", ready="Teams 회의를 채워 뒀습니다", kept="Teams 회의 채워 둠", go="Teams 예약 창 띄우기",
-             head="Teams 회의 예약 창을 띄웠습니다", tail=" — 보내셔야 잡힙니다",
-             late="지난 회의라 띄우지 않습니다", labels=("제목", "때", "참석", "안내 글"), dated=True, deed=teams_deed, back="Teams 에서 보내기", rest="예약 창 띄움 — 보내기 전")
+             cons="{who}께 Teams 회의 초대가 바로 가고, 내 일정에 저절로 듭니다 — 되돌리려면 취소 알림이 또 갑니다. 자동 기록(전사)이 켜져 회의 때 참석자께 알림이 뜹니다", short="Teams 회의",
+             ready="Teams 회의를 채워 뒀습니다", kept="Teams 회의 채워 둠", go="Teams 회의 보내기", tells=True, head="Teams 회의를 보냈습니다",
+             late="지난 회의라 보내지 않습니다", labels=("제목", "때", "참석", "Teams", "안내 글"), dated=True, deed=teams_deed)
 # 정해진 꼴이 없는 일 — 무엇을 · 어느 스킬로 할지는 비서가 짓고 뒤의 실행이 엮는다. 스킬이 늘면 이 표를 안 고쳐도 맡길 일이 는다
 FREE = Kind("맡기기", VIA_RUN, "{say}", cells=(("name", ""), ("say", ""), ("gives", GIVES_MARK)), values=((VALUE_JOB, "{say}"), (VALUE_GIVES, "{gives}")),
             cons="{gives}", short="맡기기", head="맡기신 일을 마쳤습니다", named=True, back="맡기신 일 보기", rest="해 둠 — 보시기 전")

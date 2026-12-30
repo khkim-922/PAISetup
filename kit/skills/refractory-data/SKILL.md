@@ -4,6 +4,7 @@ description: "내화물 생산(MES)과 품질관리 검사실적을 읽거나 ME
 metadata:
   work-kinds: 회사 · 생산 · 숫자
   needs-skills: ep-login
+  reads-mine: 공장 실적
 ---
 
 # 내화물 생산은 MES 에서, 검사값은 품질관리에서 읽는다

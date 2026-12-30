@@ -87,7 +87,7 @@ def keep(folder: pathlib.Path, args) -> int:
     P.seated(b, P.met_people([m, *past, *alike], own) | P.senders(sources))
     b.clash, b.lost = MS.clashes(m, day), [x for x in (lost, unseen, *missed) if x]
     before, old = SH.before(folder, past), SH.load(folder, b.id)
-    b.sources = B.carried(old.sources if old else [], [*MS.event_sources(m, past, alike, day, b.call), *([before] if before else []), *sources])
+    b.sources = B.carried(old.sources if old else [], [*MS.event_sources(m, past, alike, day, b.call), *([before] if before else []), *SH.minuted(folder, past), *sources])
     b.mailbox, _ = MS.tried("메일함의 주소를 못 봤습니다", lambda: str(mail_answer(["session"]).get("mailbox") or ""), "")     # 메일을 여는 링크를 짓는 값일 뿐이다 — 못 받으면 근거가 이름만으로 선다
     drop_eyes(place)
     path = SH.save(folder, b)

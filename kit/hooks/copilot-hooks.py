@@ -1,4 +1,4 @@
-"""GitHub Copilot CLI 훅 어댑터 — 셸 실수 문 · PowerShell UTF-8 BOM 보정 · 리뷰 지적 알림 · 홈 세션 시작을 Copilot 의 꼴로 건넨다.
+"""GitHub Copilot CLI 훅 어댑터 — 셸 실수 문 · 파이프의 한글 보정 · PowerShell UTF-8 BOM 보정 · 리뷰 지적 알림 · 홈 세션 시작을 Copilot 의 꼴로 건넨다.
 
     <cmd.exe> /d /c if exist <이 파일> if exist <해석기> <해석기> -X utf8 <이 파일> <갈래> || exit 0     (Copilot 이 띄우는 꼴)
       갈래 session-start      < sessionStart 입력           (세션 시작 · timeout 600초)
@@ -25,7 +25,11 @@ Copilot 문서 「Hooks reference」의 것이고(<https://docs.github.com/en/co
     해석기를 지우거나 판을 옮기거나 이 파일이 문법 오류여도 막지 않고 지나간다. `cmd.exe` 는 윈도에 늘 있다
   · 갈래 — 모르는 갈래(등록과 이 파일의 판이 어긋난 자리)는 아무것도 안 내고 0 이다
   · 판정 — 몸통마다 따로 감싸 하나가 져도 나머지는 선다. 진 사실은 stderr 한 줄로 남긴다
-⚠ **둘 것에는 아무것도 안 낸다** — `"allow"` 는 Copilot 의 권한 묻기를 건너뛰게 한다. 우리 훅이 사람의 권한 설정을 넓히면
+
+**파이프의 한글은 명령을 고쳐 지킨다.** 무엇을 왜 붙이나는 Codex 어댑터의 `utf8_pipe` 가 든다. 고친 명령은 `modifiedArgs` 로
+돌려주고, Copilot 은 그 표로 인자를 통째로 갈아 끼우므로 다른 인자도 다 되싣는다.
+
+⚠ **둘 것에는 아무것도 안 내고, 고친 것에도 결정은 안 낸다** — `"allow"` 는 Copilot 의 권한 묻기를 건너뛰게 한다. 우리 훅이 사람의 권한 설정을 넓히면
    안 된다.
 
 **배선도 이 파일이 든다** — `install` 이 Copilot 사용자 설정(`settings.json`)의 `hooks` 에 이벤트마다 우리 항목 하나를 얹는다.
@@ -67,7 +71,7 @@ POST_TOOLS = (PATCH_TOOL,) + PATH_WRITE_TOOLS + (EDITOR_TOOL, TASK_TOOL)
 
 # 몸통 — 이 파일 곁에 같이 실린다
 SHELL_SLIP_BODY = 'shell-slip.py'
-BOM_BODY = 'codex-safety-hooks.py'
+BOM_BODY = 'codex-safety-hooks.py'     # BOM 찍기 · 패치 경로 · 파이프의 한글
 NOTES_BODY = 'note-hooks.py'         # 리뷰 지적 알림 · Git bash 찾기
 AGY_ADAPTER = 'agy-hooks.py'         # `short_path` 의 진본
 MERGER_FILE = 'codex-hook-install.py'   # 원본을 떠 두고 고쳐 쓰며 `BACKUP=` 줄을 내는 손(`write_reporting`)의 진본 — 곁에 같이 실린다
@@ -153,6 +157,11 @@ def shell_slip(command):
     """셸 실수 문 — 레인 러너가 띄운 세션(레인 표지 환경값)이면 레인의 판(설치기는 읽기만 하는 판 밖에서 막기)으로 가른다."""
     slip = load('shell_slip', SHELL_SLIP_BODY)
     return slip.judge(command, SHELL_DIALECT_TOOL, lane=slip.is_lane({}, os.environ))
+
+
+def utf8_pipe(command):
+    """파이프의 한글을 지키게 고친 명령 — 고칠 것이 없으면 None."""
+    return load('codex_safety_hooks', BOM_BODY).utf8_pipe(command)
 
 
 def find_repo_script(cwd, rel_parts):
@@ -270,15 +279,16 @@ def session_start(data):
 
 
 def pre_tool(data):
-    """preToolUse — 셸 실수 문. 막기가 있으면 한 덩이."""
+    """preToolUse — 셸 실수 문이 막으면 그 까닭, 아니면 파이프의 한글을 지키게 고친 인자(없으면 아무것도 안 낸다)."""
     name, args = tool_call(data)
     command = args.get(COMMAND_KEY) if name == SHELL_TOOL and isinstance(args, dict) else None
     if not isinstance(command, str) or not command:
         return ''
     decision, reason = guarded('shell-slip', shell_slip, command)
-    if decision != 'deny':
-        return ''
-    return json.dumps({'permissionDecision': decision, 'permissionDecisionReason': reason}, ensure_ascii=False)
+    if decision == 'deny':
+        return json.dumps({'permissionDecision': decision, 'permissionDecisionReason': reason}, ensure_ascii=False)
+    fixed = guarded('utf8-pipe', utf8_pipe, command, failed=None)
+    return json.dumps({'modifiedArgs': {**args, COMMAND_KEY: fixed}}) if fixed else ''
 
 
 def post_tool(data):

@@ -459,7 +459,7 @@ def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="mes.py", formatter_class=argparse.RawDescriptionHelpFormatter,
                                  description="내화물 MES 를 화면이 보내는 요청 그대로 읽고 쓴다",
                                  epilog=ep_command.exit_legend(EXITS, {EXIT_STALE: "쓰기의 --key 가 지금 판과 다르다"}))
-    sub = ap.add_subparsers(dest="command", required=True)
+    sub = ap.add_subparsers(dest="command", required=True, parser_class=ep_command.WholeFlags)
     sub.add_parser("login", help="MES 세션을 새로 세운다(다른 명령은 필요할 때 스스로 선다)")
     p = sub.add_parser("menu", help="메뉴 이름 → 화면 번호 · 화면 파일")
     p.add_argument("find", nargs="?", help="메뉴 이름 · 경로 · 화면 번호의 낱말")

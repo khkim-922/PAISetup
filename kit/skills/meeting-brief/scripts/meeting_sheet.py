@@ -5,7 +5,7 @@ from __future__ import annotations
 import pathlib
 
 from meeting_bundle import Bundle
-from meeting_sources import BEFORE, EVENT, MAIL, TALK, WEB, Source
+from meeting_sources import BEFORE, EVENT, MAIL, MET, TALK, WEB, Source
 
 BODY_MOST, FILE_MOST = 5000, 9000                # 자료 한 장에 싣는 메일 · 문서 하나의 글자 — 넘으면 앞만 싣고 온 글의 자리를 댄다
 HEAD = """지금은 {now}(서울)이다. 묶음 이름은 {id}.
@@ -32,6 +32,7 @@ def sheet(b: Bundle, place: pathlib.Path) -> str:
         f"# {b.meeting.title}", "", HEAD.format(now=b.made, id=b.id, span=b.span), "", role(b), "",
         *part("일정", [f"### {s.id} · {s.head}\n{s.text}\n" for s in b.kind(EVENT)]),
         *part("지난번에 지은 한 장", [f"### {s.id} · {s.head}\n{s.text}\n" for s in b.kind(BEFORE)]),
+        *part("지난 회의의 회의록 — 가까운 회의부터", [f"### {s.id} · {s.head}\n{body(s.text, FILE_MOST, whole_at(place, s.id))}\n" for s in b.kind(MET)]),
         *part("메일 — 오래된 것부터", [mail_text(b, s, place) for s in b.kind(MAIL) if s.text or s.lost]),
         *part("첨부와 문서의 글", [f"### {s.id} · {s.label}{s.came()}\n{body(s.text, FILE_MOST, whole_at(place, s.id))}\n" for s in docs if s.text]),
         *part("회사 밖의 쪽", [f"### {s.id} · {s.label} — {s.link}\n{body(s.text, FILE_MOST, whole_at(place, s.id))}\n" for s in b.kind(WEB)]),

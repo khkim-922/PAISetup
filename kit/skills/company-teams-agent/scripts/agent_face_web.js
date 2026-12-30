@@ -5,7 +5,7 @@
 //   {do: "attach", zip 앱 꾸러미, name 에이전트 이름, rooms: [{conv, search 고르는 창의 검색말, row 고를 줄의 글, person 1:1 방인가, crowd 이름 없는 방의 사람들}]}
 //   {do: "detach", name, rooms: [{conv, names 방을 알아볼 이름들}]}
 //   {do: "uninstall", name}
-// 내는 것(표준 출력, 한 줄에 JSON 하나): {edge: pid} · 방마다 {room, done: true | false | null, why} · 끝에 {end: true, why}.
+// 내는 것(표준 출력, 한 줄에 JSON 하나): {edge: pid} · {open: true} · 방마다 {room, done: true | false | null, why} · 끝에 {end: true, why, unopened 방 목록이 안 서 아무것도 안 눌렀나}.
 //   false 는 누르지 않았다, null 은 눌렀다 — 방에 붙었나 · 빠졌나는 부르는 쪽이 서버에 묻는다. 못 뗀 화면이면 marks 에 그 화면의 표지(data-tid)를 싣는다. 지우기는 room 대신
 //   app 이름을 낸다
 // 화면에서 잰 것과 안 잰 것은 references/SOURCES.md 「에이전트를 방에 붙이기 — 웹 Teams」 가 든다.
@@ -218,7 +218,9 @@ async function work(page, job) {
   }
   const one = job.do === 'attach' ? attachOne : detachOne;
   for (const [i, room] of job.rooms.entries()) {
-    await fresh(page, i === 0);
+    const shut = await fresh(page, i === 0).then(() => null, e => e);
+    if (shut && i === 0) return { end: true, why: shut.message, unopened: !shut.login };      // 로그인이 끊긴 것은 다시 해도 같다
+    if (shut) throw shut;
     say({ room: room.conv, ...await one(page, job, room).catch(e => ({ done: null, why: `그 방을 다루다 멈췄다 — ${e.message}` })) });
   }
   return { end: true, why: '' };

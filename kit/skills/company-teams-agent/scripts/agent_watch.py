@@ -1,17 +1,21 @@
-"""지켜보는 손 — 새 글을 2 초마다 보고 파견들의 자리(``dispatch_desk``)에 넘긴다. PC 에 하나만 선다.
+"""지켜보는 손 — 새 글을 2 초마다 보고 파견들의 자리(``dispatch_desk``)와 회의록을 여쭙는 손(``dispatch_minutes``)에 넘긴다. PC 에 하나만 선다.
 
 부르는 꼴::
 
     watch()                 # 켠 데가 없어질 때까지 돈다 — PC 에 하나만 선다
     start()                 # 그 손을 따로 띄운다
-    watching()              # 지금 도나 · wanted() 는 돌아야 하나
+    watching()              # 지금 도나 · on() 은 켜 두었나 · wanted() 는 돌아야 하나 — 켜 두고 이름과 아이콘까지 등록했을 때다
     anew(seconds)           # 도는 손에게 하던 일을 마치는 대로 새 판으로 바꿔 뜨라고 한다 — 방마다의 설정과 파견이 그대로 이어진다
+    step_aside()            # 등록하지 않은 에이전트의 손을 멈추고 까닭을 켠 사람에게 알린다
+    replace(seconds)        # anew 를 그만큼 기다려 주고, 그래도 안 비키면 옛 손을 끊고 새 판을 띄운다
 """
 
 from __future__ import annotations
 
 import contextlib
+import os
 import pathlib
+import signal
 import subprocess
 import sys
 import time
@@ -23,10 +27,16 @@ import agent_wake
 import dispatch_book as B
 import dispatch_carry
 import dispatch_hub
-import teams_bot
+import dispatch_shift
 import teams_cache as T
+import teams_rooms as R
+import teams_web
 from agent_settings import note
+from agent_voice import Voice, last_at
 from dispatch_desk import Desk
+from dispatch_early import Early
+from dispatch_minutes import Minutes
+from dispatch_record import Recorder
 from dispatch_sheet import WORKING
 from detach import start_detached  # 일일 보고의 자리는 agent_beside 가 sys.path 에 넣었다
 from teams_shelf import shelf
@@ -36,15 +46,20 @@ AFTER_ERROR_S = 15
 HEARD_EACH_S = 20           # 어디까지 들었나를 적는 틈
 LATE_S = 60                 # 휴대폰에서 적은 글이 이 PC 의 앱에 닿기까지 늦는 몫 — 다시 뜬 손이 이만큼 앞에서부터 본다(이미 들은 글은 안 듣는다)
 RUNNING, ANEW = "watch.json", "anew.json"      # 도는 손이 뜬 때 · 바꿔 뜨라고 한 때
-TOLD = "register.json"       # 등록하시라고 알렸나
-UNREGISTERED = "저는 아직 이름과 아이콘을 회사 Teams 에 등록하지 않아 켜신 분의 이름으로 말하고 있습니다. PC 의 AI 에게 「에이전트 이름과 아이콘 붙여 줘」라고 하시면 다음부터 제 이름으로 말합니다."
+TOLD = "parked.json"         # 등록을 안 해 멈춰 있다고 알렸나
+PARKED = ("에이전트는 이름과 아이콘을 회사 Teams 에 등록해야 일합니다. 아직 등록하지 않으셔서 지금은 멈춰 있습니다. PC 의 AI 에게 「에이전트 이름과 아이콘 붙여 줘」라고 하시면 다시 켜집니다. "
+          "정해 두신 것과 방에 보낸 에이전트는 그대로 있습니다.")
 LOCK = "watch.lock"          # 지켜보는 손은 하나다
 STEP_IN_S = 0.2              # 비킨 자리를 이어받으려 보는 틈 — 비킨 손이 제 폴더에서 띄우는 판은 싣는 데 이보다 오래 걸려, 기다리던 판이 먼저 선다
 
 
-def wanted() -> bool:
-    """들을 데가 있나 — 켠 방이나, 제 이름으로 등록해 일하는 파견이 하나라도 있으면 돈다."""
+def on() -> bool:
+    """들을 데가 있나 — 켠 방이나, 제 이름으로 등록해 일하는 파견이 하나라도 있다."""
     return S.listening(S.config()) or any(x.bot and x.state == WORKING for x in B.every())
+
+
+def wanted() -> bool:
+    return on() and agent_home.registered()
 
 
 def watching() -> bool:
@@ -80,11 +95,36 @@ def anew(seconds: float) -> bool:
     return False
 
 
-def _ask_to_register(desk: Desk) -> None:
-    """이름과 아이콘을 아직 등록하지 않은 에이전트는 켠 사람의 이름으로 말한다 — 등록하시라고 한 번만 알린다."""
-    if S.named(S.config()) and not teams_bot.face_name("") and not S.load(TOLD, {}):
-        desk.tell(UNREGISTERED)
-        S.save(TOLD, {"at": time.time()})
+def step_aside() -> None:
+    """등록하지 않은 에이전트의 손을 비키게 한다 — 이어받는 판이 켠 사람에게 까닭을 알리고(``_parked``) 끝난다. 기다리지 않는다."""
+    S.save(ANEW, {"asked": time.time()})
+    start()
+
+
+def replace(seconds: float) -> bool:
+    """새 판이 섰으면 참. 옛 손이 ``seconds`` 안에 안 비키면 그 프로세스만 끊는다 — 도던 대화는 Job 에 묶여 함께 끝나고, 장부에 도는 중으로 남은 차례를 새 판이
+    끊겼다는 말과 함께 처음부터 다시 한다(``Batch.cut``). 들고 기다리던 못 올린 글은 잃는다. 그 사이 다른 판이 섰거나, 웹 Teams 를
+    누르는 중이거나(끊으면 Edge 가 주인 없이 남아 새 판을 막는다), 제 id 를 안 적는 옛 판이면 안 끊고 거짓이다."""
+    old = S.load(RUNNING, {})
+    if anew(seconds):
+        return True
+    pid = old.get("pid")
+    if not pid or S.load(RUNNING, {}) != old or not watching() or teams_web.busy():
+        return False
+    with contextlib.suppress(OSError):
+        os.kill(pid, signal.SIGTERM)      # 윈도에서는 TerminateProcess 다. 딸린 것까지(/T) 끊지 않는다 — 대화가 연 창도 그 밑에 선다
+    note("watch cut")
+    return anew(seconds)
+
+
+def _parked() -> bool:
+    """켜 두었지만 등록하지 않은 에이전트는 듣지 않는다 — 왜 조용한지 「나에게 채팅」에 한 번만 알리고 끝난다. 설정과 파견은 그대로 둔다."""
+    if on() and not S.load(TOLD, {}):
+        voice = Voice()
+        voice.say(R.SELF_CHAT, PARKED, went=lambda ids, wrong: S.save(TOLD, {"at": time.time()}) if last_at(ids, wrong) else None)
+        voice.close()
+    S.save(B.HEARD, {})                              # 등록한 뒤에 그 사이의 글에 답하지 않는다
+    return False
 
 
 def _greet(desk: Desk) -> bool:
@@ -111,10 +151,10 @@ def _watch() -> bool:
             B.forget(sheet.id)
     dispatch_hub.settle()
     dispatch_carry.carried()
-    S.save(RUNNING, {"started": time.time()})
+    dispatch_shift.edition()
+    S.save(RUNNING, {"started": time.time(), "pid": os.getpid()})
     agent_home.settle()
-    desk = Desk(S.load("state.json", {"done": []}))
-    _ask_to_register(desk)
+    desk, minutes, recorder, early = Desk(S.load("state.json", {"done": []})), Minutes(), Recorder(), Early()
     new, saved, again, greeted = _missed(since), 0.0, False, False
     while not again and wanted():
         try:
@@ -124,16 +164,21 @@ def _watch() -> bool:
                 desk.takes(new[0])
                 new.pop(0)
             desk.tick()
-            greeted = greeted or _greet(desk)      # 1:1 방은 도는 동안에 등록해도 생긴다
+            minutes.tick()
+            recorder.tick()
+            early.tick(recorder.meetings)
+            greeted = greeted or _greet(desk)      # 1:1 방은 도는 동안에도 생긴다
             if looked - saved > HEARD_EACH_S:
                 S.save(B.HEARD, {"at": (looked - LATE_S) * 1000})
                 saved = looked
-            again = _asked() > 0 and desk.quiet()
+            again = _asked() > 0 and desk.quiet() and minutes.quiet() and recorder.quiet() and early.quiet()
         except (OSError, T.CacheError, ValueError, IndexError) as e:
             note(f"watch error {type(e).__name__}: {str(e)[:200]}")
             time.sleep(AFTER_ERROR_S)
         time.sleep(POLL_S)
     desk.close(again)
+    minutes.close(again)
+    recorder.close()
     if not again:
         S.save(B.HEARD, {})                          # 껐다 다시 켜면 그 사이의 글은 안 듣는다
     return again
@@ -151,7 +196,7 @@ def _turn() -> bool | None:
             return None
         note("watch start")
         S.save(ANEW, {})
-        again = _watch()
+        again = _watch() if agent_home.registered() else _parked()
         note("watch anew" if again else "watch stop")
         return again
 
@@ -161,7 +206,7 @@ def watch() -> int:
     asked = _asked()
     while (again := _turn()) is None:
         time.sleep(STEP_IN_S)
-        if not asked or _asked() != asked or not wanted():
+        if not asked or _asked() != asked or not on():
             return 0
     if again or wanted():      # 멈추는 사이 다시 켜셨다 — 그때는 잠금이 차 있어 새 손이 못 섰다
         start()

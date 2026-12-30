@@ -1,4 +1,4 @@
-"""맡기신 일 가운데 값이 다 찬 것을 AI 없이 끝낸다 — 회의실을 잡고, 답장 · 전달 · 새 메일을 임시보관함에 두고, Teams 회의 예약 창을 띄우며, 이미 답하셨거나 새 메일이 왔으면 멈추고, 끝난 카드에 설 말(받는 분 · 붙임 · 못 넣은 사외 분)을
+"""맡기신 일 가운데 값이 다 찬 것을 AI 없이 끝낸다 — 회의실을 잡고, 답장 · 전달 · 새 메일을 임시보관함에 두고, Teams 회의를 보내며, 이미 답하셨거나 새 메일이 왔으면 멈추고, 끝난 카드에 설 말(받는 분 · 붙임 · 못 넣은 사외 분)을
 짓는다. 적힌 대로 못 끝내면 바꾸기 전에 멈춰 모델에게 넘기고, 됐는지 모르면 다시 부르지 않는다.
 
     end = do(deed, body, places, calling)       # {state, said, facts, more} — 그 카드에 설 끝
@@ -34,13 +34,17 @@ from mail_lines import bare, rows_of
 from task_kinds import NO_FILES, ROOM_TITLE, ROOM_WAITS
 
 CALL_S = C.HAND_TIMEOUT_S                      # 회사 손 한 번의 시한(초)
+TEAMS_SEND_S = 4 * CALL_S + 60                 # Teams 회의 보내기의 시한 — 일정 읽기 · 보낸 뒤 다시 찾기 · 웹 Teams 세 판(보내기 · 링크 읽기 · 자동 기록 켜기 — company-teams `teams_web.RUN_S`)을 다 덮는 위
+ROOM_BOOK_S = 2 * CALL_S + 60                  # 회의실 넣기의 시한 — 넣기와 자동 기록을 켜는 웹 Teams 한 판
 LETTER_MOST = 120                              # 끝난 카드에 옮겨 보일 글의 글자 — 글은 임시보관함에 그대로 있다
 UNMEASURED = "보내시기 전에 첨부가 제대로 붙었는지 한 번 봐 주세요"
 NOTES_NAME = re.compile(r"^CN=([^/]+)/")        # 웹메일의 편집 화면이 드는 사람 이름
 ADDRESS = re.compile(r"<([^<>]+)>\s*$")
 ROOM_PENDING = "pending"                       # 회의실 손의 끝 낱말 — 승인이 있어야 서는 방
+TEAMS_SAID = {"sent": "", "sent_unseen": "초대는 갔지만 Teams 일정에서 아직 못 찾았습니다 — 잠시 뒤 일정에서 확인해 주세요",
+              "already": "같은 제목 · 같은 시각의 Teams 회의가 이미 있어 보내지 않았습니다 — 그 회의의 참석자를 한 번 봐 주세요"}   # 일정 손이 「보냈다 · 이미 갔다」로 답한 끝 낱말 → 카드에 설 말
 UNSURE = {DEED_ROOM: "회의실 예약이 됐는지 확인하지 못했습니다 — 회의실 예약 화면의 내 예약에서 먼저 봐 주세요. 잡혔으면 안내 메일이 이미 갔을 수 있어 다시 잡지 않았습니다",
-          DEED_TEAMS: "Teams 예약 창이 떴는지 확인하지 못했습니다",
+          DEED_TEAMS: "Teams 회의가 보내졌는지 확인하지 못했습니다 — Teams 일정에서 그 시각을 먼저 봐 주세요. 갔으면 초대가 이미 나갔을 수 있어 다시 보내지 않았습니다",
           **dict.fromkeys((DEED_REPLY, DEED_REPLY_ALL, DEED_FORWARD, DEED_MAIL), "메일이 임시보관함에 들었는지 확인하지 못했습니다 — 웹메일 임시보관함을 봐 주세요")}
 
 
@@ -87,12 +91,12 @@ def ended(state: str, said: str = "", facts: list[tuple[str, str]] = (), more: s
     return {"state": state, "said": said, "facts": [[k, v] for k, v in facts if v], "more": more}
 
 
-def call(script: pathlib.Path | None, args: list[str]) -> tuple[int, dict[str, Any]]:
+def call(script: pathlib.Path | None, args: list[str], timeout: float = CALL_S) -> tuple[int, dict[str, Any]]:
     """회사 손 한 번 — (종료 값, 답). 손이 없으면 `Left`. 시한을 넘겼거나 답이 꼴이 아니면 답이 빈 것이다."""
     if script is None:
         raise Left("이 PC 에 그 일을 하는 회사 손이 없다")
     try:
-        done = P.run_python(script, args, CALL_S)
+        done = P.run_python(script, args, timeout)
     except (subprocess.TimeoutExpired, OSError):
         return -1, {}
     try:
@@ -129,6 +133,11 @@ def addresses(deed: dict[str, Any]) -> list[str]:
 
 # ── 회의실 ───────────────────────────────────────────────────────────────────
 
+def record_said(got: dict[str, Any]) -> str:
+    """회의를 잡은 손이 자동 기록을 켠 끝 — 못 켰으면 회의 때 누르실 것까지 그 말이 든다."""
+    return str((got.get("record") or {}).get("say") or "")
+
+
 def book_room(deed, body, places, calling) -> dict[str, Any]:
     """회의실 잡기 — 미리 보고, 막는 것이 없으면 그 판의 열쇠로 넣는다."""
     script = places.get("meeting")
@@ -137,7 +146,7 @@ def book_room(deed, body, places, calling) -> dict[str, Any]:
     if code != C.HAND_EXIT_OK or seen.get("state") != "ready" or not seen.get("key"):
         raise Left(f"회의실 손으로 미리 보니 적힌 대로 잡을 수 없어 넣지 않았다 — {why_of(seen, code)}")
     calling()
-    code, got = call(script, ["book", *given, "--confirm", seen["key"]])
+    code, got = call(script, ["book", *given, "--confirm", seen["key"]], ROOM_BOOK_S)
     state, made = got.get("state"), got.get("booking") or {}
     if state == "blocked" or code == C.HAND_EXIT_STALE:
         raise Left(f"넣으려는 사이 바뀐 것이 있어 회의실 손이 넣지 않았다 — {why_of(got, code)}")
@@ -145,23 +154,36 @@ def book_room(deed, body, places, calling) -> dict[str, Any]:
         return ended(TASK_UNKNOWN, UNSURE[DEED_ROOM])
     teams = made.get("teams") if isinstance(made.get("teams"), dict) else {}
     facts = [("회의실", " · ".join(seen.get("rooms") or [])), ("때", span_words(deed["start"], deed["end"])), ("참석", names(deed["people"])),
-             ("Teams", str(teams.get("link") or "")), ("내 일정", ROOM_TITLE.format(title=deed["title"]))]
+             ("Teams", str(teams.get("link") or "")), ("자동 기록", record_said(got)), ("내 일정", ROOM_TITLE.format(title=deed["title"]))]
     said = {"already": "이미 잡혀 있던 예약입니다 — 새로 잡지 않았습니다", ROOM_PENDING: f"승인이 있어야 하는 회의실이라 아직 「{ROOM_WAITS}」입니다"}.get(state, "")
     return ended(TASK_DONE, said, facts)
 
 
 # ── Teams 회의 ──────────────────────────────────────────────────────────────
 
-def open_teams(deed, body, places, calling) -> dict[str, Any]:
-    """Teams 회의 띄우기 — 제목 · 때 · 참석자를 채운 예약 창을 연다. 보내기는 사람이 한다."""
+def send_teams(deed, body, places, calling) -> dict[str, Any]:
+    """Teams 회의 보내기 — 보낼 판을 미리 보고, 막는 것이 없으면 그 판의 열쇠로 보낸다. 손이 보낸 뒤 내 Teams 일정에서 다시 찾은 회의의 참가 링크를
+    카드에 싣는다. 일정 손이 보내기 전에 멈췄으면(앞서 보낸 같은 회의가 있나 못 봤다 · 창이 본 판과 달랐다 · 로그인이 끊겼다) 안 보낸 것이다."""
+    script = places.get("calendar")
     note = ["--note", deed["note"]] if deed.get("note") else []
+    given = ["teams-meeting", "--send", "--title", deed["title"], "--start", deed["start"], "--end", deed["end"], *note, "--to", *addresses(deed)]
+    code, seen = looked(script, given)
+    if code != C.HAND_EXIT_OK or seen.get("state") != "ready" or not seen.get("key"):
+        raise Left(f"일정 손으로 미리 보니 Teams 회의를 적힌 대로 보낼 수 없어 보내지 않았다 — {why_of(seen, code)}")
     calling()
-    code, got = call(places.get("calendar"), ["teams-meeting", "--title", deed["title"], "--start", deed["start"], "--end", deed["end"], *note, "--to", *addresses(deed)])
-    if code == C.HAND_EXIT_ARGS:
-        raise Left(f"Teams 예약 창을 적힌 대로 채울 수 없어 띄우지 않았다 — {why_of(got, code)}")
-    if got.get("state") != "opened":
-        return ended(TASK_UNKNOWN, UNSURE[DEED_TEAMS])
-    return ended(TASK_DONE, "", [("제목", deed["title"]), ("때", span_words(deed["start"], deed["end"])), ("참석", names(deed["people"])), ("안내 글", deed.get("note", ""))])
+    code, got = call(script, [*given, "--confirm", seen["key"]], TEAMS_SEND_S)
+    state = got.get("state")
+    if code == C.HAND_EXIT_STALE:
+        raise Left(f"보내려는 사이 바뀐 것이 있어 일정 손이 보내지 않았다 — {why_of(got, code)}")
+    if code == C.HAND_EXIT_SESSION:
+        raise LoggedOut
+    if got.get("error"):
+        raise Left(f"일정 손이 Teams 회의를 보내기 전에 멈췄다 — {why_of(got, code)}")
+    if state not in TEAMS_SAID:
+        return ended(TASK_UNKNOWN, f"{UNSURE[DEED_TEAMS]} ({why_of(got, code)})")
+    facts = [("제목", deed["title"]), ("때", span_words(deed["start"], deed["end"])), ("참석", names(deed["people"])),
+             ("Teams", str((got.get("teams") or {}).get("meeting_url") or "")), ("자동 기록", record_said(got)), ("안내 글", deed.get("note", ""))]
+    return ended(TASK_DONE, TEAMS_SAID[state], facts)
 
 
 # ── 메일 ────────────────────────────────────────────────────────────────────
@@ -372,5 +394,5 @@ def moved_on(unid: str, places: dict[str, pathlib.Path], answered: bool) -> tupl
     return letter, "", [DRAFTED] if any(r.draft for r in same) else []
 
 
-DOERS: dict[str, Callable[..., dict[str, Any]]] = {DEED_ROOM: book_room, DEED_TEAMS: open_teams, DEED_REPLY: save_reply, DEED_REPLY_ALL: save_reply,
+DOERS: dict[str, Callable[..., dict[str, Any]]] = {DEED_ROOM: book_room, DEED_TEAMS: send_teams, DEED_REPLY: save_reply, DEED_REPLY_ALL: save_reply,
                                                         DEED_FORWARD: save_forward, DEED_MAIL: save_mail}
