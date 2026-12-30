@@ -2012,9 +2012,10 @@ $script:upTimer.Add_Tick({
   $found = $script:upFound
   $script:upFound = $null
 
+  $size = if ($found.Size) { ' (약 {0:N0}MB)' -f ($found.Size / 1MB) } else { '' }
   $ans = [Windows.MessageBox]::Show($F,
     "새 버전 $($found.Ver) 이 나왔습니다. 현재 버전은 $DistVersion 입니다.`n`n" +
-    "새 버전으로 설치할까요?`n다운로드하는 동안 이 창이 잠시 멈춥니다 — 약 2MB 입니다.",
+    "새 버전으로 설치할까요?`n다운로드하는 동안 이 창이 잠시 멈춥니다$size.",
     $AppName, 'YesNo', 'Question')
   if ($ans -ne 'Yes') { return }
 

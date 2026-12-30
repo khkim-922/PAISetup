@@ -22,7 +22,7 @@
 Set-StrictMode -Off
 
 # 받는 주소 하나를 넘김을 따라가지 않고 묻는다(HEAD) — 넘기는 곳이 답이다.
-# 내는 것 — `@{ Code; Location; Why }`. `Code` 는 상태 번호이고 못 닿았으면 0 이다(`Why` 가 까닭).
+# 내는 것 — `@{ Code; Location; Size; Why }`. `Code` 는 상태 번호이고 못 닿았으면 0 이다(`Why` 가 까닭). `Size` 는 답이 댄 크기(바이트)다.
 function Get-ReleaseHop([string]$Url, [int]$TimeoutSec) {
     $res = $null
     try {
@@ -31,7 +31,7 @@ function Get-ReleaseHop([string]$Url, [int]$TimeoutSec) {
         $q.AllowAutoRedirect = $false
         $q.Timeout = $TimeoutSec * 1000
         $res = $q.GetResponse()
-        return @{ Code = [int]$res.StatusCode; Location = [string]$res.Headers['Location']; Why = '' }
+        return @{ Code = [int]$res.StatusCode; Location = [string]$res.Headers['Location']; Size = $res.ContentLength; Why = '' }
     } catch [Net.WebException] {
         # 4xx · 5xx 는 응답을 든 채 던진다 — 번호는 거기서 읽는다
         $res = $_.Exception.Response
@@ -48,7 +48,7 @@ function Measure-NewerRelease {
     <#
       `$Repo` 의 최신 릴리스를 `$Mine` 과 견준다. 내는 것: `@{ State; Ver; Found; Why }`
 
-      `State` — newer      더 높은 판에 Setup.exe 가 붙었다. `Found` 가 받을 자리(`Ver · Url · ShaUrl · Rel`)를 든다
+      `State` — newer      더 높은 판에 Setup.exe 가 붙었다. `Found` 가 받을 자리(`Ver · Url · ShaUrl · Rel`)와 크기(`Size` — 못 물었으면 0)를 든다
                 latest     더 높은 판이 없다
                 no-asset   더 높은 판이 있는데 Setup.exe 가 안 붙었다
                 unmeasured 못 물었다 — 망이 막혔거나 답의 꼴이 낯설다. `Why` 가 까닭
@@ -91,8 +91,10 @@ function Measure-NewerRelease {
         return @{ State = 'unmeasured'; Ver = $new; Why = "릴리스 $tag 의 Setup.exe.sha256 을 못 물었다 — $($s.Why)" }
     }
 
+    $file = Get-ReleaseHop $a.Location $TimeoutSec     # 넘긴 곳이 파일이다 — 크기는 거기서만 나온다
+    $size = if ($file.Code -eq 200) { [Math]::Max(0, $file.Size) } else { 0 }
     return @{ State = 'newer'; Ver = $new; Why = ''
-              Found = @{ Ver = $new; Url = $url; ShaUrl = $shaUrl; Rel = $tag } }
+              Found = @{ Ver = $new; Url = $url; ShaUrl = $shaUrl; Rel = $tag; Size = $size } }
 }
 
 function Find-NewerRelease {
