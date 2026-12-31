@@ -57,6 +57,7 @@ class Message:
     by: str = ""         # 보낸 사람의 회사 계정 id — 앱이 안 적었으면 빈 글자
     pictured: bool = False                    # 보낸 사람이 붙인 그림이 있다 — 스티커 · 움직이는 그림도 든다
     files: tuple[tuple[str, str], ...] = ()   # 붙은 파일마다 (이름, 링크) — 앱이 적은 꼴을 못 알아보면 비어 있다
+    links: tuple[tuple[str, str], ...] = ()   # 글에 적힌 웹 주소마다 (제목, 주소) — 주소만 적었으면 제목이 빈 글자다. 답장 상자의 것은 없다
     boxed: str = ""                           # 답장 상자 말고 함께 든 상자의 글 — 전달하거나 따온 남의 글
     pictures: tuple[str, ...] = ()            # 붙인 그림마다 화면 캐시에서 찾을 id(그림을 꺼내는 것은 스킬 company-teams-agent 의 ``agent_picture_cache``) — 아직 보내는 중이면 빈 글자, 스티커 · 움직이는 그림은 없다
     raw: str = ""                             # 통화 글(``KEPT_RAW``)만 드는 본문 그대로 — 읽는 것은 ``teams_calls`` 다. 다른 글은 빈 글자다
@@ -272,9 +273,12 @@ SPACE = re.compile(r"\s+")
 QUOTE = re.compile(r"<blockquote\b[^>]*>(?:(?!<blockquote\b).)*?</blockquote>", re.S | re.I)   # 가장 안쪽 인용 하나
 QUOTES = re.compile(r"<blockquote\b.*(?:</blockquote>|$)", re.S | re.I)      # 첫 인용의 머리부터 끝 인용의 꼬리까지
 QUOTE_OPEN = re.compile(r"<blockquote\b.*", re.S | re.I)                                       # 안 닫힌 인용 — 끝까지 인용으로 친다
+LINKED = re.compile(r"""<a\b[^>]*\bhref=["']([^"']+)["'][^>]*>(.*?)</a>""", re.I | re.S)
+ADDRESS = re.compile(r"https?://[^\s<>\"']+")
+AFTER_ADDRESS = ".,;:!?)]}」』”’"                # 주소 뒤에 붙은 글의 부호
 WRITTEN = (                                    # 꾸밈을 글자로 — 이 차례다. 나머지 꾸밈은 벗긴다
     (SPACE, " "),
-    (re.compile(r"""<a\b[^>]*\bhref=["']([^"']+)["'][^>]*>(.*?)</a>""", re.I), lambda m: m[2] if plain(m[2]) == html.unescape(m[1]) else f"{m[2]} ({m[1]})"),
+    (LINKED, lambda m: m[2] if plain(m[2]) == html.unescape(m[1]) else f"{m[2]} ({m[1]})"),
     (re.compile(r"""<(?:emoji\b|img\b(?=[^>]*schema\.skype\.com/Emoji))[^>]*\balt=["']([^"']*)["'][^>]*>""", re.I), r"\1"),
     (re.compile(r" ?<li\b[^>]*> ?", re.I), "- "),
     (re.compile(r" ?(?:<br ?/?>|</(?:p|div|li|tr|pre|h[1-6])>) ?", re.I), "\n"),
@@ -327,7 +331,7 @@ def person_of(v: bytes) -> str:
 
 
 def files_of(v: bytes) -> tuple[tuple[str, str], ...]:
-    """붙은 파일의 (이름, 링크) — ``files`` 칸의 JSON 글자에서 읽는다. 새 앱의 꼴은 안 쟀다: 이름이나 링크를 못 알아본 것은 싣지 않고, 그 글은
+    """붙은 파일의 (이름, 링크) — ``files`` 칸의 JSON 글자에서 읽는다. 이름이나 링크를 못 알아본 것은 싣지 않고, 그 글은
     글자 없는 글로 세어진다."""
     try:
         rows = json.loads(text_field(v, b"files") or "[]")
@@ -343,6 +347,20 @@ def files_of(v: bytes) -> tuple[tuple[str, str], ...]:
         if name and str(link).startswith("https://"):
             found.append((str(name), link))
     return tuple(found)
+
+
+def links_of(body: str) -> tuple[tuple[str, str], ...]:
+    """글에 적힌 웹 주소의 (제목, 주소) — 같은 주소는 하나로, 제목이 있는 쪽을 남긴다."""
+    if "http" not in body:
+        return ()
+    found: dict[str, str] = {}
+    for m in LINKED.finditer(body):
+        url, title = html.unescape(m[1]), plain(m[2])
+        if ADDRESS.match(url):
+            found[url] = found.get(url) or ("" if ADDRESS.match(title) else title)
+    for url in ADDRESS.findall(html.unescape(TAG.sub(" ", LINKED.sub(" ", body)))):
+        found.setdefault(url.rstrip(AFTER_ADDRESS), "")
+    return tuple((title, url) for url, title in found.items())
 
 
 def message_of(v: bytes) -> Message | None:
@@ -373,6 +391,7 @@ def message_of(v: bytes) -> Message | None:
         by=person_of(v),
         pictured=bool(PICTURE.search(own)),
         files=files_of(v),
+        links=links_of(said) if not kind.startswith(KEPT_RAW) else (),
         boxed=as_typed(boxes[0]) if boxes else "",
         pictures=tuple(m[1] or "" for m in ATTACHED.finditer(own)),
         raw=body if kind.startswith(KEPT_RAW) else "",

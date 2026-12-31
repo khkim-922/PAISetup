@@ -5,6 +5,7 @@
     python -X utf8 -I company_teams.py rooms [--days N] [--who 말] [--topic 말]
     python -X utf8 -I company_teams.py read <방> [--from 날] [--to 날] [--last N] [--before <more 가 준 때>]
     python -X utf8 -I company_teams.py find <말 …> [--who 말] [--days N]
+    python -X utf8 -I company_teams.py files <방> [--from 날] [--to 날] [--before <more 가 준 때>]            # 그 방에 공유된 파일 · 문서함 링크 · 웹 주소
     python -X utf8 -I company_teams.py fetch <방> <글 id> [--name 말]            # 그 글에 붙은 파일을 이 PC 로 받는다
     python -X utf8 -I company_teams.py send <방 | 나> [글] [--file 파일 …] [--ecm 문서 열쇠 …] [--ecm-file 문서 열쇠 …]
     python -X utf8 -I company_teams.py send --people-file <people.json> [글] …   # 방이 아직 없는 분에게 — 1:1 방을 연다
@@ -16,7 +17,7 @@
     python -X utf8 -I company_teams.py record-auto <방 | 참가 링크>               # 내가 주최한 회의의 자동 기록(전사)을 미리 켠다
     python -X utf8 -I company_teams.py join <참가 링크>                           # 사람의 Teams 앱에 참가 화면을 띄운다 — 들어가는 단추는 사람이
     python -X utf8 -I company_teams.py join --title <제목> --start <시작> --end <끝>   # 링크를 모르면 — 내 일정에 선 그 회의(남이 연 것도)
-    python -X utf8 -I company_teams.py login [--for files | new-chat | sections | room-apps]   # 회사 계정 로그인 · 허락 창을 띄운다
+    python -X utf8 -I company_teams.py login [--for all | files | new-chat | sections | room-apps | look-up]   # 회사 계정 로그인 · 허락 창을 띄운다 — all 은 아직 안 받은 것을 한 번에
 
 내는 것 — 표준 출력에 JSON 하나(``OUT_BYTES`` 를 안 넘는다 · 넘치면 오래된 줄부터 덜고 ``more`` 에 이어 읽는 길을 댄다). 앱이 밖으로
 싸 둔 큰 값(아주 긴 글)은 안 풀고 ``unread_values`` 에 그 수를 댄다.
@@ -37,9 +38,7 @@ import json
 import os
 import pathlib
 import subprocess
-import re
 import sys
-import tempfile
 import time
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -54,6 +53,7 @@ import teams_graph as G  # noqa: E402
 import teams_link as L  # noqa: E402
 import teams_open as O  # noqa: E402
 import teams_send as S  # noqa: E402
+import teams_shared as H  # noqa: E402
 import teams_transcript as R  # noqa: E402
 import teams_web as W  # noqa: E402
 from teams_shelf import shelf  # noqa: E402
@@ -77,20 +77,8 @@ WHY_CHARS = 600            # 창을 다루다 멈춘 까닭의 위
 QUOTE_CHARS = 120          # 답장 줄에 싣는 원글의 위 — 어느 글에 단 답장인지 알아볼 만큼
 KEY_CHARS = 8              # 지우기 확인 열쇠의 길이
 EXIT_OK, EXIT_ARGS, EXIT_CACHE, EXIT_UNDONE = 0, 2, 4, 5
-OTHER_WAY = {              # 회사가 그 허락을 안 줄 때 — teams_graph.ABILITIES 의 묶음마다
-    "files": "회사가 이 허락을 안 주면 — PC 의 파일은 draft <방> <글> --file 로 그 방 입력칸에 붙여 넣어 둔다(Teams 창이 앞으로 나오니 먼저 사람에게 "
-             "묻는다 · Enter 는 사람이). 문서함 문서는 --ecm 으로 링크를 보낸다",
-    "new-chat": "회사가 이 허락을 안 주면 — 사람이 Teams 에서 그분께 먼저 한마디 보내 방을 열고, 그 방에 다시 부른다",
-    "sections": "회사가 이 허락을 안 주면 — 사람이 Teams 채팅 목록에서 그 채팅을 우클릭해 고정한다",
-    "room-apps": "회사가 이 허락을 안 주면 — 방에 와 있는 에이전트는 사람이 Teams 에서 그 방의 참가자 목록 「에이전트 및 봇」 으로 본다",
-}
-SAVE_ROOT = pathlib.Path(tempfile.gettempdir()) / "paisetup-teams-files"     # fetch 가 받는 자리 — 글마다 폴더 하나
-NOT_A_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 DRAFT_SCRIPT = pathlib.Path(os.environ.get("TEAMS_DRAFT_HAND") or pathlib.Path(__file__).resolve().parent / "teams_draft.ps1")   # 시험장은 대역 손을 준다
 DRAFT_SECONDS = 150        # 창 · 입력칸 기다리기를 다 채워도 남는 위
-FETCH_S = 600              # 큰 파일 하나를 받는 동안
-FETCHED = "path 의 파일을 그대로 읽는다 — 안 열리는 오피스 문서는 DRM 에 감긴 것이라 스킬 drm-office-read 로 연다"
-NOT_GOT = {"broken": "받기 전에 멈췄다", "unknown": "받다가 끊겼다 — 다시 불러도 된다"}
 DRAFT_SAID = {             # teams_draft.ps1 의 상태 → 다음 걸음
     "ok": "입력칸에 넣었다 — 보내지 않았다. 사람이 Teams 에서 보고 Enter 를 누른다",
     "differs": "넣었지만 입력칸의 글이 준 글과 다르다(자동 바꿈일 수 있다) — 사람이 보고 고친 뒤 Enter 를 누른다",
@@ -209,8 +197,8 @@ def cmd_rooms(a, ms, rooms) -> dict:
     return out
 
 
-def within(a, rs: list[T.Message]) -> list[T.Message]:
-    """read · find 가 받은 기간(``--from`` · ``--to`` · ``--before``)에 드는 글."""
+def within(a, rs: list) -> list:
+    """read · find · files 가 받은 기간(``--from`` · ``--to`` · ``--before``)에 드는 글."""
     if a.since:
         rs = [m for m in rs if m.at >= day(a.since)]
     if a.until:
@@ -226,10 +214,30 @@ def last_ones(a, rs: list[T.Message]) -> list[T.Message]:
     return rs[-most:] if most else rs
 
 
+FILES_NEXT = ("파일은 fetch <room> <id> 로 받는다. 문서함 것은 key 를 스킬 company-ecm 에 준다(name 이 없으면 이름도 거기서 안다). 링크에는 문서가 아닌 주소도 섞여 있으니 물음에 맞는 것을 "
+              "고른다. 답할 때 since 부터의 목록이라고 함께 말한다 — 그 앞에 공유된 것은 이 PC 에 없어 Teams 의 그 방 「공유됨」 탭에서 본다")
+NO_FILES = "그 사이에 공유된 파일 · 링크가 이 PC 의 캐시에 없다 — 가진 글은 since 부터다. 그 앞의 것은 Teams 의 그 방 「공유됨」 탭에서 본다"
+
+
+def cmd_files(a, ms, rooms) -> dict:
+    conv, names = people_in(a.room, ms, rooms)
+    here = [m for m in ms if m.conv == conv]
+    rows = within(a, H.shared(here))
+    since = H.first(here)
+    out = fit({"ok": True, "room": conv, "topic": " · ".join(names), "since": stamp(since) if since else None, "count": len(rows),
+               "files": [{"id": str(r.id), "at": stamp(r.at), "who": r.who, "kind": r.kind, **({"name": r.name} if r.name else {}), "link": r.link, **({"key": r.key} if r.key else {})} for r in rows],
+               "next": FILES_NEXT if rows else NO_FILES}, "files")
+    if left := len(rows) - len(out["files"]):
+        out["more"] = more(a, left, rows[left].at + (rows[left - 1].at == rows[left].at))      # 한 글의 것이 갈렸으면 그 글부터 다시 — 1 밀리초를 더한다
+    if bare := within(a, wordless(here)):
+        out["no_text"] = f"글자 없는 글이 {len(bare)} 개 더 있다 — 그림이거나 이름을 못 읽은 파일이다"
+    return out
+
+
 def more(a, left: int, oldest: float) -> str:
     """덜 실은 답에 붙는 말 — 그대로 부르면 겹침 없이 그 앞이 나온다."""
     keep = f" --from {a.since}" if a.since else ""
-    return f'앞에 {left} 줄이 더 있다 — read {a.room}{keep} --before "{stamp_exact(oldest)}" 로 그 앞을 읽는다'
+    return f'앞에 {left} 줄이 더 있다 — {a.cmd} {a.room}{keep} --before "{stamp_exact(oldest)}" 로 그 앞을 읽는다'
 
 
 def cmd_read(a, ms, rooms) -> dict:
@@ -412,7 +420,7 @@ def left(got: S.Sent, uploads: bool) -> str:
         if got.state != "unknown":
             said += " — 다시 부르면 한 벌이 더 올라간다"
     blocked = got.got.ability or ("files" if got.state == "refused" and uploads and not got.files else "")
-    return said + (f". {OTHER_WAY[blocked]}" if blocked else "")
+    return said + (f". {G.OTHER_WAY[blocked]}" if blocked else "")
 
 
 def delete_key(m: T.Message) -> str:
@@ -452,27 +460,16 @@ def cmd_fetch(a, ms, rooms) -> dict:
     if not files:
         raise Refused("그 글에 붙은 파일의 이름을 못 읽었다 — 사람이 Teams 에서 연다" if not m.files else
                       f"그 이름의 파일이 없다 — 붙은 것: {' · '.join(name for name, _ in m.files)}")
-    folder = SAVE_ROOT / str(m.id)
-    folder.mkdir(parents=True, exist_ok=True)
     rows, why = [], []
-    with G.Line("files", answer_s=FETCH_S) as to_server:
+    with G.Line("files", answer_s=F.FETCH_S) as to_server:
         for name, link in files:
-            path = unused(folder / NOT_A_NAME.sub("_", name))
+            path = F.seat_for(F.SAVE_ROOT / str(m.id), name)
             got = F.fetch(to_server, link, path)
             rows.append({"name": name, "link": link, **({"path": str(path)} if got.state == "sent" else {})})
             if got.state != "sent":
-                why.append(got.say(NOT_GOT))
+                why.append(got.say(F.NOT_GOT))
     return {"ok": not why, "files": rows,
-            **({"error": f"못 받은 파일이 있다 — {why[0]}. 사람은 그 link 를 브라우저에서 열어 볼 수 있다"} if why else {"next": FETCHED})}
-
-
-def unused(path: pathlib.Path) -> pathlib.Path:
-    """아직 없는 이름 — 앞서 받은 것을 사람이 고쳤을 수 있어 덮지 않는다."""
-    n, free = 1, path
-    while free.exists():
-        n += 1
-        free = path.with_name(f"{path.stem} ({n}){path.suffix}")
-    return free
+            **({"error": f"못 받은 파일이 있다 — {why[0]}. 사람은 그 link 를 브라우저에서 열어 볼 수 있다"} if why else {"next": F.FETCHED})}
 
 
 # ── 회의의 통화와 전사 ──────────────────────────────────────────────────────
@@ -568,9 +565,19 @@ def organizer_of(room: str) -> str:
 
 
 def login(ability: str) -> dict:
+    if ability == G.ALL:
+        return login_all()
     got = G.login(ability)
     ok = got.state == "ok"
-    return {"ok": ok, "next" if ok else "error": got.say() + (f". {OTHER_WAY[ability]}" if not ok and ability in OTHER_WAY else "")}
+    return {"ok": ok, "next" if ok else "error": got.say() + (f". {G.OTHER_WAY[ability]}" if not ok and ability in G.OTHER_WAY else "")}
+
+
+def login_all() -> dict:
+    left = G.login_all()
+    if not left:
+        return {"ok": True, "next": "회사 계정의 허락을 다 받았다 — 파일 보내기 · 새 분께 보내기 따위를 처음 쓸 때 창이 더 뜨지 않는다"}
+    return {"ok": False, "error": "못 받은 허락이 있다 — 까닭과 대신할 길을 전한다. 창을 그냥 닫으셨으면 다시 불러도 된다",
+            "left": [{"what": G.CALLED[a], "why": got.why or got.say(), **({"instead": G.OTHER_WAY[a]} if a in G.OTHER_WAY else {})} for a, got in left.items()]}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -593,6 +600,11 @@ def parser() -> argparse.ArgumentParser:
     f.add_argument("--from", dest="since", help="이 날부터(YYYY-MM-DD)")
     f.add_argument("--to", dest="until", help="이 날까지(YYYY-MM-DD)")
     f.add_argument("--before", help="이 때 앞의 줄만 — 답의 more 가 준 값을 그대로 준다")
+    x = sub.add_parser("files", help="방 하나에 공유된 것 — 붙은 파일 · 문서함 링크 · 글에 적힌 웹 주소. 이 PC 가 받아 둔 글에서 뽑는다")
+    x.add_argument("room", help="rooms 가 낸 room(열쇠) · 나(나에게 채팅)")
+    x.add_argument("--from", dest="since", help="이 날부터(YYYY-MM-DD)")
+    x.add_argument("--to", dest="until", help="이 날까지(YYYY-MM-DD)")
+    x.add_argument("--before", help="이 때 앞의 것만 — 답의 more 가 준 값을 그대로 준다")
     t = sub.add_parser("fetch", help="글에 붙은 파일을 이 PC 로 받는다")
     t.add_argument("room", help="rooms 가 낸 room(열쇠) · 나(나에게 채팅)")
     t.add_argument("message", help="read · find 가 낸 그 글의 id")
@@ -630,12 +642,12 @@ def parser() -> argparse.ArgumentParser:
     j.add_argument("--title", help="링크를 모를 때 — 일정 줄의 제목 그대로(--start · --end 와 함께)")
     j.add_argument("--start", help=f"그 줄의 시작 — {STAMP_HELP}")
     j.add_argument("--end", help="그 줄의 끝")
-    g = sub.add_parser("login", help="회사 계정의 로그인 · 허락 창을 띄우고 사람이 끝내기를 기다린다(5 분까지)")
-    g.add_argument("--for", dest="ability", choices=tuple(G.ABILITIES), default="send", help="send 글 보내기(기본) · files 파일 붙이기와 받기 · new-chat 새 1:1 방 · sections 채팅 목록의 구역 · room-apps 방에 깔린 앱 읽기")
+    g = sub.add_parser("login", help="회사 계정의 로그인 · 허락 창을 띄우고 사람이 끝내기를 기다린다(5 분까지 · --for all 은 10 분까지). 이미 받은 허락이면 창이 안 뜬다")
+    g.add_argument("--for", dest="ability", choices=(*G.ABILITIES, G.ALL), default="send", help="all 아래 것 가운데 안 받은 것을 창 하나로(회사가 하나라도 막으면 하나씩 다시) · send 글 보내기(기본) · files 파일 붙이기와 받기 · new-chat 새 1:1 방 · sections 채팅 목록의 구역 · room-apps 방에 깔린 앱 읽기 · look-up OneDrive · 팀 사이트의 파일 찾기")
     return p
 
 
-COMMANDS = {"rooms": cmd_rooms, "read": cmd_read, "find": cmd_find, "fetch": cmd_fetch, "draft": cmd_draft, "send": cmd_post, "reply": cmd_post,
+COMMANDS = {"rooms": cmd_rooms, "read": cmd_read, "find": cmd_find, "files": cmd_files, "fetch": cmd_fetch, "draft": cmd_draft, "send": cmd_post, "reply": cmd_post,
             "delete": cmd_delete, "calls": cmd_calls, "transcript": cmd_transcript}
 APART = {"login": lambda a: login(a.ability), "record-auto": lambda a: record_auto(a.meeting), "join": join}      # 캐시를 안 읽고 도는 명령
 ACTS = ("fetch", "draft", "send", "reply", "delete", "transcript")   # 못 하면 종료 5 인 명령

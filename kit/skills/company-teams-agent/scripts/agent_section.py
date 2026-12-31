@@ -75,7 +75,7 @@ def put(bot: str, asked: bool = False) -> dict:
         got = G.login("sections")
         stop = got if got.state != "ok" else None
     elif stop and not stop.why:
-        return _none("에이전트와의 채팅을 채팅 목록의 구역에 넣으려면 회사 계정의 허락이 한 번 든다 — 창이 뜬다고 알리고 바로 face --pin 을 부른다")
+        return _none("그 허락까지 받은 뒤 face --pin 을 불러 에이전트와의 채팅을 채팅 목록의 구역에 넣는다")
     if not stop:
         with G.Line("send", "sections") as line:
             got, section = _placed(line, owner, conv, book)

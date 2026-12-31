@@ -70,6 +70,7 @@ AI 에 넘기는 글은 이것들이다.
 | `dispatch_leave.py` | 거둔 파견의 앱이 그 방에서 나갈지 남을지 가르고, 나갈 것을 내보낸다. |  |
 | `dispatch_turn.py` | 파견 하나의 차례를 앱으로 띄워 답을 받는다. |  |
 | `dispatch_carry.py` | 전에 쓰던 방 설정 · 만든 에이전트 · 맡긴 일을 파견서로 한 번 옮긴다. |  |
+| `dispatch_shared.py` | 보낸 방에 공유된 파일과 링크의 목록을 그 방의 에이전트가 읽을 자리에 적고, 에이전트가 고른 파일을 받아 그 자리를 건넨다. |  |
 | `dispatch_terms.py` | 파견서의 조건을 앱의 실행 옵션으로 옮기고, 그 앱이 못 거는 것을 사람 말로 낸다 — 깃발의 표는 agent-envelope 의 ``launch_options`` 가 든다. |  |
 | `dispatch_app.py` | 파견의 대화가 쓸 앱을 고르고 그것을 띄울 때 댈 것을 낸다 — 어느 앱이고 어떤 모델로 띄우나는 일일 보고가 맡긴 일과 한 자리(``talk_line``)를 따르고, 앱마다 다른 깃발은 ``dispatch_claude`` · ``dispatch_copilot`` · ``dispatch_codex`` 가 든다. |  |
 | `dispatch_helpers.py` | 방에 보낸 대화가 긴 일을 뒤에 맡기게 한다 — 맡을 대화를 세우거나 하던 대화에 잇고, 지금 무엇을 하나를 대고, 그 방의 파견과 함께 거둔다. | 한 방이 한꺼번에 돌리는 일의 끝(`MOST`) · 도는 차례가 끊기기를 기다리는 끝(`STOP_S`) |
@@ -149,6 +150,7 @@ AI 에 넘기는 글은 이것들이다.
 | `agent-envelope/model_table.py` | 맡기기 모델 표(`models.conf`)를 읽어 이 자리 · 이 도구 · 이 무게에 쓸 모델 하나를 답한다 — 한 줄이라도 꼴이 틀리거나 그 칸이 없으면 아무 모델도 대지 않고 까닭을 말하며, 어느 모델을 쓰나는 여기가 아니라 그 표에서 고친다. |
 | `agent-envelope/skill_kinds.py` | 고른 일의 성격(「메일」 · 「코드」 …)에 드는 스킬의 이름을 모은다 — 성격은 스킬마다 제 SKILL.md 머리말에 적어 둔 것이다. |
 | `company-mail/quiet_edge.py` | 창 없는 Edge 를 빈 프로필로 잠깐 띄워 탭 하나를 빌려주고 끝나면 지운다 — 메일의 첫 그림과 Teams 봇 아이콘을 뽑을 때 쓰이며, Edge 를 어디서 찾나 · 어떤 꼴로 띄우나 · … |
+| `company-teams/company_drive.py` | OneDrive · 팀 사이트 파일 손의 명령 — 내가 열 수 있는 파일을 찾고 받고, 내 OneDrive 에 새 파일이나 다음 판을 올린다. |
 | `company-teams/teams_body.py` | 보낼 글 하나를 Teams 가 받는 본문으로 짓는다 — 사람의 글 · 답장 · Teams 에이전트의 답이 다 이 한 자리를 지난다. |
 | `company-teams/teams_bot.py` | 등록한 에이전트의 자격으로 Microsoft 의 봇 서버(Bot Connector)에 묻고 올린다 — 에이전트가 든 방에 제 이름과 아이콘으로 글이 선다. |
 | `company-teams/teams_bot_key.py` | 에이전트의 비밀 키를 이 PC 의 이 윈도 사용자만 풀 수 있게 잠가 둔다 — Teams 자료 폴더의 파일 하나를 만진다. |
@@ -162,6 +164,7 @@ AI 에 넘기는 글은 이것들이다.
 | `company-teams/teams_record.py` | 회의를 잡는 스킬이 그 자리에서 자동 기록을 켜는 걸음 — 잡기 전에 보일 줄과, 켠 뒤 답의 ``record`` 칸과 그 말이 여기 하나로 선다. |
 | `company-teams/teams_rooms.py` | 캐시에서 푼 글을 방과 사람의 말로 가린다 — 채팅 명령(``company_teams``)과 Teams 에이전트가 함께 쓴다. |
 | `company-teams/teams_send.py` | Teams 방에 글 하나를 보낸다 — 사람의 글 · 인용 답장 · Teams 에이전트의 답이 다 이 손을 지난다. |
+| `company-teams/teams_shared.py` | 방 하나에 공유된 것(채팅에 붙인 파일 · 글에 적힌 문서함 링크와 웹 주소)을 이 PC 가 받아 둔 글에서 뽑아 한 줄씩의 목록으로 낸다. |
 | `company-teams/teams_shelf.py` | Teams 캐시에서 푼 것을 이 프로세스의 메모리에 들고 있다가, 다시 읽을 때 새로 선 것만 푼다. |
 | `company-teams/teams_transcript.py` | 통화 하나의 전사를 받아 이 PC 의 Teams 자료 폴더에 두고 말 조각으로 낸다 — 못 받았으면 왜 못 받았나와 사람이 할 일을 가른다. |
 | `company-teams/teams_web.py` | 웹 Teams 에서 내 글 하나를 지우고, 회의 주소로 연 「새 모임」 창을 보내고, 보낸 회의를 고치거나 취소하고, 끝난 회의의 전사를 받고, 회의의 자동 기록을 켠다 — 화면에서 누르는 것은 ``teams_web.js``(지우기) · … |

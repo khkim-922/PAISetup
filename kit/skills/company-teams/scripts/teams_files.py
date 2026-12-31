@@ -5,6 +5,9 @@
     got, up = put(line, path, name)              # 그 이름 그대로 올린다 — 같은 이름이 있으면 새 폴더에 앉힌다(덮지 않는다)
     got, up, opens = share(line, up, members)    # 방 사람만 읽게, 안 되면 회사 로그인한 사람만 읽는 링크로. ``opens`` 는 누가 여나를 말하는 한 줄
     got = fetch(line, link, to)                  # 방에 올라온 파일의 링크 → 내 PC 의 파일
+    got = saved(line, "drives/…/content", to)    # 서버 주소의 내용 → 내 PC 의 파일
+    path = seat_for(folder, name)                # 받을 자리 — 있는 것을 안 덮는 이름
+    size = size_of(path)                         # 올릴 수 있는 파일인가 — 못 올릴 것이면 ``Refused``
 
 ``got`` 은 ``Outcome`` 이고 ``sent`` 가 됐다는 뜻이다. 회사 밖에서 열리는 링크는 어느 갈래도 안 짓는다.
 """
@@ -15,14 +18,21 @@ import base64
 import os
 import pathlib
 import re
+import tempfile
 import time
 import urllib.parse
 from typing import NamedTuple
 
 from teams_graph import Line, Outcome, room_path
+from teams_rooms import Refused
 
 FOLDER = "Microsoft Teams Chat Files"      # Teams 앱이 채팅에 붙인 파일을 두는 그 폴더
 MOST_BYTES = 250 * 1024 * 1024             # 한 번에 올리는 길(PUT content)의 위
+SAVE_ROOT = pathlib.Path(tempfile.gettempdir()) / "paisetup-teams-files"     # 받는 자리
+NOT_A_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+FETCH_S = 600                              # 큰 파일 하나가 오가는 동안
+FETCHED = "path 의 파일을 그대로 읽는다 — 안 열리는 오피스 문서는 DRM 에 감긴 것이라 스킬 drm-office-read 로 연다"
+NOT_GOT = {"broken": "받기 전에 멈췄다", "unknown": "받다가 끊겼다 — 다시 불러도 된다"}
 FIELDS = "?$select=id,name,eTag,webUrl,webDavUrl,createdBy"
 GUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 GRAPH = "https://graph.microsoft.com/v1.0/"
@@ -126,13 +136,43 @@ def share(line: Line, up: Up, who: Members) -> tuple[Outcome, Up, str]:
 
 
 def fetch(line: Line, link: str, to: pathlib.Path) -> Outcome:
-    """링크의 파일을 ``to`` 에 받는다 — 다 받은 것만 그 이름으로 선다."""
     share_id = "u!" + base64.urlsafe_b64encode(link.encode()).decode().rstrip("=")
+    return saved(line, f"shares/{share_id}/driveItem/content", to)
+
+
+def saved(line: Line, source: str, to: pathlib.Path) -> Outcome:
+    """다 받은 것만 그 이름으로 선다."""
     part = to.with_name(to.name + ".part")
     try:
-        got = line.ask("GET", f"shares/{share_id}/driveItem/content", save=str(part))
+        got = line.ask("GET", source, save=str(part))
         if got.state == "sent":
             os.replace(part, to)
         return got
     finally:
         part.unlink(missing_ok=True)
+
+
+def seat_for(folder: pathlib.Path, name: str) -> pathlib.Path:
+    """아직 없는 이름 — 앞서 받은 것을 사람이 고쳤을 수 있어 덮지 않는다."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = free = folder / NOT_A_NAME.sub("_", name)
+    n = 1
+    while free.exists():
+        n += 1
+        free = path.with_name(f"{path.stem} ({n}){path.suffix}")
+    return free
+
+
+def size_of(path: pathlib.Path) -> int:
+    if not path.is_file():
+        raise Refused(f"올릴 파일이 없다: {path}")
+    try:
+        with open(path, "rb"):
+            size = path.stat().st_size
+    except OSError as e:
+        raise Refused(f"파일을 못 읽었다({type(e).__name__}): {path} — 다른 프로그램이 열고 있으면 닫고 다시 부른다") from None
+    if not size:
+        raise Refused(f"빈 파일이라 못 올린다: {path}")
+    if size > MOST_BYTES:
+        raise Refused(f"파일이 너무 크다({size // 2**20} MB · {MOST_BYTES // 2**20} MB 까지): {path} — 사람이 직접 올린다")
+    return size

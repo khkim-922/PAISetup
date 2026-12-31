@@ -1,12 +1,12 @@
 ﻿# Microsoft Graph 에 한 번 붙어 받은 요청을 차례로 낸다. 부르는 쪽은 teams_graph.py 하나다 — 시한도 그쪽이 재고 이 프로세스를 끝낸다.
-# 부르는 꼴: teams_graph.ps1 check | login | run <권한,권한> [답을 기다릴 초]   (Windows PowerShell 5.1 · 모듈 Microsoft.Graph.Authentication)
+# 부르는 꼴: teams_graph.ps1 check | login | run <권한,권한> [답을 기다릴 초] [이미 받았는지 알고 싶은 권한,권한]   (Windows PowerShell 5.1 · 모듈 Microsoft.Graph.Authentication)
 # 받는 것(run 의 표준 입력, ASCII 줄): 요청마다 JSON 한 줄 {method, path(v1.0 아래 — beta/ 로 시작하면 beta 의 것), body(참이면 본문이 다음 줄 하나로 온다), send(보낼 파일), save(받을 자리)}.
 #   본문을 따로 받는 것은 이 셸의 JSON 풀이가 큰 글(그림)을 못 받아서다. 입력이 닫히면 끝난다
-# 내는 것(표준 출력, UTF-8 줄): 붙으면 connected 와 {state: ok, account, tenant} · 요청마다 내기 직전에 sending 과 JSON 한 줄 {state, …}
+# 내는 것(표준 출력, UTF-8 줄): 붙으면 connected 와 {state: ok, account, tenant, granted(물은 권한 가운데 이미 받은 것 — 계정이 받은 것은 청하지 않아도 함께 온다)} · 요청마다 내기 직전에 sending 과 JSON 한 줄 {state, …}
 #   state — module(모듈이 없다) · login(못 붙었다) · broken(보내기 전에 깨졌다) · http(답이 왔다 — status · body 는 서버의 글 그대로) ·
 #   offline(서버에 닿지 못했다 — 안 갔다) · lost(낸 뒤 답을 못 받았다)
 # 종료 값은 늘 0 이다 — sending 뒤에 JSON 없이 끝났으면 부르는 쪽이 「갔는지 모른다」로 읽는다.
-param([ValidateSet('check', 'login', 'run')][string]$Mode = 'check', [string]$Wanted = 'ChatMessage.Send', [int]$AnswerSeconds = 60)
+param([ValidateSet('check', 'login', 'run')][string]$Mode = 'check', [string]$Wanted = 'ChatMessage.Send', [int]$AnswerSeconds = 60, [string]$Known = '')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -68,7 +68,7 @@ function Send-Request($Job, [string]$Body) {
   return @{ state = 'http'; status = $status; body = $said }
 }
 
-if ($Mode -eq 'login') { $Host.UI.RawUI.WindowTitle = 'Teams 보내기 — 회사 계정으로 로그인해 주세요' }
+if ($Mode -eq 'login') { $Host.UI.RawUI.WindowTitle = 'Teams — 회사 계정으로 로그인하고 허락해 주세요' }
 
 try { Import-Module $Module } catch {
   if ($_.FullyQualifiedErrorId -like 'Modules_ModuleNotFound*') { Exit-With @{ state = 'module' } }
@@ -90,7 +90,7 @@ if ($Mode -eq 'run') {
   try { Set-MgRequestContext -MaxRetry 0 -ClientTimeout $AnswerSeconds | Out-Null } catch { Exit-With @{ state = 'broken'; why = $_.Exception.Message } }
 }
 Write-Line 'connected'
-Write-Answer @{ state = 'ok'; account = [string]$context.Account; tenant = [string]$context.TenantId }
+Write-Answer @{ state = 'ok'; account = [string]$context.Account; tenant = [string]$context.TenantId; granted = @($Known -split ',' | Where-Object { $_ -and $context.Scopes -contains $_ }) }
 
 while ($Mode -eq 'run' -and ($line = [Console]::In.ReadLine())) {
   $job = ConvertFrom-Json $line

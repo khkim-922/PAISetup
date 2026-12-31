@@ -29,6 +29,7 @@ import dispatch_note as N
 import dispatch_rest as Z
 import dispatch_route as Q
 import dispatch_scene as V
+import dispatch_shared as K
 import dispatch_shift as H
 import dispatch_tempo as P
 import dispatch_turn as D
@@ -351,7 +352,10 @@ class Desk:
         asks = [x["text"] for x in state.asks] if batch.by or scene.by else []      # 다른 분의 말로 도는 차례에는 안 보인다 — 답할 수 있는 분이 아니다
         text = W.given(sheet.room, scene.text, [x["text"] for x in batch.told], [] if got.new else D.moved(batch.changed, sheet, got), asks, _cut(sheet, state, got.new) if batch.cut else "",
                        H.told(sheet, state.passed) if state.passed else "", mingling, L.standing(sheet.id))
-        gives = None if B.helps(sheet) or sheet.id == B.HUB else functools.partial(L.handed, sheet.id, batch.once, batch.by or scene.by)
+        gives, by = None, batch.by or scene.by
+        if not B.helps(sheet) and sheet.id != B.HUB:
+            gives = functools.partial(L.handed, sheet.id, batch.once, by)
+            K.listed(sheet)
         now, named = B.State.of(sheet.id), []
 
         def opens(session: str) -> None:
@@ -361,7 +365,7 @@ class Desk:
         if not (scene.text or batch.told) or not now.waits:      # 그 사이 지웠거나 멈추라고 했다
             return X.End(X.DONE), Opened(state.session, got.tool.NAME, scene.upto), False
         with self._running(sheet.id, got.tool, not sheet.boss) as doing:
-            end = D.go(sheet, state, got, doing, text, scene.pictures, batch.by or scene.by, functools.partial(Y.answered, self._post, sheet, got.place, scene, ends, handed_on, gives), opens,
+            end = D.go(sheet, state, got, doing, text, scene.pictures, by, functools.partial(Y.answered, self._post, sheet, got.place, scene, ends, handed_on, gives, by), opens,
                        functools.partial(self._midway, sheet, doing))
         return end, Opened((named or [state.session])[-1], got.tool.NAME, scene.upto, bool(asks)), bool(doing.touched or doing.answers)
 

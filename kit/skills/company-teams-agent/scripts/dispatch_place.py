@@ -35,6 +35,7 @@ from dispatch_sheet import BACK, DESK, EMPTY, REPO, SEP, Sheet
 from proc_base import quiet
 
 SHARED, NOWHERE, GOT, TREES, BRANCH = "_repos", "empty", "files", "trees", "teams/{id}"      # 함께 읽는 저장소들 · 빈 폴더 · 방에서 받은 그림과 파일 · 제 워크트리와 그 브랜치
+LIST = "shared.md"                           # 그 방에 공유된 것의 목록 — ``GOT`` 안에 선다. 짓는 것은 ``dispatch_shared`` 다
 GIT_S = 300
 _ONE = threading.Lock()                      # 두 파견이 한 저장소를 함께 맞추지 않는다
 NOT_REPO = "「{repo}」는 git 저장소가 아니다({why})"
@@ -204,4 +205,5 @@ def recalled(sheet: Sheet, by: str, why: str = "") -> str:
 def _cleared(sheet: Sheet) -> str:
     for got in (B.folder(sheet.id) / GOT).glob("[0-9]*"):            # 방에서 받은 그림과 파일은 글의 번호로 선 폴더에 있다 — 곁에 그 대화가 지은 것은 안 지운다
         shutil.rmtree(got, ignore_errors=True)
+    (B.folder(sheet.id) / GOT / LIST).unlink(missing_ok=True)
     return tree_cleared(sheet)

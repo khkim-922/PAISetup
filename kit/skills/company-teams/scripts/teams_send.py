@@ -21,7 +21,7 @@ import teams_body as B
 import teams_files as F
 import teams_graph as G
 from teams_graph import ANSWER_S, Line, Outcome
-from teams_rooms import SELF_CHAT, Refused
+from teams_rooms import SELF_CHAT
 
 PICTURES_MOST = 4 * 1024 * 1024        # 글에 넣는 그림의 위 — 요청에 실리는 꼴(base64)로 다 더해서
 PICTURE_HEADS = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg", b"GIF8": "image/gif"}
@@ -60,16 +60,7 @@ def cargo(given) -> Cargo:
     """보낼 파일을 글에 넣을 그림과 붙일 파일로 가른다 — 못 보낼 것은 아무것도 올리기 전에 ``Refused``."""
     pictures, files, room = [], [], PICTURES_MOST
     for path, name in dict.fromkeys((pathlib.Path(p).resolve(), name) for p, name in given):
-        if not path.is_file():
-            raise Refused(f"보낼 파일이 없다: {path}")
-        try:
-            size, kind = path.stat().st_size, _kind(path)
-        except OSError as e:
-            raise Refused(f"파일을 못 읽었다({type(e).__name__}): {path} — 다른 프로그램이 열고 있으면 닫고 다시 부른다") from None
-        if not size:
-            raise Refused(f"빈 파일이라 못 보낸다: {path}")
-        if size > F.MOST_BYTES:
-            raise Refused(f"파일이 너무 크다({size // 2**20} MB · {F.MOST_BYTES // 2**20} MB 까지): {path} — 사람이 Teams 에 직접 붙인다")
+        size, kind = F.size_of(path), _kind(path)
         encoded = (size + 2) // 3 * 4
         if kind and encoded <= room:
             room -= encoded

@@ -32,7 +32,7 @@ MINE, PROGRAM = "켠 사람", "프로그램"      # 파견서를 고친 이
 AS_OWNER = "켠 사람이 쓰는 대로"            # 읽기 · 고치기 · 명령을 가리지 않는다
 EMPTY, DESK = "빈 폴더", "켠 사람의 작업 폴더"
 TREE, REPO = "워크트리", "저장소"           # 「워크트리 C:/repo」 — 제 브랜치에서 고친다 · 「저장소 C:/repo」 — 마지막 커밋을 읽는다
-WEB, HELPERS, SHELL, ISSUES = "웹", "하위 에이전트", "명령", "이슈"      # 「이슈 주인/저장소」 — 그 저장소의 이슈를 찾고 올린다
+WEB, HELPERS, SHELL, DRIVE, ISSUES = "웹", "하위 에이전트", "명령", "클라우드 파일", "이슈"      # 「클라우드 파일」 — 켠 사람이 여는 OneDrive · 팀 사이트의 파일을 찾고 받고, 켠 사람의 OneDrive 에 올린다 · 「이슈 주인/저장소」 — 그 저장소의 이슈를 찾고 올린다
 APPS = {"Claude": "claude", "Copilot": "copilot", "Codex": "codex"}
 NOTHING, BUT = "없음", "빼고"
 JUDGED = f"맡은 일과 방의 이야기에 드는 것은 네가 판단해서 한다. {MINE}의 메일 · 일정 · 문서에서 읽은 것을 옮기는 일과 {MINE}의 이름으로 보내거나 바꾸는 일은, 여쭈어 보겠다고 말하고 여쭌다"
@@ -186,8 +186,8 @@ def _others(text: str) -> str:
 def _tools(text: str) -> tuple[str, ...]:
     got = _items(text)
     for one in got:
-        if one not in (WEB, HELPERS, SHELL) and not ISSUE.fullmatch(one):
-            raise Bad(f"되는 도구는 {WEB} · {HELPERS} · {SHELL} · {ISSUES} <주인/저장소> 이다")
+        if one not in (WEB, HELPERS, SHELL, DRIVE) and not ISSUE.fullmatch(one):
+            raise Bad(f"되는 도구는 {WEB} · {HELPERS} · {SHELL} · {DRIVE} · {ISSUES} <주인/저장소> 이다")
     return got
 
 
@@ -209,7 +209,7 @@ CELLS = (
     Cell("일하는 자리", "place", _said, _place, form=f"{EMPTY} | {DESK} | {TREE} <고칠 저장소 폴더> — 제 브랜치에서 고치고 커밋한다 | <폴더>", seat=True),
     Cell("읽을 폴더", "reads", lambda x: AS_OWNER if x is None else _list(x), _read_from, True, form=f"<폴더> | {REPO} <폴더> — 마지막 커밋을 읽는다", seat=True, page=True),
     Cell("고칠 폴더", "writes", _list, lambda t: tuple(map(_folder, _items(t))), True, seat=True, page=True),
-    Cell("도구", "tools", _list, _tools, True, form=f"{WEB} | {HELPERS} | {SHELL} | {ISSUES} <주인/저장소>", seat=True, page=True),
+    Cell("도구", "tools", _list, _tools, True, form=f"{WEB} | {HELPERS} | {SHELL} | {DRIVE} — OneDrive · 팀 사이트의 파일을 찾고 받고 {MINE}의 OneDrive 에 올린다(채팅은 안 열린다) | {ISSUES} <주인/저장소>", seat=True, page=True),
     Cell(OTHERS, "others", _said, _others, form="스스로 해도 되는 것과 여쭐 것을 말로 적는다", seat=True, page=True),
     Cell(LISTENS, "listens", _said, _one_of(EVERYONE, MINGLES, OWNER, CALLED),
          form=f"{EVERYONE} — 맡은 일로 온 말에 바로 답한다 | {MINGLES} — 단체방의 이야기를 듣다가 할 말이 있을 때만 낀다 | {OWNER} | {CALLED}", page=True),

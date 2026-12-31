@@ -21,8 +21,8 @@ import dispatch_book as B
 import dispatch_gate as G
 from agent_beside import SKILLS
 from agent_run import Failed
-from dispatch_place import Place
-from dispatch_sheet import APPS, AS_OWNER, CALLED, EMPTY, HELPERS, ISSUES, LIGHT, MINE, NONE, OTHERS, OWNER, SEP, SHELL, WEB, Sheet
+from dispatch_place import GOT, Place
+from dispatch_sheet import APPS, AS_OWNER, CALLED, DRIVE, EMPTY, HELPERS, ISSUES, LIGHT, MINE, NONE, OTHERS, OWNER, SEP, SHELL, WEB, Sheet
 from launch_options import ALL, Conditions, Options, Skills, but, only, options
 from skill_kinds import DROP, UNKNOWN, chosen, menu, picks, table, told
 from teams_rooms import SELF_CHAT
@@ -33,11 +33,14 @@ GIT_REACHES = ("git * --no-index*", "git * --output*")               # 읽는 gi
 GATE = "gate"
 RUNS = ("python", "powershell", "pwsh", "sh", "bash", "node")        # 스킬의 스크립트를 부르는 머리
 SKILL_RUN = 'python -X utf8 -I "<실은 스킬의 폴더>/scripts/…" … — 경로는 「/」 로 적는다. 스킬의 글이 시키는 다른 꼴도 된다'
+DRIVE_HAND = SKILLS / "company-teams" / "scripts" / "company_drive.py"
+DRIVE_RUN = 'python -X utf8 -I "{hand}" <find | get | put> … — 켠 사람의 클라우드 파일을 찾고 받고 올린다(인자는 --help). 받을 때는 --to "{to}" 를 댄다. 올리기는 켠 사람만 허락한다'
+DRIVE_SHOWN = "켠 사람이 여는 OneDrive · 팀 사이트의 파일(그 대화가 올리면 이 PC 의 파일도)"
 OWNS = "reads-mine"                                                  # 스킬이 제 머리말에 적는 칸 — 켠 사람의 권한으로 무엇을 읽나
 ISSUE_OPENED = ("list", "view", "create", "comment")
 SHOWN = f"{{who}} 말을 거는 대화가 켠 사람의 권한으로 읽는다 — {{what}}. 무엇을 스스로 하고 무엇을 여쭐지는 「{OTHERS}」 의 글을 읽고 그 대화가 판단한다. 아예 못 읽게 하는 길: {{how}}"
 WHOLE = "켠 사람의 AI 가 읽는 것 모두"
-LESS = {True: "「스킬」 에서 뺀다", False: f"--weight {LIGHT} 으로 보내고 드는 것만 넣는다"}
+LESS = {True: "「스킬」 이나 「도구」 에서 뺀다", False: f"--weight {LIGHT} 으로 보내고 드는 것만 넣는다"}
 CALLERS = "그 방의 누구든 이름을 부르거나 답장해"
 ANYONE = "그 방의 누구든"
 MAKER = "제작자 {maker} 님이"
@@ -71,7 +74,8 @@ def _shown(sheet: Sheet) -> list[str]:
     """Codex 로 못 박은 파견은 가린 채로는 스킬의 명령을 못 돌려 나갈 것이 없다. 켠 사람의 앱을 따르는 파견은 지금 Codex 라도 말한다 — 앱이 바뀔 때는 조건을 다시 안 잰다."""
     if alone(sheet) or sheet.fenced and APPS.get(sheet.app) == APPS["Codex"]:
         return []
-    what = dict.fromkeys(x for name in loaded(sheet) for x in told(SKILLS / name / "SKILL.md").get(OWNS, ())) if sheet.fenced else [WHOLE]
+    owned = [x for name in loaded(sheet) for x in told(SKILLS / name / "SKILL.md").get(OWNS, ())]
+    what = dict.fromkeys([*owned, *([DRIVE_SHOWN] if DRIVE in sheet.tools else [])]) if sheet.fenced else [WHOLE]
     who = MAKER.format(maker=sheet.maker) if sheet.listens == OWNER else CALLERS if sheet.listens == CALLED else ANYONE
     how = SEP.join(way for way, on in ((LESS[sheet.fenced], True), (TO_OWNER, sheet.listens != OWNER), (NO_MAKER, sheet.maker_id)) if on)
     return [SHOWN.format(who=who, how=how, what=SEP.join(what))] if what else []
@@ -113,6 +117,10 @@ def _skill_runs(sheet: Sheet) -> list[str]:
     return [f"{run} *{name}{slash}scripts{slash}*" for name in loaded(sheet) if any((SKILLS / name).glob("scripts/*")) for run in RUNS for slash in "/\\"]
 
 
+def _drive_runs(sheet: Sheet) -> list[str]:
+    return [f"python *company-teams{slash}scripts{slash}{DRIVE_HAND.name}*" for slash in "/\\"] if DRIVE in sheet.tools else []
+
+
 def _closed(commands: list[str]) -> list[str]:
     return [*GIT_REACHES] if any(c.startswith("git ") for c in commands) else []
 
@@ -135,7 +143,7 @@ def _conditions(sheet: Sheet, place: Place, commands: list[str]) -> Conditions:
 
 
 def terms_of(sheet: Sheet, tool: ModuleType, place: Place) -> Terms:
-    commands = [*_commands(sheet), *_skill_runs(sheet)]
+    commands = [*_commands(sheet), *_skill_runs(sheet), *_drive_runs(sheet)]
     gated = tool.KIND == APPS["Copilot"] and sheet.fenced and bool(commands) and SHELL not in sheet.tools
     names = agent_codex.user_settings().get("mcp_servers") or {} if tool.KIND == APPS["Codex"] else ()
     got = options(tool.KIND, _conditions(sheet, place, commands), place.cwd, gate=G.NAME if gated else "", mcp_names=names)
@@ -149,4 +157,5 @@ def cannot(sheet: Sheet, tool: ModuleType, place: Place) -> list[str]:
 def opened(sheet: Sheet, terms: Terms) -> list[str]:
     """돌릴 수 있게 연 명령을 부르는 꼴 — 앱은 무엇이 열렸는지 대화에 알리지 않는다."""
     head = f"{G.NAME} " if terms.gate else ""
-    return [head + c for c in (*(x.replace(" *", " …") for x in _commands(sheet)), *([SKILL_RUN] if _skill_runs(sheet) else []))] if sheet.fenced else []
+    drive = [DRIVE_RUN.format(hand=DRIVE_HAND.as_posix(), to=(B.folder(sheet.boss or sheet.id) / GOT).as_posix())] if DRIVE in sheet.tools else []
+    return [head + c for c in (*(x.replace(" *", " …") for x in _commands(sheet)), *([SKILL_RUN] if _skill_runs(sheet) else []), *drive)] if sheet.fenced else []

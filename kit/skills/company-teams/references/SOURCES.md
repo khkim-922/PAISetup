@@ -60,6 +60,18 @@
 집 PC 에서 가짜 모듈로 잰 것 — 실물 PowerShell 5.1 이 한글 · 줄바꿈 · `<` · `&` · `"` · 이모지가 든 본문을 그대로 넘기고, 응답 429 · 503 ·
 400 · 401 · 끊김 · 시한 · 모듈 없음이 손의 상태 낱말로 갈린다.
 
+허락 — 한 번 허락한 권한은 다음에 붙을 때 청하지 않아도 토큰에 함께 온다. 서버가 정한 동작이라고 모듈을 만든 쪽이 답했다([#587](https://github.com/microsoftgraph/msgraph-sdk-powershell/issues/587)).
+`Get-MgContext` 의 `Scopes` 에 그것이 다 든다. 회사 PC 에서 `files` 는 기록이 없어 멈췄지만 청하니 바로 붙었다.
+
+첨부 메뉴의 최근 파일 — `me/drive/recent` 는 답하지만 Teams 첨부(📎) 메뉴의 목록과 달랐고, `me/drive/root/search` 는 켠 사람의 OneDrive 것만 찾는다. 둘 다 「방에 공유된 파일」을 못 댄다.
+
+## 클라우드 파일 — 회사 PC 에서 잰 것
+
+- `POST search/query`(`driveItem`)는 내 OneDrive · 팀 사이트 · 다른 분 OneDrive 의 파일을 함께 찾는다. `Files.Read.All` 이나 `Sites.Read.All` 이 든다([권한 표](https://learn.microsoft.com/graph/api/resources/search-api-overview)). 둘 다 문서로는 본인 허락이다
+- `GET drives/{드라이브}/items/{항목}/content` 로 팀 사이트 · 다른 분 OneDrive 의 파일을 받는다. 잠긴 파일은 잠긴 채 온다. PPT 와 엑셀은 스킬 drm-office-read 로 열렸고, `.pfile` 은 그 스킬이 확장자를 안 받는다
+- `Files.ReadWrite` 로는 다른 분의 파일에 올리기가 403 이다. 내 파일은 올리면 판이 하나 늘고 앞 판이 남는다
+- 잠긴 PPT 를 스킬 drm-office-read 의 `change_doc.ps1` 로 고치면 머리가 `DRMONE` 으로 바뀐다. 올린 뒤 서버가 PDF 로 바꾸기(`content?format=pdf`)를 406 으로 거절했다 — 원본은 200 이었다. 다시 받아 PC 에서 여는 것은 된다
+
 ## 답장의 꼴 — 실물 캐시에서 잰 것
 
 - 답장의 `content` 는 `<blockquote itemtype="http://schema.skype.com/Reply" itemid="<원글의 originalArrivalTime>">` 하나를 든다. 앱으로 단
@@ -94,7 +106,8 @@
 
 ## 글에 붙은 파일 — 남이 공개한 꼴에서 읽은 것
 
-`https://github.com/lxndrblz/forensicsim` 의 풀이 코드와 표본(2021 년 앱)에서 읽었다. 이 회사의 캐시에서는 안 재 봤다.
+`https://github.com/lxndrblz/forensicsim` 의 풀이 코드와 표본(2021 년 앱)에서 읽었다. 회사 PC 의 캐시에서도 방 하나의 첨부마다 이름 · 날짜 · 링크가 나왔다. 문서함 링크는 이 칸에
+없고 글 본문의 주소로만 선다.
 
 - 메시지의 `properties.files` 는 JSON 목록을 담은 글자다 — `fileName` · `title` · `objectUrl` · `fileInfo.fileUrl`(· `shareUrl`). 손은 있는 칸만 읽고,
   못 읽으면 `no_text` 로 센다
@@ -183,6 +196,11 @@
 
 ## 안 잰 것
 
+- 워드 · 엑셀도 잠긴 채 고쳐 올리면 서버가 못 여는지, 웹 · 휴대폰 화면에서 실제로 어떻게 보이는지
+- `Sites.Read.All` 을 받은 적 없는 동료의 계정에서 본인 허락만으로 받아지는지
+- 묶음을 한 창에서 다 청했을 때 회사가 통째로 허락하는지, 하나를 막으면 창이 어떤 꼴로 서는지 — 손은 막히면 하나씩 다시 청한다
+- 창 없이 붙은 답의 `Scopes` 에 다른 길로 받은 허락이 회사 PC 에서도 드는지 — 안 들면 이미 받은 허락에도 창이 한 번 스친다
+- 문서함 화면의 「URL 복사」로 사람이 붙인 주소가 캐시에서 `ACTID=viewlink` · `OBJECTID` 를 그대로 드는지 — 못 알아보면 「링크」로 선다
 - 남이 연 회의의 전사(`amsTranscript`)를 이 계정이 받을 수 있는지, 주최자가 「요약」 탭에서 내려받은 .vtt 가 `teams_vtt.parse` 가 읽는 꼴인지
 - 일정 화면의 카드에 선 주최자 이름이 채팅의 내 표시 이름과 같은 말인지 · 진행 중이거나 반복인 회의의 카드 글이 잰 꼴과 같은지 — `teams_link.ahead` 가 이 글에서 때와 주최자를 읽고, 다르면 그 회의를 못 켠다
 - 반복 회의의 카드에서 「편집」을 누르면 한 회차와 전체 가운데 무엇을 고칠지 묻는지 — 물으면 편집 양식이 안 서서 방 열쇠를 못 얻는다

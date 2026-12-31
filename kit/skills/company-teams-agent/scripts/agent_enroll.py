@@ -33,6 +33,8 @@ LEFT = "이름과 아이콘을 회사 Teams 에 등록해야 듣기 시작한다
 STEPS = ("아이콘을 그린다", "이름과 아이콘을 등록한다")      # agent-face.md 의 제목
 NOW_SPEAKS = ("이제 에이전트가 제 이름과 아이콘으로 말한다 — 처음 말하는 방에는 스스로 들어가고(방 사람에게 알림이 선다), 그 첫 답은 몇 분 늦다. 못 들어간 방에는 켠 분 이름으로 대신 말하지 않고 까닭을 켠 분께 알린다. "
               "켠 분께 여쭙고 알리는 말은 에이전트와의 1:1 채팅에 선다. home 이 참이면 에이전트가 그 채팅에 먼저 인사한다. 거짓이면 아직 안 열린 것이고, 에이전트가 이어서 열어 본다")
+ALLOW = ("회사 계정의 허락({what})을 지금 한 번에 받는다 — 창이 한 번 뜨고 회사가 하나라도 막으면 하나씩 다시 뜬다고 알린 뒤 바로 스킬 company-teams 의 login --for all 을 부른다(도구 시한 10 분). "
+         "받아 두면 밖에서 시키시는 중에 PC 앞으로 오실 일이 없다")
 CHAT_S = 20                 # 막 깐 앱의 1:1 채팅이 서기를 기다리는 끝
 NOT_NEW = "까닭을 그대로 전한다. face 를 다시 부르면 깔린 판부터 읽고 옛 판일 때만 다시 올린다. 두 번 같은 까닭이면 더 부르지 않는다"
 OLD_ROOMS = ("old_rooms 의 방에는 옛 이름 · 아이콘 · 카드가 아직 서 있다 — 새것으로 바꾸려면 에이전트가 그 방에서 나갔다 들어오고 방 사람 모두에게 알림이 간다고 "
@@ -147,6 +149,7 @@ def _face_made(bot: str, name: str, icons: I.Icons, convs: list[str]) -> dict:
 
 def _made_next(got: dict, pin: str, shut: bool) -> str:
     """이 판에서 전하고 여쭐 것을 차례로 잇는다 — ``pin`` 은 채팅 목록의 구역이 남긴 걸음이다."""
-    steps = ["못 붙인 방과 까닭을 전한다" if got.get("not_attached") or got.get("unsure") else "", NOT_NEW if got.get("not_updated") else NOW_SPEAKS, pin,
+    allow = ALLOW.format(what=" · ".join(G.CALLED[a] for a in asks)) if (asks := G.never_asked()) else ""
+    steps = ["못 붙인 방과 까닭을 전한다" if got.get("not_attached") or got.get("unsure") else "", NOT_NEW if got.get("not_updated") else NOW_SPEAKS, allow, pin,
              OLD_ROOMS if got.get("old_rooms") else "", f"1:1 채팅이 막혀 있다고 그대로 전한다: {D.BLOCKED}" if shut else ""]
     return ". ".join(filter(None, steps))

@@ -17,8 +17,9 @@ from typing import NamedTuple
 from dispatch_sheet import (CALLED, CELLS, EMPTY, EVERYONE, INTRO, JUDGED, MAKES, MINE, MINGLES, NOTHING, OFFERED, OTHERS, OWNER, SEP, WORKING,
                             Sheet, shown)
 
-ASK, QUIET, END, MILESTONE, GIVE, HALT = "여쭘", "조용히", "끝", "마디", "맡김", "그만"
-MARK, MARK_ROOM = (re.compile(rf"^[ \t>*`-]*\[({'|'.join(kinds)})\][*`:]*[ \t]*", re.M) for kinds in ((ASK, QUIET, END), (ASK, QUIET, END, GIVE, HALT)))
+ASK, QUIET, END, MILESTONE, GIVE, HALT, OPENS = "여쭘", "조용히", "끝", "마디", "맡김", "그만", "받기"
+MARK, MARK_ROOM = (re.compile(rf"^[ \t>*`-]*\[({'|'.join(kinds)})\][*`:]*[ \t]*", re.M) for kinds in ((ASK, QUIET, END), (ASK, QUIET, END, GIVE, HALT, OPENS)))
+NUMBER = re.compile(r"\d{10,}")               # 글의 번호 — 받은 때의 밀리초다
 PASSED = re.compile(rf"^[ \t>*`-]*\[{MILESTONE}\][*`:]*[ \t]*(.*)$", re.M)
 ASKS = f"- [{ASK}] <글>: {{owner}} 님께만 간다. 파견서를 넘는 약속이나 권한이 필요할 때, 그리고 스킬이나 명령이 사람에게 알리고 「네」를 받으라고 할 때 적는다 — 너는 {{owner}} 님께 여쭐 수 있으니 하위 에이전트나 사람 없는 실행이 아니고, 허락이 오면 네가 이어서 한다. 왜 필요하고 하면 무엇이 달라지는지(끊기는 것까지)와 함께 휴대폰에서 한마디로 답하실 물음 하나로 적는다. 답은 뒤에 온다"
 MILESTONES = f"[{MILESTONE}] <한 줄>: 10분 넘게 걸리는 일을 하는 도중에, 큰 마디에서 다음 도구를 부르기 전에 적으면 이 채팅에 바로 선다. 큰 마디는 한 단계가 끝났을 때 · 방향을 바꿀 것을 찾았을 때 · 오래 기다리기 시작할 때다. 무엇이 됐고 다음에 무엇을 하는지 {{owner}} 님이 아시는 말로 한 줄에 적는다. 그보다 짧은 일에는 안 적고, 결과는 여기 말고 마지막 글에 적는다"
@@ -28,6 +29,7 @@ GIVES = f"""- [{GIVE}] <일의 이름>: <할 일>: 10분 넘게 걸릴 것 같�
   - 이름은 한 낱말이다. 앞서 맡긴 이름을 다시 대면 그 일을 아는 AI 가 이어서 한다. 한꺼번에 도는 것은 {{most}}개까지다
   - 결과와 못 한 까닭은 [전하는 말] 로 네게 온다. 읽고 시킨 분께 방에서 알린다. 어디까지 됐냐고 물으시면 [네가 맡긴 일] 을 보고 답한다
 - [{HALT}] <일의 이름>: 맡긴 일을 멈춘다"""
+SHARES = f"""- [{OPENS}] <번호>: 이 방에 공유된 파일을 받는다. 공유된 파일과 링크는 `{{shared}}` 에 번호와 함께 다 적혀 있다 — 무엇이 있나 물으시면 그것을 읽고, 어느 날부터의 목록인지 함께 답한다. 내용을 봐야 하면 네 차례가 끝날 때 이 줄을 적는다. 받은 자리가 [전하는 말] 로 오면 읽고 답한다. 방에는 찾아보겠다고 먼저 한마디 적는다. 이 방의 것만 되고, 다른 방의 것은 {{owner}} 님께 여쭌다"""
 ROLE = f"""너는 {{owner}} 님이 이 방에 보낸 AI 「{{name}}」이다. 파견서대로 한다.
 
 {{cells}}
@@ -36,6 +38,7 @@ ROLE = f"""너는 {{owner}} 님이 이 방에 보낸 AI 「{{name}}」이다. �
 {ASKS}
 - {STARTS}
 {GIVES}
+{SHARES}
 - [{QUIET}]: 아무것도 안 올린다. 네가 답할 말이 아닐 때
 - [{END}] <글>: 끝나는 때가 됐거나 {{owner}} 님이 이 방에서 그만하고 나가라고 하셨다. 글은 {{owner}} 님께 가고, 방에는 프로그램이 인사 한마디를 올린 뒤 네가 나간다
 - [파일 <절대 경로>]: 방에 파일을 붙인다"""
@@ -107,6 +110,7 @@ class Said(NamedTuple):
     ended: str | None              # 끝났다고 하며 켠 사람에게 하는 말 — 안 끝났으면 None
     gives: tuple[tuple[str, str], ...] = ()      # 뒤에 맡길 일의 (이름, 할 일)
     halts: tuple[str, ...] = ()                  # 멈출 맡긴 일의 이름
+    opens: tuple[int, ...] = ()                  # 받을 파일이 붙은 글의 번호
 
 
 def _styled(mine: str) -> str:
@@ -156,14 +160,15 @@ def milestones(text: str) -> list[str]:
 
 
 def parted(answer: str, gives: bool = False) -> Said:
-    """``gives`` 면 뒤에 일을 맡길 수 있는 대화다 — 아니면 그 표지는 여느 글이다."""
+    """``gives`` 면 뒤에 일을 맡기고 방의 파일을 받을 수 있는 대화다 — 아니면 그 표지는 여느 글이다."""
     answer = PASSED.sub(r"\1", answer)      # 끝 글에 적은 마디는 답의 한 줄이다 — 표지만 뗀다
     marks = list((MARK_ROOM if gives else MARK).finditer(answer))
     ends = [*(m.start() for m in marks[1:]), len(answer)]
     parts = [(m[1], answer[m.end():end].strip()) for m, end in zip(marks, ends)]
     text = answer[:marks[0].start()].strip() if marks else answer.strip()
     return Said("" if any(kind == QUIET for kind, _ in parts) else text, tuple(x for kind, x in parts if kind == ASK and x),
-                next((x for kind, x in parts if kind == END), None), tuple(_job(x) for kind, x in parts if kind == GIVE and x), tuple(x.split(":")[0] for kind, x in parts if kind == HALT and x))
+                next((x for kind, x in parts if kind == END), None), tuple(_job(x) for kind, x in parts if kind == GIVE and x), tuple(x.split(":")[0] for kind, x in parts if kind == HALT and x),
+                tuple(dict.fromkeys(int(n) for kind, x in parts if kind == OPENS for n in NUMBER.findall(x))))
 
 
 def _job(text: str) -> tuple[str, str]:

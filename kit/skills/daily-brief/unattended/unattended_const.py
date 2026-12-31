@@ -126,7 +126,7 @@ OUTSIDE_DENY = ("Bash(*mail.py* draft *)", "Bash(*mail.py*send-draft*)", "Bash(*
                 "Bash(*mail.py*preview-*)", f"Bash({MAIL_ATTACHMENT})",
                 *(f"Bash(*{hand}{q} {c}*)" for hand, names in CHANGES.items() for c in names for q in ('"', "")),
                 "Bash(*company_ecm.py*--ai-ok*)", "Bash(*company-ecm/scripts/ecm*)", "Bash(*company-ecm/scripts/*.ps1*)",
-                "Bash(*company_teams.py*)", "Bash(*teams_ai.py*)")
+                "Bash(*company_teams.py*)", "Bash(*company_drive.py*)", "Bash(*teams_ai.py*)")
 # 작업 스케줄러가 시계 판 하나를 끊는 시한(분) — 판의 가장 긴 길을 다 더하고 5분을 얹는다: 제 일을 맺기 전에 안 끊긴다
 CLOCK_TIME_LIMIT_MIN = -(-(AWAY_LATEST_S + AWAY_SHEET_TIMEOUT_S + AWAY_SEND_TIMEOUT_S + LOGIN_TIMEOUT_S + BRIEF_PICKS_SHARE_S  # 작업 스케줄러가 시계 판 하나를 끊는 시한(분)
                            + SCAN_STATUS_TIMEOUT_S * 2 + SCAN_CALL_TIMEOUT_S + BRIEF_PRESSES_TIMEOUT_S

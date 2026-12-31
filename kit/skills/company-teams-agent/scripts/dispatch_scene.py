@@ -6,6 +6,7 @@
     name, bot = summoned(m, conv)                # 켠 사람이 제 계정으로 적은 「!이름 소환」 이면 그 에이전트, 아니면 None — 안 보낸 방에서 듣는 것은 이것뿐이다. ``bot`` 은 나의 에이전트면 ""
     stands(sheet, cfg)                           # 그 방에서 듣고 있나 — 켠 사람이 끈 방이면 거짓
     crowd(conv) · said(conv)                     # 여럿이 말하는 방인가 · 그 방에서 사람들이 한 말의 (선 때(초), 누가)
+    here(conv)                                   # 그 방에 사람과 에이전트가 올린 글 전부 — 선 차례대로
     got = scene(sheet, state, due, new)          # ``Scene`` — ``due`` 는 답할 글의 id 들, ``new`` 면 새 대화라 앞의 글도 싣는다
 """
 
@@ -58,7 +59,7 @@ def stands(sheet: Sheet, cfg: dict) -> bool:
     return S.room_of(cfg, sheet.conv) is not None or bool(sheet.bot) and sheet.conv not in S.off_rooms(cfg)
 
 
-def _here(conv: str) -> list[T.Message]:
+def here(conv: str) -> list[T.Message]:
     there = stands_in(conv)
     return sorted((m for m in R.by_people(shelf.read().messages) if m.conv == there), key=lambda m: m.at)
 
@@ -68,7 +69,7 @@ def crowd(conv: str) -> bool:
 
 
 def said(conv: str) -> list[tuple[float, str]]:
-    return [(m.at / 1000, m.by or m.sender) for m in _here(conv) if not Q.from_agent(m)]
+    return [(m.at / 1000, m.by or m.sender) for m in here(conv) if not Q.from_agent(m)]
 
 
 def summoned(m: T.Message, conv: str) -> tuple[str, str] | None:
@@ -82,14 +83,14 @@ def room_at(m: T.Message, conv: str) -> Q.Room | None:
     if m.conv == R.SELF_CHAT:             # 켠 사람의 메모다 — 에이전트는 못 들어가는 방이고, 시키는 말은 1:1 방에서 듣는다
         return None
     cfg = S.config()
-    here = [x for x in B.every() if x.conv == conv and x.state in (WORKING, OFFERED) and stands(x, cfg)]
-    sheets, helpers = [x for x in here if not x.boss], [x for x in here if x.boss]
+    sent = [x for x in B.every() if x.conv == conv and x.state in (WORKING, OFFERED) and stands(x, cfg)]
+    sheets, helpers = [x for x in sent if not x.boss], [x for x in sent if x.boss]
     if not sheets:
         return None
-    posts = {post: x.boss or x.id for x in here for post in B.State.of(x.id).posts}
+    posts = {post: x.boss or x.id for x in sent for post in B.State.of(x.id).posts}
     working = [x for x in sheets if x.state == WORKING]      # 승인은 부르거나 답장한 말로만 받는다 — 옆 분께 하신 「좋아요」 가 허락이 되지 않는다
     theirs = {post: id for post, id in posts.items() if any(x.id == id for x in working)}
-    talking = Q.talks_with([x for x in _here(conv) if x.at < m.at], working, theirs) if m.mine and not m.quoted and conv != R.SELF_CHAT else ""
+    talking = Q.talks_with([x for x in here(conv) if x.at < m.at], working, theirs) if m.mine and not m.quoted and conv != R.SELF_CHAT else ""
     return Q.Room(sheets, S.alias_of(conv), D.by_hand(m.id), posts.get(m.quoted, ""), talking, helpers, next((x.id for x in helpers if m.quoted in B.State.of(x.id).posts), ""), B.HUB if conv == R.SELF_CHAT else "")
 
 
@@ -113,15 +114,15 @@ def scene(sheet: Sheet, state: B.State, due: list[int], new: bool) -> Scene:
 
 
 def _picked(sheet: Sheet, state: B.State, due: list[int], new: bool) -> Picked:
-    here, sheets = _here(sheet.conv), B.every()
+    stood, sheets = here(sheet.conv), B.every()
     whose = {post: x for x in sheets for post in B.State.of(x.id).posts}
     asked = {ask["id"]: x for x in sheets for ask in B.State.of(x.id).asks if ask["id"] and x.id != B.HUB}
-    past = [m for m in here if m.id not in asked and not (m.id in whose and whose[m.id].id == sheet.id and not new)]
+    past = [m for m in stood if m.id not in asked and not (m.id in whose and whose[m.id].id == sheet.id and not new)]
     fresh = past if new else [m for m in past if m.at > state.seen]
     among = fresh[-BEFORE:] if new else fresh
     if state.rested == B.RESTED and not new:      # 요약이 흘렸을 수 있다 — 너의 마지막 답은 그대로 다시 싣는다
-        among = [*[m for m in here if m.id in whose and whose[m.id].id == sheet.id][-1:], *among]
-    return Picked(here, whose, asked, fresh, among, [m for m in here if m.id in due])
+        among = [*[m for m in stood if m.id in whose and whose[m.id].id == sheet.id][-1:], *among]
+    return Picked(stood, whose, asked, fresh, among, [m for m in stood if m.id in due])
 
 
 def _rows(got: Picked, sheet: Sheet, files: dict[int, list[str]]) -> list[str]:

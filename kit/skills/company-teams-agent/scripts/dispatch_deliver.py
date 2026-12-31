@@ -2,7 +2,7 @@
 
 부르는 꼴 — ``post`` 는 ``dispatch_post.Post``::
 
-    answered(post, sheet, place, scene, ends, handed_on, gives, answer)      # 답 하나. ``gives(이름, 할 일)`` 은 뒤에 일을 맡기는 손 — 못 맡기는 대화면 None. ``handed_on`` 이면 다른 대화가 맡긴 일이라, 방에 안 세우고 ``ends`` 에 모은다 — 끝이라고 적은 글도 거기 모인다
+    answered(post, sheet, place, scene, ends, handed_on, gives, by, answer)      # 답 하나. ``by`` 는 누구의 허락으로 도는 차례인가. ``gives(이름, 할 일)`` 은 뒤에 일을 맡기는 손 — 못 맡기는 대화면 None. ``handed_on`` 이면 다른 대화가 맡긴 일이라, 방에 안 세우고 ``ends`` 에 모은다 — 끝이라고 적은 글도 거기 모인다
     reported(sheet, how, why, by, said)             # 맡긴 일 하나의 끝(``dispatch_run`` 의 ``DONE`` 따위)을 맡긴 대화에
     ended(post, sheet, report, kept)                # 다른 방의 일을 마치고 거둔 파견의 끝을 시킨 쪽에 — ``kept`` 는 안 합친 채 남긴 고침의 자리
 """
@@ -16,6 +16,7 @@ import dispatch_book as B
 import dispatch_helpers as L
 import dispatch_leave as E
 import dispatch_run as X
+import dispatch_shared as H
 import dispatch_words as W
 from agent_voice import FILE
 from dispatch_place import Place, handed, unmerged_at
@@ -29,24 +30,29 @@ KEPT = "\n아직 안 합친 고침이 남아 있습니다: {kept}"
 NOT_HANDED = "(붙이려던 파일은 이 방에 열어 두지 않은 자리에 있어 안 붙였습니다)"
 ASKED_BY = "{name} · 「{room}」에서 여쭈었다: {text}"
 SAID_THERE = "\n그 방에 적힌 말:\n{words}"
+OPENING = "파일을 열어 보겠습니다. 잠시만 기다려 주십시오."
 GAVE = "시작했습니다. 끝나면 여기에 올리겠습니다."
 REPORTED = "「{name}」 — 맡긴 일을 마쳤다. 남아서 다음 일을 기다린다."
 UNREPORTED = "「{name}」 — 맡긴 일을 못 마쳤다. 남아서 다음 일을 기다린다. 까닭은 이 채팅에 이미 섰다: {why}"
 ASKING = "「{name}」 — 맡긴 일을 하고 차례를 끝내며 여쭌 것이 있다. 여쭘은 이 채팅에 이미 섰다. 일을 마치고 덧붙인 물음인지, 답을 기다리느라 멈춘 것인지는 그 말을 읽고 가른다:"
 
 
-def answered(post: Post, sheet: Sheet, place: Place, scene: Scene, ends: list[str], handed_on: bool, gives: Callable[[str, str], None] | None, answer: str) -> None:
+def answered(post: Post, sheet: Sheet, place: Place, scene: Scene, ends: list[str], handed_on: bool, gives: Callable[[str, str], None] | None, by: str, answer: str) -> None:
     said = W.parted(FILE.sub(lambda m: m[0] if handed(sheet, place, m[1].strip(" `\"")) else f"{NOT_HANDED}\n", answer), bool(gives))
     if said.text and handed_on:
         ends.append(said.text)
     elif said.text:
         post.say(sheet, said.text, scene.reply_to)
+    elif said.opens:
+        post.say(sheet, OPENING, scene.reply_to)
     elif said.gives:                                 # 방에 한마디 없이 맡겼다 — 시킨 분은 못 들은 줄 안다
         post.say(sheet, GAVE, scene.reply_to)
     for name in said.halts:
         L.stopped(sheet.id, name)
     for name, job in said.gives:
         gives(name, job)
+    if said.opens:
+        H.opened(sheet, said.opens, by)
     for text in said.asks:
         _asked(post, sheet, text, scene)
     if said.ended is not None and sheet.id != B.HUB:
