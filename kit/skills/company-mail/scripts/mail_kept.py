@@ -1,4 +1,4 @@
-"""이 PC 에 받아 두는 조직도 · 쓰는 사람의 회사 값의 자리를 정하고 조직도를 언제 다시 받나를 가른다 — `ORG_EDITION` 이 바뀌면 PC 마다 한 번 새로 받고, 그 사이에는 받아 둔 옛 조직도로 받는 사람을 잇는다.
+"""이 PC 에 받아 두는 조직도 · 쓰는 사람의 회사 값과 메일에서 받은 파일의 자리를 정하고 조직도를 언제 다시 받나를 가른다 — `ORG_EDITION` 이 바뀌면 PC 마다 한 번 새로 받고, 그 사이에는 받아 둔 옛 조직도로 받는 사람을 잇는다.
 
 부르는 꼴::
 
@@ -26,6 +26,7 @@ import dataclasses
 import logging
 import os
 import pathlib
+import tempfile
 import time
 
 import attachments
@@ -33,6 +34,7 @@ import ep_command
 import inbox
 from kept_letters import cache_dir
 
+SAVE_ROOT = "company-mail"    # 첨부를 받는 기본 자리 — 임시 폴더 아래
 DEFAULT_COMPANY = "poscochem(02)"   # 쓰는 사람의 회사를 아직 모를 때의 회사 값 — 조직도 고름 상자의 값(메일함마다 다르다)
 MY_COMPANY_FILE = "my-company.json"   # 알아 둔 쓰는 사람의 회사 값 — 형제 스킬 company-directory 의 identity.py 가 알아 적고, 여기는 읽는다
 MY_COMPANY_FORMAT = 1         # 알아 둔 쓰는 사람의 회사 파일의 꼴 번호
@@ -47,6 +49,11 @@ STAMP_FORM = "%m-%d %H:%M"    # 받아 둔 판의 「받은 시각」 꼴 — �
 ORG_UNKEPT = "받은 조직도를 PC 에 못 남겼다(%s) — 다음 판도 조직도에서 새로 받는다"
 
 log = logging.getLogger("company-mail")
+
+
+def save_folder(*parts: str) -> pathlib.Path:
+    """메일에서 받은 파일 · 찍은 그림을 남기는 폴더 — 임시 폴더(``SAVE_ROOT``) 아래 그 자리. 짓지는 않는다."""
+    return pathlib.Path(tempfile.gettempdir(), SAVE_ROOT, *parts)
 
 
 def my_company() -> dict:

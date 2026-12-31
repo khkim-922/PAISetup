@@ -23,8 +23,8 @@
 //   node draft_send.js show <unid>                    임시메일 하나를 쓰는 사람의 Edge 에 편집 화면으로 띄워 둔다 — 사람이 거기서
 //                                                     [보내기]를 누른다. 열린 화면이 있으면 그 탭을 앞으로 올리기만 한다
 //   환경변수 EDGE_DEBUG_PORT(사내 세션이 사는 Edge 의 포트 — 읽는 자리와 기본값은 ep-login 의 Edge 줄) · MAIL_SERVER(필수 · http://<메일 서버>) · MAILBOX_DB(필수 · 02/mail2/<번호>.nsf 꼴) —
-//   뒤의 둘은 부르는 쪽(mail.py)이 메일함 주소에서 뽑아 준다. require 로 실으면 아무것도 안 돌고 본문 짓는 함수(rebody)만
-//   내준다. 출발 표(STARTS)의 열쇠는 mail.py 가 이 파일의 글에서 읽어 편집 화면 출발(ON_SCREEN)로 쓴다. Edge 에 붙는 줄과 Edge 의 답 하나의 시한은 형제 스킬 ep-login 의
+//   뒤의 둘은 부르는 쪽(screen_hand.py)이 메일함 주소에서 뽑아 준다. require 로 실으면 아무것도 안 돌고 본문 짓는 함수(rebody)만
+//   내준다. 출발 표(STARTS)의 열쇠는 screen_hand.py 가 이 파일의 글에서 읽고 draft_tables.py 가 편집 화면 출발(ON_SCREEN)로 쓴다. Edge 에 붙는 줄과 Edge 의 답 하나의 시한은 형제 스킬 ep-login 의
 //   scripts/edge_cdp.js 를 싣는다 — 멈춘 탭은 그 시한에 종료 1 이다
 //
 // 어느 화면에서 보내나
@@ -55,8 +55,8 @@ const TOKEN_LENGTH = 12;
 const SEND_CONFIRM = /^(첨부 문서가 없는 메일 입니다\.\s*)?메일을 발송 하시겠습니까\?\s*$/;
 // 임시저장이 끝나면 화면이 묻는 것 — 「아니오」 하면 창이 닫힌다. 저장 전에 뜬 다른 물음은 다 「아니오」 하고 멈춘다
 const SAVED_ASK = /^임시저장이 완료되었습니다/;
-// 넣은 글을 감싼 div 의 id 머리 — 임시메일을 다시 고칠 때 이 자리만 갈아 끼운다. 새 메일을 저장하는 쪽(mail.py)이 이 줄을 읽어
-// 같은 표지를 단다 — ⚠ 줄의 꼴(const TEXT_MARK = '…')을 바꾸면 mail.py 의 TEXT_MARK_IN_HAND 도 함께 바꾼다
+// 넣은 글을 감싼 div 의 id 머리 — 임시메일을 다시 고칠 때 이 자리만 갈아 끼운다. 새 메일을 저장하는 쪽(draft_text.py)이 이 줄을 읽어
+// 같은 표지를 단다 — ⚠ 줄의 꼴(const TEXT_MARK = '…')을 바꾸면 screen_hand.py 의 TEXT_MARK_IN_HAND 도 함께 바꾼다
 const TEXT_MARK = 'cm-text-';
 const ADD_MARK = 'cm-add-';   // 끼운 덩이의 id 머리 — 같은 자리에 다시 끼우면 그 덩이를 간다
 const PEOPLE_FIELDS = {to: 'send_to', cc: 'copy_to', bcc: 'bcopy_to'};   // ops 의 받는 사람 칸 → 편집 화면의 받는 사람 칸 id
@@ -65,8 +65,8 @@ const BODY_SECONDS = 10;           // 편집기가 넣은 글을 그리기를 �
 const LOOKUP_MS = 20000;           // 주소록 한 번의 시한 — 답이 없어도 이 손이 제 창을 닫고 끝나게
 // 주소록에 묻는 식 하나의 답을 기다리는 시한 — 화면의 주소록 시한(LOOKUP_MS)보다 길어야 「주소록이 답하지 않았다」가 제 까닭으로 온다
 const LOOKUP_SECONDS = LOOKUP_MS / 1000 + 10;
-// 종료 값 — mail.py 가 이 줄을 글로 읽어 제 종료 값으로 옮긴다(이름으로 읽으니 한 줄 한 꼴 「이름: 값」을 지킨다). 이름의 뜻을 바꾸면
-// mail.py 의 HAND_EXITS · HAND_UNPRESSED([보내기]를 누르기 전에만 내는 값)가 고른 이름도 함께 본다
+// 종료 값 — screen_hand.py 가 이 줄을 글로 읽어 제 종료 값으로 옮긴다(이름으로 읽으니 한 줄 한 꼴 「이름: 값」을 지킨다). 이름의 뜻을 바꾸면
+// screen_hand.py 의 HAND_EXITS · HAND_UNPRESSED([보내기]를 누르기 전에만 내는 값)가 고른 이름도 함께 본다
 const EXIT = {OK: 0, FAIL: 1, MISSING: 2, NO_EDGE: 3, STALE: 4, ASKED: 5, TWICE: 6};
 
 const fail = (code, message, extra = {}) => { const e = new Error(message); e.code = code; e.extra = extra; return e; };
@@ -79,8 +79,8 @@ const { devtools, connect } = edgeLine({fail: EXIT.FAIL, noEdge: EXIT.NO_EDGE, l
 
 // 이 메일의 편집 화면 주소인가 — 쓰는 사람 탭의 안쪽 프레임이든 새 창이든 <보기>/<unid>?EditDocument 꼴이다. 보기 자리는 이 손이 여는
 // 0 만이 아니다 — 사람이 목록에서 연 화면은 그 보기의 이름(($Drafts) 따위)이 선다. 표(EDIT_MARK)는 「/<unid>」 바로 뒤에 서고 대문자로
-// 견준다 — mail.py 가 이 줄을 글로 읽어 사람의 평소 Edge 의 앞 탭 주소를 같은 꼴로 본다. ⚠ 줄의 꼴(const EDIT_MARK = '…')을 바꾸면
-// mail.py 의 EDIT_MARK_IN_HAND 도 함께 바꾼다
+// 견준다 — screen_hand.py 가 이 줄을 글로 읽어 사람의 평소 Edge 의 앞 탭 주소를 같은 꼴로 본다. ⚠ 줄의 꼴(const EDIT_MARK = '…')을 바꾸면
+// screen_hand.py 의 EDIT_MARK_IN_HAND 도 함께 바꾼다
 const EDIT_MARK = '?EDITDOCUMENT';
 const isEditor = (url, unid) => url.toUpperCase().includes(`/${unid}${EDIT_MARK}`);
 
@@ -578,13 +578,13 @@ async function putFiles(cdp, ed, ev, paths, asked) {
 // 출발 — 어느 화면에서 시작하나. 손가락 하나가 한 줄이다: open 은 그 화면을 연다 · fresh 는 화면이 새 문서를 지었나(저장하면 새
 // 임시메일이 선다) · body 는 ops.body 가 설 자리(rebody 의 place) · styles 는 받은 unid 의 저장된 본문 <style> 을 지켜 저장하나 — 본문이
 // 그 메일의 것인 출발만 그렇다(답장 · 전달의 원래 메일은 인용이라 그 서식을 새 메일 전체에 걸지 않는다).
-// mail.py 가 이 표의 열쇠를 글에서 읽는다 — 「const STARTS = {」 줄 · 두 칸 들여 쓴 「이름:」 줄 · 맨 앞의 「};」 줄의 꼴을 지킨다
+// screen_hand.py 가 이 표의 열쇠를 글에서 읽는다 — 「const STARTS = {」 줄 · 두 칸 들여 쓴 「이름:」 줄 · 맨 앞의 「};」 줄의 꼴을 지킨다
 const STARTS = {
   reply: {open: (cdp, unid) => openReplyEditor(cdp, unid, 'Reply'), fresh: true, body: 'top'},
   all: {open: (cdp, unid) => openReplyEditor(cdp, unid, 'AllReply'), fresh: true, body: 'top'},
   forward: {open: (cdp, unid) => openReplyEditor(cdp, unid, 'Forward'), fresh: true, body: 'top'},
   // [재사용] — 읽기 화면의 copyEdit('Resend'). 원래 본문을 서명까지 그대로 옮기고 인용 · 서명을 더 안 붙여, 넣을 글은 그 맨 앞이다.
-  // 서식 지키기(styles)는 회사 화면에서 아직 안 돌려 봤다 — 그 표지는 mail.py DRAFT_STARTS 의 unmeasured 칸이 든다
+  // 서식 지키기(styles)는 회사 화면에서 아직 안 돌려 봤다 — 그 표지는 draft_tables.py DRAFT_STARTS 의 unmeasured 칸이 든다
   reuse: {open: (cdp, unid) => openReplyEditor(cdp, unid, 'Resend'), fresh: true, body: 'top', styles: true},
   // 쓰는 사람이 그 메일을 편집으로 열어 두었으면 그 화면에서 — 따로 열면 열린 화면의 다음 저장이 갈라진다
   draft: {open: async (cdp, unid) => (await findOpenEditor(cdp, unid)) || openEditor(cdp, unid), fresh: false, body: 'mark', styles: true},

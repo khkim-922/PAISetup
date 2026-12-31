@@ -45,7 +45,7 @@ function Stop-EmptyApplication($Application) {
     [GC]::Collect(); [GC]::WaitForPendingFinalizers()
 }
 
-# 종료 값(창의 상태 → 값)은 곁의 값 파일 close.json 이 든다 — 부르는 쪽(ecm.py)이 같은 파일에서 읽어 답을 가른다. 못 읽으면 던진다(깨진 설치)
+# 종료 값(창의 상태 → 값)은 곁의 값 파일 close.json 이 든다 — 부르는 쪽(ecm_windows.py)이 같은 파일에서 읽어 답을 가른다. 못 읽으면 던진다(깨진 설치)
 $CLOSE_EXIT = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'close.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json).exit
 
 function Write-Result([bool]$Found, [bool]$Closed, [bool]$Quit, [int]$Left, $Others = @()) {

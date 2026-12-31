@@ -6,7 +6,7 @@
     end = run.launch(line, tries, given, cwd, env, new, answered, named, pictures, midway)      # 끝날 때까지 돈다 — ``tries`` 는 모델을 대는 인자의 차례, ``given`` 은 표준 입력으로 줄 글.
                                                        # 답마다 ``answered(글)`` 을, 도구가 대화의 번호를 지어 댈 때 ``named(번호)`` 를, 일하는 도중에 한 말마다 ``midway(글)`` 를 부른다
     run.stop(STOPPED)                                  # 다른 스레드에서 — 곧 ``launch`` 가 그 까닭으로 돌아온다
-    run.seconds() · run.doing · run.since · run.answers · run.touched      # 도는 동안 — 지난 초 · 지금 하는 일 · 그것을 시작한 때(초) · 낸 답의 수 · 도구를 하나라도 썼나
+    run.seconds() · run.busy · run.doing · run.since · run.answers · run.touched      # 도는 동안 — 지난 초 · 도구로 일하는 중인가 · 대화가 제 말로 적은 지금 하는 일(안 적었으면 "") · 그것을 적은 때(초) · 낸 답의 수 · 도구를 하나라도 썼나
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterator, Sequence
 from types import ModuleType
 from typing import Any, NamedTuple
 
-from dispatch_heard import Heard
+from dispatch_heard import Heard, phrase
 from launch_base import Line, step_down  # 일일 보고의 자리는 agent_beside 가 sys.path 에 넣었다
 from talk_line import CEILING_S, Job
 
@@ -41,7 +41,7 @@ class End(NamedTuple):
 
 class Run:
     def __init__(self, tool: ModuleType) -> None:
-        self.doing, self.since, self.answers, self.touched, self.stopping = "", 0.0, 0, False, ""      # 끝의 것은 멈추라고 받은 까닭 — 아직이면 ""
+        self.busy, self.doing, self.since, self.answers, self.touched, self.stopping = False, "", 0.0, 0, False, ""      # 끝의 것은 멈추라고 받은 까닭 — 아직이면 ""
         self._said = ""                # 대화가 한 말 — 뒤에 도구를 쓰면 도중의 말이고, 아니면 끝 글이다
         self._began = time.monotonic()
         self.tool, self._held = tool, threading.Lock()
@@ -124,17 +124,20 @@ class Run:
 
     def _take(self, got: Heard, wrong: str, answered: Callable[[str], None]) -> str:
         """읽은 것 하나를 넘기고, 이때까지의 못 마친 까닭을 낸다 — 뒤에 답이 오면 앞의 까닭은 지나간 것이다."""
-        if got.doing:
-            self.doing, self.since, self.touched = got.doing, time.time(), True
+        if got.used:
+            self.busy = self.touched = True
+            doing = got.doing or phrase("\n".join((self._said, got.said)))      # 설명 칸이 없는 도구면 그 앞에 한 말이다
+            if doing and doing != self.doing:
+                self.doing, self.since = doing, time.time()
         if got.answer is not None:
-            self.answers, self.doing, wrong = self.answers + 1, "", ""
+            self.answers, self.busy, self.doing, wrong = self.answers + 1, False, "", ""
             answered(got.answer)
         return got.failed or wrong
 
     def _passes(self, got: Heard, midway: Callable[[str], None]) -> None:
         """말한 뒤에 도구를 썼으면 도중의 말이다 — 끝 글은 뒤에 도구가 없어 여기로 안 간다."""
         self._said = "" if got.answer is not None else "\n".join(filter(None, (self._said, got.said)))
-        if got.doing and self._said:
+        if got.used and self._said:
             midway(self._said)
             self._said = ""
 

@@ -1,7 +1,7 @@
 """셸 실수 문의 몸통 — Bash · PowerShell 도구의 명령에서 비싼 실수 넷을 그 순간에 골라 막는다.
 
 부르는 꼴: 껍데기(`shell-slip.sh`)가 훅 입력 JSON 을 표준입력으로 넘긴다(낌새가 있을 때만). 인자는 셋이다 — 아직 안 낸 덧말의
-  종류(`map,skill` · 비면 덧말을 안 본다) · 이 대화 · 레인의 이름 · 낸 표지를 적는 파일.
+  종류(`map,near,skill` · 비면 덧말을 안 본다) · 이 대화 · 레인의 이름 · 낸 표지를 적는 파일.
 내는 것: 걸리면 `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":…}}`
   한 덩이. 안 걸리면 아무것도 안 낸다. 묻는 답(`ask`)은 안 낸다 — 권한 모드가 bypass 여도 승인 창이 떠, 누를 사람이 없는 판이
   거기서 멈춘다. 막으면 까닭이 모델에 닿아 고쳐 친다.
@@ -26,6 +26,11 @@
     레인은 봉투의 「돌리지 말라」를 제 판단으로 넘고, 설치 · 걷어내기는 되돌릴 수 없는 이 PC 의 동작이다.
     둔다: install.ps1 -Describe · 설치기를 떼어 돌리는 검사 스크립트 · 설치기 글을 읽는 명령 · 부모 세션(사람)의 실제 설치.
 
+이웃(near) — 코드 파일을 처음 읽을 때(셸의 읽는 명령 · Read 도구) 그 파일을 누가 부르고 무엇에 기대는지, 이웃마다 맡은 일과 함께 붙인다 —
+  나란히 있는 저장소의 코드 · 설정이 그 이름을 적은 자리까지. 글은 스킬 code-impact 의 `graph_look.py` 가 짓는다. 파일마다 한 번이고 한 명령에 NEAR_FILES 개까지다 — 넘는 파일은 다음에 읽을 때 붙는다.
+  안 붙인다: 그래프가 없는 저장소 · 그래프가 모르는 파일.
+  글자로 찾는 순간(grep · rg · git grep · Select-String · Grep 도구)에는 찾는 말에 든 함수 · 클래스마다 부르는 쪽 한 단을 붙인다. 글은 같은 스킬의
+  `graph_look.py` 가 짓는다. 이름마다 한 번이고 한 명령에 NEAR_NAMES 개까지다. 안 붙인다: 정의가 여러 곳인 흔한 이름 · 앞 명령의 출력을 거르는 grep.
 덧말 둘 — 스킬이 걸릴 순간을 사실로 댄다. 스킬 본문은 옮기지 않는다(요약이 붙으면 그 요약이 스킬을 대신한다).
   map — 셸로 코드 파일을 읽는다: 읽는 명령(CODE_READERS)의 파일 인자가 코드 파일이다. 안 건다: 코드 파일을 돌리거나 담거나 쓰는 명령 ·
     grep 의 찾는 말에만 든 파일 이름.
@@ -38,10 +43,13 @@
 ⚠ 셸 문법을 다 따르지는 않는다 — 모르는 꼴은 낱말로 읽혀 안 걸리는 쪽으로 진다. 무해한 명령을 막으면 일이 헛돈다.
 """
 import base64
+import importlib.util
 import json
 import os
+import pathlib
 import re
 import sys
+import zlib
 
 SH, PS, CMD = 'sh', 'ps', 'cmd'                 # 명령 글의 문법 — 도구가 첫 문법을, 셸을 띄우는 명령이 안쪽 문법을 정한다
 TOOL_DIALECT = {'PowerShell': PS}               # 그 밖의 도구(Bash)는 SH
@@ -119,7 +127,18 @@ SKILL_FILE = re.compile(r'(?:^|/)skills/[^/]+/(?:SKILL\.md|scripts/.+\.(?:py|js|
 CHANGE_DIR = ('cd', 'pushd', 'set-location', 'sl')
 MSYS_DRIVE = re.compile(r'^/([A-Za-z])(?=/|$)')  # Git Bash 의 드라이브 꼴 — /c/… 는 C:/… 다
 CODE_RULE = 'rules/code-implementation.md'       # Claude 홈 아래의 자리
-GIVEN_LIMIT = 16000                              # 낸 표지 파일의 글자 한도 — 넘으면 뒤 절반만 남긴다
+GIVEN_LIMIT = 48000                              # 낸 표지 파일의 글자 한도 — 넘으면 뒤 절반만 남긴다
+NEAR_HAND = 'skills/code-impact/scripts/graph_look.py'   # Claude 홈 아래의 자리 — 이웃 글과 이름의 답을 짓는 손
+NEAR_FILES = 3                                   # 한 명령에 이웃을 붙이는 파일 수
+NEAR_NAMES = 3                                   # 한 명령에 부르는 쪽을 붙이는 이름 수
+SEARCHERS = {SH: ('grep', 'rg', 'egrep'), PS: ('select-string', 'sls', 'rg')}
+PATTERN_VALUE = ('-e', '--regexp', '-pattern')   # 찾는 말을 값으로 받는 선택
+REGEX_ESCAPE = re.compile(r'\\[A-Za-z]')         # `\b` · `\s` — 뒤 낱말에 글자가 붙지 않게 먼저 걷는다
+SEARCH_NAME = re.compile(r'[A-Za-z_][\w-]{3,}')
+NOTE_NAMES = ('%s\n찾는 이름을 부르는 쪽이다(정의가 여러 곳인 이름과 넷째 이름부터는 안 붙였다). 이 일과 상관있는 자리인지는 읽고 가른다. 상수 · 환경변수 · 파일 · '
+              '스킬까지 어떤 이름이든 sh "%s" look <이름> 한 번이 쓰는 함수 · 설정 · 글 · 이웃 저장소를 함께 낸다(더 넓히려면 --depth 2).')
+NOTE_NEAR = ('%s\n고치기 전에 — 하려는 일을 이미 하는 조각이 위에 있는지부터 본다. 고칠 함수가 정해지면 sh "%s" look "<파일>:<줄>" 로 '
+             '그 함수를 부르는 줄과 기대는 것만 본다(1 초 안 · 한 단 더 넓히려면 --depth 2).')
 NOTE_MAP = ('이 %s에서 셸로 코드를 읽는 첫 자리다.%s 함수 · 클래스가 어디 정의되고 누가 부르나를 줄 번호로 먼저 잡는 길은 '
             '스킬 code-impact 에 있다 — 본문은 이 줄에 옮기지 않았다.')
 NOTE_RULE = (' 코드 룰(%s)은 파일 도구가 코드를 열 때 실리는 글이라 셸 읽기로는 대개 안 실리고, cd 로 시작하는 명령이면 거의 안 실린다 — '
@@ -815,33 +834,63 @@ def is_lane(hook_input, env):
 
 
 # ── 덧말 ─────────────────────────────────────────────────────────────────────────────────────────────────
-def reads_code(seg, dialect):
-    """이 단이 코드 파일을 읽는 명령인가 — 읽는 명령의 파일 인자(넘김은 뺀다) 가운데 코드 파일이 있다."""
+def code_read(seg, dialect):
+    """이 단이 읽는 코드 파일들 — 읽는 명령의 파일 인자(넘김은 뺀다) 가운데 코드 파일. 읽는 명령이 아니면 빈 목록."""
     name, args = head_of(seg, dialect)
     if name not in CODE_READERS.get(dialect, ()):
-        return False
+        return []
     args = without_redirects(args)
     if name == 'sed' and any(a.startswith(('-i', '--in-place')) for a in args):
-        return False
+        return []
     if name in PATTERN_FIRST and not any(a.startswith(PATTERN_OPTS) for a in args):
         first = next((i for i, a in enumerate(args) if not a.startswith('-')), len(args))
         args = args[:first] + args[first + 1:]
-    return any(CODE_FILE.search(a) for a in args)
+    return [a for a in args if CODE_FILE.search(a)]
 
 
-def new_skill_file(command, dialect, cwd):
-    """셸 넘김 · tee 가 스킬 폴더에 새로 세우는 글 · 스크립트의 경로 — 없으면 None. 앞선 `cd` 를 따라 상대 경로를 푼다."""
+def segs_of(command, dialect, cwd):
+    """명령의 단마다 (단, 문법, 그 단이 도는 폴더, 파이프의 첫 단인가) — 앞선 `cd` 를 따라간다."""
     for pipe, d in walk(command, dialect):
-        for seg in pipe:
+        for i, seg in enumerate(pipe):
             name, args = head_of(seg, d)
             place = next((a for a in without_redirects(args) if not a.startswith('-')), None) if name in CHANGE_DIR else None
             if place:
                 cwd = os.path.join(cwd, local_path(place))
-            for target in files_written(seg, d):
-                path = os.path.normpath(os.path.join(cwd, local_path(target)))
-                if '$' not in path and GROUP not in path and SKILL_FILE.search(path.replace('\\', '/')) and not os.path.exists(path):
-                    return path
-    return None
+            yield seg, d, cwd, not i
+
+
+def paths_of(command, dialect, cwd, pick):
+    """명령의 단마다 `pick(단, 문법)` 이 고른 파일 글 → 온전한 경로들. 상대 경로를 풀고, 변수가 든 것은 뺀다."""
+    for seg, d, at, _ in segs_of(command, dialect, cwd):
+        for target in pick(seg, d):
+            path = os.path.normpath(os.path.join(at, local_path(target)))
+            if '$' not in path and GROUP not in path:
+                yield path
+
+
+def names_in(text):
+    """찾는 말에 든 이름들."""
+    return SEARCH_NAME.findall(REGEX_ESCAPE.sub(' ', text))
+
+
+def names_sought(command, dialect, cwd):
+    """글자로 찾는 명령마다 (찾는 이름, 그 폴더) — 앞 명령의 출력을 거르는 단은 뺀다. 찾는 말은 `-e` · `-Pattern` 의 값이고, 없으면 이름이 든 첫 맨 인자다."""
+    for seg, d, at, first in segs_of(command, dialect, cwd):
+        name, args = head_of(seg, d)
+        if name == 'git' and 'grep' in args:
+            name, args = 'grep', args[args.index('grep') + 1:]
+        if not first or name not in SEARCHERS.get(d, ()):
+            continue
+        args = without_redirects(args)
+        given = [b for a, b in zip(args, args[1:]) if a.lower() in PATTERN_VALUE]
+        bare = (a for a in args if not a.startswith('-') and names_in(a))
+        yield from ((w, at) for a in given or [next(bare, '')] for w in names_in(a))
+
+
+def new_skill_file(command, dialect, cwd):
+    """셸 넘김 · tee 가 스킬 폴더에 새로 세우는 글 · 스크립트의 경로 — 없으면 None."""
+    return next((p for p in paths_of(command, dialect, cwd, files_written)
+                 if SKILL_FILE.search(p.replace('\\', '/')) and not os.path.exists(p)), None)
 
 
 def local_path(text):
@@ -849,14 +898,60 @@ def local_path(text):
     return os.path.expanduser(MSYS_DRIVE.sub(r'\1:', text) if os.name == 'nt' else text)
 
 
+def claude_home():
+    return os.environ.get('CLAUDE_CONFIG_DIR') or os.path.expanduser('~/.claude')
+
+
+def near_notes(hook_input, who, given):
+    """처음 읽는 코드 파일마다 · 처음 찾는 이름마다 (글, 그 표지, 이름인가) — 이웃이 없는 파일은 글이 빈다. 손이 없거나 그래프를 못
+    읽으면(다시 짓는 중이다) 표지 없이 건너뛰어 다음에 다시 본다."""
+    tool_input, tool = hook_input['tool_input'], hook_input.get('tool_name')
+    cwd, paths, sought = str(hook_input.get('cwd') or os.getcwd()), [], []
+    if tool == 'Read':
+        paths = [str(tool_input.get('file_path') or '')]
+    elif tool == 'Grep':
+        sought = [(w, cwd) for w in names_in(str(tool_input.get('pattern') or ''))]
+    else:
+        command, dialect = str(tool_input.get('command') or ''), TOOL_DIALECT.get(tool, SH)
+        paths, sought = paths_of(command, dialect, cwd, code_read), names_sought(command, dialect, cwd)
+    try:
+        with open(given, encoding='utf-8') as f:
+            done = set(f.read().split())
+    except OSError:
+        done = set()
+    marks = {'%s:near=%08x' % (who, zlib.crc32(os.path.normcase(p).encode('utf-8'))): p for p in paths if os.path.isfile(p)}
+    names = {}
+    for w, at in sought:
+        names.setdefault(at, {})['%s:name=%08x' % (who, zlib.crc32(w.encode('utf-8')))] = w
+    names = {at: {m: w for m, w in found.items() if m not in done} for at, found in names.items()}
+    hand = os.path.join(claude_home(), NEAR_HAND)
+    if not (set(marks) - done or any(names.values())) or not os.path.isfile(hand):
+        return []
+    spec = importlib.util.spec_from_file_location('graph_look', hand)
+    graph_look = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(graph_look)
+    out, graphs = [], {}
+    for mark in [m for m in marks if m not in done][:NEAR_FILES]:
+        try:
+            out.append((graph_look.met(pathlib.Path(marks[mark]), graphs), mark, False))
+        except (OSError, ValueError, KeyError):
+            continue
+    for at, found in names.items():
+        try:
+            said = graph_look.asked(list(found.values()), pathlib.Path(at).resolve(), graphs)
+        except (OSError, ValueError, KeyError):
+            continue
+        out += [(said[w], mark, True) for mark, w in found.items() if w in said][:NEAR_NAMES]
+    return out
+
+
 def map_note(hook_input, where):
     """셸로 코드를 읽는 명령이면 코드 룰과 코드 지도의 덧말 — 아니면 ''. 룰은 이 PC 의 홈에 놓였을 때만 댄다."""
     command = hook_input['tool_input'].get('command')
     dialect = TOOL_DIALECT.get(hook_input.get('tool_name'), SH)
-    if not isinstance(command, str) or not any(reads_code(seg, d) for pipe, d in walk(command, dialect) for seg in pipe):
+    if not isinstance(command, str) or not any(code_read(seg, d) for pipe, d in walk(command, dialect) for seg in pipe):
         return ''
-    home = os.environ.get('CLAUDE_CONFIG_DIR') or os.path.expanduser('~/.claude')
-    rule = os.path.join(home, CODE_RULE).replace('\\', '/')
+    rule = os.path.join(claude_home(), CODE_RULE).replace('\\', '/')
     return NOTE_MAP % (where, NOTE_RULE % rule if os.path.isfile(rule) else '')
 
 
@@ -872,7 +967,7 @@ def skill_note(hook_input, where):
     return NOTE_SKILL % (where, os.path.basename(path)) if path else ''
 
 
-NOTES = {'map': map_note, 'skill': skill_note}   # 덧말의 종류 → 손
+NOTES = {'map': map_note, 'skill': skill_note}   # 대화마다 한 번인 덧말의 종류 → 손
 
 
 def mark_given(path, marks):
@@ -891,14 +986,18 @@ def give_notes(hook_input, kinds, who, given):
     """물은 종류 가운데 걸린 덧말을 한 글로 잇고 그 표지를 적는다 — 걸린 것이 없으면 ''. 표지를 못 적어도 '' 다: 한 번을 못 지키고,
     덧말의 실패가 막는 문의 실패로 읽히면 안 된다."""
     where = '레인' if is_lane(hook_input, os.environ) else '대화'
-    notes = [(k, NOTES[k](hook_input, where)) for k in kinds]
-    notes = [(k, text) for k, text in notes if text]
-    if notes:
+    notes = [(NOTES[k](hook_input, where), '%s:%s' % (who, k)) for k in kinds if k in NOTES]
+    notes = [(text, mark) for text, mark in notes if text]
+    near = near_notes(hook_input, who, given) if 'near' in kinds else []
+    if notes or near:
         try:
-            mark_given(given, ['%s:%s' % (who, k) for k, _ in notes])
+            mark_given(given, [mark for _, mark in notes] + [mark for _, mark, _ in near])
         except OSError:
             return ''
-    return ' '.join(text for _, text in notes)
+    hand = os.path.join(claude_home(), NEAR_HAND).replace('\\', '/').replace('graph_look.py', 'graph.sh')
+    pictures = [note % ('\n\n'.join(texts), hand) for note, named in ((NOTE_NEAR, False), (NOTE_NAMES, True))
+                if (texts := [text for text, _, is_name in near if text and is_name == named])]
+    return '\n\n'.join(t for t in (' '.join(text for text, _ in notes), *pictures) if t)
 
 
 def answer(event, **fields):

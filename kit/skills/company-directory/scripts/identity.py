@@ -311,11 +311,11 @@ def with_duty(book: Book, got: dict, paid: bool) -> dict:
     """메일 쪽이 담당업무를 비운 사람만 사람찾기에서 채운다 — 메일 주소로 그 회사에서 찾아 같은 주소의 한 사람일 때만. 사람찾기의 회사
     값은 메일 나무의 회사 값 괄호 앞과 같다(나의 회사는 앱이 댄 값). 이 부름의 묻기 몫(``most``)이 다 찼으면 안 묻고 ``duty_pending`` 을
     달아 둔다 — 표가 그 신원을 다음 부름에 다시 짓는다. 주소록 찾기로 몫을 이미 쥔 주소(``paid``)는 그 몫으로 함께 묻는다. 앱이 못 답하면
-    (끊김 · 거절 · 못 닿음) 메일 쪽 신원은 선 채 ``duty_pending`` 을 달고 이 부름에서는 앱에 더 안 묻는다 — 비운 담당업무가 표에 그 조직도 판 내내 남지
+    (끊김 · 거절 · 못 닿음) 메일 쪽 신원은 선 채 ``duty_pending`` 을 달고 이 부름에서는 앱에 더 안 묻는다(세션이 없으면 처음부터 안 묻는다) — 비운 담당업무가 표에 그 조직도 판 내내 남지
     않게 다음 부름이 다시 묻는다."""
     if got["state"] != FOUND or got["duty"] or got["branch"] not in (OWN, GROUP):
         return got
-    if book.finder_down or not (paid or book.take()):
+    if book.finder_down or not book.live or not (paid or book.take()):
         return {**got, "duty_pending": True}
     try:
         company = (book.finder.own if got["company_code"] == code_of(book.own)
@@ -345,16 +345,16 @@ def build(book: Book, addr: str, index: dict, outside: dict) -> dict:
 
 def identities(book: Book, addrs: list[str]) -> dict:
     """주소들 → {주소: 신원}. 표의 것은 그대로, 받아 둔 판에 있는 주소는 서버 없이, 그 밖의 주소는 ``book.most`` 까지만 묻고 나머지는
-    「모름」. 세션이 끊기면 그 뒤는 다 「모름」 이고, 주소 하나가 못 받은 것은 그 주소만 「모름」 이다. 「모름」 은 표에 안 남긴다."""
+    「모름」. 세션이 없거나 끊기면 서버에 물을 주소는 다 「모름」 이고, 주소 하나가 못 받은 것은 그 주소만 「모름」 이다. 「모름」 은 표에 안 남긴다."""
     now, (table, outside) = time.time(), read_table()
     wanted = list(dict.fromkeys(a.strip().casefold() for a in addrs if "@" in a))
     index = kept_index(book) if any(fresh_in(table, a) is None for a in wanted) else {}
     out = {a: fresh_in(table, a) for a in wanted}
-    todo = [a for a in wanted if out[a] is None and book.live and (a in index or book.take())]   # 찾기에 물을 주소만 몫을 쥔다
+    todo = [a for a in wanted if out[a] is None and (a in index or (book.live and book.take()))]   # 찾기에 물을 주소만 몫을 쥔다
 
     def one(addr: str):
         """주소 하나 — 지은 신원, 못 지었으면 None(세션이 끊겼으면 그 뒤로 안 묻는다)."""
-        if not book.live:
+        if not book.live and addr not in index:
             return None
         try:
             return {**build(book, addr, index, outside), "at": now}
@@ -369,7 +369,7 @@ def identities(book: Book, addrs: list[str]) -> dict:
         for addr, got in zip(todo, pool.map(one, todo)):
             if got is not None:
                 table[addr] = out[addr] = got
-    out = {a: v or {"state": UNKNOWN, "addr": a} for a, v in out.items()}
+    out = {a: v or table.get(a) or {"state": UNKNOWN, "addr": a} for a, v in out.items()}   # 담당업무만 못 채운 앞의 신원은 그대로 선다
     if any(v.get("at") == now for v in out.values()):
         save_table(table, outside)
     return out

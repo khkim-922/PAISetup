@@ -1,9 +1,9 @@
-"""한동안 말이 없는 대화를 요약해 둔다 — 캐시가 식기 전이라 앞 대화를 싸게 읽어 줄이고, 뒤에 오는 말은 줄인 것부터 읽는다.
+"""한동안 말이 없는 대화를 요약해 둔다 — 캐시가 살아 있는 동안에 앞 대화를 싸게 읽어 줄이고, 뒤에 오는 말은 줄인 것부터 읽는다. 식은 뒤에는 안 한다: 앞말을 제값으로 다시 읽어, 두었다가 말이 왔을 때 읽는 것보다 싸지 않다.
 
 부르는 꼴::
 
-    due(state)                        # 마지막 차례 뒤 ``REST_S`` 동안 말이 없고, 그 뒤로 아직 안 했나
-    squeezed(sheet, state, doing)       # 요약했으면 참 — 방에는 말하지 않는다
+    due(state)                        # 말이 없는 채로 캐시가 식을 때가 다가왔고, 그 뒤로 아직 안 해 봤나 — 때는 앱(``warm``)이 댄다
+    squeezed(sheet, state, doing)       # 요약했으면 참 — 방에는 말하지 않는다. 그 대화를 잇는 것과 같은 명령줄에 시킨다
 """
 
 from __future__ import annotations
@@ -17,23 +17,21 @@ from agent_run import SQUEEZE_MOST_S, Failed
 from dispatch_run import DONE, Run
 from dispatch_place import NoPlace
 from dispatch_sheet import Sheet
-from dispatch_turn import aside, ready
-
-REST_S = 15 * 60              # 앱의 캐시가 식기 전이라야 앞 대화를 싸게 읽어 줄인다
+from dispatch_turn import aside
 
 
 def due(state: B.State) -> bool:
-    return bool(state.session and state.last and not (state.waits or state.rested or state.passed)) and time.time() - state.last > REST_S
+    if not (state.session and state.last) or state.waits or state.rested or state.passed or state.app not in W.TOOLS:
+        return False
+    warm = W.TOOLS[state.app].warm(state.session, state.last)
+    return bool(warm) and warm[0] < time.time() < warm[1]
 
 
 def squeezed(sheet: Sheet, state: B.State, doing: Run) -> bool:
-    why, tool = "", W.TOOLS[state.app]
+    tool = W.TOOLS[state.app]
     try:
-        if tool.SQUEEZE:                        # 요약하는 말을 듣는 명령줄에는 차례 하나로 시킨다
-            end, _ = aside(sheet, state, doing, tool.SQUEEZE, SQUEEZE_MOST_S)
-            why = "" if end.how == DONE else f"{end.how} {end.why}"
-        else:
-            tool.squeeze(state.session, W.tries(tool, W.program(tool), sheet.model)[0], ready(sheet, state).place.cwd, W.env(tool))
+        end, said = aside(sheet, state, doing, tool.SQUEEZE, SQUEEZE_MOST_S)
+        why = f"{end.how} {end.why}" if end.how != DONE else "요약하라는 말을 못 알아들었다" if tool.SILENT and said else ""
     except (Failed, NoPlace, OSError) as e:
         why = f"{e} {getattr(e, 'detail', '')}".rstrip()
     if not why:

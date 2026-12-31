@@ -6,11 +6,13 @@
     terms = terms_of(sheet, tool, place)      # ``Terms`` — 옵션, 자식의 환경을 고치는 손
     lines = cannot(sheet, tool, place)        # 못 거는 조건과, 다른 분도 말을 거는 대화가 가진 켠 사람의 것 — 한 줄에 하나. 재 보기만 한다
     alone(sheet)                              # 켠 사람의 말만 듣나
+    rereads(held, sheet, state)               # 하던 대화에서 그렇게 고치면 앱이 앞말을 처음부터 다시 읽나
     lines = opened(sheet, terms)              # 돌릴 수 있게 연 명령
 """
 
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple
@@ -21,8 +23,8 @@ import dispatch_book as B
 import dispatch_gate as G
 from agent_beside import SKILLS
 from agent_run import Failed
-from dispatch_place import GOT, Place
-from dispatch_sheet import APPS, AS_OWNER, CALLED, DRIVE, EMPTY, HELPERS, ISSUES, LIGHT, MINE, NONE, OTHERS, OWNER, SEP, SHELL, WEB, Sheet
+from dispatch_place import GOT, NoPlace, Place, ready
+from dispatch_sheet import APPS, AS_OWNER, CALLED, DRIVE, EMPTY, HELPERS, ISSUES, MINE, NONE, OTHERS, OWNER, PICKED, SEP, SHELL, WEB, Sheet
 from launch_options import ALL, Conditions, Options, Skills, but, only, options
 from skill_kinds import DROP, UNKNOWN, chosen, menu, picks, table, told
 from teams_rooms import SELF_CHAT
@@ -39,8 +41,8 @@ DRIVE_SHOWN = "켠 사람이 여는 OneDrive · 팀 사이트의 파일(그 대�
 OWNS = "reads-mine"                                                  # 스킬이 제 머리말에 적는 칸 — 켠 사람의 권한으로 무엇을 읽나
 ISSUE_OPENED = ("list", "view", "create", "comment")
 SHOWN = f"{{who}} 말을 거는 대화가 켠 사람의 권한으로 읽는다 — {{what}}. 무엇을 스스로 하고 무엇을 여쭐지는 「{OTHERS}」 의 글을 읽고 그 대화가 판단한다. 아예 못 읽게 하는 길: {{how}}"
-WHOLE = "켠 사람의 AI 가 읽는 것 모두"
-LESS = {True: "「스킬」 이나 「도구」 에서 뺀다", False: f"--weight {LIGHT} 으로 보내고 드는 것만 넣는다"}
+LESS = "「스킬」 이나 「도구」 에서 뺀다"
+NOT_SHUT = f"다 열린 파견이라, 뺀 스킬도 그 대화가 스스로 열 수 있다 — 막으려면 `--weight \"{PICKED}\"` 를 함께 댄다"
 CALLERS = "그 방의 누구든 이름을 부르거나 답장해"
 ANYONE = "그 방의 누구든"
 MAKER = "제작자 {maker} 님이"
@@ -71,13 +73,13 @@ def alone(sheet: Sheet) -> bool:
 
 
 def _shown(sheet: Sheet) -> list[str]:
-    """Codex 로 못 박은 파견은 가린 채로는 스킬의 명령을 못 돌려 나갈 것이 없다. 켠 사람의 앱을 따르는 파견은 지금 Codex 라도 말한다 — 앱이 바뀔 때는 조건을 다시 안 잰다."""
-    if alone(sheet) or sheet.fenced and APPS.get(sheet.app) == APPS["Codex"]:
+    """다 연 파견은 이름을 댈 것이 없다 — 보내기 전에 표로 보인다. Codex 로 못 박은 파견은 가린 채로는 스킬의 명령을 못 돌려 나갈 것이 없다. 켠 사람의 앱을 따르는 파견은 지금 Codex 라도 말한다 — 앱이 바뀔 때는 조건을 다시 안 잰다."""
+    if alone(sheet) or not sheet.fenced or APPS.get(sheet.app) == APPS["Codex"]:
         return []
     owned = [x for name in loaded(sheet) for x in told(SKILLS / name / "SKILL.md").get(OWNS, ())]
-    what = dict.fromkeys([*owned, *([DRIVE_SHOWN] if DRIVE in sheet.tools else [])]) if sheet.fenced else [WHOLE]
+    what = dict.fromkeys([*owned, *([DRIVE_SHOWN] if DRIVE in sheet.tools else [])])
     who = MAKER.format(maker=sheet.maker) if sheet.listens == OWNER else CALLERS if sheet.listens == CALLED else ANYONE
-    how = SEP.join(way for way, on in ((LESS[sheet.fenced], True), (TO_OWNER, sheet.listens != OWNER), (NO_MAKER, sheet.maker_id)) if on)
+    how = SEP.join(way for way, on in ((LESS, True), (TO_OWNER, sheet.listens != OWNER), (NO_MAKER, sheet.maker_id)) if on)
     return [SHOWN.format(who=who, how=how, what=SEP.join(what))] if what else []
 
 
@@ -150,8 +152,26 @@ def terms_of(sheet: Sheet, tool: ModuleType, place: Place) -> Terms:
     return Terms(got, G.Gate(B.folder(sheet.id) / GATE, commands, _closed(commands)) if gated else None)
 
 
+def _front(sheet: Sheet, tool: ModuleType) -> list[str]:
+    """앞말보다 앞에 서는 조건 — 앱은 앞에서부터 같은 데까지만 캐시에서 싸게 읽는다."""
+    place = ready(sheet)
+    args = terms_of(sheet, tool, place).options.args
+    flags = [*(i for i, x in enumerate(args) if x.startswith("-")), len(args)]
+    return [str(place.cwd), *(one for i, j in pairwise(flags) if tool.FRONT.match(one := " ".join(args[i:j])))]
+
+
+def rereads(held: Sheet, sheet: Sheet, state: B.State) -> bool:
+    tool = W.TOOLS.get(state.app)
+    if not tool or not state.session or state.passed or not tool.rereads(state.session):
+        return False
+    try:
+        return _front(held, tool) != _front(sheet, tool)
+    except (Failed, NoPlace):                    # 앞 파견서로는 이제 못 띄운다 — 없어진 폴더나 스킬을 빼는 고침이다
+        return True
+
+
 def cannot(sheet: Sheet, tool: ModuleType, place: Place) -> list[str]:
-    return [*terms_of(sheet, tool, place).options.unheld, *_shown(sheet), *([SHELL_WIDE] if sheet.fenced and SHELL in sheet.tools and (sheet.reads or sheet.writes or sheet.listens != OWNER) else [])]
+    return [*terms_of(sheet, tool, place).options.unheld, *_shown(sheet), *([NOT_SHUT] if not sheet.fenced and sheet.skills[0] == "but" else []), *([SHELL_WIDE] if sheet.fenced and SHELL in sheet.tools and (sheet.reads or sheet.writes or sheet.listens != OWNER) else [])]
 
 
 def opened(sheet: Sheet, terms: Terms) -> list[str]:

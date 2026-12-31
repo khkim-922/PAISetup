@@ -193,6 +193,21 @@ DEPT_CABINETS = re.compile(r"\bs_deptCabinets\s*=\s*'([^']*)'")   # 메인 화�
 EDIT_SERVICE, EDIT_FLAG = "CheckOutCheckIn-service", "checkout"
 CANCEL_FLAG = "cancelcheckout"          # 편집취소의 서버 걸음 — 같은 문(_guard_edit)이 갈래 둘만 연다
 AGENT_CANCEL = "cancelcheckout"         # 편집취소의 에이전트 한 줄 — cancelcheckout␈<문서 열쇠>. 잠금을 푸는 것은 이 줄이다(SOURCES.md)
+# Teams 공동 편집 — 화면의 「팀즈로 공유하기」(권한 POST) → 「팀즈에 문서 등록」(잠그고 팀 폴더에 파일을 짓는 GET) → 팀즈편집 주소 ·
+# 동시편집 취소(Teams 쪽 파일을 지운다). 같은 문(ecm_server 의 Ecm._teams_fetch · _post)이 이 꼴만 연다
+TEAMS_SHARE_QUERY = {"ServiceName": "GrantCoresponUser-service", "teams": "true"}   # 몸 OBJ_ID_LIST · USER_ID_LIST · S_ROLE_GUBUN · saveFlag=T
+TEAMS_STORE_SERVICE = "CabinetFolderTree-service"
+TEAMS_STORE_FLAG, TEAMS_RECENT_FLAG = "getOfficeStore", "getOfficeRecentFolder"
+TEAMS_STORE_TYPES = {"Team": set(), "Channel": {"TEAM_ID"}, "Folder": {"TEAM_ID", "CHANNEL_ID"},
+                     "SubFolder": {"TEAM_ID", "CHANNEL_ID", "FOLDER_ID"}}   # 저장 위치 나무의 층 → 그 층이 더 싣는 칸
+TEAMS_REGISTER_FLAG = "officecheckout"      # 팀즈에 문서 등록 — 서버가 잠그고 팀 폴더에 같은 이름 파일을 짓는다
+TEAMS_REGISTER_FIELDS = ("TEAM_ID", "FOLDER_ID", "DRIVE_ID", "FOLDER_PATH", "CHANNEL_ID", "COEDIT_TYPE")   # + MS_OBJECT_ID · 화면이 싣는 차례
+TEAMS_INFO_FLAG = "getofficedocinfo"        # 팀즈편집 주소 읽기 — ECM_TEAMS_WEBURL
+TEAMS_CANCEL_FLAG = "officecancelcheckout"  # 동시편집 취소 — 잠금이 풀리고 Teams 쪽 파일이 지워진다
+COEDIT_TYPES = {"COEDIT": "편집(공동작업)", "READONLY": "공유(읽기전용)"}
+TEAMS_MENU = "A_CC_INSERT_COEDIT"           # 우클릭 메뉴의 「팀즈에 문서 등록」 — 공유한 뒤 브라우저로 ECM 화면을 한 번 열어야 켜진다
+TEAMS_MENU_WAIT = 30.0                      # 화면을 연 뒤 그 메뉴가 켜지기를 기다리는 시한(초)
+TEAMS_MENU_POLL = 2.0
 # 메일로 첨부하기 — 화면의 우클릭 메뉴와 같은 두 걸음. 쪽지 짓기(문서 열쇠 하나) → 쪽지를 붙인 새 임시메일 짓기(쪽지의 서버 자리).
 # 둘째 걸음은 쓰는 사람의 메일함에 임시메일 하나를 짓는다 — 같은 문(ecm_server 의 Ecm._mail_fetch)이 이 두 꼴만 연다
 MAIL_ATTACH_SERVICE = "InterfaceContentAttachFile-service"
@@ -224,6 +239,7 @@ AUDIENCE = {("2A", "T"): "부서원이 본다", ("2B", "T"): "전 직원이 검�
 CLASSIFIED_LEVELS = ("1A",)              # 기밀 — 이 등급의 문서는 사람에게 묻기 전에 받아 글자를 뽑거나 편집으로 열지 않는다
 CORE_VAR = "sIsDocTypeCore"               # 속성 화면의 핵심기술 표시(스크립트 갈래 값) — "T" 면 핵심기술 문서다
 AI_OK_FLAG = "--ai-ok"
+THIS_VERSION_FLAG = "--this-version"   # 지난 판의 열쇠를 지금 판으로 옮기지 않고 그 판 그대로 읽거나 여는 깃발
 ASK_BEFORE_AI = (f"사람에게 문서 이름과 등급을 밝히고, 국가핵심기술이나 특허처럼 독점적 성격을 띤 정보는 AI 모델에 보내지 않도록 "
                  f"주의를 당부한 뒤 이 문서를 AI 로 보내도 되는지 묻는다. 된다고 답한 뒤에만 같은 명령에 {AI_OK_FLAG} 를 붙이고, 안 된다고 하면 "
                  "사람이 ECM 화면에서 직접 연다")
@@ -296,6 +312,8 @@ DEFAULT_PERIOD = "6M"
 PERIOD_ALL = "ALL"
 PERIODS = ("1M", "6M", "12M", "24M", "36M", "60M", PERIOD_ALL)
 DEFAULT_PER_PAGE = 15  # 목록과 찾기가 한 쪽에 보이는 건수(회사 화면의 기본과 같다)
+CABINET_ALL = "all"       # --cabinet 의 「모든 문서함」 — 한 요청으로 다 묻는 꼴은 안 쟀다. 내 문서함과 볼 수 있는 문서함을 하나씩 묻는다
+CABINET_ALL_MAX = 20      # all 이 묻는 문서함의 상한(내 문서함 빼고) — 제 부서가 맨 앞이다. 넘는 문서함은 이름을 대고 안 묻는다
 # 이 손이 안 하는 것 — 열쇠 → 사람에게 할 말(어디서 하나). 멈추는 말과 --help 의 지도가 이 표 하나를 읽는다. 안 잰 화면 동작이
 # 회사에서 잰 꼴이 되면 그 줄을 걷고 손가락 하나(표의 한 줄과 그 일을 하는 손)를 더한다
 NOT_HERE = {
@@ -315,6 +333,7 @@ KEPT_FORMAT_WORD = " · 꼴 {0}"        # 같은 줄 끝 — 읽는 손의 글�
 TABLES_BUILDER = DRM_READ_SCRIPTS / "plain_build.py"   # 그 스킬의 짓는 손 — 남긴 평문 .docx 에서 고른 표의 글만 짓는다(앱이 안 든다)
 OBJECT_ID = re.compile(r"^[0-9A-Fa-f]{16}$")
 AGENT_FIELD_SEPARATOR = "\x08"
+AGENT_DOWNLOAD = "Download"            # 받기 한 줄의 머리
 AGENT_ACTION_VIEW = "VIEW"
 AGENT_ACTION_EDIT = "EDIT_NOCHECKIN"   # 편집 열기 — 편집완료는 에이전트의 창이 맡는다
 CHECKOUT_FOLDER = "CHECKOUT"
@@ -331,7 +350,7 @@ OFFICE_OF_PROGID = {"word.": "Word", "excel.": "Excel", "powerpoint.": "PPT"}
 # 안 닫는다
 ACROBAT = "Acrobat"
 # 모델이 Reader 에 띄운 pdf 의 장부 — 그 Reader 인스턴스(PID · 시작 시각)와 아직 못 닫은 파일 이름들. 홈 아래 한 장(저장소 밖 · 임시
-# 폴더 정리에 안 걸린다)이고 ecm.py 의 닫기만 읽고 쓴다
+# 폴더 정리에 안 걸린다)이고 ecm_windows.py 의 닫기만 읽고 쓴다
 READER_LEDGER = "~/.company-ecm-reader.json"
 NO_INSTANCE = "none"       # 장부가 묶인 Reader 가 없다 — 닫는 손이 내는 어느 인스턴스 열쇠(「PID:시작 시각」)와도 안 같다
 # 입히는 손의 종료 값 — 고치고 저장했다 · 그 문서가 안 떴다 · 아무것도 안 고쳤다(까닭) · 고치다 멈췄다. 그 밖은 손이 결과 줄 없이 끝났다
@@ -376,7 +395,7 @@ class AgentTimeout(AgentError):
 class AgentDown(AgentError):
     """ECM 에이전트에 EP 로그인이 없다 — 포트를 듣는 것이 없거나(트레이의 Rayful 이 떠 있어도 그 웹소켓은 EP 로그인과 함께 선다), 듣고는
     있는데 사용자 정보가 없다고 답한다(``AGENT_NO_USER``). 쓰던 로그인을 건네 보고도(``ecm_agent.Agent``)
-    안 풀린 판만 명령줄에 닿아 종료 3 과 다음 걸음(``ecm.AGENT_LOGIN_NEXT``)으로 난다 — 웹 세션을 다시 받아서는 안 선다."""
+    안 풀린 판만 명령줄에 닿아 종료 3 과 다음 걸음(``ecm_login.AGENT_LOGIN_NEXT``)으로 난다 — 웹 세션을 다시 받아서는 안 선다."""
 
 
 class RebuildStopped(EcmError):
@@ -572,7 +591,6 @@ class Person:
     id: str
     name: str
     dept: str
-    dept_code: str
     email: str
     employee: str
     position: str = ""
@@ -714,9 +732,8 @@ class Ticket:
 
 @dataclass(frozen=True)
 class Opened:
-    """받은 파일을 연 결과 — 받은 파일 · 열기 표 · 그 파일을 연 앱 · 이번에 기본 앱을 적었나."""
+    """받은 파일을 연 결과 — 받은 파일 · 그 파일을 연 앱 · 이번에 기본 앱을 적었나."""
     path: pathlib.Path
-    ticket: Ticket
     progid: str            # 그 파일을 연 앱 — Windows 가 그 확장자를 푸는 ProgId(못 풀면 UserChoice 값 · 둘 다 없으면 빈 글자)
     app_written: bool      # 이번에 기본 앱을 적었나
 
@@ -727,7 +744,7 @@ class ReadResult:
     text: str
     summary: str           # 읽는 손이 낸 한 줄 — 글자 수 · 「글 밖」 셈
     opened: Opened
-    window: str            # closed · not-found · not-front · not-office — pdf 창을 못 닫았으면 그 까닭의 글(ecm.window_word)
+    window: str            # closed · not-found · not-front · not-office — pdf 창을 못 닫았으면 그 까닭의 글(ecm_windows.window_word)
     plain: dict = dc_field(default_factory=dict)   # 글 곁의 평문 파일 — 받은 파일 이름 뒤 꼬리 → 바이트(워드 · 엑셀)
     shots: dict = dc_field(default_factory=dict)   # 판독한 쪽 그림 — 이름 → 바이트(판독을 부른 고름만)
 
@@ -975,11 +992,7 @@ SPEC_CODE, SPEC_ORGAN, SPEC_PERSON = "code", "organ", "person"   # 사람 말의
 
 @dataclass(frozen=True)
 class PropChange:
-    """바꿀 속성 — ``None`` 인 칸은 그대로 둔다. ``tags`` 는 태그 전체(뒤의 모습) · ``due`` 는 YYYY-MM-DD."""
-    title: str | None = None
-    tags: tuple[str, ...] | None = None
-    due: str | None = None
-
-    def empty(self) -> bool:
-        """바꿀 칸이 하나도 없나."""
-        return self.title is None and self.tags is None and self.due is None
+    """속성 셋 — 이름 · 태그 전체 · 완료일(YYYY-MM-DD). 저장은 안 바꾸는 칸도 지금 값으로 다 싣는다."""
+    title: str
+    tags: tuple[str, ...]
+    due: str

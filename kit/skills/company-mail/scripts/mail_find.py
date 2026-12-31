@@ -24,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import inbox
 from ep_command import EXIT_ARGS
-from mail_stop import Stop
+from mail_stop import EXIT_FAIL, Stop
 
 DEFAULT_SCAN = 300           # 메일 하나를 unid 로 찾을 때 첫 판에 보기마다 훑는 새것의 줄 수 — 없으면 그 보기들을 끝까지 훑는다
 FILL_SCAN = 5000              # 폴더 줄을 채우거나 list --since 가 상자 밖 메일을 세려고 모든편지함을 새것부터 훑는 줄의 상한 — 흔한 메일함을
@@ -279,3 +279,26 @@ class AllMail:
         dates = [m.date for m in page if m.date]
         if dates:
             self.oldest_date = min(dates + ([self.oldest_date] if self.oldest_date else []))
+
+
+def drafts_box(box, count: int, start: int) -> list:
+    """임시보관함 목록 — 이 메일함에 그 보기가 없으면 Stop(1)."""
+    rows = box.list_drafts(count=count, start=start)
+    if rows is None:
+        raise Stop(EXIT_FAIL, "이 메일함에 임시보관함 보기가 없다")
+    return rows
+
+
+def no_draft(unid: str) -> Stop:
+    """임시보관함에 그 메일이 없다는 멈춤(2)."""
+    return Stop(EXIT_ARGS, f"임시보관함에 그 메일이 없다: {unid} — list --drafts 로 unid 를 다시 본다")
+
+
+def draft_in_box(box, unid: str) -> bool:
+    """그 unid 가 지금 임시보관함에 있나 — 보내는 손은 편집으로 여는데, 받은 메일을 편집으로 열면 읽음이 되고 [보내기]가 그 메일을 다시 낸다."""
+    return unid.upper() in draft_unids(box)
+
+
+def draft_unids(box) -> set[str]:
+    """임시보관함 새것 ``DEEP_PAGE`` 통의 unid 를 대문자로 모은다 — 보기가 없으면 ``drafts_box`` 의 Stop(1)."""
+    return {e.unid.upper() for e in drafts_box(box, DEEP_PAGE, 1)}

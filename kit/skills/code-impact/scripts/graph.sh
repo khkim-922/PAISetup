@@ -2,7 +2,10 @@
 # 코드 그래프를 지금 나무에 맞추고(update) · 함수 하나의 이웃을 보이고(explain) · 고치면 닿는 자리를 대고(affected) · graphify 새 판이 잃는 부름을 재는(--probe) 명령으로, 쓰는 graphify 판과 답 끝에 붙는 「다음:」
 # 줄의 말이 여기서 정해진다. 판 번호와 환경은 이 한 자리만 든다.
 #
-# 부르는 꼴:  graph.sh update .                    그래프를 지금 트리에 맞춘다(뿌리의 graphify-out/ · 처음은 몇십 초, 그 뒤로는 고친 파일만)
+# 부르는 꼴:  graph.sh update .                    그래프를 지금 트리에 맞춘다(뿌리의 graphify-out/ · 큰 저장소는 1 분 안팎 · 맞춘 뒤 코드가 안 바뀌었으면 안 짓는다)
+#             graph.sh refresh                     이 저장소와 나란히 있는 저장소의 이미 있는 그래프를, 낡았을 때만 차례로 update 한다 — 없으면 새로 안 짓고, 다른 판이 짓는 중이면 비킨다(세션 시작 훅이 배경에서 부른다)
+#             graph.sh look <파일>:<줄> | <이름> | <파일> | <폴더> [--depth N] [--up | --down] [--all]
+#                                                  그 이름을 쓰는 쪽 · 기대는 쪽을 N 단까지 나무로(기본 1단) — 상수 · 환경변수 · 주소(/api/…)도 된다. 설정 · 글 · 이웃 저장소도 댄다 · 파일 · 폴더면 그 이웃(1 ~ 2 초 · 먼저 update 안 해도 된다)
 #             graph.sh explain <이름|id|경로::이름()>   노드 하나와 그 이웃 · 붙은 근거 주석
 #             graph.sh affected <id|경로::이름()> [--depth N]   그 노드에 기대는 자리(기본 깊이 2)
 #             graph.sh --check                     묶어 둔 판 뒤로 PyPI 에 새 판이 났나만 본다(아무것도 안 바꾼다)
@@ -13,6 +16,8 @@
 #   더하고 지역 이름이나 같은 이름의 남의 함수로 이은 간선을 걷는다. 자바스크립트는 페이지(HTML 이 싣는 고전 스크립트 · 안쪽
 #   <script>)의 전역 · 화면 검사가 페이지 안에서 부르는 이름(check_calls) · fetch 가 닿는 서버의 손(http_calls)까지 잇는다.
 #   채움도 못 잇는 부름은 explain · affected 의 다음 줄이 댄다.
+# 짓기는 저장소마다 한 번에 하나다 — 자물쇠(git 폴더의 code-graph.lock)에 짓는 프로세스를 적고, update 는 그것이 끝나기를 기다렸다 나무와
+#   맞으면 안 짓는다. 적힌 프로세스가 없거나 정한 시간(LOCK_WAIT)을 넘으면 죽은 자물쇠로 보고 걷는다.
 # update 는 graphify 를 띄우기 전에 나무의 상태를 잡아 채운 뒤 맞춘 상태로 세우고, explain · affected 는 답 앞에 그래프가 지금 나무보다
 #   낡았나를 곁의 graph_age.py 로 재어 낡았으면 그 한 줄을 먼저 낸다.
 #
@@ -25,7 +30,7 @@ VERSION=0.9.132
 SKIPPED="0.9.124 0.9.133 0.9.134 0.9.136 0.9.137 0.9.138"
 
 case "${1:-}" in
-  ''|-h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  ''|-h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   --check)
     # 판에 묶이는 값(affected 줄의 꼴 따위)이 있다 — 올리는 차례는 references/SOURCES.md 「판 고르기」
     python -X utf8 -I -c '
@@ -65,6 +70,14 @@ print(f"새 판 없음 — 묶은 판 {pinned}{note}")
     exit "$_rc" ;;
 esac
 
+# 묻기만 하는 것이라 uv 도 새로 짓기도 안 기다린다
+# 윈도의 Git Bash 는 `/api/…` 같은 인자를 제 폴더 아래의 경로로 바꾼다 — 그것을 끄고, 대신 스크립트 자리를 윈도 꼴로 준다
+if [ "${1:-}" = look ]; then
+  shift
+  _look="$(cd "$(dirname "$0")" && { pwd -W 2>/dev/null || pwd; })/graph_look.py"
+  MSYS2_ARG_CONV_EXCL='*' exec python -X utf8 -I "$_look" "$@"
+fi
+
 command -v uv >/dev/null 2>&1 || {
   echo "uv 가 없다 — 코드 그래프는 uv 로 정해 둔 판의 graphify 를 받아 돈다. 다음: 설치(PAI Setup)를 한 번 더 돌리거나 uv 를 깐 뒤 같은 명령을 다시 부른다" >&2
   exit 1
@@ -75,18 +88,55 @@ AGE="$HERE/graph_age.py"
 cd "$(git rev-parse --show-toplevel)" || exit 1
 export GRAPHIFY_BACKEND=none GRAPHIFY_QUERY_LOG_DISABLE=1 PYTHONUTF8=1
 GRAPH=graphify-out/graph.json
-# 그래프 밖 — 노드가 아니거나 그것을 읽는 코드로 가는 간선이 없는 것. 찾는 법은 숨은 폴더(.claude/ 따위)까지 보는 rg 다
+# 그래프 밖 — 노드가 아니거나 그것을 읽는 코드로 가는 간선이 없는 것. look 이 저장소의 글자를 그때 훑어 답한다
 OUTSIDE="모듈 수준 값(상수 · 설정 열쇠 · 환경변수 이름) · 표 · 선언 · 설정 파일의 줄 · 문자열로 읽는 것(프롬프트 · 데이터 파일 · 객체의 필드) · 다른 프로세스가 쪼개 읽는 출력 줄의 꼴 · 결정 기록 인용"
-RG="rg --hidden -w <이름>(--hidden 을 빼면 .claude/ 같은 숨은 폴더를 건너뛴다)"
+RG="graph.sh look <이름>"
+
+if [ "${1:-}" = refresh ]; then
+  [ -f "$GRAPH" ] || exit 0
+  if [ "${2:-}" != --alone ]; then      # 연 저장소부터, 그다음 이웃을 하나씩 — 여럿을 함께 지으면 PC 가 무겁다
+    sh "$HERE/graph.sh" refresh --alone; _rc=$?
+    for _s in ../*/; do
+      [ -d "$_s.git" ] && [ -f "$_s$GRAPH" ] && [ "$(cd "$_s" && pwd)" != "$(pwd)" ] || continue
+      ( cd "$_s" && sh "$HERE/graph.sh" refresh --alone )
+    done
+    exit "$_rc"
+  fi
+  REFRESH=1; set -- update .
+fi
+built_by() {   # 그래프를 지은 graphify 판을 _built 에 — 자물쇠를 쥔 뒤에 읽는다. 기다리는 사이 다른 판이 새로 지었을 수 있다
+  _built=
+  [ ! -f graphify-out/.graphify_build_state.json ] ||
+    _built="$(sed -n 's/.*"epoch": *"\(v[^-"]*\)[-"].*/\1/p' graphify-out/.graphify_build_state.json)"
+}
+fits() { [ "$_built" = "v$VERSION" ] && python -X utf8 -I "$AGE" --fits "$GRAPH"; }
+
+if [ "$1" = update ]; then
+  LOCK="$(git rev-parse --absolute-git-dir)/code-graph.lock"
+  LOCK_WAIT=300
+  held() { _p="$(cat "$LOCK" 2>/dev/null)"; [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null; }   # `kill -0 ""` 는 0 이라 빈 것을 먼저 가른다
+  _waited=0; _cleared=0
+  until ( set -C; echo $$ > "$LOCK" ) 2>/dev/null; do
+    [ -z "${REFRESH:-}" ] || [ ! -s "$LOCK" ] || ! held || exit 0
+    if [ "$_waited" -ge "$LOCK_WAIT" ] || { [ "$_waited" -ge 2 ] && ! held; }; then
+      [ "$_cleared" -lt 3 ] || { echo "짓기 자물쇠($LOCK)를 못 만든다 — 그 폴더에 쓸 수 있나 본다. 그래프는 그대로 두었다" >&2; exit 1; }
+      rm -f "$LOCK"; _cleared=$((_cleared + 1)); continue
+    fi
+    sleep 1; _waited=$((_waited + 1))
+  done
+  trap 'rm -f "$LOCK"' EXIT
+  built_by
+  if fits; then
+    [ -n "${REFRESH:-}" ] || echo "그래프가 지금 나무와 맞다 — 다시 안 지었다. 다음: look 으로 고칠 이름을 묻는다"
+    exit 0
+  fi
+fi
 
 # 그래프를 지은 판이 묶은 판과 다르면 처음부터 짓는다 — graphify 의 갱신은 바뀐 파일만 새 판으로 다시 읽어, 옛 판이 읽은 파일의
 #   간선이 섞인 채 남는다. 판은 graphify 가 남기는 짓기 상태의 `epoch`(`v<판>-…`)가 든다.
-if [ "$1" = update ] && [ -f graphify-out/.graphify_build_state.json ]; then
-  _built="$(sed -n 's/.*"epoch": *"\(v[^-"]*\)[-"].*/\1/p' graphify-out/.graphify_build_state.json)"
-  if [ "$_built" != "v$VERSION" ]; then
-    echo "그래프를 지은 판(${_built:-모름})이 묶은 판 v$VERSION 과 달라 처음부터 짓는다"
-    rm -rf graphify-out
-  fi
+if [ "$1" = update ] && [ -f graphify-out/.graphify_build_state.json ] && [ "$_built" != "v$VERSION" ]; then
+  echo "그래프를 지은 판(${_built:-모름})이 묶은 판 v$VERSION 과 달라 처음부터 짓는다"
+  rm -rf graphify-out
 fi
 
 case "$1" in
@@ -127,7 +177,7 @@ if [ "$1:$code" = update:0 ]; then
     exit 5
   }
   python -X utf8 -I "$AGE" --stamp "$GRAPH"
-  echo "다음: explain 으로 고칠 노드를 고른다 — 채움 $filled. 채움은 파이썬 · 파워셸 · 셸 · 자바스크립트 부름이고(자바스크립트는 페이지의 전역 · 화면 검사의 check_calls · fetch 의 http_calls 까지) 걷은 간선은 graphify-out/graph-fill.json 이 든다"
+  echo "다음: look 으로 고칠 이름을 묻는다 — 채움 $filled. 채움은 파이썬 · 파워셸 · 셸 · 자바스크립트 부름이고(자바스크립트는 페이지의 전역 · 화면 검사의 check_calls · fetch 의 http_calls 까지) 걷은 간선은 graphify-out/graph-fill.json 이 든다"
   git check-ignore -q "$GRAPH" ||
     echo "graphify-out/ 이 이 저장소의 git 무시 목록에 없다 — 다음: 사람에게 한 줄로 알리고 .gitignore 에 graphify-out/ 을 더한다(지은 그래프는 수십 MB 이고 지금 나무에서 언제든 다시 짓는다)"
 fi

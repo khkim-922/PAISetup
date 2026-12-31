@@ -31,7 +31,9 @@ CALENDAR = SKILLS / "company-calendar" / "scripts" / "company_calendar.py"
 ROOMS = SKILLS / "company-meeting-room" / "scripts" / "meeting_room.py"
 SCAN_READER = SKILLS / "mailbox-scan" / "scripts" / "reader.py"
 DRM = SKILLS / "drm-office-read" / "scripts" / "read-drm.ps1"
-DRM_VALUES = "handler.json"                    # 감긴 문서 손이 내준 값 — 부르는 머리(`call`)와 받는 확장자(`handler`)
+DRM_VALUES = "handler.json"                    # 감긴 문서 손이 내준 값 — 받는 확장자(`handler`)
+# ⚠ 그 파일의 `call` 로 띄우지 않는다 — 사람 · 모델이 칠 머리라 스크립트 실행을 막아 둔 PC 에서 진다. 안에서 띄우는 손은 그 프로세스에서만 푼다
+DRM_CALL = ("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File")
 MAIL_S, ECM_S, DRM_S, READ_S, RULES_S = 120, 240, 240, 60, 300   # 회사 손 한 번의 시한(초): 메일 · 문서함 · 감긴 문서 · 일정과 주소록과 결재 · 사규 — 문서함은 회사에서 한 장에 40–50초 든다
 LOST_NAMED = 3                                 # 못 읽은 휴가 결재 가운데 제목을 대는 수
 NO_TIME = "시간이 모자랐습니다"
@@ -135,20 +137,21 @@ def drm_values() -> dict:
 
 
 def drm_text(path: pathlib.Path, out: pathlib.Path) -> str:
-    """감긴 문서를 이 PC 의 오피스로 푼 글 — 못 풀면 `CannotRead`."""
-    values = drm_values()
-    if path.suffix.lower() not in (values.get("handler") or {}) or not DRM.is_file():
+    """감긴 문서를 이 PC 의 오피스로 푼 글 — 못 풀면 그 손이 댄 까닭을 든 `CannotRead`."""
+    if path.suffix.lower() not in (drm_values().get("handler") or {}) or not DRM.is_file():
         raise O.CannotRead(f"{path.suffix or '확장자 없는'} 문서를 풀 손이 없다")
     out.mkdir(parents=True, exist_ok=True)
     try:
         with one_at_a_time():
-            subprocess.run([*values["call"], str(DRM), str(path), "-OutDir", str(out)], capture_output=True, timeout=DRM_S,
-                           stdin=subprocess.DEVNULL, **P.quiet())
+            done = subprocess.run([*DRM_CALL, str(DRM), str(path), "-OutDir", str(out)], capture_output=True, timeout=DRM_S,
+                                  stdin=subprocess.DEVNULL, **P.quiet())
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise O.CannotRead(f"감긴 문서를 못 풀었다({type(exc).__name__})") from exc
     got = sorted(out.glob("*.md"))
     if not got:
-        raise O.CannotRead("감긴 문서를 이 PC 의 오피스로 못 풀었다")
+        said = (decode(done.stdout) + "\n" + decode(done.stderr)).splitlines()       # 파일마다의 줄은 「[」로 선다 — 없으면 PowerShell 의 말 첫 줄이다
+        why = next((x for x in said if x.startswith("[")), next((x for x in said if x.strip()), f"종료 {done.returncode}"))
+        raise O.CannotRead(f"감긴 문서를 이 PC 의 오피스로 못 풀었다 — {cli.person_said(reason_in(why))[:200]}")
     return got[0].read_text(encoding="utf-8-sig", errors="replace")
 
 

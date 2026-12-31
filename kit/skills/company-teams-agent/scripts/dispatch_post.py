@@ -6,8 +6,9 @@
     post.say(sheet, text, reply_to)      # 그 파견의 방에 — 연습이면 지휘소에
     post.ask(sheet, text)                # 지휘소에 여쭌다. 선 글의 id 를 장부에 적어, 답장이 어느 여쭘의 것인지 안다
     post.tell(text, went)                # 지휘소에 하는 프로그램의 말
-    post.busy_with(sheet, doing)         # 앞의 말이 밀려 있지 않으면, 하고 있다고 그 방에 한마디
+    post.busy_with(sheet, doing)         # 앞의 말이 밀려 있지 않으면, 하고 있다고 그 방에 한마디. ``doing`` 은 대화가 적은 말, 없으면 ""
     post.midway(sheet, text, wanted)     # 일하는 도중의 한마디를 그 방에(연습이면 지휘소에) — 못 올려도 일은 가고, ``wanted()`` 가 거짓이 되면 버린다
+    post.enters(conv, bot, text, sheet)  # 방에 들어가며 하는 첫마디와 그림(``agent_entrance``) — 꾸밈이라 못 올려도 알리지 않는다. 소환이면 파견서가 아직 없다
     post.quiet() · post.close()          # 못 올린 말이 없나 · 한 번씩 올려 보고 끝낸다
 """
 
@@ -28,7 +29,7 @@ from teams_bot import face_name
 
 ASKS = "{name} · 「{room}」에서 여쭙니다.\n{text}"
 PRACTICE = "(연습 — 「{room}」에 올릴 {name}의 글입니다)\n{text}"
-SLOW = "하고 있습니다 — {doing}. 끝나면 여기에 올립니다."
+SLOW = "하고 있습니다{doing}. 끝나면 여기에 올립니다."
 
 
 def _face(sheet: Sheet) -> str:
@@ -66,12 +67,15 @@ class Post:
         self._voice.say(R.SELF_CHAT, text, went=went)
 
     def busy_with(self, sheet: Sheet, doing: str) -> None:
-        self._voice.say_if_idle(sheet.conv, _signed(sheet, SLOW.format(doing=doing)), bot=_face(sheet))
+        self._voice.say_if_idle(sheet.conv, _signed(sheet, SLOW.format(doing=f" — {doing}" if doing else "")), bot=_face(sheet))
 
     def midway(self, sheet: Sheet, text: str, wanted: Callable[[], bool]) -> None:
         if sheet.rehearsal:
             return self._voice.say(R.SELF_CHAT, PRACTICE.format(name=sheet.name, room=sheet.room, text=text), wanted=wanted, alone=True)
         self._voice.say(sheet.conv, _signed(sheet, text), went=functools.partial(self._stands, sheet.id), bot=_face(sheet), wanted=wanted, alone=True)
+
+    def enters(self, conv: str, bot: str, text: str, sheet: Sheet | None = None) -> None:
+        self._voice.say(conv, text, went=functools.partial(self._stands, sheet.id) if sheet else None, bot=bot, alone=True, trims=True)
 
     def _stands(self, id: str, ids: list[int], _wrong: list[str]) -> None:
         with B.edit(id) as state:

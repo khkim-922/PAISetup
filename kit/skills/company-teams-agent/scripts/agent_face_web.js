@@ -219,7 +219,7 @@ async function work(page, job) {
   const one = job.do === 'attach' ? attachOne : detachOne;
   for (const [i, room] of job.rooms.entries()) {
     const shut = await fresh(page, i === 0).then(() => null, e => e);
-    if (shut && i === 0) return { end: true, why: shut.message, unopened: !shut.login };      // 로그인이 끊긴 것은 다시 해도 같다
+    if (shut && i === 0) return { end: true, why: shut.message, unopened: !shut.login, login: !!shut.login };      // 로그인이 끊긴 것은 다시 해도 같다
     if (shut) throw shut;
     say({ room: room.conv, ...await one(page, job, room).catch(e => ({ done: null, why: `그 방을 다루다 멈췄다 — ${e.message}` })) });
   }

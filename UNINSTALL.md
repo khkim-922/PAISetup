@@ -216,6 +216,7 @@ Remove-Item -LiteralPath 'D:\paisetup-data' -Recurse -Force
 | `PreToolUse` | `shell-slip` · `lane-resume` · `lane-launch` |
 | `PostToolUse` | `shell-slip` · `utf8-bom` · `review-fix-note` |
 | `UserPromptSubmit` | `stall-note` |
+| `PreCompact` | `shell-slip` |
 
 ### 워드의 PDF 변환 안내
 

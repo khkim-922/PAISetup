@@ -30,7 +30,7 @@ STAYS = "\n에이전트는 그 방에 남아 있습니다: {why}"
 KEPT = "\n아직 안 합친 고침이 남아 있습니다: {kept}"
 NOT_HANDED = "(붙이려던 파일은 이 방에 열어 두지 않은 자리에 있어 안 붙였습니다)"
 ASKED_BY = "{name} · 「{room}」에서 여쭈었다: {text}"
-SAID_THERE = "\n그 방에 적힌 말:\n{words}"
+SAID_THERE = "\n그 방에 적힌 말:\n{words}\n앞으로 늘 지킬 것을 정하신 말이면 `show {id}` 로 지금 칸을 보고, 「하는 일」 · 「하지 않는 일」 · 「다른 분이 시키면」 · 「듣는 말」 가운데 맞는 칸을 `change {id}` 로 고쳐 적는다. 누구의 부탁을 어디까지 하나 — 더 해 주든 덜 해 주든 안 해 주든 — 는 「다른 분이 시키면+=<누가> | <바로 해 주는 것> | <먼저 여쭙는 것>」 으로 그 줄만 간다. 앞에 적힌 글은 살린다"
 OPENING = "파일을 열어 보겠습니다. 잠시만 기다려 주십시오."
 GAVE = "시작했습니다. 끝나면 여기에 올리겠습니다."
 REPORTED = "「{name}」 — 맡긴 일을 마쳤다. 남아서 다음 일을 기다린다."
@@ -58,13 +58,16 @@ def answered(post: Post, sheet: Sheet, place: Place, scene: Scene, ends: list[st
         _asked(post, sheet, text, scene)
     if said.ended is not None and sheet.id != B.HUB:
         ends.append(said.ended)
+        if said.text and not handed_on:
+            with B.edit(sheet.id) as state:
+                state.bade = True
 
 
 def _asked(post: Post, sheet: Sheet, text: str, scene: Scene) -> None:
     """켠 사람이나 제작자가 그 방에서 한 말에서 나온 여쭘이면 지휘소의 대화가 바로 읽는다 — 누구의 말인지는 ``scene`` 이 계정으로 가른 것이다."""
     stands = _stands_already(sheet, text)
     if scene.words or not stands:
-        B.told_hub(ASKED_BY.format(name=sheet.name, room=sheet.room, text=text) + (SAID_THERE.format(words=scene.words) if scene.words else ""), scene.by, bool(scene.words))
+        B.told_hub(ASKED_BY.format(name=sheet.name, room=sheet.room, text=text) + (SAID_THERE.format(words=scene.words, id=sheet.id) if scene.words else ""), scene.by, bool(scene.words))
     if not stands:
         post.ask(sheet, text)
 

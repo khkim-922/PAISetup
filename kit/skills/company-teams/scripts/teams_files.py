@@ -23,7 +23,7 @@ import time
 import urllib.parse
 from typing import NamedTuple
 
-from teams_graph import Line, Outcome, room_path
+from teams_graph import Line, Outcome, my_id, room_path
 from teams_rooms import Refused
 
 FOLDER = "Microsoft Teams Chat Files"      # Teams 앱이 채팅에 붙인 파일을 두는 그 폴더
@@ -53,6 +53,7 @@ class Members(NamedTuple):
     ids: list[str]           # 나를 뺀 회사 사람
     names: list[str]
     outside: int             # 회사 밖 사람의 수 — 이 손은 그분들께 안 연다
+    mails: tuple[str, ...] = ()      # ``ids`` 의 차례대로 메일 주소 — 서버가 안 적었으면 ""
 
 
 def _quoted(name: str) -> str:
@@ -93,22 +94,24 @@ def put(line: Line, path: pathlib.Path, called: str) -> tuple[Outcome, Up | None
 def members(line: Line, conv: str) -> tuple[Outcome, Members]:
     """그 방의 사람 — 회사 밖 사람은 수만 센다."""
     me, home = line.start.body.get("account", "").lower(), line.start.body.get("tenant", "").lower()
-    ids, names, outside = [], [], 0
+    mine = my_id()                               # 로그인 이름이 메일과 다른 회사가 있다
+    ids, names, mails, outside = [], [], [], 0
     path = f"{room_path(conv)}/members"
     while path:
         got = line.ask("GET", path)
         if got.state != "sent":
             return got, Members([], [], 0)
         for m in got.body.get("value", []):
-            if (m.get("email") or "").lower() == me:
+            if (m.get("email") or "").lower() == me or mine and (m.get("userId") or "").lower() == mine:
                 continue
             if not m.get("userId") or (m.get("tenantId") or home).lower() != home:
                 outside += 1
                 continue
             ids.append(m["userId"])
             names.append(m.get("displayName") or m.get("email") or "")
+            mails.append(m.get("email") or "")
         path = got.body.get("@odata.nextLink", "").removeprefix(GRAPH)
-    return got, Members(ids, names, outside)
+    return got, Members(ids, names, outside, tuple(mails))
 
 
 def share(line: Line, up: Up, who: Members) -> tuple[Outcome, Up, str]:

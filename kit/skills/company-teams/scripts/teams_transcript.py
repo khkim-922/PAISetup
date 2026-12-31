@@ -31,7 +31,7 @@ WHY = {
     "late": "회의가 끝난 지 한참인데 전사가 섰다는 글이 이 PC 에 없습니다 — Teams 에서 그 회의 채팅의 「요약」 탭을 열어 대화 기록이 있는지 봐 주세요",
     "not_organizer": "이 회의의 주최자가 아니라 전사를 받을 수 없습니다 — 주최자{organizer}께 전사를 부탁해 주세요",
     "blocked": "전사를 못 받았습니다({why}) — 다른 분이 연 회의면 주최자께 전사를 부탁하고, 내가 연 회의면 잠시 뒤 다시 시켜 주세요",
-    "login": "웹 Teams 의 회사 로그인이 끊겨 전사를 못 받았습니다({why}) — Edge 에서 https://teams.microsoft.com 을 열어 회사 계정으로 로그인한 뒤 다시 시켜 주세요",
+    "login": "전사를 못 받았습니다 — {why}",
     "stopped": "전사를 못 받았습니다({why})",
 }
 
@@ -52,13 +52,13 @@ def _not_ready(call: K.Call) -> Got:
 
 
 def _refused(call: K.Call, said: dict) -> Got:
-    """못 받은 답을 까닭으로 — 거절이 주최자가 아니라서인지 로그인이 풀려서인지는 그 회의를 누가 열었나가 가른다."""
+    """못 받은 답을 까닭으로 — 거절은 그 회의를 누가 열었나로 가르고, 로그인이 풀렸다는 것은 로그인 화면을 본 때(``login``)만 말한다."""
     blocked = said.get("status") in REFUSED
     if blocked and call.mine is False:
         return Got("not_organizer", WHY["not_organizer"].format(organizer=f"({call.organizer})" if call.organizer else ""))
     if blocked and call.mine is None:
         return Got("stopped", WHY["blocked"].format(why=said["why"]))
-    if said.get("login") or said.get("status") == REFUSED[0]:
+    if said.get("login"):
         return Got("login", WHY["login"].format(why=said["why"]))
     return Got("stopped", WHY["stopped"].format(why=said["why"]))
 

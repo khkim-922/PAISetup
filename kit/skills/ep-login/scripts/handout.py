@@ -21,7 +21,7 @@ HANDED_OUT = {
                       "people_mails", "people_of", "pick_start", "print_answer", "refuse_end", "refuse_foreign", "refuse_missing", "refuse_not_yet", "refuse_table_kind", "size",
                       "split_addresses", "stamp", "stamp_of", "start_usage", "table_file", "text_file", "text_lines", "today_word", "utf8_out", "weekday_help", "when_help",
                       "unique_columns", "word_answer", "write_doc", "refuse_shrinking", "Person.label"),
-    "ep_session.py": ("AppError", "AppSession", "Pace", "DOMINO_SERVER", "ECM_MAIN_PAGE", "ECM_URL", "FORM_TYPE", "NoNode",
+    "ep_session.py": ("AppError", "AppSession", "Pace", "DOMINO_SERVER", "ECM_MAIN_PAGE", "ECM_URL", "FORM_TYPE", "LinkWindow", "NoNode",
                       "NoSession", "NotOpened", "NotSeen", "OPENED_IN_ORDINARY", "OPENED_IN_SESSION", "ORDINARY_MISSING", "ORDINARY_STOOD", "OUT_BYTES", "PLAIN_UA", "Redirected", "Refusals", "SCREEN_ECM", "SCREEN_PORTAL", "SSO_FIELDS", "SSO_HANDOVER", "SSO_PAGES", "SessionExpired",
                       "ServerBusy", "SessionMissing", "TimedOut", "URI_COMPONENT_SAFE", "app_answer", "attach", "charset_of", "known_file", "last_fell", "load_jar", "open_for_person", "opener", "ordinary_fronts", "ordinary_login", "run_hand", "session_first", "session_path", "body_text", "slow", "squash", "sso_fields", "timed_out"),
     "data_root.py": ("data_home",),

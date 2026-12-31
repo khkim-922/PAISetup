@@ -18,7 +18,7 @@
 - LEAN 변증법 판 — 정 · 반 · 합이 더하기로 작용해 계획이 부푼다. 4 의 「반대 논리로 한 번 친다」 한 줄만 남기고, 합치기 대신 하나만
   남기고 걷는다
 - 내장 Plan 에이전트 · plan mode — 구현 단계 짜기와 승인 문이라 길을 겨루는 걸음이 없다
-- 이 저장소의 issue-write(완성형 · 갈래 칸) · agent-envelope(맡기기 계획) · adr-and-source-together(Considered Options) · report-plan
+- 이 저장소의 issue-write(완성형 · 설계 칸) · agent-envelope(맡기기 계획) · adr-and-source-together(Considered Options) · report-plan
   (보고 구성 관문) — 계획이 서기 앞이나 뒤를 든다. 이 스킬은 그 사이에 서고 그 스킬들을 좌표로만 든다
 
 ## 잰 것 (2026-11-10 · sonnet · skill-from-standard 의 measure.sh)

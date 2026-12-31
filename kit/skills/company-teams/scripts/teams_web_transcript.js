@@ -27,4 +27,4 @@ async function work(page, job) {
   return { status: got.status, login: false, why: got.status ? `전사 자리가 거절했다(${got.status})` : `전사 자리에 못 닿았다(${got.why || '답이 없다'})` };
 }
 
-finish(session(TOTAL_SECONDS, () => ({}), work), e => ({ status: 0, login: !!e.login, why: e.message }));
+finish(session(TOTAL_SECONDS, () => ({}), work), e => ({ status: 0, why: e.message }));

@@ -11,16 +11,16 @@
 ``Outcome.state`` 는 닫힌 낱말이고 사람에게 할 말은 ``say`` 가 짓는다:
 
 - ``sent`` 됐다(``body`` 는 서버의 답) · ``ok`` 붙었다
-- 안 갔다 — ``busy``(서버가 잠깐 미뤘다) · ``offline``(서버에 못 닿았다) · ``refused``(서버가 거절했다) · ``login``(로그인이 없거나 끊겼다) ·
+- 안 갔다 — ``busy``(서버가 잠깐 미뤘다) · ``offline``(망이 안 되거나 PC 가 바빠 못 붙었다 — 로그인은 그대로다) · ``refused``(서버가 거절했다) · ``login``(로그인이 없거나 끊겼다) ·
   ``consent``(그 묶음을 사람이 아직 허락하지 않았다) · ``module``(PowerShell 모듈이 없다) · ``broken``(보내기 전에 깨졌다)
 - ``unknown`` 갔는지 모른다 — 요청이 나간 뒤 답이 없거나 서버가 5xx 를 냈다. **다시 보내지 않는다** — 간 글은 못 거둔다
 
-- 로그인은 이 PC 의 PowerShell 모듈이 든다 — 토큰을 꺼내거나 받은 권한의 목록을 내지 않는다
-- 한 번 못 붙으면 까닭을 적은 표지(``login_needed`` · ``login_why``)를 세우고, 다음에 붙은 판이 걷는다. 사람 없이 도는 손은 표지가 서 있는 동안
-  보내지 않고, ``check`` 로만 다시 붙어 본다 — 로그인 창은 보이는 창이 있는 프로세스에서만 뜬다
+- 로그인은 이 PC 의 PowerShell 모듈이 든다 — 토큰을 꺼내거나 받은 권한의 목록을 내지 않는다. 모듈의 로그인 기록이 없으면 윈도에 든 회사 로그인으로 먼저 붙어 본다(``teams_graph.ps1``)
+- 못 붙으면 ``Line`` 이 스스로 잇는다 — 창 없이 다시 붙어 보고, 정말 끊겼거나 아직 안 받은 허락이면 로그인 창을 띄워 기다린 뒤 하던 일을 마저 한다. 부르는 쪽은 로그인을
+  따로 묻지 않는다. 답이 없던 창은 한 시간 안에 저절로 또 안 띄운다(``login`` 을 부르면 띄운다)
 - ⚠ 모듈은 한 번 못 붙으면 망 탓이라도 제 로그인 기록을 지우고, 기록이 없으면 창으로만 붙는다 — 붙을 때마다 기록을 따로 두었다가 없어졌으면
   돌려놓는다. 기록에는 어느 계정인가만 있고 토큰은 없다
-- 글 보내기(``send``) 밖의 묶음은 허락받은 뒤에만 청한다 — 안 받은 권한을 청하는 것이 곧 창이다. 그 묶음이 막혀도 글 보내기의 표지는 안 세운다
+- 글 보내기(``send``) 밖의 묶음은 허락받은 뒤에만 청한다 — 안 받은 권한을 청하는 것이 곧 창이다
 - 받은 허락은 붙을 때마다 서버의 답에서 읽어 적는다(``_learned``) — 다른 길로 이미 받은 것을 두고 사람에게 창을 띄우지 않는다
 """
 
@@ -57,21 +57,25 @@ OTHER_WAY = {              # 회사가 그 허락을 안 줄 때 — 묶음마�
     "room-apps": "회사가 이 허락을 안 주면 — 방에 와 있는 에이전트는 사람이 Teams 에서 그 방의 참가자 목록 「에이전트 및 봇」 으로 본다",
     "look-up": "회사가 이 허락을 안 주면 — 사람이 Teams 나 OneDrive 에서 그 파일을 찾아 이 PC 에 받아 주거나 채팅방에 올린다",
 }
-CONNECT_S = 30             # 조용히 붙기 — 모듈 싣기까지 몇 초면 된다. 넘으면 로그인 창이 떠 있는 것이다
+CONNECT_S = 30             # 조용히 붙는 걸음 하나 — 몇 초면 된다. 로그인에 들어간 뒤 넘으면 로그인 창이 떠 있는 것이다
+SLOW = "이 PC 가 바빠 Teams 에 붙는 도구가 제때 안 떴다"
 LOGIN_S = 280              # 사람이 로그인 창에서 고르고 치는 동안
+WINDOW_REST_S = 3600       # 답이 없던 로그인 창을 저절로 다시 띄우기까지
+WINDOW_LOOK_S = 1          # 다른 손의 로그인 창이 끝났나 보는 사이
 ALL_S = 540                # 창을 여럿 띄우게 돼도 이 안에 끝낸다 — 부르는 도구의 시한이 10 분이다
 ANSWER_S = 60              # 요청 하나의 답 — 큰 파일을 싣는 줄은 부르는 쪽이 늘린다
 SLACK_S = 15               # 셸이 제 시한에 걸려 그 말을 낼 틈
 SENDING = "sending"        # teams_graph.ps1 이 요청을 내기 직전에 내는 표지 줄
+CONNECTING = "connecting"  # 로그인에 들어가기 직전에 내는 표지 줄
 MODULE = "Microsoft.Graph.Authentication"
 KEPT = "login-record.json"      # 모듈의 로그인 기록을 따로 둔 것
 SAID = {
     "ok": "Teams 보내기에 붙었다",
     "sent": "보냈다",
     "busy": "서버가 잠깐 요청을 미뤘다. 조금 뒤 다시 부른다",
-    "offline": "서버에 닿지 못했다. 네트워크를 보고 다시 부른다",
+    "offline": "지금 Teams 서버에 못 붙었다. 로그인이 끊긴 것은 아니다 — 네트워크를 보고 조금 뒤 다시 부른다",
     "refused": "서버가 거절했다",
-    "login": "Teams 보내기의 회사 계정 로그인이 없거나 끊겼다. 사람에게 알리고 company_teams.py login 을 부른다(로그인 창이 뜬다). 그 창이 "
+    "login": "회사 계정 로그인이 없거나 끊겼다 — 이 PC 에 뜨는 로그인 창에서 마쳐야 한다. 사람에게 알리고 company_teams.py login --for all 을 부른다(그 창이 뜬다). 그 창이 "
              "안 되면 사람이 Windows PowerShell 에서 Connect-MgGraph -Scopes ChatMessage.Send -ContextScope CurrentUser 를 친다",
     "consent": "이 일에는 글 보내기와 따로 회사 계정의 허락이 한 번 든다. 사람에게 알리고 company_teams.py login --for all 을 부른다(창이 뜬다 — 다른 일에 드는 "
                "허락까지 한 번에 받는다)",
@@ -80,6 +84,7 @@ SAID = {
     "broken": "보내기 전에 멈췄다",
     "unknown": "갔는지 모른다 — 다시 보내지 말고 그 방을 먼저 본다(간 글은 1 분 안에 read 에 뜬다)",
 }
+SIGN_IN = "PC 에 뜬 회사 계정 로그인 창에서 로그인을 마쳐 주셔야 합니다. 창이 없으면 PC 의 AI 에게 「Teams 로그인 이어 줘」라고 하시면 다시 뜹니다"
 WHY_CHARS = 300
 
 
@@ -95,10 +100,15 @@ class Outcome(NamedTuple):
         return (SAID | (other or {}))[self.state].format(self.ability) + (f" ({self.why})" if self.why else "")
 
 
-# ── 로그인 표지 · 허락의 기록 ───────────────────────────────────────────────
+def sign_in(state: str) -> str:
+    """로그인이나 허락이 없어 못 한 일이면 채팅방의 사람에게 할 말."""
+    return SIGN_IN if state in ("login", "consent") else ""
+
+
+# ── 로그인 창 · 허락의 기록 ───────────────────────────────────────────────
 
 def home() -> pathlib.Path:
-    """보내기 로그인의 표지가 사는 폴더 — Teams 에이전트의 자료도 여기 있다."""
+    """허락의 기록이 사는 폴더 — Teams 에이전트의 자료도 여기 있다."""
     local = pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home())
     d = data_home("company-teams-ai", local / "company-teams-ai")
     d.mkdir(parents=True, exist_ok=True)
@@ -110,20 +120,34 @@ def room_path(conv: str) -> str:
     return f"chats/{urllib.parse.quote(conv, safe=':@')}"
 
 
-def _flag() -> pathlib.Path:
-    return home() / "login-needed"
-
-
-def login_needed() -> bool:
-    return _flag().exists()
-
-
-def login_why() -> str:
-    """로그인이 끊겼다고 본 까닭 — 끊기지 않았으면 빈 글자."""
+def window_rests(name: str) -> bool:
+    """그 로그인 창이 얼마 전에 떴고 아직 답을 못 받았나 — 저절로 띄우는 손은 그동안 또 띄우지 않는다."""
     try:
-        return _flag().read_text(encoding="utf-8")
+        return time.time() - (home() / f"{name}-window").stat().st_mtime < WINDOW_REST_S
     except FileNotFoundError:
-        return ""
+        return False
+
+
+def window_said(name: str, answered: bool, holder: str = "") -> None:
+    """그 로그인 창에서 로그인이 섰다(``answered`` 참) · 아직이다(거짓)고 적는다. ``holder`` 는 창이 떠 있는 동안 그 창을 쥔 손이고, 닫혔으면 빈 글자다."""
+    at = home() / f"{name}-window"
+    if answered:
+        at.unlink(missing_ok=True)
+    else:
+        at.write_text(holder, encoding="ascii")
+
+
+def _me() -> str:
+    return f"{os.getpid()}-{threading.get_ident()}"
+
+
+def _window_elsewhere() -> bool:
+    """다른 손이 띄운 로그인 창이 지금 떠 있나 — 그동안 붙어 보면 그 창에서 하는 로그인을 옛 기록으로 덮는다."""
+    at = home() / "login-window"
+    try:
+        return at.read_text(encoding="ascii") not in ("", _me()) and time.time() - at.stat().st_mtime < LOGIN_S + CONNECT_S
+    except FileNotFoundError:
+        return False
 
 
 def record_at() -> pathlib.Path:
@@ -155,6 +179,19 @@ def _lend_record() -> None:
         _copied(home() / KEPT, record_at())
 
 
+def _last_account() -> str:
+    """앞에 붙었던 계정의 열쇠 — 붙은 적이 없으면 빈 글자."""
+    try:
+        return json.loads((home() / KEPT).read_text(encoding="utf-8"))["homeAccountId"]
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
+def my_id() -> str:
+    """붙은 계정의 회사 계정 번호 — 붙은 적이 없으면 빈 글자."""
+    return _last_account().partition(".")[0].lower()
+
+
 def _consents() -> dict[str, str]:
     """묶음 → 빈 글자(허락받았다) · 마지막에 막힌 까닭. 없는 묶음은 물은 적이 없다."""
     try:
@@ -165,6 +202,10 @@ def _consents() -> dict[str, str]:
 
 def _noted(ability: str, why: str) -> None:
     (home() / "consents.json").write_text(json.dumps({**_consents(), ability: why[:WHY_CHARS]}, ensure_ascii=False), encoding="utf-8")
+
+
+def _forgotten(ability: str) -> None:
+    (home() / "consents.json").write_text(json.dumps({a: why for a, why in _consents().items() if a != ability}, ensure_ascii=False), encoding="utf-8")
 
 
 def _learned(granted: list[str]) -> None:
@@ -180,19 +221,21 @@ def never_asked() -> list[str]:
     return [a for a in ABILITIES if a != "send" and a not in known]
 
 
-_LOOKED = threading.Event()      # 이 프로세스가 받은 허락을 서버에서 한 번 읽었다
+_LOOKED = threading.Event()      # 이 프로세스가 받은 허락을 서버에서 읽었고, 그 뒤로 막힌 것이 없다
 _ONE = threading.Lock()
 
 
 def unasked(*abilities: str) -> Outcome | None:
-    """사람이 아직 허락하지 않은 묶음이 있으면 그 말. 적어 둔 것이 없으면 프로세스마다 한 번 창 없이 붙어, 다른 길로 이미 받았는지 본다."""
+    """사람이 아직 허락하지 않은 묶음이 있으면 그 말. 적어 둔 것이 없으면 창 없이 한 번 붙어 이미 받았는지 본다 — 그 뒤로는 허락이 새로 막힌 때만 다시 본다."""
     stop = _not_noted(*abilities)
-    if not stop or login_needed():
-        return stop
+    if not stop:
+        return None
     with _ONE:
         if not _LOOKED.is_set():
+            got = check()
+            if got.state != "ok":      # 못 붙은 것이지 허락이 없는 것이 아니다
+                return got
             _LOOKED.set()
-            check()
     return _not_noted(*abilities)
 
 
@@ -211,7 +254,7 @@ class Shell:
 
     def __init__(self, mode: str, scopes: str, answer_s: int, flags: int):
         # PowerShell 7 에서 물려받은 모듈 자리는 5.1 이 못 싣는 판을 가리킨다 — 빼면 5.1 이 제 자리를 짓는다
-        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"} | {"TEAMS_GRAPH_ACCOUNT": _last_account()}
         known = ",".join(dict.fromkeys(s for group in ABILITIES.values() for s in group))
         self.proc = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPT), mode, scopes, str(answer_s), known],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, creationflags=flags)
@@ -247,12 +290,18 @@ class Shell:
 
 
 class Line:
-    """붙은 줄 하나 — ``with`` 로 열고, 나올 때 셸을 끝낸다. ``start`` 는 붙은 결과다."""
+    """붙은 줄 하나 — ``with`` 로 열고, 나올 때 셸을 끝낸다. ``start`` 는 붙은 결과다. ``run`` 은 로그인이나 허락이 없으면 창으로 이어 한 번 더 붙는다."""
 
     def __init__(self, *abilities: str, answer_s: int = ANSWER_S, mode: str = "run", connect_s: float = CONNECT_S, flags: int | None = None):
         self.abilities, self.answer_s, self.connect_s, self.mode, self.shell = abilities, answer_s, connect_s, mode, None
         self.late = False                      # 시한까지 안 붙었다 — 창을 띄운 줄이면 사람이 아직 안 누른 것이다
-        self.start = (unasked(*abilities) if mode != "login" else None) or self._open(subprocess.CREATE_NO_WINDOW if flags is None else flags)
+        self.flags = subprocess.CREATE_NO_WINDOW if flags is None else flags
+        while mode == "run" and _window_elsewhere():
+            time.sleep(WINDOW_LOOK_S)
+        self.start = self._joined()
+        lost = self.start.state == "login" or self.start.state == "consent" and not self.start.why      # 까닭이 적힌 허락은 앞서 막힌 것이라 저절로 다시 안 청한다
+        if mode == "run" and lost and login(*abilities, asked=False).state == "ok":
+            self.start = self._joined()
 
     def __enter__(self) -> Line:
         return self
@@ -261,15 +310,20 @@ class Line:
         if self.shell:
             self.shell.close()
 
-    def _open(self, flags: int) -> Outcome:
+    def _joined(self) -> Outcome:
+        return (unasked(*self.abilities) if self.mode == "run" else None) or self._open()
+
+    def _open(self) -> Outcome:
         if self.mode != "login":
             _lend_record()
-        self.shell = Shell(self.mode, ",".join(s for a in self.abilities for s in ABILITIES[a]), self.answer_s, flags)
-        said, sending, over = self._heard(self.connect_s)
+        self.shell = Shell(self.mode, ",".join(s for a in self.abilities for s in ABILITIES[a]), self.answer_s, self.flags)
+        said, mark, over = self._heard(self.connect_s)
         self.late = over
-        got = Outcome("login", "시간 안에 안 붙었다") if over else _outcome(said, sending, over)
+        if over:
+            got = Outcome("login", "시간 안에 안 붙었다") if mark == CONNECTING else Outcome("offline", SLOW)
+        else:
+            got = _outcome(said, False, over)
         if got.state == "ok":
-            _flag().unlink(missing_ok=True)
             _keep_record()
             _learned([*got.body.get("granted", []), *(s for a in self.abilities for s in ABILITIES[a])])
         elif over:
@@ -277,27 +331,32 @@ class Line:
         return self._told(got)
 
     def _told(self, got: Outcome) -> Outcome:
-        """로그인이 끊긴 것을 남긴다 — 글 보내기만 청한 줄이면 표지, 다른 묶음도 청한 줄이면 그 허락을 지우고 그 묶음을 다시 허락받게 한다."""
+        """못 붙은 것이 로그인 탓인가 허락 탓인가를 가른다 — 글 보내기로는 붙는데 이 줄이 못 붙었으면 허락 탓이다. 창에서도 막혔거나 서버가
+        거절한 허락은 까닭을 적어 두고, 받아 둔 허락으로 못 붙은 것은 그 사이 풀린 것이라 다시 청하게 기록을 지운다."""
         extra = [a for a in self.abilities if a != "send"]
-        if got.state != "login":
+        if got.state != "login" or not extra or self.late and self.mode == "login":
             return got
-        if not extra:
-            _flag().write_text(got.why or "까닭을 안 댔다", encoding="utf-8")
+        if (now := check()).state != "ok":
+            return now
+        blocked = self.mode == "login" or bool(got.status)
         for a in extra:
-            _noted(a, got.why or "로그인이 끊겼다")
-        return got._replace(state="consent", ability=extra[0]) if extra and self.mode != "login" else got
+            if blocked:
+                _noted(a, got.why or "까닭을 안 댔다")
+            else:
+                _forgotten(a)
+        return got if self.mode == "login" else Outcome("consent", got.why if blocked else "", got.status, ability=extra[0])
 
-    def _heard(self, seconds: float) -> tuple[str, bool, bool]:
-        """(JSON 줄, 그 앞에 요청이 나갔나, 시한을 넘겼나) — 줄 없이 끝났으면 빈 글자."""
-        sending = False
+    def _heard(self, seconds: float) -> tuple[str, str, bool]:
+        """(JSON 줄, 그 앞에 마지막으로 온 표지 줄, 시한을 넘겼나) — 줄 없이 끝났으면 빈 글자. 시한은 줄마다 새로 잰다."""
+        mark = ""
         try:
             while (line := self.shell.next(seconds)) is not None:
                 if line.startswith("{"):
-                    return line, sending, False
-                sending = sending or line == SENDING
+                    return line, mark, False
+                mark = line
         except queue.Empty:
-            return "", sending, True
-        return "", sending, False
+            return "", mark, True
+        return "", mark, False
 
     def ask(self, method: str, path: str, body: dict | None = None, *, send: str = "", save: str = "") -> Outcome:
         """요청 하나 — ``send`` 는 본문으로 올릴 파일, ``save`` 는 답을 받아 둘 자리다. 앞 요청이 답 없이 끝난 줄은 더 묻지 않는다."""
@@ -305,11 +364,11 @@ class Line:
             return self.start
         job = {"method": method, "path": path, "body": body is not None, "send": send, "save": save}
         self.shell.write(json.dumps(job), *([json.dumps(body)] if body is not None else []))
-        said, sending, over = self._heard(self.answer_s + SLACK_S)
+        said, mark, over = self._heard(self.answer_s + SLACK_S)
         if not said:
             self.start = Outcome("broken", "앞 요청이 답 없이 끝났다")
             self.shell.kill()
-        return self._told(_outcome(said, sending, over))
+        return self._told(_outcome(said, mark == SENDING, over))
 
 
 def _outcome(said: str, sending: bool, over: bool) -> Outcome:
@@ -346,17 +405,24 @@ def _body(text: str) -> dict:
 
 
 def check() -> Outcome:
+    if _window_elsewhere():
+        return Outcome("login", "로그인 창이 떠 있다")
     with Line("send", mode="check") as line:
         return line.start
 
 
-def login(ability: str = "send") -> Outcome:
-    """사람 앞의 창에서 붙는다. 창 없이 먼저 붙어 보고, 로그인이 정말 없거나 허락을 안 받았을 때만 띄운다. 글 보내기 밖의 묶음은 받은 허락이나 막힌 까닭을 적어 둔다."""
-    got = check()
-    if got.state not in ("ok", "login") or got.state == "ok" and (ability == "send" or not _not_noted(ability)):
+def login(*abilities: str, asked: bool = True) -> Outcome:
+    """사람 앞의 창에서 붙는다. 창 없이 먼저 붙어 보고, 로그인이 정말 없거나 허락을 안 받았을 때만 띄운다. ``asked`` 가 거짓이면 사람이 시킨 것이 아니라 하던 일이 막혀
+    저절로 잇는 것이다 — 답이 없던 창은 얼마 동안 또 안 띄우고, 앞서 막힌 허락은 다시 안 청한다."""
+    got, known = check(), _consents()
+    wanted = [a for a in abilities if asked or not known.get(a)]
+    stop = _not_noted(*wanted)
+    if got.state not in ("ok", "login") or got.state == "ok" and not stop:
         return got
+    if not asked and window_rests("login"):
+        return stop if got.state == "ok" else got
     _ready_for_window(got)
-    return _window(ability)[0]
+    return _window(*wanted)[0]
 
 
 def login_all() -> dict[str, Outcome]:
@@ -396,5 +462,7 @@ def _ready_for_window(got: Outcome) -> None:
 
 def _window(*abilities: str, seconds: float = LOGIN_S) -> tuple[Outcome, bool]:
     """창 하나 — (붙은 결과, 답 없이 시한을 넘겼나)."""
+    window_said("login", False, _me())
     with Line(*dict.fromkeys(("send", *abilities)), mode="login", connect_s=min(seconds, LOGIN_S), flags=subprocess.CREATE_NEW_CONSOLE) as line:
+        window_said("login", line.start.state == "ok")
         return line.start, line.late

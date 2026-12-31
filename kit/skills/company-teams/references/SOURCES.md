@@ -56,6 +56,10 @@
   `catch` → `LogoutAsync`), 파일이 없으면 창 없이 붙어 보지 않고 바로 로그인 창으로 간다 — 상류 이슈 [#3940](https://github.com/microsoftgraph/msgraph-sdk-powershell/issues/3940).
   상류가 고친 판만 받게 되면 `teams_graph.py` 의 기록 돌려놓기를 걷는다
 - 파일이 있는 채로 창에서 다른 계정으로 로그인하면 그 파일은 옛 계정 그대로다
+- 망 · 로그인 서버가 잠깐 안 되면 윈도의 계정 관리자는 `IsRetryable` 이 참인 예외를 낸다([WamAdapters.cs](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/blob/main/src/client/Microsoft.Identity.Client.Broker/WamAdapters.cs)) —
+  `WebException` 이 아니라, 그것만 보면 로그인이 끊긴 것으로 읽힌다
+- 기록이 없어도 윈도에 든 계정(`PublicClientApplication.OperatingSystemAccount`)으로 창 없이 토큰을 받을 수 있다. 받아지면 그 계정으로 기록을 적어 모듈이 창 없이 붙게 한다(`teams_graph.ps1` 의
+  `Use-WindowsLogin`). 기록의 칸은 [AuthenticationRecord.cs](https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/core/Azure.Core/src/Identity/AuthenticationRecord.cs) 의 것이다. 회사 계정이 없는 집 PC 의 진짜 계정 관리자는 1 초 안에 「없다」고 답한다
 
 집 PC 에서 가짜 모듈로 잰 것 — 실물 PowerShell 5.1 이 한글 · 줄바꿈 · `<` · `&` · `"` · 이모지가 든 본문을 그대로 넘기고, 응답 429 · 503 ·
 400 · 401 · 끊김 · 시한 · 모듈 없음이 손의 상태 낱말로 갈린다.
@@ -214,7 +218,8 @@
 - 남이 주최한 회의의 옵션 화면이 무엇을 보이는지 — 손은 주최자 자리에 늘 내 계정을 넣고, 「권한이 없습니다」가 서면 주최자가 아니라고 읽는다
 - 옵션 화면을 연 처음에 자동 기록 칸이 바로 보이는지, 탭을 눌러야 서는지와 그 탭의 요소 꼴 — 손은 칸이 안 보이면 그 글자의 탭을 눌러 본다
 - 웹 Teams 의 storage 에 `"oid"` · `"tid"` 를 하나씩만 든 값이 내 계정의 것뿐인지 — 손은 처음 나온 짝을 내 계정으로 본다
-- 두고 쓰는 Edge 프로필(`web-edge`)의 로그인이 끊겼을 때 사람이 평소 Edge 에서 로그인하면 함께 풀리는지 — 손은 그렇게 하시라고 말한다. 새 프로필이 입력 없이 로그인된 것은 쟀다
+- 두고 쓰는 Edge 프로필(`web-edge`)이 로그인을 물을 때 `login --for web` 이 띄운 창에서 로그인하면 그 뒤의 판이 창 없이 들어가는지 · 계정 고르기 화면이 옵션 화면에서 잰 꼴과 같은지
+- 로그인 기록이 없을 때 윈도에 든 회사 로그인으로 적은 기록으로 모듈이 창 없이 붙는지 — 안 붙으면 지금까지처럼 창이 뜬다
 - 남이 주최한 회의의 `amsTranscript` 가 받히는지, 막히면 어떤 값(401 · 403)이 오는지 — 손은 그 둘을 「주최자가 아니라 막혔다」로 읽는다
 - 한 통화 안에서 기록을 껐다 다시 켜면 녹화 글과 전사가 몇 벌 서는지 — 손은 마지막 `Success` 글의 전사 하나를 받는다
 - 전사의 0 초가 어느 때인지 — 기록이 돌기 시작한 글(`Initial`)이 선 때로 본다

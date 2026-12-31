@@ -17,7 +17,7 @@
     python -X utf8 -I company_teams.py record-auto <방 | 참가 링크>               # 내가 주최한 회의의 자동 기록(전사)을 미리 켠다
     python -X utf8 -I company_teams.py join <참가 링크>                           # 사람의 Teams 앱에 참가 화면을 띄운다 — 들어가는 단추는 사람이
     python -X utf8 -I company_teams.py join --title <제목> --start <시작> --end <끝>   # 링크를 모르면 — 내 일정에 선 그 회의(남이 연 것도)
-    python -X utf8 -I company_teams.py login [--for all | files | new-chat | sections | room-apps | look-up]   # 회사 계정 로그인 · 허락 창을 띄운다 — all 은 아직 안 받은 것을 한 번에
+    python -X utf8 -I company_teams.py login [--for all | web | files | new-chat | sections | room-apps | look-up]   # 회사 계정 로그인 · 허락 창을 띄운다 — all 은 아직 안 받은 것을 한 번에
 
 내는 것 — 표준 출력에 JSON 하나(``OUT_BYTES`` 를 안 넘는다 · 넘치면 오래된 줄부터 덜고 ``more`` 에 이어 읽는 길을 댄다). 앱이 밖으로
 싸 둔 큰 값(아주 긴 글)은 안 풀고 ``unread_values`` 에 그 수를 댄다.
@@ -368,9 +368,8 @@ def cmd_post(a, ms, rooms) -> dict:
     text = text_of(a)
     original = message_at(conv, a.message, ms) if a.cmd == "reply" else None
     uploads = bool(S.cargo(named(a.file)).files or a.ecm_file)      # 못 보낼 파일은 문서함을 열기 전에 여기서 멈춘다
-    stop = G.unasked("files") if a.ecm_file else None
-    links = [] if stop else [E.link_of(k) for k in a.ecm]
-    got = S.Sent(stop, conv) if stop else S.send(
+    links = [E.link_of(k) for k in a.ecm]
+    got = S.send(
         conv, text, original.id if original else 0, files=[*named(a.file), *(E.file_of(k, a.ai_ok) for k in a.ecm_file)],
         links=links, people=ids_in(conv, ms, rooms), first=first)
     out = {"ok": got.state == "sent", "room": got.conv, "to": to, "sent": done(got.state)}
@@ -564,9 +563,16 @@ def organizer_of(room: str) -> str:
         return ""
 
 
+WEB = "web"
+WEB_SAID = {"login": "창에서 로그인을 마치지 않았다 — 사람이 하실 수 있을 때 다시 부른다", "broken": "웹 Teams 를 못 열었다. 로그인 탓은 아니다 — {why}"}
+
+
 def login(ability: str) -> dict:
     if ability == G.ALL:
         return login_all()
+    if ability == WEB:
+        got = W.let_in()
+        return {"ok": True, "next": "웹 Teams 에 들어간다 — 막혔던 일을 다시 한다"} if got.state == "ok" else {"ok": False, "error": WEB_SAID[got.state].format(why=got.why)}
     got = G.login(ability)
     ok = got.state == "ok"
     return {"ok": ok, "next" if ok else "error": got.say() + (f". {G.OTHER_WAY[ability]}" if not ok and ability in G.OTHER_WAY else "")}
@@ -643,7 +649,7 @@ def parser() -> argparse.ArgumentParser:
     j.add_argument("--start", help=f"그 줄의 시작 — {STAMP_HELP}")
     j.add_argument("--end", help="그 줄의 끝")
     g = sub.add_parser("login", help="회사 계정의 로그인 · 허락 창을 띄우고 사람이 끝내기를 기다린다(5 분까지 · --for all 은 10 분까지). 이미 받은 허락이면 창이 안 뜬다")
-    g.add_argument("--for", dest="ability", choices=(*G.ABILITIES, G.ALL), default="send", help="all 아래 것 가운데 안 받은 것을 창 하나로(회사가 하나라도 막으면 하나씩 다시) · send 글 보내기(기본) · files 파일 붙이기와 받기 · new-chat 새 1:1 방 · sections 채팅 목록의 구역 · room-apps 방에 깔린 앱 읽기 · look-up OneDrive · 팀 사이트의 파일 찾기")
+    g.add_argument("--for", dest="ability", choices=(*G.ABILITIES, G.ALL, WEB), default="send", help="web 웹 Teams 의 로그인(글 지우기 · 회의 보내기와 고치기 · 전사 · 자동 기록 · 에이전트를 방에 붙이기가 쓴다) · all 아래 것 가운데 안 받은 것을 창 하나로(회사가 하나라도 막으면 하나씩 다시) · send 글 보내기(기본) · files 파일 붙이기와 받기 · new-chat 새 1:1 방 · sections 채팅 목록의 구역 · room-apps 방에 깔린 앱 읽기 · look-up OneDrive · 팀 사이트의 파일 찾기")
     return p
 
 

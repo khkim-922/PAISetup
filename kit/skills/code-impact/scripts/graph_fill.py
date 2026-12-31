@@ -8,7 +8,7 @@
 fill — graphify 의 그래프를 되살린 위에서 처음부터 판정한다: 앞 판에 우리가 더한 노드 · 간선은 빼고, 앞 판에 걷은 간선은 부르는
   파일이 그대로면 돌려놓는다(파일이 바뀌었으면 graphify 가 새로 낸 간선이 답이다). 몇 번을 돌려도 같은 그래프가 되고, 증명이 더
   서지 않는 걷음은 저절로 돌아온다.
-  더하는 것 — 파이썬: 곁 모듈(부르는 파일과 같은 폴더의 .py)을 `import 모듈 [as A]` 로 실어 `A.f()` · `A.C()` · `A.C.m()` 로 부르는
+  더하는 것 — 파이썬: 곁 모듈(부르는 파일과 같은 폴더의 .py. 거기 없으면 저장소에 그 이름의 .py 가 하나뿐일 때 그것 — `module_file`)을 `import 모듈 [as A]` 로 실어 `A.f()` · `A.C()` · `A.C.m()` 로 부르는
     자리와 `from 모듈 import f [as g]` 로 실어 `g()` · `C.m()` 로 부르는 자리. 부르는 함수가 그 이름을 매개변수 · 지역 이름으로 다시
     묶어도 더한다 — 모듈을 같은 이름으로 넘겨받는 꼴(`def f(args, inbox)`)이 흔하다. 맨 위 문장(`if __name__` 갈래 · lambda 안)의
     부름은 파일 노드에서 단다 — graphify 는 맨 위 문장의 부름을 잇지 않는다. 맨 위 문장이 같은 파일의 함수를 부르거나 값으로
@@ -69,6 +69,7 @@ import pathlib
 import re
 import sys
 import unicodedata
+from collections.abc import Iterable
 from typing import NamedTuple
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I 로 돌면 이 폴더가 sys.path 에 없다 — 곁의 graph_shape 를 싣는다
@@ -80,7 +81,7 @@ from graph_shape import CALL_RELATIONS, CHECK_RELATION, CONFIDENCE, DOOR_RELATIO
 ORIGIN = "code-impact-fill"          # 우리가 더한 간선의 `_origin` — 다음 판이 이 값으로 제 것을 걷는다
 RECORD_NAME = "graph-fill.json"      # 걷은 간선 · 더한 간선의 기록. graph.json 곁에 산다
 NOT_FILLED = ("class 가 적히지 않은 객체의 메서드 부름(꼬리표 없는 매개변수 · `x = C(...)` 한 번이 아닌 이름 · `C(...).m()` · 물려받은 메서드) · "
-              "메서드를 값으로 넘기는 자리(`Timer(s, self._wall)`) · 실행 중에 sys.path 를 고쳐 싣는 다른 폴더의 모듈 · 표(사전)로 골라 부르는 함수 · "
+              "메서드를 값으로 넘기는 자리(`Timer(s, self._wall)`) · 같은 이름의 파일이 둘 넘는 다른 폴더의 모듈 · 표(사전)로 골라 부르는 함수 · "
               "파워셸 · 셸 · 자바스크립트에서 한 정의로 못 정한 이름(같은 이름이 함께 실린 파일 · 한 페이지에 여럿 있다 · 변수 경로로 실었다 · "
               "화면 검사가 부른 이름의 정의가 페이지마다 다르다 — `$`) · 자바스크립트의 메서드 부름(`zone.add()` · `this.m()`) · "
               "변수 · 표에 담았다 꺼내 부르는 함수(`const g = f` · `T[k]()` · 부름의 인자가 아닌 객체 `{k: f}`) · 부름 결과를 담은 이름(`const f = debounce(g)`) · "
@@ -187,6 +188,24 @@ def caller_print(file_of: dict, prints: dict, e: dict) -> str | None:
     return prints.get(file_of.get(e.get("source")))
 
 
+def module_files(rels: Iterable[str]) -> dict:
+    """{모듈 이름: 그 이름의 .py 경로들}."""
+    out: dict = {}
+    for rel in rels:
+        out.setdefault(rel.rsplit("/", 1)[-1].removesuffix(".py"), []).append(rel)
+    return out
+
+
+def module_file(rel: str, name: str, files: dict) -> str:
+    """``rel`` 이 ``import name`` 으로 싣는 파일 — 같은 폴더의 것이 먼저고, 없으면 저장소에 하나뿐인 그 이름의 파일이다(스킬은 서로의 폴더를 sys.path 에
+    넣고 싣는다). 둘 넘게 있거나 표준 라이브러리의 이름이면 못 정해 빈 글자."""
+    beside = f"{rel.rsplit('/', 1)[0]}/{name}.py" if "/" in rel else f"{name}.py"
+    there = files.get(name, [])
+    if beside in there:
+        return beside
+    return there[0] if len(there) == 1 and name not in sys.stdlib_module_names else ""
+
+
 def module_defs(tree: ast.Module) -> dict:
     """한 모듈이 맨 위에 둔 이름 {`f` · `C` · `C.m`: 정의 줄}. 안쪽 def 와 맨 위가 아닌 정의는 안 든다."""
     table = {}
@@ -221,19 +240,17 @@ def module_bound(tree: ast.Module) -> set:
 
 def resolve_calls(trees: dict, defs: dict, sites: dict | None = None) -> list:
     """곁 모듈을 거쳐 부르는 자리와 맨 위 문장이 같은 파일의 정의를 부르는 자리 — (부르는 파일, 감싼 def 들의 줄(안쪽부터 · 맨 위 문장이면 빈 튜플),
-    불린 파일, 불린 정의 줄, 부른 줄, 꼴) 목록. `defs` 는 파일마다 `module_defs` 의 답이다. 곁 모듈은 부르는 파일과 같은 폴더의
-    `<모듈>.py` 다 — 스크립트로 돌 때 파이썬이 먼저 찾는 자리라 이름만으로 정해진다. 모듈 밖(맨 위 정의가 아닌 것) · 상대 import ·
+    불린 파일, 불린 정의 줄, 부른 줄, 꼴) 목록. `defs` 는 파일마다 `module_defs` 의 답이다. 실은 이름이 어느 파일인가는
+    `module_file` 이 정한다. 모듈 밖(맨 위 정의가 아닌 것) · 상대 import ·
     점이 든 모듈 이름은 풀지 않는다. 맨 위 문장의 같은 파일 부름(`if __name__` 갈래의 `main()` · `run()`)은 그 이름을 맨 위에서
     def · class 말고 다른 꼴로 묶지 않았을 때만 잇는다 — graphify 는 맨 위 문장의 부름을 잇지 않는다. 함수 안의 이름 찾기는
     `scoped_calls` 가 하고, `sites` 를 주면 거기에 이름 자리마다의 답을 담는다."""
-    out = []
+    out, files = [], module_files(defs)
     for rel, tree in trees.items():
-        folder = rel.rsplit("/", 1)[0] + "/" if "/" in rel else ""
         imports = [n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))]
-        aliases = {(a.asname or a.name): f"{folder}{a.name}.py" for n in imports if isinstance(n, ast.Import)
-                   for a in n.names if f"{folder}{a.name}.py" in defs}
-        froms = {(a.asname or a.name): (f"{folder}{n.module}.py", a.name) for n in imports
-                 if isinstance(n, ast.ImportFrom) and not n.level and f"{folder}{n.module}.py" in defs for a in n.names}
+        aliases = {(a.asname or a.name): at for n in imports if isinstance(n, ast.Import) for a in n.names if (at := module_file(rel, a.name, files))}
+        froms = {(a.asname or a.name): (at, a.name) for n in imports
+                 if isinstance(n, ast.ImportFrom) and not n.level and (at := module_file(rel, n.module, files)) for a in n.names}
         own = {k for k in defs.get(rel, {}) if "." not in k} - module_bound(tree)
 
         def visit(node: ast.AST, owners: tuple, hidden: frozenset, rel: str = rel, aliases: dict = aliases, froms: dict = froms,
@@ -265,7 +282,7 @@ def resolve_calls(trees: dict, defs: dict, sites: dict | None = None) -> list:
                                 if isinstance(a, ast.Name) and a.id in mine])
                 visit(child, here, inner)
         visit(tree, (), frozenset())
-        out.extend(scoped_calls(rel, tree, trees, sites))
+        out.extend(scoped_calls(rel, tree, trees, files, sites))
     return out
 
 
@@ -427,14 +444,13 @@ def stated_class(note: ast.AST | None) -> str | None:
     return None
 
 
-def scoped_calls(rel: str, tree: ast.Module, trees: dict, sites: dict | None = None) -> list:
+def scoped_calls(rel: str, tree: ast.Module, trees: dict, files: dict, sites: dict | None = None) -> list:
     """이름 찾기로 정해지는 함수 안의 부름 — `resolve_calls` 와 같은 꼴의 목록. 두 꼴만 잇고, 묶음이 꼭 한 번이 아니면 안 잇는다.
     inner def — 이름으로 부른 `f()` 가 둘레 함수의 안쪽 def 를 가리킨다(그 함수가 그 이름을 그 def 로만 묶었다).
     stated class — `x.m()` 의 x 가 둘레 함수에서 class 꼬리표를 단 매개변수이거나 `x = C(...)` 로만 묶였고, C 가 같은 파일의 맨 위
       class 이거나 `from 곁모듈 import C` 로 실은 곁 모듈의 맨 위 class 이며, m 을 C 의 몸이 def 하나로 둔다(물려받은 메서드는 안 짐작한다).
     `sites` 를 주면 읽은 이름마다 {(파일, 줄, 이름): {그 이름이 가리키는 안쪽 def 의 줄 · 정해지지 않으면 None}} 을 담는다 — 속성으로
     쓴 이름(`x.이름`)은 None 이다. `rescoped_edges` 가 읽는다."""
-    folder = rel.rsplit("/", 1)[0] + "/" if "/" in rel else ""
     out = []
 
     def inner_def(name: str, stack: list) -> int | None:
@@ -450,8 +466,7 @@ def scoped_calls(rel: str, tree: ast.Module, trees: dict, sites: dict | None = N
             return None
         if how[0][0] == "class" and isinstance(s.node, ast.Module):
             home, line = rel, how[0][1]
-        elif how[0][0] == "from" and not how[0][2] and f"{folder}{how[0][1]}.py" in trees:
-            home = f"{folder}{how[0][1]}.py"
+        elif how[0][0] == "from" and not how[0][2] and (home := module_file(rel, how[0][1], files)):
             there = own_binds(trees[home]).binds.get(how[0][3], [])
             if len(there) != 1 or there[0][0] != "class":
                 return None

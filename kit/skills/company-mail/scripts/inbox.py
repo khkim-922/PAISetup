@@ -1225,7 +1225,9 @@ def _mime_html(html_body: str) -> str:
     """본문 HTML → 쓰기 화면 편집기가 MIMEBody 칸에 싣는 꼴(머리 + 빈 줄 + HTML). Body 칸만 채우면 본문이 비어 저장된다.
 
     본문의 ``data:`` 그림은 조각으로 떼어 ``multipart/related`` 로 싣고 본문은 ``cid:`` 로 가리킨다 — 본문에 박아 두면 서버가
-    조각으로 안 떼어 깨진 그림으로 저장된다."""
+    조각으로 안 떼어 깨진 그림으로 저장된다.
+    ⚠ 조각으로 나눈 본문의 한글은 서버가 ``?`` 로 저장한다(통으로 실은 본문은 멀쩡하다) — 그때는 ASCII 밖의 글자를 숫자 참조(``&#54620;``)로
+    싣는다. 어느 글자표로 읽어도 같은 글자다."""
     images = []
 
     def lift(found: re.Match) -> str:
@@ -1233,9 +1235,11 @@ def _mime_html(html_body: str) -> str:
         images.append((cid, found[3].lower(), "".join(found[4].split())))
         return f"{found[1]}cid:{cid}"
 
-    page = ('Content-Type: text/html; charset="UTF-8"\r\nContent-Transfer-Encoding: 8bit\r\n\r\n' + DATA_IMAGE.sub(lift, html_body))
+    html = DATA_IMAGE.sub(lift, html_body)
+    head = 'Content-Type: text/html; charset="UTF-8"\r\nContent-Transfer-Encoding: 8bit\r\n\r\n'
     if not images:
-        return f"MIME-Version: 1.0\r\n{page}"
+        return f"MIME-Version: 1.0\r\n{head}{html}"
+    page = head + html.encode("ascii", "xmlcharrefreplace").decode("ascii")
     boundary = "----company-mail-" + secrets.token_hex(12)
     parts = [page, *(f"Content-Type: {kind}\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <{cid}>\r\nContent-Disposition: inline\r\n\r\n"
                      + "\r\n".join(textwrap.wrap(data, MIME_LINE)) for cid, kind, data in images)]

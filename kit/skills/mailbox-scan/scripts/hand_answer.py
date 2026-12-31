@@ -6,7 +6,7 @@
 
     folders_of(answer) · heads_of(answer) · rules_of(answer) · listed_of(answer, command) · since_of(answer, command)
 
-칸의 원본 — 손 `mail.py` 의 `cmd_folders` · `cmd_heads` · `cmd_rules` · `mail_row` · `since_fields`(머리말 「무엇을 내나」).
+칸의 원본 — 스킬 company-mail 의 `mail_boxes`(`cmd_folders` · `cmd_heads`) · `mail_rules.cmd_rules` · `mail_words.mail_row` · `mail_since.since_fields`(답의 꼴은 `mail.py` 머리말 「무엇을 내나」).
 """
 
 from __future__ import annotations

@@ -3,7 +3,7 @@ name: company-teams-agent
 description: "채팅방에서 답하고 일하는 「나의 Teams 에이전트」(팀즈봇)를 켜고 · 맞추고 · 고치고 · 새로 만들 때 부른다. 「Teams 에이전트 켜 줘」 · 「팀즈 에이전트가 답을 안 해」 · 「밖에서 팀즈로 일 시키게 해 줘」 · 「Teams 에이전트에서 하던 일 이어서 하자」 · 「신고 받는 에이전트 만들어 줘」 · 「회의 끝나면 회의록 묻는 거 꺼 줘」 · 「나도 이 에이전트 쓰고 싶은데 어떻게 설치해」."
 metadata:
   work-kinds: 회사 · 채팅
-  needs-skills: company-teams · meeting-minutes · company-mail
+  needs-skills: company-teams · meeting-minutes · company-mail · company-directory
 ---
 
 # 나의 Teams 에이전트 — 1:1 채팅에서 시키면 일하고, 보낸 방에서 답한다
@@ -18,7 +18,7 @@ metadata:
 <!-- /drawn:head -->
 
 ```bash
-python -X utf8 -I "<이 스킬>/scripts/teams_ai.py" <on | off | restart | dispatch | ai | tune | minutes | desk | icon | face | status> …   # 인자는 --help
+python -X utf8 -I "<이 스킬>/scripts/teams_ai.py" <on | off | restart | dispatch | ai | tune | minutes | desk | icon | entrance | face | status> …   # 인자는 --help
 ```
 
 「나의 Teams 에이전트」는 기능의 이름이고, 부르는 이름은 켜는 사람이 정한다(`status` 의 `name`). 켠 사람과 에이전트의 1:1 채팅이 지휘소이고, 다른 방에는 거기서 에이전트를 파견한다. 지휘소의 대화는 그 채팅만 듣고, 파견한 방은 그 파견이 맡는다. 안 보낸 방에서 듣는 것은 켠 사람의 「!이름 소환」 하나다. 사람의 채팅을 찾고 · 읽고 · 보내는 일은 스킬 company-teams 다. 답의 `ask` 는 사용자에게 묻고, `next` 는 이어서 하고, `error` 는 그대로 전한다.
@@ -34,16 +34,16 @@ python -X utf8 -I "<이 스킬>/scripts/teams_ai.py" <on | off | restart | dispa
 | 「아까 회의는 회의록 보내지 마」 · 「회의록 묻는 거 꺼 줘」 · 「회의록 어떻게 됐어」 | `minutes` — 안 주면 회의마다 어디까지 갔나, 그 답의 `room` 을 주면 그 회의만 그만둔다 · `off`(손으로 잡은 회의에 자동 기록을 켜는 일도 멈춘다) · `on` |
 | 「지금 회의 회의록 만들어 줘」 · 「아까 그 회의 회의록 나만 받을래」 · 「이 전사 파일로 회의록 지어 줘」 — 남이 연 회의도 된다 | `minutes mine` — 안 주면 지금 하는 회의, 끝난 회의는 그 방의 `room`. 받은 `.vtt` 는 `--vtt`. 답의 `next` 를 그대로 전한다. |
 | 1:1 채팅에 선 회의록을 보시고 「응 보내 줘」 · 「가격 얘기는 빼고 보내 줘」 | `minutes` 가 낸 그 회의의 `folder` 로 스킬 meeting-minutes 의 `render` 를 돌려 5 를 한다. 글은 이미 보셨으니 다시 안 여쭙는다. 고쳐 달라고 하셨으면 고친 회의록을 보여 드리고 여쭌 뒤에 보낸다 |
-| 「아이콘 그려 줘」 · 「에이전트 이름과 아이콘 붙여 줘」 · 답에 `draw` 가 왔다 | `agent-face.md` |
+| 「아이콘 그려 줘」 · 「소환 대사 바꿔 줘」 · 「소환할 때 나올 그림 만들어 줘」 · 「에이전트 이름과 아이콘 붙여 줘」 · 답에 `draw` 가 왔다 | `agent-face.md` |
 
 - **켠다** — `on` 다음에 `agent-face.md` 로 아이콘을 만들고 이름을 등록해야 듣기 시작한다. 셋을 한 번에 잇는다. 방에서 답하게 하는 것은 `on` 이 아니라 `dispatch send` 다
 - **켜졌으면** 알린다(`watching` 이 참일 때다) — 무엇으로 답하는지(`ai`), 답은 방 사람이 다 본다는 것
-- **방에 보낸다** — 무엇을 시키나에서 역할과 권한을 정해 보내고, 그 역할에 드는 스킬만 고른다. `send` 가 낸 `plan`(갖고 가는 것 · 빼고 가는 것)을 보이고, 그러라고 하신 뒤에 `--agreed` 로 보낸다. 모자라면 에이전트가 여쭙는다. 보낸 뒤 파견서(`sheet`)를 사람에게 보인다
+- **방에 보낸다** — 무엇을 시키나에서 역할을 정해 보낸다. 기능은 다 갖고 가고, 누구의 부탁을 어디까지 하나는 「다른 분이 시키면」 의 표가 든다. `send` 가 낸 `plan`(그 표)을 보이고, 그러라고 하신 뒤에 `--agreed` 로 보낸다. 기능을 아예 빼라고 하셨을 때만 `--weight "고른 것만"` 이다. 보낸 뒤 파견서(`sheet`)를 사람에게 보인다
 - **끈다** — `off` 는 방마다 정한 것도 지우고, 파견서는 남긴다. 새 판으로 바꾸는 것은 `restart` — 방마다 보낸 에이전트도 다음 말부터 새 판을 따르니 거뒀다 다시 보내지 않는다
 - **AI 를 바꾼다** — 모두의 기본은 `ai <copilot | api>`(일일 보고도 함께), 한 에이전트만이면 `dispatch change <이름> 앱=… 모델=… "노력 정도=<low | medium | high | xhigh | max>"`(바꿀 것만). 지금 무슨 모델 · 노력으로 도나는 짐작하지 않고 `dispatch show <이름>` 의 `ran` 을 본다
-- **말투 · 성격** — `tune "<글>"` 은 통째로 갈아 끼우니 `status` 의 `mine` 에 더해 적는다. 방에서 드러날 수 있는 글이다
+- **성격 · 특징 · 말투** — `tune "<글>"` 은 통째로 갈아 끼우니 `status` 의 `mine` 에 더해 적는다. 방에서 드러날 수 있는 글이다
 - **「Teams 에이전트에서 하던 일 이어서 하자」** — `desk [<room | 나>]`. 그 뒤로 방은 새 대화로 답한다
 
 ## 답이 안 온다
 
-`status` 를 본다. `left` 가 있으면 등록이 덜 된 것이라 그 말대로 잇고, `watching` 이 거짓이면 `restart`, `login_needed` 가 참이면 스킬 company-teams 의 `login`, 그 방의 파견이 `dispatches` 에 없거나 쉬고 있거나 「여쭌 것」 이 있으면 그것이다. 에이전트와의 1:1 채팅에서만 안 오면 Teams 가 그 채팅을 막은 것일 수 있다 — 화면에 안 막힌 것으로 보여도 에이전트를 눌러 「차단」했다가 「차단 해제」하시면 풀린다. 그래도 모르면 `log` 에서 그 파견의 `dispatch <id> …` 줄을 본다 — `failed` 뒤에 앱이 댄 까닭이 선다. `post … login` 은 로그인이 끊겨 답을 들고 기다리는 것이다.
+`status` 를 본다. `left` 가 있으면 등록이 덜 된 것이라 그 말대로 잇고, `watching` 이 거짓이면 `restart`, `login` 이 로그인을 말하면 스킬 company-teams 의 `login --for all`, 그 방의 파견이 `dispatches` 에 없거나 쉬고 있거나 「여쭌 것」 이 있으면 그것이다. 에이전트와의 1:1 채팅에서만 안 오면 Teams 가 그 채팅을 막은 것일 수 있다 — 화면에 안 막힌 것으로 보여도 에이전트를 눌러 「차단」했다가 「차단 해제」하시면 풀린다. 그래도 모르면 `log` 에서 그 파견의 `dispatch <id> …` 줄을 본다 — `failed` 뒤에 앱이 댄 까닭이 선다. `post … login` 은 로그인이 끊겨 답을 들고 기다리는 것이다.

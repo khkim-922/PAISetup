@@ -14,7 +14,6 @@ from __future__ import annotations
 import base64
 import json
 import pathlib
-import sys
 from typing import NamedTuple
 from xml.etree import ElementTree
 
@@ -22,10 +21,8 @@ import teams_graph as G
 import teams_rooms as R
 from teams_folder import of_bot
 from agent_run import Failed
-from agent_beside import SKILLS
-
-sys.path.append(str(SKILLS / "company-mail" / "scripts"))
-import quiet_edge  # noqa: E402
+import agent_beside  # noqa: F401
+import quiet_edge
 
 COLOR, LINE = "face-color.png", "face-outline.png"
 COLOR_PX, LINE_PX = 192, 32          # Teams 앱 파일이 받는 크기

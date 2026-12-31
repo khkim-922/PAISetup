@@ -40,7 +40,7 @@ def main(argv=None) -> int:
     """명령 하나를 풀어 그 손을 부르고, 멈추면 「못 했다:」 · 「다음:」 두 줄과 그 종료 값을 낸다."""
     args = parser().parse_args(argv)
     try:
-        door = doors.from_env()
+        door = doors.from_env(getattr(args, "model", ""))
         if getattr(args, "within", None):
             door.within(args.within)
         args.fn(args, door)
@@ -87,6 +87,7 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("--without", action="append", default=[], metavar="열쇠",
                    help="지난번부터 이어 온 말 가운데 이번에 뺄 것 — about 이 낸 줄의 첫 칸. 여럿이면 되풀이한다")
     q.add_argument("--apart", action="store_true", help="서버가 같은 꼴로 짚은 지난 글과 다른 글이다 — 남긴 말을 안 싣는다")
+    add_model(q)
     add_no_open(q)
     add_within(q)
     q = sub.add_parser("keep", help="「다음에도 이렇게」 — 그 문서에서 한 말을 같은 꼴의 다음 글에도 서게 남긴다(모델 없음)")
@@ -104,11 +105,13 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("--attach", action="append", default=[], metavar="파일[@after=글자]",
                    help="--ask 에 실을 바뀐 원문(글 · 엑셀 · PPT · PDF)이나 그림 — 여럿이면 되풀이한다. 그림은 파일@after=<그 판의 블록 하나에만 든 글자> "
                         "로 그 블록 뒤에 앉히고, 자리를 안 주면 서버가 정한다")
+    add_model(q)
     add_no_open(q)
     add_within(q)
     q = sub.add_parser("autofix", help="알아서 고치기 — 행방 판정 → 지면 그림 → 고치기를 서버가 한 흐름으로 돌린다")
     q.set_defaults(fn=cmd_autofix)
     q.add_argument("doc", help="고칠 문서 이름")
+    add_model(q)
     add_no_open(q)
     q = sub.add_parser("fetch", help="판 하나를 받는다 — 안 주면 최신")
     q.set_defaults(fn=cmd_fetch)
@@ -129,6 +132,13 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("doc", help="문서 이름")
     q.add_argument("--key", default="", help="미리 보기가 낸 열쇠 — 사람이 「지워」 한 뒤에만 준다")
     return p
+
+
+def add_model(q: argparse.ArgumentParser) -> None:
+    """서버의 모델이 도는 명령에 그 모델을 짚는 깃발을 단다."""
+    q.add_argument("--model", default="", metavar="이름",
+                   help="아뜰리에가 쓸 모델 — 사람이 모델을 말했을 때만 준다. 이름은 about 이 낸 목록 그대로다. 이 대화가 도는 모델과는 다른 것이고, "
+                        "없는 이름이면 다른 모델로 대신 짓지 않고 멈춘다")
 
 
 def add_no_open(q: argparse.ArgumentParser) -> None:
@@ -195,10 +205,12 @@ def cmd_about(args, door: doors.Door) -> None:
     print(f"{label[0]} — {label[1]}" if label else "원문구조 — 화면에서 설명을 못 읽었다")
     for key, name, tip in steps:
         print(f"  {name}(--dial {key}) — {tip or '화면에서 설명을 못 읽었다'}")
+    print(f"짓는 모델 — 안 짚으면 {door.asked or door.model or f'갈래 {door.provider} 의 첫 모델'}. 사람이 모델을 말했으면(이 대화의 모델과 다른 것이다) "
+          f"make --model <이름>: {' · '.join(dict.fromkeys(m for m, _ in doors.usable_models(door.status()))) or '지금 쓸 수 있는 것이 없다'}")
     if args.source_file or args.like:
         say_again(find_again(door, args.like, "", source.read_source(args.source_file) if args.source_file else None))
     print("다음: 원문의 성격으로 원문구조의 단을 고르고(SKILL.md 3) make --dial <열쇠> 를 배경으로 띄우며 사람에게 한 번에 말한다 — "
-          "몇 분 걸린다 · 자체점검까지 해서 준다 · 알아서 고치기도 이어 돌릴까 · 고른 단과 그 까닭(바꿀 수 있다) · 위에 지난번처럼 줄이 섰으면 어느 글처럼 짓고 무슨 말이 함께 가나 · "
+          "몇 분 걸린다 · 자체점검까지 해서 준다 · 알아서 고치기도 이어 돌릴까 · 고른 단과 그 까닭(바꿀 수 있다) · 무슨 모델로 짓나 · 위에 지난번처럼 줄이 섰으면 어느 글처럼 짓고 무슨 말이 함께 가나 · "
           "다 되면 아뜰리에의 고치기 화면이 저절로 뜨니 보고 거기서 고치면 된다 — 설명은 위 말 그대로")
 
 
@@ -277,11 +289,16 @@ def cmd_make(args, door: doors.Door) -> None:
         version = door.selfcheck(doc) or version
     except Stop as exc:
         print(f"   자체 점검을 건너뛰었다 — {exc}", flush=True)
-    print(f"지었다: 문서 {doc} · 판 {version}" + (" · 상한에 걸려 잘렸다" if landed.cut else ""), flush=True)     # 받기 앞이다 — 받다가 멈춰도 다시 짓지 않고 이 문서에서 잇는다
+    print(f"지었다: 문서 {doc} · 판 {version} · {by_model(door)}" + (" · 상한에 걸려 잘렸다" if landed.cut else ""), flush=True)     # 받기 앞이다 — 받다가 멈춰도 다시 짓지 않고 이 문서에서 잇는다
     kept = keep_version(door, resolve.doc_row(door.docs(), doc), version)
     say_kept(door, doc, version, kept)
     opened = not args.no_open and show_version(door, doc)
     say_next(doc, kept, opened, lost=resolve.lost_figures(len(src.images) + sum(len(f.get("figures", [])) for f in files), kept.raw))
+
+
+def by_model(door: doors.Door) -> str:
+    """이 판을 지은 모델의 말 — 사람에게 건너가야 시킨 모델과 다른 판이 메일로 나가기 전에 드러난다."""
+    return f"지은 모델 {door.model}(갈래 {door.provider} · 사람에게 함께 말한다)"
 
 
 def keep_private(door: doors.Door, doc: str) -> None:
@@ -432,7 +449,7 @@ def cmd_fix(args, door: doors.Door) -> None:
         version = landed.version
     kept = keep_version(door, row, version)
     fixed = version != start
-    print(f"고쳤다: 문서 {args.doc} · 판 {version}" if fixed else f"안 바뀌었다: 문서 {args.doc} · 판 {version} 그대로")
+    print(f"고쳤다: 문서 {args.doc} · 판 {version}" + (f" · {by_model(door)}" if args.ask.strip() else "") if fixed else f"안 바뀌었다: 문서 {args.doc} · 판 {version} 그대로")
     say_kept(door, args.doc, version, kept)
     say_next(args.doc, kept, fixed and not args.no_open and show_version(door, args.doc))
 
@@ -460,7 +477,7 @@ def cmd_autofix(args, door: doors.Door) -> None:
         print(f"다음: 그 말을 사람에게 전하고 {screen_next(args.doc, opened=False)}")
         return
     kept = keep_version(door, row, got.version)
-    print(f"고쳤다: 문서 {args.doc} · v{start} → v{got.version}" + (f" · {got.note}" if got.note else "")
+    print(f"고쳤다: 문서 {args.doc} · v{start} → v{got.version} · {by_model(door)}" + (f" · {got.note}" if got.note else "")
           + (" · 상한에 걸려 잘렸다" if got.cut else ""))
     say_kept(door, args.doc, got.version, kept)
     opened = not args.no_open and show_version(door, args.doc)

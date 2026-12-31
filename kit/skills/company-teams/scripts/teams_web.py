@@ -1,6 +1,6 @@
 """웹 Teams 에서 내 글 하나를 지우고, 회의 주소로 연 「새 모임」 창을 보내고, 보낸 회의를 고치거나 취소하고, 끝난 회의의 전사를 받고, 회의의 자동 기록을 켠다 — 화면에서 누르는 것은 ``teams_web.js``(지우기) ·
-``teams_web_meeting.js``(회의 보내기) · ``teams_web_fix.js``(고치기 · 취소) · ``teams_web_transcript.js``(전사 받기) · ``teams_web_options.js``(자동 기록 켜기), 창을 띄워 방을 찾는 바탕은 ``teams_web_page.js`` 다(뜰 때 최근 방이 저절로 열려 그 방의 새 글이 읽음이 될 수 있다). 여기는 그것을 한 번 부르고 띄운 Edge 를 거둔다.
-Edge 프로필은 자료 폴더의 하나를 두고 쓴다 — 한 번 로그인한 뒤로는 그 로그인을 그대로 쓴다.
+``teams_web_meeting.js``(회의 보내기) · ``teams_web_fix.js``(고치기 · 취소) · ``teams_web_transcript.js``(전사 받기) · ``teams_web_options.js``(자동 기록 켜기) · ``teams_web_login.js``(로그인), 창을 띄워 방을 찾는 바탕은 ``teams_web_page.js`` 다(뜰 때 최근 방이 저절로 열려 그 방의 새 글이 읽음이 될 수 있다). 여기는 그것을 한 번 부르고 띄운 Edge 를 거둔다.
+Edge 프로필은 자료 폴더의 하나를 두고 쓴다 — 윈도에 든 회사 로그인으로 저절로 들어가고, 로그인을 물으면 ``run`` 이 그 프로필의 창을 띄워 사람이 로그인하기를 기다렸다가 하던 일을 마저 한다. 사람이 평소 쓰는 Edge 의 로그인은 이 프로필에 안 온다.
 
 부르는 꼴 — ``delete(방 열쇠, 방 이름들, 나에게 채팅인가, 글 id, 글자)`` · ``send_meeting(회의 주소, 본 판)``. 내는 것은 ``Outcome(deleted, why)`` 다:
 참은 지워진 · 보내진 것을 봤다, 거짓은 누르지 않았다, ``None`` 은 눌렀는데 결과를 못 봤다. ``fix_meeting(일)`` · ``transcript(전사 주소)`` 는 스크립트의 끝 줄을 그대로 낸다. ``record_auto(방 열쇠나 참가 링크)`` 는
@@ -32,13 +32,17 @@ MEETING_SCRIPT = SCRIPT.with_name("teams_web_meeting.js")
 FIX_SCRIPT = SCRIPT.with_name("teams_web_fix.js")
 TRANSCRIPT_SCRIPT = SCRIPT.with_name("teams_web_transcript.js")
 OPTIONS_SCRIPT = SCRIPT.with_name("teams_web_options.js")
+LOGIN_SCRIPT = SCRIPT.with_name("teams_web_login.js")
 URL = "https://teams.microsoft.com/v2/"
 OPTIONS_URL = "https://teams.microsoft.com/meetingOptions/"      # 회의 옵션 화면 — 뒤에 붙는 것은 teams_web_options.js 의 optionsUrl 이 짓는다
 MEETING_ROOM = re.compile(r"19:meeting_[^@/?#&\s\"']+@thread\.v2", re.I)
 LINK_ORGANIZER = re.compile(r'"Oid"\s*:\s*"([0-9a-f-]{36})"', re.I)       # 참가 링크의 context 에 적힌 주최자
+WINDOW = "web"                          # 이 프로필의 로그인 창 — teams_graph.window_said 의 이름
 PROFILE = "web-edge"                    # 자료 폴더에 두고 쓰는 Edge 프로필
 LOCK_WAIT_S = 2
 RUN_S = 240                             # teams_web.js 의 TOTAL_SECONDS 에 Edge 를 닫는 틈을 더한 것보다 길다
+LOOK_S, LET_IN_S = 45, 180              # 창 없이 들어가지나 · 사람이 창에서 로그인하는 동안 — 둘을 더해도 부르는 도구의 시한 5 분 안이다
+CLOSING_S = 40                          # Edge 를 띄우고 닫는 틈
 CHECK_ROOM = "다시 지우지 말고 사람이 Teams 에서 그 글을 본다"
 
 
@@ -63,7 +67,7 @@ AUTO_SAID = {
     "was_on": "자동 기록이 이미 켜져 있습니다",
     "not_organizer": "이 회의의 주최자가 아니라 자동 기록을 켤 수 없습니다",
     "no_option": f"이 회의에서는 자동 기록을 켤 수 없습니다({{why}}) — {BY_HAND}",
-    "login": "웹 Teams 의 회사 로그인이 끊겨 자동 기록을 못 켰습니다({why}) — Edge 에서 https://teams.microsoft.com 을 열어 회사 계정으로 로그인한 뒤 다시 시켜 주세요",
+    "login": "자동 기록을 못 켰습니다 — {why}",
     "stopped": f"자동 기록을 못 켰습니다({{why}}) — 다시 해도 안 되면 {BY_HAND}",
     "unsure": "자동 기록이 켜졌는지 확인하지 못했습니다({why}) — Teams 에서 그 회의의 「회의 옵션」을 열어 봐 주세요",
 }
@@ -98,20 +102,20 @@ def busy() -> bool:
         return False
 
 
-def _listen(lines: Iterable[bytes], said: list[dict], over: threading.Event) -> None:
-    """낸 줄을 ``said`` 에 모은다 — Edge 를 띄웠다는 줄이 오면 그때부터 그 창을 감춘다."""
+def _listen(lines: Iterable[bytes], said: list[dict], over: threading.Event, shown: bool) -> None:
+    """낸 줄을 ``said`` 에 모은다 — Edge 를 띄웠다는 줄이 오면, 사람이 볼 창(``shown``)이 아닌 한 그때부터 그 창을 감춘다."""
     for line in filter(bytes.strip, lines):
         said.append(json.loads(line))
-        if "edge" in said[-1]:
+        if "edge" in said[-1] and not shown:
             threading.Thread(target=keep_unseen, args=(said[-1]["edge"], over), daemon=True).start()
 
 
 def _run(script: pathlib.Path, job: dict, seconds: float) -> list[dict]:
-    """한 번 띄워 낸 JSON 줄들 — 도는 동안 Edge 의 창을 감추고, 시한을 넘기면 node 와 그것이 띄운 Edge 를 끝낸다."""
+    """한 번 띄워 낸 JSON 줄들 — 도는 동안 Edge 의 창을 감추고(일의 ``shown`` 이 참이면 보인다), 시한을 넘기면 node 와 그것이 띄운 Edge 를 끝낸다."""
     proc = subprocess.Popen(["node", str(script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             creationflags=subprocess.CREATE_NO_WINDOW)
     said, over = [], threading.Event()
-    listening = threading.Thread(target=_listen, args=(proc.stdout, said, over), daemon=True)
+    listening = threading.Thread(target=_listen, args=(proc.stdout, said, over, job.get("shown", False)), daemon=True)
     listening.start()
     try:
         with proc.stdin:
@@ -129,6 +133,18 @@ def _run(script: pathlib.Path, job: dict, seconds: float) -> list[dict]:
 
 
 def run(script: pathlib.Path, job: dict, seconds: float) -> tuple[list[dict], str] | None:
+    """``_once`` 한 판 — 아무것도 하기 전에 회사 로그인을 묻는 화면에 멈췄으면, 창을 띄워 로그인을 잇고 처음부터 한 번 더 돈다."""
+    got = _once(script, job, seconds)
+    if got and _asks_login(got[0]) and not G.window_rests(WINDOW) and let_in(seen=True).state == "ok":
+        return _once(script, job, seconds)
+    return got
+
+
+def _asks_login(said: list[dict]) -> bool:
+    return bool(said) and bool(said[-1].get("login")) and all({"edge", "open"} & x.keys() for x in said[:-1])
+
+
+def _once(script: pathlib.Path, job: dict, seconds: float) -> tuple[list[dict], str] | None:
     """웹 Teams 를 다루는 스크립트 한 판 — 두고 쓰는 프로필과 웹 Teams 주소를 일에 얹어 돌리고, 낸 줄들과 덧붙일 말을 낸다.
     이 PC 에 Node 가 없으면 None."""
     if not shutil.which("node"):
@@ -143,6 +159,27 @@ def run(script: pathlib.Path, job: dict, seconds: float) -> tuple[list[dict], st
         finally:
             lock.seek(0)
             msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def let_in(seen: bool = False) -> G.Outcome:
+    """두고 쓰는 프로필을 웹 Teams 에 들인다 — 창 없이 들어가지면 그대로 끝내고, 로그인을 묻는 것을 본 때만 창을 띄워 사람을 기다린다(``seen`` 은
+    그것을 앞 판이 이미 봤나다).
+    ``ok`` 들어갔다 · ``login`` 사람이 로그인을 안 마쳤다 · ``broken`` 화면을 못 열었다(로그인 탓이 아니다)."""
+    for shown, wait in ((False, LOOK_S), (True, LET_IN_S))[seen:]:
+        if shown:
+            G.window_said(WINDOW, False)
+        got = _once(LOGIN_SCRIPT, {"shown": shown, "seconds": wait}, wait + CLOSING_S)
+        if got is None:
+            return G.Outcome("broken", "이 PC 에 Node 가 없다")
+        said, left = got
+        last = said[-1] if said else {}
+        if last.get("in"):
+            G.window_said(WINDOW, True)
+            return G.Outcome("ok")
+        why = last.get("why", "웹 Teams 를 다루다 멈췄다") + left
+        if not shown and not last.get("login"):      # 창은 로그인을 묻는 것을 본 뒤에만 뜬다 — 사람이 닫아도 로그인을 안 마친 것이다
+            return G.Outcome("broken", why)
+    return G.Outcome("login", why)
 
 
 def delete(conv: str, names: list[str], is_self: bool, message: int, text: str) -> Outcome:

@@ -3,6 +3,7 @@
 - 대화의 번호는 Codex 가 짓는다 — 첫 사건(``thread.started``)이 대고, ``Heard.session`` 으로 넘긴다
 - 허락은 사용자의 설정 그대로다. 다만 Codex 는 앞 차례에 댄 허락을 대화에 적어 두고 다음 차례에 되쓴다. 파견서가 바뀐 뒤에도 앞의 것이 남지 않게, 차례마다 설정의 값을 다시 댄다
 - Codex 는 시작한 폴더 안만 고친다. 대화 하나가 저장소를 옮겨 다니며 일하니, 사용자가 믿는다고 해 둔 폴더를 고칠 수 있는 자리로 함께 댄다
+- 쉬는 대화를 요약해 두지 않는다 — 명령줄에 그런 말이 없고, 서버(``codex app-server``)로 시키면 도구 목록 없이 물어 앞말을 캐시에서 못 읽는다. 커진 대화는 Codex 가 스스로 요약한다
 - 모델도 이은 차례마다 댄다 — 안 대면 그 대화가 쓰던 것이 아니라 설정의 모델로 간다
 """
 
@@ -16,15 +17,15 @@ from collections.abc import Sequence
 from typing import Any
 
 import agent_codex
-import agent_codex_server
 import agent_run as B
-from dispatch_heard import SPENT, Heard, stage
+from dispatch_heard import SPENT, Heard, noted
 from dispatch_model import EFFORTS, newest, table
 from launch_base import Cli, Line  # 일일 보고의 자리는 agent_beside 가 sys.path 에 넣었다
 from launch_options import Options
 
 NAME, KIND = "Codex", "codex"
-SQUEEZE = ""
+SQUEEZE, SILENT = "", True
+FRONT = re.compile(r"-c web_search=")
 JSON = ("--json", "--skip-git-repo-check")
 WRITES, WRITES_IN = "workspace-write", "sandbox_workspace_write"
 UNLISTED = "이 PC 의 Codex 가 고를 수 있는 모델을 대 주지 않았습니다. 「gpt-」로 시작하는 모델 이름을 통째로 적어 주시면 그 이름으로 해 봅니다"
@@ -35,7 +36,7 @@ REASONS = (SPENT,
            (re.compile(r"usage limit|rate limit|quota|\b429\b", re.I), "Codex 사용 한도가 차서 지금은 답할 수 없습니다"),
            (re.compile(r"\b401\b|unauthorized|not logged in", re.I), "Codex 로그인이나 회사 키가 거절됐습니다"),
            (re.compile(r"connection refused|error sending request|stream disconnected", re.I), "Codex 연결이 안 됩니다. 회사 연결 프로그램이 켜져 있는지 봐 주세요"))
-ITEMS = {"file_change": "edit", "web_search": "web_search", "collab_tool_call": "agent"}      # 한 일의 갈래 → ``dispatch_heard.KINDS`` 의 이름
+ITEMS = ("command_execution", "mcp_tool_call", "file_change", "web_search", "collab_tool_call")      # 도구를 쓴 항목
 
 
 def ready() -> None:
@@ -86,8 +87,12 @@ def over(session: str, given: dict[str, str]) -> None:
     """맺은 대화라고 알릴 곳이 없다."""
 
 
-def squeeze(session: str, model: list[str], cwd: pathlib.Path, env: dict[str, str]) -> None:
-    agent_codex_server.squeeze(session, cwd, env, model[-1] if model else "")
+def warm(_session: str, _last: float) -> None:
+    """요약해 두지 않는다."""
+
+
+def rereads(_session: str) -> bool:
+    return True
 
 
 def record(session: str) -> pathlib.Path | None:
@@ -155,8 +160,8 @@ class Reader:
         if kind == "item.completed" and what == "agent_message":
             self._said = str(item.get("text") or "")
             return Heard(said=self._said)
-        if kind == "item.started" and what in ("command_execution", "mcp_tool_call", *ITEMS):
-            return Heard(doing=stage(ITEMS.get(what) or str(item.get("tool") or ""), item.get("command") or item.get("arguments")))
+        if kind == "item.started" and what in ITEMS:
+            return Heard(used=True, doing=noted(item.get("arguments")))
         return Heard()
 
     def ended(self, code: int) -> Heard:

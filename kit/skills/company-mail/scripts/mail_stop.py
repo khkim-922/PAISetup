@@ -1,18 +1,23 @@
-"""메일 명령이 멈출 때 사람에게 내는 말의 끝 — 종료 값마다 붙는 「다음: …」 한 줄과 「메일함 세션이 끊겼다」는 말을 정한다. 종료 값의 뜻은 ep-login 의 `ep_command` 가 든다. 주소록 찾기도 이 꼴로 멈춘다.
+"""메일 명령이 멈출 때 사람에게 내는 말의 끝 — 종료 값마다 붙는 「다음: …」 한 줄과 「메일함 세션이 끊겼다」는 말을 정하고, 멈추지 않고 알리는 말의 길(`log`)을 든다. 종료 값의 뜻은 ep-login 의 `ep_command` 가 든다. 주소록 찾기도 이 꼴로 멈춘다.
 
 부르는 꼴::
 
     from mail_stop import Stop
     raise Stop(EXIT_ARGS, "그런 폴더가 없다: …")      # 부르는 명령의 입구가 받아 stop.said() 를 내고 stop.code 로 끝난다
 
-이 스킬의 명령(``mail.py``)과 형제 스킬 company-directory 의 명령이 한 꼴을 쓴다 — 메일 손이 내준 조각(``mail_open`` · ``mail_kept``)이
+이 스킬의 명령과 형제 스킬 company-directory 의 명령이 한 꼴을 쓴다 — 메일 손이 내준 조각(``mail_open`` · ``mail_kept``)이
 멈추면 어느 명령의 입구든 같은 꼴로 받는다. 종료 값은 사내 앱 명령의 한 표(형제 스킬 ep-login 의 ``ep_command``)가 든다.
 """
 
 from __future__ import annotations
 
-import ep_command
+import logging
 
+import ep_command
+from ep_command import EXIT_ARGS, EXIT_TOOL
+
+EXIT_FAIL, EXIT_CONFIG = EXIT_TOOL, EXIT_ARGS   # 이 명령이 쓰는 이름 — 값은 사내 앱 명령의 종료 값 한 표(ep_command)가 든다
+log = logging.getLogger("company-mail")          # 멈추지 않고 알리는 것 — 명령의 입구가 표준 오류로 낸다
 SESSION_CUT_FACT = "메일함 세션이 끊겼다"                  # 메일함이 세션을 거절한 판의 사실 — 걸음(ep-login)은 종료 값 3 의 걸음이 붙인다
 SESSION_CUT = SESSION_CUT_FACT + "."
 SESSION_CUT_WHY = SESSION_CUT_FACT + "({why})."            # 같은 사실에 메일함 손이 댄 까닭을 붙인 꼴

@@ -26,11 +26,13 @@ import dispatch_gate as G
 import dispatch_helpers as L
 import dispatch_shared as H
 import dispatch_words as D
+from agent_beside import SKILLS
 from agent_intro import owner_name
 from dispatch_run import TOO_LONG, End, Run
 from dispatch_place import Place, ready as place_of, stands
-from dispatch_sheet import LISTENS, MAKES, MINE, NOTHING, OTHERS, Sheet
-from launch_options import SLASH_OFF
+from dispatch_roster import present
+from dispatch_sheet import LISTENS, MAKES, MINE, NOTHING, OTHERS, SKILLED, Sheet, shown
+from launch_options import ALL, SLASH_OFF
 from dispatch_terms import Terms, alone, opened, terms_of, tool_of
 
 WHO = "TEAMS_DISPATCH"
@@ -61,7 +63,14 @@ def seat_of(sheet: Sheet, got: Ready) -> str:
 
 
 def _stands(sheet: Sheet, got: Ready) -> dict[str, str]:
-    return {**stands(sheet, got.place), **({OTHERS: NOTHING} if alone(sheet) else {})}
+    """다 연 대화는 고르지 않은 스킬도 열 수 있다 — 스킬 칸에 그 길을 함께 적는다."""
+    more = {SKILLED: D.MORE_SKILLS.format(held=shown(sheet)[SKILLED], home=SKILLS.as_posix())} if not sheet.fenced and sheet.skills != ALL else {}
+    return {**stands(sheet, got.place), OTHERS: NOTHING if alone(sheet) else _table(sheet), **more}
+
+
+def _table(sheet: Sheet) -> str:
+    state = B.roster(sheet)
+    return f"\n{D.table(sheet, present(sheet, state.people, state.first, state.unseen, state.homes))}"
 
 
 def _by_name(text: str) -> str:
@@ -72,8 +81,8 @@ def _by_name(text: str) -> str:
 def moved(changed: dict[str, str], sheet: Sheet, got: Ready) -> list[str]:
     """바뀐 칸을 알리는 줄들 — 자리는 실제로 선 폴더로. 듣는 말은 자리 글에도 없어 안 알리고, 다른 분의 말도 듣게 됐으면 그 부탁을 어떻게 할지를 알린다."""
     real = stands(sheet, got.place)
-    if changed.keys() & {LISTENS, MAKES} and not alone(sheet):
-        changed = {**changed, OTHERS: sheet.others}
+    if changed.keys() & {LISTENS, MAKES, OTHERS} and not alone(sheet):
+        changed = {**changed, OTHERS: _table(sheet)}
     return [_by_name(f"- {cell}: {real.get(cell, text)}") for cell, text in changed.items() if cell != LISTENS]
 
 

@@ -7,7 +7,7 @@
     hand = find_hand(explicit)               # --hand · MAILBOX_SCAN_HAND · SECRETARY_SKILLS · 곁 폴더 차례 — 없으면 HandMissing
     served = Served(hand); got = served.ask(["folders"]) … served.close()   # Called — 손 하나를 띄워 두고 잇달아 묻는다(`serve`)
 
-꼴의 원본 — 손 `mail.py` 의 `serve` 답 꼴(`SERVE_HELP`)과 `--json` 답 꼴(머리말 「무엇을 내나」).
+꼴의 원본 — 손 `mail.py` 의 `serve` 답 꼴(곁 `mail_help.SERVE_HELP`)과 `--json` 답 꼴(머리말 「무엇을 내나」).
 """
 
 from __future__ import annotations
@@ -94,7 +94,7 @@ class Served:
     """손 하나(`mail.py serve`)를 판 내내 띄워 두고 명령을 하나씩 묻는다 — 명령마다 파이썬을 새로 안 띄운다. 한 번 묻기(`ask`)는 `Called`
     (종료 값 · 답의 칸 · 사람에게 찍은 줄 · 0 이 아닐 때의 까닭 · 멈춘 까닭의 이름)를 낸다(표준 오류 — 손의 경고 — 는 안 읽는다). 손이 답 없이 지거나 시한을 넘기면 그 손을 거두고
     그 물음은 손의 종료 1 과 같게(시한이면 `said` 가 시한을 말한다) 지며, 다음 물음은 새 손이 받는다 — 한 상자의 고장이 뒤 상자를 못
-    읽게 하지 않는다. 답의 꼴은 손 `mail.py` 의 `SERVE_HELP` 다."""
+    읽게 하지 않는다. 답의 꼴은 그 스킬의 `mail_help.SERVE_HELP` 다."""
 
     def __init__(self, hand: pathlib.Path):
         self.hand = hand

@@ -178,6 +178,7 @@ def _watch() -> bool:
             B.forget(sheet.id)
     dispatch_hub.settle()
     dispatch_carry.carried()
+    dispatch_carry.placed()
     dispatch_shift.edition()
     S.save(RUNNING, {"started": time.time(), "pid": os.getpid()})
     desk, minutes, recorder, early, opener = Desk(S.load("state.json", {"done": []})), Minutes(), Recorder(), Early(), agent_home.Opener()

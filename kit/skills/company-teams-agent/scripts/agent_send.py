@@ -3,8 +3,7 @@
 부르는 꼴::
 
     got = send(conv, text, reply_to, files=…, bot=…, wanted=…)      # ``teams_send.Sent``. ``bot`` 은 따로 등록한 에이전트의 id, 나의 에이전트면 "". ``wanted()`` 가 거짓이면 들어간 뒤라도 안 올린다
-    stop = files_wait(conv, bot)      # 파일을 든 글을 아직 못 올리는 까닭의 상태(login · busy) — 올려 볼 만하면 "". 그 방에 아직 없으면 들어가 본다
-    needs_login(conv, bot)      # 켠 사람의 로그인을 이어야 이 방에 글이 가나 — 등록한 에이전트는 제 자격으로 올린다
+    entering(conv, bot)      # 아직 그 방에 들어가는 중인가 — 파일을 든 글은 한 번만 올려 보므로 이것이 거짓이 된 뒤에 올린다. 아직 없으면 들어가 본다
 
 켠 사람의 이름으로 대신 말하지 않는다 — 못 올린 글은 까닭과 함께 켠 사람에게만 알린다. 켠 사람의 이름을 쓰는 자리는 하나다: 에이전트와의 1:1 방이 아직 없어 「나에게 채팅」에
 적을 때다(켠 사람만 본다). 그 글에만 앞에 에이전트의 이름을 단다. 에이전트는 단체방에 파일을 못 올린다 — 작은 그림은 글에 넣고, 나머지는 켠 사람의 OneDrive 에
@@ -36,7 +35,6 @@ from teams_shelf import shelf
 WENT = {"sent", "unknown"}   # 간 것으로 치는 상태 — 갔는지 모르는 글도 다시 안 보낸다
 LATER = {"busy", "offline", "login", "consent"}      # 저절로, 또는 켠 사람이 로그인이나 허락을 이으면 풀린다 — 부르는 쪽이 다시 하거나 말한다
 SHUT, DROPPED = "shut", "dropped"      # 못 올렸고 다시 해도 안 된다(켠 사람에게 알렸다) · 들어가는 사이 그만두라고 하셨다
-LOGIN = G.Outcome("login")
 PICTURE_BYTES = 1024 * 1024      # 에이전트가 글에 넣을 수 있는 그림 하나의 위 — 넘으면 파일로 건넨다
 NOT_POSTED = "「{room}」에 제 이름으로 글을 올리지 못해, 올리지 않았습니다(까닭: {why}). 올리려던 글입니다.\n{text}"
 BLOCKED = "Teams 가 에이전트와의 1:1 채팅을 막아 두었습니다. 화면에 안 막힌 것으로 보여도, 에이전트를 눌러 「차단」했다가 「차단 해제」하시면 풀립니다"
@@ -45,15 +43,9 @@ _FIRST = threading.Lock()      # 한 방에서 두 줄이 함께 처음 말하�
 _LIFTED: dict[tuple, F.Up] = {}      # (방, 파일, 고친 때, 크기) → 이미 올린 것
 
 
-def needs_login(conv: str, bot: str) -> bool:
-    return G.login_needed() and _there(bot, conv) == R.SELF_CHAT
-
-
-def files_wait(conv: str, bot: str) -> str:
-    if G.login_needed():
-        return "login"
+def entering(conv: str, bot: str) -> bool:
     conv = _there(bot, conv)
-    return "busy" if conv != R.SELF_CHAT and J.stand(bot, conv).state == "busy" else ""
+    return conv != R.SELF_CHAT and J.stand(bot, conv).state == "busy"
 
 
 def _there(bot: str, conv: str) -> str:
@@ -88,8 +80,6 @@ def _lifted(conv: str, files: list[tuple]) -> tuple[tuple[F.Up, ...], G.Outcome 
         return conv, str(path), at.st_mtime_ns, at.st_size
     fresh = [x for x in files if key(x[0]) not in _LIFTED]
     if fresh:
-        if stop := G.unasked("files") or (LOGIN if G.login_needed() else None):
-            return (), stop
         got, ups = D.lifted(conv, fresh)
         if got.state != "sent":
             return ups, got
@@ -116,14 +106,14 @@ def _tell_owner(bot: str, conv: str, text: str, why: str) -> None:
     home = H.home()
     said = NOT_POSTED.format(room=S.called_room(conv) if conv != home else H.called(), why=why.rstrip("."), text=text)
     with contextlib.suppress(OSError, R.Refused):      # 알림이 안 가도 부르는 쪽은 결과를 받는다
-        if (home in (conv, R.SELF_CHAT) or _as_bot("", home, said, 0).state not in WENT) and not G.login_needed():
+        if home in (conv, R.SELF_CHAT) or _as_bot("", home, said, 0).state not in WENT:
             D.send(R.SELF_CHAT, _as_owner(said))
 
 
 def send(conv: str, text: str, reply_to: int, *, files, bot: str, wanted: Callable[[], bool]) -> D.Sent:
     conv = _there(bot, conv)
     if conv == R.SELF_CHAT:
-        return D.Sent(LOGIN, conv) if G.login_needed() else D.send(conv, _as_owner(text), reply_to, files=files)      # 붙어 보면 로그인 창이 뜬다
+        return D.send(conv, _as_owner(text), reply_to, files=files)
     got = _standing(bot, conv, text, wanted, lambda said: _post(bot, conv, said, reply_to, files))
     if got.state in WENT | LATER | {DROPPED}:
         return got

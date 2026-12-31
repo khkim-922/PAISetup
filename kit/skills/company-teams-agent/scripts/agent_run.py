@@ -54,10 +54,10 @@ def run(cmd: list[str], text: str, cwd: pathlib.Path, env: dict[str, str], secon
 
 
 @contextlib.contextmanager
-def talking(cmd: list[str], why: str, cwd: pathlib.Path, env: dict[str, str], seconds: float, **pipes: Any) -> Iterator[subprocess.Popen[Any]]:
-    """``pipes`` 는 관의 글자를 정한다(``encoding`` 따위) — 안 대면 바이트로 오간다."""
+def talking(cmd: list[str], why: str, cwd: pathlib.Path, env: dict[str, str], seconds: float) -> Iterator[subprocess.Popen[bytes]]:
+    """관은 바이트로 오간다."""
     try:
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=cwd, env=env, creationflags=subprocess.CREATE_NO_WINDOW, **pipes)
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=cwd, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
     except OSError as e:
         raise Failed(why, f"{type(e).__name__} {e}") from None
     late = threading.Timer(seconds, end_tree, (proc,))

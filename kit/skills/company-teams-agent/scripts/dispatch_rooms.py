@@ -25,8 +25,6 @@ from teams_bot import face_name
 NEAR = 10                     # 방의 이름을 못 찾았을 때 댈 이름의 수 — 뜻으로 고르는 것은 부른 대화의 몫이다
 NO_ONE = "「{who}」 님과의 1:1 채팅이 이 PC 의 Teams 에 아직 없습니다. 주소록에서 그분의 회사 메일을 찾아 함께 적으면 새로 엽니다. 「주소록에서 찾아서 다시 해 줘」라고 하시면 됩니다."
 NOT_OPENED = "「{who}」 님과의 1:1 채팅을 새로 열지 못했습니다({why})."
-NOT_ASKED = "1:1 채팅을 새로 열려면 회사 계정의 허락이 PC 에서 한 번 필요합니다. PC 의 AI 에게 「Teams 새 방 허락 이어 줘」라고 하시면 창이 뜹니다. 허락하신 뒤에 다시 말씀해 주세요."
-NO_LOGIN = "회사 Teams 로그인이 풀려 있습니다. PC 의 AI 에게 「Teams 로그인 이어 줘」라고 하시고, 그 뒤에 다시 말씀해 주세요."
 NO_ROOM = "「{room}」이라는 방을 이 PC 의 Teams 에서 못 찾았습니다. 단체방 {count}개 가운데 이름이 가까운 것: {names}"
 SAME = "이름이 「{name}」인 채팅이 여럿입니다. 어느 쪽인지 골라 주세요.\n{rows}"
 ROW, LAST, REST = "- {name}{people} — {last}: `{way} {conv}`", "마지막 글 {at}", " 외 {n}명"
@@ -50,13 +48,9 @@ def _placed(name: str) -> str:
 
 
 def opened(who: str, mail: str) -> tuple[str, str]:
-    if G.login_needed():
-        raise NoRoom(NO_LOGIN)
-    if G.unasked("new-chat"):
-        raise NoRoom(NOT_ASKED)
     got, conv = D.opened(mail)
     if got.state != "sent":
-        raise NoRoom(NOT_OPENED.format(who=who, why=got.why or got.state))
+        raise NoRoom(NOT_OPENED.format(who=who, why=G.sign_in(got.state) or got.why or got.state))
     return conv, ONE_TO_ONE.format(who=called_name(who).removesuffix("씨"))
 
 

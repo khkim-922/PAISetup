@@ -17,6 +17,13 @@
   안 섰다(7 → 7). 답은 남긴 글자 자리와 함께 「받은 파일이 남아 있다」로 에이전트 폴더의 그 파일 경로를 댔다. 그 경로로 drm-office-read
   가 찍은 장은 다음 부름에 남긴 그림으로 왔다
 
+## 보기 링크로 받기 — 잰 것과 회사에서 잴 것
+
+- 쟀다(회사 PC · 한 번) — 받기 줄에 30 초 말이 없던 메일 첨부의 문서를, 평소 로그인을 실은 화면 없는 Edge 로 메일에서 첨부를 두 번 누르니 뜬 보기 링크
+  화면이 에이전트에 `VIEW` 받기를 보냈고 몇 초 만에 `OK` 가 왔다. 받은 것은 지금 판이었고, 이어서 부른 `read` 도 섰다
+- 잴 것 — 메일을 안 거치고 손이 지은 보기 링크(`Ecm.view_link`)만 접은 창에 열어도 에이전트에 받기를 시키나. 안 시키면 멈춘 말 끝에 「그 화면이
+  에이전트에 받기를 시키지 않았다」와 화면이 띄운 알림 글이 선다
+
 ## 회사에서 잴 것 — 남긴 글자
 
 - 받은 파일을 에이전트가 비운 뒤 다시 `read` 하면 「--fresh 로 다시 받는다」 쪽 답이 오나
@@ -192,7 +199,7 @@
 손가락으로 안 지은 화면 동작의 요청 꼴이다. 「읽음」은 화면 코드(`ecmMain.js` · `docList.js` · `contents_new.js` · 속성 · 이력 · 상세검색
 화면 · `popups/*.jsp`)에서 꼴만 읽고 서버에 안 보낸 것, 「쟀다」는 읽기로 한 번 보낸 것이다. 칸 값이 서버에서 받아들여지는지는 「읽음」
 줄에서는 모른다. 짓기 전에 그 줄의 바꾸는 요청을 사람이 고른 시험 문서로 한 번 잰다. 안 지은 까닭은 줄 끝에 적었다 — 「사람이 화면에서
-한다」의 말은 `ecm.py` 의 `NOT_HERE` 가 든다.
+한다」의 말은 `ecm_base.py` 의 `NOT_HERE` 가 든다.
 
 ### 바꾸는 동작 — 읽음
 
@@ -290,8 +297,8 @@
 - 관리자 화면(`adminMain.jsp` · `AdminIfSystemMgmt-service` · `GetAdminManual-service` · 개인별 일괄 회수 · 정리 대상 비우기) — 관리자에게만
   보인다
 - 승인 · 반려 · 복호화 승인(`A_CC_APPROVE_REJECT` …) · 사외 반출 요청 · 그룹사 유통 권한 회수 — 결재 흐름이다
-- POSTalk · Teams 로 공유(`A_CC_SEND_POSTALK` · `A_CC_SEND_TEAMSBOT` · `grantCoresponUser.jsp?…posTalkSahredDoc=T`) — 받는 사람을 팝업에서
-  사람이 고른다. 메일 · 권한 손과 겹친다
+- POSTalk 로 공유(`A_CC_SEND_POSTALK` · `grantCoresponUser.jsp?…posTalkSahredDoc=T`) — 받는 사람을 팝업에서 사람이 고른다. 메일 · 권한 손과
+  겹친다. Teams 쪽은 아래 「Teams 공동 편집」이 짓는다
 - 구글 공동작성 · 동시편집(`A_CC_START_GOOGLEDOCS` · `A_CC_COEDIT` · `A_CC_INSERT_COEDIT`) — 바깥 편집기 창을 연다
 - 본문 첨부 이미지 임시 보관(`F_LIST_TEMP` · `TempFileDoc-service` · `TempDocCopy-service` · `F_LIST_TEMPDOC`) — 메일 본문 그림용이라 문서함
   문서가 아니다
@@ -430,3 +437,34 @@
   프로그램이다
 - 받은 파일을 셸로 다시 열면 떠 있는 Reader 에 파일을 넘기는 길이 DDE 라 Reader 가 「Acrobat failed to send a DDE command」 오류 창을
   띄우고 멈췄다
+
+## Teams 공동 편집 — 잰 것
+
+팀즈 패스(`teams-places` · `preview-teams` · `teams-register` · `teams-link` · `teams-cancel` · 손은 `scripts/ecm_teams.py`)가 기대는 꼴이다. 회사
+PC 에서 시험 문서 하나로 공유 → 등록 → 주소 읽기 → 취소를 한 바퀴 돌렸고, 끝에 잠금 · 판 · 권한 명단이 처음과 같았다.
+
+- **팀즈로 공유하기** — `POST ajaxAction.do?ServiceName=GrantCoresponUser-service&teams=true`, 몸 `OBJ_ID_LIST=<문서> · USER_ID_LIST=<usr…,쉼표>
+  · S_ROLE_GUBUN=R|S|V · saveFlag=T`. 답 `MS_MSG_CODE:MSG_I_1075 · MS_MSG_DESC:「컨텐츠가 공유되었습니다.」`. 받는 분이 이미 권한이 있으면 명단은
+  그대로다. 화면은 본인을 받는 사람으로 안 받고 문서는 다섯 개까지다
+- **등록 메뉴가 서는 조건** — 공유만으로는 우클릭 메뉴(`GetContextMenu-service`)에 팀즈 줄(`A_CC_INSERT_COEDIT` · `A_CC_COEDIT` ·
+  `A_CC_CHECKIN_INTERMEDIATE_COEDIT`)이 안 선다. 세션 파일로 메인 화면을 다시 받아도 그대로였고, 사람의 Edge 에서 ECM 화면을 한 번 열자 섰다.
+  메인 화면은 열릴 때 `POST CheckOutCheckIn-service&getofficeuserlicense=true` 를 묻는다 — 이것 하나로 서는지는 안 가렸다. 공유 안 한 문서의
+  등록 줄은 그 뒤에도 꺼져 있다
+- **저장 위치** — `GET CabinetFolderTree-service&getOfficeStore=true&STORE_TYPE=Team` → 팀(`id` · `displayName`), `STORE_TYPE=Channel&TEAM_ID=`
+  → 채널, `STORE_TYPE=Folder&TEAM_ID=&CHANNEL_ID=` → 채널 폴더(부모 `path` 가 `/root:` 로 끝난다)와 그 아래 첫 층, `STORE_TYPE=SubFolder&…&FOLDER_ID=`
+  → 아래 폴더. 줄은 Graph 의 driveItem(`id` · `name` · `parentReference.driveId` · `parentReference.path`). 최근 저장은 `getOfficeRecentFolder=true`
+- **팀즈에 문서 등록** — `GET CheckOutCheckIn-service&officecheckout=true&MS_OBJECT_ID=&TEAM_ID=&FOLDER_ID=<폴더 id>&DRIVE_ID=&FOLDER_PATH=<부모
+  path>&CHANNEL_ID=&COEDIT_TYPE=COEDIT|READONLY`. 답 `MS_SAME_NAME · MS_RTN_NAME · MS_COEDIT_TYPE`. 뒤에 문서는 「내가 편집 중」 · 판 그대로 ·
+  메뉴 줄의 `MB_IS_COEDIT` 가 참 · 팀즈편집 · 중간 버전 저장 · 편집완료 · 편집취소가 켜지고 삭제 · 소유권 변경이 꺼진다
+- **팀즈편집 주소** — `GET CheckOutCheckIn-service&getofficedocinfo=true&MS_OBJECT_ID=` → `ECM_COEDIT_FLAG · ECM_TEAMS_ITEM_ID · ECM_TEAMS_WEBURL`(팀
+  사이트의 `Doc.aspx?sourcedoc=…`) · `MB_EXIST_FILE`. 등록 안 된 문서는 `MB_RTN_VALUE` 거짓 · 빈 까닭이다
+- **동시편집 취소** — `GET CheckOutCheckIn-service&officecancelcheckout=true&MS_OBJECT_ID=` → 잠금이 풀리고 판은 그대로다. 화면 말로는 Teams 쪽
+  파일이 지워진다(팀 폴더는 안 쟀다)
+
+### 회사에서 잴 것
+
+- 중간 버전 저장(`officecheckinintermediate`) · 편집완료(`officecheckin` — 화면 말로는 팀 폴더 파일이 읽기전용이 된다) 뒤의 ECM 판 — 잴 때까지
+  손가락이 없고 사람이 화면에서 한다
+- `READONLY` 등록 · 받는 쪽의 Teams 알림 꼴 · 취소 뒤 팀 폴더에서 파일이 사라지나
+- `getofficeuserlicense` 하나로 등록 메뉴가 서나 — 서면 Edge 화면을 안 열어도 된다
+

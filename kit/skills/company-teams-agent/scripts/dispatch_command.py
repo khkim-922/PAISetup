@@ -18,6 +18,7 @@ import tomllib
 from dataclasses import replace
 from typing import NamedTuple
 
+import agent_entrance as EN
 import agent_settings as S
 import dispatch_app as W
 import dispatch_book as B
@@ -37,7 +38,8 @@ from dispatch_hub import settle
 from dispatch_model import last_ran
 from dispatch_place import NoPlace, may_leave, ready, recalled, tree_cleared, unmerged_or_why
 from dispatch_present import Here, look
-from dispatch_sheet import AS_OWNER, BACK, CALLED, CELLS, HEARS_ALL, HEAVY, LIGHT, LISTENS, MAKES, MINE, NOTHING, OFFERED, OTHERS, SEP, SHIFTS, UNSEEN, WEIGHTS, WORKING, Bad, Sheet, differs, shown, weighed, with_cells
+from dispatch_roster import present, seen, tied
+from dispatch_sheet import AS_OWNER, BACK, CALLED, CELLS, HEARS_ALL, LISTENS, MAKES, MINE, NOTHING, OFFERED, OPEN, OTHERS, PICKED, SEP, SHIFTS, ELSEWHERE, UNSEEN, WEIGHTS, WORKING, Bad, Sheet, differs, shown, weighed, whose, with_cells
 from dispatch_turn import BY, WHO
 from dispatch_words import ASK, plan
 from skill_kinds import menu
@@ -45,7 +47,7 @@ from teams_body import called_name
 from teams_bot import face_name
 from teams_shelf import shelf
 
-ROLES, WEIGHT = pathlib.Path(__file__).resolve().parents[1] / "roles.toml", "무게"
+ROLES = pathlib.Path(__file__).resolve().parents[1] / "roles.toml"
 HERE_WORDS = ("여기", "나", R.SELF_CHAT)
 FIELD = f"파견 명령은 켠 사람과의 1:1 채팅에서만 돈다 — 필요한 것은 [{ASK}] 으로 여쭌다"
 NO_ONE = "누구의 말로 도는 차례인지 몰라 파견을 안 고쳤다. 다음: 무엇을 하려 했는지 켠 사람께 여쭙고, 답이 온 차례에 다시 부른다"
@@ -62,13 +64,19 @@ SAME_MAKER = "「{room}」에 「{name}」 님이 여럿이다. 어느 분인지
 MAKER_ROW, MAKER_UNKNOWN = "- {name}: `--maker {id}`", "- {name}: 말한 적이 없어 아직 제작자로 못 정한다"
 NO_MAKER = "「{room}」에서 「{name}」 님을 한 분으로 못 가렸다 — 그 방에서 말한 적이 있는 분의 온 이름을 댄다: {people}"
 LOOK_LATER = ". 다른 분의 에이전트가 그 방에 와 있는지는 못 봤다 — others_unseen 을 전한다. 허락 창은 이 PC 에 뜨니 앞에 계실 때 띄운다"
-PLANNED = "아직 안 보냈다. plan 을 줄이지 말고 그대로 보이고 답을 기다린다. 답이 오면 말씀대로 고쳐 --agreed 를 더해 다시 부른다 — 갖고 갈 기능까지 이미 정해 시키셨거나 여쭙지 말고 보내라고 하셨으면 지금 바로 그렇게 부른다"
+NO_LIST = ". 그 방의 명단을 다 못 봐 「{names}」 의 줄을 계정에 못 묶었다 — 나가도 그 줄이 남는다고 알린다"
+GROUP = ". 「{name}」 줄에 지금 드는 분은 {people} — 회사 주소록과 방의 명단을 견준 것이다. 그대로 알린다"
+NOBODY_IN = "아무도 없다"
+PLANNED = "아직 안 보냈다. plan 을 줄이지 말고 그대로 보이고 답을 기다린다. 답이 오면 말씀대로 고쳐 --agreed 를 더해 다시 부른다 — 누구에게 무엇을 해 줄지까지 이미 정해 시키셨거나 여쭙지 말고 보내라고 하셨으면 지금 바로 그렇게 부른다"
 SENT = "보냈다. 누구를 어디에 무슨 조건으로 보냈는지 두 줄 안으로 알린다{cannot}. 그 방에서 {how} 답하고, 켠 사람이 이어 하는 말은 다른 분이 말하기 전까지 부르지 않아도 듣는다"
 HOW = {"누구나": "누가 적어도", "자유대화": "이야기를 듣다가 할 말이 있으면", "켠 사람만": "켠 사람이 「!{name}」으로 부르면", "부를 때만": "「!{name}」으로 부르거나 그 글에 답장하면"}
 HANDED = "맡겼다. 마쳐도 남으니 이어질 일은 tell 로 잇는다. 결과와 여쭐 것은 1:1 채팅의 대화로 온다{cannot}"
 OFFERS = "이 조건을 프로그램이 그 방에 올려 승인을 여쭌다. 허락하기 전에는 아무 일도 안 하고, 켠 사람의 답은 이 대화로 온다{cannot}"
 ONLY_MINE = f"「{{name}}」은 {MINE}의 승인을 기다린다 — 그 전에는 {MINE}만 고친다"
 NOT_YET = f"「{{name}}」은 그 방에서 {MINE}의 승인을 기다려 아직 말을 못 받는다. 맡길 일이면 change 로 「하는 일」 에 더한다 — 고친 조건으로 다시 여쭌다"
+REREADS = "하던 대화의 도구 · 폴더 · 일하는 자리가 바뀌어, 다음 차례에 앱이 앞말을 처음부터 다시 읽는다 — 긴 대화일수록 사용량이 더 든다{back}"
+BACK_TOO = ". 「이번만」이라 되돌아갈 때 한 번 더 그럴 수 있다"
+TELL_REREADS = ". `rereads` 도 함께 알린다"
 TELL_CANNOT = ". `cannot` 은 하나도 빼지 않고 그대로 전한다"
 MOVED = "다음 차례부터 이대로 한다{once}{woke}{cannot}"
 ONCE, WOKE, STILL = " — 그 한 차례가 끝나면 저절로 되돌아간다. 그 차례가 여쭌 것이 있으면 답을 받아 마칠 때까지 열어 둔다", ". 바로 이어서 한다", ". 지금 이어서 하게 하려면 tell 로 말을 건넨다"
@@ -78,6 +86,8 @@ NOT_RUN = "이 대화의 기록에 모델과 노력 정도가 아직 없다 — 
 KEPT = "안 합친 고침이 `kept` 에 남아 있다. 합칠지 버릴지 여쭙는다 — 합치기와 push 는 켠 사람의 「네」 뒤에 여기서 한다"
 PASSES = ". 하던 대화는 이번 차례가 끝나면 이어받을 글을 써 두고 끝나고, 다음 말부터 새 대화가 한다"
 MEANWHILE = "고치는 사이에 이 파견서가 바뀌어 안 고쳤다 — 같은 명령을 다시 부른다"
+ONLY_THESE = f"다 열린 파견이라 「읽을 폴더」 만으로는 못 좁힌다. 그 폴더만 보게 하라고 하셨으면 `--weight \"{PICKED}\"` 를 함께 대고, 거기서 찾아보라는 뜻이면 「하는 일」 에 그 경로를 적는다"
+ALL_THESE = f"다 열려면 `--weight \"{OPEN}\"` 를 댄다"
 NO_EFFORT = "모델을 앱이 스스로 고르는 동안에는 노력 정도를 못 정한다. 다음: 「모델=<opus 같은 가문이나 이름>」 을 함께 댄다"
 NOT_ONCE = "앱과 모델은 새 대화로 넘기며 바꾸는 것이라 「이번만」이 없다. 다음: --once 없이 바꾼다 — 다시 바꾸실 때까지 그대로다"
 STANDS = "등록한 이름과 아이콘은 그대로 있다 — 더 안 쓰시면 face --agent {name} --off 로 걷는다"
@@ -100,11 +110,14 @@ def fill(p: argparse.ArgumentParser) -> None:
         return one
     send = named("send", "방에 에이전트를 보낸다", True)
     send.add_argument("--as", dest="role", default="", help="역할 틀(roles) — 댄 칸이 틀을 이긴다")
-    send.add_argument("--weight", choices=WEIGHTS, help=f"{SEP.join(f'{k}({v})' for k, v in WEIGHTS.items())}. 안 대면 켠 사람의 에이전트 이름으로 보낸 것은 {HEAVY}, 따로 이름을 준 것은 {LIGHT}")
-    send.add_argument("--agreed", action="store_true", help="켠 사람이 갖고 갈 것과 빼고 갈 것을 보고 그러라고 하셨다 — 없으면 안 보내고 보일 글(plan)을 낸다")
+    weight = f"{SEP.join(f'{k}({v})' for k, v in WEIGHTS.items())}. 이름과 역할 틀은 권한을 안 바꾼다"
+    send.add_argument("--weight", choices=WEIGHTS, help=f"{weight}. 안 대면 「여기」 에 맡긴 것은 {OPEN}, 다른 방은 {ELSEWHERE}다. {PICKED}은 켠 사람이 기능을 빼거나 정한 자료만 보게 하라고 하셨을 때 댄다")
+    send.add_argument("--agreed", action="store_true", help="켠 사람이 누구에게 무엇을 해 주는지를 보고 그러라고 하셨다 — 없으면 안 보내고 보일 글(plan)을 낸다")
+    send.add_argument("--plain", action="store_true", help="켠 사람이 정해 둔 소환 대사와 그림 없이 들어간다 — 이번에는 빼라고 하셨을 때")
     change = named("change", "조건을 바꾼다 — 권한을 더하고 빼는 것도 이것이다", True)
+    change.add_argument("--weight", choices=WEIGHTS, help=f"{weight}. {PICKED}으로 바꾸면 남길 스킬 · 폴더를 칸으로 함께 댄다")
     change.add_argument("--once", action="store_true", help="다음 한 차례만 — 끝나면 저절로 되돌아간다(여쭌 것이 남았으면 그것이 닫힐 때)")
-    named("tell", "말을 전하거나 일을 시킨다").add_argument("words")
+    named("tell", "말을 전하거나 일을 시킨다 — 앞으로 늘 지킬 것은 change 로 칸에 적는다. 전한 말은 새 대화가 되면 잊힌다").add_argument("words")
     named("close", "여쭌 것을 안 된다고 한다")
     named("renew", "새 대화로 넘긴다 — 하던 대화가 이어받을 글을 써 두고 끝난다. 앱이나 모델을 바꾸면 저절로 이렇게 된다")
     named("recall", "거둔다 — 도는 일은 끊는다")
@@ -224,22 +237,41 @@ def _send(a: argparse.Namespace, _by: str) -> dict:
         sheet = replace(sheet, until="")       # 마쳐도 남는다 — 역할 틀의 「끝나는 때」 는 다른 방에 보낸 파견의 것이다
     _may_stand(sheet)
     here = Here([], [], False, "") if B.helps(sheet) else look(sheet)
-    asked = sheet.listens
+    sheet, loose, here = tied(sheet, (), here) if sheet.conv != R.SELF_CHAT else (sheet, [], here)      # 1:1 채팅에는 켠 사람뿐이다
+    asked, after = sheet.listens, _loose(loose) + (LOOK_LATER if here.unseen else "")
     if here.clash and asked in HEARS_ALL:      # 처음 들어갈 때만 이렇게 한다 — 그 뒤에는 켠 사람의 말대로 바꾼다
         sheet = replace(sheet, listens=CALLED)
     if asks_first and sheet.state != OFFERED:                 # 「승인 기다림」 은 그 방에서 여쭙는다
-        return {"plan": plan(sheet, owner_name() or MINE, *carries(sheet), here.names, bool(here.unseen)), **_met(here), "next": PLANNED + (LOOK_LATER if here.unseen else "")}
+        return {"plan": plan(sheet, owner_name() or MINE, *carries(sheet), present(sheet, here.people or {}, here.names, bool(here.unseen), here.homes), _entrance(sheet, a)), **_met(here), "next": PLANNED + after}
     sheet, cannot = _fits(replace(_made_by(sheet, a.maker) if a.maker else sheet, id=B.fresh(sheet.name)))      # 큰 저장소를 꺼내는 데 몇 분이 걸린다 — 그동안 파견서들을 잠그지 않는다
     with B.writing():
         _may_stand(sheet)
         with B.edit(sheet.id) as state:
-            state.since, state.first, state.unseen = int(time.time() * 1000), here.names, bool(here.unseen)
+            state.since = int(time.time() * 1000)
+            seen(state, here)
+            state.enters = bool(_entrance(sheet, a))
         if a.say:
             N.hand(sheet.id, words=a.say)
         B.write(sheet, MINE, "보냈다")
     _room_on(conv)
     told = OFFERS if sheet.state == OFFERED else HANDED if B.helps(sheet) else SENT
-    return {**_told(sheet, cannot), **_met(here), "next": told.format(cannot=TELL_CANNOT if cannot else "", how=HOW[sheet.listens].format(name=sheet.name)) + (FIRST_CALLED.format(listens=asked) if sheet.listens != asked else "") + (LOOK_LATER if here.unseen else "")}
+    return {**_told(sheet, cannot), **_met(here), "next": told.format(cannot=TELL_CANNOT if cannot else "", how=HOW[sheet.listens].format(name=sheet.name)) + (FIRST_CALLED.format(listens=asked) if sheet.listens != asked else "") + after}
+
+
+def _entrance(sheet: Sheet, a: argparse.Namespace) -> str:
+    """그 방에 들어가며 올릴 것 — 없으면 "". 승인을 기다리는 파견은 소환하실 때 이미 올렸다."""
+    if a.plain or sheet.state == OFFERED or sheet.rehearsal or sheet.conv == R.SELF_CHAT:
+        return ""
+    return EN.told(EN.kept(sheet.bot)) if EN.said(sheet.name, sheet.bot, sheet.conv) else ""
+
+
+def _loose(names: list[str]) -> str:
+    return NO_LIST.format(names=SEP.join(names)) if names else ""
+
+
+def _grouped(sheet: Sheet, held: Sheet, here: Here) -> str:
+    """새로 적은 조직 줄에 누가 드나 — 켠 사람이 생각하신 분들인지 보시게 한다."""
+    return "".join(GROUP.format(name=who, people=SEP.join(names) or NOBODY_IN) for who, names in present(sheet, here.people or {}, here.names, False, here.homes).groups.items() if who not in map(whose, held.others) and names is not None)
 
 
 def _met(here: Here) -> dict:
@@ -247,12 +279,18 @@ def _met(here: Here) -> dict:
 
 
 def _as_asked(sheet: Sheet, a: argparse.Namespace) -> Sheet:
-    """무게 → 역할 틀 → 댄 칸의 차례로 덮는다."""
-    role = _role(a.role)
-    weight = a.weight or role.pop(WEIGHT, "") or (HEAVY if sheet.name == S.alias_of(sheet.conv) else LIGHT)
-    said = {WEIGHT, *(x.partition("=")[0].strip() for x in a.cells)}
+    """자리의 기본 권한 → 역할 틀 → 댄 칸의 차례로 덮는다."""
+    role, said = _role(a.role), {x.partition("=")[0].strip() for x in a.cells}
     face = next((x.bot for x in B.every() if x.name == sheet.name and x.bot), "")      # 등록해 둔 이름이면 그 얼굴로 말한다
-    return with_cells(replace(weighed(sheet, weight), bot=face), [*(f"{k}={v}" for k, v in role.items() if k not in said), *a.cells])[0]
+    return _picked(replace(weighed(sheet, a.weight) if a.weight else B.based(sheet), bot=face), [*(f"{k}={v}" for k, v in role.items() if k not in said), *a.cells])
+
+
+def _picked(sheet: Sheet, cells: list[str]) -> Sheet:
+    """폴더 칸 하나로 무게까지 바뀌면 나머지 칸이 앞 무게로 남는다 — 무게는 무게로 바꾸게 한다."""
+    now = with_cells(sheet, cells)[0]
+    if now.fenced != sheet.fenced:
+        raise Bad(ONLY_THESE if now.fenced else ALL_THESE)
+    return now
 
 
 def _room_on(conv: str) -> None:
@@ -275,45 +313,66 @@ class Changed(NamedTuple):
 
 def _change(a: argparse.Namespace, by: str) -> dict:
     got = _as_changed(_changeable(a, by), a)
-    if got.sheet.state == OFFERED:               # 고친 조건을 다시 여쭐 글에 지금 와 있는 이가 선다
-        here = look(got.sheet)
+    shows, loose = got.sheet.state == OFFERED or got.moved, ""      # 고친 조건을 다시 여쭐 글에 지금 와 있는 이가 선다
+    if shows or OTHERS in got.before and got.sheet.conv != R.SELF_CHAT:
+        here = look(got.sheet, asks=shows)
+        sheet, names, here = tied(got.sheet, got.held.others, here)
+        got, loose = got._replace(sheet=sheet), _loose(names) + _grouped(sheet, got.held, here)
+        if not shows and here.people is not None:
+            with B.edit(got.held.id) as state:
+                state.homes |= here.homes      # 조직 줄에 누가 드는지 다음 차례가 바로 안다. 드나든 이는 지켜보는 손이 견주어 알리니 명단은 안 바꾼다
+    if shows:
         with B.edit(got.held.id) as state:
-            state.first, state.unseen = here.names, bool(here.unseen)
+            if got.moved:                        # 못 본 쪽에 남는 앞의 명단은 앞 방의 것이다
+                state.people, state.first, state.homes = {}, [], {}
+            seen(state, here)
+    costs = not got.moved and T.rereads(got.held, got.sheet, B.State.of(got.held.id))
     shifts = _written(got, a, by)
+    costs = costs and not shifts                 # 새 대화로 넘기면 앞말을 다시 읽지 않는다
     if got.moved or got.sheet.tree != got.held.tree:
         L.dismissed(got.held.id)                 # 앞 방과 앞 폴더의 일을 새 자리에 안 가져간다
     if got.sheet.tree != got.held.tree:
         tree_cleared(got.held)
     if got.moved:
         _room_on(got.sheet.conv)
-    return {**_told(got.sheet, got.cannot), "next": _next_of(got, a.once, shifts, bool(a.say or B.State.of(got.held.id).asks))}
+    return {**_told(got.sheet, got.cannot), **({"rereads": REREADS.format(back=BACK_TOO if a.once else "")} if costs else {}),
+            "next": _next_of(got, a.once, shifts, bool(a.say or B.State.of(got.held.id).asks)) + loose + (TELL_REREADS if costs else "")}
 
 
 def _changeable(a: argparse.Namespace, by: str) -> Sheet:
     """고칠 파견서 — 고칠 것을 안 댔거나 이 사람이 못 고치는 것이면 거절한다."""
     moved = a.room or a.person
-    if not (a.cells or a.maker or moved):
+    if not (a.cells or a.maker or a.weight or moved):
         raise Bad(CELL_HELP)
     if a.once and (a.maker or moved):
         raise Bad("한 번만 고칠 수 있는 것은 칸뿐이다")
     held = _the(a.name, by)
     if by and held.state == OFFERED:
         raise R.Refused(ONLY_MINE.format(name=held.name))
-    if held.id == B.HUB and moved:
-        raise Bad("켠 사람과의 1:1 채팅은 옮기지 않는다")
+    if held.id == B.HUB and (moved or a.weight):
+        raise Bad("켠 사람과의 1:1 채팅은 옮기거나 좁히지 않는다")
     return B.one(held.boss) if held.boss and not a.once else held      # 방에서 맡은 대화의 조건은 맡긴 파견의 사본이다 — 원본을 고쳐야 다음 일에도 선다
 
 
 def _as_changed(held: Sheet, a: argparse.Namespace) -> Changed:
     """댄 대로 고친 것 — 아직 안 적는다. 큰 저장소를 꺼내는 데 몇 분이 걸려 파견서들을 잠그기 전에 부른다."""
-    sheet, cells = with_cells(held, a.cells)
+    sheet = _picked(B.reweighed(held, a.weight) if a.weight else held, a.cells)
+    cells = differs(held, sheet)
     if a.once and {*SHIFTS} & set(cells):
         raise Bad(NOT_ONCE)
     may_leave(held, sheet)
     if moved := bool(a.room or a.person):
         sheet = replace(sheet, **dict(zip(("conv", "room"), _room_opened(a))))
+        if ELSEWHERE == PICKED and not a.weight and B.helps(held) and not B.helps(sheet):      # 1:1 채팅에서 연 것을 다른 분이 있는 방에 안 가져간다
+            sheet = _picked(B.reweighed(sheet, PICKED), a.cells)
+            cells = differs(held, sheet)
     sheet, cannot = _fits(_made_by(sheet, a.maker) if a.maker else sheet)
     return Changed(held, sheet, {cell: was for cell, was in differs(held, sheet).items() if cell in cells}, cannot, moved)
+
+
+def _shift(cell: str, old: str, now: str) -> str:
+    """바뀐 기록 한 조각 — 여러 줄인 칸은 달라진 줄만 적는다."""
+    return f"{cell} → {SEP.join(x for x in now.splitlines() if x not in old.splitlines()) or '줄을 뺐다'}"
 
 
 def _written(got: Changed, a: argparse.Namespace, by: str) -> bool:
@@ -325,7 +384,7 @@ def _written(got: Changed, a: argparse.Namespace, by: str) -> bool:
         if (sheet.name, sheet.conv) != (held.name, held.conv):
             _may_stand(sheet)
         now = shown(sheet)
-        what = SEP.join(filter(None, (*(f"{cell} → {now[cell]}" for cell in got.before), f"방 → {sheet.room}" if got.moved else "", f"제작자 → {sheet.maker}" if a.maker else "")))
+        what = SEP.join(filter(None, (*(_shift(cell, old, now[cell]) for cell, old in got.before.items()), f"방 → {sheet.room}" if got.moved else "", f"제작자 → {sheet.maker}" if a.maker else "")))
         shifts = H.due(sheet, B.State.of(held.id))
         N.hand(held.id, words=_said(held, by, a.say) if a.say else "", renew=shifts, changed={cell: now[cell] for cell in (*got.before, *([MAKES] if a.maker else [])) if cell not in UNSEEN}, moved=got.moved, once={cell: [old, now[cell]] for cell, old in got.before.items()} if a.once else {})
         B.write(sheet, _speaker(held, by), f"{'이번만 ' if a.once else ''}{what or '그대로다'}")
@@ -437,5 +496,5 @@ def _role(name: str) -> dict[str, str]:
 
 
 def _roles(_a: argparse.Namespace, _by: str) -> dict:
-    return {"roles": _roles_in(), "weights": WEIGHTS, "skills": menu().splitlines(), "next": "맞는 틀이 없으면 --as 없이 「하는 일=…」 로 바로 적는다"}
+    return {"roles": _roles_in(), "weights": WEIGHTS, "skills": menu().splitlines(), "next": "틀은 맡을 일만 정한다 — 그 일에 드는 스킬 · 폴더 · 도구는 칸으로 댄다. 맞는 틀이 없으면 --as 없이 「하는 일=…」 로 바로 적는다"}
 

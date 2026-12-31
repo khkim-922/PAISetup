@@ -12,7 +12,7 @@ from dataclasses import replace
 import agent_settings as S
 import dispatch_book as B
 import teams_rooms as R
-from dispatch_sheet import BACK, HEAVY, OWNER, PROGRAM, Sheet, weighed
+from dispatch_sheet import BACK, OWNER, PROGRAM, Sheet
 
 HERE, DOES = "켠 사람과의 1:1 채팅", "켠 사람이 시키는 일을 하고, 다른 방의 파견을 보내고 바꾸고 거둔다"
 
@@ -23,7 +23,7 @@ def settle() -> None:
         if not (B.folder(B.HUB) / B.SHEET).is_file():
             with B.edit(B.HUB) as state:
                 state.since = B.heard_from()
-            B.write(weighed(Sheet(B.HUB, name, HERE, R.SELF_CHAT, role=DOES, listens=OWNER), HEAVY), PROGRAM, "지휘소를 세웠다")
+            B.write(B.based(Sheet(B.HUB, name, HERE, R.SELF_CHAT, role=DOES, listens=OWNER)), PROGRAM, "지휘소를 세웠다")
         elif (was := B.one(B.HUB).name) != name:
             for sheet in B.every():      # 나의 에이전트를 그 이름으로 보낸 파견도 새 이름으로 듣는다
                 if sheet.id == B.HUB or sheet.name == was and not sheet.bot and sheet.state != BACK:

@@ -1,5 +1,5 @@
-"""문서함 명령을 치면 맨 먼저 도는 입구다 — 틀린 인자는 로그인 없이 바로 멈추고, 문서를 띄울 명령은 평소 EP 로그인이 없으면 멈추고, 읽는 명령은 세션이 끊겼으면 새로 받아 한 번 더 도는 것이 여기서 정해지고, 명령마다의 인자와 하는 일 · 말은 `ecm`
-이 든다. 세션을 받는 일은 형제 스킬 ep-login 의 손이 한다 — ``ecm.py`` 를 바로 부르면 이 걸음을 건너뛴다.
+"""문서함 명령을 치면 맨 먼저 도는 입구다 — 틀린 인자는 로그인 없이 바로 멈추고, 문서를 띄울 명령은 평소 EP 로그인이 없으면 멈추고, 읽는 명령은 세션이 끊겼으면 새로 받아 한 번 더 도는 것이 여기서 정해지고, 명령마다의 인자는 `ecm`
+의 표가, 하는 일과 말은 그 표의 줄이 가리키는 `ecm_<일>.py` 가 든다. 세션을 받는 일은 형제 스킬 ep-login 의 손이 한다 — ``ecm.py`` 를 바로 부르면 이 걸음을 건너뛴다.
 
 부르는 꼴::
 
@@ -8,7 +8,7 @@
 인자는 세션보다 먼저 ``ecm.checked_args`` 로 한 번만 가린다 — ``--help`` · 틀린 인자 · 서버 없이 가릴 수 있는 틀린 값은 세션 없이
 끝난다. 세션이 드는 명령은 받는 손의 바퀴(``ep_session.session_first``)로 세션 파일을 맞춰 가린 인자로 ``ecm.run`` 을 돈다 — 읽기만
 하는 명령은 남은 세션 파일부터, 잠그거나 올리거나 권한을 바꾸는 명령은 늘 받는 손부터다(어느 명령이 세션이 들고 바꾸는가는
-``ecm.FINGERS`` 의 ``session`` · ``mutating``). 문서함 에이전트를 부르는 명령은 그 앞에 이 로그온의 평소 EP 로그인을 묻는다(묻는 말은 ``ecm.ordinary_said``).
+``ecm.FINGERS`` 의 ``session`` · ``mutating``). 문서함 에이전트를 부르는 명령은 그 앞에 이 로그온의 평소 EP 로그인을 묻는다(묻는 말은 ``ecm_login.ordinary_said``).
 
 내는 것: 종료 값과 표준 오류의 말은 ``ecm.py`` 의 것 그대로다(범례는 ``ecm.py --help``). 받는 손이 세션을 못 세우면 바탕
 ``ep_command.no_session`` 의 말과 값으로 낸다.
@@ -50,7 +50,7 @@ def main(argv: list[str]) -> int:
         return ecm.run(args)
     ep = importlib.import_module("ep_session")   # ecm 이 sys.path 에 세운 형제 ep-login 의 그 모듈이다
     if ecm.uses_agent(finger, args):
-        missing, word = ecm.ordinary_said(ep)
+        missing, word = importlib.import_module("ecm_login").ordinary_said(ep)
         if word:
             print(word, file=sys.stderr)
         if missing:

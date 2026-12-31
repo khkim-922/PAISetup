@@ -1,6 +1,6 @@
 ﻿<#
     고친 문서를 닫으면 뜨는 「편집완료」 창을 기다려, 늘 다음 판을 고르고 수정 내용을 적어 저장을 누른다 — 다음 판이 꼭 하나로 안 가려지면 아무것도 안 누르고, 문서를 닫는 일은 앞서 `close_view.ps1` 이, 판이 올랐나 보고 사람에게 말하는 일은
-    `ecm.py` 가 한다.
+    `ecm_checkin.py` 가 한다.
 
     부르는 꼴:
         powershell -NoProfile -File checkin_window.ps1 -ObjectId <16 hex> -Desc <수정 내용> -Current <지금 판>

@@ -2,7 +2,7 @@
 
 **먼저 글인가 표인가 코드인가 회사 프로그램인가를 가른다.** 언제 부르고 무엇을 골라 받고 언제 그림으로 볼지는 `SKILL.md` 가, 감긴 문서를 어느 길로 고치고 그 앞에 무엇을 여쭙나는 `edit-paths.md` 가 정한다. 몇 칸 · 몇 행까지 받나 · 읽은 글의 꼴 · 화면에 보이는 글자 수 · 못 읽었을 때의 말 · 고치기를 거절하고 되돌리는 까닭은 코드가 정한다. 누가 문서를 열 수 있나와 저장하면 다시 감기는 것(Fasoo)은 여기서 못 바꾼다. 오피스가 정하지만 여기서 다르게 할 자리가 있는 것 — 워드가 바꾼 PDF 의 쪽 번호가 어긋나는 것은 `SKILL.md`(맞춰 보고 말하기)와 `read-values.ps1`(붙는 말), 판독기가 틀리는 글자는 `ocr-image.ps1`(판독기)과 `SKILL.md`(그림으로 바로잡기), 창이 앞에 서는 것은 `office-open.ps1` · `office-launch.ps1` 과 장을 찍는 `capture_slides.ps1`, 넣은 행이 합계에 드나는 `edit-paths.md`(어디에 넣고 어느 길로 채우나)다.
 
-이 스킬이 아닌 것 — 문서함 문서를 받아 읽기 · 잠금 · 올리기 · 미리 보기는 `company-ecm/ecm.py`, 그 보안등급을 보고 여쭙는 등급은 `company-ecm/ecm_base.py`, 평문 워드 · 엑셀 · 덱을 새로 짓는 법은 `report-plan/SKILL.md` 와 `deck-build/SKILL.md`, 읽기를 하위 에이전트에 맡기는 법은 `company-work/app-lanes.md`, 뜬 그림의 기본 긴 변은 설정 저장소의 `seeds/check/_check/_vision.py` 가 정한다.
+이 스킬이 아닌 것 — 문서함 문서를 받아 읽기 · 잠금 · 올리기 · 미리 보기는 `company-ecm/company_ecm.py`, 그 보안등급을 보고 여쭙는 등급은 `company-ecm/ecm_base.py`, 평문 워드 · 엑셀 · 덱을 새로 짓는 법은 `report-plan/SKILL.md` 와 `deck-build/SKILL.md`, 읽기를 하위 에이전트에 맡기는 법은 `company-work/app-lanes.md`, 뜬 그림의 기본 긴 변은 설정 저장소의 `seeds/check/_check/_vision.py` 가 정한다.
 
 | 글 | 여기서 정하는 것 |
 |---|---|

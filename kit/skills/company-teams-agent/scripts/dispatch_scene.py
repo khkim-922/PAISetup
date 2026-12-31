@@ -19,6 +19,7 @@ from typing import NamedTuple
 import agent_marks as M
 import agent_settings as S
 import dispatch_book as B
+import dispatch_groups as GR
 import dispatch_route as Q
 import teams_cache as T
 import teams_posts as P
@@ -29,6 +30,7 @@ from agent_intro import owner_name
 from dispatch_files import placed
 from dispatch_place import GOT
 from dispatch_sheet import OFFERED, PROGRAM, WORKING, Sheet
+from dispatch_words import ROW_OF
 from teams_body import called_name
 from teams_shelf import shelf
 
@@ -102,6 +104,7 @@ class Picked(NamedTuple):
     fresh: list[T.Message]            # 이 대화가 못 본 글
     among: list[T.Message]            # 곁에 실어 볼 글 — 못 본 글과, 요약한 뒤면 너의 마지막 답
     answers: list[T.Message]          # 답할 글
+    rows: GR.Stands | None            # 말한 분이 표의 어느 줄에 드나(``dispatch_groups.stands``)
 
 
 def scene(sheet: Sheet, state: B.State, due: list[int], new: bool) -> Scene:
@@ -122,22 +125,22 @@ def _picked(sheet: Sheet, state: B.State, due: list[int], new: bool) -> Picked:
     among = fresh[-BEFORE:] if new else fresh
     if state.rested == B.RESTED and not new:      # 요약이 흘렸을 수 있다 — 너의 마지막 답은 그대로 다시 싣는다
         among = [*[m for m in stood if m.id in whose and whose[m.id].id == sheet.id][-1:], *among]
-    return Picked(stood, whose, asked, fresh, among, [m for m in stood if m.id in due])
+    return Picked(stood, whose, asked, fresh, among, [m for m in stood if m.id in due], GR.stands(sheet, B.roster(sheet).homes))
 
 
 def _rows(got: Picked, sheet: Sheet, files: dict[int, list[str]]) -> list[str]:
     """``files`` 는 답할 글 → 거기 붙은 그림과 파일을 어디에 두었나."""
-    beside = _beside([m for m in got.among if m.id not in files], sheet, got.whose)
+    beside = _beside([m for m in got.among if m.id not in files], sheet, got.whose, got.rows)
     left = sum(m.id not in beside and m.id not in files for m in got.fresh)
-    rows = beside | {m.id: _to_answer(m, sheet, got.whose, got.asked, files[m.id]) for m in got.answers}
+    rows = beside | {m.id: _to_answer(m, sheet, got.whose, got.asked, files[m.id], got.rows) for m in got.answers}
     return [*([LEFT_OUT.format(n=left)] if left else []), *(rows[m.id] for m in got.here if m.id in rows)]
 
 
-def _beside(among: list[T.Message], sheet: Sheet, whose: dict[int, Sheet]) -> dict[int, str]:
+def _beside(among: list[T.Message], sheet: Sheet, whose: dict[int, Sheet], stands_on: GR.Stands | None) -> dict[int, str]:
     """답할 글 곁에 싣는 글 → 줄. 가까운 글부터 담아 끝(``ALL_CHARS``)을 안 넘긴다."""
     got, left = {}, ALL_CHARS
     for m in reversed(among):
-        row = P.row(_unmarked(m, sheet), _who(m, sheet, whose), ROW_CHARS)
+        row = P.row(_unmarked(m, sheet), _who(m, sheet, whose, stands_on), ROW_CHARS)
         if (left := left - len(row)) < 0:
             break
         got[m.id] = row
@@ -156,18 +159,23 @@ def _allowed(answers: list[T.Message], sheet: Sheet, whose: dict[int, Sheet]) ->
     return by, "\n".join(f"{_who(m, sheet, whose)}: {m.words.strip()}" for m in allowed)
 
 
-def _who(m: T.Message, sheet: Sheet, whose: dict[int, Sheet]) -> str:
+def _who(m: T.Message, sheet: Sheet, whose: dict[int, Sheet], stands_on: GR.Stands | None = None) -> str:
+    """다른 분이면 표의 어느 줄에 드는지까지 — 이름만으로는 같은 이름의 두 분과 조직에 드는 분을 못 가른다."""
     if m.id in whose:
         return ME if whose[m.id].name == sheet.name else f"{Q.AGENT} {whose[m.id].name}"      # 거뒀다 다시 보낸 파견은 번호가 달라도 방에서 한 이름이다
     kind = Q.speaker(m, sheet)
     if kind == Q.AGENT:
         return PROGRAM if D.by_hand(m.id) else f"{Q.AGENT} {called(m)}"
     name = called(m)
-    return {Q.MINE: f"{name} 님", Q.MAKER: f"{kind} {name}"}.get(kind) or (f"{kind} {name}" if name == owner_name() else name)
+    if kind != Q.OTHER:
+        return f"{name} 님" if kind == Q.MINE else f"{kind} {name}"
+    name = f"{kind} {name}" if name == owner_name() else name
+    row = stands_on.on(m.by) if stands_on and m.by else ""
+    return ROW_OF.format(name=name, row=row) if row else name
 
 
-def _to_answer(m: T.Message, sheet: Sheet, whose: dict[int, Sheet], asked: dict[int, Sheet], lines: list[str]) -> str:
+def _to_answer(m: T.Message, sheet: Sheet, whose: dict[int, Sheet], asked: dict[int, Sheet], lines: list[str], stands_on: GR.Stands | None) -> str:
     """답할 글은 줄바꿈까지 그대로 싣고 줄마다 들여 쓴다 — 글에 남의 이름을 달아 적은 줄이 그분의 말로 읽히지 않는다."""
     answers = ANSWERS.format(name=asked[m.quoted].name) if m.quoted in asked else P.REPLIES.format(preview=P.cut(" ".join(m.preview.split()), P.PREVIEW_CHARS)) if m.preview else ""
     said = "\n".join(filter(None, (P.cut(_unmarked(m, sheet).words, ORIGINAL_CHARS), P.BOXED.format(text=P.cut(m.boxed, ORIGINAL_CHARS)) if m.boxed else "", *lines)))
-    return f"▶ ({R.stamp(m.at)} {_who(m, sheet, whose)}) {answers}" + said.replace("\n", "\n  ")
+    return f"▶ ({R.stamp(m.at)} {_who(m, sheet, whose, stands_on)}) {answers}" + said.replace("\n", "\n  ")

@@ -11,6 +11,8 @@
     told_to(id, text, by, wakes)             # 그 파견의 대화에 말을 건넨다 — 누구의 허락으로 읽나와, 그 말로 차례를 여나. 지켜보는 손만 부른다. 지휘소면 ``told_hub(text, by, wakes)``
     folder(id)                               # 그 파견의 폴더
     helps(sheet)                             # 다른 대화가 맡긴 일을 하고, 마쳐도 남아 다음 일을 받는 대화인가
+    based(sheet)                             # 그 자리의 기본 권한을 채운 파견서 — 권한의 기본은 여기 한 곳이 정한다
+    reweighed(sheet, weight)                 # 이미 보낸 파견의 무게를 바꾼 것 — 다 열기 · 고른 것만
     helpers_of(id)                           # 방에 보낸 그 파견이 맡겨 둔 대화들 — 거둔 것은 뺀다
     heard_from()                             # 지켜보는 손이 여기까지 들었다(밀리초) — 안 돌고 있었으면 지금이다
 """
@@ -28,7 +30,8 @@ from typing import Any
 import agent_settings as S
 import teams_graph as G
 import teams_rooms as R
-from dispatch_sheet import BACK, CELLS, Bad, Sheet, read, shown, written
+from dispatch_sheet import BACK, CELLS, ELSEWHERE, HEAVY, OPEN, PICKED, Bad, Sheet, read, shown, weighed, written
+from launch_options import ALL
 from teams_folder import unlocked
 
 HOME, SHEET, RUN, PAGE, HEARD = "dispatch", "파견서.md", "run.json", "현황.md", "heard.json"
@@ -67,11 +70,16 @@ class State:
     asks: list[dict[str, Any]] = field(default_factory=list)     # 열린 여쭘 — {key, id, text, at(마지막으로 여쭌 때, 초)}
     posts: list[int] = field(default_factory=list)               # 이 파견이 올린 글
     offered: bool = False                                        # 지금 조건의 승인을 방에 여쭈었나 — 파견서를 고치거나 못 올린 글을 버리면 다시 여쭌다
-    first: list[str] = field(default_factory=list)               # 여쭐 글에 설, 그 방에 먼저 와 있는 에이전트의 이름 — 파견서를 적는 명령이 서버에 물어 적는다
+    first: list[str] = field(default_factory=list)               # 그 방에 와 있는 다른 에이전트의 이름 — 파견서를 적는 명령과 ``dispatch_roster`` 가 서버에 물어 적는다
     unseen: bool = False                                         # 그때 남의 에이전트는 못 봤다
+    people: dict[str, str] = field(default_factory=dict)         # 그 방의 사람 — 회사 계정 → 온 이름. 켠 사람은 뺀다
+    homes: dict[str, str] = field(default_factory=dict)          # 그 사람들의 회사 계정 → 소속(``dispatch_groups.homes_of``) — 못 찾은 분은 없다
+    looked: float = 0.0                                          # 그 둘을 마지막으로 묻기 시작한 때(초)
     unsaid: list[dict[str, Any]] = field(default_factory=list)   # 지었지만 아직 못 올린 글
+    enters: bool = False                                         # 들어가며 할 첫마디와 그림을 아직 안 올렸다
     leaves: int = 0                                              # 거둬서 방에서 나갈 참이다 — 더 해 볼 수
     parting: bool = False                                        # 나가기 전에 방에 인사를 해야 한다
+    bade: bool = False                                           # 끝내며 방에 할 말을 그 대화가 이미 했다
     running: bool = False                                        # 차례가 도는 중 — 이대로 다시 뜨면 도중에 끊긴 것이다
     began: float = 0.0                                           # 도는 차례가 시작한 때(초)
     step: dict[str, Any] = field(default_factory=dict)           # 도는 차례가 지금 하는 일 — {what, since(초)}. 다른 프로그램이 현황에서 읽는다
@@ -83,7 +91,7 @@ class State:
         return cls(**known(cls, S.load(_at(id, RUN), {})))
 
     def goes_out(self) -> None:
-        self.leaves, self.parting = LEAVES, True
+        self.leaves, self.parting, self.bade = LEAVES, not self.bade, False
 
     @property
     def waits(self) -> bool:
@@ -162,9 +170,26 @@ def write(sheet: Sheet, by: str, what: str) -> Sheet:
     return now
 
 
+def roster(sheet: Sheet) -> State:
+    """그 방의 명단을 든 장부 — 뒤에 맡긴 대화의 것은 맡긴 파견이 든다."""
+    return State.of(sheet.boss or sheet.id)
+
+
 def helps(sheet: Sheet) -> bool:
     """1:1 채팅은 자리로 가른다 — 켠 사람과 지휘소뿐이라, 거기 선 다른 파견은 다 지휘소가 맡긴 일이다. 다른 방에서는 맡긴 파견이 적혀 있다."""
     return bool(sheet.boss) or sheet.conv == R.SELF_CHAT and sheet.id != HUB
+
+
+def based(sheet: Sheet) -> Sheet:
+    """누가 말을 거는 자리인가로만 가른다 — 이름과 역할 틀은 안 본다."""
+    return weighed(sheet, HEAVY if sheet.id == HUB else OPEN if helps(sheet) else ELSEWHERE)
+
+
+def reweighed(sheet: Sheet, weight: str) -> Sheet:
+    """이미 보낸 파견을 다 열거나 고른 것만 남긴다 — 고치던 저장소와 고른 도구, 좁힐 때 이미 고른 스킬은 둔다. 이미 그 무게면 그대로다."""
+    if sheet.fenced == (weight == PICKED):
+        return sheet
+    return replace(now := weighed(sheet, weight), place=sheet.place if sheet.tree else now.place, tools=sheet.tools or now.tools, skills=sheet.skills if weight == PICKED and sheet.skills != ALL else now.skills)
 
 
 def helpers_of(id: str) -> list[Sheet]:

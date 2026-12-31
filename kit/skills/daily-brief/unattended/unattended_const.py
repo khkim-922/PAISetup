@@ -113,7 +113,7 @@ LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 MAIL_ATTACHMENT = "*mail.py* attachment *"      # 맡긴 일에서도 막는다 — 보낸 주소를 가려 본 손(`ahead` · `material`)만 첨부를 받는다
 # 문서함 손의 바꾸는 명령 — 원본은 그 손 ecm.py 의 FINGERS · PASSES 이고, 다 막히나는 check_clock_decisions.py 가 거기서 뽑아 견준다
 ECM_BLOCKED = ("mail-attach", "open", "edit", "change", "preview-checkin", "checkin", "cancel-edit", "preview-register", "register",
-               "preview-access", "apply-access", "preview-props", "apply-props")
+               "preview-access", "apply-access", "preview-props", "apply-props", "preview-teams", "teams-")   # teams- 는 팀즈 패스의 나머지 넷
 ECM_DENY_ALL = "Bash(*company_ecm.py*)"         # 문서함 읽기를 꺼 두셨을 때 더한다
 # 손마다 밖으로 보내거나 회사 자료를 바꾸는 명령 — 손들의 `MUTATING` 이 원본이고, 다 막히나는 check_clock_decisions.py 가 거기서 뽑아 견준다
 # ⚠ 스크립트 이름 바로 뒤의 명령으로만 막는다 — 인자에는 메일의 제목 · 곳이 실려, 글자만 보면 「credit · address」가 든 읽기가 막힌다. 끝에 빈칸을 둔 이름은 더 긴 읽기(`prefs`)와 갈린다

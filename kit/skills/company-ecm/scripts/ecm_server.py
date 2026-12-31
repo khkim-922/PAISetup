@@ -21,11 +21,13 @@ from ecm_base import (AGENT_SYSTEM, AJAX, LINK_PAGE, ArgsError, BOXES, CABINET_I
     NAME_MIN, NOTICE_WORDS, NO_DUE_DATE, NotFound, OBJECT_ID, ORGAN_FIND, ORGAN_QUERY, ORGAN_SUBS, ORGAN_USERS, OWN_CABINET, Organ, PEOPLE_QUERY,
     PERIODS, PERSONAL_OPTION, PERSON_ID, PROPERTY_PAGE, PROPERTY_QUERY, PROPERTY_SAVE_QUERY, PROPERTY_VERSION, Person,
     PropChange, PropertyPage, RAW_BAD, READS, READ_FORMS, REGISTER_QUERY, REGISTER_ROW, REGISTER_SERVICE, ROLE_ORDER, ROLE_QUERY, Refused,
-    SAVE_ENCODED, SAVE_FROM_PAGE, SAVE_TAIL_FROM_PAGE, SAVE_WORKFLOW_FROM_PAGE, SCREEN_NO_DUE, SEARCH_DATE_FIELDS, SEARCH_FIELDS,
+    SAVE_ENCODED, SAVE_FROM_PAGE, SAVE_TAIL_FROM_PAGE, SAVE_WORKFLOW_FROM_PAGE, SEARCH_DATE_FIELDS, SEARCH_FIELDS,
     SEARCH_MINE, SEARCH_QUERY, SECURITY_FIELD, SECURITY_LOG_QUERY, SECURITY_PAIRS, SERVER_NAME, SORTS, SearchQuery, Security,
     SecurityUnread, SessionExpired, SessionMissing, Ticket, USE_QUERY, USE_WORDS, VIEW_DENIED, Version, _dept_code, _loose, _object_id,
     cabinet_key, check_search, check_search_page, folder_key, FOLDER_NAME_SHORT, log, ORGAN_NAME_SHORT, refuse_box_with_place, outside_roles, path_word,
-    PERSON_NAME_SHORT, property_value, search_name, session_path)
+    PERSON_NAME_SHORT, property_value, search_name, session_path, ACCESS_ROLES, COEDIT_TYPES, TEAMS_CANCEL_FLAG, TEAMS_INFO_FLAG,
+    TEAMS_RECENT_FLAG, TEAMS_REGISTER_FIELDS, TEAMS_REGISTER_FLAG, TEAMS_SHARE_QUERY, TEAMS_STORE_FLAG, TEAMS_STORE_SERVICE,
+    TEAMS_STORE_TYPES)
 import ep_command  # noqa: E402 — 바탕(ecm_base)이 형제 스킬 ep-login 의 자리를 sys.path 에 넣은 뒤에 싣는다
 import ep_session  # noqa: E402
 
@@ -491,10 +493,54 @@ class Ecm:
 
     def menu(self, object_id: str) -> list[tuple[str, bool]]:
         """그 문서에 지금 할 수 있는 것 — 우클릭 메뉴의 (이름, 켜졌나). 화면이 문서를 누를 때 묻는 조회 POST 하나다."""
+        return [(name, on) for _, name, on, _ in self.menu_ids(object_id)]
+
+    def menu_ids(self, object_id: str) -> list[tuple[str, str, bool, bool]]:
+        """우클릭 메뉴의 (메뉴 열쇠 ``A_CC_…``, 이름, 켜졌나, 동시편집 중인 문서인가) — 열쇠로 가를 자리(팀즈 메뉴)가 쓴다. 넷째 값은
+        줄마다 같은 ``MB_IS_COEDIT`` 다 — 화면이 편집완료 · 편집취소를 이것으로 가른다."""
         body = urllib.parse.urlencode({"formId": MY_DOCS, "itemObjIds": _object_id(object_id), "IsChorme": "T"}).encode("utf-8")
         data = _answer(*self._post(CONTEXT_QUERY, body))
-        return [(str(m.get("MS_DD_VALUE", "")), m.get("MB_IS_ENABLED") in (True, "true"))
+        return [(str(m.get("MS_MENU_ID", "")), str(m.get("MS_DD_VALUE", "")), m.get("MB_IS_ENABLED") in (True, "true"),
+                 m.get("MB_IS_COEDIT") in (True, "true"))
                 for m in data.get("ML_MENU_LIST") or [] if isinstance(m, dict) and m.get("MS_DD_VALUE")]
+
+    # ── Teams 공동 편집 — 공유(POST) · 저장 위치 읽기 · 등록 · 주소 읽기 · 취소. 바꾸는 GET 은 _teams_fetch 의 문 하나만 지난다 ──
+
+    def teams_share(self, object_id: str, people: list[str], role: str) -> str:
+        """「팀즈로 공유하기」 — 사람 열쇠들에게 그 역할(R · S · V)을 주고 Teams 로 알린다. 서버의 답 글을 낸다."""
+        body = urllib.parse.urlencode({"OBJ_ID_LIST": _object_id(object_id), "USER_ID_LIST": ",".join(people), "S_ROLE_GUBUN": role,
+                                       "saveFlag": "T"}).encode("utf-8")
+        return str(_answer(*self._post(TEAMS_SHARE_QUERY, body)).get("MS_MSG_DESC", ""))
+
+    def teams_store(self, kind: str, **keys: str) -> list[dict]:
+        """저장 위치 나무의 한 층(``TEAMS_STORE_TYPES``) — 팀 · 채널 · 폴더 · 하위 폴더. 서버(Graph)가 준 줄 그대로다."""
+        data = self._teams_fetch({"ServiceName": TEAMS_STORE_SERVICE, TEAMS_STORE_FLAG: "true", "STORE_TYPE": kind, **keys})
+        return [r for r in data.get("result") or [] if isinstance(r, dict)]
+
+    def teams_recent(self) -> list[dict]:
+        """최근 저장한 팀 폴더 — teamId · teamDisplayName · channelId · driveId · itemId · path · displaypath."""
+        data = self._teams_fetch({"ServiceName": TEAMS_STORE_SERVICE, TEAMS_RECENT_FLAG: "true"})
+        return [r for r in data.get("result") or [] if isinstance(r, dict)]
+
+    def teams_register(self, object_id: str, place: dict) -> dict:
+        """「팀즈에 문서 등록」 — 서버가 그 문서를 잠그고 고른 팀 폴더에 파일을 짓는다. ``place`` 는 ``TEAMS_REGISTER_FIELDS`` 의 값 전부."""
+        return self._teams_fetch({"ServiceName": EDIT_SERVICE, TEAMS_REGISTER_FLAG: "true", "MS_OBJECT_ID": _object_id(object_id),
+                                  **{f: place[f] for f in TEAMS_REGISTER_FIELDS}})
+
+    def teams_info(self, object_id: str) -> dict:
+        """팀즈편집의 주소 — ECM_COEDIT_FLAG · ECM_TEAMS_WEBURL · MB_EXIST_FILE. 등록 안 된 문서면 ``MB_RTN_VALUE`` 거짓이라 ``EcmError``."""
+        return self._teams_fetch({"ServiceName": EDIT_SERVICE, TEAMS_INFO_FLAG: "true", "MS_OBJECT_ID": _object_id(object_id)})
+
+    def teams_cancel(self, object_id: str) -> None:
+        """동시편집 취소 — 잠금이 풀리고 Teams 쪽 파일이 지워진다. 판은 그대로다."""
+        self._teams_fetch({"ServiceName": EDIT_SERVICE, TEAMS_CANCEL_FLAG: "true", "MS_OBJECT_ID": _object_id(object_id)})
+
+    def _teams_fetch(self, query: dict) -> dict:
+        """Teams 걸음의 GET 하나 — 잰 꼴(``_is_teams_query``)이 아니면 서버에 닿기 전에 ``Refused``."""
+        if not _is_teams_query(query):
+            raise Refused(f"Teams 걸음의 잰 꼴이 아니라 묻지 않는다: {query}")
+        url = f"{self.server}{self.context}{AJAX}?{urllib.parse.urlencode(query)}"
+        return _answer(*self._send(urllib.request.Request(url, headers=self._headers())))
 
     def checked_out_by_me(self, object_id: str) -> bool:
         """잠근 이가 나인가 — 편집취소 화면이 먼저 묻는 읽기(``checkuser``). 안 잠긴 문서도 거짓이다."""
@@ -620,7 +666,7 @@ class Ecm:
         name = search_name(name, PERSON_NAME_SHORT)
         rows = self._rows({**PEOPLE_QUERY, "companyId": company, "value": name}, "사람 찾기")
         return [Person(str(r.get("MS_OBJECT_ID", "")), str(r.get("MS_NAME", "")), str(r.get("MS_DEPT_INFO", "")),
-                       str(r.get("MS_DEPT", "")), str(r.get("MS_EMAIL_ID", "")), str(r.get("MS_EMPLOYEE_NUMBER", "")))
+                       str(r.get("MS_EMAIL_ID", "")), str(r.get("MS_EMPLOYEE_NUMBER", "")))
                 for r in rows if isinstance(r, dict) and PERSON_ID.match(str(r.get("MS_OBJECT_ID", "")))]
 
     def organs(self, name: str, company: str) -> list["Organ"]:
@@ -638,11 +684,10 @@ class Ecm:
 
     def members(self, code: str, company: str) -> list["Person"]:
         """그 부서에 바로 든 사람 — 화면이 조직을 칸에 옮길 때 펼치는 그 명단."""
-        code = _dept_code(code)
         rows = self._rows({**ORGAN_QUERY, "companyId": company, **ORGAN_USERS,
-                           "deptId": code}, "부서원 찾기")
+                           "deptId": _dept_code(code)}, "부서원 찾기")
         return [Person(str(r.get("MS_OBJECT_ID", "")), str(r.get("MS_NAME", "")),
-                       str(r.get("MS_COMPANY_NAME", "")).split(" - ")[0].strip(), str(r.get("ECM_DEPT_CODE", "") or code),
+                       str(r.get("MS_COMPANY_NAME", "")).split(" - ")[0].strip(),
                        str(r.get("MS_EMAIL_ID", "")), str(r.get("MS_EMPLOYEE_NUMBER", "")), str(r.get("MS_POSITION_NAME", "")))
                 for r in rows if isinstance(r, dict) and PERSON_ID.match(str(r.get("MS_OBJECT_ID", "")))]
 
@@ -803,7 +848,7 @@ def property_save_body(page: PropertyPage, favorites: str, company: str, grants:
     refuse_unsaveable_roles(company, grants)
     title, tags, due = saved_props(page, props)
     changed = {"MS_DOC_TITLE": title}
-    if props and props.tags is not None:   # 화면은 태그를 tagList 로 싣고 숨은 칸 MS_TAG_LIST 는 그 화면의 옛 값이다 — 둘이 다르게 가지 않게 맞춘다
+    if props:   # 화면은 태그를 tagList 로 싣고 숨은 칸 MS_TAG_LIST 는 그 화면의 옛 값이다 — 둘이 다르게 가지 않게 맞춘다
         changed["MS_TAG_LIST"] = ",".join(tags)
     pairs = [("SYSID", AGENT_SYSTEM)]
     for sent, field in SAVE_FROM_PAGE:
@@ -837,14 +882,11 @@ def role_list(grants: list[Grant], company: str) -> str:
 
 
 def saved_props(page: PropertyPage, props: "PropChange | None") -> tuple[str, tuple[str, ...], str]:
-    """저장에 실을 (이름, 태그, 완료일) — ``props`` 가 바꾼 칸은 그 값, 나머지는 화면의 지금 값이다."""
-    title = props.title if props and props.title is not None else page.value("MS_DOC_TITLE")
-    tags = props.tags if props and props.tags is not None else page_tags(page)
-    # 완료일 — 바꾸면 그 값. 권한만 바꾸는 저장은 화면처럼 고르는 칸(ecm_EndDate · 늘 0001/01/01)을 싣고, 속성 저장은 지금 값(MS_DUE_DATE)을
-    # 그대로 싣는다. 0001/01/01 을 실은 저장은 서버가 완료일을 안 바꾼다
-    due = (props.due if props.due is not None else (page.inputs.get("MS_DUE_DATE", "").strip() or SCREEN_NO_DUE)) if props \
-        else page.value("ecm_EndDate")
-    return title, tags, due
+    """저장에 실을 (이름, 태그, 완료일) — 속성 저장은 ``props`` 셋, 권한만 바꾸는 저장은 화면의 지금 값이다."""
+    if props:
+        return props.title, props.tags, props.due
+    # 완료일은 화면처럼 고르는 칸(ecm_EndDate · 늘 0001/01/01)을 싣는다 — 그 값을 실은 저장은 서버가 완료일을 안 바꾼다
+    return page.value("MS_DOC_TITLE"), page_tags(page), page.value("ecm_EndDate")
 
 
 def refuse_raw_fields(pairs: list[tuple[str, str]]) -> None:
@@ -903,6 +945,31 @@ def _is_context_body(fields: dict) -> bool:
     """우클릭 메뉴 묻기 몸인가 — 칸 셋 · 내 문서함 · 문서 열쇠 하나."""
     return (set(fields) == {"formId", "itemObjIds", "IsChorme"}
             and fields["formId"] == MY_DOCS and OBJECT_ID.match(fields["itemObjIds"]) is not None)
+
+
+def _is_teams_share_body(fields: dict) -> bool:
+    """「팀즈로 공유하기」 몸인가 — 칸 넷 · 문서 하나 · 사람 열쇠들 · 화면의 세 역할 · saveFlag=T."""
+    people = fields.get("USER_ID_LIST", "").split(",")
+    return (set(fields) == {"OBJ_ID_LIST", "USER_ID_LIST", "S_ROLE_GUBUN", "saveFlag"} and OBJECT_ID.match(fields["OBJ_ID_LIST"]) is not None
+            and all(PERSON_ID.match(p) for p in people) and fields["S_ROLE_GUBUN"] in ACCESS_ROLES and fields["saveFlag"] == "T")
+
+
+def _is_teams_query(q: dict) -> bool:
+    """Teams 걸음의 잰 꼴인가 — 저장 위치 읽기(층마다 칸이 정해졌다) · 최근 폴더 · 등록(칸 전부 · 형태 둘) · 주소 읽기 · 취소."""
+    q = dict(q)
+    service = q.pop("ServiceName", None)
+    if service == TEAMS_STORE_SERVICE:
+        if q == {TEAMS_RECENT_FLAG: "true"}:
+            return True
+        kind = q.pop("STORE_TYPE", "")
+        return q.pop(TEAMS_STORE_FLAG, "") == "true" and kind in TEAMS_STORE_TYPES and set(q) == TEAMS_STORE_TYPES[kind] \
+            and all(v.strip() for v in q.values())
+    if service != EDIT_SERVICE or not OBJECT_ID.match(q.pop("MS_OBJECT_ID", "")):
+        return False
+    if q in ({TEAMS_INFO_FLAG: "true"}, {TEAMS_CANCEL_FLAG: "true"}):
+        return True
+    return (q.pop(TEAMS_REGISTER_FLAG, "") == "true" and set(q) == set(TEAMS_REGISTER_FIELDS) and q["COEDIT_TYPE"] in COEDIT_TYPES
+            and all(q[f].strip() for f in TEAMS_REGISTER_FIELDS))
 
 
 def _is_folder_find_body(fields: dict) -> bool:
@@ -1036,10 +1103,11 @@ def _is_folder_query(query: str, url: str) -> bool:
     return q["menuType"] == FOLDER_TYPE and bool(FOLDER_KEY.match(q["upperKey"]))
 
 
-# 잰 POST — (경로, 질의, 몸의 꼴). 등록 화면의 둘 · 속성 저장 · 조회지만 POST 인 셋(우클릭 메뉴 · 전사 검색 · 폴더 이름 찾기)
+# 잰 POST — (경로, 질의, 몸의 꼴). 등록 화면의 둘 · 속성 저장 · 조회지만 POST 인 셋(우클릭 메뉴 · 전사 검색 · 폴더 이름 찾기) · 팀즈로 공유하기
 POST_SHAPES = ((AJAX, DUP_QUERY, _is_dup_body), (AJAX, REGISTER_QUERY, _is_register_body),
                (AJAX, PROPERTY_SAVE_QUERY, _is_property_save), (AJAX, CONTEXT_QUERY, _is_context_body),
-               (AJAX, SEARCH_QUERY, _is_search_body), (JSON_READ, FOLDER_FIND_QUERY, _is_folder_find_body))
+               (AJAX, SEARCH_QUERY, _is_search_body), (JSON_READ, FOLDER_FIND_QUERY, _is_folder_find_body),
+               (AJAX, TEAMS_SHARE_QUERY, _is_teams_share_body))
 
 
 def _size_label(size: int) -> str:

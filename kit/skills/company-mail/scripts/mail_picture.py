@@ -2,13 +2,13 @@
 
 부르는 꼴::
 
-    png = mail_picture.take("web", html, folder)               # 찍어 folder 에 남긴다 — 못 찍으면 None
+    png = mail_picture.page_picture("web", html)               # 찍어 이 PC 의 정한 자리에 남긴다 — 못 찍으면 None
     body = mail_picture.below(body, "web", title, html, png)   # 글 바로 아래 세운 HTML
     mail_picture.say_landed(box, inbox, unid, png, new=True)   # 저장한 뒤 — 온전한가를 말한다
 
 그림은 덤이라 어느 걸음에서 져도 메일을 막지 않는다 — 진 것을 말하고 잇는다. 끊긴 세션도 그렇다 — 확인은 저장한 뒤라, 멈추면 같은
 메일을 다시 저장하게 된다. 어떻게 찍나는 ``first_picture`` 가,
-어느 폴더에 남기고 언제 부르나는 명령(``mail.py``)이 든다.
+언제 부르나는 부르는 명령(``mail_draft`` · ``to_me``)이 든다.
 """
 
 from __future__ import annotations
@@ -21,12 +21,14 @@ import body_images
 import first_picture
 import letter
 import visible
+from mail_kept import save_folder
 
+PICTURE_DIR = "first-picture"  # 찍은 첫 그림을 남기는 자리 — 모델이 열어 본다
 PNG_HEAD, PNG_TAIL = 24, 12    # PNG 의 머리(표지와 가로 · 세로까지) · 꼬리(끝 조각)의 바이트 수
 
 
-def take(form: str, html: str, folder: pathlib.Path) -> bytes | None:
-    """지면의 첫 그림(PNG) — 창 없는 Edge 로 찍고 ``folder`` 에 남긴다. 못 찍으면 그 말을 내고 None."""
+def page_picture(form: str, html: str) -> bytes | None:
+    """지면의 첫 그림(PNG) — 창 없는 Edge 로 찍고 임시 폴더의 제 자리(``PICTURE_DIR``)에 남긴다. 못 찍으면 그 말을 내고 None."""
     import quiet_edge   # Windows 의 관을 쓰는 조각이라 찍을 때만 싣는다 — 다른 명령은 그 밖의 자리에서도 선다
     try:
         with quiet_edge.tab(first_picture.limit_s(form)) as send:
@@ -34,7 +36,7 @@ def take(form: str, html: str, folder: pathlib.Path) -> bytes | None:
     except (quiet_edge.NoEdge, OSError, RuntimeError) as exc:
         print(f"⚠ 첫 그림을 못 찍었다({exc}) — 그림 없이 잇는다")
         return None
-    _keep(png, folder)
+    _keep(png, save_folder(PICTURE_DIR))
     return png
 
 

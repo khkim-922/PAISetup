@@ -18,7 +18,7 @@
     있다). ``-Before`` 가 없으면 앞 제목이 파일 이름이 될 때만 받는다.
 
     ``-Names`` 는 모델이 연 탭들(장부 — close.json 의 ``name_sep`` 로 잇는다)이고, ``-Instance`` 는 그 장부가 묶인 Reader 인스턴스(PID 와 시작 시각의
-    FILETIME)다. 떠 있는 Reader 가 그 인스턴스가 아니면 장부는 버리고 이번 탭만 모델 것으로 센다 — 장부는 부르는 쪽(ecm.py)이 들고, 이
+    FILETIME)다. 떠 있는 Reader 가 그 인스턴스가 아니면 장부는 버리고 이번 탭만 모델 것으로 센다 — 장부는 부르는 쪽(ecm_windows.py)이 들고, 이
     손은 받고 낼 뿐이다. ``-ProcessNames`` 는 찾을 프로세스 이름(쉼표로 잇는다) — 검사가 가짜 Reader 이름을 줄 때만 바꾼다.
 
     내는 것: 표준 출력 끝 줄에 JSON 한 줄 — ``found`` · ``closed``(이번 탭을 닫았나) · ``quit`` · ``left``(남은 탭이 있으면 1 · 없으면 0 ·
@@ -54,7 +54,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $TITLE_TAIL = ' - Adobe '                      # 창 제목 「<문서 이름> - Adobe Acrobat …」의 이음매
-# 종료 값(창의 상태 → 값)과 -Names · -Before 를 가르는 글자는 곁의 값 파일 close.json 이 든다 — 부르는 쪽(ecm.py)이 같은 파일에서 읽는다.
+# 종료 값(창의 상태 → 값)과 -Names · -Before 를 가르는 글자는 곁의 값 파일 close.json 이 든다 — 부르는 쪽(ecm_windows.py)이 같은 파일에서 읽는다.
 # 못 읽으면 던진다(깨진 설치)
 $CLOSE = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'close.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
 $CLOSE_EXIT, $NAME_SEP = $CLOSE.exit, $CLOSE.name_sep

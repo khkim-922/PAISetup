@@ -9,12 +9,11 @@
 // ⚠ 주소의 주최자 자리에는 늘 내 계정을 넣는다 — 남이 주최한 회의는 옵션이 안 열려 손댈 수 없다
 // 화면에서 잰 것과 안 잰 것은 references/SOURCES.md 「회의 — 옵션 화면과 통화 글」 이 든다.
 'use strict';
-const { say, stopWith, until, sleep, ready, where, press, session, finish } = require('./teams_web_page.js');
+const { say, stopWith, until, sleep, ready, unready, press, session, finish } = require('./teams_web_page.js');
 
 const WANT = 'AutoTranscriptionOnly';      // 켤 값 — 회의록에 드는 것은 전사뿐이라 영상 녹화는 안 남긴다
 // 옵션 화면의 자리와 글자 — 화면이 바뀌면 여기만 고친다. LABELS 는 칸에 서는 글자이고 열쇠는 고를 줄의 data-tid 다(주소의 language 가 한국어로 못 박는다)
 const SEL = {
-  account: '.table[data-test-id*="@"]',    // 계정 고르기 화면의 계정 칸
   field: '#AutoRecordAndTranscribeMode',
   option: '[role="option"]',
   tab: '녹음/녹화 및 대화 내용 기록',        // 칸이 든 탭
@@ -45,10 +44,9 @@ function inPage(SEL) {
   const option = value => all(`${SEL.option}[data-tid="${value}"]`);
   const tab = () => called('[role="tab"], a, button', SEL.tab).slice(0, 1);
   const save = () => called('button', SEL.save);
-  const tile = () => all(SEL.account);
   const denied = () => !!document.body && document.body.innerText.includes(SEL.denied);
   const value = () => { const e = field()[0]; return e ? tidy(e.value || e.textContent) : ''; };
-  return { locked, field, option, tab, save, tile, denied, value };
+  return { locked, field, option, tab, save, denied, value };
 }
 const helpers = `() => (${inPage})(${JSON.stringify(SEL)})`;
 
@@ -83,10 +81,7 @@ async function openOptions(page, who, job) {
     if (at === 'account' && !chosen) { await press(page, 'tile', '', '계정 고르기 화면의 내 계정'); chosen = true; }
     return at && at !== 'account';
   });
-  if (!await stood()) {
-    const { host, login } = await where(page);
-    throw Object.assign(stopWith(`회의 옵션 화면이 ${OPEN_SECONDS} 초 안에 안 섰다(지금 화면 ${host})`), { login });
-  }
+  if (!await stood()) throw await unready(page, `회의 옵션 화면이 ${OPEN_SECONDS} 초 안에 안 섰다`);
   if (at !== 'open') return at;
   let turned = false;
   return await until(FIELD_SECONDS, async () => {
@@ -138,4 +133,4 @@ async function work(page, job) {
 }
 
 finish(session(TOTAL_SECONDS, helpers, work),
-  e => ({ auto: clicked ? null : false, login: !clicked && !!e.login, why: (clicked ? '저장을 누른 뒤 멈췄다 — ' : '') + e.message }));
+  e => ({ auto: clicked ? null : false, why: (clicked ? '저장을 누른 뒤 멈췄다 — ' : '') + e.message }));

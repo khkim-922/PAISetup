@@ -4,8 +4,8 @@
 
 - 이름과 AI 는 켜는 사람이 정한다 — 이름을 지은 적이 없거나, 되는 AI 가 둘인데 고른 적이 없거나, 같은 방에서 남의 에이전트가 그 이름으로 답하고 있으면 켜지 않고 답의
   ``ask`` 에 여쭐 말을 든다
-- 보내기는 공식 API 로 한다(``teams_send``) — 갔는지 모르는 글은 다시 안 보낸다. 로그인이 끊기면 ``status`` 의 ``login_needed`` 가 참이
-  된다. PC 를 켜면 ``wake`` 가 창 없이 다시 붙어 보고, 안 붙으면 로그인 창을 띄운다
+- 보내기는 공식 API 로 한다(``teams_send``) — 갔는지 모르는 글은 다시 안 보낸다. 로그인이 끊겼으면 붙는 자리(``teams_graph.Line``)가 창을
+  띄워 스스로 잇는다. PC 를 켠 직후에는 망이 덜 섰을 수 있어 ``wake`` 가 창 없이 몇 번 붙어 본 뒤에 띄운다
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I 로 돌�
 import agent_beside  # noqa: E402,F401 — 곁에 깔린 스킬의 자리를 sys.path 에 넣는다
 import agent_desk as DK  # noqa: E402
 import agent_enroll as E  # noqa: E402
+import agent_entrance as EN  # noqa: E402
 import agent_face as F  # noqa: E402
 import agent_home as H  # noqa: E402
 import agent_icon as I  # noqa: E402
@@ -53,7 +54,10 @@ STOP_S = 15                 # 지켜보는 손이 멈추기를 기다리는 끝 
 BACK_TRIES, BACK_EACH_S = 10, 60      # 로그인한 뒤 회사 망과 앱이 서기를 기다리며 다시 해 보는 수와 틈
 QUIET_TRIES = 3             # Teams 로그인이 안 되면 이만큼은 창 없이 해 보고 그다음에 로그인 창을 띄운다 — 켠 직후에는 망이 덜 서 지기도 한다
 NAME_ASK = "에이전트를 무엇이라고 부를까요? 원하시는 이름을 직접 정해 주세요. 띄어쓰기와 기호 없는 한 낱말이면 됩니다. 보내 두신 방에서 「!이름 할 말」로 부르십니다. 같은 방에 에이전트를 켠 분이 또 있으면 이름이 달라야 섞이지 않습니다"
-STYLE_ASK = "말투나 성격을 정해 두시겠어요? 예: 「친구처럼 편한 반말로」 · 「짧고 차분하게」 · 「나를 대장님이라고 불러 줘」. 안 정하셔도 되고, 언제든 방에서 말로 바꾸실 수 있습니다"
+STYLE_ASK = """이름만 지으셔도 에이전트가 이름에 어울리게 말합니다. 더 꾸미고 싶으시면 원하시는 것만 알려 주세요. 안 정하셔도 되고, 나중에 언제든 말로 바꾸실 수 있습니다.
+- 성격과 특징: 어떤 인물인지, 말투와 말버릇, 나를 부르는 호칭. 예: 「무뚝뚝하지만 일은 확실한 집사, 나를 대장님이라고 불러 줘」
+- 소환 대사: 에이전트가 방에 들어올 때 하는 첫마디
+- 소환 그림: 들어올 때 보이는 짧은 애니메이션. 장면을 말씀하시면 그려 드리거나 웹에서 어울리는 GIF 를 찾아 드리고, 갖고 계신 GIF 도 됩니다"""
 TAKEN_ASK = "「{name}」은 {who}의 에이전트가 이미 쓰는 이름입니다. 같은 이름이면 부르실 때 둘이 함께 답합니다. 다른 이름을 하나 정해 주세요"
 HOW = "에이전트와의 1:1 채팅에 그냥 적으시면 된다. 보내신 방에서는 「!{name} 할 말」로 부르시고, 아직 안 보내신 방에서는 「!{name} 소환」으로 부르신다"
 ONLY_SENT = "방에서는 보낸 에이전트만 듣는다 — 보내려면 dispatch send 다. on 에 방을 대는 것은 off 로 끈 방을 다시 켤 때뿐이다"
@@ -113,7 +117,7 @@ def cmd_on(a) -> dict:
     why = _cannot(got, here)
     if why and not (S.listening(cfg) and got.kind and here[got.kind].blocked):      # 이미 켜진 에이전트면 방의 설정은 받는다 — 지금 답만 안 온다
         raise Failed(why)
-    ready = G.check()
+    ready = G.login()
     if ready.state != "ok":
         raise R.Refused(f"안 켰다 — {ready.say()}")
     changed = {"changed": A.change(kind, here)} if kind else {}
@@ -242,7 +246,7 @@ def cmd_status(a) -> dict:
     except FileNotFoundError:
         tail = []
     return {"ok": True, "watching": W.watching(), "wakes": V.hung(), "name": S.named(cfg), "ai": A.now(), "dispatches": DC.listed(B.every()),
-            "off": S.off_rooms(cfg), "mine": cfg.get("mine", ""), "face": F.shown(""), **E.parked(), "login_needed": G.login_needed(), **({"login_why": G.login_why()} if G.login_needed() else {}), "log": tail}
+            "off": S.off_rooms(cfg), "mine": cfg.get("mine", ""), "entrance": EN.told(EN.kept("")), "face": F.shown(""), **E.parked(), **({"login": G.check().say()} if W.on() else {}), "log": tail}
 
 
 def cmd_wake(a) -> dict:
@@ -259,7 +263,7 @@ def cmd_wake(a) -> dict:
     watching = W.started()
     for n in range(BACK_TRIES):
         window = n + 1 >= QUIET_TRIES
-        why, cause = _why_not(G.login if window else G.check)
+        why, cause = _why_not((lambda: G.login(asked=False)) if window else G.check)
         if not why:
             return {"ok": True, "watching": watching}
         S.note(f"wake {n} {cause[:300]}")
@@ -286,7 +290,7 @@ def parser() -> argparse.ArgumentParser:
     on = sub.add_parser("on", help="에이전트를 켠다 — 켠 사람과의 1:1 채팅과, 에이전트를 보낸 방만 듣는다")
     on.add_argument("room", nargs="?", help="off 로 끈 방을 다시 켤 때만 — rooms 가 낸 room(열쇠) 또는 나(에이전트와의 1:1 채팅)")
     on.add_argument("--alias", default="", help="부르는 이름 — !이름 할 말. 처음 켤 때는 사람이 정한 것을 준다. 안 주면 쓰던 이름이다")
-    on.add_argument("--style", help="여쭤서 정하신 말투 · 성격 — 모든 방에 선다. 안 정하셨으면 빈 글. 안 주면 정해 둔 것 그대로다")
+    on.add_argument("--style", help="여쭤서 정하신 성격 · 특징 · 말투 — 모든 방에 선다. 안 정하셨으면 빈 글. 안 주면 정해 둔 것 그대로다")
     on.add_argument("--ai", choices=sorted(A.SIDES), help="여쭤서 고르신 AI — 일일 보고도 함께 바뀐다. 안 주면 정해 둔 것이다")
     off = sub.add_parser("off", help="방을 안 주면 다 끈다. 주면 그 방만 — 보낸 에이전트가 거기서 안 듣고, 그 방의 회의에는 회의록도 안 여쭌다")
     off.add_argument("room", nargs="?")
@@ -295,7 +299,7 @@ def parser() -> argparse.ArgumentParser:
     DC.fill(sub.add_parser("dispatch", help="방에 에이전트를 보내고 · 조건을 바꾸고 · 말을 전하고 · 거두고 · 어디에 누가 있나 본다"))
     ai = sub.add_parser("ai", help="쓰는 AI 를 바꾼다 — 일일 보고도 함께 바뀐다")
     ai.add_argument("which", choices=sorted(A.SIDES), help="copilot — 회사 Copilot · api — 회사 API 나 쓰시는 Claude")
-    tune = sub.add_parser("tune", help="에이전트의 말투 · 성격을 내 식으로 정한다")
+    tune = sub.add_parser("tune", help="에이전트의 성격 · 특징 · 말투를 내 식으로 정한다")
     tune.add_argument("text", help="정할 글 전부 — 앞에 정한 것을 갈아 끼운다. 빈 글이면 기본으로")
     minutes = sub.add_parser("minutes", help="끝난 회의의 회의록을 방에 여쭙고 지어 1:1 채팅에 드리는 일 — 여쭌 회의마다 어디까지 갔나를 낸다")
     minutes.add_argument("what", nargs="?", metavar="on | off | <방 열쇠> | mine", help="모든 회의에 켜고 끈다 · 그 방에서 이제까지 끝난 회의는 짓지 않는다 · mine 은 남이 연 회의라도 회의록을 지어 나에게만 준다")
@@ -317,14 +321,14 @@ def main(argv: list[str] | None = None) -> int:
         return W.watch()
     if a.cmd == "adopt":
         return cmd_adopt()
-    run = {"on": cmd_on, "off": cmd_off, "restart": cmd_restart, "ai": cmd_ai, "tune": cmd_tune, "minutes": cmd_minutes, "desk": cmd_desk, "icon": E.cmd_icon, "dispatch": cmd_dispatch, "face": E.cmd_face, "status": cmd_status, "wake": cmd_wake}[a.cmd]
+    run = {"on": cmd_on, "off": cmd_off, "restart": cmd_restart, "ai": cmd_ai, "tune": cmd_tune, "minutes": cmd_minutes, "desk": cmd_desk, "icon": E.cmd_icon, "entrance": E.cmd_entrance, "dispatch": cmd_dispatch, "face": E.cmd_face, "status": cmd_status, "wake": cmd_wake}[a.cmd]
     try:
         out = run(a)
     except (R.Refused, Failed) as e:
         ask = {}
         if isinstance(e, Asks):
             first = {"guide": e.guide} if e.guide else {}
-            ask = {**first, "ask": e.ask, "next": f"{'guide 를 줄이지 말고 통째로 보인 뒤 ' if first else ''}이 물음을 한 번에 여쭙고(이름은 사람이 스스로 짓는다 — 본보기나 고를 후보를 대지 않는다), 답을 --alias · --style(안 정하셨으면 빈 글) · --ai 로 주어 다시 부른다"}
+            ask = {**first, "ask": e.ask, "next": f"{'guide 를 줄이지 말고 통째로 보인 뒤 ' if first else ''}이 물음을 한 번에 여쭙고(이름은 사람이 스스로 짓는다 — 본보기나 고를 후보를 대지 않는다), 답을 --alias · --style(성격과 특징 — 안 정하셨으면 빈 글) · --ai 로 주어 다시 부른다. 소환 대사나 그림을 말씀하셨으면 켠 다음에 바로 agent-face.md 의 「소환 대사와 소환 그림」 대로 정해 둔다"}
         print(json.dumps({"ok": False, "error": f"{e} {getattr(e, 'detail', '')}".strip(), **ask}, ensure_ascii=False))
         return EXIT_ARGS
     except T.CacheError as e:

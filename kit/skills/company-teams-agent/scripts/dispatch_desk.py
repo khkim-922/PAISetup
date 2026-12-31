@@ -18,6 +18,7 @@ import time
 from collections.abc import Iterator
 from typing import Any, NamedTuple
 
+import agent_entrance as EN
 import agent_settings as S
 import agent_stand as J
 import dispatch_run as X
@@ -28,6 +29,7 @@ import dispatch_idle as I
 import dispatch_leave as E
 import dispatch_note as N
 import dispatch_rest as Z
+import dispatch_roster as A
 import dispatch_route as Q
 import dispatch_scene as V
 import dispatch_shared as K
@@ -64,6 +66,7 @@ RETURNED = "{name} · 「{room}」의 대화를 새 대화로 못 바꿨습니�
 HALTED = "{owner} 님이 「{names}」의 일을 멈추라고 하셨다. 그 말은 채팅에 섰다. 자리가 나기를 기다리던 일이 있으면 맡기고, 없으면 [조용히] 만 적는다."
 HALTED_JOB = "「{name}」에 맡긴 일을 멈추라고 하셔서 멈췄다. 방에는 이미 알렸다."
 CUT_OFF = f"한 번에 {CEILING_S // 60}분을 넘겨 끊었습니다"
+WHO_IS_IN = "명단"                     # 방에 누가 있나 묻는 일의 줄 — 차례와 따로 돈다
 UNDONE = ("이번만 고친 칸", "되돌렸다")
 
 
@@ -134,12 +137,14 @@ class Desk:
         return True
 
     def _summoned(self, m: T.Message, conv: str) -> bool:
-        """조건을 정하는 동안 방에 먼저 들어가 둔다 — 처음 들어가는 데 몇 분이 든다."""
+        """조건을 정하는 동안 방에 먼저 들어가 둔다 — 처음 들어가는 데 몇 분이 든다. 켠 사람이 정해 둔 첫마디와 그림이 있으면 들어가자마자 올린다."""
         if not (whom := V.summoned(m, conv)):
             return False
         name, bot = whom
         self._to_hub(W.SUMMONED, room=S.called_room(conv), words=m.own, at=R.stamp(m.at), name=name, conv=conv)
         self._lines.put(conv, functools.partial(J.stand, bot, conv))
+        if text := EN.said(name, bot, conv):
+            self._post.enters(conv, bot, text)
         return True
 
     def _to_hub(self, text: str, **facts: str) -> None:
@@ -183,10 +188,22 @@ class Desk:
                 self._dropped(sheet.id, sheet.state == BACK)
                 if sheet.state == BACK:
                     self._leaves(sheet)
-            elif not self._lines.busy(sheet.id):
-                self._open(sheet)
+            else:
+                self._enters(sheet)
+                self._looks(sheet)
+                if not self._lines.busy(sheet.id):
+                    self._open(sheet)
         self._write_steps()
         self._tell_slow()
+
+    def _enters(self, sheet: Sheet) -> None:
+        """새로 보낸 파견의 첫마디와 그림 — 첫 차례의 글보다 먼저 줄에 선다."""
+        if not B.State.of(sheet.id).enters:
+            return
+        with B.edit(sheet.id) as state:
+            state.enters = False
+        if text := EN.said(sheet.name, sheet.bot, sheet.conv):
+            self._post.enters(sheet.conv, sheet.bot, text, sheet)
 
     def _offers(self, sheet: Sheet) -> None:
         """일하던 파견이면 멈추고 여쭌다. 앞 조건으로 받은 말과 못 올린 글은 버린다."""
@@ -195,8 +212,7 @@ class Desk:
         self._stop(sheet.id, X.OFF)
         with B.edit(sheet.id) as state:
             state.offered, state.due, state.unsaid = True, [], []
-            first, unseen = state.first, state.unseen
-        self._post.say(sheet, W.offer(sheet, owner_name() or MINE, *carries(sheet), first, unseen))
+        self._post.say(sheet, W.offer(sheet, owner_name() or MINE, *carries(sheet), A.present(sheet, state.people, state.first, state.unseen, state.homes)))
 
     def _leaves(self, sheet: Sheet) -> None:
         """거둔 파견은 하던 차례가 끝나고 인사와 끝 글이 다 오른 뒤에 방에서 나간다 — 먼저 나가면 그 글을 올리러 다시 들어간다."""
@@ -222,6 +238,16 @@ class Desk:
             state.leaves = state.leaves - 1 if got.state == "busy" else 0
         if got.state != "gone" and not state.leaves:
             self.tell(STUCK.format(name=sheet.name, room=sheet.room, why=got.why))
+
+    def _looks(self, sheet: Sheet) -> None:
+        """말이 온 방에 누가 드나들었나 본다. 차례를 기다리게 하지 않는다 — 새로 온 이는 이미 기본 줄로 대한다."""
+        line, state = f"{sheet.id} {WHO_IS_IN}", B.State.of(sheet.id)
+        if not self._lines.busy(line) and A.due(sheet, state) and _ripe(sheet.id, state):      # 듣고만 넘기는 이야기로는 안 묻는다
+            self._lines.put(line, functools.partial(self._look, sheet.id))
+
+    def _look(self, id: str) -> None:
+        if news := A.refreshed(id):
+            self.tell(news)
 
     def _open(self, sheet: Sheet) -> None:
         id, state = sheet.id, B.State.of(sheet.id)
@@ -260,7 +286,7 @@ class Desk:
 
     def _tell_slow(self) -> None:
         with self._held:
-            slow = [(id, x) for id, x in self._doing.items() if id not in self._slow and x.seconds() > SLOW_S and x.doing]
+            slow = [(id, x) for id, x in self._doing.items() if id not in self._slow and x.seconds() > SLOW_S and x.busy]
         for id, doing in slow:
             self._slow.add(id)
             sheet = B.one(id)

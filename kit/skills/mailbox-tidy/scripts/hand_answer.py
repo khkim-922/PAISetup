@@ -4,7 +4,7 @@
     answer, said = answer_of(text)                 # 받은 글 → (손의 답 · 답이 아니면 None, 사람에게 다시 보일 글)
     hold = read_preview(kind, answer) · piece, body = read_shown(kind, answer, to) · outcome, more = read_applied(hold, answer)
 
-칸의 원본은 회사 메일 스킬 `scripts/mail.py` 의 `--json` 답(머리말 「무엇을 내나」 · 짝마다의 `preview_fields` · `apply_fields`)이다.
+칸의 원본은 회사 메일 스킬 `scripts/mail.py` 의 `--json` 답(머리말 「무엇을 내나」 · 짝마다의 `preview_fields` · `apply_fields` 는 곁 `mail_pairs.py`)이다.
 """
 
 from __future__ import annotations

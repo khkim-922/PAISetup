@@ -57,7 +57,7 @@ SESSION_PLACES_KEY = "session_file"
 # 판의 끝이 대는 사내 세션의 답 — 손이 답한 판은 살았다, 세션 없음으로 멈춘 판은 없다. 표에 없는 끝(판이 없었다 · 손이 못 답했다)은 답이 없다.
 # `status --json` 의 마지막 판의 세션 답(정한 시각의 보고를 띄우는 프로그램이 읽는다)이 이 표로 가른다
 RUN_SESSION_ANSWER = {RUN_DONE: SESSION_LIVE, RUN_FIRST: SESSION_LIVE, RUN_PARTIAL: SESSION_LIVE, RUN_SESSION: SESSION_LOST}
-PAGE = 1000              # 목록 한 번에 청하는 줄 — 서버가 보기의 count 를 이 수에서 자른다(손 mail.py 의 `DEEP_PAGE` 와 같은 값)
+PAGE = 1000              # 목록 한 번에 청하는 줄 — 서버가 보기의 count 를 이 수에서 자른다(회사 메일 스킬의 `mail_find.DEEP_PAGE` 와 같은 값)
 PAGES_MOST = 200         # 상자 하나에서 청하는 쪽의 안전 상한 — 서버가 끝없이 새 줄을 주는 고장에서 멈춘다
 SINCE_PAGES_MOST = 60    # 「이 시각 뒤」 목록을 --start 로 잇는 쪽의 안전 상한 — 서버가 끝없이 새 줄을 주는 고장에서 멈춘다
 RECENT_PAGE = 200        # 머리가 같은 상자를 상자마다 최근 쪽만 읽을 때(한 목록으로 못 받은 판) 한 번에 청하는 줄 — 최근 폭의 메일은 한 쪽으로 선다

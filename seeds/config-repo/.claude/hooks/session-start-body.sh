@@ -824,6 +824,18 @@ renew_teams_agent() {
   return 0
 }
 
+refresh_code_graph() {  # refresh_code_graph <방금 띄운 당김의 끝 값 파일 · 안 띄웠으면 빈 값>
+  # 이미 지어 둔 코드 그래프가 지금 코드보다 낡았으면 배경에서 다시 짓는다(나란히 있는 저장소의 것도 — 고칠 이름을 거기서도 부른다) — 코드를 처음 읽을 때 훅(shell-slip)이 그 그래프로 이웃을 붙인다.
+  # 낡았나 · 한 번에 하나만 짓기는 부르는 명령(`refresh`)이 든다. 그래프가 없는 저장소에는 새로 안 짓는다. 늘 0.
+  # 당김이 끝난 뒤에 견준다 — 먼저 재면 당겨 온 코드가 빠진 그래프가 이 세션 내내 남는다. 훅의 파이프는 다 뗀다(`bg_launch` 와 같은 까닭).
+  _rgs="$HOME/.claude/skills/code-impact/scripts/graph.sh"
+  [ -f "$PROJECT_DIR/graphify-out/graph.json" ] && [ -f "$_rgs" ] || return 0
+  ( _rgn=0
+    while [ -n "$1" ] && [ ! -s "$1" ] && [ "$_rgn" -lt 60 ]; do sleep 1; _rgn=$((_rgn + 1)); done
+    cd "$PROJECT_DIR" && sh "$_rgs" refresh ) >/dev/null 2>&1 </dev/null &
+  return 0
+}
+
 deploy_home_norms() {
   # 홈 밀기 — 읽는 값 CONFIG_ROOT · HOME_SYNC · PUSH_ONLY · 쓰는 값 HOME_STALE · HOME_UNMEASURED(견주기 판 · 못 잰 것과 그 까닭 —
   #   부르는 쪽이 비워 두고 부른다) · PC_WIDE_FAIL · 늘 0.
@@ -1610,6 +1622,7 @@ fi
 #               세션만 한다(준비 단계의 PC_WIDE). 형제 저장소 세션은 게이트 배선만 하고 홈은 견주기만 해서, 맞출 것이
 #               있으면 한 줄로 알린다(`pc_wide_notice`)
 #      설치     설치의 무거움(npm ci)이 선언 바뀐 세션에만 든다. 그 설치도 배경에서 돌아 세션 시작을 안 잡는다(`install_bg`)
+#      코드 그래프  지어 둔 것이 낡았을 때만 배경에서 다시 짓는다(`refresh_code_graph`)
 #      리눅스(리모트 컨테이너)는 하나 더 — 붙은 저장소마다 main 을 배경으로 원격에 맞춘다(`sync_main_bg` · `pull_ff`).
 #    리모트도 같은 걸음이다 — 도구 · venv · 지문은 환경 이미지 시점에 실려 오고 코드만 세션마다 최신이라, 지문이 「이미지가
 #    낡았나」를 가른다. 맨 컨테이너에서도 옳다: 지문 파일이 없으면 어긋남이라 그대로 설치로 간다.
@@ -1622,7 +1635,9 @@ if [ "$MODE" = auto ]; then
   # 열쇠는 당김 앞에서 읽는다 — 배경 병합이 작업 나무를 바꾸기 전의 판을 잡는다. 그래도 도는 사이 판이
   #   움직이면 `pc_wide_mark` 가 열쇠를 안 적는다.
   [ -n "$PC_WIDE" ] && pc_wide_key
+  _blx=""
   pull_ff "$PROJECT_DIR"
+  refresh_code_graph "$_blx"
   # 리눅스(리모트 컨테이너)만 — 붙은 저장소마다 main 을 배경으로 원격에 맞춘다. main 이 아닌 갈래 위면 참조만
   #   (`sync_main_bg`), main 위면 작업 나무까지 빨리감기로(`pull_ff`) 옮긴다.
   # ⚠ `OS=linux` 가 아니라 `uname` 으로 가른다 — 저 값은 윈도우가 아닌 모든 것(맥 포함)을 받는 칸이다.

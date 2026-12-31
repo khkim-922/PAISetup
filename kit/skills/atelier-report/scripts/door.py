@@ -1,6 +1,7 @@
 """아뜰리에 서버의 주소와 쓸 모델(회사 GPT · Copilot · 내 키)과 그 키를 정해 추천 · 렌더 · 고치기 · 문서함을 부르고, 키가 없거나 거절되거나 서버에 못 닿으면 다른 모델로 넘어가지 않고 까닭과 바꾸는 법을 들어 멈춘다.
 
-서버는 ``URL_ENV`` · 없으면 ``DEFAULT_URL`` 이다. 갈래 · 모델은 ``PROVIDER_ENV`` · ``MODEL_ENV`` 로 바꾸고, 비우면 ``PROVIDER`` ·
+서버는 ``URL_ENV`` · 없으면 ``DEFAULT_URL`` 이다. 갈래 · 모델은 ``PROVIDER_ENV`` · ``MODEL_ENV`` 로 바꾸고(사람이 짚은 모델은
+그 모델을 든 갈래로 간다 — ``picked_model``), 비우면 ``PROVIDER`` ·
 ``MODEL`` 이다 — Copilot 앱이 불렀거나(``in_copilot``) 회사 키 없이 Copilot 토큰(``COPILOT_KEY_ENVS`` 차례)이 든 자리는 ``COPILOT_PROVIDER``
 다(모델만 비면 그 갈래의 첫 모델). 키가 없거나 거절되면 다른 갈래로 넘어가지 않고, 막힌 갈래와 바꾸는 법(``KEY_FIX``)을 말하고 멈춘다.
 키는 서버의 갈래 표가 그 갈래에 댄 키 묶음의 환경값(``KEY_ENV_OF_GROUP`` · 우선순위 차례)에서만 읽고, 표가 그 갈래를 ``local``(서버 PC 의
@@ -116,6 +117,30 @@ def provider_row(status: dict, provider: str) -> dict:
     return row
 
 
+def usable_models(status: dict) -> list[tuple[str, str]]:
+    """지금 이 PC 에서 짚을 수 있는 (모델, 갈래) — 서버에서 닿고, 보류가 아니고, 그 갈래의 키가 이 PC 에 든 것."""
+    return [(model, row["id"]) for row in status.get("providers") or [] if row.get("reach") and has_key(row)
+            for model in row.get("models") or [] if model not in (row.get("held") or ())]
+
+
+def has_key(row: dict) -> bool:
+    """그 갈래로 부를 자격이 이 PC 에 있나 — 키 없이 가는 갈래(``local``)는 늘 참이다."""
+    return bool(row.get("local")) or bool(env_name(*KEY_ENV_OF_GROUP.get(row.get("key_group"), ())))
+
+
+def picked_model(status: dict, asked: str, provider: str, pinned: bool) -> tuple[str, str]:
+    """사람이 짚은 모델 이름 → (서버 표의 이름, 갈래). 여러 갈래가 들면 ``provider`` 가 먼저고, ``pinned`` 면 그 갈래만 본다. 짚을 수 있는
+    표에 없으면 `Stop`(설정) — 다른 모델로 대신 짓지 않는다."""
+    rows = [(m, p) for m, p in usable_models(status) if p == provider or not pinned]
+    found = sorted((r for r in rows if r[0].casefold() == asked.casefold()), key=lambda r: r[1] != provider)
+    if not found:
+        raise Stop(EXIT_CONFIG, f"짚은 모델 {asked} 로 지을 수 없다 — 다른 모델로 대신 짓지 않았다"
+                                + (f"({PROVIDER_ENV} 가 갈래를 {provider} 로 정해 두었다)" if pinned else ""),
+                   f"지금 쓸 수 있는 모델: {' · '.join(dict.fromkeys(m for m, _ in rows)) or '없음'} — 사람이 말한 모델이 이 가운데 있으면 그 이름 "
+                   "그대로 --model 로 주고, 없으면 사람에게 이 목록을 보이고 고르게 한다")
+    return found[0]
+
+
 def env_name(*names: str) -> str:
     """환경값 이름들에서 값이 든 첫 이름을 낸다(앞의 것이 우선) — 다 비면 빈 글자."""
     return next((name for name in names if os.environ.get(name, "").strip()), "")
@@ -144,9 +169,11 @@ def key_env_of(row: dict) -> str:
 class Door:
     """아뜰리에 서버 한 대 — 자격 머리를 실어 JSON 문을 두드린다. 문마다의 메서드가 몸통 칸을 짓고 답을 가린다."""
 
-    def __init__(self, base: str, provider: str, model: str):
+    def __init__(self, base: str, provider: str, model: str, *, asked: str = "", pinned: bool = False):
+        """``asked`` 는 사람이 짚은 모델, ``pinned`` 는 사람이 갈래를 정해 두었나 — 짚었으면 자격을 지을 때 `picked_model` 이 둘을 다시 정한다."""
         self.base = base.rstrip("/")
         self.provider, self.model = provider, model
+        self.asked, self.pinned = asked, pinned
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self._heads = None
         self._key_env = self._key_group = ""   # 실은 키가 든 환경값 이름과 그 키 묶음 — 키 없는 갈래면 빈 글자
@@ -208,6 +235,8 @@ class Door:
             if not all(names.get(k) for k in ("key", "provider", "model")):
                 raise Stop(EXIT_FAIL, "아뜰리에가 자격 머리 이름을 안 댔다(/api/status 의 creds_headers)",
                            "서버 판이 이 스크립트와 맞는지 본다")
+            if self.asked:
+                self.model, self.provider = picked_model(status, self.asked, self.provider, self.pinned)
             row = provider_row(status, self.provider)
             heads = {names["provider"]: self.provider}
             if not row.get("local"):   # 구독 갈래에 실으면 서버가 그 키를 구독 토큰으로 받는다
@@ -420,8 +449,9 @@ def default_provider() -> str:
     return PROVIDER
 
 
-def from_env() -> Door:
-    """환경값으로 서버 · 갈래 · 모델을 세운다 — 키는 서버의 갈래 표를 봐야 어느 것인지 알아 `Door.heads` 가 읽는다."""
-    provider = env_value(PROVIDER_ENV) or default_provider()
-    model = env_value(MODEL_ENV) or (MODEL if provider == PROVIDER else "")
-    return Door(env_value(URL_ENV) or DEFAULT_URL, provider, model)
+def from_env(model: str = "") -> Door:
+    """환경값으로 서버 · 갈래 · 모델을 세운다 — ``model`` 은 사람이 이번에 짚은 모델이고 환경값보다 앞선다. 키는 서버의 갈래 표를 봐야 어느 것인지 알아 `Door.heads` 가 읽는다."""
+    pinned = env_value(PROVIDER_ENV)
+    provider = pinned or default_provider()
+    return Door(env_value(URL_ENV) or DEFAULT_URL, provider, MODEL if provider == PROVIDER else "",
+                asked=model or env_value(MODEL_ENV), pinned=bool(pinned))

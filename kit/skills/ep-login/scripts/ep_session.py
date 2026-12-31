@@ -3,7 +3,7 @@
 ``session_first``) · 세션 파일 → 쿠키 통(``load_jar``) · 프록시 없이 리다이렉트를 안 따르는 ``opener`` · 앱 손의 예외 셋(``AppError`` · ``SessionMissing`` · ``SessionExpired``) ·
 앱 요청 하나가 못 선 까닭(넘김 · 거절 · HTTP 오류 · 못 닿음)을 그 앱의 예외와 말로 옮기기(``app_answer`` · 말의 표 ``Refusals``) · SSO 넘김 화면의 숨은 칸(``sso_form`` · 받기와 끊긴 세션 가름까지
 ``sso_fields``) · 제 앱 쿠키를 홈에 받아 두는 앱 손의 바탕(``AppSession``) · 이름 견주기 꼴(``squash``) · node 손 돌리기 (``run_hand``) · 이 로그온에 평소 EP 로그인이
-섰나(``ordinary_login`` — 아무것도 안 연다) · 평소 Edge 창의 앞 탭 주소에 글자 하나가 든 창 수(``ordinary_fronts`` — 수만 받는다) · 사람에게 주소 하나 띄우기(``open_for_person`` — 세션이 사는 포트
+섰나(``ordinary_login`` — 창을 안 연다) · 사내 화면 하나를 쓰던 로그인으로 접은 창에 여는 동안 그 화면이 PC 프로그램과 하는 말 듣기(``LinkWindow``) · 평소 Edge 창의 앞 탭 주소에 글자 하나가 든 창 수(``ordinary_fronts`` — 수만 받는다) · 사람에게 주소 하나 띄우기(``open_for_person`` — 세션이 사는 포트
 Edge, 없으면 평소 Edge) · 회사 자리 값(``places.json`` → ``DOMINO_SERVER`` · ``ECM_URL`` · ``ECM_MAIN_PAGE`` · ``SSO_PAGES`` · ``SSO_HANDOVER``) · 서버마다 요청의
 줄(``Pace`` — 자리 수 · 기다림 · 간격은 곁의 ``server_pace.toml``) · 대화에 내는 답 하나의 크기(``OUT_BYTES``)를 든다. 얇은 명령의 뼈대는 곁의 ``ep_command.py`` 가 든다. 파일부터 도는 바퀴 · 리다이렉트를
 안 따르는 까닭 · 쿠키 통이 무엇을 싣나는 ``references/DESIGN.md`` 가 든다.
@@ -59,10 +59,12 @@ import io
 import json
 import os
 import pathlib
+import queue
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -74,6 +76,7 @@ HAND_ENV = "EP_SESSION_HAND"
 # 싣는 때가 아니라 쓸 때 읽는다(``ordinary_fell``) — 손이 없거나 그 줄이 바뀐 판에 이 모듈을 싣는 회사 손이 다 죽지 않게
 FELL_IN_HAND = re.compile(r"^const ORDINARY_FELL = '([^']+)';", re.MULTILINE)
 UNREAD = "못 읽었다("   # 그 까닭 줄이 「평소 Edge 의 쿠키를 못 읽었다」임을 대는 글 — 원본 ep_exit.js 의 SAID.UNREAD 의 거울(함께 고친다)
+UNANSWERED = "사내 서버가 답하지 않았다"   # 로그인이 끊겼는지 모르는 끝의 말 — 원본 ep_exit.js 의 SAID.UNANSWERED 의 거울(함께 고친다)
 STEP_MARK = "다음: "   # 손의 말이 제 다음 걸음을 든다는 표 — 그 뒤에 다른 걸음을 덧붙이지 않는다
 # 회사 자리 값 — 받는 손(edge_session.js)과 같은 파일을 읽는다. 형제 스킬의 파이썬 손은 아래 이름으로 받는다
 PLACES_FILE = "places.json"
@@ -113,6 +116,12 @@ class Attached:
         """손이 평소 Edge 쿠키로 못 선 까닭 한 줄(「평소 Edge 쿠키로 못 섰다 — …」) — 손이 그 줄을 안 냈거나 그 머리를 못 읽었으면 빈 글자."""
         head = ordinary_fell() if self.said else ""
         return next((line for line in map(str.strip, reversed(self.said.splitlines())) if line.startswith(head)), "") if head else ""
+
+    @property
+    def lost(self) -> bool:
+        """쓰던 로그인이 끊겼다고 말할 수 있나. 평소 Edge 의 쿠키를 못 읽었거나(``UNREAD``) 서버가 답이 없던(``UNANSWERED``) 판은 종료 값이 같아도
+        모르는 것이다 — 끊겼다고 하면 다음 걸음의 새 로그인이 산 로그인을 끊는다."""
+        return self.code in (NO_EDGE, NOT_LOGGED_IN) and UNREAD not in self.fell and UNANSWERED not in self.said
 
     @property
     def usable(self) -> bool:
@@ -814,9 +823,68 @@ def open_for_person(url: str, *, ordinary: bool = False, env: dict | None = None
     return where
 
 
+LINK_WINDOW = pathlib.Path(__file__).resolve().with_name("link_window.js")
+LINK_OPEN_SECONDS = 150                            # 포트 창을 띄우고 로그인을 넣고 화면이 뜨기까지(초)
+LINK_CLOSE_SECONDS = 20
+
+
+class LinkWindow:
+    """사내 화면 하나를 쓰던 로그인으로 접어 둔 창에 연 동안(``with``) 그 화면이 이 PC 의 프로그램과 하는 말을 듣는다(``link_window.js``).
+    부르기 전에 ``attach`` 로 그 화면의 앱까지 세운다. 못 열면 ``NotOpened``(까닭). 나가면 연 창만 닫는다.
+
+    ``heard(초)`` 는 들은 것 하나 — ``{"sent": …, "on": 줄}`` · ``{"heard": …, "on": 줄}`` · ``{"said": 알림 글}``. 그 안에 없으면 None. ⚠ ``sent`` 에는 로그인 값이 들 수 있어
+    찍거나 남기지 않는다."""
+
+    def __init__(self, url: str) -> None:
+        self.url, self._rows = url, queue.Queue()
+
+    def __enter__(self) -> LinkWindow:
+        node = shutil.which("node")
+        if not node:
+            raise NotOpened("node 가 PATH 에 없다 — 설치를 다시 돌린다")
+        try:
+            self._ran = subprocess.Popen([node, str(LINK_WINDOW), self.url], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                         text=True, encoding="utf-8", errors="replace")
+        except OSError as exc:
+            raise NotOpened(f"창을 여는 손을 못 돌렸다: {exc}") from exc
+        threading.Thread(target=self._read, daemon=True).start()
+        try:
+            opened = self._rows.get(timeout=LINK_OPEN_SECONDS)
+        except queue.Empty:
+            self._close()
+            raise NotOpened(f"창이 {LINK_OPEN_SECONDS} 초 안에 안 열렸다") from None
+        if opened is None:
+            raise NotOpened(self._close() or "창을 여는 손이 까닭 없이 졌다")
+        return self
+
+    def _read(self) -> None:
+        for row in self._ran.stdout:
+            self._rows.put(json.loads(row))
+        self._rows.put(None)
+
+    def heard(self, seconds: float) -> dict | None:
+        try:
+            return self._rows.get(timeout=max(0.0, seconds))
+        except queue.Empty:
+            return None
+
+    def __exit__(self, *_: object) -> None:
+        self._close()
+
+    def _close(self) -> str:
+        """표준 입력을 닫으면 그 손이 창을 닫고 끝난다 — 끝난 뒤의 까닭(없으면 빈 글자)."""
+        try:
+            self._ran.stdin.close()
+            self._ran.wait(LINK_CLOSE_SECONDS)
+        except (OSError, subprocess.TimeoutExpired):
+            self._ran.kill()
+        return self._ran.stderr.read().strip()[-SAID_TAIL:]
+
+
 def ordinary_login(*, record_only: bool = False, env: dict | None = None, timeout: float | None = None) -> str:
-    """이 윈도 로그온에 평소 EP 로그인이 한 번 섰나 — 아무것도 안 열고 안 쓴다(입구의 「섰다」 기록을 먼저 읽고, 기록이 없을 때만 눈으로
-    평소 Edge 를 본다). 내는 것: ``ORDINARY_STOOD`` · ``ORDINARY_TRIED``(해 봤는데 섰는지 모른다) · ``ORDINARY_MISSING``(없다 — 입구를 ecm
+    """이 윈도 로그온에 평소 EP 로그인이 한 번 섰나 — 창을 안 연다(입구의 「섰다」 기록을 먼저 읽고, 기록이 없으면 눈으로
+    평소 Edge 를 본다). 기록과 열린 탭은 로그인이 남긴 흔적일 뿐이라, 거기 없다고 「없다」고 하지 않는다 — 그때는 받는 손(``attach``)으로 쓰던 로그인이 정말 사는지
+    본다. 살았으면 「섰다」, 못 봤으면 「가릴 수 없다」다. 흔적만 보고 「없다」고 하면 산 로그인을 두고 새로 로그인하러 보낸다. 내는 것: ``ORDINARY_STOOD`` · ``ORDINARY_TRIED``(해 봤는데 섰는지 모른다) · ``ORDINARY_MISSING``(없다 — 입구를 ecm
     으로 부른다) · ``ORDINARY_UNSURE``(못 읽고 로그온 열쇠도 없다) · ``ORDINARY_UNKNOWN``(못 가렸다). 문서함 손이 PC 의 문서함 에이전트를 부르기 전에 묻는다 — 입구를 대신 부르지 않는다.
     ``record_only`` 면 기록만 읽고 눈을 안 띄운다(몇 초) — 기록이 없으면 ``ORDINARY_UNSURE``. 끊긴 세션의 멈춘 말이 이 꼴로 묻는다 — 눈의
     시한(뜨기만 수십 초)을 멈춘 말마다 치르지 않게. ``timeout`` 을 안 주면 꼴마다의 시한이다."""
@@ -826,8 +894,13 @@ def ordinary_login(*, record_only: bool = False, env: dict | None = None, timeou
                      timeout if timeout is not None else RECORD_TIMEOUT_SECONDS if record_only else STATUS_TIMEOUT_SECONDS)
     except (NoNode, TimedOut, OSError):
         return ORDINARY_UNKNOWN
-    word = _out_lines(done)[-1:] or [""]
-    return word[0] if done.returncode == 0 and word[0] in (ORDINARY_STOOD, ORDINARY_TRIED, ORDINARY_MISSING, ORDINARY_UNSURE) else ORDINARY_UNKNOWN
+    word = (_out_lines(done)[-1:] or [""])[0]
+    if done.returncode != 0 or word not in (ORDINARY_STOOD, ORDINARY_TRIED, ORDINARY_MISSING, ORDINARY_UNSURE):
+        return ORDINARY_UNKNOWN
+    if word != ORDINARY_MISSING:
+        return word
+    got = attach(env=env)
+    return ORDINARY_STOOD if got.code == OK else ORDINARY_MISSING if got.lost else ORDINARY_UNSURE
 
 
 # ── 평소 Edge 의 앞 탭 주소 — 빌려 주는 답 ─────────────────────────────────────

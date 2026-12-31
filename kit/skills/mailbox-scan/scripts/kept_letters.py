@@ -1,5 +1,5 @@
 """한 번 읽은 메일의 본문과 그 메일에 붙은 문서함 문서의 열쇠를 이 PC 에 남긴다 — 다시 읽을 때 서버에서 또 안 받고, 쌓인 메일을 본문의 말로 찾게 하고, 메일함에서 사라진 메일의 본문을 걷는다. 받아 둔 것의 자리도 여기서 정한다. 원본만 고친다 —
-게이트(`regen`)가 mailbox-scan 에 바이트째 베낀다: 남기는 것은 메일 읽기(`mail.mail_text`), 찾고 걷는 것은 메일함 스캔이다. 표준 라이브러리와 곁의 `data_root` 밖은 안 싣는다.
+게이트(`regen`)가 mailbox-scan 에 바이트째 베낀다: 남기는 것은 메일 읽기(`mail_body.mail_text`), 찾고 걷는 것은 메일함 스캔이다. 표준 라이브러리와 곁의 `data_root` 밖은 안 싣는다.
 
     keep(unid, Kept(text, hidden, images, files, links))   # 남긴다 — 못 남기면 sqlite3.Error · OSError
     kept(unid)                                      # 남긴 것 · 없거나 링크 없이 남긴 줄이면 None — 그 한 통만 새로 받아 채운다
