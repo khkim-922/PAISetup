@@ -74,7 +74,7 @@ AI 에 넘기는 글은 이것들이다.
 | `dispatch_terms.py` | 파견서의 조건을 앱의 실행 옵션으로 옮기고, 그 앱이 못 거는 것을 사람 말로 낸다 — 깃발의 표는 agent-envelope 의 ``launch_options`` 가 든다. |  |
 | `dispatch_app.py` | 파견의 대화가 쓸 앱을 고르고 그것을 띄울 때 댈 것을 낸다 — 어느 앱이고 어떤 모델로 띄우나는 일일 보고가 맡긴 일과 한 자리(``talk_line``)를 따르고, 앱마다 다른 깃발은 ``dispatch_claude`` · ``dispatch_copilot`` · ``dispatch_codex`` 가 든다. |  |
 | `dispatch_helpers.py` | 방에 보낸 대화가 긴 일을 뒤에 맡기게 한다 — 맡을 대화를 세우거나 하던 대화에 잇고, 지금 무엇을 하나를 대고, 그 방의 파견과 함께 거둔다. | 한 방이 한꺼번에 돌리는 일의 끝(`MOST`) · 도는 차례가 끊기기를 기다리는 끝(`STOP_S`) |
-| `dispatch_idle.py` | 방에 보낸 파견이 하루 넘게 답한 일이 없어 거둘 때인가를 가른다. |  |
+| `dispatch_idle.py` | 방에 보낸 파견이 하루 넘게 답한 일이 없어 거둘 때인가를 가른다 — 주말은 안 센다. |  |
 | `dispatch_scene.py` | 방에 선 글에서 파견이 볼 것을 고른다 — 글이 온 방의 사정, 이번 차례에 건넬 글과 그림. 이 PC 의 Teams 캐시를 읽는다. | 답할 글과 그 글에 옮겨 온 글의 끝(`ORIGINAL_CHARS`) · 새 대화에 싣는 앞 글의 수(`BEFORE`) · 함께 싣는 글 하나의 끝 · 그 합의 끝(`ROW_CHARS` · `ALL_CHARS`) |
 | `dispatch_codex.py` | 파견의 대화를 이 PC 의 Codex CLI 로 잇는 손가락 — ``dispatch_claude`` 와 같은 이름들을 낸다. | 고를 수 있는 모델을 묻고 기다리는 끝(`LISTED_S`) |
 | `dispatch_copilot.py` | 파견의 대화를 회사 Copilot CLI 로 잇는 손가락 — ``dispatch_claude`` 와 같은 이름들을 낸다. | 도움말을 기다리는 끝 · 한 번 받은 목록을 다시 쓰는 동안(초)(`HELP_S` · `ASKED_S`) |
