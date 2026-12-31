@@ -7,7 +7,7 @@
     post.ask(sheet, text)                # 지휘소에 여쭌다. 선 글의 id 를 장부에 적어, 답장이 어느 여쭘의 것인지 안다
     post.tell(text, went)                # 지휘소에 하는 프로그램의 말
     post.busy_with(sheet, doing)         # 앞의 말이 밀려 있지 않으면, 하고 있다고 그 방에 한마디
-    post.midway(sheet, text, wanted)     # 일하는 도중의 한마디를 그 방에 — 못 올려도 일은 가고, ``wanted()`` 가 거짓이 되면 버린다
+    post.midway(sheet, text, wanted)     # 일하는 도중의 한마디를 그 방에(연습이면 지휘소에) — 못 올려도 일은 가고, ``wanted()`` 가 거짓이 되면 버린다
     post.quiet() · post.close()          # 못 올린 말이 없나 · 한 번씩 올려 보고 끝낸다
 """
 
@@ -69,6 +69,8 @@ class Post:
         self._voice.say_if_idle(sheet.conv, _signed(sheet, SLOW.format(doing=doing)), bot=_face(sheet))
 
     def midway(self, sheet: Sheet, text: str, wanted: Callable[[], bool]) -> None:
+        if sheet.rehearsal:
+            return self._voice.say(R.SELF_CHAT, PRACTICE.format(name=sheet.name, room=sheet.room, text=text), wanted=wanted, alone=True)
         self._voice.say(sheet.conv, _signed(sheet, text), went=functools.partial(self._stands, sheet.id), bot=_face(sheet), wanted=wanted, alone=True)
 
     def _stands(self, id: str, ids: list[int], _wrong: list[str]) -> None:

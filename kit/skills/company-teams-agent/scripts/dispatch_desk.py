@@ -38,6 +38,7 @@ from agent_home import learned
 from agent_intro import owner_name
 from agent_lines import Lines
 from agent_run import Failed
+from agent_voice import FILE
 from dispatch_app import TOOLS, over
 from dispatch_place import NoPlace, caught_up, recalled
 from dispatch_post import Post
@@ -370,9 +371,10 @@ class Desk:
             if end.opened:
                 state.edition = state.edition if opened.session == state.session else H.edition()
                 state.session, state.app, state.model, state.effort, state.passed, state.last, state.rested = opened.session, opened.app, sheet.model, sheet.effort, {}, time.time(), ""
+            open_asks = bool(state.asks)
         if end.opened and old:
             over(TOOLS[old[0]], old[1])             # 데워 두던 앞 대화를 놓는다
-        if batch.once:
+        if batch.once and (end.how == X.STOPPED or not open_asks):      # 여쭌 것이 열려 있으면 허락을 받아 이어 할 일이 남았다 — 그것이 닫히는 차례가 되돌린다
             self._undo(sheet.id, batch.once)
         if end.how == X.STOPPED:
             self._post.say(sheet, STOPPED)
@@ -404,10 +406,10 @@ class Desk:
     # ── 도중의 말 ───────────────────────────────────────────────────────────────
 
     def _midway(self, sheet: Sheet, doing: X.Run, text: str) -> None:
-        """켠 사람과의 1:1 채팅에서 하는 긴 일의 큰 마디 — 무엇이 큰 마디인지는 그 대화가 표지로 정한다. 이것이 섰으면 하고 있다는 알림은 필요 없다."""
-        if sheet.conv != R.SELF_CHAT:
-            return
-        for line in W.milestones(text):
+        """일을 시작하며 하는 한마디와 긴 일의 큰 마디 — 언제 적을지는 그 대화가 표지로 정한다. 이것이 섰으면 하고 있다는 알림은 필요 없다. 다른 방에는
+        파일을 안 붙인다 — 연 폴더의 것인지는 끝 글에서만 가른다."""
+        lines = W.milestones(text)
+        for line in lines if sheet.conv == R.SELF_CHAT else filter(None, (FILE.sub("", x) for x in lines)):
             with self._held:
                 self._slow.add(sheet.id)
             self._post.midway(sheet, line, lambda: self._doing.get(sheet.id) is doing and not doing.stopping)

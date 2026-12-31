@@ -14,19 +14,23 @@ from __future__ import annotations
 import re
 from typing import NamedTuple
 
-from dispatch_sheet import AS_OWNER, CELLS, JUDGED, MAKES, MINE, NOTHING, OFFERED, OTHERS, OWNER, SEP, WORKING, Sheet, shown
+from dispatch_sheet import (CALLED, CELLS, EMPTY, EVERYONE, INTRO, JUDGED, MAKES, MINE, MINGLES, NOTHING, OFFERED, OTHERS, OWNER, SEP, WORKING,
+                            Sheet, shown)
+from launch_options import ALL
 
 ASK, QUIET, END, MILESTONE = "여쭘", "조용히", "끝", "마디"
 MARK = re.compile(rf"^[ \t>*`-]*\[({ASK}|{QUIET}|{END})\][*`:]*[ \t]*", re.M)
 PASSED = re.compile(rf"^[ \t>*`-]*\[{MILESTONE}\][*`:]*[ \t]*(.*)$", re.M)
-ASKS = f"- [{ASK}] <글>: {{owner}} 님께만 간다. 파견서를 넘는 약속이나 권한이 필요할 때, 왜인지와 함께 휴대폰에서 한마디로 답하실 물음 하나로 적는다. 답은 뒤에 온다"
+ASKS = f"- [{ASK}] <글>: {{owner}} 님께만 간다. 파견서를 넘는 약속이나 권한이 필요할 때, 그리고 스킬이나 명령이 사람에게 알리고 「네」를 받으라고 할 때 적는다 — 너는 {{owner}} 님께 여쭐 수 있으니 하위 에이전트나 사람 없는 실행이 아니고, 허락이 오면 네가 이어서 한다. 왜 필요하고 하면 무엇이 달라지는지(끊기는 것까지)와 함께 휴대폰에서 한마디로 답하실 물음 하나로 적는다. 답은 뒤에 온다"
 MILESTONES = f"[{MILESTONE}] <한 줄>: 10분 넘게 걸리는 일을 하는 도중에, 큰 마디에서 다음 도구를 부르기 전에 적으면 이 채팅에 바로 선다. 큰 마디는 한 단계가 끝났을 때 · 방향을 바꿀 것을 찾았을 때 · 오래 기다리기 시작할 때다. 무엇이 됐고 다음에 무엇을 하는지 {{owner}} 님이 아시는 말로 한 줄에 적는다. 그보다 짧은 일에는 안 적고, 결과는 여기 말고 마지막 글에 적는다"
+STARTS = f"[{MILESTONE}] <한 줄>: 1~2분 넘게 걸릴 일을 받으면 첫 도구를 부르기 전에 적는다. 방에 바로 선다. 무엇을 하러 가는지와 몇 분쯤 자리를 비우는지를 방 사람이 아는 말로 적는다 — 그동안은 답을 못 한다. 일 하나에 한 번이고, 바로 답할 말에는 안 적는다. 결과는 마지막 글에 적는다"
 ROLE = f"""너는 {{owner}} 님이 이 방에 보낸 AI 「{{name}}」이다. 파견서대로 한다.
 
 {{cells}}
 
 네 마지막 글이 그대로 방에 올라가고 방 사람이 다 본다. 줄 머리에 적는 표지는 프로그램이 받는다.
 {ASKS}
+- {STARTS}
 - [{QUIET}]: 아무것도 안 올린다. 네가 답할 말이 아닐 때
 - [{END}] <글>: 끝나는 때가 됐다. 글은 {{owner}} 님께 간다
 - [파일 <절대 경로>]: 방에 파일을 붙인다"""
@@ -50,18 +54,20 @@ COMMANDER = f"""너는 {{owner}} 님의 AI 「{{name}}」이고, 여기는 {{own
 
 다른 방에 에이전트를 보내고 · 조건을 바꾸고 · 말을 전하고 · 거두는 일, 일을 따로 맡기는 일: `{{command}} --help`"""
 SUMMONED = f"""「{{room}}」에서 {{owner}} 님이 소환하셨다({{at}}). 부른 이름은 「{{name}}」, 하신 말은 「{{words}}」
-그 방에서 무엇을 할지는 이 말에서, 안 적으셨으면 그 방의 이야기를 읽고 정한다. 그 일에 맞는 역할과 권한으로 `send {{name}} --room {{conv}} 상태="{OFFERED}" <칸=값> …` 한다. 조건은 프로그램이 그 방에 올려 승인을 여쭙고, {{owner}} 님의 답은 네게 온다. 여기에는 명령의 답이 전하라는 것이나 못 한 까닭만 적고, 없으면 [{QUIET}] 만 적는다."""
+그 방에서 무엇을 할지는 이 말에서, 안 적으셨으면 그 방의 이야기를 읽고 정한다. 그 일에 맞는 역할과 권한으로 `send {{name}} --room {{conv}} 상태="{OFFERED}" {INTRO}="<한 문장>" <칸=값> …` 한다. 방에는 소개와 연 권한만 프로그램이 짧게 올려 승인을 여쭙고, 「하는 일」 은 안 보인다. {{owner}} 님의 답은 네게 온다. 여기에는 명령의 답이 전하라는 것이나 못 한 까닭만 적고, 없으면 [{QUIET}] 만 적는다."""
 OFFER_ANSWERED = f"""「{{room}}」에 여쭌 조건에 {{owner}} 님이 그 방에서 하신 말: 「{{words}}」
 - 허락이면 `change {{id}} 상태="{WORKING}" --say <바로 할 일. 없으면 준비됐다고 한마디 하라고>`
-- 고치라는 말이면 `change {{id}} <칸=값> …` — 고친 조건을 프로그램이 그 방에 다시 여쭌다
+- 고치라는 말이면 `change {{id}} <칸=값> …` — 맡은 일이 달라졌으면 {INTRO}도 고친다. 고친 조건을 프로그램이 그 방에 다시 여쭌다
 - 그만두라는 말이면 `recall {{id}}`
 - 조건에 대한 말이 아니면 아무것도 안 한다
 됐으면 여기에는 [{QUIET}] 만, 못 했으면 까닭을 적는다."""
-OFFER = """이 방에서 이렇게 일하려고 합니다.
-{cells}
+OFFER = """{intro}
 
-시작할까요? {owner} 님이 이 글에 답장하거나 「!{name} 응」처럼 불러 말씀해 주시면 시작하거나 고칩니다."""
-ASIDE = ("방", "이름", "상태", "연습")
+{rows}
+
+{owner} 님, 시작할까요? 이 글에 「응」이나 고칠 점을 답장해 주세요."""
+USES, ALL_OF_IT = "쓰는 것", "{owner} 님의 AI 가 쓰는 것 전부"
+HEARS = {EVERYONE: "그냥 말씀하시면 답합니다", MINGLES: "이야기를 듣다가 할 말이 있을 때 답합니다", OWNER: "{owner} 님이 「!{name}」으로 부르실 때만 답합니다", CALLED: "「!{name}」으로 부르시면 답합니다"}
 FOLDERS = ("일하는 자리", "읽을 폴더", "고칠 폴더")
 ABOVE = re.compile(r"(?:[A-Za-z]:|/)/(?:[^/]+/)*(?=[^/])")      # 드라이브를 통째로 열었으면 그대로 남는다
 STYLED = "\n[켠 사람이 정한 말투와 성격 — 방에 하는 말에만 쓴다. 만드는 문서, 다른 분께 보낼 글, 사실과 숫자에는 안 쓴다]\n{mine}\n"
@@ -94,12 +100,15 @@ def commander(sheet: Sheet, owner: str, command: str, mine: str) -> str:
 
 
 def offer(sheet: Sheet, owner: str) -> str:
-    """방 사람이 다 보는 글이라 폴더는 끝 이름만 댄다."""
+    """방 사람이 다 보는 글이라 짧게 — 소개 한 문장과 실제로 연 권한과 말 거는 법뿐이고, 폴더는 끝 이름만 댄다."""
     cells = shown(sheet)
-    cells |= {x: SEP.join(ABOVE.sub("", item) for item in cells[x].split(SEP)) for x in FOLDERS}
-    skipped = {*ASIDE, *([OTHERS] if sheet.others == JUDGED or sheet.listens == OWNER else []), *([MAKES] if sheet.maker == MINE else []), *(["앱"] if sheet.app == AS_OWNER else [])}
-    rows = [f"- {label}: {text}" for label, text in cells.items() if label not in skipped and text != NOTHING]
-    return OFFER.format(cells="\n".join(rows).replace(MINE, f"{owner} 님"), owner=owner, name=sheet.name)
+    whole = sheet.skills == ALL and not sheet.fenced
+    uses = [ALL_OF_IT.format(owner=owner)] if whole else [cells[x] for x in ("도구", "스킬") if cells[x] != NOTHING]
+    opened = {x: SEP.join(ABOVE.sub("", item) for item in cells[x].split(SEP)) for x in FOLDERS if not whole or sheet.tree}
+    opened |= {OTHERS: cells[OTHERS]} if sheet.others != JUDGED and sheet.listens != OWNER else {}
+    opened |= {MAKES: cells[MAKES]} if sheet.maker != MINE else {}
+    rows = [*([f"- {USES}: {SEP.join(uses)}"] if uses else []), *(f"- {k}: {v}" for k, v in opened.items() if v not in (NOTHING, EMPTY)), f"- {HEARS[sheet.listens].format(owner=owner, name=sheet.name)}"]
+    return OFFER.format(intro=sheet.intro or sheet.role, rows="\n".join(rows).replace(MINE, f"{owner} 님"), owner=owner)
 
 
 def given(room: str, posts: str, told: list[str], changed: list[str], asks: list[str], cut: str, passed: str, mingling: bool) -> str:

@@ -6,8 +6,11 @@
 // 부르는 꼴:
 //     node person_open.js <주소>
 //     node person_open.js --ordinary <주소>
+//     node person_open.js ecm | portal
 //   --ordinary — 포트 Edge 를 안 보고 평소 Edge 에 연다. 사내 세션이 평소 Edge 에 산다는 것을 부르는 쪽이 안 때(로그인을 돌려준 뒤 포트 Edge 의
 //     세션이 끊겼다) — 포트 Edge 에 열면 로그인 화면에 떨어진다.
+//   ecm · portal — 주소 대신 화면의 이름. 쓰던 로그인을 그 화면으로 한 번 더 지나게 하는 부름이다: 세션 파일이 가리키는, 그 로그인이 사는 Edge 에만 연다. 그 Edge 를
+//     못 찾으면 평소 Edge 로 물러나지 않고 종료 1 이다 — 로그인이 없는 Edge 에 열면 통합 인증이 스스로 새로 로그인해 쓰던 로그인을 끊는다.
 // 내는 것 — 열었으면 표준 출력에 한 줄 「opened session」(포트 Edge) 또는 「opened ordinary」(평소 Edge) · 종료 0. 못 열었으면(Edge 가 없다 · 주소가
 // http(s) 가 아니다 · 띄우기가 졌다) 종료 1 과 표준 오류의 까닭.
 // 환경변수 — 입구와 같다(EDGE_DEBUG_PORT · EP_ORDINARY_PROFILE — 검사가 버리는 프로필 · 닫힌 포트를 준다).
@@ -17,6 +20,8 @@ const { findEdge } = require('./edge_process.js');
 const { ordinaryProfile, openOrdinary } = require('./ordinary_logon.js');
 const { edgeLine } = require('./edge_cdp.js');
 const { sessionPath, recordedPort } = require('./session_file.js');
+const { settings } = require('./ep_places.js');
+const { ecmStart } = require('./edge_session.js');
 
 const NO_PORT = 'no_port';   // 포트 Edge 가 없다는 표지 — 평소 Edge 로 물러날 까닭이고 오류가 아니다
 
@@ -46,6 +51,8 @@ function openOrdinaryEdge(url) {
 }
 
 const ORDINARY = '--ordinary';
+// 이름으로 여는 화면 — 문서함은 SSO 넘김을 거쳐 그 첫 화면에, EP 는 포털에 선다
+const SCREENS = { ecm: ecmStart, portal: cfg => cfg.portal };
 
 // 세션 파일이 평소 Edge 의 로그인으로 섰나 — 파일이 있고 포트 칸이 없다(받는 손이 포트 Edge 에서 받은 판에만 그 칸을 적는다). 파일이 없으면 모른다(거짓)
 function ordinaryStood() {
@@ -56,7 +63,8 @@ function ordinaryStood() {
 
 async function main(argv) {
   const ordinary = argv[0] === ORDINARY;
-  const url = ordinary ? argv[1] : argv[0];
+  const screen = !ordinary && Object.hasOwn(SCREENS, argv[0] || '') ? SCREENS[argv[0]] : null;
+  const url = screen ? screen(settings()) : ordinary ? argv[1] : argv[0];
   if (!/^https?:\/\//i.test(url || '')) { console.error(`http(s) 주소가 아니다: ${url || '(없음)'}`); return 1; }
   if (ordinary) return openOrdinaryEdge(url);
   // 세션 파일이 평소 Edge 의 로그인으로 섰다(포트 칸이 없다) — 그 세션은 평소 Edge 에 산다. 떠 있는 포트 창의 세션은 끊겼을 수 있다
@@ -64,6 +72,7 @@ async function main(argv) {
   try {
     if (await openInSession(url)) { console.log('opened session'); return 0; }
   } catch (e) { console.error(`세션이 사는 Edge 에 창을 못 열었다(${e.message})`); return 1; }
+  if (screen) { console.error('쓰던 로그인이 사는 Edge 가 떠 있지 않다'); return 1; }
   return openOrdinaryEdge(url);
 }
 

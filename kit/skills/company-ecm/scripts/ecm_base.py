@@ -375,8 +375,8 @@ class AgentTimeout(AgentError):
 
 class AgentDown(AgentError):
     """ECM 에이전트에 EP 로그인이 없다 — 포트를 듣는 것이 없거나(트레이의 Rayful 이 떠 있어도 그 웹소켓은 EP 로그인과 함께 선다), 듣고는
-    있는데 사용자 정보가 없다고 답한다(``AGENT_NO_USER``). 명령줄은 종료 3 과 평소 Edge 에서 다시 로그인하는
-    다음 걸음(``ecm.AGENT_LOGIN_NEXT``)으로 낸다 — 웹 세션을 다시 받아서는 안 선다."""
+    있는데 사용자 정보가 없다고 답한다(``AGENT_NO_USER``). 쓰던 로그인을 건네 보고도(``ecm_agent.Agent``)
+    안 풀린 판만 명령줄에 닿아 종료 3 과 다음 걸음(``ecm.AGENT_LOGIN_NEXT``)으로 난다 — 웹 세션을 다시 받아서는 안 선다."""
 
 
 class RebuildStopped(EcmError):

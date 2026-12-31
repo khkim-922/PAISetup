@@ -709,4 +709,4 @@ if (require.main === module) {
 }
 
 // 남길 쿠키의 자 · 평소 Edge 쿠키로 못 선 까닭 줄의 머리 — 입구가 경과로 낸다 · 평소 Edge 쿠키 통의 자와 쿠키 꼴 옮기기 — 포트 창에 빌려 주는 손이 쓴다
-module.exports = { keep, ORDINARY_FELL, ordinaryStanding, jarStands, dropStaleEcm, fromCdp, toCdp };
+module.exports = { keep, ORDINARY_FELL, ordinaryStanding, jarStands, dropStaleEcm, fromCdp, toCdp, ecmStart };

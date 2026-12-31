@@ -34,7 +34,7 @@ from dispatch_carry import carried
 from dispatch_hub import settle
 from dispatch_model import last_ran
 from dispatch_place import NoPlace, may_leave, ready, recalled, tree_cleared, unmerged_or_why
-from dispatch_sheet import AS_OWNER, BACK, CELLS, HEAVY, LIGHT, LISTENS, MAKES, MINE, NOTHING, OFFERED, OTHERS, SEP, WEIGHTS, WORKING, Bad, Sheet, differs, shown, weighed, with_cells
+from dispatch_sheet import AS_OWNER, BACK, CELLS, HEAVY, INTRO, LIGHT, LISTENS, MAKES, MINE, NOTHING, OFFERED, OTHERS, SEP, WEIGHTS, WORKING, Bad, Sheet, differs, shown, weighed, with_cells
 from dispatch_turn import BY, WHO
 from dispatch_words import ASK
 from skill_kinds import menu
@@ -66,7 +66,7 @@ ONLY_MINE = f"「{{name}}」은 {MINE}의 승인을 기다린다 — 그 전에�
 NOT_YET = f"「{{name}}」은 그 방에서 {MINE}의 승인을 기다려 아직 말을 못 받는다. 맡길 일이면 change 로 「하는 일」 에 더한다 — 고친 조건으로 다시 여쭌다"
 TELL_CANNOT = ". `cannot` 은 하나도 빼지 않고 그대로 전한다"
 MOVED = "다음 차례부터 이대로 한다{once}{woke}{cannot}"
-ONCE, WOKE, STILL = " — 그 한 차례가 끝나면 저절로 되돌아간다", ". 바로 이어서 한다", ". 지금 이어서 하게 하려면 tell 로 말을 건넨다"
+ONCE, WOKE, STILL = " — 그 한 차례가 끝나면 저절로 되돌아간다. 그 차례가 여쭌 것이 있으면 답을 받아 마칠 때까지 열어 둔다", ". 바로 이어서 한다", ". 지금 이어서 하게 하려면 tell 로 말을 건넨다"
 TOLD, TOLD_ON, CLOSED = "전했다. 답은 그 방에 선다", "전했다{after}. 결과는 1:1 채팅의 대화로 온다", "안 된다고 전했다. 그것 없이 할 수 있는 데까지 한다"
 AFTER = " — 하던 일을 마친 뒤에 시작한다"
 WORKS, STARTS, ASKED, IDLE = "일하는 중 — {began}부터{step}", "받은 일을 곧 시작한다", "여쭌 것의 답을 기다린다", "일 없음 — {last}"
@@ -76,7 +76,7 @@ KEPT = "안 합친 고침이 `kept` 에 남아 있다. 합칠지 버릴지 여�
 PASSES = ". 하던 대화는 이번 차례가 끝나면 이어받을 글을 써 두고 끝나고, 다음 말부터 새 대화가 한다"
 MEANWHILE = "고치는 사이에 이 파견서가 바뀌어 안 고쳤다 — 같은 명령을 다시 부른다"
 SHIFTS = ("앱", "모델")
-UNSEEN = (*SHIFTS, "노력 정도")      # 바뀌어도 대화가 달리 할 것이 없는 칸
+UNSEEN = (*SHIFTS, "노력 정도", INTRO)      # 바뀌어도 대화가 달리 할 것이 없는 칸
 NO_EFFORT = "모델을 앱이 스스로 고르는 동안에는 노력 정도를 못 정한다. 다음: 「모델=<opus 같은 가문이나 이름>」 을 함께 댄다"
 NOT_ONCE = "앱과 모델은 새 대화로 넘기며 바꾸는 것이라 「이번만」이 없다. 다음: --once 없이 바꾼다 — 다시 바꾸실 때까지 그대로다"
 STANDS = "등록한 이름과 아이콘은 그대로 있다 — 더 안 쓰시면 face --agent {name} --off 로 걷는다"
@@ -101,7 +101,7 @@ def fill(p: argparse.ArgumentParser) -> None:
     send.add_argument("--as", dest="role", default="", help="역할 틀(roles) — 댄 칸이 틀을 이긴다")
     send.add_argument("--weight", choices=WEIGHTS, help=f"{SEP.join(f'{k}({v})' for k, v in WEIGHTS.items())}. 안 대면 켠 사람의 에이전트 이름으로 보낸 것은 {HEAVY}, 따로 이름을 준 것은 {LIGHT}")
     change = named("change", "조건을 바꾼다 — 권한을 더하고 빼는 것도 이것이다", True)
-    change.add_argument("--once", action="store_true", help="다음 한 차례만 — 끝나면 저절로 되돌아간다")
+    change.add_argument("--once", action="store_true", help="다음 한 차례만 — 끝나면 저절로 되돌아간다(여쭌 것이 남았으면 그것이 닫힐 때)")
     named("tell", "말을 전하거나 일을 시킨다").add_argument("words")
     named("close", "여쭌 것을 안 된다고 한다")
     named("renew", "새 대화로 넘긴다 — 하던 대화가 이어받을 글을 써 두고 끝난다. 앱이나 모델을 바꾸면 저절로 이렇게 된다")

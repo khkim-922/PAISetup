@@ -1,4 +1,4 @@
-"""이 PC 의 문서함 에이전트에게 문서 받아 띄우기 · 편집취소 · 새 파일 올리기를 시킨다 — 받는 파일이 커지는 동안은 더 기다리고 멈추면 그만두기, 새로 선 파일 가운데 어느 것을 그 문서로 치나, 에이전트가 말이 없을 때 이르는 말이 여기서 정해지고,
+"""이 PC 의 문서함 에이전트에게 문서 받아 띄우기 · 편집취소 · 새 파일 올리기를 시킨다 — 받는 파일이 커지는 동안은 더 기다리고 멈추면 그만두기, 새로 선 파일 가운데 어느 것을 그 문서로 치나, 에이전트가 말이 없을 때 이르는 말, 로그인이 빠졌다고 답하면 쓰던 로그인을 건네고(`agent_login`) 같은 말을 다시 해 보는 것이 여기서 정해지고,
 기다리는 초는 `ecm_base` 가 든다. 바깥: 이 PC 의 에이전트(웹소켓)와 그 받는 자리 — 문서함 서버에는 안 닿는다."""
 
 from __future__ import annotations
@@ -10,12 +10,15 @@ import os
 import pathlib
 import re
 import socket
+import sys
 import time
 import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable, Iterator
 
+import agent_login
 from ecm_base import (AGENT_ACTION_EDIT, AGENT_ACTION_VIEW, AGENT_CANCEL, AGENT_FIELD_SEPARATOR, AGENT_NO_USER, AGENT_OK, AGENT_SYSTEM, AGENT_TIMEOUT,
     AGENT_UPLOAD, AgentDown, AgentError, AgentTimeout, ArgsError, CHECKOUT_FOLDER, EcmError, OFFICE_BY_EXT, DEFAULT_AGENT, DEFAULT_DOCS_ROOT, FILE_TIMEOUT, LOCK_PREFIX, NAME_QUIET, POLL, RECEIVE_QUIET, REGISTER_ROW, Ticket,
     UPLOAD_SLOWEST, VIEW_FOLDER, WS_GUID, _object_id, agent_docs_root)
@@ -215,19 +218,53 @@ def checkout_file(path: pathlib.Path, object_id: str, docs_root=None) -> pathlib
 class Agent:
     """PC 의 ECM 에이전트 — 받은 파일을 기본 앱으로 열고(보기 · 편집), 새 문서로 올릴 파일을 서버 임시 자리에 올린다."""
 
-    def __init__(self, url: str = DEFAULT_AGENT, docs_root=DEFAULT_DOCS_ROOT):
+    def __init__(self, url: str = DEFAULT_AGENT, docs_root=DEFAULT_DOCS_ROOT, lend: Callable[[], Iterator[str]] | None = None):
+        """``lend`` 는 에이전트에 로그인이 빠졌을 때 쓰던 로그인을 건네는 손(``agent_login.screens``) — 없으면 건네지 않고 멈춘다."""
         self.url = url
         self.docs_root = pathlib.Path(docs_root)
+        self.lend = lend
 
     @classmethod
     def from_env(cls) -> "Agent":
-        """환경변수 ``ECM_AGENT_URL``(비면 ``DEFAULT_AGENT``)과 받는 자리(``agent_docs_root``)로 에이전트 하나를 짓는다."""
-        return cls(os.environ.get("ECM_AGENT_URL", "").strip() or DEFAULT_AGENT, agent_docs_root())
+        """환경변수 ``ECM_AGENT_URL``(비면 ``DEFAULT_AGENT``)과 받는 자리(``agent_docs_root``)로, 쓰던 로그인을 건넬 줄 아는 에이전트
+        하나를 짓는다."""
+        return cls(os.environ.get("ECM_AGENT_URL", "").strip() or DEFAULT_AGENT, agent_docs_root(), agent_login.screens)
+
+    def _logged_in(self, ask: Callable):
+        """에이전트에 한마디를 하고 그 답을 낸다. 로그인이 빠졌다면(``AgentDown``) 쓰던 로그인을 건네는 화면마다 ``SCREEN_WAIT`` 동안 같은 말을
+        다시 해 본다 — 로그인이 빠진 에이전트는 그 말을 아무것도 하지 않고 물리므로 되풀이해도 두 번 하는 일이 없다. 끝내 안 되면 해 본 것을
+        단 ``AgentDown`` 이고, 그 뒤로는 다시 건네지 않는다."""
+        try:
+            return ask()
+        except AgentDown as exc:
+            if self.lend is None:
+                raise
+            down = exc
+        lend, self.lend, opened = self.lend, None, []
+        try:
+            for name in lend():
+                opened.append(name)
+                end = time.monotonic() + agent_login.SCREEN_WAIT
+                while time.monotonic() < end:
+                    time.sleep(POLL)
+                    try:
+                        got = ask()
+                    except AgentDown as exc:
+                        down = exc
+                        continue
+                    print(f"문서함 에이전트에 로그인이 빠져 있어 쓰던 로그인으로 {' · '.join(opened)} 화면을 열었고, {name} 화면 뒤에 이어졌다 — 새로 로그인하지 "
+                          "않았다. 그 탭은 닫아도 된다", file=sys.stderr)
+                    self.lend = lend      # 포트가 사용자 정보보다 먼저 설 수 있다 — 포트만 본 뒤의 말도 다시 건넬 수 있어야 한다
+                    return got
+            why = f"쓰던 로그인으로 {' · '.join(opened)} 화면을 열어 봤지만 안 이어졌다"
+        except agent_login.NothingToLend as exc:
+            why = str(exc)
+        raise AgentDown(f"{down} — {why}") from down
 
     def ensure_listening(self) -> None:
-        """에이전트 포트를 듣는 것이 있나만 본다(연결을 열었다 바로 닫는다) — 없으면 ``AgentDown``. 서버에서 잠그기 전에 불러, 받지 못할
+        """에이전트 포트를 듣는 것이 있나만 본다(연결을 열었다 바로 닫는다) — 쓰던 로그인을 건네고도 없으면 ``AgentDown``. 서버에서 잠그기 전에 불러, 받지 못할
         판에 사람이 모르는 잠금을 남기지 않는다."""
-        agent_socket(self.url, AGENT_TIMEOUT)[0].close()
+        self._logged_in(lambda: agent_socket(self.url, AGENT_TIMEOUT)[0].close())
 
     def received(self, folder: str) -> set[pathlib.Path]:
         """``<받는 자리>\\<계정>\\<folder>\\<시각 번호>\\`` 아래 받은 파일들(잠금 파일 ``~$`` 은 뺀다)."""
@@ -259,7 +296,7 @@ class Agent:
         line = download_line(ticket, action)
         before = self.received(folder)
         try:
-            answer = ws_exchange(self.url, line, timeout=RECEIVE_QUIET, keep_waiting=self._growing(folder, before))
+            answer = self._logged_in(lambda: ws_exchange(self.url, line, timeout=RECEIVE_QUIET, keep_waiting=self._growing(folder, before)))
         except AgentTimeout as exc:
             landed = received_for(self.received(folder) - before, ticket)
             if not landed:
@@ -324,7 +361,8 @@ class Agent:
     def cancel(self, object_id: str) -> str:
         """편집취소의 에이전트 한 줄 — 잠금을 풀고 편집으로 받은 자리를 정리한다. 답(OK · 「현재 파일을 사용 중입니다.」 ·
         java.lang.Exception: CancelCheckOut)을 그대로 낸다 — 판정은 부르는 쪽이 다시 읽은 잠금으로 한다."""
-        return bare(ws_exchange(self.url, AGENT_FIELD_SEPARATOR.join((AGENT_CANCEL, _object_id(object_id)))))
+        line = AGENT_FIELD_SEPARATOR.join((AGENT_CANCEL, _object_id(object_id)))
+        return bare(self._logged_in(lambda: ws_exchange(self.url, line)))
 
     def upload_new(self, path: pathlib.Path) -> tuple[str, str]:
         """새 문서로 올릴 파일을 서버 임시 자리에 올린다 — 화면의 등록 저장이 먼저 부르는 줄. (서버 자리, 서버 파일 이름)을 낸다.
@@ -333,8 +371,8 @@ class Agent:
         text = str(path)
         if any(ch < " " or ch == "|" for ch in text):
             raise AgentError("올릴 파일 경로에 제어 글자나 「|」가 들어 에이전트에 보내지 않는다")
-        answer = ws_exchange(self.url, AGENT_UPLOAD + AGENT_FIELD_SEPARATOR + REGISTER_ROW + "|" + text,
-                             timeout=AGENT_TIMEOUT + path.stat().st_size / UPLOAD_SLOWEST)
+        line, timeout = AGENT_UPLOAD + AGENT_FIELD_SEPARATOR + REGISTER_ROW + "|" + text, AGENT_TIMEOUT + path.stat().st_size / UPLOAD_SLOWEST
+        answer = self._logged_in(lambda: ws_exchange(self.url, line, timeout=timeout))
         try:
             got = json.loads(answer)
         except json.JSONDecodeError as exc:

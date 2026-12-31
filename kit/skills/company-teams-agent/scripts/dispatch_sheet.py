@@ -37,6 +37,7 @@ APPS = {"Claude": "claude", "Copilot": "copilot", "Codex": "codex"}
 NOTHING, BUT = "없음", "빼고"
 JUDGED = f"맡은 일과 방의 이야기에 드는 것은 네가 판단해서 한다. {MINE}의 메일 · 일정 · 문서에서 읽은 것을 옮기는 일과 {MINE}의 이름으로 보내거나 바꾸는 일은, 여쭈어 보겠다고 말하고 여쭌다"
 ASKS_ALL = "답만 하고, 부탁은 다 여쭌다"
+INTRO_CHARS = 80                         # 소개 한 문장의 끝
 SEP = " · "
 ISSUE = re.compile(rf"{ISSUES} [\w.-]+/[\w.-]+")
 CHANGE = re.compile(r"\s*([^=+\-]+?)\s*(\+=|-=|=)(.*)", re.S)
@@ -57,6 +58,7 @@ class Sheet:
     app: str = AS_OWNER
     model: str = ""
     effort: str = ""
+    intro: str = ""                          # 방 사람이 읽는 소개 — ``role`` 은 그 대화가 읽는 지침이라 방에 안 보인다
     role: str = ""
     wont: str = ""
     asks: str = ""
@@ -117,6 +119,13 @@ def _one_of(*allowed: str) -> Callable[[str], str]:
 
 def _yes(on: str, off: str) -> tuple[Callable[[bool], str], Callable[[str], bool]]:
     return (lambda x: on if x else off), (lambda text: _one_of(on, off)(text) == on)
+
+
+def _intro(text: str) -> str:
+    text = _words(text)
+    if "\n" in text or len(text) > INTRO_CHARS:
+        raise Bad(f"방 사람이 읽을 한 문장이다({INTRO_CHARS}자 안) — 할 수 있는 것의 목록과 아는 것은 「하는 일」 에 적는다")
+    return text
 
 
 def _items(text: str) -> tuple[str, ...]:
@@ -181,7 +190,7 @@ def _tools(text: str) -> tuple[str, ...]:
     return got
 
 
-OTHERS, LISTENS, MAKES = "다른 분이 시키면", "듣는 말", "제작자"
+OTHERS, LISTENS, MAKES, INTRO = "다른 분이 시키면", "듣는 말", "제작자", "소개"
 HANDS = "돌릴 회사 스킬"                      # 이 칸이 따로 선 파견서도 읽는다 — 「스킬」 에 합친다
 NORMS, REHEARSES = _yes("켠 사람의 것", NOTHING), _yes("예", "아니오")
 CELLS = (
@@ -190,6 +199,7 @@ CELLS = (
     Cell("앱", "app", _said, _one_of(AS_OWNER, *APPS), page=True),
     Cell("모델", "model", lambda x: x or AS_OWNER, lambda t: "" if t.strip() == AS_OWNER else _words(t)),
     Cell("노력 정도", "effort", lambda x: x or AS_OWNER, lambda t: "" if t.strip() == AS_OWNER else _words(t)),
+    Cell(INTRO, "intro", _said, _intro, form=f"이 방에서 무엇을 해 드리는지 방 사람에게 하는 한 문장({INTRO_CHARS}자 안, 존댓말) — 「상태={OFFERED}」 이면 꼭 댄다"),
     Cell("하는 일", "role", _said, _words, seat=True, page=True),
     Cell("하지 않는 일", "wont", _said, _words, seat=True),
     Cell("여쭐 것", "asks", _said, _words, seat=True),
@@ -233,6 +243,8 @@ def with_cells(sheet: Sheet, changes: list[str]) -> tuple[Sheet, dict[str, str]]
             now = replace(now, **{cell.field: _moved(cell, getattr(now, cell.field), found[2], found[3])})
         except Bad as e:
             raise Bad(f"「{cell.label}」 — {e}") from None
+    if now.state == OFFERED and not now.intro:
+        raise Bad(f"그 방에 여쭐 때는 「{INTRO}=<이 방에서 무엇을 해 드리는지 한 문장>」 을 함께 댄다 — 「하는 일」 은 방에 안 보인다")
     return now, differs(sheet, now)
 
 
@@ -278,7 +290,7 @@ def read(id: str, text: str) -> Sheet:
             got[label] += f"\n{line[2:]}"
         else:
             label = ""
-    if missing := [c.label for c in (*CELLS, *KEY_CELLS) if c.label not in got and c.label != OTHERS]:
+    if missing := [c.label for c in (*CELLS, *KEY_CELLS) if c.label not in got and c.label not in (INTRO, OTHERS)]:
         raise Bad(f"「{missing[0]}」 칸이 없다")
     values = {c.field: c.value(got[c.label]) for c in (*CELLS, *KEY_CELLS) if c.label in got}
     sheet = Sheet(id=id, log=tuple(line[2:] for line in log.splitlines() if line.startswith("- ")), **values)
