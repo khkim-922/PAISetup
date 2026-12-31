@@ -8,9 +8,10 @@
         write(sheet, "켠 사람", "보냈다")      # 파견서를 적고 바꾼 기록에 한 줄을 더한다
     state = State.of(id) · with edit(id) as state: …      # ``run.json`` — 파견을 세우는 쪽이 처음 한 번 적고, 그 뒤로는 지켜보는 손만 고친다. 다른 프로그램은 쪽지(``dispatch_note``)로 건넨다
     forget(id, posts)                        # 밀린 말과 못 올린 글(``posts`` 면 글은 둔다)을 버린다 — 끈 사이의 것이 다시 켠 뒤에 안 나가게
-    told_hub(text, by, wakes)                # 지휘소의 대화에 말을 건넨다 — 누구의 허락으로 읽나와, 그 말로 차례를 여나. 지켜보는 손만 부른다
+    told_to(id, text, by, wakes)             # 그 파견의 대화에 말을 건넨다 — 누구의 허락으로 읽나와, 그 말로 차례를 여나. 지켜보는 손만 부른다. 지휘소면 ``told_hub(text, by, wakes)``
     folder(id)                               # 그 파견의 폴더
-    helps(sheet)                             # 켠 사람과의 1:1 채팅의 대화가 맡겨, 마쳐도 남아 다음 일을 받는 대화인가
+    helps(sheet)                             # 다른 대화가 맡긴 일을 하고, 마쳐도 남아 다음 일을 받는 대화인가
+    helpers_of(id)                           # 방에 보낸 그 파견이 맡겨 둔 대화들 — 거둔 것은 뺀다
     heard_from()                             # 지켜보는 손이 여기까지 들었다(밀리초) — 안 돌고 있었으면 지금이다
 """
 
@@ -68,6 +69,7 @@ class State:
     offered: bool = False                                        # 지금 조건의 승인을 방에 여쭈었나 — 파견서를 고치거나 못 올린 글을 버리면 다시 여쭌다
     unsaid: list[dict[str, Any]] = field(default_factory=list)   # 지었지만 아직 못 올린 글
     leaves: int = 0                                              # 거둬서 방에서 나갈 참이다 — 더 해 볼 수
+    parting: bool = False                                        # 나가기 전에 방에 인사를 해야 한다
     running: bool = False                                        # 차례가 도는 중 — 이대로 다시 뜨면 도중에 끊긴 것이다
     began: float = 0.0                                           # 도는 차례가 시작한 때(초)
     step: dict[str, Any] = field(default_factory=dict)           # 도는 차례가 지금 하는 일 — {what, since(초)}. 다른 프로그램이 현황에서 읽는다
@@ -77,6 +79,9 @@ class State:
     @classmethod
     def of(cls, id: str) -> State:
         return cls(**known(cls, S.load(_at(id, RUN), {})))
+
+    def goes_out(self) -> None:
+        self.leaves, self.parting = LEAVES, True
 
     @property
     def waits(self) -> bool:
@@ -156,8 +161,12 @@ def write(sheet: Sheet, by: str, what: str) -> Sheet:
 
 
 def helps(sheet: Sheet) -> bool:
-    """자리로 가른다 — 1:1 채팅에는 켠 사람과 지휘소뿐이라, 거기 선 다른 파견은 다 지휘소가 맡긴 일이다."""
-    return sheet.conv == R.SELF_CHAT and sheet.id != HUB
+    """1:1 채팅은 자리로 가른다 — 켠 사람과 지휘소뿐이라, 거기 선 다른 파견은 다 지휘소가 맡긴 일이다. 다른 방에서는 맡긴 파견이 적혀 있다."""
+    return bool(sheet.boss) or sheet.conv == R.SELF_CHAT and sheet.id != HUB
+
+
+def helpers_of(id: str) -> list[Sheet]:
+    return [x for x in every() if x.boss == id and x.state != BACK]
 
 
 def heard_from() -> int:
@@ -183,9 +192,13 @@ def edit(id: str) -> Iterator[State]:
         S.save(_at(id, RUN), asdict(state))
 
 
-def told_hub(text: str, by: str, wakes: bool = True, **more: Any) -> None:
-    with edit(HUB) as state:
+def told_to(id: str, text: str, by: str, wakes: bool = True, **more: Any) -> None:
+    with edit(id) as state:
         state.told.append({"text": text, "by": by, "wakes": wakes, **more})
+
+
+def told_hub(text: str, by: str, wakes: bool = True, **more: Any) -> None:
+    told_to(HUB, text, by, wakes, **more)
 
 
 def forget(id: str, posts: bool = False) -> None:

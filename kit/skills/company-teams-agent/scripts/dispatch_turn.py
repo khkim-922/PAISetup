@@ -23,6 +23,7 @@ import agent_settings as S
 import dispatch_app as W
 import dispatch_book as B
 import dispatch_gate as G
+import dispatch_helpers as L
 import dispatch_words as D
 from agent_intro import owner_name
 from dispatch_run import TOO_LONG, End, Run
@@ -54,7 +55,8 @@ def seat_of(sheet: Sheet, got: Ready) -> str:
     owner, mine = owner_name() or MINE, S.config().get("mine", "")
     if sheet.id == B.HUB:
         return _by_name(D.commander(sheet, owner, DISPATCH, mine))
-    return _by_name(D.seat(sheet, owner, _stands(sheet, got), opened(sheet, got.terms), mine, D.HELPER if B.helps(sheet) else D.ROLE))
+    text = D.ROOM_HELPER if sheet.boss else D.HELPER if B.helps(sheet) else D.ROLE
+    return _by_name(D.seat(sheet, owner, _stands(sheet, got), opened(sheet, got.terms), mine, text, most=L.most(sheet), boss=B.one(sheet.boss).name if sheet.boss else ""))
 
 
 def _stands(sheet: Sheet, got: Ready) -> dict[str, str]:

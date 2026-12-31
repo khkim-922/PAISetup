@@ -74,7 +74,7 @@ def said(conv: str) -> list[tuple[float, str]]:
 def summoned(m: T.Message, conv: str) -> tuple[str, str] | None:
     if not m.mine or m.deleted or conv == R.SELF_CHAT or Q.from_agent(m) or D.by_hand(m.id) or not R.spoken_in(conv):
         return None
-    faces = {**{x.name: x.bot for x in B.every()}, S.alias_of(conv): ""}      # 거둔 것도 이름으로 다시 부르신다
+    faces = {**{x.name: x.bot for x in B.every() if not x.boss}, S.alias_of(conv): ""}      # 거둔 것도 이름으로 다시 부르신다
     return next(((name, bot) for name, bot in faces.items() if M.summons(m.own, name)), None)
 
 
@@ -82,14 +82,15 @@ def room_at(m: T.Message, conv: str) -> Q.Room | None:
     if m.conv == R.SELF_CHAT:             # 켠 사람의 메모다 — 에이전트는 못 들어가는 방이고, 시키는 말은 1:1 방에서 듣는다
         return None
     cfg = S.config()
-    sheets = [x for x in B.every() if x.conv == conv and x.state in (WORKING, OFFERED) and stands(x, cfg)]
+    here = [x for x in B.every() if x.conv == conv and x.state in (WORKING, OFFERED) and stands(x, cfg)]
+    sheets, helpers = [x for x in here if not x.boss], [x for x in here if x.boss]
     if not sheets:
         return None
-    posts = {post: x.id for x in sheets for post in B.State.of(x.id).posts}
+    posts = {post: x.boss or x.id for x in here for post in B.State.of(x.id).posts}
     working = [x for x in sheets if x.state == WORKING]      # 승인은 부르거나 답장한 말로만 받는다 — 옆 분께 하신 「좋아요」 가 허락이 되지 않는다
     theirs = {post: id for post, id in posts.items() if any(x.id == id for x in working)}
     talking = Q.talks_with([x for x in _here(conv) if x.at < m.at], working, theirs) if m.mine and not m.quoted and conv != R.SELF_CHAT else ""
-    return Q.Room(sheets, S.alias_of(conv), D.by_hand(m.id), posts.get(m.quoted, ""), talking, B.HUB if conv == R.SELF_CHAT else "")
+    return Q.Room(sheets, S.alias_of(conv), D.by_hand(m.id), posts.get(m.quoted, ""), talking, helpers, next((x.id for x in helpers if m.quoted in B.State.of(x.id).posts), ""), B.HUB if conv == R.SELF_CHAT else "")
 
 
 class Picked(NamedTuple):

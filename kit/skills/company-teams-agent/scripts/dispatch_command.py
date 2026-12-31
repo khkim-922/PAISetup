@@ -21,6 +21,7 @@ from typing import NamedTuple
 import agent_settings as S
 import dispatch_app as W
 import dispatch_book as B
+import dispatch_helpers as L
 import dispatch_leave as E
 import dispatch_note as N
 import dispatch_rooms as F
@@ -34,7 +35,7 @@ from dispatch_carry import carried
 from dispatch_hub import settle
 from dispatch_model import last_ran
 from dispatch_place import NoPlace, may_leave, ready, recalled, tree_cleared, unmerged_or_why
-from dispatch_sheet import AS_OWNER, BACK, CELLS, HEAVY, INTRO, LIGHT, LISTENS, MAKES, MINE, NOTHING, OFFERED, OTHERS, SEP, WEIGHTS, WORKING, Bad, Sheet, differs, shown, weighed, with_cells
+from dispatch_sheet import AS_OWNER, BACK, CELLS, HEAVY, LIGHT, LISTENS, MAKES, MINE, NOTHING, OFFERED, OTHERS, SEP, SHIFTS, UNSEEN, WEIGHTS, WORKING, Bad, Sheet, differs, shown, weighed, with_cells
 from dispatch_turn import BY, WHO
 from dispatch_words import ASK
 from skill_kinds import menu
@@ -44,7 +45,6 @@ from teams_shelf import shelf
 
 ROLES, WEIGHT = pathlib.Path(__file__).resolve().parents[1] / "roles.toml", "무게"
 HERE_WORDS = ("여기", "나", R.SELF_CHAT)
-STOP_S = 20                   # 도는 차례가 끊기기를 기다리는 끝
 FIELD = f"파견 명령은 켠 사람과의 1:1 채팅에서만 돈다 — 필요한 것은 [{ASK}] 으로 여쭌다"
 NO_ONE = "누구의 말로 도는 차례인지 몰라 파견을 안 고쳤다. 다음: 무엇을 하려 했는지 켠 사람께 여쭙고, 답이 온 차례에 다시 부른다"
 NOT_MAKER = "이 말을 한 제작자의 파견이 아니다 — 켠 사람께 여쭌다"
@@ -69,14 +69,10 @@ MOVED = "다음 차례부터 이대로 한다{once}{woke}{cannot}"
 ONCE, WOKE, STILL = " — 그 한 차례가 끝나면 저절로 되돌아간다. 그 차례가 여쭌 것이 있으면 답을 받아 마칠 때까지 열어 둔다", ". 바로 이어서 한다", ". 지금 이어서 하게 하려면 tell 로 말을 건넨다"
 TOLD, TOLD_ON, CLOSED = "전했다. 답은 그 방에 선다", "전했다{after}. 결과는 1:1 채팅의 대화로 온다", "안 된다고 전했다. 그것 없이 할 수 있는 데까지 한다"
 AFTER = " — 하던 일을 마친 뒤에 시작한다"
-WORKS, STARTS, ASKED, IDLE = "일하는 중 — {began}부터{step}", "받은 일을 곧 시작한다", "여쭌 것의 답을 기다린다", "일 없음 — {last}"
-STEP, SINCE, NEVER = ". 지금은 {what}({since}부터)", "{at}부터", "아직 한 일이 없다"
 NOT_RUN = "이 대화의 기록에 모델과 노력 정도가 아직 없다 — 말을 한 번 주고받은 뒤에 다시 본다"
 KEPT = "안 합친 고침이 `kept` 에 남아 있다. 합칠지 버릴지 여쭙는다 — 합치기와 push 는 켠 사람의 「네」 뒤에 여기서 한다"
 PASSES = ". 하던 대화는 이번 차례가 끝나면 이어받을 글을 써 두고 끝나고, 다음 말부터 새 대화가 한다"
 MEANWHILE = "고치는 사이에 이 파견서가 바뀌어 안 고쳤다 — 같은 명령을 다시 부른다"
-SHIFTS = ("앱", "모델")
-UNSEEN = (*SHIFTS, "노력 정도", INTRO)      # 바뀌어도 대화가 달리 할 것이 없는 칸
 NO_EFFORT = "모델을 앱이 스스로 고르는 동안에는 노력 정도를 못 정한다. 다음: 「모델=<opus 같은 가문이나 이름>」 을 함께 댄다"
 NOT_ONCE = "앱과 모델은 새 대화로 넘기며 바꾸는 것이라 「이번만」이 없다. 다음: --once 없이 바꾼다 — 다시 바꾸실 때까지 그대로다"
 STANDS = "등록한 이름과 아이콘은 그대로 있다 — 더 안 쓰시면 face --agent {name} --off 로 걷는다"
@@ -197,9 +193,9 @@ def _fits(sheet: Sheet) -> tuple[Sheet, list[str]]:
 def _may_stand(sheet: Sheet) -> None:
     """한 방에 같은 이름이 둘 서면 부를 때 함께 답한다. 맡긴 대화는 마쳐도 남아 수를 둔다 — 무엇을 거둘지는 부른 대화가 정한다."""
     others = [x for x in B.every() if x.id != sheet.id and x.state != BACK]
-    helpers = [x for x in others if B.helps(x)]
+    helpers = [x for x in others if B.helps(x) and not x.boss]
     if B.helps(sheet) and len(helpers) >= B.HELPERS_MOST:
-        raise Bad(FULL.format(n=len(helpers), rows="\n".join(f"- 「{x.name}」 " + SEP.join(f"{k}: {v}" for k, v in _facts(x).items()) for x in helpers)))
+        raise Bad(FULL.format(n=len(helpers), rows="\n".join(f"- 「{x.name}」 " + SEP.join(f"{k}: {v}" for k, v in L.facts(x).items()) for x in helpers)))
     if any(x.name == sheet.name and x.conv == sheet.conv for x in others):
         raise Bad(SAME.format(room=sheet.room, name=sheet.name))
 
@@ -263,6 +259,8 @@ class Changed(NamedTuple):
 def _change(a: argparse.Namespace, by: str) -> dict:
     got = _as_changed(_changeable(a, by), a)
     shifts = _written(got, a, by)
+    if got.moved or got.sheet.tree != got.held.tree:
+        L.dismissed(got.held.id)                 # 앞 방과 앞 폴더의 일을 새 자리에 안 가져간다
     if got.sheet.tree != got.held.tree:
         tree_cleared(got.held)
     if got.moved:
@@ -282,7 +280,7 @@ def _changeable(a: argparse.Namespace, by: str) -> Sheet:
         raise R.Refused(ONLY_MINE.format(name=held.name))
     if held.id == B.HUB and moved:
         raise Bad("켠 사람과의 1:1 채팅은 옮기지 않는다")
-    return held
+    return B.one(held.boss) if held.boss and not a.once else held      # 방에서 맡은 대화의 조건은 맡긴 파견의 사본이다 — 원본을 고쳐야 다음 일에도 선다
 
 
 def _as_changed(held: Sheet, a: argparse.Namespace) -> Changed:
@@ -310,6 +308,8 @@ def _written(got: Changed, a: argparse.Namespace, by: str) -> bool:
         shifts = H.due(sheet, B.State.of(held.id))
         N.hand(held.id, words=_said(held, by, a.say) if a.say else "", renew=shifts, changed={cell: now[cell] for cell in (*got.before, *([MAKES] if a.maker else [])) if cell not in UNSEEN}, moved=got.moved, once={cell: [old, now[cell]] for cell, old in got.before.items()} if a.once else {})
         B.write(sheet, _speaker(held, by), f"{'이번만 ' if a.once else ''}{what or '그대로다'}")
+        if not (a.once or got.moved):
+            L.follow(sheet)
     return shifts
 
 
@@ -342,7 +342,7 @@ def _tell(a: argparse.Namespace, by: str) -> dict:
         raise Bad(f"「{sheet.name}」의 상태는 「{sheet.state}」 이다 — change 로 「상태={WORKING}」 을 먼저 준다")
     state = B.State.of(sheet.id)
     N.hand(sheet.id, words=_said(sheet, by, a.words))
-    return {"next": TOLD_ON.format(after=AFTER if state.running or state.waits else "") if B.helps(sheet) else TOLD}
+    return {"next": TOLD_ON.format(after=AFTER if state.running or state.waits else "") if B.helps(sheet) and not sheet.boss else TOLD}
 
 
 def _close(a: argparse.Namespace, by: str) -> dict:
@@ -366,9 +366,10 @@ def _recall(a: argparse.Namespace, _by: str) -> dict:
     if sheet.id == B.HUB:
         raise Bad("켠 사람과의 1:1 채팅은 거두지 않는다 — 끄려면 `teams_ai.py off` 다")
     N.hand(sheet.id, stop=True)
-    end = time.monotonic() + STOP_S
+    end = time.monotonic() + L.STOP_S
     while B.State.of(sheet.id).running and time.monotonic() < end:
         time.sleep(0.5)
+    L.dismissed(sheet.id)
     kept = recalled(sheet, MINE)
     face = STANDS.format(name=sheet.name) if face_name(sheet.bot) and sheet.bot and not any(x.bot == sheet.bot and x.state != BACK for x in B.every()) else ""
     return {"id": sheet.id, **({"kept": kept} if kept else {}), "next": ". ".join(filter(None, ("거뒀다", E.said(sheet), KEPT if kept else "", face)))}
@@ -386,28 +387,6 @@ def _ran(sheet: Sheet) -> dict[str, str] | str:
     return {"앱": state.app, "모델": got[0], "노력 정도": got[1]} if got else NOT_RUN
 
 
-def _now(sheet: Sheet, state: B.State) -> str:
-    if sheet.state != WORKING:
-        return sheet.state
-    if state.running:
-        step = STEP.format(what=state.step["what"], since=_at(state.step["since"])) if state.step else ""
-        return WORKS.format(began=_at(state.began), step=step)
-    if state.waits or N.waiting(sheet.id):
-        return STARTS
-    return ASKED if state.asks else IDLE.format(last=SINCE.format(at=_at(state.last)) if state.last else NEVER)
-
-
-def _at(seconds: float) -> str:
-    return R.stamp(seconds * 1000)
-
-
-def _facts(sheet: Sheet) -> dict[str, str]:
-    """맡긴 대화 하나 — 무엇을 맡겼고 지금 무엇을 언제부터 하나."""
-    state = B.State.of(sheet.id)
-    jobs = [*state.jobs, *map(N.brief, N.waiting(sheet.id))]
-    return {**({"맡긴 일": " / ".join(jobs)} if jobs else {}), "지금": _now(sheet, state)}
-
-
 def listed(sheets: list[Sheet]) -> list[dict]:
     """맡긴 대화의 줄에는 「상태」 를 뺀다 — 일이 없어도 「일하는 중」 이라 「지금」 과 엇갈려 읽힌다. 1:1 채팅에는 다른 분이 없어 그 칸들도 뺀다."""
     got = []
@@ -416,7 +395,7 @@ def listed(sheets: list[Sheet]) -> list[dict]:
             continue
         state, helps, cells = B.State.of(x.id), B.helps(x), shown(x)
         rest = {"여쭌 것": [ask["text"] for ask in state.asks], "안 합친 고침": unmerged_or_why(x)}
-        got.append({"id": x.id, **{k: cells[k] for k in B.PAGE_CELLS if cells[k] != NOTHING and not (helps and k in ("상태", OTHERS, LISTENS))}, **(_facts(x) if helps else {"지금": _now(x, state)}), **{k: v for k, v in rest.items() if v}})
+        got.append({"id": x.id, **{k: cells[k] for k in B.PAGE_CELLS if cells[k] != NOTHING and not (helps and k in ("상태", OTHERS, LISTENS))}, **(L.facts(x) if helps else {"지금": L.now(x, state)}), **{k: v for k, v in rest.items() if v}})
     return got
 
 

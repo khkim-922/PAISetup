@@ -76,6 +76,7 @@ class Sheet:
     state: str = WORKING
     bot: str = ""                            # 따로 등록한 이름과 아이콘 — 비면 켠 사람의 에이전트 것이다
     maker_id: str = ""
+    boss: str = ""                           # 방에 보낸 파견이 뒤에 맡긴 대화면 그 파견의 id
     log: tuple[str, ...] = ()
 
     @property
@@ -218,8 +219,11 @@ CELLS = (
     Cell("상태", "state", _said, _one_of(WORKING, OFFERED, RESTS, BACK),
          form=f"{WORKING} | {OFFERED} — 조건을 그 방에 올려 {MINE}의 승인을 여쭙고, 허락하기 전에는 아무 일도 안 한다 | {RESTS}", page=True),
 )
+SHIFTS = ("앱", "모델")                    # 바꾸면 새 대화로 넘긴다
+UNSEEN = (*SHIFTS, "노력 정도", INTRO)      # 바뀌어도 대화가 달리 할 것이 없는 칸
 BY_LABEL = {c.label: c for c in CELLS}
-KEY_CELLS = (Cell("방 열쇠", "conv", _said, _words), Cell("등록한 에이전트", "bot", _said, _words), Cell("제작자 계정", "maker_id", _said, _words))
+BOSS = "맡긴 파견"
+KEY_CELLS = (Cell("방 열쇠", "conv", _said, _words), Cell("등록한 에이전트", "bot", _said, _words), Cell("제작자 계정", "maker_id", _said, _words), Cell(BOSS, "boss", _said, _words))
 WEIGHED = {LIGHT: {"norms": False, "skills": NONE, "place": EMPTY, "reads": (), "tools": (WEB,)},
            HEAVY: {"norms": True, "skills": ALL, "place": DESK, "reads": None}}
 
@@ -290,7 +294,7 @@ def read(id: str, text: str) -> Sheet:
             got[label] += f"\n{line[2:]}"
         else:
             label = ""
-    if missing := [c.label for c in (*CELLS, *KEY_CELLS) if c.label not in got and c.label not in (INTRO, OTHERS)]:
+    if missing := [c.label for c in (*CELLS, *KEY_CELLS) if c.label not in got and c.label not in (INTRO, OTHERS, BOSS)]:
         raise Bad(f"「{missing[0]}」 칸이 없다")
     values = {c.field: c.value(got[c.label]) for c in (*CELLS, *KEY_CELLS) if c.label in got}
     sheet = Sheet(id=id, log=tuple(line[2:] for line in log.splitlines() if line.startswith("- ")), **values)

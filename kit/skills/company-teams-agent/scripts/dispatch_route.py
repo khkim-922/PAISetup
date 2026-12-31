@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import NamedTuple
 
 import agent_marks as M
@@ -30,6 +31,8 @@ class Room(NamedTuple):
     ours: bool = False                    # 이 PC 의 손이 올린 글인가
     replies: str = ""                     # 답장을 건 글을 올린 파견의 id
     talking: str = ""                     # 켠 사람이 주고받는 참인 파견의 id(``talks_with``)
+    helpers: Sequence[Sheet] = ()         # 이 방의 파견들이 뒤에 맡긴 대화 — 멈추라는 말만 듣는다
+    helper: str = ""                      # 답장을 건 글이 맡긴 대화의 것이면 그 id. ``replies`` 는 그것을 맡긴 파견이다
     command: str = ""                     # 지휘소의 파견 id — 이 방이 에이전트와의 1:1 방일 때. 켠 사람이 적는 말이 다 부른 말이다
 
 
@@ -103,8 +106,10 @@ def approver_of(m: T.Message, room: Room) -> Sheet | None:
 def halts(m: T.Message, room: Room) -> list[Sheet]:
     if room.ours or m.deleted or from_agent(m):
         return []
-    called = _called(m, room)
+    called = [x for x in room.helpers if x.id == room.helper] or _called(m, room)
     said = next((x for s in called if (x := M.called(m.own, s.name, unmarked=True)) is not None or (x := M.typed(m.own, s.name)) is not None), m.own)
     if said.strip(TRIM) != STOP:
         return []
-    return [x for x in called or room.sheets if x.state == WORKING and speaker(m, x) in (MINE, MAKER)]
+    whole = called or room.sheets
+    helpers = [x for x in room.helpers if x.boss in {s.id for s in whole}]
+    return [x for x in (*whole, *helpers) if x.state == WORKING and speaker(m, x) in (MINE, MAKER)]

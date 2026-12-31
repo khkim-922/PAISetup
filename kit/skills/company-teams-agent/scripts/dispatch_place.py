@@ -61,11 +61,16 @@ def _git(at: str | pathlib.Path, *args: str) -> str:
     return done.stdout.decode("utf-8", "replace").strip()
 
 
+def _home(sheet: Sheet) -> pathlib.Path:
+    """자리를 두는 폴더 — 방의 대화가 맡긴 일은 그 대화의 자리에서 한다: 받은 파일을 읽고, 지은 것을 그 대화가 방에 붙인다."""
+    return B.folder(sheet.boss or sheet.id)
+
+
 def ready(sheet: Sheet) -> Place:
     reads = tuple(_latest(x.removeprefix(REPO).strip()) if x.startswith(f"{REPO} ") else x for x in sheet.reads or ())
     if missing := next((x for x in (*reads, *sheet.writes) if not pathlib.Path(x).is_dir()), ""):
         raise NoPlace(GONE.format(folder=missing))
-    got = B.folder(sheet.id) / GOT
+    got = _home(sheet) / GOT
     got.mkdir(parents=True, exist_ok=True)
     return Place(_cwd(sheet), (*reads, got.as_posix()))
 
@@ -81,7 +86,7 @@ def _cwd(sheet: Sheet) -> pathlib.Path:
         return _owners()
     if sheet.tree:
         return _own_tree(sheet)
-    at = B.folder(sheet.id) / NOWHERE if sheet.place == EMPTY else pathlib.Path(sheet.place)
+    at = _home(sheet) / NOWHERE if sheet.place == EMPTY else pathlib.Path(sheet.place)
     if sheet.place == EMPTY:
         at.mkdir(parents=True, exist_ok=True)
     if not at.is_dir():
@@ -95,7 +100,7 @@ def _named(repo: str) -> str:
 
 
 def _tree_at(sheet: Sheet) -> pathlib.Path:
-    return B.folder(sheet.id) / TREES / _named(sheet.tree)
+    return _home(sheet) / TREES / _named(sheet.tree)
 
 
 def _latest(repo: str) -> str:
@@ -115,11 +120,13 @@ def _own_tree(sheet: Sheet) -> pathlib.Path:
     if not (at / ".git").exists():
         with _ONE:
             _git(sheet.tree, "worktree", "prune")
-            _git(sheet.tree, "worktree", "add", "-B", BRANCH.format(id=sheet.id), str(at), "HEAD")
+            _git(sheet.tree, "worktree", "add", "-B", BRANCH.format(id=sheet.boss or sheet.id), str(at), "HEAD")
     return at
 
 
 def caught_up(sheet: Sheet) -> None:
+    if sheet.boss:                               # 그 폴더의 주인이 따로 있다
+        return
     at = _tree_at(sheet)
     if sheet.tree and (at / ".git").exists():
         with contextlib.suppress(NoPlace):            # 못 옮기면 있던 자리에서 한다 — 앞으로 감기만 해 커밋은 안 잃는다
@@ -170,7 +177,7 @@ def _held(sheet: Sheet, left: str) -> str:
 
 def tree_cleared(sheet: Sheet) -> str:
     at = _tree_at(sheet)
-    if not sheet.tree or not (at / ".git").exists():
+    if sheet.boss or not sheet.tree or not (at / ".git").exists():      # 맡은 대화가 쓰는 것은 맡긴 파견의 폴더다
         return ""
     try:
         if not (left := unmerged(sheet)):

@@ -6,7 +6,7 @@
     text = given(room, posts, told, changed, asks, cut, passed, mingling)      # 이번 차례의 자료 — 대화가 스스로 못 보는 사실만. ``asks`` 는 아직 열린 제 여쭘들. ``mingling`` 이면 부르지 않은 이야기에 낄지 보는 차례다
     text = offer(sheet, owner)                      # 승인을 기다리는 파견의 조건 — 방에 서서 켠 사람이 읽는다
     rows = milestones(text)                         # 일하는 도중에 한 말에서 방에 바로 올릴 줄들
-    said = parted(answer)                           # ``Said`` — 방에 올릴 글 · 여쭘들 · 맺는 말
+    said = parted(answer, gives)                     # ``Said`` — 방에 올릴 글 · 여쭘들 · 맺는 말
 """
 
 from __future__ import annotations
@@ -18,12 +18,17 @@ from dispatch_sheet import (CALLED, CELLS, EMPTY, EVERYONE, INTRO, JUDGED, MAKES
                             Sheet, shown)
 from launch_options import ALL
 
-ASK, QUIET, END, MILESTONE = "여쭘", "조용히", "끝", "마디"
-MARK = re.compile(rf"^[ \t>*`-]*\[({ASK}|{QUIET}|{END})\][*`:]*[ \t]*", re.M)
+ASK, QUIET, END, MILESTONE, GIVE, HALT = "여쭘", "조용히", "끝", "마디", "맡김", "그만"
+MARK, MARK_ROOM = (re.compile(rf"^[ \t>*`-]*\[({'|'.join(kinds)})\][*`:]*[ \t]*", re.M) for kinds in ((ASK, QUIET, END), (ASK, QUIET, END, GIVE, HALT)))
 PASSED = re.compile(rf"^[ \t>*`-]*\[{MILESTONE}\][*`:]*[ \t]*(.*)$", re.M)
 ASKS = f"- [{ASK}] <글>: {{owner}} 님께만 간다. 파견서를 넘는 약속이나 권한이 필요할 때, 그리고 스킬이나 명령이 사람에게 알리고 「네」를 받으라고 할 때 적는다 — 너는 {{owner}} 님께 여쭐 수 있으니 하위 에이전트나 사람 없는 실행이 아니고, 허락이 오면 네가 이어서 한다. 왜 필요하고 하면 무엇이 달라지는지(끊기는 것까지)와 함께 휴대폰에서 한마디로 답하실 물음 하나로 적는다. 답은 뒤에 온다"
 MILESTONES = f"[{MILESTONE}] <한 줄>: 10분 넘게 걸리는 일을 하는 도중에, 큰 마디에서 다음 도구를 부르기 전에 적으면 이 채팅에 바로 선다. 큰 마디는 한 단계가 끝났을 때 · 방향을 바꿀 것을 찾았을 때 · 오래 기다리기 시작할 때다. 무엇이 됐고 다음에 무엇을 하는지 {{owner}} 님이 아시는 말로 한 줄에 적는다. 그보다 짧은 일에는 안 적고, 결과는 여기 말고 마지막 글에 적는다"
-STARTS = f"[{MILESTONE}] <한 줄>: 1~2분 넘게 걸릴 일을 받으면 첫 도구를 부르기 전에 적는다. 방에 바로 선다. 무엇을 하러 가는지와 몇 분쯤 자리를 비우는지를 방 사람이 아는 말로 적는다 — 그동안은 답을 못 한다. 일 하나에 한 번이고, 바로 답할 말에는 안 적는다. 결과는 마지막 글에 적는다"
+STARTS = f"[{MILESTONE}] <한 줄>: 1~2분 넘게 걸리지만 뒤에 맡기지는 않을 일을 받으면 첫 도구를 부르기 전에 적는다. 방에 바로 선다. 무엇을 하러 가는지와 몇 분쯤 자리를 비우는지를 방 사람이 아는 말로 적는다 — 그동안은 답을 못 한다. 일 하나에 한 번이고, 바로 답할 말에는 안 적는다. 결과는 마지막 글에 적는다"
+GIVES = f"""- [{GIVE}] <일의 이름>: <할 일>: 10분 넘게 걸릴 것 같은 일은 네가 하지 않고 이렇게 뒤에 맡긴다. 네 차례가 끝나야 방의 다음 말이 너에게 오기 때문이다. 방에 할 말(무엇을 맡겼고 몇 분쯤 걸리는지)을 먼저 적고 그 아래에 적는다. 해도 되는 일인가는 네가 할 때와 똑같이 먼저 가른다
+  - 맡는 AI 는 너와 같은 권한과 폴더를 쓰지만 방에서 나눈 말과 네가 아는 것은 모른다. 누가 시켰고 무엇을 바라는지, 아는 것, 쓸 파일의 자리를 다 적는다
+  - 이름은 한 낱말이다. 앞서 맡긴 이름을 다시 대면 그 일을 아는 AI 가 이어서 한다. 한꺼번에 도는 것은 {{most}}개까지다
+  - 결과와 못 한 까닭은 [전하는 말] 로 네게 온다. 읽고 시킨 분께 방에서 알린다. 어디까지 됐냐고 물으시면 [네가 맡긴 일] 을 보고 답한다
+- [{HALT}] <일의 이름>: 맡긴 일을 멈춘다"""
 ROLE = f"""너는 {{owner}} 님이 이 방에 보낸 AI 「{{name}}」이다. 파견서대로 한다.
 
 {{cells}}
@@ -31,8 +36,9 @@ ROLE = f"""너는 {{owner}} 님이 이 방에 보낸 AI 「{{name}}」이다. �
 네 마지막 글이 그대로 방에 올라가고 방 사람이 다 본다. 줄 머리에 적는 표지는 프로그램이 받는다.
 {ASKS}
 - {STARTS}
+{GIVES}
 - [{QUIET}]: 아무것도 안 올린다. 네가 답할 말이 아닐 때
-- [{END}] <글>: 끝나는 때가 됐다. 글은 {{owner}} 님께 간다
+- [{END}] <글>: 끝나는 때가 됐거나 {{owner}} 님이 이 방에서 그만하고 나가라고 하셨다. 글은 {{owner}} 님께 가고, 방에는 프로그램이 인사 한마디를 올린 뒤 네가 나간다
 - [파일 <절대 경로>]: 방에 파일을 붙인다"""
 HELPER = f"""너는 {{owner}} 님과의 Teams 1:1 채팅을 맡은 AI 가 일을 맡긴 AI 「{{name}}」이다. 파견서대로 한다.
 
@@ -42,6 +48,15 @@ HELPER = f"""너는 {{owner}} 님과의 Teams 1:1 채팅을 맡은 AI 가 일을
 {ASKS}
 - {MILESTONES}
 - [파일 <절대 경로>]: 그 글에 파일을 붙인다"""
+ROOM_MILESTONES = MILESTONES.replace("{owner} 님이 아시는", "방 사람이 아는")
+ROOM_HELPER = f"""너는 {{owner}} 님이 「{{room}}」 방에 보낸 AI 「{{boss}}」이 긴 일을 맡긴 AI 「{{name}}」이다. 아래는 그 방의 파견서이고 네 권한도 이대로다. 네가 할 일은 [전하는 말] 로 온다. 방의 글에는 답하지 않는다.
+
+{{cells}}
+
+네 마지막 글은 일을 맡긴 AI 가 읽고 방에 알린다. 맡은 일은 그 글로 끝나고, 너는 남아서 이어지는 일을 받는다. 줄 머리에 적는 표지는 프로그램이 받는다.
+{ASKS}
+- {ROOM_MILESTONES}
+방에 붙일 파일은 일하는 자리에 짓고 절대 경로를 마지막 글에 적는다"""
 COMMANDER = f"""너는 {{owner}} 님의 AI 「{{name}}」이고, 여기는 {{owner}} 님과의 Teams 1:1 채팅이다. 휴대폰으로도 읽는다. 네 마지막 글이 그대로 올라간다. 붙일 파일은 「[파일 <절대 경로>]」 줄로 적고, 답할 말이 아니면 [{QUIET}] 만 적는다.
 
 네 차례가 끝나야 {{owner}} 님의 다음 말이 너에게 온다 — 앱의 하위 에이전트에 나눠 맡겨도 그것이 다 끝나야 네 차례가 끝난다. 그래서 일을 받으면 손대기 전에 누가 할지부터 정한다.
@@ -74,6 +89,7 @@ STYLED = "\n[켠 사람이 정한 말투와 성격 — 방에 하는 말에만 �
 OPENED = "열린 명령"
 NEW, TOLD, CHANGED = "[{room}에 온 글 — ▶ 가 답할 글이다]", "[전하는 말]", "[파견서가 바뀌었다 — 이대로 한다]"
 STILL_OPEN = f"[네가 여쭌 것 — 아직 열려 있다. 이번에 온 말이나 바뀐 칸이 답인지는 네가 가른다. 답이 안 된 것은 [{ASK}] 에 글자 그대로 다시 적으면 열린 채로 남고, 안 적은 것은 이 차례로 닫힌다]"
+GAVE = "[네가 맡긴 일 — 지금]"
 MINGLING = f"[{{room}}에서 오간 글 — ▶ 가 새로 온 글이다. 너를 부른 말은 아니다. 너에게 하는 말이거나 네가 아는 것으로 풀리는 물음이면 짧게 답한다. 사람들끼리 잘 주고받는 이야기는 듣고만 있는다: [{QUIET}] 만 적는다]"
 CUT = "[앞 차례가 도중에 끊겼다. 이미 한 일은 다시 하지 않는다{record}]"
 CUT_RECORD = ". 그 차례의 기록 — 무엇을 했나 먼저 본다: {path}"
@@ -83,16 +99,18 @@ class Said(NamedTuple):
     text: str
     asks: tuple[str, ...]
     ended: str | None              # 끝났다고 하며 켠 사람에게 하는 말 — 안 끝났으면 None
+    gives: tuple[tuple[str, str], ...] = ()      # 뒤에 맡길 일의 (이름, 할 일)
+    halts: tuple[str, ...] = ()                  # 멈출 맡긴 일의 이름
 
 
 def _styled(mine: str) -> str:
     return STYLED.format(mine=mine) if mine else ""
 
 
-def seat(sheet: Sheet, owner: str, stands: dict[str, str], commands: list[str], mine: str, text: str) -> str:
+def seat(sheet: Sheet, owner: str, stands: dict[str, str], commands: list[str], mine: str, text: str, **more: object) -> str:
     cells = {**shown(sheet), **stands}
     rows = [f"- {c.label}: {cells[c.label]}" for c in CELLS if c.seat and cells[c.label] != NOTHING]
-    return text.format(owner=owner, name=sheet.name, cells="\n".join([*rows, *([f"- {OPENED}:", *(f"  - {x}" for x in commands)] if commands else [])])) + _styled(mine)
+    return text.format(owner=owner, name=sheet.name, room=sheet.room, **more, cells="\n".join([*rows, *([f"- {OPENED}:", *(f"  - {x}" for x in commands)] if commands else [])])) + _styled(mine)
 
 
 def commander(sheet: Sheet, owner: str, command: str, mine: str) -> str:
@@ -111,9 +129,9 @@ def offer(sheet: Sheet, owner: str) -> str:
     return OFFER.format(intro=sheet.intro or sheet.role, rows="\n".join(rows).replace(MINE, f"{owner} 님"), owner=owner)
 
 
-def given(room: str, posts: str, told: list[str], changed: list[str], asks: list[str], cut: str, passed: str, mingling: bool) -> str:
-    """``cut`` 은 앞 차례가 끊겼다는 말, ``passed`` 는 앞 대화가 넘긴 말 — 새 대화의 첫 차례에만 있다."""
-    return "\n\n".join(filter(None, (passed, cut, "\n".join([CHANGED, *changed]) if changed else "", "\n".join([TOLD, *told]) if told else "",
+def given(room: str, posts: str, told: list[str], changed: list[str], asks: list[str], cut: str, passed: str, mingling: bool, gave: str = "") -> str:
+    """``gave`` 는 뒤에 맡긴 일들의 지금, ``cut`` 은 앞 차례가 끊겼다는 말, ``passed`` 는 앞 대화가 넘긴 말 — 새 대화의 첫 차례에만 있다."""
+    return "\n\n".join(filter(None, (passed, cut, "\n".join([CHANGED, *changed]) if changed else "", "\n".join([TOLD, *told]) if told else "", f"{GAVE}\n{gave}" if gave else "",
                                      "\n".join([STILL_OPEN, *("- " + x.replace("\n", "\n  ") for x in asks)]) if asks else "",
                                      f"{(MINGLING if mingling else NEW).format(room=room)}\n{posts}" if posts else "")))
 
@@ -122,11 +140,17 @@ def milestones(text: str) -> list[str]:
     return [x for x in map(str.strip, PASSED.findall(text)) if x]
 
 
-def parted(answer: str) -> Said:
+def parted(answer: str, gives: bool = False) -> Said:
+    """``gives`` 면 뒤에 일을 맡길 수 있는 대화다 — 아니면 그 표지는 여느 글이다."""
     answer = PASSED.sub(r"\1", answer)      # 끝 글에 적은 마디는 답의 한 줄이다 — 표지만 뗀다
-    marks = list(MARK.finditer(answer))
+    marks = list((MARK_ROOM if gives else MARK).finditer(answer))
     ends = [*(m.start() for m in marks[1:]), len(answer)]
     parts = [(m[1], answer[m.end():end].strip()) for m, end in zip(marks, ends)]
     text = answer[:marks[0].start()].strip() if marks else answer.strip()
     return Said("" if any(kind == QUIET for kind, _ in parts) else text, tuple(x for kind, x in parts if kind == ASK and x),
-                next((x for kind, x in parts if kind == END), None))
+                next((x for kind, x in parts if kind == END), None), tuple(_job(x) for kind, x in parts if kind == GIVE and x), tuple(x.split(":")[0] for kind, x in parts if kind == HALT and x))
+
+
+def _job(text: str) -> tuple[str, str]:
+    name, colon, job = text.partition(":")
+    return (name, job.strip()) if colon and "\n" not in name and job.strip() else ("", text)

@@ -31,7 +31,7 @@ APART = "그 방의 다음 말은 새 대화가 방의 앞 글을 읽고 잇는�
 
 
 def open_last(conv: str | None) -> dict[str, str]:
-    held = {x.id: (x, run) for x in DB.every() if conv in (None, x.conv) and (run := DB.State.of(x.id)).session and run.app in W.TOOLS}
+    held = {x.id: (x, run) for x in DB.every() if not x.boss and conv in (None, x.conv) and (run := DB.State.of(x.id)).session and run.app in W.TOOLS}
     if not held:
         raise R.Refused(NONE)
     sheet, run = max(held.values(), key=lambda x: x[1].seen)
