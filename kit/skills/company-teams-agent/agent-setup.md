@@ -2,6 +2,8 @@
 내 회사 PC 의 AI 가 일하고, 답은 에이전트의 이름과 아이콘으로 올라갑니다. 쓰실 분이 저마다 자기 PC 에서 켭니다.
 
 **준비** — 회사 PC 에 PAISetup 이 깔려 있고 Teams 앱에 로그인되어 있으면 됩니다.
+- 아직 안 깔려 있으면 https://github.com/khkim-922/PAISetup/releases/ 에서 맨 위의 최신 버전(Latest)을 열고, Assets 아래의 `Setup.exe` 를 받아 두 번 누릅니다. 받기가 막히면 그 페이지의 「받는 법」을 따라 하십시오.
+- 이미 깔려 있어도 같은 곳의 최신 버전을 받아 다시 누르시면 새 버전으로 올라갑니다.
 
 **켜기(처음 한 번)**
 1. PC 의 AI 채팅창(VS Code 채팅 · Copilot · Claude)에 「Teams 에이전트 켜 줘」라고 적습니다. Teams 방에 적는 것이 아닙니다.

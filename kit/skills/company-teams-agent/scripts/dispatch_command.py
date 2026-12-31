@@ -35,7 +35,8 @@ from dispatch_carry import carried
 from dispatch_hub import settle
 from dispatch_model import last_ran
 from dispatch_place import NoPlace, may_leave, ready, recalled, tree_cleared, unmerged_or_why
-from dispatch_sheet import AS_OWNER, BACK, CELLS, HEAVY, LIGHT, LISTENS, MAKES, MINE, NOTHING, OFFERED, OTHERS, SEP, SHIFTS, UNSEEN, WEIGHTS, WORKING, Bad, Sheet, differs, shown, weighed, with_cells
+from dispatch_present import answering, present
+from dispatch_sheet import AS_OWNER, BACK, CALLED, CELLS, HEARS_ALL, HEAVY, LIGHT, LISTENS, MAKES, MINE, NOTHING, OFFERED, OTHERS, SEP, SHIFTS, UNSEEN, WEIGHTS, WORKING, Bad, Sheet, differs, shown, weighed, with_cells
 from dispatch_turn import BY, WHO
 from dispatch_words import ASK
 from skill_kinds import menu
@@ -55,6 +56,9 @@ NOT_REGISTERED = "에이전트가 이름과 아이콘을 아직 등록하지 않
 FULL = "맡긴 대화가 {n}개라 새로 못 맡긴다.\n{rows}"
 SAME = "「{room}」에는 「{name}」이 이미 있다 — 바꾸려면 change, 새로 보내려면 recall 을 먼저 한다"
 THEIRS = "「{name}」은 {who}의 에이전트가 쓰는 이름이다 — 다른 이름을 댄다"
+PRESENT = f"""「{{room}}」에 먼저 와 있는 에이전트가 있어 「{LISTENS}={{listens}}」 로는 안 했다 — 부르지 않은 말마다 둘이 함께 답한다.
+{{rows}}
+다음: 「{LISTENS}={CALLED}」 로 다시 부른다. 켠 사람이 둘 다 듣게 하라고 하셨을 때만 --alongside 를 더해 그대로 한다"""
 SAME_MAKER = "「{room}」에 「{name}」 님이 여럿이다. 어느 분인지 여쭙고, 그 줄의 인자를 그대로 댄다.\n{rows}"
 MAKER_ROW, MAKER_UNKNOWN = "- {name}: `--maker {id}`", "- {name}: 말한 적이 없어 아직 제작자로 못 정한다"
 NO_MAKER = "「{room}」에서 「{name}」 님을 한 분으로 못 가렸다 — 그 방에서 말한 적이 있는 분의 온 이름을 댄다: {people}"
@@ -91,6 +95,7 @@ def fill(p: argparse.ArgumentParser) -> None:
             one.add_argument("--person", default="", help="그분과의 1:1 채팅 — 이름. 이름이 같은 분이 있으면 답이 댄 열쇠")
             one.add_argument("--mail", default="", help="그분과 1:1 채팅을 한 적이 없을 때 새로 열 회사 메일")
             one.add_argument("--say", default="", help="이 조건으로 바로 할 일이나 덧붙일 말 — 안 대면 보낸 파견은 말이 올 때까지 기다리고, 여쭌 것이 있던 파견은 그 일을 잇는다")
+            one.add_argument("--alongside", action="store_true", help="다른 에이전트가 있는 방에서도 부르지 않은 말까지 듣게 한다 — 둘이 함께 답하게 되니 켠 사람이 그러라고 하셨을 때만")
             one.add_argument("--maker", default="", help="켠 사람 말고도 조건을 바꾸게 할 분 — 그 방에 있는 분의 이름. 이름이 같은 분이 있으면 답이 댄 열쇠")
         return one
     send = named("send", "방에 에이전트를 보낸다", True)
@@ -200,6 +205,12 @@ def _may_stand(sheet: Sheet) -> None:
         raise Bad(SAME.format(room=sheet.room, name=sheet.name))
 
 
+def _alone_or_called(sheet: Sheet, both: bool) -> None:
+    """부르지 않은 말까지 듣는 에이전트는 다른 에이전트가 있는 방에 안 세운다 — 같은 말에 둘이 답한다. ``both`` 는 켠 사람이 그래도 하라고 하신 것이다."""
+    if sheet.listens in HEARS_ALL and not both and not B.helps(sheet) and (rows := answering(sheet)):
+        raise Bad(PRESENT.format(room=sheet.room, listens=sheet.listens, rows="\n".join(rows)))
+
+
 def _send(a: argparse.Namespace, _by: str) -> dict:
     if not S.listening(S.config()):
         raise R.Refused(NOT_ON)
@@ -216,6 +227,7 @@ def _send(a: argparse.Namespace, _by: str) -> dict:
     if B.helps(sheet):
         sheet = replace(sheet, until="")       # 마쳐도 남는다 — 역할 틀의 「끝나는 때」 는 다른 방에 보낸 파견의 것이다
     _may_stand(sheet)
+    _alone_or_called(sheet, a.alongside)
     sheet, cannot = _fits(replace(_made_by(sheet, a.maker) if a.maker else sheet, id=B.fresh(sheet.name)))      # 큰 저장소를 꺼내는 데 몇 분이 걸린다 — 그동안 파견서들을 잠그지 않는다
     with B.writing():
         _may_stand(sheet)
@@ -226,7 +238,8 @@ def _send(a: argparse.Namespace, _by: str) -> dict:
         B.write(sheet, MINE, "보냈다")
     _room_on(conv)
     told = OFFERS if sheet.state == OFFERED else HANDED if B.helps(sheet) else SENT
-    return {**_told(sheet, cannot), "next": told.format(cannot=TELL_CANNOT if cannot else "", how=HOW[sheet.listens].format(name=sheet.name))}
+    here = [] if B.helps(sheet) else present(sheet)
+    return {**_told(sheet, cannot), **({"already_here": here} if here else {}), "next": told.format(cannot=TELL_CANNOT if cannot else "", how=HOW[sheet.listens].format(name=sheet.name))}
 
 
 def _as_asked(sheet: Sheet, a: argparse.Namespace) -> Sheet:
@@ -291,6 +304,8 @@ def _as_changed(held: Sheet, a: argparse.Namespace) -> Changed:
     may_leave(held, sheet)
     if moved := bool(a.room or a.person):
         sheet = replace(sheet, **dict(zip(("conv", "room"), _room_opened(a))))
+    if moved or held.listens not in HEARS_ALL:
+        _alone_or_called(sheet, a.alongside)
     sheet, cannot = _fits(_made_by(sheet, a.maker) if a.maker else sheet)
     return Changed(held, sheet, {cell: was for cell, was in differs(held, sheet).items() if cell in cells}, cannot, moved)
 
