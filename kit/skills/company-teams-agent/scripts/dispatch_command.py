@@ -36,7 +36,7 @@ from dispatch_carry import carried
 from dispatch_hub import settle
 from dispatch_model import last_ran
 from dispatch_place import NoPlace, may_leave, ready, recalled, tree_cleared, unmerged_or_why
-from dispatch_present import answering, present
+from dispatch_present import answering, names_of, present
 from dispatch_sheet import AS_OWNER, BACK, CALLED, CELLS, HEARS_ALL, HEAVY, LIGHT, LISTENS, MAKES, MINE, NOTHING, OFFERED, OTHERS, SEP, SHIFTS, UNSEEN, WEIGHTS, WORKING, Bad, Sheet, differs, shown, weighed, with_cells
 from dispatch_turn import BY, WHO
 from dispatch_words import ASK, plan
@@ -57,7 +57,7 @@ NOT_REGISTERED = "에이전트가 이름과 아이콘을 아직 등록하지 않
 FULL = "맡긴 대화가 {n}개라 새로 못 맡긴다.\n{rows}"
 SAME = "「{room}」에는 「{name}」이 이미 있다 — 바꾸려면 change, 새로 보내려면 recall 을 먼저 한다"
 THEIRS = "「{name}」은 {who}의 에이전트가 쓰는 이름이다 — 다른 이름을 댄다"
-FIRST_CALLED = f". 먼저 와 있는 에이전트(already_here)와 같은 말에 함께 답하지 않게 「{CALLED}」 으로 보냈다 — 그렇다고 알리고, 바꾸라고 하시면 change 로 「{LISTENS}={{listens}}」 을 바로 준다"
+FIRST_CALLED = f". 먼저 와 있는 에이전트(already_here)와 같은 말에 함께 답하지 않게 「{CALLED}」 으로 보냈다 — 그렇다고 알리고, 바꾸라고 하셨거나 하시면 change 로 「{LISTENS}={{listens}}」 을 바로 준다"
 SAME_MAKER = "「{room}」에 「{name}」 님이 여럿이다. 어느 분인지 여쭙고, 그 줄의 인자를 그대로 댄다.\n{rows}"
 MAKER_ROW, MAKER_UNKNOWN = "- {name}: `--maker {id}`", "- {name}: 말한 적이 없어 아직 제작자로 못 정한다"
 NO_MAKER = "「{room}」에서 「{name}」 님을 한 분으로 못 가렸다 — 그 방에서 말한 적이 있는 분의 온 이름을 댄다: {people}"
@@ -227,7 +227,7 @@ def _send(a: argparse.Namespace, _by: str) -> dict:
     if here and asked in HEARS_ALL and answering(sheet):      # 처음 들어갈 때만 이렇게 한다 — 그 뒤에는 켠 사람의 말대로 바꾼다
         sheet = replace(sheet, listens=CALLED)
     if asks_first and sheet.state != OFFERED:                 # 「승인 기다림」 은 그 방에서 여쭙는다
-        return {"plan": plan(sheet, owner_name() or MINE, *carries(sheet)), **({"already_here": here} if here else {}), "next": PLANNED}
+        return {"plan": plan(sheet, owner_name() or MINE, *carries(sheet), names_of(sheet)), **({"already_here": here} if here else {}), "next": PLANNED}
     sheet, cannot = _fits(replace(_made_by(sheet, a.maker) if a.maker else sheet, id=B.fresh(sheet.name)))      # 큰 저장소를 꺼내는 데 몇 분이 걸린다 — 그동안 파견서들을 잠그지 않는다
     with B.writing():
         _may_stand(sheet)

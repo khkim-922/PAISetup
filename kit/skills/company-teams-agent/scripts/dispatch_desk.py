@@ -44,6 +44,7 @@ from dispatch_app import TOOLS, over
 from dispatch_carries import carries
 from dispatch_place import NoPlace, caught_up, recalled
 from dispatch_post import Post
+from dispatch_present import names_of
 from dispatch_sheet import BACK, MINE, MINGLES, OFFERED, OWNER, PROGRAM, WORKING, Sheet, shown, with_cells
 from talk_line import CEILING_S  # 일일 보고의 자리는 agent_beside 가 sys.path 에 넣었다
 
@@ -191,7 +192,7 @@ class Desk:
         self._stop(sheet.id, X.OFF)
         with B.edit(sheet.id) as state:
             state.offered, state.due, state.unsaid = True, [], []
-        self._post.say(sheet, W.offer(sheet, owner_name() or MINE, *carries(sheet)))
+        self._post.say(sheet, W.offer(sheet, owner_name() or MINE, *carries(sheet), names_of(sheet)))
 
     def _leaves(self, sheet: Sheet) -> None:
         """거둔 파견은 하던 차례가 끝나고 인사와 끝 글이 다 오른 뒤에 방에서 나간다 — 먼저 나가면 그 글을 올리러 다시 들어간다."""
