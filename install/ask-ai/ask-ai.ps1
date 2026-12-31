@@ -1,4 +1,4 @@
-﻿# 끝까지 되지 않은 설치를 이 PC 에서 도는 AI 에게 맡긴다 — 설치 창 · 자동 업데이트 진행 창 · 콘솔이 같이 쓴다.
+﻿# 끝까지 되지 않은 설치나 처음 셋팅을 이 PC 에서 도는 AI 에게 맡긴다 — 설치 창 · 자동 업데이트 진행 창 · 콘솔이 같이 쓴다.
 #
 #   부르는 꼴
 #     ask-ai.ps1                                  도는 AI 를 찾아 맡길지 묻고, 이 콘솔에서 연다
@@ -6,6 +6,7 @@
 #                                                 `signin|…` · 없으면 `none|…` · 오래 걸려 다 못 봤으면 `late|…`. 까닭은 회사 API 를 못 쓴
 #                                                 까닭의 열쇠(`Get-KeyWhyWord`)이고, 권함은 안 고른 `copilot` 을 권할 판에만 찬다
 #     ask-ai.ps1 -Run <열쇠> [-SignIn] [-Log <기록>] 그 AI 를 첫 말과 함께 이 콘솔에서 연다 · `-SignIn` 이면 로그인부터 한다
+#     ask-ai.ps1 -Run <열쇠> [-SignIn] -Setup       그 AI 를 작업 폴더에서 열어 처음 셋팅(일일 보고 · 나의 Teams 에이전트)을 시킨다
 #     ask-ai.ps1 -Mail <글 파일> [-Open]           제작자에게 보낼 메일을 보인다 · `-Open` 이면 메일 쓰는 창까지 연다
 #     ask-ai.ps1 -Issue <글 파일> [-Open]          공개 이슈로 나갈 글을 가려서 보인다 · `-Open` 이면 등록하는 페이지까지 연다
 #   글 파일은 UTF-8 이고 첫 줄이 제목, 나머지가 본문이다.
@@ -14,7 +15,7 @@
 # AI 가 무엇을 하고 무엇을 안 하나는 곁의 `ask-ai.md` 한 장이 든다 — 첫 말은 그 파일과 기록의 자리만 댄다. 어느 문으로 들어와도 같은 글을 읽는다.
 # ⚠ **여기서는 아무것도 안 보낸다** — 메일 창 · 이슈 페이지를 채워 열 뿐이고, 보내기와 등록은 사람이 누른다.
 [CmdletBinding(PositionalBinding = $false)]
-param([switch]$Find, [string]$Run, [switch]$SignIn, [string]$Log, [string]$Prefer, [string]$Mail, [string]$Issue, [switch]$Open)
+param([switch]$Find, [string]$Run, [switch]$SignIn, [switch]$Setup, [string]$Log, [string]$Prefer, [string]$Mail, [string]$Issue, [switch]$Open)
 
 $ErrorActionPreference = 'Stop'
 # 첫 일이다 — PowerShell 7 터미널에서 띄운 판도 5.1 의 모듈로 돌게 한다(까닭은 그 파일)
@@ -229,6 +230,19 @@ function Get-FirstWords([string]$Root, [string]$LogPath) {
   "PAISetup 설치가 끝까지 되지 않았습니다. 먼저 $Root\install\ask-ai\ask-ai.md 를 읽고, 거기 적힌 대로 저를 도와주세요." +
     $(if ($LogPath) { " 이번 설치 기록은 $LogPath 입니다." })
 }
+# `Get-FaultTalk <AI> <기록>` · `Get-SetupTalk` → 그 대화를 여는 데 드는 것 @{ At 여는 폴더; Words 첫 말; More 덧붙일 인자; Say 열기 전에 사람에게 할 말 }.
+#   덜 끝난 설치는 기록이 든 폴더에서 연다 — 읽을 것이 다 그 아래에 있다. 처음 셋팅은 사람이 일하는 작업 폴더에서 연다(안 지은 PC 면 사용자 폴더).
+function Get-FaultTalk($Ai, [string]$LogPath) {
+  $at = if (Test-Path -LiteralPath $RecordRoot) { $RecordRoot } else { $env:USERPROFILE }
+  @{ At = $at; Words = Get-FirstWords $KitRoot $LogPath
+     More = @(if ($Ai.AddDir -and -not "$KitRoot\".StartsWith("$at\", 'OrdinalIgnoreCase')) { '--add-dir', $KitRoot })
+     Say = '고치기 전에 무엇을 할지 먼저 말씀드립니다', '같은 문제가 다른 분께 또 생기지 않게 제작자에게 보낼 글도 써 드립니다. 보시고 좋다고 하신 뒤에만 나갑니다' }
+}
+function Get-SetupTalk {
+  $at = if ($env:PAISETUP_WORK -and (Test-Path -LiteralPath $env:PAISETUP_WORK -PathType Container)) { $env:PAISETUP_WORK } else { $env:USERPROFILE }
+  @{ At = $at; Words = '처음 셋팅하자. 스킬 company-work 의 first-day.md 를 읽고 그 차례대로 해 주세요.'; More = @()
+     Say = '무엇을 켜 드리는지 먼저 말씀드리고 여쭙습니다', '에이전트를 부르실 이름을 미리 생각해 두시면 됩니다' }
+}
 # `Remove-Tokens <AI>` — 그 AI 의 저장한 로그인보다 앞서 쓰이는 환경변수를 이 콘솔에서만 뺀다. 사용자 · 기계 범위의 값은 그대로다. 내는 것 없음.
 function Remove-Tokens($Ai) { foreach ($n in $Ai.Drop) { Remove-Item -LiteralPath "env:$n" -ErrorAction SilentlyContinue } }
 # `Invoke-SignIn <AI>` — 제 계정 로그인을 이 콘솔에서 하고, 됐나를 `$script:signedIn` 에 적는다. 그 사이 이미 로그인돼 있으면 안 묻는다.
@@ -255,33 +269,36 @@ function Invoke-SignIn($Ai) {
   # 나머지는 다시 물어 가른다 — 로그인은 0 으로 끝났는데 그 물음만 늦어 끊겼으면 로그인된 것으로 본다
   else { $now = Get-AiState $Ai; $script:signedIn = $now -eq 'works' -or ($rc -eq 0 -and -not $now) }
 }
-# `Open-Ai <AI> <기록>` — 그 AI 와의 대화가 끝날 때까지 안 돌아오고, 열렸나를 `$script:opened` 에 적는다. 설치 기록이 든 폴더에서 연다 — 읽을
-#   것이 다 그 아래에 있다.
+# `Open-Ai <AI> <기록>` — 그 AI 와의 대화가 끝날 때까지 안 돌아오고, 열렸나를 `$script:opened` 에 적는다. 어디서
+#   무슨 말로 여나는 `Get-FaultTalk` · `Get-SetupTalk` 가 든다.
 # ⚠ **아무것도 안 돌려준다** — 이 함수나 이것을 부르는 함수(`Start-Ask`)의 답을 `if` · `=` · 파이프로 받으면 그 AI 의 화면 출력이 콘솔이
 #   아니라 그 답으로 들어가, 사람 앞에는 빈 창만 선다.
 function Open-Ai($Ai, [string]$LogPath) {
   $link = & $Ai.Link
-  $at = if (Test-Path -LiteralPath $RecordRoot) { $RecordRoot } else { $env:USERPROFILE }
-  $more = if ($Ai.AddDir -and -not "$KitRoot\".StartsWith("$at\", 'OrdinalIgnoreCase')) { @('--add-dir', $KitRoot) } else { @() }
+  $talk = if ($Setup) { Get-SetupTalk } else { Get-FaultTalk $Ai $LogPath }
   Write-Host ''
   Write-Host "  $($Ai.Label) 대화를 엽니다. 이 창에서 이야기하시면 됩니다." -ForegroundColor Cyan
   Write-Host '  · 이 폴더를 믿느냐고 영어로 물으면(trust) Enter 를 누르세요'
-  Write-Host '  · 고치기 전에 무엇을 할지 먼저 말씀드립니다'
-  Write-Host '  · 같은 문제가 다른 분께 또 생기지 않게 제작자에게 보낼 글도 써 드립니다. 보시고 좋다고 하신 뒤에만 나갑니다'
+  foreach ($s in $talk.Say) { Write-Host "  · $s" }
   if ($link) { Write-Host '  · 한도를 넘었다거나 키가 맞지 않다는 말만 나오면 /exit 를 쳐서 끝내세요. 다른 길을 찾아 드립니다' }
   Write-Host ''
-  $argv = @(if ($link) { & $Ai.LinkArgs $link }) + @($Ai.Say) + @(Get-FirstWords $KitRoot $LogPath) + $more
+  $argv = @(if ($link) { & $Ai.LinkArgs $link }) + @($Ai.Say) + @($talk.Words) + @($talk.More)
   $took = [Diagnostics.Stopwatch]::StartNew()
   Remove-Tokens $Ai
-  Push-Location -LiteralPath $at
+  Push-Location -LiteralPath $talk.At
   try { & $Ai.Cmd @argv; $rc = $LASTEXITCODE }
   catch { Write-Host "  ! $($Ai.Label) — $($_.Exception.Message)" -ForegroundColor Red; $rc = -1 }
   finally { Pop-Location }
   # 한참 이야기하다 끊은 것은 열린 것이다 — 뜨자마자 진 것만 가른다
   $script:opened = $rc -eq 0 -or $took.Elapsed.TotalSeconds -gt 30
 }
-# AI 없이 하는 길 — 회사 API 를 못 쓴 까닭이 있으면 그것부터 말하고, 기록을 제작자에게 보낸다
+# AI 없이 하는 길 — 회사 API 를 못 쓴 까닭이 있으면 그것부터 말하고, 기록을 제작자에게 보낸다. 처음 셋팅은 보낼 기록이 없다 — 나중에 잇는 길을 말한다.
 function Write-NoAi([string]$LogPath) {
+  if ($Setup) {
+    Write-Host ''
+    Write-Host "  $(if ($script:keyWhy) { "$(Get-KeyWhyWord $script:keyWhy). $(Get-TipWord $script:tip) " })쓰시는 AI 가 답하게 되면 그 대화창에 「처음 셋팅하자」라고 적으세요. 같은 차례로 켭니다"
+    return
+  }
   $to = Read-Directive (Join-Path $KitRoot 'install.env') 'contact'
   Write-Host ''
   if ($script:keyWhy) { Write-Host "  $(Get-KeyWhyWord $script:keyWhy). $(Get-TipWord $script:tip)" -ForegroundColor Yellow }
@@ -428,7 +445,7 @@ if ($Mail -or $Issue) {
   catch { Write-Host "! $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
 }
 if ($Run) {
-  $Host.UI.RawUI.WindowTitle = '설치에서 남은 문제 맡기기'
+  $Host.UI.RawUI.WindowTitle = if ($Setup) { '처음 셋팅' } else { '설치에서 남은 문제 맡기기' }
   Update-SessionEnv
   $ai = $Ais | Where-Object { $_.Key -eq $Run }
   if (-not $ai) { Write-Host "! 모르는 AI — $Run ($(@($Ais.Key) -join ' · '))" -ForegroundColor Red; exit 1 }

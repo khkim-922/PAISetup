@@ -270,7 +270,7 @@
           <StackPanel x:Name="Done" Visibility="Collapsed" Margin="0,6,0,14">
             <TextBlock x:Name="DoneLead" Style="{StaticResource Body}" FontSize="15"/>
             <StackPanel x:Name="NextRows" Margin="0,14,0,0"/>
-            <!-- 완료하지 못한 판의 길 하나 — 도는 AI 가 있으면 맡기는 단추, 없으면 기록을 보내는 길 -->
+            <!-- 완료하지 못한 판의 길 하나 — 도는 AI 가 있으면 맡기는 단추, 없으면 기록을 보내는 길. 처음 설치를 마친 판이면 처음 셋팅의 단추다 -->
             <Border x:Name="DoneAsk"><Border x:Name="AskCard" Background="{StaticResource Mint}" CornerRadius="9" Padding="14,12" Margin="0,8,0,4" Visibility="Collapsed">
               <DockPanel>
                 <TextBlock DockPanel.Dock="Left" Text="&#xE8BD;" Style="{StaticResource Glyph}" FontSize="18" Margin="0,2,12,0" VerticalAlignment="Top" Foreground="{StaticResource Teal}"/>

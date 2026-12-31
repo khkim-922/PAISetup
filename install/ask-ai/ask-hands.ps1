@@ -49,12 +49,12 @@ function Get-KeyWhyWord([string]$Why) {
 function Get-TipWord([string]$Tip) { if ($Tip -eq 'copilot') { 'Copilot 을 쓰실 수 있으면 설치 창 첫 화면에서 「Copilot 으로 쓰기」도 켜고 다시 설치하세요' } else { '' } }
 # `Get-AskWord <이름> <로그인부터>` → 맡기는 단추의 글.
 function Get-AskWord([string]$Label, [bool]$SignIn) { if ($SignIn) { "$Label 에 로그인하고 맡기기" } else { "$Label 에게 맡기기" } }
-# `Open-AskAi <ask-ai.ps1> <열쇠> <기록> [-SignIn] [-Keep]` — 새 콘솔 창에서 그 AI 를 연다(`-SignIn` 이면 거기서 로그인부터). 못 띄우면 던진다. 내는 것 없음.
+# `Open-AskAi <ask-ai.ps1> <열쇠> <기록> [-SignIn] [-Keep] [-Setup]` — 새 콘솔 창에서 그 AI 를 연다(`-SignIn` 이면 거기서 로그인부터 · `-Setup` 이면 처음 셋팅을 시킨다). 못 띄우면 던진다. 내는 것 없음.
 #   `-Keep` 은 걷어낸 뒤라 이 창이 닫히면 설치 폴더가 지워지는 판이다 — 사본을 먼저 지어 거기서 연다. 새 콘솔의 현재 폴더는 늘 설치 폴더
 #   밖이다: 어느 프로그램의 현재 폴더인 동안에는 윈도우가 그 폴더를 못 지운다.
-function Open-AskAi([string]$Script, [string]$Key, [string]$Log, [switch]$SignIn, [switch]$Keep) {
+function Open-AskAi([string]$Script, [string]$Key, [string]$Log, [switch]$SignIn, [switch]$Keep, [switch]$Setup) {
   if ($Keep) { $Script = Join-Path (Copy-AskKit (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Script)))) 'install\ask-ai\ask-ai.ps1' }
-  $line = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Run {1}{2}{3}' -f $Script, $Key, $(if ($SignIn) { ' -SignIn' }), $(if ($Log) { " -Log `"$Log`"" })
+  $line = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Run {1}{2}{3}{4}' -f $Script, $Key, $(if ($SignIn) { ' -SignIn' }), $(if ($Setup) { ' -Setup' }), $(if ($Log) { " -Log `"$Log`"" })
   Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList $line -WorkingDirectory $env:SystemRoot | Out-Null
 }
 # `Copy-AskKit <설치 폴더>` → 맡기는 데 드는 파일만 옮긴 임시 폴더(설치 폴더와 같은 짜임).

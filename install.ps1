@@ -172,6 +172,7 @@ $WorkDirVar = 'PAISETUP_WORK'
 $RecordRoot       = Join-Path $env:LOCALAPPDATA 'Claude Code Setup'
 $ChoiceRecord     = Join-Path $RecordRoot 'choices.env'
 $LastPickRecord   = Join-Path $RecordRoot 'last-pick.env'   # 이번 회차가 고른 도구(`pick=…`) — 깔기 전에 적는다. 도중에 멈춘 판을 맡을 AI 를 고르는 데만 쓴다(`ask-ai.ps1`)
+$FirstSetupRecord = Join-Path $RecordRoot 'first-setup.pending'   # 사내 첫 설치이고 「처음 셋팅」을 아직 안 권했다(`install/lib/first-setup.ps1`)
 $LegacyChoiceArgs = Join-Path $RecordRoot 'autorun.args'
 $LegacyChoiceEnv  = Join-Path $RecordRoot 'install.env'
 $ChoiceKeys       = @('pick', 'vscode', 'devtools', 'personal', 'config-repo', 'gateway-url')
@@ -365,6 +366,8 @@ function Measure-Site([string]$Probe) {
 . "$PSScriptRoot/install/lib/unselected-skills.ps1"
 
 . "$PSScriptRoot/install/lib/mail-tasks.ps1"
+
+. "$PSScriptRoot/install/lib/first-setup.ps1"
 
 . "$PSScriptRoot/install/lib/data-root.ps1"
 
@@ -1127,6 +1130,7 @@ if (-not $Uninstalling -and -not $PickUnreadable) {
     [void][IO.Directory]::CreateDirectory($RecordRoot)
     $lastPick = @(@($PickKeys) + @($PickHeld) | Where-Object { $_ }) -join ','
     [IO.File]::WriteAllText($LastPickRecord, "pick=$(if ($lastPick) { $lastPick } else { $ChoiceNone })`r`n", (New-Object Text.UTF8Encoding $false))
+    if ($inside -and -not $Only -and -not $Recorded.Count) { [IO.File]::WriteAllText($FirstSetupRecord, '') }
   } catch { Write-Host "  ! 고른 도구를 적어 두지 못함 — $(Say-Why $_)" -ForegroundColor Yellow }
 }
 # ── 고른 제품 — 갈 곳 표의 도구 이름으로 ( 「훅」 걸음) ──────
@@ -3448,6 +3452,9 @@ if ($NightRun) {
 }
 }
 . Open-FeaturesPage
+
+# 「처음 셋팅」 — 사내 첫 설치에만 한 번 권한다. 무엇을 던져도 설치를 못 끝낸다
+try { Show-FirstSetup } catch { Write-Host "  ! 처음 셋팅 안내 — $(Say-Why $_)" -ForegroundColor Yellow }
 
 # 소속을 못 가려 부서 스킬 없이 끝난 판의 다음 걸음 — 끝 줄 바로 위에 둔다(사람이 마지막에 읽는 자리). 무엇을 던져도 설치를 못 끝낸다
 try { Show-UnitUnknownHint } catch { Write-Host "  ! 부서 스킬 안내 — $(Say-Why $_)" -ForegroundColor Yellow }
