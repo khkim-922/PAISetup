@@ -24,6 +24,7 @@ from dispatch_post import Post
 from dispatch_scene import Scene
 from dispatch_sheet import OWNER, Sheet
 
+RETIRED = "{name} · 「{room}」에서 하루 넘게 답한 일이 없어 거뒀습니다. 다시 쓰시려면 그 방에 다시 보내 달라고 하십시오.{kept}{stays}"
 ENDED = "{name} · 「{room}」의 일을 마치고 돌아왔습니다.{report}{kept}{stays}"
 STAYS = "\n에이전트는 그 방에 남아 있습니다: {why}"
 KEPT = "\n아직 안 합친 고침이 남아 있습니다: {kept}"
@@ -109,9 +110,18 @@ def reported(sheet: Sheet, how: str, why: str, by: str, said: list[str]) -> None
     B.told_hub("\n".join([head, *said]) + (KEPT.format(kept=kept) if kept else ""), by or B.BY_OWNER, report=True)
 
 
-def ended(post: Post, sheet: Sheet, report: str, kept: str) -> None:
+def _left(sheet: Sheet, kept: str) -> dict[str, str]:
+    """거둔 뒤에 남은 것 — 안 합친 고침과, 앱이 방에 남는 까닭."""
     why = E.stays(sheet)
-    text = ENDED.format(name=sheet.name, room=sheet.room, report=f"\n{report}" if report else "", kept=KEPT.format(kept=kept) if kept else "", stays=STAYS.format(why=why) if why else "")
+    return {"kept": KEPT.format(kept=kept) if kept else "", "stays": STAYS.format(why=why) if why else ""}
+
+
+def retired(post: Post, sheet: Sheet, kept: str) -> None:
+    post.tell(RETIRED.format(name=sheet.name, room=sheet.room, **_left(sheet, kept)))
+
+
+def ended(post: Post, sheet: Sheet, report: str, kept: str) -> None:
+    text = ENDED.format(name=sheet.name, room=sheet.room, report=f"\n{report}" if report else "", **_left(sheet, kept))
     if sheet.listens == OWNER:                  # 켠 사람이 시킨 일이다 — 시킨 대화가 결과를 읽고 말씀드린다
         B.told_hub(text, "")
     else:

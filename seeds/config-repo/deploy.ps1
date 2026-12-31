@@ -1560,6 +1560,7 @@ if ($Ask) {
 $env:CLAUDE_CONFIG_RUN = "$(Get-Date -Format 'yyyyMMddTHHmmss')-$PID"
 
 $homesRan = $false      # 손은 한 번만 돈다 — 아래 `homes` 걸음
+$skillsPut = $false     # 그 손이 스킬을 바꿔 놓았나 — 끝에서 켜 둔 Teams 에이전트를 바꿔 띄운다
 $installsRan = $false   # 동시 실행 판의 저장소 설치는 첫 `install` 걸음이 다 돈다 — 아래 `install` 걸음
 
 # ── npm 전역 자리를 한 번 재서 넘긴다 — 훅은 저장소마다 새 프로세스라 제 캐시가 안 이어진다 ──────────
@@ -1650,6 +1651,7 @@ foreach ($step in $plan) {
             $homesRan = $true
             $homesDone = ConvertFrom-ToolHomesOutput (Invoke-ToolHomes -Src $src)
             $homesDone.Steps | ForEach-Object { Write-Host $_.Text }
+            $skillsPut = [bool]@($homesDone.Steps | Where-Object { $_.Text -match '[\\/]skills[\\/]' }).Count
             foreach ($n in $homesDone.Notes) { if ($todo -notcontains $n) { $todo += $n } }
             if ($homesDone.Failed) {
                 Write-Host "! 규범 · 룰 · 에이전트 · 스킬 — 손이 다 못 놓았습니다 (까닭은 아래 남은 수동 작업)" -ForegroundColor Red
@@ -1746,6 +1748,14 @@ Remove-Item Env:CLAUDE_CONFIG_RUN -ErrorAction SilentlyContinue
 Remove-Item Env:CLAUDE_CONFIG_DEPLOYING -ErrorAction SilentlyContinue
 # 넘긴 npm 전역 자리도 걷는다 — 남으면 같은 셸에서 나중에 부른 훅이 그 사이 바뀐 자리를 믿는다.
 Remove-Item Env:CLAUDE_NPM_ROOT_G -ErrorAction SilentlyContinue
+
+# 켜 둔 Teams 에이전트를 방금 놓은 스킬로 바꿔 띄운다 — 도는 에이전트는 뜬 때의 코드로 남는다. 켰나와 하던 일을 마치고 바꾸는 일은 부르는
+#   명령이 든다(안 켰으면 말이 없다). 설치기가 부른 판(`CLAUDE_CONFIG_PC_WIDE_HELD`)은 설치기가 제 끝에서 한 번 부른다.
+$agentEntry = Join-Path $dst 'skills\company-teams-agent\scripts\teams_ai.py'
+if ($skillsPut -and -not $env:CLAUDE_CONFIG_PC_WIDE_HELD -and (Test-Path -LiteralPath $agentEntry)) {
+    & python -X utf8 -I $agentEntry adopt
+    if ($LASTEXITCODE -ne 0) { $todo += 'Teams 에이전트가 새 판으로 안 떴다 — 대화에서 「Teams 에이전트 다시 켜 줘」' }
+}
 
 if (Test-Path $backup) { Write-Host "`n백업: $backup" }
 

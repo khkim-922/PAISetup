@@ -24,6 +24,7 @@ import dispatch_run as X
 import dispatch_book as B
 import dispatch_deliver as Y
 import dispatch_helpers as L
+import dispatch_idle as I
 import dispatch_leave as E
 import dispatch_note as N
 import dispatch_rest as Z
@@ -49,6 +50,7 @@ from dispatch_sheet import BACK, MINE, MINGLES, OFFERED, OWNER, PROGRAM, WORKING
 from talk_line import CEILING_S  # 일일 보고의 자리는 agent_beside 가 sys.path 에 넣었다
 
 SPLIT_S = 5                   # 1:1 방과 맡은 일로 온 말은 이만큼만 기다린다 — 나눠 적는 다음 글을 함께 받되, 물은 분을 오래 세워 두지 않는다
+WOKE_S = 10 * 60              # 켠 뒤 이만큼은 답이 없는 파견을 안 거둔다 — 꺼져 있던 사이의 말이 아직 이 PC 에 안 닿았을 수 있다
 LEAVE_S = 120                 # 방에서 못 나왔으면 다시 해 보는 틈
 SLOW_S = 90                   # 켠 사람이 시킨 차례가 이보다 길면 하고 있다고 한 번 알린다
 PARTS = "저는 이만 이 방의 일을 마치고 물러나겠습니다. 감사했습니다."
@@ -87,6 +89,7 @@ class Desk:
     def __init__(self, state: dict) -> None:
         self._state, self._post, self._lines = state, Post(), Lines(S.note)
         self._held, self._doing, self._slow = threading.RLock(), {}, set()
+        self._woke = time.monotonic()
         self._kept: set[str] = set()        # 새 판으로 못 넘겨 하던 대화로 잇는 파견 — 다시 뜨면 다시 해 본다
         self._ill: dict[str, str] = {}      # 파견 → 지휘소에 마지막으로 알린 까닭 — 남의 방에서 온 글마다 같은 까닭을 다시 알리지 않는다
         self._leaving: dict[str, float] = {}      # 거둔 파견 → 방에서 나가 본 때
@@ -181,7 +184,7 @@ class Desk:
                 if sheet.state == BACK:
                     self._leaves(sheet)
             elif not self._lines.busy(sheet.id):
-                self._open(sheet.id)
+                self._open(sheet)
         self._write_steps()
         self._tell_slow()
 
@@ -220,12 +223,14 @@ class Desk:
         if got.state != "gone" and not state.leaves:
             self.tell(STUCK.format(name=sheet.name, room=sheet.room, why=got.why))
 
-    def _open(self, id: str) -> None:
-        state = B.State.of(id)
+    def _open(self, sheet: Sheet) -> None:
+        id, state = sheet.id, B.State.of(sheet.id)
         if state.waits and _ripe(id, state) or state.renew and state.session:
             self._lines.put(id, functools.partial(self._turn, id))
         elif Z.due(state):
             self._lines.put(id, functools.partial(self._rest, id))
+        elif time.monotonic() - self._woke > WOKE_S and I.due(sheet, state):
+            self._lines.put(id, functools.partial(self._retire, sheet))
 
     def _tell_broken(self, now: dict[str, str]) -> None:
         for path, why in now.items():
@@ -317,6 +322,10 @@ class Desk:
         with B.edit(id) as state:
             state.rested = B.RESTED if done else B.TRIED
 
+    def _retire(self, sheet: Sheet) -> None:
+        if I.due(sheet, B.State.of(sheet.id)):      # 줄에 서는 사이에 말이 왔을 수 있다
+            Y.retired(self._post, sheet, _put_away(sheet, PROGRAM, "하루 넘게 답한 일이 없다"))
+
     def _again(self, id: str) -> bool:
         """차례 하나 — 대화를 바꿔 한 번 더 할 것이면 참."""
         with B.edit(id) as state:
@@ -338,7 +347,7 @@ class Desk:
             if did or end.how != X.DONE:           # 멈추라고 하셔서 열지도 않은 차례는 마친 것이 아니다
                 Y.reported(sheet, end.how, _why(end), batch.by, ends)
         elif ends:
-            Y.ended(self._post, sheet, ends[-1], _put_away(sheet))
+            Y.ended(self._post, sheet, ends[-1], _put_away(sheet, sheet.name, "끝나는 때가 됐다"))
         return end.how == X.NO_SESSION
 
     def _talk(self, sheet: Sheet, state: B.State, batch: Batch, ends: list[str]) -> tuple[X.End, Opened, bool]:
@@ -455,10 +464,10 @@ class Desk:
         self._post.close()
 
 
-def _put_away(sheet: Sheet) -> str:
-    """일을 마친 파견을 거두고 안 합친 채 남긴 고침의 자리를 낸다 — 앱이 다 끝난 뒤에 부른다: 도는 동안은 그 앱이 일하는 폴더를 쥐고 있다."""
+def _put_away(sheet: Sheet, by: str, why: str) -> str:
+    """일이 끝난 파견을 거두고 안 합친 채 남긴 고침의 자리를 낸다 — 앱이 다 끝난 뒤에 부른다: 도는 동안은 그 앱이 일하는 폴더를 쥐고 있다."""
     L.dismissed(sheet.id)
-    kept = recalled(sheet, sheet.name, "끝나는 때가 됐다")
+    kept = recalled(sheet, by, why)
     with B.edit(sheet.id) as state:
         state.goes_out()
     return kept
