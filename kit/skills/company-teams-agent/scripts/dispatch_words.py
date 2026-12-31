@@ -4,7 +4,7 @@
 
     text = seat(sheet, owner, stands, commands, mine, ROLE)      # 새 대화에 싣는 자리 글. ``stands`` 는 파견서의 말 대신 실제 경로로 적을 칸들. 지휘소의 대화면 ``commander(sheet, owner, command, mine)``, 그 대화가 맡겨 둔 대화면 ``ROLE`` 대신 ``HELPER``. ``mine`` 은 켠 사람이 정한 말투와 성격
     text = given(room, posts, told, changed, asks, cut, passed, mingling)      # 이번 차례의 자료 — 대화가 스스로 못 보는 사실만. ``asks`` 는 아직 열린 제 여쭘들. ``mingling`` 이면 부르지 않은 이야기에 낄지 보는 차례다
-    text = offer(sheet, owner, has, lacks, first)   # 승인을 기다리는 파견의 조건 — 방에 서서 켠 사람이 읽는다. 보내기 전에 1:1 채팅에서 보일 것은 ``plan``. ``has`` · ``lacks`` 는 ``dispatch_carries`` 가, ``first`` 는 ``dispatch_present`` 가 댄다
+    text = offer(sheet, owner, has, lacks, first, unseen)   # 승인을 기다리는 파견의 조건 — 방에 서서 켠 사람이 읽는다. 보내기 전에 1:1 채팅에서 보일 것은 ``plan``. ``has`` · ``lacks`` 는 ``dispatch_carries`` 가, ``first`` · ``unseen`` 은 ``dispatch_present`` 가 댄다
     rows = milestones(text)                         # 일하는 도중에 한 말에서 방에 바로 올릴 줄들
     said = parted(answer, gives)                     # ``Said`` — 방에 올릴 글 · 여쭘들 · 맺는 말
 """
@@ -86,7 +86,7 @@ PLAN = """「{room}」에 「{name}」을 이렇게 보내려고 합니다.
 
 이대로 보낼까요? 「응」 하시거나, 「○○ 빼고」 · 「○○도 넣어」처럼 말씀해 주세요."""
 HAS, LACKS = "갖고 가는 것", "빼고 가는 것"
-HERE_FIRST = "먼저 와 있는 에이전트: {names}"
+HERE_FIRST, NOT_LOOKED = "먼저 와 있는 에이전트: {names}", "다른 분의 것은 확인하지 못했습니다"
 NOT_BOTH = " — 같은 말에 함께 답하지 않게 부르실 때만 답하겠습니다. 「자유대화로」 하시면 바꿉니다"
 HEARS = {EVERYONE: "그냥 말씀하시면 답합니다", MINGLES: "이야기를 듣다가 할 말이 있을 때 답합니다", OWNER: "{owner} 님이 「!{name}」으로 부르실 때만 답합니다", CALLED: "「!{name}」으로 부르시면 답합니다"}
 FOLDERS = ("일하는 자리", "읽을 폴더", "고칠 폴더")
@@ -123,24 +123,24 @@ def commander(sheet: Sheet, owner: str, command: str, mine: str) -> str:
     return COMMANDER.format(owner=owner, name=sheet.name, command=command) + _styled(mine)
 
 
-def offer(sheet: Sheet, owner: str, has: str, lacks: str, first: list[str]) -> str:
+def offer(sheet: Sheet, owner: str, has: str, lacks: str, first: list[str], unseen: bool) -> str:
     """방 사람이 다 보는 글이라 짧게 — 소개 한 문장과 :func:`_terms` 뿐이다."""
-    return OFFER.format(intro=sheet.intro or sheet.role, rows=_terms(sheet, owner, has, lacks, first), owner=owner)
+    return OFFER.format(intro=sheet.intro or sheet.role, rows=_terms(sheet, owner, has, lacks, first, unseen), owner=owner)
 
 
-def plan(sheet: Sheet, owner: str, has: str, lacks: str, first: list[str]) -> str:
+def plan(sheet: Sheet, owner: str, has: str, lacks: str, first: list[str], unseen: bool) -> str:
     """보내기 전에 켠 사람에게 1:1 채팅에서 보이는 글."""
-    return PLAN.format(room=sheet.room, name=sheet.name, role=sheet.role or NOTHING, rows=_terms(sheet, owner, has, lacks, first))
+    return PLAN.format(room=sheet.room, name=sheet.name, role=sheet.role or NOTHING, rows=_terms(sheet, owner, has, lacks, first, unseen))
 
 
-def _terms(sheet: Sheet, owner: str, has: str, lacks: str, first: list[str]) -> str:
-    """갖고 가는 기능과 빼고 가는 기능, 연 폴더, 말 거는 법, 그 방에 먼저 와 있는 에이전트(``first``) — 폴더는 끝 이름만 댄다."""
+def _terms(sheet: Sheet, owner: str, has: str, lacks: str, first: list[str], unseen: bool) -> str:
+    """갖고 가는 기능과 빼고 가는 기능, 연 폴더, 말 거는 법, 그 방에 먼저 와 있는 에이전트(``first``. 남의 것을 못 봤으면 ``unseen``) — 폴더는 끝 이름만 댄다."""
     cells = shown(sheet)
     opened = {x: SEP.join(ABOVE.sub("", item) for item in cells[x].split(SEP)) for x in FOLDERS if sheet.fenced or sheet.tree}
     opened |= {OTHERS: cells[OTHERS]} if sheet.others != JUDGED and sheet.listens != OWNER else {}
     opened |= {MAKES: cells[MAKES]} if sheet.maker != MINE else {}
     rows = [f"- {HAS}: {has or NOTHING}", f"- {LACKS}: {lacks or NOTHING}", *(f"- {k}: {v}" for k, v in opened.items() if v not in (NOTHING, EMPTY)), f"- {HEARS[sheet.listens].format(owner=owner, name=sheet.name)}",
-            *([f"- {HERE_FIRST.format(names=', '.join(first))}{NOT_BOTH if sheet.listens == CALLED else ''}"] if first else [])]
+            *([f"- {HERE_FIRST.format(names=', '.join([*first, *([NOT_LOOKED] if unseen else [])]))}{NOT_BOTH if first and sheet.listens == CALLED else ''}"] if first or unseen else [])]
     return "\n".join(rows).replace(MINE, f"{owner} 님")
 
 

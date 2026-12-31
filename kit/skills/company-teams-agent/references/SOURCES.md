@@ -151,7 +151,9 @@ Graph 로 방에 앱을 넣고 · 빼고 · 새 판으로 올리는 길(`chats/<
   ([받아 둔 권한 목록](https://github.com/dirkjanm/ROADtools/blob/master/roadtx/roadtools/roadtx/firstpartyscopes.json) · [Agents Toolkit 이 청하는 권한](https://github.com/OfficeDev/microsoft-365-agents-toolkit/blob/dev/docs/02-architecture/external-dependencies/identity-and-login.md))
 - 앱 꾸러미에 방 권한(RSC `Chat.Manage.Chat`)을 실으면 에이전트가 제 토큰으로 방에서 나올 수는 있다. 처음 들어가는 것은 그 권한이 서기 전이라 못 하고, 방의 사람 · 자료를
   다루는 권한까지 받게 되어 안 싣는다
-- 풀리는 길은 하나다 — 회사 관리자가 위 권한에 한 번 동의하면 넣기 · 빼기가 HTTP 로 된다
+- 읽기는 된다 — 방에 깔린 앱을 [`chats/<방>/installedApps`](https://learn.microsoft.com/en-us/graph/api/chat-list-installedapps?view=graph-rest-1.0) 로 읽는 위임 권한 `TeamsAppInstallation.ReadForChat` 은
+  [관리자 동의가 안 든다](https://learn.microsoft.com/en-us/graph/permissions-reference). 봇이 든 앱만 `teamsAppDefinition.bot` 이 서고, [`distributionMethod`](https://learn.microsoft.com/en-us/graph/api/resources/teamsapp?view=graph-rest-1.0) 의 `sideloaded` 는 사람이 직접 올린 앱이다
+- 넣기와 빼기가 풀리는 길은 하나다 — 회사 관리자가 위 권한에 한 번 동의하면 넣기 · 빼기가 HTTP 로 된다
 
 앱은 내 Teams 와 방마다 따로 깔리고 판도 따로다([방에 깔린 앱 올리기](https://learn.microsoft.com/en-us/graph/api/chat-teamsappinstallation-upgrade?view=graph-rest-1.0)). 그래서 내 Teams 의 앱을 새 판으로 갈아도 이미 붙은 방은 옛 판에 머물 수 있다 —
 방에서 연 카드가 옛 「만든 사람」이면 그 방에서 에이전트를 뺐다가 다시 넣는다 — 회사 PC 에서 잰 것: 옛 카드 · 「Developer」 이던 방에서 빼고 새 꾸러미로 다시 넣자 그 방의 설정은 그대로였다.
@@ -212,6 +214,7 @@ Graph 로 방에 앱을 넣고 · 빼고 · 새 판으로 올리는 길(`chats/<
 
 회사에서 잴 것:
 
+- 회사가 `TeamsAppInstallation.ReadForChat` 의 본인 동의를 열어 두었나 · 동료의 에이전트가 `sideloaded` 로 서나 · 내 에이전트가 `clientId` 나 `teamsAppId` 로 걸러지나 — `send` 답의 `already_here` 와 `others_unseen` 이 말한다
 - 표 · 제목 · 코드 상자 · 구분선이 `xml` 꼴의 글에서 제 모양으로 서나
 - 답장 상자의 보낸 이와 미리보기가 제대로 보이나
 

@@ -67,6 +67,8 @@ class State:
     asks: list[dict[str, Any]] = field(default_factory=list)     # 열린 여쭘 — {key, id, text, at(마지막으로 여쭌 때, 초)}
     posts: list[int] = field(default_factory=list)               # 이 파견이 올린 글
     offered: bool = False                                        # 지금 조건의 승인을 방에 여쭈었나 — 파견서를 고치거나 못 올린 글을 버리면 다시 여쭌다
+    first: list[str] = field(default_factory=list)               # 여쭐 글에 설, 그 방에 먼저 와 있는 에이전트의 이름 — 파견서를 적는 명령이 서버에 물어 적는다
+    unseen: bool = False                                         # 그때 남의 에이전트는 못 봤다
     unsaid: list[dict[str, Any]] = field(default_factory=list)   # 지었지만 아직 못 올린 글
     leaves: int = 0                                              # 거둬서 방에서 나갈 참이다 — 더 해 볼 수
     parting: bool = False                                        # 나가기 전에 방에 인사를 해야 한다

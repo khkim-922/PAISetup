@@ -16,7 +16,7 @@
     python -X utf8 -I company_teams.py record-auto <방 | 참가 링크>               # 내가 주최한 회의의 자동 기록(전사)을 미리 켠다
     python -X utf8 -I company_teams.py join <참가 링크>                           # 사람의 Teams 앱에 참가 화면을 띄운다 — 들어가는 단추는 사람이
     python -X utf8 -I company_teams.py join --title <제목> --start <시작> --end <끝>   # 링크를 모르면 — 내 일정에 선 그 회의(남이 연 것도)
-    python -X utf8 -I company_teams.py login [--for files | new-chat | sections]            # 회사 계정 로그인 · 허락 창을 띄운다
+    python -X utf8 -I company_teams.py login [--for files | new-chat | sections | room-apps]   # 회사 계정 로그인 · 허락 창을 띄운다
 
 내는 것 — 표준 출력에 JSON 하나(``OUT_BYTES`` 를 안 넘는다 · 넘치면 오래된 줄부터 덜고 ``more`` 에 이어 읽는 길을 댄다). 앱이 밖으로
 싸 둔 큰 값(아주 긴 글)은 안 풀고 ``unread_values`` 에 그 수를 댄다.
@@ -82,6 +82,7 @@ OTHER_WAY = {              # 회사가 그 허락을 안 줄 때 — teams_graph
              "묻는다 · Enter 는 사람이). 문서함 문서는 --ecm 으로 링크를 보낸다",
     "new-chat": "회사가 이 허락을 안 주면 — 사람이 Teams 에서 그분께 먼저 한마디 보내 방을 열고, 그 방에 다시 부른다",
     "sections": "회사가 이 허락을 안 주면 — 사람이 Teams 채팅 목록에서 그 채팅을 우클릭해 고정한다",
+    "room-apps": "회사가 이 허락을 안 주면 — 방에 와 있는 에이전트는 사람이 Teams 에서 그 방의 참가자 목록 「에이전트 및 봇」 으로 본다",
 }
 SAVE_ROOT = pathlib.Path(tempfile.gettempdir()) / "paisetup-teams-files"     # fetch 가 받는 자리 — 글마다 폴더 하나
 NOT_A_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -630,7 +631,7 @@ def parser() -> argparse.ArgumentParser:
     j.add_argument("--start", help=f"그 줄의 시작 — {STAMP_HELP}")
     j.add_argument("--end", help="그 줄의 끝")
     g = sub.add_parser("login", help="회사 계정의 로그인 · 허락 창을 띄우고 사람이 끝내기를 기다린다(5 분까지)")
-    g.add_argument("--for", dest="ability", choices=tuple(G.ABILITIES), default="send", help="send 글 보내기(기본) · files 파일 붙이기와 받기 · new-chat 새 1:1 방 · sections 채팅 목록의 구역")
+    g.add_argument("--for", dest="ability", choices=tuple(G.ABILITIES), default="send", help="send 글 보내기(기본) · files 파일 붙이기와 받기 · new-chat 새 1:1 방 · sections 채팅 목록의 구역 · room-apps 방에 깔린 앱 읽기")
     return p
 
 

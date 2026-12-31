@@ -36,7 +36,7 @@ from dispatch_carry import carried
 from dispatch_hub import settle
 from dispatch_model import last_ran
 from dispatch_place import NoPlace, may_leave, ready, recalled, tree_cleared, unmerged_or_why
-from dispatch_present import answering, names_of, present
+from dispatch_present import Here, look
 from dispatch_sheet import AS_OWNER, BACK, CALLED, CELLS, HEARS_ALL, HEAVY, LIGHT, LISTENS, MAKES, MINE, NOTHING, OFFERED, OTHERS, SEP, SHIFTS, UNSEEN, WEIGHTS, WORKING, Bad, Sheet, differs, shown, weighed, with_cells
 from dispatch_turn import BY, WHO
 from dispatch_words import ASK, plan
@@ -61,6 +61,7 @@ FIRST_CALLED = f". 먼저 와 있는 에이전트(already_here)와 같은 말에
 SAME_MAKER = "「{room}」에 「{name}」 님이 여럿이다. 어느 분인지 여쭙고, 그 줄의 인자를 그대로 댄다.\n{rows}"
 MAKER_ROW, MAKER_UNKNOWN = "- {name}: `--maker {id}`", "- {name}: 말한 적이 없어 아직 제작자로 못 정한다"
 NO_MAKER = "「{room}」에서 「{name}」 님을 한 분으로 못 가렸다 — 그 방에서 말한 적이 있는 분의 온 이름을 댄다: {people}"
+LOOK_LATER = ". 다른 분의 에이전트가 그 방에 와 있는지는 못 봤다 — others_unseen 을 전한다. 허락 창은 이 PC 에 뜨니 앞에 계실 때 띄운다"
 PLANNED = "아직 안 보냈다. plan 을 줄이지 말고 그대로 보이고 답을 기다린다. 답이 오면 말씀대로 고쳐 --agreed 를 더해 다시 부른다 — 갖고 갈 기능까지 이미 정해 시키셨거나 여쭙지 말고 보내라고 하셨으면 지금 바로 그렇게 부른다"
 SENT = "보냈다. 누구를 어디에 무슨 조건으로 보냈는지 두 줄 안으로 알린다{cannot}. 그 방에서 {how} 답하고, 켠 사람이 이어 하는 말은 다른 분이 말하기 전까지 부르지 않아도 듣는다"
 HOW = {"누구나": "누가 적어도", "자유대화": "이야기를 듣다가 할 말이 있으면", "켠 사람만": "켠 사람이 「!{name}」으로 부르면", "부를 때만": "「!{name}」으로 부르거나 그 글에 답장하면"}
@@ -222,23 +223,27 @@ def _send(a: argparse.Namespace, _by: str) -> dict:
     if B.helps(sheet):
         sheet = replace(sheet, until="")       # 마쳐도 남는다 — 역할 틀의 「끝나는 때」 는 다른 방에 보낸 파견의 것이다
     _may_stand(sheet)
-    here = [] if B.helps(sheet) else present(sheet)
+    here = Here([], [], False, "") if B.helps(sheet) else look(sheet)
     asked = sheet.listens
-    if here and asked in HEARS_ALL and answering(sheet):      # 처음 들어갈 때만 이렇게 한다 — 그 뒤에는 켠 사람의 말대로 바꾼다
+    if here.clash and asked in HEARS_ALL:      # 처음 들어갈 때만 이렇게 한다 — 그 뒤에는 켠 사람의 말대로 바꾼다
         sheet = replace(sheet, listens=CALLED)
     if asks_first and sheet.state != OFFERED:                 # 「승인 기다림」 은 그 방에서 여쭙는다
-        return {"plan": plan(sheet, owner_name() or MINE, *carries(sheet), names_of(sheet)), **({"already_here": here} if here else {}), "next": PLANNED}
+        return {"plan": plan(sheet, owner_name() or MINE, *carries(sheet), here.names, bool(here.unseen)), **_met(here), "next": PLANNED + (LOOK_LATER if here.unseen else "")}
     sheet, cannot = _fits(replace(_made_by(sheet, a.maker) if a.maker else sheet, id=B.fresh(sheet.name)))      # 큰 저장소를 꺼내는 데 몇 분이 걸린다 — 그동안 파견서들을 잠그지 않는다
     with B.writing():
         _may_stand(sheet)
         with B.edit(sheet.id) as state:
-            state.since = int(time.time() * 1000)
+            state.since, state.first, state.unseen = int(time.time() * 1000), here.names, bool(here.unseen)
         if a.say:
             N.hand(sheet.id, words=a.say)
         B.write(sheet, MINE, "보냈다")
     _room_on(conv)
     told = OFFERS if sheet.state == OFFERED else HANDED if B.helps(sheet) else SENT
-    return {**_told(sheet, cannot), **({"already_here": here} if here else {}), "next": told.format(cannot=TELL_CANNOT if cannot else "", how=HOW[sheet.listens].format(name=sheet.name)) + (FIRST_CALLED.format(listens=asked) if sheet.listens != asked else "")}
+    return {**_told(sheet, cannot), **_met(here), "next": told.format(cannot=TELL_CANNOT if cannot else "", how=HOW[sheet.listens].format(name=sheet.name)) + (FIRST_CALLED.format(listens=asked) if sheet.listens != asked else "") + (LOOK_LATER if here.unseen else "")}
+
+
+def _met(here: Here) -> dict:
+    return {**({"already_here": here.rows} if here.rows else {}), **({"others_unseen": here.unseen} if here.unseen else {})}
 
 
 def _as_asked(sheet: Sheet, a: argparse.Namespace) -> Sheet:
@@ -270,6 +275,10 @@ class Changed(NamedTuple):
 
 def _change(a: argparse.Namespace, by: str) -> dict:
     got = _as_changed(_changeable(a, by), a)
+    if got.sheet.state == OFFERED:               # 고친 조건을 다시 여쭐 글에 지금 와 있는 이가 선다
+        here = look(got.sheet)
+        with B.edit(got.held.id) as state:
+            state.first, state.unseen = here.names, bool(here.unseen)
     shifts = _written(got, a, by)
     if got.moved or got.sheet.tree != got.held.tree:
         L.dismissed(got.held.id)                 # 앞 방과 앞 폴더의 일을 새 자리에 안 가져간다

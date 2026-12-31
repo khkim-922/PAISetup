@@ -42,7 +42,7 @@ from data_root import data_home  # noqa: E402
 
 SCRIPT = pathlib.Path(__file__).resolve().parent / "teams_graph.ps1"
 ABILITIES = {"send": ("ChatMessage.Send",), "files": ("Files.ReadWrite", "Chat.ReadBasic"), "new-chat": ("Chat.Create",),
-             "sections": ("TeamworkSection.ReadWrite",)}
+             "sections": ("TeamworkSection.ReadWrite",), "room-apps": ("TeamsAppInstallation.ReadForChat",)}
 CONNECT_S = 30             # 조용히 붙기 — 모듈 싣기까지 몇 초면 된다. 넘으면 로그인 창이 떠 있는 것이다
 LOGIN_S = 280              # 사람이 로그인 창에서 고르고 치는 동안
 ANSWER_S = 60              # 요청 하나의 답 — 큰 파일을 싣는 줄은 부르는 쪽이 늘린다
