@@ -95,7 +95,8 @@
 - 올리기(`driveitem-put-content`)는 250 MB 까지고 같은 이름은 기본이 덮어쓰기다(`resources/driveitem`) — 주소에
   `@microsoft.graph.conflictBehavior=fail` 을 주고, 겹친다는 답(409)이면 때를 단 새 폴더에 그 이름 그대로 올린다
 - 열어 주기 — 사람마다(`driveitem-invite`), 안 되면 회사 안 링크(`driveitem-createlink` 의 `scope: organization`). 방 사람은 `chat-list-members`
-- 받기 — `shares-get` 의 `u!<base64url>` 뒤에 `/driveItem/content`
+- 받기 — `shares-get` 의 `u!<base64url>` 뒤에 `/driveItem/content`. 모듈(`InvokeMgGraphRequest.cs` 의 `ProcessResponseAsync`)은 `text/plain` 의 답을
+  `-OutputType` 과 상관없이 글자로 낸다 — `-OutputFilePath` 와 `-StatusCodeVariable` 로 받으면 종류를 안 가린다
 - 이 일들의 위임 권한(`Files.ReadWrite` · `Chat.ReadBasic` · `Chat.Create`)은 문서로는 관리자 승인이 안 드는 것이다 — 회사 테넌트가 본인 동의를
   열어 두었는지는 `login --for` 가 가른다
 - Teams 의 위(`https://learn.microsoft.com/microsoftteams/limits-specifications-teams`) — 글 하나 100 KB 남짓(그림 빼고) · 글 하나에 파일 10 개

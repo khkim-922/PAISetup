@@ -38,25 +38,21 @@ function Test-NotReached([Exception]$Problem) {
   return $false
 }
 
-function Save-Content($Answer, [string]$Path) {
-  $file = [IO.File]::Create($Path)
-  try { $Answer.Content.ReadAsStreamAsync().Result.CopyTo($file) } finally { $file.Close() }
-}
-
 # 요청 하나 — 답의 표를 낸다
 function Send-Request($Job, [string]$Body) {
   $path = if ($Job.path.StartsWith('beta/')) { $Job.path } else { 'v1.0/' + $Job.path }
-  $ask = @{ Method = $Job.method; Uri = $Server + $path; SkipHttpErrorCheck = $true; OutputType = 'HttpResponseMessage' }
+  $ask = @{ Method = $Job.method; Uri = $Server + $path; SkipHttpErrorCheck = $true }
+  # ⚠ OutputType 을 줘도 모듈은 text/plain 의 답을 글자로 풀어 낸다(상태 값도 바이트도 잃는다) — 파일은 모듈이 바로 적게 하고 상태 값은 따로 받는다
+  if ($Job.save) { $ask.OutputFilePath = $Job.save; $ask.StatusCodeVariable = 'status' } else { $ask.OutputType = 'HttpResponseMessage' }
   if ($Job.body) { $ask.Body = $Body; $ask.ContentType = 'application/json' }
   # ⚠ 모듈은 파일 자리를 와일드카드로 푼다 — [보고] 같은 이름은 감싸야 그 파일로 읽는다
   if ($Job.send) { $ask.InputFilePath = [WildcardPattern]::Escape($Job.send); $ask.ContentType = 'application/octet-stream' }
   try {
     $answer = Invoke-MgGraphRequest @ask
-    $status = [int]$answer.StatusCode
-    if ($Job.save -and $status -eq 200) {
-      Save-Content $answer $Job.save
-      return @{ state = 'http'; status = $status; body = '' }
+    if ($Job.save) {      # 거절이면 받은 파일에 든 것이 서버의 까닭이다
+      return @{ state = 'http'; status = $status; body = $(if ($status -eq 200) { '' } else { [IO.File]::ReadAllText($Job.save) }) }
     }
+    $status = [int]$answer.StatusCode
   } catch [Management.Automation.ParameterBindingException], [Management.Automation.CommandNotFoundException] {
     return @{ state = 'broken'; why = $_.Exception.Message }      # 이 모듈 판에 없는 명령 · 인자 — 요청이 안 나갔다
   } catch {
