@@ -37,7 +37,7 @@ from unattended_const import EXIT_OK, EXIT_STOPPED
 import store_base as st
 import window_link as W
 
-BUILDING, MISSED = "building", "missed"                             # `status --json` 이 내는 열쇠 — 형제 스킬(company-work 의 now.py)이 읽는 계약
+BUILDING, MISSED, HUNG, DECLINED = "building", "missed", "hung", "declined"   # `status --json` 이 내는 열쇠 — 형제 스킬(company-work 의 now.py · first_day.py)이 읽는 계약
 UNSAVED = "[보고 예약 — 걸지 않았다: {why}. 다음: {retry}]"
 NOT_TAKEN_DOWN = "[보고 예약 — 내리지 못했다: 보고 시각표를 다른 손이 쥐고 있다({why}). 보고는 걸린 그대로다. 다음: 잠시 뒤 같은 명령을 다시 준다]"
 SCHEDULE_UNREAD = "걸려 있던 보고 시각표를 그 순간 못 읽었다({why})"
@@ -389,10 +389,10 @@ def validate_task(path: pathlib.Path) -> int:
 
 def cmd_status(args, home: pathlib.Path) -> int:
     """시계 작업 · 보고 예약을 보인다 — 작업 스케줄러에 묻고(`--dry-run` 이면 안 묻는다) 시계 작업 줄, 그 뒤 보고 예약 줄(`brief_status.describe`)을
-    찍는다. `--json` 이면 지금 지어지는 보고와 말없이 못 지은 보고만 한 줄로 낸다."""
+    찍는다. `--json` 이면 지금 지어지는 보고 · 말없이 못 지은 보고 · 보고를 걸었나 · 마다하셨나만 한 줄로 낸다."""
     if args.json:
         at = tm.utc_now()
-        print(json.dumps({BUILDING: building(home, at), MISSED: missed(home, at)}, ensure_ascii=False))
+        print(json.dumps({BUILDING: building(home, at), MISSED: missed(home, at), HUNG: hung(home), DECLINED: BST.declined(home)}, ensure_ascii=False))
         return EXIT_OK
     if args.dry_run:
         task = None
@@ -405,6 +405,12 @@ def cmd_status(args, home: pathlib.Path) -> int:
     for line in BST.describe(DB.load_or_none(home), home, tm.utc_now(), task):
         print(line)
     return EXIT_OK
+
+
+def hung(home: pathlib.Path) -> bool:
+    """보고를 걸어 두셨나 — 시각표를 못 읽어도 걸어 둔 것이다(파일은 있다)."""
+    setting, problem = S.load(home)
+    return bool(setting or problem)
 
 
 def missed(home: pathlib.Path, at: datetime) -> list[str]:

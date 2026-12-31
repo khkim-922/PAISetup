@@ -158,7 +158,7 @@ brief_step: day_book(지금 칸) → brief_state(띄울 때인가 · 입구를 �
 |---|---|---|
 | `tick` | 작업 스케줄러가 보고 시각마다 · 로그온할 때 · 지킴이(`--after <pid>` — `loan.wake_after`) | 작업의 명령줄이 `tick --dir D --hand H` 를 굳힌다 — 사람 PC 의 작업 정의에 굳은 꼴이라 안 바꾼다. OS 잠금을 못 쥐면 아무것도 안 내고 0. 1 — 시계가 스캔 · 손을 못 찾았다 · 그날 장부를 못 읽었다 |
 | `register` | 대화(`first-setup.md`) | 1 — 손이 없거나 작업 스케줄러가 거절했다 · 함께 준 `--at` 의 시각을 못 걸었다 |
-| `status --json` | company-work 의 `now.py` | JSON 한 줄 `{"building": "<띄운 때>", "missed": [<줄>]}` — 시계가 띄운 보고가 지어지는 중일 때만 때가 들고, 아니면 빈 글이다. `missed` 는 마지막 보고 뒤로 건너뛰었거나 못 지은 보고의 줄이다. 0 |
+| `status --json` | company-work 의 `now.py` · `first_day.py` | JSON 한 줄 `{"building": "<띄운 때>", "missed": [<줄>], "hung": <참 · 거짓>, "declined": <참 · 거짓>}` — 시계가 띄운 보고가 지어지는 중일 때만 때가 들고, 아니면 빈 글이다. `missed` 는 마지막 보고 뒤로 건너뛰었거나 못 지은 보고의 줄이다. `hung` 은 보고를 걸어 두셨나(시각표를 못 읽어도 참), `declined` 는 마다하셨나다. 0 |
 | `at` · `off` | 대화 | `at` 의 1 — 거절했다(틈이 모자란 시각 따위) |
 | `away` · `ecm` · `copilot` | 대화 · 창 곁의 손과 시계 판(`--chosen-at`) | `--chosen-at` 이 있으면 그 창에 적을 말 한 줄만 내고, 손이 그 줄을 그대로 창에 적는다. 0 따랐다 · 1 안 따랐다 |
 | `window-times` | 창 곁의 손 · 시계 판 | 그 창에 적을 말 한 줄. 0 따랐다 · 1 안 따랐다. 다 빼신 고름은 시각 자리에 `off`(`brief_const.TIMES_ALL_OUT`)를 받아 내리고, 안 걸린 PC 에 `--window-base` 가 비어 오면 처음 건다 |

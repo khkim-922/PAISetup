@@ -18,7 +18,7 @@ metadata:
 !`python -X utf8 -I "${CLAUDE_SKILL_DIR}/../company-work/scripts/now.py" who 2>/dev/null`
 <!-- /drawn:head -->
 
-채팅은 사용자의 개인 영역이다. **시킨 그 물음만큼만** 읽고, 읽은 글을 업무 파일 · 메모리에 옮겨 적지 않는다. 방에서 스스로 답하는 「나의 Teams 에이전트」(팀즈봇 · 척척박사)를 켜고 맞추는 일은 스킬 company-teams-agent 다.
+채팅은 사용자의 개인 영역이다. **시킨 그 물음만큼만** 읽고, 읽은 글을 업무 파일 · 메모리에 옮겨 적지 않는다. 방에서 스스로 답하는 「나의 Teams 에이전트」(팀즈봇)를 켜고 맞추는 일은 스킬 company-teams-agent 다.
 
 ```bash
 python -X utf8 -I "<이 스킬>/scripts/company_teams.py" <rooms | read | find | fetch | send | reply | delete | draft | join | record-auto | calls | transcript | login> …   # 인자는 --help

@@ -73,7 +73,7 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("status", help="시계 작업 · 보고 예약 — 시각마다 오늘 어떻게 됐나")
     s.add_argument("--dry-run", action="store_true", help="작업 스케줄러에 묻지 않는다(사용자 폴더의 것만 보인다)")
     s.add_argument("--json", action="store_true",
-                   help='코드가 읽을 한 줄 — {"building": <지금 지어지는 보고를 띄운 때 · 없으면 빈 글>, "missed": [<마지막 보고 뒤 못 지은 보고의 줄>]}(형제 스킬 company-work 의 now.py)')
+                   help='코드가 읽을 한 줄 — {"building": <지금 지어지는 보고를 띄운 때 · 없으면 빈 글>, "missed": [<마지막 보고 뒤 못 지은 보고의 줄>], "hung": <보고를 걸었나>, "declined": <마다하셨나>}(형제 스킬 company-work 의 now.py · first_day.py)')
     u = sub.add_parser("unregister", help="시계 작업을 지우고 보고 예약을 내린다(쌓인 파일은 그대로)")
     u.add_argument("--dry-run", action="store_true")
     n = sub.add_parser("lend", help="보고 창의 단추가 사내 세션을 쓴다고 적는다 — 끊겼으면 오늘 돌려준 뒤일 때만 다시 로그인한다(창 곁의 손이 부른다)")

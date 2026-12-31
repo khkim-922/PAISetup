@@ -23,7 +23,7 @@ HANDED_OUT = {
     "teams_open.py": ("open_uri",),
     "teams_posts.py": ("BOXED", "PICTURED", "PREVIEW_CHARS", "REPLIES", "cut", "row", "told"),
     "teams_record.py": ("failed", "plan", "settle", "settled", "settled_at", "skip", "turn_on"),
-    "teams_graph.py": ("Line", "Outcome", "check", "home", "login", "login_needed", "unasked"),
+    "teams_graph.py": ("Line", "Outcome", "check", "home", "login", "login_needed", "login_why", "unasked"),
     "teams_rooms.py": ("NO_ROOM", "ONE_TO_ONE", "Refused", "SELF_CHAT", "by_people", "ids_in", "kind_of", "people_in", "room_key", "shown", "spoken_in",
                        "stamp", "title_names"),
     "teams_send.py": ("Sent", "by_hand", "cargo", "lifted", "message_of", "opened", "remember", "send"),

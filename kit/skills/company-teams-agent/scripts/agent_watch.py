@@ -1,4 +1,4 @@
-"""지켜보는 손 — 새 글을 2 초마다 보고 파견들의 자리(``dispatch_desk``)에 넘긴다. 회의의 손들(``dispatch_minutes`` · ``dispatch_record`` · ``dispatch_early``)과 1:1 방을 여는 손도 판마다 한 번 부른다 — 볼 것은 저마다 읽는다. PC 에 하나만 선다.
+"""지켜보는 손 — 새 글을 2 초마다 보고 파견들의 자리(``dispatch_desk``)에 넘긴다. 회의의 손들(``dispatch_minutes`` · ``dispatch_record`` · ``dispatch_early``)과 1:1 방을 여는 손, 풀린 로그인을 다시 잇는 손(``agent_rejoin``)도 판마다 한 번 부른다 — 볼 것은 저마다 읽는다. PC 에 하나만 선다.
 
 부르는 꼴::
 
@@ -34,6 +34,7 @@ import teams_cache as T
 import teams_rooms as R
 import teams_web
 from agent_settings import note
+from agent_rejoin import Rejoin
 from agent_voice import Voice, last_at
 from dispatch_desk import Desk
 from dispatch_early import Early
@@ -180,7 +181,7 @@ def _watch() -> bool:
     dispatch_carry.carried()
     dispatch_shift.edition()
     S.save(RUNNING, {"started": time.time(), "pid": os.getpid()})
-    desk, minutes, recorder, early, opener = Desk(S.load("state.json", {"done": []})), Minutes(), Recorder(), Early(), agent_home.Opener()
+    desk, minutes, recorder, early, opener, rejoin = Desk(S.load("state.json", {"done": []})), Minutes(), Recorder(), Early(), agent_home.Opener(), Rejoin()
     new, saved, again, greeted = _missed(since), 0.0, False, False
     while not again and wanted():
         try:
@@ -190,7 +191,7 @@ def _watch() -> bool:
                 desk.takes(new[0])
                 new.pop(0)
             desk.tick()
-            for tick in (opener.tick, minutes.tick, recorder.tick, lambda: early.tick(recorder.meetings)):
+            for tick in (opener.tick, rejoin.tick, minutes.tick, recorder.tick, lambda: early.tick(recorder.meetings)):
                 _apart(tick)
             greeted = greeted or _greet(desk)      # 1:1 방은 도는 동안에도 생긴다
             if looked - saved > HEARD_EACH_S:

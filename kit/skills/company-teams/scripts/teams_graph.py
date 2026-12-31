@@ -14,14 +14,17 @@
 - ``unknown`` 갔는지 모른다 — 요청이 나간 뒤 답이 없거나 서버가 5xx 를 냈다. **다시 보내지 않는다** — 간 글은 못 거둔다
 
 - 로그인은 이 PC 의 PowerShell 모듈이 든다 — 토큰을 꺼내거나 받은 권한의 목록을 내지 않는다
-- ⚠ 조용한 붙기도 로그인이 끊겼으면 창을 띄울 수 있다 — 시한을 넘기면 프로세스를 끝내고, 한 번 못 붙으면 표지(``login_needed``)를
-  세운다. 사람 없이 도는 손은 표지가 서 있는 동안 부르지 않는다. 표지는 다음에 붙은 판이 걷는다
+- 한 번 못 붙으면 까닭을 적은 표지(``login_needed`` · ``login_why``)를 세우고, 다음에 붙은 판이 걷는다. 사람 없이 도는 손은 표지가 서 있는 동안
+  보내지 않고, ``check`` 로만 다시 붙어 본다 — 로그인 창은 보이는 창이 있는 프로세스에서만 뜬다
+- ⚠ 모듈은 한 번 못 붙으면 망 탓이라도 제 로그인 기록을 지우고, 기록이 없으면 창으로만 붙는다 — 붙을 때마다 기록을 따로 두었다가 없어졌으면
+  돌려놓는다. 기록에는 어느 계정인가만 있고 토큰은 없다
 - 글 보내기(``send``) 밖의 묶음은 사람이 ``login`` 으로 허락한 뒤에만 청한다 — 안 받은 권한을 청하는 것이 곧 창이다. 그 묶음이 막혀도 글
   보내기의 표지는 안 세운다
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
@@ -46,6 +49,7 @@ ANSWER_S = 60              # 요청 하나의 답 — 큰 파일을 싣는 줄�
 SLACK_S = 15               # 셸이 제 시한에 걸려 그 말을 낼 틈
 SENDING = "sending"        # teams_graph.ps1 이 요청을 내기 직전에 내는 표지 줄
 MODULE = "Microsoft.Graph.Authentication"
+KEPT = "login-record.json"      # 모듈의 로그인 기록을 따로 둔 것
 SAID = {
     "ok": "Teams 보내기에 붙었다",
     "sent": "보냈다",
@@ -96,6 +100,43 @@ def _flag() -> pathlib.Path:
 
 def login_needed() -> bool:
     return _flag().exists()
+
+
+def login_why() -> str:
+    """로그인이 끊겼다고 본 까닭 — 끊기지 않았으면 빈 글자."""
+    try:
+        return _flag().read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
+
+
+def record_at() -> pathlib.Path:
+    """모듈이 제 로그인 기록을 두는 자리."""
+    return pathlib.Path.home() / ".mg" / "mg.authrecord.json"
+
+
+def _copied(source: pathlib.Path, to: pathlib.Path) -> None:
+    """없거나 그 순간 남이 쥐어 못 옮겨도 붙는 일은 그대로 간다 — 다음에 붙는 판이 다시 한다."""
+    with contextlib.suppress(OSError):
+        record = source.read_bytes()
+        if to.exists() and to.read_bytes() == record:
+            return
+        to.parent.mkdir(exist_ok=True)
+        half = to.with_name(f"{to.name}.{os.getpid()}-{threading.get_ident()}")      # 다른 줄이 반만 쓴 것을 읽지 않게 갈아 끼운다
+        try:
+            half.write_bytes(record)
+            half.replace(to)
+        finally:
+            half.unlink(missing_ok=True)
+
+
+def _keep_record() -> None:
+    _copied(record_at(), home() / KEPT)
+
+
+def _lend_record() -> None:
+    if not record_at().exists():
+        _copied(home() / KEPT, record_at())
 
 
 def _consents() -> dict[str, str]:
@@ -175,11 +216,14 @@ class Line:
             self.shell.close()
 
     def _open(self, flags: int) -> Outcome:
+        if self.mode != "login":
+            _lend_record()
         self.shell = Shell(self.mode, ",".join(s for a in self.abilities for s in ABILITIES[a]), self.answer_s, flags)
         said, sending, over = self._heard(self.connect_s)
         got = Outcome("login", "시간 안에 안 붙었다") if over else _outcome(said, sending, over)
         if got.state == "ok":
             _flag().unlink(missing_ok=True)
+            _keep_record()
         elif over:
             self.shell.kill()
         return self._told(got)
@@ -190,7 +234,7 @@ class Line:
         if got.state != "login":
             return got
         if not extra:
-            _flag().touch()
+            _flag().write_text(got.why or "까닭을 안 댔다", encoding="utf-8")
         for a in extra:
             _noted(a, got.why or "로그인이 끊겼다")
         return got._replace(state="consent", ability=extra[0]) if extra and self.mode != "login" else got
@@ -259,7 +303,14 @@ def check() -> Outcome:
 
 
 def login(ability: str = "send") -> Outcome:
-    """보이는 창에서 붙는다 — 로그인 창은 창이 있는 프로세스에서만 뜬다. 글 보내기 밖의 묶음은 받은 허락이나 막힌 까닭을 적어 둔다."""
+    """보이는 창에서 붙는다. 글 보내기는 창 없이 먼저 붙어 보고 로그인이 정말 없을 때만 창을 띄운다. 그 밖의 묶음은 받은 허락이나 막힌 까닭을 적어 둔다."""
+    if ability == "send":
+        got = check()
+        if got.state != "login":
+            return got
+        record_at().unlink(missing_ok=True)      # 두면 사람이 새로 로그인해도 모듈이 옛 기록을 안 고쳐, 다음에 창 없이 못 붙는다
+    else:
+        _lend_record()
     with Line(*dict.fromkeys(("send", ability)), mode="login", connect_s=LOGIN_S, flags=subprocess.CREATE_NEW_CONSOLE) as line:
         if ability != "send" and line.start.state == "ok":
             _noted(ability, "")

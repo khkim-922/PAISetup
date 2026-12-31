@@ -51,6 +51,11 @@
 
 - 모듈은 429 · 503 · 504 를 스스로 세 번까지 다시 보낸다 — `Set-MgRequestContext -MaxRetry 0` 으로 끈다
 - 저장된 로그인으로 못 붙으면 같은 명령이 로그인 창으로 넘어간다 — 창 없이 부르는 쪽이 시한을 재야 한다
+- 로그인한 계정의 기록은 홈의 `.mg/mg.authrecord.json` 이다(계정 이름 · 테넌트 · 앱 번호 — 토큰은 윈도의 계정 관리자가 든다). `Connect-MgGraph` 는 까닭이 무엇이든 한 번 지면
+  이 파일을 지우고([ConnectMgGraph.cs](https://github.com/microsoftgraph/msgraph-sdk-powershell/blob/v2.42.0/src/Authentication/Authentication/Cmdlets/ConnectMgGraph.cs) 의
+  `catch` → `LogoutAsync`), 파일이 없으면 창 없이 붙어 보지 않고 바로 로그인 창으로 간다 — 상류 이슈 [#3940](https://github.com/microsoftgraph/msgraph-sdk-powershell/issues/3940).
+  상류가 고친 판만 받게 되면 `teams_graph.py` 의 기록 돌려놓기를 걷는다
+- 파일이 있는 채로 창에서 다른 계정으로 로그인하면 그 파일은 옛 계정 그대로다
 
 집 PC 에서 가짜 모듈로 잰 것 — 실물 PowerShell 5.1 이 한글 · 줄바꿈 · `<` · `&` · `"` · 이모지가 든 본문을 그대로 넘기고, 응답 429 · 503 ·
 400 · 401 · 끊김 · 시한 · 모듈 없음이 손의 상태 낱말로 갈린다.
@@ -194,7 +199,7 @@
 - 남이 주최한 회의의 `amsTranscript` 가 받히는지, 막히면 어떤 값(401 · 403)이 오는지 — 손은 그 둘을 「주최자가 아니라 막혔다」로 읽는다
 - 한 통화 안에서 기록을 껐다 다시 켜면 녹화 글과 전사가 몇 벌 서는지 — 손은 마지막 `Success` 글의 전사 하나를 받는다
 - 전사의 0 초가 어느 때인지 — 기록이 돌기 시작한 글(`Initial`)이 선 때로 본다
-- 보내기 로그인이 PC 를 다시 켠 뒤 · 며칠 뒤에도 창 없이 서는지 — 끊기면 손이 `login` 을 말한다
+- 로그인 기록을 돌려놓으면 PC 를 다시 켠 뒤 · 며칠 뒤에도 창 없이 붙는지 — 못 붙으면 에이전트 자료 폴더의 `log.txt` 에 `wake … login <까닭>` · `login off … <까닭>` 이 선다
 - 「나에게 채팅」이 아닌 방에 보내기 · 남의 글에 답장 달기
 - 웹 Teams 에서 삭제를 누른 뒤의 흐름(확인 상자가 뜨나 · 지운 자리가 어떤 꼴로 남나) — 손은 「삭제」 단추 하나뿐인 상자만 누르고, 새로 연
   화면에서 글이 없어진 것을 봐야 지웠다고 말한다

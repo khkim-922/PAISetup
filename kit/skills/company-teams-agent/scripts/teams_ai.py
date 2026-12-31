@@ -4,8 +4,8 @@
 
 - 이름과 AI 는 켜는 사람이 정한다 — 이름을 지은 적이 없거나, 되는 AI 가 둘인데 고른 적이 없거나, 같은 방에서 남의 에이전트가 그 이름으로 답하고 있으면 켜지 않고 답의
   ``ask`` 에 여쭐 말을 든다
-- 보내기는 공식 API 로 한다(``teams_send``) — 갔는지 모르는 글은 다시 안 보낸다. 로그인이 끊기면 손은 다시 붙지 않고 기다리며 ``status`` 의
-  ``login_needed`` 가 참이 된다 — 사람이 채팅 손(스킬 company-teams)의 ``company_teams.py login`` 으로 잇는다
+- 보내기는 공식 API 로 한다(``teams_send``) — 갔는지 모르는 글은 다시 안 보낸다. 로그인이 끊기면 ``status`` 의 ``login_needed`` 가 참이
+  되고, 손이 창 없이 다시 붙어 본다(``agent_rejoin``). PC 를 켠 뒤에도 안 붙으면 ``wake`` 가 로그인 창을 띄운다
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import os
 import pathlib
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import replace
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I 로 돌면 제 폴더가 찾는 자리에 없다
@@ -50,7 +51,8 @@ GUIDE = pathlib.Path(__file__).resolve().parents[1] / "agent-setup.md"      # �
 EXIT_OK, EXIT_STOPPED, EXIT_ARGS, EXIT_CACHE = 0, 1, 2, 4   # 됐다 · 손이 안 섰다 · 인자가 틀렸거나 못 켰거나 여쭐 것이 있다 · 캐시를 못 읽었다
 STOP_S = 15                 # 지켜보는 손이 멈추기를 기다리는 끝 — 묻는 도중이면 더 걸려 기다리지 않고 그렇다고 말한다
 BACK_TRIES, BACK_EACH_S = 10, 60      # 로그인한 뒤 회사 망과 앱이 서기를 기다리며 다시 해 보는 수와 틈
-NAME_ASK = "에이전트를 무엇이라고 부를까요? 보내 두신 방에서 「!이름 할 말」로 부르십니다. 같은 방에 에이전트를 켠 분이 또 있으면 이름이 달라야 섞이지 않습니다"
+QUIET_TRIES = 3             # Teams 로그인이 안 되면 이만큼은 창 없이 해 보고 그다음에 로그인 창을 띄운다 — 켠 직후에는 망이 덜 서 지기도 한다
+NAME_ASK = "에이전트를 무엇이라고 부를까요? 원하시는 이름을 직접 정해 주세요. 띄어쓰기와 기호 없는 한 낱말이면 됩니다. 보내 두신 방에서 「!이름 할 말」로 부르십니다. 같은 방에 에이전트를 켠 분이 또 있으면 이름이 달라야 섞이지 않습니다"
 STYLE_ASK = "말투나 성격을 정해 두시겠어요? 예: 「친구처럼 편한 반말로」 · 「짧고 차분하게」 · 「나를 대장님이라고 불러 줘」. 안 정하셔도 되고, 언제든 방에서 말로 바꾸실 수 있습니다"
 TAKEN_ASK = "「{name}」은 {who}의 에이전트가 이미 쓰는 이름입니다. 같은 이름이면 부르실 때 둘이 함께 답합니다. 다른 이름을 하나 정해 주세요"
 HOW = "에이전트와의 1:1 채팅에 그냥 적으시면 된다. 보내신 방에서는 「!{name} 할 말」로 부르시고, 아직 안 보내신 방에서는 「!{name} 소환」으로 부르신다"
@@ -240,7 +242,7 @@ def cmd_status(a) -> dict:
     except FileNotFoundError:
         tail = []
     return {"ok": True, "watching": W.watching(), "wakes": V.hung(), "name": S.named(cfg), "ai": A.now(), "dispatches": DC.listed(B.every()),
-            "off": S.off_rooms(cfg), "mine": cfg.get("mine", ""), "face": F.shown(""), **E.parked(), "login_needed": G.login_needed(), "log": tail}
+            "off": S.off_rooms(cfg), "mine": cfg.get("mine", ""), "face": F.shown(""), **E.parked(), "login_needed": G.login_needed(), **({"login_why": G.login_why()} if G.login_needed() else {}), "log": tail}
 
 
 def cmd_wake(a) -> dict:
@@ -256,26 +258,26 @@ def cmd_wake(a) -> dict:
         return {"ok": True, "watching": False}
     watching = W.started()
     for n in range(BACK_TRIES):
-        why = _why_not()
+        window = n + 1 >= QUIET_TRIES
+        why, cause = _why_not(G.login if window else G.check)
         if not why:
             return {"ok": True, "watching": watching}
-        S.note(f"wake {n} {why[:120]}")
-        if why == LOGIN_OFF:             # 기다린다고 안 풀린다
+        S.note(f"wake {n} {cause[:300]}")
+        if window and why == LOGIN_OFF:             # 창을 띄웠는데 로그인하지 않으셨다
             break
         time.sleep(BACK_EACH_S)
     V.tell(CANNOT_BACK.format(name=S.named(cfg) or S.FEATURE, why=why))
     return {"ok": False, "error": why}
 
 
-def _why_not() -> str:
-    """지금 답할 수 없는 까닭 — 답할 수 있으면 ""."""
+def _why_not(joined: Callable[[], G.Outcome]) -> tuple[str, str]:
+    """지금 답할 수 없다고 사람에게 할 말과 기록에 남길 까닭 — 답할 수 있으면 둘 다 "". ``joined`` 는 Teams 에 붙어 보는 손이다."""
     if why := A.why_not():
-        return why
-    if not G.login_needed():             # 풀린 것을 이미 알면 붙어 보지 않는다 — 붙을 때마다 로그인 창이 뜰 수 있다
-        got = G.check()
-        if got.state == "ok" or not G.login_needed():
-            return "" if got.state == "ok" else got.say()
-    return LOGIN_OFF
+        return why, why
+    got = joined()
+    if got.state == "ok":
+        return "", ""
+    return (LOGIN_OFF, f"login {got.why}") if got.state == "login" else (got.say(), got.say())
 
 
 def parser() -> argparse.ArgumentParser:
@@ -322,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
         ask = {}
         if isinstance(e, Asks):
             first = {"guide": e.guide} if e.guide else {}
-            ask = {**first, "ask": e.ask, "next": f"{'guide 를 줄이지 말고 통째로 보인 뒤 ' if first else ''}이 물음을 한 번에 여쭙고, 답을 --alias · --style(안 정하셨으면 빈 글) · --ai 로 주어 다시 부른다"}
+            ask = {**first, "ask": e.ask, "next": f"{'guide 를 줄이지 말고 통째로 보인 뒤 ' if first else ''}이 물음을 한 번에 여쭙고(이름은 사람이 스스로 짓는다 — 본보기나 고를 후보를 대지 않는다), 답을 --alias · --style(안 정하셨으면 빈 글) · --ai 로 주어 다시 부른다"}
         print(json.dumps({"ok": False, "error": f"{e} {getattr(e, 'detail', '')}".strip(), **ask}, ensure_ascii=False))
         return EXIT_ARGS
     except T.CacheError as e:
