@@ -31,6 +31,7 @@ import teams_rooms as R
 from agent_home import registered
 from agent_intro import owner_name
 from agent_run import Failed
+from dispatch_carries import carries
 from dispatch_carry import carried
 from dispatch_hub import settle
 from dispatch_model import last_ran
@@ -38,7 +39,7 @@ from dispatch_place import NoPlace, may_leave, ready, recalled, tree_cleared, un
 from dispatch_present import answering, present
 from dispatch_sheet import AS_OWNER, BACK, CALLED, CELLS, HEARS_ALL, HEAVY, LIGHT, LISTENS, MAKES, MINE, NOTHING, OFFERED, OTHERS, SEP, SHIFTS, UNSEEN, WEIGHTS, WORKING, Bad, Sheet, differs, shown, weighed, with_cells
 from dispatch_turn import BY, WHO
-from dispatch_words import ASK
+from dispatch_words import ASK, plan
 from skill_kinds import menu
 from teams_body import called_name
 from teams_bot import face_name
@@ -60,6 +61,7 @@ FIRST_CALLED = f". 먼저 와 있는 에이전트(already_here)와 같은 말에
 SAME_MAKER = "「{room}」에 「{name}」 님이 여럿이다. 어느 분인지 여쭙고, 그 줄의 인자를 그대로 댄다.\n{rows}"
 MAKER_ROW, MAKER_UNKNOWN = "- {name}: `--maker {id}`", "- {name}: 말한 적이 없어 아직 제작자로 못 정한다"
 NO_MAKER = "「{room}」에서 「{name}」 님을 한 분으로 못 가렸다 — 그 방에서 말한 적이 있는 분의 온 이름을 댄다: {people}"
+PLANNED = "아직 안 보냈다. plan 을 줄이지 말고 그대로 보이고 답을 기다린다. 답이 오면 말씀대로 고쳐 --agreed 를 더해 다시 부른다 — 갖고 갈 기능까지 이미 정해 시키셨거나 여쭙지 말고 보내라고 하셨으면 지금 바로 그렇게 부른다"
 SENT = "보냈다. 누구를 어디에 무슨 조건으로 보냈는지 두 줄 안으로 알린다{cannot}. 그 방에서 {how} 답하고, 켠 사람이 이어 하는 말은 다른 분이 말하기 전까지 부르지 않아도 듣는다"
 HOW = {"누구나": "누가 적어도", "자유대화": "이야기를 듣다가 할 말이 있으면", "켠 사람만": "켠 사람이 「!{name}」으로 부르면", "부를 때만": "「!{name}」으로 부르거나 그 글에 답장하면"}
 HANDED = "맡겼다. 마쳐도 남으니 이어질 일은 tell 로 잇는다. 결과와 여쭐 것은 1:1 채팅의 대화로 온다{cannot}"
@@ -98,6 +100,7 @@ def fill(p: argparse.ArgumentParser) -> None:
     send = named("send", "방에 에이전트를 보낸다", True)
     send.add_argument("--as", dest="role", default="", help="역할 틀(roles) — 댄 칸이 틀을 이긴다")
     send.add_argument("--weight", choices=WEIGHTS, help=f"{SEP.join(f'{k}({v})' for k, v in WEIGHTS.items())}. 안 대면 켠 사람의 에이전트 이름으로 보낸 것은 {HEAVY}, 따로 이름을 준 것은 {LIGHT}")
+    send.add_argument("--agreed", action="store_true", help="켠 사람이 갖고 갈 것과 빼고 갈 것을 보고 그러라고 하셨다 — 없으면 안 보내고 보일 글(plan)을 낸다")
     change = named("change", "조건을 바꾼다 — 권한을 더하고 빼는 것도 이것이다", True)
     change.add_argument("--once", action="store_true", help="다음 한 차례만 — 끝나면 저절로 되돌아간다(여쭌 것이 남았으면 그것이 닫힐 때)")
     named("tell", "말을 전하거나 일을 시킨다").add_argument("words")
@@ -211,7 +214,8 @@ def _send(a: argparse.Namespace, _by: str) -> dict:
         raise Bad("어느 방인지 --room 이나 --person 으로 댄다")
     sheet, _ = with_cells(Sheet(""), [f"이름={a.name.lstrip('!@')}"])
     _as_asked(sheet, a)                        # 잘못 댄 칸은 방을 열기 전에 거절한다
-    conv, room = _room_opened(a)
+    asks_first = not (a.agreed or a.room in HERE_WORDS)
+    conv, room = ("", F.ONE_TO_ONE.format(who=a.person)) if asks_first and a.mail else _room_opened(a)      # 새 1:1 채팅은 그러라고 하신 뒤에 연다
     if sheet.name != S.alias_of(conv) and (who := S.namesake(sheet.name, conv)):
         raise Bad(THEIRS.format(name=sheet.name, who=who))
     sheet = _as_asked(replace(sheet, room=room, conv=conv), a)
@@ -222,6 +226,8 @@ def _send(a: argparse.Namespace, _by: str) -> dict:
     asked = sheet.listens
     if here and asked in HEARS_ALL and answering(sheet):      # 처음 들어갈 때만 이렇게 한다 — 그 뒤에는 켠 사람의 말대로 바꾼다
         sheet = replace(sheet, listens=CALLED)
+    if asks_first and sheet.state != OFFERED:                 # 「승인 기다림」 은 그 방에서 여쭙는다
+        return {"plan": plan(sheet, owner_name() or MINE, *carries(sheet)), **({"already_here": here} if here else {}), "next": PLANNED}
     sheet, cannot = _fits(replace(_made_by(sheet, a.maker) if a.maker else sheet, id=B.fresh(sheet.name)))      # 큰 저장소를 꺼내는 데 몇 분이 걸린다 — 그동안 파견서들을 잠그지 않는다
     with B.writing():
         _may_stand(sheet)

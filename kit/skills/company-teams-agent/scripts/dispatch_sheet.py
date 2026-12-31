@@ -201,7 +201,7 @@ CELLS = (
     Cell("모델", "model", lambda x: x or AS_OWNER, lambda t: "" if t.strip() == AS_OWNER else _words(t)),
     Cell("노력 정도", "effort", lambda x: x or AS_OWNER, lambda t: "" if t.strip() == AS_OWNER else _words(t)),
     Cell(INTRO, "intro", _said, _intro, form=f"이 방에서 무엇을 해 드리는지 방 사람에게 하는 한 문장({INTRO_CHARS}자 안, 존댓말) — 「상태={OFFERED}」 이면 꼭 댄다"),
-    Cell("하는 일", "role", _said, _words, seat=True, page=True),
+    Cell("하는 일", "role", _said, _words, form="연 스킬과 도구로 되는 것만 적는다 — 다른 방에 보내는 일은 1:1 채팅의 대화만 한다", seat=True, page=True),
     Cell("하지 않는 일", "wont", _said, _words, seat=True),
     Cell("여쭐 것", "asks", _said, _words, seat=True),
     Cell("규범", "norms", *NORMS, page=True),

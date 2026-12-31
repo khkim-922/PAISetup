@@ -71,7 +71,7 @@ def _shown(sheet: Sheet) -> list[str]:
     """Codex 로 못 박은 파견은 가린 채로는 스킬의 명령을 못 돌려 나갈 것이 없다. 켠 사람의 앱을 따르는 파견은 지금 Codex 라도 말한다 — 앱이 바뀔 때는 조건을 다시 안 잰다."""
     if alone(sheet) or sheet.fenced and APPS.get(sheet.app) == APPS["Codex"]:
         return []
-    what = dict.fromkeys(x for name in _loaded(sheet) for x in told(SKILLS / name / "SKILL.md").get(OWNS, ())) if sheet.fenced else [WHOLE]
+    what = dict.fromkeys(x for name in loaded(sheet) for x in told(SKILLS / name / "SKILL.md").get(OWNS, ())) if sheet.fenced else [WHOLE]
     who = MAKER.format(maker=sheet.maker) if sheet.listens == OWNER else CALLERS if sheet.listens == CALLED else ANYONE
     how = SEP.join(way for way, on in ((LESS[sheet.fenced], True), (TO_OWNER, sheet.listens != OWNER), (NO_MAKER, sheet.maker_id)) if on)
     return [SHOWN.format(who=who, how=how, what=SEP.join(what))] if what else []
@@ -93,7 +93,7 @@ def _skills(sheet: Sheet) -> Skills:
     return but(*sorted(set(told) - chosen(set(told) - named)[0]))
 
 
-def _loaded(sheet: Sheet) -> list[str]:
+def loaded(sheet: Sheet) -> list[str]:
     """실은 스킬의 이름들."""
     got, every = _skills(sheet), table()
     if isinstance(got, str):
@@ -110,7 +110,7 @@ def _commands(sheet: Sheet) -> list[str]:
 
 def _skill_runs(sheet: Sheet) -> list[str]:
     """실은 스킬의 스크립트를 부르는 꼴 — 스킬이 선 자리는 앱마다 달라 폴더의 이름으로 짚는다. Claude 의 규칙은 「\\」 로 적은 경로를 못 맞춰, 부르는 꼴(``SKILL_RUN``)이 「/」 를 시킨다."""
-    return [f"{run} *{name}{slash}scripts{slash}*" for name in _loaded(sheet) if any((SKILLS / name).glob("scripts/*")) for run in RUNS for slash in "/\\"]
+    return [f"{run} *{name}{slash}scripts{slash}*" for name in loaded(sheet) if any((SKILLS / name).glob("scripts/*")) for run in RUNS for slash in "/\\"]
 
 
 def _closed(commands: list[str]) -> list[str]:
