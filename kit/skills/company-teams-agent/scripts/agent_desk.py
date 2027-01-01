@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import os
 import pathlib
 import subprocess
 
@@ -50,12 +49,8 @@ def open_last(conv: str | None) -> dict[str, str]:
 
 
 def _in_code(work: pathlib.Path, session: str) -> bool:
-    window, _, _ = K.folder_front(K.vscode_exe(), work, lambda: None)
-    if window is None:
-        return False
-    os.startfile(K.link("", session))
-    K.bring_forward(window)
-    return True
+    front, _, _ = K.open_url(CLI_CLAUDE, K.vscode_exe(), work, K.link("", session))
+    return front is not None
 
 
 def _in_console(tool, work: pathlib.Path, session: str) -> None:

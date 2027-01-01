@@ -107,9 +107,9 @@ def extension_dir() -> pathlib.Path:
     return pathlib.Path(given) if given else pathlib.Path.home() / ".vscode" / "extensions"
 
 
-def has_extension() -> bool:
-    """VS Code 확장 폴더에 Claude Code 확장(`EXTENSION_ID`)이 깔렸나."""
-    return any((p / "package.json").is_file() for p in extension_dir().glob(EXTENSION_ID + "-*"))
+def has_extension(name: str = EXTENSION_ID) -> bool:
+    """VS Code 확장 폴더에 그 확장(안 주면 Claude Code)이 깔렸나."""
+    return any((p / "package.json").is_file() for p in extension_dir().glob(name + "-*"))
 
 
 def claude_ready() -> bool:
@@ -405,19 +405,27 @@ def open_link(app: str, exe: pathlib.Path, work: pathlib.Path, said: str, notes:
         return FAILED, WORDS[FAILED].format(why=type(exc).__name__)
     if len(url) > URL_MOST:
         return TOO_LONG, WORDS[TOO_LONG]
+    front, end, why = open_url(app, exe, work, url, tick)
+    if front is None:
+        return end, why
+    return OPENED, WORDS[("app_" if by_app else "") + ("front" if front else "behind")].format(when=when)
+
+
+def open_url(app: str, exe: pathlib.Path, work: pathlib.Path, url: str, tick=lambda: None) -> tuple[bool | None, str, str]:
+    """지은 주소를 열고 그 창을 앞에 세운다 — Copilot 앱(`app`)이 아니면 VS Code 의 작업 폴더 창을 먼저 세운다. 내는 것 — (앞에 섰나, "", "") 이나
+    (None, 끝, 못 연 까닭의 말). 부작용 — 이 프로세스의 환경에서 물려받은 표지를 걷는다."""
+    by_app = app == C.COPILOT_APP
     shed_marks()
     hwnd = None
     if not by_app:
-        hwnd, end, said = folder_front(exe, work, tick)
+        hwnd, end, why = folder_front(exe, work, tick)
         if hwnd is None:
-            return end, said
+            return None, end, why
     try:
         with token_free() if by_app else contextlib.nullcontext():
             os.startfile(url)                      # ShellExecute — 등록된 처리기(VS Code · Copilot 앱)가 손의 환경을 물려받는다
     except (OSError, ValueError) as exc:
-        return FAILED, WORDS[FAILED].format(why=type(exc).__name__)
+        return None, FAILED, WORDS[FAILED].format(why=type(exc).__name__)
     hwnd = hwnd or wait_top(exe, None, C.ASK_OPEN_CEILING_S, tick)
-    if hwnd is None:
-        return NOT_READY, WORDS["app_unseen"]
-    return OPENED, WORDS[("app_" if by_app else "") + ("front" if bring_forward(hwnd) else "behind")].format(when=when)
+    return (bring_forward(hwnd), "", "") if hwnd is not None else (None, NOT_READY, WORDS["app_unseen"])
 

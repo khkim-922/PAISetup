@@ -805,7 +805,7 @@ $AskAiScript = Join-Path $PSScriptRoot 'install\ask-ai\ask-ai.ps1'
 function Show-AskHint {
   if (-not $script:RunTranscript) { return }
   Write-Host ''
-  Write-Host '  이 PC 에서 도는 AI 에게 남은 문제를 맡기려면 아래 줄을 그대로 실행하세요 (도는 AI 가 없으면 기록을 보낼 곳을 알려 줍니다)' -ForegroundColor Cyan
+  Write-Host '  이 PC 에서 도는 AI 에게 설치가 안 된 부분을 맡기려면 아래 줄을 그대로 실행하세요 (도는 AI 가 없으면 기록을 보낼 곳을 알려 줍니다)' -ForegroundColor Cyan
   Write-Host "    powershell -ExecutionPolicy Bypass -File `"$AskAiScript`""
 }
 # 세부 기록 파일을 열고 콘솔 판이면 화면을 옮겨 적는다

@@ -168,7 +168,7 @@ $Apps = @(
 #   붙어 사이드바를 내고, 짝인 `agy`(`~/.gemini/bin/agy.exe` · 188MB · `AGY_ENABLE_HUB=1` 로 띄운다)를 스스로 받는다. 설치기는
 #   그 바이너리를 안 심는다. 사외에서만 깐다(`When='offsite'`) — 사이드바는 Google 계정 · Google Cloud(법인) 로그인을 요구해 회사 키로는
 #   안 서고, 회사 키로 게이트웨이에 붙는 것은 터미널의 안티그래비티 CLI 다(「사내 연결」의 「Codex · 안티그래비티 설정」 칸).
-# `OpenUri` — 바깥(일일 보고 창 등)이 `vscode://<확장>/…` 주소로 그 확장을 부르는 행이다. VS Code 는 그 주소를 열 때마다 확장마다
+# `OpenUri` — 바깥(일일 보고 창 · 처음 셋팅 등)이 `vscode://<확장>/…` 주소로 그 확장을 부르는 행이다. VS Code 는 그 주소를 열 때마다 확장마다
 #   묻는데, 고른 확장의 일이 그 물음 없이 끝까지 서게 VS Code 사용자 설정에 묻지 않을 확장으로 적는다(`Add-VsCodeUriConsent`).
 # `Settings` — 그 확장이 VS Code 사용자 설정에서 읽는 값(키 → 값). 사람이 그 키를 이미 두었으면 값이 달라도 안 고친다(`Add-VsCodeSettings`).
 #   Claude 확장은 `~/.claude/settings.json` 의 `permissions.defaultMode` 를 안 따르고 제 키를 본다 — `allowDangerouslySkipPermissions` 가
@@ -177,7 +177,7 @@ $ClaudePermissionMode = 'bypassPermissions'
 $Extensions = @(
   @{ Key='claude';      Id='anthropic.claude-code';                  Label='클로드 확장'; OpenUri=$true
      Settings=[ordered]@{ 'claudeCode.allowDangerouslySkipPermissions' = $true; 'claudeCode.initialPermissionMode' = $ClaudePermissionMode } }
-  @{ Key='codex';       Id='openai.chatgpt';                         Label='Codex 확장'                 }
+  @{ Key='codex';       Id='openai.chatgpt';                         Label='Codex 확장'; OpenUri=$true }
   @{ Key='antigravity'; Id='Google.google-antigravity';              Label='안티그래비티 확장'; When='offsite' }
 )
 # `Via` — 없으면 npm, `winget` 이면 `Install-WingetCli` 가 든다. 구글이 `agy` 를 npm 으로 안 내주고(그 이름은 남이 올린

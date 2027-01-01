@@ -6,7 +6,8 @@
 #                                                 `signin|…` · 없으면 `none|…` · 오래 걸려 다 못 봤으면 `late|…`. 까닭은 회사 API 를 못 쓴
 #                                                 까닭의 열쇠(`Get-KeyWhyWord`)이고, 권함은 안 고른 `copilot` 을 권할 판에만 찬다
 #     ask-ai.ps1 -Run <열쇠> [-SignIn] [-Log <기록>] 그 AI 를 첫 말과 함께 이 콘솔에서 연다 · `-SignIn` 이면 로그인부터 한다
-#     ask-ai.ps1 -Run <열쇠> [-SignIn] -Setup       그 AI 를 작업 폴더에서 열어 처음 셋팅(일일 보고 · 나의 Teams 에이전트)을 시킨다
+#     ask-ai.ps1 -Run <열쇠> [-SignIn] -Setup [-Log <기록>]  그 AI 의 앱(VS Code · Copilot 앱)에 처음 셋팅(일일 보고 · 나의 Teams 에이전트)의 대화를
+#                                                 연다 · 앱에 못 열면 이 콘솔에서 연다. 기록을 주면 설치가 안 된 부분은 콘솔 창에서 따로 맡긴다
 #     ask-ai.ps1 -Mail <글 파일> [-Open]           제작자에게 보낼 메일을 보인다 · `-Open` 이면 메일 쓰는 창까지 연다
 #     ask-ai.ps1 -Issue <글 파일> [-Open]          공개 이슈로 나갈 글을 가려서 보인다 · `-Open` 이면 등록하는 페이지까지 연다
 #   글 파일은 UTF-8 이고 첫 줄이 제목, 나머지가 본문이다.
@@ -28,11 +29,13 @@ $AskDir     = $PSScriptRoot
 $KitRoot    = Split-Path -Parent (Split-Path -Parent $AskDir)
 $RecordRoot = Join-Path $env:LOCALAPPDATA 'Claude Code Setup'
 $LogDir     = Join-Path $RecordRoot 'logs'
+$FirstDay   = Join-Path $KitRoot 'kit\skills\company-work\scripts\first_day.py'   # 처음 셋팅의 대화를 앱에 여는 손 — 방금 깐 판과 같은 사본이다
+$OpenAppCap = 120   # 그 손을 기다리는 울타리(초) — 손이 창이 서기를 기다리는 천장보다 길다. 넘겨서 거두면 그 손이 띄운 앱까지 꺼진다
 
 #region 몸통에서 빌리는 손 — 재는 규칙을 여기 또 적지 않는다
 # 울타리 두른 부름 · 게이트웨이에 키 묻기 · Claude 로그인 묻기 · 주소 가리기는 함수만 든 조각이라 통째로 싣는다.
 . (Join-Path $AskDir 'ask-hands.ps1')
-foreach ($lib in 'lib/process.ps1', 'lib/local-proxy.ps1', 'lib/claude.ps1', 'ui/hide-address.ps1') { . (Join-Path $KitRoot "install/$lib") }
+foreach ($lib in 'lib/process.ps1', 'lib/local-proxy.ps1', 'lib/claude.ps1', 'lib/open-apps.ps1', 'ui/hide-address.ps1') { . (Join-Path $KitRoot "install/$lib") }
 # `Import-Part <파일> <이름…>` → 그 파일의 함수 · 맨 위 값의 글. 맨 위에 할 일이 있는 파일(몸통 · gh)에서는 이름으로 떼어 싣는다.
 function Import-Part([string]$File, [string[]]$Names) {
   $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $KitRoot $File), [ref]$null, [ref]$null)
@@ -292,12 +295,44 @@ function Open-Ai($Ai, [string]$LogPath) {
   # 한참 이야기하다 끊은 것은 열린 것이다 — 뜨자마자 진 것만 가른다
   $script:opened = $rc -eq 0 -or $took.Elapsed.TotalSeconds -gt 30
 }
-# AI 없이 하는 길 — 회사 API 를 못 쓴 까닭이 있으면 그것부터 말하고, 기록을 제작자에게 보낸다. 처음 셋팅은 보낼 기록이 없다 — 나중에 잇는 길을 말한다.
+# `Wait-FreshVsCode` → VS Code 를 새로 띄울 수 있나. 설치 전부터 떠 있던 VS Code 는 방금 심은 키와 확장을 몰라, 사람이 닫기를 기다린다 — 저장 안 한
+#   것이 있을 수 있어 여기서 안 끈다. 닫지 않겠다고 하시면 거짓이다.
+function Wait-FreshVsCode {
+  $code = Find-VSCode; $run = Get-LastRunLog $LogDir
+  if (-not $code -or -not $run) { return $true }
+  $since = (Get-Item -LiteralPath $run).CreationTime
+  $old = { @(Get-AppProcs $code | Where-Object { $_.StartTime -and $_.StartTime -lt $since }).Count -gt 0 }
+  while (& $old) {
+    Write-Host ''
+    Write-Host '  VS Code 가 설치 전부터 열려 있어 방금 설치한 것을 아직 모릅니다' -ForegroundColor Yellow
+    if ((Read-Host '  하시던 것을 저장하고 VS Code 창을 모두 닫은 뒤 Enter 를 누르세요 (n = 닫지 않고 이 창에서 하기)') -match '^\s*(n|ㅜ|아니)') { return $false }
+    for ($i = 0; $i -lt 10 -and (& $old); $i++) { Start-Sleep -Milliseconds 500 }   # 창을 닫아도 프로세스는 조금 뒤에 나간다
+  }
+  $true
+}
+# `Open-InApp <AI>` → 처음 셋팅의 대화를 그 AI 의 앱에 열었나. 첫 말은 채우기만 한다 — 보내는 것은 사람이다. 못 열었으면 까닭을 찍고 거짓이다.
+function Open-InApp($Ai) {
+  $app = Get-SetupApp $Ai.Key
+  if (-not $app) { return $false }
+  if ($app -eq 'VS Code' -and -not (Wait-FreshVsCode)) { return $false }
+  Write-Host ''
+  Write-Host "  ${app}에 대화를 여는 중입니다…" -ForegroundColor Cyan
+  $log = [IO.Path]::GetTempFileName()
+  try {
+    $rc = Invoke-LoggedCapped 'python' @('-X', 'utf8', '-I', '-B', $FirstDay, '--open', $Ai.Key, '--say', (Get-SetupTalk).Words) $log $OpenAppCap -Quiet
+    $said = [string](@(Get-Content -LiteralPath $log -Encoding UTF8 | Where-Object { $_.Trim() }) | Select-Object -Last 1)
+  } catch { $rc = -1; $said = $_.Exception.Message }
+  finally { Remove-Item -LiteralPath $log, "$log.err" -ErrorAction SilentlyContinue }
+  if ($rc -eq 0) { Write-Host "  $said"; return $true }
+  Write-Host "  ! ${app}에 열지 못해 이 창에서 엽니다$(if ($said) { " — $said" })" -ForegroundColor Yellow
+  $false
+}
+# AI 없이 하는 길 — 회사 API 를 못 쓴 까닭이 있으면 그것부터 말하고, 기록을 제작자에게 보낸다. 처음 셋팅이면 나중에 잇는 길을 말한다.
 function Write-NoAi([string]$LogPath) {
   if ($Setup) {
     Write-Host ''
-    Write-Host "  $(if ($script:keyWhy) { "$(Get-KeyWhyWord $script:keyWhy). $(Get-TipWord $script:tip) " })쓰시는 AI 가 답하게 되면 그 대화창에 「처음 셋팅하자」라고 적으세요. 같은 차례로 켭니다"
-    return
+    Write-Host "  $(if ($script:keyWhy -and -not $LogPath) { "$(Get-KeyWhyWord $script:keyWhy). $(Get-TipWord $script:tip) " })쓰시는 AI 가 답하게 되면 그 대화창에 「처음 셋팅하자」라고 적으세요. 같은 차례로 켭니다"
+    if (-not $LogPath) { return }
   }
   $to = Read-Directive (Join-Path $KitRoot 'install.env') 'contact'
   Write-Host ''
@@ -318,14 +353,22 @@ function Test-KeyStillAnswers($Ai) {
 }
 # `Start-Ask <AI> <기록>` — 연다. 못 열었거나 회사 키가 답하지 않은 AI 는 한 번 건너뛰고 다음으로 맡길 것을 권하며, 그것도 없거나 로그인을 못
 #   마쳤으면 사람이 할 일을 말한다. 종료 값은 `$script:askRc` 에 적는다(`Open-Ai` 의 ⚠).
+#   처음 셋팅은 앱에 먼저 열고, 설치가 안 된 부분까지 맡았으면 그것은 콘솔 창 하나가 따로 든다 — 앱에 열렸으면 이 콘솔, 셋팅이 이 콘솔을 쓰면 새 콘솔이다.
+#   이 콘솔에서 할 이야기가 안 남았으면 `$script:inApp` 이 참이다.
 function Start-Ask($Ai, [string]$LogPath) {
-  if (-not $LogPath) { $LogPath = Get-LatestLog }
-  $script:askRc = 0
+  if (-not $LogPath -and -not $Setup) { $LogPath = Get-LatestLog }
+  $script:askRc = 0; $script:inApp = $false
   foreach ($next in $true, $false) {
     if ($Ai.NeedSignIn) {
       Invoke-SignIn $Ai
       if (-not $script:signedIn) { Write-Host ''; Write-Host "  ! $($Ai.Label) 로그인을 마치지 못해 맡기지 못했습니다" -ForegroundColor Yellow; break }
     }
+    if ($Setup -and (Open-InApp $Ai)) {
+      if (-not $LogPath) { $script:inApp = $true; return }
+      $script:Setup = $false
+      $Host.UI.RawUI.WindowTitle = $FaultTitle
+      Write-Host '  설치가 안 된 부분은 이 창에서 봅니다'
+    } elseif ($Setup -and $LogPath) { Open-AskAi $PSCommandPath $Ai.Key $LogPath; $LogPath = '' }
     Open-Ai $Ai $LogPath
     $answers = Test-KeyStillAnswers $Ai
     if ($script:opened -and $answers) { return }
@@ -444,13 +487,15 @@ if ($Mail -or $Issue) {
   try { exit (Send-Letter $(if ($Mail) { 'mail' } else { 'issue' }) "$Mail$Issue") }
   catch { Write-Host "! $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
 }
+$FaultTitle = '설치가 안 된 부분 맡기기'
 if ($Run) {
-  $Host.UI.RawUI.WindowTitle = if ($Setup) { '처음 셋팅' } else { '설치에서 남은 문제 맡기기' }
+  $Host.UI.RawUI.WindowTitle = if ($Setup) { '처음 셋팅' } else { $FaultTitle }
   Update-SessionEnv
   $ai = $Ais | Where-Object { $_.Key -eq $Run }
   if (-not $ai) { Write-Host "! 모르는 AI — $Run ($(@($Ais.Key) -join ' · '))" -ForegroundColor Red; exit 1 }
   $ai.NeedSignIn = [bool]$SignIn
   Start-Ask $ai $Log
+  if ($script:inApp) { exit 0 }
   Write-Host ''
   try { Read-Host '  Enter 를 누르면 이 창이 닫힙니다' | Out-Null } catch { }
   exit $script:askRc

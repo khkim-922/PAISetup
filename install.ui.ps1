@@ -1801,7 +1801,7 @@ $askTimer = New-Object Windows.Threading.DispatcherTimer
 $askTimer.Interval = [TimeSpan]::FromMilliseconds(300)
 $SetupHead = '일일 보고와 나의 Teams 에이전트를 켜 보세요'
 # `Show-Ask <기록> [첫 쪽의 머리말] [-Setup]` — 맡길 AI 를 찾기 시작한다. 머리말을 주면 첫 쪽에 서고, 첫 쪽은 답이 올 때까지 카드를 안 세운다.
-#   `-Setup` 이면 남은 문제가 아니라 처음 셋팅을 맡긴다. 내는 것 없음.
+#   `-Setup` 이면 처음 셋팅을 맡기고, 기록까지 주면 설치가 안 된 부분을 묶어 할지 여쭌다. 내는 것 없음.
 function Show-Ask([string]$Log, [string]$HomeHead, [switch]$Setup) {
   Hide-Ask
   $script:ask = @{ Log = $Log; Key = ''; Label = ''; SignIn = $false; Home = [bool]$HomeHead; Setup = [bool]$Setup; Head = $HomeHead
@@ -1810,7 +1810,7 @@ function Show-Ask([string]$Log, [string]$HomeHead, [switch]$Setup) {
   $card.Parent.Child = $null; $slot.Child = $card
   $card.Margin = if ($HomeHead) { '0,0,0,14' } else { '0,8,0,4' }
   if (-not $HomeHead) {
-    Set-Words 'AskHead' $(if ($Setup) { $SetupHead } else { '이 문제를 이어서 볼 AI 를 찾고 있습니다' })
+    Set-Words 'AskHead' $(if ($Setup -and -not $Log) { $SetupHead } else { '이 문제를 이어서 볼 AI 를 찾고 있습니다' })
     Set-Words 'AskSay' '고르신 AI 가 이 PC 에서 되는지 확인합니다. 잠시만 기다려 주세요.'
     Set-Shown $true 'AskCard'
   }
@@ -1821,16 +1821,21 @@ function Hide-Ask {
   $askTimer.Stop()
   $finding = $script:ask.Finding; $script:ask.Finding = $null
   if ($finding -and $finding.Proc -and -not $finding.Proc.HasExited) { try { Stop-ProbeTree $finding.Proc } catch { try { $finding.Proc.Kill() } catch { } } }
-  Set-Shown $false 'AskCard', 'BAsk', 'BAskLog', 'BAskAddr'
+  Set-Shown $false 'AskCard', 'BAsk', 'BAskSetup', 'BAskFault', 'BAskLog', 'BAskAddr'
 }
 # `Set-AskFound <찾은 것(`Read-AskFind` 의 꼴)>` — 카드를 답에 맞춘다. 내는 것 없음.
 function Set-AskFound($Found) {
   $a = $script:ask; $a.Key = $Found.Key; $a.Label = $Found.Label; $a.SignIn = [bool]$Found.SignIn
   $why = Get-KeyWhyWord $Found.Why
+  $app = Get-SetupApp $a.Key; $both = [bool]($a.Setup -and $a.Log -and $a.Key)
   (Get-El 'BAsk').Style = $F.FindResource($(if ($a.Setup) { 'Primary' } else { 'Secondary' }))
-  if ($a.Setup) {
+  if ($both) {
+    Set-Words 'AskHead' '설치가 안 된 부분도 AI 에게 함께 맡길까요?'
+    Set-Words 'AskSay' "$(if ($why) { "$why. " })$(if ($a.SignIn) { "$($a.Label) 에 로그인한 뒤, " })설치가 안 된 부분은 새 창에서 AI 가 까닭을 찾아 여쭤보고 고칩니다. 일일 보고와 나의 Teams 에이전트는 $(if ($app) { "${app}에" } else { '다른 창에' }) 따로 여는 대화에서 켭니다. 나중에 하시려면 AI 대화창에 「처음 셋팅하자」라고 적으시면 됩니다."
+    (Get-El 'BAsk').Content = '둘 다 시작'
+  } elseif ($a.Setup -and -not $a.Log) {
     Set-Words 'AskHead' $SetupHead
-    Set-Words 'AskSay' "아침마다 메일과 일정에서 보실 것을 골라 드리고, 채팅으로 시키신 일을 합니다. $(if ($a.Key) { "누르시면 새 창에서 $(if ($a.SignIn) { "$($a.Label) 에 로그인한 뒤 " })대화가 열립니다. 에이전트의 이름만 정하시면 나머지는 안내해 드립니다. 나중에 하시려면 AI 대화창에" } else { "$(if ($why) { "$why. " })쓰시는 AI 의 대화창에" }) 「처음 셋팅하자」라고 적으시면 됩니다."
+    Set-Words 'AskSay' "아침마다 메일과 일정에서 보실 것을 골라 드리고, 채팅으로 시키신 일을 합니다. $(if ($a.Key) { "누르시면 $(if ($a.SignIn) { "$($a.Label) 에 로그인한 뒤 " })$(if ($app) { "${app}에" } else { '새 창에' }) 대화가 열립니다. 에이전트의 이름만 정하시면 나머지는 안내해 드립니다. 나중에 하시려면 AI 대화창에" } else { "$(if ($why) { "$why. " })쓰시는 AI 의 대화창에" }) 「처음 셋팅하자」라고 적으시면 됩니다."
     (Get-El 'BAsk').Content = '처음 셋팅 시작'
   } elseif ($a.Key) {
     Set-Words 'AskHead' $(if ($a.Home) { $a.Head } elseif ($a.SignIn) { "$($a.Label) 에 로그인해 주세요" } else { "$($a.Label) 에게 이어서 맡길 수 있습니다" })
@@ -1838,10 +1843,10 @@ function Set-AskFound($Found) {
     (Get-El 'BAsk').Content = Get-AskWord $a.Label $a.SignIn
   } else {
     Set-Words 'AskHead' $(if ($a.Home) { $a.Head } else { '설치 기록을 제작자에게 보내 주세요' })
-    Set-Words 'AskSay' "$(if ($why) { "$why$(if ($Found.Tip) { ". $(Get-TipWord $Found.Tip)" })" } elseif ($Found.Late) { '이 PC 에서 쓸 수 있는 AI 가 있는지 확인하지 못했습니다' } else { '이 PC 에는 아직 쓸 수 있는 AI 가 없습니다' }). 기록 파일을 $(if ($Contact) { "$Contact 로" } else { '설치 파일을 보내 준 사람에게' }) 보내 주세요. 문제가 풀렸어도 보내 주시면 다음 판에서 고칩니다. 파일에 키는 들어 있지 않습니다."
+    Set-Words 'AskSay' "$(if ($why) { "$why$(if ($Found.Tip) { ". $(Get-TipWord $Found.Tip)" })" } elseif ($Found.Late) { '이 PC 에서 쓸 수 있는 AI 가 있는지 확인하지 못했습니다' } else { '이 PC 에는 아직 쓸 수 있는 AI 가 없습니다' }). 기록 파일을 $(if ($Contact) { "$Contact 로" } else { '설치 파일을 보내 준 사람에게' }) 보내 주세요. 문제가 풀렸어도 보내 주시면 다음 판에서 고칩니다. 파일에 키는 들어 있지 않습니다.$(if ($a.Setup) { ' 일일 보고와 나의 Teams 에이전트는 AI 가 답하게 되면 그 대화창에 「처음 셋팅하자」라고 적으시면 켭니다.' })"
   }
-  Set-Shown ([bool]$a.Key) 'BAsk'
-  Set-Shown (-not $a.Key -and $a.Log) 'BAskLog'; Set-Shown (-not $a.Key -and $Contact -and -not $a.Setup) 'BAskAddr'
+  Set-Shown ([bool]$a.Key) 'BAsk'; Set-Shown $both 'BAskSetup', 'BAskFault'
+  Set-Shown (-not $a.Key -and $a.Log) 'BAskLog'; Set-Shown (-not $a.Key -and $Contact -and $a.Log) 'BAskAddr'
   (Get-El 'BAskAddr').Content = '메일 주소 복사'
   Set-Shown $true 'AskCard'
 }
@@ -1849,11 +1854,19 @@ $askTimer.Add_Tick({
   $found = Read-AskFind $script:ask.Finding
   if ($found) { $askTimer.Stop(); Set-AskFound $found }
 })
-(Get-El 'BAsk').Add_Click({
+# `Invoke-Ask <기록> [-Setup]` — 찾은 AI 를 열고 카드에 다음에 하실 일을 적는다. 기록을 주면 설치가 안 된 부분을, `-Setup` 이면 처음 셋팅을 맡긴다. 내는 것 없음.
+function Invoke-Ask([string]$Log, [switch]$Setup) {
   $a = $script:ask
-  try { Open-AskAi $AskAi $a.Key $a.Log -SignIn:$a.SignIn -Keep:$script:gone -Setup:$a.Setup } catch { Save-WindowFault "$($a.Label) 를 띄우지 못함 — $($_.Exception.Message)"; Set-AskFound @{ Key = ''; Label = ''; Late = $true }; return }
-  Set-Words 'AskSay' "$(if ($a.SignIn) { "새 창에서 $($a.Label) 로그인부터 합니다. 브라우저에서 로그인을 마치고 그 창으로 돌아오시면 이어집니다" } else { "새 창에서 $($a.Label) $(if ($a.Setup) { '대화를 열었습니다' } else { '에게 맡겼습니다' })" }). 그 창이 폴더를 믿느냐고 영어로 물으면(trust) Enter 를 누르고, 거기서 이야기하시면 됩니다."
-})
+  try { Open-AskAi $AskAi $a.Key $Log -SignIn:$a.SignIn -Keep:$script:gone -Setup:$Setup } catch { Save-WindowFault "$($a.Label) 를 띄우지 못함 — $($_.Exception.Message)"; Set-AskFound @{ Key = ''; Label = ''; Late = $true }; return }
+  $app = if ($Setup) { Get-SetupApp $a.Key }
+  $say = @($(if ($a.SignIn) { "새 창에서 $($a.Label) 로그인부터 합니다. 브라우저에서 로그인을 마치고 그 창으로 돌아오시면 이어집니다." }))
+  if ($app) { $say += "처음 셋팅은 ${app}에 열립니다. 입력 칸에 채워 둔 말을 확인하고 Enter 를 누르시면 시작합니다. 칸이 비어 있으면 「처음 셋팅하자」라고 적으세요. 창이 안 보이면 작업 표시줄에서 누르시면 됩니다." }
+  if ($Log -or -not $app) { $say += "$(if ($Log) { '설치가 안 된 부분은' } else { '처음 셋팅은' }) 새 창에서 이야기하시면 됩니다. 그 창이 폴더를 믿느냐고 영어로 물으면(trust) Enter 를 누르세요." }
+  Set-Words 'AskSay' (($say | Where-Object { $_ }) -join ' ')
+}
+(Get-El 'BAsk').Add_Click({ Invoke-Ask $script:ask.Log -Setup:$script:ask.Setup })
+(Get-El 'BAskSetup').Add_Click({ Invoke-Ask '' -Setup })
+(Get-El 'BAskFault').Add_Click({ Invoke-Ask $script:ask.Log })
 (Get-El 'BAskLog').Add_Click({ try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $script:ask.Log + '"') | Out-Null } catch { Open-Thing $LogDir '기록 폴더' -Folder } })
 (Get-El 'BAskAddr').Add_Click({ (Get-El 'BAskAddr').Content = $(try { [Windows.Clipboard]::SetText($Contact); '복사했습니다' } catch { '복사하지 못했습니다' }) })
 # `Get-LastFault` → 가장 나중 설치(창 · 자동 실행)가 끝까지 가지 못했으면 그 기록의 자리, 아니면 빈 글. 어떻게 끝났나를 안 적은 기록(도는 중 ·
@@ -1879,7 +1892,7 @@ function Show-RunResult($rc) {
   if ($null -eq $rc) {
     $script:stageEnd = 'unknown'; $logFold.IsChecked = $true
     Show-Finish '끝났지만 결과를 확인하지 못했습니다' '종료 코드를 읽지 못했습니다. 아래 기록의 마지막 줄을 확인해 주세요.' @() '' 'Bad'
-    Show-Ask $script:runLog
+    Show-Ask $script:runLog -Setup:$script:firstSetup
   } elseif ($rc -eq 0) {
     $bar.Value = 100; $script:stageEnd = 'ok'; $script:wellDone = $true
     if (-not $script:runKind) { Set-HomeInstalled }
@@ -1902,7 +1915,7 @@ function Show-RunResult($rc) {
              elseif ($rows.Count -and -not $left.Count) { $(if ($reopen) { '이 창을 닫고 설치 파일(Setup.exe)이나 바탕화면의 아이콘으로 다시 여세요.' } else { '위 까닭을 풀고 [다시 설치]를 눌러 보세요.' }) + ' 자세한 것은 아래 기록에 있습니다.' }
              else { '[다시 설치]를 한 번 눌러 보세요. 여러 번 설치해도 괜찮습니다. ' + $(if ($rows.Count) { '그래도 남으면 아래 기록에서 같은 이름의 줄을 보세요.' } else { '또 멈추면 아래 기록의 마지막 줄을 보세요.' }) }
     Show-Finish "$($script:runNoun)를 완료하지 못했습니다" $lead ($rows + @(Get-SideRows)) "$again (종료 코드 $rc)" 'Bad'
-    Show-Ask $script:runLog
+    Show-Ask $script:runLog -Setup:$script:firstSetup
   }
 }
 

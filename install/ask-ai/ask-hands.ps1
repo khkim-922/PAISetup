@@ -49,7 +49,10 @@ function Get-KeyWhyWord([string]$Why) {
 function Get-TipWord([string]$Tip) { if ($Tip -eq 'copilot') { 'Copilot 을 쓰실 수 있으면 설치 창 첫 화면에서 「Copilot 으로 쓰기」도 켜고 다시 설치하세요' } else { '' } }
 # `Get-AskWord <이름> <로그인부터>` → 맡기는 단추의 글.
 function Get-AskWord([string]$Label, [bool]$SignIn) { if ($SignIn) { "$Label 에 로그인하고 맡기기" } else { "$Label 에게 맡기기" } }
-# `Open-AskAi <ask-ai.ps1> <열쇠> <기록> [-SignIn] [-Keep] [-Setup]` — 새 콘솔 창에서 그 AI 를 연다(`-SignIn` 이면 거기서 로그인부터 · `-Setup` 이면 처음 셋팅을 시킨다). 못 띄우면 던진다. 내는 것 없음.
+# `Get-SetupApp <열쇠>` → 처음 셋팅의 대화를 여는 앱의 이름. 앱이 없어 콘솔에서 여는 도구면 빈 글이다.
+function Get-SetupApp([string]$Key) { switch ($Key) { { $_ -in 'claude', 'codex' } { 'VS Code' } 'copilot' { 'Copilot 앱' } default { '' } } }
+# `Open-AskAi <ask-ai.ps1> <열쇠> <기록> [-SignIn] [-Keep] [-Setup]` — 새 콘솔 창에서 그 AI 를 연다(`-SignIn` 이면 거기서 로그인부터 · `-Setup` 이면 처음
+#   셋팅을 시키고, 기록까지 주면 설치가 안 된 부분도 함께 맡긴다). 못 띄우면 던진다. 내는 것 없음.
 #   `-Keep` 은 걷어낸 뒤라 이 창이 닫히면 설치 폴더가 지워지는 판이다 — 사본을 먼저 지어 거기서 연다. 새 콘솔의 현재 폴더는 늘 설치 폴더
 #   밖이다: 어느 프로그램의 현재 폴더인 동안에는 윈도우가 그 폴더를 못 지운다.
 function Open-AskAi([string]$Script, [string]$Key, [string]$Log, [switch]$SignIn, [switch]$Keep, [switch]$Setup) {
@@ -63,7 +66,7 @@ function Copy-AskKit([string]$KitRoot) {
   $to = Join-Path ([IO.Path]::GetTempPath()) 'paisetup-ask-ai'
   foreach ($d in 'install\lib', 'install\ui') { New-Item -ItemType Directory -Path (Join-Path $to $d) -Force -ErrorAction Stop | Out-Null }
   Copy-Item -LiteralPath (Join-Path $KitRoot 'install\ask-ai') -Destination (Join-Path $to 'install') -Recurse -Force -ErrorAction Stop
-  foreach ($f in 'install.ps1', 'VERSION', 'TROUBLESHOOTING.md', 'UNINSTALL.md', 'install\tables.ps1', 'install\ui\hide-address.ps1', 'install\lib\own-shell.ps1', 'install\lib\packages.ps1', 'install\lib\process.ps1', 'install\lib\local-proxy.ps1', 'install\lib\claude.ps1', 'install\lib\gh.ps1') {
+  foreach ($f in 'install.ps1', 'VERSION', 'TROUBLESHOOTING.md', 'UNINSTALL.md', 'install\tables.ps1', 'install\ui\hide-address.ps1', 'install\lib\own-shell.ps1', 'install\lib\packages.ps1', 'install\lib\process.ps1', 'install\lib\local-proxy.ps1', 'install\lib\claude.ps1', 'install\lib\gh.ps1', 'install\lib\open-apps.ps1') {
     Copy-Item -LiteralPath (Join-Path $KitRoot $f) -Destination (Join-Path $to $f) -Force -ErrorAction Stop
   }
   $directives = @(Get-Content -LiteralPath (Join-Path $KitRoot 'install.env') -Encoding UTF8 | Where-Object { $_ -match '^\s*#' })
