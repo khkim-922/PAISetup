@@ -280,19 +280,19 @@ $Clis = @(
             @{ Via='winget' }) }
   # 공식 pdf 스킬이 PDF 를 합치고 · 쪼개고 · 고치고 · 줄이는 명령 — qpdf. 망가진 PDF 고치기 · 용량 줄이기 · 웹용 정리는 파이썬 패키지로
   #   대신 못 한다. 공식 문서 스킬이 서는 제품마다 깐다.
-  #   벤더 길 둘 — gh 와 같은 꼴이다. 승격이 서는 PC 는 같은 릴리스의 공식 설치본(NSIS · winget 이 돌리는 그 파일 · 기계 범위)을 돌리고,
-  #   그 자리(`Program Files\qpdf`)에 깔린 사본은 그 설치본이 제자리로 올린다(`Over`). 승격이 안 서는 PC 에서만 mingw64 zip 을 사용자 범위
-  #   고정 자리에 푼다 — 보안 프로그램은 PowerShell 이 막 풀어 놓은 서명 없는 실행 파일을 띄우는 것을 의심해, 설치본을 쓸 수 있으면 그것을 쓴다.
-  #   zip 은 gcc 런타임을 같이 실어 따로 깔 짝이 없고, 판마다 이름이 바뀌는 폴더(`qpdf-<판>-mingw64`)를 `Dir` 하나로 옮겨 PATH 는 `PathDir`
-  #   한 줄이다. 설치본은 PATH 를 안 들어, 그 자리를 Windows 앱 목록에서 찾아 PATH 에 세운다(`Add-InstalledCmdDir` — 같은 꼴의 행이 다 받는다).
+  #   벤더 길 — poppler 와 같은 꼴이다. GitHub 릴리스의 mingw64 zip 을 사용자 범위 고정 자리에 푼다(승인이 안 든다). 그 zip 은 gcc 런타임을
+  #   같이 실어 따로 깔 짝이 없고, 판마다 이름이 바뀌는 폴더(`qpdf-<판>-mingw64`)를 `Dir` 하나로 옮겨 PATH 는 `PathDir` 한 줄이다. 배포처를
+  #   못 열거나 지면 winget(설치본 · 기계 범위 `Program Files\qpdf`)이고, 그 자리는 Windows 앱 목록에서 찾아 PATH 에 세운다(`Add-InstalledCmdDir`).
+  #   ⚠ **뒤에서 깔지 않는다(`Back` 없음)** — V3 의 행위 기반 진단(`MDP.Powershell.M1185`)은 숨은 행 자식 PowerShell 이 서명 없는 실행 파일을
+  #   풀거나 띄우는 것을 프로세스째 끊는다. 회사 VDI 에서 zip 길(풀던 도중)과 설치본 길(띄우던 자리)이 다 그렇게 졌고, 같은 zip 손
+  #   (`Install-VendorZip`)을 앞 창에서 돌리는 poppler 는 섰다(PAISetup #2). 받는 것이 십여 MB 라 앞 창에서 몇 초다.
+  #   ⚠ 설치본을 앞 창에서 승격으로 띄우는 길은 그 PC 에서 잰 적이 없어 안 단다 — 거기서 끊기면 설치기 앞 창이 통째로 꺼진다.
   @{ Key='qpdf'; Via='winget'; Cmd='qpdf'; Label='qpdf (PDF 다루기)'; Id='QPDF.QPDF'; For=@('claude','codex','antigravity','copilot')
-     Scope='machine'; PathDir="$env:LOCALAPPDATA\Programs\qpdf\bin"; Back=$true
-     Ways=@(@{ Via='vendor'; Read='github'; Repo='qpdf/qpdf'; Asset='qpdf-{tag}-msvc64.exe'; Sums='qpdf-{tag}.sha256'
-               SilentArgs='/S'; Over=@("$env:ProgramFiles\qpdf"); Unsigned='설치본에 서명이 없을 수 있다 — 같은 릴리스의 SHA-256 목록으로 잰다' }
-            @{ Via='vendor'; Read='github'; Repo='qpdf/qpdf'; Asset='qpdf-{tag}-mingw64.zip'; Sums='qpdf-{tag}.sha256'
+     PathDir="$env:LOCALAPPDATA\Programs\qpdf\bin"
+     Ways=@(@{ Via='vendor'; Read='github'; Repo='qpdf/qpdf'; Asset='qpdf-{tag}-mingw64.zip'; Sums='qpdf-{tag}.sha256'
                Unzip=@{ Root='qpdf-{ver}-mingw64'; Dir="$env:LOCALAPPDATA\Programs\qpdf" }
-               NoElevation=$true; Unsigned='실행 파일에 서명이 없다 — 같은 릴리스의 SHA-256 목록으로 잰다' }
-            @{ Via='winget' }) }
+               Unsigned='실행 파일에 서명이 없다 — 같은 릴리스의 SHA-256 목록으로 잰다' }
+            @{ Via='winget'; Scope='machine' }) }
   # 설정 저장소의 전역 도구 선언이 든 도구는 여기 안 적는다 — npm 도구는 「준비」의 「선언의 npm 도구」 칸이 값 파일의 `#npm-global`
   #   줄을 이 표의 npm 행으로 붙이고(`ConvertFrom-NpmDirective`), PyPI 로 받는 도구(선언의 `pip-package` · 코드 그래프의 uv 따위)는 값
   #   파일의 `#pip-packages` 에 실려 「공용 자산」의 파이썬 패키지와 함께 깔린다. 손으로 적으면 선언에만 더한 도구가 이 PC 에서 조용히 빠진다.

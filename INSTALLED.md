@@ -406,15 +406,15 @@ Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 L
 
 ### 문서를 바꾸는 pandoc 과 PDF 를 다루는 qpdf
 
-Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 둘을 뒤에서 깐다 — 결과 줄은 LibreOffice 처럼 「Claude 플러그인」 걸음 끝에 선다.
+Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 둘을 깐다. pandoc 은 뒤에서 깔아 결과 줄이 LibreOffice 처럼 「Claude 플러그인」 걸음 끝에 서고,
+qpdf 는 「CLI」 걸음에서 바로 깐다.
 
 - pandoc — report-plan 안의 docx 안내가 워드 문서를 읽고 바꾸는 손이다. GitHub 릴리스의 MSI 를 서명자(SignPath Foundation — pandoc 의
   서명을 대 주는 곳)를 확인하고 깐다. 사용자 범위(`%LOCALAPPDATA%\Pandoc`)라 승인이 안 든다. 배포처를 못 열면 winget 으로 깐다
 - qpdf — report-plan 안의 pdf 안내가 PDF 를 합치고 · 쪼개고 · 고치고 · 줄이는 명령이다. 망가진 PDF 고치기 · 용량 줄이기는 파이썬 패키지로 대신
-  못 한다. 관리자 승인이 서는 PC 는 GitHub 릴리스의 공식 설치 프로그램을 PC 전체 자리(`C:\Program Files\qpdf`)에 깐다. 승인을 얻을 수 없는
-  PC 에서만 같은 릴리스의 zip 을 `%LOCALAPPDATA%\Programs\qpdf` 에 푼다 — 보안 프로그램은 막 푼 서명 없는 실행 파일을 띄우는 것을 의심하기
-  때문이다. 둘 다 같은 릴리스의 SHA-256 목록과 맞을 때만 쓴다. 배포처를 못 열거나 그래도 지면 winget 으로 깔고, 깔린 자리의 bin 폴더를
-  사용자 PATH 끝에 더한다
+  못 한다. GitHub 릴리스의 zip 을 `%LOCALAPPDATA%\Programs\qpdf` 에 풀고(승인이 안 든다) 같은 릴리스의 SHA-256 목록과 맞을 때만 쓴다. 뒤에서
+  깔지 않는 것은 보안 프로그램(V3 행위 기반 진단)이 숨은 PowerShell 이 서명 없는 실행 파일을 풀거나 띄우는 것을 끊기 때문이다. 배포처를 못
+  열거나 지면 winget 으로 깔고, 깔린 자리의 bin 폴더를 사용자 PATH 끝에 더한다
 
 ### 데스크탑 앱
 
