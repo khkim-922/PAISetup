@@ -1,25 +1,34 @@
 # 출처 — 아뜰리에 손
 
 밖의 표준을 빌리지 않았다 — 아뜰리에는 사내 앱이라 공개 스킬 · 명세가 없다. 서버의 문은 아뜰리에 저장소의 `docs/reference/http-api.md`
-(진본은 `app/server.py`)에서, 사람의 동작은 화면 `app/static/app.js` 에서 읽었다(atelier dda75154 판). 손이 어느 동작을 어느 문으로
+(진본은 `app/server.py`)에서, 사람의 동작은 화면 `app/static/app.js` 에서 읽었다. 손이 어느 동작을 어느 문으로
 하나는 곁의 `DESIGN.md` 가 든다.
 
 ## 빌린 것
 
-- 문의 몸통 · 답의 칸 — `/api/designs` · `/api/docs` · `/api/status`(`creds_headers` · `providers` · `dial`) · `/api/advise`(`source` · `single` · `extra`) ·
+- 문의 몸통 · 답의 칸 — `/api/designs` · `/api/docs` · `/api/status`(`creds_headers` · `providers` · `dial` · `mode_words` · `set_head` · `recheck_settled` · `attach.figure_token`) · `/api/advise`(`source` · `single` · `extra` → `reply` · `reading` 의 `situation` · `unsaid`) ·
   `/api/again/find`(`source` 나 `doc` → `kind` · `words[]` · `said[]` · `last` · `same[]`) · `/api/again/keep`(`doc` · `text` · `was`) ·
-  `/api/render`(`kept[]` · `again` · `design` · `mode` · `extra` · `emoji` · `transform_dial` · `redress` · `files[]` · `private` · `from[]`) · `/api/selfcheck` ·
-  `/api/patch`(`thread` · `go` · `version` · `files[]` · 그림의 `at` — 이름 · 갈래는 `/api/render` 의 `files[]` 와 같다 · 그림은 판이 설 때 본문 그림으로 등록되고 `at` 에는 `version` 이 따른다) · `/api/fix/page` · `/api/fix/figures`(`fig_ops`) · `/api/doc/discard` · `/api/doc/private`(`doc` · `private`) · `/api/handoff` · `/api/autofix`(답의 `version` 이나 `reply`) ·
+  `/api/plan`(렌더와 같은 몸통 → `plan` · `doc` · `dry_run`) · `/api/doctext`(`files[]` → `files[].text`) · `/api/recheck`(`doc` · `version` · `ask` → `reply`) ·
+  `/api/render`(설계의 `doc` · `thread` · `reply` 와 `kept[]` · `again` · `design` · `mode` · `extra` · `emoji` · `transform_dial` · `redress` · `files[]` · `private` · `from[]` · `promise` · `situation`) · `/api/selfcheck` ·
+  `/api/patch`(`thread` · `go` · `stand_in` · `version` · `files[]` · 그림의 `at` — 이름 · 갈래는 `/api/render` 의 `files[]` 와 같다 · 그림은 판이 설 때 본문 그림으로 등록되고 `at` 에는 `version` 이 따른다) · `/api/fix/page` · `/api/fix/figures`(`fig_ops`) · `/api/doc/discard` · `/api/doc/private`(`doc` · `private`) · `/api/handoff` · `/api/autofix`(답의 `version` · `suggested[]` 나 `reply`) ·
   `/out/<문서>/v<N>.html`(`?download` 면 글꼴 · 라이브러리가 속에 든 파일) · 장표 판의 `/out/<문서>/v<N>.pdf`(못 찍으면 503 과 까닭). 칸 이름은 `scripts/door.py` 한 파일에만 선다 — 저쪽 계약이 바뀌면 거기를 고친다
 - 지면 이름 — atelier `app/config.py` 의 `MODE_NAMES`(웹 · 메일 · 장표)와 `MODE_SEP`, 추천이 방향을 붙여 부르는 이름(세로장표)은 `prompts/advise-system.md` 의 답 꼴. 손으로 따라간다 — `scripts/resolve.py` 의 `ADVICE_PAGE`
   가 그 표를 뒤집어 들고, 추천 줄의 지면 칸과 `--mode` 의 받는 값이 그 표에서 나온다. 저쪽이 지면을 더하면 여기 한 줄을 더한다
-- 만든 뒤 다듬기 둘의 이름과 설명 — atelier `app/static/index.html` 의 `#selfcheck` · `#autofix` 곁의 이름(`<b>`)과 곁말(`<small>`).
-  `about` 이 화면(`GET /`)에서 그대로 읽어 사람에게 옮길 말로 낸다 — 저쪽이 라벨 id 를 바꾸면 「설명을 못 읽었다」로 이름만 말한다
+- 기능의 이름과 설명 — 화면(`GET /` · atelier `app/static/index.html`)에서 이름(`<b>`)과 곁말(`<small>`)이 선 칸 · 단추를 `scripts/screen.py` 가 통째로 읽는다. 손으로
+  따라가는 것은 칸의 열쇠와 우리 명령의 짝(`HANDS`)뿐이고, 저쪽이 열쇠를 바꾸면 `features` 가 「지금 화면에 없는 칸」으로 그 이름을 댄다
 - 원문구조의 이름과 설명 — 같은 화면의 `#diallabel`(이름)과 그 뒤의 글(설명)과 화면 스크립트 `app/static/app.js` 의 `DIALTIP` 표
-  (단 열쇠 → 곁말). 단 이름은 `/api/status` 의 `dial.words` 다. 저쪽이 이름을 바꾸면 그 줄만 「설명을 못 읽었다」로 선다
+  (단 열쇠 → 곁말). 단 이름과 지면마다의 시작값은 `/api/status` 의 `dial` 이다. 저쪽이 이름을 바꾸면 그 줄만 「설명을 못 읽었다」로 선다
+- 추천의 까닭과 상황을 렌더에 싣는 꼴 — `app/static/app.js` 의 `advicePick`. 추천이 말한 형태로 지을 때만 싣고, 상황 뒤에 「안 적힌 것」을 잇는다.
+  손으로 따라간다(`scripts/door.py` 의 `advise` · `scripts/resolve.py` 의 `promise`)
 - 추천 줄의 꼴 — atelier `app/static/app.js` 의 `adviceRows`. 손으로 따라간다 — 저쪽 지시문
   (`prompts/advise-system.md` 「어떻게 답하나」)과 정규식이 바뀌면 `scripts/resolve.py` 를 고치고, 저쪽 곁말이 이 자리를 가리킨다.
-  이름은 디자인 목록과 대조해 없는 것은 버린다(저쪽 난간 그대로). `변형:` 줄은 안 가져왔다 — 다이얼은 사람이 `--dial` 로 짚는다
+  이름은 디자인 목록과 대조해 없는 것은 버린다(저쪽 난간 그대로). `변형:` 줄은 같은 파일의 `autoDial`
+  꼴이다 — 낱말은 `/api/status` 의 `dial.words` 로 열쇠를 얻고, 사람이 `--dial` 로 짚은 값은 안 덮는다
+- 짓기의 차례와 맡기는 말 — `app/static/app.js` 의 `planRun` · `planFire`. 맡기는 말(`PLAN_DELEGATE`)과 안 보인다는 줄을 대신 보낼 때의 머리(`RECHECK_RETRY_HEAD`)는
+  베끼지 않고 화면 스크립트에서 이름으로 읽는다(`scripts/screen.py` 의 `script_text`) — 저쪽이 이름을 바꾸면 맡기는 말 없이 짓고, 한 번 더 고치기를 안 한다
+- 지면에서 직접 고친 자리의 몸통과 말 — `/api/fix/page`(`attr` · `html` · `blocks[]`) → `/api/patch` 의 `edits[]`(`blk` · `old` · `new`). 화면의 `fpLoad` 가 확인에
+  묻는 말과 글자를 그대로 두는 태그 · 비워도 남는 칸(`app/config.py` 의 `EDIT_VERBATIM_TAGS` · `EDIT_CELL_TAGS`)은 `scripts/swap.py` 가 손으로 따라간다
+- 고친 뒤 확인의 줄 · 지은 AI 가 정한 것의 줄 — 같은 파일의 `recheckDraw` · `stampSplit` · `setSplit`. 손으로 따라간다(`scripts/resolve.py` 의 `not_landed` · `decided`)
 - 갈래 표(`/api/status` 의 `providers`)의 `key_group` · `local` · `reach` · `why` — atelier `app/gateway.py` 의 `provider_rows`.
   키 묶음 이름(`KEY_GROUP_POSCO` · `KEY_GROUP_GEMINI` · `KEY_GROUP_ANTHROPIC` · Copilot 묶음 `copilot`)은 손으로 따라간다 — 저쪽이 이름을 바꾸면 「키가 어느 환경값에 드는지
   모른다」로 멈춘다. 화면이 묶음마다 키 칸을 따로 두는 것과 같은 금이다 — 묶음이 다른 갈래에는 키를 안 싣는다. 구글 묶음(「내 키로
@@ -31,13 +40,13 @@
   런타임(1.0.126-4)의 `runtime.node` 에도 앞의 이름이 CLI 와 같은 꼴로 들었다. Codex 는 `CODEX_THREAD_ID`(0.179.0 실행 파일에 든 이름),
   Claude Code 는 `CLAUDECODE=1`
 - 갈아입히기 — `/api/render` 의 `redress` 칸(atelier `app/server.py` · `app/assemble.py`). 화면의 「다른 디자인으로 교체하기」와 같은
-  칸이고, 그 문처럼 완성 HTML 통짜가 원문이 된다. 화면이 갈아입히기 중 추천을 잠그는 것과 달리 여기는 보이는 글자(`visible_text`)로
-  추천을 받는다 — 디자인을 짚지 않은 부름은 추천 없이는 고를 수 없다. 보충 원문(`supplement`)은 안 싣는다. 새 문서를 낳는 까닭은 곁의
+  칸이고, 그 문처럼 완성 HTML 통짜가 원문이 된다. 추천에는 화면의 `redressAdviseSource` 처럼 옛 옷을 걷고 구조 태그를 남긴
+  본문(`scripts/source.py` 의 `undressed`)을 준다. 보충 원문(`supplement`)은 안 싣는다. 새 문서를 낳는 까닭은 곁의
   `DESIGN.md` 가 든다
 - 원문에 박힌 그림 — atelier `app/assemble.py` 의 `fold_data_images`(박힌 `<img src="data:image/…">` 를 그림 자리표로 접는다) ·
   `_press_fig`(서버가 누른다) · `fig_tag`(지면에 앉은 그림의 표식 `data-atelier-fig` 와 메일 지면의 `width` 속성). 손으로 따라간다 —
   저쪽에는 이 자리를 가리키는 곁말이 없다. 저쪽 꼴이 바뀌어 그림이 안 접히면 `make` 가 「그림 N 장이 지면에 안 섰다」로 말한다
-  - 화면의 첨부 검수 길(`/api/doctext` · `files[]` 의 `text` · `figures` · `inspected`)은 잠긴(DRM) 문서만 쓴다 — 나머지 `--attach` 는 원본
+  - 화면의 첨부 검수 길(`files[]` 의 `text` · `figures` · `inspected`)은 잠긴(DRM) 문서만 쓴다 — 나머지 `--attach` 는 원본
     바이트만 실어 갈래와 그림 번호를 서버 하나가 매긴다. 화면이 그림을 판 폭에 맞춰 미리 누르는 걸음(`shrinkFigure`)도 없다 — 서버가 폭 `FIG_SCAN_W` 로
     누른 판이 실려 화면에서 붙인 그림보다 무겁다
 - 그림 손질 — `/api/fix/page` 의 `blocks` · `fig_sizes` · `fig_on_page` · `fig_door` · `fig_fixed` 와 `/api/fix/figures` 의 `fig_ops`
@@ -53,7 +62,7 @@
 ## 회사에서 잴 것
 
 - 사내 아뜰리에 서버(`door.DEFAULT_URL`)가 넘김 표 문 · 그림 문 · 문서 지우기 문을 든 판으로 떠 있나 — 없으면 그 명령이 404 로 거절된다
-- `door.MODEL` 로 추천 → 렌더 → 자체 점검, `fix --ask` 한 번이 걸리는 시간
+- `door.MODEL` 로 추천 → 설계 → 렌더 → 자체 점검, `fix --ask` 한 번(고친 뒤 확인까지)이 걸리는 시간
 - 사내 서버에서 `fix --figure` · `discard` 가 지은 사람의 회사 키로 열리나(서버는 키의 지문으로 주인을 가린다)
 - Copilot 앱에서 「아뜰리에로 보고서 만들어 줘」라고 시키면 키 이야기 없이 문서가 나오나
 - 한도가 0 인 회사 키로 시키면 무슨 말이 나오나 — 게이트웨이가 그때 내는 답의 꼴이 명세에 없다

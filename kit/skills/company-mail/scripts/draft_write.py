@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import pathlib
 
 import mail_people
 from draft_book import book_people, group_people
 from draft_options import options_of, show_options
-from draft_screen import put_on_screen
+from draft_screen import pictures_only, save_on_screen
 from draft_state import SAVE_UNSURE_NEXT, draft_fields, saved_fields
 from draft_tables import warn_unmeasured
 from draft_text import SIGNATURE_TAIL, after_text, has_data_image, marked_text, not_landed, show_body, without_data_images
@@ -26,10 +27,10 @@ NEW_SAVED_NEXT = ("사람이 「보내」라고 했으면 preview-send {unid} �
 BROKEN_SAVE = ("임시메일은 섰는데({unid}) 저장한 판의 글이 넣은 글과 다르다 — 글자가 깨졌거나 빠졌다. 이대로 보내지 않는다 · 같은 명령을 다시 부르지 "
                "않는다(임시메일이 하나 더 선다)\n다음: draft draft {unid} 에 같은 글을 줘 웹메일 편집 화면으로 다시 넣고, read {unid} "
                "--folder \"(Drafts)\" 로 글과 서명이 그대로인지 본다. 서명은 글을 다시 넣어도 안 고쳐진다 — 깨졌으면 사람에게 알리고 그 임시메일은 안 쓴다")
-PICTURE_LEFT = ("임시메일은 섰다({unid}) — 글 · 받는 사람 · 첨부는 들었고 그림만 못 넣었다: {why}\n다음: 같은 draft new 를 다시 부르지 않는다"
+PICTURE_LEFT = ("임시메일은 섰다({unid}) — 글 · 받는 사람 · 첨부는 들었고 그림만 못 넣었다: {why}\n다음: 같은 명령을 다시 부르지 않는다"
                 "(임시메일이 하나 더 선다). draft draft {unid} 에 {again} 만 줘 그림을 다시 넣는다 — Edge 에 못 붙었다는 까닭이면 스킬 ep-login 을 먼저 한다. 또 멈추면 사람에게 "
                 "그림 없이 보낼지 묻는다")
-PICTURE_UNSURE = ("{why}\n다음: 같은 draft new 를 다시 부르지 않는다(임시메일이 하나 더 선다) — 임시메일 {unid} 는 이미 섰다. 사람에게 알리고 read {unid} "
+PICTURE_UNSURE = ("{why}\n다음: 같은 명령을 다시 부르지 않는다(임시메일이 하나 더 선다) — 임시메일 {unid} 는 이미 섰다. 사람에게 알리고 read {unid} "
                   "--folder \"(Drafts)\" 로 지금 판을 본 뒤, 그림만 빠졌으면 draft draft {unid} 에 {again} 만 줘 다시 넣는다")
 
 
@@ -111,12 +112,23 @@ def draft_new(args, box, inbox) -> dict | None:
 
 
 def put_pictures(args, box, inbox, unid: str, plan: dict) -> dict:
-    """글만 저장한 새 메일(``unid``)에 웹메일 편집 화면으로 그림을 넣는다 — 첫 그림은 그 덩이만, 글에 박힌 그림은 글 통째로. 어디서 멈추든
-    Stop(1)이고 그 메일에 그림만 다시 넣는 걸음을 댄다 — 임시메일은 이미 서 있어, 종료 값의 걸음대로 같은 명령을 다시 부르면 하나 더 선다."""
-    inside = has_data_image(plan["html"])
-    again = " · ".join(word for word, have in (("같은 --html-file", inside), ("같은 --picture", plan["picture"])) if have)
+    """글만 저장한 새 메일(``unid``)에 웹메일 편집 화면으로 그림을 넣고 저장한 판을 낸다(``picture_plan``)."""
+    again = " · ".join(word for word, have in (("같은 --html-file", has_data_image(plan["html"])), ("같은 --picture", plan["picture"])) if have)
+    with picture_stops(unid, again):
+        return save_on_screen(args, box, inbox, picture_plan(unid, plan))
+
+
+def picture_plan(unid: str, plan: dict) -> dict:
+    """새 메일 계획의 그림을 글만 저장한 임시메일(``unid``)에 넣는 편집 화면의 계획 — 첫 그림은 그 덩이만, 글에 박힌 그림은 글 통째로."""
+    return pictures_only(unid, html=plan["html"] if has_data_image(plan["html"]) else None, picture=plan["picture"], stood=plan["html"])
+
+
+@contextlib.contextmanager
+def picture_stops(unid: str, again: str):
+    """그림을 넣다 어디서 멈추든 Stop(1)이고 그 메일에 그림만 다시 넣는 걸음(``again`` — 그때 줄 인자)을 댄다 — 임시메일은 이미 서 있어,
+    종료 값의 걸음대로 같은 명령을 다시 부르면 하나 더 선다."""
     try:
-        return put_on_screen(args, box, inbox, unid, html=plan["html"] if inside else None, picture=plan["picture"], stood=plan["html"])
+        yield
     except HandStopped as stop:
         raise Stop(EXIT_FAIL, PICTURE_LEFT.format(unid=unid, why=stop.hand_said, again=again), stepped=True) from stop
     except Stop as stop:

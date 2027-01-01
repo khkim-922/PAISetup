@@ -35,6 +35,10 @@ DECISION = re.compile(r"(?:^|/)(?:decisions|adr)/(\d+)-")      # 결정 기록 �
 NAMES_CACHE = "code-impact-names.txt"      # graph.json 곁 — 자리가 하나로 좁혀지는 함수 · 클래스의 이름. 검색마다 큰 그래프를 안 열게 한다
 DRIVE = re.compile(r"^/([A-Za-z])(?=/)")      # Git Bash 의 드라이브 꼴 — /c/… 는 C:/… 다
 CODE_PATH = re.compile(r"[/\\]|\.(?:py|js|mjs|sh|ps1)\b")
+TELLING = 12         # 고치는 글의 조각이 이 글자 수를 넘어야 파일에서 자리를 짚는다 — 짧은 것은 아무 데나 맞는다
+QUOTED = re.compile(r"""('''|\"\"\"|['"])(.+?)(?<!\\)\1""", re.S)
+SED_OLD = re.compile(r"[\d,$]*s([/|#,@])((?:\\.|(?!\1).)+)\1")      # sed 의 바꾸기 — 둘째 묶음이 옛 글이다
+UNQUOTE = {r"\n": "\n", r"\t": "\t", r"\'": "'", r'\"': '"', r"\\": "\\"}
 
 
 def slashed(text: object) -> str:
@@ -163,9 +167,9 @@ def tree(web: Web, start: str, root: Path, at: Path, args: argparse.Namespace) -
     return "\n".join(out)
 
 
-def named(path: Path, graphs: dict) -> Path | None:
+def named(path: Path, graphs: dict, here: Path | None = None) -> Path | None:
     """이름이나 끝쪽 경로만 준 파일의 온전한 자리 — 그래프에 그렇게 끝나는 파일이 없으면 None, 여럿이면 ``LookupError``."""
-    at, tail = graph_of(Path.cwd() / "x"), "/" + path.as_posix().removeprefix("./")
+    at, tail = graph_of((here or Path.cwd()) / "x"), "/" + path.as_posix().removeprefix("./")
     files = {slashed(n.get("source_file")) for n in loaded(at, graphs)["nodes"]} if at else set()
     hits = sorted(f for f in files if ("/" + f).endswith(tail))
     if len(hits) > 1:
@@ -331,6 +335,44 @@ def asked(words: list[str], place: Path, graphs: dict) -> dict[str, str]:
         return {}
     web, args = Web(loaded(at, graphs)), argparse.Namespace(depth=1, up=True, down=False, all=False, brief=True)
     return {w: "\n".join(tree(web, i, at.parent.parent, at, args) for i in found) for w in hits if (found := pieces(web, "", w, 0))}
+
+
+def touched(text: str, rows: list[str], script: bool = True) -> set[int]:
+    """고치는 글(``text``)이 대는 줄들 — 그 글에 통째로 들었거나 조각을 품은, 이 파일에 하나뿐인 줄. 흔한 줄은 안 고치는 함수까지 짚는다.
+    조각은 스크립트면 따옴표 안의 글(sed 의 바꾸기면 옛 글)이고, 아니면 그 글의 줄이다."""
+    count = Counter(row.strip() for row in rows)
+    hits = {n for n, row in enumerate(rows, 1) if len(row.strip()) >= TELLING and count[row.strip()] == 1 and row.strip() in text}
+    for said in [said for _, said in QUOTED.findall(text)] if script else [text]:
+        if script and (old := SED_OLD.match(said)):
+            said = re.sub(r"\\(\W)", r"\1", old[2])
+        for part in (re.sub(r"""\\[nt'"\\]""", lambda m: UNQUOTE[m[0]], said) if script else said).split("\n"):
+            at = [n for n, row in enumerate(rows, 1) if part.strip() in row] if len(part.strip()) >= TELLING else []
+            hits.update(at if len(at) == 1 else ())
+    return hits
+
+
+def changing(text: str, files: list[str], places: list[Path], graphs: dict, script: bool = True) -> dict[str, str]:
+    """고치려는 글이 닿는 함수마다 {``파일::이름``: 부르는 쪽 한 단} — 부르는 쪽이 많은 것부터. 훅이 고치는 순간에 붙인다.
+    ``files`` 는 그 글이 적은 파일 이름이고 ``places`` 의 폴더에서, 없으면 그래프에서 끝쪽 경로로 찾는다. 부르는 쪽이 없는 함수와 맨 위의 줄은 뺀다."""
+    out, webs, args = [], {}, argparse.Namespace(depth=1, up=True, down=False, all=False, brief=True)
+    for name in dict.fromkeys(files):
+        path = next((p for at in places if (p := at / name).is_file()), None)
+        try:
+            path = (path or named(Path(slashed(name)), graphs, places[-1]) or Path()).resolve()
+        except LookupError:
+            continue
+        if not path.is_file() or not (at := graph_of(path)):
+            continue
+        root = at.parent.parent
+        rel, rows = path.relative_to(root).as_posix(), path.read_text(encoding="utf-8", errors="replace").splitlines()
+        if lines := touched(text, rows, script):
+            if at not in webs:
+                web = Web(loaded(at, graphs))
+                webs[at] = web, Holders(web, root)
+            web, holders = webs[at]
+            out += [(len(web.up[i]), f"{rel}::{web.name(i)}", tree(web, i, root, at, args))
+                    for i in dict.fromkeys(holders.of(rel, n) for n in sorted(lines)) if i in web.up and web.up[i] and not web.whole(i)]
+    return {key: said for _, key, said in sorted(out, key=lambda row: -row[0])}
 
 
 def steps(text: str) -> int:

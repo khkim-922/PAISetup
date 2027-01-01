@@ -16,6 +16,7 @@ from __future__ import annotations
 import functools
 import threading
 import time
+from collections.abc import Callable
 
 import agent_settings as S
 import dispatch_app as W
@@ -138,9 +139,8 @@ class Minutes:
                 self._fails(key, str(e))
                 self._voice.say(ask["room"], NOT_BUILT.format(owner=owner_name()), alone=True)
             return
-        B.put(B.MADE, key, state=B.GAVE)
         left = LEFT_OUT.format(names=" · ".join(mail.unreached)) if mail.unreached else ""
-        self._tells(TOLD_READY.format(title=title(ask["room"]), n=len(mail.to), left=left, lost=A.unseen(made.lost), text=text))
+        self._tells(TOLD_READY.format(title=title(ask["room"]), n=len(mail.to), left=left, lost=A.unseen(made.lost), text=text), lambda: B.put(B.MADE, key, state=B.GAVE))
 
     def _builds(self, key: str, ask: dict) -> N.Made:
         calls = [call.id for call in _calls(ask, shelf.read()) if call.state == "ready"]
@@ -156,16 +156,16 @@ class Minutes:
         except Exception as e:  # noqa: BLE001 — 무엇이 나든 기다리는 사람이 안다
             said, folder, state = I.failed(key, str(e)), "", B.NOT_GIVEN
         if not self._over.is_set():
-            I.done(key, since, state, folder)
-            self._tells(said)
+            self._tells(said, lambda: I.done(key, since, state, folder))
 
     def _fails(self, key: str, why: str) -> None:
         folder = B.rows(B.MADE).get(key, {}).get("folder", "")
         B.put(B.MADE, key, state=B.NOT_GIVEN)
         self._tells(I.NOT_MADE.format(title=title(B.rows(B.ASKS)[key]["room"]), why=why) + (MADE.format(folder=folder) if folder else ""))
 
-    def _tells(self, text: str) -> None:
-        self._voice.say(R.SELF_CHAT, text)
+    def _tells(self, text: str, told: Callable[[], None] = lambda: None) -> None:
+        """켠 사람에게 말하고, 올린 뒤에 끝났다고 적는다(``told``) — 로그인이 끊겨 들고 기다리다 꺼지면 다시 뜬 손이 지어 드린다."""
+        self._voice.say(R.SELF_CHAT, text, went=lambda ids, wrong: told() if last_at(ids, wrong) or not self._voice.closing() else None)
 
     # ── 멈추기 ─────────────────────────────────────────────────────────────
 

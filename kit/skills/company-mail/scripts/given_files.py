@@ -27,7 +27,12 @@ def read_body(args, word: str) -> tuple[str, str, bool]:
         if is_document(raw):
             return raw, text, True
         return f'<div style="{BODY_STYLE}">{raw}</div>', text, True
-    return f'<div style="{BODY_STYLE}">' + html_lib.escape(raw).replace("\n", "<br>") + "</div>", raw, False
+    return plain_html(raw), raw, False
+
+
+def plain_html(text: str) -> str:
+    """평문을 메일 글로 — 줄바꿈을 살리고 기본 모양(``BODY_STYLE``)으로 감싼다."""
+    return f'<div style="{BODY_STYLE}">' + html_lib.escape(text).replace("\n", "<br>") + "</div>"
 
 
 def floor_text(name: str, lead: str) -> str:

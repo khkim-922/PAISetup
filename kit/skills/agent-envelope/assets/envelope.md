@@ -23,7 +23,7 @@ whether its receiver gets their text ahead of the prompt or reads the path.>
   absence ("X is missing", "there is no Y yet") — say where you looked, or a lane builds a second one beside the one that exists>
 - Finished form: <one or two lines — what the person sees and does when the whole work is done, at the level people
   customarily expect of a finished one. Not a list of parts: the parts are the lane's to recall and propose. When the source
-  issue opens with its top section (「완성형」 or 「다 됐을 때」 — skill issue-write §2), take it from there. Copy this line
+  issue opens with its top section (「완성형」 or 「다 됐을 때」 — skill issue-write, `assets/survey.md`), take it from there. Copy this line
   verbatim into every lane of the same work>
 - Owner's words: <what the owner said about this work, verbatim and in their language — the wish and the complaint. Your
   reading of them goes after, marked as yours. The owner said nothing on it: write "none">

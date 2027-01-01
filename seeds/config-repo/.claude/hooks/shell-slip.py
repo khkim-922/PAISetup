@@ -31,6 +31,9 @@
   안 붙인다: 그래프가 없는 저장소 · 그래프가 모르는 파일.
   글자로 찾는 순간(grep · rg · git grep · Select-String · Grep 도구)에는 찾는 말에 든 함수 · 클래스마다 부르는 쪽 한 단을 붙인다. 글은 같은 스킬의
   `graph_look.py` 가 짓는다. 이름마다 한 번이고 한 명령에 NEAR_NAMES 개까지다. 안 붙인다: 정의가 여러 곳인 흔한 이름 · 앞 명령의 출력을 거르는 grep.
+  고치는 순간(heredoc · sed -i 로 코드 파일을 고치는 명령 · Edit 도구)에는 그 글이 닿는 함수마다 부르는 쪽 한 단을 붙인다 — 읽거나 찾을 때 붙은 글은 고칠 때쯤
+  멀리 있거나 압축으로 사라졌다. 함수마다 한 번이고 한 명령에 NEAR_NAMES 개까지이며, 넘는 것은 이름만 댄다. 못 본다: 파일로 지어 둔 스크립트가 고치는 것 ·
+  맨 위의 상수 · 부르는 쪽이 그래프에 없는 함수.
 덧말 둘 — 스킬이 걸릴 순간을 사실로 댄다. 스킬 본문은 옮기지 않는다(요약이 붙으면 그 요약이 스킬을 대신한다).
   map — 셸로 코드 파일을 읽는다: 읽는 명령(CODE_READERS)의 파일 인자가 코드 파일이다. 안 건다: 코드 파일을 돌리거나 담거나 쓰는 명령 ·
     grep 의 찾는 말에만 든 파일 이름.
@@ -131,14 +134,18 @@ GIVEN_LIMIT = 48000                              # 낸 표지 파일의 글자 �
 NEAR_HAND = 'skills/code-impact/scripts/graph_look.py'   # Claude 홈 아래의 자리 — 이웃 글과 이름의 답을 짓는 손
 NEAR_FILES = 3                                   # 한 명령에 이웃을 붙이는 파일 수
 NEAR_NAMES = 3                                   # 한 명령에 부르는 쪽을 붙이는 이름 수
+REST_NAMES = 8                                   # 그 수를 넘은 함수 가운데 이름을 대는 수
 SEARCHERS = {SH: ('grep', 'rg', 'egrep'), PS: ('select-string', 'sls', 'rg')}
 PATTERN_VALUE = ('-e', '--regexp', '-pattern')   # 찾는 말을 값으로 받는 선택
 REGEX_ESCAPE = re.compile(r'\\[A-Za-z]')         # `\b` · `\s` — 뒤 낱말에 글자가 붙지 않게 먼저 걷는다
+CODE_NAME = re.compile(r'[\w./~:\\-]+\.(?:py|js|mjs|sh|ps1)\b', re.I)   # 명령 글에 적힌 코드 파일 이름
 SEARCH_NAME = re.compile(r'[A-Za-z_][\w-]{3,}')
 NOTE_NAMES = ('%s\n찾는 이름을 부르는 쪽이다(정의가 여러 곳인 이름과 넷째 이름부터는 안 붙였다). 이 일과 상관있는 자리인지는 읽고 가른다. 상수 · 환경변수 · 파일 · '
               '스킬까지 어떤 이름이든 sh "%s" look <이름> 한 번이 쓰는 함수 · 설정 · 글 · 이웃 저장소를 함께 낸다(더 넓히려면 --depth 2).')
 NOTE_NEAR = ('%s\n고치기 전에 — 하려는 일을 이미 하는 조각이 위에 있는지부터 본다. 고칠 함수가 정해지면 sh "%s" look "<파일>:<줄>" 로 '
              '그 함수를 부르는 줄과 기대는 것만 본다(1 초 안 · 한 단 더 넓히려면 --depth 2).')
+NOTE_EDIT = ('%s\n지금 고치는 함수를 부르는 쪽이다. 이름 · 인자 · 내는 값 · 동작이 바뀌면 이 자리들을 열어 함께 맞춘다 — 같은 까닭으로 함께 고칠 자리인지는 읽고 가른다. '
+             '더 넓히려면 sh "%s" look "<파일>:<줄>" --up --depth 2.')
 NOTE_MAP = ('이 %s에서 셸로 코드를 읽는 첫 자리다.%s 함수 · 클래스가 어디 정의되고 누가 부르나를 줄 번호로 먼저 잡는 길은 '
             '스킬 code-impact 에 있다 — 본문은 이 줄에 옮기지 않았다.')
 NOTE_RULE = (' 코드 룰(%s)은 파일 도구가 코드를 열 때 실리는 글이라 셸 읽기로는 대개 안 실리고, cd 로 시작하는 명령이면 거의 안 실린다 — '
@@ -902,12 +909,29 @@ def claude_home():
     return os.environ.get('CLAUDE_CONFIG_DIR') or os.path.expanduser('~/.claude')
 
 
+def edit_of(hook_input, cwd):
+    """코드를 고치는 부름이면 (고치는 글, 그 글이 적은 코드 파일 이름들, 이름을 풀 폴더들, 스크립트 글인가) — 아니면 None."""
+    tool_input, tool = hook_input['tool_input'], hook_input.get('tool_name')
+    if tool == 'Edit':
+        return str(tool_input.get('new_string') or ''), [str(tool_input.get('file_path') or '')], [cwd], False
+    command, dialect = str(tool_input.get('command') or ''), TOOL_DIALECT.get(tool, SH)
+    if tool in ('Read', 'Grep') or not ('<<' in command or 'sed -i' in command):
+        return None
+    places = [cwd, *(at for _, _, at, _ in segs_of(command, dialect, cwd) if '$' not in at and GROUP not in at)]
+    # 겹친 구분 글자를 줄인다 — 글자열 안의 `\\\\` 로 시작하는 이름을 그대로 열면 윈도가 망의 서버를 찾느라 몇 초를 멈춘다
+    names = [re.sub(r'[\\/]+', '/', name) for name in CODE_NAME.findall(command)]
+    return command, [local_path(name if os.name != 'nt' or MSYS_DRIVE.match(name) else name.lstrip('/')) for name in names], list(dict.fromkeys(places)), True
+
+
 def near_notes(hook_input, who, given):
-    """처음 읽는 코드 파일마다 · 처음 찾는 이름마다 (글, 그 표지, 이름인가) — 이웃이 없는 파일은 글이 빈다. 손이 없거나 그래프를 못
+    """처음 읽는 코드 파일마다 · 처음 찾는 이름마다 · 처음 고치는 함수마다 (글, 그 표지, 감쌀 말) — 이웃이 없는 파일은 글이 빈다. 손이 없거나 그래프를 못
     읽으면(다시 짓는 중이다) 표지 없이 건너뛰어 다음에 다시 본다."""
     tool_input, tool = hook_input['tool_input'], hook_input.get('tool_name')
     cwd, paths, sought = str(hook_input.get('cwd') or os.getcwd()), [], []
-    if tool == 'Read':
+    editing = edit_of(hook_input, cwd)
+    if tool == 'Edit':
+        pass
+    elif tool == 'Read':
         paths = [str(tool_input.get('file_path') or '')]
     elif tool == 'Grep':
         sought = [(w, cwd) for w in names_in(str(tool_input.get('pattern') or ''))]
@@ -925,7 +949,7 @@ def near_notes(hook_input, who, given):
         names.setdefault(at, {})['%s:name=%08x' % (who, zlib.crc32(w.encode('utf-8')))] = w
     names = {at: {m: w for m, w in found.items() if m not in done} for at, found in names.items()}
     hand = os.path.join(claude_home(), NEAR_HAND)
-    if not (set(marks) - done or any(names.values())) or not os.path.isfile(hand):
+    if not (set(marks) - done or any(names.values()) or editing) or not os.path.isfile(hand):
         return []
     spec = importlib.util.spec_from_file_location('graph_look', hand)
     graph_look = importlib.util.module_from_spec(spec)
@@ -937,13 +961,23 @@ def near_notes(hook_input, who, given):
         met = graph_look.met(list(fresh.values()), graphs)
     except (OSError, ValueError, KeyError):
         met = {}
-    out += [(met[p], mark, False) for mark, p in fresh.items() if p in met]
+    out += [(met[p], mark, NOTE_NEAR) for mark, p in fresh.items() if p in met]
     for at, found in names.items():
         try:
             said = graph_look.asked(list(found.values()), pathlib.Path(at).resolve(), graphs)
         except (OSError, ValueError, KeyError):
             continue
-        out += [(said[w], mark, True) for mark, w in found.items() if w in said][:NEAR_NAMES]
+        out += [(said[w], mark, NOTE_NAMES) for mark, w in found.items() if w in said][:NEAR_NAMES]
+    if editing:
+        text, files, places, script = editing
+        try:
+            hit = graph_look.changing(text, files, [pathlib.Path(p) for p in places], graphs, script)
+        except (OSError, ValueError, KeyError):
+            hit = {}
+        fresh = [(said, mark, key) for key, said in hit.items() if (mark := '%s:edit=%08x' % (who, zlib.crc32(key.encode('utf-8')))) not in done]
+        out += [(said, mark, NOTE_EDIT) for said, mark, _ in fresh[:NEAR_NAMES]]
+        if rest := [key for _, _, key in fresh[NEAR_NAMES:]]:
+            out.append(('함께 고치는 다른 함수 %d — %s' % (len(rest), ' · '.join(rest[:REST_NAMES])), '', NOTE_EDIT))
     return out
 
 
@@ -993,12 +1027,12 @@ def give_notes(hook_input, kinds, who, given):
     near = near_notes(hook_input, who, given) if 'near' in kinds else []
     if notes or near:
         try:
-            mark_given(given, [mark for _, mark in notes] + [mark for _, mark, _ in near])
+            mark_given(given, [mark for _, mark in notes] + [mark for _, mark, _ in near if mark])
         except OSError:
             return ''
     hand = os.path.join(claude_home(), NEAR_HAND).replace('\\', '/').replace('graph_look.py', 'graph.sh')
-    pictures = [note % ('\n\n'.join(texts), hand) for note, named in ((NOTE_NEAR, False), (NOTE_NAMES, True))
-                if (texts := [text for text, _, is_name in near if text and is_name == named])]
+    pictures = [note % ('\n\n'.join(texts), hand) for note in (NOTE_EDIT, NOTE_NEAR, NOTE_NAMES)
+                if (texts := [text for text, _, kind in near if text and kind is note])]
     return '\n\n'.join(t for t in (' '.join(text for text, _ in notes), *pictures) if t)
 
 

@@ -23,7 +23,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I 로 돌�
 import agent_beside  # noqa: E402,F401 — 곁에 깔린 스킬의 자리를 sys.path 에 넣는다
 import agent_desk as DK  # noqa: E402
 import agent_enroll as E  # noqa: E402
-import agent_entrance as EN  # noqa: E402
+import agent_doorway as EN  # noqa: E402
 import agent_face as F  # noqa: E402
 import agent_home as H  # noqa: E402
 import agent_icon as I  # noqa: E402
@@ -57,7 +57,8 @@ NAME_ASK = "에이전트를 무엇이라고 부를까요? 원하시는 이름을
 STYLE_ASK = """이름만 지으셔도 에이전트가 이름에 어울리게 말합니다. 더 꾸미고 싶으시면 원하시는 것만 알려 주세요. 안 정하셔도 되고, 나중에 언제든 말로 바꾸실 수 있습니다.
 - 성격과 특징: 어떤 인물인지, 말투와 말버릇, 나를 부르는 호칭. 예: 「무뚝뚝하지만 일은 확실한 집사, 나를 대장님이라고 불러 줘」
 - 소환 대사: 에이전트가 방에 들어올 때 하는 첫마디
-- 소환 그림: 들어올 때 보이는 짧은 애니메이션. 장면을 말씀하시면 그려 드리거나 웹에서 어울리는 GIF 를 찾아 드리고, 갖고 계신 GIF 도 됩니다"""
+- 소환 그림: 들어올 때 보이는 짧은 애니메이션. 장면을 말씀하시면 그려 드리거나 웹에서 어울리는 GIF 를 찾아 드리고, 갖고 계신 GIF 도 됩니다
+- 퇴장 대사와 퇴장 그림: 방에서 나갈 때 하는 끝인사와 짧은 애니메이션"""
 TAKEN_ASK = "「{name}」은 {who}의 에이전트가 이미 쓰는 이름입니다. 같은 이름이면 부르실 때 둘이 함께 답합니다. 다른 이름을 하나 정해 주세요"
 HOW = "에이전트와의 1:1 채팅에 그냥 적으시면 된다. 보내신 방에서는 「!{name} 할 말」로 부르시고, 아직 안 보내신 방에서는 「!{name} 소환」으로 부르신다"
 ONLY_SENT = "방에서는 보낸 에이전트만 듣는다 — 보내려면 dispatch send 다. on 에 방을 대는 것은 off 로 끈 방을 다시 켤 때뿐이다"
@@ -170,16 +171,16 @@ def _stopped() -> bool:
 
 
 def cmd_restart(a, cut: bool = True) -> dict:
-    """``cut`` 이면 하던 일이 곧 안 끝날 때 끊고 바꾼다 — 파견의 대화 안에서 부르면 그 대화가 제 손을 끊게 되니 기다린다."""
+    """하던 일이 곧 안 끝나면 끊고 바꾼다 — ``cut`` 이 거짓이면 답을 만드는 중에는 안 끊고, 파견의 대화 안에서 부르면 그 대화가 제 손을 끊게 되니 기다리기만 한다."""
     if not W.wanted():
         raise R.Refused(E.not_yet() if W.on() else "켜져 있지 않다 — on 으로 켠다")
     changed = True
     if not W.watching():
         W.start()
-    elif cut and not os.environ.get(DT.WHO):
-        changed = W.replace(W.START_S + STOP_S)
-    else:
+    elif os.environ.get(DT.WHO):
         changed = W.anew(W.START_S + STOP_S)
+    else:
+        changed = W.replace(W.START_S + STOP_S, spare=not cut)
     old = F.shown("").get("old_rooms")      # 방에 선 이름 · 아이콘 · 카드는 손을 바꿔 띄워도 그대로다
     steps = [NEW_TALKS if changed else STILL_BUSY, E.OLD_ROOMS if old else ""]
     return {"ok": True, "watching": W.stands(), "changed": changed, "wakes": V.said(V.hang()), **({"old_rooms": old} if old else {}), "next": ". ".join(filter(None, steps))}
@@ -187,7 +188,7 @@ def cmd_restart(a, cut: bool = True) -> dict:
 
 def cmd_adopt() -> int:
     """설치와 세션 시작 훅이 새 판을 놓은 뒤 부른다 — 켜 둔 에이전트를 새 판으로 바꿔 띄우고 끝 줄 하나(``[Teams 에이전트 — …]``)를 낸다. 켠 데가 없으면 아무 말도 없다. 지금 못 바꾸는
-    것은 실패가 아니다: 하던 일을 끊지 않으려 남겨 둔 것이라 그렇다고 말한다."""
+    것은 실패가 아니다: 만들던 답을 끊지 않으려 남겨 둔 것이라 그렇다고 말한다."""
     if not W.on():
         return EXIT_OK
     if not H.registered():
@@ -246,11 +247,11 @@ def cmd_status(a) -> dict:
     except FileNotFoundError:
         tail = []
     return {"ok": True, "watching": W.watching(), "wakes": V.hung(), "name": S.named(cfg), "ai": A.now(), "dispatches": DC.listed(B.every()),
-            "off": S.off_rooms(cfg), "mine": cfg.get("mine", ""), "entrance": EN.told(EN.kept("")), "face": F.shown(""), **E.parked(), **({"login": G.check().say()} if W.on() else {}), "log": tail}
+            "off": S.off_rooms(cfg), "mine": cfg.get("mine", ""), EN.COMES: EN.told(EN.kept("", EN.COMES)), EN.GOES: EN.told(EN.kept("", EN.GOES)), "face": F.shown(""), **E.parked(), **({"login": G.check().say()} if W.on() else {}), "log": tail}
 
 
 def cmd_wake(a) -> dict:
-    """(로그인할 때 작업이 부른다) 켜 두었으면 손을 다시 띄우고 답할 수 있나 본다 — 못 하면 PC 의 화면에 까닭을 띄운다."""
+    """(작업이 부른다) 켜 두었으면 손을 다시 띄운다. 로그인한 뒤 첫 판만 답할 수 있나까지 보고, 못 하면 PC 의 화면에 까닭을 띄운다 — 되풀이 판은 사람이 없는 밤에도 돌아 창을 안 띄운다."""
     if a.dry_run:
         print(V.task_xml())
         return {"ok": True}
@@ -260,6 +261,11 @@ def cmd_wake(a) -> dict:
             W.step_aside()
         V.take_down()
         return {"ok": True, "watching": False}
+    if not V.first_here():
+        if not W.watching() and V.may_revive():
+            S.note("wake again")
+            W.start()
+        return {"ok": True, "watching": W.watching()}
     watching = W.started()
     for n in range(BACK_TRIES):
         window = n + 1 >= QUIET_TRIES
@@ -295,7 +301,7 @@ def parser() -> argparse.ArgumentParser:
     off = sub.add_parser("off", help="방을 안 주면 다 끈다. 주면 그 방만 — 보낸 에이전트가 거기서 안 듣고, 그 방의 회의에는 회의록도 안 여쭌다")
     off.add_argument("room", nargs="?")
     sub.add_parser("restart", help="지켜보는 손을 새 판으로 바꿔 띄운다 — 설정은 그대로다. 하던 일이 곧 안 끝나면 끊고, 끊긴 차례는 새 판이 다시 한다. 스킬을 새 판으로 바꾼 뒤에 부른다")
-    sub.add_parser("adopt", help="(설치와 세션 시작 훅이 부른다) 켜 두었으면 하던 일을 마치는 대로 새 판으로 바꾸고 끝 줄 하나를 낸다")
+    sub.add_parser("adopt", help="(설치와 세션 시작 훅이 부른다) 켜 두었으면 만들던 답을 마치는 대로 새 판으로 바꾸고 끝 줄 하나를 낸다")
     DC.fill(sub.add_parser("dispatch", help="방에 에이전트를 보내고 · 조건을 바꾸고 · 말을 전하고 · 거두고 · 어디에 누가 있나 본다"))
     ai = sub.add_parser("ai", help="쓰는 AI 를 바꾼다 — 일일 보고도 함께 바뀐다")
     ai.add_argument("which", choices=sorted(A.SIDES), help="copilot — 회사 Copilot · api — 회사 API 나 쓰시는 Claude")
@@ -310,7 +316,7 @@ def parser() -> argparse.ArgumentParser:
     E.fill(sub)
     sub.add_parser("status", help="켠 데 · 손이 도는가 · 무엇으로 도나 · 파견들 · 지난 일")
     sub.add_parser("watch", help="(on 이 띄운다) 새 글을 지켜본다")
-    wake = sub.add_parser("wake", help="(로그인할 때 작업이 부른다) 켜 두었으면 다시 띄운다")
+    wake = sub.add_parser("wake", help="(작업이 로그인할 때와 몇 분마다 부른다) 켜 두었으면 다시 띄운다")
     wake.add_argument("--dry-run", action="store_true", help="걸 작업의 정의만 보인다")
     return p
 
@@ -321,14 +327,14 @@ def main(argv: list[str] | None = None) -> int:
         return W.watch()
     if a.cmd == "adopt":
         return cmd_adopt()
-    run = {"on": cmd_on, "off": cmd_off, "restart": cmd_restart, "ai": cmd_ai, "tune": cmd_tune, "minutes": cmd_minutes, "desk": cmd_desk, "icon": E.cmd_icon, "entrance": E.cmd_entrance, "dispatch": cmd_dispatch, "face": E.cmd_face, "status": cmd_status, "wake": cmd_wake}[a.cmd]
+    run = {"on": cmd_on, "off": cmd_off, "restart": cmd_restart, "ai": cmd_ai, "tune": cmd_tune, "minutes": cmd_minutes, "desk": cmd_desk, "icon": E.cmd_icon, "entrance": E.cmd_entrance, "farewell": E.cmd_farewell, "dispatch": cmd_dispatch, "face": E.cmd_face, "status": cmd_status, "wake": cmd_wake}[a.cmd]
     try:
         out = run(a)
     except (R.Refused, Failed) as e:
         ask = {}
         if isinstance(e, Asks):
             first = {"guide": e.guide} if e.guide else {}
-            ask = {**first, "ask": e.ask, "next": f"{'guide 를 줄이지 말고 통째로 보인 뒤 ' if first else ''}이 물음을 한 번에 여쭙고(이름은 사람이 스스로 짓는다 — 본보기나 고를 후보를 대지 않는다), 답을 --alias · --style(성격과 특징 — 안 정하셨으면 빈 글) · --ai 로 주어 다시 부른다. 소환 대사나 그림을 말씀하셨으면 켠 다음에 바로 agent-face.md 의 「소환 대사와 소환 그림」 대로 정해 둔다"}
+            ask = {**first, "ask": e.ask, "next": f"{'guide 를 줄이지 말고 통째로 보인 뒤 ' if first else ''}이 물음을 한 번에 여쭙고(이름은 사람이 스스로 짓는다 — 본보기나 고를 후보를 대지 않는다), 답을 --alias · --style(성격과 특징 — 안 정하셨으면 빈 글) · --ai 로 주어 다시 부른다. 소환 · 퇴장의 대사나 그림을 말씀하셨으면 켠 다음에 바로 agent-face.md 의 「소환과 퇴장의 대사 · 그림」 대로 정해 둔다"}
         print(json.dumps({"ok": False, "error": f"{e} {getattr(e, 'detail', '')}".strip(), **ask}, ensure_ascii=False))
         return EXIT_ARGS
     except T.CacheError as e:

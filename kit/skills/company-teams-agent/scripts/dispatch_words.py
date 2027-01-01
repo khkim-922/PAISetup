@@ -101,11 +101,11 @@ OFFER = """{intro}
 
 {owner} 님, 이대로 시작할까요? 「응」 하시거나, 고칠 점을 이 글에 답장해 주세요."""
 PLAN = """「{room}」에 「{name}」을 이렇게 보내려고 합니다.
-- 맡을 일: {role}{enters}
+- 맡을 일: {role}{enters}{goes}
 {rows}
 
 이대로 보낼까요? 「응」 하시거나, 고칠 점을 말씀해 주세요."""
-ENTERS = "\n- 들어가며: {what}"      # 켠 사람이 정해 둔 소환 대사와 그림
+ENTERS, LEAVES = "\n- 들어가며: {what}", "\n- 나가며: {what}"      # 켠 사람이 정해 둔 대사와 그림
 HAS, LACKS = "갖고 가는 것", "빼고 가는 것"
 ALL_OPEN = f"- 기능: {MINE}이 쓰는 그대로 다 갖고 갑니다. 표는 에이전트가 읽고 지키는 약속입니다"
 HEADS = (("누가", "바로 해 드리는 것", f"{MINE}께 먼저 여쭙는 것"), ("---",) * 3, (MINE, "시키시는 것", "로그인 · 보내기처럼 늘 확인받는 것"))
@@ -165,10 +165,10 @@ def offer(sheet: Sheet, owner: str, has: str, lacks: str, there: There) -> str:
     return OFFER.format(intro=sheet.intro or sheet.role, rows=_terms(sheet, owner, has, lacks, there), owner=owner)
 
 
-def plan(sheet: Sheet, owner: str, has: str, lacks: str, there: There, enters: str) -> str:
-    """보내기 전에 켠 사람에게 1:1 채팅에서 보이는 글. ``enters`` 는 방에 들어가며 올릴 것의 말 — 없으면 ""."""
+def plan(sheet: Sheet, owner: str, has: str, lacks: str, there: There, enters: str, goes: str) -> str:
+    """보내기 전에 켠 사람에게 1:1 채팅에서 보이는 글. ``enters`` · ``goes`` 는 방에 들어가며 · 나가며 올릴 것의 말 — 없으면 ""."""
     rows = _terms(sheet, owner, has, lacks, there)
-    return PLAN.format(room=sheet.room, name=sheet.name, role=sheet.role or NOTHING, enters=enters and ENTERS.format(what=enters), rows=rows if sheet.fenced else f"{ALL_OPEN.replace(MINE, f'{owner} 님')}\n{rows}")
+    return PLAN.format(room=sheet.room, name=sheet.name, role=sheet.role or NOTHING, enters=enters and ENTERS.format(what=enters), goes=goes and LEAVES.format(what=goes), rows=rows if sheet.fenced else f"{ALL_OPEN.replace(MINE, f'{owner} 님')}\n{rows}")
 
 
 def table(sheet: Sheet, there: There) -> str:

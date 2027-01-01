@@ -23,7 +23,7 @@ DEFAULT_MODE = "mail"              # 아뜰리에의 「문서형태」 — 메�
 DECK_MODE = "deck"                 # 아뜰리에의 「장표형태」 — A4 가로 장을 한 장씩 넘기는 지면. 서버가 같은 판을 PDF 로도 낸다
 DECK_TALL_MODE = "deck-tall"      # 그 장을 세로로 — 아래로 이어 읽는 지면. 추천이 내용을 보고 짚거나 사람이 고른다
 MODE_SEP = "-"                     # 모드 낱말의 몸통과 단을 잇는 글자 — atelier `config.MODE_SEP`
-AUTO_MODE = "auto"                 # 추천이 고른 지면을 따른다 — 화면의 「알아서 만들기」와 같은 길. 첨부로 붙일 판에 쓴다
+AUTO_MODE = "auto"                 # 추천이 고른 지면을 따른다 — 화면의 「알아서 끝까지」와 같은 길. 첨부로 붙일 판에 쓴다
 # 추천 줄의 지면 칸 → 모드 — atelier `app/config.py` 의 `MODE_NAMES` 를 뒤집은 손사본(SOURCES.md 「빌린 것」)
 ADVICE_PAGE = {"웹": "web", "메일": "mail", "장표": DECK_MODE, "세로장표": DECK_TALL_MODE}
 AUTO_FALLBACK = "web"              # 추천이 지면을 안 짚었을 때 — auto 는 브라우저로 여는 판에 쓰니 웹페이지다
@@ -33,6 +33,11 @@ NEAR_CUTOFF = 0.4                  # 가까운 후보로 칠 닮음(difflib 비�
 # 저쪽 지시문 · 정규식이 바뀌면 여기도 고친다
 ADVICE_ROW = re.compile(r"^\s*추천\s*[:：]\s*([^|｜]+?)\s*[|｜]\s*(?:(" + "|".join(map(re.escape, ADVICE_PAGE))
                         + r")\s*[|｜]\s*)?(.+?)\s*$")
+ADVICE_DIAL = re.compile(r"^\s*변형\s*[:：]\s*(\S+)", re.M)   # 추천이 글을 보고 정한 원문구조 — 저쪽 `autoDial` 과 같은 줄이다
+# 고친 뒤 확인의 줄 — 「확인|경고: <부탁 — 판정> | <근거>」. 저쪽 `recheckDraw` 의 손사본
+RECHECK_ROW = re.compile(r"^\s*(확인|경고)\s*:\s*(.+?)\s*\|\s*(.+)$", re.M)
+STAMP_NOTE = re.compile(r"\n\*\*\[?Atelier[’']s Note\]?\*\*\s*\n(.*)\Z", re.S | re.I)   # 지은 AI 의 말에서 사람에게 하는 칸 — 저쪽 `stampSplit`
+CELL = re.compile(r"\s\|\s(?![^「]*」)")   # 그 칸의 가름 — 「 」 안의 막대는 옮겨 온 글자다
 SEATED_FIGURE = re.compile(rb'\bdata-atelier-fig="(\d+)"')   # 지면에 앉은 그림의 표식 — atelier `assemble.fig_tag`
 FIGURE_SPEC = re.compile(r"^\s*(\d+)\s*:\s*(.+?)\s*$", re.S)
 SIZE_WORD = re.compile(r"^(width|height)\s*=\s*(\d+)\s*(%?)$")
@@ -52,8 +57,8 @@ def slugs_of(designs: list[dict]) -> list[str]:
     return [str(d.get("slug")) for d in designs if d.get("slug")]
 
 
-def advice_pick(reply: str, designs: list[dict]) -> tuple[str, str]:
-    """추천 답에서 (디자인, 지면) 을 고른다 — 목록에 있는 첫 줄. 지면(`ADVICE_PAGE` 의 이름)은 없으면 빈 글자.
+def advice_pick(reply: str, designs: list[dict]) -> tuple[str, str, str]:
+    """추천 답에서 (디자인, 지면, 까닭) 을 고른다 — 목록에 있는 첫 줄. 지면(`ADVICE_PAGE` 의 이름)은 없으면 빈 글자.
 
     목록에 있는 디자인 줄이 하나도 없으면 온 답을 든 `Stop`(서버)."""
     slugs = set(slugs_of(designs))
@@ -61,8 +66,48 @@ def advice_pick(reply: str, designs: list[dict]) -> tuple[str, str]:
     if row is None:
         raise Stop(EXIT_FAIL, f"추천을 디자인 하나로 못 읽었다 — 온 답:\n{reply}",
                    "designs 로 목록을 보고 --design 으로 짚어 다시 짓거나, 원문을 다듬어 다시 돌린다")
-    design, page = row.group(1).strip(), row.group(2) or ""
-    return design, page
+    return row.group(1).strip(), row.group(2) or "", row.group(3)
+
+
+def advice_dial(reply: str, words: dict[str, str]) -> str:
+    """추천 답이 정한 원문구조의 열쇠 — 서버의 낱말 표(열쇠 → 이름표)에 대어 집는다. 안 정했거나 모르는 말이면 빈 글자(서버의 시작값으로 선다)."""
+    said = ADVICE_DIAL.search(reply)
+    return next((key for key, name in words.items() if said and name == said.group(1)), "")
+
+
+def not_landed(reply: str, settled: list[str]) -> list[str]:
+    """고친 뒤 확인의 답에서 아직 안 섰다는 줄과 새로 생긴 고장 줄 — ``settled`` 는 더 할 일이 없는 판정 낱말(`/api/status` 의 `recheck_settled`)이다.
+    판정은 줄 끝에 온다."""
+    done = re.compile("(?:" + "|".join(r"\s*".join(map(re.escape, w.split())) for w in settled) + r")\s*$")
+    return [f"{what} — {why.strip()}" for kind, what, why in RECHECK_ROW.findall(reply) if kind == "경고" or not done.search(what)]
+
+
+def decided(stamp: str, head: str) -> list[tuple[str, str]]:
+    """지은 AI 가 사람에게 묻지 않고 정한 것 — (정한 것, 다르게 하려면 보낼 부탁) 들. ``head`` 는 그 줄을 여는 말(`/api/status` 의 `set_head`)이다."""
+    note = STAMP_NOTE.search(stamp.replace("\r\n", "\n"))
+    if not note or not head:
+        return []
+    lines = re.findall(rf"^\s*(?:[-*]\s+)?{re.escape(head)}\s*[—:-]?\s*(.+)$", note.group(1), re.M)
+    cells = [[cell.replace("**", "").replace("`", "").strip() for cell in CELL.split(line)] for line in lines]
+    return [(row[0], row[1] if len(row) > 1 else "") for row in cells]
+
+
+def promise(page: str, mode: str, why: str, situation: str) -> dict:
+    """렌더에 실을 추천의 말 — 추천이 짚은 지면으로 지을 때만 까닭과 읽은 상황이 함께 간다. 다른 지면으로 지으면 그 지면의 말이 아니라 빈 dict."""
+    if not why or ADVICE_PAGE.get(page) != mode:
+        return {}
+    return {"promise": why, **({"situation": situation} if situation else {})}
+
+
+def mode_cell(mode: str, words: dict, *, motion: bool, safe: bool) -> str:
+    """지면에 움직임 끔 · 세이프모드를 얹은 모드 낱말 — 서버의 낱말 표(`/api/status` 의 `mode_words`)에서 집는다. 세이프모드는 움직임도 끈다.
+    움직임이 본디 없는 지면은 받은 그대로고, 그 지면에 없는 세이프모드면 `Stop`(설정)."""
+    cells = words.get(mode) or {}
+    if safe and not cells.get("safe"):
+        raise Stop(EXIT_CONFIG, f"{mode} 지면에는 세이프모드가 없다", "--safe-mode 를 빼거나, 세이프모드가 있는 문서형태(--mode mail)로 짓는다")
+    if safe:
+        return cells["safe"]
+    return mode if motion or not cells.get("live") else cells["still"]
 
 
 def near(word: str, names: list[str]) -> list[str]:

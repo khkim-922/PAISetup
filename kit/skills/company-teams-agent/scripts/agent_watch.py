@@ -8,7 +8,7 @@
     watching()              # 지금 도나 · on() 은 켜 두었나 · wanted() 는 돌아야 하나 — 켜 두고 이름과 아이콘까지 등록했을 때다
     anew(seconds)           # 도는 손에게 하던 일을 마치는 대로 새 판으로 바꿔 뜨라고 한다 — 방마다의 설정과 파견이 그대로 이어진다
     step_aside()            # 등록하지 않은 에이전트의 손을 멈추고 까닭을 켠 사람에게 알린다
-    replace(seconds)        # anew 를 그만큼 기다려 주고, 그래도 안 비키면 옛 손을 끊고 새 판을 띄운다
+    replace(seconds)        # anew 를 그만큼 기다려 주고, 그래도 안 비키면 옛 손을 끊고 새 판을 띄운다 — spare 면 답을 만드는 중에는 안 끊는다
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ import signal
 import subprocess
 import sys
 import time
+import traceback
 from collections.abc import Callable
 
 import agent_home
@@ -29,6 +30,7 @@ import agent_wake
 import dispatch_book as B
 import dispatch_carry
 import dispatch_hub
+import dispatch_minutes_book as MB
 import dispatch_shift
 import teams_cache as T
 import teams_rooms as R
@@ -120,15 +122,22 @@ def step_aside() -> None:
     start()
 
 
-def replace(seconds: float) -> bool:
+def _answering() -> bool:
+    """파견의 차례가 돌거나 회의록을 짓는 중인가 — 못 올리고 든 파견의 글은 아니다(장부에 남아 새 판이 올린다)."""
+    made = MB.rows(MB.MADE)
+    return any(B.State.of(x.id).running for x in B.every()) or any(
+        ask["state"] == MB.YES and made.get(key, {}).get("state") == MB.BUILDING for key, ask in MB.rows(MB.ASKS).items())
+
+
+def replace(seconds: float, spare: bool = False) -> bool:
     """새 판이 섰으면 참. 옛 손이 ``seconds`` 안에 안 비키면 그 프로세스만 끊는다 — 도던 대화는 Job 에 묶여 함께 끝나고, 장부에 도는 중으로 남은 차례를 새 판이
-    끊겼다는 말과 함께 처음부터 다시 한다(``Batch.cut``). 들고 기다리던 못 올린 글은 잃는다. 그 사이 다른 판이 섰거나, 웹 Teams 를
-    누르는 중이거나(끊으면 Edge 가 주인 없이 남아 새 판을 막는다), 제 id 를 안 적는 옛 판이면 안 끊고 거짓이다."""
+    끊겼다는 말과 함께 처음부터 다시 한다(``Batch.cut``). 파견의 글이 아닌, 들고 기다리던 못 올린 글은 잃는다. 그 사이 다른 판이 섰거나, 웹 Teams 를
+    누르는 중이거나(끊으면 Edge 가 주인 없이 남아 새 판을 막는다), 제 id 를 안 적는 옛 판이거나, ``spare`` 인데 답을 만드는 중이면 안 끊고 거짓이다."""
     old = S.load(RUNNING, {})
     if anew(seconds):
         return True
     pid = old.get("pid")
-    if not pid or S.load(RUNNING, {}) != old or not watching() or teams_web.busy():
+    if not pid or S.load(RUNNING, {}) != old or not watching() or teams_web.busy() or spare and _answering():
         return False
     with contextlib.suppress(OSError):
         os.kill(pid, signal.SIGTERM)      # 윈도에서는 TerminateProcess 다. 딸린 것까지(/T) 끊지 않는다 — 대화가 연 창도 그 밑에 선다
@@ -169,6 +178,13 @@ def _apart(tick: Callable[[], None]) -> None:
         note(f"watch error {type(e).__name__}: {str(e)[:200]}")
 
 
+def _may_go(*hands: Desk | Minutes | Recorder | Early) -> bool:
+    """바꿔 뜨라고 했고 하던 일이 없나 — 글을 못 읽는 동안에도 묻는다: 그때 안 비키면 고친 새 판이 못 선다."""
+    with contextlib.suppress(*WRONG):
+        return _asked() > 0 and all(hand.quiet() for hand in hands)
+    return False
+
+
 def _watch() -> bool:
     """켠 데가 없어지면 거짓, 바꿔 뜨라는 말을 들어 비켰으면 참."""
     heard = S.load(B.HEARD, {}).get("at", 0)
@@ -197,10 +213,10 @@ def _watch() -> bool:
             if looked - saved > HEARD_EACH_S:
                 S.save(B.HEARD, {"at": (looked - LATE_S) * 1000})
                 saved = looked
-            again = _asked() > 0 and desk.quiet() and minutes.quiet() and recorder.quiet() and early.quiet()
         except WRONG as e:
             note(f"watch error {type(e).__name__}: {str(e)[:200]}")
             time.sleep(AFTER_ERROR_S)
+        again = _may_go(desk, minutes, recorder, early)
         time.sleep(POLL_S)
     desk.close(again)
     minutes.close(again)
@@ -216,14 +232,24 @@ def _asked() -> float:
     return S.load(ANEW, {}).get("asked", 0)
 
 
+def _why(e: Exception) -> str:
+    """무엇이 어디서 났나 — 가장 안쪽 세 자리."""
+    at = " < ".join(f"{pathlib.Path(f.filename).name}:{f.lineno}" for f in reversed(traceback.extract_tb(e.__traceback__)[-3:]))
+    return f"{type(e).__name__}: {str(e)[:200]} ({at})"
+
+
 def _turn() -> bool | None:
-    """자리를 잡아 한 판을 돈다 — 바꿔 뜨려 비켰으면 참, 켠 데가 없어졌으면 거짓, 다른 손이 돌고 있으면 ``None``."""
+    """자리를 잡아 한 판을 돈다 — 바꿔 뜨려 비켰으면 참, 켠 데가 없어졌으면 거짓, 다른 손이 돌고 있으면 ``None``. 도중에 죽으면 까닭을 기록에 남긴다 — 창도 출력도 없는 손이라 거기밖에 안 남는다."""
     with S.only_one(LOCK) as free:
         if not free:
             return None
         note("watch start")
         S.save(ANEW, {})
-        again = _watch() if agent_home.registered() else _parked()
+        try:
+            again = _watch() if agent_home.registered() else _parked()
+        except Exception as e:
+            note(f"watch died {_why(e)}")
+            raise
         note("watch anew" if again else "watch stop")
         return again
 

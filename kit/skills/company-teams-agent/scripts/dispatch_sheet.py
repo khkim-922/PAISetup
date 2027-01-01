@@ -76,6 +76,7 @@ class Sheet:
     others: tuple[str, ...] = JUDGED         # 누구의 부탁을 어디까지 스스로 하나 — 앞의 칸은 앱의 옵션이 되고, 이 칸은 그 대화가 읽고 지킨다
     listens: str = CALLED
     until: str = ""
+    retires: bool = True                     # 하루 동안 할 일이 없으면 방에서 저절로 물러나나(``dispatch_idle``)
     maker: str = MINE
     rehearsal: bool = False
     state: str = WORKING
@@ -221,9 +222,9 @@ def _tools(text: str) -> tuple[str, ...]:
     return got
 
 
-OTHERS, LISTENS, MAKES, INTRO, SKILLED = "다른 분이 시키면", "듣는 말", "제작자", "소개", "스킬"
+OTHERS, LISTENS, MAKES, INTRO, SKILLED, RETIRES = "다른 분이 시키면", "듣는 말", "제작자", "소개", "스킬", "저절로 물러나기"
 HANDS = "돌릴 회사 스킬"                      # 이 칸이 따로 선 파견서도 읽는다 — 「스킬」 에 합친다
-NORMS, REHEARSES = _yes("켠 사람의 것", NOTHING), _yes("예", "아니오")
+NORMS, REHEARSES, ON_OFF = _yes("켠 사람의 것", NOTHING), _yes("예", "아니오"), _yes("켬", "끔")
 CELLS = (
     Cell("방", "room", _said, _words, fixed="방은 `--room <방>` 이나 `--person <이름>` 으로 옮긴다", seat=True, page=True),
     Cell("이름", "name", _said, _name, seat=True, page=True),
@@ -244,13 +245,14 @@ CELLS = (
     Cell(LISTENS, "listens", _said, _one_of(EVERYONE, MINGLES, OWNER, CALLED),
          form=f"{EVERYONE} — 맡은 일로 온 말에 바로 답한다 | {MINGLES} — 단체방의 이야기를 듣다가 할 말이 있을 때만 낀다 | {OWNER} | {CALLED}", page=True),
     Cell("끝나는 때", "until", _said, _words, seat=True),
+    Cell(RETIRES, "retires", *ON_OFF, form=f"켬 — 하루 동안(주말은 빼고) 할 일이 없으면 방에 그렇게 말하고 나온다 | 끔 — {MINE}이 거둘 때까지 남는다"),
     Cell(MAKES, "maker", _said, _words, fixed="제작자는 `--maker <이름>` 으로 댄다"),
     Cell("연습", "rehearsal", *REHEARSES),
     Cell("상태", "state", _said, _one_of(WORKING, OFFERED, RESTS, BACK),
          form=f"{WORKING} | {OFFERED} — 조건을 그 방에 올려 {MINE}의 승인을 여쭙고, 허락하기 전에는 아무 일도 안 한다 | {RESTS}", page=True),
 )
 SHIFTS = ("앱", "모델")                    # 바꾸면 새 대화로 넘긴다
-UNSEEN = (*SHIFTS, "노력 정도", INTRO)      # 바뀌어도 대화가 달리 할 것이 없는 칸
+UNSEEN = (*SHIFTS, "노력 정도", INTRO, RETIRES)      # 바뀌어도 대화가 달리 할 것이 없는 칸
 BY_LABEL = {c.label: c for c in CELLS}
 BOSS, KEYED = "맡긴 파견", "따로 정한 이의 계정"
 KEY_CELLS = (Cell("방 열쇠", "conv", _said, _words), Cell("등록한 에이전트", "bot", _said, _words), Cell("제작자 계정", "maker_id", _said, _words), Cell(BOSS, "boss", _said, _words),
@@ -334,7 +336,7 @@ def read(id: str, text: str) -> Sheet:
             got[label] += f"\n{line[2:]}"
         else:
             label = ""
-    if missing := [c.label for c in (*CELLS, *KEY_CELLS) if c.label not in got and c.label not in (INTRO, OTHERS, BOSS, KEYED)]:
+    if missing := [c.label for c in (*CELLS, *KEY_CELLS) if c.label not in got and c.label not in (INTRO, OTHERS, RETIRES, BOSS, KEYED)]:
         raise Bad(f"「{missing[0]}」 칸이 없다")
     values = {c.field: c.value(got[c.label]) for c in (*CELLS, *KEY_CELLS) if c.label in got}
     sheet = Sheet(id=id, log=tuple(line[2:] for line in log.splitlines() if line.startswith("- ")), **values)

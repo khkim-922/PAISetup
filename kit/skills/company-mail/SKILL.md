@@ -29,7 +29,7 @@ python -X utf8 -I "<스킬 company-directory>/scripts/directory.py" find --name 
 python -X utf8 -I "<이 스킬>/scripts/mail.py" draft new --subject "<제목>" --body-file "<글 파일>" --to-file "<임시 폴더>/to.txt"
 python -X utf8 -I "<이 스킬>/scripts/mail.py" draft reply <unid> --body-file "<글 파일>"   # 답장 · 전체답장(all) · 전달(forward --to …)도 같은 꼴
 python -X utf8 -I "<이 스킬>/scripts/mail.py" draft --help   # 출발과 바꿀 것의 지도 — 조각 고치기 · 첨부 · 폴더 · 문서함 문서 · 배포그룹 · 메일속성
-python -X utf8 -I "<이 스킬>/scripts/mail.py" to-me --subject "<제목>" --body-file "<글 파일>"   # 「내 메일로 보내 줘」 — 로그인한 사람 본인에게만 바로 간다
+python -X utf8 -I "<이 스킬>/scripts/mail.py" to-me --subject "<제목>" --body-file "<글 파일>"   # 「내 메일로 보내 줘」 — 로그인한 사람 본인에게만 간다
 ```
 
 **주소록 찾기와 임시저장은 한 번의 셸 부름에 `&&` 로 잇는다**(`directory.py find … --out D && mail.py draft new … --to-file D/to.txt`) — `find` 가 이름으로 댄 사람을 하나라도 못 가리면(동명이인 · 못 찾은 이름) 2 로 멈춰 뒤는 안 돌고 그 말이 그대로 온다.
@@ -56,10 +56,10 @@ python -X utf8 -I "<이 스킬>/scripts/mail.py" to-me --subject "<제목>" --bo
   열쇠를 냈으면 그것으로 바로 `send-draft`. 안 냈으면 `preview-send <unid>` 로 열쇠를 받고, 그 판의 받는 사람 · 제목 ·
   글 · 첨부가 저장하며 보인 것과 같으면 다시 묻지 않고 `send-draft`. 다시 묻는 때는 둘뿐이다 — 판을 보이기 전에 「보내 줘」부터 들었을
   때(저장해 판을 보이고 한 번)와, `preview-send` 의 판이 보인 것과 다를 때(사람이 웹메일에서 고친 것이니 달라진 점을 보이고 한 번).
-- **「내 메일로 보내 줘」 는 `to-me` 한 번이다** — 임시보관함 · 확인을 안 거치고 로그인한 사람 본인의 주소로 바로 간다. 받는 사람을 줄 칸이
-  없다. 아뜰리에 지면은 형태만 대면(`--page`) 앱의 [내 메일로]와 같은 메일이 된다
-- **남에게 가는 메일은 늘 이 길이다** — 사내 중계로 바로 보내는 손 `scripts/mailer.py` 는 `to-me` 와, 사람 없이 도는 코드 · 앱이 본인에게 보낼
-  때만 쓴다(`scripts/README.md` 「앱에서 쓰기」)
+- **「내 메일로 보내 줘」 는 `to-me` 한 번이다** — 로그인한 사람 본인에게, 웹메일에 저장하고 [보내기]를 누르는 데까지 묻지 않고 한다. 받는 사람을 줄 칸이
+  없다. 아뜰리에 지면은 형태만 대면(`--page`) 본문과 첨부가 알아서 선다
+- **대화에서 나가는 메일은 본인에게 가는 것까지 늘 웹메일의 [보내기]로 나간다** — 사내 중계로 바로 보내는 손 `scripts/mailer.py` 는 사람 없이 도는 코드 · 앱이
+  본인에게 보낼 때만 쓴다(`scripts/README.md` 「앱에서 쓰기」)
 - **글이 길면 나눠 짓는다** — 본문 파일 하나에 한 번에 다 쓰다 실패하면 그 판이 통째로 날아간다. 문단 몇 개씩 파일에 이어 쓰고, 다 쓴 뒤
   한 번에 저장한다
 

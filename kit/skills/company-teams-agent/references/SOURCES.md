@@ -64,10 +64,11 @@ blockfile 의 꼴 — 버리는 프로필의 창 없는 Edge 159 가 쓴 폴더�
   보일 도구를 바꾸면 Claude 의 Opus 5 · Haiku 5.5 · Sonnet 5.6 · Fable 5.2 는 뒤에 덧붙이고, Haiku 4.5 · Sonnet 4.6 · Opus 4.6 · 4.7 · Sonnet 5 와 Codex · Copilot 은 도구 목록이 바뀐다
 - **Copilot 의 요약 두 길(윈도, 1.0.129)** — 명령줄의 `/compact` 는 `session.compaction_start` 에 `toolDefinitionsTokens` 13,812 를 적고, 서버의 `session.history.compact` 는 0 을 적는다. 못 하면 `session.compaction_complete` 가 `success: false` 와 까닭을 들고 종료 값이 1 이다
 - **Copilot 의 캐시가 식는 때** — `~/.copilot/session-state/<대화>/events.jsonl` 의 `session.usage_record` 가 부름마다 `data.usage.cacheExpiresAt` 을 적는다. 이 PC 의 기록은 거의 다 27.8 ~ 30.0 분 뒤였다(gpt-6-luna · mai-code-2-flash).
+  회사 계정의 Claude 모델(claude-sonnet-5.5, 회사 VDI, 2027-01-01)은 부른 때의 5 분 뒤를 적었다
+- **회사 계정에서 쉬는 대화의 `/compact` 가 앞말을 캐시에서 읽는다**(claude-sonnet-5.5, 에이전트와 같은 깃발로 `-p "/compact" --resume=<대화>`, 회사 VDI, 2027-01-01) — 요약의 입력 52,161 가운데 48,824(94%)를 캐시에서 읽었고, 이어 물은 앞의 사실을 알았다. 무료 계정의 gpt-6-luna 에서 잰 0 ~ 26% 는 그 모델의 값이다
 
 회사에서 잴 것:
 
-- Copilot 의 Claude 모델도 `cacheExpiresAt` 을 적고 그때까지 캐시가 사나 · 쉬는 대화의 `/compact` 가 앞말을 캐시에서 읽나 — 그 대화의 `events.jsonl` 에서 요약의 `cacheReadTokens` 를 본다
 - 하나하나 묻게 설정한 Copilot 에서 1:1 채팅에 맡긴 일이 물음에 안 걸리고 끝나나
 - Codex 가 고칠 폴더로 연 자리에만 적나 — 이 PC 에서는 쓰기 칸막이가 안 서서 못 쟀다
 - Copilot · Codex 에서 모델을 바꾸면 캐시가 깨지나 — 깨진다고 보고 같은 규칙으로 새 대화를 연다
@@ -112,7 +113,7 @@ blockfile 의 꼴 — 버리는 프로필의 창 없는 Edge 159 가 쓴 폴더�
 - 회사 Copilot 이 창 없는 판에서 회사 손의 명령을 허락 없이 거절하나 — 거절하면 읽고 답하는 일까지만 된다
 - 회사 게이트웨이의 Claude 가 사람이 자리에 없을 때 로그인을 스스로 잇나 — 못 이으면 방에 로그인이 풀렸다고 선다
 - 휴대폰 Teams 로 적은 글이 이 PC 의 로그에 몇 초 만에 앉나
-- PC 를 다시 켜고 로그인한 뒤 창 없이 에이전트가 다시 듣나 · 회사 PC 의 작업 스케줄러가 그 작업을 받나
+- PC 를 다시 켜고 로그인한 뒤, 그리고 도는 손을 작업 관리자에서 끝낸 뒤 몇 분 안에, 창 없이 에이전트가 다시 듣나 · 회사 PC 의 작업 스케줄러가 그 작업을 받나
 - 에이전트가 꺼져 있던 동안 휴대폰으로 적은 글이 Teams 앱이 켜진 뒤 언제 앉나
 - 회사 Copilot 의 `models.list` 가 모델과 단계를 몇이나 대나 — 파견서의 모델에 적은 이름으로 정말 도나
 - 회사의 Copilot 계정이 쉬는 대화를 요약하나 — 에이전트의 `log.txt` 에 `dispatch <id> rest done` 이 서면 된 것이다
@@ -228,7 +229,7 @@ Graph 로 방에 앱을 넣고 · 빼고 · 새 판으로 올리는 길(`chats/<
 - 방 명단의 메일 주소(`/members` 의 `email`)로 회사 주소록에서 그분이 찾아지나 — 「<우리 그룹>에는 …해 줘도 돼」 하면 답에 지금 드는 분의 이름이 선다. 방에 그 그룹 분이 있는데 「아무도 없다」 면 두 주소가 다른 것이다. 그룹사 분이 있는 방에서도 그분의 회사나 조직 이름으로 한 번 해 본다
 - 표 · 제목 · 코드 상자 · 구분선이 `xml` 꼴의 글에서 제 모양으로 서나
 - 답장 상자의 보낸 이와 미리보기가 제대로 보이나
-- 소환 그림(GIF)이 PC 와 휴대폰에서 움직이나 — 위의 그림 넣기 문서는 움직이는 GIF 를 받지 않는다고 적었다. 멈추면 첫 장면만 보인다
+- 소환 · 퇴장 그림(GIF)이 PC 와 휴대폰에서 움직이나 — 위의 그림 넣기 문서는 움직이는 GIF 를 받지 않는다고 적었다. 멈추면 첫 장면만 보인다
 
 ## 대화의 기록 — 어디에 적히고 어떻게 잇나
 

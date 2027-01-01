@@ -66,14 +66,23 @@ def blind_is_unsure(inbox, fact: str, **more):
 
 
 def cmd_send_draft(args, inbox):
-    """판정은 손의 말이 아니라 메일이 선 자리다 — 보낸편지함에 섰어야 「보냈다」. 손은 뒤에 뜬 알림 · 늦은 자동저장으로 엉뚱한 말을
-    낼 수 있어, 손이 「안 보냈다」고 해도 보낸편지함에 섰으면 보낸 것으로 알린다 — 다시 보내 두 번 나가지 않게. 손을 부른 뒤 그 자리를 못
-    보면(끊긴 세션까지) 모른다고 멈춘다(``blind_is_unsure``).
-    """
+    """사람이 확인한 임시메일을 보낸다 — 임시보관함에 있고 평소 Edge 에 안 열려 있으면 [보내기]를 누르고(``press_send``) 나간 판을 말한다."""
     box = open_mailbox(args, inbox)
     if not draft_in_box(box, args.unid):
         raise Stop(EXIT_CONFIG, f"임시보관함에 그 메일이 없다: {args.unid} — 이미 나갔으면 list --sent 에 있다")
     refuse_ordinary_editor(args.unid)
+    answer = press_send(args, box, inbox)
+    print(f"보냈다(웹메일 [보내기] · {answer['where']}): {answer['subject']} → 받는 사람 {answer['to']} · 참조 {answer['cc']} · "
+          f"숨은참조 {answer['bcc']} · 보낸편지함에 섰다")
+
+
+def press_send(args, box, inbox) -> dict:
+    """임시메일(``args.unid``)이 확인한 판(``args.confirm``) 그대로일 때 웹메일의 [보내기]를 누르고, 보낸편지함에 선 것을 본 뒤 손의 답을 낸다.
+
+    판정은 손의 말이 아니라 메일이 선 자리다 — 보낸편지함에 섰어야 보낸 것이다. 손은 뒤에 뜬 알림 · 늦은 자동저장으로 엉뚱한 말을
+    낼 수 있어, 손이 「안 보냈다」고 해도 보낸편지함에 섰으면 보낸 것으로 알린다 — 다시 보내 두 번 나가지 않게. 손을 부른 뒤 그 자리를 못
+    보면(끊긴 세션까지) 모른다고 멈춘다(``blind_is_unsure``). 누르기 전에 멈춘 것은 ``HandStopped`` 그대로 올린다.
+    """
     try:
         answer = draft_hand(args, "send", "--confirm", args.confirm)
     except HandStopped as stop:
@@ -88,8 +97,7 @@ def cmd_send_draft(args, inbox):
         left = not sent and draft_in_box(box, args.unid)
     if not sent:
         raise Stop(EXIT_FAIL, f"{PRESSED_UNSEEN.format(where=PRESSED_LEFT[left])}. {PRESSED_RESERVED}\n{SEND_UNSURE_NEXT}", stepped=True)
-    print(f"보냈다(웹메일 [보내기] · {answer['where']}): {answer['subject']} → 받는 사람 {answer['to']} · 참조 {answer['cc']} · "
-          f"숨은참조 {answer['bcc']} · 보낸편지함에 섰다")
+    return answer
 
 
 def draft_unid_arg(q: argparse.ArgumentParser) -> None:

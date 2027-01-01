@@ -1,9 +1,9 @@
-"""에이전트의 아이콘과, 방에 들어갈 때의 첫마디 · 그림을 만들고, 이름과 아이콘을 회사 Teams 에 등록하고 · 맞추고 · 걷는 명령을 받아 다음 걸음을 낸다. 등록하는 일은 ``agent_face`` 가 한다.
+"""에이전트의 아이콘과, 방에 들고 날 때의 대사 · 그림을 정하고, 이름과 아이콘을 회사 Teams 에 등록하고 · 맞추고 · 걷는 명령을 받아 다음 걸음을 낸다. 등록하는 일은 ``agent_face`` 가 한다.
 
-부르는 꼴 — ``teams_ai.py`` 의 ``icon`` · ``entrance`` · ``face`` 걸음이다::
+부르는 꼴 — ``teams_ai.py`` 의 ``icon`` · ``entrance`` · ``farewell`` · ``face`` 걸음이다::
 
-    fill(sub)                                  # 하위 명령 셋과 도움말을 단다
-    out = cmd_icon(args) · cmd_entrance(args) · cmd_face(args)      # 사람에게 전할 사실과 ``next``. 못 하면 까닭을 든 ``teams_rooms.Refused``
+    fill(sub)                                  # 하위 명령 넷과 도움말을 단다
+    out = cmd_icon(args) · cmd_entrance(args) · cmd_farewell(args) · cmd_face(args)      # 사람에게 전할 사실과 ``next``. 못 하면 까닭을 든 ``teams_rooms.Refused``
     not_yet() · parked()                       # 켜 두었는데 아직 못 듣는 까닭이자 다음 걸음 — 등록까지 마쳤으면 "" · 그것을 명령의 답에 넣을 ``left`` 칸
 """
 
@@ -14,7 +14,7 @@ import pathlib
 import uuid
 from dataclasses import replace
 
-import agent_entrance as EN
+import agent_doorway as EN
 import agent_face as F
 import agent_home as H
 import agent_icon as I
@@ -45,11 +45,13 @@ OLD_ROOMS = ("old_rooms 의 방에는 옛 이름 · 아이콘 · 카드가 아�
 def fill(sub: argparse._SubParsersAction) -> None:
     icon = sub.add_parser("icon", help="에이전트의 아이콘을 만든다 — 모델이 그린 SVG 를 Teams 가 받는 그림 둘로 뽑는다")
     icon.add_argument("svg", type=pathlib.Path, help="그린 SVG 파일")
-    entrance = sub.add_parser("entrance", help="에이전트가 방에 들어갈 때 올릴 소환 대사와 소환 그림을 정한다 — 하나만 주면 다른 것은 그대로다. 아무것도 안 주면 지금 것을 보인다")
-    entrance.add_argument("--line", help="켠 사람이 정한 첫마디 그대로. 빈 글이면 걷는다")
-    entrance.add_argument("--picture", metavar="<파일>", help=f"{EN.LIMITS}. 어떻게 만들거나 구하나는 자유다. 빈 글이면 걷는다")
+    cues = [sub.add_parser(name, help=f"에이전트가 방{when} 때 올릴 {called} 대사와 {called} 그림을 정한다 — 하나만 주면 다른 것은 그대로다. 아무것도 안 주면 지금 것을 보인다")
+            for name, when, called in ((EN.COMES, "에 들어갈", "소환"), (EN.GOES, "에서 나갈", "퇴장"))]
+    for cue in cues:
+        cue.add_argument("--line", help="켠 사람이 정한 대사 그대로. 빈 글이면 걷는다")
+        cue.add_argument("--picture", metavar="<파일>", help=f"{EN.LIMITS}. 어떻게 만들거나 구하나는 자유다. 빈 글이면 걷는다")
     face = sub.add_parser("face", help="에이전트의 이름과 아이콘을 회사 Teams 에 등록하고 고른 방에 붙인다")
-    for one in (icon, entrance, face):
+    for one in (icon, *cues, face):
         one.add_argument("--agent", dest="bot", default="", help="보낸 에이전트의 이름 — 안 주면 나의 에이전트다")
     face.add_argument("--room", action="append", default=[], help="붙일 방 — rooms 가 낸 room(열쇠). 여럿이면 거듭 준다. 이미 붙인 방은 건너뛴다")
     face.add_argument("--pin", action="store_true", help="등록해 둔 에이전트와의 채팅을 Teams 채팅 목록의 「즐겨찾기」 구역에 넣는다 — 회사 계정의 허락이 없으면 그 창을 띄운다")
@@ -98,10 +100,18 @@ def cmd_icon(a: argparse.Namespace) -> dict:
 
 
 def cmd_entrance(a: argparse.Namespace) -> dict:
+    return _cued(a, EN.COMES, "다음에 소환하시거나 방에 보내실 때부터 들어가며 올린다", "정해 둔 것이 없다 — 들어갈 때 따로 올리는 것이 없다")
+
+
+def cmd_farewell(a: argparse.Namespace) -> dict:
+    return _cued(a, EN.GOES, "지금 가 있는 방에서도 다음에 나올 때 올린다", "정해 둔 것이 없다 — 나올 때는 짧은 인사만 한다")
+
+
+def _cued(a: argparse.Namespace, at: str, when: str, none: str) -> dict:
     bot, _ = _enrolled(a.bot)
-    got = EN.keep(bot, a.line, a.picture)
+    got = EN.keep(bot, at, a.line, a.picture)
     shows = "picture 를 사람에게 보이고 바꿀 데가 있는지 묻는다. " if a.picture else ""
-    return {"ok": True, "line": got.line, "picture": str(got.picture or ""), "next": shows + ("다음에 소환하시거나 방에 보내실 때부터 들어가며 올린다" if any(got) else "정해 둔 것이 없다 — 들어갈 때 따로 올리는 것이 없다")}
+    return {"ok": True, "line": got.line, "picture": str(got.picture or ""), "next": shows + (when if any(got) else none)}
 
 
 def cmd_face(a: argparse.Namespace) -> dict:

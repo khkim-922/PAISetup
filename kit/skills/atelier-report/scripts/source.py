@@ -1,7 +1,7 @@
 """보고의 원문 글 · 그 안의 그림 · 첨부를 이 PC 에서 읽어 서버가 받는 꼴로 바꾸고, 서버가 지은 판을 임시 폴더에 파일로 남긴다 — 파일이 없거나 그림으로 실을 수 없는 꼴이면 멈춘다.
 
 - 원문 — 글 파일의 그림 줄 ``![캡션](경로)`` 이 이 PC 의 파일이면 그 자리에 박는다(경로는 원문 파일의 폴더에서 푼다 · 바깥 주소는
-  글자 그대로). ``.html`` · ``.htm`` 은 갈아입히기라 통짜로 싣고, 추천은 보이는 글자(``visible_text``)만 본다
+  글자 그대로). ``.html`` · ``.htm`` 은 갈아입히기라 통짜로 싣고, 추천은 옷을 걷은 짜임(``undressed``)을 본다
 - 첨부 — 파일마다 원본 바이트를 서버의 ``files[]`` 한 칸으로 싣는다. 갈래(인라인 · 그림 …)는 서버가 매긴다. 잠긴(DRM) 문서만 원본 대신
   이 PC 에서 읽은 글과 그림을 싣는다(읽는 손은 부르는 쪽이 넘긴다 — ``locked.read``)
 - 받은 판 — ``<임시 폴더>/OUT_ROOT/<문서>-v<N>.html`` · 장표 판은 곁에 ``.pdf``
@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import base64
-import html
 import mimetypes
 import os
 import pathlib
@@ -36,6 +35,8 @@ EMBED_MIME = re.compile(r"image/[a-z.+-]+")
 # 파일(EMF · WMF · SVG)은 못 접힌다
 RASTER_HEADS = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"BM", b"II*\x00", b"MM\x00*")
 _INVISIBLE = re.compile(r"<!--.*?-->|<(style|script)\b.*?</\1\s*>", re.S | re.I)
+_BODY = re.compile(r"<body\b[^>]*>(.*)</body\s*>", re.S | re.I)
+_OLD_DRESS = re.compile(r"""<link\b[^>]*>|\sstyle\s*=\s*(?:"[^"]*"|'[^']*')|\ssrc\s*=\s*(?:"data:[^"]*"|'data:[^']*')""", re.I)
 MAIL_HAND = ("company-mail", "scripts", "mail.py")   # 형제 스킬 company-mail 의 손 — 스킬 홈에 이 스킬과 나란히 깔린다
 SITE_ENV, OUTSIDE = "PAISETUP_SITE", "outside"     # 설치기가 잰 자리 값 — 회사 밖이면 회사 메일이 없다
 
@@ -76,9 +77,17 @@ def decoded(path: pathlib.Path) -> str:
     raise Stop(EXIT_CONFIG, f"원문을 글자로 못 읽었다(UTF-8 도 옛 한글 꼴도 아니다): {path}", "그 파일을 UTF-8 로 다시 저장해 그 경로를 준다")
 
 
+def piece(path_word: str) -> str:
+    """바꿀 글 한 조각을 든 파일의 글자 — 편집기가 붙인 끝 줄바꿈은 걷는다. 없는 파일이면 `Stop`(설정)."""
+    path = pathlib.Path(path_word).expanduser()
+    if not path.is_file():
+        raise Stop(EXIT_CONFIG, f"바꿀 글을 든 파일이 없다: {path}", "옛 글과 새 글을 UTF-8 글 파일 하나씩에 쓰고 그 경로를 준다")
+    return decoded(path).replace("\r\n", "\n").rstrip("\n")
+
+
 def html_source(text: str) -> Source:
-    """완성 HTML 한 판을 갈아입히기 원문으로 — 통짜로 싣고(벗기면 절 · 표 · 그림의 짜임을 모델이 못 본다), 추천은 보이는 글자만 본다."""
-    return Source(text, visible_text(text), (), True)
+    """완성 HTML 한 판을 갈아입히기 원문으로 — 통짜로 싣고(벗기면 절 · 표 · 그림의 짜임을 모델이 못 본다), 추천은 옷을 걷은 짜임을 본다."""
+    return Source(text, undressed(text), (), True)
 
 
 def raster(raw: bytes) -> bool:
@@ -112,10 +121,11 @@ def embed_images(source: str, base: pathlib.Path) -> tuple[str, list[str]]:
     return SOURCE_IMAGE.sub(embed, source), names
 
 
-def visible_text(source: str) -> str:
-    """완성 HTML 의 보이는 글자 — 주석 · style · script · 태그를 걷는다. 추천이 옛 옷의 CSS 를 글로 읽지 않게."""
-    bare = re.sub(r"<[^>]+>", " ", _INVISIBLE.sub(" ", source))
-    return re.sub(r"[ \t]*\n\s*", "\n", re.sub(r"[ \t]+", " ", html.unescape(bare))).strip()
+def undressed(source: str) -> str:
+    """완성 HTML 의 본문에서 옛 옷(주석 · style · script · link · 인라인 style)과 박힌 그림 바이트를 걷은 것 — 옛 옷은 추천을 옛 디자인 쪽으로
+    끌고, 구조 태그는 추천이 읽을 신호라 남긴다. 화면의 `redressAdviseSource` 와 같은 재료다."""
+    body = _BODY.search(source)
+    return _OLD_DRESS.sub("", _INVISIBLE.sub("", body.group(1) if body else source)).strip()
 
 
 def attachments(paths: list[str], read_locked: Callable[[list[pathlib.Path]], list[dict]]) -> list[dict]:

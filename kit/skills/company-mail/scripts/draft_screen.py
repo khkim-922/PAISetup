@@ -121,19 +121,26 @@ def show_screen_pieces(plan: dict) -> None:
         print(f"첨부를 붙인다: {pathlib.Path(path).name}")
 
 
-def save_on_screen(args, box, inbox, plan: dict) -> dict:
-    """편집 화면에서 짓고 [임시저장]한다 — 일감(``screen_ops``)을 화면 손에 한 번에 넘기고(``screen_save``) 임시보관함에 섰나를 본 뒤
-    (``refuse_unsaved``) 저장한 줄 · 갈라짐(``word_screen_saved``) · 판 · 메일속성 · 띄운 창 · 다음 걸음(``word_screen_next``)을 낸다."""
+def land_on_screen(args, box, inbox, plan: dict) -> tuple[dict, str, list]:
+    """편집 화면에서 짓고 [임시저장]해, 임시보관함에 섰고 넣은 글이 들었나까지 본다 — 일감(``screen_ops``)을 화면 손에 한 번에 넘기고
+    (``screen_save``) 선 자리(``refuse_unsaved``)와 글(``refuse_unlanded``)을 본다. 저장한 말은 안 낸다. 내는 것 — (손의 답, 임시메일의
+    unid, 임시보관함의 줄들)."""
     answer = screen_save(args, plan["start"], plan["unid"], screen_ops(plan))
     unid = str(answer.get("unid") or "").upper()
     try:
         rows = drafts_box(box, DEEP_PAGE, 1)
     except inbox.MailboxError as exc:   # 끊긴 세션도 — 같은 명령을 다시 부르라는 걸음(종료 3)이 서면 임시메일이 하나 더 선다
         raise Stop(EXIT_FAIL, f"웹메일은 저장했다고 했는데({unid or '열쇠 없음'}) 임시보관함을 못 봤다: {exc}\n{SAVE_UNSURE_NEXT}", stepped=True) from exc
-    after = {e.unid.upper() for e in rows}
-    refuse_unsaved(unid, after)
+    refuse_unsaved(unid, {e.unid.upper() for e in rows})
     refuse_unlanded(box, inbox, unid, plan)
-    for line in word_screen_saved(plan, answer, unid, after) + word_twins(rows, unid):
+    return answer, unid, rows
+
+
+def save_on_screen(args, box, inbox, plan: dict) -> dict:
+    """편집 화면에서 저장하고(``land_on_screen``) 저장한 줄 · 갈라짐(``word_screen_saved``) · 판 · 메일속성 · 띄운 창 · 다음 걸음
+    (``word_screen_next``)을 낸다."""
+    answer, unid, rows = land_on_screen(args, box, inbox, plan)
+    for line in word_screen_saved(plan, answer, unid, {e.unid.upper() for e in rows}) + word_twins(rows, unid):
         print(line)
     warn_unmeasured(args)
     print("저장한 판 — 편집 화면이 든 그대로다(받는 사람은 화면이 채운 것까지)")
@@ -237,10 +244,10 @@ def word_screen_next(answer: dict, unid: str) -> list[str]:
             "같은 임시메일을 고친다(새로 저장하면 하나 더 선다). 사람이 그 창에서 직접 보내도 된다."]
 
 
-def put_on_screen(args, box, inbox, unid: str, *, html: str | None, picture: str | None, stood: str) -> dict:
-    """방금 저장한 임시메일(``unid``)에 그림만 넣어 다시 저장한다 — ``html`` 은 그림이 박힌 글 통째(없으면 None), ``picture`` 는 첫 그림 덩이,
-    ``stood`` 는 저장한 판에 그대로 서 있어야 할 글이다. 내는 것과 멈춤은 ``save_on_screen`` 이다."""
-    return save_on_screen(args, box, inbox, NOTHING | {"unid": unid, "html": html, "picture": picture, "stood": [stood]})
+def pictures_only(unid: str, *, html: str | None, picture: str | None, stood: str) -> dict:
+    """방금 저장한 임시메일(``unid``)에 그림만 넣는 편집 화면의 계획 — ``html`` 은 그림이 박힌 글 통째(없으면 None), ``picture`` 는 첫 그림 덩이,
+    ``stood`` 는 저장한 판에 그대로 서 있어야 할 글이다."""
+    return NOTHING | {"unid": unid, "html": html, "picture": picture, "stood": [stood]}
 
 
 def draft_on_screen(args, box, inbox) -> dict | None:

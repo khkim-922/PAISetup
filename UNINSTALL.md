@@ -155,7 +155,7 @@ Unregister-ScheduledTask -TaskPath '\mail-secretary\' -TaskName daily-brief -Con
 
 ### Teams 에이전트의 작업과 기록
 
-대화에서 나의 Teams 에이전트를 켜게 했으면 작업 스케줄러에 company-teams-bot 이 서서, 로그인할 때 에이전트를 다시 띄운다. 걷어내기는 떠 있는 에이전트를 끄고 이 작업을 지운다 —
+대화에서 나의 Teams 에이전트를 켜게 했으면 작업 스케줄러에 company-teams-bot 이 서서, 로그인할 때와 5분마다 깨어 꺼져 있는 에이전트를 다시 띄운다. 걷어내기는 떠 있는 에이전트를 끄고 이 작업을 지운다 —
 답하던 중이면 그 답은 끊긴다. 걷어내기 없이 손으로 지울 때는 AI 에게 「Teams 에이전트 꺼 줘」라고 하면 에이전트가 멈추고 이 작업도 지워진다. 스킬이 이미 없으면 아래 명령으로 지운다.
 
 ```powershell

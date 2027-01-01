@@ -1,8 +1,8 @@
 #!/bin/sh
 # events = PreToolUse,PostToolUse,PreCompact
 # matcher.PreToolUse = Bash|PowerShell|Grep
-# matcher.PostToolUse = Write|Read
-# if.PostToolUse = Write(//**/skills/*/SKILL.md) | Write(//**/skills/*/scripts/**) | Read(//**/*.py) | Read(//**/*.js) | Read(//**/*.mjs) | Read(//**/*.sh) | Read(//**/*.ps1)
+# matcher.PostToolUse = Write|Read|Edit
+# if.PostToolUse = Write(//**/skills/*/SKILL.md) | Write(//**/skills/*/scripts/**) | Read(//**/*.py) | Read(//**/*.js) | Read(//**/*.mjs) | Read(//**/*.sh) | Read(//**/*.ps1) | Edit(//**/*.py) | Edit(//**/*.js) | Edit(//**/*.mjs) | Edit(//**/*.sh) | Edit(//**/*.ps1)
 # matcher.PreCompact = *
 # var = _ss
 #
@@ -11,6 +11,7 @@
 # 코드 파일을 처음 읽는 순간에는 코드 그래프가 아는 그 파일의 이웃(누가 부르고 무엇에 기대나 · 이웃마다 맡은 일)을 읽은 글 곁에 붙인다 —
 # 고치기 전에 연결 구조와 이미 있는 장치가 눈앞에 놓이게. 셸 읽기는 PreToolUse, Read 도구는 PostToolUse 가 본다.
 # 글자로 찾는 순간(grep · rg · Select-String · Grep 도구)에는 찾는 말에 든 함수를 누가 부르는지를 결과 곁에 붙인다 — 따로 물으러 가지 않아도 답이 보이게.
+# 코드를 고치는 순간(heredoc · sed -i · Edit 도구)에는 그 글이 닿는 함수를 누가 부르는지를 붙인다 — 읽을 때 붙은 글은 고칠 때쯤 멀리 있거나 압축으로 사라졌다.
 # 그리고 코드 일에서 스킬이 걸릴 순간 둘을 덧말 한 줄로 댄다(막지 않는다) — 셸로 코드 파일을 처음 읽을 때(룰은 파일 도구가 코드를 열 때
 # 실려, 셸로만 읽는 판은 룰도 스킬 code-impact 도 모른 채 간다) · 스킬 폴더에 새 `SKILL.md` 나 스크립트가 처음 설 때(셸 넘김은
 # PreToolUse, Write 도구는 PostToolUse 가 본다 — 거름 `if` 가 스킬 폴더의 쓰기에만 이 껍데기를 띄운다).
@@ -35,7 +36,7 @@ j=; while IFS= read -r _l || [ -n "$_l" ]; do j="$j$_l"; done
 hint=
 # 막는 문은 셸 명령만 본다 — Write 의 입력에는 파일 글이 통째로 들어, 글 속 낱말이 낌새로 읽힌다
 _cmd=$j
-case "$j" in *'"tool_name":"Write"'*|*'"tool_name":"Read"'*|*'"tool_name":"Grep"'*) _cmd= ;; esac
+case "$j" in *'"tool_name":"Write"'*|*'"tool_name":"Read"'*|*'"tool_name":"Grep"'*|*'"tool_name":"Edit"'*) _cmd= ;; esac
 case "$_cmd" in
   *[Tt][Aa][Ss][Kk][Kk][Ii][Ll][Ll]*|*[Pp][Kk][Ii][Ll][Ll]*|*[Kk][Ii][Ll][Ll][Aa][Ll][Ll]*|*[!A-Za-z][Kk][Ii][Ll][Ll][!A-Za-z]*|\
   *[Ss][Tt][Oo][Pp]-[Pp][Rr][Oo][Cc][Ee][Ss][Ss]*|*[Ss][Pp][Pp][Ss]*|*[Mm][Aa][Ii][Nn][Ww][Ii][Nn][Dd][Oo][Ww][Tt][Ii][Tt][Ll][Ee]*)
@@ -86,7 +87,7 @@ graph_above() {
   return 1
 }
 case "$j" in
-  *'"tool_name":"Read"'*)
+  *'"tool_name":"Read"'*|*'"tool_name":"Edit"'*)
     _f=${j#*'"file_path":"'}; graph_above "${_f%%'"'*}" && _want=near ;;
   *'"tool_name":"Grep"'*)
     _c=${j#*'"cwd":"'}; graph_above "${_c%%'"'*}" && _want=near ;;
@@ -96,7 +97,7 @@ case "$j" in
     case "$j" in
       *.py[!A-Za-z0-9]*|*.js[!A-Za-z0-9]*|*.mjs[!A-Za-z0-9]*|*.sh[!A-Za-z0-9]*|*.[Pp][Ss]1[!A-Za-z0-9]*)
         case "$j" in
-          *'cat '*|*'sed '*|*'head '*|*'tail '*|*'grep '*|*'rg '*|*[Gg]et-[Cc]ontent*|*'gc '*|*[Ss]elect-[Ss]tring*|*'sls '*)
+          *'cat '*|*'sed '*|*'head '*|*'tail '*|*'grep '*|*'rg '*|*[Gg]et-[Cc]ontent*|*'gc '*|*[Ss]elect-[Ss]tring*|*'sls '*|*'<<'*)
             _want=map; _c=${j#*'"cwd":"'}
             case "$j" in *'cd '*|*[Ss]et-[Ll]ocation*) _want='map near' ;; *) graph_above "${_c%%'"'*}" && _want='map near' ;; esac ;;
         esac ;;

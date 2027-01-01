@@ -77,8 +77,10 @@ class State:
     looked: float = 0.0                                          # 그 둘을 마지막으로 묻기 시작한 때(초)
     unsaid: list[dict[str, Any]] = field(default_factory=list)   # 지었지만 아직 못 올린 글
     enters: bool = False                                         # 들어가며 할 첫마디와 그림을 아직 안 올렸다
+    plain: bool = False                                          # 켠 사람이 정해 둔 대사와 그림 없이 들고 난다
     leaves: int = 0                                              # 거둬서 방에서 나갈 참이다 — 더 해 볼 수
-    parting: bool = False                                        # 나가기 전에 방에 인사를 해야 한다
+    parting: bool = False                                        # 나가기 전에 방에 할 인사가 있는지 아직 안 봤다
+    idled: bool = False                                          # 할 일이 없어 저절로 물러나는 것이다 — 인사에 그 까닭을 적는다
     bade: bool = False                                           # 끝내며 방에 할 말을 그 대화가 이미 했다
     running: bool = False                                        # 차례가 도는 중 — 이대로 다시 뜨면 도중에 끊긴 것이다
     began: float = 0.0                                           # 도는 차례가 시작한 때(초)
@@ -90,8 +92,8 @@ class State:
     def of(cls, id: str) -> State:
         return cls(**known(cls, S.load(_at(id, RUN), {})))
 
-    def goes_out(self) -> None:
-        self.leaves, self.parting, self.bade = LEAVES, not self.bade, False
+    def goes_out(self, idled: bool = False) -> None:
+        self.leaves, self.parting, self.idled = LEAVES, True, idled
 
     @property
     def waits(self) -> bool:

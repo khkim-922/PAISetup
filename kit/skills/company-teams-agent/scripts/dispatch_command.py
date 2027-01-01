@@ -18,7 +18,7 @@ import tomllib
 from dataclasses import replace
 from typing import NamedTuple
 
-import agent_entrance as EN
+import agent_doorway as EN
 import agent_settings as S
 import dispatch_app as W
 import dispatch_book as B
@@ -39,7 +39,7 @@ from dispatch_model import last_ran
 from dispatch_place import NoPlace, may_leave, ready, recalled, tree_cleared, unmerged_or_why
 from dispatch_present import Here, look
 from dispatch_roster import present, seen, tied
-from dispatch_sheet import AS_OWNER, BACK, CALLED, CELLS, HEARS_ALL, LISTENS, MAKES, MINE, NOTHING, OFFERED, OPEN, OTHERS, PICKED, SEP, SHIFTS, ELSEWHERE, UNSEEN, WEIGHTS, WORKING, Bad, Sheet, differs, shown, weighed, whose, with_cells
+from dispatch_sheet import AS_OWNER, BACK, CALLED, CELLS, HEARS_ALL, LISTENS, MAKES, MINE, NOTHING, OFFERED, OPEN, OTHERS, PICKED, RETIRES, SEP, SHIFTS, ELSEWHERE, UNSEEN, WEIGHTS, WORKING, Bad, Sheet, differs, shown, weighed, whose, with_cells
 from dispatch_turn import BY, WHO
 from dispatch_words import ASK, plan
 from skill_kinds import menu
@@ -113,7 +113,7 @@ def fill(p: argparse.ArgumentParser) -> None:
     weight = f"{SEP.join(f'{k}({v})' for k, v in WEIGHTS.items())}. 이름과 역할 틀은 권한을 안 바꾼다"
     send.add_argument("--weight", choices=WEIGHTS, help=f"{weight}. 안 대면 「여기」 에 맡긴 것은 {OPEN}, 다른 방은 {ELSEWHERE}다. {PICKED}은 켠 사람이 기능을 빼거나 정한 자료만 보게 하라고 하셨을 때 댄다")
     send.add_argument("--agreed", action="store_true", help="켠 사람이 누구에게 무엇을 해 주는지를 보고 그러라고 하셨다 — 없으면 안 보내고 보일 글(plan)을 낸다")
-    send.add_argument("--plain", action="store_true", help="켠 사람이 정해 둔 소환 대사와 그림 없이 들어간다 — 이번에는 빼라고 하셨을 때")
+    send.add_argument("--plain", action="store_true", help="켠 사람이 정해 둔 소환 · 퇴장의 대사와 그림 없이 들고 난다 — 이번에는 빼라고 하셨을 때")
     change = named("change", "조건을 바꾼다 — 권한을 더하고 빼는 것도 이것이다", True)
     change.add_argument("--weight", choices=WEIGHTS, help=f"{weight}. {PICKED}으로 바꾸면 남길 스킬 · 폴더를 칸으로 함께 댄다")
     change.add_argument("--once", action="store_true", help="다음 한 차례만 — 끝나면 저절로 되돌아간다(여쭌 것이 남았으면 그것이 닫힐 때)")
@@ -242,14 +242,14 @@ def _send(a: argparse.Namespace, _by: str) -> dict:
     if here.clash and asked in HEARS_ALL:      # 처음 들어갈 때만 이렇게 한다 — 그 뒤에는 켠 사람의 말대로 바꾼다
         sheet = replace(sheet, listens=CALLED)
     if asks_first and sheet.state != OFFERED:                 # 「승인 기다림」 은 그 방에서 여쭙는다
-        return {"plan": plan(sheet, owner_name() or MINE, *carries(sheet), present(sheet, here.people or {}, here.names, bool(here.unseen), here.homes), _entrance(sheet, a)), **_met(here), "next": PLANNED + after}
+        return {"plan": plan(sheet, owner_name() or MINE, *carries(sheet), present(sheet, here.people or {}, here.names, bool(here.unseen), here.homes), _cue(sheet, a, EN.COMES), _cue(sheet, a, EN.GOES)), **_met(here), "next": PLANNED + after}
     sheet, cannot = _fits(replace(_made_by(sheet, a.maker) if a.maker else sheet, id=B.fresh(sheet.name)))      # 큰 저장소를 꺼내는 데 몇 분이 걸린다 — 그동안 파견서들을 잠그지 않는다
     with B.writing():
         _may_stand(sheet)
         with B.edit(sheet.id) as state:
             state.since = int(time.time() * 1000)
             seen(state, here)
-            state.enters = bool(_entrance(sheet, a))
+            state.enters, state.plain = sheet.state != OFFERED and bool(_cue(sheet, a, EN.COMES)), a.plain      # 소환하신 방에는 소환하실 때 이미 올렸다
         if a.say:
             N.hand(sheet.id, words=a.say)
         B.write(sheet, MINE, "보냈다")
@@ -258,11 +258,9 @@ def _send(a: argparse.Namespace, _by: str) -> dict:
     return {**_told(sheet, cannot), **_met(here), "next": told.format(cannot=TELL_CANNOT if cannot else "", how=HOW[sheet.listens].format(name=sheet.name)) + (FIRST_CALLED.format(listens=asked) if sheet.listens != asked else "") + after}
 
 
-def _entrance(sheet: Sheet, a: argparse.Namespace) -> str:
-    """그 방에 들어가며 올릴 것 — 없으면 "". 승인을 기다리는 파견은 소환하실 때 이미 올렸다."""
-    if a.plain or sheet.state == OFFERED or sheet.rehearsal or sheet.conv == R.SELF_CHAT:
-        return ""
-    return EN.told(EN.kept(sheet.bot)) if EN.said(sheet.name, sheet.bot, sheet.conv) else ""
+def _cue(sheet: Sheet, a: argparse.Namespace, at: str) -> str:
+    """그 방에 들고 나며 올릴 것의 말 — 없으면 ""."""
+    return "" if a.plain or sheet.rehearsal or sheet.conv == R.SELF_CHAT else EN.told(EN.of(sheet.name, sheet.bot, sheet.conv, at))
 
 
 def _loose(names: list[str]) -> str:
@@ -474,7 +472,7 @@ def listed(sheets: list[Sheet]) -> list[dict]:
         if x.state == BACK:
             continue
         state, helps, cells = B.State.of(x.id), B.helps(x), shown(x)
-        rest = {"여쭌 것": [ask["text"] for ask in state.asks], "안 합친 고침": unmerged_or_why(x)}
+        rest = {RETIRES: "" if x.retires else cells[RETIRES], "여쭌 것": [ask["text"] for ask in state.asks], "안 합친 고침": unmerged_or_why(x)}
         got.append({"id": x.id, **{k: cells[k] for k in B.PAGE_CELLS if cells[k] != NOTHING and not (helps and k in ("상태", OTHERS, LISTENS))}, **(L.facts(x) if helps else {"지금": L.now(x, state)}), **{k: v for k, v in rest.items() if v}})
     return got
 

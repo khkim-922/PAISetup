@@ -18,7 +18,7 @@ import time
 from collections.abc import Iterator
 from typing import Any, NamedTuple
 
-import agent_entrance as EN
+import agent_doorway as EN
 import agent_settings as S
 import agent_stand as J
 import dispatch_run as X
@@ -56,6 +56,7 @@ WOKE_S = 10 * 60              # 켠 뒤 이만큼은 답이 없는 파견을 안
 LEAVE_S = 120                 # 방에서 못 나왔으면 다시 해 보는 틈
 SLOW_S = 90                   # 켠 사람이 시킨 차례가 이보다 길면 하고 있다고 한 번 알린다
 PARTS = "저는 이만 이 방의 일을 마치고 물러나겠습니다. 감사했습니다."
+IDLED = "하루 동안 할 일이 없어 저는 이만 물러나겠습니다. 감사했습니다."
 STUCK = "{name} · 「{room}」에서 거뒀는데 에이전트가 방에서 나왔는지 확인하지 못했습니다. {why}\n그 방에 아직 보이면 Teams 의 참여자 목록에서 제거하실 수 있습니다."
 ILL = "{name} · 「{room}」에서 답을 못 냈습니다. {why}"
 ILL_HERE = "지금은 답을 못 냈습니다. {why}"
@@ -143,7 +144,7 @@ class Desk:
         name, bot = whom
         self._to_hub(W.SUMMONED, room=S.called_room(conv), words=m.own, at=R.stamp(m.at), name=name, conv=conv)
         self._lines.put(conv, functools.partial(J.stand, bot, conv))
-        if text := EN.said(name, bot, conv):
+        if text := EN.said(EN.of(name, bot, conv, EN.COMES)):
             self._post.enters(conv, bot, text)
         return True
 
@@ -202,7 +203,7 @@ class Desk:
             return
         with B.edit(sheet.id) as state:
             state.enters = False
-        if text := EN.said(sheet.name, sheet.bot, sheet.conv):
+        if text := EN.said(EN.of(sheet.name, sheet.bot, sheet.conv, EN.COMES)):
             self._post.enters(sheet.conv, sheet.bot, text, sheet)
 
     def _offers(self, sheet: Sheet) -> None:
@@ -225,11 +226,13 @@ class Desk:
             self._lines.put(sheet.id, functools.partial(self._leave, sheet))
 
     def _parts(self, sheet: Sheet) -> None:
-        """방에서 말한 적이 있는 파견만 인사한다 — 앱이 이미 빠진 방에 올리면 다시 들어간다."""
+        """방에서 말한 적이 있는 파견만 인사한다. 할 일이 없어 저절로 물러나면 말한 적이 없어도 까닭을 남긴다 — 시킨 사람 없이 나가는 것이라 방에서는 왜
+        나갔는지 알 길이 없다. 앱이 이미 빠진 방에 올리면 다시 들어간다."""
         with B.edit(sheet.id) as state:
             state.parting = False
-        if state.posts and not (sheet.boss or sheet.rehearsal) and J.there(sheet.bot, sheet.conv):
-            self._post.say(sheet, PARTS)
+        if (state.posts or state.idled) and not (sheet.boss or sheet.rehearsal) and J.there(sheet.bot, sheet.conv):
+            if text := _farewell(sheet, state):
+                self._post.leaves(sheet, text)
 
     def _leave(self, sheet: Sheet) -> None:
         got = E.leave(sheet)
@@ -350,7 +353,7 @@ class Desk:
 
     def _retire(self, sheet: Sheet) -> None:
         if I.due(sheet, B.State.of(sheet.id)):      # 줄에 서는 사이에 말이 왔을 수 있다
-            Y.retired(self._post, sheet, _put_away(sheet, PROGRAM, "하루 넘게 답한 일이 없다"))
+            Y.retired(self._post, sheet, _put_away(sheet, PROGRAM, "하루 동안 할 일이 없었다", idled=True))
 
     def _again(self, id: str) -> bool:
         """차례 하나 — 대화를 바꿔 한 번 더 할 것이면 참."""
@@ -490,12 +493,19 @@ class Desk:
         self._post.close()
 
 
-def _put_away(sheet: Sheet, by: str, why: str) -> str:
+def _farewell(sheet: Sheet, state: B.State) -> str:
+    """나가며 방에 올릴 글 — 저절로 물러나는 까닭, 그리고 켠 사람이 정해 둔 퇴장 대사와 그림. 정해 둔 대사가 없고 그 대화가 인사를 안 했으면 짧은 인사다."""
+    cue = EN.Cue() if state.plain else EN.of(sheet.name, sheet.bot, sheet.conv, EN.GOES)
+    own = IDLED if state.idled else "" if state.bade or cue.line else PARTS
+    return "\n".join(filter(None, (own, EN.said(cue))))
+
+
+def _put_away(sheet: Sheet, by: str, why: str, idled: bool = False) -> str:
     """일이 끝난 파견을 거두고 안 합친 채 남긴 고침의 자리를 낸다 — 앱이 다 끝난 뒤에 부른다: 도는 동안은 그 앱이 일하는 폴더를 쥐고 있다."""
     L.dismissed(sheet.id)
     kept = recalled(sheet, by, why)
     with B.edit(sheet.id) as state:
-        state.goes_out()
+        state.goes_out(idled)
     return kept
 
 

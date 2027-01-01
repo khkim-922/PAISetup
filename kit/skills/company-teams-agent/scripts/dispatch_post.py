@@ -8,7 +8,8 @@
     post.tell(text, went)                # 지휘소에 하는 프로그램의 말
     post.busy_with(sheet, doing)         # 앞의 말이 밀려 있지 않으면, 하고 있다고 그 방에 한마디. ``doing`` 은 대화가 적은 말, 없으면 ""
     post.midway(sheet, text, wanted)     # 일하는 도중의 한마디를 그 방에(연습이면 지휘소에) — 못 올려도 일은 가고, ``wanted()`` 가 거짓이 되면 버린다
-    post.enters(conv, bot, text, sheet)  # 방에 들어가며 하는 첫마디와 그림(``agent_entrance``) — 꾸밈이라 못 올려도 알리지 않는다. 소환이면 파견서가 아직 없다
+    post.enters(conv, bot, text, sheet)  # 방에 들어가며 하는 첫마디와 그림(``agent_doorway``) — 꾸밈이라 못 올려도 알리지 않는다. 소환이면 파견서가 아직 없다
+    post.leaves(sheet, text)             # 방에서 나가며 하는 말과 그림 — 다 오른 뒤에 앱이 나가게 적어 두고 올린다. 그림을 못 붙이면 말만 올린다
     post.quiet() · post.close()          # 못 올린 말이 없나 · 한 번씩 올려 보고 끝낸다
 """
 
@@ -77,6 +78,9 @@ class Post:
     def enters(self, conv: str, bot: str, text: str, sheet: Sheet | None = None) -> None:
         self._voice.say(conv, text, went=functools.partial(self._stands, sheet.id) if sheet else None, bot=bot, alone=True, trims=True)
 
+    def leaves(self, sheet: Sheet, text: str) -> None:
+        self._keep(sheet, sheet.conv, _signed(sheet, text), trims=True)
+
     def _stands(self, id: str, ids: list[int], _wrong: list[str]) -> None:
         with B.edit(id) as state:
             state.posts += ids
@@ -87,8 +91,8 @@ class Post:
     def close(self) -> None:
         self._voice.close()
 
-    def _keep(self, sheet: Sheet, conv: str, text: str, reply_to: int = 0, ask: str = "") -> None:
-        post = {"key": uuid.uuid4().hex, "conv": conv, "text": text, "reply_to": reply_to, "ask": ask}
+    def _keep(self, sheet: Sheet, conv: str, text: str, reply_to: int = 0, ask: str = "", trims: bool = False) -> None:
+        post = {"key": uuid.uuid4().hex, "conv": conv, "text": text, "reply_to": reply_to, "ask": ask, "trims": trims}
         with B.edit(sheet.id) as state:
             state.unsaid.append(post)
         self._put(sheet, post)
@@ -96,7 +100,7 @@ class Post:
     def _put(self, sheet: Sheet, post: dict[str, Any]) -> None:
         own = post["conv"] != R.SELF_CHAT
         self._voice.say(post["conv"], post["text"], post["reply_to"], went=functools.partial(self._went, sheet.id, post),
-                        bot=_face(sheet) if own else "",
+                        bot=_face(sheet) if own else "", trims=post.get("trims", False),
                         wanted=lambda: any(x["key"] == post["key"] for x in B.State.of(sheet.id).unsaid))
 
     def _went(self, id: str, post: dict[str, Any], ids: list[int], wrong: list[str]) -> None:
