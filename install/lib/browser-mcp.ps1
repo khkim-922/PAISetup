@@ -48,15 +48,15 @@ function Show-BrowserMcpLine([string]$Label, [string]$Line) {
   }
   elseif ($ln -like 'WARN=*')  { Write-Host "  ! $Label — $($ln.Substring('WARN='.Length))" -ForegroundColor Yellow }
   elseif ($ln -like 'SKIP=*')  { Write-Host "  ! $Label — 등록하지 않음: $($ln.Substring('SKIP='.Length))" -ForegroundColor Yellow }
-  elseif ($ln -like 'ERROR=*') { Write-Host "  ! $Label — $($ln.Substring('ERROR='.Length))" -ForegroundColor Red }
+  elseif ($ln -like 'ERROR=*') { Write-Host "  ! $Label — $($ln.Substring('ERROR='.Length))" -ForegroundColor Yellow }
 }
 
-# 어댑터 한 번의 끝 — ERROR 가 있거나 종료 값이 0 이 아니면 `$Fails` 에 세고, 바꾼 것도 경고도 없으면 「이미 맞다」를 찍는다.
+# 어댑터 한 번의 끝 — ERROR 가 있거나 종료 값이 0 이 아니면 `Add-RowFail` 로 세고, 바꾼 것도 경고도 없으면 「이미 맞다」를 찍는다.
 #   `-Replay` 는 줄을 흘리지 않고 받은 판이 쓴다 — 모은 줄을 여기서 `Show-BrowserMcpLine` 으로 다시 옮겨 찍는다.
 function Show-BrowserMcpLines([string]$Label, $Result, [switch]$Replay) {
   if ($Replay) { foreach ($ln in @($Result.Lines)) { Show-BrowserMcpLine $Label $ln } }
   if ($Result.Rc -ne 0 -or @($Result.Lines | Where-Object { $_ -like 'ERROR=*' }).Count) {
-    $script:Fails.Add("$Label (종료 $($Result.Rc))")
+    Add-RowFail $SideParts.Browser "$Label 실패 (종료 코드 $($Result.Rc))"
   } elseif ($Result.Lines -contains 'CHANGED=0' -and -not @($Result.Lines | Where-Object { $_ -match '^(WARN|SKIP)=' }).Count) {
     Write-Host "  $Label — 이미 설정됨"
   }

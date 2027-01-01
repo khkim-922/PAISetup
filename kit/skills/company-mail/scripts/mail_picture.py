@@ -3,8 +3,8 @@
 부르는 꼴::
 
     png = mail_picture.page_picture("web", html)               # 찍어 이 PC 의 정한 자리에 남긴다 — 못 찍으면 None
-    body = mail_picture.below(body, "web", title, html, png)   # 글 바로 아래 세운 HTML
-    mail_picture.say_landed(box, inbox, unid, png, new=True)   # 저장한 뒤 — 온전한가를 말한다
+    block = mail_picture.block("web", title, html, png)        # 글 아래 세울 그림 덩이의 HTML
+    mail_picture.say_landed(box, inbox, unid, png)             # 저장한 뒤 — 온전한가를 말한다
 
 그림은 덤이라 어느 걸음에서 져도 메일을 막지 않는다 — 진 것을 말하고 잇는다. 끊긴 세션도 그렇다 — 확인은 저장한 뒤라, 멈추면 같은
 메일을 다시 저장하게 된다. 어떻게 찍나는 ``first_picture`` 가,
@@ -52,15 +52,13 @@ def _keep(png: bytes, folder: pathlib.Path) -> None:
     print(f"첫 그림: {path} — 열어서 빈 자리 · 깨진 글자 · 덜 뜬 그림이 없나 보고, 이상하면 사람에게 그대로 알린다")
 
 
-def below(body: str, form: str, title: str, page: str, png: bytes) -> str:
-    """글(HTML) 바로 아래 그림을 세운 글. 그림은 ``data:`` 로 싣고, 저장하는 길(새 메일은 저장 요청, 나머지는 웹메일 편집기)이 그 메일의
-    본문 조각으로 뗀다."""
-    return body + letter.picture_block(form, title, page, "data:image/png;base64," + base64.b64encode(png).decode("ascii"))
+def block(form: str, title: str, page: str, png: bytes) -> str:
+    """글 바로 아래 세울 그림 덩이. 그림은 ``data:`` 로 싣고, 웹메일 편집 화면이 저장하며 그 메일의 본문 조각으로 뗀다."""
+    return letter.picture_block(form, title, page, "data:image/png;base64," + base64.b64encode(png).decode("ascii"))
 
 
-def say_landed(box, inbox, unid: str, png: bytes, *, new: bool) -> None:
-    """저장한 메일에 그림이 온전히 섰나를 말한다(``landed``) — 저장 답은 그림이 깨져도 참이다. ``new`` 는 새 메일로 저장했나로, 깨졌을 때의
-    다음 걸음을 가른다."""
+def say_landed(box, inbox, unid: str, png: bytes) -> None:
+    """저장한 메일에 그림이 온전히 섰나를 말한다(``landed``) — 저장 답은 그림이 깨져도 참이다."""
     whole, why = landed(box, inbox, unid, png)
     if whole:
         print("첫 그림: 저장한 메일에 온전히 섰다")
@@ -68,8 +66,7 @@ def say_landed(box, inbox, unid: str, png: bytes, *, new: bool) -> None:
         print(f"⚠ 첫 그림이 온전한지 못 가렸다({why}) — 띄운 창에서 사람이 본다")
     else:
         print("⚠ 첫 그림이 저장한 메일에서 깨졌다 — 이대로 보내면 받는 분께 깨진 그림이 간다. 사람에게 알린다")
-        print(f"다음: draft draft {unid} 에 같은 글 · 같은 --picture 를 줘 웹메일 편집 화면으로 다시 넣는다" if new else
-              f"다음: draft draft {unid} 에 같은 글만 줘 그림을 걷고 파일만 붙인다")
+        print(f"다음: draft draft {unid} 에 같은 --picture 만 줘 그림을 다시 넣는다. 또 깨지면 --no-picture 로 걷고 파일만 붙인다")
 
 
 def landed(box, inbox, unid: str, png: bytes) -> tuple[bool | None, str]:

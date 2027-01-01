@@ -22,6 +22,7 @@ HANDED_OUT = {
     "mail_recipients.py": ("BCC_UNKNOWN", "field_of", "person_word", "received_together", "together_why"),
     "mail_people.py": ("DEPT_WORD", "DRAFT_AS_IS", "FIELD_WORDS", "GROUP_KIND_WORDS", "SHOWN", "address_people", "can_receive", "chart_book",
                        "group_lists", "one_group", "person_line", "split_kind"),
+    "note_mail.py": ("to_press",),
     "inbox.py": ("DEPT_TYPE", "Dept", "DirectoryPerson", "ECM_ATTACHMENT", "EMAIL_TYPE", "MailboxConfigError",
                  "MailboxError", "ORG_TREE_TYPE", "ORG_WORKERS", "OrgChart", "SessionExpired", "SessionMissing", "directory_query", "ecm_note_key", "is_notes_name",
                  "level_at_least",

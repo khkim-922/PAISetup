@@ -47,8 +47,11 @@ DRAFT_CHANGES = {
                    "글 — UTF-8 평문(줄바꿈만 살린다)이나 HTML(그대로). 답장 셋은 서명 · 인용 위에, 재사용은 옮긴 본문 맨 앞에 넣고, "
                    "임시메일은 넣은 글의 자리를 통째로 간다"),
     "picture": Change(_flags("picture"), tuple(DRAFT_STARTS),
-                      "첫 그림 — 아뜰리에 웹페이지 · 장표의 첫 화면을 찍어 글 바로 아래 세운다. 파일은 --attach 로 함께 붙인다",
+                      "첫 그림 — 아뜰리에 웹페이지 · 장표의 첫 화면을 찍어 글 바로 아래 세운다. 파일은 --attach 로 함께 붙인다. 임시메일은 그림만 줘도 되고 "
+                      "글이 그대로 남는다 — 글만 갈면 선 그림이 남는다",
                       unmeasured=tuple(DRAFT_STARTS)),
+    "no_picture": Change(_flags("no_picture"), ("draft",), "첫 그림 걷기 — 글 아래 세운 그림을 뺀다",
+                         "세운 그림이 없는 출발이다 — --picture 를 안 주면 그림이 안 선다", unmeasured=("draft",)),
     "swap": Change(_flags("swap", "swap_file"), ON_SCREEN,
                    "글 일부 — 본문에 보이는 글자 그대로 꼭 한 번 나오는 조각만 바꾼다. 조각이 길거나 따옴표가 들면 UTF-8 파일 둘로",
                    "새 메일은 글 전체를 --body-file · --html-file 로 준다"),

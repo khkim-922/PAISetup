@@ -21,7 +21,7 @@ import first_picture
 FORMS = ("mail", "web", "deck")
 PICTURE_NAME = "first.png"
 # 붙은 파일의 확장자 → 그것을 여는 법 한 줄
-OPENING = {".pdf": "붙인 PDF 파일을 열어 보세요.", ".html": "붙인 HTML 파일을 내려받아 열면 브라우저에 보입니다."}
+OPENING = {".pdf": "붙인 PDF 파일을 열어 보세요.", ".html": "붙인 HTML 파일을 PC 에서 내려받아 열면 브라우저에 보입니다. 모바일 기기에서는 꾸밈이 빠져 보일 수 있습니다."}
 _NAME_BAD = re.compile(r'[\\/:*?"<>|]+')
 _NAME_MAX = 100  # 붙이는 파일 이름의 글자 수 끝
 

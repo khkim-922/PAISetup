@@ -20,7 +20,7 @@ foreach ($app in $Apps) {
   $route   = Get-UpgradeRoute $app $appRuns
   $appAct  = Get-InstallAction $appRuns $before $route.Found.Ver $route.Listed $true $route.Off
   if ($appAct -eq 'hold') {
-    Add-UnmeasuredStep $app.Name "$($app.Cmd) $($app.Arg)" '설치도 업데이트도 하지 않음' '' "winget install --id $($app.Id) --force"
+    Add-UnmeasuredStep $app.Name "$($app.Cmd) $($app.Arg)" '설치도 업데이트도 하지 않음' '' "winget install --id $($app.Id) --force" -Row $app
     continue
   }
   if ($appAct -eq 'present') { Write-Host "  $($app.Name) — 설치되어 있음 $(Format-VerPart $before)"; continue }
@@ -52,16 +52,16 @@ foreach ($app in $Apps) {
     # ⚠ **종료코드를 안 버린다.** 판정은 프로브가 들지만(winget 은 「올릴 것 없음」에도 0 이 아닌 값을 낸다), 프로브가 끝내 못 잡았을
     #   때 「깔렸는데 이 창이 못 잡는다」와 「진짜 못 깔았다」를 가르는 자가 이것뿐이다.
     Invoke-Logged 'winget' (@('install','--id',$app.Id) + $WG) $log
-  } { param($s) $s.Rc -eq 0 } @() { Test-ElevationDoor $app.Name 'install' (Test-Attended) $true }
+  } { param($s) $s.Rc -eq 0 } @() { Test-ElevationDoor $app.Name 'install' (Test-Attended) $true -Row $app }
   if ($res.Closed) { continue }
   if ($res.Refused) {
-    Write-Host "  ! $($app.Name) — 관리자 승인을 받지 못해 설치하지 않음 · 승인할 수 있을 때 설치를 다시 실행하세요" -ForegroundColor Red
-    $Fails.Add("$($app.Name) (관리자 승인 없음)")
+    Write-Host "  ! $($app.Name) — 관리자 승인을 받지 못해 설치하지 않음 · 승인할 수 있을 때 설치를 다시 실행하세요" -ForegroundColor (Get-FailTone $app)
+    Add-RowFail $app '관리자 승인 없음'
     continue
   }
   if (-not $res.Won -and $noWinget) {
-    Write-Host "  ! $($app.Name) — 설치되어 있지 않은데 winget 이 없어 설치할 수 없음" -ForegroundColor Red
-    $Fails.Add("$($app.Name) (winget 없음)")
+    Write-Host "  ! $($app.Name) — 설치되어 있지 않은데 winget 이 없어 설치할 수 없음" -ForegroundColor (Get-FailTone $app)
+    Add-RowFail $app 'winget 없음'
     continue
   }
   $rc = $res.Rc
@@ -87,11 +87,11 @@ foreach ($app in $Apps) {
     # 거짓 빨강을 덜되 초록으로 넘기지는 않는다 — winget 이 성공이라 했는데 이 창이 못 잡는 것은 흔히 PATH 가 새 프로세스부터
     #   서기 때문이다. 못 잡은 것은 남기고 사유만 바꾼다 — 「설치 실패」로 적으면 멀쩡히 깔린 것을 찾아 헤맨다.
     Write-Host "  ! $($app.Name) — 설치는 끝났지만 ($via) 이 창에서는 찾을 수 없음 (새 창에서는 찾을 수 있음)" -ForegroundColor Yellow
-    $Fails.Add("$($app.Name) (설치됐지만 이 창에서 찾을 수 없음 — 새 창에서 확인)")
+    Add-RowFail $app '설치됐지만 이 창에서 찾을 수 없음 — 새 창에서 확인'
   } else {
-    Write-Host "  ! $($app.Name) 설치 실패 (winget 종료 코드 $rc) — 마지막 출력:" -ForegroundColor Red
+    Write-Host "  ! $($app.Name) 설치 실패 (winget 종료 코드 $rc) — 마지막 출력:" -ForegroundColor (Get-FailTone $app)
     Show-Log $log 5
-    $Fails.Add("$($app.Name) 설치")
+    Add-RowFail $app "설치 실패 (winget 종료 코드 $rc)"
   }
   if ($log) { Remove-Item $log -ErrorAction SilentlyContinue }
 }
@@ -137,10 +137,4 @@ if ($pipPkgs) {
   Write-Host ''
   Start-PipPackages $pipPkgs
   $pipAsked = $true
-}
-
-# ── Teams 로 보내기 · 답장이 쓰는 PowerShell 모듈도 백그라운드로 띄운다 — 「공용 자산」 걸음이 거둔다(`Start-GraphModule`) ──
-if (Test-GraphModuleWanted) {
-  Start-GraphModule $graphHand
-  $graphAsked = $true
 }

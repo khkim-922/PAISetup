@@ -12,14 +12,13 @@
 
 - ``sent`` 됐다(``body`` 는 서버의 답) · ``ok`` 붙었다
 - 안 갔다 — ``busy``(서버가 잠깐 미뤘다) · ``offline``(망이 안 되거나 PC 가 바빠 못 붙었다 — 로그인은 그대로다) · ``refused``(서버가 거절했다) · ``login``(로그인이 없거나 끊겼다) ·
-  ``consent``(그 묶음을 사람이 아직 허락하지 않았다) · ``module``(PowerShell 모듈이 없다) · ``broken``(보내기 전에 깨졌다)
+  ``consent``(그 묶음을 사람이 아직 허락하지 않았다) · ``module``(로그인 부품이 없다) · ``broken``(보내기 전에 깨졌다)
 - ``unknown`` 갔는지 모른다 — 요청이 나간 뒤 답이 없거나 서버가 5xx 를 냈다. **다시 보내지 않는다** — 간 글은 못 거둔다
 
-- 로그인은 이 PC 의 PowerShell 모듈이 든다 — 토큰을 꺼내거나 받은 권한의 목록을 내지 않는다. 모듈의 로그인 기록이 없으면 윈도에 든 회사 로그인으로 먼저 붙어 본다(``teams_graph.ps1``)
+- 로그인은 윈도의 계정 관리자가 들고, 붙고 묻는 일은 자식 프로세스(``teams_graph_run.py``)가 한다 — 토큰은 그 밖으로 안 나온다. 어느 계정으로 붙었나만 적어 두고,
+  적어 둔 것이 없으면 윈도에 든 회사 로그인으로 먼저 붙어 본다
 - 못 붙으면 ``Line`` 이 스스로 잇는다 — 창 없이 다시 붙어 보고, 정말 끊겼거나 아직 안 받은 허락이면 로그인 창을 띄워 기다린 뒤 하던 일을 마저 한다. 부르는 쪽은 로그인을
   따로 묻지 않는다. 답이 없던 창은 한 시간 안에 저절로 또 안 띄운다(``login`` 을 부르면 띄운다)
-- ⚠ 모듈은 한 번 못 붙으면 망 탓이라도 제 로그인 기록을 지우고, 기록이 없으면 창으로만 붙는다 — 붙을 때마다 기록을 따로 두었다가 없어졌으면
-  돌려놓는다. 기록에는 어느 계정인가만 있고 토큰은 없다
 - 글 보내기(``send``) 밖의 묶음은 허락받은 뒤에만 청한다 — 안 받은 권한을 청하는 것이 곧 창이다
 - 받은 허락은 붙을 때마다 서버의 답에서 읽어 적는다(``_learned``) — 다른 길로 이미 받은 것을 두고 사람에게 창을 띄우지 않는다
 """
@@ -43,7 +42,7 @@ if str(EP_LOGIN_SCRIPTS) not in sys.path:
     sys.path.append(str(EP_LOGIN_SCRIPTS))
 from data_root import data_home  # noqa: E402
 
-SCRIPT = pathlib.Path(__file__).resolve().parent / "teams_graph.ps1"
+SCRIPT = pathlib.Path(__file__).resolve().parent / "teams_graph_run.py"
 ABILITIES = {"send": ("ChatMessage.Send",), "files": ("Files.ReadWrite", "Chat.ReadBasic"), "new-chat": ("Chat.Create",),
              "sections": ("TeamworkSection.ReadWrite",), "room-apps": ("TeamsAppInstallation.ReadForChat",), "look-up": ("Sites.Read.All",)}
 LOOKUP = "look-up"          # 내가 열 수 있는 파일을 찾고 받기 — 읽기만 한다. 고치는 권한은 「files」 의 내 OneDrive 뿐이다
@@ -58,29 +57,27 @@ OTHER_WAY = {              # 회사가 그 허락을 안 줄 때 — 묶음마�
     "look-up": "회사가 이 허락을 안 주면 — 사람이 Teams 나 OneDrive 에서 그 파일을 찾아 이 PC 에 받아 주거나 채팅방에 올린다",
 }
 CONNECT_S = 30             # 조용히 붙는 걸음 하나 — 몇 초면 된다. 로그인에 들어간 뒤 넘으면 로그인 창이 떠 있는 것이다
-SLOW = "이 PC 가 바빠 Teams 에 붙는 도구가 제때 안 떴다"
+SLOW = "Teams 에 제때 못 붙었다 — 이 PC 가 바쁘거나 망이 느리다"
 LOGIN_S = 280              # 사람이 로그인 창에서 고르고 치는 동안
 WINDOW_REST_S = 3600       # 답이 없던 로그인 창을 저절로 다시 띄우기까지
 WINDOW_LOOK_S = 1          # 다른 손의 로그인 창이 끝났나 보는 사이
 ALL_S = 540                # 창을 여럿 띄우게 돼도 이 안에 끝낸다 — 부르는 도구의 시한이 10 분이다
 ANSWER_S = 60              # 요청 하나의 답 — 큰 파일을 싣는 줄은 부르는 쪽이 늘린다
 SLACK_S = 15               # 셸이 제 시한에 걸려 그 말을 낼 틈
-SENDING = "sending"        # teams_graph.ps1 이 요청을 내기 직전에 내는 표지 줄
+SENDING = "sending"        # 자식이 요청을 내기 직전에 내는 표지 줄
 CONNECTING = "connecting"  # 로그인에 들어가기 직전에 내는 표지 줄
-MODULE = "Microsoft.Graph.Authentication"
-KEPT = "login-record.json"      # 모듈의 로그인 기록을 따로 둔 것
+PARTS = "msal pymsalruntime truststore"      # 자식이 드는 파이썬 패키지 — 설치기가 함께 깐다
+RECORD = "login-record.json"                # 마지막에 붙은 계정이 누구인가 — 토큰은 없다
 SAID = {
     "ok": "Teams 보내기에 붙었다",
     "sent": "보냈다",
     "busy": "서버가 잠깐 요청을 미뤘다. 조금 뒤 다시 부른다",
     "offline": "지금 Teams 서버에 못 붙었다. 로그인이 끊긴 것은 아니다 — 네트워크를 보고 조금 뒤 다시 부른다",
     "refused": "서버가 거절했다",
-    "login": "회사 계정 로그인이 없거나 끊겼다 — 이 PC 에 뜨는 로그인 창에서 마쳐야 한다. 사람에게 알리고 company_teams.py login --for all 을 부른다(그 창이 뜬다). 그 창이 "
-             "안 되면 사람이 Windows PowerShell 에서 Connect-MgGraph -Scopes ChatMessage.Send -ContextScope CurrentUser 를 친다",
+    "login": "회사 계정 로그인이 없거나 끊겼다 — 이 PC 에 뜨는 로그인 창에서 마쳐야 한다. 사람에게 알리고 company_teams.py login --for all 을 부른다(그 창이 뜬다)",
     "consent": "이 일에는 글 보내기와 따로 회사 계정의 허락이 한 번 든다. 사람에게 알리고 company_teams.py login --for all 을 부른다(창이 뜬다 — 다른 일에 드는 "
                "허락까지 한 번에 받는다)",
-    "module": f"PowerShell 모듈 {MODULE} 이 이 PC 에 없다. 사람이 Windows PowerShell 에서 "
-              f"Install-Module {MODULE} -Scope CurrentUser 로 깔고 company_teams.py login 을 부른다",
+    "module": f"Teams 로그인에 드는 파이썬 패키지가 이 PC 에 없다. 사람에게 알리고 python -m pip install {PARTS} 로 깐 뒤 다시 부른다",
     "broken": "보내기 전에 멈췄다",
     "unknown": "갔는지 모른다 — 다시 보내지 말고 그 방을 먼저 본다(간 글은 1 분 안에 read 에 뜬다)",
 }
@@ -150,46 +147,27 @@ def _window_elsewhere() -> bool:
         return False
 
 
-def record_at() -> pathlib.Path:
-    """모듈이 제 로그인 기록을 두는 자리."""
-    return pathlib.Path.home() / ".mg" / "mg.authrecord.json"
-
-
-def _copied(source: pathlib.Path, to: pathlib.Path) -> None:
-    """없거나 그 순간 남이 쥐어 못 옮겨도 붙는 일은 그대로 간다 — 다음에 붙는 판이 다시 한다."""
-    with contextlib.suppress(OSError):
-        record = source.read_bytes()
-        if to.exists() and to.read_bytes() == record:
-            return
-        to.parent.mkdir(exist_ok=True)
-        half = to.with_name(f"{to.name}.{os.getpid()}-{threading.get_ident()}")      # 다른 줄이 반만 쓴 것을 읽지 않게 갈아 끼운다
-        try:
-            half.write_bytes(record)
-            half.replace(to)
-        finally:
-            half.unlink(missing_ok=True)
-
-
-def _keep_record() -> None:
-    _copied(record_at(), home() / KEPT)
-
-
-def _lend_record() -> None:
-    if not record_at().exists():
-        _copied(home() / KEPT, record_at())
-
-
-def _last_account() -> str:
-    """앞에 붙었던 계정의 열쇠 — 붙은 적이 없으면 빈 글자."""
+def _last_record() -> dict:
+    """앞에 붙었던 계정의 기록 — 붙은 적이 없으면 빈 표."""
     try:
-        return json.loads((home() / KEPT).read_text(encoding="utf-8"))["homeAccountId"]
-    except (OSError, ValueError, KeyError):
-        return ""
+        return json.loads((home() / RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _keep_record(record: dict) -> None:
+    """다른 줄이 반만 쓴 것을 읽지 않게 갈아 끼운다 — 그 순간 남이 쥐어 못 적어도 붙은 일은 그대로 간다(다음에 붙는 판이 다시 적는다)."""
+    half = home() / f"{RECORD}.{_me()}"
+    with contextlib.suppress(OSError):
+        if record != _last_record():
+            half.write_text(json.dumps(record), encoding="utf-8")
+            half.replace(home() / RECORD)
+    half.unlink(missing_ok=True)
 
 
 def my_id() -> str:
     """붙은 계정의 회사 계정 번호 — 붙은 적이 없으면 빈 글자."""
-    return _last_account().partition(".")[0].lower()
+    return _last_record().get("homeAccountId", "").partition(".")[0].lower()
 
 
 def _consents() -> dict[str, str]:
@@ -247,16 +225,16 @@ def _not_noted(*abilities: str) -> Outcome | None:
     return None
 
 
-# ── PowerShell 한 판 ────────────────────────────────────────────────────────
+# ── 자식 한 판 ────────────────────────────────────────────────────────
 
 class Shell:
-    """띄운 PowerShell 하나 — 줄을 넣고 받는다. ⚠ 이 프로세스만 끝낸다 — 로그인 창으로 뜬 브라우저는 사람의 것일 수 있다."""
+    """띄운 자식(``teams_graph_run.py``) 하나 — 줄을 넣고 받는다. ⚠ 이 프로세스만 끝낸다 — 로그인 창으로 뜬 브라우저는 사람의 것일 수 있다."""
 
-    def __init__(self, mode: str, scopes: str, answer_s: int, flags: int):
-        # PowerShell 7 에서 물려받은 모듈 자리는 5.1 이 못 싣는 판을 가리킨다 — 빼면 5.1 이 제 자리를 짓는다
-        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"} | {"TEAMS_GRAPH_ACCOUNT": _last_account()}
+    def __init__(self, mode: str, scopes: str, answer_s: int, flags: int, record: dict):
+        env = os.environ | {"TEAMS_GRAPH_ACCOUNT": json.dumps(record) if record else ""}
         known = ",".join(dict.fromkeys(s for group in ABILITIES.values() for s in group))
-        self.proc = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPT), mode, scopes, str(answer_s), known],
+        python = pathlib.Path(sys.executable).with_name("python.exe")      # 창 없는 파이썬에는 로그인 창이 기댈 콘솔이 없다
+        self.proc = subprocess.Popen([str(python), "-X", "utf8", str(SCRIPT), mode, scopes, str(answer_s), known],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, creationflags=flags)
         self.lines: queue.Queue[str | None] = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
@@ -266,9 +244,9 @@ class Shell:
             self.lines.put(raw.decode("utf-8", "replace").strip())
         self.lines.put(None)
 
-    def write(self, *lines: str) -> None:
+    def write(self, line: str) -> None:
         try:
-            self.proc.stdin.write("".join(x + "\n" for x in lines).encode("ascii"))
+            self.proc.stdin.write(f"{line}\n".encode("ascii"))
             self.proc.stdin.flush()
         except OSError:
             pass                      # 읽기 전에 끝난 판 — 낸 줄이 까닭을 든다
@@ -292,10 +270,12 @@ class Shell:
 class Line:
     """붙은 줄 하나 — ``with`` 로 열고, 나올 때 셸을 끝낸다. ``start`` 는 붙은 결과다. ``run`` 은 로그인이나 허락이 없으면 창으로 이어 한 번 더 붙는다."""
 
-    def __init__(self, *abilities: str, answer_s: int = ANSWER_S, mode: str = "run", connect_s: float = CONNECT_S, flags: int | None = None):
+    def __init__(self, *abilities: str, answer_s: int = ANSWER_S, mode: str = "run", connect_s: float = CONNECT_S, flags: int | None = None,
+                 record: dict | None = None):
         self.abilities, self.answer_s, self.connect_s, self.mode, self.shell = abilities, answer_s, connect_s, mode, None
         self.late = False                      # 시한까지 안 붙었다 — 창을 띄운 줄이면 사람이 아직 안 누른 것이다
         self.flags = subprocess.CREATE_NO_WINDOW if flags is None else flags
+        self.record = _last_record() if record is None else record
         while mode == "run" and _window_elsewhere():
             time.sleep(WINDOW_LOOK_S)
         self.start = self._joined()
@@ -314,17 +294,15 @@ class Line:
         return (unasked(*self.abilities) if self.mode == "run" else None) or self._open()
 
     def _open(self) -> Outcome:
-        if self.mode != "login":
-            _lend_record()
-        self.shell = Shell(self.mode, ",".join(s for a in self.abilities for s in ABILITIES[a]), self.answer_s, self.flags)
+        self.shell = Shell(self.mode, ",".join(s for a in self.abilities for s in ABILITIES[a]), self.answer_s, self.flags, self.record)
         said, mark, over = self._heard(self.connect_s)
         self.late = over
         if over:
-            got = Outcome("login", "시간 안에 안 붙었다") if mark == CONNECTING else Outcome("offline", SLOW)
+            got = Outcome("login", "시간 안에 안 붙었다") if mark == CONNECTING and self.mode == "login" else Outcome("offline", SLOW)
         else:
             got = _outcome(said, False, over)
         if got.state == "ok":
-            _keep_record()
+            _keep_record(got.body["record"])
             _learned([*got.body.get("granted", []), *(s for a in self.abilities for s in ABILITIES[a])])
         elif over:
             self.shell.kill()
@@ -362,8 +340,7 @@ class Line:
         """요청 하나 — ``send`` 는 본문으로 올릴 파일, ``save`` 는 답을 받아 둘 자리다. 앞 요청이 답 없이 끝난 줄은 더 묻지 않는다."""
         if self.start.state != "ok":
             return self.start
-        job = {"method": method, "path": path, "body": body is not None, "send": send, "save": save}
-        self.shell.write(json.dumps(job), *([json.dumps(body)] if body is not None else []))
+        self.shell.write(json.dumps({"method": method, "path": path, "body": body, "send": send, "save": save}))
         said, mark, over = self._heard(self.answer_s + SLACK_S)
         if not said:
             self.start = Outcome("broken", "앞 요청이 답 없이 끝났다")
@@ -376,7 +353,7 @@ def _outcome(said: str, sending: bool, over: bool) -> Outcome:
     if not said:
         if sending:
             return Outcome("unknown", "답을 기다리다 끝났다" if over else "답 없이 끝났다")
-        return Outcome("broken", "PowerShell 이 답 없이 끝났다")
+        return Outcome("broken", "붙는 도구가 답 없이 끝났다")
     got = json.loads(said)
     state, why = got["state"], (got.get("why") or "")[:WHY_CHARS]
     if state == "ok":
@@ -421,8 +398,7 @@ def login(*abilities: str, asked: bool = True) -> Outcome:
         return got
     if not asked and window_rests("login"):
         return stop if got.state == "ok" else got
-    _ready_for_window(got)
-    return _window(*wanted)[0]
+    return _window(*wanted, same=got.state == "ok")[0]
 
 
 def login_all() -> dict[str, Outcome]:
@@ -433,18 +409,16 @@ def login_all() -> dict[str, Outcome]:
     wanted = [a for a in ABILITIES if (got.state == "login" if a == "send" else _not_noted(a))]
     if not wanted:
         return {}
-    _ready_for_window(got)
     end = time.monotonic() + ALL_S
-    got, late = _window(*wanted)
+    same = got.state == "ok"
+    got, late = _window(*wanted, same=same)
     if got.state == "ok":
         return {}
     left = dict.fromkeys(wanted, got)
     for ability in wanted if len(wanted) > 1 else ():
         if late or got.state not in ("ok", "login") or time.monotonic() > end - CONNECT_S:
             break
-        if "send" not in left:                # 앞 창이 막히며 모듈이 로그인 기록을 지웠다
-            _lend_record()
-        got, late = _window(ability, seconds=end - time.monotonic())
+        got, late = _window(ability, seconds=end - time.monotonic(), same=same or "send" not in left)
         left[ability] = got
         if got.state == "ok":
             del left[ability]
@@ -453,16 +427,10 @@ def login_all() -> dict[str, Outcome]:
     return left
 
 
-def _ready_for_window(got: Outcome) -> None:
-    if got.state == "login":
-        record_at().unlink(missing_ok=True)      # 두면 사람이 새로 로그인해도 모듈이 옛 기록을 안 고쳐, 다음에 창 없이 못 붙는다
-    else:
-        _lend_record()
-
-
-def _window(*abilities: str, seconds: float = LOGIN_S) -> tuple[Outcome, bool]:
-    """창 하나 — (붙은 결과, 답 없이 시한을 넘겼나)."""
+def _window(*abilities: str, same: bool, seconds: float = LOGIN_S) -> tuple[Outcome, bool]:
+    """창 하나 — (붙은 결과, 답 없이 시한을 넘겼나). ``same`` 은 로그인이 살아 있어 그 계정의 허락만 더 받는 창이고, 아니면 어느 계정인지부터 사람이 고른다."""
     window_said("login", False, _me())
-    with Line(*dict.fromkeys(("send", *abilities)), mode="login", connect_s=min(seconds, LOGIN_S), flags=subprocess.CREATE_NEW_CONSOLE) as line:
+    with Line(*dict.fromkeys(("send", *abilities)), mode="login", connect_s=min(seconds, LOGIN_S), flags=subprocess.CREATE_NEW_CONSOLE,
+              record=None if same else {}) as line:
         window_said("login", line.start.state == "ok")
         return line.start, line.late

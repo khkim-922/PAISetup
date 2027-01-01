@@ -38,12 +38,16 @@ HAND_NEXT = {
     EXIT_FAIL: "다음: 이 말을 그대로 사람에게 알리고, 그 일은 사람이 웹메일 화면에서 한다(답장 · 전달이면 그 메일을 열어 [답장] · [전달]을 "
                "누른다). 섰는지는 list --drafts 로 본다 — 같은 명령을 되풀이하지 않는다",
 }
-# 보내는 손이 [보내기]를 누르기 전에만 내는 종료 값(draft_send.js 머리말의 표) — 못 찾음 · Edge 없음 · 판이 바뀜 · 앞선 물음에
+# 보내는 손이 [보내기]를 누르기 전에만 내는 종료 값(draft_send.js 머리말의 표) — 못 찾음 · Edge 없음 · 판이 바뀜 · 화면이 덜 뜸 · 앞선 물음에
 # 「아니오」. 이 값으로 멈춘 send 는 안 나갔다. 그 밖의 값(도구 · 화면 오류 · 시한 넘김)은 누른 뒤일 수 있다
-HAND_UNPRESSED = frozenset(HAND_EXIT[k] for k in ("MISSING", "NO_EDGE", "STALE", "ASKED", "TWICE"))
+HAND_UNPRESSED = frozenset(HAND_EXIT[k] for k in ("MISSING", "NO_EDGE", "STALE", "ASKED", "TWICE", "SLOW"))
 # 그 메일이 편집 화면 여럿에 열려 있어 손이 아무것도 안 하고 멈춘 뒤의 걸음 — 종료 값은 오류(1)지만 걸음은 그것만의 것이다
 TWICE_NEXT = ("다음: 사람에게 그 메일의 편집 창이 여럿 열려 있다고 알리고, 고친 것이 든 창 하나만 남기고 나머지를 닫아 달라고 한 뒤 같은 "
               "명령을 다시 부른다. 그 사이 임시보관함에 같은 제목의 사본이 섰으면 list --drafts 로 보이고 지울지는 사람이 정한다")
+# 편집 화면이 시한 안에 다 안 떠 손이 아무것도 안 바꾸고 멈춘 뒤의 걸음 — 메일은 있고 창만 늦었다
+SLOW_NEXT = ("다음: 같은 명령을 한 번만 더 부른다 — 바뀐 것이 없어 두 번 서지 않는다. 또 안 뜨면 사람에게 알리고 웹메일에서 그 메일이 "
+             "열리나 보아 달라고 한다")
+STEP_OF_HAND = {HAND_EXIT["TWICE"]: TWICE_NEXT, HAND_EXIT["SLOW"]: SLOW_NEXT}   # 종료 값(1)의 걸음 말고 제 걸음을 가진 손의 멈춤
 # 편집 화면 주소의 표(「/<unid>」 바로 뒤) — 보내는 손이 든 줄에서 읽는다(옮겨 적으면 한쪽만 바뀐 날 평소 Edge 의 창을 말없이 놓친다)
 EDIT_MARK_IN_HAND = re.compile(r"^const EDIT_MARK = '([^']+)';", re.MULTILINE)
 EDIT_MARK = EDIT_MARK_IN_HAND.search(DRAFT_HAND_SOURCE).group(1)
@@ -54,6 +58,7 @@ ORDINARY_OPEN = ("그 임시메일이 사람의 평소 Edge 에 편집 화면으
                  "저장이 고치기 전 판의 사본을 세운다. 아무것도 안 했다")
 ORDINARY_OPEN_NEXT = ("다음: 사람에게 평소 Edge 의 그 창을 닫아 달라고 한 뒤(그 창에서 고친 것이 있으면 [임시저장]하고 닫는다) 같은 명령을 "
                       "다시 부른다")
+SHOWN = "사람의 Edge 에 그 임시메일을 띄워 두었다({where}) — 사람이 거기서 확인하고 [보내기]를 누를 수 있다"
 ORDINARY_CLOSED = "평소 Edge 가 안 떠 있다 — 거기 열린 그 임시메일의 편집 창은 없다"
 ORDINARY_UNSEEN = "⚠ 평소 Edge 에 그 임시메일의 편집 창이 열렸나를 못 봤다({why}) — 막지 않고 잇는다"
 ORDINARY_PART = "평소 Edge 창 {windows} 개 가운데 {left} 개는 앞 탭의 주소창을 못 읽었다"
@@ -67,7 +72,7 @@ def show_on_screen(args, unid: str) -> bool:
     except Stop as exc:
         print(f"⚠ 임시메일 창을 못 띄웠다 — {exc}. 사람이 웹메일 임시보관함에서 연다")
         return False
-    print(f"사람의 Edge 에 그 임시메일을 띄워 두었다({got.get('where') or '창'}) — 사람이 거기서 확인하고 [보내기]를 누를 수 있다")
+    print(SHOWN.format(where=got.get("where") or "창"))
     return True
 
 
@@ -96,7 +101,7 @@ def draft_hand(args, verb: str, *extra, unid: str = "") -> dict:
     code, unpressed = HAND_EXITS.get(ran.code, EXIT_FAIL), ran.code in HAND_UNPRESSED
     if verb == "show":                               # 창 띄우기는 부르는 쪽이 제 말로 잇는다 — 손의 말 그대로
         raise HandStopped(code, word, hand_said=word, unpressed=unpressed, stepped=False)
-    step = TWICE_NEXT if ran.code == HAND_EXIT["TWICE"] else hand_next(code)
+    step = STEP_OF_HAND.get(ran.code) or hand_next(code)
     raise HandStopped(code, f"{word}. {step}", hand_said=word, unpressed=unpressed, stepped=True)
 
 

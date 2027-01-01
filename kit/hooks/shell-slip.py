@@ -931,11 +931,13 @@ def near_notes(hook_input, who, given):
     graph_look = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(graph_look)
     out, graphs = [], {}
-    for mark in [m for m in marks if m not in done][:NEAR_FILES]:
-        try:
-            out.append((graph_look.met(pathlib.Path(marks[mark]), graphs), mark, False))
-        except (OSError, ValueError, KeyError):
-            continue
+    fresh = {m: pathlib.Path(p) for m, p in marks.items() if m not in done}
+    fresh = dict(list(fresh.items())[:NEAR_FILES])
+    try:
+        met = graph_look.met(list(fresh.values()), graphs)
+    except (OSError, ValueError, KeyError):
+        met = {}
+    out += [(met[p], mark, False) for mark, p in fresh.items() if p in met]
     for at, found in names.items():
         try:
             said = graph_look.asked(list(found.values()), pathlib.Path(at).resolve(), graphs)

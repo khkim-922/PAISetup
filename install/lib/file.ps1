@@ -1065,23 +1065,25 @@ function New-AssetRow([string]$Name, [bool]$Ok, [bool]$Bad, [object[]]$Unread) {
 #   올리면 안 선 기계가 성공으로 보고된다(검증 칸 머리의 규율).
 # 못 잰 칸의 까닭은 그 칸이 든 것(`Why` — 「``명령`` 이 …」 뒤에 이어 읽히는 꼴)이고, 없으면 `Measure-Runs` 가 그 물음에
 #   남긴 까닭(`Get-ProbeWhy` — 넘김 · 못 띄움 · 종료 값)이다.
+# 딸린 것의 칸(`Side`)은 졌어도 · 못 쟀어도 알림 `[!]` 이다 — 없어도 고른 도구를 쓸 수 있다(`Test-SideRow`).
 function Write-CheckRow($c) {
   if ($c.State -eq 'unmeasured') {
     $over = "``$($c.Probe)`` 이 $(if ($c.Why) { $c.Why } else { Get-ProbeWhy $c.Probe })서"
     $why  = if ($c.Premise) { "$($c.Premise) 와 한 전제 — $over" } else { $over }
-    Write-Host "  [?] $($c.Name) — 확인하지 못함: $why" -ForegroundColor Yellow
+    Write-Host "  $(if ($c.Side) { '[!]' } else { '[?]' }) $($c.Name) — 확인하지 못함: $why" -ForegroundColor Yellow
   }
   elseif ($c.Ok)     { Write-Host "  [O] $($c.Name)" -ForegroundColor Green }
-  elseif ($c.Advice) { Write-Host "  [!] $($c.Name)" -ForegroundColor Yellow }
+  elseif ($c.Advice -or $c.Side) { Write-Host "  [!] $($c.Name)" -ForegroundColor Yellow }
   else               { Write-Host "  [X] $($c.Name)" -ForegroundColor Red }
 }
 
 # 끝 검증 칸을 부르는 자리의 `$checks` 에 쌓고 바로 찍는다(`Write-CheckRow`) — 칸 하나든 목록이든 받는다(목록은 낱낱이 쌓는다).
-#   쌓는 꼴은 `$checks += 칸` 과 같다. 내는 것 없음.
+#   쌓는 꼴은 `$checks += 칸` 과 같다. 내는 것 없음. `$Row` 는 그 칸이 재는 표의 행이다 — 딸린 것이면 칸에 그 이름(`Side`)을 단다.
 # ⚠ **부른 자리의 변수에 쓴다(`-Scope 1`)** — `$script:` 로 쓰면 검증 글을 떼어 제 칸에서 돌리는 배포 검사의 `$checks` 를 비켜 간다.
-function Add-Check($Rows) {
+function Add-Check($Rows, $Row = $null) {
   foreach ($c in @($Rows)) {
     if ($null -eq $c) { continue }   # 아무것도 안 낸 칸 손 — `$checks += (빈 결과)` 처럼 아무것도 안 쌓는다
+    if (Test-SideRow $Row) { $c.Side = Get-RowName $Row }
     Set-Variable -Name checks -Scope 1 -Value ($checks + $c)
     Write-CheckRow $c
   }

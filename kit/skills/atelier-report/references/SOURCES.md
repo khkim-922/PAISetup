@@ -10,7 +10,7 @@
   `/api/again/find`(`source` 나 `doc` → `kind` · `words[]` · `said[]` · `last` · `same[]`) · `/api/again/keep`(`doc` · `text` · `was`) ·
   `/api/render`(`kept[]` · `again` · `design` · `mode` · `extra` · `emoji` · `transform_dial` · `redress` · `files[]` · `private` · `from[]`) · `/api/selfcheck` ·
   `/api/patch`(`thread` · `go` · `version` · `files[]` · 그림의 `at` — 이름 · 갈래는 `/api/render` 의 `files[]` 와 같다 · 그림은 판이 설 때 본문 그림으로 등록되고 `at` 에는 `version` 이 따른다) · `/api/fix/page` · `/api/fix/figures`(`fig_ops`) · `/api/doc/discard` · `/api/doc/private`(`doc` · `private`) · `/api/handoff` · `/api/autofix`(답의 `version` 이나 `reply`) ·
-  `/out/<문서>/v<N>.html` · 장표 판의 `/out/<문서>/v<N>.pdf`(못 찍으면 503 과 까닭). 칸 이름은 `scripts/door.py` 한 파일에만 선다 — 저쪽 계약이 바뀌면 거기를 고친다
+  `/out/<문서>/v<N>.html`(`?download` 면 글꼴 · 라이브러리가 속에 든 파일) · 장표 판의 `/out/<문서>/v<N>.pdf`(못 찍으면 503 과 까닭). 칸 이름은 `scripts/door.py` 한 파일에만 선다 — 저쪽 계약이 바뀌면 거기를 고친다
 - 지면 이름 — atelier `app/config.py` 의 `MODE_NAMES`(웹 · 메일 · 장표)와 `MODE_SEP`, 추천이 방향을 붙여 부르는 이름(세로장표)은 `prompts/advise-system.md` 의 답 꼴. 손으로 따라간다 — `scripts/resolve.py` 의 `ADVICE_PAGE`
   가 그 표를 뒤집어 들고, 추천 줄의 지면 칸과 `--mode` 의 받는 값이 그 표에서 나온다. 저쪽이 지면을 더하면 여기 한 줄을 더한다
 - 만든 뒤 다듬기 둘의 이름과 설명 — atelier `app/static/index.html` 의 `#selfcheck` · `#autofix` 곁의 이름(`<b>`)과 곁말(`<small>`).
@@ -61,5 +61,7 @@
 - 아뜰리에 메일 지면 HTML 이 사내 중계를 거쳐 Notes 에서 제 꼴로 서나 · 첨부가 중계를 지나나
 - 사진을 든 원문과 `--extra` 로 지은 판 — 그림이 원문의 그 자리에 서나 · 요청이 지면에 먹나 · 사내 서버가 사진을 누르나
   (받은 HTML 의 크기) · 문서형태 지면의 WebP 그림이 Notes 본문에서 뜨나(세이프모드는 안 쓴다)
+- 회사 메일에 붙인 장표 PDF 가 모바일 기기에서 제 꼴로 열리나 — 붙인 HTML 은 글만 남고 꾸밈이 빠지는 것을 사람이 회사 메일에서 보았고, 같은 파일이 PC 에서는 온전하다.
+  메일이 꾸밈을 걷나 모바일 앱이 안 그리나는 안 갈랐다
 - 아뜰리에 화면에 잠긴 문서를 끌어 놓으면 「내 PC 의 오피스로 읽고 있어요」가 뜨고 글과 그림이 서나
 - 잠긴 엑셀 · PPT · 워드 · PDF 를 `--attach` 로 실으면 내 PC 의 오피스가 읽나 · 내게 권한이 없는 문서는 못 읽었다고 말하나

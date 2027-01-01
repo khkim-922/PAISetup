@@ -192,13 +192,24 @@ def around(found: Found) -> list[str]:
               for line in spots(f"이웃 저장소 {repo}{f'(뽑아 온 사본 {copies} 파일은 뺐다)' if copies else ''}", places))]
 
 
-def met(path: Path, graphs: dict) -> str:
-    """처음 읽는 파일의 이웃 글 — 이 저장소의 이웃에, 이웃 저장소의 코드 · 설정이 이 파일 이름을 적은 자리를 더한다. 훅이 부른다."""
-    at = graph_of(path.resolve())
-    if at is None:
-        return ""
-    root, outside = at.parent.parent, []
-    for repo, (places, _) in doors(path.name, root).items():
+def met(paths: list[Path], graphs: dict) -> dict[Path, str]:
+    """처음 읽는 파일마다의 이웃 글 — 훅이 부른다. 그래프가 없는 자리의 파일은 글이 비고, 그래프를 못 읽은(다시 짓는 중이다) 파일은 답에서 빠진다.
+    이웃 저장소에는 파일 이름을 저장소마다 한 번에 묶어 묻는다."""
+    at, out = {path: graph_of(path.resolve()) for path in paths}, {}
+    roots = {graph.parent.parent for graph in at.values() if graph}
+    beside = {root: doors([p.name for p in paths if at[p] and at[p].parent.parent == root], root) for root in roots}
+    for path in paths:
+        try:
+            out[path] = met_one(path, at[path].parent.parent, beside, graphs) if at[path] else ""
+        except (OSError, ValueError, KeyError):
+            continue
+    return out
+
+
+def met_one(path: Path, root: Path, beside: dict, graphs: dict) -> str:
+    """파일 하나의 이웃 글 — 이 저장소의 이웃에, 이웃 저장소의 코드 · 설정이 이 파일 이름을 적은 자리(``beside`` — {뿌리: ``doors`` 의 답})를 더한다."""
+    outside = []
+    for repo, (places, _) in beside[root][path.name].items():
         places = {f: lines for f, lines in places.items() if not f.lower().endswith(PROSE)}
         if places and (same := namesakes(root.parent / repo, path.name)):
             more = f" 외 {len(same) - 1}" if len(same) > 1 else ""

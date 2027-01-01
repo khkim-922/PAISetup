@@ -36,6 +36,8 @@ $PersonalTools = @(
 #    창은 설치본이 레지스트리에 쓴 PATH 를 못 본다. 있는 폴더만 든다.
 #    `LineFrom` — 판 줄(부판까지 · `3.14`)을 행에 박지 않고 값 파일의 그 지시에서 받는다. 「준비」의 「판 줄」 칸이 행의 글자 칸에 든
 #    `{line}` 을 `3.14` 로, `{line_nodot}` 을 `314` 로 채운다(`Set-RowLine` — CPython 의 `py_version_nodot` 꼴). 못 받으면 그 줄을 뺀다.
+#    `Side` — 없어도 고른 도구를 쓸 수 있는 것(`Test-SideRow`). 이 표에서는 gh 하나다 — 설정 저장소를 받는 데만 들고, 받지 못하면 그
+#    걸음이 따로 진다.
 #    `VerArgs` — 판을 찍는 인자가 `Arg` 와 다를 때(`Get-Ver`). `Arg` 는 「도나」를 재고, 판 글자는 이 인자로 읽는다.
 #
 # ── 길 목록(`Ways`) — **세 표(`$Apps` · `$DesktopApps` · `$Clis` 의 winget 줄)가 같은 꼴로 든다** ──
@@ -146,7 +148,7 @@ $Apps = @(
   #   서명 GitHub, Inc.)를 승격으로 돌리고, 기계 범위 사본은 그 MSI 가 제자리로 올린다(`Over`). 승격이 안 서는 PC 에서만 공식 zip 을
   #   사용자 범위 고정 자리에 푼다. zip 은 머리 폴더 없이 `bin\gh.exe` 를 바로 담는다. 울타리 — zip 에는 서명이 없다(안의 `gh.exe` 는
   #   GitHub, Inc. 서명). 두 길 다 같은 릴리스의 SHA-256 목록이 맞아야 쓴다.
-  @{ Name='GitHub CLI'; Id='GitHub.cli';                 Cmd='gh';     Arg='--version'; Need='dev';  Scope='machine'
+  @{ Name='GitHub CLI'; Id='GitHub.cli';                 Cmd='gh';     Arg='--version'; Need='dev';  Scope='machine'; Side=$true
      PathDir="$env:LOCALAPPDATA\Programs\gh\bin"
      Dirs=@("$env:ProgramFiles\GitHub CLI", "$env:LOCALAPPDATA\Programs\gh\bin")
      Ways=@(@{ Via='vendor'; Read='github'; Repo='cli/cli'; Asset='gh_{tag}_windows_amd64.msi'; Sums='gh_{tag}_checksums.txt'
@@ -278,17 +280,19 @@ $Clis = @(
             @{ Via='winget' }) }
   # 공식 pdf 스킬이 PDF 를 합치고 · 쪼개고 · 고치고 · 줄이는 명령 — qpdf. 망가진 PDF 고치기 · 용량 줄이기 · 웹용 정리는 파이썬 패키지로
   #   대신 못 한다. 공식 문서 스킬이 서는 제품마다 깐다.
-  #   벤더 길 — GitHub 릴리스의 mingw64 zip 을 고정 자리에 푼다. 그 zip 은 gcc 런타임을 같이 실어 따로 깔 짝이 없고, 판마다 이름이 바뀌는
-  #   폴더(`qpdf-<판>-mingw64`)를 `Dir` 하나로 옮겨 PATH 는 `PathDir` 한 줄이다. winget 설치본(NSIS · MSVC 빌드)은 기계 범위
-  #   (`Program Files\qpdf`)에 깔리고 PATH 를 안 들어 벤더 길이 먼저다. 기계 범위는 winget 길에만 단다 — 행에 달면 승인을 못 얻는
-  #   PC 에서 zip 길까지 빠진다. winget 으로 깔린 판은 그 자리를 Windows 앱 목록에서 찾아 PATH 에 세운다(`Add-InstalledCmdDir` — 같은
-  #   꼴의 행이 다 받는다).
+  #   벤더 길 둘 — gh 와 같은 꼴이다. 승격이 서는 PC 는 같은 릴리스의 공식 설치본(NSIS · winget 이 돌리는 그 파일 · 기계 범위)을 돌리고,
+  #   그 자리(`Program Files\qpdf`)에 깔린 사본은 그 설치본이 제자리로 올린다(`Over`). 승격이 안 서는 PC 에서만 mingw64 zip 을 사용자 범위
+  #   고정 자리에 푼다 — 보안 프로그램은 PowerShell 이 막 풀어 놓은 서명 없는 실행 파일을 띄우는 것을 의심해, 설치본을 쓸 수 있으면 그것을 쓴다.
+  #   zip 은 gcc 런타임을 같이 실어 따로 깔 짝이 없고, 판마다 이름이 바뀌는 폴더(`qpdf-<판>-mingw64`)를 `Dir` 하나로 옮겨 PATH 는 `PathDir`
+  #   한 줄이다. 설치본은 PATH 를 안 들어, 그 자리를 Windows 앱 목록에서 찾아 PATH 에 세운다(`Add-InstalledCmdDir` — 같은 꼴의 행이 다 받는다).
   @{ Key='qpdf'; Via='winget'; Cmd='qpdf'; Label='qpdf (PDF 다루기)'; Id='QPDF.QPDF'; For=@('claude','codex','antigravity','copilot')
-     PathDir="$env:LOCALAPPDATA\Programs\qpdf\bin"; Back=$true
-     Ways=@(@{ Via='vendor'; Read='github'; Repo='qpdf/qpdf'; Asset='qpdf-{tag}-mingw64.zip'
+     Scope='machine'; PathDir="$env:LOCALAPPDATA\Programs\qpdf\bin"; Back=$true
+     Ways=@(@{ Via='vendor'; Read='github'; Repo='qpdf/qpdf'; Asset='qpdf-{tag}-msvc64.exe'; Sums='qpdf-{tag}.sha256'
+               SilentArgs='/S'; Over=@("$env:ProgramFiles\qpdf"); Unsigned='설치본에 서명이 없을 수 있다 — 같은 릴리스의 SHA-256 목록으로 잰다' }
+            @{ Via='vendor'; Read='github'; Repo='qpdf/qpdf'; Asset='qpdf-{tag}-mingw64.zip'; Sums='qpdf-{tag}.sha256'
                Unzip=@{ Root='qpdf-{ver}-mingw64'; Dir="$env:LOCALAPPDATA\Programs\qpdf" }
-               Unsigned='실행 파일에 서명이 없다 — GitHub 릴리스 자산을 https 로 받는다' }
-            @{ Via='winget'; Scope='machine' }) }
+               NoElevation=$true; Unsigned='실행 파일에 서명이 없다 — 같은 릴리스의 SHA-256 목록으로 잰다' }
+            @{ Via='winget' }) }
   # 설정 저장소의 전역 도구 선언이 든 도구는 여기 안 적는다 — npm 도구는 「준비」의 「선언의 npm 도구」 칸이 값 파일의 `#npm-global`
   #   줄을 이 표의 npm 행으로 붙이고(`ConvertFrom-NpmDirective`), PyPI 로 받는 도구(선언의 `pip-package` · 코드 그래프의 uv 따위)는 값
   #   파일의 `#pip-packages` 에 실려 「공용 자산」의 파이썬 패키지와 함께 깔린다. 손으로 적으면 선언에만 더한 도구가 이 PC 에서 조용히 빠진다.
@@ -312,7 +316,7 @@ $NodeResolveCode = "require('module').createRequire(require('path').parse(proces
 # markitdown → magika → onnxruntime 의 확장 모듈이 이 런타임을 싣는다 — 판이 낮으면 `import` 하는 순간 파이썬이 죽는다.
 #   공식 재배포 패키지를 Microsoft 의 판 없는 고정 주소(늘 최신 · 서명 Microsoft Corporation)에서 받고, 그 길이 지면 winget 이다. 기계
 #   범위라 관리자 승격이 든다(`Scope` · `Get-ElevationGo`). 판을 안 읽어도 된다 — 할 일은 「최신인가」가 아니라 파일 판의 문턱이 가른다.
-$VcRuntime = @{ Name = 'VC++ 런타임'; Id = 'Microsoft.VCRedist.2015+.x64'; Dll = 'msvcp140.dll'; Scope = 'machine'
+$VcRuntime = @{ Name = 'VC++ 런타임'; Id = 'Microsoft.VCRedist.2015+.x64'; Dll = 'msvcp140.dll'; Scope = 'machine'; Side = $true
                 Ways = @(@{ Via = 'vendor'; Url = 'https://aka.ms/vs/17/release/vc_redist.x64.exe'; SilentArgs = @('/install', '/quiet', '/norestart')
                             Signer = 'Microsoft Corporation' }
                          @{ Via = 'winget' }) }
@@ -328,13 +332,20 @@ $VcRedistRcNewer     = @(1638, 0x8A15002B, 0x8A150061, 0x8A15010D, 0x8A15010E)  
 # `msiexec` 가 「깔았고 다시 시작해야 끝난다」로 낸 값(Windows Installer 오류 값) — 벤더 MSI 길(`Invoke-VendorWay`)은 섰다로 친다
 $MsiRcReboot = @(3010, 1641)
 
-# ── Teams 로 보내기 · 답장이 쓰는 PowerShell 모듈 — 「프로그램」 걸음이 `install/graph-module.ps1` 로 깐다 ─────────────────
-# 판은 하나다 — 스킬이 받는 가장 낮은 판이자 없을 때 까는 판. 이보다 새 판이 이미 있으면 그대로 쓴다.
-# ⚠ **「늘 최신」으로 두지 않는다** — 최신을 따라가면 윈도 PowerShell 5.1 에서 안 재 본 판이 모든 PC 에 말없이 깔린다. 올릴 때는 회사 PC 의
-#   5.1 에서 보내기까지 해 보고 이 줄을 고친다.
-$GraphModule      = @{ Name = 'Microsoft.Graph.Authentication'; Version = '2.42.0' }
-$GraphModuleSkill = 'company-teams'            # 이 스킬이 가는 PC 에만 깐다
-$GraphModuleLabel = 'Teams 보내기 모듈'        # 화면에 대는 이름
+# ── 표의 행이 아닌 딸린 기능 — 없어도 고른 도구를 쓸 수 있는 것(`Test-SideRow`). 이름은 끝 검증의 칸 이름 앞머리와 같다 ──
+$SideParts = @{
+  Browser  = @{ Label = '브라우저 MCP'; Side = $true }
+  AutoRun  = @{ Label = '부팅 시 자동 실행'; Side = $true }
+  Tray     = @{ Label = 'Copilot 트레이 실행'; Side = $true }
+  PipPkgs  = @{ Label = '파이썬 패키지'; Side = $true }
+  PipDir   = @{ Label = 'pip 사용자 폴더'; Side = $true }
+  WordPdf  = @{ Label = '워드 PDF 변환 안내 끄기'; Side = $true }
+  NpmLines = @{ Label = '선언의 npm 도구'; Side = $true }
+}
+
+# ── 앞 판들이 깔아 둔 Teams 보내기 모듈(PowerShell) — 장부의 줄을 알아보고 걷는 이름(`Remove-GraphModule`) ─────────────────
+# 걷는 조건 — 그 모듈을 깔던 판에서 바로 올라오는 PC 가 없어지면 이 둘과 그 손 · 부르는 두 자리를 함께 걷는다.
+$GraphModuleLabel = '예전 Teams 보내기 모듈'   # 화면에 대는 이름
 $GraphModuleBy    = 'graph-module'             # 장부의 심은 손
 
 # ── winget 에 넘기는 옵션 — 프로그램 · 데스크탑 앱 · CLI 가 같이 쓴다 ─────────────────────────────
@@ -578,7 +589,7 @@ $UninstallAlways = @(
   @{ Label = '설치가 넣은 설정 값'; Doc = @('사용자 환경변수', 'Claude 홈 설정', 'agy 맡기기 값', 'Codex 와 Copilot 맡기기 값'); What = '환경변수와 Claude 설정(settings.json)에 넣은 값 — 설치 뒤 직접 바꾼 값은 그대로 둡니다' }
   @{ Label = '도구에 넣은 규범 · 스킬'; Doc = @('제작자 칸이 놓은 것', '칸 없이 깔린 스킬', '안티그래비티의 훅', '안티그래비티의 리뷰 에이전트', 'Copilot 의 훅과 스킬 설명 한도', 'Codex 훅', '브라우저 MCP', '자동 승인'); What = 'Claude · Codex · agy · Copilot 에 넣은 규범 · 룰 · 에이전트 · 스킬 · 훅, 브라우저 MCP 등록, 자동 승인 설정' }
   @{ Label = '홈 폴더에 넣은 자료'; Doc = @('홈에 깔린 환경 자료'); What = '~/.claude 의 posco · seeds 폴더, 회사 인증서 사본, Node 모듈 연결 — 설치 뒤 직접 고친 파일은 그대로 둡니다' }
-  @{ Label = $GraphModuleLabel; Doc = @('Teams 보내기 모듈'); What = "$($GraphModule.Name) — 설치가 넣은 버전만 지웁니다. 전부터 있던 것과 다른 모듈이 함께 쓰는 것은 그대로 둡니다" }
+  @{ Label = $GraphModuleLabel; Doc = @('예전 Teams 보내기 모듈'); What = 'Microsoft.Graph.Authentication — 예전 버전의 설치가 넣은 것만 지웁니다. 직접 설치한 것과 다른 모듈이 함께 쓰는 것은 그대로 둡니다' }
   @{ Label = '바로 가기'; Doc = @('바로가기'); What = '바탕화면과 시작 메뉴에 만든 설치기 바로 가기' }
   @{ Label = '설치 파일과 기록'; Doc = @('paisetup 폴더와 고른 도구 값', '펴 둔 설치 묶음'); What = '~/.paisetup · %LOCALAPPDATA%\Claude Code Setup 의 설치 파일과 기록, PAISETUP_* 환경변수 — 백업과 설치 로그(logs)는 남기고, 지금 실행 중인 설치 파일은 창을 닫은 뒤 지웁니다' }
 )

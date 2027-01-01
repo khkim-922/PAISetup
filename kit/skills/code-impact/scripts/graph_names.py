@@ -2,6 +2,7 @@
 
 부르는 쪽 — ``graph_look.py``. ``scan`` 이 찾고(이웃 저장소만이면 ``doors``), ``graft`` 가 그래프에 없는 이름을 노드로 세워 함수와 같은 나무로 넓히게 한다.
 색인을 두지 않는다 — ``git grep`` 이 저장소 전체를 1 초 안에 훑고, 지어 둔 색인은 고친 순간 낡는다.
+⚠ git 은 한 번에 하나씩 띄운다 — 프로세스 시작에 다른 프로그램이 끼는 PC 에서는 함께 띄운 것 가운데 하나가 몇 초 늦게 시작하기도 해, 이 답을 기다리는 훅이 시한을 넘긴다. 빠르기는 이름 여럿을 한 번에 물어 얻는다.
 이웃 저장소 — 같은 폴더에 나란히 있고 그래프를 지어 둔 저장소다. 거기서 뽑아 온 사본(``.graphifyignore`` 가 빼는 파일)은 안 센다.
 가르는 것은 구문이 정하는 사실뿐이다 — 어느 파일의 몇 줄 · 어느 함수 안 · 맨 위에서 정하는 줄인가. 파이썬은 파이썬 자신의 구문 나무로 읽고, 그 밖의 말은 줄
 첫 칸의 대입과 줄머리 주석 표시만 본다. 이 일과 상관있나 · 이름만 같은 다른 것인가는 부르는 모델이 읽고 가른다 — 그래서 찾은 줄은 하나도 안 버리고
@@ -14,7 +15,6 @@ import ast
 import re
 import sys
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -86,10 +86,10 @@ def shape_of(path: Path) -> Shape | None:
         return None
 
 
-def grep(root: Path, name: str) -> list[tuple[str, int, str]]:
-    """저장소에서 이 이름이 낱말로 선 줄들 — (파일, 줄 번호, 줄). 없으면 빈 목록, git 저장소가 아니면 ``OSError``. 주소(``/api/…``)는 앞에
-    호스트가 글자로 붙을 수 있어 낱말로 안 자르고 찾는다."""
-    said = git_out(root, "grep", "-nIFz" if name.startswith("/") else "-nIwFz", "--untracked", "-e", name)
+def grep(root: Path, *names: str) -> list[tuple[str, int, str]]:
+    """저장소에서 이 이름들 가운데 하나라도 낱말로 선 줄들 — (파일, 줄 번호, 줄). 없으면 빈 목록, git 저장소가 아니면 ``OSError``. 주소(``/api/…``)는 앞에
+    호스트가 글자로 붙을 수 있어 낱말로 안 자르고 찾는다 — 주소는 하나만 준다."""
+    said = git_out(root, "grep", "-nIFz" if names[0].startswith("/") else "-nIwFz", "--untracked", *(x for name in names for x in ("-e", name)))
     if said is None:                      # 못 찾음도 실패 종료라, 저장소인지를 따로 본다
         if not (root / ".git").exists():
             raise OSError(f"git 저장소의 뿌리가 아니라 이름을 못 찾는다 — {root}")
@@ -118,29 +118,34 @@ def namesakes(repo: Path, name: str) -> list[str]:
     return sorted(set((git_out(repo, "ls-files", f":(glob)**/{name}") or "").split("\n")) - copied(repo) - {""})
 
 
-def next_door(repo: Path, name: str) -> tuple[dict, int]:
-    """이웃 저장소에서 이 이름이 선 자리와, 뽑아 온 사본이라 뺀 파일 수."""
-    out, rows = defaultdict(set), grep(repo, name)
-    copies = copied(repo) if rows else set()
-    for rel, n, _ in rows:
-        if rel not in copies:
-            out[rel].add(n)
-    return out, len({rel for rel, _, _ in rows} & copies)
+def next_door(repo: Path, names: list[str]) -> dict[str, tuple[dict, int]]:
+    """이웃 저장소에서 이름마다 선 자리와, 뽑아 온 사본이라 뺀 파일 수 — {이름: ({파일: 줄들}, 수)}. 안 선 이름은 뺀다."""
+    rows = grep(repo, *names)
+    copies, out = copied(repo) if rows else set(), {}
+    for name in names:
+        word = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.ASCII)      # git 의 `-w` 와 같은 금 — 여럿을 함께 물은 줄을 이름으로 도로 가른다
+        mine = rows if len(names) == 1 else [row for row in rows if word.search(row[2])]
+        places = defaultdict(set)
+        for rel, n, _ in mine:
+            if rel not in copies:
+                places[rel].add(n)
+        if mine:
+            out[name] = places, len({rel for rel, _, _ in mine} & copies)
+    return out
 
 
-def doors(name: str, root: Path) -> dict:
-    """이 이름이 선 이웃 저장소들 — {저장소: ({파일: 줄들}, 사본이라 뺀 파일 수)}."""
-    with ThreadPoolExecutor() as pool:
-        jobs = {p.name: pool.submit(next_door, p, name) for p in neighbours_with_graph(root)}
-        return {repo: job.result() for repo, job in jobs.items() if any(job.result())}
+def doors(names: list[str], root: Path) -> dict[str, dict]:
+    """이름마다 그 이름이 선 이웃 저장소들 — {이름: {저장소: ({파일: 줄들}, 사본이라 뺀 파일 수)}}."""
+    out = {name: {} for name in names}
+    for repo in neighbours_with_graph(root):
+        for name, found in next_door(repo, list(out)).items():
+            out[name][repo.name] = found
+    return out
 
 
 def scan(name: str, root: Path) -> Found:
     """이름 하나의 자리를 다 모은다."""
-    with ThreadPoolExecutor() as pool:
-        beside = pool.submit(doors, name, root)
-        rows = grep(root, name)
-        out = Found(outside=beside.result())
+    rows, out = grep(root, name), Found(outside=doors([name], root)[name])
     assigned, shapes = re.compile(rf"{ASSIGN}{re.escape(name)}\s*=(?!=)"), {}
     for rel, n, text in rows:
         low = rel.lower()

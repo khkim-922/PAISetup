@@ -75,6 +75,7 @@ REQUEST_TIMEOUT_S = 1800           # 렌더 · 고치기 한 문의 상한 — �
 READING_TIMEOUT_S = 60             # 늘 떠 있는 손(`pc_reader`)이 서버에 한 번 묻고 답을 기다리는 시한(초) — 문서 하나가 오가는 데 넉넉하고, 매달린 연결에 하루를 안 잃는다
 LAST_CALLS_S = 30                  # 명령의 시한(`Door.within`)이 다 된 뒤에도 부름 하나에 주는 초 — 자체 점검이 시한을 다 써도 지어 둔 판은 받는다
 HTML_SUFFIX, PDF_SUFFIX = ".html", ".pdf"   # 판이 서버에 선 두 꼴 — PDF 는 장표 판만 낸다
+CARRY = "?download"                         # 판의 주소 뒤에 붙으면 서버 밖에서 열 HTML 이 온다 — 화면의 「HTML 받기」가 쓰는 것
 PROBE_TIMEOUT_S = 3                # 떠 있나만 묻는 한 번의 상한 — 떠 있는 서버는 /api/status 를 곧바로 답한다
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")   # 이 PC 를 가리키는 서버 주소 — 그 서버는 `serve` 가 띄울 수 있다
 # 화면(`/`)의 만든 뒤 다듬기 둘 — 자체점검 · 알아서 고치기. 그 칸의 이름(`<b>`)과 곁말(`<small>`)이 사람에게 건넬 설명의 원본이다
@@ -421,10 +422,11 @@ class Door:
         ticket = self.send("POST", "/api/handoff", {"doc": doc})
         return self.base + ticket["url"], int(ticket.get("ttl") or 0)
 
-    def page(self, doc: str, version: int, *, private: bool = False) -> bytes:
+    def page(self, doc: str, version: int, *, private: bool = False, carry: bool = False) -> bytes:
         """`GET /out/<문서>/v<N>.html` — 그 판의 HTML 바이트. 장표 판은 서버가 넘기는 틀을 붙여 낸다. 비공개 문서(``private``)는 자격
-        머리를 실어야 열린다 — 안 실으면 없는 문서(404)다."""
-        return self.send("GET", self.page_path(doc, version), creds=private, raw=True)
+        머리를 실어야 열린다 — 안 실으면 없는 문서(404)다. ``carry`` 는 서버 밖에서 열 파일이다 — 글꼴 · 라이브러리가 속에 든다. 안 주면
+        그것들을 서버 주소로 걸어, 파일로 열면 안 온다."""
+        return self.send("GET", self.page_path(doc, version) + (CARRY if carry else ""), creds=private, raw=True)
 
     def pdf(self, doc: str, version: int, *, private: bool = False) -> bytes:
         """`GET /out/<문서>/v<N>.pdf` — 장표 판을 서버가 장마다 한 쪽으로 찍은 A4 PDF 바이트. 못 찍으면 `Stop`(서버의 503 까닭).

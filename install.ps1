@@ -920,7 +920,7 @@ foreach ($npmLine in @(Read-Directive $DistEnvFile 'npm-global' -All)) {
   $npmRow = ConvertFrom-NpmDirective $npmLine @($Products | ForEach-Object { $_.Key })
   if ($npmRow.Row) { $Clis += $npmRow.Row; continue }
   Write-Host "  ! 설정 파일의 #npm-global 줄을 읽지 못함 — $($npmRow.Why) · 해당 도구를 설치도 업데이트도 하지 않음" -ForegroundColor Yellow
-  $Fails.Add("선언의 npm 도구 (설정 파일의 #npm-global 줄을 읽지 못함 — $($npmRow.Why))")
+  Add-RowFail $SideParts.NpmLines "설정 파일의 #npm-global 줄을 읽지 못함 — $($npmRow.Why)"
 }
 }
 . Update-DirectiveRows
@@ -1394,10 +1394,6 @@ if (-not ($NoUpgrade -or $noWinget)) {
 $pipLine  = Read-Directive $DistEnvFile 'pip-packages'
 $pipPkgs  = @(if ($pipLine) { $pipLine -split '[,\s]+' | Where-Object { $_ } })
 $pipAsked = $false
-# Teams 로 보내기 · 답장이 쓰는 PowerShell 모듈 — 까는 자식의 파일 · 띄웠나(위 `$pipAsked` 와 같은 꼴) · 거둔 답(끝 검증 칸이 읽는다)
-$graphHand  = Join-Path $PSScriptRoot 'install/graph-module.ps1'
-$graphAsked = $false
-$script:GraphModuleSaid = $null
 # 이번 판에 인스톨러가 새로 깐 데스크탑 앱(`Install-DesktopApp` 이 채운다 · 키는 행의 `App`). 있나는 길마다 묻는 자가 다르고,
 #   종료코드를 판정으로 안 쓰는 것은 「프로그램」 걸음과 같은 결이다. 아래 셋은 「데스크탑 앱」 걸음이 채우고 뒤 칸이 읽는다 — 그 걸음이
 #   첫 칸 앞에서 멎어도 빈 값으로 선다.
@@ -1434,7 +1430,7 @@ Write-Elapsed '준비'
 # ══ 걸음 「프로그램」 ═══════════════════════════════════════════════════════════════════════════
 #   층 — 기계
 #   하는 일 — winget 앱(VS Code · Node · Git · Python · gh) · VC++ 런타임(파이썬이 서는 판) · Node 신뢰 · 씨앗의
-#     파이썬 패키지와 Teams 보내기 모듈을 백그라운드로 띄우기(거두기는 「공용 자산」) · 「설정 저장소」가 받을 GitHub 로그인 창을 gh 가 선 바로 뒤 숨은
+#     파이썬 패키지를 백그라운드로 띄우기(거두기는 「공용 자산」) · 「설정 저장소」가 받을 GitHub 로그인 창을 gh 가 선 바로 뒤 숨은
 #     자식으로 앞당겨 띄우기(창이 사람을 기다리는 동안 설치가 멎지 않게)
 #   앞에서 받는 것 — 준비의 고른 제품 · 자리 · 올릴 것 목록 · winget 유무 · 파이썬이 필요한 까닭 · 파이썬 패키지 이름(`$pipPkgs`)
 #   안 하는 것 — 홈 파일 · 키. 예외 하나 — Node 신뢰가 CA 경로(`NODE_EXTRA_CA_CERTS`)를 사용자 환경에 심는다.
@@ -1594,8 +1590,8 @@ Exit-Step 'home'
 
 # ══ 걸음 「공용 자산」 ═════════════════════════════════════════════════════════════════════════
 #   층 — 홈
-#   하는 일 — 사내 환경 문서 · 씨앗(거울로 깔거나, 설정 저장소가 들면 비켜선다) · 씨앗 판 줄 · 씨앗이 드는 파이썬 패키지 · 끝에서 앞
-#     걸음이 백그라운드로 띄운 셋(파이썬 패키지 · Teams 보내기 모듈 · VS Code 확장 묶음) 거두기(경계의 `finally`)
+#   하는 일 — 사내 환경 문서 · 씨앗(거울로 깔거나, 설정 저장소가 들면 비켜선다) · 씨앗 판 줄 · 씨앗이 드는 파이썬 패키지 · 앞 판이 깐 Teams
+#     보내기 모듈 걷기 · 끝에서 앞 걸음이 백그라운드로 띄운 둘(파이썬 패키지 · VS Code 확장 묶음) 거두기(경계의 `finally`)
 #   앞에서 받는 것 — 준비의 설정 저장소 주소 · 배포본 판(`$DistVersion`), 「프로그램」의 파이썬 · 그 걸음과 「VS Code 확장」 걸음이 띄운 부름,
 #     「데스크탑 앱」이 뒤로 미룬 설치(`$deskBack`) · 「키와 값」이 정한 장부를 처음 세우는 판인가(`$LedgerMigrating` — 장부 손이 읽는다)
 #   안 하는 것 — 도구별 홈
@@ -1608,9 +1604,8 @@ Enter-Step 'assets'
 try {  # 걸음 경계 — 아래 catch 까지가 이 걸음이다(`Write-StepFault`)
 . "$PSScriptRoot/install/steps/assets.ps1"
 } catch { Write-StepFault $_ } finally {
-# ── 백그라운드로 띄운 넷을 거둔다 — 파이썬 패키지 · Teams 보내기 모듈 · VS Code 확장 묶음 · 숨은 자식으로 깐 데스크탑 앱 ──────────────────
-# **「도구별 홈」 · 「설정 저장소」 걸음 앞의 정한 자리다** — 그 걸음들의 손이 이 넷과 겹치면 안 된다:
-#   · 설정 저장소의 훅이 제 PowerShell 모듈을 `Install-Module` 로 깐다 — 같은 모듈 자리에 두 PowerShellGet 이 겹쳐 쓴다
+# ── 백그라운드로 띄운 셋을 거둔다 — 파이썬 패키지 · VS Code 확장 묶음 · 숨은 자식으로 깐 데스크탑 앱 ──────────────────
+# **「도구별 홈」 · 「설정 저장소」 걸음 앞의 정한 자리다** — 그 걸음들의 손이 이 셋과 겹치면 안 된다:
 #   · 넘긴 훅이 `pip install --user` 를 부른다 — 같은 파이썬 자리에 두 pip 가 겹쳐 쓴다
 #   · 심기(`--plant` · 넘긴 훅의 `--install`)가 VS Code 의 폴더 신뢰를 심는데, 그 손(`vscode-trust.py`)은 `Code.exe` 가 하나라도 돌면 VS Code
 #     가 떠 있다고 보고 다음 설치로 미룬다 — 확장을 까는 `code` 도 `Code.exe` 다
@@ -1620,7 +1615,6 @@ try {  # 걸음 경계 — 아래 catch 까지가 이 걸음이다(`Write-StepFa
 # ⚠ 거두기마다 제 `try` 로 감싼다 — `finally` 는 위 `catch` 밖이라 여기서 던지면 걸음 고장이 아니라 맨 위 `trap` 까지 가서 설치가 통째로
 #   끝나고, 앞 거두기가 던지면 뒤 거두기는 안 돈다.
 try { Complete-PipPackages } catch { Write-StepFault $_ }
-try { Complete-GraphModule } catch { Write-StepFault $_ }
 try { Complete-Extension } catch { Write-StepFault $_ }
 Complete-BackRows 'desktop' $deskBack '데스크탑 앱'
 }
@@ -1720,7 +1714,7 @@ Exit-Step 'register'
 # ══ 걸음 「걷어내기」 ═══════════════════════════════════════════════════════════════════════════
 #   층 — 걷기(걷어내기 묶음에서만 돈다 · 걸음 표의 `Only`)
 #   하는 일 — 앞 걸음들이 칸을 끈 판의 손으로 못 걷는 것을 걷는다: 홈에 깐 환경 자료(설치 기록의 자산 파일 · 씨앗 폴더 · Node 홈 연결 ·
-#     회사 인증서 사본) · 설치가 깐 Teams 보내기 모듈 · 바로 가기 · 사람이 고른 물어서 걷는 것(`-Remove` · `$UninstallAsk`)
+#     회사 인증서 사본) · 앞 판이 깐 Teams 보내기 모듈 · 바로 가기 · 사람이 고른 물어서 걷는 것(`-Remove` · `$UninstallAsk`)
 #   앞에서 받는 것 — 걷어내기 표 · 고른 열쇠(`$RemoveKeys`) · 장부 · npm 전역 자리
 #   안 하는 것 — 고른 도구 값 · `~/.paisetup` · 설치 폴더(끝 검증 뒤의 「마지막 정리」 · `Remove-UninstallLast` — 앞 걸음의 손과 끝 검증이
 #     그것을 읽는다) · 남긴다 갈래(`$UninstallKeep`)
@@ -1813,11 +1807,11 @@ if (-not $Only) {
 # 남기는 이름 — `$PipUser`
 function Add-CommandDirsToPath {
 $PipUser = Measure-PipUserScripts
-if ($PipUser.State -eq 'unmeasured') { Add-UnmeasuredStep 'pip 사용자 폴더' $PipUser.Probe '사용자 PATH 에 추가하지 않음' $PipUser.Why }
+if ($PipUser.State -eq 'unmeasured') { Add-UnmeasuredStep 'pip 사용자 폴더' $PipUser.Probe '사용자 PATH 에 추가하지 않음' $PipUser.Why -Row $SideParts.PipDir }
 foreach ($ud in @(@{ Label = 'npm 전역 폴더'; Dir = $NpmGlobalDir; What = 'npm 으로 설치한 CLI 를' },
-                  @{ Label = 'pip 사용자 폴더'; Dir = $PipUser.Dir; What = 'pip 가 사용자 폴더에 설치한 명령을' }) +
-                @($Apps | Where-Object { $_.PathDir } | ForEach-Object { @{ Label = "$($_.Name) 폴더"; Dir = $_.PathDir; What = "``$($_.Cmd)`` 명령을" } }) +
-                @($CliPicks | Where-Object { $_.PathDir } | ForEach-Object { @{ Label = "$($_.Label) 폴더"; Dir = $_.PathDir; What = "``$($_.Cmd)`` 명령을" } })) {
+                  @{ Label = 'pip 사용자 폴더'; Dir = $PipUser.Dir; What = 'pip 가 사용자 폴더에 설치한 명령을'; Row = $SideParts.PipDir }) +
+                @($Apps | Where-Object { $_.PathDir } | ForEach-Object { @{ Label = "$($_.Name) 폴더"; Dir = $_.PathDir; What = "``$($_.Cmd)`` 명령을"; Row = $_ } }) +
+                @($CliPicks | Where-Object { $_.PathDir } | ForEach-Object { @{ Label = "$($_.Label) 폴더"; Dir = $_.PathDir; What = "``$($_.Cmd)`` 명령을"; Row = $_ } })) {
   if (-not $ud.Dir -or -not (Test-Path -LiteralPath $ud.Dir)) { continue }
   # 기계 PATH 에 선 자리(nvm 류가 npm 자리를 거기 둔다)는 새 터미널이 이미 본다 — 사용자 PATH 에 겹쳐 심지 않는다.
   if (Test-PathListHas ([string][Environment]::GetEnvironmentVariable('Path', 'Machine')) $ud.Dir) {
@@ -1834,12 +1828,12 @@ foreach ($ud in @(@{ Label = 'npm 전역 폴더'; Dir = $NpmGlobalDir; What = 'n
       }
     }
     'toolong' {
-      Write-Host ("  ! {0} — 사용자 PATH 에 추가하지 않음: 추가하면 PATH 가 {1:N0}자로 환경 변수 길이 제한({2:N0})을 넘음 · 쓰지 않는 경로를 지운 뒤 다시 실행하세요" -f $ud.Label, $udPath.Len, $EnvVarMax) -ForegroundColor Red
-      $Fails.Add("$($ud.Label) (PATH 길이 제한)")
+      Write-Host ("  ! {0} — 사용자 PATH 에 추가하지 않음: 추가하면 PATH 가 {1:N0}자로 환경 변수 길이 제한({2:N0})을 넘음 · 쓰지 않는 경로를 지운 뒤 다시 실행하세요" -f $ud.Label, $udPath.Len, $EnvVarMax) -ForegroundColor (Get-FailTone $ud.Row)
+      Add-RowFail $(if ($ud.Row) { $ud.Row } else { $ud }) 'PATH 길이 제한으로 사용자 PATH 에 추가하지 못함'
     }
     default {
-      Write-Host "  ! $($ud.Label) — 사용자 PATH 에 추가하지 못함 — $(Say-Why $udPath.Err)" -ForegroundColor Red
-      $Fails.Add("$($ud.Label) (사용자 PATH)")
+      Write-Host "  ! $($ud.Label) — 사용자 PATH 에 추가하지 못함 — $(Say-Why $udPath.Err)" -ForegroundColor (Get-FailTone $ud.Row)
+      Add-RowFail $(if ($ud.Row) { $ud.Row } else { $ud }) '사용자 PATH 에 추가하지 못함'
     }
   }
 }
@@ -2383,24 +2377,24 @@ foreach ($c in $CliPicks) {
   if ($c.Via -ne 'winget') {
     $rec = $npmCheckRecs[$c.Pkg]
     $stub = if ($rec.State -eq 'yes') { Measure-NpmNativeStub $c } else { @{ State = 'no' } }
-    if ($rec.State -eq 'unmeasured') { Add-Check @{ Name = $c.Label; State = 'unmeasured'; Probe = $rec.Probe; Why = $rec.Why } }
-    elseif ($rec.State -ne 'yes')    { Add-Check @{ Name = $c.Label; Ok = $false } }
-    elseif ($stub.State -eq 'unmeasured') { Add-Check @{ Name = $c.Label; State = 'unmeasured'; Probe = $stub.Probe; Why = $stub.Why } }
-    elseif ($stub.State -eq 'yes')   { Add-Check @{ Name = "$($c.Label) (실제 실행 파일 없이 빈 껍데기만 있음 — $($c.NativeBin))"; Ok = $false } }
+    if ($rec.State -eq 'unmeasured') { Add-Check @{ Name = $c.Label; State = 'unmeasured'; Probe = $rec.Probe; Why = $rec.Why } $c }
+    elseif ($rec.State -ne 'yes')    { Add-Check @{ Name = $c.Label; Ok = $false } $c }
+    elseif ($stub.State -eq 'unmeasured') { Add-Check @{ Name = $c.Label; State = 'unmeasured'; Probe = $stub.Probe; Why = $stub.Why } $c }
+    elseif ($stub.State -eq 'yes')   { Add-Check @{ Name = "$($c.Label) (실제 실행 파일 없이 빈 껍데기만 있음 — $($c.NativeBin))"; Ok = $false } $c }
     elseif ($c.Module) {
       # 명령이 없는 꾸러미 — 저장소 밖의 스크립트가 `require` 로 푸나를 잰다. 못 풀리면 이 설치가 이을 자리(홈 배선)가 진 것이라 빨강이다
       $nr = Measure-NodeResolvable $c.Module
       $nrName = "$($c.Label) — 저장소 밖에서 require"
-      if ($nr.State -eq 'unmeasured') { Add-Check @{ Name = $nrName; State = 'unmeasured'; Probe = $nr.Probe; Why = $nr.Why } }
-      else                            { Add-Check @{ Name = $nrName; Ok = ($nr.State -eq 'yes') } }
+      if ($nr.State -eq 'unmeasured') { Add-Check @{ Name = $nrName; State = 'unmeasured'; Probe = $nr.Probe; Why = $nr.Why } $c }
+      else                            { Add-Check @{ Name = $nrName; Ok = ($nr.State -eq 'yes') } $c }
     }
-    else                             { Add-Check (New-NewShellRow $c.Label (Measure-NewShellCommand $c.Cmd $cliArg $psNow)) }
+    else                             { Add-Check (New-NewShellRow $c.Label (Measure-NewShellCommand $c.Cmd $cliArg $psNow)) $c }
     continue
   }
   $cliRuns = Measure-Runs $c.Cmd $cliArg
-  if ($cliRuns -eq 'unmeasured') { Add-Check @{ Name = $c.Label; State = 'unmeasured'; Probe = "$($c.Cmd) $cliArg" } }
-  elseif ($cliRuns -ne 'yes')    { Add-Check @{ Name = $c.Label; Ok = $false } }
-  else                           { Add-Check (New-NewShellRow $c.Label (Measure-NewShellCommand $c.Cmd $cliArg $psNow)) }
+  if ($cliRuns -eq 'unmeasured') { Add-Check @{ Name = $c.Label; State = 'unmeasured'; Probe = "$($c.Cmd) $cliArg" } $c }
+  elseif ($cliRuns -ne 'yes')    { Add-Check @{ Name = $c.Label; Ok = $false } $c }
+  else                           { Add-Check (New-NewShellRow $c.Label (Measure-NewShellCommand $c.Cmd $cliArg $psNow)) $c }
 }
 }
 . Measure-CliChecks
@@ -2410,7 +2404,7 @@ foreach ($c in $CliPicks) {
 foreach ($app in @($Apps | Where-Object { $_.Need -ne 'vscode' })) {
   if (Get-AppSkip $app) { continue }
   if (-not (Get-Command $app.Cmd -ErrorAction SilentlyContinue)) { continue }
-  Add-Check (New-NewShellRow "$($app.Name) (새 터미널의 ``$($app.Cmd)``)" (Measure-NewShellCommand $app.Cmd $app.Arg $psNow))
+  Add-Check (New-NewShellRow "$($app.Name) (새 터미널의 ``$($app.Cmd)``)" (Measure-NewShellCommand $app.Cmd $app.Arg $psNow)) $app
 }
 # PowerShell 스크립트 실행 — 새 터미널의 실행 정책이 npm 의 `.ps1` 껍데기를 막나(「사용자 범위 명령 자리」가 올린다). Node 가
 #   늘 서는 판이라 `npm` 자신의 껍데기가 늘 있어 늘 잰다.
@@ -2470,12 +2464,6 @@ foreach ($a in $envAssets) {
 }
 }
 . Measure-AssetChecks
-# Teams 보내기 모듈 — 거둘 때 자식이 열어 본 답을 그대로 쓴다. 못 깐 것은 노란 [!] 다: 그 기능 하나만 안 되고, 이 칸이 없으면 앞 걸음의 노란
-#   줄이 지나간 뒤 사람이 모른다. 이 모듈이 안 가는 PC 는 칸이 없다.
-if ($GraphModuleSaid) {
-  Add-Check @{ Name = "$GraphModuleLabel ($($GraphModuleSaid.Say)$(if (-not $GraphModuleSaid.Ok) { ' · 준비하지 못함 — 까닭은 위 「공용 자산」 단계에'}))"
-               Ok = $GraphModuleSaid.Ok; Advice = $true }
-}
 }  # 칸 문 「공용 자산」
 if (Test-StepOn 'tools') {  # 칸 문 「Claude 훅」 — 그 값을 지은 걸음이 이번 실행에 들 때만 잰다
 # ── Claude 훅 — **놓았다는 초록과 섰다는 것은 다른 명제다** ──────────────────────────
@@ -2760,9 +2748,9 @@ if ($toolHomesOn) { Add-Check (Get-ToolHomesCheck $toolHomesHand) }
 #   안 쓰기로 한 것을 [X] 로 찍지 않는다. python 이 안 서면 「도구별 홈」이 이미 빨강으로 셌고, 못 쟀으면 [?] 다. 개발 도구를 꺼
 #   브라우저를 안 받아 안 단 판(`$browserMcpSkipped`)도 칸을 안 세운다 — 안 깔기로 한 것이다.
 if ($browserMcpOn.Count -and $browserMcpPython -eq 'yes' -and -not $browserMcpSkipped) {
-  Add-Check (Get-BrowserMcpCheck $browserMcpPlant $browserMcpOn $browserMcpOff)
+  Add-Check (Get-BrowserMcpCheck $browserMcpPlant $browserMcpOn $browserMcpOff) $SideParts.Browser
 } elseif ($browserMcpOn.Count -and $browserMcpPython -eq 'unmeasured') {
-  Add-Check @{ Name = '브라우저 MCP'; State = 'unmeasured'; Probe = 'python --version' }
+  Add-Check @{ Name = '브라우저 MCP'; State = 'unmeasured'; Probe = 'python --version' } $SideParts.Browser
 }
 }  # 칸 문 「규범 · 브라우저 MCP」
 # 게이트웨이 값은 쓰기로 한 자리에서만 「있나」를 잰다 — 안 쓰기로 한 것을 [X] 로 찍으면 멀쩡한 사외 PC 가 매번 빨갛게
@@ -2941,12 +2929,12 @@ if (@($CliPicks | Where-Object { $_.Via -ne 'winget' }).Count) {
 # pip 사용자 자리 — 그 폴더가 섰으면(pip 가 그 자리에 무엇을 깔았으면) 새 터미널이 볼 PATH 에 섰나. 마무리의 「사용자 범위 명령
 #   자리」가 물은 그 자리를 같은 자로 레지스트리에서 잰다.
 if ($PipUser.Dir -and (Test-Path -LiteralPath $PipUser.Dir)) {
-  Add-Check @{ Name = "pip 사용자 폴더 — 새 터미널의 PATH ($($PipUser.Dir))"; Ok = (Test-NewShellPathHas $PipUser.Dir) }
+  Add-Check @{ Name = "pip 사용자 폴더 — 새 터미널의 PATH ($($PipUser.Dir))"; Ok = (Test-NewShellPathHas $PipUser.Dir) } $SideParts.PipDir
 }
 # winget 이 PATH 에 안 심는 CLI 자리(`$Clis` 의 `PathDir`) — 그 폴더가 섰으면 새 터미널이 볼 PATH 에 섰나. 이 창의 CLI 칸은 배선이
 #   그 자리를 끝에 붙여 늘 서므로 새 터미널을 못 잰다 — 마무리가 심은 자리를 같은 자로 레지스트리에서 잰다. 폴더가 없으면 위 CLI 칸이 말한다.
 foreach ($pd in @($CliPicks | Where-Object { $_.PathDir -and (Test-Path -LiteralPath $_.PathDir) })) {
-  Add-Check @{ Name = "$($pd.Label) 폴더 — 새 터미널의 PATH ($($pd.PathDir))"; Ok = (Test-NewShellPathHas $pd.PathDir) }
+  Add-Check @{ Name = "$($pd.Label) 폴더 — 새 터미널의 PATH ($($pd.PathDir))"; Ok = (Test-NewShellPathHas $pd.PathDir) } $pd
 }
 }
 . Measure-NewShellPathChecks
@@ -2958,11 +2946,11 @@ function Measure-VcRuntimeCheck {
 if ($wantVcRuntime) {
   $vcNow = Measure-VcRuntime
   if ($vcNow.State -eq 'unmeasured') {
-    Add-Check @{ Name = "$($VcRuntime.Name) ($($VcRuntime.Dll) · $VcRuntimeMin 이상)"; State = 'unmeasured'; Probe = $vcNow.Probe; Why = $vcNow.Why }
+    Add-Check @{ Name = "$($VcRuntime.Name) ($($VcRuntime.Dll) · $VcRuntimeMin 이상)"; State = 'unmeasured'; Probe = $vcNow.Probe; Why = $vcNow.Why } $VcRuntime
   } else {
     $vcSaid = if ($vcNow.State -eq 'yes') { $vcNow.Ver } else { '없음' }
     Add-Check @{ Name = "$($VcRuntime.Name) ($($VcRuntime.Dll) $vcSaid · $VcRuntimeMin 이상)"
-                  Ok = [bool]($vcNow.State -eq 'yes' -and [version]$vcNow.Ver -ge $VcRuntimeMin) }
+                  Ok = [bool]($vcNow.State -eq 'yes' -and [version]$vcNow.Ver -ge $VcRuntimeMin) } $VcRuntime
   }
 }
 }
@@ -2972,9 +2960,9 @@ if (-not $Only) {  # 칸 문 「자동 실행」 — 그 값을 지은 걸음이
 if ($wantAutoRun -eq $true) {
   # 두 작업이 다 서야 선 것이다 — 로그온 작업만 서면 안 끄는 PC 는 여전히 날마다 안 돈다.
   Add-Check @{ Name = "부팅 시 자동 실행 ($AutoRunTaskName · $AutoRunNightTaskName)"
-                Ok   = ((Test-AutoRunTask $AutoRunTaskName) -and (Test-AutoRunTask $AutoRunNightTaskName)) }
+                Ok   = ((Test-AutoRunTask $AutoRunTaskName) -and (Test-AutoRunTask $AutoRunNightTaskName)) } $SideParts.AutoRun
   if ($inside -and $PickKeys -contains 'copilot') {
-    Add-Check @{ Name = "Copilot 트레이 실행 ($CopilotTrayTaskName)"; Ok = (Test-AutoRunTask $CopilotTrayTaskName) }
+    Add-Check @{ Name = "Copilot 트레이 실행 ($CopilotTrayTaskName)"; Ok = (Test-AutoRunTask $CopilotTrayTaskName) } $SideParts.Tray
   }
 }
 }  # 칸 문 「자동 실행」
@@ -3002,7 +2990,7 @@ Write-Host "  · 규범 · 룰 · 스킬 — $persSaid"
 # 남기는 이름 — 없음
 function Write-UnmeasuredLines {
 foreach ($s in $script:UnmeasuredSteps) {
-  Write-Host "  [?] 건너뛴 단계 · $($s.Step) — 확인하지 못함: ``$($s.Probe)`` 이 $($s.Why) $($s.Held)" -ForegroundColor Yellow
+  Write-Host "  $(if ($s.Side) { '[!]' } else { '[?]' }) 건너뛴 단계 · $($s.Step) — 확인하지 못함: ``$($s.Probe)`` 이 $($s.Why) $($s.Held)" -ForegroundColor Yellow
   if ($s.Redo) { Write-Host "      새 터미널에서도 오류로 끝나면 프로그램이 손상된 것입니다 — 직접 다시 설치하세요:  $($s.Redo)" -ForegroundColor Yellow }
 }
 # 이 설치에서 울타리를 넘긴 프로브 — 명령마다 몇 자리에서 몇 번인가. 칸에 안 걸린 넘김(그 자리가 「안 선다 · 없음」을 적고
@@ -3056,9 +3044,11 @@ if ($repoUrl -or (($PickKeys -contains 'copilot') -and $offsite)) {
 # `$Fails` 에 합치지는 않는다 — 합치면 같은 사고를 두 자가 각각 넣어 「N 개가 남았다」가 겹쳐 센다(`[X] VS Code` 와 `VS Code 설치`).
 # 못 잰 칸은 빨강으로 안 세고 따로 센다 — 칸의 `[?]` 와 안 한 걸음을 합친 수다. 하나라도 서면 이 설치는 안 끝난 것이다(맨 끝
 #   종료코드).
-# 알림 칸(`Advice` — `New-NewShellRow`)은 빨강으로 안 센다 — 이 설치가 일부러 안 바꾸는 자리다.
-$redChecks = @($checks | Where-Object { -not $_.Ok -and -not $_.Advice -and $_.State -ne 'unmeasured' }).Count
-$unmeasuredChecks = @($checks | Where-Object { $_.State -eq 'unmeasured' }).Count + $script:UnmeasuredSteps.Count
+# 알림 칸(`Advice` — `New-NewShellRow`)은 빨강으로 안 센다 — 이 설치가 일부러 안 바꾸는 자리다. 딸린 것(`Side`)은 둘 다에서 빼고 빠진
+#   것(`$missingSides`)으로 따로 센다 — 없어도 고른 도구를 쓸 수 있어 설치는 끝난 것이다(`Test-SideRow`).
+$redChecks = @($checks | Where-Object { -not $_.Ok -and -not $_.Advice -and -not $_.Side -and $_.State -ne 'unmeasured' }).Count
+$unmeasuredChecks = @(@($checks | Where-Object { $_.State -eq 'unmeasured' }) + @($script:UnmeasuredSteps) | Where-Object { -not $_.Side }).Count
+$missingSides = @(Get-MissingSides $checks)
 # `Test-HalfDone` → 이 설치가 덜 끝났나. ⚠ **셋 다 본다** — 하는 걸음이 진 것(`$Fails`) · 끝에 재서 빨간 것(`$redChecks`) · 못 잰 것
 #   (`$unmeasuredChecks`)은 겹치기도 하고 한쪽만 서기도 한다. 못 잰 것은 빨강이 아니지만 선 것도 아니다. 앱 열기와 끝 줄이 이 답에서 난다.
 function Test-HalfDone { $Fails.Count -gt 0 -or $redChecks -gt 0 -or $unmeasuredChecks -gt 0 }
@@ -3078,6 +3068,13 @@ if ($unmeasuredChecks -gt 0) {
   Write-Host '    · 멈추면 그 도구나 보안 프로그램 쪽 문제입니다' -ForegroundColor Yellow
   Write-Host '    · 바로 응답하면 설치를 다시 실행하세요' -ForegroundColor Yellow
   Write-Host '    · 오류로 끝나면 프로그램이 손상된 것이니 직접 다시 설치하세요 — winget install --id <Id> --force 또는 공식 설치 파일 (Id 를 아는 항목은 그 줄 아래에 명령을 적었습니다)' -ForegroundColor Yellow
+  Write-Host ''
+}
+# 머리줄과 목록의 꼴(`  - 이름 — 까닭`)은 설치 창이 읽는다(`install.ui.ps1` 의 `Read-ListLine`)
+if ($missingSides.Count -gt 0) {
+  Write-Host "빠졌거나 확인하지 못한 부가 기능 $($missingSides.Count)개 — 없어도 고르신 도구는 쓸 수 있습니다:" -ForegroundColor Yellow
+  $missingSides | ForEach-Object { Write-Host "  - $($_.What) — $($_.Why)" }
+  Write-Host '  다음에 설치를 다시 실행하거나 자동 업데이트가 돌 때 다시 시도합니다.'
   Write-Host ''
 }
 if ($Fails.Count -gt 0) {

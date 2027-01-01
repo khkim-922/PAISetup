@@ -20,7 +20,7 @@ from screen_hand import DRAFT_HAND
 
 
 class DraftInput(NamedTuple):
-    """짓기의 인자가 든 글 · 파일 — 거름(``check_draft_args``)이 한 번 읽고 계획이 받아 쓴다. ``picture`` 만 찍은 뒤에 선다."""
+    """짓기의 인자가 든 글 · 파일 — 거름(``check_draft_args``)이 한 번 읽고 계획이 받아 쓴다. ``picture`` · ``picture_html`` 만 찍은 뒤에 선다."""
     body: tuple        # ``read_body`` 의 (나갈 HTML, 평문, HTML 파일이었나) — 글을 안 줬으면 (None, "", False)
     swaps: list        # ``swaps_of``
     inserts: list      # ``inserts_of``
@@ -28,7 +28,8 @@ class DraftInput(NamedTuple):
     attach: list       # ``attach_paths``
     addresses: dict    # ``draft_addresses``
     page: str = ""     # ``picture_page`` — 첫 그림을 찍을 지면의 글. ``--picture`` 를 안 줬으면 빈 글자
-    picture: bytes | None = None   # 글 아래 세운 첫 그림(PNG) — 안 세웠거나 못 찍었으면 None(``with_picture``)
+    picture: bytes | None = None   # 글 아래 세울 첫 그림(PNG) — 안 세우거나 못 찍었으면 None(``with_picture``)
+    picture_html: str | None = None   # 그 그림 덩이의 HTML — 걷기(``--no-picture``)면 빈 글자, 그림을 안 건드리면 None
 
 
 def check_draft_args(args) -> None:
@@ -49,9 +50,9 @@ def check_draft_args(args) -> None:
 
 
 def picture_page(args, html: str | None) -> str:
-    """``--picture`` 가 준 지면의 글 — 그 그림이 설 사람의 글(``html``)이 없거나 문서 꼴이면 Stop(2)."""
+    """``--picture`` 가 준 지면의 글 — 그 그림이 설 사람의 글(``html``)이 문서 꼴이거나 없으면 Stop(2). 임시메일은 글이 이미 서 있어 안 줘도 된다."""
     page = need_page(*args.picture, "--picture", FIRST_PICTURE.VIEWS)
-    if html is None or is_document(html):
+    if (html is None and args.start != "draft") or (html is not None and is_document(html)):
         raise Stop(EXIT_CONFIG, "--picture 는 사람에게 쓴 글 아래 선다 — 글을 --body-file 이나 HTML 조각(--html-file)으로 함께 준다")
     return page
 
@@ -172,7 +173,9 @@ def draft_args(q: argparse.ArgumentParser) -> None:
     way = q.add_mutually_exclusive_group()
     way.add_argument("--body-file", metavar="평문파일")
     way.add_argument("--html-file", metavar="HTML파일")
-    q.add_argument("--picture", nargs=2, metavar=("|".join(FIRST_PICTURE.VIEWS), "HTML파일"))
+    shot = q.add_mutually_exclusive_group()
+    shot.add_argument("--picture", nargs=2, metavar=("|".join(FIRST_PICTURE.VIEWS), "HTML파일"))
+    shot.add_argument("--no-picture", action="store_const", const=True, default=None)   # 안 줬으면 None — 준 손가락은 None 아님으로 센다
     q.add_argument("--swap", nargs=2, action="append", metavar=("옛조각", "새조각"))
     q.add_argument("--swap-file", nargs=2, action="append", metavar=("옛파일", "새파일"))
     q.add_argument("--insert-after", nargs="+", action="append", metavar=("조각", "HTML파일 [몇째]"))

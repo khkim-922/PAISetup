@@ -9,11 +9,11 @@
 //                                                     여는 화면(reuse 는 보낸 메일의 [재사용]), draft 는 임시메일의 편집 화면이다. 못 할 까닭(넣은 글 자리가 없다 · 조각이
 //                                                     한 번이 아니다 · 주소록에 없다)을 다 가린 뒤에야 화면을 건드리고, 하나라도 걸리면
 //                                                     아무 칸도 안 고치고 종료 2. 임시메일의 unid · 저장한 판 · 그 열쇠를 낸다
-//   ops — {subject?, body?(HTML), swaps?[[옛 글, 새 글]…], inserts?[[조각, HTML, 몇째?]…], cuts?[[시작 조각, 끝 조각, 몇째?]…], people?{to?, cc?, bcc?: [주소…]}, replace?[to|cc|bcc…], depts?{부서 주소: 부서 이름},
+//   ops — {subject?, body?(HTML), picture?(첫 그림 덩이의 HTML — 빈 글자는 걷기), swaps?[[옛 글, 새 글]…], inserts?[[조각, HTML, 몇째?]…], cuts?[[시작 조각, 끝 조각, 몇째?]…], people?{to?, cc?, bcc?: [주소…]}, replace?[to|cc|bcc…], depts?{부서 주소: 부서 이름},
 //          attach?[파일 경로…], detach?[첨부 이름…], groups?{to?, cc?, bcc?: [{key, name}…]},
 //          options?{urgent?, no_forward?, one_by_one?: bool, send_at?: 'YYYY-MM-DD HH:MM' | ''}}
 //     people 은 그 칸에 더하고 replace 에 든 칸은 먼저 비운다 · depts 에 든 주소는 조직 하나로 넣는다. body 의 자리는 출발마다 다르다(STARTS 의
-//     body). swaps 는 본문 글자에서 한 번만 나오는 조각을 그 글자 자리에서만 바꾼다 — 서명 · 인용 · 서식은 그대로다. inserts 는 본문 글자에서
+//     body). picture 는 넣은 글 바로 아래 제 자리에 선다 — body 만 주면 선 그림이 남고, picture 만 주면 글이 남는다. swaps 는 본문 글자에서 한 번만 나오는 조각을 그 글자 자리에서만 바꾼다 — 서명 · 인용 · 서식은 그대로다. inserts 는 본문 글자에서
 //     한 번만 나오는 조각이 든 문단(가장 가까운 블록) 바로 뒤에 HTML 을 넣는다 — 사람이 쓴 본문의 원하는 자리에 꾸민 글을 끼운다. 같은 자리에
 //     다시 끼우면 앞서 끼운 덩이를 간다. cuts 는 시작 조각의 문단부터 그 뒤 처음 나오는 끝 조각의 문단까지 뺀다. 몇째를 주면 그 번째 조각이다.
 //     attach 는 첨부 칸에 더하고(같은 이름이 칸에 있으면 멈춘다), detach 는 그 이름의 저장된 첨부(꼭 하나)를 뺀다. 임시메일 · 재사용은
@@ -29,15 +29,15 @@
 //
 // 어느 화면에서 보내나
 //   그 메일이 쓰는 사람의 탭에 이미 편집으로 열려 있으면 **그 화면**에서 한다 — 사람이 거기서 고친 것까지 나간다. 없으면 최소화한
-//   새 창에 열고 끝나면 그 창만 닫는다. 둘 넘게 열려 있으면 어느 화면도 안 건드리고 종료 6 이다.
+//   새 창에 열고 끝나면 그 창만 닫는다(임시메일 고치기는 저장한 그 창을 닫지 않고 사람 앞에 올려 둔다). 둘 넘게 열려 있으면 어느 화면도 안 건드리고 종료 6 이다.
 //   ⚠ 열린 화면을 두고 따로 열어 저장하면 열린 화면의 다음 저장이 새 임시메일로 갈라진다(저장 번호가 어긋난다) — 따로 열지 않는다.
 //
 // 무엇을 내나
-//   표준 출력에 JSON 한 줄 — inspect {where, state, options, token} · send {pressed, where, asked, …} · edit {unid, start, where, asked, state, options, token} ·
+//   표준 출력에 JSON 한 줄 — inspect {where, state, options, token} · send {pressed, where, asked, …} · edit {unid, start, where, shown(그 창을 사람 앞에 올렸나), asked, state, options, token(다음 부름에서 안 맞을 판이면 빈 글자)} ·
 //   show {unid, where}. 실패는 {error, …}. send 의 0 은 「발송 확인에 예 하고 저장 답이
 //   왔다」까지다 — 나갔나는 부르는 쪽이 보낸편지함 · 임시보관함으로 가린다. 종료 값 0 됐다 · 1 도구 · 화면 오류 · 2 그 메일을 못
 //   찾았다 · 3 Edge 에 못 붙었다(스킬 ep-login) · 4 열쇠가 지금 판과 다르다(안 보냈다) · 5 웹메일이 다른 물음을 띄웠다(안 보냈다) ·
-//   6 그 메일이 편집 화면 여럿에 열려 있다(아무것도 안 했다).
+//   6 그 메일이 편집 화면 여럿에 열려 있다(아무것도 안 했다) · 7 편집 화면이 시한 안에 다 안 떴다(아무것도 안 했다).
 //   웹메일 화면의 흐름과 물음의 꼴은 SOURCES.md 「draft_send.js」 가 든다.
 'use strict';
 const crypto = require('crypto');
@@ -59,15 +59,17 @@ const SAVED_ASK = /^임시저장이 완료되었습니다/;
 // 같은 표지를 단다 — ⚠ 줄의 꼴(const TEXT_MARK = '…')을 바꾸면 screen_hand.py 의 TEXT_MARK_IN_HAND 도 함께 바꾼다
 const TEXT_MARK = 'cm-text-';
 const ADD_MARK = 'cm-add-';   // 끼운 덩이의 id 머리 — 같은 자리에 다시 끼우면 그 덩이를 간다
+const PICTURE_MARK = 'cm-pic-';   // 첫 그림을 감싼 div 의 id 머리 — 글의 표지 밖에 따로 서서 글과 그림을 따로 간다
 const PEOPLE_FIELDS = {to: 'send_to', cc: 'copy_to', bcc: 'bcopy_to'};   // ops 의 받는 사람 칸 → 편집 화면의 받는 사람 칸 id
 const SAVE_SECONDS = 60;           // [임시저장] 뒤 저장 답을 기다리는 시한 — 전달의 첨부를 다시 싣는 데 든다
 const BODY_SECONDS = 10;           // 편집기가 넣은 글을 그리기를 기다리는 시한 — setBodyValue 는 늦게 든다
+const SETTLE_SECONDS = 10;         // 저장한 창이 그림을 저장된 주소로 바꿔 들기를 기다리는 시한 — 넘으면 확인 열쇠를 안 낸다
 const LOOKUP_MS = 20000;           // 주소록 한 번의 시한 — 답이 없어도 이 손이 제 창을 닫고 끝나게
 // 주소록에 묻는 식 하나의 답을 기다리는 시한 — 화면의 주소록 시한(LOOKUP_MS)보다 길어야 「주소록이 답하지 않았다」가 제 까닭으로 온다
 const LOOKUP_SECONDS = LOOKUP_MS / 1000 + 10;
 // 종료 값 — screen_hand.py 가 이 줄을 글로 읽어 제 종료 값으로 옮긴다(이름으로 읽으니 한 줄 한 꼴 「이름: 값」을 지킨다). 이름의 뜻을 바꾸면
 // screen_hand.py 의 HAND_EXITS · HAND_UNPRESSED([보내기]를 누르기 전에만 내는 값)가 고른 이름도 함께 본다
-const EXIT = {OK: 0, FAIL: 1, MISSING: 2, NO_EDGE: 3, STALE: 4, ASKED: 5, TWICE: 6};
+const EXIT = {OK: 0, FAIL: 1, MISSING: 2, NO_EDGE: 3, STALE: 4, ASKED: 5, TWICE: 6, SLOW: 7};
 
 const fail = (code, message, extra = {}) => { const e = new Error(message); e.code = code; e.extra = extra; return e; };
 
@@ -169,7 +171,7 @@ const STATE = `JSON.stringify({
 })`;
 
 async function readState(ev) {
-  if (!(await waitFor(READY_SECONDS, () => ev(READY).catch(() => false)))) throw fail(EXIT.FAIL, `편집 화면이 ${READY_SECONDS} 초 안에 다 서지 않았다`);
+  if (!(await waitFor(READY_SECONDS, () => ev(READY).catch(() => false)))) throw fail(EXIT.SLOW, `편집 화면이 ${READY_SECONDS} 초 안에 다 안 떴다 — 아무것도 안 바꿨다`);
   return JSON.parse(await ev(STATE));
 }
 
@@ -271,7 +273,7 @@ const innerBody = h => {
 };
 
 // 본문의 새 판을 짓는다 — 편집기는 안 건드린다. 화면 안에서도 검사에서도 같은 함수가 돌아(문자열로 실어 보낸다) 바깥 이름을 안 쓴다.
-// ``html`` 은 편집기의 본문 HTML(getHTML), ``spec`` 은 {place, piece, mark, prefix, swaps, inserts, cuts, addMark, addPrefix} — addMark 는
+// ``html`` 은 편집기의 본문 HTML(getHTML), ``spec`` 은 {place, piece, mark, prefix, picture, picMark, picPrefix, swaps, inserts, cuts, addMark, addPrefix} — addMark 는
 // 이번에 끼운 덩이의 id 머리, addPrefix 는 앞서 끼운 덩이를 알아보는 머리다(안 주면 다시 끼울 때 덩이가 하나 더 선다). 지으면 {html: body 안, text: 보이는 글자},
 // 못 지으면 {why} 다. 조각 바꾸기가 먼저고 넣을 글이 그 뒤다 — 조각은 원래 본문을 가리키는 말이다(끼울 자리의 조각도 바꾸기 전에 고른다).
 // - body 태그 없는 조각이면 맨 앞의 <style> 을 파서가 head 로 옮긴다 — 본문의 서식이라 새 판 앞에 되돌려 싣는다
@@ -284,6 +286,8 @@ const innerBody = h => {
 // - place top: 넣을 글을 표지 div 로 감싸 본문 맨 앞(서명 · 인용 앞)에 세운다
 // - place mark: 넣은 글의 자리를 간다 — 본문의 첫 표지이고 **그 앞에 다른 글이 없을 때만** 그것이다. 표지는 인용한 옛 메일에도 들 수
 //   있어(이 손으로 보낸 메일에 웹메일에서 직접 쓴 답장) 앞에 글이 있는 표지를 고르면 인용을 갈아 끼운다
+// - picture: 글의 표지 바로 아래 제 표지로 세운다 — 선 그림이 있으면 그것을 갈고, 빈 글자면 걷고, 안 주면 안 건드린다. 선 그림은 글의
+//   표지 바로 다음에 오는 표지가 그림 표지일 때만 그것이다 — 인용한 옛 메일의 그림은 제 글의 표지 뒤에 서서 안 걸린다
 function rebody(html, spec) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   // 맨 앞 서식 되살리기 — body 태그 없는 조각이면 파서가 head 로 옮긴 <style> 을 새 판 앞에 되돌려 싣는다
@@ -352,14 +356,35 @@ function rebody(html, spec) {
       box.id = spec.mark;
       box.innerHTML = spec.piece;
       doc.body.insertBefore(box, doc.body.firstChild);
-      return null;
+      return putPicture(box);
     }
     const el = doc.querySelector(`[id^="${spec.prefix}"]`);
     const before = doc.createRange();
     if (el) { before.setStart(doc.body, 0); before.setEndBefore(el); }
-    if (!el || before.toString().trim()) return '본문 맨 앞에 넣은 글의 표지가 없다 — 글을 통째로 못 간다(통째로 갈면 서명 · 인용이 날아간다). 바꿀 데만 조각으로 준다';
-    el.id = spec.mark;
-    el.innerHTML = spec.piece;
+    if (!el || before.toString().trim()) return '본문 맨 앞에 넣은 글의 표지가 없다 — ' + (spec.piece == null
+      ? '그림이 설 자리를 모른다(웹메일에서 직접 쓴 메일이다). 띄운 편집 화면에서 사람이 직접 넣는다'
+      : '글을 통째로 못 간다(통째로 갈면 서명 · 인용이 날아간다). 바꿀 데만 조각으로 준다');
+    if (spec.piece != null) {
+      el.id = spec.mark;
+      el.innerHTML = spec.piece;
+    }
+    return putPicture(el);
+  };
+  // 그 글(``text`` — 표지 div)의 첫 그림을 세운다 · 간다 · 걷는다. 못 하면 그 까닭, 했거나 할 것이 없으면 null
+  const putPicture = text => {
+    if (spec.picture == null) return null;
+    const marks = Array.from(doc.querySelectorAll(`[id^="${spec.prefix}"],[id^="${spec.picPrefix}"]`));
+    const next = marks[marks.indexOf(text) + 1];
+    const old = next && next.id.startsWith(spec.picPrefix) ? next : null;
+    if (!spec.picture) {
+      if (!old) return '걷을 첫 그림이 없다 — 글 안에 든 그림이면 그 그림을 뺀 글을 다시 준다';
+      old.remove();
+      return null;
+    }
+    const box = old || doc.createElement('div');
+    box.id = spec.picMark;
+    box.innerHTML = spec.picture;
+    if (!old) text.after(box);
     return null;
   };
   // 글자 뽑기 — 보이는 글자를 빈칸 하나로 펴서
@@ -407,7 +432,7 @@ function rebody(html, spec) {
     if (el === doc.body) doc.body.prepend(box);
     else el.parentNode.insertBefore(box, el.nextSibling);
   });
-  const why = spec.piece != null ? put() : null;
+  const why = spec.piece != null || spec.picture != null ? put() : null;
   if (why) return {why};
   return {html: hoisted + doc.body.innerHTML, text: text()};
 }
@@ -577,7 +602,8 @@ async function putFiles(cdp, ed, ev, paths, asked) {
 
 // 출발 — 어느 화면에서 시작하나. 손가락 하나가 한 줄이다: open 은 그 화면을 연다 · fresh 는 화면이 새 문서를 지었나(저장하면 새
 // 임시메일이 선다) · body 는 ops.body 가 설 자리(rebody 의 place) · styles 는 받은 unid 의 저장된 본문 <style> 을 지켜 저장하나 — 본문이
-// 그 메일의 것인 출발만 그렇다(답장 · 전달의 원래 메일은 인용이라 그 서식을 새 메일 전체에 걸지 않는다).
+// 그 메일의 것인 출발만 그렇다(답장 · 전달의 원래 메일은 인용이라 그 서식을 새 메일 전체에 걸지 않는다) · stay 는 저장한 창을 닫지 않고
+// 사람 앞에 올려 두나 — 그 창의 주소가 그 메일의 편집 화면(isEditor)이라 다음 부름이 그 창을 찾는 출발만 그렇다.
 // screen_hand.py 가 이 표의 열쇠를 글에서 읽는다 — 「const STARTS = {」 줄 · 두 칸 들여 쓴 「이름:」 줄 · 맨 앞의 「};」 줄의 꼴을 지킨다
 const STARTS = {
   reply: {open: (cdp, unid) => openReplyEditor(cdp, unid, 'Reply'), fresh: true, body: 'top'},
@@ -587,7 +613,8 @@ const STARTS = {
   // 서식 지키기(styles)는 회사 화면에서 아직 안 돌려 봤다 — 그 표지는 draft_tables.py DRAFT_STARTS 의 unmeasured 칸이 든다
   reuse: {open: (cdp, unid) => openReplyEditor(cdp, unid, 'Resend'), fresh: true, body: 'top', styles: true},
   // 쓰는 사람이 그 메일을 편집으로 열어 두었으면 그 화면에서 — 따로 열면 열린 화면의 다음 저장이 갈라진다
-  draft: {open: async (cdp, unid) => (await findOpenEditor(cdp, unid)) || openEditor(cdp, unid), fresh: false, body: 'mark', styles: true},
+  draft: {open: async (cdp, unid) => (await findOpenEditor(cdp, unid)) || openEditor(cdp, unid), fresh: false, body: 'mark', styles: true,
+    stay: true},
 };
 
 // 출발 화면 하나를 열고 ops 의 바꿀 것을 넣어 [임시저장]한다 — 받는 것 · 내는 것 · 종료 값은 머리말의 edit 이다. 못 할 까닭(넣은 글
@@ -604,27 +631,27 @@ async function editDraft(cdp, unid, rest) {
   const inserts = (ops.inserts || []).map(([from, h, nth]) => [from, innerBody(h), nth]);
   const cuts = ops.cuts || [];
   const piece = typeof ops.body === 'string' ? innerBody(ops.body) : null;
+  const picture = typeof ops.picture === 'string' ? ops.picture : null;
   const attach = ops.attach || [], detach = ops.detach || [];
   const groups = Object.entries(PEOPLE_FIELDS).flatMap(([k, id]) => (ops.groups?.[k] || []).map(g => [id, g]));
   const options = ops.options || {};
   const bad = Object.keys(options).filter(k => !(k in OPTION_BOXES) && k !== 'send_at');
   if (bad.length) throw fail(EXIT.FAIL, `모르는 메일속성: ${bad.join(', ')}`);
-  if (!start.fresh && ops.subject == null && piece === null && !swaps.length && !inserts.length && !cuts.length && !pairs.length && !clear.length && !attach.length
+  if (!start.fresh && ops.subject == null && piece === null && picture === null && !swaps.length && !inserts.length && !cuts.length && !pairs.length && !clear.length && !attach.length
       && !detach.length && !groups.length && !Object.keys(options).length) {
     throw fail(EXIT.FAIL, '임시메일 고치기는 바꿀 것을 하나는 받는다');
   }
   const ed = await start.open(cdp, unid);
-  let touched = false;
+  let touched = false, stays = false;
   try {
     const ev = await evaluator(cdp, ed);
-    await readState(ev).catch(e => {
-      throw e.code === EXIT.FAIL && ed.opened && !start.fresh ? fail(EXIT.MISSING, `임시보관함에 이 메일이 없거나 열리지 않는다: ${unid}`) : e;
-    });
+    await readState(ev);
     const draft = start.fresh ? await ev('_form.info.unid') : unid;
     const mark = TEXT_MARK + crypto.randomBytes(6).toString('hex');
     const addMark = ADD_MARK + crypto.randomBytes(6).toString('hex') + '-';
-    const built = piece !== null || swaps.length || inserts.length || cuts.length
-      ? await ev(`(${rebody})(${BODY_NOW}, ${JSON.stringify({place: start.body, piece, mark, prefix: TEXT_MARK, swaps, inserts, cuts, addMark, addPrefix: ADD_MARK})})`) : null;
+    const picMark = PICTURE_MARK + crypto.randomBytes(6).toString('hex');
+    const built = piece !== null || picture !== null || swaps.length || inserts.length || cuts.length
+      ? await ev(`(${rebody})(${BODY_NOW}, ${JSON.stringify({place: start.body, piece, mark, prefix: TEXT_MARK, picture, picMark, picPrefix: PICTURE_MARK, swaps, inserts, cuts, addMark, addPrefix: ADD_MARK})})`) : null;
     if (built && built.why) throw fail(EXIT.MISSING, `${built.why}. 저장하지 않았다`);
     const files = JSON.parse(await ev(FILES_NOW));
     const gone = detach.filter(n => files.filter(f => f.name === n && f.status === 'complete').length !== 1);
@@ -645,22 +672,53 @@ async function editDraft(cdp, unid, rest) {
     const refused = Object.keys(options).length ? await ev(SET_OPTIONS(options)) : '';
     if (refused) throw fail(EXIT.FAIL, `${refused}. 저장하지 않았다`);
     if (attach.length) await attachFiles(cdp, ed, ev, attach);
-    if (built) await putBody(ev, built, piece !== null ? mark : null, swaps.length > 0 || inserts.length > 0 || cuts.length > 0);
+    if (built) await putBody(ev, built, piece !== null ? mark : picture ? picMark : null, swaps.length > 0 || inserts.length > 0 || cuts.length > 0);
     if (css.length) await ev(KEEP_STYLES(css));
     for (const n of detach) if (!(await ev(DETACH(n)))) throw fail(EXIT.FAIL, `첨부 「${n}」 를 못 뺐다 — 저장하지 않았다`);
     if (ops.subject != null) await ev(`document.forms[0].Subject.value = ${JSON.stringify(ops.subject)}; 1`);
     const state = JSON.parse(await ev(STATE));
     const optionsNow = JSON.parse(await ev(OPTIONS_NOW));
-    const asked = await pressSave(cdp, ed, ev, !ed.opened);
-    return {unid: draft, start: name, where: ed.opened ? '새 창(최소화)' : '쓰는 사람이 연 화면', asked, state, options: optionsNow,
-            token: tokenOf(state, optionsNow)};
+    const keep = !ed.opened || !!start.stay;
+    const asked = await pressSave(cdp, ed, ev, keep);
+    stays = ed.opened && keep;
+    const token = await savedToken(ev, state, optionsNow, keep);   // 올리기 앞에 — 사람이 그 창에서 고치기 시작하면 보인 판의 열쇠가 아니다
+    const shown = stays && await bringUp(cdp, ed.targetId);
+    return {unid: draft, start: name, where: !ed.opened ? '쓰는 사람이 연 화면' : stays ? '새 창' : '새 창(최소화)', shown, asked, state,
+            options: optionsNow, token};
   } catch (e) {
     if (touched) e.message += ' — 쓰는 사람이 연 편집 화면에 반쯤 고친 판이 남았다. 그 화면에서 보고 되돌리거나 저장한다';
     throw e;
   } finally {
-    if (ed.opened) await cdp.send('Target.closeTarget', {targetId: ed.targetId}).catch(() => {});
+    if (ed.opened && !stays) await cdp.send('Target.closeTarget', {targetId: ed.targetId}).catch(() => {});
     else await cdp.send('Target.detachFromTarget', {sessionId: ed.sessionId}).catch(() => {});
   }
+}
+
+// 접어 둔 창을 사람 앞에 올린다 — 올렸나. 못 올려도 저장은 섰다(부르는 쪽이 show 로 다시 올린다)
+async function bringUp(cdp, targetId) {
+  try {
+    const {windowId} = await cdp.send('Browser.getWindowForTarget', {targetId});
+    await cdp.send('Browser.setWindowBounds', {windowId, bounds: {windowState: 'normal'}});
+    await cdp.send('Target.activateTarget', {targetId});
+    return true;
+  } catch (e) { return false; }
+}
+
+// 저장한 판의 확인 열쇠 — 다음 부름이 같은 판에서 같은 열쇠를 셈할 수 있을 때만 낸다. ⚠ 저장 앞의 본문에 든 ``data:`` 그림은 저장하며 본문
+// 조각의 주소로 바뀌어, 그 판의 열쇠는 사람이 아무것도 안 고쳐도 어긋난다. 그래서 그런 판은 열어 둔 창(``open``)이 바뀐 주소를 들기를
+// 기다려 다시 셈하고, 안 바뀌거나 창을 닫았으면 빈 글자다 — 부르는 쪽이 preview-send 로 받게 한다.
+// 기다리는 사이 그림 말고 다른 것이 달라졌어도(사람이 연 창에서 고쳤다) 빈 글자다 — 보인 판이 아닌 판의 열쇠를 내지 않는다
+const FRESH_IMAGE = /<img\b[^>]*?\ssrc\s*=\s*["']data:/i;
+async function savedToken(ev, state, options, open) {
+  if (!FRESH_IMAGE.test(state.body)) return tokenOf(state, options);
+  if (!open) return '';
+  let now = null;
+  const settled = await waitFor(SETTLE_SECONDS, async () => {
+    try { now = (await ev(READY)) ? JSON.parse(await ev(STATE)) : null; } catch (e) { now = null; }   // 화면이 갈리는 동안은 식이 깨진다
+    return now && now.body && !FRESH_IMAGE.test(now.body);
+  });
+  const words = s => tokenOf({...s, body: s.body.replace(/<img\b[^>]*>/gi, '').replace(/\s+/g, '')}, options);
+  return settled && words(now) === words(state) ? tokenOf(now, options) : '';
 }
 
 // 그 메일의 편집 화면을 쓰는 사람의 Edge 에 띄워 둔다 — 열린 화면이 있으면 그 탭을 앞으로 올리고(따로 열면 열린 화면의 다음 저장이
@@ -697,9 +755,7 @@ async function main() {
     ed = (await findOpenEditor(cdp, unid)) || (await openEditor(cdp, unid));
     const where = ed.opened ? '새 창(최소화)' : '쓰는 사람이 연 화면';
     const ev = await evaluator(cdp, ed);
-    const state = await readState(ev).catch(e => {
-      throw e.code === EXIT.FAIL && ed.opened ? fail(EXIT.MISSING, `임시보관함에 이 메일이 없거나 열리지 않는다: ${unid}`) : e;
-    });
+    const state = await readState(ev);
     const options = JSON.parse(await ev(OPTIONS_NOW));
     const token = tokenOf(state, options);
     if (verb === 'inspect') return {where, state, options, token};

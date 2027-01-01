@@ -40,32 +40,27 @@
 
 회사 PC 에서 잰 것(「나에게 채팅」에 보내고 답장했다):
 
-- 위임 권한 `ChatMessage.Send` 는 사용자 본인 동의로 선다. PowerShell 모듈 `Microsoft.Graph.Authentication` 의
-  `Connect-MgGraph -Scopes ChatMessage.Send -ContextScope CurrentUser` 로 한 번 로그인하면 새 프로세스가 창 없이 붙는다(4.5 · 1.1 · 0.6 초).
-  로그인 창은 보이는 창이 있는 프로세스에서만 뜬다
+- 위임 권한 `ChatMessage.Send` 는 사용자 본인 동의로 선다. 앱 번호 `14d82eec-204b-4c2f-b7e8-296a70dab67e`(Microsoft Graph Command Line Tools)로 한 번
+  로그인하면 새 프로세스가 윈도의 계정 관리자로 창 없이 붙는다 — 그때 부른 손은 PowerShell 모듈 `Microsoft.Graph.Authentication` 이고, 지금 손
+  (`teams_graph_run.py` · MSAL Python)은 같은 앱 번호와 같은 계정 관리자를 쓴다. 로그인 창은 보이는 창이 있는 프로세스에서만 뜬다
+- **안 잰 것** — MSAL Python 으로 바꾼 손이 회사 PC 에서 앞의 허락을 이어받아 창 없이 붙나. 허락은 앱 번호와 계정에 쌓이므로 이어질 것으로 본다
 - `POST /chats/{방 열쇠}/messages` 와 `/chats/{방 열쇠}/messages/replyWithQuote` 가 201 과 새 글의 `id` 를 낸다. 방 열쇠는 캐시의 방 열쇠
   그대로다(`48:notes` 도). 답장의 `messageIds` 에 드는 글 id 는 캐시의 `originalArrivalTime` 이다 — `clientMessageId` 가 아니다
 - 보낸 글은 1 분 안에 캐시에 내 글로 앉는다. 창 · 포커스는 안 움직인다
 
-모듈 소스에서 읽은 것(microsoftgraph/msgraph-sdk-powershell):
+부품의 소스와 문서에서 읽은 것(AzureAD/microsoft-authentication-library-for-python):
 
-- 모듈은 429 · 503 · 504 를 스스로 세 번까지 다시 보낸다 — `Set-MgRequestContext -MaxRetry 0` 으로 끈다
-- 저장된 로그인으로 못 붙으면 같은 명령이 로그인 창으로 넘어간다 — 창 없이 부르는 쪽이 시한을 재야 한다
-- 로그인한 계정의 기록은 홈의 `.mg/mg.authrecord.json` 이다(계정 이름 · 테넌트 · 앱 번호 — 토큰은 윈도의 계정 관리자가 든다). `Connect-MgGraph` 는 까닭이 무엇이든 한 번 지면
-  이 파일을 지우고([ConnectMgGraph.cs](https://github.com/microsoftgraph/msgraph-sdk-powershell/blob/v2.42.0/src/Authentication/Authentication/Cmdlets/ConnectMgGraph.cs) 의
-  `catch` → `LogoutAsync`), 파일이 없으면 창 없이 붙어 보지 않고 바로 로그인 창으로 간다 — 상류 이슈 [#3940](https://github.com/microsoftgraph/msgraph-sdk-powershell/issues/3940).
-  상류가 고친 판만 받게 되면 `teams_graph.py` 의 기록 돌려놓기를 걷는다
-- 파일이 있는 채로 창에서 다른 계정으로 로그인하면 그 파일은 옛 계정 그대로다
-- 망 · 로그인 서버가 잠깐 안 되면 윈도의 계정 관리자는 `IsRetryable` 이 참인 예외를 낸다([WamAdapters.cs](https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/blob/main/src/client/Microsoft.Identity.Client.Broker/WamAdapters.cs)) —
-  `WebException` 이 아니라, 그것만 보면 로그인이 끊긴 것으로 읽힌다
-- 기록이 없어도 윈도에 든 계정(`PublicClientApplication.OperatingSystemAccount`)으로 창 없이 토큰을 받을 수 있다. 받아지면 그 계정으로 기록을 적어 모듈이 창 없이 붙게 한다(`teams_graph.ps1` 의
-  `Use-WindowsLogin`). 기록의 칸은 [AuthenticationRecord.cs](https://github.com/Azure/azure-sdk-for-net/blob/main/sdk/core/Azure.Core/src/Identity/AuthenticationRecord.cs) 의 것이다. 회사 계정이 없는 집 PC 의 진짜 계정 관리자는 1 초 안에 「없다」고 답한다
+- 저장된 계정으로는 `acquire_token_silent_with_error`, 기록이 없으면 `acquire_token_interactive(prompt="none")` 이 창 없이 묻는다 — 뒤엣것은 윈도에 든
+  계정을 쓴다. 둘 다 못 붙으면 창을 띄우지 않고 로그인이 필요하다고 답한다
+- `pymsalruntime` 이 없거나 계정 관리자가 안 열리면 MSAL 은 말없이 브라우저 창으로 물러난다 — 손은 `is_pop_supported()` 로 먼저 물어 멈춘다
+- 망 · 로그인 서버가 잠깐 안 되면 계정 관리자는 `Status_NoNetwork` 따위를 낸다. MSAL 은 그 값을 답의 칸에 안 싣고 글에만 남긴다
+- 로그인한 계정의 기록은 Teams 자료 폴더의 `login-record.json` 이다(계정 이름 · 테넌트 — 토큰은 윈도의 계정 관리자가 든다)
 
-집 PC 에서 가짜 모듈로 잰 것 — 실물 PowerShell 5.1 이 한글 · 줄바꿈 · `<` · `&` · `"` · 이모지가 든 본문을 그대로 넘기고, 응답 429 · 503 ·
-400 · 401 · 끊김 · 시한 · 모듈 없음이 손의 상태 낱말로 갈린다.
+집 PC 에서 잰 것 — 진짜 부품으로는 로그인 없음 · 부품 없음 · 망 없음이 저마다 제 상태 낱말로 갈린다(회사 계정이 없어 붙는 데까지는 못 잰다). 가짜
+로그인과 가짜 서버로는 한글 · 줄바꿈 · `<` · `&` · `"` · 이모지가 든 본문이 그대로 가고, 응답 429 · 503 · 400 · 401 · 끊김 · 시한이 상태 낱말로 갈린다.
 
-허락 — 한 번 허락한 권한은 다음에 붙을 때 청하지 않아도 토큰에 함께 온다. 서버가 정한 동작이라고 모듈을 만든 쪽이 답했다([#587](https://github.com/microsoftgraph/msgraph-sdk-powershell/issues/587)).
-`Get-MgContext` 의 `Scopes` 에 그것이 다 든다. 회사 PC 에서 `files` 는 기록이 없어 멈췄지만 청하니 바로 붙었다.
+허락 — 한 번 허락한 권한은 다음에 붙을 때 청하지 않아도 토큰에 함께 온다. 서버가 정한 동작이라고 Microsoft 쪽이 답했다([#587](https://github.com/microsoftgraph/msgraph-sdk-powershell/issues/587)).
+회사 PC 에서 `files` 는 기록이 없어 멈췄지만 청하니 바로 붙었다.
 
 첨부 메뉴의 최근 파일 — `me/drive/recent` 는 답하지만 Teams 첨부(📎) 메뉴의 목록과 달랐고, `me/drive/root/search` 는 켠 사람의 OneDrive 것만 찾는다. 둘 다 「방에 공유된 파일」을 못 댄다.
 
@@ -99,13 +94,12 @@
 - 올리기(`driveitem-put-content`)는 250 MB 까지고 같은 이름은 기본이 덮어쓰기다(`resources/driveitem`) — 주소에
   `@microsoft.graph.conflictBehavior=fail` 을 주고, 겹친다는 답(409)이면 때를 단 새 폴더에 그 이름 그대로 올린다
 - 열어 주기 — 사람마다(`driveitem-invite`), 안 되면 회사 안 링크(`driveitem-createlink` 의 `scope: organization`). 방 사람은 `chat-list-members`
-- 받기 — `shares-get` 의 `u!<base64url>` 뒤에 `/driveItem/content`. 모듈(`InvokeMgGraphRequest.cs` 의 `ProcessResponseAsync`)은 `text/plain` 의 답을
-  `-OutputType` 과 상관없이 글자로 낸다 — `-OutputFilePath` 와 `-StatusCodeVariable` 로 받으면 종류를 안 가린다
+- 받기 — `shares-get` 의 `u!<base64url>` 뒤에 `/driveItem/content`
 - 이 일들의 위임 권한(`Files.ReadWrite` · `Chat.ReadBasic` · `Chat.Create`)은 문서로는 관리자 승인이 안 드는 것이다 — 회사 테넌트가 본인 동의를
   열어 두었는지는 `login --for` 가 가른다
 - Teams 의 위(`https://learn.microsoft.com/microsoftteams/limits-specifications-teams`) — 글 하나 100 KB 남짓(그림 빼고) · 글 하나에 파일 10 개
 
-집 PC 에서 실물 PowerShell 5.1 에 가짜 모듈과 가짜 서버를 물려 잰 것 — `[ ]` · `#` · `%` 가 든 한글 파일 이름이 그대로 올라가고, 폴더가 없으면
+집 PC 에서 가짜 로그인과 가짜 서버를 물려 잰 것 — `[ ]` · `#` · `%` 가 든 한글 파일 이름이 그대로 올라가고, 폴더가 없으면
 짓고, 같은 이름은 새 폴더에 제 이름 그대로 서고, 3 MB 그림을 실은 줄이 통째로 간다. 사람마다의 권한을 거절하면 회사 안 링크로 물러난다. 클립보드는 글 · HTML ·
 그림을 도로 놓는다.
 

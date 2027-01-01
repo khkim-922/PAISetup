@@ -17,11 +17,19 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
 
 import agent_login
 from ecm_base import (AGENT_ACTION_EDIT, AGENT_ACTION_VIEW, AGENT_CANCEL, AGENT_DOWNLOAD, AGENT_FIELD_SEPARATOR, AGENT_NO_USER, AGENT_OK, AGENT_SYSTEM, AGENT_TIMEOUT,
     AGENT_UPLOAD, AgentDown, AgentError, AgentTimeout, ArgsError, CHECKOUT_FOLDER, EcmError, OFFICE_BY_EXT, DEFAULT_AGENT, DEFAULT_DOCS_ROOT, FILE_TIMEOUT, LOCK_PREFIX, NAME_QUIET, POLL, RECEIVE_QUIET, REGISTER_ROW, Ticket,
     UPLOAD_SLOWEST, VIEW_FOLDER, WS_GUID, _object_id, agent_docs_root, ep_session)
+
+
+# 그 문서가 붙은 메일을 찾아 쥐는 손(``ecm_mail.holding``) — 그 길에 닿았을 때만 부른다
+MailNote = Callable[[], AbstractContextManager]
+# 화면이 여는 두 길을 사람에게 이르는 말 — 뒤에 「받았다」 · 「봤지만 못 받았다: 까닭」 이 붙는다
+LINK_WORD = "사람이 첨부를 누를 때처럼 보기 링크를 접은 창에 열어"
+MAIL_WORD = "이 문서가 붙은 메일을 접은 창에 열고 첨부를 더블클릭해"
 
 
 def _ws_frame(payload: bytes, opcode: int) -> bytes:
@@ -285,13 +293,13 @@ class Agent:
         mine = [f for f in self.received(CHECKOUT_FOLDER) if object_id.lower() in f.name.lower() and f.suffix.lower() in OFFICE_BY_EXT]
         return max(mine, key=lambda f: f.stat().st_mtime, default=None)
 
-    def _download(self, ticket: Ticket, action: str, folder: str, file_timeout: float, link: str = "") -> pathlib.Path:
+    def _download(self, ticket: Ticket, action: str, folder: str, file_timeout: float, link: str = "", mail: MailNote | None = None) -> pathlib.Path:
         """에이전트에 받기 한 줄을 보내고, ``folder`` 아래 새로 생긴 받은 파일이 다 쓰일 때까지 기다려 그 경로를 낸다.
         받은 파일 이름은 짓지 않는다 — 편집 열기는 이름 끝에 열쇠 · 계정을 한 번 더 붙여 받는다.
 
         에이전트는 파일을 다 쓴 뒤에 OK 를 낸다 — 큰 파일은 받는 데 1 분을 넘긴다(references/SOURCES.md 의 ``RECEIVE_QUIET`` 줄). 그래서 OK 를
         ``RECEIVE_QUIET`` 씩 기다리되 그동안 받는 자리의 새 파일이 커졌으면 한 번 더 기다린다.
-        에이전트가 끝내 말이 없으면 무응답이다 — 이 문서의 파일이 안 섰으면 쓰던 로그인이 살았나를 보고 보기 링크(``link``)로 한 번 더 받고(``_unanswered``), 파일이
+        에이전트가 끝내 말이 없으면 무응답이다 — 이 문서의 파일이 안 섰으면 쓰던 로그인이 살았나를 보고 화면이 여는 길(``link`` · ``mail``)로 더 받아 보고(``_unanswered``), 파일이
         섰으면 그 파일은 받다 멈춘 것일 수 있어(다 받은 크기를 이 손은 모른다) 읽지 않고 그렇게 이른다."""
         line = download_line(ticket, action)
         before = self.received(folder)
@@ -300,17 +308,17 @@ class Agent:
         except AgentTimeout as exc:
             landed = received_for(self.received(folder) - before, ticket)
             if not landed:
-                return self._unanswered(exc, ticket, action, folder, before, file_timeout, link)
+                return self._unanswered(exc, ticket, action, folder, file_timeout, link, mail)
             raise AgentError(f"{exc} — 받는 자리에 {landed[0].name} 이 섰지만 에이전트가 받기를 끝냈다고 하지 않아 다 받은 파일인지 모른다"
                              " — 읽지 않는다. 다시 부른다", stepped=True) from exc
         if bare(answer) != AGENT_OK:
             raise AgentError(f"ECM 에이전트가 OK 대신 이렇게 답했다: {answer[:200]}")
         return self._wait_received(folder, before, ticket, file_timeout)
 
-    def _unanswered(self, exc: AgentTimeout, ticket: Ticket, action: str, folder: str, before: set[pathlib.Path], file_timeout: float, link: str) -> pathlib.Path:
-        """받기 줄에 에이전트가 말이 없었고 받은 파일도 없다 — 쓰던 로그인이 살았나를 지금 다시 보고 가른다. 살았고 ``link`` 가 있으면 화면이 여는 길로 받아 그
-        경로를 낸다. 끊겼으면 로그인을 세우는 걸음이 붙는 ``AgentDown``, 그 밖에는 본 것을 단 ``no_answer_word`` 로 멈춘다. 로그인을 건넬 줄 모르는
-        에이전트(``lend`` 없음)는 안 본다."""
+    def _unanswered(self, exc: AgentTimeout, ticket: Ticket, action: str, folder: str, file_timeout: float, link: str, mail: MailNote | None) -> pathlib.Path:
+        """받기 줄에 에이전트가 말이 없었고 받은 파일도 없다 — 쓰던 로그인이 살았나를 지금 다시 보고 가른다. 살았으면 화면이 여는 길로 받아 그 경로를 낸다: 보기 링크
+        (``link``)를 먼저, 그것으로 어떻게든 못 받으면 그 문서가 붙은 메일에서 첨부를 두 번 누른다(``mail``). 끊겼으면
+        로그인을 세우는 걸음이 붙는 ``AgentDown``, 그 밖에는 본 것을 단 ``no_answer_word`` 로 멈춘다. 로그인을 건넬 줄 모르는 에이전트(``lend`` 없음)는 안 본다."""
         if self.lend is None:
             raise AgentError(no_answer_word(exc, action), stepped=True) from exc
         gone, why = agent_login.lost()
@@ -319,16 +327,23 @@ class Agent:
         seen = f"쓰던 로그인이 살았나는 못 봤다({why})" if why else "쓰던 로그인은 지금 다시 봐도 살아 있어 새로 로그인할 일이 아니다"
         if link and not why:
             try:
-                return self._through_link(link, ticket, folder, before, file_timeout)
+                return self._through_window(ep_session.LinkWindow(link), LINK_WORD, ticket, folder, file_timeout)
             except (ep_session.NotOpened, AgentError) as more:
-                seen += f". 사람이 첨부를 누를 때처럼 보기 링크를 접은 창에 열어 봤지만 못 받았다: {more}"
+                seen += f". {LINK_WORD} 봤지만 못 받았다: {more}"
+        if mail and not why:
+            try:
+                with mail() as note:
+                    return self._through_window(ep_session.LinkWindow(note.url, note.press), MAIL_WORD, ticket, folder, file_timeout)
+            except (ep_session.NotOpened, EcmError) as more:
+                seen += f". {MAIL_WORD} 봤지만 못 받았다: {more}"
         raise AgentError(f"{no_answer_word(exc, action)}. {seen}", stepped=True) from exc
 
-    def _through_link(self, link: str, ticket: Ticket, folder: str, before: set[pathlib.Path], file_timeout: float) -> pathlib.Path:
-        """문서의 보기 링크를 쓰던 로그인으로 접은 창에 열어, 그 화면이 에이전트에 시킨 받기의 답을 듣는다. OK 면 받은 파일의 경로, 거절이나 무응답이면
-        화면이 띄운 알림 글까지 단 ``AgentError``. 화면이 받기 말고 에이전트에 한 말은 넘긴다."""
+    def _through_window(self, screen: ep_session.LinkWindow, way: str, ticket: Ticket, folder: str, file_timeout: float) -> pathlib.Path:
+        """쓰던 로그인으로 접은 창(``screen``)을 열어, 그 화면이 에이전트에 시킨 받기의 답을 듣는다. OK 면 받은 파일의 경로, 거절이나 무응답이면
+        화면이 띄운 알림 글까지 단 ``AgentError``. 화면이 받기 말고 에이전트에 한 말은 넘긴다. ``way`` 는 이 길을 사람에게 이르는 말이다."""
+        before = self.received(folder)
         asked, notes, grew = "", [], self._growing(folder, before)
-        with ep_session.LinkWindow(link) as window:
+        with screen as window:
             end = time.monotonic() + RECEIVE_QUIET
             while True:
                 got = window.heard(end - time.monotonic())
@@ -346,7 +361,7 @@ class Agent:
         if bare(got["heard"]) != AGENT_OK:
             raise AgentError(" · ".join([f"에이전트의 답: {bare(got['heard'])[:200]}", *notes]))
         path = self._wait_received(folder, before, ticket, file_timeout)
-        print("에이전트가 바로는 말이 없어, 사람이 첨부를 누를 때처럼 보기 링크를 접은 창에 열어 받았다. 새로 로그인하지 않았고 그 창은 닫았다", file=sys.stderr)
+        print(f"에이전트가 바로는 말이 없어 {way} 받았다. 새로 로그인하지 않았고 그 창은 닫았다", file=sys.stderr)
         return path
 
     def _growing(self, folder: str, before: set[pathlib.Path]):
@@ -392,9 +407,11 @@ class Agent:
         raise AgentError(f"ECM 에이전트가 OK 를 냈는데 {file_timeout:.0f} 초 안에 {self.docs_root} 아래 {folder} 에 이 문서의 받은 파일이 안 생겼다"
                          + (f"(그 사이 선 {others} 은 이름에 이 문서의 열쇠가 없어 안 썼다)" if others else ""))
 
-    def download_view(self, ticket: Ticket, *, link: str = "", file_timeout: float = FILE_TIMEOUT) -> pathlib.Path:
-        """보기로 받는다 — 읽기 전용으로 뜬다. ``link`` 는 그 문서의 보기 링크 — 에이전트가 말이 없을 때 화면이 여는 길로 한 번 더 받는다."""
-        return self._download(ticket, AGENT_ACTION_VIEW, VIEW_FOLDER, file_timeout, link)
+    def download_view(self, ticket: Ticket, *, link: str = "", mail: MailNote | None = None,
+                      file_timeout: float = FILE_TIMEOUT) -> pathlib.Path:
+        """보기로 받는다 — 읽기 전용으로 뜬다. ``link`` 는 그 문서의 보기 링크, ``mail`` 은 그 문서가 붙은 메일 — 에이전트가 말이 없을 때 화면이 여는 길로 더 받아
+        본다(``_unanswered``)."""
+        return self._download(ticket, AGENT_ACTION_VIEW, VIEW_FOLDER, file_timeout, link, mail)
 
     def download_edit(self, ticket: Ticket, *, file_timeout: float = FILE_TIMEOUT) -> pathlib.Path:
         """편집으로 받는다 — ``Ecm.checkout`` 으로 잠근 뒤에만 부른다. 읽기 쓰기로 뜬다."""

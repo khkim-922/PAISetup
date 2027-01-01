@@ -1,4 +1,4 @@
-"""답장 · 전달 · 재사용 · 임시메일 고치기를 웹메일 편집 화면에서 저장한다 — 원래 메일이 그 출발에 맞나, 저장 뒤 임시보관함에 섰고 넣은 글이 들었나를 다시 보고, 사본이 섰으면 알린다."""
+"""답장 · 전달 · 재사용 · 임시메일 고치기와, 새 메일의 그림 넣기를 웹메일 편집 화면에서 저장한다 — 원래 메일이 그 출발에 맞나, 저장 뒤 임시보관함에 섰고 넣은 글이 들었나를 다시 보고, 사본이 섰으면 알린다."""
 
 from __future__ import annotations
 
@@ -18,8 +18,11 @@ from mail_find import DEEP_PAGE, DRAFTS, SENT, draft_unids, drafts_box, find_mai
 from mail_stop import EXIT_CONFIG, EXIT_FAIL, Stop
 from mail_words import other_side, where_word
 from people_words import show_people
-from screen_hand import draft_hand, show_on_screen
+from screen_hand import SHOWN, draft_hand, show_on_screen
 
+# 바꿀 것이 하나도 없는 계획 — 새 메일의 그림 넣기가 이 위에 넣을 것만 얹는다
+NOTHING = {"start": "draft", "mail": None, "before": None, "people": {}, "groups": {}, "chart": "", "options": {}, "subject": None, "html": None,
+           "body": "", "is_html": False, "picture": None, "swaps": [], "inserts": [], "cuts": [], "replace": [], "attach": [], "detach": []}
 SCREEN_PREVIEW_NEXT = "저장은 같은 인자에서 --preview 를 뺀다 — 저장한 판(화면이 채운 받는 사람까지)과 보내기 열쇠를 낸다."
 
 
@@ -53,10 +56,10 @@ def screen_origin(args, box, inbox, unid: str) -> tuple:
 
 
 def screen_changes(args) -> dict:
-    """편집 화면에 얹을 바꿀 것의 인자 — 메일속성 · 제목 · 글(HTML · 평문) · 바꿀 조각 · 비울 칸 · 붙일 · 뺄 첨부. 받는 사람은 따로 잇는다."""
+    """편집 화면에 얹을 바꿀 것의 인자 — 메일속성 · 제목 · 글(HTML · 평문) · 첫 그림 · 바꿀 조각 · 비울 칸 · 붙일 · 뺄 첨부. 받는 사람은 따로 잇는다."""
     html, body, is_html = args.inputs.body
     return {"options": options_of(args), "subject": None if args.subject is None else args.subject.strip(),
-            "html": html, "body": body, "is_html": is_html, "swaps": args.inputs.swaps, "inserts": args.inputs.inserts, "cuts": args.inputs.cuts, "replace": list(dict.fromkeys(args.replace or ())),
+            "html": html, "body": body, "is_html": is_html, "picture": args.inputs.picture_html, "swaps": args.inputs.swaps, "inserts": args.inputs.inserts, "cuts": args.inputs.cuts, "replace": list(dict.fromkeys(args.replace or ())),
             "attach": args.inputs.attach, "detach": list(dict.fromkeys(args.detach or ()))}
 
 
@@ -100,7 +103,7 @@ def show_screen_people(plan: dict) -> None:
 
 
 def show_screen_pieces(plan: dict) -> None:
-    """제목 · 본문 조각 · 첨부에 바꿀 것을 한 줄씩."""
+    """제목 · 본문 조각 · 첫 그림 · 첨부에 바꿀 것을 한 줄씩."""
     if plan["subject"] is not None:
         print(f"제목을 간다: {plan['subject']}")
     for old, new in plan["swaps"]:
@@ -110,6 +113,8 @@ def show_screen_pieces(plan: dict) -> None:
         print(f"「{anchor}」{nth(n)} 이 든 문단 뒤에 끼운다: {body_view(piece).text[:SIGNATURE_TAIL]}")
     for first, last, n in plan["cuts"]:
         print(f"「{first}」{nth(n)} 이 든 문단부터 「{last}」 이 든 문단까지 뺀다")
+    if plan["picture"] is not None:
+        print("첫 그림을 글 아래 세운다 — 선 그림이 있으면 그것을 간다" if plan["picture"] else "글 아래 세운 첫 그림을 걷는다")
     for name in plan["detach"]:
         print(f"첨부를 뺀다: {name}")
     for path in plan["attach"]:
@@ -136,8 +141,11 @@ def save_on_screen(args, box, inbox, plan: dict) -> dict:
     if answer.get("options"):
         show_saved_options(answer["options"])
     if args.inputs.picture:
-        mail_picture.say_landed(box, inbox, unid, args.inputs.picture, new=False)
-    shown = show_on_screen(args, unid)
+        mail_picture.say_landed(box, inbox, unid, args.inputs.picture)
+    if shown := bool(answer.get("shown")):           # 손이 저장한 그 창을 이미 올려 두었다
+        print(SHOWN.format(where=answer.get("where") or "창"))
+    else:
+        shown = show_on_screen(args, unid)
     for line in word_screen_next(answer, unid):
         print(line)
     return saved_fields(args, unid, shown, fields)
@@ -146,7 +154,7 @@ def save_on_screen(args, box, inbox, plan: dict) -> dict:
 def screen_ops(plan: dict) -> dict:
     """화면 손(draft_send.js edit)에 넘길 일감 — 계획에서 바꿀 것만(빈 칸은 뺀다). 받는 사람은 주소, 부서는 주소 → 이름, 배포그룹은 열쇠 · 이름."""
     people = plan["people"]
-    ops = {"subject": plan["subject"], "body": plan["html"], "swaps": plan["swaps"], "inserts": plan["inserts"], "cuts": plan["cuts"], "replace": plan["replace"],
+    ops = {"subject": plan["subject"], "body": plan["html"], "picture": plan["picture"], "swaps": plan["swaps"], "inserts": plan["inserts"], "cuts": plan["cuts"], "replace": plan["replace"],
            "attach": plan["attach"], "detach": plan["detach"],
            "people": {f: [p.email for p in rows] for f, rows in people.items()},
            "depts": {p.email.casefold(): p.name for rows in people.values() for p in rows if p.dept},
@@ -175,7 +183,8 @@ def refuse_unlanded(box, inbox, unid: str, plan: dict) -> None:
     빠짐이 아니고, 저장은 이미 섰다). 뺀 덩이(``--cut``)는 안 본다 — 시작 조각이 본문 다른 자리에도 설 수 있다."""
     wants = [new for _, new in plan["swaps"]] + [piece for _, piece, _ in plan["inserts"]]
     wants += [plan["html"]] if plan["html"] is not None else []
-    wants = [w for w in wants if landed_text(w)]
+    wants += plan.get("stood", [])                  # 이 부름이 안 바꿨지만 그대로 서 있어야 할 글(새 메일의 그림 넣기)
+    wants = [w for w in dict.fromkeys(wants) if landed_text(w)]
     if not wants:
         return
     try:
@@ -219,10 +228,19 @@ def word_screen_next(answer: dict, unid: str) -> list[str]:
     if not answer["state"].get("to"):
         return ["⚠ 받는 사람이 없다(제가 저에게 보낸 메일에 답한 판 같은 것) — 이대로는 못 보낸다. 띄운 창에서 받는 사람을 넣거나 "
                 f"draft draft {unid} --to <주소> 로 더한다"]
+    if not answer.get("token"):
+        return [f"확인 열쇠는 아직 없다(그림의 주소가 저장하며 바뀐다) — 사람이 이 판 그대로 보내자고 하면 preview-send {unid} 로 받아, 판이 위와 같으면 "
+                f"다시 묻지 않고 send-draft 한다. 더 고칠 것은 draft draft {unid} … 로 같은 임시메일을 고친다"]
     return [f"확인 열쇠: {answer['token']}",
             f"사람이 이 판 그대로 보내자고 하면 send-draft {unid} --confirm <열쇠> 로 띄운 그 화면의 [보내기]를 누른다. 종료 4 면 저장 뒤 판이 "
             f"달라진 것이라(사람이 그 창에서 고쳤다) preview-send {unid} 로 지금 판을 다시 보이고 확인받는다. 더 고칠 것은 draft draft {unid} … 로 "
             "같은 임시메일을 고친다(새로 저장하면 하나 더 선다). 사람이 그 창에서 직접 보내도 된다."]
+
+
+def put_on_screen(args, box, inbox, unid: str, *, html: str | None, picture: str | None, stood: str) -> dict:
+    """방금 저장한 임시메일(``unid``)에 그림만 넣어 다시 저장한다 — ``html`` 은 그림이 박힌 글 통째(없으면 None), ``picture`` 는 첫 그림 덩이,
+    ``stood`` 는 저장한 판에 그대로 서 있어야 할 글이다. 내는 것과 멈춤은 ``save_on_screen`` 이다."""
+    return save_on_screen(args, box, inbox, NOTHING | {"unid": unid, "html": html, "picture": picture, "stood": [stood]})
 
 
 def draft_on_screen(args, box, inbox) -> dict | None:

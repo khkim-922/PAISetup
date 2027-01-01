@@ -1161,7 +1161,7 @@ function Reset-RunState([string]$Only, [string]$Key) {
   $script:step = ''; $script:topic = ''; $script:last = ''          # 몇째 걸음 · 마지막 머리 · 항목 줄(흐름 줄은 그 뒤에 붙는다) · 화면에 설 마지막 말
   $script:done = ''; $script:sw = $null                             # 몸통의 마무리 문장 · 흐른 시간
   $script:stageKeys = @($RunStages[$(if ($Only) { $Only } else { 'all' })] | Where-Object { $_ }); $script:stageAt = 0; $script:stageEnd = ''   # 왼쪽 띠의 차례(`Show-Stages`)
-  $script:logins = @(); $script:next = @(); $script:left = @(); $script:inNext = $false; $script:inLeft = $false   # 열린 로그인 창의 할 말 · 다음에 할 일 · 다 못 한 것
+  $script:logins = @(); $script:next = @(); $script:left = @(); $script:side = @(); $script:inNext = $false; $script:inLeft = $false; $script:inSide = $false   # 열린 로그인 창의 할 말 · 다음에 할 일 · 다 못 한 것 · 못 깐 부가 기능
   $script:bang = ''; $script:bangs = @(); $script:verified = $false; $script:wellDone = $false; $script:reopen = $false
   $script:firstSetup = $false                                       # 몸통이 「처음 셋팅」을 권했나
   $script:runLog = ''; $script:runEnd = '창을 닫아 멈춤'             # 이 판의 기록 파일 · 어떻게 끝났나(몸통이 끝까지 가면 종료 코드로 바뀐다)
@@ -1492,9 +1492,10 @@ function Enter-Verify {
   $script:verified = $true; $script:logins = @()
   Set-StageAt 'verify'
 }
-# `Enter-List <머리줄>` — 뒤에 오는 줄을 어느 목록(다음에 할 일 · 다 못 한 것)으로 모을지 정한다
+# `Enter-List <머리줄>` — 뒤에 오는 줄을 어느 목록(다음에 할 일 · 못 깐 부가 기능 · 다 못 한 것)으로 모을지 정한다
 function Enter-List([string]$Head) {
   if ($Head -match '^── 다음에 할 일') { $script:inNext = $true; $script:next = @() }
+  elseif ($Head -match '^빠졌거나 확인하지 못한 부가 기능') { $script:inSide = $true; $script:side = @() }
   else {
     # 걷어내기는 이 목록을 두 번 찍고 뒤엣것이 앞엣것을 다 든다 — 새 머리줄이 서면 앞 목록의 줄은 버린다
     $script:inLeft = $true; $script:left = @($script:left | Where-Object { $_.Checked })
@@ -1502,12 +1503,13 @@ function Enter-List([string]$Head) {
 }
 # `Enter-End <마무리 문장>` — 끝 줄. 목록을 닫고 문장을 남긴다. 문장은 몸통의 것을 그대로 쓴다 — 몸통이 갈래마다 다른 말을 한다(창을 띄웠나 · 떠 있어서
 #   안 띄웠나 · 못 찾았나 · 안 띄우기로 했나). 사본을 두면 갈래가 늘 때 한쪽만 낡고, 낡은 줄은 멀쩡한 설치를 딴 데로 보낸다.
-function Enter-End([string]$Say) { $script:done = $Say; $script:inNext = $false; $script:inLeft = $false }
+function Enter-End([string]$Say) { $script:done = $Say; $script:inNext = $false; $script:inLeft = $false; $script:inSide = $false }
 # `Read-ListLine <줄>` — 다음에 할 일과 다 못 한 것을 모은다
 function Read-ListLine([string]$Line) {
   # 목록은 머리줄 바로 아래 이어진 줄까지다 — 그 뒤의 다른 안내도 `  - ` 로 줄을 세운다(옛 훅이 남은 저장소)
-  if ($script:inLeft -and $Line -notmatch '^  - ') { $script:inLeft = $false }
+  if ($Line -notmatch '^  - ') { $script:inLeft = $false; $script:inSide = $false }
   if ($script:inNext -and $Line -match '^  \d+\. (.+)$') { $script:next += $Matches[1] }
+  elseif ($script:inSide -and $Line -match '^  - (.+)$') { $script:side += $Matches[1] }
   elseif ($script:inLeft -and $Line -match '^  - (.+)$') { Add-Left $Matches[1] 'bad' }
   elseif ($Line -match '^  \[X\] (.+)$') { Add-Left $Matches[1] 'bad' $true }
   elseif ($Line -match '^  \[\?\] (.+)$') { Add-Left $Matches[1] 'ask' $true }
@@ -1557,7 +1559,7 @@ function Step-Line([string]$raw) {
   elseif ($line -match '^=== 검증') { Enter-Verify }
   elseif ($line -match '^\s*처음 셋팅 — ') { $script:firstSetup = $true }
   elseif ($line -match '^=== 끝 ===\s*(.+)$') { Enter-End $Matches[1].Trim() }
-  elseif ($line -match '^(── 다음에 할 일|완료하지 못함|걷어내기를 다 마치지 못함)') { Enter-List $line }
+  elseif ($line -match '^(── 다음에 할 일|빠졌거나 확인하지 못한 부가 기능|완료하지 못함|걷어내기를 다 마치지 못함)') { Enter-List $line }
   else {
     Read-ListLine $line; Read-LoginLine $line; Read-FaultLine $line; Read-KeyVerdict $line
     if ($line.Trim()) { Push-Bar; Set-LastSaid $line }
@@ -1758,6 +1760,12 @@ function Get-NextRows {
   if ((Test-KeyRefused) -and "$next" -notmatch 'API 키를 다시 넣어') { $next = @($BadKeySay) + $next }
   foreach ($n in $next) { $i++; $head, $sub = $n -split ' — ', 2; ,@("$i", $head, $(if ($sub) { "$sub$(if ($sub -notmatch '[.?!]$') { '.' })" }), 'Ok') }
 }
+# `Get-SideRows` → 못 깐 부가 기능의 줄들(`Show-Finish` 가 받는 꼴) — 셋까지와 그 까닭. 없어도 고른 도구는 쓸 수 있어 완료 화면에서도 노란 표지다.
+function Get-SideRows {
+  $side = @($script:side)
+  foreach ($l in ($side | Select-Object -First 3)) { $name, $why = $l -split ' — ', 2; ,@('!', "부가 기능 — $name", $(if ($why) { "$why$(if ($why -notmatch '[.?!]$') { '.' })" }), 'Ask') }
+  if ($side.Count -gt 3) { ,@('…', "그 밖에 부가 기능 $($side.Count - 3)개가 더 있습니다", '아래 기록의 「빠졌거나 확인하지 못한 부가 기능」에 이름이 있습니다.', 'Muted') }
+}
 # `Set-HomeInstalled` — 설치 전체를 마친 창의 첫 쪽을 「지난번에 고른 것이 있는 PC」로 돌리고 [바꾸기]를 푼다
 function Set-HomeInstalled {
   $script:chosenBefore = $true; $script:lastPick = $null; $script:swapReady = [bool]$Site; Update-KeySwap; Update-RepoSwap
@@ -1879,7 +1887,9 @@ function Show-RunResult($rc) {
     # 할 일을 못 받았으면 몸통의 마무리 문장을, 그것도 없으면(`=== 끝 ===` 줄 전에 끊긴 판) 지어 내지 않고 기록을 보라고 한다 — 안 한 일을
     #   했다고 말하지 않게.
     $lead = if ($rows.Count) { '이제 이렇게 하시면 됩니다.' } elseif ($script:done) { $script:done } else { '완료되었습니다 — 기록의 마지막 줄을 확인하세요.' }
-    Show-Finish "$($script:runNoun) 완료" $lead $rows $(if (-not $script:runKind) { '무엇을 시킬 수 있는지는 왼쪽 아래 「제공기능」에 모여 있습니다.' } elseif ($script:gone) { '다시 설치하시려면 이 창을 닫고 설치 파일(Setup.exe)을 여세요.' })
+    $sideRows = @(Get-SideRows)
+    if ($sideRows.Count) { $lead = "$lead 일부 부가 기능은 빠졌거나 확인하지 못했지만 고르신 도구는 쓸 수 있습니다. 다음에 설치를 다시 실행하거나 자동 업데이트가 돌 때 다시 시도합니다." }
+    Show-Finish "$($script:runNoun) 완료" $lead ($rows + $sideRows) $(if (-not $script:runKind) { '무엇을 시킬 수 있는지는 왼쪽 아래 「제공기능」에 모여 있습니다.' } elseif ($script:gone) { '다시 설치하시려면 이 창을 닫고 설치 파일(Setup.exe)을 여세요.' })
     if ($script:firstSetup) { Show-Ask '' -Setup }
   } else {
     $script:stageEnd = if ($script:verified -and @($script:left).Count) { 'bad' } else { 'stopped' }; $logFold.IsChecked = $true
@@ -1891,7 +1901,7 @@ function Show-RunResult($rc) {
              elseif ($script:runKind -eq 'uninstall') { '아래 기록에서 같은 이름의 줄을 보시고, 왼쪽 아래 「걷어내기」로 다시 하실 수 있습니다.' + $(if ($script:gone) { ' 다시 설치하시려면 이 창을 닫고 설치 파일(Setup.exe)을 여세요.' }) }
              elseif ($rows.Count -and -not $left.Count) { $(if ($reopen) { '이 창을 닫고 설치 파일(Setup.exe)이나 바탕화면의 아이콘으로 다시 여세요.' } else { '위 까닭을 풀고 [다시 설치]를 눌러 보세요.' }) + ' 자세한 것은 아래 기록에 있습니다.' }
              else { '[다시 설치]를 한 번 눌러 보세요. 여러 번 설치해도 괜찮습니다. ' + $(if ($rows.Count) { '그래도 남으면 아래 기록에서 같은 이름의 줄을 보세요.' } else { '또 멈추면 아래 기록의 마지막 줄을 보세요.' }) }
-    Show-Finish "$($script:runNoun)를 완료하지 못했습니다" $lead $rows "$again (종료 코드 $rc)" 'Bad'
+    Show-Finish "$($script:runNoun)를 완료하지 못했습니다" $lead ($rows + @(Get-SideRows)) "$again (종료 코드 $rc)" 'Bad'
     Show-Ask $script:runLog
   }
 }

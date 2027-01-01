@@ -102,8 +102,8 @@ def due(sheet: Sheet, state: B.State) -> bool:
 
 def present(sheet: Sheet, people: dict[str, str], agents: list[str], unseen: bool, homes: dict[str, str]) -> There:
     got, calls = G.stands(sheet, homes), {key: name if key == OUTSIDE else called_name(name) for key, name in people.items()}
-    on = {key: got.rows.get(key.casefold(), "") if got else "" for key in calls}
-    lost = not people or any(got.lost(key) for key in calls if got and key != OUTSIDE)      # 비어 보여도 아무도 없다고는 못 한다
+    on = {key: got.rows.get(key.casefold(), "") for key in calls}
+    lost = not people or any(got.lost(key) for key in calls if key != OUTSIDE)      # 비어 보여도 아무도 없다고는 못 한다
     groups = {who: [calls[key] for key in calls if on[key] == who] or (None if lost else []) for who in G.depts_of(sheet)}
     return There([name for key, name in calls.items() if not on[key]], agents, unseen, groups)
 
@@ -150,7 +150,7 @@ def _rows(sheet: Sheet, homes: dict[str, str], was: tuple[dict[str, str], list[s
     mine = {x.name for x in B.every()}                                   # 켠 사람이 보내고 거둔 것은 이미 아신다
     came, left = ({key: called_name(name) for key, name in a.items() if key not in b and key != OUTSIDE} for a, b in ((now[0], was[0]), (was[0], now[0])))
     got = G.stands(sheet, homes)
-    on = {key: got and got.on(key) or ANYONE for key in came}
+    on = {key: got.on(key) or ANYONE for key in came}
     new = [(CAME.format(row=row), [name for key, name in came.items() if on[key] == row]) for row in dict.fromkeys(on.values())]
     agents, quit_ = ([x for x in a if x not in b and x not in mine] for a, b in ((now[1], was[1]), (was[1], now[1])))
     guests = now[0].get(OUTSIDE, "")

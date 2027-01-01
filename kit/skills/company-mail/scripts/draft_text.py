@@ -1,4 +1,4 @@
-"""임시메일에 넣은 글을 다룬다 — 다시 고칠 때 찾을 표지로 감싸기, HTML 에서 사람이 볼 글자만 뽑기, 저장한 판에서 넣은 글과 그 뒤에 붙은 서명을 가르기."""
+"""임시메일에 넣은 글을 다룬다 — 다시 고칠 때 찾을 표지로 감싸기, 본문에 박힌 그림을 알아보고 걷기, HTML 에서 사람이 볼 글자만 뽑기, 저장한 판에서 넣은 글과 그 뒤에 붙은 서명을 가르기."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ BODY_OPEN = re.compile(r"<body\b[^>]*>", re.IGNORECASE)   # 문서 꼴의 몸 �
 BODY_CLOSE = re.compile(r"</body\s*>", re.IGNORECASE)
 # body 의 자식 선택자 — 그런 문서의 body 안을 감싸면 그 규칙이 어긋난다. 태그(`<body>` · `</body>`)의 body 는 안 센다
 BODY_CHILD_RULE = re.compile(r"(?<![</\w-])body\s*>", re.IGNORECASE)
+# 본문에 박힌 ``data:`` 그림 — 편집 화면만 본문 조각으로 떼어 저장한다
+DATA_IMAGE = re.compile(r"""<img\b[^>]*?\ssrc\s*=\s*(["']?)data:[^>]*>""", re.IGNORECASE)
 MISSING_SHOWN = 40           # 저장한 판에 안 든 글을 알릴 때 그 글의 앞 글자 수 — 어느 조각인지 알아볼 만큼
 SIGNATURE_TAIL = 400         # 저장한 판에서 보일 서명 몫의 글자 수 — 서명 한 덩이(이름 · 부서 · 연락처)가 든다
 
@@ -27,6 +29,16 @@ def body_view(markup: str):
 def is_document(html: str) -> bool:
     """제 모양을 가진 문서 꼴(``<body>`` 가 든 HTML)인가 — 감싸지 않는 쪽이다."""
     return bool(re.search(r"<body[\s>]", html, re.IGNORECASE))
+
+
+def has_data_image(html: str) -> bool:
+    """본문에 박힌 그림(``data:``)이 있나."""
+    return bool(DATA_IMAGE.search(html))
+
+
+def without_data_images(html: str) -> str:
+    """박힌 그림을 걷은 본문 — 글 · 모양은 그대로다."""
+    return DATA_IMAGE.sub("", html)
 
 
 def show_body(plan: dict, word: str) -> None:

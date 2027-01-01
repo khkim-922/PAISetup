@@ -411,10 +411,10 @@ Claude · Codex · 안티그래비티 · Copilot 가운데 하나를 고르면 �
 - pandoc — report-plan 안의 docx 안내가 워드 문서를 읽고 바꾸는 손이다. GitHub 릴리스의 MSI 를 서명자(SignPath Foundation — pandoc 의
   서명을 대 주는 곳)를 확인하고 깐다. 사용자 범위(`%LOCALAPPDATA%\Pandoc`)라 승인이 안 든다. 배포처를 못 열면 winget 으로 깐다
 - qpdf — report-plan 안의 pdf 안내가 PDF 를 합치고 · 쪼개고 · 고치고 · 줄이는 명령이다. 망가진 PDF 고치기 · 용량 줄이기는 파이썬 패키지로 대신
-  못 한다. GitHub 릴리스의 zip 을 `%LOCALAPPDATA%\Programs\qpdf` 에 풀고 그 안의 bin 폴더를 사용자 PATH 끝에 더한다 — winget 설치본은
-  PC 전체 자리(`C:\Program Files\qpdf`)에 깔리고 PATH 를 안 들기 때문이다. 실행 파일에 서명이 없어 받는 주소가 https 인 것을 울타리로
-  삼는다. 막 푼 실행 파일을 백신이 검사하느라 잠시 잠그면 몇 초 기다렸다 다시 띄운다. 배포처를 못 열거나 그래도 지면 winget 으로
-  깔고, 깔린 자리를 Windows 앱 목록에서 찾아 사용자 PATH 끝에 더한다
+  못 한다. 관리자 승인이 서는 PC 는 GitHub 릴리스의 공식 설치 프로그램을 PC 전체 자리(`C:\Program Files\qpdf`)에 깐다. 승인을 얻을 수 없는
+  PC 에서만 같은 릴리스의 zip 을 `%LOCALAPPDATA%\Programs\qpdf` 에 푼다 — 보안 프로그램은 막 푼 서명 없는 실행 파일을 띄우는 것을 의심하기
+  때문이다. 둘 다 같은 릴리스의 SHA-256 목록과 맞을 때만 쓴다. 배포처를 못 열거나 그래도 지면 winget 으로 깔고, 깔린 자리의 bin 폴더를
+  사용자 PATH 끝에 더한다
 
 ### 데스크탑 앱
 
@@ -494,20 +494,6 @@ Python 이 깔리는 판에서는 Microsoft 의 「Visual C++ 재배포 가능 �
   뜬다
 - 승인을 못 받거나 관리자 권한이 없는 PC 면 까닭을 한 줄로 알리고 나머지는 그대로 깐다. 그 PC 에서는 PPT 검수만 안 서니 IT 에 그
   패키지를 요청한다
-
-### Teams 보내기 모듈
-
-Teams 스킬(`company-teams`)을 받는 사내 PC 에는 Teams 로 보내기 · 답장에 드는 Microsoft 의 PowerShell 모듈
-`Microsoft.Graph.Authentication` 을 함께 깐다. 설치는 로그인하지 않는다 — 처음 보낼 때 본인이 한 번 로그인하고, 파일을 처음
-붙이거나 받을 때와 대화한 적 없는 분께 처음 보낼 때 허락을 한 번씩 더 누른다. 붙인 파일은 본인 OneDrive 의 「Microsoft Teams Chat Files」 폴더에 올라간다.
-
-- 2.42.0 이상이 이미 있고 열리면 그대로 쓴다. 없거나 옛 판만 있거나 2.42.0 이 깨져서 안 열리면 PowerShell Gallery 에서 2.42.0 을 받는다(약 8 MB)
-- 이 계정의 문서 폴더 아래 `WindowsPowerShell\Modules` 에 깔려 관리자 권한이 안 든다. 문서 폴더가 OneDrive 로 옮겨진 PC 는 그
-  OneDrive 쪽 문서 폴더다
-- 2.42.0 보다 새 판이 있는데 안 열리면 새로 깔아도 그 판이 먼저 잡혀 소용이 없다 — 설치는 그 폴더를 대고, 지우는 것은 사람이 한다
-- 다른 프로그램을 까는 동안 백그라운드에서 받고, 결과는 「공용 자산」 단계에 한 줄로 선다
-- 못 받으면 까닭을 노란 줄로 알리고 나머지는 그대로 깐다. 그 PC 에서는 Teams 로 보내기 · 답장만 안 되고, 다음 설치가 다시 받는다
-- 로그온할 때마다 새로 시작하는 VDI 에서는 설치가 돌 때마다 다시 받고, 본인 로그인도 다시 한다
 
 ### Teams 에이전트가 거는 작업
 
@@ -843,6 +829,10 @@ Claude 를 고르면 예전 설치가 Anthropic 공식 마켓플레이스(GitHub
   위의 `pandas` 를 함께 쓴다
 - 코드 그래프 스킬(`code-impact` — 고치기 전에 부르는 쪽을 모은다 · `code-optimize` 가 나무 뼈대를 그릴 때도 쓴다)이 부르는 `uv` 도
   같은 자리에서 pip 으로 깐다. 그 스킬은 첫 부름에 `uv` 로 정해 둔 판의 graphify 를 받아 둔다. 이미 깔린 `uv` 는 올리지 않는다
+- Teams 스킬(`company-teams`)이 Teams 로 보내고 답장하고 OneDrive 파일을 다룰 때 쓰는 Microsoft 의 로그인 패키지(`msal` · `pymsalruntime`)와 회사
+  인증서를 읽는 `truststore` 도 같은 자리에서 깐다. 설치는 로그인하지 않는다 — 처음 보낼 때 본인이 한 번 로그인하고, 파일을 처음 붙이거나 받을
+  때와 대화한 적 없는 분께 처음 보낼 때 허락을 한 번씩 더 누른다. 붙인 파일은 본인 OneDrive 의 「Microsoft Teams Chat Files」 폴더에 올라간다.
+  못 깔았으면 그 PC 에서는 이 일만 안 되고 다음 설치가 다시 받는다. 예전 설치가 같은 일에 쓰려고 깐 PowerShell 모듈은 설치가 지운다
 - 아뜰리에 스킬(`atelier-report`)이 잠긴(DRM) 워드 · PDF 를 이 PC 에서 읽을 때 쓰는 `mammoth` 도 같은 자리에서 깐다. 못 깔았으면 그 두 형식만
   못 붙이고 무엇이 없는지 말한다
 - 같은 스킬이 아뜰리에의 지면을 이 PC 에서 찍을 때 쓰는 파이썬 `playwright` 도 같은 자리에서 깐다. 브라우저는 새로 안 받고 있는 크로미움이나

@@ -171,8 +171,5 @@ if ($pipPkgs -and -not $pipAsked) {
   $pipAsked = $true
 }
 
-# ── Teams 로 보내기 · 답장이 쓰는 PowerShell 모듈 — 「프로그램」 걸음이 띄우기 전에 멎은 판만 여기서 띄운다. 거두기는 위와 같이 `finally` 다 ──
-if (-not $graphAsked -and (Test-GraphModuleWanted)) {
-  Start-GraphModule $graphHand -Now
-  $graphAsked = $true
-}
+# 이 설치기의 앞 판들이 Teams 로 보내려고 깔아 둔 PowerShell 모듈 — 이제 파이썬 패키지가 그 일을 해 걷는다. 걷은 PC 에는 장부에 줄이 없어 아무 일도 안 한다.
+Remove-GraphModule

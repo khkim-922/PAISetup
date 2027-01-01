@@ -14,7 +14,7 @@ from __future__ import annotations
 import pathlib
 import threading
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 from types import ModuleType
 from typing import NamedTuple
@@ -71,6 +71,10 @@ def _stands(sheet: Sheet, got: Ready) -> dict[str, str]:
 def _table(sheet: Sheet) -> str:
     state = B.roster(sheet)
     return f"\n{D.table(sheet, present(sheet, state.people, state.first, state.unseen, state.homes))}"
+
+
+def rows_of(sheet: Sheet, rows: Collection[str]) -> str:
+    return _by_name(D.table_of(sheet, rows))
 
 
 def _by_name(text: str) -> str:

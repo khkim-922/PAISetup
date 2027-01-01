@@ -209,8 +209,8 @@ def cmd_about(args, door: doors.Door) -> None:
           f"make --model <이름>: {' · '.join(dict.fromkeys(m for m, _ in doors.usable_models(door.status()))) or '지금 쓸 수 있는 것이 없다'}")
     if args.source_file or args.like:
         say_again(find_again(door, args.like, "", source.read_source(args.source_file) if args.source_file else None))
-    print("다음: 원문의 성격으로 원문구조의 단을 고르고(SKILL.md 3) make --dial <열쇠> 를 배경으로 띄우며 사람에게 한 번에 말한다 — "
-          "몇 분 걸린다 · 자체점검까지 해서 준다 · 알아서 고치기도 이어 돌릴까 · 고른 단과 그 까닭(바꿀 수 있다) · 무슨 모델로 짓나 · 위에 지난번처럼 줄이 섰으면 어느 글처럼 짓고 무슨 말이 함께 가나 · "
+    print("다음: 원문의 성격으로 원문구조의 단을 고르고(SKILL.md 「맡기기 · 짓기」) make --dial <열쇠> 를 배경으로 띄우며 사람에게 한 번에 말한다 — "
+          "누가 어떻게 받아 무엇으로 보는 글로 알고 짓나(지면을 가를 것을 모르면 띄우기 전에 묻는다) · 몇 분 걸린다 · 자체점검까지 해서 준다 · 알아서 고치기도 이어 돌릴까 · 고른 단과 그 까닭(바꿀 수 있다) · 무슨 모델로 짓나 · 위에 지난번처럼 줄이 섰으면 어느 글처럼 짓고 무슨 말이 함께 가나 · "
           "다 되면 아뜰리에의 고치기 화면이 저절로 뜨니 보고 거기서 고치면 된다 — 설명은 위 말 그대로")
 
 
@@ -352,7 +352,7 @@ def keep_version(door: doors.Door, row: dict, version: int) -> Kept:
     """문서함 줄(``row``)의 판 하나를 서버에서 받아 이 PC 의 파일로 남긴다. 장표 판은 서버가 찍은 PDF 도 곁에 받는다 — 못 찍었으면
     HTML 만 남기고 까닭을 든다(장표 HTML 은 브라우저에서 한 장씩 넘겨 보인다)."""
     doc, private = row["id"], bool(row.get("private"))
-    raw = door.page(doc, version, private=private)
+    raw = door.page(doc, version, private=private, carry=True)
     kept = Kept(source.keep_html(doc, version, raw), raw, row.get("title") or "", page_form(row.get("mode") or ""), private)
     if kept.form != resolve.DECK_MODE:
         return kept
@@ -412,7 +412,9 @@ def mail_next(kept: Kept) -> str:
              + " (사람이 시키면 확인 없이 바로 간다)")
     head = f'{call} draft new --subject "<제목>" --to-file "<임시 폴더>/to.txt"'
     if kept.form != resolve.DEFAULT_MODE:
-        return f'{to_me} · 남에게는 첨부로 {head} --body-file "<글 파일>" --picture {kept.form} "{html_file}" --attach "{file}"'
+        shot = f'--picture {kept.form} "{html_file}"'
+        return (f'{to_me} · 남에게는 첨부로 {head} --body-file "<글 파일>" {shot} --attach "{file}" · 임시메일이 이미 섰으면 글은 두고 그림과 첨부만 갈아 '
+                f'{call} draft draft <unid> {shot} --detach "<붙어 있는 옛 파일 이름>" --attach "{file}"')
     return (f'{to_me} · 남에게는 새 메일 본문으로 {head} --html-file "{html_file}" · 첨부로 {head} --body-file "<글 파일>" --attach "{html_file}" · '
             f'임시메일이 이미 섰으면 본문만 갈아 {call} draft draft <unid> --html-file "{html_file}"')
 

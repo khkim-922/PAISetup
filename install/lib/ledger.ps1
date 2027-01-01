@@ -3,7 +3,7 @@
 # 장부의 꼴(`$ClaudePlantLedger`) — UTF-8(BOM 없음) · 첫 줄은 머리(`Read-PlantLedger` 의 Head · 첫 쓰기가 세운다 —
 #   `Save-PlantLedger` 의 ⚠), 그 뒤 한 줄에 하나씩 `자리<탭>그 안의 자리<탭>이름<탭>심은 손<탭>값`.
 #   · 자리 — user-env(사용자 환경) · settings-env(홈 settings.json 의 env) · settings(홈 settings.json 의 맨 위 키와 permissions) ·
-#     tool(도구 설정 파일의 키) · file(홈에 놓은 자산 파일) · module(내 계정에 깐 PowerShell 모듈)
+#     tool(도구 설정 파일의 키) · file(홈에 놓은 자산 파일) · module(앞 판이 내 계정에 깐 PowerShell 모듈 — 걷기만 한다)
 #   · 그 안의 자리 — 사용자 환경은 `HKCU`, 파일은 그 자리(홈 아래면 `~\…`)에 표가 있으면 `|표이름`, 모듈은 깐 판
 #   · 심은 손 — 그 줄을 선언하는 무리: agy-model · ccbg · values(「키와 값」) · env-push · features · model-picker · permissions ·
 #     plants-env(「Claude 홈 설정」) · autorun · codex-sandbox(「도구별 홈」) · assets · graph-module(「공용 자산」). `seen` 은 우리가 알린 사람 값이다 — 같은 값을 판마다 다시 알리지 않으려고 적는다

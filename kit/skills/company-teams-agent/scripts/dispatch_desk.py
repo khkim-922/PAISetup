@@ -386,7 +386,7 @@ class Desk:
             scene = scene._replace(reply_to=0)      # 여러 말을 모아 읽었다 — 끝 글이 답할 글이라는 법이 없다
         asks = [x["text"] for x in state.asks] if batch.by or scene.by else []      # 다른 분의 말로 도는 차례에는 안 보인다 — 답할 수 있는 분이 아니다
         text = W.given(sheet.room, scene.text, [x["text"] for x in batch.told], [] if got.new else D.moved(batch.changed, sheet, got), asks, _cut(sheet, state, got.new) if batch.cut else "",
-                       H.told(sheet, state.passed) if state.passed else "", mingling, L.standing(sheet.id))
+                       H.told(sheet, state.passed) if state.passed else "", mingling, L.standing(sheet.id), D.rows_of(sheet, scene.rows))
         gives, by = None, batch.by or scene.by
         if not B.helps(sheet) and sheet.id != B.HUB:
             gives = functools.partial(L.handed, sheet.id, batch.once, by)

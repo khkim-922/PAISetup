@@ -12,6 +12,7 @@ import subprocess
 from collections.abc import Callable
 
 import default_app
+import ecm_mail
 from ecm_base import (ACROBAT, ACROBAT_CLOSE_SCRIPT, CLOSE_EXIT, CLOSE_SCRIPT, EXIT_OK, EcmError, HandAnswer, NO_INSTANCE, OFFICE_OF_PROGID, Opened,
     POWERSHELL_DASHES, READER_LEDGER, READER_NAME_SEP, Ticket, WINDOW_WAIT, powershell)
 from ecm_server import Ecm
@@ -61,7 +62,8 @@ def open_document(ecm: Ecm, agent: Agent, object_id: str, *, allow_picker: bool 
     chosen = progid or default_app.state(ticket.ext).progid
     if before_receive:
         before_receive(ticket, launched_app(ticket.ext, chosen))
-    path = agent.download_view(ticket, link=ecm.view_link(ticket.object_id, ticket.doc_id))
+    path = agent.download_view(ticket, link=ecm.view_link(ticket.object_id, ticket.doc_id),
+                               mail=lambda: ecm_mail.holding(ecm, ticket.object_id))
     return Opened(path, launched_app(ticket.ext, chosen), written)
 
 

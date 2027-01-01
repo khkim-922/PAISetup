@@ -246,8 +246,8 @@ if ($browserMcpOn.Count) {
   } elseif (-not $gitBash) {
     Write-Host '  ! 브라우저(크로미움) — Git Bash 가 없어 다운로드하지 못함' -ForegroundColor Yellow
   } elseif (-not (Test-Path -LiteralPath $browserGet)) {
-    Write-Host "  ! 브라우저(크로미움) — 씨앗에 다운로드 스크립트가 없음 ($browserGet)" -ForegroundColor Red
-    $Fails.Add('브라우저 받기 (씨앗 없음)')
+    Write-Host "  ! 브라우저(크로미움) — 씨앗에 다운로드 스크립트가 없음 ($browserGet)" -ForegroundColor Yellow
+    Add-RowFail $SideParts.Browser '설치 패키지에 브라우저 다운로드 스크립트가 없음'
   } else {
     Say-Busy '브라우저(크로미움)' 'fetch' @('get-browser.sh · 없을 때만 다운로드')
     $gbLog = [IO.Path]::GetTempFileName()
@@ -271,16 +271,16 @@ if ($browserMcpOn.Count) {
 function Sync-BrowserMcp {
 if (-not (Test-Path -LiteralPath $browserMcpPlant)) {
   if ($browserMcpOn.Count) {
-    Write-Host '  ! 브라우저 MCP — 씨앗에 등록 도구가 없어 등록하지 않음' -ForegroundColor Red
-    $Fails.Add('브라우저 MCP (씨앗 없음)')
+    Write-Host '  ! 브라우저 MCP — 씨앗에 등록 도구가 없어 등록하지 않음' -ForegroundColor Yellow
+    Add-RowFail $SideParts.Browser '설치 패키지에 등록 도구가 없음'
   }
 } elseif ($browserMcpPython -eq 'unmeasured') {
-  if ($browserMcpOn.Count)      { Add-UnmeasuredStep '브라우저 MCP' 'python --version' '등록도 제거도 하지 않음' }
-  elseif ($browserMcpOff.Count) { Add-UnmeasuredStep '브라우저 MCP 제거' 'python --version' '설치기 등록을 제거하지 않음' }
+  if ($browserMcpOn.Count)      { Add-UnmeasuredStep '브라우저 MCP' 'python --version' '등록도 제거도 하지 않음' -Row $SideParts.Browser }
+  elseif ($browserMcpOff.Count) { Add-UnmeasuredStep '브라우저 MCP 제거' 'python --version' '설치기 등록을 제거하지 않음' -Row $SideParts.Browser }
 } elseif ($browserMcpPython -ne 'yes') {
   if ($browserMcpOn.Count) {
-    Write-Host '  ! 브라우저 MCP — python 이 실행되지 않아 등록하지 않음' -ForegroundColor Red
-    $Fails.Add('브라우저 MCP (python 없음)')
+    Write-Host '  ! 브라우저 MCP — python 이 실행되지 않아 등록하지 않음' -ForegroundColor Yellow
+    Add-RowFail $SideParts.Browser 'python 이 실행되지 않음'
   } else {
     Write-Host '  ! 브라우저 MCP — 선택하지 않았지만 python 이 실행되지 않아 설치기 등록을 제거하지 못함' -ForegroundColor Yellow
   }

@@ -616,7 +616,6 @@ $ToolHomesCheckCap = 120   # 손(`tool-homes.py check`)이 도구 홈 넷의 규
 $VcRedistCap   = 900   # VC++ 재배포 패키지를 받고(17.8 MB) 까는 한 번 — 사내 회선의 받기와 승인 창을 누를 사람의 몫까지 넉넉히 덮는다
 $AppUpdaterCap = 900   # 제 갱신기(`Invoke-AppUpdater` · `Invoke-CliUpdater`)가 새 판을 받아 펼치는 한 번 — Claude 의 통짜 꾸러미가 수백 MB 라 사내 회선의 받기를 넉넉히 덮는다
 $WingetRemoveCap = 300 # 벤더 사본이 갈음한 winget 휴대용 꾸러미 하나를 걷는 한 번(`Remove-WingetCopy`) — 파일을 지우고 PATH 줄을 걷는다. 원본을 새로 받는 첫 부름까지 덮는다
-$GraphModuleCap  = 300 # Teams 보내기 모듈(받는 것 약 8 MB)을 받아 깔고 열어 보는 한 번(`Start-GraphModule`) — 작은 파일 쓰기가 느린 VDI 까지 덮는다. 갤러리가 아예 막힌 망은 자식이 제 짧은 한도로 먼저 끝낸다
 $BackRunExitWait = 300 # 설치가 도중에 끝날 때 안 거둔 백그라운드 부름(`Stop-BackRuns`)의 끝을 기다리는 초 — 백그라운드 작업이 오래 걸릴 수 있어 제한 시간을 둔다. 넘기면 나무째 거둔다.
 
 # 울타리를 넘긴 프로브 — **넘김 하나가 한 줄이다.** 같은 명령이 여러 자리에서 넘기면 그 수만큼 서고, 줄마다 명령(`Probe`) ·
@@ -626,6 +625,8 @@ $BackRunExitWait = 300 # 설치가 도중에 끝날 때 안 거둔 백그라운�
 $script:ProbeTimedOut = New-Object System.Collections.Generic.List[hashtable]
 # 넘김 때문에 하지도 건너뛰지도 않은 걸음(`Add-UnmeasuredStep`) — 끝 검증이 「안 한 걸음」 `[?]` 로 찍는다.
 $script:UnmeasuredSteps = New-Object System.Collections.Generic.List[hashtable]
+# 딸린 것이 진 까닭(`Add-RowFail`) — `@{ What = 이름; Why = 까닭 }`. 끝 검증이 정말 빠졌나를 재서 노란 목록으로 찍는다(`Get-MissingSides`).
+$script:SideFails = New-Object System.Collections.Generic.List[hashtable]
 # `Measure-Runs` 가 `unmeasured` 를 낸 물음(「명령 인자」 글자)마다 그 까닭 — 「``명령`` 이 …」 뒤에 이어 읽히는 꼴(`Format-ProbeWhy`).
 #   못 잰 줄을 찍는 두 자리(`Add-UnmeasuredStep` · 끝 검증의 `[?]` 칸)가 `Get-ProbeWhy` 로 읽는다.
 $script:ProbeWhy = @{}
@@ -695,14 +696,49 @@ function Test-Runs([string]$Cmd, [string]$Arg) {
 # 부재에 기대 상태를 바꾸는 자리가 `unmeasured` 를 받으면 부른다 — 그 자리에서 노란 줄을 찍고 끝 검증의 「안 한 걸음」에
 #   남긴다. `$Step` 은 안 한 걸음의 이름, `$Probe` 는 못 잰 물음, `$Held` 는 무엇을 안 했나, `$Why` 는 그 물음이 어떻게 졌나다
 #   (「``$Probe`` 이 …」 뒤에 이어 읽히는 꼴 — 비우면 `Measure-Runs` 가 그 물음에 남긴 까닭(`Get-ProbeWhy`)이다). 하나라도
-#   남으면 설치는 성공이 아니다(끝 검증). `$Redo` 는 그 프로그램이 깨졌을 때 사람이 손으로 다시 까는 명령이다 — 아는 자리(winget
+#   남으면 설치는 성공이 아니다(끝 검증 · 딸린 행은 빼고). `$Redo` 는 그 프로그램이 깨졌을 때 사람이 손으로 다시 까는 명령이다 — 아는 자리(winget
 #   Id 를 든 행)만 넘기고, 끝 검증이 그 걸음 아래 찍는다.
 #   넘김이 아닌 못 잼(winget 의 종료 값 · 던진 오류 · 도구가 없음)은 부르는 쪽이 제 까닭을 `$Why` 로 넘긴다 — 넘김 글로 찍으면
-#   사람이 멎은 것을 찾아 헤맨다.
-function Add-UnmeasuredStep([string]$Step, [string]$Probe, [string]$Held, [string]$Why = '', [string]$Redo = '') {
+#   사람이 멎은 것을 찾아 헤맨다. `$Row` 는 그 걸음이 다루던 표의 행이다 — 딸린 것이면 못 쟀어도 설치는 성공이다(`Test-SideRow`).
+function Add-UnmeasuredStep([string]$Step, [string]$Probe, [string]$Held, [string]$Why = '', [string]$Redo = '', $Row = $null) {
   if (-not $Why) { $Why = Get-ProbeWhy $Probe }
-  $script:UnmeasuredSteps.Add(@{ Step = $Step; Probe = $Probe; Held = $Held; Why = $Why; Redo = $Redo })
+  $script:UnmeasuredSteps.Add(@{ Step = $Step; Probe = $Probe; Held = $Held; Why = $Why; Redo = $Redo; Side = $(if (Test-SideRow $Row) { Get-RowName $Row } else { '' }) })
   Write-Host "  ! $Step — 확인하지 못함: ``$Probe`` 이 $Why $Held (없다는 뜻은 아님)" -ForegroundColor Yellow
+}
+
+# ── 진 것을 가르는 기준은 하나다 — **이것이 없으면 고른 도구를 못 쓰나** ─────────────────────────
+# 못 쓰면 설치가 덜 끝난 것이고(`$Fails` · 빨강 · 종료 1), 쓸 수 있으면 설치는 끝났고 빠진 것만 알린다(`$script:SideFails` · 노랑).
+# 답은 표의 관계가 든다 — 도구가 쓰라고 딸려 가는 행(`For` · `Always` · `Maker`)과 그렇다고 적은 행(`Side`)이 딸린 것이고, 도구 자신(제품
+#   열쇠의 행)과 바탕 프로그램은 아니다. 행을 모르는 실패는 `$Fails` 에 바로 넣는다 — 모르면 덜 끝난 쪽으로 센다.
+# 걷어내기(`$Uninstalling`)에는 딸린 것이 없다 — 걷는 것이 그 실행의 일이라, 무엇이든 못 걷었으면 덜 끝난 것이다.
+function Test-SideRow($Row) { return [bool](-not $Uninstalling -and $Row -and ($Row.For -or $Row.Always -or $Row.Maker -or $Row.Side)) }
+function Get-RowName($Row) { if ($Row.Label) { "$($Row.Label)" } else { "$($Row.Name)" } }
+# 진 줄의 색 — 딸린 것은 노랑이다
+function Get-FailTone($Row) { if (Test-SideRow $Row) { 'Yellow' } else { 'Red' } }
+# 행 하나가 진 것을 센다 — 받는 것: 표의 행 · 까닭(이름 뒤에 붙는다). 부르는 쪽이 화면 줄을 먼저 찍는다.
+function Add-RowFail($Row, [string]$Why) {
+  $what = Get-RowName $Row
+  if (Test-SideRow $Row) { $script:SideFails.Add(@{ What = $what; Why = $Why }) }
+  else { $Fails.Add("$what ($Why)") }
+}
+# 정말 빠진 딸린 것 — 받는 것: 끝 검증의 칸(`Side` 에 그 행의 이름을 든 것만 본다). 내는 것: `@{ What; Why }` 목록 · 이름마다 하나.
+#   칸이 있는 것은 칸이 가른다 — 까는 걸음이 졌어도 끝에 재서 서 있으면 빠진 것이 아니다. 알림 칸(`Advice`)은 서지도 지지도 않은 것이라,
+#   칸이 그것뿐이거나 없으면 걸음이 남긴 까닭이 답이다.
+function Get-MissingSides($Checks) {
+  $rows = @($Checks | Where-Object { $_.Side })
+  $names = @(@($script:SideFails | ForEach-Object { $_.What }) + @($script:UnmeasuredSteps | Where-Object { $_.Side } | ForEach-Object { $_.Side }) + @($rows | ForEach-Object { $_.Side }) | Select-Object -Unique)
+  foreach ($n in $names) {
+    $own = @($rows | Where-Object { $_.Side -eq $n })
+    $bad = @($own | Where-Object { -not $_.Ok -and -not $_.Advice })
+    $why = @($script:SideFails | Where-Object { $_.What -eq $n } | ForEach-Object { $_.Why })
+    if ($own.Count -and -not $bad.Count -and (-not $why.Count -or @($own | Where-Object { $_.Ok }).Count)) { continue }
+    if (-not $why.Count) {
+      $b = $bad | Select-Object -First 1
+      $rest = if ($b -and "$($b.Name)".StartsWith($n)) { "$($b.Name)".Substring($n.Length).Trim(' ', '—') -replace '^\((.*)\)$', '$1' } else { '' }
+      $why = @($(if (-not $b -or $b.State -eq 'unmeasured') { '확인하지 못함' } elseif ($rest) { $rest } else { '설치되지 않음' }))
+    }
+    @{ What = $n; Why = (@($why | Select-Object -Unique) -join ' · ') }
+  }
 }
 
 # 울타리 손(`Invoke-LoggedCapped`)이 -2 를 낸 자리가 부른다 — 넘김 한 줄(명령 · 부른 행 · 한도)을 `$script:ProbeTimedOut` 에 남겨

@@ -11,12 +11,11 @@ import mail_picture
 from draft_args import DraftInput
 from draft_ecm import ecm_keys, ecm_notes
 from draft_screen import draft_on_screen
-from draft_tables import ON_SCREEN
-from draft_text import body_view
+from draft_tables import ON_SCREEN, given_changes
 from draft_write import draft_new
 from mail_args import open_mailbox
 from mail_picture import page_picture
-from mail_stop import EXIT_CONFIG, Stop
+from mail_stop import EXIT_CONFIG, EXIT_FAIL, Stop
 from screen_hand import refuse_ordinary_editor
 
 ZIP_NEXT = ("  가름은 이름만 본다 — 「뺐다」 줄은 저장한 판과 함께 사람에게 보이고 꼭 실어야 할 것만 확인받아 --attach 로 더한다. 「실었다」 줄에 비밀 같은 "
@@ -26,13 +25,13 @@ ZIP_SHOWN = 30   # --attach-zip 이 싣고 뺀 것을 줄로 보이는 수 — �
 
 def cmd_draft(args, inbox) -> dict | None:
     """임시메일을 짓는다 — 출발 하나(DRAFT_STARTS)에 바꿀 것(DRAFT_CHANGES) 아무 조합을 한 번에 얹어 임시보관함에 저장한다. 안 나간다.
-    --preview 는 저장 없이 보이기만 한다. 첫 그림(``--picture``)은 메일함을 열기 전에 찍어 글에 넣는다. 새 메일은 쓰기 화면과 같은 요청으로, 나머지는 웹메일 편집 화면에서 저장한다. 있는 임시메일을
+    --preview 는 저장 없이 보이기만 한다. 첫 그림(``--picture``)은 메일함을 열기 전에 찍는다. 새 메일은 쓰기 화면과 같은 요청으로, 나머지와 그림은 웹메일 편집 화면에서 저장한다. 있는 임시메일을
     고치는 출발(draft)은 문서함 쪽지를 짓기 전에 평소 Edge 를 본다 — 쪽지도 문서함에 빈 임시메일을 세운다. 새 문서를 짓는 출발은 그 메일이
     평소 Edge 에 있을 수 없어 안 본다. ``--attach-zip`` 의 zip 은 임시 폴더에 짓고 이 부름이 끝나면 지운다. ``--json`` 의 칸은 ``saved_fields`` 다 — ``--preview`` 는 칸이 없다."""
     with tempfile.TemporaryDirectory(prefix="company-mail-zip-") as work:
         if args.attach_zip:
             args.inputs = args.inputs._replace(attach=[*args.inputs.attach, *zip_folders(args, pathlib.Path(work))])
-        if args.picture:
+        if args.picture or args.no_picture:
             args.inputs = with_picture(args)
         return build_draft(args, inbox)
 
@@ -60,13 +59,18 @@ def zip_folders(args, work: pathlib.Path) -> list[str]:
 
 
 def with_picture(args) -> DraftInput:
-    """글 바로 아래 그 지면의 첫 그림을 세운 인자 — 못 찍었으면 받은 그대로다."""
-    form, page, body = args.picture[0], args.inputs.page, args.inputs.body
+    """글 아래 세울 첫 그림을 찍어 실은 인자 — ``--no-picture`` 면 걷는 꼴이다. 못 찍었으면 받은 그대로고, 임시메일에서 바꿀 것이 그림뿐이었으면 Stop(1)."""
+    if args.no_picture:
+        return args.inputs._replace(picture_html="")
+    form, page = args.picture[0], args.inputs.page
     png = page_picture(form, page)
-    if not png:
-        return args.inputs
-    html = mail_picture.below(body[0], form, args.subject or "", page, png)
-    return args.inputs._replace(body=(html, body_view(html).text, body[2]), picture=png)
+    if png:
+        return args.inputs._replace(picture=png, picture_html=mail_picture.block(form, args.subject or "", page, png))
+    if args.start == "draft":
+        if given_changes(args) == ["picture"]:
+            raise Stop(EXIT_FAIL, "그림을 못 찍어 바꿀 것이 없다 — 임시메일은 그대로다")
+        print("⚠ 이 임시메일에 이미 선 그림은 그대로 남는다 — 옛 지면의 그림이면 --no-picture 로 걷는다")
+    return args.inputs
 
 
 def show_capped(word: str, lines: list) -> None:

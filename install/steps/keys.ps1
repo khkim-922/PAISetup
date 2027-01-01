@@ -492,8 +492,8 @@ if ($Uninstalling) {
     Write-Host ('  워드 PDF 변환 안내 — ' + ($wordSaid -join ' · '))
   }
   foreach ($wordFail in @($wordDid | Where-Object { $_.Did -eq 'failed' })) {
-    Write-Host "  ! 워드 PDF 변환 안내 끄기 실패 ($($wordFail.Version)) — $(Say-Why $wordFail.Err)" -ForegroundColor Red
-    $Fails.Add("워드 PDF 변환 안내 끄기 ($($wordFail.Version))")
+    Write-Host "  ! 워드 PDF 변환 안내 끄기 실패 ($($wordFail.Version)) — $(Say-Why $wordFail.Err)" -ForegroundColor Yellow
+    Add-RowFail $SideParts.WordPdf "워드 $($wordFail.Version) 에서 끄지 못함"
   }
 }
 }

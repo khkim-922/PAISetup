@@ -18,6 +18,7 @@ company-calendar 다. 둘 다 이 폴더의 코드에서 `handout.py` 에 적힌
 |---|---|---|
 | `company_drive.py` | OneDrive · 팀 사이트 파일 손의 명령 — 내가 열 수 있는 파일을 찾고 받고, 내 OneDrive 에 새 파일이나 다음 판을 올린다. | 올리기 확인 열쇠의 길이(`KEY_CHARS`) |
 | `company_teams.py` | Teams 채팅 손의 명령 — 이 PC 의 Teams 앱이 받아 둔 채팅을 찾고 · 읽고, 붙은 파일을 받고, 방에 글을 보내고 · 답장을 달고 · 지울 글을 보인 뒤 지우고 · 입력칸에 넣어 두고, 회의 방의 통화와 전사를 내고, 회의의 자동 기록을 켠다. | rooms 가 싣는 방 수(`MOST_ROOMS`) · 통화 하나에 싣는 참석자 수(`MOST_PEOPLE`) · 방 하나에 싣는 참여자 수(`MOST_MEMBERS`) · read 가 기간 없이 싣는 마지막 줄 수(`READ_LAST`) · find 가 싣는 줄 수(`MOST_FIND`) · fit 뒤에 붙는 칸(dropped · more · no_text · unread_note)의 자리(`TAIL_ROOM`) · 글 하나의 위(`LINE_CHARS`) · 창을 다루다 멈춘 까닭의 위(`WHY_CHARS`) · 답장 줄에 싣는 원글의 위(`QUOTE_CHARS`) · 지우기 확인 열쇠의 길이(`KEY_CHARS`) · 창 · 입력칸 기다리기를 다 채워도 남는 위(`DRAFT_SECONDS`) |
+| `teams_graph_run.py` | Microsoft Graph 에 한 번 붙어 받은 요청을 차례로 낸다 — ``teams_graph.Shell`` 이 띄우는 자식이고, 시한도 그쪽이 재고 이 프로세스를 끝낸다(윈도의 로그인은 답을 기다리는 동안 안 끊긴다). | 로그인 서버에 처음 묻는 말의 답(`DISCOVER_S`) · 토큰이 끝나기 이만큼 전이면 새로 받는다(`EARLY_S`) |
 | `teams_bot.py` | 등록한 에이전트의 자격으로 Microsoft 의 봇 서버(Bot Connector)에 묻고 올린다 — 에이전트가 든 방에 제 이름과 아이콘으로 글이 선다. | 봇 서버의 답을 기다리는 끝(`ANSWER_S`) · 토큰이 끝나기 이만큼 앞에서 새로 받는다(`EARLY_S`) |
 | `teams_drive.py` | 내 OneDrive 와 내가 열 수 있는 팀 사이트 · 다른 분 OneDrive 의 파일을 찾고 받고, 내 OneDrive 에 새 파일이나 다음 판을 올린다 — 붙은 줄(``teams_graph.Line``) 위에서 돈다. | 한 번에 받는 찾은 파일의 수(`PAGE`) |
 | `teams_send.py` | Teams 방에 글 하나를 보낸다 — 사람의 글 · 인용 답장 · Teams 에이전트의 답이 다 이 손을 지난다. | 글에 넣는 그림의 위(`PICTURES_MOST`) · 느린 사내망에서 올라가는 빠르기(`UP_BYTES_S`) |
@@ -43,7 +44,6 @@ company-calendar 다. 둘 다 이 폴더의 코드에서 `handout.py` 에 적힌
 | `teams_vtt.py` | Teams 전사 파일(.vtt)의 글을 말 조각의 목록으로 읽는다 — 언제부터 언제까지 · 누가 · 무슨 말. 파일도 망도 안 연다. |  |
 | `teams_clip.ps1` | 클립보드에 파일을 얹었다가 있던 것을 돌려놓는다 — teams_draft.ps1 이 점으로 싣는다(. teams_clip.ps1). STA 셸에서만 돈다. |  |
 | `teams_draft.ps1` | Teams 방 하나의 입력칸에 글 · 파일을 넣는다. |  |
-| `teams_graph.ps1` | Microsoft Graph 에 한 번 붙어 받은 요청을 차례로 낸다. |  |
 | `teams_web.js` | 웹 Teams 에서 내가 보낸 글 하나를 지운다 — 두고 쓰는 프로필의 Edge 를 접어 띄워, 사람의 Edge · 앞 창 · 키보드를 안 건드린다. | 한 판의 위(`TOTAL_SECONDS`) · 방을 누른 뒤 그 방의 글이 서기까지(`ROOM_SECONDS`) · 누른 뒤 화면에서 글이 사라지기까지(`GONE_SECONDS`) · 옛 글을 찾아 위로 넘기는 위(`SCROLLS`) |
 | `teams_web_fix.js` | 웹 Teams 의 일정 화면에서 내가 보낸 회의 한 건을 찾아 편집 양식을 읽고, 사람이 본 판과 같을 때만 취소하거나 시각 · 제목을 고친다 — 두고 쓰는 프로필의 Edge 를 접어 띄워 사람의 Edge · 앞 창 · 키보드를 안 건드린다. | 한 판의 위(`TOTAL_SECONDS`) · 주를 연 뒤 그 주의 카드가 서기까지(`CARDS_SECONDS`) · 주를 넘긴 뒤 그 주의 카드로 갈리기까지(`WEEK_MS`) · 가리킨 주로 다시 넘겨 보는 위(`TURNS`) · 카드를 누른 뒤 미리 보기가 서기까지(`PEEK_SECONDS`) · 「편집」을 누른 뒤 양식이 서기까지(`FORM_SECONDS`) · 양식이 선 뒤 칸이 다 채워지기까지(`SETTLE_MS`) · 양식의 설명 · 미리 보기에 참가 링크가 서기까지(`LINK_SECONDS`) · 칸에 넣은 값이 서기까지(`FIELD_SECONDS`) · 취소 확인 창이 뜨기까지(`BOX_SECONDS`) · 누른 뒤 창이 닫히기까지(`GONE_SECONDS`) · 바꾼 것이 일정 화면에 서기까지(`LAND_SECONDS`) |
 | `teams_web_login.js` | 두고 쓰는 프로필이 웹 Teams 에 들어가나 본다 — 일의 shown 이 참이면 사람이 로그인할 창으로 띄워 들어갈 때까지 기다린다. | Edge 가 뜨고 첫 화면이 열리기까지(`OPEN_SECONDS`) |

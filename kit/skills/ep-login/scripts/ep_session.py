@@ -829,21 +829,23 @@ LINK_CLOSE_SECONDS = 20
 
 
 class LinkWindow:
-    """사내 화면 하나를 쓰던 로그인으로 접어 둔 창에 연 동안(``with``) 그 화면이 이 PC 의 프로그램과 하는 말을 듣는다(``link_window.js``).
-    부르기 전에 ``attach`` 로 그 화면의 앱까지 세운다. 못 열면 ``NotOpened``(까닭). 나가면 연 창만 닫는다.
+    """사내 화면 하나를 쓰던 로그인으로 접어 둔 창에 연 동안(``with``) 그 화면과 거기서 뜬 창이 이 PC 의 프로그램과 하는 말을 듣는다(``link_window.js``).
+    부르기 전에 ``attach`` 로 그 화면의 앱까지 세운다. 못 열면 ``NotOpened``(까닭). 나가면 연 창만 닫는다. ``press`` (선택자, 글들)를 주면
+    화면이 뜬 뒤 그 글이 든 하나를 두 번 누른다 — 글은 앞의 것부터 대 보고, 못 찾거나 여럿이면 누르지 않고 ``NotOpened`` 다.
 
     ``heard(초)`` 는 들은 것 하나 — ``{"sent": …, "on": 줄}`` · ``{"heard": …, "on": 줄}`` · ``{"said": 알림 글}``. 그 안에 없으면 None. ⚠ ``sent`` 에는 로그인 값이 들 수 있어
     찍거나 남기지 않는다."""
 
-    def __init__(self, url: str) -> None:
-        self.url, self._rows = url, queue.Queue()
+    def __init__(self, url: str, press: tuple[str, list[str]] | None = None) -> None:
+        self._asked = [url] + ([json.dumps({"selector": press[0], "texts": press[1]})] if press else [])
+        self._rows = queue.Queue()
 
     def __enter__(self) -> LinkWindow:
         node = shutil.which("node")
         if not node:
             raise NotOpened("node 가 PATH 에 없다 — 설치를 다시 돌린다")
         try:
-            self._ran = subprocess.Popen([node, str(LINK_WINDOW), self.url], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            self._ran = subprocess.Popen([node, str(LINK_WINDOW), *self._asked], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                          text=True, encoding="utf-8", errors="replace")
         except OSError as exc:
             raise NotOpened(f"창을 여는 손을 못 돌렸다: {exc}") from exc

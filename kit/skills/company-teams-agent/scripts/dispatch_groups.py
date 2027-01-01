@@ -7,7 +7,7 @@
     got = searched("노무그룹")           # 방에 그 조직 분이 없을 때 — 회사 주소록 전체에서(``Searched``)
     name = named(key, homes)             # 표에 설 이름 — 같은 이름의 조직이 또 있으면 길로 가른다
     depts = depts_of(sheet)              # 표에 선 조직 줄의 <누가> → 열쇠
-    got = stands(sheet, homes)           # ``got.on(계정)`` 이 그분이 드는 줄의 <누가> 다. 못 가렸으면 "" — 안 든다는 답과 다르다. 따로 정한 줄이 없는 표면 None
+    got = stands(sheet, homes)           # ``got.on(계정)`` · ``got.agent(이름)`` 이 그 이가 드는 줄의 <누가> 다. 못 가렸으면 "" — 안 든다는 답과 다르고, 들 수도 있는 줄은 ``got.maybe(계정)`` 이 낸다
 
 ``mails`` 는 회사 계정 → 메일 주소(``dispatch_present.Here.mails``)다. 아래 조직의 분까지 그 조직에 든다. 한 분에게 줄이 여럿이면 그분만의 줄이 이기고,
 다음은 가장 좁은 조직의 줄이다. 소속과 조직은 스킬 company-directory 가 찾는다 — 그룹사 · 협력사 분까지, 조직도가 없으면 받아서.
@@ -104,8 +104,10 @@ def depts_of(sheet: Sheet) -> dict[str, str]:
 
 class Stands(NamedTuple):
     rows: dict[str, str]          # 회사 계정(소문자) → 그분이 드는 줄의 <누가>
-    vague: bool                   # 누구의 줄인지 못 묶은 줄이 있다
+    loose: set[str]               # 누구의 줄인지 못 묶은 줄의 <누가>
+    depts: set[str]               # 조직 줄의 <누가>
     homed: set[str] | None        # 소속을 아는 계정(소문자) — 조직 줄이 없어 견줄 일이 없으면 None
+    agents: set[str]              # 제 줄이 따로 있는 에이전트의 이름
 
     def lost(self, id: str) -> bool:
         """조직 줄이 있는데 이 계정의 소속을 모르나."""
@@ -113,17 +115,22 @@ class Stands(NamedTuple):
 
     def on(self, id: str) -> str:
         """그분이 드는 줄. 어느 줄에도 안 드는 것이 분명하면 ``ANYONE``, 못 가렸으면 "" 다."""
-        return self.rows.get(id.casefold()) or ("" if self.vague or self.lost(id) else ANYONE)
+        return self.rows.get(id.casefold()) or ("" if self.loose or self.lost(id) else ANYONE)
+
+    def maybe(self, id: str = "") -> set[str]:
+        """못 가린 이가 들 수도 있는 줄 — 계정에 묶인 줄은 그분의 것이 아님이 분명해 안 든다."""
+        return self.loose | (self.depts if id and self.lost(id) else set())
+
+    def agent(self, name: str) -> str:
+        return name if name in self.agents else "" if self.loose else AGENTS
 
 
-def stands(sheet: Sheet, homes: dict[str, str]) -> Stands | None:
+def stands(sheet: Sheet, homes: dict[str, str]) -> Stands:
     keys = _keys(sheet)
     depts = {who: key.removeprefix(KEY) for who, key in depts_of(sheet).items()}
     own = {key.casefold(): who for who, key in keys.items() if key != who and not key.startswith(KEY)}
-    if not depts and not own:
-        return None
     rows = {}
     for who, at in sorted(depts.items(), key=lambda x: x[1].count(STEP)):      # 좁은 조직을 나중에 덮어 적는다
         rows |= {id.casefold(): who for id, path in homes.items() if f"{path}{STEP}".startswith(f"{at}{STEP}")}
     loose = set(map(whose, sheet.others)) - {ANYONE, AGENTS} - keys.keys()
-    return Stands(rows | own, bool(loose), set(map(str.casefold, homes)) if depts else None)
+    return Stands(rows | own, loose, set(depts), set(map(str.casefold, homes)) if depts else None, {who for who, key in keys.items() if key == who})

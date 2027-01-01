@@ -1186,8 +1186,8 @@ function Add-InstalledCmdDir($C) {
     if (-not $up.Notified) { Write-Host '    ! 실행 중인 프로그램에 변경을 알리지 못함 — 다음 로그온부터 새 터미널에 적용됨' -ForegroundColor Yellow }
   } elseif ($up.Did -ne 'kept') {
     $why = if ($up.Did -eq 'toolong') { 'PATH 가 {0:N0}자로 환경 변수 길이 제한({1:N0})을 넘음' -f $up.Len, $EnvVarMax } else { Say-Why $up.Err }
-    Write-Host "  ! $($C.Label) — 설치된 위치($dir)를 사용자 PATH 에 추가하지 못함 — $why" -ForegroundColor Red
-    $Fails.Add("$($C.Label) 폴더 (사용자 PATH)")
+    Write-Host "  ! $($C.Label) — 설치된 위치($dir)를 사용자 PATH 에 추가하지 못함 — $why" -ForegroundColor (Get-FailTone $C)
+    Add-RowFail $C '설치 위치를 사용자 PATH 에 추가하지 못함'
   }
 }
 
@@ -1430,14 +1430,14 @@ function Install-DesktopApp($A) {
 #     끄나 · 밤 회차인가 · 사람이 있나를 가르는 깃발 둘(`-Yes` · `-NoLaunch`) · 맨 앞에서 받은 「올릴 것」 목록(`$upgradable` — 못 받았으면
 #     `null`).
 #   `Invoke-RowChild` (자식) — 요청을 읽어 그 값을 이 프로세스의 같은 이름에 두고 그 갈래의 `Run` 을 돌린다. 화면 줄은 정보
-#     스트림(`6>&1`)으로 받아 글 · 색 · 줄바꿈 없음을 그대로 적는다. 결과 — @{ Kind; Key; Lines = @(@{ T; C; N }); Fails; Installed; Just;
+#     스트림(`6>&1`)으로 받아 글 · 색 · 줄바꿈 없음을 그대로 적는다. 결과 — @{ Kind; Key; Lines = @(@{ T; C; N }); Fails; SideFails; Installed; Just;
 #     Unmeasured; Overflow; ProbeWhy; Threw; Sec }. `Installed` · `Just` 는 데스크탑 앱 갈래가 채우는 두 목록(`InstalledAppRows` ·
 #     `JustInstalledApps`)에 그 행이 섰나다 — CLI 갈래는 그 목록을 안 건드려 늘 거짓이다. `Threw` 는 던진 까닭(파일:줄)이고 `Sec` 은 그 한
 #     판의 초다. 다 쓴 뒤 이름을 옮긴다 — 부모는 파일이 있으면 답이 다 섰다고 읽는다. 세부 기록은 요청의 `.detail.log` 에 쓰고, 그 판의
 #     초(`Add-RunSpan`)도 거기 남긴다.
 #   `Complete-RowChild` (부모) — 그 행의 부름을 거두고(아직 돌면 기다리는 줄 · `Complete-BackRun`) 자식의 세부 기록을 부모의 것에
-#     잇고, 화면 줄을 받은 그대로 다시 찍은 뒤 상태를 덧붙인다. 결과가 없으면(자식이 못 떴거나 죽었다) 빨간 줄 · `$Fails` 와 자식이 낸 끝
-#     줄이다 — 다음 설치가 다시 잰다. 자식을 아예 못 띄웠으면 그 행을 이 창에서 깐다.
+#     잇고, 화면 줄을 받은 그대로 다시 찍은 뒤 상태를 덧붙인다. 결과가 없으면(자식이 죽었다) 그 행이 진 것이고(`Add-RowFail`) 자식이 낸
+#     끝 줄과 할 일(`Write-KilledChildHint`)을 댄다 — 다음 설치가 다시 잰다. 자식을 아예 못 띄웠으면 그 행을 이 창에서 깐다.
 # ⚠ **자식의 진척 줄은 끄고 띄운다**(`$DownloadTicks`) — 화면 줄은 거둘 때 한꺼번에 찍혀, 받는 중의 눈금은 지난 일이 된다.
 # ⚠ **자식이 바꾼 이 창의 환경은 부모에 안 온다** — 자식이 깔며 태운 PATH(`Update-RuntimePath`)는 자식 것이다. 깐 것을 이 창에서 부를
 #   자리는 거둔 뒤 PATH 를 다시 태운다(「Claude 플러그인」 걸음 끝 · 「마무리」 끝의 CLI 거두기).
@@ -1465,7 +1465,7 @@ function Start-RowChild([string]$Kind, $Row, [string]$Engine) {
 
 function Invoke-RowChild([string]$RequestFile) {
   $req = [IO.File]::ReadAllText($RequestFile, [Text.Encoding]::UTF8) | ConvertFrom-Json
-  $out = [ordered]@{ Kind = "$($req.Kind)"; Key = "$($req.Key)"; Lines = @(); Fails = @(); Installed = $false; Just = $false
+  $out = [ordered]@{ Kind = "$($req.Kind)"; Key = "$($req.Key)"; Lines = @(); Fails = @(); SideFails = @(); Installed = $false; Just = $false
                      Unmeasured = @(); Overflow = @(); ProbeWhy = @{}; Threw = ''; Sec = 0.0 }
   # ⚠ `List[hashtable]` 을 `ToArray()` 로 꺼낸다 — `List[object]` 를 `@(…)` 로 싸면 이 파워셸(5.1)이 「Argument types do not match」로 던진다
   $lines = New-Object System.Collections.Generic.List[hashtable]
@@ -1512,12 +1512,23 @@ function Invoke-RowChild([string]$RequestFile) {
   } finally {
     $out.Lines      = $lines.ToArray()
     $out.Fails      = @($Fails)
+    $out.SideFails  = @($script:SideFails)
     $out.Unmeasured = @($script:UnmeasuredSteps)
     $out.Overflow   = @($script:ProbeTimedOut)
     $out.ProbeWhy   = $script:ProbeWhy
     [IO.File]::WriteAllText("$($req.Result).tmp", ($out | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))
     Move-Item -LiteralPath "$($req.Result).tmp" -Destination "$($req.Result)" -Force
   }
+}
+
+# 결과를 못 남기고 꺼진 자식의 까닭과 할 일 — 자식은 던져도 결과를 적고 나가므로(`Invoke-RowChild` 의 `finally`), 결과가 없으면 밖에서
+#   끈 것이다. 누가 껐는지는 이 PC 의 보안 프로그램 기록만 알아, 볼 자리와 IT 에 보낼 글을 댄다.
+function Write-KilledChildHint([string]$Label) {
+  Write-Host '     설치기가 스스로 끝낸 것이 아니라 밖에서 꺼진 것입니다. 백신 같은 보안 프로그램이 설치를 막으면 이렇게 됩니다.' -ForegroundColor Yellow
+  Write-Host "     1. 보안 프로그램의 진단 · 차단 기록에서 $(Get-Date -Format 'HH:mm') 무렵에 powershell.exe 를 막은 기록이 있는지 보세요" -ForegroundColor Yellow
+  Write-Host '     2. 있으면 IT 에 그 기록과 함께 이렇게 보내세요:' -ForegroundColor Yellow
+  Write-Host "        「PAISetup 이 $Label 을(를) 설치하던 중에 보안 프로그램이 설치기의 powershell.exe 를 막았습니다. 오진인지 확인 부탁드립니다.」" -ForegroundColor Yellow
+  Write-Host '     3. 없으면 설치를 다시 실행하세요' -ForegroundColor Yellow
 }
 
 function Complete-RowChild([string]$Kind, $Row) {
@@ -1543,15 +1554,16 @@ function Complete-RowChild([string]$Kind, $Row) {
       }
       foreach ($l in $stray) { Show-ChildLine $l }
       if ($res.Threw) {
-        Write-Host "  ! $($Row.Label) — 중단됨: $($res.Threw) · 이 항목의 나머지는 건너뜀 (다음 설치에서 다시 확인)" -ForegroundColor Red
-        $script:Fails.Add("$($Row.Label) (중단됨)")
+        Write-Host "  ! $($Row.Label) — 중단됨: $($res.Threw) · 이 항목의 나머지는 건너뜀 (다음 설치에서 다시 확인)" -ForegroundColor (Get-FailTone $Row)
+        Add-RowFail $Row '중단됨'
       }
       Write-Host ('    · 백그라운드에서 진행함 — {0}초' -f [int]$res.Sec) -ForegroundColor DarkGray
       foreach ($f in @($res.Fails)) { if ("$f") { $script:Fails.Add("$f") } }
+      foreach ($s in @($res.SideFails)) { if ($s) { $script:SideFails.Add(@{ What = "$($s.What)"; Why = "$($s.Why)" }) } }
       if ($res.Installed) { $script:InstalledAppRows[$Row.Label] = $Row }
       if ($res.Just) { $script:JustInstalledApps[$Row.App] = $true }
       foreach ($u in @($res.Unmeasured)) {
-        if ($u) { $script:UnmeasuredSteps.Add(@{ Step = "$($u.Step)"; Probe = "$($u.Probe)"; Held = "$($u.Held)"; Why = "$($u.Why)"; Redo = "$($u.Redo)" }) }
+        if ($u) { $script:UnmeasuredSteps.Add(@{ Step = "$($u.Step)"; Probe = "$($u.Probe)"; Held = "$($u.Held)"; Why = "$($u.Why)"; Redo = "$($u.Redo)"; Side = "$($u.Side)" }) }
       }
       foreach ($o in @($res.Overflow)) { if ($o) { $script:ProbeTimedOut.Add(@{ Probe = "$($o.Probe)"; Site = [int]$o.Site; Cap = [int]$o.Cap }) } }
       if ($res.ProbeWhy) { foreach ($p in $res.ProbeWhy.PSObject.Properties) { $script:ProbeWhy[$p.Name] = "$($p.Value)" } }
@@ -1565,9 +1577,10 @@ function Complete-RowChild([string]$Kind, $Row) {
     } else {
       Write-Host ''
       Write-Host "  $($Row.Label)" -ForegroundColor Cyan
-      Write-Host "  ! 백그라운드 설치의 결과를 받지 못함 (종료 코드 $($done.Rc)) — 마지막 출력:" -ForegroundColor Red
+      Write-Host "  ! $($Row.Label) — 백그라운드 설치가 도중에 꺼져 결과를 받지 못함 (종료 코드 $($done.Rc)) — 마지막 출력:" -ForegroundColor (Get-FailTone $Row)
       Show-Log $done.Log 5
-      $script:Fails.Add("$($Row.Label) (백그라운드 설치의 결과를 받지 못함 — 다음 설치에서 다시 확인)")
+      Write-KilledChildHint $Row.Label
+      Add-RowFail $Row '설치가 도중에 꺼짐 — 백신 같은 보안 프로그램이 막았을 수 있음 · 확인할 것은 설치 기록에 있음'
     }
   } finally {
     Remove-Item -LiteralPath (@($done.Log) + @($done.Keep.Clean)) -ErrorAction SilentlyContinue
@@ -1726,8 +1739,12 @@ function Complete-Extension {
 function Start-PipPackages([string[]]$Pkgs, [switch]$Now) {
   $names = $Pkgs -join ' · '
   $pipPython = Measure-Runs 'python' '--version'
-  if ($pipPython -eq 'unmeasured') { Add-UnmeasuredStep "파이썬 패키지($names)" 'python --version' '설치하지 않음'; return }
-  if ($pipPython -ne 'yes') { Write-Host "  파이썬 패키지($names) — 건너뜀: 이 창에서 python 이 실행되지 않음"; return }
+  if ($pipPython -eq 'unmeasured') { Add-UnmeasuredStep "파이썬 패키지($names)" 'python --version' '설치하지 않음' -Row $SideParts.PipPkgs; return }
+  if ($pipPython -ne 'yes') {
+    Write-Host "  파이썬 패키지($names) — 건너뜀: 이 창에서 python 이 실행되지 않음"
+    Add-RowFail $SideParts.PipPkgs 'python 이 실행되지 않아 설치하지 않음'
+    return
+  }
   if ($Now) { Say-Busy "파이썬 패키지($names)" 'install' @('pip') }
   else      { Say-Busy "파이썬 패키지($names)" 'background' @('pip', '결과는 「공용 자산」 단계에서 표시') }
   $pipArgs = @('-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', '--no-compile',
@@ -1750,62 +1767,9 @@ function Complete-PipPackages {
   if ($done.Rc -eq 0) {
     Write-Host "  파이썬 패키지 — 설치 완료 ($names)" -ForegroundColor Green
   } else {
-    Write-Host "  ! 파이썬 패키지($names) — 설치 실패 (종료 코드 $($done.Rc)). 그림 축소 기능은 원본 크기로 대신합니다 · 마지막 출력:" -ForegroundColor Yellow
+    Write-Host "  ! 파이썬 패키지($names) — 설치 실패 (종료 코드 $($done.Rc)) · 이 패키지를 쓰는 문서 변환 · 그림 축소 · Teams 보내기가 안 될 수 있음 · 설치를 다시 실행하면 다시 받습니다 · 마지막 출력:" -ForegroundColor Yellow
     Show-Log $done.Log
-  }
-  Remove-Item -LiteralPath $done.Log -ErrorAction SilentlyContinue
-}
-
-# Teams 로 보내기 · 답장이 쓰는 PowerShell 모듈(`$GraphModule`)을 이 PC 에 까나 — 그 스킬이 가는 도구 홈이 하나라도 있으면 참이다. 조건은
-#   스킬 표가 든다(`Get-FreeSkillNames` — 고른 제품 · 사내에서만): 여기 다시 적으면 스킬은 갔는데 모듈이 안 오는 PC 가 생긴다.
-function Test-GraphModuleWanted {
-  foreach ($t in $FreeSkillHomes.Keys) {
-    if (-not $FreeSkillHomes[$t].Hold -and @(Get-FreeSkillNames $t) -contains $GraphModuleSkill) { return $true }
-  }
-  return $false
-}
-
-# 그 모듈을 재고 까는 자식을 백그라운드로 띄운다 — 받는 것: 자식의 파일 자리(`install/graph-module.ps1`). 있나 · 받기 · 열리나는 자식이 다
-#   든다. `-Now` 는 띄운 자리에서 바로 거두는 판이다(`Start-PipPackages` 와 같다). 거두기 · 결과 줄은 `Complete-GraphModule` 이 든다.
-# 내 계정(`CurrentUser`)에 깔아 관리자 승인이 안 뜬다. 자리는 윈도가 대는 「문서」 폴더라, OneDrive 로 옮긴 PC 도 PowerShell 이 그대로 찾는다.
-function Start-GraphModule([string]$Hand, [switch]$Now) {
-  if ($Now) { Say-Busy $GraphModuleLabel 'install' @($GraphModule.Name) }
-  else      { Say-Busy $GraphModuleLabel 'background' @($GraphModule.Name, '결과는 「공용 자산」 단계에서 표시') }
-  $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-  Start-BackRun 'graph-module' $ps @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $Hand,
-                                     '-Name', $GraphModule.Name, '-MinVersion', $GraphModule.Version) `
-    -CapSec $GraphModuleCap -Label $(if ($Now) { '' } else { $GraphModuleLabel })
-}
-
-# 띄운 것을 거두고 결과 줄을 찍는다 — 띄운 것이 없으면 아무것도 안 한다. 부르는 자리는 「공용 자산」 걸음 경계의 `finally` 하나다.
-#   끝 검증 칸이 읽을 답을 `$script:GraphModuleSaid` 에 남긴다 — @{ Ok; Say }.
-# 못 깔아도 빨강이 아니다 — 갤러리를 막는 망이 있고, 그 기능 하나 말고는 설치가 다 선다. 자식의 글은 세부 기록이 든다.
-# 장부에는 이번에 우리가 깐 것만 적는다(자리 `module` · 그 안의 자리는 판 · 값은 모듈 폴더) — 걷어내기가 그 줄의 판만 지워, 전부터 있던 모듈은
-#   사람 것으로 남는다. 판마다 한 줄이라 까는 판을 올린 뒤에도 앞서 깐 판을 함께 걷는다.
-function Complete-GraphModule {
-  if (-not (Test-BackRun 'graph-module')) { return }
-  $said = New-Object System.Collections.Generic.List[string]
-  $done = Complete-BackRun 'graph-module' { param($l) if ($l -like 'graph-module|*') { $said.Add($l) } }
-  $c = if ($said.Count) { $said[$said.Count - 1].Split('|') } else { @('', '', '', '') }
-  $name = $GraphModule.Name
-  $put = @($said | Where-Object { $_ -clike 'graph-module|put|*' }) | Select-Object -Last 1
-  if ($put) {   # 깔았는데 안 열리거나 열어 보다 멈춘 것도 우리가 깐 것이다
-    $p = $put.Split('|')
-    $L = Read-RunLedger $ClaudePlantLedger
-    Set-LedgerRow $L 'module' $p[2] $name $GraphModuleBy $p[3]
-    $null = Save-PlantLedger $L
-  }
-  if ($done.Rc -eq 0 -and $c[1] -cin @('present', 'installed')) {
-    $script:GraphModuleSaid = @{ Ok = $true; Say = "$name $($c[2])" }
-    if ($c[1] -ceq 'present') { Write-Host "  $GraphModuleLabel — 이미 있음 ($name $($c[2]))" }
-    else { Write-Host "  $GraphModuleLabel — 설치 완료 ($name $($c[2]) · 처음 보낼 때 본인 로그인이 한 번 필요합니다)" -ForegroundColor Green }
-  } else {
-    $why = if ($done.Rc -eq -2) { "${GraphModuleCap}초 안에 끝나지 않아 중지함" }
-           elseif ($c[1] -ceq 'failed') { $c[2] }
-           else { "설치가 결과를 남기지 않고 끝남 (종료 코드 $($done.Rc))" }
-    if ($why.Length -gt 260) { $why = $why.Substring(0, 260).TrimEnd() + '…' }
-    $script:GraphModuleSaid = @{ Ok = $false; Say = $name }
-    Write-Host "  ! $GraphModuleLabel — 준비하지 못해 Teams 로 보내기 · 답장이 안 됩니다: $why · 다음 설치에서 다시 시도합니다" -ForegroundColor Yellow
+    Add-RowFail $SideParts.PipPkgs "설치 실패 (종료 코드 $($done.Rc)) — 문서 변환 · 그림 축소 · Teams 보내기가 안 될 수 있음"
   }
   Remove-Item -LiteralPath $done.Log -ErrorAction SilentlyContinue
 }
@@ -1940,7 +1904,7 @@ function Measure-NpmNativeStub($Row) {
 
 # npm 으로 까는 한 자리 — 확장과 같은 까닭이다. `$Rows` 는 고른 npm CLI 의 행(`Pkg` · `Cmd` · `Label`)이다. 깔렸나 · 깔린 판은 npm 의
 #   기록(`Measure-NpmGlobal`)이 재고 그 CLI 를 띄우지 않는다. 할 일은 CLI 마다 한 표(`Get-InstallAction`)가 가른다.
-#   못 깐 CLI 는 빨간 줄 · `$Fails`, 못 올린 CLI 는 노란 줄이다.
+#   못 깐 CLI 는 `Add-RowFail` 이 세고, 못 올린 CLI 는 노란 줄이다.
 # 할 일이 같은 CLI 는 npm 한 번에 넘긴다 — npm 을 띄울 때마다 node 가 새로 서고 레지스트리를 풀이하는 값이 CLI
 #   마다 쌓인다. 묻기도 한 번씩이다: `npm --version` 하나 · 기록 읽기는 깔기 앞뒤로 하나씩. 최신 판을 묻는 `npm view` 는 패키지 하나만
 #   받아 깔린 CLI 마다 묻는다.
@@ -1951,7 +1915,7 @@ function Install-NpmCli($Rows) {
   #   조용히 빠진다. 하지도 건너뛰지도 않고 끝 검증에 남긴다.
   $npmRuns = Measure-Runs 'npm' '--version'
   if ($npmRuns -eq 'unmeasured') {
-    foreach ($r in @($Rows)) { Add-UnmeasuredStep $r.Label 'npm --version' '설치 여부를 확인하지 않고 설치도 업데이트도 하지 않음' }
+    foreach ($r in @($Rows)) { Add-UnmeasuredStep $r.Label 'npm --version' '설치 여부를 확인하지 않고 설치도 업데이트도 하지 않음' -Row $r }
     return
   }
   if ($npmRuns -ne 'yes') {
@@ -1961,8 +1925,8 @@ function Install-NpmCli($Rows) {
       if ($r.Cmd -and (Get-Command $r.Cmd -ErrorAction SilentlyContinue)) {
         Write-Host "  $($r.Label) — 설치되어 있음 $(Format-VerPart '') — npm 이 실행되지 않아 버전을 확인하지 못함"
       } else {
-        Write-Host "  ! npm 이 없어 $($r.Label) 를 설치할 수 없음 — Node.js 설치를 먼저 확인하세요" -ForegroundColor Red
-        $Fails.Add("$($r.Label) (npm 을 찾을 수 없음)")
+        Write-Host "  ! npm 이 없어 $($r.Label) 를 설치할 수 없음 — Node.js 설치를 먼저 확인하세요" -ForegroundColor (Get-FailTone $r)
+        Add-RowFail $r 'npm 을 찾을 수 없음'
       }
     }
     return
@@ -1977,13 +1941,13 @@ function Install-NpmCli($Rows) {
     #   자리표시인지 못 쟀으면 그 행은 다시 받지도 올리지도 않고 안 한 걸음으로 남긴다.
     $stub = if ($rec.State -eq 'yes') { Measure-NpmNativeStub $r } else { @{ State = 'no' } }
     if ($stub.State -eq 'unmeasured') {
-      Add-UnmeasuredStep $Label $stub.Probe '실제 실행 파일이 있는지 모르는 채로 다시 다운로드도 업데이트도 하지 않음' $stub.Why
+      Add-UnmeasuredStep $Label $stub.Probe '실제 실행 파일이 있는지 모르는 채로 다시 다운로드도 업데이트도 하지 않음' $stub.Why -Row $r
       continue
     }
     if ($stub.State -eq 'yes') {
       Write-Host "  ! $Label — 실제 실행 파일이 없고 빈 껍데기만 있음 · 다시 설치합니다" -ForegroundColor Yellow
       $spec = if ($b) { "$Pkg@$b" } else { $Pkg }
-      $todo['install'] += ,@{ Pkg = $Pkg; Cmd = $r.Cmd; Label = $Label; Spec = $spec; Before = $b; Latest = ''; NativeBin = $r.NativeBin }
+      $todo['install'] += ,@{ Pkg = $Pkg; Cmd = $r.Cmd; Label = $Label; Spec = $spec; Before = $b; Latest = ''; NativeBin = $r.NativeBin; Row = $r }
       continue
     }
     if ($rec.State -eq 'yes' -and -not $NoUpgrade) {
@@ -2001,7 +1965,7 @@ function Install-NpmCli($Rows) {
     }
     $cliAct = Get-InstallAction $rec.State $b $rv $null $false ([bool]$NoUpgrade)
     if ($cliAct -eq 'hold') {
-      Add-UnmeasuredStep $Label $rec.Probe '설치도 업데이트도 하지 않음' $rec.Why
+      Add-UnmeasuredStep $Label $rec.Probe '설치도 업데이트도 하지 않음' $rec.Why -Row $r
     } elseif ($cliAct -eq 'present') {
       Write-Host "  $Label — 설치되어 있음 $(Format-VerPart $b)"
     } elseif ($cliAct -eq 'latest') {
@@ -2012,7 +1976,7 @@ function Install-NpmCli($Rows) {
       #   레지스트리에는 install 도 못 닿는다.
       if ($vrc -eq -2) {
         Write-Host "  $Label — 설치되어 있음 $(Format-VerPart $b)"
-        Add-UnmeasuredStep "$Label 업데이트" "npm view $Pkg@latest version" '최신인지 모르는 채로 업데이트하지 않음' (Format-ProbeWhy $vrc $NpmViewCap)
+        Add-UnmeasuredStep "$Label 업데이트" "npm view $Pkg@latest version" '최신인지 모르는 채로 업데이트하지 않음' (Format-ProbeWhy $vrc $NpmViewCap) -Row $r
       } elseif (-not $b) {
         Write-Host "  ! $Label — 설치된 버전을 확인하지 못함 (``npm ls -g`` 결과에 버전 없음) · 설치된 그대로 진행" -ForegroundColor Yellow
       } else {
@@ -2022,7 +1986,7 @@ function Install-NpmCli($Rows) {
       # 깔기는 `install` 일 때만이다 — 이 갈래가 안 내는 할 일이 와도 깔린 것 위에 다시 깔지 않는다. 올리기는 묻은 태그(`@latest`)를
       #   그대로 받는다 — 위 `npm view` 와 같은 까닭.
       $spec = if ($cliAct -eq 'upgrade') { "$Pkg@latest" } else { $Pkg }
-      $todo[$cliAct] += ,@{ Pkg = $Pkg; Cmd = $r.Cmd; Label = $Label; Spec = $spec; Before = $b; Latest = $rv; NativeBin = $r.NativeBin }
+      $todo[$cliAct] += ,@{ Pkg = $Pkg; Cmd = $r.Cmd; Label = $Label; Spec = $spec; Before = $b; Latest = $rv; NativeBin = $r.NativeBin; Row = $r }
     }
   }
 
@@ -2062,7 +2026,7 @@ function Install-NpmCli($Rows) {
   foreach ($g in @($ran | Where-Object { $_.Rc -eq 0 })) {
     $stub = Measure-NpmNativeStub $g
     if ($stub.State -eq 'unmeasured') {
-      Add-UnmeasuredStep $g.Label $stub.Probe '실제 실행 파일이 있는지 모르는 채로 다시 다운로드하지 않음' $stub.Why
+      Add-UnmeasuredStep $g.Label $stub.Probe '실제 실행 파일이 있는지 모르는 채로 다시 다운로드하지 않음' $stub.Why -Row $g.Row
       continue
     }
     if ($stub.State -ne 'yes') { continue }
@@ -2080,10 +2044,10 @@ function Install-NpmCli($Rows) {
   foreach ($g in $ran) {
     $Pkg = $g.Pkg; $Label = $g.Label; $b = $g.Before; $nrc = $g.Rc; $nl = $g.Log
     if ($g.Stub) {
-      Write-Host "  ! $Label 설치 실패 (npm 은 성공으로 끝났지만 두 번 모두 실제 실행 파일이 설치되지 않음 — $($g.NativeBin) 가 빈 껍데기) — 마지막 출력:" -ForegroundColor Red
+      Write-Host "  ! $Label 설치 실패 (npm 은 성공으로 끝났지만 두 번 모두 실제 실행 파일이 설치되지 않음 — $($g.NativeBin) 가 빈 껍데기) — 마지막 출력:" -ForegroundColor (Get-FailTone $g.Row)
       Show-Log $nl
       Write-Host "     새 터미널에서:  npm install -g $($g.Spec)"
-      $Fails.Add("$Label (실제 실행 파일 없음)")
+      Add-RowFail $g.Row '실제 실행 파일 없음'
       continue
     }
     if ($g.Act -eq 'upgrade') {
@@ -2106,9 +2070,9 @@ function Install-NpmCli($Rows) {
       Write-Host "  $Label — 설치 완료 · 버전 확인 안 됨 ($gotWhy) — npm 은 성공으로 끝남" -ForegroundColor Yellow
     } else {
       $failWhy = if ($nrc -ne 0) { "npm 종료 코드 $nrc" } else { 'npm 은 성공으로 끝났지만 설치 목록에 없음' }
-      Write-Host "  ! $Label 설치 실패 ($failWhy) — 마지막 출력:" -ForegroundColor Red
+      Write-Host "  ! $Label 설치 실패 ($failWhy) — 마지막 출력:" -ForegroundColor (Get-FailTone $g.Row)
       Show-Log $nl
-      $Fails.Add($Label)
+      Add-RowFail $g.Row $failWhy
     }
   }
   Remove-Item -LiteralPath (@(@($ran | ForEach-Object { $_.Log }) + $oldLogs) | Select-Object -Unique) -ErrorAction SilentlyContinue
@@ -2151,19 +2115,19 @@ function ConvertFrom-NpmDirective([string]$Line, [string[]]$ProductKeys) {
 #     그 전역 사본을 가리키는 링크    둔다
 #     그 밖의 것                   안 덮는다 — 사람이 둔 사본이나 다른 자리의 판일 수 있다. 노란 줄만 내고, 풀리나는 끝 검증이 잰다
 #   npm 전역 자리를 못 물었으면 잇지 않고 「안 한 걸음」으로 남긴다. npm 이 이 창에 없거나 전역에 그 꾸러미가 없으면 아무것도 안 한다 —
-#   그 줄은 npm 갈래(`Install-NpmCli`)가 이미 냈다. 못 이으면 빨간 줄 · `$Fails` 다.
+#   그 줄은 npm 갈래(`Install-NpmCli`)가 이미 냈다. 못 이으면 `Add-RowFail` 이 센다.
 # ⚠ **PS 5.1 은 가리키는 것이 없는 정션에도 `Test-Path` 가 참이다** — 링크인지는 속성(ReparsePoint)으로, 살았나는 그 `Target` 으로 잰다.
 # ⚠ 이 자리는 CommonJS `require` 만 푼다 — ESM `import` 는 Node 전역 폴더를 안 본다.
 function Install-NodeHomeLink($Rows) {
   if (-not $NodeHomeModules) {
     foreach ($r in @($Rows)) {
-      Write-Host "  ! $($r.Label) — 홈 폴더에 연결할 수 없음: Node 가 볼 홈 폴더(USERPROFILE)가 비어 있음" -ForegroundColor Red
-      $Fails.Add("$($r.Label) (홈 폴더 연결 — 홈 폴더 없음)")
+      Write-Host "  ! $($r.Label) — 홈 폴더에 연결할 수 없음: Node 가 볼 홈 폴더(USERPROFILE)가 비어 있음" -ForegroundColor (Get-FailTone $r)
+      Add-RowFail $r '홈 폴더에 연결하지 못함 — 홈 폴더 없음'
     }
     return
   }
   if ($script:NpmGlobalAsk.State -eq 'unmeasured') {
-    foreach ($r in @($Rows)) { Add-UnmeasuredStep "$($r.Label) 홈 폴더 연결" $script:NpmGlobalAsk.Probe '홈 폴더에 연결하지 않음' $script:NpmGlobalAsk.Why }
+    foreach ($r in @($Rows)) { Add-UnmeasuredStep "$($r.Label) 홈 폴더 연결" $script:NpmGlobalAsk.Probe '홈 폴더에 연결하지 않음' $script:NpmGlobalAsk.Why -Row $r }
     return
   }
   if ($script:NpmGlobalAsk.State -ne 'asked') { return }
@@ -2191,8 +2155,8 @@ function Install-NodeHomeLink($Rows) {
       New-Item -ItemType Junction -Path $l -Target $g -ErrorAction Stop | Out-Null
       Write-Host "  $($r.Label) — 홈 폴더에 연결함 ($l)" -ForegroundColor Green
     } catch {
-      Write-Host "  ! $($r.Label) — 홈 폴더에 연결하지 못함 ($l): $($_.Exception.Message)" -ForegroundColor Red
-      $Fails.Add("$($r.Label) (홈 폴더 연결)")
+      Write-Host "  ! $($r.Label) — 홈 폴더에 연결하지 못함 ($l): $($_.Exception.Message)" -ForegroundColor (Get-FailTone $r)
+      Add-RowFail $r '홈 폴더에 연결하지 못함'
     }
   }
 }
@@ -2219,7 +2183,7 @@ function Measure-NodeResolvable([string]$Module) {
 }
 
 # winget 이 내주는 CLI(`$Clis` 의 `Via='winget'` 행)를 재고 할 일대로 깔거나 올린다. 깔렸으면 프로그램처럼 「올릴 것」 목록이
-#   가른다(`Get-InstallAction`). 깔고도 이름이 안 서면 빨간 줄 · `$Fails` 다.
+#   가른다(`Get-InstallAction`). 깔고도 이름이 안 서면 `Add-RowFail` 이 센다.
 #   재는 자는 `winget list` 가 아니라 행의 `Arg`(없으면 `--version`)다 — CLI 는 사람이 쓸 이름이 실제로 서는가가 판정이라(winget 이 「깔았다」 해도
 #   PATH 에 안 서면 못 쓴다), GUI 라 PATH 로 못 재는 데스크탑 앱(`Measure-DesktopApp`)과 다르다. 제 갱신기를 든 행(`Upgrade`)은
 #   어느 길로 깔렸든 그 갱신기가 올린다(`Invoke-CliUpdater`) — winget 은 깔 때만 쓴다(`$Clis` 곁말).
@@ -2239,7 +2203,7 @@ function Install-WingetCli($C) {
   $route = Get-UpgradeRoute $C $cliRuns
   $cliAct = Get-InstallAction $cliRuns $b $route.Found.Ver $route.Listed $true $route.Off
   if ($cliAct -eq 'hold') {
-    Add-UnmeasuredStep $C.Label "$($C.Cmd) $arg" '설치도 업데이트도 하지 않음' '' "winget install --id $($C.Id) --force"
+    Add-UnmeasuredStep $C.Label "$($C.Cmd) $arg" '설치도 업데이트도 하지 않음' '' "winget install --id $($C.Id) --force" -Row $C
     return
   }
   if ($cliAct -eq 'present') { Write-Host "  $($C.Label) — 설치되어 있음 $(Format-VerPart $b)"; return }
@@ -2272,16 +2236,16 @@ function Install-WingetCli($C) {
     # 기계 범위 MSI 는 받고 까는 몇 분이 조용하다 — 「프로그램」 걸음처럼 미리 말한다(그 침묵을 멎음으로 읽고 창을 닫는다)
     Say-Busy $C.Label 'install' @('winget', $(if ($C.Scope -eq 'machine') { '몇 분간 출력이 없을 수 있음' }))
     Invoke-Logged 'winget' (@('install','--id',$C.Id) + $WG) $log
-  } { param($s) $s.Rc -eq 0 } @() { Test-ElevationDoor $C.Label 'install' (Test-Attended) $true }
+  } { param($s) $s.Rc -eq 0 } @() { Test-ElevationDoor $C.Label 'install' (Test-Attended) $true -Row $C }
   if ($res.Closed) { return }
   if ($res.Refused) {
-    Write-Host "  ! $($C.Label) — 관리자 승인을 받지 못해 설치하지 않음 · 승인할 수 있을 때 설치를 다시 실행하세요" -ForegroundColor Red
-    $Fails.Add("CLI ($($C.Label) — 관리자 승인 없음)")
+    Write-Host "  ! $($C.Label) — 관리자 승인을 받지 못해 설치하지 않음 · 승인할 수 있을 때 설치를 다시 실행하세요" -ForegroundColor (Get-FailTone $C)
+    Add-RowFail $C '관리자 승인 없음'
     return
   }
   if (-not $res.Won -and $noWinget) {
-    Write-Host "  ! winget 이 없어 $($C.Label) 를 설치할 수 없음" -ForegroundColor Red
-    $Fails.Add("$($C.Label) (winget 없음)")
+    Write-Host "  ! winget 이 없어 $($C.Label) 를 설치할 수 없음" -ForegroundColor (Get-FailTone $C)
+    Add-RowFail $C $(if ($res.Why) { "$($res.Why) · winget 없음" } else { 'winget 없음' })
     return
   }
   $placed = if ($res.Won -and $res.Won.Via -eq 'vendor') { $res.Won } else { $null }
@@ -2297,10 +2261,10 @@ function Install-WingetCli($C) {
   } else {
     # 「됐다는데 안 잡힌다」를 「안 됐다」와 갈라 적는다 — winget 이 PATH 를 안 들어 준 자리이고, 다음에 어디를 팔지가 갈린다.
     $how = if ($placed) { '공식 버전을 설치했지만' } else { "설치가 종료 코드 $rc 로 끝났지만" }
-    Write-Host "  ! $($C.Label) — $how $($C.Cmd) 를 찾을 수 없음$(if ($wl) { ' — 마지막 출력:' })" -ForegroundColor Red
+    Write-Host "  ! $($C.Label) — $how $($C.Cmd) 를 찾을 수 없음$(if ($wl) { ' — 마지막 출력:' })" -ForegroundColor (Get-FailTone $C)
     if ($wl) { Show-Log $wl }
     Write-Host "     새 터미널에서 다시 확인하고, 그래도 없으면:  winget install --id $($C.Id) --source winget"
-    $Fails.Add("CLI ($($C.Label))")
+    Add-RowFail $C "$how 명령을 찾을 수 없음"
   }
   if ($wl) { Remove-Item $wl -ErrorAction SilentlyContinue }
 }
@@ -2382,15 +2346,15 @@ function Test-Attended {
 
 # 기계 범위 설치(관리자 승격)의 문 — 프로그램 · winget CLI · VC++ 런타임이 이 한 손을 지난다. 걸어도 되면 참이고, 아니면
 #   까닭 한 줄을 찍고 거짓을 낸다(`Get-ElevationGo` 의 답대로):
-#   · `later` — 승인 창이 뜨는 PC 인데 누를 사람이 없는 판. 노란 줄이다 — 설치 창으로 다시 누르면 승인 창이 한 번 뜨고, 그 사이 빠진
-#     것은 끝 검증이 든다
+#   · `later` — 승인 창이 뜨는 PC 인데 누를 사람이 없는 판. 노란 줄이다 — 설치 창으로 다시 누르면 승인 창이 한 번 뜬다. `$Must` 면 빠진
+#     것으로 센다
 #   · `denied` — 이 PC 는 승격이 안 선다(표준 사용자의 자동 거절 · 승인 모드가 꺼진 PC). 걸면 회차마다 진다. `$Must`(안 하면 깨진 채로
-#     남는 일 — 없는 것 깔기 · 문턱 아래 VC++)면 빨간 줄 · `$Fails` 이고 IT 에 요청할 것을 댄다. 아니면(깔린 것 올리기) 노란 줄이다 —
+#     남는 일 — 없는 것 깔기 · 문턱 아래 VC++)면 진 것이고(`Add-RowFail` — 표의 행은 `$Row`) IT 에 요청할 것을 댄다. 아니면(깔린 것 올리기) 노란 줄이다 —
 #     깔린 것은 그대로 돈다
 #   `$Why` 는 줄 머리에 붙일 지금 상태 · `$Ask` 는 IT 에 요청할 이름(비면 `$Label`) · `$Hand` 는 사람이 손으로 칠 명령 · `$Still` 은 못
 #   했을 때 그대로 서는 것이다.
 function Test-ElevationDoor([string]$Label, [string]$Act, [bool]$Attended, [bool]$Must,
-                            [string]$Why = '', [string]$Ask = '', [string]$Hand = '', [string]$Still = '') {
+                            [string]$Why = '', [string]$Ask = '', [string]$Hand = '', [string]$Still = '', $Row = $null) {
   $go = Get-ElevationGo (Read-ElevationState) $Attended
   if ($go -eq 'go') { return $true }
   $did = if ($Act -eq 'install') { '설치하지 않음' } else { '업데이트하지 않음' }
@@ -2398,13 +2362,14 @@ function Test-ElevationDoor([string]$Label, [string]$Act, [bool]$Attended, [bool
   $tail = (@($Still, $(if ($Hand) { "직접 실행: $Hand" })) | Where-Object { $_ } | ForEach-Object { " · $_" }) -join ''
   if ($go -eq 'later') {
     Write-Host "  ! $Label — ${head}관리자 승인 창이 뜨는 PC 인데 승인할 사람이 없는 실행이라 $did · 설치 창에서 다시 실행하면 승인 창이 한 번 뜹니다$tail" -ForegroundColor Yellow
+    if ($Must) { Add-RowFail $(if ($Row) { $Row } else { @{ Label = $Label } }) '관리자 승인이 필요한데 승인할 사람이 없는 실행이었음 — 설치 창에서 다시 실행하면 승인 창이 뜸' }
     return $false
   }
   $ask = if ($Ask) { $Ask } else { $Label }
   $line = "  ! $Label — ${head}이 PC 는 관리자 권한을 얻을 수 없어 $did$tail · IT 에 「$ask」 설치를 요청하세요"
   if ($Must) {
-    Write-Host $line -ForegroundColor Red
-    $Fails.Add("$Label (관리자 권한을 얻을 수 없는 PC — IT 에 요청)")
+    Write-Host $line -ForegroundColor (Get-FailTone $Row)
+    Add-RowFail $(if ($Row) { $Row } else { @{ Label = $Label } }) '관리자 권한을 얻을 수 없는 PC — IT 에 요청'
   } else {
     Write-Host $line -ForegroundColor Yellow
   }
@@ -2413,8 +2378,7 @@ function Test-ElevationDoor([string]$Label, [string]$Act, [bool]$Attended, [bool
 
 # VC++ 런타임을 `$VcRuntimeMin` 이상으로 세운다 — 판은 그 파일에서 읽고(`Measure-VcRuntime`), 할 일은 한 표(`Get-InstallAction`)가 가르고,
 #   승격은 `Get-ElevationGo` 가 가른다. `$Attended` 는 승인 창을 눌러 줄 사람이 있는 판인가다. 오르면 초록 한 줄, 못 올리면 그 까닭 ·
-#   그대로 서는 것 · 사람이 할 일을 한 줄로 말하고 `$Fails` 에 하나를 넣는다 — 승인 창이 뜨는데 사람이 없는 판은 노란 줄만 낸다(끝 검증의
-#   `[X]` 가 그 판의 빨강을 든다).
+#   그대로 서는 것 · 사람이 할 일을 한 줄로 말하고 `Add-RowFail` 로 센다.
 # ⚠ **올랐나는 파일이 가른다 — winget 이 낸 값이 아니다.** 낸 값은 안 오른 까닭의 말만 고른다(`$VcRedistRc*`).
 # ⚠ **`-NoUpgrade` 로 안 건너뛴다** — 새 판을 따라가는 일이 아니라 그 판 아래에서 죽는 것을 막는 일이다(Node 신뢰 배선과 같은 규율).
 function Install-VcRuntime([bool]$Attended) {
@@ -2424,18 +2388,18 @@ function Install-VcRuntime([bool]$Attended) {
   # 「올릴 것인가」의 답은 winget 목록이 아니라 문턱이 든다
   $below = if ($m.State -eq 'yes') { [version]$m.Ver -lt $VcRuntimeMin } else { $null }
   $act = Get-InstallAction $m.State $m.Ver '' $below $false $false
-  if ($act -eq 'hold') { Add-UnmeasuredStep $L $m.Probe '설치도 업데이트도 하지 않음' $m.Why; return }
+  if ($act -eq 'hold') { Add-UnmeasuredStep $L $m.Probe '설치도 업데이트도 하지 않음' $m.Why -Row $VcRuntime; return }
   if ($act -eq 'latest') { Write-Host "  $L — 설치되어 있음 $(Format-VerPart $m.Ver) · $VcRuntimeMin 이상"; return }
   if ($act -ne 'install' -and $act -ne 'upgrade') { return }
   $now = if ($m.Ver) { "현재 $($m.Ver)" } else { '없음' }
   $still = '나머지 설치는 계속 진행 · 이 런타임이 필요한 파이썬 패키지(markitdown · PPT 검수)만 이 PC 에서 실행되지 않음'
   $ways = @(Get-RowWays $VcRuntime)
   if ($noWinget -and -not @($ways | Where-Object { $_.Via -ne 'winget' }).Count) {
-    Write-Host "  ! $L — $now · $VcRuntimeMin 보다 낮은데 winget 이 없어 업데이트할 수 없음 · $still · IT 에 「Microsoft Visual C++ 재배포 가능 패키지(x64) $VcRuntimeMin 이상」을 요청하세요" -ForegroundColor Red
-    $Fails.Add("$L (winget 없음)")
+    Write-Host "  ! $L — $now · $VcRuntimeMin 보다 낮은데 winget 이 없어 업데이트할 수 없음 · $still · IT 에 「Microsoft Visual C++ 재배포 가능 패키지(x64) $VcRuntimeMin 이상」을 요청하세요" -ForegroundColor (Get-FailTone $VcRuntime)
+    Add-RowFail $VcRuntime "winget 없음"
     return
   }
-  if (-not (Test-ElevationDoor $L $act $Attended $true "$now · $VcRuntimeMin 보다 낮음" "Microsoft Visual C++ 재배포 가능 패키지(x64) $VcRuntimeMin 이상" $hand $still)) { return }
+  if (-not (Test-ElevationDoor $L $act $Attended $true "$now · $VcRuntimeMin 보다 낮음" "Microsoft Visual C++ 재배포 가능 패키지(x64) $VcRuntimeMin 이상" $hand $still -Row $VcRuntime)) { return }
   # 길 목록을 앞에서부터 간다 — 공식 고정 주소의 설치본이 먼저고 winget 이 뒤다. 길마다 그 뒤의 파일 판을 다시 재서, 섰으면 멈춘다.
   #   설치본이 「다시 시작해야 끝난다」 · 「승인 창에서 물렸다」를 냈으면 다음 길도 같은 자리에서 서므로 넘어가지 않는다. 받기 · 울타리에서
   #   진 벤더 길(`Rc` 가 `$null`)과 0 이나 다른 값을 내고도 파일이 그대로인 길은 다음 길로 간다. 승격 문은 위에서 지났다.
@@ -2460,25 +2424,25 @@ function Install-VcRuntime([bool]$Attended) {
     $fileNow = if ($after.State -eq 'yes') { "파일 버전 $($after.Ver)" } elseif ($after.State -eq 'no') { '파일 없음' } else { '파일 버전 확인 안 됨' }
     if ($null -eq $rc) {
       # 벤더 길이 받기 · 울타리에서 졌고 winget 이 없다 — 그 까닭은 위 노란 줄이 댔다
-      Write-Host "  ! $L — $now · $VcRuntimeMin 보다 낮은데 공식 설치 파일로 업데이트하지 못했고($vendorWhy) winget 이 없음 · $still · IT 에 「Microsoft Visual C++ 재배포 가능 패키지(x64) $VcRuntimeMin 이상」을 요청하세요" -ForegroundColor Red
-      $Fails.Add("$L (공식 설치 파일 실패 · winget 없음)")
+      Write-Host "  ! $L — $now · $VcRuntimeMin 보다 낮은데 공식 설치 파일로 업데이트하지 못했고($vendorWhy) winget 이 없음 · $still · IT 에 「Microsoft Visual C++ 재배포 가능 패키지(x64) $VcRuntimeMin 이상」을 요청하세요" -ForegroundColor (Get-FailTone $VcRuntime)
+      Add-RowFail $VcRuntime "공식 설치 파일 실패 · winget 없음"
     } elseif ($rc -eq -2) {
-      Write-Host "  ! $L — 업데이트 실패: winget 이 $(Format-ProbeWhy $rc $VcRedistCap)서 중지함 (승인 창이 응답을 기다렸을 수 있음) · $fileNow · $still · 설치 창에서 다시 실행하거나 직접 실행: $hand" -ForegroundColor Red
-      $Fails.Add("$L (winget 이 ${VcRedistCap}초 안에 끝나지 않음)")
+      Write-Host "  ! $L — 업데이트 실패: winget 이 $(Format-ProbeWhy $rc $VcRedistCap)서 중지함 (승인 창이 응답을 기다렸을 수 있음) · $fileNow · $still · 설치 창에서 다시 실행하거나 직접 실행: $hand" -ForegroundColor (Get-FailTone $VcRuntime)
+      Add-RowFail $VcRuntime "winget 이 ${VcRedistCap}초 안에 끝나지 않음"
     } elseif ($VcRedistRcReboot -contains $rc) {
-      Write-Host "  ! $L — $who PC 를 다시 시작해야 완료된다고 함 ($(Format-ProbeWhy $rc 0)서) · $fileNow · 다시 시작한 뒤 설치를 다시 실행하세요 · $still" -ForegroundColor Red
-      $Fails.Add("$L (PC 다시 시작 필요)")
+      Write-Host "  ! $L — $who PC 를 다시 시작해야 완료된다고 함 ($(Format-ProbeWhy $rc 0)서) · $fileNow · 다시 시작한 뒤 설치를 다시 실행하세요 · $still" -ForegroundColor (Get-FailTone $VcRuntime)
+      Add-RowFail $VcRuntime "PC 다시 시작 필요"
     } elseif ($VcRedistRcCancelled -contains $rc) {
-      Write-Host "  ! $L — 관리자 승인을 받지 못해 업데이트하지 못함 ($now) · $still · 승인할 수 있을 때 설치를 다시 실행하거나 직접 실행: $hand" -ForegroundColor Red
-      $Fails.Add("$L (관리자 승인 없음)")
+      Write-Host "  ! $L — 관리자 승인을 받지 못해 업데이트하지 못함 ($now) · $still · 승인할 수 있을 때 설치를 다시 실행하거나 직접 실행: $hand" -ForegroundColor (Get-FailTone $VcRuntime)
+      Add-RowFail $VcRuntime "관리자 승인 없음"
     } elseif ($VcRedistRcNewer -contains $rc) {
-      Write-Host "  ! $L — $who 같거나 더 새 버전이 이미 설치되어 있다고 하지만 $fileNow — PC 다시 시작이 필요할 수 있음 · 다시 시작해도 그대로면 「설정 → 앱」에서 Microsoft Visual C++ 2015-2022 재배포 가능 패키지(x64)를 「수정」하세요 · $still" -ForegroundColor Red
-      $Fails.Add("$L ($via 결과는 설치됨이지만 파일은 이전 버전)")
+      Write-Host "  ! $L — $who 같거나 더 새 버전이 이미 설치되어 있다고 하지만 $fileNow — PC 다시 시작이 필요할 수 있음 · 다시 시작해도 그대로면 「설정 → 앱」에서 Microsoft Visual C++ 2015-2022 재배포 가능 패키지(x64)를 「수정」하세요 · $still" -ForegroundColor (Get-FailTone $VcRuntime)
+      Add-RowFail $VcRuntime "$via 결과는 설치됨이지만 파일은 이전 버전"
     } else {
-      Write-Host "  ! $L — 업데이트 실패 ($who $(Format-ProbeWhy $rc 0)서) · $fileNow · $still$(if ($log) { ' — 마지막 출력:' })" -ForegroundColor Red
+      Write-Host "  ! $L — 업데이트 실패 ($who $(Format-ProbeWhy $rc 0)서) · $fileNow · $still$(if ($log) { ' — 마지막 출력:' })" -ForegroundColor (Get-FailTone $VcRuntime)
       if ($log) { Show-Log $log }
       Write-Host "     직접 실행:  $hand"
-      $Fails.Add("$L ($via 종료 코드 $rc)")
+      Add-RowFail $VcRuntime "$via 종료 코드 $rc"
     }
   }
   if ($log) { Remove-Item -LiteralPath $log, "$log.err" -ErrorAction SilentlyContinue }
