@@ -147,6 +147,12 @@ ARGS = {
     "confirm_teams": (("--confirm",), dict(required=True, help="preview-teams 가 낸 확인 열쇠")),
     "discard_teams": (("--discard-teams-file",), dict(action="store_true", required=True,
                                                       help="Teams 쪽 파일이 지워지고 거기서 고친 것이 사라진다는 것을 사람에게 확인받았다")),
+    "kept_words": (("words",), dict(nargs="*", default=[], metavar="낱말",
+                                    help="찾을 낱말 — 제목 · 태그 · 본문에 부분 글자로 모두 들어 있어야 한다(조사 붙은 낱말도)")),
+    "kept_folder": (("--folder",), dict(default="", dest="kept_folder", help="폴더 경로의 일부 — 남긴 글자 인덱스의 폴더 칸에서 찾는다")),
+    "kept_security": (("--security",), dict(default="", dest="kept_security", choices=sorted({s for s, _ in SECURITY_PAIRS}),
+                                            help="보안등급(1A · 2A · 2B · 3A) — 인덱스에 남은 등급으로 거른다")),
+    "kept_limit": (("--limit",), dict(type=int, default=10, dest="kept_limit", help="낼 줄 수 — 기본 10")),
 }
 
 

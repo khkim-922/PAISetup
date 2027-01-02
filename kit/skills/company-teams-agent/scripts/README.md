@@ -37,7 +37,7 @@ AI 에 넘기는 글은 이것들이다.
 
 | 파일 | 맡은 일 | 여기서 바꾸는 값 |
 |---|---|---|
-| `teams_ai.py` | 「나의 Teams 에이전트」를 켜고 · 끄고 · 맞추고 · 살피고, 방에 파견을 보내고 바꾸고 거두는 명령이다. | 됐다 · 손이 안 섰다 · 인자가 틀렸거나 못 켰거나 여쭐 것이 있다 · 캐시를 못 읽었다(`EXIT_OK` · `EXIT_STOPPED` · `EXIT_ARGS` · `EXIT_CACHE`) · 지켜보는 손이 멈추기를 기다리는 끝(`STOP_S`) · 로그인한 뒤 회사 망과 앱이 서기를 기다리며 다시 해 보는 수와 틈(`BACK_TRIES` · `BACK_EACH_S`) · Teams 로그인이 안 되면 이만큼은 창 없이 해 보고 그다음에 로그인 창을 띄운다(`QUIET_TRIES`) |
+| `teams_ai.py` | 「나의 Teams 에이전트」를 켜고 · 끄고 · 맞추고 · 살피고, 방에 파견을 보내고 바꾸고 거두는 명령이다. | 됐다 · 손이 안 섰다 · 인자가 틀렸거나 못 켰거나 여쭐 것이 있다 · 캐시를 못 읽었다(`EXIT_OK` · `EXIT_STOPPED` · `EXIT_ARGS` · `EXIT_CACHE`) · 지켜보는 손이 멈추기를 기다리는 끝(`STOP_S`) · Copilot 시작 프로브의 끝과 연속 실패의 수(`PROBE_S` · `PROBE_TRIES`) · 프로브 실패 기록에 남길 stderr의 끝부분 글자 수(`PROBE_DETAIL`) · 로그인한 뒤 회사 망과 앱이 서기를 기다리며 다시 해 보는 수와 틈(`BACK_TRIES` · `BACK_EACH_S`) · Teams 로그인이 안 되면 이만큼은 창 없이 해 보고 그다음에 로그인 창을 띄운다(`QUIET_TRIES`) |
 | `agent_desk.py` | 방에서 하던 대화를 켠 사람이 자리에서 이어 가게 이 PC 에 연다 — Claude 면 VS Code 의 작업 폴더 창에, 그 길이 없거나 Copilot · Codex 면 새 콘솔 창에. 여는 몸은 일일 보고의 부탁 단추(``asks``)와 같다. |  |
 | `agent_side.py` | Teams 에이전트가 어느 AI 로 하나 — 고름은 일일 보고와 하나를 함께 쓴다(``app_choice``). 여기는 이 에이전트에 되나를 재고, 고르신 쪽으로 바꾸고, 지금 누구의 사용량으로 도는지 말로 짓는다. |  |
 | `agent_wake.py` | PC 를 다시 켜고 로그인하거나 도는 도중에 꺼져도 Teams 에이전트가 스스로 다시 듣게 하는 작업 하나 — 켤 때 걸고, 켠 데가 없어지면 지운다. | 꺼졌나 보는 간격(분)(`AGAIN_MIN`) · 되살린 손이 이 안에 또 꺼지면 이만큼은 쉰다(`REVIVE_REST_S`) · 못 켠 까닭을 띄운 창이 닫히기를 기다리는 끝(`LIMIT_MIN`) · MB_ICONWARNING · MB_SYSTEMMODAL(맨 앞) · MB_SETFOREGROUND(`WARN`) |

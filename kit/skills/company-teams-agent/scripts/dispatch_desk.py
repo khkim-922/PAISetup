@@ -20,6 +20,8 @@ from typing import Any, NamedTuple
 
 import agent_doorway as EN
 import agent_settings as S
+import agent_side as ASIDE
+import dispatch_app as DA
 import agent_stand as J
 import dispatch_run as X
 import dispatch_book as B
@@ -122,6 +124,9 @@ class Desk:
                 B.told_to(sheet.boss, HALTED_JOB.format(name=sheet.name), "", False)
         if busy and room.command and room.command not in {x.id for x in halts}:      # 다 멈추라고 하신 것이 아니다 — 빈 자리에 미뤄 둔 일이 있을 수 있다
             self._to_hub(HALTED, names=" · ".join(x.name for x in busy))
+        if not busy and (side := Q.ai_switch(m, room)):
+            self._ai_switch(side)
+            return True
         if not busy and self._to_offer(m, room):
             return True
         goes = [] if busy else [x for x in Q.goes_to(m, room) if x.sheet.state == WORKING]
@@ -136,6 +141,46 @@ class Desk:
             return False
         self._to_hub(W.OFFER_ANSWERED, room=sheet.room, words=m.own, id=sheet.id)
         return True
+
+    def _ai_switch(self, target: str) -> None:
+        """1:1 채팅의 좁은 낱말로 전역 AI를 바꾼다 — 모델 차례 없이 코드만으로. 지금 쪽과 같으면 전환하지 않고 지켜보는 손을 새로 띄운다(``step_aside``와 같은 길이라 옛 손은 조용할 때 비킨다)."""
+        import agent_watch as AW      # ``Desk``를 거느리는 쪽이라 함수 안에서만 싣는다
+        import dispatch_command as DC
+        try:
+            was = DA.tool_now().NAME
+        except Failed as e:
+            self._post.say(B.one(B.HUB), f"지금 쓰는 AI를 확인하지 못해 바꾸지 않았습니다. {e}")
+            return
+        current = "copilot" if was == "Copilot" else "api" if was == "Claude" else ""
+        if target == current:
+            try:
+                AW.step_aside()
+            except (Failed, OSError) as e:
+                self._post.say(B.one(B.HUB), f"지켜보는 손을 새로 띄우지 못했습니다. {e}")
+                return
+            self._post.say(B.one(B.HUB), f"지켜보는 손을 새로 띄웁니다. AI는 {was}로 그대로 둡니다.")
+            return
+        try:
+            here = ASIDE.sides()
+        except Failed as e:
+            self._post.say(B.one(B.HUB), f"{target}으로 바꾸지 않았습니다. {e}")
+            return
+        if not here[ASIDE.SIDES[target]].works:
+            self._post.say(B.one(B.HUB), f"{target}으로 바꾸지 않았습니다. {here[ASIDE.SIDES[target]].why}")
+            return
+        try:
+            ASIDE.change(ASIDE.SIDES[target], here)
+        except Failed as e:
+            self._post.say(B.one(B.HUB), f"{target}으로 바꾸지 않았습니다. {e}")
+            return
+        try:
+            changed = DA.tool_now().NAME != was
+        except Failed:
+            changed = True
+        if changed:
+            with contextlib.suppress(Failed):
+                DC.follow_app()
+        self._post.say(B.one(B.HUB), f"{was}에서 {target}으로 바꿨습니다. 다음 말부터 새 쪽으로 답합니다.")
 
     def _summoned(self, m: T.Message, conv: str) -> bool:
         """조건을 정하는 동안 방에 먼저 들어가 둔다 — 처음 들어가는 데 몇 분이 든다. 켠 사람이 정해 둔 첫마디와 그림이 있으면 들어가자마자 올린다."""

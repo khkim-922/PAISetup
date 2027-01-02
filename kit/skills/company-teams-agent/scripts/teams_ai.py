@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import pathlib
@@ -21,6 +22,8 @@ from dataclasses import replace
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # -I 로 돌면 제 폴더가 찾는 자리에 없다
 import agent_beside  # noqa: E402,F401 — 곁에 깔린 스킬의 자리를 sys.path 에 넣는다
+import agent_copilot as AC  # noqa: E402
+import agent_run as AR  # noqa: E402
 import agent_desk as DK  # noqa: E402
 import agent_enroll as E  # noqa: E402
 import agent_doorway as EN  # noqa: E402
@@ -51,6 +54,8 @@ from dispatch_sheet import MINE, OFFERED, RESTS, WORKING  # noqa: E402
 GUIDE = pathlib.Path(__file__).resolve().parents[1] / "agent-setup.md"      # 처음 켜는 사람에게 보일 글
 EXIT_OK, EXIT_STOPPED, EXIT_ARGS, EXIT_CACHE = 0, 1, 2, 4   # 됐다 · 손이 안 섰다 · 인자가 틀렸거나 못 켰거나 여쭐 것이 있다 · 캐시를 못 읽었다
 STOP_S = 15                 # 지켜보는 손이 멈추기를 기다리는 끝 — 묻는 도중이면 더 걸려 기다리지 않고 그렇다고 말한다
+PROBE_S, PROBE_TRIES = 30, 2      # Copilot 시작 프로브의 끝과 연속 실패의 수 — 한 번의 일시적 실패로 전역 AI를 바꾸지 않는다
+PROBE_DETAIL = 200         # 프로브 실패 기록에 남길 stderr의 끝부분 글자 수
 BACK_TRIES, BACK_EACH_S = 10, 60      # 로그인한 뒤 회사 망과 앱이 서기를 기다리며 다시 해 보는 수와 틈
 QUIET_TRIES = 3             # Teams 로그인이 안 되면 이만큼은 창 없이 해 보고 그다음에 로그인 창을 띄운다 — 켠 직후에는 망이 덜 서 지기도 한다
 NAME_ASK = "에이전트를 무엇이라고 부를까요? 원하시는 이름을 직접 정해 주세요. 띄어쓰기와 기호 없는 한 낱말이면 됩니다. 보내 두신 방에서 「!이름 할 말」로 부르십니다. 같은 방에 에이전트를 켠 분이 또 있으면 이름이 달라야 섞이지 않습니다"
@@ -186,18 +191,124 @@ def cmd_restart(a, cut: bool = True) -> dict:
     return {"ok": True, "watching": W.stands(), "changed": changed, "wakes": V.said(V.hang()), **({"old_rooms": old} if old else {}), "next": ". ".join(filter(None, steps))}
 
 
+def _probe_copilot() -> tuple[bool, int | None, str]:
+    """Copilot CLI 가 ``--help`` 에 대답하나 — 에이전트와 같은 ``npm-loader`` 길로 띄우고 종료 값 0 만 성공으로 친다. (성공, 종료 값 · 못 띄우면 ``None``, stderr의 끝부분)"""
+    try:
+        done = AR.run([*AC.command(), "--help"], "", pathlib.Path.home(), AR.child_env(), PROBE_S)
+    except Failed as e:
+        return False, None, e.detail
+    return done.returncode == 0, done.returncode, " ".join(done.stderr.split())[-PROBE_DETAIL:]
+
+
+def _version_of(cmd: list[str]) -> str:
+    """``--version`` 의 첫 줄 — 못 읽으면 빈 것."""
+    try:
+        lines = AR.run(cmd, "", pathlib.Path.home(), AR.child_env(), PROBE_S).stdout.splitlines()
+    except Failed:
+        return ""
+    return lines[0].strip()[:120] if lines else ""
+
+
+def _versions() -> dict[str, str]:
+    """두 CLI의 ``--version`` 한 줄씩 — 프로브 실패 기록에 함께 남긴다."""
+    cmds: dict[str, list[str]] = {}
+    try:
+        cmds["copilot"] = [*AC.command(), "--version"]
+    except Failed:
+        pass
+    try:
+        tool = next(t for t in WT.TOOLS.values() if t.KIND == A.SIDES["api"])
+        cmds["api"] = [str(WT.program(tool).path), "--version"]
+    except (Failed, StopIteration):
+        pass
+    return {name: _version_of(cmd) for name, cmd in cmds.items()}
+
+
+def _probe_twice(versions: dict[str, str]) -> bool:
+    """프로브를 연속으로 두 번 한다 — 한 번이라도 성공하면 참. 실패할 때마다 기록에 남긴다."""
+    for _ in range(PROBE_TRIES):
+        ok, code, tail = _probe_copilot()
+        if ok:
+            return True
+        S.note(f"adopt probe copilot failed code={code if code is not None else '-'} stderr={tail or '-'} copilot={versions.get('copilot') or '-'} api={versions.get('api') or '-'}")
+    return False
+
+
+def _adopt_restart() -> dict:
+    """지켜보는 손을 새 판으로 바꾸고, 못 바꾸면 손이 안 서는 것으로 낸다."""
+    try:
+        return cmd_restart(None, cut=False)
+    except R.Refused:
+        return {"watching": False, "changed": False}
+
+
+def _adopt_said(out: dict, head: str = "") -> str:
+    """``adopt`` 끝 줄의 말 — 손이 서면 새 판으로 듣는 것, 아니면 못 켠 것."""
+    body = ("새 판으로 바꿔 듣는다" if out["changed"] else STILL_BUSY) if out["watching"] else "다시 못 켰다 — 대화에서 「Teams 에이전트가 답을 안 해」라고 말씀하신다"
+    return f"{head} {body}" if head else body
+
+
+def _adopt_switch(was: str, out: dict) -> int:
+    """재시작해도 Copilot이 안 서면 ``api`` 로 간다 — ``api`` 가 안 되거나 바꾸지 못하면 재시작한 판을 그대로 두고, 못 켠 사실까지 한 줄에 적는다."""
+    kind = A.SIDES["api"]
+    down = "" if out["watching"] else " — 지켜보는 손은 다시 못 켰다 — 대화에서 「Teams 에이전트가 답을 안 해」라고 말씀하신다"
+    try:
+        here = A.sides()
+    except Failed as e:
+        print(ADOPTED.format(said=f"재시작해도 Copilot이 안 서서 api로 바꾸지 못했습니다 — {e}{down}"))
+        return EXIT_OK if out["watching"] else EXIT_STOPPED
+    if not here[kind].works:
+        print(ADOPTED.format(said=f"재시작해도 Copilot이 안 서서 api로 바꾸지 못했습니다 — {here[kind].why}{down}"))
+        return EXIT_OK if out["watching"] else EXIT_STOPPED
+    try:
+        said = A.change(kind, here)
+    except Failed as e:
+        print(ADOPTED.format(said=f"재시작해도 Copilot이 안 서서 api로 바꾸지 못했습니다 — {e}{down}"))
+        return EXIT_OK if out["watching"] else EXIT_STOPPED
+    _follow_after_change(was)
+    print(ADOPTED.format(said=f"Copilot이 안 서서 api로 바꿨습니다 — {said}{down}"))
+    return EXIT_OK if out["watching"] else EXIT_STOPPED
+
+
+def _follow_after_change(was: str) -> None:
+    """전환 뒤 파견을 새 대화로 넘긴다 — 다시 읽은 이름이 달라졌을 때, 읽지 못했을 때도(전환은 이미 적혀 있으니) 하고, 못 넘기면 다음 차례가 잇는다."""
+    try:
+        changed = WT.tool_now().NAME != was
+    except Failed:
+        changed = True
+    if changed:
+        with contextlib.suppress(Failed):
+            DC.follow_app()
+
+
 def cmd_adopt() -> int:
     """설치와 세션 시작 훅이 새 판을 놓은 뒤 부른다 — 켜 둔 에이전트를 새 판으로 바꿔 띄우고 끝 줄 하나(``[Teams 에이전트 — …]``)를 낸다. 켠 데가 없으면 아무 말도 없다. 지금 못 바꾸는
-    것은 실패가 아니다: 만들던 답을 끊지 않으려 남겨 둔 것이라 그렇다고 말한다."""
+    것은 실패가 아니다: 만들던 답을 끊지 않으려 남겨 둔 것이라 그렇다고 말한다. 전역 AI가 Copilot이면 먼저 시작을 프로브하고, 연속으로 실패하면 같은 쪽을 재시작해 다시 프로브하고,
+    그래도 실패하고 ``api`` 가 될 때만 ``api`` 로 바꾼다 — ``api`` 에서의 자동 복귀는 없다."""
     if not W.on():
         return EXIT_OK
     if not H.registered():
         W.step_aside()
         print(ADOPTED.format(said=PARKED))
         return EXIT_OK
-    out = cmd_restart(None, cut=False)
-    print(ADOPTED.format(said=("새 판으로 바꿔 듣는다" if out["changed"] else STILL_BUSY) if out["watching"] else "다시 못 켰다 — 대화에서 「Teams 에이전트가 답을 안 해」라고 말씀하신다"))
-    return EXIT_OK if out["watching"] else EXIT_STOPPED
+    try:
+        was = WT.tool_now().NAME
+    except Failed:
+        was = ""
+    if was != "Copilot":
+        out = _adopt_restart()
+        print(ADOPTED.format(said=_adopt_said(out)))
+        return EXIT_OK if out["watching"] else EXIT_STOPPED
+    versions = _versions()
+    if _probe_twice(versions):
+        out = _adopt_restart()
+        print(ADOPTED.format(said=_adopt_said(out)))
+        return EXIT_OK if out["watching"] else EXIT_STOPPED
+    out = _adopt_restart()
+    if _probe_twice(versions):
+        print(ADOPTED.format(said=_adopt_said(out, "재시작으로 정상화")))
+        return EXIT_OK if out["watching"] else EXIT_STOPPED
+    return _adopt_switch(was, out)
 
 
 def cmd_ai(a) -> dict:

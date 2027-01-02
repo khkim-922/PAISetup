@@ -79,7 +79,7 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("--design", default="", help="디자인 slug(designs 의 첫 칸) — 안 주면 서버의 추천이 고른다")
     q.add_argument("--mode", default=resolve.DEFAULT_MODE, choices=(*resolve.ADVICE_PAGE.values(), resolve.AUTO_MODE),
                    help="지면의 형태 — 뜻은 about 이 낸다. auto 는 추천이 고른 지면")
-    q.add_argument("--dial", default="", help="원문구조 — 원문을 얼마나 바꿔도 되나. 사람이 말했을 때만 준다 — 안 주면 추천이 글을 보고 정한다. 단의 이름과 뜻은 about 이 낸다")
+    q.add_argument("--dial", default="", help="원문구조 — 원문을 얼마나 바꿔도 되나. 사람이 말했을 때만 준다 — 안 주면 디자인을 안 짚은 판에만 추천이 글을 보고 정하고, 디자인을 짚은 판에는 지면마다 서는 단이 적용된다. 단의 이름과 뜻은 about 이 낸다")
     q.add_argument("--extra", default="", help="사람이 한 말 — 누가 볼 글인가 · 어디에 쓰나 · 어떻게 정리하나. 추천과 짓기가 함께 읽는다")
     q.add_argument("--attach", action="append", default=[], metavar="파일",
                    help="원문 첨부(엑셀 · PPT · PDF · 그림) — 여럿이면 되풀이한다. 잠긴(DRM) 문서는 이 PC 의 오피스로 읽어 글과 그림만 보낸다")
@@ -227,7 +227,7 @@ def cmd_about(args, door: doors.Door) -> None:
     if args.source_file or args.like:
         say_again(find_again(door, args.like, "", source.read_source(args.source_file) if args.source_file else None))
     print("다음: 줄인 판을 청받았으면 누가 줄일지부터 고른다(SKILL.md 「원문」). make 를 배경으로 띄우며 사람에게 한 번에 말한다 — "
-          "누가 어떻게 받아 무엇으로 보는 글로 알고 짓나(지면을 가를 것을 모르면 띄우기 전에 묻는다) · 몇 분 걸린다 · 자체점검까지 해서 준다 · 알아서 고치기도 이어 돌릴까 · 원문구조는 아뜰리에가 글을 보고 정한다(사람이 단을 말했으면 --dial <열쇠>) · "
+          "누가 어떻게 받아 무엇으로 보는 글로 알고 짓나(지면을 가를 것을 모르면 띄우기 전에 묻는다) · 몇 분 걸린다 · 자체점검까지 해서 준다 · 알아서 고치기도 이어 돌릴까 · 원문구조는 디자인을 안 짚은 판에 추천이 글을 보고 정한다(디자인을 짚으면 지면마다 서는 단이 적용된다 · 사람이 단을 말했으면 --dial <열쇠>) · "
           "무슨 모델로 짓고 어디로 결제되나 · 위에 지난번처럼 줄이 섰으면 어느 글처럼 짓고 무슨 말이 함께 가나 · "
           "다 되면 아뜰리에의 고치기 화면이 저절로 뜨니 보고 거기서 고치면 된다 — 설명은 위 말 그대로")
 

@@ -455,7 +455,7 @@ def _recall(a: argparse.Namespace, _by: str) -> dict:
 
 def _show(a: argparse.Namespace, by: str) -> dict:
     sheet = _the(a.name, by)
-    return {"sheet": str(B.folder(sheet.id) / B.SHEET), "text": (B.folder(sheet.id) / B.SHEET).read_text(encoding="utf-8"), "ran": _ran(sheet)}
+    return {"sheet": str(B.folder(sheet.id) / B.SHEET), "text": B.swapped(B.folder(sheet.id) / B.SHEET), "ran": _ran(sheet)}
 
 
 def _ran(sheet: Sheet) -> dict[str, str] | str:

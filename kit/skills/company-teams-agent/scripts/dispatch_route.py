@@ -103,6 +103,21 @@ def approver_of(m: T.Message, room: Room) -> Sheet | None:
     return next((x.sheet for x in goes_to(m, room) if x.now), None) if m.mine else None
 
 
+AI_SIDES = ("api", "copilot")      # 좁은 낱말로 고를 수 있는 전역 AI의 쪽
+
+
+def ai_switch(m: T.Message, room: Room) -> str | None:
+    """1:1 채팅에서 켠 사람이 좁은 낱말(``!이름 api`` · ``!이름 copilot``)로 전역 AI를 고르려 하나 — 고른 쪽, 아니면 ``None``. 이름 뒤의 말만 보고, 느낌표로 시작한 글에서만 받는다(끝에 붙은 이름은 ``called``가 되돌려 주지만 이름 뒤의 말이 아니다)."""
+    if not (room.command and m.mine and room.alias and not room.ours and not m.deleted and not from_agent(m)):
+        return None
+    said = m.own.lstrip()
+    if not said.startswith(M.CALL):
+        return None
+    rest = M.called(said, room.alias)
+    word = rest.strip(TRIM) if rest is not None else ""
+    return word if word in AI_SIDES else None
+
+
 def halts(m: T.Message, room: Room) -> list[Sheet]:
     if room.ours or m.deleted or from_agent(m):
         return []

@@ -10,6 +10,7 @@
     forget(id, posts)                        # 밀린 말과 못 올린 글(``posts`` 면 글은 둔다)을 버린다 — 끈 사이의 것이 다시 켠 뒤에 안 나가게
     told_to(id, text, by, wakes)             # 그 파견의 대화에 말을 건넨다 — 누구의 허락으로 읽나와, 그 말로 차례를 여나. 지켜보는 손만 부른다. 지휘소면 ``told_hub(text, by, wakes)``
     folder(id)                               # 그 파견의 폴더
+    swap(path, text) · text = swapped(path)  # 다른 프로그램과 주고받는 글 하나를 갈아 끼우고 읽는다 — 갈아 끼운 파일은 ``swapped`` 로만 읽는다
     helps(sheet)                             # 다른 대화가 맡긴 일을 하고, 마쳐도 남아 다음 일을 받는 대화인가
     based(sheet)                             # 그 자리의 기본 권한을 채운 파견서 — 권한의 기본은 여기 한 곳이 정한다
     reweighed(sheet, weight)                 # 이미 보낸 파견의 무게를 바꾼 것 — 다 열기 · 고른 것만
@@ -124,8 +125,13 @@ def swap(path: pathlib.Path, text: str) -> None:
     unlocked(lambda: os.replace(part, path))
 
 
+def swapped(path: pathlib.Path) -> str:
+    """``swap`` 이 둔 글. 윈도는 새 이름을 보인 뒤에도 갈아 끼우는 쪽이 놓을 때까지 열기를 거절한다 — ``unlocked``의 한도(200번 · 약 10초)까지 기다리고, 넘으면 거절을 그대로 올린다."""
+    return unlocked(lambda: path.read_text(encoding="utf-8"))
+
+
 def one(id: str) -> Sheet:
-    return read(id, unlocked(lambda: (folder(id) / SHEET).read_text(encoding="utf-8")))
+    return read(id, swapped(folder(id) / SHEET))
 
 
 def every() -> list[Sheet]:

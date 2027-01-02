@@ -35,7 +35,7 @@
 
 ## 4. 보낸다
 
-1. 스킬 atelier-report 의 `atelier.py about --source-file <원문>` 다음, 그 「다음:」 줄의 `make` 에 `--dial summary --share me --no-open` 을 붙여 짓는다. **`--share me` 를 빠뜨리지 않는다** — 빼면 메일에서 읽은 일이 동료의 문서함에 선다
+1. 스킬 atelier-report 의 `atelier.py about --source-file <원문>` 다음, 그 스킬 4절의 `make` 틀에 `--dial shape --share me --no-open` 을 더해 짓는다. **`--share me` 를 빠뜨리지 않는다** — 빼면 메일에서 읽은 일이 동료의 문서함에 선다
 2. 답의 「다음:」 줄에 선 `mail.py to-me` 로 본인에게 바로 보낸다. 제목은 「AI 에게 맡기실 만한 업무」다
 3. 아뜰리에가 두 번 지면 원문을 `mail.py to-me --subject "AI 에게 맡기실 만한 업무" --body-file <원문>` 으로 보내고, 지면으로 못 지은 까닭을 돌려준다
 4. 메일이 갔으면 원문의 끝에 `보냄: <날과 시각>` 한 줄을 더한다 — 끊긴 셋팅을 잇는 쪽이 이 줄로 다시 보내지 않을 것을 안다. 못 갔으면 안 적는다

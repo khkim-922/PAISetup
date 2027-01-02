@@ -67,6 +67,7 @@ from ecm_access import access_specs, cmd_access, cmd_apply_access, cmd_preview_a
 from ecm_props import _pre_props, cmd_apply_props, cmd_preview_props
 from ecm_args import ARGS, prechecked
 from ecm_teams import cmd_preview_teams, cmd_teams_cancel, cmd_teams_link, cmd_teams_places, cmd_teams_register
+from ecm_kept_index import cmd_index_kept, cmd_search_kept
 import ep_command
 
 
@@ -237,6 +238,11 @@ FINGERS = {
     "session": Finger("손질", "ECM 세션이 살았나 본다", (), cmd_session),
     "default-app": Finger("손질", "확장자의 기본 앱 상태와 이 PC 의 해시 계산을 본다 — 쓰지 않는다(기본 앱이 안 서는 PC 를 들여다볼 때만)",
                           ("ext",), cmd_default_app, session=False),
+    "index-kept": Finger("손질", "남긴 글자(.md)를 SQLite 인덱스에 채운다 — 메타데이터는 바뀐 장의 열쇠마다 한 번씩 서버를 묻는다. "
+                          "창 · 에이전트는 안 쓴다", (), cmd_index_kept),
+    "search-kept": Finger("손질", "남긴 글자 인덱스에서 질의로 찾는다 — 세션 없이. 기밀 · 핵심기술 · 등급 미상은 발췌 없이 열쇠만 낸다"
+                           "(--ai-ok 면 발췌)", ("kept_words", "kept_folder", "kept_security", "kept_limit", "ai_ok"), cmd_search_kept,
+                          session=False),
 }
 
 

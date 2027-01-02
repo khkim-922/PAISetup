@@ -49,7 +49,7 @@ def hand(id: str, **given: Any) -> None:
 def taken(id: str) -> Iterator[list[Note]]:
     """다 적은 뒤에 지운다. 도중에 꺼지면 다시 뜬 손이 한 번 더 받는다."""
     paths = sorted((B.folder(id) / NOTES).glob("*.json"))
-    yield [Note(**B.known(Note, json.loads(path.read_text(encoding="utf-8")))) for path in paths]
+    yield [Note(**B.known(Note, json.loads(B.swapped(path)))) for path in paths]
     for path in paths:
         unlocked(path.unlink)               # 현황을 보는 명령이 읽는 참일 수 있다 — 못 지우면 같은 말을 두 번 받는다
 
@@ -57,8 +57,8 @@ def taken(id: str) -> Iterator[list[Note]]:
 def waiting(id: str) -> list[str]:
     got = []
     for path in sorted((B.folder(id) / NOTES).glob("*.json")):
-        with contextlib.suppress(OSError):      # 그 사이 지켜보는 손이 받아 갔다
-            got.append(json.loads(path.read_text(encoding="utf-8"))["words"])
+        with contextlib.suppress(FileNotFoundError):      # 그 사이 지켜보는 손이 받아 갔다
+            got.append(json.loads(B.swapped(path))["words"])
     return [x for x in got if x]
 
 
